@@ -27,10 +27,12 @@ import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
 import { checkScene, victimPoint, type Cue, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
 import floorKnife, {
+  APEX,
   BLADE_IN_WRIST,
   BLADE_LEN,
   DRAW,
   DROP,
+  GAP_APEX,
   GAP_OUT,
   GAP_READY,
   GAP_STAB,
@@ -43,6 +45,7 @@ import floorKnife, {
   KILL,
   LENGTH,
   PIN_OFF,
+  PULL_CLEAR,
   PULLOUT,
   STAB_OFF,
   TIP_IN_WRIST,
@@ -104,12 +107,17 @@ describe('the floorKnife scene: its numbers', () => {
     expect(checkScene(floorKnife, sounds)).toEqual([]);
   });
 
-  it('at most 1.3 s (1.30 s), kill at 0.54 s, gun back from 1.15 s, drop 0.60..0.90 m (S1, E3)', () => {
+  it('at most 1.3 s (1.25 s), kill at 0.48 s after a 95 ms explosive plunge, gun back from 1.10 s, drop 0.60..0.90 m (S1, E3)', () => {
     expect(floorKnife.length).toBeLessThanOrEqual(1.3);
     expect(floorKnife.length).toBeCloseTo(LENGTH, 6);
     expect(floorKnife.killAt).toBeCloseTo(KILL, 6);
     expect(floorKnife.drawAt).toBeCloseTo(DRAW, 6);
     expect(floorKnife.tail ?? 0).toBe(0);
+    expect(APEX - WINDUP).toBeGreaterThanOrEqual(0.03);
+    expect(APEX - WINDUP).toBeLessThanOrEqual(0.045);
+    expect(KILL - APEX).toBeGreaterThanOrEqual(0.085);
+    expect(KILL - APEX).toBeLessThanOrEqual(0.105);
+    expect(GAP_APEX).toBeGreaterThanOrEqual(0.28);
     expect(DROP).toBeGreaterThanOrEqual(0.6);
     expect(DROP).toBeLessThanOrEqual(0.9);
     expect(floorKnife.framing.floor?.drop).toBeCloseTo(DROP, 6);
@@ -121,32 +129,34 @@ describe('the floorKnife scene: its numbers', () => {
     expect(allowed).toEqual(['floorKnife']);
   });
 
-  it('left hand pins his upper back from GRAB to HOLD_END; Shiv is in right hand in hammer grip (E5, S6)', () => {
+  it('left hand clamps the back of his head from GRAB to HOLD_END; Shiv is in right hand in hammer grip (E5, S6)', () => {
     const on = floorKnife.left.filter(k => 'on' in k.at);
     expect(on.map(k => k.t)).toEqual([GRAB, HOLD_END]);
     for (const k of on) {
-      expect((k.at as { on: string }).on).toBe('back');
+      expect((k.at as { on: string }).on).toBe('head');
       expect((k.at as { off: V3 }).off).toEqual(PIN_OFF);
     }
     expect(floorKnife.props).toEqual([{ t: 0.01, prop: 'knife', hand: 'R', show: true }]);
     for (const k of floorKnife.right) expect(k.pose).toBe(HANDS.hilt);
   });
 
-  it('the kill is a slash at the stab (KILL = 0.54 s) with blood/mark/sound cues and clean pull-out cue (E5, S16)', () => {
+  it('the kill is a violent base-of-skull slash at KILL with layered knife_flesh + bone_crack + 0.38 trauma and fast yank cues (E5, S16)', () => {
     const atKill = floorKnife.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
     const has = (list: readonly Cue[], f: (c: Cue) => boolean): boolean => list.some(f);
     expect(has(atKill, c => 'sound' in c && c.sound === 'knife_flesh')).toBe(true);
-    expect(has(atKill, c => 'blood' in c && c.blood === 'back')).toBe(true);
+    expect(has(atKill, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(has(atKill, c => 'blood' in c && c.blood === 'head')).toBe(true);
     expect(has(atKill, c => 'mark' in c && c.type === 'slash')).toBe(true);
-    expect(has(floorKnife.cues, c => Math.abs(c.t - WINDUP) < 1e-9 && 'sound' in c && c.sound === 'knife_swing')).toBe(true);
-    expect(has(floorKnife.cues, c => Math.abs(c.t - PULLOUT) < 1e-9 && 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
+    expect(has(atKill, c => 'shake' in c && c.shake === 0.38)).toBe(true);
+    expect(has(floorKnife.cues, c => Math.abs(c.t - APEX) < 1e-9 && 'sound' in c && c.sound === 'knife_swing')).toBe(true);
+    expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_CLEAR) < 1e-9 && 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
     const k = floorKnife.kill!;
     expect(k.type).toBe('slash');
     expect(k.region).toBe('chest');
-    expect(k.at).toBe('back');
+    expect(k.at).toBe('head');
     expect(k.over).toBe(50);
     expect(k.fling).toBeUndefined();
-    expect(floorKnife.contact).toEqual({ t: KILL + 0.016, at: 'back', off: STAB_OFF, prop: 'knife', socket: 'muzzle' });
+    expect(floorKnife.contact).toEqual({ t: KILL + 0.016, at: 'head', off: STAB_OFF, prop: 'knife', socket: 'muzzle' });
   });
 });
 
@@ -319,42 +329,44 @@ describe('the floorKnife scene: the frame hook (E5, K2)', () => {
     return { api, L, R, camera, char, keyR };
   }
 
-  it('guardGap and held follow ready -> windup -> stab -> hold -> pullout', () => {
+  it('guardGap and held follow ready -> high windup -> coiled apex -> explosive stab -> hold -> fast pullout', () => {
     expect(guardGap(GRAB)).toBeCloseTo(GAP_READY, 6);
     expect(guardGap(WINDUP)).toBeCloseTo(GAP_WIND, 6);
+    expect(guardGap(APEX)).toBeCloseTo(GAP_APEX, 6);
     expect(guardGap(KILL)).toBeCloseTo(GAP_STAB, 6);
     expect(guardGap(HOLD_END)).toBeCloseTo(GAP_STAB, 6);
     expect(guardGap(PULLOUT)).toBeCloseTo(GAP_OUT, 6);
     expect(held(GRAB)).toBe(0);
     expect(held(WINDUP)).toBe(1);
+    expect(held(APEX)).toBe(1);
     expect(held(KILL)).toBe(1);
     expect(held(PULLOUT)).toBe(1);
-    expect(held(PULLOUT + 0.15)).toBe(0);
+    expect(held(PULLOUT + 0.12)).toBe(0);
   });
 
-  it('clips blade to exact gap to back surface at stab & post-kill settle (<= 1 cm error, zero poking through) and restores on pull-out and end (K2, E5)', () => {
+  it('clips blade to exact gap to base-of-skull surface at stab & post-kill settle (<= 1 cm error, zero poking through) and restores on pull-out and end (K2, E5)', () => {
     const f = fakeApi(-0.85);
     floorKnife.hooks!.begin!(f.api);
     expect(model.sockets.muzzle!.position.z).toBeCloseTo(TIP_Z, 6);
 
-    // At windup: full blade visible (GAP_WIND > BLADE_LEN).
-    f.keyR(WINDUP);
-    floorKnife.hooks!.frame!(f.api, WINDUP, 1 / 60);
+    // At apex: full blade visible (GAP_APEX > BLADE_LEN).
+    f.keyR(APEX);
+    floorKnife.hooks!.frame!(f.api, APEX, 1 / 60);
     expect(model.sockets.muzzle!.position.z).toBeCloseTo(TIP_Z, 5);
     const savedL = f.L.quaternion.clone();
 
-    // At KILL: blade clipped to exact gap to back surface (GAP_STAB).
+    // At KILL: blade clipped to exact gap to base-of-skull surface (GAP_STAB).
     f.keyR(KILL);
     floorKnife.hooks!.frame!(f.api, KILL, 1 / 60);
     expect(model.sockets.muzzle!.position.z).toBeCloseTo(GUARD_Z - GAP_STAB, 4);
-    const backView = f.api.toView(victimPoint(f.char, 'back', STAB_OFF, new THREE.Vector3()), new THREE.Vector3());
+    const neckView = f.api.toView(victimPoint(f.char, 'head', STAB_OFF, new THREE.Vector3()), new THREE.Vector3());
     const guardView = GUARD_IN_WRIST.clone().applyQuaternion(f.R.quaternion).add(f.R.position);
     const bladeDir = bladeOf(f.R.quaternion);
     const drawnLen = GUARD_Z - model.sockets.muzzle!.position.z;
     const tipView = guardView.clone().addScaledVector(bladeDir, drawnLen);
-    expect(tipView.distanceTo(backView)).toBeLessThan(0.01);
+    expect(tipView.distanceTo(neckView)).toBeLessThan(0.01);
 
-    // After KILL: ragdoll settles lower and zeroes yaw; left hand stays smooth and blade still stops cleanly at his back.
+    // After KILL: ragdoll settles lower and zeroes yaw; left hand stays smooth and blade still stops cleanly at his skull base.
     f.api.enemy.alive = false;
     f.char.bones[HB.hips]!.position.y = 0.1;
     f.char.root.updateMatrixWorld(true);
@@ -516,7 +528,7 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
   });
 
   for (const mode of ['floored', 'crawling'] as const) {
-    it(`${mode} soldier: eye drops 0.60..0.90 m by 0.25 s and returns, one slash kill at 0.54 s by execute_floorKnife, free at 1.30 s`, () => {
+    it(`${mode} soldier: eye drops 0.60..0.90 m by 0.25 s and returns, one slash kill at 0.48 s by execute_floorKnife, free at 1.25 s`, () => {
       const g = game();
       const s = g.man(mode);
       g.run(0.3);
@@ -537,7 +549,7 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
       expect(g.props).toEqual(['knife:R:true']);
       let eyeAt025 = standEyeY;
       let eyeBeforeEnd = standEyeY;
-      for (let i = 0; i < Math.round(1.8 * 60); i++) {
+      for (let i = 0; i < Math.round((LENGTH + 0.5) * 60); i++) {
         g.player.takeDamage({ amount: 10 });
         g.frame();
         expect(g.ctx.time.scale).toBe(scale);
@@ -551,7 +563,7 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
       expect(dropAt025).toBeLessThanOrEqual(0.9);
       expect(Math.abs(standEyeY - eyeBeforeEnd)).toBeLessThan(0.05);
       expect(hurt).toBe(0);
-      // One kill at the stab (0.54 s) by `execute_floorKnife` (`slash`).
+      // One kill at the stab (0.48 s) by `execute_floorKnife` (`slash`).
       expect(kills.length).toBe(1);
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
@@ -564,10 +576,11 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
       // Sound cues within a frame of their keyed times.
       const at = (what: string): number => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
       expect(Math.abs(at('knife_flesh') - kills[0]!.t)).toBeLessThan(1e-6);
-      expect(at('knife_swing')).toBeGreaterThanOrEqual(WINDUP - 1e-6);
-      expect(at('knife_swing')).toBeLessThan(WINDUP + 1 / 60 + 1e-6);
-      expect(at('flesh_slosh')).toBeGreaterThanOrEqual(PULLOUT - 1e-6);
-      expect(at('flesh_slosh')).toBeLessThan(PULLOUT + 1 / 60 + 1e-6);
+      expect(Math.abs(at('bone_crack') - kills[0]!.t)).toBeLessThan(1e-6);
+      expect(at('knife_swing')).toBeGreaterThanOrEqual(APEX - 1e-6);
+      expect(at('knife_swing')).toBeLessThan(APEX + 1 / 60 + 1e-6);
+      expect(at('flesh_slosh')).toBeGreaterThanOrEqual(PULL_CLEAR - 1e-6);
+      expect(at('flesh_slosh')).toBeLessThan(PULL_CLEAR + 1 / 60 + 1e-6);
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
       expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);

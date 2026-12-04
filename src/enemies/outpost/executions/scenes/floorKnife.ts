@@ -1,22 +1,24 @@
 /**
- * Execution `floorKnife` (stage E, docs/proposals/executions-build.md 6 "Stage E: floor" and 8.5):
- * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee beside his chest, pins his
- * upper back with a flat left hand, raises the Shiv in the right fist, plunges it straight down between his shoulder blades
- * (the kill at the stab, `slash`, with the blade dynamically clipped to the exact gap from guard to back surface — zero blade
- * poking through), holds briefly, pulls the blade cleanly back out, and rises back up. 1.30 s.
+ * Execution `floorKnife` (stage E, reworked v2 — violent & clinical base-of-skull / cervical spine instant kill):
+ * On a floored or crawling prone soldier (face down on the floor), the player drops to a knee beside his flank (`DROP = 0.80 m`),
+ * clamps the left hand firmly onto the back of his head to pin his face down into the floor, hauls the Shiv WAY up and back
+ * into a high urgent wind-up with a brief cocked apex coil, then explodes straight down over 95 ms (`inCubic`) driving the blade
+ * hard to the guard into the base of his skull / back of his neck where the spine meets (`knife_flesh` + `bone_crack`, trauma
+ * 0.38, sharp blood burst), holds a locked beat with the blade dynamically clipped cleanly at the entry surface, yanks it crisp
+ * straight back out, and rises back up. 1.25 s.
  *
- * Built on the approved `pistol.ts` / `exec-c-knife:knife.ts` method:
- *   - Every right-hand key and `hooks.frame` vary only pitch in one fixed plane (`pose(pitch, out)`), so the Shiv never
+ * Built on the approved zero-roll plane method (`pistol.ts` / `knife.ts`):
+ *   - Every right-hand key and `hooks.frame` vary only pitch in one fixed plunge plane (`pose(pitch, out)`), so the Shiv never
  *     rolls or twists about its blade (`gunRoll` < 1 deg).
  *   - `clipBlade` shortens the Shiv prop's blade vertices and `muzzle` socket directly on its `BufferGeometry` (cached once
- *     per `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`), and keeps tracking his back even after
- *     `KILL` as his body settles onto the floor so zero blade ever pokes through him.
+ *     per `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`), and keeps tracking the exact base-of-skull
+ *     entry point even after `KILL` as his body settles onto the floor so zero blade ever pokes through his neck or into the floor.
  *   - The camera drops `DROP` (0.80 m) by 0.20 s and rises smoothly back to standing eye height (`cam.drop = -DROP`) by the
  *     end (E3).
  */
 import * as THREE from 'three';
 import { packPose } from '../../../../weapons/viewmodels/arms';
-import { inOut, inQuad, outQuad, seg } from '../../../../weapons/viewmodels/curves';
+import { inCubic, inOut, outCubic, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import type { Model } from '../../../../weapons/viewmodels/kit/model';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import { victimPoint, type ExecScene, type HandKey, type SceneApi, type V3 } from '../scene';
@@ -25,27 +27,31 @@ import { victimPoint, type ExecScene, type HandKey, type SceneApi, type V3 } fro
 // Times (seconds from the start)
 // ---------------------------------------------------------------------------------------------
 
-/** Player has dropped to a knee; left hand pins his upper back; right hand brings the Shiv up. */
-export const GRAB = 0.22;
-/** Right hand cocks the Shiv up over his shoulder blades. */
-export const WINDUP = 0.4;
-/** The downward stab between his shoulder blades: the kill (`slash`). */
-export const KILL = 0.54;
-/** Start of pull-out after holding the blade buried briefly. */
-export const HOLD_END = 0.78;
-/** Blade pulled cleanly back out to full length. */
-export const PULLOUT = 0.96;
+/** Player has dropped to a knee; left hand clamps firmly onto the back of his head, pinning his face down. */
+export const GRAB = 0.2;
+/** Right hand finishes hauling the Shiv high and back into its cocked wind-up. */
+export const WINDUP = 0.35;
+/** End of the brief 0.035 s coiled apex beat right before the explosive downward drive. */
+export const APEX = 0.385;
+/** Explosive downward plunge into the base of the skull / back of the neck: the instant kill (`slash`). */
+export const KILL = 0.48;
+/** End of the brief locked beat with the blade buried cleanly to the guard. */
+export const HOLD_END = 0.72;
+/** Moment the blade rips clear of the neck during the fast yank out. */
+export const PULL_CLEAR = 0.78;
+/** Blade yanked crisp straight back out to full length. */
+export const PULLOUT = 0.88;
 /** Both hands off screen; the player's own gun starts back up. */
-export const DRAW = 1.15;
-export const LENGTH = 1.3;
+export const DRAW = 1.1;
+export const LENGTH = 1.25;
 
-/** Metres the eye drops as the player goes to a knee beside his chest (E3: 0.60..0.90 m by 0.25 s). */
+/** Metres the eye drops as the player goes to a knee beside him (E3: 0.60..0.90 m by 0.25 s). */
 export const DROP = 0.8;
 /**
- * Radians his prone body turns so his head lies upper-left-away and his upper back between his shoulder blades faces directly
- * toward the player's right-hand downward stab (while keeping his whole body parallel to any rear wall).
+ * Radians his prone body turns so he lies nearly parallel to any rear wall with his head clearly to the left and the base of
+ * his skull / back of his neck wide open center-right (mirroring `floorPistol`'s side framing, zero arm crossing).
  */
-export const VICTIM_YAW = -1.75;
+export const VICTIM_YAW = -1.48;
 
 // ---------------------------------------------------------------------------------------------
 // The Shiv in the hand (weapons/viewmodels/models/knife.ts; verified in floorKnife.test.ts)
@@ -78,12 +84,12 @@ export const BLADE_IN_WRIST = new THREE.Vector3(0, 0, -1).applyQuaternion(gripIn
 const deg = (d: number): number => (d * Math.PI) / 180;
 /**
  * Fixed plunge plane for the Shiv: angled inward (`YAW_IN`), lightly canted (`CANT`) and held with the clip-point blade flank
- * turned toward the lens (`SIDE`) so both the blade profile and the fist round the stippled grip read cleanly while the right
+ * turned toward the lens (`SIDE`) so both the blade silhouette and the fist round the stippled grip read cleanly while the right
  * wrist stays relaxed. Every key and the hook vary only `pitch` about the perpendicular X axis, so twist about the blade is 0.
  */
-const YAW_IN = deg(20);
-const CANT = deg(-14);
-const SIDE = deg(-70);
+const YAW_IN = deg(14);
+const CANT = deg(-8);
+const SIDE = deg(-80);
 const _base = new THREE.Quaternion()
   .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), YAW_IN))
   .multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), CANT));
@@ -112,51 +118,57 @@ export function knifeKey(t: number, at: V3, pitch: number, ease: HandKey['ease']
 }
 
 // ---------------------------------------------------------------------------------------------
-// Right hand: Shiv rises -> winds up over his back -> plunges down -> holds -> pulls out -> off
+// Right hand: Shiv rises -> high urgent wind-up + cocked apex -> explosive plunge -> buried hold -> fast yank -> off
 // ---------------------------------------------------------------------------------------------
 
-const PITCH_LOW = deg(-2);
-const PITCH_WIND = deg(-10);
-const PITCH_STAB = deg(-16);
+const PITCH_LOW = deg(-18);
+const PITCH_READY = deg(-32);
+const PITCH_WIND = deg(-40);
+const PITCH_STAB = deg(-38);
 
 const LOW_R: V3 = [0.24, -0.76, -0.34];
-const READY_R: V3 = [0.16, -0.1, -0.34];
-const WIND_R: V3 = [0.18, 0.04, -0.31];
-const STAB_R: V3 = [0.06, -0.14, -0.45];
+const READY_R: V3 = [0.16, -0.16, -0.38];
+const WIND_R: V3 = [0.14, 0.28, -0.32];
+const STAB_R: V3 = [0.06, -0.14, -0.52];
 
 const right: readonly HandKey[] = [
   knifeKey(0, LOW_R, PITCH_LOW),
-  knifeKey(0.1, [0.2, -0.44, -0.34], deg(-6), 'out'),
-  knifeKey(GRAB, READY_R, PITCH_WIND, 'out'),
-  knifeKey(WINDUP, WIND_R, PITCH_WIND, 'inOut'),
+  knifeKey(0.1, [0.2, -0.44, -0.36], deg(-26), 'out'),
+  knifeKey(GRAB, READY_R, PITCH_READY, 'out'),
+  knifeKey(WINDUP, WIND_R, PITCH_WIND, 'out'),
+  knifeKey(APEX, WIND_R, PITCH_WIND),
   knifeKey(KILL, STAB_R, PITCH_STAB, 'in'),
   knifeKey(HOLD_END, STAB_R, PITCH_STAB),
-  knifeKey(PULLOUT, READY_R, PITCH_WIND, 'inOut'),
-  knifeKey(PULLOUT + 0.09, [0.2, -0.44, -0.34], deg(-6), 'in'),
+  knifeKey(PULLOUT, READY_R, PITCH_READY, 'out'),
+  knifeKey(PULLOUT + 0.1, [0.2, -0.44, -0.36], deg(-26), 'in'),
   knifeKey(DRAW - 0.02, LOW_R, PITCH_LOW, 'in'),
 ];
 
 // ---------------------------------------------------------------------------------------------
-// Left hand: flat palm pinning his upper-left back/shoulder, clear of the centre stab spot
+// Left hand: firm clamp on the upper-back crown of his head, shoving/pinning his face straight into the floor
 // ---------------------------------------------------------------------------------------------
 
-const PALM_FLAT = packPose({
-  thumb: [0.24, 0.06, 0.1, 0.08],
-  index: [0.1, 0.14, 0.08, 0.02],
-  middle: [0.12, 0.16, 0.1, 0],
-  ring: [0.14, 0.18, 0.1, -0.02],
-  pinky: [0.16, 0.2, 0.12, -0.04],
+/** Cupped clamping hand gripping the rounded back/crown of his helmet firmly into the floor. */
+const HEAD_CLAMP = packPose({
+  thumb: [0.36, 0.14, 0.16, 0.12],
+  index: [0.28, 0.24, 0.16, 0.08],
+  middle: [0.3, 0.26, 0.18, 0.04],
+  ring: [0.32, 0.28, 0.2, -0.02],
+  pinky: [0.34, 0.3, 0.22, -0.08],
 });
 
 const OUT_L: V3 = [-0.26, -0.8, -0.34];
-/** On his upper back near his left shoulder/neck (chest bone axes: +Y toward shoulders/head -> left on screen at yaw -1.75). */
-export const PIN_OFF: V3 = [-0.04, 0.1, -0.01];
-const PIN_AT = { on: 'back', off: PIN_OFF } as const;
-/** Body-space palm & fingers for a flat left hand pinning his arched upper back when turned by VICTIM_YAW (-1.75 rad). */
-const PIN_DIR = { palm: [0.02, -0.78, 0.62], fingers: [-0.98, -0.15, 0.06] } as const;
-const L_OFF_POS = new THREE.Vector3(-0.18, -0.32, -0.42);
-const L_OFF_PALM: V3 = [0.08, -0.78, -0.62];
-const L_OFF_FINGERS: V3 = [0.15, 0.05, -0.98];
+/** Upper-back crown of his helmet (head bone axes: +Y toward crown/left, -Z out the back of the skull), well clear of the neck. */
+export const PIN_OFF: V3 = [0.02, 0.105, -0.085];
+const PIN_AT = { on: 'head', off: PIN_OFF } as const;
+/**
+ * Body-space palm & fingers at VICTIM_YAW (-1.48 rad): maps to world palm (-0.040, -0.997, -0.071) pressing straight down into
+ * his helmet/floor and fingers (+0.221, +0.060, -0.973) aligned cleanly along the left forearm from bottom-left (< 20 deg wrist).
+ */
+const PIN_DIR = { palm: [-0.074, -0.997, 0.033], fingers: [-0.949, 0.06, -0.308] } as const;
+const L_OFF_POS = new THREE.Vector3(-0.22, -0.28, -0.42);
+const L_OFF_PALM: V3 = [0.06, -0.82, -0.57];
+const L_OFF_FINGERS: V3 = [0.16, -0.05, -0.98];
 const L_OFF_Q = (() => {
   const z = new THREE.Vector3(-L_OFF_FINGERS[0], -L_OFF_FINGERS[1], -L_OFF_FINGERS[2]).normalize();
   const x = new THREE.Vector3().crossVectors(new THREE.Vector3(...L_OFF_PALM), new THREE.Vector3(...L_OFF_FINGERS));
@@ -166,10 +178,10 @@ const L_OFF_Q = (() => {
 
 const left: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.relaxed },
-  { t: 0.08, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.open },
-  { t: 0.15, at: { view: [-0.2, -0.36, -0.44] }, palm: [0.05, -0.8, -0.6], fingers: [0.15, 0.05, -0.98], pose: HANDS.open, ease: 'out' },
-  { t: GRAB, at: PIN_AT, ...PIN_DIR, pose: PALM_FLAT, ease: 'out' },
-  { t: HOLD_END, at: PIN_AT, ...PIN_DIR, pose: PALM_FLAT },
+  { t: 0.07, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.open },
+  { t: 0.13, at: { view: [-0.22, -0.22, -0.44] }, palm: [0.05, -0.8, -0.6], fingers: [0.16, -0.05, -0.98], pose: HANDS.open, ease: 'out' },
+  { t: GRAB, at: PIN_AT, ...PIN_DIR, pose: HEAD_CLAMP, ease: 'out' },
+  { t: HOLD_END, at: PIN_AT, ...PIN_DIR, pose: HEAD_CLAMP },
   { t: HOLD_END + 0.1, at: { view: v3(L_OFF_POS) }, palm: L_OFF_PALM, fingers: L_OFF_FINGERS, pose: HANDS.open, ease: 'out' },
   { t: DRAW - 0.02, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.relaxed, ease: 'in' },
 ];
@@ -240,34 +252,45 @@ export function restoreBlade(model: Model | undefined): void {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Frame hook: exact downward stab between his shoulder blades, blade clipping, clean pull-out
+// Frame hook: high coiled wind-up -> explosive downward plunge into base of skull/neck -> buried hold -> crisp yank
 // ---------------------------------------------------------------------------------------------
 
-/** Entry point between his shoulder blades (chest bone axes, metres from `back` point). */
-export const STAB_OFF: V3 = [-0.01, -0.03, -0.01];
-/** Target blade elevation in the world: plunged steeply down into his upper back. */
-export const ELEV = deg(-48);
-const PITCH_MIN = deg(-22);
-const PITCH_MAX = deg(5);
+/** Entry point at the base of the skull / back of the neck where the spine meets (head bone axes, metres from `head` point). */
+export const STAB_OFF: V3 = [0.005, -0.105, -0.08];
+/** Target blade elevation in world space: cocked steeply overhead at wind-up, driving straight down into the occipital-cervical junction. */
+export const ELEV_WIND = deg(-80);
+export const ELEV = deg(-84);
+const PITCH_MIN = deg(-46);
+const PITCH_MAX = deg(4);
 
-/** Guard-to-back distance along the blade (metres) through ready, wind-up, stab, hold and pull-out. */
-export const GAP_READY = 0.23;
-export const GAP_WIND = 0.28;
-export const GAP_STAB = 0.045;
-export const GAP_OUT = 0.24;
+/** Guard-to-neck-surface distance along the blade (metres) through ready, high wind-up, coiled apex, buried stab and fast yank. */
+export const GAP_READY = 0.18;
+export const GAP_WIND = 0.42;
+export const GAP_APEX = 0.44;
+export const GAP_STAB = 0.016;
+export const GAP_OUT = 0.28;
 
 export function guardGap(t: number): number {
   if (t <= GRAB) return GAP_READY;
-  if (t <= WINDUP) return GAP_READY + (GAP_WIND - GAP_READY) * inOut(seg(t, GRAB, WINDUP));
-  if (t <= KILL) return GAP_WIND + (GAP_STAB - GAP_WIND) * inQuad(seg(t, WINDUP, KILL));
+  if (t <= WINDUP) return GAP_READY + (GAP_WIND - GAP_READY) * outQuad(seg(t, GRAB, WINDUP));
+  if (t <= APEX) return GAP_WIND + (GAP_APEX - GAP_WIND) * seg(t, WINDUP, APEX);
+  if (t <= KILL) return GAP_APEX + (GAP_STAB - GAP_APEX) * inCubic(seg(t, APEX, KILL));
   if (t <= HOLD_END) return GAP_STAB;
-  if (t <= PULLOUT) return GAP_STAB + (GAP_OUT - GAP_STAB) * outQuad(seg(t, HOLD_END, PULLOUT));
+  if (t <= PULLOUT) return GAP_STAB + (GAP_OUT - GAP_STAB) * outCubic(seg(t, HOLD_END, PULLOUT));
   return GAP_OUT;
 }
 
-export const held = (t: number): number => inOut(seg(t, GRAB, WINDUP)) * (1 - inOut(seg(t, PULLOUT, PULLOUT + 0.12)));
+export function plungeElev(t: number): number {
+  if (t <= APEX) return ELEV_WIND;
+  if (t <= KILL) return ELEV_WIND + (ELEV - ELEV_WIND) * inCubic(seg(t, APEX, KILL));
+  if (t <= HOLD_END) return ELEV;
+  if (t <= PULLOUT) return ELEV + (ELEV_WIND - ELEV) * outQuad(seg(t, HOLD_END, PULLOUT));
+  return ELEV_WIND;
+}
 
-const _back = new THREE.Vector3();
+export const held = (t: number): number => inOut(seg(t, GRAB, WINDUP)) * (1 - inOut(seg(t, PULLOUT, PULLOUT + 0.1)));
+
+const _neck = new THREE.Vector3();
 const _guard = new THREE.Vector3();
 const _blade = new THREE.Vector3();
 const _fwd = new THREE.Vector3();
@@ -292,7 +315,7 @@ function end(api: SceneApi): void {
 
 function frame(api: SceneApi, t: number): void {
   // Keep the pinning left hand's orientation smooth after KILL: ragdoll zeroes `root.rotation.y` (`e.yaw` -> 0), which would
-  // otherwise twist the `on: 'back'` body-space directions.
+  // otherwise twist the `on: 'head'` body-space directions.
   const l = api.hand('L');
   if (api.enemy.alive) {
     if (t >= GRAB) {
@@ -301,7 +324,7 @@ function frame(api: SceneApi, t: number): void {
     }
   } else if (hasSavedL && t <= HOLD_END + 0.1) {
     const uRel = outQuad(seg(t, HOLD_END, HOLD_END + 0.1));
-    api.toView(victimPoint(api.char, 'back', PIN_OFF, _pinL), _pinL);
+    api.toView(victimPoint(api.char, 'head', PIN_OFF, _pinL), _pinL);
     l.quaternion.copy(_savedL).slerp(L_OFF_Q, uRel);
     _palmOff.copy(PALM_IN_HAND).applyQuaternion(l.quaternion);
     l.position.lerpVectors(_pinL, L_OFF_POS, uRel).sub(_palmOff);
@@ -310,29 +333,29 @@ function frame(api: SceneApi, t: number): void {
   const r = api.hand('R');
   const w = held(t);
   const prop = modelOf(api);
-  // Track his back continuously even after KILL as his ragdoll settles onto the floor so the knife stays cleanly seated in
-  // the wound and pulls straight out without any blade poking through him.
-  api.toView(victimPoint(api.char, 'back', STAB_OFF, _back), _back);
+  // Track the exact base-of-skull / neck entry surface continuously even after KILL as his ragdoll settles onto the floor so
+  // the knife stays cleanly buried in the wound and yanks straight out with zero blade ever poking through his neck or floor.
+  api.toView(victimPoint(api.char, 'head', STAB_OFF, _neck), _neck);
 
   if (w > 0) {
     const { camera, viewCamera } = api.ctx.render;
     const lookY = _fwd.set(0, 0, -1).applyQuaternion(camera.quaternion).y;
     const camPitch = Math.asin(Math.max(-1, Math.min(1, lookY)));
-    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, ELEV - camPitch));
+    const pitch = Math.max(PITCH_MIN, Math.min(PITCH_MAX, plungeElev(t) - camPitch));
     pose(pitch, _aim).premultiply(viewCamera.quaternion).multiply(gripQ);
     r.quaternion.slerp(_aim, w);
     const gap = guardGap(t);
     _guard.copy(GUARD_IN_WRIST).applyQuaternion(r.quaternion).add(r.position);
     _blade.copy(BLADE_IN_WRIST).applyQuaternion(r.quaternion);
-    _fix.copy(_back).addScaledVector(_blade, -gap).sub(_guard);
+    _fix.copy(_neck).addScaledVector(_blade, -gap).sub(_guard);
     r.position.addScaledVector(_fix, w);
   }
 
-  // K2 blade rule: draw the blade only as long as the gap from the guard to his back surface (zero blade past his body).
-  if (t >= WINDUP && t <= PULLOUT + 0.04) {
+  // K2 blade rule: draw the blade only as long as the gap from the guard to the base-of-skull surface (zero blade past neck/floor).
+  if (t >= APEX && t <= PULLOUT + 0.04) {
     _guard.copy(GUARD_IN_WRIST).applyQuaternion(r.quaternion).add(r.position);
     _blade.copy(BLADE_IN_WRIST).applyQuaternion(r.quaternion);
-    _fwd.subVectors(_back, _guard);
+    _fwd.subVectors(_neck, _guard);
     const dist = _fwd.dot(_blade);
     clipBlade(prop, GUARD_Z - Math.max(0.004, Math.min(BLADE_LEN, dist)));
   } else {
@@ -352,47 +375,58 @@ const scene: ExecScene = {
   killAt: KILL,
   drawAt: DRAW,
   framing: {
-    floor: { dist: 0.58, aim: 'back', drop: DROP },
+    floor: { dist: 0.58, aim: 'head', drop: DROP },
   },
-  // Zero offset at 0.20 s (S2), slight upward lift during wind-up/stab so his head stays inside the top of the frame while
-  // his shoulder blades sit dead-centre, then rise smoothly back to standing eye height (`drop: -DROP`) by the end (E3).
+  // Zero offset at 0.20 s (S2), upward anticipation lift on the high wind-up so the cocked Shiv coils overhead in frame,
+  // violent downward camera drive with the plunge at KILL, dipped through hold/pull-out so the buried hilt & crisp yank stay
+  // centered as his body settles, then rising smoothly back to standing eye height by end (E3).
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
-    { t: WINDUP, pitch: 0.06, drop: 0 },
-    { t: PULLOUT - 0.06, pitch: 0.06, drop: 0 },
+    { t: WINDUP, pitch: 0.1, drop: 0, ease: 'out' },
+    { t: APEX, pitch: 0.11, drop: 0 },
+    { t: KILL, pitch: -0.08, drop: 0, ease: 'in' },
+    { t: HOLD_END, pitch: -0.12, drop: 0 },
+    { t: PULLOUT, pitch: -0.08, drop: 0, ease: 'out' },
     { t: LENGTH - 0.03, pitch: 0, drop: -DROP },
   ],
   left,
   right,
   props: [{ t: 0.01, prop: 'knife', hand: 'R', show: true }],
   victim: [
-    { t: 0.2, shape: { tremble: 1.6 }, rate: 14, yaw: VICTIM_YAW },
-    { t: WINDUP, shape: { tremble: 2.2 }, rate: 18, yaw: VICTIM_YAW },
+    // Drops body/head closer to the floor as the left hand clamps the back of his head at GRAB, trembling hard under the pin.
+    { t: 0.14, shape: { tremble: 1.4 }, rate: 14, yaw: VICTIM_YAW },
+    { t: GRAB, shape: { drop: 0.045, tremble: 2.0 }, rate: 22, yaw: VICTIM_YAW },
+    { t: WINDUP, shape: { drop: 0.05, tremble: 2.6 }, rate: 18, yaw: VICTIM_YAW },
   ],
   cues: [
     { t: 0.05, say: 'victim' },
-    { t: GRAB, sound: 'gear_rustle', at: 'back' },
-    { t: WINDUP, sound: 'knife_swing', at: 'back' },
-    { t: KILL, sound: 'knife_flesh', at: 'back' },
+    { t: GRAB, sound: 'gear_rustle', at: 'head' },
+    { t: GRAB, shake: 0.08 },
+    { t: APEX, sound: 'knife_swing', at: 'head' },
+    { t: KILL, sound: 'knife_flesh', at: 'head' },
+    { t: KILL, sound: 'bone_crack', at: 'head' },
     { t: KILL, sound: 'vox_choke', at: 'head' },
-    { t: KILL, blood: 'back', amount: 1.5, dir: [-0.45, 0.65, -0.5] },
-    { t: KILL, mark: 'back', severity: 0.9, type: 'slash' },
-    { t: KILL, kick: [-0.04, 0] },
-    { t: KILL, shake: 0.22 },
-    { t: PULLOUT, sound: 'flesh_slosh', at: 'back' },
-    { t: PULLOUT, blood: 'back', amount: 1.4, dir: [-0.3, 0.7, -0.45] },
+    { t: KILL, blood: 'head', amount: 2.2, dir: [0.3, 0.85, -0.45] },
+    { t: KILL, mark: 'head', severity: 1.0, type: 'slash' },
+    { t: KILL, kick: [-0.075, 0] },
+    { t: KILL, shake: 0.38 },
+    { t: KILL, fov: [-3.5, 0.18] },
+    { t: PULL_CLEAR, sound: 'flesh_slosh', at: 'head' },
+    { t: PULL_CLEAR, blood: 'head', amount: 1.5, dir: [0.25, 0.75, -0.5] },
   ],
-  // Slash down between his shoulder blades: the kill is at the stab, no throw so he settles flat on the floor.
+  // Violent downward drive into the base of his skull / cervical spine: instant lethal paralysis (`slash`, `region: 'chest'` keeps
+  // his head intact around the buried blade instead of bursting the skull, applying downward impulse right at the head/neck point).
   kill: {
     type: 'slash',
     region: 'chest',
-    at: 'back',
-    dir: [0, -0.85, 0.52],
-    force: 8,
+    at: 'head',
+    dir: [0, -0.94, 0.34],
+    force: 5.5,
     over: 50,
   },
-  contact: { t: KILL + 0.016, at: 'back', off: STAB_OFF, prop: 'knife', socket: 'muzzle' },
+  contact: { t: KILL + 0.016, at: 'head', off: STAB_OFF, prop: 'knife', socket: 'muzzle' },
   hooks: { begin, frame, end },
 };
 
 export default scene;
+
