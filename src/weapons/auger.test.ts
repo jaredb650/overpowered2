@@ -267,6 +267,21 @@ describe('the AUGER fragments', () => {
     expect(shielded.hits.length).toBe(0);
   });
 
+  it('bursts only where the world stops the round: a wall it passes gets the ordinary entry mark', () => {
+    const bursts: THREE.Vector3[] = [];
+    const fx = r.ctx.fx;
+    const spyOn = (p: THREE.Vector3) => { bursts.push(p.clone()); };
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'augerImpact' ? spyOn : Reflect.get(t, k)) });
+    r.wall(-5, 0.5);
+    r.wall(-15, 2);
+    r.combat.fireRay(r.player.eye, DOWN, round());
+    expect(bursts.length).toBe(1);
+    expect(bursts[0]!.z).toBeCloseTo(-15, 1);
+    // The thin wall's entry and exit marks are the ordinary impact.
+    expect(r.record.impacts.some(m => Math.abs(m.at.z + 5) < 0.05)).toBe(true);
+    expect(r.record.sounds.filter(id => id === 'cannon_burst').length).toBe(1);
+  });
+
   it('throws no more than 3 cones and 30 fragments a round, and fragments never throw cones of their own', () => {
     const rays = spy();
     for (let i = 0; i < 6; i++) r.enemies.add(0, -8 - i * 2);

@@ -52,6 +52,8 @@ import { airburstPointOver } from './quiverRounds';
 import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
+/** The AUGER's clank home: one options object for every shot. */
+const AUGER_CLANK = { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch };
 
 interface Slot {
   def: WeaponDef;
@@ -2582,7 +2584,7 @@ export class Weapons implements WeaponSystem, Guard {
     // after the shot.
     if (def.spall) {
       augerPush(c.player, false);
-      c.audio.play(AUGER.clank.id, { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch });
+      c.audio.play(AUGER.clank.id, AUGER_CLANK);
     }
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;

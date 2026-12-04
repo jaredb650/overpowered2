@@ -363,7 +363,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
       // The rear port takes the gas first and throws the longest flame.
       const k = (1.15 - (i * 0.3) / Math.max(1, j.back.length - 1)) * scale;
       const cx = px - nx * back * scale, cy = py - ny * back * scale, cz = pz - nz * back * scale;
-      for (const side of [-1, 1]) {
+      for (let side = -1; side <= 1; side += 2) {
         const ox = sx * side, oz = sz * side;
         layer.petal(
           cx + ox * j.half * scale, cy, cz + oz * j.half * scale, ox + nx * 0.25, ny * 0.25 + 0.08, oz + nz * 0.25,

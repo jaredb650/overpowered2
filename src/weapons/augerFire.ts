@@ -16,7 +16,6 @@ import { SeededRandom, randomInSpread } from '../core/math';
 import { AUGER, augerShove, spallAllowed, waveDazes, type SpallCone, type SpallSpec } from './auger';
 import { PENETRATION } from './data';
 import { inMove, type Mover as HandlingMover } from './handling';
-import { pathDistance } from './mattock';
 
 /** What a watcher's copies of friends' AUGER rounds drew and threw (weapons/watch.ts reads it; tests and probes too). */
 export const AUGER_WATCHED = { spall: 0 };
@@ -173,11 +172,15 @@ export function augerWave(c: Ctx, from: THREE.Vector3, to: THREE.Vector3, found:
   const mid = _mid.addVectors(from, to).multiplyScalar(0.5);
   const n = c.enemies.query(mid, from.distanceTo(to) * 0.5 + AUGER.wave.radius + 1, found);
   let dazed = 0;
+  const vx = to.x - from.x, vz = to.z - from.z;
+  const l2 = vx * vx + vz * vz;
   for (let j = 0; j < n; j++) {
     const e = found[j]!;
     if (!e.alive || e.isBoss || e.machine) continue;
+    // Level distance to the path and how far along it (mattock.ts `pathDistance`, inline: no object a man).
     const p = e.position;
-    const { d, t } = pathDistance(p.x, p.z, from.x, from.z, to.x, to.z);
+    const t = l2 > 1e-9 ? Math.min(1, Math.max(0, ((p.x - from.x) * vx + (p.z - from.z) * vz) / l2)) : 0;
+    const d = Math.hypot(p.x - (from.x + vx * t), p.z - (from.z + vz * t));
     if (!waveDazes(d, t)) continue;
     c.enemies.afflict(e, 'daze', AUGER.wave.daze);
     dazed++;

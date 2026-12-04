@@ -825,15 +825,8 @@ export class Combat implements CombatSystem {
       if (spec.impactFx === 'slug') {
         c.fx.slugImpact(wall.point, wall.normal, wall.surface);
         this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06);
-      } else if (spec.impactFx === 'auger') {
-        // The AUGER's 20 mm shot (fx/recipes/augerImpact.ts): its own burst, the surface's sound low, a cannon's crack under it,
-        // and a shake for whoever is near (burst.ts `Bursts.at`'s rule, stronger).
-        c.fx.augerImpact(wall.point, wall.normal, wall.surface);
-        this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06, 0.75);
-        this.play('cannon_burst', wall.point, 0.6, 0.05, 0.6);
-        const close = 1 - Math.min(1, wall.point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
-        if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
-      } else this.impact(wall.point, wall.normal, wall.surface, scale);
+      } else if (spec.impactFx !== 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+      // The AUGER's is drawn below, once it is known whether the wall stops the round (`augerStop`) or it goes on through.
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
@@ -856,6 +849,8 @@ export class Combat implements CombatSystem {
         if (spec.struck) spec.struck.walls++;
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
         burstFirst = false;
+        // Through: the ordinary entry mark at the round's size; its burst is only where the world stops it.
+        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
         this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
         if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
@@ -867,6 +862,7 @@ export class Combat implements CombatSystem {
       }
 
       if (bounces > 0 && left > 1) {
+        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
         bounces--;
         damage *= 0.8;
         this.reflect(st, wall.normal);
@@ -877,6 +873,7 @@ export class Combat implements CombatSystem {
         continue;
       }
 
+      if (spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, wall.surface);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
       // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
@@ -887,6 +884,19 @@ export class Combat implements CombatSystem {
       }
       return;
     }
+  }
+
+  /**
+   * The AUGER's 20 mm shot stopped by the world (fx/recipes/augerImpact.ts): its own burst, the surface's sound low, a
+   * cannon's crack under it, and a shake for whoever is near (burst.ts `Bursts.at`'s rule, stronger). Only where it stops.
+   */
+  private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+    const c = this.ctx;
+    c.fx.augerImpact(point, normal, surface);
+    this.play(SURFACE_SOUND[surface], point, 0.9, 0.06, 0.75);
+    this.play('cannon_burst', point, 0.6, 0.05, 0.6);
+    const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
+    if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
 
   /**
