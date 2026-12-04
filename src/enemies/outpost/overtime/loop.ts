@@ -38,6 +38,7 @@ import { DEV_TOOLS } from '../../../core/devflags';
 import { retireCommander } from './retire';
 import { SkySlots } from './sky';
 import { OvertimeStrikes } from './strikes';
+import { ProvostMarshalManager } from './bosses/provostMarshal';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 import { resetAirLiaisons } from './troops/airLiaison';
 import './troops/flameTrooper';
@@ -157,6 +158,8 @@ export class OvertimeLoop {
   readonly sky = new SkySlots();
   /** Stage 5A: enemy sky strikes on the player (shelling, strafe, rocket, bombs) and Air Liaison linkage. */
   readonly strikes: OvertimeStrikes;
+  /** Stage 4B: Boss 2 — The Provost Marshal (rounds 24, 36, 48...). */
+  readonly provost: ProvostMarshalManager;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -183,6 +186,8 @@ export class OvertimeLoop {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
     this.strikes = new OvertimeStrikes(ctx, o, manager, this.sky, this.marks);
+    this.provost = new ProvostMarshalManager(ctx, o, manager);
+    this.addHooks(this.provost.hooks());
     if (DEV_TOOLS && typeof window !== 'undefined') {
       (window as unknown as { __otStrikes?: OvertimeStrikes }).__otStrikes = this.strikes;
     }
@@ -202,6 +207,7 @@ export class OvertimeLoop {
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
     this.strikes.reset();
+    this.provost.reset();
     resetAirLiaisons();
     this.sky.reset();
     this.ledger.reset();

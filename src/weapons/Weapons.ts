@@ -917,16 +917,19 @@ export class Weapons implements WeaponSystem, Guard {
 
   /**
    * Takes a gun out of the arsenal (sold back, or dropped) with every mod held for it, and returns it as a kit; null when it is
-   * the last gun. The gun in hand is put away for another first.
+   * the last gun (unless `allowLast` is true for boss confiscation, where it switches to melee while the gun lies nearby).
    */
-  part(id: WeaponId): GunKit | null {
-    if (!keepsAGun(this.owned, id)) return null;
+  part(id: WeaponId, allowLast = false): GunKit | null {
+    if (!allowLast && !keepsAGun(this.owned, id)) return null;
+    const fallback = [this.lastGun, this.lastWeapon, ...this.owned].find(o => o !== id && this.owned.has(o) && WEAPONS[o].mode !== 'melee')
+      ?? (allowLast ? [...this.owned].find(o => o !== id && this.owned.has(o)) : undefined);
+    if (this.current === id && !fallback) return null;
     if (id === 'mgl' || id === 'satchel') this.detonateStickies(id, true);
     const a = this.slots[id].ammo;
     const mods = MOD_ORDER.filter(m => MODS[m].weapon === id && this.mods.has(m));
     const kit: GunKit = { weapon: id, mods, fitted: mods.filter(m => this.fitted.has(m)), mag: a.mag, reserve: a.reserve };
-    if (this.current === id) {
-      this.switchTo([this.lastGun, this.lastWeapon, ...this.owned].find(o => o !== id && this.owned.has(o) && WEAPONS[o].mode !== 'melee')!);
+    if (this.current === id && fallback) {
+      this.switchTo(fallback);
     }
     this.owned.delete(id);
     for (const m of mods) {
@@ -947,6 +950,13 @@ export class Weapons implements WeaponSystem, Guard {
     const busy = this.reloading || this.drawLeft > 0 || this.holstered || this.occupied > 0 || this.cooking || this.glUp || this.pendingSwitch !== null
       || this.sword.committed || this.kicker.active || this.salvoLeft > 0 || this.kataQueue.length > 0;
     return busy ? null : this.part(this.current);
+  }
+
+  /** Boss confiscation: forcibly parts ONLY the currently held firearm (never holstered weapons), switching to another weapon or melee. */
+  confiscateHeld(): GunKit | null {
+    const id = this.current;
+    if (WEAPONS[id].mode === 'melee') return null;
+    return this.part(id, true);
   }
 
   /** A kit taken: the gun with its mods and rounds, drawn. One already owned takes the mods, and the rounds into its reserve. */

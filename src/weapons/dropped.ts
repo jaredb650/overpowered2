@@ -60,6 +60,7 @@ export interface Arsenal {
   readonly owned: ReadonlySet<WeaponId>;
   readonly current: WeaponId;
   dropHeld(): GunKit | null;
+  confiscateHeld?(): GunKit | null;
   receive(kit: GunKit): void;
 }
 
@@ -192,16 +193,43 @@ export class DroppedGuns {
   }
 
   /**
-   * Where a gun thrown from `feet` towards `forward` comes to rest: `AHEAD` metres on, short of a wall in the way, on the ground
+   * Provost Marshal confiscation: knocks ONLY the currently held weapon `dist` metres along `dir` (short of walls, settled onto
+   * the floor) with a visible beacon and `mine = false` so walking over it reclaims it immediately in solo. Never takes holstered weapons.
+   */
+  confiscateHeld(dir: THREE.Vector3, dist: number): WireGun | null {
+    const { ctx } = this;
+    const kit = this.arms.confiscateHeld ? this.arms.confiscateHeld() : this.arms.dropHeld();
+    if (!kit) return null;
+    const p = ctx.player;
+    const { at, fall } = this.settle(p.position, dir, dist);
+    ctx.audio.play('weapon_holster');
+    const s = this.session;
+    const by = 'Confiscated';
+    if (s && !s.hosting) {
+      const q = ++this.asks;
+      const d = this.add({ ...kit, id: -q, at, by }, false, this.mySlot, fall, 0);
+      d.pending = q;
+      if (!d.mark) d.mark = this.marker(d);
+      this.tell({ op: 'drop', q, fall, gun: { ...kit, id: 0, at, by: '' } });
+      return this.wire(d);
+    }
+    const d = this.add({ ...kit, id: ++this.serial, at, by }, false, this.mySlot, fall, 0);
+    if (!d.mark) d.mark = this.marker(d);
+    if (s) this.announce(d);
+    return this.wire(d);
+  }
+
+  /**
+   * Where a gun thrown from `feet` towards `forward` comes to rest: `reach` metres on, short of a wall in the way, on the ground
    * below (off a ledge it falls to the floor under it). `fall` is how far it drops from the hands.
    */
-  private settle(feet: THREE.Vector3, forward: THREE.Vector3): { at: [number, number, number]; fall: number } {
+  private settle(feet: THREE.Vector3, forward: THREE.Vector3, reach = AHEAD): { at: [number, number, number]; fall: number } {
     const physics = this.ctx.physics;
     const flat = Math.hypot(forward.x, forward.z) || 1;
     const dir = _w.set(forward.x / flat, 0, forward.z / flat);
     const hands = _v.set(feet.x, feet.y + HANDS, feet.z);
-    const wall = physics.raycast(hands, dir, AHEAD + WALL_GAP, CG.World);
-    const ahead = wall ? Math.max(0, wall.distance - WALL_GAP) : AHEAD;
+    const wall = physics.raycast(hands, dir, reach + WALL_GAP, CG.World);
+    const ahead = wall ? Math.max(0, wall.distance - WALL_GAP) : reach;
     hands.addScaledVector(dir, ahead);
     const floor = physics.raycast(hands, DOWN, MAX_FALL, CG.World);
     // No floor in reach (a pit, the edge of the map): it stays at the feet's height, as it always has.

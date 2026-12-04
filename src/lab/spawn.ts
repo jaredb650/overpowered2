@@ -17,6 +17,7 @@ import { soldierOf } from '../enemies/outpost/soldier';
 import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
 import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
 import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
+import { ProvostMarshalManager } from '../enemies/outpost/overtime/bosses/provostMarshal';
 import type { AiMode } from './settings';
 
 const REACH = 40;
@@ -386,6 +387,28 @@ export class LabSpawner {
       dressWeaponsTeamMember(loader, 'loader', this.ctx, true);
     }
     return [gunner, loader];
+  }
+
+  private provostMgr: ProvostMarshalManager | null = null;
+
+  /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair (or `at`). */
+  provostMarshal(ai: AiMode, at?: THREE.Vector3, withDetail = true): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    const outpost = this.enemies.outpost as unknown as { overtime?: { provost?: ProvostMarshalManager } } | null;
+    if (outpost?.overtime?.provost) {
+      return outpost.overtime.provost.spawnAt(pos, 1, withDetail, ai === 'on');
+    }
+    if (!this.provostMgr) {
+      this.provostMgr = new ProvostMarshalManager(this.ctx, this.enemies.outpost, this.enemies);
+    }
+    return this.provostMgr.spawnAt(pos, 1, withDetail, ai === 'on');
+  }
+
+  /** Ticks standalone Test Range bosses (when Outpost OvertimeLoop is not running). */
+  update(dt: number): void {
+    if (this.provostMgr && !this.enemies.outpost) {
+      this.provostMgr.update(dt);
+    }
   }
 
   /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
