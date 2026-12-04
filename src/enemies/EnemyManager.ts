@@ -372,7 +372,7 @@ export class EnemyManager implements EnemySystem {
   // -------------------------------------------------------------------------------------------
 
   spawn(id: EnemyId, position: THREE.Vector3): Enemy | null {
-    const cap = ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'sump' ? 72 : MAX_ALIVE;
+    const cap = ACTIVE.def.id === 'endless_war' || ACTIVE.def.id === 'sump' || ACTIVE.def.id === 'proving_ground' ? 72 : MAX_ALIVE;
     if (this.alive.length >= cap) return null;
     const { ctx } = this;
     const def = ENEMIES[id];

@@ -162,8 +162,8 @@ export class ScoreKeeper {
   add(points: number, reason: string, position?: EnemyInstance['center']): void {
     this.score += points;
     this.ctx.events.emit('score:gain', { points, reason, position });
-    // A run on custom Crucible rules is unranked. The record stays the standard game's, so nothing is announced or written.
-    if (this.score > this.highScore && !rulesCustom()) {
+    // An unranked contract (like The Sandbox) or a run on custom Crucible rules never announces or writes a record.
+    if (ACTIVE.ranked && !rulesCustom() && this.score > this.highScore) {
       this.highScore = this.score;
       if (!this.beatHighScore && this.storedHighScore > 0) {
         this.beatHighScore = true;

@@ -6,6 +6,7 @@ import type {
 import { Kit } from './kit/kit';
 import type { Mat } from './kit/geo';
 import { buildSignMaterial, resetSignAtlas } from './kit/signs';
+import { buildNeonMaterial, resetNeonAtlas } from './kit/neonSign';
 import { buildPlywoodMaterial, buildStencilMaterial, resetStencilAtlas } from './kit/stencil';
 import { type MapDef, selectMap } from './map/maps';
 import { MapSpec } from './map/spec';
@@ -24,7 +25,7 @@ const FALLBACK: Partial<Record<Mat, [number, number?, number?, number?]>> = {
 };
 const FALLBACK_EMISSIVE: Partial<Record<Mat, number>> = {
   emissiveCyan: 0x4fd7ff, emissiveMagenta: 0xe24bff, emissiveOrange: 0xff7a26, emissiveRed: 0xff2a24, emissiveWhite: 0xdce9ff, lava: 0xff5a14,
-  emissiveDim: 0x6a5a46, screen: 0x3c5c6a,
+  emissiveDim: 0x6a5a46, screen: 0x3c5c6a, neon: 0x38e8ff,
 };
 
 export class World implements WorldSystem {
@@ -56,6 +57,7 @@ export class World implements WorldSystem {
     let m = this.materials.get(name);
     if (m) return m;
     if (name === 'signs') m = buildSignMaterial(this.ctx);
+    else if (name === 'neon') m = buildNeonMaterial(this.ctx);
     else if (name === 'stencil') m = buildStencilMaterial(this.ctx);
     else if (name === 'plywood') m = buildPlywoodMaterial(this.ctx);
     else {
@@ -97,6 +99,7 @@ export class World implements WorldSystem {
     };
 
     resetSignAtlas();
+    resetNeonAtlas();
     resetStencilAtlas();
     const kit = new Kit(ctx.physics);
     const spec = this.spec;
@@ -142,6 +145,10 @@ export class World implements WorldSystem {
     if (def.atmosphere) {
       (ctx.render as { setAtmosphere?: (a: 'night' | 'dawn' | 'overcast') => void }).setAtmosphere?.(def.atmosphere);
     }
+    if (def.fogDensity !== undefined) {
+      const fog = (ctx.render as unknown as { fog?: { density: number } }).fog;
+      if (fog) fog.density = def.fogDensity;
+    }
 
     // The light bake runs in a worker, so start it first and let nav use the main thread in the meantime.
     const t3 = performance.now();
@@ -164,6 +171,8 @@ export class World implements WorldSystem {
     this.report.navLinks = stats.links;
     this.report.navRemoved = stats.removed;
     this.report.navMs = Math.round(stats.ms);
+    this.report.navMemoryBytes = this.navGraph.memoryBytes();
+    this.report.navCell = this.navGraph.cell;
     this.objects.walls.attach(this.navGraph);
     this.objects.props.attach(this.navGraph);
     this.objects.destruction.attachNav(this.navGraph);

@@ -179,6 +179,10 @@ export class CoopScreen implements Screen {
     const copy = h('button', 'co-copy', 'Copy');
     copy.type = 'button';
     copy.addEventListener('click', () => this.copy());
+    const sandboxOff = h('button', 'co-mode co-mode-disabled', 'The Sandbox · Solo only for now');
+    sandboxOff.type = 'button';
+    sandboxOff.disabled = true;
+    sandboxOff.title = 'Solo only for now';
     this.modes = div('co-modes',
       span('nt-k', 'Mode'),
       div('co-mode-row', ...MODES.map(({ label }, i) => {
@@ -189,7 +193,7 @@ export class CoopScreen implements Screen {
         });
         button.addEventListener('click', () => this.pickMode(i));
         return button;
-      })),
+      }), sandboxOff),
       this.modeNote,
     );
     this.lobbyPanel = div('',

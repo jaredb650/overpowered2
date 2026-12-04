@@ -27,7 +27,7 @@ export interface ActiveContract {
 }
 
 /** A record, not a list, so a new map that is missing here fails the typecheck. The real table imports three.js. */
-const MAP_IDS: Record<MapId, true> = { crucible: true, killhouse: true, outpost: true, fort: true, holdfast: true, office: true, range: true, annex: true, rooftop: true, chancery: true, bank: true, desert: true, badlands: true, endless_war: true, dogfight: true, airbase: true, strait: true, halcyon: true, openmind: true, sump_rim: true, sump_works: true, sump_deep: true, sump_kettle: true,
+const MAP_IDS: Record<MapId, true> = { crucible: true, killhouse: true, outpost: true, fort: true, holdfast: true, office: true, range: true, annex: true, rooftop: true, chancery: true, bank: true, desert: true, badlands: true, endless_war: true, dogfight: true, airbase: true, strait: true, halcyon: true, openmind: true, sump_rim: true, sump_works: true, sump_deep: true, sump_kettle: true, proving_ground: true,
   // ARBITRATION (PVP).
   sandglass: true, abattoir: true, spindle: true, skyline_pvp: true, faultline: true, frontline: true };
 
@@ -41,7 +41,7 @@ export function pickContract(contract: string | null, map: string | null): Activ
     : CONTRACTS.find(c => c.map === namedMap) ?? CONTRACTS.find(c => playsOn(c, namedMap));
   const def = CONTRACTS.find(c => c.id === contract) ?? owner ?? DEFAULT_CONTRACT;
   const resolved = namedMap ?? def.map;
-  return { def, map: resolved, ranked: playsOn(def, resolved) };
+  return { def, map: resolved, ranked: !def.unranked && playsOn(def, resolved) };
 }
 
 /** The contract's own map, or one of the maps it also plays on (`ContractDef.alsoOn`). */

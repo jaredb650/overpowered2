@@ -21,6 +21,12 @@ import {
   ENDLESS_WAR_NORTH_YAW,
   ENDLESS_WAR_VEHICLE_PAD,
 } from '../../world/map/endlessWar/plan';
+import {
+  AIRFIELD_SPEC,
+  HELIPAD_SPEC,
+  PROVING_QUAD_SPAWN,
+  PROVING_QUAD_YAW,
+} from '../../world/map/proving/plan';
 import { DRIVE_VEHICLES, VEHICLE_ASKED } from './data';
 import { HIJACK_MAP, type DriveVehicleId } from './types';
 import { DriveableVehicle } from './vehicle';
@@ -159,7 +165,29 @@ export class DriveableManager {
 
     ctx.events.on('run:start', () => {
       this.clear();
+      const onProving = ACTIVE.map === 'proving_ground';
       if (VEHICLE_ASKED) {
+        if (onProving) {
+          const def = DRIVE_VEHICLES[VEHICLE_ASKED];
+          let pos: THREE.Vector3;
+          let yaw: number;
+          if (def.category === 'jet') {
+            const p = AIRFIELD_SPEC.runway.takeoffSpawn;
+            pos = new THREE.Vector3(p[0], p[1], p[2]);
+            yaw = AIRFIELD_SPEC.runway.takeoffYaw;
+          } else if (def.category === 'helicopter') {
+            const pad = HELIPAD_SPEC.pads[0];
+            pos = new THREE.Vector3(pad.at[0], pad.at[1], pad.at[2]);
+            yaw = pad.yaw;
+          } else {
+            const spawn = ctx.world.playerSpawns[0];
+            pos = spawn ? spawn.position.clone() : new THREE.Vector3(0, 0, 0);
+            yaw = PROVING_QUAD_YAW;
+          }
+          const v = this.spawn(VEHICLE_ASKED, pos, yaw);
+          v.board(0);
+          return;
+        }
         const spawn = ctx.world.playerSpawns[0];
         if (spawn) {
           const v = this.spawn(VEHICLE_ASKED, spawn.position, spawn.yaw);
@@ -167,7 +195,13 @@ export class DriveableManager {
         }
         return;
       }
-      if (ACTIVE.def.id === 'dogfight') {
+      if (onProving) {
+        this.spawn(
+          'quad',
+          new THREE.Vector3(PROVING_QUAD_SPAWN[0], PROVING_QUAD_SPAWN[1], PROVING_QUAD_SPAWN[2]),
+          PROVING_QUAD_YAW,
+        );
+      } else if (ACTIVE.def.id === 'dogfight') {
         this.stageCarrierJet('hornet', false);
       } else if (ON_RANGE) {
         this.stagePool(RANGE_MOTOR_POOL);

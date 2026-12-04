@@ -138,8 +138,9 @@ export class CoverMap {
 
     this.minX = nav.minX;
     this.minZ = nav.minZ;
-    this.cols = Math.ceil(nav.nx / GRID);
-    this.rows = Math.ceil(nav.nz / GRID);
+    const navCell = nav.cell ?? 1;
+    this.cols = Math.ceil((nav.nx * navCell) / GRID);
+    this.rows = Math.ceil((nav.nz * navCell) / GRID);
     this.grid = Array.from({ length: this.cols * this.rows }, () => []);
     this.spots = [];
     const at = new THREE.Vector3();
