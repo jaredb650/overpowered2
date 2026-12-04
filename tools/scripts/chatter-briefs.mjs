@@ -23,6 +23,14 @@ function setup() {
     log.lines.push({ wave: ctx.waves.wave, kind: l.kind, text: l.text, voice: l.voice, t: ctx.time.elapsed });
   });
   const o = ctx.enemies.outpost;
+  // Why a briefing was not said: every trace of the 'brief' conversation (opened, refused, dropped, skipped).
+  log.trace = [];
+  const prev = o.comms.trace;
+  o.comms.trace = (what, id, why, serial) => {
+    if (id === 'brief') log.trace.push({ wave: ctx.waves.wave, t: +ctx.time.elapsed.toFixed(1), what, why });
+    prev?.(what, id, why, serial);
+  };
+  ctx.events.on('wave:start', e => log.trace.push({ wave: e.wave, t: +ctx.time.elapsed.toFixed(1), what: 'wave:start', squads: o.lastSquadId }));
   const blind = () => {
     if (log.stop) return;
     for (const s of o.soldiers) {
@@ -90,7 +98,7 @@ export default async function briefs(page, h) {
   const all = log.lines.map(l => l.text);
   const anyRepeats = all.filter((t, i) => all.indexOf(t) !== i);
   const name = where.map ?? 'default';
-  const out = { where, waves: WAVES, briefed: openers.length, openerRepeats: repeats, anyLineRepeats: anyRepeats, per };
+  const out = { where, waves: WAVES, briefed: openers.length, openerRepeats: repeats, anyLineRepeats: anyRepeats, per, trace: log.trace };
   writeFileSync(join(h.outDir, `briefs-${name}.json`), JSON.stringify(out, null, 1));
   writeFileSync(join(h.outDir, `briefs-${name}.txt`), per.map(p => `wave ${p.wave}: ${p.opener ?? '(none)'}\n${p.rest.map(r => `        ${r}`).join('\n')}`).join('\n') + `\n\nopener repeats: ${repeats.length}; any line repeated: ${anyRepeats.length}\n`);
   return { briefed: openers.length, openerRepeats: repeats.length, anyLineRepeats: anyRepeats.length };

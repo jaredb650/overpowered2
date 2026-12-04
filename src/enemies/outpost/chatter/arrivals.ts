@@ -39,6 +39,8 @@ const BRIEF_WAIT = 20;
 /** Men of the first squad in before the briefing starts (or `BRIEF_SOON` s after the squad formed, whoever is there). */
 const BRIEF_MEN = 2;
 const BRIEF_SOON = 6;
+/** Seconds the briefing's opening report waits for the radio net. */
+const OPENER_PATIENCE = 12;
 /** Men lost last wave that count as many. */
 export const LOST_MANY = 12;
 /**
@@ -303,7 +305,9 @@ export class Arrivals {
     c.apt = () => this.wave === wave && !this.contact(q, this.w.now);
     // The report is a call of its own on the net: it waits for the air like any (the answers follow it).
     // Never the same briefing twice in a match: only lines not said yet, while there are any (rules.ts `fresh`).
-    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: 6, turn: true, fresh: true });
+    // It waits for the radio net like any call; at a wave's start the net is busy, and 6 s lost a briefing in about one wave of
+    // ten in the browser (tools/scripts/chatter-briefs.mjs), so it waits up to `OPENER_PATIENCE`.
+    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: OPENER_PATIENCE, turn: true, fresh: true });
     if (b) {
       c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6, fresh: true });
       if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6, fresh: true });
