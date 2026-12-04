@@ -468,6 +468,12 @@ to mono, +3.5 dB (mono peak -2.6 dB, as the old file's -2.5), a 0.15 s fade-out 
 row's loudness went from 0.206 to 0.164 with its ladder level left alone, so the played level is the same, and
 `gimlet_suppressed_shot` is unchanged here (loudness 0.118; changed in its own entry below).
 
+**The Gimlet's suppressed shot, replaced** (2026-12-03, the owner's `gimletSuppressedNew.mp3`). Really a 320 kbit/s stereo MP3, 0.94 s, silent
+for the first 50 ms: mixed to mono at 44.1 kHz, the first 40 ms cut (10 ms of lead-in kept), +5.2 dB (mono peak -3.3 dB, as the old
+file's -3.4), a 0.15 s fade-out from 0.7 s over the last of the room noise, 160 kbit/s, 0.90 s long. Its measured loudness is 0.204
+against the old file's 0.118 (the new recording is much louder in the 50 ms window), so the catalog row's loudness went from 0.118 to
+0.204 with its ladder level left alone, so the played level is unchanged: on the ladder it sits 0.32 against 0.21 under the bare shot, about 3.7 dB.
+
 **The Awl's shots** (2026-11-16, the owner's `scoutShot.mp3` and `scoutSuppressedShot.mp3`). `awl_shot` replaces the stand-in
 `harrow_shot` at pitch 0.88, `awl_suppressed_shot` (the `awlCan` mod) the stand-in `gimlet_suppressed_shot` at 0.8; both play at
 pitch 1. `scoutShot` was a 1 s stereo WAV at 40 kHz inside an `.mp3` name, `scoutSuppressedShot` a real 192 kbit/s stereo MP3 that
