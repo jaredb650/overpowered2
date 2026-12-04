@@ -18,13 +18,13 @@ import { lerp, randomInSpread, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import { TUNING, WEAPONS, type WeaponDef } from './data';
 import { inMove } from './handling';
-import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, pelletShare, rumbleAt, spinNeeds } from './mattock';
+import { BLEED, FLASH, FLING, RUBBER, bleedBonus, flingAt, flingForce, flingTorque, groundCapAt, pelletShare, pullCapOf, rumbleAt, spinNeeds } from './mattock';
 
 /**
- * Pellets a pull is planned for: the flechette load's 44 with a perk's extra on top. Past it, pellets push as at range and
- * take no share of `PULL_CAP`.
+ * Pellets a pull is planned for: the flechette load's 140 darts with a pellet perk's triple on top. Past it, pellets push as
+ * at range and take no share of `PULL_CAP`.
  */
-const MAX = 64;
+const MAX = 448;
 /**
  * The wall's budget: at most this many of a pull's pellets mark a body the same pull has just killed (Combat `hitCorpses`, a
  * quarter of a crowd blast's cost: blood soak, wounds, pushes). The rest go on through him to whoever is behind. 12 is the
@@ -228,8 +228,9 @@ export class MattockFire {
     if (!target.alive && this.intoDead++ >= FRESH_CORPSE_PELLETS) shot.skipCorpses = true;
     const k = this.bodies.indexOf(target);
     if (k < 0) return;
-    // The cap goes by the row's own damage, so a perk's multiplier still multiplies what is left.
-    shot.damage = this.damage * pelletShare(this.counts[k]!, def.damage);
+    // The cap goes by the row's own damage, so a perk's multiplier still multiplies what is left. The Pound of Flesh choke
+    // lifts it (`pullCap`), but not on a boss.
+    shot.damage = this.damage * pelletShare(this.counts[k]!, def.damage, pullCapOf(def.pullCap, target.isBoss));
     // A rubber round knocks a man flat itself (`after`); it never spins him.
     if (def.load === 'rubber' || def.load === 'flash' || this.spun[k]) return;
     if (this.counts[k]! < spinNeeds(def.pellets)) return;

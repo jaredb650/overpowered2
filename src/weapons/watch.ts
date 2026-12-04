@@ -288,6 +288,7 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockTube: { look: 'none', sees: MAG },
   mattockBrake: { look: 'report', sees: 'the flash thrown sideways out of the brake\'s ports and a sharper crack on the report' },
   mattockDuckbill: { look: 'pellets', sees: 'the flat fan of pellets, wide across and squeezed up and down (the row\'s ellipse, from the same seed), and the flash fanned flat' },
+  mattockPound: { look: 'pellets', sees: 'the beam: every pellet in a tight cone (the row\'s, from the same seed) into one man, and the long narrow jet of a flash' },
   mattockGrease: { look: 'rate', sees: 'the faster pump: the rack heard sooner' },
   mattockWalnut: { look: 'none', sees: 'less kick for the shooter: nothing a watcher sees' },
   mattockRibbed: { look: 'none', sees: 'less shake for the shooter: nothing a watcher sees' },

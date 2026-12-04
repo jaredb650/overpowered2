@@ -68,10 +68,23 @@ export function flingTorque(distance: number, bonus = 0): number {
  */
 export const PULL_CAP = 520;
 
-/** The share of its damage each of `count` pellets of `damage` keeps on one body: 1 up to `PULL_CAP` together. */
-export function pelletShare(count: number, damage: number): number {
+/**
+ * The most one pull puts into a boss while a row lifts `PULL_CAP` (the Pound of Flesh choke, owner 2026-12-04: "a pound of
+ * flesh" into one man): 900, what an instakill does to a boss (data.ts `bossHit`, the autocannon's `bossDamage`). A
+ * Juggernaut (2,600 at wave 1) takes three pulls of the beam where the round cone takes five.
+ */
+export const BOSS_PULL_CAP = 900;
+
+/** The cap on one body of one pull: `PULL_CAP` unless the row lifts it (`pullCap`), and then a boss at `BOSS_PULL_CAP`. */
+export function pullCapOf(pullCap: number | undefined, boss: boolean): number {
+  if (pullCap === undefined) return PULL_CAP;
+  return boss ? Math.min(pullCap, BOSS_PULL_CAP) : pullCap;
+}
+
+/** The share of its damage each of `count` pellets of `damage` keeps on one body: 1 up to `cap` (`PULL_CAP`) together. */
+export function pelletShare(count: number, damage: number, cap: number = PULL_CAP): number {
   const total = count * damage;
-  return total <= PULL_CAP ? 1 : PULL_CAP / total;
+  return total <= cap ? 1 : cap / total;
 }
 
 /** Pellets a body needs of a pull of `pellets` before it takes the spin. */

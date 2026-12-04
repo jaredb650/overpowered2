@@ -287,6 +287,11 @@ export interface WeaponDef {
    */
   fling?: boolean;
   /**
+   * The most one pull puts into one body, for a distance-fling gun (weapons/mattock.ts `pullCapOf`): left out, `PULL_CAP`
+   * (the wall's 520); the Pound of Flesh choke lifts it (mods.ts `MATTOCK_POUND`), a boss still capped at `BOSS_PULL_CAP`.
+   */
+  pullCap?: number;
+  /**
    * The momentum bleed (the Mattock's, weapons/mattock.ts BLEED): the shot never shoves the player; it holds forward speed down a
    * moment on the ground and takes some of the speed along the aim in the air, and what it took goes into the fling.
    */

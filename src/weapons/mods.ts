@@ -63,6 +63,13 @@ export const MATTOCK_BRAKE = { kick: 0.5, shake: 0.5, fovPunch: 0.6, recoil: 0.7
  * cone (core/math.ts `randomInSpread`), in the muzzle slot, so it and the brake exclude each other.
  */
 export const MATTOCK_DUCKBILL = { x: 1.8, y: 0.35 } as const;
+/**
+ * The Pound of Flesh choke (owner, 2026-12-04: the duckbill's opposite, "a pound of flesh" into one man): the cone `spread`
+ * times as wide (0.14 to 0.0168, a disc 0.34 m across at 10 m; 0.012 behind the long barrel, the multipliers stacking), the
+ * falloff's start and end `reach` times as far out and its floor at least `floor`, and the cap on one body lifted
+ * (`pullCap`: none on a man, a boss at mattock.ts `BOSS_PULL_CAP`). In the muzzle slot: brake, duckbill or this.
+ */
+export const MATTOCK_POUND = { spread: 0.12, reach: 1.5, floor: 0.55 } as const;
 export const MATTOCK_STOCK = { kick: 0.72, recoil: 0.8, draw: 0.05 } as const;
 export const MATTOCK_RIBBED = { shake: 0.72, kick: 0.88, ads: 0.07 } as const;
 export const MATTOCK_SLICK = { draw: 0.72, ads: 0.68 } as const;
@@ -769,6 +776,19 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     id: 'mattockDuckbill', weapon: 'mattock', name: 'Duckbill choke', slot: 'muzzle',
     patch: { muzzle: 'mattockDuckbill', ellipse: MATTOCK_DUCKBILL },
   },
+  // The Pound of Flesh choke: a long full choke squeezing the pattern to a beam (MATTOCK_POUND), the whole pull into one man
+  // at range, uncapped on him; the flash a long narrow jet. In the muzzle slot. Runs after the barrels (MOD_ORDER), so it
+  // tightens the long barrel's cone and pushes out its reach in turn.
+  mattockPound: {
+    id: 'mattockPound', weapon: 'mattock', name: 'Pound of Flesh choke', slot: 'muzzle',
+    patch: { muzzle: 'mattockPound', pullCap: Infinity },
+    adjust: d => ({
+      spread: d.spread * MATTOCK_POUND.spread,
+      ...(d.falloff ? {
+        falloff: { from: d.falloff.from * MATTOCK_POUND.reach, to: d.falloff.to * MATTOCK_POUND.reach, floor: Math.max(d.falloff.floor, MATTOCK_POUND.floor) },
+      } : {}),
+    }),
+  },
   // The pump at MATTOCK_GREASE: 0.95 s to 0.7 s between shots, the rack sounds and the forend with it. Still one shot a pull.
   mattockGrease: {
     id: 'mattockGrease', weapon: 'mattock', name: 'Greased pump', patch: {},
@@ -872,9 +892,9 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
   rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
-  // The Mattock's 40 pellets would make 140 darts by the shared rule: it keeps 44 darts, each 27 (1,188 a blast, 0.87 of its
-  // buckshot's 1,360, the rule's share), under the same cap on one body (mattock.ts PULL_CAP).
-  mattockFlechette: { ...flechette('mattock'), patch: { ...flechette('mattock').patch, pellets: 44, damage: 27 } },
+  // The Mattock's darts by the shared rule (owner, 2026-12-04: "to the extreme"; it was pinned at 44 of 27): 140 darts of 8.5,
+  // 1,190 a blast (0.875 of its buckshot's 1,360), under the same cap on one body (mattock.ts PULL_CAP).
+  mattockFlechette: flechette('mattock'),
   thresherDragon: dragon('thresher'), billhookDragon: dragon('billhook'), mattockDragon: dragon('mattock'),
   harrowApi: incendiary('harrow'), flailApi: incendiary('flail'),
   // 40mm FireStorm: swaps Metal Storm's 36-barrel small-bore block for a stacked 40mm HE grenade matrix.
@@ -998,7 +1018,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',
-  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill',
+  'mattockDot', 'mattockSlug', 'mattockRubber', 'mattockFlash', 'mattockSawn', 'mattockLong', 'mattockTube', 'mattockBrake', 'mattockDuckbill', 'mattockPound',
   'mattockGrease', 'mattockWalnut', 'mattockRibbed', 'mattockSlick',
   'judgeHammer', 'judgeGrip', 'judgeLong', 'judgeComp',
   'rocketTube', 'rocketWp', 'rocketThermo', 'rocketTandem', 'rocketAirburst', 'rocketTwin', 'rocketBunker', 'rocketBooster', 'rocketTripwire', 'mglLong', 'mglTrigger', 'howitzerCluster',

@@ -158,6 +158,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xff9800, 2.6), size: 0.42, points: 8, inner: 0.22, petals: 0, petalLength: 0, life: FLASH * 1.8,
     light: 0xffa040, lightPower: 21, lightRadius: 19, wisp: 0.26, sparks: 18,
   },
+  // Through the Pound of Flesh choke: a tight star and one long narrow jet down the line of the shot, a white-hot core inside it
+  // (`MATTOCK_POUND_FLASH`): the beam's fire.
+  mattockPound: {
+    color: hot(0xffa400, 2.6), size: 0.3, points: 8, inner: 0.2, petals: 1, petalLength: 2.9, life: FLASH * 1.8,
+    light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.24, sparks: 14,
+  },
   // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
   mattockBrake: {
     color: hot(0xff9800, 2.6), size: 0.3, points: 7, inner: 0.24, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
@@ -187,6 +193,8 @@ export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, le
  * level plane, the middle ones longest (`length` m, falling to `edge` of it at the ends), `width` wide. Metres before the
  * view-model scale. The pattern it throws is as flat (mods.ts `MATTOCK_DUCKBILL`).
  */
+/** The Pound of Flesh's white-hot core: a jet `length` m long and `width` wide inside the main one, for `life` s. Before scale. */
+export const MATTOCK_POUND_FLASH = { length: 1.9, width: 0.055, life: 0.055 } as const;
 export const MATTOCK_DUCKBILL_FLASH = { tongues: 7, fan: 0.62, length: 1.15, edge: 0.55, width: 0.11, life: 0.06 } as const;
 /**
  * Unsuppressed short-barrel Harrow side blast: wide twin concussive tongues out to the flanks (0.46 m, was 0.42: the punch moved
@@ -205,6 +213,7 @@ export const MATTOCK_BLAST = {
   mattockLong: { second: 0.5, ring: 0.14, ringLife: 0.07, puffs: 4, throw: 11, lightLife: 0.09 },
   mattockBrake: { second: 0.45, ring: 0, ringLife: 0, puffs: 6, throw: 6, lightLife: 0.08 },
   mattockDuckbill: { second: 0.5, ring: 0, ringLife: 0, puffs: 5, throw: 8, lightLife: 0.09 },
+  mattockPound: { second: 0.42, ring: 0.09, ringLife: 0.06, puffs: 3, throw: 14, lightLife: 0.08 },
 } as const;
 type MattockKind = keyof typeof MATTOCK_BLAST;
 const MATTOCK_SECOND = hot(0xffe08a, 3.2);
@@ -348,6 +357,13 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
         );
       }
     }
+  }
+
+  if (kind === 'mattockPound') {
+    // The core of the jet: white-hot, thin, straight down the shot.
+    const j = MATTOCK_POUND_FLASH;
+    const dl = Math.hypot(dx, dy, dz) || 1;
+    layer.petal(px, py, pz, dx / dl, dy / dl, dz / dl, MATTOCK_SECOND, j.length * scale * rand(0.9, 1.1), j.width * scale, birth, j.life, 0.85, 0.5, 5);
   }
 
   if (kind === 'mattockDuckbill') {

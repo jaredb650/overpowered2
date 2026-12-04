@@ -1314,7 +1314,7 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   taken adds 0.1 spin (max +0.8) and 6% push (max x1.5) a m/s.
 - **Mods** (`MATTOCK_*` in `mods.ts`): Slugs, Rubber bullets (blunt: `load: 'rubber'`), Flash shell
   (`load: 'flash'`), dragon's breath and flechettes (`DRAGON_GUNS`, `FLECHETTE_GUNS`), sawn-off and choked long barrels, extended
-  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`) or **duckbill choke** (below), greased pump (0.7 s), walnut stock (new `stock`
+  tube (6), muzzle brake (kick and shake halved, side-port flash `mattockBrake`), **duckbill choke** or **Pound of Flesh choke** (below), greased pump (0.7 s), walnut stock (new `stock`
   slot), ribbed and slick forends (new `forend` slot), reflex sight, light, laser. `isBlunt` (`mattock.ts`) is the one test for
   the two blunt loads: no blood or wall blood (`Combat.strike`, `remoteHit`), no wound, bore or bleed (`Gore.wound`, corpse hits,
   `wounds.read`, `wearScaleOf`), the head kept on a kill (`damage.ts`), a dull `hit_punch` and a dust puff instead.
@@ -1332,6 +1332,38 @@ the owner's decisions, is `docs/proposals/mattock.md`. In short:
   the packed 28 at 6 m 11.2 and at 10 m 13.2 (round 8.0, 9.1); one Trooper at 3 m still killed 5/5 and thrown 12.5 m. Other
   shapes tried on the line (8 m / 10 m): 1.6 x 0.5 4.4 / 5.0, 1.7 x 0.45 4.8 / 5.3, 2.0 x 0.4 5.1 / 6.1. What it gives up: the
   brake's halved kick, and height (a leaper in the air or a man on a ledge is in a band 0.1 rad tall).
+- **Flechettes to the extreme** (2026-12-04, owner): `mattockFlechette` is the shared rule now, **140 darts of 8.5** (1,190 a
+  blast) where it was pinned at 44 of 27. The pull's planner (`mattockFire.ts` `MAX`) plans 448 (140 under a pellet perk's
+  triple), so no dart escapes the cap on one body; a teammate's screen takes up to `MAX_RAYS` 512 rounds a shot
+  (`net/world/remoteFire.ts`, was 256: 140 darts doubled by Bloodthirst would have shown nothing). Cost on the packed 28-husk
+  crowd (`tools/scripts/mattock-crowd.mjs`, run alone, median of 6): the trigger pull 37 to 41 ms at 6 m and 27 to 28 at 10 m
+  where buckshot is 22 to 23 and 18 to 22; the slowest frame 58 to 62 ms and 46 to 50 against 45 and 38 to 40. 100 darts saves
+  only about 3 ms: the cost goes with the bodies hit and killed (skin hit test, the enemy ray, wounds, ragdolls), not the
+  dart count. A cap on instant blood collars a body a frame was tried and dropped (darts spread over many bodies, so it
+  rarely fired). Kills on the packed crowd: 7.2 to 7.7 at 6 m, 8.2 to 9 at 10 m, as buckshot. Co-op matrix `mattock-flechette`:
+  420 of 420 darts within 0.8 m of the shooter's on both watchers.
+- **Pound of Flesh choke** (`mattockPound`, 2026-12-04, owner: the duckbill's opposite, "a pound of flesh"): a muzzle device
+  (excludes the brake and the duckbill), stacking with a barrel and a load. `MATTOCK_POUND`: the cone x0.12 (0.0168 rad; 0.012
+  behind the long barrel, its `adjust` runs after the barrels' in `MOD_ORDER`), the falloff's start and end x1.5 and its floor
+  at least 0.55 (plain 21 to 51 m, long 33 to 67.5 m), and `pullCap: Infinity`: no cap on a man. **Boss rule** (`mattock.ts`
+  `pullCapOf`, `BOSS_PULL_CAP`): a boss takes at most 900 of one pull, what an instakill does to a boss (`bossHit`, the
+  autocannon's `bossDamage`); without the choke every body keeps the 520 `PULL_CAP`. Crosshair: the true-cone brackets now read
+  the fitted gun's cone (`Weapons.spreadAngle`; they read the bare row before, so the barrels never moved them either) and close
+  right in. Flash `mattockPound`: a tight star, one long narrow jet and a white-hot core down the shot (`MATTOCK_POUND_FLASH`).
+  Shop 900 credits, catalogue wave 10 (Endless Humans 5). Measured (`tools/scripts/mattock-beam.mjs`, one body on the range's
+  open lane at x 37, AI off, damage summed at `applyDamage` on a 100,000-health copy, kills on the real one, 5 pulls):
+
+  | one Trooper (70) | 10 m | 20 m | 30 m |
+  |---|---|---|---|
+  | round cone | 170 a pull, 5/5 killed | 62, 0/5 | 43, 1/5 |
+  | Pound of Flesh | 1,340, 5/5 | 782, 5/5 | 560, 5/5 |
+  | long + Pound + flechettes | 1,190, 5/5 | 1,119, 5/5 | 275, 5/5 |
+
+  Juggernaut (2,600 at wave 1), 3 pulls each: round 666 / 376 / 114 a pull (4, 7, 23 pulls to kill); the choke 900 / 900 / 785
+  (3, 3, 4); the owner's build 900 at all three (3). The trade-off, packed crowd of 28: the choke 2.2 kills at 6 m and 3.8 at
+  10 m, the owner's build 2 and 2 (buckshot 7.5 and 8). Co-op matrix `mattock-pound` and `mattock-pound-build`: every pellet
+  and dart within 0.8 m of the shooter's on both watchers. Not explained yet: at 30 m 89 of the build's 140 darts land on
+  the Trooper but deliver 275 (8.5 each leaving the gun); at 20 m they deliver 1,119.
 - **Daze** (`enemies.afflict(e, 'daze', s)`, new): a soldier's own concussion (`injuries.concussedUntil`, no orders), the daze sway
   and a stagger of up to 1.6 s; bosses and machines ignore it; a co-op guest's goes to the host as a `daze` status claim (5 s cap).
 - **Sounds:** the owner's `mattock_shot`, `mattock_rack_back`, `mattock_rack_forward`, `mattock_shell_in`, each cued so its
@@ -1345,7 +1377,9 @@ Tests: `src/weapons/mattock.test.ts`. Probes: `tools/scripts/mattock-audio-peak.
 `tools/scripts/mattock-fling-trigger.mjs` (sheet trigger), `tools/scripts/mattock-vm.mjs` (viewmodel and shop shots),
 `tools/scripts/mattock-crowd.mjs` (kills and cost of one blast into a packed crowd, any gun), `mattock-crowd-profile.mjs` (its CPU
 profile under `fireRay`), `mattock-crowd-trigger.mjs` (sheet trigger: the crowd from the eyes or from above),
-`mattock-solo-throw.mjs` (one man's throw, metres and peak speed).
+`mattock-solo-throw.mjs` (one man's throw, metres and peak speed), `mattock-beam.mjs` (one Trooper or the Juggernaut at 10, 20
+and 30 m: damage a pull and kills, per build). `mattock-crowd.mjs` takes `CROWD_MODPATCH` (a mod's row patched in the page);
+`mattock-crowd-trigger.mjs` takes `WALL_X`, `WALL_KIND` and `WALL_CAM=side` (one man down the open lane at x 37).
 
 ## The Tacker: full-auto machine pistol (2026-12-03)
 

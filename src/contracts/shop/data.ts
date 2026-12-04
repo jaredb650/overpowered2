@@ -981,6 +981,10 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 800, wave: 10,
     lore: 'A duckbill choke: the Mattock\'s muzzle, flattened by hydraulic press into a slot. The shot leaves in a line instead of a circle and is distributed across the crowd the way the Council distributes blame: evenly, sideways, and never upward.',
   },
+  mattockPound: {
+    price: 900, wave: 10,
+    lore: 'The Pound of Flesh: a long full choke. Every pellet in the shell is delivered to one recipient, in full, in a single payment. Designed by the Office\'s Collections division for debts that cannot be split between members of the household.',
+  },
   mattockGrease: {
     price: 700, wave: 10,
     lore: 'The Mattock\'s action bars, polished and greased. The pump closes a quarter of a second sooner. It is still a pump: one pull, one shell, one form signed in triplicate.',

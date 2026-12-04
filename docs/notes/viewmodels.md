@@ -589,7 +589,7 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
   with one `relief` for all three, the long barrel put the eye in front of the notch.
 - **Mods** (`mods` in the ViewDef): `walnutStock` hides `rodStock` and `pistolGrip`; `forendRibbed` / `forendSlick` hide `forendStd`; `greaseBars`
   with `greaseBolt`; `brake` hides `crown` (muzzle `muzzleBrake`, moved forward 0.08 by the long barrel, back 0.216 by the
-  sawn-off); `duckbill` likewise (muzzle `muzzleDuckbill`; the barrels move it through `alsoMoves`); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
+  sawn-off); `duckbill` and `pound` likewise (muzzles `muzzleDuckbill`, `muzzlePound`; the barrels move them through `alsoMoves`); `longBarrel` hides `crown`; `tubeExt` hides `tubeStd`; `sawn` hides `barrelFull` and `tubeExt`, has its own sight
   picture (front bead at z -0.432) and moves the light and laser back 0.124; reflex `rmr` on `rmrBase`; light and laser on the
   band's flanks.
 - **Duckbill choke** (`duckbill`, 2026-12-03; `DUCK`): a steel-dark clamp collar over the crown (chamfered lathe, two set screws
@@ -599,6 +599,12 @@ socket on it) 0.02 up and 0.012 back so the firing hand sits on the wrist.
   (capped at the back), and a bright steel lip (an extruded superellipse frame, bevel 0.0016) round the mouth. The first try was
   0.116 wide with two ribs along the flats: too wide for the gun, and the ribs read as loose rods; both went. Close-ups:
   `tools/scripts/mattock-vm.mjs` (`close-mouth`; `MV_CLOSE=mattockDuckbill` adds two cropped shop-studio close-ups).
+- **Pound of Flesh choke** (`pound`, 2026-12-04; `POUND`): a long slim full choke, round all the way so it reads apart from the
+  flat duckbill and the slab brake. A steel-dark collar over the crown with a knurled band, a bright steel wrench hex (0.0262
+  across flats, bevelled) standing proud of it, then a parkerized lathe taper 0.11 m long from r 0.0226 down to 0.0152 (two
+  thirds of the barrel), three bright witness rings along it and a brass band where the constriction starts, and a bevelled
+  bright steel lip flaring a touch past the taper round a black bore narrowed to 0.72 of the barrel's. 0.164 m long in all.
+  Close-ups: `tools/scripts/mattock-vm.mjs` with `MV_FIT=mattockPound MV_CLOSE=mattockPound`.
 - **Clip:** no roll, no yaw anywhere (recoil spring `roll: 0, yaw: 0`). The forend and bolt run 0.11 m on `PUMP` (back 0.30 to
   0.42 s, home 0.46 to 0.62 s; x`MATTOCK_GREASE` greased), the gun dipping 0.02 rad. A reload tips the muzzle up 0.22 rad to show
   the loading port underneath; each shell comes up from the belt in the left hand's pinch and seats at 0.72 of its step, when the

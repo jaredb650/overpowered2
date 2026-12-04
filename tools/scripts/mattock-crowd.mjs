@@ -23,6 +23,8 @@ const ROW_GAP = Number(process.env.CROWD_ROW_GAP ?? 0.9);
 // Mods fitted to the gun before each blast (comma list), e.g. CROWD_MODS=mattockDuckbill.
 const MODS = (process.env.CROWD_MODS ?? '').split(',').filter(Boolean);
 const PATCH = process.env.CROWD_PATCH ? JSON.parse(process.env.CROWD_PATCH) : null;
+// CROWD_MODPATCH='{"mattockFlechette":{"pellets":100}}' patches mods' rows in the page first (a what-if, no rebuild).
+const MODPATCH = process.env.CROWD_MODPATCH ? JSON.parse(process.env.CROWD_MODPATCH) : null;
 const SOLO = process.env.CROWD_SOLO !== '0';
 
 export default async function crowd(page, h) {
@@ -30,12 +32,16 @@ export default async function crowd(page, h) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
   }
-  await page.evaluate(async PATCH => {
+  await page.evaluate(async ({ PATCH, MODPATCH }) => {
     const { ctx } = window.__op2;
     ctx.player.modifiers.invulnerable = true;
     if (PATCH) {
       const { WEAPONS } = await import('/src/weapons/data.ts');
       Object.assign(WEAPONS.mattock, PATCH);
+    }
+    if (MODPATCH) {
+      const { MODS } = await import('/src/weapons/mods.ts');
+      for (const [id, p] of Object.entries(MODPATCH)) Object.assign(MODS[id].patch, p);
     }
     // Times the trigger pull's own work (every pellet's ray, hit, wound and kill) and every frame after it.
     const w = ctx.weapons;
@@ -61,7 +67,7 @@ export default async function crowd(page, h) {
     let last = performance.now();
     const tick = () => { const n = performance.now(); window.__frames.push(n - last); last = n; requestAnimationFrame(tick); };
     requestAnimationFrame(tick);
-  }, PATCH);
+  }, { PATCH, MODPATCH });
 
   const setup = (gun, D, solo) => page.evaluate(({ gun, D, COLS, ROWS, HP, solo, GAP, ROW_GAP, MODS }) => {
     const lab = window.__lab;

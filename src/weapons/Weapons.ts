@@ -547,6 +547,11 @@ export class Weapons implements WeaponSystem, Guard {
     return this.slots[this.current]?.def.ellipse;
   }
 
+  /** The fitted gun's cone half-angle as its mods leave it (a barrel's, the Pound of Flesh choke's), radians. */
+  get spreadAngle(): number {
+    return this.slots[this.current]?.def.spread ?? 0;
+  }
+
   /** The gun's cone, tightened by aiming down its sights. */
   private coneOf(def: WeaponDef): number {
     return def.spread * lerp(1, TUNING.ads.spread, this.aim);
