@@ -3,6 +3,7 @@
  * trigger is live, and is the only part on the frame path: building one happens when a beat opens.
  */
 import type { MissionHost, Trigger, Zone } from './types';
+import { bladeNotShot } from '../weapons/bayonet';
 
 /** What a trigger can see of the mission. */
 export interface WatchFacts {
@@ -106,6 +107,8 @@ export function arm(trigger: Trigger, facts: WatchFacts, fresh = false): Watch {
   if ('event' in trigger) {
     let seen = false;
     const off = facts.host.listen(trigger.event, payload => {
+      // A bayonet's stab or charge is no shot: a mission's cue on the first shot (outpost.ts, the knock) waits for a round.
+      if (trigger.event === 'weapon:fired' && bladeNotShot(payload as Parameters<typeof bladeNotShot>[0])) return;
       if (!trigger.where || matches(payload, trigger.where)) seen = true;
     });
     return { test: () => seen, close: off };

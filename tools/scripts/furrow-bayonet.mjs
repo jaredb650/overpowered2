@@ -293,7 +293,17 @@ async function guestCharge(host, h) {
   const wardenHit = async (who, page) => {
     const uid = await dummy(host, spot.at, 'warden');
     ok(await seen(guest, uid), `the guest has the Warden (${who})`, uid);
-    const before = await host.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid); return { health: e.health, armor: e.armor }; }, uid);
+    // He faces the charge (+Z, where `faceFrom` puts the attacker: yaw 0), held there until the blow, so the blade meets his
+    // chest plate from the front.
+    const before = await host.evaluate(uid => {
+      const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid);
+      (window.__fbWardens ??= {})[uid] = e;
+      e.yaw = 0;
+      clearInterval(window.__fbFace);
+      window.__fbFace = setInterval(() => { if (e.alive) e.yaw = 0; }, 16);
+      const plates = (e.plates ?? []).map(p => ({ hp: p.hp, regions: p.spec.regions, facing: p.spec.facing ?? null }));
+      return { health: e.health, armor: e.armor, plates };
+    }, uid);
     // The other player well out of the way.
     const other = page === guest ? host : guest;
     await other.evaluate(at => { const { ctx } = window.__op2; const V = ctx.player.position.constructor; ctx.player.teleport(new V(at[0] + 9, at[1] + 0.05, at[2] + 5), 0); }, spot.at);
@@ -301,9 +311,11 @@ async function guestCharge(host, h) {
     await h.sleep(400);
     await charge(page, h.sleep);
     const after = await host.evaluate(uid => {
-      const e = window.__op2.ctx.enemies.all?.find?.(x => x.uid === uid) ?? window.__op2.ctx.enemies.alive.find(x => x.uid === uid);
+      clearInterval(window.__fbFace);
+      const e = window.__fbWardens[uid];
       const hits = window.__fbHost.hits.filter(x => x.uid === uid);
-      return { alive: window.__op2.ctx.enemies.alive.some(x => x.uid === uid), health: e ? e.health : null, armor: e ? e.armor : null, hits };
+      const plates = (e?.plates ?? []).map(p => ({ hp: p.hp, regions: p.spec.regions, facing: p.spec.facing ?? null }));
+      return { alive: window.__op2.ctx.enemies.alive.some(x => x.uid === uid), health: e ? e.health : null, armor: e ? e.armor : null, hits, plates };
     }, uid);
     const lost = before.health - Math.max(0, after.health ?? 0);
     return { uid, before, after, lost, amount: after.hits.reduce((t, x) => t + x.amount, 0), dealt: after.hits.reduce((t, x) => t + (x.dealt ?? 0), 0) };
@@ -313,6 +325,12 @@ async function guestCharge(host, h) {
   out.warden = { byGuest, byHost };
   ok(byGuest.after.hits.length === 1 && byHost.after.hits.length === 1, 'one blow each, on the host', out.warden);
   ok(byGuest.after.hits[0]?.mine === false && byHost.after.hits[0]?.mine === true, 'the first is the guest\'s claim, the second the host\'s own', out.warden);
+  // The blade met his chest plate and went through it (a pierce tears the plate it passes: `armour` 'broken'), on both.
+  for (const [who, w] of [['guest', byGuest], ['host', byHost]]) {
+    ok(w.before.armor > 0 && w.after.hits[0]?.armour === 'broken' && w.after.armor < w.before.armor,
+      `the ${who}'s charge met the Warden's chest plate and went through it (armour ${w.before.armor} to ${w.after.armor}, ${w.after.hits[0]?.armour})`,
+      { before: w.before, after: w.after });
+  }
   const near = (a, b) => b > 0 && Math.abs(a - b) / b <= 0.05;
   ok(near(byGuest.amount, byHost.amount) && near(byGuest.lost, byHost.lost) && near(byGuest.dealt, byHost.dealt)
     && byGuest.after.hits[0]?.armour === byHost.after.hits[0]?.armour && byGuest.after.alive === byHost.after.alive,

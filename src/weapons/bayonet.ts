@@ -19,7 +19,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone } from '../characters/rig';
-import { CG, type CharacterInstance, type CorpseHit, type Ctx } from '../core/contracts';
+import { CG, type CharacterInstance, type CorpseHit, type Ctx, type RayHit } from '../core/contracts';
 import { isGuest } from '../core/coop';
 import { toldKill, type DamageResult, type EnemyInstance, type FireNote, type WeaponModifiers } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
@@ -65,12 +65,28 @@ const PIN_AFTER = 0.26;
 /** Metres off the wall the pin's anchor sits: the chest against the wall, the blade through it. */
 const PIN_OFF = 0.14;
 const MAX_LIST = 48;
+/**
+ * A guest's guess of a kill is near-certain when what it knows of his health is under this share of the blow: then it says RUN
+ * THROUGH at once, as alone. A closer guess rides on quietly and says it only when the host's kill arrives.
+ */
+const SURE_SHARE = 0.5;
 
 const UP = new THREE.Vector3(0, 1, 0);
 
 interface Balance {
   downed?: boolean;
   def?: { radius?: number };
+}
+
+/** Holds a direction to at most `MAX_UP` above level, keeping its heading; unit length out. */
+function clampUp(dir: THREE.Vector3): THREE.Vector3 {
+  dir.normalize();
+  const up = Math.sin(MAX_UP);
+  if (dir.y <= up) return dir;
+  const flat = Math.hypot(dir.x, dir.z);
+  if (flat < 1e-6) return dir.set(0, up, -Math.cos(MAX_UP));
+  const k = Math.cos(MAX_UP) / flat;
+  return dir.set(dir.x * k, up, dir.z * k);
 }
 
 /** What the bayonet needs of the arsenal. */
@@ -83,6 +99,8 @@ export interface BayonetHost {
   clearHands(): void;
   /** The muzzle's point in the world, this frame. */
   muzzle(): THREE.Vector3;
+  /** A grenade is cooking in the off hand: the bayonet does not start. */
+  cooking(): boolean;
 }
 
 type Phase = 'idle' | 'hold' | 'stab' | 'floor' | 'lunge' | 'recover';
@@ -134,11 +152,19 @@ export class Bayonet {
   private carryLeft = 0;
   private carryWait = 0;
   private carried = false;
+  private carryBody: CharacterInstance | null = null;
+  /** Who was run through, as he was at the blow: his number and his body, so a recycled enemy or another corpse is never taken. */
+  private carryUid = -1;
+  /** A guest's guess not yet confirmed by the host, and whether RUN THROUGH has been said. */
+  private guessed = false;
+  private announced = false;
   private readonly carryDir = new THREE.Vector3();
   private readonly carryAt = new THREE.Vector3();
   private readonly want = new THREE.Vector3();
   private readonly pinHit: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private readonly pinAnchor = new THREE.Vector3();
+  /** Reused for every world ray (`raycastInto`): nothing is made per call. */
+  private readonly ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
   // Scratch.
   private readonly list: EnemyInstance[] = [];
@@ -209,9 +235,17 @@ export class Bayonet {
     return this.phase === 'lunge';
   }
 
-  /** A press may start the bayonet now. Without the bayonet fitted nothing here stands in the kick's way. */
+  /** The bayonet has the hands: a hold, a blow, a lunge or its lockout, or a body still on the blade. A dry gun's swap waits. */
+  get ownsHands(): boolean {
+    return this.phase !== 'idle' || this.carryEnemy !== null || this.carryChar !== null;
+  }
+
+  /**
+   * A press may start the bayonet now. Without the bayonet fitted nothing here stands in the kick's way. A cooking grenade
+   * holds the off hand: no hold starts under it (the kick, on other guns, is as it always was).
+   */
   get canStart(): boolean {
-    return !this.fitted || (this.phase === 'idle' && this.cooldownLeft <= 0);
+    return !this.fitted || (this.phase === 'idle' && this.cooldownLeft <= 0 && !this.host.cooking());
   }
 
   /** The phase, for the tests and the probe. */
@@ -232,7 +266,7 @@ export class Bayonet {
 
   /** A tap decided elsewhere (executions' tap branch, through `Weapons.quickMelee`): the stab at once, no hold. */
   stabNow(): void {
-    if (this.phase !== 'idle' && this.phase !== 'hold') return;
+    if ((this.phase !== 'idle' && this.phase !== 'hold') || this.host.cooking()) return;
     this.host.clearHands();
     this.ctx.viewmodel.setCharge(0);
     this.tap();
@@ -243,6 +277,12 @@ export class Bayonet {
    * the player is parked or the gun leaves the hand (a switch, the holster, a grenade, a stim, a call-in, a seat, death).
    */
   cancel(): void {
+    // A body on the blade, or one waited for, is let go where it is (an unconfirmed guess was no kill).
+    if (this.carryEnemy || this.carryChar) {
+      if (this.guessed) this.last.killed = false;
+      this.guessed = false;
+      this.loseCarry();
+    }
     if (this.phase === 'idle') return;
     if (this.phase === 'lunge') this.last.ended = 'cancel';
     this.phase = 'idle';
@@ -264,7 +304,10 @@ export class Bayonet {
     if (this.cooldownLeft > 0) this.cooldownLeft = Math.max(0, this.cooldownLeft - dt);
     const p = this.ctx.player;
     if (p.grounded || p.wallRunning) this.airUsed = false;
-    if (this.carryEnemy || this.carryChar) this.carry(dt);
+    if (!this.carryEnemy && !this.carryChar) return;
+    // Parked in a seat: nothing is carried from it.
+    if (p.parked === true) this.loseCarry();
+    else this.carry(dt);
   }
 
   /** The frame of whatever is under way (`busy`). The gun does nothing else while it runs. */
@@ -285,12 +328,13 @@ export class Bayonet {
 
   private updateHold(dt: number): void {
     const c = this.ctx;
-    // Let go: what the hold was worth is the time it was seen held, not this frame's too.
+    // The hold is the player's time from the frame F went down to the frame it came up: this frame counts either way, so a
+    // 0.35 s press is 0.35 s at any frame rate (a one-frame tap is one frame).
+    this.holdT += dt;
     if (!c.input.isDown('melee')) {
       this.release();
       return;
     }
-    this.holdT += dt;
     const b = BAYONET;
     c.viewmodel.setCharge(clamp(this.holdT / b.armAt));
     if (this.holdT >= b.ringFrom) c.hud.hold?.(clamp((this.holdT - b.ringFrom) / (b.armAt - b.ringFrom)));
@@ -445,16 +489,7 @@ export class Bayonet {
     if (!p.grounded) this.airUsed = true;
     // On the ground the charge is level; in the air it follows the look, down onto a man, never steeply up.
     if (p.grounded) this.dir.copy(this.flatForward());
-    else {
-      this.dir.copy(p.forward);
-      const up = Math.sin(MAX_UP);
-      if (this.dir.y > up) {
-        const flat = Math.hypot(this.dir.x, this.dir.z) || 1;
-        const k = Math.cos(MAX_UP) / flat;
-        this.dir.set(this.dir.x * k, up, this.dir.z * k);
-      }
-      this.dir.normalize();
-    }
+    else clampUp(this.dir.copy(p.forward));
     this.flatDir.set(this.dir.x, 0, this.dir.z);
     if (this.flatDir.lengthSq() < 1e-6) this.flatDir.copy(this.flatForward());
     else this.flatDir.normalize();
@@ -510,8 +545,7 @@ export class Bayonet {
       return;
     }
     // A wall right ahead ends it, the blade into the wall if nothing was struck.
-    const wall = c.physics.raycast(c.player.eye, this.dir, WALL_AHEAD, CG.World);
-    if (wall) {
+    if (c.physics.raycastInto(c.player.eye, this.dir, WALL_AHEAD, CG.World, this.ray)) {
       if (!this.hit) this.wallHit(WALL_AHEAD + 0.3, BAYONET.lunge.damage);
       this.endLunge('wall');
       return;
@@ -537,7 +571,7 @@ export class Bayonet {
       const dist = to.length();
       to.divideScalar(dist);
       if (!this.air) this.dir.copy(to);
-      else this.dir.copy(to).setY(Math.min(to.y, Math.sin(MAX_UP))).normalize();
+      else clampUp(this.dir.copy(to));
       this.flatDir.set(this.dir.x, 0, this.dir.z).normalize();
       const want = Math.min(L.lockSpeed, (flat - this.lockStop) / Math.max(this.lungeLeft, 1 / 60));
       this.write(want);
@@ -568,8 +602,12 @@ export class Bayonet {
     const res = this.blow(e, this.best, dmg, L.force, true);
     // A guest's word on a man's death is the host's, and a guest guesses one only for a blow to the heart or the head: for a
     // 600 blade through the chest it guesses from what it knows of his health, so the charge rides on as it does alone. The
-    // carry then waits for the host's kill (CARRY_WAIT) and lets go if it does not come.
-    const killed = toldKill(res) || (isGuest(c) && !res.blocked && !e.isBoss && e.health - dmg <= 0);
+    // carry waits for the host's kill (CARRY_WAIT); if it does not come, the guess is dropped (`loseCarry`). RUN THROUGH is
+    // said at once only when the kill is told or near-certain (his health under SURE_SHARE of the blow), else when it arrives.
+    const told = toldKill(res);
+    const guess = !told && isGuest(c) && !res.blocked && !e.isBoss && e.health - dmg <= 0;
+    const killed = told || guess;
+    const sure = told || (guess && e.health <= dmg * SURE_SHARE);
     const last = this.last;
     last.hit = true;
     last.killed = killed;
@@ -583,17 +621,31 @@ export class Bayonet {
       // Runs him through: blood out of his chest and a jet out of his back along the blade, and he rides it.
       c.audio.play('stake_hit_flesh', { position: this.best, pitchJitter: 0.05 });
       c.fx.bloodJet(this.vB.copy(this.best).addScaledVector(this.dir, 0.3), this.dir, 1.4);
-      c.hud.callout?.('RUN THROUGH');
-      this.startCarry(e);
+      this.startCarry(e, !told);
+      if (sure) this.announce();
       return;
     }
-    // A survivor (or a body too big to carry): the charge stops dead on him and the rifle is pulled back.
+    this.stopDead();
+  }
+
+  /**
+   * A survivor (or a body too big to carry): the charge stops dead on him and the rifle is pulled back. Only while the lunge
+   * itself runs: a blow in the lockout after it (`liveAfter`) never takes away a dash or a jump the player has made since.
+   */
+  private stopDead(): void {
+    if (this.phase !== 'lunge') return;
     this.stoppedDead = true;
-    const v = c.player.velocity;
+    const v = this.ctx.player.velocity;
     v.x = 0;
     v.z = 0;
     if (this.air) v.y = Math.min(v.y, 0);
     this.endLunge('stopped');
+  }
+
+  private announce(): void {
+    if (this.announced) return;
+    this.announced = true;
+    this.ctx.hud.callout?.('RUN THROUGH');
   }
 
   private endLunge(why: 'time' | 'arrived' | 'stopped' | 'wall' | 'dash' | 'jump'): void {
@@ -607,7 +659,8 @@ export class Bayonet {
         v.x -= this.flatDir.x * (along - L.keep);
         v.z -= this.flatDir.z * (along - L.keep);
       }
-      if (this.air && v.y > 0) v.y = Math.min(v.y, L.keep * Math.sin(MAX_UP));
+      // The charge's own climb is held to run speed; a jump's lift is the player's and is kept.
+      if (this.air && why !== 'jump' && v.y > 0) v.y = Math.min(v.y, L.keep * Math.sin(MAX_UP));
     }
     const last = this.last;
     last.to.copy(p.position);
@@ -626,7 +679,8 @@ export class Bayonet {
       this.liveLeft -= dt;
       if (!this.hit) {
         this.lungeScan();
-        if (this.hit) this.recoverLeft = BAYONET.lunge.hitRecover;
+        // A blow in the lockout shortens it to a hit's; it never touches the player's speed (`stopDead` is the lunge's only).
+        if (this.hit) this.recoverLeft = Math.min(this.recoverLeft, BAYONET.lunge.hitRecover);
       }
     }
     this.t += dt;
@@ -639,10 +693,15 @@ export class Bayonet {
   // Runs a man through
   // -------------------------------------------------------------------------------------------
 
-  private startCarry(e: EnemyInstance): void {
+  private startCarry(e: EnemyInstance, guessed: boolean): void {
     this.dropCarry();
     this.carryEnemy = e;
+    this.carryUid = e.uid;
+    // His body as it is now: the one gore will hold once he is dead. Read off the enemy later, it could be a new man's.
+    this.carryBody = e.char;
     this.carryChar = null;
+    this.guessed = guessed;
+    this.announced = false;
     this.carryLeft = BAYONET.carry.seconds;
     this.carryWait = CARRY_WAIT;
     this.carried = false;
@@ -654,6 +713,9 @@ export class Bayonet {
   private dropCarry(): void {
     this.carryEnemy = null;
     this.carryChar = null;
+    this.carryBody = null;
+    this.carryUid = -1;
+    this.guessed = false;
     this.carryLeft = 0;
     this.carried = false;
   }
@@ -663,8 +725,17 @@ export class Bayonet {
     const c = this.ctx;
     const gore = c.gore;
     const e = this.carryEnemy;
-    // Its body is gore's once the kill is in: on a guest that is the host's word, a moment after the blow.
-    if (!this.carryChar && e && !e.alive) this.carryChar = e.char;
+    // Its body is gore's once the kill is in: on a guest that is the host's word, a moment after the blow. The enemy is the one
+    // struck only while his number and body are those of the blow (an enemy object is reused for a new man).
+    if (e && (e.uid !== this.carryUid || e.char !== this.carryBody)) {
+      this.loseCarry();
+      return;
+    }
+    if (!this.carryChar && e && !e.alive) {
+      this.carryChar = this.carryBody;
+      this.guessed = false;
+      this.announce();
+    }
     if (!this.carryChar) {
       this.carryWait -= dt;
       if (this.carryWait <= 0) this.loseCarry();
@@ -685,16 +756,25 @@ export class Bayonet {
     this.last.carry = 'carried';
     this.last.carriedFor += dt;
     this.carryLeft -= dt;
-    const wall = c.physics.raycast(this.carryAt, this.carryDir, BAYONET.carry.pinWall, CG.World);
-    if (wall && ((wall.distance <= PIN_NOW && this.last.carriedFor >= PIN_AFTER) || this.carryLeft <= 0)) {
-      this.pin(wall.point, wall.normal);
+    const r = this.ray;
+    if (c.physics.raycastInto(this.carryAt, this.carryDir, BAYONET.carry.pinWall, CG.World, r)
+      && ((r.distance <= PIN_NOW && this.last.carriedFor >= PIN_AFTER) || this.carryLeft <= 0)) {
+      this.pin(r.point, r.normal);
       return;
     }
     if (this.carryLeft <= 0) this.throwOff();
   }
 
+  /**
+   * Lets go of the body, or of the wait for it. A guest's guess the host never confirmed is no kill after all: it stops showing
+   * as one, and a lunge still running stops on him as on a survivor.
+   */
   private loseCarry(): void {
     if (this.carryEnemy || this.carryChar) this.last.carry = 'lost';
+    if (this.guessed) {
+      this.last.killed = false;
+      this.stopDead();
+    }
     this.dropCarry();
   }
 
@@ -702,11 +782,9 @@ export class Bayonet {
   private pin(wallAt: THREE.Vector3, wallNormal: THREE.Vector3): void {
     const c = this.ctx;
     const gore = c.gore;
-    // The corpse's handle: a ray from the eye into the carried chest, as the Gaff finds its skewered bodies.
-    const eye = c.player.eye;
-    const to = this.vA.subVectors(this.carryAt, eye);
-    const dist = to.length();
-    const hit = dist > 1e-3 ? gore.raycastCorpses(eye, to.divideScalar(dist), dist + 0.8) : null;
+    // The corpse's handle: a ray from the eye into the carried chest, as the Gaff finds its skewered bodies, then into his hips.
+    // It must be this man's body: in a pile the ray can meet another corpse or a loose limb first, and that is not pinned.
+    const hit = this.ownCorpse(this.carryAt) ?? (gore.centerOf?.(this.carryChar!, this.vB) ? this.ownCorpse(this.vB) : null);
     if (!hit) {
       this.throwOff();
       return;
@@ -735,6 +813,17 @@ export class Bayonet {
     c.hud.callout?.('PINNED');
     this.last.carry = 'pinned';
     this.dropCarry();
+  }
+
+  /** A corpse hit on the carried man's own body along the ray from the eye to `at`, or null. */
+  private ownCorpse(at: THREE.Vector3): CorpseHit | null {
+    const eye = this.ctx.player.eye;
+    const to = this.vA.subVectors(at, eye);
+    const dist = to.length();
+    if (dist < 1e-3) return null;
+    const hit = this.ctx.gore.raycastCorpses(eye, to.divideScalar(dist), dist + 0.8);
+    // A whole body's handle names its character (gore's DeadBody); a limb's or a slice's does not.
+    return hit && (hit.handle as { char?: unknown } | null)?.char === this.carryChar ? hit : null;
   }
 
   /** Thrown off the blade, forward and down, as the rifle is wrenched back. */
@@ -847,8 +936,8 @@ export class Bayonet {
   /** The blade into a wall within `reach` with nothing struck: sparks, the clang, a cut. */
   private wallHit(reach: number, damage: number): void {
     const c = this.ctx;
-    const wall = c.physics.raycast(c.player.eye, c.player.forward, reach, CG.World);
-    if (!wall) return;
+    const wall = this.ray;
+    if (!c.physics.raycastInto(c.player.eye, c.player.forward, reach, CG.World, wall)) return;
     c.world.objects?.damageExplosive(wall.collider, damage * this.modifiers.damage, SOURCE, wall.point);
     c.render.decals.add('slash', wall.point, wall.normal, rand(0.35, 0.5), Math.PI / 2);
     c.fx.sparks(wall.point, wall.normal, 10, 0xfff2cc);
@@ -874,7 +963,7 @@ export class Bayonet {
       const dot = to.dot(fwd) / dist;
       const score = dot / dist;
       if (dot < L.lockCone || score <= bestScore) continue;
-      if (c.physics.raycast(eye, to.divideScalar(dist), Math.max(0.05, dist - this.radiusOf(e)), CG.World)) continue;
+      if (c.physics.raycastInto(eye, to.divideScalar(dist), Math.max(0.05, dist - this.radiusOf(e)), CG.World, this.ray)) continue;
       best = e;
       bestScore = score;
     }
@@ -972,7 +1061,7 @@ export class Bayonet {
     const dist = dir.length();
     if (dist < 1e-3) return false;
     dir.divideScalar(dist);
-    return this.ctx.physics.raycast(eye, dir, Math.max(0.05, dist - radius), CG.World) !== null;
+    return this.ctx.physics.raycastInto(eye, dir, Math.max(0.05, dist - radius), CG.World, this.ray);
   }
 
   private flatForward(): THREE.Vector3 {

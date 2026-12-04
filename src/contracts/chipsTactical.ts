@@ -18,6 +18,7 @@ import { DecoyRegistry, ShieldRegistry, type DecoyTarget, type ShotShield } from
 import { isGuest } from '../core/coop';
 import type { Sonar } from './sonar';
 import type { TagChip } from './tag';
+import { bladeNotShot } from '../weapons/bayonet';
 
 declare module '../core/contracts' {
   interface GameEvents {
@@ -349,7 +350,9 @@ export class PhaseChip {
     });
 
     // Firing a weapon consumes Phase cloak and applies the 3x ambush multiplier on that shot.
-    ctx.events.on('weapon:fired', () => {
+    // A bayonet's stab or charge is no shot (weapons/bayonet.ts): it neither breaks the cloak nor spends the ambush round.
+    ctx.events.on('weapon:fired', f => {
+      if (bladeNotShot(f)) return;
       if (this.remaining > 0) {
         this.remaining = 0;
         this.syncModifiers();

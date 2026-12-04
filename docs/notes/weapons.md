@@ -1593,12 +1593,21 @@ pins him (`gore.pin` by the chest, found by `raycastCorpses` as the Gaff finds i
 has ridden 0.26 s and is 0.45 m from it; otherwise he is thrown off forward and down at about 6 m/s (`gore.fling`, sized for
 the Trooper's ragdoll mass, 94 kg).
 
+**Pass 3, from the code check:** the hold is measured from the press frame to the release frame, both counted (0.35 s arms at
+60 and 100 Hz); a dry rifle's auto-swap waits while the bayonet has the hands (`ownsHands`: a hold, a blow, the lockout, a body on
+the blade); `cancel()` and a seat let go of a carried or awaited body; the struck man's number and body are kept at the blow and
+the pin takes only his own corpse (a ray into his chest, then his hips, whose handle names his body); the air lunge is held to
+15 degrees up even when locked; a jump out of it keeps its lift; a blow in the lockout never touches the player's speed; a cooking
+grenade keeps the bayonet from starting; a held right button is no aim while it works (the dash stays the dash's); every world
+ray is `raycastInto` one reused record.
+
 **A stab is not a shot.** Each stab and lunge emits `weapon:fired` (weapon `furrow`, a `swing` note) so co-op draws it and a
 guest's claim has its shot. `bladeNotShot(f)` (a swing note from a non-melee weapon) keeps it from counting as a gunshot in:
 the Outpost's noise (`onFired`), the chatter's `notice` and `quiet`, the villain's tracker and devices, `EnemyManager`'s
 near-miss pressure, the Recoil Thrusters implant (the Cloak Weave still breaks, as for any swing), the Deadeye round, the run
-report's shots (and `bladeHit` its hits), the co-op crowd count, and PvP (which has no blade for a gun, so a stab sends
-nothing there).
+report's shots (and `bladeHit` its hits), the co-op crowd count, PvP (which has no blade for a gun, so a stab sends
+nothing there), an ally's flinch and CHECK FIRE, the crosshair's bloom, the Phase brain chip (no break, no ambush round spent)
+and a mission's cue on the first shot (`campaign/watch.ts`, the Outpost's knock).
 
 **Measured in the range** (`tools/scripts/furrow-bayonet.mjs`, `FB_PROBE=1`, the game's own player): free lunge 5.38 m;
 at a Trooper 6 m off it ends 1.14 m from his front, 600 dealt, 12.5 m/s 0.1 s later; lockouts 0.20 s (hit) and 0.30 s

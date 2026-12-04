@@ -20,6 +20,9 @@ import { MODS, MOD_ORDER, moddedDef } from '../weapons/mods';
 import { KATA } from '../weapons/kata';
 import { TANDEM_ARMOUR_MOST } from '../enemies/vehicles/armour';
 import { ENERGY, isMelee } from '../weapons/melee/data';
+import { BAYONET } from '../weapons/bayonetData';
+import { STOMP } from '../weapons/melee/Kick';
+import { CAPS as IMPLANT_CAPS } from '../progression/implants';
 
 const distance = (left: readonly number[], right: readonly number[]) => Math.hypot(...left.map((value, index) => value - right[index]!));
 export interface Target { id: string; alive: boolean; position: readonly number[] }
@@ -136,6 +139,45 @@ export function limitsOf(weapon: string): GunLimits | null {
   limits.set(weapon, result);
   return result;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The Furrow's bayonet: a blade on a gun, checked as a blade
+// ---------------------------------------------------------------------------------------------
+
+/** What a bayonet blow is (weapons/bayonet.ts): the tap's stab, the charge's lunge, the downward stab into a man on the floor. */
+export type BladeKind = 'stab' | 'lunge' | 'floor';
+
+/**
+ * A claim that is the bayonet's (source `furrow`, type `slash`; the rifle's rounds are never a slash), and which blow it is, by
+ * what that blow alone sends: the downward stab is the only one into the head, the lunge the only one that goes through
+ * plates. A claim that lies about its kind gains nothing: its damage and its pierce are then that kind's, at that kind's rate.
+ */
+export function bladeKind(damage: { source: string; type: string; region?: string; pierces?: boolean; armorPiercing?: boolean }): BladeKind | null {
+  if (damage.source !== 'furrow' || damage.type !== 'slash') return null;
+  if (damage.region === 'head') return 'floor';
+  return damage.pierces === true || damage.armorPiercing === true ? 'lunge' : 'stab';
+}
+
+/**
+ * Each blow's reach (metres from the eye to his surface, the long barrel's extra included), its damage before perks, whether it
+ * goes through a plate, and the least time one can follow another (the stab: its move and cooldown; the lunge: the wind-up,
+ * the lunge and the lockout after a hit; the downward stab: the stomp's). The floor stab's reach is the stomp's impact reach,
+ * which is measured flat from the feet: the eye stands over it, so it is larger still from the eye, and the slack covers that.
+ */
+export const BLADE: Readonly<Record<BladeKind, { reach: number; damage: number; pierces: boolean; every: number }>> = {
+  stab: { reach: BAYONET.stab.reach + BAYONET.longReach, damage: BAYONET.stab.damage, pierces: false, every: BAYONET.stab.seconds + BAYONET.stab.cooldown },
+  lunge: { reach: BAYONET.lunge.reach + BAYONET.longReach, damage: BAYONET.lunge.damage, pierces: true, every: BAYONET.armAt + BAYONET.lunge.seconds + BAYONET.lunge.hitRecover },
+  floor: { reach: STOMP.impactReach, damage: BAYONET.floor.damage, pierces: true, every: BAYONET.floor.seconds + STOMP.cooldown },
+};
+/**
+ * Metres a blow may land past its reach, before the target's own movement over the link: the guest's copy of the man stands
+ * where the host's stood a snapshot ago (100 ms, quantised), the lunge moves the guest's eye 0.47 m in one 60 Hz frame at
+ * 28 m/s, and the claim's eye is the guest's on the frame of the blow while the blade met him during that frame. One metre covers
+ * all three with room; the man's own speed over the round trip is added on top (as the point test does for guns).
+ */
+export const BLADE_SLACK = 1;
+/** Blows of one kind let through at once, and how much faster than the blow's own pace they may come on the shooter's clock. */
+const BLADE_BURST = 3, BLADE_PACE = 1.5;
 
 /** The gun a claim's source stands for: a weapon id, or a blade's special (`sword_flurry`), which is the sword. */
 const gunOf = (source: string): string => Object.hasOwn(WEAPONS, source) ? source : /^sword/.test(source) ? 'sword' : source;
@@ -317,6 +359,8 @@ export class ClaimValidator {
     // Where it was fired from, how far, and whether the hit is on or beside the enemy, as far as two machines can agree.
     const ping = Math.min(1500, scene.ping ?? 250);
     if (own && distance(claim.origin, scene.eye) > (kind === 'mounted' ? 80 : 7 + 26 * (0.35 + ping / 1000))) return this.no('eye');
+    const blade = bladeKind(damage);
+    if (blade) return this.blade(peer, claim, blade, scene, ping, now);
     if (distance(claim.origin, scene.target) > RANGE[kind]) return this.no('range');
     const slack = 10 + (scene.size ?? 2) + (scene.speed ?? 0) * (0.35 + ping / 1000);
     const area = kind === 'blast' || kind === 'callin' || kind === 'perk' || kind === 'world';
@@ -359,6 +403,42 @@ export class ClaimValidator {
       this.doubted++;
     }
     return { ok: true, kind };
+  }
+
+  /**
+   * A bayonet blow (`bladeKind`), checked as a blade and not as the rifle's round: the man is within that blow's reach of the
+   * eye the claim names (with `BLADE_SLACK` and his own movement over the link), the point is on him, one man a swing (a swing
+   * is one shot id: one `weapon:fired`), no more blows of the kind than it can be made, and its damage and pierce are the kind's
+   * (the claim's amount is kept up to the kind's damage with every perk at once, `IMPLANT_CAPS.damage`; its pierce flags are
+   * set from the kind, whatever the claim said).
+   */
+  private blade(peer: Peer, claim: HitClaim, kind: BladeKind, scene: ClaimScene, ping: number, now: number): Verdict {
+    const b = BLADE[kind];
+    const damage = claim.damage;
+    const lag = (scene.speed ?? 0) * (0.35 + ping / 1000);
+    // From his middle to where a blade meets him: half his height at most (a Titan's chest is far from its surface).
+    const body = (scene.size ?? 2) * 0.5;
+    const from = Math.min(distance(claim.origin, scene.target), scene.near?.(claim.origin) ?? Infinity);
+    if (from - body > b.reach + BLADE_SLACK + lag) return this.no('range');
+    if (distance(damage.point, scene.target) > body + BLADE_SLACK + lag && (scene.near?.(damage.point) ?? Infinity) > body + BLADE_SLACK + lag) return this.no('point');
+    const key = `blade#${claim.shot}`;
+    if (peer.shots.has(key)) return this.no('hits');
+    const at = this.clock(peer, claim.at, now);
+    if (!take(this.bucket(peer, `blade:${kind}`, BLADE_BURST), at, BLADE_PACE / b.every, BLADE_BURST)) return this.no('rate');
+    peer.shots.set(key, 1);
+    peer.order.push(key);
+    if (peer.order.length > SHOTS_KEPT) peer.shots.delete(peer.order.shift()!);
+    const cap = b.damage * IMPLANT_CAPS.damage;
+    if (damage.amount > cap) {
+      damage.amount = cap;
+      this.clamped++;
+    }
+    if (b.pierces) damage.pierces = damage.armorPiercing = true;
+    else {
+      delete damage.pierces;
+      delete damage.armorPiercing;
+    }
+    return { ok: true, kind: 'melee' };
   }
 
   /** True for a hit this guest has already claimed. Otherwise it is remembered, the oldest of `HITS_KEPT` forgotten. */

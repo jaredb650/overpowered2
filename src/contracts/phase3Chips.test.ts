@@ -226,6 +226,17 @@ describe('Phase 3 Tactical Brain Chips', () => {
     expect(r.phase.active).toBe(false);
   });
 
+  it('Phase is not broken, nor its ambush round spent, by a bayonet stab: only a shot does that', () => {
+    const r = makeRig();
+    r.phase.activate();
+    // What the Furrow's bayonet sends (weapons/bayonet.ts): the rifle's id with a swing note.
+    r.events.emit('weapon:fired', { weapon: 'furrow', note: { kind: 'swing' } } as never);
+    expect(r.phase.active).toBe(true);
+    expect(r.weapons.modifiers.nextShotMult).toBe(PHASE_AMBUSH_MULT);
+    r.events.emit('weapon:fired', { weapon: 'furrow' } as never);
+    expect(r.phase.active).toBe(false);
+  });
+
   it('Phase ends on death (drop) and leaves no armed ambush behind', () => {
     const r = makeRig();
     r.phase.activate();

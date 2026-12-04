@@ -57,6 +57,7 @@ import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
 import type { ShopId } from '../contracts/defense/data';
 import { heardRows, presentable, presented } from '../enemies/outpost/chatter/heard';
+import { bladeNotShot } from '../weapons/bayonet';
 
 /** The Sandbox (`proving_ground`): its terminals and its idle waves (src/proving, enemies/provingWaves.ts). */
 const PROVING = ACTIVE.def.id === 'proving_ground';
@@ -331,7 +332,8 @@ export class Hud implements HudSystem {
     });
     events.on('player:died', () => this.onDeath());
     events.on('campaign:complete', () => this.fulfilled());
-    events.on('weapon:fired', () => this.crosshair.fired());
+    // A bayonet's stab or charge is no shot to bloom the crosshair (weapons/bayonet.ts).
+    events.on('weapon:fired', f => { if (!bladeNotShot(f)) this.crosshair.fired(); });
     events.on('weapon:unlocked', e => {
       this.arms.unlocked(e.weapon);
       this.arms.invalidate();

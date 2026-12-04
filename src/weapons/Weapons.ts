@@ -362,6 +362,7 @@ export class Weapons implements WeaponSystem, Guard {
       longBarrel: () => this.fitted.has('furrowLong'),
       clearHands: () => this.clearForBayonet(),
       muzzle: () => this.muzzle(false),
+      cooking: () => this.cooking,
     });
     this.bellows = new Bellows(ctx);
     this.harpoon = new Harpoon(ctx);
@@ -1793,6 +1794,11 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.drySwap < 0) return;
     this.drySwap -= dt;
     if (this.drySwap > 0) return;
+    // The bayonet has the hands (a hold, a lunge, a body on the blade): the dry gun is swapped once it lets go.
+    if (this.bayonet.ownsHands) {
+      this.drySwap = 0;
+      return;
+    }
     this.drySwap = -1;
     // A pickup or a perk may have saved the gun during the delay.
     if (this.canShoot(this.slots[this.current]) || this.slots[this.current].ammo.reserve > 0) return;
@@ -3639,7 +3645,8 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.boltPending === def.id && !def.scope && !up) this.beginDeferredCycle(def);
     this.aimT = clamp(this.aimT + (up ? dt : -dt) / (aimDef.ads?.time ?? 0.2));
     const w = this.aim;
-    this.aimHeld = (!!aimDef.ads && wants && !busy) || this.zoomed;
+    // While the bayonet has the hands a held right button is no aim, so the dash key stays the dash's.
+    this.aimHeld = (!!aimDef.ads && wants && !busy && !this.bayonet.busy) || this.zoomed;
     if (oicwUp && up) {
       const oicwT = TUNING.oicw;
       const wall = c.physics.raycast(p.eye, p.forward, oicwT.maxRange, CG.World);

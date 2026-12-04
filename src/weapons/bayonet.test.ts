@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { GoreRegion } from '../characters/rig';
 import type { ModId, WeaponId } from '../core/gameplay';
+import { arm } from '../campaign/watch';
 import { RunReport } from '../ui/runreport';
 import { BAYONET } from './bayonetData';
 import { bladeNotShot, type Bayonet } from './bayonet';
@@ -59,13 +60,16 @@ function runMoving(seconds: number): void {
 }
 
 /** F down for one frame (the press), held `seconds` more, then let go and one frame run (the release). */
-function hold(seconds: number, moving = false): void {
-  const step = moving ? runMoving : (s: number) => r.run(s, FPS);
+function hold(seconds: number, moving = false, fps = FPS): void {
+  const dt = 1 / fps;
+  const step = moving ? runMoving : (s: number) => r.run(s, fps);
+  // F is down from the press frame to the release frame: `seconds` of player time between the two edges, at any frame rate.
+  const held = Math.max(0, Math.round(seconds * fps) - 1);
   r.input.simulate('melee', true);
-  step(DT);
-  if (seconds > 0) step(seconds);
+  step(dt);
+  if (held > 0) step(held * dt);
   r.input.simulate('melee', false);
-  step(DT);
+  step(dt);
 }
 
 /** A body whose front (its surface on the line of the look) is `front` metres from the eye, straight ahead. */
@@ -112,6 +116,17 @@ describe('the hook: F on the Furrow with the bayonet', () => {
       expect(bay().state, `held ${held} s`).toBe(want);
       expect(kick).not.toHaveBeenCalled();
       kick.mockRestore();
+    }
+  });
+
+  it('a press of 0.35 s is armed at 60 and at 100 frames a second, and one frame less is a stab', () => {
+    for (const fps of [60, 100]) {
+      setup();
+      hold(0.35, false, fps);
+      expect(bay().state, `0.35 s at ${fps} Hz`).toBe('lunge');
+      setup();
+      hold(0.35 - 1 / fps, false, fps);
+      expect(bay().state, `one frame short at ${fps} Hz`).toBe('stab');
     }
   });
 
@@ -465,11 +480,22 @@ describe('a stab is not a shot', () => {
     expect(report.shots).toBe(1);
   });
 
+  it('a mission\'s cue on the first shot (the Outpost\'s knock) waits for a round, not a stab', () => {
+    let hear: ((payload: unknown) => void) | null = null;
+    const host = { listen: (_event: string, fn: (payload: unknown) => void) => { hear = fn; return () => {}; } };
+    const watch = arm({ event: 'weapon:fired' }, { host } as never);
+    hear!({ weapon: 'furrow', note: { kind: 'swing' } });
+    expect(watch.test(0)).toBe(false);
+    hear!({ weapon: 'furrow' });
+    expect(watch.test(0)).toBe(true);
+  });
+
   it('each listener that treats weapon:fired as a gunshot asks bladeNotShot first', () => {
     const files = [
       '../enemies/outpost/index.ts', '../enemies/outpost/chatter/notice.ts', '../enemies/outpost/chatter/quiet.ts',
       '../enemies/commander/index.ts', '../progression/hardware.ts', '../progression/streaksV2.ts', '../ui/runreport.ts',
       '../enemies/EnemyManager.ts', '../net/world/crowd.ts', '../pvp/bridge.ts',
+      '../allies/index.ts', '../ui/Hud.ts', '../contracts/chipsTactical.ts', '../campaign/watch.ts',
     ];
     for (const f of files) {
       const src = readFileSync(new URL(f, import.meta.url), 'utf8');
@@ -478,6 +504,153 @@ describe('a stab is not a shot', () => {
     // The witness listens only for a satchel's throw: a stab never matches it.
     const witness = readFileSync(new URL('../enemies/outpost/chatter/witness.ts', import.meta.url), 'utf8');
     expect(witness).toMatch(/f\.weapon === 'satchel'/);
+  });
+});
+
+describe('the code check\'s cases (pass 3)', () => {
+  type W = { slots: Record<string, { ammo: { mag: number; reserve: number } }>; drySwap: number; cooking: boolean };
+  const w = () => r.weapons as unknown as W;
+
+  it('a dry rifle\'s swap waits while the bayonet has the hands, and happens once it lets go', () => {
+    setup();
+    r.weapons.give('smg');
+    w().slots.furrow!.ammo.mag = 0;
+    w().slots.furrow!.ammo.reserve = 0;
+    w().drySwap = 0.2;
+    r.input.simulate('melee', true);
+    r.run(0.6, FPS);
+    expect(r.weapons.current).toBe('furrow');
+    expect(bay().holding).toBe(true);
+    r.input.simulate('melee', false);
+    r.run(1, FPS);
+    expect(r.weapons.current).toBe('smg');
+  });
+
+  it('a weapon switch or a seat lets go of a body on the blade, or of the wait for one', () => {
+    setup();
+    r.weapons.give('smg');
+    manAt(1.2, 100);
+    hold(BAYONET.armAt);
+    expect(bay().last.carry).toBe('waiting');
+    expect(bay().ownsHands).toBe(true);
+    r.weapons.switchTo('smg');
+    expect(bay().ownsHands).toBe(false);
+    expect(bay().last.carry).toBe('lost');
+
+    setup();
+    manAt(1.2, 100);
+    hold(BAYONET.armAt);
+    (r.player as unknown as { parked: boolean }).parked = true;
+    r.run(DT, FPS);
+    (r.player as unknown as { parked: boolean }).parked = false;
+    expect(bay().ownsHands).toBe(false);
+    expect(bay().last.carry).toBe('lost');
+  });
+
+  it('a guest says RUN THROUGH at once only on a near-certain guess, and drops an unconfirmed one after 0.25 s', () => {
+    const ctx = r.ctx as unknown as { coop: unknown; hud: { callout?: (t: string) => void } };
+    const callout = vi.fn();
+    const real = r.enemies.applyDamage.bind(r.enemies);
+    try {
+      for (const [health, sure] of [[200, true], [450, false]] as const) {
+        setup();
+        ctx.hud.callout = callout;
+        callout.mockClear();
+        const man = manAt(1.2, health);
+        // On a guest the blow is a claim: the host's word on his death comes later (here: never).
+        ctx.coop = { world: { notMine: () => false }, hosting: false };
+        r.enemies.applyDamage = (_e, d) => ({ dealt: d.amount, killed: false, headshot: false, severed: [], blocked: false });
+        hold(BAYONET.armAt);
+        expect(bay().last.killed, `health ${health}`).toBe(true);
+        expect(callout.mock.calls.some(c => c[0] === 'RUN THROUGH'), `health ${health}`).toBe(sure);
+        // 0.25 s of the player's time (the hit-stop's 0.09 s at a twentieth of the pace comes on top here; none in a real match).
+        r.run(0.5, FPS);
+        expect(bay().last.carry, `health ${health}`).toBe('lost');
+        expect(bay().last.killed, `health ${health}`).toBe(false);
+        expect(man.alive).toBe(true);
+        ctx.coop = undefined;
+        r.enemies.applyDamage = real;
+      }
+    } finally {
+      ctx.coop = undefined;
+      r.enemies.applyDamage = real;
+    }
+  });
+
+  it('a body waited for is never taken from an enemy reused for a new man', () => {
+    setup();
+    const man = manAt(1.2, 100);
+    hold(BAYONET.armAt);
+    expect(bay().last.carry).toBe('waiting');
+    // The pool hands the same enemy object to a new man: a new number, alive again.
+    (man as { uid: number }).uid = 999;
+    man.alive = true;
+    r.run(DT, FPS);
+    expect(bay().last.carry).toBe('lost');
+    expect(bay().ownsHands).toBe(true); // still the charge's lockout, but nothing on the blade
+    r.run(0.4, FPS);
+    expect(bay().ownsHands).toBe(false);
+  });
+
+  it('an air lunge locked on a man above never climbs past 15 degrees', () => {
+    setup();
+    r.player.grounded = false;
+    r.enemies.add(0, -4, 100000, 3);
+    r.player.forward.set(0, 0.6, -0.8).normalize();
+    hold(BAYONET.armAt);
+    for (let i = 0; i < 10 && bay().lunging; i++) {
+      const v = r.player.velocity;
+      expect(Math.atan2(v.y, Math.hypot(v.x, v.z))).toBeLessThanOrEqual((15 * Math.PI) / 180 + 1e-6);
+      r.run(DT, FPS);
+    }
+  });
+
+  it('a jump out of an air lunge keeps its lift', () => {
+    setup();
+    r.player.grounded = false;
+    hold(BAYONET.armAt);
+    r.run(0.05, FPS);
+    // The player's jump has put its lift on (the player runs before the arsenal in a frame).
+    r.player.velocity.y = 9;
+    r.input.simulate('jump', true);
+    r.run(DT, FPS);
+    r.input.simulate('jump', false);
+    expect(bay().last.ended).toBe('jump');
+    expect(r.player.velocity.y).toBe(9);
+  });
+
+  it('a blow in the lockout after a lunge never takes away a dash made since', () => {
+    setup();
+    hold(BAYONET.armAt);
+    let n = 0;
+    while (bay().lunging && n++ < 100) r.run(DT, FPS);
+    expect(bay().state).toBe('recover');
+    // A man steps onto the point inside the live-after window, as the player dashes.
+    manAt(1.2, 100000);
+    r.player.velocity.set(0, 0, -26);
+    r.run(DT, FPS);
+    expect(bay().last.hit).toBe(true);
+    expect(r.player.velocity.z).toBe(-26);
+  });
+
+  it('a cooking grenade keeps the bayonet from starting, and a held right button is no aim while it works', () => {
+    setup();
+    r.input.simulate('grenade', true);
+    r.run(0.05, FPS);
+    expect(w().cooking).toBe(true);
+    r.input.simulate('melee', true);
+    r.run(0.1, FPS);
+    expect(bay().busy).toBe(false);
+    r.input.simulate('melee', false);
+    r.input.simulate('grenade', false);
+    r.run(0.5, FPS);
+    r.input.simulate('melee', true);
+    r.input.simulate('aim', true);
+    r.run(0.2, FPS);
+    expect(bay().holding).toBe(true);
+    expect(r.weapons.aimHeld).toBe(false);
+    r.input.simulate('aim', false);
+    r.input.simulate('melee', false);
   });
 });
 

@@ -1370,11 +1370,21 @@ real WebRTC (`COOP_NET=rtc`), and any mode but the Crucible.
 **The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Nothing new on the wire. Each stab and each charge is a
 `weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` `katana_stab`,
 `heavy` for the charge and the downward stab): the watcher plays the swing on the friend's body and its sound from them. The
-charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is an
-ordinary hit claim, source `furrow`, type `slash`: the host classes it as that gun's, the swing's `weapon:fired` is its shot, and
-the claim carries `pierces`/`armorPiercing`, so a guest's charge goes through a plate on the host as it does alone. Carrying and
-pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); on a guest the carry waits up to 0.25 s
-for the host's kill, and others see the body thrown by the hit. Hit-stop does nothing in co-op, as everywhere. The stab is no
+charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is a hit
+claim, source `furrow`, type `slash`, and **the host checks it as a blade, not as the rifle's round** (`net/authority.ts`
+`bladeKind`, `BLADE`): the blow's kind is read from what only it sends (a head is the downward stab, a pierce the lunge, else
+the stab); the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
+the downward stab the stomp's 4.2 m) plus half his height, `BLADE_SLACK` 1 m (a snapshot's lag, a lunge frame of eye travel)
+and his own speed over the round trip; one man a swing (one shot id); each kind no faster than it can be made (1.5 times its
+pace, three at once); and its damage (capped at the kind's damage times the perks' cap, 6) and pierce (set, or taken off) are
+the kind's, whatever the claim said. So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
+Carrying and pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); others see the body thrown
+by the hit. **A guest's guess of the kill:** a guest is told a man's death by the host, and guesses one itself only for a heart
+or head hit, so for the 600 blade it guesses from its copy of his health (dead if the blow is at least his health). The guess
+keeps the charge riding on, as alone. `RUN THROUGH` is said at once only when the guess is near-certain (his health at most half
+the blow) or the kill is told; otherwise when the host's kill arrives. If the kill has not arrived 0.25 s after the blow, the
+guess is dropped: the carry lets go, the charge (if still running) stops on him as on a survivor, and it no longer counts as a
+kill. Hit-stop does nothing in co-op, as everywhere. The stab is no
 shot to anyone counting shots (`bladeNotShot`), including `crowd.ts`'s count for the villain. **Known limits:** the wind-up
 pose is not shown on the friend's body, and the bayonet is not on the third-person rifle prop. Proofs: matrix cases
 `furrow-stab` and `furrow-charge`, and `FB_DO=guest tools/scripts/furrow-bayonet.mjs` (two pages, loopback, Endless Humans: a
