@@ -66,12 +66,34 @@ and the legs sweeping up to a raked nose.
   `optics.ts`. Hands: `gripR`, `gripL` by the shared `model.support` frame under the legs, `boltHold` on the bolt's knob,
   `magHold`. The bolt runs on `boltPose`, the row's 0.65 s cycle (lift 0.068–0.164 s, pull to 0.274 with the case out at
   0.205, push 0.383–0.506, lock 0.534–0.616).
-- **Cost.** 29,402 triangles and 17 draws with the hidden ACOG and can; about 22,700 drawn as issued. The test caps it at 30,000.
+- **Cost.** 29,402 triangles and 17 draws as originally remodelled (about 22,700 drawn as issued); after adding the extended
+  barrel, greased bolt, weapon light/LAM, and the full `.50 Cal` anti-materiel conversion, the whole baked model is 66,680
+  triangles (34,932 drawn with `awl50` active; `awl.test.ts` caps it at 70,000).
+- **`.50 Cal` conversion (`awl50`, 2026-12-03).** Swaps the slim Scout silhouette for a true heavy anti-materiel bolt-action
+  rifle (~1.5× cross-section) by hiding `scoutBody`, `bipod`, `crownStd`, `longBarrelStd`, `boltStdTrim`, and `magStd` and
+  showing `cal50Kit`, `cal50BrakeStd` (on `crown`), `cal50Long` (on `longBarrel`), `cal50Bolt` (on `bolt`), `cal50Mag` (on
+  `mag`), and `cal50CanCollar` (on `can`):
+  - *Receiver, chassis & stock:* 48 mm wide × 62 mm tall slab-sided billet receiver (`REC50_W = 0.024`) with a monolithic
+    39-lug top rail (`z = 0.112 .. -0.340`), 54 mm wide armored fore-end (`FORE50_W = 0.027`, belly `-26 mm`, tip `-455 mm`)
+    in muted olive-drab polymer (`CHASSIS50: 0x525a48`) paired with cold dark gunmetal (`GUNMETAL`) and machined dark steel
+    (`STEEL50: 0x454c56`), 34 mm bevelled pistol grip, winter trigger guard, heavy folding hinge knuckle, squared adjustable
+    skeleton stock (`48 mm` wide, rear monopod screw post, elevated cheek riser starting at `z = 0.252` with twin knurled
+    steel thumbwheels so the 95 mm bolt pull clears cleanly, vented rubber recoil pad).
+  - *Barrel, statement brake & bipod:* 36.4 mm OD deeply 6-fluted bull barrel (`BARREL50_R = 0.0182`, `4.4 mm` flutes with
+    dark shadow troughs, brushed steel `BARREL50`), capped by a huge `82 × 48 × 108 mm` twin-port octagonal-winged muzzle
+    brake (`MUZZLE_50 = -0.840`, extended `awlBarrel` `LONG_50 = -1.030`); heavy telescoping bipod folded forward under the
+    fore-end nose (`245 mm` steel legs, 7-turn tension coils, knurled collars, curved sled feet).
+  - *Bolt, magazine & accessories:* Stepped octagonal bolt shroud with red cocking pin, forged swept handle, and 29 mm knurled
+    tactical knob (`cal50Bolt`); protruding `44 × 104 mm` ribbed stamped-steel box magazine with brass witness dots and a
+    `.50 BMG` top round (`cal50Mag`). Shared `applyCal50Layout()` runs in both `clip()` and `def.dress()` (shop turntable
+    parity) to hide `cal50BrakeStdHead` / `cal50BrakeLongHead` and seat `can` + `cal50CanCollar` flush on the `.50` barrel
+    shoulder when `awlCan` is fitted. `alsoMoves` shifts `light` and `lam` outward (`±9 mm X, +4 mm Y, -45 mm Z`). Dedicated
+    sockets (`gripR50`, `gripL50`, `boltHold50`, `magHold50`) seat the hands cleanly, and `accent` glow dims to 0 during ACOG
+    ADS so the sight picture stays unobstructed.
 
-Captures at port 5277, DPR 2, 1440×900, into `tools/out/awl2/`: `awl-studio-right.png` (side profile), `awl-studio-three-quarter.png`,
-`awl-fp-hip.png`, `live-scope.png` (the scope aimed), `live-acog.png` and `awl-studio-acog-can.png`, `awl-bolt-strip.png` (0, 90,
-140, 205, 300, 420, 500, 580 and 660 ms), `awl-close-*.png` close cameras with the arms hidden. The sandbox set is
-`tools/scripts/awl-shots.mjs` on `?sandbox=viewmodels&manual=1&engine=1&weapon=awl`; the live set is
+Captures at port 5277, DPR 2, 1440×900, into `tools/out/awl2/` (Scout) and port 5281 into `tools/out/awl50-beef/` (`.50 Cal`
+before/after FP hip, ADS, `awlBarrel`, `awlCan`, studio turntable, hand close-ups, and `reload-sheet.png` contact sheet).
+The sandbox set is `tools/scripts/awl-shots.mjs` on `?sandbox=viewmodels&manual=1&engine=1&weapon=awl`; the live set is
 `tools/scripts/scout-capture.mjs` on `?map=range`. Run the dev server with `OP2_NO_HMR=1` when other agents are editing, or
 their saves reload the page mid-capture. These are scripted stills, not a human playtest.
 

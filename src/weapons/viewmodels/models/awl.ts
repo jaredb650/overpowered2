@@ -5,15 +5,24 @@
  * with an integral rail that runs on past the action, so the long-eye-relief scope sits forward over the barrel. A bright
  * fluted bolt with a swept handle and a black ball knob, a six-flute barrel, a ported muzzle cap. One amber inset line a flank.
  *
+ * Fitted with `.50 Cal` (`awl50`), the slim scout furniture hides and transforms into a full heavy anti-materiel bolt-action
+ * rifle (~1.5x cross-section): a tall slab-sided billet gunmetal receiver with an extended monolithic top rail, contrasting
+ * sage-olive armored chassis panels with milled slots, a very long deeply fluted 36 mm heavy bull barrel, an oversized
+ * twin-chamber statement muzzle brake, a long folding telescoping bipod hung under the fore-end, a squared adjustable skeleton
+ * stock with an elevated cheek riser and vented heavy recoil pad, a fat protruding box magazine, and a massive bolt shroud and
+ * tactical knob.
+ *
  * Origin at the top of the grip, -Z forward. The bolt lifts, runs back and returns on `boltPose`; the case leaves the port on
  * the weapon system's own eject cue.
  */
+import * as THREE from 'three';
+import type { ModId } from '../../../core/gameplay';
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher } from '../kit/mesher';
-import { circle, curve, poly, slotRow, type V2 } from '../kit/shapes';
-import { knurl, rail, screwX } from '../kit/details';
+import { circle, curve, ngon, poly, slotRow, type V2 } from '../kit/shapes';
+import { coil, hexX, knurl, rail, screwX } from '../kit/details';
 import { hold, inOut, outCubic, seg } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
@@ -27,15 +36,39 @@ const BORE = 0.047;
 const MUZZLE = -0.61;
 /** The extended barrel's muzzle (`awlBarrel`), 12 cm on, and how far the can goes forward with it to sit over its brake. */
 const LONG = MUZZLE - 0.12;
-/** The .50 Cal extended barrel's muzzle (`awl50` + `awlBarrel`): 30 cm past the standard muzzle (18 cm longer than regular extended). */
-const LONG_50 = MUZZLE - 0.3;
-const CAN_SHIFT = LONG + 0.072 - (MUZZLE + 0.036);
+const CAN_REST_Z = MUZZLE + 0.036;
+const CAN_SHIFT = LONG + 0.072 - CAN_REST_Z;
+/**
+ * The .50 Cal anti-materiel muzzles: standard .50 Cal runs 23 cm past the scout's muzzle (to -0.84 m); paired with `awlBarrel`
+ * (`cal50Long`) it stretches another 17 cm out to -1.01 m. When `awlCan` is fitted on either, the huge brake head comes off and
+ * the suppressor threads flush onto the heavy barrel's front shoulder.
+ */
+const MUZZLE_50 = -0.84;
+const LONG_50 = -1.01;
+const BARREL50_SPLIT = -0.605;
+const BARREL50_R = 0.0182;
+const BARREL50_FLUTE = 0.0044;
+const BRAKE50_LEN = 0.108;
+const BRAKE50_W = 0.082;
+const BRAKE50_H = 0.048;
+const CAN_50_STD_Z = MUZZLE_50 + BRAKE50_LEN + 0.004;
+const CAN_50_LONG_Z = LONG_50 + BRAKE50_LEN + 0.004;
 /** Receiver ends, and the integral rail: its base and top, and how far forward it runs past the action. */
 const REC_FRONT = -0.135;
 const REC_REAR = 0.1;
 const RAIL_BASE = 0.0706;
 const RAIL_TOP = 0.078;
 const RAIL_FRONT = -0.205;
+/** .50 Cal heavy billet receiver and armored fore-end envelope (~1.5x cross-section of the scout). */
+const REC50_W = 0.024;
+const REC50_LOW = 0.01;
+const REC50_HIGH = 0.0715;
+const REC50_FRONT = -0.175;
+const REC50_REAR = 0.112;
+const RAIL50_FRONT = -0.34;
+const FORE50_W = 0.027;
+const FORE50_TIP = -0.455;
+const BELLY50 = -0.026;
 /** Where the stock's upper edge runs along the action, under the bolt handle's arc. */
 const STOCK_TOP = 0.034;
 /** The fore-end's underside, which is the bipod legs' underside. */
@@ -47,8 +80,12 @@ const SCOPE_Z = -0.15;
 
 const STOCK: Finish = { color: 0x5a604e, rough: 0.66, metal: 0.03, wear: 0.06 };
 const STOCK_GRIP: Finish = { color: 0x5a604e, rough: 0.82, metal: 0.02, wear: 0, kind: Kind.stipple };
+const CHASSIS50: Finish = { color: 0x525a48, rough: 0.62, metal: 0.06, wear: 0.1 };
+const CHASSIS50_GRIP: Finish = { color: 0x525a48, rough: 0.84, metal: 0.03, wear: 0, kind: Kind.stipple };
 const GUNMETAL: Finish = { color: 0x2c2f34, rough: 0.4, metal: 0.65, wear: 0.18 };
+const STEEL50: Finish = { color: 0x454c56, rough: 0.32, metal: 0.88, wear: 0.2 };
 const BARREL: Finish = { ...F.barrel, wear: 0.1 };
+const BARREL50: Finish = { color: 0x464c55, rough: 0.26, metal: 0.96, wear: 0.14, heat: 1, kind: Kind.brushed };
 const STAINLESS: Finish = { color: 0xc3c8cd, rough: 0.22, metal: 1, wear: 0.05, kind: Kind.brushed };
 const LENS: Finish = { color: 0x07090d, rough: 0.12, metal: 0.25, wear: 0 };
 /** The greased bolt's film: amber, wet and near mirror-smooth, laid in the flutes. */
@@ -234,31 +271,77 @@ function fluted(r: number, depth: number, n = 48): V2[] {
   return out;
 }
 
-/** Chunky rectangular multi-chamber tank muzzle brake for the .50 Cal conversion (both standard and extended barrels). */
-function tankBrake(m: Mesher, rearZ: number, frontZ: number, chambers: number, width: number, height: number): void {
-  const hw = width / 2;
-  const hh = height / 2;
-  const bore = [circle(0, 0, 0.0074, 12)];
-  const wall = poly([[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]], 0.0022, 1);
-  const len = rearZ - frontZ;
-  const walls = chambers + 1;
-  m.use(GUNMETAL);
-  for (let i = 0; i < walls; i++) {
-    const t = i / (walls - 1);
-    const thick = i === 0 ? 0.011 : 0.006;
-    const z = rearZ - thick / 2 - t * (len - thick);
-    m.at([0, 0, z], null, () => m.front(wall, thick, { bevel: 0.0008, holes: bore }));
-  }
-  // Heavy top and bottom structural plates spanning the blast chambers.
-  const midZ = (rearZ + frontZ) / 2;
-  for (const y of [hh - 0.0018, -hh + 0.0018]) {
-    m.at([0, y, midZ], null, () => m.box(width * 0.88, 0.0036, len - 0.002, 0.0006));
-  }
-  // Darkened heavy .50 bore and rear accent bar.
-  m.use(F.black);
-  m.lathe([[0.0074, frontZ + 0.0002, 0], [0.0068, frontZ + 0.024, 0], [0, frontZ + 0.025, 0]], 12);
-  m.mirror(() => m.at([hw + 0.0001, -hh + 0.0042, rearZ - 0.0055], null, () => m.box(0.0006, 0.0018, 0.008, 0.0002)));
-  m.glow('accent', () => m.mirror(() => m.at([hw + 0.0004, -hh + 0.0042, rearZ - 0.0055], null, () => m.box(0.0003, 0.0007, 0.0068, 0))));
+/**
+ * Huge statement anti-materiel muzzle brake for the .50 Cal conversion: more than 2.2x wider than the 36 mm heavy bull barrel
+ * (`82 x 48 x 108 mm`), with sculpted octagonal-winged baffles, two wide-open twin blast chambers that show clear daylight
+ * through the flanks, heavy stepped top/bottom bridges, and a deep darkened .50 bore. Placed inside a nested head part so
+ * `awlCan` swaps cleanly onto the jam-nut shoulder without clipping the brake wings.
+ */
+function heavyBrake50(m: Mesher, headPart: string, rearZ: number, frontZ: number): void {
+  const hw = BRAKE50_W / 2;
+  const hh = BRAKE50_H / 2;
+  const bore = [circle(0, 0, 0.0082, 14)];
+
+  // Heavy chamfered octagonal jam nut + under-clamp lug that stays on the barrel shoulder even when the can replaces the brake.
+  m.use(STEEL50);
+  m.at([0, 0, rearZ + 0.008], null, () => m.front(ngon(0, 0, 0.0226, 8, Math.PI / 8), 0.016, { bevel: 0.0015, holes: bore }));
+  m.use(F.steelDark);
+  m.at([0, -0.022, rearZ + 0.008], null, () => m.box(0.018, 0.007, 0.013, 0.0012));
+  m.mirror(() => hexX(m, 0.0092, -0.022, rearZ + 0.008, 1, 0.0024, F.steel));
+
+  m.part(headPart, [0, 0, 0], () => {
+    const len = rearZ - frontZ;
+    // Aggressive flared octagonal-wing baffle section: wide blast ears, chamfered corners, never a plain box.
+    const wing = poly([
+      [-hw * 0.72, -hh, 0.003], [hw * 0.72, -hh, 0.003],
+      [hw, -hh * 0.56, 0.003], [hw, hh * 0.56, 0.003],
+      [hw * 0.72, hh, 0.003], [-hw * 0.72, hh, 0.003],
+      [-hw, hh * 0.56, 0.003], [-hw, -hh * 0.56, 0.003],
+    ], 0.0025, 2);
+    // Rear collar block (18 mm), central blast baffle (13 mm), and thick front crown baffle (15 mm), leaving two huge 31 mm open ports!
+    const zRear = rearZ - 0.009;
+    const zMid = rearZ - len * 0.51;
+    const zFront = frontZ + 0.0075;
+
+    m.use(GUNMETAL);
+    m.at([0, 0, zRear], null, () => m.front(wing, 0.018, { bevel: 0.0016, holes: bore }));
+    m.at([0, 0, zMid], null, () => m.front(wing, 0.013, { bevel: 0.0016, holes: bore }));
+    m.at([0, 0, zFront], null, () => m.front(wing, 0.015, { bevel: 0.0016, holes: bore }));
+
+    // Swept angled blast-deflector inner chevrons on the rear face of the mid and front baffles (visible right inside the open ports).
+    m.use(STEEL50);
+    for (const bz of [zMid + 0.006, zFront + 0.007]) {
+      m.mirror(() => {
+        m.at([hw * 0.52, 0, bz + 0.003], [0, -0.32, 0], () => m.box(hw * 0.72, hh * 1.48, 0.004, 0.0008));
+      });
+    }
+
+    // Heavy stepped top and bottom structural bridge plates spanning the two huge open chambers (narrower than the 82 mm baffle wings).
+    const midZ = (rearZ + frontZ) / 2;
+    const bridgeProfile = poly([
+      [rearZ - 0.002, -0.0035, 0.0015], [frontZ + 0.002, -0.0035, 0.0015],
+      [frontZ + 0.004, 0.0035, 0.0015], [rearZ - 0.004, 0.0035, 0.0015],
+    ], 0.0015);
+    m.use(GUNMETAL);
+    for (const y of [hh - 0.0032, -hh + 0.0032]) {
+      m.at([0, y, 0], null, () => m.side(bridgeProfile, BRAKE50_W * 0.68, { bevel: 0.0012 }));
+    }
+    // Narrow machined central steel ribs along the outer edges of the top/bottom plates + top gas-bleed vent slots.
+    m.use(STEEL50);
+    for (const y of [hh + 0.0002, -hh - 0.0002]) {
+      m.mirror(() => m.at([BRAKE50_W * 0.25, y, midZ], null, () => m.box(0.006, 0.0026, len - 0.006, 0.0006)));
+    }
+    m.use(F.black);
+    for (const vz of [rearZ - len * 0.28, rearZ - len * 0.74]) {
+      m.at([0, hh + 0.0003, vz], null, () => m.box(0.02, 0.0016, 0.011, 0.0004));
+    }
+
+    // Thickened front crown ring and deep darkened .50 BMG bore tunnel.
+    m.use(STEEL50);
+    m.at([0, 0, frontZ + 0.001], null, () => m.pipe(0.0135, 0.0082, 0.004, 16));
+    m.use(F.black);
+    m.lathe([[0.0082, frontZ + 0.0002, 0], [0.0076, frontZ + 0.036, 0], [0, frontZ + 0.038, 0]], 12);
+  });
 }
 
 function barrel(m: Mesher): void {
@@ -270,20 +353,45 @@ function barrel(m: Mesher): void {
     m.at([0, 0, (flutesFrom + flutesTo) / 2], null, () => m.front(fluted(0.0099, 0.0021), flutesFrom - flutesTo, { bevel: 0.0005, smooth: 60 }));
     m.lathe([[0.0099, flutesTo, 0], [0.0099, MUZZLE + 0.04], [0.009, MUZZLE + 0.036, 0]], 28);
   });
-  // A short ported cap on the crown. A part, so the extended barrel takes its place.
+}
+
+/** Shared deeply-fluted heavy .50 bull barrel span (`r = 18.2 mm`, `4.4 mm` concave flutes) with crisp specular lands and dark valleys. */
+function fluted50Span(m: Mesher, zBack: number, zFront: number): void {
+  const len = zBack - zFront;
+  const mid = (zBack + zFront) / 2;
+  m.use(BARREL50);
+  m.at([0, 0, mid], null, () =>
+    m.front(fluted(BARREL50_R, BARREL50_FLUTE, 36), len, { bevel: 0.0008, smooth: 35 }));
+  // Recessed dark shadow strips inside the 6 deep flute troughs (recessed 3.5 mm below the 18.2 mm lands, clear of the chord).
+  const valleyR = BARREL50_R - BARREL50_FLUTE + 0.0005;
+  m.use(F.black);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i * Math.PI) / 3 - Math.PI / 36;
+    m.at([Math.cos(ang) * valleyR, Math.sin(ang) * valleyR, mid], [0, 0, ang], () =>
+      m.box(0.0008, 0.0042, len - 0.006, 0));
+  }
+}
+
+/** Standard crown (child of root so `awlBarrel` hides it); holds both scout cap (`crownStd`) and standard .50 barrel tip (`cal50BrakeStd`). */
+function crownPart(m: Mesher): void {
   m.part('crown', [0, BORE, 0], () => {
-    m.use(GUNMETAL);
-    m.lathe([[0.009, MUZZLE + 0.037, 0], [0.0108, MUZZLE + 0.035], [0.0108, MUZZLE + 0.003], [0.0097, MUZZLE], [0.0052, MUZZLE, 0]], 28, { chamfer: 0.0008 });
-    m.use(F.black);
-    m.mirror(() => {
-      for (const z of [MUZZLE + 0.011, MUZZLE + 0.022]) m.at([0.0101, 0, z], null, () => m.box(0.0018, 0.005, 0.0062, 0.0006));
+    m.part('crownStd', [0, 0, 0], () => {
+      m.use(GUNMETAL);
+      m.lathe([[0.009, MUZZLE + 0.037, 0], [0.0108, MUZZLE + 0.035], [0.0108, MUZZLE + 0.003], [0.0097, MUZZLE], [0.0052, MUZZLE, 0]], 28, { chamfer: 0.0008 });
+      m.use(F.black);
+      m.mirror(() => {
+        for (const z of [MUZZLE + 0.011, MUZZLE + 0.022]) m.at([0.0101, 0, z], null, () => m.box(0.0018, 0.005, 0.0062, 0.0006));
+      });
+      m.lathe([[0.0052, MUZZLE + 0.0002, 0], [0.0046, MUZZLE + 0.03, 0], [0, MUZZLE + 0.031, 0]], 14);
     });
-    m.lathe([[0.0052, MUZZLE + 0.0002, 0], [0.0046, MUZZLE + 0.03, 0], [0, MUZZLE + 0.031, 0]], 14);
-    // .50 Cal 3-chamber tank brake: child of crown so awlBarrel hides it automatically when switching to the long .50 barrel.
+    // .50 Cal standard heavy barrel continuation + huge statement brake: child of crown so awlBarrel hides it automatically.
     m.part('cal50BrakeStd', [0, 0, 0], () => {
-      m.use(F.steelDark);
-      m.lathe([[0.0152, MUZZLE + 0.044, 0], [0.0178, MUZZLE + 0.041], [0.0178, MUZZLE + 0.032], [0.0164, MUZZLE + 0.03, 0]], 12);
-      tankBrake(m, MUZZLE + 0.031, MUZZLE - 0.034, 3, 0.041, 0.027);
+      const brakeRear = MUZZLE_50 + BRAKE50_LEN;
+      const fluteEnd = brakeRear + 0.024;
+      fluted50Span(m, BARREL50_SPLIT, fluteEnd);
+      m.use(BARREL50);
+      m.lathe([[BARREL50_R, fluteEnd, 0], [BARREL50_R, brakeRear + 0.014], [0.0168, brakeRear + 0.008, 0]], 20);
+      heavyBrake50(m, 'cal50BrakeStdHead', brakeRear, MUZZLE_50);
     });
   });
 }
@@ -294,87 +402,338 @@ function barrel(m: Mesher): void {
  */
 function longBarrel(m: Mesher): void {
   m.part('longBarrel', [0, BORE, 0], () => {
-    m.use(BARREL);
-    m.lathe([[0.0099, MUZZLE + 0.041, 0], [0.0099, LONG + 0.068], [0.0094, LONG + 0.064, 0]], 20);
-    m.use(GUNMETAL);
-    m.lathe([[0.0094, LONG + 0.068, 0], [0.0116, LONG + 0.066], [0.0121, LONG + 0.062], [0.0121, LONG + 0.055], [0.0112, LONG + 0.052, 0]], 18);
-    // The brake: a rear block, a baffle and the face, each with the bore through it; straps top and bottom between them.
-    const block = poly([[-0.0112, -0.0102], [0.0112, -0.0102], [0.0112, 0.0102], [-0.0112, 0.0102]], 0.003, 1);
-    const bore = [circle(0, 0, 0.0052, 12)];
-    for (const [z, len] of [[LONG + 0.041, 0.022], [LONG + 0.0195, 0.007], [LONG + 0.0035, 0.007]] as const) {
-      m.at([0, 0, z], null, () => m.front(block, len, { bevel: 0.0009, holes: bore }));
-    }
-    for (const y of [0.0092, -0.0092]) m.at([0, y, LONG + 0.022], null, () => m.box(0.0154, 0.002, 0.036, 0));
-    m.use(F.black);
-    m.mirror(() => m.at([0.0113, -0.0062, LONG + 0.043], null, () => m.box(0.0006, 0.0016, 0.015, 0.0002)));
-    m.glow('accent', () => m.mirror(() => m.at([0.0115, -0.0062, LONG + 0.043], null, () => m.box(0.0003, 0.0006, 0.013, 0))));
-    // The bore, dark down its first few centimetres.
-    m.lathe([[0.0052, LONG + 0.0002, 0], [0.0047, LONG + 0.03, 0], [0, LONG + 0.031, 0]], 12);
-    // .50 Cal extended bull barrel + 3-chamber tank brake: child of longBarrel so it shows only when BOTH awl50 and awlBarrel are fitted.
-    m.part('cal50Long', [0, 0, 0], () => {
+    m.part('longBarrelStd', [0, 0, 0], () => {
       m.use(BARREL);
-      m.lathe([[0.0152, MUZZLE + 0.042, 0], [0.0152, LONG_50 + 0.068], [0.0144, LONG_50 + 0.063, 0]], 16);
-      // Twin machined cooling collars and long fluting ribs along the extended anti-materiel barrel.
-      m.use(F.steelDark);
-      for (const cz of [-0.655, -0.765]) m.at([0, 0, cz], null, () => m.cyl(0.0164, 0.014, 14, 0.0008));
-      m.use(F.black);
-      for (const ang of [0.45, 1.57, 2.69, -0.45, -1.57, -2.69]) {
-        m.at([Math.cos(ang) * 0.0149, Math.sin(ang) * 0.0149, (MUZZLE + 0.042 + LONG_50 + 0.066) / 2], [0, 0, ang], () =>
-          m.box(0.0014, 0.0024, (MUZZLE + 0.042) - (LONG_50 + 0.066) - 0.012, 0));
+      m.lathe([[0.0099, MUZZLE + 0.041, 0], [0.0099, LONG + 0.068], [0.0094, LONG + 0.064, 0]], 20);
+      m.use(GUNMETAL);
+      m.lathe([[0.0094, LONG + 0.068, 0], [0.0116, LONG + 0.066], [0.0121, LONG + 0.062], [0.0121, LONG + 0.055], [0.0112, LONG + 0.052, 0]], 18);
+      // The brake: a rear block, a baffle and the face, each with the bore through it; straps top and bottom between them.
+      const block = poly([[-0.0112, -0.0102], [0.0112, -0.0102], [0.0112, 0.0102], [-0.0112, 0.0102]], 0.003, 1);
+      const bore = [circle(0, 0, 0.0052, 12)];
+      for (const [z, len] of [[LONG + 0.041, 0.022], [LONG + 0.0195, 0.007], [LONG + 0.0035, 0.007]] as const) {
+        m.at([0, 0, z], null, () => m.front(block, len, { bevel: 0.0009, holes: bore }));
       }
-      // Heavy hex jam nut and oversized 3-chamber .50 BMG tank brake out at LONG_50.
-      m.use(F.steelDark);
-      m.lathe([[0.0144, LONG_50 + 0.068, 0], [0.0178, LONG_50 + 0.065], [0.0178, LONG_50 + 0.056], [0.0164, LONG_50 + 0.054, 0]], 12);
-      tankBrake(m, LONG_50 + 0.055, LONG_50 - 0.010, 3, 0.041, 0.027);
+      for (const y of [0.0092, -0.0092]) m.at([0, y, LONG + 0.022], null, () => m.box(0.0154, 0.002, 0.036, 0));
+      m.use(F.black);
+      m.mirror(() => m.at([0.0113, -0.0062, LONG + 0.043], null, () => m.box(0.0006, 0.0016, 0.015, 0.0002)));
+      m.glow('accent', () => m.mirror(() => m.at([0.0115, -0.0062, LONG + 0.043], null, () => m.box(0.0003, 0.0006, 0.013, 0))));
+      // The bore, dark down its first few centimetres.
+      m.lathe([[0.0052, LONG + 0.0002, 0], [0.0047, LONG + 0.03, 0], [0, LONG + 0.031, 0]], 12);
+    });
+    // .50 Cal extended deeply fluted bull barrel + statement brake: child of longBarrel so it shows only when BOTH awl50 and awlBarrel are fitted.
+    m.part('cal50Long', [0, 0, 0], () => {
+      const brakeRear = LONG_50 + BRAKE50_LEN;
+      const fluteEnd = brakeRear + 0.026;
+      fluted50Span(m, BARREL50_SPLIT, fluteEnd);
+      m.use(BARREL50);
+      m.lathe([[BARREL50_R, fluteEnd, 0], [BARREL50_R, brakeRear + 0.014], [0.0168, brakeRear + 0.008, 0]], 20);
+      // Mid-span fluted harmonic/cooling barrel collar.
+      m.use(STEEL50);
+      m.at([0, 0, -0.755], null, () => m.front(ngon(0, 0, BARREL50_R + 0.0032, 8, Math.PI / 8), 0.02, { bevel: 0.0014 }));
+      heavyBrake50(m, 'cal50BrakeLongHead', brakeRear, LONG_50);
+    });
+  });
+}
+
+/** Heavy slab-sided .50 Cal billet receiver (`48 x 61.5 x 287 mm`), open right ejection port, and extended monolithic top rail. */
+function cal50Receiver(m: Mesher): void {
+  const full = poly([
+    [-REC50_W, REC50_LOW + 0.004, 0.003], [-REC50_W + 0.004, REC50_LOW, 0.003],
+    [REC50_W - 0.004, REC50_LOW, 0.003], [REC50_W, REC50_LOW + 0.004, 0.003],
+    [REC50_W, 0.061, 0.003], [0.0135, REC50_HIGH, 0.003],
+    [-0.0135, REC50_HIGH, 0.003], [-REC50_W, 0.061, 0.003],
+  ], 0.0025, 2);
+
+  const ringEnd = -0.052;
+  const portEnd = 0.088;
+  const boreHole = [circle(0, BORE, 0.0132, 20)];
+
+  m.use(GUNMETAL);
+  // Massive solid front action ring / recoil lug block.
+  m.at([0, 0, (REC50_FRONT + ringEnd) / 2], null, () =>
+    m.front(full, ringEnd - REC50_FRONT, { bevel: 0.002, holes: boreHole }));
+
+  // Open right-side ejection port section: thick slab left wall + heavy top/bottom bridge rails, wide open C-port on the right.
+  const arc: V2[] = [];
+  for (let k = 0; k <= 12; k++) {
+    const a = 1.05 + (k / 12) * (Math.PI * 2 - 2.1);
+    arc.push([Math.cos(a) * 0.0134, BORE + Math.sin(a) * 0.0134]);
+  }
+  const open = poly([
+    [REC50_W, 0.032, 0], [REC50_W, REC50_LOW + 0.004, 0.003], [REC50_W - 0.004, REC50_LOW, 0.003],
+    [-REC50_W + 0.004, REC50_LOW, 0.003], [-REC50_W, REC50_LOW + 0.004, 0.003],
+    [-REC50_W, 0.061, 0.003], [-0.0135, REC50_HIGH, 0.003], [0.0135, REC50_HIGH, 0.003],
+    [REC50_W, 0.061, 0.003], [REC50_W, 0.0605, 0],
+    ...arc.map(p => [p[0], p[1], 0] as const),
+  ], 0.002, 2);
+  m.at([0, 0, (ringEnd + portEnd) / 2], null, () =>
+    m.front(open, portEnd - ringEnd + 0.002, { bevel: 0.0014, capFront: false, capBack: false }));
+
+  // Rear billet bridge with bolt raceway.
+  m.at([0, 0, (portEnd + REC50_REAR) / 2], null, () =>
+    m.front(full, REC50_REAR - portEnd + 0.002, { bevel: 0.0018, holes: boreHole }));
+
+  // Crisp machined side relief cheeks, recoil-lug hex bolts, and thin inset amber accent bar on the front ring.
+  m.use(STEEL50);
+  const cheekF = poly([[-0.168, 0.028], [-0.058, 0.028], [-0.058, 0.056], [-0.162, 0.056]], 0.003);
+  m.mirror(() => m.at([REC50_W + 0.0008, 0, 0], null, () => m.side(cheekF, 0.0026, { bevel: 0.001 })));
+  // Left-side full-length machined slab plate running back over the action.
+  const leftSlab = poly([[-0.054, 0.024], [0.104, 0.024], [0.104, 0.056], [-0.054, 0.056]], 0.003);
+  m.at([-REC50_W - 0.0008, 0, 0], null, () => m.side(leftSlab, 0.0026, { bevel: 0.001 }));
+  // Steel cross-bolts and left-side bolt release paddle.
+  m.mirror(() => {
+    hexX(m, REC50_W + 0.002, 0.051, -0.152, 1, 0.003, F.steelDark);
+    hexX(m, REC50_W + 0.002, 0.033, -0.072, 1, 0.003, F.steelDark);
+  });
+  m.use(F.steelDark);
+  m.at([-REC50_W - 0.003, 0.048, 0.078], null, () => m.box(0.005, 0.011, 0.022, 0.0012));
+
+  // Port lower lip & dark inset line + thin amber glow line along the heavy front ring flanks.
+  m.use(F.black);
+  m.at([REC50_W - 0.001, 0.0322, 0.018], null, () => m.box(0.003, 0.0016, 0.142, 0.0003));
+  m.mirror(() => m.at([REC50_W + 0.0021, 0.043, -0.114], null, () => m.box(0.0008, 0.0038, 0.082, 0.0003)));
+  m.glow('accent', () => m.mirror(() => m.at([REC50_W + 0.0025, 0.043, -0.114], null, () => m.box(0.0003, 0.0011, 0.076, 0))));
+
+  // Long monolithic top rail (448 mm) extending forward over the heavy barrel on a truss-cutout cantilevered bridge.
+  m.use(GUNMETAL);
+  const bridge = poly([
+    [REC50_FRONT + 0.035, 0.062, 0.003], [REC50_FRONT + 0.02, RAIL_BASE + 0.0005, 0.002],
+    [RAIL50_FRONT, RAIL_BASE + 0.0005, 0.002], [RAIL50_FRONT + 0.01, 0.0615, 0.004],
+    [REC50_FRONT - 0.012, 0.056, 0.006],
+  ], 0.0025);
+  m.side(bridge, 0.025, { bevel: 0.0016, holes: slotRow(-0.305, 0.0665, -0.21, 0.0665, 3, 0.024, 0.0055, 0) });
+  m.at([0, (REC50_HIGH + RAIL_BASE) / 2, (REC50_REAR + RAIL50_FRONT) / 2], null, () =>
+    m.box(0.025, RAIL_BASE - REC50_HIGH + 0.0035, REC50_REAR - RAIL50_FRONT - 0.004, 0.0012));
+  m.at([0, RAIL_BASE, 0], null, () => rail(m, REC50_REAR - 0.004, RAIL50_FRONT, 0.022, GUNMETAL));
+
+  // Heavy stepped barrel-tenon recoil block at the front of the receiver.
+  m.use(STEEL50);
+  m.at([0, BORE, REC50_FRONT - 0.014], null, () => m.front(ngon(0, 0, 0.026, 8, Math.PI / 8), 0.028, { bevel: 0.0018 }));
+  // Ambidextrous 3-position tang safety wing behind the receiver bridge.
+  m.use(F.steelDark);
+  m.at([0, 0.026, REC50_REAR + 0.016], [0, Math.PI / 2, 0], () => m.cyl(0.0075, 0.026, 14, 0.001));
+}
+
+/** Armored two-tone .50 Cal chassis fore-end (54 mm wide, 71 mm tall), heavy magwell, tactical pistol grip and guard. */
+function cal50Chassis(m: Mesher): void {
+  // Inner cold dark gunmetal chassis spine running full length from rear of action to fore-end tip.
+  m.use(GUNMETAL);
+  const spine = poly([
+    [FORE50_TIP + 0.004, BELLY50 + 0.008, 0.004], [FORE50_TIP + 0.014, 0.044, 0.005],
+    [REC50_FRONT, 0.045, 0.005], [REC50_REAR + 0.006, 0.024, 0.005],
+    [REC50_REAR + 0.006, -0.014, 0.005], [0.008, BELLY50, 0.006],
+    [-0.145, BELLY50, 0.006], [FORE50_TIP + 0.014, BELLY50 + 0.002, 0.005],
+  ], 0.004);
+  m.side(spine, FORE50_W * 1.56, { bevel: 0.0032 });
+
+  // Bold contrasting sage-olive side chassis armor cladding (AW50-inspired two-tone slab silhouette, bevelled with cooling/M-LOK slots).
+  m.use(CHASSIS50);
+  const sideArmor = poly([
+    [FORE50_TIP, -0.006, 0.005], [FORE50_TIP + 0.016, 0.042, 0.006],
+    [REC50_FRONT - 0.004, 0.043, 0.006], [REC50_FRONT + 0.012, 0.027, 0.006],
+    [REC50_REAR + 0.008, 0.027, 0.006], [REC50_REAR + 0.008, -0.014, 0.006],
+    [0.01, BELLY50, 0.006], [-0.142, BELLY50, 0.006],
+    [-0.156, BELLY50 + 0.004, 0.006], [FORE50_TIP + 0.016, BELLY50 + 0.004, 0.006],
+  ], 0.005);
+  const foreSlots = slotRow(-0.405, 0.019, -0.225, 0.019, 4, 0.032, 0.0085, 0);
+  m.mirror(() => {
+    m.at([FORE50_W - 0.0048, 0, 0], null, () => m.side(sideArmor, 0.0096, { bevel: 0.0032, holes: foreSlots }));
+  });
+
+  // Lower flat-bottomed fore-end skid rail + side accessory rail pads for awlLight & awlLam.
+  m.use(STEEL50);
+  m.at([0, BELLY50 - 0.001, -0.305], null, () => m.box(0.036, 0.005, 0.27, 0.0014));
+  m.mirror(() => {
+    m.at([FORE50_W + 0.0024, 0.016, -0.406], null, () => m.box(0.0048, 0.015, 0.068, 0.001));
+    // Recessed stainless chassis fasteners along the bolted side skins.
+    for (const z of [-0.425, -0.315, -0.185, -0.045, 0.075]) {
+      hexX(m, FORE50_W + 0.0002, 0.002, z, 1, 0.0026, F.steelDark);
+    }
+  });
+  // Dark barrel channel floor under the free-floated fluted bull barrel.
+  m.use(F.black);
+  m.at([0, 0.042, -0.315], null, () => m.box(0.028, 0.002, 0.275, 0.0004));
+
+  // Heavy flared billet magwell collar wrapping the fat .50 BMG box magazine + ambidextrous paddle release.
+  m.use(GUNMETAL);
+  m.at([0, BELLY50 - 0.005, -0.072], null, () => m.top(
+    poly([[-0.029, -0.062], [0.029, -0.062], [0.029, 0.06], [-0.029, 0.06]], 0.005),
+    0.012,
+    { bevel: 0.0022, holes: [poly([[-0.023, -0.054], [0.023, -0.054], [0.023, 0.052], [-0.023, 0.052]], 0.003)] },
+  ));
+  m.use(F.steelDark);
+  m.at([0, BELLY50 - 0.012, -0.008], [0.22, 0, 0], () => m.box(0.018, 0.016, 0.009, 0.0015));
+
+  // Thick tactical squared pistol grip (34 mm wide — matches gloved curl cleanly without clipping, bevelled, stippled panels, heavy steel heel cap).
+  const gFront = curve([[0.054, -0.01], [0.058, -0.036], [0.063, -0.062], [0.07, -0.088], [0.077, -0.112]], 4);
+  const gBack = curve([[0.142, -0.108], [0.136, -0.084], [0.132, -0.064], [0.136, -0.048], [0.152, -0.036]], 4);
+  const soft = (p: V2) => [p[0], p[1], 0] as const;
+  m.use(CHASSIS50);
+  m.side(poly([
+    ...gFront.map(soft), [0.079, -0.12, 0.007], [0.14, -0.116, 0.007], ...gBack.map(soft), [0.152, -0.012, 0.007], [0.058, -0.008, 0.007],
+  ], 0.006), 0.034, { bevel: 0.005, smooth: 45 });
+  const gPanel = poly([[0.068, -0.038, 0.005], [0.118, -0.04, 0.005], [0.125, -0.098, 0.005], [0.086, -0.104, 0.006]], 0.004);
+  m.use(CHASSIS50_GRIP);
+  m.mirror(() => m.at([0.0168, 0, 0], null, () => m.side(gPanel, 0.0018, { bevel: 0.0006 })));
+  m.use(GUNMETAL);
+  m.side(poly([[0.078, -0.115], [0.141, -0.111], [0.142, -0.122], [0.079, -0.126]], 0.003), 0.036, { bevel: 0.0022 });
+
+  // Oversized squared-chamfered billet aluminum winter trigger guard.
+  const gOut = poly([
+    [-0.014, -0.014, 0.003], [-0.018, -0.044, 0.008], [-0.002, -0.054, 0.008],
+    [0.05, -0.054, 0.007], [0.068, -0.038, 0.006], [0.064, -0.014, 0.003],
+  ], 0.003);
+  const gIn = poly([
+    [-0.006, -0.018, 0.003], [-0.009, -0.039, 0.006], [0.002, -0.045, 0.006],
+    [0.045, -0.045, 0.005], [0.057, -0.033, 0.004], [0.054, -0.018, 0.003],
+  ], 0.003);
+  m.use(GUNMETAL);
+  m.side(gOut, 0.022, { bevel: 0.0022, holes: [gIn] });
+}
+
+/**
+ * Thick, squared, adjustable anti-materiel skeleton stock (`48 mm` wide, `z = 0.105 .. 0.464`): heavy folding hinge knuckle
+ * behind the receiver, straight upper backbone, squared skeleton frame with large bevelled cutout + rear monopod post,
+ * elevated adjustable cheek riser on twin steel rods (starting at `z = 0.252` so the full 95 mm bolt pull clears it cleanly!),
+ * knurled locking thumbwheels, and thick vented rubber recoil pad.
+ */
+function cal50Stock(m: Mesher): void {
+  // Heavy billet folding-stock hinge knuckle directly behind the receiver (visible in first-person).
+  m.use(GUNMETAL);
+  m.at([0, -0.001, 0.132], null, () => m.box(0.048, 0.054, 0.046, 0.003));
+  m.use(STEEL50);
+  // Left vertical hinge barrel + right locking latch.
+  m.at([-0.025, -0.001, 0.14], [Math.PI / 2, 0, 0], () => m.cyl(0.0085, 0.052, 16, 0.0014));
+  m.at([0.025, 0.002, 0.136], null, () => m.box(0.006, 0.024, 0.024, 0.0016));
+
+  // Main squared skeletal stock frame (`CAL50_CHASSIS` thick side walls with big squared cutout window).
+  // Neck stays at y <= 0.026 until z = 0.246 so the retracted .50 bolt shroud (reaching z = 0.238 at y >= 0.029) clears cleanly!
+  m.use(CHASSIS50);
+  const stockOutline = poly([
+    [0.146, 0.026, 0.006], [0.244, 0.026, 0.008], [0.254, 0.046, 0.008], [0.422, 0.046, 0.007],
+    [0.422, -0.112, 0.007], [0.282, -0.112, 0.008], [0.138, -0.056, 0.01], [0.146, -0.022, 0.006],
+  ], 0.006);
+  const stockWindow = poly([
+    [0.242, 0.012, 0.008], [0.386, 0.012, 0.008], [0.386, -0.082, 0.008], [0.292, -0.082, 0.008], [0.214, -0.048, 0.008],
+  ], 0.007);
+  m.side(stockOutline, 0.044, { bevel: 0.005, holes: [stockWindow] });
+
+  // Inner gunmetal structural top/bottom skeleton rails framing the cutout.
+  m.use(GUNMETAL);
+  m.at([0, 0.032, 0.335], null, () => m.box(0.047, 0.014, 0.165, 0.002));
+  m.at([0, -0.098, 0.352], null, () => m.box(0.046, 0.016, 0.132, 0.002));
+  // Rear vertical steel monopod screw post + knurled adjuster foot tucked inside the rear skeleton toe.
+  m.use(STEEL50);
+  m.at([0, -0.118, 0.365], [Math.PI / 2, 0, 0], () => m.cyl(0.0095, 0.024, 14, 0.0014));
+  m.at([0, -0.128, 0.365], [Math.PI / 2, 0, 0], () => knurl(m, 0.0112, 0.012, F.steelDark, 14, 0.0007));
+
+  // Elevated adjustable cheek riser (`z = 0.252 .. 0.398`, `y = 0.054 .. 0.072`) on twin vertical steel posts + knurled right-side thumbwheels.
+  m.use(F.steel);
+  for (const pz of [0.285, 0.365]) {
+    m.at([0, 0.051, pz], [Math.PI / 2, 0, 0], () => m.cyl(0.0052, 0.022, 12, 0.0006));
+  }
+  m.use(CHASSIS50);
+  const riser = poly([
+    [0.252, 0.054, 0.005], [0.398, 0.054, 0.005], [0.398, 0.071, 0.005], [0.258, 0.071, 0.005],
+  ], 0.004);
+  m.side(riser, 0.048, { bevel: 0.0038 });
+  m.use(F.rubber);
+  m.at([0, 0.0712, 0.326], null, () => m.box(0.036, 0.0045, 0.132, 0.0018));
+  // Twin prominent knurled steel cheek-riser lock thumbwheels on the right flank (and hex caps on the left).
+  for (const pz of [0.285, 0.365]) {
+    m.at([0.027, 0.032, pz], [0, Math.PI / 2, 0], () => knurl(m, 0.01, 0.0075, F.steel, 14, 0.0008));
+    hexX(m, -0.0235, 0.032, pz, -1, 0.0038, F.steel);
+  }
+
+  // Adjustable length-of-pull spacer block + twin steel guide rods + thick vented heavy rubber recoil pad.
+  m.use(GUNMETAL);
+  m.at([0, -0.032, 0.429], null, () => m.box(0.045, 0.158, 0.015, 0.0022));
+  m.use(F.steel);
+  for (const ry of [0.02, -0.084]) {
+    m.at([0, ry, 0.422], null, () => m.cyl(0.005, 0.022, 10, 0.0006));
+  }
+  m.use(F.rubber);
+  const pad = poly([
+    [0.436, 0.048, 0.006], [0.464, 0.044, 0.007], [0.466, -0.108, 0.007], [0.436, -0.114, 0.006],
+  ], 0.005);
+  const padVents = slotRow(0.451, 0.02, 0.451, -0.082, 3, 0.013, 0.0065, 0);
+  m.side(pad, 0.048, { bevel: 0.0045, holes: padVents });
+}
+
+/**
+ * Big heavy folding bipod mounted under the .50 Cal fore-end nose, legs folded forward along the underside of the heavy barrel:
+ * billet swivel yoke, twin notched clevis hinges, long telescoping outer/inner steel legs (`245 mm`) with tension coils and
+ * knurled lock collars, and chunky curved sled/claw feet.
+ */
+function cal50Bipod(m: Mesher): void {
+  const mountZ = FORE50_TIP + 0.02;
+  const mountY = BELLY50 - 0.008;
+
+  // Heavy billet spigot block & under-rail swivel yoke.
+  m.use(GUNMETAL);
+  m.at([0, mountY, mountZ], null, () => m.box(0.046, 0.02, 0.046, 0.0026));
+  m.use(STEEL50);
+  m.at([0, mountY - 0.011, mountZ - 0.004], [0, Math.PI / 2, 0], () => m.cyl(0.009, 0.056, 14, 0.0014));
+  // Front swivel lock lever under the yoke.
+  m.use(F.steelDark);
+  m.at([0, mountY - 0.014, mountZ + 0.024], null, () => m.box(0.014, 0.012, 0.014, 0.0018));
+
+  // Two long telescoping steel legs folded forward under the heavy bull barrel (cleanly clear of barrel, brake, can & left hand).
+  m.mirror(() => {
+    // Clevis pivot ear & notched detent wheel.
+    m.use(STEEL50);
+    m.at([0.027, mountY - 0.011, mountZ - 0.004], [0, Math.PI / 2, 0], () => m.cyl(0.011, 0.012, 14, 0.0015));
+    hexX(m, 0.0335, mountY - 0.011, mountZ - 0.004, 1, 0.0038, F.steel);
+
+    // Leg assembly angled slightly upward (+0.085 rad) and slightly outward (-0.035 rad) so it hugs under the barrel with bold presence.
+    m.at([0.027, mountY - 0.011, mountZ - 0.004], [0.085, -0.035, 0], () => {
+      // Heavy outer steel leg tube (148 mm long, 17.2 mm diameter).
+      m.use(GUNMETAL);
+      m.at([0, 0, -0.074], null, () => m.cyl(0.0086, 0.148, 16, 0.001));
+      // External leg return tension coil spring alongside the upper leg.
+      m.at([0.0055, 0.0075, -0.054], [0.08, 0, 0], () => coil(m, 0.0044, 0.0011, 0.072, 7, F.steelDark));
+      // Chunky knurled telescoping lock collar mid-leg.
+      m.at([0, 0, -0.152], null, () => knurl(m, 0.0108, 0.018, STEEL50, 14, 0.0009));
+      // Bright brushed inner telescoping steel leg shaft (95 mm) with index rings.
+      m.use(F.steel);
+      m.at([0, 0, -0.202], null, () => m.cyl(0.0064, 0.095, 14, 0.0008));
+      m.use(F.black);
+      for (const nz of [-0.178, -0.198, -0.218]) {
+        m.at([0, 0, nz], null, () => m.cyl(0.0066, 0.0022, 12, 0));
+      }
+      // Heavy sculpted anti-materiel sled/claw foot at the leg tip (z = -0.254).
+      m.use(STEEL50);
+      const foot = poly([
+        [-0.244, 0.01, 0.003], [-0.266, 0.007, 0.003], [-0.275, -0.017, 0.004],
+        [-0.252, -0.02, 0.004], [-0.24, -0.009, 0.003],
+      ], 0.0025);
+      m.side(foot, 0.025, { bevel: 0.002 });
+      // Aggressive ribbed rubber/steel traction sole on the foot bottom.
+      m.use(F.rubber);
+      m.at([0, -0.0195, -0.262], [-0.12, 0, 0], () => m.box(0.026, 0.006, 0.025, 0.0012));
     });
   });
 }
 
 /**
- * The shop's .50 Cal anti-materiel conversion (`awl50`): reinforced billet receiver armor shroud, beefed-up recoil lug,
- * heavy fore-end heatshield shoulders, and thick bull-contour .50 barrel jacket. Paired with nested parts on `crown`,
- * `longBarrel`, `bolt`, and `mag` so both standard and extended barrels transform cleanly.
+ * The shop's .50 Cal anti-materiel conversion (`awl50`): hides the slim scout chassis/stock/bipod/barrel and builds a full
+ * heavy anti-materiel rifle around the shared bore, rail, bolt, trigger, and mag pivots. Paired with nested parts on `crown`
+ * (`cal50BrakeStd`), `longBarrel` (`cal50Long`), `bolt` (`cal50Bolt`), `mag` (`cal50Mag`), and `can` (`cal50CanCollar`).
  */
 function cal50Kit(m: Mesher): void {
   m.part('cal50Kit', [0, 0, 0], () => {
-    // Reinforced billet receiver armor plates flanking the front ring (widening the action visibly).
-    m.use(GUNMETAL);
-    m.mirror(() => {
-      m.at([REC_W + 0.0038, 0.044, -0.09], null, () => m.box(0.0076, 0.036, 0.104, 0.0018));
-      m.use(F.steelDark);
-      m.at([REC_W + 0.0075, 0.053, -0.125], [0, Math.PI / 2, 0], () => m.cyl(0.0028, 0.0016, 6, 0.0003));
-      m.at([REC_W + 0.0075, 0.035, -0.058], [0, Math.PI / 2, 0], () => m.cyl(0.0028, 0.0016, 6, 0.0003));
-      m.use(GUNMETAL);
-    });
-    // Left-side heavy receiver slab running back over the action (leaves right ejection port clear).
-    m.at([-REC_W - 0.0034, 0.046, 0.024], null, () => m.box(0.0068, 0.034, 0.148, 0.0016));
-    // Rear bridge armor cap and bold flank amber bars.
-    m.at([0, 0.046, REC_REAR - 0.005], null, () => m.box(0.042, 0.034, 0.016, 0.0016));
-    m.use(F.black);
-    m.mirror(() => m.at([REC_W + 0.0077, 0.044, -0.09], null, () => m.box(0.0007, 0.0046, 0.072, 0.0002)));
-    m.glow('accent', () => m.mirror(() => m.at([REC_W + 0.0081, 0.044, -0.09], null, () => m.box(0.0003, 0.0016, 0.068, 0))));
-    // Heavy fore-end chassis rails / side armor shoulders bulking up the slim scout fore-end.
-    m.use(F.steelDark);
-    m.mirror(() => {
-      m.at([0.0205, 0.024, -0.268], null, () => m.box(0.0055, 0.021, 0.242, 0.0014));
-      m.at([0.0226, 0.024, -0.35], null, () => m.box(0.0032, 0.012, 0.055, 0.0008));
-    });
-    // Heavy barrel recoil lug + thick stepped .50 BMG bull barrel jacket.
+    cal50Receiver(m);
+    cal50Chassis(m);
+    cal50Stock(m);
+    cal50Bipod(m);
+    // Heavy breech contour + deeply fluted 36.4 mm bull barrel running out to BARREL50_SPLIT (-0.605).
     m.at([0, BORE, 0], null, () => {
-      m.use(F.steelDark);
-      m.lathe([[0.0195, REC_FRONT + 0.002, 0], [0.0212, REC_FRONT - 0.003], [0.0212, REC_FRONT - 0.024], [0.0185, REC_FRONT - 0.028, 0]], 12);
-      m.use(BARREL);
+      m.use(BARREL50);
       m.lathe([
-        [0.0182, REC_FRONT - 0.026, 0], [0.0174, -0.205], [0.0156, -0.235], [0.0152, MUZZLE + 0.042, 0],
-      ], 18);
-      // Heavy barrel clamp collar mid-span and dark machined fluting channels.
-      m.use(F.steelDark);
-      m.at([0, 0, -0.395], null, () => m.cyl(0.0172, 0.018, 14, 0.0009));
-      m.use(F.black);
-      for (const ang of [0.45, 1.57, 2.69, -0.45, -1.57, -2.69]) {
-        m.at([Math.cos(ang) * 0.0149, Math.sin(ang) * 0.0149, -0.405], [0, 0, ang], () =>
-          m.box(0.0014, 0.0025, 0.295, 0));
-      }
+        [0.023, REC50_FRONT - 0.025, 0], [0.022, -0.228], [0.0192, -0.262], [BARREL50_R, -0.275, 0],
+      ], 22, { chamfer: 0.001 });
+      // Deeply sculpted 6-flute heavy bull barrel (4.4 mm deep flutes + crisp dark shadow troughs).
+      fluted50Span(m, -0.275, BARREL50_SPLIT);
     });
   });
 }
@@ -404,36 +763,50 @@ function bolt(m: Mesher): void {
     m.use(F.steelDark);
     m.at([0, 0, -0.0905], null, () => m.cyl(0.0108, 0.002, 20, 0.0004));
     m.mirror(() => m.at([0.0088, 0.0058, -0.084], [0, 0, -0.58], () => m.box(0.004, 0.0045, 0.01, 0.0008)));
-    // Shroud behind the receiver.
-    m.use(GUNMETAL);
-    m.lathe([[0, 0.087, 0], [0.0066, 0.087], [0.0084, 0.085], [0.0084, 0.079], [0.0112, 0.077], [0.0118, 0.071], [0.0118, 0.058], [0.0108, 0.056, 0]], 24, { chamfer: 0.0008 });
-    m.use(F.red);
-    m.at([0, 0.0035, 0.0885], null, () => m.cyl(0.0018, 0.004, 10, 0.0004));
-    // The handle: a root collar, a tapered stem swept back and down, a black ball knob.
-    m.use(STAINLESS);
-    m.at([0.009, 0, 0.035], [0, Math.PI / 2, 0], () => m.cyl(0.0058, 0.008, 16, 0.0008));
-    m.tube([[0.008, 0, 0.035], [0.022, -0.006, 0.037], [0.034, -0.016, 0.043], [0.041, -0.024, 0.048]], t => 0.0042 - t * 0.0012, { seg: 12, samples: 14, caps: true });
-    m.at([0.041, -0.024, 0.048], null, () => m.cyl(0.0042, 0.0042, 16, 0.0008));
-    m.use(F.polymer);
-    const ball: [number, number, number?][] = [];
-    for (let k = 0; k <= 10; k++) {
-      const a = (k / 10) * Math.PI;
-      ball.push([Math.sin(a) * 0.0088, Math.cos(a) * 0.0094, 0]);
-    }
-    m.at([0.046, -0.029, 0.051], [0.55, 0.85, 0], () => m.lathe(ball, 22));
-    // .50 Cal heavy bolt shroud and oversized tactical cylindrical bolt knob (moves automatically with bolt).
+    // Slim scout shroud, stem and ball knob (hidden when awl50 swaps in the massive anti-materiel bolt trim).
+    m.part('boltStdTrim', [0, 0, 0], () => {
+      m.use(GUNMETAL);
+      m.lathe([[0, 0.087, 0], [0.0066, 0.087], [0.0084, 0.085], [0.0084, 0.079], [0.0112, 0.077], [0.0118, 0.071], [0.0118, 0.058], [0.0108, 0.056, 0]], 24, { chamfer: 0.0008 });
+      m.use(F.red);
+      m.at([0, 0.0035, 0.0885], null, () => m.cyl(0.0018, 0.004, 10, 0.0004));
+      m.use(STAINLESS);
+      m.at([0.009, 0, 0.035], [0, Math.PI / 2, 0], () => m.cyl(0.0058, 0.008, 16, 0.0008));
+      m.tube([[0.008, 0, 0.035], [0.022, -0.006, 0.037], [0.034, -0.016, 0.043], [0.041, -0.024, 0.048]], t => 0.0042 - t * 0.0012, { seg: 12, samples: 14, caps: true });
+      m.at([0.041, -0.024, 0.048], null, () => m.cyl(0.0042, 0.0042, 16, 0.0008));
+      m.use(F.polymer);
+      const ball: [number, number, number?][] = [];
+      for (let k = 0; k <= 10; k++) {
+        const a = (k / 10) * Math.PI;
+        ball.push([Math.sin(a) * 0.0088, Math.cos(a) * 0.0094, 0]);
+      }
+      m.at([0.046, -0.029, 0.051], [0.55, 0.85, 0], () => m.lathe(ball, 22));
+    });
+    // .50 Cal massive stepped bolt shroud, heavy forged swept handle clearing the 48 mm receiver, and oversized knurled knob.
     m.part('cal50Bolt', [0, 0, 0], () => {
       m.use(GUNMETAL);
-      m.lathe([[0, 0.094, 0], [0.011, 0.094], [0.0148, 0.088], [0.0148, 0.058], [0.013, 0.055, 0]], 16, { chamfer: 0.0008 });
+      m.lathe([
+        [0, 0.098, 0], [0.0125, 0.098], [0.0178, 0.091], [0.0178, 0.068], [0.0156, 0.064, 0],
+      ], 20, { chamfer: 0.001 });
+      m.use(STEEL50);
+      m.at([0, 0, 0.079], null, () => m.front(ngon(0, 0, 0.0184, 8, Math.PI / 8), 0.014, { bevel: 0.0012 }));
       m.use(F.red);
-      m.at([0, 0.005, 0.0955], null, () => m.cyl(0.0026, 0.005, 8, 0.0004));
-      m.use(F.steelDark);
-      m.at([0.012, 0, 0.035], [0, Math.PI / 2, 0], () => m.box(0.014, 0.014, 0.014, 0.0014));
-      m.at([0.048, -0.031, 0.053], [0.55, 0.85, 0], () => m.cyl(0.0124, 0.024, 14, 0.0014));
-      m.use(F.black);
-      for (const dy of [-0.005, 0.005]) {
-        m.at([0.048, -0.031, 0.053], [0.55, 0.85, 0], () => m.at([0, 0, dy], null, () => m.cyl(0.0127, 0.0022, 14, 0)));
-      }
+      m.at([0, 0.0055, 0.0995], null, () => m.cyl(0.0034, 0.006, 10, 0.0005));
+      // Heavy forged root collar and thick swept bolt handle arm clearing REC50_W (0.024).
+      m.use(STEEL50);
+      m.at([0.018, 0, 0.04], null, () => m.box(0.016, 0.015, 0.018, 0.002));
+      m.tube(
+        [[0.016, 0, 0.04], [0.032, -0.006, 0.043], [0.045, -0.018, 0.049], [0.054, -0.028, 0.053]],
+        t => 0.0068 - t * 0.0012,
+        { seg: 12, samples: 12, caps: true },
+      );
+      // Huge tactical knurled bolt knob (29 mm diameter, 32 mm long) with chamfered steel end cap.
+      m.at([0.06, -0.034, 0.057], [0.55, 0.85, 0], () => {
+        m.use(GUNMETAL);
+        m.lathe([
+          [0, 0.016, 0], [0.0115, 0.016], [0.0145, 0.011], [0.0145, -0.011], [0.0105, -0.016], [0, -0.016, 0],
+        ], 18, { chamfer: 0.001 });
+        knurl(m, 0.0148, 0.016, F.steelDark, 16, 0.0009);
+      });
     });
   });
 }
@@ -447,23 +820,48 @@ function trigger(m: Mesher): void {
 
 function magazine(m: Mesher): void {
   m.part('mag', [0, BELLY, -0.07], () => {
-    m.use(F.polymer);
-    m.side(poly([[-0.0335, 0.044], [0.032, 0.044], [0.032, -0.008, 0.004], [-0.0335, -0.008, 0.007]], 0.003), 0.03, { bevel: 0.0018 });
-    // Floor plate in gunmetal, a ledge forward for the fingers.
-    m.use(GUNMETAL);
-    m.side(poly([[-0.037, -0.006], [0.034, -0.006], [0.034, -0.0135, 0.003], [-0.031, -0.0135], [-0.038, -0.011, 0.002]], 0.002), 0.034, { bevel: 0.0016 });
-    m.use(F.black);
-    m.mirror(() => m.at([0.0151, -0.0035, 0], null, () => m.box(0.0006, 0.0018, 0.05, 0.0002)));
-    // .50 Cal heavy protruding stamped-steel box magazine (drops and inserts automatically with mag).
+    m.part('magStd', [0, 0, 0], () => {
+      m.use(F.polymer);
+      m.side(poly([[-0.0335, 0.044], [0.032, 0.044], [0.032, -0.008, 0.004], [-0.0335, -0.008, 0.007]], 0.003), 0.03, { bevel: 0.0018 });
+      // Floor plate in gunmetal, a ledge forward for the fingers.
+      m.use(GUNMETAL);
+      m.side(poly([[-0.037, -0.006], [0.034, -0.006], [0.034, -0.0135, 0.003], [-0.031, -0.0135], [-0.038, -0.011, 0.002]], 0.002), 0.034, { bevel: 0.0016 });
+      m.use(F.black);
+      m.mirror(() => m.at([0.0151, -0.0035, 0], null, () => m.box(0.0006, 0.0018, 0.05, 0.0002)));
+    });
+    // .50 Cal fat, tall, heavy stamped-steel box magazine (44 mm wide, 104 mm long, protruding 76 mm below the heavy belly).
     m.part('cal50Mag', [0, 0, 0], () => {
       m.use(GUNMETAL);
-      m.side(poly([[-0.042, 0.042], [0.038, 0.042], [0.038, -0.048, 0.004], [-0.042, -0.044, 0.006]], 0.003), 0.039, { bevel: 0.0018 });
-      m.use(F.steelDark);
-      m.side(poly([[-0.046, -0.043], [0.042, -0.046], [0.042, -0.055, 0.003], [-0.046, -0.052, 0.003]], 0.002), 0.043, { bevel: 0.0016 });
-      m.use(F.black);
+      m.side(poly([
+        [-0.054, 0.044, 0.003], [0.05, 0.044, 0.003],
+        [0.05, -0.082, 0.005], [-0.054, -0.076, 0.006],
+      ], 0.003), 0.044, { bevel: 0.0024 });
+      // Heavy overhanging chamfered steel floorplate with front pull lip.
+      m.use(STEEL50);
+      m.side(poly([
+        [-0.059, -0.075, 0.003], [0.054, -0.081, 0.003],
+        [0.054, -0.091, 0.003], [-0.056, -0.086, 0.003], [-0.06, -0.082, 0.003],
+      ], 0.0025), 0.048, { bevel: 0.002 });
+      // Stamped vertical stiffening ribs and dark recessed flutes on both flanks + brass witness dots.
       m.mirror(() => {
-        for (const z of [-0.018, 0.014]) m.at([0.0196, -0.012, z], null, () => m.box(0.001, 0.056, 0.007, 0.0003));
+        for (const z of [-0.028, 0.0, 0.028]) {
+          m.use(STEEL50);
+          m.at([0.0224, -0.028, z], null, () => m.box(0.0024, 0.088, 0.011, 0.0008));
+          m.use(F.black);
+          m.at([0.0228, -0.028, z + 0.0075], null, () => m.box(0.0008, 0.084, 0.003, 0.0002));
+        }
+        m.use(F.brass);
+        for (const y of [-0.026, -0.046, -0.064]) {
+          m.at([0.0226, y, 0.039], [0, Math.PI / 2, 0], () => m.cyl(0.0024, 0.0008, 10, 0));
+        }
       });
+      // Feed lips and a massive .50 BMG brass/copper top cartridge (seen during mag drop/insert on reload).
+      m.use(STEEL50);
+      m.mirror(() => m.at([0.0135, 0.046, -0.002], null, () => m.box(0.009, 0.005, 0.082, 0.0014)));
+      m.use(F.brass);
+      m.at([0, 0.0475, 0.022], null, () => m.lathe([[0, 0.02, 0], [0.0085, 0.02], [0.0085, -0.042], [0.0066, -0.052], [0.0064, -0.058, 0]], 14));
+      m.use(F.copper);
+      m.at([0, 0.0475, 0.022], null, () => m.lathe([[0.0064, -0.058, 0], [0.006, -0.068], [0.0034, -0.084], [0, -0.09, 0]], 14));
     });
   });
 }
@@ -549,7 +947,7 @@ function scoutScope(m: Mesher): void {
 }
 
 function suppressor(m: Mesher): void {
-  m.part('can', [0, BORE, MUZZLE + 0.036], () => {
+  m.part('can', [0, BORE, CAN_REST_Z], () => {
     m.use(GUNMETAL);
     m.lathe([
       [0.0109, 0.0, 0], [0.0145, 0.0], [0.0145, -0.012], [0.0212, -0.022], [0.0212, -0.164], [0.0196, -0.174], [0.0062, -0.174, 0],
@@ -559,17 +957,47 @@ function suppressor(m: Mesher): void {
     for (const z of [-0.03, -0.155]) m.at([0, 0, z], null, () => m.cyl(0.0216, 0.004, 32, 0.0006));
     m.use(F.black);
     m.lathe([[0.0062, -0.1735, 0], [0.005, -0.178, 0], [0, -0.1785, 0]], 14);
+    // Heavy .50 Cal QD thread collar so the suppressor mates flush onto the 36.4 mm bull barrel without any neck step-down.
+    m.part('cal50CanCollar', [0, 0, 0], () => {
+      m.use(STEEL50);
+      m.lathe([
+        [0.0185, 0.004, 0], [0.0224, 0.001], [0.0224, -0.024], [0.0236, -0.028], [0.0236, -0.162], [0.0218, -0.171], [0.0196, -0.173, 0],
+      ], 24, { chamfer: 0.0012 });
+      m.at([0, 0, -0.012], null, () => knurl(m, 0.0232, 0.012, F.steelDark, 18, 0.0008));
+      m.use(GUNMETAL);
+      for (const z of [-0.056, -0.102, -0.146]) m.at([0, 0, z], null, () => m.cyl(0.0242, 0.005, 24, 0.0008));
+    });
   });
+}
+
+/**
+ * Idempotent .50 Cal barrel/suppressor layout used by both `clip()` (first-person + unit tests) and `dress()` (shop turntable
+ * + dropped guns): pushes `can` out to the active .50 barrel shoulder and hides the oversized brake head while `awlCan` is on.
+ */
+function applyCal50Layout(get: (name: string) => THREE.Object3D | undefined, mods: ReadonlySet<ModId> | null | undefined): void {
+  const is50 = mods?.has('awl50') === true;
+  const long50 = is50 && mods?.has('awlBarrel') === true;
+  const canOn = mods?.has('awlCan') === true;
+  const brakeStdHead = get('cal50BrakeStdHead');
+  const brakeLongHead = get('cal50BrakeLongHead');
+  if (brakeStdHead) brakeStdHead.visible = !(is50 && canOn);
+  if (brakeLongHead) brakeLongHead.visible = !(is50 && canOn);
+  const can = get('can');
+  if (can && is50) can.position.z = long50 ? CAN_50_LONG_Z : CAN_50_STD_Z;
 }
 
 function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   const m = kit.mesher();
   m.bevel = 0.0012;
-  foreStock(m);
-  butt(m);
-  grip(m);
-  receiver(m);
-  barrel(m);
+  // Base slim scout chassis, stock, grip, receiver, and barrel body: hidden cleanly when `awl50` swaps in the heavy chassis.
+  m.part('scoutBody', [0, 0, 0], () => {
+    foreStock(m);
+    butt(m);
+    grip(m);
+    receiver(m);
+    barrel(m);
+  });
+  crownPart(m);
   longBarrel(m);
   cal50Kit(m);
   bolt(m);
@@ -587,7 +1015,7 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   acogShade(model);
   lamSocket(model);
   model.socket('muzzle', [0, BORE, MUZZLE]);
-  // On the can, so it goes forward with it onto the extended barrel.
+  // On the can, so it goes forward with it onto the extended barrel and .50 Cal muzzles.
   model.socket('muzzleCan', [0, 0, -0.178], [0, 0, 0], 'can');
   model.socket('muzzleLong', [0, BORE, LONG]);
   model.socket('eject', [REC_W + 0.004, BORE + 0.006, -0.012]);
@@ -595,6 +1023,11 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
   model.support('gripL', [-0.001, BELLY - 0.002, -0.29]);
   model.hand('boltHold', [0.056, -0.03, 0.05], [0, -1, 0], [0, 0, -1], 'bolt');
   model.hand('magHold', [-0.02, -0.012, 0], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
+  // Wider/deeper hand sockets for the 1.5x thicker .50 Cal chassis, oversized bolt knob, and fat box magazine.
+  model.hand('gripR50', [0.02, -0.059, 0.111], [0, -0.96, 0.27], [-0.3, -0.25, -0.92]);
+  model.support('gripL50', [-0.006, BELLY50 - 0.007, -0.285]);
+  model.hand('boltHold50', [0.068, -0.035, 0.058], [0, -1, 0], [0, 0, -1], 'bolt');
+  model.hand('magHold50', [-0.028, -0.044, -0.004], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
   return {
     model, mods: {
       awlAcog: optic, awlCan: { part: 'can', muzzle: 'muzzleCan' }, awlLight: { part: 'light' },
@@ -602,28 +1035,48 @@ function build(kit: Kit): { model: Model; mods: ViewDef['mods'] } {
       // After the can, so with both on the flash leaves the can's mouth, and the can goes on over the brake.
       awlBarrel: { part: 'longBarrel', hides: 'crown', muzzle: 'muzzleLong', moves: { part: 'can', z: CAN_SHIFT } },
       awlBolt: { part: 'grease' },
-      // Chunky .50 Cal kit: cal50BrakeStd is nested in crown (hidden when awlBarrel is fitted), cal50Long in longBarrel
-      // (visible only when both awl50 and awlBarrel are fitted), cal50Bolt in bolt, and cal50Mag in mag.
-      awl50: { part: 'cal50Kit', also: ['cal50BrakeStd', 'cal50Long', 'cal50Bolt', 'cal50Mag'] },
+      // Full heavy anti-materiel .50 Cal conversion: hides the slim scout furniture & standard barrel tips, shifts side
+      // accessories outward onto the 54 mm fore-end, and activates cal50BrakeStd (on crown), cal50Long (on longBarrel),
+      // cal50Bolt (on bolt), cal50Mag (on mag), and cal50CanCollar (on can).
+      awl50: {
+        part: 'cal50Kit',
+        also: ['cal50BrakeStd', 'cal50Long', 'cal50Bolt', 'cal50Mag', 'cal50CanCollar'],
+        hides: ['scoutBody', 'bipod', 'crownStd', 'longBarrelStd', 'boltStdTrim', 'magStd'],
+        alsoMoves: [
+          { part: 'light', x: -0.009, y: 0.004, z: -0.045 },
+          { part: 'lam', x: 0.009, y: 0.004, z: -0.045 },
+        ],
+      },
     },
   };
 }
 
 function clip(anim: Anim): void {
-  // Extended .50 Cal barrel runs out to LONG_50: push the suppressor and muzzle socket forward with it.
-  const long50 = anim.mods?.has('awl50') === true && anim.mods?.has('awlBarrel') === true;
-  if (long50) anim.parts.can!.position.z += LONG_50 - LONG;
+  const is50 = anim.mods?.has('awl50') === true;
+  const long50 = is50 && anim.mods?.has('awlBarrel') === true;
+  applyCal50Layout(name => anim.parts[name], anim.mods);
+  if (anim.model?.sockets.muzzle) anim.model.sockets.muzzle.position.z = is50 ? MUZZLE_50 : MUZZLE;
   if (anim.model?.sockets.muzzleLong) anim.model.sockets.muzzleLong.position.z = long50 ? LONG_50 : LONG;
+  if (anim.model?.sockets.eject) anim.model.sockets.eject.position.x = is50 ? REC50_W + 0.005 : REC_W + 0.004;
+
+  if (is50) {
+    anim.right.base = 'gripR50';
+    anim.left.base = 'gripL50';
+  }
+  const boltSocket = is50 ? 'boltHold50' : 'boltHold';
+  const magSocket = is50 ? 'magHold50' : 'magHold';
+  const gripLSocket = is50 ? 'gripL50' : 'gripL';
 
   // The greased bolt runs sooner (GREASE); .50 Cal runs a deliberate 1.15x cycle (mods.ts awl50).
-  const cycleScale = (anim.mods?.has('awlBolt') ? GREASE : 1) * (anim.mods?.has('awl50') ? 1.15 : 1);
+  const cycleScale = (anim.mods?.has('awlBolt') ? GREASE : 1) * (is50 ? 1.15 : 1);
   const boltTime = anim.sinceCycle >= 0 ? anim.sinceCycle : anim.sinceFire;
   const bolt = boltPose(boltTime / cycleScale);
   anim.parts.bolt!.rotation.z += bolt.lift * 1.12;
   anim.parts.bolt!.position.z += bolt.back * 0.095;
   anim.parts.scoutScope!.visible = !anim.mods?.has('awlAcog');
-  anim.glow('accent', 1);
-  anim.right.to('boltHold', bolt.hand);
+  // Dim flank/brake amber glow when looking through the ACOG eyepiece (glows are unmasked by uScope).
+  anim.glow('accent', anim.mods?.has('awlAcog') ? 1 - seg(anim.aim, 0.35, 0.65) : 1);
+  anim.right.to(boltSocket, bolt.hand);
   anim.right.shape(HANDS.grip, bolt.hand);
   anim.gunR.z -= bolt.hand * 0.14;
   anim.gunP.x -= bolt.hand * 0.018;
@@ -645,16 +1098,16 @@ function clip(anim: Anim): void {
       const present = hold(progress, 0, 0.12, 0.88, 1);
       anim.gunR.z -= present * 0.32;
       anim.gunR.x += present * 0.12;
-      anim.left.to('magHold', inOut(seg(progress, 0, 0.06)));
+      anim.left.to(magSocket, inOut(seg(progress, 0, 0.06)));
       anim.left.to('pouchL', inOut(seg(progress, 0.2, 0.3)));
-      anim.left.to('magHold', inOut(seg(progress, 0.35, 0.46)));
-      anim.left.to('gripL', inOut(seg(progress, 0.54, 0.66)));
+      anim.left.to(magSocket, inOut(seg(progress, 0.35, 0.46)));
+      anim.left.to(gripLSocket, inOut(seg(progress, 0.54, 0.66)));
       const rLift = inOut(seg(progress, 0.65, 0.71)) * (1 - inOut(seg(progress, 0.87, 0.93)));
       const rBack = inOut(seg(progress, 0.71, 0.77)) * (1 - inOut(seg(progress, 0.8, 0.87)));
       const rHand = hold(progress, 0.6, 0.66, 0.92, 0.98);
       anim.parts.bolt!.rotation.z += rLift * 1.12;
       anim.parts.bolt!.position.z += rBack * 0.095;
-      anim.right.to('boltHold', rHand);
+      anim.right.to(boltSocket, rHand);
       anim.right.shape(HANDS.grip, rHand);
     } else {
       // Tactical reload (round already chambered): quick magazine swap only, no bolt operation.
@@ -665,10 +1118,10 @@ function clip(anim: Anim): void {
       const present = hold(progress, 0, 0.14, 0.82, 1);
       anim.gunR.z -= present * 0.3;
       anim.gunR.x += present * 0.11;
-      anim.left.to('magHold', inOut(seg(progress, 0, 0.08)));
+      anim.left.to(magSocket, inOut(seg(progress, 0, 0.08)));
       anim.left.to('pouchL', inOut(seg(progress, 0.26, 0.38)));
-      anim.left.to('magHold', inOut(seg(progress, 0.45, 0.58)));
-      anim.left.to('gripL', inOut(seg(progress, 0.72, 0.96)));
+      anim.left.to(magSocket, inOut(seg(progress, 0.45, 0.58)));
+      anim.left.to(gripLSocket, inOut(seg(progress, 0.72, 0.96)));
     }
   }
   anim.parts.grease!.rotation.z = anim.parts.bolt!.rotation.z;
@@ -686,6 +1139,7 @@ export function awlDef(kit: Kit): ViewDef {
     right: { socket: 'gripR', pose: HANDS.grip },
     left: { socket: 'gripL', pose: HANDS.support },
     heatPerShot: 0.03,
+    dress: (root, fitted) => applyCal50Layout(name => root.getObjectByName(name), fitted),
     animate: clip,
   };
 }
