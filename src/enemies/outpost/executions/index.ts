@@ -1,0 +1,1163 @@
+/**
+ * Executions: hold F on a broken or helpless Outpost soldier and kill him by hand in a short first-person scene.
+ * docs/notes/executions.md; docs/proposals/executions-build.md (the plan and the scene contract); executions.md (the spec).
+ *
+ * Owned by `Outpost` beside `Prisoners`, updated right after it, before the men are animated. Each frame:
+ *
+ *   no scene   the focused man (every 0.1 s: who is in reach, in the state the spec names, with a place to stand) and the
+ *              prompt; `meleeHold` answers the weapon system's hold of the key (hold.ts)
+ *   a scene    on `playerDt`: the player glides to the spot and turns to the framing (the parked body, `carry`, yaw, pitch,
+ *              forward and a lowered eye written here), his root, posture and cues from the scene's tracks, the one kill;
+ *              then, late (render `beforeDraw`), both cameras' field of view, the hands on him (viewmodels/execution.ts), the
+ *              scene's frame hook and the arm solve, after he is posed in the same frame
+ *
+ * Single player only: no co-op world, no PvP match, and nothing sent. No slow motion and no hit-stop. Clocks: `ctx.time`.
+ */
+import * as THREE from 'three';
+import { CG, type CharacterInstance, type CorpseHit, type DamageInfo } from '../../../core/contracts';
+import type { GoreRegion } from '../../../characters/rig';
+import type { EnemyInstance, KillEvent } from '../../../core/gameplay';
+import { DevFlags } from '../../../core/devflags';
+import { clamp, smoothstep, wrapAngle } from '../../../core/math';
+import { HumanoidBone as HB } from '../../../characters/rig';
+import { postureShape, type PostureShape } from '../../../characters/animation/postures';
+import { rigInfo } from '../../../gore/rigInfo';
+import { isCrawlingProne } from '../../../weapons/melee/Kick';
+import { inView, palmOf, type ExecHands } from '../../../weapons/viewmodels/execution';
+import { lookup } from '../../../audio/catalog';
+import type { AiWorld } from '../../aiWorld';
+import { finishAttack } from '../../brain';
+import type { Enemy } from '../../Enemy';
+import type { Outpost } from '../index';
+import { soldierOf, type Soldier } from '../soldier';
+import { allowedScenes, bodyOffered, pickScene } from './pick';
+import { findSpot, kickLane, type Placement } from './place';
+import { SCENES } from './registry';
+import { reward } from './reward';
+import {
+  GLIDE, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, span, victimPoint,
+  type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KillSpec, type PickFacts, type PropId,
+  type SceneApi, type Span, type V3, type VictimPoint,
+} from './scene';
+import { BODY_OF, execState, inReach, playerMay, type ManFacts } from './targets';
+import { cut, victimLine, witnessLine } from './voice';
+
+/** The F part of a prompt, in the red-orange of the spec. */
+export const PROMPT_COLOR = '#ff6a3a';
+/** Seconds between looks for the focused man. */
+const LOOK_EVERY = 0.1;
+/** The furthest any man is looked at for (the flat reach plus a little). */
+const LOOK_RANGE = 2.6;
+/** Seconds of untouchable after the scene, because the fight is standing round the player. */
+const GRACE = 0.5;
+/** The gun's holster takes this long: the arms' camera follows the world's from here (no arm of the gun is left on screen). */
+const HOLSTERED = 0.18;
+/** The world camera eases back to its own field of view over this long from `drawAt`. */
+const FOV_BACK = 0.2;
+/** How far from where the scene put the player counts as someone else moving them (a teleport): the scene gives way. */
+const MOVED_AWAY = 0.25;
+/** Bones whose jumps the metrics watch: head, chest, hips, both hands, both feet. */
+const WATCH: readonly number[] = [HB.head, HB.chest, HB.hips, HB.handL, HB.handR, HB.footL, HB.footR];
+/** Seconds he blends out of the pose he was in when a scene takes him. */
+const START_BLEND = 0.15;
+/** Metrics: frames watched after the kill for the worst bone speed. */
+const AFTER_FRAMES = 5;
+
+export interface ExecMetrics {
+  id: ExecId | null;
+  body: Body | null;
+  length: number;
+  killAt: number;
+  /** Metres from the stand spot at 0.2 s, and degrees between the look and the framing's aim. */
+  standError: number;
+  framingError: number;
+  contactErrL: number;
+  contactErrR: number;
+  wristL: number;
+  wristR: number;
+  /** Least metres from the camera to any of his watched bones, from the start to the end. */
+  camNearest: number;
+  beginJump: number;
+  handoffJump: number;
+  speedAfter: number;
+  landed: number;
+  fovRatio: number;
+  armEndSeen: boolean;
+  playerDamage: number;
+  gunRoll: number;
+  muzzleGap: number;
+  victimThroughWall: boolean;
+  playerThroughWall: boolean;
+  kills: number;
+  /** Diagnostics: the bone that jumped most at the start, and whether he was on his physics body when it began. */
+  beginJumpBone?: number;
+  wasPhysical?: boolean;
+  /** Seconds measured into the scene, and frames. */
+  frames: number;
+}
+
+const blankMetrics = (): ExecMetrics => ({
+  id: null, body: null, length: 0, killAt: 0, standError: NaN, framingError: NaN, contactErrL: 0, contactErrR: 0, wristL: 0, wristR: 0,
+  camNearest: Infinity, beginJump: NaN, handoffJump: NaN, speedAfter: 0, landed: NaN, fovRatio: 1, armEndSeen: false, playerDamage: 0,
+  gunRoll: 0, muzzleGap: NaN, victimThroughWall: false, playerThroughWall: false, kills: 0, frames: 0,
+});
+
+/** One scene under way. */
+interface Run {
+  scene: ExecScene;
+  s: Soldier;
+  e: Enemy;
+  char: CharacterInstance;
+  state: ExecState;
+  body: Body;
+  /** Seconds since the start, on player time; and the frame before's. */
+  t: number;
+  prev: number;
+  /** Player feet at the start and the spot; the look at the start. */
+  readonly from: THREE.Vector3;
+  readonly spot: THREE.Vector3;
+  yaw0: number;
+  pitch0: number;
+  /** His feet at the start, where he is put (`victim`), and his yaw at the start. */
+  readonly vFrom: THREE.Vector3;
+  readonly vAt: THREE.Vector3;
+  vYaw0: number;
+  /** Facing the player from his spot. */
+  vYaw: number;
+  /** Where the scene last carried the player: anything else moving them ends the scene. */
+  readonly carried: THREE.Vector3;
+  killed: boolean;
+  drawn: boolean;
+  freed: boolean;
+  /** The posture key last laid on him. */
+  postureKey: number;
+  /** The grenade's kick direction, if there is one. */
+  readonly lane: THREE.Vector3;
+  hasLane: boolean;
+  /** Field of view the world camera had and the arms' camera had at the start. */
+  viewFov0: number;
+  /** His last cut piece, for the arm. */
+  limb: CorpseHit | null;
+  holding: boolean;
+  /** Health and armour given at the kill. */
+  gaveHealth: number;
+  gaveArmour: number;
+  sinceKill: number;
+  /** He was a prisoner when it started (the counts are the damage model's, through `Outpost.onKilled`). */
+  wasPrisoner: boolean;
+}
+
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
+const _c = new THREE.Vector3();
+const _d = new THREE.Vector3();
+const _p = new THREE.Vector3();
+const _q = new THREE.Quaternion();
+const _s = new THREE.Vector3();
+const _m = new THREE.Matrix4();
+const _palm = new THREE.Vector3();
+const _fing = new THREE.Vector3();
+const _pa = new THREE.Vector3();
+const _pb = new THREE.Vector3();
+const _span: Span = { a: -1, b: -1, u: 0 };
+const _cam = new THREE.Vector3();
+const _shape: PostureShape = { ...postureShape('stand') };
+const _placement: Placement = { spot: new THREE.Vector3(), victim: new THREE.Vector3(), yaw: 0 };
+
+/** The lab's row (src/lab/panel.ts): the next executions forced to one kind when it is allowed; null picks as usual. */
+export const EXEC_LAB: { force: ExecId | null } = { force: null };
+
+const PROP_IDS_ALL: readonly PropId[] = ['pistol', 'knife', 'grenade'];
+const _q2 = new THREE.Quaternion();
+
+/** Is `id` a sound the catalog can play? Scenes are checked against it (A18, S16). */
+export const isSound = (id: string): boolean => lookup(id) !== undefined;
+
+export class Executions {
+  /** Lab: the next execution is this kind when it is allowed. */
+  force: ExecId | null = null;
+  /** Lab: the registry the system picks from (tests swap in their own scenes). */
+  scenes: readonly ExecScene[] = SCENES;
+  private focus: Soldier | null = null;
+  private focusState: ExecState | null = null;
+  private readonly spot: Placement = { spot: new THREE.Vector3(), victim: new THREE.Vector3(), yaw: 0 };
+  private readonly laneDir = new THREE.Vector3();
+  private hasLane = false;
+  private lookAt = 0;
+  private run: Run | null = null;
+  /** A scene's tail after the player is free (the grenade's fuse): hooks still run. */
+  private tail: Run | null = null;
+  private readonly recent: ExecId[] = [];
+  private unprompt: (() => void) | null = null;
+  private prompted = '';
+  readonly metrics: ExecMetrics = blankMetrics();
+  /** Watched bone positions on the frame before (metrics). */
+  private readonly lastBones = WATCH.map(() => new THREE.Vector3());
+  private lastBonesOk = false;
+  private lastBonesChar: CharacterInstance | null = null;
+  private afterLeft = 0;
+  /** Per prop: last frame's turn and the twist about its barrel added up since it was first shown (metrics `gunRoll`). */
+  private readonly roll = PROP_IDS_ALL.map(() => ({ q: new THREE.Quaternion(), sum: 0, on: false }));
+  private readonly allowedBuf: ExecScene[] = [];
+  private readonly friends: THREE.Vector3[] = [];
+  private readonly api: Api;
+  private readonly unsub: (() => void)[] = [];
+
+  /** For the hold on the melee key: set on `ctx.weapons.meleeHold` at init. */
+  readonly hold = {
+    offer: (): boolean => this.offer(),
+    begin: (): void => void this.begin(),
+  };
+
+  constructor(readonly w: AiWorld, readonly o: Outpost) {
+    this.api = new Api(this);
+  }
+
+  init(): void {
+    const { ctx } = this.w;
+    (ctx.weapons as { meleeHold?: unknown }).meleeHold = this.hold;
+    ctx.render?.beforeDraw?.add(this.late);
+    const on = ctx.events.on.bind(ctx.events);
+    this.unsub.push(
+      on('player:damaged', e => { if (this.run || this.tail || this.w.ctx.time.elapsed < this.graceUntil) this.metrics.playerDamage += e.amount; }),
+      on('execution:abort', e => this.abort(e.reason)),
+      on('game:state', e => { if (e.to === 'gameover' || e.to === 'menu') this.abort('state'); }),
+      on('run:start', () => this.reset()),
+    );
+  }
+
+  /** The game allows executions here and now: single player, the dev switch on. */
+  allowed(): boolean {
+    const { ctx } = this.w;
+    return DevFlags.executions && !ctx.coop?.world && !ctx.pvp?.active && !!ctx.viewmodel?.execHands;
+  }
+
+  get active(): boolean {
+    return this.run !== null;
+  }
+
+  /** The man a scene is playing on, if one is. */
+  get victim(): Soldier | null {
+    return this.run?.s ?? null;
+  }
+
+  /** Who would be executed now, for the prisoners' prompt (`Prisoners.prompt` joins its part on one line). */
+  get focused(): Soldier | null {
+    return this.run ? null : this.focus;
+  }
+
+  reset(): void {
+    if (this.run) this.finish(this.run, true, false);
+    this.run = null;
+    this.tail = null;
+    this.focus = null;
+    this.focusState = null;
+    this.recent.length = 0;
+    this.clearPrompt();
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Who is in focus
+  // -------------------------------------------------------------------------------------------
+
+  /** The facts about one man that decide whether he is a target (targets.ts). */
+  manFacts(s: Soldier, out: ManFacts = {} as ManFacts): ManFacts {
+    const e = s.e;
+    const gore = this.w.ctx.gore;
+    out.alive = e.alive;
+    out.id = e.id;
+    out.isBoss = e.isBoss;
+    out.machine = e.machine;
+    out.scriptedNpc = e.scriptedNpc === true;
+    out.pinned = e.pinned;
+    out.carried = e.carried;
+    out.burning = e.burning > 0;
+    out.nonHostile = e.nonHostile;
+    out.headOn = !e.char.severed.has('head');
+    const down = gore.downed?.(e.char) ?? null;
+    // A body gore has on its feet on its muscles (`led`) is a man standing, not one held down after a knockdown.
+    out.goreDown = down !== null && !down.led;
+    out.surrendered = s.surrendered;
+    out.fate = s.fate;
+    out.released = s.released;
+    out.cuffed = s.cuffed;
+    out.collared = s.collared;
+    out.corner = s.corner;
+    out.fake = s.fake;
+    out.mortal = s.injuries.condition === 'mortal';
+    out.floored = s.injuries.floored;
+    out.crawlingProne = isCrawlingProne(e);
+    out.morale = s.state;
+    out.attacking = e.attack !== null;
+    out.executing = s.executing !== null;
+    return out;
+  }
+
+  private readonly facts = {} as ManFacts;
+
+  /** The player may start one now (targets.ts `playerMay`). */
+  private playerFree(): boolean {
+    const p = this.w.ctx.player;
+    return playerMay({ alive: p.alive, state: p.state, parked: p.parked, blocked: !this.allowed() });
+  }
+
+  private look(): void {
+    const { ctx } = this.w;
+    const p = ctx.player;
+    this.focus = null;
+    this.focusState = null;
+    if (!this.playerFree()) return;
+    let best: Soldier | null = null;
+    let bestState: ExecState | null = null;
+    let bestScore = -Infinity;
+    for (const s of this.o.soldiers) {
+      const e = s.e;
+      const dx = e.position.x - p.position.x;
+      const dz = e.position.z - p.position.z;
+      if (dx * dx + dz * dz > LOOK_RANGE * LOOK_RANGE) continue;
+      const state = execState(this.manFacts(s, this.facts));
+      if (!state) continue;
+      if (!bodyOffered(this.scenes, BODY_OF[state])) continue;
+      _a.subVectors(e.center, p.eye);
+      const dist = _a.length();
+      const cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
+      if (!inReach(state, dx, e.position.y - p.position.y, dz, cos)) continue;
+      // The best lined-up, then the nearest.
+      const score = cos * 4 - Math.hypot(dx, dz);
+      if (score <= bestScore) continue;
+      // A clear line from the eye to his chest.
+      if (dist > 1e-3 && ctx.physics.raycast(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World)) continue;
+      if (!this.place(s, state)) continue;
+      best = s;
+      bestState = state;
+      bestScore = score;
+    }
+    if (best && bestState) {
+      // `place` wrote the last tried man's spot: write the winner's again.
+      this.place(best, bestState);
+      this.focus = best;
+      this.focusState = bestState;
+    }
+  }
+
+  /** A spot for the player at the framing every allowed scene asks for on his body (the nearest one), and the kick lane. */
+  private place(s: Soldier, state: ExecState): boolean {
+    const body = BODY_OF[state];
+    let dist = Infinity;
+    for (const sc of this.scenes) {
+      if (!sc.bodies.includes(body)) continue;
+      const f = sc.framing[body];
+      if (f) dist = Math.min(dist, f.dist);
+    }
+    if (!Number.isFinite(dist)) return false;
+    const { ctx } = this.w;
+    if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot)) return false;
+    const friends = this.friends;
+    friends.length = 0;
+    for (const o of this.o.soldiers) if (o !== s && o.fighting && o.e.alive) friends.push(o.e.center);
+    this.hasLane = kickLane(ctx.physics, this.spot.victim, this.spot.spot, s.e.def.chest, friends, this.laneDir);
+    return true;
+  }
+
+  private offer(): boolean {
+    if (this.run || !this.focus || !this.focusState) return false;
+    // The look runs every 0.1 s; between looks the man must still be what he was and the player still free.
+    if (!this.playerFree()) return false;
+    return execState(this.manFacts(this.focus, this.facts)) === this.focusState;
+  }
+
+  /** The F part of a prompt, or null. Prisoners join it onto theirs. */
+  promptPart(s: Soldier): string | null {
+    if (this.run || this.focus !== s) return null;
+    const key = this.w.ctx.input.labelFor?.('melee') ?? 'F';
+    if (key !== this.promptKey) {
+      this.promptKey = key;
+      this.promptText = `Hold [${key}] to execute`;
+    }
+    return this.promptText;
+  }
+  private promptKey = '';
+  private promptText = '';
+
+  private prompt(): void {
+    const s = this.focus;
+    // A kneeling prisoner's own prompt carries ours (Prisoners.prompt), on one line.
+    if (!s || (s.surrendered && s.fate === 'surrender')) {
+      this.clearPrompt();
+      return;
+    }
+    const text = this.promptPart(s);
+    if (!text) {
+      this.clearPrompt();
+      return;
+    }
+    if (text === this.prompted && this.unprompt) return;
+    this.clearPrompt();
+    this.prompted = text;
+    this.unprompt = this.w.ctx.hud.follow(s.e.center, text, PROMPT_COLOR);
+  }
+
+  private clearPrompt(): void {
+    this.unprompt?.();
+    this.unprompt = null;
+    this.prompted = '';
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The frame
+  // -------------------------------------------------------------------------------------------
+
+  update(): void {
+    const { ctx, now } = this.w;
+    const dt = ctx.time.playerDt;
+    if (this.tail) this.stepTail(this.tail, dt);
+    const run = this.run;
+    if (run) {
+      this.step(run, dt);
+      return;
+    }
+    if (!this.allowed()) {
+      this.focus = null;
+      this.clearPrompt();
+      return;
+    }
+    if (now >= this.lookAt) {
+      this.lookAt = now + LOOK_EVERY;
+      this.look();
+    }
+    this.prompt();
+  }
+
+  /** Starts the scene on the focused man: the hold completed. */
+  begin(force: ExecId | null = this.force ?? EXEC_LAB.force): boolean {
+    const s = this.focus;
+    const state = this.focusState;
+    if (!s || !state || this.run || !this.offer()) return false;
+    const body = BODY_OF[state];
+    const facts = this.pickFacts(s, state);
+    const scene = pickScene(allowedScenes(this.scenes, facts, this.allowedBuf), facts, this.recent, force);
+    if (!scene) return false;
+    const f = scene.framing[body];
+    if (!f || !findSpot(this.w.ctx.physics, s.e.position, this.w.ctx.player.position, f.dist, _placement)) return false;
+    this.start(s, state, scene, _placement);
+    return true;
+  }
+
+  private pickFacts(s: Soldier, state: ExecState): PickFacts {
+    const sev = s.e.char.severed;
+    return {
+      body: BODY_OF[state], state, headWhole: !sev.has('head'),
+      // His left arm is at the player's right hand.
+      armR: !sev.has('armL') && !sev.has('forearmL'), armL: !sev.has('armR') && !sev.has('forearmR'),
+      lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: s.e.id,
+    };
+  }
+
+  private start(s: Soldier, state: ExecState, scene: ExecScene, at: Placement): void {
+    const { ctx } = this.w;
+    const e = s.e as Enemy;
+    const p = ctx.player;
+    const body = BODY_OF[state];
+    this.clearPrompt();
+    this.focus = null;
+    this.recent.push(scene.id);
+    if (this.recent.length > 2) this.recent.shift();
+    // His bones as last drawn (he is not animated yet this frame, nor handed back): what the start's jump is measured from.
+    this.trackBones(e.char);
+    // Off his physics body first: from here he is animation until the kill.
+    this.startPhysical = e.physical;
+    if (ctx.gore.downed?.(e.char)?.led) ctx.gore.giveBack?.(e.char);
+    if (e.attack) finishAttack(e, this.w, true);
+    e.scriptedNpc = e.carried = e.pinned = true;
+    e.mode = 'hold';
+    e.velocity.set(0, 0, 0);
+    e.push.set(0, 0, 0);
+    e.reel.set(0, 0, 0);
+    e.stagger = 0;
+    e.damageFilter = d => d.source.startsWith('execute_');
+    s.executing = scene.id;
+    // Fumbling for a pin, he is taken before it is out: that ends his plot.
+    if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;
+    const run: Run = {
+      scene, s, e, char: e.char, state, body, t: 0, prev: -1,
+      from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
+      vFrom: e.position.clone(), vAt: at.victim.clone(), vYaw0: e.yaw,
+      vYaw: Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
+      carried: p.position.clone(), killed: false, drawn: false, freed: false, postureKey: -2,
+      lane: this.laneDir.clone(), hasLane: this.hasLane,
+      viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1,
+      wasPrisoner: s.surrendered,
+    };
+    this.run = run;
+    this.api.bind(run);
+    // The metrics of this scene.
+    Object.assign(this.metrics, blankMetrics(), { id: scene.id, body, length: scene.length, killAt: scene.killAt });
+    for (const r of this.roll) r.on = false;
+
+    // The player: parked (untouchable), the gun down, both arms to the scene.
+    p.park(p.position);
+    ctx.weapons.setHolstered(true);
+    ctx.viewmodel.execHands?.own(true);
+    ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
+    this.setPosture(run, -1);
+    // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
+    // on his bones over START_BLEND rather than snapping to the scene's (S10).
+    e.char.anim.blendFrom?.(START_BLEND);
+    scene.hooks?.begin?.(this.api);
+  }
+
+  /** One frame of a scene, before the men are animated. */
+  private step(run: Run, dt: number): void {
+    const { ctx } = this.w;
+    const p = ctx.player;
+    const sc = run.scene;
+    // Someone else moved the player (a teleport, a script): the scene gives way, the kill still counted.
+    if (p.position.distanceTo(run.carried) > MOVED_AWAY || !p.parked) {
+      this.abort('moved');
+      return;
+    }
+    run.prev = run.t;
+    run.t += dt;
+    const t = run.t;
+    const k = smoothstep(0, GLIDE, t);
+
+    // His root: slid to his spot and turned to face the player over the glide, then the scene's pull, lift and turn,
+    // held still for the last ROOT_STILL before the kill.
+    if (!run.killed && run.e.alive) {
+      const tv = sc.killAt - ROOT_STILL <= t && t <= sc.killAt ? sc.killAt - ROOT_STILL : t;
+      span(sc.victim, tv, _span);
+      let pull = 0, lift = 0, yaw = 0;
+      if (_span.a >= 0) {
+        const a = sc.victim[_span.a]!, b = sc.victim[_span.b]!;
+        const before = tv < sc.victim[0]!.t;
+        const u = _span.u;
+        pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+        lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+        yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+        if (before) {
+          // Eased in from nothing to the first key.
+          const f = sc.victim[0]!;
+          const w0 = smoothstep(0, f.t, tv);
+          pull = (f.pull ?? 0) * w0;
+          lift = (f.lift ?? 0) * w0;
+          yaw = (f.yaw ?? 0) * w0;
+        }
+      }
+      const e = run.e;
+      e.position.lerpVectors(run.vFrom, run.vAt, k);
+      _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
+      e.position.addScaledVector(_a, pull);
+      e.position.y += lift;
+      e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
+      e.velocity.set(0, 0, 0);
+      e.mode = 'hold';
+      this.setPosture(run, t);
+    }
+
+    // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
+    const fr = sc.framing[run.body]!;
+    sampleCamera(sc.camera, t, _cam);
+    _a.lerpVectors(run.from, run.spot, k);
+    p.carry(_a);
+    run.carried.copy(_a);
+    const eye = p.eye as THREE.Vector3;
+    eye.y -= (fr.drop + _cam.z) * k;
+    victimPoint(run.char, fr.aim, undefined, _b);
+    _b.sub(eye);
+    const aimYaw = Math.atan2(-_b.x, -_b.z);
+    const aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
+    p.yaw = run.yaw0 + wrapAngle(aimYaw - run.yaw0) * k + _cam.x;
+    p.pitch = run.pitch0 + (aimPitch - run.pitch0) * k + _cam.y;
+    const cp = Math.cos(p.pitch);
+    (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+    if (this.metrics.standError !== this.metrics.standError && t >= GLIDE) {
+      this.metrics.standError = p.position.distanceTo(run.spot);
+      _d.set(-Math.sin(aimYaw) * Math.cos(aimPitch), Math.sin(aimPitch), -Math.cos(aimYaw) * Math.cos(aimPitch));
+      this.metrics.framingError = THREE.MathUtils.radToDeg(Math.acos(clamp(_d.dot(p.forward), -1, 1)));
+    }
+
+    // Props and cues of this frame; the kill.
+    this.fireCues(run);
+    if (!run.killed && run.prev < sc.killAt && t >= sc.killAt && sc.kill) this.kill(run, sc.kill);
+
+    // The gun back up, then the player free.
+    if (!run.drawn && t >= sc.drawAt) {
+      run.drawn = true;
+      ctx.weapons.setHolstered(false);
+    }
+    if (t >= sc.length) this.finish(run, false, true);
+  }
+
+  /** The tail after the player is free (the grenade's fuse): only the scene's hooks run, and his root is his own (ragdoll). */
+  private stepTail(run: Run, dt: number): void {
+    run.prev = run.t;
+    run.t += dt;
+    this.fireCues(run);
+    run.scene.hooks?.frame?.(this.api, run.t, dt);
+    if (!run.killed && run.prev < run.scene.killAt && run.t >= run.scene.killAt && run.scene.kill) this.kill(run, run.scene.kill);
+    if (run.t >= run.scene.length + (run.scene.tail ?? 0)) {
+      // Never left alive: the tail ends with the one kill if the scene's own has not happened.
+      if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
+      this.tail = null;
+      this.release(run);
+    }
+  }
+
+  /** His posture at `t`: his body's base shape with the key in force laid over it. */
+  private setPosture(run: Run, t: number): void {
+    const keys = run.scene.victim;
+    let i = -1;
+    for (let j = 0; j < keys.length; j++) if (keys[j]!.t <= t) i = j;
+    if (i === run.postureKey) return;
+    run.postureKey = i;
+    Object.assign(_shape, postureShape(run.body === 'kneel' ? 'kneel' : run.body === 'floor' ? 'downed' : 'stand'));
+    if (run.state === 'cower') {
+      // A cowering man is pulled up straight on his knees: the kneel row, not his crouch.
+      Object.assign(_shape, postureShape('kneel'));
+    }
+    let rate: number | undefined;
+    if (i >= 0) {
+      Object.assign(_shape, keys[i]!.shape);
+      rate = keys[i]!.rate;
+    }
+    (run.char.anim as unknown as { scriptPosture?(s: PostureShape, r?: number, prone?: boolean): void }).scriptPosture?.(_shape, rate, run.body === 'floor');
+  }
+
+  private fireCues(run: Run): void {
+    const { ctx } = this.w;
+    const sc = run.scene;
+    const t = run.t;
+    const lo = run.prev;
+    for (const k of sc.props) if (k.t > lo && k.t <= t) ctx.viewmodel.execHands?.setProp(k.prop, k.hand, k.show);
+    for (const c of sc.cues) {
+      if (!(c.t > lo && c.t <= t)) continue;
+      this.cue(run, c);
+    }
+  }
+
+  private cue(run: Run, c: Cue): void {
+    const { ctx } = this.w;
+    if ('sound' in c) {
+      victimPoint(run.char, c.at ?? 'sternum', undefined, _c);
+      ctx.audio.play(c.sound, { position: _c, volume: c.volume, pitch: c.pitch });
+    } else if ('shake' in c) ctx.camera.addTrauma(c.shake);
+    else if ('kick' in c) ctx.camera.kick(c.kick[0], c.kick[1]);
+    else if ('fov' in c) ctx.camera.fovPunch(c.fov[0], c.fov[1]);
+    else if ('blood' in c) {
+      victimPoint(run.char, c.blood, undefined, _c);
+      if (c.dir) bodyDir(run.e.yaw, c.dir, _d);
+      else _d.subVectors(_c, ctx.player.eye).normalize();
+      ctx.fx.bloodHit(_c, _d, c.amount);
+    } else if ('mark' in c) {
+      if (!run.e.alive) return;
+      victimPoint(run.char, c.mark, undefined, _c);
+      _d.subVectors(_c, ctx.player.eye).normalize();
+      ctx.gore.wound(run.char, this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0), c.severity);
+    } else if ('say' in c) {
+      if (c.say === 'victim') { if (run.e.alive) victimLine(this.o, run.s, run.state); }
+      else witnessLine(this.o, run.s, run.scene.id);
+    } else run.scene.hooks?.cue?.(this.api, c.call);
+  }
+
+  private readonly dmg: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'execute_' };
+
+  private damage(run: Run, type: DamageInfo['type'], region: GoreRegion, at: THREE.Vector3, dir: THREE.Vector3, amount: number, force: number): DamageInfo {
+    // A fresh object each time: gore and the event listeners may keep it.
+    const d: DamageInfo = { ...this.dmg, point: at.clone(), dir: dir.clone(), type, region, amount, force, source: `execute_${run.scene.id}` };
+    const bone = run.char.rig.bones.findIndex(b => b.region === region);
+    if (bone >= 0) d.bone = bone;
+    return d;
+  }
+
+  /** The one kill, through the damage model, no hit-stop: score, morale, Dread, chatter and stats all see an ordinary death. */
+  kill(run: Run, spec: KillSpec): void {
+    if (run.killed) return;
+    const { ctx } = this.w;
+    const e = run.e;
+    run.killed = true;
+    run.sinceKill = 0;
+    this.metrics.kills++;
+    if (!e.alive) return;
+    cut(this.o, run.s);
+    victimPoint(run.char, spec.at, undefined, _c);
+    bodyDir(e.yaw, spec.dir, _d).normalize();
+    const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
+    if (spec.gib) d.gib = true;
+    // The reward, at the kill: before the damage model's listeners, so the kill feed's line is the right one.
+    this.give(run);
+    this.o.killOutright(e, d);
+    if (spec.fling && ctx.gore.fling) {
+      const mass = rigInfo(run.char.rig).mass;
+      bodyDir(e.yaw, spec.fling.dir, _a).setY(0);
+      if (_a.lengthSq() > 1e-6) _a.normalize();
+      _a.multiplyScalar(spec.fling.speed);
+      _a.y += spec.fling.up;
+      if (this.flingOn) ctx.gore.fling(run.char, _a.multiplyScalar(mass));
+    }
+    run.scene.hooks?.killed?.(this.api);
+    ctx.events.emit('execution:kill', { enemy: e, kind: run.scene.id, health: run.gaveHealth, armour: run.gaveArmour });
+  }
+
+  /** World time the untouchable grace after the last scene ends: hurt until then still counts against it (metrics). */
+  private graceUntil = -1;
+
+  /**
+   * The sandbox's and the proofs' way in: on this man, exactly as a completed hold does, without the key. False if he is no
+   * target from where the player stands (no state, out of reach or no place to stand).
+   */
+  startOn(s: Soldier, kind: ExecId | null = null): boolean {
+    if (this.run || !this.playerFree()) return false;
+    const state = execState(this.manFacts(s, this.facts));
+    if (!state || !bodyOffered(this.scenes, BODY_OF[state]) || !this.place(s, state)) return false;
+    this.focus = s;
+    this.focusState = state;
+    return this.begin(kind ?? this.force ?? EXEC_LAB.force);
+  }
+
+  /** Lab and sandbox (`fling=0`): the kill's throw left out, to see the handoff alone. */
+  flingOn = true;
+
+  private give(run: Run): void {
+    const p = this.w.ctx.player;
+    const r = reward(p.health, p.maxHealth, p.armor);
+    if (r.health > 0) p.heal(r.health);
+    p.addArmor(r.armour);
+    run.gaveHealth = r.health;
+    run.gaveArmour = r.armour;
+    this.w.ctx.hud.feed(`EXECUTED  +${r.health} HEALTH  +${r.armour} ARMOUR`, PROMPT_COLOR);
+  }
+
+  /** The player is free: hands out, the gun up, the camera its own, untouchable for `GRACE` more (none when aborted). */
+  private finish(run: Run, aborted: boolean, grace: boolean): void {
+    const { ctx } = this.w;
+    if (run.freed) return;
+    run.freed = true;
+    ctx.viewmodel.execHands?.own(false);
+    if (!run.drawn) {
+      run.drawn = true;
+      ctx.weapons.setHolstered(false);
+    }
+    this.restoreFov(run);
+    if (ctx.player.parked) ctx.player.unpark(grace ? GRACE : 0);
+    this.graceUntil = ctx.time.elapsed + (grace ? GRACE : 0);
+    if (this.run === run) this.run = null;
+    if (!aborted && run.scene.tail && run.scene.tail > 0 && !run.killed) {
+      this.tail = run;
+    } else {
+      run.scene.hooks?.end?.(this.api, aborted);
+      this.release(run);
+    }
+    ctx.events.emit('execution:end', { enemy: run.e, kind: run.scene.id, aborted });
+  }
+
+  /** He is no longer the scene's: alive (the tail's man, or a reset), his own body again. */
+  private release(run: Run): void {
+    const e = run.e;
+    if (run.holding && run.limb) this.w.ctx.gore.holdPart?.(run.limb, null);
+    run.holding = false;
+    run.s.executing = null;
+    if (!e.alive) return;
+    e.scriptedNpc = e.carried = e.pinned = false;
+    e.damageFilter = null;
+    e.mode = 'flow';
+  }
+
+  /**
+   * A level script, a teleport or the game state takes over mid-scene: the kill happens now if it has not (so the counts stay
+   * right), and the player is free with no grace. The camera is left where the script wants it.
+   */
+  abort(_reason: string): void {
+    const run = this.run ?? this.tail;
+    if (!run) return;
+    if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
+    if (this.run === run) this.finish(run, true, false);
+    if (this.tail === run) {
+      this.tail = null;
+      run.scene.hooks?.end?.(this.api, true);
+      this.release(run);
+    }
+  }
+
+  private restoreFov(run: Run): void {
+    const { render } = this.w.ctx;
+    if (render.viewCamera.fov !== run.viewFov0) {
+      render.viewCamera.fov = run.viewFov0;
+      render.viewCamera.updateProjectionMatrix();
+    }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Late: as the frame is drawn
+  // -------------------------------------------------------------------------------------------
+
+  private readonly late = (): void => {
+    const run = this.run;
+    const hands = this.w.ctx.viewmodel?.execHands;
+    if (!run || !hands) {
+      this.trackBones(this.focus?.e.char ?? null);
+      return;
+    }
+    const { render } = this.w.ctx;
+    const sc = run.scene;
+    const t = run.t;
+    const cam = render.camera;
+    const view = render.viewCamera;
+    // One field of view for both cameras: the world eased to the scene's over the glide and back from drawAt, the arms'
+    // the same once the gun is down.
+    const target = sc.fov ?? SCENE_FOV;
+    const wIn = smoothstep(0, GLIDE, t);
+    const wOut = 1 - smoothstep(sc.drawAt, sc.drawAt + FOV_BACK, t);
+    const wf = Math.min(wIn, wOut);
+    const fov = cam.fov + (target - cam.fov) * wf;
+    if (Math.abs(fov - cam.fov) > 1e-4) {
+      cam.fov = fov;
+      cam.updateProjectionMatrix();
+    }
+    const armsFov = t >= HOLSTERED && t < sc.drawAt ? cam.fov : run.viewFov0;
+    if (Math.abs(view.fov - armsFov) > 1e-4) {
+      view.fov = armsFov;
+      view.updateProjectionMatrix();
+    }
+    this.handTargets(run, hands);
+    sc.hooks?.frame?.(this.api, t, this.w.ctx.time.playerDt);
+    hands.solve();
+    this.measure(run, hands);
+  };
+
+  /** Each hand's target from its keys: a spot on the screen, or a point on him found again now. */
+  private handTargets(run: Run, hands: ExecHands): void {
+    this.handSide(run, run.scene.right, hands, 'R');
+    this.handSide(run, run.scene.left, hands, 'L');
+  }
+
+  private handSide(run: Run, keys: readonly HandKey[], hands: ExecHands, side: 'L' | 'R'): void {
+    const h = side === 'R' ? hands.R : hands.L;
+    if (keys.length === 0 || run.t > run.scene.length) {
+      h.shown = false;
+      return;
+    }
+    span(keys, run.t, _span);
+    const a = keys[_span.a]!, b = keys[_span.b]!;
+    const u = _span.u;
+    this.anchor(run, a, _pa, _palm, _fing);
+    _c.copy(_palm);
+    _d.copy(_fing);
+    this.anchor(run, b, _pb, _palm, _fing);
+    _pa.lerp(_pb, u);
+    _c.lerp(_palm, u).normalize();
+    _d.lerp(_fing, u).normalize();
+    hands.setHand(side, _pa, _c, _d);
+    const pose = h.pose;
+    for (let i = 0; i < pose.length; i++) pose[i] = a.pose[i]! + (b.pose[i]! - a.pose[i]!) * u;
+    h.trigger = (a.trigger ?? 0) + ((b.trigger ?? 0) - (a.trigger ?? 0)) * u;
+    h.shown = true;
+  }
+
+  /** A key's palm centre (view space) and its palm and finger directions (view space) into the three outs. */
+  private anchor(run: Run, k: HandKey, at: THREE.Vector3, palm: THREE.Vector3, fingers: THREE.Vector3): void {
+    const rig = this.w.ctx.viewmodel;
+    if ('view' in k.at) {
+      at.set(k.at.view[0], k.at.view[1], k.at.view[2]);
+      palm.set(k.palm[0], k.palm[1], k.palm[2]);
+      fingers.set(k.fingers[0], k.fingers[1], k.fingers[2]);
+      return;
+    }
+    victimPoint(run.char, k.at.on, k.at.off, _a);
+    rig.toView?.(_a, at);
+    this.dirToView(bodyDir(run.e.yaw, k.palm, palm), palm);
+    this.dirToView(bodyDir(run.e.yaw, k.fingers, fingers), fingers);
+  }
+
+  /** A world direction to view space: into the world camera's frame, then out of the arms' camera's. */
+  private dirToView(d: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const { camera, viewCamera } = this.w.ctx.render;
+    out.copy(d).transformDirection(camera.matrixWorldInverse);
+    return out.transformDirection(viewCamera.matrixWorld);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Metrics (build plan section 5): measured every drawn frame of a scene
+  // -------------------------------------------------------------------------------------------
+
+  private trackBones(char: CharacterInstance | null): void {
+    if (!char) {
+      this.lastBonesOk = false;
+      this.lastBonesChar = null;
+      return;
+    }
+    for (let i = 0; i < WATCH.length; i++) this.lastBones[i]!.setFromMatrixPosition(char.bones[WATCH[i]!]!.matrixWorld);
+    this.lastBonesOk = true;
+    this.lastBonesChar = char;
+  }
+
+  /** Worst metres any watched bone moved since the frame before (`jumpBone`: which). */
+  private boneJump(char: CharacterInstance): number {
+    let worst = 0;
+    for (let i = 0; i < WATCH.length; i++) {
+      _a.setFromMatrixPosition(char.bones[WATCH[i]!]!.matrixWorld);
+      const d = _a.distanceTo(this.lastBones[i]!);
+      if (d > worst) {
+        worst = d;
+        this.jumpBone = WATCH[i]!;
+      }
+    }
+    return worst;
+  }
+  private jumpBone = -1;
+  private startPhysical = false;
+
+  private measure(run: Run, hands: ExecHands): void {
+    const m = this.metrics;
+    const { ctx } = this.w;
+    const t = run.t;
+    const char = run.char;
+    m.frames++;
+    // Every watched bone: it is redrawn from here anyway (the scene's own matrices).
+    char.root.updateMatrixWorld(true);
+    if (this.lastBonesOk && this.lastBonesChar === char) {
+      const jump = this.boneJump(char);
+      if (m.frames === 1) {
+        m.beginJump = jump * 100;
+        m.beginJumpBone = this.jumpBone;
+        m.wasPhysical = this.startPhysical;
+      }
+      if (run.killed && run.sinceKill === 0) {
+        m.handoffJump = jump * 100;
+        this.afterLeft = AFTER_FRAMES;
+      } else if (this.afterLeft > 0) {
+        const dt = Math.max(1e-4, ctx.time.playerDt);
+        m.speedAfter = Math.max(m.speedAfter, jump / dt);
+        this.afterLeft--;
+      }
+    }
+    if (run.killed) run.sinceKill++;
+    this.trackBones(char);
+    // The camera and him.
+    const camPos = ctx.render.camera.position;
+    for (let i = 0; i < WATCH.length; i++) m.camNearest = Math.min(m.camNearest, this.lastBones[i]!.distanceTo(camPos));
+    _a.setFromMatrixPosition(char.bones[HB.neck]!.matrixWorld);
+    m.camNearest = Math.min(m.camNearest, _a.distanceTo(camPos));
+    // The two cameras.
+    const cam = ctx.render.camera;
+    const view = ctx.render.viewCamera;
+    const tanW = Math.tan((cam.fov * Math.PI) / 360);
+    const tanV = Math.tan((view.fov * Math.PI) / 360);
+    if (t >= GLIDE && t < run.scene.drawAt) {
+      const r = tanW / tanV;
+      if (Math.abs(r - 1) > Math.abs(m.fovRatio - 1)) m.fovRatio = r;
+    }
+    // The hands: on their anchors, the wrist bends, and the sleeve's cut end out of shot.
+    for (const side of SIDES) {
+      const h = side === 'L' ? hands.L : hands.R;
+      if (!h.shown) continue;
+      const end = side === 'L' ? hands.endL : hands.endR;
+      _b.copy(end).sub(view.position);
+      if (inView(_b, tanV, view.aspect)) m.armEndSeen = true;
+      const keys = side === 'L' ? run.scene.left : run.scene.right;
+      span(keys, t, _span);
+      const a = keys[_span.a]!, b = keys[_span.b]!;
+      if (t >= GLIDE && 'on' in a.at && 'on' in b.at && (_span.a === _span.b || (a.at.on === b.at.on))) {
+        // Where the palm is now (from the solved hand) against where the anchor says it should be.
+        palmOf(h.position, h.quaternion, _c);
+        this.anchor(run, b, _pb, _palm, _fing);
+        if (_span.a !== _span.b) {
+          this.anchor(run, a, _pa, _palm, _fing);
+          _pb.lerp(_pa, 1 - _span.u);
+        }
+        const err = _c.distanceTo(_pb) * 100;
+        if (side === 'L') m.contactErrL = Math.max(m.contactErrL, err);
+        else m.contactErrR = Math.max(m.contactErrR, err);
+      }
+      const bend = wristBend(hands, side);
+      if (side === 'L') m.wristL = Math.max(m.wristL, bend);
+      else m.wristR = Math.max(m.wristR, bend);
+    }
+    // A held gun or knife about its barrel (its -Z): each frame's turn split into a swing and a twist about the barrel, and
+    // the twists added up from the frame it was first shown. Rising and tipping up are swing; only a roll or a twist counts.
+    for (let i = 0; i < PROP_IDS.length; i++) {
+      const id = PROP_IDS[i]!;
+      const roll = this.roll[i]!;
+      if (!hands.propShown(id)) {
+        roll.on = false;
+        continue;
+      }
+      const model = hands.prop(id);
+      model.root.updateMatrixWorld(true);
+      _m.copy(model.root.matrixWorld).decompose(_p, _q, _s);
+      if (roll.on) {
+        _q2.copy(roll.q).invert().premultiply(_q);
+        _a.set(0, 0, -1).applyQuaternion(_q);
+        const twist = 2 * Math.atan2(_q2.x * _a.x + _q2.y * _a.y + _q2.z * _a.z, _q2.w);
+        roll.sum += wrapAngle(twist);
+        m.gunRoll = Math.max(m.gunRoll, Math.abs(THREE.MathUtils.radToDeg(roll.sum)));
+      } else {
+        roll.on = true;
+        roll.sum = 0;
+      }
+      roll.q.copy(_q);
+    }
+    // The contact the scene names (`contact`): how far its prop's socket is from the point on him, at that moment.
+    const ct = run.scene.contact;
+    if (ct && run.prev < ct.t && t >= ct.t) {
+      const model = ct.prop && hands.propShown(ct.prop) ? hands.prop(ct.prop) : null;
+      const socket = model?.sockets[ct.socket ?? 'muzzle'];
+      if (socket) {
+        socket.updateWorldMatrix(true, false);
+        viewToWorld(ctx, _b.setFromMatrixPosition(socket.matrixWorld), _c);
+        victimPoint(char, ct.at, ct.off, _d);
+        m.muzzleGap = _c.distanceTo(_d) * 100;
+      }
+    }
+    // Walls: the player's capsule at the spot; his trunk's bones inside the world.
+    if (ctx.physics.overlapCapsule(_a.set(ctx.player.position.x, ctx.player.position.y + 0.9, ctx.player.position.z), 0.3, 0.45, CG.World)) m.playerThroughWall = true;
+    for (const bone of TRUNK) {
+      _a.setFromMatrixPosition(char.bones[bone]!.matrixWorld);
+      if (ctx.physics.overlapCapsule(_a, 0.08, 0, CG.World)) m.victimThroughWall = true;
+    }
+  }
+
+  /** The numbers of the last scene, with where he lies now (`landed`). */
+  readMetrics(): ExecMetrics {
+    const m = this.metrics;
+    const run = this.lastRun;
+    if (run) {
+      _a.setFromMatrixPosition(run.char.bones[HB.hips]!.matrixWorld);
+      m.landed = Math.hypot(_a.x - run.vAt.x, _a.z - run.vAt.z);
+    }
+    return { ...m };
+  }
+
+  /** The last scene run (for `readMetrics`). */
+  get lastRun(): Run | null {
+    return this.run ?? this.tail ?? this.api.run;
+  }
+
+  // For the Api.
+  limbOf(run: Run): CorpseHit | null {
+    return run.limb;
+  }
+}
+
+const PROP_IDS: readonly PropId[] = PROP_IDS_ALL;
+const SIDES: readonly ('L' | 'R')[] = ['L', 'R'];
+const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
+
+/** The kill when a scene has none of its own and must still end with one (an abort, a tail that ran out). */
+const DEFAULT_KILL: KillSpec = { type: 'melee', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 };
+
+/** The damage region a point on him is in. */
+function regionOf(p: VictimPoint): GoreRegion {
+  switch (p) {
+    case 'crown': case 'head': case 'chin': return 'head';
+    case 'belly': case 'hips': return 'abdomen';
+    case 'shoulderL': return 'armL';
+    case 'shoulderR': return 'armR';
+    case 'forearmL': case 'wristL': return 'forearmL';
+    case 'forearmR': case 'wristR': return 'forearmR';
+    default: return 'chest';
+  }
+}
+
+const _fw = new THREE.Vector3();
+/**
+ * The wrist's bend, degrees: the angle between the forearm's line and the hand's own line (its -Z), as
+ * tools/scripts/hands-grips.mjs measures it. Read from the arm's bones after the solve.
+ */
+function wristBend(hands: ExecHands, side: 'L' | 'R'): number {
+  const arm = hands.arm(side);
+  const fore = arm.bones[1]!;
+  const hand = arm.bones[3]!;
+  // The forearm's line seen in the hand's frame: extension (back of the hand toward the forearm) and deviation, the worse.
+  _fw.subVectors(hand.position, fore.position).normalize().applyQuaternion(_hq.copy(hand.quaternion).invert());
+  const ext = Math.atan2(-_fw.y, -_fw.z);
+  const dev = Math.atan2(-_fw.x, -_fw.z);
+  return THREE.MathUtils.radToDeg(Math.max(Math.abs(ext), Math.abs(dev)));
+}
+const _hq = new THREE.Quaternion();
+
+/** What a scene's hooks reach: one object, rebound to each run, so nothing is made per frame. */
+class Api implements SceneApi {
+  run: Run | null = null;
+  constructor(private readonly x: Executions) {}
+  bind(run: Run): void {
+    this.run = run;
+  }
+  private get r(): Run {
+    if (!this.run) throw new Error('execution api: no scene');
+    return this.run;
+  }
+  get ctx() { return this.x.w.ctx; }
+  get enemy(): EnemyInstance { return this.r.e; }
+  get char(): CharacterInstance { return this.r.char; }
+  get body(): Body { return this.r.body; }
+  get lane(): THREE.Vector3 | null { return this.r.hasLane ? this.r.lane : null; }
+  get limb(): CorpseHit | null { return this.r.limb; }
+  point(p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
+    return victimPoint(this.r.char, p, undefined, out);
+  }
+  toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    return this.x.w.ctx.viewmodel.toView?.(world, out) ?? out.copy(world);
+  }
+  hand(side: 'L' | 'R'): { position: THREE.Vector3; quaternion: THREE.Quaternion } {
+    const h = this.x.w.ctx.viewmodel.execHands!;
+    return side === 'L' ? h.L : h.R;
+  }
+  prop(id: PropId) {
+    return this.x.w.ctx.viewmodel.execHands!.prop(id);
+  }
+  killNow(spec?: KillSpec): void {
+    const run = this.r;
+    this.x.kill(run, spec ?? run.scene.kill ?? DEFAULT_KILL);
+  }
+  explode(at: THREE.Vector3, radius: number, damage: number): void {
+    const run = this.r;
+    this.x.w.ctx.combat.explode(at, {
+      radius, damage, kind: 'grenade', source: `execute_${run.scene.id}`, team: 'player', selfDamage: 0, playerPush: 0,
+    });
+    // The blast is the kill when he was in it; counted once (`kill` is idempotent).
+    if (!run.e.alive && !run.killed) {
+      run.killed = true;
+      this.x.metrics.kills++;
+    }
+  }
+  sever(region: GoreRegion): void {
+    const run = this.r;
+    const ctx = this.x.w.ctx;
+    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : 'sternum', undefined, _a);
+    _b.subVectors(_a, ctx.player.eye).normalize();
+    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region };
+    const res = ctx.gore.sever(run.char, region, d);
+    run.limb = res?.limb ?? null;
+  }
+  holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void {
+    const run = this.r;
+    const ctx = this.x.w.ctx;
+    if (!run.limb) return;
+    if (viewPoint) {
+      viewToWorld(ctx, viewPoint, _c);
+      run.holding = ctx.gore.holdPart?.(run.limb, _c) ?? false;
+    } else {
+      ctx.gore.holdPart?.(run.limb, null, velocity);
+      run.holding = false;
+    }
+  }
+}
+
+/** A view-space point to the world point drawn on the same pixel (the rig's `toWorld`, from the cameras as they stand). */
+function viewToWorld(ctx: SceneApi['ctx'], p: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const { camera, viewCamera } = ctx.render;
+  out.copy(p).applyMatrix4(viewCamera.matrixWorldInverse);
+  const k = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((viewCamera.fov * Math.PI) / 360);
+  out.x *= k;
+  out.y *= k;
+  return out.applyMatrix4(camera.matrixWorld);
+}
+
+/** For tests: a kill event's man, if he was executed. */
+export const executedBy = (k: KillEvent): ExecId | null => {
+  const m = /^execute_(\w+)$/.exec(k.damage.source);
+  return m ? (m[1] as ExecId) : null;
+};
+
+export { soldierOf };
+export type { V3 };

@@ -584,7 +584,8 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < this.alive.length; i++) list.push(this.alive[i]!);
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
-      if (e.alive) this.updateEnemy(e, dt);
+      // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
+      if (e.alive) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;

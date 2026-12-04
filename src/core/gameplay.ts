@@ -12,6 +12,7 @@ import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
+import type { ExecHands } from '../weapons/viewmodels/execution';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
@@ -253,7 +254,24 @@ export interface LoadoutOptions {
   exclusiveMods?: boolean;
 }
 
+/**
+ * A hold of the melee key that is not a kick (enemies/outpost/executions): set by the executions system at init. With no
+ * target in focus `offer` is false and F kicks on the press as always.
+ */
+export interface MeleeHold {
+  /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
+  offer(): boolean;
+  /** The hold completed: take over. */
+  begin(): void;
+  /** 0..1 how far the hold has to go before it executes, given seconds held: the ring. Under the ring's start, nothing shows. */
+  fill?(held: number): number;
+}
+
 export interface WeaponSystem extends GameSystem {
+  /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
+  meleeHold?: MeleeHold | null;
+  /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
+  readonly meleeHeld?: number;
   /** 0..1 Lance charge or Buzzsaw spin, for the HUD. */
   readonly charge: number;
   /** 0..1 how open the crosshair should sit. */
@@ -468,6 +486,10 @@ export interface ViewmodelRig extends GameSystem {
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
   /** Writes the ejection port in world space. */
   ejectPort(out: THREE.Vector3): THREE.Vector3;
+  /** Executions' two-hand layer (viewmodels/execution.ts). Unset on a stand-in rig, which then plays no scene. */
+  readonly execHands?: ExecHands;
+  /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
+  toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
 }
 
 export interface ShotSpec {
@@ -1253,5 +1275,14 @@ declare module './contracts' {
     'stim:inject': Record<string, never>;
     /** The Gun Kata brain chip went (contracts/chips.ts): co-op tells the host to expect a burst (net/world.ts). */
     'chip:kata': Record<string, never>;
+
+    /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
+    'execution:start': { enemy: EnemyInstance; kind: string };
+    /** The scene's one kill: what the reward gave. */
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number };
+    /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
+    'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
+    /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */
+    'execution:abort': { reason: string };
   }
 }

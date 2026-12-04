@@ -345,3 +345,23 @@ describe('the shop (v2 Brain Chips)', () => {
     expect(shop.buy({ kind: 'chip', id: 'tag' })).toBe('Between waves only');
   });
 });
+
+describe('a parked player (a seat, a cutscene, an execution)', () => {
+  it('a tap starts no brain chip: no Sonar, no Focus slow motion', () => {
+    r.player.parked = true;
+    r.frame('down');
+    r.frame('up');
+    expect(r.events).not.toContain('sonar:tap');
+    r.chips.rack.fit('sonar', false);
+    r.chips.rack.fit('focus', true);
+    r.frame('down');
+    r.frame('up');
+    expect(r.chips.focus).toBe(false);
+    r.run(0.3);
+    expect(r.ctx.time.slowmo).toBe(1);
+    // Free again, the same tap works.
+    r.player.parked = false;
+    r.frame('down');
+    expect(r.chips.focus).toBe(true);
+  });
+});

@@ -13,7 +13,7 @@ import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
-import { Postures, type PostureName } from './postures';
+import { Postures, type PostureName, type PostureShape } from './postures';
 import { HitSpring, Spring3 } from './springs';
 import { Sway, type SwayPart } from './sway';
 import { STYLES, type MoveStyle } from './styles';
@@ -571,6 +571,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.posture.set(name);
     // On the floor he is a crawler with his legs along for the ride, however many he has.
     if (prone !== this.posture.prone) this.severedCount = -1;
+  }
+
+  /** A scene's own shape (postures.ts `Postures.script`): an execution's victim. Any `setPosture` afterwards ends it. */
+  scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
+    const was = this.posture.prone;
+    this.posture.script(shape, rate, prone);
+    if (was !== this.posture.prone) this.severedCount = -1;
   }
 
   /** Staying on the floor. Gore reads this to know that what it hands back is not getting up. */

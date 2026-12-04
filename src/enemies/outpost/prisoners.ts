@@ -578,7 +578,10 @@ export class Prisoners {
     }
     const key = `[${input.labelFor?.('interact') ?? 'E'}]`;
     const hold = `Hold ${key} to ${HOSTAGES.on ? 'grab' : 'capture'}`;
-    const text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
+    let text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
+    // An execution's part on the same man, on the same line (enemies/outpost/executions).
+    const exec = s === this.mine ? null : this.o.executions?.promptPart(s);
+    if (exec) text = `${text} · ${exec}`;
     if (text === this.prompted) return;
     this.clearPrompt();
     this.prompted = text;
@@ -590,7 +593,7 @@ export class Prisoners {
     let best: Soldier | null = null;
     let bestD = REACH;
     for (const s of this.o.soldiers) {
-      if (!s.surrendered || s.released || s.collared || s.cuffed || s.fate !== 'surrender') continue;
+      if (!s.surrendered || s.released || s.collared || s.cuffed || s.executing || s.fate !== 'surrender') continue;
       const d = s.e.position.distanceTo(p.position);
       if (d >= bestD) continue;
       _a.subVectors(s.e.center, p.eye).normalize();
@@ -648,7 +651,7 @@ export class Prisoners {
     if (o.prisoners > 0 || this.mine || this.others.size > 0) {
       for (let i = o.soldiers.length - 1; i >= 0; i--) {
         const s = o.soldiers[i]!;
-        if (s.surrendered && !s.collared && !s.cuffed && s.hitAt >= s.surrenderedAt) this.refuse(s);
+        if (s.surrendered && !s.collared && !s.cuffed && !s.executing && s.hitAt >= s.surrenderedAt) this.refuse(s);
       }
       this.focus = this.mine ? null : this.nearest();
       this.prompt(this.mine ?? this.focus);
