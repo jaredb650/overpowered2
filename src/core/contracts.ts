@@ -983,6 +983,11 @@ export interface AudioSystem extends GameSystem {
   unlock(): void;
   /** Starts a controllable looped sound. Unknown ids return a dead handle. */
   startLoop(id: string, options?: LoopOptions): LoopHandle;
+  /**
+   * Seconds on the audio clock (the context's `currentTime`), for a caller that places sounds on it with `delay`. It moves in
+   * render chunks, not with the frame. Absent or negative: no clock (tests, no context yet).
+   */
+  clock?(): number;
   /** Plays several sounds on the same audio frame. `options` apply to the whole stack. */
   layer(layers: readonly SoundLayer[], options?: PlayOptions): void;
   /** Dips the music by `amount` (0..1) for `seconds`. Big sounds already do this themselves. */

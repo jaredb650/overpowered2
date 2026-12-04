@@ -20,7 +20,7 @@ import type { FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, Weap
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
-import { BELLOWS, LAUNCHER, OICW_LAUNCHER, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
+import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
 import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
@@ -31,6 +31,7 @@ import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst } from './mattockFire';
+import { RoundPacer } from './trommelSound';
 
 // ---------------------------------------------------------------------------------------------
 // The table
@@ -370,6 +371,9 @@ export class Watcher {
   private barrage: LoopHandle | null = null;
   private barrageLeft = 0;
   private barragePitch = 1;
+  /** Their Trommel, heard a round at a time (weapons/trommelSound.ts): its rounds spread back out, and whether a burst is on. */
+  private readonly pacer = new RoundPacer();
+  private pacing = false;
   /** Their rocket's laser sight: on while it is up, and where its dot lies. A wired rocket of theirs steers for it. */
   readonly laser = { on: false, at: new THREE.Vector3() };
   /** True once they have said what they hold (`hold`). */
@@ -579,10 +583,20 @@ export class Watcher {
     WATCHED.sounds++;
   }
 
-  /** The rotary cannon has no report a round: its barrage is a loop, heard from their gun while the rounds keep coming. */
+  /**
+   * The rotary cannon's rounds. The Trommel's are heard one by one from their gun, as they hear them, spread back out to the
+   * rate they arrive at; the old Buzzsaw's (`?slot8=old`) barrage is a loop, heard while the rounds keep coming.
+   */
   private rattle(def: WeaponDef): void {
     this.barragePitch = def.loopPitch ?? 1;
     this.barrageLeft = BARRAGE_GAP;
+    if (!SLOT8_OLD) {
+      this.pacing = true;
+      const t = this.ctx.time;
+      this.pacer.round(this.ctx.audio, t.frame, t.realDt, t.realElapsed, def.interval, this.barragePitch, REPORT, this.muzzleAt);
+      WATCHED.sounds++;
+      return;
+    }
     if (this.barrage) return;
     this.barrage = this.ctx.audio.startLoop?.('minigun_fire_loop', { position: this.muzzleAt, volume: REPORT, pitch: this.barragePitch }) ?? null;
   }
@@ -963,6 +977,13 @@ export class Watcher {
         this.barrage = null;
         this.say('minigun_fire', REPORT, this.barragePitch);
       }
+    }
+    if (this.pacing && (this.barrageLeft -= dt) <= 0) {
+      // Their burst is over (their word, or a second without a round): the wet last round, in the slot after the last.
+      this.pacing = false;
+      const t = this.ctx.time;
+      this.pacer.last(this.ctx.audio, t.frame, t.realDt, t.realElapsed, this.barragePitch, REPORT, this.shooter.muzzle(this.muzzleAt));
+      WATCHED.sounds++;
     }
   }
 

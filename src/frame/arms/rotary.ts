@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type RayHit } from '../../core/contracts';
 import type { ExplosionSpec, ShotSpec } from '../../core/gameplay';
 import { clamp, rand, randomInCone } from '../../core/math';
+import { spindownOffset } from '../../audio/minigun';
 import { Heat } from '../../vehicles/emplacement';
 import type { GunnerWeapon } from '../../vehicles/hud';
 import { FRAME, type RotaryMode } from '../data';
@@ -229,7 +230,7 @@ export class RotaryArmGun implements FrameArmGun {
     } else if (!want && this.spinLoop) {
       this.spinLoop.stop(0.2);
       this.spinLoop = null;
-      audio.play('minigun_spindown', { offset: (1 - this.clock.spin) * R.spinDown });
+      audio.play('minigun_spindown', { offset: spindownOffset(this.clock.spin) });
     }
     this.spinLoop?.setPitch(SPIN_PITCH + (1 - SPIN_PITCH) * this.clock.spin, 0.04);
   }
