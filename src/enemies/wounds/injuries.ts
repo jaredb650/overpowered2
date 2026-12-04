@@ -100,8 +100,8 @@ export class Injuries {
   /** Self-aid: when it finishes, and when he will next try. */
   aidUntil = 0;
   aidReadyAt = 0;
-  /** A sidearm in his hand as he goes, or a grenade with the pin out. */
-  lastStand: 'none' | 'sidearm' | 'grenade' = 'none';
+  /** A sidearm in his hand as he goes. */
+  lastStand: 'none' | 'sidearm' = 'none';
   /** Already rolled for a last act (mortal or downed), so collapsing from mortal does not roll a second time. */
   lastStandRolled = false;
   /** Which labels he has already earned, as bits. */

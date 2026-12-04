@@ -104,7 +104,6 @@ export class WoundSystem {
   /** The contract's rule data can turn all of this off, and then a man dies when his health runs out. */
   private readonly anatomy = ACTIVE.def.wounds === 'anatomy' && FACTIONS[ACTIVE.def.faction].anatomy;
   private labelAt = -Infinity;
-  private lastGrenadeAt = -Infinity;
   private fallDue = false;
 
   constructor(private readonly w: AiWorld, private readonly o: Outpost, private readonly manager: EnemyManager) {
@@ -117,7 +116,6 @@ export class WoundSystem {
 
   reset(): void {
     this.labelAt = -Infinity;
-    this.lastGrenadeAt = -Infinity;
     this.fallDue = false;
     this.sidearms.clear();
   }
@@ -429,16 +427,19 @@ export class WoundSystem {
     else this.o.breakNerve(s);
   }
 
-  /** Backup. One-handed, and with whichever hand he has left, or `left` for the one that goes to his head (flight.ts). */
-  drawSidearm(s: Soldier, b: Injuries, left = false): void {
-    const right = !left && !b.armR && !b.handR;
+  /**
+   * Backup. One-handed, and with whichever hand he has left. `keepPose` leaves his posture alone: the cornered man's end
+   * (flight.ts `self`) has the pistol appear in his hand at the holster, part way through his own timeline.
+   */
+  drawSidearm(s: Soldier, b: Injuries, keepPose = false): void {
+    const right = !b.armR && !b.handR;
     s.weapon = 'sidearm';
     s.spentSidearm = true;
     s.sidearmLeft = !right;
     s.mag = SIDEARM_MAG;
     s.reloadUntil = this.w.now + SIDEARM_DRAW;
     this.sidearms.draw(s.e, right, () => s.weapon === 'sidearm');
-    if (!s.downed && !b.floored) pose(s.e, 'stand');
+    if (!keepPose && !s.downed && !b.floored) pose(s.e, 'stand');
   }
 
   // -------------------------------------------------------------------------------------------
@@ -477,12 +478,9 @@ export class WoundSystem {
   private rollLastStand(s: Soldier, b: Injuries): void {
     if (b.lastStandRolled) return;
     b.lastStandRolled = true;
+    // The pistol is the only last act. A grenade with the pin out, dropped as he died, came with no warning (owner, 2026-12-04).
     if (!chance(T.lastStand)) return;
-    const ready = this.w.now - this.lastGrenadeAt >= T.lastGrenadeCooldown;
-    if (ready && s.grenades > 0 && !b.armless && chance(T.lastGrenade)) {
-      b.lastStand = 'grenade';
-      this.lastGrenadeAt = this.w.now;
-    } else if (s.def.sidearm && !b.armless) b.lastStand = 'sidearm';
+    if (s.def.sidearm && !b.armless) b.lastStand = 'sidearm';
   }
 
   /** He cannot go on standing. The fall itself is the damage model's: this makes him a man on the floor. */
@@ -545,20 +543,6 @@ export class WoundSystem {
   /** True for the hit a clock ended on, so the damage model can let him take his time going. */
   isBleedOut(d: DamageInfo): boolean {
     return d === this.final;
-  }
-
-  /** He had a grenade with the pin out, and now nobody is holding it. */
-  onDeath(s: Soldier): void {
-    const b = s.injuries;
-    if (b.lastStand !== 'grenade' || s.grenades <= 0) return;
-    this.lastGrenadeAt = this.w.now;
-    const wasSilent = s.silent;
-    if (!s.e.alive) s.silent = true;
-    try {
-      this.o.dropLiveGrenade(s);
-    } finally {
-      s.silent = wasSilent;
-    }
   }
 
   /** Back on his feet, with a medic's work on him. Only ever called on a man who can stand. */
