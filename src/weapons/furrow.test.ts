@@ -40,6 +40,7 @@ describe('the Furrow row', () => {
       start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'reload_shell_in',
       rackCues: [[0.45, 'awl_bolt_close']],
       clipWhenEmpty: true, startCues: [[0.25, 'awl_bolt_open']], endCues: [[0.45, 'awl_bolt_close']],
+      interruptCues: [[0.4, 'awl_bolt_close']],
     });
     // Bullets go where the crosshair is: no spread, no falloff on the plain gun, no scope of its own (irons).
     expect(F.spread).toBe(0);
@@ -114,6 +115,8 @@ describe('the Furrow mods', () => {
     expect(sawn.shake).toBeCloseTo(F.shake * 1.7, 6);
     expect(sawn.fovPunch).toBeCloseTo(F.fovPunch * 1.8, 6);
     expect(sawn.muzzle).toBe('carbineShort');
+    expect(sawn.sounds[0]).toMatchObject({ id: 'furrow_shot', volume: 1.2, pitch: 1.07 });
+    expect(WEAPONS.furrow.shellReload!.interruptCues).toEqual([[0.4, 'awl_bolt_close']]);
     expect(sawn.damage).toBe(260);
     expect(fit('furrowSawn', 'furrowHp').penetration).toBe(0);
   });

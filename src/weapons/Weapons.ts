@@ -1553,7 +1553,7 @@ export class Weapons implements WeaponSystem, Guard {
     const delay = Math.min(this.reloadLeft, (sr.interrupt ?? sr.end) / boost);
     this.reloadTotal = this.reloadLeft = delay;
     this.reloadCue = 0;
-    this.reloadFoley = [];
+    this.reloadFoley = sr.interruptCues ?? [];
     this.ctx.viewmodel.cancelReload?.(delay);
   }
 
