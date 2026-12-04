@@ -8,6 +8,7 @@ import type { Ctx } from '../core/contracts';
 import { handoverPages, OVERTIME_TEXT } from '../ui/commander/overtime';
 import { div, h, span } from '../ui/dom';
 import { ENEMY_NAMES } from '../ui/data';
+import type { TheatreBreak } from '../ui/commander/theatre';
 import type { Hud } from '../ui/Hud';
 import { overtimeNotice } from '../ui/screens/overtime';
 import { menuButton } from '../ui/screens/parts';
@@ -266,6 +267,11 @@ export class CoopHud {
     this.overtimeForm.setAttribute('aria-label', 'Notice of Extension');
     if (hud.teamBoard) hud.teamBoard(this.overtimeForm);
     else this.el.append(this.overtimeForm);
+  }
+
+  /** A guest's Theatre Command box shows the line the host's drew at this break. */
+  overtimeTheatre(b: TheatreBreak): void {
+    (this.ctx.hud as Ctx['hud'] & Partial<Pick<Hud, 'commanderTheatre'>>).commanderTheatre?.(b);
   }
 
   overtimeCommand(): void {

@@ -6,11 +6,16 @@ import { warthogModel } from '../../progression/callins/warthog';
 import { ModelMaterials } from '../../progression/modelkit';
 import type { WorldContext } from './context';
 import type { Replicas } from './replicas';
-import { COOP_FORM_TIMEOUT_SECONDS, FIRST_OT_ROUND, HANDOVER_SECONDS, RETIRED, type CanopyState, type NetChoice, type NetDrop, type NetJoin, type NetRound, type Point } from '../../enemies/outpost/overtime/plan';
+import { authorisationOf, otLine, ordersStandStamp } from '../../enemies/commander/overtimeLines';
+import type { TheatreBreak } from '../../ui/commander/theatre';
+import { COOP_FORM_TIMEOUT_SECONDS, FIRST_OT_ROUND, HANDOVER_SECONDS, RETIRED, TROOP_IDS, type CanopyState, type NetChoice, type NetDrop, type NetJoin, type NetRound, type Point, type TroopId } from '../../enemies/outpost/overtime/plan';
 
 export const OT_FORM_MS = COOP_FORM_TIMEOUT_SECONDS * 1000;
-/** Reading the host's pages is the normal trigger. This is the backstop for a hidden or stalled HUD. */
-export const OT_HANDOVER_MS = (HANDOVER_SECONDS + 10) * 1000;
+/**
+ * Reading the host's pages is the normal trigger. This is the backstop for a hidden or stalled HUD, so it must outlast the
+ * voiced handover: Whitcombe's four recordings are 25.9 s, then the Council's objection page, about 35 s in all.
+ */
+export const OT_HANDOVER_MS = (HANDOVER_SECONDS + 40) * 1000;
 export const OT_WHITCOMBE = 'General Whitcombe';
 export const OT_TIMEOUT = 'No answer was received. Silence has been filed as a resignation.';
 
@@ -40,6 +45,21 @@ export function cleanJoin(raw: unknown): NetJoin | null {
   if (!j || !uint(j.round, 100_000) || j.round < FIRST_OT_ROUND - 1 || j.command !== 'Whitcombe'
     || !Array.isArray(j.retired) || j.retired.length > RETIRED.length || !j.retired.every(id => RETIRED.includes(id))) return null;
   return { round: j.round, command: j.command, retired: [...new Set(j.retired)] };
+}
+
+/** Theatre Command's box at a break, as the host sends it: line ids only; the guest rebuilds the stamp from the round. */
+export interface NetTheatre { round: number; authorised: TroopId[]; line: string | null; stamp: boolean }
+
+export function cleanTheatre(raw: unknown): TheatreBreak | null {
+  const b = raw as NetTheatre | null;
+  if (!b || !isOvertimeRound(b.round) || typeof b.stamp !== 'boolean' || !Array.isArray(b.authorised)
+    || b.authorised.length > TROOP_IDS.length || new Set(b.authorised).size !== b.authorised.length
+    || !b.authorised.every(t => TROOP_IDS.includes(t) && !!authorisationOf(t))) return null;
+  if (b.line !== null) {
+    if (typeof b.line !== 'string' || !b.line.startsWith('ot.theatre.break.')) return null;
+    try { otLine(b.line); } catch { return null; }
+  }
+  return { round: b.round, authorised: [...b.authorised], line: b.line, stamp: b.stamp ? ordersStandStamp(b.round) : null };
 }
 
 function point(raw: unknown): raw is Point {

@@ -195,6 +195,7 @@ export class CoopSession implements GameSystem {
       const { team } = this.world;
       team.onOvertimeForm = (phase, left) => this.hud?.overtime(team, phase, left);
       team.onOvertimeCommand = () => this.hud?.overtimeCommand();
+      team.onOvertimeTheatre = b => this.hud?.overtimeTheatre(b);
     }
     this.changed();
     if (this.closed) return;

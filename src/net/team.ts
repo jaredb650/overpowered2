@@ -32,7 +32,9 @@ import { adoptRules, crucibleRules } from '../contracts/crucible';
 import { DEFAULT_RULES, diffRules, sanitizeRules, type CrucibleRules } from '../enemies/rules';
 import { isTitanWave } from '../enemies/waves';
 import { ACCEPT_BREAK_SECONDS, FIRST_OT_ROUND, overtimeRound, type Commitment, type FormAnswer, type NetChoice, type NetJoin, type NetRound, type OvertimeWaves } from '../enemies/outpost/overtime/plan';
-import { cleanChoice, cleanJoin, cleanRound, finite, isOvertimeRound, OT_FORM_MS, OT_HANDOVER_MS, OT_TIMEOUT, OT_WHITCOMBE } from './world/overtime';
+import { cleanChoice, cleanJoin, cleanRound, cleanTheatre, finite, isOvertimeRound, OT_FORM_MS, OT_HANDOVER_MS, OT_TIMEOUT, OT_WHITCOMBE } from './world/overtime';
+import type { NetTheatre } from './world/overtime';
+import type { TheatreBreak } from '../ui/commander/theatre';
 import { COLORS } from './remote';
 import type { CoopSession } from './index';
 import { applyKit, cleanKit, readKit, type Kit } from './kit';
@@ -101,11 +103,13 @@ export type TeamEvent =
   | { t: 'otchoice'; choice: NetChoice; expired?: boolean }
   | { t: 'otenter'; join: NetJoin }
   | { t: 'otcommit'; round: number; index: number }
+  /** Theatre Command's box at a break: the host's draw, so every screen reads the same line. Never replayed to a late joiner. */
+  | ({ t: 'ottheatre' } & NetTheatre)
   /** A ping: a marker in the world, for everyone. A guest's goes to the host, who stamps the slot and passes it on. */
   | { t: 'mark'; at: Vec; slot?: number };
 /** The events `receive` takes on each side, for the world's router. */
 const HOST_EVENTS = ['life', 'card', 'revive', 'kit', 'ready'] as const;
-const GUEST_EVENTS = ['team', 'up', 'wave', 'over', 'restore', 'vote', 'sync', 'otform', 'otchoice', 'otenter', 'otcommit'] as const;
+const GUEST_EVENTS = ['team', 'up', 'wave', 'over', 'restore', 'vote', 'sync', 'otform', 'otchoice', 'otenter', 'otcommit', 'ottheatre'] as const;
 
 /** Down to dead. The allies bleed for longer; a friend should be reached in a wave, not after it. */
 export const BLEED_MS = 30_000;
@@ -261,6 +265,7 @@ export class Team {
   overtimeJoin: NetJoin | null = null;
   onOvertimeForm: (phase: 'handover' | 'offer' | 'closed', left: number) => void = () => {};
   onOvertimeCommand: () => void = () => {};
+  onOvertimeTheatre: (b: TheatreBreak) => void = () => {};
   private readonly overtimeNotices = new Set<number>();
   private toldCheats = false;
   private toldRules = false;
@@ -331,6 +336,10 @@ export class Team {
         if (!this.overtimeJoin) return;
         const index = this.overtimeCommitIndex(e.round, e.what);
         if (index >= 0) this.send({ t: 'otcommit', round: e.round, index });
+      }));
+      this.off.push(ctx.events.on('overtime:theatre', e => {
+        if (!this.overtimeJoin || this.final) return;
+        this.send({ t: 'ottheatre', round: e.round, authorised: [...e.authorised], line: e.line, stamp: e.stamp !== null });
       }));
       // A mission won is the end of the run for everyone, with the board.
       this.off.push(ctx.events.on('campaign:complete', () => this.finish('mission')));
@@ -765,6 +774,11 @@ export class Team {
         if (this.overtimeNotices.size >= 64) this.overtimeNotices.clear();
         this.overtimeNotices.add(key);
         this.ctx.events.emit('overtime:commit', { round: value.round, what });
+        return true;
+      }
+      case 'ottheatre': {
+        const b = this.session.match.mode === 'outpost' && this.overtimeJoin && !this.final ? cleanTheatre(value) : null;
+        if (b) this.onOvertimeTheatre(b);
         return true;
       }
       case 'restore': this.restored(value); return true;
@@ -1326,4 +1340,4 @@ export class Team {
 export const slotColor = (slot: number): string => `#${(COLORS[slot] ?? COLORS[0]!).toString(16).padStart(6, '0')}`;
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const TEAM_WIRE: import('./pressure').WireClasses<TeamEvent> = { life: 'fact', card: 'latest', team: 'latest', revive: 'fact', up: 'fact', wave: 'fact', over: 'fact', restore: 'fact', kit: 'fact', ready: 'fact', vote: 'fact', sync: 'fact', mark: 'fact', otform: 'fact', otchoice: 'fact', otenter: 'fact', otcommit: 'fact' };
+export const TEAM_WIRE: import('./pressure').WireClasses<TeamEvent> = { life: 'fact', card: 'latest', team: 'latest', revive: 'fact', up: 'fact', wave: 'fact', over: 'fact', restore: 'fact', kit: 'fact', ready: 'fact', vote: 'fact', sync: 'fact', mark: 'fact', otform: 'fact', otchoice: 'fact', otenter: 'fact', otcommit: 'fact', ottheatre: 'fact' };

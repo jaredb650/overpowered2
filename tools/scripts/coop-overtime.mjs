@@ -205,13 +205,64 @@ async function air(party, check, out) {
     'The round 15 fight adds less than 1,500 bytes a second for the guest', out.wire);
 }
 
+/** Each page notes every line its Commander box voices (the clip ids are the line ids) and whose name is on the box. */
+const hearBox = page => page.evaluate(() => {
+  const box = window.__op2.ctx.hud.commander;
+  window.__otHeard = [];
+  const say = box.voice.say.bind(box.voice);
+  box.voice.say = clips => {
+    window.__otHeard.push({ clips: [...clips], name: document.querySelector('.cmd-box .cmd-name')?.textContent ?? '' });
+    return say(clips);
+  };
+});
+const theatreHeard = page => page.evaluate(() => window.__otHeard
+  .flatMap(h => h.clips.filter(c => /^ot\.theatre\.(break|auth)\./.test(c)).map(clip => ({ clip, name: h.name }))));
+
+async function clearRound(host, sleep) {
+  const end = Date.now() + 90000;
+  while (Date.now() < end) {
+    if (await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      if (ctx.waves.phase === 'intermission') return true;
+      for (const enemy of [...ctx.enemies.alive]) {
+        if (enemy.pinned) continue;
+        const point = enemy.center.clone();
+        ctx.enemies.applyDamage(enemy, { amount: 9999, point, dir: point.clone().set(0, 0, 1), source: 'smg', type: 'true', force: 0, region: 'chest' });
+      }
+      return false;
+    })) return true;
+    await sleep(500);
+  }
+  return false;
+}
+
 async function late(party, check, out) {
+  const { host, guest, pages, sleep } = party;
   await seeOffer(party, check, out);
   await accept(party);
-  await jump(party.host, 12);
-  await round(party.host, 12);
+  await Promise.all(pages.map(hearBox));
+  await host.evaluate(() => {
+    window.__otTheatre = [];
+    window.__op2.ctx.events.on('overtime:theatre', b => window.__otTheatre.push(b));
+    window.__op2.ctx.waves.nextWaveIn = 0.1;
+  });
+  await Promise.all(pages.map(page => round(page, 11)));
+  // Round 11 cleared for real: the break before round 12 is Whitcombe's first between-round line.
+  check(await clearRound(host, sleep), 'Round 11 was cleared into its break');
+  await wait(host, () => window.__otTheatre.some(b => b.round === 12 && b.line), null, 30000);
+  out.theatre = await host.evaluate(() => window.__otTheatre);
+  const line = out.theatre.find(b => b.round === 12).line;
+  await Promise.all(pages.map(page => wait(page, id => window.__otHeard.some(h => h.clips.includes(id)), line, 30000)));
+  out.heard = { host: await theatreHeard(host), guest: await theatreHeard(guest) };
+  check(out.heard.guest.length > 0 && JSON.stringify(out.heard.guest) === JSON.stringify(out.heard.host)
+    && out.heard.guest.every(h => h.name.includes('Whitcombe')),
+  'The guest’s box reads and voices the same Theatre Command line as the host’s', { line, heard: out.heard });
+
+  await host.evaluate(() => { window.__op2.ctx.waves.nextWaveIn = 0.1; });
+  await Promise.all(pages.map(page => round(page, 12)));
   const newcomer = await lateGuest(party, 'OVERTIME-LATE');
   await inMatch([newcomer], 'outpost');
+  await hearBox(newcomer);
   await round(newcomer, 12);
   await wait(newcomer, () => window.__op2.ctx.coop.world.team.overtimeJoin?.round === 12 &&
     document.querySelector('.cmd-box.on .cmd-name')?.textContent.includes('Whitcombe'));
@@ -223,6 +274,13 @@ async function late(party, check, out) {
   }));
   check(out.late.round === 12 && out.late.catchup.command === 'Whitcombe' && out.late.name.includes('Whitcombe') && out.late.rate?.includes('1.5'),
     'A new guest sees round 12, Whitcombe’s name and the score rate', out.late);
+  await sleep(5000);
+  out.lateTheatre = await newcomer.evaluate(() => ({
+    received: window.__op2.net.snapshot().events.ottheatre?.in.n ?? 0,
+    heard: window.__otHeard.flatMap(h => h.clips).filter(c => /^ot\.theatre\.(break|auth)\./.test(c)),
+  }));
+  check(out.lateTheatre.received === 0 && out.lateTheatre.heard.length === 0,
+    'The new guest is not replayed the lines said before it joined', out.lateTheatre);
 }
 
 async function timeout(party, check, out, shot) {
