@@ -143,7 +143,33 @@ A machine gun fires 34-round bursts and swings at 1.15 rad/s, so it walks across
 
 **Suppression.** Every round calls `suppression.round`. Closeness adds level, and a round with no clear run at the player adds 40%. It shakes the camera, jolts the real aim, tears the image, ducks the music and blurs the whole picture, the crosshair area included (`post.setSuppression`, `uSoft` in `Composite.ts`). It never takes health.
 
-**Flashbang.** White for over half of about 5 s, the HUD fades out with it (`hud.dazzle`), `ear_ring` plays and the music drops. Only a wall stops it. Facing away still costs 42%. Men within 5 m are dazed too, and being blinded gives the squads an opening.
+**Flashbang** (reworked 2026-12-04, owner: "if you kick a grenade, or throw a flashbang back, I still get flashed"). The bang
+goes off **where and when the grenade itself explodes**: `Projectiles.explode` emits `flashbang:bang` for a `flashbang` or a
+returned `throwback_flash`, and `OutpostSystem.bang` does the rest. It used to be booked at the throw's aim point when it left
+the soldier's hand (`lob` called `flashbang(_target, fuse)`), so a kicked or thrown-back flash still went off at the player's
+feet on the original fuse. `flashbang(at, fuse, by)` is kept for scripts and probes only.
+Every pair of eyes is judged by the same rules (`suppression.ts`, `flashStrength`): a wall in the way stops it; distance is
+full to 2 m (`BLIND_NEAR`) and gone at 13 m (`BLIND_RANGE`) on a smoothstep (0.79 at 5 m, 0.17 at 10 m, 0.02 at 12 m);
+where the eyes look scales it by `0.1 + 0.9 * ((cos + 1) / 2)^2`: all of it dead ahead, a third side on, a tenth with the back
+turned (`BACK_TURNED`, was 0.42). Under 0.03 (`FLASH_FLOOR`) it is only heard. Seconds of white are `0.4 + 5.1 * strength`
+(`flashSeconds`); the white added in post is `11 * strength^2` (it saturates past about 1, so a weak bang is a haze, not a
+white-out). Glare Shutters (hardware) multiply strength by 0.4 and seconds by 0.5 (`GLARE_SHUTTERS`, read off
+`player.flashStrengthScale` / `flashSecondsScale`). A second, fainter bang never cuts a worse one short.
+Measured (`tools/scripts/flash-eyes.mjs`, a real soldier's throw 10 m off, landing at the player):
+
+| Case | Before | After | With Glare Shutters |
+|---|---|---|---|
+| Facing it (3.2 m) | 0.94 for 5.3 s | 0.96 for 5.3 s | 0.38 for 1.2 s |
+| Back turned | 0.41 for 3.7 s | 0.10 for 0.9 s | 0.04 for 0.3 s |
+| Behind a wall | none | none | none |
+| Kicked (went off 13 m away) | 0.97 for 5.4 s | none | none |
+| Thrown back (went off 12 m away) | 0.82 for 5.0 s | none | none |
+| Ran 13 m | none | none (it rolled to 10 m: 0.02) | none |
+
+The men are judged by the same curve from their heads and their facing (`soldierDaze`): dazed (`injuries.concussedUntil`) for
+up to 3 s (`DAZE_SECONDS`), not under 0.12 strength. A flash thrown back into a squad 10 m off dazed all three men for 3 to 4.6 s
+(the 95-damage concussive blast of a returned flash comes on top). His own men dazed by his own flash still give "Who threw
+that?" (not when it was thrown back). Being blinded gives the squads an opening, as before.
 
 ## Fire
 

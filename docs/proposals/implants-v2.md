@@ -69,7 +69,7 @@ All **15** Brain Chips below live in `src/contracts/chips.ts`. **Thermal** (`the
 
 ## 3. Catalogue: Hardware (`family: 'hardware'`, passive always on)
 
-Jump Jet moves here out of v1's Move streak slot. 15 standard Hardware units + 3 Off-Label Hardware units = 18 total. Every wave lock ≤ 16 (≤ wave 8 in Endless Humans).
+Jump Jet moves here out of v1's Move streak slot. 16 standard Hardware units + 3 Off-Label Hardware units = 19 total (Glare Shutters added 2026-12-04). Every wave lock ≤ 16 (≤ wave 8 in Endless Humans).
 
 | ID | Name | Maker | Price | Wave (EH) | Body Region | Exact Numbers & Behaviour | Deadpan Council Catalogue Line |
 |---|---|---|---:|---:|---|---|---|
@@ -83,6 +83,7 @@ Jump Jet moves here out of v1's Move streak slot. 15 standard Hardware units + 3
 | `hydraulicArm` | **Hydraulic Arm** | Abattoir | 1,400 | 4 (2) | Left Arm | Melee hits launch enemies & ragdolls **2.4×** further (`+18 m/s` fling impulse). Pressing melee/interact on a severed limb (or holding melee after sever) **rips/grabs a loose limb and hurls it** at `34 m/s` for `140` blunt impact damage + knockdown. | *Industrial servo-actuators for the left arm. Rated for heavy lifting, structural demolition, and returning limbs to their colleagues.* |
 | `blastLining` | **Blast Lining** | Kiln | 1,200 | 3 (2) | Chest | Your own explosions deal **65% less self-damage** and launch you **1.6×** further (huge rocket/satchel jump arcs). | *Blast-baffled vest lining. Converts self-inflicted negligence into rapid lateral travel.* |
 | `steadyHand` | **Steady Hand** | Vernier | 850 | 1 (1) | Left Arm | Doubles ADS focus-zoom breath cap from **3.5 s → 7.0 s** (`src/weapons/adsZoom.ts`) and trims breath cooldown by 25%. | *Gyro-stabilised wrist dampers. Double the time to hold your breath; the Council does not bill for oxygen.* |
+| `glareShutters` | **Glare Shutters** | Vernier | 900 | 2 (1) | Head | Flashbangs blind **60% less** (strength ×0.4) and for **half as long** (seconds ×0.5): dead ahead at 3 m, 0.96 for 5.3 s becomes 0.38 for 1.2 s (`GLARE_SHUTTERS`, `src/enemies/outpost/suppression.ts`). | *Photochromic eyelids that shut before you have formed an opinion about the light. Rated for flashbangs, arc welding and the annual review.* |
 | `kineticPlating` | **Kinetic Plating** | Rampart | 1,600 | 5 (3) | Chest | Incoming damage charges a capacitor (`0..100`, +1.25 charge per 1 HP/armour lost). At **100**, automatically discharges a **9 m / 180 dmg** shockwave that knocks down nearby enemies and resets to 0. | *Stores every complaint filed against your torso and issues a single, forceful refund.* |
 | `cloakWeave` | **Cloak Weave** | Nullform | 1,500 | 5 (3) | Chest | Standing still (`<1.2 m/s`) or crouching for **0.8 s** drops visual detection radius by **85%** (nearly invisible to AI perception past 4.5 m; breaks for 1.5 s on firing). | *Active-baffle fabric that edits you out of the room whenever you stop moving. Moving remains your own responsibility.* |
 | `slideSpikes` | **Slide Spikes** | Kinesis | 950 | 2 (1) | Shins | Sliding into enemies within 1.35 m deals `65` impact damage (scales up to `115` at >18 m/s) and knocks them flat on their backs (0.6 s per-target cooldown). | *Tungsten shin spurs deployed on slide. Turns every low approach into an orthopaedic referral.* |

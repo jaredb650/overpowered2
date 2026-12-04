@@ -1490,3 +1490,20 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 - **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`: louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`. 2026-12-03 (the owner: the blast hid the target): the blast now goes to the flanks, not over the sight line. Star 0.56 m to 0.26, two forward tongues of 0.6 m where there were four of 1.35, glow 2.9 to 2.5, life 1.45 to 1.2 frames' flash, wisp 0.18 to 0.07, sparks 12 to 10; the flank jets grew 0.42 to 0.46 m, the hollow ring 0.135 to 0.12 m; the light (14, 15 m), the sound and the camera kick are unchanged. Before/after burst sheets (short barrel, and with the tuned bolt) were checked at dpr 2, 1440x900.
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
 - **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`, and since 2026-12-03 `harrow-short-can`, `harrow-sd`, `harrow-switch-sd`) in `tools/scripts/coop-fx-matrix.mjs`.
+
+## Enemy grenades sent back, and where a flash goes off (2026-12-04)
+
+A live enemy grenade can be sent back four ways (`src/weapons/throwback.ts`, `Projectiles.ts`): grabbed and thrown ([G],
+`throwBackGrenade`), kicked (`Kick.ts` -> `batGrenade(..., 'kick')`, 3.4 m reach, 38 m/s; the Distraint Frame's punt counts as a
+kick), batted by any melee swing (`Melee.ts` -> `batGrenade`, `'slice'`), or shot in mid-air (`Projectiles.detonate`: it goes off
+where it is). Each fires one **`grenade:returned`** `{ how: 'throw' | 'kick' | 'slice' | 'shot', thrower: <enemy uid> | null,
+kind: 'frag' | 'flash', pos }` (`announceReturn`; `pos` is a fresh vector), alone and on the co-op host only: a guest's return
+reaches the host as `projret` (throw, kick, slice) or `projhit` (shot), and the host fires it (`docs/notes/coop.md`,
+"Projectiles"). The thrower is the enemy's `ProjectileSpec.thrower` (set by `lob` in `outpost/weapons.ts`). Before this only the
+kick had an event, `player:punt { position }`, which still fires. The chatter job reads `grenade:returned`.
+
+A flashbang's light goes off where the grenade itself explodes: `Projectiles.explode` emits **`flashbang:bang`** `{ position, by,
+returned }` (payload reused: copy it) for `flashbang` and `throwback_flash`, and the Outpost judges every pair of eyes there
+(`docs/notes/outpost.md`, "Flashbang"). A kicked or thrown-back flash 12 m away no longer blinds the player who sent it.
+Tests: `src/weapons/throwback.test.ts`, `src/enemies/outpost/flash.test.ts`. Probe: `tools/scripts/flash-eyes.mjs`
+(`FLASH_CASES`, `FLASH_SHUTTERS=1`, `FLASH_SHOTS=1`); the flash over time: `tools/scripts/flash-sheet.mjs` under `tools/sheet.mjs`.

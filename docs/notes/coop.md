@@ -96,7 +96,7 @@ the names the game used before).
 | `world/hitWire.ts` | The round and the host's findings as ids and whole numbers: `packHit`/`unpackHit`, `packFacts`/`unpackFacts`, `packKill`/`unpackKill` | |
 | `world/credit.ts` | Whose kill and whose hit (`notMine`, `crediting`, `creditAs` for work put off to a later frame); rewards sent to the guest who earned them; `coop:kill` on every screen | `award` |
 | `world/remoteFire.ts` | A player's weapons on other screens: what is sent of a shot, a projectile, a swing and the gun in hand, the host's check and relay, and handing each to that friend's `Watcher` (`src/weapons/watch.ts`), which draws it. See "Weapons on other screens". Gun Kata's notice | `fire`, `round`, `loop`, `held`, `mfx`, `kata` |
-| `world/enemyFire.ts` | Host: enemy rays against remote players (`enemyRay`), every enemy projectile described once as it leaves (`projectile`), flashes and sounds of things that are not an enemy's attack, the scope and shot recorder attacks.ts uses. Guest: tracers with the near-miss crack, harmless projectile copies, removing one at the host's word, asking the host to blow up one it shot | `ray`, `proj`, `projx`, `projhit`, `efx` |
+| `world/enemyFire.ts` | Host: enemy rays against remote players (`enemyRay`), every enemy projectile described once as it leaves (`projectile`), flashes and sounds of things that are not an enemy's attack, the scope and shot recorder attacks.ts uses. Guest: tracers with the near-miss crack, harmless projectile copies, removing one at the host's word, asking the host to blow up one it shot | `ray`, `proj`, `projx`, `projhit`, `projret`, `efx` |
 | `world/attacks.ts` | Enemy attacks on every screen: the host's three events per attack, and the guest running the same `AttackDef` on its copy against a world that cannot hurt. Also a line said outside an attack and a boss's phase effects | `atk`, `atkf`, `atke`, `say`, `bossfx` |
 | `world/warnings.ts` | Ground rings, falling shells, ground shocks, flashbangs, and the stars and lasers of things that are not an enemy's attack | `zone`, `strike`, `shock`, `bang`, `glint`, `laser` |
 | `world/villain.ts` | The Commander's briefing, barks, warning chips, arrival and last words raised on guests as the same game events | `cmd` |
@@ -567,7 +567,10 @@ each locked aim point) is sent as the outcome.
 the local player without hurting, and never explodes. It leaves the guest's own copy of the gun and slides onto the host's line
 (`visualFrom`). One that explodes carries a number: when the host's ends (`projx`) the copy goes too, and a guest who shoots the
 copy out of the air (`Projectiles.detonate`) sends `projhit` and the host blows the real one up. The blast is still the host's
-`boom`. A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
+`boom`. A guest who sends a copy of an enemy grenade **back** (thrown, kicked, batted: `Projectiles.convertToPlayerGrenade`) sends
+`projret { id, how }`: the host lets its real one go without a blast (`Combat.returnProjectile`, its copies go with `projx`) and
+fires `grenade:returned` with the guest's `how`; the guest's own grenade flies on and goes off on the guest (2026-12-04: it used
+to send `projhit`, so the host blew the real grenade up at the guest's feet, and a returned flash blinded the guest there). A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
 Commander's smoke) goes out alone as `proj`, 60 a second at most.
 
 **Dangers that test every player** (host: `CoopWorld.hostPlayers()`, the host's own first, then a stand-in per guest whose
@@ -592,7 +595,9 @@ the host's. `Commander.hurt` takes the victim as a fourth argument, for lane "wo
 **Warnings** (`src/net/world/warnings.ts`). A ground ring is always the host's word: `Telegraphs.zone` sends `zone` with the host
 time and a guest draws it with the seconds it has left. `strike` is the shell that comes down in a ring (the Titan's barrage, the
 Commander's mortars), `shock` a ground shock's ring, dust, crack and sound (`shockFx`), `bang` a flashbang: it goes off on every
-screen and each player's own eyes decide how blind they go. Stars and lasers inside an attack are that attack's own on every
+screen and each player's own eyes decide how blind they go. Since 2026-12-04 the host sends `bang` with `d` 0 at the moment and
+place the grenade itself explodes (`OutpostSystem.bang`), not at the throw's aim point ahead of time; a guest's Glare Shutters are
+read off that guest's own player. A guest's own returned flash is judged on the guest only (the host's eyes and men are not). Stars and lasers inside an attack are that attack's own on every
 screen; outside one (a tank laying its gun, a mortar spotter, a fumbling fake surrender) they are sent, a laser's two ends at 10 Hz
 and glided between.
 
