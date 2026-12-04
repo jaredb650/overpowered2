@@ -36,6 +36,7 @@ import {
 } from './plan';
 import { retireCommander } from './retire';
 import { SkySlots } from './sky';
+import { TankDropSystem } from './tankDrop';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 import './troops/flameTrooper';
 import './troops/linkedPair';
@@ -149,6 +150,7 @@ const _lz = new THREE.Vector3();
 export class OvertimeLoop {
   readonly ledger = new TroopLedger();
   readonly paratroopers: ParatrooperSystem;
+  readonly tankDrops: TankDropSystem;
   readonly hooks: OvertimeHooks[] = [];
   /** What is up in the sky, from every piece (sky.ts). Later stages register their aircraft here. */
   readonly sky = new SkySlots();
@@ -177,6 +179,7 @@ export class OvertimeLoop {
   constructor(private readonly ctx: Ctx, private readonly o: Outpost, private readonly manager: EnemyManager) {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
+    this.tankDrops = new TankDropSystem(ctx, manager, this.sky, this.marks);
     ctx.events.on('enemy:spawned', e => this.onSpawned(e.enemy as Enemy));
   }
 
@@ -192,6 +195,7 @@ export class OvertimeLoop {
     this.markUsedAt.clear();
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
+    this.tankDrops.reset();
     this.sky.reset();
     this.ledger.reset();
     this.o.gradeRoll = null;
@@ -255,6 +259,7 @@ export class OvertimeLoop {
     this.waited = this.stuck = 0;
     manager.queued = wave.men;
     ctx.events.emit('overtime:round', { round: n, miniBoss: r.miniBoss?.kind ?? null, boss: r.boss?.kind ?? null });
+    this.tankDrops.onRoundStart(r, this.roll);
     for (const h of this.hooks) h.round?.(r, wave);
     if (r.boss) for (const h of this.hooks) h.boss?.(r);
     return wave.men;
@@ -276,7 +281,7 @@ export class OvertimeLoop {
 
   /** The round may clear. */
   get clear(): boolean {
-    if (!this.allIn || this.o.hostile > 0 || this.manager.bossDying) return false;
+    if (!this.allIn || this.o.hostile > 0 || this.manager.bossDying || this.tankDrops.holdsClear) return false;
     for (const h of this.hooks) if (h.holdsClear?.()) return false;
     return true;
   }
@@ -284,6 +289,7 @@ export class OvertimeLoop {
   /** Every frame, in a round or a break. */
   update(dt: number, spawning: boolean): void {
     this.paratroopers.update(dt);
+    this.tankDrops.update(dt);
     this.bindMusters();
     this.pruneAir();
     if (spawning && this.round) {

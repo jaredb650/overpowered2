@@ -46,7 +46,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'flameTrooper', 'linkedPair', 'vehicle', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'flameTrooper', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -82,6 +82,7 @@ export class Lab {
       flameTrooper: () => this.spawner.flameTrooper(this.settings.ai),
       linkedPair: () => { this.linkedPair(); },
       vehicle: kind => this.spawner.vehicle(kind, this.settings.ai),
+      tankDrop: () => { this.spawner.tankDrop(); },
       driveable: id => this.spawner.driveable(id),
       tiamat: () => this.spawner.tiamat(),
       optic: () => this.spawner.optic(this.settings.ai),
@@ -449,6 +450,7 @@ export class Lab {
         if (ctx.weapons.grenades < GRENADE_FLOOR) ctx.weapons.addGrenades(GRENADE_FLOOR);
       }
       holdReserves(settings, ctx.weapons);
+      this.spawner.updateTankDrops(ctx.time.dt);
     }
     if (ctx.input.locked) this.tookMouse = false;
     this.overlay.update(settings.overlay);
@@ -461,6 +463,14 @@ export class Lab {
 export function createLab(ctx: Ctx, game: Game): Lab {
   const lab = new Lab(ctx, game);
   (window as unknown as { __lab: Lab }).__lab = lab;
+  (window as unknown as { __tankDrop: unknown }).__tankDrop = {
+    trigger: (padIndex?: number) => lab.spawner.tankDrop(padIndex),
+    shootCanopy: (index: number, amount = 200, dropId?: number) =>
+      lab.spawner.tankDropSystem()?.damageCanopy(index, amount, dropId) ?? false,
+    snapshots: () => lab.spawner.tankDropSystem()?.getSnapshots() ?? [],
+    tank: (dropId?: number) => lab.spawner.tankDropSystem()?.getTank(dropId) ?? null,
+    reset: () => lab.spawner.tankDropSystem()?.reset(),
+  };
   return lab;
 }
 

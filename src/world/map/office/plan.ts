@@ -30,7 +30,7 @@ export const BOUNDS = rect(-72, -44, 76, 62);
 export const SKY = 34;
 
 /** The car park: ground, deck and open roof, a ramp up each side. */
-export const PARK = { ...rect(40, -18, 70, 20), ramp1: { x: 65, w: 6, z0: 16, z1: -10 }, ramp2: { x: 53, w: 6, z0: -10, z1: 16 } } as const;
+export const PARK = { ...rect(40, -18, 70, 20), ramp1: { x: 65, w: 6, z0: 16, z1: -10 }, ramp2: { x: 53, w: 6, z0: -13, z1: 13 } } as const;
 /** The skybridge from the open office to the car park's deck. */
 export const BRIDGE = { x0: B.x1, x1: PARK.x0, z0: -12, z1: -8, roof: 8.0 } as const;
 /** The tower over the west half of the roof: out of bounds, a face to look at and a gondola to stand on. */
@@ -280,8 +280,8 @@ export const OFFICE_MARKS: OvertimeMarks = {
     { id: 'park-roof', level: 'carPark', x: 46, y: LV.roof, z: 8, radius: 2.5 },
   ],
   pads: [
-    // The gag: the only flat open space a tank fits. East of the ramp hole, gun to the building across the 12 m gap.
-    { id: 'park-roof', level: 'carPark', x: 62.5, y: LV.roof, z: -4.5, yaw: Math.PI / 2, label: 'CAR PARK, LEVEL 2' },
+    // The gag: Level 2 roof, south-west edge, gun commanding the upstairs east windows across the 12 m gap and the plaza below.
+    { id: 'park-roof', level: 'carPark', x: 45.8, y: LV.roof, z: 16.7, yaw: Math.PI / 2, label: 'CAR PARK, LEVEL 2' },
     // The second tank: the plaza, east of the fountain, facing the lobby.
     { id: 'plaza', level: 'ground', x: 17, y: LV.g, z: 34, yaw: 0, label: 'PLAZA' },
   ],
