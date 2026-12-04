@@ -689,9 +689,9 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   `sights`).
 - **Hands:** `gripR` at `[0.0191, -0.064, 0.064]`, its side axis down the rake (`[0, -0.927, 0.375]`); `gripL`
   (`pistolSupport`) at `[-0.0295, -0.058, 0.058]`, a centimetre higher than the Rivet's so the support thumb lies along the frame
-  over the trigger guard and under the slide stop; `magHold` on `mag`; `slideRackHold` on `slide` (palm down on the roof at the rear
-  grooves, fingers down the far flank).
-- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). Never rolls; never yaws outside the full-auto spasm.
+  over the trigger guard and under the slide stop; `magHold` on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
+  slide's tail: first finger on the left grooves, thumb on the right, nothing over the top).
+- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). Never rolls; only yaws for the empty-reload rack staging and the full-auto spasm.
   - *Shot:* the slide is a function of `sinceFire`: full travel (0.052) by 10 ms, held to 14, home at 40. The barrel comes back
     4 mm and tips 2 degrees as the slide leaves it; the trigger and its blade press and reset; the muzzle flips 0.06 rad by 18 ms
     and is level by 0.14 s. Recoil spring `{ back 0.022, lift 0.008, pitch 0.11, yaw 0.012, roll 0, omega 40, zeta 0.55 }`.
@@ -703,16 +703,17 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
     (`HandCtl.nudge`), the support hand slips up to 4 mm and re-grips, the fingers clamp. Aimed, halved. The akimbo twin
     (`a.right.base === null`) draws other numbers, so the two guns never move together. No `Math.random`: a clip repeats.
   - *Reload from empty* (1.15 s), timed to the owner's recordings: release pressed 0.03, the magazine falls clear 0.07 to 0.22, the
-    left hand brings a full one up 0.22 to 0.40, it seats at 0.50; the hand goes round and over the slide and closes on the rear
-    grooves at 0.69, pulls the slide the last 5 mm from 0.74, has it on its stop at 0.764 and lets go; the slide runs from 0.776
-    and **slams home at 0.80**, the gun nods down, hands home by 1.0. **The slide stop is never thumbed** (owner).
-  - *Staging* (`present`): for the magazine the gun comes up and in with the muzzle high, so the well shows; for the rack it comes
-    to the middle, close, with the **muzzle tipped down**, so the eye looks on to the top of the slide. Without roll, a hand over
-    the top of a level gun hides all of it; this is the pose that leaves the front of the slide in view.
+    left hand brings a full one up 0.22 to 0.40, it seats at 0.50; the hand sweeps behind the heel and pinches the slide's rear
+    grooves slingshot-style at 0.69 (`PINCH`), pulls the slide the last 5 mm from 0.74 to its stop at 0.764 and lets go
+    (`slideRackLet`, fingers flung open into `SPRUNG`); the slide runs 55 mm from 0.776 and **slams home at 0.80** in plain view,
+    the gun nods forward and rings twice to settle, hands home by 1.0. **The slide stop is never thumbed** (owner).
+  - *Staging* (`present`): for the magazine the gun comes up and in with the muzzle high, so the well shows; for the rack (`RACK`)
+    it stays up in front of the chest, closer, pitch +0.16 and yaw +0.62 (muzzle left, three-quarter profile, zero roll) so the
+    slide's full run reads clearly above the pinching hand at its tail.
   - *Reload with a round in* (0.9 s): the magazine swap alone (release 0.035, in at 0.50, seated 0.63); the slide never moves.
   - *Draw* (0.14 s): up from low on the right, held in close, punched out straight; a small settle.
 - **Checks:** `tools/scripts/sprig-shots.mjs` (the twelve fixed views on one sheet; `SPRIG_SHEET=mods` the mod views;
-  `SPRIG_SHEET=model` the model alone) and `tools/scripts/sprig-motion.mjs` (`SPRIG_SET=slide` the cycle in 4 ms steps; `burst`,
+  `SPRIG_SHEET=model` the model alone) and `tools/scripts/sprig-motion.mjs` (`SPRIG_SET=slide` the cycle in 4 ms steps; `rack` the empty reload's second half at 16 fixed fractions; `burst`,
   `akimbo`, `shot`, `lock`, `reload`, `swap`, `draw` as triggers for `tools/sheet.mjs`). Both use the game's renderer
   (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
   undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.

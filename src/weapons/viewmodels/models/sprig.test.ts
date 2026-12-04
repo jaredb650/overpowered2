@@ -240,7 +240,7 @@ describe('Sprig viewmodel', () => {
     expect(at(0.8).parts.slide!.position.z).toBeCloseTo(0);
     expect(at(0.9).parts.slide!.position.z).toBe(0);
     // The slam nods the gun down; the pull before it had rocked it back.
-    expect(at(0.8).gunR.x).toBeLessThan(at(0.799).gunR.x - 0.02);
+    expect(at(0.8).gunR.x).toBeLessThan(at(0.785).gunR.x - 0.04);
     expect(at(0.76).gunP.z).toBeGreaterThan(at(0.69).gunP.z + 0.008);
     // The left hand is sent to the slide's rear grooves for it, and back to the grip at the end.
     const reach = at(0.7).left;
@@ -258,14 +258,17 @@ describe('Sprig viewmodel', () => {
     for (const p of [0.63, 0.8, 0.99]) expect(pose({ mag: 5, reload: p }).parts.mag!.position.distanceTo(seated), String(p)).toBeLessThan(1e-9);
   });
 
-  it('never rolls the gun, and never yaws it outside the full-auto spasm', () => {
+  it('never rolls the gun, and only yaws it for the empty-reload rack or full-auto spasm', () => {
     const check = (a: Anim, label: string, yaw = false) => {
       expect(a.gunR.z, label).toBe(0);
       if (!yaw) expect(a.gunR.y, label).toBe(0);
     };
     for (let t = 0; t <= 0.3; t += 0.004) check(pose({ time: t }), `shot ${t}`);
     for (let p = 0; p <= 1; p += 0.01) {
-      check(pose({ mag: 0, reload: p, fromEmpty: true }), `empty reload ${p}`);
+      const er = pose({ mag: 0, reload: p, fromEmpty: true });
+      check(er, `empty reload ${p}`, true);
+      expect(er.gunR.y, `empty reload ${p}`).toBeGreaterThanOrEqual(0);
+      expect(er.gunR.y, `empty reload ${p}`).toBeLessThanOrEqual(0.65);
       check(pose({ mag: 5, reload: p }), `swap ${p}`);
       check(pose({ draw: p }), `draw ${p}`);
     }

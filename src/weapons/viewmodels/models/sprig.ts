@@ -9,13 +9,14 @@
  * rests, stipple panels), a trigger with its safety blade, the slide stop, the takedown tabs and the magazine release.
  *
  * Every shot runs the slide its whole travel and home inside 40 ms; the barrel stays on the frame, tips and shows bare. An empty
- * magazine locks the slide open. The empty reload ends with the left hand racking the slide over the top (never the slide stop:
- * owner). With the Auto Sear in full auto (`Anim.frenzy`) the gun and both hands thrash: shoves, pitch and yaw, never roll.
+ * magazine locks the slide open. The empty reload ends with the left hand pinching the slide's tail from behind, tugging it and
+ * letting it fly (never the slide stop: owner). With the Auto Sear in full auto (`Anim.frenzy`) the gun and both hands thrash: shoves, pitch and yaw, never roll.
  *
  * Mods (weapons/mods.ts): 33-round magazine, suppressor, compensator (both on the barrel, so they stay still while the slide
  * runs), reflex sight, rail laser, weapon light, flared magwell, the riot shield, the three ammunition bands, and the Auto Sear:
  * a bare steel block in place of the slide's rear cover plate.
  */
+import { packPose } from '../arms';
 import { Kit } from '../kit/kit';
 import { Model } from '../kit/model';
 import { F } from '../kit/finishes';
@@ -106,6 +107,31 @@ const EMPTY = {
 } as const;
 /** The reload with a round in the chamber: the magazine swap alone. Sounds: release 0.035, out 0.08, insert 0.50, seated 0.63. */
 const SWAP = { press: 0.035, drop0: 0.08, drop1: 0.26, bring0: 0.27, bring1: 0.5, seat: 0.63 } as const;
+
+/**
+ * Where the gun is held for the rack, added to its rest: up in front of the chest, close, the muzzle high and turned to the
+ * left, so the eye looks down the slide's top and left flank and the whole of its run is in view above the hand at its tail.
+ * Pitch and yaw only.
+ */
+const RACK = { pitch: 0.16, yaw: 0.62, x: -0.105, y: 0.062, z: 0.07 } as const;
+/** The way the gun points in that pose, as the eye sees it: across, up, away. The tug and the slam run along it. */
+const RACK_AIM = (() => {
+  const pitch = 0.02 + RACK.pitch;
+  const yaw = 0.06 + RACK.yaw;
+  return [-Math.sin(yaw), Math.cos(yaw) * Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)] as const;
+})();
+/** The left hand on its way to the slide's tail: thumb wide, the first finger out, the rest loose. */
+const REACH = packPose({
+  thumb: [0.05, -0.12, 0.1, 0.1], index: [0.12, 0.35, 0.25, 0.04], middle: [0.5, 0.7, 0.45, 0], ring: [0.7, 0.9, 0.55, -0.02], pinky: [0.8, 0.95, 0.6, -0.04],
+});
+/** The pinch: the first finger laid along the left grooves and hooked, the thumb shut on the right ones, the rest a fist. */
+const PINCH = packPose({
+  thumb: [-0.18, 0, 0.05, 0.5], index: [0.1, 0.9, 0.6, 0], middle: [1.05, 1.3, 0.85, 0], ring: [1.2, 1.4, 0.9, 0], pinky: [1.25, 1.4, 0.9, -0.02],
+});
+/** Let go: every finger thrown open. */
+const SPRUNG = packPose({
+  thumb: [0, -0.3, 0, 0], index: [-0.05, 0.08, 0.05, 0.1], middle: [0.02, 0.12, 0.08, 0.02], ring: [0.08, 0.16, 0.1, -0.06], pinky: [0.14, 0.2, 0.12, -0.14],
+});
 
 /** Three finishes that read apart: matte polymer, a near-black satin nitride with a cold sheen, and plain steel. */
 const POLYMER: Finish = { color: 0x1b1c1f, rough: 0.74, metal: 0.02, wear: 0 };
@@ -606,8 +632,29 @@ function buildSprig(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mod
   model.hand('gripR', [0.0191, -0.064, 0.064], [0, -0.927, 0.375], [-0.3, -0.25, -0.92]);
   model.pistolSupport('gripL', [-0.0295, -0.058, 0.058]);
   model.hand('magHold', [-0.014, -0.05, 0.02], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
-  // Over the top of the slide at the rear grooves: palm down on the roof, fingers down the far flank, thumb on the near one.
-  model.grasp('slideRackHold', [-0.003, TOP + 0.002, 0.057], [-0.17, -0.985, 0], [0.985, -0.17, 0], 'slide');
+  // The slingshot pinch on the slide's tail, from behind: the back of the hand up and to the left, the first finger along the
+  // left grooves, the thumb round the rear face on to the right ones. Nothing of the hand lies over the slide's top. Worked out
+  // from where the slide's rear top edge sits in the hand: between that finger and the thumb, just ahead of the knuckle.
+  const pinch = (name: string, back: number, part?: string) => {
+    const roll = 0.35;
+    const turn = -0.1;
+    const c = Math.cos(roll);
+    const s = Math.sin(roll);
+    const ct = Math.cos(turn);
+    const st = Math.sin(turn);
+    // The hand's own axes in the gun's frame (thumb side, back of the hand, wrist), rolled and then turned about the upright.
+    const spin = (x: number, y: number, z: number): [number, number, number] => [x * ct + z * st, y, -x * st + z * ct];
+    const side = spin(c, s, 0);
+    const up = spin(-s, c, 0);
+    const wrist = spin(0, 0, 1);
+    // The palm's middle, measured from the slide's rear top edge in the hand's axes.
+    const h = [-0.0575, -0.027, 0.038] as const;
+    const at = (i: 0 | 1 | 2) => h[0] * side[i] + h[1] * up[i] + h[2] * wrist[i];
+    model.grasp(name, [at(0), TOP + at(1), REAR + back + at(2)], [-up[0], -up[1], -up[2]], [-wrist[0], -wrist[1], -wrist[2]], part);
+  };
+  pinch('slideRackHold', 0, 'slide');
+  // The same place on the frame with the slide on its rear stop: where the hand is as it lets go.
+  pinch('slideRackLet', SPRIG_VIEW.travel);
   attachRiotShieldHand(model);
   return { model, dotLook, shieldLook };
 }
@@ -725,15 +772,15 @@ function lowerMag(a: Anim, s: number, lean: number): void {
 
 /**
  * Where the gun is held for a reload. For the magazine: up and in toward the middle with the muzzle high, so the well shows.
- * For the rack: on to the middle, in close, and the muzzle tipped down, so the eye looks on to the top of the slide and its
- * front runs clear of the hand that has the rear of it. `swap` and `rack` are how much of each, 0 to 1. Shoves and pitch only:
- * no roll, no yaw.
+ * For the rack (`RACK`): it stays up there, comes closer and turns its muzzle to the left, so the slide's top and left flank
+ * face the eye. `swap` and `rack` are how much of each, 0 to 1. Shoves, pitch and yaw: never roll.
  */
 function present(a: Anim, swap: number, rack: number): void {
-  a.gunR.x += swap * 0.3 - rack * 0.5;
-  a.gunP.x -= swap * 0.072 + rack * 0.112;
-  a.gunP.y += swap * 0.1 - rack * 0.004;
-  a.gunP.z += rack * 0.06;
+  a.gunR.x += swap * 0.3 + rack * RACK.pitch;
+  a.gunR.y += rack * RACK.yaw;
+  a.gunP.x += rack * RACK.x - swap * 0.072;
+  a.gunP.y += swap * 0.1 + rack * RACK.y;
+  a.gunP.z += rack * RACK.z;
 }
 
 function reloadEmpty(a: Anim, p: number): void {
@@ -741,15 +788,28 @@ function reloadEmpty(a: Anim, p: number): void {
   const h = a.left;
   h.fingerRate = 44;
   const e = EMPTY;
-  const over = inOut(seg(p, 0.52, 0.66));
-  present(a, inOut(seg(p, 0, 0.1)) * (1 - over), over * (1 - inOut(seg(p, 0.86, 0.99))));
+  // The magazine's pose hands over to the rack's while the left hand is on its way round; the gun waits a beat after the slam,
+  // so the shut slide is seen, and goes home.
+  const over = inOut(seg(p, 0.53, 0.67));
+  const out = inOut(seg(p, 0.845, 0.995));
+  present(a, inOut(seg(p, 0, 0.1)) * (1 - over), over * (1 - out));
   const seat = p >= e.seat ? thud(seg(p, e.seat, e.seat + 0.11)) : 0;
-  // The hand takes up the slide and its pull rocks the whole gun back; let go, the slide slams home and the gun nods down.
-  const tug = inOut(seg(p, e.grab + 0.01, e.stop)) * (1 - outCubic(seg(p, e.release, e.home)));
-  const slam = p >= e.home ? thud(seg(p, e.home, e.home + 0.1)) : 0;
-  a.gunR.x += seat * 0.05 + tug * 0.03 - slam * 0.03;
-  a.gunP.y += seat * 0.012 - slam * 0.004;
-  a.gunP.z += tug * 0.014 - slam * 0.008;
+  a.gunR.x += seat * 0.05;
+  a.gunP.y += seat * 0.012;
+  // The rack, along the line the gun points. The right hand braces the gun forward into the pinch; the tug hauls gun and hand
+  // back toward the eye and lifts the muzzle; let go, the gun starts forward again and the slide's slam throws it on past where
+  // it was, nose down, to ring twice and settle (a tenth of a second a swing, so each swing is several frames).
+  const brace = inOut(seg(p, e.grab - 0.03, e.pull0)) * (1 - inOut(seg(p, e.pull0, e.stop)));
+  const tug = outCubic(seg(p, e.pull0, e.stop)) * (1 - inOut(seg(p, e.release, e.home)));
+  const since = p - e.home;
+  const slam = since < 0
+    ? inQuad(seg(p, e.home - 0.012, e.home))
+    : Math.exp(-since / 0.043) * Math.cos((2 * Math.PI * since) / 0.096) * (1 - seg(since, 0.05, 0.17));
+  const shove = brace * 0.006 - tug * 0.026 + slam * 0.012;
+  a.gunP.x += shove * RACK_AIM[0];
+  a.gunP.y += shove * RACK_AIM[1];
+  a.gunP.z += shove * RACK_AIM[2];
+  a.gunR.x += tug * 0.06 - slam * 0.07;
 
   // The right thumb presses the release; the empty magazine drops clear and falls out of view.
   P.magRelease!.position.x += bump(p, e.press - 0.012, e.press + 0.05) * 0.0013;
@@ -766,22 +826,26 @@ function reloadEmpty(a: Anim, p: number): void {
 
   h.to('pouchL', inOut(seg(p, 0.02, 0.16)));
   h.to('magHold', inOut(seg(p, e.bring0 + 0.01, e.bring0 + 0.07)));
-  // Round the back of the gun and over the top of the slide, on to the rear grooves: closed on them at `grab`.
-  h.to('slideRackHold', inOut(seg(p, e.reach0, e.grab - 0.01)));
-  const arc = bump(p, e.reach0, e.grab - 0.01);
-  const back = inOut(seg(p, 0.87, 0.99));
-  h.to('gripL', back);
-  // Let go: the slide runs away forward from under the hand, which carries on back and up before it returns to the grip.
-  const freed = outCubic(seg(p, e.release, e.home + 0.04));
-  const gone = SPRIG_VIEW.travel - sprigSlide(a);
-  const off = p >= e.release ? 1 - back : 0;
-  h.nudge.x -= arc * 0.06 + freed * 0.07 * off;
-  h.nudge.y += arc * 0.012 - (freed * 0.03 + gone * 0.45) * off;
-  h.nudge.z += arc * 0.03 + (freed * 0.05 + gone * 0.88) * off;
+  // Off the magazine's floor, out to the left and back round the gun's heel, up behind the slide's tail: shut on it at `grab`.
+  h.to('slideRackHold', inOut(seg(p, e.reach0, e.grab - 0.012)));
+  const arc = bump(p, e.reach0, e.grab - 0.012);
+  // Let go at `release`: from there the hand is on the frame's twin of the hold, so the slide runs out from between its fingers.
+  if (p >= e.release) h.to('slideRackLet', 1);
+  const home = inOut(seg(p, 0.83, 0.995));
+  h.to('gripL', home);
+  // The hand carries on back along the pull, falls away under the gun's heel and comes forward to the grip.
+  const flung = outCubic(seg(p, e.release, e.release + 0.06)) * (1 - home);
+  const fall = inOut(seg(p, e.home - 0.01, 0.88)) * (1 - home);
+  h.nudge.x += -arc * 0.05 - flung * 0.05 * RACK_AIM[0] - fall * 0.015;
+  h.nudge.y += -arc * 0.02 - flung * 0.05 * RACK_AIM[1] - fall * 0.035;
+  h.nudge.z += arc * 0.045 - flung * 0.05 * RACK_AIM[2];
   h.shape(HANDS.cup, hold(p, 0.2, 0.28, e.seat + 0.03, e.seat + 0.09));
-  h.shape(HANDS.relaxed, hold(p, e.seat + 0.05, e.seat + 0.1, e.grab - 0.06, e.grab));
-  h.shape(HANDS.foregrip, hold(p, e.grab - 0.06, e.grab, e.release, e.release + 0.02) * 0.8);
-  h.shape(HANDS.relaxed, hold(p, e.release, e.release + 0.03, 0.88, 0.95));
+  h.shape(REACH, hold(p, e.seat + 0.04, e.seat + 0.1, e.grab - 0.035, e.grab - 0.005));
+  h.shape(PINCH, hold(p, e.grab - 0.035, e.grab - 0.005, e.release, e.release + 0.012));
+  // Thrown open as the slide goes, then loose until the grip takes its own shape back.
+  h.shape(SPRUNG, hold(p, e.release, e.release + 0.012, e.home + 0.01, e.home + 0.06));
+  h.shape(HANDS.relaxed, hold(p, e.home + 0.01, e.home + 0.06, 0.9, 0.97));
+  if (p >= e.grab - 0.035 && p < e.home + 0.03) h.fingerRate = 90;
 }
 
 function reloadSwap(a: Anim, p: number): void {
