@@ -521,6 +521,30 @@ exact clip lookup, every clip a name the game can say, capitals), `burnLines.tes
 playing 6 minutes): on 2026-12-02, 85 lines, all with a clip, 83 played by an audio element (t2 21, t3 25, t4 17, t5 17), none
 failed; 4 personality rows, each in its own voice; 4 asks answered, all by another man in another voice.
 
+## A cornered man's last words (`selfEnd`, 2026-12-04)
+
+A cornered man who puts his pistol to his head (`outpost/flight.ts selfFrame`, `docs/notes/outpost.md` "Cornered") says one line of
+his own personality's as the gun comes clear of the holster (0.45 s in, `SELF_LINE_AT`), in place of the generic `dying` line he
+used to say. Concept `selfEnd`, class `act`, said in every condition but captive, mute and burnt (`condition.ts ACT`). Twelve rows,
+three a personality, appended to `lines.json` (rows 2567 to 2578): priority `critical`, `interruptible: false`, tiers low and
+desperate, the Wiseguy's `joke: false` (said straight). `selfFrame` first `silence`s whatever he was saying, then says it with
+`force: true`: at once, past the kind's gap and his squad's turn, never queued. Nothing of his squad cuts a critical,
+non-interruptible line, and in the voice pool a critical line is never given up for a lower one; a round that hits him still cuts
+him off, as any hit does.
+
+| Personality (voice) | Lines |
+|---|---|
+| Veteran (`t2`, `trooper1`) | "Last round's mine. Not yours." / "I'll handle my own discharge." / "My sidearm. My call." |
+| Stickler (`t3`, `trooper2`) | "Regulations. Never be taken alive." / "Per the manual. One round." / "This is correct procedure." |
+| Rookie (`t4`, `trooper3`) | "Just pull. Just pull the trigger..." / "You won't take me! I'll shoot!" / "Oh God. Oh God, the safety's off." |
+| Wiseguy (`t5`, `trooper4`) | "Keep your bullet. You're welcome." / "Nah. I brought my own gun." / "Tell the Council I resigned. Loudly." |
+
+Clips: `public/audio/chatter/ch.garrison.selfEnd.{vet,stick,rook,wise}.{1,2,3}.{t2,t3,t4,t5}.mp3`, one voice each, made locally with
+Breeze TTS 2 (`tools/voice/chatter-breeze.py --only ch.garrison.selfEnd`, owner's approval 2026-12-04), the same pipeline and
+format as every other chatter clip (-18 LUFS, mono 24 kHz 32 kbit/s), every take read back word for word by the speech-to-text
+check. 1.3 to 2.9 s long, 99 KB for the twelve: every one ends before the shot at 3.7 s (`selfShot.test.ts` checks the sizes).
+The first takes ran 3.3 to 5.4 s, so the directions were made quicker and three texts shorter before they were made again.
+
 ## Not built here
 
 Known limits: blood on a man is judged by

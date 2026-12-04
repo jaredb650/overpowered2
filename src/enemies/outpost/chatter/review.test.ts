@@ -299,7 +299,8 @@ describe('8. jokes are for men who are Fine', () => {
       if (classOf(r.concept) === 'joke') expect(fineOnly(i), r.id).toBe(true);
     });
     const straight = RULES.filter(r => r.personality === 'wiseguy' && r.joke === false).map(r => r.text);
-    expect(straight).toHaveLength(4);
+    // His grief, his bravado act, and his three last words with the pistol at his head (`selfEnd`).
+    expect(straight).toHaveLength(7);
   });
 
   it('"Sorry. Mostly sorry." and "Does the turret take requests?" are not said hurt; the plain answers still are', () => {

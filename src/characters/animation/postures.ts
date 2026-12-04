@@ -11,7 +11,7 @@ import * as THREE from 'three';
 export type PostureName =
   | 'stand' | 'crouch' | 'cover' | 'peek' | 'leanLeft' | 'leanRight' | 'handsUp' | 'kneel' | 'cower' | 'flee' | 'drag' | 'revive' | 'downed'
   | 'hunched' | 'pistol' | 'holster' | 'cuffed' | 'bound' | 'fumble' | 'temple' | 'burning' | 'seared' | 'searedKneel'
-  | 'scorched';
+  | 'scorched' | 'selfShot';
 
 interface Shape {
   /** Hips lowered. */
@@ -93,6 +93,9 @@ const SHAPES: Record<PostureName, Shape> = {
   // Rolled his fire out and lived (enemies/slowBurn.ts): stooped over his burns, knees soft, head down, the arms held in
   // off the raw skin with the hands up and open before his chest, shaking. No gun in them.
   scorched: { ...FLAT, drop: 0.07, shift: 0.01, bend: 0.42, roll: 0.05, head: 0.32, hands: 1, x: -0.06, y: -0.12, z: 0.26, flare: 0.5, pump: 0.05, tremble: 1.6, droop: 1.4 },
+  // A cornered man's end (enemies/outpost/flight.ts `self`): knees soft and shoulders in, the left hand a shaking fist before his
+  // belly. The right hand, the pistol in it and his head are the animator's, from the timeline in selfShot.ts.
+  selfShot: { ...FLAT, drop: 0.04, bend: 0.16, hands: 1, x: -0.02, y: -0.36, z: 0.3, flare: 0.25, tremble: 1.5, leftOnly: 1 },
 };
 
 const KEYS = Object.keys(FLAT) as (keyof Shape)[];
@@ -119,6 +122,8 @@ export class Postures {
   private target: Shape = FLAT;
   private readonly now: Shape = { ...FLAT };
   private clock = 0;
+  /** Seconds since the posture last changed. */
+  private since = 0;
   /** False for anyone just standing, which on the swarm's contract is everyone, so they pay nothing for any of this. */
   private active = false;
 
@@ -155,13 +160,20 @@ export class Postures {
     return this.now.droop;
   }
 
+  /** Seconds into the `selfShot` timeline (selfShot.ts), or -1 in any other posture. */
+  get selfClock(): number {
+    return this.name === 'selfShot' ? this.since : -1;
+  }
+
   set(name: PostureName): void {
+    if (name !== this.name) this.since = 0;
     this.name = name;
     this.target = SHAPES[name];
     this.active = true;
   }
 
   reset(): void {
+    this.since = 0;
     this.name = 'stand';
     this.target = FLAT;
     this.active = false;
@@ -171,6 +183,7 @@ export class Postures {
   step(dt: number): void {
     if (!this.active) return;
     this.clock += dt;
+    this.since += dt;
     const k = 1 - Math.exp(-EASE * dt);
     const { now, target } = this;
     let left = 0;
