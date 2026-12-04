@@ -107,6 +107,8 @@ export interface PanelActions {
   item9(): void;
   /** Spawns an Overtime Captured Frame boss (Warrant Officer Rook) at the crosshair. */
   capturedFrame(): void;
+  /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair. */
+  provostMarshal(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -306,6 +308,7 @@ export class LabPanel {
     this.button(allyRow, 'Item 9', () => this.on.item9());
     const bossRow = el('div', 'lab-row');
     this.button(bossRow, 'Captured Frame', () => this.on.capturedFrame());
+    this.button(bossRow, 'Provost Marshal', () => this.on.provostMarshal());
     this.el.append(driveRow1, driveRow2, allyRow, bossRow);
     const clear = el('div', 'lab-row');
     this.button(clear, 'Mounted gun', () => this.on.emplacement());

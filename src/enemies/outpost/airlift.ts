@@ -74,7 +74,7 @@ const ARM_X = 0.92;
 const ARM_Z = 0.78;
 
 /** The Bureau's lifter. Nose along +Z, left +X, as every airframe here. About 2.9 m across the rotors: it carries a man. */
-const DRONE: AirframeSpec<'winch'> = {
+export const DRONE: AirframeSpec<'winch'> = {
   name: 'bureau-drone',
   build(b) {
     b.box(1.0, 0.24, 0.84, HULL);

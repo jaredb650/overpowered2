@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { GoreRegion } from '../characters/rig';
 import type { CharacterInstance, DamageInfo, EmitterHandle, LoopHandle, PlayerSystem } from '../core/contracts';
-import type { BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
+import type { BossSegmentState, BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { AttackDef, AttackPhase, Behaviour } from './brain';
 import type { EnemyDef } from './data';
 import type { Plate } from './armor';
@@ -305,6 +305,8 @@ export class Enemy implements EnemyInstance {
   damageFilter: ((d: DamageInfo) => boolean) | null = null;
   /** Optional HUD display name overriding ENEMY_NAMES[id] (e.g. 'HADREK QUIST'). */
   displayName?: string;
+  /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal). */
+  bossSegments?: readonly BossSegmentState[];
 
   reset(): void {
     this.position.set(0, 0, 0);
@@ -402,5 +404,6 @@ export class Enemy implements EnemyInstance {
     this.scriptedNpc = false;
     this.damageFilter = null;
     this.displayName = undefined;
+    this.bossSegments = undefined;
   }
 }

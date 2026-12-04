@@ -847,6 +847,18 @@ export interface EnemyInstance {
   displayName?: string;
   /** True for scripted story NPCs that manage their own HUD markers and skip normal AI ticks. */
   scriptedNpc?: boolean;
+  /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal: CAUTION / ARREST / SENTENCE). */
+  bossSegments?: readonly BossSegmentState[];
+}
+
+export interface BossSegmentState {
+  readonly label: string;
+  /** 0..1 remaining fraction inside this segment. */
+  readonly fill: number;
+  /** True for the segment currently taking damage. */
+  readonly active: boolean;
+  /** True once this segment has been broken through. */
+  readonly broken: boolean;
 }
 
 export interface EnemyRayHit {

@@ -40,6 +40,7 @@ import { retireCommander } from './retire';
 import { SkySlots } from './sky';
 import { OvertimeStrikes } from './strikes';
 import { TankDropSystem } from './tankDrop';
+import { ProvostMarshalManager } from './bosses/provostMarshal';
 import { builderOf, isBuilt, item9Roll, TroopLedger } from './troops';
 import { resetAirLiaisons } from './troops/airLiaison';
 import { CapturedFrameController } from './bosses/capturedFrame';
@@ -166,6 +167,8 @@ export class OvertimeLoop {
   readonly machines: OvertimeMachines;
   /** Stage 4A: Captured Frame & Warrant Officer Rook boss controller (rounds 18, 30, 42...). */
   readonly capturedFrames: CapturedFrameController;
+  /** Stage 4B: Boss 2 — The Provost Marshal (rounds 24, 36, 48...). */
+  readonly provost: ProvostMarshalManager;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -192,6 +195,8 @@ export class OvertimeLoop {
     this.paratroopers = new ParatrooperSystem(ctx, o, manager);
     this.marks = marksFor(ACTIVE.map);
     this.strikes = new OvertimeStrikes(ctx, o, manager, this.sky, this.marks);
+    this.provost = new ProvostMarshalManager(ctx, o, manager);
+    this.addHooks(this.provost.hooks());
     if (DEV_TOOLS && typeof window !== 'undefined') {
       (window as unknown as { __otStrikes?: OvertimeStrikes }).__otStrikes = this.strikes;
     }
@@ -227,6 +232,7 @@ export class OvertimeLoop {
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
     this.strikes.reset();
+    this.provost.reset();
     resetAirLiaisons();
     this.tankDrops.reset();
     this.machines.reset();

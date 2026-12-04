@@ -465,6 +465,20 @@
 .bs-lag { background: #fff; }
 .bs-fill { background: var(--blood); }
 .bs-armor { top: auto; height: 0.4rem; background: var(--cold); }
+.bs-segs { display: none; gap: 0.42rem; }
+.bs-seg { flex: 1; display: flex; flex-direction: column; gap: 0.16rem; }
+.bs-seg-label {
+  font: 800 0.78rem/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(238, 244, 247, 0.62);
+  text-shadow: var(--edge);
+}
+.bs-seg.active .bs-seg-label { color: var(--ink); }
+.bs-seg.broken .bs-seg-label { color: var(--dim); text-decoration: line-through; }
+.bs-seg-track { position: relative; height: 1.35rem; overflow: hidden; box-shadow: 0 0 0 0.09rem #000; }
+.bs-seg.active .bs-seg-track { box-shadow: 0 0 0 0.09rem #000, 0 0 0.45rem rgba(255, 80, 56, 0.45); }
+.bs-seg.broken .bs-seg-track { opacity: 0.48; }
 
 /* --- Banners --- */
 
