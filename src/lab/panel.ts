@@ -88,6 +88,8 @@ export interface PanelActions {
   /** Spawns a Linked Pair (two paired troopers sharing one nerve link) at the crosshair. */
   linkedPair(): void;
   vehicle(kind: VehicleKind): void;
+  /** Drops a main battle tank by parachute (Stage 7A) onto the map's tank pad (or crosshair on Test Range). */
+  tankDrop(): void;
   driveable(id: import('../vehicles/drive').DriveVehicleId): void;
   /** Deploys (or redeploys) the autonomous TIAMAT boss ally at the crosshair on any map. */
   tiamat(): void;
@@ -280,6 +282,7 @@ export class LabPanel {
     if (this.vehicles) {
       const vehicles = el('div', 'lab-row');
       for (const kind of VEHICLE_ORDER) this.button(vehicles, kind.toUpperCase(), () => this.on.vehicle(kind));
+      this.button(vehicles, 'TANK DROP', () => this.on.tankDrop(), 'Drops a main battle tank by parachute under three shootable canopies.');
       this.el.appendChild(vehicles);
     }
     const driveRow1 = el('div', 'lab-row');

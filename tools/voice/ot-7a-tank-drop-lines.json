@@ -1,0 +1,138 @@
+{
+  "piece": "tankDrop",
+  "stage": "7A",
+  "concept": "ot.tankDrop",
+  "note": "Staged dialogue for Stage 7A (Tank Drop by Parachute) for the Net Writer (do NOT merge into chatter/lines.json directly). Covers Whitcombe's opening/delivery calls, the Tank Commander & Whitcombe Level 2 car park roof exchange, Council Dispatch (Office Level 2 + Kill House gate + Delivery Refused), canopy-shot callouts, and ground-squad reactions.",
+  "netExchanges": [
+    {
+      "id": "ot.tankDrop.opening.1",
+      "event": "overtime:tankDrop:planeInbound",
+      "turns": [
+        {
+          "speaker": "Theatre Command (Whitcombe)",
+          "voice": "gwhit",
+          "text": "Armour goes in by air. The roads are his. The sky is mine.",
+          "direction": "dry, measured British authority over radio static; unhurried"
+        }
+      ]
+    },
+    {
+      "id": "ot.tankDrop.officeRoof.1",
+      "event": "overtime:tankDrop:landed:park-roof",
+      "turns": [
+        {
+          "speaker": "Tank Commander",
+          "voice": "tank_cmd",
+          "text": "Command, we are on a roof.",
+          "direction": "flat disbelief through tank intercom; muffled diesel rumble underneath"
+        },
+        {
+          "speaker": "Theatre Command (Whitcombe)",
+          "voice": "gwhit",
+          "text": "You are where I put you. You have the first floor and the plaza.",
+          "direction": "completely matter-of-fact, zero patience for complaint"
+        },
+        {
+          "speaker": "Council Dispatch",
+          "voice": "council",
+          "text": "A vehicle has been left on Level 2 without a ticket. The contractor is authorised to remove it.",
+          "direction": "clipped municipal radio dispatch; deadpan bureaucratic calm"
+        }
+      ]
+    },
+    {
+      "id": "ot.tankDrop.killhouseGate.1",
+      "event": "overtime:tankDrop:landed:killhouse",
+      "turns": [
+        {
+          "speaker": "Council Dispatch",
+          "voice": "council",
+          "text": "Deliveries are asked to use the gate.",
+          "direction": "polite, faintly exasperated municipal radio notice"
+        }
+      ]
+    },
+    {
+      "id": "ot.tankDrop.refused.1",
+      "event": "overtime:tankDrop:wrecked",
+      "turns": [
+        {
+          "speaker": "Theatre Command (Whitcombe)",
+          "voice": "gwhit",
+          "text": "Airframe clear. Write off the hull.",
+          "direction": "tight, annoyed, instantly moving on to the next line item"
+        },
+        {
+          "speaker": "Council Dispatch",
+          "voice": "council",
+          "text": "Delivery refused. No parking charge applies.",
+          "direction": "dry bureaucratic sign-off on an open channel"
+        }
+      ]
+    }
+  ],
+  "canopyCallouts": [
+    {
+      "id": "ot.tankDrop.canopy.one",
+      "event": "overtime:canopy:shot:1",
+      "speaker": "Tank Commander",
+      "voice": "tank_cmd",
+      "text": "Lost a main! Coming down hard — brace for the deck!",
+      "direction": "urgent over intercom, rattling metal and wind noise"
+    },
+    {
+      "id": "ot.tankDrop.canopy.two",
+      "event": "overtime:canopy:shot:2",
+      "speaker": "Tank Commander",
+      "voice": "tank_cmd",
+      "text": "Two chutes gone! She's tipping — hold on!",
+      "direction": "strained, shouting over roaring slipstream"
+    },
+    {
+      "id": "ot.tankDrop.canopy.three",
+      "event": "overtime:canopy:shot:3",
+      "speaker": "Tank Commander",
+      "voice": "tank_cmd",
+      "text": "All three! Cutaway's jammed — we're dropping—",
+      "direction": "abruptly cut off by impact blast"
+    }
+  ],
+  "squadReactions": [
+    {
+      "id": "ot.tankDrop.squad.inbound.1",
+      "speaker": "Rifleman",
+      "text": "Hear those props? That's not a squad plane.",
+      "direction": "looking up, uneasy"
+    },
+    {
+      "id": "ot.tankDrop.squad.clear.1",
+      "speaker": "Squad Leader",
+      "text": "Clear the mark! Clear the red mark — it's coming straight down!",
+      "direction": "barked warning, backing away fast"
+    },
+    {
+      "id": "ot.tankDrop.squad.roof.1",
+      "speaker": "Rifleman",
+      "text": "They put a tank on the car park. A whole tank.",
+      "direction": "half-impressed, half-horrified"
+    },
+    {
+      "id": "ot.tankDrop.squad.friendlyCrush.1",
+      "speaker": "Rifleman",
+      "text": "Did it just land on second squad?!",
+      "direction": "shocked yell through dust and ringing ears"
+    },
+    {
+      "id": "ot.tankDrop.squad.cutaway.1",
+      "speaker": "Tank Commander",
+      "text": "Canopies cut! Turret free — engaging!",
+      "direction": "crisp combat readiness over intercom"
+    },
+    {
+      "id": "ot.tankDrop.squad.refused.1",
+      "speaker": "Rifleman",
+      "text": "He shot the chutes! Back up, it's coming in hot!",
+      "direction": "panicked scramble"
+    }
+  ]
+}

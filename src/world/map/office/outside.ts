@@ -296,7 +296,7 @@ function carPark(b: Builder): void {
     }
     for (const [x, z] of [[46, -8], [46, 8], [58, -6], [58, 10]] as const) k.light(x, y + 3, z, 0xd8f0d0, 30, 12);
   }
-  for (const [x, z] of [[44, -14], [44, 16], [66, -14], [66, 16]] as const) {
+  for (const [x, z] of [[44, -14], [41.2, 12], [66, -14], [66, 16]] as const) {
     k.push(x, LV.roof, z, 0);
     g.use('steelDark').cyl(0, 0, 0, 0, 5, 0, 0.1, 0.08, 8);
     g.use('emissiveWhite').box(0, 5.05, 0, 0.3, 0.05, 0.3, FACE.ny | FACE.sides);

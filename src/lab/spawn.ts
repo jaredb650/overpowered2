@@ -1,12 +1,15 @@
 /** Puts test bodies in the world and takes them away. Dev only, so it reaches into the concrete enemy classes. */
 import * as THREE from 'three';
 import type { VehicleKind } from '../campaign/types';
+import { ACTIVE } from '../contracts/select';
 import { CG, type Ctx } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import type { Behaviour } from '../enemies/brain';
 import { ENEMIES } from '../enemies/data';
 import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
+import { marksFor } from '../enemies/outpost/overtime/marks';
+import { TankDropSystem, type TankDropSnapshot } from '../enemies/outpost/overtime/tankDrop';
 import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTrooper';
 import { VEHICLES } from '../enemies/vehicles';
 import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
@@ -69,6 +72,7 @@ const _flat = new THREE.Vector3();
 
 export class LabSpawner {
   private readonly enemies: EnemyManager;
+  private standaloneDrops: TankDropSystem | null = null;
 
   constructor(private readonly ctx: Ctx) {
     this.enemies = ctx.enemies as unknown as EnemyManager;
@@ -304,6 +308,40 @@ export class LabSpawner {
       x: at.x, y: at.y, z: at.z, route: parked ? [] : [{ x: stop.x, z: stop.z, hold: 0 }], tag: null,
       crew: parked ? [] : ['trooper', 'gunner', 'trooper'], crewTag: null, holds: false, holdYaw: NaN, parked,
     });
+  }
+
+  /** Returns the active Overtime TankDropSystem if Overtime is running, or a standalone lab instance. */
+  tankDropSystem(): TankDropSystem | null {
+    if (!this.enemies.vehicles) return null;
+    const waves = this.ctx.waves as unknown as { overtime?: boolean; overtimeLoop?: { tankDrops: TankDropSystem } };
+    if (waves?.overtime && waves.overtimeLoop?.tankDrops) return waves.overtimeLoop.tankDrops;
+    this.standaloneDrops ??= new TankDropSystem(this.ctx, this.enemies, null, marksFor(ACTIVE.map));
+    return this.standaloneDrops;
+  }
+
+  /**
+   * Triggers a Stage 7A Tank Drop by Parachute. On Kill House / The Office, uses `marksFor(map).pads[padIndex ?? 0]`.
+   * On Test Range (no map pads), drops onto the ground under the crosshair facing the player.
+   */
+  tankDrop(padIndex?: number): TankDropSnapshot | null {
+    const sys = this.tankDropSystem();
+    if (!sys) return null;
+    const marks = marksFor(ACTIVE.map);
+    if (marks && marks.pads.length > 0) {
+      const idx = Math.max(0, Math.min(padIndex ?? 0, marks.pads.length - 1));
+      return sys.triggerDrop({ padIndex: idx });
+    }
+    const { player } = this.ctx;
+    this.aimPoint(4.5, _at);
+    const yaw = Math.atan2(_at.x - player.position.x, _at.z - player.position.z);
+    return sys.triggerDrop({
+      pad: { id: 'range-drop', level: 'ground', x: _at.x, y: _at.y, z: _at.z, yaw, label: 'TEST RANGE' },
+    });
+  }
+
+  /** Advances the standalone lab TankDropSystem (only when Overtime isn't already ticking its own). */
+  updateTankDrops(dt: number): void {
+    this.standaloneDrops?.update(dt);
   }
 
   /** Spawns a player-driveable vehicle right under the crosshair facing away from the player. */
