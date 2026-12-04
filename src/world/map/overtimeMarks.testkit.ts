@@ -91,8 +91,11 @@ const groups = (membership: number, filter: number): number => ((membership & 0x
 const LINK_WALK = 0;
 /** The query word for `mask`, as Physics builds it: with `Air` in it the invisible containment is not met. */
 const queryGroups = (mask: number): number => groups(mask & CG.Air ? CG.Air : 0xffff, mask);
-/** Solids start this far above a mark's floor, so the floor itself is never "in the way". A 0.25 m block still reaches it. */
-const LIFT = 0.2;
+/**
+ * Solids start this far above a mark's floor: just clear of the floor itself, so anything standing on it, of any size, is
+ * inside the shape. Every mark's floor is flat to well under this (floorFaults allows 0.15 only for its rays).
+ */
+const LIFT = 0.03;
 
 /** The nav's own arrays, read for the walking-route check (fields are private in TypeScript only). */
 interface NavArrays {
@@ -388,14 +391,14 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
       expect(bad).toEqual([]);
     });
 
-    it('proves the clearance checks: a 0.3 m block in a pad\'s box, a Frame circle, a drop circle, a rope spread, a rotor disc or high in the sky fails', () => {
+    it('proves the clearance checks: a 0.3 m block (0.1 m on the floor) in a pad\'s box, a Frame circle, a drop circle, a rope spread, a rotor disc or high in the sky fails', () => {
       const phys = w.physics as unknown as { world: RAPIER.World; flushQueries(): void };
       const pad = marks.pads[0]!, mech = marks.mechPads[0]!, drop = marks.drop[0]!, hov = marks.hover[0]!;
       const c = Math.cos(pad.yaw), s = Math.sin(pad.yaw);
       // Off any sample grid: odd fractions of a metre and odd angles. `round(m, r, ang, dy)` is r out from a mark at ang, dy up.
       const round = (m: MarkPoint, r: number, ang: number, dy: number): readonly [number, number, number] =>
         [m.x + Math.cos(ang) * r, m.y + dy, m.z + Math.sin(ang) * r];
-      const cases: { name: string; p: readonly [number, number, number]; faults: () => string[] }[] = [
+      const cases: { name: string; p: readonly [number, number, number]; size?: number; faults: () => string[] }[] = [
         { name: 'pad box', p: [pad.x + 1.37 * c + 2.61 * s, pad.y + 0.15, pad.z - 1.37 * s + 2.61 * c], faults: () => checks.padBoxFaults(pad) },
         { name: 'pad sky', p: [pad.x - 2.13 * c - 4.07 * s, pad.y + 12.3, pad.z + 2.13 * s - 4.07 * c], faults: () => checks.skyFaults({ ...pad, kind: 'pad', reach: 0 }) },
         { name: 'Frame circle', p: round(mech, mech.radius - 0.2, 0.41, 0.15), faults: () => checks.skyFaults({ ...mech, kind: 'mech', reach: mech.radius }) },
@@ -403,14 +406,19 @@ export function markSuite(map: OvertimeMarks['map'], load: () => Promise<Overtim
         { name: 'drop circle', p: round(drop, drop.radius * 0.9, 2.2, 0.15), faults: () => checks.skyFaults({ ...drop, kind: 'drop', reach: drop.radius }) },
         { name: 'rope spread', p: round(hov, 1.53, 0.66, 0.15), faults: () => checks.skyFaults({ ...hov, kind: 'hover', reach: ROPE_SPREAD }) },
         { name: 'rotor disc', p: round(hov, ROTOR - 0.4, 1.1, hov.hover - 1), faults: () => checks.skyFaults({ ...hov, kind: 'hover', reach: ROPE_SPREAD }) },
+        // 0.1 m cubes sitting on the floor, between any floor samples.
+        { name: 'pad box, 0.1 m on the floor', p: [pad.x - 2.37 * c + 3.13 * s, pad.y + 0.05, pad.z + 2.37 * s + 3.13 * c], size: 0.05, faults: () => checks.padBoxFaults(pad) },
+        { name: 'Frame circle, 0.1 m on the floor', p: round(mech, mech.radius * 0.63, 2.71, 0.05), size: 0.05, faults: () => checks.skyFaults({ ...mech, kind: 'mech', reach: mech.radius }) },
+        { name: 'drop circle, 0.1 m on the floor', p: round(drop, drop.radius * 0.47, 4.03, 0.05), size: 0.05, faults: () => checks.skyFaults({ ...drop, kind: 'drop', reach: drop.radius }) },
       ];
       const missed: string[] = [];
       for (const k of cases) {
         const [x, y, z] = k.p;
         expect(k.faults(), `${k.name} is clean before the block`).toEqual([]);
-        const block = w.physics.addStaticBox(V(x, y, z), V(0.15, 0.15, 0.15), null, 'concrete');
+        const h = k.size ?? 0.15;
+        const block = w.physics.addStaticBox(V(x, y, z), V(h, h, h), null, 'concrete');
         phys.flushQueries();
-        if (k.faults().length === 0) missed.push(`${k.name}: a 0.3 m block at ${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)} was not seen`);
+        if (k.faults().length === 0) missed.push(`${k.name}: a ${(h * 2).toFixed(1)} m block at ${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)} was not seen`);
         phys.world.removeCollider(block, false);
         phys.flushQueries();
         expect(k.faults(), `${k.name} is clean again`).toEqual([]);
