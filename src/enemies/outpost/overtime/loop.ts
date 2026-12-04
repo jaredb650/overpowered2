@@ -122,6 +122,9 @@ const freshStats = (): OvertimeStats => ({
   item9Rolled: false,
 });
 
+/** Aircraft models waiting to leave the scene before their geometry is freed. More than this and the oldest are let go. */
+const MAX_PENDING_MODELS = 32;
+
 const _v = new THREE.Vector3();
 const _from = new THREE.Vector3();
 const _lz = new THREE.Vector3();
@@ -145,6 +148,13 @@ export class OvertimeLoop {
   private readonly air: Arrival[] = [];
   private readonly bySquad = new WeakMap<OutpostSquad, Arrival>();
   private readonly markUsedAt = new Map<string, number>();
+  /**
+   * Transports and drop planes build their model's geometry fresh each time (Airframe, warthogModel) and never free it, which a
+   * Rooftop run hardly notices and an Overtime run of 10 rounds does (soak: buffers kept growing). The loop frees each one's own
+   * geometry once it has left the scene. Shared pieces (the floodlight cone) are skipped. The real fix belongs in
+   * vehicles/transport.ts and rooftop/paratroopers.ts.
+   */
+  private readonly models: { root: THREE.Object3D; keep: THREE.BufferGeometry | null }[] = [];
   private clock = 0;
   private waited = 0;
   private stuck = 0;
@@ -168,6 +178,7 @@ export class OvertimeLoop {
     this.markUsedAt.clear();
     this.clock = this.waited = this.stuck = 0;
     this.paratroopers.reset();
+    this.freeModels(true);
     this.ledger.reset();
     this.o.gradeRoll = null;
     setSquadCap(0);
@@ -378,6 +389,7 @@ export class OvertimeLoop {
         _from.set(from.x, Math.max(from.y, m.y + m.hover + 8), from.z);
         _lz.set(m.x, m.y, m.z);
         a.heli = this.manager.vehicles.spawnTransport(_from, _lz, m.y + m.hover, a.sq.members, null);
+        this.watchModel(a.heli['frame'].root, (a.heli['floodlight'] as THREE.Mesh).geometry);
         a.mark = m.id;
         this.markUsedAt.set(m.id, now);
         this.air.push(a);
@@ -392,6 +404,9 @@ export class OvertimeLoop {
         const bearing = Math.atan2(-Math.cos(ap.yaw), -Math.sin(ap.yaw));
         const before = o.squads.length;
         this.paratroopers.launchDrop(m, a.sq.members, bearing);
+        const drops = this.paratroopers['drops'];
+        const jet = drops[drops.length - 1]?.jet;
+        if (jet) this.watchModel(jet, null);
         a.mark = m.id;
         this.markUsedAt.set(m.id, now);
         if (o.squads.length > before) this.bind(o.squads[o.squads.length - 1]!, a);
@@ -473,7 +488,27 @@ export class OvertimeLoop {
     if (troop && troopSeats(a.sq.members, sheetOf(troop)?.men ?? 1).includes(seat)) this.ledger.claim(troop, s, s.squad);
   }
 
+  private watchModel(root: THREE.Object3D, keep: THREE.BufferGeometry | null): void {
+    if (this.models.length >= MAX_PENDING_MODELS) this.models.shift();
+    this.models.push({ root, keep });
+  }
+
+  /** Frees the geometry of aircraft models that have left the scene (or all of them, at a reset). */
+  private freeModels(all = false): void {
+    for (let i = this.models.length - 1; i >= 0; i--) {
+      const m = this.models[i]!;
+      if (m.root.parent && !all) continue;
+      m.root.removeFromParent();
+      m.root.traverse(o => {
+        const g = (o as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        if ((o as THREE.Mesh).isMesh && g && g !== m.keep) g.dispose();
+      });
+      this.models.splice(i, 1);
+    }
+  }
+
   private pruneAir(): void {
+    this.freeModels();
     for (let i = this.air.length - 1; i >= 0; i--) {
       const a = this.air[i]!;
       if (a.heli) {
