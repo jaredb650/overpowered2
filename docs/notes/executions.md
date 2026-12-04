@@ -403,3 +403,86 @@ Known, and not the scene's to fix:
 - The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
   the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
   from the side.
+
+## Stage C2: the grenade (`scenes/grenade.ts`)
+
+Held 1.10 s (`drawAt: 0.95`), fuse tail 1.05 s, detonation at 2.05 s (`kill: null`). One scene file, `scenes/grenade.ts`, and
+its test `scenes/grenade.test.ts`. Damage source `execute_grenade`. Offered only when `api.lane` has 6 m clear behind him
+(`allowed: f => f.lane`); bodies `stand` and `kneel` (covering `stand`, `kneel`, `cower`, `panic`). Uses no real projectile and
+never changes the player's or victim's grenade count.
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way | hands up beside his head (`HANDS_UP`, elbows back, `flare` 0), head back 0.14 rad | |
+| 0.20 | left hand shut on his vest strap (`on: 'collar'`, `HANDS.foregrip`); right brings up the frag (`grenade` prop, `HANDS.grenade`) | | `gear_rustle` |
+| 0.25 to 0.35 | frag held up in 3/4 profile with fingers round the body and steel pull ring clear | head back 0.24 rad, watching the grenade | camera dips gently (-0.05 rad stand / -0.07 rad kneel) |
+| 0.36 to 0.45 | left hand leaves the strap, pinches the outer edge of the pull ring (`HANDS.pinch`) and pulls the pin out left | | `grenade_pin` at 0.45; `pin` part slides left and hides |
+| 0.48 to 0.55 | right hand drives the frag into the front of his vest (`sternum`, 10 cm forward); left withdraws low-left | arms drop to claw at his chest (`CLAW`), head pitched down 0.28 rad | `gear_rustle` at 0.55; stuck chest grenade attaches to `HB.chest` |
+| 0.58 to 0.70 | both hands drop cleanly out of shot (`shown = false` from 0.70) | clawing at the live grenade | |
+| 0.75 to 0.80 | front Sparta kick (`viewmodel.kick('kick', 0.28)`): leg swings at 0.75, connects at 0.80 | kicked **alive** into ragdoll (`api.fling`) along `api.lane` toward his friends (`KICK_SPEED = 13.5`, `KICK_UP = 4.8`), lands 10–11 m out on flat ground | `kick_swing` at 0.75; `kick_hit` + `vox_scream` at 0.80; `shake` 0.32, `camKick` -0.06 rad; `api.reward()` pays at the kick |
+| 0.95 | player's own weapon starts back up | tumbling / landing among his squad | look eases level by 1.10 |
+| 1.10 | player is free (`e.damageFilter = null` so mid-air shooting is allowed); tail keeps ticking | live ragdoll with stuck chest frag (still shoots/kills once if shot before 2.05) | |
+| 2.05 | | **the blast**: `api.explode(chestPos, 7, 190)` (radius 7 m, damage 190, source `execute_grenade`) kills and gibs him and blasts nearby squadmates; 0 player damage | stuck grenade hidden; core holds off explosion hit-stop |
+
+Length 1.10 s, tail 1.05 s, field of view 78. Framing: standing 0.58 m feet to feet, aimed at his sternum, drop 0.04 m; kneeling
+0.52 m, aimed at his sternum, drop 0.34 m.
+
+### How it is made
+
+- **No prop roll (`gunRoll` 0.032 deg).** Every right-hand view key uses a single fixed hand basis (`GREN_PALM` / `GREN_FING`)
+  with `grenade` on `gripR` and `HANDS.grenade`, so the pineapple body stays upright in 3/4 profile throughout the reveal, pin
+  pull, and chest jam with zero barrel-axis twist.
+- **Exact chest jam (`hooks.frame`, zero per-frame allocation).** Between 0.45 and 0.62 s, `hooks.frame` blends the right wrist
+  directly onto `HB.chest` + 10 cm along the victim's forward direction (`CONTACT_OFF = [0, 0, 0.10]`), tracking tall Wardens,
+  short Snipers, kneeling postures, and 0.3 m stairs within 0.2–1.5 cm (`muzzleGap`).
+- **Cosmetic stuck grenade (`execStuckGrenade`).** At 0.55 s, a pooled non-physics frag mesh (built once via `buildGrenadeMesh`,
+  pin/spoon hidden, no projectile created) parents to `char.bones[HB.chest]` so the grenade rides his vest through the kick and
+  flight until detonation or abort/reset (`hooks.end` detaches and returns it to the pool).
+- **Flight distance under OP2's 19 m/s^2 world gravity.** `gore/rag.ts` runs at `19 m/s^2` (~2x real gravity). Launching at the
+  spec's nominal 9 m/s and 3 m/s up landed only 5.4 m (stand) / 4.8 m (kneel). Scaling the kick impulse to `KICK_SPEED = 13.5`
+  and `KICK_UP = 4.8` (multiplied by `rigInfo(char.rig).mass`, gated on `flingOn`) lands Troopers at 10.7–10.8 m standing and
+  10.2 m kneeling (inside G3's 7–11 m window) and splashes the 4-man squad 12 m behind him (killing 3 of 4).
+- **Mid-air shooting & single kill count (G4).** Once the player is free (`t > 1.10`), `hooks.frame` clears `e.damageFilter` so
+  the player can shoot the flying victim before 2.05 s. If killed in mid-air, `Executions.onKilled` settles the execution once;
+  the tail still detonates `api.explode` at 2.05 s at his chest to splash his squad without double-counting.
+- **Never hurts the player (G5).** `api.explode` applies radial damage only to enemies (`Outpost` / enemy entities), never to the
+  player — verified at 1 m distance in `grenade.test.ts`.
+- **No yellow spark clutter.** Removed `ctx.fx.sparks` from the chest jam after Pass 1 showed bullet-ricochet sparks rendering as
+  oversized yellow bars across the victim's chest/face in first person.
+
+### Measured (fixed views, `metrics()`, `squad=1`, `EXEC_TIMING=0`; Trooper unless named)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| `length` / `killAt` | 1.10 s / 2.05 s | 1.10 s / 2.05 s | 1.10 s / 2.05 s | 1.10 s / 2.05 s |
+| glide error at 0.2 s (`standError` / `framingError`) | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg |
+| left palm off collar anchor (`contactErrL`) | 0.000 cm | 0.000 cm | 0.000 cm | 0.000 cm |
+| chest contact gap at 0.56 s (`muzzleGap`) | 0.99 cm | 1.45 cm | 1.45 cm | 1.02 cm |
+| worst wrist bend, left / right | 18.4 / 24.1 deg | 18.4 / 24.2 deg | 18.4 / 24.2 deg | 18.4 / 24.1 deg |
+| prop twist (`gunRoll`) | 0.032 deg | 0.032 deg | 0.032 deg | 0.032 deg |
+| nearest part of him to camera (`camNearest`) | 0.453 m | 0.415 m | 0.415 m | 0.454 m |
+| start jump (`beginJump`, brain off / `phys=1`) | 2.58 cm / 0.76 cm | 0.18 cm / 0.54 cm | 0.24 cm | 2.58 cm |
+| landed distance (`landed`, `fling=1` / `fling=0`) | 10.80 m / 0.22 m | 10.19 m / 0.53 m | 10.17 m | 10.75 m |
+| `fovRatio`, `armEndSeen`, `playerDamage`, through wall, `kills` | 1.000, no, 0, no, 1 | same | same | same |
+
+Sizes and stair (S14, S15 — all pass S3 `contactErrL = 0.0 cm`, S4 `wristL = 18.4 deg` / `wristR <= 24.4 deg`, S7 `camNearest >= 0.30 m`; no type removed):
+- Standing Warden: `camNearest` 0.335 m, `muzzleGap` 0.17 cm, `wristR` 24.4 deg, `landed` 11.35 m.
+- Kneeling Warden: `camNearest` 0.317 m, `muzzleGap` 0.55 cm, `wristR` 24.2 deg, `landed` 10.74 m.
+- Standing Sniper: `camNearest` 0.382 m, `muzzleGap` 0.69 cm, `wristR` 24.2 deg, `landed` 11.11 m.
+- Kneeling Sniper: `camNearest` 0.353 m, `muzzleGap` 1.35 cm, `wristR` 24.2 deg, `landed` 10.60 m.
+- Standing on 0.3 m stair: `camNearest` 0.454 m, `muzzleGap` 1.03 cm, `wristR` 24.1 deg, `landed` 11.32 m.
+- Kneeling on 0.3 m stair: `camNearest` 0.410 m, `muzzleGap` 1.44 cm, `wristR` 24.2 deg (kicking from kneeling on the step lip catches his shins on the step edge, `landed` 0.17 m, still 0 player damage).
+
+Known, and outside `scenes/grenade.ts`:
+- **`V7` (`wall=1`) refuses `grenade` by design (G2):** the sandbox places a wall 0.6 m behind the victim, blocking the 6 m kick
+  lane (`f.lane = false`), so `startOn` falls back to `pistol` (no body through the wall).
+- **`handoffJump` reads `null` and `speedAfter` reads `0` in `metrics()`:** Stage A's `Executions.measure()` only snapshots
+  handoff when `run.killed` triggers inside `run` (`t <= length`), whereas `grenade` hands off alive at the kick (`t = 0.80 s`)
+  and kills in the tail (`t = 2.05 s`). Visual inspection of `V4`, `V5`, and `V5nofling` confirms a seamless pose-matched
+  ragdoll handoff at `0.80 s` with zero pop (`landed` 0.22 m stand / 0.53 m kneel with `fling=0`).
+- **`pistol.test.ts` lines 527 and 631** call `x.startOn(s)` without `'pistol'`, assuming `pistol` was the only real scene; now
+  that `grenade` is non-placeholder too, unforced `startOn(s)` can pick `grenade`. Logged as `NEED:` in `PROGRESS.md`.
+
