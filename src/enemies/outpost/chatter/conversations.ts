@@ -43,10 +43,20 @@ import { Arrivals } from './arrivals';
 export const SHOUT_RANGE = 20;
 /** Seconds between funny conversations across the map. */
 export const FUNNY_GAP = 25;
-/** Conversation lines a minute, across the map. */
-export const PER_MINUTE = 12;
+/**
+ * Conversation lines a minute, across the map. 12 until 2026-12-03: in a real Endless Humans fight the rescues and their
+ * one-line griefs used it up and "Where is he?" was refused for it 11 to 19 times in six and a half minutes
+ * (tools/scripts/chatter-talk.mjs).
+ */
+export const PER_MINUTE = 20;
+/** Chance a "Contact!" with a squadmate in earshot who cannot see him brings "Where?" and the answer. */
+export const SPOTTED = 0.7;
 /** How long a step waits for its speaker's turn before it is skipped (a busy fight keeps squads talking). */
 const STEP_WAIT = 4;
+/** Why a step's line was not said that waiting will not change: it is left out at once rather than hold its squad's turn. */
+const HOPELESS: ReadonlySet<string> = new Set(['noRow', 'condition', 'sameText', 'mute', 'dead', 'burnt', 'deaf']);
+/** Seconds ahead a conversation's next line holds its squad's turn (`holdFloor`). */
+const FLOOR_AHEAD = 3;
 /** Conversations at once, and steps in one. */
 const MAX_CONVOS = 6;
 const MAX_STEPS = 8;
@@ -119,6 +129,8 @@ export const STEP_REACH: Readonly<Partial<Record<CommsKind, { conds: readonly Sp
   reloadAgain: { conds: ABLE, channels: ['shout'] },
   reloadAgainReply: { conds: HANDS, channels: ['shout'] },
   revengeAnswer: { conds: ABLE, channels: ['shout'] },
+  // The rescue's cover, when the wounded man cannot answer (2026-12-03).
+  covering: { conds: HANDS, channels: ['shout'] },
   resume: { conds: FINE, channels: ['shout'] },
   // Stage 3: noticing (chatter/notice.ts). The questions and remarks are only for a man who is Fine.
   notice: { conds: ABLE, channels: ['shout'] },
@@ -632,7 +644,24 @@ export class Conversations {
     this.witness.update(o, now);
     this.quiet.update(o, now);
     this.arrivals.update(o, now);
-    for (const c of this.pool) if (c.live && now >= c.nextAt) this.advance(c, now);
+    for (const c of this.pool) {
+      if (!c.live) continue;
+      if (now >= c.nextAt) this.advance(c, now);
+      this.holdFloor(c, now);
+    }
+  }
+
+  /**
+   * A conversation's next line is coming: its squad's ordinary calls wait for it (`Comms.holdFloor`), so a new one-off bark never
+   * takes the turn the answer was due. Not for a light one (a joke, small talk), a line waiting on something to happen, nor a
+   * briefing's report waiting for the air.
+   */
+  private holdFloor(c: Convo, now: number): void {
+    // A joke or small talk never holds up the work of the fight: a tactical call goes first, and ends small talk.
+    if (!c.live || !c.squad || c.at >= c.count || (c.funny && WEIGHT[c.id] <= 1) || c.quiet) return;
+    const step = c.steps[c.at]!;
+    if (step.waitFor || step.turn || c.nextAt - now > FLOOR_AHEAD) return;
+    this.comms.holdFloor(c.squad, Math.max(c.nextAt, now) + 0.6);
   }
 
   /** Says the conversation's next step, or ends it. */
@@ -725,9 +754,10 @@ export class Conversations {
         if (aim) this.o?.focus?.(null);
       }
       if (until < 0) {
-        // His squad's turn is taken, or the line is on its cooldown: wait a little, then leave it out.
+        // His squad's turn is taken, or the radio's: wait a little, then leave it out. Waiting will not bring a row off its
+        // cooldown in time, nor change what his body lets him say: that is left out at once.
         if (c.waitFrom < 0) c.waitFrom = now;
-        if (now - c.waitFrom < (step.patience || STEP_WAIT)) {
+        if (!HOPELESS.has(this.comms.refusal) && now - c.waitFrom < (step.patience || STEP_WAIT)) {
           c.nextAt = now + 0.3;
           return;
         }
@@ -894,6 +924,9 @@ export class Conversations {
       case 'flushing':
       case 'cutoff':
         return this.pushback(s, until);
+      case 'contact':
+        this.spotted(s, until);
+        return false;
       case 'noise': {
         // "Heard something" from a squad that has never seen him: "Probably nothing." -> "Check the east side."
         const o = this.o;
@@ -903,6 +936,40 @@ export class Conversations {
       default:
         return false;
     }
+  }
+
+  /**
+   * "Contact!" -> a squadmate in earshot who cannot see him: "Where?" -> the man who saw him, from the asker's view: "Your 2
+   * o'clock!". The call and its answer, shouted, between two men of one squad.
+   */
+  private spotted(s: Soldier, until: number): void {
+    if (Math.random() > SPOTTED || !this.can(s, 'hereHeIs')) return;
+    let asker: Soldier | null = null;
+    let best = Infinity;
+    for (const m of s.squad.members) {
+      if (m === s || !m.fighting || m.sees || !this.can(m, 'whereIsHe')) continue;
+      const d = Math.sqrt(m.e.position.distanceToSquared(s.e.position));
+      if (d > SHOUT_RANGE) continue;
+      const p = personalityOf(m.voice);
+      const score = d - (p === 'rookie' ? 8 : p === 'stickler' ? 4 : 0);
+      if (score < best) {
+        best = score;
+        asker = m;
+      }
+    }
+    if (!asker) return;
+    const c = this.open('where', asker, s, 'shout');
+    if (!c) return;
+    const now = this.w.now;
+    this.whereAt.set(s.squad, now);
+    c.target = (s.e as { quarry?: PlayerSystem | null }).quarry ?? null;
+    c.aimed = true;
+    c.slots.squad = s.squad.name;
+    c.slots.to = s.squad.name;
+    c.nextAt = until + 0.2;
+    c.step('a', 'whereIsHe');
+    // The spotter answers; hit or down by then, a squadmate in earshot answers for him (read from the asker's view all the same).
+    c.step('b', 'hereHeIs', { viewA: true, recast: true, flags: cv => this.bearing(cv) });
   }
 
   /** The leader's order, and the man who does not like it. */
@@ -965,6 +1032,11 @@ export class Conversations {
         c.step('a', 'rescue', { about: 'b' });
         c.step('b', null, { about: 'a', pick: cv => (this.bait(cv.b) ? 'rescueBait' : 'rescueReply') });
         if (escort) c.step('c', 'escortGo', { about: 'b' });
+        else {
+          // "Going for him. Cover me." -> a squadmate covers him: always when the wounded man could not answer, else now and then.
+          c.c = this.mate(rescuer, 'covering', SHOUT_RANGE, CAST.flat, patient);
+          if (c.c) c.step('c', null, { pick: cv => (cv.said < 2 || Math.random() < 0.4 ? 'covering' : null) });
+        }
         break;
       case 'drag':
         c.step('a', 'dragStart', { about: 'b' });

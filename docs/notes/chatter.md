@@ -69,14 +69,16 @@ a pause, and a branch (`pick`) evaluated when the step comes due. Pool: 6 conver
   back and asks where he is, the Veteran or Wiseguy answers a reload, a Veteran radioman gives the habit hint). A man who cannot
   say his step is replaced (`recast`) or the step is left out; if the starter cannot, the conversation ends.
 - **Gaps**: the line's airtime, then 0.2 to 0.6 s, plus a step's own pause (the sound-off's 1.6 s silence before a dead name).
-  A step whose speaker's squad is talking waits up to 4 s, then is left out.
+  A step whose speaker's squad is talking waits up to 4 s, then is left out; one that waiting cannot help (no row off its
+  cooldown, his condition, the same sentence) is left out at once. While its next line is due, a conversation holds its squad's
+  turn (see "Talking to each other" below).
 - **Cuts**: a URGENT or critical line by anyone in the squad ends it (`heardLine`); a funny one picks up again 8 % of the time with
   `resume` ("Anyway. Where was I?"). Rescues, deaths by frag and the like are not cut: they are the urgent business.
 - **Limits**: one per squad (a weightier one, `WEIGHT`, pushes a lighter one off: rescue and frag deaths 3, own goal, where,
   lost, sound-off and later grief 2, the funny ones 1, the at-the-feet joke 0); `FUNNY_GAP` 25 s map-wide between light funny ones;
-  `PER_MINUTE` = 12 conversation lines a minute map-wide; shouted only within `SHOUT_RANGE` 20 m (a rescue carries 45 m),
+  `PER_MINUTE` = 20 conversation lines a minute map-wide (12 until 2026-12-03); shouted only within `SHOUT_RANGE` 20 m (a rescue carries 45 m),
   beyond it the radio; a conversation keeps its channel (`ChatterFacts.channel` picks only rows on that channel).
-- **Fixed chains kept**: `CHAIN` and `NET_CHAIN` still answer "Frag out!" and the contact report. `Comms.say` asks
+- **Fixed chains kept** (widened on 2026-12-03, below): `CHAIN` and `NET_CHAIN` still answer "Frag out!" and the contact report. `Comms.say` asks
   `talk.said(kind, s, until)` after each line; it returns true only for the third "Reloading!" in a minute, when "Again?"
   takes the place of "Covering!".
 
@@ -520,6 +522,137 @@ exact clip lookup, every clip a name the game can say, capitals), `burnLines.tes
 `hitGrunts.test.ts` (four tilts). Browser proof `tools/scripts/chatter-voices4.mjs` (Endless Humans on the Kill House, a bot
 playing 6 minutes): on 2026-12-02, 85 lines, all with a clip, 83 played by an audio element (t2 21, t3 25, t4 17, t5 17), none
 failed; 4 personality rows, each in its own voice; 4 asks answered, all by another man in another voice.
+
+## Talking to each other (2026-12-03)
+
+The owner, after squad chatter 2 went live: "I'm hearing new voices, but I'm not hearing more interaction. They don't feel like
+they're communicating with each other." Nobody had measured what a player hears in a real fight, so a probe does now.
+
+**The probe** (`tools/scripts/chatter-talk.mjs`, through `tools/shot.mjs`). Endless Humans: a bot that plays like a player (walks at
+the nearest squad to 10-18 m, strafes, dashes, jumps, shoots whoever it sees, throws a grenade every ~25 s, kicks at its feet, swaps
+guns every 40 s; it cannot be hurt). The Outpost: `TALK_MODE=beat` plays the mission's fights one after another (`softskins` to
+`stack`, `runner.start`, a section left after 12 s empty or 100 s), with the same bot (`TALK_MODE=mission` logs over
+`mission-play.mjs`, which got through the opening only). It wraps `Comms.say` and the HUD's voices and logs every line: time, man,
+voice and personality, row and concept, the system that said it (old bark, fixed answer, conversation, notice, witness, quiet,
+arrival), the call it answers and how many seconds after that call ended, metres from the player, shouted or radio, whether the
+HUD played it and its level. Every conversation opened, refused, finished, cut or dropped is logged with its reason through
+`Comms.trace` (null in play; `Comms.refusal` says why a `say` said nothing). It counts an exchange when two lines of one
+conversation, or a call and its answer, were both heard, by two men in two voices; and a second of "fighting" when a squad of two
+or more steady men (not broken, not lying silent) is within 40 m of the player.
+
+**What was wrong** (before, Endless Humans 3 runs of 6.5 min; The Outpost 4 runs of 7 min):
+- Old one-off barks were two thirds of what plays (66-73 %); only 15-18 % of heard lines (Outpost 7-23 %) were part of an exchange:
+  about 1.5 exchanges a minute (Outpost 0.6-2.3).
+- The fixed answers covered six calls (frag, flash, rocket, merge, reload, gun down) and fired 0 to 11 times a run. The calls a
+  fight is made of had no answer at all: man down (9-15 a run), I'm hit (10-19), panic (8-16), the leader's orders, medic.
+- The conversations were mostly the rescue, and the player kills the wounded man, so most ended after one line
+  (`pushedOff:patientDied`, `cannotSay`). `PER_MINUTE` 12 refused "Where is he?" 11-19 times a run.
+- Not the problem: distance and delay. An answer that came was 0.1-0.6 s after its call, from a man 10-26 m from the player.
+
+**What changed:**
+- **Answers** (`comms.ts CHAIN`, now `{ kind, chance, lead?, prefer?, personal? }`): frag, flash, rocket, merge -> ack; reload
+  -> covering (as before); a dry gun 90 %, pinning 60 %, plate gone 50 % -> covering; the leader's moving -> stackOn ("On your
+  back.") 60 %; rushing, breach, cutoff, regroup 70 %, flushing, fallback 60 %, taking command 80 % -> obey ("Copy.", "Wilco.");
+  opening -> ack 60 %; gun down -> hold; medic 60 %, gut and artery 50 %, I'm hit 35 %, panic 50 %, fear 35 % -> hold ("Stay down!
+  Just stay down!"), from the leader if he is near; man down 70 % -> deathSeenReply ("Eyes up. Eyes on the fight.", the Veteran
+  first, his own row where he has one). Every answer is an existing pool, voiced in all four voices.
+- **Who answers**: within `ANSWER_RANGE` 28 m of the caller (it was any distance): the leader for a steadying answer, else his buddy,
+  else the nearest, a preferred personality 8 m nearer; nobody of his squad near, a man of another squad beside him.
+- **The answer gets the turn** (`Comms.holdFloor`): while a call's answer (2.5 s, `ANSWER_WAIT`) or a conversation's next line (up to
+  `FLOOR_AHEAD` 3 s ahead, plus 0.6 s) is due, the squad's other ordinary lines wait behind it (queued, said after it if still fresh,
+  `STALE` 4 s); a critical or urgent line still cuts in. A joke or small talk never holds it, so a tactical call still ends small
+  talk. An answer keeps to its call's pace rather than its kind's map-wide gap (one squad's "Covering!" no longer silences
+  another's); its rows' cooldowns still hold. When the answer comes due and the man chosen has gone, cannot say it, or has spoken since
+  it was queued (his own grunt, his own grenade), another man beside the caller who has not spoken since answers; with nobody,
+  it is left out (two men throwing do not "copy" each other).
+- **"Contact!" -> "Where?" -> "Your 2 o'clock!"** (`Conversations.spotted`, `SPOTTED` 70 %): a squadmate within 20 m who cannot see
+  him asks; the spotter (or a squadmate in earshot, if he is down by then) answers from the asker's view.
+- **The rescue**: with no escort, a squadmate covers the rescuer ("Going for him. Cover me." -> "Covering."): always when the
+  wounded man could not answer (mute, gone), else 40 %.
+- **Command's fix** is acknowledged ("Copy, moving.", `obey`) by the radioman or leader nearest the player within 55 m, never in
+  Command's own voice (t2).
+- `PER_MINUTE` 12 -> 20. A conversation step that waiting cannot help (no row off cooldown, his condition) is left out at once
+  instead of holding the turn 4 s.
+
+**Before and after** (the same probe and seeds):
+
+| per run: range (mean) | Endless Humans before | after | The Outpost before | after |
+|---|---|---|---|---|
+| heard lines in a two-voice exchange, % | 16-21 (18) | 20-34 (25) | 7-23 (14) | 16-31 (25) |
+| exchanges a minute | 1.4-2.9 (2.1) | 2-3.5 (2.6) | 0.6-2.3 (1.3) | 1.6-3.3 (2.7) |
+| exchanges a minute of fighting | 3.9-7 (5) | 4.4-6 (5.4) | 2.2-6.3 (3.9) | 3.9-9.6 (7.4) |
+| longest fighting stretch with no exchange, s | 32-47 (41) | 24-40 (34) | 29-43 (36) | 19-49 (30) |
+| heard lines that are old one-off barks, % | 70-73 (72) | 53-61 (58) | 63-68 (66) | 53-64 (59) |
+| lines heard a minute | 19.1-27.9 (23.4) | 19.6-24.5 (22.6) | 17.2-21.8 (19.1) | 20.2-25.3 (21.9) |
+| fixed answers said a run | 2-9 (4) | 4-12 (7) | 2-11 (5) | 8-20 (15) |
+| an answer starts after its call ends, median s | 0.31-0.49 (0.4) | 0.23-0.45 (0.33) | 0.11-0.41 (0.23) | 0.11-0.27 (0.17) |
+
+Endless Humans: 3 runs each of 6.5 min, waves 1 to 5; The Outpost: 4 runs each of 7 min (one after-run 5.6 min). "Fighting" is a
+second with a squad of two or more steady men (not broken, not lying silent) within 40 m of the player. Fights are not repeatable,
+so runs of the same code differ by a lot: three earlier batches of nearly the final code gave 21-37 % in exchanges in Endless
+Humans (the first "before" batch 13-17 %). The lines a minute did not go up: an answer takes the place of a one-off bark.
+
+One minute of Endless Humans as a player hears it, after (`<-` an answer, seconds after its call ended):
+
+```
+5:31.8  t5 wiseguy  #55        16.6 m   [stage1] He knocked my helmet clean off.
+5:31.9  t5 wiseguy  #55        16.7 m   [bark] Took one. I am fine.
+5:32.0  t2 veteran  #56        6.7 m    [convo rescueGo] Lucky, stay down! I'm on my way!
+5:34.8  t3 stickler #57        14.8 m   [bark] Casualty: Buck. Mark him.
+5:37.3  t2 veteran  #59        9.4 m    [chain] Don't look at him. Look at the door.  <- answers 0.08s after
+5:38.0  t3 stickler #60        14.3 m   [bark] Tick is down. I was right next to him.
+5:39.3  t3 stickler #60        13 m     [bark] Fuck this, fuck this!
+5:40.3  t3 stickler #60        12.6 m   [bark] Don't leave me!
+5:40.7  t3 stickler #63        10.3 m   [bark] Buck. Copy. Moving on. Moving on.
+5:43.7  t5 wiseguy  #65        20.2 m   [bark] Rounds are hitting him. He does not care.
+5:45.1  t3 stickler #60        37.4 m   [bark] Got wounded, need help!
+5:45.1  t3 stickler #60        37.4 m   [bark] I can't move! I can't move!
+5:45.1  t3 stickler #63        20.9 m   [convo rescueGo] Kid! Hold on, I'm coming!  <- answers -2.52s after
+5:47.1  t2 veteran  #51        15.3 m   [convo rescueGo] Hang on! Coming to you!
+5:47.2  t3 stickler #52        radio    [convo where] Alpha to anyone. Need his position.
+5:47.8  t3 stickler #60        59.9 m   [convo rescueGo] Keep your head down coming in.  <- answers 0.23s after
+5:48.6  t4 rookie   #53        17.4 m   [bark] That was Lucky. That was my man.
+5:49.4  t2 veteran  #51        17.3 m   [convo patientDied] Lucky? ...Lucky. Okay. Okay.
+5:49.6  t3 stickler #63        53.3 m   [convo rescueTreat] Pressure here. Keep your hand there.
+5:51.6  t4 rookie   #53        radio    [convo where] Bearing south-east from you, Alpha.  <- answers 1.4s after
+5:54.1  t3 stickler #63        49.8 m   [convo rescueUp] You're patched. Up you get.
+5:55.5  t2 veteran  #51        radio    [bark] We lost Bravo.
+5:57.0  t3 stickler #60        50.2 m   [convo rescueUp] Thanks. Thanks for coming.  <- answers 0.41s after
+5:57.3  t4 rookie   #53        radio    [convo lost] All callsigns, Bravo. Where did he go?
+5:59.3  t5 wiseguy  #68        39.1 m   [bark] Armour held. Try harder.
+6:00.6  t4 rookie   #67        26.7 m   [bark] Shield up. Stack on me.
+6:00.9  t2 veteran  #51        radio    [convo lost] Negative. Quiet on our side.  <- answers 0.46s after
+6:02.4  t3 stickler #60        46.8 m   [bark] I'm not dying here!
+6:04.1  t3 stickler #52        radio    [convo lost] Watch your backs. He comes round.  <- answers 0.57s after
+6:06.1  t4 rookie   #67        8.2 m    [bark] Pushing!
+6:07.6  t2 veteran  #69        19 m     [stage1] Okay. Okay, I'm back.
+6:09.6  t5 wiseguy  #65        20.5 m   [bark] Shield's gone. Break up.
+6:10.0  t4 rookie   #67        17.5 m   [bark] That's one down. Hold together.
+6:12.1  t3 stickler #63        25 m     [bark] Command, the subject is still standing.
+6:12.8  t2 veteran  #69        19.1 m   [chain] Later. Grieve later. Now fire.  <- answers 0.11s after
+```
+
+What still keeps answers away (the seven after-runs together): nobody steady within 28 m (a panicking, hit or wounded man whose
+squad is broken or dead: only a man who is Fine or hurt may give an order; 63 answers), a man who has spoken since and nobody
+else free (12), the Commander's radio silence (it mutes "Copy", "Covering" and "Hold" as it mutes the calls; 13); conversations
+pushed off by a weightier one (55, mostly the wounded man killed before his rescue is said: `pushedOff:patientDied`) or whose
+speaker cannot say his line (`cannotSay`, 53). The armour sections of The Outpost have few infantry and its ambushes lie silent on
+purpose.
+
+**Exchanges that would need new lines** (proposals; nothing generated): a squadmate's check after "I'm hit!" or "Plate held!"
+that is not about a helmet ("You good?" -> "Still in it."; the helmet check's rows name the helmet); two scared men answering each
+other in a rout ("Run!" -> "Wait for me!"), since a broken man may give no order; a steadying word a man who is not leading can
+say to a panicking one ("Easy. Breathe. Stay with me."); "Contact!" answered by a man who sees him too ("Got him." / "Eyes on.");
+a dying man's words answered by the man beside him ("I've got you. I'm here."); a radioman acknowledging Command's fix on the net
+with his callsign ("Alpha copies. Moving."; the `copy` rows' "Good copy, {squad}" has no clip for "Command").
+
+Tests: `chatter/talk.test.ts` (every answer an existing pool; reload covered right after another squad's cover; man down answered by
+another man in another voice; panic told to hold by the leader; a squadmate's call waits behind the answer; a critical call still
+cuts in; a joke never holds the turn; an answer whose man spoke since is dropped; another free man answers when the one chosen
+cannot; nobody beyond `ANSWER_RANGE`, a man of another
+squad beside him does; contact -> where -> the answer from the asker's view; Command's fix acknowledged in another voice), and
+`conversations.test.ts` (the rescue's cover, always when the wounded man cannot answer). `review.test.ts`, `quiet.test.ts` and
+`chatter.test.ts` pass unchanged.
 
 ## Not built here
 

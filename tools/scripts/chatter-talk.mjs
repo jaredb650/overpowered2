@@ -4,7 +4,9 @@
 // 10 to 18 m off, strafes, dashes and jumps now and then, shoots whoever it can see, throws a grenade at a man in view every
 // ~25 s, kicks a man at its feet, and swaps between its first two guns every 40 s. Stuck for 5 s, it steps to the nearest of a
 // few known open spots beside the squad. It cannot be hurt and never runs dry (a player would; the men's talk is the same).
-// The Outpost (TALK_MODE=mission): mission-play.mjs plays the campaign mission and this logs over it.
+// The Outpost (TALK_MODE=mission): mission-play.mjs plays the campaign mission and this logs over it (it got through the opening
+// sections only on 2026-12-03). TALK_MODE=beat: the same fight bot from a mission section (`&beat=<id>` on the URL), with no
+// stepping to open spots.
 //
 //   node tools/shot.mjs --port <yours> --url "/?map=killhouse&autostart=1" --script tools/scripts/chatter-talk.mjs \
 //     --wait 500 --timeout 700 --w 1280 --h 720 --out tools/out/chatter-talk/before-s1.png
@@ -42,8 +44,24 @@ export async function before(page) {
   await page.addInitScript(`Math.random = (${mulberry32})(${seed});`);
 }
 
+/** Which earlier line (index below `end`) a fixed answer of `kind` said at `t` by squad `squad` answers, or -1. */
+export function link(lines, end, t, kind, squad, CHAIN, NET_CHAIN) {
+  let best = -1, bestScore = Infinity;
+  for (let i = end - 1; i >= 0; i--) {
+    const l = lines[i];
+    if (l.t < t - 8) break;
+    const a = CHAIN[l.kind];
+    const brings = (typeof a === 'object' && a ? a.kind : a) === kind || NET_CHAIN[l.kind] === kind || (l.kind === 'fix' && kind === 'obey');
+    if (!brings) continue;
+    const score = Math.abs(t - (l.t + l.air + 0.1)) + (l.squad === squad || l.squad === 'Command' ? 0 : 3);
+    if (score < bestScore) { bestScore = score; best = i; }
+  }
+  return best;
+}
+
 /** In the page: the ear. Wraps Comms.say and the HUD's voices, listens to every line and every trace. */
-async function installEar() {
+async function installEar(linkSrc) {
+  const link = new Function(`return (${linkSrc})`)();
   const { ctx } = window.__op2;
   const o = ctx.enemies.outpost;
   const { RULES } = await import('/src/enemies/outpost/chatter/lines.ts');
@@ -53,9 +71,29 @@ async function installEar() {
   const { CHAIN, NET_CHAIN } = await import('/src/enemies/outpost/comms.ts');
   const { shoutFalloff, EARSHOT } = await import('/src/ui/hud/voices.ts');
   const comms = o.comms;
-  const ear = { lines: [], events: [], t0: ctx.time.elapsed, stop: false };
+  const ear = { lines: [], events: [], engaged: [], t0: ctx.time.elapsed, stop: false };
   window.__ear = ear;
   const now = () => +(ctx.time.elapsed - ear.t0).toFixed(2);
+  // Once a second: is a squad of two or more steady men (not broken, not fleeing, not lying silent) within 40 m of the player?
+  // A normal fight.
+  let sampleAt = 0;
+  const sample = () => {
+    if (ear.stop) return;
+    requestAnimationFrame(sample);
+    const t = now();
+    if (t < sampleAt) return;
+    sampleAt = Math.floor(t) + 1;
+    const by = new Map();
+    for (const s of o.soldiers) {
+      // Men keeping silent (an ambush lying in wait, stealth guards) are not a fight that talks.
+      if (!s.fighting || !s.e.alive || s.silent || s.state === 'broken' || s.state === 'panicked' || s.e.position.distanceTo(ctx.player.position) > 40) continue;
+      by.set(s.squad, (by.get(s.squad) ?? 0) + 1);
+    }
+    let engaged = false;
+    for (const n of by.values()) if (n >= 2) engaged = true;
+    if (engaged) ear.engaged.push(Math.floor(t));
+  };
+  requestAnimationFrame(sample);
   // What the next say() is for: a conversation's step, or a fixed answer coming off the queue.
   let next = null;
   const stack = [];
@@ -117,15 +155,9 @@ async function installEar() {
     if (QUIET.has(kind)) return 'quiet';
     return 'bark';
   };
-  // The call a fixed answer answers: the latest line of a kind that brings it, in the last 8 s.
-  const answers = (kind) => {
-    for (let i = ear.lines.length - 1; i >= 0; i--) {
-      const l = ear.lines[i];
-      if (l.t < now() - 8) break;
-      if (CHAIN[l.kind] === kind || NET_CHAIN[l.kind] === kind) return i;
-    }
-    return -1;
-  };
+  // The call a fixed answer answers: of the calls in the last 8 s that bring it, the one whose end (plus the 0.1 s the answer
+  // waits) is nearest the answer's start, his own squad first.
+  const answers = (kind, squad) => link(ear.lines, ear.lines.length, now(), kind, squad, CHAIN, NET_CHAIN);
   const eye = ctx.player.eye;
   ctx.events.on('comms:line', l => {
     const r = l.row >= 0 ? RULES[l.row] : null;
@@ -144,22 +176,22 @@ async function installEar() {
       level: !ok ? 0 : radio ? 0.85 : dist === null ? 0 : dist > EARSHOT ? 0 : +shoutFalloff(dist).toFixed(2),
       air: +airtime(l.text).toFixed(2),
     };
-    if (sys === 'chain') rec.replyTo = answers(l.kind);
+    if (sys === 'chain') rec.replyTo = answers(l.kind, l.squad);
     ear.lines.push(rec);
     if (frame) frame.line = ear.lines.length - 1;
   });
   return true;
 }
 
-/** In the page: the bot. */
-function startBot() {
+/** In the page: the bot. `spots`: the Kill House's open spots to step to when stuck (Endless Humans only). */
+function startBot(spots0) {
   const { ctx } = window.__op2;
   const p = ctx.player;
   p.modifiers.invulnerable = true;
   p.maxHealth = p.health = 1e6;
   ctx.weapons.modifiers.bottomlessMag = true;
   const at = (x, y, z) => p.position.clone().set(x, y, z);
-  const spots = [at(-6.6, 0.1, 2.6), at(14.5, 4.6, 14.5), at(19, 0.1, 8), at(-20, 0.1, 31), at(-17, 0.1, 17), at(-23, 0.1, -17.6), at(8, 0.1, -19), at(11.7, 0.1, -11.7)];
+  const spots = spots0 ? [at(-6.6, 0.1, 2.6), at(14.5, 4.6, 14.5), at(19, 0.1, 8), at(-20, 0.1, 31), at(-17, 0.1, 17), at(-23, 0.1, -17.6), at(8, 0.1, -19), at(11.7, 0.1, -11.7)] : [];
   const eye = p.eye.clone(), dir = p.eye.clone();
   const clear = target => {
     eye.copy(p.eye);
@@ -234,7 +266,7 @@ async function collect(page) {
     const ear = window.__ear;
     const o = window.__op2.ctx.enemies.outpost;
     return {
-      lines: ear.lines, events: ear.events, wave: window.__op2.ctx.waves?.wave ?? 0, bot: window.__bot ?? null,
+      lines: ear.lines, events: ear.events, engaged: ear.engaged, wave: window.__op2.ctx.waves?.wave ?? 0, bot: window.__bot ?? null,
       convo: { ...o.comms.talk.stats }, comms: { ...o.comms.stats },
     };
   });
@@ -304,6 +336,18 @@ export function analyse(data) {
   const replies = lines.filter(l => l.reply && l.played);
   const median = a => { if (!a.length) return null; const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
   const opened = events.filter(e => e.what === 'open');
+  // The engaged seconds (a squad of 2+ steady men within 40 m): exchanges in them, and the most engaged seconds in a row of
+  // exchanges (engaged time between two exchanges, not counting the quiet in between).
+  const engaged = data.engaged ?? [];
+  const exT = exchanges.map(x => x.t).sort((a, b) => a - b);
+  let run = 0, worst = 0, k = 0, worstEnd = 0;
+  for (const sec of engaged) {
+    while (k < exT.length && exT[k] < sec) { run = 0; k++; }
+    run++;
+    if (run > worst) { worst = run; worstEnd = sec; }
+  }
+  const engagedSet = new Set(engaged);
+  const exEngaged = exchanges.filter(x => engagedSet.has(Math.floor(x.t)) || engagedSet.has(Math.floor(x.t) - 1)).length;
   const minutes = (span - firstT) / 60;
   const summary = {
     seconds: +(span - firstT).toFixed(0), wave: data.wave, bot: data.bot,
@@ -312,6 +356,8 @@ export function analyse(data) {
     exchanges: exchanges.length, exchangesPerMinute: +(exchanges.length / minutes).toFixed(2),
     nearExchanges: exchanges.filter(x => x.near).length,
     longestNoExchange: gaps(exchanges), longestNoNearExchange: gaps(exchanges.filter(x => x.near)),
+    engagedSeconds: engaged.length, exchangesPerEngagedMinute: +(exEngaged / Math.max(1 / 60, engaged.length / 60)).toFixed(2),
+    longestEngagedNoExchange: { seconds: worst, endingAt: worstEnd },
     exchangesByWhat: count(exchanges, x => x.what),
     heardBySystem: count(heard, l => l.sys), saidBySystem: count(lines, l => l.sys),
     heardRadio: heard.filter(l => l.radio).length, heardShout: heard.filter(l => !l.radio).length,
@@ -357,12 +403,28 @@ export default async function talk(page, h) {
     if (!ok) await h.sleep(300);
   }
   if (!ok) return { booted: false };
-  await page.evaluate(installEar);
-  if (MODE !== 'mission') await page.evaluate(startBot);
+  await page.evaluate(installEar, link.toString());
+  if (MODE !== 'mission') await page.evaluate(startBot, MODE === 'endless');
   const until = Date.now() + seconds * 1000;
   let mission = null;
+  // Beat mode: the mission's fights one after another. A section is left when nobody has been alive for 12 s or after 100 s.
+  const beats = (process.env.TALK_BEATS ?? 'softskins,heavy,turn,breach,barracks,mess,armoury,stack').split(',');
+  let beatAt = Date.now(), emptyFor = 0, bi = 0;
+  const visited = MODE === 'beat' ? [await page.evaluate(() => window.__op2.campaign?.runner?.describe?.()?.beat ?? null)] : [];
   while (Date.now() < until) {
     await h.sleep(2000);
+    if (MODE === 'beat') {
+      const men = await page.evaluate(() => window.__op2.ctx.enemies.alive.filter(e => !e.dying).length).catch(() => 0);
+      emptyFor = men > 0 ? 0 : emptyFor + 2;
+      if ((emptyFor >= 12 || Date.now() - beatAt > 100000) && bi < beats.length) {
+        const next = beats[bi++];
+        if (next === visited[0]) continue;
+        await page.evaluate(b => window.__op2.campaign.runner.start(b), next).catch(() => {});
+        visited.push(next);
+        beatAt = Date.now();
+        emptyFor = 0;
+      }
+    }
     if (MODE !== 'mission') await page.evaluate(() => { const g = window.__op2?.game; if (g?.state === 'paused' || g?.state === 'shop') g.setState('playing'); }).catch(() => {});
     if (playing && !mission) {
       const done = await Promise.race([playing, h.sleep(10).then(() => null)]);
@@ -373,6 +435,7 @@ export default async function talk(page, h) {
   await page.evaluate(() => { if (window.__bot) window.__bot.stop = true; }).catch(() => {});
   const { summary, exchanges } = analyse(data);
   if (mission) summary.mission = mission.ok ? 'played to its end' : mission.error.slice(0, 300);
+  if (visited.length) summary.beats = visited;
   // The minute shown: from the first minute mark after 1:00 with the most heard lines.
   let best = 60, bestN = -1;
   for (let f = 60; f + 60 <= summary.seconds + 1; f += 10) {
@@ -380,7 +443,7 @@ export default async function talk(page, h) {
     if (n > bestN) { bestN = n; best = f; }
   }
   const text = transcript(data.lines, best);
-  writeFileSync(join(h.outDir, `talk-${tag}.json`), JSON.stringify({ summary, exchanges, lines: data.lines, events: data.events }, null, 1));
+  writeFileSync(join(h.outDir, `talk-${tag}.json`), JSON.stringify({ summary, exchanges, lines: data.lines, events: data.events, engaged: data.engaged }, null, 1));
   writeFileSync(join(h.outDir, `talk-${tag}.txt`), `${JSON.stringify(summary, null, 1)}\n\nOne minute from ${best} s:\n${text}\n`);
   return summary;
 }
