@@ -151,6 +151,8 @@ interface Run {
   gaveHealth: number;
   gaveArmour: number;
   sinceKill: number;
+  /** Ragdoll handoff (kill or live knockdown) already captured for handoffJump/speedAfter metrics. */
+  handedOff: boolean;
   /** He was a prisoner when it started (the counts are the damage model's, through `Outpost.onKilled`). */
   wasPrisoner: boolean;
   /** This scene's own hook context: a tail's hooks never reach a newer scene's man. */
@@ -607,7 +609,7 @@ export class Executions {
       vYaw: Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane,
-      viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1,
+      viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
     };
     run.api = new Api(this, run);
@@ -615,6 +617,7 @@ export class Executions {
     this.last = run;
     // The metrics of this scene.
     Object.assign(this.metrics, blankMetrics(), { id: scene.id, body, length: scene.length, killAt: scene.killAt });
+    this.afterLeft = 0;
     for (const r of this.roll) r.on = false;
 
     // The player: parked (untouchable), the gun down, both arms to the scene.
@@ -1106,6 +1109,9 @@ export class Executions {
     m.frames++;
     // Every watched bone: it is redrawn from here anyway (the scene's own matrices).
     char.root.updateMatrixWorld(true);
+    const down = ctx.gore.downed?.(char);
+    const liveRagdoll = run.e.downed || (down != null && !down.led);
+    const handedOffNow = !run.handedOff && ((run.killed && run.sinceKill === 0) || liveRagdoll);
     if (this.lastBonesOk && this.lastBonesChar === char) {
       const jump = this.boneJump(char);
       if (m.frames === 1) {
@@ -1113,7 +1119,7 @@ export class Executions {
         m.beginJumpBone = this.jumpBone;
         m.wasPhysical = this.startPhysical;
       }
-      if (run.killed && run.sinceKill === 0) {
+      if (handedOffNow) {
         m.handoffJump = jump * 100;
         this.afterLeft = AFTER_FRAMES;
       } else if (this.afterLeft > 0) {
@@ -1122,6 +1128,7 @@ export class Executions {
         this.afterLeft--;
       }
     }
+    if (handedOffNow) run.handedOff = true;
     if (run.killed) run.sinceKill++;
     this.trackBones(char);
     // The camera and him.

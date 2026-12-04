@@ -65,7 +65,9 @@ export type CommsKind =
   // Talking to each other 2 (2026-12-04): the answers a fight is made of (comms.ts CHAIN).
   | 'checkIn' | 'checkInReply' | 'pressure' | 'pressureReply' | 'steady' | 'steadyReply' | 'waitUp' | 'keepUp' | 'getBack' | 'refuseBack'
   | 'eyesOn' | 'dyingReply' | 'dyingLast' | 'fixAck' | 'backUp' | 'spareMag' | 'magThanks' | 'lostReply' | 'playerHitReply'
-  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck';
+  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck'
+  // Executions stage D (chatter/lines.ts, executions/voice.ts).
+  | 'execVictim' | 'execWitness';
 
 export interface CommsLine {
   kind: CommsKind;
