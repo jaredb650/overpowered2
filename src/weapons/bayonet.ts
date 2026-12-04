@@ -64,7 +64,22 @@ const PIN_NOW = 0.45;
 const PIN_AFTER = 0.26;
 /** Metres off the wall the pin's anchor sits: the chest against the wall, the blade through it. */
 const PIN_OFF = 0.14;
+/**
+ * Seconds the body may be driven on to a wall found within `carry.pinWall` as the carry ends, before it is pinned wherever it
+ * got to: the blade carries him the last metre to the wall instead of nailing him to it from a metre off.
+ */
+const PIN_DRIVE = 0.3;
+/** How near the wall (metres, chest to wall) the drive brings him before the pin takes him. */
+const PIN_DRIVEN = 0.2;
 const MAX_LIST = 48;
+/**
+ * Metres from the muzzle (the rig's own muzzle, as the world sees it: `host.muzzle`) to the bayonet's point along the rifle: the
+ * blade's point is 0.393 m past the muzzle socket in models/furrow.ts (`bayonetPart`: point at z -1.175, socket at -0.782; the
+ * long barrel moves both by the same 0.16, so the distance holds). The charge's blow waits for this point to reach him.
+ */
+const POINT_PAST_MUZZLE = 0.393;
+/** The charge lands its blow once the point is this close to the struck man's middle along the charge (metres): in his chest. */
+const POINT_IN = 0.1;
 /**
  * A guest's guess of a kill is near-certain when what it knows of his health is under this share of the blow: then it says RUN
  * THROUGH at once, as alone. A closer guess rides on quietly and says it only when the host's kill arrives.
@@ -144,6 +159,12 @@ export class Bayonet {
   private hit = false;
   private stoppedDead = false;
   private recoverLeft = 0;
+  /**
+   * The man the charge's blade has found (inside its reach) while the point has not yet reached him: the blow waits for the
+   * point, so it lands where the picture shows the blade in his chest and not a metre short of it (join, piece 4).
+   */
+  private meet: EnemyInstance | null = null;
+  private readonly point = new THREE.Vector3();
   private liveLeft = 0;
 
   // The carry.
@@ -163,6 +184,10 @@ export class Bayonet {
   private readonly want = new THREE.Vector3();
   private readonly pinHit: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private readonly pinAnchor = new THREE.Vector3();
+  /** Driving the body on to the wall ahead (`PIN_DRIVE`): seconds left of it, or 0, and the wall's point and face. */
+  private pinDriveLeft = 0;
+  private readonly pinWallAt = new THREE.Vector3();
+  private readonly pinWallN = new THREE.Vector3();
   /** Reused for every world ray (`raycastInto`): nothing is made per call. */
   private readonly ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
@@ -502,6 +527,7 @@ export class Bayonet {
     this.t = 0;
     this.lungeLeft = L.seconds;
     this.hit = false;
+    this.meet = null;
     this.stoppedDead = false;
     const last = this.last;
     last.from.copy(p.position);
@@ -541,16 +567,16 @@ export class Bayonet {
     if (!this.hit) this.lungeScan();
     if (this.phase !== 'lunge') return;
     if (this.lungeLeft <= 0) {
-      this.endLunge('time');
+      this.endInto('time');
       return;
     }
     // A wall right ahead ends it, the blade into the wall if nothing was struck.
     if (c.physics.raycastInto(c.player.eye, this.dir, WALL_AHEAD, CG.World, this.ray)) {
-      if (!this.hit) this.wallHit(WALL_AHEAD + 0.3, BAYONET.lunge.damage);
-      this.endLunge('wall');
+      if (!this.hit && !this.meet) this.wallHit(WALL_AHEAD + 0.3, BAYONET.lunge.damage);
+      this.endInto('wall');
       return;
     }
-    if (!this.drive()) this.endLunge('arrived');
+    if (!this.drive()) this.endInto('arrived');
   }
 
   /**
@@ -592,11 +618,30 @@ export class Bayonet {
   }
 
   /** The first body the blade meets while the charge is live: 600, through plates and a carried shield. One a charge. */
-  private lungeScan(): void {
+  /**
+   * The charge's blade this frame. The first man it finds inside its reach is met, but the blow lands only once the bayonet's
+   * point is in him (`POINT_IN` of his middle along the charge), or `now` (the charge is ending into him, or the lockout's live
+   * window, where the player is no longer driving the point on).
+   */
+  private lungeScan(now = false): void {
     const c = this.ctx;
     const L = BAYONET.lunge;
-    const e = this.nearestOnBlade(this.dir, this.reach(L.reach), L.cone, L.width);
+    let e = this.nearestOnBlade(this.dir, this.reach(L.reach), L.cone, L.width);
+    const met = this.meet;
+    if (met) {
+      if (!met.alive) this.meet = null;
+      // The first body met keeps the blade: its own point of contact is its middle if the sweep found another or none.
+      else if (e !== met) {
+        e = met;
+        this.best.copy(met.center);
+      }
+    }
     if (!e) return;
+    if (!now && !this.pointIn(e)) {
+      this.meet = e;
+      return;
+    }
+    this.meet = null;
     this.hit = true;
     const dmg = L.damage * this.meleeMult();
     const res = this.blow(e, this.best, dmg, L.force, true);
@@ -650,6 +695,25 @@ export class Bayonet {
     this.ctx.hud.callout?.('RUN THROUGH');
   }
 
+  /**
+   * The charge ends (its time, its stop, a wall). Into a wall, a man the blade has met takes the blow now. Otherwise the point
+   * may still be short of him (the lunge's pose holds it 1.2 to 1.4 m ahead of the eye, and the locked stop is 1.2 m from his
+   * front): the blow then waits through the live window after the lunge, as the player runs on into him, and lands at its end
+   * at the latest (`updateRecover`).
+   */
+  private endInto(why: 'time' | 'arrived' | 'wall'): void {
+    if (why === 'wall' && this.meet && !this.hit) this.lungeScan(true);
+    if (this.phase === 'lunge') this.endLunge(why);
+  }
+
+  /** The bayonet's point (the rig's muzzle and the blade past it, along the charge) at or past `e`'s middle less `POINT_IN`. */
+  private pointIn(e: EnemyInstance): boolean {
+    const d = this.air ? this.dir : this.flatDir;
+    this.point.copy(this.host.muzzle()).addScaledVector(d, POINT_PAST_MUZZLE);
+    const along = (e.center.x - this.point.x) * d.x + (this.air ? (e.center.y - this.point.y) * d.y : 0) + (e.center.z - this.point.z) * d.z;
+    return along <= POINT_IN;
+  }
+
   private endLunge(why: 'time' | 'arrived' | 'stopped' | 'wall' | 'dash' | 'jump'): void {
     const p = this.ctx.player;
     const L = BAYONET.lunge;
@@ -673,6 +737,8 @@ export class Bayonet {
     this.t = 0;
     this.recoverLeft = this.hit ? L.hitRecover : L.missRecover;
     this.liveLeft = this.hit ? 0 : L.liveAfter;
+    // A man met and not yet struck is the lockout's to strike, at a hit's lockout.
+    if (this.meet && !this.hit) this.recoverLeft = L.hitRecover;
   }
 
   /** The lockout after a charge: F and the trigger do nothing. The blade is still live for `liveAfter` of it. */
@@ -680,7 +746,8 @@ export class Bayonet {
     if (this.liveLeft > 0) {
       this.liveLeft -= dt;
       if (!this.hit) {
-        this.lungeScan();
+        // A man already met waits for the point until the window's last frame; any other in reach is struck at once.
+        this.lungeScan(!this.meet || this.liveLeft <= 0);
         // A blow in the lockout shortens it to a hit's; it never touches the player's speed (`stopDead` is the lunge's only).
         if (this.hit) this.recoverLeft = Math.min(this.recoverLeft, BAYONET.lunge.hitRecover);
       }
@@ -713,6 +780,7 @@ export class Bayonet {
   }
 
   private dropCarry(): void {
+    this.pinDriveLeft = 0;
     this.carryEnemy = null;
     this.carryChar = null;
     this.carryBody = null;
@@ -744,7 +812,8 @@ export class Bayonet {
       if (this.carryWait <= 0) this.loseCarry();
       return;
     }
-    this.want.copy(this.host.muzzle()).addScaledVector(this.carryDir, BAYONET.carry.ahead);
+    if (this.pinDriveLeft > 0) this.want.copy(this.pinWallAt).addScaledVector(this.pinWallN, PIN_OFF);
+    else this.want.copy(this.host.muzzle()).addScaledVector(this.carryDir, BAYONET.carry.ahead);
     const at = gore.carry?.(this.carryChar, this.pull, CARRY_SHARE, CARRY_FLOAT) ?? null;
     if (!at) {
       if (this.carried) this.loseCarry();
@@ -760,10 +829,28 @@ export class Bayonet {
     this.last.carriedFor += dt;
     this.carryLeft -= dt;
     const r = this.ray;
-    if (c.physics.raycastInto(this.carryAt, this.carryDir, BAYONET.carry.pinWall, CG.World, r)
-      && ((r.distance <= PIN_NOW && this.last.carriedFor >= PIN_AFTER) || this.carryLeft <= 0)) {
-      this.pin(r.point, r.normal);
+    if (this.pinDriveLeft > 0) {
+      // On the way to the wall: pinned once against it, or when the drive runs out.
+      this.pinDriveLeft -= dt;
+      const left = c.physics.raycastInto(this.carryAt, this.carryDir, BAYONET.carry.pinWall, CG.World, r) ? r.distance : 0;
+      if (left <= PIN_DRIVEN || this.pinDriveLeft <= 0) {
+        this.pinDriveLeft = 0;
+        this.pin(this.pinWallAt, this.pinWallN);
+      }
       return;
+    }
+    if (c.physics.raycastInto(this.carryAt, this.carryDir, BAYONET.carry.pinWall, CG.World, r)) {
+      if (r.distance <= PIN_NOW && this.last.carriedFor >= PIN_AFTER) {
+        this.pin(r.point, r.normal);
+        return;
+      }
+      if (this.carryLeft <= 0) {
+        // A wall within reach but not yet against him: the blade drives him on to it.
+        this.pinWallAt.copy(r.point);
+        this.pinWallN.copy(r.normal);
+        this.pinDriveLeft = PIN_DRIVE;
+        return;
+      }
     }
     if (this.carryLeft <= 0) this.throwOff();
   }

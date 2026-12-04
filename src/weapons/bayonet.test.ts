@@ -253,7 +253,7 @@ describe('the stab', () => {
 
   it('kills a 100 health man, and lands 0.06 s after the release', () => {
     setup();
-    const man = manAt(1.2);
+    const man = manAt(0.6);
     hold(0.1);
     // The release frame ran; the blade lands impactAt later.
     r.run(BAYONET.stab.impactAt - 2 * DT, FPS);
@@ -336,7 +336,7 @@ describe('the charge', () => {
 
   it('the blow is 600, through a plate, and stops the lunge dead on a survivor', () => {
     setup();
-    const man = manAt(1.2, 100000);
+    const man = manAt(0.6, 100000);
     man.armor = 50;
     hold(BAYONET.armAt);
     r.run(0.1, FPS);
@@ -349,9 +349,38 @@ describe('the charge', () => {
     expect(Math.hypot(r.player.velocity.x, r.player.velocity.z)).toBe(0);
   });
 
+  it('the blow waits for the point: a man met at the edge of the reach is struck when the blade is in his chest', () => {
+    setup();
+    // The real rig's muzzle is about 1.2 m ahead of the eye (the range probe: the point 1.57 m ahead at rest); the stub's is 0.6.
+    const vm = r.ctx.viewmodel as unknown as { muzzle: (out: THREE.Vector3) => THREE.Vector3 };
+    const stub = vm.muzzle;
+    vm.muzzle = out => out.copy(r.player.eye).addScaledVector(r.player.forward, 1.18);
+    try {
+      // His middle 4.4 m off: inside the 2.3 m reach once the charge is under way, but the point reaches him later.
+      const man = manAt(4, 100000);
+      hold(BAYONET.armAt, true);
+      let n = 0;
+      let metFrom = -1;
+      while (man.hits.length === 0 && n++ < 40) {
+        runMoving(DT);
+        const surface = -(man.center.z - r.player.eye.z) - R;
+        if (metFrom < 0 && surface <= BAYONET.lunge.reach) metFrom = surface;
+      }
+      expect(man.hits).toHaveLength(1);
+      // Met inside the reach first, then struck with the point (eye + 1.18 + 0.393) at his middle less 0.1 m, give or take a
+      // frame of the charge.
+      expect(metFrom).toBeGreaterThan(1);
+      const point = r.player.eye.z - 1.18 - 0.393;
+      expect(point - man.center.z).toBeLessThanOrEqual(0.1 + 28 * DT + 1e-6);
+      expect(point - man.center.z).toBeGreaterThanOrEqual(-0.1);
+    } finally {
+      vm.muzzle = stub;
+    }
+  });
+
   it('a man-sized kill rides on: the lunge goes on, he is run through', () => {
     setup();
-    const man = manAt(1.2, 100);
+    const man = manAt(0.6, 100);
     hold(BAYONET.armAt);
     expect(man.alive).toBe(false);
     expect(bay().state).toBe('lunge');
@@ -362,7 +391,7 @@ describe('the charge', () => {
   it('a Brute or a boss takes the 600 and is not carried: the charge stops dead on him', () => {
     for (const kind of ['brute', 'boss'] as const) {
       setup();
-      const man = manAt(1.2, 100);
+      const man = manAt(0.6, 100);
       if (kind === 'brute') (man as unknown as { def: { radius: number } }).def = { radius: 0.72 };
       else man.isBoss = true;
       hold(BAYONET.armAt);
@@ -419,7 +448,7 @@ describe('the charge', () => {
   it('a miss locks F and the trigger for 0.30 s, a hit for 0.20 s', () => {
     for (const [hit, want] of [[false, BAYONET.lunge.missRecover], [true, BAYONET.lunge.hitRecover]] as const) {
       setup();
-      if (hit) manAt(1.2, 100000);
+      if (hit) manAt(0.6, 100000);
       hold(BAYONET.armAt);
       let n = 0;
       while (bay().state === 'lunge' && n++ < 100) r.run(DT, FPS);
@@ -469,7 +498,7 @@ describe('a stab is not a shot', () => {
   it('the run report counts no shot and no hit for a stab or a charge, and does for a round', () => {
     setup();
     const report = new RunReport(r.ctx);
-    manAt(1.2, 100000);
+    manAt(0.6, 100000);
     hold(0.05);
     r.run(0.5, FPS);
     hold(BAYONET.armAt);
@@ -529,7 +558,7 @@ describe('the code check\'s cases (pass 3)', () => {
   it('a weapon switch or a seat lets go of a body on the blade, or of the wait for one', () => {
     setup();
     r.weapons.give('smg');
-    manAt(1.2, 100);
+    manAt(0.6, 100);
     hold(BAYONET.armAt);
     expect(bay().last.carry).toBe('waiting');
     expect(bay().ownsHands).toBe(true);
@@ -538,7 +567,7 @@ describe('the code check\'s cases (pass 3)', () => {
     expect(bay().last.carry).toBe('lost');
 
     setup();
-    manAt(1.2, 100);
+    manAt(0.6, 100);
     hold(BAYONET.armAt);
     (r.player as unknown as { parked: boolean }).parked = true;
     r.run(DT, FPS);
@@ -557,7 +586,7 @@ describe('the code check\'s cases (pass 3)', () => {
         setup();
         ctx.hud.callout = callout;
         callout.mockClear();
-        const man = manAt(1.2, health);
+        const man = manAt(0.6, health);
         // On a guest the blow is a claim: the host's word on his death comes later (here: never).
         ctx.coop = { world: { notMine: () => false }, hosting: false };
         r.enemies.applyDamage = (_e, d) => ({ dealt: d.amount, killed: false, killSoon: soon, headshot: false, severed: [], blocked: false });
@@ -580,7 +609,7 @@ describe('the code check\'s cases (pass 3)', () => {
 
   it('a body waited for is never taken from an enemy reused for a new man', () => {
     setup();
-    const man = manAt(1.2, 100);
+    const man = manAt(0.6, 100);
     hold(BAYONET.armAt);
     expect(bay().last.carry).toBe('waiting');
     // The pool hands the same enemy object to a new man: a new number, alive again.
@@ -600,7 +629,7 @@ describe('the code check\'s cases (pass 3)', () => {
     // Gore holds the corpse (the test kit's gore holds nothing): the carry reads where its chest is.
     r.ctx.gore = new Proxy(gore, { get: (t, k) => (k === 'carry' ? () => held : Reflect.get(t, k)) });
     try {
-      const man = manAt(1.2, 100);
+      const man = manAt(0.6, 100);
       hold(BAYONET.armAt);
       r.run(DT, FPS);
       expect(bay().last.carry).toBe('carried');
@@ -648,7 +677,7 @@ describe('the code check\'s cases (pass 3)', () => {
     while (bay().lunging && n++ < 100) r.run(DT, FPS);
     expect(bay().state).toBe('recover');
     // A man steps onto the point inside the live-after window, as the player dashes.
-    manAt(1.2, 100000);
+    manAt(0.6, 100000);
     r.player.velocity.set(0, 0, -26);
     r.run(DT, FPS);
     expect(bay().last.hit).toBe(true);

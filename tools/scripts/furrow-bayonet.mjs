@@ -26,7 +26,8 @@ const LONG = process.env.FB_LONG === '1';
 
 /** Where each scene stands: the player's feet, facing -Z (yaw 0), and the man's distance ahead (centre). */
 const SCENES = {
-  stab: { at: [0, 0, 14], man: 1.4, id: 'trooper' },
+  // Where the stab's point reaches with the crosshair on his chest (the real rifle's point is 1.6 to 1.7 m ahead of the eye).
+  stab: { at: [0, 0, 14], man: 1.6, id: 'trooper' },
   charge: { at: [0, 0, 18], man: 12.4, id: 'trooper' },
   // The range's wall run lies along X at z = 0 from x = -14 to -6: the man stands with his back 1 m off its face.
   pin: { at: [-10, 0, 13.6], man: null, id: 'trooper' },
@@ -74,6 +75,15 @@ export async function setup(page, h) {
     }
     ctx.weapons.switchTo('furrow');
     window.__fb = { man, manAt, wallZ, samples: [], radius: man?.def?.radius ?? 0.4, health: man?.health ?? 0 };
+    // The crosshair on his chest, as a player aims a blade: kept there through the run-up (`aimAtMan`).
+    window.__fbAim = () => {
+      const m = window.__fb.man;
+      if (!m || !m.alive) return;
+      const d = m.center.clone().sub(p.eye);
+      p.yaw = Math.atan2(-d.x, -d.z);
+      p.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+    };
+    window.__fbAim();
     // Every frame, right after the arsenal's: what the bayonet, the player and the body are doing.
     const w = ctx.weapons;
     if (!w.__fbWrapped) {
@@ -107,8 +117,59 @@ export async function setup(page, h) {
         }
         fb.samples.push({
           t: ctx.time.playerElapsed, state: b.state, pos: p.position.toArray(), vel: p.velocity.toArray(), muzzle: muzzle.toArray(),
-          carry: b.last.carry, carryAt: b.carryAt.toArray(), left: +b.lungeLeft.toFixed(4), lockAt: b.lockAt.toArray(), dt: ctx.time.playerDt, alive: m ? m.alive : null, health: m ? m.health : null, chest, hips,
+          hit: b.last.hit, meet: !!b.meet, lp: b.point.toArray(), carry: b.last.carry, carryAt: b.carryAt.toArray(), left: +b.lungeLeft.toFixed(4), lockAt: b.lockAt.toArray(), dt: ctx.time.playerDt, alive: m ? m.alive : null, health: m ? m.health : null, chest, hips,
         });
+      };
+    }
+    // After the viewmodel has posed the rifle this frame: where the bayonet's point is in the world, how the rifle is turned (no
+    // roll, no twist), and how near the struck man's body comes to the eye (it must never pass through the camera).
+    const vm = ctx.viewmodel;
+    if (!vm.__fbWrapped) {
+      const vmUpdate = vm.update.bind(vm);
+      vm.__fbWrapped = true;
+      const tip = new V(), bone = new V();
+      vm.update = (...args) => {
+        vmUpdate(...args);
+        const fb = window.__fb;
+        const x = fb?.recording ? fb.samples.at(-1) : null;
+        if (!x || x.tip) return;
+        const sock = vm.def?.model?.sockets?.muzzle;
+        if (sock && w.fitted.has('furrowBayonet')) {
+          sock.updateWorldMatrix(true, false);
+          // The blade's point: 0.393 m past the muzzle socket and 0.028 m under the bore (models/furrow.ts bayonetPart),
+          // 0.16 m further with the long barrel (which moves the bayonet).
+          tip.set(0, -0.028, -0.393 - (w.fitted.has('furrowLong') ? 0.16 : 0));
+          sock.localToWorld(tip);
+          vm.toWorld(tip, tip);
+          x.tip = tip.toArray();
+        }
+        x.eye = p.eye.toArray();
+        // On the screen: the point and his chest projected through the world camera (pixels at the page's size).
+        const m0 = fb.man;
+        if (x.tip && m0) {
+          const cam = ctx.render.camera;
+          const W = innerWidth, H = innerHeight;
+          const px = v => [(v.x + 1) * W / 2, (1 - v.y) * H / 2];
+          const chestBone = m0.char.bones[2];
+          chestBone.updateWorldMatrix(true, false);
+          const c = new V().setFromMatrixPosition(chestBone.matrixWorld).project(cam);
+          const t = tip.clone().project(cam);
+          const [a1, b1] = px(t), [a2, b2] = px(c);
+          x.screen = +Math.hypot(a1 - a2, b1 - b2).toFixed(1);
+          x.screenH = H;
+        }
+        x.rotY = +vm.gunRot.y.toFixed(4);
+        x.rotZ = +vm.gunRot.z.toFixed(4);
+        const m = fb.man;
+        if (m) {
+          let near = Infinity;
+          for (const b of m.char.bones) {
+            b.updateWorldMatrix(true, false);
+            bone.setFromMatrixPosition(b.matrixWorld);
+            near = Math.min(near, bone.distanceTo(p.eye));
+          }
+          x.nearEye = +near.toFixed(3);
+        }
       };
     }
     return { manAt, wallZ, radius: window.__fb.radius, health: window.__fb.health, id: man?.id ?? null };
@@ -121,7 +182,7 @@ export default async function furrowBayonet(page, h) {
   if (DO === 'guest') return guestCharge(page, h);
   const placed = await setup(page, h);
   await h.sleep(900);
-  await page.evaluate(t => { window.__fb.recording = true; window.__fbTrace = t; }, process.env.FB_TRACE === '1');
+  await page.evaluate(([t, t2]) => { window.__fb.recording = true; window.__fbTrace = t; window.__fbTrace2 = t2; }, [process.env.FB_TRACE === '1', process.env.FB_TRACE2 === '1']);
   if (DO === 'stab') {
     await sim(page, 'melee', true);
     await h.sleep(60);
@@ -140,6 +201,7 @@ export default async function furrowBayonet(page, h) {
       const d = await page.evaluate(() => {
         const { ctx } = window.__op2;
         const m = window.__fb.man;
+        window.__fbAim();
         return m ? Math.hypot(m.center.x - ctx.player.eye.x, m.center.z - ctx.player.eye.z) : 0;
       });
       if (d <= 6 + (placed.radius ?? 0.4)) break;
@@ -196,6 +258,60 @@ function measure() {
     lastT = x.t;
   }
   out.onBladeSeconds = +near.toFixed(3);
+  // Piece 4: the point at his chest at the blow (and the closest it came in the 0.1 s after), the rifle's roll and twist over
+  // the whole move, and the nearest any bone of his came to the eye.
+  const blow = s.findIndex(x => x.hit);
+  if (blow >= 0) {
+    const d = x => (x.tip && x.chest ? Math.hypot(x.tip[0] - x.chest[0], x.tip[1] - x.chest[1], x.tip[2] - x.chest[2]) : null);
+    out.tipToChestAtBlow = d(s[blow]) === null ? null : +d(s[blow]).toFixed(3);
+    // On the screen at the blow: the point's distance from his chest in pixels, and as metres at his distance.
+    const sb = s[blow];
+    if (typeof sb.screen === 'number' && sb.chest && sb.eye) {
+      const dist = Math.hypot(sb.chest[0] - sb.eye[0], sb.chest[1] - sb.eye[1], sb.chest[2] - sb.eye[2]);
+      const fov = ctx.render.camera.fov * Math.PI / 180;
+      out.screenAtBlowPx = sb.screen;
+      out.screenAtBlowM = +(sb.screen / sb.screenH * 2 * Math.tan(fov / 2) * dist).toFixed(3);
+    }
+    const after = s.slice(blow, s.length).filter(x => x.t - s[blow].t <= 0.1).map(d).filter(v => v !== null);
+    if (after.length) out.tipToChestBest = +Math.min(...after).toFixed(3);
+  } else if (fb.man) {
+    // A stab with no lunge: the blow is the stab's, read off the man's health.
+    const i = s.findIndex(x => x.health !== null && x.health < fb.health);
+    const x = s[i];
+    if (x?.tip && x.chest) out.tipToChestAtBlow = +Math.hypot(x.tip[0] - x.chest[0], x.tip[1] - x.chest[1], x.tip[2] - x.chest[2]).toFixed(3);
+    if (x && typeof x.screen === 'number' && x.chest && x.eye) {
+      const dist = Math.hypot(x.chest[0] - x.eye[0], x.chest[1] - x.eye[1], x.chest[2] - x.eye[2]);
+      const fov = ctx.render.camera.fov * Math.PI / 180;
+      out.screenAtBlowPx = x.screen;
+      out.screenAtBlowM = +(x.screen / x.screenH * 2 * Math.tan(fov / 2) * dist).toFixed(3);
+    }
+    const after = i >= 0 ? s.slice(i).filter(y => y.t - x.t <= 0.1 && y.tip && y.chest).map(y => Math.hypot(y.tip[0] - y.chest[0], y.tip[1] - y.chest[1], y.tip[2] - y.chest[2])) : [];
+    if (after.length) out.tipToChestBest = +Math.min(...after).toFixed(3);
+  }
+  out.rollByState = {};
+  for (const x of s) {
+    const r = out.rollByState[x.state] ??= { roll: 0, twist: 0 };
+    r.roll = Math.max(r.roll, +Math.abs(x.rotZ ?? 0).toFixed(4));
+    r.twist = Math.max(r.twist, +Math.abs(x.rotY ?? 0).toFixed(4));
+  }
+  out.maxRoll = +Math.max(0, ...s.map(x => Math.abs(x.rotZ ?? 0))).toFixed(4);
+  out.maxTwist = +Math.max(0, ...s.map(x => Math.abs(x.rotY ?? 0))).toFixed(4);
+  const nears = s.map(x => x.nearEye).filter(v => typeof v === 'number');
+  if (nears.length) out.bodyNearestEye = Math.min(...nears);
+  out.tipSamples = s.filter(x => x.tip).length;
+  // How far ahead of the eye the point gets (along the look, flat), at rest and at the furthest.
+  const ahead = s.filter(x => x.tip && x.eye).map(x => Math.hypot(x.tip[0] - x.eye[0], x.tip[2] - x.eye[2]));
+  if (ahead.length) { out.tipAheadFirst = +ahead[0].toFixed(3); out.tipAheadMax = +Math.max(...ahead).toFixed(3); }
+  const rest = s.find(x => x.tip && x.eye);
+  if (rest) out.tipBelowEye = +(rest.eye[1] - rest.tip[1]).toFixed(3);
+  // The point across the view at rest: metres right of the line of the look (the rifle is held on the right).
+  if (rest) { const yaw = ctx.player.yaw; out.tipRight = +((rest.tip[0] - rest.eye[0]) * Math.cos(yaw) - (rest.tip[2] - rest.eye[2]) * Math.sin(yaw)).toFixed(3); }
+  // At the blow, the point against his chest, in the view's axes: ahead, right, up (metres).
+  const at = blow >= 0 ? s[blow] : null;
+  if (at?.tip && at.chest) {
+    const yaw = ctx.player.yaw, dx = at.tip[0] - at.chest[0], dz = at.tip[2] - at.chest[2];
+    out.tipVsChestAtBlow = { ahead: +(-dx * Math.sin(yaw) - dz * Math.cos(yaw)).toFixed(3), right: +(dx * Math.cos(yaw) - dz * Math.sin(yaw)).toFixed(3), up: +(at.tip[1] - at.chest[1]).toFixed(3) };
+  }
   // After the carry: pinned (the chest against the wall for the rest of the recording) or thrown (how far on).
   const off = s.findIndex(x => x.carry === 'pinned' || x.carry === 'thrown');
   if (off >= 0) {
@@ -212,6 +328,10 @@ function measure() {
     if (a && b2) out.throwSpeed = +(Math.hypot(b2.hips[0] - a.hips[0], b2.hips[1] - a.hips[1], b2.hips[2] - a.hips[2]) / (b2.t - a.t)).toFixed(2);
     const end = tail.at(-1);
     if (end?.hips) out.thrownOn = +flat(end.hips, from).toFixed(3);
+  }
+  if (window.__fbTrace2) {
+    const i = s.findIndex(x => x.hit);
+    out.trace2 = s.slice(Math.max(0, i - 6), i + 3).map(x => [x.state[0], x.meet ? 'M' : '-', x.hit ? 'H' : '-', x.tip && x.eye ? +Math.hypot(x.tip[0] - x.eye[0], x.tip[2] - x.eye[2]).toFixed(2) : null, x.lp && x.eye ? +Math.hypot(x.lp[0] - x.eye[0], x.lp[2] - x.eye[2]).toFixed(2) : null, x.chest && x.eye ? +Math.hypot(x.chest[0] - x.eye[0], x.chest[2] - x.eye[2]).toFixed(2) : null]);
   }
   if (window.__fbTrace) out.trace = s.filter(x => x.state === 'lunge' || x.state === 'recover').slice(0, 24).map(x => [x.state[0], +x.t.toFixed(3), +x.dt.toFixed(4), x.left, +Math.hypot(x.vel[0], x.vel[2]).toFixed(2), +(x.pos[2]).toFixed(3), +x.lockAt[2].toFixed(3)]);
   return out;
