@@ -571,7 +571,8 @@ export class Outpost {
 
   onWaveStart(): void {
     if (!this.stealthMode || this.stealth.lockdown) this.fix(true);
-    if (!this.commanderDisabled) this.commander.onWaveStart();
+    // Overtime: the Commander is gone. No wave of his starts (he is never armed again and lays nothing): overtime/retire.ts.
+    if (!this.commanderDisabled && !this.waves.overtime) this.commander.onWaveStart();
   }
 
   /** Opens a new squad at a gate of its own, out of the player's sight and a walk away. A mission names the spot with `at`. */

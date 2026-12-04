@@ -12,10 +12,21 @@ import { RETIRED, type RetiredId } from './plan';
 /** Unit jobs that belong to a retired answer. A man with one of these jobs left on the field is still a retired thing. */
 export const RETIRED_JOBS: ReadonlySet<string> = new Set(['spotter', 'mortar', 'jammer', 'radio', 'bait', 'casualty', 'possum', 'feign']);
 
-/** Runs once, as Overtime begins. Returns what retired, for `overtime:entered`. */
+/**
+ * Runs once, as Overtime begins (`OutpostWaves.enterOvertime`, which the handover calls). Returns what retired, for
+ * `overtime:entered`. From then on the Outpost no longer calls the Commander's wave start (outpost/index.ts `onWaveStart`), so he
+ * is never armed again and lays nothing; his round composition and briefings are not called by the Overtime loop at all.
+ */
 export function retireCommander(c: Commander, o: Outpost): readonly RetiredId[] {
-  c.overtime = true;
-  for (const id of RETIRED) c.forget(id);
+  // What he fielded is his own (private) record. Retired answers and tricks leave it, so nothing that asks `has` or `hasTrick`
+  // (a dead-man switch on a new man, his feigned surrenders, false chatter, his tricks) acts on them again. Bracket access keeps
+  // this out of commander/index.ts, which the handover piece owns. `fielded` keeps the history.
+  const have = c['have'] as Set<string>;
+  const tricks = c['tricks'] as Set<string>;
+  for (const id of RETIRED) {
+    have.delete(id);
+    tricks.delete(id);
+  }
   // Everything he laid or ran, off the map.
   c.devices.clear();
   c.traps.reset();
@@ -23,6 +34,8 @@ export function retireCommander(c: Commander, o: Outpost): readonly RetiredId[] 
   c.mortars.reset();
   c.jam.reset();
   c.orders.reset();
+  // His radio orders end with him: the next one is never due (a new run's `reset` puts it back).
+  c.orders['nextAt'] = Infinity;
   // Men still in a retired job (a prisoner who was a spotter, a possum nobody shot) lose it; kept jobs keep their men.
   for (let i = c.units.list.length - 1; i >= 0; i--) {
     const u = c.units.list[i]!;
