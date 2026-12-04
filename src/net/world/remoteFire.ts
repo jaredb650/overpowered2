@@ -48,6 +48,7 @@ export const MAX_RAYS = 512;
  * `slot` is stamped by the host. `k`: what the shot is when not the gun's ordinary round (FireKind). `f`: bit 1 the left
  * hand's gun, bit 2 the gun's second kind of round, the rest the barrel. `n`: hitscan rounds (unset: one; 0: none, the round
  * flies as a `proj`). `c` and `s`: the half-angle of their cone and the seed their spread was drawn from, for more than one.
+ * The SPRIG's full-auto round sends `c` alone: its direction is already drawn, the cone only says it was full auto.
  */
 export type FireEvent = {
   t: 'fire'; weapon: string; origin: Vec; dir: Vec; slot?: number;
@@ -257,6 +258,9 @@ export class RemoteFire implements WorldModule {
       else if (note.rays === 1 && note.cone > 0 && note.seed !== 0) {
         // One round off the aim (a rotary cannon's wobble): its own direction says it all, in no more bytes.
         way = randomInCone(dir, note.cone, this.dir, this.rng.seed(note.seed));
+        // The SPRIG's Auto Sear: the cone too (no seed: the direction is already drawn), so the others know the round was full
+        // auto's and show its flash and report (watch.ts). Only this gun has a cone on a single round it says so for.
+        if (weapon === 'sprig') event.c = unit(note.cone);
       } else if (note.rays > 1 && note.cone > 0) {
         event.c = unit(note.cone);
         event.s = note.seed;

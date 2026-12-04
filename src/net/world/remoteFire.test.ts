@@ -92,6 +92,22 @@ describe('a shot on the wire', () => {
     expect(guest.watcher.fire.mock.calls[0]![3]).toMatchObject({ left: true, rays: 1 });
   });
 
+  it('the SPRIG\'s full-auto round goes as its own direction with its cone and no seed, so the watcher knows it was full auto', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('weapon:fired', { weapon: 'sprig', origin: v(0, 1.62, 0), dir: v(0, 0, -1), note: note({ cone: 0.04, seed: 77 }) });
+    const want = randomInCone(v(0, 0, -1), 0.04, v(0, 0, 0), new SeededRandom().seed(77));
+    const round = host.sent[0] as FireEvent;
+    expect(round.c).toBeCloseTo(0.04, 3);
+    expect(round.s).toBeUndefined();
+    expect(round.dir[0]).toBeCloseTo(want.x, 3);
+    guest.hear(round);
+    expect(guest.watcher.fire.mock.calls[0]![3]).toMatchObject({ rays: 1, seed: 0 });
+    expect(guest.watcher.fire.mock.calls[0]![3].cone).toBeCloseTo(0.04, 3);
+    // A semi round says nothing more than any pistol's.
+    host.emit('weapon:fired', { weapon: 'sprig', origin: v(0, 1.62, 0), dir: v(0, 0, -1), note: note() });
+    expect((host.sent[1] as FireEvent).c).toBeUndefined();
+  });
+
   it('a gun that fires no hitscan round says so, with its barrel and its second load', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.emit('weapon:fired', { weapon: 'quiver', origin: v(0, 1.6, 0), dir: v(0, 0, -1), note: note({ rays: 0, barrel: 3, alt: true }) });

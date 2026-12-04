@@ -602,6 +602,22 @@ const CASES = [
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
     } }) },
+  // The SPRIG (docs/proposals/sprig.md, section 4): semi, a pull each, straight down the aim with the pistol pop; with the Auto Sear
+  // full auto at 1,200 a minute, every round scattered in the shooter's cone from the seed on the note, its big star and short report.
+  { id: 'sprig', weapon: 'sprig', fire: { pump: 150, ms: 1200 }, settle: 700, shotAt: 150, expect: gun({ sounds: ['sprig_shot'], more(s, w, ok) {
+    ok(n(w.log.flashes, 'pistol') === s.sent.fire && !w.log.flashes.sprigAuto, 'every semi round has the pistol pop on the watcher', w.log.flashes);
+  } }) },
+  { id: 'sprig-sear', weapon: 'sprig', mods: ['sprigSear'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_shot_auto'], more(s, w, ok) {
+      ok(s.sent.fire >= 12, 'full auto: twelve or more rounds in 0.65 s', s.sent);
+      ok(n(w.log.flashes, 'sprigAuto') === s.sent.fire, 'every round has the big star on the watcher', w.log.flashes);
+      const ends = new Set((w.log.points.tracer ?? []).map(p => p.join(',')));
+      ok(ends.size >= Math.min(s.sent.fire, 6), 'the watcher\'s tracers fan out: they do not run down one line', { distinct: ends.size, rounds: s.sent.fire });
+    } }) },
+  { id: 'sprig-sear-can', weapon: 'sprig', mods: ['sprigSear', 'sprigCan'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_suppressed_shot'], more(s, w, ok) {
+      ok(n(w.log.flashes, 'suppressed') === s.sent.fire && !w.log.flashes.sprigAuto, 'through the can, full auto keeps the small suppressed flash', w.log.flashes);
+    } }) },
   // The Trommel is heard a round at a time on every screen (weapons/trommelSound.ts): one dry round each, the wet one last.
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
     expect: gun({ same: ['burst'], ends: ['burst'], sounds: ['trommel_shot', 'trommel_shot_last', 'minigun_spinup', 'minigun_spindown'], tol: 0.6, more(s, w, ok) {

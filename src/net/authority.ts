@@ -115,7 +115,7 @@ export function limitsOf(weapon: string): GunLimits | null {
   const rows: WeaponDef[] = [WEAPONS[id], ...mine.map(mod => moddedDef(id, new Set<ModId>([mod]))), moddedDef(id, new Set<ModId>(mine))];
   let fastest = Infinity, damage = 0, pellets = 1, pierces = id === 'lance', instakill = false, akimbo = id === 'smg';
   for (const row of rows) {
-    fastest = Math.min(fastest, row.interval, row.smart?.interval ?? Infinity, row.altFan?.gap ?? Infinity);
+    fastest = Math.min(fastest, row.interval, row.smart?.interval ?? Infinity, row.altFan?.gap ?? Infinity, row.sear?.interval ?? Infinity);
     if (row.rateSelect) {
       for (const m of row.rateSelect.modes) {
         if (m.rpm > 0) fastest = Math.min(fastest, 60 / m.rpm);

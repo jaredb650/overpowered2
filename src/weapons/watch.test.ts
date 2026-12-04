@@ -205,6 +205,51 @@ describe('a friend\'s shots, drawn here', () => {
     expect(shoot()).toBe(WEAPONS.ultramag.muzzle);
   });
 
+  it('the SPRIG\'s Auto Sear: full auto\'s rounds land where the shooter\'s did from the seed, with its star and report', () => {
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    r.wall(-10, 1);
+    draw('sprig');
+    r.weapons.grantMod('sprigSear');
+    r.weapons.fitMod('sprigSear', true);
+    r.weapons.modifiers.bottomlessMag = true;
+    pull(0.7);
+    const auto = notes.slice(-5);
+    expect(auto.every(n => n.note.cone > 0 && n.note.seed !== 0)).toBe(true);
+    const mine = r.record.tracers.slice(-5).map(t => t.to.toArray().map(n => n.toFixed(3)).join(','));
+    r.record.tracers.length = 0;
+    const flash = vi.fn();
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'muzzleFlash' ? flash : Reflect.get(t, k)) });
+    const watcher = new Watcher(r.ctx, friend());
+    watcher.hold('sprig', ['sprigSear']);
+    r.record.sounds.length = 0;
+    for (const n of auto) watcher.fire('sprig', n.origin, n.dir, n.note);
+    expect(r.record.tracers.map(t => t.to.toArray().map(n => n.toFixed(3)).join(','))).toEqual(mine);
+    // Fanned, not down one line.
+    expect(new Set(mine).size).toBe(5);
+    expect(flash.mock.calls.slice(-5).every(c => c[2] === 'sprigAuto')).toBe(true);
+    expect(r.record.sounds.filter(id => id === 'sprig_shot_auto')).toHaveLength(5);
+    // Off the wire a full-auto round comes already drawn: its cone and no seed. It goes where it was told, with the star.
+    r.record.tracers.length = 0;
+    const drawnDir = v(0.03, 0, -1).normalize();
+    watcher.fire('sprig', v(0, 1, 0), drawnDir, { ...plainNote({ to: v(0, 0, 0) } as FireNote), rays: 1, cone: 0.04, seed: 0 });
+    expect(flash.mock.calls.at(-1)![2]).toBe('sprigAuto');
+    expect(r.record.tracers[0]!.to.x / -r.record.tracers[0]!.to.z).toBeCloseTo(0.03, 2);
+    // A semi round (cone 0): straight down the aim, the pistol's pop and the whole shot.
+    r.record.tracers.length = 0;
+    r.record.sounds.length = 0;
+    watcher.fire('sprig', v(0, 1, 0), v(0, 0, -1), { ...plainNote({ to: v(0, 0, 0) } as FireNote), rays: 1 });
+    expect(flash.mock.calls.at(-1)![2]).toBe('pistol');
+    expect(r.record.sounds).toContain('sprig_shot');
+    expect(r.record.tracers[0]!.to.x).toBeCloseTo(0, 6);
+    // Through the can, full auto stays the small suppressed flash and the suppressed report.
+    watcher.hold('sprig', ['sprigSear', 'sprigCan']);
+    r.record.sounds.length = 0;
+    watcher.fire('sprig', auto[0]!.origin, auto[0]!.dir, auto[0]!.note);
+    expect(flash.mock.calls.at(-1)![2]).toBe('suppressed');
+    expect(r.record.sounds).toContain('sprig_suppressed_shot');
+  });
+
   it('a round that goes through cover goes through it for the watcher: entry, exit crater and the tracer beyond', () => {
     r.wall(-10, 0.3);
     r.wall(-20, 4);

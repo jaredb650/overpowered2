@@ -127,6 +127,23 @@ describe('friends-only hit sanity checks', () => {
     const beam = claim(3); beam.damage.source = 'lance'; beam.damage.type = 'fire'; beam.damage.point = [0, 1.6, -400];
     expect(validator.check('guest', beam, 100, scene({ target: [0.5, 1, -380] })).ok).toBe(true);
   });
+  it('passes the SPRIG\'s Auto Sear: 1,200 a minute, 2,400 akimbo, and rounds that land off the crosshair inside its cone', () => {
+    expect(limitsOf('sprig')!.fastest).toBeLessThanOrEqual(0.025);
+    const sprig = (shot: number, at: number, point: Vec = target): HitClaim => {
+      const value = claim(shot, at); value.weapon = 'sprig'; value.damage.source = 'sprig'; value.damage.amount = WEAPONS.sprig.damage;
+      value.damage.point = point; return value;
+    };
+    const one = new ClaimValidator();
+    for (let shot = 1; shot <= 33; shot++) expect(one.check('guest', sprig(shot, shot * 50), 2000, scene()).ok, `round ${shot}`).toBe(true);
+    const two = new ClaimValidator();
+    for (let shot = 1; shot <= 66; shot++) expect(two.check('guest', sprig(shot, shot * 25), 2000, scene()).ok, `akimbo round ${shot}`).toBe(true);
+    // The host never tests the shooter's aim: a round the cone threw 0.6 m off the aim line at 10 m, into a man standing
+    // there, passes like any other. Do not add an aim test without reading docs/proposals/sprig.md, section 4.
+    const off = new ClaimValidator();
+    const wide: Vec = [0.6, 1, -10];
+    const value = sprig(1, 100, wide); value.damage.dir = [0, 0, -1];
+    expect(off.check('guest', value, 100, scene({ target: wide })).ok).toBe(true);
+  });
   it('knows each gun\'s fastest from the weapon table', () => {
     expect(limitsOf('smg')!.fastest).toBeCloseTo(Math.min(60 / (60 / WEAPONS.smg.interval + 100) / 2, KATA.step));
     expect(limitsOf('judge')!.fastest).toBeCloseTo(WEAPONS.judge.altFan!.gap / 2);

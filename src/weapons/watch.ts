@@ -481,7 +481,9 @@ export class Watcher {
     }
     const kind = REMOTE_FX[weapon].kind;
     if (kind === 'melee' || kind === 'hose' || kind === 'lance' || kind === 'bellows') return;
-    this.feedback(def, note.left, note.barrel);
+    // The SPRIG's Auto Sear in full auto: the only cone on a row with `sear` is full auto's (it never rests at 0), so the
+    // note's cone says which mode they fired in.
+    this.feedback(def, note.left, note.barrel, def.sear !== undefined && note.cone > 0);
     if (weapon === 'gaff') {
       const at = s.muzzle(this.muzzleAt, note.left);
       const h = (this.harpoon ??= new Harpoon(this.ctx));
@@ -519,7 +521,9 @@ export class Watcher {
     try {
       for (let i = 0; i < note.rays; i++) {
         // The pattern's shape is the shooter's row's (the duckbill's flat fan), from the mods their kit sent.
-        const d = note.cone > 0 ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
+        // One round with a cone and no seed came off the wire already drawn (the SPRIG's full auto): it goes where it was told.
+        const drawn = note.rays === 1 && note.seed === 0;
+        const d = note.cone > 0 && !drawn ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
@@ -544,7 +548,7 @@ export class Watcher {
   }
 
   /** The frame-of-the-shot beats a watcher gets: the flash at their muzzle, the report from it, brass, and the body's kick. */
-  private feedback(def: WeaponDef, left: boolean, barrel: number): void {
+  private feedback(def: WeaponDef, left: boolean, barrel: number, searAuto = false): void {
     const { fx } = this.ctx;
     const s = this.shooter;
     const at = s.muzzle(this.muzzleAt, left);
@@ -552,10 +556,12 @@ export class Watcher {
       const right = this.v.crossVectors(s.forward, UP).normalize();
       at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
     }
-    fx.muzzleFlash(at, s.forward, def.muzzle);
+    const sear = searAuto ? def.sear : undefined;
+    fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle);
     if (def.load === 'dragon') fx.dragonBreath?.(at, s.forward);
     WATCHED.flashes++;
-    this.layers(def.sounds);
+    if (sear) this.searLayers(def, sear);
+    else this.layers(def.sounds);
     if (def.mode === 'spin') this.rattle(def);
     if (def.cycleFoley) {
       // A hand-cycled gun: the pump or the bolt is heard from them, and its shell leaves when the hand pulls it back.
@@ -579,6 +585,16 @@ export class Watcher {
     const port = this.w.copy(at).addScaledVector(s.forward, -0.35);
     this.ctx.fx.shellCasing(port, right.multiplyScalar(2.6).addScaledVector(UP, 2.4).add(s.velocity), kind);
     WATCHED.casings++;
+  }
+
+  /** Their Auto Sear's report, as Weapons.ts plays it: the full-auto cut (unless suppressed) at the sear's volume and jitter. */
+  private searLayers(def: WeaponDef, sear: NonNullable<WeaponDef['sear']>): void {
+    const layers = def.sounds;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]!;
+      const id = i === 0 && sear.sound.id && def.muzzle !== 'suppressed' ? sear.sound.id : l.id;
+      this.say(id, (l.volume ?? 1) * sear.sound.volume * REPORT, l.pitch ?? 1, 0, sear.sound.pitchJitter);
+    }
   }
 
   private layers(layers: readonly SoundLayer[]): void {
