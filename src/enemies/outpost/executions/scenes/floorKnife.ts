@@ -4,8 +4,9 @@
  * clamps the left hand firmly onto the back of his head to pin his face down into the floor, hauls the Shiv WAY up and back
  * into a high urgent wind-up with a brief cocked apex coil, then explodes straight down over 95 ms (`inCubic`) driving the blade
  * hard to the guard into the base of his skull / back of his neck where the spine meets (`knife_flesh` + `bone_crack`, trauma
- * 0.38, sharp blood burst), holds a locked beat with the blade dynamically clipped cleanly at the entry surface, yanks it crisp
- * straight back out, and rises back up. 1.25 s.
+ * 0.38, sharp blood burst), holds a locked beat with the blade dynamically clipped cleanly at the entry surface, braces the
+ * left hand through a 40 ms bone-pop resistance tug, then violently rips the blade 56 cm up and back out of his skull with a
+ * sharp Far Cry camera jolt, trauma (0.36), and upward arterial blood burst, and rises back up. 1.25 s.
  *
  * Built on the approved zero-roll plane method (`pistol.ts` / `knife.ts`):
  *   - Every right-hand key and `hooks.frame` vary only pitch in one fixed plunge plane (`pose(pitch, out)`), so the Shiv never
@@ -36,11 +37,13 @@ export const APEX = 0.385;
 /** Explosive downward plunge into the base of the skull / back of the neck: the instant kill (`slash`). */
 export const KILL = 0.48;
 /** End of the brief locked beat with the blade buried cleanly to the guard. */
-export const HOLD_END = 0.72;
-/** Moment the blade rips clear of the neck during the fast yank out. */
-export const PULL_CLEAR = 0.78;
-/** Blade yanked crisp straight back out to full length. */
-export const PULLOUT = 0.88;
+export const HOLD_END = 0.7;
+/** End of the brief 40 ms braced resistance tug right before the blade breaks free from bone. */
+export const PULL_TUG = 0.74;
+/** Exact instant the blade rips violently clear of the neck/spine (camera jolt + arterial blood burst). */
+export const PULL_CLEAR = 0.755;
+/** Blade violently whipped 56 cm up and back into high Far Cry follow-through over 90 ms. */
+export const PULLOUT = 0.83;
 /** Both hands off screen; the player's own gun starts back up. */
 export const DRAW = 1.1;
 export const LENGTH = 1.25;
@@ -118,18 +121,20 @@ export function knifeKey(t: number, at: V3, pitch: number, ease: HandKey['ease']
 }
 
 // ---------------------------------------------------------------------------------------------
-// Right hand: Shiv rises -> high urgent wind-up + cocked apex -> explosive plunge -> buried hold -> fast yank -> off
+// Right hand: Shiv rises -> high urgent wind-up + cocked apex -> explosive plunge -> buried hold -> violent rip-out -> off
 // ---------------------------------------------------------------------------------------------
 
 const PITCH_LOW = deg(-18);
 const PITCH_READY = deg(-32);
 const PITCH_WIND = deg(-40);
 const PITCH_STAB = deg(-38);
+const PITCH_OUT = deg(-34);
 
 const LOW_R: V3 = [0.24, -0.76, -0.34];
 const READY_R: V3 = [0.16, -0.16, -0.38];
 const WIND_R: V3 = [0.14, 0.28, -0.32];
 const STAB_R: V3 = [0.06, -0.14, -0.52];
+const PULL_R: V3 = [0.16, 0.28, -0.3];
 
 const right: readonly HandKey[] = [
   knifeKey(0, LOW_R, PITCH_LOW),
@@ -138,9 +143,10 @@ const right: readonly HandKey[] = [
   knifeKey(WINDUP, WIND_R, PITCH_WIND, 'out'),
   knifeKey(APEX, WIND_R, PITCH_WIND),
   knifeKey(KILL, STAB_R, PITCH_STAB, 'in'),
-  knifeKey(HOLD_END, STAB_R, PITCH_STAB),
-  knifeKey(PULLOUT, READY_R, PITCH_READY, 'out'),
-  knifeKey(PULLOUT + 0.1, [0.2, -0.44, -0.36], deg(-26), 'in'),
+  knifeKey(PULL_TUG, STAB_R, PITCH_STAB),
+  knifeKey(PULLOUT, PULL_R, PITCH_OUT, 'out'),
+  knifeKey(PULLOUT + 0.04, PULL_R, PITCH_OUT),
+  knifeKey(PULLOUT + 0.14, [0.2, -0.38, -0.36], deg(-26), 'in'),
   knifeKey(DRAW - 0.02, LOW_R, PITCH_LOW, 'in'),
 ];
 
@@ -181,8 +187,9 @@ const left: readonly HandKey[] = [
   { t: 0.07, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.open },
   { t: 0.13, at: { view: [-0.22, -0.22, -0.44] }, palm: [0.05, -0.8, -0.6], fingers: [0.16, -0.05, -0.98], pose: HANDS.open, ease: 'out' },
   { t: GRAB, at: PIN_AT, ...PIN_DIR, pose: HEAD_CLAMP, ease: 'out' },
-  { t: HOLD_END, at: PIN_AT, ...PIN_DIR, pose: HEAD_CLAMP },
-  { t: HOLD_END + 0.1, at: { view: v3(L_OFF_POS) }, palm: L_OFF_PALM, fingers: L_OFF_FINGERS, pose: HANDS.open, ease: 'out' },
+  // Stays clamped firmly on his helmet through the resistance tug so the right hand can violently rip the wedged blade free.
+  { t: PULL_CLEAR, at: PIN_AT, ...PIN_DIR, pose: HEAD_CLAMP },
+  { t: PULL_CLEAR + 0.1, at: { view: v3(L_OFF_POS) }, palm: L_OFF_PALM, fingers: L_OFF_FINGERS, pose: HANDS.open, ease: 'out' },
   { t: DRAW - 0.02, at: { view: OUT_L }, palm: [0.2, -0.94, -0.26], fingers: [0.15, -0.2, -0.96], pose: HANDS.relaxed, ease: 'in' },
 ];
 
@@ -257,18 +264,20 @@ export function restoreBlade(model: Model | undefined): void {
 
 /** Entry point at the base of the skull / back of the neck where the spine meets (head bone axes, metres from `head` point). */
 export const STAB_OFF: V3 = [0.005, -0.105, -0.08];
-/** Target blade elevation in world space: cocked steeply overhead at wind-up, driving straight down into the occipital-cervical junction. */
+/** Target blade elevation in world space: cocked steeply overhead at wind-up, driving straight down, whipping back on the rip-out. */
 export const ELEV_WIND = deg(-80);
 export const ELEV = deg(-84);
+export const ELEV_OUT = deg(-66);
 const PITCH_MIN = deg(-46);
 const PITCH_MAX = deg(4);
 
-/** Guard-to-neck-surface distance along the blade (metres) through ready, high wind-up, coiled apex, buried stab and fast yank. */
+/** Guard-to-neck-surface distance along the blade (metres) through ready, high wind-up, apex, buried stab, resistance tug and violent rip-out. */
 export const GAP_READY = 0.18;
 export const GAP_WIND = 0.42;
 export const GAP_APEX = 0.44;
 export const GAP_STAB = 0.016;
-export const GAP_OUT = 0.28;
+export const GAP_TUG = 0.04;
+export const GAP_OUT = 0.6;
 
 export function guardGap(t: number): number {
   if (t <= GRAB) return GAP_READY;
@@ -276,19 +285,23 @@ export function guardGap(t: number): number {
   if (t <= APEX) return GAP_WIND + (GAP_APEX - GAP_WIND) * seg(t, WINDUP, APEX);
   if (t <= KILL) return GAP_APEX + (GAP_STAB - GAP_APEX) * inCubic(seg(t, APEX, KILL));
   if (t <= HOLD_END) return GAP_STAB;
-  if (t <= PULLOUT) return GAP_STAB + (GAP_OUT - GAP_STAB) * outCubic(seg(t, HOLD_END, PULLOUT));
+  if (t <= PULL_TUG) {
+    const u = seg(t, HOLD_END, PULL_TUG);
+    return GAP_STAB + (GAP_TUG - GAP_STAB) * (u * u);
+  }
+  if (t <= PULLOUT) return GAP_TUG + (GAP_OUT - GAP_TUG) * outCubic(seg(t, PULL_TUG, PULLOUT));
   return GAP_OUT;
 }
 
 export function plungeElev(t: number): number {
   if (t <= APEX) return ELEV_WIND;
   if (t <= KILL) return ELEV_WIND + (ELEV - ELEV_WIND) * inCubic(seg(t, APEX, KILL));
-  if (t <= HOLD_END) return ELEV;
-  if (t <= PULLOUT) return ELEV + (ELEV_WIND - ELEV) * outQuad(seg(t, HOLD_END, PULLOUT));
-  return ELEV_WIND;
+  if (t <= PULL_TUG) return ELEV;
+  if (t <= PULLOUT) return ELEV + (ELEV_OUT - ELEV) * outCubic(seg(t, PULL_TUG, PULLOUT));
+  return ELEV_OUT;
 }
 
-export const held = (t: number): number => inOut(seg(t, GRAB, WINDUP)) * (1 - inOut(seg(t, PULLOUT, PULLOUT + 0.1)));
+export const held = (t: number): number => inOut(seg(t, GRAB, WINDUP)) * (1 - inOut(seg(t, PULLOUT + 0.04, PULLOUT + 0.14)));
 
 const _neck = new THREE.Vector3();
 const _guard = new THREE.Vector3();
@@ -315,15 +328,15 @@ function end(api: SceneApi): void {
 
 function frame(api: SceneApi, t: number): void {
   // Keep the pinning left hand's orientation smooth after KILL: ragdoll zeroes `root.rotation.y` (`e.yaw` -> 0), which would
-  // otherwise twist the `on: 'head'` body-space directions.
+  // otherwise twist the `on: 'head'` body-space directions. Stays braced on his helmet until the blade rips clear at PULL_CLEAR.
   const l = api.hand('L');
   if (api.enemy.alive) {
     if (t >= GRAB) {
       _savedL.copy(l.quaternion);
       hasSavedL = true;
     }
-  } else if (hasSavedL && t <= HOLD_END + 0.1) {
-    const uRel = outQuad(seg(t, HOLD_END, HOLD_END + 0.1));
+  } else if (hasSavedL && t <= PULL_CLEAR + 0.1) {
+    const uRel = outQuad(seg(t, PULL_CLEAR, PULL_CLEAR + 0.1));
     api.toView(victimPoint(api.char, 'head', PIN_OFF, _pinL), _pinL);
     l.quaternion.copy(_savedL).slerp(L_OFF_Q, uRel);
     _palmOff.copy(PALM_IN_HAND).applyQuaternion(l.quaternion);
@@ -334,7 +347,7 @@ function frame(api: SceneApi, t: number): void {
   const w = held(t);
   const prop = modelOf(api);
   // Track the exact base-of-skull / neck entry surface continuously even after KILL as his ragdoll settles onto the floor so
-  // the knife stays cleanly buried in the wound and yanks straight out with zero blade ever poking through his neck or floor.
+  // the knife stays cleanly buried in the wound and rips straight out with zero blade ever poking through his neck or floor.
   api.toView(victimPoint(api.char, 'head', STAB_OFF, _neck), _neck);
 
   if (w > 0) {
@@ -378,15 +391,16 @@ const scene: ExecScene = {
     floor: { dist: 0.58, aim: 'head', drop: DROP },
   },
   // Zero offset at 0.20 s (S2), upward anticipation lift on the high wind-up so the cocked Shiv coils overhead in frame,
-  // violent downward camera drive with the plunge at KILL, dipped through hold/pull-out so the buried hilt & crisp yank stay
-  // centered as his body settles, then rising smoothly back to standing eye height by end (E3).
+  // violent downward camera drive with the plunge at KILL, straining down into the resistance tug then snapping upward with
+  // a sharp Far Cry recoil jolt as the blood-wet blade tears 56 cm free, then rising smoothly to standing height (E3).
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
     { t: WINDUP, pitch: 0.1, drop: 0, ease: 'out' },
     { t: APEX, pitch: 0.11, drop: 0 },
     { t: KILL, pitch: -0.08, drop: 0, ease: 'in' },
     { t: HOLD_END, pitch: -0.12, drop: 0 },
-    { t: PULLOUT, pitch: -0.08, drop: 0, ease: 'out' },
+    { t: PULL_TUG, pitch: -0.15, drop: 0, ease: 'in' },
+    { t: PULLOUT, pitch: -0.04, drop: 0, ease: 'out' },
     { t: LENGTH - 0.03, pitch: 0, drop: -DROP },
   ],
   left,
@@ -411,8 +425,14 @@ const scene: ExecScene = {
     { t: KILL, kick: [-0.075, 0] },
     { t: KILL, shake: 0.38 },
     { t: KILL, fov: [-3.5, 0.18] },
+    // Violent Far Cry rip-out: bone pop as the wedged blade breaks free, then wet rip + whip + heavy arterial burst + sharp camera jolt.
+    { t: PULL_TUG, sound: 'bone_crack', at: 'head', pitch: 1.18, volume: 0.75 },
     { t: PULL_CLEAR, sound: 'flesh_slosh', at: 'head' },
-    { t: PULL_CLEAR, blood: 'head', amount: 1.5, dir: [0.25, 0.75, -0.5] },
+    { t: PULL_CLEAR, sound: 'knife_swing', at: 'head', pitch: 1.18, volume: 0.9 },
+    { t: PULL_CLEAR, blood: 'head', amount: 3.0, dir: [0.22, 0.94, -0.28] },
+    { t: PULL_CLEAR, kick: [0.08, 0.032] },
+    { t: PULL_CLEAR, shake: 0.36 },
+    { t: PULL_CLEAR, fov: [3.2, 0.14] },
   ],
   // Violent downward drive into the base of his skull / cervical spine: instant lethal paralysis (`slash`, `region: 'chest'` keeps
   // his head intact around the buried blade instead of bursting the skull, applying downward impulse right at the head/neck point).

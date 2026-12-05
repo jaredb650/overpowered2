@@ -36,6 +36,7 @@ import floorKnife, {
   GAP_OUT,
   GAP_READY,
   GAP_STAB,
+  GAP_TUG,
   GAP_WIND,
   GRAB,
   GRIP,
@@ -46,6 +47,7 @@ import floorKnife, {
   LENGTH,
   PIN_OFF,
   PULL_CLEAR,
+  PULL_TUG,
   PULLOUT,
   STAB_OFF,
   TIP_IN_WRIST,
@@ -129,9 +131,9 @@ describe('the floorKnife scene: its numbers', () => {
     expect(allowed).toEqual(['floorKnife']);
   });
 
-  it('left hand clamps the back of his head from GRAB to HOLD_END; Shiv is in right hand in hammer grip (E5, S6)', () => {
+  it('left hand clamps the back of his head from GRAB through PULL_CLEAR (bracing for the rip); Shiv is in right hand in hammer grip (E5, S6)', () => {
     const on = floorKnife.left.filter(k => 'on' in k.at);
-    expect(on.map(k => k.t)).toEqual([GRAB, HOLD_END]);
+    expect(on.map(k => k.t)).toEqual([GRAB, PULL_CLEAR]);
     for (const k of on) {
       expect((k.at as { on: string }).on).toBe('head');
       expect((k.at as { off: V3 }).off).toEqual(PIN_OFF);
@@ -140,8 +142,9 @@ describe('the floorKnife scene: its numbers', () => {
     for (const k of floorKnife.right) expect(k.pose).toBe(HANDS.hilt);
   });
 
-  it('the kill is a violent base-of-skull slash at KILL with layered knife_flesh + bone_crack + 0.38 trauma and fast yank cues (E5, S16)', () => {
+  it('the kill is a violent base-of-skull slash at KILL followed by a violent Far Cry rip-out with camera jolt, shake and blood burst (E5, S16)', () => {
     const atKill = floorKnife.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
+    const atRip = floorKnife.cues.filter(c => Math.abs(c.t - PULL_CLEAR) < 1e-9);
     const has = (list: readonly Cue[], f: (c: Cue) => boolean): boolean => list.some(f);
     expect(has(atKill, c => 'sound' in c && c.sound === 'knife_flesh')).toBe(true);
     expect(has(atKill, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
@@ -149,7 +152,13 @@ describe('the floorKnife scene: its numbers', () => {
     expect(has(atKill, c => 'mark' in c && c.type === 'slash')).toBe(true);
     expect(has(atKill, c => 'shake' in c && c.shake === 0.38)).toBe(true);
     expect(has(floorKnife.cues, c => Math.abs(c.t - APEX) < 1e-9 && 'sound' in c && c.sound === 'knife_swing')).toBe(true);
-    expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_CLEAR) < 1e-9 && 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
+    expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_TUG) < 1e-9 && 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(has(atRip, c => 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
+    expect(has(atRip, c => 'blood' in c && c.blood === 'head' && (c.amount ?? 0) >= 2.0)).toBe(true);
+    expect(has(atRip, c => 'kick' in c && c.kick[0] > 0.04)).toBe(true);
+    expect(has(atRip, c => 'shake' in c && c.shake >= 0.25)).toBe(true);
+    expect(PULLOUT - PULL_TUG).toBeLessThanOrEqual(0.1);
+    expect(GAP_OUT - GAP_TUG).toBeGreaterThanOrEqual(0.3);
     const k = floorKnife.kill!;
     expect(k.type).toBe('slash');
     expect(k.region).toBe('chest');
@@ -329,19 +338,20 @@ describe('the floorKnife scene: the frame hook (E5, K2)', () => {
     return { api, L, R, camera, char, keyR };
   }
 
-  it('guardGap and held follow ready -> high windup -> coiled apex -> explosive stab -> hold -> fast pullout', () => {
+  it('guardGap and held follow ready -> high windup -> coiled apex -> explosive stab -> hold -> tug -> violent rip-out', () => {
     expect(guardGap(GRAB)).toBeCloseTo(GAP_READY, 6);
     expect(guardGap(WINDUP)).toBeCloseTo(GAP_WIND, 6);
     expect(guardGap(APEX)).toBeCloseTo(GAP_APEX, 6);
     expect(guardGap(KILL)).toBeCloseTo(GAP_STAB, 6);
     expect(guardGap(HOLD_END)).toBeCloseTo(GAP_STAB, 6);
+    expect(guardGap(PULL_TUG)).toBeCloseTo(GAP_TUG, 6);
     expect(guardGap(PULLOUT)).toBeCloseTo(GAP_OUT, 6);
     expect(held(GRAB)).toBe(0);
     expect(held(WINDUP)).toBe(1);
     expect(held(APEX)).toBe(1);
     expect(held(KILL)).toBe(1);
     expect(held(PULLOUT)).toBe(1);
-    expect(held(PULLOUT + 0.12)).toBe(0);
+    expect(held(PULLOUT + 0.14)).toBe(0);
   });
 
   it('clips blade to exact gap to base-of-skull surface at stab & post-kill settle (<= 1 cm error, zero poking through) and restores on pull-out and end (K2, E5)', () => {
