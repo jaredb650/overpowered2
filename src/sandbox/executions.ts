@@ -3,8 +3,10 @@
  * soldiers, on the Test Range's flat lit floor under Endless Humans' rules. The player and one victim stand 2.0 m apart,
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
- *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp>&state=<stand|kneel|cower|panic|floor|downed>
+ *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaDraw|katanaBehead|
+ *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin>&state=<stand|kneel|cower|panic|floor|downed>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
+ *     &weapon=<id>&energy=<0|1>&armed=<0|1>
  *
  *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll/rising
  *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
@@ -13,6 +15,10 @@
  *   hud     1: the HUD shown (hidden by default, so two runs of a fixed view are the same: its text fades in real time)
  *   warm    0: no man killed in the background before the scene (by default one is, so first-kill shaders are compiled)
  *   phys    1: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him
+ *   weapon  the weapon in the player's hand (`sword`: the katana, whose own scenes are then the only ones drawn)
+ *   energy  1: the katana's energy blade (`swordEnergy`) fitted          armed  1: a standing man keeps his gun (the
+ *           katana's disarm needs one); with the katana in hand and no `armed=1`, a standing or panicked man drops it first
+ *   (the side camera stands 3.4 m out for a katana scene, not 2.4: a man 1.4 m away and a 2.9 m dash fit in it)
  *   (a panicked man is only offered at arm's length: the player stands 1.5 m from him, not 2.0)
  *
  * window.__exec: ready (true once he stands in his state), play(kind?, state?), metrics(), victim(), step(seconds) for scripts.
@@ -21,7 +27,7 @@
 import * as THREE from 'three';
 import { ACTIVE, pickContract } from '../contracts/select';
 import { Game, createCtx } from '../core/Game';
-import type { EnemyId } from '../core/gameplay';
+import type { EnemyId, WeaponId } from '../core/gameplay';
 import type { EnemyManager } from '../enemies/EnemyManager';
 import type { Waves } from '../enemies/waves';
 import type { Outpost } from '../enemies/outpost';
@@ -63,6 +69,18 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const stair = params.get('stair') === '1';
   const squad = params.get('squad') === '1';
   x.flingOn = params.get('fling') !== '0';
+  // The weapon in hand (the katana's scenes are its own), and the energy blade.
+  const weapon = params.get('weapon') as WeaponId | null;
+  if (weapon) {
+    ctx.weapons.give(weapon);
+    ctx.weapons.switchTo(weapon);
+  }
+  if (params.get('energy') === '1') {
+    ctx.weapons.grantMod?.('swordEnergy');
+    ctx.weapons.fitMod?.('swordEnergy', true);
+  }
+  const armed = params.get('armed') === '1';
+  const blade = x.scenes.find(sc => sc.id === kind)?.blade === true;
 
   const p = ctx.player;
   p.maxHealth = p.health = 1e6;
@@ -214,6 +232,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       b.condition = 'mortal';
       b.mortalUntil = Infinity;
       b.nextStumble = Infinity;
+      if (weapon === 'sword' && !armed && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'kneel') {
       own.leave(s);
       s.fate = 'surrender';
@@ -228,6 +247,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     } else if (st === 'panic') {
       s.morale = 20;
       s.state = 'panicked';
+      if (weapon === 'sword' && !armed && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'floor') {
       b.floored = true;
     } else if (st === 'downed') {
@@ -239,7 +259,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   // Side camera: the victim and the room, the first-person arms not drawn.
   const midpoint = new THREE.Vector3().addVectors(PLAYER_AT, VICTIM_AT).multiplyScalar(0.5);
-  const seatPos = new THREE.Vector3(midpoint.x + 2.4, 1.3, midpoint.z);
+  const seatPos = new THREE.Vector3(midpoint.x + (blade ? 3.4 : 2.4), 1.3, midpoint.z);
   if (side) {
     const look = new THREE.Vector3(midpoint.x, 1.0, midpoint.z).sub(seatPos);
     ctx.camera.setSeat({ position: seatPos, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, shake: 0 });

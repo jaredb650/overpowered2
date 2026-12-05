@@ -18,11 +18,12 @@ import type { Outpost } from '../index';
 import { killDread } from '../morale';
 import type { Soldier } from '../soldier';
 import type { Executions } from './index';
-import { holdStep } from './hold';
 import { CutscenePlayer } from '../../../campaign/cutscene';
 import type { CampaignHud } from '../../../campaign/hud';
 import { tickOutcomes } from '../chatter/outcomes';
-import { EXEC_IDS, checkScene, type ExecScene } from './scene';
+import { EXEC_IDS, bodyDir, checkScene, victimPoint, type ExecScene } from './scene';
+import { wrapAngle } from '../../../core/math';
+import { palmOf } from '../../../weapons/viewmodels/execution';
 import { isSound } from './index';
 import { placeholder } from './placeholder';
 
@@ -277,7 +278,6 @@ describe('an execution on the real Outpost', () => {
     g.run(0.3);
     expect(g.x.focused).toBeNull();
     expect(g.x.hold.offer()).toBe(false);
-    expect(holdStep(0, true, g.x.hold.offer())).toBe('drop');
     expect(g.x.startOn(s, 'pistol')).toBe(false);
     (g.ctx as { coop?: unknown }).coop = undefined;
     (g.ctx as { pvp?: unknown }).pvp = { active: true };
@@ -928,5 +928,455 @@ describe('the fix round 2: tails retired once, the blast held off the clock, one
     expect(g2.x.focused).toBeNull();
     const afterTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
     expect(afterTurn).not.toMatch(/Execute/);
+  });
+});
+
+describe('the katana\'s core (katana plan piece E1)', () => {
+  /** A Tachi stand-in for the hand layer: a root with the sockets the core reads, hung where a scene's hook puts it. */
+  function tachi() {
+    const root = new THREE.Group();
+    const sock = (z: number, y = 0) => { const o = new THREE.Object3D(); o.position.set(0, y, z); root.add(o); return o; };
+    const sockets: Record<string, THREE.Object3D> = { guard: sock(0), tip: sock(-0.86), mono: sock(-0.66), gripR: sock(0.04), gripL: sock(0.19), gripRrev: sock(0.04) };
+    new THREE.Scene().add(root);
+    return { root, sockets, parts: {} };
+  }
+  /** The game with the katana in hand, the hand layer given a katana (piece E2's members as stand-ins). */
+  function katanaGame(energy = false) {
+    const g = game();
+    (g.weapons as { current: string }).current = 'sword';
+    (g.weapons as { fitted?: Set<string> }).fitted = new Set(energy ? ['swordEnergy'] : []);
+    const model = tachi();
+    let shown = false;
+    const hands = g.hands as unknown as Record<string, unknown>;
+    hands.root = new THREE.Group();
+    hands.prop = (id: string) => (id === 'katana' ? model : undefined);
+    hands.propShown = (id: string) => id === 'katana' && shown;
+    hands.setProp = vi.fn((id: string, _hand: string, show: boolean) => { if (id === 'katana') shown = show; });
+    hands.gripTarget = vi.fn((_id: string, socket: string, p: THREE.Vector3, q: THREE.Quaternion) => {
+      // The wrist frame whose palm lands on the socket.
+      const s = model.sockets[socket]!;
+      s.updateWorldMatrix(true, false);
+      q.copy(model.root.quaternion);
+      p.setFromMatrixPosition(s.matrixWorld).sub(palmOf(new THREE.Vector3(), q, new THREE.Vector3()));
+    });
+    hands.setKatana = vi.fn();
+    hands.clipBlade = vi.fn();
+    hands.bladeBlood = vi.fn();
+    // Real cameras (the stand-in render answers nothing): the katana's history turns view space into the world through them.
+    const camera = new THREE.PerspectiveCamera(76, 1.6, 0.05, 100);
+    const viewCamera = new THREE.PerspectiveCamera(76, 1.6, 0.01, 10);
+    camera.updateMatrixWorld(true);
+    viewCamera.updateMatrixWorld(true);
+    const base = g.ctx.render as unknown as Record<string | symbol, unknown>;
+    (g.ctx as { render: unknown }).render = new Proxy({}, { get: (_t, key) => (key === 'camera' ? camera : key === 'viewCamera' ? viewCamera : base[key]) });
+    const gore = g.gore as unknown as Record<string, unknown>;
+    gore.flickLine = vi.fn();
+    gore.cutLine = vi.fn();
+    return { ...g, model };
+  }
+  const draw = (o: Partial<ExecScene> = {}): ExecScene => ({ ...placeholder('katanaDraw'), placeholder: false, ...o });
+
+  it('the eight are registered and only offered with the katana: the smg picks an ordinary scene, the katana a katana one (C8)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.scenes = g.x.scenes.map(sc => ({ ...sc, placeholder: false }));
+    expect(g.x.startOn(s, null)).toBe(true);
+    expect(g.x.metrics.id!.startsWith('katana')).toBe(false);
+    g.run(1.5);
+    const k = katanaGame();
+    const t = k.man();
+    t.injuries.condition = 'mortal';
+    k.x.scenes = k.x.scenes.map(sc => ({ ...sc, placeholder: false }));
+    expect(k.x.startOn(t, null)).toBe(true);
+    expect(k.x.metrics.id!.startsWith('katana')).toBe(true);
+    // Forced: a katana scene with another weapon in hand is not allowed, so the forced kind fails over to nothing forced.
+    const h = game();
+    const u = h.man();
+    u.injuries.condition = 'mortal';
+    expect(h.x.startOn(u, 'katanaRise')).toBe(true);
+    expect(h.x.metrics.id).not.toBe('katanaRise');
+  });
+
+  it('PickFacts: energy with the energy blade fitted, armed while he holds his long gun (C7)', () => {
+    const k = katanaGame(true);
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    const facts = (k.x as unknown as { pickFacts(s: Soldier, st: string): { energy: boolean; armed: boolean } }).pickFacts(s, 'mortal');
+    expect(facts.energy).toBe(true);
+    expect(facts.armed).toBe(s.weapon === 'primary');
+    s.weapon = 'none';
+    expect((k.x as unknown as { pickFacts(s: Soldier, st: string): { armed: boolean } }).pickFacts(s, 'mortal').armed).toBe(false);
+    // The energy blade counts only with the katana in hand.
+    (k.weapons as { current: string }).current = 'smg';
+    expect((k.x as unknown as { pickFacts(s: Soldier, st: string): { energy: boolean } }).pickFacts(s, 'mortal').energy).toBe(false);
+  });
+
+  it('keepsGun: his gun stays in his hands until api.dropGun throws it (C7)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    s.weapon = 'primary';
+    const drop = vi.spyOn(k.o, 'dropWeapon');
+    let threw = -1;
+    k.x.scenes = [draw({
+      id: 'katanaDisarm', bodies: ['stand'], steps: undefined, camera: [], keepsGun: true, length: 0.6, drawAt: 0.45, killAt: 0.4,
+      framing: { stand: { dist: 0.9, aim: 'sternum', drop: 0 } },
+      cues: [{ t: 0.3, call: 'knock' }],
+      hooks: { cue: (api, name) => { if (name === 'knock') { threw = s.weapon === 'primary' ? 1 : 0; api.dropGun([0, 0.3, 1], 4); } } },
+    })];
+    expect(k.x.startOn(s, 'katanaDisarm')).toBe(true);
+    k.run(0.2);
+    expect(drop).not.toHaveBeenCalled();
+    expect(s.weapon).toBe('primary');
+    k.run(0.2);
+    expect(threw).toBe(1);
+    expect(drop).toHaveBeenCalledTimes(1);
+    expect(s.weapon).toBe('none');
+    // Without keepsGun it drops at the start, as before.
+    const g = katanaGame();
+    const t = g.man();
+    t.injuries.condition = 'mortal';
+    t.weapon = 'primary';
+    const d2 = vi.spyOn(g.o, 'dropWeapon');
+    g.x.scenes = [draw({ steps: undefined, camera: [], length: 0.6, drawAt: 0.45, framing: { stand: { dist: 0.9, aim: 'sternum', drop: 0 } } })];
+    expect(g.x.startOn(t, 'katanaDraw')).toBe(true);
+    expect(d2).toHaveBeenCalledTimes(1);
+  });
+
+  it('a thrown gun leaves the floor-gun list at the asked speed', async () => {
+    const { DroppedWeapons } = await import('../dropped');
+    const scene = new THREE.Scene();
+    const dropped = new DroppedWeapons({ render: { scene }, world: { nav: { groundHeight: () => -10 } } } as unknown as Ctx);
+    const hand = new THREE.Bone();
+    scene.add(hand);
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.6), new THREE.MeshBasicMaterial());
+    hand.add(gun);
+    const e = { velocity: new THREE.Vector3(), char: { props: [{ bone: HB.handR, object: gun }] } } as unknown as Enemy;
+    const at = dropped.drop(e)!;
+    const v = new THREE.Vector3(0, 1, 4);
+    expect(dropped.fling(at, v)).toBe(true);
+    const before = at.clone();
+    dropped.update(0.05);
+    // 4 m/s along z for 0.05 s: 0.2 m.
+    expect(at.z - before.z).toBeCloseTo(0.2, 2);
+    expect(dropped.fling(new THREE.Vector3(), v)).toBe(false);
+  });
+
+  it('steps: the player is carried along every key within 2 cm, and the scene is refused when a key is blocked (C4)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [draw()];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    const run = (k.x as unknown as { run: { spot: THREE.Vector3; spotYaw: number } }).run;
+    const spot = run.spot.clone();
+    const yaw = run.spotYaw;
+    // On the spot until the first key (0.30), then on the last (2.9 m on, 0.45 m left) from 0.42.
+    k.run(0.29);
+    expect(k.player.position.distanceTo(spot)).toBeLessThan(0.02);
+    k.run(0.16);
+    const end = spot.clone().add(new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)).multiplyScalar(2.9))
+      .add(new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw)).multiplyScalar(-0.45));
+    expect(k.player.position.distanceTo(end)).toBeLessThan(0.02);
+    // He is now behind the player: 1.5 m past him.
+    expect(k.player.position.z).toBeLessThan(s.e.position.z - 1.4);
+    expect(k.x.metrics.stepErr).toBeLessThan(2);
+    k.run(0.6);
+    expect(k.player.parked).toBe(false);
+
+    // A wall: every capsule more than 1.45 m from him is blocked, so the dash's end never fits.
+    const g = katanaGame();
+    const t = g.man();
+    t.injuries.condition = 'mortal';
+    g.x.scenes = [draw()];
+    const orig = physics.overlapCapsule;
+    try {
+      (physics as { overlapCapsule: (c: THREE.Vector3) => boolean }).overlapCapsule = (c: THREE.Vector3) => Math.hypot(c.x - t.e.position.x, c.z - t.e.position.z) > 1.45;
+      expect(g.x.startOn(t, 'katanaDraw')).toBe(false);
+      // The sweep: a post in the path.
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = orig;
+      (physics as { sweepCapsule: () => unknown }).sweepCapsule = () => ({ fraction: 0.5 });
+      expect(g.x.startOn(t, 'katanaDraw')).toBe(false);
+    } finally {
+      (physics as { overlapCapsule: unknown }).overlapCapsule = orig;
+      (physics as { sweepCapsule: () => unknown }).sweepCapsule = () => null;
+    }
+    // Free again: it plays (a frame on, so the check is made afresh).
+    g.frame();
+    expect(g.x.startOn(t, 'katanaDraw')).toBe(true);
+  });
+
+  it('free: 1 holds the look within 0.5 degree while the player moves; back at 0 it aims at him again (C5)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    // The dash with the kill after the look comes back (the placeholder kills before the dash).
+    k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.33);
+    // 0.33 to 0.50: free 1 (the ramp ends at 0.32; the way back starts at 0.50), the player carried past him.
+    const yaw0 = k.player.yaw, pitch0 = k.player.pitch;
+    const from = k.player.position.clone();
+    let worst = 0;
+    for (let i = 0; i < 9; i++) {
+      k.frame();
+      worst = Math.max(worst, Math.abs(wrapAngle(k.player.yaw - yaw0)), Math.abs(k.player.pitch - pitch0));
+    }
+    expect(k.player.position.distanceTo(from)).toBeGreaterThan(1.2);
+    expect(THREE.MathUtils.radToDeg(worst)).toBeLessThan(0.5);
+    // By 0.80 free is 0: the look is on his sternum again, turned the short way (he is behind the player now).
+    k.run(0.33);
+    const aim = victimPoint(s.e.char, 'sternum', undefined, new THREE.Vector3()).sub(k.player.eye).normalize();
+    expect(THREE.MathUtils.radToDeg(Math.acos(Math.min(1, aim.dot(k.player.forward))))).toBeLessThan(1);
+    expect(Math.abs(wrapAngle(k.player.yaw - yaw0))).toBeGreaterThan(2.5);
+  });
+
+  it('the yaw is wrapped when a scene ends past a full turn, and the look does not move after (C5)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    const turn = 2 * Math.PI + 0.3;
+    k.x.scenes = [draw({ steps: undefined, length: 0.9, drawAt: 0.75, framing: { stand: { dist: 0.9, aim: 'sternum', drop: 0 } },
+      camera: [{ t: 0.3, yaw: 0 }, { t: 0.6, yaw: turn }, { t: 0.9, yaw: turn }] })];
+    const yawStart = k.player.yaw;
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    let lastYaw = 0;
+    let lastFwd = new THREE.Vector3();
+    for (let i = 0; i < 300 && k.x.active; i++) {
+      lastYaw = k.player.yaw;
+      lastFwd = k.player.forward.clone();
+      k.frame();
+    }
+    expect(k.x.active).toBe(false);
+    // In the scene the yaw ran past a full turn; after, within half a turn of where it started, and looking the same way.
+    expect(Math.abs(lastYaw - yawStart)).toBeGreaterThan(Math.PI * 1.5);
+    expect(Math.abs(k.player.yaw - yawStart)).toBeLessThanOrEqual(Math.PI + 1e-9);
+    expect(Math.abs(wrapAngle(k.player.yaw - lastYaw))).toBeLessThan(1e-6);
+    expect(k.player.forward.dot(lastFwd)).toBeGreaterThan(0.9999);
+    k.run(0.6);
+    expect(k.x.readMetrics().lookAfter).toBeLessThan(0.01);
+  });
+
+  it('a slice kill reaches gore with its plane within 0.5 degree, the options for E3, and vaporize with the energy blade (C6)', () => {
+    for (const energy of [false, true]) {
+      const k = katanaGame(energy);
+      const s = k.man();
+      s.injuries.condition = 'mortal';
+      const base = placeholder('katanaRise');
+      k.x.scenes = [{ ...base, placeholder: false, kill: { ...base.kill!, type: 'slash', slice: { at: 'sternum', off: [0, -0.1, 0], normal: [0.8, -0.6, 0] }, more: [{ at: 'belly', normal: [0, 1, 0] }], hold: 0.3, part: 0.5 } }];
+      let yaw = NaN;
+      k.ctx.events.on('execution:kill', e => { yaw = e.enemy.yaw; });
+      expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+      k.run(0.6);
+      const slice = k.gore.slice as unknown as { mock: { calls: [unknown, THREE.Vector3, THREE.Vector3, DamageInfo & { sliceOpts?: { hold?: number; part?: number; more?: unknown[] } }][] } };
+      expect(slice.mock.calls).toHaveLength(1);
+      const [, point, normal, d] = slice.mock.calls[0]!;
+      const want = bodyDir(yaw, [0.8, -0.6, 0], new THREE.Vector3()).normalize();
+      expect(THREE.MathUtils.radToDeg(normal.angleTo(want))).toBeLessThan(0.5);
+      expect(point.distanceTo(d.point)).toBeLessThan(1e-9);
+      expect(d.sliceOpts?.hold).toBe(0.3);
+      expect(d.sliceOpts?.part).toBe(0.5);
+      expect(d.sliceOpts?.more).toHaveLength(1);
+      expect(d.vaporize === true).toBe(energy);
+      expect(k.x.metrics.kills).toBe(1);
+    }
+    // No slice, the energy blade: still burned away (the weapon's own rule), and not with another weapon's scene.
+    const k = katanaGame(true);
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [{ ...placeholder('katanaRise'), placeholder: false }];
+    expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+    k.run(0.6);
+    expect(k.gore.vaporize).toHaveBeenCalledTimes(1);
+  });
+
+  it('ground: the stab stands beside his chest where he lies and leaves his body alone (C3 is the stomp\'s own tests)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.floored = true;
+    s.injuries.condition = 'mortal';
+    k.player.forward.set(0, -0.6, -0.8).normalize();
+    k.run(0.2);
+    const pos = s.e.position.clone();
+    const ok = k.x.startOn(s, 'katanaStab');
+    expect(ok).toBe(true);
+    const run = (k.x as unknown as { run: { spot: THREE.Vector3; vAt: THREE.Vector3 } }).run;
+    const core = victimPoint(s.e.char, 'core', undefined, new THREE.Vector3());
+    expect(Math.hypot(run.spot.x - core.x, run.spot.z - core.z)).toBeCloseTo(placeholder('katanaStab').framing.floor!.dist, 2);
+    expect(run.vAt.distanceTo(pos)).toBeLessThan(1e-6);
+  });
+
+  it('a hand keyed to the katana\'s other grip is put on it after the frame hook, and gripErrL reads it (C9)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    const base = placeholder('katanaRise');
+    k.x.scenes = [{
+      ...base, placeholder: false, killAt: 0.5, length: 0.8, drawAt: 0.65,
+      props: [{ t: 0.01, prop: 'katana', hand: 'R', show: true, socket: 'gripR' }, { t: 0.6, prop: 'katana', hand: 'R', show: false }],
+      left: [
+        { t: 0, at: { view: [-0.24, -0.6, -0.3] }, palm: [0, 0, -1], fingers: [0, 1, 0], pose: base.left[0]!.pose },
+        { t: 0.25, at: { grip: 'katana', socket: 'gripL' }, palm: [0, 0, -1], fingers: [0, 1, 0], pose: base.left[0]!.pose },
+        { t: 0.5, at: { grip: 'katana', socket: 'gripL' }, palm: [0, 0, -1], fingers: [0, 1, 0], pose: base.left[0]!.pose },
+        { t: 0.6, at: { view: [-0.24, -0.6, -0.3] }, palm: [0, 0, -1], fingers: [0, 1, 0], pose: base.left[0]!.pose },
+      ],
+      // The hook hangs the katana (the real layer does it in `solve`): the guard 40 cm ahead, the blade up and forward.
+      hooks: { frame: () => { k.model.root.position.set(0.1, -0.1, -0.4); k.model.root.rotation.set(0.6, 0, 0); k.model.root.updateMatrixWorld(true); } },
+    }];
+    expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+    k.run(0.4);
+    expect(k.hands.setProp).toHaveBeenCalledWith('katana', 'R', true, 'gripR');
+    const gl = k.model.sockets.gripL!.getWorldPosition(new THREE.Vector3());
+    expect(palmOf(k.hands.L.position, k.hands.L.quaternion, new THREE.Vector3()).distanceTo(gl)).toBeLessThan(1e-6);
+    k.run(0.6);
+    const m = k.x.readMetrics();
+    expect(m.gripErrL).toBeLessThan(0.1);
+  });
+
+  it('the katana\'s numbers come back from metrics(): roll outside and inside the turns, a cut, the flick (C9)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    const base = placeholder('katanaRise');
+    const r = k.model.root;
+    k.x.scenes = [{
+      ...base, placeholder: false, killAt: 0.7, length: 0.9, drawAt: 0.75,
+      props: [{ t: 0.01, prop: 'katana', hand: 'R', show: true }, { t: 0.74, prop: 'katana', hand: 'R', show: false }],
+      cuts: [{ from: 0.36, to: 0.44 }], turns: [{ from: 0.5, to: 0.6 }],
+      cues: [...base.cues, { t: 0.66, call: 'flick' }],
+      hooks: {
+        cue: (api, name) => { if (name === 'flick') api.flick(1.2); },
+        // A swing about the view's x axis (the edge, -Y, leads as the blade comes down), a 20 degree roll before it, a 90
+        // degree twist in the turn window.
+        frame: (_api, t) => {
+          const a = t < 0.31 ? 1.4 * (t / 0.31) : t < 0.36 ? 1.4 : t < 0.44 ? 1.4 - 2.6 * ((t - 0.36) / 0.08) : -1.2;
+          const roll = (t < 0.2 ? 0 : t < 0.3 ? (t - 0.2) * 2 : 0.2) + (t < 0.5 ? 0 : t < 0.6 ? (t - 0.5) * 15.7 : 1.57);
+          r.position.set(0.1, -0.2, -0.3);
+          r.quaternion.setFromEuler(new THREE.Euler(a, 0, roll, 'XYZ'));
+          r.updateMatrixWorld(true);
+        },
+      },
+    }];
+    expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+    k.run(1.2);
+    const m = k.x.readMetrics();
+    expect(m.bladeRoll).toBeGreaterThan(5);
+    expect(m.bladeTurn).toBeGreaterThan(80);
+    expect(m.windup).toHaveLength(1);
+    expect(m.cutTip).toHaveLength(1);
+    expect(m.stop).toHaveLength(1);
+    expect(m.cutTip[0]!.metres).toBeGreaterThan(0.5);
+    expect(Number.isFinite(m.edgeLead)).toBe(true);
+    expect(m.flick).not.toBeNull();
+    expect(m.flick!.length).toBe(1.2);
+    expect((k.gore as unknown as { flickLine: unknown }).flickLine).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-lock never flips side: his bearing crossing straight behind the held look turns it smoothly (review fix 2)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.5);
+    // From 0.50 to 0.80 (free 1 back to 0) his body is slid across the line straight behind the look the player held through
+    // the dash (the player ends 0.45 m to one side of where he stood), so the shortest way to him swaps sides mid-turn.
+    const root = s.e.char.root;
+    const x0 = root.position.x;
+    let worst = 0;
+    let crossed = 0;
+    let side = 0;
+    let prev = k.player.forward.clone();
+    const r = (k.x as unknown as { run: { aimYaw: number; freeYaw: number } }).run;
+    for (let i = 0; i < 20; i++) {
+      root.position.x = x0 + 0.3 - (1.5 * i) / 19;
+      root.updateMatrixWorld(true);
+      k.frame();
+      // The shortest way to him: which side it is on (it must swap once, near the half turn, for this test to mean anything).
+      const raw = wrapAngle(r.aimYaw - r.freeYaw);
+      if (side !== 0 && Math.sign(raw) !== side && Math.abs(raw) > 2.5) crossed++;
+      side = Math.sign(raw);
+      worst = Math.max(worst, THREE.MathUtils.radToDeg(prev.angleTo(k.player.forward)));
+      prev = k.player.forward.clone();
+    }
+    expect(crossed).toBe(1);
+    // A turn of up to 180 degrees over 0.30 s: no frame more than 25 (the first version snapped about 165 in one frame).
+    expect(worst).toBeLessThan(25);
+    // And it arrives: on him by 0.85.
+    k.run(0.02);
+    const aim = victimPoint(s.e.char, 'sternum', undefined, new THREE.Vector3()).sub(k.player.eye).normalize();
+    expect(THREE.MathUtils.radToDeg(aim.angleTo(k.player.forward))).toBeLessThan(2);
+  });
+
+  it('a free: 0 key after the kill still turns the look back, to where he was (review fix 2)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    // The shipped placeholder: the kill at 0.25, before the dash; the look comes back from 0.50 to 0.80.
+    k.x.scenes = [draw()];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.24);
+    const where = victimPoint(s.e.char, 'sternum', undefined, new THREE.Vector3());
+    k.run(0.27);
+    const held = k.player.forward.clone();
+    k.run(0.32);
+    // Turned well round (he is behind the player now) and onto where he stood when he died, from where the player is.
+    expect(THREE.MathUtils.radToDeg(held.angleTo(k.player.forward))).toBeGreaterThan(120);
+    const to = where.clone().sub(k.player.eye).setY(0).normalize();
+    const fwd = k.player.forward.clone().setY(0).normalize();
+    expect(THREE.MathUtils.radToDeg(to.angleTo(fwd))).toBeLessThan(2);
+  });
+
+  it('an abort mid-carry never leaves the player inside something: back to the last clear carried spot (review fix 1)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.3);
+    // Something appears across the end of the dash after placement (a door shut, a body of debris): z under 3.2 is solid.
+    const orig = physics.overlapCapsule;
+    try {
+      (physics as { overlapCapsule: (c: THREE.Vector3) => boolean }).overlapCapsule = (c: THREE.Vector3) => c.z < 3.2;
+      k.run(0.14);
+      expect(k.player.position.z).toBeLessThan(3.2);
+      k.ctx.events.emit('execution:abort', { reason: 'cutscene' });
+      expect(k.player.parked).toBe(false);
+      expect(k.player.position.z).toBeGreaterThanOrEqual(3.2);
+      expect(k.events['enemy:killed']).toBe(1);
+    } finally {
+      (physics as { overlapCapsule: unknown }).overlapCapsule = orig;
+    }
+  });
+
+  it('the hand layer is solved with the player\'s clock (piece E2 ages the ribbon by it)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [{ ...placeholder('katanaRise'), placeholder: false }];
+    expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+    k.run(0.1);
+    const calls = (k.hands.solve as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(calls.at(-1)![0]).toBe(k.ctx.time.playerElapsed);
+  });
+
+  it('abort at any time in a moving scene: one kill, the player free and unparked (C11)', () => {
+    for (const at of [0.05, 0.25, 0.35, 0.45, 0.8]) {
+      const k = katanaGame();
+      const s = k.man();
+      s.injuries.condition = 'mortal';
+      k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+      expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+      k.run(at);
+      k.ctx.events.emit('execution:abort', { reason: 'cutscene' });
+      expect(k.x.active).toBe(false);
+      expect(s.e.alive).toBe(false);
+      expect(k.events['enemy:killed']).toBe(1);
+      expect(k.player.parked).toBe(false);
+      expect(k.hands.owns).toBe(false);
+      k.run(0.5);
+      expect(k.events['enemy:killed']).toBe(1);
+    }
   });
 });

@@ -66,6 +66,7 @@ const scene: ExecScene = {
     floor: { dist: DIST, aim: 'head', drop: DROP },
     downed: { dist: DIST, aim: 'head', drop: DROP },
   },
+  ground: { anchor: 'head' },
   allowed: f => f.headWhole,
   // Common reliable finisher on scripted floor targets alongside floorPistol/floorKnife; sole automatic finisher on downed ragdolls.
   weight: f => (f.body === 'floor' ? 1.6 : 1),
