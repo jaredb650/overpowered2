@@ -35,11 +35,11 @@ export const FRONT_SIGHT_Z = -0.755;
 export const LONG_FRONT_SIGHT_Z = -0.915;
 export const SAWN_FRONT_SIGHT_Z = -0.345;
 export const REAR_SIGHT_Z = -0.235;
-/** Rear notch's top (the sight line) and the front post's tip above the bore: raised well over the action. */
-export const SIGHT_H = 0.046;
-export const POST_H = 0.047;
-/** Where the eye sits when aimed, along the rifle (behind the wrist): every barrel's relief keeps it here. */
-export const EYE_Z = 0.34;
+/** Rear notch's top (the sight line) and the front post's tip above the bore: compact battle-zero height. */
+export const SIGHT_H = 0.025;
+export const POST_H = 0.026;
+/** Where the eye sits when aimed, along the rifle (cheek weld on the comb): every barrel's relief keeps it here. */
+export const EYE_Z = 0.22;
 export const BAYONET_BLADE_START = -0.775;
 export const BAYONET_BLADE_END = -1.175;
 /** How far the rifle travels in the stab and the lunge, and the lunge's wrench back (the plan's 22 / 30 / 12 cm were start
@@ -473,8 +473,8 @@ function receiver(m: Mesher): void {
 }
 
 /**
- * Rear barrel (chamber to z -0.360, always visible) and tall leaf rear sight at z -0.235 (folded down, slider, plain
- * cut graduation lines, NO numerals, clean open notch at y = BORE + SIGHT_H).
+ * Rear barrel (chamber to z -0.360, always visible) and tangent leaf rear sight at z -0.235 (folded flat at battle zero
+ * on its curved ramp, range slider near the hinge, plain cut graduation lines, NO numerals, clean open notch at y = BORE + SIGHT_H).
  */
 function rearBarrelAndSight(m: Mesher): void {
   m.at([0, BORE, 0], null, () => {
@@ -486,7 +486,7 @@ function rearBarrelAndSight(m: Mesher): void {
     ], 26, { chamfer: 0.0006 });
   });
 
-  // Tall tangent leaf rear sight ahead of the receiver, centered at z -0.235.
+  // Folded tangent leaf rear sight ahead of the receiver, centered at z -0.235.
   // Collar sleeve around the stepped barrel (z -0.262 to -0.206).
   m.use(BLUED);
   m.at([0, BORE, -0.235], null, () => {
@@ -494,57 +494,61 @@ function rearBarrelAndSight(m: Mesher): void {
       [0.0132, 0.028, 0], [0.0146, 0.025], [0.0146, -0.025], [0.0130, -0.028, 0],
     ], 24, { chamfer: 0.0006 });
   });
-  // Twin curved elevation ramp cheeks flanking the leaf bed (leaving the sightline completely unobstructed).
+  // Twin curved elevation ramp cheeks flanking the leaf bed (leaving the sightline unobstructed).
   const rampWall = poly([
     [-0.260, BORE + 0.011, 0.001], [-0.208, BORE + 0.011, 0.001],
-    [-0.208, BORE + 0.0175, 0.002], [-0.232, BORE + 0.019, 0.003],
-    [-0.258, BORE + 0.0155, 0.002],
+    [-0.208, BORE + 0.0180, 0.002], [-0.232, BORE + 0.0204, 0.003],
+    [-0.258, BORE + 0.0170, 0.002],
   ], 0.001);
   m.mirror(() => m.at([0.0068, 0, 0], null, () => m.side(rampWall, 0.0032, { bevel: 0.0006 })));
-  // Standing leaf (z -0.237): a bevelled plate with a slot cut through it for the range slider, plain cut range lines either
-  // side of the slot (no numerals), a hinge pin at its foot. It carries the sight line well above the action, as rifles of
-  // that era did, so aimed the bolt and receiver sit low and small under the notch.
+  // Dark recessed bed beneath the folded leaf.
+  m.use(F.black);
+  m.at([0, BORE + 0.0174, -0.2445], null, () => m.box(0.0082, 0.0008, 0.025, 0));
+  // Folded tangent leaf resting flat along the ramp (z -0.258 to -0.231), with a central slider slot, plain cut range
+  // graduation ticks (no numerals), and its front hinge pin.
   m.use(STEEL_DARK);
-  m.at([0, 0, -0.2372], null, () => {
-    m.front(poly([
-      [-0.0072, BORE + 0.0120, 0.0012], [0.0072, BORE + 0.0120, 0.0012],
-      [0.0072, BORE + 0.0412, 0.0015], [-0.0072, BORE + 0.0412, 0.0015],
-    ], 0.0012), 0.0024, {
-      bevel: 0.0005,
-      holes: [poly([[-0.0018, BORE + 0.0158], [0.0018, BORE + 0.0158], [0.0018, BORE + 0.0372], [-0.0018, BORE + 0.0372]], 0.0009)],
-    });
+  m.at([0, BORE + 0.0194, -0.2445], null, () => {
+    const leaf = poly([
+      [-0.0056, 0.0135, 0.0012], [0.0056, 0.0135, 0.0012],
+      [0.0056, -0.0105, 0.001], [0.0034, -0.0138, 0.0012],
+      [-0.0034, -0.0138, 0.0012], [-0.0056, -0.0105, 0.001],
+    ], 0.001);
+    const slot = poly([[-0.0017, 0.0105], [0.0017, 0.0105], [0.0017, -0.0090], [-0.0017, -0.0090]], 0.0008);
+    m.top(leaf, 0.0022, { bevel: 0.0005, holes: [slot] });
+    // Plain cut range lines across the rails either side of the slot.
     m.use(F.black);
     for (let i = 0; i < 5; i++) {
-      m.mirror(() => m.at([0.0046, BORE + 0.018 + i * 0.0042, 0.00125], null, () => m.box(0.0022, 0.0004, 0.0003, 0)));
+      m.mirror(() => m.at([0.0036, 0.00115, 0.009 - i * 0.0042], null, () => m.box(0.0020, 0.0003, 0.0006, 0)));
     }
+    // Front hinge pin seated between the ramp cheeks.
     m.use(STEEL_DARK);
-    m.at([0, BORE + 0.0128, 0], [0, Math.PI / 2, 0], () => m.cyl(0.0018, 0.0168, 12, 0.0003));
+    m.at([0, -0.0002, -0.0130], [0, Math.PI / 2, 0], () => m.cyl(0.0016, 0.0156, 12, 0.0003));
   });
-  // Range slider clamped round the leaf's foot, with a knurled release each side.
+  // Range slider riding the folded leaf near its battle-zero position, with a knurled release each side.
   m.use(BLUED);
-  m.at([0, BORE + 0.0178, -0.2372], null, () => {
+  m.at([0, BORE + 0.0202, -0.2500], null, () => {
     m.front(poly([
-      [-0.0094, -0.0024, 0.0008], [0.0094, -0.0024, 0.0008], [0.0094, 0.0022, 0.0012], [-0.0094, 0.0022, 0.0012],
-    ], 0.0008), 0.0058, { bevel: 0.0006 });
-    m.mirror(() => m.at([0.0097, 0, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0022, 0.0016, STEEL_DARK, 10, 0.0003)));
+      [-0.0072, -0.0022, 0.0008], [0.0072, -0.0022, 0.0008], [0.0072, 0.0018, 0.0012], [-0.0072, 0.0018, 0.0012],
+    ], 0.0008), 0.0062, { bevel: 0.0006 });
+    m.mirror(() => m.at([0.0075, 0, 0], [0, Math.PI / 2, 0], () => knurl(m, 0.0022, 0.0016, STEEL_DARK, 10, 0.0003)));
   });
-  // Notch bar at REAR_SIGHT_Z (-0.235) across the leaf's head: 40 mm wide, a bevelled base bar and two ears whose flat tops
-  // sit exactly on the sight line (y = BORE + SIGHT_H) either side of a 4.4 mm U-notch, so aimed the post's tip stands flush with
-  // the ears in the notch. Built as convex pieces: a concave notch outline's cap fills the notch (the Mattock's note).
+  // Compact notch head at REAR_SIGHT_Z (-0.235) at the rear end of the folded leaf: 22 mm wide, bevelled base bar and two
+  // ears whose flat tops sit exactly on the sight line (y = BORE + SIGHT_H) either side of a 4.0 mm U-notch, so aimed the
+  // post's tip stands flush with the ears in the notch. Built as convex pieces (a concave notch outline's cap fills the notch).
   m.use(BLUED);
   m.at([0, 0, REAR_SIGHT_Z], null, () => {
     m.front(poly([
-      [-0.0200, BORE + SIGHT_H - 0.0076, 0.0008], [0.0200, BORE + SIGHT_H - 0.0076, 0.0008],
-      [0.0200, BORE + SIGHT_H - 0.0044, 0.0006], [-0.0200, BORE + SIGHT_H - 0.0044, 0.0006],
-    ], 0.0006), 0.0050, { bevel: 0.0004 });
+      [-0.0110, BORE + SIGHT_H - 0.0068, 0.0006], [0.0110, BORE + SIGHT_H - 0.0068, 0.0006],
+      [0.0110, BORE + SIGHT_H - 0.0044, 0.0005], [-0.0110, BORE + SIGHT_H - 0.0044, 0.0005],
+    ], 0.0005), 0.0056, { bevel: 0.0004 });
     m.mirror(() => m.front(poly([
-      [0.0022, BORE + SIGHT_H - 0.0052, 0.0003], [0.0200, BORE + SIGHT_H - 0.0052, 0.0006],
-      [0.0200, BORE + SIGHT_H - 0.0022, 0.0012], [0.0172, BORE + SIGHT_H, 0.0006], [0.0022, BORE + SIGHT_H, 0.0003],
-    ], 0.0004), 0.0046, { bevel: 0.0004 }));
+      [0.0020, BORE + SIGHT_H - 0.0050, 0.0003], [0.0110, BORE + SIGHT_H - 0.0050, 0.0005],
+      [0.0110, BORE + SIGHT_H - 0.0018, 0.0011], [0.0088, BORE + SIGHT_H, 0.0005], [0.0020, BORE + SIGHT_H, 0.0003],
+    ], 0.0004), 0.0050, { bevel: 0.0004 }));
   });
 }
 
-/** Hooded front sight: barrel band, tall ramped pedestal, sharp post with its tip at y = BORE + POST_H, round hood. */
+/** Hooded front sight: barrel band, compact ramped pedestal, sharp post with its tip at y = BORE + POST_H, round hood. */
 function hoodedFrontSight(m: Mesher, z: number, barrelR: number): void {
   m.at([0, BORE, z], null, () => {
     // Barrel band sleeve wrapping the barrel cleanly.
@@ -552,22 +556,22 @@ function hoodedFrontSight(m: Mesher, z: number, barrelR: number): void {
     m.lathe([
       [barrelR - 0.0002, 0.012, 0], [barrelR + 0.0018, 0.010], [barrelR + 0.0018, -0.010], [barrelR - 0.0002, -0.012, 0],
     ], 24, { chamfer: 0.0005 });
-    // Tall sculpted ramp pedestal lifting the post to the raised sight line.
+    // Compact sculpted ramp pedestal rising smoothly off the barrel band.
     const ramp = poly([
-      [0.014, barrelR - 0.0005, 0.001], [-0.010, barrelR - 0.0005, 0.001],
-      [-0.009, POST_H - 0.0105, 0.0012], [0.003, POST_H - 0.0105, 0.0015], [0.013, barrelR + 0.004, 0.002],
+      [0.013, barrelR - 0.0005, 0.001], [-0.010, barrelR - 0.0005, 0.001],
+      [-0.009, POST_H - 0.0085, 0.0012], [0.004, POST_H - 0.0085, 0.0015], [0.012, barrelR + 0.0028, 0.002],
     ], 0.0008);
-    m.side(ramp, 0.0066, { bevel: 0.0007 });
-    // Front sight post: a tapered blade, 3 mm at the tip, its tip exactly at y = POST_H.
+    m.side(ramp, 0.0064, { bevel: 0.0007 });
+    // Front sight post: crisp tapered blade, 2.6 mm at the tip, rising cleanly to exact tip at y = POST_H.
     m.use(F.black);
     const post = poly([
-      [-0.0021, POST_H - 0.0115, 0], [0.0021, POST_H - 0.0115, 0],
-      [0.0015, POST_H, 0], [-0.0015, POST_H, 0],
+      [-0.0018, POST_H - 0.0095, 0], [0.0018, POST_H - 0.0095, 0],
+      [0.0013, POST_H, 0], [-0.0013, POST_H, 0],
     ], 0);
     m.at([0, 0, -0.0005], null, () => m.front(post, 0.006, { bevel: 0.0002 }));
-    // Round hood centred a little under the tip (open front and rear), clear daylight round the post when aimed.
+    // Round protective sight hood centred slightly under the tip (open front and rear), clear daylight round the post in ADS.
     m.use(BLUED);
-    m.at([0, POST_H - 0.006, -0.0005], null, () => m.pipe(0.0108, 0.0096, 0.016, 28));
+    m.at([0, POST_H - 0.0025, -0.0005], null, () => m.pipe(0.0096, 0.0084, 0.016, 28));
   });
 }
 
@@ -893,16 +897,17 @@ function sawnPart(m: Mesher): void {
       for (const y of [-0.0065, 0.0065]) {
         m.at([0, y, SAWN_MUZZLE_Z - 0.0002], [0, 0, 0.14], () => m.box(0.013, 0.0005, 0.0003, 0));
       }
-      // Crude front sight at z -0.345: a tall block brazed on the sawn barrel, a filed post and bead on it, the bead's top at
-      // y = BORE + SIGHT_H + 0.0005 (local 0.0361 above the barrel's top at 0.0104), on the raised sight line.
+      // Crude hand-filed front sight at z -0.345: a low block brazed on the sawn barrel, a filed post and bead on it,
+      // the bead's top at y = BORE + SIGHT_H + 0.0005 (local 0.0151 above the barrel's top at 0.0104).
       m.at([0, 0.0104, SAWN_FRONT_SIGHT_Z], null, () => {
+        const beadTop = SIGHT_H + 0.0005 - 0.0104;
         m.use(STEEL_DARK);
         m.side(poly([
-          [0.009, 0, 0.0008], [-0.006, 0, 0.0008], [-0.004, 0.029, 0.0012], [0.003, 0.029, 0.0012], [0.008, 0.008, 0.002],
-        ], 0.0006), 0.0052, { bevel: 0.0005 });
+          [0.008, 0, 0.0008], [-0.006, 0, 0.0008], [-0.004, beadTop - 0.0054, 0.001], [0.003, beadTop - 0.0054, 0.001],
+        ], 0.0006), 0.0050, { bevel: 0.0005 });
         m.use(BRIGHT_STEEL);
-        m.at([0, 0.0321, -0.0005], null, () => m.box(0.0020, 0.0062, 0.0034, 0.0003));
-        m.at([0, 0.0352, -0.0005], null, () => m.cyl(0.0009, 0.0022, 10, 0.0002));
+        m.at([0, beadTop - 0.0032, -0.0005], null, () => m.box(0.0018, 0.0046, 0.0034, 0.0003));
+        m.at([0, beadTop - 0.0009, -0.0005], null, () => m.cyl(0.0009, 0.0022, 10, 0.0002));
       });
     });
 
@@ -1437,7 +1442,7 @@ export function furrowDef(kit: Kit): ViewDef {
     mods,
     pos: [0.145, -0.125, -0.41],
     rot: [0.02, 0.075, 0],
-    // Iron sights: the hooded post's tip seen in the standing leaf's notch, the eye EYE_Z behind the wrist.
+    // Iron sights: the compact hooded post's tip seen in the folded tangent leaf's notch, the eye EYE_Z behind the wrist.
     sight: [0, BORE + POST_H, FRONT_SIGHT_Z],
     rear: [0, BORE + SIGHT_H, REAR_SIGHT_Z],
     relief: EYE_Z - FRONT_SIGHT_Z,

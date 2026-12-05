@@ -9,9 +9,9 @@ import { join } from 'node:path';
 import { layout, sheetHtml } from '../lib/sheet-layout.mjs';
 
 const BORE = 0.042;
-// The raised irons (models/furrow.ts SIGHT_H, POST_H).
-const SIGHT_H = 0.046;
-const POST_H = 0.047;
+// Compact battle-zero irons (models/furrow.ts SIGHT_H, POST_H).
+const SIGHT_H = 0.025;
+const POST_H = 0.026;
 
 export default async function furrowVm(page, helpers) {
   await page.waitForFunction(() => !!window.__vm, { timeout: 60000 });

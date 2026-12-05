@@ -664,11 +664,12 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   lug under it, a steel butt plate with a bright worn rim and a heel tang. Receiver: a turned front ring, open top between a
   scalloped left wall and a lower right wall, the bolt riding through it, a rear bridge with a slotted clip guide (ears top at
   y 0.0596, under the sight line), floor plate, trigger guard with its bow cut out. Lathe barrel stepped from Ø 28 to Ø 17 mm.
-  Raised irons, as rifles of that era carried them, so aimed the action sits low and small: a standing leaf at z −0.237
-  with a slot cut through it and plain range lines (no numerals), a slider at its foot, and across its head a 40 mm notch bar
-  of two convex ears whose flat tops sit on the sight line (`SIGHT_H` 46 mm over the bore) round a 4.4 mm U-notch (a concave
-  notch outline's cap fills the notch, as the Mattock found). Front post 3 mm at the tip (`POST_H` 47 mm) on a tall ramp under
-  a round hood at z −0.755; the cut-down's brazed block and bead stand to the same line. Bright bolt, handle turned well down,
+  Battle-zero tangent irons: a folded horizontal leaf resting flat along its curved ramp at z −0.258..−0.231 with a central
+  slider slot, plain range ticks (no numerals), front hinge pin, and knurled range slider near the hinge; across its rear end
+  (z −0.235) sits a compact 22 mm notch head of two convex ears whose flat tops sit on the sight line (`SIGHT_H` 25 mm over the
+  bore) round a 4.0 mm U-notch (a concave notch outline's cap fills the notch, as the Mattock found). Compact front post 2.6 mm
+  at the tip (`POST_H` 26 mm) on a low sculpted ramp under a round hood at z −0.755; the cut-down's low brazed block and bright
+  bead stand to the same line. Bright bolt, handle turned well down,
   Ø 22 mm knob at `BORE` − 29 mm; the cocking piece is dark steel so it does not flare under the eye when aimed.
 - **Finishes.** Walnut `0x85522f` (rough 0.6, `Kind.wood` grain along the stock), darker walnut in the grooves, blued steel,
   bright brushed steel, dark steel for screws and swivels; brass only on cartridges and the scope drum; pale raw wood and bare
@@ -679,9 +680,10 @@ the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish
   `scopeFront` (`furrowScope`, 24 mm left of the bore and 52 above, so the strip still loads; built on `acog()`'s pattern).
   Lengths from the visible bounds: 1,110 mm plain, 1,270 long, 471 cut-down, 1,505 with the bayonet, blade 400.
 - **Aim.** `sight` the post tip `[0, BORE + POST_H, −0.755]`, `rear` the notch `[0, BORE + SIGHT_H, −0.235]`; every barrel's
-  `relief` is `EYE_Z` (0.34, the eye behind the wrist) minus its post's z: 1.095 plain, 1.255 long, 0.685 cut-down. The scope
-  has its own `sight` and `relief`. The first irons (notch 21 mm over the bore, eye at 0.205) put the bolt's rear end, the knob
-  and the hands round a tiny notch: raising the line 25 mm and moving the eye back 13.5 cm is what made the picture read.
+  `relief` is `EYE_Z` (0.22, cheek weld on the comb) minus its post's z: 0.975 plain, 1.135 long, 0.565 cut-down. The scope
+  has its own `sight` and `relief`. Keeping the folded tangent leaf at 25 mm over the bore (`POST_H` 26 mm) clears the clip
+  guide ears and action cleanly with the bolt handle turned down and cocking piece darkened, while `EYE_Z` 0.22 keeps the 4.0 mm
+  U-notch and hooded post large and crisp in ADS without turning the rear sight into a vertical ladder.
 - **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.32
   (`HANDS.support`; the first build's own support pose stood the thumb straight up; forward of the rear sight so its fingers
   stay under the notch when aimed). Cut-down: `gripLSawn` at z −0.26, `gripRSawn` on the taped stub. `boltHold` on the knob
