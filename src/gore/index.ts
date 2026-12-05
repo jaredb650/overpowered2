@@ -2897,6 +2897,7 @@ export class Gore implements GoreSystem {
     const partial = what === 'partial' && HEAD_PARTIAL_ENABLED && canStump(char);
     const burst = what === 'burst' || (what === 'partial' && !partial);
     const down = this.owned.get(char);
+    const isStomp = damage.source === 'stomp' || damage.source === 'execute_stomp';
     // A body standing in a collapse keeps its head to a blast, as it always has; told what to do, it does it.
     if (down && neck !== undefined && !char.severed.has('head') && (down.down || outcome !== undefined)) {
       const wasDown = down.down !== null;
@@ -2909,7 +2910,7 @@ export class Gore implements GoreSystem {
       }
       if (wasDown) {
         const { audio, time } = this.ctx;
-        if (damage.source !== 'stomp' && damage.source !== 'execute_stomp') {
+        if (!isStomp) {
           audio.play('enemy_headshot', { position: at, volume: 0.75 });
           audio.play('enemy_headshot2', { position: at, volume: 0.5625 });
           audio.play('enemy_headshot3', { position: at, volume: 0.75 });
@@ -2927,7 +2928,7 @@ export class Gore implements GoreSystem {
         const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
         down.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
       }
-      if (wasDown && damage.source !== 'stomp' && damage.source !== 'execute_stomp') this.ctx.audio.play('enemy_die', { position: at, volume: 0.5 });
+      if (wasDown && !isStomp) this.ctx.audio.play('enemy_die', { position: at, volume: 0.5 });
       return;
     }
     if (neck === undefined || down || char.severed.has('head')) {
@@ -2938,7 +2939,7 @@ export class Gore implements GoreSystem {
     const at = this.headAt(char, neck);
 
     // Same frame, in this order: chips, sound, stutter. Nothing here waits on anything.
-    if (damage.source !== 'stomp' && damage.source !== 'execute_stomp') {
+    if (!isStomp) {
       audio.play('enemy_headshot', { position: at, volume: 0.75 });
       audio.play('enemy_headshot2', { position: at, volume: 0.5625 });
       audio.play('enemy_headshot3', { position: at, volume: 0.75 });
@@ -2976,7 +2977,7 @@ export class Gore implements GoreSystem {
       const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
       body.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
     }
-    if (damage.source !== 'stomp' && damage.source !== 'execute_stomp') audio.play('enemy_die', { position: at, volume: 0.5 });
+    if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
   }
 
   private readonly headVolley = new Map<CharacterInstance, number>();
