@@ -18,6 +18,7 @@ import * as THREE from 'three';
 import { CG, type DamageInfo, type RayHit } from '../../../core/contracts';
 import type { WeaponId } from '../../../core/gameplay';
 import { wrapAngle } from '../../../core/math';
+import { isMelee } from '../../../weapons/melee/data';
 import type { Outpost } from '../index';
 import {
   TACTICS,
@@ -69,6 +70,8 @@ export class PlatoonController implements HabitEmitter {
   activeScheme: SchemeId | null = null;
   /** Cached flag refreshed every 0.15 s: true when any fighting ally within 48 m is on the player's unseen flank/rear. */
   hasActiveFlanker = false;
+  /** True when any fighting ally outside the player's forward cone (`lookDot < 0.25`) can currently see/shoot the player. */
+  hasFlankingShooter = false;
   /** True when >= 2 active fighting squads are on the field (lets frontal pinners hold fire while flankers arrive). */
   hasMultiSquad = false;
   /** Shared platoon rally point when countering a sword rusher (tight mutual-support hedgehog). */
@@ -130,6 +133,7 @@ export class PlatoonController implements HabitEmitter {
     this.leaderAssignedThisRound = false;
     this.activeScheme = null;
     this.hasActiveFlanker = false;
+    this.hasFlankingShooter = false;
     this.hasMultiSquad = false;
     this.swordRally.set(0, 0, 0);
     this.thinkAt = 0;
@@ -192,6 +196,9 @@ export class PlatoonController implements HabitEmitter {
       this.sergeantInCommand = false;
     } else if (this.leader && !this.radioman && s.squad === this.leader.squad && s !== this.leader) {
       this.radioman = s;
+    }
+    if (this.habits.has('swordRush') && !s.squad.directed) {
+      s.squad.onSwordDetected(this.outpost.w.now);
     }
   }
 
@@ -349,20 +356,43 @@ export class PlatoonController implements HabitEmitter {
       const pFwd = this.outpost.w.player.forward;
       const soldiers = this.outpost.soldiers;
       let flanker = false;
+      let anySeesFast = false;
       for (let i = 0; i < soldiers.length; i++) {
         const m = soldiers[i]!;
         if (!m.fighting || m.silent) continue;
+        if (m.sees) anySeesFast = true;
         const dx = m.e.position.x - pPos.x;
         const dz = m.e.position.z - pPos.z;
         const dXZ = Math.hypot(dx, dz);
         if (dXZ <= 1.5 || dXZ > 50) continue;
         const dot = (dx * pFwd.x + dz * pFwd.z) / dXZ;
-        if (dot < 0.28 && (m.sees || m.canShoot || now - m.firedAt < 3.0)) {
+        if (dot < 0.22 && (m.sees || m.canShoot || now - m.firedAt < 3.0)) {
           flanker = true;
           break;
         }
       }
       this.hasActiveFlanker = flanker;
+
+      // Instant visual weapon reaction (0.25 s cadence instead of waiting up to 2 s for next think tick)
+      if (anySeesFast || this.outpost.hoses.n > 0) {
+        const curWep = (this.outpost.w.ctx.weapons as unknown as { current?: string } | undefined)?.current;
+        if (curWep && isMelee(curWep as WeaponId) && !this.habits.has('swordRush')) {
+          this.habits.onPlayerWeapon(curWep as WeaponId, now, this);
+          for (let i = 0; i < this.outpost.squads.length; i++) {
+            const q = this.outpost.squads[i]!;
+            if (!q.directed && q.fighters() > 0) q.onSwordDetected(now);
+          }
+          this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+        } else if ((curWep === 'kiln' || this.outpost.hoses.n > 0) && !this.habits.has('flamethrower')) {
+          this.habits.onPlayerWeapon('kiln', now, this);
+          for (let i = 0; i < this.outpost.squads.length; i++) {
+            const q = this.outpost.squads[i]!;
+            if (!q.directed && q.fighters() > 0) q.onFlamerDetected(now);
+          }
+          this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+        }
+      }
+
       let fightingSquads = 0;
       const squads = this.outpost.squads;
       for (let i = 0; i < squads.length; i++) {
@@ -370,6 +400,22 @@ export class PlatoonController implements HabitEmitter {
         if (!q.directed && q.fighters() > 0) fightingSquads++;
       }
       this.hasMultiSquad = fightingSquads >= 2;
+
+      let flankShooter = false;
+      const allS = this.outpost.soldiers;
+      for (let i = 0; i < allS.length; i++) {
+        const s = allS[i]!;
+        if (!s.fighting || s.silent) continue;
+        if (!s.sees && !s.canShoot) continue;
+        const dx = s.e.position.x - pPos.x;
+        const dz = s.e.position.z - pPos.z;
+        const dXZ = Math.hypot(dx, dz);
+        if (dXZ > 1.5 && dXZ <= 48 && (dx * pFwd.x + dz * pFwd.z) / dXZ < 0.25) {
+          flankShooter = true;
+          break;
+        }
+      }
+      this.hasFlankingShooter = flankShooter;
     }
 
     // Fast O(rooms) room-transition & live exit awareness (runs outside think() so thinkMs stays < 0.05 ms):
@@ -379,9 +425,13 @@ export class PlatoonController implements HabitEmitter {
       const room = this.graph.roomAt(pPos);
       const roomId = room && room.isIndoorRoom && room.exits.length >= 2 ? room.id : null;
       const changed = roomId !== this.openExitRoomId;
-      if (changed) this.roomEnteredAt = now;
+      if (changed) {
+        this.roomEnteredAt = now;
+        // React immediately on tick 1 when player enters a multi-exit room so exits shut fast!
+        if (roomId !== null) this.thinkAt = Math.min(this.thinkAt, now + 0.05);
+      }
       if (changed || (roomId !== null && now >= this.exitSyncAt)) {
-        this.exitSyncAt = now + 0.25;
+        this.exitSyncAt = now + 0.10;
         if (
           room &&
           roomId !== null &&
@@ -439,6 +489,7 @@ export class PlatoonController implements HabitEmitter {
     const currentWeapon = (o.w.ctx.weapons as unknown as { current?: string } | undefined)?.current;
     const prevFlamer = this.habits.has('flamethrower');
     const prevSword = this.habits.has('swordRush');
+    const prevWall = this.habits.has('wallShooting');
 
     this.habits.tick(
       now,
@@ -458,6 +509,9 @@ export class PlatoonController implements HabitEmitter {
     }
     if (!prevSword && this.habits.has('swordRush')) {
       for (let i = 0; i < this.activeSquads.length; i++) this.activeSquads[i]!.onSwordDetected(now);
+    }
+    if (!prevWall && this.habits.has('wallShooting')) {
+      for (let i = 0; i < this.activeSquads.length; i++) this.activeSquads[i]!.onWallShootingDetected(now);
     }
 
     // 3. Sergeant succession after 20 s leaderless window
@@ -482,7 +536,7 @@ export class PlatoonController implements HabitEmitter {
     const isWall = this.habits.has('wallShooting');
     const isLong = this.habits.has('rangeLong');
     const inRoomFor = now - this.roomEnteredAt;
-    const isCamp = this.habits.has('camping') || o.stillFor >= 3.5 || inRoomFor >= 8.0;
+    const isCamp = this.habits.has('camping') || o.stillFor >= 4.0 || inRoomFor >= 10.0;
     const isMultiExitRoom = room !== null && room.isIndoorRoom && room.exits.length >= 2;
 
     // 5. Scheme & task selection
@@ -521,7 +575,7 @@ export class PlatoonController implements HabitEmitter {
     this.planOpenField(now, threatPos, playerPos, isLong, n);
   }
 
-  /** Counter-wall-shooting: shift off interior drywall onto thick concrete cover / direct LOS (`envelop`) and kill the wall-shooter. */
+  /** Counter-wall-shooting: hold exterior 43.0 m non-thin stand-off perimeter (`holdAngle`) past 40 m wall-bang/sample range. */
   private planAntiWallShoot(now: number, playerPos: THREE.Vector3, n: number): void {
     const scheme: SchemeId = n >= 3 ? 'envelop' : 'fixAndFlank';
     this.setScheme(scheme, 'wallShooting');
@@ -536,17 +590,17 @@ export class PlatoonController implements HabitEmitter {
       const q = this.activeSquads[i]!;
       const deg = offsets[i % offsets.length]!;
       const sector = wrapAngle(baseBearing + (deg * Math.PI) / 180);
-      const range = 14.0;
+      const range = 43.0;
       _anchor.set(
         playerPos.x + Math.sin(sector) * range,
         playerPos.y,
         playerPos.z + Math.cos(sector) * range,
       );
-      const task: SquadTask = i === 0 ? 'fix' : i <= 2 ? 'hammer' : 'overwatch';
+      this.outpost.w.ctx.world.nav.nearest(_anchor, 8, _anchor);
       this.orders.issue(
         {
           squad: q,
-          task,
+          task: 'holdAngle',
           scheme,
           anchor: _anchor,
           sector,
@@ -560,39 +614,83 @@ export class PlatoonController implements HabitEmitter {
     }
   }
 
-  /** Counter-sword: each full squad locks into a tight mutual-support firing ball (`holdAngle`) on its own side instead of jogging single-file past the sword bot; tiny squads (`<= 2`) rally onto the nearest large squad. */
+  /** Counter-sword: rally all unengaged squads onto ONE sticky platoon firing ball (`swordRally`) for massed volley fire. */
   private planAntiSword(now: number, playerPos: THREE.Vector3, n: number): void {
     const scheme: SchemeId = n >= 2 ? 'bait' : 'fixAndFlank';
     this.setScheme(scheme, 'swordRush');
     const by = this.orderBy;
 
-    // Pick largest squad as fallback rally for tiny <=2-man squads
-    let mainSq = this.activeSquads[0]!;
-    let maxF = -1;
-    for (let i = 0; i < n; i++) {
-      const q = this.activeSquads[i]!;
-      const f = q.fighters();
-      if (f > maxF) {
-        maxF = f;
-        mainSq = q;
+    // Keep current swordRally sticky while >= 2 fighting allies hold near it and aren't already overrun in melee.
+    let nearRally = 0;
+    const rallyValid = this.swordRally.lengthSq() > 0.01 && this.swordRally.distanceTo(playerPos) >= 10.0;
+    if (rallyValid) {
+      const all = this.outpost.soldiers;
+      for (let i = 0; i < all.length; i++) {
+        const s = all[i]!;
+        if (s.fighting && s.e.position.distanceTo(this.swordRally) <= 7.0) nearRally++;
       }
     }
-    this.squadCentroid(mainSq, this.swordRally);
+    if (!rallyValid || nearRally < 2) {
+      // Pick the densest squad outside immediate melee (`>= 14 m`, ideally `18–34 m`) with rich nearby cover spots.
+      let mainSq = this.activeSquads[0]!;
+      let bestScore = -Infinity;
+      const coverSpots = this.outpost.cover.spots;
+      for (let i = 0; i < n; i++) {
+        const q = this.activeSquads[i]!;
+        if (!this.squadCentroid(q, _c)) continue;
+        const d = _c.distanceTo(playerPos);
+        const meleePenalty = d < 14.0 ? -25.0 : 0;
+        let nearCover = 0;
+        for (let si = 0; si < coverSpots.length; si++) {
+          const sp = coverSpots[si]!;
+          if (Math.abs(sp.position.y - _c.y) <= 2.0 && sp.position.distanceToSquared(_c) <= 30.25) {
+            nearCover++;
+            if (nearCover >= 12) break;
+          }
+        }
+        const score = q.fighters() * 10 + nearCover * 1.4 + meleePenalty - Math.abs(d - 24) * 0.45;
+        if (score > bestScore) {
+          bestScore = score;
+          mainSq = q;
+        }
+      }
+      this.squadCentroid(mainSq, this.swordRally);
+      // Anchor directly onto the CoverSpot near mainSq that maximizes neighboring CoverSpots within 5.0 m.
+      let bestRallySpot: THREE.Vector3 | null = null;
+      let bestSpotScore = -Infinity;
+      for (let si = 0; si < coverSpots.length; si++) {
+        const sp = coverSpots[si]!;
+        if (Math.abs(sp.position.y - this.swordRally.y) > 2.2) continue;
+        const dSq = sp.position.distanceTo(this.swordRally);
+        if (dSq > 16.0) continue;
+        const dP = sp.position.distanceTo(playerPos);
+        if (dP < 12.0 || dP > 44.0) continue;
+        let density = 0;
+        for (let sj = 0; sj < coverSpots.length; sj++) {
+          const sp2 = coverSpots[sj]!;
+          if (Math.abs(sp2.position.y - sp.position.y) <= 1.8 && sp2.position.distanceToSquared(sp.position) <= 25.0) {
+            density++;
+            if (density >= 14) break;
+          }
+        }
+        const sc = density * 3.0 - dSq * 0.4 - Math.abs(dP - 24.0) * 0.25;
+        if (sc > bestSpotScore) {
+          bestSpotScore = sc;
+          bestRallySpot = sp.position;
+        }
+      }
+      if (bestRallySpot) this.swordRally.copy(bestRallySpot);
+      else this.outpost.w.ctx.world.nav.nearest(this.swordRally, 5, this.swordRally);
+    }
 
     for (let i = 0; i < n; i++) {
       const q = this.activeSquads[i]!;
       if (!this.squadCentroid(q, _c)) continue;
-      const fighters = q.fighters();
-      const targetPos = fighters <= 2 && q !== mainSq ? this.swordRally : _c;
+      const distPlayer = _c.distanceTo(playerPos);
+      // Squads already in immediate melee (<= 14 m) with >= 2 fighters lock in place; everyone else converges on swordRally!
+      const targetPos = distPlayer <= 14.0 && q.fighters() >= 2 ? _c : this.swordRally;
       const b = Math.atan2(targetPos.x - playerPos.x, targetPos.z - playerPos.z);
-      const curD = targetPos.distanceTo(playerPos);
-      // Stand ground right where the squad already is if >= 14 m away so men stay bunched and shoot nonstop!
-      const range = curD >= 14 && curD <= 32 ? curD : 19;
-      _anchor.set(
-        playerPos.x + Math.sin(b) * range,
-        targetPos.y,
-        playerPos.z + Math.cos(b) * range,
-      );
+      _anchor.copy(targetPos);
       this.outpost.w.ctx.world.nav.nearest(_anchor, 5, _anchor);
 
       this.orders.issue(
@@ -612,7 +710,7 @@ export class PlatoonController implements HabitEmitter {
     }
   }
 
-  /** Counter-flamer: wide stand-off envelope (>= 17 m), zero doorway stacks, cover exits from afar. */
+  /** Counter-flamer: wide stand-off envelope, zero doorway stacks, cover indoor exits from 13.8-15.5 m LOS blockSpots. */
   private planAntiFlamer(now: number, playerPos: THREE.Vector3, room: PrecomputedRoom | null, n: number): void {
     const scheme: SchemeId = n >= 3 ? 'envelop' : 'fixAndFlank';
     this.setScheme(scheme, 'flamethrower');
@@ -622,12 +720,14 @@ export class PlatoonController implements HabitEmitter {
       ? Math.atan2(fwd.x, fwd.z)
       : this.squadBearing(this.activeSquads[0]!, playerPos);
 
-    // Even against flamer, if player is in a multi-exit room, hold angles from >= 15 m outside exits
+    // Against an indoor flamer, issue `block` so squads snap to the FARTHEST LOS-verified blockSpots (13.8-15.5 m):
+    // stays safely past the 12 m flamer keepout while keeping ALL room exits shut (<= 16 m LOS to doorway).
     if (room && room.isIndoorRoom && room.exits.length >= 2) {
       for (let i = 0; i < n; i++) {
         const q = this.activeSquads[i]!;
         const ex = room.exits[i % room.exits.length]!;
-        // Stand far back (14.5 m outside door) so well beyond 12 m flamer keepout
+        const ex2 = i + n < room.exits.length ? room.exits[i + n]! : null;
+        const ex3 = i + n * 2 < room.exits.length ? room.exits[i + n * 2]! : null;
         _anchor.set(
           ex.door.x + ex.outX * 14.5,
           ex.outsidePoint.y,
@@ -637,10 +737,12 @@ export class PlatoonController implements HabitEmitter {
         this.orders.issue(
           {
             squad: q,
-            task: i === 0 ? 'fix' : 'holdAngle',
+            task: 'block',
             scheme,
             anchor: _anchor,
             exitIndex: ex.index,
+            exitIndex2: ex2 ? ex2.index : -1,
+            exitIndex3: ex3 ? ex3.index : -1,
             sector,
             roomId: room.id,
             stayOutside: true,
@@ -658,7 +760,7 @@ export class PlatoonController implements HabitEmitter {
     for (let i = 0; i < n; i++) {
       const q = this.activeSquads[i]!;
       const sector = wrapAngle(baseBearing + (offsets[i % offsets.length]! * Math.PI) / 180);
-      const range = 22;
+      const range = 25;
       _anchor.set(
         playerPos.x + Math.sin(sector) * range,
         playerPos.y,
@@ -685,8 +787,8 @@ export class PlatoonController implements HabitEmitter {
   /**
    * Selects the room's true open exit: the exit with the LOWEST friendly blocking coverage
    * (`< 6 m` close blockers weighted `8 - d`, `6–18 m` outside LOS watchers weighted `3.5`, plus
-   * `distFromPlayer * 0.02` tiebreaker). Also records `openExitHasHerd` (true only when at least
-   * one other exit has real friendly coverage so `openExit` isn't advertised on an unguarded room).
+   * `distFromPlayer * 0.02` tiebreaker). Sets `openExitHasHerd` when the chosen exit is genuinely
+   * unblocked (`rawRisk < 1.0`) while all other exits have real friendly coverage (`>= 3.0`).
    */
   private selectOpenExit(
     room: PrecomputedRoom,
@@ -706,6 +808,7 @@ export class PlatoonController implements HabitEmitter {
     let best = exits[0]!;
     let bestScore = Infinity;
     let bestRawRisk = Infinity;
+    let secondBestRawRisk = Infinity;
     let coveredExits = 0;
 
     for (let i = 0; i < exits.length; i++) {
@@ -746,28 +849,62 @@ export class PlatoonController implements HabitEmitter {
         score -= ((hx / len) * ex.outX + (hz / len) * ex.outZ) * 20;
       }
       if (score < bestScore) {
+        if (bestRawRisk < secondBestRawRisk) secondBestRawRisk = bestRawRisk;
         bestScore = score;
         bestRawRisk = rawRisk;
         best = ex;
+      } else if (rawRisk < secondBestRawRisk) {
+        secondBestRawRisk = rawRisk;
       }
     }
 
     this.openExitRoomId = room.id;
     this.openExitSelected = best.index;
-    this.openExitHasHerd = coveredExits >= exits.length - 1 && bestRawRisk < 1.0;
+    let ambushReady = false;
+    _losTo.set(best.door.x + best.outX * 4.5, playerPos.y + 1.25, best.door.z + best.outZ * 4.5);
+    for (let si = 0; si < soldiers.length; si++) {
+      const s = soldiers[si]!;
+      if (!s.fighting) continue;
+      if (room.bounds.containsPoint(s.e.position)) continue;
+      const dx = s.e.position.x - best.door.x;
+      const dz = s.e.position.z - best.door.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= 22.0 && (dx * best.outX + dz * best.outZ >= -1.0 || s.squad.mode === 'ambush')) {
+        if (!checkLos) {
+          ambushReady = true;
+          break;
+        }
+        _losFrom.set(s.e.position.x, s.e.position.y + 1.4, s.e.position.z);
+        _losDir.subVectors(_losTo, _losFrom);
+        const len = _losDir.length();
+        if (len > 0.1 && len <= 23.0) {
+          _losDir.multiplyScalar(1 / len);
+          if (!physics.raycastInto(_losFrom, _losDir, len - 0.15, CG.World, _losHit)) {
+            ambushReady = true;
+            break;
+          }
+        }
+      }
+    }
+    const settledInRoom = this.outpost.w.now - this.roomEnteredAt >= 1.5;
+    this.openExitHasHerd =
+      settledInRoom &&
+      ambushReady &&
+      coveredExits >= exits.length - 1 &&
+      bestRawRisk < 0.1 &&
+      secondBestRawRisk >= 7.0;
     return best;
   }
 
   /**
    * Player inside a multi-exit indoor room:
    *  - Selects the least-blocked exit (`this.openExit`) with an L-ambush (`ambushLong`).
-   *    - While moving (`!isCamp`): deep L-ambush (`19.5 m`, `deepAmbush: true`) keeps the open exit
-   *      visually clear (< 18 m) so a fleeing player naturally runs out into the killzone.
-   *    - While camping (`isCamp`): tight cordon (`11.0 m`, `deepAmbush: false`) shuts ALL exits quickly.
-   *  - Assigns blocking/pushing/flushing squads to EVERY remaining exit (splitting fire teams across two exits
-   *    via `exitIndex2` whenever a room has more non-open exits than blocking squads).
-   *  - Against campers, periodically coordinates a synchronized 2-door grenade-led `clearRoom` and preserves
-   *    active breaching squads for `clearRoomActiveUntil` so `herd` does not cancel mid-breach.
+   *    - Runners: keep deep L-ambush up to 12.5 s so the open exit stays inviting (`herdedOut` + `ambushOpens`).
+   *    - Campers/strafers: tighten onto `ambushPoint` (`<= 15.5 m` LOS) at 2.5 s and `block` at 3.5 s so ALL exits shut fast.
+   *  - Assigns blocking/pushing/flushing squads to EVERY remaining exit (splitting fire teams across up to 3 exits
+   *    via `exitIndex2` / `exitIndex3` whenever a room has more non-open exits than blocking squads).
+   *  - Against campers, once exits have had time to shut (`>= 10 s`), coordinates a grenade-led `clearRoom`
+   *    (1 assaulter squad while remaining squads keep every exit covered).
    */
   private planIndoorRoom(
     now: number,
@@ -791,11 +928,13 @@ export class PlatoonController implements HabitEmitter {
     this.openExit = this.openExitHasHerd ? openEx.index : null;
 
     const inRoomFor = now - this.roomEnteredAt;
+    const isRunner = !isCamp && (this.outpost.track.speed >= 3.2 || this.habits.has('routes'));
+    const deepUntil = isRunner ? 12.5 : 2.5;
+    const blockOpenAt = isRunner ? 14.5 : 3.5;
     const useDeepAmbush =
-      !isCamp &&
-      this.outpost.stillFor < 2.2 &&
-      inRoomFor < 7.0 &&
-      openEx.deepAmbushSpots.length >= 2;
+      !holdDoorsOnly &&
+      inRoomFor < deepUntil &&
+      openEx.deepAmbushSpots.length >= 1;
     const ambushAnchor = useDeepAmbush ? openEx.deepAmbushPoint : openEx.ambushPoint;
     const ambushZone = useDeepAmbush ? openEx.deepAmbushZoneName : openEx.ambushZoneName;
 
@@ -834,9 +973,10 @@ export class PlatoonController implements HabitEmitter {
       if (ambushIdx >= 0) this.usedSquadIdx[ambushIdx] = true;
     }
 
-    // Decide between synchronized `clearRoom` (against campers once exits are being covered) vs `herd`
+    // Decide between grenade-led `clearRoom` (against campers once exits are shut) vs `herd`
     const canClear =
       isCamp &&
+      inRoomFor >= 10.0 &&
       !holdDoorsOnly &&
       !breachActive &&
       n >= 2 &&
@@ -844,21 +984,22 @@ export class PlatoonController implements HabitEmitter {
       now >= this.clearRoomCooldownAt &&
       this.hasClearGrenades(ambushIdx);
 
-    if (canClear && this.anySquadNearExit(room, 14)) {
+    if (canClear && this.anySquadNearExit(room, 28)) {
       this.setScheme('clearRoom', 'camping');
       this.clearRoomCooldownAt = now + 20;
-      this.clearRoomActiveUntil = now + 11.5;
-      const syncGoAt = now + 2.4;
+      this.clearRoomActiveUntil = now + 18.0;
+      const syncGoAt = now + 1.4;
 
       if (ambushIdx >= 0) {
         const sq = this.activeSquads[ambushIdx]!;
+        const openTask: SquadTask = inRoomFor >= blockOpenAt ? 'block' : 'ambushLong';
         this.orders.issue(
           {
             squad: sq,
-            task: 'ambushLong',
+            task: openTask,
             scheme: 'clearRoom',
-            anchor: openEx.ambushPoint,
-            place: openEx.ambushZoneName,
+            anchor: openTask === 'block' ? openEx.outsidePoint : openEx.ambushPoint,
+            place: openTask === 'block' ? openEx.outsideZoneName : openEx.ambushZoneName,
             exitIndex: openEx.index,
             openExitIndex: openEx.index,
             roomId: room.id,
@@ -872,33 +1013,84 @@ export class PlatoonController implements HabitEmitter {
         );
       }
 
-      let exitCursor = 0;
-      let assaulterCount = 0;
+      // Pick the single closest grenade-bearing squad to execute the clean flash/frag breach;
+      // distribute ALL non-open exits (with overflow) across the remaining blocking squads so exits stay shut!
+      let clearSquadIdx = -1;
+      let clearExit = this.assignedExits[0] ?? openEx;
+      let bestClearDist = Infinity;
       for (let i = 0; i < n; i++) {
         if (this.usedSquadIdx[i]) continue;
         const sq = this.activeSquads[i]!;
-        const ex = this.assignedExits[exitCursor % this.assignedExits.length] ?? openEx;
-        exitCursor++;
-        const isAssaulter = assaulterCount < 2 && this.squadHasGrenades(sq);
-        if (isAssaulter) assaulterCount++;
+        if (!this.squadHasGrenades(sq)) continue;
+        this.squadCentroid(sq, _c);
+        for (let ei = 0; ei < this.assignedExits.length; ei++) {
+          const ex = this.assignedExits[ei]!;
+          const d = _c.distanceTo(ex.outsidePoint);
+          if (d < bestClearDist) {
+            bestClearDist = d;
+            clearSquadIdx = i;
+            clearExit = ex;
+          }
+        }
+      }
+
+      if (clearSquadIdx >= 0) {
+        this.usedSquadIdx[clearSquadIdx] = true;
         this.orders.issue(
           {
-            squad: sq,
-            task: isAssaulter ? 'clear' : 'block',
+            squad: this.activeSquads[clearSquadIdx]!,
+            task: 'clear',
             scheme: 'clearRoom',
-            anchor: ex.outsidePoint,
-            place: ex.outsideZoneName,
-            exitIndex: ex.index,
+            anchor: clearExit.outsidePoint,
+            place: clearExit.outsideZoneName,
+            exitIndex: clearExit.index,
             openExitIndex: openEx.index,
-            goAt: isAssaulter ? syncGoAt : 0,
+            goAt: syncGoAt,
             roomId: room.id,
-            stayOutside: !isAssaulter,
+            stayOutside: false,
           },
           by,
           now,
           this.graph,
           this.outpost.w.ctx,
-          isAssaulter,
+          true,
+        );
+      }
+
+      const remBlockers: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (!this.usedSquadIdx[i]) remBlockers.push(i);
+      }
+      const otherExits: PrecomputedExit[] = [];
+      for (let ei = 0; ei < this.assignedExits.length; ei++) {
+        const ex = this.assignedExits[ei]!;
+        if (ex.index !== clearExit.index) otherExits.push(ex);
+      }
+      if (otherExits.length === 0) otherExits.push(clearExit);
+
+      for (let bi = 0; bi < remBlockers.length; bi++) {
+        const sq = this.activeSquads[remBlockers[bi]!]!;
+        const ex = otherExits[bi % otherExits.length]!;
+        const ex2 = bi + remBlockers.length < otherExits.length ? otherExits[bi + remBlockers.length]! : null;
+        const ex3 = bi + remBlockers.length * 2 < otherExits.length ? otherExits[bi + remBlockers.length * 2]! : null;
+        this.orders.issue(
+          {
+            squad: sq,
+            task: 'block',
+            scheme: 'clearRoom',
+            anchor: ex.outsidePoint,
+            place: ex.outsideZoneName,
+            exitIndex: ex.index,
+            exitIndex2: ex2 ? ex2.index : -1,
+            exitIndex3: ex3 ? ex3.index : -1,
+            openExitIndex: openEx.index,
+            roomId: room.id,
+            stayOutside: true,
+          },
+          by,
+          now,
+          this.graph,
+          this.outpost.w.ctx,
         );
       }
       return;
@@ -914,8 +1106,12 @@ export class PlatoonController implements HabitEmitter {
         room.id !== this.lastAmbushRoomId ||
         now >= this.indoorAmbushCooldownAt ||
         sq.mode === 'ambush';
-      // When camping and ambush cooldown hasn't expired, actively cover the open exit (`block`) instead of going silent again
-      const openTask: SquadTask = !freshAmbush && isCamp ? 'block' : 'ambushLong';
+      const forceBlockOpen =
+        holdDoorsOnly ||
+        inRoomFor >= blockOpenAt ||
+        (!useDeepAmbush && !freshAmbush) ||
+        (inRoomFor >= deepUntil && sq.mode !== 'ambush' && now - sq.lastAmbushSprungAt < 18.0);
+      const openTask: SquadTask = forceBlockOpen ? 'block' : 'ambushLong';
       if (openTask === 'ambushLong' && room.id !== this.lastAmbushRoomId) {
         this.lastAmbushRoomId = room.id;
         this.indoorAmbushCooldownAt = now + 20;
@@ -941,31 +1137,39 @@ export class PlatoonController implements HabitEmitter {
     }
 
     // Assign remaining squads to cover EVERY non-open exit (closest squad to each exit first).
-    // If there are more non-open exits than blocking squads, pair overflow exits onto `exitIndex2`
-    // so a blocking squad splits Team 0 and Team 1 across two exits and EVERY door gets shut fast!
-    const availableBlockers = n - (ambushIdx >= 0 ? 1 : 0);
-    let blockerCount = 0;
+    // When more non-open exits exist than blocking squads, distribute overflow exits to squads with the most fighters.
+    let availableBlockers = 0;
+    for (let i = 0; i < n; i++) if (!this.usedSquadIdx[i]) availableBlockers++;
+    const blockerOrder: number[] = [];
     for (let ei = 0; ei < this.assignedExits.length; ei++) {
-      if (blockerCount >= availableBlockers) break;
+      if (blockerOrder.length >= availableBlockers) break;
       const ex = this.assignedExits[ei]!;
       let pickIdx = -1;
-      let bestD = Infinity;
+      let bestScore = Infinity;
       for (let i = 0; i < n; i++) {
         if (this.usedSquadIdx[i]) continue;
         this.squadCentroid(this.activeSquads[i]!, _c);
-        const d = _c.distanceTo(ex.outsidePoint);
-        if (d < bestD) {
-          bestD = d;
+        const needOverflow = ei + availableBlockers < this.assignedExits.length;
+        const sizeBonus = needOverflow ? this.activeSquads[i]!.fighters() * 4.5 : 0;
+        const score = _c.distanceTo(ex.outsidePoint) - sizeBonus;
+        if (score < bestScore) {
+          bestScore = score;
           pickIdx = i;
         }
       }
       if (pickIdx < 0) break;
       this.usedSquadIdx[pickIdx] = true;
-      const overflowIdx = ei + availableBlockers;
-      const ex2 = overflowIdx < this.assignedExits.length ? this.assignedExits[overflowIdx]! : null;
-      blockerCount++;
+      blockerOrder.push(pickIdx);
+    }
+    for (let bi = 0; bi < blockerOrder.length; bi++) {
+      const pickIdx = blockerOrder[bi]!;
+      const ex = this.assignedExits[bi]!;
+      const overflowIdx2 = bi + availableBlockers;
+      const overflowIdx3 = bi + availableBlockers * 2;
+      const ex2 = overflowIdx2 < this.assignedExits.length ? this.assignedExits[overflowIdx2]! : null;
+      const ex3 = overflowIdx3 < this.assignedExits.length ? this.assignedExits[overflowIdx3]! : null;
       const sq = this.activeSquads[pickIdx]!;
-      const task: SquadTask = blockerCount === 1 ? 'push' : 'block';
+      const task: SquadTask = bi === 0 ? 'push' : 'block';
       const sector = Math.atan2(ex.outsidePoint.x - playerPos.x, ex.outsidePoint.z - playerPos.z);
       this.orders.issue(
         {
@@ -976,6 +1180,7 @@ export class PlatoonController implements HabitEmitter {
           place: ex.outsideZoneName,
           exitIndex: ex.index,
           exitIndex2: ex2 ? ex2.index : -1,
+          exitIndex3: ex3 ? ex3.index : -1,
           openExitIndex: openEx.index,
           sector,
           roomId: room.id,

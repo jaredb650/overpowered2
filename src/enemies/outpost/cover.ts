@@ -388,25 +388,28 @@ export class CoverMap {
   }
 
   /**
-   * True when the first wall encountered along the sightline from `threatEye` to `targetPos` (chest height)
-   * is penetrable thin cover (e.g. a drywall partition or plywood flat). Used only when `avoidThin` is active.
+   * True when the first wall encountered along the sightline from `threatEye` to `targetPos` (crouched-torso
+   * or chest height) is penetrable thin cover (e.g. a drywall partition, cubicle desk, or plywood flat).
    */
   isFirstWallThin(threatEye: THREE.Vector3, targetPos: THREE.Vector3): boolean {
-    _to.set(targetPos.x, targetPos.y + 0.95, targetPos.z);
-    _dir.subVectors(_to, threatEye);
-    const dist = _dir.length();
-    if (dist < 0.3) return false;
-    _dir.multiplyScalar(1 / dist);
-    _hit.surface = 'concrete';
-    if (!this.physics.raycastInto(threatEye, _dir, dist - 0.15, CG.World, _hit)) return false;
-    const factor = PENETRATION.surface[_hit.surface] ?? 1;
-    if (!Number.isFinite(factor)) return false;
-    const maxCost = Math.max(THIN_COVER_BUDGET + 0.22, 1.02);
-    const maxW = (maxCost + 0.05) / factor;
-    _hit.point.copy(threatEye).addScaledVector(_dir, _hit.distance);
-    const thickness = wallExit(this.raycaster, _hit.point, _dir, maxW, _exit);
-    if (thickness < 0) return false;
-    return thickness * factor <= maxCost;
+    const heights = [0.72, 1.12];
+    const maxCost = Math.max(THIN_COVER_BUDGET + 0.25, 1.05);
+    for (let hi = 0; hi < heights.length; hi++) {
+      _to.set(targetPos.x, targetPos.y + heights[hi]!, targetPos.z);
+      _dir.subVectors(_to, threatEye);
+      const dist = _dir.length();
+      if (dist < 0.3) continue;
+      _dir.multiplyScalar(1 / dist);
+      _hit.surface = 'concrete';
+      if (!this.physics.raycastInto(threatEye, _dir, dist - 0.15, CG.World, _hit)) continue;
+      const factor = PENETRATION.surface[_hit.surface] ?? 1;
+      if (!Number.isFinite(factor)) continue;
+      const maxW = (maxCost + 0.05) / factor;
+      _hit.point.copy(threatEye).addScaledVector(_dir, _hit.distance);
+      const thickness = wallExit(this.raycaster, _hit.point, _dir, maxW, _exit);
+      if (thickness >= 0 && thickness * factor <= maxCost) return true;
+    }
+    return false;
   }
 
   /** True when a soldier standing at `pos` can be wall-shot through an intervening thin wall from `threatEye`. */
@@ -414,16 +417,37 @@ export class CoverMap {
     return this.isFirstWallThin(threatEye, pos);
   }
 
-  /** True when `spot` is behind thin cover OR an intervening penetrable wall from `threatEye`. */
+  /** True when `spot` is behind thin cover OR (within 40.5 m) an intervening penetrable wall from `threatEye`. */
   isSpotExposedToWallShot(threatEye: THREE.Vector3, spot: CoverSpot): boolean {
     if (isCoverThinFrom(spot, threatEye.x, threatEye.z)) return true;
+    const distXZ = Math.hypot(spot.position.x - threatEye.x, spot.position.z - threatEye.z);
+    if (distXZ >= 40.5) return false;
     return this.isFirstWallThin(threatEye, spot.position);
   }
 
+  /** True when `pos` stays free of intervening thin walls even if the shooter strafes +/-3.4 m laterally. */
+  isStrafeSafeFromWallShot(threatEye: THREE.Vector3, pos: THREE.Vector3): boolean {
+    if (this.isFirstWallThin(threatEye, pos)) return false;
+    const dx = pos.x - threatEye.x;
+    const dz = pos.z - threatEye.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1.0) return true;
+    const ux = -dz / len;
+    const uz = dx / len;
+    const offsets = [1.7, -1.7, 3.4, -3.4];
+    for (let i = 0; i < offsets.length; i++) {
+      const off = offsets[i]!;
+      _outer.set(threatEye.x + ux * off, threatEye.y, threatEye.z + uz * off);
+      if (this.isFirstWallThin(_outer, pos)) return false;
+    }
+    return true;
+  }
+
   /**
-   * Scans all cover spots on the soldier's floor to find the best unclaimed spot that is genuinely safe
-   * from wall-shooting (neither thin cover nor behind an intervening thin wall), strongly preferring
-   * direct-LOS thick concrete cover so squads return fire and eliminate the wall-shooter.
+   * Scans all cover spots on the soldier's floor to find the CLOSEST unclaimed spot genuinely safe from wall-shooting:
+   *  - Priority 1 (10–32 m): nearby strafe-safe direct-LOS (`+360`) or thick concrete (`+310`) cover — stops long
+   *    corridor sprints through drywall, pins the wall-shooter in place, and keeps coverTime high.
+   *  - Priority 2 (>= 40.5 m): non-thin exterior stand-off (`+255`) outside 36 m wall-bang and 40 m sample range.
    */
   pickSafeFromWallShot(
     threatEye: THREE.Vector3,
@@ -446,31 +470,45 @@ export class CoverMap {
       if (Math.abs(s.position.y - fromPos.y) > 2.5) continue;
       if (
         excludeRoomBounds &&
-        s.position.x >= excludeRoomBounds.min.x - 0.5 &&
-        s.position.x <= excludeRoomBounds.max.x + 0.5 &&
-        s.position.z >= excludeRoomBounds.min.z - 0.5 &&
-        s.position.z <= excludeRoomBounds.max.z + 0.5 &&
+        s.position.x >= excludeRoomBounds.min.x - 0.95 &&
+        s.position.x <= excludeRoomBounds.max.x + 0.95 &&
+        s.position.z >= excludeRoomBounds.min.z - 0.95 &&
+        s.position.z <= excludeRoomBounds.max.z + 0.95 &&
         s.position.y >= excludeRoomBounds.min.y - 0.5 &&
         s.position.y <= excludeRoomBounds.max.y + 0.5
       ) {
         continue;
       }
       const distThreat = Math.hypot(s.position.x - threatPos.x, s.position.z - threatPos.z);
-      if (distThreat < 3.5 || distThreat > maxDistFromThreat) continue;
+      if (distThreat < 8.0 || distThreat > maxDistFromThreat) continue;
       if (isCoverThinFrom(s, threatPos.x, threatPos.z)) continue;
       const distFrom = Math.hypot(s.position.x - fromPos.x, s.position.z - fromPos.z);
       const thick = isCoverThickFrom(s, threatPos.x, threatPos.z);
-      const safeFarBonus = distThreat >= 36.5 ? 18 : 0;
-      const upperBound = (thick ? 22 : 0) + safeFarBonus + 34 - distFrom * 0.35;
+      const beyondSampleRange = distThreat >= 40.5;
+      const beyondWallRange = distThreat >= 36.8;
+      const bandMaxBonus = beyondSampleRange ? 410 : beyondWallRange ? 370 : 290;
+      const upperBound = (thick ? 36 : 0) + bandMaxBonus + 30 - distFrom * 1.8;
       if (upperBound <= bestScore) continue;
-      if (this.isFirstWallThin(threatEye, s.position)) continue;
+      let bandBonus = 0;
+      if (beyondSampleRange) {
+        if (distThreat < 48.0 && this.isFirstWallThin(threatEye, s.position)) continue;
+        bandBonus = distThreat <= 48.0 ? 410 : 375;
+      } else if (beyondWallRange) {
+        if (!this.isStrafeSafeFromWallShot(threatEye, s.position)) continue;
+        bandBonus = 370;
+      } else {
+        if (!this.isStrafeSafeFromWallShot(threatEye, s.position)) continue;
+        const directLos = distThreat <= 34.0 && this.clear(s.position.x, s.position.y + 1.0, s.position.z, threatEye);
+        if (!directLos && !thick) continue;
+        bandBonus = directLos ? 290 : 250;
+      }
       this.read(s, threatPos, reading);
       const score =
-        (thick ? 22 : 0) +
-        safeFarBonus +
-        (reading.canShoot ? 30 : 0) +
-        (reading.hidden ? 4 : 0) -
-        distFrom * 0.35;
+        (thick ? 36 : 0) +
+        bandBonus +
+        (reading.canShoot ? 24 : 0) +
+        (reading.hidden ? 6 : 0) -
+        distFrom * 1.8;
       if (score > bestScore) {
         bestScore = score;
         winner = s;

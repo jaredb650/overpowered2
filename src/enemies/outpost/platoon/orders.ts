@@ -35,8 +35,10 @@ export interface PlatoonOrder {
   readonly anchor: THREE.Vector3;
   /** Exit door plan index if exit-bound (`block`, `ambushLong`, `ambushShort`, `clear`, `holdAngle`), else -1. */
   exitIndex: number;
-  /** Optional second exit door plan index when one blocking squad splits fire teams across two exits, else -1. */
+  /** Optional second exit door plan index when one blocking squad splits fire teams across multiple exits, else -1. */
   exitIndex2: number;
+  /** Optional third exit door plan index when a room has 4+ exits and few squads are alive, else -1. */
+  exitIndex3: number;
   /** Open exit door plan index when herding/flushing, else -1. */
   openExitIndex: number;
   /** Bearing from threat for `fix` / `hammer` / `overwatch` sectors, or NaN. */
@@ -60,6 +62,7 @@ export interface OrderRequest {
   target?: string | null;
   exitIndex?: number;
   exitIndex2?: number;
+  exitIndex3?: number;
   openExitIndex?: number;
   sector?: number;
   goAt?: number;
@@ -125,6 +128,7 @@ export class OrderBook {
         anchor: new THREE.Vector3(),
         exitIndex: -1,
         exitIndex2: -1,
+        exitIndex3: -1,
         openExitIndex: -1,
         sector: NaN,
         goAt: 0,
@@ -165,6 +169,7 @@ export class OrderBook {
     if (prev.task !== req.task || prev.scheme !== req.scheme) return false;
     if (prev.exitIndex !== (req.exitIndex ?? -1)) return false;
     if (prev.exitIndex2 !== (req.exitIndex2 ?? -1)) return false;
+    if (prev.exitIndex3 !== (req.exitIndex3 ?? -1)) return false;
     if (prev.deepAmbush !== (req.deepAmbush ?? false)) return false;
     if (now - prev.issuedAt > 14) return false;
     if (prev.anchor.distanceToSquared(req.anchor) > 64) return false; // > 8 m shift warrants refresh
@@ -224,6 +229,7 @@ export class OrderBook {
     order.anchor.copy(req.anchor);
     order.exitIndex = req.exitIndex ?? -1;
     order.exitIndex2 = req.exitIndex2 ?? -1;
+    order.exitIndex3 = req.exitIndex3 ?? -1;
     order.openExitIndex = req.openExitIndex ?? -1;
     order.sector = req.sector ?? NaN;
     order.goAt = req.goAt ?? 0;

@@ -315,6 +315,36 @@ export class Outpost {
     return Boolean(this.waves?.overtime && this.waves.wave >= FIRST_OT_ROUND && !this.stealthMode);
   }
 
+  /**
+   * True when an Overtime non-breach fighting soldier currently outside the player's indoor room
+   * would step across the room boundary onto `(nx, e.position.y, nz)` without a grenade-led breach.
+   */
+  blocksRoomEntry(e: Enemy, nx: number, nz: number): boolean {
+    if (!this.overtimeActive || !this.platoon.graph.built) return false;
+    const s = soldierOf(e);
+    if (!s || !s.fighting || s.squad.breachEntryOpen) return false;
+    const pRoom = this.platoon.graph.roomAt(this.w.player.position);
+    if (!pRoom || !pRoom.isIndoorRoom) return false;
+    const b = pRoom.bounds;
+    const py = e.position.y;
+    const alreadyIn =
+      e.position.x >= b.min.x &&
+      e.position.x <= b.max.x &&
+      e.position.z >= b.min.z &&
+      e.position.z <= b.max.z &&
+      py >= b.min.y - 0.5 &&
+      py <= b.max.y + 0.5;
+    if (alreadyIn) return false;
+    return (
+      nx >= b.min.x - 0.3 &&
+      nx <= b.max.x + 0.3 &&
+      nz >= b.min.z - 0.3 &&
+      nz <= b.max.z + 0.3 &&
+      py >= b.min.y - 2.0 &&
+      py <= b.max.y + 2.0
+    );
+  }
+
   /** True on contracts that run Outpost SWAT squads without The Commander (e.g. Rooftop Mode). */
   get commanderDisabled(): boolean {
     return ACTIVE.def.noCommander === true;
@@ -813,6 +843,9 @@ export class Outpost {
     this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
 
+    const otRoom = this.overtimeActive && this.platoon.graph.built ? this.platoon.graph.roomAt(w.player.position) : null;
+    const otRoomBounds = otRoom && otRoom.isIndoorRoom ? otRoom.bounds : null;
+
     for (let i = 0; i < this.soldiers.length; i++) {
       const s = this.soldiers[i]!;
       // Movement falls back on the flow field when a point move stalls. That leads to the player, and a man falling back
@@ -838,6 +871,26 @@ export class Outpost {
         const atCover = s.spot !== null && s.e.position.distanceToSquared(s.spot.position) <= 4.4;
         if (atCover) s.outOfCoverSince = -1;
         else if (s.outOfCoverSince < 0) s.outOfCoverSince = now;
+
+        // Hard Overtime room-entry guard across ALL behaviours (including panic/scorched/bolted/scramble/flee/aid):
+        // no non-breach soldier outside the player's indoor room may set a moveTarget into that room dry.
+        if (otRoomBounds && !s.squad.breachEntryOpen && s.e.mode === 'point' && !otRoomBounds.containsPoint(s.e.position)) {
+          const mt = s.e.moveTarget;
+          if (
+            mt.x >= otRoomBounds.min.x - 0.95 &&
+            mt.x <= otRoomBounds.max.x + 0.95 &&
+            mt.z >= otRoomBounds.min.z - 0.95 &&
+            mt.z <= otRoomBounds.max.z + 0.95 &&
+            mt.y >= otRoomBounds.min.y - 0.5 &&
+            mt.y <= otRoomBounds.max.y + 0.5
+          ) {
+            s.e.moveTarget.copy(s.e.position);
+            s.e.mode = 'hold';
+            s.route.clear();
+            s.hasOrder = false;
+            if (s.task === 'move') s.task = 'hold';
+          }
+        }
       }
     }
     this.manager.focus(null);
@@ -1013,6 +1066,10 @@ export class Outpost {
     this.soldiers.splice(i, 1);
     if (s.surrendered) this.prisoners--;
     if (s.spot) s.spot.claimedBy = 0;
+    if (s.pendingSpot) {
+      if (s.pendingSpot.claimedBy === e.uid) s.pendingSpot.claimedBy = 0;
+      s.pendingSpot = null;
+    }
     // Killed mid-rescue, or later the man who saved someone or was saved: said before the links go (chatter/conversations.ts).
     this.comms.talk.detached(s);
     if (s.patient) s.patient.rescuer = null;
@@ -1048,10 +1105,19 @@ export class Outpost {
         this.comms.talk?.fire.beg(s, hose.level);
       }
     }
-    if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
-    if (s.spot !== spot) s.burstsAtSpot = 0;
-    s.spot = spot;
-    if (spot) spot.claimedBy = s.e.uid;
+    if (s.pendingSpot && s.pendingSpot !== spot && s.pendingSpot !== s.spot && s.pendingSpot.claimedBy === s.e.uid) {
+      s.pendingSpot.claimedBy = 0;
+    }
+    s.pendingSpot = null;
+    if (this.overtimeActive && delay > 0 && s.task === 'hold' && s.spot !== null && s.spot !== spot) {
+      s.pendingSpot = spot;
+      if (spot) spot.claimedBy = s.e.uid;
+    } else {
+      if (s.spot && s.spot !== spot) s.spot.claimedBy = 0;
+      if (s.spot !== spot) s.burstsAtSpot = 0;
+      s.spot = spot;
+      if (spot) spot.claimedBy = s.e.uid;
+    }
     s.dest.copy(dest);
     s.urgency = urgency;
     s.hasOrder = true;
@@ -1081,10 +1147,20 @@ export class Outpost {
     this.routesLeft--;
     s.hasOrder = false;
     s.stalls = 0;
+    const pending = s.pendingSpot;
+    s.pendingSpot = null;
     if (this.walkTo(s, s.dest, this.intel)) {
+      if (pending !== null) {
+        if (s.spot && s.spot !== pending && s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
+        if (s.spot !== pending) s.burstsAtSpot = 0;
+        s.spot = pending;
+        pending.claimedBy = s.e.uid;
+      }
       s.task = 'move';
     } else {
-      if (s.spot) {
+      if (pending !== null) {
+        if (pending.claimedBy === s.e.uid) pending.claimedBy = 0;
+      } else if (s.spot && s.e.position.distanceTo(s.spot.position) > 2.2) {
         s.spot.claimedBy = 0;
         s.spot = null;
       }
@@ -1095,32 +1171,64 @@ export class Outpost {
 
   private walkTo(s: Soldier, to: THREE.Vector3, avoid: Intel | null): boolean {
     if (!this.routes.find(s.e.position, to, s.route, avoid)) return false;
-    if (this.overtimeActive && s.fighting && s.squad.drill !== 'breach') {
+    if (this.overtimeActive && s.fighting && !s.squad.breachEntryOpen) {
       const pRoom = this.platoon.graph.roomAt(this.w.player.position);
       if (pRoom && pRoom.isIndoorRoom) {
         const b = pRoom.bounds;
         const p = s.e.position;
-        const alreadyIn =
-          p.x >= b.min.x - 0.15 &&
-          p.x <= b.max.x + 0.15 &&
-          p.z >= b.min.z - 0.15 &&
-          p.z <= b.max.z + 0.15 &&
-          p.y >= b.min.y - 0.5 &&
-          p.y <= b.max.y + 0.5;
-        if (!alreadyIn) {
+        if (!b.containsPoint(p)) {
           const r = s.route;
+          const pad = 0.95;
+          let px = p.x;
+          let py = p.y;
+          let pz = p.z;
           for (let i = 0; i < r.count; i++) {
             const rx = r.x[i]!;
             const ry = r.y[i]!;
             const rz = r.z[i]!;
-            if (
-              rx >= b.min.x - 0.55 &&
-              rx <= b.max.x + 0.55 &&
-              rz >= b.min.z - 0.55 &&
-              rz <= b.max.z + 0.55 &&
+            const endIn =
+              rx >= b.min.x - pad &&
+              rx <= b.max.x + pad &&
+              rz >= b.min.z - pad &&
+              rz <= b.max.z + pad &&
               ry >= b.min.y - 0.5 &&
-              ry <= b.max.y + 0.5
-            ) {
+              ry <= b.max.y + 0.5;
+            let segIn = endIn;
+            if (!segIn && Math.max(py, ry) >= b.min.y - 0.5 && Math.min(py, ry) <= b.max.y + 0.5) {
+              const minX = b.min.x - 0.85;
+              const maxX = b.max.x + 0.85;
+              const minZ = b.min.z - 0.85;
+              const maxZ = b.max.z + 0.85;
+              let t0 = 0;
+              let t1 = 1;
+              const dx = rx - px;
+              const dz = rz - pz;
+              let hit = true;
+              if (Math.abs(dx) < 1e-6) {
+                if (px < minX || px > maxX) hit = false;
+              } else {
+                let tx0 = (minX - px) / dx;
+                let tx1 = (maxX - px) / dx;
+                if (tx0 > tx1) { const tmp = tx0; tx0 = tx1; tx1 = tmp; }
+                if (tx0 > t0) t0 = tx0;
+                if (tx1 < t1) t1 = tx1;
+                if (t0 > t1) hit = false;
+              }
+              if (hit) {
+                if (Math.abs(dz) < 1e-6) {
+                  if (pz < minZ || pz > maxZ) hit = false;
+                } else {
+                  let tz0 = (minZ - pz) / dz;
+                  let tz1 = (maxZ - pz) / dz;
+                  if (tz0 > tz1) { const tmp = tz0; tz0 = tz1; tz1 = tmp; }
+                  if (tz0 > t0) t0 = tz0;
+                  if (tz1 < t1) t1 = tz1;
+                  if (t0 > t1) hit = false;
+                }
+              }
+              segIn = hit;
+            }
+            if (segIn) {
               if (i === 0) return false;
               r.count = i;
               if (s.spot) {
@@ -1133,6 +1241,9 @@ export class Outpost {
               }
               break;
             }
+            px = rx;
+            py = ry;
+            pz = rz;
           }
         }
       }
@@ -1940,9 +2051,12 @@ export class Outpost {
 
   private assignAid(now: number): void {
     this.aidAt = now + AID_TICK;
+    if (this.overtimeActive && this.platoon.habits.has('swordRush')) return;
+    const pRoom = this.overtimeActive && this.platoon.graph.built ? this.platoon.graph.roomAt(this.w.player.position) : null;
     for (const hurt of this.soldiers) {
       if (!hurt.downed || hurt.rescuer || hurt.injuries.stabilised) continue;
       if (this.playerDistance(hurt.e.position) < AID_DANGER) continue;
+      if (pRoom && pRoom.isIndoorRoom && pRoom.bounds.containsPoint(hurt.e.position)) continue;
       // A man calling out is heard further than a man lying quiet, and that is the whole of the bait.
       const reach = now - hurt.calledAt < CALLED_FOR ? WoundTuning.baitRange : AID_REACH;
       let best: Soldier | null = null;

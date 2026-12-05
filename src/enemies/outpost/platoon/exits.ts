@@ -159,15 +159,22 @@ export class RoomGraph {
           const outX = d.dx * sign;
           const outZ = d.dz * sign;
 
-          const outsidePoint = new THREE.Vector3(d.x + outX * 2.4, floorY, d.z + outZ * 2.4);
+          const outsidePoint = new THREE.Vector3(d.x + outX * 2.6, floorY, d.z + outZ * 2.6);
           _to.set(d.x, floorY + 1.25, d.z);
-          const tryDists = [1.8, 2.4, 3.0, 4.0];
+          const tryDists = [2.0, 2.6, 3.4, 4.4];
           let foundOut = false;
+          const insidePadded = (pt: THREE.Vector3, pad: number): boolean =>
+            pt.x >= b.min.x - pad &&
+            pt.x <= b.max.x + pad &&
+            pt.z >= b.min.z - pad &&
+            pt.z <= b.max.z + pad &&
+            pt.y >= b.min.y - 0.5 &&
+            pt.y <= b.max.y + 0.5;
           for (let ti = 0; ti < tryDists.length; ti++) {
             const td = tryDists[ti]!;
             _tmp.set(d.x + outX * td, floorY, d.z + outZ * td);
             if (!nav.nearest(_tmp, 2.5, _tmp)) continue;
-            if (b.containsPoint(_tmp)) continue;
+            if (insidePadded(_tmp, 0.72)) continue;
             const dDoor = Math.hypot(_tmp.x - d.x, _tmp.z - d.z);
             const oDot = (_tmp.x - d.x) * outX + (_tmp.z - d.z) * outZ;
             _from.set(_tmp.x, _tmp.y + 1.4, _tmp.z);
@@ -177,13 +184,13 @@ export class RoomGraph {
               break;
             }
           }
-          if (!foundOut && nav.nearest(outsidePoint, 5, _tmp)) outsidePoint.copy(_tmp);
+          if (!foundOut && nav.nearest(outsidePoint, 5, _tmp) && !insidePadded(_tmp, 0.72)) outsidePoint.copy(_tmp);
 
-          const ambushPoint = new THREE.Vector3(d.x + outX * 11.5, floorY, d.z + outZ * 11.5);
-          if (nav.nearest(ambushPoint, 7, _tmp)) ambushPoint.copy(_tmp);
+          const ambushPoint = new THREE.Vector3(d.x + outX * 11.0, floorY, d.z + outZ * 11.0);
+          if (nav.nearest(ambushPoint, 7, _tmp) && !insidePadded(_tmp, 0.72)) ambushPoint.copy(_tmp);
 
-          const deepAmbushPoint = new THREE.Vector3(d.x + outX * 19.8, floorY, d.z + outZ * 19.8);
-          if (nav.nearest(deepAmbushPoint, 7, _tmp)) deepAmbushPoint.copy(_tmp);
+          const deepAmbushPoint = new THREE.Vector3(d.x + outX * 19.2, floorY, d.z + outZ * 19.2);
+          if (nav.nearest(deepAmbushPoint, 7, _tmp) && !insidePadded(_tmp, 0.72)) deepAmbushPoint.copy(_tmp);
 
           // Short leg sits perpendicular to the exit axis so the L-ambush catches anyone running straight out.
           const shortLegPoint = new THREE.Vector3(
@@ -191,7 +198,7 @@ export class RoomGraph {
             floorY,
             d.z + outZ * 10.5 + outX * 6.0,
           );
-          if (nav.nearest(shortLegPoint, 7, _tmp)) shortLegPoint.copy(_tmp);
+          if (nav.nearest(shortLegPoint, 7, _tmp) && !insidePadded(_tmp, 0.72)) shortLegPoint.copy(_tmp);
 
           const laneX = d.x + outX * 6.0;
           const laneZ = d.z + outZ * 6.0;
@@ -205,31 +212,43 @@ export class RoomGraph {
             const dx = sp.position.x - d.x;
             const dz = sp.position.z - d.z;
             const dist = Math.hypot(dx, dz);
-            if (dist < 1.2 || dist > 23.2) continue;
+            if (dist < 1.5 || dist > 21.5) continue;
             const outsideDot = dx * outX + dz * outZ;
-            if (outsideDot < 0.35) continue;
-            // Must be outside the room box itself so blocking/ambush men don't wander inside and trigger dry entries.
-            if (b.containsPoint(sp.position)) continue;
+            // Must sit strictly outside the room box (>= 0.68 m margin) so blockers/ambushers never drift across threshold.
+            if (insidePadded(sp.position, 0.68)) continue;
+            if (outsideDot < 0.3 && dist > 2.95) continue;
 
             _from.set(sp.position.x, sp.position.y + 1.4, sp.position.z);
 
             if (dist <= 15.5) {
-              if (!hasClearLos(physics, _from, _to, 16.5)) continue;
-              blockCandidates.push({ spot: sp, dist });
-              if (dist >= 5.0) {
-                ambushCandidates.push({ spot: sp, score: Math.abs(dist - 11.0) });
+              if ((outsideDot >= 0.3 && hasClearLos(physics, _from, _to, 16.5)) || dist <= 2.95) {
+                blockCandidates.push({ spot: sp, dist });
+                if (dist >= 4.5 && outsideDot >= 0.3) {
+                  ambushCandidates.push({ spot: sp, score: Math.abs(dist - 10.5) });
+                }
+              } else if (dist >= 6.5) {
+                // Off-axis L-ambush pocket: hidden from the doorway itself, but owns the kill-zone 4.5-6.5 m outside!
+                _tmp.set(d.x + outX * 4.5, floorY + 1.25, d.z + outZ * 4.5);
+                let laneClear = hasClearLos(physics, _from, _tmp, 20.0);
+                if (!laneClear) {
+                  _tmp.set(laneX, floorY + 1.25, laneZ);
+                  laneClear = hasClearLos(physics, _from, _tmp, 20.0);
+                }
+                if (laneClear) {
+                  deepCandidates.push({ spot: sp, score: Math.abs(dist - 11.5) });
+                }
               }
-            } else if (dist >= 18.2 && dist <= 23.2) {
+            } else if (dist >= 18.2 && dist <= 21.5) {
               // Deep L-ambush spots sit beyond 18 m from the door so the exit looks clear from inside,
-              // while keeping clear fire on the exit lane 4.5-6 m outside the door (within 24 m of door).
+              // while keeping clear fire on the exit lane 4.5-6 m outside the door (within 22 m of door).
               _tmp.set(d.x + outX * 4.5, floorY + 1.25, d.z + outZ * 4.5);
-              let laneClear = hasClearLos(physics, _from, _tmp, 22.0);
+              let laneClear = hasClearLos(physics, _from, _tmp, 21.0);
               if (!laneClear) {
                 _tmp.set(laneX, floorY + 1.25, laneZ);
-                laneClear = hasClearLos(physics, _from, _tmp, 22.0);
+                laneClear = hasClearLos(physics, _from, _tmp, 21.0);
               }
               if (laneClear) {
-                deepCandidates.push({ spot: sp, score: Math.abs(dist - 19.5) });
+                deepCandidates.push({ spot: sp, score: Math.abs(dist - 19.2) + 2.0 });
               }
             }
           }
