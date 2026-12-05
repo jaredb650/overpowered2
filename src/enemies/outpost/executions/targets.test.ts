@@ -39,16 +39,24 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'fumbling' }))).toBe('surrendered');
     expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'pinned' }))).toBeNull();
   });
+  it('a goreDown physics ragdoll, rising, or collapsed man is a downed target (stomp)', () => {
+    expect(execState(man({ goreDown: true }))).toBe('downed');
+    expect(execState(man({ rising: true }))).toBe('downed');
+    expect(execState(man({ collapsed: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, floored: true }))).toBe('downed');
+    expect(BODY_OF.downed).toBe('downed');
+  });
   const never: [string, Partial<ManFacts>][] = [
     ['dead', { alive: false }], ['a boss', { isBoss: true }], ['a machine', { machine: true }], ['a mission NPC', { scriptedNpc: true }],
     ['pinned', { pinned: true }], ['carried', { carried: true }], ['on fire', { burning: true }], ['a Voice Box recruit', { nonHostile: true }],
-    ['headless', { headOn: false }], ['held down by gore after a knockdown', { goreDown: true }], ['cuffed', { cuffed: true }],
+    ['headless', { headOn: false }], ['cuffed', { cuffed: true }],
     ['collared', { collared: true }], ['a released prisoner', { released: true }], ['already being executed', { executing: true }],
   ];
   for (const [name, o] of never) {
     it(`never ${name}`, () => {
       expect(execState(man({ surrendered: true, fate: 'surrender', ...o }))).toBeNull();
       expect(execState(man({ mortal: true, ...o }))).toBeNull();
+      expect(execState(man({ goreDown: true, ...o }))).toBeNull();
     });
   }
   it('never a riot man, shield or no shield, and never a Brute (owner)', () => {
@@ -59,14 +67,21 @@ describe('who can be executed (A4, spec section 2)', () => {
   });
 });
 
-describe('reach (A3)', () => {
-  it('2.4 m flat, the cone at cos 0.6, at most 0.6 m of height', () => {
+describe('reach (A3, strict 3D look-at cone)', () => {
+  it('2.4 m flat, tight 3D cone at cos 0.82 (~35 deg), at most 0.6 m of height', () => {
     expect(inReach('mortal', 0, 0, 2.4, 1)).toBe(true);
     expect(inReach('mortal', 0, 0, 2.41, 1)).toBe(false);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.6)).toBe(true);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.59)).toBe(false);
+    expect(inReach('mortal', 1.2, 0, 1.2, 0.82)).toBe(true);
+    expect(inReach('mortal', 1.2, 0, 1.2, 0.81)).toBe(false);
     expect(inReach('mortal', 0, 0.6, 1, 1)).toBe(true);
     expect(inReach('mortal', 0, 0.61, 1, 1)).toBe(false);
+  });
+  it('grounded targets (floor / downed) require looking downward — never triggered while looking straight ahead or up', () => {
+    expect(inReach('downed', 0, 0, 1.8, 0.9, -0.5, -1.35)).toBe(true);
+    expect(inReach('downed', 0, 0, 1.8, 0.9, 0.0, -1.35)).toBe(false);
+    expect(inReach('downed', 0, 0, 1.8, 0.9, 0.3, -1.35)).toBe(false);
+    expect(inReach('floor', 0, 0, 2.0, 0.88, -0.45, -1.3)).toBe(true);
+    expect(inReach('floor', 0, 0, 2.0, 0.88, 0.0, -1.3)).toBe(false);
   });
   it('panicked men only at arm\'s length: 1.6 m', () => {
     expect(inReach('panic', 0, 0, 1.6, 1)).toBe(true);

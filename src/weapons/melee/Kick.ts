@@ -31,6 +31,7 @@
 import * as THREE from 'three';
 import { HumanoidBone } from '../../characters/rig';
 import { CG, type CharacterInstance, type Ctx } from '../../core/contracts';
+import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance, KickMove, WeaponModifiers } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
 import type { Combat } from '../Combat';
@@ -76,7 +77,7 @@ export const STOMP = {
   impactAt: 0.14,
   /** Recovery gap after a stomp finishes. */
   cooldown: 0.08,
-  /** Generous horizontal reach from the player to trigger a head stomp on any grounded enemy (meters). */
+  /** Horizontal reach from the player to trigger a fallback head stomp on a grounded enemy (meters). */
   reach: 3.2,
   /** Forgiving horizontal reach at the moment of heel impact so movement during windup still connects. */
   impactReach: 4.2,
@@ -84,9 +85,13 @@ export const STOMP = {
   maxHeadHeight: 1.3,
   /** Maximum height below the player's feet (stairs, curbs, ledges). */
   minHeadHeight: -1.55,
-  /** Minimum horizontal dot product with view forward (full 180° front hemisphere outside underfoot radius). */
+  /** Minimum 3D dot product with player.forward toward the grounded head/body (~35° cone). */
+  minDot3D: 0.82,
+  /** Maximum forward.y to trigger a fallback head stomp — must actually look down, never straight ahead or up. */
+  maxForwardY: -0.15,
+  /** Legacy horizontal dot (kept for compatibility). */
   minDot: 0.0,
-  /** Horizontal distance within which any grounded opponent underfoot is stomped from any facing angle. */
+  /** Legacy underfoot radius (kept for compatibility). */
   underfoot: 1.65,
   /** Guaranteed lethal finisher damage on grounded non-boss humanoids. */
   damage: 1000,
@@ -379,8 +384,10 @@ export class Kick {
     this.magnetTarget = null;
     this.struck.length = 0;
 
-    // 1. Head Stomp: grounded (not sliding) near any downed/crawling opponent, or deliberately looking down in low air.
-    if (!p.sliding && !p.wallRunning) {
+    // 1. Head Stomp (co-op / PvP / non-Outpost fallback): when single-player executions own finishers, tapping F on a
+    //    prompted target already started the animated `stomp` finisher, so a tap F here always runs Sparta/martial kick.
+    const execOwnsFinishers = DevFlags.executions && !c.coop?.world && !c.pvp?.active && !!c.weapons?.meleeHold;
+    if (!execOwnsFinishers && !p.sliding && !p.wallRunning) {
       const airDropStomp = !p.grounded && p.forward.y < -0.45;
       if (p.grounded || airDropStomp) {
         const stomp = this.findStompTarget(airDropStomp ? 1.9 : STOMP.reach);
@@ -808,40 +815,26 @@ export class Kick {
   }
 
   /**
-   * Finds the best grounded opponent in front/underfoot to head-stomp.
-   * Generous by design: measures distance to the closer of the opponent's head or body so standing over
-   * their torso/legs still triggers effortlessly, and only yields to a Sparta kick if a standing enemy is
-   * literally point-blank straight ahead and closer while the player isn't looking down.
+   * Finds the best grounded opponent that the player is actively looking down at in 3D to head-stomp (co-op / PvP /
+   * non-Outpost fallback). Never blindly hijacks a Sparta kick for an underfoot body when looking straight ahead or up.
    */
   private findStompTarget(maxReach: number): EnemyInstance | null {
     const c = this.ctx;
     const p = c.player;
+    // Must be pitching downward toward the floor — never hijack F when looking level or up at standing threats!
+    if (p.forward.y > STOMP.maxForwardY) return null;
     const gore = c.gore as unknown as GoreGroundQuery | undefined;
-    const flat = this.computeFlatForward();
     const n = Math.min(c.enemies.query(p.position, maxReach + 2.5, this.list) || 0, MAX_LIST);
 
     let best: EnemyInstance | null = null;
     let bestScore = Infinity;
-    let bestHoriz = Infinity;
-    let closestStanding = Infinity;
 
     for (let i = 0; i < n; i++) {
       const e = this.list[i]!;
       if (!e.alive) continue;
 
       const head = this.combat.headOf(e, this.contact);
-      if (!isGroundedOpponent(e, gore, head.y)) {
-        const dx = e.position.x - p.position.x;
-        const dz = e.position.z - p.position.z;
-        const horiz = Math.hypot(dx, dz);
-        if (horiz < 1.15 && horiz > 1e-4) {
-          const dot = (dx * flat.x + dz * flat.z) / horiz;
-          if (dot > 0.78 && Math.abs(e.center.y - p.eye.y) <= KICK.verticalReach) {
-            if (horiz < closestStanding) closestStanding = horiz;
-          }
-        }
-        continue;
-      }
+      if (!isGroundedOpponent(e, gore, head.y)) continue;
 
       const relY = head.y - p.position.y;
       if (relY > STOMP.maxHeadHeight || relY < STOMP.minHeadHeight) continue;
@@ -857,22 +850,26 @@ export class Kick {
       const effHoriz = Math.min(headHoriz, bodyHoriz);
       if (effHoriz > maxReach) continue;
 
-      const headDot = headHoriz > 1e-4 ? (hdx * flat.x + hdz * flat.z) / headHoriz : 1;
-      const bodyDot = bodyHoriz > 1e-4 ? (bdx * flat.x + bdz * flat.z) / bodyHoriz : 1;
-      const dot = Math.max(headDot, bodyDot);
+      // Strict 3D aim cone from player.eye along player.forward toward the victim's head or torso.
+      this.toTarget.subVectors(head, p.eye);
+      const hDist = this.toTarget.length();
+      const headDot3D = hDist > 1e-4 ? this.toTarget.dot(p.forward) / hDist : 1;
 
-      if (effHoriz > STOMP.underfoot && dot < STOMP.minDot) continue;
+      this.toTarget.subVectors(e.center, p.eye);
+      const bDist = this.toTarget.length();
+      const bodyDot3D = bDist > 1e-4 ? this.toTarget.dot(p.forward) / bDist : 1;
+
+      const dot3D = Math.max(headDot3D, bodyDot3D);
+      if (dot3D < STOMP.minDot3D) continue;
       if (this.blocked(p.eye, head, 0.35)) continue;
 
-      const score = effHoriz + (1 - Math.max(0, dot)) * 0.55;
+      const score = effHoriz + (1 - dot3D) * 2.5;
       if (score < bestScore) {
         bestScore = score;
-        bestHoriz = effHoriz;
         best = e;
       }
     }
 
-    if (best && closestStanding < bestHoriz && p.forward.y > -0.15) return null;
     return best;
   }
 

@@ -169,9 +169,11 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     expect(walled.hits).toHaveLength(0);
   });
 
-  it('executes a lethal head stomp on ANY grounded opponent (downed ragdoll, rising, prone, legless, collapsed) and plays stomp_hit on trigger', () => {
+  it('executes a lethal fallback head stomp on ANY grounded opponent when looking down at them in 3D, and plays stomp_hit on trigger', () => {
     for (const mode of ['prone', 'legless', 'downed', 'rising', 'collapsed'] as const) {
       setup('smg');
+      // Look downward directly toward the grounded enemy at (0, 0.25, -1.6) from eye (0, 1.6, 0).
+      r.player.forward.set(0, -1.35, -1.6).normalize();
       const kickCalls: KickMove[] = [];
       (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
       const audioPlay = vi.spyOn(r.ctx.audio, 'play');
@@ -204,9 +206,10 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     }
   });
 
-  it('makes head stomp easy to land from generous reach (2.8 m) with lunge step-in and from underfoot angles', () => {
-    // 1) Long reach (2.8 m ahead) triggers stomp and adds crisp forward step-in velocity toward the skull.
+  it('requires looking down in 3D to stomp (never hijacking a Sparta kick on underfoot enemies when looking level/up) and yields when single-player executions own finishers', () => {
+    // 1) Long reach (2.8 m ahead) looking directly down at the skull triggers fallback stomp with forward step-in lunge.
     setup('smg');
+    r.player.forward.set(0, -1.35, -2.8).normalize();
     const kickCalls: KickMove[] = [];
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
     const farDowned = makeGroundedDummy(0, -2.8, 'downed');
@@ -217,16 +220,29 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     expect(farDowned.alive).toBe(false);
     expect(farDowned.hits[0]!.source).toBe('stomp');
 
-    // 2) Underfoot grounded enemy slightly behind/beside player (within STOMP.underfoot) still stomps cleanly.
+    // 2) Underfoot grounded enemy when looking straight ahead or up NEVER hijacks F — executes Sparta kick instead!
+    for (const fwd of [new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0.35, -0.94).normalize()]) {
+      setup('smg');
+      r.player.forward.copy(fwd);
+      kickCalls.length = 0;
+      (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+      const underfoot = makeGroundedDummy(0.4, -0.6, 'downed');
+      press('melee');
+      expect(kickCalls).toEqual(['kick']);
+      r.run(STOMP.impactAt + 0.05);
+      expect(underfoot.hits.every(h => h.source !== 'stomp')).toBe(true);
+    }
+
+    // 3) When single-player executions own finishers (`weapons.meleeHold` set, not offered), Kick NEVER hijacks into stomp.
     setup('smg');
+    r.player.forward.set(0, -1.35, -1.6).normalize();
     kickCalls.length = 0;
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
-    const sideDowned = makeGroundedDummy(1.1, 0.4, 'downed');
+    makeGroundedDummy(0, -1.6, 'downed');
+    r.weapons.meleeHold = { offer: () => false, begin: vi.fn() };
     press('melee');
-    expect(kickCalls).toEqual(['stomp']);
-    r.run(STOMP.impactAt + 0.05);
-    expect(sideDowned.alive).toBe(false);
-    expect(sideDowned.hits[0]!.source).toBe('stomp');
+    expect(kickCalls).toEqual(['kick']);
+    r.weapons.meleeHold = null;
   });
 
   it('does not head-stomp a downed enemy still flying high in midair, and Sparta-kicks a point-blank standing threat ahead', () => {

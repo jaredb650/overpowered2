@@ -9,8 +9,9 @@ import grenade from './scenes/grenade';
 import arm from './scenes/arm';
 import floorPistol from './scenes/floorPistol';
 import floorKnife from './scenes/floorKnife';
+import stomp from './scenes/stomp';
 
-export const SCENES: readonly ExecScene[] = [pistol, knife, grenade, arm, floorPistol, floorKnife];
+export const SCENES: readonly ExecScene[] = [pistol, knife, grenade, arm, floorPistol, floorKnife, stomp];
 
 export function sceneById(id: ExecId): ExecScene {
   const s = SCENES.find(x => x.id === id);

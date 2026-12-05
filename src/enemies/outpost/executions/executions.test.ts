@@ -324,14 +324,14 @@ describe('an execution on the real Outpost', () => {
     expect(h.weapons.setHolstered).toHaveBeenLastCalledWith(false);
   });
 
-  it('the prompt: "Hold [F] to execute" in #ff6a3a; on a prisoner, one line joined to the capture prompt (A5)', () => {
+  it('the prompt: "[F] Execute" in #ff6a3a; on a prisoner, one line joined to the capture prompt (A5)', () => {
     const g = game();
     const s = g.man();
     s.injuries.condition = 'mortal';
     g.run(0.3);
     expect(g.x.focused).toBe(s);
     const call = g.hud.follow.mock.calls.at(-1) as unknown as [THREE.Vector3, string, string];
-    expect(call[1]).toMatch(/^Hold \[.*\] to execute$/);
+    expect(call[1]).toMatch(/^\[.*\] Execute$/);
     expect(call[2]).toBe('#ff6a3a');
     const k = game();
     const p = k.man();
@@ -339,8 +339,8 @@ describe('an execution on the real Outpost', () => {
     k.run(0.3);
     k.o.captives.update(1 / 60);
     const labels = k.hud.follow.mock.calls.map(c => (c as unknown as [unknown, string])[1]);
-    expect(labels.some(l => /question · Hold .* to capture · Hold \[.*\] to execute$/.test(l))).toBe(true);
-    expect(labels.some(l => /^Hold \[.*\] to execute$/.test(l))).toBe(false);
+    expect(labels.some(l => /question · Hold .* to capture · \[.*\] Execute$/.test(l))).toBe(true);
+    expect(labels.some(l => /^\[.*\] Execute$/.test(l))).toBe(false);
   });
 
   it('no place to stand: no target, so no prompt (A5)', () => {

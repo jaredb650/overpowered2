@@ -27,6 +27,7 @@ import type { Waves } from '../enemies/waves';
 import type { Outpost } from '../enemies/outpost';
 import { pose, type Soldier } from '../enemies/outpost/soldier';
 import type { ExecId } from '../enemies/outpost/executions/scene';
+import { HumanoidBone as HB } from '../characters/rig';
 import type { PostureName } from '../characters/animation/postures';
 
 /** Where the two stand: the player at z 6 facing -Z, him at z 4 facing the player. */
@@ -37,7 +38,7 @@ const SETTLE_FRAMES = 150;
 /** Frames his brain stays off and the player is held in place, before both are let settle. */
 const HOLD_FRAMES = 30;
 
-type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor';
+type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed';
 
 export default async function executions(params: URLSearchParams): Promise<void> {
   // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
@@ -75,7 +76,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
   showHud(params.get('hud') === '1');
   p.teleport(playerAt, 0);
   p.yaw = 0;
-  p.pitch = -0.12;
+  p.pitch = state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
 
   const mat = new THREE.MeshStandardMaterial({ color: 0x6a7480, roughness: 0.85 });
   const box = (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number) => {
@@ -122,8 +123,59 @@ export default async function executions(params: URLSearchParams): Promise<void>
   /** Holds him where he was put, in his state, until `play`. */
   let holding = true;
   let awake = false;
+  let knockedDown = false;
+  let downedLandedFrames = 0;
+  let positionedForDowned = false;
+  let downedReadyFrames = 0;
   const hold = (): void => {
     if (!holding || !e.alive) return;
+    if (state === 'downed') {
+      // Knock him into a real physics ragdoll on the floor (as a Sparta kick does) once the player is on the ground.
+      if (!knockedDown && frames >= HOLD_FRAMES && (side || p.state === 'ground')) {
+        knockedDown = true;
+        o.dropWeapon(s, false);
+        e.scriptedNpc = false;
+        e.dummy = false;
+        e.downed = true;
+        ctx.gore.knockdown?.(e.char, {
+          velocity: new THREE.Vector3(0.35, 0.35, -2.2),
+          impact: { dir: new THREE.Vector3(0.15, -0.1, -0.98).normalize(), strength: 2.2 },
+          lie: 99,
+        });
+      }
+      if (!knockedDown) {
+        e.scriptedNpc = true;
+        e.dummy = true;
+        e.mode = 'hold';
+        e.position.copy(victimAt);
+        e.velocity.set(0, 0, 0);
+        e.yaw = 0;
+        e.attack = null;
+        if (!side && frames < HOLD_FRAMES - 10) p.teleport(playerAt, 0);
+      } else {
+        // Wait until the ragdoll's skull has physically landed on the concrete floor, then place the player ONCE
+        // beside his live skull (clear of his legs) and aim down at it so `p.state === 'ground'` settles cleanly.
+        const headBone = e.char.bones[HB.head];
+        if (headBone) {
+          headBone.updateWorldMatrix(true, false);
+          const hp = new THREE.Vector3().setFromMatrixPosition(headBone.matrixWorld);
+          if (hp.y < 0.55) downedLandedFrames++;
+          if (!positionedForDowned && downedLandedFrames >= 30) {
+            positionedForDowned = true;
+            p.teleport(new THREE.Vector3(hp.x + 1.05, 0, hp.z + 0.85), 0);
+          }
+          if (positionedForDowned) {
+            downedReadyFrames++;
+            const d = hp.clone().sub(p.eye);
+            p.yaw = Math.atan2(-d.x, -d.z);
+            p.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+            const cp = Math.cos(p.pitch);
+            (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+          }
+        }
+      }
+      return;
+    }
     // His brain off while he waits, so two runs of a picture are the same; `wake()` turns it on (the prompt's still: a man
     // in a script is no target). `play()` turns it on too, as the scene starts. His place is held either way.
     e.scriptedNpc = !awake && !(phys && frames >= HOLD_FRAMES);
@@ -146,11 +198,11 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (!side && frames < HOLD_FRAMES) {
       p.teleport(playerAt, 0);
       p.yaw = 0;
-      p.pitch = state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+      p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
     }
   };
 
-  const POSTURE: Record<State, PostureName> = { stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed' };
+  const POSTURE: Record<State, PostureName> = { stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand' };
   const putInState = (st: State): void => {
     state = st;
     const b = s.injuries;
@@ -175,8 +227,10 @@ export default async function executions(params: URLSearchParams): Promise<void>
     } else if (st === 'panic') {
       s.morale = 20;
       s.state = 'panicked';
-    } else {
+    } else if (st === 'floor') {
       b.floored = true;
+    } else if (st === 'downed') {
+      knockedDown = false;
     }
     pose(e, POSTURE[st]);
   };
@@ -207,15 +261,29 @@ export default async function executions(params: URLSearchParams): Promise<void>
       awake = true;
       showHud(true);
     },
-    /** Starts the scene, exactly as a completed hold does. */
+    /** Starts the scene, exactly as a tap of F does. */
     play(k: ExecId = kind, st?: State): boolean {
       if (st && st !== state) putInState(st);
       holding = false;
       e.scriptedNpc = false;
       e.dummy = false;
-      if (side) {
+      if (side && state !== 'downed') {
         // The spot check and the reach ask for the player's own view: a seat keeps the camera, not the player.
         p.yaw = 0;
+        p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+        const cp = Math.cos(p.pitch);
+        (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+      }
+      if (side && state === 'downed') {
+        const headBone = e.char.bones[HB.head];
+        if (headBone) {
+          headBone.updateWorldMatrix(true, false);
+          const hp = new THREE.Vector3().setFromMatrixPosition(headBone.matrixWorld);
+          const mid = new THREE.Vector3(hp.x + 0.28, 0.65, hp.z + 0.22);
+          const pos = new THREE.Vector3(hp.x - 1.55, 1.15, hp.z + 1.85);
+          const look = mid.clone().sub(pos);
+          ctx.camera.setSeat({ position: pos, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, shake: 0 });
+        }
       }
       return x.startOn(s, k);
     },
@@ -255,7 +323,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
       warmed = true;
       o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });
     }
-    if (holding && frames > SETTLE_FRAMES && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    const downedOk = state !== 'downed' || downedReadyFrames >= 25;
+    if (holding && frames > SETTLE_FRAMES && downedOk && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
     const k = at % RING;
     // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
     ms[k] = (game as unknown as { cpuMs: number }).cpuMs;

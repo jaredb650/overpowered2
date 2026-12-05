@@ -291,8 +291,9 @@ const WHOLE_LIMB: Partial<Record<GoreRegion, GoreRegion>> = { forearmL: 'armL', 
 const HEAD_BURST_DAMAGE = 40;
 /** Rounds that always trigger a head burst (partial or full), regardless of falloff or AP scaling. */
 const HEAD_BURSTERS: ReadonlySet<string> = new Set([
-  'autocannon', 'sabot', 'awl', 'furrow', 'ultramag', 'stakegun', 'piledriver', 'lance', 'gaff', 'gimlet', 'flail', 'stomp',
+  'autocannon', 'sabot', 'awl', 'furrow', 'ultramag', 'stakegun', 'piledriver', 'lance', 'gaff', 'gimlet', 'flail', 'stomp', 'execute_stomp',
 ]);
+const isStompSource = (source: string | undefined): boolean => source === 'stomp' || source === 'execute_stomp';
 const JUDGE_BURST_RANGE = 8;
 
 /**
@@ -795,7 +796,7 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
-    res.headshot = region === 'head' && !area && (d.source === 'stomp' || placed === null || (placed.zone === 'head' && !placed.glancing));
+    res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
       amount = told.amount;
       res.headshot = told.headshot;
@@ -1055,7 +1056,7 @@ export class DamageModel {
     out.shatter = false;
     out.heavyHead = region === 'head' && !AREA_TYPES.has(d.type) && this.heavyHead(e, d);
     out.headOutcome = region === 'head' && !AREA_TYPES.has(d.type) && !e.def.machine
-      ? (d.source === 'stomp' ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
+      ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
     if (d.torso === undefined && !e.def.machine) {
@@ -1684,14 +1685,14 @@ export class DamageModel {
     } else if (d.slicePlaneNormal) {
       sliced = true;
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
-    } else if (headshot && !e.def.machine && ((d.type === 'melee' && d.source !== 'stomp') || isBlunt(d.load))) {
+    } else if (headshot && !e.def.machine && ((d.type === 'melee' && !isStompSource(d.source)) || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true);
     } else if (headshot && !e.def.machine) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // A head stomp on any grounded opponent always explodes the entire head ('burst').
-      const outcome = d.source === 'stomp' ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id));
+      const outcome = isStompSource(d.source) ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id));
       found.headOutcome = outcome;
       const burst = outcome !== 'hole';
       const down = e.rising > 0 || e.downed || body?.floored === true;
