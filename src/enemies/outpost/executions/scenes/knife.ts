@@ -462,8 +462,8 @@ const scene: ExecScene = {
     // Explosive vital under-chin penetration: layered stab + bone crack + crisp arterial blood bursts aimed sideways/away
     // (-Z in victim body frame = away from the player lens). Uses `mark: 'collar'` (chest region) rather than `mark: 'chin'`
     // (head region) so the 20 cm slash gash sits cleanly on his throat/collar without stretching a head-gash ribbon into lens.
-    { t: THRUST, sound: 'knife_flesh', at: 'chin', volume: 1.0 },
-    { t: THRUST, sound: 'bone_crack', at: 'chin', volume: 0.9, pitch: 1.15 },
+    { t: THRUST, sound: 'exec_knife_stab', at: 'chin', volume: 1.0 },
+    { t: THRUST, sound: 'bone_crack', at: 'chin', volume: 0.45, pitch: 1.15 },
     { t: THRUST, sound: 'vox_choke', at: 'head' },
     { t: THRUST, blood: 'chin', amount: 1.4, dir: [-0.82, 0.38, -0.42] },
     { t: THRUST, blood: 'collar', amount: 1.1, dir: [0.82, 0.25, -0.45] },
@@ -472,13 +472,13 @@ const scene: ExecScene = {
     { t: THRUST, kick: [-0.065, 0.015] },
     { t: THRUST, shake: 0.38 },
     // Buried wrench beat.
-    { t: WRENCH, sound: 'flesh_slosh', at: 'chin' },
+    { t: WRENCH, sound: 'exec_knife_twist', at: 'chin', volume: 0.95 },
     { t: WRENCH, blood: 'chin', amount: 0.85, dir: [-0.75, 0.12, -0.55] },
     { t: WRENCH, mark: 'collar', severity: 0.9, type: 'slash' },
     { t: WRENCH, shake: 0.14 },
-    // Violent Far Cry rip-out: flesh tear + arterial spray + sharp kick + secondary blood eruption.
-    { t: HOLD_END + 0.02, sound: 'flesh_tear', at: 'chin', volume: 0.95 },
-    { t: HOLD_END + 0.02, sound: 'blood_spray_short', at: 'chin', volume: 0.9 },
+    // Violent Far Cry rip-out: brutal knife rip + arterial spray + sharp kick + secondary blood eruption.
+    { t: HOLD_END + 0.02, sound: 'exec_knife_rip', at: 'chin', volume: 1.0 },
+    { t: HOLD_END + 0.02, sound: 'blood_spray_short', at: 'chin', volume: 0.72 },
     { t: HOLD_END + 0.02, blood: 'chin', amount: 1.5, dir: [0.78, 0.1, -0.55] },
     { t: HOLD_END + 0.02, blood: 'collar', amount: 1.05, dir: [-0.72, 0.22, -0.55] },
     { t: HOLD_END + 0.02, kick: [0.055, -0.02] },

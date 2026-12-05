@@ -1022,6 +1022,68 @@ const packs: SoundDef[] = [
   pack('blood_spill', 3, 'blood_spurt', 0.4, { maxVoices: 2, priority: 4 }),
 ];
 
+/**
+ * Execution close-up foley (sfx/exec, 2026-12-05, owner's ElevenLabs Sound Generation v2 account, mono 44.1 kHz 160 kbit/s,
+ * onset-trimmed <= 8 ms). 2-take packs repeat take 1 to satisfy the 3-entry sample-pack invariant (like `takes` and `ragdollPack`).
+ * `critical: false` is required on packs by audio.test.ts; high priority (8..9) and no shared `family` keep execution cues clear.
+ */
+function execPack(
+  id: string, files: readonly string[], level: number, fallback: string, over: Partial<MixProfile> = {}, volumeOverride?: number,
+): SoundDef {
+  const list = files.length < 3
+    ? Array.from({ length: 3 }, (_, i) => `exec/${files[i % files.length]!}`)
+    : files.map(f => `exec/${f}`);
+  return {
+    ...MIX.gore,
+    priority: 8,
+    maxVoices: 2,
+    perFrame: 1,
+    family: undefined,
+    familyMax: undefined,
+    near: 10,
+    far: 85,
+    send: 0.1,
+    pitchJitter: 0.04,
+    ...over,
+    critical: false,
+    volume: volumeOverride ?? level / 0.3,
+    id,
+    kind: 'sample',
+    loop: false,
+    fallback,
+    files: list,
+  };
+}
+
+const execSamples: SoundDef[] = [
+  // Knife executions (knife.ts under-chin + floorKnife.ts base-of-skull). `knife_flesh` stays untouched for normal melee swings.
+  // loud48: stab 0.3167/0.3444 (rms 0.1504/0.1877), twist 0.3393/0.3367 (rms 0.1210/0.1344), rip 0.3857/0.3671 (rms 0.1627/0.1190).
+  execPack('exec_knife_stab', ['exec_knife_stab_1.mp3', 'exec_knife_stab_2.mp3'], 0.48, 'limb_sever', { priority: 9, duck: [0.18, 0.22] }),
+  execPack('exec_knife_twist', ['exec_knife_twist_1.mp3', 'exec_knife_twist_2.mp3'], 0.34, 'gib_squelch', { priority: 8 }),
+  execPack('exec_knife_rip', ['exec_knife_rip_1.mp3', 'exec_knife_rip_2.mp3'], 0.46, 'limb_sever', { priority: 9, duck: [0.14, 0.18] }),
+
+  // Head stomp layers stacked onto `stomp_hit` alongside the owner's `stomp_impact.mp3` anchor (loud 0.2800, level 0.56, net 2.0).
+  // `stomp_sub` carries 97-99% energy below 120 Hz, which analyze.ts `loudness()` high-passes at 90 Hz (loud48 0.0952/0.0954 ->
+  // trimFor clamped at 2.5); volumeOverride 0.52 sets net sample gain to 1.30 (0.65x `stomp_impact`) without sub blow-up.
+  // loud48: crunch 0.2340/0.2127 (rms 0.1086/0.0673), sub 0.0952/0.0954 (rms 0.1341/0.2017), splat 0.2370/0.3068 (rms 0.0846/0.1400).
+  execPack('stomp_crunch', ['stomp_crunch_1.mp3', 'stomp_crunch_2.mp3'], 0.42, 'bone_crack', { priority: 9, pitchJitter: 0.03, send: 0.12 }),
+  execPack('stomp_sub', ['stomp_sub_1.mp3', 'stomp_sub_2.mp3'], 0.40, 'body_thud', { priority: 9, pitchJitter: 0.02, send: 0.08 }, 0.52),
+  execPack('stomp_splat', ['stomp_splat_1.mp3', 'stomp_splat_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04, send: 0.12 }),
+
+  // Head rip execution (registered & ready for headRip.ts wiring once parallel branch merges).
+  // `exec_neck_snap_1` is an ultra-crisp 25.9 dB crest double snap (loud48 0.1106, rms 0.0448) paired with `_2` (loud48 0.2579,
+  // rms 0.0928); calibrating to `_2` over pack mean trimFor(0.1597) = 1.8785 keeps both takes sharp without over-driving `_2`.
+  // loud48: strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087).
+  execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.44, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 0.44 / (0.2579 * trimFor((0.1106 * 2 + 0.2579) / 3))),
+  {
+    ...shot('exec_head_strain', 'exec/exec_head_strain_1.mp3', 'gore', 0.28, 0.2471, {
+      priority: 8, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 8, far: 65, send: 0.08, pitchJitter: 0.04,
+    }),
+    fallback: 'gib_squelch',
+  },
+  execPack('exec_head_rip', ['exec_head_rip_1.mp3', 'exec_head_rip_2.mp3'], 0.52, 'limb_sever', { priority: 9, duck: [0.22, 0.3] }),
+];
+
 function group(id: string, members: readonly string[]): SoundDef {
   return { ...MIX.impact, id, kind: 'group', loop: false, members };
 }
@@ -1066,9 +1128,15 @@ const stacks: SoundDef[] = [
   stack('spade_flat', [{ id: 'hit_punch', pitch: 0.66 }, { id: 'metal_clang', pitch: 0.72, duration: 0.42, volume: 0.6 }]),
   stack('spade_wall', [{ id: 'metal_clang', pitch: 0.8, duration: 0.5, volume: 0.8 }, { id: 'impact_concrete', pitch: 0.8, volume: 0.6 }]),
   stack('baton_hit', [{ id: 'hit_punch', pitch: 1.12 }, { id: 'wet_slap', pitch: 0.85, volume: 0.35 }]),
-  // Sparta kick chest impact and head stomp execution: play the owner-provided recordings cleanly.
+  // Sparta kick chest impact and head stomp execution: keep the owner's `stomp_impact` recording as the core anchor,
+  // widened by sub concrete boot slam, hollow helmet/skull shatter (+10 ms), and wet pressurized splatter (+20 ms).
   stack('kick_hit', [{ id: 'kick_impact', volume: 1 }]),
-  stack('stomp_hit', [{ id: 'stomp_impact', volume: 1 }]),
+  stack('stomp_hit', [
+    { id: 'stomp_impact', volume: 1 },
+    { id: 'stomp_sub', volume: 1 },
+    { id: 'stomp_crunch', volume: 0.76, delay: 0.01 },
+    { id: 'stomp_splat', volume: 0.75, delay: 0.02 },
+  ]),
   // The katana's stab and combo moves: stand-ins built from its own recordings and synth layers, until real ones come.
   stack('katana_stab', [{ id: 'sword_swing', pitch: 1.35, duration: 0.2, volume: 0.75 }, { id: 'sword_sweep', pitch: 2, duration: 0.16, volume: 0.45 }]),
   stack('katana_cleave', [{ id: 'sword_windup', pitch: 2.2, duration: 0.2, volume: 0.5 }, { id: 'sword_swing', pitch: 0.78, delay: 0.16, duration: 0.35 }]),
@@ -1140,7 +1208,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...execSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1154,7 +1222,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,
