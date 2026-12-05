@@ -25,6 +25,8 @@ import { Executions, isSound } from '../index';
 import { allowedScenes, pickScene } from '../pick';
 import { SCENES } from '../registry';
 import { checkScene, victimPoint, type Cue, type PickFacts } from '../scene';
+import { Kit } from '../../../../weapons/viewmodels/kit/kit';
+import { Legs } from '../../../../weapons/viewmodels/legs';
 import stomp, { DIST, DRAW, DROP, KICK_DURATION, KILL, LENGTH, WINDUP } from './stomp';
 
 const sounds = new Set(stomp.cues.flatMap((c: Cue) => ('sound' in c && isSound(c.sound) ? [c.sound] : [])));
@@ -96,6 +98,60 @@ describe('the stomp scene: contract, times, weight & pool', () => {
     );
     expect(hit).toBe(true);
     expect(flags.stomped).toBe(true);
+  });
+
+  it('drives a bent-knee curb stomp chamber that explosively extends into a downward push kick at KILL', () => {
+    const mat = new THREE.MeshStandardMaterial();
+    const mats = new Proxy({}, { get: () => mat });
+    const legs = new Legs(new Kit(mats as never));
+    const thighR = legs.root.children[3]!;
+    const shinR = legs.root.children[4]!;
+    const bootR = legs.root.children[5]!;
+
+    const sampleAt = (u: number) => {
+      legs.kick('stomp', KICK_DURATION);
+      legs.update(null, 0, KICK_DURATION * u);
+      const hip = thighR.position.clone();
+      const knee = shinR.position.clone();
+      const ankle = bootR.position.clone();
+      const vT = hip.clone().sub(knee).normalize();
+      const vS = ankle.clone().sub(knee).normalize();
+      const kneeDeg = THREE.MathUtils.radToDeg(Math.acos(THREE.MathUtils.clamp(vT.dot(vS), -1, 1)));
+      const thCapDot = knee.clone().sub(hip).normalize().dot(knee.clone().negate().normalize());
+      return { hip, knee, ankle, reach: ankle.distanceTo(hip), kneeDeg, thCapDot };
+    };
+
+    // Deep hoist tuck (u=0.12) & coiled apex (u=0.29): genuine acute knee bend (<< 90°), knee rising above boot.
+    const tuck = sampleAt(0.12);
+    const apex = sampleAt(0.29);
+    const midSlam = sampleAt(0.35);
+    const killU = (KILL - WINDUP) / KICK_DURATION;
+    const impact = sampleAt(killU);
+    const hold = sampleAt(0.52);
+    const retract = sampleAt(0.85);
+
+    expect(tuck.kneeDeg).toBeLessThan(65);
+    expect(apex.kneeDeg).toBeLessThan(80);
+    expect(apex.reach).toBeLessThan(0.56);
+    // Knee projects visibly higher than the poised boot in camera NDC at apex.
+    expect(apex.knee.y / -apex.knee.z).toBeGreaterThan(apex.ankle.y / -apex.ankle.z + 0.15);
+
+    // Explosive extension: mid-slam opens cleanly and KILL lands near full locked extension (> 145°).
+    expect(midSlam.kneeDeg).toBeGreaterThan(apex.kneeDeg);
+    expect(midSlam.kneeDeg).toBeLessThan(impact.kneeDeg - 25);
+    expect(impact.kneeDeg).toBeGreaterThan(145);
+    expect(impact.kneeDeg - apex.kneeDeg).toBeGreaterThan(75);
+    expect(impact.ankle.z).toBeLessThan(apex.ankle.z - 0.28);
+    expect(hold.kneeDeg).toBeGreaterThan(150);
+
+    // Retraction re-bends the knee cleanly low (below screen center) without popping back up into view.
+    expect(retract.kneeDeg).toBeLessThan(100);
+    expect(retract.knee.y).toBeLessThan(0);
+
+    // Flat thigh knee-end cylinder cap stays back-face culled across the entire stomp.
+    for (const s of [tuck, apex, midSlam, impact, hold, retract]) {
+      expect(s.thCapDot).toBeLessThanOrEqual(0);
+    }
   });
 });
 

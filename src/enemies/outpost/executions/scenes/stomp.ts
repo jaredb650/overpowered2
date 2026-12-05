@@ -3,14 +3,17 @@
  * Universal grounded head-stomp finisher for ALL downed enemies — physics ragdolls (`goreDown` from Sparta kicks / blasts),
  * rising enemies, collapsed enemies (`downed`), and scripted floored/crawling enemies (`floor`).
  *
- * Smooth, fluid, brutal choreography (0.78 s total):
+ * Smooth, fluid, brutal choreography (0.84 s total):
  *   - 0.00..0.20 s  Magnet & Frame: player glides smoothly beside the victim's live skull, weapon holsters out of frame,
- *                   camera pitches cleanly down (~60-65 deg) to frame his head squarely under the right boot.
- *   - 0.13..0.32 s  High Boot Wind-Up: real first-person leg/boot viewmodel (`viewmodel.kick('stomp', ...)`) hoists high
- *                   into the upper-center viewport directly over his skull with a subtle upward camera lift.
- *   - 0.38 s        Stomp Impact & Head Burst: heel slams down onto the skull, camera plunges & shakes, `stomp_hit` crunches,
- *                   and `execute_stomp` bursts the head (`gore.headshot(..., 'burst')`) with upward blood/bone spray.
- *   - 0.58..0.78 s  Smooth Exit: boot retracts, camera eases back to standing eye height & level pitch, weapon draws back up.
+ *                   camera pitches cleanly down (~65 deg) to frame his head squarely under the right boot.
+ *   - 0.10..0.32 s  High Bent-Knee Chamber: real first-person leg/boot viewmodel (`viewmodel.kick('stomp', ...)`) hoists
+ *                   the knee sharply upward/forward with the flat-soled boot tucked tight over his skull, pausing for a
+ *                   crisp loaded apex beat (0.28..0.32 s) with a subtle upward camera lift as weight shifts overhead.
+ *   - 0.32..0.38 s  Explosive Downward Push Kick & Head Burst: knee snaps violently from acute flexion to extended,
+ *                   stamping the flat boot sole straight onto the skull at `KILL` (0.38 s); camera plunges & shakes,
+ *                   `stomp_hit` crunches, and `execute_stomp` bursts the head (`gore.headshot(..., 'burst')`).
+ *   - 0.61..0.84 s  Smooth Exit: knee re-bends as boot retracts, camera eases back to standing eye height & level pitch,
+ *                   weapon draws back up.
  */
 import * as THREE from 'three';
 import { victimPoint, type ExecScene, type SceneApi } from '../scene';
@@ -19,20 +22,20 @@ import { victimPoint, type ExecScene, type SceneApi } from '../scene';
 // Times (seconds from the start)
 // ---------------------------------------------------------------------------------------------
 
-/** Right boot begins hoisting into upper-center frame over his skull. */
-export const WINDUP = 0.11;
-/** Duration passed to `viewmodel.kick('stomp', ...)`: apex at 0.305 s (u=0.30), slam at 0.357 s (u=0.38), stowed at 0.76 s. */
-export const KICK_DURATION = 0.65;
-/** Heel slams down onto the skull and triggers the head burst kill. */
-export const KILL = 0.36;
-/** Boot retracts and the player's own gun starts back up. */
-export const DRAW = 0.58;
+/** Right knee begins hoisting into a tight high bent-knee chamber over his skull. */
+export const WINDUP = 0.10;
+/** Duration passed to `viewmodel.kick('stomp', ...)`: chamber apex 0.273..0.316 s (u=0.24..0.30), slam lands at 0.381 s (u=0.39), stowed at 0.82 s. */
+export const KICK_DURATION = 0.72;
+/** Extended boot sole slams flat onto the skull (u=0.389) and triggers the head burst kill. */
+export const KILL = 0.38;
+/** Boot retracts with knee re-bend and the player's own gun starts back up. */
+export const DRAW = 0.61;
 /** Total scene duration (player freed back into combat). */
-export const LENGTH = 0.78;
+export const LENGTH = 0.84;
 
 /** Standing lean-in distance from the victim's live skull floor projection (metres) and slight eye drop. */
 export const DIST = 0.56;
-export const DROP = 0.14;
+export const DROP = 0.12;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const _at = new THREE.Vector3();
@@ -66,12 +69,12 @@ const scene: ExecScene = {
   allowed: f => f.headWhole,
   // Common reliable finisher on scripted floor targets alongside floorPistol/floorKnife; sole automatic finisher on downed ragdolls.
   weight: f => (f.body === 'floor' ? 1.6 : 1),
-  // Zero offset at GLIDE (0.20 s), subtle lift as boot hoists high, hard downward plunge on skull impact, smooth rise back to standing.
+  // Zero offset at GLIDE (0.20 s), crisp upward weight-load as knee coils high (0.316 s), hard plunge on skull impact, smooth rise back to standing.
   camera: [
     { t: 0.2, pitch: 0, drop: 0 },
-    { t: 0.3, pitch: 0.06, drop: -0.025, ease: 'out' },
-    { t: KILL, pitch: -0.1, drop: 0.065, ease: 'in' },
-    { t: KILL + 0.15, pitch: -0.06, drop: 0.04, ease: 'out' },
+    { t: 0.316, pitch: 0.055, drop: -0.04, ease: 'out' },
+    { t: KILL, pitch: -0.075, drop: 0.075, ease: 'in' },
+    { t: KILL + 0.16, pitch: -0.045, drop: 0.045, ease: 'out' },
     { t: LENGTH - 0.02, pitch: 0, drop: -DROP, ease: 'inOut' },
   ],
   left: [],
