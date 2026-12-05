@@ -107,18 +107,19 @@ describe('the floorPistol scene: its numbers', () => {
       const allowed = allowedList.map(s => s.id);
       expect(allowed).toContain('floorPistol');
       expect(allowed).toContain('floorKnife');
+      expect(allowed).toContain('stomp');
       expect(allowed).not.toContain('headRip');
       expect(allowed).not.toContain('grenade');
       expect(pickScene(allowedList, f, [], 'headRip')?.id).not.toBe('headRip');
       expect(pickScene(allowedList, f, [], 'grenade')?.id).not.toBe('grenade');
-      const recent: ('floorPistol' | 'floorKnife')[] = [];
+      const recent: ('floorPistol' | 'floorKnife' | 'stomp')[] = [];
       for (let i = 0; i < 200; i++) {
         const picked = pickScene(allowedList, f, recent);
         expect(picked).not.toBeNull();
-        expect(picked!.id === 'floorPistol' || picked!.id === 'floorKnife').toBe(true);
+        expect(picked!.id === 'floorPistol' || picked!.id === 'floorKnife' || picked!.id === 'stomp').toBe(true);
         expect(picked!.id).not.toBe('headRip');
         expect(picked!.id).not.toBe('grenade');
-        recent.push(picked!.id as 'floorPistol' | 'floorKnife');
+        recent.push(picked!.id as 'floorPistol' | 'floorKnife' | 'stomp');
         if (recent.length > 2) recent.shift();
       }
     }
@@ -444,8 +445,8 @@ function game() {
   });
   (ctx as { camera: unknown }).camera = new Proxy({}, { get: (_t, name) => (...a: number[]) => { log.push({ what: `camera.${String(name)}(${a.join(',')})`, t: ctx.time.playerElapsed - started }); } });
   const player = {
-    position: new THREE.Vector3(0, 0, 6), eye: new THREE.Vector3(0, 1.62, 6), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
-    yaw: 0, pitch: 0, health: 40, maxHealth: 100, armor: 20, armorCap: 200, alive: true, state: 'ground', parked: false, grace: 0,
+    position: new THREE.Vector3(0, 0, 6), eye: new THREE.Vector3(0, 1.62, 6), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, -0.5, -0.866).normalize(),
+    yaw: 0, pitch: -0.52, health: 40, maxHealth: 100, armor: 20, armorCap: 200, alive: true, state: 'ground', parked: false, grace: 0,
     grounded: true, sliding: false, wallRunning: false, speed: 0, crouched: false, interceptor: null as unknown,
     park(feet: THREE.Vector3) { player.parked = true; player.position.copy(feet); },
     unpark(g: number) { player.parked = false; player.grace = g; },
@@ -500,6 +501,10 @@ function game() {
       (s.e.char.anim as { prone: boolean }).prone = true;
     } else {
       s.injuries.floored = true;
+      s.e.center.set(0, 0.25, 4);
+      s.e.char.bones[HB.hips]!.position.set(0, 0.16, 0);
+      s.e.char.bones[HB.hips]!.rotation.x = 1.4;
+      s.e.char.root.updateMatrixWorld(true);
       goreDowned = true;
     }
     return s;
@@ -581,30 +586,44 @@ describe('the floorPistol scene on the real Outpost (E1, E3, E4)', () => {
     });
   }
 
-  it('a soldier held on the floor by gore after a knockdown is NOT a target (E1)', () => {
+  it('a soldier held on the floor by gore after a knockdown is only targeted when hurt/dazed, and auto-picks stomp (E1)', () => {
     const g = game();
-    g.man('goreDown');
+    const s = g.man('goreDown');
+    // Unhurt 100%-HP downed ragdoll is NOT a free instant stomp.
     g.run(0.3);
     expect(g.x.focused).toBeNull();
     expect(g.x.hold.offer()).toBe(false);
+    // Once hurt (<= 60% HP), he becomes a downed stomp target.
+    s.e.health = Math.round(s.e.maxHealth * 0.5);
+    g.run(0.3);
+    expect(g.x.focused).toBe(s);
+    expect(g.x.hold.offer()).toBe(true);
+    // Floor pistol is disallowed on downed physics ragdolls; requesting it still falls back to stomp.
+    expect(g.x.startOn(s, 'floorPistol')).toBe(true);
+    expect(g.x.metrics.id).toBe('stomp');
+    expect(g.x.metrics.body).toBe('downed');
   });
 });
 
 // ---------------------------------------------------------------------------------------------
-// E2: tap of F on a floored man still head-stomps; hold of F starts floor execution, no stomp
+// E2: Unified Tap-F on a floored man immediately executes when looking down; Sparta-kicks when looking ahead
 // ---------------------------------------------------------------------------------------------
 
-describe('E2: tap of F on a floored man still head-stomps, full hold executes', () => {
+describe('E2: Unified Tap-F executes prompted floor target immediately; level gaze Sparta-kicks', () => {
   let r: Range;
   beforeAll(async () => {
     r = await makeRange();
   });
 
-  function setupFloorTarget() {
+  function setupFloorTarget(lookDown: boolean) {
     r.reset();
     r.player.position.set(0, 0, 0);
     r.player.eye.set(0, 1.62, 0);
-    r.player.forward.set(0, 0, -1);
+    if (lookDown) {
+      r.player.forward.set(0, -0.58, -0.81).normalize();
+    } else {
+      r.player.forward.set(0, 0, -1);
+    }
     r.player.grounded = true;
     Object.assign(r.player, { state: 'ground', parked: false });
     r.weapons.give('smg');
@@ -648,26 +667,27 @@ describe('E2: tap of F on a floored man still head-stomps, full hold executes', 
     r.weapons.meleeHold = null;
   });
 
-  it('a tap of F (< 0.2 s) on a floored man still head-stomps on release (E2)', () => {
-    const t = setupFloorTarget();
+  it('tapping F while looking down at a prompted floored man begins the finisher immediately with no kick hijack (E2)', () => {
+    const t = setupFloorTarget(true);
     expect(t.x.focused).not.toBeNull();
     expect(t.x.hold.offer()).toBe(true);
     r.input.simulate('melee', true);
-    for (let i = 0; i < 4; i++) t.frame();
-    r.input.simulate('melee', false);
     t.frame();
-    expect(t.kicks).toEqual(['stomp']);
-    expect(t.begin).not.toHaveBeenCalled();
-  });
-
-  it('a full hold of F (0.5 s) on a floored man begins the floor execution and never stomps (E2)', () => {
-    const t = setupFloorTarget();
-    expect(t.x.focused).not.toBeNull();
-    r.input.simulate('melee', true);
-    for (let i = 0; i < 30; i++) t.frame();
     r.input.simulate('melee', false);
     t.frame();
     expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
+  });
+
+  it('tapping F while looking straight ahead above a floored man runs Sparta kick and never hijacks into stomp (E2)', () => {
+    const t = setupFloorTarget(false);
+    expect(t.x.focused).toBeNull();
+    expect(t.x.hold.offer()).toBe(false);
+    r.input.simulate('melee', true);
+    t.frame();
+    r.input.simulate('melee', false);
+    t.frame();
+    expect(t.begin).not.toHaveBeenCalled();
+    expect(t.kicks).toEqual(['kick']);
   });
 });

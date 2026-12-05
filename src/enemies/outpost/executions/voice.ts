@@ -16,7 +16,9 @@ const VICTIM_FLAG: Readonly<Record<ExecState, 'execKneel' | 'execDying' | 'execP
   surrendered: 'execKneel',
   cower: 'execKneel',
   floor: 'execKneel',
+  downed: 'execKneel',
   mortal: 'execDying',
+  hurt: 'execDying',
   panic: 'execPanic',
 };
 

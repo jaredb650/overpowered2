@@ -46,8 +46,8 @@ import { cut, victimLine, witnessLine } from './voice';
 export const PROMPT_COLOR = '#ff6a3a';
 /** Seconds between looks for the focused man. */
 const LOOK_EVERY = 0.1;
-/** The furthest any man is looked at for (the flat reach plus a little). */
-const LOOK_RANGE = 2.6;
+/** The furthest any man's feet/hips are checked (allows downed ragdolls whose head is closer than their hips). */
+const LOOK_RANGE = 4.0;
 /** Seconds of untouchable after the scene, because the fight is standing round the player. */
 const GRACE = 0.5;
 /** The gun's holster takes this long: the arms' camera follows the world's from here (no arm of the gun is left on screen). */
@@ -115,6 +115,8 @@ interface Run {
   char: CharacterInstance;
   state: ExecState;
   body: Body;
+  /** True when the victim is a live physics ragdoll (`goreDown` / `downed`): never snapped upright or overwritten. */
+  ragdoll: boolean;
   /** Seconds since the start, on player time; and the frame before's. */
   t: number;
   prev: number;
@@ -162,6 +164,10 @@ interface Run {
   /** Let go for good (its end hook run, its man his own again): once, whatever ends it. */
   retired: boolean;
 }
+
+const _h = new THREE.Vector3();
+const _anchor = new THREE.Vector3();
+const _aimPt = new THREE.Vector3();
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -325,10 +331,69 @@ export class Executions {
   // Who is in focus
   // -------------------------------------------------------------------------------------------
 
+  /** Safely reads the live head bone world position, or null on minimal test stubs without bones. */
+  private headWorldOf(e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 | null {
+    if (!e.char?.bones?.[HB.head] || !e.char.rig) return null;
+    return victimPoint(e.char, 'head', undefined, out);
+  }
+
+  /** Floor-projected live skull anchor for head stomps (falls back to `e.position`). */
+  private headAnchor(e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 {
+    const head = this.headWorldOf(e, _h);
+    if (head) return out.set(head.x, e.position.y, head.z);
+    return out.copy(e.position);
+  }
+
+  /**
+   * Evaluates strict 3D look-at cone + reach against both `e.center` and live `HB.head`, writing the better-aligned
+   * aim point into `outPt`. For grounded targets (`floor`/`downed`), flat reach uses the closer of body and head so
+   * standing beside their skull works reliably, and low grounded targets require looking downward (`forward.y <= -0.10`).
+   */
+  private aimCheck(s: Soldier, state: ExecState, outPt: THREE.Vector3): { ok: boolean; dist: number; cos: number; flat: number } {
+    const p = this.w.ctx.player;
+    const e = s.e;
+    // Check 3D cone to torso/center
+    _a.subVectors(e.center, p.eye);
+    let dist = _a.length();
+    let cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
+    outPt.copy(e.center);
+
+    // Also check 3D cone to live head bone (crucial for lying/ragdolled bodies whose skull is offset from hips).
+    const head = this.headWorldOf(e, _h);
+    if (head) {
+      _b.subVectors(head, p.eye);
+      const hDist = _b.length();
+      const hCos = hDist > 1e-4 ? _b.dot(p.forward) / hDist : 1;
+      if (hCos > cos) {
+        cos = hCos;
+        dist = hDist;
+        outPt.copy(head);
+      }
+    }
+
+    let dx = e.position.x - p.position.x;
+    let dz = e.position.z - p.position.z;
+    let flat = Math.hypot(dx, dz);
+    if ((state === 'floor' || state === 'downed') && head) {
+      const hdx = head.x - p.position.x;
+      const hdz = head.z - p.position.z;
+      const hFlat = Math.hypot(hdx, hdz);
+      if (hFlat < flat) {
+        dx = hdx;
+        dz = hdz;
+        flat = hFlat;
+      }
+    }
+
+    const ok = inReach(state, dx, e.position.y - p.position.y, dz, cos, p.forward.y, outPt.y - p.eye.y);
+    return { ok, dist, cos, flat };
+  }
+
   /** The facts about one man that decide whether he is a target (targets.ts). */
   manFacts(s: Soldier, out: ManFacts = {} as ManFacts): ManFacts {
-    const e = s.e;
+    const e = s.e as Enemy;
     const gore = this.w.ctx.gore;
+    const p = this.w.ctx.player;
     out.alive = e.alive;
     out.id = e.id;
     out.isBoss = e.isBoss;
@@ -340,8 +405,26 @@ export class Executions {
     out.nonHostile = e.nonHostile;
     out.headOn = !e.char.severed.has('head');
     const down = gore.downed?.(e.char) ?? null;
-    // A body gore has on its feet on its muscles (`led`) is a man standing, not one held down after a knockdown.
-    out.goreDown = down !== null && !down.led;
+    const head = this.headWorldOf(e, _h);
+    const headRelPlayer = (head ? head.y : e.center.y) - p.position.y;
+    const groundedHeight = headRelPlayer <= 1.3;
+    const isGoreDown = (down !== null && !down.led && !down.standing) || (e.downed === true && down?.standing !== true);
+    // A body gore has on its feet on its muscles (`led`) is standing; a knockdown ragdoll lying on the floor is `downed`.
+    out.goreDown = isGoreDown && groundedHeight;
+    out.rising = (((e.rising ?? 0) > 0 || gore.rising?.(e.char) === true) && groundedHeight);
+    out.airborne = (isGoreDown && !groundedHeight) || (e.airborne === true && !groundedHeight);
+    out.healthFrac = e.maxHealth > 0 ? e.health / e.maxHealth : 1;
+    const now = this.w.now;
+    const concussed = typeof s.injuries.concussed === 'function'
+      ? s.injuries.concussed(now)
+      : (now < (s.injuries.concussedUntil ?? 0) || now < (s.injuries.ringingUntil ?? 0));
+    const animDazed = ((e.char.anim as { dazed?: number } | undefined)?.dazed ?? 0) > 0;
+    const directDazed = ((e as unknown as { dazed?: number }).dazed ?? 0) > 0;
+    out.dazed = concussed || animDazed || directDazed;
+    const risingSec = e.rising ?? 0;
+    out.stagger = Math.max(0, (e.stagger ?? 0) - risingSec);
+    out.injured = (s.injuries.condition !== undefined && s.injuries.condition !== 'healthy') || (s.injuries.count ?? 0) > 0;
+    out.limbLost = (e.char.severed?.size ?? 0) > 0;
     out.surrendered = s.surrendered;
     out.fate = s.fate;
     out.released = s.released;
@@ -350,8 +433,9 @@ export class Executions {
     out.corner = s.corner;
     out.fake = s.fake;
     out.mortal = s.injuries.condition === 'mortal';
-    out.floored = s.injuries.floored;
-    out.crawlingProne = isCrawlingProne(e);
+    // Never let an airborne gore-owned ragdoll fall through to scripted `floor`.
+    out.floored = !isGoreDown && s.injuries.floored;
+    out.crawlingProne = !isGoreDown && isCrawlingProne(e);
     out.morale = s.state;
     out.attacking = e.attack !== null;
     out.executing = s.executing !== null;
@@ -375,7 +459,7 @@ export class Executions {
 
   /**
    * Is `s` a target for the player in the state `state` right now: the player free, he still in that state and offered, in
-   * reach and in the cone, his chest in clear sight; and with `full` a place to stand found again too. One answer a frame.
+   * reach and in the 3D look-at cone, his body/head in clear sight; and with `full` a place to stand found again too. One answer a frame.
    */
   check(s: Soldier, state: ExecState, full: boolean): boolean {
     const frame = this.w.ctx.time.frame;
@@ -384,12 +468,8 @@ export class Executions {
     if (ok) {
       const { ctx } = this.w;
       const p = ctx.player;
-      const e = s.e;
-      _a.subVectors(e.center, p.eye);
-      const dist = _a.length();
-      const cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
-      ok = inReach(state, e.position.x - p.position.x, e.position.y - p.position.y, e.position.z - p.position.z, cos)
-        && !(dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World, _ray));
+      const aim = this.aimCheck(s, state, _aimPt);
+      ok = aim.ok && !(aim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World, _ray));
       if (ok && full) ok = this.place(s, state, false);
     }
     this.checkedFrame = frame;
@@ -416,15 +496,13 @@ export class Executions {
       const state = execState(this.manFacts(s, this.facts));
       if (!state) continue;
       if (!bodyOffered(this.scenes, BODY_OF[state])) continue;
-      _a.subVectors(e.center, p.eye);
-      const dist = _a.length();
-      const cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
-      if (!inReach(state, dx, e.position.y - p.position.y, dz, cos)) continue;
+      const aim = this.aimCheck(s, state, _aimPt);
+      if (!aim.ok) continue;
       // The best lined-up, then the nearest.
-      const score = cos * 4 - Math.hypot(dx, dz);
+      const score = aim.cos * 4 - aim.flat;
       if (score <= bestScore) continue;
-      // A clear line from the eye to his chest.
-      if (dist > 1e-3 && ctx.physics.raycast(p.eye, _b.copy(_a).divideScalar(dist), dist - 0.05, CG.World)) continue;
+      // A clear line from the eye to his body/head.
+      if (aim.dist > 1e-3 && ctx.physics.raycast(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World)) continue;
       if (!this.place(s, state)) continue;
       best = s;
       bestState = state;
@@ -449,7 +527,18 @@ export class Executions {
     }
     if (!Number.isFinite(dist)) return false;
     const { ctx } = this.w;
-    if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot)) return false;
+    if (state === 'downed') {
+      // Physics ragdolls are never slid; glide the player right beside his live skull.
+      if (!findSpot(ctx.physics, this.headAnchor(s.e, _anchor), ctx.player.position, dist, this.spot, false)) return false;
+    } else if (state === 'floor') {
+      // Floor enemies accept either body-anchored floor scenes (floorPistol/floorKnife) or skull-anchored stomp.
+      if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot, true)
+        && !findSpot(ctx.physics, this.headAnchor(s.e, _anchor), ctx.player.position, dist, this.spot, false)) {
+        return false;
+      }
+    } else {
+      if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot, true)) return false;
+    }
     // The kick lane (a sweep) only where a scene is about to be picked: the look and the start, not every frame's check.
     if (!lane) return true;
     const friends = this.friends;
@@ -490,7 +579,7 @@ export class Executions {
     const key = this.w.ctx.input.labelFor?.('melee') ?? 'F';
     if (key !== this.promptKey) {
       this.promptKey = key;
-      this.promptText = `Hold [${key}] to execute`;
+      this.promptText = `[${key}] Execute`;
     }
     return this.promptText;
   }
@@ -562,7 +651,7 @@ export class Executions {
     this.prompt();
   }
 
-  /** Starts the scene on the focused man: the hold completed. */
+  /** Starts the scene on the focused man (instant tap-F finisher). */
   begin(force: ExecId | null = this.force ?? EXEC_LAB.force): boolean {
     const s = this.holdOn ?? this.focus;
     const state = this.holdOn ? this.holdState : this.focusState;
@@ -573,10 +662,27 @@ export class Executions {
     if (!this.place(s, state, true)) return false;
     const body = BODY_OF[state];
     const facts = this.pickFacts(s, state);
-    const scene = pickScene(allowedScenes(this.scenes, facts, this.allowedBuf), facts, this.recent, force);
+    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    let scene = pickScene(allowed, facts, this.recent, force);
     if (!scene) return false;
-    const f = scene.framing[body];
-    if (!f || !findSpot(this.w.ctx.physics, s.e.position, this.w.ctx.player.position, f.dist, _placement)) return false;
+    const placeFor = (sc: ExecScene): boolean => {
+      const f = sc.framing[body];
+      if (!f) return false;
+      if (sc.id === 'stomp' || state === 'downed') {
+        return findSpot(this.w.ctx.physics, this.headAnchor(s.e, _anchor), this.w.ctx.player.position, f.dist, _placement, false);
+      }
+      return findSpot(this.w.ctx.physics, s.e.position, this.w.ctx.player.position, f.dist, _placement, true);
+    };
+    if (!placeFor(scene)) {
+      // On a floor enemy whose head or feet sit right against a wall, fall back to another allowed floor scene that fits.
+      if (!force && state === 'floor') {
+        const alt = allowed.find(sc => sc !== scene && placeFor(sc));
+        if (!alt) return false;
+        scene = alt;
+      } else {
+        return false;
+      }
+    }
     this.start(s, state, scene, _placement);
     return true;
   }
@@ -596,15 +702,19 @@ export class Executions {
     const e = s.e as Enemy;
     const p = ctx.player;
     const body = BODY_OF[state];
+    const down = ctx.gore.downed?.(e.char) ?? null;
+    // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
+    // he fell — NEVER call `giveBack()`, NEVER snap upright or overwrite ragdoll pose/root.
+    const ragdoll = body === 'downed' || (down !== null && !down.led) || e.downed === true;
     this.clearPrompt();
     this.focus = null;
     this.recent.push(scene.id);
     if (this.recent.length > 2) this.recent.shift();
     // His bones as last drawn (he is not animated yet this frame, nor handed back): what the start's jump is measured from.
     this.trackBones(e.char);
-    // Off his physics body first: from here he is animation until the kill.
+    // Off his physics body first for standing/scripted executions; keep downed ragdolls untouched.
     this.startPhysical = e.physical;
-    if (ctx.gore.downed?.(e.char)?.led && ctx.gore.giveBack?.(e.char)) {
+    if (!ragdoll && down?.led && ctx.gore.giveBack?.(e.char)) {
       // Handed back where his body stood, not where his AI had him: the scene starts from what was drawn.
       e.position.copy(e.char.root.position);
       e.physical = false;
@@ -618,16 +728,18 @@ export class Executions {
     e.push.set(0, 0, 0);
     e.reel.set(0, 0, 0);
     e.stagger = 0;
+    if (ragdoll && e.rising > 0) e.rising = 0;
     e.damageFilter = d => d.source.startsWith('execute_');
     this.victimUids.add(e.uid);
     s.executing = scene.id;
     // Fumbling for a pin, he is taken before it is out: that ends his plot.
     if (s.fake === 'fumbling' || s.fake === 'waiting') s.fake = null;
+    const keepBodyInPlace = ragdoll || scene.id === 'stomp';
     const run: Run = {
-      scene, s, e, char: e.char, state, body, t: 0, prev: -1,
+      scene, s, e, char: e.char, state, body, ragdoll, t: 0, prev: -1,
       from: p.position.clone(), spot: at.spot.clone(), yaw0: p.yaw, pitch0: p.pitch,
-      vFrom: e.position.clone(), vAt: at.victim.clone(), vYaw0: e.yaw,
-      vYaw: Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
+      vFrom: e.position.clone(), vAt: keepBodyInPlace ? e.position.clone() : at.victim.clone(), vYaw0: e.yaw,
+      vYaw: keepBodyInPlace ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, killed: false, drawn: false, freed: false, postureKey: -2,
       lane: this.laneDir.clone(), hasLane: this.hasLane,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
@@ -646,10 +758,12 @@ export class Executions {
     ctx.weapons.setHolstered(true);
     ctx.viewmodel.execHands?.own(true);
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
-    this.setPosture(run, -1);
-    // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
-    // on his bones over START_BLEND rather than snapping to the scene's (S10).
-    e.char.anim.blendFrom?.(START_BLEND);
+    if (!ragdoll) {
+      this.setPosture(run, -1);
+      // Whatever his animation was doing (a gun up, a stride, a stumble, a pose gore handed back), he blends out of the pose
+      // on his bones over START_BLEND rather than snapping to the scene's (S10).
+      e.char.anim.blendFrom?.(START_BLEND);
+    }
     scene.hooks?.begin?.(run.api);
   }
 
@@ -669,36 +783,42 @@ export class Executions {
     const k = smoothstep(0, GLIDE, t);
 
     // His root: slid to his spot and turned to face the player over the glide, then the scene's pull, lift and turn,
-    // held still for the last ROOT_STILL before the kill.
+    // held still for the last ROOT_STILL before the kill. Physics downed ragdolls stay untouched where they fell.
     if (!run.killed && run.e.alive) {
-      const tv = sc.killAt - ROOT_STILL <= t && t <= sc.killAt ? sc.killAt - ROOT_STILL : t;
-      span(sc.victim, tv, _span);
-      let pull = 0, lift = 0, yaw = 0;
-      if (_span.a >= 0) {
-        const a = sc.victim[_span.a]!, b = sc.victim[_span.b]!;
-        const before = tv < sc.victim[0]!.t;
-        const u = _span.u;
-        pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
-        lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
-        yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
-        if (before) {
-          // Eased in from nothing to the first key.
-          const f = sc.victim[0]!;
-          const w0 = smoothstep(0, f.t, tv);
-          pull = (f.pull ?? 0) * w0;
-          lift = (f.lift ?? 0) * w0;
-          yaw = (f.yaw ?? 0) * w0;
-        }
-      }
       const e = run.e;
-      e.position.lerpVectors(run.vFrom, run.vAt, k);
-      _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
-      e.position.addScaledVector(_a, pull);
-      e.position.y += lift;
-      e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
-      e.velocity.set(0, 0, 0);
-      e.mode = 'hold';
-      this.setPosture(run, t);
+      if (run.ragdoll) {
+        e.velocity.set(0, 0, 0);
+        e.mode = 'hold';
+        if (e.rising > 0) e.rising = 0;
+      } else {
+        const tv = sc.killAt - ROOT_STILL <= t && t <= sc.killAt ? sc.killAt - ROOT_STILL : t;
+        span(sc.victim, tv, _span);
+        let pull = 0, lift = 0, yaw = 0;
+        if (_span.a >= 0) {
+          const a = sc.victim[_span.a]!, b = sc.victim[_span.b]!;
+          const before = tv < sc.victim[0]!.t;
+          const u = _span.u;
+          pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+          lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+          yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+          if (before) {
+            // Eased in from nothing to the first key.
+            const f = sc.victim[0]!;
+            const w0 = smoothstep(0, f.t, tv);
+            pull = (f.pull ?? 0) * w0;
+            lift = (f.lift ?? 0) * w0;
+            yaw = (f.yaw ?? 0) * w0;
+          }
+        }
+        e.position.lerpVectors(run.vFrom, run.vAt, k);
+        _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
+        e.position.addScaledVector(_a, pull);
+        e.position.y += lift;
+        e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
+        e.velocity.set(0, 0, 0);
+        e.mode = 'hold';
+        this.setPosture(run, t);
+      }
     }
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
@@ -1132,7 +1252,7 @@ export class Executions {
     char.root.updateMatrixWorld(true);
     const down = ctx.gore.downed?.(char);
     const liveRagdoll = run.e.downed || (down != null && !down.led);
-    const handedOffNow = !run.handedOff && ((run.killed && run.sinceKill === 0) || liveRagdoll);
+    const handedOffNow = !run.handedOff && ((run.killed && run.sinceKill === 0) || (!run.ragdoll && liveRagdoll));
     if (this.lastBonesOk && this.lastBonesChar === char) {
       const jump = this.boneJump(char);
       if (m.frames === 1) {

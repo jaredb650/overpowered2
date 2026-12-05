@@ -33,7 +33,7 @@ const right: readonly HandKey[] = [
 ];
 
 export function placeholder(id: ExecId): ExecScene {
-  const floor = id === 'floorPistol' || id === 'floorKnife';
+  const floor = id === 'floorPistol' || id === 'floorKnife' || id === 'stomp';
   return {
     id,
     placeholder: true,
@@ -45,6 +45,7 @@ export function placeholder(id: ExecId): ExecScene {
       stand: { dist: 0.6, aim: 'chin', drop: 0 },
       kneel: { dist: 0.5, aim: 'collar', drop: 0.2 },
       floor: { dist: 0.5, aim: 'sternum', drop: 0.7 },
+      downed: { dist: 0.55, aim: 'head', drop: 0.1 },
     },
     camera: [],
     left,

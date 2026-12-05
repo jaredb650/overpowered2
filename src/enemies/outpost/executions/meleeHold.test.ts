@@ -46,7 +46,7 @@ function hold(seconds: number): void {
   r.run(1 / 60);
 }
 
-describe('F near an execution target (A1)', () => {
+describe('F near an execution target (Unified Tap-F)', () => {
   it('no target: the kick starts on the press, the same frame', () => {
     const t = setup(false);
     r.input.simulate('melee', true);
@@ -55,40 +55,32 @@ describe('F near an execution target (A1)', () => {
     r.input.simulate('melee', false);
     r.weapons.meleeHold = null;
   });
-  it('a tap under 0.2 s kicks, on the release', () => {
+  it('looking at a prompted target: tapping F immediately starts the execution on press with no hold ring and no kick', () => {
     const t = setup(true);
     r.input.simulate('melee', true);
     r.run(1 / 60);
+    expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
-    for (let i = 0; i < 5; i++) r.run(1 / 60);
+    expect(t.ring).not.toHaveBeenCalled();
     r.input.simulate('melee', false);
     r.run(1 / 60);
-    expect(t.kicks).toEqual(['kick']);
-    expect(t.begin).not.toHaveBeenCalled();
-    r.weapons.meleeHold = null;
-  });
-  it('released between 0.2 and 0.45 s: nothing at all', () => {
-    const t = setup(true);
-    hold(0.3);
+    expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
-    expect(t.begin).not.toHaveBeenCalled();
-    // The ring showed once past 0.12 s, and never at the start.
-    expect(t.ring).toHaveBeenCalled();
-    for (const [fill] of t.ring.mock.calls as [number][]) expect(fill).toBeGreaterThan(0);
     r.weapons.meleeHold = null;
   });
-  it('held to 0.45 s: the execution begins, once, and no kick', () => {
+  it('holding F on a target still begins immediately once on press and never triggers a kick', () => {
     const t = setup(true);
     hold(0.5);
     expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
+    expect(t.ring).not.toHaveBeenCalled();
     r.weapons.meleeHold = null;
   });
 });
 
 /**
- * The real gate (Executions) behind the real weapon system, with a mortally wounded man 2 m ahead: alone he is offered and F
- * holds; in co-op or PvP nothing is looked for, nothing shows, and F kicks on the press as it always has (A10).
+ * The real gate (Executions) behind the real weapon system, with a mortally wounded man 2 m ahead: alone he is offered and
+ * tapping F immediately begins the finisher; in co-op or PvP nothing is looked for, nothing shows, and F kicks on the press (A10).
  */
 describe('F with the real executions gate (A10)', () => {
   function gate(mode: 'solo' | 'coop' | 'pvp') {
@@ -139,18 +131,17 @@ describe('F with the real executions gate (A10)', () => {
     r.weapons.meleeHold = null;
   });
 
-  it('alone: he is offered, the prompt shows, and F held begins the execution with no kick', () => {
+  it('alone: he is offered, the [F] Execute prompt shows, and tapping F immediately begins the execution with no kick', () => {
     const g = gate('solo');
     expect(g.x.focused).not.toBeNull();
     expect(g.hud.follow).toHaveBeenCalled();
     r.input.simulate('melee', true);
-    for (let i = 0; i < 30; i++) g.frame();
+    g.frame();
     r.input.simulate('melee', false);
     g.frame();
     expect(g.begin).toHaveBeenCalledTimes(1);
     expect(g.kicks).toEqual([]);
-    // The ring showed, and full on the frame it completed.
-    expect(g.hud.hold).toHaveBeenCalledWith(1);
+    expect(g.hud.hold).not.toHaveBeenCalled();
   });
 
   for (const mode of ['coop', 'pvp'] as const) {
@@ -169,15 +160,18 @@ describe('F with the real executions gate (A10)', () => {
     });
   }
 
-  it('a grenade press during the hold: no grenade, and the weapon takes no input', () => {
+  it('a grenade press while locked in an execution: no grenade, and the weapon takes no input', () => {
     const g = gate('solo');
+    let locked = false;
+    g.x.hold.locked = () => locked;
+    g.begin.mockImplementation(() => { locked = true; });
     const before = r.weapons.grenades;
     r.input.simulate('melee', true);
     g.frame();
+    r.input.simulate('melee', false);
     r.input.simulate('grenade', true);
     for (let i = 0; i < 10; i++) g.frame();
     r.input.simulate('grenade', false);
-    r.input.simulate('melee', false);
     g.frame();
     expect(r.weapons.grenades).toBe(before);
   });
