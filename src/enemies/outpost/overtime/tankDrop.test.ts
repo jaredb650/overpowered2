@@ -698,3 +698,26 @@ describe('Stage 7A: Office car park Level 2 tank firing coverage (real physics w
     }
   });
 });
+
+describe('TankDropSystem touchdown audio (clean vs 3-canopy wreck)', () => {
+  it('plays heavy thud without veh_destroyed explosion sound on a clean 0-canopy drop', () => {
+    const h = createHarness('office');
+    h.sys.triggerDrop({ padIndex: 0, seed: 101 });
+    // Advance through 4 s inbound + 9 s descent into touchdown.
+    for (let i = 0; i < 160; i++) h.sys.update(0.1);
+    expect(h.sounds).toContain('veh_hit_heavy');
+    expect(h.sounds).not.toContain('veh_destroyed');
+  });
+
+  it('plays veh_destroyed explosion sound when all 3 canopies are shot (wreck)', () => {
+    const h = createHarness('office');
+    const snap = h.sys.triggerDrop({ padIndex: 0, seed: 102 });
+    // Advance past 4 s plane inbound so canopies open, then sever all 3.
+    for (let i = 0; i < 45; i++) h.sys.update(0.1);
+    h.sys.damageCanopy(0, 9999, snap!.id);
+    h.sys.damageCanopy(1, 9999, snap!.id);
+    h.sys.damageCanopy(2, 9999, snap!.id);
+    for (let i = 0; i < 120; i++) h.sys.update(0.1);
+    expect(h.sounds).toContain('veh_destroyed');
+  });
+});

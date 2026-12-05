@@ -187,10 +187,10 @@ export class CommanderHud {
       if (!MISSION_ID && !this.overtime) this.onBark(PLAYER_DOWN[0]!.id);
     });
     events.on('overtime:choice', e => {
-      if (e.answer === 'accept') this.overtime = true;
+      if (e.answer === 'accept') this.silenceDeadCommander();
       this.say(e.answer === 'accept' ? acceptedPages() : clockedOutPages());
     });
-    events.on('overtime:entered', () => { this.overtime = true; });
+    events.on('overtime:entered', () => this.silenceDeadCommander());
     events.on('overtime:ended', e => { if (e.how === 'died') this.say(diedPages()); });
     events.on('overtime:strike', s => this.onStrike(s));
     events.on('overtime:strikeCancelled', e => {
@@ -199,7 +199,7 @@ export class CommanderHud {
     });
     events.on('wave:start', e => {
       const on = isOvertimeRound(ACTIVE.def.id, e.wave);
-      if (on) this.overtime = true;
+      if (on) this.silenceDeadCommander();
       this.mood = on ? overtimeRound(Math.max(FIRST_OT_ROUND, e.wave)).mood : 'assessing';
       this.rate.set(overtimeRate(ACTIVE.def.id, e.wave) >= 2 ? 'DOUBLE TIME ×2' : 'OVERTIME ×1.5');
       this.rateChip.set(on);
@@ -262,7 +262,17 @@ export class CommanderHud {
     this.strikeChip.set(true);
   }
 
+  /** The Commander died on round 10: cancel any pending opener, cut off an active Commander clip, and block future ones. */
+  private silenceDeadCommander(): void {
+    this.overtime = true;
+    this.firstIn = -1;
+    if (this.page >= 0 && this.pages[this.page]?.speaker === 'commander') {
+      this.close();
+    }
+  }
+
   private onBriefing(b: Briefing): void {
+    if (this.overtime) return;
     this.open(this.script.compose(b));
   }
 
@@ -273,8 +283,9 @@ export class CommanderHud {
     if (ACTIVE.def.economy && !isDefenseLine(id)) return;
     const line = lineById(id);
     if (!line) return;
-    const part = spoken(line, vars ?? {}, null);
     const council = line.speaker === 'council';
+    if (this.overtime && !council) return;
+    const part = spoken(line, vars ?? {}, null);
     const tone: Tone = TONES.has(line.emotion) ? (line.emotion as Tone) : council ? 'smug' : 'cracked';
     this.bark = true;
     this.barkHold = hold ?? BARK_SECONDS;
@@ -381,8 +392,12 @@ export class CommanderHud {
     this.voice.update(dt);
     if (this.activeStrikes.size > 0) this.syncStrikeChip(this.ctx.time.elapsed);
     if (this.firstIn > 0) {
-      this.firstIn -= dt;
-      if (this.firstIn <= 0) this.onBark(FIRST[Math.floor(Math.random() * FIRST.length)]!.id);
+      if (this.overtime) {
+        this.firstIn = -1;
+      } else {
+        this.firstIn -= dt;
+        if (this.firstIn <= 0) this.onBark(FIRST[Math.floor(Math.random() * FIRST.length)]!.id);
+      }
     }
     // Theatre Command's break pages wait for the box to be free, then go up as one read.
     if (this.page < 0 && !this.radio && this.desk.waiting) {

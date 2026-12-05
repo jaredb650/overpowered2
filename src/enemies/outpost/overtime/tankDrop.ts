@@ -1211,9 +1211,10 @@ export class TankDropSystem implements ExtraTarget {
       drop.descentTank.root.removeFromParent();
       drop.descentTank = null;
     }
-    // Cosmetic-only touchdown blast on guest: ZERO local damage (host applies 220 dmg authoritatively).
+    // Cosmetic-only touchdown shockwave on guest: ZERO local damage (host applies 220 dmg authoritatively).
+    const guestWreck = rec.outcome === 'wreck' || rec.phase === 'wrecked';
     if (rec.landedElapsed < 0.5) {
-      this.applyLandingBlast(drop.palletPos, true);
+      this.applyLandingBlast(drop.palletPos, true, guestWreck);
     }
     if (rec.outcome === 'wreck' || rec.phase === 'wrecked') {
       if (drop.palletRig) drop.palletRig.straps.visible = false;
@@ -1657,12 +1658,13 @@ export class TankDropSystem implements ExtraTarget {
       drop.descentTank = null;
     }
 
-    // 1. Touchdown impact blast: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers).
-    this.applyLandingBlast(drop.palletPos, false);
-
-    // 2. Determine outcome from canopies shot (0: clean, 1: engineFire, 2: trackOff + -30% HP, 3: wreck).
+    // 1. Determine outcome from canopies shot (0: clean, 1: engineFire, 2: trackOff + -30% HP, 3: wreck).
     const outcome: DropOutcome = DROP_OUTCOMES[Math.min(drop.canopiesShot, DROP_OUTCOMES.length - 1)]!;
     drop.outcome = outcome;
+
+    // 2. Touchdown impact shockwave: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers).
+    // Intact drops land with a heavy dust wave & metallic thud; only a 3-canopy wreck plays a fiery explosion.
+    this.applyLandingBlast(drop.palletPos, false, outcome === 'wreck');
 
     // 3. Spawn real tank (or immediate burning wreck on 3 canopies shot).
     const vehicles = this.manager.vehicles;
@@ -1758,20 +1760,28 @@ export class TankDropSystem implements ExtraTarget {
     }
   }
 
-  /** Touchdown blast: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers, allies). */
-  private applyLandingBlast(at: THREE.Vector3, cosmeticOnly = false): void {
+  /** Touchdown shockwave: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers, allies). */
+  private applyLandingBlast(at: THREE.Vector3, cosmeticOnly = false, isWreck = false): void {
     const radius = TANK_DROP.landingRadius; // 7.0 m
     const damage = TANK_DROP.landingDamage; // 220
     const { audio, camera, fx, player, render } = this.ctx;
 
-    // 1. Visuals & audio.
-    fx?.ring?.(at, _up, 0xffa040, radius);
-    fx?.dust?.(at, _up, 7);
-    fx?.sparks?.(at, _up, 42, 0xffc864);
-    fx?.smoke?.(at, '#7d776a', 5.2, 2.2);
-    render?.decals?.add?.('scorch', at, _up, 8.5, 0);
-    audio?.play?.('veh_destroyed', { position: at, volume: 0.95, pitch: 0.78 });
-    audio?.play?.('veh_hit_heavy', { position: at, volume: 1.0, pitch: 0.65 });
+    // 1. Visuals & audio: dust shockwave + heavy steel slam on intact drops; fiery explosion only when all 3 canopies were shot.
+    if (isWreck) {
+      fx?.ring?.(at, _up, 0xffa040, radius);
+      fx?.dust?.(at, _up, 7);
+      fx?.sparks?.(at, _up, 42, 0xffc864);
+      fx?.smoke?.(at, '#7d776a', 5.2, 2.2);
+      render?.decals?.add?.('scorch', at, _up, 8.5, 0);
+      audio?.play?.('veh_destroyed', { position: at, volume: 0.95, pitch: 0.78 });
+      audio?.play?.('veh_hit_heavy', { position: at, volume: 1.0, pitch: 0.65 });
+    } else {
+      fx?.ring?.(at, _up, 0xc2bab0, radius);
+      fx?.dust?.(at, _up, 10);
+      fx?.sparks?.(at, _up, 12, 0xffe0a0);
+      fx?.smoke?.(at, '#8e887a', 4.4, 1.9);
+      audio?.play?.('veh_hit_heavy', { position: at, volume: 1.0, pitch: 0.56 });
+    }
 
     if (player && camera?.addTrauma) {
       const near = clamp(1 - player.position.distanceTo(at) / 65, 0, 1);
