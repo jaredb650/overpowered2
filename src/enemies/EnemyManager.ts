@@ -365,6 +365,10 @@ export class EnemyManager implements EnemySystem {
       const ot = waves.overtimeLoop?.capturedFrames?.hudState() ?? null;
       if (ot) return ot;
     }
+    const coopHud = (this.ctx.coop?.world as {
+      overtimeBosses?: { hudState(): OvertimeBossHud | null };
+    } | undefined)?.overtimeBosses?.hudState() ?? null;
+    if (coopHud) return coopHud;
     return peekStandaloneFrameController(this)?.hudState() ?? null;
   }
 

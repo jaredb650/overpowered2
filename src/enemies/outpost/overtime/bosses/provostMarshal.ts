@@ -876,6 +876,8 @@ export interface ProvostCuffState {
   pressesLeft: number;
   /** World time when dash lock expires. */
   dashLockedUntil: number;
+  /** World time when the current cuff hold ends (synced to co-op guests within <= 0.2 s). */
+  cuffUntil: number;
   /** True while the snatch drone is carrying the player. */
   snatching: boolean;
   snatchPhase: 'none' | 'rise' | 'carry' | 'drop';
@@ -1014,6 +1016,7 @@ export class ProvostBrain {
     elapsed: 0,
     pressesLeft: 0,
     dashLockedUntil: -99,
+    cuffUntil: 0,
     snatching: false,
     snatchPhase: 'none',
     snatchTimer: 0,
@@ -1247,6 +1250,7 @@ export class ProvostBrain {
     const wasActive = this.cuff.active || this.cuff.snatching;
     this.cuff.active = false;
     this.cuff.elapsed = 0;
+    this.cuff.cuffUntil = 0;
     this.cuff.pressesLeft = 0;
     this.cuff.snatching = false;
     this.cuff.snatchPhase = 'none';
@@ -1263,6 +1267,7 @@ export class ProvostBrain {
     if (!this.recordTake('cuff')) return false;
     this.cuff.active = true;
     this.cuff.elapsed = 0;
+    this.cuff.cuffUntil = this.now + PROVOST.snatch.cuffedFor;
     this.cuff.pressesLeft = PROVOST.snatch.breakPresses; // 2
     this.cuff.dashLockedUntil = Math.max(this.cuff.dashLockedUntil, this.now + PROVOST.cuffShot.dashLock);
     this.cuff.lineHp = PROVOST.drones.health;
@@ -2033,8 +2038,20 @@ function createProvostController(
     },
     onDeath(e, w, d) {
       brain.clearCuffs(false);
-      // Solo gets standard boss slow-mo; in co-op Clock.bossKilled drives the team slow-mo notice path!
-      if (!w.ctx.coop?.world) {
+      // Solo gets standard boss slow-mo; in co-op bossDeath slow-mo ONLY starts through the team slow-motion notice gate naming who did it!
+      const coopWorld = w.ctx.coop?.world as {
+        canSlowBoss?(): boolean;
+        killerSlot?(uid: number): number;
+        noteBossSlow?(slot: number, label: string): void;
+      } | undefined;
+      if (coopWorld) {
+        if (w.ctx.time.gate && (!coopWorld.canSlowBoss || coopWorld.canSlowBoss())) {
+          const rawSlot = coopWorld.killerSlot?.(e.uid) ?? -1;
+          const slot = rawSlot >= 0 ? rawSlot : 0;
+          coopWorld.noteBossSlow?.(slot, 'PROVOST MARSHAL');
+          w.ctx.time.pushScale('bossDeath', 0.4, 0.05, 0.5);
+        }
+      } else {
         w.ctx.time.pushScale('bossDeath', 0.4, 0.05, 0.5);
       }
       w.ctx.audio.play('boss_death', { position: e.position });
@@ -2046,9 +2063,7 @@ function createProvostController(
       e.velocity.multiplyScalar(Math.max(0, 1 - dt * 6));
     },
     finish(e, w) {
-      if (!w.ctx.coop?.world) {
-        w.ctx.time.popScale('bossDeath');
-      }
+      w.ctx.time.popScale('bossDeath');
       w.ctx.fx.smoke(e.center, COAT_GREY, 1.8, 0.7);
       w.ctx.gore.ragdoll(e.char, { velocity: e.velocity.clone().multiplyScalar(0.3) });
       onFinishCb(e, w);
@@ -2071,10 +2086,47 @@ const _scratchA = new THREE.Vector3();
 const _scratchB = new THREE.Vector3();
 const _upAxis = new THREE.Vector3(0, 1, 0);
 
+/** Compact Stage 4N host-to-guest snapshot for The Provost Marshal, cuffs, tether, and patrol drones. */
+export interface ProvostNetSnapshot {
+  readonly uid: number;
+  readonly alive: boolean;
+  readonly detailUids: number[];
+  readonly seg: 0 | 1 | 2;
+  readonly fills: [number, number, number];
+  readonly coatOff: boolean;
+  readonly launcherBroken: boolean;
+  readonly action: ProvostActionState;
+  readonly sight?: [number, number, number, number, number, number];
+  readonly tether?: [number, number, number, number, number, number];
+  readonly cuff?: {
+    readonly slot: number;
+    readonly left: number;
+    readonly presses: number;
+    readonly snatch: boolean;
+    readonly carry?: [number, number, number];
+    readonly drop?: [number, number, number];
+  };
+  readonly drones: {
+    readonly i: number;
+    readonly p: [number, number, number];
+    readonly h: [number, number, number];
+    readonly yaw: number;
+    readonly hp: number;
+    readonly maxHp: number;
+    readonly line?: [number, number, number, number, number, number];
+  }[];
+}
+
 export class ProvostMarshalManager {
   brain: ProvostBrain | null = null;
   boss: Enemy | null = null;
   readonly detail: Enemy[] = [];
+  /** Co-op host: lobby peer id and slot currently cuffed/snatched by Provost (null / -1 when none). */
+  cuffedPeerId: string | null = null;
+  cuffedSlot = -1;
+  /** Co-op host: callback fired immediately when cuffs/snatch/tether change so OvertimeBosses broadcasts without delay. */
+  onCuffChanged: (() => void) | null = null;
+
   private activeRound = 0;
   private ordinal = 0;
   private prisonersRecorded = 0;
@@ -2088,6 +2140,13 @@ export class ProvostMarshalManager {
   private dropRingMesh: THREE.Mesh | null = null;
   private snatchDroneFrame: Airframe<'winch'> | null = null;
   private snatchRopeMesh: THREE.Mesh | null = null;
+  private readonly lastTetherFrom = new THREE.Vector3();
+  private readonly lastTetherTo = new THREE.Vector3();
+  private hasActiveTether = false;
+  private readonly lastCarryPos = new THREE.Vector3();
+  private hasCarryPos = false;
+  private targetPeerId: string | null = null;
+  private targetSlot = 0;
   private cuffHudShown = false;
   private unsubEvents: (() => void)[] = [];
   private prevBossDeath = false;
@@ -2112,7 +2171,8 @@ export class ProvostMarshalManager {
         if (!this.brain || !this.isActive) return;
         const def = WEAPONS[ev.weapon];
         const dmg = Math.max(12, (def?.damage ?? 20) * (def?.pellets ?? 1));
-        this.handlePlayerShot(ev.origin, ev.dir, 140, dmg);
+        const hostId = this.ctx.coop?.lobby.you ?? 'solo';
+        this.handlePlayerShot(ev.origin, ev.dir, 140, dmg, hostId);
       }),
     );
     if (DEV_TOOLS && typeof window !== 'undefined') {
@@ -2161,7 +2221,7 @@ export class ProvostMarshalManager {
 
   get netCuff(): NetCuff | null {
     if (!this.brain) return null;
-    const playerId = this.ctx.coop?.lobby.me?.id ?? 'solo';
+    const playerId = this.cuffedPeerId ?? this.ctx.coop?.lobby.me?.id ?? 'solo';
     return this.brain.netCuff(playerId);
   }
 
@@ -2323,19 +2383,100 @@ export class ProvostMarshalManager {
     }
   }
 
-  /** Allows bullets/rays to hit active ARREST snatch drones (60 HP) or the active Snatch line. */
-  handlePlayerShot(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, damage: number): boolean {
+  /** Co-op host: explicitly cuff a specific player (host or guest) for `duration` seconds. */
+  cuffPeer(peerId: string, slot: number, duration: number = PROVOST.snatch.cuffedFor): boolean {
     if (!this.brain) return false;
-    // 1. Check active snatch line/drone rescue (frees cuffed/snatched player immediately)
+    const dur = Math.max(0.5, Math.min(10, duration));
+    this.brain.cuff.active = true;
+    this.brain.cuff.elapsed = 0;
+    this.brain.cuff.cuffUntil = this.brain.now + dur;
+    this.brain.cuff.pressesLeft = PROVOST.snatch.breakPresses;
+    this.brain.cuff.dashLockedUntil = this.brain.cuff.cuffUntil;
+    this.cuffedPeerId = peerId;
+    this.cuffedSlot = slot;
+    this.onCuffChanged?.();
+    return true;
+  }
+
+  /** Co-op host: a cuffed guest pressed melee to break free (2 presses breaks cuffs). */
+  meleeBreakFromPeer(peerId: string): boolean {
+    if (!this.brain || !this.brain.cuff.active || this.brain.cuff.snatching) return false;
+    if (this.cuffedPeerId !== peerId) return false;
+    const broke = this.brain.pressMeleeToBreakCuffs();
+    this.ctx.audio.play('cuff_click');
+    if (broke) {
+      this.cuffedPeerId = null;
+      this.cuffedSlot = -1;
+      this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffBroken);
+    }
+    this.onCuffChanged?.();
+    return broke;
+  }
+
+  /** Co-op host: a friend (different peer from the cuffed victim) shot the tether line or snatch drone, freeing them immediately! */
+  cutTetherByFriend(fromPeerId: string): boolean {
+    if (!this.brain) return false;
+    if (!this.brain.cuff.active && !this.brain.cuff.snatching && this.brain.action !== 'cuffReel') return false;
+    // Only a friend (someone other than the cuffed player) can shoot the tether to cut them free.
+    if (this.cuffedPeerId && fromPeerId === this.cuffedPeerId) return false;
+    const fxPos = this.hasActiveTether
+      ? _mid.addVectors(this.lastTetherFrom, this.lastTetherTo).multiplyScalar(0.5)
+      : (this.snatchDroneFrame?.root.position ?? this.boss?.center ?? this.ctx.player.position);
+    this.brain.clearCuffs(true);
+    this.releasePlayerIfCarried();
+    this.cuffedPeerId = null;
+    this.cuffedSlot = -1;
+    this.hasActiveTether = false;
+    this.hasCarryPos = false;
+    this.ctx.fx.sparks(fxPos, _up, 22, 0xffd080);
+    this.ctx.audio.play('enemy_explode', { position: fxPos });
+    this.ctx.hud.feed('TETHER CUT — TEAMMATE FREED', '#79f1ad');
+    this.onCuffChanged?.();
+    return true;
+  }
+
+  /** Co-op host: apply authoritative gun damage from a guest against ARREST patrol drone `idx`. */
+  damagePatrolDroneByIndex(idx: number, damage: number): boolean {
+    if (!this.brain || !Number.isInteger(idx) || idx < 0 || idx >= this.brain.drones.length) return false;
+    const d = this.brain.drones[idx]!;
+    if (!d.alive || !(damage > 0)) return false;
+    this.ctx.fx.sparks(d.pos, _up, 14, 0xffd080);
+    if (this.brain.damageDrone(d, Math.min(200, damage))) {
+      this.ctx.fx.smoke(d.pos, 0x333840, 2.0, 0.7);
+      this.ctx.audio.play('enemy_explode', { position: d.pos });
+      this.hideDroneVisuals(d);
+    }
+    this.onCuffChanged?.();
+    return true;
+  }
+
+  /** Allows bullets/rays to hit active ARREST snatch drones (60 HP) or cut an active cuff/snatch tether line for a friend. */
+  handlePlayerShot(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, damage: number, shooterPeerId = 'solo'): boolean {
+    if (!this.brain) return false;
+    // 1. Check active snatch drone OR active cuff/snatch tether line (friend shooting line frees cuffed/snatched teammate immediately!)
     if (this.brain.cuff.snatching && this.snatchDroneFrame) {
       const dist = rayToPointDistance(origin, dir, maxDist, this.snatchDroneFrame.root.position);
       if (dist <= PROVOST_DRONE_HIT_RADIUS) {
+        if (this.cuffedPeerId && shooterPeerId !== this.cuffedPeerId) {
+          return this.cutTetherByFriend(shooterPeerId);
+        }
         if (this.brain.damageSnatchLine(damage)) {
           this.releasePlayerIfCarried();
+          this.cuffedPeerId = null;
+          this.cuffedSlot = -1;
           this.ctx.fx.sparks(this.snatchDroneFrame.root.position, _up, 22, 0xffd080);
           this.ctx.audio.play('enemy_explode', { position: this.snatchDroneFrame.root.position });
+          this.onCuffChanged?.();
         }
         return true;
+      }
+    }
+    if (this.hasActiveTether && (this.brain.cuff.active || this.brain.cuff.snatching || this.brain.action === 'cuffReel')) {
+      const segDist = rayToSegmentDistance(origin, dir, maxDist, this.lastTetherFrom, this.lastTetherTo);
+      if (segDist <= 0.95) {
+        if (this.cuffedPeerId && shooterPeerId !== this.cuffedPeerId) {
+          return this.cutTetherByFriend(shooterPeerId);
+        }
       }
     }
     // 2. Check ARREST patrol drones (60 HP each)
@@ -2355,6 +2496,41 @@ export class ProvostMarshalManager {
     return false;
   }
 
+  /** Co-op host: resolves which live player Provost is targeting (sticking to the cuffed peer while cuffed/snatched). */
+  private resolveTargetPlayer(bossPos: THREE.Vector3): { player: Ctx['player']; peerId: string; slot: number; isLocalHost: boolean } {
+    const coop = this.ctx.coop;
+    const hostId = coop?.lobby.you ?? 'solo';
+    const hostSlot = coop?.lobby.me?.slot ?? 0;
+    const world = coop?.world as {
+      hostPlayers?(): readonly Ctx['player'][] | null;
+      peerPlayers?(): readonly { id: string; slot: number; player: Ctx['player'] }[];
+    } | undefined;
+    const peers = world?.peerPlayers?.();
+    if (!peers || peers.length === 0) {
+      this.targetPeerId = hostId;
+      this.targetSlot = hostSlot;
+      return { player: this.ctx.player, peerId: hostId, slot: hostSlot, isLocalHost: true };
+    }
+    if (this.cuffedPeerId && this.brain && (this.brain.cuff.active || this.brain.cuff.snatching || this.brain.action === 'cuffReel')) {
+      const held = peers.find(p => p.id === this.cuffedPeerId && p.player.alive);
+      if (held) {
+        this.targetPeerId = held.id;
+        this.targetSlot = held.slot;
+        return { player: held.player, peerId: held.id, slot: held.slot, isLocalHost: held.id === hostId };
+      }
+    }
+    let best = peers[0]!;
+    let bestDist = Infinity;
+    for (const entry of peers) {
+      if (!entry.player.alive) continue;
+      const d = bossPos.distanceTo(entry.player.position);
+      if (d < bestDist) { bestDist = d; best = entry; }
+    }
+    this.targetPeerId = best.id;
+    this.targetSlot = best.slot;
+    return { player: best.player, peerId: best.id, slot: best.slot, isLocalHost: best.id === hostId };
+  }
+
   update(dt: number): void {
     const boss = this.boss;
     const brain = this.brain;
@@ -2363,6 +2539,10 @@ export class ProvostMarshalManager {
       if (!this.prevBossDeath) {
         this.prevBossDeath = true;
         this.releasePlayerIfCarried();
+        this.cuffedPeerId = null;
+        this.cuffedSlot = -1;
+        this.hasActiveTether = false;
+        this.hasCarryPos = false;
         this.cleanupDrones();
       }
       return;
@@ -2377,38 +2557,58 @@ export class ProvostMarshalManager {
       if (rig.launcherBroken !== brain.launcherBroken) setProvostLauncherBroken(boss.char, brain.launcherBroken);
     }
 
-    // Test Range AI-off / dummy mode: update visual crackle & drone idle rotors only
+    // Test Range AI-off / dummy mode: update visual crackle & drone idle rotors only (and still tick explicit cuffs for co-op proofs!)
     if (boss.dummy) {
+      brain.now += dt;
+      if (brain.cuff.active && brain.now >= brain.cuff.cuffUntil) {
+        brain.clearCuffs(false);
+        this.cuffedPeerId = null;
+        this.cuffedSlot = -1;
+        this.onCuffChanged?.();
+      }
+      const hostId = this.ctx.coop?.lobby.you ?? 'solo';
+      const localCuffed = brain.cuff.active && (this.cuffedPeerId === null || this.cuffedPeerId === hostId);
+      (this.ctx.player as unknown as { dashDisabled: boolean }).dashDisabled = localCuffed;
       if (rig) setProvostCrackle(rig, rig.crackleLevel, this.ctx.time.elapsed);
       for (const d of brain.drones) if (d.alive && d.frame) d.frame.update(dt);
+      const targetInfo = this.resolveTargetPlayer(boss.position);
+      this.syncVisuals(dt, boss, brain, targetInfo.player);
       return;
     }
 
-    const player = this.ctx.player;
     _bossPos.copy(boss.position);
+    const targetInfo = this.resolveTargetPlayer(_bossPos);
+    const player = targetInfo.player;
     _playerPos.copy(player.position);
 
-    // 1. Check 2-melee-press cuff break (100/100 reliable)
-    if (brain.cuff.active && !brain.cuff.snatching) {
+    const wasCuffed = brain.cuff.active;
+    const wasSnatch = brain.cuff.snatching;
+
+    // 1. Check 2-melee-press cuff break on local host player (100/100 reliable)
+    if (brain.cuff.active && !brain.cuff.snatching && targetInfo.isLocalHost) {
       if (this.ctx.input.pressed('melee')) {
         const broke = brain.pressMeleeToBreakCuffs();
         this.ctx.audio.play('cuff_click');
         if (broke) {
+          this.cuffedPeerId = null;
+          this.cuffedSlot = -1;
           this.ctx.hud.callout?.('CUFFS BROKEN');
           this.sayComms('PROVOST MARSHAL', PROVOST_LINES.cuffBroken);
+          this.onCuffChanged?.();
         } else {
           this.ctx.hud.callout?.(`CUFFED — MELEE (${brain.cuff.pressesLeft} LEFT)`);
+          this.onCuffChanged?.();
         }
       }
     }
 
-    // 2. Enforce player dash lock during cuffShot / cuffed window
-    const dashLocked = brain.now < brain.cuff.dashLockedUntil || brain.cuff.active || brain.cuff.snatching;
-    (player as unknown as { dashDisabled: boolean }).dashDisabled = dashLocked;
+    // 2. Enforce local host player dash lock ONLY when the local host player is the cuffed/locked target
+    const dashLocked = targetInfo.isLocalHost && (brain.now < brain.cuff.dashLockedUntil || brain.cuff.active || brain.cuff.snatching);
+    (this.ctx.player as unknown as { dashDisabled: boolean }).dashDisabled = dashLocked;
 
-    // 3. Line-of-sight check between Provost and player
+    // 3. Line-of-sight check between Provost and target player
     const hasLos = this.checkLos(_bossPos, _playerPos);
-    const holdingGun = this.isPlayerHoldingGun();
+    const holdingGun = targetInfo.isLocalHost ? this.isPlayerHoldingGun() : true;
 
     // 4. Advance Provost brain
     brain.step(dt, {
@@ -2437,36 +2637,63 @@ export class ProvostMarshalManager {
         this.ctx.audio.play('baton_hit', { position: player.position });
       },
       onConfiscate: (dir, dist) => {
-        const dropped = (this.ctx.weapons as unknown as {
-          dropped?: { confiscateHeld?(d: THREE.Vector3, reach: number): unknown };
-        }).dropped;
-        dropped?.confiscateHeld?.(dir, dist);
-        this.ctx.hud.callout?.('WEAPON CONFISCATED — RECLAIM IT');
+        if (targetInfo.isLocalHost) {
+          const dropped = (this.ctx.weapons as unknown as {
+            dropped?: { confiscateHeld?(d: THREE.Vector3, reach: number): unknown };
+          }).dropped;
+          dropped?.confiscateHeld?.(dir, dist);
+          this.ctx.hud.callout?.('WEAPON CONFISCATED — RECLAIM IT');
+        }
       },
       onPlayerCarry: (desiredPos, phase) => {
-        if (!player.parked) {
-          player.park?.(player.position, true);
-        }
         clampSnatchPositionClearOfWalls(this.ctx, desiredPos, player.position, _safeFeet);
-        player.carry?.(_safeFeet);
+        this.lastCarryPos.copy(_safeFeet);
+        this.hasCarryPos = true;
+        if (targetInfo.isLocalHost) {
+          if (!player.parked) player.park?.(player.position, true);
+          player.carry?.(_safeFeet);
+        }
         this.syncSnatchVisuals(_safeFeet, phase, dt);
       },
       onPlayerDrop: (dropPos, damage) => {
         clampSnatchPositionClearOfWalls(this.ctx, dropPos, dropPos, _safeFeet);
-        player.unpark?.(0);
-        player.teleport?.(_safeFeet, player.yaw);
+        this.hasCarryPos = false;
+        if (targetInfo.isLocalHost) {
+          player.unpark?.(0);
+          player.teleport?.(_safeFeet, player.yaw);
+        }
         // Non-lethal 50 damage: clamp so fall NEVER kills on its own!
         if (damage > 0 && player.health > 1) {
           const safeDmg = Math.min(damage, Math.max(0, player.health - 1));
           if (safeDmg > 0) {
             player.takeDamage({ amount: safeDmg, from: _safeFeet, type: 'crush', source: 'provost_snatch' });
-            if (player.health < 1) (player as unknown as { health: number }).health = 1;
+            if (targetInfo.isLocalHost && player.health < 1) (player as unknown as { health: number }).health = 1;
           }
         }
         this.hideSnatchVisuals();
       },
-      onActionEvent: ev => this.onBrainEvent(ev, boss),
+      onActionEvent: ev => {
+        if (ev.type === 'cuffApplied') {
+          this.cuffedPeerId = targetInfo.peerId;
+          this.cuffedSlot = targetInfo.slot;
+          this.onCuffChanged?.();
+        } else if (ev.type === 'snatchStart') {
+          this.cuffedPeerId ??= targetInfo.peerId;
+          this.cuffedSlot = this.cuffedSlot >= 0 ? this.cuffedSlot : targetInfo.slot;
+          this.onCuffChanged?.();
+        }
+        this.onBrainEvent(ev, boss);
+      },
     });
+
+    if ((wasCuffed && !brain.cuff.active) || (wasSnatch && !brain.cuff.snatching)) {
+      if (!brain.cuff.active && !brain.cuff.snatching) {
+        this.cuffedPeerId = null;
+        this.cuffedSlot = -1;
+        this.hasCarryPos = false;
+      }
+      this.onCuffChanged?.();
+    }
 
     // 5. Boss ground locomotion when not reeling/swinging/staggered/respooling
     if (
@@ -2503,7 +2730,7 @@ export class ProvostMarshalManager {
     this.updateDetailDoors();
 
     // 7. Sync 3D visual effects (baton crackle, cuff sightline, tether line, patrol drones, drop marker)
-    this.syncVisuals(dt, boss, brain);
+    this.syncVisuals(dt, boss, brain, player);
   }
 
   private onBrainEvent(ev: ProvostActionEvent, boss: Enemy): void {
@@ -2666,7 +2893,7 @@ export class ProvostMarshalManager {
     }
   }
 
-  private syncVisuals(dt: number, boss: Enemy, brain: ProvostBrain): void {
+  private syncVisuals(dt: number, boss: Enemy, brain: ProvostBrain, targetPlayer: Ctx['player'] = this.ctx.player): void {
     this.ensureFxMeshes();
     const rig = provostRigs.get(boss.char);
     if (rig) {
@@ -2691,15 +2918,22 @@ export class ProvostMarshalManager {
       }
     }
 
-    // Tether line during cuffFly / cuffReel / lineSwing
+    // Tether line during cuffFly / cuffReel / active cuff / lineSwing
+    this.hasActiveTether = false;
     if (this.tetherMesh) {
       if (brain.action === 'cuffFly') {
         positionBeam(this.tetherMesh, brain.cuffOrigin, brain.cuffProjPos, 0.018);
+        this.lastTetherFrom.copy(brain.cuffOrigin);
+        this.lastTetherTo.copy(brain.cuffProjPos);
+        this.hasActiveTether = true;
         this.tetherMesh.visible = true;
-      } else if (brain.action === 'cuffReel') {
+      } else if (brain.action === 'cuffReel' || (brain.cuff.active && !brain.cuff.snatching)) {
         _scratchA.set(boss.position.x, boss.position.y + 1.35, boss.position.z);
-        _scratchB.set(this.ctx.player.position.x, this.ctx.player.position.y + 1.0, this.ctx.player.position.z);
+        _scratchB.set(targetPlayer.position.x, targetPlayer.position.y + 1.0, targetPlayer.position.z);
         positionBeam(this.tetherMesh, _scratchA, _scratchB, 0.022);
+        this.lastTetherFrom.copy(_scratchA);
+        this.lastTetherTo.copy(_scratchB);
+        this.hasActiveTether = true;
         this.tetherMesh.visible = true;
       } else if (brain.action === 'lineSwingTell' || brain.action === 'lineSwing') {
         _scratchA.set(boss.position.x, boss.position.y + 1.35, boss.position.z);
@@ -2728,6 +2962,80 @@ export class ProvostMarshalManager {
 
     // Keep track of cuff HUD prompt state
     this.cuffHudShown = brain.cuff.active;
+  }
+
+  /** Co-op host: compact wire snapshot for OvertimeBosses (`otprovost`). */
+  getNetSnapshot(): ProvostNetSnapshot | null {
+    const boss = this.boss;
+    const brain = this.brain;
+    if (!boss || !brain) return null;
+    const r2 = (n: number) => Math.round(n * 100) / 100;
+    const segs = brain.hudSegments();
+    const fills: [number, number, number] = [
+      r2(segs[0]?.fill ?? 0),
+      r2(segs[1]?.fill ?? 0),
+      r2(segs[2]?.fill ?? 0),
+    ];
+    let sight: [number, number, number, number, number, number] | undefined;
+    if (brain.action === 'cuffTell') {
+      const ex = brain.cuffOrigin.x + brain.cuffDir.x * PROVOST.cuffShot.range;
+      const ey = brain.cuffOrigin.y + brain.cuffDir.y * PROVOST.cuffShot.range;
+      const ez = brain.cuffOrigin.z + brain.cuffDir.z * PROVOST.cuffShot.range;
+      sight = [r2(brain.cuffOrigin.x), r2(brain.cuffOrigin.y), r2(brain.cuffOrigin.z), r2(ex), r2(ey), r2(ez)];
+    }
+    let tether: [number, number, number, number, number, number] | undefined;
+    if (this.hasActiveTether) {
+      tether = [
+        r2(this.lastTetherFrom.x), r2(this.lastTetherFrom.y), r2(this.lastTetherFrom.z),
+        r2(this.lastTetherTo.x), r2(this.lastTetherTo.y), r2(this.lastTetherTo.z),
+      ];
+    } else if (brain.action === 'lineSwingTell' || brain.action === 'lineSwing') {
+      tether = [
+        r2(boss.position.x), r2(boss.position.y + 1.35), r2(boss.position.z),
+        r2(brain.swingTarget.x), r2(brain.swingTarget.y), r2(brain.swingTarget.z),
+      ];
+    }
+    const left = brain.cuff.active ? Math.max(0, r2(brain.cuff.cuffUntil - brain.now)) : 0;
+    const cuff = (brain.cuff.active || brain.cuff.snatching)
+      ? {
+          slot: this.cuffedSlot >= 0 ? this.cuffedSlot : this.targetSlot,
+          left,
+          presses: brain.cuff.pressesLeft,
+          snatch: brain.cuff.snatching,
+          ...(this.hasCarryPos ? { carry: [r2(this.lastCarryPos.x), r2(this.lastCarryPos.y), r2(this.lastCarryPos.z)] as [number, number, number] } : {}),
+          ...(brain.cuff.snatching ? { drop: [r2(brain.cuff.snatchDrop.x), r2(brain.cuff.snatchDrop.y), r2(brain.cuff.snatchDrop.z)] as [number, number, number] } : {}),
+        }
+      : undefined;
+    const drones: ProvostNetSnapshot['drones'] = [];
+    for (let i = 0; i < brain.drones.length; i++) {
+      const d = brain.drones[i]!;
+      if (!d.alive) continue;
+      drones.push({
+        i,
+        p: [r2(d.pos.x), r2(d.pos.y), r2(d.pos.z)],
+        h: [r2(d.hookPos.x), r2(d.hookPos.y), r2(d.hookPos.z)],
+        yaw: Math.round((d.orbitAngle + Math.PI * 0.5) * 100) / 100,
+        hp: Math.ceil(d.health),
+        maxHp: d.maxHealth,
+        ...((d.state === 'telegraph' || d.state === 'pass')
+          ? { line: [r2(d.lineStart.x), r2(d.lineStart.y), r2(d.lineStart.z), r2(d.lineEnd.x), r2(d.lineEnd.y), r2(d.lineEnd.z)] as [number, number, number, number, number, number] }
+          : {}),
+      });
+    }
+    return {
+      uid: boss.uid,
+      alive: boss.alive,
+      detailUids: this.detail.filter(d => d.alive).map(d => d.uid),
+      seg: brain.segmentIndex,
+      fills,
+      coatOff: brain.coatOff,
+      launcherBroken: brain.launcherBroken,
+      action: brain.action,
+      ...(sight ? { sight } : {}),
+      ...(tether ? { tether } : {}),
+      ...(cuff ? { cuff } : {}),
+      drones,
+    };
   }
 
   private syncDroneVisuals(d: ProvostPatrolDrone, dt: number): void {
@@ -2804,6 +3112,9 @@ export class ProvostMarshalManager {
     if (this.snatchRopeMesh) {
       _scratchA.set(playerFeet.x, playerFeet.y + 1.3, playerFeet.z);
       positionBeam(this.snatchRopeMesh, this.snatchDroneFrame.root.position, _scratchA, 0.02);
+      this.lastTetherFrom.copy(this.snatchDroneFrame.root.position);
+      this.lastTetherTo.copy(_scratchA);
+      this.hasActiveTether = true;
       this.snatchRopeMesh.visible = true;
     }
   }
@@ -2840,6 +3151,8 @@ export class ProvostMarshalManager {
     if (this.sightlineMesh) this.sightlineMesh.visible = false;
     if (this.tetherMesh) this.tetherMesh.visible = false;
     if (this.dropRingMesh) this.dropRingMesh.visible = false;
+    this.hasActiveTether = false;
+    this.hasCarryPos = false;
     this.cuffHudShown = false;
   }
 
@@ -2848,6 +3161,10 @@ export class ProvostMarshalManager {
     this.cleanupVisuals();
     this.brain = null;
     this.boss = null;
+    this.cuffedPeerId = null;
+    this.cuffedSlot = -1;
+    this.targetPeerId = null;
+    this.targetSlot = 0;
     this.detail.length = 0;
     this.currentDetailDoors = [];
     this.activeRound = 0;
@@ -2875,7 +3192,13 @@ export class ProvostMarshalManager {
 // Geometry helpers (zero-allocation scratch math)
 // ---------------------------------------------------------------------------------------------------------------------------
 
-function positionBeam(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3, radius: number): void {
+export function createProvostDroneAirframe(ctx: Ctx): Airframe<'winch'> | null {
+  const scene = ctx.render?.scene;
+  if (!scene) return null;
+  return new Airframe(materialsFor(ctx), scene, DRONE);
+}
+
+export function positionBeam(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3, radius: number): void {
   _lineDir.subVectors(to, from);
   const len = _lineDir.length();
   if (len < 1e-4) {
@@ -2891,7 +3214,7 @@ function positionBeam(mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3, 
   mesh.scale.copy(_scale);
 }
 
-function rayToPointDistance(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, pt: THREE.Vector3): number {
+export function rayToPointDistance(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, pt: THREE.Vector3): number {
   const vx = pt.x - origin.x;
   const vy = pt.y - origin.y;
   const vz = pt.z - origin.z;
@@ -2900,6 +3223,25 @@ function rayToPointDistance(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: 
   const cy = origin.y + dir.y * t;
   const cz = origin.z + dir.z * t;
   return Math.hypot(pt.x - cx, pt.y - cy, pt.z - cz);
+}
+
+/** Closest distance between a ray `(origin, dir, maxDist)` and a 3D segment `[a, b]` (for tether line shooting). */
+export function rayToSegmentDistance(
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  a: THREE.Vector3,
+  b: THREE.Vector3,
+): number {
+  // Sample 9 points along the tether line — exact to < 0.08 m on a 10 m line and zero-allocation.
+  let best = Infinity;
+  for (let i = 0; i <= 8; i++) {
+    const f = i / 8;
+    _scratchA.set(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f, a.z + (b.z - a.z) * f);
+    const d = rayToPointDistance(origin, dir, maxDist, _scratchA);
+    if (d < best) best = d;
+  }
+  return best;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------

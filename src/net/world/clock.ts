@@ -67,6 +67,8 @@ export class Clock implements WorldModule, TimeGate {
   private sentVersion = -1;
   private nextState = 0;
   private notice: SlowNotice | null = null;
+  /** Gate switch: boss death slow-mo ONLY runs when the co-op slow-motion notice is enabled (4N rule). */
+  noticeEnabled = true;
   /** Host: the boss that died last, for the notice of its death. */
   private boss: { slot: number; label: string; at: number } | null = null;
   private grade: GradeName | null = null;
@@ -90,6 +92,19 @@ export class Clock implements WorldModule, TimeGate {
 
   private get slot(): number { return this.w.session.lobby.me?.slot ?? 0; }
 
+  /** True when the co-op slow-motion notice gate is active and allowed to slow the world for a boss defeat/capture. */
+  canSlowBoss(): boolean {
+    return this.noticeEnabled && this.w.ctx.time.gate === this;
+  }
+
+  /** Host: record who killed or captured a boss (including Overtime bosses) so the slow-motion notice names them. */
+  bossEvent(slot: number, label: string): void {
+    if (!this.w.hosting) return;
+    const clean = label.slice(0, 24);
+    this.boss = { slot, label: clean, at: performance.now() };
+    this.board.name(slot, clean);
+  }
+
   // --- TimeGate: the local game asks for slow-mo, or lets go -------------------------------------------------------------
 
   push(id: string, scale: number): void {
@@ -99,6 +114,7 @@ export class Clock implements WorldModule, TimeGate {
     const now = performance.now();
     if (w.hosting) {
       if (kind === 'bossDeath') {
+        if (!this.noticeEnabled) return;
         const boss = this.boss && now - this.boss.at < 1500 ? this.boss : null;
         this.board.request(now, boss?.slot ?? -1, kind, true, Infinity, scale, boss?.label ?? '');
         return;
@@ -174,6 +190,7 @@ export class Clock implements WorldModule, TimeGate {
     for (const item of value.list) {
       if (!item || !isSlowKind(item.k) || !Number.isInteger(item.s) || item.s < -1 || item.s > 3) continue;
       if (![item.sc, item.ms, item.of].every(n => typeof n === 'number' && Number.isFinite(n))) continue;
+      if (item.k === 'bossDeath' && !this.noticeEnabled) continue;
       // Mine, and I am not holding it: I let go and the host has not heard yet. It stays off this screen; if the host still
       // lists it after the grace, my word was lost (or this page was reloaded), so it is said again.
       if (item.s === me && item.k !== 'bossDeath' && !this.mine.has(item.k)) {
@@ -352,11 +369,12 @@ export class Clock implements WorldModule, TimeGate {
 
   /** Host: a boss died. Its death's slow-mo names it, and whoever killed it. */
   private bossKilled(event: KillEvent): void {
-    const enemy = event.enemy as KillEvent['enemy'] & { def?: { name?: string; boss?: unknown } };
-    if (!enemy.def?.boss) return;
+    const enemy = event.enemy as KillEvent['enemy'] & { def?: { name?: string; boss?: unknown }; isBoss?: boolean; displayName?: string };
+    if (!enemy.def?.boss && !enemy.isBoss) return;
     if (typeof event.damage?.source === 'string' && event.damage.source.startsWith('ally_tiamat')) return;
     const slot = this.killer(enemy.uid);
-    this.boss = { slot, label: enemy.def.name ?? enemy.id, at: performance.now() };
+    const label = (enemy.displayName ?? enemy.def?.name ?? enemy.id).slice(0, 24);
+    this.boss = { slot, label, at: performance.now() };
     this.board.name(slot, this.boss.label);
   }
 }

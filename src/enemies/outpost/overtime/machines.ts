@@ -453,6 +453,8 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
   private collider: RAPIER.Collider | null = null;
   private readonly meshes: THREE.Object3D[] = [];
   private readonly debris: DebrisChunk[] = [];
+  private readonly remoteMode: boolean;
+  private readonly onRemoteHit: ((jet: OvertimeStrikeJet, point: THREE.Vector3, amount: number, source: string, direct: boolean) => void) | null;
   private disposed = false;
 
   constructor(
@@ -461,11 +463,18 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     materials: ModelMaterials | null,
     kind: AiJetKind,
     maxPasses: number,
-    private readonly onDowned: (jet: OvertimeStrikeJet, crashPoint: THREE.Vector3, source: string) => void,
+    private readonly onDowned: (jet: OvertimeStrikeJet, crashPoint: THREE.Vector3, source: string, airPos?: THREE.Vector3) => void,
     private readonly onPassFinished: (jet: OvertimeStrikeJet) => void,
     private readonly resolveCrash: (at: THREE.Vector3, out: THREE.Vector3) => THREE.Vector3,
+    opts?: {
+      uidOverride?: number;
+      remoteMode?: boolean;
+      onRemoteHit?: (jet: OvertimeStrikeJet, point: THREE.Vector3, amount: number, source: string, direct: boolean) => void;
+    },
   ) {
-    this.uid = nextOtMachineId++;
+    this.uid = opts?.uidOverride ?? nextOtMachineId++;
+    this.remoteMode = opts?.remoteMode === true;
+    this.onRemoteHit = opts?.onRemoteHit ?? null;
     this.kind = kind;
     const profile = AI_JET_PROFILES[kind];
     this.name = profile.name;
@@ -500,6 +509,25 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     this.position.set(0, JET_PARKED_Y, 0);
     this.center.copy(this.position);
     this.vehicles.addExtra(this);
+  }
+
+  /** Seconds elapsed in the current strike pass (used for Stage 6N co-op catch-up). */
+  get passElapsed(): number {
+    return this.passTime;
+  }
+
+  /** Advances or reconciles pass progress on a co-op guest mirror. */
+  setPassTime(seconds: number): void {
+    const plan = this.currentPlan;
+    if (!plan || this.phase !== 'pass') return;
+    this.passTime = clamp(seconds, 0, plan.duration);
+    const frac = this.passTime / Math.max(0.01, plan.duration);
+    this.position.lerpVectors(plan.start, plan.end, frac);
+    const climbOffset = frac < 0.2 ? (0.2 - frac) * 18 : frac > 0.72 ? (frac - 0.72) * 26 : 0;
+    this.position.y = plan.altitude + climbOffset;
+    this.center.copy(this.position);
+    this.velocity.copy(plan.dir).multiplyScalar(plan.speed);
+    this.syncTransform(frac);
   }
 
   /** Starts a new strike pass along `plan`. */
@@ -541,7 +569,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
       this.currentPlan = null;
       this.phase = 'holding';
       this.park();
-      this.onPassFinished(this);
+      if (!this.remoteMode) this.onPassFinished(this);
       return;
     }
 
@@ -553,7 +581,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
     this.velocity.copy(plan.dir).multiplyScalar(plan.speed);
 
     this.syncTransform(frac);
-    this.attackWindow(dt, frac, playerPos);
+    if (!this.remoteMode) this.attackWindow(dt, frac, playerPos);
   }
 
   private attackWindow(dt: number, frac: number, playerPos: THREE.Vector3): void {
@@ -656,18 +684,33 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
 
   shot(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, source: string): boolean {
     if (!this.alive || this.phase !== 'pass' || !this.collider || collider.handle !== this.collider.handle) return false;
+    if (this.remoteMode) {
+      this.ctx.fx.sparks(point, _up, 14, 0xffc864);
+      this.ctx.hud.hitMarker('body');
+      this.ctx.audio.play('hit_marker');
+      this.onRemoteHit?.(this, point, amount, source, false);
+      return true;
+    }
     this.applyDamage(amount, source, point);
     return true;
   }
 
   direct(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, _kind: ExplosionKind, source: string): boolean {
     if (!this.alive || this.phase !== 'pass' || !this.collider || collider.handle !== this.collider.handle) return false;
+    if (this.remoteMode) {
+      this.ctx.fx.sparks(point, _up, 18, 0xffc864);
+      this.ctx.hud.hitMarker('body');
+      this.ctx.audio.play('hit_marker');
+      this.onRemoteHit?.(this, point, amount, source, true);
+      return true;
+    }
     // Direct missile/rocket hit hits hard so a Quiver lock-on reliably brings down a strike jet.
     this.applyDamage(Math.max(amount * 1.4, this.maxHealth), source, point);
     return true;
   }
 
   blast(center: THREE.Vector3, spec: ExplosionSpec): number {
+    if (this.remoteMode) return 0;
     if (!this.alive || this.phase !== 'pass') return 0;
     const dist = this.position.distanceTo(center);
     const reach = spec.radius + this.paintRadius;
@@ -682,13 +725,34 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
   /** Applies damage directly (also usable in headless tests without collider rays). */
   applyDamage(amount: number, source: string, point?: THREE.Vector3): void {
     if (!this.alive || amount <= 0) return;
-    this.health -= amount;
     const hitPt = point ?? this.position;
+    if (this.remoteMode) {
+      this.ctx.fx.sparks(hitPt, _up, 14, 0xffc864);
+      this.ctx.hud.hitMarker('body');
+      this.ctx.audio.play('hit_marker');
+      this.onRemoteHit?.(this, hitPt, amount, source, false);
+      return;
+    }
+    this.health -= amount;
     this.ctx.fx.sparks(hitPt, _up, 14, 0xffc864);
     const killed = this.health <= 0;
     this.ctx.hud.hitMarker(killed ? 'kill' : 'body');
     this.ctx.audio.play(killed ? 'hit_marker_kill' : 'hit_marker');
     if (killed) this.shootDown(source);
+  }
+
+  /** Co-op guest: plays the host-authoritative airburst and safe debris crash at exact host coordinates. */
+  remoteDown(airPos: THREE.Vector3, safeSpot: THREE.Vector3): void {
+    if (this.phase === 'downed') return;
+    this.alive = false;
+    this.health = 0;
+    this.phase = 'downed';
+    this.currentPlan = null;
+    this.vehicles.airburst(airPos);
+    this.spawnSafeDebris(airPos, safeSpot);
+    this.park();
+    this.removeColliderAndExtra();
+    this.ctx.hud.feed(`${this.name} SHOT DOWN`, '#ff7a30');
   }
 
   private shootDown(source: string): void {
@@ -705,7 +769,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
       this.ctx.progression?.award?.(JET_DOWN_SCORE, this.name, airPos);
       this.ctx.hud.feed(`${this.name} SHOT DOWN`, '#ff7a30');
     }
-    this.onDowned(this, safeSpot, source);
+    this.onDowned(this, safeSpot, source, airPos);
   }
 
   private spawnSafeDebris(from: THREE.Vector3, safeSpot: THREE.Vector3): void {
@@ -837,8 +901,20 @@ const freshMachineStats = (): MachineRoundStats => ({
   crashSites: [],
 });
 
+export interface HeliNetState {
+  readonly id: number;
+  readonly state: 'inbound' | 'engaged' | 'leaving' | 'gone' | 'downed' | 'tailLost';
+  readonly support: boolean;
+}
+
 export class OvertimeMachines implements OvertimeHooks {
   stats: MachineRoundStats = freshMachineStats();
+
+  /** Stage 6N co-op host hooks (wired by `src/net/world/overtimeMachines.ts`). */
+  onJetPass: ((jet: OvertimeStrikeJet, plan: JetPassPlan) => void) | null = null;
+  onJetDown: ((jet: OvertimeStrikeJet, airPos: THREE.Vector3, safeSpot: THREE.Vector3) => void) | null = null;
+  onJetDepart: ((jet: OvertimeStrikeJet, rtb: boolean) => void) | null = null;
+  onHeliEvent: ((ev: HeliNetState) => void) | null = null;
 
   private activeRound: OvertimeRound | null = null;
   private roundTime = 0;
@@ -876,6 +952,41 @@ export class OvertimeMachines implements OvertimeHooks {
   get liveJets(): readonly OvertimeStrikeJet[] {
     if (!this.wing) return [];
     return this.wing.jets.filter(j => j.alive && j.phase !== 'departed' && j.phase !== 'downed');
+  }
+
+  /** Stage 6N catch-up: all strike jets currently flying a pass. */
+  getActiveJetPasses(): { jet: OvertimeStrikeJet; plan: JetPassPlan; age: number }[] {
+    if (!this.wing) return [];
+    const out: { jet: OvertimeStrikeJet; plan: JetPassPlan; age: number }[] = [];
+    for (const jet of this.wing.jets) {
+      if (jet.alive && jet.phase === 'pass' && jet.currentPlan) {
+        out.push({ jet, plan: jet.currentPlan, age: jet.passElapsed });
+      }
+    }
+    return out;
+  }
+
+  /** Stage 6N catch-up: current state of all spawned Overtime helicopters. */
+  getHeliStates(): HeliNetState[] {
+    const out: HeliNetState[] = [];
+    for (const h of this.helis) {
+      if (!h.spawned || h.state === 'scheduled') continue;
+      out.push({ id: h.id, state: h.state, support: h.support });
+      if (h.tailLostAnnounced && h.state !== 'gone' && h.state !== 'downed') {
+        out.push({ id: h.id, state: 'tailLost', support: h.support });
+      }
+    }
+    return out;
+  }
+
+  /** Stage 6N host-authoritative damage applied from a guest hitting a replicated Overtime strike jet. */
+  applyRemoteJetHit(uid: number, point: THREE.Vector3, amount: number, source: string, direct = false): { hit: boolean; alive: boolean; hp: number } {
+    if (!this.wing) return { hit: false, alive: false, hp: 0 };
+    const jet = this.wing.jets.find(j => j.uid === uid);
+    if (!jet || !jet.alive || jet.phase !== 'pass') return { hit: false, alive: false, hp: 0 };
+    const dmg = direct ? Math.max(amount * 1.4, jet.maxHealth) : amount;
+    jet.applyDamage(dmg, source, point);
+    return { hit: true, alive: jet.alive, hp: Math.max(0, Math.round(jet.health)) };
   }
 
   /** True if at least one mini-boss machine was shot down this round. */
@@ -1040,17 +1151,20 @@ export class OvertimeMachines implements OvertimeHooks {
         h.state = 'gone';
         this.stats.departedHelicopters++;
         this.emitMachine('helicopter', h.id, 'gone');
+        this.onHeliEvent?.({ id: h.id, state: 'gone', support: h.support });
         continue;
       }
       if (!c.alive || c.retired) {
         h.state = 'downed';
         this.stats.downedHelicopters++;
         this.emitMachine('helicopter', h.id, 'downed');
+        this.onHeliEvent?.({ id: h.id, state: 'downed', support: h.support });
         continue;
       }
 
       if (!h.tailLostAnnounced && !c.hasTail) {
         h.tailLostAnnounced = true;
+        this.onHeliEvent?.({ id: h.id, state: 'tailLost', support: h.support });
       }
 
       // Transition from inbound -> engaged once it enters the patrol airspace.
@@ -1059,6 +1173,7 @@ export class OvertimeMachines implements OvertimeHooks {
         if (Math.hypot(c.position.x - center.x, c.position.z - center.z) <= 68) {
           h.state = 'engaged';
           this.emitMachine('helicopter', h.id, 'engaged');
+          this.onHeliEvent?.({ id: h.id, state: 'engaged', support: h.support });
         }
       }
 
@@ -1070,6 +1185,7 @@ export class OvertimeMachines implements OvertimeHooks {
           const exit = this.pickExitPoint(c.position);
           c.orderDepart(exit);
           this.emitMachine('helicopter', h.id, 'leaving');
+          this.onHeliEvent?.({ id: h.id, state: 'leaving', support: h.support });
           this.ctx.hud.feed('ATTACK HELICOPTER RTB', '#7ac7ff');
         }
       }
@@ -1107,6 +1223,7 @@ export class OvertimeMachines implements OvertimeHooks {
     h.state = 'inbound';
     this.sky.add('helicopter', () => h.state !== 'gone' && h.state !== 'downed' && chopper.alive && !chopper.retired);
     this.emitMachine('helicopter', h.id, 'inbound');
+    this.onHeliEvent?.({ id: h.id, state: 'inbound', support: h.support });
     this.ctx.hud.feed(h.support ? 'SUPPORT HELICOPTER INBOUND' : 'ATTACK HELICOPTER INBOUND', '#ff7a30');
   }
 
@@ -1147,10 +1264,11 @@ export class OvertimeMachines implements OvertimeHooks {
           this.materials,
           kind,
           JET_MAX_PASSES,
-          (downedJet, crashSpot) => {
+          (downedJet, crashSpot, _src, airPos) => {
             this.stats.downedJets++;
             this.stats.crashSites.push(crashSpot.clone());
             this.emitMachine('jet', downedJet.uid, 'downed');
+            this.onJetDown?.(downedJet, airPos ?? downedJet.position.clone(), crashSpot);
           },
           finishedJet => {
             if (finishedJet.passesCompleted >= finishedJet.maxPasses) {
@@ -1158,6 +1276,7 @@ export class OvertimeMachines implements OvertimeHooks {
               finishedJet.depart();
               this.stats.departedJets++;
               this.emitMachine('jet', finishedJet.uid, 'gone');
+              this.onJetDepart?.(finishedJet, true);
               this.ctx.hud.feed('STRIKE JET RTB', '#7ac7ff');
             }
           },
@@ -1192,6 +1311,7 @@ export class OvertimeMachines implements OvertimeHooks {
     const plan = buildJetPassPlan(marks, w.approachIndex++, focus, this.ctx.physics);
     picked.startPass(plan, playerPos);
     this.emitMachine('jet', picked.uid, 'engaged');
+    this.onJetPass?.(picked, plan);
     w.nextPassIn = JET_PASS_GAP.min + this.roll() * (JET_PASS_GAP.max - JET_PASS_GAP.min);
   }
 

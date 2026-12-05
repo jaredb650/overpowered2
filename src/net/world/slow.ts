@@ -160,7 +160,10 @@ export function slowLine(kind: SlowKind, name: string, label: string): { who: st
     case 'slowmo': return { who: name, what: 'earned SLOWMO' };
     case 'timeWarp': return { who: name, what: 'took Time Warp' };
     case 'bossDeath': {
-      const boss = (label || 'boss').toUpperCase();
+      const captured = label.startsWith('captured:');
+      const raw = captured ? label.slice(9) : label;
+      const boss = (raw || 'boss').toUpperCase();
+      if (captured) return name ? { who: name, what: `captured ${boss}` } : { who: '', what: `${boss} was captured` };
       return name ? { who: name, what: `killed the ${boss}` } : { who: '', what: `The ${boss} is dead` };
     }
   }

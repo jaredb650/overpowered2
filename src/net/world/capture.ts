@@ -67,6 +67,8 @@ const CAPTORS_KEPT = 48;
 export class Capture implements WorldModule {
   /** Host: who cuffed each prisoner (lobby id), so the bounty reaches them. */
   private readonly captors = new Map<number, string>();
+  /** Host: who secured recent prisoners (kept briefly after `prisoner:secured` for boss capture attribution). */
+  private readonly lastSecured = new Map<number, string>();
   /** Host: the guest whose key is being carried out right now, and who holds whom (lobby id to uid). */
   private acting: string | null = null;
   private readonly holds = new Map<string, number>();
@@ -91,6 +93,11 @@ export class Capture implements WorldModule {
       // A guest's prisoner: the host's purse was paid by the drone, so the bounty goes on to the guest who cuffed him.
       w.listen('prisoner:secured', e => {
         const captor = this.captors.get(e.enemy.uid);
+        this.lastSecured.set(e.enemy.uid, captor ?? session.lobby.you);
+        if (this.lastSecured.size > 32) {
+          const first = this.lastSecured.keys().next().value;
+          if (first !== undefined) this.lastSecured.delete(first);
+        }
         this.captors.delete(e.enemy.uid);
         if (!captor || captor === session.lobby.you || !(e.bounty > 0)) return;
         // The captor may have dropped or reloaded since the cuff: the team pays their seat (team.ts `payee`), or nobody.
@@ -134,6 +141,14 @@ export class Capture implements WorldModule {
   private slot(): number {
     const { lobby } = this.w.session;
     return lobby.players.find(p => p.id === (this.acting ?? lobby.you))?.slot ?? 0;
+  }
+
+  /** Host: lobby slot of whoever cuffed/secured prisoner `uid` (0 for host, 1..3 for guest, -1 unknown). */
+  captorSlot(uid: number): number {
+    if (!this.w.hosting) return -1;
+    const id = this.captors.get(uid) ?? this.lastSecured.get(uid);
+    if (!id) return -1;
+    return this.w.session.lobby.players.find(p => p.id === id)?.slot ?? 0;
   }
 
   // ---- Host --------------------------------------------------------------------------------------------------------
