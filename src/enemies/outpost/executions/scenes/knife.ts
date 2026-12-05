@@ -464,7 +464,9 @@ const scene: ExecScene = {
     // (head region) so the 20 cm slash gash sits cleanly on his throat/collar without stretching a head-gash ribbon into lens.
     { t: THRUST, sound: 'exec_knife_stab', at: 'chin', volume: 1.0 },
     { t: THRUST, sound: 'bone_crack', at: 'chin', volume: 0.45, pitch: 1.15 },
-    { t: THRUST, sound: 'vox_choke', at: 'head' },
+    { t: THRUST, sound: 'exec_stab_grunt', at: 'head', volume: 0.92 },
+    { t: THRUST, sound: 'blood_spray_short', at: 'chin', volume: 0.55 },
+    { t: THRUST, sound: 'vox_choke', at: 'head', volume: 0.25 },
     { t: THRUST, blood: 'chin', amount: 1.4, dir: [-0.82, 0.38, -0.42] },
     { t: THRUST, blood: 'collar', amount: 1.1, dir: [0.82, 0.25, -0.45] },
     { t: THRUST, mark: 'collar', severity: 0.7, type: 'slash' },
@@ -476,9 +478,10 @@ const scene: ExecScene = {
     { t: WRENCH, blood: 'chin', amount: 0.85, dir: [-0.75, 0.12, -0.55] },
     { t: WRENCH, mark: 'collar', severity: 0.9, type: 'slash' },
     { t: WRENCH, shake: 0.14 },
-    // Violent Far Cry rip-out: brutal knife rip + arterial spray + sharp kick + secondary blood eruption.
+    // Violent Far Cry rip-out: brutal knife rip + arterial bleed gush + spray + sharp kick + secondary blood eruption.
     { t: HOLD_END + 0.02, sound: 'exec_knife_rip', at: 'chin', volume: 1.0 },
-    { t: HOLD_END + 0.02, sound: 'blood_spray_short', at: 'chin', volume: 0.72 },
+    { t: HOLD_END + 0.02, sound: 'exec_bleed_gush', at: 'chin', volume: 0.88 },
+    { t: HOLD_END + 0.02, sound: 'blood_spray_short', at: 'chin', volume: 0.62 },
     { t: HOLD_END + 0.02, blood: 'chin', amount: 1.5, dir: [0.78, 0.1, -0.55] },
     { t: HOLD_END + 0.02, blood: 'collar', amount: 1.05, dir: [-0.72, 0.22, -0.55] },
     { t: HOLD_END + 0.02, kick: [0.055, -0.02] },

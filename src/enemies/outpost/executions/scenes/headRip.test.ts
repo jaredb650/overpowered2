@@ -102,19 +102,21 @@ describe('the headRip scene: its numbers and contract', () => {
     expect(headRip.allowed!({ ...base, headWhole: false })).toBe(false);
   });
 
-  it('cues match the beat table: victim line, grab rustle, snap + shake 0.25, strain shudder, rip + limb_rip + shake 0.45, throw', () => {
+  it('cues match the beat table: victim line, grab rustle, snap + shake 0.25, strain, rip + head pop/rip/bleed + shake 0.45, throw', () => {
     const at = (t: number): Cue[] => headRip.cues.filter(c => Math.abs(c.t - t) < 1e-6);
     expect(at(0.05).some(c => 'say' in c && c.say === 'victim')).toBe(true);
     expect(at(GRAB).some(c => 'sound' in c && c.sound === 'gear_rustle')).toBe(true);
+    expect(at(GRIP_CHIN).some(c => 'sound' in c && c.sound === 'exec_head_strain')).toBe(true);
     expect(at(STRAIN).some(c => 'shake' in c && c.shake === 0.12)).toBe(true);
     expect(at(SNAP).some(c => 'call' in c && c.call === 'snap')).toBe(true);
-    expect(at(SNAP).some(c => 'sound' in c && c.sound === 'bone_snap')).toBe(true);
-    expect(at(SNAP).some(c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(at(SNAP).some(c => 'sound' in c && c.sound === 'exec_neck_snap')).toBe(true);
     expect(at(SNAP).some(c => 'shake' in c && c.shake === 0.25)).toBe(true);
     expect(at(SNAP).some(c => 'kick' in c)).toBe(true);
     expect(at(RIP).some(c => 'call' in c && c.call === 'rip')).toBe(true);
-    expect(at(RIP).some(c => 'sound' in c && c.sound === 'limb_rip')).toBe(true);
-    expect(at(RIP).some(c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(at(RIP).some(c => 'sound' in c && c.sound === 'exec_head_pop')).toBe(true);
+    expect(at(RIP + 0.008).some(c => 'sound' in c && c.sound === 'exec_head_rip')).toBe(true);
+    expect(at(RIP + 0.01).some(c => 'sound' in c && c.sound === 'blood_spray_short')).toBe(true);
+    expect(at(RIP + 0.02).some(c => 'sound' in c && c.sound === 'exec_bleed_gush')).toBe(true);
     expect(at(RIP).some(c => 'blood' in c)).toBe(true);
     expect(at(RIP).some(c => 'shake' in c && c.shake === 0.45)).toBe(true);
     expect(at(RIP).some(c => 'kick' in c)).toBe(true);
@@ -795,9 +797,12 @@ describe('the headRip scene on the real Outpost', () => {
 
       // Key sounds & camera trauma on their exact frames.
       const at = (what: string): number => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
-      expect(Math.abs(at('bone_snap') - SNAP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(at('exec_neck_snap') - SNAP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
       expect(Math.abs(at('camera.addTrauma(0.25)') - SNAP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
-      expect(Math.abs(at('limb_rip') - RIP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(at('exec_head_strain') - GRIP_CHIN)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(at('exec_head_pop') - RIP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(at('exec_head_rip') - (RIP + 0.008))).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(Math.abs(at('exec_bleed_gush') - (RIP + 0.02))).toBeLessThanOrEqual(1 / 60 + 1e-6);
       expect(Math.abs(at('camera.addTrauma(0.45)') - RIP)).toBeLessThanOrEqual(1 / 60 + 1e-6);
 
       // Free at 1.60 s.

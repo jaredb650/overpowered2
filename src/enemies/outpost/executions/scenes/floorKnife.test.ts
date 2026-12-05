@@ -146,8 +146,10 @@ describe('the floorKnife scene: its numbers', () => {
     const atKill = floorKnife.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
     const atRip = floorKnife.cues.filter(c => Math.abs(c.t - PULL_CLEAR) < 1e-9);
     const has = (list: readonly Cue[], f: (c: Cue) => boolean): boolean => list.some(f);
+    expect(has(atKill, c => 'sound' in c && c.sound === 'exec_skull_puncture')).toBe(true);
     expect(has(atKill, c => 'sound' in c && c.sound === 'exec_knife_stab')).toBe(true);
     expect(has(atKill, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(has(atKill, c => 'sound' in c && c.sound === 'exec_stab_grunt')).toBe(true);
     expect(has(atKill, c => 'blood' in c && c.blood === 'head')).toBe(true);
     expect(has(atKill, c => 'mark' in c && c.type === 'slash')).toBe(true);
     expect(has(atKill, c => 'shake' in c && c.shake === 0.38)).toBe(true);
@@ -155,6 +157,7 @@ describe('the floorKnife scene: its numbers', () => {
     expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_TUG) < 1e-9 && 'sound' in c && c.sound === 'exec_knife_twist')).toBe(true);
     expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_TUG) < 1e-9 && 'sound' in c && c.sound === 'bone_crack')).toBe(true);
     expect(has(atRip, c => 'sound' in c && c.sound === 'exec_knife_rip')).toBe(true);
+    expect(has(atRip, c => 'sound' in c && c.sound === 'exec_bleed_gush')).toBe(true);
     expect(has(atRip, c => 'blood' in c && c.blood === 'head' && (c.amount ?? 0) >= 2.0)).toBe(true);
     expect(has(atRip, c => 'kick' in c && c.kick[0] > 0.04)).toBe(true);
     expect(has(atRip, c => 'shake' in c && c.shake >= 0.25)).toBe(true);

@@ -1073,18 +1073,27 @@ const execSamples: SoundDef[] = [
   execPack('stomp_sub', ['stomp_sub_1.mp3', 'stomp_sub_2.mp3'], 0.40, 'body_thud', { priority: 9, pitchJitter: 0.02, send: 0.08 }, 0.52),
   execPack('stomp_splat', ['stomp_splat_1.mp3', 'stomp_splat_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04, send: 0.12 }),
 
-  // Head rip execution (registered & ready for headRip.ts wiring once parallel branch merges).
-  // `exec_neck_snap_1` is an ultra-crisp 25.9 dB crest double snap (loud48 0.1106, rms 0.0448) paired with `_2` (loud48 0.2579,
-  // rms 0.0928); calibrating to `_2` over pack mean trimFor(0.1597) = 1.8785 keeps both takes sharp without over-driving `_2`.
-  // loud48: strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087).
-  execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.44, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 0.44 / (0.2579 * trimFor((0.1106 * 2 + 0.2579) / 3))),
+  // Head rip execution (pass 2 replaced `exec_neck_snap` with deeper muffled-through-flesh breaks; 71.7/57.8% energy < 120 Hz,
+  // centroid 499/949 Hz vs pass-1 2497/4656 Hz). Pack mean loud48 (0.1764*2 + 0.1450)/3 = 0.1659 -> trimFor = 1.808;
+  // volumeOverride 1.05 sets net sample gain to 1.90 (beside `stomp_impact`'s 2.0) for heavy low-end weight without sub clipping.
+  // loud48: neck_snap 0.1764/0.1450 (rms 0.1078/0.0529), strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087),
+  // head_pop 0.1875/0.2395 (rms 0.0760/0.1142).
+  execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.36, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 1.05),
   {
     ...shot('exec_head_strain', 'exec/exec_head_strain_1.mp3', 'gore', 0.28, 0.2471, {
       priority: 8, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 8, far: 65, send: 0.08, pitchJitter: 0.04,
     }),
     fallback: 'gib_squelch',
   },
+  execPack('exec_head_pop', ['exec_head_pop_1.mp3', 'exec_head_pop_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04 }),
   execPack('exec_head_rip', ['exec_head_rip_1.mp3', 'exec_head_rip_2.mp3'], 0.52, 'limb_sever', { priority: 9, duck: [0.22, 0.3] }),
+
+  // Pass-2 shared execution layers (2026-12-05): arterial bleeding, hollow skull/watermelon puncture, and close-up stab grunts.
+  // loud48: bleed_gush 0.3295/0.3590 (rms 0.0601/0.0823), skull_puncture 0.1575/0.1803 (rms 0.0642/0.0628),
+  // stab_grunt 0.3057/0.3709/0.3521 (rms 0.1832/0.2339/0.1544).
+  execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
+  execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
 ];
 
 function group(id: string, members: readonly string[]): SoundDef {

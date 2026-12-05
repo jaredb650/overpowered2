@@ -107,12 +107,15 @@ describe('the knife scene: its numbers', () => {
     expect(has(WINDUP, c => 'sound' in c && c.sound === 'knife_swing')).toBe(true);
     expect(has(THRUST, c => 'sound' in c && c.sound === 'exec_knife_stab')).toBe(true);
     expect(has(THRUST, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
+    expect(has(THRUST, c => 'sound' in c && c.sound === 'exec_stab_grunt')).toBe(true);
+    expect(has(THRUST, c => 'sound' in c && c.sound === 'blood_spray_short')).toBe(true);
     expect(has(THRUST, c => 'sound' in c && c.sound === 'vox_choke')).toBe(true);
     expect(has(THRUST, c => 'shake' in c && c.shake >= 0.35)).toBe(true);
     expect(has(THRUST, c => 'blood' in c && c.blood === 'chin')).toBe(true);
     expect(has(THRUST, c => 'mark' in c && c.mark === 'collar' && c.type === 'slash')).toBe(true);
     expect(has(WRENCH, c => 'sound' in c && c.sound === 'exec_knife_twist')).toBe(true);
     expect(has(HOLD_END + 0.02, c => 'sound' in c && c.sound === 'exec_knife_rip')).toBe(true);
+    expect(has(HOLD_END + 0.02, c => 'sound' in c && c.sound === 'exec_bleed_gush')).toBe(true);
     expect(has(HOLD_END + 0.02, c => 'blood' in c && c.blood === 'chin')).toBe(true);
   });
 
