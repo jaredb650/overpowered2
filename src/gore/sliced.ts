@@ -9,7 +9,7 @@ import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
-import { cutMesh, weldTable, type BoneCrossing, type CutSide } from './cut';
+import { cutMesh, weldTable, type BoneCrossing, type CutResult, type CutSide } from './cut';
 import { RagTuning } from './rag';
 import { rigInfo } from './rigInfo';
 import { sear, type Sear } from './sear';
@@ -17,6 +17,7 @@ import { TrailTuning, type GibTrail, type Ribbon } from './trail';
 import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
 import { ARCHETYPES } from '../characters/archetypes';
+import { HumanoidBone } from '../characters/rig';
 
 const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
 
@@ -48,6 +49,81 @@ export const SliceTuning = {
    */
   vapor: { seconds: [1.1, 1.4] as const, lift: 0.3, gravity: -0.03, drag: 1.3, rise: 0.6, ashEvery: 0.09 },
 };
+
+/**
+ * A katana execution's slice (`DamageInfo.sliceOpts`, gore/katana.ts). Never part of a plain slice: a cut with no options
+ * runs the code above it as it always has.
+ */
+export const KatanaSlice = {
+  /** Planes past the kill's own. */
+  maxMore: 3,
+  /** Pieces a many-plane cut leaves at most; the halves cap counts them as any halves. */
+  maxPieces: 10,
+  /** A piece less than this across (its longest side) is not kept: it goes as a spit of blood. */
+  minAcross: 0.06,
+  /** The longest the pieces may hang together, seconds. */
+  holdMax: 0.6,
+  /** A many-plane cut's pieces let go one after another over this many seconds, the highest first. */
+  letGo: 0.12,
+  /** Each piece of a many-plane cut is pushed out from the middle of his trunk at this many m/s. */
+  push: [0.4, 0.9] as const,
+  /** No piece leaves faster than this, m/s. */
+  maxSpeed: 2.5,
+  /** A precut is thrown away and the slice cut afresh if any bone has moved further than this since, metres. */
+  poseSlack: 0.02,
+  /** A plane given to the slice is the precut's own when the normals agree to this cosine (about 2 degrees)... */
+  planeCos: 0.9994,
+  /** ...and the planes lie within this many metres of each other. */
+  planeOffset: 0.01,
+  /** Precuts kept at once; the oldest goes. */
+  maxJobs: 2,
+  /** A precut nobody sliced is dropped after this many seconds. */
+  jobSeconds: 6,
+};
+
+/** A plane in the world: a point on it and its unit normal. */
+export interface CutPlane { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }
+
+/** Seconds hung together, m/s apart across the cut, m/s along it. */
+interface Parting { hold: number; part: number; slide: number }
+
+/**
+ * A cut worked out a plane at a time: from the body baked as it stood, the first plane cuts the whole of it, each next one
+ * every piece the ones before made. `SliceField.precut` steps one a frame; a slice finishes whatever is left at once.
+ */
+class CutJob {
+  /** The first plane's own result, for a one-plane cut's upper and lower halves. */
+  first: CutResult | null = null;
+  /** Every piece so far, origins in the world. */
+  pieces: CutSide[] = [];
+  done = 0;
+  failed = false;
+  born = 0;
+  constructor(
+    readonly char: CharacterInstance,
+    readonly planes: CutPlane[],
+    public geometry: THREE.BufferGeometry | null,
+    readonly weld: Int32Array | null,
+    /** The bones crossing each plane, in the world, as he stood. */
+    readonly crossings: BoneCrossing[][],
+    /** Every bone's world position as he stood, to tell whether he has moved since. */
+    readonly pose: Float32Array,
+    readonly machine: boolean,
+  ) {}
+
+  get finished(): boolean {
+    return this.failed || this.done >= this.planes.length;
+  }
+
+  dispose(): void {
+    this.geometry?.dispose();
+    this.geometry = null;
+    for (const p of this.pieces) p.geometry.dispose();
+    this.pieces = [];
+    this.first = null;
+  }
+}
+
 const _up = new THREE.Vector3(0, 1, 0);
 const _tint = new THREE.Color();
 const IDENTITY = new THREE.Matrix4();
@@ -85,6 +161,8 @@ export class Half implements BurningPiece {
   scrap = false;
   /** Whether Rapier CCD is currently enabled on `body` (turned off once speed slows below 4 m/s). */
   ccd = false;
+  /** Held kinematic through a katana slice's long hold (`KatanaSlice`): it turns dynamic as it lets go. */
+  still = false;
   /** Stake pins attached to this half so waking a frozen pinned half restores its joints. */
   readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3 }[] = [];
   constructor(readonly mesh: THREE.Mesh, readonly side: CutSide) {}
@@ -253,22 +331,13 @@ export class SliceField {
    * halves are as burnt, and one burnt past the soot line spills no blood.
    */
   cut(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn = 0, machine = MACHINES.has(char.archetype)): Half[] {
+    // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice never comes here.
+    if (damage.sliceOpts) return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
     const { fx } = this.ctx;
     const made = this.halves.length;
     const geometry = char.bakePose();
     const n = _v.copy(normal).normalize().clone();
-    let weld = this.welds.get(char.rig);
-    const vertCount = geometry.getAttribute('position').count;
-    if (!weld || weld.length !== vertCount) {
-      const bindGeo = char.bakePose(true);
-      if (bindGeo && bindGeo !== geometry && bindGeo.getAttribute('position').count === vertCount) {
-        weld = weldTable(bindGeo);
-        bindGeo.dispose();
-      } else {
-        weld = weldTable(geometry);
-      }
-      this.welds.set(char.rig, weld);
-    }
+    const weld = this.weldFor(char, geometry);
     const started = performance.now();
     let result = cutMesh(geometry, point, n, machine ? [] : this.crossings(char, point, n), weld);
     if (result.above.length === 0 || result.below.length === 0) {
@@ -319,7 +388,24 @@ export class SliceField {
     return pieces;
   }
 
-  private spawn(side: CutSide, skin: THREE.Material, slide: THREE.Vector3, n: THREE.Vector3, sign: number, damage: DamageInfo, upper: boolean, char = 0, machine = false): void {
+  /** The weld table of this body's rig (one point on the surface for a UV seam's split vertices), made once a rig. */
+  private weldFor(char: CharacterInstance, geometry: THREE.BufferGeometry): Int32Array {
+    let weld = this.welds.get(char.rig);
+    const vertCount = geometry.getAttribute('position').count;
+    if (!weld || weld.length !== vertCount) {
+      const bindGeo = char.bakePose(true);
+      if (bindGeo && bindGeo !== geometry && bindGeo.getAttribute('position').count === vertCount) {
+        weld = weldTable(bindGeo);
+        bindGeo.dispose();
+      } else {
+        weld = weldTable(geometry);
+      }
+      this.welds.set(char.rig, weld);
+    }
+    return weld;
+  }
+
+  private spawn(side: CutSide, skin: THREE.Material, slide: THREE.Vector3, n: THREE.Vector3, sign: number, damage: DamageInfo, upper: boolean, char = 0, machine = false, parting: Parting | null = null): Half {
     const { R, world } = this.ctx.physics;
     const cap = machine ? this.wreckCap() : this.cap();
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
@@ -331,10 +417,13 @@ export class SliceField {
     side.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), side.max.length());
     this.ctx.render.scene.add(mesh);
 
+    // A katana slice's hold longer than a plain one's: nothing drifts, no gravity and no speed, until it lets go.
+    const hold = parting ? parting.hold : SliceTuning.holdSeconds;
+    const still = hold > SliceTuning.holdSeconds + 1e-6;
     const body = world.createRigidBody(
-      R.RigidBodyDesc.dynamic()
+      (still ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
         .setTranslation(side.origin.x, side.origin.y, side.origin.z)
-        .setGravityScale(SliceTuning.holdGravity * RagTuning.gravityScale)
+        .setGravityScale(still ? 0 : SliceTuning.holdGravity * RagTuning.gravityScale)
         .setLinearDamping(0.1)
         .setAngularDamping(0.6)
         .setCcdEnabled(true),
@@ -355,9 +444,10 @@ export class SliceField {
     half.ccd = true;
     half.burn = burn ? 0 : char;
     half.scrap = machine;
-    half.releaseAt = this.ctx.time.elapsed + SliceTuning.holdSeconds;
-    if (upper) half.slide.copy(slide).multiplyScalar(SliceTuning.slideSpeed);
-    half.slide.addScaledVector(n, sign * SliceTuning.partSpeed);
+    half.still = still;
+    half.releaseAt = this.ctx.time.elapsed + hold;
+    if (upper) half.slide.copy(slide).multiplyScalar(parting ? parting.slide : SliceTuning.slideSpeed);
+    half.slide.addScaledVector(n, sign * (parting ? parting.part : SliceTuning.partSpeed));
     half.slide.addScaledVector(damage.dir, 0.4);
     if (burn) {
       half.sear = burn;
@@ -371,6 +461,257 @@ export class SliceField {
     } else if (half.dry) half.pooled = true;
     else half.emitter = this.ctx.fx.attachEmitter(mesh, 'stumpSpray', side.capCenter, 3.5) ?? null;
     this.halves.push(half);
+    return half;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Katana executions: many planes, prepared ahead, a hold and a parting (gore/katana.ts)
+  // -------------------------------------------------------------------------------------------
+
+  private readonly jobs: CutJob[] = [];
+
+  /** Re-cuts refused because they would have left a piece open (`split`). For checks. */
+  refused = 0;
+
+  /** Precuts waiting for their slice. For checks. */
+  get precuts(): number {
+    return this.jobs.length;
+  }
+
+  /**
+   * Starts working out a cut of `char` on `planes` (the kill's own first) from his pose now. Each frame after this does
+   * one plane (`stepJobs`); the slice that comes for him takes what is done if he has not moved, and finishes the rest.
+   */
+  precut(char: CharacterInstance, planes: readonly CutPlane[], machine = MACHINES.has(char.archetype)): void {
+    this.dropJob(char);
+    while (this.jobs.length >= KatanaSlice.maxJobs) this.jobs.shift()!.dispose();
+    const job = this.newJob(char, planes.slice(0, 1 + KatanaSlice.maxMore), machine);
+    job.born = this.ctx.time.elapsed;
+    this.jobs.push(job);
+  }
+
+  private dropJob(char: CharacterInstance): void {
+    for (let i = this.jobs.length - 1; i >= 0; i--) {
+      if (this.jobs[i]!.char !== char) continue;
+      this.jobs[i]!.dispose();
+      this.jobs.splice(i, 1);
+    }
+  }
+
+  /** One plane a frame for every precut, and none kept for a body that has gone or was never sliced. */
+  private stepJobs(now: number): void {
+    for (let i = this.jobs.length - 1; i >= 0; i--) {
+      const job = this.jobs[i]!;
+      if (!job.char.root.parent || now - job.born > KatanaSlice.jobSeconds) {
+        job.dispose();
+        this.jobs.splice(i, 1);
+        continue;
+      }
+      if (!job.finished) this.stepJob(job);
+    }
+  }
+
+  /** The body as it stands now, baked, with the bones crossing each plane and where every bone is. */
+  private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean): CutJob {
+    const geometry = char.bakePose();
+    const weld = this.weldFor(char, geometry);
+    const own = planes.map(p => ({ point: p.point.clone(), normal: p.normal.clone().normalize() }));
+    const crossings = own.map(p => (machine ? [] : this.crossings(char, p.point, p.normal)));
+    return new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine);
+  }
+
+  /** One plane of a job: the first cuts the baked body, each next one every piece so far. */
+  private stepJob(job: CutJob): void {
+    const plane = job.planes[job.done]!;
+    if (job.done === 0) {
+      const geometry = job.geometry!;
+      let result = cutMesh(geometry, plane.point, plane.normal, job.crossings[0], job.weld);
+      if (result.above.length === 0 || result.below.length === 0) {
+        // As a plain slice: a kill must cut, so a plane that missed him is moved onto his body.
+        const hips = _o.setFromMatrixPosition(job.char.bones[0]!.matrixWorld).clone();
+        hips.y += job.char.rig.height * 0.1;
+        (plane.point as THREE.Vector3).copy(hips);
+        result = cutMesh(geometry, hips, plane.normal, job.machine ? [] : this.crossings(job.char, hips, plane.normal), job.weld);
+      }
+      geometry.dispose();
+      job.geometry = null;
+      job.done = 1;
+      if (result.above.length === 0 || result.below.length === 0) {
+        for (const s of [...result.above, ...result.below]) s.geometry.dispose();
+        job.failed = true;
+        return;
+      }
+      job.first = result;
+      job.pieces = [...result.above, ...result.below];
+      return;
+    }
+    job.pieces = this.split(job.pieces, plane, job.crossings[job.done]!);
+    job.done++;
+  }
+
+  /**
+   * Cuts every piece by the plane, in each piece's own frame, the biggest first. A piece the plane misses stays as it is.
+   * No more than `KatanaSlice.maxPieces` come out of it: a piece cut when that is near keeps each side whole (islands
+   * ride with it), and past it the rest are left uncut.
+   */
+  private split(pieces: CutSide[], plane: CutPlane, crossings: readonly BoneCrossing[]): CutSide[] {
+    const order = pieces.slice().sort((a, b) => boxVolume(b) - boxVolume(a));
+    const out: CutSide[] = [];
+    let count = pieces.length;
+    const p = _d;
+    for (const side of order) {
+      p.copy(plane.point).sub(side.origin);
+      // Bone crossing the plane, in the piece's frame: the cut only draws a disc that lies inside one of its loops.
+      const local = crossings.map(c => ({ x: c.x - side.origin.x, y: c.y - side.origin.y, z: c.z - side.origin.z, radius: c.radius }));
+      const most = count + 3 <= KatanaSlice.maxPieces ? 2 : count + 1 <= KatanaSlice.maxPieces ? 1 : 0;
+      if (most === 0) {
+        out.push(side);
+        continue;
+      }
+      // A piece cut before has its cut face as its own vertices: welded by position, it is one piece with its skin, and
+      // only what really is apart (a hand) comes off as its own.
+      const r = cutMesh(side.geometry, p, plane.normal, local, weldTable(side.geometry), most);
+      // The cut cannot always close a face that runs across two or more old cut faces: its outline is found as no loop at
+      // all, and the new face is left open. Such a piece is kept whole for this plane instead.
+      if (r.above.length > 0 && r.below.length > 0 && r.loops === 0) {
+        for (const s of r.above) s.geometry.dispose();
+        for (const s of r.below) s.geometry.dispose();
+        this.refused++;
+        out.push(side);
+        continue;
+      }
+      if (r.above.length === 0 || r.below.length === 0) {
+        for (const s of r.above) s.geometry.dispose();
+        for (const s of r.below) s.geometry.dispose();
+        out.push(side);
+        continue;
+      }
+      for (const s of r.above) s.origin.add(side.origin);
+      for (const s of r.below) s.origin.add(side.origin);
+      out.push(...r.above, ...r.below);
+      count += r.above.length + r.below.length - 1;
+      side.geometry.dispose();
+    }
+    return out;
+  }
+
+  /** The precut for `char` if it is the cut asked for and he has not moved since; it is taken off the list either way. */
+  private takeJob(char: CharacterInstance, planes: readonly CutPlane[]): CutJob | null {
+    const i = this.jobs.findIndex(j => j.char === char);
+    if (i < 0) return null;
+    const job = this.jobs[i]!;
+    this.jobs.splice(i, 1);
+    if (job.failed || !samePlanes(job.planes, planes) || poseMoved(char, job.pose) > KatanaSlice.poseSlack) {
+      job.dispose();
+      return null;
+    }
+    return job;
+  }
+
+  /** How the last katana slice was made, for checks: 'precut' when a precut was taken, 'fresh' when it was cut then. */
+  lastKatana: 'precut' | 'fresh' | '' = '';
+
+  /**
+   * A katana execution's slice: the kill's plane and `opts.more` after it, from a precut if one is ready for him; held
+   * `opts.hold` seconds, then the pieces part. One plane parts as a plain slice does at the speeds given; several let go
+   * one after another, each pushed out from the middle of his trunk.
+   */
+  private cutKatana(
+    char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, opts: NonNullable<DamageInfo['sliceOpts']>,
+    burn: number, machine: boolean,
+  ): Half[] {
+    const { fx } = this.ctx;
+    const made = this.halves.length;
+    const planes: CutPlane[] = [{ point, normal: normal.clone().normalize() }];
+    for (const m of (opts.more ?? []).slice(0, KatanaSlice.maxMore)) planes.push({ point: m.point, normal: m.normal.clone().normalize() });
+    const parting: Parting = {
+      hold: THREE.MathUtils.clamp(opts.hold ?? SliceTuning.holdSeconds, 0, KatanaSlice.holdMax),
+      part: Math.min(opts.part ?? SliceTuning.partSpeed, KatanaSlice.maxSpeed),
+      slide: Math.min(opts.slide ?? SliceTuning.slideSpeed, KatanaSlice.maxSpeed),
+    };
+    let job = this.takeJob(char, planes);
+    this.lastKatana = job ? 'precut' : 'fresh';
+    const started = performance.now();
+    if (!job) {
+      job = this.newJob(char, planes, machine);
+    }
+    while (!job.finished) this.stepJob(job);
+    this.lastCutMs = performance.now() - started;
+    if (job.failed || !job.first) {
+      job.dispose();
+      return [];
+    }
+    const n = job.planes[0]!.normal;
+    const at = job.planes[0]!.point;
+    const skin = char.skinMaterial;
+
+    if (job.planes.length === 1) {
+      // One plane: the plain slice's two halves, its upper one sliding off, at the speeds asked for.
+      const result = job.first;
+      const slide = _v2.set(0, -1, 0).addScaledVector(n, n.y);
+      if (slide.lengthSq() < 0.02) slide.copy(damage.dir).addScaledVector(n, -damage.dir.dot(n));
+      if (slide.lengthSq() < 1e-4) slide.set(1, 0, 0);
+      slide.normalize();
+      const aboveIsUpper = result.above[0]!.origin.y >= result.below[0]!.origin.y;
+      result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting));
+      result.below.forEach((side, i) => this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine, parting));
+      for (let i = made; i < this.halves.length; i++) this.halves[i]!.slide.clampLength(0, KatanaSlice.maxSpeed);
+    } else {
+      // Several: what is too small to keep goes as blood; the rest let go from the top down over `letGo`, each pushed out
+      // from the middle of his trunk. He comes apart; he does not burst.
+      const kept: CutSide[] = [];
+      for (const side of job.pieces) {
+        if (acrossOf(side) >= KatanaSlice.minAcross && kept.length < KatanaSlice.maxPieces) kept.push(side);
+        else this.spit(side, damage, burn, machine);
+      }
+      job.pieces = [];
+      kept.sort((a, b) => b.origin.y - a.origin.y);
+      const middle = trunkMiddle(char, _o);
+      const now = this.ctx.time.elapsed;
+      kept.forEach((side, i) => {
+        const half = this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, parting);
+        half.releaseAt = now + parting.hold + (kept.length > 1 ? (KatanaSlice.letGo * i) / (kept.length - 1) : 0);
+        pushOut(half.slide, side.origin, middle, rand(KatanaSlice.push[0], KatanaSlice.push[1]));
+      });
+    }
+
+    // What the blade leaves where it went through him: the plain slice's at the first plane, and less at each next one.
+    for (let i = 0; i < job.planes.length; i++) {
+      const p = job.planes[i]!;
+      const first = i === 0;
+      if (machine) {
+        fx.sparks(p.point, p.normal, first ? 14 : 6, 0xffd080);
+        fx.sparks(p.point, _d.copy(p.normal).negate(), first ? 14 : 6, 0xffd080);
+      } else if (burn >= FireTuning.sootFrom && !damage.vaporize) {
+        fx.embers(p.point, first ? 4 : 2, 0.3);
+      } else if (damage.vaporize) {
+        fx.sparks(p.point, p.normal, first ? 14 : 6, 0xffb060);
+        fx.sparks(p.point, _d.copy(p.normal).negate(), first ? 14 : 6, 0xffb060);
+      } else if (first) {
+        fx.bloodJet(p.point, _d.copy(damage.dir), 0.5);
+        this.blood.fan(p.point, damage.dir, 1.25);
+        this.blood.castOff(p.point, damage.dir, 0.9 + Math.random() * 0.6);
+        this.blood.splatterAlong(p.point, damage.dir, 5, 7, 0.6);
+        this.blood.spray(p.point, damage.dir, 10, 9, 0.5, 0.12);
+      } else {
+        fx.bloodJet(p.point, _d.copy(damage.dir), 0.3);
+        this.blood.spray(p.point, damage.dir, 5, 7, 0.5, 0.1);
+      }
+    }
+    if (machine || damage.vaporize) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
+    if (machine) this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85 });
+    job.dispose();
+    this.enforce();
+    return this.halves.slice(made);
+  }
+
+  /** A piece too small to keep: a spit of blood where it was (sparks off a machine or a burning cut, ash off a burnt one). */
+  private spit(side: CutSide, damage: DamageInfo, burn: number, machine: boolean): void {
+    const at = _v.copy(side.capCenter).add(side.origin);
+    if (machine || damage.vaporize) this.ctx.fx.sparks(at, side.capNormal, 4, 0xffb060);
+    else if (burn >= FireTuning.sootFrom) this.ctx.fx.embers(at, 2, 0.2);
+    else this.blood.spray(at, side.capNormal, 4, 3, 0.7, 0.06);
+    side.geometry.dispose();
   }
 
   /**
@@ -513,6 +854,7 @@ export class SliceField {
 
   update(dt: number): void {
     const now = this.ctx.time.elapsed;
+    if (this.jobs.length > 0) this.stepJobs(now);
     // Pieces kept past the cap while they were fresh go once they have been seen.
     if (now >= this.nextEnforce) {
       this.nextEnforce = now + 0.5;
@@ -542,6 +884,10 @@ export class SliceField {
       if (!body) continue;
       if (h.releaseAt > 0 && now >= h.releaseAt) {
         h.releaseAt = 0;
+        if (h.still) {
+          h.still = false;
+          body.setBodyType(this.ctx.physics.R.RigidBodyType.Dynamic, true);
+        }
         // Halves of a body fall the way a body does, on the tempo dial.
         body.setGravityScale(RagTuning.gravityScale, true);
         body.setLinvel(h.slide, true);
@@ -762,7 +1108,71 @@ export class SliceField {
     for (const h of this.halves) this.remove(h);
     this.halves = [];
     this.nextEnforce = 0;
+    for (const j of this.jobs) j.dispose();
+    this.jobs.length = 0;
   }
+}
+
+/** Every bone's world position, three floats a bone. */
+function poseOf(char: CharacterInstance): Float32Array {
+  char.root.updateMatrixWorld(true);
+  const out = new Float32Array(char.bones.length * 3);
+  for (let i = 0; i < char.bones.length; i++) {
+    _v.setFromMatrixPosition(char.bones[i]!.matrixWorld);
+    out[i * 3] = _v.x; out[i * 3 + 1] = _v.y; out[i * 3 + 2] = _v.z;
+  }
+  return out;
+}
+
+/** The furthest any bone is from where `pose` had it, metres. */
+export function poseMoved(char: CharacterInstance, pose: Float32Array): number {
+  char.root.updateMatrixWorld(true);
+  if (pose.length !== char.bones.length * 3) return Infinity;
+  let worst = 0;
+  for (let i = 0; i < char.bones.length; i++) {
+    _v.setFromMatrixPosition(char.bones[i]!.matrixWorld);
+    worst = Math.max(worst, Math.hypot(_v.x - pose[i * 3]!, _v.y - pose[i * 3 + 1]!, _v.z - pose[i * 3 + 2]!));
+  }
+  return worst;
+}
+
+/** Whether two lists of planes are the same cut: same count, and each pair's normals and offsets agree. */
+export function samePlanes(a: readonly CutPlane[], b: readonly CutPlane[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const na = a[i]!.normal, nb = b[i]!.normal;
+    const la = na.length() || 1, lb = nb.length() || 1;
+    if (na.dot(nb) / (la * lb) < KatanaSlice.planeCos) return false;
+    // How far each plane's point lies off the other plane.
+    if (Math.abs(_v.copy(b[i]!.point).sub(a[i]!.point).dot(na) / la) > KatanaSlice.planeOffset) return false;
+  }
+  return true;
+}
+
+/** The longest side of a piece's box, metres. */
+export function acrossOf(side: CutSide): number {
+  return Math.max(side.max.x - side.min.x, side.max.y - side.min.y, side.max.z - side.min.z);
+}
+
+function boxVolume(side: CutSide): number {
+  return (side.max.x - side.min.x) * (side.max.y - side.min.y) * (side.max.z - side.min.z);
+}
+
+/** The middle of his trunk: the spine on a man, else his root. */
+function trunkMiddle(char: CharacterInstance, out: THREE.Vector3): THREE.Vector3 {
+  const humanoid = char.rig.bones[HumanoidBone.spine]?.name === 'spine';
+  return out.setFromMatrixPosition(char.bones[humanoid ? HumanoidBone.spine : 0]!.matrixWorld);
+}
+
+/**
+ * `out` becomes a push of `speed` m/s straight out from `middle` through `at`, level: a piece below his trunk is pushed
+ * aside, not into the floor. Never faster than `KatanaSlice.maxSpeed`.
+ */
+export function pushOut(out: THREE.Vector3, at: THREE.Vector3, middle: THREE.Vector3, speed: number): THREE.Vector3 {
+  out.set(at.x - middle.x, 0, at.z - middle.z);
+  if (out.lengthSq() < 1e-6) out.set(Math.random() - 0.5, 0, Math.random() - 0.5);
+  if (out.lengthSq() < 1e-8) out.set(1, 0, 0);
+  return out.normalize().multiplyScalar(Math.min(speed, KatanaSlice.maxSpeed));
 }
 
 function slab(o: THREE.Vector3, d: THREE.Vector3, min: THREE.Vector3, max: THREE.Vector3): number {
