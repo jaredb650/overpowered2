@@ -1,0 +1,93 @@
+/**
+ * The katana's per-cut numbers (katana plan section 9.2) from a made-up history: one swing in the upright plane z = 0, the
+ * point 1 m from a fixed pivot. Wind up from 0 to 120 degrees by 0.31 s, stand still to 0.36, cut down through 150 degrees
+ * to -30 by 0.44 with the edge leading, stop dead.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { HIST_STRIDE, cutMetrics, fastRun, writeRow } from './cutMetrics';
+
+const RAD = Math.PI / 180;
+function angleAt(t: number): number {
+  if (t <= 0.2) return 0;
+  if (t <= 0.31) return 120 * ((t - 0.2) / 0.11);
+  if (t <= 0.36) return 120;
+  if (t <= 0.44) return 120 - 150 * ((t - 0.36) / 0.08);
+  return -30;
+}
+
+function swing(edgeSign = 1): { h: Float64Array; n: number } {
+  const n = 61;
+  const h = new Float64Array(n * HIST_STRIDE);
+  const tip = new THREE.Vector3(), mono = new THREE.Vector3(), edge = new THREE.Vector3(), flat = new THREE.Vector3(0, 0, 1), dir = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const t = 0.2 + i / 60;
+    const a = angleAt(t) * RAD;
+    dir.set(Math.cos(a), Math.sin(a), 0);
+    tip.copy(dir);
+    mono.copy(dir).multiplyScalar(0.8);
+    // Cutting down (the angle falling), the edge faces the way the point moves: (sin, -cos).
+    edge.set(Math.sin(a), -Math.cos(a), 0).multiplyScalar(edgeSign);
+    writeRow(h, i, t, tip, mono, edge, flat, dir);
+  }
+  return { h, n };
+}
+
+describe('the cut numbers (C9)', () => {
+  it('a good cut: wind-up, still at the top, a fast arc with the edge leading, a dead stop, in the slice plane', () => {
+    const { h, n } = swing();
+    const c = cutMetrics(h, n, [{ from: 0.36, to: 0.44 }], { at: 0.44, point: [0.5, 0, 0], normal: [0, 0, 1] });
+    // Away from the end (-30 degrees) from 0 to 120 degrees: 1.93 - 0.52 m.
+    expect(c.windup[0]!.dist).toBeCloseTo(1.414, 1);
+    expect(c.windup[0]!.still).toBeGreaterThanOrEqual(0.03);
+    expect(c.windup[0]!.still).toBeLessThan(0.08);
+    // 150 degrees at 1 m: 2.62 m in 0.08 s.
+    expect(c.cutTip[0]!.metres).toBeCloseTo(2.618, 1);
+    expect(c.cutTip[0]!.secs).toBeGreaterThan(0.06);
+    // To the frame: the 0.08 s arc straddles a frame at each end at 60 fps.
+    expect(c.cutTip[0]!.secs).toBeLessThanOrEqual(0.1 + 1e-9);
+    expect(c.stop[0]!.secs).toBeLessThan(0.05);
+    expect(c.stop[0]!.still).toBeGreaterThan(0.08);
+    expect(c.edgeLead).toBeLessThan(5);
+    expect(c.planeErr!.deg).toBeLessThan(1);
+    expect(c.planeErr!.cm).toBeLessThan(0.5);
+  });
+
+  it('the back leading reads 180 degrees; a flat cut is measured against the flat face', () => {
+    const back = swing(-1);
+    expect(cutMetrics(back.h, back.n, [{ from: 0.36, to: 0.44 }]).edgeLead).toBeGreaterThan(170);
+    const { h, n } = swing();
+    // The flat face (+-Z) is square to the motion: a cut asked to lead with the flat is 90 degrees off.
+    expect(cutMetrics(h, n, [{ from: 0.36, to: 0.44, flat: true }]).edgeLead).toBeGreaterThan(85);
+  });
+
+  it('a slice on another plane: its angle and distance', () => {
+    const { h, n } = swing();
+    // Tilted 30 degrees about the x axis, through a point 5 cm off the swing plane.
+    const nrm = [0, Math.sin(30 * RAD), Math.cos(30 * RAD)] as const;
+    const c = cutMetrics(h, n, [{ from: 0.36, to: 0.44 }], { at: 0.44, point: [0.5, 0, 0.05], normal: nrm });
+    expect(c.planeErr!.deg).toBeCloseTo(30, 0);
+    expect(c.planeErr!.cm).toBeGreaterThan(1);
+  });
+
+  it('noWind and noStop leave those numbers out; no history gives NaN per cut', () => {
+    const { h, n } = swing();
+    const c = cutMetrics(h, n, [{ from: 0.36, to: 0.44, noWind: true, noStop: true }]);
+    expect(Number.isNaN(c.windup[0]!.dist)).toBe(true);
+    expect(Number.isNaN(c.stop[0]!.secs)).toBe(true);
+    const none = cutMetrics(new Float64Array(0), 0, [{ from: 0.1, to: 0.2 }]);
+    expect(none.cutTip).toHaveLength(1);
+    expect(Number.isNaN(none.cutTip[0]!.secs)).toBe(true);
+    expect(none.planeErr).toBeNull();
+  });
+
+  it('the flick\'s snap: the last run of fast frames', () => {
+    const { h } = swing();
+    // Up to the frame after the cut's stop: the cut is the last fast run, about 0.08 s.
+    const upTo = Math.round((0.46 - 0.2) * 60) + 1;
+    const snap = fastRun(h, upTo);
+    expect(snap).toBeGreaterThan(0.06);
+    // Frames straddle the 0.08 s cut at 60 fps: one frame of slack either side.
+    expect(snap).toBeLessThanOrEqual(0.1 + 1e-9);
+  });
+});

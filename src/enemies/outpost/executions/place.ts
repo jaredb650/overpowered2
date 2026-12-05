@@ -7,9 +7,14 @@
  * of his floor, and a waist-high ray from where the player stands to it is clear. With no good spot, he is slid up to 0.4 m
  * toward open space (his own capsule checked the same way) and the search runs again. Still nothing: not a target, so the
  * prompt never offers what it cannot do.
+ *
+ * A scene whose player moves (`steps`, the katana's draw) is placed only where every key is free too (`stepsClear`): the
+ * player's capsule fits at each, the floor under each is within one step of the spot's, and a waist-high sweep along the
+ * path meets no wall. Only statics count, so the man himself never blocks the path.
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../../core/contracts';
+import { playerAxes, type StepKey } from './scene';
 
 /** The physics queries placing needs. Rays write into one result (`raycastInto`), so a check every frame makes nothing. */
 export interface PlaceWorld {
@@ -30,6 +35,9 @@ export const MAN_HEIGHT = 1.75;
 export const STEP = 0.35;
 /** Angles round him tried for the spot, from the player's own side (radians). */
 export const SPOT_ANGLES: readonly number[] = [0, 35, -35, 70, -70, 110, -110].map(d => (d * Math.PI) / 180);
+/** The waist-high sweep along a scene's steps: a ball this wide, this high off the floor. */
+export const SWEEP_RADIUS = 0.25;
+export const SWEEP_HEIGHT = 0.9;
 /** Extended angles when the victim cannot be slid (a physics ragdoll lying near a wall). */
 const SPOT_ANGLES_FIXED: readonly number[] = [0, 35, -35, 70, -70, 110, -110, 145, -145, 180].map(d => (d * Math.PI) / 180);
 /** How far he may be slid toward open space, and the tries along the way. */
@@ -62,6 +70,9 @@ function floorAt(world: PlaceWorld, x: number, fromY: number, z: number): number
   _o.set(x, fromY + 1, z);
   return world.raycastInto(_o, _down, 2.2, MASK, _hit) ? _hit.point.y : NaN;
 }
+
+/** The floor height under `x, z` (a ray down from `fromY + 1` m), NaN if none within 2 m: for the core's step carry. */
+export const floorUnder = (world: PlaceWorld, x: number, fromY: number, z: number): number => floorAt(world, x, fromY, z);
 
 /** A capsule of `radius`, `height` standing with its feet at `feet` overlaps the world. */
 function blocked(world: PlaceWorld, feet: THREE.Vector3, radius: number, height: number): boolean {
@@ -96,8 +107,9 @@ export function findSpot(
   dist: number,
   out: Placement,
   allowSlide = true,
+  steps?: readonly StepKey[],
 ): boolean {
-  if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED)) {
+  if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED, steps)) {
     out.victim.copy(victim);
     return true;
   }
@@ -114,7 +126,7 @@ export function findSpot(
       _from.set(victim.x, victim.y + 0.9, victim.z);
       _to.set(_try.x, _try.y + 0.9, _try.z);
       if (!clear(world, _from, _to)) continue;
-      if (trySpots(world, _try, player, dist, out, SPOT_ANGLES)) {
+      if (trySpots(world, _try, player, dist, out, SPOT_ANGLES, steps)) {
         out.victim.copy(_try);
         return true;
       }
@@ -130,6 +142,7 @@ function trySpots(
   dist: number,
   out: Placement,
   angles: readonly number[],
+  steps?: readonly StepKey[],
 ): boolean {
   const base = Math.atan2(player.x - victim.x, player.z - victim.z);
   for (const off of angles) {
@@ -144,10 +157,47 @@ function trySpots(
     _from.set(player.x, player.y + 0.9, player.z);
     _to.set(x, y + 0.9, z);
     if (!clear(world, _from, _to)) continue;
-    out.yaw = Math.atan2(-(victim.x - x), -(victim.z - z));
+    const yaw = Math.atan2(-(victim.x - x), -(victim.z - z));
+    if (steps && steps.length > 0 && !stepsClear(world, out.spot, yaw, steps)) continue;
+    out.yaw = yaw;
     return true;
   }
   return false;
+}
+
+const _sf = new THREE.Vector3();
+const _sr = new THREE.Vector3();
+const _key = new THREE.Vector3();
+const _prev = new THREE.Vector3();
+const _move = new THREE.Vector3();
+
+/** Where step key `k` puts the player's feet (before its floor is found), from the spot and the yaw at the spot. */
+export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: number, out: THREE.Vector3): THREE.Vector3 {
+  playerAxes(yaw, _sf, _sr);
+  return out.copy(spot).addScaledVector(_sf, fwd).addScaledVector(_sr, right);
+}
+
+/**
+ * Every step key free for a player standing at `spot` facing `yaw`: the capsule fits at each key, its floor within STEP of
+ * the spot's, and a waist-high sweep from the spot through every key in order meets nothing (statics only).
+ */
+export function stepsClear(world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[]): boolean {
+  _prev.copy(spot);
+  for (const k of steps) {
+    stepPoint(spot, yaw, k.fwd, k.right, _key);
+    const y = floorAt(world, _key.x, spot.y, _key.z);
+    if (!Number.isFinite(y) || Math.abs(y - spot.y) > STEP) return false;
+    _key.y = y;
+    if (blocked(world, _key, PLAYER_RADIUS, PLAYER_HEIGHT)) return false;
+    _move.subVectors(_key, _prev);
+    if (_move.lengthSq() > 1e-6) {
+      _c.set(_prev.x, _prev.y + SWEEP_HEIGHT, _prev.z);
+      _move.y = 0;
+      if (world.sweepCapsule(_c, SWEEP_RADIUS, 0, _move, MASK) !== null) return false;
+    }
+    _prev.copy(_key);
+  }
+  return true;
 }
 
 const _lane = new THREE.Vector3();
