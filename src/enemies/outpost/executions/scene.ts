@@ -16,13 +16,13 @@ import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 
-export type ExecId = 'pistol' | 'knife' | 'grenade' | 'arm' | 'floorPistol' | 'floorKnife';
+export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife';
 export type Body = 'stand' | 'kneel' | 'floor';           // kneel covers surrendered and cowering
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
 /** Every execution id, in the registry's order. */
-export const EXEC_IDS: readonly ExecId[] = ['pistol', 'knife', 'grenade', 'arm', 'floorPistol', 'floorKnife'];
+export const EXEC_IDS: readonly ExecId[] = ['pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife'];
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -129,10 +129,12 @@ export interface SceneApi {
   killNow(spec?: KillSpec): void;                                       // the one kill, through the damage model
   explode(at: THREE.Vector3, radius: number, damage: number): void;     // source execute_<id>, never hurts the player
   readonly lane: THREE.Vector3 | null;                                  // the clear kick direction, if place.ts found one
-  readonly limb: CorpseHit | null;                                      // the piece the scene's last `sever` made (arm)
+  readonly limb: CorpseHit | null;                                      // the piece the scene's last `sever` made (headRip)
   sever(region: GoreRegion): void; holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void;
   /** Optional (stage A addition): give the reward now rather than at the kill (the grenade's, at the kick). Once a scene. */
   reward?(): void;
+  /** Optional: cut whatever the victim is saying right now (e.g. neck snap before decapitation). */
+  silence?(): void;
 }
 
 // ---------------------------------------------------------------------------------------------

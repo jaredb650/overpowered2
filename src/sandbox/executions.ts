@@ -3,7 +3,7 @@
  * soldiers, on the Test Range's flat lit floor under Endless Humans' rules. The player and one victim stand 2.0 m apart,
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
- *   /?sandbox=executions&exec=<pistol|knife|grenade|arm|floorPistol|floorKnife>&state=<stand|kneel|cower|panic|floor>
+ *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife>&state=<stand|kneel|cower|panic|floor>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
  *
  *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored

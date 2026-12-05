@@ -3,7 +3,7 @@
  * which tests seed.
  *
  *   base 1 each, times the scene's own `weight`, times the weapon in hand (a pistol: the pistol x3; a key-5 blade: the knife
- *   x3; a club: the arm x2; a launcher: the grenade x2); each of the last two picked x0.15, and never the same three running.
+ *   x3; a club: the head rip x2; a launcher: the grenade x2); each of the last two picked x0.15, and never the same three running.
  *   A body is offered only when some registered scene lists it. When any real scene is allowed, placeholders weigh 0, so the
  *   owner only ever sees finished scenes. The lab can force one kind.
  */
@@ -14,7 +14,7 @@ import type { Body, ExecId, ExecScene, PickFacts } from './scene';
 export const WEAPON_BIAS: Readonly<Partial<Record<ExecId, { weapons: readonly WeaponId[]; times: number }>>> = {
   pistol: { weapons: ['ultramag', 'judge', 'autoraffica', 'tacker'], times: 3 },
   knife: { weapons: ['knife', 'sword'], times: 3 },
-  arm: { weapons: ['crowbar', 'shovel', 'baton'], times: 2 },
+  headRip: { weapons: ['crowbar', 'shovel', 'baton'], times: 2 },
   grenade: { weapons: ['rocket', 'mgl', 'satchel', 'quiver'], times: 2 },
 };
 /** Each of the last two picks is this much less likely. */

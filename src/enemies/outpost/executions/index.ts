@@ -1340,11 +1340,14 @@ class Api implements SceneApi {
   sever(region: GoreRegion): void {
     const run = this.r;
     const ctx = this.x.w.ctx;
-    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : 'sternum', undefined, _a);
+    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : region === 'head' ? 'head' : 'sternum', undefined, _a);
     _b.subVectors(_a, ctx.player.eye).normalize();
     const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region };
     const res = ctx.gore.sever(run.char, region, d);
     run.limb = res?.limb ?? null;
+  }
+  silence(): void {
+    cut(this.x.o, this.r.s);
   }
   holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void {
     const run = this.r;
