@@ -212,6 +212,11 @@ describe('Quad & Moto 1P driver pistols (slot 6)', () => {
     expect(DRIVE_VEHICLES.moto.seats[0]!.fpWeaponSlot).toBe(WEAPONS.rivet.slot);
     expect(DRIVE_VEHICLES.jackal.seats[0]!.fpWeaponSlot).toBeUndefined();
     expect(DRIVE_VEHICLES.aegis.seats[0]!.fpWeaponSlot).toBeUndefined();
+    // Upright seated 1P eyes stay at least 0.40 m above Quad steering cap (1.35 m) & Moto fly-screen top (1.36 m).
+    expect(DRIVE_VEHICLES.quad.seats[0]!.fpEye[1]).toBeGreaterThanOrEqual(1.75);
+    expect(DRIVE_VEHICLES.moto.seats[0]!.fpEye[1]).toBeGreaterThanOrEqual(1.75);
+    expect(DRIVE_VEHICLES.quad.seats[1]!.fpEye[1]).toBeGreaterThan(DRIVE_VEHICLES.quad.seats[0]!.fpEye[1]);
+    expect(DRIVE_VEHICLES.moto.seats[1]!.fpEye[1]).toBeGreaterThan(DRIVE_VEHICLES.moto.seats[0]!.fpEye[1]);
   });
 
   for (const vehicleId of ['quad', 'moto'] as const) {
