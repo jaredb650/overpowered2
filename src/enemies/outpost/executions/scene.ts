@@ -133,6 +133,9 @@ export interface CutWindow {
   to: number;
   /** Flat side first on purpose (the bat on the rifle). */
   flat?: boolean;
+  /** Point first: a thrust (the stab's plunge, the skewer's run-through). The point, not the edge, must lead: the travel
+   *  within 15 degrees of the blade's line, guard to point (`metrics().edgeLead` measures that here). */
+  thrust?: boolean;
   /** Metres the point must travel, where less than 1.0 (a thrust, a tip cut). */
   tip?: number;
   /** Starts from the end of the cut before: no wind-up is measured. */
@@ -509,6 +512,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   if (!(s.length > 0 && s.length <= max + 1e-6)) out.push(`${s.id}: length ${s.length} not in (0, ${max}]`);
   // The katana's fields.
   for (const c of s.cuts ?? []) {
+    if (c.thrust && c.flat) out.push(`${s.id}: cut ${c.from}..${c.to} is both a thrust and flat`);
     if (!(c.from < c.to)) out.push(`${s.id}: cut ${c.from}..${c.to} ends before it starts`);
     if (c.from < 0 || c.to > s.length + 1e-6) out.push(`${s.id}: cut ${c.from}..${c.to} outside the scene`);
   }

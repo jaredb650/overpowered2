@@ -91,3 +91,33 @@ describe('the cut numbers (C9)', () => {
     expect(snap).toBeLessThanOrEqual(0.1 + 1e-9);
   });
 });
+
+describe('a thrust is judged point first (review fix 3)', () => {
+  /** The stab's plunge: the blade upright, point down, driven 0.44 m straight down in 0.08 s; `tilt` leans the blade. */
+  function plunge(tilt = 0): { h: Float64Array; n: number } {
+    const n = 40;
+    const h = new Float64Array(n * HIST_STRIDE);
+    const dir = new THREE.Vector3(Math.sin(tilt * RAD), -Math.cos(tilt * RAD), 0);
+    const edge = new THREE.Vector3(0, 0, 1), flat = new THREE.Vector3(1, 0, 0);
+    for (let i = 0; i < n; i++) {
+      const t = 0.2 + i / 60;
+      const y = 1.05 - (t <= 0.36 ? 0 : t >= 0.44 ? 0.44 : 0.44 * ((t - 0.36) / 0.08) ** 2);
+      const tip = dir.clone().multiplyScalar(0.86).add(new THREE.Vector3(0, y, 0));
+      const mono = dir.clone().multiplyScalar(0.66).add(new THREE.Vector3(0, y, 0));
+      writeRow(h, i, t, tip, mono, edge, flat, dir);
+    }
+    return { h, n };
+  }
+  it('point-first travel reads under 1 degree as a thrust (90 as a cut)', () => {
+    const { h, n } = plunge();
+    expect(cutMetrics(h, n, [{ from: 0.36, to: 0.44, thrust: true }]).edgeLead).toBeLessThan(1);
+    expect(cutMetrics(h, n, [{ from: 0.36, to: 0.44 }]).edgeLead).toBeCloseTo(90, 0);
+  });
+  it('a blade leaning 30 degrees off the travel reads 30; per cut in `leads`', () => {
+    const { h, n } = plunge(30);
+    const c = cutMetrics(h, n, [{ from: 0.36, to: 0.44, thrust: true }]);
+    expect(c.edgeLead).toBeCloseTo(30, 0);
+    expect(c.leads).toHaveLength(1);
+    expect(c.leads[0]).toBeCloseTo(30, 0);
+  });
+});

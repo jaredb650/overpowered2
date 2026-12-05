@@ -83,6 +83,7 @@ describe('the katana\'s scene contract', () => {
     expect(checkScene(good, sounds)).toEqual([]);
     expect(checkScene(katana({ kill: { ...kill, more: [{ at: 'belly', normal: [0, 1, 0] }] } }), sounds).join('\n')).toMatch(/more planes with no slice/);
     expect(checkScene(katana({ ground: { anchor: 'core' } }), sounds).join('\n')).toMatch(/ground on a body that is not lying down/);
+    expect(checkScene(katana({ cuts: [{ from: 0.1, to: 0.18, thrust: true, flat: true }] }), sounds).join('\n')).toMatch(/both a thrust and flat/);
   });
 });
 

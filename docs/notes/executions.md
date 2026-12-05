@@ -817,22 +817,33 @@ sets `DamageInfo.slicePlaneNormal` (world) and the point; `more` (up to 3 planes
 rewarded and voiced once. With the energy blade fitted every katana kill (a scene whose `weapons` hold `sword`) carries
 `vaporize`.
 
-**The player moves** (`ExecScene.steps`: keys of metres forward and right of the stand spot, facing him there). The core carries
-the parked player along them (`carryPoint`: the glide, then the steps, with the floor under each key found once at the start).
-`place.ts` (`stepsClear`) places such a scene only where, for every key, the player's capsule (0.45 m, 1.8 m) fits, the floor is
-within 0.35 m of the spot's, and a waist-high sweep (a 0.25 m ball 0.9 m up) from the spot through every key meets no wall. Only
-statics count, so the man never blocks it. A spot whose steps fail is skipped and the next angle round him tried.
+**The player moves** (`ExecScene.steps`: keys of metres forward and right of the stand spot, facing him there). The path is
+straight legs, spot to key 0 to key 1 and on (fwd and right blend with the same ease). `place.ts` `carryPath` samples every
+leg every 0.10 m (`PATH_STEP`) and at each sample finds the **carry's floor**: the highest floor under the middle and four points
+0.405 m round it (0.9 of the player's radius), so the player rides over a step's edge instead of through it. The scene is placed
+only where, at every sample, that floor is found, is within 0.35 m of the spot's and of the sample before, and the player's full
+capsule (0.45 m, 1.8 m) standing on it touches nothing. The core carries the player on the same heights (`carryPoint`: the glide,
+then the steps, the profile written once at the start; `legAt`, `pathHeight`), so what was tested is what is played. Only
+statics count, so the man never blocks it. A spot whose path fails is skipped and the next angle round him tried. Only overlap
+tests and rays that write into one result: no sweeps, nothing made. `StepMemo` keeps each answer for a spot (to 1 cm, the yaw to
+0.01 rad, the same steps) until the core moves its epoch on, every 0.5 s, so a focused man whose draw does not fit costs the test
+once, not every frame. **An abort mid-carry** (anything that frees the player early) puts the player back on the last carried spot
+where the capsule was clear (`Run.lastClear`, tested each carried frame) if the capsule touches something where they are.
 
 **The look lets go** (`CamKey.free`, 0..1). At 1 the look keeps the direction it had while `free` was last 0 and no longer aims
-at him (the player may move under it); back at 0 it turns to him again, the short way (`wrapAngle`). Keys without `free` read 0,
-so every older scene looks exactly as before. **When any scene ends** the player's yaw is put back within half a turn of where it
+at him (the player may move under it); back at 0 it turns to him again, the short way. The way round is picked when a blend
+starts (the first frame `free` is between 0 and 1) and then followed frame to frame (`Run.freeDelta`), so if his bearing crosses
+the one straight behind mid-turn the look carries on round the same side instead of flipping (the first version snapped up to
+165 degrees in one frame there). The free track runs after the kill too: a `free: 0` key after the kill turns the look back to
+where he was when he died (the point on him at the kill, from where the player is now, when the scene carries the player; the
+kill's own angles when it does not, as before). Keys without `free` read 0, so every older scene looks exactly as before. **When any scene ends** the player's yaw is put back within half a turn of where it
 started (the spin cut adds a full turn): the same direction, so nothing on screen moves (`metrics().lookAfter` watches 0.5 s).
 
 **A man lying where he fell** (`ExecScene.ground: { anchor }`) replaced the three tests of `id === 'stomp'` in `index.ts`: the
 stand spot is found round the floor projection of that point on him without sliding him, his body is left where it is, and a
-live ragdoll thrown out of reach before the kill calls the scene off with no kill (`groundContactValid`, at the anchor). The
-stomp's file is not this piece's to edit, so `registry.ts` lays `ground: { anchor: 'head' }` over it (and `placeholder('stomp')`
-carries it); the stomp plays exactly as before (its tests unchanged).
+live ragdoll thrown out of reach before the kill calls the scene off with no kill (`groundContactValid`, at the anchor). `scenes/stomp.ts`
+has `ground: { anchor: 'head' }` (owner-approved one-field edit; `placeholder('stomp')` carries it too); the stomp plays exactly
+as before (its tests unchanged).
 
 **His gun.** `ExecScene.keepsGun` skips the drop at the start; `api.dropGun(dir, speed)` drops it thrown (`Outpost.dropWeapon`,
 then `DroppedWeapons.fling` on that drop: the speed along `dir` in his body axes and a hard tumble). `PickFacts.armed` (he still
@@ -857,7 +868,10 @@ on him); E3's `api.cutLine` (a glowing seam with the energy blade), `api.precut`
 `scorch` with the energy blade); `api.dropGun`. E2's `katanaKit.ts` is found through an eager `import.meta.glob` of its path, so
 this piece builds without it and picks it up once E2 is merged.
 
-**Not in plan section 5, added:** `ExecScene.turns` (windows where a table asks the blade to turn about its length: the stab's
+**The hand layer's clock.** `ExecHands.solve` is called with `ctx.time.playerElapsed` (piece E2's `solve(now?)` ages the
+afterimage ribbon by the player's clock; the stage A layer ignores it).
+
+**Not in plan section 5, added:** `CutWindow.thrust` (a point-first window: see K5 below); `ExecScene.turns` (windows where a table asks the blade to turn about its length: the stab's
 twist, the disarm's wrist turn), so `bladeRoll` leaves them out and `bladeTurn` measures them; `KATANA_IDS`, `CutWindow`,
 `KatanaApi`, `maxLength`, `FRAMING_RANGE_BLADE`, `MAX_MORE`. **Different from section 5:** `PickFacts.energy` and `armed` are
 optional (the older scenes' test files build `PickFacts` without them and are not edited); the core always sets both.
@@ -875,7 +889,7 @@ a flat `+X`, the blade's line `-Z`, all world), and worked out per cut in `readM
 | Name | What |
 |---|---|
 | `bladeRoll` / `bladeTurn` | degrees of twist about the blade's length, added up, outside / inside the scene's `turns` (each frame split by how much of it lies inside) |
-| `edgeLead` | worst degrees between the edge (a flat face, either side, for `flat`) and the way the cutting part moves; frames under 0.5 m/s left out |
+| `edgeLead` / `leads[]` | worst degrees (over all cuts / per cut) between what should lead and the way the cutting part moves: the edge for a cut, a flat face (either side) for `flat`, the point (the blade's line, guard to point) for `thrust`; frames under 0.5 m/s left out |
 | `windup[]` | per cut: metres the point moved away from where the cut ends, from the end of the cut before; seconds still (under 0.3 m/s) just before it |
 | `cutTip[]` | per cut: seconds of the arc (the run of frames over 1 m/s round the fastest, to the frame) and metres the point travelled |
 | `stop[]` | per cut: seconds from its end to the point under 0.2 m/s, and seconds it then stayed there |
@@ -887,6 +901,18 @@ a flat `+X`, the blade's line `-Z`, all world), and worked out per cut in `readM
 
 `windup`, `cutTip`, `stop` and `edgeLead` are to the frame: at 60 fps an arc of 0.08 s that straddles a frame at each end reads up
 to 0.10 s.
+
+### Finish-line rows as built (changes to the plan's section 9.3)
+
+- **K5, the edge leads (reworded):** 15 degrees or less in every `cuts` window between the edge and the cutting part's travel; in
+  a window marked `flat`, a flat face and the travel; **in a window marked `thrust`, the blade's line (guard to point) and the
+  travel: the point leads.** A point-first thrust measured as a cut reads 90 degrees by geometry (the edge is square to travel
+  along the blade), so the stab's plunge and the skewer's run-through mark their windows `thrust: true`. `thrust` and `flat`
+  never together (`checkScene`).
+- **K9, wrists (katana scenes):** wrist bend **25 degrees or less at a held pose, 50 at the ends of a big cut** (decided
+  2026-12-05 from piece E2's measurement: no two-handed 100 degree cut keeps both wrists under 25 with the current arm solver,
+  best 46; the player's own resting katana hold is 34). Other scenes keep 25 held, 40 on any frame. The cut end of a sleeve is
+  still never on screen.
 
 ### The test page
 

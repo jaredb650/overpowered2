@@ -10,7 +10,7 @@ import grenade from './scenes/grenade';
 import headRip from './scenes/headRip';
 import floorPistol from './scenes/floorPistol';
 import floorKnife from './scenes/floorKnife';
-import stompFile from './scenes/stomp';
+import stomp from './scenes/stomp';
 import katanaStab from './scenes/katanaStab';
 import katanaDraw from './scenes/katanaDraw';
 import katanaBehead from './scenes/katanaBehead';
@@ -19,12 +19,6 @@ import katanaCuts from './scenes/katanaCuts';
 import katanaRise from './scenes/katanaRise';
 import katanaDisarm from './scenes/katanaDisarm';
 import katanaSpin from './scenes/katanaSpin';
-
-/**
- * The stomp stands beside his head where he lies and leaves his body alone: `ground`, which replaced three tests of its id
- * in index.ts. Laid on here because its file is not this piece's to edit; a scene file that sets `ground` itself keeps its own.
- */
-const stomp: ExecScene = { ...stompFile, ground: stompFile.ground ?? { anchor: 'head' } };
 
 export const SCENES: readonly ExecScene[] = [
   pistol, knife, grenade, headRip, floorPistol, floorKnife, stomp,

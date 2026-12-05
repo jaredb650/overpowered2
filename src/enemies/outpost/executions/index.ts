@@ -40,7 +40,7 @@ import type { Outpost } from '../index';
 import { soldierOf, type Soldier } from '../soldier';
 import type { DroppedWeapons } from '../dropped';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
-import { findSpot, floorUnder, kickLane, stepPoint, type Placement } from './place';
+import { StepMemo, carryPath, findSpot, kickLane, legAt, pathHeight, playerBlocked, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { SCENES } from './registry';
 import { reward } from './reward';
@@ -119,6 +119,8 @@ export interface ExecMetrics {
   bladeTurn: number;
   /** Worst degrees between the edge (a flat face, for a `flat` cut) and the way the cutting part moved, in every cut. */
   edgeLead: number;
+  /** Per cut: its own worst lead angle (the edge; the flat for `flat`; the point for `thrust`). */
+  leads: number[];
   /** Per cut: metres the point travelled away from the cut's end before it, and seconds it stood still at the top. */
   windup: { dist: number; still: number }[];
   /** Per cut: seconds the arc took and metres the point travelled. */
@@ -141,7 +143,7 @@ const blankMetrics = (): ExecMetrics => ({
   id: null, body: null, length: 0, killAt: 0, standError: NaN, framingError: NaN, contactErrL: 0, contactErrR: 0, wristL: 0, wristR: 0,
   camNearest: Infinity, beginJump: NaN, handoffJump: NaN, speedAfter: 0, landed: NaN, fovRatio: 1, armEndSeen: false, playerDamage: 0,
   gunRoll: 0, muzzleGap: NaN, victimThroughWall: false, playerThroughWall: false, kills: 0, frames: 0,
-  bladeRoll: NaN, bladeTurn: NaN, edgeLead: NaN, windup: [], cutTip: [], stop: [], gripErrL: NaN, planeErr: null, flick: null,
+  bladeRoll: NaN, bladeTurn: NaN, edgeLead: NaN, leads: [], windup: [], cutTip: [], stop: [], gripErrL: NaN, planeErr: null, flick: null,
   stepErr: 0, lookAfter: 0,
 });
 
@@ -204,8 +206,11 @@ interface Run {
   // The katana's.
   /** The player's yaw at the stand spot: the steps' forward and right. */
   spotYaw: number;
-  /** Floor height under each step key, found at the start. */
-  stepY: number[];
+  /** The carried path's floor (place.ts `carryPath`), found at the start: the heights, and where each leg's start. */
+  pathY: number[];
+  pathLegs: number[];
+  /** The last carried spot where the player's capsule was clear: an abort mid-carry lets the player go there. */
+  readonly lastClear: THREE.Vector3;
   /** The energy blade was fitted when it started. */
   energy: boolean;
   /** The look as it was last put (aim at him, or let go of it): after the kill it holds here. */
@@ -214,6 +219,11 @@ interface Run {
   /** The look let go from (`CamKey.free`): the direction it had while `free` was last 0. */
   freeYaw: number;
   freePitch: number;
+  /** The turn from there to him while `free` is between 0 and 1, followed frame to frame so it never flips side at the
+   *  bearing straight behind (NaN: not in such a blend). */
+  freeDelta: number;
+  /** The point on him the look aims at, world, as it last was while he lived. */
+  readonly aimPoint: THREE.Vector3;
 }
 
 const _h = new THREE.Vector3();
@@ -234,6 +244,7 @@ const _pa = new THREE.Vector3();
 const _pb = new THREE.Vector3();
 const _span: Span = { a: -1, b: -1, u: 0 };
 const _span2: Span = { a: -1, b: -1, u: 0 };
+const _leg = { leg: 0, frac: 0 };
 const _st = new THREE.Vector3();
 /** The one ray result the checks write into. */
 const _ray: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -314,6 +325,9 @@ export class Executions {
   private readonly slicePoint = new THREE.Vector3();
   private readonly sliceNormal = new THREE.Vector3();
   private sliceAt = NaN;
+  /** The steps' room checks for recent spots (place.ts): a draw that does not fit costs its test once, not every frame. */
+  readonly stepMemo = new StepMemo();
+  private memoAt = 0;
   /** After a scene: its last look, and the player seconds left to watch it hold (`lookAfter`). */
   private readonly lookEnd = new THREE.Vector3();
   private lookLeft = 0;
@@ -617,9 +631,9 @@ export class Executions {
     if (sc.ground || state === 'downed') {
       // A man lying where he fell (`ground`: the stomp at his head, the stab at his chest) and every physics ragdoll: the
       // player stands beside the scene's point on him, and he is never slid.
-      return findSpot(ctx.physics, this.groundAnchor(s.e, sc.ground?.anchor ?? 'head', _anchor), ctx.player.position, f.dist, out, false, sc.steps);
+      return findSpot(ctx.physics, this.groundAnchor(s.e, sc.ground?.anchor ?? 'head', _anchor), ctx.player.position, f.dist, out, false, sc.steps, this.stepMemo.test);
     }
-    return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist, out, true, sc.steps);
+    return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist, out, true, sc.steps, this.stepMemo.test);
   }
 
   /** The floor projection of a point on a man lying down (the head's is the stomp's), falling back to his feet. */
@@ -740,6 +754,11 @@ export class Executions {
   update(): void {
     const { ctx, now } = this.w;
     const dt = ctx.time.playerDt;
+    // The steps' room checks are asked afresh every half second (a door opened, a crate blown away).
+    if (now >= this.memoAt) {
+      this.memoAt = now + 0.5;
+      this.stepMemo.epoch++;
+    }
     for (let i = this.tails.length - 1; i >= 0; i--) this.stepTail(this.tails[i]!, dt);
     if (this.lookLeft > 0 && !this.run) {
       // The look after a scene: it must not move on its own (a yaw wrapped wrong would spin it).
@@ -867,16 +886,11 @@ export class Executions {
       lane: this.laneDir.clone(), hasLane: this.hasLane,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
-      spotYaw: at.yaw, stepY: [], energy: this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch, freeYaw: p.yaw, freePitch: p.pitch,
+      spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
+      freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
     };
-    // The floor under each step key, once (the carry follows it over a step).
-    if (scene.steps) {
-      for (const k of scene.steps) {
-        stepPoint(run.spot, run.spotYaw, k.fwd, k.right, _a);
-        const y = floorUnder(ctx.physics, _a.x, run.spot.y, _a.z);
-        run.stepY.push(Number.isFinite(y) ? y : run.spot.y);
-      }
-    }
+    // The carried path's floor, once: the same heights placement tested the capsule at (place.ts `carryPath`).
+    if (scene.steps && scene.steps.length > 0) carryPath(ctx.physics, run.spot, run.spotYaw, scene.steps, run.pathY, run.pathLegs);
     run.api = new Api(this, run);
     this.run = run;
     this.last = run;
@@ -965,28 +979,42 @@ export class Executions {
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
+    // The last carried spot the player's capsule fits (an abort lets the player go there, never inside a wall).
+    if (sc.steps && sc.steps.length > 0 && !playerBlocked(ctx.physics, p.position)) run.lastClear.copy(p.position);
     const eye = p.eye as THREE.Vector3;
     eye.y -= (fr.drop + _cam.z) * k;
     let aimYaw: number, aimPitch: number;
-    if (run.killed) {
-      // He is a body now, and a body falls: the look does not follow it to the floor. It stays where it was at the kill
-      // for LOOK_HOLD, then eases level by the time the player is free. The turn stays as it was.
-      const from = Math.min(sc.killAt + LOOK_HOLD, sc.length - 1e-3);
-      aimYaw = run.lookYaw;
-      aimPitch = run.lookPitch * (1 - smoothstep(from, sc.length, t));
-    } else {
-      victimPoint(run.char, fr.aim, undefined, _b);
-      _b.sub(eye);
+    if (!run.killed) {
+      victimPoint(run.char, fr.aim, undefined, run.aimPoint);
+      _b.subVectors(run.aimPoint, eye);
       run.aimYaw = Math.atan2(-_b.x, -_b.z);
       run.aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
-      // The look let go (`free`): it keeps the direction it had while `free` was last 0 and turns back to him the short way.
-      const f = sampleFree(sc.camera, t, _span);
-      if (f <= 0) {
-        run.freeYaw = run.aimYaw;
-        run.freePitch = run.aimPitch;
-      }
-      aimYaw = run.lookYaw = run.freeYaw + wrapAngle(run.aimYaw - run.freeYaw) * (1 - f);
-      aimPitch = run.lookPitch = run.freePitch + (run.aimPitch - run.freePitch) * (1 - f);
+    } else if (sc.steps && sc.steps.length > 0) {
+      // He is a body now, and a body falls: the look does not follow it to the floor. A player carried after the kill aims
+      // at where he was (from where the player now is); a player who stays put keeps the angles of the kill, as always.
+      _b.subVectors(run.aimPoint, eye);
+      run.aimYaw = Math.atan2(-_b.x, -_b.z);
+      run.aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
+    }
+    // The look let go (`free`), alive or dead: it keeps the direction it had while `free` was last 0. Coming back, the turn
+    // is followed frame to frame from where the blend starts, so it never flips side when he crosses the bearing behind.
+    const f = sampleFree(sc.camera, t, _span);
+    if (f <= 0) {
+      run.freeYaw = run.aimYaw;
+      run.freePitch = run.aimPitch;
+      run.freeDelta = NaN;
+    } else if (f >= 1) run.freeDelta = NaN;
+    else {
+      const raw = wrapAngle(run.aimYaw - run.freeYaw);
+      run.freeDelta = Number.isNaN(run.freeDelta) ? raw : run.freeDelta + wrapAngle(raw - run.freeDelta);
+    }
+    const delta = Number.isNaN(run.freeDelta) ? wrapAngle(run.aimYaw - run.freeYaw) : run.freeDelta;
+    aimYaw = run.lookYaw = run.freeYaw + delta * (1 - f);
+    aimPitch = run.lookPitch = run.freePitch + (run.aimPitch - run.freePitch) * (1 - f);
+    if (run.killed) {
+      // It stays where it was at the kill for LOOK_HOLD, then eases level by the time the player is free.
+      const from = Math.min(sc.killAt + LOOK_HOLD, sc.length - 1e-3);
+      aimPitch *= 1 - smoothstep(from, sc.length, t);
     }
     p.yaw = run.yaw0 + wrapAngle(aimYaw - run.yaw0) * k + _cam.x;
     p.pitch = run.pitch0 + (aimPitch - run.pitch0) * k + _cam.y;
@@ -1033,9 +1061,12 @@ export class Executions {
     out.lerpVectors(run.from, run.spot, smoothstep(0, GLIDE, t));
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
-    sampleSteps(keys, t, _st, run.stepY, run.spot.y, _span2);
+    sampleSteps(keys, t, _st, undefined, run.spot.y, _span2);
     stepPoint(out, run.spotYaw, _st.x, _st.z, out);
-    out.y += _st.y - run.spot.y;
+    // On the heights placement tested the capsule at.
+    legAt(keys, t, _leg, _span2);
+    const y = pathHeight(run.pathY, run.pathLegs, _leg.leg, _leg.frac);
+    if (Number.isFinite(y)) out.y += y - run.spot.y;
     return out;
   }
 
@@ -1281,6 +1312,8 @@ export class Executions {
     // started. The same direction, so nothing on screen moves (the arms' sway reads the turn through `wrapAngle`).
     const p = ctx.player;
     p.yaw = run.yaw0 + wrapAngle(p.yaw - run.yaw0);
+    // Let go mid-carry inside something (an abort on a frame the capsule grazes a corner): back to the last clear spot.
+    if (run.scene.steps && run.scene.steps.length > 0 && p.parked && playerBlocked(ctx.physics, p.position)) p.carry(run.lastClear);
     this.lookEnd.copy(p.forward);
     this.lookLeft = LOOK_AFTER;
     this.metrics.lookAfter = 0;
@@ -1389,7 +1422,8 @@ export class Executions {
     sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     // A hand on the prop's other grip goes there now: the prop's own hand is placed (its keys, then the hook).
     this.gripHands(run, hands as unknown as MaybeHands);
-    hands.solve();
+    // The player's clock for the hand layer's own ageing (piece E2's afterimage ribbon); the stage A layer ignores it.
+    (hands as unknown as { solve(now?: number): void }).solve(this.w.ctx.time.playerElapsed);
     this.measure(run, hands);
   };
 
@@ -1739,6 +1773,7 @@ export class Executions {
           : null;
         const c = cutMetrics(this.hist, this.histN, run.scene.cuts ?? [], slice);
         m.edgeLead = c.edgeLead;
+        m.leads = c.leads;
         m.windup = c.windup;
         m.cutTip = c.cutTip;
         m.stop = c.stop;

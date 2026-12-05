@@ -1273,6 +1273,94 @@ describe('the katana\'s core (katana plan piece E1)', () => {
     expect((k.gore as unknown as { flickLine: unknown }).flickLine).toHaveBeenCalledTimes(1);
   });
 
+  it('re-lock never flips side: his bearing crossing straight behind the held look turns it smoothly (review fix 2)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.5);
+    // From 0.50 to 0.80 (free 1 back to 0) his body is slid across the line straight behind the look the player held through
+    // the dash (the player ends 0.45 m to one side of where he stood), so the shortest way to him swaps sides mid-turn.
+    const root = s.e.char.root;
+    const x0 = root.position.x;
+    let worst = 0;
+    let crossed = 0;
+    let side = 0;
+    let prev = k.player.forward.clone();
+    const r = (k.x as unknown as { run: { aimYaw: number; freeYaw: number } }).run;
+    for (let i = 0; i < 20; i++) {
+      root.position.x = x0 + 0.3 - (1.5 * i) / 19;
+      root.updateMatrixWorld(true);
+      k.frame();
+      // The shortest way to him: which side it is on (it must swap once, near the half turn, for this test to mean anything).
+      const raw = wrapAngle(r.aimYaw - r.freeYaw);
+      if (side !== 0 && Math.sign(raw) !== side && Math.abs(raw) > 2.5) crossed++;
+      side = Math.sign(raw);
+      worst = Math.max(worst, THREE.MathUtils.radToDeg(prev.angleTo(k.player.forward)));
+      prev = k.player.forward.clone();
+    }
+    expect(crossed).toBe(1);
+    // A turn of up to 180 degrees over 0.30 s: no frame more than 25 (the first version snapped about 165 in one frame).
+    expect(worst).toBeLessThan(25);
+    // And it arrives: on him by 0.85.
+    k.run(0.02);
+    const aim = victimPoint(s.e.char, 'sternum', undefined, new THREE.Vector3()).sub(k.player.eye).normalize();
+    expect(THREE.MathUtils.radToDeg(aim.angleTo(k.player.forward))).toBeLessThan(2);
+  });
+
+  it('a free: 0 key after the kill still turns the look back, to where he was (review fix 2)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    // The shipped placeholder: the kill at 0.25, before the dash; the look comes back from 0.50 to 0.80.
+    k.x.scenes = [draw()];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.24);
+    const where = victimPoint(s.e.char, 'sternum', undefined, new THREE.Vector3());
+    k.run(0.27);
+    const held = k.player.forward.clone();
+    k.run(0.32);
+    // Turned well round (he is behind the player now) and onto where he stood when he died, from where the player is.
+    expect(THREE.MathUtils.radToDeg(held.angleTo(k.player.forward))).toBeGreaterThan(120);
+    const to = where.clone().sub(k.player.eye).setY(0).normalize();
+    const fwd = k.player.forward.clone().setY(0).normalize();
+    expect(THREE.MathUtils.radToDeg(to.angleTo(fwd))).toBeLessThan(2);
+  });
+
+  it('an abort mid-carry never leaves the player inside something: back to the last clear carried spot (review fix 1)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [draw({ killAt: 0.88, length: 0.9, drawAt: 0.75 })];
+    expect(k.x.startOn(s, 'katanaDraw')).toBe(true);
+    k.run(0.3);
+    // Something appears across the end of the dash after placement (a door shut, a body of debris): z under 3.2 is solid.
+    const orig = physics.overlapCapsule;
+    try {
+      (physics as { overlapCapsule: (c: THREE.Vector3) => boolean }).overlapCapsule = (c: THREE.Vector3) => c.z < 3.2;
+      k.run(0.14);
+      expect(k.player.position.z).toBeLessThan(3.2);
+      k.ctx.events.emit('execution:abort', { reason: 'cutscene' });
+      expect(k.player.parked).toBe(false);
+      expect(k.player.position.z).toBeGreaterThanOrEqual(3.2);
+      expect(k.events['enemy:killed']).toBe(1);
+    } finally {
+      (physics as { overlapCapsule: unknown }).overlapCapsule = orig;
+    }
+  });
+
+  it('the hand layer is solved with the player\'s clock (piece E2 ages the ribbon by it)', () => {
+    const k = katanaGame();
+    const s = k.man();
+    s.injuries.condition = 'mortal';
+    k.x.scenes = [{ ...placeholder('katanaRise'), placeholder: false }];
+    expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+    k.run(0.1);
+    const calls = (k.hands.solve as unknown as { mock: { calls: unknown[][] } }).mock.calls;
+    expect(calls.at(-1)![0]).toBe(k.ctx.time.playerElapsed);
+  });
+
   it('abort at any time in a moving scene: one kill, the player free and unparked (C11)', () => {
     for (const at of [0.05, 0.25, 0.35, 0.45, 0.8]) {
       const k = katanaGame();

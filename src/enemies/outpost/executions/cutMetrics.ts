@@ -6,8 +6,9 @@
  * A row is HIST_STRIDE numbers, all world space: the time, the point (`tip`), the cutting part (`mono`, 20 cm back from the
  * point), the way the edge faces, a flat face's normal, and the way the blade points (guard to point).
  *
- *   edgeLead  worst degrees, over every cut window, between the edge and the way the cutting part moves (a flat face for a
- *             `flat` cut, either side); frames where it moves under MOVING m/s are left out (no direction to lead)
+ *   edgeLead  worst degrees, over every cut window, between what should lead and the way the cutting part moves: the edge
+ *             for a cut, a flat face (either side) for a `flat` cut, the point (the blade's line, guard to point) for a
+ *             `thrust`; frames where it moves under MOVING m/s are left out (no direction to lead). `leads[]`: per cut
  *   windup    per cut: metres the point moved away from where this cut ends, added up from the end of the cut before (or
  *             the first row) to the cut's start; and seconds it stood still (under STILL m/s) just before the cut
  *   cutTip    per cut: seconds of the arc (the run of frames over FAST m/s round its fastest frame, inside the window give
@@ -32,6 +33,8 @@ export const MOVING = 0.5;
 
 export interface CutNumbers {
   edgeLead: number;
+  /** Per cut: its own worst lead angle (NaN where nothing moved). */
+  leads: number[];
   windup: { dist: number; still: number }[];
   cutTip: { secs: number; metres: number }[];
   stop: { secs: number; still: number }[];
@@ -62,9 +65,10 @@ export function cutMetrics(
   h: Float64Array, n: number, cuts: readonly CutWindow[],
   slice?: { at: number; point: readonly [number, number, number]; normal: readonly [number, number, number] } | null,
 ): CutNumbers {
-  const out: CutNumbers = { edgeLead: NaN, windup: [], cutTip: [], stop: [], planeErr: null };
+  const out: CutNumbers = { edgeLead: NaN, leads: [], windup: [], cutTip: [], stop: [], planeErr: null };
   if (n < 2) {
     for (let c = 0; c < cuts.length; c++) {
+      out.leads.push(NaN);
       out.windup.push({ dist: NaN, still: NaN });
       out.cutTip.push({ secs: NaN, metres: NaN });
       out.stop.push({ secs: NaN, still: NaN });
@@ -74,7 +78,8 @@ export function cutMetrics(
   let worstLead = NaN;
   for (let c = 0; c < cuts.length; c++) {
     const cut = cuts[c]!;
-    // The edge leads: each frame inside the window that moves.
+    // The edge leads (the flat for `flat`, the point for `thrust`): each frame inside the window that moves.
+    let lead = NaN;
     for (let i = 1; i < n; i++) {
       // Every frame whose motion overlaps the window (the last one may straddle its end).
       if (time(h, i) <= cut.from + 1e-6 || time(h, i - 1) >= cut.to - 1e-6) continue;
@@ -85,8 +90,8 @@ export function cutMetrics(
       const vx = (at(h, i, MONO) - at(h, i - 1, MONO)) / dt / v;
       const vy = (at(h, i, MONO + 1) - at(h, i - 1, MONO + 1)) / dt / v;
       const vz = (at(h, i, MONO + 2) - at(h, i - 1, MONO + 2)) / dt / v;
-      // The face that should lead, averaged over the two rows the motion spans.
-      const k = cut.flat ? FLAT : EDGE;
+      // What should lead, averaged over the two rows the motion spans.
+      const k = cut.thrust ? DIR : cut.flat ? FLAT : EDGE;
       let fx = at(h, i, k) + at(h, i - 1, k), fy = at(h, i, k + 1) + at(h, i - 1, k + 1), fz = at(h, i, k + 2) + at(h, i - 1, k + 2);
       const fl = Math.hypot(fx, fy, fz) || 1;
       fx /= fl; fy /= fl; fz /= fl;
@@ -94,7 +99,9 @@ export function cutMetrics(
       if (cut.flat) dot = Math.abs(dot);
       const a = deg(Math.acos(Math.max(-1, Math.min(1, dot))));
       if (!(a <= worstLead)) worstLead = a;
+      if (!(a <= lead)) lead = a;
     }
+    out.leads.push(lead);
     // The wind-up: away from where this cut ends, from the end of the cut before.
     if (cut.noWind) out.windup.push({ dist: NaN, still: NaN });
     else {

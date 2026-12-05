@@ -8,13 +8,17 @@
  * toward open space (his own capsule checked the same way) and the search runs again. Still nothing: not a target, so the
  * prompt never offers what it cannot do.
  *
- * A scene whose player moves (`steps`, the katana's draw) is placed only where every key is free too (`stepsClear`): the
- * player's capsule fits at each, the floor under each is within one step of the spot's, and a waist-high sweep along the
- * path meets no wall. Only statics count, so the man himself never blocks the path.
+ * A scene whose player moves (`steps`, the katana's draw) is placed only where the whole carried path is clear
+ * (`carryPath`): every PATH_STEP along each straight leg, the player's full capsule, standing at the height the carry itself
+ * will use there (the highest floor under the player's footprint, so it rides over a step's edge, not through it), touches
+ * nothing, and that height is never more than one step from the spot's or from the sample before. The core carries the
+ * player on the same heights, so what was tested is what is played. Only statics count, so the man never blocks the path.
+ * Only overlap tests and rays that write into one result: nothing is made, however often it is asked; and `StepMemo` keeps
+ * the answer for a spot until the spot moves or its epoch ends.
  */
 import * as THREE from 'three';
 import { CG, type RayHit } from '../../../core/contracts';
-import { playerAxes, type StepKey } from './scene';
+import { ease, playerAxes, span, type Span, type StepKey } from './scene';
 
 /** The physics queries placing needs. Rays write into one result (`raycastInto`), so a check every frame makes nothing. */
 export interface PlaceWorld {
@@ -35,9 +39,8 @@ export const MAN_HEIGHT = 1.75;
 export const STEP = 0.35;
 /** Angles round him tried for the spot, from the player's own side (radians). */
 export const SPOT_ANGLES: readonly number[] = [0, 35, -35, 70, -70, 110, -110].map(d => (d * Math.PI) / 180);
-/** The waist-high sweep along a scene's steps: a ball this wide, this high off the floor. */
-export const SWEEP_RADIUS = 0.25;
-export const SWEEP_HEIGHT = 0.9;
+/** Metres between the samples of a carried path. */
+export const PATH_STEP = 0.1;
 /** Extended angles when the victim cannot be slid (a physics ragdoll lying near a wall). */
 const SPOT_ANGLES_FIXED: readonly number[] = [0, 35, -35, 70, -70, 110, -110, 145, -145, 180].map(d => (d * Math.PI) / 180);
 /** How far he may be slid toward open space, and the tries along the way. */
@@ -108,8 +111,9 @@ export function findSpot(
   out: Placement,
   allowSlide = true,
   steps?: readonly StepKey[],
+  stepTest: StepTest = clearPath,
 ): boolean {
-  if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED, steps)) {
+  if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED, steps, stepTest)) {
     out.victim.copy(victim);
     return true;
   }
@@ -126,7 +130,7 @@ export function findSpot(
       _from.set(victim.x, victim.y + 0.9, victim.z);
       _to.set(_try.x, _try.y + 0.9, _try.z);
       if (!clear(world, _from, _to)) continue;
-      if (trySpots(world, _try, player, dist, out, SPOT_ANGLES, steps)) {
+      if (trySpots(world, _try, player, dist, out, SPOT_ANGLES, steps, stepTest)) {
         out.victim.copy(_try);
         return true;
       }
@@ -142,7 +146,8 @@ function trySpots(
   dist: number,
   out: Placement,
   angles: readonly number[],
-  steps?: readonly StepKey[],
+  steps: readonly StepKey[] | undefined,
+  stepTest: StepTest,
 ): boolean {
   const base = Math.atan2(player.x - victim.x, player.z - victim.z);
   for (const off of angles) {
@@ -158,7 +163,7 @@ function trySpots(
     _to.set(x, y + 0.9, z);
     if (!clear(world, _from, _to)) continue;
     const yaw = Math.atan2(-(victim.x - x), -(victim.z - z));
-    if (steps && steps.length > 0 && !stepsClear(world, out.spot, yaw, steps)) continue;
+    if (steps && steps.length > 0 && !stepTest(world, out.spot, yaw, steps)) continue;
     out.yaw = yaw;
     return true;
   }
@@ -167,9 +172,13 @@ function trySpots(
 
 const _sf = new THREE.Vector3();
 const _sr = new THREE.Vector3();
-const _key = new THREE.Vector3();
-const _prev = new THREE.Vector3();
-const _move = new THREE.Vector3();
+const _pa = new THREE.Vector3();
+const _pb = new THREE.Vector3();
+const _feet = new THREE.Vector3();
+
+/** How a placement asks whether a spot's steps are clear (the default tests afresh; the core passes its memo). */
+export type StepTest = (world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[]) => boolean;
+const clearPath: StepTest = (world, spot, yaw, steps) => carryPath(world, spot, yaw, steps, null, null);
 
 /** Where step key `k` puts the player's feet (before its floor is found), from the spot and the yaw at the spot. */
 export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: number, out: THREE.Vector3): THREE.Vector3 {
@@ -177,27 +186,133 @@ export function stepPoint(spot: THREE.Vector3, yaw: number, fwd: number, right: 
   return out.copy(spot).addScaledVector(_sf, fwd).addScaledVector(_sr, right);
 }
 
+/** The player's capsule standing with its feet at `feet` touches the world (the check every placement uses). */
+export const playerBlocked = (world: PlaceWorld, feet: THREE.Vector3): boolean => blocked(world, feet, PLAYER_RADIUS, PLAYER_HEIGHT);
+
+/** Samples on a leg of `len` metres (both ends included: this + 1). */
+const legSamples = (len: number): number => Math.max(1, Math.ceil(len / PATH_STEP - 1e-9));
+
+/** The footprint the carry stands on: four points this far round the middle (inside the capsule's own radius). */
+const FOOT = PLAYER_RADIUS * 0.9;
+
+/** The carry's floor at `x, z`: the highest floor under the middle and four points FOOT out; NaN with none in the middle. */
+function carryFloor(world: PlaceWorld, x: number, fromY: number, z: number): number {
+  const mid = floorAt(world, x, fromY, z);
+  if (!Number.isFinite(mid)) return NaN;
+  let h = mid;
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const y = floorAt(world, x + Math.cos(a) * FOOT, fromY, z + Math.sin(a) * FOOT);
+    if (Number.isFinite(y) && y > h) h = y;
+  }
+  return h;
+}
+
 /**
- * Every step key free for a player standing at `spot` facing `yaw`: the capsule fits at each key, its floor within STEP of
- * the spot's, and a waist-high sweep from the spot through every key in order meets nothing (statics only).
+ * The carried path of a scene's steps from `spot` facing `yaw`: legs spot -> key 0 -> key 1 ..., each sampled every PATH_STEP.
+ * At each sample the carry's floor (`carryFloor`) must be found, within STEP of the spot's and of the sample before, and the
+ * player's full capsule standing on it must touch nothing. With `heights` and `legs` it also writes the profile the core
+ * carries the player on (`legs[i]`: the index of leg i's first sample in `heights`). False at the first sample that fails.
  */
-export function stepsClear(world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[]): boolean {
-  _prev.copy(spot);
-  for (const k of steps) {
-    stepPoint(spot, yaw, k.fwd, k.right, _key);
-    const y = floorAt(world, _key.x, spot.y, _key.z);
-    if (!Number.isFinite(y) || Math.abs(y - spot.y) > STEP) return false;
-    _key.y = y;
-    if (blocked(world, _key, PLAYER_RADIUS, PLAYER_HEIGHT)) return false;
-    _move.subVectors(_key, _prev);
-    if (_move.lengthSq() > 1e-6) {
-      _c.set(_prev.x, _prev.y + SWEEP_HEIGHT, _prev.z);
-      _move.y = 0;
-      if (world.sweepCapsule(_c, SWEEP_RADIUS, 0, _move, MASK) !== null) return false;
+export function carryPath(
+  world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[], heights: number[] | null, legs: number[] | null,
+): boolean {
+  if (heights) heights.length = 0;
+  if (legs) legs.length = 0;
+  let prevY = spot.y;
+  _pa.copy(spot);
+  for (let i = 0; i < steps.length; i++) {
+    const k = steps[i]!;
+    stepPoint(spot, yaw, k.fwd, k.right, _pb);
+    const n = legSamples(Math.hypot(_pb.x - _pa.x, _pb.z - _pa.z));
+    if (legs) legs.push(heights ? heights.length : 0);
+    for (let j = 0; j <= n; j++) {
+      const u = j / n;
+      _feet.lerpVectors(_pa, _pb, u);
+      const y = carryFloor(world, _feet.x, spot.y + STEP, _feet.z);
+      if (!Number.isFinite(y) || Math.abs(y - spot.y) > STEP || Math.abs(y - prevY) > STEP) return false;
+      _feet.y = y;
+      if (blocked(world, _feet, PLAYER_RADIUS, PLAYER_HEIGHT)) return false;
+      prevY = y;
+      if (heights) heights.push(y);
     }
-    _prev.copy(_key);
+    _pa.copy(_pb);
   }
   return true;
+}
+
+/** Kept for callers of the first version: the whole carried path is clear. */
+export const stepsClear = (world: PlaceWorld, spot: THREE.Vector3, yaw: number, steps: readonly StepKey[]): boolean =>
+  carryPath(world, spot, yaw, steps, null, null);
+
+/** Which leg of a carried path the player is on at `t`, and how far along it (0..1), as `sampleSteps` moves them. */
+export function legAt(steps: readonly StepKey[], t: number, out: { leg: number; frac: number }, s: Span = _legSpan): void {
+  const f = steps[0]!;
+  if (t <= f.t) {
+    out.leg = 0;
+    out.frac = f.t > 0 ? ease(f.ease, t / f.t) : 1;
+    return;
+  }
+  span(steps, t, s);
+  if (s.a === s.b) {
+    // Past the last key: the end of the last leg.
+    out.leg = steps.length - 1;
+    out.frac = 1;
+    return;
+  }
+  out.leg = s.b;
+  out.frac = s.u;
+}
+const _legSpan: Span = { a: -1, b: -1, u: 0 };
+
+/** The carry's floor at a leg and a share of it, from a profile `carryPath` wrote. NaN with no profile. */
+export function pathHeight(heights: readonly number[], legs: readonly number[], leg: number, frac: number): number {
+  if (heights.length === 0 || leg >= legs.length) return NaN;
+  const first = legs[leg]!;
+  const last = leg + 1 < legs.length ? legs[leg + 1]! - 1 : heights.length - 1;
+  const n = last - first;
+  if (n <= 0) return heights[first]!;
+  const x = Math.max(0, Math.min(1, frac)) * n;
+  const j = Math.min(n - 1, Math.floor(x));
+  return heights[first + j]! + (heights[first + j + 1]! - heights[first + j]!) * (x - j);
+}
+
+/**
+ * The answers of `carryPath` for recent spots, so a focused man whose draw does not fit costs its test once, not every frame:
+ * an answer holds while the spot (to 1 cm), the yaw (to 0.01 rad) and the steps are the same and the epoch has not moved on.
+ * The core moves the epoch on every half second, so a door opened or a crate blown away is seen again soon. Nothing is made.
+ */
+export class StepMemo {
+  epoch = 0;
+  private readonly n = 8;
+  private readonly keys = new Float64Array(8 * 5);
+  private readonly steps: (readonly StepKey[] | null)[] = new Array(8).fill(null);
+  private readonly ok = new Uint8Array(8);
+  private next = 0;
+  /** Asks afresh how many times (tests). */
+  misses = 0;
+
+  readonly test: StepTest = (world, spot, yaw, steps) => {
+    const x = Math.round(spot.x * 100), y = Math.round(spot.y * 100), z = Math.round(spot.z * 100), w = Math.round(yaw * 100);
+    for (let i = 0; i < this.n; i++) {
+      const o = i * 5;
+      if (this.steps[i] === steps && this.keys[o] === this.epoch && this.keys[o + 1] === x && this.keys[o + 2] === y
+        && this.keys[o + 3] === z && this.keys[o + 4] === w) return this.ok[i] === 1;
+    }
+    this.misses++;
+    const ok = carryPath(world, spot, yaw, steps, null, null);
+    const i = this.next;
+    this.next = (this.next + 1) % this.n;
+    const o = i * 5;
+    this.keys[o] = this.epoch;
+    this.keys[o + 1] = x;
+    this.keys[o + 2] = y;
+    this.keys[o + 3] = z;
+    this.keys[o + 4] = w;
+    this.steps[i] = steps;
+    this.ok[i] = ok ? 1 : 0;
+    return ok;
+  };
 }
 
 const _lane = new THREE.Vector3();
