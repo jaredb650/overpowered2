@@ -146,14 +146,15 @@ describe('the floorKnife scene: its numbers', () => {
     const atKill = floorKnife.cues.filter(c => Math.abs(c.t - KILL) < 1e-9);
     const atRip = floorKnife.cues.filter(c => Math.abs(c.t - PULL_CLEAR) < 1e-9);
     const has = (list: readonly Cue[], f: (c: Cue) => boolean): boolean => list.some(f);
-    expect(has(atKill, c => 'sound' in c && c.sound === 'knife_flesh')).toBe(true);
+    expect(has(atKill, c => 'sound' in c && c.sound === 'exec_knife_stab')).toBe(true);
     expect(has(atKill, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
     expect(has(atKill, c => 'blood' in c && c.blood === 'head')).toBe(true);
     expect(has(atKill, c => 'mark' in c && c.type === 'slash')).toBe(true);
     expect(has(atKill, c => 'shake' in c && c.shake === 0.38)).toBe(true);
     expect(has(floorKnife.cues, c => Math.abs(c.t - APEX) < 1e-9 && 'sound' in c && c.sound === 'knife_swing')).toBe(true);
+    expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_TUG) < 1e-9 && 'sound' in c && c.sound === 'exec_knife_twist')).toBe(true);
     expect(has(floorKnife.cues, c => Math.abs(c.t - PULL_TUG) < 1e-9 && 'sound' in c && c.sound === 'bone_crack')).toBe(true);
-    expect(has(atRip, c => 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
+    expect(has(atRip, c => 'sound' in c && c.sound === 'exec_knife_rip')).toBe(true);
     expect(has(atRip, c => 'blood' in c && c.blood === 'head' && (c.amount ?? 0) >= 2.0)).toBe(true);
     expect(has(atRip, c => 'kick' in c && c.kick[0] > 0.04)).toBe(true);
     expect(has(atRip, c => 'shake' in c && c.shake >= 0.25)).toBe(true);
@@ -585,12 +586,14 @@ describe('the floorKnife scene on the real Outpost (E1, E3, E5)', () => {
       expect(g.x.metrics.kills).toBe(1);
       // Sound cues within a frame of their keyed times.
       const at = (what: string): number => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
-      expect(Math.abs(at('knife_flesh') - kills[0]!.t)).toBeLessThan(1e-6);
+      expect(Math.abs(at('exec_knife_stab') - kills[0]!.t)).toBeLessThan(1e-6);
       expect(Math.abs(at('bone_crack') - kills[0]!.t)).toBeLessThan(1e-6);
       expect(at('knife_swing')).toBeGreaterThanOrEqual(APEX - 1e-6);
       expect(at('knife_swing')).toBeLessThan(APEX + 1 / 60 + 1e-6);
-      expect(at('flesh_slosh')).toBeGreaterThanOrEqual(PULL_CLEAR - 1e-6);
-      expect(at('flesh_slosh')).toBeLessThan(PULL_CLEAR + 1 / 60 + 1e-6);
+      expect(at('exec_knife_twist')).toBeGreaterThanOrEqual(PULL_TUG - 1e-6);
+      expect(at('exec_knife_twist')).toBeLessThan(PULL_TUG + 1 / 60 + 1e-6);
+      expect(at('exec_knife_rip')).toBeGreaterThanOrEqual(PULL_CLEAR - 1e-6);
+      expect(at('exec_knife_rip')).toBeLessThan(PULL_CLEAR + 1 / 60 + 1e-6);
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
       expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
