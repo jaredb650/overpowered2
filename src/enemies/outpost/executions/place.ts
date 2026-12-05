@@ -30,6 +30,8 @@ export const MAN_HEIGHT = 1.75;
 export const STEP = 0.35;
 /** Angles round him tried for the spot, from the player's own side (radians). */
 export const SPOT_ANGLES: readonly number[] = [0, 35, -35, 70, -70, 110, -110].map(d => (d * Math.PI) / 180);
+/** Extended angles when the victim cannot be slid (a physics ragdoll lying near a wall). */
+const SPOT_ANGLES_FIXED: readonly number[] = [0, 35, -35, 70, -70, 110, -110, 145, -145, 180].map(d => (d * Math.PI) / 180);
 /** How far he may be slid toward open space, and the tries along the way. */
 export const SLIDE = 0.4;
 const SLIDE_DIRS = 8;
@@ -83,14 +85,23 @@ const _to = new THREE.Vector3();
 const _try = new THREE.Vector3();
 
 /**
- * Finds the spot `dist` metres from `victim` (feet) for a player standing at `player` (feet), written into `out`. False if
- * there is none, even with him slid. `out.victim` is where he ends up.
+ * Finds the spot `dist` metres from `victim` (feet or head floor projection) for a player standing at `player` (feet),
+ * written into `out`. False if there is none (or none without sliding him when `allowSlide` is false). `out.victim` is
+ * where he ends up.
  */
-export function findSpot(world: PlaceWorld, victim: THREE.Vector3, player: THREE.Vector3, dist: number, out: Placement): boolean {
-  if (trySpots(world, victim, player, dist, out)) {
+export function findSpot(
+  world: PlaceWorld,
+  victim: THREE.Vector3,
+  player: THREE.Vector3,
+  dist: number,
+  out: Placement,
+  allowSlide = true,
+): boolean {
+  if (trySpots(world, victim, player, dist, out, allowSlide ? SPOT_ANGLES : SPOT_ANGLES_FIXED)) {
     out.victim.copy(victim);
     return true;
   }
+  if (!allowSlide) return false;
   // Slide him toward open space, his own capsule checked, and look again.
   for (const step of SLIDE_STEPS) {
     for (let i = 0; i < SLIDE_DIRS; i++) {
@@ -103,7 +114,7 @@ export function findSpot(world: PlaceWorld, victim: THREE.Vector3, player: THREE
       _from.set(victim.x, victim.y + 0.9, victim.z);
       _to.set(_try.x, _try.y + 0.9, _try.z);
       if (!clear(world, _from, _to)) continue;
-      if (trySpots(world, _try, player, dist, out)) {
+      if (trySpots(world, _try, player, dist, out, SPOT_ANGLES)) {
         out.victim.copy(_try);
         return true;
       }
@@ -112,9 +123,16 @@ export function findSpot(world: PlaceWorld, victim: THREE.Vector3, player: THREE
   return false;
 }
 
-function trySpots(world: PlaceWorld, victim: THREE.Vector3, player: THREE.Vector3, dist: number, out: Placement): boolean {
+function trySpots(
+  world: PlaceWorld,
+  victim: THREE.Vector3,
+  player: THREE.Vector3,
+  dist: number,
+  out: Placement,
+  angles: readonly number[],
+): boolean {
   const base = Math.atan2(player.x - victim.x, player.z - victim.z);
-  for (const off of SPOT_ANGLES) {
+  for (const off of angles) {
     const a = base + off;
     const x = victim.x + Math.sin(a) * dist;
     const z = victim.z + Math.cos(a) * dist;

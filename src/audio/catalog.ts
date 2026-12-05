@@ -11,7 +11,7 @@ import { weapons } from './synth/recipes/weapons';
 import { bodies, impacts } from './synth/recipes/impacts';
 import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
-import { callIns, perks, pickups, powerups, progress, ui } from './synth/recipes/rewards';
+import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
@@ -1104,7 +1104,7 @@ const distances: SoundDef[] = [
 
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
-  ...pickups, ...progress, ...ui, ...world, ...vehicles, ...stealth,
+  ...pickups, ...progress, ...ui, ...proving, ...world, ...vehicles, ...stealth,
 ];
 
 function synth(recipe: Recipe): SoundDef {
@@ -1154,7 +1154,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

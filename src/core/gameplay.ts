@@ -276,8 +276,8 @@ export interface LoadoutOptions {
 export interface MeleeHold {
   /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
   offer(): boolean;
-  /** The hold completed: take over. */
-  begin(): void;
+  /** The hold completed: take over. Returns false if no scene could start (caller falls through to normal melee). */
+  begin(): boolean | void;
   /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
   press?(): void;
   /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
@@ -499,6 +499,8 @@ export interface ViewmodelRig extends GameSystem {
   reload(seconds: number, meta?: ReloadMeta): void;
   /** Cancels any active reload animation immediately (or smoothly over `fadeSeconds` on a shotgun interrupt). */
   cancelReload?(fadeSeconds?: number): void;
+  /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
+  cancelGrenade?(): void;
   swing(move: SwordMove, seconds: number): void;
   /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
   kick?(move: KickMove, seconds: number): void;

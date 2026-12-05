@@ -13,6 +13,9 @@ export function createProvingTerminals(ctx: Ctx): ProvingTerminals {
   const terminals = new ProvingTerminals(ctx);
   // Start recording hits as soon as the Sandbox terminals are ready.
   rangeFor(ctx);
-  if (typeof window !== 'undefined') (window as unknown as { __proving: ProvingTerminals }).__proving = terminals;
+  if (typeof window !== 'undefined') {
+    (window as unknown as { __proving: ProvingTerminals }).__proving = terminals;
+    window.__parkour = terminals.sandbox.parkour;
+  }
   return terminals;
 }

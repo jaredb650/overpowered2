@@ -754,8 +754,8 @@ export class Outpost {
     }
     this.peakHostile = Math.max(this.hostile, this.peakHostile - dt / 12);
     this.suppression.update(dt);
-    this.captives.update(dt);
     this.executions.update();
+    this.captives.update(dt);
     this.routesLeft = ROUTES_PER_FRAME;
 
     for (let i = 0; i < this.soldiers.length; i++) {

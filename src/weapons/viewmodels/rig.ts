@@ -607,6 +607,11 @@ export class Rig implements ViewmodelRig {
     this.aimW = clamp(weight);
   }
 
+  cancelGrenade(): void {
+    this.offhand.cancelGrenade();
+    this.lastGrenades = this.ctx.weapons.grenades;
+  }
+
   muzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
     const isLeft = left && this.akimboW > 0.01;
     const def = isLeft ? this.defLeft : this.def;
@@ -1491,6 +1496,9 @@ export class Rig implements ViewmodelRig {
     const { weapons, progression, input } = this.ctx;
     const g = weapons.grenades;
     if (this.lastGrenades >= 0 && g < this.lastGrenades) this.offhand.cook();
+    else if (this.offhand.cooking && this.lastGrenades >= 0 && g > this.lastGrenades && !weapons.grenadeCooking) {
+      this.offhand.cancelGrenade();
+    }
     this.lastGrenades = g;
     if (this.offhand.cooking && !input.isDown('grenade')) this.offhand.release();
     const t = progression.targeting;

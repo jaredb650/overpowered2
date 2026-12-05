@@ -1,29 +1,39 @@
 /**
- * What is said in an execution (spec 6.3; stage D owns this file from here on and replaces the insides). Called by a scene's
- * `say` cues and by the core at the kill.
+ * What is said in an execution (spec 6.3, stage D). Called by a scene's `say` cues and by the core at the kill.
  *
- * Stage A ships today's voiced lines: the victim says one existing line, forced, on the cue (`beg` kneeling or cowering,
- * `dying` mortally wounded, `panic` panicked; floored men beg), and the kill cuts him off mid-word (`cut`). The witness line
- * is stage D's: until then the existing chatter reacts to the kill on its own (`enemy:executed`, `kit.ts deathFlags`).
+ *   victimLine   the victim's cut-off last words (`execVictim`), forced over anything else he was saying, picked by his
+ *                state (kneeling/surrendered/cower/floor, dying/mortal, panicked)
+ *   witnessLine  one witness within 14 m reacts 0.4 to 1.2 s after a non-surrendered kill (`execWitness`), at most once
+ *                every 20 s, replacing `manDown` / `deathSeen`; surrendered men keep the existing `prisonerSeen` conversation
+ *   cut          the kill stops whatever the victim was saying within one frame (`comms:cut`)
  */
 import type { Outpost } from '../index';
+import { EXEC_VICTIM } from '../chatter/rules';
 import type { Soldier } from '../soldier';
 import type { ExecId, ExecState } from './scene';
 
-const VICTIM_KIND = { surrendered: 'beg', cower: 'beg', floor: 'beg', mortal: 'dying', panic: 'panic' } as const;
+const VICTIM_FLAG: Readonly<Record<ExecState, 'execKneel' | 'execDying' | 'execPanic'>> = {
+  surrendered: 'execKneel',
+  cower: 'execKneel',
+  floor: 'execKneel',
+  downed: 'execKneel',
+  mortal: 'execDying',
+  hurt: 'execDying',
+  panic: 'execPanic',
+};
 
 /** The victim's last words, said now over anything else he had going. */
 export function victimLine(o: Outpost, s: Soldier, state: ExecState): void {
   o.comms.silence(s.e);
-  o.comms.say(VICTIM_KIND[state], s, null, { force: true });
+  o.comms.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
 }
 
-/** One man who saw it says something. Stage D's: nothing yet. */
-export function witnessLine(_o: Outpost, _victim: Soldier, _id: ExecId): void {
-  // Stage D (docs/proposals/executions-build.md 8.4) fills this in.
+/** One man who saw a non-surrendered execution reacts 0.4 to 1.2 s after the kill. */
+export function witnessLine(o: Outpost, victim: Soldier, id: ExecId): boolean {
+  return o.comms.talk?.witness.execution(victim, id) ?? false;
 }
 
-/** The kill: whatever he was saying stops mid-word. */
+/** The kill: whatever he was saying stops within one frame. */
 export function cut(o: Outpost, s: Soldier): void {
   o.comms.silence(s.e);
 }

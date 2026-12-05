@@ -1085,6 +1085,11 @@ export class Bayonet {
         }
         continue;
       }
+      if (c.physics?.raycastInto) {
+        this.vA.set(head.x, head.y + 0.15, head.z);
+        this.vB.set(0, -1, 0);
+        if (!c.physics.raycastInto(this.vA, this.vB, 1.45, CG.World, this.ray)) continue;
+      }
       const relY = head.y - p.position.y;
       if (relY > STOMP.maxHeadHeight || relY < STOMP.minHeadHeight) continue;
       const hdx = head.x - p.position.x;

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../../characters/archetypes';
-import { HumanoidBone as HB } from '../../../../characters/rig';
+import { HumanoidBone as HB, type GoreRegion } from '../../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts/select';
 import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
@@ -21,8 +21,9 @@ import { EnemyManager } from '../../../EnemyManager';
 import type { Outpost } from '../../index';
 import type { Executions } from '../index';
 import { isSound } from '../index';
+import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
-import { checkScene, victimPoint, type Cue, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
+import { checkScene, victimPoint, type Cue, type ExecId, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
 import pistol, { BARREL_IN_WRIST, CONTACT, ELEV, GAP, GRAB, GRIP, JAW, KILL, LET_GO, MUZZLE, MUZZLE_IN_WRIST, YANK, gunKey, held, kick } from './pistol';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -522,9 +523,9 @@ function game() {
     }
     return s;
   };
-  const start = (s: ReturnType<typeof man>) => {
+  const start = (s: ReturnType<typeof man>, kind?: ExecId) => {
     started = ctx.time.playerElapsed;
-    return x.startOn(s);
+    return x.startOn(s, kind);
   };
   return { ctx, o, x, player, hands, props, log, frame, run, man, start, now: () => ctx.time.playerElapsed - started };
 }
@@ -552,7 +553,7 @@ describe('the pistol scene on the real Outpost', () => {
       g.ctx.events.on('player:damaged', e => { hurt += e.amount; });
       const scale = g.ctx.time.scale;
       const health = s.e.health;
-      expect(g.start(s)).toBe(true);
+      expect(g.start(s, 'pistol')).toBe(true);
       expect(g.x.metrics.id).toBe('pistol');
       // The Ultramag goes into the right hand on the first frame.
       g.frame();
@@ -596,7 +597,7 @@ describe('the pistol scene on the real Outpost', () => {
     const g = game();
     const s = g.man(false);
     g.run(0.3);
-    expect(g.start(s)).toBe(true);
+    expect(g.start(s, 'pistol')).toBe(true);
     let killed = false;
     let end = NaN;
     g.ctx.events.on('enemy:killed', () => { killed = true; });
@@ -624,11 +625,28 @@ describe('the pistol scene on the real Outpost', () => {
     expect(g.player.yaw).toBeCloseTo(yaw, 6);
   });
 
-  it('is the scene picked for a man with his head on, and not offered for one without (placeholders weigh nothing beside it)', () => {
+  it('is offered and accepted for a man with his head on, and not offered for one without (only non-placeholder scenes are picked)', () => {
+    const facts: PickFacts = { body: 'stand', state: 'mortal', headWhole: true, armR: true, armL: true, lane: true, weapon: 'smg', type: 'trooper' };
+    expect(allowedScenes(SCENES, facts).some(sc => sc.id === 'pistol')).toBe(true);
+    expect(allowedScenes(SCENES, { ...facts, headWhole: false }).some(sc => sc.id === 'pistol')).toBe(false);
+
     const g = game();
     const s = g.man(false);
     g.run(0.3);
     expect(g.start(s)).toBe(true);
-    expect(g.x.metrics.id).toBe('pistol');
+    expect(SCENES.find(sc => sc.id === g.x.metrics.id)?.placeholder).toBeFalsy();
+
+    const g2 = game();
+    const s2 = g2.man(false);
+    g2.run(0.3);
+    expect(g2.start(s2, 'pistol')).toBe(true);
+    expect(g2.x.metrics.id).toBe('pistol');
+
+    const g3 = game();
+    const s3 = g3.man(false);
+    (s3.e.char.severed as Set<GoreRegion>).add('head');
+    g3.run(0.3);
+    expect(g3.start(s3, 'pistol')).toBe(false);
+    expect(g3.start(s3)).toBe(false);
   });
 });

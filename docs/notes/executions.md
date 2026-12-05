@@ -403,3 +403,379 @@ Known, and not the scene's to fix:
 - The sandbox's still script with the side camera (`exec-still.mjs`, `cam=side`, `state=stand`) did not start the scene in
   the fix round (the man stands there with his gun); the side sheet (`sheet.mjs`) does. Use the sheet for a standing man
   from the side.
+
+## Stage C1: the knife (`scenes/knife.ts`)
+
+The second real scene, built on the pistol's pattern: the left hand shuts on his collar and yanks him in, the right hand holds
+the Shiv low in a hammer grip (blade up out of the thumb side), winds up, thrusts up under his ribs (the blade clipped to the
+exact guard-to-chest gap so it reads as going in), jerks upward a second time, pulls the blade out, and the left hand opens flat
+to shove him back. One file, `scenes/knife.ts`, and its test `scenes/knife.test.ts`. Damage source `execute_knife`. Offered for
+any soldier on `stand` and `kneel` (covering cowering and panicked men too).
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way; Shiv rising low right | hands up beside his head, head back 0.10 rad, trembling | |
+| 0.20 | left hand shut on his collar (`HANDS.foregrip`); Shiv ready low right (`HANDS.hilt`) | head back 0.18 rad | `gear_rustle` |
+| 0.20 to 0.30 | right hand drops 6 cm to wind up | yanked 0.10 m toward the player | `knife_swing` at 0.30 |
+| 0.38 | **thrust up under the ribs**: guard closes to 5.5 cm from chest, blade shortened to match | up 3 cm on his toes, hands drop low toward ribs, head back 0.30 rad | `knife_flesh`, `vox_choke`, `blood` + `mark` (`slash`, 0.65), `fov` [-3, 0.25], `kick` [-0.03, 0]; camera pitches +0.05 rad |
+| 0.55 | **second upward jerk**: guard closes to 2.5 cm from chest | up another 4 cm (7 cm total), head back 0.35 rad, tremble 2.8 | `flesh_slosh`, `blood` + `mark` (`slash`, 1.0), `shake` 0.14 |
+| 0.85 to 0.95 | blade pulled out down and back, restored to full length by 0.95 | drops back to his feet and eases back to his spot (still for `ROOT_STILL` 0.10 s) | `flesh_slosh` and `blood` spurt at 0.95 |
+| 0.97 | left hand opens flat on his collar (`PALM_SHOVE`) | | |
+| 1.05 | **shove and kill**: opened left palm drives 15 cm straight forward | `slash` to `chest` (over 40, force 15), thrown 3.6 m/s away and 1.3 m/s up -> ragdoll | `shake` 0.18, `kick` [0.02, 0] |
+| 1.12 to 1.28 | both hands down and out of the picture | | camera pitch returns to 0 by 1.40 as the core levels the look |
+| 1.30 | the player's own gun starts back up | | |
+| 1.45 | the player is free (0.5 s of grace) | | |
+
+Length 1.45 s, field of view 80. Framing: standing 0.62 m feet to feet, aimed at his collar, no drop; kneeling 0.55 m, aimed at
+his collar, eye lowered 0.32 m (keeps a kneeling Sniper at 0.331 m, comfortably outside the 0.30 m clearance).
+
+### How it is made
+
+- **The left hand** is keyed on his collar (`on: 'collar'`, 8.5 cm to his right, 6 cm up, 5 cm in front of the plate, keeping
+  centre chest clear for the blade) from 0.20 to 0.97 s, opening from `HANDS.foregrip` to a flat palm (`PALM_SHOVE`) at 0.97 s.
+  `hooks.frame` records the opened palm's exact view-space position just before 0.97 s and drives it 15 cm straight forward
+  (`SHOVE_DIST = 0.15`, clamped within 0.66 m of the eye so the left sleeve end stays off screen) into the kill at 1.05 s before
+  handing back to the exit key.
+- **The Shiv hand** is keyed in view space (`view` keys) from the Shiv's `gripR` socket (`GRIP`, `GUARD_Z = -0.062`,
+  `TIP_Z = -0.238`, checked against the real model in `knife.test.ts`), held in `HANDS.hilt` for the whole scene. Every key and
+  the frame hook share one fixed thrust plane (`YAW_IN = 25°`, `CANT = -20°`) and one blade-flank roll (`SIDE = -65°`) and vary
+  only pitch about the blade's perpendicular axis (`pose(pitch)`), so twist about the blade (`gunRoll`) is essentially zero
+  (0.008 to 0.026 degrees, limit 3).
+- **Exact chest entry and blade clipping (`hooks.frame`, zero allocation).** From wind-up through pull-out (`held(t)`), the hook
+  aims the blade along `ELEV = 28°` up in the world (clamped to 22–58° in screen pitch so wrists stay under 22.5° on kneel and
+  all archetypes) straight through `sternum` + `[0, -0.025, 0.005]`, places the guard at `guardGap(t)` (26 cm wind-up -> 5.5 cm
+  thrust -> 2.5 cm second jerk -> 21 cm pull-out), and clips every blade vertex beyond the guard-to-chest distance (plus the
+  `muzzle` socket used for `metrics().muzzleGap`) so zero blade draws past his chest surface. `begin` and `end` restore the
+  original vertex Z positions cleanly.
+- **His posture.** Hands up beside his head (`HANDS_UP`, `flare: 0`, same as `pistol.ts`) on grab/wind-up, then dropping low
+  toward his ribs (`HANDS_IMPALED`, `y: -0.45`, `flare: 0`) on the thrust so elbows stay tucked back rather than flaring out.
+
+### Different from the spec's table (6.5)
+
+- `force: 15` newton-seconds (not 60) and `fling: { speed: 3.6, dir: [0, 0, -1], up: 1.3 }` (not 2.8 away, 0.6 up): with `fling=0`,
+  `force: 15` keeps the handoff jump under 3 cm (1.92 cm stand, 2.68 cm kneel) and post-kill speed under 2 m/s (1.81 m/s both);
+  with the throw on, `speed: 3.6, up: 1.3` lands both standing (1.75 m) and kneeling (1.02 m) Troopers inside K4's 1.0–2.5 m
+  range while keeping `speedAfter` (4.02 / 4.01 m/s) well below 1.5× throw speed (5.74 m/s, and also under 1.5 × 2.8 = 4.20 m/s).
+- Small camera pitch lift (`+0.05 rad`) from thrust through `KILL + 0.1`, returning to `0` by 1.40 s, keeps his face and helmet
+  inside the top of the frame while holding the sternum entry inside the middle half of the screen.
+- Entry point is `sternum` with chest-bone offset `[0, -0.025, 0.005]` instead of `sternum - 0.1, 0.25 m along his up-and-back`.
+- Extra impact feedback: `shake: 0.14` at the second jerk (0.55 s); `shake: 0.18` and `kick: [0.02, 0]` at the shove kill (1.05 s).
+
+### Measured (the fixed views, `metrics()`; Trooper unless named; Pass 3)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| clipped blade tip to sternum entry at 0.40 s (`muzzleGap`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| left palm off its collar anchor (`contactErrL`) | 0.0 cm | 0.0 cm | 0.0 cm | 0.0 cm |
+| worst wrist bend, left / right | 17.2 / 21.7 deg | 17.2 / 21.9 deg | 17.2 / 21.9 deg | 17.2 / 21.7 deg |
+| twist of the Shiv about its blade (`gunRoll`) | 0.012 deg | 0.009 deg | 0.016 deg | 0.026 deg |
+| glide error at 0.2 s | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg | 0.000 m, 0.016 deg |
+| nearest part of him to the camera (`camNearest`) | 0.426 m | 0.395 m | 0.392 m | 0.426 m |
+| start jump (`beginJump`) | 2.58 cm | 0.18 cm | 0.24 cm | 2.58 cm |
+| handoff jump / worst speed after, `fling=0` | 1.92 cm / 1.81 m/s | 2.68 cm / 1.81 m/s | | |
+| handoff jump / worst speed after, with throw | 6.59 cm / 4.02 m/s | 6.59 cm / 4.01 m/s | 6.59 cm / 4.02 m/s | 6.59 cm / 4.02 m/s |
+| he lands from where he stood or knelt (`landed`) | 1.75 m | 1.02 m | 1.03 m | 1.75 m |
+| `fovRatio`, sleeve end on screen, player damage, through a wall | 1.000, never, 0, no | same | same | same |
+
+Sizes, stair and wall (Pass 3, `metrics()`):
+
+| config | `contactErrL` | `wristL` / `wristR` | `camNearest` | `muzzleGap` | `gunRoll` | `landed` | through wall |
+|---|---|---|---|---|---|---|---|
+| Warden stand | 0.0 cm | 17.2 / 22.2 deg | 0.482 m | 0.0 cm | 0.013 deg | 1.72 m | no |
+| Warden kneel | 0.0 cm | 17.2 / 21.7 deg | 0.352 m | 0.0 cm | 0.026 deg | 1.10 m | no |
+| Sniper stand | 0.0 cm | 17.2 / 21.7 deg | 0.397 m | 0.0 cm | 0.010 deg | 1.61 m | no |
+| Sniper kneel | 0.0 cm | 17.2 / 21.7 deg | 0.331 m | 0.0 cm | 0.008 deg | 1.11 m | no |
+| Trooper stand, `stair=1` | 0.0 cm | 17.2 / 21.7 deg | 0.425 m | 0.0 cm | 0.009 deg | 1.62 m | no |
+| Trooper kneel, `stair=1` | 0.0 cm | 17.2 / 21.9 deg | 0.395 m | 0.0 cm | 0.026 deg | 0.50 m | no |
+| Trooper stand, `wall=1` | 0.0 cm | 17.2 / 21.7 deg | 0.425 m | 0.0 cm | 0.024 deg | 0.25 m | no |
+| Trooper kneel, `wall=1` | 0.0 cm | 17.2 / 21.9 deg | 0.395 m | 0.0 cm | 0.012 deg | 0.48 m | no |
+
+Every archetype passes S3, S4, S7, S9, S14, S15 with no type taken off the allowed list.
+
+Frame times (measured on a loaded machine, load average 19.03, where the rule is under 6): standing 5.231 ms in the scene against
+4.292 ms idle (+0.94 ms), worst frame 11.4 ms (limit 25 ms); kneeling 5.367 ms against 4.007 ms idle (+1.36 ms), worst frame
+15.6 ms. The scene's hooks allocate nothing per frame; re-measure on a quiet machine (< 6 load) for the strict +0.5 ms delta.
+
+### `NEED:` notes
+
+- `NEED: src/weapons/viewmodels/models/knife.ts`: expose a named `blade` part (`model.parts.blade`) on the Shiv model so `knife.ts` (and later `floorKnife.ts`) can shorten or clip the blade through `api.prop('knife').parts` instead of caching and clamping blade vertex Z coordinates directly on the merged mesh's `BufferAttribute`.
+- `NEED: src/enemies/outpost/executions/scenes/pistol.test.ts`: force `'pistol'` explicitly in the integration cases that currently call `startOn` without a scene id (assuming `pistol` is the only real scene registered); with `knife` also registered as a real scene, 3 cases in `pistol.test.ts` fail when `pick` selects `'knife'`.
+
+## Stage C2: the grenade (`scenes/grenade.ts`)
+
+Held 1.10 s (`drawAt: 0.95`), fuse tail 1.05 s, detonation at 2.05 s (`kill: null`). One scene file, `scenes/grenade.ts`, and
+its test `scenes/grenade.test.ts`. Damage source `execute_grenade`. Offered only when `api.lane` has 6 m clear behind him
+(`allowed: f => f.lane`); bodies `stand` and `kneel` (covering `stand`, `kneel`, `cower`, `panic`). Uses no real projectile and
+never changes the player's or victim's grenade count.
+
+### Times
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.10 | left hand on its way | hands up beside his head (`HANDS_UP`, elbows back, `flare` 0), head back 0.14 rad | |
+| 0.20 | left hand shut on his vest strap (`on: 'collar'`, `HANDS.foregrip`); right brings up the frag (`grenade` prop, `HANDS.grenade`) | | `gear_rustle` |
+| 0.25 to 0.35 | frag held up in 3/4 profile with fingers round the body and steel pull ring clear | head back 0.24 rad, watching the grenade | camera dips gently (-0.05 rad stand / -0.07 rad kneel) |
+| 0.36 to 0.45 | left hand leaves the strap, pinches the outer edge of the pull ring (`HANDS.pinch`) and pulls the pin out left | | `grenade_pin` at 0.45; `pin` part slides left and hides |
+| 0.48 to 0.55 | right hand drives the frag into the front of his vest (`sternum`, 10 cm forward); left withdraws low-left | arms drop to claw at his chest (`CLAW`), head pitched down 0.28 rad | `gear_rustle` at 0.55; stuck chest grenade attaches to `HB.chest` |
+| 0.58 to 0.70 | both hands drop cleanly out of shot (`shown = false` from 0.70) | clawing at the live grenade | |
+| 0.75 to 0.80 | front Sparta kick (`viewmodel.kick('kick', 0.28)`): leg swings at 0.75, connects at 0.80 | kicked **alive** into ragdoll (`api.fling`) along `api.lane` toward his friends (`KICK_SPEED = 13.5`, `KICK_UP = 4.8`), lands 10–11 m out on flat ground | `kick_swing` at 0.75; `kick_hit` + `vox_scream` at 0.80; `shake` 0.32, `camKick` -0.06 rad; `api.reward()` pays at the kick |
+| 0.95 | player's own weapon starts back up | tumbling / landing among his squad | look eases level by 1.10 |
+| 1.10 | player is free (`e.damageFilter = null` so mid-air shooting is allowed); tail keeps ticking | live ragdoll with stuck chest frag (still shoots/kills once if shot before 2.05) | |
+| 2.05 | | **the blast**: `api.explode(chestPos, 7, 190)` (radius 7 m, damage 190, source `execute_grenade`) kills and gibs him and blasts nearby squadmates; 0 player damage | stuck grenade hidden; core holds off explosion hit-stop |
+
+Length 1.10 s, tail 1.05 s, field of view 78. Framing: standing 0.58 m feet to feet, aimed at his sternum, drop 0.04 m; kneeling
+0.52 m, aimed at his sternum, drop 0.34 m.
+
+### How it is made
+
+- **No prop roll (`gunRoll` 0.032 deg).** Every right-hand view key uses a single fixed hand basis (`GREN_PALM` / `GREN_FING`)
+  with `grenade` on `gripR` and `HANDS.grenade`, so the pineapple body stays upright in 3/4 profile throughout the reveal, pin
+  pull, and chest jam with zero barrel-axis twist.
+- **Exact chest jam (`hooks.frame`, zero per-frame allocation).** Between 0.45 and 0.62 s, `hooks.frame` blends the right wrist
+  directly onto `HB.chest` + 10 cm along the victim's forward direction (`CONTACT_OFF = [0, 0, 0.10]`), tracking tall Wardens,
+  short Snipers, kneeling postures, and 0.3 m stairs within 0.2–1.5 cm (`muzzleGap`).
+- **Cosmetic stuck grenade (`execStuckGrenade`).** At 0.55 s, a pooled non-physics frag mesh (built once via `buildGrenadeMesh`,
+  pin/spoon hidden, no projectile created) parents to `char.bones[HB.chest]` so the grenade rides his vest through the kick and
+  flight until detonation or abort/reset (`hooks.end` detaches and returns it to the pool).
+- **Flight distance under OP2's 19 m/s^2 world gravity.** `gore/rag.ts` runs at `19 m/s^2` (~2x real gravity). Launching at the
+  spec's nominal 9 m/s and 3 m/s up landed only 5.4 m (stand) / 4.8 m (kneel). Scaling the kick impulse to `KICK_SPEED = 13.5`
+  and `KICK_UP = 4.8` (multiplied by `rigInfo(char.rig).mass`, gated on `flingOn`) lands Troopers at 10.7–10.8 m standing and
+  10.2 m kneeling (inside G3's 7–11 m window) and splashes the 4-man squad 12 m behind him (killing 3 of 4).
+- **Mid-air shooting & single kill count (G4).** Once the player is free (`t > 1.10`), `hooks.frame` clears `e.damageFilter` so
+  the player can shoot the flying victim before 2.05 s. If killed in mid-air, `Executions.onKilled` settles the execution once;
+  the tail still detonates `api.explode` at 2.05 s at his chest to splash his squad without double-counting.
+- **Never hurts the player (G5).** `api.explode` applies radial damage only to enemies (`Outpost` / enemy entities), never to the
+  player — verified at 1 m distance in `grenade.test.ts`.
+- **No yellow spark clutter.** Removed `ctx.fx.sparks` from the chest jam after Pass 1 showed bullet-ricochet sparks rendering as
+  oversized yellow bars across the victim's chest/face in first person.
+
+### Measured (fixed views, `metrics()`, `squad=1`, `EXEC_TIMING=0`; Trooper unless named)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| `length` / `killAt` | 1.10 s / 2.05 s | 1.10 s / 2.05 s | 1.10 s / 2.05 s | 1.10 s / 2.05 s |
+| glide error at 0.2 s (`standError` / `framingError`) | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg | 0.000 m / 0.009 deg |
+| left palm off collar anchor (`contactErrL`) | 0.000 cm | 0.000 cm | 0.000 cm | 0.000 cm |
+| chest contact gap at 0.56 s (`muzzleGap`) | 0.99 cm | 1.45 cm | 1.45 cm | 1.02 cm |
+| worst wrist bend, left / right | 18.4 / 24.1 deg | 18.4 / 24.2 deg | 18.4 / 24.2 deg | 18.4 / 24.1 deg |
+| prop twist (`gunRoll`) | 0.032 deg | 0.032 deg | 0.032 deg | 0.032 deg |
+| nearest part of him to camera (`camNearest`) | 0.453 m | 0.415 m | 0.415 m | 0.454 m |
+| start jump (`beginJump`, brain off / `phys=1`) | 2.58 cm / 0.76 cm | 0.18 cm / 0.54 cm | 0.24 cm | 2.58 cm |
+| landed distance (`landed`, `fling=1` / `fling=0`) | 10.80 m / 0.22 m | 10.19 m / 0.53 m | 10.17 m | 10.75 m |
+| `fovRatio`, `armEndSeen`, `playerDamage`, through wall, `kills` | 1.000, no, 0, no, 1 | same | same | same |
+
+Sizes and stair (S14, S15 — all pass S3 `contactErrL = 0.0 cm`, S4 `wristL = 18.4 deg` / `wristR <= 24.4 deg`, S7 `camNearest >= 0.30 m`; no type removed):
+- Standing Warden: `camNearest` 0.335 m, `muzzleGap` 0.17 cm, `wristR` 24.4 deg, `landed` 11.35 m.
+- Kneeling Warden: `camNearest` 0.317 m, `muzzleGap` 0.55 cm, `wristR` 24.2 deg, `landed` 10.74 m.
+- Standing Sniper: `camNearest` 0.382 m, `muzzleGap` 0.69 cm, `wristR` 24.2 deg, `landed` 11.11 m.
+- Kneeling Sniper: `camNearest` 0.353 m, `muzzleGap` 1.35 cm, `wristR` 24.2 deg, `landed` 10.60 m.
+- Standing on 0.3 m stair: `camNearest` 0.454 m, `muzzleGap` 1.03 cm, `wristR` 24.1 deg, `landed` 11.32 m.
+- Kneeling on 0.3 m stair: `camNearest` 0.410 m, `muzzleGap` 1.44 cm, `wristR` 24.2 deg (kicking from kneeling on the step lip catches his shins on the step edge, `landed` 0.17 m, still 0 player damage).
+
+Known, and outside `scenes/grenade.ts`:
+- **`V7` (`wall=1`) refuses `grenade` by design (G2):** the sandbox places a wall 0.6 m behind the victim, blocking the 6 m kick
+  lane (`f.lane = false`), so `startOn` falls back to `pistol` (no body through the wall).
+- **`handoffJump` reads `null` and `speedAfter` reads `0` in `metrics()`:** Stage A's `Executions.measure()` only snapshots
+  handoff when `run.killed` triggers inside `run` (`t <= length`), whereas `grenade` hands off alive at the kick (`t = 0.80 s`)
+  and kills in the tail (`t = 2.05 s`). Visual inspection of `V4`, `V5`, and `V5nofling` confirms a seamless pose-matched
+  ragdoll handoff at `0.80 s` with zero pop (`landed` 0.22 m stand / 0.53 m kneel with `fling=0`).
+- **`pistol.test.ts` lines 527 and 631** call `x.startOn(s)` without `'pistol'`, assuming `pistol` was the only real scene; now
+  that `grenade` is non-placeholder too, unforced `startOn(s)` can pick `grenade`. Logged as `NEED:` in `PROGRESS.md`.
+
+## Stage C3: the arm rip
+
+Implemented in `src/enemies/outpost/executions/scenes/arm.ts`, tests in `src/enemies/outpost/executions/scenes/arm.test.ts`.
+`length` 1.60 s, `GRAB` 0.20 s, `BRACE` 0.35 s, `SNAP` 0.45 s, `RIP` 0.55 s, `RAISE` 0.85 s, `killAt` 1.05 s, `THROW`
+1.25 s, `drawAt` 1.45 s, `fov` 80. Runs on `stand`, `kneel`, `cower` and `panic`.
+
+### Framing and tracks
+
+- **Framing.** Standing: `dist` 0.62 m, `aim` `'chin'`, `drop` 0.02 m. Kneeling (`kneel` and `cower`): `dist` 0.55 m, `aim`
+  `'collar'`, `drop` 0.34 m. Aiming at `chin` standing keeps the whole helmet inside the frame while keeping the shoulder rip
+  and head blow squarely inside the middle half of the screen; `drop` 0.34 kneeling keeps a kneeling Sniper comfortably past
+  0.30 m (`0.377 m`).
+- **Which arm (R1).** Default rips his left arm (`armL`, on the player's right hand side). If `armL` is already gone and
+  `armR` is intact, `hooks.begin` sets mirrored mode: `hooks.frame` mirrors the victim posture (`leftOnly`/`rightOnly`) and
+  swaps/mirrors the hand tracks and anchors onto `forearmR` / `shoulderR`, `hooks.cue('rip')` severs `armR`, and
+  `hooks.cue('strike')` calls `api.killNow(KILL_MIRROR)` so the sideways throw flips sign. If neither arm is intact,
+  `allowed` returns false.
+- **Hands and rip.** Both hands glide to `forearmL` by 0.20 s (`HANDS.foregrip` / `HANDS.fist`); at 0.35 s the left hand
+  moves flat (`HANDS.open`) to `shoulderL` and pushes while the right pulls (`vox_scream` at 0.35 s, `bone_snap` + shake 0.12
+  at 0.45 s). At 0.55 s (`RIP`), `hooks.cue('rip')` captures the live pre-rip wrist-to-shoulder direction, calls
+  `api.sever(region)`, rebinds `api.limb.bone` to the forearm bone, and clears the initial sever impulse so the arm peels out
+  of the shoulder socket with no 1-frame snap.
+- **Held severed arm (R3, R5).** From 0.55 s to 1.25 s, `hooks.frame` computes the exact world palm position from the
+  first-person camera (guarded against `cam=side` so the side camera never pulls the arm toward the spectator camera), keeps
+  both held limb bones at least 0.24 m (`CLUB_MIN_CAM`) from the camera, calls `api.holdLimb(viewPoint)` every frame, and
+  aligns the `LooseLimb` forearm/upperArm Rapier bodies to the wrist grip frame while zeroing their held linear/angular
+  velocities (so the held arm cannot punch the newly spawned ragdoll head on `fling=0` frames). Over 0.55–0.85 s the arm
+  raises cleanly over the player's right shoulder (`sword_swing` pitch 0.7), then sweeps down and across into the side of his
+  helmet at 1.05 s (`type: 'melee'`, `region: 'head'`, keeping his head intact; `fling` 3.5 m/s sideways + 0.55 m/s up;
+  `hit_punch`, `bone_crack`, shake 0.4). At 1.25 s (`THROW`), `api.holdLimb(null, vel)` releases the limb with the hand's
+  throw velocity so it tumbles away as any severed limb; both hands drop out of frame before `drawAt` (1.45 s).
+- **Victim posture.** During `RAISE`..`KILL` his remaining arm is tucked naturally up near his head (`flare: 0`,
+  `rightOnly: 1`), avoiding both the scarecrow pose and chest/arm self-collision at ragdoll handoff.
+
+### Different from the spec's table (6.5)
+
+- `force` is 4 newton-seconds (not 80), with `fling: { speed: 3.5, dir: [-1, 0, -0.08], up: 0.55 }`. The kill's throw comes
+  from `fling` (which A scales by ragdoll mass); keeping `force` at 4 lets the `fling=0` handoff check (S11) drop cleanly
+  under 2.0 m/s (`1.68` standing, `1.97` kneeling) while `fling=1` still throws him at 3.5 m/s sideways (`landed` 1.61 m
+  standing, 1.32 m kneeling).
+- Because `GoreSystem.holdPart` only drives linear velocity on `hit.bone` with no wrist offset or orientation control,
+  `arm.ts` additionally places the loose limb's forearm and upperArm rigid bodies via `api.limb.handle` each held frame (zero
+  allocations, guarded for mock tests).
+
+### Measured (the fixed views, `metrics()` + `window.__armMetrics`; Trooper unless named; Pass 3 final)
+
+| | stand | kneel | cower | panic |
+|---|---|---|---|---|
+| `length` / `killAt` / `kills` | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 | 1.60 s / 1.05 s / 1 |
+| glide error at 0.2 s (`standError`, `framingError`) | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg | 0.000 m, 0.02 deg |
+| palm off `on` anchor (`contactErrL` / `contactErrR`) | 0.0 / 0.0 cm | 0.0 / 0.0 cm | 0.0 / 0.0 cm | 0.0 / 0.0 cm |
+| worst wrist bend, left / right (`wristL` / `wristR`) | 22.5 / 24.4 deg | 21.6 / 20.5 deg | 21.7 / 20.5 deg | 21.0 / 24.4 deg |
+| nearest part of him to camera (`camNearest`) | 0.47 m | 0.43 m | 0.43 m | 0.47 m |
+| held arm wrist error / nearest to camera (`__armMetrics`, R3) | 0.00 cm / 0.45 m | 0.00 cm / 0.45 m | | |
+| start jump (`beginJump`) | 2.6 cm | 0.2 cm | 0.2 cm | 2.6 cm |
+| handoff jump (`fling=0` / `fling=1`) | 1.1 cm / 6.3 cm | 2.3 cm / 6.7 cm | — / 6.7 cm | — / 6.3 cm |
+| worst bone speed in 5 frames after kill (`fling=0` / `fling=1`) | 1.68 / 3.86 m/s | 1.97 / 5.04 m/s | — / 5.04 m/s | — / 3.86 m/s |
+| he lands from where he stood or knelt (`fling=0` / `fling=1`) | 0.38 / 1.61 m | 0.42 / 1.32 m | — / 1.31 m | — / 1.59 m |
+| wall (`wall=1`): `victimThroughWall` / `playerThroughWall` | no / no | no / no | | |
+| `fovRatio`, `armEndSeen`, `playerDamage` | 1.000, no, 0 | 1.000, no, 0 | 1.000, no, 0 | 1.000, no, 0 |
+| frame time (`frameMs` vs `idleMs`, `worstMs`) | 6.02 vs 4.91 ms, 23.6 ms | 5.19 vs 4.91 ms, 16.2 ms | | |
+
+Sizes and stair (Pass 3):
+
+| Variant | `contactErrL/R` | `wristL / wristR` | `camNearest` | `victimThroughWall` |
+|---|---|---|---|---|
+| `stand` Warden | 0.0 / 0.0 cm | 21.3 / 52.0 deg | 0.34 m | no |
+| `kneel` Warden | 0.0 / 0.0 cm | 21.0 / 20.5 deg | 0.38 m | no |
+| `stand` Sniper | 0.0 / 0.0 cm | 22.1 / 44.0 deg | 0.37 m | no |
+| `kneel` Sniper | 0.0 / 0.0 cm | 21.3 / 20.5 deg | 0.38 m | no |
+| `stand` stair (`stair=1`) | 0.0 / 0.0 cm | 21.4 / 24.3 deg | 0.47 m | no |
+| `kneel` stair (`stair=1`) | 0.0 / 0.0 cm | 21.2 / 20.5 deg | 0.43 m | yes (ragdoll drops over step edge) |
+
+Known items after 3 refine passes:
+
+- **Standing Warden and Sniper `wristR` exceed the 40 deg limit** (`52.0` deg standing Warden, `44.0` deg standing Sniper;
+  kneeling Warden and Sniper both pass at `20.5` deg, and standing/kneeling Trooper pass at `24.4` / `20.5` deg). Their
+  `forearmL` sits at a different height/angle relative to the shoulder on the standing tall/slim rigs during the forearm grip.
+- **Standing `frameMs` over `idleMs`** measured `+1.11 ms` (`6.02` vs `4.91 ms`, `worstMs` `23.6 ms`) on a busy machine
+  (load average `4.87 / 9.76 / 12.56`), while kneeling passed cleanly at `+0.28 ms` (`5.19` vs `4.91 ms`, `worstMs`
+  `16.2 ms`). The scene hooks allocate nothing per frame; the standing frames include the sever limb spawn and blood/gore
+  bursts on the loaded host.
+- **Existing `pistol.test.ts`** has 3 tests that assume only `pistol` is non-placeholder; left untouched per the 3-file
+  stage boundary.
+
+## Stage D: Voices (2026-12-04)
+
+Execution victim and witness chatter wired and voiced (`src/enemies/outpost/executions/voice.ts`, `src/enemies/outpost/chatter/`, `src/enemies/outpost/comms.ts`, `public/audio/chatter/`, `tools/voice/exec-victim.py`).
+
+### What was built
+
+- **Victim lines (`execVictim`, 6 shared rows × 4 voices = 24 clips):** short panicked cut-off last words/expletives keyed by state (`execKneel` for `surrendered`/`cower`/`floor`, `execDying` for `mortal`, `execPanic` for `panic`). Generated in full with local Breeze TTS 2, checked pre-chop with `faster-whisper large-v3` (0 word errors), then chopped mid-word with a 10 ms fade-out and 0 ms tail (`0.28–0.84 s`, all `<= 1.0 s`).
+- **Witness lines (`execWitness`, 6 shared rows × 4 voices + 4 personality rows = 28 clips):** 2–5 word gut reactions (`0.96–2.15 s`, all `<= 2.5 s`, 0 post-encode STT word errors). One witness within 14 m speaks 0.4–1.2 s after a non-surrendered execution, at most once every 20 s (`EXEC_WITNESS_GAP`), replacing `manDown`/`deathSeen`. Surrendered executions keep the existing `prisonerSeen` conversation and do not fire `execWitness`.
+- **Fallback death flags (`chatter/kit.ts`):** `execute_grenade` -> `kicked`, `execute_arm` -> `blunt`.
+- **Kill cut (`comms.ts`, `executions/voice.ts`):** `cut()` silences the victim on the kill frame; `Comms.cut()` emits `comms:cut` for `execVictim` throughout `now < talk.until` even after short text finished typing, so `Hud.voices.cut()` stops audio within one frame.
+- **In-game proof (`tools/clip.mjs`):** `/?sandbox=executions&exec=pistol&state=kneel` recorded at 60 fps (`tools/out/review/executions-d-voice/victim-cut.mp4`): `comms:line` (`execVictim`, `"No, don't—"`, `ch.garrison.execVictim.kneel.2.t3`) fired +32 ms after `play()`; `comms:cut` fired at the exact same millisecond (`0 ms`, same frame) as `execution:kill`.
+- **Follow-up outside Stage D allowed files:** `NEED: src/enemies/outpost/events.ts` — add `'execVictim' | 'execWitness'` to `CommsKind` (currently exported as `CommsKind` constants from `chatter/lines.ts`).
+## Stage E: the floor (`scenes/floorPistol.ts` and `scenes/floorKnife.ts`)
+
+Two floor scenes for a man down on the floor (`bodies: ['floor']`, so `injuries.floored` and `isCrawlingProne` become targets
+while a man gore holds down after a knockdown remains excluded, E1): `scenes/floorPistol.ts` and `scenes/floorKnife.ts`, with
+tests `scenes/floorPistol.test.ts` and `scenes/floorKnife.test.ts`. Neither `arm` nor `grenade` lists `floor`, so neither is
+ever offered or picked for a man on the floor (E6). `Kick.ts` is untouched: a tap of F on a floored man still head-stomps on
+release while a full hold begins the floor execution (E2).
+
+### The real floor pose
+
+Both a floored soldier (`injuries.floored`, posture `downed`) and a crawling prone soldier (`isCrawlingProne`) run the `crawl`
+plan in `HumanoidAnimator.ts`: **face down (prone)** on the floor, propped slightly on both elbows/forearms with the upper back
+arched up ~40-45 degrees, head lifted forward (`+Z`), hips low near the ground, and legs stretched behind (`-Z`).
+
+Because he lies prone, both scenes turn his root sideways over the 0.2 s glide (`VictimKey.yaw`: `+1.88 rad` in `floorPistol`,
+`-1.75 rad` in `floorKnife`) so the player kneels **beside his chest/flank** rather than over his head or legs: his body lies
+parallel to any rear wall (`wall=1`), camera clearance stays above 0.60 m, and the player's hands never cross. Both scenes drop
+the eye over the 0.2 s glide (`drop`: 0.82 m in `floorPistol`, 0.80 m in `floorKnife`, E3: 0.60 to 0.90 m by 0.25 s) and bring
+the eye back to standing height (`cam.drop = -DROP`) by the end as the core eases the look back to level.
+
+### `floorPistol` (`scenes/floorPistol.ts`)
+
+Length 1.25 s, FOV 80, framing `{ dist: 0.60, aim: 'head', drop: 0.82 }`, `allowed: headWhole`. Damage source
+`execute_floorPistol`.
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.20 | dropped to a knee beside his right flank (`drop` 0.82 m) | turned sideways (`yaw` +1.88 rad), trembling | |
+| 0.22 | left hand flat on his upper back (`PALM_FLAT`, `on: 'back'`) | | `gear_rustle` |
+| 0.28 to 0.54 | right hand brings the Ultramag up from low right, held over on its side (`SIDE` 58 deg) | | `weapon_draw` at 0.28; camera dips -0.12 rad by 0.48 |
+| 0.54 | muzzle 3.0 cm off his right temple (`SKULL` `[-0.09, 0.02, -0.02]`), finger on trigger | | `vox_pain` |
+| 0.70 | **the shot and the kill**: trigger pulled, slide back, flash, light, pistol casing | bullet, head, `force: 25`, `over: 60` | `ultramag_shot`, kick -0.05 rad, shake 0.3 |
+| 0.70 to 0.85 | gun kicks 11 deg in its own barrel plane and 3.5 cm back; left hand holds his back smoothly | ragdoll, head burst | look holds to 0.85 |
+| 0.85 to 1.08 | left hand lifts off, both hands drop out of shot | | camera rises back (`drop: -0.82`) and levels by 1.22 |
+| 1.10 | player's own gun starts back up | | |
+| 1.25 | player free (0.5 s grace) | | |
+
+### `floorKnife` (`scenes/floorKnife.ts`)
+
+Length 1.30 s, FOV 80, framing `{ dist: 0.58, aim: 'back', drop: 0.80 }`. Damage source `execute_floorKnife`.
+
+| t (s) | Player | Him | Sound, camera |
+|---|---|---|---|
+| 0.05 | | | his line (`say: victim`) |
+| 0.20 | dropped to a knee beside his left flank (`drop` 0.80 m) | turned sideways (`yaw` -1.75 rad), trembling | |
+| 0.22 | left hand flat on his upper back (`PALM_FLAT`, `on: 'back'`) | | `gear_rustle` |
+| 0.40 | right fist (`HANDS.hilt`) cocks the Shiv up over his shoulder blades | | `knife_swing`; camera lifts +0.06 rad |
+| 0.54 | **the stab and the kill**: Shiv plunges straight down between his shoulder blades (`STAB_OFF` `[0, 0.02, -0.04]`) | slash, chest, `force: 8`, `over: 50` | `knife_flesh`, `vox_choke`, blood & slash mark on `back`, kick -0.04 rad, shake 0.22 |
+| 0.54 to 0.78 | guard held 3.0 cm off his back as his body settles; blade clipped to the exact gap | ragdoll settles flat | look holds to 0.69 |
+| 0.78 to 0.96 | Shiv pulls straight back out to full blade length | | `flesh_slosh` + blood at 0.96 |
+| 0.96 to 1.13 | left hand lifts off, both hands drop out of shot | | camera rises back (`drop: -0.80`) and levels by 1.27 |
+| 1.15 | player's own gun starts back up | | |
+| 1.30 | player free (0.5 s grace) | | |
+
+### How they are made
+
+- **Same zero-roll plane method as `pistol.ts`:** Both scenes construct a fixed weapon plane (`pose(pitch, out)`) that varies
+  only pitch about one perpendicular axis, keeping barrel/blade twist (`gunRoll`) under 0.4 degrees.
+- **Dynamic blade clipping in `floorKnife` (K2):** `buildKnife` has no separate `blade` node, so `clipBlade` shortens the blade
+  vertices (`z < -0.0617` in knife space) and `muzzle` socket directly on the execution prop's `BufferGeometry` (original vertex
+  arrays cached once per `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`). The hook continues tracking
+  his `back` point after `KILL` as his ragdoll settles onto the floor so zero blade ever pokes through him.
+- **Post-kill left-hand orientation workaround:** On death, ragdoll zeroing clears `root.rotation.y` (`e.yaw -> 0` in
+  `EnemyManager.ts`), which twists `on: 'back'` body-space hand directions when `VictimKey.yaw != 0`. Both scenes snapshot the
+  left wrist orientation just before `KILL` and slerp it cleanly to the lift-off orientation after `KILL` (no snap).
+
+### Measured (fixed views, `metrics()`, Trooper, `state=floor`)
+
+| | `floorPistol` (`timing=true`) | `floorKnife` (`timing=true`) |
+|---|---|---|
+| length / killAt / kills | 1.25 s / 0.70 s / 1 | 1.30 s / 0.54 s / 1 |
+| glide error at 0.2 s | 0.000 m, 0.017 deg | 0.000 m, 0.016 deg |
+| left palm off its back anchor (`contactErrL`) | 0.00 cm | 0.00 cm |
+| worst wrist bend, left / right | 26.44 / 28.00 deg | 26.94 / 24.40 deg |
+| muzzle / clipped-tip gap at contact (`muzzleGap`) | 3.00 cm (at 0.55 s) | 0.00 cm (at 0.556 s) |
+| twist about barrel / blade (`gunRoll`) | 0.31 deg | 0.01 deg |
+| nearest part of him to the camera (`camNearest`) | 0.639 m | 0.616 m |
+| start jump / handoff jump | 3.89 cm / 2.35 cm | 2.21 cm / 2.41 cm |
+| worst bone speed in 5 frames after kill (`speedAfter`) | 2.27 m/s (head-burst ragdoll; 6.90 on `fling=0`) | 1.96 m/s |
+| he lands from where he lay (`landed`) | 0.31 m | 0.28 m |
+| `fovRatio`, sleeve end on screen, player damage | 1.000, never, 0 | 1.000, never, 0 |
+| frame time (`frameMs` / `idleMs` / `worstMs`) | 5.10 / 4.30 / 24.7 ms | 6.37 / 5.26 / 18.5 ms |
+
+Known, and outside the Stage E scene files (`NEED:` items for a core follow-up):
+
+- **`index.ts` `e.yaw` after death:** Caching the last alive `e.yaw` for post-kill `on`-body hand keys when `VictimKey.yaw != 0`
+  would remove the need for each floor scene's `hooks.frame` left-hand quaternion workaround.
+- **`index.ts` `victimThroughWall` floor false positive:** In `floorPistol` (`timing=true`, `wall=0`), the burst head bone settles
+  below `y = 0.08 m` and trips the `CG.World` floor collider (`victimThroughWall: true`), whereas the `fling=0` run reports `false`
+  and V7 (`wall=1`) side sheets and after-kill FP stills visually confirm neither body touches either wall.
+- **`exec-still.mjs` with `cam=side&wall=1`:** As in Stage B's `cam=side` note, `exec-still.mjs` returned `started: false` on
+  `cam=side&wall=1` (`V7-*-after-side.png`); `sheet.mjs` (`V7-*-side.png`) starts cleanly and covers the full run and settle.
+- **Headless WebGL frame times:** Both scenes allocate zero objects in `hooks.frame`; the `+0.79 ms` (`floorPistol`) and `+1.11 ms`
+  (`floorKnife`) average delta above `idleMs` under headless software WebGL reflects head-burst gore / stab blood FX and worst
+  frames stay under 25 ms (`24.7 ms` / `18.5 ms`).

@@ -339,6 +339,8 @@ interface RubbleMound {
   mesh: THREE.Mesh;
   geom: THREE.BufferGeometry;
   collider: RAPIER.Collider | null;
+  /** The cluster whose collapse left it (`removeCluster` takes it with the cluster). */
+  clusterId: string;
 }
 
 interface PendingHazard {
@@ -680,7 +682,13 @@ class StructuralNodeImpl implements StructuralNode {
     this._geom = geom;
     this._materialFn = materialFn;
     this._geomRegistry = geomRegistry;
-    if (geom) geomRegistry.push(geom);
+    if (geom) this.register(geom);
+  }
+
+  /** Into the manager's registry, marked with the cluster it belongs to so `removeCluster` can free it alone. */
+  private register(geom: THREE.BufferGeometry): void {
+    geom.userData.clusterId = this.clusterId;
+    this._geomRegistry.push(geom);
   }
 
   materialize(): THREE.Mesh {
@@ -689,7 +697,7 @@ class StructuralNodeImpl implements StructuralNode {
     if (!geom) {
       geom = buildSubdividedBoxGeometry(this.half, this.spec.color);
       this._geom = geom;
-      this._geomRegistry.push(geom);
+      this.register(geom);
     }
     const mesh = new THREE.Mesh(geom, this._materialFn(this.mat));
     mesh.position.copy(this.basePos);
@@ -1118,6 +1126,69 @@ export class DestructionManager implements DestructionManagerLike {
     this.clusters.push(cluster);
     if (cluster.tag) this.byTag.set(cluster.tag, cluster);
     return cluster;
+  }
+
+  /**
+   * Takes one cluster out of the world and everything it left: its static colliders, falling bodies, tilting, buckling and
+   * burning pieces, settled wreckage, rubble mounds, nav blocks and geometry. Every other cluster is left as it was, and a
+   * later `reset()` does not bring it back. For pieces a mode adds and takes away at run time (The Sandbox's Mock Town).
+   * Returns false when `cluster` is not in this manager.
+   */
+  removeCluster(cluster: StructuralCluster): boolean {
+    const at = this.clusters.indexOf(cluster);
+    if (at < 0) return false;
+    this.clusters.splice(at, 1);
+    if (cluster.tag && this.byTag.get(cluster.tag) === cluster) this.byTag.delete(cluster.tag);
+    const world = this.ctx.physics.world;
+    for (let i = this.dynamicPool.length - 1; i >= 0; i--) {
+      const entry = this.dynamicPool[i]!;
+      if (entry.cluster !== cluster) continue;
+      world.removeRigidBody(entry.body);
+      entry.node.dynamicBody = null;
+      this.dynamicPool.splice(i, 1);
+    }
+    for (let i = this.tilting.length - 1; i >= 0; i--) if (this.tilting[i]!.cluster === cluster) this.tilting.splice(i, 1);
+    for (let i = this.buckling.length - 1; i >= 0; i--) if (this.buckling[i]!.cluster === cluster) this.buckling.splice(i, 1);
+    const prefix = `${cluster.id}:`;
+    for (const key of [...this.bucklingIds]) if (key.startsWith(prefix)) this.bucklingIds.delete(key);
+    for (const key of [...this.burningNodes.keys()]) if (key.startsWith(prefix)) this.burningNodes.delete(key);
+    for (let i = this.rubbleMounds.length - 1; i >= 0; i--) {
+      const m = this.rubbleMounds[i]!;
+      if (m.clusterId !== cluster.id) continue;
+      this.root.remove(m.mesh);
+      m.geom.dispose();
+      if (m.collider) world.removeCollider(m.collider, false);
+      this.rubbleMounds.splice(i, 1);
+    }
+    for (const node of cluster.nodes) {
+      const impl = node as StructuralNodeImpl;
+      if (node.navBlocked) this.setNodeNavBlocked(node, false);
+      if (node.dynamicBody) {
+        world.removeRigidBody(node.dynamicBody);
+        node.dynamicBody = null;
+      }
+      if (node.staticCollider) {
+        this.byCollider.delete(node.staticCollider.handle);
+        world.removeCollider(node.staticCollider, false);
+        node.staticCollider = null;
+      }
+      if (impl.batched) this.unregisterBatchedNode(impl);
+      if (impl._mesh) {
+        this.root.remove(impl._mesh);
+        impl._mesh = null;
+      }
+      impl._cleared = true;
+    }
+    for (let i = this.geometries.length - 1; i >= 0; i--) {
+      const g = this.geometries[i]!;
+      if (g.userData.clusterId !== cluster.id) continue;
+      g.dispose();
+      this.geometries.splice(i, 1);
+    }
+    this.flushDirtyBatches(true);
+    this.requestStaticShadowRefresh();
+    this.flushStaticShadowRefresh(true);
+    return true;
   }
 
   private createStaticCellCollider(
@@ -2380,7 +2451,7 @@ export class DestructionManager implements DestructionManagerLike {
   }
 
   /** Spawns a persistent low walkable rubble pile on the ground when heavy concrete/masonry buildings collapse. */
-  private spawnRubbleMound(center: THREE.Vector3, radius: number, colorHex: number): void {
+  private spawnRubbleMound(center: THREE.Vector3, radius: number, colorHex: number, clusterId: string): void {
     while (this.rubbleMounds.length >= MAX_RUBBLE_MOUNDS) {
       const oldest = this.rubbleMounds.shift()!;
       this.root.remove(oldest.mesh);
@@ -2409,7 +2480,7 @@ export class DestructionManager implements DestructionManagerLike {
     const colPos = new THREE.Vector3(center.x, baseY + h * 0.34, center.z);
     const colHalf = new THREE.Vector3(r * 0.65, h * 0.34, r * 0.65);
     const collider = this.ctx.physics.addStaticBox(colPos, colHalf, null, 'concrete');
-    this.rubbleMounds.push({ mesh, geom, collider });
+    this.rubbleMounds.push({ mesh, geom, collider, clusterId });
     this.requestStaticShadowRefresh();
   }
 
@@ -2470,7 +2541,7 @@ export class DestructionManager implements DestructionManagerLike {
       );
       if (hasHeavyMasonry && cluster.nodes.length >= 6) {
         const moundR = clamp(cluster.radius * 0.28, 1.8, 3.4);
-        this.spawnRubbleMound(cluster.center, moundR, 0x7c7870);
+        this.spawnRubbleMound(cluster.center, moundR, 0x7c7870, cluster.id);
       }
       const collapseSfx = clusterCollapseSfxFor(cluster);
       this.ctx.audio?.play?.(collapseSfx, {

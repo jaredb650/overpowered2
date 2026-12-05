@@ -838,7 +838,7 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 - **Parts that move:** `slide`, `barrel`, `trigger` with `triggerBlade` in it (the safety blade stands proud and presses flush),
   `slideStop`, `magRelease`, `takedown`, `mag` (`magStd` and `magExt` are the two floor plates and the extension; `magRound` the
   round at its lips), `feedRound` (the round seen through the open port), `coverPlate` and `sear` on the slide's rear face.
-- **Mods:** `sprigMag` (`magExt`, hides `magStd`; 0.079 lower: 72 mm out of the grip along the magazine), `sprigCan`, `sprigComp`
+- **Mods:** `sprigMag` (`magExt`, hides `magStd`; ~115 mm satin-polymer stick tube along the grip rake with twin-column witness holes and a compact floorplate square to the tube, ~0.126 m lower than the 17-round floor), `sprigCan`, `sprigComp`
   (`flip` 0.65), `sprigDot` (`openReflex` on the slide ahead of the rear sight, part `dot`), `sprigLam` (under the rail, clamped in
   its grooves), `sprigLight` (the shared lamp on the dust cover's left), `sprigMagwell`, `sprigSear` (a bare steel block 12 mm proud
   of the rear face with a selector pin and a slotted knob, **in place of** `coverPlate`), the shield (`buildRiotShield`, listed
@@ -847,7 +847,7 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   `sights`).
 - **Hands:** `gripR` at `[0.0191, -0.064, 0.064]`, its side axis down the rake (`[0, -0.927, 0.375]`); `gripL`
   (`pistolSupport`) at `[-0.0295, -0.058, 0.058]`, a centimetre higher than the Rivet's so the support thumb lies along the frame
-  over the trigger guard and under the slide stop; `magHold` on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
+  over the trigger guard and under the slide stop; `magHold` (standard floor cup) and `magHoldExt` (lower-shaft stick grasp) on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
   slide's tail: first finger on the left grooves, thumb on the right, nothing over the top).
 - **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). As issued, never rolls and only yaws for the empty-reload rack staging and full-auto spasm.
   - *Auto Sear gangsta hold* (`sprigSear` without `sprigShield`): held one-handed (`a.left.base = null`) canted 45 degrees inward (`GANGSTA_ROLL = Math.PI / 4`, mirrored `-Math.PI / 4` on the akimbo left twin so both tilt inward symmetrically), lifted slightly in hipfire and sight-compensated in ADS so both the iron front dot and `sprigDot` stay centered on the eye line. Smoothly un-cants to level during reloads while the left hand rises from and returns to `pouchL`.
@@ -870,6 +870,7 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
     it stays up in front of the chest, closer, pitch +0.16 and yaw +0.62 (muzzle left, three-quarter profile, zero roll) so the
     slide's full run reads clearly above the pinching hand at its tail.
   - *Reload with a round in* (0.9 s): the magazine swap alone (release 0.035, in at 0.50, seated 0.63); the slide never moves.
+  - *Extended 33-round stick reload* (`sprigMag`): both reloads lift and turn the pistol slightly 3/4 left (`present`) while the left hand grips around the long stick shaft (`magHoldExt`, `EXT_MAG_GRIP`), guiding it in from further out (`0.072 m` slide-in stroke) and driving it straight up into the well.
   - *Draw* (0.14 s): up from low on the right, held in close, punched out straight; a small settle.
 - **Checks:** `tools/scripts/sprig-shots.mjs` (the twelve fixed views on one sheet; `SPRIG_SHEET=mods` the mod views;
   `SPRIG_SHEET=model` the model alone) and `tools/scripts/sprig-motion.mjs` (`SPRIG_SET=slide` the cycle in 4 ms steps; `rack` the empty reload's second half at 16 fixed fractions; `burst`,

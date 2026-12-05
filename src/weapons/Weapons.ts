@@ -14,7 +14,6 @@ import type {
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
 import type { MeleeHold } from '../core/gameplay';
-import { holdStep, ringFill } from '../enemies/outpost/executions/hold';
 import { SeededRandom, clamp, damp, invLerp, lerp, randomInCone, randomInConeExact, randomInSpread, smoothstep, wrapAngle, type Ellipse } from '../core/math';
 import { MOVE } from '../player/tuning';
 import type { Combat, CombatShotResult, Guard, GuardOptions, GuardResult } from './Combat';
@@ -1187,6 +1186,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (this.cooking) {
       this.cooking = false;
       this.grenades = Math.min(TUNING.grenade.max, this.grenades + 1);
+      this.ctx.viewmodel?.cancelGrenade?.();
     }
     this.lance.cancel();
     this.stopEverything();
@@ -1368,12 +1368,8 @@ export class Weapons implements WeaponSystem, Guard {
       this.occupied -= dt;
       return;
     }
-    // Executions (enemies/outpost/executions): from the press that starts an F hold on a target to the scene's release, the
-    // weapon takes no input at all: no switch, grenade, fire or reload (detonation and ADS are gated above). A draw goes on.
-    if (this.meleeHeldT >= 0) {
-      this.stepMeleeHold(dt);
-      return;
-    }
+    // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
+    // fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHold?.locked?.() === true) {
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
       return;
@@ -4063,11 +4059,9 @@ export class Weapons implements WeaponSystem, Guard {
 
   /** The ONE place F is decided. Order: executions, bayonet, kick. */
   private meleePress(): void {
-    // 1. An execution target in focus: the press starts a hold instead (executions/hold.ts).
+    // 1. An execution target in focus: tapping F immediately starts the finisher (Doom-style).
     if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
-      this.meleeHeldT = 0;
-      this.meleeHold.press?.();
-      return;
+      if (this.meleeHold.begin() !== false) return;
     }
     // 2. The bayonet, when the gun in hand has it fitted.
     if (this.bayonet.fitted) { this.bayonet.press(); return; }
@@ -4095,27 +4089,6 @@ export class Weapons implements WeaponSystem, Guard {
       this.chargeFull = false;
       this.ctx.viewmodel.setCharge(0);
     }
-  }
-
-  /** One frame of a hold of the melee key on an execution target: a tap stabs/kicks on release, a full hold executes. */
-  private stepMeleeHold(dt: number): void {
-    const { input, hud } = this.ctx;
-    const down = input.isDown('melee');
-    if (down) this.meleeHeldT += dt;
-    // A grenade in the hand ends the hold: it is no time to start one.
-    const outcome = holdStep(this.meleeHeldT, down, !this.cooking && (this.meleeHold?.offer() ?? false));
-    if (outcome === 'hold') {
-      const fill = ringFill(this.meleeHeldT);
-      if (fill > 0) hud.hold?.(fill);
-      return;
-    }
-    this.meleeHeldT = -1;
-    if (outcome === 'execute') {
-      // The ring full on the frame it completes, then the scene.
-      hud.hold?.(1);
-      this.meleeHold?.begin();
-    }
-    else if (outcome === 'kick' && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) this.quickMelee();
   }
 
   private startKick(): void {

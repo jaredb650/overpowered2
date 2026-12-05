@@ -16,13 +16,13 @@ import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 
-export type ExecId = 'pistol' | 'knife' | 'grenade' | 'arm' | 'floorPistol' | 'floorKnife';
-export type Body = 'stand' | 'kneel' | 'floor';           // kneel covers surrendered and cowering
+export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp';
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
 /** Every execution id, in the registry's order. */
-export const EXEC_IDS: readonly ExecId[] = ['pistol', 'knife', 'grenade', 'arm', 'floorPistol', 'floorKnife'];
+export const EXEC_IDS: readonly ExecId[] = ['pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp'];
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -76,7 +76,7 @@ export interface KillSpec {
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
-export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'panic' | 'floor';
+export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed';
 export interface PickFacts {
   readonly body: Body;
   readonly state: ExecState;
@@ -115,6 +115,8 @@ export interface ExecScene {
     frame?(api: SceneApi, t: number, dt: number): void;   // after the tracks are sampled, before the arms are solved
     cue?(api: SceneApi, name: string): void;
     killed?(api: SceneApi): void;
+    /** Runs inside `Executions.abort()` BEFORE the fallback kill & ragdoll handoff (e.g. restore bone twists before corpse creation). */
+    abort?(api: SceneApi): void;
     end?(api: SceneApi, aborted: boolean): void;
   };
 }
@@ -129,10 +131,12 @@ export interface SceneApi {
   killNow(spec?: KillSpec): void;                                       // the one kill, through the damage model
   explode(at: THREE.Vector3, radius: number, damage: number): void;     // source execute_<id>, never hurts the player
   readonly lane: THREE.Vector3 | null;                                  // the clear kick direction, if place.ts found one
-  readonly limb: CorpseHit | null;                                      // the piece the scene's last `sever` made (arm)
+  readonly limb: CorpseHit | null;                                      // the piece the scene's last `sever` made (headRip)
   sever(region: GoreRegion): void; holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void;
   /** Optional (stage A addition): give the reward now rather than at the kill (the grenade's, at the kick). Once a scene. */
   reward?(): void;
+  /** Optional: cut whatever the victim is saying right now (e.g. neck snap before decapitation). */
+  silence?(): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -148,7 +152,8 @@ export const FOV_RANGE: readonly [number, number] = [60, 80];
 export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop: readonly [number, number] }> = {
   stand: { dist: [0.5, 0.62], drop: [0, 0.1] },
   kneel: { dist: [0.45, 0.55], drop: [0, 0.4] },
-  floor: { dist: [0.45, 0.6], drop: [0.6, 0.9] },
+  floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
+  downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
 };
 /**
  * The furthest a palm may be keyed from the eye (metres) while its hand is in the lower half of the screen, before the

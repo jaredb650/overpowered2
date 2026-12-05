@@ -64,12 +64,42 @@ export function buildBombingRange(k: Kit, spec: MapSpec): void {
     g.use('paintWhite').tint(0.92, 0.94, 0.98);
     g.box(cx, LAYER.mark, cz, 14, 0.004, 0.75, FACE.py);
     g.box(cx, LAYER.mark, cz, 0.75, 0.004, 14, FACE.py);
-    // Low flush amber navigation strobes at cardinal outer ring points (read clearly from jet altitude!)
+    // Low flush amber navigation strobes at cardinal outer ring points + segmented emissive ring accents (read clearly from jet altitude!)
     g.use('emissiveOrange').tint(1.0, 0.68, 0.22);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
-      g.bevel(cx + Math.cos(a) * (t.radii[2] + 1.4), 0.22, cz + Math.sin(a) * (t.radii[2] + 1.4), 0.55, 0.22, 0.55, 0.08);
+      g.bevel(cx + Math.cos(a) * (t.radii[2] + 1.4), 0.22, cz + Math.sin(a) * (t.radii[2] + 1.4), 0.75, 0.22, 0.75, 0.08);
     }
+    // 12 flush amber arc markers on the 78 m outer ring + 8 on the 48 m middle ring
+    for (let i = 0; i < 12; i++) {
+      const a0 = (i / 12) * Math.PI * 2;
+      const a1 = ((i + 0.42) / 12) * Math.PI * 2;
+      const r0 = t.radii[2] - 1.5;
+      const r1 = t.radii[2] + 0.3;
+      g.quad(
+        cx + Math.cos(a0) * r0, LAYER.mark + 0.01, cz + Math.sin(a0) * r0,
+        cx + Math.cos(a1) * r0, LAYER.mark + 0.01, cz + Math.sin(a1) * r0,
+        cx + Math.cos(a1) * r1, LAYER.mark + 0.01, cz + Math.sin(a1) * r1,
+        cx + Math.cos(a0) * r1, LAYER.mark + 0.01, cz + Math.sin(a0) * r1,
+      );
+    }
+    for (let i = 0; i < 8; i++) {
+      const a0 = (i / 8) * Math.PI * 2;
+      const a1 = ((i + 0.38) / 8) * Math.PI * 2;
+      const r0 = t.radii[1] - 1.1;
+      const r1 = t.radii[1] + 0.2;
+      g.quad(
+        cx + Math.cos(a0) * r0, LAYER.mark + 0.01, cz + Math.sin(a0) * r0,
+        cx + Math.cos(a1) * r0, LAYER.mark + 0.01, cz + Math.sin(a1) * r0,
+        cx + Math.cos(a1) * r1, LAYER.mark + 0.01, cz + Math.sin(a1) * r1,
+        cx + Math.cos(a0) * r1, LAYER.mark + 0.01, cz + Math.sin(a0) * r1,
+      );
+    }
+    // Crisp glowing red inner bullseye ring + center cross for 200 m CAS sight picture
+    groundRing(k, cx, cz, t.radii[0] - 0.9, t.radii[0] + 0.1, LAYER.mark + 0.01, 'emissiveRed', [1.0, 0.28, 0.22], 24);
+    g.use('emissiveRed').tint(1.0, 0.28, 0.22);
+    g.box(cx, LAYER.mark + 0.015, cz, 8.0, 0.004, 0.45, FACE.py);
+    g.box(cx, LAYER.mark + 0.015, cz, 0.45, 0.004, 8.0, FACE.py);
     g.tint(1);
     k.light(cx, 16, cz, PROVING_PALETTE.floodWarm, 62, 58);
     spec.plan?.decks.push({ x0: cx - t.radii[2], z0: cz - t.radii[2], x1: cx + t.radii[2], z1: cz + t.radii[2] });
@@ -84,13 +114,20 @@ export function buildBombingRange(k: Kit, spec: MapSpec): void {
   g.box((mt.x0 + mt.x1) / 2, LAYER.paint, mt.z1 - 0.6, (mt.x1 - mt.x0) / 2, 0.004, 0.45, FACE.py);
   g.box(mt.x0 + 0.6, LAYER.paint, (mt.z0 + mt.z1) / 2, 0.45, 0.004, (mt.z1 - mt.z0) / 2, FACE.py);
   g.box(mt.x1 - 0.6, LAYER.paint, (mt.z0 + mt.z1) / 2, 0.45, 0.004, (mt.z1 - mt.z0) / 2, FACE.py);
-  // Corner survey beacon plinths (low & clear of lot interior)
-  for (const sx of [mt.x0 - 1.5, mt.x1 + 1.5]) {
-    for (const sz of [mt.z0 - 1.5, mt.z1 + 1.5]) {
+  // Corner survey beacon plinths + flush glowing amber L-brackets (low & clear of lot interior)
+  for (const [sx, dx] of [[mt.x0 - 1.5, 1], [mt.x1 + 1.5, -1]] as const) {
+    for (const [sz, dz] of [[mt.z0 - 1.5, 1], [mt.z1 + 1.5, -1]] as const) {
       g.use('concreteDark').tint(0.32, 0.36, 0.42);
       g.bevel(sx, 0.35, sz, 0.65, 0.35, 0.65, 0.08);
       g.use('emissiveOrange').tint(1.0, 0.68, 0.22);
-      g.box(sx, 0.78, sz, 0.26, 0.14, 0.26);
+      g.box(sx, 0.80, sz, 0.42, 0.18, 0.42);
+      // Aerial corner L-bracket framing the Mock Town urban strike zone
+      const cx0 = dx > 0 ? mt.x0 + 5.5 : mt.x1 - 5.5;
+      const cz0 = dz > 0 ? mt.z0 + 0.9 : mt.z1 - 0.9;
+      g.box(cx0, LAYER.mark + 0.01, cz0, 5.5, 0.004, 0.55, FACE.py);
+      const cx1 = dx > 0 ? mt.x0 + 0.9 : mt.x1 - 0.9;
+      const cz1 = dz > 0 ? mt.z0 + 5.5 : mt.z1 - 5.5;
+      g.box(cx1, LAYER.mark + 0.01, cz1, 0.55, 0.004, 5.5, FACE.py);
     }
   }
   g.tint(1);
@@ -102,6 +139,8 @@ export function buildBombingRange(k: Kit, spec: MapSpec): void {
   // 4 empty concrete air-defence pads (SAM, FLAK, MORTAR, RADAR)
   for (const pad of B.airDefensePads) {
     concretePad(k, pad.at[0], pad.at[2], pad.radius, 'amber');
+    // Flush amber/red aerial perimeter ring so pilots can identify active air-defence pads from 200 m
+    groundRing(k, pad.at[0], pad.at[2], pad.radius + 0.4, pad.radius + 1.15, LAYER.mark + 0.01, 'emissiveOrange', [1.0, 0.56, 0.18], 16);
     // Small lit stencil post just south of each pad
     g.use('steelDark').tint(0.28, 0.32, 0.38);
     g.bevel(pad.at[0], 0.9, pad.at[2] + pad.radius + 2.2, 0.14, 0.9, 0.14, 0.03);
@@ -191,14 +230,30 @@ export function buildAirfield(k: Kit, spec: MapSpec): void {
       : distEnd <= 100 ? 'emissiveOrange'
       : 'emissiveWhite';
     g.use(mat).tint(1, 1, 1);
-    g.box(x, 0.15, R.z0 - 1.1, 0.34, 0.15, 0.22);
-    g.box(x, 0.15, R.z1 + 1.1, 0.34, 0.15, 0.22);
+    g.box(x, 0.14, R.z0 - 1.3, 0.72, 0.14, 0.45);
+    g.box(x, 0.14, R.z1 + 1.3, 0.72, 0.14, 0.45);
+  }
+  // Flush glowing runway centerline guide strips (y = LAYER.mark, zero colliders — unmistakable from 200 m!)
+  g.use('emissiveWhite').tint(0.76, 0.90, 1.0);
+  for (let x = R.x0 + 34; x <= R.x1 - 34; x += 22) {
+    g.box(x, LAYER.mark + 0.01, cz, 4.4, 0.004, 0.52, FACE.py);
+  }
+  // West threshold glowing green approach bar & East stop-end glowing red threshold bar (flush on deck)
+  g.use('emissiveWhite').tint(0.24, 1.0, 0.56);
+  g.box(R.x0 + 2.0, LAYER.mark + 0.015, cz, 1.1, 0.004, 19.5, FACE.py);
+  for (const ax of [R.x0 - 8, R.x0 - 16]) {
+    g.box(ax, LAYER.mark + 0.015, cz, 0.75, 0.004, 8.5, FACE.py);
+  }
+  g.use('emissiveRed').tint(1.0, 0.24, 0.20);
+  g.box(R.x1 - 2.0, LAYER.mark + 0.015, cz, 1.1, 0.004, 19.5, FACE.py);
+  for (const ax of [R.x1 + 8, R.x1 + 16]) {
+    g.box(ax, LAYER.mark + 0.015, cz, 0.75, 0.004, 8.5, FACE.py);
   }
   // Taxiway blue edge beacons
   g.use('emissiveCyan').tint(0.35, 0.88, 1.0);
   for (const tz of [A.taxiway.z0 + 3, A.taxiway.z0 + 8, A.taxiway.z0 + 13]) {
-    g.box(A.taxiway.x0 - 0.8, 0.14, tz, 0.18, 0.14, 0.18);
-    g.box(A.taxiway.x1 + 0.8, 0.14, tz, 0.18, 0.14, 0.18);
+    g.box(A.taxiway.x0 - 0.8, 0.14, tz, 0.26, 0.14, 0.26);
+    g.box(A.taxiway.x1 + 0.8, 0.14, tz, 0.26, 0.14, 0.26);
   }
   g.tint(1);
 
@@ -342,6 +397,13 @@ export function buildHelipad(k: Kit, spec: MapSpec): void {
     g.tint(1);
     // Faultline's `helipadMarks` paints the crisp ring, centre H, and 8 perimeter lamps!
     helipadMarks(k, px, LAYER.road - LAYER.apron, pz, H.radius, PROVING_PALETTE.paintWhite, 'emissiveCyan', true);
+    // High-visibility flush cyan perimeter ring + glowing H bar for 200 m aerial night orientation
+    groundRing(k, px, pz, H.radius - 0.3, H.radius + 0.45, LAYER.mark + 0.015, 'emissiveCyan', [0.32, 0.86, 1.0], 24);
+    g.use('emissiveCyan').tint(0.38, 0.90, 1.0);
+    g.box(px - 3.6, LAYER.mark + 0.018, pz, 0.55, 0.004, 5.2, FACE.py);
+    g.box(px + 3.6, LAYER.mark + 0.018, pz, 0.55, 0.004, 5.2, FACE.py);
+    g.box(px, LAYER.mark + 0.018, pz, 3.6, 0.004, 0.55, FACE.py);
+    g.tint(1);
     k.light(px, 12, pz, PROVING_PALETTE.floodCyan, 42, 36);
   }
 

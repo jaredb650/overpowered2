@@ -96,7 +96,7 @@ const within = (value: number, want: number, share = 0.03) => expect(Math.abs(va
 
 describe('Sprig viewmodel', () => {
   it('has every name the rig and the gameplay code ask for', () => {
-    for (const socket of ['muzzle', 'muzzleComp', 'muzzleCan', 'eject', 'gripR', 'gripL', 'magHold', 'slideRackHold', 'laser', 'shieldGripL']) {
+    for (const socket of ['muzzle', 'muzzleComp', 'muzzleCan', 'eject', 'gripR', 'gripL', 'magHold', 'magHoldExt', 'slideRackHold', 'laser', 'shieldGripL']) {
       expect(def.model.sockets[socket], socket).toBeDefined();
     }
     for (const part of [
@@ -105,6 +105,7 @@ describe('Sprig viewmodel', () => {
     ]) expect(def.model.parts[part], part).toBeDefined();
     // The sockets ride the parts that carry them.
     expect(def.model.sockets.magHold!.parent).toBe(def.model.parts.mag);
+    expect(def.model.sockets.magHoldExt!.parent).toBe(def.model.parts.mag);
     expect(def.model.sockets.slideRackHold!.parent).toBe(def.model.parts.slide);
     expect(def.model.sockets.laser!.parent).toBe(def.model.parts.lam);
     expect(def.model.parts.sear!.parent).toBe(def.model.parts.slide);
@@ -153,9 +154,9 @@ describe('Sprig viewmodel', () => {
   it('stands the 33-round magazine well out of the grip', () => {
     const plain = dressed().box.min.y;
     const long = dressed(['sprigMag']).box.min.y;
-    // 72 mm along the magazine (the reference pack's 65 to 70 mm and the plan's 85 either side of it): 0.079 straight down.
-    expect(plain - long).toBeGreaterThan(0.07);
-    expect(plain - long).toBeLessThan(0.1);
+    // Factory 33-round stick magazine (~115 mm along the rake, perpendicular floorplate): ~0.126 m lower than the 17-round floor.
+    expect(plain - long).toBeGreaterThan(0.115);
+    expect(plain - long).toBeLessThan(0.14);
   });
 
   it('keeps inside its triangle and draw budgets', () => {
@@ -375,5 +376,22 @@ describe('Sprig viewmodel', () => {
     const endSwap = pose({ mods: ['sprigSear'], mag: 5, reload: 0.99 });
     expect(endSwap.gunR.z).toBeCloseTo(Math.PI / 4);
     expect(endSwap.left.names[endSwap.left.steps - 1]).toBe('pouchL');
+  });
+
+  it('grips the long 33-round stick magazine shaft during both empty and tactical reloads', () => {
+    const seated = pose({ mods: ['sprigMag'] }).parts.mag!.position.clone();
+    // Empty reload: left hand targets magHoldExt (not standard magHold) while bringing the stick up and seating it.
+    const emptyBring = pose({ mods: ['sprigMag'], mag: 0, reload: 0.4, fromEmpty: true });
+    expect(emptyBring.left.names.slice(0, emptyBring.left.steps)).toContain('magHoldExt');
+    expect(emptyBring.left.names.slice(0, emptyBring.left.steps)).not.toContain('magHold');
+    // Longer slide-in stroke at bring1 (0.40) compared to standard mag, seated by 0.50.
+    const emptyY = emptyBring.parts.mag!.position.y;
+    const stdY = pose({ mag: 0, reload: 0.4, fromEmpty: true }).parts.mag!.position.y;
+    expect(seated.y - emptyY).toBeGreaterThan(seated.y - stdY + 0.03);
+    expect(pose({ mods: ['sprigMag'], mag: 0, reload: 0.5, fromEmpty: true }).parts.mag!.position.distanceTo(seated)).toBeLessThan(1e-9);
+    // Tactical swap: also grips magHoldExt and seats cleanly by 0.63.
+    const swapBring = pose({ mods: ['sprigMag'], mag: 10, reload: 0.5 });
+    expect(swapBring.left.names.slice(0, swapBring.left.steps)).toContain('magHoldExt');
+    expect(pose({ mods: ['sprigMag'], mag: 10, reload: 0.63 }).parts.mag!.position.distanceTo(seated)).toBeLessThan(1e-9);
   });
 });

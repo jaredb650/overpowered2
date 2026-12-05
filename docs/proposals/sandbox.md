@@ -1,6 +1,6 @@
 # The Sandbox (`proving_ground`) — Multi-Phase Plan
 
-**Status:** Phase 1 complete (world, navigation, signs, unwired kiosks/pads, solo-only contract & idle wave hook). Phases 2–4 and Co-op remain open for follow-up jobs.
+**Status:** Phases 1–4 complete (world, navigation, signs, all 10 terminals, Wave Control, Shooting Range, Bombing Range, Parkour, Hub Scenario Presets, teleport pad VFX, procedural audio cues, destructible Driving Course props, aerial night readability, and Phase 2 bugfixes/hygiene). Co-op remains deferred.
 
 ## Vision
 
@@ -87,11 +87,23 @@ Goal: wire each specialized testing area into a rich, repeatable sandbox station
 
 ---
 
-## Phase 4 — Polish & Scenario Presets
+## Phase 4 — Polish & Scenario Presets *(Complete)*
 
-- **Scenario Presets:** One-click compound setups from the Hub (`CAS Strike Drill`: Mock Town + Active Air Defences + Parked Convoy + Warthog on runway; `Armor Brawl`: Aegis + 6 Enemy Tanks in Driving Course; `Crucible Stress Test`: Wave 10 at Hub).
-- **Destructible Driving Props:** Replace or augment static crush-row hulks with crushable/explosive wrecks and physics barrels/cones.
-- **Audio & Ambience:** Range buzzer on lane reset, air-raid siren when Bombing Range air defences go Weapons Free, subtle PA clicks at Hub terminals.
+Delivered on branch `sandbox-polish`:
+
+- **Hub Scenario Presets (`Scenarios` tab on Hub kiosk #4 `settings`, order `1`; `src/proving/scenarios.ts`):**
+  - **CAS Strike Drill:** Builds Mock Town + fighting garrison, arms all 4 Bombing Range air-defence pads **Live / Weapons Free** (playing the air-raid warning cue), spawns a 6-vehicle parked convoy on the bombing road, and stages a **Warthog** (`warthog`) on the runway (`Launch & fly` or `Launch`, cleanly refusing boarding if already seated).
+  - **Armor Brawl:** Silently clears prior opposition, spawns 6 hostile battle tanks (`tank`, AI live) across `PROVING_ENEMY_VEHICLE_SPAWNS` on the Driving Course, and stages an **Aegis** (`aegis`) tank at the Motor Pool (`Launch & drive` or `Launch`).
+  - **Crucible Stress Test:** Starts Wave Control on Crucible rules at Wave 10 across all 8 survival gates (Crucible bosses only — no Sump bosses).
+  - **Range Qualification:** Clears prior Shooting Range targets, zeroes the hit readout, and stages a 4-tier dummy spread (25 m & 50 m unarmoured, 100 m armoured, 200 m heavy) plus a 75 m moving rail target (2.5 m/s) (`Stage & transit` or `Stage course`).
+  - **Full Sandbox Reset:** Stops waves, resets Bombing Range & Shooting Range (without initializing untouched ones), cancels active Parkour runs while preserving PB, silently withdraws all living hostiles/vehicles (no phantom combos or killstreak chatter), clears wrecks & bodies, and restores destructible driving props.
+- **Teleport Pad VFX (`src/proving/padVfx.ts`) & Procedural Audio Cues (`src/audio/synth/recipes/rewards.ts`):**
+  - Two shared `InstancedMesh` layers (2 draw calls total across all 7 pads) pulsing smoothly at 0.8 Hz and brightening within 8 m.
+  - Four 100% procedural synth cues (`proving_teleport`, `proving_terminal_open`, `proving_range_clear`, `proving_air_raid`).
+- **Destructible Driving Course Props (`src/world/map/proving/south.ts`, `src/world/objects.ts`):**
+  - 16 destructible props (10 explosive fuel barrels, 5 wooden barricades/stalls, 1 test shack) along Crush Row east flank and Skidpad north rim — ram-able by vehicles, shootable, and restorable via **Settings → Reset driving props** or **Full Sandbox Reset** without disturbing Mock Town.
+- **Aerial Night Readability Polish:** Static merged `Kit` emissive zone corner L-brackets, runway threshold/centerline/approach bars, helipad rings & H bars, bombing bullseye rings & Mock Town brackets, driving bowl/oval/ramp lip lights, hub spawn ring, and shooting range distance ticks (+998 tris, +0 colliders, +0 lights, 0 extra static meshes).
+- **Phase 2 Bugfixes & Settings Hygiene:** `Weapons.standDown()` cancels cooked grenade viewmodel cleanly (`Offhand.cancelGrenade()` — no phantom throw animation); `SandboxActions.dispose()` / `ProvingTerminals.dispose()` / `Progression` map-leave guard prevent `invulnerable` (respecting `effectInvulnerable`) or `bottomlessMag` from leaking outside `proving_ground`.
 
 ---
 

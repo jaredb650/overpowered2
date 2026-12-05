@@ -267,6 +267,9 @@ export class Combat implements CombatSystem {
       blast.radius = e.radius;
       blast.damage = e.damage;
       blast.source = e.source;
+      const execBlast = e.source.startsWith('execute_');
+      blast.selfDamage = execBlast ? 0 : undefined;
+      blast.playerPush = execBlast ? 0 : undefined;
       this.explode(e.position, blast);
     });
     ctx.events.on('enemy:killed', e => {
