@@ -87,6 +87,8 @@ export class Soldier {
   readonly route = new Route();
   readonly dest = new THREE.Vector3();
   spot: CoverSpot | null = null;
+  /** Overtime staggered order: destination cover spot held until `depart()` starts moving, keeping current `spot` active while waiting. */
+  pendingSpot: CoverSpot | null = null;
   /** An order waiting to be walked. Orders reach men a beat apart, so a team never moves as one body. */
   hasOrder = false;
   orderAt = 0;
@@ -124,6 +126,9 @@ export class Soldier {
   reloadUntil = 0;
   /** Last round he sent, which is how the squad knows it has fire on the threat. */
   firedAt = -99;
+  /** Overtime cover discipline: bursts fired from current spot (shift after TACTICS.burstsPerSpot) and time left cover. */
+  burstsAtSpot = 0;
+  outOfCoverSince = -1;
   /** Holding fire and keeping quiet until the squad springs. */
   silent = false;
   /** When he next gets a fresh place to run to in a rush. */
@@ -245,6 +250,7 @@ export class Soldier {
     this.task = 'hold';
     this.route.clear();
     this.spot = null;
+    this.pendingSpot = null;
     this.hasOrder = false;
     this.orderAt = 0;
     this.orderPriority = 0;
@@ -264,6 +270,8 @@ export class Soldier {
     this.mag = this.reserve = 0;
     this.reloadUntil = 0;
     this.firedAt = -99;
+    this.burstsAtSpot = 0;
+    this.outOfCoverSince = -1;
     this.silent = false;
     this.rushAt = 0;
     this.fireLevel = 0;

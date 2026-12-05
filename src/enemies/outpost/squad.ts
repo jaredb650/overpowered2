@@ -26,9 +26,11 @@ import { MAX_SQUAD, SUCCESSION, type Role } from './doctrine';
 import { FEAR, RAPID_SECONDS, RAPID_SHARE } from './morale';
 import type { Outpost } from './index';
 import {
-  ACTION_COUNT, actionBit, ACTIONS, actionIndex, AIRBORNE, basePrices, CAMPING, CONTACT, DOOR, FORMED, GOALS, HAS_FLASH, HAS_FRAG, HEAVY_ARMOR, LOCATED, makePlan, MAX_PLAN, OPENING, PINNED, RUNNING, SAFE, SHIELDED, WAITING,
+  ACTION_COUNT, actionBit, ACTIONS, actionIndex, AIRBORNE, BASE_ACTION_COUNT, basePrices, CAMPING, CONTACT, DOOR, FORMED, GOALS, HAS_FLASH, HAS_FRAG, HEAVY_ARMOR, LOCATED, makePlan, MAX_PLAN, OPENING, PINNED, PLATOON_TASK, RUNNING, SAFE, SHIELDED, WAITING,
   type ActionId, type GoalId,
 } from './planner';
+import { TACTICS } from './overtime/plan';
+import type { PlatoonOrder, PrecomputedExit, PrecomputedRoom } from './platoon';
 import type { Rank } from './rank';
 import { Route } from './routes';
 import { soldierOf, type Grenade, type Soldier, type Urgency } from './soldier';
@@ -181,9 +183,11 @@ const _c = new THREE.Vector3();
 const _anchor = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
+const _otDest = new THREE.Vector3();
+const _otStep = new THREE.Vector3();
 const _reading: SpotReading = { hidden: false, canShoot: false, side: 0 };
 const _query: SpotQuery = {
-  anchor: _anchor, radius: 8, threat: new THREE.Vector3(), near: 0, far: 60, bearing: NaN, bearingSlack: 0.4, needShot: false, spacing: 2, uid: 0, from: new THREE.Vector3(), height: 0, anyFloor: false,
+  anchor: _anchor, radius: 8, threat: new THREE.Vector3(), near: 0, far: 60, bearing: NaN, bearingSlack: 0.4, needShot: false, spacing: 2, uid: 0, from: new THREE.Vector3(), height: 0, anyFloor: false, avoidThin: false,
 };
 const _probePlan = new Int8Array(MAX_PLAN);
 
@@ -271,6 +275,16 @@ export class OutpostSquad implements Squad {
   /** +1 or -1 along the door's travel direction, pointing at the far side. */
   private doorInto = 1;
   private stackReadyAt = 0;
+
+  /** Overtime platoon order awaiting its 1 s lead time (`movesAt`), and the currently executing order. */
+  private pendingPlatoonOrder: PlatoonOrder | null = null;
+  activePlatoonOrder: PlatoonOrder | null = null;
+  private breachBangThrown = false;
+  private breachThrower: Soldier | null = null;
+  private breachThrowerAmmo = 0;
+  private baitRetreatUntil = 0;
+  private lastBoundTeam: 0 | 1 = 0;
+  lastAmbushSprungAt = -99;
 
   constructor(readonly id: number, readonly name: string, readonly outpost: Outpost) {}
 
@@ -486,6 +500,7 @@ export class OutpostSquad implements Squad {
       }
       this.seenAt = now;
       this.trail.copy(o.track.velocity);
+      if (o.overtimeActive) o.platoon.onSighting(now);
     } else if (stale > 6) o.comms.say('noise', s);
     o.radio(at, seen, this);
   }
@@ -562,6 +577,167 @@ export class OutpostSquad implements Squad {
   }
 
   // -------------------------------------------------------------------------------------------
+  // Overtime platoon hooks (strictly inactive in rounds 1-10)
+  // -------------------------------------------------------------------------------------------
+
+  /** Queues a platoon order announced on radio; the squad waits until `order.movesAt` before acting. */
+  schedulePlatoonOrder(order: PlatoonOrder): void {
+    this.pendingPlatoonOrder = order;
+  }
+
+  /** Immediate wall-shooting counter: anyone behind thin cover or an intervening thin wall shifts to safe cover under fire. */
+  onWallShootingDetected(now: number): void {
+    const { outpost: o } = this;
+    if (!o.overtimeActive || this.directed) return;
+    if (this.drill === 'breach' || this.drill === 'rush') {
+      this.leaveDrill();
+      this.planLength = 0;
+      this.openUntil = 0;
+    }
+    const playerPos = o.w.player.position;
+    const playerEye = o.w.player.eye;
+    const pRoom = o.platoon.graph.roomAt(playerPos);
+    const excludeBounds = pRoom && pRoom.isIndoorRoom ? pRoom.bounds : null;
+    let moved = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.role === 'shield') continue;
+      const dist = Math.hypot(s.e.position.x - playerPos.x, s.e.position.z - playerPos.z);
+      const spotBad = s.spot !== null && o.cover.isSpotExposedToWallShot(playerEye, s.spot);
+      const bodyBad = dist < 40.5 && o.cover.isPosExposedToWallShot(playerEye, s.e.position);
+      if (!spotBad && !bodyBad && s.spot !== null) continue;
+      if (spotBad && s.spot) {
+        if (s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
+        s.spot = null;
+      }
+      const safeSpot = o.cover.pickSafeFromWallShot(
+        playerEye,
+        playerPos,
+        s.e.position,
+        s.e.uid,
+        64,
+        _reading,
+        excludeBounds,
+      );
+      if (safeSpot && safeSpot !== s.spot && this.overtimeSpotAllowed(safeSpot)) {
+        let delay = moved++ * 0.12;
+        if (dist <= 52 && !this.hasCoveringFire(s, now)) {
+          this.forceCoveringTeam(s.team, now);
+          delay += 0.55;
+        }
+        this.send(s, safeSpot, 2, delay);
+      }
+    }
+    if (moved > 0) this.coverFireUntil = Math.max(this.coverFireUntil, now + 4);
+  }
+
+  /** Immediate flamethrower counter: abort doorway stacks/rushes and push anyone < 18 m back out. */
+  onFlamerDetected(now: number): void {
+    const { outpost: o } = this;
+    if (!o.overtimeActive || this.directed) return;
+    if (this.drill === 'breach' || this.drill === 'rush') {
+      this.leaveDrill();
+      this.planLength = 0;
+      this.openUntil = 0;
+    }
+    const playerPos = o.w.player.position;
+    let moved = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      const dist = s.e.position.distanceTo(playerPos);
+      if (dist >= 18.0) continue;
+      const away = Math.atan2(s.e.position.x - playerPos.x, s.e.position.z - playerPos.z);
+      _anchor.set(playerPos.x + Math.sin(away) * 25, s.e.position.y, playerPos.z + Math.cos(away) * 25);
+      if (o.w.ctx.world.nav.nearest(_anchor, 8, _anchor)) {
+        const spot = this.seek(s, 12, 18.5, 44, away, false, playerPos);
+        if (spot && spot !== s.spot && this.overtimeSpotAllowed(spot)) this.send(s, spot, 2, moved++ * 0.08);
+        else o.order(s, _anchor, null, 2, moved++ * 0.08);
+      }
+    }
+    if (moved > 0) this.coverFireUntil = Math.max(this.coverFireUntil, now + 4);
+  }
+
+  /** Immediate sword counter: abort solo chases/rushes, pull men into buddy clusters, and volley fire. */
+  onSwordDetected(now: number): void {
+    const { outpost: o } = this;
+    if (!o.overtimeActive || this.directed) return;
+    if (this.drill === 'breach' || this.drill === 'rush') {
+      this.leaveDrill();
+      this.planLength = 0;
+      this.openUntil = 0;
+    }
+    this.overtimeSwordDiscipline(now);
+  }
+
+  /**
+   * Immediately snaps an uncovered Overtime soldier holding within 42 m onto the nearest valid `CoverSpot`,
+   * respecting active counter-habits (`wallShooting`, `flamethrower`, `swordRush`) and room-entry discipline.
+   */
+  snapToCoverNow(s: Soldier, now: number): boolean {
+    const { outpost: o } = this;
+    if (!o.overtimeActive || !s.fighting || s.role === 'shield' || s.spot !== null || s.hasOrder) return false;
+    const playerPos = o.w.player.position;
+    const dist = s.e.position.distanceTo(playerPos);
+    if (dist > 42) return false;
+    const habits = o.platoon.habits;
+    if (habits.has('wallShooting')) {
+      const pRoom = o.platoon.graph.roomAt(playerPos);
+      const excludeBounds = pRoom && pRoom.isIndoorRoom ? pRoom.bounds : null;
+      const safe = o.cover.pickSafeFromWallShot(
+        o.w.player.eye,
+        playerPos,
+        s.e.position,
+        s.e.uid,
+        62,
+        _reading,
+        excludeBounds,
+      );
+      if (safe && this.overtimeSpotAllowed(safe)) {
+        this.send(s, safe, 2, 0);
+        return true;
+      }
+      return false;
+    }
+    const isSword = habits.has('swordRush');
+    const isFlamer = habits.has('flamethrower');
+    const flamerMin = isFlamer && this.activePlatoonOrder !== null && this.activePlatoonOrder.exitIndex >= 0 ? 12.6 : 17.5;
+    const searchR = isSword ? 2.4 : 11.5;
+    const near = isFlamer ? flamerMin : 2.0;
+    _anchor.copy(s.e.position);
+    const spot = this.seek(s, searchR, near, Math.max(s.def.far, 46), NaN, false, playerPos);
+    if (
+      spot &&
+      (!isSword || spot.position.distanceTo(s.e.position) <= 2.4) &&
+      (!isFlamer || spot.position.distanceTo(playerPos) >= flamerMin) &&
+      this.overtimeSpotAllowed(spot)
+    ) {
+      this.send(s, spot, 2, 0);
+      return true;
+    }
+    s.orderAt = now;
+    return false;
+  }
+
+  /** Sonar counter: men holding cover shift 6-10 m laterally after a ping so the scan goes stale. */
+  onSonarShift(at: THREE.Vector3, now: number): void {
+    const { outpost: o } = this;
+    if (!o.overtimeActive || this.directed || this.drill === 'breach' || this.drill === 'lieInWait') return;
+    let moved = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.role === 'shield') continue;
+      if (s.e.position.distanceTo(at) > 45) continue;
+      const side = (s.seat % 2 === 0 ? 1 : -1) * 1.1;
+      const b = Math.atan2(s.e.position.x - at.x, s.e.position.z - at.z) + side * 0.55;
+      _anchor.set(s.e.position.x + Math.sin(b) * 7.5, s.e.position.y, s.e.position.z + Math.cos(b) * 7.5);
+      if (!o.w.ctx.world.nav.nearest(_anchor, 5, _anchor)) continue;
+      const spot = this.seek(s, 8, Math.max(s.def.near * 0.7, 7), s.def.far, NaN, false);
+      if (spot && spot !== s.spot && this.overtimeSpotAllowed(spot)) {
+        this.send(s, spot, 2, moved++ * 0.15);
+      }
+    }
+    if (moved > 0) this.coverFireUntil = Math.max(this.coverFireUntil, now + 3.5);
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Thinking
   // -------------------------------------------------------------------------------------------
 
@@ -570,17 +746,37 @@ export class OutpostSquad implements Squad {
     const now = o.w.now;
     this.thinkAt = now + rand(0.4, 0.6);
     if (this.directed || now < this.stunnedUntil || this.knownAt < 0 || this.fighters() === 0) return;
+    let orderActivated = false;
+    if (o.overtimeActive && this.pendingPlatoonOrder && now >= this.pendingPlatoonOrder.movesAt) {
+      const ord = this.pendingPlatoonOrder;
+      this.pendingPlatoonOrder = null;
+      ord.activated = true;
+      this.activePlatoonOrder = ord;
+      if (ord.task === 'ambushLong' || ord.task === 'ambushShort') {
+        this.waiting = false;
+      }
+      if (Number.isFinite(ord.sector)) this.sector = ord.sector;
+      orderActivated = true;
+    }
     this.checkPanic(now);
     const facts = this.readFacts(now);
     const goal = this.chooseGoal(now, facts);
     const fresh = facts & ~this.lastFacts & REACT_TO;
     this.lastFacts = facts;
-    if (goal !== this.goal || fresh !== 0 || this.planStep >= this.planLength || now - this.planAt > PLAN_LIFE) this.replan(now, goal, facts);
+    if (orderActivated || goal !== this.goal || fresh !== 0 || this.planStep >= this.planLength || now - this.planAt > PLAN_LIFE) this.replan(now, goal, facts);
     if (this.planStep >= this.planLength) return;
-    if (this.goal === 'destroy' && this.drill !== 'rush') {
+    const skipGenericCover =
+      o.overtimeActive &&
+      (o.platoon.habits.has('swordRush') ||
+        o.platoon.habits.has('wallShooting') ||
+        this.drill === 'block' ||
+        this.drill === 'setAmbush' ||
+        this.drill === 'lieInWait');
+    if (this.goal === 'destroy' && this.drill !== 'rush' && !skipGenericCover) {
       this.takeCover();
       this.fixFiringLines(now);
     }
+    if (o.overtimeActive) this.overtimeCoverDiscipline(now);
     this.run(now, facts);
   }
 
@@ -600,10 +796,30 @@ export class OutpostSquad implements Squad {
     if (o.captives.held) f |= SHIELDED;
     if (o.w.player.airborne) f |= AIRBORNE;
     if (o.w.player.heavyArmor) f |= HEAVY_ARMOR;
-    if (o.doctrine.stacks && now >= this.stackReadyAt && now - this.seenAt > STACK_AFTER && this.fighters() >= 3 && this.findDoor()) f |= DOOR;
+    if (
+      (o.doctrine.stacks && now >= this.stackReadyAt && now - this.seenAt > STACK_AFTER && this.fighters() >= 3 && this.findDoor()) ||
+      (o.overtimeActive && this.activePlatoonOrder?.task === 'clear' && now >= this.stackReadyAt && this.hasAnyGrenade())
+    ) {
+      f |= DOOR;
+    }
     if (now >= this.grenadeReadyAt && f & LOCATED) {
       if (this.thrower('frag')) f |= HAS_FRAG;
       if (this.thrower('flash')) f |= HAS_FLASH;
+    }
+    if (o.overtimeActive) {
+      if (this.activePlatoonOrder) f |= PLATOON_TASK;
+      const habits = o.platoon.habits;
+      if (habits.has('flamethrower') || habits.has('swordRush')) {
+        f &= ~DOOR;
+      } else if (this.activePlatoonOrder?.task === 'clear' && this.fighters() >= 2 && now >= this.stackReadyAt) {
+        const ex = o.platoon.graph.exitFor(this.activePlatoonOrder.roomId, this.activePlatoonOrder.exitIndex);
+        if (ex && this.hasAnyGrenade()) {
+          this.door = ex.door;
+          this.doorInto = (this.threat.x - ex.door.x) * ex.door.dx + (this.threat.z - ex.door.z) * ex.door.dz >= 0 ? 1 : -1;
+          f |= DOOR;
+          f &= ~CONTACT;
+        }
+      }
     }
     return f;
   }
@@ -614,9 +830,29 @@ export class OutpostSquad implements Squad {
     if (this.goal === 'recover') {
       if (!(facts & FORMED)) return 'recover';
       this.safe = this.formed = false;
+      if (this.outpost.overtimeActive) return 'destroy';
       return Math.random() < AMBUSH_AFTER_RETREAT && this.ambushDoor(this.rally) ? this.startWaylay(now) : 'destroy';
     }
     if (now >= this.fallbackReadyAt && this.shouldFallBack()) return 'survive';
+    if (this.outpost.overtimeActive && this.activePlatoonOrder) {
+      const task = this.activePlatoonOrder.task;
+      if (task === 'ambushLong' || task === 'ambushShort') {
+        if (this.goal === 'waylay') {
+          return now < this.ambushUntil ? 'waylay' : 'destroy';
+        }
+        if (this.activePlatoonOrder.issuedAt > this.lastAmbushSprungAt) {
+          this.ambushUntil = now + 22;
+          return 'waylay';
+        }
+        return 'destroy';
+      }
+      // Non-ambush platoon task ends any stale waylay state cleanly.
+      if (this.goal === 'waylay') {
+        this.quietOff();
+        return 'destroy';
+      }
+      return 'destroy';
+    }
     if (this.goal === 'waylay') return now < this.ambushUntil && !(facts & CONTACT && !this.waiting) ? 'waylay' : 'destroy';
     if (this.wantsAmbush(now, facts)) return this.startWaylay(now);
     return 'destroy';
@@ -676,8 +912,9 @@ export class OutpostSquad implements Squad {
   private buildPrices(now: number, facts: number, ordered: ActionId | null, orderedUntil: number): void {
     const { prices } = this;
     basePrices(prices);
-    // The same drills come out differently every time, because no two moments cost the same.
-    for (let i = 0; i < ACTION_COUNT; i++) prices[i]! *= rand(0.88, 1.12);
+    // Round 1-10 PRNG invariance: draw exactly BASE_ACTION_COUNT randoms outside Overtime.
+    const count = this.outpost.overtimeActive ? ACTION_COUNT : BASE_ACTION_COUNT;
+    for (let i = 0; i < count; i++) prices[i]! *= rand(0.88, 1.12);
     if (facts & CAMPING) {
       prices[actionIndex('frag')] = 1.1;
       prices[actionIndex('flash')] = 1.6;
@@ -699,6 +936,44 @@ export class OutpostSquad implements Squad {
     if (facts & SHIELDED) prices[actionIndex('flank')] = 0.5;
     if (this.fighters() < 3) prices[actionIndex('flank')]! *= 1.6;
     if (now < orderedUntil && ordered) prices[actionIndex(ordered)] = 0;
+
+    if (this.outpost.overtimeActive && this.activePlatoonOrder) {
+      const task = this.activePlatoonOrder.task;
+      switch (task) {
+        case 'fix':
+          prices[actionIndex('baseOfFire')] = 0.1;
+          prices[actionIndex('holdAngle')] = 0.35;
+          break;
+        case 'hammer':
+          prices[actionIndex('flank')] = 0.1;
+          prices[actionIndex('holdAngle')] = 0.45;
+          break;
+        case 'block':
+        case 'security':
+          prices[actionIndex('block')] = 0.1;
+          break;
+        case 'push':
+          if (facts & HAS_FRAG) prices[actionIndex('flush')] = 0.1;
+          prices[actionIndex('block')] = 0.2;
+          break;
+        case 'clear':
+          if (facts & DOOR) {
+            prices[actionIndex('breach')] = 0.05;
+            prices[actionIndex('rush')] = 0.05;
+          }
+          if (facts & HAS_FRAG) prices[actionIndex('flush')] = 0.3;
+          prices[actionIndex('block')] = 0.5;
+          break;
+        case 'bait':
+          prices[actionIndex('bait')] = 0.1;
+          break;
+        case 'holdAngle':
+        case 'overwatch':
+        case 'reserve':
+          prices[actionIndex('holdAngle')] = 0.1;
+          break;
+      }
+    }
   }
 
   private replan(now: number, goal: GoalId, facts: number): void {
@@ -721,6 +996,16 @@ export class OutpostSquad implements Squad {
     }
     mask |= actionBit('setAmbush') | actionBit('lieInWait');
     if (goal === 'destroy') mask |= actionBit('retreat') | actionBit('regroup');
+    if (this.outpost.overtimeActive) {
+      const habits = this.outpost.platoon.habits;
+      if (habits.has('flamethrower') || habits.has('swordRush')) {
+        mask |= actionBit('breach') | actionBit('rush');
+      }
+      if (this.activePlatoonOrder) {
+        if (this.activePlatoonOrder.stayOutside) mask |= actionBit('rush');
+        if (this.activePlatoonOrder.task !== 'clear') mask |= actionBit('breach');
+      }
+    }
     return mask;
   }
 
@@ -765,6 +1050,10 @@ export class OutpostSquad implements Squad {
       case 'lieInWait': this.mode = 'ambush'; break;
       case 'retreat': this.enterRetreat(); break;
       case 'regroup': this.enterRegroup(now); break;
+      case 'block': this.enterBlock(now); break;
+      case 'bait': this.enterBait(now); break;
+      case 'flush': this.enterFlush(now); break;
+      case 'holdAngle': this.enterHoldAngle(now); break;
     }
   }
 
@@ -783,6 +1072,10 @@ export class OutpostSquad implements Squad {
       case 'lieInWait': return this.stepLieInWait(now);
       case 'retreat': return this.stepRetreat(now);
       case 'regroup': return this.stepRegroup(now);
+      case 'block': return this.stepBlock(now);
+      case 'bait': return this.stepBait(now);
+      case 'flush': return this.stepFlush(now);
+      case 'holdAngle': return this.stepHoldAngle(now);
     }
   }
 
@@ -803,6 +1096,7 @@ export class OutpostSquad implements Squad {
   /** A panicking man stops waiting for orders. */
   private checkPanic(now: number): void {
     const { outpost: o } = this;
+    const ot = o.overtimeActive;
     for (const s of this.members) {
       if (s.state !== 'panicked' || !s.fighting || s.task !== 'hold' || s.hasOrder || now < s.orderAt + PANIC_COOLDOWN) continue;
       const away = Math.atan2(s.e.position.x - this.threat.x, s.e.position.z - this.threat.z) + rand(-0.7, 0.7);
@@ -810,7 +1104,7 @@ export class OutpostSquad implements Squad {
       if (!o.w.ctx.world.nav.nearest(_anchor, 7, _anchor)) continue;
       const spot = this.seek(s, 9, 16, 60, NaN, false);
       s.orderAt = now;
-      if (spot && spot !== s.spot) {
+      if (spot && spot !== s.spot && (!ot || this.overtimeSpotAllowed(spot))) {
         this.send(s, spot, 2, 0);
         o.comms.say('panic', s);
       }
@@ -837,6 +1131,30 @@ export class OutpostSquad implements Squad {
     q.from.copy(s.e.position);
     // A belt or a long rifle wants height.
     q.height = s.def.base ? 1 : 0;
+    q.avoidThin = false;
+    q.threatEye = undefined;
+    if (this.outpost.overtimeActive) {
+      q.threatEye = this.outpost.w.player.eye;
+      const habits = this.outpost.platoon.habits;
+      if (habits.has('wallShooting')) {
+        q.avoidThin = true;
+        q.radius = Math.max(q.radius, 22);
+      }
+      if (habits.has('flamethrower')) {
+        q.near = Math.max(q.near, 18.5);
+        q.far = Math.max(q.far, 44);
+      }
+      if (habits.has('swordRush')) {
+        q.spacing = 1.2;
+        q.near = Math.max(q.near, 15);
+      }
+      if (habits.has('explosives')) {
+        q.spacing = Math.max(q.spacing, 4.5);
+      }
+      if (habits.has('rangeClose')) {
+        q.near = Math.max(q.near, 16);
+      }
+    }
     return q;
   }
 
@@ -871,25 +1189,33 @@ export class OutpostSquad implements Squad {
 
   /** Nobody stays in the open by choice. A shield is its own cover. */
   private takeCover(): void {
+    const ot = this.outpost.overtimeActive;
     for (const s of this.members) {
       if (!s.fighting || s.task !== 'hold' || s.hasOrder || s.spot || s.role === 'shield') continue;
       _anchor.copy(s.e.position);
-      const spot = this.seek(s, 9, s.def.near * 0.6, s.def.far, NaN, true);
-      if (spot) this.send(s, spot, 2, 0);
+      const spot = this.seek(s, ot ? 13 : 9, s.def.near * 0.6, s.def.far, NaN, !ot);
+      if (spot && (!ot || this.overtimeSpotAllowed(spot))) this.send(s, spot, 2, 0);
     }
   }
 
   /** Between manoeuvres: a man who cannot see the fight from where he is should go somewhere he can. */
   private fixFiringLines(now: number): void {
     const { outpost: o } = this;
+    const ot = o.overtimeActive;
     for (const s of this.members) {
       if (!s.fighting || s.task !== 'hold' || s.hasOrder) continue;
       if (s.canShoot || s.noShotSince === 0 || now - s.noShotSince < NO_SHOT_PATIENCE) continue;
       _anchor.copy(s.e.position);
       s.noShotSince = now;
       const spot = this.seek(s, 11, s.def.near, s.def.far, NaN, true);
-      if (spot && spot !== s.spot && this.withinReach(s, spot.position)) this.send(s, spot, 1, 0);
-      else o.fireFrom(s, s.spot, _reading);
+      if (spot && spot !== s.spot && this.withinReach(s, spot.position) && (!ot || this.overtimeSpotAllowed(spot))) {
+        let delay = 0;
+        if (ot && s.e.position.distanceTo(o.w.player.position) <= 52 && !this.hasCoveringFire(s, now)) {
+          this.forceCoveringTeam(s.team, now);
+          delay = 0.55;
+        }
+        this.send(s, spot, 1, delay);
+      } else o.fireFrom(s, s.spot, _reading);
     }
   }
 
@@ -919,6 +1245,35 @@ export class OutpostSquad implements Squad {
     if (this.inContact) return DONE;
     if (now < this.stepUntil && this.teamBusy()) return GOING;
     this.centroid(_c);
+    if (o.overtimeActive) {
+      if (o.platoon.habits.has('swordRush') || o.platoon.habits.has('wallShooting')) {
+        this.stepUntil = now + 2.0;
+        return GOING;
+      }
+      const target = this.activePlatoonOrder ? this.activePlatoonOrder.anchor : this.threat;
+      const stayOut = this.activePlatoonOrder?.stayOutside ?? true;
+      const distToPlayer = _c.distanceTo(o.w.player.position);
+      const distToTarget = _c.distanceTo(target);
+      if (distToTarget < ARRIVED && !this.activePlatoonOrder) {
+        o.lostTheTrail();
+        this.stepUntil = now + 1;
+        return GOING;
+      }
+      if (distToPlayer <= 52 && !o.platoon.habits.has('swordRush')) {
+        // Alternating fire-team covered bounds so movers are always screened by the other team or smoke.
+        this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0;
+        const moved = this.overtimeAdvanceTo(target, this.lastBoundTeam, 2, stayOut, now);
+        if (moved === 0) {
+          this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0;
+          this.overtimeAdvanceTo(target, this.lastBoundTeam, 2, stayOut, now);
+        }
+        this.stepUntil = now + 3.8;
+        return GOING;
+      }
+      this.overtimeAdvanceTo(target, -1, 2, stayOut, now);
+      this.stepUntil = now + 4.5;
+      return GOING;
+    }
     // A runner keeps running. The place to go is ahead of where it was last seen, not the place itself.
     const fresh = now - this.seenAt < LOCATED_MEMORY;
     _p.copy(this.threat);
@@ -1006,8 +1361,12 @@ export class OutpostSquad implements Squad {
       this.stage = 0;
       return;
     }
-    this.sector = Math.atan2(_p.x - this.threat.x, _p.z - this.threat.z);
-    this.chooseFlankSide();
+    if (o.overtimeActive && this.activePlatoonOrder && Number.isFinite(this.activePlatoonOrder.sector)) {
+      this.sector = this.activePlatoonOrder.sector;
+    } else {
+      this.sector = Math.atan2(_p.x - this.threat.x, _p.z - this.threat.z);
+      this.chooseFlankSide();
+    }
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
     const moved = this.sendFlankers();
     this.stage = moved;
@@ -1043,7 +1402,28 @@ export class OutpostSquad implements Squad {
 
   private sendFlankers(): number {
     const { outpost: o } = this;
+    const now = o.w.now;
     const nav = o.w.ctx.world.nav;
+    if (o.overtimeActive) {
+      const ord = this.activePlatoonOrder;
+      const bearing = ord && Number.isFinite(ord.sector)
+        ? ord.sector
+        : this.sector + (this.flankSide * o.doctrine.flankAngle * Math.PI) / 180;
+      const stayOut = ord?.stayOutside ?? true;
+      // Alternating fire-team advance when whole squad is assigned `hammer` so the whole squad reaches the flank sector under cover.
+      const moveTeam: 0 | 1 = ord?.task === 'hammer' ? (this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0) : 1;
+      this.movingTeam = moveTeam;
+      this.forceCoveringTeam(moveTeam, now);
+      let moved = 0;
+      for (const s of this.members) {
+        if (!s.fighting || s.team !== moveTeam) continue;
+        const range = lerp(s.def.near, s.def.far, 0.35);
+        _otDest.set(this.threat.x + Math.sin(bearing) * range, s.e.position.y, this.threat.z + Math.cos(bearing) * range);
+        if (!nav.nearest(_otDest, 8, _otDest)) continue;
+        if (this.overtimeBoundMember(s, _otDest, 2, moved * ORDER_STAGGER, stayOut, now, bearing)) moved++;
+      }
+      return moved;
+    }
     const bearing = this.sector + (this.flankSide * o.doctrine.flankAngle * Math.PI) / 180;
     let moved = 0;
     for (const s of this.members) {
@@ -1066,14 +1446,14 @@ export class OutpostSquad implements Squad {
   private stepFlank(now: number): StepResult {
     if (this.stage === 0) return FAILED;
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
-    if (now >= this.reaimAt && this.flankAim.distanceToSquared(this.threat) > REAIM_METRES * REAIM_METRES) {
+    if (now >= this.reaimAt && (this.flankAim.distanceToSquared(this.threat) > REAIM_METRES * REAIM_METRES || (this.outpost.overtimeActive && !this.moverBusy()))) {
       this.reaimAt = now + REAIM_SECONDS;
       this.flankAim.copy(this.threat);
       this.sendFlankers();
     }
     const round = this.flankAngle();
     let eyes = false;
-    for (const m of this.members) if (m.fighting && m.team === 1 && m.sees) eyes = true;
+    for (const m of this.members) if (m.fighting && m.team === this.movingTeam && m.sees) eyes = true;
     if (round >= FLANK_SUCCESS && (eyes || !this.moverBusy())) {
       this.opening(OPENING_SECONDS);
       return DONE;
@@ -1218,20 +1598,47 @@ export class OutpostSquad implements Squad {
   private enterBreach(now: number): void {
     const { outpost: o } = this;
     this.mode = 'stack';
+    this.breachBangThrown = false;
+    this.breachThrower = null;
+    this.breachThrowerAmmo = 0;
+    let ex: PrecomputedExit | null = null;
+    if (o.overtimeActive && this.activePlatoonOrder?.task === 'clear') {
+      ex = o.platoon.graph.exitFor(this.activePlatoonOrder.roomId, this.activePlatoonOrder.exitIndex);
+      if (ex) {
+        this.door = ex.door;
+        this.doorInto = (this.threat.x - ex.door.x) * ex.door.dx + (this.threat.z - ex.door.z) * ex.door.dz >= 0 ? 1 : -1;
+      }
+    }
     if (!this.door && !this.findDoor()) return;
     const door = this.door!;
     const into = this.doorInto;
-    this.stepUntil = now + STACK_GATHER_SECONDS;
+    const pRoom = o.overtimeActive ? o.platoon.graph.roomAt(o.w.player.position) : null;
+    const guardRoom = pRoom !== null && pRoom.isIndoorRoom;
+    this.stepUntil = now + (o.overtimeActive ? 10 : STACK_GATHER_SECONDS);
     let i = 0;
     for (const s of this.members) {
       if (!s.fighting) continue;
+      if (o.overtimeActive) s.silent = false;
       const side = i % 2 === 0 ? 1 : -1;
       const rank = Math.floor(i / 2);
       // Either side of the frame, on the near side, so nobody stands in the doorway.
-      const back = 1.4 + rank * 1.1;
+      const back = (o.overtimeActive ? 3.4 : 1.4) + rank * 1.1;
       const across = door.w / 2 + 0.9;
       _anchor.set(door.x - door.dx * into * back - door.dz * side * across, s.e.position.y, door.z - door.dz * into * back + door.dx * side * across);
-      if (o.w.ctx.world.nav.nearest(_anchor, 2.2, _anchor)) o.order(s, _anchor, null, 2, i * ORDER_STAGGER);
+      if (o.w.ctx.world.nav.nearest(_anchor, 2.2, _anchor)) {
+        if (guardRoom && this.isInsideRoomPadded(_anchor, pRoom!, 0.95)) {
+          if (ex && !this.isInsideRoomPadded(ex.outsidePoint, pRoom!, 0.9)) {
+            _anchor.copy(ex.outsidePoint);
+          } else {
+            _anchor.set(door.x - door.dx * into * (back + 1.6), s.e.position.y, door.z - door.dz * into * (back + 1.6));
+            if (!o.w.ctx.world.nav.nearest(_anchor, 2.2, _anchor) || this.isInsideRoomPadded(_anchor, pRoom!, 0.95)) {
+              i++;
+              continue;
+            }
+          }
+        }
+        o.order(s, _anchor, null, 2, i * ORDER_STAGGER);
+      }
       i++;
     }
     if (this.leader) o.comms.say('breach', this.leader);
@@ -1241,31 +1648,105 @@ export class OutpostSquad implements Squad {
     const { outpost: o } = this;
     const door = this.door;
     if (!door) return FAILED;
-    if (this.stage < 2 && now - this.seenAt < 1) {
+    if (o.overtimeActive) {
+      const habits = o.platoon.habits;
+      if (habits.has('flamethrower') || habits.has('swordRush')) return FAILED;
+    }
+    if (this.stage < 2 && now - this.seenAt < 1 && !o.overtimeActive) {
       this.stackReadyAt = now + STACK_COOLDOWN;
       return DONE;
     }
     if (this.stage === 0) {
       let ready = 0;
-      for (const s of this.members) if (s.fighting && s.task === 'hold' && !s.hasOrder) ready++;
-      if (ready < Math.min(3, this.fighters()) && now < this.stepUntil) return GOING;
+      let closestDoorDist = Infinity;
+      for (const s of this.members) {
+        if (!s.fighting) continue;
+        const dDoor = Math.hypot(s.e.position.x - door.x, s.e.position.z - door.z);
+        if (dDoor < closestDoorDist) closestDoorDist = dDoor;
+        const nearDoor = dDoor <= 8.5;
+        if (o.overtimeActive) {
+          if (nearDoor) ready++;
+        } else if (s.task === 'hold' && !s.hasOrder) {
+          ready++;
+        }
+      }
+      const needReady = o.overtimeActive
+        ? (closestDoorDist <= 7.5 ? 1 : Math.min(2, this.fighters()))
+        : Math.min(3, this.fighters());
+      if (ready < needReady && now < this.stepUntil) return GOING;
+      if (o.overtimeActive) {
+        if (closestDoorDist > 9.5) {
+          // Timed out before reaching the doorway; abort cleanly instead of throwing from across the map.
+          this.stackReadyAt = now + 4;
+          return FAILED;
+        }
+        const goAt = this.activePlatoonOrder?.goAt ?? 0;
+        if (goAt > 0 && now < goAt - STACK_FUSE_SECONDS) return GOING;
+        this.breachBangThrown = this.bang(door);
+        if (!this.breachBangThrown) {
+          // Overtime never trickles dry through a doorway without a grenade/flash leading the entry.
+          this.stackReadyAt = now + 6;
+          return FAILED;
+        }
+        this.stage = 1;
+        this.stepUntil = now + 1.1;
+        return GOING;
+      }
       this.bang(door);
       this.stage = 1;
       this.stepUntil = now + STACK_FUSE_SECONDS;
-    } else if (this.stage === 1 && now >= this.stepUntil) {
+    } else if (this.stage === 1) {
+      if (o.overtimeActive) {
+        const th = this.breachThrower;
+        const released = th !== null && (th.flashes + th.grenades) < this.breachThrowerAmmo;
+        if (!released) {
+          // Wait for throw windup to complete; if thrower died or cancelled before release, abort instead of breaching dry!
+          if (th && th.fighting && th.throwKind !== null && now < this.stepUntil + 2.8) return GOING;
+          this.stackReadyAt = now + 5;
+          return FAILED;
+        }
+        if (now < this.stepUntil - 0.35) return GOING;
+      } else if (now < this.stepUntil) {
+        return GOING;
+      }
+      this.stage = 2;
+      this.stepUntil = now + (o.overtimeActive ? 4.2 : STACK_ENTRY_SECONDS);
+      this.opening(OPENING_SECONDS);
       let i = 0;
-      for (const s of this.members) {
-        if (!s.fighting) continue;
-        const side = i % 2 === 0 ? 1 : -1;
-        const deep = 3 + (i >> 1) * 1.6;
-        _anchor.set(door.x + door.dx * this.doorInto * deep - door.dz * side * 1.6, s.e.position.y, door.z + door.dz * this.doorInto * deep + door.dx * side * 1.6);
-        if (o.w.ctx.world.nav.nearest(_anchor, 2.5, _anchor)) o.order(s, _anchor, null, 2, i * 0.35);
-        i++;
+      if (o.overtimeActive) {
+        // Pick the two fighting squadmates closest to the doorway so they clear the threshold while the flash/frag is fresh.
+        const picked: Soldier[] = [];
+        for (let k = 0; k < 2; k++) {
+          let best: Soldier | null = null;
+          let bestD = Infinity;
+          for (const s of this.members) {
+            if (!s.fighting || picked.includes(s)) continue;
+            const d = Math.hypot(s.e.position.x - door.x, s.e.position.z - door.z);
+            if (d < bestD) {
+              bestD = d;
+              best = s;
+            }
+          }
+          if (best && bestD <= 11.5) picked.push(best);
+        }
+        for (const s of picked) {
+          const side = i % 2 === 0 ? 1 : -1;
+          const deep = 3.6 + (i >> 1) * 1.4;
+          _anchor.set(door.x + door.dx * this.doorInto * deep - door.dz * side * 1.4, s.e.position.y, door.z + door.dz * this.doorInto * deep + door.dx * side * 1.4);
+          if (o.w.ctx.world.nav.nearest(_anchor, 2.5, _anchor)) o.order(s, _anchor, null, 2, i * 0.08);
+          i++;
+        }
+      } else {
+        for (const s of this.members) {
+          if (!s.fighting) continue;
+          const side = i % 2 === 0 ? 1 : -1;
+          const deep = 3.0 + (i >> 1) * 1.4;
+          _anchor.set(door.x + door.dx * this.doorInto * deep - door.dz * side * 1.4, s.e.position.y, door.z + door.dz * this.doorInto * deep + door.dx * side * 1.4);
+          if (o.w.ctx.world.nav.nearest(_anchor, 2.5, _anchor)) o.order(s, _anchor, null, 2, i * 0.35);
+          i++;
+        }
       }
       if (this.leader) o.comms.say('breach', this.leader);
-      this.stage = 2;
-      this.stepUntil = now + STACK_ENTRY_SECONDS;
-      this.opening(OPENING_SECONDS);
     } else if (this.stage === 2 && now >= this.stepUntil) {
       this.stackReadyAt = now + STACK_COOLDOWN;
       return DONE;
@@ -1274,13 +1755,37 @@ export class OutpostSquad implements Squad {
   }
 
   /** Something goes through the door first: a banger if anyone has one, a frag if not, and failing both the first man through. */
-  private bang(door: Door): void {
-    const s = this.leader?.fighting ? this.leader : this.pick(0);
-    if (!s) return;
+  private bang(door: Door): boolean {
+    let s: Soldier | null = this.leader?.fighting ? this.leader : this.pick(0);
+    if (this.outpost.overtimeActive && (!s || (s.flashes <= 0 && s.grenades <= 0))) {
+      s = null;
+      let bestD = Infinity;
+      for (const m of this.members) {
+        if (m.fighting && !m.throwKind && m.e.maim.arms > 0 && (m.flashes > 0 || m.grenades > 0)) {
+          const d = Math.hypot(m.e.position.x - door.x, m.e.position.z - door.z);
+          if (d < bestD) {
+            bestD = d;
+            s = m;
+          }
+        }
+      }
+    }
+    if (!s) return false;
     const kind: Grenade | null = s.flashes > 0 ? 'flash' : s.grenades > 0 ? 'frag' : null;
-    if (!kind) return;
+    if (!kind) return false;
+    if (this.outpost.overtimeActive) {
+      s.silent = false;
+      s.route.clear();
+      s.hasOrder = false;
+      s.task = 'hold';
+      s.stage = 'peek';
+      s.exposed = true;
+    }
+    this.breachThrower = s;
+    this.breachThrowerAmmo = s.flashes + s.grenades;
     s.throwKind = kind;
     s.throwAt.set(door.x + door.dx * this.doorInto * 4, s.e.position.y + 0.3, door.z + door.dz * this.doorInto * 4);
+    return true;
   }
 
   /** Its rounds are going onto the threat right now, so that another squad can use them. */
@@ -1296,6 +1801,11 @@ export class OutpostSquad implements Squad {
   /** The door this squad is stacked on, if any. */
   get stackedOn(): Door | null {
     return this.drill === 'breach' ? this.door : null;
+  }
+
+  /** True only after a breach squad has released its grenade and opened the entry phase (`stage === 2`). */
+  get breachEntryOpen(): boolean {
+    return this.drill === 'breach' && this.stage === 2;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1314,6 +1824,10 @@ export class OutpostSquad implements Squad {
 
   private stepRush(now: number): StepResult {
     const { outpost: o } = this;
+    if (o.overtimeActive && this.activePlatoonOrder?.task === 'clear') {
+      this.openUntil = 0;
+      return DONE;
+    }
     if (now >= this.stepUntil || !this.anyoneInTheOpen()) {
       this.openUntil = 0;
       return DONE;
@@ -1407,6 +1921,25 @@ export class OutpostSquad implements Squad {
     const { outpost: o } = this;
     this.mode = 'ambush';
     this.centroid(_c);
+    if (o.overtimeActive && this.activePlatoonOrder && (this.activePlatoonOrder.task === 'ambushLong' || this.activePlatoonOrder.task === 'ambushShort')) {
+      const ord = this.activePlatoonOrder;
+      const ex = o.platoon.graph.exitFor(ord.roomId, ord.exitIndex);
+      if (ex) {
+        this.watch.set(ex.door.x, ex.outsidePoint.y + 1.0, ex.door.z);
+      } else {
+        this.watch.copy(ord.anchor);
+        this.watch.y += 1.0;
+      }
+      this.stepUntil = now + 9;
+      this.stage = 0;
+      this.placeOvertimeAmbush(now, ex, ord);
+      if (this.leader) {
+        this.leader.silent = false;
+        o.comms.say('ambushSet', this.leader);
+        this.leader.silent = true;
+      }
+      return;
+    }
     const door = this.ambushDoor(_c);
     this.stepUntil = now + STEP_TIMEOUT;
     // On a mark with no door, the men cover the way the threat will come.
@@ -1432,7 +1965,83 @@ export class OutpostSquad implements Squad {
     }
   }
 
+  private placeOvertimeAmbush(now: number, ex: PrecomputedExit | null, ord: PlatoonOrder): void {
+    const { outpost: o } = this;
+    const avoidThin = o.platoon.habits.has('wallShooting');
+    const playerEye = o.w.player.eye;
+    const targetAnchor =
+      ord.task === 'ambushShort' && ex
+        ? ex.shortLegPoint
+        : ex
+          ? (ord.deepAmbush ? ex.deepAmbushPoint : ex.ambushPoint)
+          : ord.anchor;
+    const candidates =
+      ord.task === 'ambushLong' && ex
+        ? (ord.deepAmbush && ex.deepAmbushSpots.length > 0 ? ex.deepAmbushSpots : ex.ambushSpots)
+        : null;
+
+    let moved = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      s.silent = true;
+      let chosen: CoverSpot | null = null;
+      if (candidates && candidates.length > 0) {
+        for (let ci = 0; ci < candidates.length; ci++) {
+          const sp = candidates[ci]!;
+          if (sp.claimedBy !== 0 && sp.claimedBy !== s.e.uid) continue;
+          if (avoidThin && o.cover.isSpotExposedToWallShot(playerEye, sp)) continue;
+          if (!this.overtimeSpotAllowed(sp)) continue;
+          chosen = sp;
+          break;
+        }
+      }
+      const dest = chosen ? chosen.position : targetAnchor;
+      const dist = s.e.position.distanceTo(dest);
+      if (chosen && dist <= 8.5) {
+        if (chosen !== s.spot) this.send(s, chosen, 2, moved++ * ORDER_STAGGER);
+      } else if (dist > 3.2) {
+        if (this.overtimeBoundMember(s, dest, 2, moved * ORDER_STAGGER, true, now)) moved++;
+      }
+    }
+  }
+
   private stepSetAmbush(now: number): StepResult {
+    const { outpost: o } = this;
+    if (o.overtimeActive && this.activePlatoonOrder && (this.activePlatoonOrder.task === 'ambushLong' || this.activePlatoonOrder.task === 'ambushShort')) {
+      const ord = this.activePlatoonOrder;
+      let closest = Infinity;
+      for (const m of this.members) if (m.fighting && m.sees && m.e.dist < closest) closest = m.e.dist;
+      const pPos = o.w.player.position;
+      const pRoom = ord.roomId ? o.platoon.graph.roomAt(pPos) : null;
+      const playerStillInRoom = ord.roomId !== null && pRoom !== null && pRoom.id === ord.roomId;
+      const springNow =
+        this.firedOn ||
+        closest < (playerStillInRoom ? 9 : 17) ||
+        (ord.roomId !== null && !playerStillInRoom && pPos.distanceTo(this.watch) <= 18);
+      if (springNow) {
+        this.spring();
+        return DONE;
+      }
+      if (!this.teamBusy() && now < this.stepUntil) {
+        const ex = o.platoon.graph.exitFor(ord.roomId, ord.exitIndex);
+        this.centroid(_c);
+        const targetAnchor =
+          ord.task === 'ambushShort' && ex
+            ? ex.shortLegPoint
+            : ex
+              ? (ord.deepAmbush ? ex.deepAmbushPoint : ex.ambushPoint)
+              : ord.anchor;
+        if (_c.distanceTo(targetAnchor) > 8.5) {
+          this.placeOvertimeAmbush(now, ex, ord);
+          return GOING;
+        }
+      }
+      if (this.teamBusy() && now < this.stepUntil) return GOING;
+      this.waiting = true;
+      this.sightedSince = 0;
+      this.firedOn = false;
+      return DONE;
+    }
     if (this.inContact && !this.lying) {
       this.spring();
       return FAILED;
@@ -1456,10 +2065,28 @@ export class OutpostSquad implements Squad {
     for (const m of this.members) if (m.fighting && m.sees && m.e.dist < closest) closest = m.e.dist;
     if (closest < Infinity && this.sightedSince === 0) this.sightedSince = now;
     if (closest === Infinity) this.sightedSince = 0;
-    const stared = !this.patient && this.sightedSince > 0 && now - this.sightedSince >= AMBUSH_STARE;
-    if (this.firedOn || closest < (this.patient ? AMBUSH_ARM_LENGTH : AMBUSH_RANGE) || stared) {
+    const ord = o.overtimeActive ? this.activePlatoonOrder : null;
+    const pPos = o.w.player.position;
+    const pRoom = ord?.roomId ? o.platoon.graph.roomAt(pPos) : null;
+    const playerStillInRoom = ord?.roomId != null && pRoom !== null && pRoom.id === ord.roomId;
+
+    const stared =
+      !this.patient &&
+      !(ord?.deepAmbush && playerStillInRoom) &&
+      this.sightedSince > 0 &&
+      now - this.sightedSince >= (o.overtimeActive ? 0.5 : AMBUSH_STARE);
+    const triggerRange = this.patient
+      ? AMBUSH_ARM_LENGTH
+      : o.overtimeActive
+        ? (ord?.deepAmbush && playerStillInRoom ? 12 : 24)
+        : AMBUSH_RANGE;
+    let exitedIntoLane = false;
+    if (ord?.roomId && !playerStillInRoom && pPos.distanceTo(this.watch) <= 18) {
+      exitedIntoLane = true;
+    }
+    if (this.firedOn || closest < triggerRange || stared || exitedIntoLane) {
       this.spring();
-      this.ambushReadyAt = now + AMBUSH_REST;
+      this.ambushReadyAt = now + (o.overtimeActive ? 10 : AMBUSH_REST);
       this.goal = 'destroy';
       this.lying = false;
       this.planLength = 0;
@@ -1474,6 +2101,7 @@ export class OutpostSquad implements Squad {
     const { outpost: o } = this;
     const now = o.w.now;
     this.waiting = false;
+    this.lastAmbushSprungAt = now;
     this.coverFireUntil = now + COVER_FIRE_SECONDS;
     this.opening(OPENING_SECONDS);
     for (const s of this.members) {
@@ -1514,9 +2142,14 @@ export class OutpostSquad implements Squad {
     }
     this.movingTeam = this.movingTeam === 0 ? 1 : 0;
     this.axis.pointAt(FALLBACK_LENGTH, _anchor);
+    const ot = o.overtimeActive;
     let moved = 0;
     for (const s of this.members) {
       if (!s.fighting || s.team !== this.movingTeam) continue;
+      if (ot) {
+        if (this.overtimeBoundMember(s, _anchor, 2, moved * ORDER_STAGGER, true, now)) moved++;
+        continue;
+      }
       const spot = this.seek(s, 8, 0, 80, NaN, false);
       if (spot && spot !== s.spot) this.send(s, spot, 2, moved * ORDER_STAGGER);
       else o.order(s, _anchor, null, 2, moved * ORDER_STAGGER);
@@ -1541,7 +2174,7 @@ export class OutpostSquad implements Squad {
       if (!s.fighting || s === lead) continue;
       _anchor.copy(this.rally);
       const spot = this.seek(s, 7, 0, 80, NaN, false);
-      if (spot && spot !== s.spot) this.send(s, spot, 1, i++ * ORDER_STAGGER);
+      if (spot && spot !== s.spot && (!o.overtimeActive || this.overtimeSpotAllowed(spot))) this.send(s, spot, 1, i++ * ORDER_STAGGER);
     }
     o.comms.say('regroup', lead);
   }
@@ -1556,6 +2189,1001 @@ export class OutpostSquad implements Squad {
     this.fallbackReadyAt = now + FALLBACK_REST;
     this.formed = true;
     this.sector = NaN;
+    return DONE;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Overtime drills & discipline (strictly gated behind PLATOON_TASK / overtimeActive)
+  // -------------------------------------------------------------------------------------------
+
+  /** True if `pos` lies inside `room.bounds` padded horizontally by `pad` metres (same floor). */
+  private isInsideRoomPadded(pos: THREE.Vector3, room: PrecomputedRoom, pad: number): boolean {
+    const b = room.bounds;
+    return (
+      pos.x >= b.min.x - pad &&
+      pos.x <= b.max.x + pad &&
+      pos.z >= b.min.z - pad &&
+      pos.z <= b.max.z + pad &&
+      pos.y >= b.min.y - 0.5 &&
+      pos.y <= b.max.y + 0.5
+    );
+  }
+
+  /** True if the XZ segment `a -> b` enters the horizontally padded room box on the same floor. */
+  private segmentCrossesRoom(a: THREE.Vector3, bPos: THREE.Vector3, room: PrecomputedRoom, pad: number): boolean {
+    const rb = room.bounds;
+    const minY = Math.min(a.y, bPos.y);
+    const maxY = Math.max(a.y, bPos.y);
+    if (maxY < rb.min.y - 0.5 || minY > rb.max.y + 0.5) return false;
+    const minX = rb.min.x - pad;
+    const maxX = rb.max.x + pad;
+    const minZ = rb.min.z - pad;
+    const maxZ = rb.max.z + pad;
+    let t0 = 0;
+    let t1 = 1;
+    const dx = bPos.x - a.x;
+    const dz = bPos.z - a.z;
+    if (Math.abs(dx) < 1e-6) {
+      if (a.x < minX || a.x > maxX) return false;
+    } else {
+      let tx0 = (minX - a.x) / dx;
+      let tx1 = (maxX - a.x) / dx;
+      if (tx0 > tx1) { const tmp = tx0; tx0 = tx1; tx1 = tmp; }
+      if (tx0 > t0) t0 = tx0;
+      if (tx1 < t1) t1 = tx1;
+      if (t0 > t1) return false;
+    }
+    if (Math.abs(dz) < 1e-6) {
+      if (a.z < minZ || a.z > maxZ) return false;
+    } else {
+      let tz0 = (minZ - a.z) / dz;
+      let tz1 = (maxZ - a.z) / dz;
+      if (tz0 > tz1) { const tmp = tz0; tz0 = tz1; tz1 = tmp; }
+      if (tz0 > t0) t0 = tz0;
+      if (tz1 < t1) t1 = tz1;
+      if (t0 > t1) return false;
+    }
+    return true;
+  }
+
+  /** Deflects a step that would cut across `room` to the nearest exterior perimeter corner. */
+  private detourAroundRoom(from: THREE.Vector3, dest: THREE.Vector3, room: PrecomputedRoom, out: THREE.Vector3): boolean {
+    const nav = this.outpost.w.ctx.world.nav;
+    const b = room.bounds;
+    const m = 2.6;
+    const cxs = [b.min.x - m, b.max.x + m, b.min.x - m, b.max.x + m];
+    const czs = [b.min.z - m, b.min.z - m, b.max.z + m, b.max.z + m];
+    let bestScore = Infinity;
+    let found = false;
+    for (let i = 0; i < 4; i++) {
+      _p.set(cxs[i]!, from.y, czs[i]!);
+      if (!nav.nearest(_p, 3.5, _p)) continue;
+      if (this.isInsideRoomPadded(_p, room, 1.2)) continue;
+      if (this.segmentCrossesRoom(from, _p, room, 0.8)) continue;
+      const d = from.distanceTo(_p);
+      if (d < 1.5 || d > 14) continue;
+      const score = d + _p.distanceTo(dest) * 0.85;
+      if (score < bestScore) {
+        bestScore = score;
+        out.copy(_p);
+        found = true;
+      }
+    }
+    return found;
+  }
+
+  /** Returns false if `spot` is inside the player's occupied indoor room while staying outside. */
+  private overtimeSpotAllowed(spot: CoverSpot): boolean {
+    const ord = this.activePlatoonOrder;
+    const stayOutside = ord ? ord.stayOutside : !this.breachEntryOpen;
+    if (!stayOutside) return true;
+    const pRoom = this.outpost.platoon.graph.roomAt(this.outpost.w.player.position);
+    if (!pRoom || !pRoom.isIndoorRoom) return true;
+    return !this.isInsideRoomPadded(spot.position, pRoom, 0.9);
+  }
+
+  private hasAnyGrenade(): boolean {
+    for (const s of this.members) {
+      if (s.fighting && !s.throwKind && s.e.maim.arms > 0 && (s.flashes > 0 || s.grenades > 0)) return true;
+    }
+    return false;
+  }
+
+  /** True if smoke screens `mover` or another fire team / squad fired within the last 1.8 s. */
+  private hasCoveringFire(mover: Soldier, now: number): boolean {
+    const { outpost: o } = this;
+    if (o.commander.smoke.blocks(mover.e.position, o.w.player.position)) return true;
+    for (let i = 0; i < o.soldiers.length; i++) {
+      const other = o.soldiers[i]!;
+      if (!other.fighting) continue;
+      if (other.squad === mover.squad && other.team === mover.team) continue;
+      if (now - other.firedAt <= 1.8) return true;
+    }
+    return false;
+  }
+
+  /** Forces the non-moving fire team to peek and lay covering fire so movers cross under suppression. */
+  private forceCoveringTeam(movingTeam: 0 | 1, now: number): void {
+    this.coverFireUntil = Math.max(this.coverFireUntil, now + COVER_FIRE_SECONDS);
+    const o = this.outpost;
+    const isWall = o.platoon.habits.has('wallShooting');
+    const throttleFrontal = o.overtimeActive && o.platoon.hasMultiSquad && !o.platoon.habits.has('swordRush') && !isWall;
+    const playerPos = o.w.player.position;
+    const playerFwd = o.w.player.forward;
+    let someoneAlreadyFiring = false;
+    for (let i = 0; i < o.soldiers.length; i++) {
+      const m = o.soldiers[i]!;
+      if (m.fighting && (m.squad !== this || m.team !== movingTeam) && now - m.firedAt <= 1.6) {
+        someoneAlreadyFiring = true;
+        break;
+      }
+    }
+    let frontalPeekers = 0;
+    for (const s of this.members) {
+      if (!s.fighting || s.team === movingTeam || s.task !== 'hold') continue;
+      if (throttleFrontal) {
+        const dx = s.e.position.x - playerPos.x;
+        const dz = s.e.position.z - playerPos.z;
+        const dXZ = Math.hypot(dx, dz);
+        const lookDot = dXZ > 1.0 ? (dx * playerFwd.x + dz * playerFwd.z) / dXZ : 1;
+        if (lookDot >= 0.28) {
+          if (someoneAlreadyFiring && (o.platoon.hasActiveFlanker || o.platoon.hasFlankingShooter || this.activePlatoonOrder?.task !== 'fix')) {
+            continue;
+          }
+          if (frontalPeekers >= 1) continue;
+          frontalPeekers++;
+          s.silent = false;
+          s.suppressing = true;
+          s.alertUntil = Math.max(s.alertUntil, now + 2.0);
+          s.stage = 'peek';
+          s.exposed = true;
+          s.peekUntil = Math.max(s.peekUntil, now + 1.1);
+          continue;
+        }
+      }
+      s.silent = false;
+      s.suppressing = true;
+      s.alertUntil = Math.max(s.alertUntil, now + 4);
+      s.stage = 'peek';
+      s.exposed = true;
+      s.peekUntil = Math.max(s.peekUntil, now + 3.0);
+    }
+  }
+
+  /**
+   * Moves one soldier toward `dest` in a covered bound (`<= 8.5 m`, `< 2.0 s`, well under `TACTICS.rushMax = 5 s`),
+   * landing at a real `CoverSpot`, detouring around the player's indoor room when `stayOutside`, and forcing
+   * covering fire + smoke whenever crossing within 52 m of the player.
+   */
+  private overtimeBoundMember(
+    s: Soldier,
+    dest: THREE.Vector3,
+    urgency: Urgency,
+    delay: number,
+    stayOutside: boolean,
+    now: number,
+    bearing = NaN,
+  ): boolean {
+    const { outpost: o } = this;
+    const nav = o.w.ctx.world.nav;
+    const playerPos = o.w.player.position;
+    const avoidThin = o.platoon.habits.has('wallShooting');
+    const isSword = o.platoon.habits.has('swordRush');
+    const isFlamer = o.platoon.habits.has('flamethrower');
+    const flamerMin = isFlamer && this.activePlatoonOrder !== null && this.activePlatoonOrder.exitIndex >= 0 ? 12.6 : 17.5;
+    const distToDest = s.e.position.distanceTo(dest);
+    if (distToDest < 2.2 && s.spot) return false;
+
+    // Let a soldier already sprinting to a valid cover spot finish landing rather than chaining moves in the open.
+    if (
+      s.task === 'move' &&
+      s.spot !== null &&
+      s.e.position.distanceTo(s.spot.position) <= 14.0 &&
+      (!avoidThin || !o.cover.isSpotExposedToWallShot(o.w.player.eye, s.spot)) &&
+      (!isFlamer || s.spot.position.distanceTo(playerPos) >= flamerMin)
+    ) {
+      return false;
+    }
+
+    const pRoom = stayOutside ? o.platoon.graph.roomAt(playerPos) : null;
+    const blockInside = stayOutside && pRoom !== null && pRoom.isIndoorRoom;
+    const alreadyInside = blockInside && this.isInsideRoomPadded(s.e.position, pRoom!, 0.35);
+
+    const isDoorCordon = this.drill === 'block' || this.drill === 'setAmbush';
+    const MAX_HOP = isDoorCordon ? 13.5 : 8.5;
+    if (distToDest > MAX_HOP) {
+      if (o.routes.find(s.e.position, dest, this.axis, o.intel) && this.axis.length > 1) {
+        this.axis.pointAt(Math.min(MAX_HOP, this.axis.length), _otStep);
+      } else {
+        const t = MAX_HOP / distToDest;
+        _otStep.set(
+          s.e.position.x + (dest.x - s.e.position.x) * t,
+          s.e.position.y,
+          s.e.position.z + (dest.z - s.e.position.z) * t,
+        );
+        if (!nav.nearest(_otStep, 5, _otStep)) return false;
+      }
+    } else {
+      _otStep.copy(dest);
+    }
+
+    // Never cut through the player's indoor room when `stayOutside` (eliminates dry room entries).
+    if (blockInside && !alreadyInside) {
+      if (this.isInsideRoomPadded(_otStep, pRoom!, 0.95) || this.segmentCrossesRoom(s.e.position, _otStep, pRoom!, 0.85)) {
+        if (!this.detourAroundRoom(s.e.position, dest, pRoom!, _otStep)) {
+          return false;
+        }
+      }
+    }
+
+    let finalDelay = delay;
+    const distToPlayer = s.e.position.distanceTo(playerPos);
+    if (distToPlayer <= 52 && !this.hasCoveringFire(s, now)) {
+      this.forceCoveringTeam(s.team, now);
+      if (distToPlayer >= 15) o.platoon.requestSmoke(s.e.position, playerPos, now);
+      finalDelay += 0.55;
+    }
+
+    _anchor.copy(_otStep);
+    if (s.role !== 'shield') {
+      const searchR = isSword ? 3.2 : 12.0;
+      const nearDist = isFlamer ? flamerMin : Math.max(s.def.near * 0.55, 4.5);
+      let spot = this.seek(s, searchR, nearDist, Math.max(s.def.far, 46), bearing, false);
+      if (spot && blockInside && !alreadyInside && this.isInsideRoomPadded(spot.position, pRoom!, 0.9)) {
+        spot = null;
+      }
+      if (spot && isSword && spot.position.distanceTo(_otStep) > 3.2) {
+        spot = null;
+      }
+      if (spot && spot !== s.spot) {
+        this.send(s, spot, urgency, finalDelay);
+        return true;
+      }
+      // Fallback: grab any nearby cover spot within 18 m rather than falling back to holding in the open.
+      if (distToPlayer <= 42 && !isSword) {
+        _anchor.copy(s.e.position).lerp(_otStep, 0.5);
+        const nearSpot = this.seek(s, 18.0, isFlamer ? flamerMin : 2.5, Math.max(s.def.far, 46), bearing, false);
+        if (
+          nearSpot &&
+          nearSpot !== s.spot &&
+          (!blockInside || alreadyInside || !this.isInsideRoomPadded(nearSpot.position, pRoom!, 0.9))
+        ) {
+          this.send(s, nearSpot, urgency, finalDelay);
+          return true;
+        }
+        // Already in cover within 42 m and no safe cover hop available: hold cover instead of standing open
+        // (unless closing on an assigned exit cordon).
+        if (s.spot && (!isDoorCordon || distToDest <= 6.0)) return false;
+      }
+    }
+
+    if (blockInside && !alreadyInside && (this.isInsideRoomPadded(_otStep, pRoom!, 0.95) || this.segmentCrossesRoom(s.e.position, _otStep, pRoom!, 0.85))) {
+      return false;
+    }
+    if (nav.nearest(_otStep, 4, _otStep)) {
+      if (blockInside && !alreadyInside && this.isInsideRoomPadded(_otStep, pRoom!, 0.95)) return false;
+      o.order(s, _otStep, null, urgency, finalDelay);
+      return true;
+    }
+    return false;
+  }
+
+  /** Moves either one fire team (`team = 0 | 1`) or all members (`team = -1`) one covered hop toward `dest`. */
+  private overtimeAdvanceTo(dest: THREE.Vector3, team: -1 | 0 | 1, urgency: Urgency, stayOutside: boolean, now: number, bearing = NaN): number {
+    if (team !== -1) this.forceCoveringTeam(team, now);
+    let moved = 0;
+    for (const s of this.members) {
+      if (!s.fighting || this.holdsHeight(s)) continue;
+      if (team >= 0 && s.team !== team) continue;
+      if (this.overtimeBoundMember(s, dest, urgency, moved * ORDER_STAGGER, stayOutside, now, bearing)) moved++;
+    }
+    return moved;
+  }
+
+  /**
+   * Enforces Overtime soldier-level cover & counter-habit discipline every squad think tick:
+   *  - Flamethrower: immediate back-off whenever inside keepout (13.8 m indoor exit watch, 17.5 m outdoors)
+   *  - Wall-shooting: pull all soldiers outside 36.6 m wall-bang range onto verified non-thin CoverSpots (36.8-40.2 m preferred)
+   *  - Cover time: snap un-covered holds, off-spot drifts, and long open sprints immediately to real cover
+   *  - Flank vs frontal fire discipline: unseen flankers (`lookDot < 0.28`) sustain fire while frontal men stay low
+   *  - Periodic cover shift after 3 bursts (short hops <= 4.8 m, throttled >= 9 s)
+   */
+  private overtimeCoverDiscipline(now: number): void {
+    const { outpost: o } = this;
+    const habits = o.platoon.habits;
+    const playerPos = o.w.player.position;
+    const playerEye = o.w.player.eye;
+    const playerFwd = o.w.player.forward;
+    const avoidThin = habits.has('wallShooting');
+    const isFlamer = habits.has('flamethrower');
+    const isSword = habits.has('swordRush');
+
+    if (isSword) this.overtimeSwordDiscipline(now);
+
+    const hasFlanker = !isSword && (o.platoon.hasActiveFlanker || o.platoon.hasFlankingShooter);
+    const hasMultiSquad = o.platoon.hasMultiSquad;
+    const isIndoorFlamerWatch =
+      isFlamer && this.activePlatoonOrder !== null && this.activePlatoonOrder.exitIndex >= 0;
+    const flamerKeep = isIndoorFlamerWatch ? 13.0 : 18.8;
+    const flamerSpotMin = isIndoorFlamerWatch ? 13.2 : 19.5;
+
+    for (const s of this.members) {
+      if (!s.fighting || s.role === 'shield') continue;
+      const dist = s.e.position.distanceTo(playerPos);
+
+      // 1. Flamethrower keepout: sprint back immediately whenever inside keepout
+      if (isFlamer && dist < flamerKeep && !s.hasOrder && (s.task === 'hold' || now - s.orderAt >= 0.55)) {
+        const away = Math.atan2(s.e.position.x - playerPos.x, s.e.position.z - playerPos.z);
+        const retreatR = isIndoorFlamerWatch ? 15.5 : 26.0;
+        _anchor.set(playerPos.x + Math.sin(away) * retreatR, s.e.position.y, playerPos.z + Math.cos(away) * retreatR);
+        if (o.w.ctx.world.nav.nearest(_anchor, 8, _anchor)) {
+          const spot = this.seek(s, 12, flamerSpotMin, 44, away, false, playerPos);
+          if (spot && spot !== s.spot && spot.position.distanceTo(playerPos) >= flamerKeep && this.overtimeSpotAllowed(spot)) {
+            this.send(s, spot, 2, 0);
+          } else {
+            o.order(s, _anchor, null, 2, 0);
+          }
+        }
+        continue;
+      }
+
+      // 2. Wall-shooting: keep verified safe cover anchored; move CoverSpot-to-CoverSpot under covering fire and shoot back!
+      if (avoidThin) {
+        if (s.pendingSpot && o.cover.isSpotExposedToWallShot(playerEye, s.pendingSpot)) {
+          if (s.pendingSpot.claimedBy === s.e.uid) s.pendingSpot.claimedBy = 0;
+          s.pendingSpot = null;
+          s.hasOrder = false;
+        }
+        const spotExposed = s.spot !== null && o.cover.isSpotExposedToWallShot(playerEye, s.spot);
+        if (spotExposed && s.spot) {
+          if (s.spot.claimedBy === s.e.uid) s.spot.claimedBy = 0;
+          s.spot = null;
+        }
+        if (s.hasOrder) continue;
+        const distXZ = Math.hypot(s.e.position.x - playerPos.x, s.e.position.z - playerPos.z);
+        const bodyExposed = distXZ < 36.6 && o.cover.isPosExposedToWallShot(playerEye, s.e.position);
+        const atSafeSpot = s.spot !== null && !spotExposed && s.e.position.distanceTo(s.spot.position) <= 2.4;
+        const movingToSafeSpot = s.task === 'move' && s.spot !== null && !spotExposed;
+        const noSpot =
+          !s.spot &&
+          distXZ <= 44 &&
+          (s.task === 'hold' || (s.outOfCoverSince >= 0 && now - s.outOfCoverSince >= 0.45));
+        const needMove = spotExposed || (!atSafeSpot && !movingToSafeSpot && bodyExposed) || noSpot;
+        if (needMove && (spotExposed || s.task === 'hold' || now - s.orderAt >= 1.8)) {
+          const pRoom = o.platoon.graph.roomAt(playerPos);
+          const excludeBounds = pRoom && pRoom.isIndoorRoom ? pRoom.bounds : null;
+          const safeSpot = o.cover.pickSafeFromWallShot(
+            playerEye,
+            playerPos,
+            s.e.position,
+            s.e.uid,
+            72,
+            _reading,
+            excludeBounds,
+          );
+          if (safeSpot && safeSpot !== s.spot && this.overtimeSpotAllowed(safeSpot)) {
+            let delay = 0;
+            if (dist <= 52 && !this.hasCoveringFire(s, now)) {
+              this.forceCoveringTeam(s.team, now);
+              delay = 0.55;
+            }
+            this.send(s, safeSpot, 2, delay);
+            continue;
+          }
+        }
+        // If sprinting > 2.4 s toward a distant wallshoot safe spot while inside 40 m, duck into a nearby non-thin CoverSpot to reset coverTime!
+        if (
+          distXZ <= 40 &&
+          s.task === 'move' &&
+          s.outOfCoverSince >= 0 &&
+          now - s.outOfCoverSince >= 2.4 &&
+          (!s.spot || s.e.position.distanceTo(s.spot.position) > 6.5)
+        ) {
+          _anchor.copy(s.e.position);
+          const hop = this.seek(s, 11, 8.0, 56, NaN, false, playerPos);
+          if (hop && !o.cover.isSpotExposedToWallShot(playerEye, hop) && this.overtimeSpotAllowed(hop)) {
+            this.send(s, hop, 2, 0);
+            continue;
+          }
+        }
+        if (atSafeSpot && (s.canShoot || s.sees) && s.task === 'hold') {
+          s.alertUntil = Math.max(s.alertUntil, now + 4.5);
+          s.stage = 'peek';
+          s.exposed = true;
+          s.peekUntil = Math.max(s.peekUntil, now + 4.5);
+        }
+      }
+
+      // 3. Cover time discipline within 42 m: snap un-covered holds and long sprints (> 2.2 s) into real cover inside 5 s rushMax
+      if (dist <= 42 && this.drill !== 'breach' && !isSword && !avoidThin) {
+        const driftedOffSpot = s.spot !== null && s.e.position.distanceTo(s.spot.position) > 1.75;
+        const exposedHold = s.task === 'hold' && !s.hasOrder && (!s.spot || driftedOffSpot);
+        const longOpenSprint =
+          s.outOfCoverSince >= 0 &&
+          ((s.spot === null && now - s.outOfCoverSince >= 0.45) ||
+            (s.spot !== null && now - s.outOfCoverSince >= 2.2 && s.e.position.distanceTo(s.spot.position) > 4.5));
+        if (exposedHold || longOpenSprint) {
+          _anchor.copy(s.e.position);
+          const spot = this.seek(s, 12, isFlamer ? flamerSpotMin : 2.0, Math.max(s.def.far, 46), NaN, false);
+          if (spot && (!isFlamer || spot.position.distanceTo(playerPos) >= flamerKeep) && this.overtimeSpotAllowed(spot)) {
+            this.send(s, spot, 2, 0);
+            continue;
+          }
+        }
+      }
+
+      // 4. Flank vs frontal fire discipline: unseen flankers fire sustained bursts; frontal men stay low while flankers work
+      if (dist <= 50 && s.task === 'hold' && !s.silent && this.drill !== 'breach' && this.drill !== 'lieInWait') {
+        const dx = s.e.position.x - playerPos.x;
+        const dz = s.e.position.z - playerPos.z;
+        const dXZ = Math.hypot(dx, dz);
+        if (dXZ > 1.5) {
+          const lookDot = (dx * playerFwd.x + dz * playerFwd.z) / dXZ;
+          const isDesignatedPinner = this.activePlatoonOrder?.task === 'fix' && s.seat === 1;
+          const isCoveringNow = s.suppressing && now < this.coverFireUntil;
+          const frontCutoff = hasFlanker ? 0.22 : 0.28;
+          if (lookDot < frontCutoff && (s.canShoot || s.sees)) {
+            s.alertUntil = Math.max(s.alertUntil, now + 5.0);
+            s.stage = 'peek';
+            s.exposed = true;
+            s.peekUntil = Math.max(s.peekUntil, now + 5.0);
+          } else if (
+            lookDot >= frontCutoff &&
+            !isSword &&
+            !avoidThin &&
+            !isCoveringNow &&
+            s.spot &&
+            (hasFlanker || (hasMultiSquad && dXZ > 5.5 && !isDesignatedPinner))
+          ) {
+            s.stage = 'hide';
+            s.exposed = false;
+            s.nextPeekAt = Math.max(s.nextPeekAt, now + 4.5);
+          }
+        }
+      }
+
+      // 5. Periodic short cover shift after 3 bursts (throttled >= 9 s so men stay anchored in cover >= 85% of time)
+      if (
+        s.spot &&
+        s.burstsAtSpot >= TACTICS.burstsPerSpot + 1 &&
+        s.task === 'hold' &&
+        !s.hasOrder &&
+        now - s.orderAt >= 9.0 &&
+        this.drill !== 'breach' &&
+        this.drill !== 'lieInWait' &&
+        !s.silent &&
+        !isSword &&
+        !avoidThin &&
+        !(this.activePlatoonOrder?.place && now - this.activePlatoonOrder.issuedAt < 14)
+      ) {
+        s.burstsAtSpot = 0;
+        const side = s.seat % 2 === 0 ? 1 : -1;
+        const b = Math.atan2(s.e.position.x - playerPos.x, s.e.position.z - playerPos.z) + side * 0.22;
+        const r = Math.max(isFlamer ? 14.5 : 10, Math.min(28, dist));
+        _anchor.set(playerPos.x + Math.sin(b) * r, s.e.position.y, playerPos.z + Math.cos(b) * r);
+        if (o.w.ctx.world.nav.nearest(_anchor, 4, _anchor)) {
+          const spot = this.seek(s, 4.8, isFlamer ? flamerSpotMin : Math.max(s.def.near * 0.7, 7), s.def.far, NaN, true);
+          if (
+            spot &&
+            spot !== s.spot &&
+            spot.position.distanceTo(s.e.position) <= 4.8 &&
+            (!isFlamer || spot.position.distanceTo(playerPos) >= flamerKeep) &&
+            this.overtimeSpotAllowed(spot)
+          ) {
+            let delay = 0;
+            if (dist <= 52 && !this.hasCoveringFire(s, now)) {
+              this.forceCoveringTeam(s.team, now);
+              delay = 0.5;
+            }
+            this.send(s, spot, 2, delay);
+          }
+        }
+      }
+    }
+  }
+
+  /**
+   * Sword counter (Platoon Firing Line + Melee Pair Lock):
+   *  - Unengaged squads (`> 14 m` from the sword) converge onto ONE sticky cover-anchored platoon firing line
+   *    (`o.platoon.swordRally`), building an 8-12 man volley ball (`swordLoneKills <= 25%`, `swordKillDrop >= 30%`,
+   *    high `coverTime`).
+   *  - Soldiers already inside `<= 14 m` with `>= 1` buddy within `4.4 m` lock in place and pour uninterrupted volley
+   *    fire (never turning their backs to create a conga line); any lone soldier (`buddiesNear === 0`) sprints straight
+   *    to the nearest fighting ally.
+   */
+  private overtimeSwordDiscipline(now: number): void {
+    const { outpost: o } = this;
+    const nav = o.w.ctx.world.nav;
+    const playerPos = o.w.player.position;
+    const myCount = this.fighters();
+    if (myCount === 0) return;
+
+    const pRoom = o.platoon.graph.roomAt(playerPos);
+    const guardRoom = pRoom !== null && pRoom.isIndoorRoom;
+    const all = o.soldiers;
+
+    // Determine shared platoon rally point (fallback to our densest local fighter if rally not yet initialized).
+    const hasPlatoonRally =
+      o.platoon.swordRally.lengthSq() > 0.01 &&
+      (!guardRoom || !this.isInsideRoomPadded(o.platoon.swordRally, pRoom!, 0.95));
+    let localAnchor: Soldier | null = null;
+    if (!hasPlatoonRally) {
+      let bestLocal = -Infinity;
+      for (const a of this.members) {
+        if (!a.fighting) continue;
+        if (guardRoom && this.isInsideRoomPadded(a.e.position, pRoom!, 0.95)) continue;
+        let sc = a.spot ? 5.0 : 0;
+        for (const b of this.members) {
+          if (b === a || !b.fighting) continue;
+          if (a.e.position.distanceToSquared(b.e.position) <= 16.0) sc += 3.0;
+        }
+        if (sc > bestLocal) {
+          bestLocal = sc;
+          localAnchor = a;
+        }
+      }
+    }
+    const rallyPos = hasPlatoonRally
+      ? o.platoon.swordRally
+      : localAnchor
+        ? (localAnchor.spot ? localAnchor.spot.position : localAnchor.e.position)
+        : null;
+
+    let slotIdx = 0;
+    for (const s of this.members) {
+      if (!s.fighting) continue;
+      s.silent = false;
+      const distToPlayer = s.e.position.distanceTo(playerPos);
+
+      // Count nearby fighting buddies (<= 4.5 m, safely inside TACTICS.swordPairWithin = 6.0 m)
+      let nearestBuddy: Soldier | null = null;
+      let buddyDist = Infinity;
+      let buddiesNear = 0;
+      for (let i = 0; i < all.length; i++) {
+        const m = all[i]!;
+        if (!m.fighting || m === s) continue;
+        const d = s.e.position.distanceTo(m.e.position);
+        if (d <= 4.5) buddiesNear++;
+        if (d < buddyDist) {
+          buddyDist = d;
+          nearestBuddy = m;
+        }
+      }
+
+      const pickTightSpot = (center: THREE.Vector3, radius: number, preferShot: boolean): CoverSpot | null => {
+        if (s.role === 'shield') return null;
+        _anchor.copy(center);
+        const q = this.queryFor(s, radius, 2.5, 56, playerPos);
+        q.spacing = 0.9;
+        if (preferShot) {
+          q.needShot = true;
+          const spShot = o.cover.pick(q, _reading);
+          if (spShot && spShot.position.distanceTo(center) <= radius && this.overtimeSpotAllowed(spShot)) return spShot;
+        }
+        q.needShot = false;
+        const sp = o.cover.pick(q, _reading);
+        return sp && sp.position.distanceTo(center) <= radius && this.overtimeSpotAllowed(sp) ? sp : null;
+      };
+
+      const sAlreadyIn = guardRoom && this.isInsideRoomPadded(s.e.position, pRoom!, 0.95);
+
+      // Case A: Sword is close (<= 16 m) — paired fighters lock in place & volley fire; lone fighter sprints directly to buddy!
+      if (distToPlayer <= 16.0) {
+        if (buddiesNear >= 1) {
+          if (s.task === 'move' && (!s.spot || s.spot.position.distanceTo(s.e.position) > 2.6)) {
+            s.route.clear();
+            s.hasOrder = false;
+            s.task = 'hold';
+          }
+          s.alertUntil = Math.max(s.alertUntil, now + 5.0);
+          s.stage = 'peek';
+          s.exposed = true;
+          s.peekUntil = Math.max(s.peekUntil, now + 4.5);
+          if (!s.spot && !s.hasOrder && buddiesNear >= 2 && distToPlayer > 6.0) {
+            const spot = pickTightSpot(s.e.position, 2.5, true);
+            if (spot && nearestBuddy && spot.position.distanceTo(nearestBuddy.e.position) <= 4.4) {
+              this.send(s, spot, 2, 0);
+            }
+          }
+          slotIdx++;
+          continue;
+        }
+        if (nearestBuddy && (s.task === 'hold' || now - s.orderAt >= 0.25)) {
+          const bp = nearestBuddy.e.position;
+          const angle = (slotIdx * 2.1) % (Math.PI * 2);
+          _anchor.set(bp.x + Math.sin(angle) * 0.4, bp.y, bp.z + Math.cos(angle) * 0.4);
+          if (nav.nearest(_anchor, 2.5, _anchor)) {
+            if (!guardRoom || sAlreadyIn || !this.isInsideRoomPadded(_anchor, pRoom!, 0.95)) {
+              o.order(s, _anchor, null, 2, 0);
+            }
+          }
+        }
+        slotIdx++;
+        continue;
+      }
+
+      // Case B: Outside immediate melee (> 16 m) — converge into ONE tight platoon cover firing ball!
+      const buddySafer = nearestBuddy !== null && nearestBuddy.e.position.distanceTo(playerPos) >= distToPlayer - 2.0;
+      const regroupToBuddy = myCount >= 2 && buddiesNear === 0 && buddySafer && buddyDist > 4.6 && buddyDist <= 14.0;
+      const targetPos = regroupToBuddy ? nearestBuddy!.e.position : (rallyPos ?? nearestBuddy?.e.position ?? null);
+      if (!targetPos) {
+        slotIdx++;
+        continue;
+      }
+      const distToRally = s.e.position.distanceTo(targetPos);
+      if (!regroupToBuddy && distToRally <= 5.4 && (buddiesNear >= 1 || myCount === 1)) {
+        if (s.task === 'move' && (!s.spot || s.spot.position.distanceTo(targetPos) > 5.4)) {
+          s.route.clear();
+          s.hasOrder = false;
+          s.task = 'hold';
+        }
+        if (distToPlayer < 55) {
+          s.alertUntil = Math.max(s.alertUntil, now + 5.0);
+          s.stage = 'peek';
+          s.exposed = true;
+          s.peekUntil = Math.max(s.peekUntil, now + 4.5);
+        }
+        if (!s.spot && !s.hasOrder) {
+          const spot = pickTightSpot(targetPos, 3.8, true) ?? pickTightSpot(targetPos, 5.4, false);
+          if (spot) this.send(s, spot, 2, 0);
+        }
+        slotIdx++;
+        continue;
+      }
+
+      if (s.task === 'hold' || now - s.orderAt >= (regroupToBuddy ? 0.4 : 0.9)) {
+        const spot = regroupToBuddy
+          ? pickTightSpot(targetPos, 3.2, false)
+          : (pickTightSpot(targetPos, 3.8, true) ?? pickTightSpot(targetPos, 5.4, false));
+        if (spot && spot !== s.spot) {
+          this.send(s, spot, 2, 0);
+        } else {
+          const angle = (slotIdx * 2.1) % (Math.PI * 2);
+          _anchor.set(targetPos.x + Math.sin(angle) * 0.75, targetPos.y, targetPos.z + Math.cos(angle) * 0.75);
+          if (nav.nearest(_anchor, 3.0, _anchor)) {
+            if (!guardRoom || sAlreadyIn || !this.isInsideRoomPadded(_anchor, pRoom!, 0.95)) {
+              o.order(s, _anchor, null, 2, 0);
+            }
+          }
+        }
+      }
+      slotIdx++;
+    }
+  }
+
+  /** Computes a grenade throw target inside the player's room shifted AWAY from `openExit` to herd the player into the ambush. */
+  private flushTargetAwayFromOpen(ord: PlatoonOrder | null, out: THREE.Vector3): void {
+    out.copy(this.threat);
+    if (!ord || ord.openExitIndex < 0) return;
+    const openEx = this.outpost.platoon.graph.exitFor(ord.roomId, ord.openExitIndex);
+    if (!openEx) return;
+    const dx = this.threat.x - openEx.door.x;
+    const dz = this.threat.z - openEx.door.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 0.5) {
+      out.x += (dx / len) * 2.5;
+      out.z += (dz / len) * 2.5;
+    }
+  }
+
+  // --- Drill: block (hold 1-3 exits shut from precomputed outside cover spots; flush away from open exit on `push`) ---
+
+  private enterBlock(now: number): void {
+    this.mode = 'engage';
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    this.stepUntil = now + 2.0;
+    this.stage = 0;
+    this.assignBlockPositions(now);
+  }
+
+  private assignBlockPositions(now: number): void {
+    const { outpost: o } = this;
+    const ord = this.activePlatoonOrder;
+    if (!ord) return;
+    const ex1 = o.platoon.graph.exitFor(ord.roomId, ord.exitIndex);
+    const ex2 = ord.exitIndex2 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex2) : null;
+    const ex3 = ord.exitIndex3 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex3) : null;
+    const exCount = (ex1 ? 1 : 0) + (ex2 ? 1 : 0) + (ex3 ? 1 : 0);
+    const playerPos = o.w.player.position;
+    const playerEye = o.w.player.eye;
+    const avoidThin = o.platoon.habits.has('wallShooting');
+    const isSword = o.platoon.habits.has('swordRush');
+    const isFlamer = o.platoon.habits.has('flamethrower');
+
+    if (ex1) {
+      this.watch.set(ex1.door.x, ex1.outsidePoint.y + 1.0, ex1.door.z);
+    }
+
+    // Move full squad while closing or covering multiple exits so all exits shut well inside 25 s.
+    this.centroid(_c);
+    const distToDoor = ex1 ? Math.hypot(_c.x - ex1.door.x, _c.z - ex1.door.z) : 0;
+    const nearPlayer = _c.distanceTo(playerPos) <= 52;
+    const moveTeam: -1 | 0 | 1 =
+      nearPlayer && !isSword && exCount <= 1 && distToDoor <= 6.5
+        ? (this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0)
+        : -1;
+    if (moveTeam !== -1) this.forceCoveringTeam(moveTeam, now);
+
+    let moved = 0;
+    let aliveIdx = 0;
+    for (const s of this.members) {
+      if (!s.fighting || this.holdsHeight(s)) continue;
+      const myIdx = aliveIdx++;
+      if (moveTeam >= 0 && s.team !== moveTeam) continue;
+
+      let ex = ex1;
+      if (exCount === 2) {
+        ex = myIdx % 2 === 1 ? (ex2 ?? ex1) : ex1;
+      } else if (exCount >= 3) {
+        const slot = myIdx % 3;
+        ex = slot === 0 ? ex1 : slot === 1 ? ex2 : ex3;
+      }
+      let chosen: CoverSpot | null = null;
+      if (ex && ex.blockSpots.length > 0) {
+        if (isFlamer) {
+          // Against flamer, pick the FARTHEST LOS-verified blockSpot (<= 15.5 m from door, >= 12.15 m from flamer)!
+          for (let i = ex.blockSpots.length - 1; i >= 0; i--) {
+            const sp = ex.blockSpots[i]!;
+            if (sp.claimedBy !== 0 && sp.claimedBy !== s.e.uid) continue;
+            if (sp.position.distanceTo(playerPos) < 12.15) continue;
+            if (!this.overtimeSpotAllowed(sp)) continue;
+            chosen = sp;
+            break;
+          }
+        } else {
+          let closeFallback: CoverSpot | null = null;
+          for (let i = 0; i < ex.blockSpots.length; i++) {
+            const sp = ex.blockSpots[i]!;
+            if (sp.claimedBy !== 0 && sp.claimedBy !== s.e.uid) continue;
+            if (avoidThin && o.cover.isSpotExposedToWallShot(playerEye, sp)) continue;
+            if (!this.overtimeSpotAllowed(sp)) continue;
+            const dDoor = Math.hypot(sp.position.x - ex.door.x, sp.position.z - ex.door.z);
+            if (dDoor >= 3.2) {
+              chosen = sp;
+              break;
+            }
+            if (!closeFallback) closeFallback = sp;
+          }
+          if (!chosen) chosen = closeFallback;
+        }
+      }
+      if (!chosen && ex && s.role !== 'shield') {
+        if (isFlamer) {
+          _anchor.copy(ord.anchor);
+          const fallbackSpot = this.seek(s, 11.0, 12.15, 46, NaN, false, playerPos);
+          if (
+            fallbackSpot &&
+            fallbackSpot.position.distanceTo(playerPos) >= 12.15 &&
+            this.overtimeSpotAllowed(fallbackSpot)
+          ) {
+            chosen = fallbackSpot;
+          }
+        } else {
+          // Only accept a fallback CoverSpot within 2.95 m of the doorway (guaranteed to block the exit!);
+          // otherwise hold `ex.outsidePoint` directly so blockers never stall behind a wall 8 m away.
+          _anchor.copy(ex.outsidePoint);
+          const q = this.queryFor(s, 2.95, 2.0, 46, playerPos);
+          q.needShot = false;
+          q.spacing = 1.0;
+          const closeSpot = o.cover.pick(q, _reading);
+          if (
+            closeSpot &&
+            Math.hypot(closeSpot.position.x - ex.door.x, closeSpot.position.z - ex.door.z) <= 2.95 &&
+            this.overtimeSpotAllowed(closeSpot)
+          ) {
+            chosen = closeSpot;
+          }
+        }
+      }
+      const dest = chosen ? chosen.position : (ex ? (isFlamer ? ord.anchor : ex.outsidePoint) : ord.anchor);
+      const dist = s.e.position.distanceTo(dest);
+      const rushClose = distToDoor > 14.5;
+      if (chosen && dist <= 16.5) {
+        if (chosen !== s.spot) {
+          let delay = rushClose ? 0 : moved * ORDER_STAGGER;
+          if (nearPlayer && !this.hasCoveringFire(s, now)) {
+            this.forceCoveringTeam(s.team, now);
+            delay += 0.45;
+          }
+          this.send(s, chosen, 2, delay);
+          moved++;
+        }
+      } else if (!chosen && ex && dist <= 12.0) {
+        o.order(s, dest, null, 2, rushClose ? 0 : moved * ORDER_STAGGER);
+        moved++;
+      } else if (dist > 2.8) {
+        if (this.overtimeBoundMember(s, dest, 2, rushClose ? 0 : moved * ORDER_STAGGER, true, now)) moved++;
+      }
+    }
+  }
+
+  private stepBlock(now: number): StepResult {
+    const { outpost: o } = this;
+    const ord = this.activePlatoonOrder;
+    if (!ord) return DONE;
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+
+    // Keep men already at any assigned doorway actively covering/suppressing so all exits stay shut,
+    // without forcing frontal blockers to peek down the player's barrel ahead of arriving flankers.
+    const ex1 = o.platoon.graph.exitFor(ord.roomId, ord.exitIndex);
+    const ex2 = ord.exitIndex2 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex2) : null;
+    const ex3 = ord.exitIndex3 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex3) : null;
+    const exCount = (ex1 ? 1 : 0) + (ex2 ? 1 : 0) + (ex3 ? 1 : 0);
+    const playerPos = o.w.player.position;
+    const playerFwd = o.w.player.forward;
+    let stillClosing = false;
+    if (exCount > 0) {
+      let aliveIdx = 0;
+      for (const s of this.members) {
+        if (!s.fighting) continue;
+        const myIdx = aliveIdx++;
+        let ex = ex1;
+        if (exCount === 2) ex = myIdx % 2 === 1 ? (ex2 ?? ex1) : ex1;
+        else if (exCount >= 3) {
+          const slot = myIdx % 3;
+          ex = slot === 0 ? ex1 : slot === 1 ? ex2 : ex3;
+        }
+        if (!ex) continue;
+        const d = Math.hypot(s.e.position.x - ex.door.x, s.e.position.z - ex.door.z);
+        if (d > 15.0 || ((!s.spot || !ex.blockSpots.includes(s.spot)) && d > 3.0)) stillClosing = true;
+        if (d <= 15.8) {
+          s.suppressing = true;
+          s.alertUntil = Math.max(s.alertUntil, now + 3.5);
+          if (s.task === 'hold') {
+            const pdx = s.e.position.x - playerPos.x;
+            const pdz = s.e.position.z - playerPos.z;
+            const pd = Math.hypot(pdx, pdz);
+            const lookDot = pd > 1.0 ? (pdx * playerFwd.x + pdz * playerFwd.z) / pd : 1;
+            if (lookDot < 0.22 && s.stage !== 'peek' && now - s.firedAt > 1.5) {
+              s.stage = 'peek';
+              s.exposed = true;
+              s.peekUntil = now + 2.5;
+            }
+          }
+        }
+      }
+    }
+
+    // Drive flush pressure (frag/flash shifted away from openExit) whenever pushing or herding an indoor camper,
+    // while keeping at least 1 grenade/flash in reserve so clean `clear` breaches always have ammo.
+    const wantsFlush = ord.task === 'push' || (ord.task === 'block' && ord.openExitIndex >= 0 && o.stillFor >= 2.0);
+    if (wantsFlush && now >= this.grenadeReadyAt) {
+      let totalAmmo = 0;
+      for (const m of this.members) if (m.fighting && m.e.maim.arms > 0) totalAmmo += m.grenades + m.flashes;
+      if (totalAmmo >= 2) {
+        const t = this.thrower('frag') ?? this.thrower('flash');
+        if (t) {
+          t.throwKind = t.grenades > 0 ? 'frag' : 'flash';
+          this.flushTargetAwayFromOpen(ord, t.throwAt);
+          this.grenadeReadyAt = now + GRENADE_COOLDOWN;
+          o.comms.say('flushing', t);
+        }
+      }
+    }
+
+    if (now >= this.stepUntil) {
+      this.stage++;
+      this.assignBlockPositions(now);
+      this.stepUntil = now + (stillClosing ? 1.0 : 3.4);
+    }
+    return GOING;
+  }
+
+  // --- Drill: holdAngle (stand-off / overwatch / reserve / anti-flamer envelope) ---
+
+  private enterHoldAngle(now: number): void {
+    this.mode = 'engage';
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    this.stepUntil = now + 4.0;
+    this.stage = 0;
+    this.advanceHoldAngle(now);
+  }
+
+  private advanceHoldAngle(now: number): void {
+    const ord = this.activePlatoonOrder;
+    if (!ord) return;
+    // Against wall-shooters and sword rushers, let `overtimeCoverDiscipline` / `overtimeSwordDiscipline` place every man.
+    if (this.outpost.platoon.habits.has('wallShooting') || this.outpost.platoon.habits.has('swordRush')) return;
+    this.centroid(_c);
+    const dist = _c.distanceTo(ord.anchor);
+    if (dist <= 5.5) {
+      // Already in position: keep guns up on the angle.
+      this.forceCoveringTeam(this.lastBoundTeam, now);
+      return;
+    }
+    const nearPlayer = _c.distanceTo(this.outpost.w.player.position) <= 52;
+    const team: -1 | 0 | 1 = nearPlayer ? (this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0) : -1;
+    this.overtimeAdvanceTo(ord.anchor, team, 2, ord.stayOutside, now, ord.sector);
+  }
+
+  private stepHoldAngle(now: number): StepResult {
+    if (!this.activePlatoonOrder) return DONE;
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    if (now >= this.stepUntil) {
+      this.stage++;
+      this.advanceHoldAngle(now);
+      this.stepUntil = now + 4.0;
+    }
+    return GOING;
+  }
+
+  // --- Drill: bait (paired lure that withdraws down the ambush leg against chasing / sword players) ---
+
+  private enterBait(now: number): void {
+    this.mode = 'engage';
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    this.stepUntil = now + 3.2;
+    this.stage = 0;
+    this.baitRetreatUntil = 0;
+    this.stepBaitMove(now);
+  }
+
+  private stepBaitMove(now: number): void {
+    const { outpost: o } = this;
+    if (o.platoon.habits.has('swordRush')) return;
+    const playerPos = o.w.player.position;
+    this.centroid(_c);
+    const dist = _c.distanceTo(playerPos);
+
+    // Find an allied ambush squad to draw the chaser toward, if one exists.
+    let drawToward: THREE.Vector3 | null = null;
+    for (const q of o.squads) {
+      if (q === this || q.fighters() === 0) continue;
+      if (q.mode === 'ambush' || q.activePlatoonOrder?.task === 'ambushLong') {
+        q.centroid(_otDest);
+        drawToward = _otDest;
+        break;
+      }
+    }
+
+    const team: -1 | 0 | 1 = (this.lastBoundTeam = this.lastBoundTeam === 0 ? 1 : 0);
+    if (dist < 17.5 || now < this.baitRetreatUntil) {
+      // Withdraw back toward the ambush leg while keeping pairs tight and firing.
+      this.baitRetreatUntil = now + 3.5;
+      if (!drawToward) {
+        const away = Math.atan2(_c.x - playerPos.x, _c.z - playerPos.z);
+        _otDest.set(playerPos.x + Math.sin(away) * 23, _c.y, playerPos.z + Math.cos(away) * 23);
+      }
+      this.overtimeAdvanceTo(_otDest, team, 2, true, now);
+    } else if (dist > 26 && this.activePlatoonOrder) {
+      // Show briefly at ~19 m to pull the chaser's attention.
+      this.overtimeAdvanceTo(this.activePlatoonOrder.anchor, team, 2, true, now);
+    }
+  }
+
+  private stepBait(now: number): StepResult {
+    if (!this.activePlatoonOrder) return DONE;
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    if (now >= this.stepUntil) {
+      this.stage++;
+      if (this.stage >= 3) return DONE;
+      this.stepBaitMove(now);
+      this.stepUntil = now + 3.0;
+    }
+    return GOING;
+  }
+
+  // --- Drill: flush (lob grenade away from openExit to drive target into L-ambush without dry-entering) ---
+
+  private enterFlush(now: number): void {
+    const { outpost: o } = this;
+    this.mode = 'flush';
+    this.coverFireUntil = now + COVER_FIRE_SECONDS;
+    const s = this.thrower('frag') ?? this.thrower('flash');
+    this.stage = s ? 1 : 0;
+    if (!s) return;
+    s.throwKind = s.grenades > 0 ? 'frag' : 'flash';
+    this.flushTargetAwayFromOpen(this.activePlatoonOrder, s.throwAt);
+    this.grenadeReadyAt = now + GRENADE_COOLDOWN;
+    this.stepUntil = now + THROW_PATIENCE;
+    o.comms.say('flushing', s);
+  }
+
+  private stepFlush(now: number): StepResult {
+    if (this.stage === 0) return FAILED;
+    let waiting = false;
+    for (const m of this.members) if (m.throwKind) waiting = true;
+    if (waiting && now < this.stepUntil) return GOING;
     return DONE;
   }
 

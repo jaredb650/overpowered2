@@ -239,16 +239,26 @@ function integrateAir(e: Enemy, w: AiWorld, dt: number): void {
   e.push.multiplyScalar(pushDecay);
   e.reel.multiplyScalar(reelDecay);
   e.verticalSpeed += GRAVITY * dt;
-  e.position.x += (e.velocity.x + e.push.x + e.reel.x) * dt;
-  e.position.z += (e.velocity.z + e.push.z + e.reel.z) * dt;
+  const airNx = e.position.x + (e.velocity.x + e.push.x + e.reel.x) * dt;
+  const airNz = e.position.z + (e.velocity.z + e.push.z + e.reel.z) * dt;
+  const outpost = w.enemies?.outpost;
+  if (outpost && outpost.blocksRoomEntry(e, airNx, airNz)) {
+    e.velocity.x = e.velocity.z = 0;
+    e.push.x = e.push.z = 0;
+  } else {
+    e.position.x = airNx;
+    e.position.z = airNz;
+  }
   e.position.y += e.verticalSpeed * dt;
   if (e.flightLeft > 0) {
     e.flightLeft -= dt;
     // A leap ends over the spot it was aimed at. A long one moves far enough in a slow frame to step over a narrow
     // landing, and with nothing to stop it, it would carry on off the edge of the map.
     if (e.flightLeft <= 0) {
-      e.position.x = e.leapTarget.x;
-      e.position.z = e.leapTarget.z;
+      if (!outpost || !outpost.blocksRoomEntry(e, e.leapTarget.x, e.leapTarget.z)) {
+        e.position.x = e.leapTarget.x;
+        e.position.z = e.leapTarget.z;
+      }
       e.velocity.x = e.velocity.z = 0;
     }
   }
@@ -284,6 +294,8 @@ function tryJumpUp(e: Enemy, w: AiWorld, dir: THREE.Vector3): boolean {
   if (Number.isNaN(landing)) return false;
   const rise = landing - e.position.y;
   if (rise < STEP_UP || rise > JUMP_HEIGHT) return false;
+  const outpost = w.enemies?.outpost;
+  if (outpost && outpost.blocksRoomEntry(e, x, z)) return false;
   _q.set(x, landing, z);
   e.char.anim.play('leap');
   leapTo(e, _q, clamp(0.45 + rise * 0.07, 0.45, 0.9), 1);
@@ -396,6 +408,8 @@ function crossLink(e: Enemy, w: AiWorld): boolean {
   const kind = w.ctx.world.nav.linkAhead(e.position, _q, 2);
   if (kind === 'pad') return takePad(e, w);
   if (kind !== 'jump') return false;
+  const outpost = w.enemies?.outpost;
+  if (outpost && outpost.blocksRoomEntry(e, _q.x, _q.z)) return false;
   leapAcross(e, w, 1);
   return true;
 }
@@ -410,6 +424,22 @@ function moveOnGround(e: Enemy, w: AiWorld, stepX: number, stepZ: number, dt: nu
   if (wanted > 0.5 && crossLink(e, w)) return;
   let nx = e.position.x + stepX;
   let nz = e.position.z + stepZ;
+
+  // Overtime room-entry discipline: non-breach soldiers outside the player's indoor room slide along the threshold instead of jostling in dry.
+  const outpost = w.enemies?.outpost;
+  if (outpost && outpost.blocksRoomEntry(e, nx, nz)) {
+    if (!outpost.blocksRoomEntry(e, nx, e.position.z)) {
+      nz = e.position.z;
+      e.velocity.z = 0;
+    } else if (!outpost.blocksRoomEntry(e, e.position.x, nz)) {
+      nx = e.position.x;
+      e.velocity.x = 0;
+    } else {
+      nx = e.position.x;
+      nz = e.position.z;
+      e.velocity.x = e.velocity.z = 0;
+    }
+  }
 
   const gdx = nx - e.groundSampleAt.x;
   const gdz = nz - e.groundSampleAt.y;
@@ -473,6 +503,8 @@ function trackProgress(e: Enemy, w: AiWorld, dt: number, wanted: number): void {
   e.lastProgress.copy(e.position);
   if (e.mode === 'flow' || w.now < e.flowUntil) {
     if (w.ctx.world.nav.nearest(e.position, 3, _p)) {
+      const outpost = w.enemies?.outpost;
+      if (outpost && outpost.blocksRoomEntry(e, _p.x, _p.z)) return;
       e.position.copy(_p);
       e.groundY = _p.y;
       e.groundSampleAt.set(_p.x, _p.z);

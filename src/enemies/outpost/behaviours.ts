@@ -61,7 +61,23 @@ function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
     r.next++;
     if (r.done) return true;
   }
-  e.moveTarget.set(r.x[r.next]!, r.y[r.next]!, r.z[r.next]!);
+  const nx = r.x[r.next]!;
+  const ny = r.y[r.next]!;
+  const nz = r.z[r.next]!;
+  if (wouldEnterPlayerRoom(e, w, s, nx, ny, nz, 1.05)) {
+    const p = e.position;
+    e.moveTarget.copy(p);
+    e.velocity.x = e.velocity.z = 0;
+    e.mode = 'hold';
+    s.route.clear();
+    s.hasOrder = false;
+    if (s.spot && Math.hypot(p.x - s.spot.position.x, p.z - s.spot.position.z) > 2.0) {
+      s.spot.claimedBy = 0;
+      s.spot = null;
+    }
+    return true;
+  }
+  e.moveTarget.set(nx, ny, nz);
   if (w.now >= s.progressAt) {
     const moved = e.position.distanceTo(s.progressFrom);
     s.progressFrom.copy(e.position);
@@ -74,11 +90,74 @@ function walkRoute(e: Enemy, s: Soldier, w: AiWorld): boolean {
   return false;
 }
 
+function wouldEnterPlayerRoom(
+  e: Enemy,
+  w: AiWorld,
+  s: Soldier,
+  tx: number,
+  ty: number,
+  tz: number,
+  pad: number,
+): boolean {
+  const o = w.enemies.outpost;
+  if (!o || !o.overtimeActive || !s.fighting || s.squad.breachEntryOpen) return false;
+  const pRoom = o.platoon.graph.roomAt(w.player.position);
+  if (!pRoom || !pRoom.isIndoorRoom) return false;
+  const b = pRoom.bounds;
+  const p = e.position;
+  // Match metrics.ts exact `bounds.containsPoint` so nobody within 0.1 m outside the room slips past the guard!
+  if (b.containsPoint(p)) return false;
+  const endIn =
+    tx >= b.min.x - pad &&
+    tx <= b.max.x + pad &&
+    tz >= b.min.z - pad &&
+    tz <= b.max.z + pad &&
+    ty >= b.min.y - 0.5 &&
+    ty <= b.max.y + 0.5;
+  if (endIn) return true;
+  if (Math.max(p.y, ty) < b.min.y - 0.5 || Math.min(p.y, ty) > b.max.y + 0.5) return false;
+  // Exact XZ segment-vs-AABB test so corner-cutting paths never cross the room threshold dry.
+  const sPad = pad * 0.85;
+  const minX = b.min.x - sPad;
+  const maxX = b.max.x + sPad;
+  const minZ = b.min.z - sPad;
+  const maxZ = b.max.z + sPad;
+  let t0 = 0;
+  let t1 = 1;
+  const dx = tx - p.x;
+  const dz = tz - p.z;
+  if (Math.abs(dx) < 1e-6) {
+    if (p.x < minX || p.x > maxX) return false;
+  } else {
+    let tx0 = (minX - p.x) / dx;
+    let tx1 = (maxX - p.x) / dx;
+    if (tx0 > tx1) { const tmp = tx0; tx0 = tx1; tx1 = tmp; }
+    if (tx0 > t0) t0 = tx0;
+    if (tx1 < t1) t1 = tx1;
+    if (t0 > t1) return false;
+  }
+  if (Math.abs(dz) < 1e-6) {
+    if (p.z < minZ || p.z > maxZ) return false;
+  } else {
+    let tz0 = (minZ - p.z) / dz;
+    let tz1 = (maxZ - p.z) / dz;
+    if (tz0 > tz1) { const tmp = tz0; tz0 = tz1; tz1 = tmp; }
+    if (tz0 > t0) t0 = tz0;
+    if (tz1 < t1) t1 = tz1;
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
 function hide(e: Enemy, w: AiWorld, s: Soldier): void {
   if (e.attack && e.attack.name !== 'grenade') finishAttack(e, w, true);
   s.stage = 'hide';
   s.exposed = s.blind = false;
-  if (s.spot) e.moveTarget.copy(s.spot.position);
+  if (s.spot && !wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.9)) {
+    e.moveTarget.copy(s.spot.position);
+  } else {
+    e.moveTarget.copy(e.position);
+  }
   pose(e, s.state === 'panicked' ? 'cower' : 'cover');
   s.nextPeekAt = w.now + rand(0.7, 1.5) * PEEK_WAIT_BY_STATE[s.state] * (1 + e.pressure * 1.5) / s.rankDef.exposure;
 }
@@ -99,7 +178,17 @@ function peek(e: Enemy, w: AiWorld, s: Soldier): void {
   s.exposed = true;
   // A panicking man holds his gun round the corner and pulls the trigger. He does not look.
   s.blind = panicked && chance(0.6);
-  e.moveTarget.copy(s.blind ? spot.position : s.firePoint);
+  const fp = s.firePoint;
+  const stayAtSpot = s.blind || wouldEnterPlayerRoom(e, w, s, fp.x, fp.y, fp.z, 0.85);
+  if (stayAtSpot) {
+    if (!wouldEnterPlayerRoom(e, w, s, spot.position.x, spot.position.y, spot.position.z, 0.85)) {
+      e.moveTarget.copy(spot.position);
+    } else {
+      e.moveTarget.copy(e.position);
+    }
+  } else {
+    e.moveTarget.copy(fp);
+  }
   pose(e, s.blind ? 'cower' : s.fireSide < 0 ? 'leanLeft' : s.fireSide > 0 ? 'leanRight' : 'peek');
   s.peekUntil = w.now + (s.def.base ? rand(5.5, 8) : rand(2.8, 4.4)) * s.rankDef.exposure * (s.state === 'shaken' ? 0.6 : 1);
 }
@@ -124,7 +213,11 @@ const hold: Behaviour = {
     e.mode = 'point';
     e.pace = CROUCH_SHARE;
     e.face = 'lock';
-    e.moveTarget.copy(s.spot ? s.spot.position : e.position);
+    if (s.spot && !wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.85)) {
+      e.moveTarget.copy(s.spot.position);
+    } else {
+      e.moveTarget.copy(e.position);
+    }
     s.stage = 'hide';
     s.exposed = s.blind = false;
     s.nextPeekAt = w.now + rand(0.1, 0.7);
@@ -148,6 +241,19 @@ const hold: Behaviour = {
     else if (s.foe?.alive) s.aim.copy(s.foe.center);
     else q.fireOnLane(s, s.aim, now);
     s.suppressing = q.firesBlind(now);
+    const o = w.enemies.outpost;
+    if (o && o.overtimeActive) {
+      const ord = q.activePlatoonOrder;
+      if (ord && (ord.task === 'block' || ord.task === 'push' || ord.task === 'holdAngle' || ord.task === 'fix' || ord.task === 'security')) {
+        const ex = ord.exitIndex >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex) : null;
+        const ex2 = ord.exitIndex2 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex2) : null;
+        const ex3 = ord.exitIndex3 >= 0 ? o.platoon.graph.exitFor(ord.roomId, ord.exitIndex3) : null;
+        const near1 = ex !== null && Math.hypot(e.position.x - ex.door.x, e.position.z - ex.door.z) <= 16.0;
+        const near2 = ex2 !== null && Math.hypot(e.position.x - ex2.door.x, e.position.z - ex2.door.z) <= 16.0;
+        const near3 = ex3 !== null && Math.hypot(e.position.x - ex3.door.x, e.position.z - ex3.door.z) <= 16.0;
+        if (near1 || near2 || near3) s.suppressing = true;
+      }
+    }
     e.face = s.sees ? 'player' : 'lock';
     if (s.reloadUntil > 0) {
       if (now >= s.reloadUntil) {
@@ -163,11 +269,81 @@ const hold: Behaviour = {
       return;
     }
     if (!s.spot) {
+      // Overtime: snap immediately onto the nearest valid CoverSpot instead of standing in the open until next squad think.
+      if (o && o.overtimeActive && !s.hasOrder && s.role !== 'shield' && q.drill !== 'breach' && now >= s.orderAt + 0.35) {
+        if (q.snapToCoverNow(s, now)) return;
+      }
       // No wall to use. He gets low, unless he is the wall.
       s.stage = 'peek';
       s.exposed = true;
+      if (o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad && q.drill !== 'breach') {
+        const pPos = w.player.position;
+        const pFwd = w.player.forward;
+        const dx = e.position.x - pPos.x;
+        const dz = e.position.z - pPos.z;
+        const dXZ = Math.hypot(dx, dz);
+        if (dXZ > 1.5 && dXZ <= 48 && (dx * pFwd.x + dz * pFwd.z) / dXZ >= 0.28) {
+          const isDesignatedPinner = q.activePlatoonOrder?.task === 'fix' && s.seat === 1;
+          if (o.platoon.hasActiveFlanker || o.platoon.hasFlankingShooter || !isDesignatedPinner || now - s.firedAt < 4.5) {
+            s.exposed = false;
+          }
+        }
+      }
       pose(e, s.role === 'shield' ? 'stand' : s.state === 'panicked' ? 'cower' : 'crouch');
       return;
+    }
+    if (o && o.overtimeActive && q.drill !== 'breach' && q.drill !== 'lieInWait') {
+      // Instant per-soldier thin-cover eviction against a moving wall-shooter (no waiting for next 0.5 s squad think).
+      if (
+        o.platoon.habits.has('wallShooting') &&
+        !s.hasOrder &&
+        s.role !== 'shield' &&
+        o.cover.isSpotExposedToWallShot(w.player.eye, s.spot)
+      ) {
+        if (s.spot.claimedBy === e.uid) s.spot.claimedBy = 0;
+        s.spot = null;
+        q.snapToCoverNow(s, now);
+        return;
+      }
+      const pPos = w.player.position;
+      const dx = e.position.x - pPos.x;
+      const dz = e.position.z - pPos.z;
+      const dXZ = Math.hypot(dx, dz);
+      if (o.platoon.habits.has('swordRush')) {
+        // Against a sword rusher, never crouch silently behind cover while he sprints in: pour continuous volley fire!
+        if (dXZ <= 42 && (s.sees || s.canShoot)) {
+          if (s.stage === 'hide') peek(e, w, s);
+          s.exposed = true;
+          s.peekUntil = Math.max(s.peekUntil, now + 3.0);
+          return;
+        }
+      } else if (dXZ > 1.5 && dXZ <= 50) {
+        const pFwd = w.player.forward;
+        const lookDot = (dx * pFwd.x + dz * pFwd.z) / dXZ;
+        if (lookDot < 0.28 && (s.canShoot || s.sees)) {
+          if (s.stage === 'hide') peek(e, w, s);
+          s.peekUntil = Math.max(s.peekUntil, now + 5.0);
+          return;
+        }
+        if (lookDot >= 0.28 && (o.platoon.hasActiveFlanker || o.platoon.hasFlankingShooter)) {
+          if (s.stage === 'peek') hide(e, w, s);
+          s.nextPeekAt = Math.max(s.nextPeekAt, now + 4.5);
+          return;
+        }
+        if (lookDot >= 0.28 && dXZ > 5.5 && o.platoon.hasMultiSquad) {
+          const isDesignatedPinner = q.activePlatoonOrder?.task === 'fix' && s.seat === 1;
+          if (!isDesignatedPinner) {
+            if (s.stage === 'peek') hide(e, w, s);
+            s.nextPeekAt = Math.max(s.nextPeekAt, now + 4.5);
+            return;
+          }
+          if (s.stage === 'peek') {
+            s.peekUntil = Math.min(s.peekUntil, now + 0.45);
+          } else {
+            s.nextPeekAt = Math.max(s.nextPeekAt, now + 3.2);
+          }
+        }
+      }
     }
     if (s.stage === 'hide') {
       if (now >= s.nextPeekAt) peek(e, w, s);
@@ -193,8 +369,36 @@ const move: Behaviour = {
   },
   think(e, w) {
     const s = soldierOf(e)!;
+    const o = w.enemies.outpost;
+    if (o && o.overtimeActive && !s.squad.breachEntryOpen && s.route.count > 0 && !s.route.done) {
+      const tx = s.route.x[s.route.next]!;
+      const ty = s.route.y[s.route.next]!;
+      const tz = s.route.z[s.route.next]!;
+      if (wouldEnterPlayerRoom(e, w, s, tx, ty, tz, 0.95)) {
+        e.moveTarget.copy(e.position);
+        s.route.clear();
+        s.hasOrder = false;
+        s.task = 'hold';
+        if (s.spot && wouldEnterPlayerRoom(e, w, s, s.spot.position.x, s.spot.position.y, s.spot.position.z, 0.8)) {
+          s.spot.claimedBy = 0;
+          s.spot = null;
+        }
+        return;
+      }
+    }
     s.aim.copy(s.sees ? w.player.chest : s.squad.threat);
-    s.exposed = s.sees && s.def.firesOnTheMove;
+    let canFireMoving = s.sees && s.def.firesOnTheMove;
+    if (canFireMoving && o && o.overtimeActive && !o.platoon.habits.has('swordRush') && o.platoon.hasMultiSquad) {
+      const pPos = w.player.position;
+      const pFwd = w.player.forward;
+      const dx = e.position.x - pPos.x;
+      const dz = e.position.z - pPos.z;
+      const dXZ = Math.hypot(dx, dz);
+      if (dXZ > 3.5 && (dx * pFwd.x + dz * pFwd.z) / dXZ >= 0.28) {
+        canFireMoving = false;
+      }
+    }
+    s.exposed = canFireMoving;
     e.face = e.attack ? 'player' : 'move';
   },
   frame(e, w, dt) {
