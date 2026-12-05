@@ -155,16 +155,22 @@ export const LEG_POSES = {
     toeStart: [0, 0.42, -0.90],
     toeThrust: [-0.04, 0.94, -0.34],
   },
-  /** Head stomp: boot rises cleanly in front of camera near-plane into upper-center frame, then crushes squarely onto skull. */
+  /** Head stomp (curb stomp): high bent-knee chamber (~56° tuck -> ~74° apex coil) cleanly framed over skull, snapping to ~160° downward push kick. */
   stomp: {
-    hip: [0.16, -0.40, 0.14],
-    start: [0.24, -0.82, -0.26],
-    liftMid: [0.14, -0.16, -0.48],
-    poised: [0.02, 0.17, -0.58],
-    crush: [-0.01, -0.13, -0.82],
-    stow: [0.24, -0.88, -0.24],
-    toePoised: [0, 0.48, -0.88],
-    toeCrush: [0, 0.18, -0.98],
+    hip: [0.18, -0.44, -0.24],
+    hipChamber: [0.14, -0.355, -0.325],
+    hipCrush: [0.16, -0.40, -0.17],
+    start: [0.24, -0.94, -0.60],
+    liftMid: [0.11, -0.34, -0.68],
+    poised: [0.015, 0.054, -0.635],
+    crush: [-0.01, -0.125, -0.96],
+    retractMid: [0.14, -0.46, -0.74],
+    stow: [0.24, -0.96, -0.60],
+    poleChamber: [0.02, 1.0, 0.16],
+    poleCrush: [0.18, 1.0, 0.18],
+    toeStart: [-0.04, 0.72, -0.69],
+    toePoised: [-0.06, 0.88, -0.47],
+    toeCrush: [-0.04, 0.93, -0.36],
   },
   /** Flying double-leg dropkick: BOTH boots shoot out together across center-screen, flat soles forward. */
   diveKick: {
@@ -523,53 +529,102 @@ export class Legs {
       return;
     }
 
-    // Head stomp: boot looms huge in upper-center view (~125 ms), crashes visibly into lower-center viewport right onto
-    // the skull (~35 ms), holds & grinds violently inside frame so you clearly watch your boot crush their head, then retracts.
+    // Head stomp (curb stomp / downward push kick):
+    //   0.00..0.24  High bent-knee chamber: thigh climbs with smoothstep weight through a ~56° tuck into a ~76° high knee.
+    //   0.24..0.30  Loaded apex beat: crisp micro-coil tightening the bend (~74°) right over the victim before firing straight down.
+    //   0.30..0.39  Explosive piston extension: knee violently straightens (~74° -> ~160°) driving the flat sole down along -Z into the skull.
+    //   0.39..0.70  Heavy weight-bearing crush-grind hold inside lower-center frame while the head bursts underneath.
+    //   0.70..1.00  Knee re-bends low through `retractMid` off the bottom-right edge while the weapon draws back up.
     setLegVisible(this.legs[0]!, false);
     setLegVisible(this.legs[1]!, true);
     const P = LEG_POSES.stomp;
-    if (u < 0.30) {
-      const lin = u / 0.30;
-      const t = 1 - (1 - lin) ** 2;
+    let hx = P.hip[0]!, hy = P.hip[1]!, hz = P.hip[2]!;
+    let px = P.poleChamber[0]!, py = P.poleChamber[1]!, pz = P.poleChamber[2]!;
+    if (u < 0.24) {
+      const lin = u / 0.24;
+      const t = lin * lin * (3 - 2 * lin);
       along(P.start, P.liftMid, P.poised, t, _a);
-      // Slight late cock-up anticipation right before the slam so the boot never stalls flat at apex.
-      _a.y += 0.025 * Math.pow(lin, 3);
+      hx = lerp(P.hip[0]!, P.hipChamber[0]!, t);
+      hy = lerp(P.hip[1]!, P.hipChamber[1]!, t);
+      hz = lerp(P.hip[2]!, P.hipChamber[2]!, t);
+      px = lerp(P.poleCrush[0]!, P.poleChamber[0]!, t);
+      py = lerp(P.poleCrush[1]!, P.poleChamber[1]!, t);
+      pz = lerp(P.poleCrush[2]!, P.poleChamber[2]!, t);
+      _toe.set(
+        lerp(P.toeStart[0]!, P.toePoised[0]!, t),
+        lerp(P.toeStart[1]!, P.toePoised[1]!, t),
+        lerp(P.toeStart[2]!, P.toePoised[2]!, t),
+      );
+    } else if (u < 0.30) {
+      // Loaded apex beat: slight tight upward/inward coil pulling the boot closer to hip right before firing down.
+      const t = (u - 0.24) / 0.06;
+      const coil = Math.sin(t * Math.PI * 0.5);
+      _a.set(
+        P.poised[0]!,
+        P.poised[1]! + 0.008 * coil,
+        P.poised[2]! + 0.014 * coil,
+      );
+      hx = P.hipChamber[0]!;
+      hy = P.hipChamber[1]! + 0.006 * coil;
+      hz = P.hipChamber[2]!;
       _toe.set(P.toePoised[0]!, P.toePoised[1]!, P.toePoised[2]!);
-    } else if (u < 0.38) {
-      // Accelerating downward skull smash straight into lower-center of screen.
-      const t = ((u - 0.30) / 0.08) ** 3;
+    } else if (u < 0.39) {
+      // Explosive downward push kick: knee pistons from acute chamber (~74°) to locked straight (~160°).
+      const lin = (u - 0.30) / 0.09;
+      const t = Math.pow(lin, 1.75);
+      const peakY = P.poised[1]! + 0.008;
+      const peakZ = P.poised[2]! + 0.014;
       _a.set(
         lerp(P.poised[0]!, P.crush[0]!, t),
-        lerp(P.poised[1]!, P.crush[1]!, t),
-        lerp(P.poised[2]!, P.crush[2]!, t),
+        lerp(peakY, P.crush[1]!, t),
+        lerp(peakZ, P.crush[2]!, t),
       );
+      hx = lerp(P.hipChamber[0]!, P.hipCrush[0]!, t);
+      hy = lerp(P.hipChamber[1]! + 0.006, P.hipCrush[1]!, t);
+      hz = lerp(P.hipChamber[2]!, P.hipCrush[2]!, t);
+      px = lerp(P.poleChamber[0]!, P.poleCrush[0]!, t);
+      py = lerp(P.poleChamber[1]!, P.poleCrush[1]!, t);
+      pz = lerp(P.poleChamber[2]!, P.poleCrush[2]!, t);
       _toe.set(
         lerp(P.toePoised[0]!, P.toeCrush[0]!, t),
         lerp(P.toePoised[1]!, P.toeCrush[1]!, t),
         lerp(P.toePoised[2]!, P.toeCrush[2]!, t),
       );
     } else if (u < 0.70) {
-      // Heavy visible crush-grind hold inside the lower-center frame while the skull bursts underneath.
-      const t = (u - 0.38) / 0.32;
-      const grind = Math.sin(this.time * 165) * 0.013 * (1 - t);
+      // Heavy weight-bearing crush-grind hold inside the lower-center frame while the skull bursts underneath.
+      const t = (u - 0.39) / 0.31;
+      const grind = Math.sin(this.time * 165) * 0.012 * (1 - t);
       _a.set(
         P.crush[0]! + grind,
-        P.crush[1]! - 0.045 * Math.sin(t * Math.PI),
-        P.crush[2]! - 0.025 * (1 - t),
+        P.crush[1]! - 0.030 * Math.sin(t * Math.PI),
+        P.crush[2]! - 0.020 * (1 - t),
       );
+      hx = P.hipCrush[0]!;
+      hy = P.hipCrush[1]!;
+      hz = P.hipCrush[2]!;
+      px = P.poleCrush[0]!;
+      py = P.poleCrush[1]!;
+      pz = P.poleCrush[2]!;
       _toe.set(P.toeCrush[0]!, P.toeCrush[1]!, P.toeCrush[2]!);
     } else {
+      // Natural low knee re-bend as the boot peels off the skull and lowers cleanly out of the bottom-right frame.
       const t = (u - 0.70) / 0.30;
-      const e = Math.pow(t, 1.5);
-      _a.set(
-        lerp(P.crush[0]!, P.stow[0]!, e),
-        lerp(P.crush[1]!, P.stow[1]!, e),
-        lerp(P.crush[2]!, P.stow[2]!, e),
+      const e = Math.pow(t, 1.3);
+      along(P.crush, P.retractMid, P.stow, e, _a);
+      hx = lerp(P.hipCrush[0]!, P.hip[0]!, e);
+      hy = lerp(P.hipCrush[1]!, P.hip[1]!, e);
+      hz = lerp(P.hipCrush[2]!, P.hip[2]!, e);
+      px = P.poleCrush[0]!;
+      py = P.poleCrush[1]!;
+      pz = P.poleCrush[2]!;
+      _toe.set(
+        lerp(P.toeCrush[0]!, P.toeStart[0]!, e),
+        lerp(P.toeCrush[1]!, P.toeStart[1]!, e),
+        lerp(P.toeCrush[2]!, P.toeStart[2]!, e),
       );
-      _toe.set(P.toeCrush[0]!, P.toeCrush[1]!, P.toeCrush[2]!);
     }
-    _h.set(P.hip[0]!, P.hip[1]!, P.hip[2]!);
-    this.place(this.legs[1]!, _h, _a, _pole.set(0.28, 1, 0.24), _toe);
+    _h.set(hx, hy, hz);
+    this.place(this.legs[1]!, _h, _a, _pole.set(px, py, pz), _toe);
   }
 
   /** Two-bone solve from hip to ankle. Out of reach, the hip follows the foot: it is off screen and never seen to move. */
