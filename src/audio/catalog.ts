@@ -1169,6 +1169,23 @@ const stacks: SoundDef[] = [
     { id: 'sword_swing', pitch: 1.1, delay: 0.05, volume: 0.7 },
   ]),
   stack('katana_shing', [{ id: 'sword_deflect', pitch: 0.75, volume: 0.45 }]),
+  // The katana executions (docs/proposals/katana-executions.md, E4): stand-ins stacked from sounds already here until real
+  // recordings come. A layer must be one sound, never a stack or group, so `katana_shing` is written out as `sword_deflect`.
+  stack('katana_tap', [{ id: 'gear_rustle', pitch: 1.6, duration: 0.13, volume: 0.92 }, { id: 'sword_deflect', pitch: 1.05, duration: 0.084, volume: 0.124 }]),
+  stack('katana_thumb', [{ id: 'sword_deflect', pitch: 1.35, duration: 0.081, volume: 0.5 }]),
+  stack('katana_clang', [{ id: 'impact_metal', volume: 0.43 }, { id: 'sword_hit1', pitch: 1.15, volume: 0.43 }]),
+  stack('katana_flick', [{ id: 'sword_swing', pitch: 1.8, duration: 0.216, volume: 0.7 }, { id: 'blood_splatter', delay: 0.1, volume: 0.2 }]),
+  // A layer's `duration` is in the recording's own time (Voice.begin), so each cut here is the heard length x pitch. The
+  // windup only swells late, so the sheath's slide is taken from its rising end (0.38 to 0.62 s of it).
+  stack('katana_sheath', [{ id: 'sword_windup', pitch: 1.6, offset: 0.38, duration: 0.24, volume: 0.9 }]),
+  stack('katana_click', [{ id: 'sword_deflect', pitch: 1.65, duration: 0.083, volume: 0.32 }, { id: 'gear_rustle', pitch: 2, duration: 0.1, volume: 0.6 }]),
+  stack('katana_throat', [
+    { id: 'blood_spray_long', volume: 0.28 },
+    { id: 'blood_spray_jet', volume: 0.28 },
+    { id: 'exec_bleed_gush', volume: 0.17 },
+    { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
+  ]),
+  stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),
