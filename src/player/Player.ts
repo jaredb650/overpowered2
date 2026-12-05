@@ -37,6 +37,8 @@ const NEUTRAL_MODIFIERS: PlayerModifiers = { speed: 1, jump: 1, damageTaken: 1, 
 
 export class Player implements PlayerSystem {
   readonly position = new THREE.Vector3();
+  private teleports = 0;
+  get teleportRevision(): number { return this.teleports; }
   readonly eye = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
   readonly forward = new THREE.Vector3(0, 0, -1);
@@ -2290,6 +2292,7 @@ export class Player implements PlayerSystem {
 
   /** `keepMotion` (Blink): the velocity, the view pitch and the air moves (double jump, jet fuel) go through the jump unchanged. */
   teleport(position: THREE.Vector3, yaw?: number, keepMotion = false): void {
+    this.teleports++;
     const keepPitch = this.pitch;
     const hadDoubleJump = this.hasDoubleJump;
     const fuel = this.jetFuel;

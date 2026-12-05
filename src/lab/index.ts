@@ -178,8 +178,8 @@ export class Lab {
       }
     });
     window.addEventListener('keydown', e => this.onKey(e), true);
-    document.getElementById('game')!.addEventListener('mousedown', () => {
-      if (!this.opened && !ctx.input.locked && game.state === 'playing') ctx.input.requestLock();
+    document.getElementById('game')!.addEventListener('mousedown', e => {
+      if (e.button === 0 && !e.defaultPrevented && !this.opened && !ctx.input.locked && game.state === 'playing') ctx.input.requestLock();
     });
     requestAnimationFrame(this.frame);
   }
@@ -393,8 +393,12 @@ export class Lab {
       return;
     }
     if (e.code === 'Escape' && this.opened) {
-      e.stopPropagation();
-      this.setOpen(false);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) {
+        this.setOpen(false);
+        this.ctx.input.endFrame?.();
+      }
       return;
     }
     if (this.opened && this.game.state !== 'playing') {

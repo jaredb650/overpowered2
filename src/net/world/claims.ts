@@ -315,7 +315,7 @@ export class Claims implements WorldModule {
       : validVec(value?.origin) ? value.origin : [0, 0, 0];
     const verdict = this.w.validator.check(from, value, now, {
       eye, target: enemy.center.toArray() as Vec, size: enemy.char.rig.height, speed: enemy.velocity.length(),
-      ping: session.lobby.pingOf(from), down: this.w.life(from).down, visible: (origin, target) => this.w.visible(origin, target),
+      ping: session.lobby.pingOf(from), down: this.w.life(from).down, downed: enemy.downed === true, visible: (origin, target) => this.w.visible(origin, target),
       // Down on the host, he is a ragdoll; on the guest he is the guest's own ragdoll, fallen its own way (gore is each
       // screen's own): the two lie metres apart by design, and the guest shot the one it can see.
       near: point => enemy.downed ? 0 : Math.min(this.nearTrail(enemy.uid, point), this.nearRoot(enemy, point)),

@@ -580,13 +580,35 @@ export class Prisoners {
       if (this.unprompt) this.clearPrompt();
       return;
     }
-    const key = `[${input.labelFor?.('interact') ?? 'E'}]`;
+    const label = input.labelFor?.('interact') ?? 'E';
+    // An execution's part on the same man, on the same line (enemies/outpost/executions).
+    const exec = s === this.mine ? null : this.o.executions?.promptPart(s) ?? null;
+    // Built again only when something in it changed, and placed again when the man did.
+    const p = this.promptKey;
+    if (this.unprompt && p.s === s && p.label === label && p.exec === exec && p.mine === (s === this.mine) && p.questioned === s.questioned
+      && p.hostages === HOSTAGES.on) return;
+    p.s = s;
+    p.label = label;
+    p.exec = exec;
+    p.mine = s === this.mine;
+    p.questioned = s.questioned;
+    p.hostages = HOSTAGES.on;
+    const key = `[${label}]`;
     const hold = `Hold ${key} to ${HOSTAGES.on ? 'grab' : 'capture'}`;
-    const text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
-    if (text === this.prompted) return;
+    let text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
+    if (exec) text = `${text} · ${exec}`;
     this.clearPrompt();
     this.prompted = text;
     this.unprompt = hud.follow(s.e.center, text, PROMPT_COLOR);
+  }
+  /** What the prompt on show was built from. */
+  private readonly promptKey: { s: Soldier | null; label: string; exec: string | null; mine: boolean; questioned: boolean; hostages: boolean } = {
+    s: null, label: '', exec: null, mine: false, questioned: false, hostages: false,
+  };
+
+  /** The surrendered prisoner whose `E` prompt carries the joined `[F] Execute` line right now, or null. */
+  promptTarget(): Soldier | null {
+    return this.mine ? null : this.nearest();
   }
 
   private nearest(): Soldier | null {
@@ -594,7 +616,7 @@ export class Prisoners {
     let best: Soldier | null = null;
     let bestD = REACH;
     for (const s of this.o.soldiers) {
-      if (!s.surrendered || s.released || s.collared || s.cuffed || s.fate !== 'surrender') continue;
+      if (!s.surrendered || s.released || s.collared || s.cuffed || s.executing || s.fate !== 'surrender') continue;
       const d = s.e.position.distanceTo(p.position);
       if (d >= bestD) continue;
       _a.subVectors(s.e.center, p.eye).normalize();
@@ -652,7 +674,7 @@ export class Prisoners {
     if (o.prisoners > 0 || this.mine || this.others.size > 0) {
       for (let i = o.soldiers.length - 1; i >= 0; i--) {
         const s = o.soldiers[i]!;
-        if (s.surrendered && !s.collared && !s.cuffed && s.hitAt >= s.surrenderedAt) this.refuse(s);
+        if (s.surrendered && !s.collared && !s.cuffed && !s.executing && s.hitAt >= s.surrenderedAt) this.refuse(s);
       }
       this.focus = this.mine ? null : this.nearest();
       this.prompt(this.mine ?? this.focus);

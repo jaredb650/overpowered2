@@ -96,6 +96,16 @@ One call, all layers start on the same audio frame.
 | `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
+| `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
+| `furrow_bolt_open` | Sample `guns/furrow_bolt_open.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.345 s, loudness 0.222, level 0.13 on `foley`). Bolt unlock and pull back |
+| `furrow_bolt_close` | Sample `guns/furrow_bolt_close.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.323 s, loudness 0.2335, level 0.13 on `foley`). Bolt forward push and lock down |
+| `furrow_clip_seat` | Sample `guns/furrow_clip_seat.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.140 s, loudness 0.1827, level 0.125 on `foley`). Stripper clip seated in receiver guide (0.39 of strip reload) |
+| `furrow_clip_strip` | Sample `guns/furrow_clip_strip.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.439 s, loudness 0.2007, level 0.13 on `foley`). Five brass rounds thumbed down off the stripper clip (0.50) |
+| `furrow_clip_ping` | Sample `guns/furrow_clip_ping.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.292 s, loudness 0.1145, level 0.105 on `foley`). Empty stamped-steel stripper clip flicking free as the bolt shuts (0.80) |
+| `furrow_round_in` | Sample `guns/furrow_round_in.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.094 s, loudness 0.1582, level 0.12 on `foley`, `pitchJitter` 0.05). Single brass cartridge pressed into the open action |
+| `furrow_draw` | Sample `guns/furrow_draw.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.405 s, loudness 0.2148, level 0.125 on `foley`). Heavy walnut rifle raised and settled to the shoulder |
+| `furrow_bayonet_ready` | Sample `guns/furrow_bayonet_ready.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.127 s, loudness 0.1809, level 0.12 on `foley`). Rifle stock grip shift and bayonet charge-armed latch click |
+| `furrow_bayonet_stab` | Sample `guns/furrow_bayonet_stab.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.330 s, loudness 0.226, level 0.16 on `player`). Heavy steel bayonet thrust and lunge air cut |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
 
@@ -436,6 +446,57 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 `reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
 `src/weapons/tackerReload.test.ts`.
 
+**The SPRIG's sounds** (2026-12-04, the owner's `glockShotNew.wav` replacing `glockShot.mp3`, plus `glockSuppressed.mp3`,
+`glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md).
+The shot is a 44.1 kHz 16-bit stereo WAV (1.36 s, 0 ms lead-in, peak 10.8 ms in); its left and right channels correlate 0.72 in the
+first 100 ms and summing to mono cancels treble (centroid drops from 2051 to 1499 Hz, air 0.165 to 0.110), so the left channel is
+taken mono per `docs/WEAPON.md` §6. The suppressed shot and reload clips are 44.1 kHz stereo 320 kbit/s MP3s (left and right 0.96
+to 0.99 alike, 49 to 67 ms lead-in), averaged to mono with lead-in cut to 1 ms. All encoded 160 kbit/s mono in `sfx/guns/`:
+- `sprig_shot`: left channel of `glockShotNew.wav`, +3.04 dB to -1 dBFS, 0.5 ms de-click fade-in, cosine fade 0.90 to 1.15 s (tail
+  below -61 dB by 1.1 s). Unlike the earlier dense recording, its envelope drops 15 dB by 120 ms. Meter 0.3233.
+- `sprig_shot_auto`: the same channel and gain, cut to 0.18 s (cosine fade 0.12 to 0.18 s). Full auto with the Auto Sear plays it
+  (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3233.
+- `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
+- `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
+  (81 ms) and its loudest scrape (172 ms). Meter 0.1065.
+- `sprig_mag_insert` and `sprig_mag_in`: the mag-in recording is a click, 22 ms of digital silence, then the slide in and the seat;
+  cut in two at the gap at one gain (+23.0 dB): `sprig_mag_insert` the click (0.041 s, loudest 20 ms in: the magazine meeting the
+  well), `sprig_mag_in` the slide and the seat (0.173 s from 114 ms of the file, a 1 ms fade-in; the seat 157 ms in, where the
+  recording ends, so only a 4 ms fade). Meters 0.1342 and 0.1644.
+- `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
+  rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
+
+Levels. With the cleaner decay of `glockShotNew.wav`, both `sprig_shot` and `sprig_shot_auto` sit directly at the Rivet's ladder
+place (0.27), the can at 0.14 (one round -16.2 against the Rivet can's -15.7), and the reload at the Ultramag foley's 0.125 (rack
+0.13). Measured through the real mixer (`tools/scripts/sprig-audio-stream.mjs`, loudest 400 ms / 46 ms out of the limiter, and
+limiter mean reduction while running): one SPRIG shot sits at -18.5 dB over 400 ms / -10.3 dB over 46 ms (dead even with the
+Rivet's -18.2 / -12.1 and under the Ultramag's -11.0 / -7.4), and full auto sits 1.0 dB under the Tacker held down with almost no
+limiter pumping:
+
+| Stream | Heard (400 ms) | Peak (46 ms) | Limiter |
+|---|---|---|---|
+| Tacker held, 30 at 0.048 s | -10.5 | -9.7 | -4.6 |
+| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -11.5 | -10.5 | -1.0 |
+| akimbo with the sear, 66 at 0.025 s | -9.7 | -8.7 | -2.3 |
+| Tacker with its can held | -10.6 | -9.7 | -2.3 |
+| SPRIG with the sear and the can, 33 | -9.0 | -7.4 | -0.9 |
+| SPRIG semi, 17 pulled at 0.1 s | -12.5 | -10.0 | -0.8 |
+| SPRIG one shot / Rivet one shot | -18.5 / -18.2 | -10.3 / -12.1 | -0.4 / -4.7 |
+
+The whole 1.1 s shot at 20 a second keeps four bodies sounding at once (the `gun` mix's four voices, oldest out) and drove the
+limiter a dead 1 to 1.3 dB harder than the Tacker; the 0.18 s cut does not, and sounds the same level, so **full auto ships
+`sprig_shot_auto`** (no borrowed sample). The 46 ms level swings 0.7 to 1.0 dB in the steady part (the Tacker's 0.24 to 0.5): the
+0.06 pitch jitter, which keeps twenty copies a second from combing. The suppressed stream stays 1.3 dB over the Tacker's can: left so.
+The reload as heard sits where the Ultramag's did (loudest 46 ms: mag out -20.2 against -18.7, the rack -18.4 against the slide
+drop's -18.3, the seat -18.3 against -18.8).
+
+Cues on the reload (`WEAPONS.sprig.reloadFoley`, fractions of 1.15 s, each placing its own moment on the clip's): `sprig_mag_out`
+0.017 (the release click on the thumb's press at 0.03), `sprig_mag_in` 0.3635 (the seat at 0.50), `sprig_mag_insert` 0.3826 (the click
+as the magazine meets the well at 0.40), `sprig_slide_rack` 0.667 (the pull at 0.74, the slam home at 0.80). The rack's pull to slam is
+70 ms in the recording and 69 ms on the clip, so both land. Tactical (`tacticalReload`, 0.78 of the time): out 0.0183 (release
+0.035), in 0.455 (seat 0.63), insert 0.4777 (meets the well 0.50), no rack. No release-button sound of its own: the mag-out
+recording starts with the click. Test: `src/weapons/sprigReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
@@ -711,22 +772,28 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (then 0.19) and under
 `mgl_shot` (then 0.22). Raised to 0.37 on 2026-12-02 with every other gun shot, still between them (0.35 and 0.38).
 
-**The AUGER's shot `auger_shot`** (2026-12-04, the owner's recording of the real gun, `guns/auger_shot.mp3`; it replaced the
-stand-in stack of `awl50_shot` at pitch 0.8 and `howitzer_shot` at 0.45, pitch 1.25). The source was a 4.18 s stereo 320 kbit/s
-MP3: a deep blast at 56 ms with a long rolling tail (still -40 dB under the blast at 2.7 s). Kept: the right channel alone (the
-channels correlate 0.97 and a mid mix loses about 1.5 dB over 2 kHz, so no stereo), trimmed to 2 ms before the blast (the first
-transient now 3.6 ms in), faded out over 2.8 to 3.2 s, peak -0.9 dBFS, mono 44.1 kHz 160 kbit/s, 65 KB. No action clank in it:
-past the blast there is only a weak 2 to 5 kHz bump inside its own decay about 0.18 s after the onset, so the barrel's clank home
-stays (`harrow2_bolt_lock` at pitch 0.7, 0.3 s after each shot, the shooter's own). Catalog: `gunHeavy`, level 0.46 over the
-file's own loudness 0.2486 (`analyze.ts`, loudest 50 ms; the same meter reads `awl50_shot` 0.3515 and `mattock_shot` 0.4769 against
-their catalog 0.351 and 0.4755), `send` 0.34, `duck` [0.28, 0.4], pitchJitter 0.02 on the row. Heard through the real mixer
-(`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms): AUGER -8.4 / -6.7 dB (the limiter takes 6.3 dB), Autocannon
--5.7 / -3.7, Sabot -16.6 / -9.5, the old stack -7.2 / -6.2; its own foley `harrow2_bolt_lock` (pitch 0.7) -24.7 / -17.2,
-`harrow2_mag_out` -25.3 / -18.6, `harrow2_mag_in` -26.3 / -18.7, `fire_select` -26.8 / -19.8, `harrow2_bolt_slap` -27 / -18.6: the
-shot is 16 dB over anything else the gun does. More level buys little (1.2x: -8.1, 1.4x: -7.8, with 8 and 9.3 dB of limiting).
-Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
+**The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
+Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
+`harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
+- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
+  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
+  on the weapon row.
+- `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
+  each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
+  0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.
+- `auger_shell_eject` (`guns/auger_shell_eject.mp3`, dur 1.200 s, loudness 0.2872): ringing 20 mm hollow brass shell ejection played
+  0.25 s after each shot (`AUGER.shellEject`, pitch 1). Catalog: `foley`, level 0.175 over loudness 0.2872 (`priority` 5, `near` 5,
+  `far` 40, `send` 0.14, `pitchJitter` 0.04) — sits ~8.0 dB under the shot so the brass ring sails cleanly over the tail.
+
+Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms, master 1.0): `auger_shot` -9.2 /
+-8.1 dB (limiter takes 4.7 dB, clean with no pumping), `auger_action` -21.4 / -13.0 dB (0 dB limiting), `auger_shell_eject` -20.3 /
+-15.1 dB (0 dB limiting); alongside `howitzer_shot` -8.9 / -4.8 dB (4.6 dB limiting), `autocannon_boom` -5.7 / -3.9 dB (1.1 dB
+limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
+within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
+-1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
 `harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
-`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the shot from the row (`Watcher` plays `def.sounds`).
+`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
+plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
 
 ## Sample packs
 
@@ -838,6 +905,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`
+- **The Sandbox (`proving_ground`):** `proving_teleport` (sci-fi transit whoosh/chime on teleport fade), `proving_terminal_open` (tactical terminal PA click/chime on opening a kiosk or pad menu), `proving_range_clear` (short range-clear buzzer on clearing Shooting Range targets), `proving_air_raid` (distant air-raid siren pulse when Bombing Range air defences go Live)
 
 ### World
 

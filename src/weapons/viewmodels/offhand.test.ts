@@ -68,4 +68,38 @@ describe('the left gun while the left hand works', () => {
     expect(down).toBe(1);
     expect(leftGunAway(down, 0, DT)).toBeGreaterThan(0.7);
   });
+
+  it('cancelGrenade puts a cooked grenade back cleanly without playing a phantom throw animation', () => {
+    hand.reset();
+    away = 0;
+    hand.cook();
+    play(0.25);
+    expect(hand.cooking).toBe(true);
+    expect(hand.throwing).toBe(false);
+    expect(hand.leftWeight).toBeGreaterThan(0.5);
+
+    hand.cancelGrenade();
+    expect(hand.cooking).toBe(false);
+    expect(hand.throwing).toBe(false);
+    expect(hand.leftWeight).toBe(0);
+
+    // Subsequent updates never enter the throw state and bring the left gun back up.
+    for (let f = 0; f < 30; f++) {
+      hand.update(DT);
+      expect(hand.cooking).toBe(false);
+      expect(hand.throwing).toBe(false);
+    }
+    expect(hand.root.visible).toBe(false);
+  });
+
+  it('release enters the throw state normally when not cancelled', () => {
+    hand.reset();
+    hand.cook();
+    play(0.25);
+    expect(hand.cooking).toBe(true);
+    hand.release();
+    expect(hand.cooking).toBe(false);
+    expect(hand.throwing).toBe(true);
+  });
 });
+

@@ -159,6 +159,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
     price: 950, wave: 4,
     lore: 'Thirty rounds in the grip at twelve hundred and fifty a minute, shipped with its twin-rod stock pinned shut so you can run it one-handed. A bullet hose for hallways; past twenty metres, Procurement advises sending a letter instead.',
   },
+  sprig: {
+    price: 700, wave: 3,
+    lore: 'A plain polymer service pistol. Seventeen rounds, no safety catch to forget and no opinions. The Council has issued four million of them and received no complaints from either end.',
+  },
   ultramag: {
     price: 1200, wave: 4,
     lore: 'The hardest-hitting pistol in the catalogue, for when the argument has to end in one sentence. The slide is polished so the last thing they see is themselves.',
@@ -214,6 +218,10 @@ const WEAPON_CATALOGUE: Readonly<Partial<Record<WeaponId, Ware>>> = {
   awl: {
     price: 950, wave: 2,
     lore: 'Five rounds and a bolt you operate yourself. The Council has identified the missing automation as a saving.',
+  },
+  furrow: {
+    price: 1100, wave: 3,
+    lore: 'A service rifle from a war the Council no longer holds the paperwork for. Five rounds, a bolt and a wooden stock. Reissued on the grounds that it was already paid for.',
   },
   auger: {
     price: 2600, wave: 8,
@@ -302,6 +310,26 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
     price: 700, wave: 4,
     lore: 'The same bolt, greased. It runs a quarter sooner, which the Council has costed as a quarter more Awl for the price of a tin.',
   },
+  // The Furrow's (docs/proposals/furrow-rifle.md section 3). None before the rifle (wave 3).
+  furrowBayonet: {
+    price: 600, wave: 3,
+    lore: 'Forty centimetres of steel for the end of the rifle. Converts a shortage of ammunition into a personal visit. Tap the melee key to stab. Hold it and let go to deliver the visit at a run.',
+  },
+  furrowScope: {
+    price: 650, wave: 4,
+    lore: 'A long tube, two lenses and a post. Three-power. Mounted to one side so the rifle still loads from the top, as its designers, now deceased, intended.',
+  },
+  furrowSawn: {
+    price: 700, wave: 5,
+    lore: 'The same rifle with most of it removed by hand. Quicker out, quicker up, louder about it, and shorter of breath past eighteen metres. The offcuts have been reclassified as kindling.',
+  },
+  furrowLong: {
+    price: 950, wave: 6,
+    lore: 'More barrel than the stock was built for. The round leaves faster and keeps its appointments further down the queue.',
+  },
+  furrowAp: { price: 450, wave: 3, lore: 'Hardened cores. Less for the man, more for whatever he is standing behind.' },
+  furrowHp: { price: 450, wave: 3, lore: 'Soft noses. Everything stays with the first recipient.' },
+  furrowPlusP: { price: 400, wave: 3, lore: 'The same cartridge, overfilled. The rifle is older than the regulation against this.' },
   suppressor: {
     price: 900, wave: 0,
     lore: 'Quieter, faster and a tenth more lethal: the Council\'s working definition of good manners. Complaints about the noise will not be received.',
@@ -904,6 +932,58 @@ const MOD_CATALOGUE: Readonly<Record<ModId, Ware>> = {
   tackerAkimbo: {
     price: 1500, wave: 8,
     lore: 'A second Tacker for the left hand. Sixty rounds on tap, ninety with the long sticks, and both stocks folded neatly out of your teeth.',
+  },
+  sprigMag: {
+    price: 400, wave: 3,
+    lore: 'Thirty-three rounds in a magazine that leaves the grip by a hand and a half. Holsters have lodged an objection. With the sear fitted it is one and two-thirds seconds of consequences.',
+  },
+  sprigCan: {
+    price: 550, wave: 3,
+    lore: 'A plain black tube for the Sprig. Seventeen small announcements, made in an indoor voice.',
+  },
+  sprigComp: {
+    price: 500, wave: 4,
+    lore: 'A ported block that sends the gas up and the muzzle down. Less flip. With the Auto Sear, a slightly smaller area of regret.',
+  },
+  sprigDot: {
+    price: 400, wave: 3,
+    lore: 'A small open sight milled into the slide. A red dot to look at while the rest of the pistol is busy.',
+  },
+  sprigLam: {
+    price: 450, wave: 4,
+    lore: 'A rail laser for the Sprig. The sights come up thirty percent sooner, the dot having already told everyone where you were looking.',
+  },
+  sprigAp: {
+    price: 300, wave: 4,
+    lore: 'Armour-piercing rounds for the Sprig. Seventeen polite requests that a plate reconsider.',
+  },
+  sprigHp: {
+    price: 300, wave: 3,
+    lore: 'Hollow-points for the Sprig. They stop in the first person they meet, which is the idea.',
+  },
+  sprigPlusP: {
+    price: 250, wave: 0,
+    lore: 'More pressure in the same case. The Sprig does not mind. The Sprig does not mind anything.',
+  },
+  sprigLight: {
+    price: 150, wave: 0,
+    lore: 'A lamp on the rail. The Sprig was already the most common thing in the dark; now it is also the brightest.',
+  },
+  sprigAkimbo: {
+    price: 1200, wave: 7,
+    lore: 'A second Sprig for the left hand. Thirty-four rounds between reloads and nobody steering. The Auto Sear fits both. The Council asks that you not.',
+  },
+  sprigShield: {
+    price: 1200, wave: 6,
+    lore: 'A ballistic shield on the off arm, the Sprig fired round its edge. Hold right click to stand behind the slit. With the sear, the shield is the only part of you holding still.',
+  },
+  sprigMagwell: {
+    price: 300, wave: 3,
+    lore: 'A funnel at the foot of the grip. Fifteen percent sooner back to work, in one hand or two.',
+  },
+  sprigSear: {
+    price: 1600, wave: 8,
+    lore: 'A small steel block that replaces the slide\'s rear plate and the pistol\'s better judgement. Twelve hundred rounds a minute, in the general direction of the allegation. Hold R to resume being reasonable. Procurement did not sell you this.',
   },
   tackerShield: {
     price: 1200, wave: 6,

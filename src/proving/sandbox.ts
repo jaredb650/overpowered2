@@ -19,6 +19,7 @@ import type { DriveableManager } from '../vehicles/drive/manager';
 import type { DriveVehicleId } from '../vehicles/drive/types';
 import { TUNING } from '../weapons/data';
 import { PROVING_ENEMY_VEHICLE_SPAWNS } from '../world/map/proving/plan';
+import { ParkourTimer } from './parkour/timer';
 import { BAY_CLEARANCE, BAY_SPOTS, bayFor, ENEMY_SPOT_CLEARANCE, pickFreeSpot, pickSpot, TERMINAL_VEHICLE_CAP } from './spots';
 import type { ProvingTeleportId } from '../world/map/proving/plan';
 
@@ -43,6 +44,7 @@ const _p = new THREE.Vector3();
 const _stop = new THREE.Vector3();
 
 export class SandboxActions {
+  readonly parkour = new ParkourTimer();
   /** Player switches (Settings terminal). Held every frame by `hold`, so a restart or a perk ending cannot undo them. */
   god = false;
   infiniteAmmo = false;
@@ -51,6 +53,7 @@ export class SandboxActions {
 
   /** Set by the terminals' controller: moves the player to a pad (with the fade). Returns why not, or null. */
   teleporter: (id: ProvingTeleportId) => string | null = () => 'Transit offline';
+  teleportToParkourStart: () => string | null = () => 'Transit offline';
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -124,12 +127,28 @@ export class SandboxActions {
 
   /** Every frame, after progression has written the modifiers for the frame: the switches win, as the cheat panel's do. */
   hold(): void {
+    const mapId = (this.ctx.world as { def?: { id?: string } } | undefined)?.def?.id;
+    if (mapId && mapId !== 'proving_ground') return;
     const { player, weapons } = this.ctx;
     if (this.god) player.modifiers.invulnerable = true;
     if (this.infiniteAmmo) {
       weapons.modifiers.bottomlessMag = true;
       if (weapons.grenades < GRENADE_FLOOR) weapons.addGrenades(GRENADE_FLOOR - weapons.grenades);
     }
+  }
+
+  /** Restores player and weapon modifiers to their non-sandbox defaults on teardown or map leave. */
+  dispose(): void {
+    this.setGod(false);
+    this.setInfiniteAmmo(false);
+    this.parkour.resetAttempt();
+  }
+
+  /** Restores destructible Driving Course barrels & barricades without disturbing Mock Town. */
+  resetDrivingProps(): void {
+    const objs = this.ctx.world?.objects as { resetProps?(): void; reset?(): void } | undefined;
+    if (objs?.resetProps) objs.resetProps();
+    else objs?.reset?.();
   }
 
   /** Health and armour to full, every reserve to full, grenades to the most. */
@@ -148,6 +167,24 @@ export class SandboxActions {
     // A vehicle's crew bails out as it dies, after the first pass.
     this.enemies.killAll('lab');
     return n;
+  }
+
+  /**
+   * Silently removes every living enemy and enemy vehicle without firing kill events, combos, Blood Thirst,
+   * killstreak rewards, or radio chatter (used by Scenario Presets and Full Sandbox Reset).
+   */
+  withdrawEnemies(): number {
+    const v = this.enemies.vehicles;
+    const vCount = v ? v.live.length + v.wrecks.length : 0;
+    v?.reset();
+    const snap = [...this.enemies.alive];
+    let eCount = 0;
+    for (const e of snap) {
+      if (!e.alive) continue;
+      this.enemies.withdraw(e);
+      eCount++;
+    }
+    return eCount + vCount;
   }
 
   /** Every player vehicle nobody is in, every enemy vehicle and every wreck. Returns how many went. */

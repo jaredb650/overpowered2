@@ -532,3 +532,19 @@ clips in the four voices (t2 305, t3 301, t4 300, t5 296 by the ledger's takes),
 (the same words with a comma), two passed with `--retry-failed --tries 12`, and "Great. A queue. To die." (heard "cue" every take) was
 reworded to "Great. Taking turns to die." and made at once. The two `{squad}` rows of wave 1 are rendered for the eight callsigns.
 
+### Execution voices: rows 2819 to 2834 (2026-12-04)
+
+16 new rows (`docs/notes/chatter.md`, "Execution voices"): 6 shared `execVictim` rows (all four voices = 24 clips), 6 shared `execWitness` rows (all four voices = 24 clips), and 4 personality `execWitness` rows (`veteran` `.t2`, `stickler` `.t3`, `rookie` `.t4`, `wiseguy` `.t5` = 4 clips). Generated locally on Breeze TTS 2 (`serve.sh`, port 8305, stopped after the run), mono 24 kHz 32 kbit/s MP3, -18 LUFS target, peak <= -1.0 dBFS:
+
+- **28 `execWitness` clips** (`tools/voice/chatter-breeze.py --only ch.garrison.execWitness --post-check`): all 28 passed MP3 read-back with 0 word errors (`0.96–2.15 s`, all `<= 2.5 s`, `-18.1` to `-17.6 LUFS`, peak max `-1.20 dBFS`). One veteran line (`execWitness.vet.1`) was tightened to 4 words (`"Sick bastard, drop him!"`) to bring duration from `2.78 s` down to `1.68 s`.
+- **24 `execVictim` clips** (`tools/voice/exec-victim.py`): generated from each row's full spoken phrase (`"Wait, wait, please!"`, `"No, don't shoot!"`, `"Oh fuck!"`, `"Goddammit!"`, `"Oh shit!"`, `"Get off me!"`), verified with `faster-whisper large-v3` **before** chopping (0 word errors on all 24), then chopped mid-word using silence-padded Whisper word timestamps anchored to voiced RMS energy with a 5 ms fade-in, 10 ms fade-out, and 0 ms tail (`0.28–0.84 s`, all `<= 1.0 s`, `-18.2` to `-17.9 LUFS`, peak max `-1.50 dBFS`).
+
+| Voice | New clips | New mean LUFS | Existing mean LUFS (n=60) | Delta |
+|---|---|---|---|---|
+| `t2` Veteran | 13 | -18.00 | -18.09 | +0.09 dB |
+| `t3` Stickler | 13 | -18.02 | -18.16 | +0.14 dB |
+| `t4` Rookie | 13 | -17.99 | -18.04 | +0.05 dB |
+| `t5` Wiseguy | 13 | -18.02 | -18.06 | +0.04 dB |
+| All | 52 (235.1 KiB) | -18.01 | -18.09 | +0.08 dB |
+
+`--check-plan` after rebuilding `public/audio/chatter/manifest.json`: 23,580 planned, 23,578 on disk (only the same two old never-passed clips missing), 0 extra files. `--audit-levels` on `ch.garrison.exec`: 52 measured, 0 off-level. Manifest total: 23,939 clips.

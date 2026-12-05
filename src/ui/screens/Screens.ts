@@ -51,6 +51,20 @@ export interface Screen {
   closed?(): void;
 }
 
+/** Input types that do not accept typed text (e.g. Frame paint color pickers) and must never block Escape or menu keys. */
+const NON_TEXT_INPUT_TYPES = new Set(['button', 'checkbox', 'color', 'file', 'hidden', 'image', 'radio', 'range', 'reset', 'submit']);
+
+function isTextTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable) return true;
+  if (target.tagName === 'TEXTAREA' || target.tagName === 'SELECT') return true;
+  if (target.tagName === 'INPUT') {
+    const type = ((target as HTMLInputElement).type || 'text').toLowerCase();
+    return !NON_TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
 export class Screens {
   readonly el: HTMLElement;
   private screens: Record<Exclude<ScreenName, 'none'>, Screen>;
@@ -59,7 +73,7 @@ export class Screens {
   private shopScreen: ShopScreen;
   private nav: Nav;
   private current: ScreenName = 'none';
-  private returnTo: ScreenName = 'menu';
+  private returnStack: ScreenName[] = [];
   private returnCb: (() => void) | null = null;
 
   constructor(ctx: Ctx, hud: Hud, settings: Settings) {
@@ -95,9 +109,19 @@ export class Screens {
     if (demoSticker) this.el.append(demoSticker);
     addEventListener('keydown', e => {
       if (this.current === 'none' || this.current === 'loading' || e.repeat) return;
-      // Typing in the lobby's fields must not drive the menu.
-      if (e.target instanceof HTMLInputElement) return;
-      if (this.nav.key(e)) e.preventDefault();
+      // Typing in text fields must not drive the menu; Escape blurs a focused text field cleanly.
+      if (isTextTarget(e.target)) {
+        if (e.code === 'Escape') {
+          (e.target as HTMLElement).blur();
+          e.preventDefault();
+        }
+        return;
+      }
+      if (this.nav.key(e)) {
+        e.preventDefault();
+        // Clear any Input edges (e.g. Escape -> pause, Space -> jump) that ran on window before Screens handled this key.
+        ctx.input.endFrame?.();
+      }
     });
   }
 
@@ -107,12 +131,19 @@ export class Screens {
 
   show(name: ScreenName): void {
     if (ASIDE.includes(name)) {
-      if (!ASIDE.includes(this.current)) this.returnTo = this.current === 'none' ? 'menu' : this.current;
+      if (this.current !== name) {
+        this.returnStack.push(this.current === 'none' ? 'menu' : this.current);
+      }
     } else {
+      this.returnStack.length = 0;
       this.returnCb = null;
     }
     if (this.current !== 'none') {
-      this.screens[this.current].el.style.display = 'none';
+      const prevEl = this.screens[this.current].el;
+      if (document.activeElement instanceof HTMLElement && prevEl.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      prevEl.style.display = 'none';
       if (this.current !== name) this.screens[this.current].closed?.();
     }
     this.current = name;
@@ -165,11 +196,31 @@ export class Screens {
     if (this.returnCb) {
       const cb = this.returnCb;
       this.returnCb = null;
+      this.returnStack.length = 0;
       this.show('none');
       cb();
       return;
     }
-    this.show(this.returnTo);
+    const target = this.returnStack.pop() ?? 'menu';
+    if (target !== 'none' && ASIDE.includes(target)) {
+      // Unwind directly without pushing the screen we just left back onto the stack.
+      const prev = this.current;
+      if (prev !== 'none') {
+        const prevEl = this.screens[prev].el;
+        if (document.activeElement instanceof HTMLElement && prevEl.contains(document.activeElement)) {
+          document.activeElement.blur();
+        }
+        prevEl.style.display = 'none';
+        this.screens[prev].closed?.();
+      }
+      this.current = target;
+      this.el.classList.toggle('live', true);
+      const screen = this.screens[target];
+      screen.el.style.display = '';
+      screen.open(this.nav);
+      return;
+    }
+    this.show(target);
   }
 
   loading(fraction: number, label: string): void {

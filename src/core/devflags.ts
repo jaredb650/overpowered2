@@ -22,6 +22,8 @@ export const DEV_TOOLS = DEV_ASKED || (typeof location !== 'undefined' && import
 const on = (name: string): boolean => query?.get(name) !== '0';
 
 export const DevFlags = {
+  /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
+  executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */
   gibbing: true,
   /** Off: blasts and heavy shells throw and maim, and leave a body behind. */

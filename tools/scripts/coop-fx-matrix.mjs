@@ -568,6 +568,25 @@ const CASES = [
       alike(s, w, ok, { same: ['burst', 'ring', 'embers'], ends: ['burst'], sounds: ['cannon_burst'], decals: ['scorch'], slack: 0.2 });
     } },
   { id: 'awl', weapon: 'awl', mods: ['awlBarrel'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
+  // The Furrow (docs/proposals/furrow-rifle.md section 5): a shot, the long barrel's wake, and both reloads.
+  { id: 'furrow', weapon: 'furrow', fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'furrow-long', weapon: 'furrow', mods: ['furrowLong'], fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  // Its bayonet (weapons/bayonet.ts): a tap of the melee key is the stab, held and let go it is the charge. Each is a swing on
+  // their body with its sound; the charge also sends the dash's streaks and its sound (melee:fx), as the katana's dash does.
+  { id: 'furrow-stab', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { tap: 80 }, settle: 900, shotAt: 160,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the stab arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(n(w.log.sounds, 'katana_stab') >= 1, 'the stab is heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
+  { id: 'furrow-charge', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { hold: 650 }, settle: 1400, shotAt: 250,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the charge arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(s.sent.mfx >= 2 && w.drawn.mfx === s.sent.mfx, `its streaks and dash sound arrived (${s.sent.mfx} sent, ${w.drawn.mfx} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(n(w.log.fx, 'dashStreaks') >= 1, 'at least one row of dash streaks', w.log.fx);
+      ok(n(w.log.sounds, 'katana_stab') >= 1 && n(w.log.sounds, 'blade_dash') >= 1, 'the thrust and the dash are heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
   { id: 'autocannon', weapon: 'autocannon', fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300, expect: launcher() },
   { id: 'autocannon-flak', weapon: 'autocannon', mods: ['autocannonFlak'], fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300,
     expect: launcher({ more(s, w, ok) {
@@ -620,6 +639,22 @@ const CASES = [
     expect: gun({ sounds: ['tacker_shot', 'bodkin_shot'], same: ['needle'], more(s, w, ok) {
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
+    } }) },
+  // The SPRIG (docs/proposals/sprig.md, section 4): semi, a pull each, straight down the aim with the pistol pop; with the Auto Sear
+  // full auto at 1,200 a minute, every round scattered in the shooter's cone from the seed on the note, its big star and short report.
+  { id: 'sprig', weapon: 'sprig', fire: { pump: 150, ms: 1200 }, settle: 700, shotAt: 150, expect: gun({ sounds: ['sprig_shot'], more(s, w, ok) {
+    ok(n(w.log.flashes, 'pistol') === s.sent.fire && !w.log.flashes.sprigAuto, 'every semi round has the pistol pop on the watcher', w.log.flashes);
+  } }) },
+  { id: 'sprig-sear', weapon: 'sprig', mods: ['sprigSear'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_shot_auto'], more(s, w, ok) {
+      ok(s.sent.fire >= 12, 'full auto: twelve or more rounds in 0.65 s', s.sent);
+      ok(n(w.log.flashes, 'sprigAuto') === s.sent.fire, 'every round has the big star on the watcher', w.log.flashes);
+      const ends = new Set((w.log.points.tracer ?? []).map(p => p.join(',')));
+      ok(ends.size >= Math.min(s.sent.fire, 6), 'the watcher\'s tracers fan out: they do not run down one line', { distinct: ends.size, rounds: s.sent.fire });
+    } }) },
+  { id: 'sprig-sear-can', weapon: 'sprig', mods: ['sprigSear', 'sprigCan'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_suppressed_shot'], more(s, w, ok) {
+      ok(n(w.log.flashes, 'suppressed') === s.sent.fire && !w.log.flashes.sprigAuto, 'through the can, full auto keeps the small suppressed flash', w.log.flashes);
     } }) },
   // The Trommel is heard a round at a time on every screen (weapons/trommelSound.ts): one dry round each, the wet one last.
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
@@ -754,6 +789,18 @@ const CASES = [
   { id: 'reload', weapon: 'smg', set: { mag: 5 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 300, expect: reload },
   { id: 'reload-harrow-empty', weapon: 'harrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 350, expect: reload },
   { id: 'reload-harrow-tactical', weapon: 'harrow', set: { mag: 12 }, action: 'reload', fire: { tap: 80 }, settle: 1400, shotAt: 300, expect: reload },
+  // Shot dry with a full strip in reserve: the row's own 1.9 s strip reload and its five cues.
+  { id: 'furrow-reload-strip', weapon: 'furrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 2400, shotAt: 400, expect: reload },
+  // Three in the magazine: two single rounds through the open action (weapons/data.ts shellReloadPlan), 1.52 s, opened and shut.
+  { id: 'furrow-reload-rounds', weapon: 'furrow', set: { mag: 3 }, action: 'reload', fire: { tap: 80 }, settle: 2000, shotAt: 400,
+    expect(s, w, ok) {
+      ok(w.watched.reloads === 1 && w.drawn.reload === 1, 'their reload is one gesture on the watcher', w.watched);
+      // 0.4 s open, 0.36 s a round, 0.4 s shut: the bolt opens at 0.1, the rounds seat at 0.4 + (i + 0.72) x 0.36, it shuts at 1.30.
+      const want = [['awl_bolt_open', 0.1], ['reload_shell_in', 0.6592], ['reload_shell_in', 1.0192], ['awl_bolt_close', 1.3]];
+      const heard = want.every(([id, at]) => w.log.soundDelays[id]?.some(d => Math.abs(d - at) < 0.002));
+      ok(heard, 'the single rounds, the bolt opened and the bolt shut are scheduled at the shooter\'s times', { want, heard: w.log.soundDelays });
+      ok(['furrow_clip_seat', 'furrow_clip_strip', 'furrow_clip_ping'].every(id => n(w.log.sounds, id) === 0), 'no strip sound leaks into a single-round reload', w.log.sounds);
+    } },
   { id: 'stim', weapon: 'smg', set: { hurt: true }, action: 'stim', fire: { tap: 80 }, settle: 1500, shotAt: 300,
     expect(s, w, ok) {
       ok(w.watched.stims >= 1 && n(w.log.sounds, 'stim_click') >= 1, 'their stim is a gesture and a click on the watcher', { watched: w.watched, sounds: w.log.sounds });

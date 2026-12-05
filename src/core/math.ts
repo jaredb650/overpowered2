@@ -54,6 +54,27 @@ export function randomInCone(dir: THREE.Vector3, angle: number, out: THREE.Vecto
   return out.normalize();
 }
 
+/**
+ * Random direction strictly inside `angle` radians of the unit vector `dir`, written into `out` (which may be `dir`): an
+ * off-axis angle `angle * sqrt(u)` and a roll about `dir` from its own level right and up, so it lands evenly over the disc and
+ * never past its edge. `randomInCone` adds a random vector and normalizes, which can stray a hair past `angle`. For the SPRIG's
+ * Auto Sear, whose rounds must all land inside the circle on the crosshair (weapons/sprig.ts). Two numbers from `random`.
+ */
+export function randomInConeExact(dir: THREE.Vector3, angle: number, out: THREE.Vector3, random: () => number = Math.random): THREE.Vector3 {
+  const t = angle * Math.sqrt(random());
+  const a = random() * TAU;
+  const dx = dir.x, dy = dir.y, dz = dir.z;
+  // Right = dir x up (level), up' = right x dir: both at right angles to dir and to each other.
+  let rx = -dz, rz = dx;
+  let rl = Math.sqrt(rx * rx + rz * rz);
+  if (rl < 1e-6) { rx = 1; rz = 0; rl = 1; }
+  rx /= rl;
+  rz /= rl;
+  const ux = -rz * dy, uy = rz * dx - rx * dz, uz = rx * dy;
+  const ca = Math.cos(a) * Math.sin(t), sa = Math.sin(a) * Math.sin(t), ct = Math.cos(t);
+  return out.set(dx * ct + rx * ca + ux * sa, dy * ct + uy * sa, dz * ct + rz * ca + uz * sa).normalize();
+}
+
 /** A cone's stretch across and up (a gun row's `ellipse`): each a multiplier on its half-angle. */
 export interface Ellipse {
   readonly x: number;

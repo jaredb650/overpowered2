@@ -111,7 +111,7 @@ the game to scale it by. Motion sheets: `tools/scripts/flail-feel.mjs`.
 
 ## The Awl scout
 
-Key 4's family order is Sabot, Awl, Autocannon. The scout is independently earned, not bundled with the Sabot.
+Key 4's family order is Sabot, Awl, Furrow, Autocannon (the Furrow since 2026-12-04, below). The scout is independently earned, not bundled with the Sabot.
 
 `awl`, key 4 immediately after the Sabot: a separately unlocked bolt-action scout, not an anti-materiel rifle. Five rounds,
 50 reserve (100 maximum), 180 damage, triple headshot damage (540), 0.8 m penetration, medium-class against plates rather
@@ -1475,6 +1475,54 @@ Futuristic full-auto cyberpunk machine pistol, id `tacker`, key 6 (`base: "judge
 - **Sounds:** reuses existing catalog ids only (no new audio files): `smg_shot` (pitch 1.28), `smg_suppressed_shot` (pitch 1.24), `reload_mag_out`, `reload_mag_in`, `gimlet_rack_bolt`.
 - **Co-op & tests:** `tacker` and `tacker-suppressed` cases in `tools/scripts/coop-fx-matrix.mjs`; unit tests in `src/weapons/tackerMods.test.ts`.
 
+## The SPRIG and its Auto Sear (2026-12-04)
+
+A faithful copy of a plain polymer service pistol (the Glock 17; never named in player text), id `sprig`, key 6 after the Tacker
+(`base: 'judge'`). Plan and every measurement: `docs/proposals/sprig.md`. The model and its clips are `viewmodels/models/sprig.ts`
+(the model builder's; `docs/notes/viewmodels.md`).
+
+- **Row** (`WEAPONS.sprig`): semi, 17 rounds (102 reserve, 204 max), `interval` 0.1, damage 34 (head x3), falloff 28 to 60 m
+  (floor 0.5), reload 1.15 s (0.9 s with a round in), draw 0.14 s, `spread` 0, no `climb`, no `rumble`. Recoil 1, kick 0.007,
+  shake 0.007, FOV punch 0.35. A Trooper (70) takes three body rounds or one to the head. Shop 700, Crucible wave 3 (Endless Humans 2).
+  Sounds: the owner's own (`sprig_*`, `docs/notes/audio.md`, "The SPRIG's sounds"); the reload foley cued so each recording's moment
+  lands on the clip's.
+- **Mods** (13): `sprigMag` (33 rounds, reload 1.25 s), `sprigCan` (`sprig_suppressed_shot`), `sprigComp` (kick x0.65; with the
+  sear its climb x0.65 and the cone's growth a round x0.8, cap unchanged), `sprigDot` (no slot), `sprigLam` (sights 30% sooner),
+  AP / HP / +P (`AMMO_GUNS`), `sprigLight`, `sprigAkimbo` (34 / 66 rounds), `sprigShield`, `sprigMagwell`, and `sprigSear`. None
+  but the sear changes the rate.
+- **The Auto Sear** (`sprigSear`, `trigger` slot, 1,600, Crucible wave 8, Endless Humans 4): patches `mode: 'auto'`,
+  `select: { hold: 0.3, modes: ['auto', 'semi'] }` and `sear: SPRIG.sear` (`src/weapons/sprig.ts`). The row's own numbers stay the
+  semi gun's; `Weapons.ts` reads every full-auto change from `def.sear` when `searAuto(def)` (sear fitted, selector on auto):
+  - rate `sear.interval` 0.05 (1,200 a minute; 2,400 akimbo) in `interval()`;
+  - **the cone**: `bloom`, one half-angle for both akimbo guns. Round n leaves inside `searConeOf(bloom)` (`core/math.ts`
+    `randomInConeExact`: off-axis angle `cone * sqrt(u)` and a roll, so no round ever leaves the circle; drawn from `note.seed` in
+    solo and co-op, and `remoteFire.ts` and the `Watcher` draw it the same way; the shotguns keep `randomInSpread`), then `bloomShot` adds `perShot` (0.058/12): 0.006 rad at rest, 0.064 at full on the 13th round (0.6 s in). After 0.1 s
+    without a round it closes at 0.25 rad/s, at rest 0.33 s after the last. Aimed x0.75 (akimbo's zoom does not count), in the air
+    x1.25. `max` was 0.06 in the plan; the range (`tools/scripts/sprig-live.mjs`, scene `hits`) put it at 0.064 so a standing
+    Trooper takes 85% of rounds at 5 m, 45% at 10 m and 19% at 20 m. **Balance the cone (`max`), never the damage.**
+  - feel x `sear.feel` (recoil 1.6, kick 1.4, shake 1.3, FOV 1.5) and `sear.rumble` (perShot 0.12, decay 3, shake 0.8, kick 0.4,
+    fov 0.6): the camera's peak offset a round 2.8 to 2.9 times the Tacker's held down. Real climb 0.0045 up and 0.003 to a side a
+    round (0.145 to 0.149 rad over 33).
+  - flash `sprigAuto` (`fx/recipes/muzzle.ts`: the Rivet's pop at 0.22 with three 0.6 petals, six sparks, light 9 / 10 m, wisp 0.04)
+    at the hip; aimed (aim at least 0.5) the Rivet's `pistol` pop, so twenty a second never blind the sights; behind the can the
+    `suppressed` flash.
+  - report `sprig_shot_auto` (the shot's first 0.18 s) at volume 0.8, pitch jitter 0.06; with the can `sprig_suppressed_shot` at the
+    same.
+  - **hold R** 0.3 s switches; the notice under the crosshair is `AUTO: UNAUTHORISED` / `SEMI: AS ISSUED`. A tap reloads on release;
+    a hold during a reload does nothing, even one begun before the auto reload started (dropped for the sear only; other `select`
+    guns unchanged). Every draw starts in full auto with its cone at rest (`searRedraw`, called from `beginDraw` so a switch and
+    the unholster after a call-in both count, and on the frame the player comes back alive), with the notice if it had been on
+    semi. Nobody else's selector is touched.
+  - getters `searCone` (the cone the next round uses, 0 unless full auto) and `searLevel` (0 to 1; the viewmodel's `Anim.frenzy`).
+- **The circle** (`ui/hud/crosshair.ts`, `searRingPx`): a thin amber ring (1.5 px, 70%, a dark rim, no ticks) sized from the
+  camera's real FOV each frame, outside the reticle so it stays up aimed. At 1440x900, hip: 2.7 px at rest, 28.8 at full; aimed
+  3.5 and 37.6. Every round lands inside it (500 of 500 on the range).
+- **PvP**: semi only (`PVP_WEAPON_STATS.sprig`: 24 damage, 600 rpm, x2.5 head, 17 rounds). The sear is never offered
+  (`PVP_BANNED_MODS` in `pvp/loadout.ts`: `modsFor` leaves it out and `validateWeaponMods` drops it).
+- Tests: `sprig.test.ts` (the row, the cone's maths, semi dead on, full auto's rate, cone, flash, sound, climb, selector, draw reset,
+  ADS / air, akimbo, the seed, and the guard that no other gun or single-mod def has `sear` or a cone), `sprigMods.test.ts`,
+  `sprigReload.test.ts`, `ui/hud/searRing.test.ts`, `net/authority.test.ts`, `weapons/watch.test.ts`, `net/world/remoteFire.test.ts`.
+
 ## Harrow 2.0 (2026-12-03)
 
 Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/models/harrow.ts`), four new mods, concussive unsuppressed short-barrel firing feel, and MP5-style HK-slap reload timing. Base Harrow stats and all existing mods are unchanged (60 dmg, 600 rpm, 24 rd, 1.35 s empty / 1.053 s tactical reload).
@@ -1490,6 +1538,132 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 - **Concussive short barrel (`harrowShort` without `harrowCan`):** switches to `muzzle: 'carbineShort'` (`src/fx/recipes/muzzle.ts`: louder crack/rumble + stronger kick/shake/FOV punch) with zero aim spread or climb change. Fitting `harrowCan` overrides `muzzle` back to `'suppressed'`. 2026-12-03 (the owner: the blast hid the target): the blast now goes to the flanks, not over the sight line. Star 0.56 m to 0.26, two forward tongues of 0.6 m where there were four of 1.35, glow 2.9 to 2.5, life 1.45 to 1.2 frames' flash, wisp 0.18 to 0.07, sparks 12 to 10; the flank jets grew 0.42 to 0.46 m, the hollow ring 0.135 to 0.12 m; the light (14, 15 m), the sound and the camera kick are unchanged. Before/after burst sheets (short barrel, and with the tuned bolt) were checked at dpr 2, 1440x900.
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
 - **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`, and since 2026-12-03 `harrow-short-can`, `harrow-sd`, `harrow-switch-sd`) in `tools/scripts/coop-fx-matrix.mjs`.
+
+## The Furrow: the heavy bolt rifle (2026-12-04)
+
+Plan: `docs/proposals/furrow-rifle.md`. The player sees the name in two strings only, `WEAPONS.furrow.name` (`FURROW`,
+`src/weapons/data.ts`) and `name` in `src/ui/data.ts`; the id stays `furrow` if it is renamed. Catalogue lines say "the rifle".
+
+**The gun** (`furrow` in `WEAPONS`, its row right after `awl`, so key 4 steps Sabot, Awl, Furrow, Autocannon). An old wooden
+service rifle over iron sights: 260 damage, x2 to the head (520), so a body shot kills a Trooper, Gunner, Riot or Burner at every
+wave up to 10 (the Burner is 247.8 there) where the Awl wants the head. 1.2 m penetration (three men in line), `armour: 'heavy'`
+(half gets past a plate; `src/enemies/armour.test.ts` knows it is the one AP/HP gun whose ball round is not stopped), push 95,
+sever 2.6. Bolt 0.8 s (75 a minute; cues 0.085 open, 0.255 case out, 0.44 shut: the Awl's times 1.23), draw 0.30 s, irons
+`ads` zoom 0.30 in 0.24 s, kick 0.024, shake 0.022, FOV punch 1.9, recoil 1.35, impact 1.5. Five rounds, 40 reserve (80 most).
+**No spread, no falloff** on the plain gun. The bolt-hold while aimed works for it unchanged (`shouldHoldBolt` keys on
+`cycleTime` plus `ads`). `CAVITY.furrow` 1.9, `BITES.furrow` entry 0.034, exit 0.085, limbExit 0.06, depth 0.15, ragged 0.9,
+breaks 1.1. Destruction: with the Awl in the heavy-gun set (`src/world/destructionMaterials.ts`).
+
+**The reload, two ways, picked by the game.** Empty with a full magazine (5) or more in reserve: **the strip**, the row's own
+1.9 s `reloadTime` and `reloadFoley` (bolt open 0.05, `furrow_clip_seat` 0.39, `furrow_clip_strip` 0.5, bolt shut 0.79,
+`furrow_clip_ping` 0.8). Anything else: **single rounds** through `shellReload` (0.4 s open, 0.36 s a round, 0.4 s shut, 0.3 s
+`interrupt` when fire cuts it short): one round 1.16 s, two 1.52, three 1.88, four 2.24. Three optional `shellReload` fields
+make it (`src/weapons/data.ts`): `clipWhenEmpty` (read in `Weapons.startReload`: empty, with `reserve >= magSize`, it skips
+the shells and runs the timed reload; the `weapon:reload` event then says `shells: 0`, so a watcher plays `reloadFoley` too),
+`startCues` (fractions of `start`: the bolt opened at 0.1 s) and `endCues` (fractions of `end`, only when the reload did not
+begin empty: the bolt shut 0.18 s into the last 0.4 s; from empty `rackCues` shut it). `shellReloadPlan` adds both cue lists;
+`src/weapons/watch.ts` reads the same plan. No other gun sets them, and `src/weapons/furrow.test.ts` holds every other
+shell-loaded gun's plan (Billhook, Mattock, the pump) equal to the old function for every shell count, empty and not.
+A single-round reload cut short by fire shuts the bolt on the shooter's screen (`interruptCues`, the bolt shut 0.12 s into the
+0.3 s delay; the shotguns set none and stay silent there); one begun empty racks with `rackCues` as before. Known limit, shared
+with every shell-loaded gun: other players hear the shells planned at the start, not the ones a cut-short reload seated.
+
+**Mods** (`src/weapons/mods.ts`, constants `FURROW_SCOPE`, `FURROW_SAWN`, `FURROW_LONG`; MOD_ORDER sight, rounds, barrels, bayonet):
+
+| Mod | Slot | Shop (wave; Endless Humans) | What it does |
+|---|---|---|---|
+| `furrowBayonet` Bayonet | `muzzle` | 600 (3; 2) | Nothing in the row: it gives F to the blade on this gun (`src/weapons/bayonetData.ts` `BAYONET` holds every number; the logic is `src/weapons/bayonet.ts`, "The bayonet" below) |
+| `furrowScope` Trench scope | `sight` | 650 (4; 2) | `ads` zoom 0.59 (3x), 0.30 s. Not a full-screen scope (`scope` stays unset) |
+| `furrowSawn` Cut-down | `barrel` | 700 (5; 3) | Draw 0.18 s, aim time x0.17/0.24 (0.17 s on irons), falloff full to 18 m and half from 45 m, penetration x0.5 (0.6 m), kick x1.6, shake x1.7, FOV punch x1.8, `carbineShort` flash. `excludes: ['muzzle']`: no bayonet |
+| `furrowLong` Long barrel | `barrel` | 950 (6; 3) | Damage x1.15 on whatever the rounds left (299; AP 239.2, HP 448.5, +P 358.8), penetration +0.4 m (`AWL_BARREL`; HP stays 0), `scoutLong` wake, draw and aim +0.04 s. The bayonet's +0.16 m reach is `BAYONET.longReach` |
+| `furrowAp` / `furrowHp` / `furrowPlusP` | `ammo` | 450 / 450 / 400 (3; 2) | The shared `rounds()`: AP 208 and 1.6 m, HP 390 and 0 m, +P 312 with ball rules. `furrow` is in `AMMO_GUNS` |
+
+No suppressor, light or laser (`LIGHT_GUNS`, `LAM_GUNS` untouched). The Furrow's +P is the one +P not at wave 0: it waits for the
+rifle (wave 3), like every Furrow mod; `src/weapons/plusP.test.ts` says so.
+
+**Where it is.** Procurement 1,100 credits, wave 3 (Endless Humans: after wave 2). Its own weapon cache, last in `CACHE_ORDER`.
+Outpost Defense: 1,100, primary, basic ammo, 120 a box. Not in PvP (no loadout or pickup row; `src/pvp/__tests__/balance.test.ts`
+lists it in `NOT_IN_PVP`); only the append-only wire tables carry it (`WIRE_WEAPONS`, `WORDS`). Lab: the weapon and the seven
+mods appear by themselves from `WEAPON_ORDER` and `MOD_ORDER`. HUD: its own hip crosshair (`RETICLES.furrow`, a dot in four long
+thick ticks) and icon (`src/ui/icons.ts`).
+
+**Sounds** (stand-ins until the owner's recordings, `docs/notes/audio.md`, "Layered ids"): `furrow_shot` (`awl_shot` at 0.85),
+`furrow_clip_seat`, `furrow_clip_strip`, `furrow_clip_ping`; the bolt is the Awl's `awl_bolt_open` / `awl_bolt_close`.
+
+**Model.** `src/weapons/viewmodels/models/furrow.ts` is a stand-in: the Awl's model under the Furrow's id, no mod parts (so it
+shows the Awl's scope). Piece 2 builds the real rifle.
+
+**Co-op.** `REMOTE_FX.furrow` rounds; `REMOTE_MODS` rows for all seven. Third person it is drawn as the long rifle
+(`net/remote.ts propFor`: `sniperRifle`). Matrix cases `furrow`, `furrow-long`, `furrow-reload-strip`, `furrow-reload-rounds`,
+`furrow-stab` and `furrow-charge` in `tools/scripts/coop-fx-matrix.mjs`; the bayonet's side is in `docs/notes/coop.md`
+("Weapons on other screens", the Furrow's bayonet).
+
+**Tests.** `src/weapons/furrow.test.ts`: the row, the mods' numbers and clashes, the shop lines and locks, `BAYONET`, both
+reloads in a range (sounds and ammo), the Billhook/Mattock plan guard, and a body shot and the bolt's 0.8 s.
+
+### The bayonet (`src/weapons/bayonet.ts`, 2026-12-04)
+
+With `furrowBayonet` fitted and the Furrow in hand, **F is always the bayonet**: no kick of any kind on this gun (owner's
+default, plan section 13). Every number is `BAYONET` in `bayonetData.ts`; the class is `Bayonet`, owned by `Weapons`.
+
+**The one hook.** `Weapons.meleePress()` is the only place F is decided: executions (the commented step 1, for branch
+`exec-a-core`; on this branch `meleeHold` is a field nothing sets, so it never offers), then the bayonet when
+`bayonet.fitted` (Furrow in hand with the mod), then `startKick()` exactly as before. `Weapons.quickMelee()` is "a tap was
+decided elsewhere": the stab with the bayonet, else the kick (executions' tap branch calls it). `Kick.ts` is not touched;
+on every other gun, and on the Furrow without the mod, F is today's kick (a spy test says so). `bayonet.cancel()` runs in
+`switchTo` and `stopEverything` (death, holster, pause to a menu, stims and anything that calls `occupy`), on a grenade press
+during a hold, and when the player is parked.
+
+**Tap (release before 0.35 s): the stab.** The press starts a hold; let go and the blade lands `stab.impactAt` (0.06 s)
+later. The one man nearest along the blade in a thrust cone (`swingTouches` with `thrust`, cone 0.30 rad, 2.1 m from the eye
+to his surface, +0.16 m with `furrowLong`), in sight: 150, push 120, type `slash`, source `furrow`, `severMult` 0, a head
+counted as the chest. 0.34 s and 0.08 s before the next. A man on the floor (the stomp's test, `Kick.findStompTarget`'s
+rules copied into `findFloored`) gets the downward stab instead: 1,000 to the head, as the stomp. A live grenade in
+`KICK.grenadeReach` is batted (`combat.batGrenade`). Nothing struck but a wall: sparks, `sword_hit2`, a `slash` decal.
+
+**Hold (0.35 s or more): the charge.** The rifle draws back with `viewmodel.setCharge(0..1)`, the ring fills from 0.12 s
+(`hud.hold`), and at 0.35 s `fire_select` and a 3-degree FOV punch say it is armed. No firing, aiming or reloading meanwhile
+(the frame returns while the bayonet is `busy`). Let go: `swing('heavy', 0.42)`, `katana_stab` and `blade_dash`, the dash
+streaks, and the lunge: 24 m/s for 0.22 s written to the player's velocity **every frame** (level on the ground; in the air
+along the look, at most 15 degrees up; one air lunge an airtime, back on landing or a wall run). A man within 7 m inside the
+lock cone (dot 0.9 with the look, in sight, on his feet) is steered at, at up to 28 m/s, and the lunge ends 1.2 m from his
+front (his middle plus 0.85 of his row's radius, as the katana counts a body). The blade is live from the first frame to
+0.06 s after: the first body met (2.3 m, cone 0.35) takes 600 through plates and a carried shield (`pierces`). Hit-stop 0.09
+(nothing in co-op), shake 0.5. Then the player keeps run speed (12.5 m/s along the charge). A dash pressed in the lunge ends
+it; a jump ends it at run speed. Afterwards F and the trigger wait 0.20 s after a hit, 0.30 s after a miss (in the player's
+own time: a hit-stop adds to it on the clock). A survivor (or a body over 0.6 m of radius, a boss or a machine) stops the
+lunge dead and is not carried.
+
+**Run through.** A man-sized body the charge kills rides the blade for 0.35 s (`gore.carry` on its chest, held 0.55 m past
+the muzzle by a spring, gravity taken off): callout `RUN THROUGH`, a jet of blood out of his back. On a guest the body is the
+host's word a moment later: the carry waits up to 0.25 s for it, then gives up. Then: a wall within 1.2 m ahead of his chest
+pins him (`gore.pin` by the chest, found by `raycastCorpses` as the Gaff finds its bodies; callout `PINNED`), early once he
+has ridden 0.26 s and is 0.45 m from it; otherwise he is thrown off forward and down at about 6 m/s (`gore.fling`, sized for
+the Trooper's ragdoll mass, 94 kg).
+
+**Pass 3, from the code check:** the hold is measured from the press frame to the release frame, both counted (0.35 s arms at
+60 and 100 Hz); a dry rifle's auto-swap waits while the bayonet has the hands (`ownsHands`: a hold, a blow, the lockout, a body on
+the blade); `cancel()` and a seat let go of a carried or awaited body; the struck man's number and body are kept at the blow and
+the pin takes only his own corpse (a ray into his chest, then his hips, whose handle names his body); the air lunge is held to
+15 degrees up even when locked; a jump out of it keeps its lift; a blow in the lockout never touches the player's speed; a cooking
+grenade keeps the bayonet from starting; a held right button is no aim while it works (the dash stays the dash's); every world
+ray is `raycastInto` one reused record.
+
+**A stab is not a shot.** Each stab and lunge emits `weapon:fired` (weapon `furrow`, a `swing` note) so co-op draws it and a
+guest's claim has its shot. `bladeNotShot(f)` (a swing note from a non-melee weapon) keeps it from counting as a gunshot in:
+the Outpost's noise (`onFired`), the chatter's `notice` and `quiet`, the villain's tracker and devices, `EnemyManager`'s
+near-miss pressure, the Recoil Thrusters implant (the Cloak Weave still breaks, as for any swing), the Deadeye round, the run
+report's shots (and `bladeHit` its hits), the co-op crowd count, PvP (which has no blade for a gun, so a stab sends
+nothing there), an ally's flinch and CHECK FIRE, the crosshair's bloom, the Phase brain chip (no break, no ambush round spent)
+and a mission's cue on the first shot (`campaign/watch.ts`, the Outpost's knock).
+
+**Measured in the range** (`tools/scripts/furrow-bayonet.mjs`, `FB_PROBE=1`, the game's own player): free lunge 5.38 m;
+at a Trooper 6 m off it ends 1.14 m from his front, 600 dealt, 12.5 m/s 0.1 s later; lockouts 0.20 s (hit) and 0.30 s
+(miss); a Trooper rides the blade 0.36 s (0.28 s of it within 0.8 m of the muzzle) and is thrown 1.6 to 2.3 m on at about 6 to 7 m/s;
+with a wall 1 m behind him he rides 0.2 s, is pinned, his chest stays within 0.24 m of the wall for 2 s, and the pin stops the
+player's speed along the charge (they do not run on into him); a Brute takes 600 and is not carried. Co-op: matrix cases
+`furrow-stab` and `furrow-charge` pass host and guest firing, and the guest-charge proof passes. `src/weapons/bayonet.test.ts` holds the rest.
+**Not yet:** the real model (piece 2) and its stab, lunge and downward stab clips; until it lands the stand-in does not move.
 
 ## The AUGER: the 20 mm anti-tank rifle (2026-12-04)
 
@@ -1522,7 +1696,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
   a shake to 10 m (`Combat.augerStop`). A wall it passes gets the ordinary entry impact at `impactScale` 2.6 and `exitWall`.
   Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
 - **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
-  (`augerPush`); the barrel's clank home 0.3 s after each shot. Sounds: `docs/notes/audio.md`.
+  (`augerPush`); heavy steel bolt ka-chunk (`auger_action`) 0.17 s and ringing 20 mm brass shell ejection (`auger_shell_eject`) 0.25 s after each shot. Sounds: `docs/notes/audio.md`.
 - **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
   Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
   x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a

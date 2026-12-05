@@ -31,7 +31,7 @@ export class PauseScreen implements Screen {
   constructor(private readonly hud: Hud, private readonly isCoop: () => boolean = () => false, private readonly isCoopHost: () => boolean = () => false) {
     this.restart = menuButton(MISSION_ID ? 'Restart mission' : 'Restart run', () => this.hud.startRun());
     this.items = [
-      menuButton('Resume', () => this.hud.resume()),
+      menuButton('Resume', () => this.hud.resume(true)),
       menuButton('Guide', () => this.hud.screens.show('guide')),
       menuButton('Settings', () => this.hud.screens.show('settings')),
       menuButton('Frame loadout', () => this.hud.screens.show('frame')),
@@ -67,7 +67,7 @@ export class PauseScreen implements Screen {
     this.armedAt = -Infinity;
     this.label();
     nav.set(this.items.filter(i => (!coop || i !== this.restart) && !(guest && i === this.checkpoint)));
-    nav.back = () => this.hud.resume();
+    nav.back = () => this.hud.resume(false);
     nav.left = nav.right = null;
     this.hintShown.set(false);
     this.stats.replaceChildren(...statRows(this.hud.report));

@@ -1,7 +1,7 @@
 /** +P: every AP/HP gun, ball rules, twenty percent more damage. */
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { ModId, WeaponId } from '../core/gameplay';
-import { MOD_WARES } from '../contracts/shop/data';
+import { MOD_WARES, WEAPON_WARES } from '../contracts/shop/data';
 import { armourHit, classOf } from '../enemies/damage';
 import { modCheat } from '../lab/mods';
 import { AMMO, WEAPONS, type ArmourClass } from './data';
@@ -26,7 +26,7 @@ function draw(gun: WeaponId): void {
 }
 
 describe('+P rounds', () => {
-  it('every AP/HP gun has an exclusive ammo mod, a cheaper wave-zero shop row and a generated cheat row', () => {
+  it('every AP/HP gun has an exclusive ammo mod, a cheaper shop row released no later than its gun and a generated cheat row', () => {
     expect(new Set(guns)).toEqual(new Set(AMMO_GUNS));
     for (const gun of guns) {
       const id = plusP(gun);
@@ -38,7 +38,8 @@ describe('+P rounds', () => {
       expect(def.armour, gun).toBe(WEAPONS[gun].armour);
       expect(def.armorPiercing, gun).toBe(WEAPONS[gun].armorPiercing);
       expect(classOf(gun, def.damage), gun).toBe(classOf(gun, WEAPONS[gun].damage));
-      expect(MOD_WARES[id].wave, gun).toBe(0);
+      // Wave 0 on every gun but the Furrow, whose rounds wait for the rifle itself (docs/proposals/furrow-rifle.md section 3).
+      expect(MOD_WARES[id].wave, gun).toBe(gun === 'furrow' ? WEAPON_WARES.furrow!.wave : 0);
       expect(MOD_WARES[id].lore.length, gun).toBeGreaterThan(40);
       for (const suffix of ['Ap', 'Hp']) expect(MOD_WARES[id].price, gun).toBe(MOD_WARES[`${gun}${suffix}` as ModId].price - 50);
     }

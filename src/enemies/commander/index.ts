@@ -55,6 +55,7 @@ import { Smoke } from './smoke';
 import type { StyleTracker } from './tracker';
 import { Traps } from './traps';
 import { unitOf, Units } from './units';
+import { bladeNotShot } from '../../weapons/bayonet';
 
 /** Seconds between looks at the player. A habit is not a frame-rate thing. */
 const WATCH_EVERY = 0.25;
@@ -169,6 +170,8 @@ export class Commander {
     const { events } = ctx;
     this.jam.init();
     events.on('weapon:fired', f => {
+      // A bayonet's stab or charge is not a shot (weapons/bayonet.ts).
+      if (bladeNotShot(f)) return;
       this.tracker.shot(f.weapon, f.origin.x, f.origin.z);
       // A blade or a club reaches nothing, and a rocket or a Quiver missile arrives as a blast, not along the crosshair.
       if (!isMelee(f.weapon) && f.weapon !== 'rocket' && f.weapon !== 'quiver') this.devices.onShot(f.origin, f.dir);

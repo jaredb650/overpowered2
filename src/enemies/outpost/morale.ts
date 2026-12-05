@@ -131,11 +131,13 @@ export interface KillBrutality {
   severed: number;
   /** He died burning or by fire. */
   burned?: boolean;
+  /** Executed by hand (enemies/outpost/executions): +5 on top of what the gore adds. */
+  executed?: boolean;
 }
 
 /** What a kill adds, before the spree multiplier. */
 export function killDread(k: KillBrutality): number {
-  return 2.5 + (k.gibbed ? 4 : 0) + (k.sliced ? 3 : 0) + (k.headshot ? 1.5 : 0) + Math.min(k.severed, 3) * 1.5 + (k.burned ? 3 : 0);
+  return 2.5 + (k.gibbed ? 4 : 0) + (k.sliced ? 3 : 0) + (k.headshot ? 1.5 : 0) + Math.min(k.severed, 3) * 1.5 + (k.burned ? 3 : 0) + (k.executed ? 5 : 0);
 }
 
 /** Spikes by perk and call-in id. Section 14.3 names Berserk and Hellfire as the two that make men run. */

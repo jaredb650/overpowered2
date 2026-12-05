@@ -82,6 +82,10 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
 - **Bullet weapons have no spread** (owner's design; bullets go where the crosshair is). Never add spread or use it as a balance lever.
 - **Shotguns are the exception: they keep pellet spread** (pump, Thresher, Deuce, any pellet gun). Never zero, flatten or "fix"
   shotgun spread, and never touch a shotgun spread value unless asked. The Thresher's slightly tightened spread stays.
+- **One more exception, by the owner's order (2026-12-04): the SPRIG with its Auto Sear mod, in full auto only.** Its
+  rounds land inside a circle drawn on the crosshair that opens as it fires (`src/weapons/sprig.ts`). Semi mode and the
+  SPRIG without the sear are dead accurate. It is a deliberate meme upgrade: never remove the cone, never tighten it to
+  nothing, and never copy it to another gun or mod.
 - **Endless Humans has two parts.** Rounds 1 to 10 are the Commander's: he comes down himself on round 10
   (`FINAL_WAVE = 10`, `src/enemies/commander/adaptations.ts`) and killing him fulfils the contract. The player is then
   offered **Overtime** once (accept, or clock out with the win). From round 11 General Whitcombe of Theatre Command runs
@@ -200,7 +204,7 @@ game tells the player. One game tab per browser (`claimTab`).
 
 **Cheats:** open with the password `imalittlecheater` (`src/core/cheats.ts`; case, spaces and apostrophes ignored).
 
-**Adding a weapon mod / weapon / brain chip / implant** — every one needs all of:
+**Adding a weapon mod / weapon / brain chip / implant** — for a full new weapon (spec, multi-agent split, viewmodel + motion sheets, co-op parity, autonomous ElevenLabs + Earshot SFX, and live `clip.mjs` check), follow `.claude/skills/build-weapon/SKILL.md`. Every one needs all of:
 1. A shop row in `src/contracts/shop/data.ts` (price, wave lock, a deadpan catalogue line in the existing voice). Check the lock
    via `lockWave`: it must unlock **before round 10 in Endless Humans** (incl. the Office variant). Crucible may be slower.
 2. A cheat-panel (lab) row (`src/lab/mods.ts`, `src/lab/implants.ts`, or the matching panel list).

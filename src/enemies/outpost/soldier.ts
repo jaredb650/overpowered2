@@ -159,6 +159,8 @@ export class Soldier {
   collared = false;
   /** In cuffs, waiting for the drone or on its line. Nothing he does is his own any more. See airlift.ts. */
   cuffed = false;
+  /** An execution is playing on him (enemies/outpost/executions): its id. His brain, wound clock and morale leave him be. */
+  executing: string | null = null;
   /** Already questioned. A man has one chance to talk. */
   questioned = false;
   /** Running (flight.ts): since when (-1 until he starts), last plan, a breather at the end of a run, a player on him since. */
@@ -285,6 +287,7 @@ export class Soldier {
     this.surrendered = this.released = false;
     this.surrenderedAt = 0;
     this.collared = this.cuffed = false;
+    this.executing = null;
     this.questioned = this.refused = false;
     this.fledAt = this.caughtSince = -1;
     this.plannedAt = -99;
@@ -323,7 +326,7 @@ export class Soldier {
 
   /** Still takes orders. */
   get fighting(): boolean {
-    return this.fate === 'none' && !this.downed;
+    return this.fate === 'none' && !this.downed && this.executing === null;
   }
 
   get isLeader(): boolean {

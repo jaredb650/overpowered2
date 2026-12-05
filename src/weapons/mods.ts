@@ -13,6 +13,7 @@ import { QUIVER_MODS, quiverResolved, type QuiverFit } from './quiverMods';
 import { LANCE_MODS, type LanceFit } from './lanceMods';
 import { SLUG, pumpCues } from './mattock';
 import { AUGER_BRACE, AUGER_SCAB_SPALL, AUGER_TUNGSTEN_SPALL } from './auger';
+import { SPRIG } from './sprig';
 
 export interface ModDef {
   id: ModId;
@@ -85,12 +86,25 @@ const HOLO = { zoom: 0.42, time: 0.19 } as const;
  * the holo's 2x and the ACOG's 4x, and up a shade quicker than the ACOG (0.22 s to its 0.24): it sits lower, in the handle.
  */
 export const HARROW_ISIGHT = { zoom: 0.59, time: 0.22 } as const;
+/**
+ * The Furrow's mods (docs/proposals/furrow-rifle.md section 3). `FURROW_SCOPE`: the trench scope's view, three-power as the
+ * Harrow's integrated sight (zoom 0.59), a touch slower to the eye than the irons (0.30 s to 0.24). `FURROW_SAWN`: the
+ * cut-down's draw, its share of the aim time (0.24 to 0.17 s), its falloff (full to 18 m, half from 45 m), the share of the
+ * penetration it keeps (1.2 to 0.6 m) and its louder, jumpier shot. `FURROW_LONG`: the long barrel's damage, its extra
+ * penetration (`AWL_BARREL`'s), and the seconds it adds to the draw and the aim.
+ */
+export const FURROW_SCOPE = { zoom: 0.59, time: 0.3 } as const;
+export const FURROW_SAWN = {
+  draw: 0.18, ads: 0.17 / 0.24, falloff: { from: 18, to: 45, floor: 0.5 }, penetration: 0.5,
+  kick: 1.6, shake: 1.7, fovPunch: 1.8,
+} as const;
+export const FURROW_LONG = { damage: 1.15, penetration: AWL_BARREL.penetration, draw: 0.04, ads: 0.04 } as const;
 
 /** Shredder needles' rate: `AMMO.needle.rpm` more rounds a minute on whatever interval the gun has by then. */
 export const needleInterval = (interval: number): number => 60 / (60 / interval + AMMO.needle.rpm);
 
 /** The guns that take AP, HP and +P rounds: the SMG, the rifles and the four pistols. */
-export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'judge', 'awl', 'flail'];
+export const AMMO_GUNS: readonly WeaponId[] = ['smg', 'gimlet', 'harrow', 'shear', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig', 'judge', 'awl', 'flail', 'furrow'];
 
 /** AP and HP specialise in plates and flesh; +P multiplies damage and keeps ball penetration and plate rules. */
 function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dragon' | 'rubber' | 'flash'>): ModDef {
@@ -112,7 +126,7 @@ function rounds(gun: WeaponId, load: Exclude<AmmoLoad, 'flechette' | 'api' | 'dr
  */
 export const LIGHT_GUNS = [
   'smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'awl', 'shotgun', 'thresher', 'deuce', 'billhook', 'judge', 'rivet', 'ultramag', 'autoraffica', 'tacker',
-  'mattock',
+  'mattock', 'sprig',
 ] as const satisfies readonly WeaponId[];
 export const lightOf = (gun: (typeof LIGHT_GUNS)[number]): ModId => `${gun}Light`;
 const light = (gun: (typeof LIGHT_GUNS)[number]): ModDef => ({ id: lightOf(gun), weapon: gun, name: 'Weapon light', patch: {} });
@@ -174,7 +188,7 @@ function incendiary(gun: (typeof API_GUNS)[number]): ModDef {
  * Flared magwell: 15% faster reload (`adjust` runs last, so it stacks with extended magazines and with akimbo's doubled reload).
  * Another gun joins by adding its id here (and ModId).
  */
-export const MAGWELL_GUNS = ['harrow', 'gimlet', 'shear', 'ultramag', 'rivet', 'tacker', 'bodkin'] as const satisfies readonly WeaponId[];
+export const MAGWELL_GUNS = ['harrow', 'gimlet', 'shear', 'ultramag', 'rivet', 'tacker', 'bodkin', 'sprig'] as const satisfies readonly WeaponId[];
 export const magwellOf = (gun: (typeof MAGWELL_GUNS)[number]): ModId => `${gun}Magwell`;
 export const MAGWELL_SCALE = 0.85;
 const magwell = (gun: (typeof MAGWELL_GUNS)[number]): ModDef => ({
@@ -190,7 +204,7 @@ const magwell = (gun: (typeof MAGWELL_GUNS)[number]): ModDef => ({
  * gun (Weapons.ts `smartL`).
  * The magazine and the reload are worked out last (`adjust`), so an extended magazine or mag tape doubles with them.
  */
-export const AKIMBO_GUNS = ['smg', 'rivet', 'ultramag', 'judge', 'autoraffica', 'tacker'] as const satisfies readonly WeaponId[];
+export const AKIMBO_GUNS = ['smg', 'rivet', 'ultramag', 'judge', 'autoraffica', 'tacker', 'sprig'] as const satisfies readonly WeaponId[];
 export const akimboOf = (gun: (typeof AKIMBO_GUNS)[number]): ModId => `${gun}Akimbo`;
 /** Akimbo's right click: the view narrows by this share, as irons do, and the guns stay where they are. */
 export const AKIMBO_ADS = { zoom: 0.3, time: 0.15 } as const;
@@ -203,7 +217,7 @@ const akimbo = (gun: (typeof AKIMBO_GUNS)[number]): ModDef => ({
  * Riot shield: fits any of the four pistols in the `sight` slot (excludes akimbo). Carried on the off-arm;
  * replaces ADS (and the Judge's fan) with raising the shield on right click.
  */
-export const SHIELD_GUNS = ['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker'] as const satisfies readonly WeaponId[];
+export const SHIELD_GUNS = ['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker', 'sprig'] as const satisfies readonly WeaponId[];
 export const shieldOf = (gun: (typeof SHIELD_GUNS)[number]): ModId => `${gun}Shield`;
 const shield = (gun: (typeof SHIELD_GUNS)[number]): ModDef => ({
   id: shieldOf(gun), weapon: gun, name: 'Riot shield', slot: 'sight',
@@ -254,6 +268,35 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     adjust: d => ({
       penetration: d.penetration > 0 ? d.penetration + AWL_BARREL.penetration : 0,
       ...(d.load === 'ap' ? { armorPiercing: true } : {}),
+    }),
+  },
+  // The Furrow's (FURROW_* above). The bayonet changes nothing in the row: it gives the melee key to the blade
+  // (weapons/bayonetData.ts). The cut-down has no lug, so it shuts the muzzle slot and the bayonet with it.
+  furrowBayonet: { id: 'furrowBayonet', weapon: 'furrow', name: 'Bayonet', slot: 'muzzle', patch: {} },
+  furrowScope: { id: 'furrowScope', weapon: 'furrow', name: 'Trench scope', slot: 'sight', patch: { ads: FURROW_SCOPE } },
+  furrowAp: rounds('furrow', 'ap'), furrowHp: rounds('furrow', 'hp'), furrowPlusP: rounds('furrow', 'plusP'),
+  // After the sight and the rounds in MOD_ORDER, so it scales the aim the sight left and the penetration the rounds left.
+  furrowSawn: {
+    id: 'furrowSawn', weapon: 'furrow', name: 'Cut-down', slot: 'barrel', excludes: ['muzzle'],
+    patch: {
+      drawTime: FURROW_SAWN.draw, falloff: FURROW_SAWN.falloff, muzzle: 'carbineShort',
+      // Louder about it: the same crack a touch higher and harder, as the Harrow's short barrel does.
+      sounds: [{ id: 'furrow_shot', pitch: 1.07, volume: 1.2, pitchJitter: 0.03 }],
+    },
+    adjust: d => ({
+      penetration: d.penetration * FURROW_SAWN.penetration,
+      kick: d.kick * FURROW_SAWN.kick, shake: d.shake * FURROW_SAWN.shake, fovPunch: d.fovPunch * FURROW_SAWN.fovPunch,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time * FURROW_SAWN.ads } } : {}),
+    }),
+  },
+  // With any rounds: x1.15 on what they left (AP 239, HP 448.5, +P 359). HP still stops in the first body.
+  furrowLong: {
+    id: 'furrowLong', weapon: 'furrow', name: 'Long barrel', slot: 'barrel', patch: { tracer: 'scoutLong' },
+    adjust: d => ({
+      damage: d.damage * FURROW_LONG.damage,
+      penetration: d.load === 'hp' ? 0 : d.penetration + FURROW_LONG.penetration,
+      drawTime: d.drawTime + FURROW_LONG.draw,
+      ...(d.ads ? { ads: { ...d.ads, time: d.ads.time + FURROW_LONG.ads } } : {}),
     }),
   },
   awlBolt: {
@@ -464,6 +507,40 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
     }),
   },
   tackerAp: rounds('tacker', 'ap'), tackerHp: rounds('tacker', 'hp'), tackerPlusP: rounds('tacker', 'plusP'),
+  // The SPRIG's own mods (docs/proposals/sprig.md, section 3). The compensator takes kick down, and with the Auto Sear its climb
+  // and each round's growth of the cone (`adjust` runs after every patch, so it sees the sear's). The laser brings the sights up
+  // sooner and never raises the rate. The reflex sight has no slot, so it stays on with akimbo for the look.
+  sprigMag: {
+    id: 'sprigMag', weapon: 'sprig', name: 'Extended magazine', slot: 'mag', patch: { magSize: 33, reloadTime: 1.25 },
+  },
+  sprigCan: {
+    id: 'sprigCan', weapon: 'sprig', name: 'Suppressor', slot: 'muzzle',
+    patch: { muzzle: 'suppressed', sounds: [{ id: 'sprig_suppressed_shot', pitchJitter: 0.03 }] },
+  },
+  sprigComp: {
+    id: 'sprigComp', weapon: 'sprig', name: 'Compensator', slot: 'muzzle', patch: {},
+    adjust: d => ({
+      kick: d.kick * 0.65,
+      ...(d.sear ? {
+        sear: {
+          ...d.sear,
+          climb: { pitch: d.sear.climb.pitch * SPRIG.compClimb, yaw: d.sear.climb.yaw * SPRIG.compClimb },
+          cone: { ...d.sear.cone, perShot: d.sear.cone.perShot * SPRIG.compCone },
+        },
+      } : {}),
+    }),
+  },
+  sprigDot: { id: 'sprigDot', weapon: 'sprig', name: 'Reflex sight', patch: {} },
+  sprigLam: {
+    id: 'sprigLam', weapon: 'sprig', name: 'Laser module', patch: {},
+    adjust: d => (d.ads ? { ads: { ...d.ads, time: d.ads.time * 0.7 } } : {}),
+  },
+  sprigAp: rounds('sprig', 'ap'), sprigHp: rounds('sprig', 'hp'), sprigPlusP: rounds('sprig', 'plusP'),
+  // The Auto Sear: full auto at 1,200 a minute in a cone that opens as it fires (sprig.ts). Hold R for semi, the gun as issued.
+  sprigSear: {
+    id: 'sprigSear', weapon: 'sprig', name: 'Auto Sear', slot: 'trigger',
+    patch: { mode: 'auto', select: { hold: SPRIG.sear.hold, modes: ['auto', 'semi'] }, sear: SPRIG.sear },
+  },
   // Shredder needles (AMMO.needle): an ammo-slot round, so it takes off AP, HP and +P. Lighter darts at 500 more rounds a minute
   // (1,250 to 1,750), each a dart that bleeds and opens its own wound (core/contracts.ts `isDart`), a flatter falloff, the thin
   // fast 'needle' tracer, and a sharper report: the gun's own a touch higher with the flechette rifle's crack under it (or, behind
@@ -684,7 +761,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   smgLight: light('smg'), gimletLight: light('gimlet'), harrowLight: light('harrow'), shearLight: light('shear'), bodkinLight: light('bodkin'), awlLight: light('awl'),
   shotgunLight: light('shotgun'), thresherLight: light('thresher'), deuceLight: light('deuce'), billhookLight: light('billhook'),
-  judgeLight: light('judge'), rivetLight: light('rivet'), ultramagLight: light('ultramag'), autorafficaLight: light('autoraffica'), tackerLight: light('tacker'),
+  judgeLight: light('judge'), rivetLight: light('rivet'), ultramagLight: light('ultramag'), autorafficaLight: light('autoraffica'), tackerLight: light('tacker'), sprigLight: light('sprig'),
   // The Flail's: a red dot or an ACOG on the feed cover's rail, one or the other; a box of 200 where it was 100, a beat longer to
   // swap; heavy M60/MG42-inspired barrel (880 rpm, 44 dmg, Harrow penetration/armour); enhanced stock; and the rifles' rounds.
   flailDot: { id: 'flailDot', weapon: 'flail', name: 'Red dot sight', slot: 'sight', patch: { ads: DOT } },
@@ -914,10 +991,10 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   },
   shearAp: rounds('shear', 'ap'), shearHp: rounds('shear', 'hp'), shearPlusP: rounds('shear', 'plusP'),
   smgAkimbo: akimbo('smg'), rivetAkimbo: akimbo('rivet'), ultramagAkimbo: akimbo('ultramag'), judgeAkimbo: akimbo('judge'),
-  autorafficaAkimbo: akimbo('autoraffica'), tackerAkimbo: akimbo('tacker'),
-  rivetShield: shield('rivet'), ultramagShield: shield('ultramag'), judgeShield: shield('judge'), autorafficaShield: shield('autoraffica'), tackerShield: shield('tacker'),
+  autorafficaAkimbo: akimbo('autoraffica'), tackerAkimbo: akimbo('tacker'), sprigAkimbo: akimbo('sprig'),
+  rivetShield: shield('rivet'), ultramagShield: shield('ultramag'), judgeShield: shield('judge'), autorafficaShield: shield('autoraffica'), tackerShield: shield('tacker'), sprigShield: shield('sprig'),
   harrowMagwell: magwell('harrow'), gimletMagwell: magwell('gimlet'), shearMagwell: magwell('shear'), ultramagMagwell: magwell('ultramag'),
-  rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'),
+  rivetMagwell: magwell('rivet'), tackerMagwell: magwell('tacker'), bodkinMagwell: magwell('bodkin'), sprigMagwell: magwell('sprig'),
   shotgunFlechette: flechette('shotgun'), thresherFlechette: flechette('thresher'), deuceFlechette: flechette('deuce'), billhookFlechette: flechette('billhook'),
   // The Mattock's darts by the shared rule (owner, 2026-12-04: "to the extreme"; it was pinned at 44 of 27): 140 darts of 8.5,
   // 1,190 a blast (0.875 of its buckshot's 1,360), under the same cap on one body (mattock.ts PULL_CAP).
@@ -1033,6 +1110,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
 
 export const MOD_ORDER: readonly ModId[] = [
   'awlAcog', 'awl50', 'awlCan', 'awlAp', 'awlHp', 'awlPlusP', 'awlBarrel', 'awlBolt',
+  'furrowScope', 'furrowAp', 'furrowHp', 'furrowPlusP', 'furrowSawn', 'furrowLong', 'furrowBayonet',
   'suppressor', 'smgAp', 'smgHp', 'smgPlusP', 'gimletAcog', 'gimletDot', 'gimletHolo', 'gimletCan', 'gimletGl', 'gimletAp', 'gimletHp', 'gimletPlusP', 'gimletLong',
   'reddot', 'harrowHolo', 'harrowAcog', 'harrowIsight', 'harrowAp', 'harrowHp', 'harrowPlusP', 'harrowCan', 'harrowShort', 'harrowSd', 'harrowLong', 'harrowBrake', 'harrowBolt', 'harrowStock', 'harrowPoly', 'harrowMag',
   'shearDot', 'shearAcog', 'shearBurst3', 'shearFast', 'shearMag', 'shearAp', 'shearHp', 'shearPlusP', 'shearLong', 'shearShort', 'shearCan', 'shearBrake',
@@ -1043,6 +1121,7 @@ export const MOD_ORDER: readonly ModId[] = [
   'ultramagHyper', 'ultramagCan', 'ultramagDot', 'ultramagLam', 'ultramagMag', 'ultramagComp', 'ultramagSlide', 'ultramagTrigger',
   'rivetCan', 'rivetDot', 'rivetLam', 'rivetComp',
   'tackerAp', 'tackerHp', 'tackerPlusP', 'tackerNeedle', 'tackerMag', 'tackerCan', 'tackerComp', 'tackerDot', 'tackerLam', 'tackerStock',
+  'sprigAp', 'sprigHp', 'sprigPlusP', 'sprigMag', 'sprigCan', 'sprigComp', 'sprigDot', 'sprigLam', 'sprigSear',
   'smgMag', 'smgTape', 'smgStock', 'swordEnergy', 'gimletShort', 'rivetMag', 'piledriverBox',
   'deuceQuad', 'deuceLong', 'deuceLoader', 'deuceDot', 'shotgunChoke', 'shotgunSawedOff', 'shotgunBolt', 'shotgunCan', 'shotgunDot', 'thresherDot',
   'billhookDot', 'billhookTube', 'billhookSlug',

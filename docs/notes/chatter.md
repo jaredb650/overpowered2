@@ -1018,3 +1018,12 @@ Small talk in Endless Humans needs a real lull (the Commander's fix keeps the sq
 in stealth missions; the stealth ladder and bodies found are stealth mode only (Quiet Title), proved by unit tests, not in a
 browser. The Phase cloak does not reach the Outpost's eyes (`PlayerSense` carries no stealth value; seen while building the proof,
 not changed here).
+
+### Execution voices (Stage D, rows 2819 to 2834, 2026-12-04)
+
+Two concepts added for close-quarters executions (`src/enemies/outpost/executions/voice.ts`, `src/enemies/outpost/chatter/lines.ts`, `src/enemies/outpost/chatter/witness.ts`):
+
+- **`execVictim`** (6 shared rows, all 4 voices = 24 clips): cut-off panicked expletives and last-second words keyed by execution state (`execKneel` for `surrendered`/`cower`/`floor`, `execDying` for `mortal`, `execPanic` for `panic`), `priority: "critical"`, `interruptible: false`, `channel: "scream"`. `victimLine()` forces over whatever the victim was saying; `cut()` calls `comms.silence(s.e)` on the kill frame, and `Comms.cut()` still emits `comms:cut` for `execVictim` while `now < talk.until` even when short text finished typing earlier, so `Hud.voices.cut()` stops playback within one frame.
+- **`execWitness`** (6 shared rows + 4 personality rows = 28 clips): short gut reactions (2–5 words), `priority: "emotional"`, `channel: "shout"`. One witness within 14 m who saw the kill speaks 0.4–1.2 s after a non-surrendered execution, at most once every 20 s (`EXEC_WITNESS_GAP`). Replaces `manDown`/`deathSeen` (never both). A surrendered victim keeps the existing `prisonerSeen` conversation and does not fire `execWitness`.
+- **`deathFlags` (`chatter/kit.ts`)**: `execute_grenade` maps to `kicked` and `execute_arm` maps to `blunt` when `execWitness` is on cooldown or nobody is within 14 m.
+- `EXEC_VICTIM` and `EXEC_WITNESS` are exported as `CommsKind` constants from `chatter/lines.ts` (re-exported by `chatter/rules.ts`) while `events.ts` stays untouched (`NEED: src/enemies/outpost/events.ts` to add `'execVictim' | 'execWitness'` to the union).

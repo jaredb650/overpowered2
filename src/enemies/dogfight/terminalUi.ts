@@ -312,7 +312,8 @@ export class DogfightTerminalUi {
     if (e.code === 'Escape' || e.code === 'KeyB') {
       e.preventDefault();
       e.stopPropagation();
-      this.close();
+      e.stopImmediatePropagation?.();
+      if (!e.repeat) this.close();
     }
   };
 

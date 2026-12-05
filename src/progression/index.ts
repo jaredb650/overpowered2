@@ -26,7 +26,7 @@ import { ChainEffects } from './chains';
 import { Combo, TimeWindow } from './counters';
 import {
   AIMED_ASSISTS, ASSIST_COMBO_EVERY, ASSIST_SOURCES, CHAIN_REACTION_KILLS, COMBO_PERKS, COMBO_WINDOW, EFFECTS, OVERDRIVE_MIN_SPEED, REGEN, SKYFALL,
-  SLOWMO_SAME_HEAD_GAP, STYLE_GATE, STYLE_PERKS, VAMPIRE_HEAL, WINDOWS, type EffectId, type StylePerk,
+  SLOWMO_SAME_HEAD_GAP, STYLE as STYLE_ROWS, STYLE_COLOR, STYLE_GATE, STYLE_PERKS, VAMPIRE_HEAL, WINDOWS, type EffectId, type StylePerk,
 } from './data';
 
 const STYLE: ReadonlySet<EffectId> = new Set(STYLE_PERKS);
@@ -45,7 +45,7 @@ import { StreaksV2Runtime } from './streaksV2';
 const COMBO_PITCH_STEP = 0.015;
 const COMBO_BREAK_MIN = 5;
 /** Every close-quarters kill: key 5 melee weapons plus Sparta kick and head stomp. */
-const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp)/;
+const SWORD = /^(sword|knife|crowbar|shovel|baton|kick|stomp|execute_)/;
 /** Damage that counts as the player taking a limb off by hand, for Butcher. */
 const BY_HAND: ReadonlySet<DamageInfo['type']> = new Set(['bullet', 'pellet', 'melee', 'slash']);
 const MAX_SEVER_MEMORY = 64;
@@ -76,7 +76,7 @@ class Progression implements ProgressionSystem {
   private pickupsManager!: Pickups;
   private pods!: DropPods;
   /** The Sandbox's terminals (src/proving), loaded on `proving_ground` only. */
-  private proving: { update(): void } | null = null;
+  private proving: { update(): void; dispose?(): void } | null = null;
   private stimKit!: Stims;
   private hardwareRuntime!: HardwareRuntime;
   private streaksV2!: StreaksV2Runtime;
@@ -162,6 +162,13 @@ class Progression implements ProgressionSystem {
     // Co-op: a teammate's execution or wound is theirs; the host's world sends them the reward (net/world/credit.ts `award`).
     events.on('enemy:executed', e => {
       if (DevFlags.progression && !ASSIST_SOURCES.test(e.kill.damage.source) && !ctx.coop?.world?.notMine(e.kill.enemy)) this.onExecuted(e.kill.enemy);
+    });
+    // An execution's style row (enemies/outpost/executions), after the kill has scored as any kill.
+    events.on('execution:kill', e => {
+      if (!DevFlags.progression) return;
+      const { bonus, label } = STYLE_ROWS.executed;
+      this.scoreKeeper.add(bonus, label, e.enemy.center);
+      ctx.hud.feed(`${label} +${bonus}`, STYLE_COLOR);
     });
     events.on('enemy:wounded', e => {
       // A guest's own wound bonus comes from the host as an award, never from its own copy of the enemy.
@@ -589,6 +596,11 @@ class Progression implements ProgressionSystem {
     // In co-op every player has their own pickups, caches and supply pod: what one picks up is theirs alone.
     this.pickupsManager.update(real, this.perks.isActive('magnet'));
     this.pods.update(real);
+    const worldId = (this.ctx.world as { def?: { id?: string } } | undefined)?.def?.id;
+    if (this.proving && worldId && worldId !== 'proving_ground') {
+      this.proving.dispose?.();
+      this.proving = null;
+    }
     this.proving?.update();
 
     if (this.perks.isActive('regen')) {
@@ -599,6 +611,11 @@ class Progression implements ProgressionSystem {
         this.ctx.weapons.addAmmo(REGEN.ammoPerSecond * REGEN.tick);
       }
     }
+  }
+
+  dispose(): void {
+    this.proving?.dispose?.();
+    this.proving = null;
   }
 
   reset(): void {

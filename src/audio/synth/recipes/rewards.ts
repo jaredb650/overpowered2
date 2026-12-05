@@ -439,3 +439,31 @@ export const ui = [
     click(s, 2100, 0.5, 0.006);
   }),
 ];
+
+/** The Sandbox (`proving_ground`) procedural cues: teleport transit, terminal PA, range clear, and air-defence live warning. */
+export const proving = [
+  r('proving_teleport', { dur: 0.42, mix: 'ui', stereo: true, over: { volume: 0.36 } }, s => {
+    whoosh(s, { from: 420, to: 3800, dur: 0.32, q: 2.2, level: 0.45, peakAt: 0.42 });
+    thump(s, 95, 0.08, 0.35, 1.8);
+    bell(s, hz(81), 0.34, 0.32, -0.2);
+    s.at(0.05, () => bell(s, hz(88), 0.32, 0.28, 0.2));
+  }),
+  r('proving_terminal_open', { dur: 0.16, mix: 'ui', over: { volume: 0.3 }, expect: uiBlip }, s => {
+    click(s, 2600, 0.85, 0.005);
+    s.at(0.015, () => s.osc('sine', 1046, 0.055).env(perc(0.045, 0.42, 0.001)).out());
+    s.at(0.05, () => s.osc('sine', 1568, 0.085).env(perc(0.075, 0.36, 0.001)).out());
+  }),
+  r('proving_range_clear', { dur: 0.48, mix: 'ui', over: { volume: 0.34 } }, s => {
+    s.osc('sawtooth', 260, 0.14).lp(1450, 1.5).env(swell(0.004, 0.13, 0.025, 0.52)).out();
+    s.osc('square', 390, 0.14).lp(1600).env(swell(0.004, 0.13, 0.025, 0.24)).out();
+    s.at(0.18, () => {
+      s.osc('sawtooth', 330, 0.22).lp(1650, 1.5).env(swell(0.004, 0.21, 0.05, 0.48)).out();
+      s.osc('square', 495, 0.22).lp(1800).env(swell(0.004, 0.21, 0.05, 0.22)).out();
+    });
+  }),
+  r('proving_air_raid', { dur: 1.9, mix: 'stinger', over: { volume: 0.48, duck: [0.2, 1.4], exempt: true }, expect: { centroid: [250, 2600] } }, s => {
+    const sweep: [number, number][] = [[0, 340], [0.75, 780], [1.45, 520], [1.85, 310]];
+    s.osc('sawtooth', sweep, 1.88).lp(1900).env(swell(0.12, 1.86, 0.35, 0.42)).out();
+    s.osc('sawtooth', sweep.map(([t, f]) => [t, f * 1.5] as const), 1.88, 6).lp(1900).env(swell(0.12, 1.86, 0.35, 0.18)).out();
+  }),
+];

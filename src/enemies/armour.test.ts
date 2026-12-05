@@ -53,8 +53,9 @@ describe('AP and HP rounds (weapons-update plan section 12)', () => {
       expect(ap.damage, id).toBeCloseTo(WEAPONS[id].damage * AMMO.ap.flesh, 6);
       expect(ap.penetration, id).toBeCloseTo(WEAPONS[id].penetration + AMMO.ap.penetration, 6);
       const hit = armourHit(classOf(id, ap.damage), PLATE, ap.damage, ap.damage, 1, ap.load);
-      // Ball is stopped by a plate on every one of these guns; AP is not, on any.
-      expect(ball(id).through, id).toBe(0);
+      // Ball is stopped by a plate on every one of these guns but the Furrow, a heavy round that gets half through; AP is
+      // stopped on none.
+      expect(ball(id).through, id).toBe(WEAPONS[id].armour === 'heavy' ? WEAPONS[id].damage / 2 : 0);
       expect(hit.through, id).toBeCloseTo(WEAPONS[id].damage * AMMO.ap.flesh * AMMO.ap.plate, 6);
       expect(hit.wear, id).toBe(ap.damage);
     }

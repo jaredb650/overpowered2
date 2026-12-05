@@ -142,6 +142,8 @@ const LOS_STEPS = 3;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _dir = new THREE.Vector3();
+/** Most pooled radar tracks `listTargetsPooled` hands out in one call. */
+const RADAR_POOL_MAX = 32;
 const _claimed = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
@@ -1211,12 +1213,45 @@ export class VehicleSystem implements VehicleTargets {
 
   /** Appends live enemy vehicle radar tracks for AA lead-computing reticles and fighter jet missile lock-on. */
   listTargets(out: VehicleRadarTarget[]): number {
+    return this.fillTargets(out, false);
+  }
+
+  /**
+   * `listTargets` without allocating: the vehicles' own tracks are pooled objects, rewritten on the next call, so read
+   * them before then. For per-frame callers (the AA emplacement's lead pips and flak fuzes). Extras push their own.
+   */
+  listTargetsPooled(out: VehicleRadarTarget[]): number {
+    return this.fillTargets(out, true);
+  }
+
+  private readonly radarPool: { -readonly [K in keyof VehicleRadarTarget]: VehicleRadarTarget[K] }[] = [];
+
+  private fillTargets(out: VehicleRadarTarget[], pooled: boolean): number {
     let added = 0;
+    let used = 0;
     for (let i = 0; i < this.live.length; i++) {
       const v = this.live[i]!;
       if (!v.alive || v.retired) continue;
       const airborne = v.def.kind === 'chopper' || v.def.kind === 'transport' || v.def.kind === 'doorGunner';
-      const vel = new THREE.Vector3();
+      let t: VehicleRadarTarget;
+      if (pooled) {
+        // A pooled slot is rewritten in place each call.
+        if (used >= RADAR_POOL_MAX) continue;
+        if (used === this.radarPool.length) {
+          this.radarPool.push({ id: 0, kind: v.def.kind, label: '', position: new THREE.Vector3(), velocity: new THREE.Vector3(), airborne: false });
+        }
+        const slot = this.radarPool[used++]!;
+        slot.id = v.uid;
+        slot.kind = v.def.kind;
+        slot.label = v.def.name;
+        slot.position.copy(v.center);
+        slot.velocity.set(0, 0, 0);
+        slot.airborne = airborne;
+        t = slot;
+      } else {
+        t = { id: v.uid, kind: v.def.kind, label: v.def.name, position: v.center.clone(), velocity: new THREE.Vector3(), airborne };
+      }
+      const vel = t.velocity;
       if (v instanceof GroundVehicle) {
         vel.set(Math.sin(v.drive.yaw) * v.drive.speed, 0, Math.cos(v.drive.yaw) * v.drive.speed);
       } else if ('vel' in v && (v as unknown as { vel: THREE.Vector3 }).vel instanceof THREE.Vector3) {
@@ -1225,14 +1260,7 @@ export class VehicleSystem implements VehicleTargets {
         _dir.set(0, 0, 1).applyQuaternion(v.quaternion);
         vel.copy(_dir).multiplyScalar(20);
       }
-      out.push({
-        id: v.uid,
-        kind: v.def.kind,
-        label: v.def.name,
-        position: v.center.clone(),
-        velocity: vel,
-        airborne,
-      });
+      out.push(t);
       added++;
     }
     const beforeExtras = out.length;

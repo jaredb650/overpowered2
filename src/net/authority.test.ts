@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ClaimValidator, DAMAGE_ROOM, INSTAKILL, NUKE, claimClass, claimKind, limitsOf, selectTarget, type ClaimScene } from './authority';
+import { BLADE, ClaimValidator, DAMAGE_ROOM, INSTAKILL, NUKE, bladeKind, claimClass, claimKind, limitsOf, selectTarget, type ClaimScene } from './authority';
 import { BLEED_MS, TeamLife, cleanCard, wiped } from './team';
 import type { HitClaim, Vec } from './worldProtocol';
 import { WEAPONS } from '../weapons/data';
@@ -126,6 +126,23 @@ describe('friends-only hit sanity checks', () => {
     // The Lance's beam names its far end: the enemy is somewhere along it, up to 400 m out.
     const beam = claim(3); beam.damage.source = 'lance'; beam.damage.type = 'fire'; beam.damage.point = [0, 1.6, -400];
     expect(validator.check('guest', beam, 100, scene({ target: [0.5, 1, -380] })).ok).toBe(true);
+  });
+  it('passes the SPRIG\'s Auto Sear: 1,200 a minute, 2,400 akimbo, and rounds that land off the crosshair inside its cone', () => {
+    expect(limitsOf('sprig')!.fastest).toBeLessThanOrEqual(0.025);
+    const sprig = (shot: number, at: number, point: Vec = target): HitClaim => {
+      const value = claim(shot, at); value.weapon = 'sprig'; value.damage.source = 'sprig'; value.damage.amount = WEAPONS.sprig.damage;
+      value.damage.point = point; return value;
+    };
+    const one = new ClaimValidator();
+    for (let shot = 1; shot <= 33; shot++) expect(one.check('guest', sprig(shot, shot * 50), 2000, scene()).ok, `round ${shot}`).toBe(true);
+    const two = new ClaimValidator();
+    for (let shot = 1; shot <= 66; shot++) expect(two.check('guest', sprig(shot, shot * 25), 2000, scene()).ok, `akimbo round ${shot}`).toBe(true);
+    // The host never tests the shooter's aim: a round the cone threw 0.6 m off the aim line at 10 m, into a man standing
+    // there, passes like any other. Do not add an aim test without reading docs/proposals/sprig.md, section 4.
+    const off = new ClaimValidator();
+    const wide: Vec = [0.6, 1, -10];
+    const value = sprig(1, 100, wide); value.damage.dir = [0, 0, -1];
+    expect(off.check('guest', value, 100, scene({ target: wide })).ok).toBe(true);
   });
   it('knows each gun\'s fastest from the weapon table', () => {
     expect(limitsOf('smg')!.fastest).toBeCloseTo(Math.min(60 / (60 / WEAPONS.smg.interval + 100) / 2, KATA.step));
@@ -425,5 +442,95 @@ describe('a guest\'s shot on a big ally (TIAMAT)', () => {
     for (let n = 1; n <= 600; n++) if (v.ally('g', claim(n), 0)) ok++;
     expect(ok).toBe(240);
     expect(v.last).toBe('flood');
+  });
+});
+
+describe('the Furrow\'s bayonet: a blade on a gun, checked as a blade', () => {
+  const near: Vec = [0, 1.2, -2.2];
+  /** A bayonet claim from the eye at the origin into a man whose middle is `at`. */
+  const blow = (shot: number, kind: 'stab' | 'lunge' | 'floor', at: Vec = near, amount?: number): HitClaim => {
+    const pierce = kind !== 'stab';
+    const value: HitClaim = { t: 'hit', shot, at: 100 + shot * 900, target: 42, weapon: 'furrow', origin: eye,
+      damage: { amount: amount ?? BLADE[kind].damage, type: 'slash', source: 'furrow', force: 120, region: kind === 'floor' ? 'head' : 'chest', point: at, dir: [0, 0, -1] } };
+    if (pierce) value.damage.pierces = value.damage.armorPiercing = true;
+    return value;
+  };
+  const here = (at: Vec = near) => scene({ target: at, size: 1.85 });
+
+  it('knows its blows by what each sends, and never takes the rifle\'s round for one', () => {
+    expect(bladeKind({ source: 'furrow', type: 'slash', region: 'chest' })).toBe('stab');
+    expect(bladeKind({ source: 'furrow', type: 'slash', region: 'chest', pierces: true })).toBe('lunge');
+    expect(bladeKind({ source: 'furrow', type: 'slash', region: 'head', pierces: true })).toBe('floor');
+    expect(bladeKind({ source: 'furrow', type: 'bullet', region: 'chest' })).toBeNull();
+    expect(bladeKind({ source: 'sword', type: 'slash', region: 'chest' })).toBeNull();
+  });
+
+  it('lets an honest stab, lunge and downward stab through as blows', () => {
+    const validator = new ClaimValidator();
+    expect(validator.check('guest', blow(1, 'stab'), 1000, here())).toEqual({ ok: true, kind: 'melee' });
+    expect(validator.check('guest', blow(2, 'lunge'), 2000, here())).toEqual({ ok: true, kind: 'melee' });
+    expect(validator.check('guest', blow(3, 'floor', [0, 0.3, -2.5]), 3000, here([0, 0.3, -2.5]))).toEqual({ ok: true, kind: 'melee' });
+  });
+
+  it('refuses a blow on a man out of its reach, where a rifle round would have passed', () => {
+    const validator = new ClaimValidator();
+    // His middle 6 m off: past the lunge's 2.46 m with half his height and the slack, which is 4.4 m.
+    const far: Vec = [0, 1.2, -6];
+    const verdict = validator.check('guest', blow(1, 'lunge', far), 1000, here(far));
+    expect(verdict).toEqual({ ok: false, why: 'range' });
+    // The edge of it: 4.3 m passes, as a man moving at 4 m/s over a 250 ms round trip moves 2.4 m more.
+    expect(validator.check('guest', blow(2, 'lunge', [0, 1.2, -4.3]), 2000, here([0, 1.2, -4.3])).ok).toBe(true);
+    expect(validator.check('guest', blow(3, 'lunge', [0, 1.2, -6.5]), 3000, scene({ target: [0, 1.2, -6.5], size: 1.85, speed: 4 })).ok).toBe(true);
+    // A stab is shorter than a lunge.
+    expect(validator.check('guest', blow(4, 'stab', [0, 1.2, -4.3]), 4000, here([0, 1.2, -4.3]))).toEqual({ ok: false, why: 'range' });
+  });
+
+  it('takes one man a swing: a second target on the same shot is refused', () => {
+    const validator = new ClaimValidator();
+    expect(validator.check('guest', blow(7, 'lunge'), 1000, here()).ok).toBe(true);
+    const second = blow(7, 'lunge'); second.at = 1050; second.target = 43;
+    expect(validator.check('guest', second, 1050, here())).toEqual({ ok: false, why: 'hits' });
+  });
+
+  it('sets damage and pierce from the blow, not from the claim', () => {
+    const validator = new ClaimValidator();
+    const greedy = blow(1, 'stab', near, 1e6);
+    expect(validator.check('guest', greedy, 1000, here()).ok).toBe(true);
+    expect(greedy.damage.amount).toBe(BLADE.stab.damage * 6);
+    expect(greedy.damage.pierces).toBeUndefined();
+    expect(greedy.damage.armorPiercing).toBeUndefined();
+    // A stab dressed as a lunge is a lunge: it is held to the lunge's pace, and a second at once is refused.
+    const dressed = blow(2, 'lunge');
+    expect(validator.check('guest', dressed, 2000, here()).ok).toBe(true);
+    expect(dressed.damage.pierces).toBe(true);
+    const flood = [3, 4, 5, 6].map(n => { const v = blow(n, 'lunge'); v.at = 2000 + n; return validator.check('guest', v, 2000, here()); });
+    expect(flood.some(v => !v.ok && v.why === 'rate')).toBe(true);
+  });
+
+  it('a man who is down is checked against his body on the host and a ragdoll\'s allowance, never "anywhere"', () => {
+    const validator = new ClaimValidator();
+    // `near` is 0 for a downed man (claims.ts): a gun's allowance, which the blade does not use.
+    const far: Vec = [0, 0.3, -20];
+    const down = (at: Vec) => scene({ target: at, size: 1.85, downed: true, near: () => 0 });
+    expect(validator.check('guest', blow(1, 'floor', [0, 0.3, -2.5]), 1000, down(far))).toEqual({ ok: false, why: 'range' });
+    // At the stab's reach on the guest's screen, his ragdoll there lying 2 m from the host's: passes.
+    expect(validator.check('guest', blow(2, 'floor', [0, 0.3, -2.5]), 2000, down([0, 0.3, -4.5])).ok).toBe(true);
+    // The point must be on the host's body (with the allowance), not anywhere.
+    expect(validator.check('guest', blow(3, 'floor', [0, 0.3, -12]), 3000, down([0, 0.3, -4.5]))).toEqual({ ok: false, why: 'point' });
+  });
+
+  it('no head multiplier rides on a blade\'s capped amount', () => {
+    const validator = new ClaimValidator();
+    const value = blow(1, 'floor', [0, 0.3, -2.5], 1e6);
+    value.damage.headshotMult = 2;
+    expect(validator.check('guest', value, 1000, here([0, 0.3, -2.5])).ok).toBe(true);
+    expect(value.damage.amount).toBe(BLADE.floor.damage * 6);
+    expect(value.damage.headshotMult).toBe(1);
+  });
+
+  it('keeps the rifle\'s own rounds on the gun\'s rules', () => {
+    const validator = new ClaimValidator();
+    const round = claim(1); round.weapon = 'furrow'; round.damage.source = 'furrow'; round.damage.amount = 260;
+    expect(validator.check('guest', round, 100, scene())).toEqual({ ok: true, kind: 'gun' });
   });
 });

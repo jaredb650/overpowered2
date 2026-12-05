@@ -577,6 +577,8 @@ export interface SeverResult {
   stump: THREE.Vector3;
   /** Set by a cut through the spine: the top half, dragging itself along the floor. */
   torso?: TorsoHalf;
+  /** The loose piece this cut made, as a corpse hit (for `GoreSystem.holdPart`): an execution's torn-off arm. */
+  limb?: CorpseHit;
 }
 
 /** The top half of a character cut at the waist. Gore drives it. It claws at the player unless told otherwise. */
@@ -691,6 +693,12 @@ export interface GoreSystem extends GameSystem {
    */
   fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
   /**
+   * Holds a loose piece (a corpse hit, e.g. `SeverResult.limb`) by its bone at the world point `at` this frame: the bone is
+   * driven there and the rest of the piece comes with it, gravity off. `at` null lets go, every part at `velocity` (m/s).
+   * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
+   */
+  holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
    * far end. The living are thrown by the hit that reaches them. Returns how many it threw.
@@ -756,7 +764,7 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound'
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'sprigAuto'
   // The AUGER's harmonica brake: the flash thrown out of both sides.
   | 'auger';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
@@ -1041,6 +1049,8 @@ export interface InputSystem extends GameSystem {
   readonly locked: boolean;
   /** The lock can be asked back without a click or a key (input/index.ts). Absent: assume it cannot. */
   readonly relockFree?: boolean;
+  /** Increments whenever a pointer lock request is refused by the browser (after any unadjustedMovement fallback). */
+  readonly lockFailures?: number;
   /** Bots and tests drive the game through these. They bypass pointer lock. */
   simulate(action: Action, down: boolean): void;
   simulateLook(dx: number, dy: number): void;
@@ -1179,6 +1189,8 @@ export interface PlayerSystem extends GameSystem {
   launch(velocity: THREE.Vector3): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
+  /** Increments on a teleport, including relocations too short to infer from position. */
+  readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */
   push(velocity: THREE.Vector3): void;
   /** Horizontal speed in m/s. */

@@ -11,7 +11,7 @@ import { weapons } from './synth/recipes/weapons';
 import { bodies, impacts } from './synth/recipes/impacts';
 import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
-import { callIns, perks, pickups, powerups, progress, ui } from './synth/recipes/rewards';
+import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
@@ -770,6 +770,20 @@ const gunShots: SoundDef[] = [
   shot('tacker_mag_insert', 'guns/tacker_mag_insert.mp3', 'foley', 0.126 * (0.198 / 0.2597), 0.198),
   shot('tacker_mag_in', 'guns/tacker_mag_in.mp3', 'foley', 0.126, 0.2597),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
+  // The SPRIG's own (the owner's, 2026-12-04, glockShotNew.wav / glockSuppressed.mp3): at the Rivet's place on the ladder (0.27),
+  // and through its can at 0.14. Full auto (the Auto Sear, weapons/sprig.ts) plays `sprig_shot_auto`, the same recording at the
+  // same gain cut to its first 0.18 s (at volume 0.8), so four voices at 20 a second never pile tails up. docs/notes/audio.md,
+  // "The SPRIG's sounds".
+  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.27, 0.3233),
+  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.27, 0.3233),
+  shot('sprig_suppressed_shot', 'guns/sprig_suppressed_shot.mp3', 'gun', 0.14, 0.3641, { send: 0.08 }),
+  // Its reload (the owner's glockMagOut / glockMagIn / glockRackingSlide): where the Ultramag's foley it replaces plays (0.125, the
+  // rack at its slide drop's 0.13). The mag in is cut in two at its gap, the click at the well and the slide and seat, which keep the
+  // recording's balance (one gain).
+  shot('sprig_mag_out', 'guns/sprig_mag_out.mp3', 'foley', 0.125, 0.1065),
+  shot('sprig_mag_insert', 'guns/sprig_mag_insert.mp3', 'foley', 0.125 * (0.1342 / 0.1644), 0.1342),
+  shot('sprig_mag_in', 'guns/sprig_mag_in.mp3', 'foley', 0.125, 0.1644),
+  shot('sprig_slide_rack', 'guns/sprig_slide_rack.mp3', 'foley', 0.13, 0.2725),
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
   // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under
   // it (the Ultramag's can, the widest gap of the other guns, is 3.9 dB), with less room.
@@ -805,6 +819,18 @@ const gunShots: SoundDef[] = [
   // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump. Mono 160 kbit/s from its
   // right channel (a mid mix cancels 2-3 dB of its highs). Loudness 0.275; 0.6 plays it as before, 2-3 dB under the bare .50.
   shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.6, 0.275, { send: 0.1 }),
+  // The Furrow (2026-12-04): shot from the owner's `furrowShot.wav` (right channel -> mono 160 kbit/s, trimmed at 2.35 s,
+  // loudness 0.277), plus nine ElevenLabs Sound Generation handling/reload/bayonet foley samples vetted via Earshot.
+  shot('furrow_shot', 'guns/furrow_shot.mp3', 'gun', 0.42, 0.277, { send: 0.28 }),
+  shot('furrow_bolt_open', 'guns/furrow_bolt_open.mp3', 'foley', 0.13, 0.222),
+  shot('furrow_bolt_close', 'guns/furrow_bolt_close.mp3', 'foley', 0.13, 0.2335),
+  shot('furrow_clip_seat', 'guns/furrow_clip_seat.mp3', 'foley', 0.125, 0.1827),
+  shot('furrow_clip_strip', 'guns/furrow_clip_strip.mp3', 'foley', 0.13, 0.2007),
+  shot('furrow_clip_ping', 'guns/furrow_clip_ping.mp3', 'foley', 0.105, 0.1145),
+  shot('furrow_round_in', 'guns/furrow_round_in.mp3', 'foley', 0.12, 0.1582, { pitchJitter: 0.05 }),
+  shot('furrow_draw', 'guns/furrow_draw.mp3', 'foley', 0.125, 0.2148),
+  shot('furrow_bayonet_ready', 'guns/furrow_bayonet_ready.mp3', 'foley', 0.12, 0.1809),
+  shot('furrow_bayonet_stab', 'guns/furrow_bayonet_stab.mp3', 'player', 0.16, 0.226),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
@@ -832,10 +858,13 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
-  // The AUGER, the 20 mm anti-tank rifle (the owner's recording, 2026-12-04): a deep blast with a long rolling tail. Mono 160 kbit/s
-  // from its right channel (a mid mix loses 1.5 dB over 2 kHz), trimmed to the blast, faded out by 3.2 s, peak -0.9 dBFS.
-  // Loudness 0.2486 (analyze.ts, the loudest 50 ms). Between the Sabot and the Howitzer on the ladder.
-  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.2486, { send: 0.34, duck: [0.28, 0.4] }),
+  // The AUGER, the 20 mm anti-tank rifle (owner's Preview 3 combo, ElevenLabs Sound Generation, 2026-12-05): mono 44.1 kHz
+  // 160 kbit/s MP3s. Flagship crack + booming tail (`auger_shot`, dur 1.731 s, loud 0.3002), followed by the heavy industrial
+  // steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass shell ejection
+  // (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
+  shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
+  shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
@@ -1078,7 +1107,7 @@ const distances: SoundDef[] = [
 
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
-  ...pickups, ...progress, ...ui, ...world, ...vehicles, ...stealth,
+  ...pickups, ...progress, ...ui, ...proving, ...world, ...vehicles, ...stealth,
 ];
 
 function synth(recipe: Recipe): SoundDef {
@@ -1128,7 +1157,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

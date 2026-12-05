@@ -104,10 +104,15 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     role: `Bolt-action scout. ${def.awl.damage} damage, ${def.awl.magSize} rounds, triple damage to the head`,
     note: 'Key 4 beside the Sabot. Right click: 8x scout scope. Every shot needs the bolt closed before another. ACOG, suppressor, extended barrel, .50 Cal conversion and AP/HP in Procurement.',
   },
+  furrow: {
+    name: 'Furrow', key: '4',
+    role: `Bolt-action service rifle. ${def.furrow.damage} damage, ${def.furrow.magSize} rounds, a body shot kills`,
+    note: 'Key 4 after the Awl. Right click aims over the iron sights. Every shot needs the bolt worked. Shot dry, five go in from a strip; otherwise one round at a time. Bayonet, trench scope, cut-down, long barrel and AP/HP/+P in Procurement.',
+  },
   auger: {
     name: 'Auger', key: '4',
     role: `20 mm anti-tank rifle. ${def.auger.damage} damage, ${def.auger.magSize} rounds, through two bodies or ${def.auger.penetration} m of cover`,
-    note: 'Key 4 beside the Sabot and the Awl. Every body and wall the round leaves throws a cone of fragments into whoever is behind it: shoot the cover, not the man. Telescope, bipod, tungsten core, scab rounds and a geared crank in Procurement.',
+    note: 'Key 4 beside the Sabot, the Awl and the Furrow. Every body and wall the round leaves throws a cone of fragments into whoever is behind it: shoot the cover, not the man. Telescope, bipod, tungsten core, scab rounds and a geared crank in Procurement.',
   },
   sabot: {
     name: 'Sabot', key: '4',
@@ -165,6 +170,11 @@ export const WEAPONS: Record<WeaponId, WeaponInfo> = {
     name: 'Autoraffica', key: '6',
     role: `Machine pistol. Three rounds of ${def.autoraffica.damage} a pull, ${def.autoraffica.magSize} in the magazine`,
     note: 'Press 6 again to step to it. Hold R to switch between burst and smart fire. In smart mode, hold left click to paint up to six heads in the cone and snap an automatic burst through each; letting go at any point cancels. Tap R reloads. Right click aims.',
+  },
+  sprig: {
+    name: 'SPRIG', key: '6',
+    role: `Service pistol. ${def.sprig.damage} damage, ${def.sprig.magSize} rounds, as fast as the finger`,
+    note: 'Press 6 again to step to it. Dead accurate. The Auto Sear makes it full auto at 1,200 a minute inside a circle that opens as it fires; hold R to switch back to semi.',
   },
   tacker: {
     name: 'Tacker', key: '6',

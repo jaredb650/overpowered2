@@ -58,12 +58,13 @@ const BITES: Record<string, Bite> = {
   smg: SMALL, buzzsaw: SLOT8_OLD ? { ...SMALL, ragged: 0.75 } : { ...CANNON, entry: 0.03, exit: 0.085, limbExit: 0.07, depth: 0.11, breaks: 2 },
   judge: REVOLVER, stakegun: STAKE, autocannon: CANNON, lance: LANCE,
   // Family members (src/weapons/families.ts). The Harrow's rifle round tears like the Judge's; the Sabot's dart goes through like the Lance.
-  harrow: REVOLVER, rivet: SMALL, sabot: LANCE,
+  harrow: REVOLVER, rivet: SMALL, sprig: SMALL, sabot: LANCE,
   gimlet: RIFLE, shear: RIFLE, flail: RIFLE,
   autoraffica: { ...SMALL, ragged: 0.45, breaks: 0.45 },
   tacker: SHRED,
   metalstorm: { entry: 0.0135, exit: 0.028, limbExit: 0.024, depth: 0.065, ragged: 0.6, breaks: 0.7 },
   awl: { entry: 0.032, exit: 0.068, limbExit: 0.048, depth: 0.14, ragged: 0.85, breaks: 0.9 },
+  furrow: { entry: 0.034, exit: 0.085, limbExit: 0.06, depth: 0.15, ragged: 0.9, breaks: 1.1 },
   // The Mattock's slug (its pellets take the pellet path): a cannonball's crater in and a wide exit out of every body it skewers.
   mattock: { entry: 0.04, exit: 0.1, limbExit: 0.085, depth: 0.16, ragged: 0.9, breaks: 2.6 },
   // The AUGER's 20 mm solid shot: a modest hole going in, the biggest ragged exit of any rifle (docs/proposals/auger.md 2.3).

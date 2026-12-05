@@ -10,10 +10,12 @@
 import type { CommsKind } from '../events';
 import type { Role } from '../doctrine';
 import type { MoraleState } from '../morale';
-import { NOTHING, RULES } from './lines';
+import { EXEC_VICTIM, EXEC_WITNESS, NOTHING, RULES } from './lines';
 import { ALLOW, BIT, type SpeakerCondition } from './condition';
 import type { Personality } from './personality';
 import type { HeardRows } from './heard';
+
+export { EXEC_VICTIM, EXEC_WITNESS };
 
 export type Faction = 'garrison' | 'holdfast' | 'bureau';
 /** 'confident' arrives with the morale outcomes. Until then nobody is in it, and the High rows cover it. */
@@ -132,6 +134,8 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   // The flamethrower: a friend catching fire in front of him, a frightened man refusing to go near it (said at once, or it is
   // never said in a fight: the probe found every one dropped at the line gap); a grenade coming back.
   'fireWatch', 'fireBeg', 'grenadeBack',
+  // Executions (stage D): a victim's cut-off words and a witness reacting right after the kill.
+  EXEC_VICTIM, EXEC_WITNESS,
 ]);
 
 /** Rows by `faction/concept`, in table order. */

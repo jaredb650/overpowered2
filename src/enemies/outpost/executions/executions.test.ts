@@ -1,0 +1,932 @@
+/**
+ * Executions on the real EnemyManager, Outpost and DamageModel (stand-ins only for the body, gore, the world's floor, the
+ * player and the hands): the counts, the witnesses, the reward, the untouchable player, the victim no one else can hurt,
+ * the refuse check, co-op off, and the interruptions (build plan A6 to A10, A14, S12, S17).
+ */
+import * as THREE from 'three';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { archetypeById, rigFor } from '../../../characters/archetypes';
+import { HumanoidBone as HB } from '../../../characters/rig';
+import { ACTIVE, pickContract, type ActiveContract } from '../../../contracts/select';
+import type { CharacterInstance, Ctx, DamageInfo } from '../../../core/contracts';
+import type { EnemyId } from '../../../core/gameplay';
+import { makeCtx } from '../../../sandbox/harness';
+import { noop } from '../../../core/stubs';
+import { EnemyManager } from '../../EnemyManager';
+import type { Enemy } from '../../Enemy';
+import type { Outpost } from '../index';
+import { killDread } from '../morale';
+import type { Soldier } from '../soldier';
+import type { Executions } from './index';
+import { holdStep } from './hold';
+import { CutscenePlayer } from '../../../campaign/cutscene';
+import type { CampaignHud } from '../../../campaign/hud';
+import { tickOutcomes } from '../chatter/outcomes';
+import { EXEC_IDS, checkScene, type ExecScene } from './scene';
+import { isSound } from './index';
+import { placeholder } from './placeholder';
+
+function character(id: EnemyId): CharacterInstance {
+  const rig = rigFor(archetypeById(id));
+  const root = new THREE.Group();
+  new THREE.Scene().add(root);
+  const bones = rig.bones.map(() => new THREE.Bone());
+  rig.bones.forEach((def, i) => {
+    bones[i]!.position.set(...def.offset);
+    (def.parent >= 0 ? bones[def.parent]! : root).add(bones[i]!);
+  });
+  root.updateMatrixWorld(true);
+  const anim = { flinch: vi.fn(), stumble: vi.fn(), play: vi.fn(), daze: vi.fn(), guard: vi.fn(), holdWound: vi.fn(), getUp: vi.fn(), setLocomotion: vi.fn(),
+    update: vi.fn(), setPosture: vi.fn(), scriptPosture: vi.fn(), blendFrom: vi.fn() };
+  return { archetype: id, rig, root, bones, severed: new Set(), anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), setBurn: vi.fn(), setFrost: vi.fn(), isFractured: () => false,
+    attachProp: (bone: number, prop: THREE.Object3D) => bones[bone]!.add(prop), release: vi.fn(), setLod: vi.fn(), hideLimb: vi.fn(), addWound: vi.fn() } as unknown as CharacterInstance;
+}
+
+/** A player: parked means untouchable, then `grace` seconds more, as Player.takeDamage has it. */
+function standInPlayer(ctx: { events: Ctx['events'] }) {
+  const p = {
+    position: new THREE.Vector3(0, 0, 6), eye: new THREE.Vector3(0, 1.62, 6), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
+    yaw: 0, pitch: 0, health: 40, maxHealth: 100, armor: 20, armorCap: 200, alive: true, state: 'ground', parked: false, grace: 0,
+    grounded: true, sliding: false, wallRunning: false, speed: 0, crouched: false, interceptor: null as unknown,
+    park(feet: THREE.Vector3) { p.parked = true; p.position.copy(feet); },
+    unpark(g: number) { p.parked = false; p.grace = g; },
+    carry(feet: THREE.Vector3) { if (!p.parked) return; p.position.copy(feet); p.eye.copy(feet); p.eye.y += 1.62; },
+    teleport(at: THREE.Vector3) { p.position.copy(at); },
+    heal(n: number) { p.health = Math.min(p.maxHealth, p.health + n); },
+    addArmor(n: number) { p.armor = Math.min(p.armorCap, p.armor + n); },
+    takeDamage(d: { amount: number }) {
+      if (p.parked || p.grace > 0) return;
+      p.health -= d.amount;
+      ctx.events.emit('player:damaged', { amount: d.amount, type: 'bullet' });
+    },
+  };
+  return p;
+}
+
+/** A flat floor at y 0 and nothing else. */
+const physics = {
+  raycast: (o: THREE.Vector3, d: THREE.Vector3) => (d.y < -0.5 ? { distance: o.y, point: new THREE.Vector3(o.x, 0, o.z), normal: new THREE.Vector3(0, 1, 0) } : null),
+  raycastInto: (o: THREE.Vector3, d: THREE.Vector3, max: number, _mask: number, out: { distance: number; point: THREE.Vector3 }) => {
+    // The floor at y 0, and only within the ray's length.
+    if (d.y >= 0) return false;
+    const t = o.y / -d.y;
+    if (t > max) return false;
+    out.distance = t;
+    out.point.set(o.x + d.x * t, 0, o.z + d.z * t);
+    return true;
+  },
+  overlapCapsule: () => false,
+  sweepCapsule: () => null,
+  radialListeners: new Set(), bandListeners: new Set(), preStep: new Set(),
+};
+
+/** The two-hand layer as the core drives it (the rig's real one needs a renderer). */
+function standInHands() {
+  const side = () => ({ position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), pose: new Float32Array(20), trigger: 0, shown: false });
+  const bone = () => ({ position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+  const arm = { bones: [bone(), bone(), bone(), bone()] };
+  return {
+    owns: false, L: side(), R: side(), endL: new THREE.Vector3(0, -2, 0), endR: new THREE.Vector3(0, -2, 0),
+    own(on: boolean) { this.owns = on; },
+    setProp: vi.fn(), setHand: vi.fn(), solve: vi.fn(), propShown: () => false, prop: vi.fn(), arm: () => arm,
+    /** Which hands were drawn on a frame of the scene (the late solve), each frame. */
+    drawn: [] as string[],
+  };
+}
+
+let saved: ActiveContract;
+beforeAll(() => {
+  saved = { ...ACTIVE };
+  Object.assign(ACTIVE, pickContract('outpost', null));
+});
+afterAll(() => {
+  Object.assign(ACTIVE, saved);
+});
+
+function game() {
+  const gore = { wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null), knockdown: vi.fn(() => false), downed: vi.fn((): unknown => null),
+    handedBack: vi.fn(() => null), rouse: vi.fn(), ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), blowOut: vi.fn(),
+    vaporize: vi.fn(), owns: () => false, fling: vi.fn(() => true), giveBack: vi.fn(() => true) };
+  const ctx = makeCtx({
+    gore: gore as unknown as Ctx['gore'],
+    characters: { spawn: (id: EnemyId) => character(id) } as unknown as Ctx['characters'],
+    audio: { play: () => {}, playOneOf: () => {}, startLoop: () => null } as unknown as Ctx['audio'],
+    physics: physics as unknown as Ctx['physics'],
+  });
+  const player = standInPlayer(ctx);
+  (ctx as { player: unknown }).player = player;
+  const hands = standInHands();
+  const weapons = { current: 'smg', setHolstered: vi.fn(), meleeHold: null as unknown };
+  (ctx as { weapons: unknown }).weapons = weapons;
+  (ctx as { viewmodel: unknown }).viewmodel = { execHands: hands, toView: (w: THREE.Vector3, o: THREE.Vector3) => o.copy(w) };
+  (ctx as { progression: unknown }).progression = { isActive: () => false };
+  const hud = { follow: vi.fn(() => () => {}), feed: vi.fn(), hold: vi.fn(), marker: vi.fn(() => () => {}), callout: vi.fn(), seat: vi.fn() };
+  (ctx as { hud: unknown }).hud = hud;
+  const manager = new EnemyManager(ctx);
+  const o = manager.outpost as Outpost;
+  o.init();
+  const x = o.executions as Executions;
+  // The stage A placeholders, whatever the scene files hold now: these tests are about the core, not a scene's numbers
+  // (a scene builder's real scene has its own length and kill time). A test that needs a scene of its own sets its own.
+  x.scenes = EXEC_IDS.map(id => placeholder(id));
+  const w = (manager as unknown as { w: { now: number } }).w;
+  const at = new THREE.Vector3(0, 0, 4);
+  const man = (id: EnemyId = 'trooper', where = at): Soldier => {
+    const squad = o.muster(1, where.clone());
+    const e = o.enlistInto(squad, id, where.clone())!;
+    return o.soldierOf(e)!;
+  };
+  const surrender = (s: Soldier) => {
+    s.squad.leave(s);
+    s.fate = 'surrender';
+    o.onSurrender(s);
+  };
+  /** One frame of player time: the system's update, then its late part as the renderer would call it. */
+  const frame = (dt = 1 / 60) => {
+    ctx.time.dt = ctx.time.playerDt = dt;
+    ctx.time.elapsed += dt;
+    ctx.time.playerElapsed += dt;
+    ctx.time.frame++;
+    w.now = ctx.time.elapsed;
+    // What the AI knows of the player (prisoners.ts reads it), as EnemyManager.update refreshes it each frame.
+    (manager as unknown as { sensePlayer(): void }).sensePlayer();
+    if (player.grace > 0) player.grace = Math.max(0, player.grace - dt);
+    x.update();
+    (x as unknown as { late(): void }).late();
+    if (hands.owns) hands.drawn.push(`${hands.L.shown ? 'L' : '-'}${hands.R.shown ? 'R' : '-'}`);
+  };
+  const run = (seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) frame(); };
+  const events: Record<string, number> = {};
+  for (const name of ['enemy:killed', 'enemy:executed', 'execution:start', 'execution:kill', 'execution:end', 'prisoner:refused'] as const) {
+    events[name] = 0;
+    ctx.events.on(name, () => { events[name]!++; });
+  }
+  return { ctx, manager, o, x, player, weapons, hands, hud, man, surrender, frame, run, events, gore };
+}
+
+describe('an execution on the real Outpost', () => {
+  it('a surrendered man: the kill counts as a prisoner execution once, with its reward (A8, A9)', () => {
+    const g = game();
+    const s = g.man();
+    g.surrender(s);
+    const executed = g.o.captives.executed;
+    expect(g.x.startOn(s, 'pistol')).toBe(true);
+    expect(g.events['execution:start']).toBe(1);
+    expect(g.player.parked).toBe(true);
+    expect(g.weapons.setHolstered).toHaveBeenCalledWith(true);
+    expect(g.hands.owns).toBe(true);
+    g.run(0.6);
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['enemy:executed']).toBe(1);
+    expect(g.o.captives.executed).toBe(executed + 1);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    // 40 health, 20 armour: h 0.6, a 0.8, w 3/7: +27 health, +33 armour.
+    expect(g.player.health).toBe(67);
+    expect(g.player.armor).toBe(53);
+    expect(g.player.parked).toBe(false);
+    expect(g.hands.owns).toBe(false);
+    expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+  });
+
+  it('a man who did not surrender: no prisoner execution, but the witnesses lose 27 (A8, owner 8)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    const witness = g.man('trooper', new THREE.Vector3(3, 0, 0));
+    const before = witness.morale;
+    const executed = g.o.captives.executed;
+    expect(g.x.startOn(s, 'pistol')).toBe(true);
+    g.run(0.6);
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:executed']).toBe(0);
+    expect(g.o.captives.executed).toBe(executed);
+    expect(before - witness.morale).toBeCloseTo(27 * witness.rankDef.fear, 6);
+  });
+
+  it('Dread: +5 for an execution on top of the kill\'s own (A8)', () => {
+    const k = { gibbed: false, sliced: false, headshot: true, severed: 0 };
+    expect(killDread({ ...k, executed: true }) - killDread(k)).toBe(5);
+  });
+
+  it('the player takes no damage from the start to 0.5 s after the end (S12, A6)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    const health = g.player.health;
+    for (let t = 0; t < 0.45 + 0.49; t += 1 / 60) {
+      g.player.takeDamage({ amount: 10 });
+      g.frame();
+    }
+    expect(g.player.health).toBeGreaterThanOrEqual(health);
+    expect(g.x.readMetrics().playerDamage).toBe(0);
+  });
+
+  it('the glide ends on the spot facing him, at 0.2 s (S2)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.3);
+    const m = g.x.readMetrics();
+    expect(m.standError).toBeLessThan(0.03);
+    expect(m.framingError).toBeLessThan(1);
+  });
+
+  it('the victim: nothing but the scene can hurt him, his kneeling refuse never fires, he is out of the fight (A7)', () => {
+    const g = game();
+    const s = g.man();
+    g.surrender(s);
+    g.x.startOn(s, 'pistol');
+    g.frame();
+    const health = s.e.health;
+    const shot: DamageInfo = { amount: 500, type: 'bullet', point: s.e.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 1, source: 'smg', region: 'chest' };
+    g.manager.applyDamage(s.e as Enemy, shot);
+    expect(s.e.alive).toBe(true);
+    expect(s.e.health).toBe(health);
+    expect(s.fighting).toBe(false);
+    // His own side's round at the untouchable player, through him: still nothing.
+    g.manager.applyDamage(s.e as Enemy, { ...shot, source: 'trooper' });
+    expect(s.e.alive).toBe(true);
+    for (let i = 0; i < 10; i++) g.o.captives.update(1 / 60);
+    expect(g.events['prisoner:refused']).toBe(0);
+    g.run(0.5);
+    expect(g.events['enemy:killed']).toBe(1);
+  });
+
+  it('no slow motion and no hit-stop: the world clock\'s scale is untouched (S17)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    const scale = g.ctx.time.scale;
+    const push = vi.spyOn(g.ctx.time, 'pushScale');
+    g.x.startOn(s, 'pistol');
+    g.run(0.6);
+    expect(push).not.toHaveBeenCalled();
+    expect(g.ctx.time.scale).toBe(scale);
+  });
+
+  it('co-op or PvP: no target, no prompt, F kicks on the press (A10)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    (g.ctx as { coop?: unknown }).coop = { world: {} };
+    expect(g.x.allowed()).toBe(false);
+    g.run(0.3);
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
+    expect(holdStep(0, true, g.x.hold.offer())).toBe('drop');
+    expect(g.x.startOn(s, 'pistol')).toBe(false);
+    (g.ctx as { coop?: unknown }).coop = undefined;
+    (g.ctx as { pvp?: unknown }).pvp = { active: true };
+    expect(g.x.allowed()).toBe(false);
+  });
+
+  it('a level script mid-scene: the kill is counted once, the gun is back, the player free (A14)', () => {
+    const g = game();
+    const s = g.man();
+    g.surrender(s);
+    g.x.startOn(s, 'pistol');
+    g.run(0.1);
+    g.ctx.events.emit('execution:abort', { reason: 'cutscene' });
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['enemy:executed']).toBe(1);
+    expect(g.player.parked).toBe(false);
+    expect(g.player.grace).toBe(0);
+    expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+    g.run(0.6);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+  });
+
+  it('a teleport mid-scene ends it the same way; a run reset ends it with no kill (A14)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.1);
+    g.player.position.set(20, 0, 20);
+    g.frame();
+    expect(s.e.alive).toBe(false);
+    expect(g.player.parked).toBe(false);
+
+    const h = game();
+    const t = h.man();
+    t.injuries.condition = 'mortal';
+    h.x.startOn(t, 'pistol');
+    h.run(0.1);
+    h.ctx.events.emit('run:start', {});
+    expect(h.events['enemy:killed']).toBe(0);
+    expect(h.player.parked).toBe(false);
+    expect(h.hands.owns).toBe(false);
+    expect(h.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+  });
+
+  it('the prompt: "[F] Execute" in #ff6a3a; on a prisoner, one line joined to the capture prompt (A5)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.run(0.3);
+    expect(g.x.focused).toBe(s);
+    const call = g.hud.follow.mock.calls.at(-1) as unknown as [THREE.Vector3, string, string];
+    expect(call[1]).toMatch(/^\[.*\] Execute$/);
+    expect(call[2]).toBe('#ff6a3a');
+    const k = game();
+    const p = k.man();
+    k.surrender(p);
+    k.run(0.3);
+    k.o.captives.update(1 / 60);
+    const labels = k.hud.follow.mock.calls.map(c => (c as unknown as [unknown, string])[1]);
+    expect(labels.some(l => /question · Hold .* to capture · \[.*\] Execute$/.test(l))).toBe(true);
+    expect(labels.some(l => /^\[.*\] Execute$/.test(l))).toBe(false);
+  });
+
+  it('no place to stand: no target, so no prompt (A5)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => true;
+    try {
+      g.run(0.3);
+      expect(g.x.focused).toBeNull();
+    } finally {
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => false;
+    }
+  });
+
+  it('gunRoll counts a twist about the barrel and not a gun tipping up; muzzleGap is read at the scene\'s contact (S6, B3)', () => {
+    for (const twist of [false, true]) {
+      const g = game();
+      const s = g.man();
+      s.injuries.condition = 'mortal';
+      // The placeholder with a pistol in the right hand from the start, and a contact at 0.2 s at his chin.
+      const scene = { ...placeholder('pistol'), placeholder: false, props: [{ t: 0, prop: 'pistol' as const, hand: 'R' as const, show: true }],
+        contact: { t: 0.2, at: 'chin' as const, prop: 'pistol' as const } };
+      g.x.scenes = [scene];
+      const root = new THREE.Group();
+      const muzzle = new THREE.Object3D();
+      muzzle.position.set(0, 0, -0.2);
+      root.add(muzzle);
+      new THREE.Scene().add(root);
+      let frame = 0;
+      Object.assign(g.hands, {
+        propShown: () => true,
+        prop: () => ({ root, sockets: { muzzle } }),
+        // Each frame: the gun tips up 2 degrees (a swing), and with `twist` also turns 1 degree about its barrel.
+        solve: () => {
+          frame++;
+          root.quaternion.setFromEuler(new THREE.Euler((frame * 2 * Math.PI) / 180, 0, twist ? (frame * Math.PI) / 180 : 0, 'XYZ'));
+          root.position.set(0, 1, 4.5);
+        },
+      });
+      (g.ctx as { render: unknown }).render = { camera: new THREE.PerspectiveCamera(70), viewCamera: new THREE.PerspectiveCamera(70) };
+      expect(g.x.startOn(s, 'pistol')).toBe(true);
+      g.run(0.4);
+      const m = g.x.readMetrics();
+      if (twist) expect(m.gunRoll).toBeGreaterThan(15);
+      else expect(m.gunRoll).toBeLessThan(0.5);
+      expect(Number.isFinite(m.muzzleGap)).toBe(true);
+    }
+  });
+
+  it('riot men are never offered, nor a man out of reach (A3, A4)', () => {
+    const g = game();
+    const r = g.man('riot');
+    r.injuries.condition = 'mortal';
+    g.run(0.3);
+    expect(g.x.focused).toBeNull();
+    const h = game();
+    const far = h.man('trooper', new THREE.Vector3(0, 0, 3));
+    far.injuries.condition = 'mortal';
+    h.run(0.3);
+    expect(h.x.focused).toBeNull();
+  });
+});
+
+describe('the fix round: takeovers, one hold one man, tails, isolation (stage A checks)', () => {
+  it('the real wave clear, then the shop opening mid-scene: the kill counted once, the gun back, the player free', () => {
+    const g = game();
+    const s = g.man();
+    g.surrender(s);
+    g.x.startOn(s, 'pistol');
+    g.run(0.1);
+    // The wave's end alone takes nothing (a banner); the scene runs on.
+    g.ctx.events.emit('wave:clear', { wave: 1, bonus: 0 });
+    g.frame();
+    expect(g.x.active).toBe(true);
+    // A supply pod's E at the break opens the shop (pods.ts `shop:open`): the scene ends now.
+    g.ctx.events.emit('shop:open', {});
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['enemy:executed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    expect(g.player.parked).toBe(false);
+    expect(g.hands.owns).toBe(false);
+    expect(g.weapons.setHolstered).toHaveBeenLastCalledWith(false);
+    expect(g.ctx.time.scaleLock).toBe(false);
+    g.ctx.events.emit('shop:open', {});
+    g.run(0.6);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('an Outpost Defense screen too (defense:open)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.05);
+    g.ctx.events.emit('defense:open', { screen: 'loadout' });
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.player.parked).toBe(false);
+  });
+
+  it('the real cutscene player taking the player mid-scene ends it first, kill counted once', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.1);
+    const ui = { cinema: {}, caption: vi.fn(), curtain: vi.fn(), lift: vi.fn(), votes: vi.fn() } as unknown as CampaignHud;
+    (g.ctx as { camera: unknown }).camera = noop('camera');
+    new CutscenePlayer(g.ctx, ui).play({ shots: [{ from: [0, 5, 10], to: [0, 5, 0], lookFrom: [0, 5, -10], lookTo: [0, 5, -20], seconds: 1 }] }, () => {});
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:end']).toBe(1);
+    expect(g.x.active).toBe(false);
+  });
+
+  it('a hold is for the man it started on: a better-placed man does not take it, and walking out of reach ends it', () => {
+    const g = game();
+    const a = g.man('trooper', new THREE.Vector3(0.6, 0, 4.2));
+    a.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.focused).toBe(a);
+    (g.weapons as { meleeHeld?: number }).meleeHeld = 0;
+    g.x.hold.press();
+    // A second target straight ahead, nearer and better lined up than the first.
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4.8));
+    b.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.focused).toBe(a);
+    expect(g.x.hold.offer()).toBe(true);
+    // The player backs off past 2.4 m from him: the hold's offer goes, at once.
+    g.player.position.set(0.6, 0, 7.2);
+    g.player.eye.set(0.6, 1.62, 7.2);
+    g.frame();
+    expect(g.x.hold.offer()).toBe(false);
+    expect(g.x.focused).toBeNull();
+    // The hold ended (the weapon dropped it): the look is free again.
+    (g.weapons as { meleeHeld?: number }).meleeHeld = -1;
+    g.player.position.set(0, 0, 6);
+    g.player.eye.set(0, 1.62, 6);
+    g.run(0.2);
+    expect(g.x.focused).toBe(b);
+  });
+
+  it('turning away drops the offer and the prompt the same frame, with no look to wait for', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.hold.offer()).toBe(true);
+    g.player.forward.set(0, 0, 1);
+    g.frame();
+    expect(g.x.hold.offer()).toBe(false);
+    expect(g.x.focused).toBeNull();
+  });
+
+  it('the prompt marker moves to the new man when the focus changes, the text the same', () => {
+    const g = game();
+    const a = g.man('trooper', new THREE.Vector3(0.4, 0, 4.2));
+    a.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.focused).toBe(a);
+    const calls = g.hud.follow.mock.calls.length;
+    a.injuries.condition = 'healthy';
+    const b = g.man('trooper', new THREE.Vector3(-0.4, 0, 4.2));
+    b.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.focused).toBe(b);
+    const last = g.hud.follow.mock.calls.at(-1) as unknown as [THREE.Vector3, string];
+    expect(g.hud.follow.mock.calls.length).toBeGreaterThan(calls);
+    expect(last[0]).toBe(b.e.center);
+  });
+
+  it('a man being executed rolls no fake surrender on the morale tick', () => {
+    const g = game();
+    const s = g.man();
+    g.surrender(s);
+    s.grenades = 3;
+    g.x.startOn(s, 'pistol');
+    s.surrenderedAt = -10;
+    s.e.dist = 2;
+    s.e.hasLos = true;
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      tickOutcomes(g.o, 10);
+    } finally {
+      random.mockRestore();
+    }
+    expect(s.fakeRolled).toBe(false);
+    expect(s.fake).toBeNull();
+  });
+
+  it('both arms are drawn and solved with the gun down (the placeholder punches with the right)', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.45);
+    expect(g.hands.drawn).toContain('LR');
+    const sides = new Set(g.hands.setHand.mock.calls.map(c => c[0]));
+    expect(sides).toEqual(new Set(['L', 'R']));
+    expect(g.weapons.setHolstered).toHaveBeenCalledWith(true);
+  });
+
+  it('Dread: an execution adds 5 more than the same kill not by hand, applied on the real Outpost', () => {
+    const dreadOf = (byHand: boolean): number => {
+      const g = game();
+      const s = g.man();
+      s.injuries.condition = 'mortal';
+      g.o.dread.value = 0;
+      if (byHand) {
+        g.x.startOn(s, 'pistol');
+        g.run(0.3);
+      } else {
+        g.o.killOutright(s.e as Enemy, { amount: 999, type: 'melee', point: s.e.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'execute_pistol', region: 'chest' });
+      }
+      return g.o.dread.value;
+    };
+    expect(dreadOf(true) - dreadOf(false)).toBeCloseTo(5, 6);
+  });
+
+  it('the kill brings no hit-stop and no slow motion; an unrelated request in the same scene still works', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    // What a perk granted by the kill would do (progression on `enemy:killed`): a freeze-frame and a slow motion.
+    g.ctx.events.on('enemy:killed', () => {
+      g.ctx.time.hitStop(0.05);
+      g.ctx.time.pushScale('slowmo', 0.25);
+    });
+    g.x.startOn(s, 'pistol');
+    g.run(0.3);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.ctx.time.scaleLock).toBe(false);
+    g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBe(1);
+    // Something else in the game asking during the scene (another fight's hit-stop) is not lost.
+    const h = game();
+    const t = h.man();
+    t.injuries.condition = 'mortal';
+    h.x.startOn(t, 'pistol');
+    h.run(0.1);
+    h.ctx.time.hitStop(0.05);
+    h.ctx.time.tick(1 / 60);
+    expect(h.ctx.time.scale).toBeLessThan(1);
+  });
+
+  it('the player dying mid-scene ends it at once, and the death beat\'s slow motion still takes', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'pistol');
+    g.run(0.1);
+    g.ctx.events.emit('player:died', { source: 'test' });
+    expect(g.x.active).toBe(false);
+    expect(g.player.parked).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    g.ctx.time.pushScale('hud-death', 0.3, 0.01, 0.2);
+    for (let i = 0; i < 10; i++) g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBeLessThan(0.9);
+  });
+
+  it('a tail runs on its own man, its blast death is counted and rewarded once, and it is cleaned up', () => {
+    const g = game();
+    const events: string[] = [];
+    let tailMan: unknown = null;
+    const grenade: ExecScene = {
+      ...placeholder('grenade'), placeholder: false, kill: null, killAt: 1.0, tail: 1.0, length: 0.45, drawAt: 0.3,
+      hooks: {
+        begin: api => { tailMan = api.enemy; },
+        frame: (api, t) => { if (t >= 1.0 && api.enemy.alive) api.killNow({ type: 'explosive', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 50, over: 50 }); },
+        killed: api => events.push(`killed ${api.enemy === tailMan}`),
+        end: (_api, aborted) => events.push(`end ${aborted}`),
+      },
+    };
+    expect(checkScene(grenade, { has: isSound } as unknown as ReadonlySet<string>)).toEqual([]);
+    g.x.scenes = [grenade];
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'grenade');
+    g.run(0.5);
+    // The player is free; the man lives on in the tail.
+    expect(g.player.parked).toBe(false);
+    expect(s.e.alive).toBe(true);
+    g.run(1.1);
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+    expect(events).toEqual(['killed true', 'end false']);
+    expect(g.player.health).toBeGreaterThan(40);
+    expect(s.executing).toBeNull();
+
+    // Reset while a tail runs: ended as aborted, its man let go, no kill.
+    const h = game();
+    const ended: boolean[] = [];
+    h.x.scenes = [{ ...grenade, hooks: { frame: () => {}, end: (_a, aborted) => ended.push(aborted) } }];
+    const t = h.man();
+    t.injuries.condition = 'mortal';
+    h.x.startOn(t, 'grenade');
+    h.run(0.6);
+    h.ctx.events.emit('run:start', {});
+    expect(ended).toEqual([true]);
+    expect(t.executing).toBeNull();
+    expect(h.events['enemy:killed']).toBe(0);
+  });
+});
+
+describe('the fix round 2: tails retired once, the blast held off the clock, one kill from a hook', () => {
+  const sounds = { has: isSound } as unknown as ReadonlySet<string>;
+  /** A fused scene: no kill of its own; at 1.0 s in its tail, its blast (the real `api.explode` path) kills him. */
+  const fused = (ends: string[], blast = true): ExecScene => ({
+    ...placeholder('grenade'), placeholder: false, kill: null, killAt: 1.0, tail: 1.0, length: 0.45, drawAt: 0.3,
+    hooks: {
+      frame: (api, t) => { if (blast && t >= 1.0 && api.enemy.alive) api.explode(api.point('sternum', new THREE.Vector3()), 7, 190); },
+      end: (api, aborted) => ends.push(`${(api.enemy as Enemy).uid} ${aborted}`),
+    },
+  });
+  /** Combat's blast as it behaves: its own freeze-frame (Combat.ts), and the man at its centre killed by it. */
+  const blastOf = (g: ReturnType<typeof game>) => {
+    (g.ctx as { combat: unknown }).combat = {
+      explode: (_at: THREE.Vector3, spec: { source: string }) => {
+        g.ctx.time.hitStop(0.052);
+        for (const m of g.o.soldiers) {
+          if (m.executing !== 'grenade' || !m.e.alive) continue;
+          g.o.killOutright(m.e as Enemy, { amount: 999, type: 'explosive', point: m.e.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 50, source: spec.source, region: 'chest' });
+        }
+      },
+    };
+  };
+
+  it('two fused scenes at once: each man dies once, each tail ends once, none is left behind', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends)];
+    expect(checkScene(g.x.scenes[0]!, sounds)).toEqual([]);
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    // The first fuse burns; a second man, a second scene.
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    expect(g.x.startOn(b, 'grenade')).toBe(true);
+    g.run(2.0);
+    expect(a.e.alive).toBe(false);
+    expect(b.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(2);
+    expect(g.events['execution:kill']).toBe(2);
+    expect(ends.sort()).toEqual([`${a.e.uid} false`, `${b.e.uid} false`].sort());
+    expect(a.executing).toBeNull();
+    expect(b.executing).toBeNull();
+    // The blast's freeze-frame was the execution's: held off the clock.
+    g.ctx.time.tick(1 / 60);
+    expect(g.ctx.time.scale).toBe(1);
+  });
+
+  it('a reset with a scene and a fuse both live: both let go once, no kill, nobody stranded', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends)];
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    g.x.startOn(b, 'grenade');
+    g.run(0.1);
+    g.ctx.events.emit('run:start', {});
+    expect(g.events['enemy:killed']).toBe(0);
+    expect(ends.sort()).toEqual([`${a.e.uid} true`, `${b.e.uid} true`].sort());
+    for (const m of [a, b]) {
+      expect(m.executing).toBeNull();
+      expect(m.e.pinned).toBe(false);
+      expect(m.e.scriptedNpc).toBe(false);
+    }
+    g.ctx.events.emit('run:start', {});
+    expect(ends.length).toBe(2);
+  });
+
+  it('an abort with a scene and a fuse both live: each man killed once, each run ended once', () => {
+    const g = game();
+    const ends: string[] = [];
+    g.x.scenes = [fused(ends, false)];
+    blastOf(g);
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    a.injuries.condition = 'mortal';
+    g.x.startOn(a, 'grenade');
+    g.run(0.5);
+    const b = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    b.injuries.condition = 'mortal';
+    g.x.startOn(b, 'grenade');
+    g.run(0.1);
+    g.ctx.events.emit('shop:open', {});
+    expect(g.events['enemy:killed']).toBe(2);
+    expect(g.events['execution:kill']).toBe(2);
+    expect(ends.length).toBe(2);
+    expect(g.player.parked).toBe(false);
+  });
+
+  it('a hook-driven scene that never kills: the system kills once at its end (the floor under the contract check)', () => {
+    const g = game();
+    const scene: ExecScene = { ...placeholder('knife'), placeholder: false, kill: null, killAt: 0.3, hooks: { frame: () => {} } };
+    g.x.scenes = [scene];
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'knife');
+    g.run(0.8);
+    expect(s.e.alive).toBe(false);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('a hook kill due at the very end gets its frame and is the one kill', () => {
+    const g = game();
+    const hookKills: number[] = [];
+    const scene: ExecScene = {
+      ...placeholder('knife'), placeholder: false, kill: null, killAt: 0.45,
+      hooks: { frame: (api, t) => { if (t >= 0.45 && api.enemy.alive) { hookKills.push(t); api.killNow({ type: 'slash', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 }); } } },
+    };
+    g.x.scenes = [scene];
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.x.startOn(s, 'knife');
+    g.run(0.8);
+    expect(hookKills.length).toBe(1);
+    expect(g.events['enemy:killed']).toBe(1);
+    expect(g.events['execution:kill']).toBe(1);
+  });
+
+  it('no offer and no prompt while a grenade cooks, or once his stand spot is blocked', () => {
+    const g = game();
+    const s = g.man();
+    s.injuries.condition = 'mortal';
+    g.run(0.2);
+    expect(g.x.hold.offer()).toBe(true);
+    (g.weapons as { grenadeCooking?: boolean }).grenadeCooking = true;
+    g.frame();
+    expect(g.x.hold.offer()).toBe(false);
+    expect(g.x.focused).toBeNull();
+    (g.weapons as { grenadeCooking?: boolean }).grenadeCooking = false;
+    g.run(0.2);
+    expect(g.x.focused).toBe(s);
+    (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => true;
+    try {
+      g.frame();
+      expect(g.x.hold.offer()).toBe(false);
+      expect(g.x.focused).toBeNull();
+      expect(g.x.startOn(s, 'pistol')).toBe(false);
+    } finally {
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => false;
+    }
+  });
+
+  it('rejects airborne wounded soldiers and unlanded ragdolls falling off a ledge even when skull <= 1.3 m above player feet', () => {
+    const g = game();
+    // Player stands on a 5 m ledge looking slightly downward at a wounded soldier falling past the ledge (floor at y = 0).
+    g.player.position.set(0, 5, 5.6);
+    g.player.eye.set(0, 6.62, 5.6);
+    g.player.forward.set(0, -0.5, -0.866).normalize();
+
+    const s = g.man('trooper', new THREE.Vector3(0, 5, 4));
+    s.e.health = Math.round(s.e.maxHealth * 0.2);
+    s.e.center.set(0, 5.4, 4);
+    s.e.char.root.position.set(0, 5, 4);
+    s.e.char.root.updateMatrixWorld(true);
+
+    // 1) Non-ragdoll airborne soldier falling past the ledge: must NOT qualify as `hurt`.
+    s.e.airborne = true;
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
+
+    // 2) Physics ragdoll still in `'fall'` (`landed: false`, floor at y = 0): must NOT qualify as `downed`.
+    s.e.downed = true;
+    g.gore.downed.mockReturnValue({ center: new THREE.Vector3(0, 5.3, 4), standing: false, led: false, strength: 0, gap: 0, landed: false, groundY: 0 });
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+
+    // 3) Even if `landed: true` was forced, unsupported skull 5.3 m above its own y = 0 floor still fails floor support.
+    g.gore.downed.mockReturnValue({ center: new THREE.Vector3(0, 5.3, 4), standing: false, led: false, strength: 0, gap: 0, landed: true, groundY: 0 });
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+  });
+
+  it('only offers [F] Execute when an allowed scene passes its real placement (dist & anchor), never offering a guaranteed begin() failure', () => {
+    const g = game();
+    // Floor scenes with distinct real placements: body-anchored floorKnife (dist 0.62) vs skull-anchored stomp (dist 0.56).
+    const floorKnife: ExecScene = {
+      ...placeholder('floorKnife'),
+      placeholder: false,
+      bodies: ['floor'],
+      framing: { floor: { dist: 0.62, aim: 'head', drop: 0.7 } },
+    };
+    const stomp: ExecScene = {
+      ...placeholder('stomp'),
+      placeholder: false,
+      bodies: ['floor', 'downed'],
+      framing: { floor: { dist: 0.56, aim: 'head', drop: 0.14 }, downed: { dist: 0.56, aim: 'head', drop: 0.14 } },
+    };
+    g.x.scenes = [floorKnife, stomp];
+    const s = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    s.injuries.floored = true;
+    s.e.center.set(0, 0.25, 4);
+    // Lay his body sideways on the floor so body-anchored (0.62) and skull-anchored (0.56) spots are distinct.
+    s.e.char.bones[HB.hips]!.position.set(0, 0.16, 0);
+    s.e.char.bones[HB.hips]!.rotation.z = 1.4;
+    s.e.char.root.updateMatrixWorld(true);
+    const headW = new THREE.Vector3().setFromMatrixPosition(s.e.char.bones[HB.head]!.matrixWorld);
+    g.player.position.set(0, 0, 5.6);
+    g.player.eye.set(0, 1.62, 5.6);
+    g.player.forward.set(0, -0.6, -0.8).normalize();
+
+    const origOverlap = physics.overlapCapsule;
+    try {
+      // Tight space: ONLY a generic 0.56 m spot around s.e.position is clear, while floorKnife's real 0.62 m
+      // spot and EVERY skull-anchored stomp spot around headW are blocked!
+      (physics as { overlapCapsule: (a: THREE.Vector3) => boolean }).overlapCapsule = (a: THREE.Vector3) => {
+        return Math.hypot(a.x - s.e.position.x, a.z - (s.e.position.z + 0.56)) > 0.03;
+      };
+      g.run(0.2);
+      expect(g.x.focused).toBeNull();
+      expect(g.x.hold.offer()).toBe(false);
+      expect(g.x.hold.begin()).toBe(false);
+
+      // Now unblock ONLY the skull-anchored stomp spot (around headW) while keeping body-anchored floorKnife blocked:
+      // prompt IS offered and begin() immediately starts stomp instead of failing on floorKnife!
+      (physics as { overlapCapsule: (a: THREE.Vector3) => boolean }).overlapCapsule = (a: THREE.Vector3) => {
+        const dHead = Math.hypot(a.x - headW.x, a.z - headW.z);
+        return dHead > 0.72;
+      };
+      g.run(0.2);
+      expect(g.x.focused).toBe(s);
+      expect(g.x.hold.offer()).toBe(true);
+      expect(g.x.hold.begin()).toBe(true);
+      expect(g.x.active).toBe(true);
+      expect(g.x.metrics.id).toBe('stomp');
+    } finally {
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = origOverlap;
+    }
+  });
+
+  it('shows a standalone [F] Execute when Prisoners prompts a different nearby prisoner, and clears the joined label on the same frame when turning away', () => {
+    const g = game();
+    // Prisoner B is slightly closer (1.3 m) to the side; Prisoner A is slightly farther (1.8 m) directly under the crosshair.
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 3.8));
+    const b = g.man('trooper', new THREE.Vector3(0.95, 0, 4.45));
+    g.surrender(a);
+    g.surrender(b);
+    g.player.position.set(0, 0, 5.6);
+    g.player.eye.set(0, 1.62, 5.6);
+    g.player.forward.set(0, -0.25, -0.97).normalize();
+
+    g.run(0.2);
+    g.o.captives.update(1 / 60);
+
+    // Executions focuses better-aligned A, while Prisoners prompts closer B.
+    expect(g.x.focused).toBe(a);
+    expect(g.o.captives.promptTarget()).toBe(b);
+    const calls = g.hud.follow.mock.calls as unknown as [THREE.Vector3, string, string][];
+    const onA = calls.filter(c => c[0] === a.e.center).map(c => c[1]);
+    const onB = calls.filter(c => c[0] === b.e.center).map(c => c[1]);
+    // A gets a standalone [F] Execute prompt, and B gets only the E prisoner prompt without [F] Execute.
+    expect(onA.some(l => /^\[.*\] Execute$/.test(l))).toBe(true);
+    expect(onB.at(-1)).toMatch(/question · Hold .* to capture$/);
+
+    // Single prisoner: turn out of the execution cone while staying inside the wider E cone (REACH_COS = 0.5).
+    const g2 = game();
+    const p = g2.man('trooper', new THREE.Vector3(0, 0, 4));
+    g2.surrender(p);
+    g2.run(0.2);
+    g2.o.captives.update(1 / 60);
+    const beforeTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(beforeTurn).toMatch(/· \[.*\] Execute$/);
+
+    // Turn ~52 deg off-axis (cos ~0.62: outside executions REACH_COS 0.72, inside prisoners REACH_COS 0.5).
+    g2.player.forward.set(Math.sin(0.91), -0.1, -Math.cos(0.91)).normalize();
+    // Same update order as Outpost.update: executions first, then captives -> updated on THIS exact frame!
+    g2.frame();
+    g2.o.captives.update(1 / 60);
+    expect(g2.x.focused).toBeNull();
+    const afterTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(afterTurn).not.toMatch(/Execute/);
+  });
+});

@@ -34,7 +34,7 @@ export const PVP_RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'
 /** Key 2. */
 export const PVP_SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const satisfies readonly PvpShotgunId[];
 /** Key 3. */
-export const PVP_PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker'] as const satisfies readonly PvpPistolId[];
+export const PVP_PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig'] as const satisfies readonly PvpPistolId[];
 export const PVP_STARTER_WEAPONS: readonly PvpStarterWeaponId[] = [...PVP_RIFLES, ...PVP_SHOTGUNS, ...PVP_PISTOLS];
 /** The katana every player carries besides the loadout. */
 export const PVP_ISSUED_MELEE = 'sword' as const satisfies WeaponId;
@@ -84,8 +84,11 @@ export interface ModCheck {
 }
 
 /** Every mod made for this gun, in the table's order. */
+/** Mods PvP never offers: the SPRIG's Auto Sear (a meme upgrade with a cone; docs/proposals/sprig.md) stays out of PvP. */
+export const PVP_BANNED_MODS: ReadonlySet<ModId> = new Set<ModId>(['sprigSear']);
+
 export function modsFor(weaponId: WeaponId): ModId[] {
-  return (Object.keys(MODS) as ModId[]).filter(m => MODS[m].weapon === weaponId);
+  return (Object.keys(MODS) as ModId[]).filter(m => MODS[m].weapon === weaponId && !PVP_BANNED_MODS.has(m));
 }
 
 /**
@@ -105,6 +108,10 @@ export function validateWeaponMods(weaponId: unknown, modIds: unknown): ModCheck
   for (const raw of modIds.slice(0, MOD_SCAN_LIMIT) as unknown[]) {
     if (!isMod(raw)) {
       issues.push(`${gun}: ${show(raw)} is not a mod.`);
+      continue;
+    }
+    if (PVP_BANNED_MODS.has(raw)) {
+      issues.push(`${gun}: ${MODS[raw].name} (${raw}) is not allowed in PvP.`);
       continue;
     }
     const mod = MODS[raw];

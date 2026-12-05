@@ -33,7 +33,7 @@ describe('the AUGER row', () => {
     expect(row.pellets).toBe(1);
     expect(row.round).toBeUndefined();
     const four = WEAPON_ORDER.filter(id => WEAPONS[id].slot === 4);
-    expect(four).toEqual(['sabot', 'awl', 'auger', 'autocannon']);
+    expect(four).toEqual(['sabot', 'awl', 'furrow', 'auger', 'autocannon']);
   });
 });
 
@@ -173,6 +173,16 @@ describe('the AUGER round', () => {
     expect(bossHit(true, shot.damage, shot.bossDamage)).toBe(650);
     expect(bossHit(false, shot.damage, shot.bossDamage)).toBe(450);
     expect(shot.armorPiercing).toBe(true);
+  });
+
+  it('plays the Preview 3 combo: shot, bolt ka-chunk at 0.17 s, and ringing 20 mm brass shell at 0.25 s', () => {
+    expect(AUGER.clank).toEqual({ id: 'auger_action', pitch: 1, delay: 0.17 });
+    expect(AUGER.shellEject).toEqual({ id: 'auger_shell_eject', pitch: 1, delay: 0.25 });
+    r.record.sounds.length = 0;
+    pull();
+    expect(r.record.sounds).toContain('auger_shot');
+    expect(r.record.sounds).toContain('auger_action');
+    expect(r.record.sounds).toContain('auger_shell_eject');
   });
 });
 

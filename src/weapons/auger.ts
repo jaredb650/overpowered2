@@ -80,8 +80,10 @@ export const AUGER = {
   throwPerForce: 0.038, throwMin: 6, throwMax: 16, throwLift: 0.2, throwMass: 80,
   /** The shake where its round lands: `shake` at the impact falling (squared) to none `reach` m from the eye. */
   impactShake: { shake: 0.03, reach: 10 },
-  /** The barrel's clank home after each shot (Weapons.ts): the sound, its pitch, and seconds after the shot. */
-  clank: { id: 'harrow2_bolt_lock', pitch: 0.7, delay: 0.3 },
+  /** The bolt action's steel ka-chunk after each shot (Weapons.ts): the sound, its pitch, and seconds after the shot. */
+  clank: { id: 'auger_action', pitch: 1, delay: 0.17 },
+  /** The ejected 20 mm brass shell ringing after each shot (Weapons.ts): the sound, its pitch, and seconds after the shot. */
+  shellEject: { id: 'auger_shell_eject', pitch: 1, delay: 0.25 },
   /** Where a body cone starts: this far past where the round went into him (PENETRATION.bodyDepth). A wall cone: past the face. */
   wallOut: 0.05,
 } as const;

@@ -83,7 +83,9 @@ export type CommsKind =
   | 'otFrameBoss' | 'otFrameSquad' | 'otProvostBoss' | 'otProvostSquad' | 'otBossNet'
   | 'otLiaisonCall' | 'otStrikeWarn' | 'otStrikeNet'
   | 'otMachineCall' | 'otMachineNet'
-  | 'otTankDropCall' | 'otTankDropNet';
+  | 'otTankDropCall' | 'otTankDropNet'
+  // Executions stage D (chatter/lines.ts, executions/voice.ts).
+  | 'execVictim' | 'execWitness';
 
 /** Speaker bubble presentation style (matches overtime/plan.ts BubbleStyle, plus explicit megaphone/quiet aliases). */
 export type CommsBubbleStyle = 'plain' | 'brackets' | 'capitals' | 'floating' | 'stockLabel' | 'rank';

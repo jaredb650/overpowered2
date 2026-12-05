@@ -442,6 +442,8 @@ class Knockdown implements DownedBody {
   led = false;
   strength = 0;
   gap = 0;
+  landed = false;
+  groundY = 0;
   constructor(public rise: number, public hurt: number) {}
 }
 
@@ -1177,6 +1179,8 @@ export class Gore implements GoreSystem {
     body.down.center.copy(rag.center);
     body.down.standing = drive !== null;
     body.down.led = drive?.stand?.led === true;
+    body.down.landed = false;
+    body.down.groundY = ground;
     if (body.down.led && DevFlags.alwaysOn) rag.living(true);
     body.down.strength = drive ? clamp(drive.stand ? drive.stand.support : drive.support) : 0;
     return true;
@@ -1238,6 +1242,8 @@ export class Gore implements GoreSystem {
     if (reflex.knockout && dir && options.wound) this.knockOut(rag, options.wound.point, dir);
     if (options.roll && STRENGTH_PASS) reflex.roll(options.roll);
     down.standing = down.led = false;
+    down.landed = false;
+    down.groundY = drive.ghost.y;
     down.strength = 0;
     return true;
   }
@@ -1516,6 +1522,29 @@ export class Gore implements GoreSystem {
     return _tugAt;
   }
 
+  /** `holdPart`'s target and release speed for this call: read by its one pull function, so a hold allocates nothing. */
+  private readonly holdAt = new THREE.Vector3();
+  private readonly holdV = new THREE.Vector3();
+  private holdOn = false;
+  private readonly holdPull = (p: THREE.Vector3, v: THREE.Vector3): void => {
+    if (!this.holdOn) {
+      v.copy(this.holdV);
+      return;
+    }
+    const dt = Math.max(1e-3, this.ctx.time.dt);
+    // Straight there on the next step, no faster than a thrown arm: the joints bring the rest of the piece along.
+    v.subVectors(this.holdAt, p).divideScalar(dt).clampLength(0, 40);
+  };
+
+  holdPart(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean {
+    this.holdOn = at !== null;
+    if (at) this.holdAt.copy(at);
+    if (velocity) this.holdV.copy(velocity);
+    else this.holdV.set(0, 0, 0);
+    // The whole piece takes the held bone's change of speed (share 1), and while held it floats.
+    return this.carry(hit, this.holdPull, 1, at ? 1 : 0) !== null;
+  }
+
   /**
    * Throws a whole chain as one: every part is put at the speed `impulse` (newton-seconds) gives the body's mass, at most
    * `GoreTuning.flingMax` m/s, with `keep` of what it was already doing. Unlike a round's push (`Rag.shove`, a few m/s at
@@ -1548,6 +1577,7 @@ export class Gore implements GoreSystem {
     rag.muscle?.loseFooting('thrown');
     rag.muscle?.dropNow();
     rag.muscle?.reflex?.thrown();
+    if (target instanceof DeadBody && target.down) target.down.landed = false;
     for (const part of rag.parts) {
       part.body.linvel(part.v);
       part.v.multiplyScalar(keep).add(velocity);
@@ -2492,7 +2522,9 @@ export class Gore implements GoreSystem {
     this.woundEffects(char, bone, stump, damage, dry);
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
-    return torso ? { regions, stump, torso } : { regions, stump };
+    // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
+    const handle: CorpseHit = { distance: 0, point: stump.clone(), normal: new THREE.Vector3(0, 1, 0), handle: limb, bone, region };
+    return torso ? { regions, stump, torso, limb: handle } : { regions, stump, limb: handle };
   }
 
   /**
@@ -2872,6 +2904,7 @@ export class Gore implements GoreSystem {
     const partial = what === 'partial' && HEAD_PARTIAL_ENABLED && canStump(char);
     const burst = what === 'burst' || (what === 'partial' && !partial);
     const down = this.owned.get(char);
+    const isStomp = damage.source === 'stomp' || damage.source === 'execute_stomp';
     // A body standing in a collapse keeps its head to a blast, as it always has; told what to do, it does it.
     if (down && neck !== undefined && !char.severed.has('head') && (down.down || outcome !== undefined)) {
       const wasDown = down.down !== null;
@@ -2884,7 +2917,7 @@ export class Gore implements GoreSystem {
       }
       if (wasDown) {
         const { audio, time } = this.ctx;
-        if (damage.source !== 'stomp') {
+        if (!isStomp) {
           audio.play('enemy_headshot', { position: at, volume: 0.75 });
           audio.play('enemy_headshot2', { position: at, volume: 0.5625 });
           audio.play('enemy_headshot3', { position: at, volume: 0.75 });
@@ -2902,7 +2935,7 @@ export class Gore implements GoreSystem {
         const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
         down.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
       }
-      if (wasDown && damage.source !== 'stomp') this.ctx.audio.play('enemy_die', { position: at, volume: 0.5 });
+      if (wasDown && !isStomp) this.ctx.audio.play('enemy_die', { position: at, volume: 0.5 });
       return;
     }
     if (neck === undefined || down || char.severed.has('head')) {
@@ -2913,7 +2946,7 @@ export class Gore implements GoreSystem {
     const at = this.headAt(char, neck);
 
     // Same frame, in this order: chips, sound, stutter. Nothing here waits on anything.
-    if (damage.source !== 'stomp') {
+    if (!isStomp) {
       audio.play('enemy_headshot', { position: at, volume: 0.75 });
       audio.play('enemy_headshot2', { position: at, volume: 0.5625 });
       audio.play('enemy_headshot3', { position: at, volume: 0.75 });
@@ -2951,7 +2984,7 @@ export class Gore implements GoreSystem {
       const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
       body.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
     }
-    if (damage.source !== 'stomp') audio.play('enemy_die', { position: at, volume: 0.5 });
+    if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
   }
 
   private readonly headVolley = new Map<CharacterInstance, number>();
@@ -3018,7 +3051,7 @@ export class Gore implements GoreSystem {
   private burstHead(char: CharacterInstance, neck: number, damage: DamageInfo): void {
     if (this.headGoing(char)) return;
     const at = this.headAt(char, neck);
-    if (damage.source !== 'stomp') {
+    if (damage.source !== 'stomp' && damage.source !== 'execute_stomp') {
       this.ctx.audio.play('head_burst', { position: at, volume: 1, pitchJitter: 0.08 });
       if (Math.random() < 0.7) {
         this.ctx.audio.play('skull_fragments', { position: at, volume: 0.85, pitchJitter: 0.1, delay: 0.04 });
@@ -4502,6 +4535,7 @@ export class Gore implements GoreSystem {
     rag.muscle?.loseFooting('thrown');
     rag.muscle?.dropNow();
     rag.muscle?.reflex?.thrown();
+    if (target instanceof DeadBody && target.down) target.down.landed = false;
     const reach = strength * (1 - distance / radius);
     // The throw is shared out by mass already, but the limbs' spin was not: a Juggernaut's hands went five times as fast as
     // its hips. A loose limb has no trunk to go with, and its `info` is the whole body's, so it spins as it did.
@@ -4646,10 +4680,13 @@ export class Gore implements GoreSystem {
       if (b.down) {
         b.down.center.copy(rag.center);
         const drive = rag.muscle?.collapse;
+        const reflex = rag.muscle?.reflex;
         b.down.standing = drive?.alive === true;
         b.down.led = b.down.standing && drive!.stand?.led === true;
         b.down.strength = b.down.standing ? clamp(drive!.support) : 0;
         b.down.gap = rag.muscle?.balance.gap ?? 0;
+        b.down.landed = reflex ? reflex.phase !== 'fall' : !b.down.standing && rag.calm > 0;
+        b.down.groundY = reflex ? reflex.groundY : b.down.center.y;
         if (drive?.stand?.caught) this.handStanding(b, drive);
         else if (rag.muscle?.reflex?.ready) this.handBack(b);
         continue;

@@ -37,6 +37,7 @@ import { rowsFor } from './rules';
 import { FACTION } from './names';
 import { RULES } from './lines';
 import { hasRow } from '../overtime/netVoice';
+import { bladeNotShot } from '../../../weapons/bayonet';
 
 /** Seconds between small talks across the map, and the chance an eligible squad starts one at a scan (every `SCAN` s). */
 export const SMALL_TALK_GAP = 150;
@@ -129,7 +130,7 @@ export class Quiet {
     });
     ev.on('enemy:hit', () => this.trouble());
     ev.on('weapon:fired', f => {
-      if (!f.suppressed) this.trouble();
+      if (!f.suppressed && !bladeNotShot(f)) this.trouble();
     });
     ev.on('callin:used', () => this.trouble());
     // A fight said aloud anywhere: a contact, a reload, a frag, a man down, pain.

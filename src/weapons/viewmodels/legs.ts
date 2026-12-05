@@ -155,16 +155,16 @@ export const LEG_POSES = {
     toeStart: [0, 0.42, -0.90],
     toeThrust: [-0.04, 0.94, -0.34],
   },
-  /** Head stomp: boot rises huge into upper-center frame, then crushes visibly inside lower-center viewport. */
+  /** Head stomp: boot rises cleanly in front of camera near-plane into upper-center frame, then crushes squarely onto skull. */
   stomp: {
-    hip: [0.15, -0.36, 0.16],
-    start: [0.20, -0.78, 0.06],
-    liftMid: [0.09, -0.08, -0.26],
-    poised: [0.03, 0.16, -0.58],
-    crush: [0.01, -0.24, -0.78],
-    stow: [0.20, -0.86, 0.10],
-    toePoised: [0, 0.45, -0.89],
-    toeCrush: [0, 0.24, -0.97],
+    hip: [0.16, -0.40, 0.14],
+    start: [0.24, -0.82, -0.26],
+    liftMid: [0.14, -0.16, -0.48],
+    poised: [0.02, 0.17, -0.58],
+    crush: [-0.01, -0.13, -0.82],
+    stow: [0.24, -0.88, -0.24],
+    toePoised: [0, 0.48, -0.88],
+    toeCrush: [0, 0.18, -0.98],
   },
   /** Flying double-leg dropkick: BOTH boots shoot out together across center-screen, flat soles forward. */
   diveKick: {
@@ -529,8 +529,11 @@ export class Legs {
     setLegVisible(this.legs[1]!, true);
     const P = LEG_POSES.stomp;
     if (u < 0.30) {
-      const t = 1 - (1 - u / 0.30) ** 3;
+      const lin = u / 0.30;
+      const t = 1 - (1 - lin) ** 2;
       along(P.start, P.liftMid, P.poised, t, _a);
+      // Slight late cock-up anticipation right before the slam so the boot never stalls flat at apex.
+      _a.y += 0.025 * Math.pow(lin, 3);
       _toe.set(P.toePoised[0]!, P.toePoised[1]!, P.toePoised[2]!);
     } else if (u < 0.38) {
       // Accelerating downward skull smash straight into lower-center of screen.

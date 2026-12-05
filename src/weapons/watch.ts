@@ -18,7 +18,7 @@ import * as THREE from 'three';
 import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { SeededRandom, randomInSpread } from '../core/math';
+import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
@@ -31,6 +31,7 @@ import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
+import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
@@ -76,6 +77,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   howitzer: { kind: 'projectile', sees: 'the 105 mm shell tearing through the air with supersonic vapor rings, rear venturi backblast, and a massive finisher detonation' },
   sabot: { kind: 'rounds', sees: 'the dart and its vapour wake, through walls and bodies with exit marks; Raufoss bursts and pellets when fitted' },
   awl: { kind: 'rounds', sees: 'the round and its wake, through cover' },
+  furrow: { kind: 'rounds', sees: 'the round and its wake, through bodies and cover; a bayonet stab or charge as a swing on their body with its sound, and the charge\'s dash streaks' },
   auger: { kind: 'rounds', sees: 'the fat amber tracer through up to two bodies or 1.2 m of cover, the side-blast flash, the heavy impact where it stops, and a cone of fragment tracers out of every body and wall it leaves; the cannon case; men beside its line stagger (the host\'s)' },
   autocannon: { kind: 'projectile', sees: 'the shell in flight with its rings; a flak shell bursts in the air with its ring, sparks and fragment tracers' },
   sword: { kind: 'melee', sees: 'the swing on their body and the slash at their blade; the energy blade glows and zaps' },
@@ -88,6 +90,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   ultramag: { kind: 'rounds', sees: BULLET },
   autoraffica: { kind: 'rounds', sees: `${BULLET}; a smart round goes to the head it locked` },
   tacker: { kind: 'rounds', sees: `${BULLET}; its own report (tacker_shot, tacker_suppressed_shot through the can)` },
+  sprig: { kind: 'rounds', sees: `${BULLET}; with the Auto Sear in full auto, the big star flash and every round scattered inside the shooter's cone, from the same seed` },
   lance: { kind: 'lance', sees: 'the rail with its bolt and a plasma burst at each body; the charged beam (column, sheath, shell, end sparks, scorch, light, its loop heard from the gun); the ball and the giant ball in flight and going off' },
   buzzsaw: { kind: 'rounds', sees: 'every 7.62 mm round and its burst where it lands, the barrage heard from their gun' },
   piledriver: { kind: 'rounds', sees: `${BULLET}, through walls with exit craters; Raufoss bursts when loaded` },
@@ -238,6 +241,11 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },
   mglTrigger: { look: 'rate', sees: 'the faster rate only' },
   awlBolt: { look: 'rate', sees: 'the faster bolt only' },
+  furrowBayonet: { look: 'blade', sees: 'their stab and their charge: the swing on their body, its sound, the dash streaks' },
+  furrowScope: { look: 'none', sees: SIGHT },
+  furrowSawn: { look: 'report', sees: 'the short barrel\'s bigger flash and louder report' },
+  furrowLong: { look: 'round', sees: 'the fast round\'s wake' },
+  furrowAp: { look: 'round', sees: AP }, furrowHp: { look: 'round', sees: AP }, furrowPlusP: { look: 'round', sees: AP },
   shotgunBolt: { look: 'rate', sees: 'the faster pump cycle only' },
   bodkinBurst5: { look: 'rate', sees: 'five darts per burst instead of three' },
   bodkinAuto: { look: 'rate', sees: 'continuous full-auto dart streams instead of bursts' },
@@ -251,6 +259,13 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   smgStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
   tackerStock: { look: 'none', sees: 'less climb, a longer held-breath zoom and a steadier hold: nothing a watcher sees' },
   tackerComp: { look: 'none', sees: 'less climb and kick: nothing a watcher sees' },
+  sprigSear: { look: 'rate', sees: 'full auto at 1,200 a minute, the big flash, and rounds scattered in the cone the shooter used (angle and seed are on the fire note)' },
+  sprigCan: { look: 'report', sees: 'the suppressed Sprig report and the small dim flash' },
+  sprigDot: { look: 'none', sees: SIGHT }, sprigMag: { look: 'none', sees: MAG }, sprigMagwell: { look: 'none', sees: MAGWELL },
+  sprigAp: { look: 'round', sees: AP }, sprigHp: { look: 'round', sees: AP }, sprigPlusP: { look: 'round', sees: AP },
+  sprigLight: { look: 'light', sees: LIGHT }, sprigAkimbo: { look: 'second gun', sees: AKIMBO }, sprigShield: { look: 'second gun', sees: SHIELD },
+  sprigComp: { look: 'none', sees: 'less climb, kick and cone growth: nothing a watcher sees' },
+  sprigLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   tackerLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   flailStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
   billhookLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
@@ -483,7 +498,9 @@ export class Watcher {
     }
     const kind = REMOTE_FX[weapon].kind;
     if (kind === 'melee' || kind === 'hose' || kind === 'lance' || kind === 'bellows') return;
-    this.feedback(def, note.left, note.barrel);
+    // The SPRIG's Auto Sear in full auto: the only cone on a row with `sear` is full auto's (it never rests at 0), so the
+    // note's cone says which mode they fired in.
+    this.feedback(def, note.left, note.barrel, def.sear !== undefined && note.cone > 0);
     if (weapon === 'gaff') {
       const at = s.muzzle(this.muzzleAt, note.left);
       const h = (this.harpoon ??= new Harpoon(this.ctx));
@@ -523,7 +540,12 @@ export class Watcher {
     try {
       for (let i = 0; i < note.rays; i++) {
         // The pattern's shape is the shooter's row's (the duckbill's flat fan), from the mods their kit sent.
-        const d = note.cone > 0 ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
+        // One round with a cone and no seed came off the wire already drawn (the SPRIG's full auto): it goes where it was told.
+        const drawn = note.rays === 1 && note.seed === 0;
+        // A seeded Auto Sear round is drawn as the shooter drew it: exactly inside its cone (Weapons.ts, core/math.ts).
+        const d = note.cone > 0 && !drawn
+          ? (def.sear ? randomInConeExact(dir, note.cone, this.dir, random) : randomInSpread(dir, note.cone, def.ellipse, this.dir, random))
+          : dir;
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
@@ -553,7 +575,7 @@ export class Watcher {
   }
 
   /** The frame-of-the-shot beats a watcher gets: the flash at their muzzle, the report from it, brass, and the body's kick. */
-  private feedback(def: WeaponDef, left: boolean, barrel: number): void {
+  private feedback(def: WeaponDef, left: boolean, barrel: number, searAuto = false): void {
     const { fx } = this.ctx;
     const s = this.shooter;
     const at = s.muzzle(this.muzzleAt, left);
@@ -561,10 +583,16 @@ export class Watcher {
       const right = this.v.crossVectors(s.forward, UP).normalize();
       at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
     }
-    fx.muzzleFlash(at, s.forward, def.muzzle);
+    const sear = searAuto ? def.sear : undefined;
+    fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle);
     if (def.load === 'dragon') fx.dragonBreath?.(at, s.forward);
     WATCHED.flashes++;
-    this.layers(def.sounds);
+    if (sear) this.searLayers(def, sear);
+    else this.layers(def.sounds);
+    if (def.spall) {
+      this.say(AUGER.clank.id, REPORT, AUGER.clank.pitch, AUGER.clank.delay, 0.03);
+      this.say(AUGER.shellEject.id, REPORT, AUGER.shellEject.pitch, AUGER.shellEject.delay, 0.04);
+    }
     if (def.mode === 'spin') this.rattle(def);
     if (def.cycleFoley) {
       // A hand-cycled gun: the pump or the bolt is heard from them, and its shell leaves when the hand pulls it back.
@@ -588,6 +616,16 @@ export class Watcher {
     const port = this.w.copy(at).addScaledVector(s.forward, -0.35);
     this.ctx.fx.shellCasing(port, right.multiplyScalar(2.6).addScaledVector(UP, 2.4).add(s.velocity), kind);
     WATCHED.casings++;
+  }
+
+  /** Their Auto Sear's report, as Weapons.ts plays it: the full-auto cut (unless suppressed) at the sear's volume and jitter. */
+  private searLayers(def: WeaponDef, sear: NonNullable<WeaponDef['sear']>): void {
+    const layers = def.sounds;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]!;
+      const id = i === 0 && sear.sound.id && def.muzzle !== 'suppressed' ? sear.sound.id : l.id;
+      this.say(id, (l.volume ?? 1) * sear.sound.volume * REPORT, l.pitch ?? 1, 0, sear.sound.pitchJitter);
+    }
   }
 
   private layers(layers: readonly SoundLayer[]): void {

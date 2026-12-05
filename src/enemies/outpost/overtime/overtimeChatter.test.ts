@@ -27,6 +27,7 @@ afterEach(() => vi.restoreAllMocks());
 
 const BASE_COMMIT = '9a8a10211';
 const BASE_COUNT = 3387;
+const OVERTIME_END = 4006;
 const PERSONALITIES: readonly Personality[] = ['veteran', 'stickler', 'rookie', 'wiseguy'];
 
 const facts = (flags: Record<string, boolean>, personality: Personality | null = null): ChatterFacts => ({
@@ -47,7 +48,7 @@ describe('1. append-only integrity of chatter/lines.json', () => {
   });
 
   it('gives every newly appended Overtime row valid schema fields, strict boolean criteria, length < 110, and a condition class', () => {
-    const fresh = RULES.slice(BASE_COUNT);
+    const fresh = RULES.slice(BASE_COUNT, OVERTIME_END);
     expect(fresh.length).toBeGreaterThanOrEqual(600);
     for (const r of fresh) {
       expect(r.id.startsWith('ch.garrison.ot'), r.id).toBe(true);

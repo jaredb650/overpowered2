@@ -1214,6 +1214,15 @@ gun's fastest. Known drift, accepted: the cones match only while both screens no
 stands elsewhere on one screen shifts them. It is cosmetic. `WATCHED.spall` counts cones drawn for a friend's round. Matrix
 cases: `auger`, `auger-tungsten`, `auger-scab`, `auger-bipod`.
 
+**The SPRIG's Auto Sear** (`docs/proposals/sprig.md`, section 4). A full-auto round is drawn by the shooter inside its cone (seeded in
+co-op, as a shotgun's). On the wire a one-round shot with a cone goes as its drawn direction alone, so a SPRIG round also carries
+the existing optional `c` (its cone) with no `s`: a watcher reads one round with a cone and seed 0 as already drawn (`Watcher.rounds`
+does not draw it again) and, because the shooter's kit has `sprigSear` and the round had a cone, flashes `sprigAuto` and plays
+`sprig_shot_auto` (the can's flash and report win). A semi round has no cone and looks like any pistol's. No new field. The host's
+rate check takes `sear.interval` (`limitsOf`: 0.025 akimbo) and never tests the shooter's aim, so a round the cone threw off the
+crosshair into a man passes (`authority.test.ts` documents it). Proof: `coop-fx-matrix.mjs` cases `sprig`, `sprig-sear`,
+`sprig-sear-can`, host and guest firing.
+
 **A blast whose wall of air travels** (the Rocket's thermobaric round `rocketThermo`, the planes' fuel-air bomb; `src/weapons/pressure.ts`,
 `docs/notes/weapons.md`). On the shooter's screen each enemy is struck when the wall reaches it, so its claims leave over the
 quarter second the wall takes and the host checks each as any blast claim (range and rate, nothing about when). The `boom` carries
@@ -1378,6 +1387,31 @@ begun 350 ms in), which is what lag does; those checks now allow for it, but tha
 2 frames a second and a guest dropped). After the rebase onto the other lanes' work: 43 of 44 case-rounds of a 22-case subset,
 the one miss a fixed spark count that a 2 fps page could not reach (now relative to the shooter's). Not run: four players,
 real WebRTC (`COOP_NET=rtc`), and any mode but the Crucible.
+
+**The Furrow's bayonet** (`src/weapons/bayonet.ts`, 2026-12-04). Nothing new on the wire. Each stab and each charge is a
+`weapon:fired` with a `swing` note from weapon `furrow`, sent as the ordinary `fire` event (`k: 'swing'`, `snd` `katana_stab`,
+`heavy` for the charge and the downward stab): the watcher plays the swing on the friend's body and its sound from them. The
+charge also sends the katana dash's two `mfx` rows through a `MeleeShow` (the streaks and `blade_dash`). A guest's blow is a hit
+claim, source `furrow`, type `slash`, and **the host checks it as a blade, not as the rifle's round** (`net/authority.ts`
+`bladeKind`, `BLADE`): the blow's kind is read from what only it sends (a head is the downward stab, a pierce the lunge, else
+the stab); the man must be within that blow's reach of the claim's eye (stab 2.26 m, lunge 2.46 m with the long barrel's 0.16,
+the downward stab the stomp's 4.2 m) plus half his height, `BLADE_SLACK` 1 m (a snapshot's lag, a lunge frame of eye travel)
+and his own speed over the round trip, measured to the host's body only (a man who is down gets 2.5 m more for his ragdoll,
+which lies its own way on each screen, `BLADE_RAGDOLL`; a gun's "anywhere he has been" allowance is not used); one man a swing (one shot id); each kind no faster than it can be made (1.5 times its
+pace, three at once); and its damage (capped at the kind's damage times the perks' cap, 6) and pierce (set, or taken off) are
+the kind's, whatever the claim said; no head multiplier rides on it (`headshotMult` 1: a head is a body to the blade). So a guest's charge goes through a plate on the host as it does alone, and a stab cannot.
+Carrying and pinning the body are the lunger's own screen only (as the Gaff's skewered bodies are); others see the body thrown
+by the hit. **A guest's guess of the kill:** a guest is told a man's death by the host, and only the host's kill confirms one: the
+guest's own prediction (`killSoon`) is a guess like any other. For the 600 blade it also guesses from its copy of his health
+(dead if the blow is at least his health). Once the corpse is in hand it stays there even if the enemy object is reused. The guess
+keeps the charge riding on, as alone. `RUN THROUGH` is said at once only when the guess is near-certain (his health at most half
+the blow) or the kill is told; otherwise when the host's kill arrives. If the kill has not arrived 0.25 s after the blow, the
+guess is dropped: the carry lets go, the charge (if still running) stops on him as on a survivor, and it no longer counts as a
+kill. Hit-stop does nothing in co-op, as everywhere. The stab is no
+shot to anyone counting shots (`bladeNotShot`), including `crowd.ts`'s count for the villain. **Known limits:** the wind-up
+pose is not shown on the friend's body, and the bayonet is not on the third-person rifle prop. Proofs: matrix cases
+`furrow-stab` and `furrow-charge`, and `FB_DO=guest tools/scripts/furrow-bayonet.mjs` (two pages, loopback, Endless Humans: a
+guest's charge kills a Trooper on the host and takes off a plated Warden on the host what the host's own charge takes off).
 
 ## The shared world: pods, dropped guns, things that break (overhaul lane "world-a", 2026-11-18)
 

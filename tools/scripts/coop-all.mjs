@@ -126,6 +126,10 @@ export const PROOFS = [
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),
+  // The Furrow alone (docs/proposals/furrow-rifle.md): its matrix rows (a shot, the long barrel, both reloads, the bayonet's stab and
+  // charge), and a guest's bayonet charge on the host (weapons/bayonet.ts; the host checks it as a blade, net/authority.ts).
+  P('fx-furrow', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_ONLY: 'furrow', FX_SHOTS: '0' }, t: 900 }),
+  P('furrow-guest-charge', 'claims', 'furrow-bayonet', { mode: 'outpost', players: 2, env: { FB_DO: 'guest' }, t: 600 }),
   // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
   P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
 

@@ -14,8 +14,8 @@ describe('family table', () => {
     expect(familyOfSlot(2)).toEqual(['shotgun', 'thresher', 'deuce', 'billhook', 'mattock']);
     expect(familyOfSlot(3)).toEqual(['rocket', 'quiver', 'mgl', 'satchel', 'howitzer']);
     // The Sabot is first on key 4: the explosive autocannon is its upgrade.
-    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'auger', 'autocannon']);
-    expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker']);
+    expect(familyOfSlot(4)).toEqual(['sabot', 'awl', 'furrow', 'auger', 'autocannon']);
+    expect(familyOfSlot(6)).toEqual(['judge', 'rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(familyOfSlot(7)).toEqual(['lance', 'autoclave']);
     expect(familyOfSlot(0)).toEqual(['stakegun', 'gaff']);
     // Key 5: the katana alone. The four swung beside it are switched off (`?melee=four` brings them back).
@@ -34,13 +34,13 @@ describe('family table', () => {
       if (base) expect(WEAPONS[base].slot, id).toBe(WEAPONS[id].slot);
     }
     expect(membersOf('smg')).toEqual(['gimlet', 'harrow', 'shear', 'bodkin', 'flail']);
-    expect(membersOf('judge')).toEqual(['rivet', 'ultramag', 'autoraffica', 'tacker']);
+    expect(membersOf('judge')).toEqual(['rivet', 'ultramag', 'autoraffica', 'tacker', 'sprig']);
     expect(membersOf('shotgun')).toEqual(['thresher', 'deuce', 'billhook', 'mattock']);
     expect(membersOf('rocket')).toEqual(['quiver', 'mgl', 'satchel', 'howitzer']);
     expect(membersOf('lance')).toEqual(['autoclave']);
     expect(membersOf('stakegun')).toEqual(['gaff']);
     // The autocannon is earned on its own, from a weapon cache: owning the Sabot does not bring it.
-    expect(membersOf('sabot')).toEqual(['awl', 'auger']);
+    expect(membersOf('sabot')).toEqual(['awl', 'furrow', 'auger']);
     expect(WEAPONS.autocannon.base).toBeUndefined();
     expect(membersOf('sword')).toEqual([]);
   });
@@ -65,7 +65,8 @@ describe('family table', () => {
     expect(pressSlot(2, 'shotgun', all, undefined)).toBe('thresher');
     expect(pressSlot(2, 'deuce', all, undefined)).toBe('billhook');
     expect(pressSlot(4, 'sabot', all, undefined)).toBe('awl');
-    expect(pressSlot(4, 'awl', all, undefined)).toBe('auger');
+    expect(pressSlot(4, 'awl', all, undefined)).toBe('furrow');
+    expect(pressSlot(4, 'furrow', all, undefined)).toBe('auger');
     expect(pressSlot(4, 'auger', all, undefined)).toBe('autocannon');
     expect(pressSlot(4, 'autocannon', all, undefined)).toBe('sabot');
     expect(pressSlot(7, 'lance', all, undefined)).toBe('autoclave');

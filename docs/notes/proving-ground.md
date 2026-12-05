@@ -110,8 +110,7 @@ registerTerminalPage<SandboxActions>({
 ```
 
 `api`: `sandbox` (the `SandboxActions`), `terminal` (the kiosk id, null for a pad's list), `close(relock = true)`, `refresh()`,
-`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. A kiosk with no page of its own shows
-`PENDING_LINE` over its Teleport page: today Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10).
+`note(text, 'ok' | 'warn')`. Import the new file from `pages.ts` (or `controller.ts`) so it registers. All ten kiosks have their own pages.
 
 **Pages built.**
 
@@ -150,6 +149,194 @@ registerTerminalPage<SandboxActions>({
 keys go; a teleport keeps the keys until the move, clears on pause and quit, never moves a seated player; fade writes), `sandbox.test.ts`
 (god mode keeps Berserk, the Opposition cap and spots, a cooked grenade put back), `contracts/shop/shop.test.ts` ("the free shop"),
 `contracts/contracts.test.ts` (The Sandbox plays on its own map only).
+
+### Shooting Range terminal (kiosk #5)
+
+- **Readout.** The Range House wall and the monitors in booths 1, 3 and 5 show the last hit's damage, hit zone, armour result,
+  weapon and distance from the player's eye to the impact point. They also show 1 s and 5 s DPS and the last kill's time from
+  first hit and shots to kill. Sources without a shot count show hits to kill. Reset the readout on its own tab.
+- **Targets.** Place unarmoured, armoured or heavy dummies in any of the six lanes at the marked 10–400 m distances, up to 24
+  at once. Moving targets ride carriages on the 75 m and 250 m rails at 2.5 or 6 m/s and reverse inside the selected lane.
+  Each rail holds up to three carriages.
+- **Squads.** Place four to eight troopers, gunners, rocketeers or brutes at a marked distance in line, wedge or column.
+  They can stand still, pace across the lane or fight. The range holds up to 16 squad soldiers.
+- **Emplacements.** Mount a machine gun, mortar, AA gun or grenade launcher on the hex pads in lanes 2, 4 and 6. Press E to man
+  or leave a gun. The red pads at 150 m and 300 m each take a mortar pit or flak tower with a Live / Holding fire switch.
+  The mortar reaches the booths from either pad. The flak tower engages airborne targets.
+- **Clear range.** Withdraws the terminal's targets, including living targets knocked off their carriages, plus squads, carriages,
+  guns, forts and fortification rounds in flight. It also sweeps bodies, limbs, blood and debris across the site. The range clears
+  its placed enemies without scoring kills.
+
+The 22 tests in `src/proving/range/` cover lane and pad positions, formations, rail motion, placement caps, hit labels, rolling DPS,
+time and shots to kill, and cleanup of living targets knocked off a carriage.
+
+In Proof A, the SMG's first hit on a 100 m dummy dealt 7.5 limb damage. The readout showed 101.2 m for a measured 101.208 m
+eye-to-impact distance. The kill took 7 shots and 1.92 s from the first hit. The booth monitor and wall were checked from lanes 1
+and 3. The run logged zero browser errors.
+
+Before the Wave Control integration, Proof C measured 239 frames each from booth 3 at 1440×900 and DPR 2, with the same view
+before and after placing 24 dummies, 6 rail targets, an 8-man squad at 300 m, 3 guns and 2 forts. Mean frame time stayed at
+16.67 ms, P95 went from 16.7 to 16.8 ms, and mean CPU time went from 4.06 to 5.22 ms. Draw calls went from 128 to 221 and
+triangles from 105,009 to 273,933.
+All six sleds matched their 2.5 or 6 m/s setting, and all riders stayed aligned over 658 samples per sled. The squad with AI off
+stayed in formation for 32.9 s. The lane 2 gun registered hits on the readout. The mortar pit and flak tower fired twice each
+while live and zero times while holding fire. Clear range removed all 36 surviving targets and soldiers, including the rider
+knocked off its sled, and left zero sleds, guns or forts. The run logged zero browser errors.
+
+---
+
+## Wave Control (#3, phase 3)
+
+Kiosk `wave_control` at the hub. Waves never start on their own on The Sandbox: this terminal starts, shapes and stops them.
+
+| File | What |
+| --- | --- |
+| `src/proving/waves/rules.ts` | The rules (`WaveControlRules`): preset, start wave, cap, families, break, gates; each preset's wave lists; `gateChoices`. No three.js |
+| `src/proving/waves/page.ts` | The two pages (Waves, Custom), registered from `pages.ts`; `waves.css` |
+| `src/enemies/provingWaves.ts` | `ProvingGroundWaves`: plays the rules through the base `Waves` loop; `ProvingGroundWaves.current` for the page |
+| `src/enemies/waves.ts` | Five protected hooks with the old behaviour as default: `composeFor`, `bossesOn`, `spawnSquad`, `holdsClear`, `announcesDebuts` |
+
+**Presets** (one Start button each, from the page's start wave):
+
+- **Crucible rules:** the Crucible's own list (`enemies/rules.ts` `ROSTER`, the 7 Tallow zombies included), Juggernauts and Titans on
+  the standard cadence. Same squads as the Crucible on the same random numbers.
+- **Endless Humans:** `composeOutpostWave` (contract `outpost`'s squads), waves 1 to 10; it stops after wave 10 (`HUMANS_LAST_WAVE`),
+  as the contract does. Cap 20, break 10 s. **The Sandbox runs the swarm AI** (`ai: 'swarm'`, no `Outpost`), so these soldiers fight
+  as the Crucible's troopers do, not with Endless Humans' squad, cover and Commander AI.
+- **Vehicle Assault:** per wave, technicals (`1 + floor(w/2)`), troop trucks (`1 + floor((w-1)/3)`, at most 3) and from wave 3 tanks
+  (`1 + floor((w-3)/3)`, at most 3), 8 at most (`MAX_LIVE`); one leaves a gate every 3.5 s for a point 35 m short of where the player
+  stood. A technical carries trooper, gunner, trooper; a truck six. Soldiers on foot behind them: half Endless Humans' strength for
+  the wave. The wave clears only when every one of its vehicles is gone.
+- **Boss Rush:** only the Crucible's bosses (`CRUCIBLE_BOSSES`): odd waves bring Juggernauts (`1 + floor((w-1)/4)`, at most 4), even
+  waves the Titan, alone. **Never the Sump's** (`BROKEN_BOSSES`: damaged_titan, misprint, remainder); no family holds them, and
+  `rules.test.ts` checks every preset over 60 waves.
+
+**Custom** (page 2): wave list, start wave (1 to 50; Endless Humans 1 to 10), enemy cap (8 to 72, step 4; the map's hard cap is 72),
+break (0 to 60 s, after boss waves too), gates (all 8, or the 4 farthest from the player in a straight line), and five families on
+or off: zombies, soldiers, drones, Tallow zombies, bosses (bosses only on the Crucible list; at least one other family stays on). While
+waves run, the cap, break, families and gates change the waves in play (`setRules`); the list and the start wave wait for Start.
+
+**Status and buttons:** wave, enemies alive (on foot plus the waves' vehicles), still to come, next wave in; kept current by a
+`requestAnimationFrame` loop that writes only on change and ends when the page is redrawn or closed. Start, Stop (enemies stay),
+Clear & stop (`killAll('lab')`, again if a crew bailed out).
+
+**Gates:** the map lists each of the 8 survival gates twice (a `ground` spawn and a `gate`); Wave Control keeps one per place, the
+`gate` (walk-out entrance). A squad picks a random allowed gate not used in the last 4 s; drones use the air spawns. From the hub the
+gates are 520 to 750 m away: a husk pack took **about 156 s** to come within 35 m of the player (measured, wave 1).
+
+**The break:** Procurement stretches every break to 25 s (`SUPPLY_BREAK`); on The Sandbox Wave Control's own break wins (clamped
+each frame of a break after the first wave).
+
+**Tallow models:** `EnemyManager.init` starts `preloadTallow()` in the background at run start on `proving_ground` (boot does not
+wait); the Wave Control pages and every Start ask again (the character library loads each model once). Measured: all loaded when the
+run is playing; worst frame within 1 s of the first Tallow spawn 16.8 ms.
+
+**Tests:** `src/proving/waves/rules.test.ts` (presets map to the right lists, cap, families, break, gates, no Sump boss),
+`src/proving/waves/provingWaves.test.ts` (start, stop, clear & stop, next wave after the break, cap at 72, far gates, Endless Humans
+ends at 10, vehicles hold the clear, Boss Rush, live rule changes, the shop's stretch, doubled gates).
+
+---
+
+## Bombing Range terminal (kiosk #9)
+
+Mounted at the Observation Bunker (`bombing_range`). Imported from `src/proving/pages.ts`; the runtime (`BombingRange`, exposed on
+`window.__bombing` for proofs) is created lazily on first draw and chained onto `sandbox.hold()` so nothing allocates or ticks until the
+player uses the terminal.
+
+| File | Responsibility |
+| --- | --- |
+| `src/proving/bombing/town.ts` | Deterministic Mock Town plan (`planTown`, `TOWN_SEED = 7`), building specs (`clusterFor`) with cold night render/timber tints, garrison perches (`GARRISON_CAP = 32`), and bullseye/street target vehicle spots (`ringVehicles`). |
+| `src/proving/bombing/convoy.ts` | Arc-length parameterized quadratic Bezier road (`Road`) for `BOMBING_RANGE_SPEC.convoyCurve` and column planner (`planConvoy`, `CONVOY_MIN = 3`, `CONVOY_MAX = 8`, `CONVOY_SPACING = 18 m`, `CONVOY_SPEED = 7 m/s`). |
+| `src/proving/bombing/tally.ts` | Damage assessment counters (`Tally`: buildings, soldiers, vehicles, defences) and status-bar summary. |
+| `src/proving/bombing/range.ts` | `BombingRange` runtime: build/rebuild/remove Mock Town, garrison placement & floor-loss drop, parked target vehicles & convoy, `BaseDefenseSystem` pads, per-frame update and full reset on `run:start`. |
+| `src/proving/bombing/page.ts` | Registers four tabs on kiosk #9: **Mock Town**, **Targets**, **Air Defence**, and **Tally**. |
+| `src/world/destruction.ts` | Additive `DestructionManager.removeCluster(cluster)`: frees one cluster's meshes, colliders, tagged geometries, and rubble mounds at runtime without affecting any other map. |
+
+- **Mock Town:** **96 destructible buildings** arranged across 3 east–west streets and 4 north–south cross streets inside
+  `BOMBING_RANGE_SPEC.mockTownLot` (`282 × 176 m`, 4 m margin, 2 m min gap; west shanty, central town, east industrial; cold slate/timber
+  house tints matching the blue night palette). Added via `DestructionManager.addCluster` and torn down cleanly via `removeCluster` under
+  the existing destruction budgets (`MAX_DYNAMIC_BODIES = 96`, `MAX_RUBBLE_MOUNDS = 24`). Supports Build, Rebuild (restores intact town,
+  sweeps bodies/debris, re-posts active garrison), and Remove.
+- **Garrison:** Up to **32 soldiers** (`GARRISON_CAP = 32`, within the map's 72-enemy cap) placed on roofs, watchtower decks, upper
+  floors, doorways and streets in **AI off** (standing) or **AI on** (fighting) mode. Every 0.1 s `lookAtTown()` checks each soldier's
+  supporting structural node; if it breaks, the soldier is released to fall.
+- **Parked Targets & Convoy:** **11 parked target vehicles** (3 on each bullseye ring, 5 on Mock Town streets; empty `humvee`, `truck`,
+  `tank`) plus a **3–8 vehicle convoy** (capped together at `BOMBING_VEHICLE_CAP = 20`) on `BOMBING_RANGE_SPEC.convoyCurve` (`1,001 m`).
+  A parked convoy stands nose-to-tail mid-road; a moving convoy rolls west-to-east end-to-end at `7 m/s` (tank pace so the column holds
+  formation) and stops in column at the east end. All vehicles carry `bombing:<n>` tags so live units and wrecks clear independently.
+- **Air Defence:** Four corner pads (`sam` SAM battery 650 m, `flak` Flak tower 620 m, `mortar` Mortar pit 240 m, `radar` Radar dome
+  1,000 m) managed by a dedicated `BaseDefenseSystem` instance. **All live** engages player aircraft (and the mortar shells nearby ground
+  targets); **Hold fire** keeps `fireCooldown >= 1`, zeroes `lockProgress`, and updates with `HOLD` (`playerAirborne: false`, empty ground
+  targets) so sites stand as inert targets. Supports per-pad Rebuild, Full reset (all 4 up, holding fire), and Remove all.
+- **Damage Tally:** Counts collapsed town buildings, killed garrison soldiers, destroyed range vehicles (`health <= 0`), and downed air
+  defences since the last reset. Rebuilding, removing, or clearing via Settings (`source === 'lab'`) is never counted.
+- **Unit tests (30 new):** `src/proving/bombing/town.test.ts` (8), `convoy.test.ts` (7), `tally.test.ts` (2), `range.test.ts` (10, real
+  Rapier physics), and `src/world/destructionRemove.test.ts` (3).
+
+### Bombing Range Measured Numbers
+
+- **Frame perf** (150 m aerial over Mock Town, 5 s average): empty lot **16.67 ms** avg (`4.08 ms` CPU, `75` draw calls, `46,067` tris);
+  Mock Town (96 buildings + 32 garrison) **16.67 ms** avg (`5.33 ms` CPU, `134` draw calls, `266,301` tris); triple airstrike impact
+  **17.01 ms** avg (`50.0 ms` max, `7.78 ms` CPU, `339` draw calls, `488,724` tris).
+- **Airstrike & stability:** Triple airstrike tallied **11 buildings** and **5 soldiers** on pass 1 (**22 buildings / 11 soldiers**
+  cumulative after rebuild + pass 2). Self-collapse soak: **0** collapsed buildings across town-only, with-targets, and with-garrison.
+- **Rebuild ×2 & remove leak check:** Exact return on `colliders` (`2,391 → 2,391 → 2,391`; empty `276 → 276`), `bodies` (`1 → 1 → 1`),
+  `clusters` (`96 → 96`; `0` removed), `dynamic` (`0`), `rubble` (`0`), and `meshes` (`932 → 941 → 944`; empty `804 → 814`, within 2%).
+- **Moving convoy:** 6-vehicle convoy drove the full `1,001 m` curve from `s = 20..110 m` to `s = 890..980 m` (~130 s), tracking within
+  `≤ 0.2 m` lateral offset and halting cleanly in column.
+- **Air defences vs player Kestrel helicopter (`y = 88 m`):** Hold fire (12 s) → **0** shots, **0** SAMs, **0** RWR, **0** hits; Live
+  (20 s) → SAM **3** missiles, Flak **7** bursts, **672** RWR frames, **3** hits (**285** damage); returned to Hold fire (12 s) → **0**
+  additional shots, lock reset to `0`, **0** additional hits.
+
+---
+
+## Parkour timer (kiosk #10)
+
+Open the **Timer** tab at the Parkour kiosk to see the current status, last completed run, personal best, run count and all seven
+section times. **Teleport to Start Gate** lands 6 m west of the arch facing east. **Backspace** takes the same route when on foot in
+the Parkour area or during a run with the mouse locked. Binding Backspace to another action gives that action the key. The kiosk's
+**Restart at Start Gate** and **Abort Run** actions are available during an attempt.
+
+Crossing the start arch starts or restarts the timer at `00:00.000`. It uses the player clock and checks the path of the feet between
+frames. Complete Vault, Slide, Wall-Run, Climb Tower, Bunny-Hop, Jump-Jet and Finish in order. A missed checkpoint requires a return
+to that checkpoint. The tower splits are at the **14 m** crown and the **24 m** Jump-Jet deck. Fit the Jump Jet implant in Procurement.
+Boarding a vehicle, teleporting or dying cancels an active run.
+
+The HUD shows the next section and the last cleared section's delta against its previous best. A finish freezes the clock and shows
+the result. `op2.proving.parkour.v1` saves the fastest run, each fastest section and completed run count. **Reset Personal Best** clears
+those records and keeps the last run visible for the current session.
+
+The browser proof at 1440 × 900, DPR 2, recorded all seven sections in **14.999 s** of player time. In course order, the splits were
+**2.133, 1.467, 2.316, 2.100, 3.283, 2.034 and 1.666 s**. It verified the saved record, the HUD disappearing at the hub and Quad boarding
+canceling a second attempt. The proof used normal movement through the start arch and scripted waypoint movement through the sections.
+
+---
+
+## Polish & Scenario Presets (phase 4)
+
+| File | Responsibility |
+| --- | --- |
+| `src/proving/scenarios.ts` | Registers the **Scenarios** tab on Hub kiosk #4 (`settings`, order `1`): `runCasStrikeDrill`, `runArmorBrawl`, `runCrucibleStressTest`, `runRangeQualification`, `runFullSandboxReset`. |
+| `src/proving/padVfx.ts` | `TeleportPadVfx`: 2 shared `InstancedMesh` layers (hover ring + additive energy curtain, 2 draw calls total across all 7 pads) pulsing at `0.8 Hz` and brightening smoothly within `8 m`. |
+| `src/audio/synth/recipes/rewards.ts` | Four 100% procedural Sandbox cues (`proving_teleport`, `proving_terminal_open`, `proving_range_clear`, `proving_air_raid`) registered in `src/audio/catalog.ts` (`RENDER_TIERS[0]`). |
+| `src/world/objects.ts` | Explosive-barrel vehicle ramming (`tryVehicleRam` at speed `>= 4.5 m/s`) and `resetProps()` (restores Driving Course barrels, barricades, and shack without disturbing runtime `DestructionManager` clusters such as Mock Town). |
+| `src/weapons/viewmodels/offhand.ts` | `Offhand.cancelGrenade()` called via `Rig.cancelGrenade()` from `Weapons.standDown()` so opening a terminal while cooking a grenade puts it back cleanly without playing a phantom throw animation. |
+
+- **Hub Scenario Presets (`settings` → `Scenarios`, order `1`):** Each preset initializes its remote range cleanly without requiring prior visits to kiosks #3, #5, or #9, and clears prior hostiles silently via `SandboxActions.withdrawEnemies()` so resetting never awards phantom combos, Blood Thirst, killstreaks, or radio chatter:
+  - **CAS Strike Drill:** Builds Mock Town + fighting garrison (`94` buildings, `32` soldiers), arms all 4 Bombing Range air-defence pads **Live / Weapons Free** (playing `proving_air_raid`), spawns a 6-vehicle parked convoy on the bombing road, and stages a **Warthog** (`warthog`) on the runway (`Launch & fly` or `Launch`, refusing boarding if already seated).
+  - **Armor Brawl:** Silently withdraws prior opposition, spawns 6 hostile battle tanks (`tank`, AI on) across `PROVING_ENEMY_VEHICLE_SPAWNS`, and stages an **Aegis** (`aegis`) tank at the Motor Pool (`Launch & drive` or `Launch`).
+  - **Crucible Stress Test:** Starts `ProvingGroundWaves` on **Crucible rules** from **Wave 10** across **all 8 gates** (Crucible bosses only — never Sump bosses).
+  - **Range Qualification:** Clears prior Shooting Range targets, zeroes the readout, and places 4 tiered dummies (25 m & 50 m unarmoured, 100 m armoured, 200 m heavy) plus a 75 m moving rail target (`2.5 m/s`) in lane 5 (`Stage & transit` or `Stage course`).
+  - **Full Sandbox Reset:** Stops waves (`clearAlive: false`), resets Bombing Range and Shooting Range if initialized (without initializing untouched ones), cancels active Parkour attempts while preserving PB, silently withdraws all living enemies/vehicles, clears wrecks & bodies, and restores Driving Course props.
+- **Destructible Driving Course Props (`src/world/map/proving/south.ts`):** 16 destructible objects (10 explosive fuel barrels, 5 wooden barricades/stalls, 1 timber test shack) along Crush Row east flank and Skidpad north rim — ram-able, shootable, and restorable via **Settings → Reset driving props** or **Full Sandbox Reset**.
+- **Aerial Night Readability Polish:** Static merged `Kit` emissive zone corner L-brackets on all 8 `PROVING_ZONES`, runway threshold/centerline/approach bars, helipad rings & H bars, bombing bullseye rings & Mock Town corner brackets, driving bowl/skidpad/oval/ramp-lip markers, hub spawn ring, and shooting range distance ticks (`+998` triangles, `+0` colliders, `+0` lights, `0` extra static meshes; `132,278` total triangles).
+- **Settings Teardown Hygiene:** `SandboxActions.dispose()` clears `god` (respecting `progression.effectInvulnerable`) and `infiniteAmmo` (`bottomlessMag`) on `ProvingTerminals.dispose()` and `Progression.dispose()`; `SandboxActions.hold()` guards on `world.def.id === 'proving_ground'`.
+- **Phase 4 Measured Browser Proof (`1440×900`, `dpr 2`):**
+  - Aerial 210 m vantage (`/?sandbox=map&map=proving_ground`): `186` draw calls, `142,471` tris, `16.7 ms` median frame time (`0` errors).
+  - Hub teleport pad proximity (`< 8 m`): `134` draw calls, `139,829` tris, `16.8 ms` median frame time.
+  - CAS Strike Drill active (94 buildings, 32 garrison, 6 parked convoy, 4 live AD pads, Warthog): `221` draw calls, `318,403` tris, `16.5 ms` median frame time.
+  - Driving Course destructible props (Skidpad north rim): `199` draw calls, `185,330` tris, `16.6 ms` median frame time (`4.2 ms` CPU).
+  - All 5 scenarios + `Launch & fly` boarding + `Full Sandbox Reset` (`0` residual vehicles, `0` phantom call-ins) + `motor_pool` teleport transit verified live; audio `running clock 1.00 under 0% | thinned 0 refused 0`.
 
 ---
 

@@ -21,6 +21,7 @@ import { LamBeams, ROCKET_LAM_RANGE, type LaserCast } from './lam';
 import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
+import { ExecHands } from './execution';
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
@@ -30,8 +31,8 @@ import { Spring, Spring3 } from './spring';
  * than the reach most poses ask for, and a true shoulder would slide the whole limb up past the eye as a huge sleeve.
  * From down here an arm always enters from a bottom corner of the screen.
  */
-const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
-const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
+export const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
+export const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
 const POLE_R = new THREE.Vector3(0.75, -0.7, 0.1);
 const POLE_L = new THREE.Vector3(-0.55, -0.85, 0.1);
 
@@ -184,6 +185,8 @@ export class Rig implements ViewmodelRig {
   private def: ViewDef | null = null;
   private defLeft: ViewDef | null = null;
   private offhand!: Offhand;
+  /** Executions' two-hand layer (execution.ts): owns both arms, gun down, while a scene runs. */
+  execHands!: ExecHands;
   mats!: VmMaterials;
   private readonly anchors: Record<string, THREE.Object3D> = {};
 
@@ -334,6 +337,8 @@ export class Rig implements ViewmodelRig {
     this.armR = new Arm(kit, 1);
     this.armL = new Arm(kit, -1);
     this.root.add(this.armR.mesh, this.armL.mesh);
+    this.execHands = new ExecHands(kit, this.armR, this.armL, SHOULDER_R, SHOULDER_L, POLE_R, POLE_L);
+    this.root.add(this.execHands.root);
 
     this.anchor('pouchL', [-0.3, -0.62, -0.1], [0.4, 0.2, Math.PI]);
     this.anchor('pouchR', [0.34, -0.62, -0.1], [0.4, -0.2, -Math.PI / 2]);
@@ -602,6 +607,11 @@ export class Rig implements ViewmodelRig {
     this.aimW = clamp(weight);
   }
 
+  cancelGrenade(): void {
+    this.offhand.cancelGrenade();
+    this.lastGrenades = this.ctx.weapons.grenades;
+  }
+
   muzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
     const isLeft = left && this.akimboW > 0.01;
     const def = isLeft ? this.defLeft : this.def;
@@ -665,6 +675,19 @@ export class Rig implements ViewmodelRig {
     );
     _b.applyQuaternion(_q.setFromEuler(_eu));
     return out.copy(_b).add(p.eye).add(camera.position).sub(this.eyeAtUpdate);
+  }
+
+  /**
+   * The inverse of `toWorld`, from the cameras as they stand (call it late, in render `beforeDraw`, where they are final):
+   * a world point to the view-space point drawn on the same pixel at the same depth. Exact at any pair of FOVs.
+   */
+  toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const { camera, viewCamera } = this.ctx.render;
+    out.copy(world).applyMatrix4(camera.matrixWorldInverse);
+    const k = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((viewCamera.fov * Math.PI) / 360);
+    out.x /= k;
+    out.y /= k;
+    return out.applyMatrix4(viewCamera.matrixWorld);
   }
 
   // --- Events ------------------------------------------------------------------------------------
@@ -810,6 +833,7 @@ export class Rig implements ViewmodelRig {
     a.mods = this.ctx.weapons.fitted ?? null;
     this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
+    a.frenzy = this.ctx.weapons.searLevel ?? 0;
     a.aim = this.aimW;
     this.readSmart(a, dt);
     def.animate(a);
@@ -1313,6 +1337,8 @@ export class Rig implements ViewmodelRig {
   }
 
   private solveArms(def: ViewDef, defLeft: ViewDef | null, akimbo: boolean, dt: number): void {
+    // An execution owns both arms and solves them itself, late (execution.ts).
+    if (this.execHands.owns) return;
     const a = this.a;
     const shown = this.gun.visible;
     const off = this.offhand;
@@ -1470,6 +1496,9 @@ export class Rig implements ViewmodelRig {
     const { weapons, progression, input } = this.ctx;
     const g = weapons.grenades;
     if (this.lastGrenades >= 0 && g < this.lastGrenades) this.offhand.cook();
+    else if (this.offhand.cooking && this.lastGrenades >= 0 && g > this.lastGrenades && !weapons.grenadeCooking) {
+      this.offhand.cancelGrenade();
+    }
     this.lastGrenades = g;
     if (this.offhand.cooking && !input.isDown('grenade')) this.offhand.release();
     const t = progression.targeting;

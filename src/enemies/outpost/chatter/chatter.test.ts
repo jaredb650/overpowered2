@@ -23,7 +23,7 @@ import { OutpostSquad } from '../squad';
 import { RULES } from './lines';
 import { BURN_CONCEPTS } from '../../burnt';
 import { NAME_LIST, NAME_POOLS, NameRoll, callName, poolOf, speakerTag } from './names';
-import { ChatterMemory, SPEAK_RATE, TIER_OF, lineText, rowsFor, score, type ChatterFacts, type Tier } from './rules';
+import { ChatterMemory, EXEC_VICTIM, EXEC_WITNESS, SPEAK_RATE, TIER_OF, lineText, rowsFor, score, type ChatterFacts, type Tier } from './rules';
 import { conceptOpen } from './condition';
 import { PERSONALITY_OF_SUFFIX, personalityOf } from './personality';
 import { readFileSync } from 'node:fs';
@@ -63,8 +63,8 @@ describe('the rule table', () => {
   });
 
   it('holds each tier to what it calls the player and how it talks', () => {
-    // A burnt man's words (`burnt: true`) are screamed whatever his nerve: "Put it out!" is about the fire, not the player.
-    for (const r of RULES) if (!r.criteria.burnt && !OVERTIME(r)) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
+    // A burnt man's words (`burnt: true`), Overtime lines, and execution victim/witness reactions are exempt from tier forbid words.
+    for (const r of RULES) if (!r.criteria.burnt && !OVERTIME(r) && r.concept !== EXEC_VICTIM && r.concept !== EXEC_WITNESS) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
   });
 
   it('has something for every man to say, whatever his tier', () => {
@@ -72,6 +72,18 @@ describe('the rule table', () => {
     for (const concept of CONCEPTS.filter(c => !BURN_CONCEPTS.has(c) && !OT_CONCEPTS.has(c))) {
       // A concept only a captive (or only a dazed man...) says is checked in the first condition that says it (chatter/condition.ts).
       const cond = (['fine', 'captive', 'dazed', 'down', 'hurt'] as const).find(c => conceptOpen(concept, c))!;
+      // Execution victim rows (`execVictim`): 2 rows per state (kneel, dying, panic), shared across all four voices.
+      if (concept === EXEC_VICTIM) {
+        const rows = rowsFor(concept, 'garrison');
+        for (const flag of ['execKneel', 'execDying', 'execPanic'] as const) {
+          for (const tier of TIERS) {
+            const n = rows.filter(i => RULES[i]!.criteria[flag] === true && RULES[i]!.morale_tier.includes(tier) && RULES[i]!.personality === null).length;
+            expect(n, `${concept} ${flag} ${tier}`).toBe(2);
+            expect(new ChatterMemory().pick(concept, { ...facts(tier, { [flag]: true }), cond }, 0, () => 0.99), `${concept} ${flag} ${tier}`).toBeGreaterThanOrEqual(0);
+          }
+        }
+        continue;
+      }
       // A concept said only in each personality's own words (`selfEnd`): three for every personality, in every tier it is said in.
       const own = rowsFor(concept, 'garrison');
       if (own.every(i => RULES[i]!.personality !== null)) {
@@ -118,7 +130,7 @@ describe('the rule table', () => {
       const concept = CONCEPTS[Math.floor(random() * CONCEPTS.length)]!;
       if (OT_CONCEPTS.has(concept)) continue;
       const row = m.pick(concept, facts(tier), t, random);
-      if (row >= 0) expect(RULES[row]!.text).not.toMatch(FORBID[tier]);
+      if (row >= 0 && RULES[row]!.concept !== EXEC_VICTIM && RULES[row]!.concept !== EXEC_WITNESS) expect(RULES[row]!.text).not.toMatch(FORBID[tier]);
     }
   });
 });

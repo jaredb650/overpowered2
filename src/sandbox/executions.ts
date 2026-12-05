@@ -1,0 +1,338 @@
+/**
+ * Executions test page (docs/proposals/executions-build.md section 5): the real game (`createCtx` + `Game`) with real Outpost
+ * soldiers, on the Test Range's flat lit floor under Endless Humans' rules. The player and one victim stand 2.0 m apart,
+ * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
+ *
+ *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp>&state=<stand|kneel|cower|panic|floor|downed>
+ *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
+ *
+ *   state   stand: mortally wounded on his feet; kneel: surrendered; cower; panic; floor: floored; downed: ragdoll/rising
+ *   cam     fp: the player's view; side: a fixed camera 2.4 m to the player's right of the midpoint, 1.3 m up, at the midpoint
+ *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
+ *   squad   four troopers 12 m behind him (the grenade's friends)          fling  0: the kill's throw left out
+ *   hud     1: the HUD shown (hidden by default, so two runs of a fixed view are the same: its text fades in real time)
+ *   warm    0: no man killed in the background before the scene (by default one is, so first-kill shaders are compiled)
+ *   phys    1: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him
+ *   (a panicked man is only offered at arm's length: the player stands 1.5 m from him, not 2.0)
+ *
+ * window.__exec: ready (true once he stands in his state), play(kind?, state?), metrics(), victim(), step(seconds) for scripts.
+ * Frame times for `metrics()` come from the game's own per-frame CPU time (`game.stats().cpuMs`).
+ */
+import * as THREE from 'three';
+import { ACTIVE, pickContract } from '../contracts/select';
+import { Game, createCtx } from '../core/Game';
+import type { EnemyId } from '../core/gameplay';
+import type { EnemyManager } from '../enemies/EnemyManager';
+import type { Waves } from '../enemies/waves';
+import type { Outpost } from '../enemies/outpost';
+import { pose, type Soldier } from '../enemies/outpost/soldier';
+import type { ExecId } from '../enemies/outpost/executions/scene';
+import { HumanoidBone as HB } from '../characters/rig';
+import type { PostureName } from '../characters/animation/postures';
+
+/** Where the two stand: the player at z 6 facing -Z, him at z 4 facing the player. */
+const PLAYER_AT = new THREE.Vector3(0, 0, 6);
+const VICTIM_AT = new THREE.Vector3(0, 0, 4);
+/** Frames after he is put in his state before he counts as standing in it. */
+const SETTLE_FRAMES = 150;
+/** Frames his brain stays off and the player is held in place, before both are let settle. */
+const HOLD_FRAMES = 30;
+
+type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed';
+
+export default async function executions(params: URLSearchParams): Promise<void> {
+  // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
+  Object.assign(ACTIVE, pickContract('outpost', 'range'));
+  const canvas = document.getElementById('game') as HTMLCanvasElement;
+  const ctx = await createCtx(canvas);
+  const game = new Game(ctx);
+  await game.init(() => {});
+  game.run();
+  game.newRun();
+  const enemies = ctx.enemies as unknown as EnemyManager;
+  const waves = ctx.waves as unknown as Waves;
+  waves.reset();
+  const o = enemies.outpost as Outpost;
+  const x = o.executions;
+
+  const kind = (params.get('exec') ?? 'pistol') as ExecId;
+  let state = (params.get('state') ?? 'stand') as State;
+  const type = (params.get('type') ?? 'trooper') as EnemyId;
+  const side = params.get('cam') === 'side';
+  const wall = params.get('wall') === '1';
+  const stair = params.get('stair') === '1';
+  const squad = params.get('squad') === '1';
+  x.flingOn = params.get('fling') !== '0';
+
+  const p = ctx.player;
+  p.maxHealth = p.health = 1e6;
+  const playerAt = state === 'panic' ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5) : PLAYER_AT;
+  const phys = params.get('phys') === '1';
+  // The HUD's text fades in on real time, which a frozen clock does not stop: hidden unless asked for (or woken, below).
+  const ui = document.getElementById('ui');
+  const showHud = (on: boolean): void => {
+    if (ui) ui.style.visibility = on ? '' : 'hidden';
+  };
+  showHud(params.get('hud') === '1');
+  p.teleport(playerAt, 0);
+  p.yaw = 0;
+  p.pitch = state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+
+  const mat = new THREE.MeshStandardMaterial({ color: 0x6a7480, roughness: 0.85 });
+  const box = (cx: number, cy: number, cz: number, hx: number, hy: number, hz: number) => {
+    ctx.physics.addStaticBox(new THREE.Vector3(cx, cy, cz), new THREE.Vector3(hx, hy, hz), null, 'concrete');
+    const m = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, hy * 2, hz * 2), mat);
+    m.position.set(cx, cy, cz);
+    m.castShadow = m.receiveShadow = true;
+    ctx.render.scene.add(m);
+  };
+  const victimAt = VICTIM_AT.clone();
+  if (wall) {
+    box(0, 1.5, VICTIM_AT.z - 0.6 - 0.1, 3, 1.5, 0.1);
+    box(0, 1.5, PLAYER_AT.z + 0.6 + 0.1, 3, 1.5, 0.1);
+  }
+  if (stair) {
+    // One step: its edge between the two, so he stands 0.3 m up and the player's spot is on the floor.
+    box(0, 0.15, 2.8, 3, 0.15, 1.5);
+    victimAt.y = 0.3;
+  }
+
+  // The victim, in a squad of his own; and the grenade's friends behind him.
+  const own = o.muster(1, victimAt.clone());
+  const e = o.enlistInto(own, type, victimAt.clone());
+  if (!e) throw new Error('executions sandbox: no victim spawned');
+  const s = o.soldierOf(e)!;
+  const friends: Soldier[] = [];
+  if (squad) {
+    const q = o.muster(4, new THREE.Vector3(0, 0, VICTIM_AT.z - 12));
+    for (let i = 0; i < 4; i++) {
+      const f = o.enlistInto(q, 'trooper', new THREE.Vector3(-1.5 + i, 0, VICTIM_AT.z - 12));
+      const fs = f ? o.soldierOf(f) : undefined;
+      if (fs) friends.push(fs);
+    }
+  }
+
+  // A man killed in view well before the scene (off with `warm=0`), so what a page's first kill draws (gore, blood, the
+  // corpse) is compiled before it. Without it a frozen-clock picture caught, in some runs, a frame drawn while those shaders
+  // were still compiling (they compile on real time while the frozen clock steps frames at once): dark and smeared, at the
+  // kill or a quarter second after. His body lies small in the background, right of the victim.
+  const WARM_AT = new THREE.Vector3(5, 0, VICTIM_AT.z - 8);
+  const warm = params.get('warm') !== '0' ? o.enlistInto(o.muster(1, WARM_AT.clone()), 'trooper', WARM_AT.clone()) : null;
+  let warmed = false;
+
+  /** Holds him where he was put, in his state, until `play`. */
+  let holding = true;
+  let awake = false;
+  let knockedDown = false;
+  let downedLandedFrames = 0;
+  let positionedForDowned = false;
+  let downedReadyFrames = 0;
+  const hold = (): void => {
+    if (!holding || !e.alive) return;
+    if (state === 'downed') {
+      // Knock him into a real physics ragdoll on the floor (as a Sparta kick does) once the player is on the ground.
+      if (!knockedDown && frames >= HOLD_FRAMES && (side || p.state === 'ground')) {
+        knockedDown = true;
+        o.dropWeapon(s, false);
+        e.scriptedNpc = false;
+        e.dummy = false;
+        e.downed = true;
+        e.health = Math.max(1, Math.round(e.maxHealth * 0.45));
+        ctx.gore.knockdown?.(e.char, {
+          velocity: new THREE.Vector3(0.35, 0.35, -2.2),
+          impact: { dir: new THREE.Vector3(0.15, -0.1, -0.98).normalize(), strength: 2.2 },
+          lie: 99,
+        });
+      }
+      if (!knockedDown) {
+        e.scriptedNpc = true;
+        e.dummy = true;
+        e.mode = 'hold';
+        e.position.copy(victimAt);
+        e.velocity.set(0, 0, 0);
+        e.yaw = 0;
+        e.attack = null;
+        if (!side && frames < HOLD_FRAMES - 10) p.teleport(playerAt, 0);
+      } else {
+        // Wait until the ragdoll's skull has physically landed on the concrete floor, then place the player ONCE
+        // beside his live skull (clear of his legs) and aim down at it so `p.state === 'ground'` settles cleanly.
+        const headBone = e.char.bones[HB.head];
+        if (headBone) {
+          headBone.updateWorldMatrix(true, false);
+          const hp = new THREE.Vector3().setFromMatrixPosition(headBone.matrixWorld);
+          if (hp.y < 0.55) downedLandedFrames++;
+          if (!positionedForDowned && downedLandedFrames >= 30) {
+            positionedForDowned = true;
+            p.teleport(new THREE.Vector3(hp.x + 1.05, 0, hp.z + 0.85), 0);
+          }
+          if (positionedForDowned) {
+            downedReadyFrames++;
+            const d = hp.clone().sub(p.eye);
+            p.yaw = Math.atan2(-d.x, -d.z);
+            p.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+            const cp = Math.cos(p.pitch);
+            (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+          }
+        }
+      }
+      return;
+    }
+    // His brain off while he waits, so two runs of a picture are the same; `wake()` turns it on (the prompt's still: a man
+    // in a script is no target). `play()` turns it on too, as the scene starts. His place is held either way.
+    e.scriptedNpc = !awake && !(phys && frames >= HOLD_FRAMES);
+    // Stands where he was put (the Test Range's dummy rule): his brain runs, his feet do not walk in place.
+    e.dummy = true;
+    e.mode = 'hold';
+    e.position.copy(victimAt);
+    e.velocity.set(0, 0, 0);
+    e.yaw = 0;
+    e.attack = null;
+    // A prisoner or a cowering man is on his knees, as in the game once he has given up.
+    if (state === 'kneel' || state === 'cower') pose(e, POSTURE[state]);
+    // Friends hold still too, facing him, so every picture is the same.
+    for (const f of friends) {
+      f.e.scriptedNpc = true;
+      f.e.mode = 'hold';
+      f.e.velocity.set(0, 0, 0);
+      f.e.attack = null;
+    }
+    if (!side && frames < HOLD_FRAMES) {
+      p.teleport(playerAt, 0);
+      p.yaw = 0;
+      p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+    }
+  };
+
+  const POSTURE: Record<State, PostureName> = { stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand' };
+  const putInState = (st: State): void => {
+    state = st;
+    const b = s.injuries;
+    s.surrendered = false;
+    s.fate = 'none';
+    s.corner = 'none';
+    if (st === 'stand') {
+      b.condition = 'mortal';
+      b.mortalUntil = Infinity;
+      b.nextStumble = Infinity;
+    } else if (st === 'kneel') {
+      own.leave(s);
+      s.fate = 'surrender';
+      o.onSurrender(s);
+      // Given up: his gun on the floor, as the morale code leaves it (`Outpost.collapse`).
+      o.dropWeapon(s, false);
+    } else if (st === 'cower') {
+      own.leave(s);
+      s.fate = 'flee';
+      s.corner = 'cower';
+      o.dropWeapon(s, false);
+    } else if (st === 'panic') {
+      s.morale = 20;
+      s.state = 'panicked';
+    } else if (st === 'floor') {
+      b.floored = true;
+    } else if (st === 'downed') {
+      knockedDown = false;
+    }
+    pose(e, POSTURE[st]);
+  };
+  putInState(state);
+
+  // Side camera: the victim and the room, the first-person arms not drawn.
+  const midpoint = new THREE.Vector3().addVectors(PLAYER_AT, VICTIM_AT).multiplyScalar(0.5);
+  const seatPos = new THREE.Vector3(midpoint.x + 2.4, 1.3, midpoint.z);
+  if (side) {
+    const look = new THREE.Vector3(midpoint.x, 1.0, midpoint.z).sub(seatPos);
+    ctx.camera.setSeat({ position: seatPos, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, shake: 0 });
+    ctx.render.viewScene.visible = false;
+  }
+
+  // Frame times: the game's own CPU time per frame, in a ring made once; the second before the scene is the idle baseline.
+  const RING = 1024;
+  const ms = new Float32Array(RING);
+  const inScene = new Uint8Array(RING);
+  let at = 0;
+  let firstScene = -1;
+  let frames = 0;
+  const api = {
+    ready: false,
+    ctx, game, o, x, s,
+    victim: () => e,
+    /** His brain on (and the player let stand), for a still of the prompt before any scene. */
+    wake(): void {
+      awake = true;
+      showHud(true);
+    },
+    /** Starts the scene, exactly as a tap of F does. */
+    play(k: ExecId = kind, st?: State): boolean {
+      if (st && st !== state) putInState(st);
+      holding = false;
+      e.scriptedNpc = false;
+      e.dummy = false;
+      if (side && state !== 'downed') {
+        // The spot check and the reach ask for the player's own view: a seat keeps the camera, not the player.
+        p.yaw = 0;
+        p.pitch = state === 'floor' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
+        const cp = Math.cos(p.pitch);
+        (p.forward as THREE.Vector3).set(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp);
+      }
+      if (side && state === 'downed') {
+        const headBone = e.char.bones[HB.head];
+        if (headBone) {
+          headBone.updateWorldMatrix(true, false);
+          const hp = new THREE.Vector3().setFromMatrixPosition(headBone.matrixWorld);
+          const mid = new THREE.Vector3(hp.x + 0.28, 0.65, hp.z + 0.22);
+          const pos = new THREE.Vector3(hp.x - 1.55, 1.15, hp.z + 1.85);
+          const look = mid.clone().sub(pos);
+          ctx.camera.setSeat({ position: pos, yaw: Math.atan2(-look.x, -look.z), pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)), roll: 0, shake: 0 });
+        }
+      }
+      return x.startOn(s, k);
+    },
+    metrics() {
+      const m = x.readMetrics();
+      // The scene's frames, and the 60 frames (about a second) just before its first.
+      let sum = 0, n = 0, worst = 0, idleSum = 0, idleN = 0;
+      const from = Math.max(0, at - RING);
+      for (let i = from; i < at; i++) {
+        const k = i % RING;
+        if (inScene[k]) {
+          sum += ms[k]!;
+          n++;
+          worst = Math.max(worst, ms[k]!);
+        } else if (firstScene >= 0 && i < firstScene && i >= firstScene - 60) {
+          idleSum += ms[k]!;
+          idleN++;
+        }
+      }
+      return {
+        ...m,
+        frameMs: n ? +(sum / n).toFixed(3) : NaN,
+        idleMs: idleN ? +(idleSum / idleN).toFixed(3) : NaN,
+        worstMs: n ? +worst.toFixed(2) : NaN,
+        state, type, kind,
+      };
+    },
+  };
+  (window as unknown as { __exec: typeof api }).__exec = api;
+  (window as unknown as { __op2: unknown }).__op2 = { ctx, game, stats: () => game.stats() };
+
+  const tick = (): void => {
+    frames++;
+    hold();
+    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground.
+    if (warm && !warmed && frames > HOLD_FRAMES) {
+      warmed = true;
+      o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });
+    }
+    const downedOk = state !== 'downed' || downedReadyFrames >= 25;
+    if (holding && frames > SETTLE_FRAMES && downedOk && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    const k = at % RING;
+    // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
+    ms[k] = (game as unknown as { cpuMs: number }).cpuMs;
+    inScene[k] = x.active ? 1 : 0;
+    if (x.active && firstScene < 0) firstScene = at;
+    at++;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}

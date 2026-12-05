@@ -652,6 +652,64 @@ Complete Spine v2 rebuild of the Harrow battle rifle. Replaces the earlier 9.6k 
 - **Animations (`clip`):** Zero gun roll (`gunR.z === 0`) and zero yaw (`gunR.y === 0`) throughout draw, firing, and both reloads. Empty reload (1.35 s) runs the full MP5/G3 sequence: pinch & pull forward charging handle back, flick up into the HK lock notch (`chargePivot`), swap magazine, raise open left palm above the handle (`chargeSlapReady`), and HK slap straight down (`chargeSlapHit`) to slam the bolt home. Tactical reload (1.053 s) runs a clean brisk mag swap. Unsuppressed `harrowShort` adds a punchy straight-back/pitch concussive jolt without roll (none with the can or the SD barrel).
 - **Proof captures:** `tools/out/harrow2/` (30 dpr-2 1440×900 FP/ADS/studio/inspect stills + 4 motion sheets: `sheet-reload-empty.png`, `sheet-reload-tac.png`, `sheet-fire-base.png`, `sheet-fire-short.png`, plus `coop-fx/`).
 
+## The Furrow (`models/furrow.ts`, 2026-12-04)
+
+A long infantry bolt rifle of the world-war era, our own design, key 4. Frame as the Awl's: origin at the top of the wrist where
+the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish line: `docs/proposals/furrow-rifle.md` (sections 6,
+9, 10).
+
+- **Form.** One-piece walnut stock lofted from cross-section rings (`stockRing`: oval at the wrist and butt, flat shoulders under
+  the action, a shallow finger groove each side from z −0.33 to −0.18), a walnut upper handguard arched over the barrel
+  (z −0.26 to −0.56), two blued bands (lower with its sling swivel at −0.42), a blued nose cap (−0.645 to −0.66) with a T-section
+  lug under it, a steel butt plate with a bright worn rim and a heel tang. Receiver: a turned front ring, open top between a
+  scalloped left wall and a lower right wall, the bolt riding through it, a rear bridge with a slotted clip guide (ears top at
+  y 0.0596, under the sight line), floor plate, trigger guard with its bow cut out. Lathe barrel stepped from Ø 28 to Ø 17 mm.
+  Battle-zero tangent irons: a folded horizontal leaf resting flat along its curved ramp at z −0.258..−0.231 with a central
+  slider slot, plain range ticks (no numerals), front hinge pin, and knurled range slider near the hinge; across its rear end
+  (z −0.235) sits a compact 22 mm notch head of two convex ears whose flat tops sit on the sight line (`SIGHT_H` 25 mm over the
+  bore) round a 4.0 mm U-notch (a concave notch outline's cap fills the notch, as the Mattock found). Compact front post 2.6 mm
+  at the tip (`POST_H` 26 mm) on a low sculpted ramp under a round hood at z −0.755; the cut-down's low brazed block and bright
+  bead stand to the same line. Bright bolt, handle turned well down,
+  Ø 22 mm knob at `BORE` − 29 mm; the cocking piece is dark steel so it does not flare under the eye when aimed.
+- **Finishes.** Walnut `0x85522f` (rough 0.6, `Kind.wood` grain along the stock), darker walnut in the grooves, blued steel,
+  bright brushed steel, dark steel for screws and swivels; brass only on cartridges and the scope drum; pale raw wood and bare
+  steel on the cut-down's sawn ends; cloth tape on its stub grip. No glow: the scope reticle uses a black `stadia` material.
+- **Parts.** `foreStd`, `buttStd`, `barrelStd`, `barrelTip`, `bolt` (lifts 1.05 rad, runs 108 mm), `trigger`, `strip` with
+  `rounds` inside it, `round`; mods `bayonet` (`furrowBayonet`, blade −0.775 to −1.175), `longBarrel` (`furrowLong`, hides
+  `barrelTip`, moves the bayonet −0.16), `sawn` (`furrowSawn`, hides the standard fore-end, butt and barrels), `scope` with
+  `scopeFront` (`furrowScope`, 24 mm left of the bore and 52 above, so the strip still loads; built on `acog()`'s pattern).
+  Lengths from the visible bounds: 1,110 mm plain, 1,270 long, 471 cut-down, 1,505 with the bayonet, blade 400.
+- **Aim.** `sight` the post tip `[0, BORE + POST_H, −0.755]`, `rear` the notch `[0, BORE + SIGHT_H, −0.235]`; every barrel's
+  `relief` is `EYE_Z` (0.22, cheek weld on the comb) minus its post's z: 0.975 plain, 1.135 long, 0.565 cut-down. The scope
+  has its own `sight` and `relief`. Keeping the folded tangent leaf at 25 mm over the bore (`POST_H` 26 mm) clears the clip
+  guide ears and action cleanly with the bolt handle turned down and cocking piece darkened, while `EYE_Z` 0.22 keeps the 4.0 mm
+  U-notch and hooded post large and crisp in ADS without turning the rear sight into a vertical ladder.
+- **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.32
+  (`HANDS.support`; the first build's own support pose stood the thumb straight up; forward of the rear sight so its fingers
+  stay under the notch when aimed). Cut-down: `gripLSawn` at z −0.26, `gripRSawn` on the taped stub. `boltHold` on the knob
+  (rides `bolt`, the Awl's frame). `stripHold` and `roundHold` hold the strip and a round from their left side, palm toward them
+  and fingers up and forward (`model.grasp`), so the forearm comes in from below and the brass faces the eye; `stripPush` rides
+  `rounds` down.
+- **Clip.** Position and pitch only: `gunR.y` and `gunR.z` stay 0 in every clip (tested). Bolt cycle on `boltPose` (lift
+  0.085–0.20, pull to 0.34, push 0.47–0.62, lock 0.66–0.76 s). Strip reload: bolt open by 0.14 and the hand back by 0.18; left
+  hand to the pouch 0.20–0.245 and on the strip by 0.27, carried in to seat at 0.39; rounds down 50 mm 0.44–0.60; bolt shut at
+  0.79, the empty strip knocked up and right and hidden by 0.90. Both reloads carry the rifle 10 cm toward the middle, 4.5 cm
+  down, 5 cm nearer and 0.22 rad muzzle-down (`LOAD_*`), so the eye looks down into the open action. Single rounds read
+  `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in the fingers and is carried nose-up so its
+  length shows. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab peaking at `BAYONET.stab`'s 0.06 s and
+  lunge in 0.08 s, held, wrenched back (never behind rest) and home. The plan's 22 and 30 cm of travel brought the stock's end
+  into the middle of the view, so the travel is `STAB_REACH` 12 cm and `LUNGE_REACH` 16 cm (wrench 7) and the rest is
+  `THRUST_LIFT` 0.14 rad of muzzle lift on a line 3.5–4 cm right and 2–2.5 cm lower: the blade stands up into the view and the
+  stock stays at the lower right. Downward stab pitched 0.5 rad and driven 20 cm.
+- **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
+  hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
+  copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.
+- **Cost.** 30,550 triangles built, 18 draws; drawn as issued 14,206 plain, 17,562 with the bayonet, 11,852 cut-down, 19,370
+  scoped, 23,518 long + scope + bayonet.
+- **Pictures.** `tools/scripts/furrow-vm.mjs` (stills S1–S23 and the contact sheet `sheet-model.png`, aimed offsets in its
+  result) on `/?sandbox=viewmodels&manual=1&engine=1&weapon=furrow`; `tools/scripts/furrow-sheets.mjs` (`FS_DO=m1..m6`,
+  `FS_MODS`) for `tools/sheet.mjs`. M1 calls `rig.cycle()` before `rig.fire()`, as `Weapons.ts` does for a bolt gun; M6 equips
+  another gun first and wants a short window (`--frames 40`), the draw being 0.30 s.
 ## Auger viewmodel (`models/auger.ts`, 2026-12-04)
 
 The AUGER is a real gun copied from photographs, the 20 mm Solothurn S-18/1000 anti-tank rifle, under another name (owner:
@@ -751,3 +809,71 @@ reticle, and that is unlit black. Plan and finish line: `docs/proposals/auger.md
   `AUGER_MODS` fits mods), `auger-recoil.mjs` and `auger-reload.mjs` (triggers for `tools/sheet.mjs`; `AUGER_RELOAD=empty|mag|geared`).
   The turntable stills are read off the canvas after compiling the scene's shaders: on the sandbox's own studio page a
   plain screenshot now and then shows a frame with whole parts missing.
+
+## The Sprig (`models/sprig.ts`, 2026-12-04)
+
+The plain service pistol on key 6: a faithful copy of the Glock 17 (third generation frame) by the owner's order, under another
+name. Shape only: no logo, no maker's name, no markings, **no glow lines** (the one gun in the arsenal without them: the only
+light on it is the sights' white paint, the reflex sight's dot, the laser and the lamp). Plan and finish line:
+`docs/proposals/sprig.md`, section 6.
+
+- **Traced, not designed.** Every outline is authored in real millimetres read off a side photograph (`mm(back, down)`: back from
+  the slide's rear face, down from its top) and built at `K` = 0.00118 m a millimetre, 1.18 of life size like the Rivet. Built:
+  0.245 muzzle to grip heel (real 202 mm, so 0.238), slide 0.220 (186 mm), 0.163 sights to floor plate (139 mm), slide 0.030
+  wide, 0.037 across the grip, barrel 0.133, sight radius 0.197, front strap raked 21.8 degrees (`RAKE` 0.4). `sprig.test.ts`
+  holds each within 3%.
+- **Slide.** A core section (`core()`) in three lengths: the nose (open at the port's end, a plate just inside it is the port's
+  front wall), the port (two open walls, no floor: the magazine's top round shows through it when the slide is back), and the rear
+  (open at the breech, the breech face is its own plate). Open ends with a plate behind them keep the top one seamless plane. The
+  flanks are plates standing `T` (1 mm) proud of the core, their top edge bevelled into the slide's chamfer; the right plate is cut
+  for the port; the **seven rear grooves are real**, the ribs between them are six short plates and the groove floor is the core.
+- **Barrel** (part `barrel`, pivot under its front): the tube, the chamber block and the steel hood that fills the port. The
+  compensator and the suppressor are its children (`comp`, `can`), and so are the three muzzle sockets, so they stay still while
+  the slide runs and tip with the barrel.
+- **Frame.** The dust cover is a channel open at the top (`dustSection`) with the rail's groove down each flank and one cross slot
+  (a shallower middle length); the recoil spring on its guide rod lies in it and shows from above when the slide is back. Behind it
+  one `side` prism of the whole outline (`frameOutline`: beavertail, back strap, heel, toe, three finger grooves) at the frame's
+  width, and a second, thicker one from the thumb rests down, which is the grip. Stipple panels, ribs across both straps, a lanyard
+  hole through both. The trigger guard is its own narrower prism with a real opening.
+- **Parts that move:** `slide`, `barrel`, `trigger` with `triggerBlade` in it (the safety blade stands proud and presses flush),
+  `slideStop`, `magRelease`, `takedown`, `mag` (`magStd` and `magExt` are the two floor plates and the extension; `magRound` the
+  round at its lips), `feedRound` (the round seen through the open port), `coverPlate` and `sear` on the slide's rear face.
+- **Mods:** `sprigMag` (`magExt`, hides `magStd`; ~115 mm satin-polymer stick tube along the grip rake with twin-column witness holes and a compact floorplate square to the tube, ~0.126 m lower than the 17-round floor), `sprigCan`, `sprigComp`
+  (`flip` 0.65), `sprigDot` (`openReflex` on the slide ahead of the rear sight, part `dot`), `sprigLam` (under the rail, clamped in
+  its grooves), `sprigLight` (the shared lamp on the dust cover's left), `sprigMagwell`, `sprigSear` (a bare steel block 12 mm proud
+  of the rear face with a selector pin and a slotted knob, **in place of** `coverPlate`), the shield (`buildRiotShield`, listed
+  first), and a thin coloured band round the floor plate for each of `sprigAp`, `sprigHp`, `sprigPlusP`.
+- **Budget:** 28,784 triangles with every part built (cap 30,000); as issued 11,412 (cap 16,000) in 14 draws (one glow layer,
+  `sights`).
+- **Hands:** `gripR` at `[0.0191, -0.064, 0.064]`, its side axis down the rake (`[0, -0.927, 0.375]`); `gripL`
+  (`pistolSupport`) at `[-0.0295, -0.058, 0.058]`, a centimetre higher than the Rivet's so the support thumb lies along the frame
+  over the trigger guard and under the slide stop; `magHold` (standard floor cup) and `magHoldExt` (lower-shaft stick grasp) on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
+  slide's tail: first finger on the left grooves, thumb on the right, nothing over the top).
+- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). As issued, never rolls and only yaws for the empty-reload rack staging and full-auto spasm.
+  - *Auto Sear gangsta hold* (`sprigSear` without `sprigShield`): held one-handed (`a.left.base = null`) canted 45 degrees inward (`GANGSTA_ROLL = Math.PI / 4`, mirrored `-Math.PI / 4` on the akimbo left twin so both tilt inward symmetrically), lifted slightly in hipfire and sight-compensated in ADS so both the iron front dot and `sprigDot` stay centered on the eye line. Smoothly un-cants to level during reloads while the left hand rises from and returns to `pouchL`.
+  - *Shot:* the slide is a function of `sinceFire`: full travel (0.052) by 10 ms, held to 14, home at 40. The barrel comes back
+    4 mm and tips 2 degrees as the slide leaves it; the trigger and its blade press and reset; the muzzle flips 0.06 rad by 18 ms
+    and is level by 0.14 s. Recoil spring `{ back 0.022, lift 0.008, pitch 0.11, yaw 0.012, roll 0, omega 40, zeta 0.55 }`.
+  - *Empty:* the slide stops on the lock (0.047), the slide stop up 1.8 mm, the port open with no round under it; through a draw too.
+  - *Full auto* (`Anim.frenzy` over 0, the Auto Sear's level): the return runs to 48 ms and stops 15% short until 60 ms after the
+    last round, each round's stroke 90 to 100% by a hash of `a.shots`, so the slide is a blur that never sits still. Each round
+    throws the gun somewhere new by the same hash (sideways up to 6 mm, up or down 5, back 4 to 10, pitch up to 0.07 more, yaw up
+    to 0.035 either way, all scaled by the level), the whole gun rides 2 cm up over a burst, the wrists lag the gun by a frame
+    (`HandCtl.nudge`), the support hand slips up to 4 mm and re-grips, the fingers clamp. Aimed, halved. The akimbo twin
+    (`a.right.base === null`) draws other numbers, so the two guns never move together. No `Math.random`: a clip repeats.
+  - *Reload from empty* (1.15 s), timed to the owner's recordings: release pressed 0.03, the magazine falls clear 0.07 to 0.22, the
+    left hand brings a full one up 0.22 to 0.40, it seats at 0.50; the hand sweeps behind the heel and pinches the slide's rear
+    grooves slingshot-style at 0.69 (`PINCH`), pulls the slide the last 5 mm from 0.74 to its stop at 0.764 and lets go
+    (`slideRackLet`, fingers flung open into `SPRUNG`); the slide runs 55 mm from 0.776 and **slams home at 0.80** in plain view,
+    the gun nods forward and rings twice to settle, hands home by 1.0. **The slide stop is never thumbed** (owner).
+  - *Staging* (`present`): for the magazine the gun comes up and in with the muzzle high, so the well shows; for the rack (`RACK`)
+    it stays up in front of the chest, closer, pitch +0.16 and yaw +0.62 (muzzle left, three-quarter profile, zero roll) so the
+    slide's full run reads clearly above the pinching hand at its tail.
+  - *Reload with a round in* (0.9 s): the magazine swap alone (release 0.035, in at 0.50, seated 0.63); the slide never moves.
+  - *Extended 33-round stick reload* (`sprigMag`): both reloads lift and turn the pistol slightly 3/4 left (`present`) while the left hand grips around the long stick shaft (`magHoldExt`, `EXT_MAG_GRIP`), guiding it in from further out (`0.072 m` slide-in stroke) and driving it straight up into the well.
+  - *Draw* (0.14 s): up from low on the right, held in close, punched out straight; a small settle.
+- **Checks:** `tools/scripts/sprig-shots.mjs` (the twelve fixed views on one sheet; `SPRIG_SHEET=mods` the mod views;
+  `SPRIG_SHEET=model` the model alone) and `tools/scripts/sprig-motion.mjs` (`SPRIG_SET=slide` the cycle in 4 ms steps; `rack` the empty reload's second half at 16 fixed fractions; `burst`,
+  `akimbo`, `shot`, `lock`, `reload`, `swap`, `draw` as triggers for `tools/sheet.mjs`). Both use the game's renderer
+  (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
+  undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.

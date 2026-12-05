@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import type { AiWorld } from '../aiWorld';
 import { shout } from '../attacks';
 import { FACTION, NAME_LIST, callName, speakerTag } from './chatter/names';
-import { ChatterMemory, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, rowsFor, type ChatterFacts, type Priority } from './chatter/rules';
+import { ChatterMemory, EXEC_VICTIM, EXEC_WITNESS, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, rowsFor, type ChatterFacts, type Priority } from './chatter/rules';
 import { RULES } from './chatter/lines';
 import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
@@ -46,6 +46,8 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
   // Stage 5: the stealth ladder's search running out, a body found, the Office.
   allClear: 20, bodyFound: 3, heardThat: 6,
+  // Executions (stage D): at most one witness reaction every 20 s.
+  [EXEC_WITNESS]: 20,
 };
 const DEFAULT_KIND_GAP = 2.5;
 /**
@@ -319,6 +321,7 @@ export function snapDead(dead: Soldier | DeadSnap, speaker?: Soldier | null): De
 }
 
 interface Talk {
+  kind: CommsKind;
   s: Soldier | null;
   from: number;
   until: number;
@@ -520,8 +523,15 @@ export class Comms {
 
   private cut(key: OutpostSquad | null, talk: Talk): void {
     this.talks.delete(key);
+    if (!talk.s) return;
     const at = Math.floor((this.w.now - talk.from) / SPEAK_RATE);
-    if (at >= talk.text.length || !talk.s) return;
+    if (at >= talk.text.length) {
+      // An execution victim's cut-off clip (e.g. "Oh fu—") can still be playing after its short text's typing time; emit comms:cut while within airtime so voices stop on the kill frame.
+      if (talk.kind === EXEC_VICTIM && this.w.now < talk.until) {
+        this.w.ctx.events.emit('comms:cut', { enemy: talk.s.e, at: talk.text.length, radio: talk.radio });
+      }
+      return;
+    }
     this.w.ctx.events.emit('comms:cut', { enemy: talk.s.e, at, radio: talk.radio });
   }
 
@@ -720,7 +730,7 @@ export class Comms {
     line.why = `${rule.id}  ${why.score} pts, ${why.rivals} tied  ${facts.tier}${facts.role ? ` ${facts.role}` : ''}${flags}  ${rule.priority}`;
     const until = now + airtime(line.text);
     if (rule.radio) this.noteRadio(until);
-    this.talks.set(key, { s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
+    this.talks.set(key, { kind, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
     setReactedInSay(true);
     try {
       w.ctx.events.emit('comms:line', line);
@@ -994,7 +1004,7 @@ export class Comms {
     if (radio) this.noteRadio(until);
     if (s) {
       line.position.copy(s.e.center);
-      this.talks.set(s.squad, { s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
+      this.talks.set(s.squad, { kind: 'order', s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
     } else line.position.copy(w.player.position);
     w.ctx.events.emit('comms:line', line);
   }
