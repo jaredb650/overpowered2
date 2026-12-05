@@ -90,6 +90,9 @@ export const PROOFS = [
   P('overtime-late', 'team', 'coop-overtime', { mode: 'outpost', env: { COOP_OT_CASE: 'late' }, sim: null, t: 500 }),
   P('overtime-troops', 'world-b', 'coop-overtime-troops', { mode: 'outpost', sim: null, t: 400 }),
   P('overtime-strikes', 'world-b', 'coop-overtime-strikes', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-bosses', 'world-b', 'coop-overtime-bosses', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-machines', 'world-b', 'coop-overtime-machines', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
 
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),

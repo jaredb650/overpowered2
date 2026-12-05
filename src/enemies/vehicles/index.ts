@@ -731,6 +731,20 @@ export class VehicleSystem implements VehicleTargets {
     return gunner;
   }
 
+  /** Public gunship rig accessor for co-op guest chopper replication (pooled up to 3 simultaneous gunships). */
+  rig(): GunshipRig {
+    return this.acquireGunshipRig();
+  }
+
+  /** Returns a guest-replicated gunship rig back to the pool. */
+  releaseRig(rig: GunshipRig): void {
+    rig.frame.hide();
+    rig.gun.hide();
+    if (!this.freeGunships.includes(rig)) {
+      this.freeGunships.push(rig);
+    }
+  }
+
   private acquireGunshipRig(): GunshipRig {
     const pooled = this.freeGunships.pop();
     if (pooled) return pooled;

@@ -681,6 +681,47 @@ export interface TankDropSnapshot {
   };
 }
 
+/** Compact wire record for Stage 7N Tank Drop co-op replication. */
+export interface TankDropWireRecord {
+  readonly id: number;
+  readonly padId: string;
+  readonly label: string;
+  readonly padPos: readonly [number, number, number];
+  readonly padYaw: number;
+  readonly approachYaw: number;
+  readonly approachAlt: number;
+  readonly seed: number;
+  readonly phase: TankDropPhase;
+  readonly elapsed: number;
+  readonly descentElapsed: number;
+  readonly landedElapsed: number;
+  readonly palletY: number;
+  readonly fallVelocity: number;
+  /** 2 bits per canopy: 0=open, 1=shot, 2=collapsed, 3=cut. */
+  readonly canopyMask: number;
+  readonly canopiesShot: number;
+  readonly outcome: DropOutcome | null;
+}
+
+const CANOPY_STATE_TO_BITS: Record<CanopyState, number> = { open: 0, shot: 1, collapsed: 2, cut: 3 };
+const BITS_TO_CANOPY_STATE: readonly CanopyState[] = ['open', 'shot', 'collapsed', 'cut'];
+
+export function packCanopyMask(states: readonly CanopyState[]): number {
+  let mask = 0;
+  for (let i = 0; i < Math.min(3, states.length); i++) {
+    mask |= (CANOPY_STATE_TO_BITS[states[i]!] & 3) << (i * 2);
+  }
+  return mask;
+}
+
+export function unpackCanopyMask(mask: number): [CanopyState, CanopyState, CanopyState] {
+  return [
+    BITS_TO_CANOPY_STATE[mask & 3] ?? 'open',
+    BITS_TO_CANOPY_STATE[(mask >> 2) & 3] ?? 'open',
+    BITS_TO_CANOPY_STATE[(mask >> 4) & 3] ?? 'open',
+  ];
+}
+
 interface ScheduledDrop {
   delay: number;
   pad: TankPad;
@@ -699,6 +740,7 @@ interface ActiveDrop {
   readonly planeY: number;
   readonly dropStartY: number;
   readonly rng: () => number;
+  readonly remote?: boolean;
 
   phase: TankDropPhase;
   elapsed: number;
@@ -711,6 +753,10 @@ interface ActiveDrop {
   groundMarkVisible: boolean;
   downedEmitted: boolean;
   swayPhase: number;
+  targetPalletY?: number;
+  remoteTouchdownDone?: boolean;
+  remoteCutDone?: boolean;
+  remoteOnCanopyHit?: (dropId: number, canopyIndex: number, amount: number, point: THREE.Vector3) => void;
 
   palletPos: THREE.Vector3;
   planePos: THREE.Vector3;
@@ -738,6 +784,9 @@ const _up = new THREE.Vector3(0, 1, 0);
 // -------------------------------------------------------------------------------------------------
 
 export class TankDropSystem implements ExtraTarget {
+  /** Stage 7N co-op host callback fired on drop creation, phase changes, canopy sever, and touchdown. */
+  onDropSync: ((rec: TankDropWireRecord, reason: 'start' | 'phase' | 'canopy' | 'land') => void) | null = null;
+
   private readonly drops: ActiveDrop[] = [];
   private readonly scheduled: ScheduledDrop[] = [];
   private readonly pendingRadio: PendingRadio[] = [];
@@ -879,6 +928,45 @@ export class TankDropSystem implements ExtraTarget {
     return this.getSnapshots().find(s => s.id === drop.id) ?? null;
   }
 
+  /** Converts an ActiveDrop into a compact Stage 7N wire record. */
+  private wireRecordOf(d: ActiveDrop): TankDropWireRecord {
+    return {
+      id: d.id,
+      padId: d.pad.id,
+      label: d.pad.label,
+      padPos: [d.pad.x, d.pad.y, d.pad.z],
+      padYaw: d.pad.yaw,
+      approachYaw: d.approach.yaw,
+      approachAlt: d.approach.altitude,
+      seed: d.seed,
+      phase: d.phase,
+      elapsed: d.elapsed,
+      descentElapsed: d.descentElapsed,
+      landedElapsed: d.landedElapsed,
+      palletY: d.palletPos.y,
+      fallVelocity: d.fallVelocity,
+      canopyMask: packCanopyMask(d.canopies.map(c => c.state)),
+      canopiesShot: d.canopiesShot,
+      outcome: d.outcome,
+    };
+  }
+
+  /** Stage 7N host: returns compact wire records for all active non-remote drops (for 10 Hz sync & catch-up). */
+  getNetDropRecords(): TankDropWireRecord[] {
+    const out: TankDropWireRecord[] = [];
+    for (const d of this.drops) {
+      if (!d.remote) out.push(this.wireRecordOf(d));
+    }
+    return out;
+  }
+
+  /** Stage 7N host: applies authoritative canopy damage from a guest hit claim (`otcanopyhit`). */
+  applyRemoteCanopyHit(dropId: number, canopyIndex: number, amount: number, point?: THREE.Vector3): boolean {
+    const drop = this.drops.find(d => d.id === dropId && !d.remote);
+    if (!drop || drop.phase !== 'falling') return false;
+    return this.damageCanopy(canopyIndex, amount, dropId, point);
+  }
+
   /** Directly damages canopy `canopyIndex` (0..2) on drop `dropId` (or latest active drop). Returns true if hit. */
   damageCanopy(canopyIndex: number, amount: number, dropId?: number, point?: THREE.Vector3): boolean {
     const drop = dropId !== undefined ? this.drops.find(d => d.id === dropId) : this.drops[this.drops.length - 1];
@@ -897,6 +985,244 @@ export class TankDropSystem implements ExtraTarget {
     return true;
   }
 
+  /**
+   * Stage 7N guest: creates or updates a visual + canopy-shootable mirror of a host tank drop.
+   * NEVER spawns a duplicate local GroundVehicle or applies local touchdown blast damage!
+   */
+  receiveRemoteDrop(
+    rec: TankDropWireRecord,
+    onCanopyHit: (dropId: number, canopyIndex: number, amount: number, point: THREE.Vector3) => void,
+  ): void {
+    this.ensureExtraRegistered();
+    let drop = this.drops.find(d => d.id === rec.id && d.remote);
+    if (!drop) {
+      const pad: TankPad = {
+        id: rec.padId,
+        label: rec.label,
+        x: rec.padPos[0],
+        y: rec.padPos[1],
+        z: rec.padPos[2],
+        yaw: rec.padYaw,
+        level: 'ground',
+      };
+      const approach: ApproachMark = { id: 'net', yaw: rec.approachYaw, altitude: rec.approachAlt };
+      drop = this.createDropInstance(rec.id, pad, approach, rec.seed, true);
+      drop.remoteOnCanopyHit = onCanopyHit;
+      this.drops.push(drop);
+      this.emitTankDrop(drop);
+    }
+
+    drop.remoteOnCanopyHit = onCanopyHit;
+    drop.elapsed = rec.elapsed;
+    drop.descentElapsed = rec.descentElapsed;
+    drop.landedElapsed = rec.landedElapsed;
+    drop.fallVelocity = rec.fallVelocity;
+    drop.canopiesShot = rec.canopiesShot;
+    drop.outcome = rec.outcome;
+    drop.targetPalletY = rec.palletY;
+
+    // Position cargo plane cleanly for current elapsed (handles mid-drop catch-up too).
+    const totalPlaneTime = TANK_DROP.planeHeardBefore + CARGO_EXIT_SECONDS;
+    drop.planeActive = drop.elapsed < totalPlaneTime;
+    if (drop.planeActive) {
+      const travelX = -Math.sin(drop.approach.yaw);
+      const travelZ = -Math.cos(drop.approach.yaw);
+      const distPastPad = (drop.elapsed - TANK_DROP.planeHeardBefore) * CARGO_SPEED;
+      drop.planePos.set(drop.pad.x + travelX * distPastPad, drop.planeY, drop.pad.z + travelZ * distPastPad);
+      drop.plane?.fly(drop.planePos, _dir.set(travelX, 0, travelZ), 0);
+    } else {
+      drop.plane?.hide();
+      drop.planeSound?.stop(0.2);
+    }
+
+    // Reconcile pallet height within <= 0.35 m immediately.
+    if (rec.phase === 'falling' || rec.phase === 'palletOut') {
+      if (Math.abs(drop.palletPos.y - rec.palletY) > 0.35 || drop.phase === 'planeInbound') {
+        drop.palletPos.y = rec.palletY;
+      }
+    } else if (rec.phase === 'landed' || rec.phase === 'cutFree' || rec.phase === 'fighting' || rec.phase === 'wrecked') {
+      drop.palletPos.y = drop.pad.y;
+    }
+
+    // Apply canopy mask transitions (open -> shot FX, collider attach/remove).
+    this.syncRemoteCanopies(drop, rec.canopyMask, rec.phase === 'falling' || rec.phase === 'palletOut');
+
+    const prevPhase = drop.phase;
+    drop.phase = rec.phase;
+
+    if (rec.phase === 'palletOut' || rec.phase === 'falling') {
+      drop.groundMarkVisible = true;
+      if (drop.palletRig) {
+        drop.palletRig.root.position.copy(drop.palletPos);
+        drop.palletRig.root.visible = true;
+      }
+      if (drop.groundMark) drop.groundMark.root.visible = true;
+      if (prevPhase === 'planeInbound') {
+        this.ctx.audio?.play?.('veh_hit_light', { position: drop.palletPos, volume: 0.55, pitch: 0.65 });
+      }
+    } else if ((rec.phase === 'landed' || rec.phase === 'wrecked' || rec.phase === 'cutFree' || rec.phase === 'fighting') && !drop.remoteTouchdownDone) {
+      this.remoteTouchdown(drop, rec);
+    }
+
+    if ((rec.phase === 'cutFree' || rec.phase === 'fighting') && !drop.remoteCutDone) {
+      drop.remoteCutDone = true;
+      if (drop.palletRig) drop.palletRig.straps.visible = false;
+      this.ctx.audio?.play?.('track_snap', { position: drop.palletPos, volume: 0.65, pitch: 1.5 });
+    }
+
+    if (prevPhase !== rec.phase) {
+      this.emitTankDrop(drop);
+    }
+  }
+
+  /** Stage 7N guest: lightweight 10 Hz descent update keeping guest pallet <= 1 m from host. */
+  updateRemoteDropPos(
+    id: number,
+    palletY: number,
+    fallVelocity: number,
+    descentElapsed: number,
+    canopyMask: number,
+    canopiesShot: number,
+  ): void {
+    const drop = this.drops.find(d => d.id === id && d.remote);
+    if (!drop || drop.phase !== 'falling') return;
+    drop.targetPalletY = palletY;
+    drop.fallVelocity = fallVelocity;
+    drop.descentElapsed = descentElapsed;
+    drop.canopiesShot = canopiesShot;
+    if (Math.abs(drop.palletPos.y - palletY) > 0.35) {
+      drop.palletPos.y = palletY;
+    }
+    this.syncRemoteCanopies(drop, canopyMask, true);
+  }
+
+  /** Stage 7N guest: advances cosmetic visuals & canopy hitboxes for all remote drops every frame. */
+  tickRemote(dt: number): void {
+    if (dt <= 0) return;
+    for (const drop of this.drops) {
+      if (!drop.remote) continue;
+      drop.elapsed += dt;
+
+      if (drop.planeActive) {
+        const totalPlaneTime = TANK_DROP.planeHeardBefore + CARGO_EXIT_SECONDS;
+        const travelX = -Math.sin(drop.approach.yaw);
+        const travelZ = -Math.cos(drop.approach.yaw);
+        const distPastPad = (drop.elapsed - TANK_DROP.planeHeardBefore) * CARGO_SPEED;
+        drop.planePos.set(drop.pad.x + travelX * distPastPad, drop.planeY, drop.pad.z + travelZ * distPastPad);
+        if (drop.plane) {
+          drop.plane.fly(drop.planePos, _dir.set(travelX, 0, travelZ), 0);
+          drop.plane.update(dt);
+        }
+        drop.planeSound?.update(drop.planePos, 1, dt);
+        if (drop.elapsed >= totalPlaneTime) {
+          drop.planeActive = false;
+          drop.plane?.hide();
+          drop.planeSound?.stop(0.6);
+        }
+      }
+
+      if (drop.phase === 'falling') {
+        drop.descentElapsed += dt;
+        const nextY = Math.max(drop.pad.y, drop.palletPos.y - drop.fallVelocity * dt);
+        if (drop.targetPalletY !== undefined) {
+          // Smoothly track host pallet height so guest stays tightly within << 1 m throughout descent.
+          const err = drop.targetPalletY - nextY;
+          drop.palletPos.y = Math.abs(err) > 0.45 ? drop.targetPalletY : nextY + err * Math.min(1, dt * 10);
+        } else {
+          drop.palletPos.y = nextY;
+        }
+        this.animateDescentVisuals(drop, dt);
+      } else if (drop.phase === 'landed') {
+        drop.landedElapsed += dt;
+        if (drop.drape) {
+          const settle = clamp(drop.landedElapsed / 0.5, 0, 1);
+          drop.drape.root.scale.set(1, 1.35 - 0.35 * settle, 1);
+        }
+      } else if (drop.phase === 'cutFree' || drop.phase === 'fighting') {
+        this.updatePostCut(drop, dt);
+      }
+    }
+  }
+
+  /** Stage 7N guest: removes all remote drop visuals and canopy colliders on disconnect/reset. */
+  clearRemoteDrops(): void {
+    for (let i = this.drops.length - 1; i >= 0; i--) {
+      const d = this.drops[i]!;
+      if (!d.remote) continue;
+      this.disposeDropVisuals(d);
+      this.drops.splice(i, 1);
+    }
+  }
+
+  private syncRemoteCanopies(drop: ActiveDrop, mask: number, attachOpenColliders: boolean): void {
+    const states = unpackCanopyMask(mask);
+    for (let i = 0; i < drop.canopies.length; i++) {
+      const c = drop.canopies[i]!;
+      const next = states[i] ?? 'open';
+      const prev = c.state;
+      if (next === 'open' && attachOpenColliders && !c.collider) {
+        this.attachCanopyCollider(drop, i);
+      } else if (next !== 'open' && c.collider) {
+        this.removeCanopyCollider(c);
+      }
+      if (prev === 'open' && next === 'shot') {
+        c.state = 'shot';
+        c.hp = 0;
+        c.tearClock = 0;
+        const hitPt = this.canopyWorldCenter(drop, i, _p);
+        this.ctx.fx?.chips?.(hitPt, 0x706c50, 36);
+        this.ctx.fx?.smoke?.(hitPt, '#b8b298', 3.4, 1.4);
+        this.ctx.audio?.play?.('track_snap', { position: hitPt, volume: 0.85, pitch: 1.35 });
+        const label = drop.canopiesShot >= TANK_DROP.canopies
+          ? 'ALL CANOPIES GONE'
+          : `CANOPY SHOT (${drop.canopiesShot}/${TANK_DROP.canopies})`;
+        this.ctx.hud?.floatText?.(hitPt, label, FEED_REFUSED);
+        this.ctx.events.emit('overtime:canopy', { owner: 'pallet', id: drop.id, canopy: i, state: 'shot' });
+      } else {
+        c.state = next;
+        if (next === 'shot') c.hp = 0;
+      }
+    }
+  }
+
+  private remoteTouchdown(drop: ActiveDrop, rec: TankDropWireRecord): void {
+    drop.remoteTouchdownDone = true;
+    drop.palletPos.set(drop.pad.x, drop.pad.y, drop.pad.z);
+    drop.groundMarkVisible = false;
+    for (const c of drop.canopies) this.removeCanopyCollider(c);
+    if (drop.groundMark) drop.groundMark.root.visible = false;
+    if (drop.palletRig) {
+      drop.palletRig.root.position.copy(drop.palletPos);
+      drop.palletRig.root.rotation.set(0, drop.modelYaw, 0);
+      drop.palletRig.root.visible = true;
+      for (const c of drop.canopies) c.pivot.visible = false;
+    }
+    if (drop.descentTank) {
+      drop.descentTank.root.visible = false;
+      drop.descentTank.root.removeFromParent();
+      drop.descentTank = null;
+    }
+    // Cosmetic-only touchdown blast on guest: ZERO local damage (host applies 220 dmg authoritatively).
+    if (rec.landedElapsed < 0.5) {
+      this.applyLandingBlast(drop.palletPos, true);
+    }
+    if (rec.outcome === 'wreck' || rec.phase === 'wrecked') {
+      if (drop.palletRig) drop.palletRig.straps.visible = false;
+      this.ctx.hud?.feed?.('DELIVERY REFUSED', FEED_REFUSED);
+      this.ctx.events.emit('overtime:machine', { kind: 'tank', id: drop.id, state: 'downed' });
+    } else {
+      if (drop.drape) {
+        drop.drape.root.visible = true;
+        for (let i = 0; i < drop.drape.blankets.length; i++) {
+          drop.drape.blankets[i]!.visible = drop.canopies[i]?.state === 'collapsed' || drop.canopies[i]?.state === 'cut';
+        }
+      }
+      if (rec.landedElapsed < 0.5) {
+        this.ctx.hud?.feed?.(`MAIN BATTLE TANK DELIVERED · ${drop.pad.label}`, FEED_DELIVERED);
+      }
+    }
+  }
+
   // -----------------------------------------------------------------------------------------------
   // ExtraTarget (VehicleSystem bullet / rocket / blast hitboxes for the 3 shootable canopies)
   // -----------------------------------------------------------------------------------------------
@@ -904,13 +1230,26 @@ export class TankDropSystem implements ExtraTarget {
   shot(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, _source: string): boolean {
     const entry = this.canopyColliders.get(collider.handle);
     if (!entry) return false;
+    if (entry.drop.remote) {
+      this.ctx.fx?.chips?.(point, 0x807958, 12);
+      this.ctx.hud?.hitMarker?.('body');
+      entry.drop.remoteOnCanopyHit?.(entry.drop.id, entry.index, amount, point);
+      return true;
+    }
     return this.damageCanopy(entry.index, amount, entry.drop.id, point);
   }
 
   direct(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, _kind: ExplosionKind, _source: string): boolean {
     const entry = this.canopyColliders.get(collider.handle);
     if (!entry) return false;
-    return this.damageCanopy(entry.index, Math.max(amount, CANOPY_HEALTH), entry.drop.id, point);
+    const dmg = Math.max(amount, CANOPY_HEALTH);
+    if (entry.drop.remote) {
+      this.ctx.fx?.chips?.(point, 0x807958, 18);
+      this.ctx.hud?.hitMarker?.('armorBroken');
+      entry.drop.remoteOnCanopyHit?.(entry.drop.id, entry.index, dmg, point);
+      return true;
+    }
+    return this.damageCanopy(entry.index, dmg, entry.drop.id, point);
   }
 
   blast(center: THREE.Vector3, spec: ExplosionSpec): number {
@@ -918,7 +1257,7 @@ export class TankDropSystem implements ExtraTarget {
     let hit = 0;
     const reach = spec.radius + TANK_DROP.canopyAcross * 0.5;
     for (const drop of this.drops) {
-      if (drop.phase !== 'falling') continue;
+      if (drop.remote || drop.phase !== 'falling') continue;
       for (let i = 0; i < drop.canopies.length; i++) {
         if (drop.canopies[i]!.state !== 'open') continue;
         this.canopyWorldCenter(drop, i, _p);
@@ -955,8 +1294,7 @@ export class TankDropSystem implements ExtraTarget {
   // Lifecycle: start, update, touchdown, cut-away, reset
   // -----------------------------------------------------------------------------------------------
 
-  private startDrop(pad: TankPad, approach: ApproachMark, seed: number): ActiveDrop {
-    const id = this.nextId++;
+  private createDropInstance(id: number, pad: TankPad, approach: ApproachMark, seed: number, remote = false): ActiveDrop {
     const rng = mulberry32(seed);
     const modelYaw = padToModelYaw(pad.yaw);
     const planeY = Math.max(approach.altitude, pad.y + DROP_ALTITUDE_ABOVE_PAD + 2);
@@ -1019,7 +1357,7 @@ export class TankDropSystem implements ExtraTarget {
       scene.add(groundMark.root);
     }
 
-    const drop: ActiveDrop = {
+    return {
       id,
       pad,
       approach,
@@ -1030,6 +1368,7 @@ export class TankDropSystem implements ExtraTarget {
       planeY,
       dropStartY,
       rng,
+      remote,
       phase: 'planeInbound',
       elapsed: 0,
       descentElapsed: 0,
@@ -1052,12 +1391,18 @@ export class TankDropSystem implements ExtraTarget {
       groundMark,
       tank: null,
     };
+  }
+
+  private startDrop(pad: TankPad, approach: ApproachMark, seed: number): ActiveDrop {
+    const id = this.nextId++;
+    const drop = this.createDropInstance(id, pad, approach, seed, false);
 
     this.drops.push(drop);
     this.sky?.add('cargo', () => drop.planeActive);
 
     this.ctx.events.emit('overtime:machine', { kind: 'tank', id: drop.id, state: 'inbound' });
     this.emitTankDrop(drop);
+    this.onDropSync?.(this.wireRecordOf(drop), 'start');
 
     // Whitcombe's opening tank-drop announcement (first tank drop of the run).
     if (!this.openingSaid) {
@@ -1100,8 +1445,9 @@ export class TankDropSystem implements ExtraTarget {
       }
     }
 
-    // Step each active tank drop.
+    // Step each active host-authoritative tank drop (remote drops step via `tickRemote`).
     for (const drop of this.drops) {
+      if (drop.remote) continue;
       this.updateDrop(drop, dt);
     }
   }
@@ -1182,25 +1528,11 @@ export class TankDropSystem implements ExtraTarget {
 
     drop.phase = 'falling';
     this.emitTankDrop(drop);
+    this.onDropSync?.(this.wireRecordOf(drop), 'phase');
     this.ctx.audio?.play?.('veh_hit_light', { position: drop.palletPos, volume: 0.55, pitch: 0.65 });
   }
 
-  private updateDescent(drop: ActiveDrop, dt: number): void {
-    drop.descentElapsed += dt;
-
-    // Descent rate scales with remaining intact canopies (0 shot = exact 9.0 s fall; 3 shot = ballistic free-fall).
-    const baseRate = DROP_ALTITUDE_ABOVE_PAD / TANK_DROP.fallSeconds;
-    if (drop.canopiesShot >= TANK_DROP.canopies) {
-      drop.fallVelocity += FREEFALL_G * dt;
-    } else if (drop.canopiesShot === 2) {
-      drop.fallVelocity = baseRate * 1.95;
-    } else if (drop.canopiesShot === 1) {
-      drop.fallVelocity = baseRate * 1.35;
-    } else {
-      drop.fallVelocity = baseRate;
-    }
-
-    drop.palletPos.y = Math.max(drop.pad.y, drop.palletPos.y - drop.fallVelocity * dt);
+  private animateDescentVisuals(drop: ActiveDrop, dt: number): void {
     const heightLeft = drop.palletPos.y - drop.pad.y;
     const progress = clamp(1 - heightLeft / DROP_ALTITUDE_ABOVE_PAD, 0, 1);
 
@@ -1248,6 +1580,25 @@ export class TankDropSystem implements ExtraTarget {
       const s = clamp(1 - progress * 0.88, 0.12, 1);
       drop.groundMark.innerFrame.scale.set(s, 1, s);
     }
+  }
+
+  private updateDescent(drop: ActiveDrop, dt: number): void {
+    drop.descentElapsed += dt;
+
+    // Descent rate scales with remaining intact canopies (0 shot = exact 9.0 s fall; 3 shot = ballistic free-fall).
+    const baseRate = DROP_ALTITUDE_ABOVE_PAD / TANK_DROP.fallSeconds;
+    if (drop.canopiesShot >= TANK_DROP.canopies) {
+      drop.fallVelocity += FREEFALL_G * dt;
+    } else if (drop.canopiesShot === 2) {
+      drop.fallVelocity = baseRate * 1.95;
+    } else if (drop.canopiesShot === 1) {
+      drop.fallVelocity = baseRate * 1.35;
+    } else {
+      drop.fallVelocity = baseRate;
+    }
+
+    drop.palletPos.y = Math.max(drop.pad.y, drop.palletPos.y - drop.fallVelocity * dt);
+    this.animateDescentVisuals(drop, dt);
 
     if (drop.palletPos.y <= drop.pad.y + 1e-4) {
       this.touchdown(drop);
@@ -1272,6 +1623,7 @@ export class TankDropSystem implements ExtraTarget {
     this.ctx.hud?.floatText?.(hitPt, label, FEED_REFUSED);
 
     this.ctx.events.emit('overtime:canopy', { owner: 'pallet', id: drop.id, canopy: index, state: 'shot' });
+    this.onDropSync?.(this.wireRecordOf(drop), 'canopy');
   }
 
   private touchdown(drop: ActiveDrop): void {
@@ -1297,7 +1649,7 @@ export class TankDropSystem implements ExtraTarget {
     }
 
     // 1. Touchdown impact blast: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers).
-    this.applyLandingBlast(drop.palletPos);
+    this.applyLandingBlast(drop.palletPos, false);
 
     // 2. Determine outcome from canopies shot (0: clean, 1: engineFire, 2: trackOff + -30% HP, 3: wreck).
     const outcome: DropOutcome = DROP_OUTCOMES[Math.min(drop.canopiesShot, DROP_OUTCOMES.length - 1)]!;
@@ -1332,6 +1684,7 @@ export class TankDropSystem implements ExtraTarget {
       this.ctx.progression?.award?.(TANK.score, 'DELIVERY REFUSED', drop.palletPos);
       this.ctx.hud?.feed?.('DELIVERY REFUSED', FEED_REFUSED);
       this.emitTankDrop(drop);
+      this.onDropSync?.(this.wireRecordOf(drop), 'land');
       this.ctx.events.emit('overtime:machine', { kind: 'tank', id: drop.id, state: 'downed' });
 
       this.queueRadio(0.6, 'Theatre Command', 'Theatre', 'Airframe clear. Write off the hull.', false, VOICE_INDEX.gwhit, drop.palletPos);
@@ -1384,6 +1737,7 @@ export class TankDropSystem implements ExtraTarget {
     drop.phase = 'landed';
     this.ctx.hud?.feed?.(`MAIN BATTLE TANK DELIVERED · ${drop.pad.label}`, FEED_DELIVERED);
     this.emitTankDrop(drop);
+    this.onDropSync?.(this.wireRecordOf(drop), 'land');
 
     // Map-specific radio exchanges (section 2.7).
     if (drop.pad.level === 'carPark') {
@@ -1396,7 +1750,7 @@ export class TankDropSystem implements ExtraTarget {
   }
 
   /** Touchdown blast: 220 damage in 7.0 m radius to EVERYTHING (player, props, enemy soldiers, allies). */
-  private applyLandingBlast(at: THREE.Vector3): void {
+  private applyLandingBlast(at: THREE.Vector3, cosmeticOnly = false): void {
     const radius = TANK_DROP.landingRadius; // 7.0 m
     const damage = TANK_DROP.landingDamage; // 220
     const { audio, camera, fx, player, render } = this.ctx;
@@ -1409,6 +1763,14 @@ export class TankDropSystem implements ExtraTarget {
     render?.decals?.add?.('scorch', at, _up, 8.5, 0);
     audio?.play?.('veh_destroyed', { position: at, volume: 0.95, pitch: 0.78 });
     audio?.play?.('veh_hit_heavy', { position: at, volume: 1.0, pitch: 0.65 });
+
+    if (player && camera?.addTrauma) {
+      const near = clamp(1 - player.position.distanceTo(at) / 65, 0, 1);
+      if (near > 0) camera.addTrauma(0.85 * near * near);
+    }
+
+    // Co-op guests play visuals, audio, and camera trauma only; host applies all 220 dmg authoritatively.
+    if (cosmeticOnly) return;
 
     // 2. Player (and co-op host players if present).
     const hostPlayers = this.ctx.coop?.world?.hostPlayers?.();
@@ -1423,10 +1785,6 @@ export class TankDropSystem implements ExtraTarget {
         _dir.normalize().multiplyScalar(14);
         p.launch?.(_dir);
       }
-    }
-    if (player && camera?.addTrauma) {
-      const near = clamp(1 - player.position.distanceTo(at) / 65, 0, 1);
-      if (near > 0) camera.addTrauma(0.85 * near * near);
     }
 
     // 3. Enemy soldiers (flattens its own men underneath too!).
@@ -1484,6 +1842,7 @@ export class TankDropSystem implements ExtraTarget {
 
       drop.phase = 'fighting';
       this.emitTankDrop(drop);
+      this.onDropSync?.(this.wireRecordOf(drop), 'phase');
       this.ctx.events.emit('overtime:machine', { kind: 'tank', id: drop.id, state: 'engaged' });
     }
   }

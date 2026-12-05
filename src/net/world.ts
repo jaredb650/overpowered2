@@ -52,6 +52,9 @@ import { Warnings } from './world/warnings';
 import { OvertimeAir } from './world/overtime';
 import { OvertimeTroops } from './world/overtimeTroops';
 import { OvertimeStrikesNet } from './world/overtimeStrikes';
+import { OvertimeBosses } from './world/overtimeBosses';
+import { OvertimeMachinesNet } from './world/overtimeMachines';
+import { OvertimeTankDropNet } from './world/overtimeTankDrop';
 import { TiamatNet } from './world/tiamat';
 
 export class CoopWorld {
@@ -72,6 +75,12 @@ export class CoopWorld {
   readonly overtimeTroops: OvertimeTroops;
   /** Stage 5N: Overtime sky strikes replication & host-only damage (world/overtimeStrikes.ts). */
   readonly overtimeStrikes: OvertimeStrikesNet;
+  /** Stage 4N: Overtime bosses (Captured Frame + W.O. Rook, Provost Marshal + Cuffs/Snatch). */
+  readonly overtimeBosses: OvertimeBosses;
+  /** Stage 6N: Overtime machine rounds (Strike Jets & Helicopter tail-loss / egress). */
+  readonly overtimeMachines: OvertimeMachinesNet;
+  /** Stage 7N: Overtime Tank Drop by Parachute replication & guest canopy hits. */
+  readonly overtimeTankDrop: OvertimeTankDropNet;
   private readonly w: WorldContext;
   private readonly enemies: Replicas;
   private readonly targeting: Targeting;
@@ -130,6 +139,8 @@ export class CoopWorld {
     this.overtimeAir = new OvertimeAir(w, this.enemies);
     this.overtimeTroops = new OvertimeTroops(w, this.enemies, this.targeting);
     this.overtimeStrikes = new OvertimeStrikesNet(w);
+    this.overtimeBosses = new OvertimeBosses(w, this.enemies);
+    this.overtimeTankDrop = new OvertimeTankDropNet(w);
     // Before Claims, which lets a guest's rounds hurt them; after Replicas, whose clock their copies are drawn by.
     this.vehicles = new Vehicles(w, this.enemies);
     this.driveables = new Driveables(w, this.vehicles);
@@ -143,6 +154,7 @@ export class CoopWorld {
     const sonar = new SharedSonar(w);
     const implants = new SharedImplants(w);
     this.credit = new Credit(w, this.claims);
+    this.overtimeMachines = new OvertimeMachinesNet(w, this.credit);
     this.hits = new Hits(w, this.enemies, this.credit, this.claims);
     // After Credit: a boss's death names its killer, which Credit works out on the same `enemy:killed`.
     this.time = new Clock(w, uid => this.credit.slot(uid));
@@ -169,7 +181,7 @@ export class CoopWorld {
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, w.later, this.time, moves, identity, implants, this.enemies];
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -255,6 +267,16 @@ export class CoopWorld {
   labelFor(at: THREE.Vector3, text: string, color?: string): boolean { return this.credit.label(at, text, color); }
   /** Before the clock ticks: the team's slow-mo, as the host has it, is applied to this screen's clock (world/clock.ts). */
   clock(): void { this.time.clock(); }
+  /** Shared slow-mo clock (world/clock.ts), for tests verifying the boss slow-mo notice gate. */
+  get slowClock(): Clock { return this.time; }
+  /** Stage 4N: true only when the co-op slow-motion notice gate allows boss defeat slow-mo. */
+  canSlowBoss(): boolean { return this.time.canSlowBoss(); }
+  /** Stage 4N: records who killed/captured an Overtime boss so every screen's slow-mo notice names them. */
+  noteBossSlow(slot: number, label: string): void { this.time.bossEvent(slot, label); }
+  /** Host: lobby slot (0..3) of the player who killed enemy `uid`, or -1 if unknown. */
+  killerSlot(uid: number): number { return this.credit.slot(uid); }
+  /** Host: lobby slot (0..3) of the player who captured enemy `uid`, or -1 if unknown. */
+  captorSlot(uid: number): number { return this.capture.captorSlot(uid); }
   /** Is this player's own slow-mo of this kind (the Focus brain chip, a perk) still granted by the host, or on its way there? */
   slowHeld(kind: SlowKind): boolean { return this.time.held(kind); }
   /** Why this player's last slow-mo of this kind was refused or cut short, read once. */
@@ -277,10 +299,12 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }
+  /** Co-op enemy vehicles sync module (world/vehicles.ts), for tests and proofs. */
+  get vehiclesSync(): Vehicles { return this.vehicles; }
   /** Co-op player-driveable vehicles sync module (world/driveables.ts), for tests and proofs. */
   get driveablesSync(): Driveables { return this.driveables; }
   /** Co-op Dogfight mode sync module (world/dogfight.ts), for tests and proofs. */
@@ -352,6 +376,9 @@ export class CoopWorld {
     this.overtimeAir.animate(dt);
     this.overtimeTroops.animate(dt);
     this.overtimeStrikes.animate(dt);
+    this.overtimeBosses.animate(dt);
+    this.overtimeMachines.animate(dt);
+    this.overtimeTankDrop.animate(dt);
     // After the copies are posed, so a muzzle is where its gun is.
     this.attacks.animate(dt);
   }
@@ -382,6 +409,17 @@ export class CoopWorld {
   }
   /** Host: every player in the world, the host's first, for dangers that must test them all. Null on a guest. */
   hostPlayers(): readonly PlayerSystem[] | null { return this.targeting.hostPlayers(); }
+  /** Host: every player paired with their lobby peer id and slot (for Provost Cuffs/Snatch targeting). */
+  peerPlayers(): readonly { id: string; slot: number; player: PlayerSystem }[] {
+    if (!this.session.hosting) return [];
+    const lobby = this.session.lobby.players;
+    const out: { id: string; slot: number; player: PlayerSystem }[] = [];
+    for (const target of this.targeting.players()) {
+      const slot = lobby.find(p => p.id === target.id)?.slot ?? 0;
+      out.push({ id: target.id, slot, player: target.player });
+    }
+    return out;
+  }
   /** What a guest has told the host of itself, and the host taken, by kind (world/crowd.ts): for the proofs. */
   get notes(): Crowd['counts'] { return this.crowd.counts; }
   /** Host: is this player hidden by their Ghost power-up (targeting.ts)? */

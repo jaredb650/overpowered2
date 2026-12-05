@@ -96,9 +96,10 @@ export class VehicleHits {
     return true;
   }
 
-  /** Guest: my explosion. The host works out which vehicles stand in it. Nothing is sent when the host has sent no vehicle. */
+  /** Guest: my explosion. The host works out which vehicles (and Overtime ExtraTargets) stand in it. */
   blast(center: THREE.Vector3, spec: ExplosionSpec): void {
-    if (this.w.hosting || this.vehicles.none) return;
+    const extras = (this.w.ctx.enemies?.vehicles as { extras?: readonly unknown[] } | null | undefined)?.extras;
+    if (this.w.hosting || (this.vehicles.none && (!extras || extras.length === 0))) return;
     if (spec.source === 'kiln_thermite' && !this.searable(center, spec.radius)) return;
     this.claims.vehicleBlast(center, spec);
   }

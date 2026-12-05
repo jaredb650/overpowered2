@@ -769,6 +769,29 @@ export interface CapturedFrameOptions {
   readonly onRookSpawn?: (frame: CapturedFrame, pos: THREE.Vector3) => Enemy | null;
   readonly onBossEvent?: (state: 'arrived' | 'part' | 'pilotOut', part: FramePart | null) => void;
   readonly roll?: () => number;
+  /** Co-op guest mirror mode: renders host state and forwards shots instead of running local AI or damage. */
+  readonly remoteMode?: boolean;
+  readonly onRemoteHit?: (part: CapturedHitZoneId, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind) => void;
+}
+
+/** Compact host-to-guest state snapshot for one Captured Frame (Stage 4N). */
+export interface RemoteFrameState {
+  readonly id: number;
+  readonly ordinal: number;
+  readonly slotIndex: number;
+  readonly phase: CapturedFramePhase;
+  readonly pos: [number, number, number];
+  readonly legYaw: number;
+  readonly torsoYaw: number;
+  readonly hull: number;
+  readonly parts: [number, number, number, number, number, number];
+  readonly attack: CapturedAttackKind;
+  readonly kneeling: boolean;
+  readonly jumpInAir: boolean;
+  readonly hatchOpen: number;
+  readonly rookUid: number;
+  readonly rookHp?: number;
+  readonly ring?: [number, number, number, number];
 }
 
 export class CapturedFrame implements ExtraTarget {
@@ -777,6 +800,7 @@ export class CapturedFrame implements ExtraTarget {
   readonly variant: CapturedFrameVariant;
   readonly loadout: FrameLoadout;
   readonly position = new THREE.Vector3();
+  readonly remoteMode: boolean;
 
   phase: CapturedFramePhase = 'idle';
   hull: number = CFG.hull;
@@ -810,6 +834,9 @@ export class CapturedFrame implements ExtraTarget {
   rookSoldier: Soldier | null = null;
   rookOutcome: 'none' | 'dead' | 'captured' = 'none';
   climbOutLeft = 0;
+  /** Guest mirror: replicated W.O. Rook uid & last synced health for the compact HUD bar. */
+  remoteRookUid = 0;
+  remoteRookHp: number = CFG.pilot.health;
 
   private readonly materials: ModelMaterials;
   private readonly body: StandIn;
@@ -825,7 +852,13 @@ export class CapturedFrame implements ExtraTarget {
   private readonly occupiedPads: () => ReadonlySet<string>;
   private readonly onRookSpawn?: (frame: CapturedFrame, pos: THREE.Vector3) => Enemy | null;
   private readonly onBossEvent?: (state: 'arrived' | 'part' | 'pilotOut', part: FramePart | null) => void;
+  private readonly onRemoteHit?: (part: CapturedHitZoneId, point: THREE.Vector3, amount: number, source: string, kind?: ExplosionKind) => void;
   private readonly roll: () => number;
+
+  private readonly netTargetPos = new THREE.Vector3();
+  private netTargetLegYaw = 0;
+  private netTargetTorsoYaw = 0;
+  private netSynced = false;
 
   private readonly arrivalStart = new THREE.Vector3();
   private readonly arrivalEnd = new THREE.Vector3();
@@ -865,6 +898,7 @@ export class CapturedFrame implements ExtraTarget {
   ) {
     this.ordinal = opts.ordinal;
     this.slotIndex = opts.slotIndex ?? 0;
+    this.remoteMode = opts.remoteMode === true;
     this.variant = variantForOrdinal(this.ordinal, this.slotIndex);
     this.loadout = buildCapturedLoadout(this.variant);
     this.mapId = ACTIVE.map;
@@ -872,6 +906,7 @@ export class CapturedFrame implements ExtraTarget {
     this.occupiedPads = opts.occupiedPads ?? (() => new Set());
     this.onRookSpawn = opts.onRookSpawn;
     this.onBossEvent = opts.onBossEvent;
+    this.onRemoteHit = opts.onRemoteHit;
     this.roll = opts.roll ?? Math.random;
 
     this.materials = new ModelMaterials(ctx);
@@ -1487,16 +1522,21 @@ export class CapturedFrame implements ExtraTarget {
     if (this.attackClock < ARM_SWEEP_TELL) return;
 
     const reach = CFG.closeIn;
-    const d = Math.hypot(target.x - this.position.x, target.z - this.position.z);
     this.ctx.fx.ring(_p.set(this.position.x, this.position.y + 1.2, this.position.z), _up, '#ff9838', reach * 0.75);
     this.ctx.audio.play('slam_impact', { position: this.position, pitch: 0.72, volume: 0.9 });
-    if (target.alive && d <= reach && Math.abs(target.y - this.position.y) <= 3.5) {
-      const dmg = Math.min(MAX_FRAME_ATTACK_HIT, ARM_SWEEP_DAMAGE);
-      this.ctx.player.takeDamage({ amount: dmg, from: this.position, type: 'crush', source: 'captured_frame_sweep' });
-      _dir.set(target.x - this.position.x, 0.35, target.z - this.position.z).normalize().multiplyScalar(15);
-      this.ctx.player.push(_dir);
-      this.ctx.camera.addTrauma(0.55);
+    const players = this.ctx.coop?.world?.hostPlayers?.() ?? [this.ctx.player];
+    const dmg = Math.min(MAX_FRAME_ATTACK_HIT, ARM_SWEEP_DAMAGE);
+    for (const p of players) {
+      if (!p.alive) continue;
+      const d = Math.hypot(p.position.x - this.position.x, p.position.z - this.position.z);
+      if (d <= reach && Math.abs(p.position.y - this.position.y) <= 3.5) {
+        p.takeDamage({ amount: dmg, from: this.position, type: 'crush', source: 'captured_frame_sweep' });
+        _dir.set(p.position.x - this.position.x, 0.35, p.position.z - this.position.z).normalize().multiplyScalar(15);
+        p.push(_dir);
+        if (p === this.ctx.player) this.ctx.camera.addTrauma(0.55);
+      }
     }
+    void target;
     this.attack = 'none';
   }
 
@@ -1576,16 +1616,26 @@ export class CapturedFrame implements ExtraTarget {
     audio.play('titan_stomp', { position: at, pitch: 0.84, volume: 1 });
     audio.play('explosion_debris', { position: at, volume: 0.72 });
 
-    const d = Math.hypot(player.position.x - at.x, player.position.z - at.z);
-    if (player.alive && d <= stomp.radius && Math.abs(player.position.y - at.y) <= 3.5) {
-      const falloff = clamp(1 - d / (stomp.radius + 2), 0.45, 1);
-      const dmg = Math.min(MAX_FRAME_ATTACK_HIT, stomp.damage * falloff);
-      player.takeDamage({ amount: dmg, from: at, type: 'crush', source: 'captured_frame_stomp' });
-      _dir.set(player.position.x - at.x, 0.35, player.position.z - at.z).normalize().multiplyScalar(14);
-      player.push(_dir);
-      camera.addTrauma(0.7);
-    } else if (d < 35) {
-      camera.addTrauma(0.32 * (1 - d / 35));
+    const players = this.ctx.coop?.world?.hostPlayers?.() ?? [player];
+    let localHit = false;
+    for (const p of players) {
+      if (!p.alive) continue;
+      const d = Math.hypot(p.position.x - at.x, p.position.z - at.z);
+      if (d <= stomp.radius && Math.abs(p.position.y - at.y) <= 3.5) {
+        const falloff = clamp(1 - d / (stomp.radius + 2), 0.45, 1);
+        const dmg = Math.min(MAX_FRAME_ATTACK_HIT, stomp.damage * falloff);
+        p.takeDamage({ amount: dmg, from: at, type: 'crush', source: 'captured_frame_stomp' });
+        _dir.set(p.position.x - at.x, 0.35, p.position.z - at.z).normalize().multiplyScalar(14);
+        p.push(_dir);
+        if (p === player) {
+          localHit = true;
+          camera.addTrauma(0.7);
+        }
+      }
+    }
+    if (!localHit) {
+      const d = Math.hypot(player.position.x - at.x, player.position.z - at.z);
+      if (d < 35) camera.addTrauma(0.32 * (1 - d / 35));
     }
   }
 
@@ -1597,20 +1647,34 @@ export class CapturedFrame implements ExtraTarget {
     const zone = this.byHandle.get(collider.handle);
     if (!zone) return false;
     if (!this.alive) return true;
+    if (this.remoteMode) {
+      this.ctx.fx.sparks(point, _up, 6, 0xffd080);
+      this.ctx.audio.play('metal_clang', { position: point, pitch: 1.15, volume: 0.5 });
+      this.ctx.hud.hitMarker(zone.id === 'canopy' && this.parts.canopy <= 0 ? 'armorThrough' : 'body');
+      this.onRemoteHit?.(zone.id, point, amount, source);
+      return true;
+    }
     const heavy = isHeavyOrdnance(source, amount);
     this.applyHit(zone.id, amount, point, source, heavy);
     return true;
   }
 
-  direct(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, _kind: ExplosionKind, source: string): boolean {
+  direct(collider: RAPIER.Collider, point: THREE.Vector3, amount: number, kind: ExplosionKind, source: string): boolean {
     const zone = this.byHandle.get(collider.handle);
     if (!zone) return false;
     if (!this.alive) return true;
+    if (this.remoteMode) {
+      this.ctx.fx.chips(point, 0xffaa40, 10);
+      this.ctx.hud.hitMarker('armorThrough');
+      this.onRemoteHit?.(zone.id, point, amount, source, kind);
+      return true;
+    }
     this.applyHit(zone.id, amount, point, source, true);
     return true;
   }
 
   blast(center: THREE.Vector3, spec: ExplosionSpec): number {
+    if (this.remoteMode) return 0;
     if (!this.alive || spec.team !== 'player') return 0;
     const def = EXPLOSIONS[spec.kind];
     // Find the closest zone to the blast center so rockets aimed at legs/arms/pod break parts cleanly.
@@ -1660,6 +1724,10 @@ export class CapturedFrame implements ExtraTarget {
     heavy = isHeavyOrdnance(source, rawAmount),
   ): { hullDealt: number; partDealt: number; broke: FramePart | null; pilotCrit: boolean; bounced: boolean; hullDestroyed: boolean } {
     if (!this.alive || rawAmount <= 0) {
+      return { hullDealt: 0, partDealt: 0, broke: null, pilotCrit: false, bounced: false, hullDestroyed: false };
+    }
+    if (this.remoteMode) {
+      this.onRemoteHit?.(partId, point, rawAmount, source, heavy ? 'rocket' : undefined);
       return { hullDealt: 0, partDealt: 0, broke: null, pilotCrit: false, bounced: false, hullDestroyed: false };
     }
 
@@ -2013,18 +2081,206 @@ export class CapturedFrame implements ExtraTarget {
         pips,
       };
     }
-    if (this.phase === 'climbingOut' || (this.phase === 'pilotOnFoot' && this.rookEnemy?.alive)) {
-      const hp = this.rookEnemy ? Math.ceil(this.rookEnemy.health) : CFG.pilot.health;
-      return {
-        id: `capturedFrame:rook:${this.ordinal}:${this.slotIndex}`,
-        name: 'W.O. ROOK',
-        health: hp,
-        maxHealth: CFG.pilot.health,
-        compact: true,
-        pips: [],
-      };
+    if (this.phase === 'climbingOut' || this.phase === 'pilotOnFoot') {
+      if (this.remoteMode) {
+        let hp = Math.ceil(this.remoteRookHp);
+        if (this.phase === 'pilotOnFoot' && this.remoteRookUid > 0) {
+          const rep = (this.ctx.coop?.world as { replicas?: Map<number, { enemy?: Enemy }> } | undefined)?.replicas?.get(this.remoteRookUid)?.enemy;
+          if (rep) {
+            if (!rep.alive) return null;
+            hp = Math.ceil(rep.health);
+          }
+        }
+        return {
+          id: `capturedFrame:rook:${this.ordinal}:${this.slotIndex}`,
+          name: 'W.O. ROOK',
+          health: Math.max(0, hp),
+          maxHealth: CFG.pilot.health,
+          compact: true,
+          pips: [],
+        };
+      }
+      if (this.phase === 'climbingOut' || this.rookEnemy?.alive) {
+        const hp = this.rookEnemy ? Math.ceil(this.rookEnemy.health) : CFG.pilot.health;
+        return {
+          id: `capturedFrame:rook:${this.ordinal}:${this.slotIndex}`,
+          name: 'W.O. ROOK',
+          health: hp,
+          maxHealth: CFG.pilot.health,
+          compact: true,
+          pips: [],
+        };
+      }
     }
     return null;
+  }
+
+  /** Compact Stage 4N host-to-guest wire snapshot for this Frame. */
+  getWireSnapshot(id: number): RemoteFrameState {
+    const r = this.warningRing.group.visible
+      ? [
+          Math.round(this.warningRing.group.position.x * 100) / 100,
+          Math.round(this.warningRing.group.position.y * 100) / 100,
+          Math.round(this.warningRing.group.position.z * 100) / 100,
+          Math.round(this.warningRing.fill.scale.x * 100) / 100,
+        ] as [number, number, number, number]
+      : undefined;
+    return {
+      id,
+      ordinal: this.ordinal,
+      slotIndex: this.slotIndex,
+      phase: this.phase,
+      pos: [
+        Math.round(this.position.x * 100) / 100,
+        Math.round(this.position.y * 100) / 100,
+        Math.round(this.position.z * 100) / 100,
+      ],
+      legYaw: Math.round(this.legYaw * 1000) / 1000,
+      torsoYaw: Math.round(this.torsoYaw * 1000) / 1000,
+      hull: Math.ceil(this.hull),
+      parts: [
+        Math.ceil(this.parts.missilePod),
+        Math.ceil(this.parts.leftArm),
+        Math.ceil(this.parts.rightArm),
+        Math.ceil(this.parts.leftLeg),
+        Math.ceil(this.parts.rightLeg),
+        Math.ceil(this.parts.canopy),
+      ],
+      attack: this.attack,
+      kneeling: this.kneeling,
+      jumpInAir: this.jumpInAir,
+      hatchOpen: Math.round(this.hatchOpenBlend * 100) / 100,
+      rookUid: this.rookEnemy?.uid ?? 0,
+      rookHp: this.rookEnemy?.alive ? Math.ceil(this.rookEnemy.health) : undefined,
+      ...(r ? { ring: r } : {}),
+    };
+  }
+
+  /** Co-op guest: applies a host `otframe` state snapshot and mirrors part breaks / canopy blow FX cleanly. */
+  applyRemoteState(s: RemoteFrameState): void {
+    const prevPhase = this.phase;
+    const prevParts: Record<FramePart, number> = { ...this.parts };
+    const prevCanopyStage = this.canopyStage;
+
+    this.netTargetPos.set(s.pos[0], s.pos[1], s.pos[2]);
+    this.netTargetLegYaw = s.legYaw;
+    this.netTargetTorsoYaw = s.torsoYaw;
+    if (!this.netSynced || this.position.distanceTo(this.netTargetPos) > 14) {
+      this.position.copy(this.netTargetPos);
+      this.legYaw = s.legYaw;
+      this.torsoYaw = s.torsoYaw;
+      this.netSynced = true;
+    }
+
+    this.phase = s.phase;
+    this.hull = clamp(s.hull, 0, this.maxHull);
+    for (let i = 0; i < FRAME_PARTS.length; i++) {
+      const key = FRAME_PARTS[i]!;
+      this.parts[key] = clamp(s.parts[i] ?? 0, 0, CFG.parts[key]);
+    }
+    this.attack = s.attack;
+    this.kneeling = s.kneeling;
+    this.jumpInAir = s.jumpInAir;
+    this.hatchOpenBlend = clamp(s.hatchOpen, 0, 1);
+    this.overlay.hatchGlow.visible = this.hatchOpenBlend > 0.1 && this.parts.missilePod > 0;
+    this.remoteRookUid = s.rookUid;
+    if (typeof s.rookHp === 'number' && Number.isFinite(s.rookHp)) this.remoteRookHp = s.rookHp;
+
+    if (s.ring) {
+      this.warningRing.group.position.set(s.ring[0], s.ring[1], s.ring[2]);
+      this.warningRing.group.scale.setScalar(CFG.weapons.stomp.radius);
+      this.warningRing.fill.scale.setScalar(clamp(s.ring[3], 0.05, 1));
+      this.warningRing.group.visible = true;
+    } else {
+      this.warningRing.group.visible = false;
+    }
+
+    // Mirror HUD follow marker while Frame is active/arriving
+    if ((this.phase === 'arriving' || this.phase === 'active') && !this.hudUnmark) {
+      this.hudUnmark = this.ctx.hud.follow(this.paintCenter, this.variant.callsign, '#ff7828');
+    } else if (this.phase !== 'arriving' && this.phase !== 'active' && this.hudUnmark) {
+      this.hudUnmark();
+      this.hudUnmark = null;
+    }
+
+    // Mirror canopy cracking & shattering
+    if (this.canopyStage > prevCanopyStage && prevPhase !== 'idle') {
+      const cockpitWorld = this.body.place(FRAME_PLACES.eye, _p);
+      this.ctx.audio.play('glass_break', { position: cockpitWorld, pitch: 0.95, volume: 0.85 });
+      this.ctx.fx.chips(cockpitWorld, 0xa8d8ee, 14);
+    }
+    this.overlay.canopyGlass.visible = this.parts.canopy > 0 && !this.canopyBlown;
+
+    // Mirror part breaks within 1 tick of host breaking them
+    for (const part of FRAME_PARTS) {
+      if (prevParts[part] > 0 && this.parts[part] <= 0 && prevPhase !== 'idle') {
+        const z = this.zones.find(zone => zone.id === part);
+        const pt = z ? z.center : this.paintCenter;
+        if (part === 'canopy') {
+          this.ctx.hud.feed('CAPTURED FRAME — CANOPY SHATTERED! PILOT EXPOSED (2×)', '#ffc14a');
+        } else {
+          this.onPartBroken(part, pt);
+        }
+      }
+    }
+    if (this.parts.leftArm <= 0) this.rack.gun('left', this.variant.leftArm).hide();
+    if (this.parts.rightArm <= 0) this.rack.gun('right', this.variant.rightArm).hide();
+
+    // Mirror canopy blow & wreck collapse when hull reaches 0
+    if ((this.phase === 'climbingOut' || this.phase === 'pilotOnFoot' || this.phase === 'defeated') && !this.canopyBlown) {
+      this.canopyBlown = true;
+      this.canopyBlowElapsed = 0;
+      this.canopyFlyVel.set(0.4, 7.5, -5.8);
+      this.overlay.canopyGlass.visible = false;
+      this.overlay.seatedRook.visible = false;
+      this.parkColliders();
+      if (prevPhase === 'active') {
+        const cockpitWorld = this.body.place(FRAME_PLACES.eye, _p);
+        this.ctx.fx.explosion(cockpitWorld, { radius: 7.0, kind: 'rocket', scale: 1.75 });
+        this.ctx.fx.chips(cockpitWorld, 0xff9430, 36);
+        this.ctx.audio.play('veh_destroyed', { position: this.position, volume: 1 });
+        this.ctx.hud.feed('CAPTURED FRAME DISABLED — W.O. ROOK CLIMBING OUT!', '#ffc14a');
+      }
+    }
+
+    this.syncVisuals(0);
+    if (this.phase === 'active' || this.phase === 'arriving') this.syncColliders();
+    else this.parkColliders();
+  }
+
+  /** Co-op guest: smooth interpolation and visual FX update each frame. */
+  animateRemote(dt: number): void {
+    if (!this.remoteMode || !this.netSynced || this.phase === 'idle') return;
+    const rate = 18;
+    const dist = this.position.distanceTo(this.netTargetPos);
+    if (dist > 14) {
+      this.position.copy(this.netTargetPos);
+    } else if (dist > 0.001) {
+      this.position.x = damp(this.position.x, this.netTargetPos.x, rate, dt);
+      this.position.y = damp(this.position.y, this.netTargetPos.y, rate, dt);
+      this.position.z = damp(this.position.z, this.netTargetPos.z, rate, dt);
+    }
+    this.legYaw = dampAngle(this.legYaw, this.netTargetLegYaw, rate, dt);
+    this.torsoYaw = dampAngle(this.torsoYaw, this.netTargetTorsoYaw, rate, dt);
+
+    if (this.canopyBlown && this.canopyBlowElapsed < 1.5) {
+      this.canopyBlowElapsed += dt;
+      this.overlay.canopyFrame.position.addScaledVector(this.canopyFlyVel, dt);
+      this.canopyFlyVel.y -= 14 * dt;
+      this.overlay.canopyFrame.rotation.x -= 2.4 * dt;
+      this.overlay.canopyFrame.rotation.z += 1.6 * dt;
+      if (this.canopyBlowElapsed >= 1.5) this.overlay.canopyFrame.visible = false;
+    }
+
+    if (this.phase === 'climbingOut' || this.phase === 'pilotOnFoot' || this.phase === 'defeated') {
+      this.collapseBlend = damp(this.collapseBlend, 1, 2.2, dt);
+      this.emitWreckSmoke(dt, this.phase === 'defeated' ? 0.5 : 0.22);
+    } else if (this.hull < this.maxHull * 0.45) {
+      this.emitWreckSmoke(dt, 0.35);
+    }
+    this.syncVisuals(dt);
+    if (this.phase === 'active' || this.phase === 'arriving') this.syncColliders();
+    else this.parkColliders();
   }
 
   /** Wire snapshot matching `NetBoss` in `plan.ts` (for Stage 4N co-op sync). */
@@ -2102,11 +2358,24 @@ export class CapturedFrame implements ExtraTarget {
  * Triggers boss-death slow motion ONLY when W.O. Rook is killed or captured (never at mech hull 0).
  * Respects co-op's team slow-motion notice path (`no unannounced co-op slow-mo`).
  */
-export function triggerRookEndSlowMo(ctx: Ctx, how: 'dead' | 'captured'): boolean {
+export function triggerRookEndSlowMo(ctx: Ctx, how: 'dead' | 'captured', rookUid = 0): boolean {
   // Co-op guests NEVER start local slow motion; they wait for the host's announced `slowstate`.
   if (isGuest(ctx)) return false;
-  // In co-op hosting, only push `bossDeath` when the team slow-motion gate is attached so every screen gets the notice!
-  if (ctx.coop?.world && !ctx.time.gate) return false;
+  // In co-op hosting, ONLY push `bossDeath` when the co-op slow-motion notice gate is active so every screen gets the notice naming who did it!
+  const coopWorld = ctx.coop?.world as {
+    canSlowBoss?(): boolean;
+    killerSlot?(uid: number): number;
+    captorSlot?(uid: number): number;
+    noteBossSlow?(slot: number, label: string): void;
+  } | undefined;
+  if (coopWorld) {
+    if (!ctx.time.gate || (coopWorld.canSlowBoss && !coopWorld.canSlowBoss())) return false;
+    const rawSlot = how === 'captured'
+      ? (coopWorld.captorSlot?.(rookUid) ?? -1)
+      : (coopWorld.killerSlot?.(rookUid) ?? -1);
+    const slot = rawSlot >= 0 ? rawSlot : 0;
+    coopWorld.noteBossSlow?.(slot, how === 'captured' ? 'captured:W.O. ROOK' : 'W.O. ROOK');
+  }
 
   ctx.audio.play('boss_death');
   ctx.time.hitStop?.(0.14, 0.03);
@@ -2308,6 +2577,7 @@ export class CapturedFrameController {
   private finishRook(frame: CapturedFrame, how: 'dead' | 'captured', at: THREE.Vector3): void {
     frame.rookOutcome = how;
     frame.phase = 'defeated';
+    const rookUid = frame.rookEnemy?.uid ?? 0;
     if (frame.rookEnemy) this.rookByUid.delete(frame.rookEnemy.uid);
 
     const payout = how === 'captured' ? CFG.pilot.captureScore : CFG.pilot.killScore;
@@ -2323,7 +2593,7 @@ export class CapturedFrameController {
       segment: null,
     });
 
-    if (triggerRookEndSlowMo(this.ctx, how)) {
+    if (triggerRookEndSlowMo(this.ctx, how, rookUid)) {
       this.slowMoActive = true;
       this.slowMoRemaining = ROOK_SLOWMO_S;
     }
