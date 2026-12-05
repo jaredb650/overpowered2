@@ -1824,7 +1824,7 @@ function overlapShare(w: readonly { from: number; to: number }[] | undefined, a:
  * from, the other hand on a grip, and the blade's clip, ribbon, blood and beam. Optional here, so this piece builds and
  * runs before E2 lands; with E2 merged these are its own members.
  */
-type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp'> & {
+type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget'> & {
   prop(id: PropId): Model;
   propShown(id: PropId): boolean;
   setProp(id: PropId, hand: 'L' | 'R', show: boolean, socket?: string): void;
