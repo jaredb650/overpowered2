@@ -202,6 +202,13 @@ export class OvertimeLoop {
     }
     this.tankDrops = new TankDropSystem(ctx, manager, this.sky, this.marks);
     this.machines = new OvertimeMachines(ctx, o, manager, this.sky, () => this.marks);
+    this.machines.setTankHandler({
+      schedule: () => { /* scheduled by OvertimeLoop via tankDrops.onRoundStart */ },
+      holdsClear: () => this.tankDrops.holdsClear,
+      update: () => { /* ticked by OvertimeLoop via tankDrops.update */ },
+      reset: () => { /* reset by OvertimeLoop via tankDrops.reset */ },
+      anyDowned: () => this.tankDrops.anyDowned,
+    });
     this.addHooks(this.machines);
     this.capturedFrames = new CapturedFrameController(ctx, o, manager);
     this.addHooks({

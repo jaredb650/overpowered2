@@ -1533,7 +1533,7 @@ function makeItem9Def(behaviours: Behaviour[], attacks: AttackDef[]): EnemyDef {
     machine: true,
     fireproof: false,
     mindless: true,
-    footfall: { sound: 'metal_step', pitch: 0.76, volume: 0.52, impulse: 2 },
+    footfall: { sound: 'footstep_metal', pitch: 0.76, volume: 0.52, impulse: 2 },
     voice: { bark: 'vox_radio', attack: 'vox_alert', pain: 'vox_pain', die: 'vox_dying_human', pitch: 0.86 },
     behaviours,
     attacks,

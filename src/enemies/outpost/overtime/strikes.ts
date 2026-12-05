@@ -962,6 +962,7 @@ export class OvertimeStrikes {
 
   private sampleSightings(): void {
     // Whenever any living soldier or Air Liaison sees the player, refresh last-seen.
+    if (!this.o?.soldiers) return;
     for (const s of this.o.soldiers) {
       if (!s.fighting || !s.e.alive || !s.sees) continue;
       const q = s.e.quarry ?? this.ctx.player;

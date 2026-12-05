@@ -181,8 +181,8 @@ async function simulate(rounds: readonly number[], seed: number, map: string, sc
       const now = ctx.time.elapsed;
       maxFighting = Math.max(maxFighting, outpost.hostile);
     for (const e of manager.alive as any[]) if (Number.isNaN(e.position.x)) nanMen.add(e.uid);
-      // The last frame anyone was still fighting (or still to come): the clear is measured from the frame after it.
-      if (clearedAt < 0 && (outpost.hostile > 0 || !ot.allIn)) lastHostileAt = now;
+      // The last frame anyone was still fighting (or still to come, including Stage 4/6/7 bosses/machines holding clear): the clear is measured from the frame after it.
+      if (clearedAt < 0 && (outpost.hostile > 0 || !ot.allIn || ot.tankDrops.holdsClear || ot.hooks.some(h => h.holdsClear?.()))) lastHostileAt = now;
       for (const q of outpost.squads) {
         if (q.seenAt <= start) continue;
         let c = contact.get(q);

@@ -826,6 +826,15 @@ export class TankDropSystem implements ExtraTarget {
     return false;
   }
 
+  /** True if any dropped tank in this round was destroyed or refused in the air (all 3 canopies cut). */
+  get anyDowned(): boolean {
+    for (const d of this.drops) {
+      if (d.outcome === 'wreck') return true;
+      if (d.tank && (!d.tank.alive || d.tank.retired)) return true;
+    }
+    return false;
+  }
+
   /** Number of active drops (including fighting tanks and recently wrecked drops from this round). */
   get activeCount(): number {
     return this.drops.length;
