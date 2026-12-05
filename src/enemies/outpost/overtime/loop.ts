@@ -63,6 +63,7 @@ const LOOKAHEAD = 5;
 const FALLBACK_AFTER = 8;
 /** Metres a transport starts out along its approach heading. */
 const APPROACH_DIST = 125;
+const _herdPos = new THREE.Vector3();
 /** Where a later stage wants a squad to land: one of the map's marks by id (rope: a hover mark, parachute: a drop mark), or a
  * point on the ground for a squad walking in (a gate of its choosing, the boss's entrance). */
 export type Placement = { mark: string } | { at: Point };
@@ -196,6 +197,9 @@ export class OvertimeLoop {
     this.marks = marksFor(ACTIVE.map);
     this.strikes = new OvertimeStrikes(ctx, o, manager, this.sky, this.marks);
     this.provost = new ProvostMarshalManager(ctx, o, manager);
+    this.provost.setDoorCoordinator(() => {
+      this.o.platoon?.requestHoldDoors(this.o.w.now + 3.0);
+    });
     this.addHooks(this.provost.hooks());
     if (DEV_TOOLS && typeof window !== 'undefined') {
       (window as unknown as { __otStrikes?: OvertimeStrikes }).__otStrikes = this.strikes;
@@ -358,6 +362,11 @@ export class OvertimeLoop {
       s.queuedDrift = Math.max(s.queuedDrift, Math.abs(this.manager.queued - this.inbound));
     }
     for (const h of this.hooks) h.update?.(dt);
+    const herd = this.capturedFrames.herdTarget;
+    if (herd && this.o.platoon) {
+      _herdPos.set(herd.x, herd.y, herd.z);
+      this.o.platoon.requestHerdTo(_herdPos, this.o.w.now + 3.0);
+    }
   }
 
   /** The round is clear: closes the Commander's notebook for it (kept per round, so it stays small) and tells everyone. */

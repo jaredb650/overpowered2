@@ -360,4 +360,27 @@ describe('PlatoonController — Overtime gating, leader succession, and < 0.3 ms
     expect(sergeantOrders.every(o => o.by === 'sergeant')).toBe(true);
     expect(h.platoon.meanThinkMs).toBeLessThan(TACTICS.thinkBudgetMs);
   });
+
+  it('Stage 2N & 4A/4B hooks: switches quarry to a living co-op guest when host is dead and accepts boss herd/door hooks', () => {
+    const h = buildHarness(true);
+    const guestPos = new THREE.Vector3(42, 0, -18);
+    const guestFwd = new THREE.Vector3(0, 0, 1);
+    const hostPlayer = { position: h.w.player.position, forward: h.w.player.forward, alive: false };
+    const guestPlayer = { position: guestPos, forward: guestFwd, alive: true };
+    (h.o as unknown as { crowd: { players: () => Array<{ player: typeof hostPlayer }> } }).crowd = {
+      players: () => [{ player: hostPlayer }, { player: guestPlayer }],
+    };
+
+    expect(h.platoon.activeQuarry().position).toBe(guestPos);
+
+    // Boss hooks (Stage 4A herdTarget & Stage 4B doorCoordinator) run cleanly with zero throws
+    h.platoon.requestHerdTo(new THREE.Vector3(10, 0, 10), 20);
+    h.platoon.requestHoldDoors(20);
+    for (let t = 0; t <= 4; t += 0.5) {
+      h.w.now = t;
+      h.platoon.update();
+    }
+    expect(h.orders.length).toBeGreaterThan(0);
+    expect(h.platoon.meanThinkMs).toBeLessThan(TACTICS.thinkBudgetMs);
+  });
 });

@@ -181,6 +181,44 @@ export class PlatoonController implements HabitEmitter {
     this.holdDoorsUntil = until;
   }
 
+  /**
+   * Active quarry for platoon planning. In solo (`crowd === null`) returns `w.player` with zero overhead.
+   * In co-op, picks the living player closest to the platoon centroid (never targeting a dead host when a guest lives).
+   */
+  activeQuarry(): { position: THREE.Vector3; forward: THREE.Vector3; alive?: boolean } {
+    const crowd = this.outpost.crowd?.players();
+    if (!crowd || crowd.length <= 1) return this.outpost.w.player;
+    let cx = 0;
+    let cz = 0;
+    let count = 0;
+    const soldiers = this.outpost.soldiers;
+    for (let i = 0; i < soldiers.length; i++) {
+      const m = soldiers[i]!;
+      if (!m.fighting || !m.e.alive) continue;
+      cx += m.e.position.x;
+      cz += m.e.position.z;
+      count++;
+    }
+    if (count > 0) {
+      cx /= count;
+      cz /= count;
+    }
+    let best: { position: THREE.Vector3; forward: THREE.Vector3; alive?: boolean } | null = null;
+    let bestD2 = Infinity;
+    for (let i = 0; i < crowd.length; i++) {
+      const p = crowd[i]!.player;
+      if (!p.alive) continue;
+      const dx = p.position.x - cx;
+      const dz = p.position.z - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        best = p;
+      }
+    }
+    return best ?? this.outpost.w.player;
+  }
+
   emitFact(fact: ChatterFact, on: boolean): void {
     if (!this.outpost.overtimeActive) return;
     this.outpost.w.ctx.events.emit('overtime:fact', { fact, on });
@@ -352,8 +390,9 @@ export class PlatoonController implements HabitEmitter {
     // Fast O(soldiers) flanker cache (refreshed every 0.15 s, zero alloc) for frontal vs flank fire discipline.
     if (now >= this.flankCheckAt) {
       this.flankCheckAt = now + 0.15;
-      const pPos = this.outpost.w.player.position;
-      const pFwd = this.outpost.w.player.forward;
+      const quarry = this.activeQuarry();
+      const pPos = quarry.position;
+      const pFwd = quarry.forward;
       const soldiers = this.outpost.soldiers;
       let flanker = false;
       let anySeesFast = false;
@@ -421,7 +460,7 @@ export class PlatoonController implements HabitEmitter {
     // Fast O(rooms) room-transition & live exit awareness (runs outside think() so thinkMs stays < 0.05 ms):
     // keeps `openExit` synced to the true LOS-verified least-blocked exit whenever all other exits are covered.
     if (this.graph.built) {
-      const pPos = this.outpost.w.player.position;
+      const pPos = this.activeQuarry().position;
       const room = this.graph.roomAt(pPos);
       const roomId = room && room.isIndoorRoom && room.exits.length >= 2 ? room.id : null;
       const changed = roomId !== this.openExitRoomId;
@@ -483,8 +522,9 @@ export class PlatoonController implements HabitEmitter {
     this.orders.prune(this.liveIds);
 
     // 2. Refresh habit reads
-    const threatPos = o.intel.at >= 0 ? o.intel.position : o.w.player.position;
-    const playerPos = o.w.player.position;
+    const quarry = this.activeQuarry();
+    const playerPos = quarry.position;
+    const threatPos = o.intel.at >= 0 && !o.crowd ? o.intel.position : playerPos;
     const room = this.graph.roomAt(playerPos);
     const currentWeapon = (o.w.ctx.weapons as unknown as { current?: string } | undefined)?.current;
     const prevFlamer = this.habits.has('flamethrower');
@@ -580,7 +620,7 @@ export class PlatoonController implements HabitEmitter {
     const scheme: SchemeId = n >= 3 ? 'envelop' : 'fixAndFlank';
     this.setScheme(scheme, 'wallShooting');
     const by = this.orderBy;
-    const fwd = this.outpost.w.player.forward;
+    const fwd = this.activeQuarry().forward;
     const baseBearing = Math.hypot(fwd.x, fwd.z) > 0.1
       ? Math.atan2(fwd.x, fwd.z)
       : this.squadBearing(this.activeSquads[0]!, playerPos);

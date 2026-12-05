@@ -183,3 +183,56 @@ headless round 26 sim counted 7 of his orders given before that change.
 **Clips**: the 168 trooper rows in the four voices, 234 clips (`chatter-breeze.py --only ch.garrison.ot`), plus the General's 91
 (above). Every take read back by Whisper; `--recheck` over all 234: one mismatch ("Theatre, Golf" heard "Peter, golf"), re-made and
 passed. One clip took 12 tries on the level check ("peaky"). `--check-plan` after: only the two old never-passed clips missing, nothing new.
+
+
+---
+
+## Stage 2: Tactics, Cover Thickness & Platoon Leader (2A, 2B, 2C, 2N)
+
+- **Measuring Kit (2A):** `tools/scripts/tactics-bench.ts` runs 7 deterministic scripted player bots (`strafe`, `camp`, `run`, `sword`, `flamer`, `wallshoot`, `snipe`) on real Kill House and Office Rapier worlds (`docs/proposals/overtime-tactics-baseline.md`).
+- **Cover Thickness & Through-Wall Telemetry (2B):** `src/enemies/outpost/cover.ts` precomputes per-direction `thin` vs `thick` wall bitmasks; `Combat.ts`, `Projectiles.ts`, and `augerFire.ts` tag `throughWall` hits so squads detect wall-shooting immediately.
+- **Platoon Leader & Smarter Squads (2C, 2N):** `src/enemies/outpost/platoon/` (`exits.ts`, `habits.ts`, `orders.ts`, `platoon.ts`) runs strictly in Overtime (`overtimeActive`, zero changes to Rounds 1–10 and zero enemy stat/weapon buffs):
+  - Precomputed room/doorway graph, `HabitTracker`, honest `OrderBook` (`100%` lead time `>= 1.0 s`, `0` phantom orders), `20 s` leaderless silence on leader death (`0` leaderless orders) followed by sergeant succession, and `0.014–0.020 ms` mean think time (`<= 0.3 ms` budget).
+  - Co-op (`2N`): `PlatoonController.activeQuarry()` reads `outpost.crowd?.players()` to hunt living host/guest players seamlessly while orders ride on the existing chatter net.
+  - Boss hooks: `OvertimeLoop` wires `capturedFrames.herdTarget` -> `platoon.requestHerdTo(...)` and `provost.setDoorCoordinator(...)` -> `platoon.requestHoldDoors(...)`.
+  - Detailed benchmark report: `docs/notes/overtime-2c.md`.
+
+## Stage 3: First-Batch Specialist Troops (3A–3F, 3N)
+
+All 6 first-batch troops + Air Liaison register in `src/enemies/outpost/overtime/troops/` via `registerTroop`, have dedicated Dev Lab spawn buttons, and never appear in Rounds 1–10:
+
+- **3A Flame Trooper** (`troops/flameTrooper.ts`, `docs/notes/overtime-3a.md`): Quilted grey coat, welder hood, twin tall tanks (`+0.383 m` above shoulder), 10 m Burner stream + doorway fire denial, rear 6 m tank burst, sets `ourFlamer` fact.
+- **3B Morale Officer** (`troops/moraleOfficer.ts`, `docs/notes/overtime-3b.md`): Khaki tunic, peaked cap, clipboard, megaphone; 14 m anti-break/anti-surrender aura, immediate `<= 1 s` nerve collapse on death, 900 cr capture bounty, WebAudio megaphone speeches.
+- **3C Optic** (`troops/optic.ts`, `docs/notes/overtime-3c.md`): Half-shaved head, steel lens, telemetry pack; 1-wall/smoke shared squad fix (`<= 1 s` / `<= 2 m`), 40 m through-wall white eye glow, live commentary.
+- **3D Linked Pair** (`troops/linkedPair.ts`, `docs/notes/overtime-3d.md`): Synced ear plates + neck light strips (`cyan` / `berserk red` / `dark`), sympathetic stagger (`<= 0.2 s`), 10 s berserk + collapse on partner death, `CLEAN DISCONNECT` bonus (`<= 3 s`), split-sentence callouts.
+- **3E Weapons Team** (`troops/weaponsTeam.ts`, `docs/notes/overtime-3e.md`): Gunner + Loader carrying tripod/gun/ammo; live physics `>= 25 m` lane picker, 4.0 s setup, max 3 guns, player `E` takeover (downs helicopter tail in ~7.5 s).
+- **3F Item 9** (`troops/item9.ts`, `docs/notes/overtime-3f.md`): 2.12 m industrial cyborg (loose slot, R15+, never machine/boss rounds, no HUD bar, no slow-mo); 5 independent breakable parts (`180/180/220/150/250`) with body-light readouts, armoured core immune until a limb breaks, 1.5 s / 4 s pulse shield, 12 m leap + legless crawl, `Item9Talk` (`stockLabel` bubble).
+
+## Stage 4: The Two Overtime Bosses (4A, 4B, 4N)
+
+- **4A Captured Frame & Warrant Officer Rook** (`bosses/capturedFrame.ts`, `docs/notes/overtime-4a.md`): Rounds `18, 30, 42...` (2 Frames from ordinal 3); 6.2 m pad-bound Distraint Frame (zero wall clipping, jet descent onto `marks.ts` `MechPad` `>= 25 m` from players), 4 announced weapons (`<= 80` single hit), 6 breakable parts + 4,500 hull (`<= 5%` hit cap) with HUD part pips, blown canopy -> W.O. Rook on-foot/capture finale (slow-mo on Rook end only).
+- **4B The Provost Marshal** (`bosses/provostMarshal.ts`, `docs/notes/overtime-4b.md`): Rounds `24, 36, 48...`; 1.95 m MP commander arriving on foot with 6-man shield detail; 3 named 2,000 HP segments (`CAUTION` / `ARREST` / `SENTENCE`, `<= 4%` hit cap, 2 s break stagger), baton combo, cuff shot + reel (2 melee frees; friend tether-cut frees in co-op), single-weapon confiscation (`>= 3 s` spacing), 2 segment-2 strafing drones, and 25 m aerial snatch lift.
+
+## Stage 5: Enemy Sky Strikes & Air Liaison (5A, 5N)
+
+- `src/enemies/outpost/overtime/strikes.ts` & `troops/airLiaison.ts` (`docs/notes/overtime-5a.md`): Four strikes (`shelling`, `strafe`, `rocket`, `bombs`) with strict warning floors, zero damage under roofs (`isUnderRoof`), Air Liaison (back radio + 2.0 m aerial + red laser designator) whose death scatters strikes `>= 12 m` and cancels 1/3, shootable Strafe Jet, and HUD warning chip. Never fires on machine or boss rounds.
+
+## Stage 6: Machine Rounds — Helicopters & Strike Jets (6A, 6N)
+
+- `src/enemies/outpost/overtime/machines.ts` (`docs/notes/overtime-6a.md`): Attack helicopters (R14+, 150 s fuel egress) and Strike Jets (R17/R26+, `>= 2.5 s` view at `>= 10 deg`), Quiver air lock + AA Sentry 20 mm air targeting, safe wreck landing (`>= 8 m` from players, walking routes preserved across 14 wrecks), starter-gun winnability, and `MINI_BOSS_CLEAR_BONUS` withholding if every machine departs on fuel without a takedown.
+
+## Stage 7: Tank Drop by Parachute (7A, 7N)
+
+- `src/enemies/outpost/overtime/tankDrop.ts` (`docs/notes/overtime-7a.md`): Rounds `20, 29, 38...` (2 tanks from R38+); 4-turboprop cargo plane (`4.0 s` warning), `9.0 s` descent under 3 shootable `9.0 m` canopies on `12.0 m` lines over a `4.2 x 8.8 m` pallet, 3 canopy-shot outcomes (`engineFire`, `trackOff` / `-30%` HP, `DELIVERY REFUSED`), `220` dmg / `7.0 m` landing blast, 2.5 s cut-away delay into stationary fighting tank, and real-Rapier Office Car Park Level 2 firing coverage.
+
+## Consolidated Net Writer (2D + 3W–7W)
+
+- `src/enemies/outpost/chatter/lines.json` extended strictly append-only (`3,387 -> 4,006` rows, `+619` new rows across 29 new Overtime `CommsKind` concepts; all original rows `0..3386` preserved byte-for-byte).
+- `OvertimeNet` (`netTalk.ts`) & `OutpostNetVoice` (`netVoice.ts`) wired live to `overtime:order`, `overtime:scheme`, `overtime:fact`, `overtime:boss`, `overtime:strike`, `overtime:machine`, `overtime:tankDrop`, and `overtime:canopy`, strictly gated to `round >= 11`.
+- Speaker bubble styles in `src/ui/hud/bubbles.ts` & `src/ui/css/hud.css`: `stockLabel` (Item 9), `rank` (Platoon Leader), `capitals` (Morale Officer megaphone), `brackets`, and `floating`.
+- Detailed breakdown: `docs/notes/overtime-net-writer.md`.
+
+## Co-op Replication & Proofs (1N, 2N, 3N, 4N, 5N, 6N, 7N)
+
+- Wire modules in `src/net/world/`: `overtime.ts` (1N choice/air/late-join), `overtimeTroops.ts` (3N all 7 troops + `otgun`), `overtimeStrikes.ts` (5N seed-driven marks + host-only damage), `overtimeBosses.ts` (4N Frame pose/parts + Provost cuffs/friend-rescue + slow-mo notice gate), `overtimeMachines.ts` (6N multi-heli + jets), `overtimeTankDrop.ts` (7N plane/canopies/pallet `<= 1 m` sync), and `credit.ts` attribution rules.
+- All 9 Overtime browser co-op proofs registered in `tools/scripts/coop-all.mjs` (`overtime-choice`, `overtime-air`, `overtime-late`, `chatter-overtime`, `overtime-troops`, `overtime-strikes`, `overtime-bosses`, `overtime-machines`, `overtime-tankdrop`). Details in `docs/notes/overtime-3n5n.md` and `docs/notes/overtime-467n.md`.
