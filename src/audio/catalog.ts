@@ -1072,6 +1072,11 @@ const execSamples: SoundDef[] = [
   execPack('stomp_crunch', ['stomp_crunch_1.mp3', 'stomp_crunch_2.mp3'], 0.42, 'bone_crack', { priority: 9, pitchJitter: 0.03, send: 0.12 }),
   execPack('stomp_sub', ['stomp_sub_1.mp3', 'stomp_sub_2.mp3'], 0.40, 'body_thud', { priority: 9, pitchJitter: 0.02, send: 0.08 }, 0.52),
   execPack('stomp_splat', ['stomp_splat_1.mp3', 'stomp_splat_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04, send: 0.12 }),
+  // `stomp_snap` (owner, 2026-12-05): the pass-1 `exec_neck_snap` takes, byte for byte, played by `stomp.ts` beside `stomp_hit` as a
+  // bright crack on top (centroid 2497/4656 Hz). loud48 0.1106/0.2579 (rms 0.0448/0.0928); pack mean (0.1106*2 + 0.2579)/3 = 0.1597
+  // -> trimFor 1.878. Level 0.16 (vol 0.533): loud take 2 plays at 0.258 and take 1 at 0.111, under the crunch's 0.30-0.33 in the
+  // stack (level 0.42 x 0.76), so the snap adds top end without outgrowing the crunch.
+  execPack('stomp_snap', ['stomp_snap_1.mp3', 'stomp_snap_2.mp3'], 0.16, 'bone_crack', { priority: 9, pitchJitter: 0.03, send: 0.1 }),
 
   // Head rip execution (pass 2 replaced `exec_neck_snap` with deeper muffled-through-flesh breaks; 71.7/57.8% energy < 120 Hz,
   // centroid 499/949 Hz vs pass-1 2497/4656 Hz). Pack mean loud48 (0.1764*2 + 0.1450)/3 = 0.1659 -> trimFor = 1.808;

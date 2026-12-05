@@ -11,7 +11,7 @@
  *                   crisp loaded apex beat (0.28..0.32 s) with a subtle upward camera lift as weight shifts overhead.
  *   - 0.32..0.38 s  Explosive Downward Push Kick & Head Burst: knee snaps violently from acute flexion to extended,
  *                   stamping the flat boot sole straight onto the skull at `KILL` (0.38 s); camera plunges & shakes,
- *                   `stomp_hit` crunches, and `execute_stomp` bursts the head (`gore.headshot(..., 'burst')`).
+ *                   `stomp_hit` crunches with `stomp_snap` cracking on top, and `execute_stomp` bursts the head (`gore.headshot(..., 'burst')`).
  *   - 0.61..0.84 s  Smooth Exit: knee re-bends as boot retracts, camera eases back to standing eye height & level pitch,
  *                   weapon draws back up.
  */
@@ -90,6 +90,7 @@ const scene: ExecScene = {
     { t: WINDUP, sound: 'gear_rustle', at: 'head', volume: 0.65, pitch: 1.08 },
     { t: 0.24, sound: 'vox_pain', at: 'head', volume: 0.6, pitch: 1.15 },
     { t: KILL - 0.03, sound: 'stomp_hit', at: 'head', volume: 1.05 },
+    { t: KILL - 0.03, sound: 'stomp_snap', at: 'head', volume: 1 },
     { t: KILL, shake: 0.45 },
     { t: KILL, kick: [-0.07, 0] },
     { t: KILL, fov: [5.5, 0.16] },
