@@ -108,6 +108,14 @@ One call, all layers start on the same audio frame.
 | `katana_tornado` | Stand-in. `sword_sweep` at 0.9, then at 1.25 160 ms later + `sword_swing` at 0.85. The tornado's full turn |
 | `katana_wave` | Stand-in. `sword_windup` at 3, cut at 140 ms + `sword_sweep` at 0.8 + `sword_swing` at 1.1. The flying slash leaving the blade; its burst on a wall is the `finisher` explosion's own sound |
 | `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
+| `katana_tap` | Execution stand-in (2026-12-05). `gear_rustle` at 1.6, cut at 130 ms, 0.92 + `sword_deflect` at 1.05, cut at 84 ms, 0.124. The edge laid on the back of a neck: a tick and cloth, about 0.08 s heard |
+| `katana_thumb` | Execution stand-in. `sword_deflect` at 1.35, cut at 81 ms, 0.5. The guard thumbed 2 cm out of the sheath: one small click |
+| `katana_clang` | Execution stand-in. `impact_metal` 0.43 + `sword_hit1` at 1.15, 0.43. The flat of the blade on a rifle |
+| `katana_flick` | Execution stand-in. `sword_swing` at 1.8, cut at 216 ms (0.12 s heard), 0.7 + `blood_splatter` 100 ms later, 0.2. The blood shake: a hard whip, then the spatter |
+| `katana_sheath` | Execution stand-in, until a real recording. `sword_windup` at 1.6 from 0.38 s in, cut at 240 ms (0.15 s heard, rising to the windup's top), 0.9. Steel sliding into the sheath |
+| `katana_click` | Execution stand-in, until a real recording. `sword_deflect` at 1.65, cut at 83 ms, 0.32 + `gear_rustle` at 2, cut at 100 ms, 0.6. The guard meeting the sheath's mouth |
+| `katana_throat` | Execution stand-in. `blood_spray_long` 0.28 + `blood_spray_jet` 0.28 + `exec_bleed_gush` 0.17 + `vox_choke` at 0.9, 120 ms later, 0.28. A cut throat: a wet rush and a choke, 2.5 s |
+| `katana_energy_off` | Execution stand-in. `lance_plasma` at 0.6, cut at 72 ms (0.12 s heard), 0.2. The energy blade snapping off |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
 | `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
@@ -122,6 +130,16 @@ One call, all layers start on the same audio frame.
 | `furrow_bayonet_stab` | Sample `guns/furrow_bayonet_stab.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.330 s, loudness 0.226, level 0.16 on `player`). Heavy steel bayonet thrust and lunge air cut |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
+A layer must be one sound (a sample or synth): `layer()` skips a stack, group or distance id, so `katana_shing` is written out as
+`sword_deflect` inside the katana execution stacks. `duration` and `offset` are in the recording's own time, so a layer at pitch 1.6
+cut at 0.24 s is heard for 0.15 s.
+
+**The katana execution stand-ins** (`katana_tap` to `katana_energy_off`, 2026-12-05) are levelled so each one's peak sits within
+2 dB of `katana_stab`'s (-13.15 dBFS before the mixer), on every take of every pack in it: rendered offline from the game's own
+loaded buffers and `levelOf` gains, as `Voice.begin` plays them (the audio report does not render stacks). Measured peaks against
+`katana_stab`, loudest take / quietest take: tap -0.2/-1.5, thumb +0.1/-1.1, clang -0.2/-0.3, flick -0.6/-0.6, sheath -0.3/-0.3,
+click -0.5/-1.2, throat -0.2/-2.0, energy off -0.4/-1.3 dB. `katana_sheath` and `katana_click` are stand-ins the owner agreed to
+until real recordings come; the rest may be replaced too (docs/proposals/katana-executions.md, section 12).
 
 **Headshot.** The first game started `enemy_headshot3` at `currentTime = 1.0` to skip its leading silence. Here the load-time
 trim does that for every caller, so no one passes `offset`, and passing one would skip the sound itself. Measured from the file

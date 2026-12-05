@@ -29,6 +29,7 @@ import { markKitImpact, rayKit, raySkin } from './surface';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
+import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning } from './seize';
 import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
@@ -959,11 +960,16 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.onDeath(char);
     const existing = this.owned.get(char);
     if (existing) {
-      if (existing.down) this.endDown(existing);
+      const wasDown = existing.down !== null;
+      if (wasDown) this.endDown(existing);
       if (existing.rag?.active) {
         // Rapid further hits kill outright, and a repeat death call on a body going down is exactly that.
         existing.rag.muscle?.dropNow();
         if (options?.limp) existing.rag.goLimp();
+        if (wasDown && options?.seize && !isMachine(char)) {
+          existing.freshAt = this.ctx.time.elapsed;
+          existing.rag.muscle?.startSeize(options.seize);
+        }
         if (options?.impulses) {
           for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse);
         }
@@ -1109,6 +1115,7 @@ export class Gore implements GoreSystem {
       // A body its owner still runs (stage 4a) takes more than rounds: a further stagger, a fall, a real knockdown.
       if (options && existing.rag.muscle?.collapse?.stand?.led && this.strikeLed(existing, existing.rag, options)) return true;
       this.strikeDown(existing, existing.rag, options);
+      if (options?.posture && !isMachine(char)) existing.rag.muscle?.reflex?.applyPosture(options.posture);
       return true;
     }
     if (!MuscleTuning.enabled || !char.anim.getUp || this.knockedDown() >= GoreTuning.maxKnockdowns) return false;
@@ -1153,7 +1160,8 @@ export class Gore implements GoreSystem {
     if (strength) muscle.strengthen(strength, true);
     const dir = options?.impact?.dir ?? options?.topple ?? null;
     const plank = !drive && options?.topple !== undefined;
-    const reflex = new Reflex(rag, muscle, char.anim, { lie: options?.lie ?? t.knockdownLie, hurt, groundY: ground, dir, plank, knockout: !drive && options?.knockout });
+    const posture = !drive && !isMachine(char) ? options?.posture : undefined;
+    const reflex = new Reflex(rag, muscle, char.anim, { lie: options?.lie ?? t.knockdownLie, hurt, groundY: ground, dir, plank, knockout: !drive && options?.knockout, posture });
     muscle.startReflex(reflex);
     if (drive) {
       if (DevFlags.balancer && isHumanoidRig(body.info)) {
@@ -1226,6 +1234,7 @@ export class Gore implements GoreSystem {
     const dir = options.impact?.dir ?? options.topple ?? null;
     const reflex = new Reflex(rag, muscle, body.char.anim, {
       lie: options.lie ?? GoreTuning.knockdownLie, hurt: down.hurt, groundY: drive.ghost.y, dir, plank: options.topple !== undefined, knockout: options.knockout,
+      posture: !isMachine(body.char) ? options.posture : undefined,
     });
     // What the hit gave it on top of the walk it was on (a kick's launch): on the whole body, as the speed a fresh
     // knockdown starts at would be.
@@ -1918,8 +1927,12 @@ export class Gore implements GoreSystem {
       }
     }
     this.strike(body.rag, options, 1);
-    const twitch = options?.twitch ?? (char.severed.has('head') ? (options?.limp ? GoreTuning.headshotTwitch : 1) : 0);
-    if (twitch > 0 && !isMachine(char)) body.rag.muscle?.startTwitch(twitch);
+    if (options?.seize && !isMachine(char)) {
+      body.rag.muscle?.startSeize(options.seize);
+    } else {
+      const twitch = options?.twitch ?? (char.severed.has('head') ? (options?.limp ? GoreTuning.headshotTwitch : 1) : 0);
+      if (twitch > 0 && !isMachine(char)) body.rag.muscle?.startTwitch(twitch);
+    }
     this.enforceBudget();
   }
 
@@ -1991,11 +2004,44 @@ export class Gore implements GoreSystem {
     this.over = live > t.maxRagdolls;
   }
 
+  private readonly seizeCap: { body: DeadBody; dist2: number }[] = [];
+
+  /** Keep at most `SeizeTuning.maxActive` dead corpses actively seizing simultaneously, favouring nearest to player. */
+  private capActiveSeizes(): void {
+    const cap = SeizeTuning.maxActive;
+    const list = this.seizeCap;
+    let count = 0;
+    const player = this.ctx.player?.position;
+    const hasPlayer = player?.isVector3 === true;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const b = this.bodies[i]!;
+      if (b.down || b.sinking >= 0 || !b.rag?.active) continue;
+      const seize = b.rag.muscle?.seize;
+      if (!seize || !seize.active || seize.phase === 'fade') continue;
+      const d2 = hasPlayer ? b.rag.center.distanceToSquared(player) : b.rag.age;
+      if (count < list.length) {
+        list[count]!.body = b;
+        list[count]!.dist2 = d2;
+      } else {
+        list.push({ body: b, dist2: d2 });
+      }
+      count++;
+    }
+    if (count <= cap) return;
+    list.length = count;
+    list.sort((a, b) => a.dist2 - b.dist2);
+    for (let i = cap; i < count; i++) {
+      list[i]!.body.rag?.muscle?.seize?.cancel(0.25);
+    }
+  }
+
   /** Frozen mid-collapse, a body would stand there for good. Frozen alive, it would never get up. A staked one hangs. */
   private freezable(b: DeadBody, keep?: PinTarget): boolean {
     return b !== keep && b.vapor < 0 && b.rag !== null && b.rag.active && b.stakes.length === 0 && !b.rag.muscle?.collapse && !b.down
       // The heat is still drawing a burning corpse up (fire.ts): frozen now, it would stop half way.
-      && !this.fire.curling(b.char);
+      && !this.fire.curling(b.char)
+      // Give a freshly seizing corpse a brief grace window before an over-budget pile freezes it.
+      && !(b.rag.muscle?.seizing && this.fallen(b, this.ctx.time.elapsed) < SeizeTuning.budgetGrace);
   }
 
   /**
@@ -2934,6 +2980,15 @@ export class Gore implements GoreSystem {
         const headBone = info.children[neck]![0] ?? neck;
         const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
         down.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
+        if (wasDown && !isMachine(char) && down.rag.muscle) {
+          const m = down.rag.muscle;
+          const side = fencingSideFromHit(yawOf(char.root.quaternion), damage.dir, m.random());
+          const seize = rollHeadshotSeize(partial ? 'partial' : 'hole', damage.type === 'melee', () => m.random(), side);
+          if (seize) {
+            down.freshAt = this.ctx.time.elapsed;
+            m.startSeize(seize);
+          }
+        }
       }
       if (wasDown && !isStomp) this.ctx.audio.play('enemy_die', { position: at, volume: 0.5 });
       return;
@@ -2983,6 +3038,12 @@ export class Gore implements GoreSystem {
       const headBone = info.children[neck]![0] ?? neck;
       const snapForce = clamp((damage.force || 12) * 0.45, 3, 14);
       body.rag.applyImpulse(headBone, damage.point, _v.copy(damage.dir).normalize().multiplyScalar(snapForce));
+    }
+    if (!isMachine(char) && (what === 'hole' || partial) && body.rag?.muscle) {
+      const m = body.rag.muscle;
+      const side = fencingSideFromHit(yawOf(char.root.quaternion), damage.dir, m.random());
+      const seize = rollHeadshotSeize(partial ? 'partial' : 'hole', damage.type === 'melee', () => m.random(), side);
+      if (seize) m.startSeize(seize);
     }
     if (!isStomp) audio.play('enemy_die', { position: at, volume: 0.5 });
   }
@@ -4107,7 +4168,9 @@ export class Gore implements GoreSystem {
         target.smearAt.copy(target.rag.center);
       }
       // A round is motion the budget cannot see once the frame has been measured: dated from its waking alone, a corpse
-      // under fire froze and woke every 0.6 s, leaving a pool each time.
+      // under fire froze and woke every 0.6 s, leaving a pool each time. Capture whether it just started this frame so
+      // same-frame shotgun pellets do not immediately cancel a headshot seize.
+      const wasFreshThisFrame = target.freshAt === this.ctx.time.elapsed;
       target.freshAt = this.ctx.time.elapsed;
       const muscle = target.rag?.muscle;
       let drive = muscle?.collapse ?? null;
@@ -4116,6 +4179,9 @@ export class Gore implements GoreSystem {
       if (WEIGHT_PASS && drive && hit.region === 'head') {
         target.rag!.goLimp();
         drive = null;
+      } else if (!wasFreshThisFrame && hit.region === 'head' && !machine && (muscle?.seize || (muscle?.twitch ?? 0) > 0)) {
+        // Mercy double-tap to the head silences an active post-mortem seize or decap twitch immediately.
+        target.rag!.goLimp();
       }
       const force = corpseForce(char, damage, this.ctx.time.elapsed);
       const dv = (force * DevFlags.force) / target.info.mass;
@@ -4661,8 +4727,16 @@ export class Gore implements GoreSystem {
       rag.drive();
       rag.measure(dt, t.calmSpeed, t.calmSpin);
       rag.muscle?.sampleReflex(dt);
+      rag.muscle?.sampleSeize(dt);
       const bodyMat = ragdollMaterialOf(b.char.archetype);
       const bodyWet = bodyMat !== 'machine' && !this.fire.sooted(b.char);
+      if (rag.muscle?.seize?.foleyPending) {
+        rag.muscle.seize.foleyPending = false;
+        if (bodyMat !== 'machine' && now >= rag.nextRustleAt) {
+          const rustleKind = bodyMat === 'armored' ? 'gear' : 'rustle';
+          rag.nextRustleAt = this.impacts.rustle(rustleKind, 0.32, rag.center, bodyMat, rag.nextRustleAt, 0.34);
+        }
+      }
       this.hear(rag, bodyMat, bodyWet);
       if (!isMachine(b.char) && rag.speed > 1.2 && b.smearLeft > 0 && !this.fire.sooted(b.char)) {
         const moved = _v.copy(rag.center).sub(b.smearAt);
@@ -4691,8 +4765,9 @@ export class Gore implements GoreSystem {
         else if (rag.muscle?.reflex?.ready) this.handBack(b);
         continue;
       }
-      if ((rag.calm > t.settleTime || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
+      if (((rag.calm > t.settleTime && !rag.muscle?.seizing) || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
     }
+    this.capActiveSeizes();
     // Over the ragdoll budget, what was too fresh or too fast to freeze is looked at again now it has been measured. With
     // `?mass=0` the budget was only ever kept when something died or woke, as before.
     if (MASS_PASS && this.over) this.budgetRagdolls();

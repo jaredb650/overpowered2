@@ -23,6 +23,7 @@ import type { AnimAction, CharacterAnimation, CharacterInstance } from '../../co
 import { DevFlags } from '../../core/devflags';
 import type { GetUpKind } from '../../characters/animation/getUp';
 import type { Enemy } from '../../enemies/Enemy';
+import { decodeKoPosture, encodeKoPosture } from '../../gore/seize';
 import type { KnockdownOptions } from '../../gore/muscles';
 import type { WorldContext, WorldModule } from './context';
 import { motionSample } from './motion';
@@ -182,6 +183,7 @@ export class Moves implements WorldModule {
       o?.lie ?? -1, o?.rise ?? -1, o?.hurt ?? -1,
       wound?.bone ?? -1, wound ? wound.point.x - p.x : 0, wound ? wound.point.y - p.y : 0, wound ? wound.point.z - p.z : 0,
       o?.knockout ? 1 : 0, o?.stumble?.seconds ?? 0, o?.stumble?.budget ?? -1, o?.roll ?? 0,
+      encodeKoPosture(o?.posture),
     ], now);
   }
 
@@ -336,6 +338,8 @@ export class Moves implements WorldModule {
       o.stumble = { seconds: Math.min(3, n(19)), budget, led, told: led };
     }
     if (n(21) > 0) o.roll = Math.min(10, n(21));
+    const posture = decodeKoPosture(n(22));
+    if (posture) o.posture = posture;
     if (!gore.knockdown(char, o)) {
       // Refused as a stumble (no room for one more, uneven ground here): the plain fall, as the host's own code falls back.
       // One the host's body may catch is not a fall, though: the copy stays on its animation.

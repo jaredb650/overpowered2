@@ -449,7 +449,7 @@ export class FireField {
   private drawUpBoxer(f: Fire, now: number, dt: number): boolean {
     const rag = this.ragOf(f.body!);
     if (!rag?.active) return false;
-    if (rag.muscle?.collapse) return true;
+    if (rag.muscle?.collapse || rag.muscle?.seizing) return true;
     const t = FireTuning;
     const pose = t.curlPose;
     const b = t.boxer;

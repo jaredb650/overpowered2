@@ -13,11 +13,13 @@
  */
 import * as THREE from 'three';
 import { CG, type CharacterAnimation, type RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { clamp, damp, lerp, smoothstep } from '../core/math';
 import type { GetUpKind } from '../characters/animation/getUp';
 import { GRAVITY } from '../physics/Physics';
 import { KNOCK_PASS, STRENGTH_PASS, type MuscleState } from './muscles';
 import type { Rag, RagPart } from './rag';
+import { canSeizeRig, SeizeState, SeizeTuning, type KoPosture } from './seize';
 
 export type ReflexPhase = 'fall' | 'lying' | 'struggle' | 'gather';
 
@@ -309,6 +311,8 @@ export class Reflex {
   readonly plank: boolean;
   /** Knocked cold by a head hit. See `ReflexTuning.koSeconds`. */
   readonly knockout: boolean;
+  /** Active neurological posture (fencing, decorticate, decerebrate, spine, shock), or null. */
+  seize: SeizeState | null = null;
   kind: GetUpKind = 'prone';
   /** Where the hips sit at the frame of the get-up it is handed back at, relative to where it will stand, and their turn. */
   readonly startHips = new THREE.Vector3();
@@ -376,7 +380,7 @@ export class Reflex {
     private readonly rag: Rag,
     private readonly muscle: MuscleState,
     private readonly anim: CharacterAnimation,
-    options: { lie: number; hurt: number; groundY: number; dir: THREE.Vector3 | null; plank: boolean; knockout?: boolean },
+    options: { lie: number; hurt: number; groundY: number; dir: THREE.Vector3 | null; plank: boolean; knockout?: boolean; posture?: KoPosture },
   ) {
     this.plank = options.plank;
     this.knockout = KNOCK_PASS && options.knockout === true;
@@ -392,6 +396,19 @@ export class Reflex {
     if (options.dir) this.fallDir.set(options.dir.x, 0, options.dir.z);
     this.bind();
     if (this.plank) this.lockTrunk();
+    if (options.posture) this.applyPosture(options.posture);
+  }
+
+  /** Locks this downed living body into a neurological posture (fencing, decorticate, decerebrate, spine, shock). */
+  applyPosture(posture: KoPosture): void {
+    if (!DevFlags.seize || this.dying >= 0 || !canSeizeRig(this.rag.info)) return;
+    if (this.phase === 'struggle' || this.pushed) this.abortStruggle();
+    this.ready = false;
+    this.seize = new SeizeState(
+      { kind: posture.kind, side: posture.side, tonic: posture.hold, intensity: posture.intensity },
+      true,
+      () => this.muscle.random(),
+    );
   }
 
   /** Legs and spine hold the shape they were hit in, from the first step, so the body goes over in one piece. */
@@ -461,6 +478,7 @@ export class Reflex {
         at.z += (bind[o + 2]! - bind[c + 2]!) / this.arms.length;
       }
     }
+    this.seize?.rebind();
     if ((this.phase === 'struggle' || this.pushed) && !this.canPush()) {
       this.abortStruggle();
     }
@@ -503,6 +521,7 @@ export class Reflex {
   struck(strength: number): void {
     if (this.dying >= 0) return;
     this.ready = false;
+    if (this.seize && this.seize.kind !== 'shock' && strength >= 0.45) this.seize.cancel(0.18);
     // Fighting up, what it takes adds up, and `sample` puts it back down past `struggleKnock`.
     if (this.phase === 'struggle' || this.pushed) {
       this.blow += strength;
@@ -572,6 +591,7 @@ export class Reflex {
    */
   die(): void {
     if (this.dying < 0) this.dying = ReflexTuning.dieSeconds;
+    this.seize?.cancel(0.25);
     this.lift.force = 0;
     this.ready = false;
   }
@@ -702,6 +722,39 @@ export class Reflex {
     _front.set(0, 0, 1).applyQuaternion(chest.q);
     _up.set(0, 1, 0).applyQuaternion(chest.q);
     _left.set(1, 0, 0).applyQuaternion(chest.q);
+    const seize = this.seize;
+    if (seize && seize.active) {
+      if (seize.phase !== 'fade') {
+        seize.sample(rag, dt);
+        this.lift.force = 0;
+        if (!seize.active) this.seize = null;
+        return;
+      }
+      // Fade phase: snapshot current posture targets, run normal Reflex underneath, then slerp cleanly out.
+      for (const part of rag.parts) if (part.parent) this.keep[part.bone]!.copy(part.muscle!.pose);
+      seize.sample(rag, dt);
+      const w = seize.weight;
+      if (this.phase === 'fall') this.poseFall(hips, chest);
+      else if (this.phase === 'lying') {
+        this.poseLying(chest);
+        if (this.rollLeft > 0 && this.dying < 0) this.rolling(dt);
+      } else if (this.phase === 'struggle') {
+        if (this.slump < 0) this.poseStruggle();
+        else this.poseSlump();
+      }
+      this.easeOff(dt);
+      this.setStrengths(dt);
+      if (w > 0) {
+        for (const part of rag.parts) {
+          if (!part.parent || (seize.legsParalysed && part.muscle!.role === 'leg')) continue;
+          const pose = part.muscle!.pose;
+          _q.copy(pose);
+          pose.slerpQuaternions(_q, this.keep[part.bone]!, w);
+        }
+      }
+      if (!seize.active) this.seize = null;
+      return;
+    }
     if (this.phase === 'fall') this.poseFall(hips, chest);
     else if (this.phase === 'lying') {
       this.poseLying(chest);
@@ -745,7 +798,7 @@ export class Reflex {
       if (this.landed > t.landHold || this.time > t.maxFall) this.enter('lying');
     } else if (this.phase === 'lying') {
       const calm = hips.v.length() < t.gatherSpeed || this.time > this.lie + t.gatherPatience;
-      if (this.dying < 0 && this.time > this.lie && calm) this.rise();
+      if (this.dying < 0 && !this.seize?.active && this.time > this.lie && calm) this.rise();
     } else if (this.phase === 'struggle') {
       // Dead, it gets no further up and is not handed back.
       if (this.dying < 0) {
@@ -871,7 +924,8 @@ export class Reflex {
 
   /** 1 while legs are locked for a body tipping over its feet, fading to nothing. */
   private get plankLeft(): number {
-    const seconds = this.knockout ? ReflexTuning.koPlank : ReflexTuning.plankSeconds;
+    const stiff = this.seize?.active && !this.seize.legsParalysed;
+    const seconds = stiff ? SeizeTuning.livingPlankSeconds : this.knockout ? ReflexTuning.koPlank : ReflexTuning.plankSeconds;
     return this.plank ? 1 - smoothstep(seconds * 0.6, seconds, this.age) : 0;
   }
 

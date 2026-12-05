@@ -118,6 +118,13 @@ export const DevFlags = {
    */
   boxer: on('boxer'),
   /**
+   * Neurological posturing and seizing on ragdolls (gore/seize.ts): living KOs/concussions can lock into fencing,
+   * decorticate or decerebrate postures instead of dropping pure limp; fatal non-decapitating and partial headshots,
+   * spinal hits and shock deaths run a tonic -> clonic -> limp seize curve with merged wrist/ankle curl and grounded
+   * distal twitching. Off (`?seize=0`) restores plain limp KOs and silent headshots.
+   */
+  seize: on('seize'),
+  /**
    * White phosphorus burns as its own kind (gore overhaul 2, stage 3c; gore/phosphorus.ts, docs/notes/gore.md "White
    * phosphorus"): burning specks stuck to the body spitting white sparks, thick white smoke and a cold white light, few
    * flames; it cooks a body through in 1.5 s and cannot be put out; a man caught by it stops dead, claws at himself,
