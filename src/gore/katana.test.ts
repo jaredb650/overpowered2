@@ -233,7 +233,7 @@ describe('G2: prepared ahead', () => {
     expect(gore.sliced.lastKatana).toBe('fresh');
   });
 
-  it('a slice with empty options is the plain slice: the same pieces, hold and parting', () => {
+  it('a slice with empty options is the plain slice: the same pieces and hold, and the same speeds along the cut and across it', () => {
     const plain = (opts?: DamageInfo['sliceOpts']) => {
       gore.clear();
       const c = spawn();
@@ -242,12 +242,16 @@ describe('G2: prepared ahead', () => {
       gore.slice(c, p, n, slash(c, p, v(1, 0, 0), { slicePlaneNormal: n, sliceOpts: opts }));
       return halves().map(h => ({ n: h.side.geometry.getIndex()!.count, slide: h.slide.clone(), release: h.releaseAt - ctx.time.elapsed }));
     };
+    const n = v(0.2, 1, 0).normalize();
+    const down = v(0, -1, 0).addScaledVector(n, n.y).normalize();
     const a = plain(undefined);
     const b = plain({});
     expect(b.length).toBe(a.length);
     for (let i = 0; i < a.length; i++) {
       expect(b[i]!.n).toBe(a[i]!.n);
-      expect(b[i]!.slide.distanceTo(a[i]!.slide)).toBeLessThan(1e-9);
+      // Along the cut and across it as the plain slice; only the blade's carry is kept to what lies across both (fix 4).
+      expect(b[i]!.slide.dot(n)).toBeCloseTo(a[i]!.slide.dot(n) - 0.4 * v(1, 0, 0).dot(n), 9);
+      expect(b[i]!.slide.dot(down)).toBeCloseTo(a[i]!.slide.dot(down) - 0.4 * v(1, 0, 0).dot(down), 9);
       expect(b[i]!.release).toBeCloseTo(SliceTuning.holdSeconds, 6);
     }
   });
@@ -349,10 +353,10 @@ describe('G5: a cut line on a living man', () => {
         expect(width).toBeLessThanOrEqual(0.01);
         // On the plane, within half its width and the lift off the skin.
         expect(Math.abs(a.clone().add(b).multiplyScalar(0.5).sub(p).dot(n))).toBeLessThan(0.006);
-        // The camera's side of him.
+        // The camera's side of him (to a little past side on, `line.facing`).
         const fn = v(mesh.geometry.getAttribute('normal').getX(i), mesh.geometry.getAttribute('normal').getY(i), mesh.geometry.getAttribute('normal').getZ(i))
           .transformDirection(mesh.matrixWorld);
-        expect(fn.dot(camera.position.clone().sub(a))).toBeGreaterThan(0);
+        expect(fn.dot(camera.position.clone().sub(a).normalize())).toBeGreaterThan(KatanaGoreTuning.line.facing - 0.05);
         quads++;
       }
     }
@@ -574,5 +578,117 @@ describe('the pure pieces', () => {
     expect(front).toBeGreaterThan(all * 0.3);
     expect(front).toBeLessThan(all * 0.6);
     for (let i = 0; i < front; i++) expect(out[i * 9 + 2]! + out[i * 9 + 5]!).toBeGreaterThan(0);
+  });
+});
+
+/** A body the pool gives back and spawns again, as `Character` is: the same instance, its life counted on. */
+class Pooled extends TestDummy {
+  epoch = 0;
+  override release(): void {
+    this.epoch++;
+    this.root.removeFromParent();
+  }
+}
+
+describe('fix round (review of e74bf73ec)', () => {
+  it('1: a pooled body spawned again at once has none of the last man\'s line, spray, rope or precut', () => {
+    for (const told of [true, false]) {
+      gore.clear();
+      const c = spawn(0, 0, 0, Pooled);
+      gore.cutLine!(c, bonePos(c, B.hips).add(v(0, -0.02, 0)), v(0.2, 1, 0).normalize(), true);
+      gore.throatSpray!(c, v(1, 0.2, 0));
+      gore.precut!(c, fourPlanes(c));
+      step(2);
+      expect(gore.katana.linesOn(c)).toBe(1);
+      expect(gore.spurts.pumping).toBe(1);
+      // Given back (the game tells gore first; a body could also come back without it) and spawned again before gore's next frame.
+      if (told) gore.releaseChar(c);
+      c.release();
+      c.root.position.set(10, 0, 0);
+      scene.add(c.root);
+      c.root.updateMatrixWorld(true);
+      step(14);
+      expect(gore.katana.linesOn(c)).toBe(0);
+      expect(gore.katana.sprayCount).toBe(0);
+      expect(gore.spurts.pumping).toBe(0);
+      expect(gore.sliced.precuts).toBe(0);
+      // And a slice of the new man is cut from him, not from the old precut.
+      killFour(c);
+      expect(gore.sliced.lastKatana).toBe('fresh');
+    }
+  });
+
+  it('2: four planes with the plain hold: every piece stays within 2 mm until its own release', () => {
+    const c = spawn();
+    const [a, ...more] = fourPlanes(c);
+    gore.slice(c, a!.point, a!.normal, slash(c, a!.point, v(1, 0, 0), { sliceOpts: { more } }));
+    const pieces = halves();
+    expect(pieces.length).toBeGreaterThanOrEqual(6);
+    const start = pieces.map(h => h.mesh.position.clone());
+    let checked = 0;
+    for (let f = 0; f < 20; f++) {
+      const held = pieces.map(h => h.releaseAt > 0);
+      step(1);
+      pieces.forEach((h, i) => {
+        // Held through the whole of that frame: it has not moved.
+        if (held[i] && h.releaseAt > 0) {
+          expect(h.mesh.position.distanceTo(start[i]!)).toBeLessThan(0.002);
+          checked++;
+        }
+      });
+    }
+    expect(checked).toBeGreaterThan(pieces.length * 4);
+    for (const h of pieces) expect(h.releaseAt).toBe(0);
+  });
+
+  it('3: a precut is cut afresh when his head has turned 45 degrees, though no joint has moved', () => {
+    const c = spawn();
+    gore.precut!(c, fourPlanes(c));
+    step(4);
+    c.bones[B.head]!.rotation.y += Math.PI / 4;
+    c.root.updateMatrixWorld(true);
+    killFour(c);
+    expect(gore.sliced.lastKatana).toBe('fresh');
+  });
+
+  it('4: the rising split gets the speeds asked for along their lines: part 1.2 and slide 0.8 within 10%', () => {
+    const c = spawn();
+    const p = bonePos(c, B.hips).add(v(0, 0.05, 0));
+    const n = v(0.81, 0.58, 0).normalize();
+    const dir = v(-0.5, 0.8, -0.3).normalize();
+    gore.slice(c, p, n, slash(c, p, dir, { slicePlaneNormal: n, sliceOpts: { part: 1.2, slide: 0.8 } }));
+    const down = v(0, -1, 0).addScaledVector(n, n.y).normalize();
+    const upper = halves().find(h => h.slide.dot(down) > 0.1);
+    expect(upper).toBeDefined();
+    expect(upper!.slide.dot(down)).toBeGreaterThan(0.8 * 0.9);
+    expect(upper!.slide.dot(down)).toBeLessThan(0.8 * 1.1);
+    for (const h of halves()) {
+      expect(Math.abs(h.slide.dot(n))).toBeGreaterThan(1.2 * 0.9);
+      expect(Math.abs(h.slide.dot(n))).toBeLessThan(1.2 * 1.1);
+      expect(h.slide.length()).toBeLessThanOrEqual(KatanaSlice.maxSpeed + 1e-9);
+    }
+  });
+
+  it('5: a vaporizing four-plane cut on a full field keeps every piece not sinking under the hard cap', () => {
+    const live = () => halves().filter(h => h.sinking < 0).length;
+    for (let i = 0; i < 12 && live() < SliceTuning.hardCap; i++) killFour(spawn(i * 2 - 12, 4));
+    expect(live()).toBeGreaterThanOrEqual(SliceTuning.hardCap - 8);
+    killFour(spawn(0, -4), true);
+    expect(live()).toBeLessThanOrEqual(SliceTuning.hardCap);
+    // And the energy blade's pieces were made: the room came from the oldest steady pieces.
+    expect(halves().filter(h => h.sinking < 0 && h.vapor >= 0).length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('7: the shake\'s drops on the floor run the whole length asked for, first to last', () => {
+    const from = v(0.5, 1.0, 0.3);
+    const dir = v(1, -0.2, 0.5).normalize();
+    gore.flickLine!(from, dir, 1.2);
+    step(3);
+    const level = v(dir.x, 0, dir.z).normalize();
+    const drops = splats.filter(s => s.how === undefined && s.normal.y > 0.99);
+    expect(drops.length).toBeGreaterThanOrEqual(KatanaGoreTuning.flick.lineDrops);
+    const along = drops.map(s => s.point.clone().sub(v(from.x, 0, from.z)).dot(level));
+    expect(Math.max(...along) - Math.min(...along)).toBeGreaterThan(1.2 * 0.9);
+    expect(Math.max(...along) - Math.min(...along)).toBeLessThan(1.2 * 1.1);
   });
 });

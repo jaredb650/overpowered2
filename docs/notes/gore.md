@@ -978,10 +978,36 @@ planes leave 8 pieces, no re-cut refused; the frame the pieces appear on costs 5
 and spawning), 15.1 and 17.9 ms cut fresh, against 5.7 and 5.3 ms for a plain one-plane slice. With the energy blade, 0.8 to
 1.3 ms. Not measured on the M1.
 
-**Known faults** (after the job's three picture passes): the steel cut line reads broken into dashes on the Trooper's vest at
-dpr 2 (perhaps its wet sheen at a glancing light; the glow seam, unlit, is whole); the blood shake's cast-off pattern looks
-shorter on the floor than the `length` its decal is given (the test checks the decal's size, not how much of its cell the
-pattern fills).
+**Fix round** (a second agent's review of the first commit, five faults, each with its test in `katana.test.ts`, each test
+failing on the first commit):
+
+1. **A pooled body inherited the last man's effects.** The pool gives back the same instance with `Character.epoch` counted
+   on; a body spawned again before gore's next frame kept his cut line, throat spray, rope and precut. Every line, spray and
+   precut now records the body's epoch and goes when it no longer matches (`epochOf` in `sliced.ts`), and
+   `Gore.releaseChar` drops them at once (`katana.forget`, `sliced.dropJob`), the rope's spurt stopped with them. A throat
+   spray is kept on the list until its rope has run out, so it can be stopped. Dying into a ragdoll keeps them: the rope going
+   on from the ragdoll is the plan's (G7).
+2. **A many-plane cut's pieces drifted before their release.** Only a hold longer than the plain 0.14 s was kinematic, and
+   the pieces' releases are staggered up to 0.12 s past it. Every piece of a many-plane cut is now kinematic until its own
+   release (`Parting.pin`), whatever the hold.
+3. **A precut was reused after his head turned.** The pose check compared bone origins, which a turn leaves where they are
+   (a 45-degree head turn moved his face 11.9 cm). It now compares each bone's whole world matrix at the points its hit
+   capsule reaches (both ends, out by its radius each way) and its children's joints (`poseMoved`).
+4. **The rising split's slide came out at 0.42 m/s for 0.8.** `spawn` adds 0.4 of `damage.dir`, which on that plane ran
+   against the slide. On the katana path that carry is kept only where it lies across both the slide and the parting, so the
+   speeds asked for are the speeds along their lines, and it gives way first to the 2.5 m/s ceiling.
+5. **The energy blade's pieces went past the hard cap** (44 to 53: the cap leaves burning pieces out). A many-plane cut now
+   makes room under `SliceTuning.hardCap` with burning pieces counted, sinking the oldest steady pieces first, and what still
+   does not fit goes as a spit of sparks or blood (`makeRoom`). The plain slice's cap is unchanged.
+
+And the two looks: the cut line is now unlit dark red (0.3, 0.008, 0.012), 4 mm off the skin, pulled well forward in depth
+(`polygonOffset` -4, -16), and runs on to a little past side on (`facing` -0.25): the lit, wet line broke into dashes on a
+vest. The blood shake also lays 14 drops down its line, from under the point to `length` on, 6 to 3.5 cm.
+
+**Still wrong:** the blood shake's line reads about 1.05 m of 1.2 from straight above beside a 1.2 m scorch rule. The 14 drops
+are laid (decals 3 to 5 cm, from 0 to 1.2 m) but the decal shader draws such small clean drops too faint to see, and the
+cast-off pattern fills about 88% of its decal. Bigger drops, or the cast-off given 1/0.88 of the length, are the next things
+to try.
 
 **Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
 hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).

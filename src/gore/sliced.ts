@@ -84,8 +84,16 @@ export const KatanaSlice = {
 /** A plane in the world: a point on it and its unit normal. */
 export interface CutPlane { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }
 
-/** Seconds hung together, m/s apart across the cut, m/s along it. */
-interface Parting { hold: number; part: number; slide: number }
+/**
+ * Seconds hung together, m/s apart across the cut, m/s along it. `pin`: held kinematic until its own release whatever the
+ * hold (a many-plane cut's pieces, whose releases are staggered past the hold).
+ */
+interface Parting { hold: number; part: number; slide: number; pin?: boolean }
+
+/** A pooled body's life: counts up each time it is given back (`Character.epoch`). 0 for a body without one. */
+export function epochOf(char: CharacterInstance): number {
+  return (char as { epoch?: number }).epoch ?? 0;
+}
 
 /**
  * A cut worked out a plane at a time: from the body baked as it stood, the first plane cuts the whole of it, each next one
@@ -106,9 +114,11 @@ class CutJob {
     readonly weld: Int32Array | null,
     /** The bones crossing each plane, in the world, as he stood. */
     readonly crossings: BoneCrossing[][],
-    /** Every bone's world position as he stood, to tell whether he has moved since. */
+    /** Every bone's world matrix as he stood, to tell whether his skin has moved since (`poseMoved`). */
     readonly pose: Float32Array,
     readonly machine: boolean,
+    /** Which life of a pooled body this is for: a body given back and spawned again is another man. */
+    readonly epoch: number,
   ) {}
 
   get finished(): boolean {
@@ -419,7 +429,7 @@ export class SliceField {
 
     // A katana slice's hold longer than a plain one's: nothing drifts, no gravity and no speed, until it lets go.
     const hold = parting ? parting.hold : SliceTuning.holdSeconds;
-    const still = hold > SliceTuning.holdSeconds + 1e-6;
+    const still = parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6;
     const body = world.createRigidBody(
       (still ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
         .setTranslation(side.origin.x, side.origin.y, side.origin.z)
@@ -490,7 +500,8 @@ export class SliceField {
     this.jobs.push(job);
   }
 
-  private dropJob(char: CharacterInstance): void {
+  /** His precut goes: he has been given back to the pool, burnt away or cut up some other way. */
+  dropJob(char: CharacterInstance): void {
     for (let i = this.jobs.length - 1; i >= 0; i--) {
       if (this.jobs[i]!.char !== char) continue;
       this.jobs[i]!.dispose();
@@ -502,7 +513,7 @@ export class SliceField {
   private stepJobs(now: number): void {
     for (let i = this.jobs.length - 1; i >= 0; i--) {
       const job = this.jobs[i]!;
-      if (!job.char.root.parent || now - job.born > KatanaSlice.jobSeconds) {
+      if (!job.char.root.parent || epochOf(job.char) !== job.epoch || now - job.born > KatanaSlice.jobSeconds) {
         job.dispose();
         this.jobs.splice(i, 1);
         continue;
@@ -517,7 +528,7 @@ export class SliceField {
     const weld = this.weldFor(char, geometry);
     const own = planes.map(p => ({ point: p.point.clone(), normal: p.normal.clone().normalize() }));
     const crossings = own.map(p => (machine ? [] : this.crossings(char, p.point, p.normal)));
-    return new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine);
+    return new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine, epochOf(char));
   }
 
   /** One plane of a job: the first cuts the baked body, each next one every piece so far. */
@@ -601,7 +612,7 @@ export class SliceField {
     if (i < 0) return null;
     const job = this.jobs[i]!;
     this.jobs.splice(i, 1);
-    if (job.failed || !samePlanes(job.planes, planes) || poseMoved(char, job.pose) > KatanaSlice.poseSlack) {
+    if (job.failed || job.epoch !== epochOf(char) || !samePlanes(job.planes, planes) || poseMoved(char, job.pose) > KatanaSlice.poseSlack) {
       job.dispose();
       return null;
     }
@@ -655,21 +666,35 @@ export class SliceField {
       const aboveIsUpper = result.above[0]!.origin.y >= result.below[0]!.origin.y;
       result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting));
       result.below.forEach((side, i) => this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine, parting));
-      for (let i = made; i < this.halves.length; i++) this.halves[i]!.slide.clampLength(0, KatanaSlice.maxSpeed);
+      // The speeds asked for are the speeds it gets along their lines: the blade's own carry (`spawn` adds 0.4 of
+      // `damage.dir`) keeps only what lies across both, and gives way first to the 2.5 m/s ceiling.
+      const carry = _d.copy(damage.dir).addScaledVector(n, -damage.dir.dot(n));
+      carry.addScaledVector(slide, -carry.dot(slide)).multiplyScalar(0.4);
+      for (let i = made; i < this.halves.length; i++) {
+        const v = this.halves[i]!.slide;
+        v.addScaledVector(damage.dir, -0.4);
+        const room = KatanaSlice.maxSpeed * KatanaSlice.maxSpeed - v.lengthSq();
+        if (room > 0) v.addScaledVector(carry, Math.min(1, Math.sqrt(room) / Math.max(carry.length(), 1e-6)));
+        v.clampLength(0, KatanaSlice.maxSpeed);
+      }
     } else {
       // Several: what is too small to keep goes as blood; the rest let go from the top down over `letGo`, each pushed out
       // from the middle of his trunk. He comes apart; he does not burst.
       const kept: CutSide[] = [];
+      // Room under the halves' hard cap, burning pieces counted: the oldest steady pieces go first, and what still does not
+      // fit goes as blood, as a sliver does.
+      const room = this.makeRoom(Math.min(KatanaSlice.maxPieces, job.pieces.length));
       for (const side of job.pieces) {
-        if (acrossOf(side) >= KatanaSlice.minAcross && kept.length < KatanaSlice.maxPieces) kept.push(side);
+        if (acrossOf(side) >= KatanaSlice.minAcross && kept.length < room) kept.push(side);
         else this.spit(side, damage, burn, machine);
       }
       job.pieces = [];
+      const pinned: Parting = { ...parting, pin: true };
       kept.sort((a, b) => b.origin.y - a.origin.y);
       const middle = trunkMiddle(char, _o);
       const now = this.ctx.time.elapsed;
       kept.forEach((side, i) => {
-        const half = this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, parting);
+        const half = this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned);
         half.releaseAt = now + parting.hold + (kept.length > 1 ? (KatanaSlice.letGo * i) / (kept.length - 1) : 0);
         pushOut(half.slide, side.origin, middle, rand(KatanaSlice.push[0], KatanaSlice.push[1]));
       });
@@ -703,6 +728,25 @@ export class SliceField {
     job.dispose();
     this.enforce();
     return this.halves.slice(made);
+  }
+
+  /**
+   * Room for `want` new pieces under `SliceTuning.hardCap`, every piece not sinking counted, burning ones too: the oldest
+   * steady pieces sink to make it (a burning piece cannot be put down, it is ash in a second). Returns how many fit.
+   */
+  private makeRoom(want: number): number {
+    let live = 0;
+    for (const h of this.halves) if (h.sinking < 0) live++;
+    const now = this.ctx.time.elapsed;
+    for (let i = 0; i < this.halves.length && live + want > SliceTuning.hardCap; i++) {
+      const h = this.halves[i]!;
+      if (h.sinking >= 0 || h.vapor >= 0) continue;
+      this.freeze(h);
+      h.mesh.matrixAutoUpdate = true;
+      h.sinking = now;
+      live--;
+    }
+    return Math.max(0, Math.min(want, SliceTuning.hardCap - live));
   }
 
   /** A piece too small to keep: a spit of blood where it was (sparks off a machine or a burning cut, ash off a burnt one). */
@@ -1113,25 +1157,50 @@ export class SliceField {
   }
 }
 
-/** Every bone's world position, three floats a bone. */
+/** Every bone's world matrix, sixteen floats a bone. */
 function poseOf(char: CharacterInstance): Float32Array {
   char.root.updateMatrixWorld(true);
-  const out = new Float32Array(char.bones.length * 3);
-  for (let i = 0; i < char.bones.length; i++) {
-    _v.setFromMatrixPosition(char.bones[i]!.matrixWorld);
-    out[i * 3] = _v.x; out[i * 3 + 1] = _v.y; out[i * 3 + 2] = _v.z;
-  }
+  const out = new Float32Array(char.bones.length * 16);
+  for (let i = 0; i < char.bones.length; i++) char.bones[i]!.matrixWorld.toArray(out, i * 16);
   return out;
 }
 
-/** The furthest any bone is from where `pose` had it, metres. */
+const _m0 = new THREE.Matrix4();
+const _p0 = new THREE.Vector3();
+const _p1 = new THREE.Vector3();
+
+/**
+ * The furthest his skin can have moved since `pose`, metres: for every bone, the points its hit capsule reaches (both ends,
+ * out by its radius every way) and its children's joints, where they were and where they are now. A turn of the head
+ * moves the face though the head's joint stays put; that counts.
+ */
 export function poseMoved(char: CharacterInstance, pose: Float32Array): number {
   char.root.updateMatrixWorld(true);
-  if (pose.length !== char.bones.length * 3) return Infinity;
+  if (pose.length !== char.bones.length * 16) return Infinity;
+  const defs = char.rig.bones;
   let worst = 0;
+  const test = (i: number, x: number, y: number, z: number): void => {
+    _p0.set(x, y, z).applyMatrix4(_m0);
+    _p1.set(x, y, z).applyMatrix4(char.bones[i]!.matrixWorld);
+    worst = Math.max(worst, _p0.distanceTo(_p1));
+  };
   for (let i = 0; i < char.bones.length; i++) {
-    _v.setFromMatrixPosition(char.bones[i]!.matrixWorld);
-    worst = Math.max(worst, Math.hypot(_v.x - pose[i * 3]!, _v.y - pose[i * 3 + 1]!, _v.z - pose[i * 3 + 2]!));
+    _m0.fromArray(pose, i * 16);
+    test(i, 0, 0, 0);
+    const hit = defs[i]?.hit;
+    if (hit) {
+      const r = hit.radius;
+      for (const e of [hit.from, hit.to]) {
+        test(i, e[0] + r, e[1], e[2]); test(i, e[0] - r, e[1], e[2]);
+        test(i, e[0], e[1] + r, e[2]); test(i, e[0], e[1] - r, e[2]);
+        test(i, e[0], e[1], e[2] + r); test(i, e[0], e[1], e[2] - r);
+      }
+    }
+    for (let k = 0; k < defs.length; k++) {
+      if (defs[k]!.parent !== i) continue;
+      const o = defs[k]!.offset;
+      test(i, o[0], o[1], o[2]);
+    }
   }
   return worst;
 }

@@ -18,19 +18,23 @@ import { rand } from '../core/math';
 import { BloodTuning, type BloodField } from './blood';
 import { rigInfo } from './rigInfo';
 import type { SpurtField } from './spurt';
+import { epochOf } from './sliced';
 
 export const KatanaGoreTuning = {
   line: {
     /** Across, metres. */
     width: 0.008,
     /** Off the skin, metres, so it never sinks into it. */
-    lift: 0.003,
+    lift: 0.004,
     /** Lines kept on one man; the oldest goes. */
     perMan: 6,
     /** Lines kept over every man. */
     max: 24,
-    /** A triangle counts as facing the camera when its normal is at least this far towards it (cosine). */
-    facing: 0.05,
+    /**
+     * A triangle counts as facing the camera when its normal is at least this far towards it (cosine). A little past side
+     * on, so the line runs on over a strap's or a plate's slanted edge; what is behind him is hidden by him anyway.
+     */
+    facing: -0.25,
     /** Points that drip, seconds each drips for, seconds between drops, seconds between the points starting. */
     drips: 3,
     dripSeconds: 2.6,
@@ -66,6 +70,12 @@ export const KatanaGoreTuning = {
   flick: {
     /** Drops thrown off the point into the air. */
     airDrops: 6,
+    /**
+     * Drops laid down the line on the floor, first to last `length` apart, biggest at the start (metres across). The
+     * cast-off pattern under them fills only part of its decal, so on its own the line looked short.
+     */
+    lineDrops: 14,
+    dropSize: [0.06, 0.035] as const,
     /** The energy blade's scorch: seconds it lasts, metres across. */
     scorchSeconds: 2,
     scorchWidth: 0.01,
@@ -88,6 +98,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _drop = new THREE.Vector3();
 const _m = new THREE.Matrix4();
 const _n3 = new THREE.Matrix3();
 const _up = new THREE.Vector3(0, 1, 0);
@@ -275,12 +286,15 @@ interface LinePart {
 
 interface Line {
   char: CharacterInstance;
+  /** Which life of a pooled body: a body given back and spawned again is another man, and has none of these. */
+  epoch: number;
   parts: LinePart[];
   glow: boolean;
 }
 
 interface Spray {
   char: CharacterInstance;
+  epoch: number;
   readonly dir: THREE.Vector3;
   started: number;
   beats: number;
@@ -330,7 +344,7 @@ export class KatanaGore {
     return this.lines[this.lines.length - 1]?.parts.map(p => p.mesh) ?? [];
   }
 
-  /** Throat sprays still beating. For checks. */
+  /** Throat sprays still beating or pumping. For checks. */
   get sprayCount(): number {
     return this.sprays.length;
   }
@@ -343,17 +357,14 @@ export class KatanaGore {
   private material(glow: boolean): THREE.Material {
     if (glow) {
       // Hot steel's colour over 1, so the bloom takes it; drawn over the skin, never into it.
-      this.glowMaterial ??= new THREE.MeshBasicMaterial({ color: HOT, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide });
+      this.glowMaterial ??= new THREE.MeshBasicMaterial({ color: HOT, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, side: THREE.DoubleSide });
       return this.glowMaterial;
     }
-    if (!this.bloodMaterial) {
-      // Wet, dark arterial red, as the wound stains are (surfaceBlood's thick blood), with a sheen.
-      const m = new THREE.MeshStandardMaterial({
-        color: new THREE.Color(0.2, 0.004, 0.006), roughness: 0.22, metalness: 0, emissive: new THREE.Color(0.05, 0, 0),
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4, side: THREE.DoubleSide,
-      });
-      this.bloodMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
-    }
+    // Dark arterial red, unlit: a lit, wet line broke into dashes on a vest, where each strip of it caught the light its own
+    // way. Pulled well towards the camera in depth, so the skin's own small bumps never cover it.
+    this.bloodMaterial ??= new THREE.MeshBasicMaterial({
+      color: new THREE.Color(0.3, 0.008, 0.012), polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -16, side: THREE.DoubleSide,
+    });
     return this.bloodMaterial;
   }
 
@@ -385,7 +396,7 @@ export class KatanaGore {
       list.push(i);
       byBone.set(owner[i]!, list);
     }
-    const line: Line = { char, parts: [], glow };
+    const line: Line = { char, epoch: epochOf(char), parts: [], glow };
     const material = this.material(glow);
     const one: number[] = [];
     for (const [bone, list] of byBone) {
@@ -414,7 +425,7 @@ export class KatanaGore {
       mesh.matrixAutoUpdate = false;
       mesh.matrixWorldAutoUpdate = false;
       mesh.castShadow = false;
-      mesh.receiveShadow = !glow;
+      mesh.receiveShadow = false;
       mesh.renderOrder = 1;
       // Placed on its bone after the scene's matrices are up to date, so it never lags him by a frame.
       mesh.onBeforeRender = () => follow(mesh, object);
@@ -463,7 +474,7 @@ export class KatanaGore {
     this.forgetSprays(char);
     while (this.sprays.length >= t.max) this.stopSpray(0);
     const spray: Spray = {
-      char, dir: dir.clone().normalize(), started: this.ctx.time.elapsed, beats: Math.max(1, Math.round(beats)), reach,
+      char, epoch: epochOf(char), dir: dir.clone().normalize(), started: this.ctx.time.elapsed, beats: Math.max(1, Math.round(beats)), reach,
       next: 0, vaporize, spurt: 0, held: false,
     };
     this.sprays.push(spray);
@@ -556,12 +567,14 @@ export class KatanaGore {
     return hit ? _ray.point.y : at.y - 1.45;
   }
 
-  /** Every spray on `char` stops beating (its rope runs its own time out). */
+  /** Every spray on `char` stops, its rope too. */
   private forgetSprays(char: CharacterInstance): void {
-    for (let i = this.sprays.length - 1; i >= 0; i--) if (this.sprays[i]!.char === char) this.sprays.splice(i, 1);
+    for (let i = this.sprays.length - 1; i >= 0; i--) if (this.sprays[i]!.char === char) this.stopSpray(i);
   }
 
   private stopSpray(i: number): void {
+    const s = this.sprays[i]!;
+    if (s.spurt > 0) this.spurts.stop(s.spurt);
     this.sprays.splice(i, 1);
   }
 
@@ -585,6 +598,13 @@ export class KatanaGore {
       return;
     }
     this.blood.castOff(mid, along, length, _down, 3);
+    // The line itself, first drop under the point to the last `length` on: drops down the line, smaller as it goes.
+    const side = _v3.set(-along.z, 0, along.x);
+    for (let k = 0; k < t.lineDrops; k++) {
+      const f = k / (t.lineDrops - 1);
+      _drop.copy(from).addScaledVector(along, f * length).addScaledVector(side, rand(-0.012, 0.012));
+      this.blood.splatRay(_drop, _down, 3, THREE.MathUtils.lerp(t.dropSize[0], t.dropSize[1], f) * rand(0.8, 1.2));
+    }
     for (let k = 0; k < t.airDrops; k++) {
       const speed = rand(2.2, 4.2);
       this.blood.droplet(from.x, from.y, from.z,
@@ -623,8 +643,8 @@ export class KatanaGore {
     const t = KatanaGoreTuning;
     for (let i = this.lines.length - 1; i >= 0; i--) {
       const line = this.lines[i]!;
-      // Gone with him: a man given back to the pool takes his lines with him.
-      if (!line.char.root.parent) {
+      // Gone with him: a man given back to the pool takes his lines with him, even if he is spawned again at once.
+      if (!line.char.root.parent || epochOf(line.char) !== line.epoch) {
         this.removeLine(i);
         continue;
       }
@@ -632,12 +652,13 @@ export class KatanaGore {
     }
     for (let i = this.sprays.length - 1; i >= 0; i--) {
       const s = this.sprays[i]!;
-      if (!s.char.root.parent) {
-        this.sprays.splice(i, 1);
+      if (!s.char.root.parent || epochOf(s.char) !== s.epoch) {
+        this.stopSpray(i);
         continue;
       }
       while (s.next < s.beats && now >= s.started + s.next * t.throat.period) this.beat(s);
-      if (s.next >= s.beats) this.sprays.splice(i, 1);
+      // Kept until its rope has run out, so a body given back before then stops it.
+      if (s.next >= s.beats && now >= s.started + t.throat.rope) this.sprays.splice(i, 1);
     }
     for (let i = this.scorches.length - 1; i >= 0; i--) {
       const s = this.scorches[i]!;
@@ -660,7 +681,7 @@ export class KatanaGore {
 
   clear(): void {
     while (this.lines.length) this.removeLine(this.lines.length - 1);
-    this.sprays.length = 0;
+    while (this.sprays.length) this.stopSpray(this.sprays.length - 1);
     while (this.scorches.length) this.removeScorch(this.scorches.length - 1);
   }
 }

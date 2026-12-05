@@ -3921,6 +3921,9 @@ export class Gore implements GoreSystem {
 
   /** Releases all gore ownership and per-character effects before an external caller returns `char` to its pool. */
   releaseChar(char: CharacterInstance): void {
+    // The katana's: his cut lines, throat spray and precut go with him, never to the next man the pool spawns in him.
+    this.katana.forget(char);
+    this.sliced.dropJob(char);
     this.dropHeadGoing(char);
     this.stopStumpsFor(char.root);
     this.fire.forget(char);
