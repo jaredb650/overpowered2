@@ -717,6 +717,53 @@ const scenarios: Record<string, Scenario> = {
       if (f === 10) s.row.forEach((c, i) => s.gore.ragdoll(c, { muscles: i === 1, twitch: i }));
     },
   },
+  /** Living KO postures (fencing, decorticate, decerebrate) and fatal seizes (headshot, spine, shock) side by side. */
+  seize: {
+    camera: [0, 2.5, 4.4, 0, 0.2, -0.5],
+    setup(s) {
+      const xs = [-4.5, -2.7, -0.9, 0.9, 2.7, 4.5];
+      for (const x of xs) s.place(x, 0.6, 0);
+    },
+    frame(s, f) {
+      if (f !== 10) return;
+      const [fence, decort, decereb, head, spine, shock] = s.row;
+      const back = v(0, 0, -1);
+      const ko = (c: CharacterInstance, kind: 'fencing' | 'decorticate' | 'decerebrate') =>
+        s.gore.knockdown(c, {
+          lie: 3.1,
+          rise: 1.2,
+          hurt: 0.7,
+          knockout: true,
+          topple: back.clone().multiplyScalar(2.4),
+          impact: { dir: back, strength: 0.28 },
+          wound: { bone: B.head, point: bonePos(c, B.head) },
+          posture: { kind, side: 1, hold: 2.3 },
+        });
+      ko(fence!, 'fencing');
+      ko(decort!, 'decorticate');
+      ko(decereb!, 'decerebrate');
+      s.gore.ragdoll(head!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'headshot', side: -1, pose: 'fencing', skipTonic: false, tonic: 1.25, clonic: 2.6 },
+      });
+      s.gore.ragdoll(spine!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'spine', side: 1, tonic: 1.2, clonic: 2.2 },
+      });
+      s.gore.ragdoll(shock!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'shock', side: 1, tonic: 1.45, clonic: 1.4 },
+      });
+    },
+    overlay(_s, c, x, y, w, h) {
+      c.fillStyle = '#ffffffd0';
+      const labels = ['fencing', 'decort', 'decereb', 'headshot', 'spine', 'shock'];
+      labels.forEach((name, i) => c.fillText(name, x + w * (0.06 + i * 0.16), y + h - 8 * devicePixelRatio));
+    },
+  },
   stress: {
     camera: [0, 3.2, 7, 0, 0.5, 0],
     setup(s) {

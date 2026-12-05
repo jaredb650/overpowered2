@@ -16,10 +16,14 @@ import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
 import { FACTIONS, type FactionRules } from '../contracts/data';
 import { ACTIVE } from '../contracts/select';
 import { KNOCK_PASS, MASS_PASS, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type KnockdownOptions, type LimbStrength } from '../gore/muscles';
+import {
+  fencingSideFromHit, rollHeadshotSeize, rollKoPosture, rollShockSeize, rollSpineSeize, SeizeTuning,
+  type KoPosture, type SeizeOptions,
+} from '../gore/seize';
 import { standBudget, StandTuning } from '../gore/stand';
 import { STRUGGLE_PASS } from '../gore/reflex';
 import { bursts, HEAVY_ROUND } from './wounds/rules';
-import type { ZoneHit } from './wounds/zones';
+import { resolveZone, type ZoneHit } from './wounds/zones';
 import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
@@ -155,6 +159,8 @@ interface Knock {
   react?: React;
   /** With `stumble` and `budget`: its AI goes on running while gore has it on its feet (stage 4a, `KnockdownOptions.stumble.led`). */
   led?: boolean;
+  /** Living KO / concussion / spine / shock posture (`KnockdownOptions.posture`). */
+  posture?: KoPosture;
 }
 type React = NonNullable<KnockdownOptions['react']>;
 const _react: React = { bone: 0, dir: new THREE.Vector3(), point: new THREE.Vector3(), flinch: 0, hold: 0, guard: 0 };
@@ -433,7 +439,26 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.lie = undefined;
   _knock.react = undefined;
   _knock.led = false;
+  _knock.posture = undefined;
   return _knock;
+}
+
+const _seizeZone: ZoneHit = { zone: 'lung', side: 0, behind: false, glancing: false };
+
+/** True when a direct torso/neck hit clips the spinal column (works outside Outpost mode too). */
+function isSpineHit(e: Enemy, d: DamageInfo, region: GoreRegion): boolean {
+  const bone = d.bone;
+  if (bone === undefined) return false;
+  if (bone !== B.neck && bone !== B.chest && bone !== B.spine && bone !== B.hips) return false;
+  return resolveZone(e.char.bones[bone], bone, region, d.point, d.dir, e.char.rig.height / 1.85, _seizeZone).zone === 'spine';
+}
+
+/** Mix a uint32 co-op reaction seed with a salt into a uniform [0, 1) float. */
+function seedUnit(seed: number, salt: number): number {
+  let x = (seed ^ Math.imul(salt, 0x9e3779b1)) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
 /** The one `React` (`KnockdownOptions.react`), filled for the hit being handled. */
@@ -1688,7 +1713,9 @@ export class DamageModel {
     } else if (headshot && !e.def.machine && ((d.type === 'melee' && !isStompSource(d.source)) || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
-      this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true);
+      const side = fencingSideFromHit(e.yaw, d.dir, Math.random());
+      const seize = rollHeadshotSeize('hole', true, Math.random, side) ?? undefined;
+      this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
     } else if (headshot && !e.def.machine) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // A head stomp on any grounded opponent always explodes the entire head ('burst').
@@ -1702,7 +1729,9 @@ export class DamageModel {
         if (!burst) ctx.audio.play('vox_choke', { position: e.center, pitch: e.def.voice.pitch });
       } else {
         // A man keeps the death a light round gives him; one half up or lying down falls where it lies.
-        this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true);
+        const side = fencingSideFromHit(e.yaw, d.dir, Math.random());
+        const seize = rollHeadshotSeize('hole', false, Math.random, side) ?? undefined;
+        this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
       }
     } else if (blast?.outcome === 'head' && DevFlags.gibbing) {
       this.throwHelmet(e, d);
@@ -1718,8 +1747,17 @@ export class DamageModel {
       if (blast) this.blastDeath(e, d, res, blast);
       else if (DevFlags.gibbing && !e.def.machine && tearsWaist(d, region, force)) this.sever(e, 'abdomen', d, res);
       const twitch = body ? (slowly ? SLOW_TWITCH : SUDDEN_TWITCH) : undefined;
+      let seize: SeizeOptions | undefined;
+      if (!e.def.machine && !e.boss && !blownUp && !slowly && !e.char.severed.has('abdomen')) {
+        if (d.type === 'shock') {
+          seize = rollShockSeize(Math.random) ?? undefined;
+        } else if (!AREA_TYPES.has(d.type) && (body?.paralysed || isSpineHit(e, d, region))) {
+          seize = rollSpineSeize(Math.random) ?? undefined;
+        }
+      }
       // Section 14.1: what kills a man all at once drops him where he is. Only a clock gives him time to go.
-      if (!blownUp && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
+      if (seize) this.ragdoll(e, d, force, twitch, true, seize);
+      else if (!blownUp && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
       else this.ragdoll(e, d, force, twitch);
       // The Mattock slug throws what it kills whole, further than buckshot (weapons/mattock.ts `slugThrow`), on every screen.
       if (isSlugHit(d) && !e.def.machine && !e.isBoss) {
@@ -1845,7 +1883,7 @@ export class DamageModel {
     this.w.ctx.gore.collapse(e.char, o);
   }
 
-  ragdoll(e: Enemy, d: DamageInfo | null, force: number, twitch?: number, limp = false): void {
+  ragdoll(e: Enemy, d: DamageInfo | null, force: number, twitch?: number, limp = false, seize?: SeizeOptions): void {
     const { ctx } = this.w;
     if (d) {
       const bone = d.bone ?? REGION_BONE[d.region ?? 'chest'] ?? 0;
@@ -1865,6 +1903,7 @@ export class DamageModel {
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
     this.m.ragdollOptions.twitch = twitch;
     this.m.ragdollOptions.limp = limp;
+    this.m.ragdollOptions.seize = seize;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
   }
 
@@ -2114,7 +2153,28 @@ export class DamageModel {
       // Under the balancer (`?balancer=1`), heavy knockbacks (non-KO, non-rising, grounded, visible) enter active ragdoll
       // dynamically so the enemy reels on real physics instead of toppling. Without it there is no stagger animation here
       // for the body to follow, so it is knocked down, as before 22 November.
-      if (DevFlags.balancer && r.level === 'felled' && !r.knockout && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
+      let posture: KoPosture | undefined;
+      if (DevFlags.seize && !e.def.machine && !e.boss) {
+        const body = this.m.outpost?.wounds.bodyOf(e) ?? null;
+        const seed = d.claim ? reactionSeed(d.claim, e.uid) : 0;
+        const roll = seed ? seedUnit(seed, 1) : Math.random();
+        const tie = seed ? seedUnit(seed, 2) : Math.random();
+        const side = fencingSideFromHit(e.yaw, d.dir, tie);
+        if (d.type === 'shock') {
+          posture = { kind: 'shock', side };
+        } else if (body?.paralysed || (!AREA_TYPES.has(d.type) && isSpineHit(e, d, region))) {
+          posture = { kind: 'spine', side };
+        } else if (
+          felt
+          && (r.knockout
+            || (region === 'head' && !AREA_TYPES.has(d.type))
+            || (blast && (body?.concussed(this.w.now) || amount / e.maxHealth >= 0.25)))
+        ) {
+          const heavy = d.type === 'melee' || r.knockout || (blast && r.strength >= 0.8);
+          posture = rollKoPosture(roll, side, heavy ? 'heavy' : 'normal') ?? undefined;
+        }
+      }
+      if (DevFlags.balancer && r.level === 'felled' && !r.knockout && !posture && !drops && this.seenStanding(e) && !AREA_TYPES.has(d.type)) {
         const activeStumble = knockAs(null, undefined, false, d.point, lerp(0.55, 0.9, r.strength), undefined, undefined, entryForce);
         if (this.knockDown(e, d.dir, r.strength, bone, profile, false, activeStumble)) {
           e.shock = 0;
@@ -2122,6 +2182,7 @@ export class DamageModel {
         }
       }
       const how = knockAs(drops ? null : undefined, undefined, r.knockout, d.point, undefined, undefined, undefined, entryForce, undefined, d.ragdollTorque);
+      how.posture = posture;
       if (this.knockDown(e, d.dir, r.strength, bone, profile, r.level === 'thrown', how)) {
         e.shock = 0;
         return;
@@ -2648,12 +2709,15 @@ export class DamageModel {
     o.cost = undefined;
     o.strength = this.strengthOf(e);
     o.roll = how?.roll;
+    o.posture = how?.posture;
     const wounds = m.outpost?.wounds ?? null;
     const floored = wounds?.bodyOf(e)?.floored ?? false;
     // Before gore has the body: what it hands back at the end depends on this.
     if (floored) wounds!.stayDown(e);
     o.hurt = floored ? 1 : profile.pain * (0.5 + strength * 0.5);
-    o.lie = floored ? wounds!.lieSeconds(wounds!.bodyOf(e)!) : how?.lie ?? rand(profile.lie[0], profile.lie[1]) * (0.7 + strength * 0.6) * (cold ? KNOCKOUT_LIE : 1);
+    o.lie = floored
+      ? wounds!.lieSeconds(wounds!.bodyOf(e)!)
+      : (how?.lie ?? rand(profile.lie[0], profile.lie[1]) * (0.7 + strength * 0.6) * (cold ? KNOCKOUT_LIE : 1)) * (o.posture ? SeizeTuning.livingLieMult : 1);
     // A guest's copy lies until the host's own gets up (net/world/replicas.ts rouses it), not by a clock of its own.
     if (!this.facts) o.lie = REPLICA_LIE;
     // With all four limbs it pushes itself part of the way up on the floor, and the clip plays the rest in the rest of the time.
@@ -2732,6 +2796,7 @@ export class DamageModel {
     o.cost = cost;
     o.strength = this.strengthOf(e);
     o.roll = undefined;
+    o.posture = undefined;
     const wound = m.knockWound;
     wound.bone = bone;
     wound.point.copy(d.point);
@@ -2756,6 +2821,7 @@ export class DamageModel {
     o.cost = cost;
     o.strength = this.strengthOf(e);
     o.roll = undefined;
+    o.posture = DevFlags.seize && d.type === 'shock' && !e.def.machine && !e.boss ? { kind: 'shock', side: 1 } : undefined;
     const wound = m.knockWound;
     wound.bone = bone;
     wound.point.copy(d.point);

@@ -1017,10 +1017,12 @@ export class Rag {
     const t = RagTuning;
     const balancing = muscle?.collapse?.balancer != null;
     // Death toneDamping (16 1/s) is meant to make dead bodies sag smoothly; skip it while DynamicBalancer drives the rig.
-    const tone = this.slack || balancing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
-    const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (this.calm > 0 ? t.restDamping : 0);
+    const seizing = muscle?.seizing === true || muscle?.reflex?.seize?.active === true;
+    // Death toneDamping (16 1/s) and quietDamping (18 1/s) make limp corpses settle; skip them while active balance or seizing drives the rig.
+    const tone = this.slack || balancing || seizing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
+    const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (!seizing && this.calm > 0 ? t.restDamping : 0);
     const damp = 1 - Math.exp(-rate * dt);
-    const hush = this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
+    const hush = !seizing && this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
     let maxRelSpin = 0;
     for (let i = 0; i < n; i++) {
       const c = parts[i]!;
