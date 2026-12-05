@@ -31,6 +31,7 @@ import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
+import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
@@ -588,6 +589,10 @@ export class Watcher {
     WATCHED.flashes++;
     if (sear) this.searLayers(def, sear);
     else this.layers(def.sounds);
+    if (def.spall) {
+      this.say(AUGER.clank.id, REPORT, AUGER.clank.pitch, AUGER.clank.delay, 0.03);
+      this.say(AUGER.shellEject.id, REPORT, AUGER.shellEject.pitch, AUGER.shellEject.delay, 0.04);
+    }
     if (def.mode === 'spin') this.rattle(def);
     if (def.cycleFoley) {
       // A hand-cycled gun: the pump or the bolt is heard from them, and its shell leaves when the hand pulls it back.

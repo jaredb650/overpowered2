@@ -1696,7 +1696,7 @@ Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `
   a shake to 10 m (`Combat.augerStop`). A wall it passes gets the ordinary entry impact at `impactScale` 2.6 and `exitWall`.
   Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
 - **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
-  (`augerPush`); the barrel's clank home 0.3 s after each shot. Sounds: `docs/notes/audio.md`.
+  (`augerPush`); heavy steel bolt ka-chunk (`auger_action`) 0.17 s and ringing 20 mm brass shell ejection (`auger_shell_eject`) 0.25 s after each shot. Sounds: `docs/notes/audio.md`.
 - **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
   Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
   x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a

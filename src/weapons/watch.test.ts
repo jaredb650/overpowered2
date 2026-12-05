@@ -177,10 +177,14 @@ describe('a friend\'s shots, drawn here', () => {
     const hitsBefore = man.hits.length;
 
     r.record.tracers.length = 0;
+    r.record.sounds.length = 0;
     const watcher = new Watcher(r.ctx, friend());
     const cones = WATCHED.spall, waves = WATCHED.augerWaves;
     watcher.fire('auger', shot.origin, shot.dir, shot.note);
     expect(frags()).toEqual(mine);
+    expect(r.record.sounds).toContain('auger_shot');
+    expect(r.record.sounds).toContain('auger_action');
+    expect(r.record.sounds).toContain('auger_shell_eject');
     expect(WATCHED.spall - cones).toBe(1);
     expect(man.hits.length).toBe(hitsBefore);
     // A guest's screen gives no crack.

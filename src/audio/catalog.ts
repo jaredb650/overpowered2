@@ -858,10 +858,13 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
-  // The AUGER, the 20 mm anti-tank rifle (the owner's recording, 2026-12-04): a deep blast with a long rolling tail. Mono 160 kbit/s
-  // from its right channel (a mid mix loses 1.5 dB over 2 kHz), trimmed to the blast, faded out by 3.2 s, peak -0.9 dBFS.
-  // Loudness 0.2486 (analyze.ts, the loudest 50 ms). Between the Sabot and the Howitzer on the ladder.
-  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.2486, { send: 0.34, duck: [0.28, 0.4] }),
+  // The AUGER, the 20 mm anti-tank rifle (owner's Preview 3 combo, ElevenLabs Sound Generation, 2026-12-05): mono 44.1 kHz
+  // 160 kbit/s MP3s. Flagship crack + booming tail (`auger_shot`, dur 1.731 s, loud 0.3002), followed by the heavy industrial
+  // steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass shell ejection
+  // (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
+  shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
+  shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.

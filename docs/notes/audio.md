@@ -772,22 +772,28 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (then 0.19) and under
 `mgl_shot` (then 0.22). Raised to 0.37 on 2026-12-02 with every other gun shot, still between them (0.35 and 0.38).
 
-**The AUGER's shot `auger_shot`** (2026-12-04, the owner's recording of the real gun, `guns/auger_shot.mp3`; it replaced the
-stand-in stack of `awl50_shot` at pitch 0.8 and `howitzer_shot` at 0.45, pitch 1.25). The source was a 4.18 s stereo 320 kbit/s
-MP3: a deep blast at 56 ms with a long rolling tail (still -40 dB under the blast at 2.7 s). Kept: the right channel alone (the
-channels correlate 0.97 and a mid mix loses about 1.5 dB over 2 kHz, so no stereo), trimmed to 2 ms before the blast (the first
-transient now 3.6 ms in), faded out over 2.8 to 3.2 s, peak -0.9 dBFS, mono 44.1 kHz 160 kbit/s, 65 KB. No action clank in it:
-past the blast there is only a weak 2 to 5 kHz bump inside its own decay about 0.18 s after the onset, so the barrel's clank home
-stays (`harrow2_bolt_lock` at pitch 0.7, 0.3 s after each shot, the shooter's own). Catalog: `gunHeavy`, level 0.46 over the
-file's own loudness 0.2486 (`analyze.ts`, loudest 50 ms; the same meter reads `awl50_shot` 0.3515 and `mattock_shot` 0.4769 against
-their catalog 0.351 and 0.4755), `send` 0.34, `duck` [0.28, 0.4], pitchJitter 0.02 on the row. Heard through the real mixer
-(`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms): AUGER -8.4 / -6.7 dB (the limiter takes 6.3 dB), Autocannon
--5.7 / -3.7, Sabot -16.6 / -9.5, the old stack -7.2 / -6.2; its own foley `harrow2_bolt_lock` (pitch 0.7) -24.7 / -17.2,
-`harrow2_mag_out` -25.3 / -18.6, `harrow2_mag_in` -26.3 / -18.7, `fire_select` -26.8 / -19.8, `harrow2_bolt_slap` -27 / -18.6: the
-shot is 16 dB over anything else the gun does. More level buys little (1.2x: -8.1, 1.4x: -7.8, with 8 and 9.3 dB of limiting).
-Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
+**The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
+Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
+`harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
+- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
+  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
+  on the weapon row.
+- `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
+  each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
+  0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.
+- `auger_shell_eject` (`guns/auger_shell_eject.mp3`, dur 1.200 s, loudness 0.2872): ringing 20 mm hollow brass shell ejection played
+  0.25 s after each shot (`AUGER.shellEject`, pitch 1). Catalog: `foley`, level 0.175 over loudness 0.2872 (`priority` 5, `near` 5,
+  `far` 40, `send` 0.14, `pitchJitter` 0.04) — sits ~8.0 dB under the shot so the brass ring sails cleanly over the tail.
+
+Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms, master 1.0): `auger_shot` -9.2 /
+-8.1 dB (limiter takes 4.7 dB, clean with no pumping), `auger_action` -21.4 / -13.0 dB (0 dB limiting), `auger_shell_eject` -20.3 /
+-15.1 dB (0 dB limiting); alongside `howitzer_shot` -8.9 / -4.8 dB (4.6 dB limiting), `autocannon_boom` -5.7 / -3.9 dB (1.1 dB
+limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
+within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
+-1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
 `harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
-`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the shot from the row (`Watcher` plays `def.sounds`).
+`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
+plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
 
 ## Sample packs
 

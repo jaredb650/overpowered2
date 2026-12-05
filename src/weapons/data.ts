@@ -779,7 +779,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 650,
     spall: AUGER.spall, impactFx: 'auger', killStop: HEAVY_KILL_STOP, impactScale: 2.6,
     muzzle: 'auger', tracer: 'auger', casing: 'cannon',
-    // The owner's recording of the real gun (2026-12-04; audio/catalog.ts `auger_shot`).
+    // Owner's Preview 3 combo (2026-12-05; audio/catalog.ts `auger_shot`, `auger_action`, `auger_shell_eject`).
     sounds: [{ id: 'auger_shot', pitchJitter: 0.02 }],
     reloadFoley: [[0.14, 'harrow2_mag_out'], [0.52, 'harrow2_mag_in'], [0.66, 'fire_select'], [0.74, 'fire_select'],
       [0.82, 'fire_select'], [0.9, 'harrow2_bolt_slap']],

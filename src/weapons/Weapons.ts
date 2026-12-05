@@ -55,8 +55,9 @@ import { spotterMark } from './quiverSpotter';
 import { rumbleDecay, rumbleShot } from './rumble';
 import { SPRIG, bloomDecay, bloomShot, searConeOf, searLevelOf } from './sprig';
 import { setQuiverOvercharge } from './viewmodels/models/quiverSpec';
-/** The AUGER's clank home: one options object for every shot. */
+/** The AUGER's bolt action and ejected 20 mm brass shell: one options object each for every shot. */
 const AUGER_CLANK = { delay: AUGER.clank.delay, pitch: AUGER.clank.pitch };
+const AUGER_SHELL_EJECT = { delay: AUGER.shellEject.delay, pitch: AUGER.shellEject.pitch };
 
 interface Slot {
   def: WeaponDef;
@@ -2892,11 +2893,12 @@ export class Weapons implements WeaponSystem, Guard {
     // The slug alone shoves its shooter a little (mattock.ts SLUG.push).
     if (mattock && def.slug) mattock.push(c.player);
     if (mattock) mattock.rumble(def);
-    // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), and its barrel clanks home a moment
-    // after the shot.
+    // The AUGER (a round with fragments) shoves its shooter back (augerFire.ts `augerPush`), followed by its heavy steel bolt
+    // ka-chunk (`auger_action`) and ringing 20 mm brass shell ejection (`auger_shell_eject`).
     if (def.spall) {
       augerPush(c.player, this.braced(def));
       c.audio.play(AUGER.clank.id, AUGER_CLANK);
+      c.audio.play(AUGER.shellEject.id, AUGER_SHELL_EJECT);
     }
     if (scatter || def.fling) {
       shot.killStop = HIT_STOP.shotgunKill;

@@ -174,6 +174,16 @@ describe('the AUGER round', () => {
     expect(bossHit(false, shot.damage, shot.bossDamage)).toBe(450);
     expect(shot.armorPiercing).toBe(true);
   });
+
+  it('plays the Preview 3 combo: shot, bolt ka-chunk at 0.17 s, and ringing 20 mm brass shell at 0.25 s', () => {
+    expect(AUGER.clank).toEqual({ id: 'auger_action', pitch: 1, delay: 0.17 });
+    expect(AUGER.shellEject).toEqual({ id: 'auger_shell_eject', pitch: 1, delay: 0.25 });
+    r.record.sounds.length = 0;
+    pull();
+    expect(r.record.sounds).toContain('auger_shot');
+    expect(r.record.sounds).toContain('auger_action');
+    expect(r.record.sounds).toContain('auger_shell_eject');
+  });
 });
 
 describe('the AUGER on a body', () => {
