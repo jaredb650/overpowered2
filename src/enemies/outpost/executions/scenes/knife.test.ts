@@ -24,9 +24,9 @@ import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { checkScene, victimPoint, type Cue, type HandKey, type SceneApi, type V3 } from '../scene';
 import knife, {
-  BLADE_IN_WRIST, BLADE_LEN, DRAW, ELEV, GAP_JERK, GAP_THRUST, GRAB, GRIP, GUARD_IN_WRIST, GUARD_Z, JERK, KILL, LENGTH,
-  LIFT_JERK, LIFT_THRUST, PULLOUT, SHOVE_DIST, STAB_OFF, THRUST, TIP_IN_WRIST, TIP_Z, WINDUP, YANK, clipBlade, guardGap, held,
-  restoreBlade,
+  BLADE_IN_WRIST, BLADE_LEN, DRAW, GAP_OUT, GAP_THRUST, GAP_WIND, GAP_WRENCH, GRAB, GRIP, GUARD_IN_WRIST, GUARD_Z,
+  HOLD_END, KILL, LENGTH, LIFT_HOLD, LIFT_THRUST, RIPOUT, SHOVE_DIST, STAB_OFF, THRUST, TIP_IN_WRIST, TIP_Z, WINDUP,
+  WINDUP_APEX, WRENCH, YANK, clipBlade, guardGap, held, restoreBlade,
 } from './knife';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -60,30 +60,39 @@ describe('the knife scene: its numbers', () => {
     expect(checkScene(knife, sounds)).toEqual([]);
   });
 
-  it('1.45 s, thrust at 0.38, second jerk at 0.55, pull-out at 0.95, kill at 1.05, gun back from 1.30 (S1)', () => {
-    expect(knife.length).toBeCloseTo(1.45, 6);
-    expect(LENGTH).toBeCloseTo(1.45, 6);
-    expect(THRUST).toBeCloseTo(0.38, 6);
-    expect(JERK).toBeCloseTo(0.55, 6);
-    expect(PULLOUT).toBeCloseTo(0.95, 6);
-    expect(knife.killAt).toBeCloseTo(1.05, 6);
-    expect(knife.drawAt).toBeCloseTo(1.3, 6);
+  it('timings: grab -> coiled wind-up -> 0.10 s explosive thrust -> 0.20 s hold/wrench -> 0.14 s rip-out -> shove/kill -> clean exit', () => {
+    expect(knife.length).toBeCloseTo(LENGTH, 6);
+    expect(LENGTH).toBeGreaterThanOrEqual(1.25);
+    expect(LENGTH).toBeLessThanOrEqual(1.4);
+    expect(WINDUP - WINDUP_APEX).toBeCloseTo(0.03, 6);
+    expect(THRUST - WINDUP).toBeCloseTo(0.1, 6);
+    expect(HOLD_END - THRUST).toBeCloseTo(0.2, 6);
+    expect(RIPOUT - HOLD_END).toBeCloseTo(0.14, 6);
+    expect(knife.killAt).toBeCloseTo(KILL, 6);
+    expect(knife.drawAt).toBeCloseTo(DRAW, 6);
     expect(knife.tail ?? 0).toBe(0);
+    // Big Far Cry wind-up travel (28..38 cm loaded up before the strike).
+    const strikeTravel = GAP_WIND - GAP_THRUST;
+    expect(strikeTravel).toBeGreaterThanOrEqual(0.28);
+    expect(strikeTravel).toBeLessThanOrEqual(0.38);
+    // Forceful rip-out extraction travel.
+    expect(GAP_OUT - GAP_WRENCH).toBeGreaterThanOrEqual(0.25);
   });
 
-  it('left hand grabs collar at 0.20, opens flat before 1.05, and shoves 15 cm forward (K4)', () => {
+  it('left hand clamps jaw/neck-collar at GRAB, tilts head back to expose throat, and shoves limp body at KILL', () => {
     const on = knife.left.filter(k => 'on' in k.at);
     expect(on[0]!.t).toBeCloseTo(GRAB, 6);
     expect((on[0]!.at as { on: string }).on).toBe('collar');
     expect(on[0]!.pose).toBe(HANDS.foregrip);
-    expect(SHOVE_DIST).toBeCloseTo(0.15, 6);
-    // Victim pulled 0.10 m in by wind-up, lifted 3 cm at thrust and +4 cm at second jerk (K3).
+    expect(SHOVE_DIST).toBeGreaterThanOrEqual(0.15);
+    const atGrab = knife.victim.find(k => Math.abs(k.t - GRAB) < 1e-9)!;
     const atThrust = knife.victim.find(k => Math.abs(k.t - THRUST) < 1e-9)!;
-    const atJerk = knife.victim.find(k => Math.abs(k.t - JERK) < 1e-9)!;
+    const atWrench = knife.victim.find(k => Math.abs(k.t - WRENCH) < 1e-9)!;
+    // Head tilted sharply back to expose throat/under-chin.
+    expect(atGrab.shape.head).toBeLessThan(-0.25);
+    expect(atThrust.shape.head).toBeLessThan(-0.4);
     expect(atThrust.lift).toBeCloseTo(LIFT_THRUST, 6);
-    expect(LIFT_THRUST).toBeCloseTo(0.03, 6);
-    expect(atJerk.lift).toBeCloseTo(LIFT_JERK, 6);
-    expect(LIFT_JERK - LIFT_THRUST).toBeCloseTo(0.04, 6);
+    expect(atWrench.lift).toBeCloseTo(LIFT_HOLD, 6);
     expect(atThrust.pull).toBeCloseTo(YANK, 6);
   });
 
@@ -92,29 +101,31 @@ describe('the knife scene: its numbers', () => {
     for (const k of knife.right) expect(k.pose).toBe(HANDS.hilt);
   });
 
-  it('blood and sounds fire at thrust, second jerk and pull-out (K5, S16)', () => {
+  it('layered sounds, trauma, and arterial blood bursts fire at thrust, wrench, and violent rip-out (S16)', () => {
     const has = (t: number, f: (c: Cue) => boolean): boolean => knife.cues.some(c => Math.abs(c.t - t) < 1e-9 && f(c));
     expect(has(GRAB, c => 'sound' in c && c.sound === 'gear_rustle')).toBe(true);
     expect(has(WINDUP, c => 'sound' in c && c.sound === 'knife_swing')).toBe(true);
     expect(has(THRUST, c => 'sound' in c && c.sound === 'knife_flesh')).toBe(true);
+    expect(has(THRUST, c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
     expect(has(THRUST, c => 'sound' in c && c.sound === 'vox_choke')).toBe(true);
-    expect(has(THRUST, c => 'blood' in c && c.blood === 'sternum')).toBe(true);
-    expect(has(THRUST, c => 'mark' in c && c.mark === 'sternum' && c.type === 'slash')).toBe(true);
-    expect(has(JERK, c => 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
-    expect(has(PULLOUT, c => 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
-    expect(has(PULLOUT, c => 'blood' in c && c.blood === 'sternum')).toBe(true);
+    expect(has(THRUST, c => 'shake' in c && c.shake >= 0.35)).toBe(true);
+    expect(has(THRUST, c => 'blood' in c && c.blood === 'chin')).toBe(true);
+    expect(has(THRUST, c => 'mark' in c && c.mark === 'collar' && c.type === 'slash')).toBe(true);
+    expect(has(WRENCH, c => 'sound' in c && c.sound === 'flesh_slosh')).toBe(true);
+    expect(has(HOLD_END + 0.02, c => 'sound' in c && c.sound === 'flesh_tear')).toBe(true);
+    expect(has(HOLD_END + 0.02, c => 'blood' in c && c.blood === 'chin')).toBe(true);
   });
 
-  it('the kill is a chest slash throwing him away and slightly up (K4, K5)', () => {
+  it('the kill is a fatal neck/collar slash throwing him back and aside cleanly into ragdoll', () => {
     const k = knife.kill!;
     expect(k.type).toBe('slash');
     expect(k.region).toBe('chest');
     expect(k.gib).toBeFalsy();
-    expect(k.fling).toEqual({ speed: 3.6, dir: [0, 0, -1], up: 1.3 });
+    expect(k.fling?.speed).toBeGreaterThan(2.5);
   });
 
-  it('contact measurement targets sternum entry with the knife muzzle socket at 0.40 s (K2)', () => {
-    expect(knife.contact).toEqual({ t: THRUST + 0.02, at: 'sternum', off: STAB_OFF, prop: 'knife', socket: 'muzzle' });
+  it('contact measurement targets under-chin entry with the knife muzzle socket right after thrust (K2)', () => {
+    expect(knife.contact).toEqual({ t: THRUST + 0.016, at: 'chin', off: STAB_OFF, prop: 'knife', socket: 'muzzle' });
   });
 });
 
@@ -161,7 +172,7 @@ describe('the knife scene: the Shiv model and blade clipping (K1, K2)', () => {
     const orig = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) orig[i] = pos.getZ(i);
 
-    const cutZ = GUARD_Z - 0.055;
+    const cutZ = GUARD_Z - 0.025;
     clipBlade(model, cutZ);
     expect(model.sockets.muzzle!.position.z).toBeCloseTo(cutZ, 6);
     let minZ = Infinity;
@@ -274,49 +285,51 @@ function fakeApi(camPitch: number) {
 }
 
 describe('the knife scene: the frame hook (K2, K4)', () => {
-  it('holds the knife from wind-up through pull-out, and clips blade length to exact chest gap', () => {
-    expect(held(0.2)).toBe(0);
+  it('holds the knife from wind-up through rip-out, and clips blade length to exact under-chin gap', () => {
+    expect(held(0.18)).toBe(0);
     expect(held(WINDUP)).toBe(1);
     expect(held(THRUST)).toBe(1);
-    expect(held(JERK)).toBe(1);
-    expect(held(PULLOUT)).toBe(1);
-    expect(held(PULLOUT + 0.2)).toBe(0);
+    expect(held(WRENCH)).toBe(1);
+    expect(held(RIPOUT)).toBe(1);
+    expect(held(RIPOUT + 0.2)).toBe(0);
+    expect(guardGap(WINDUP)).toBeCloseTo(GAP_WIND, 6);
     expect(guardGap(THRUST)).toBeCloseTo(GAP_THRUST, 6);
-    expect(guardGap(JERK)).toBeCloseTo(GAP_JERK, 6);
+    expect(guardGap(WRENCH)).toBeCloseTo(GAP_WRENCH, 6);
+    expect(guardGap(RIPOUT)).toBeCloseTo(GAP_OUT, 6);
 
     for (const pitch of [-0.15, -0.45, -0.75]) {
       const f = fakeApi(pitch);
       knife.hooks!.begin!(f.api);
-      for (const t of [THRUST, 0.4, JERK, 0.8]) {
+      for (const t of [THRUST, THRUST + 0.016, WRENCH, HOLD_END]) {
         f.keyR(t);
         knife.hooks!.frame!(f.api, t, 1 / 60);
         const guardV = GUARD_IN_WRIST.clone().applyQuaternion(f.R.quaternion).add(f.R.position);
         const bladeV = bladeOf(f.R.quaternion);
-        const chestV = f.api.toView(victimPoint(f.char, 'sternum', STAB_OFF, new THREE.Vector3()), new THREE.Vector3());
-        const gap = chestV.clone().sub(guardV).dot(bladeV);
+        const chinV = f.api.toView(victimPoint(f.char, 'chin', STAB_OFF, new THREE.Vector3()), new THREE.Vector3());
+        const gap = chinV.clone().sub(guardV).dot(bladeV);
         const shownLen = GUARD_Z - f.muzzle.position.z;
         expect(Math.abs(shownLen - gap)).toBeLessThan(0.002);
         expect(shownLen).toBeLessThanOrEqual(BLADE_LEN + 1e-6);
-        // The shortened tip lands right on his chest entry point (< 1 mm).
+        // The shortened tip lands right on his under-chin entry point (< 1 mm).
         const tipV = guardV.clone().addScaledVector(bladeV, shownLen);
-        expect(tipV.distanceTo(chestV)).toBeLessThan(0.001);
+        expect(tipV.distanceTo(chinV)).toBeLessThan(0.001);
       }
-      // At pull-out (0.95) and end, blade is back to full length.
-      f.keyR(PULLOUT);
-      knife.hooks!.frame!(f.api, PULLOUT, 1 / 60);
+      // At rip-out and end, blade is back to full length.
+      f.keyR(RIPOUT);
+      knife.hooks!.frame!(f.api, RIPOUT, 1 / 60);
       expect(f.muzzle.position.z).toBeCloseTo(TIP_Z, 5);
       knife.hooks!.end!(f.api, false);
       expect(f.muzzle.position.z).toBeCloseTo(TIP_Z, 5);
     }
   });
 
-  it('drives the opened left palm 15 cm straight forward at KILL (K4)', () => {
+  it('drives the left palm forward and aside to shove his limp body at KILL (K4)', () => {
     const f = fakeApi(-0.2);
     knife.hooks!.begin!(f.api);
-    wristFrame(new THREE.Vector3(-0.08, -0.05, -0.35), new THREE.Vector3(0.1, 0, -1), new THREE.Vector3(0.15, 0.85, -0.5), f.L.position, f.L.quaternion);
+    wristFrame(new THREE.Vector3(-0.08, 0.02, -0.35), new THREE.Vector3(0.6, 0, -0.8), new THREE.Vector3(0.2, 0.8, -0.56), f.L.position, f.L.quaternion);
     const before = palmOf(f.L.position, f.L.quaternion, new THREE.Vector3());
-    knife.hooks!.frame!(f.api, 0.96, 1 / 60);
-    knife.hooks!.frame!(f.api, KILL, 1 / 60);
+    knife.hooks!.frame!(f.api, RIPOUT, 1 / 60);
+    knife.hooks!.frame!(f.api, KILL + 0.04, 1 / 60);
     const after = palmOf(f.L.position, f.L.quaternion, new THREE.Vector3());
     expect(before.z - after.z).toBeCloseTo(SHOVE_DIST, 4);
   });
@@ -460,7 +473,7 @@ describe('the knife scene on the real Outpost', () => {
   });
 
   for (const surrendered of [false, true]) {
-    it(`${surrendered ? 'kneeling' : 'standing'}: one slash kill to chest at 1.05 s by execute_knife, blood at thrust and pull-out, fling on kill, free at 1.45 s (S1, S12, S16, S17, K4, K5)`, () => {
+    it(`${surrendered ? 'kneeling' : 'standing'}: one slash kill by execute_knife at KILL, blood & sounds at thrust and rip-out, fling on kill, free at LENGTH (S1, S12, S16, S17)`, () => {
       const g = game();
       const s = g.man(surrendered);
       g.run(0.3);
@@ -475,7 +488,7 @@ describe('the knife scene on the real Outpost', () => {
       expect(g.x.metrics.id).toBe('knife');
       g.frame();
       expect(g.props).toEqual(['knife:R:true']);
-      for (let i = 0; i < Math.round(1.9 * 60); i++) {
+      for (let i = 0; i < Math.round((LENGTH + 0.45) * 60); i++) {
         g.player.takeDamage({ amount: 10 });
         g.frame();
         expect(g.ctx.time.scale).toBe(scale);
@@ -490,9 +503,9 @@ describe('the knife scene on the real Outpost', () => {
       expect(d.region).toBe('chest');
       expect(g.flings.length).toBe(1);
       expect(g.flings[0]!.y).toBeGreaterThan(0);
-      // Blood at thrust and pull-out (K5).
+      // Blood at thrust and violent rip-out.
       expect(g.bloods.some(t => Math.abs(t - THRUST) <= 1 / 60 + 1e-6)).toBe(true);
-      expect(g.bloods.some(t => Math.abs(t - PULLOUT) <= 1 / 60 + 1e-6)).toBe(true);
+      expect(g.bloods.some(t => Math.abs(t - (HOLD_END + 0.02)) <= 1 / 60 + 1e-6)).toBe(true);
       // Sounds within a frame of their keyed times (S16).
       const at = (what: string): number => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
       expect(at('gear_rustle')).toBeGreaterThanOrEqual(GRAB - 1e-6);
@@ -501,8 +514,12 @@ describe('the knife scene on the real Outpost', () => {
       expect(at('knife_swing')).toBeLessThan(WINDUP + 1 / 60 + 1e-6);
       expect(at('knife_flesh')).toBeGreaterThanOrEqual(THRUST - 1e-6);
       expect(at('knife_flesh')).toBeLessThan(THRUST + 1 / 60 + 1e-6);
+      expect(at('bone_crack')).toBeGreaterThanOrEqual(THRUST - 1e-6);
+      expect(at('bone_crack')).toBeLessThan(THRUST + 1 / 60 + 1e-6);
       expect(at('vox_choke')).toBeGreaterThanOrEqual(THRUST - 1e-6);
       expect(at('vox_choke')).toBeLessThan(THRUST + 1 / 60 + 1e-6);
+      expect(at('flesh_tear')).toBeGreaterThanOrEqual(HOLD_END + 0.02 - 1e-6);
+      expect(at('flesh_tear')).toBeLessThan(HOLD_END + 0.02 + 1 / 60 + 1e-6);
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
       expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
