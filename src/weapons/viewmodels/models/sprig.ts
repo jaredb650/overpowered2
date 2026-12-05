@@ -72,9 +72,10 @@ const RAKE = 0.4;
 const RAKE_Y = -0.9285;
 const RAKE_Z = 0.3714;
 const MAG_PIVOT = [0, -0.05, 0.045] as const;
-/** The 17-round floor plate's underside, and how much lower the 33-round one's is. */
+/** The 17-round floor plate's underside, and the 33-round stick magazine's exposed shaft length along the rake. */
 const FLOOR = -0.1136;
-const EXT_DROP = 0.079;
+const EXT_LEN = 0.129;
+const EXT_PLATE_H = 0.0064;
 const COMP_LEN = 0.036;
 const CAN_LEN = 0.16;
 const RMR_Z = 0.052;
@@ -133,8 +134,15 @@ const SPRUNG = packPose({
   thumb: [0, -0.3, 0, 0], index: [-0.05, 0.08, 0.05, 0.1], middle: [0.02, 0.12, 0.08, 0.02], ring: [0.08, 0.16, 0.1, -0.06], pinky: [0.14, 0.2, 0.12, -0.14],
 });
 
+/** Left-hand grip wrapped around the 33-round stick magazine's lower shaft during reload. */
+const EXT_MAG_GRIP = packPose({
+  thumb: [0.65, 0.35, 0.28, 0.22], index: [0.82, 1.05, 0.62, 0.02], middle: [0.88, 1.12, 0.66, 0], ring: [0.92, 1.15, 0.68, -0.02], pinky: [0.96, 1.15, 0.7, -0.04],
+});
+
 /** Three finishes that read apart: matte polymer, a near-black satin nitride with a cold sheen, and plain steel. */
 const POLYMER: Finish = { color: 0x1b1c1f, rough: 0.74, metal: 0.02, wear: 0 };
+/** Smoother, slightly satin dark charcoal polymer for the factory 33-round stick magazine tube. */
+const MAG_POLYMER: Finish = { color: 0x22252a, rough: 0.42, metal: 0.06, wear: 0.02 };
 const POLYMER_TEXTURE: Finish = { color: 0x17181a, rough: 0.92, metal: 0, wear: 0, kind: Kind.stipple };
 const NITRIDE: Finish = { color: 0x23262b, rough: 0.33, metal: 0.86, wear: 0.03, kind: Kind.satin };
 const STEEL: Finish = { color: 0x9ea4ac, rough: 0.3, metal: 1, wear: 0.05, kind: Kind.brushed };
@@ -548,21 +556,41 @@ function magazine(m: Mesher): void {
     m.part('magRound', [0, top + 0.0032, magFront(top) + MAG_DEPTH - 0.0048], () => m.at([0, 0, 0], [0.07, 0, 0], () => round(m, 0.0054, 0.0224, 0.0125)));
 
     m.part('magStd', [0, 0, 0], () => floorPlate(m, 0));
-    // The 33-round magazine (`sprigMag`): the same section run on well out of the grip, witness holes up its back.
+    // The 33-round stick magazine (`sprigMag`): long, sleek satin-polymer tube extending ~115 mm along the grip's rake
+    // with twin-column witness holes down its rear spine and a compact rectangular floorplate square to the tube.
     m.part('magExt', [0, 0, 0], () => {
-      const low = foot - EXT_DROP;
-      m.use(POLYMER);
-      m.side([
-        [magFront(foot + 0.002), foot + 0.002], [magFront(foot + 0.002) + MAG_DEPTH, foot + 0.002], [magFront(low) + MAG_DEPTH, low], [magFront(low), low],
-      ], 0.0262, { bevel: 0.0011 });
-      m.use(F.black);
-      m.mirror(() => {
-        for (let i = 0; i < 9; i++) {
-          const y = FLOOR - 0.004 - i * 0.0074;
-          m.at([0.0052, y, magFront(y) + MAG_DEPTH + 0.0001], [Math.atan(RAKE), 0, 0], () => m.cyl(0.0011, 0.0005, 8, 0));
-        }
+      const tilt = Math.atan(RAKE);
+      const tubeD = MAG_DEPTH * Math.cos(tilt);
+      const halfW = 0.0131;
+      const halfD = tubeD / 2;
+      const startZ = magFront(foot) + MAG_DEPTH / 2;
+      const overlap = 0.012;
+      const len = EXT_LEN + overlap;
+      m.at([0, foot, startZ], [-tilt, 0, 0], () => {
+        // Smooth rounded-rectangle stick tube running straight down from inside the grip.
+        m.use(MAG_POLYMER);
+        m.at([0, overlap - len / 2, 0], null, () => m.top(rect(-halfW, -halfD, halfW, halfD, 0.0022, 2), len, { bevel: 0.0008 }));
+        // Subtle twin-column witness holes along the rear spine.
+        m.use(F.black);
+        m.mirror(() => {
+          for (let i = 0; i < 10; i++) {
+            const y = -0.012 - i * 0.0112;
+            m.at([0.0048, y, halfD + 0.0001], null, () => m.cyl(0.001, 0.0005, 6, 0));
+          }
+        });
+        // Dark rail seam where the baseplate locks onto the tube's bottom lips.
+        m.at([0, -EXT_LEN - 0.0003, 0], null, () => m.box(halfW * 2 + 0.0006, 0.0008, tubeD + 0.0006, 0));
+        // Compact rectangular floorplate, square to the stick tube with a crisp lip around its edges and retention dimple below.
+        const plateW = halfW + 0.0021;
+        const plateF = -halfD - 0.0026;
+        const plateR = halfD + 0.0018;
+        m.use(POLYMER);
+        m.at([0, -EXT_LEN - EXT_PLATE_H / 2, 0], null, () =>
+          m.top(rect(-plateW, plateF, plateW, plateR, 0.0022, 2), EXT_PLATE_H, { bevel: 0.0013 }),
+        );
+        m.use(F.black);
+        m.at([0, -EXT_LEN - EXT_PLATE_H + 0.0002, 0.001], [Math.PI / 2, 0, 0], () => m.cyl(0.0028, 0.0006, 8, 0));
       });
-      floorPlate(m, EXT_DROP);
     });
     // A thin band round the floor plate's waist for each ammunition mod.
     const band = (name: string, fin: Finish) => m.part(name, [0, 0, 0], () => {
@@ -632,6 +660,9 @@ function buildSprig(kit: Kit): { model: Model; dotLook: ModLook; shieldLook: Mod
   model.hand('gripR', [0.0191, -0.064, 0.064], [0, -0.927, 0.375], [-0.3, -0.25, -0.92]);
   model.pistolSupport('gripL', [-0.0295, -0.058, 0.058]);
   model.hand('magHold', [-0.014, -0.05, 0.02], [-0.3, 0.1, -0.95], [0.9, -0.1, -0.35], 'mag');
+  // Extended 33-round stick magazine grip: left palm on the left flank of the lower stick shaft, fingers wrapped forward
+  // perpendicular to the rake, thumb high toward the magwell.
+  model.grasp('magHoldExt', [-0.0155, -0.098, 0.039], [0.96, 0.22, 0.14], [0.22, -0.35, -0.91], 'mag');
   // The slingshot pinch on the slide's tail, from behind: the back of the hand up and to the left, the first finger along the
   // left grooves, the thumb round the rear face on to the right ones. Nothing of the hand lies over the slide's top. Worked out
   // from where the slide's rear top edge sits in the hand: between that finger and the thumb, just ahead of the knuckle.
@@ -775,15 +806,15 @@ function lowerMag(a: Anim, s: number, lean: number): void {
  * For the rack (`RACK`): it stays up there, comes closer and turns its muzzle to the left, so the slide's top and left flank
  * face the eye. `swap` and `rack` are how much of each, 0 to 1. Shoves, pitch and yaw: never roll.
  */
-function present(a: Anim, swap: number, rack: number): void {
-  a.gunR.x += swap * 0.3 + rack * RACK.pitch;
-  a.gunR.y += rack * RACK.yaw;
-  a.gunP.x += rack * RACK.x - swap * 0.072;
-  a.gunP.y += swap * 0.1 + rack * RACK.y;
-  a.gunP.z += rack * RACK.z;
+function present(a: Anim, swap: number, rack: number, ext = false): void {
+  a.gunR.x += swap * (ext ? 0.42 : 0.3) + rack * RACK.pitch;
+  a.gunR.y += swap * (ext ? 0.34 : 0) + rack * RACK.yaw;
+  a.gunP.x += rack * RACK.x - swap * (ext ? 0.092 : 0.072);
+  a.gunP.y += swap * (ext ? 0.165 : 0.1) + rack * RACK.y;
+  a.gunP.z += swap * (ext ? 0.025 : 0) + rack * RACK.z;
 }
 
-function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
+function reloadEmpty(a: Anim, p: number, oneHanded: boolean, ext: boolean): void {
   const P = a.parts;
   const h = a.left;
   h.fingerRate = 44;
@@ -792,10 +823,10 @@ function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
   // so the shut slide is seen, and goes home.
   const over = inOut(seg(p, 0.53, 0.67));
   const out = inOut(seg(p, 0.845, 0.995));
-  present(a, inOut(seg(p, 0, 0.1)) * (1 - over), over * (1 - out));
+  present(a, inOut(seg(p, 0, 0.1)) * (1 - over), over * (1 - out), ext);
   const seat = p >= e.seat ? thud(seg(p, e.seat, e.seat + 0.11)) : 0;
-  a.gunR.x += seat * 0.05;
-  a.gunP.y += seat * 0.012;
+  a.gunR.x += seat * (ext ? 0.06 : 0.05);
+  a.gunP.y += seat * (ext ? 0.014 : 0.012);
   // The rack, along the line the gun points. The right hand braces the gun forward into the pinch; the tug hauls gun and hand
   // back toward the eye and lifts the muzzle; let go, the gun starts forward again and the slide's slam throws it on past where
   // it was, nose down, to ring twice and settle (a tenth of a second a swing, so each swing is several frames).
@@ -815,18 +846,21 @@ function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
   P.magRelease!.position.x += bump(p, e.press - 0.012, e.press + 0.05) * 0.0013;
   if (p < e.drop1) {
     const fall = inQuad(seg(p, e.drop0, e.drop1));
-    lowerMag(a, fall * 0.32, -fall * 0.35);
+    lowerMag(a, fall * (ext ? 0.38 : 0.32), -fall * 0.35);
     P.magRound!.visible = false;
   } else {
     // The left hand brings a full one up from below, lines it up and drives it home.
+    // With the 33-round stick magazine, the tip enters the well further out and slides all the way up the grip.
     const near = outCubic(seg(p, e.bring0, e.bring1));
-    lowerMag(a, 0.034 * (1 - inQuad(seg(p, e.bring1, e.seat))) + 0.25 * (1 - near), (1 - near) * 0.22);
+    const slideIn = ext ? 0.072 : 0.034;
+    const approach = ext ? 0.17 : 0.25;
+    lowerMag(a, slideIn * (1 - inQuad(seg(p, e.bring1, e.seat))) + approach * (1 - near), (1 - near) * (ext ? 0.26 : 0.22));
   }
   P.feedRound!.visible = p >= e.seat;
 
   if (!oneHanded) h.to('pouchL', inOut(seg(p, 0.02, 0.16)));
-  h.to('magHold', inOut(seg(p, e.bring0 + 0.01, e.bring0 + 0.07)));
-  // Off the magazine's floor, out to the left and back round the gun's heel, up behind the slide's tail: shut on it at `grab`.
+  h.to(ext ? 'magHoldExt' : 'magHold', inOut(seg(p, e.bring0 + 0.01, e.bring0 + 0.07)));
+  // Off the magazine, out to the left and back round the gun's heel, up behind the slide's tail: shut on it at `grab`.
   h.to('slideRackHold', inOut(seg(p, e.reach0, e.grab - 0.012)));
   const arc = bump(p, e.reach0, e.grab - 0.012);
   // Let go at `release`: from there the hand is on the frame's twin of the hold, so the slide runs out from between its fingers.
@@ -836,10 +870,10 @@ function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
   // The hand carries on back along the pull, falls away under the gun's heel and comes forward to the grip.
   const flung = outCubic(seg(p, e.release, e.release + 0.06)) * (1 - home);
   const fall = inOut(seg(p, e.home - 0.01, 0.88)) * (1 - home);
-  h.nudge.x += -arc * 0.05 - flung * 0.05 * RACK_AIM[0] - fall * 0.015;
+  h.nudge.x += -arc * (ext ? 0.065 : 0.05) - flung * 0.05 * RACK_AIM[0] - fall * 0.015;
   h.nudge.y += -arc * 0.02 - flung * 0.05 * RACK_AIM[1] - fall * 0.035;
   h.nudge.z += arc * 0.045 - flung * 0.05 * RACK_AIM[2];
-  h.shape(HANDS.cup, hold(p, 0.2, 0.28, e.seat + 0.03, e.seat + 0.09));
+  h.shape(ext ? EXT_MAG_GRIP : HANDS.cup, hold(p, 0.2, 0.28, e.seat + 0.03, e.seat + 0.09));
   h.shape(REACH, hold(p, e.seat + 0.04, e.seat + 0.1, e.grab - 0.035, e.grab - 0.005));
   h.shape(PINCH, hold(p, e.grab - 0.035, e.grab - 0.005, e.release, e.release + 0.012));
   // Thrown open as the slide goes, then loose until the grip takes its own shape back.
@@ -848,27 +882,33 @@ function reloadEmpty(a: Anim, p: number, oneHanded: boolean): void {
   if (p >= e.grab - 0.035 && p < e.home + 0.03) h.fingerRate = 90;
 }
 
-function reloadSwap(a: Anim, p: number, oneHanded: boolean): void {
+function reloadSwap(a: Anim, p: number, oneHanded: boolean, ext: boolean): void {
   const P = a.parts;
   const h = a.left;
   h.fingerRate = 44;
   const s = SWAP;
-  present(a, hold(p, 0, 0.12, 0.76, 0.95), 0);
+  present(a, hold(p, 0, 0.12, 0.76, 0.95), 0, ext);
   const seat = p >= s.seat ? thud(seg(p, s.seat, s.seat + 0.13)) : 0;
-  a.gunR.x += seat * 0.05;
-  a.gunP.y += seat * 0.012;
+  a.gunR.x += seat * (ext ? 0.06 : 0.05);
+  a.gunP.y += seat * (ext ? 0.014 : 0.012);
   P.magRelease!.position.x += bump(p, s.press - 0.014, s.press + 0.05) * 0.0013;
   if (p < s.drop1) {
     const fall = inQuad(seg(p, s.drop0, s.drop1));
-    lowerMag(a, fall * 0.32, -fall * 0.35);
+    lowerMag(a, fall * (ext ? 0.38 : 0.32), -fall * 0.35);
   } else {
     const near = outCubic(seg(p, s.bring0, s.bring1));
-    lowerMag(a, 0.034 * (1 - inQuad(seg(p, s.bring1, s.seat))) + 0.25 * (1 - near), (1 - near) * 0.22);
+    const slideIn = ext ? 0.072 : 0.034;
+    const approach = ext ? 0.17 : 0.25;
+    lowerMag(a, slideIn * (1 - inQuad(seg(p, s.bring1, s.seat))) + approach * (1 - near), (1 - near) * (ext ? 0.26 : 0.22));
   }
   if (!oneHanded) h.to('pouchL', inOut(seg(p, 0.02, 0.18)));
-  h.to('magHold', inOut(seg(p, s.bring0 + 0.01, s.bring0 + 0.08)));
+  h.to(ext ? 'magHoldExt' : 'magHold', inOut(seg(p, s.bring0 + 0.01, s.bring0 + 0.08)));
   h.to(oneHanded ? 'pouchL' : 'gripL', inOut(seg(p, s.seat + 0.07, 0.95)));
-  h.shape(HANDS.cup, hold(p, 0.22, 0.32, s.seat + 0.04, s.seat + 0.11));
+  if (ext && !oneHanded) {
+    // Swing slightly out to the left while letting go of the lower stick shaft on the way up to gripL.
+    h.nudge.x -= bump(p, s.seat + 0.05, 0.92) * 0.035;
+  }
+  h.shape(ext ? EXT_MAG_GRIP : HANDS.cup, hold(p, 0.22, 0.32, s.seat + 0.04, s.seat + 0.11));
 }
 
 /** Auto Sear gangsta cant: 45 degrees inward, held one-handed. */
@@ -953,8 +993,9 @@ function clip(a: Anim, dotY: number): void {
   }
 
   if (p >= 0) {
-    if (fromEmpty) reloadEmpty(a, p, gangsta);
-    else reloadSwap(a, p, gangsta);
+    const ext = !!a.mods?.has('sprigMag');
+    if (fromEmpty) reloadEmpty(a, p, gangsta, ext);
+    else reloadSwap(a, p, gangsta, ext);
   }
   animateRiotShield(a, 'sprigShield');
 }
