@@ -1,8 +1,10 @@
 /**
- * The headRip execution (180-degree neck snap -> fake-out -> violent head rip): its times, allowed rule (`headWhole`),
- * physical 180-degree neck+head twist in `hooks.frame`, voice cut at `SNAP`, real held severed head `LooseLimb`
- * (`holdErrCm < 2 cm`, `>= 0.22 m` from camera, `looseLive` sweep guard), lethal melee-head kill at `RIP` keeping the
- * severed head intact while headless torso ragdolls, clean toss at `THROW`, and full Outpost integration.
+ * The headRip execution (side-of-head clamp -> 180-degree neck snap -> fake-out -> head ripped off and carried high ->
+ * brought down into frame -> tossed aside): its times, allowed rule (`headWhole`), where the palms sit on him (the sides
+ * of his skull, never in front of his face), the physical 180-degree neck+head twist in `hooks.frame`, voice cut at
+ * `SNAP`, real held severed head `LooseLimb` (`holdErrCm < 2 cm`, `>= 0.22 m` from camera, `looseLive` sweep guard),
+ * how high it is lifted and how far it comes back down, lethal melee-head kill at `RIP` keeping the severed head intact
+ * while headless torso ragdolls, clean toss at `THROW`, and full Outpost integration.
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -13,26 +15,32 @@ import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts
 import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
 import { makeCtx } from '../../../../sandbox/harness';
-import { wristFrame } from '../../../../weapons/viewmodels/execution';
+import { palmOf, wristFrame } from '../../../../weapons/viewmodels/execution';
 import { EnemyManager } from '../../../EnemyManager';
 import type { Outpost } from '../../index';
 import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
-import { checkScene, type Cue, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
+import { REACH, ROOT_STILL, checkScene, type Cue, type HandKey, type PickFacts, type SceneApi, type V3 } from '../scene';
 import headRip, {
+  APEX,
   DRAW,
+  FAKEOUT,
   GRAB,
   GRIP_CHIN,
   HEAD_MIN_CAM,
   HOLD,
   KILL_SPEC,
+  LEFT_OFF,
   LENGTH,
   LOAD,
   RIP,
   SNAP,
+  STRAIN,
   THROW,
+  WIND,
   headRipMetrics,
+  neckStrain,
   neckTwistRad,
 } from './headRip';
 
@@ -58,19 +66,34 @@ describe('the headRip scene: its numbers and contract', () => {
     expect(checkScene(headRip, sounds)).toEqual([]);
   });
 
-  it('timeline: grab 0.24, snap 0.48, chin 0.70, rip/kill 0.94, throw 1.26, draw 1.45, length 1.60', () => {
-    expect(GRAB).toBeCloseTo(0.24, 6);
-    expect(LOAD).toBeCloseTo(0.35, 6);
-    expect(SNAP).toBeCloseTo(0.48, 6);
-    expect(GRIP_CHIN).toBeCloseTo(0.7, 6);
-    expect(RIP).toBeCloseTo(0.94, 6);
+  it('timeline: grab 0.22, snap 0.43, chin 0.61, rip/kill 0.82, apex 0.96, down in frame 1.12, throw 1.30, draw 1.45, length 1.60', () => {
+    expect(GRAB).toBeCloseTo(0.22, 6);
+    expect(LOAD).toBeCloseTo(0.32, 6);
+    expect(SNAP).toBeCloseTo(0.43, 6);
+    expect(FAKEOUT).toBeCloseTo(0.51, 6);
+    expect(GRIP_CHIN).toBeCloseTo(0.61, 6);
+    expect(STRAIN).toBeCloseTo(0.74, 6);
+    expect(RIP).toBeCloseTo(0.82, 6);
     expect(headRip.killAt).toBeCloseTo(RIP, 6);
+    expect(LEFT_OFF).toBeCloseTo(0.89, 6);
+    expect(APEX).toBeCloseTo(0.96, 6);
     expect(HOLD).toBeCloseTo(1.12, 6);
-    expect(THROW).toBeCloseTo(1.26, 6);
+    expect(WIND).toBeCloseTo(1.21, 6);
+    expect(THROW).toBeCloseTo(1.3, 6);
     expect(headRip.drawAt).toBeCloseTo(DRAW, 6);
+    expect(DRAW).toBeCloseTo(1.45, 6);
     expect(headRip.length).toBeCloseTo(LENGTH, 6);
     expect(LENGTH).toBeCloseTo(1.6, 6);
     expect(headRip.tail ?? 0).toBe(0);
+    // The hands are on him no sooner than the glide ends, and each beat follows the last.
+    const beats = [0.2, GRAB, LOAD, SNAP, FAKEOUT, GRIP_CHIN, STRAIN, RIP, LEFT_OFF, APEX, HOLD, WIND, THROW, DRAW, LENGTH];
+    for (let i = 1; i < beats.length; i++) expect(beats[i]!).toBeGreaterThan(beats[i - 1]!);
+  });
+
+  it('his root is keyed no later than ROOT_STILL before the rip (a calm body for the ragdoll handoff)', () => {
+    const last = headRip.victim[headRip.victim.length - 1]!;
+    expect(last.t).toBeLessThanOrEqual(RIP - ROOT_STILL + 1e-9);
+    expect(ROOT_STILL).toBeCloseTo(0.1, 6);
   });
 
   it('allowed only when headWhole is true (cannot rip a head that is already gone)', () => {
@@ -79,10 +102,11 @@ describe('the headRip scene: its numbers and contract', () => {
     expect(headRip.allowed!({ ...base, headWhole: false })).toBe(false);
   });
 
-  it('cues match the beat table: victim line, grab rustle, snap + shake 0.25, rip + limb_rip + shake 0.45, throw', () => {
+  it('cues match the beat table: victim line, grab rustle, snap + shake 0.25, strain shudder, rip + limb_rip + shake 0.45, throw', () => {
     const at = (t: number): Cue[] => headRip.cues.filter(c => Math.abs(c.t - t) < 1e-6);
     expect(at(0.05).some(c => 'say' in c && c.say === 'victim')).toBe(true);
     expect(at(GRAB).some(c => 'sound' in c && c.sound === 'gear_rustle')).toBe(true);
+    expect(at(STRAIN).some(c => 'shake' in c && c.shake === 0.12)).toBe(true);
     expect(at(SNAP).some(c => 'call' in c && c.call === 'snap')).toBe(true);
     expect(at(SNAP).some(c => 'sound' in c && c.sound === 'bone_snap')).toBe(true);
     expect(at(SNAP).some(c => 'sound' in c && c.sound === 'bone_crack')).toBe(true);
@@ -109,6 +133,106 @@ describe('the headRip scene: its numbers and contract', () => {
       expect((track[0]!.at as { view: V3 }).view[1]).toBeLessThan(-0.4);
       expect((track[track.length - 1]!.at as { view: V3 }).view[1]).toBeLessThan(-0.4);
       expect(track[track.length - 1]!.t).toBeLessThanOrEqual(headRip.drawAt);
+    }
+  });
+
+  // The middle of his skull from `collar` on the rig (chest -> neck [0, 0.28, 0.01] -> head [0, 0.09, 0.01] -> skull
+  // centre [0, 0.09, 0.015], less collar [0, 0.24, 0.12]); the helmet is 9.4 cm from the centre line to each side.
+  const SKULL: V3 = [0, 0.22, -0.085];
+  const keyAt = (keys: readonly HandKey[], t: number): HandKey => keys.find(k => Math.abs(k.t - t) < 1e-6)!;
+  const fromSkull = (k: HandKey): V3 => {
+    const at = k.at as { on: string; off: V3 };
+    expect(at.on).toBe('collar');
+    return [at.off[0] - SKULL[0], at.off[1] - SKULL[1], at.off[2] - SKULL[2]];
+  };
+
+  it('GRAB and LOAD: both palms flat on the SIDES of his skull (ear line, below the middle), never in front of his face', () => {
+    for (const t of [GRAB, LOAD]) {
+      const l = fromSkull(keyAt(headRip.left, t));
+      const r = fromSkull(keyAt(headRip.right, t));
+      // On the helmet's sides: 9.4 cm out, within a centimetre.
+      expect(l[0]).toBeLessThan(-0.088);
+      expect(l[0]).toBeGreaterThan(-0.106);
+      expect(r[0]).toBeGreaterThan(0.088);
+      expect(r[0]).toBeLessThan(0.106);
+      for (const p of [l, r]) {
+        // Ear and jaw height: under the middle of the skull (the visor and brow are over it), over the rim of the jaw.
+        expect(p[1]).toBeLessThan(-0.02);
+        expect(p[1]).toBeGreaterThan(-0.09);
+        // On the ear line, give or take the 15-degree wind-up: nowhere near his face 9 cm ahead.
+        expect(Math.abs(p[2])).toBeLessThan(0.035);
+      }
+    }
+    // The palms face each other through his head, and the fingers run back round it.
+    const gl = keyAt(headRip.left, GRAB), gr = keyAt(headRip.right, GRAB);
+    expect(v(gl.palm).normalize().x).toBeGreaterThan(0.9);
+    expect(v(gr.palm).normalize().x).toBeLessThan(-0.9);
+    expect(v(gl.fingers).normalize().z).toBeLessThan(-0.9);
+    expect(v(gr.fingers).normalize().z).toBeLessThan(-0.9);
+  });
+
+  it('every key on him up to RIP is on his collar (which does not turn with his head) and within reach of his skull', () => {
+    for (const keys of [headRip.left, headRip.right]) {
+      for (const k of keys) {
+        if (k.t < GRAB - 1e-6 || k.t > RIP + 1e-6) continue;
+        const p = fromSkull(k);
+        // Within the helmet's reach of the middle of his skull: a palm on his head, not floating off it.
+        expect(Math.hypot(p[0], p[1], p[2])).toBeLessThan(0.15);
+        expect(Math.hypot(p[0], p[1], p[2])).toBeGreaterThan(0.07);
+      }
+    }
+    // Hooked under the jaw: under the rim (9 cm below the middle), palms turned up.
+    for (const keys of [headRip.left, headRip.right]) {
+      const chin = keyAt(keys, GRIP_CHIN);
+      expect(fromSkull(chin)[1]).toBeLessThan(-0.09);
+      expect(v(chin.palm).normalize().y).toBeGreaterThan(0.7);
+      // The hooked palms rise with the stretched neck: higher at STRAIN, highest at RIP.
+      expect(fromSkull(keyAt(keys, STRAIN))[1]).toBeGreaterThan(fromSkull(chin)[1] + 0.015);
+      expect(fromSkull(keyAt(keys, RIP))[1]).toBeGreaterThan(fromSkull(keyAt(keys, STRAIN))[1] + 0.01);
+    }
+  });
+
+  it('after the rip the right hand carries the head HIGH, brings it DOWN into frame, then flicks it aside', () => {
+    const view = (t: number): V3 => (keyAt(headRip.right, t).at as { view: V3 }).view;
+    const apex = view(APEX), hold = view(HOLD), wind = view(WIND), toss = view(THROW);
+    // High: well into the upper half of the frame (the top edge is 0.44 m up at this depth and 80 degrees).
+    expect(apex[1]).toBeGreaterThanOrEqual(0.2);
+    expect(apex[1] / (-apex[2] * Math.tan(THREE.MathUtils.degToRad(40)))).toBeGreaterThan(0.45);
+    // The highest the right hand is ever keyed.
+    for (const k of headRip.right) if ('view' in k.at) expect(k.at.view[1]).toBeLessThanOrEqual(apex[1] + 1e-9);
+    // Down into frame: a quarter of a metre lower, near eye line, centre right.
+    expect(apex[1] - hold[1]).toBeGreaterThan(0.24);
+    expect(Math.abs(hold[1])).toBeLessThan(0.08);
+    expect(hold[0]).toBeGreaterThan(0.08);
+    expect(hold[0]).toBeLessThan(0.22);
+    // Held a beat (the hand barely moves from HOLD to WIND), then thrown well to the right.
+    expect(Math.hypot(wind[0] - hold[0], wind[1] - hold[1], wind[2] - hold[2])).toBeLessThan(0.04);
+    expect(WIND - HOLD).toBeGreaterThanOrEqual(0.08);
+    expect(toss[0] - wind[0]).toBeGreaterThan(0.15);
+    // Every spot on the screen within the arm's reach.
+    for (const p of [apex, hold, wind, toss]) expect(Math.hypot(p[0], p[1], p[2])).toBeLessThanOrEqual(REACH);
+    // The left hand goes up with it, then lets go before the apex.
+    const off = (keyAt(headRip.left, LEFT_OFF).at as { view: V3 }).view;
+    expect(off[1]).toBeGreaterThan(0.1);
+    expect(LEFT_OFF).toBeLessThan(APEX);
+    // The camera follows the head up, then looks down past it at his body for the trophy beat.
+    const cam = (t: number) => headRip.camera.find(k => Math.abs(k.t - t) < 1e-6)!;
+    expect(cam(APEX).pitch!).toBeGreaterThan(0.15);
+    expect(cam(HOLD).pitch!).toBeLessThan(0);
+    expect(cam(GRAB).pitch ?? 0).toBe(0);
+    expect(headRip.camera[headRip.camera.length - 1]!.pitch ?? 0).toBe(0);
+  });
+
+  it('neckStrain: slack until the hands hook under, 60% taken up by STRAIN, hauled tight into RIP, never easing back', () => {
+    expect(neckStrain(0)).toBe(0);
+    expect(neckStrain(GRIP_CHIN)).toBe(0);
+    expect(neckStrain(STRAIN)).toBeCloseTo(0.6, 6);
+    expect(neckStrain(RIP)).toBeCloseTo(1, 6);
+    let last = 0;
+    for (let t = GRIP_CHIN; t <= RIP + 1e-9; t += 0.005) {
+      const s = neckStrain(t);
+      expect(s).toBeGreaterThanOrEqual(last - 1e-9);
+      last = s;
     }
   });
 
@@ -291,6 +415,10 @@ describe('the headRip scene: hooks, 180-deg twist, held severed head, and sweep 
     expect(headRipMetrics.heldFrames).toBeGreaterThanOrEqual(15);
     expect(headRipMetrics.holdErrCm).toBeLessThan(2);
     expect(headRipMetrics.headCamNearest).toBeGreaterThanOrEqual(HEAD_MIN_CAM - 0.02);
+    // Carried high off his neck, then brought well back down before the toss (a fixed camera here: the game's own
+    // follows the head up and adds to both).
+    expect(headRipMetrics.liftPeak).toBeGreaterThan(0.15);
+    expect(headRipMetrics.lowered).toBeGreaterThan(0.2);
     // Released at THROW with brisk linear & angular velocity.
     expect(headRipMetrics.released).toBe(true);
     expect(headRipMetrics.releaseSpeed).toBeGreaterThanOrEqual(2.8);
@@ -298,6 +426,83 @@ describe('the headRip scene: hooks, 180-deg twist, held severed head, and sweep 
     const loose = m.getLoose()!;
     expect(loose.headPart.body.lv.length()).toBeGreaterThanOrEqual(2.8);
     expect(loose.headPart.body.av.length()).toBeGreaterThan(2);
+    // Thrown to the player's right (+X with this camera) and a little ahead (-Z) and up: to the side, not back at his face.
+    expect(m.releaseVels[0]!.x).toBeGreaterThan(2);
+    expect(m.releaseVels[0]!.z).toBeLessThan(-1);
+    expect(m.releaseVels[0]!.y).toBeGreaterThan(0.5);
+    expect(m.releaseVels[0]!.x).toBeGreaterThan(-m.releaseVels[0]!.z);
+  });
+
+  it('the severed head leaves his neck exactly where it was drawn: it goes with the hand on the rip frame, rigid in the fist after', () => {
+    const m = fakeApi();
+    headRip.hooks!.begin!(m.api);
+    const dt = 1 / 60;
+    const before = new THREE.Vector3();
+    const beforeQ = new THREE.Quaternion();
+    const palmBefore = new THREE.Vector3();
+    const moved = new THREE.Vector3();
+    let jump = NaN, turn = NaN, rose = NaN;
+    const held: { p: THREE.Vector3; q: THREE.Quaternion; palm: THREE.Vector3; hq: THREE.Quaternion }[] = [];
+    for (let t = 0; t < THROW - 1e-6; t += dt) {
+      m.setKeys(t);
+      const ripNow = t >= RIP && t - dt < RIP;
+      if (ripNow) {
+        // His twisted head as last drawn on his shoulders.
+        m.bones[HB.head]!.getWorldPosition(before);
+        m.bones[HB.head]!.getWorldQuaternion(beforeQ);
+        headRip.hooks!.cue!(m.api, 'rip');
+      }
+      headRip.hooks!.frame!(m.api, t, dt);
+      const loose = m.getLoose();
+      if (ripNow && loose) {
+        // The hands are already on their way up (an explosive start): the head has moved exactly as far as the palm has.
+        moved.copy(palmOf(m.R.position, m.R.quaternion, new THREE.Vector3())).sub(palmBefore);
+        rose = moved.y;
+        jump = loose.headPart.body.pos.clone().sub(before).sub(moved).length();
+        turn = loose.headPart.body.rot.angleTo(beforeQ);
+      }
+      palmOf(m.R.position, m.R.quaternion, palmBefore);
+      if (loose && t >= APEX) {
+        held.push({
+          p: loose.headPart.body.pos.clone(), q: loose.headPart.body.rot.clone(),
+          palm: palmOf(m.R.position, m.R.quaternion, new THREE.Vector3()), hq: m.R.quaternion.clone(),
+        });
+      }
+    }
+    expect(rose).toBeGreaterThan(0.02);
+    expect(jump).toBeLessThan(0.015);
+    expect(turn).toBeLessThan(0.2);
+    // From the apex on the head is fixed in the hand: the same turn against the wrist, the same spot against the palm.
+    expect(held.length).toBeGreaterThan(10);
+    const rel0 = held[0]!.hq.clone().invert().multiply(held[0]!.q);
+    const at0 = held[0]!.p.clone().sub(new THREE.Vector3(0, 1.7, 0).add(held[0]!.palm)).applyQuaternion(held[0]!.q.clone().invert());
+    for (const h of held) {
+      expect(h.hq.clone().invert().multiply(h.q).angleTo(rel0)).toBeLessThan(1e-3);
+      const at = h.p.clone().sub(new THREE.Vector3(0, 1.7, 0).add(h.palm)).applyQuaternion(h.q.clone().invert());
+      expect(at.distanceTo(at0)).toBeLessThan(1e-3);
+    }
+  });
+
+  it('clamped over his ears, the fingers run round behind his head along the line of sight; the palms stay on their anchors', () => {
+    const m = fakeApi();
+    headRip.hooks!.begin!(m.api);
+    const t = (GRAB + LOAD) / 2;
+    m.setKeys(t);
+    const palmL = palmOf(m.L.position, m.L.quaternion, new THREE.Vector3());
+    const palmR = palmOf(m.R.position, m.R.quaternion, new THREE.Vector3());
+    headRip.hooks!.frame!(m.api, t, 1 / 60);
+    for (const [h, palm] of [[m.L, palmL], [m.R, palmR]] as const) {
+      const now = palmOf(h.position, h.quaternion, new THREE.Vector3());
+      expect(now.distanceTo(palm)).toBeLessThan(1e-6);
+      const fingers = new THREE.Vector3(0, 0, -1).applyQuaternion(h.quaternion);
+      expect(fingers.dot(now.clone().normalize())).toBeGreaterThan(0.995);
+    }
+    // Not once the wrench has begun.
+    const later = (LOAD + SNAP) / 2 + 0.03;
+    m.setKeys(later);
+    const q = m.L.quaternion.clone();
+    headRip.hooks!.frame!(m.api, later, 1 / 60);
+    expect(m.L.quaternion.angleTo(q)).toBeLessThan(1e-6);
   });
 
   it('does not touch freed Rapier bodies if Gore.sweep freezes/sinks the held severed head before THROW', () => {
@@ -534,7 +739,7 @@ describe('the headRip scene on the real Outpost', () => {
   });
 
   for (const surrendered of [false, true]) {
-    it(`${surrendered ? 'kneeling' : 'standing'}: snaps neck & silences voice at 0.50 s, severs head & kills by execute_headRip (melee/head, no burst) at 0.94 s, tosses at 1.24 s, free at 1.60 s`, () => {
+    it(`${surrendered ? 'kneeling' : 'standing'}: snaps neck & silences voice at 0.43 s, severs head & kills by execute_headRip (melee/head, no burst) at 0.82 s, tosses at 1.30 s, free at 1.60 s`, () => {
       const g = game();
       const s = g.man(surrendered);
       g.run(0.3);
@@ -557,17 +762,17 @@ describe('the headRip scene on the real Outpost', () => {
       }
       expect(hurt).toBe(0);
 
-      // Voice silenced at SNAP (0.50 s).
+      // Voice silenced at SNAP (0.43 s).
       expect(g.silences.some(st => Math.abs(st - SNAP) <= 1 / 60 + 1e-6)).toBe(true);
 
-      // Head severed at RIP (0.94 s).
+      // Head severed at RIP (0.82 s).
       expect(g.severedRegions.length).toBe(1);
       expect(g.severedRegions[0]!.region).toBe('head');
       expect(g.severedRegions[0]!.t).toBeGreaterThanOrEqual(RIP - 1e-6);
       expect(g.severedRegions[0]!.t).toBeLessThan(RIP + 1 / 60 + 1e-6);
 
       // Held every frame between RIP and THROW, released at THROW with velocity.
-      expect(g.holdCalls.filter(h => h.target !== null).length).toBeGreaterThanOrEqual(15);
+      expect(g.holdCalls.filter(h => h.target !== null).length).toBeGreaterThanOrEqual(25);
       const rel = g.holdCalls.find(h => h.target === null);
       expect(rel).toBeDefined();
       expect(rel!.t).toBeGreaterThanOrEqual(THROW - 1e-6);
@@ -626,7 +831,7 @@ describe('the headRip scene on the real Outpost', () => {
     g.ctx.events.on('enemy:killed', (k: KillEvent) => kills.push(k));
 
     expect(g.start(s)).toBe(true);
-    // Advance past SNAP (0.48 s) and into the pre-rip chin pull (0.72 s < RIP 0.94 s).
+    // Advance past SNAP (0.43 s) and into the pre-rip chin pull (0.72 s < RIP 0.82 s).
     for (let i = 0; i < Math.round(0.72 * 60); i++) g.frame();
     expect(s.e.alive).toBe(true);
     expect(s.e.char.severed.has('head')).toBe(false);
