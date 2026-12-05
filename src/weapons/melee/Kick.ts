@@ -85,8 +85,8 @@ export const STOMP = {
   maxHeadHeight: 1.3,
   /** Maximum height below the player's feet (stairs, curbs, ledges). */
   minHeadHeight: -1.55,
-  /** Minimum 3D dot product with player.forward toward the grounded head/body (~35° cone). */
-  minDot3D: 0.82,
+  /** Minimum 3D dot product with player.forward toward the grounded head/body (~44° cone). */
+  minDot3D: 0.72,
   /** Maximum forward.y to trigger a fallback head stomp — must actually look down, never straight ahead or up. */
   maxForwardY: -0.15,
   /** Legacy horizontal dot (kept for compatibility). */
@@ -222,6 +222,9 @@ const MAX_LIST = 48;
 interface EnemyExtras {
   downed?: boolean;
   rising?: number;
+  stagger?: number;
+  dazed?: number;
+  injured?: boolean;
   maim?: { legs?: number };
   def?: { radius?: number };
 }
@@ -262,26 +265,39 @@ export function isCrawlingProne(e: EnemyInstance): boolean {
 }
 
 /**
- * True when `e` is ANY grounded live humanoid opponent with an intact head:
- *  - crawling prone wounded or legless (`isCrawlingProne`),
- *  - knocked down / ragdolled on the floor (`downed` and not standing upright in a carry/stagger),
- *  - mid-rise getting back up off the floor (`rising > 0` or `gore.rising(char)`),
- *  - or collapsed low near the ground (`headY - e.position.y < 1.0`).
+ * True when a downed or rising opponent is hurt, dazed, staggered, or maimed enough to be head-stomped
+ * (prevents infinite free "Sparta-kick full-HP enemy -> instant stomp" cheese).
+ */
+export function isCompromisedOpponent(e: EnemyInstance): boolean {
+  if (e.maxHealth > 0 && e.health <= e.maxHealth * 0.60) return true;
+  const extras = e as unknown as EnemyExtras;
+  if ((extras.dazed ?? 0) > 0) return true;
+  if (((e.char.anim as { dazed?: number }).dazed ?? 0) > 0) return true;
+  const risingSec = extras.rising ?? 0;
+  if (((extras.stagger ?? 0) - risingSec) > 0.25) return true;
+  if (extras.injured === true || e.char.severed.size > 0) return true;
+  return false;
+}
+
+/**
+ * True when `e` is a grounded live humanoid opponent eligible for a head stomp:
+ *  - crawling prone wounded or legless (`isCrawlingProne`), OR
+ *  - knocked down / ragdolled on the floor (`downed` and not standing upright) or mid-rise (`rising`),
+ *    PROVIDED he is also hurt (`health <= 60%`), dazed/staggered, or maimed.
+ * Healthy soldiers crouching behind cover or crouching to shoot are NEVER treated as grounded.
  */
 export function isGroundedOpponent(
   e: EnemyInstance,
   gore?: GoreGroundQuery | null,
-  headY?: number,
+  _headY?: number,
 ): boolean {
   if (!e.alive || e.isBoss || e.machine) return false;
   if (e.char.severed.has('head')) return false;
   if (isCrawlingProne(e)) return true;
   const extras = e as unknown as EnemyExtras;
-  if (extras.downed === true) {
-    if (gore?.downed?.(e.char)?.standing !== true) return true;
-  }
-  if ((extras.rising ?? 0) > 0 || gore?.rising?.(e.char) === true) return true;
-  if (headY !== undefined && headY - e.position.y < 1.0) return true;
+  const isDown = extras.downed === true && gore?.downed?.(e.char)?.standing !== true;
+  const isRising = (extras.rising ?? 0) > 0 || gore?.rising?.(e.char) === true;
+  if (isDown || isRising) return isCompromisedOpponent(e);
   return false;
 }
 

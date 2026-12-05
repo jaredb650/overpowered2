@@ -299,6 +299,7 @@ function game() {
       s.injuries.floored = true;
     } else {
       goreDowned = true;
+      s.e.health = Math.round(s.e.maxHealth * 0.5);
     }
     return s;
   };
@@ -317,6 +318,54 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
   });
   afterAll(() => {
     Object.assign(ACTIVE, saved);
+  });
+
+  it('rejects healthy crouching shooters & full-HP unhurt downed soldiers, while opening dazed/hurt standing soldiers for glory kills', () => {
+    // 1) Healthy crouching shooter (low headY < 1.0, full HP): NEVER offered.
+    const g1 = game();
+    const crouch = g1.man('floored');
+    crouch.injuries.floored = false;
+    crouch.e.health = crouch.e.maxHealth;
+    crouch.e.center.set(0, 0.75, 4);
+    crouch.e.char.bones[HB.hips]!.position.set(0, 0.55, 0);
+    crouch.e.char.bones[HB.hips]!.rotation.x = 0.25;
+    crouch.e.char.root.updateMatrixWorld(true);
+    g1.run(0.25);
+    expect(g1.x.focused).toBeNull();
+    expect(g1.x.hold.offer()).toBe(false);
+
+    // 2) Full-HP unhurt, non-dazed goreDown soldier (Sparta-kick freebie): rejected until hurt or dazed.
+    const g2 = game();
+    const kd = g2.man('goreDown');
+    kd.e.health = kd.e.maxHealth;
+    g2.run(0.25);
+    expect(g2.x.focused).toBeNull();
+    // Dazing/concussing him opens the stomp finisher immediately.
+    kd.injuries.concussedUntil = 999;
+    g2.run(0.25);
+    expect(g2.x.focused).toBe(kd);
+    expect(g2.x.hold.offer()).toBe(true);
+
+    // 3) Standing soldier who is flashed/concussed OR shot down to <= 40% HP opens for a Doom-style standing finisher.
+    const g3 = game();
+    const stand = g3.man('floored');
+    stand.injuries.floored = false;
+    stand.e.health = stand.e.maxHealth;
+    stand.e.center.set(0, 1.2, 4);
+    stand.e.char.bones[HB.hips]!.position.set(0, 0.95, 0);
+    stand.e.char.bones[HB.hips]!.rotation.x = 0;
+    stand.e.char.root.updateMatrixWorld(true);
+    g3.player.forward.set(0, -0.15, -0.99).normalize();
+    g3.run(0.25);
+    expect(g3.x.focused).toBeNull();
+
+    // Shot down to 35% HP -> standing glory kill offered!
+    stand.e.health = Math.round(stand.e.maxHealth * 0.35);
+    g3.run(0.25);
+    expect(g3.x.focused).toBe(stand);
+    expect(g3.x.hold.offer()).toBe(true);
+    g3.x.hold.begin();
+    expect(g3.x.metrics.body).toBe('stand');
   });
 
   it('strict 3D look-at rejects level/upward gaze over a downed ragdoll and locks on when looking down', () => {

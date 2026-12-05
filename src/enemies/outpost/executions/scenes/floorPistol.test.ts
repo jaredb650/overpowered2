@@ -586,9 +586,15 @@ describe('the floorPistol scene on the real Outpost (E1, E3, E4)', () => {
     });
   }
 
-  it('a soldier held on the floor by gore after a knockdown is targeted as downed and auto-picks stomp (E1)', () => {
+  it('a soldier held on the floor by gore after a knockdown is only targeted when hurt/dazed, and auto-picks stomp (E1)', () => {
     const g = game();
     const s = g.man('goreDown');
+    // Unhurt 100%-HP downed ragdoll is NOT a free instant stomp.
+    g.run(0.3);
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
+    // Once hurt (<= 60% HP), he becomes a downed stomp target.
+    s.e.health = Math.round(s.e.maxHealth * 0.5);
     g.run(0.3);
     expect(g.x.focused).toBe(s);
     expect(g.x.hold.offer()).toBe(true);

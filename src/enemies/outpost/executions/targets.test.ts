@@ -39,24 +39,47 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'fumbling' }))).toBe('surrendered');
     expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'pinned' }))).toBeNull();
   });
-  it('a goreDown physics ragdoll, rising, or collapsed man is a downed target (stomp)', () => {
-    expect(execState(man({ goreDown: true }))).toBe('downed');
-    expect(execState(man({ rising: true }))).toBe('downed');
-    expect(execState(man({ collapsed: true }))).toBe('downed');
+  it('a goreDown physics ragdoll or rising man is only a downed target when ALSO hurt, dazed, or compromised (no Sparta-kick freebie)', () => {
+    // 100%-HP unhurt, non-dazed soldier just Sparta-kicked onto the floor is NOT a free instant-stomp!
+    expect(execState(man({ goreDown: true }))).toBeNull();
+    expect(execState(man({ goreDown: true, healthFrac: 1.0 }))).toBeNull();
+    expect(execState(man({ goreDown: true, healthFrac: 0.61 }))).toBeNull();
+    expect(execState(man({ goreDown: true, stagger: 0.25 }))).toBeNull();
+    expect(execState(man({ rising: true, healthFrac: 1.0 }))).toBeNull();
+
+    // Compromised downed/rising enemies ARE valid `downed` (stomp) targets:
+    expect(execState(man({ goreDown: true, healthFrac: 0.60 }))).toBe('downed');
+    expect(execState(man({ goreDown: true, dazed: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, stagger: 0.26 }))).toBe('downed');
+    expect(execState(man({ goreDown: true, injured: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, limbLost: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, morale: 'panicked' }))).toBe('downed');
+    expect(execState(man({ goreDown: true, morale: 'broken' }))).toBe('downed');
     expect(execState(man({ goreDown: true, floored: true }))).toBe('downed');
+    expect(execState(man({ rising: true, healthFrac: 0.50 }))).toBe('downed');
+    expect(execState(man({ rising: true, dazed: true }))).toBe('downed');
     expect(BODY_OF.downed).toBe('downed');
+  });
+  it('standing Doom-style glory-kill openings: dazed/flashed/concussed OR badly hurt (<= 40% HP)', () => {
+    expect(execState(man({ dazed: true, healthFrac: 1.0 }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.40 }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.25, attacking: true }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.41 }))).toBeNull();
+    expect(execState(man({ healthFrac: 0.30, airborne: true }))).toBeNull();
+    expect(BODY_OF.hurt).toBe('stand');
   });
   const never: [string, Partial<ManFacts>][] = [
     ['dead', { alive: false }], ['a boss', { isBoss: true }], ['a machine', { machine: true }], ['a mission NPC', { scriptedNpc: true }],
     ['pinned', { pinned: true }], ['carried', { carried: true }], ['on fire', { burning: true }], ['a Voice Box recruit', { nonHostile: true }],
-    ['headless', { headOn: false }], ['cuffed', { cuffed: true }],
+    ['headless', { headOn: false }], ['cuffed', { cuffed: true }], ['airborne', { airborne: true }],
     ['collared', { collared: true }], ['a released prisoner', { released: true }], ['already being executed', { executing: true }],
   ];
   for (const [name, o] of never) {
     it(`never ${name}`, () => {
       expect(execState(man({ surrendered: true, fate: 'surrender', ...o }))).toBeNull();
       expect(execState(man({ mortal: true, ...o }))).toBeNull();
-      expect(execState(man({ goreDown: true, ...o }))).toBeNull();
+      expect(execState(man({ dazed: true, ...o }))).toBeNull();
+      expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
     });
   }
   it('never a riot man, shield or no shield, and never a Brute (owner)', () => {
@@ -64,28 +87,30 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(NEVER.has('brute')).toBe(true);
     expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBeNull();
     expect(execState(man({ id: 'brute', mortal: true }))).toBeNull();
+    expect(execState(man({ id: 'riot', dazed: true }))).toBeNull();
   });
 });
 
-describe('reach (A3, strict 3D look-at cone)', () => {
-  it('2.4 m flat, tight 3D cone at cos 0.82 (~35 deg), at most 0.6 m of height', () => {
-    expect(inReach('mortal', 0, 0, 2.4, 1)).toBe(true);
-    expect(inReach('mortal', 0, 0, 2.41, 1)).toBe(false);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.82)).toBe(true);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.81)).toBe(false);
-    expect(inReach('mortal', 0, 0.6, 1, 1)).toBe(true);
-    expect(inReach('mortal', 0, 0.61, 1, 1)).toBe(false);
+describe('reach (A3, forgiving 3D look-at cone)', () => {
+  it('2.8 m flat, 3D cone at cos 0.72 (~44 deg), at most 0.85 m of height', () => {
+    expect(inReach('mortal', 0, 0, 2.8, 1)).toBe(true);
+    expect(inReach('mortal', 0, 0, 2.81, 1)).toBe(false);
+    expect(inReach('hurt', 0, 0, 2.75, 0.72)).toBe(true);
+    expect(inReach('mortal', 1.2, 0, 1.2, 0.72)).toBe(true);
+    expect(inReach('mortal', 1.2, 0, 1.2, 0.71)).toBe(false);
+    expect(inReach('mortal', 0, 0.85, 1, 1)).toBe(true);
+    expect(inReach('mortal', 0, 0.86, 1, 1)).toBe(false);
   });
   it('grounded targets (floor / downed) require looking downward — never triggered while looking straight ahead or up', () => {
-    expect(inReach('downed', 0, 0, 1.8, 0.9, -0.5, -1.35)).toBe(true);
+    expect(inReach('downed', 0, 0, 2.2, 0.75, -0.4, -1.35)).toBe(true);
     expect(inReach('downed', 0, 0, 1.8, 0.9, 0.0, -1.35)).toBe(false);
     expect(inReach('downed', 0, 0, 1.8, 0.9, 0.3, -1.35)).toBe(false);
-    expect(inReach('floor', 0, 0, 2.0, 0.88, -0.45, -1.3)).toBe(true);
+    expect(inReach('floor', 0, 0, 2.5, 0.74, -0.45, -1.3)).toBe(true);
     expect(inReach('floor', 0, 0, 2.0, 0.88, 0.0, -1.3)).toBe(false);
   });
-  it('panicked men only at arm\'s length: 1.6 m', () => {
-    expect(inReach('panic', 0, 0, 1.6, 1)).toBe(true);
-    expect(inReach('panic', 0, 0, 1.7, 1)).toBe(false);
+  it('panicked men at 2.2 m reach', () => {
+    expect(inReach('panic', 0, 0, 2.2, 1)).toBe(true);
+    expect(inReach('panic', 0, 0, 2.25, 1)).toBe(false);
   });
 });
 

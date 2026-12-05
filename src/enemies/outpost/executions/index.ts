@@ -47,7 +47,7 @@ export const PROMPT_COLOR = '#ff6a3a';
 /** Seconds between looks for the focused man. */
 const LOOK_EVERY = 0.1;
 /** The furthest any man's feet/hips are checked (allows downed ragdolls whose head is closer than their hips). */
-const LOOK_RANGE = 3.4;
+const LOOK_RANGE = 4.0;
 /** Seconds of untouchable after the scene, because the fight is standing round the player. */
 const GRACE = 0.5;
 /** The gun's holster takes this long: the arms' camera follows the world's from here (no arm of the gun is left on screen). */
@@ -412,6 +412,19 @@ export class Executions {
     // A body gore has on its feet on its muscles (`led`) is standing; a knockdown ragdoll lying on the floor is `downed`.
     out.goreDown = isGoreDown && groundedHeight;
     out.rising = (((e.rising ?? 0) > 0 || gore.rising?.(e.char) === true) && groundedHeight);
+    out.airborne = (isGoreDown && !groundedHeight) || (e.airborne === true && !groundedHeight);
+    out.healthFrac = e.maxHealth > 0 ? e.health / e.maxHealth : 1;
+    const now = this.w.now;
+    const concussed = typeof s.injuries.concussed === 'function'
+      ? s.injuries.concussed(now)
+      : (now < (s.injuries.concussedUntil ?? 0) || now < (s.injuries.ringingUntil ?? 0));
+    const animDazed = ((e.char.anim as { dazed?: number } | undefined)?.dazed ?? 0) > 0;
+    const directDazed = ((e as unknown as { dazed?: number }).dazed ?? 0) > 0;
+    out.dazed = concussed || animDazed || directDazed;
+    const risingSec = e.rising ?? 0;
+    out.stagger = Math.max(0, (e.stagger ?? 0) - risingSec);
+    out.injured = (s.injuries.condition !== undefined && s.injuries.condition !== 'healthy') || (s.injuries.count ?? 0) > 0;
+    out.limbLost = (e.char.severed?.size ?? 0) > 0;
     out.surrendered = s.surrendered;
     out.fate = s.fate;
     out.released = s.released;
@@ -423,9 +436,6 @@ export class Executions {
     // Never let an airborne gore-owned ragdoll fall through to scripted `floor`.
     out.floored = !isGoreDown && s.injuries.floored;
     out.crawlingProne = !isGoreDown && isCrawlingProne(e);
-    out.collapsed = !isGoreDown && !out.surrendered && out.corner !== 'cower' && head !== null
-      && head.y - e.position.y < 1.0 && head.y - e.position.y > -0.5
-      && e.center.y - e.position.y < 0.85 && groundedHeight;
     out.morale = s.state;
     out.attacking = e.attack !== null;
     out.executing = s.executing !== null;

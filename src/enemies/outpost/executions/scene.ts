@@ -76,7 +76,7 @@ export interface KillSpec {
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
-export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'panic' | 'floor' | 'downed';
+export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed';
 export interface PickFacts {
   readonly body: Body;
   readonly state: ExecState;

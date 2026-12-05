@@ -137,6 +137,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
         e.scriptedNpc = false;
         e.dummy = false;
         e.downed = true;
+        e.health = Math.max(1, Math.round(e.maxHealth * 0.45));
         ctx.gore.knockdown?.(e.char, {
           velocity: new THREE.Vector3(0.35, 0.35, -2.2),
           impact: { dir: new THREE.Vector3(0.15, -0.1, -0.98).normalize(), strength: 2.2 },
