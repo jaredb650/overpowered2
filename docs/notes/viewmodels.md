@@ -877,3 +877,71 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   `akimbo`, `shot`, `lock`, `reload`, `swap`, `draw` as triggers for `tools/sheet.mjs`). Both use the game's renderer
   (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
   undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.
+
+## The execution katana (`execution.ts`, `katanaKit.ts`, `models/sword.ts`, `models/saya.ts`, 2026-12-05)
+
+Piece E2 of the katana executions (`docs/proposals/katana-executions.md`, sections 4 and 5). The execution scenes' hand layer
+(`ExecHands`) now holds a second Tachi (prop `katana`) and its sheath (prop `sheath`); `katanaKit.ts` is the maths a scene
+uses to place them. The player's own katana is untouched: a still and an energy-blade swing of `/?sandbox=viewmodels&weapon=sword`
+are pixel-identical before and after (0 pixels differ; the swing with `Math.random` re-seeded right before it, because every
+object three.js creates draws a random id and the new props shift the seeded sequence the beam's flicker reads).
+
+**New sockets on the Tachi** (empty transforms, on the player's model too, where nothing reads them):
+
+| Socket | What |
+|---|---|
+| `gripRrev` | `gripR` turned end for end about the palm on the same 4 cm of hilt: the little finger at the guard, the blade leaving that side of the fist |
+| `pommelL` | a left palm flat on the pommel's end (`KATANA.pommelEnd` + 3 mm), facing down the blade, fingers folding over the far side (`katanaKit.POMMEL_PALM`) |
+| `guard` | the guard's centre; -Z points straight from the guard at the point (turned 2.2 degrees up about X: `KATANA.chordTilt`), -Y is the edge |
+| `tip` | the point, same turn |
+| `mono` | the cutting part, 20 cm back from the point, along the blade's own line there |
+
+**The hand layer** (`ExecHands`): every prop now hangs from any of its sockets (`setProp(id, hand, show, socket?)`; at load
+`gripR` for the guns and the katana, `hold` for the frag, `mouth` for the sheath, and `own()` puts them back). `placeProp(id,
+socket, p, q)` moves the prop's hand so that socket lands on the frame; `gripTarget(id, socket, p, q)` gives a socket's frame
+from the hand target as it stands (the other hand's wrist frame, or the guard, or the sheath's line). `setKatana({ energy })`,
+`clipBlade(m | null)`, `trail(on, life?)`, `bladeBlood(0..1)`, `beam(0..1)` drive `katana` (`models/sword.ts` `katanaProp`).
+`solve(now?)`: `now` is the player clock (`ctx.time.playerElapsed`) the ribbon ages on; without it the ribbon steps 1/60 s a
+solve. `own()` resets the blade each scene: steel, whole, clean, lit, no ribbon.
+
+**The prop's blade** (`katanaProp`): its own copy of the gun surface (`vm-hard-exec`, the engine-patched `vm-hard` hook run
+first, then its own lines), its own glow materials and halo, so nothing reaches the player's sword or the arms.
+- *Clip:* a world-space plane uniform (`uExecClip`), square to the guard's line `clipAt` metres out, discards in all of them
+  (steel, beam core, halo). The renderer has no `localClippingEnabled`, so three.js clipping planes are not used. The mesh is
+  never edited. `clipPlane` and `keptByClip` exist for tests.
+- *Blood:* `uExecBlood` 0..1 lays dark saturated red (linear 0.30, 0.012, 0.010), roughness 0.1, over the last third of the
+  steel blade, reaching `0.34 x amount` of its length back from the point with a ragged, run-along edge and a few drops ahead
+  of it. The energy blade takes none (the owner's call: sparks and a scorch line instead, E3).
+- *Beam:* `beam(a)` scales part `beam` along its length; at 0 it is hidden. The flicker is the player's without the dice.
+- *Ribbon:* the player's `bladeTrail`, made general (an object, its root and tip points, a life, on or off): the prop's follows
+  the steel blade's centre line (pale, linear 0.55, 0.62, 0.72; 0.18 s a point) or the beam (cyan; 0.24 s), up to 48 points.
+  It is hidden outside a scene. The player's own is the same code with the same numbers (0.11 s, 18 points).
+
+**The sheath** (`models/saya.ts`, `buildSheath`): 0.90 m along a curve, an oval section 3.6 by 2.4 cm (squareness 2.4, so the
+sides read flat and bevelled), swelling to 3.92 by 2.56 cm over the 2.4 cm behind the collar to take the blade's 3.7 cm collar
+(habaki), easing back by 7 cm from the mouth. Steel collar 1.2 cm at the mouth (0.9 mm proud), steel cap 3 cm with a rounded
+end, a lacquer cord knob 14 cm from the mouth with its cord through it, twice round the sheath and two knotted tails. Three
+materials: polished black lacquer (`Kind.satin`, roughness 0.12: the default finish's pitting read as crinkled hide), dark
+brushed steel (0x5b6069), dark red cord. No glow, no mark. Its space is the seated katana's with the guard at the origin; its
+centre line is a circle of `KATANA.bow` = 16.67 m, which is the blade's own curve to within 0.02 mm. Sockets `line` (where a
+seated katana's `guard` socket sits) and `mouth` (a left hand ringed round it 5 cm in, thumb toward the mouth).
+
+**`katanaKit.ts`** (pure, no allocation per call):
+- `poseKatana(hands, guard, dir, edge, grip)`: grips `two` (left on `gripL`), `one`, `reverse` (hung from `gripRrev`),
+  `reversePommel` (left on `pommelL`). Sets the hands shown and their finger poses (`HANDS.hilt`, `POMMEL_PALM`).
+- `bladeArc(out, pivot, normal, radius, a0, a1, u)`: the guard on a circle round `pivot` in the plane square to `normal`, the
+  blade pointing straight out, the edge leading the way it moves. Angle 0 is `normal x` view up (view forward if `normal` is
+  vertical), angles turn right-handed about `normal`.
+- `sheathLine(out, lineP, lineQ, drawn)`: the katana `drawn` metres out of the sheath, turned about the bow's centre, so
+  the blade slides along the sheath's own curve. 0 is seated.
+- `guardFrame(dir, edge, q)`: the frame a guard (or the sheath's `line`) wants.
+
+**Measured** (`katanaKit.test.ts`): the guard lands within 1 mm, the guard-to-point line within 0.5 degree and the edge within
+1 degree in all four grips; palms on their sockets within 2 mm (exact by construction). Wrist bend, read as
+`executions/index.ts wristBend` does, in the six still poses (`STILLS` in the test): two 20.0 / 18.9, one 0.2, reverse 1.1,
+reversePommel 14.2 / 14.0, clipped 0.2, sheathed 11.5 / 11.6 degrees. **A cut is harder:** the same sockets and `Arm.solve`
+put the player's own rest hold at 34 / 14 degrees, and a search of 30,000 100-degree two-handed arcs found none under 46
+degrees at its worst pose: `Arm.solve` gives no wrist relief when the hand's long axis points down (`MIN_RISE`), and `gripR`'s
+fingers run toward the edge. Scenes should expect 30 to 60 degree wrists at the ends of big two-handed cuts. With
+`clipBlade(x)` nothing in front of the guard is drawn further than `x` + 2 mm from it, steel or beam. A blade slid along
+`sheathLine` from seated to fully out stays inside the sheath's wall less 0.5 mm at every vertex.

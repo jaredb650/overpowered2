@@ -67,3 +67,32 @@ describe('the prop Ultramag', () => {
     for (const [, p] of own) expect(p.visible).toBe(true);
   });
 });
+
+describe('the prop katana and its sheath', () => {
+  it('hang from any of their sockets; placeProp and gripTarget agree, and own() puts them back as at load', () => {
+    const hands = new ExecHands(kit, arm(), arm(), v(), v(), v(), v());
+    expect(hands.propSocket('katana')).toBe('gripR');
+    expect(hands.propSocket('sheath')).toBe('mouth');
+    for (const socket of ['gripR', 'gripRrev']) {
+      hands.setProp('katana', 'R', true, socket);
+      const p = new THREE.Vector3(0.05, -0.1, -0.45);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.4, -0.7, 1.1));
+      hands.placeProp('katana', 'guard', p, q);
+      const op = new THREE.Vector3();
+      const oq = new THREE.Quaternion();
+      hands.gripTarget('katana', 'guard', op, oq);
+      expect(op.distanceTo(p)).toBeLessThan(1e-9);
+      expect(oq.angleTo(q)).toBeLessThan(1e-6);
+      // The hand itself sits on the socket it hangs from.
+      hands.gripTarget('katana', socket, op, oq);
+      expect(op.distanceTo(hands.R.position)).toBeLessThan(1e-9);
+    }
+    expect(() => hands.setProp('katana', 'R', true, 'nope')).toThrow();
+    hands.own(true);
+    expect(hands.propSocket('katana')).toBe('gripR');
+    expect(hands.propShown('katana')).toBe(false);
+    // Every socket the scenes use is on the models.
+    for (const s of ['gripR', 'gripL', 'gripRrev', 'pommelL', 'guard', 'tip', 'mono']) expect(hands.prop('katana').sockets[s]).toBeDefined();
+    for (const s of ['mouth', 'line']) expect(hands.prop('sheath').sockets[s]).toBeDefined();
+  });
+});
