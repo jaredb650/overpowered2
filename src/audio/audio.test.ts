@@ -236,7 +236,7 @@ describe('sample packs', () => {
         ...(d.file ? [d.file.split('/').pop()!] : []),
       ]),
     );
-    for (const folder of ['gore', 'ragdoll', 'burn']) {
+    for (const folder of ['gore', 'ragdoll', 'burn', 'pain']) {
       const dir = join(__dirname, '../../public/audio/sfx', folder);
       const onDisk = readdirSync(dir).filter(f => f.endsWith('.mp3'));
       expect(onDisk.filter(f => !used.has(f)), folder).toEqual([]);

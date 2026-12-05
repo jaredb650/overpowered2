@@ -193,6 +193,7 @@ export class Reactions {
       voice: e => soldierOf(e)?.voice ?? -1,
       voiceless: e => soldierOf(e)?.injuries.mute === true || this.silent.has(e.uid),
       pitch: e => ENEMIES[e.id]?.voice.pitch ?? 1,
+      dying: e => this.voiced.has(e.uid) || this.dying.includes(e),
     });
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
@@ -386,6 +387,8 @@ export class Reactions {
   /** Runs after Weapons and Combat in the frame order, so on the frame the hits landed. */
   update(dt: number, room: RoomId | null): void {
     this.landBodyHit();
+    // The frame's grunts before its dying lines: a man going down this frame gets the dying line, not both.
+    this.hitGrunts.flush();
     if (this.dying.length > 0) this.sayDying();
     const { enemies, player } = this.ctx;
     this.armor = player.armor;

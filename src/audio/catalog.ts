@@ -201,6 +201,25 @@ function takes(id: string, count: number, mix: MixClass, level: number, fallback
  * in the low mids. The world sounds sit with the guns for the big events, and the ragdoll's knocks well under them.
  */
 const VOICE_LINE: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2 };
+/** The kinds of a soldier's pain grunt (audio/hitGrunts.ts): a light hit, a blast or blow, a big hit, a hit that cut his line. */
+export const PAIN_KINDS = ['grunt', 'oof', 'yelp', 'cut'] as const;
+/** The four ground soldier voices (chatter/voices.ts `VOICES` 0..3, the same order); each has a pack of every kind. */
+export const PAIN_VOICES = ['t2', 't3', 't4', 't5'] as const;
+/** Takes in each pack. */
+export const PAIN_TAKES = 5;
+/** Catalogue level of each kind, next to the owner's grunts (0.2) and the dying line (0.22): a yelp is a shout. */
+export const PAIN_LEVEL = { grunt: 0.19, oof: 0.19, yelp: 0.21, cut: 0.2 } as const;
+/**
+ * One voice's pack of one kind: `pain_<kind>_<voice>`, files `sfx/pain/pain_<kind>_<voice>_<n>.mp3`. If they fail to load, the synth
+ * `vox_pain` the men had before stands in.
+ */
+function painPack(kind: (typeof PAIN_KINDS)[number], voice: (typeof PAIN_VOICES)[number]): SoundDef {
+  const files = Array.from({ length: PAIN_TAKES }, (_, i) => `pain/pain_${kind}_${voice}_${i + 1}.mp3`);
+  return {
+    ...MIX.voice, ...VOICE_LINE, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: 6, far: 60, pitchJitter: 0.03,
+    critical: false, volume: PAIN_LEVEL[kind] / 0.3, id: `pain_${kind}_${voice}`, kind: 'sample', loop: false, fallback: 'vox_pain', files,
+  };
+}
 /**
  * A ragdoll landing (docs/notes/audio.md, "Loose ragdoll sound system"). Its own family, so gunfire and the gore of a
  * fight can neither thin it out nor take its voices, and long enough ranges that a body slammed down 50 m away is still
@@ -227,6 +246,9 @@ const woundSamples: SoundDef[] = [
   // The soldiers' pain grunts (audio/hitGrunts.ts): the owner's male_shout_pain 1, 3, 4, grunt_pain 2, 3, 4 and grunt_from_hit 4,
   // trimmed and levelled alike by the bank's own measure (docs/notes/audio.md, "Soldier pain grunts"). Under the dying line (0.22).
   takes('vox_hit_human', 7, 'voice', 0.2, 'vox_pain', { ...VOICE_LINE, maxVoices: 4, family: 'hitGrunt', familyMax: 4, near: 6, far: 60, pitchJitter: 0.04 }),
+  // Each soldier voice's own pain grunts (audio/hitGrunts.ts), made with Breeze TTS 2 in his chatter voice (docs/notes/voices.md,
+  // "Pain grunts"), levelled by the game's meter to the owner's takes. One family with them.
+  ...PAIN_KINDS.flatMap(kind => PAIN_VOICES.map(v => painPack(kind, v))),
   takes('limb_rip', 2, 'gore', 0.2, 'limb_sever', { priority: 5, maxVoices: 3 }),
   takes('blood_spray', 2, 'gore', 0.12, 'blood_spurt', { priority: 4, maxVoices: 2, perFrame: 1, near: 4, far: 40 }),
   shot('gib_rain', 'gore2/gib_rain.mp3', 'gore', 0.16, 0.075, { priority: 4, maxVoices: 2, perFrame: 1, near: 8, far: 80, pitchJitter: 0.06 }),
