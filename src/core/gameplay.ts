@@ -276,8 +276,8 @@ export interface LoadoutOptions {
 export interface MeleeHold {
   /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
   offer(): boolean;
-  /** The hold completed: take over. */
-  begin(): void;
+  /** The hold completed: take over. Returns false if no scene could start (caller falls through to normal melee). */
+  begin(): boolean | void;
   /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
   press?(): void;
   /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */

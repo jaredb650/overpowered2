@@ -143,6 +143,8 @@ function character(id: EnemyId): CharacterInstance {
 
 function game() {
   let goreDowned = false;
+  let goreLanded = true;
+  let blockLos = false;
   const giveBack = vi.fn(() => true);
   const headshot = vi.fn(() => true);
   const gore = {
@@ -150,7 +152,7 @@ function game() {
     headPellets: vi.fn(() => 1),
     sever: vi.fn(() => null),
     knockdown: vi.fn(() => false),
-    downed: vi.fn(() => (goreDowned ? { standing: false, led: false } : null)),
+    downed: vi.fn(() => (goreDowned ? { standing: false, led: false, landed: goreLanded, groundY: 0 } : null)),
     handedBack: vi.fn(() => null),
     rouse: vi.fn(),
     ragdoll: vi.fn(),
@@ -172,6 +174,11 @@ function game() {
       return t <= max ? { distance: t, point: new THREE.Vector3(o.x + d.x * t, 0, o.z + d.z * t), normal: new THREE.Vector3(0, 1, 0) } : null;
     },
     raycastInto: (o: THREE.Vector3, d: THREE.Vector3, max: number, _mask: number, out: { distance: number; point: THREE.Vector3 }) => {
+      if (blockLos && d.y > -0.95) {
+        out.distance = Math.min(0.4, max * 0.5);
+        out.point.copy(o).addScaledVector(d, out.distance);
+        return true;
+      }
       if (d.y >= 0) return false;
       const t = o.y / -d.y;
       if (t > max) return false;
@@ -305,6 +312,8 @@ function game() {
   };
   return {
     ctx, o, x, player, hands, log, kicks, giveBack, headshot, setHolstered, fx, frame, run, man,
+    setGoreLanded: (v: boolean) => { goreLanded = v; },
+    setBlockLos: (v: boolean) => { blockLos = v; },
     markStart: () => { started = ctx.time.playerElapsed; },
     now: () => ctx.time.playerElapsed - started,
   };
@@ -474,4 +483,48 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
       expect(g.player.health).toBeGreaterThan(40);
     });
   }
+
+  it('cancels a live ragdoll stomp cleanly without kill, impact cues, or reward if a blast knocks the victim out from under the boot', () => {
+    for (const cause of ['displaced', 'airborne', 'occluded'] as const) {
+      const g = game();
+      const s = g.man('goreDown');
+      const kills: KillEvent[] = [];
+      const ends: boolean[] = [];
+      g.ctx.events.on('enemy:killed', k => kills.push(k));
+      g.ctx.events.on('execution:end', e => ends.push(e.aborted));
+
+      g.markStart();
+      expect(g.x.startOn(s, 'stomp')).toBe(true);
+      // Run into wind-up (0.22 s), well before stomp_hit (0.33 s) and KILL (0.36 s).
+      g.run(0.22);
+      expect(g.x.active).toBe(true);
+      expect(s.e.alive).toBe(true);
+
+      // Simulate a grenade blast throwing the ragdoll away, launching it airborne, or knocking it behind cover.
+      if (cause === 'displaced') {
+        s.e.char.root.position.set(3.5, 0, 4);
+        s.e.char.root.updateMatrixWorld(true);
+      } else if (cause === 'airborne') {
+        g.setGoreLanded(false);
+      } else {
+        g.setBlockLos(true);
+      }
+
+      // Step past original KILL & LENGTH: victim must survive with zero kill/reward/impact cues and player freed.
+      g.run(0.4);
+      expect(g.x.active).toBe(false);
+      expect(g.player.parked).toBe(false);
+      expect(s.e.alive).toBe(true);
+      expect(s.executing).toBeNull();
+      expect(s.e.damageFilter).toBeNull();
+      expect(kills).toHaveLength(0);
+      expect(g.x.metrics.kills).toBe(0);
+      expect(g.headshot).not.toHaveBeenCalled();
+      expect(g.log.some(l => l.what === 'stomp_hit')).toBe(false);
+      expect(g.fx.bloodHit).not.toHaveBeenCalled();
+      expect(g.player.health).toBe(40);
+      expect(g.player.armor).toBe(20);
+      expect(ends).toEqual([true]);
+    }
+  });
 });

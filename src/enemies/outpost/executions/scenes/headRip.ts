@@ -431,6 +431,24 @@ function restoreHeadOffset(api: SceneApi): void {
   }
 }
 
+/** Restores `HB.head.position.y` and both pre-twist `HB.neck`/`HB.head` bone rotations (before ragdoll handoff on intact-head abort). */
+function restoreNeckPose(api: SceneApi): void {
+  restoreHeadOffset(api);
+  if (!state.hasAppliedTwist) return;
+  const neck = api.char.bones[HB.neck];
+  const head = api.char.bones[HB.head];
+  if (neck) {
+    neck.quaternion.copy(state.preNeckQ);
+    neck.updateMatrix();
+  }
+  if (head) {
+    head.quaternion.copy(state.preHeadQ);
+    head.updateMatrix();
+  }
+  neck?.updateMatrixWorld(true);
+  state.hasAppliedTwist = false;
+}
+
 /**
  * Locks the severed head `LooseLimb` into the player's right hand from `RIP` to `THROW`:
  *   - Transitions seamlessly from the exact pre-rip world head pose (`ripHeadPosW`, `ripHeadQuatW`) over the first 0.14 s
@@ -671,8 +689,13 @@ function frame(api: SceneApi, t: number, dt: number): void {
   }
 }
 
+function onAbort(api: SceneApi): void {
+  // Interrupted before the rip cue: intact-head kill. Restore both twisted neck/head rotations before ragdoll handoff.
+  if (!state.severed) restoreNeckPose(api);
+}
+
 function end(api: SceneApi): void {
-  restoreHeadOffset(api);
+  restoreNeckPose(api);
   if (state.severed && !state.released) releaseSeveredHead(api);
 }
 
@@ -730,7 +753,7 @@ const scene: ExecScene = {
     { t: THROW, call: 'throw' },
   ],
   kill: KILL_SPEC,
-  hooks: { begin, cue, frame, end },
+  hooks: { begin, cue, frame, abort: onAbort, end },
 };
 
 export default scene;

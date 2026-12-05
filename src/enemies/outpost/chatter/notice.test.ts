@@ -287,7 +287,9 @@ describe('how a man died', () => {
     expect(deathFlags(k('rocket', {}, true), false, out) && out.blownApart).toBe(true);
     expect(deathFlags(k('shovel'), false, out) && out.blunt).toBe(true);
     expect(deathFlags(k('execute_grenade', {}, true), false, out) && out.kicked).toBe(true);
-    expect(deathFlags(k('execute_headRip'), false, out) && out.beheaded).toBe(true);
+    expect(deathFlags(k('execute_headRip'), true, out) && out.beheaded).toBe(true);
+    expect(deathFlags(k('execute_headRip'), false, out)).toBe(false);
+    expect(out.beheaded).toBe(false);
     expect(deathFlags(k('smg'), false, out)).toBe(false);
     expect(deathFlags(k('airstrike', {}, true), false, out)).toBe(false);
   });

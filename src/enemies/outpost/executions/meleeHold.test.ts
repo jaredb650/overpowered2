@@ -55,6 +55,16 @@ describe('F near an execution target (Unified Tap-F)', () => {
     r.input.simulate('melee', false);
     r.weapons.meleeHold = null;
   });
+  it('if meleeHold.begin() returns false on press, Weapons falls through to normal kick instead of consuming F', () => {
+    const t = setup(true);
+    r.weapons.meleeHold = { offer: () => true, begin: () => false };
+    r.input.simulate('melee', true);
+    r.run(1 / 60);
+    r.input.simulate('melee', false);
+    expect(t.kicks).toEqual(['kick']);
+    r.weapons.meleeHold = null;
+  });
+
   it('looking at a prompted target: tapping F immediately starts the execution on press with no hold ring and no kick', () => {
     const t = setup(true);
     r.input.simulate('melee', true);

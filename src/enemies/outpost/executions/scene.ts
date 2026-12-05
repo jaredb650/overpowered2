@@ -115,6 +115,8 @@ export interface ExecScene {
     frame?(api: SceneApi, t: number, dt: number): void;   // after the tracks are sampled, before the arms are solved
     cue?(api: SceneApi, name: string): void;
     killed?(api: SceneApi): void;
+    /** Runs inside `Executions.abort()` BEFORE the fallback kill & ragdoll handoff (e.g. restore bone twists before corpse creation). */
+    abort?(api: SceneApi): void;
     end?(api: SceneApi, aborted: boolean): void;
   };
 }

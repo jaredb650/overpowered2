@@ -189,6 +189,8 @@ const MAX_TAILS = 4;
 const _cam = new THREE.Vector3();
 const _shape: PostureShape = { ...postureShape('stand') };
 const _placement: Placement = { spot: new THREE.Vector3(), victim: new THREE.Vector3(), yaw: 0 };
+const _down = new THREE.Vector3(0, -1, 0);
+const _floorOrigin = new THREE.Vector3();
 
 /** The lab's row (src/lab/panel.ts): the next executions forced to one kind when it is allowed; null picks as usual. */
 export const EXEC_LAB: { force: ExecId | null } = { force: null };
@@ -230,6 +232,7 @@ export class Executions {
   /** Per prop: last frame's turn and the twist about its barrel added up since it was first shown (metrics `gunRoll`). */
   private readonly roll = PROP_IDS_ALL.map(() => ({ q: new THREE.Quaternion(), sum: 0, on: false }));
   private readonly allowedBuf: ExecScene[] = [];
+  private readonly placeableBuf: ExecScene[] = [];
   private readonly friends: THREE.Vector3[] = [];
   private readonly unsub: (() => void)[] = [];
   /** The man an F hold is for, from its press to its end: the hold never moves to another. */
@@ -248,7 +251,7 @@ export class Executions {
   /** For the hold on the melee key: set on `ctx.weapons.meleeHold` at init. */
   readonly hold = {
     offer: (): boolean => this.offer(),
-    begin: (): void => void this.begin(),
+    begin: (): boolean => this.begin(),
     press: (): void => this.press(),
     locked: (): boolean => this.locked(),
   };
@@ -344,6 +347,15 @@ export class Executions {
     return out.copy(e.position);
   }
 
+  /** True when `at` has solid world floor support within `maxDrop` metres directly below it. */
+  private hasFloorSupport(at: THREE.Vector3, maxDrop = 1.3): boolean {
+    const physics = this.w.ctx.physics;
+    if (!physics?.raycastInto) return true;
+    _floorOrigin.set(at.x, at.y + 0.15, at.z);
+    if (!physics.raycastInto(_floorOrigin, _down, maxDrop + 0.15, CG.World, _ray)) return false;
+    return at.y - _ray.point.y <= maxDrop;
+  }
+
   /**
    * Evaluates strict 3D look-at cone + reach against both `e.center` and live `HB.head`, writing the better-aligned
    * aim point into `outPt`. For grounded targets (`floor`/`downed`), flat reach uses the closer of body and head so
@@ -393,7 +405,6 @@ export class Executions {
   manFacts(s: Soldier, out: ManFacts = {} as ManFacts): ManFacts {
     const e = s.e as Enemy;
     const gore = this.w.ctx.gore;
-    const p = this.w.ctx.player;
     out.alive = e.alive;
     out.id = e.id;
     out.isBoss = e.isBoss;
@@ -406,13 +417,24 @@ export class Executions {
     out.headOn = !e.char.severed.has('head');
     const down = gore.downed?.(e.char) ?? null;
     const head = this.headWorldOf(e, _h);
-    const headRelPlayer = (head ? head.y : e.center.y) - p.position.y;
-    const groundedHeight = headRelPlayer <= 1.3;
+    const headPt = head ?? e.center;
     const isGoreDown = (down !== null && !down.led && !down.standing) || (e.downed === true && down?.standing !== true);
-    // A body gore has on its feet on its muscles (`led`) is standing; a knockdown ragdoll lying on the floor is `downed`.
-    out.goreDown = isGoreDown && groundedHeight;
-    out.rising = (((e.rising ?? 0) > 0 || gore.rising?.(e.char) === true) && groundedHeight);
-    out.airborne = (isGoreDown && !groundedHeight) || (e.airborne === true && !groundedHeight);
+    // A body gore has on its feet on its muscles (`led`) is standing; a knockdown ragdoll must have actually landed
+    // (not still falling/thrown off a ledge) and have floor support beneath its own body to qualify as `downed`.
+    let groundedRagdoll = false;
+    if (isGoreDown) {
+      const landed = down !== null
+        ? down.landed !== false && (down.groundY === undefined || headPt.y - down.groundY <= 1.25)
+        : e.airborne !== true;
+      groundedRagdoll = landed && this.hasFloorSupport(headPt, 1.3);
+    }
+    const isRising = ((e.rising ?? 0) > 0 || gore.rising?.(e.char) === true)
+      && (down !== null ? down.landed !== false && (down.groundY === undefined || headPt.y - down.groundY <= 1.25) : e.airborne !== true)
+      && this.hasFloorSupport(headPt, 1.35);
+    out.goreDown = isGoreDown && groundedRagdoll;
+    out.rising = isRising;
+    // Outside a landed ragdoll, `e.airborne` always rejects the target (never allow airborne `hurt`/`floor`/etc.).
+    out.airborne = isGoreDown ? !groundedRagdoll : e.airborne === true;
     out.healthFrac = e.maxHealth > 0 ? e.health / e.maxHealth : 1;
     const now = this.w.now;
     const concussed = typeof s.injuries.concussed === 'function'
@@ -502,7 +524,7 @@ export class Executions {
       const score = aim.cos * 4 - aim.flat;
       if (score <= bestScore) continue;
       // A clear line from the eye to his body/head.
-      if (aim.dist > 1e-3 && ctx.physics.raycast(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World)) continue;
+      if (aim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World, _ray)) continue;
       if (!this.place(s, state)) continue;
       best = s;
       bestState = state;
@@ -516,36 +538,55 @@ export class Executions {
     }
   }
 
-  /** A spot for the player at the framing every allowed scene asks for on his body (the nearest one), and the kick lane. */
-  private place(s: Soldier, state: ExecState, lane = true): boolean {
+  /** Placement for one specific scene on `s` in `state` (its exact framing distance and body-vs-head anchor). */
+  private placeFor(s: Soldier, state: ExecState, sc: ExecScene, out: Placement): boolean {
     const body = BODY_OF[state];
-    let dist = Infinity;
-    for (const sc of this.scenes) {
-      if (!sc.bodies.includes(body)) continue;
-      const f = sc.framing[body];
-      if (f) dist = Math.min(dist, f.dist);
-    }
-    if (!Number.isFinite(dist)) return false;
+    const f = sc.framing[body];
+    if (!f) return false;
     const { ctx } = this.w;
-    if (state === 'downed') {
-      // Physics ragdolls are never slid; glide the player right beside his live skull.
-      if (!findSpot(ctx.physics, this.headAnchor(s.e, _anchor), ctx.player.position, dist, this.spot, false)) return false;
-    } else if (state === 'floor') {
-      // Floor enemies accept either body-anchored floor scenes (floorPistol/floorKnife) or skull-anchored stomp.
-      if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot, true)
-        && !findSpot(ctx.physics, this.headAnchor(s.e, _anchor), ctx.player.position, dist, this.spot, false)) {
-        return false;
-      }
-    } else {
-      if (!findSpot(ctx.physics, s.e.position, ctx.player.position, dist, this.spot, true)) return false;
+    if (sc.id === 'stomp' || state === 'downed') {
+      // Physics ragdolls and head stomps anchor to the live skull without sliding the victim.
+      return findSpot(ctx.physics, this.headAnchor(s.e, _anchor), ctx.player.position, f.dist, out, false);
     }
+    return findSpot(ctx.physics, s.e.position, ctx.player.position, f.dist, out, true);
+  }
+
+  /**
+   * Verifies that at least one actually allowed scene passes its own real placement (`placeFor`), writing the first
+   * fitting spot to `this.spot`, and computes the kick lane when `lane` is true.
+   */
+  private place(s: Soldier, state: ExecState, lane = true): boolean {
+    const { ctx } = this.w;
+    const savedLane = this.hasLane;
+    // Optimistically allow lane-gated scenes (grenade) before measuring the real kick lane when `lane` is true.
+    if (lane) this.hasLane = true;
+    const facts = this.pickFacts(s, state);
+    if (lane) this.hasLane = savedLane;
+    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    const placeable = this.placeableBuf;
+    placeable.length = 0;
+    let first = true;
+    for (const sc of allowed) {
+      if (!this.placeFor(s, state, sc, _placement)) continue;
+      if (first) {
+        this.spot.spot.copy(_placement.spot);
+        this.spot.victim.copy(_placement.victim);
+        this.spot.yaw = _placement.yaw;
+        first = false;
+      }
+      placeable.push(sc);
+    }
+    if (placeable.length === 0) return false;
     // The kick lane (a sweep) only where a scene is about to be picked: the look and the start, not every frame's check.
     if (!lane) return true;
     const friends = this.friends;
     friends.length = 0;
     for (const o of this.o.soldiers) if (o !== s && o.fighting && o.e.alive) friends.push(o.e.center);
     this.hasLane = kickLane(ctx.physics, this.spot.victim, this.spot.spot, s.e.def.chest, friends, this.laneDir);
-    return true;
+    if (this.hasLane) return true;
+    // Re-check against the real `hasLane` (e.g. if only `grenade` fit placement, a blocked lane leaves no playable scene).
+    const realFacts = this.pickFacts(s, state);
+    return placeable.some(sc => !sc.allowed || sc.allowed(realFacts));
   }
 
   /** A hold under way on the weapon system's side (from its press to its end). */
@@ -588,8 +629,8 @@ export class Executions {
 
   private prompt(): void {
     const s = this.focus;
-    // A kneeling prisoner's own prompt carries ours (Prisoners.prompt), on one line.
-    if (!s || (s.surrendered && s.fate === 'surrender')) {
+    // Suppress our standalone prompt only when Prisoners' own `E` prompt is on THIS exact surrendered soldier.
+    if (!s || (s.surrendered && s.fate === 'surrender' && this.o.captives?.promptTarget?.() === s)) {
       this.clearPrompt();
       return;
     }
@@ -660,29 +701,17 @@ export class Executions {
     if (!s || !state || this.run || !this.check(s, state, true)) return false;
     // The spot again, with the grenade's kick lane, for the pick.
     if (!this.place(s, state, true)) return false;
-    const body = BODY_OF[state];
     const facts = this.pickFacts(s, state);
     const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
-    let scene = pickScene(allowed, facts, this.recent, force);
-    if (!scene) return false;
-    const placeFor = (sc: ExecScene): boolean => {
-      const f = sc.framing[body];
-      if (!f) return false;
-      if (sc.id === 'stomp' || state === 'downed') {
-        return findSpot(this.w.ctx.physics, this.headAnchor(s.e, _anchor), this.w.ctx.player.position, f.dist, _placement, false);
-      }
-      return findSpot(this.w.ctx.physics, s.e.position, this.w.ctx.player.position, f.dist, _placement, true);
-    };
-    if (!placeFor(scene)) {
-      // On a floor enemy whose head or feet sit right against a wall, fall back to another allowed floor scene that fits.
-      if (!force && state === 'floor') {
-        const alt = allowed.find(sc => sc !== scene && placeFor(sc));
-        if (!alt) return false;
-        scene = alt;
-      } else {
-        return false;
-      }
+    const placeable = this.placeableBuf;
+    placeable.length = 0;
+    for (const sc of allowed) {
+      if (this.placeFor(s, state, sc, _placement)) placeable.push(sc);
     }
+    // If a specific scene was forced and is allowed on this body, do not silently fall back when its placement is blocked.
+    if (force && allowed.some(sc => sc.id === force) && !placeable.some(sc => sc.id === force)) return false;
+    const scene = pickScene(placeable, facts, this.recent, force);
+    if (!scene || !this.placeFor(s, state, scene, _placement)) return false;
     this.start(s, state, scene, _placement);
     return true;
   }
@@ -852,6 +881,15 @@ export class Executions {
       this.metrics.framingError = THREE.MathUtils.radToDeg(Math.acos(clamp(_d.dot(p.forward), -1, 1)));
     }
 
+    // On a live physics ragdoll (e.g. stomp), a blast can throw the body out from under the boot before impact.
+    // Revalidate ground contact, distance from the boot spot, and line of sight before firing impact cues or the kill:
+    // if moved out of reach, cancel cleanly without killing or rewarding the victim.
+    if (!run.killed && run.ragdoll && run.e.alive && !this.stompContactValid(run)) {
+      this.victimUids.delete(run.e.uid);
+      this.finish(run, true, false);
+      return;
+    }
+
     // Props and cues of this frame; the kill.
     this.fireCues(run);
     if (!run.killed && run.prev < sc.killAt && t >= sc.killAt && sc.kill) this.kill(run, sc.kill);
@@ -871,6 +909,27 @@ export class Executions {
       }
       this.finish(run, false, true);
     }
+  }
+
+  /**
+   * Revalidates that a live ragdoll stomp victim is still grounded, within reach of the player's boot spot, and in clear
+   * line of sight (prevents blast-launched ragdolls from being killed mid-air or across the yard).
+   */
+  private stompContactValid(run: Run): boolean {
+    const { ctx } = this.w;
+    const head = this.headWorldOf(run.e, _h) ?? run.e.center;
+    const down = ctx.gore.downed?.(run.char) ?? null;
+    if (down) {
+      if (down.landed === false) return false;
+      if (down.groundY !== undefined && head.y - down.groundY > 1.25) return false;
+    }
+    if (!this.hasFloorSupport(head, 1.35)) return false;
+    const flat = Math.hypot(head.x - run.spot.x, head.z - run.spot.z);
+    if (flat > 1.15 || Math.abs(head.y - run.spot.y) > 1.25) return false;
+    _b.subVectors(head, ctx.player.eye);
+    const dist = _b.length();
+    if (dist > 0.12 && ctx.physics.raycastInto(ctx.player.eye, _b.divideScalar(dist), dist - 0.08, CG.World, _ray)) return false;
+    return true;
   }
 
   /** The tail after the player is free (the grenade's fuse): only the scene's hooks run, and his root is his own (ragdoll). */
@@ -1102,11 +1161,13 @@ export class Executions {
     // The scene, and every fuse still burning: each man killed now if he is not dead, each run retired once.
     const run = this.run;
     if (run) {
+      run.scene.hooks?.abort?.(run.api);
       if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
       this.finish(run, true, false);
     }
     for (let i = this.tails.length - 1; i >= 0; i--) {
       const t = this.tails[i]!;
+      t.scene.hooks?.abort?.(t.api);
       if (!t.killed && t.e.alive) this.kill(t, t.scene.kill ?? DEFAULT_KILL);
       this.retire(t, true);
     }

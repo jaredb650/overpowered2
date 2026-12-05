@@ -137,14 +137,19 @@ describe('Stage D victim lines & D6 kill cut', () => {
 });
 
 describe('Stage D witness rules & deathFlags', () => {
-  it('maps execute_grenade as kicked and execute_headRip as beheaded in deathFlags', () => {
+  it('maps execute_grenade as kicked and derives execute_headRip beheaded from actual headOff', () => {
     const g = {} as DeathFacts;
     expect(deathFlags(execKill('execute_grenade', {}), false, g)).toBe(true);
     expect(g.kicked).toBe(true);
 
     const h = {} as DeathFacts;
-    expect(deathFlags(execKill('execute_headRip', {}), false, h)).toBe(true);
+    expect(deathFlags(execKill('execute_headRip', {}), true, h)).toBe(true);
     expect(h.beheaded).toBe(true);
+
+    // Interrupted before the rip cue (head still intact): must NOT announce a beheading.
+    const intact = {} as DeathFacts;
+    expect(deathFlags(execKill('execute_headRip', {}), false, intact)).toBe(false);
+    expect(intact.beheaded).toBe(false);
   });
 
   it('fires one execWitness line 0.4-1.2 s after kill within 14 m and replaces manDown/deathSeen', () => {

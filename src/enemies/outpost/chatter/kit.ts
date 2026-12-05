@@ -104,7 +104,7 @@ export function deathFlags(k: Pick<KillEvent, 'gibbed' | 'damage'>, headOff: boo
   else if (source === 'stakegun') out.pinned = true;
   else if (source === 'stomp' || source === 'execute_stomp') out.stomped = true;
   else if (KICK_SOURCES.has(source) || source === 'execute_grenade') out.kicked = true;
-  else if (headOff || source === 'execute_headRip') out.beheaded = true;
+  else if (headOff) out.beheaded = true;
   else if (k.gibbed) out.blownApart = true;
   else if (BLUNT_SOURCES.has(source)) out.blunt = true;
   else return false;

@@ -4061,8 +4061,7 @@ export class Weapons implements WeaponSystem, Guard {
   private meleePress(): void {
     // 1. An execution target in focus: tapping F immediately starts the finisher (Doom-style).
     if (this.meleeHold && !this.cooking && this.meleeHold.offer()) {
-      this.meleeHold.begin();
-      return;
+      if (this.meleeHold.begin() !== false) return;
     }
     // 2. The bayonet, when the gun in hand has it fitted.
     if (this.bayonet.fitted) { this.bayonet.press(); return; }

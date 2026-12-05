@@ -30,7 +30,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone } from '../../characters/rig';
-import { CG, type CharacterInstance, type Ctx } from '../../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type RayHit } from '../../core/contracts';
 import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance, KickMove, WeaponModifiers } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
@@ -221,6 +221,7 @@ const MAX_LIST = 48;
 
 interface EnemyExtras {
   downed?: boolean;
+  airborne?: boolean;
   rising?: number;
   stagger?: number;
   dazed?: number;
@@ -230,9 +231,13 @@ interface EnemyExtras {
 }
 
 interface GoreGroundQuery {
-  downed?(char: CharacterInstance): { standing?: boolean } | null;
+  downed?(char: CharacterInstance): { standing?: boolean; led?: boolean; landed?: boolean; groundY?: number } | null;
   rising?(char: CharacterInstance): boolean;
 }
+
+const STOMP_DOWN = new THREE.Vector3(0, -1, 0);
+const STOMP_FLOOR_ORIGIN = new THREE.Vector3();
+const STOMP_FLOOR_HIT: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
 interface StrikeSpec {
   source: string;
@@ -289,13 +294,21 @@ export function isCompromisedOpponent(e: EnemyInstance): boolean {
 export function isGroundedOpponent(
   e: EnemyInstance,
   gore?: GoreGroundQuery | null,
-  _headY?: number,
+  headY?: number,
 ): boolean {
   if (!e.alive || e.isBoss || e.machine) return false;
   if (e.char.severed.has('head')) return false;
-  if (isCrawlingProne(e)) return true;
   const extras = e as unknown as EnemyExtras;
-  const isDown = extras.downed === true && gore?.downed?.(e.char)?.standing !== true;
+  const down = gore?.downed?.(e.char) ?? null;
+  if (down) {
+    if (down.standing === true || down.led === true) return false;
+    if (down.landed === false) return false;
+    if (down.groundY !== undefined && headY !== undefined && headY - down.groundY > 1.25) return false;
+  } else if (extras.airborne === true) {
+    return false;
+  }
+  if (isCrawlingProne(e)) return true;
+  const isDown = (down !== null && down.standing !== true) || (extras.downed === true && down?.standing !== true);
   const isRising = (extras.rising ?? 0) > 0 || gore?.rising?.(e.char) === true;
   if (isDown || isRising) return isCompromisedOpponent(e);
   return false;
@@ -851,6 +864,12 @@ export class Kick {
 
       const head = this.combat.headOf(e, this.contact);
       if (!isGroundedOpponent(e, gore, head.y)) continue;
+
+      // Verify the victim's skull has solid floor support beneath it (rejects airborne bodies falling past a ledge).
+      if (c.physics?.raycastInto) {
+        STOMP_FLOOR_ORIGIN.set(head.x, head.y + 0.15, head.z);
+        if (!c.physics.raycastInto(STOMP_FLOOR_ORIGIN, STOMP_DOWN, 1.45, CG.World, STOMP_FLOOR_HIT)) continue;
+      }
 
       const relY = head.y - p.position.y;
       if (relY > STOMP.maxHeadHeight || relY < STOMP.minHeadHeight) continue;

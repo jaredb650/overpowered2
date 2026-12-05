@@ -271,6 +271,31 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     const kickCalls: KickMove[] = [];
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
 
+    // Airborne / unlanded downed enemy falling past a ledge (head <= 1.3 m above player feet, no floor support under skull)
+    // is rejected by both isGroundedOpponent and fallback findStompTarget.
+    const unlanded = makeGroundedDummy(0, -1.5, 'downed', 0.25, 50);
+    expect(isGroundedOpponent(unlanded, { downed: () => ({ standing: false, landed: false, groundY: 0 }) }, 0.25)).toBe(false);
+    expect(isGroundedOpponent(unlanded, { downed: () => ({ standing: false, landed: true, groundY: -3.0 }) }, 0.25)).toBe(false);
+    (unlanded as unknown as { airborne: boolean }).airborne = true;
+    expect(isGroundedOpponent(unlanded, undefined, 0.25)).toBe(false);
+    // Player on a high ledge (y = 5), enemy falling past at y = 5.25 with floor at y = 0: falls through to kick, not stomp!
+    setup('smg');
+    r.player.position.set(0, 5, 0);
+    r.player.eye.set(0, 6.6, 0);
+    r.player.forward.set(0, -0.75, -0.66).normalize();
+    kickCalls.length = 0;
+    (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+    const fallingPastLedge = makeGroundedDummy(0, -1.5, 'downed', 5.25, 50);
+    fallingPastLedge.position.set(0, 5, -1.5);
+    fallingPastLedge.center.set(0, 5.25, -1.5);
+    press('melee');
+    expect(kickCalls).toEqual(['kick']);
+
+    // Reset back to floor for the existing midair & standing threat assertions.
+    setup('smg');
+    kickCalls.length = 0;
+    (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+
     // Midair flying body (head 1.8 m high) is not stomped.
     makeGroundedDummy(0, -1.5, 'downed', 1.8);
     press('melee');

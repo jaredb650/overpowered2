@@ -442,6 +442,8 @@ class Knockdown implements DownedBody {
   led = false;
   strength = 0;
   gap = 0;
+  landed = false;
+  groundY = 0;
   constructor(public rise: number, public hurt: number) {}
 }
 
@@ -1177,6 +1179,8 @@ export class Gore implements GoreSystem {
     body.down.center.copy(rag.center);
     body.down.standing = drive !== null;
     body.down.led = drive?.stand?.led === true;
+    body.down.landed = false;
+    body.down.groundY = ground;
     if (body.down.led && DevFlags.alwaysOn) rag.living(true);
     body.down.strength = drive ? clamp(drive.stand ? drive.stand.support : drive.support) : 0;
     return true;
@@ -1238,6 +1242,8 @@ export class Gore implements GoreSystem {
     if (reflex.knockout && dir && options.wound) this.knockOut(rag, options.wound.point, dir);
     if (options.roll && STRENGTH_PASS) reflex.roll(options.roll);
     down.standing = down.led = false;
+    down.landed = false;
+    down.groundY = drive.ghost.y;
     down.strength = 0;
     return true;
   }
@@ -1571,6 +1577,7 @@ export class Gore implements GoreSystem {
     rag.muscle?.loseFooting('thrown');
     rag.muscle?.dropNow();
     rag.muscle?.reflex?.thrown();
+    if (target instanceof DeadBody && target.down) target.down.landed = false;
     for (const part of rag.parts) {
       part.body.linvel(part.v);
       part.v.multiplyScalar(keep).add(velocity);
@@ -4528,6 +4535,7 @@ export class Gore implements GoreSystem {
     rag.muscle?.loseFooting('thrown');
     rag.muscle?.dropNow();
     rag.muscle?.reflex?.thrown();
+    if (target instanceof DeadBody && target.down) target.down.landed = false;
     const reach = strength * (1 - distance / radius);
     // The throw is shared out by mass already, but the limbs' spin was not: a Juggernaut's hands went five times as fast as
     // its hips. A loose limb has no trunk to go with, and its `info` is the whole body's, so it spins as it did.
@@ -4672,10 +4680,13 @@ export class Gore implements GoreSystem {
       if (b.down) {
         b.down.center.copy(rag.center);
         const drive = rag.muscle?.collapse;
+        const reflex = rag.muscle?.reflex;
         b.down.standing = drive?.alive === true;
         b.down.led = b.down.standing && drive!.stand?.led === true;
         b.down.strength = b.down.standing ? clamp(drive!.support) : 0;
         b.down.gap = rag.muscle?.balance.gap ?? 0;
+        b.down.landed = reflex ? reflex.phase !== 'fall' : !b.down.standing && rag.calm > 0;
+        b.down.groundY = reflex ? reflex.groundY : b.down.center.y;
         if (drive?.stand?.caught) this.handStanding(b, drive);
         else if (rag.muscle?.reflex?.ready) this.handBack(b);
         continue;

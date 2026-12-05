@@ -130,6 +130,10 @@ export interface DownedBody {
   readonly strength: number;
   /** Metres between the hips and where the animation has them. */
   readonly gap: number;
+  /** True once a knocked-down ragdoll has actually landed on the floor (false while falling or thrown mid-air). */
+  readonly landed?: boolean;
+  /** World floor Y directly beneath the knocked-down ragdoll (from Reflex ground probe). */
+  readonly groundY?: number;
 }
 
 // Added the way core/gameplay.ts adds to the contracts, so the shared file stays out of this system's changes.

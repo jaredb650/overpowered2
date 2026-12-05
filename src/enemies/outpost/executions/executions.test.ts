@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
+import { HumanoidBone as HB } from '../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../contracts/select';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
@@ -103,7 +104,7 @@ afterAll(() => {
 });
 
 function game() {
-  const gore = { wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null), knockdown: vi.fn(() => false), downed: vi.fn(() => null),
+  const gore = { wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null), knockdown: vi.fn(() => false), downed: vi.fn((): unknown => null),
     handedBack: vi.fn(() => null), rouse: vi.fn(), ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), blowOut: vi.fn(),
     vaporize: vi.fn(), owns: () => false, fling: vi.fn(() => true), giveBack: vi.fn(() => true) };
   const ctx = makeCtx({
@@ -796,5 +797,136 @@ describe('the fix round 2: tails retired once, the blast held off the clock, one
     } finally {
       (physics as { overlapCapsule: () => boolean }).overlapCapsule = () => false;
     }
+  });
+
+  it('rejects airborne wounded soldiers and unlanded ragdolls falling off a ledge even when skull <= 1.3 m above player feet', () => {
+    const g = game();
+    // Player stands on a 5 m ledge looking slightly downward at a wounded soldier falling past the ledge (floor at y = 0).
+    g.player.position.set(0, 5, 5.6);
+    g.player.eye.set(0, 6.62, 5.6);
+    g.player.forward.set(0, -0.5, -0.866).normalize();
+
+    const s = g.man('trooper', new THREE.Vector3(0, 5, 4));
+    s.e.health = Math.round(s.e.maxHealth * 0.2);
+    s.e.center.set(0, 5.4, 4);
+    s.e.char.root.position.set(0, 5, 4);
+    s.e.char.root.updateMatrixWorld(true);
+
+    // 1) Non-ragdoll airborne soldier falling past the ledge: must NOT qualify as `hurt`.
+    s.e.airborne = true;
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
+
+    // 2) Physics ragdoll still in `'fall'` (`landed: false`, floor at y = 0): must NOT qualify as `downed`.
+    s.e.downed = true;
+    g.gore.downed.mockReturnValue({ center: new THREE.Vector3(0, 5.3, 4), standing: false, led: false, strength: 0, gap: 0, landed: false, groundY: 0 });
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+
+    // 3) Even if `landed: true` was forced, unsupported skull 5.3 m above its own y = 0 floor still fails floor support.
+    g.gore.downed.mockReturnValue({ center: new THREE.Vector3(0, 5.3, 4), standing: false, led: false, strength: 0, gap: 0, landed: true, groundY: 0 });
+    g.run(0.2);
+    expect(g.x.focused).toBeNull();
+  });
+
+  it('only offers [F] Execute when an allowed scene passes its real placement (dist & anchor), never offering a guaranteed begin() failure', () => {
+    const g = game();
+    // Floor scenes with distinct real placements: body-anchored floorKnife (dist 0.62) vs skull-anchored stomp (dist 0.56).
+    const floorKnife: ExecScene = {
+      ...placeholder('floorKnife'),
+      placeholder: false,
+      bodies: ['floor'],
+      framing: { floor: { dist: 0.62, aim: 'head', drop: 0.7 } },
+    };
+    const stomp: ExecScene = {
+      ...placeholder('stomp'),
+      placeholder: false,
+      bodies: ['floor', 'downed'],
+      framing: { floor: { dist: 0.56, aim: 'head', drop: 0.14 }, downed: { dist: 0.56, aim: 'head', drop: 0.14 } },
+    };
+    g.x.scenes = [floorKnife, stomp];
+    const s = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    s.injuries.floored = true;
+    s.e.center.set(0, 0.25, 4);
+    // Lay his body sideways on the floor so body-anchored (0.62) and skull-anchored (0.56) spots are distinct.
+    s.e.char.bones[HB.hips]!.position.set(0, 0.16, 0);
+    s.e.char.bones[HB.hips]!.rotation.z = 1.4;
+    s.e.char.root.updateMatrixWorld(true);
+    const headW = new THREE.Vector3().setFromMatrixPosition(s.e.char.bones[HB.head]!.matrixWorld);
+    g.player.position.set(0, 0, 5.6);
+    g.player.eye.set(0, 1.62, 5.6);
+    g.player.forward.set(0, -0.6, -0.8).normalize();
+
+    const origOverlap = physics.overlapCapsule;
+    try {
+      // Tight space: ONLY a generic 0.56 m spot around s.e.position is clear, while floorKnife's real 0.62 m
+      // spot and EVERY skull-anchored stomp spot around headW are blocked!
+      (physics as { overlapCapsule: (a: THREE.Vector3) => boolean }).overlapCapsule = (a: THREE.Vector3) => {
+        return Math.hypot(a.x - s.e.position.x, a.z - (s.e.position.z + 0.56)) > 0.03;
+      };
+      g.run(0.2);
+      expect(g.x.focused).toBeNull();
+      expect(g.x.hold.offer()).toBe(false);
+      expect(g.x.hold.begin()).toBe(false);
+
+      // Now unblock ONLY the skull-anchored stomp spot (around headW) while keeping body-anchored floorKnife blocked:
+      // prompt IS offered and begin() immediately starts stomp instead of failing on floorKnife!
+      (physics as { overlapCapsule: (a: THREE.Vector3) => boolean }).overlapCapsule = (a: THREE.Vector3) => {
+        const dHead = Math.hypot(a.x - headW.x, a.z - headW.z);
+        return dHead > 0.72;
+      };
+      g.run(0.2);
+      expect(g.x.focused).toBe(s);
+      expect(g.x.hold.offer()).toBe(true);
+      expect(g.x.hold.begin()).toBe(true);
+      expect(g.x.active).toBe(true);
+      expect(g.x.metrics.id).toBe('stomp');
+    } finally {
+      (physics as { overlapCapsule: () => boolean }).overlapCapsule = origOverlap;
+    }
+  });
+
+  it('shows a standalone [F] Execute when Prisoners prompts a different nearby prisoner, and clears the joined label on the same frame when turning away', () => {
+    const g = game();
+    // Prisoner B is slightly closer (1.3 m) to the side; Prisoner A is slightly farther (1.8 m) directly under the crosshair.
+    const a = g.man('trooper', new THREE.Vector3(0, 0, 3.8));
+    const b = g.man('trooper', new THREE.Vector3(0.95, 0, 4.45));
+    g.surrender(a);
+    g.surrender(b);
+    g.player.position.set(0, 0, 5.6);
+    g.player.eye.set(0, 1.62, 5.6);
+    g.player.forward.set(0, -0.25, -0.97).normalize();
+
+    g.run(0.2);
+    g.o.captives.update(1 / 60);
+
+    // Executions focuses better-aligned A, while Prisoners prompts closer B.
+    expect(g.x.focused).toBe(a);
+    expect(g.o.captives.promptTarget()).toBe(b);
+    const calls = g.hud.follow.mock.calls as unknown as [THREE.Vector3, string, string][];
+    const onA = calls.filter(c => c[0] === a.e.center).map(c => c[1]);
+    const onB = calls.filter(c => c[0] === b.e.center).map(c => c[1]);
+    // A gets a standalone [F] Execute prompt, and B gets only the E prisoner prompt without [F] Execute.
+    expect(onA.some(l => /^\[.*\] Execute$/.test(l))).toBe(true);
+    expect(onB.at(-1)).toMatch(/question · Hold .* to capture$/);
+
+    // Single prisoner: turn out of the execution cone while staying inside the wider E cone (REACH_COS = 0.5).
+    const g2 = game();
+    const p = g2.man('trooper', new THREE.Vector3(0, 0, 4));
+    g2.surrender(p);
+    g2.run(0.2);
+    g2.o.captives.update(1 / 60);
+    const beforeTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(beforeTurn).toMatch(/· \[.*\] Execute$/);
+
+    // Turn ~52 deg off-axis (cos ~0.62: outside executions REACH_COS 0.72, inside prisoners REACH_COS 0.5).
+    g2.player.forward.set(Math.sin(0.91), -0.1, -Math.cos(0.91)).normalize();
+    // Same update order as Outpost.update: executions first, then captives -> updated on THIS exact frame!
+    g2.frame();
+    g2.o.captives.update(1 / 60);
+    expect(g2.x.focused).toBeNull();
+    const afterTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(afterTurn).not.toMatch(/Execute/);
   });
 });

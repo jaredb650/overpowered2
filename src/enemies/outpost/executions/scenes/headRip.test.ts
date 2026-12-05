@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { deathFlags, type DeathFacts } from '../../chatter/kit';
 import { archetypeById, rigFor } from '../../../../characters/archetypes';
 import { HumanoidBone as HB, type GoreRegion } from '../../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts/select';
@@ -602,4 +603,50 @@ describe('the headRip scene on the real Outpost', () => {
       expect(g.hands.owns).toBe(false);
     });
   }
+
+  it('aborting after SNAP and before RIP restores neck & head rotations before ragdoll handoff and leaves intact-head kill un-beheaded', () => {
+    const g = game();
+    const s = g.man(false);
+    const neck = s.e.char.bones[HB.neck]!;
+    const head = s.e.char.bones[HB.head]!;
+    const origNeckQ = neck.quaternion.clone();
+    const origHeadQ = head.quaternion.clone();
+    const origHeadY = head.position.y;
+
+    let neckAtRagdoll = new THREE.Quaternion();
+    let headAtRagdoll = new THREE.Quaternion();
+    let headYAtRagdoll = NaN;
+    g.gore.ragdoll.mockImplementation(() => {
+      neckAtRagdoll = neck.quaternion.clone();
+      headAtRagdoll = head.quaternion.clone();
+      headYAtRagdoll = head.position.y;
+    });
+
+    const kills: KillEvent[] = [];
+    g.ctx.events.on('enemy:killed', (k: KillEvent) => kills.push(k));
+
+    expect(g.start(s)).toBe(true);
+    // Advance past SNAP (0.48 s) and into the pre-rip chin pull (0.72 s < RIP 0.94 s).
+    for (let i = 0; i < Math.round(0.72 * 60); i++) g.frame();
+    expect(s.e.alive).toBe(true);
+    expect(s.e.char.severed.has('head')).toBe(false);
+    // Confirm the neck & head are genuinely twisted before abort.
+    expect(Math.abs(neck.quaternion.dot(origNeckQ))).toBeLessThan(0.95);
+    expect(Math.abs(head.quaternion.dot(origHeadQ))).toBeLessThan(0.95);
+
+    // Cutscene interrupts before RIP: intact-head kill must restore BOTH bone rotations & head Y BEFORE gore.ragdoll runs.
+    g.x.abort('cutscene');
+
+    expect(s.e.alive).toBe(false);
+    expect(s.e.char.severed.has('head')).toBe(false);
+    expect(g.severedRegions).toHaveLength(0);
+    expect(g.gore.ragdoll).toHaveBeenCalledTimes(1);
+    expect(Math.abs(neckAtRagdoll.dot(origNeckQ))).toBeGreaterThan(0.9999);
+    expect(Math.abs(headAtRagdoll.dot(origHeadQ))).toBeGreaterThan(0.9999);
+    expect(headYAtRagdoll).toBeCloseTo(origHeadY, 5);
+    expect(kills).toHaveLength(1);
+    const flags = {} as DeathFacts;
+    expect(deathFlags(kills[0]!, s.e.char.severed.has('head'), flags)).toBe(false);
+    expect(flags.beheaded).toBe(false);
+  });
 });

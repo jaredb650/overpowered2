@@ -602,6 +602,11 @@ export class Prisoners {
     s: null, label: '', exec: null, mine: false, questioned: false, hostages: false,
   };
 
+  /** The surrendered prisoner whose `E` prompt carries the joined `[F] Execute` line right now, or null. */
+  promptTarget(): Soldier | null {
+    return this.mine ? null : this.nearest();
+  }
+
   private nearest(): Soldier | null {
     const p = this.w.player;
     let best: Soldier | null = null;
