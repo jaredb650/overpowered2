@@ -161,6 +161,8 @@ export class Melee {
   private pulled = false;
   /** The blade has met something in this swing: the viewmodel was told once (Rig.contact). */
   private touched = false;
+  /** The flurry's stab whose sound the teammates were last told (each stab's first contact is). */
+  private toldJab = -1;
   /**
    * The blade inside a body or the floor in this move (SINK): how deep, since when, from when it comes out. A stab's runs by
    * STAB_SINK (`stab`), with the body it went into, the wound (`point`, and `offset` from the body's feet while it lives),
@@ -419,6 +421,7 @@ export class Melee {
     this.pulled = false;
     this.aimAt = null;
     this.touched = false;
+    this.toldJab = -1;
     this.unsink();
   }
 
@@ -524,8 +527,8 @@ export class Melee {
   }
 
   /**
-   * The stab's blade starts out of the body: blood out of the wound back along the blade, the wet tear of it coming out
-   * (heard by the teammates there too), and the blade comes out bloodier. The energy blade's wound is cauterized: nothing.
+   * The stab's blade starts out of the body: blood out of the wound back along the blade (seen by the teammates there too),
+   * and the blade comes out bloodier. Its tear was heard at the contact, right after the chop (`katana_stab_in_out`). The energy blade's wound is cauterized: nothing.
    */
   private pullOut(): void {
     const s = this.sunk;
@@ -540,7 +543,7 @@ export class Melee {
     // A living man's wound moves with him; a body is where the blade left it.
     const at = e && e.alive ? this.vA.copy(e.position).add(s.offset) : this.vA.copy(s.point);
     pullFx(c, at, back, s.killed);
-    // The teammates see the same jet and hear the tear from the wound (watch.ts `pull`).
+    // The teammates see the same jet (watch.ts `pull`).
     this.show.pull(at, back, s.killed);
     c.viewmodel.spatter?.(at, s.killed ? S.blade.kill : S.blade.hit, true);
   }
@@ -1364,10 +1367,16 @@ export class Melee {
       // The katana: a steel bite on a hit, a cut through on a kill, a dry sear for the energy blade. Its teammates hear the
       // first of a swing from it (the hit sounds are this screen's own). A kill that cuts the body in two is heard from gore
       // as it parts (gore/index.ts `slice`), on every screen.
-      if (!(killed && o.slicePlaneNormal && !o.vaporize)) {
-        const id = this.contactSound(o.vaporize === true, killed);
+      // A stab (the stab, each of the flurry's six) is the owner's chop and the pull-out after it (catalog `katana_stab_in_out`):
+      // the blade no longer stays in the body, so its coming out is heard here. Each of the flurry's stabs is told to the
+      // teammates, not only the swing's first.
+      const stab = swing.thrust === true;
+      const sliced = killed && o.slicePlaneNormal && !o.vaporize;
+      const id = sliced ? (stab ? 'katana_stab_out' : null) : this.contactSound(o.vaporize === true, killed, stab);
+      if (id) {
         c.audio.play(id, { position: point, pitchJitter: 0.04 });
-        if (first) this.show.sound(id);
+        if (first || (this.special === 'flurry' && this.toldJab !== this.jab)) this.show.sound(id);
+        this.toldJab = this.jab;
       }
       this.sinkInto(e, near, point, killed, o.vaporize === true);
     } else {
@@ -1410,9 +1419,11 @@ export class Melee {
   }
 
   /** The katana's sound on a body: a dry sear for the energy blade, the cut through on a kill, the steel's bite on a hit. */
-  private contactSound(vaporize: boolean, killed: boolean): string {
+  private contactSound(vaporize: boolean, killed: boolean, stab = false): string {
     if (!this.katana) return this.def.flesh;
-    return vaporize ? 'katana_energy_sear' : killed ? 'katana_slice_kill' : this.def.flesh;
+    if (vaporize) return 'katana_energy_sear';
+    if (stab) return killed ? 'katana_stab_in_out_kill' : 'katana_stab_in_out';
+    return killed ? 'katana_slice_kill' : this.def.flesh;
   }
 
   /**

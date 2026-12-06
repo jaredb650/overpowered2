@@ -30,9 +30,10 @@ export const STAB_SINK = {
   withdraw: 0.935,
   /** The pull-out. Blood out of the wound back along the blade (fx.bloodJet intensity), on a hit and on a kill. */
   spurt: { hit: 0.75, kill: 1.15 },
-  /** Its sound: a wet meaty blade pull-out from the body (catalog `katana_stab_rip`), and how loud. */
-  sound: 'katana_stab_rip',
-  volume: { hit: 0.55, kill: 0.75 },
+  /**
+   * Its sound is not played here (owner, 2026-12-06: "we don't stick them anymore"): the pull-out's tear `katana_stab_rip` comes
+   * right after the stab's chop, as one sound at the contact (catalog `katana_stab_in_out`, Melee.ts `contactSound`).
+   */
   /** Blood the blade comes out with (Rig.spatter, blade): on top of what every blow of a blade leaves. */
   blade: { hit: 0.3, kill: 0.55 },
   /**
@@ -74,14 +75,13 @@ export function nextShare(p: number, prev: number, dt: number, prevDt: number): 
 const _target = new THREE.Vector3();
 
 /**
- * The pull-out on a body, on every screen: blood out of the wound at `at` back along the blade (`back`), and the wet tear
- * of the blade coming out, from the wound. Bigger from a body it killed.
+ * The pull-out on a body, on every screen: blood out of the wound at `at` back along the blade (`back`). Bigger from a body
+ * it killed. Its sound was heard at the contact (STAB_SINK).
  */
 export function pullFx(ctx: Ctx, at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
   const S = STAB_SINK;
   ctx.fx.bloodJet(at, back, killed ? S.spurt.kill : S.spurt.hit);
   ctx.fx.bloodHit(at, back, killed ? 0.9 : 0.6);
-  ctx.audio.play(S.sound, { position: at, volume: killed ? S.volume.kill : S.volume.hit, pitchJitter: 0.05 });
   if (!killed) return;
   // The blade ripped out of a man it killed: a short gush out of the hole it leaves (gore/stabHole.ts), falling, and drops
   // off its lower lip. The hole then bleeds on down him (the Overgrowth streaks, gore's).
