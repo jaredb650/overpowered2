@@ -94,7 +94,7 @@ describe('poseKatana (H1)', () => {
         const want = edge.clone().addScaledVector(dir.clone().normalize(), -edge.dot(dir.clone().normalize())).normalize();
         const got = V(0, -1, 0).applyQuaternion(g.q);
         expect(deg(got.angleTo(want))).toBeLessThan(1);
-        expect(hands.propSocket('katana')).toBe(grip.startsWith('reverse') ? 'gripRrev' : 'gripR');
+        expect(hands.propSocket('katana')).toMatch(grip.startsWith('reverse') ? /^gripRrev$/ : /^gripR(turn)?$/);
       }
     });
   }
@@ -143,7 +143,7 @@ describe('two hands (H2)', () => {
     let worst = 0;
     for (const s of STILLS) {
       show();
-      const on: [('L' | 'R'), 'katana' | 'sheath', string][] = [['R', 'katana', s.grip.startsWith('reverse') ? 'gripRrev' : 'gripR']];
+      const on: [('L' | 'R'), 'katana' | 'sheath', string][] = [];
       if (s.sheath) {
         hands.setProp('sheath', 'L', true, 'mouth');
         guardFrame(s.dir, s.edge, q);
@@ -157,9 +157,10 @@ describe('two hands (H2)', () => {
         on.push(['L', 'sheath', 'mouth']);
       } else {
         poseKatana(hands, s.guard, s.dir, s.edge, s.grip);
-        if (s.grip === 'two') on.push(['L', 'katana', 'gripL']);
+        if (s.grip === 'two') on.push(['L', 'katana', leftSocket()]);
         if (s.grip === 'reversePommel') on.push(['L', 'katana', 'pommelL']);
       }
+      on.unshift(['R', 'katana', hands.propSocket('katana')]);
       hands.solve(0);
       for (const [side, id, socket] of on) {
         const w = socketWorld(id, socket);
@@ -173,6 +174,98 @@ describe('two hands (H2)', () => {
     }
     if (process.env.E2_LOG) console.log(bends.join(', '));
     expect(worst, bends.join(', ')).toBeLessThanOrEqual(25);
+  });
+});
+
+/** The left hand's socket on a two-handed katana: the one its wrist target sits on (before a solve). */
+function leftSocket(): string {
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  for (const name of ['gripL', 'gripLturn']) {
+    hands.gripTarget('katana', name, p, q);
+    if (p.distanceTo(hands.L.position) < 1e-6 && Math.abs(q.dot(hands.L.quaternion)) > 1 - 1e-9) return name;
+  }
+  return 'none';
+}
+
+/** Both wrists' bends after posing and solving; `turn` fixes the hold (undefined: poseKatana picks). */
+function bendsFor(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: { R?: boolean; L?: boolean }): { R: number; L: number } {
+  show();
+  hands.L.shown = false;
+  poseKatana(hands, guard, dir, edge, grip, turn);
+  hands.solve(0);
+  return { R: wristBend('R'), L: grip === 'two' ? wristBend('L') : 0 };
+}
+
+describe('the turned holds (gripRturn, gripLturn)', () => {
+  // A rising cut: the blade straight out in front, the edge up and to the left (the left wrist on gripL bends 161 degrees).
+  const RISE = { guard: V(-0.01, -0.11, -0.44), dir: V(0.2, -0.08, -0.98), edge: V(-0.63, 0.75, -0.19) };
+  // A downward flick: the blade out to the front right, the edge down and right (the right wrist on gripR bends 171).
+  const FLICK = { guard: V(0.06, -0.17, -0.41), dir: V(0.6, 0.01, -0.8), edge: V(0.63, -0.62, 0.47) };
+
+  it('a two-handed edge-up blade: the left hand takes it turned and both wrists stay under 30 degrees', () => {
+    const plain = bendsFor(RISE.guard, RISE.dir, RISE.edge, 'two', { R: false, L: false });
+    const auto = bendsFor(RISE.guard, RISE.dir, RISE.edge, 'two');
+    expect(leftSocket()).toBe('gripLturn');
+    if (process.env.E2_LOG) console.log(`rise two: gripL ${plain.L.toFixed(1)} -> ${leftSocket()} ${auto.L.toFixed(1)}, right ${hands.propSocket('katana')} ${auto.R.toFixed(1)}`);
+    expect(plain.L).toBeGreaterThan(150);
+    expect(auto.L).toBeLessThan(30);
+    expect(auto.R).toBeLessThan(30);
+  });
+
+  it('a one-handed edge-down blade: the right hand takes it turned and its wrist stays under 30 degrees', () => {
+    const plain = bendsFor(FLICK.guard, FLICK.dir, FLICK.edge, 'one', { R: false });
+    const auto = bendsFor(FLICK.guard, FLICK.dir, FLICK.edge, 'one');
+    expect(hands.propSocket('katana')).toBe('gripRturn');
+    if (process.env.E2_LOG) console.log(`flick one: gripR ${plain.R.toFixed(1)} -> gripRturn ${auto.R.toFixed(1)}`);
+    expect(plain.R).toBeGreaterThan(150);
+    expect(auto.R).toBeLessThan(30);
+  });
+
+  it('the turned socket sits on the hilt as the plain one does, half a turn round its line', () => {
+    const model = hands.prop('katana');
+    for (const [a, b] of [['gripR', 'gripRturn'], ['gripL', 'gripLturn']] as const) {
+      const sa = model.sockets[a]!;
+      const sb = model.sockets[b]!;
+      const half = new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), Math.PI);
+      expect(sb.position.distanceTo(sa.position.clone().applyQuaternion(half))).toBeLessThan(1e-9);
+      expect(Math.abs(sb.quaternion.dot(half.clone().multiply(sa.quaternion)))).toBeGreaterThan(1 - 1e-9);
+    }
+  });
+
+  it('over a spread of blade poses the pick is never much worse than the other hold, and fixes the worst ones', () => {
+    let seed = 7;
+    const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+    const worse: string[] = [];
+    let fixed = 0;
+    let worstAuto = 0;
+    let worstPlain = 0;
+    for (let i = 0; i < 300; i++) {
+      const guard = V(0.12 * r(), -0.12 + 0.12 * r(), -0.45 + 0.06 * r());
+      const dir = V(r(), r(), -0.6 + 0.5 * r());
+      const edge = V(r(), r(), r());
+      for (const grip of ['one', 'two'] as const) {
+        const auto = bendsFor(guard, dir, edge, grip);
+        const got = Math.max(auto.R, auto.L);
+        let best = Infinity;
+        let plainB = 0;
+        for (const R of [false, true]) {
+          for (const L of grip === 'two' ? [false, true] : [false]) {
+            const b = bendsFor(guard, dir, edge, grip, { R, L });
+            const m = Math.max(b.R, b.L);
+            best = Math.min(best, m);
+            if (!R && !L) plainB = m;
+          }
+        }
+        if (got > best + 15) worse.push(`${grip} ${i}: ${got.toFixed(0)} vs ${best.toFixed(0)}`);
+        if (plainB > 90 && got < 60) fixed++;
+        worstAuto = Math.max(worstAuto, got);
+        worstPlain = Math.max(worstPlain, plainB);
+      }
+    }
+    if (process.env.E2_LOG) console.log(`sweep: worst plain ${worstPlain.toFixed(0)}, worst auto ${worstAuto.toFixed(0)}, fixed ${fixed}, worse ${worse.length}: ${worse.slice(0, 8).join('; ')}`);
+    expect(worse, worse.join('; ')).toHaveLength(0);
+    expect(fixed).toBeGreaterThan(0);
   });
 });
 

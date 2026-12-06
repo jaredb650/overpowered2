@@ -891,6 +891,8 @@ object three.js creates draws a random id and the new props shift the seeded seq
 | Socket | What |
 |---|---|
 | `gripRrev` | `gripR` turned end for end about the palm on the same 4 cm of hilt: the little finger at the guard, the blade leaving that side of the fist |
+| `gripRturn` | `gripR` turned half a turn about the hilt's line (x and y negated): the palm on the hilt's other flat, the fingers wrapping toward the back. Holds an edge-down blade (2026-12-05, branch `katana/grips`) |
+| `gripLturn` | `gripL` turned the same way, the fingers toward the edge as `gripR`'s are. Holds an edge-up blade; seen from `gripR` it is exactly the rise scene's old `LEFT_FROM_RIGHT` |
 | `pommelL` | a left palm flat on the pommel's end (`KATANA.pommelEnd` + 3 mm), facing down the blade, fingers folding over the far side (`katanaKit.POMMEL_PALM`) |
 | `guard` | the guard's centre; -Z points straight from the guard at the point (turned 2.2 degrees up about X: `KATANA.chordTilt`), -Y is the edge |
 | `tip` | the point, same turn |
@@ -927,8 +929,14 @@ centre line is a circle of `KATANA.bow` = 16.67 m, which is the blade's own curv
 seated katana's `guard` socket sits) and `mouth` (a left hand ringed round it 5 cm in, thumb toward the mouth).
 
 **`katanaKit.ts`** (pure, no allocation per call):
-- `poseKatana(hands, guard, dir, edge, grip)`: grips `two` (left on `gripL`), `one`, `reverse` (hung from `gripRrev`),
-  `reversePommel` (left on `pommelL`). Sets the hands shown and their finger poses (`HANDS.hilt`, `POMMEL_PALM`).
+- `poseKatana(hands, guard, dir, edge, grip, turn?)`: grips `two` (left on `gripL` or `gripLturn`), `one` (right on
+  `gripR` or `gripRturn`), `reverse` (hung from `gripRrev`), `reversePommel` (left on `pommelL`). Sets the hands shown and
+  their finger poses (`HANDS.hilt`, `POMMEL_PALM`). In `one` and `two` each hand takes the hilt whichever way round bends its
+  wrist less: the arm is solved both ways (`ExecHands.trialBend(side)`, the same reading as `executions/index.ts
+  wristBend`) and the straighter kept, so a scene never places a hand on the hilt itself. The katana is placed by its guard
+  either way, so the left pick does not depend on the right. `turn` (`{ R?, L? }`, true = turned; also on
+  `api.katana.pose`/`poseOn`) fixes a hand's hold: the pick can flip mid-swing as a blade passes side-on, which turns the
+  hand half a turn about the hilt in one frame, so a scene that wants one hold for a whole move fixes it.
 - `bladeArc(out, pivot, normal, radius, a0, a1, u)`: the guard on a circle round `pivot` in the plane square to `normal`, the
   blade pointing straight out, the edge leading the way it moves. Angle 0 is `normal x` view up (view forward if `normal` is
   vertical), angles turn right-handed about `normal`.
@@ -942,6 +950,12 @@ seated katana's `guard` socket sits) and `mouth` (a left hand ringed round it 5 
 reversePommel 14.2 / 14.0, clipped 0.2, sheathed 11.5 / 11.6 degrees. **A cut is harder:** the same sockets and `Arm.solve`
 put the player's own rest hold at 34 / 14 degrees, and a search of 30,000 100-degree two-handed arcs found none under 46
 degrees at its worst pose: `Arm.solve` gives no wrist relief when the hand's long axis points down (`MIN_RISE`), and `gripR`'s
-fingers run toward the edge. Scenes should expect 30 to 60 degree wrists at the ends of big two-handed cuts. With
+fingers run toward the edge. Scenes should expect 30 to 60 degree wrists at the ends of big two-handed cuts.
+**The turned holds** (`katanaKit.test.ts`, "the turned holds"): an edge-up two-handed blade bent the left wrist 161 degrees
+on `gripL` and 21.6 on `gripLturn` (right 10.2 on `gripR`); an edge-down one-handed blade bent the right wrist 170.4 on
+`gripR` and 6.8 on `gripRturn`. Over 300 random blade poses, each one- and two-handed, the worst wrist went from 180 degrees
+(plain holds) to 75 (picked), and the pick is never more than 15 degrees worse than the best of the four combinations. The
+six stills keep their numbers above (none of them flips). The player's sword still is pixel-identical with the two new
+sockets (0 of 5,184,000 pixels at dpr 2). With
 `clipBlade(x)` nothing in front of the guard is drawn further than `x` + 2 mm from it, steel or beam. A blade slid along
 `sheathLine` from seated to fully out stays inside the sheath's wall less 0.5 mm at every vertex.

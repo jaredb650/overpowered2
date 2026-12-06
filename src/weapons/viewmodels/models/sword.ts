@@ -422,6 +422,11 @@ function buildSword(kit: Kit): Model {
   // The reverse grip: the same fist on the same 4 cm of hilt turned end for end about the palm, so the little finger is at
   // the guard and the blade leaves that side of the fist.
   model.hand('gripRrev', [0.0158, 0, -0.052], [0, 0, -1], [0.32, 0.95, 0]);
+  // The same two hands turned half a turn about the hilt's line (x and y negated): the palm on the hilt's other flat, the
+  // fingers wrapping toward the other side of the blade. `gripRturn` holds an edge-down blade and `gripLturn` an edge-up one
+  // with a straight wrist where `gripR`/`gripL` would bend it 150 degrees and more (katanaKit.ts `poseKatana` picks).
+  model.hand('gripRturn', [-0.0158, 0, -0.052], [0, 0, 1], [0.32, 0.95, 0]);
+  model.grasp('gripLturn', [-0.0158, 0, 0.098], [0.95, -0.32, 0], [-0.32, -0.95, 0]);
   // A left palm flat on the end of the pommel, pressing toward the blade, the fingers folding over its far side.
   model.grasp('pommelL', [0, 0, POMMEL_END + 0.003], [0, 0, -1], [0, -1, 0]);
   // The guard and the point: -Z runs from the guard to the point, -Y is the edge. Tables place the katana by these.

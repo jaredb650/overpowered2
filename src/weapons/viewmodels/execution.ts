@@ -69,6 +69,7 @@ const _s = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 const _sh = new THREE.Vector3();
 const _g = new THREE.Matrix4();
+const _tq = new THREE.Quaternion();
 
 /** Every mod part of a gun (its own part and any it shows with it), hidden; returned so they can be hidden again. */
 function bare(def: ViewDef): THREE.Object3D[] {
@@ -203,6 +204,21 @@ export class ExecHands {
       p.gripInv = socketOf(p, socket, p.inverse);
       p.socket = socket;
     }
+  }
+
+  /**
+   * Solves one arm from its hand's target as it stands and gives how far its wrist bends, degrees: the worse of extension and
+   * deviation, the forearm's line read in the hand's frame (as executions/index.ts `wristBend` measures it). A trial for a
+   * pose (katanaKit.ts `poseKatana` tries a hilt both ways round); `solve` does the frame's real one after.
+   */
+  trialBend(side: ExecSide): number {
+    const r = side === 'R';
+    const arm = r ? this.armR : this.armL;
+    this.solveSide(r ? this.R : this.L, arm, r ? this.shoulderR : this.shoulderL, r ? this.poleR : this.poleL, r ? this.endR : this.endL);
+    const fore = arm.bones[1]!;
+    const hand = arm.bones[3]!;
+    _v.subVectors(hand.position, fore.position).normalize().applyQuaternion(_tq.copy(hand.quaternion).invert());
+    return THREE.MathUtils.radToDeg(Math.max(Math.abs(Math.atan2(-_v.y, -_v.z)), Math.abs(Math.atan2(-_v.x, -_v.z))));
   }
 
   /** The socket a prop hangs from now. */

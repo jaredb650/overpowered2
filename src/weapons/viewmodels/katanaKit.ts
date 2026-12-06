@@ -43,24 +43,67 @@ export function guardFrame(dir: THREE.Vector3, edge: THREE.Vector3, out: THREE.Q
 }
 
 /**
+ * Which way each hand holds the hilt: `false` on `gripR`/`gripL`, `true` on `gripRturn`/`gripLturn` (the same hand turned
+ * half a turn about the hilt's line, the fingers wrapping toward the other side of the blade). Left out: `poseKatana` picks.
+ */
+export interface KatanaTurn {
+  R?: boolean;
+  L?: boolean;
+}
+
+/**
  * Puts the right hand so the katana's guard is at `guard`, the blade points along `dir` (guard to point) and the edge faces
  * `edge`, all view space. `two`: both hands on the hilt, the left 15 cm behind the right. `one`: the right only; the left is
  * the scene's. `reverse`: the right fist turned over, the blade leaving its little-finger side; the left is the scene's.
  * `reversePommel`: as `reverse`, the left palm flat on the pommel. Hands on the hilt close (`HANDS.hilt`) and are shown;
- * the katana is hung from the right hand's grip socket for that grip (`gripR`, `gripRrev`).
+ * the katana is hung from the right hand's grip socket for that grip (`gripR`, `gripRturn`, `gripRrev`).
+ *
+ * In `one` and `two` each hand takes the hilt whichever way round bends its wrist less: both are tried (the arm solved from
+ * each, `ExecHands.trialBend`) and the straighter kept. `gripR` holds an edge-down blade badly (the wrist bent 150 degrees
+ * and more), so does `gripL` an edge-up one; their turned twins hold them at 20 to 30 degrees. The katana is placed by its
+ * guard either way, so the left hand's pick does not depend on the right's. The pick can change from one frame to the next
+ * as a blade swings past side-on, and then the hand turns half a turn about the hilt at once: a scene that wants one hold
+ * for a whole move fixes it in `turn`.
  */
-export function poseKatana(hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void {
+export function poseKatana(
+  hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn,
+): void {
   const reverse = grip === 'reverse' || grip === 'reversePommel';
-  hands.setProp('katana', 'R', hands.propShown('katana'), reverse ? 'gripRrev' : 'gripR');
   guardFrame(dir, edge, _q);
-  hands.placeProp('katana', 'guard', guard, _q);
   hands.R.shown = true;
   hands.R.pose.set(HANDS.hilt);
+  if (reverse) {
+    hangRight(hands, guard, 'gripRrev');
+  } else if (turn?.R !== undefined) {
+    hangRight(hands, guard, turn.R ? 'gripRturn' : 'gripR');
+  } else {
+    hangRight(hands, guard, 'gripR');
+    const plain = hands.trialBend('R');
+    hangRight(hands, guard, 'gripRturn');
+    if (hands.trialBend('R') >= plain) hangRight(hands, guard, 'gripR');
+  }
   if (grip === 'two' || grip === 'reversePommel') {
-    hands.gripTarget('katana', grip === 'two' ? 'gripL' : 'pommelL', hands.L.position, hands.L.quaternion);
     hands.L.shown = true;
     hands.L.pose.set(grip === 'two' ? HANDS.hilt : POMMEL_PALM);
   }
+  if (grip === 'reversePommel') {
+    hands.gripTarget('katana', 'pommelL', hands.L.position, hands.L.quaternion);
+  } else if (grip === 'two') {
+    if (turn?.L !== undefined) {
+      hands.gripTarget('katana', turn.L ? 'gripLturn' : 'gripL', hands.L.position, hands.L.quaternion);
+    } else {
+      hands.gripTarget('katana', 'gripL', hands.L.position, hands.L.quaternion);
+      const plain = hands.trialBend('L');
+      hands.gripTarget('katana', 'gripLturn', hands.L.position, hands.L.quaternion);
+      if (hands.trialBend('L') >= plain) hands.gripTarget('katana', 'gripL', hands.L.position, hands.L.quaternion);
+    }
+  }
+}
+
+/** The katana hung from the right hand's `socket` and the hand moved so its guard is at `guard`, turned `_q`. */
+function hangRight(hands: ExecHands, guard: THREE.Vector3, socket: string): void {
+  hands.setProp('katana', 'R', hands.propShown('katana'), socket);
+  hands.placeProp('katana', 'guard', guard, _q);
 }
 
 /** Where `bladeArc` writes: the guard, the blade's direction and its edge, view space. */

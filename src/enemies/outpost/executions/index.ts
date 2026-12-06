@@ -46,7 +46,7 @@ import { SCENES } from './registry';
 import { reward } from './reward';
 import {
   GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, isTakedownId, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
-  type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KillSpec,
+  type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimPoint,
 } from './scene';
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
@@ -1994,7 +1994,7 @@ type DamageWithSlice = DamageInfo & { sliceOpts?: SliceOpts };
  * merged, its real one after, with no edit here.
  */
 type KitModule = {
-  poseKatana?(hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void;
+  poseKatana?(hands: ExecHands, guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
 };
 const KIT: KitModule = Object.values(import.meta.glob<KitModule>('../../../weapons/viewmodels/katanaKit.ts', { eager: true }))[0] ?? {};
 const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
@@ -2182,17 +2182,17 @@ class KatanaHands implements KatanaApi {
   private get hands(): MaybeHands | undefined {
     return this.x.w.ctx.viewmodel.execHands as MaybeHands | undefined;
   }
-  pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void {
+  pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const h = this.hands;
-    if (h && KIT.poseKatana) KIT.poseKatana(h as unknown as ExecHands, guard, dir, edge, grip);
+    if (h && KIT.poseKatana) KIT.poseKatana(h as unknown as ExecHands, guard, dir, edge, grip, turn);
   }
-  poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void {
+  poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void {
     const ctx = this.x.w.ctx;
     ctx.viewmodel.toView?.(at, _kg);
     const { camera, viewCamera } = ctx.render;
     _kdir.copy(dir).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld);
     _kedge.copy(edge).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld);
-    this.pose(_kg, _kdir, _kedge, grip);
+    this.pose(_kg, _kdir, _kedge, grip, turn);
   }
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
