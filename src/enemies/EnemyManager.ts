@@ -510,6 +510,8 @@ export class EnemyManager implements EnemySystem {
         const prop = model && e.char.bones[spec.bone]!.getObjectByName(model);
         if (prop instanceof THREE.Mesh) return prop;
         const mesh = new THREE.Mesh(plateGeometry(spec), plateMaterial(this.ctx));
+        // Blood from wounds under its face is painted on it (gore/gearBlood.ts), so it does not run hidden beneath.
+        if (spec.shape === 'slab') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
         mesh.castShadow = true;
         this.ctx.render.registerBatchedProp?.(mesh);
         e.char.attachProp(spec.bone, mesh);
@@ -522,6 +524,10 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i]!;
       const mesh = meshes[i]!;
+      // A plate may still wear the blood material from its last life (gore/gearBlood.ts gives it back when the body's
+      // blood is dropped): that is still a plate of ours, and it gets its own material back here.
+      const bloodied = (mesh.material as THREE.Material).name === 'gear-blood';
+      if (bloodied) mesh.material = plateMaterial(this.ctx);
       const worn = mesh.material !== plateMaterial(this.ctx);
       this.debris.release(mesh);
       e.char.bones[spec.bone]!.add(mesh);

@@ -28,8 +28,12 @@ import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
+import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
+import { armourCut, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
+import { isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
+import { bladeSoak } from '../gore/bladeGash';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
@@ -549,6 +553,26 @@ const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const _ripVel = new THREE.Vector3();
+const _route = newCutRoute();
+/** One scratch piece a plate for `armourCut`, filled from the plate's mesh as it sits (`DamageModel.cutArmour`). */
+const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
+const _piecesOn: (ArmourPiece | null)[] = [];
+const _guestBones: number[] = [];
+const _cutBones: number[] = [];
+
+/** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
+function routesKatana(e: Enemy, d: DamageInfo): boolean {
+  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !e.def.machine && !e.boss
+    && routesCuts(e.char.rig);
+}
+/** Whether a katana cut's plane touches the plate where it sits (no rim trimmed off: any touch is a meeting). */
+const _meet = new THREE.Vector3();
+function bladeMeets(plate: Plate, d: DamageInfo): boolean {
+  const mesh = plate.mesh;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  mesh.updateWorldMatrix(true, false);
+  return boxCrossed(mesh.geometry.boundingBox!, mesh.matrixWorld, d.point, _meet.copy(d.slicePlaneNormal!).normalize(), 0);
+}
 const UP = new THREE.Vector3(0, 1, 0);
 /**
  * Dedicated knockdown timing profile used ONLY when TIAMAT's horizontal minigun melee swipe (`ally_tiamat_melee`)
@@ -747,6 +771,11 @@ export interface KillFacts {
   heavyHead: boolean;
   /** The host's rolled headshot outcome ('hole' | 'partial' | 'burst' | 'off'), synced so guests never diverge. */
   headOutcome?: HeadOutcome;
+  /**
+   * This machine's own guess at a death it plays ahead of the host's word (`guessKill`), not the host's finding. A guess
+   * routes a katana's killing cut itself (`routeKatana`); the host's word has its cuts already as `sever` events.
+   */
+  guess?: boolean;
 }
 
 /** A level that puts the body on the floor. */
@@ -978,7 +1007,9 @@ export class DamageModel {
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
-    const plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
+    if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     if (plate) {
       const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
       // What the plate loses, and what of the round gets past it.
@@ -1118,9 +1149,12 @@ export class DamageModel {
       const arterial = d.bone === B.neck
         || (heavyWound && e.health / e.maxHealth < 0.25 && (d.bone === B.chest || d.bone === B.thighL || d.bone === B.thighR));
       if (arterial || heavyWound || e.darts > 0 || e.bleed > 0) {
+        const tight = bladeSoak(d.source);
         this.w.ctx.gore.bleedWound?.(e.char, d.bone, d.point, arterial ? 3 : 2, {
           normal: _v.copy(d.dir).negate(),
           spurtPower: arterial ? 0.68 : undefined,
+          soak: tight?.soak,
+          soakMost: tight?.soakMost,
         });
       }
     }
@@ -1229,6 +1263,7 @@ export class DamageModel {
       ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
+    out.guess = true;
     if (d.torso === undefined && !e.def.machine) {
       const opens = DevFlags.torsoRules
         ? !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region) && opensTorsoOnItsOwn(d, d.amount)
@@ -1469,6 +1504,107 @@ export class DamageModel {
   }
 
   /**
+   * A katana kill's cut, routed (`routeCut`): the head or limbs it takes come off by the normal cut, each told as its own
+   * (`sever`: the sound, the co-op event). A guest playing its own guess of the death cuts here without telling anyone; the
+   * host's own cuts reach it as `sever` events, too late for a body already dead on this screen. Returns the route.
+   */
+  private routeKatana(e: Enemy, d: DamageInfo, res: DamageResult | null): CutRoute {
+    const route = routeCut(e.char.rig, e.char.bones, d.point, d.slicePlaneNormal!, e.char.severed, _route);
+    // The armour the blade goes through bursts first, so a head or a limb leaves bare where the cut took its plate.
+    this.cutArmour(e, d, route);
+    if (route.decap) this.cutFor(e, 'head', d, res);
+    for (const region of route.amputations) this.cutFor(e, region, d, res);
+    return route;
+  }
+
+  /**
+   * The plates a katana kill's cut goes through (`armourCut`) break by the plates' own break (`shootOff`): sparks, ring, the
+   * plate-off sound, and the plate always bursts into its shards, thrown along the blade. Where the kill is decided the
+   * mask is told (`enemy:armourCut`: the host sends it to the guests ahead of its cuts); a guest's own guess breaks its own.
+   */
+  private cutArmour(e: Enemy, d: DamageInfo, route: CutRoute): void {
+    const plates = e.plates;
+    if (plates.length === 0) return;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    if (!any) return;
+    const mask = armourCut(e.char.rig, _piecesOn, d.point, d.slicePlaneNormal!, route);
+    if (mask === 0) return;
+    if (this.facts) {
+      _cutBones.length = 0;
+      for (let i = 0; i < plates.length; i++) if (mask & 1 << i) _cutBones.push(plates[i]!.spec.bone);
+    }
+    this.platesCut(e, mask, d);
+    if (this.facts) this.w.ctx.events.emit('enemy:armourCut', { enemy: e, plates: mask, bones: _cutBones, damage: d });
+  }
+
+  /** Breaks the plates in `mask` that are still on him, as a cut through them does. */
+  private platesCut(e: Enemy, mask: number, d: DamageInfo): void {
+    for (let i = 0; i < e.plates.length; i++) {
+      const p = e.plates[i]!;
+      if ((mask & 1 << i) === 0 || p.hp <= 0 || !p.mesh.visible) continue;
+      if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+      this.shootOff(e, p, d, 1, d.dir);
+    }
+  }
+
+  /**
+   * Co-op guest: the plates the host's katana kill cut through (`enemy:armourCut`), broken here the same way ahead of the
+   * host's cuts and death. Plates this machine already took off (its own guess at the kill) are left.
+   */
+  armourCutShown(e: Enemy, mask: number, bones: readonly number[], d: DamageInfo): void {
+    // This copy's list may not be the host's (a soldier's copy wears only his helmet): matched by bone.
+    _guestBones.length = 0;
+    let on = 0;
+    for (let i = 0; i < e.plates.length; i++) {
+      const p = e.plates[i]!;
+      _guestBones.push(p.spec.bone);
+      if (p.hp > 0 && p.mesh.visible) on |= 1 << i;
+    }
+    const mine = matchPlates(mask, bones, _guestBones, on);
+    if (mine === 0) return;
+    this.facts = false;
+    try {
+      this.platesCut(e, mine, d);
+    } finally {
+      this.facts = true;
+    }
+  }
+
+  /** One routed cut: the normal sever where the kill is decided; on a guest's own guess the same cut, unannounced. */
+  private cutFor(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult | null): void {
+    if (e.char.severed.has(region)) return;
+    if (!this.dying) {
+      this.sever(e, region, d, res);
+      return;
+    }
+    const { ctx } = this.w;
+    const cut = ctx.gore.sever(e.char, e.def.severAt?.[region] ?? region, d, deathVelocity(e, _dying, this.w.now));
+    if (!cut) return;
+    ctx.audio.play('limb_sever', { position: cut.stump, pitchJitter: 0.08 });
+    const id = severSound(region, d);
+    if (id) ctx.audio.play(id, { position: d.point });
+    for (const r of cut.regions) e.limbHp.delete(r);
+    this.updateMaim(e);
+  }
+
+  /**
    * Co-op guest: a cut the host decided, made through the same path as the host's: the limb, its sound, the scream, and
    * what is left of the body read again (`updateMaim`: a body without legs crawls). `region` is where the cut was made.
    * `mine`: the local player's shot took it, so it is their `enemy:severed` (score, the run report, the sound).
@@ -1641,13 +1777,16 @@ export class DamageModel {
     return null;
   }
 
-  private shootOff(e: Enemy, plate: Plate, d: DamageInfo): void {
+  /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */
+  private shootOff(e: Enemy, plate: Plate, d: DamageInfo, shatter?: number, dir?: THREE.Vector3): void {
     const { ctx } = this.w;
     const overkill = Math.max(0, -plate.hp);
-    const shatterChance = plateShatterChance(d, plate.spec.hp * e.maxHealth, overkill);
+    const shatterChance = shatter ?? plateShatterChance(d, plate.spec.hp * e.maxHealth, overkill);
     plate.hp = 0;
     plate.mesh.getWorldPosition(_v);
-    this.m.debris.launch(plate, _n.copy(d.dir).negate(), shatterChance);
+    if (dir) _n.copy(dir);
+    else _n.copy(d.dir).negate();
+    this.m.debris.launch(plate, _n, shatterChance);
     ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
     ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
     ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
@@ -1800,6 +1939,17 @@ export class DamageModel {
 
     // The blast is the host's: a guest hears of it as an explosion.
     if (facts && e.def.tank && !e.tankBlown && chance(e.def.tank.onDeath)) this.blowTank(e, d);
+
+    // The katana's killing cut (gore/cutRoute.ts): the neck beheads, a joint takes its limb off, and only what is left is
+    // sliced. Decided where the kill is (alone, the host, or a guest's own guess); the host's word to a guest already has
+    // its cuts as `sever` events ahead of it, and no plane if nothing was left to slice.
+    if (d.slicePlaneNormal && (facts || told?.guess === true) && routesKatana(e, d)) {
+      if (!this.routeKatana(e, d, res).slice) {
+        d.slicePlaneNormal = undefined;
+        // Taken at the neck, it dies as a body: never the head shot's death on a head that has gone.
+        if (region === 'head') region = 'chest';
+      }
+    }
 
     const force = d.force || DEFAULT_FORCE[d.type];
     const wounds = this.m.outpost?.wounds ?? null;

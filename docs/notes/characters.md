@@ -451,6 +451,9 @@ severing and what a maimed enemy does are untouched (`src/enemies/wear.test.ts` 
 - **What it is not.** The skin is not removed: there is no hole to see into, and the modelled interior is not shown (that
   stays for wounds). A worn limb is as thick as a whole one. Corpses keep the wear they died with but a corpse's own limb
   health (`GoreTuning.corpseLimbHealth`) does not add to it. Titans and other machines do not wear.
+- **Not the katana** (owner, 2026-12-06): `wearScaleOf` is 0 for every katana move, so its hits wear nothing; the blade's
+  `cut` look (long slanting tears) hid its carved gashes. Other blades still wear. `docs/notes/gore.md`, "No coat of blood
+  from the katana".
 - **Switch:** `?wear=0`, or the lab's "Wear on limbs" row (`DevFlags.wear`): nothing is told to the skin.
 - **Cost.** No extra draw and no new program. 20 Troopers at 5 to 13 m, dpr 2, a GPU sync a frame, best of 8 rounds of 30
   (`tools/scripts/wear-cost.mjs`): 1.33 to 1.46 ms with one graze each and no wear, 1.27 to 1.35 ms with every region worn to

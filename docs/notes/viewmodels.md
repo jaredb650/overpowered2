@@ -1044,6 +1044,30 @@ breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job 
   and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
   Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
+  **Slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture").** The live knee was 0.38 s
+  long and hit at 0.08 s; each key pose got one or two frames at 60 fps, with frozen holds between (up to 38 % of the picture's
+  height in one frame, right beside a still frame), and its camera cues were `cam` kicks (6 and 10 degrees landing in one
+  frame). Now (`KNEE_TIMES`, `FLYING_KNEE`): the left knee rises from just under the picture to (35 %, 80 %) by 0.18 s, easing
+  out, and floats up 2 % to 0.24; the switch (0.24 to 0.38) sweeps the left leg down and out of the bottom while the right knee
+  drives up the last 0.22 m of its line from just under the bottom middle to (50 %, 64 %), its height easing in (`u ** 2.5`),
+  in the picture for the last 70 ms and fastest at the hit (0.38). A hit knocks it back 0.05 m over 34 ms and holds it dead to
+  0.52; a miss carries it about 3 % up the picture (an arc round the drive's start, so its reach does not grow) by 0.50. Then it
+  goes back down its line out of the bottom by 0.695; the move is 0.70 s. The drive and the drop are set by their height on the
+  picture and solved onto their 3D line (`onLineAtDown`), so their on-screen speed is what is written. The camera turns
+  instead of kicking: 5 degrees down by 0.18 (`camTurn`), 8 up by the hit. The knee's own law marks (`LawSpec.slow`): hold up
+  to 0.12 s, extension up to 0.13 s, path 0.18 m and peak speed 3.5 m/s at least, recoil within 0.22 s of the hit.
+  `kicks/smooth.ts` measures any kick frame by frame on the 1440x900 picture (`smooth.test.ts`; `KICK_SMOOTH_PRINT=1` prints all):
+  the knee's biggest frame outside its strike is 5.5 % at 60 fps and 2.3 % at 144, it moves every frame of every transition,
+  and no frame is still beside a jump. Every other kick still snaps (15 to 54 % in a frame at 60 fps): that comes from each
+  move's own hold-then-snap keys, which laws 2 and 3 ask for, not from `legs.ts`, `rig.ts` or `solve.ts` (sampled every frame).
+  **Then 25 % faster (owner, 2026-12-06: "it's twice as slow now, it should be 25% faster").** Every time above divided by
+  1.25, same poses and order: 0.56 s long, the left knee up by 0.144 and floating to the switch at 0.192, the switch 0.192 to
+  0.304 (the right knee in the picture for its last 64 ms), the hit at 0.304, live to 0.448; a hit knocked back over 27 ms and
+  held to 0.416, a miss carried on by 0.40; out of the bottom by 0.556. The camera turns are there by 0.144 and by the hit. The
+  left knee's rise now eases out as `1 - (1 - r) ** 1.5` (was a square), so it comes into the picture at 5.5 % a frame at 60 fps
+  instead of 6.7. The miss's drop moves 6.8 % a frame at 60 fps (2.8 at 144); only a drop that starts at full speed out of the
+  hold could get under 6, so it keeps its ease-in and `smooth.test.ts` allows the knee 6.85. The law marks (`LawSpec.slow`) are
+  unchanged and still pass.
 - **Wall and parkour** (Neon, `a442b9e03`): the wall kick (`wallKickL` left leg with the wall on the right, `wallKickR` its mirror
   to under 1 mm) is a straight side kick to 1.09 m on the open side, a dead hold with the hit load, then a downward chopping
   sweep across the screen and off the far bottom corner. Its chop's camera turns 18.6 degrees with the sweep and 5.7 down

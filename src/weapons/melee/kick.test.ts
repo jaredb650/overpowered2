@@ -1436,9 +1436,10 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
     expect(Math.abs(toe.x)).toBeGreaterThan(0.7);
     legs.update(null, 0, FLYING_SIDE_KICK.duration);
 
-    // Flying knee: the knee rises into the lower middle of the view with the shin folded back under it.
+    // Flying knee: the knee rises into the lower middle of the view with the shin folded back under it (after the hit, the
+    // left leg gone).
     legs.kick('flyingKnee', FLYING_KNEE.duration);
-    legs.update(null, 0, FLYING_KNEE.duration * 0.4);
+    legs.update(null, 0, (FLYING_KNEE.impactAt + FLYING_KNEE.holdEnd) / 2);
     const shinR = legs.root.children[4]!;
     expect(shinR.visible).toBe(true);
     expect(legs.root.children[1]!.visible).toBe(false);
@@ -1918,6 +1919,39 @@ describe('kickingIn: the body-check leaves the men alone while a kick flies in (
     expect(k.kickingIn).toBe(false);
   });
 
+  it('the slowed flying knee (owner, 2026-12-06): homes in, waits beside him, and lands at 0.304 s with kickingIn on till then', () => {
+    for (const ahead of [1.6, 3.5]) {
+      const f = fresh();
+      air(0);
+      const man = r.enemies.add(0, -ahead, 1e6);
+      const k = (r.weapons as unknown as { kickingIn: boolean });
+      pressWith(['back']);
+      expect(f.moves[0]).toBe('flyingKnee');
+      let t = 0;
+      let closest = Infinity;
+      const dt = 1 / 60;
+      for (let i = 0; i < 40 && man.hits.length === 0; i++) {
+        expect(k.kickingIn, `${ahead} m at ${t.toFixed(3)} s`).toBe(true);
+        const pl = r.player;
+        pl.position.addScaledVector(pl.velocity, dt);
+        pl.eye.set(pl.position.x, pl.position.y + 1.6, pl.position.z);
+        r.run(dt);
+        t += dt;
+        closest = Math.min(closest, Math.hypot(pl.position.x - man.center.x, pl.position.z - man.center.z));
+      }
+      expect(man.hits.length, `${ahead} m`).toBeGreaterThan(0);
+      expect(man.hits[0]!.source).toBe('flyingKnee');
+      // The hit lands when the knee does (the frame it is due), not before.
+      expect(t, `${ahead} m`).toBeGreaterThanOrEqual(FLYING_KNEE.impactAt - 1e-9);
+      expect(t, `${ahead} m`).toBeLessThanOrEqual(FLYING_KNEE.impactAt + 2 / 60);
+      // Carried to him, never into him: no nearer than striking distance.
+      expect(closest, `${ahead} m`).toBeGreaterThan(0.45);
+      expect(closest, `${ahead} m`).toBeLessThan(0.8);
+      expect(k.kickingIn).toBe(false);
+      r.run(1);
+    }
+  });
+
   it('is off once a kick\'s live window closes on nothing', () => {
     fresh();
     pressWith([]);
@@ -2125,7 +2159,7 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     expect(up.hits[0]!.force).toBeCloseTo(KICK.force * 1.5, 5);
   });
 
-  it('every move\'s times: 0 < chamberEnd < impactAt < liveEnd <= duration, the hit 0.03 to 0.05 s after the chamber', () => {
+  it('every move\'s times: 0 < chamberEnd < impactAt < liveEnd <= duration, the hit 0.03 to 0.05 s after the chamber (the flying knee: its 112 ms switch)', () => {
     const moves: KickMove[] = ['kick', 'backKick', 'groundKnee', 'roundhouseL', 'roundhouseR', 'stomp', 'slideTackle',
       'legSweepL', 'legSweepR', 'diveKick', 'flyingSideKick', 'flyingKnee', 'tornadoL', 'tornadoR', 'boostKick', 'wallKickL',
       'wallKickR', 'dashKick', 'vaultKick', 'ledgeKick'];
@@ -2135,8 +2169,10 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
       expect(t.impactAt, m).toBeGreaterThan(t.chamberEnd);
       if (m !== 'stomp') expect(t.liveEnd, m).toBeGreaterThan(t.impactAt);
       expect(t.liveEnd, m).toBeLessThanOrEqual(t.duration);
-      expect(t.impactAt - t.chamberEnd, m).toBeGreaterThanOrEqual(0.03 - 1e-9);
-      expect(t.impactAt - t.chamberEnd, m).toBeLessThanOrEqual(0.05 + 1e-9);
+      // The owner's slowed flying knee (2026-12-06, then 25 % faster): the switch from the left knee to the right's strike takes 112 ms.
+      const [lo, hi] = m === 'flyingKnee' ? [0.112, 0.112] : [0.03, 0.05];
+      expect(t.impactAt - t.chamberEnd, m).toBeGreaterThanOrEqual(lo - 1e-9);
+      expect(t.impactAt - t.chamberEnd, m).toBeLessThanOrEqual(hi + 1e-9);
     }
   });
 });
@@ -2289,7 +2325,7 @@ describe('Cues timed from the hit, the camera lift, and the spring-off\'s timed 
       expect(log.some(x => x.kind === 'kick' && x.a === -0.09)).toBe(true);
       expect(log.some(x => x.a === 0.14 || x.a === 0.16)).toBe(false);
     });
-    // The follow outlives the move: the knee is 0.38 s long and its live window ends at 0.26.
+    // The follow outlives the move: the knee is 0.56 s long and its live window ends at 0.448.
     expect(FLYING_KNEE.liveEnd + 0.15).toBeGreaterThan(FLYING_KNEE.duration);
   });
 

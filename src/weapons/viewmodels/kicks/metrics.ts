@@ -107,6 +107,8 @@ export interface KickMetrics {
   readonly camYawLimit: number;
   readonly camRoll: number;
   readonly fovSum: number;
+  /** Laws 2, 3 and 6's marks for this move: its law spec's `slow` ones, else `LAW_LIMITS`'. */
+  readonly limits: { readonly holdMax: number; readonly extendMax: number; readonly path: number; readonly peakSpeed: number; readonly recoilWithin: number };
   /** Law 9. Least distance from the eye to a thigh, a shin, an ankle (m). */
   readonly thighClear: number;
   readonly shinClear: number;
@@ -209,6 +211,10 @@ export function measure(move: KickMove): KickMetrics {
   const law = def.law;
   const knee = law.kind === 'knee';
   const swing = law.kind === 'swing';
+  const limits = law.slow ?? {
+    holdMax: LAW_LIMITS.holdMax, extendMax: LAW_LIMITS.extendMax, path: swing ? LAW_LIMITS.pathSwing : LAW_LIMITS.pathThrust,
+    peakSpeed: LAW_LIMITS.peakSpeed, recoilWithin: LAW_LIMITS.recoilWithin,
+  };
   const hitRun = play(move, true);
   const missRun = play(move, false);
   const n = missRun.n;
@@ -297,7 +303,7 @@ export function measure(move: KickMove): KickMetrics {
 
   // Law 6 and 7 (the hit run).
   v(SH, iCh, _c);
-  const iRecoilBy = Math.min(n - 1, iImp + Math.round(LAW_LIMITS.recoilWithin * RATE));
+  const iRecoilBy = Math.min(n - 1, iImp + Math.round(limits.recoilWithin * RATE));
   let iRecoil = -1;
   for (let i = iImp; i <= iRecoilBy; i++) if (v(SH, i, _a).distanceTo(_c) <= LAW_LIMITS.recoilNear) { iRecoil = i; break; }
   const recoil = iRecoil >= 0;
@@ -371,7 +377,8 @@ export function measure(move: KickMove): KickMetrics {
   let camRoll = 0;
   let fovSum = 0;
   for (const q of def.cues) {
-    if (typeof q.at === 'number' && q.cam) {
+    // An eased turn of the view (`camTurn`) is a camera cue as much as a kick of it (`cam`).
+    if (typeof q.at === 'number' && (q.cam || q.camTurn)) {
       if (q.at < T.chamberEnd) cueBefore = true;
       if (q.at >= T.chamberEnd - 1e-9 && q.at <= T.chamberEnd + 0.02) cueAtChamber = true;
     }
@@ -399,7 +406,7 @@ export function measure(move: KickMove): KickMetrics {
     offLine, offPlane,
     gunClear,
     cueBefore, cueAtChamber, cueHit, camPitch, camPitchLimit: law.camPitch ?? LAW_LIMITS.camPitch, camYaw,
-    camYawLimit: law.camYaw ?? LAW_LIMITS.camYaw, camRoll, fovSum,
+    camYawLimit: law.camYaw ?? LAW_LIMITS.camYaw, camRoll, fovSum, limits,
     thighClear: Number.isFinite(thighClear) ? thighClear : NaN,
     shinClear: Number.isFinite(shinClear) ? shinClear : NaN,
     ankleClear: Number.isFinite(ankleClear) ? ankleClear : NaN,
@@ -445,11 +452,11 @@ export function lawFailures(m: KickMetrics): string[] {
     if (m.kind !== 'knee') need(m.fold <= L.fold, `1 fold ${f2(m.fold)} > ${L.fold}`);
     need(m.kneeRise >= L.kneeRise, `1 kneeRise ${f2(m.kneeRise)} < ${L.kneeRise}`);
     need(m.kneeSeen, '1 kneeSeen: the knee is not in the picture at chamberEnd');
-    need(m.hold >= L.holdMin - 1e-9 && m.hold <= L.holdMax + 1e-9, `2 hold ${f2(m.hold)} not ${L.holdMin}..${L.holdMax}`);
-    need(m.extendTime >= L.extendMin - 1e-9 && m.extendTime <= L.extendMax + 1e-9, `3 extendTime ${f2(m.extendTime)} not ${L.extendMin}..${L.extendMax}`);
-    const path = m.kind === 'swing' ? L.pathSwing : L.pathThrust;
-    need(m.extendPath >= path, `3 extendPath ${f2(m.extendPath)} < ${path}`);
-    need(m.peakSpeed >= L.peakSpeed, `3 peakSpeed ${f2(m.peakSpeed)} < ${L.peakSpeed}`);
+    const X = m.limits;
+    need(m.hold >= L.holdMin - 1e-9 && m.hold <= X.holdMax + 1e-9, `2 hold ${f2(m.hold)} not ${L.holdMin}..${X.holdMax}`);
+    need(m.extendTime >= L.extendMin - 1e-9 && m.extendTime <= X.extendMax + 1e-9, `3 extendTime ${f2(m.extendTime)} not ${L.extendMin}..${X.extendMax}`);
+    need(m.extendPath >= X.path, `3 extendPath ${f2(m.extendPath)} < ${X.path}`);
+    need(m.peakSpeed >= X.peakSpeed, `3 peakSpeed ${f2(m.peakSpeed)} < ${X.peakSpeed}`);
     need(m.speedUp > 1, `3 speedUp ${f2(m.speedUp)} <= 1`);
     need(m.lead >= L.lead, `4 lead ${f2(m.lead)} < ${L.lead}`);
     need(m.face <= L.face, `4 face ${f2(m.face)} deg > ${L.face}`);
@@ -461,7 +468,7 @@ export function lawFailures(m: KickMetrics): string[] {
       need(m.follow >= L.follow, `6 follow ${f2(m.follow)} < ${L.follow}`);
       need(m.offPlane <= L.offPlane, `7 offPlane ${f2(m.offPlane)} > ${L.offPlane}`);
     } else {
-      need(m.recoil, '6 recoil: not back within 0.15 m of the chamber by hit + 0.14 s');
+      need(m.recoil, `6 recoil: not back within 0.15 m of the chamber by hit + ${m.limits.recoilWithin} s`);
       need(m.offLine <= L.offLine, `7 offLine ${f2(m.offLine)} > ${L.offLine}`);
     }
     need(m.cueBefore, '8 no camera cue before chamberEnd');
@@ -483,7 +490,7 @@ export function lawFailures(m: KickMetrics): string[] {
 
 /** The numbers as one readable block, for a report. */
 export function formatMetrics(m: KickMetrics): string {
-  const rows = Object.entries(m).map(([k, x]) => `  ${k}: ${typeof x === 'number' ? f2(x) : String(x)}`);
+  const rows = Object.entries(m).map(([k, x]) => `  ${k}: ${typeof x === 'number' ? f2(x) : typeof x === 'object' ? JSON.stringify(x) : String(x)}`);
   const fails = lawFailures(m);
   return [`${m.move} (${m.kind}, leg ${m.leg})`, ...rows, `  breaks ${fails.length}:`, ...fails.map(l => `    ${l}`)].join('\n');
 }

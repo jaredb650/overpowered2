@@ -108,6 +108,23 @@ export interface LawSpec {
   readonly camYaw?: number;
   /** Law 1 is read on this leg when the chamber the player sees is not the striking leg's; default `leg`. */
   readonly chamberLeg?: 'L' | 'R';
+  /**
+   * A slow move's own marks for laws 2, 3 and 6, when the plan's (`LAW_LIMITS`) are for a snap. The owner's slowed flying knee
+   * (2026-12-06) floats its right knee below the picture while the left one shows, then drives it up through the picture over
+   * 112 ms, speeding up, so it can be seen: a longer hold, a longer and shorter, slower drive, and a later recoil.
+   */
+  readonly slow?: {
+    /** Law 2's longest hold (s), for `LAW_LIMITS.holdMax`. */
+    readonly holdMax: number;
+    /** Law 3's longest extension (s), for `LAW_LIMITS.extendMax`. */
+    readonly extendMax: number;
+    /** Law 3's shortest path (m), for `LAW_LIMITS.pathThrust`. */
+    readonly path: number;
+    /** Law 3's least peak speed (m/s), for `LAW_LIMITS.peakSpeed`. */
+    readonly peakSpeed: number;
+    /** Law 6's recoil window after the hit (s), for `LAW_LIMITS.recoilWithin`. */
+    readonly recoilWithin: number;
+  };
 }
 
 export interface KickDef {

@@ -607,6 +607,12 @@ export class Kick {
       // At the move's homing speed, or faster when the body already is (a kick never slows you, C7).
       const v = this.ctx.player.velocity;
       this.steerMagnet(this.magnetTarget, Math.max(this.magnetSpeedOf(this.mode), Math.hypot(v.x, v.z)));
+      // The slowed flying knee lands at 0.304 s (owner, 2026-12-06), long after the homing gets there: it glides in to
+      // striking distance by `impactAt` and waits beside him until the knee lands, instead of flying on into him.
+      if (this.mode === 'flyingKnee' && this.hitCount === 0) {
+        const stop = Math.max(0.5, LEG_REACH.flyingKnee * KICK_CONTACT.arrive);
+        this.holdShort(this.magnetTarget, stop, Math.max(dt, FLYING_KNEE.impactAt - this.timer));
+      }
     }
 
     // Flying side kick: the leg is out and the body flies flat, gravity mostly held off until it is drawn back.
@@ -1550,7 +1556,8 @@ export class Kick {
 
   /**
    * Holds the body `hold` metres short of `target`'s middle (flat): this frame's speed toward him is cut to what reaches
-   * that distance and no nearer; the speed across is kept. Ends a running lunge when it cuts.
+   * that distance in `dt` and no nearer; the speed across is kept. Ends a running lunge when it cuts. A `dt` longer than the
+   * frame glides in, reaching the distance that much later.
    */
   private holdShort(target: EnemyInstance, hold: number, dt: number): void {
     const p = this.ctx.player;

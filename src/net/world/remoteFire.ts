@@ -196,7 +196,7 @@ export class RemoteFire implements WorldModule {
     w.listen('melee:fx', e => this.send({
       t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
-      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'deflect' || e.kind === 'kick' ? { l: e.look } : {}),
+      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' || e.kind === 'deflect' ? { l: e.look } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -762,8 +762,8 @@ function validReload(event: ReloadEvent): boolean {
     && (event.l === undefined || (event.l === 1 && (event.weapon === 'gimlet' || event.weapon === 'bodkin')));
 }
 
-/** The kinds a swing or a kick may draw on other screens (core/gameplay.ts MeleeFx). */
-const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'deflect', 'hold', 'pull', 'kick', 'kickBurst'];
+/** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull'];
 /** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
 const KICK_BURST_SPEED_MAX = 40;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */

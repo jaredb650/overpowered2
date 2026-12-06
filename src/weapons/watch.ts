@@ -26,9 +26,9 @@ import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
+import { KICK_RULES } from './melee/kickData';
 import { deflectFx } from './melee/show';
 import { StabHold, pullFx } from './melee/stabSink';
-import { KICK_RULES } from './melee/kickData';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -880,6 +880,12 @@ export class Watcher {
         else this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
         break;
+      case 'kick':
+        this.kick(e);
+        break;
+      case 'kickBurst':
+        this.kickBurst(e);
+        break;
       case 'deflect':
         // Their guard cut a shot: the sparks, the halves and the ring of steel where it was cut, in front of them.
         WATCHED.deflects++;
@@ -897,12 +903,6 @@ export class Watcher {
         WATCHED.pulls++;
         pullFx(this.ctx, e.a, e.b, e.y > 0);
         this.stabHold?.release(e.b);
-        break;
-      case 'kick':
-        this.kick(e);
-        break;
-      case 'kickBurst':
-        this.kickBurst(e);
         break;
     }
   }

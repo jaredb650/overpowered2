@@ -32,6 +32,7 @@ import { pose, soldierOf, type Soldier } from '../outpost/soldier';
 import { CRACK_DROP, CRACK_TIP, CRACKED } from './armour';
 import { crawlOn } from './crawl';
 import { Injuries } from './injuries';
+import { bladeSoak } from '../../gore/bladeGash';
 import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, type ZoneId } from './rules';
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
@@ -337,10 +338,13 @@ export class WoundSystem {
     if (d.dir.lengthSq() > 1e-4) _n.copy(d.dir).negate().normalize();
     else if (object) _n.set(w.x, 0.15, w.z).normalize().transformDirection(object.matrixWorld);
     else _n.set(0, 0.2, 1).normalize();
+    const tight = bladeSoak(d.source);
     this.w.ctx.gore.bleedWound?.(e.char, bone, d.point, tier, {
       normal: _n,
       zone: `${zone}:${side}`,
       spurtPower: zone === 'carotid' ? 0.76 : zone === 'innerThigh' ? 0.62 : undefined,
+      soak: tight?.soak,
+      soakMost: tight?.soakMost,
     });
     if (before !== b.condition) this.announce(e, b.condition);
   }

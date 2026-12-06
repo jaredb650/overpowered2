@@ -201,7 +201,7 @@ export interface MeleeFx {
    * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
    * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'deflect' | 'hold' | 'pull' | 'kick' | 'kickBurst';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -1373,6 +1373,12 @@ declare module './contracts' {
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
+    /**
+     * A katana kill's cut went through these plates (bit i: `Enemy.plates[i]`) and broke them (gore/armourCut.ts), where the
+     * kill was decided; `bones` the bone of each, lowest bit first. Emitted ahead of the cut's own `enemy:severed`; co-op sends
+     * it so every screen bursts the same plates.
+     */
+    'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };

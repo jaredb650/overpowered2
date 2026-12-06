@@ -500,7 +500,7 @@ export interface CharacterInstance {
    * shot, a patch torn off at a point. False, doing nothing, on what cannot be opened. Each screen opens its own bodies.
    */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
   openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
@@ -547,7 +547,7 @@ export interface SeveredLimb {
   wound(hit: WoundHit): void;
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;
@@ -797,7 +797,8 @@ export interface GoreSystem extends GameSystem {
     bone: number,
     point: THREE.Vector3,
     tier: 1 | 2 | 3,
-    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number },
+    /** `soak` and `soakMost`: as gore/surfaceBlood.ts `BleedWoundOptions` (a katana's wound: `bladeGash.ts` `bladeSoak`). */
+    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void;
   /** Damps arterial spurt on the clutched bone and stains the clutching hand/forearm. */
   clutchWound?(char: CharacterInstance, heldBone: number | null, handBone?: number, forearmBone?: number): void;
