@@ -26,7 +26,7 @@ import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
-import { STAB_SINK, StabHold, nextShare, pullFx, stabPullAt, stabSinkDepth } from './stabSink';
+import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
@@ -184,6 +184,16 @@ export class Melee {
   /** A stab's kill held on the blade until the pull-out (STAB_SINK.held), and which stab it is (a guest's late word). */
   private readonly hold: StabHold;
   private stabs = 0;
+  /**
+   * The flurry's blade in a man (FLURRY_SINK): it went into him (`stuck`), the stab whose short sink is drawn now (`jab`, -1
+   * none) and how deep, the man or the body it holds, the wound (`point`, and `offset` from his feet while he lives) and how far
+   * from the eye, whether it killed him, and whether the last stab has pulled it out. `heard`: the last stab's pull-out was heard.
+   * `seen`: the crosshair's line met him, so the blade may be drawn sunk in him.
+   */
+  private readonly fl = {
+    stuck: false, jab: -1, depth: 0, killed: false, vaporize: false, out: false, heard: false, seen: false, dist: 0,
+    enemy: null as EnemyInstance | null, point: new THREE.Vector3(), offset: new THREE.Vector3(),
+  };
 
   private readonly struck: EnemyInstance[] = [];
   private readonly list: EnemyInstance[] = [];
@@ -385,6 +395,7 @@ export class Melee {
           this.special = null;
           // The hands are back however the drag went: a stab still in a body comes out now.
           if (this.sunk.stab && !this.sunk.out) this.pullOut();
+          if (this.fl.stuck && !this.fl.out) this.flurryPull();
           this.hold.drop();
           this.unsink();
           if (this.katana && this.aimBuffer > 0) this.startStab();
@@ -488,9 +499,10 @@ export class Melee {
     if (vaporize || !this.ctx.gore.carry) return;
     const c = this.ctx;
     const stab = ++this.stabs;
+    const flurry = this.special === 'flurry';
     if (isGuest(c)) {
       c.coop!.world.whenKilled(e, body => {
-        if (stab !== this.stabs || this.sunk.out || this.sunk.enemy !== e || this.sunk.vaporize) return;
+        if (stab !== this.stabs || !this.bladeIn(e, flurry)) return;
         this.holdStart(body);
       });
       return;
@@ -498,18 +510,35 @@ export class Melee {
     if (killed && !e.alive) this.holdStart(e);
   }
 
+  /** The blade is still in `e`: the stab's, or the flurry's (which holds him through all six stabs). */
+  private bladeIn(e: EnemyInstance, flurry: boolean): boolean {
+    if (flurry) {
+      const f = this.fl;
+      return this.special === 'flurry' && f.enemy === e && !f.out && !f.vaporize;
+    }
+    const s = this.sunk;
+    return !s.out && s.enemy === e && !s.vaporize;
+  }
+
   private holdStart(e: EnemyInstance): void {
-    this.hold.start(e.char);
-    this.sunk.killed = true;
-    // The teammates hold the same body on this blade: where the wound is and the line it went in along.
-    this.show.held(this.sunk.point, this.ctx.player.forward);
+    const flurry = this.special === 'flurry';
+    // The flurry holds him for the rest of the move, to its last stab's pull-out; the stab STAB_SINK.held.cap.
+    const cap = flurry ? clamp(this.length - this.timer + 0.15, 0.2, FLURRY_SINK.cap) : STAB_SINK.held.cap;
+    this.hold.start(e.char, cap);
+    if (flurry) this.fl.killed = true;
+    else this.sunk.killed = true;
+    // The teammates hold the same body on this blade: where the wound is, the line it went in along, and for how long. The
+    // flurry's may strike him off the crosshair, its wound then at the edge of the swing and not on him: its teammates look
+    // for the body along the line from the eye through his chest instead, which always meets it.
+    if (flurry) this.show.held(e.center, this.vC.subVectors(e.center, this.ctx.player.eye).normalize(), cap);
+    else this.show.held(this.sunk.point, this.ctx.player.forward, cap);
   }
 
   /** The held body keeps its place on the blade, and is let go when the player can no longer hold it. */
   private tickHold(dt: number): void {
     if (!this.hold.on) return;
     const c = this.ctx;
-    if (c.player.alive === false || this.state !== 'swing' || this.special !== 'stab') {
+    if (c.player.alive === false || this.state !== 'swing' || (this.special !== 'stab' && this.special !== 'flurry')) {
       this.hold.drop();
       return;
     }
@@ -518,9 +547,15 @@ export class Melee {
 
   private driveSink(): void {
     const s = this.sunk;
-    if (s.depth <= 0) return;
+    const f = this.fl;
+    const flurry = this.special === 'flurry';
+    // The flurry's last stab pulls the blade out of the man it holds at its SINK.pull share.
+    if (flurry && f.stuck && !f.out && this.jab === KATANA.flurryStabs - 1 && this.timer >= this.length * SINK.pull.flurry) this.flurryPull();
+    if (s.depth <= 0 && !(flurry && f.jab >= 0)) return;
     if (s.stab && !s.out && this.p >= stabPullAt(s.at)) this.pullOut();
-    const m = s.stab ? stabSinkDepth(s.depth, s.at, this.p) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    let m = s.depth <= 0 ? 0 : s.stab ? stabSinkDepth(s.depth, s.at, this.p) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    // Stabs 1 to 5 of the flurry: each its own short sink, in and out with the hands.
+    if (flurry && f.jab >= 0) m = Math.max(m, flurrySinkDepth(f.depth, f.jab, this.p));
     if (Math.abs(m - this.sinkShown) < 1e-4) return;
     this.sinkShown = m;
     this.ctx.viewmodel.setSink?.(m);
@@ -548,10 +583,34 @@ export class Melee {
     c.viewmodel.spatter?.(at, s.killed ? S.blade.kill : S.blade.hit, true);
   }
 
+  /**
+   * The flurry's last stab comes out of the man it held (FLURRY_SINK): a body it killed comes off the blade with the pull, as
+   * the stab's does (StabHold.release), blood out of the wound back along the blade on every screen, the blade bloodier. Its
+   * sound was the last stab's (`katana_stab_in_out`: the chop, then the pull-out after it).
+   */
+  private flurryPull(): void {
+    const f = this.fl;
+    f.out = true;
+    const c = this.ctx;
+    const back = this.vB.copy(c.player.forward).negate();
+    this.hold.release(back);
+    if (f.vaporize) return;
+    const e = f.enemy;
+    const at = e && e.alive ? this.vA.copy(e.position).add(f.offset) : this.vA.copy(f.point);
+    pullFx(c, at, back, f.killed);
+    this.show.pull(at, back, f.killed);
+    c.viewmodel.spatter?.(at, f.killed ? STAB_SINK.blade.kill : STAB_SINK.blade.hit, true);
+  }
+
   private unsink(): void {
     const s = this.sunk;
     s.stab = false;
     s.enemy = null;
+    const f = this.fl;
+    f.stuck = f.killed = f.vaporize = f.out = f.heard = f.seen = false;
+    f.jab = -1;
+    f.depth = 0;
+    f.enemy = null;
     this.sunk.depth = 0;
     if (this.sinkShown === 0) return;
     this.sinkShown = 0;
@@ -717,6 +776,7 @@ export class Melee {
         break;
       case 'stab':
       case 'flurry':
+        // The stab's full ring and speed lines; each of the flurry's six, the last too, a small ring.
         this.stabFx(this.special === 'stab' ? 1 : 0.6);
         break;
       case 'cleave':
@@ -786,8 +846,43 @@ export class Melee {
     const c = this.ctx;
     c.audio.play('katana_stab', { pitch: 1 + j * 0.06, pitchJitter: 0.04, volume: 0.8 });
     c.camera.kick(-0.004, rand(-0.006, 0.006), rand(-0.006, 0.006));
-    this.stabFx(j === n - 1 ? 1 : 0.6);
+    this.stabFx(0.6);
+    // A body an earlier stab killed is on the blade still: this stab goes into it (it cannot be struck, it is dead).
+    const f = this.fl;
+    const holding = this.hold.on && f.enemy !== null && !f.enemy.alive;
     this.swingScan();
+    if (holding) this.heldStab(j);
+    // The last stab met nothing, but the blade was in him: its pull-out is heard all the same.
+    if (j === n - 1 && f.stuck && !f.heard && !f.vaporize) {
+      f.heard = true;
+      c.audio.play('katana_stab_out', { pitchJitter: 0.04 });
+      this.show.sound('katana_stab_out');
+    }
+  }
+
+  /**
+   * One of the flurry's stabs into the body it holds: the chop (on the last, with the pull-out after it), a little blood at
+   * the wound, the blade's short sink. Heard by the teammates as the stabs into the living are.
+   */
+  private heldStab(j: number): void {
+    const c = this.ctx;
+    const f = this.fl;
+    const last = j === KATANA.flurryStabs - 1;
+    const at = this.vA.copy(c.player.eye).addScaledVector(c.player.forward, f.dist);
+    const id = f.vaporize ? null : last ? 'katana_stab_in_out_kill' : 'katana_flurry_hit_kill';
+    if (id) {
+      c.audio.play(id, { position: at, pitchJitter: 0.04 });
+      this.show.sound(id);
+      if (last) f.heard = true;
+    }
+    c.fx.bloodHit(at, this.vB.copy(c.player.forward).negate(), 0.4);
+    if (!f.seen) return;
+    if (last) this.sink(SINK.kill, SINK.pull.flurry);
+    else {
+      f.jab = j;
+      f.depth = FLURRY_SINK.kill;
+      this.driveSink();
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1313,6 +1408,12 @@ export class Melee {
     const point = hit ? hit.point : near;
     const o = this.combat.strikeOptions(type, source);
     o.force = force ?? swing.force ?? row.force;
+    // The flurry holds him on the blade (FLURRY_SINK): stabs 1 to 5 push nothing, and the last lets a man it does not kill go
+    // toward the player, the way the blade comes out. A kill is held and thrown off by the pull-out (flurryPull).
+    const flurry = this.special === 'flurry' && this.katana;
+    const lastJab = flurry && this.jab === KATANA.flurryStabs - 1;
+    const release = lastJab && e.health > amount;
+    if (flurry) o.force = release ? FLURRY_SINK.release : FLURRY_SINK.force;
     o.headshotMult = row.headshotMult;
     const sever = swing.sever ?? row.severMult;
     // A blow takes nothing off, Butcher or not: a club breaks what it lands on. A blade under Butcher takes everything.
@@ -1327,8 +1428,10 @@ export class Melee {
       o.slicePlaneNormal = this.neckNormal;
       point.copy(this.neck);
     }
-    // The push goes along the blade, so a sideways cut throws the body sideways.
+    // The push goes along the blade, so a sideways cut throws the body sideways. The flurry's last on a man it lets go: back
+    // toward the player, level.
     const push = this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
+    if (release) push.set(-dir.x, 0, -dir.z).normalize();
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
     this.hitCount++;
     if (this.katana) this.contactShake(toldKill(res));
@@ -1343,10 +1446,10 @@ export class Melee {
     if (res.killed) {
       this.killCount++;
       if (o.slicePlaneNormal) this.slicesLeft--;
-      // The flurry throws only on its last stab.
-      if (swing.fling && (this.special !== 'flurry' || this.jab === KATANA.flurryStabs - 1)) this.fling(e, push, swing.fling);
+      // The flurry has no fling: its kill is held on the blade and comes off with the last stab's pull-out (flurryPull).
+      if (swing.fling) this.fling(e, push, swing.fling);
     } else if (res.killSoon) this.killCount++;
-    if (!res.killed && swing.fling && isGuest(c) && (this.special !== 'flurry' || this.jab === KATANA.flurryStabs - 1)) {
+    if (!res.killed && swing.fling && isGuest(c)) {
       // A co-op guest's enemy dies on the host's word: the body is thrown when that comes, if it comes soon.
       const way = push.clone();
       const strength = swing.fling;
@@ -1367,16 +1470,19 @@ export class Melee {
       // The katana: a steel bite on a hit, a cut through on a kill, a dry sear for the energy blade. Its teammates hear the
       // first of a swing from it (the hit sounds are this screen's own). A kill that cuts the body in two is heard from gore
       // as it parts (gore/index.ts `slice`), on every screen.
-      // A stab (the stab, each of the flurry's six) is the owner's chop and the pull-out after it (catalog `katana_stab_in_out`):
-      // the blade no longer stays in the body, so its coming out is heard here. Each of the flurry's stabs is told to the
-      // teammates, not only the swing's first.
+      // A stab is the owner's chop and the pull-out after it (catalog `katana_stab_in_out`): the blade no longer stays in the
+      // body, so its coming out is heard here. The flurry's stabs 1 to 5 are the chop alone (`katana_flurry_hit`), and its last
+      // the chop and the one pull-out (owner, 2026-12-06): six pairs 0.09 s apart ran together into one smear. Each of the
+      // flurry's stabs is told to the teammates, not only the swing's first.
       const stab = swing.thrust === true;
+      const chopOnly = flurry && !lastJab;
       const sliced = killed && o.slicePlaneNormal && !o.vaporize;
-      const id = sliced ? (stab ? 'katana_stab_out' : null) : this.contactSound(o.vaporize === true, killed, stab);
+      const id = sliced ? (stab && !chopOnly ? 'katana_stab_out' : null) : this.contactSound(o.vaporize === true, killed, stab, chopOnly);
       if (id) {
         c.audio.play(id, { position: point, pitchJitter: 0.04 });
-        if (first || (this.special === 'flurry' && this.toldJab !== this.jab)) this.show.sound(id);
+        if (first || (flurry && this.toldJab !== this.jab)) this.show.sound(id);
         this.toldJab = this.jab;
+        if (lastJab && stab) this.fl.heard = true;
       }
       this.sinkInto(e, near, point, killed, o.vaporize === true);
     } else {
@@ -1419,26 +1525,53 @@ export class Melee {
   }
 
   /** The katana's sound on a body: a dry sear for the energy blade, the cut through on a kill, the steel's bite on a hit. */
-  private contactSound(vaporize: boolean, killed: boolean, stab = false): string {
+  private contactSound(vaporize: boolean, killed: boolean, stab = false, chopOnly = false): string {
     if (!this.katana) return this.def.flesh;
     if (vaporize) return 'katana_energy_sear';
+    if (stab && chopOnly) return killed ? 'katana_flurry_hit_kill' : 'katana_flurry_hit';
     if (stab) return killed ? 'katana_stab_in_out_kill' : 'katana_stab_in_out';
     return killed ? 'katana_slice_kill' : this.def.flesh;
   }
 
   /**
-   * A stab, or the flurry's last, gone into a body: the end of the blade is hidden in it (SINK). Only when the blade's line
+   * A stab, or one of the flurry's, gone into a body: the end of the blade is hidden in it (SINK). Only when the blade's line
    * on screen, the crosshair, meets that body: a stab locked on to a man off to the side would look cut off in mid-air.
    */
   private sinkInto(e: EnemyInstance, near: THREE.Vector3, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
-    const last = this.special === 'flurry' && this.jab === KATANA.flurryStabs - 1;
-    if (this.special !== 'stab' && !last) return;
+    if (this.special !== 'stab' && this.special !== 'flurry') return;
     const c = this.ctx;
     const eye = c.player.eye;
-    if (!c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5)) return;
-    // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's last keeps the short sink.
-    if (this.special === 'stab') this.sinkStab(e, point, killed, vaporize);
-    else this.sink(killed ? SINK.kill : SINK.hit, SINK.pull.flurry);
+    const seen = !!c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+    // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's stabs each a short way (flurryIn). The
+    // flurry holds him and pulls out of him whether or not the crosshair meets him: only its sink needs that.
+    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, seen);
+    else if (seen) this.sinkStab(e, point, killed, vaporize);
+  }
+
+  /**
+   * One of the flurry's stabs went into `e` (FLURRY_SINK): he is the man on the blade now, a body it kills is held on it
+   * (holdOn) to the last stab's pull-out, and when the crosshair's line meets him (`seen`) stabs 1 to 5 sink the blade a short
+   * way and the last keeps SINK's.
+   */
+  private flurryIn(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean, seen: boolean): void {
+    const f = this.fl;
+    if (f.enemy !== e) f.killed = false;
+    f.stuck = true;
+    f.enemy = e;
+    f.vaporize = vaporize;
+    f.point.copy(point);
+    f.offset.subVectors(point, e.position);
+    f.dist = Math.max(0.4, point.distanceTo(this.ctx.player.eye));
+    if (!this.hold.on) this.holdOn(e, killed, vaporize);
+    const dead = killed || f.killed;
+    f.seen = seen;
+    if (!seen) f.jab = -1;
+    else if (this.jab === KATANA.flurryStabs - 1) this.sink(dead ? SINK.kill : SINK.hit, SINK.pull.flurry);
+    else {
+      f.jab = this.jab;
+      f.depth = dead ? FLURRY_SINK.kill : FLURRY_SINK.hit;
+      this.driveSink();
+    }
   }
 
   /**

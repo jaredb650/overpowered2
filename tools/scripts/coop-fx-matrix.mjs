@@ -669,6 +669,22 @@ const CASES = [
       ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
       ok(n(w.log.sounds, 'katana_stab_in_out_kill') === 1, 'and hears the chop and tear once', w.log.sounds);
     } },
+  // The flurry held on the blade (melee/stabSink.ts FLURRY_SINK): slash, stab, stab at a husk on 320 health, so the slash and
+  // the stab leave him standing and a flurry stab kills him. The flurry's stabs 1 to 5 are the chop alone, its last the chop
+  // and the one pull-out; the body is held on every screen (`hold`, with the flurry's seconds) to the last stab's `pull`. No
+  // katana move sets off the kicks' impact burst.
+  { id: 'sword-flurry-hold', weapon: 'sword', dummies: 1, dummyAt: 2.0, hp: 320, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1600, shotAt: 1150,
+    expect(s, w, ok) {
+      const chops = log => n(log.sounds, 'katana_flurry_hit') + n(log.sounds, 'katana_flurry_hit_kill');
+      ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the flurry killed him', s.enemies);
+      ok(chops(s.log) >= 1 && chops(s.log) <= 5 && n(s.log.sounds, 'katana_stab_in_out_kill') === 1, `the shooter: ${chops(s.log)} chops, then the last stab's chop and pull-out once`, s.log.sounds);
+      ok(chops(w.log) === chops(s.log) && n(w.log.sounds, 'katana_stab_in_out_kill') === 1, `the watcher hears the same (${chops(w.log)} chops)`, w.log.sounds);
+      ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
+      ok(w.watched.stabHeld >= 3, `the watcher held the body on the blade (${w.watched.stabHeld} frames)`, w.watched);
+      ok(w.watched.pulls >= 1, `the flurry's pull-out arrived (${w.watched.pulls})`, w.watched);
+      ok(w.watched.kickBursts === 0, 'no kick burst', w.watched);
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+    } },
   // The stab's hole (gore/stabHole.ts): a stab into a body that lives bores a slot through his trunk on every screen, from the
   // hit each screen already gets (its source, bone, point and line).
   { id: 'sword-stab-hole', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.4, tough: true, fire: { tap: 80 }, settle: 1400, shotAt: 1300,
@@ -1059,12 +1075,13 @@ export default async function (host, { sleep, outDir }) {
               const e = ctx.enemies.spawn('husk', new V(...pts[i]));
               if (e && kit) ctx.enemies.fitPlates(e, kit);
               if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough === true) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
-              // `frail`: one blow kills it (a stab kill's case).
+              // `frail`: one blow kills it (a stab kill's case). A number: that much health, no limb comes off.
               if (e && tough === 'frail') e.health = 1;
+              if (e && typeof tough === 'number') { e.health = e.maxHealth = tough; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); }
             }
           }, [c.dummies, c.tough === true && !c.dummyAt ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6))
             : c.deadAt ? Array.from({ length: c.dummies }, (_, i) => P(c.deadAt + i * 0.6, 0)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)),
-            c.tough === true ? true : c.frail ? 'frail' : false, c.plates ?? null]);
+            c.hp ?? (c.tough === true ? true : c.frail ? 'frail' : false), c.plates ?? null]);
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
           // A guest's copy wears its plates once the host's state says so (net/world/replicas.ts).
           if (c.plates) for (const page of party.guests) await until(page, () => window.__op2.ctx.enemies.alive.some(e => e.plates.some(p => p.hp > 0)));
@@ -1158,7 +1175,13 @@ export default async function (host, { sleep, outDir }) {
           await sleep(c.shotAt ?? 220);
           await pair();
         } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
-        else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
+        else if (fire.seq) {
+          // Presses one after another, each `ms` after the last (a katana combo).
+          for (const [press, ms] of fire.seq) {
+            await shooter.evaluate(hold, [press, true]); await sleep(60);
+            await shooter.evaluate(hold, [press, false]); await sleep(ms);
+          }
+        } else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else if (fire.neck) out.neck = await shooter.evaluate(at => {
           // A katana kill cut level through the nearest body's neck, by the shooter's own strike (a claim on a guest), so the
           // cut's route (gore/cutRoute.ts) is known: the head off by a sever, and no slice.
@@ -1215,6 +1238,9 @@ export default async function (host, { sleep, outDir }) {
           await sleep(250);
           await Promise.all([beside, far].map(page => until(page, kind => [...window.__op2.ctx.coop.remotes.values()].some(r => kind === 'beam' ? r.watcher.beaming : !!r.watcher.giantAt), c.during, 1500)));
           mids = await Promise.all(party.pages.map(p => p.evaluate(read)));
+          await pair();
+        } else if (fire.seq) {
+          await shotAt();
           await pair();
         } else if (fire.kata) {
           await shotAt();

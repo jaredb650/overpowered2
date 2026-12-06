@@ -28,7 +28,7 @@ import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
 import { KICK_RULES } from './melee/kickData';
 import { deflectFx } from './melee/show';
-import { StabHold, pullFx } from './melee/stabSink';
+import { FLURRY_SINK, StabHold, pullFx } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -896,7 +896,8 @@ export class Watcher {
       case 'hold':
         // Their stab killed a man: the body on this screen stays on their blade until the pull-out (melee/stabSink.ts).
         WATCHED.stabHolds++;
-        (this.stabHold ??= new StabHold(this.ctx)).watch(e.a, e.b);
+        // `x`: seconds it may last (the flurry holds a body longer than the stab), 0 from an older build: the stab's.
+        (this.stabHold ??= new StabHold(this.ctx)).watch(e.a, e.b, e.x > 0 ? Math.min(e.x, FLURRY_SINK.cap) : undefined);
         break;
       case 'pull':
         // Their blade came out of a body: the blood out of the wound back along it, the tear, and the body off the blade.

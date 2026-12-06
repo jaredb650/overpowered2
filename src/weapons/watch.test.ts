@@ -11,6 +11,7 @@ import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_FX, REMOTE_MODS, WATCHED, Watcher, plainNote, type Shooter } from './watch';
 import { KICK_RULES } from './melee/kickData';
+import { FLURRY_SINK } from './melee/stabSink';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const BEAM = TUNING.lance.beam;
@@ -650,6 +651,47 @@ describe('a friend\'s shots, drawn here', () => {
       watcher.update(1 / 60);
       expect(carried.length).toBe(n);
     } finally {
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('their flurry\'s kill: held for the seconds they say (`x`), past the stab\'s 0.5 s, to their last stab\'s pull-out', () => {
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const chest = v(0, 1.3, -1.8);
+    const carried: number[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => ({ distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'carry'
+          ? (_target: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void, share = 0) => {
+            pull(chest, new THREE.Vector3());
+            carried.push(share);
+            return chest;
+          }
+          : Reflect.get(t, k)),
+    }) as typeof gore;
+    // The hold runs on the world clock's step (watch.ts), which a watcher's update alone does not move.
+    const time = r.ctx.time as { dt: number };
+    const dt = time.dt;
+    time.dt = 1 / 60;
+    try {
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0.68, y: 0, look: '' });
+      for (let i = 0; i < 36; i++) watcher.update(1 / 60);
+      // 0.6 s in: still held (the stab's own hold would have let go at 0.5).
+      const held = carried.length;
+      expect(held).toBe(36);
+      watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+      expect(carried.at(-1)).toBe(1);
+      // A teammate's word can never hold a body longer than the flurry's most.
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 60, y: 0, look: '' });
+      const from = carried.length;
+      for (let i = 0; i < 120; i++) watcher.update(1 / 60);
+      expect(carried.length - from).toBeLessThanOrEqual(Math.ceil(FLURRY_SINK.cap * 60));
+    } finally {
+      time.dt = dt;
       r.ctx.gore = gore;
       watcher.dispose();
     }

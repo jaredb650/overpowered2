@@ -56,11 +56,12 @@ export class MeleeShow {
   }
 
   /**
-   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`.
-   * The others hold the dead body on that line on their screen until the `pull`.
+   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`,
+   * `cap` seconds at most (the stab's 0.5, the flurry's to its last stab). The others hold the dead body on that line on their
+   * screen until the `pull`.
    */
-  held(at: THREE.Vector3, line: THREE.Vector3): void {
-    this.tell('hold', at, line, null, 0, 0, '');
+  held(at: THREE.Vector3, line: THREE.Vector3, cap: number): void {
+    this.tell('hold', at, line, null, cap, 0, '');
   }
 
   /**

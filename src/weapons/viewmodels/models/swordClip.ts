@@ -409,6 +409,17 @@ const FLURRY = {
   driveTo: 490 / FLURRY_MS,
   drive: 0.15,
 } as const;
+/**
+ * The flurry's stabs as the hands draw them, for the blade hidden in a body (melee/stabSink.ts `flurrySinkDepth`): the share
+ * of the move each stab is all the way out (`out`), and how long the thrust before it (`thrust`) and the stick at it (`stick`)
+ * take, then how far back along its line the hands cross to the next (`back`, metres).
+ */
+export const FLURRY_STABS = {
+  out: FLURRY_LINES.map(l => l.out) as readonly number[],
+  back: FLURRY_LINES.map(l => l.back) as readonly number[],
+  thrust: FLURRY.thrust,
+  stick: FLURRY.stick,
+} as const;
 
 /** A cut's named positions: wound up, where the blow lands, where it ends. */
 export interface CutPoses {

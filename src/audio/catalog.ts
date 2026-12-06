@@ -1223,6 +1223,8 @@ function katana(
 }
 /** Seconds from the start of a katana stab's chop (`katana_stab_hit`) to its pull-out (`katana_stab_rip`): past the chop's main hit. */
 export const STAB_RIP_GAP = 0.18;
+/** Seconds of the owner's chop each of the flurry's stabs 1 to 5 plays (`katana_flurry_hit`): up to where the next one lands. */
+export const FLURRY_CHOP = 0.11;
 const takesOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name}_${i + 1}`);
 
 /** A swing heard in the swinger's head: never thinned by a crowd of hits. */
@@ -1397,6 +1399,17 @@ const stacks: SoundDef[] = [
   ]),
   stack('katana_stab_out', [
     { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  // The flurry's stabs 1 to 5 (owner, 2026-12-06): the owner's chop alone, no pull-out, so six stabs 0.09 s apart are heard as
+  // six (their six chop-and-rip pairs ran into one flat 0.9 s smear). Each is cut `FLURRY_CHOP` s in (the engine's 20 ms fade),
+  // as the next lands 0.115 to 0.135 s later in the game: the five takes ring 0.27 to 0.62 s, and whole, each stab after the
+  // first rose only 3 to 10 dB over the one before. The start is untouched. The last stab is `katana_stab_in_out`, whole: its
+  // chop, then the one pull-out. On a kill (or into the body held on the blade) the chop is 1.2 louder, as the stab's.
+  stack('katana_flurry_hit', [
+    { id: 'katana_stab_hit', volume: 1, duration: FLURRY_CHOP },
+  ]),
+  stack('katana_flurry_hit_kill', [
+    { id: 'katana_stab_hit', volume: 1.2, duration: FLURRY_CHOP },
   ]),
   // The owner's stab alone, as they asked (2026-12-06): the whoosh layer the other swings keep is not under it.
   stack('katana_stab', [
