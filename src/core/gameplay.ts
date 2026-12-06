@@ -292,6 +292,11 @@ export interface WeaponSystem extends GameSystem {
    * own throw (its wall splats and bowling) stays the only one. Unset on a stand-in weapon system.
    */
   kickWatches?(char: CharacterInstance | null, handle: unknown): boolean;
+  /**
+   * A kick is flying in and its boot has not landed yet (weapons/melee/Kick.ts `kickingIn`): the player's body-check leaves the
+   * men alone meanwhile, so the boot, not the body, throws the man it meets. Unset on a stand-in weapon system.
+   */
+  readonly kickingIn?: boolean;
   /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
   meleeHold?: MeleeHold | null;
   /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */

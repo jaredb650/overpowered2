@@ -414,8 +414,9 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
     expect(knee.velocity.y).toBeLessThan(3);
     // The blow on his chest is mostly flat too.
     expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
-    // Further than the side kick (the old strongest flat throw), by half again or more.
-    expect(thrown(knee)).toBeGreaterThan(1.5 * thrown(side));
+    // Further than the side kick (the old strongest flat throw), by 1.4 times or more (half again until the side kick was raised
+    // to wreck a live man, owner 2026-12-06).
+    expect(thrown(knee)).toBeGreaterThan(1.4 * thrown(side));
     // The ground knee is unchanged: it still pops him up (the combo set-up).
     expect(ground.velocity.y).toBeGreaterThan(2 * flat(ground.velocity));
   });
@@ -471,7 +472,7 @@ describe('the dash and vault kicks throw him clear (owner, 2026-12-05: the playe
     expect(-k.velocity.z).toBeGreaterThan(5 * k.velocity.y);
   });
 
-  it('the vault kick throws a trooper about 22.5 m/s flat, above the side kick\'s 15.4, under its own cap 24', () => {
+  it('the vault kick throws a trooper about 22.5 m/s flat, above the side kick\'s 17, under its own cap 24', () => {
     const w = world();
     w.manager.applyDamage(w.spawn(), hit('kickVault', new THREE.Vector3(0, 0, -1), VAULT_KICK.force));
     w.manager.applyDamage(w.spawn('trooper', -2.5), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));

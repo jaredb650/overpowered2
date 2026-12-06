@@ -55,7 +55,7 @@ import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
 import { isKickKill } from '../weapons/melee/kickKill';
-import { BOOST_KICK, DASH_KICK, FLYING_KNEE, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import { BOOST_KICK, DASH_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
@@ -94,7 +94,7 @@ const kickScale = (source: string): number => KICK_SCALE[source] ?? 1;
  * kick off the wall.
  */
 const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: number }>> = {
-  sideKick: { away: 8.8, up: 1.5, topple: 3.4 },
+  sideKick: FLYING_SIDE_KICK.throw,
   flyingKnee: FLYING_KNEE.throw,
   // C24: the tackle no longer slows the slide on a hit, so he is thrown on ahead harder (was 9.4 away, 3.0 up).
   slideTackle: { away: 12.0, up: 3.6, topple: 1.6 },
@@ -122,7 +122,7 @@ function standingThrow(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): { awa
 const SWEEP_THROW = { away: KICK_RULES.juggle.sweepSide, up: KICK_RULES.juggle.sweepPop, topple: -3.2 };
 /** Kicks with a cap of their own (plan 3.9, 3.13 C24). */
 const KICK_THROW_CAP: Readonly<Record<string, number>> = {
-  kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap,
+  kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap, sideKick: FLYING_SIDE_KICK.throwCap,
   kickDash: DASH_KICK.throwCap, kickVault: VAULT_KICK.throwCap,
 };
 /**

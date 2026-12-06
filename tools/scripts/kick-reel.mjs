@@ -7,7 +7,8 @@
 //   REEL=1 node <main checkout>/tools/clip.mjs --port <yours> --url "/?map=range" --script tools/scripts/kick-reel.mjs \
 //     --seconds 1 --w 1440 --h 900 --dpr 2 --timeout 900 --out tools/out/review/kicks-final/reel-1.mp4
 //
-// REEL = 1 (ground), 2 (air), 3 (wall and parkour), 4 (bodies, kills and the burst). REEL_ONLY=<name,...> plays some scenes of
+// REEL = 1 (ground), 2 (air), 3 (wall and parkour), 4 (bodies, kills and the burst), live (the flying side kick on a live
+// trooper, 2026-12-06). REEL_ONLY=<name,...> plays some scenes of
 // the chapter. --seconds 1 makes the clip exactly as long as the chapter (clip.mjs records until `during` returns).
 // `during` returns, per scene, when it started (seconds into the chapter), its hits, kills and burst count.
 import { SCENES, makePg, prelude, KEYS_HELD } from './kick-parkour.mjs';
@@ -206,6 +207,10 @@ const CHAPTERS = {
     ['killSparta', 'Kick kill: the kill sound, the red marker, his grunt'],
     ['killKnee', 'Flying knee kill: the burst, the kill sound, his grunt'],
     ['killDive', 'Dive kick kill'],
+  ] },
+  live: { name: 'Flying side kick on a live trooper', scenes: [
+    ['side', 'Flying side kick: a live trooper (400 health), open floor'],
+    ['bowl', 'Flying side kick from a run-in: a live trooper into a file of three', 400],
   ] },
 };
 

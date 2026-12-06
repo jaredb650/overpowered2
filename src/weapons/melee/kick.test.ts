@@ -1291,7 +1291,8 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
 
     // Knee: launch speed and the chest impulse both mostly flat, backward along the kick, and far further than the side kick.
     expect(-knee.velocity.z).toBeGreaterThan(5 * knee.velocity.y);
-    expect(flat(knee.velocity)).toBeGreaterThan(1.5 * flat(side.velocity));
+    // 1.4 times (half again until the side kick was raised to wreck a live man, owner 2026-12-06).
+    expect(flat(knee.velocity)).toBeGreaterThan(1.4 * flat(side.velocity));
     expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
     // Side kick: flat and farther than the dive kick.
     expect(flat(side.velocity)).toBeGreaterThan(3 * side.velocity.y);
@@ -1894,6 +1895,30 @@ describe('the hard kick\'s impact burst (owner, 2026-12-06): the listed kicks an
       }
     });
   }
+});
+
+describe('kickingIn: the body-check leaves the men alone while a kick flies in (owner, 2026-12-06)', () => {
+  it('is on from the flying side kick\'s press until its boot lands, and off after', () => {
+    const f = fresh();
+    air(0);
+    const man = r.enemies.add(0, -3, 1e6);
+    const k = (r.weapons as unknown as { kickingIn: boolean });
+    expect(k.kickingIn).toBe(false);
+    pressWith(['forward']);
+    expect(f.moves[0]).toBe('flyingSideKick');
+    expect(k.kickingIn).toBe(true);
+    flyUntil(0.6, () => man.hits.length > 0, false);
+    expect(man.hits.length).toBeGreaterThan(0);
+    expect(k.kickingIn).toBe(false);
+  });
+
+  it('is off once a kick\'s live window closes on nothing', () => {
+    fresh();
+    pressWith([]);
+    expect((r.weapons as unknown as { kickingIn: boolean }).kickingIn).toBe(true);
+    r.run(0.6);
+    expect((r.weapons as unknown as { kickingIn: boolean }).kickingIn).toBe(false);
+  });
 });
 
 describe('the flight tracker\'s clock', () => {

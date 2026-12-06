@@ -138,6 +138,10 @@ export class Weapons implements WeaponSystem, Guard {
   meleeHold: MeleeHold | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
   private meleeHeldT = -1;
+  get kickingIn(): boolean {
+    return this.kicker.kickingIn;
+  }
+
   kickWatches(char: CharacterInstance | null, handle: unknown): boolean {
     return this.kicker.flight.watches(char, handle);
   }

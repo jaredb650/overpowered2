@@ -1,5 +1,5 @@
 // Kicks in co-op (docs/proposals/kick-parkour.md 4.5, 4.7 and the K3 finish line of 4.8): a dash kick, a wall splat, a
-// bowl, a juggle and the ground knee into a Sparta kick, done by real F presses, first by the guest, then by the host. Two
+// bowl, a juggle (ground knee, jump, side kick in the air) and the ground knee into a Sparta kick, done by real F presses, first by the guest, then by the host. Two
 // pages over the loopback transport, a Crucible match (the Test Range has no co-op), troopers placed by the host with their
 // AI off. Read from both screens: each hit's source and amount as the host applied it, the host's man's health, whether
 // each man went down on both screens, and how long each was held to a wall on both screens.
@@ -218,17 +218,18 @@ const SCENES = [
       const both = r.down.slice(1).filter(d => d.host && d.guest).length;
       ok(both >= 2, `${both} of the three behind went down on both screens`);
     } },
-  { id: 'juggle', men: [[4.4, 0]], from: 2, wait: 3000,
-    steps: [[0.06, 'jump', 'forward'], [0.33, 'flick'], [0.36, 'melee', 'forward']],
+  // The juggle (C14) since the flying knee blasts a man away (owner, 2026-12-05): the ground knee (S + F) pops him up, a jump
+  // 0.45 s after its hit, then W + F 0.13 s later: the flying side kick on a man in the air, x1.5 (`JUGGLE`).
+  { id: 'juggle', men: [[3.6, 0]], from: 2, wait: 3000,
+    steps: [[0.45, 'jump'], [0.58, 'melee', 'forward']],
     async play(p, tap, sleep) {
-      await p.evaluate(sim, ['forward', true]); await sleep(120); await p.evaluate(sim, ['forward', false]);
-      // S held well before F and after it: the picker reads the keys on the frame the kick starts.
-      await p.evaluate(sim, ['back', true]);
-      await tap('jump'); await sleep(60);
-      await tap('melee'); await sleep(80); await p.evaluate(sim, ['back', false]);
+      await p.evaluate(sim, ['back', true]); await sleep(150);
+      await tap('melee'); await p.evaluate(sim, ['back', false]);
     },
     want: (r, ok) => {
-      ok(r.sources.includes('flyingKnee') && r.sources.includes('sideKick'), `the host applied the knee and the side kick in the air (${r.sources.join(', ')})`);
+      const air = r.hits.find(x => x.source === 'sideKick');
+      ok(r.sources.includes('kickKnee') && !!air, `the host applied the ground knee and the side kick in the air (${r.sources.join(', ')})`);
+      ok(!!air && air.amount >= 85 * 1.5 - 0.5, `the side kick on the man in the air took the juggle bonus (${air ? air.amount : 'none'} of 85 x 1.5)`);
       ok(r.down[0].host && r.down[0].guest, `the man went down on both screens (host ${r.down[0].host}, guest ${r.down[0].guest})`);
     } },
   { id: 'knee', men: [[3.6, 0]], from: 2, wait: 2500,

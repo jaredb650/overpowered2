@@ -191,6 +191,8 @@ export function updateContact(e: Enemy, w: AiWorld): void {
   }
 
   if (speed < SHOVE_SPEED || w.now < e.lastBumpAt + SHOVE_COOLDOWN || e.isBoss) return;
+  // A kick flying in whose boot has not landed: the boot throws him, not the body ahead of it (Kick.ts `kickingIn`).
+  if (w.ctx.weapons?.kickingIn === true) return;
   e.lastBumpAt = w.now;
   // Thrown along the run and out to the side it was already on, so the path clears ahead of the player.
   const shove = speed * SHOVE_FORCE * (1 - e.def.mass * 0.7);

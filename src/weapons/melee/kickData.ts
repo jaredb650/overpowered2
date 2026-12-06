@@ -132,6 +132,14 @@ export const FLYING_SIDE_KICK = {
   gravityHold: 0.85,
   /** Up speed off the enemy on contact (m/s); the flat speed is kept (C7). */
   bounceUp: 5.2,
+  /**
+   * How it throws a standing man, per unit of his weight (enemies/damage.ts `spartaKick`; the kick's scale 1.75 on top): flat
+   * and far, 9.4 away (was 8.8) and 1.5 up, so a trooper leaves at about 16.7 m/s (was held to the kicks' 14 from a stand),
+   * under its own cap `throwCap`. Owner, 2026-12-06: the side kick must wreck a man; a live trooper flies 10 m or more even
+   * when he bowls over a file of three on the way. The flying knee stays the strongest throw (23.8, 1.4 times this).
+   */
+  throw: { away: 9.4, up: 1.5, topple: 3.4 },
+  throwCap: 18,
   reach: 3.1,
   minDot: 0.3,
   damage: 85,

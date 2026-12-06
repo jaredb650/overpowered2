@@ -109,6 +109,14 @@ the press).
   only if the host's did (`toldStands`); the host answers a hop on a man out of the fight with a `spared` nack, so the guest
   stops counting it; the flight tracker runs on world time (`ctx.time.dt`); the splat ray is skipped for a body flying slower
   than `SPLAT.minSpeed`.
+- **A kick flying in throws the man, not the body ahead of it** (2026-12-06): flying in at 22 m/s the player's body-check
+  (`enemies/contact.ts`) touched the man a frame or two before the boot, floored him at 3.5 m/s, and the kick then met a man on
+  the floor and only pushed him: from a run-in, the side, dive and knee kicks threw a live trooper 3.4 to 4.2 m. While a kick
+  is flying in and its boot has not landed (`Kick.kickingIn`, through `Weapons.kickingIn`), the body-check neither shoves nor
+  floors anyone. The flying side kick also got its own throw (`FLYING_SIDE_KICK.throw`, 9.4 away, about 16.7 m/s on a trooper;
+  it was 8.8 and held to the kicks' 14 from a stand) and cap (`throwCap` 18): a live trooper flies 10.1 to 14.5 m and bowls a
+  file of three behind him. The flying knee stays the strongest throw (1.4 times it). `tools/scripts/live-throws.mjs` measures
+  every air kick on a live trooper.
 - **Arc kicks and a man flown past**: each frame the boot's bearing is checked against the man's bearing swept from where he
   was from last frame's eye to where he is now (`kickArc.ts` `arcCross`'s `bearing0`), so the new tornado, whose boot sweeps
   right as it flies you right, still meets a man it passes between two frames.

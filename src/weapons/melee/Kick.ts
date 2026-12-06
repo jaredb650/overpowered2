@@ -333,6 +333,16 @@ export class Kick {
     return this.mode !== null;
   }
 
+  /**
+   * A kick is flying in and its boot has not landed (nor its live window closed): the player's body-check
+   * (enemies/contact.ts) neither shoves nor floors the men it meets meanwhile. Flying in at 22 m/s, the body touched the man a
+   * frame or two before the boot, knocked him over at 3.5 m/s, and the kick then met a man on the floor and only pushed him
+   * (owner, 2026-12-06: the flying side kick threw a live trooper 3.7 m instead of 10 or more). The boot throws him.
+   */
+  get kickingIn(): boolean {
+    return this.mode !== null && this.mode !== 'stomp' && this.hitCount === 0 && !this.missCued;
+  }
+
   get move(): KickMove | null {
     return this.mode;
   }
