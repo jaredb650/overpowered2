@@ -1,44 +1,45 @@
 /**
- * Execution `katanaDisarm`, disarm and cut (docs/proposals/katana-executions.md section 7.7; reworked 2026-12-06 to the
- * owner's second design).
+ * Execution `katanaDisarm`, disarm and cut (docs/proposals/katana-executions.md section 7.7; the owner's original design,
+ * rebuilt 2026-12-06).
  *
- * He is panicked and still holding his rifle, shaking. One-handed throughout (`grip: 'one'`).
+ * He is panicked and still holding his rifle, shaking. One-handed throughout (`grip: 'one'`, `TURN = { R: false }`).
  *
- *   1. RISE INTO THE CUT (0.18 to 0.45)  one motion, no hold: the blade rises up to the left (top of the rise 0.32, still
- *                                        moving: the hand is going up as the blade turns over), comes down and sweeps left
- *                                        to right, edge first, through both his wrists at `WRISTS` (0.42), fastest there.
- *                                        Both hands come off at the wrist; the rifle falls with them
- *   2. RECOVERY      (0.45 to 0.64)      follow-through, then the blade travels back up and right while the edge turns
- *                                        half a turn over the top (edge now leads leftward) and the right hand slides round
- *                                        the hilt from the turned grip to the plain one (0.468 to 0.60); still 0.60 to 0.64
- *   3. THROAT CUT    (0.64 to 0.71)      fast level forehand right to left; tip crosses his `throat` at 0.67: a gash along
- *                                        the blade's line on his neck, one spurt off to screen left, and he dies on that
- *                                        frame (`KILL`): straight to a ragdoll seizing (`DEATH_SEIZE`), thrown back at his
- *                                        collar, no dying on his feet
- *   4. THE FALL      (0.67 to 0.92)      blade stopped dead on the left; he goes over backwards onto his back, twitching,
- *                                        his arms' stumps bleeding, the artery pumping out of his neck (0.73, 0.93, 1.13),
- *                                        each beat shoving him on back (`PUSH`); head stays on
- *   5. THE SHAKE     (0.92 to 1.57)      katanaShake.ts, given the stop's pose
+ *   1. RISE INTO THE BAT (0.18 to 0.51)  one motion, no hold: the blade rises up and across to the left (top of the rise
+ *                                        `TOP`, the hand turning back before it gets there), then a backhand left to right,
+ *                                        flat first, edge up; the flat meets his rifle (`gun`) at `BAT`, fastest there,
+ *                                        and knocks it out of his hands and away to the right, spinning. His arms are
+ *                                        thrown up and apart, empty
+ *   2. THE COIL          (0.51 to 0.66)  the follow-through carries the point on round to the right while the blade turns a
+ *                                        quarter turn about its length (the edge now leads); the hand hardly moves, the
+ *                                        blade never stops
+ *   3. THE THROAT CUT    (0.66 to 0.80)  a forehand right to left, the hand leading across the screen and the blade whipping
+ *                                        through; the point crosses his `throat` at `THROAT`: the gash along the blade's
+ *                                        line, one spurt off to screen left with the blade. Stopped dead low on the left,
+ *                                        clear of him
+ *   4. THE BEAT          (0.74 to 0.84)  he stands with his head thrown back and his throat open
+ *   5. THE ARTERY        (0.84)          it blows straight at the camera and throws him: he dies on that frame (`KILL`),
+ *                                        a ragdoll seizing (`DEATH_SEIZE`), straight back off his feet onto his back
+ *   6. THE WATCH         (0.84 to 1.36)  the blade settles a finger's width; the look tips down with him as he lands
+ *                                        (about 1.34) and twitches, the artery pumping up out of him (1.04, 1.24)
+ *   7. THE SHAKE         (1.36 to 2.01)  katanaShake.ts, given the settled pose
  *
  * How it is made:
- * - Both cuts live in body-anchored planes (`readFrame` -> `viewFrame`), so contacts at his `gun` (0.42, the middle of his
- *   two hands) and his `throat` (0.67) stay exact across Trooper, Warden, Sniper, and a 0.3 m step.
- * - Cut 1 is one curve from the first frame to the contact (`strikePose`): the rise is a Hermite from the entry (already
- *   moving up from under the screen) to the top of the rise, where the turn about the pivot stops for an instant while the
- *   hand is still climbing, so the blade never stands still; then the turn accelerates down the pivot arc to the wrists
- *   while a small loop (up 4 cm at the top, 11 cm at 0.36) comes down onto the plane of his hands. The right hand never
- *   drops under 30% of its own top speed between the first frame and the contact. The edge leads (the blade's side facing
- *   the way it travels in the plane).
- * - The grip. The plain one-handed grip (`gripR`) cannot hold an edge leading left to right (the wrist goes past 150
- *   degrees), and the turned one (`gripRturn`) cannot hold the forehand's edge leading right to left. So the right hand
- *   holds the hilt turned (`TURN_CUT1`) from the draw through the rise and the hands cut, then slides round it to the plain
- *   grip over `REGRIP_FROM` to `REGRIP_TO` (`gripAt`, a number for `KatanaTurn.R`, `ExecHands.slideGrip`), its fingers
- *   easing open half way and closing again, while the blade turns its half turn the other way about its own length: the
- *   hand barely turns, the palm slides. That is the one regrip; nowhere else does the grip change, and the blade turns
- *   about its own length only inside that window (`TURN_WINDOW`, in `turns`). Plain (`TURN`, `HOLD`) for the throat cut,
- *   the watch and the blood shake.
- * - Energy blade: the hands come off cauterized (sparks, embers, no blood); at the throat sparks off to the left, the
- *   glowing seam, and spark/ember beats from `api.throatSpray`; no blood or lensBlood; body burns away on kill.
+ * - Both swings live in planes through points on him (`readWorldFrame` -> `viewFrame`): the bat's through his `gun` (the
+ *   middle of his hands), the cut's through his `throat`, so the contacts stay exact across Trooper, Warden, Sniper and a
+ *   0.3 m step. A swing is the guard's place in its plane (`a` right, `b` ahead) and the blade's angle in it (`th`), each a
+ *   curve through a few timed values with the speed given at each (`H`, a cubic), worked back from the contact: "the cutting
+ *   part is on his rifle with the blade at 112 degrees, so the guard is 0.668 m back along the blade from it".
+ * - **The hand leads and travels.** At each contact the guard is well off to the side the swing is going to (the bat: right
+ *   of his rifle, the blade trailing back to the left at `batTh`; the cut: left of his throat, the blade trailing to the
+ *   right at `throatTh`), so the blade crosses the view at 45 to 60 degrees and is seen as a blade, never hilt-on. The hand
+ *   covers about 0.6 m in each swing and is slowing as the blade comes through (the whip).
+ * - **Nothing stops but the stop.** The rise turns into the bat on the way (the curves arrive at `TOP` already going back),
+ *   and the coil is the bat's follow-through, still moving, mixed into the cut's wind-up, already moving
+ *   (`disarmPose`: the two curves blended over `END1` to `WIND2`). The one dead stop is after the throat cut.
+ * - The bat keeps the edge up, so a flat leads (`cuts[0].flat`); the quarter turn to edge-first is inside `TURN_WINDOW`.
+ *   The right hand holds the hilt the plain way (`gripR`) from the first frame through the shake.
+ * - Energy blade: sparks, a flash and the sear on the bat and at the throat, the glowing seam, spark and ember beats from
+ *   `api.throatSpray`, no blood or lensBlood; the kill burns him away where he stands.
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
@@ -60,48 +61,55 @@ import {
 
 /** The katana is shown, under the screen. */
 export const SHOW = 0.18;
-/** Top of the rise, up on the left: the turn about the pivot reverses here while the hand is still climbing (no hold). */
-export const TOP = 0.32;
-/** Kept for the gun point's freeze: from here his hands' point is fixed for the cut. */
+/** Top of the rise, up and across on the left: the blade turns back here, the hand already going right (no hold). */
+export const TOP = 0.34;
+/** From here his hands' point is fixed for the bat (his shaking cannot move the swing's plane). */
 export const WIND1 = TOP;
-/** Cut 1's measured window starts (the fast part of the one motion: `cuts[0]`). */
-export const CUT1 = 0.39;
-/** The edge goes through both his wrists (`gun`, the middle of his hands): both hands off, the rifle falls. */
-export const WRISTS = 0.42;
-/** Cut 1 ends: follow-through begins. */
-export const END1 = 0.45;
-/** The right hand slides round the hilt from the turned grip back to the plain one: one smooth regrip, nowhere else. */
-export const REGRIP_FROM = 0.468;
-export const REGRIP_TO = 0.6;
-/** Top of wind-up 2 (after the follow-through and the half turn): right and up, edge leading. Still to `CUT2`. */
-export const WIND2 = 0.6;
-/** Cut 2 (the throat cut) starts. */
-export const CUT2 = 0.64;
-/** The blade's tip passes through his `throat` point (exact): the gash and the spurt off to the left. */
-export const THROAT = 0.67;
-/** The artery starts pumping, straight at the camera. */
-export const ARTERY = 0.73;
-/** Cut 2 ends: stopped dead out to the left. */
-export const END2 = 0.71;
-/** Afterimage ribbon off. */
-export const TRAIL_OFF = 0.79;
+/** The bat's measured window starts (the fast part of the one motion: `cuts[0]`). */
+export const CUT1 = 0.42;
+/** The flat meets his rifle (`gun`, the middle of his hands): sparks, the clang, the rifle knocked away. */
+export const BAT = 0.44;
+/** The bat's window ends: the follow-through runs on into the coil. */
+export const END1 = 0.51;
+/** The bat's own curve comes to rest here, were it left to (it is mixed out into the cut's wind-up before that). */
+export const REST1 = 0.63;
+/** The throat cut's own curve starts here, were it left to (it is mixed in from `END1`). */
+export const REST0 = 0.54;
+/** Furthest back of the coil: out on the right, the edge leading. The blade turns round here without stopping. */
+export const WIND2 = 0.66;
+/** The throat cut's measured window starts (`cuts[1]`). */
+export const CUT2 = 0.72;
+/** The blade's point passes through his `throat` point (exact): the gash and the spurt off to the left. */
+export const THROAT = 0.74;
+/** The throat cut ends: stopped dead, low on the left. */
+export const END2 = 0.8;
+/** The artery blows, straight at the camera, and throws him. */
+export const ARTERY = 0.84;
+/** Afterimage ribbon off, and seconds a point of it lasts. */
+export const TRAIL_OFF = 0.82;
+export const TRAIL_LIFE = 0.07;
 /**
- * Kill on the throat cut's own frame (after its cues): he drops at once as a ragdoll, seizing (`DEATH_SEIZE`), thrown back by
- * the cut (`KILL_FORCE` back at his collar) and by each beat of the artery after it (`PUSH`), onto his back.
+ * The kill, on the artery's frame (after its cues): a tenth of a second after the cut, his head back and his throat open,
+ * the blood leaves his neck and he leaves his feet with it: a ragdoll seizing (`DEATH_SEIZE`), thrown straight back.
  */
-export const KILL = THROAT;
-/** Newton-seconds back (and a little up) at his collar as he dies: tips him over backwards from where he stands. */
-export const KILL_FORCE = 40;
+export const KILL = ARTERY;
+/** Newton-seconds back at his collar as he dies (the damage model's own push): tips his shoulders back as he is thrown. */
+export const KILL_FORCE = 30;
+/** The throw (the core's fling, every part of him at once): metres a second straight back and up. */
+export const THROW = { speed: 3.0, up: 1.3 } as const;
 /** The seize of a man whose neck is cut through to the spine: the upper body arches and the arms lock, the legs go limp. */
 export const DEATH_SEIZE = { kind: 'spine', side: 1, skipTonic: false, intensity: 1 } as const;
-/** Each beat of the artery shoves him on back, m/s off his whole body (the blood leaving his neck), at `ARTERY` + 0.2 s steps. */
-export const PUSH: readonly number[] = [0.55, 0.35, 0.2];
+/** The later beats of the artery shove him on back along the floor, m/s off his whole body, `BEAT` apart after `ARTERY`. */
+export const PUSH: readonly number[] = [0.3, 0.15];
 export const BEAT = 0.2;
+/** The blade is dead still this long after its stop, then settles over `SETTLE` (a finger's width down, the point dipping). */
+export const SETTLE_AFTER = 0.06;
+export const SETTLE = 0.4;
 /** The blood shake starts. */
-export const SHAKE_AT = 0.92;
+export const SHAKE_AT = 1.36;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
-/** Half-turn window (edge right -> edge up -> edge forward) between the cuts, left out of `bladeRoll`. */
+/** Quarter-turn window (flat first -> edge first) in the coil, left out of `bladeRoll`. */
 export const TURN_WINDOW = { from: END1, to: WIND2 + 0.005 } as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -113,26 +121,12 @@ export const MONO_ALONG = 0.668;
 export const MONO_EDGE = 0.0131;
 /** Tip (`tip`) from the guard, along the blade (`-Z` of the guard socket). */
 export const TIP_ALONG = 0.8687;
-/** One-handed, turned grip (`gripRturn`) from the draw through the rise and the hands cut: it holds the edge leading left to right. */
-export const TURN_CUT1: KatanaTurn = { R: true };
-/** One-handed plain grip (`gripR`) from the end of the regrip: the throat cut, the watch, and the shake. */
+/** One-handed plain grip (`gripR`), locked for the whole scene and passed to the shake. */
 export const TURN: KatanaTurn = { R: false };
 export const HOLD: ShakeHold = { R: false };
-/** Which way round the hilt the hand slides in the regrip (`slideGrip`'s `way`). */
-export const REGRIP_WAY: 1 | -1 = -1;
-/** Which way the blade's edge goes over in its half turn between the cuts: 1 through up, -1 through down. */
-export const TURN_OVER: 1 | -1 = 1;
-const _slide: { R: number; Rway: 1 | -1 } = { R: 1, Rway: REGRIP_WAY };
-/** The grip at `t`: turned to `REGRIP_FROM`, sliding to plain by `REGRIP_TO`, plain after. Shares one object while sliding. */
-export function gripAt(t: number): KatanaTurn {
-  if (t < REGRIP_FROM) return TURN_CUT1;
-  if (t >= REGRIP_TO) return TURN;
-  _slide.R = 1 - inOut(seg(t, REGRIP_FROM, REGRIP_TO));
-  return _slide;
-}
 
 // ---------------------------------------------------------------------------------------------
-// Plane keys (a: metres right along his left; b: metres forward toward him; th: angle from right)
+// The swings' numbers (a: metres right along his left; b: metres ahead toward him; th: the blade's angle from right)
 // ---------------------------------------------------------------------------------------------
 
 const rad = (d: number): number => (d * Math.PI) / 180;
@@ -140,39 +134,51 @@ const rad = (d: number): number => (d * Math.PI) / 180;
 export interface PlaneKey { a: number; b: number; th: number }
 
 export const TUNE = {
-  /** Off-screen entry: low right-centre, already climbing (`riseIn`) toward the top of the rise on the left. */
-  entry: { a: 0.14, b: 0.34, th: rad(75), drop: -0.32 },
-  /** Cut 1 (the hands): pivot-arc radius and angles (`top -> hands -> end1`). Analytic edge lead is 0 deg on a pivot arc. */
-  batR: 0.18,
-  wind1Th: rad(165),
-  batTh: rad(96),
-  end1Th: rad(62),
-  /** Turn rate through the wrists (rad/s, decreasing angle) and at the end of cut 1. */
-  handsRate: rad(1200),
-  end1Rate: rad(400),
-  /** The rise: metres a second the guard climbs as it leaves the bottom of the screen and at the top of the rise. */
-  riseIn: 2.0,
-  riseTop: 2.2,
-  /** Metres over the plane of his hands at the top of the rise and at the climb's peak (`apex`). */
-  upTop: 0.04,
-  upApex: 0.11,
-  /** When the climb peaks (s): from here it comes down onto the plane of his hands. */
-  apex: 0.36,
-  /** Cut 2 (the throat cut): pivot-arc radius and angles (`wind2 -> throat -> end2`). Analytic edge lead is 0 deg. */
-  throatR: 0.17,
-  wind2Th: rad(14),
-  throatTh: rad(90),
-  end2Th: rad(126),
-  /** Angular speed (rad/s) through `THROAT` across `[THROAT - 0.008, THROAT + 0.012]` so 60 fps interpolation hits exact. */
-  throatRate: rad(980),
+  /** Off-screen entry: low right-centre, where the hand waits, already climbing. `drop`: metres under the bat's plane. */
+  entry: { a: 0.14, b: 0.34, th: rad(75), drop: -0.32, rise: 2.4 },
+  /**
+   * The bat. The blade's angle at the top of the rise, on his rifle and at the end of the window, then where its own
+   * curve would come to rest; the guard at those times, metres from where it is at the contact (`da`, `db`); the lift off
+   * the plane at the top (it comes down onto the plane at the contact); and the speeds through the contact.
+   */
+  topTh: rad(165), batTh: rad(112), end1Th: rad(62), rest1Th: rad(46),
+  top: { da: -0.4, db: -0.08, up: 0.05 },
+  end1: { da: 0.12, db: 0.02 },
+  rest1: { da: 0.16, db: 0.03 },
+  /** rad/s the blade is already turning back and m/s the guard is already going right at the top of the rise (no hold). */
+  topRate: rad(260), topSpeed: 1.7,
+  /** rad/s the blade turns (angle falling) and m/s the guard goes right and ahead as the flat meets the rifle. */
+  batRate: rad(1100), batSpeed: 6.5, batAhead: 1.2,
+  /** The same at the end of the window (still moving: the coil takes it from here). */
+  end1Rate: rad(350), end1Speed: 1.5,
+  /**
+   * The throat cut. The blade's angle where its curve starts, at the back of the coil, on his throat and at the stop; the
+   * guard at those times from where it is at the contact; and the speeds through the contact.
+   */
+  rest0Th: rad(34), wind2Th: rad(14), throatTh: rad(78), end2Th: rad(125),
+  rest0: { da: 0.44, db: 0 },
+  wind2: { da: 0.5, db: -0.08 },
+  end2: { da: -0.14, db: -0.02 },
+  /** rad/s the blade turns (angle rising) and m/s the guard goes left as the point crosses his throat. */
+  throatRate: rad(1000), throatSpeed: 6.5, throatAhead: 1.0,
+  /** m/s the guard is already going left at the back of the coil (the blade turns round there; the hand has started). */
+  wind2Speed: 0.3,
+  /** The settle after the stop: metres the guard sinks and radians the point dips, over `SETTLE`. */
+  settleDrop: 0.015, settleDip: rad(2),
 } as const;
 
-/** Downward tilt (radians) of cut 1's plane from the player's hands down to his hands on the rifle (`gun`). */
-export const BAT_TILT = rad(16);
-
-/** Safe forward bounds for each cut's pivot centre `b_c` in view space (keeps right hand well inside `REACH = 0.69`). */
-const PIVOT_B_MIN = 0.10;
-const PIVOT_B_MAX = 0.55;
+/** Downward tilt (radians) of the bat's plane, from the player's hand down to his rifle (`gun`). */
+export const BAT_TILT = rad(7);
+/**
+ * The throat cut's plane rises away from the player (radians, negative): the hand is under his throat and the blade climbs
+ * to it. About this much on a Trooper (8.6 degrees); steeper for a taller man (Sniper 15.6, Warden 21.1), whose throat is higher on the screen, so that the hand stays
+ * where it is on a Trooper (`CUT_GUARD_Y`, `cutTilt`) and never comes up across his chest. Between `CUT_TILT_MIN` and `_MAX`.
+ */
+export const THROAT_TILT = rad(-10);
+export const CUT_TILT_MIN = rad(-30);
+export const CUT_TILT_MAX = rad(-6);
+/** View-space height of the guard (metres over the eye's line of sight) as the point crosses his throat. */
+export const CUT_GUARD_Y = -0.15;
 
 // ---------------------------------------------------------------------------------------------
 // The live body frame (read from him each frame, turned into view space)
@@ -189,11 +195,13 @@ export interface DisarmFrame {
   readonly R: THREE.Vector3;
   readonly U: THREE.Vector3;
   readonly F: THREE.Vector3;
+  /** The throat cut's plane's tilt for this man (`cutTilt`, set once as the scene starts; `THROAT_TILT` until then). */
+  tilt: number;
 }
 export function disarmFrame(): DisarmFrame {
   return {
     G: new THREE.Vector3(), T: new THREE.Vector3(),
-    R: new THREE.Vector3(), U: new THREE.Vector3(), F: new THREE.Vector3(),
+    R: new THREE.Vector3(), U: new THREE.Vector3(), F: new THREE.Vector3(), tilt: THROAT_TILT,
   };
 }
 
@@ -222,12 +230,12 @@ function readWorldFrame(api: SceneApi, t: number): void {
       _Gw.y = _sw.y - 0.16;
       _Gw.addScaledVector(api.bodyDir(FRONT_DIR, _t).normalize(), 0.22);
     }
-    // Freeze at the top of wind-up 1 so trembling hands cannot shift the bat plane during the hold or cut.
+    // Freeze at the top of the rise so trembling hands cannot shift the bat's plane during the swing.
     if (t >= WIND1) gunFrozen = true;
   }
   if (!throatFrozen) {
     victimPoint(api.char, 'throat', undefined, _Tw);
-    // Freeze at the top of wind-up 2 so his throat point stays rock-solid through the hold and cut.
+    // Freeze at the back of the coil so his throat point stays rock-solid through the cut.
     if (t >= WIND2) throatFrozen = true;
   }
   if (api.enemy.alive) {
@@ -274,176 +282,192 @@ function setPlane(f: DisarmFrame, anchor: THREE.Vector3, tilt = 0): void {
 const aOf = (p: THREE.Vector3): number => (p.x - _O.x) * _e1.x + (p.y - _O.y) * _e1.y + (p.z - _O.z) * _e1.z;
 const bOf = (p: THREE.Vector3): number => (p.x - _O.x) * _e2.x + (p.y - _O.y) * _e2.y + (p.z - _O.z) * _e2.z;
 
-/**
- * Cut 1's pose: the blade in the plane at `k.th`, its edge on the side it travels toward as the angle falls (left to right on
- * the screen), the guard `up` metres off the plane along its normal.
- */
-function placeStrike(out: BladePose, k: PlaneKey, up: number): BladePose {
+/** The bat's pose: the blade in the plane at `k.th`, its edge up off the plane (a flat leads), the guard `up` metres off it. */
+function placeFlat(out: BladePose, k: PlaneKey, up: number): BladePose {
   const c = Math.cos(k.th), s = Math.sin(k.th);
   out.guard.copy(_O).addScaledVector(_e1, k.a).addScaledVector(_e2, k.b).addScaledVector(_n, up);
   out.dir.copy(_e1).multiplyScalar(c).addScaledVector(_e2, s).normalize();
-  out.edge.copy(_e1).multiplyScalar(s).addScaledVector(_e2, -c).normalize();
+  out.edge.copy(_n);
   return out;
 }
 
+/** The cut's pose: the blade in the plane at `k.th`, its edge on the side it travels toward as the angle rises (right to left). */
 function placeEdge(out: BladePose, k: PlaneKey): BladePose {
   const c = Math.cos(k.th), s = Math.sin(k.th);
   out.guard.copy(_O).addScaledVector(_e1, k.a).addScaledVector(_e2, k.b);
   out.dir.copy(_e1).multiplyScalar(c).addScaledVector(_e2, s).normalize();
-  // Leading edge for right-to-left swing (angle increasing in e1..e2).
   out.edge.copy(_e1).multiplyScalar(-s).addScaledVector(_e2, c).normalize();
   return out;
 }
 
 // ---------------------------------------------------------------------------------------------
-// Smooth monotone 3-point curve (start from rest -> exact contact -> end moving fast, stop dead)
+// The curves: a value through timed values with the speed given at each
 // ---------------------------------------------------------------------------------------------
 
-const SOFT = 1.5;
-
-export function through3(t: number, t0: number, t1: number, t2: number, v0: number, v1: number, v2: number): number {
+/**
+ * A cubic from `v0` at `t0` (changing `m0` a second) to `v1` at `t1` (changing `m1` a second), at `t`: held at the end values
+ * outside. A swing's channel is a few of these end to end with the same speed either side of each join, so nothing stops
+ * at a join unless its speed there is 0.
+ */
+export function H(t: number, t0: number, t1: number, v0: number, v1: number, m0: number, m1: number): number {
   if (t <= t0) return v0;
-  if (t >= t2) return v2;
-  const h0 = t1 - t0, h1 = t2 - t1;
-  const d0 = (v1 - v0) / h0, d1 = (v2 - v1) / h1;
-  const m1 = d0 * d1 > 0 ? (2 * d0 * d1) / (d0 + d1) : 0;
-  if (t < t1) return hermite(((t - t0) / h0) ** SOFT, h0, v0, v1, 0, m1 / SOFT);
-  return hermite((t - t1) / h1, h1, v1, v2, m1, d1);
+  if (t >= t1) return v1;
+  const h = t1 - t0, u = (t - t0) / h;
+  const u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * v0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * v1 + (u3 - u2) * h * m1;
+}
+
+/** The blade's angle in the bat's plane at `t`: up to `topTh` (turning back before the top), fastest through `batTh`. */
+export function batTh(t: number): number {
+  const T = TUNE;
+  if (t <= TOP) return H(t, SHOW, TOP, T.entry.th, T.topTh, rad(200), -T.topRate);
+  if (t <= BAT) return H(t, TOP, BAT, T.topTh, T.batTh, -T.topRate, -T.batRate);
+  if (t <= END1) return H(t, BAT, END1, T.batTh, T.end1Th, -T.batRate, -T.end1Rate);
+  return H(t, END1, REST1, T.end1Th, T.rest1Th, -T.end1Rate, 0);
+}
+
+/** The blade's angle in the throat cut's plane at `t`: back to `wind2Th`, fastest through `throatTh`, dead at `end2Th`. */
+export function throatTh(t: number): number {
+  const T = TUNE;
+  if (t <= WIND2) return H(t, REST0, WIND2, T.rest0Th, T.wind2Th, 0, 0);
+  if (t <= THROAT) return H(t, WIND2, THROAT, T.wind2Th, T.throatTh, 0, T.throatRate);
+  return H(t, THROAT, END2, T.throatTh, T.end2Th, T.throatRate, 0);
+}
+
+const _k: PlaneKey = { a: 0, b: 0, th: 0 };
+
+/**
+ * The bat (`SHOW` on; its own curve rests at `REST1`), in the plane through his hands: the rise from under the screen up
+ * and across to the left, the backhand through his rifle, the follow-through. The cutting part is on `gun` at `BAT`.
+ */
+function batPose(out: BladePose, t: number, f: DisarmFrame): BladePose {
+  const T = TUNE;
+  setPlane(f, f.G, BAT_TILT);
+  // The guard at the contact: back along the blade from his rifle.
+  const ca = aOf(f.G) - MONO_ALONG * Math.cos(T.batTh);
+  const cb = bOf(f.G) - MONO_ALONG * Math.sin(T.batTh);
+  const e = T.entry;
+  let a: number, b: number, up = 0;
+  if (t <= TOP) {
+    // The rise. It arrives at the top already going right and slowing its climb, so the turn is a loop, not a stop.
+    a = H(t, SHOW, TOP, e.a, ca + T.top.da, -1.5, T.topSpeed);
+    b = H(t, SHOW, TOP, e.b, cb + T.top.db, 0, 0);
+    up = H(t, SHOW, TOP, e.drop, T.top.up, e.rise, 0.6);
+  } else if (t <= BAT) {
+    a = H(t, TOP, BAT, ca + T.top.da, ca, T.topSpeed, T.batSpeed);
+    b = H(t, TOP, BAT, cb + T.top.db, cb, 0, T.batAhead);
+    up = H(t, TOP, BAT, T.top.up, 0, 0.6, 0);
+  } else if (t <= END1) {
+    a = H(t, BAT, END1, ca, ca + T.end1.da, T.batSpeed, T.end1Speed);
+    b = H(t, BAT, END1, cb, cb + T.end1.db, T.batAhead, 0);
+  } else {
+    a = H(t, END1, REST1, ca + T.end1.da, ca + T.rest1.da, T.end1Speed, 0);
+    b = H(t, END1, REST1, cb + T.end1.db, cb + T.rest1.db, 0, 0);
+  }
+  _k.a = a;
+  _k.b = b;
+  _k.th = batTh(t);
+  return placeFlat(out, _k, up);
 }
 
 /**
- * C1 smooth curve for Cut 2: eases in from rest on `[t0, t1 - 0.008]`, runs at constant angular speed `rate` across
- * `[t1 - 0.008, t1 + 0.012]` through `(t1, v1)` (so 60 fps frame-straddle interpolation lands within 1 cm), then finishes
- * smoothly into the dead stop at `t2`.
+ * The throat cut (its own curve starts at `REST0`; to `END2`), in the plane through his throat: the coil back on the right,
+ * the forehand across, the stop. The point is on `throat` at `THROAT`.
  */
-export function cut2Smooth(t: number, t0: number, t1: number, t2: number, v0: number, v1: number, v2: number, rate: number): number {
-  if (t <= t0) return v0;
-  if (t >= t2) return v2;
-  const ta = t1 - 0.008, tb = t1 + 0.012;
-  const va = v1 - rate * (t1 - ta), vb = v1 + rate * (tb - t1);
-  if (t <= ta) return hermite((t - t0) / (ta - t0), ta - t0, v0, va, 0, rate);
-  if (t <= tb) return v1 + rate * (t - t1);
-  const h2 = t2 - tb, d2 = (v2 - vb) / h2;
-  return hermite((t - tb) / h2, h2, vb, v2, rate, Math.max(rate, 2 * d2 - rate));
+function throatPose(out: BladePose, t: number, f: DisarmFrame): BladePose {
+  const T = TUNE;
+  setPlane(f, f.T, f.tilt);
+  const ca = aOf(f.T) - TIP_ALONG * Math.cos(T.throatTh);
+  const cb = bOf(f.T) - TIP_ALONG * Math.sin(T.throatTh);
+  let a: number, b: number;
+  if (t <= WIND2) {
+    a = H(t, REST0, WIND2, ca + T.rest0.da, ca + T.wind2.da, 0, -T.wind2Speed);
+    b = H(t, REST0, WIND2, cb + T.rest0.db, cb + T.wind2.db, -0.4, 0);
+  } else if (t <= THROAT) {
+    a = H(t, WIND2, THROAT, ca + T.wind2.da, ca, -T.wind2Speed, -T.throatSpeed);
+    b = H(t, WIND2, THROAT, cb + T.wind2.db, cb, 0, T.throatAhead);
+  } else {
+    a = H(t, THROAT, END2, ca, ca + T.end2.da, -T.throatSpeed, 0);
+    b = H(t, THROAT, END2, cb, cb + T.end2.db, T.throatAhead, 0);
+  }
+  _k.a = a;
+  _k.b = b;
+  _k.th = throatTh(t);
+  return placeEdge(out, _k);
 }
 
-function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: number): number {
-  const u2 = u * u, u3 = u2 * u;
-  return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * m1;
+/** View-space height of the guard at the throat's contact, were the cut's plane tilted `tilt`. */
+function cutGuardY(f: DisarmFrame, tilt: number): number {
+  setPlane(f, f.T, tilt);
+  const ca = aOf(f.T) - TIP_ALONG * Math.cos(TUNE.throatTh);
+  const cb = bOf(f.T) - TIP_ALONG * Math.sin(TUNE.throatTh);
+  return _O.y + _e1.y * ca + _e2.y * cb;
 }
 
-// ---------------------------------------------------------------------------------------------
-// The four blade phases before the shake (pivot-arc geometry: zero radial drift, 0 deg lead)
-// ---------------------------------------------------------------------------------------------
+/**
+ * The tilt of the throat cut's plane that puts the guard `CUT_GUARD_Y` high on the screen at the contact, for where his
+ * throat is in `f` (a taller man's is higher: a steeper cut), kept between `CUT_TILT_MIN` and `CUT_TILT_MAX`.
+ */
+export function cutTilt(f: DisarmFrame): number {
+  // The guard goes down as the plane tilts up away from the player: halve the range 12 times (under 0.01 degrees).
+  let lo = CUT_TILT_MIN, hi = CUT_TILT_MAX;
+  if (cutGuardY(f, hi) <= CUT_GUARD_Y) return hi;
+  if (cutGuardY(f, lo) >= CUT_GUARD_Y) return lo;
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+    if (cutGuardY(f, mid) > CUT_GUARD_Y) hi = mid;
+    else lo = mid;
+  }
+  return (lo + hi) / 2;
+}
 
-const _k: PlaneKey = { a: 0, b: 0, th: 0 };
-const _piv = { a: 0, b: 0 };
 const _pa = bladePose();
 const _pb = bladePose();
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
-const _qm = new THREE.Quaternion();
-const _md = new THREE.Vector3();
-const _mid = new THREE.Vector3();
 
-/** Solves a pivot `(a, b)` in the active plane so a point `along` metres down the blade meets `anchor` at `contactTh`. */
-function solvePivot(anchor: THREE.Vector3, along: number, r: number, contactTh: number): void {
-  const R = r + along;
-  _piv.a = aOf(anchor) - R * Math.cos(contactTh);
-  _piv.b = Math.min(PIVOT_B_MAX, Math.max(PIVOT_B_MIN, bOf(anchor) - R * Math.sin(contactTh)));
-}
-
-/** As `solvePivot`, for cut 1: its cutting part sits `MONO_EDGE` off the blade's line toward the edge (`placeStrike`). */
-function solveStrikePivot(anchor: THREE.Vector3, r: number, contactTh: number): void {
-  const R = r + MONO_ALONG;
-  const c = Math.cos(contactTh), s = Math.sin(contactTh);
-  _piv.a = aOf(anchor) - R * c - MONO_EDGE * s;
-  _piv.b = Math.min(PIVOT_B_MAX, Math.max(PIVOT_B_MIN, bOf(anchor) - R * s + MONO_EDGE * c));
-}
-
-function arcKey(th: number, r: number, out: PlaneKey): PlaneKey {
-  out.th = th;
-  out.a = _piv.a + r * Math.cos(th);
-  out.b = _piv.b + r * Math.sin(th);
-  return out;
-}
-
-/** Cut 1's turn about its pivot at `t` (TOP to END1): still at the top, fastest at the wrists, slowing to `END1`. */
-export function strikeTh(t: number): number {
-  if (t <= TOP) return TUNE.wind1Th;
-  if (t <= WRISTS) return hermite((t - TOP) / (WRISTS - TOP), WRISTS - TOP, TUNE.wind1Th, TUNE.batTh, 0, -TUNE.handsRate);
-  if (t <= END1) return hermite((t - WRISTS) / (END1 - WRISTS), END1 - WRISTS, TUNE.batTh, TUNE.end1Th, -TUNE.handsRate, -TUNE.end1Rate);
-  return TUNE.end1Th;
-}
-
-/** Cut 1's lift off the plane of his hands at `t` (TOP to WRISTS): still climbing at the top, peaks at `TUNE.apex`, 0 at the wrists. */
-export function strikeUp(t: number): number {
-  if (t <= TOP) return TUNE.upTop;
-  if (t <= TUNE.apex) return hermite((t - TOP) / (TUNE.apex - TOP), TUNE.apex - TOP, TUNE.upTop, TUNE.upApex, TUNE.riseTop, 0);
-  if (t <= WRISTS) return hermite((t - TUNE.apex) / (WRISTS - TUNE.apex), WRISTS - TUNE.apex, TUNE.upApex, 0, 0, 0);
-  return 0;
-}
-
-/** Cut 1, the rise and the strike as one motion (SHOW to END1), in the plane through his hands. */
-function strikePose(out: BladePose, t: number, f: DisarmFrame): BladePose {
-  setPlane(f, f.G, BAT_TILT);
-  solveStrikePivot(f.G, TUNE.batR, TUNE.batTh);
-  if (t < TOP) {
-    // The rise: from the entry under the screen up to the top on the left. At the top the pivot's turn and the guard's
-    // sideways drift have stopped, but the climb has not (`riseTop`), so the blade never stands still.
-    arcKey(TUNE.wind1Th, TUNE.batR, _k);
-    const h = TOP - SHOW;
-    const u = Math.max(0, (t - SHOW) / h);
-    const e = TUNE.entry;
-    const up = hermite(u, h, e.drop, TUNE.upTop, TUNE.riseIn, TUNE.riseTop);
-    _k.a = hermite(u, h, e.a, _k.a, 0, 0);
-    _k.b = hermite(u, h, e.b, _k.b, 0, 0);
-    _k.th = hermite(u, h, e.th, _k.th, 0, 0);
-    return placeStrike(out, _k, up);
-  }
-  return placeStrike(out, arcKey(strikeTh(t), TUNE.batR, _k), strikeUp(t));
+/** How much of the throat cut's curve the blade is on at `t`: 0 to `END1`, 1 from `WIND2`, eased with no speed at either end. */
+export function coilMix(t: number): number {
+  const u = seg(t, END1, WIND2);
+  return u * u * u * (u * (u * 6 - 15) + 10);
 }
 
 /** Pure blade pose at `t` (from `SHOW` to `END2` and after), in view space, into `out`. */
 export function disarmPose(out: BladePose, t: number, f: DisarmFrame): BladePose {
-  // 1. RISE INTO THE CUT (0.18..0.45): one motion, edge first through both wrists at 0.42.
-  if (t <= END1) return strikePose(out, t, f);
+  // 1. RISE INTO THE BAT: one motion, flat first through his rifle at `BAT`.
+  if (t <= END1) return batPose(out, t, f);
+  // 3. THE THROAT CUT: the point exact on `throat` at `THROAT`, stopped dead at `END2`.
+  if (t >= WIND2) return throatPose(out, Math.min(t, END2), f);
+  // 2. THE COIL: the bat's follow-through, still moving, mixed into the cut's wind-up, already moving. The quarter turn
+  // from flat first to edge first is the turn between the two.
+  const w = coilMix(t);
+  batPose(_pa, t, f);
+  throatPose(_pb, t, f);
+  out.guard.lerpVectors(_pa.guard, _pb.guard, w);
+  guardFrame(_pa.dir, _pa.edge, _qa);
+  guardFrame(_pb.dir, _pb.edge, _qb);
+  _qa.slerp(_qb, w);
+  out.dir.set(0, 0, -1).applyQuaternion(_qa);
+  out.edge.set(0, -1, 0).applyQuaternion(_qa);
+  return out;
+}
 
-  // 2. RECOVERY (0.45..0.60): keep the 16 ms straddle frame, then lift & turn through edge-up (the hand slides round the
-  // hilt meanwhile: `gripAt`); still 0.60..0.64.
-  if (t < CUT2) {
-    const u = inOut(seg(t, END1 + 0.018, WIND2));
-    strikePose(_pa, END1, f);
-    if (u <= 0) {
-      out.guard.copy(_pa.guard);
-      out.dir.copy(_pa.dir);
-      out.edge.copy(_pa.edge);
-      return out;
-    }
-    _mid.copy(_n);
-    setPlane(f, f.T, 0);
-    solvePivot(f.T, TIP_ALONG, TUNE.throatR, TUNE.throatTh);
-    placeEdge(_pb, arcKey(TUNE.wind2Th, TUNE.throatR, _k));
-    out.guard.lerpVectors(_pa.guard, _pb.guard, u);
-    guardFrame(_pa.dir, _pa.edge, _qa);
-    guardFrame(_pb.dir, _pb.edge, _qb);
-    // Half way: the blade between the two, its edge up (square to both planes' up, so the turn goes over the top).
-    _md.addVectors(_pa.dir, _pb.dir).normalize();
-    _mid.addScaledVector(_md, -_mid.dot(_md)).normalize().multiplyScalar(TURN_OVER);
-    guardFrame(_md, _mid, _qm);
-    if (u < 0.5) _qa.slerp(_qm, u * 2);
-    else _qa.copy(_qm).slerp(_qb, u * 2 - 1);
-    out.dir.set(0, 0, -1).applyQuaternion(_qa);
-    out.edge.set(0, -1, 0).applyQuaternion(_qa);
-    return out;
-  }
-
-  // 4. THE THROAT CUT (0.64..0.71): fast level forehand right to left on exact pivot arc; tip exact on `throat` at 0.67.
-  setPlane(f, f.T, 0);
-  solvePivot(f.T, TIP_ALONG, TUNE.throatR, TUNE.throatTh);
-  const tc = Math.min(t, END2);
-  const th = cut2Smooth(tc, CUT2, THROAT, END2, TUNE.wind2Th, TUNE.throatTh, TUNE.end2Th, TUNE.throatRate);
-  return placeEdge(out, arcKey(th, TUNE.throatR, _k));
+const _axis = new THREE.Vector3();
+/**
+ * The stopped blade settling: `from` (the pose at `END2`) with the guard sunk and the point dipped by how far through
+ * the settle it is at `t`, into `out`. No turn about the blade's length.
+ */
+export function settlePose(out: BladePose, from: BladePose, t: number): BladePose {
+  const e = inOut(seg(t, END2 + SETTLE_AFTER, END2 + SETTLE_AFTER + SETTLE));
+  out.guard.copy(from.guard);
+  out.guard.y -= TUNE.settleDrop * e;
+  // Dip the point: turn the blade's line toward straight down, about the level axis square to it.
+  _axis.set(-from.dir.z, 0, from.dir.x);
+  if (_axis.lengthSq() < 1e-8) _axis.set(1, 0, 0);
+  _axis.normalize();
+  out.dir.copy(from.dir).applyAxisAngle(_axis, -TUNE.settleDip * e);
+  out.edge.copy(from.edge).applyAxisAngle(_axis, -TUNE.settleDip * e);
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -453,62 +477,115 @@ export function disarmPose(out: BladePose, t: number, f: DisarmFrame): BladePose
 const _f = disarmFrame();
 const _pose = bladePose();
 const _stopPose = bladePose();
+const _restPose = bladePose();
 let stopped = false;
+let pushes = 0;
+let tilted = false;
 
 function begin(api: SceneApi): void {
   pushes = 0;
+  tilted = false;
+  _f.tilt = THROAT_TILT;
   frameRead = false;
   gunFrozen = false;
   throatFrozen = false;
   stopped = false;
   api.katana.clip(null);
   api.katana.trail(false);
+  api.ctx.audio.duck(MUSIC_DUCK, KILL + MUSIC_BACK);
 }
 
 function frame(api: SceneApi, t: number): void {
   if (t < SHOW) return;
   readWorldFrame(api, t);
   if (!frameRead) return;
-  // 6. THE SHAKE has the blade from `SHAKE_AT`.
-  if (stopped && shakeFrame(api, t, SHAKE_AT, _stopPose, HOLD)) return;
-  viewFrame(api, _f);
+  // 7. THE SHAKE has the blade from `SHAKE_AT`, from where it settled.
+  if (stopped && shakeFrame(api, t, SHAKE_AT, _restPose, HOLD)) return;
   if (!stopped) {
+    viewFrame(api, _f);
+    // The cut's plane for this man, once, from where his throat is as the katana comes up.
+    if (!tilted) {
+      _f.tilt = cutTilt(_f);
+      tilted = true;
+    }
     disarmPose(_pose, Math.min(t, END2), _f);
     if (t >= END2) {
       _stopPose.guard.copy(_pose.guard);
       _stopPose.dir.copy(_pose.dir);
       _stopPose.edge.copy(_pose.edge);
+      settlePose(_restPose, _stopPose, END2 + SETTLE_AFTER + SETTLE);
       stopped = true;
     }
-    api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', gripAt(t));
+    api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', TURN);
     return;
   }
-  // 5. THE WATCH (0.71..1.08): blade stopped dead on the left in view space (zero roll, zero drift).
-  api.katana.pose(_stopPose.guard, _stopPose.dir, _stopPose.edge, 'one', TURN);
+  // 6. THE WATCH: stopped dead low on the left in view space, then settling a hand's width.
+  settlePose(_pose, _stopPose, t);
+  api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', TURN);
 }
 
+const SPARK_STEEL = 0xfff0c0;
 const SPARK_ENERGY = 0x8fe6ff;
 const CALL = {
   push: 'disarm:push',
-  hands: 'disarm:hands',
+  bat: 'disarm:bat',
+  clang: 'disarm:clang',
+  neck: 'disarm:neck',
   trailOn: 'disarm:trailOn',
   throat: 'disarm:throat',
   artery: 'disarm:artery',
   trailOff: 'disarm:trailOff',
 } as const;
+/**
+ * Seconds each swing's loudest moment comes before its hit (`swingCues` alone puts it on the hit, where the game's own
+ * swings have it; here a clang and a blade in flesh land there, and the swing was not heard under them), and how loud
+ * each swing stack is played (the catalog's level: a low whoosh louder only eats the mix's headroom, see `BRIGHT`).
+ */
+export const SWING_LEAD = 0.06;
+export const SWING_VOLUME = { bat: 1, throat: 1 } as const;
+/**
+ * The air of each swing above the room's hum. The katana's swing stacks are low whooshes (nearly all under 400 Hz, where a
+ * reactor room's bed is loudest), so each gets one bright layer of the katana's own over it: the cleave's rush for the
+ * backhand, the stab's thin hiss and the blade's ring for the cut.
+ */
+export const BRIGHT = {
+  bat: { id: 'katana_cleave_air', volume: 2 },
+  throat: { id: 'katana_stab_air', volume: 6 },
+  /** And the steel's own ring as the blade leaves the coil for the cut. */
+  ring: { id: 'katana_shing', volume: 2 },
+} as const;
+/**
+ * The blade in his neck: the katana in flesh (its thump), the katana's wet rip (bright, the part that is heard over the
+ * room) and the cut throat's stack, each at this share of the catalog's level.
+ */
+export const NECK_VOLUME = { flesh: 1.2, rip: 1, throat: 1.6 } as const;
+/**
+ * Seconds the clang and the blade-in-neck sounds start before their contacts. Their files are loudest 0 to 0.14 s in (the
+ * clang) and 0.03 to 0.19 s in (the flesh hit, the rip), depending on the take: started on the contact, some takes had the
+ * clang trailing its sparks and the neck cut landing under the kill.
+ */
+export const CLANG_LEAD = 0.04;
+export const NECK_LEAD = 0.05;
+/** The music is held down this much (0..1) from the first frame until `MUSIC_BACK` after the kill, so the blade is heard. */
+export const MUSIC_DUCK = 0.85;
+export const MUSIC_BACK = 0.3;
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['katana_flesh_hit', 'katana_slice_kill', 'katana_throat', 'katana_energy_sear'];
-/** The rifle falls with his hands (his body axes: a little to his left, down, toward the player). */
-export const GUN_DIR: V3 = [0.35, -0.6, 0.25];
-export const GUN_SPEED = 1.2;
-/** The way the blade travels through his wrists (his body axes: his right to his left, screen left to right). */
-export const HANDS_DIR: V3 = [1, -0.1, 0];
+export const CALL_SOUNDS: readonly string[] = ['katana_deflect_block', 'katana_flesh_hit', 'katana_stab_rip', 'katana_throat', 'katana_energy_sear'];
+/** The rifle is knocked away (his body axes: to his left, the screen's right; a little up; a little behind him). */
+export const GUN_DIR: V3 = [1, 0.3, -0.2];
+export const GUN_SPEED = 7.5;
+/** The way the flat goes through his rifle (his body axes: his right to his left, screen left to right), for the sparks. */
+export const BAT_DIR: V3 = [1, 0.3, 0];
 /** The spurt at the throat cut: off to the screen's left (his right), the way the blade was going, a little up and out. */
 export const HIT_DIR: V3 = [-1, 0.15, 0.2];
 /** The artery after it: straight out of his neck at the camera (his front, the eye a little above his throat). */
 export const SPRAY_DIR: V3 = [0, 0.06, 1];
-/** The throat cut's plane in his body axes (level through his throat), for the gash and the energy blade's seam. */
-export const NECK_PLANE: SlicePlane = { at: 'throat', normal: [0, 1, 0] };
+/**
+ * The throat cut's plane in his body axes (through his throat, rising toward his back as the blade climbs to it at `tilt`),
+ * for the gash and the energy blade's seam. `NECK_PLANE` is a Trooper's.
+ */
+export const neckPlane = (tilt: number): SlicePlane => ({ at: 'throat', normal: [0, Math.cos(tilt), -Math.sin(tilt)] });
+export const NECK_PLANE: SlicePlane = neckPlane(THROAT_TILT);
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _v = new THREE.Vector3();
@@ -517,33 +594,37 @@ function cue(api: SceneApi, name: string): void {
   if (shakeCue(api, name)) return;
   const { ctx, energy } = api;
   switch (name) {
-    case CALL.hands: {
+    case CALL.bat: {
       api.point('gun', _c);
-      api.bodyDir(HANDS_DIR, _d).normalize();
-      // The rifle goes first (it is still in his hands), then both hands at the wrist: his right first, the blade's way.
+      api.bodyDir(BAT_DIR, _d).normalize();
       api.dropGun(GUN_DIR, GUN_SPEED);
-      api.sever('handR');
-      api.sever('handL');
-      // What is left of his arms is knocked along the blade's way, then hangs.
-      api.char.anim?.flinch?.(HB.foreArmR, _d, 0.7, _c);
-      api.char.anim?.flinch?.(HB.foreArmL, _d, 0.7, _c);
+      // His arms are knocked along the blade's way before they come up empty.
+      api.char.anim?.flinch?.(HB.foreArmR, _d, 0.5, _c);
+      api.char.anim?.flinch?.(HB.foreArmL, _d, 0.5, _c);
       if (energy) {
         ctx.fx.sparks(_c, _d, 22, SPARK_ENERGY);
         ctx.fx.embers(_c, 6, 0.18);
         ctx.render.lights?.flash(_c, SPARK_ENERGY, 3, 2.5, 0.14);
-        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
-        // Flesh and bone, not steel on steel: blood off the cut, no sparks.
-        ctx.fx.bloodHit(_c, _d, 0.8);
-        api.katana.blood(0.5);
-        // Through two wrists: the blade in flesh and the clean cut of a limb (the katana's kill cut).
-        ctx.audio.play('katana_flesh_hit', { position: _c });
-        ctx.audio.play('katana_slice_kill', { position: _c });
+        ctx.fx.sparks(_c, _d, 16, SPARK_STEEL);
+        ctx.render.lights?.flash(_c, SPARK_STEEL, 1.6, 2, 0.08);
       }
       break;
     }
+    case CALL.clang:
+      // The flat of the blade on the rifle: steel on steel, the katana's block clang (its armour hit carries a body's thump).
+      ctx.audio.play('katana_deflect_block', { position: api.point('gun', _c) });
+      break;
+    case CALL.neck:
+      // The blade in his neck: the katana in flesh and its wet rip. The energy blade sears instead, on the contact.
+      if (energy) break;
+      api.point('throat', _c);
+      ctx.audio.play('katana_flesh_hit', { position: _c, volume: NECK_VOLUME.flesh });
+      ctx.audio.play('katana_stab_rip', { position: _c, volume: NECK_VOLUME.rip });
+      break;
     case CALL.trailOn:
-      api.katana.trail(true);
+      // A short ribbon: it marks the swing and is gone before it can lie over him as a veil (the core's own lasts 0.18 s).
+      api.katana.trail(true, TRAIL_LIFE);
       break;
     case CALL.throat:
       api.point('throat', _c);
@@ -552,16 +633,15 @@ function cue(api: SceneApi, name: string): void {
       if (energy) {
         ctx.fx.sparks(_c, _d, 18, 0xffb060);
         ctx.fx.embers(_c, 4, 0.15);
-        api.cutLine(NECK_PLANE);
+        api.cutLine(neckPlane(_f.tilt));
         ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
-        // The tip opens his throat: the katana in flesh and the cut throat, first, so the spurt's own jet cannot take the
-        // throat's jet layer on this frame (one `blood_spray_jet` a frame).
-        ctx.audio.play('katana_flesh_hit', { position: _c });
-        ctx.audio.play('katana_throat', { position: _c });
+        // The tip opens his throat (the blade's own sounds started `NECK_LEAD` ago): the cut throat first, so the spurt's
+        // own jet cannot take the throat's jet layer on this frame (one `blood_spray_jet` a frame).
+        ctx.audio.play('katana_throat', { position: _c, volume: NECK_VOLUME.throat });
         hitSpurt(api, _c, _d);
         // The gash along the blade's line across his neck (gore/bladeGash.ts): the katana's own wound on the cut's plane.
-        api.bodyDir(NECK_PLANE.normal, _v).normalize();
+        api.bodyDir(neckPlane(_f.tilt).normal, _v).normalize();
         ctx.gore.wound(api.char, {
           amount: 60, type: 'slash', point: _c.clone(), dir: _d.clone(), force: 0, source: 'sword',
           region: 'chest', bone: HB.neck, slicePlaneNormal: _v.clone(), from: ctx.player.eye.clone(),
@@ -576,7 +656,7 @@ function cue(api: SceneApi, name: string): void {
       if (!energy) ctx.fx.lensBlood(0.3);
       break;
     case CALL.trailOff:
-      api.katana.trail(false);
+      api.katana.trail(false, TRAIL_LIFE);
       break;
     case CALL.push: {
       // The energy blade's kill burns him away (floats up as ash): nothing to shove.
@@ -588,7 +668,6 @@ function cue(api: SceneApi, name: string): void {
     }
   }
 }
-let pushes = 0;
 
 /** The one spurt at the throat cut, along `dir`: a jet, a spray and a line of drops thrown that way. */
 function hitSpurt(api: SceneApi, at: THREE.Vector3, dir: THREE.Vector3): void {
@@ -604,6 +683,9 @@ function hitSpurt(api: SceneApi, at: THREE.Vector3, dir: THREE.Vector3): void {
 }
 /** Drops the throat spurt throws to the left. */
 export const HIT_DROPS = 8;
+
+/** The tilt the last scene's cut used (for the tests and the arm check). */
+export const lastTilt = (): number => _f.tilt;
 
 function killed(api: SceneApi): void {
   api.katana.blood(1);
@@ -622,14 +704,11 @@ function end(api: SceneApi): void {
 // The scene
 // ---------------------------------------------------------------------------------------------
 
-/**
- * Victim arm postures (`flare: 0` on every key: never scarecrow arms). With his hands off, his arms hang at his sides: the
- * wrist targets straight down from each shoulder a little out from his thighs, never across his chest.
- */
-const ARMS_HANG = { hands: 1, x: 0.17, y: -0.9, z: 0.06, flare: 0 } as const;
+/** His arms once the rifle is gone (`flare: 0` on every key: never scarecrow arms): thrown up and apart, empty. */
+const HANDS_EMPTY = { hands: 1, x: 0.1, y: 0.34, z: 0.04, flare: 0 } as const;
+/** And after the cut: falling away to his sides. */
+const HANDS_FALL = { hands: 1, x: 0.16, y: -0.3, z: 0.08, flare: 0 } as const;
 
-/** Left hand open, low on the left for the one-handed cuts; palm faces right/down, fingers forward-up. */
-const LEFT_OPEN = { palm: [0.65, -0.35, -0.65], fingers: [0.25, 0.72, -0.64] } as const;
 const WAIT_L = { palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3] } as const;
 const WAIT_R = { palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3] } as const;
 
@@ -637,34 +716,36 @@ const right: readonly HandKey[] = [
   { t: 0, at: { view: OUT_R }, ...WAIT_R, pose: HANDS.hilt },
   shakeRightOut(SHAKE_AT),
 ];
+/** The left hand stays out of the picture: these are one-handed swings, and a hand held still in the corner read as a prop. */
 const left: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open },
-  { t: 0.22, at: { view: [-0.28, -0.26, -0.34] }, ...LEFT_OPEN, pose: HANDS.open, ease: 'inOut' },
-  { t: SHAKE_AT, at: { view: [-0.28, -0.26, -0.34] }, ...LEFT_OPEN, pose: HANDS.open },
-  { t: SHAKE_AT + 0.18, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open, ease: 'inOut' },
 ];
 
 const cues: readonly Cue[] = ([
   { t: 0.05, say: 'victim' },
   { t: 0.22, sound: 'gear_rustle' },
-  // Each swing peaks on its hit: the edge through his wrists at WRISTS, the tip through his throat at THROAT.
-  ...swingCues(WRISTS, 'katana_swing_light'),
-  { t: CUT1, call: CALL.trailOn },
-  { t: WRISTS, shake: 0.25 },
-  { t: WRISTS, kick: [0, -0.03] },
-  { t: WRISTS, call: CALL.hands },
-  { t: 0.44, sound: 'vox_pain', volume: 0.8 },
-  { t: 0.5, call: CALL.trailOff },
-  ...swingCues(THROAT, 'katana_swing_light'),
-  { t: CUT2, call: CALL.trailOn },
+  // Each swing is heard before its hit, not under it: its loudest moment is `SWING_LEAD` ahead of the clang and of the
+  // blade in his neck, while the blade is at its fastest on the screen. The backhand is the heavy swing, the cut the light.
+  ...swingCues(BAT - SWING_LEAD, 'katana_swing_heavy', { volume: SWING_VOLUME.bat }),
+  { t: +(BAT - SWING_LEAD - 0.05).toFixed(3), sound: BRIGHT.bat.id, volume: BRIGHT.bat.volume },
+  { t: TOP + 0.03, call: CALL.trailOn },
+  { t: +(BAT - CLANG_LEAD).toFixed(3), call: CALL.clang },
+  { t: BAT, shake: 0.25 },
+  { t: BAT, kick: [-0.012, -0.02] },
+  { t: BAT, call: CALL.bat },
+  { t: END1 + 0.03, call: CALL.trailOff },
+  ...swingCues(THROAT - SWING_LEAD, 'katana_swing_light', { volume: SWING_VOLUME.throat }),
+  { t: +(THROAT - SWING_LEAD - 0.07).toFixed(3), sound: BRIGHT.throat.id, volume: BRIGHT.throat.volume },
+  { t: +(THROAT - 0.1).toFixed(3), sound: BRIGHT.ring.id, volume: BRIGHT.ring.volume },
+  { t: WIND2 + 0.02, call: CALL.trailOn },
+  { t: +(THROAT - NECK_LEAD).toFixed(3), call: CALL.neck },
   { t: THROAT, shake: 0.15 },
-  { t: THROAT, kick: [0, 0.03] },
+  { t: THROAT, kick: [0.012, 0.015] },
   { t: THROAT, call: CALL.throat },
-  { t: 0.7, sound: 'vox_choke' },
+  { t: THROAT + 0.03, sound: 'vox_choke' },
+  { t: ARTERY, shake: 0.2 },
   { t: ARTERY, call: CALL.artery },
-  { t: ARTERY, call: CALL.push },
   { t: TRAIL_OFF, call: CALL.trailOff },
-  { t: 0.85, sound: 'vox_choke', pitch: 0.85 },
   { t: +(ARTERY + BEAT).toFixed(3), call: CALL.push },
   { t: +(ARTERY + 2 * BEAT).toFixed(3), call: CALL.push },
   ...shakeCues(SHAKE_AT),
@@ -688,38 +769,43 @@ const scene: ExecScene = {
   },
   camera: [
     { t: 0.2, drop: 0, yaw: 0, pitch: 0 },
-    { t: TOP, yaw: 0.04, ease: 'inOut' },
-    { t: END1, yaw: 0.04 },
+    // The look goes with each swing a little: left with the rise, right through the bat, left again through the cut.
+    { t: TOP, yaw: 0.03, ease: 'inOut' },
+    { t: END1 + 0.04, yaw: -0.035, ease: 'inOut' },
     { t: WIND2, yaw: -0.04, ease: 'inOut' },
-    { t: END2, yaw: -0.04 },
-    { t: 0.82, yaw: 0.02, ease: 'inOut' },
-    { t: SHAKE_AT, yaw: 0.02 },
-    { t: SHAKE_AT + 0.35, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
+    { t: END2, yaw: 0.025, ease: 'inOut' },
+    { t: ARTERY, yaw: 0.02, pitch: 0 },
+    // Down with him as he is thrown and lands, so he stays in the picture; level again as the katana comes back up.
+    { t: ARTERY + 0.4, yaw: 0, pitch: -0.12, ease: 'inOut' },
+    { t: DRAW, yaw: 0, pitch: -0.12 },
+    { t: LENGTH, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
   left,
   right,
   props: [{ t: SHOW, prop: 'katana', hand: 'R', show: true, socket: 'gripR' }, shakeHide(SHAKE_AT)],
   victim: [
     // Panicked, still holding his rifle with the muzzle hanging, shaking.
-    { t: 0.06, shape: { hands: 0, droop: 0.5, bend: -0.05, head: -0.1, tremble: 2.0, flare: 0 }, rate: 14, pull: 0 },
-    { t: WRISTS - 0.01, shape: { hands: 0, droop: 0.5, bend: -0.05, head: -0.1, tremble: 2.0, flare: 0 }, rate: 14, pull: 0 },
-    // Both hands off: what is left of his arms drops and hangs at his sides; he reels back, head back, half a step.
-    { t: WRISTS, shape: { ...ARMS_HANG, roll: -0.12, head: -0.25, bend: -0.06, tremble: 0.6 }, rate: 18, pull: -0.03 },
-    // Stumbling back in shock, throat wide open, arms hanging.
-    { t: 0.52, shape: { ...ARMS_HANG, roll: -0.1, head: -0.32, bend: -0.06, tremble: 0.5 }, rate: 12, pull: -0.04 },
-    // The throat cut kills him on its frame (`KILL`): from there he is a ragdoll, no posture of his own.
+    { t: 0.06, shape: { hands: 0, droop: 0.5, bend: -0.05, head: -0.1, tremble: 2.0, quake: 1.1, breath: 1.4, flare: 0 }, rate: 14, pull: 0 },
+    { t: BAT - 0.01, shape: { hands: 0, droop: 0.5, bend: -0.05, head: -0.1, tremble: 2.0, quake: 1.1, breath: 1.4, flare: 0 }, rate: 14, pull: 0 },
+    // Rifle knocked away: his arms come up empty, he is rocked the blade's way and back, head back, half a step back.
+    { t: BAT, shape: { ...HANDS_EMPTY, roll: -0.1, head: -0.25, bend: -0.08, tremble: 1.0, quake: 0.9, breath: 1.4 }, rate: 30, pull: -0.03 },
+    // Upright again (square to the player, so the throw takes him straight back), throat wide open.
+    { t: 0.58, shape: { ...HANDS_EMPTY, roll: 0, head: -0.35, bend: -0.08, tremble: 1.0, quake: 0.9, breath: 1.4 }, rate: 16, pull: -0.05 },
+    { t: THROAT, shape: { ...HANDS_EMPTY, roll: 0, head: -0.35, bend: -0.08, tremble: 1.0, quake: 0.9, breath: 1.4 }, rate: 16, pull: -0.05 },
+    // The cut: his head is thrown back, his arms start to fall. A tenth of a second, then the artery takes him (`KILL`).
+    { t: THROAT + 0.015, shape: { ...HANDS_FALL, roll: 0, head: -0.5, bend: -0.14, tremble: 0.4, quake: 0.6 }, rate: 22, pull: -0.05 },
   ],
   cues,
   kill: {
-    // Back (away from the camera) at his collar, as the blood leaving his neck would throw him: he goes over onto his back.
+    // Straight back (away from the camera), as the blood leaving his neck throws him: off his feet and onto his back.
     type: 'slash', region: 'chest', at: 'collar', dir: [0, 0, -1], force: KILL_FORCE, over: 100,
-    fling: { speed: 0.8, dir: [0, 0, -1], up: 0 }, seize: DEATH_SEIZE,
+    fling: { speed: THROW.speed, dir: [0, 0, -1], up: THROW.up }, seize: DEATH_SEIZE,
   },
-  // The point on his throat at 0.67, for `metrics().muzzleGap` (9.4: within 2 cm).
+  // The point on his throat at `THROAT`, for `metrics().muzzleGap` (9.4: within 2 cm).
   contact: { t: THROAT, at: 'throat', prop: 'katana', socket: 'tip' },
   cuts: [
-    // One motion from the first frame: no wind-up hold to measure (`noWind`), and it runs on into the follow-through.
-    { from: CUT1, to: END1, tip: 0.8, noWind: true, noStop: true },
+    // One motion from the first frame: no wind-up hold to measure (`noWind`), and it runs on into the coil (`noStop`).
+    { from: CUT1, to: END1, flat: true, tip: 0.8, noWind: true, noStop: true },
     { from: CUT2, to: END2, tip: 0.9 },
   ],
   turns: [TURN_WINDOW, shakeTurn(SHAKE_AT)],

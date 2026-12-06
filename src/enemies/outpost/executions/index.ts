@@ -2319,9 +2319,9 @@ class KatanaHands implements KatanaApi {
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
   }
-  trail(on: boolean): void {
-    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3).
-    this.hands?.trail?.(on, this.run.energy ? 0.24 : 0.18);
+  trail(on: boolean, life?: number): void {
+    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3), unless the scene gives its own.
+    this.hands?.trail?.(on, life ?? (this.run.energy ? 0.24 : 0.18));
   }
   blood(amount: number): void {
     // The energy blade never carries blood (owner, 2026-12-05).

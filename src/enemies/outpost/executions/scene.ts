@@ -276,8 +276,8 @@ export interface KatanaApi {
   poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
   /** The blade drawn only this far from the guard; null draws it whole. */
   clip(metres: number | null): void;
-  /** The afterimage ribbon. */
-  trail(on: boolean): void;
+  /** The afterimage ribbon. `life`: seconds a point of it lasts (left out: 0.18 for steel, 0.24 for the energy blade). */
+  trail(on: boolean, life?: number): void;
   /** 0..1 blood on the blade; 0 clears it. */
   blood(amount: number): void;
   /** The energy blade's length 0..1. */
