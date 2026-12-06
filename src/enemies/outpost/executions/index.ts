@@ -1862,7 +1862,7 @@ type MaybeGore = {
   precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]): void;
   cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
-  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number }): void;
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
   flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
 };
 
@@ -2020,7 +2020,7 @@ class Api implements SceneApi {
   throatSpray(dir: V3): void {
     const run = this.r;
     const gore = this.x.w.ctx.gore as MaybeGore;
-    gore.throatSpray?.(run.char, bodyDir(run.e.yaw, dir, new THREE.Vector3()).normalize());
+    gore.throatSpray?.(run.char, bodyDir(run.e.yaw, dir, new THREE.Vector3()).normalize(), { vaporize: run.energy });
   }
   flick(length: number): void {
     this.x.flick(this.r, length);
