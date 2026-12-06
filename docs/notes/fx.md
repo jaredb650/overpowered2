@@ -162,6 +162,8 @@ fx.bloodDrip?(pos, velocity?, size?)         // one drop that lands as a small s
 fx.bloodPuff?(pos, dir, weight?, scale?)     // the impact puff of a round on flesh; see The impact puff
 fx.heatShimmer(pos, radius, seconds)
 fx.burst?.(pos, normal, scale?)              // a 20 mm round going off: see below. Optional on the contract
+fx.kneeTrail?(target)                        // flying-knee condensation trail, sonic rings and smoke wisps; see below
+fx.kneeTrailStop?(target)                    // stops new emission on wall splat; already-drawn trail fades naturally
 fx.muzzleFlash(pos, dir, kind, view?)
 ```
 
@@ -478,6 +480,40 @@ ring of air square to the throw on the `waves` ring (radius 0.75 m at 18 m/s, ea
 the ring's radius and the grit's count and speed. At most 20 records a burst (`KICK_BURST_RECORDS`), 4 bursts a frame and 8
 alive (`KICK_BURST_PER_FRAME`, `KICK_BURST_CAP`, a burst lives 0.8 s); past either it draws nothing. Nothing allocated per call.
 Tests: `recipes/kickBurst.test.ts`.
+
+## The flying-knee flight trail (2026-12-06)
+
+`recipes/kneeTrail.ts`, `fx.kneeTrail(target)` / `fx.kneeTrailStop(target)` (plus `fx.kneeTrailStats?.()` for probes):
+a cold contrail following a trooper launched at ~60 m/s by a flying knee (lethal or non-lethal; `enemies/damage.ts`,
+`enemies/kickKills.ts`, `weapons/melee/kickFlight.ts`). Strictly cold off-white and pale slate-blue (linear colour capped at
+0.68, well below bloom's 1.1 threshold / 0.55 soft knee: zero glow/bloom). Three pooled parts, zero per-frame allocations:
+
+1. **Vapor trail (`core.vaporHose`, `HoseLayer` with `KNEE_VAPOR_HOSE`, `renderOrder = ORDER.rings - 1`):** camera-facing
+   condensation ribbon through the pelvis/torso path. 0.36 m wide at the body (`vaporWidthStart`), tapering at the nose and
+   widening/softening to 0.58 m (`vaporWidthEnd`) as each point fades over 0.85 s (`vaporLife`). Drawn with a cold off-white
+   core `(0.58, 0.63, 0.68)` inside a pale cool-slate contrast sheath `(0.14, 0.20, 0.28)` modulated by 3-octave turbulent
+   wisp noise so it reads against both the dark floor and light concrete walls. 8 pooled slots × 96 points = 768 max points
+   (`KNEE_TRAIL.maxTrails`, `KNEE_TRAIL.maxPoints`); 0 draw calls when idle, 1 draw call when active.
+2. **Shock rings (`core.waves` + `core.shimmer.hoop`):** thin Gaussian translucent sonic pulses (`layers/rings.ts` soft-sonic
+   mode via negative `aS.w`) perpendicular to flight while speed > 30 m/s (`ringMinSpeed`), every 3.5 m (`ringStep`), max 5
+   per flight (`ringCap`). Expands from 0.4 m to 1.6 m diameter in 0.20 s (`ringStart`, `ringEnd`, `ringLife`) with peak
+   opacity 0.28 (`ringPeakOpacity` ≤ 0.35), cold `hot(0xc6dcf0, 0.50)`, paired with subtle air refraction (`shimmer.hoop`).
+3. **Smoke trail (`core.smoke`, `Lit`):** tiny cold grey wisps (`hot(0x7c8b9c, 0.42)`, `0.11–0.15 m` → `0.19–0.25 m` across)
+   shed every 0.34 m (~3/m, capped 5/frame), drifting and fading over `0.90–1.15 s` at peak opacity 0.22 (`smokePeakOpacity`
+   ≤ 0.25, range 0.17–0.22).
+
+**Rules & co-op:** waits while `ctx.time.scale <= 0.15` (the 1% slow-mo hold) so nothing emits before release; in co-op
+(no hold) emission begins on contact. Tracks `char.pelvis` / `char.torso` on world time (`ctx.time.dt`) and switches to the
+severed torso (`gore:limb` with chest mask) if waist-split mid-flight. Stops emitting when smoothed speed drops under 10 m/s
+(`minSpeed`), on wall splat (`kneeTrailStop`), or after 1.5 s (`maxFlight`), whichever first; already-drawn points fade out
+naturally. Co-op guests drive the same pool locally from existing `hit`/`kill` (`source === 'flyingKnee'`) and
+`ksplat`/`wallSplat` events with no new network messages.
+
+**Measured (1440×900 dpr 2, 60 fps clips):** zero emission during the 1.47 s hold; open-floor visible trail length **20.42 m**
+at 0.3 s after release (peak 23.71 m, 5 rings, 60 smoke wisps, 60.0 fps / `longestGapMs: 16.7 ms` — zero frames > 20 ms);
+4 m wall scene visible length **3.07 m** at 0.3 s (stops at 0.05 s on wall splat, 1 ring, 9 wisps, 59.6 fps).
+Tests: `src/fx/recipes/kneeTrail.test.ts` (emitter rules, pool cap, waist-split tracking, and co-op guest `showDamage` /
+`replayDeath` / `KickKills.applyRemote` path).
 
 ## The Mattock slug's world impact (2026-12-04)
 

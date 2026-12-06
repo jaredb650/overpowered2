@@ -199,7 +199,15 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   plays `knee_land` (plus `knee_land_kill` on lethal hits) layered over `kick_hit` and `hit_punch`, and pulses local screen
   exposure +40% with a cool-white tint (20 ms rise, 30 ms hold, 90 ms fade; skipped when `reduceFlashes` is on). In co-op,
   `melee:fx` `kickBurst` carries `y = 1` (with `KICK_BURST_SPEED_MAX` raised to 80) so teammates see `kneeBoom` and hear
-  positional `knee_land` without the local screen flash. **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under
+  positional `knee_land` without the local screen flash. **Flight trail** (`fx/recipes/kneeTrail.ts`, `fx.kneeTrail` /
+  `fx.kneeTrailStop`; see `docs/notes/fx.md`, "The flying-knee flight trail"): every flying-knee launch (lethal or not)
+  trails a cold off-white/pale-blue condensation streak (0.36 m at the body widening to 0.58 m as it softens over 0.85 s),
+  faint perpendicular sonic shock rings (peak opacity 0.28, 0.4 → 1.6 m in 0.20 s, every 3.5 m above 30 m/s, max 5) paired
+  with air refraction, and tiny low-opacity smoke wisps (peak opacity 0.22, ~0.11–0.25 m, ~1 s). Waits through the 1%
+  slow-mo hold (starts immediately in co-op where there is no hold), follows the pelvis/torso (or severed torso on a waist
+  split) on world time, and stops emitting under 10 m/s, on wall splat, or after 1.5 s; already-drawn trail fades naturally.
+  Co-op guests drive it cosmetically from the existing `hit`/`kill` (`source === 'flyingKnee'`) and `ksplat`/`wallSplat`
+  events with zero new network messages. **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under
   `CCD_OFF` 9): Rapier CCD on every part of a chain shoved or flung that fast, so a body at 60 m/s meets the wall and splats
   instead of passing through it.
 - **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):

@@ -10,6 +10,7 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *   aP  centre xyz, birth    aN  normal xyz, life
  *   aC  HDR colour rgb, alpha
  *   aS  final radius, band (fraction of radius), curve (0 original accelerating, 1 ease-out), white tint
+ *       (when aS.w < 0: soft sonic mode where -aS.w is start radius fraction, smooth quadratic fade, Gaussian band)
  */
 const ATTRS = ['aP', 'aN', 'aC', 'aS'] as const;
 
@@ -19,6 +20,8 @@ attribute vec4 aN;
 attribute vec4 aC;
 attribute vec4 aS;
 varying vec3 vColor;
+varying float vAcross;
+varying float vSoft;
 ${COMMON_VERT}
 
 void main() {
@@ -32,7 +35,10 @@ void main() {
   float accel = pow(1.0 + k * 25.0, 1.5) / 132.6;
   float inv = 1.0 - k;
   float ease = 1.0 - inv * inv * inv;
-  float r = aS.x * mix(accel, ease, aS.z);
+  bool soft = aS.w < 0.0;
+  float r = soft
+    ? aS.x * mix(-aS.w, 1.0, ease)
+    : aS.x * mix(accel, ease, aS.z);
 
   vec3 n = aN.xyz;
   vec3 ref = abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
@@ -46,17 +52,32 @@ void main() {
   vec3 world = aP.xyz + (u * position.x + v * position.y) * radius;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
 
-  // Holds full strength for 80% of life, then pops off, as the original did.
-  float fade = clamp((1.0 - k) / 0.2, 0.0, 1.0);
-  vec3 c = mix(aC.rgb, vec3(max(aC.r, max(aC.g, aC.b))), k * aS.w);
-  vColor = c * aC.a * fade;
+  vAcross = position.z;
+  vSoft = soft ? 1.0 : 0.0;
+  if (soft) {
+    // Faint sonic pulse: smooth quadratic fade, no whiten/bloom spike.
+    float fade = inv * inv;
+    vColor = aC.rgb * aC.a * fade;
+  } else {
+    // Holds full strength for 80% of life, then pops off, as the original did.
+    float fade = clamp((1.0 - k) / 0.2, 0.0, 1.0);
+    vec3 c = mix(aC.rgb, vec3(max(aC.r, max(aC.g, aC.b))), k * aS.w);
+    vColor = c * aC.a * fade;
+  }
 }
 `;
 
 const FRAG = /* glsl */ `
 varying vec3 vColor;
+varying float vAcross;
+varying float vSoft;
 void main() {
-  gl_FragColor = vec4(vColor, 0.0);
+  vec3 col = vColor;
+  if (vSoft > 0.5) {
+    float u = vAcross * 2.0 - 1.0;
+    col *= exp(-u * u * 4.5);
+  }
+  gl_FragColor = vec4(col, 0.0);
   ${OUTPUT_FRAG}
 }
 `;

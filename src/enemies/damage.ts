@@ -2579,6 +2579,7 @@ export class DamageModel {
     twitch: number | undefined,
   ): void {
     const { ctx } = this.w;
+    ctx.fx.kneeTrailStop?.(e.char);
     e.blood = 1;
     e.char.setBloodiness(1);
     paintWallSplatter(ctx, wallPoint, wallNormal, speed);
@@ -2770,6 +2771,7 @@ export class DamageModel {
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
+    if (cap > 0 && d?.source === 'flyingKnee') ctx.fx.kneeTrail?.(e.char);
     // Killed by the sweep or the hook: his feet go out from under him as a living man's would (`feetOut`).
     const feet = cap > 0 && d ? feetOutOf(d) : null;
     if (feet && _kickThrow.lengthSq() > 0) {
@@ -3492,6 +3494,7 @@ export class DamageModel {
       return this.knockDown(e, dir, strength, B.chest, profile, false, how);
     })();
     if (launched) {
+      if (d.source === 'flyingKnee') this.w.ctx.fx.kneeTrail?.(e.char);
       const found = this.found;
       found.level = 'thrown';
       found.strength = strength;
@@ -3649,6 +3652,7 @@ export class DamageModel {
     // Up to the kick's own cap where it is over gore's usual 30 (the flying knee's 45).
     gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.1, Math.max(30, juggleCap(src)));
     gore.aloft?.(e.char, KICK_RULES.juggle.aloft);
+    if (src === 'flyingKnee') this.w.ctx.fx.kneeTrail?.(e.char);
     this.found.level = 'thrown';
     return true;
   }
@@ -3659,6 +3663,7 @@ export class DamageModel {
     if (!gore.fling || gore.downed(e.char)?.landed !== true) return;
     if (this.kickThrowOf(e, d, _juggle, false) <= 0) return;
     gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.2);
+    if (d.source === 'flyingKnee') this.w.ctx.fx.kneeTrail?.(e.char);
   }
 
   /**
@@ -3716,6 +3721,7 @@ export class DamageModel {
    * Bosses and machines take the damage only.
    */
   private splatted(e: Enemy, d: DamageInfo, profile: ReactionProfile | null): void {
+    this.w.ctx.fx.kneeTrailStop?.(e.char);
     if (!profile) return;
     if (e.pinned) dropOff(e);
     if (!e.downed && !this.toldStands()) this.knockFlat(e, d.dir, 3);
