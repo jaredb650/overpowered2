@@ -46,7 +46,11 @@ export interface Cut extends CutArc {
   readonly d: Vec3;
   readonly e: Vec3;
   readonly n: Vec3;
-  /** The wrists' curve before contact (`whip`) and after it, matched so the blade's turn has no jolt at contact. */
+  /**
+   * The wrists' curve before contact (`whip`), and the first slope of their step after it, matched to the rate they came
+   * in at so the blade's turn has no jolt at contact (held inside -1..3, where the step neither doubles back far nor
+   * overshoots).
+   */
   readonly whipIn: number;
   readonly whipOut: number;
 }
@@ -63,30 +67,79 @@ export function solveCut(arc: CutArc): Cut {
   const e = unit(arc.sweep[0] - d[0] * k, arc.sweep[1] - d[1] * k, arc.sweep[2] - d[2] * k);
   const n: Vec3 = [d[1] * e[2] - d[2] * e[1], d[2] * e[0] - d[0] * e[2], d[0] * e[1] - d[1] * e[0]];
   const whipIn = Math.max(1, arc.whip ?? 1.4);
-  // The wrists' rate at contact, coming in; the curve going out starts at the same rate.
+  // The wrists' rate at contact, coming in; the curve going out starts at the same rate (as a slope of its own 0..1 step).
   const rate = (whipIn * (arc.wrist[1] - arc.wrist[0])) / -arc.from;
   const rest = arc.wrist[2] - arc.wrist[1];
-  const whipOut = Math.abs(rest) > 1e-4 ? Math.max(1, Math.min(4, (rate * arc.to) / rest)) : 1;
+  const whipOut = Math.abs(rest) > 1e-4 ? Math.max(-1, Math.min(3, (rate * arc.to) / rest)) : 0;
   return { ...arc, d, e, n, whipIn, whipOut };
 }
 
+/** A cut through the target, as authored: see `cutThrough`. Metres and degrees. */
+export interface Through {
+  /**
+   * The side the cut comes from, as a direction on the screen (degrees: 0 right, 90 up, 180 left, 270 down). The cutting
+   * plane holds this direction and the line from the body to the target.
+   */
+  readonly side: number;
+  /**
+   * How far the plane passes from the eye, metres, at the eye's own depth. Positive puts it a quarter turn clockwise of
+   * `side` (below the eye for a cut from the right, down and to the right of it for one from up and to the right). At 0
+   * the cut would be seen exactly edge on, as one line through the crosshair, and the blade as a needle.
+   */
+  readonly off: number;
+  /**
+   * Metres ahead of the eye at which the plane crosses the line of sight: where the target is cut. The plane runs from
+   * `off` beside the eye out to that point on the crosshair. Unset: it never crosses (the plane runs beside the line of
+   * sight all the way).
+   */
+  readonly aim?: number;
+  /** The pivot, in the plane: [metres out along the plane toward the target, metres toward `side`]. */
+  readonly pivot: readonly [number, number];
+  /** The hilt wound up, as the blow lands and at the far end, each [metres out, metres toward `side`]. */
+  readonly hilt: readonly [readonly [number, number], readonly [number, number], readonly [number, number]];
+  /**
+   * Which way the blade points at the same three, degrees from the plane's line to the target toward `side`. Above 0 it
+   * has yet to pass that line and its edge faces into the scene (by the sine of this angle); below 0 it has cut through.
+   */
+  readonly blade: readonly [number, number, number];
+  readonly whip?: number;
+}
+
 /**
- * A cut described the way it is seen: where the hilt is when the blow lands (view space), how far the lever is tipped up
- * out of the line of sight (`tilt`, degrees: 0 points the blade into the screen, 90 lays the cutting plane on the screen
- * like a clock face), and which way the hands travel across the screen (`travel`, degrees: 0 right, 90 up, 180 left, 270
- * down). The blade stands across the travel, above the hands, and the pivot is `reach[1]` back along the lever.
+ * A cut whose plane goes out through the target: the plane holds `side` and the line from beside the eye to the point on
+ * the line of sight where the target stands, so the blade reaches out from the hands toward the enemy and its edge faces
+ * into him until it has passed, instead of standing up and wiping across the screen. Authored by what the hands and the
+ * blade do: where the hilt is and which way the blade points wound up, as the blow lands and at the end. The pivot only
+ * shapes the path of the hands between those three.
  */
-export function cutAcross(hilt: Vec3, tilt: number, travel: number, rest: Omit<CutArc, 'pivot' | 'lever' | 'sweep'>): Cut {
-  const b = (tilt * Math.PI) / 180;
-  const r = (travel * Math.PI) / 180;
-  const sweep: Vec3 = [Math.cos(r), Math.sin(r), 0];
-  // On the screen the lever is square to the travel, on the side that points up.
-  let ux = -Math.sin(r);
-  let uy = Math.cos(r);
-  if (uy < 0) { ux = -ux; uy = -uy; }
-  const lever: Vec3 = [ux * Math.sin(b), uy * Math.sin(b), -Math.cos(b)];
-  const R = rest.reach[1];
-  return solveCut({ ...rest, pivot: [hilt[0] - R * lever[0], hilt[1] - R * lever[1], hilt[2] - R * lever[2]], lever, sweep });
+export function cutThrough(t: Through): Cut {
+  const r = (t.side * Math.PI) / 180;
+  const sx = Math.cos(r);
+  const sy = Math.sin(r);
+  // The plane's frame: its origin beside the eye, `out` toward the target, `side` across. Both lie in the plane.
+  const ox = t.off * sy;
+  const oy = -t.off * sx;
+  const out = t.aim ? unit(-ox, -oy, -t.aim) : ([0, 0, -1] as const);
+  const at = (p: readonly [number, number]): Vec3 => [ox + p[0] * out[0] + p[1] * sx, oy + p[0] * out[1] + p[1] * sy, p[0] * out[2]];
+  const lean = (p: readonly [number, number]) => Math.atan2(p[1] - t.pivot[1], p[0] - t.pivot[0]);
+  const long = (p: readonly [number, number]) => Math.hypot(p[1] - t.pivot[1], p[0] - t.pivot[0]);
+  const a0 = lean(t.hilt[0]);
+  const a1 = lean(t.hilt[1]);
+  const a2 = lean(t.hilt[2]);
+  const rad = Math.PI / 180;
+  const c = Math.cos(a1);
+  const s = Math.sin(a1);
+  return solveCut({
+    pivot: at(t.pivot),
+    lever: [c * out[0] + s * sx, c * out[1] + s * sy, c * out[2]],
+    // The hands travel away from `side`: the lever's angle from the line to the target falls.
+    sweep: [s * out[0] - c * sx, s * out[1] - c * sy, s * out[2]],
+    from: a1 - a0,
+    to: a1 - a2,
+    reach: [long(t.hilt[0]), long(t.hilt[1]), long(t.hilt[2])],
+    wrist: [a0 - t.blade[0] * rad, a1 - t.blade[1] * rad, a2 - t.blade[2] * rad],
+    whip: t.whip,
+  });
 }
 
 /** The reach (metres) of `cut` with its lever at `angle`: flat at contact, where the arms are thrown furthest. */
@@ -101,8 +154,11 @@ export function cutWrist(cut: Cut, angle: number): number {
     const u = Math.min(1, angle / cut.from);
     return cut.wrist[1] + (cut.wrist[0] - cut.wrist[1]) * (1 - (1 - u) ** cut.whipIn);
   }
+  // After contact: one smooth step from the wrists' angle at contact to their angle at the end, starting at the rate they
+  // came in at and arriving still. Held back until the blow, the blade is let go here and whips through what it met.
   const u = Math.min(1, angle / cut.to);
-  return cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * (1 - (1 - u) ** cut.whipOut);
+  const u2 = u * u;
+  return cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * (cut.whipOut * (u2 * u - 2 * u2 + u) + 3 * u2 - 2 * u2 * u);
 }
 
 /**

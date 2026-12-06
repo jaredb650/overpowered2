@@ -1,6 +1,7 @@
 // The katana's finish-line numbers from a sheet taken with KAT_LOG=1 (tools/scripts/katana-sheets.mjs or
 // katana-range.mjs): reads the "[kat] pose" lines in the sheet's JSON and prints, for each cut in it, how far the hands
-// travelled on screen, how well the edge led, how fast the blade turned, and the picture on the frame of contact; for a
+// travelled on screen, whether the flat ever led, how the blade lay and which way its edge faced as it landed and at the
+// end of the wind-up, how fast it went, and the picture on the frame of contact; for a
 // stab, the tip against the crosshair and the buried length frame by frame.
 //
 //   KAT=chain KAT_LOG=1 node tools/sheet.mjs ... --out tools/out/<job>/chain.png > tools/out/<job>/chain.json
@@ -108,10 +109,32 @@ for (const run of runs) {
     let holdMax = 0;
     for (let i = 1; i < fr.length; i++) if (fr[i - 1].ct >= B.settle && fr[i].ct <= B.set) holdMax = Math.max(holdMax, turn(fr[i - 1].q, fr[i].q, fr[i].b).all);
     const x = across(c);
+    // The new rules (cutting planes out through the target): the blade on the screen at contact, which way it and its
+    // edge face, and what the edge did from the end of the wind-up.
+    const tilt = f => deg(Math.atan2(Math.abs(f.tip[1] - f.guard[1]) * H, Math.abs(f.tip[0] - f.guard[0]) * W));
+    const FWD = [0, 0, -1];
+    let tiltMax = 0, flat = 0, draw = 0, edgeMin = 1;
+    for (let i = iLoad; i <= iHit; i++) {
+      tiltMax = Math.max(tiltMax, tilt(fr[i]));
+      edgeMin = Math.min(edgeMin, dot(fr[i].e, FWD));
+    }
+    for (let i = iLoad; i < iStop; i++) {
+      const v = add(fr[i + 1].mid, fr[i].mid, -1);
+      if (len(v) < 0.01) continue;
+      const b = fr[i].b, e = fr[i].e;
+      const nrm = [b[1] * e[2] - b[2] * e[1], b[2] * e[0] - b[0] * e[2], b[0] * e[1] - b[1] * e[0]];
+      flat = Math.max(flat, Math.abs(deg(Math.asin(Math.max(-1, Math.min(1, dot(v, nrm) / len(v)))))));
+      if (i < iHit) draw = Math.max(draw, angle(v, e));
+    }
     console.log(`   hands: load end ${pc(a.hs)} -> contact ${pc(c.hs)} -> far end ${pc(z.hs)}: ${(px(a.hs, z.hs) / W * 100).toFixed(0)} % of the width (${(px(clampS(a.hs), clampS(z.hs)) / W * 100).toFixed(0)} % counted inside the screen), crosses the middle: ${crosses}`);
-    console.log(`   edge: leads within ${lead.toFixed(1)} deg; blade within ${plane.toFixed(1)} deg of its plane; roll about its own length ${twist.toFixed(1)} deg; blade turn ${total.toFixed(0)} deg`);
-    console.log(`   contact (frame ${iHit}, own time ${c.ct.toFixed(3)} vs hit ${B.hit.toFixed(3)}): blade ${pc(c.guard)} to ${pc(c.tip)}, ${x.L.toFixed(0)} px = ${(x.L / H * 100).toFixed(0)} % of the height, ${(x.dist / H * 100).toFixed(1)} % of the height from the crosshair`);
-    console.log(`   speed, deg a frame: the two frames into contact ${into.toFixed(0)}, fastest ${peak.toFixed(0)} (frame ${peakAt}), last 20 ms of the load ${loadMax.toFixed(1)}, hold ${holdMax.toFixed(1)}; frame by frame from the load (* contact): ${steps.join(' ')}`);
+    console.log(`   edge: flat leading (travel out of the blade's own plane) ${flat.toFixed(1)} deg; edge to travel ${lead.toFixed(0)} deg overall, ${draw.toFixed(0)} before contact (a drawn cut: the rest is along the blade); blade within ${plane.toFixed(1)} deg of its cutting plane; roll about its own length ${twist.toFixed(1)} deg; blade turn ${total.toFixed(0)} deg`);
+    console.log(`   contact (frame ${iHit}, own time ${c.ct.toFixed(3)} vs hit ${B.hit.toFixed(3)}): blade ${pc(c.guard)} to ${pc(c.tip)}, ${x.L.toFixed(0)} px = ${(x.L / W * 100).toFixed(0)} % of the width (${(x.L / H * 100).toFixed(0)} % of the height), ${(x.dist / H * 100).toFixed(1)} % of the height from the crosshair`);
+    console.log(`   contact, new rules: on screen ${tilt(c).toFixed(0)} deg from level (most in the strike ${tiltMax.toFixed(0)}); blade ${angle(c.b, FWD).toFixed(0)} deg off the line of sight; edge into the scene ${dot(c.e, FWD).toFixed(2)} (least in the strike ${edgeMin.toFixed(2)}); tip above the hilt on screen: ${c.tip[1] < c.hs[1]}; the blade's real tilt above level ${deg(Math.asin(c.b[1])).toFixed(0)} deg`);
+    console.log(`   wind-up end: edge ${angle(a.e, FWD).toFixed(0)} deg off straight at the target, ${angle(a.e, c.e).toFixed(0)} deg off where it faces as it lands; the blade's real tilt above level ${deg(Math.asin(a.b[1])).toFixed(0)} deg`);
+    const lin = i => len(add(fr[i].mid, fr[i - 1].mid, -1)) / Math.max(1e-6, fr[i].t - fr[i - 1].t);
+    let linPeak = 0, linAt = 0;
+    for (let i = Math.max(1, iLoad); i <= iStop; i++) if (lin(i) > linPeak) { linPeak = lin(i); linAt = i; }
+    console.log(`   speed: blade's middle ${iHit > 0 ? lin(iHit).toFixed(0) : '?'} m/s into contact, fastest ${linPeak.toFixed(0)} (frame ${linAt}); blade turn, deg a frame: the two frames into contact ${into.toFixed(0)}, fastest ${peak.toFixed(0)} (frame ${peakAt}), last 20 ms of the load ${loadMax.toFixed(1)}, hold ${holdMax.toFixed(1)}; frame by frame from the load (* contact): ${steps.join(' ')}`);
   }
   if (run.move === 'stab') {
     const hitF = fr.find(f => f.contact >= 0) ?? fr.find(f => stab && f.ct >= stab.hit);

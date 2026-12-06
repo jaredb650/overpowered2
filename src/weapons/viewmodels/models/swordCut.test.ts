@@ -1,14 +1,15 @@
 /**
  * The katana's cuts, measured: every rule the owner set for a swing is a number here, taken from the clip itself played
- * at 960 steps a second. The hands cross the screen, the edge faces the way the blade travels, the blade never leaves its
- * cutting plane or turns about its own length, it is fastest as it lands and lies across the crosshair there; the stab
- * runs down its own line to the crosshair and its hands follow the buried steel.
+ * at 960 steps a second. The cutting planes go out through the target (the blade reaches out, level on the flat cut, its
+ * edge into the scene from the end of the wind-up until it has cut), the hands cross the screen, the flat never leads,
+ * the blade never leaves its cutting plane or turns about its own length, it is fastest as it lands and lies long across
+ * the screen there; the stab runs down its own line to the crosshair and its hands follow the buried steel.
  */
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Anim } from '../def';
 import { clip, clipPose, KATANA_BEATS, KATANA_CUTS, KATANA_POSES, resetClip, STAB } from './swordClip';
-import { cutPose, solveCut } from './swordCut';
+import { cutPose, cutThrough, solveCut } from './swordCut';
 
 const W = 1440;
 const H = 900;
@@ -101,9 +102,58 @@ describe('the cut solver', () => {
   });
 });
 
+describe('a cut through the target', () => {
+  it('lies in a plane that holds the line from beside the eye to the target, with the edge into the scene until it has cut', () => {
+    const t = { side: 30, off: 0.2, aim: 1.4, pivot: [-0.4, 0.05], hilt: [[0.5, 0.4], [0.65, -0.2], [0.6, -0.4]], blade: [60, 45, -30] } as const;
+    const cut = cutThrough(t);
+    const n = new THREE.Vector3(...cut.n);
+    // The plane: through the point `off` beside the eye (a quarter turn clockwise of `side`) and the point `aim` ahead.
+    const r = (t.side * Math.PI) / 180;
+    const beside = new THREE.Vector3(t.off * Math.sin(r), -t.off * Math.cos(r), 0);
+    const target = new THREE.Vector3(0, 0, -t.aim);
+    const pivot = new THREE.Vector3(...cut.pivot);
+    expect(Math.abs(beside.clone().sub(pivot).dot(n))).toBeLessThan(1e-9);
+    expect(Math.abs(target.clone().sub(pivot).dot(n))).toBeLessThan(1e-9);
+    expect(Math.abs(new THREE.Vector3(Math.cos(r), Math.sin(r), 0).dot(n))).toBeLessThan(1e-9);
+    const out = new Float64Array(6);
+    const facing = (angle: number) => {
+      cutPose(out, cut, angle);
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(out[3], out[4], out[5], 'XYZ'));
+      const blade = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+      const edge = new THREE.Vector3(0, -1, 0).applyQuaternion(q);
+      expect(Math.abs(blade.dot(n))).toBeLessThan(1e-9);
+      expect(Math.abs(edge.dot(n))).toBeLessThan(1e-9);
+      return { blade, edge, hilt: new THREE.Vector3(out[0], out[1], out[2]) };
+    };
+    const line = target.clone().sub(beside).normalize();
+    // Wound up and as it lands the blade is on the wind-up side of the line to the target, by the angles given, and its
+    // edge faces down that line; at the end it has passed through and the edge faces back.
+    const load = facing(cut.from);
+    const land = facing(0);
+    const end = facing(cut.to);
+    expect(load.blade.angleTo(line) * DEG).toBeCloseTo(60, 6);
+    expect(land.blade.angleTo(line) * DEG).toBeCloseTo(45, 6);
+    expect(end.blade.angleTo(line) * DEG).toBeCloseTo(30, 6);
+    expect(load.edge.dot(line)).toBeCloseTo(Math.sin(60 / DEG), 6);
+    expect(land.edge.dot(line)).toBeCloseTo(Math.sin(45 / DEG), 6);
+    expect(end.edge.dot(line)).toBeCloseTo(-Math.sin(30 / DEG), 6);
+    // The hilt is where it was put: 0.65 m out along the line and 0.2 m to the far side as the blow lands.
+    const want = beside.clone().addScaledVector(line, 0.65).addScaledVector(new THREE.Vector3(Math.cos(r), Math.sin(r), 0), -0.2);
+    expect(land.hilt.distanceTo(want)).toBeLessThan(1e-9);
+  });
+});
+
 describe.each(['light1', 'light2', 'light3'] as const)('%s', move => {
   const B = KATANA_BEATS[move];
   const prev = ({ light1: 'light3', light2: 'light1', light3: 'light2' } as const)[move];
+  const forward = new THREE.Vector3(0, 0, -1);
+  /** The blade on the screen: guard, tip, the hilt, and its angle from level (degrees). */
+  const picture = (f: Frame) => {
+    const guard = screen(f.h.clone().addScaledVector(f.b, 0.112));
+    const tip = screen(f.h.clone().addScaledVector(f.b, 0.98));
+    const along = tip.clone().sub(guard);
+    return { guard, tip, along, tilt: Math.atan2(Math.abs(along.y), Math.abs(along.x)) * DEG };
+  };
 
   it('drags the hands across the screen and over its middle line', () => {
     const fr = play(move);
@@ -111,9 +161,15 @@ describe.each(['light1', 'light2', 'light3'] as const)('%s', move => {
     const z = screen(fr[at(move, B.stop)]!.h);
     expect(a.distanceTo(z) / W).toBeGreaterThan(move === 'light3' ? 0.75 : 0.55);
     expect((a.x - W / 2) * (z.x - W / 2)).toBeLessThan(0);
+    // And they stay in view: wound up at one edge, stopped at the other.
+    for (const p of [a, z]) {
+      expect(p.x).toBeGreaterThan(0);
+      expect(p.x).toBeLessThan(W);
+      expect(p.y).toBeLessThan(H);
+    }
   });
 
-  it('leads with the edge, stays in its plane and does not turn about its own length, from the load to the far end', () => {
+  it('never leads with the flat, stays in its plane and does not turn about its own length, from the load to the far end', () => {
     const fr = play(move);
     const n = new THREE.Vector3(...KATANA_CUTS[move].n);
     let twist = 0;
@@ -121,7 +177,13 @@ describe.each(['light1', 'light2', 'light3'] as const)('%s', move => {
       const f = fr[i]!;
       const g = fr[i + 1]!;
       const v = mid(g).sub(mid(f));
-      if (v.length() * HZ > 0.5) expect(v.angleTo(f.e) * DEG).toBeLessThan(20);
+      if (v.length() * HZ > 0.5) {
+        // The blade's middle travels in the blade's own plane (along the edge and along its length: a drawn cut), never
+        // across its flat, and the edge is in front, not the back.
+        const flat = new THREE.Vector3().crossVectors(f.b, f.e);
+        expect(Math.abs(Math.asin(v.clone().normalize().dot(flat))) * DEG).toBeLessThan(0.5);
+        expect(v.dot(f.e)).toBeGreaterThan(0);
+      }
       expect(Math.abs(Math.asin(f.b.dot(n))) * DEG).toBeLessThan(0.01);
       const rel = g.q.clone().multiply(f.q.clone().invert());
       if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w);
@@ -130,27 +192,66 @@ describe.each(['light1', 'light2', 'light3'] as const)('%s', move => {
     expect(Math.abs(twist)).toBeLessThan(1);
   });
 
-  it('lays the blade across the crosshair as it lands, half the screen long', () => {
+  it('has its edge on the target from the end of the wind-up, and carries it in without turning it', () => {
+    const fr = play(move, prev);
+    const load = fr[at(move, B.load)]!;
+    const land = fr[at(move, B.hit)]!;
+    // Wound up: the edge within 25 degrees of straight at the target. As it lands: still into the scene.
+    expect(load.e.angleTo(forward) * DEG).toBeLessThan(25);
+    expect(land.e.dot(forward)).toBeGreaterThan(0.3);
+    expect(load.e.angleTo(land.e) * DEG).toBeLessThan(15);
+    // No frame of the strike shows the edge turned away from the target.
+    for (let i = at(move, B.load); i <= at(move, B.hit); i++) expect(fr[i]!.e.dot(forward)).toBeGreaterThan(0.3);
+  });
+
+  it('reaches out toward the target as it lands: long on the screen, under the crosshair, not upright and not a stub', () => {
     const fr = play(move);
     const f = fr[at(move, B.hit)]!;
-    const guard = screen(f.h.clone().addScaledVector(f.b, 0.112));
-    const tip = screen(f.h.clone().addScaledVector(f.b, 0.98));
-    const along = tip.clone().sub(guard);
+    const p = picture(f);
     const centre = new THREE.Vector2(W / 2, H / 2);
-    const u = THREE.MathUtils.clamp(centre.clone().sub(guard).dot(along) / along.lengthSq(), 0, 1);
-    expect(guard.clone().addScaledVector(along, u).distanceTo(centre) / H).toBeLessThan(0.06);
-    expect(along.length() / H).toBeGreaterThan(0.49);
+    const u = THREE.MathUtils.clamp(centre.clone().sub(p.guard).dot(p.along) / p.along.lengthSq(), 0, 1);
+    // Seen from 14 degrees off its plane the blade passes a little to one side of the crosshair, not over it.
+    // The rising cut most: its hands stay low and right so the arms do not cross the view, and the blade trails below.
+    expect(p.guard.clone().addScaledVector(p.along, u).distanceTo(centre) / H).toBeLessThan(move === 'light2' ? 0.14 : 0.11);
+    expect(p.along.length() / W).toBeGreaterThan(0.4);
+    // 30 to 70 degrees off the line of sight: out toward the enemy, and still long on the screen.
+    const off = f.b.angleTo(forward) * DEG;
+    expect(off).toBeGreaterThan(30);
+    expect(off).toBeLessThan(70);
+    if (move === 'light3') {
+      // The flat cut: level with the ground, at contact and all through the strike.
+      expect(p.tilt).toBeLessThan(15);
+      expect(Math.abs(Math.asin(f.b.y)) * DEG).toBeLessThan(8);
+      for (let i = at(move, B.load); i <= at(move, B.hit); i++) expect(picture(fr[i]!).tilt).toBeLessThan(20);
+    } else {
+      expect(p.tilt).toBeGreaterThan(25);
+      expect(p.tilt).toBeLessThan(60);
+      // Never standing up: within 30 degrees of level, above it on the way down and below it on the way up.
+      expect(Math.asin(f.b.y) * DEG * (move === 'light1' ? 1 : -1)).toBeGreaterThan(0);
+      expect(Math.abs(Math.asin(f.b.y)) * DEG).toBeLessThan(30);
+    }
   });
 
   it('is fastest as it lands, and all but still at the end of the load and in the hold', () => {
     // After the cut before it, as in a held chain: the wind-up was reached in that cut's set.
     const fr = play(move, prev);
     const hit = at(move, B.hit);
+    const travel = (i: number) => mid(fr[Math.min(fr.length - 1, i + 1)]!).distanceTo(mid(fr[i]!)) * HZ;
     let peak = 0;
     let peakAt = 0;
-    for (let i = at(move, B.load); i < at(move, B.stop); i++) if (speed(fr, i) > peak) { peak = speed(fr, i); peakAt = i; }
-    expect(speed(fr, hit - 2)).toBeGreaterThan(28);
+    let turn = 0;
+    let turnAt = 0;
+    for (let i = at(move, B.load); i < at(move, B.stop); i++) {
+      if (travel(i) > peak) { peak = travel(i); peakAt = i; }
+      if (speed(fr, i) > turn) { turn = speed(fr, i); turnAt = i; }
+    }
+    // The blade's middle is at its fastest within a frame of landing, and well over 20 m/s.
+    expect(travel(hit - 2)).toBeGreaterThan(20);
     expect(Math.abs(peakAt - hit)).toBeLessThan(0.012 * HZ);
+    // Its turn is let go as it lands: fastest just after, over 28 degrees a frame.
+    expect(turn).toBeGreaterThan(28);
+    expect(turnAt).toBeGreaterThanOrEqual(hit - 2);
+    expect(turnAt - hit).toBeLessThan(0.012 * HZ);
     for (let i = at(move, B.load) - Math.round(0.02 * HZ); i < at(move, B.load) - 2; i++) expect(speed(fr, i)).toBeLessThan(6);
     for (let i = at(move, B.settle) + 2; i < at(move, B.set) - 2; i++) expect(speed(fr, i)).toBeLessThan(6);
   });

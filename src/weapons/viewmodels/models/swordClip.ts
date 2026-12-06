@@ -17,7 +17,7 @@ import { clamp, damp } from '../../../core/math';
 import { inOut, outCubic, outQuad, seg } from '../curves';
 import type { Anim } from '../def';
 import { blockOverlay, COCK, guardClip } from './swordGuard';
-import { cutAcross, cutPose, leverPose, solveCut, thrustPose, type Cut, type Vec3 } from './swordCut';
+import { cutPose, cutReach, cutThrough, leverPose, solveCut, thrustPose, type Cut, type Vec3 } from './swordCut';
 import { setSteelSmear } from './swordSmear';
 
 /** Pose of the sword in view space: position (metres), then Euler X, Y, Z (radians). */
@@ -31,33 +31,33 @@ const DEG = Math.PI / 180;
 // The cuts (58 degree view camera; the screen is 1440 by 900 in the notes below, as across %, down %)
 // ---------------------------------------------------------------------------------------------
 
-/** A point of the screen (across %, down %) as a point in view space `depth` metres ahead. */
-function onScreen(across: number, down: number, depth = 0.5): Vec3 {
-  const t = Math.tan(29 * DEG);
-  return [((across - 50) / 50) * t * 1.6 * depth, (-(down - 50) / 50) * t * depth, -depth];
-}
-
 /**
- * The three cuts share one build. The view is narrow (58 degrees), so a lever as short as a real arm would carry the
- * hands off the screen 30 degrees either side of the middle; the pivot is set further back than a chest (`REACH`, the turn
- * of the hips and shoulders behind the arms), which lays the hands' arc flat enough to drag them from one edge of the
- * screen to the other in view. The hilt passes 0.58 m ahead of the eye, so the forearms show and the gloves stay small.
+ * The three cuts share one build (swordCut.ts, `cutThrough`). Each cutting plane runs from beside the eye out to a point on
+ * the line of sight 1.3 to 1.6 m ahead, where the target is cut: it goes out through whoever stands at the crosshair
+ * instead of facing the camera. The eye is 0.23 m off the plane, so a cut is seen about 14 degrees from one side: at less
+ * the blade is a needle seen from its back, at more it stands up and wipes across the screen again.
+ *
+ * The hands lead and the blade trails them, reaching out ahead with its edge into the target. It is carried in already
+ * set (it turns 14 degrees in the whole strike), lands 48 to 56 degrees off the line to the target, and is let go as it
+ * lands: it whips through to the other side of the target in the follow-through. So the edge faces what it cuts from the
+ * end of the wind-up until it has cut, and the only thing that ever turns the edge over is the set between two cuts.
+ *
+ * The pivot is 0.4 m behind the eye (the turn of the hips and shoulders behind the arms): from there the hands' arc is
+ * flat enough to cross the 58 degree view from edge to edge 0.55 to 0.7 m ahead, far enough that the gloves stay small.
  */
-const REACH = 0.9;
-const DEPTH = 0.58;
-const ARMS = [0.86, REACH, 0.86] as const;
-/** The wrists: the blade trails the arms by 37 degrees wound up, is nearly in line as it lands, and whips 17 past. */
-const WRISTS = [-0.65, -0.1, 0.3] as const;
-
+const PIVOT = [-0.4, 0] as const;
 /**
- * Swing 1: shoulder to hip, down and to the left, along the screen's own diagonal. The hands come in at the right edge
- * above the middle, pass under the crosshair and end at the bottom, left of the middle.
+ * Swing 1: shoulder to hip, down and to the left. Wound up by the right shoulder with the blade already over the target,
+ * edge down into him and its back to the eye; the hands drive down to the left hip and the blade chops down after them.
  */
-const CUT1 = cutAcross(onScreen(55, 70, DEPTH), 47, 214, { from: -26 * DEG, to: 13 * DEG, reach: ARMS, wrist: WRISTS, whip: 1.15 });
-/** Swing 2: rising, up and to the right, from the left hip to the right shoulder. */
-const CUT2 = cutAcross(onScreen(57, 66, DEPTH), 49, 30, { from: -21 * DEG, to: 19 * DEG, reach: ARMS, wrist: WRISTS, whip: 1.15 });
-/** Swing 3: the big flat cut, right to left, the hands along the bottom of the screen from edge to edge. */
-const CUT3 = cutAcross(onScreen(50, 74, DEPTH), 47, 188, { from: -27 * DEG, to: 17 * DEG, reach: ARMS, wrist: WRISTS, whip: 1.15 });
+const CUT1 = cutThrough({ side: 28, off: 0.244, aim: 1.25, pivot: PIVOT, hilt: [[0.56, 0.38], [0.68, -0.34], [0.66, -0.41]], blade: [69, 55, -30], whip: 1 });
+/** Swing 2: rising, up and to the right from the left hip, the blade low and reaching out, edge up into the target. */
+const CUT2 = cutThrough({ side: 218, off: -0.22, aim: 1.3, pivot: PIVOT, hilt: [[0.66, 0.37], [0.66, -0.12], [0.64, -0.25]], blade: [76, 62, -50], whip: 1 });
+/**
+ * Swing 3: the big flat cut, right to left. The plane is level from side to side and the blade lies in it the whole way,
+ * seen a little from above; the hands cross the bottom third of the screen from edge to edge.
+ */
+const CUT3 = cutThrough({ side: 0, off: 0.24, aim: 1.65, pivot: PIVOT, hilt: [[0.56, 0.4], [0.7, -0.35], [0.64, -0.46]], blade: [70, 56, -40], whip: 1 });
 /**
  * The cleave: straight down from over the head, in a plane seen a little from its left. Its pivot is high, at the brow:
  * the hands come down and in from the top of the screen (0.5 m ahead, so the fists stay small) to the chest, while the
@@ -104,7 +104,7 @@ function swing(cut: Cut, ms: number, t: { cock: number; load: number; hit: numbe
   const creep = o.creep ?? 1.6 * DEG;
   return {
     cut, cock: t.cock / ms, load: t.load / ms, hit: t.hit / ms, stop: t.stop / ms, settle: t.settle / ms, set: t.set / ms,
-    creep, over: o.over ?? 7 * DEG, ease: o.ease ?? 2, skip: o.skip ?? true,
+    creep, over: o.over ?? 2 * DEG, ease: o.ease ?? 2, skip: o.skip ?? true,
     next: o.next ? poseAt(o.next, o.next.from + creep) : null,
   };
 }
@@ -129,11 +129,35 @@ function swingAngle(sw: Swing, t: number): number {
   const far = cut.to + sw.over;
   if (t < sw.stop) {
     // Braking: the curve whose first speed is the strike's last, so nothing jolts at contact (kept inside sane bounds).
-    const brake = (sw.brake ??= clamp((sw.ease * -cut.from * (sw.stop - sw.hit)) / (far * (sw.hit - sw.load)), 1.5, 6));
+    const brake = (sw.brake ??= clamp((sw.ease * -cut.from * (sw.stop - sw.hit)) / (far * (sw.hit - sw.load)), 1.5, 3));
     return far * (1 - (1 - (t - sw.hit) / (sw.stop - sw.hit)) ** brake);
   }
   if (t < sw.settle) return far - sw.over * inOut((t - sw.stop) / (sw.settle - sw.stop));
   return cut.to;
+}
+
+/**
+ * How hard the wrists let go as the blow lands: the first slope of the blade's whip through the follow-through (a smooth
+ * step from its angle at contact to its angle at the end, over hit to stop). 1.5: fastest at once and a moment after.
+ */
+const LET_GO = 1.5;
+
+/** The share (0..1) of the whip done `u` (0..1) through the follow-through. */
+function whip(u: number): number {
+  const u2 = u * u;
+  return LET_GO * (u2 * u - 2 * u2 + u) + 3 * u2 - 2 * u2 * u;
+}
+
+/**
+ * The sword's pose `t` (nominal share, at or past `load`) into a swing. Up to the blow the lever's angle gives the whole
+ * pose. From the blow on the hands brake along the arc and the blade, let go, whips through on the clock: the wrists do
+ * not wait on how far the hands have still to go.
+ */
+function swingPose(out: Float64Array, sw: Swing, t: number): void {
+  const cut = sw.cut;
+  const angle = swingAngle(sw, t);
+  if (t <= sw.hit) cutPose(out, cut, angle);
+  else leverPose(out, cut, angle, cutReach(cut, angle), cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(clamp((t - sw.hit) / (sw.stop - sw.hit))));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -145,11 +169,14 @@ function swingAngle(sw: Swing, t: number): number {
  * back, the second pass, the stop.
  */
 const SPIN_TURN: readonly (readonly [number, number, number?])[] = [
-  [0, -29, 1], [20, -28], [34, -27, 1], [60, 0], [84, 40], [190, 326], [212, 360], [252, 385], [284, 377, 1], [500, 377, 1],
+  [0, -45, 1], [20, -44], [34, -43, 1], [60, 0], [84, 40], [190, 326], [212, 360], [252, 370], [284, 367, 1], [500, 367, 1],
 ];
 const SPIN_MS = 500;
+/** The second pass meets the front at 212 ms and the turn has stopped by 284. */
+const SPIN_SECOND = 212;
+const SPIN_STOP = 284;
 const SPIN_HIT = 60 / SPIN_MS;
-/** While the lever is round the back (between these angles, degrees) the wrists and the reach go from the cut's end to its wind-up. */
+/** While the lever is round the back (between these angles, degrees) the arms draw in and come out again. */
 const SPIN_BACK = [30, 330] as const;
 
 /** The lever's angle (radians) `ms` into the tornado: a smooth curve through SPIN_TURN. */
@@ -175,19 +202,23 @@ function spinPose(out: Float64Array, ms: number): void {
   const cut = CUT3;
   const angle = spinAngle(ms);
   const deg = angle / DEG;
-  if (deg <= cut.to / DEG) {
+  // Up to the first blow: the cut itself.
+  if (deg <= 0) {
     cutPose(out, cut, angle);
     return;
   }
-  // Past the first pass: round the back the wrists wind back from leading to trailing, then the second pass is the cut again.
   const turn = Math.PI * 2;
-  if (deg >= 360 + cut.from / DEG) {
-    cutPose(out, cut, angle - turn);
-    // cutPose holds the wrists at the wind-up's before `from`; nothing to add.
+  if (deg < 360) {
+    // Carried round: the blade stays level, trailing the hands with its edge leading, as it was when the blow landed;
+    // behind the back the arms draw in to where the cut winds up from. The second pass arrives as the first did.
+    const k = inOut(seg(deg, SPIN_BACK[0], SPIN_BACK[1]));
+    const reach = deg < 180 ? cutReach(cut, Math.min(angle, cut.to)) : cutReach(cut, Math.max(angle - turn, cut.from));
+    leverPose(out, cut, angle, reach + (cut.reach[0] - reach) * Math.sin(k * Math.PI) * 0.5, cut.wrist[1]);
     return;
   }
-  const k = inOut(seg(deg, SPIN_BACK[0], SPIN_BACK[1]));
-  leverPose(out, cut, angle, cut.reach[2] + (cut.reach[0] - cut.reach[2]) * k, cut.wrist[2] + (cut.wrist[0] - cut.wrist[2]) * k);
+  // The second blow has landed: the blade is let go and whips through as the turn stops.
+  const a = angle - turn;
+  leverPose(out, cut, a, cutReach(cut, Math.min(a, cut.to)), cut.wrist[1] + (cut.wrist[2] - cut.wrist[1]) * whip(clamp((ms - SPIN_SECOND) / (SPIN_STOP - SPIN_SECOND))));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -198,8 +229,8 @@ function spinPose(out: Float64Array, ms: number): void {
  * The stab's line: the point on the line of sight the tip arrives at, and where the hilt is at that moment, 0.98 m short
  * of it (the tip is 0.98 m from the middle of the hilt). The hilt only ever moves along this line.
  */
-const STAB_AIM: Vec3 = [0, 0, -1.385];
-const STAB_HILT: Vec3 = [0.105, -0.108, -0.417];
+const STAB_AIM: Vec3 = [0, 0, -1.47];
+const STAB_HILT: Vec3 = [0.105, -0.108, -0.502];
 const STAB_LINE: Vec3 = (() => {
   const x = STAB_AIM[0] - STAB_HILT[0];
   const y = STAB_AIM[1] - STAB_HILT[1];
@@ -219,12 +250,18 @@ const STAB_LINE: Vec3 = (() => {
 export const STAB = {
   /** At the hip by `cock`, still until `load`, then the lunge; the tip arrives at `hit`. */
   cock: 0.13, load: 0.2, hit: 0.31, in: 0.39, hold: 0.73, out: 0.9,
-  /** Metres the hilt is drawn back along the line at the hip. */
-  back: 0.3,
-  /** Metres it drives on past the tip's arrival with the blade `full` metres or more into a body, and at the air. */
-  bury: 0.2, full: 0.6, air: 0.06,
+  /**
+   * Metres the hilt is drawn back along the line before the lunge: far enough that the hands leave the bottom right of the
+   * view and only the blade shows, levelled at the crosshair (owner, 2026-12-05: twice the first build's 0.3).
+   */
+  back: 0.6,
+  /**
+   * Metres it drives on past the tip's arrival with the blade `full` metres or more into a body, and at the air. Either
+   * way the arms end thrown straight out (the hilt 0.65 to 0.8 m ahead of the eye).
+   */
+  bury: 0.3, full: 0.6, air: 0.15,
   /** Metres ripped back from there: it ends 16 cm short of where the tip arrived. */
-  rip: 0.36,
+  rip: 0.46,
   /** The wrench, while buried: from, to (shares), and how far the hilt is levered (metres, right and down) about the wound. */
   wrench: [0.44, 0.52] as const, lever: [0.02, -0.03] as const,
 } as const;
@@ -390,7 +427,7 @@ function sampleSwing(out: Float64Array, sw: Swing, start: Float64Array, p: numbe
     }
   }
   if (t < sw.set || !sw.next) {
-    cutPose(out, cut, swingAngle(sw, Math.min(t, sw.set)));
+    swingPose(out, sw, Math.min(t, sw.set));
     return t;
   }
   cutPose(tmp, cut, cut.to);
@@ -429,6 +466,9 @@ function bite(a: Anim, hit: number): number {
   // Given back slowly at first, so the rig's drag shows: the blade sticks in what it met, then tears through.
   return _bite.held * (1 - inOut(clamp((a.contact - _bite.since) / BITE_SECONDS)));
 }
+
+/** For the proof scripts: a pose (position, Euler X, Y, Z) to show in place of the clip's own. Null in the game. */
+export const clipProbe: { pose: ArrayLike<number> | null } = { pose: null };
 
 /** Puts the sword at rest: when the model is built. */
 export function resetClip(): void {
@@ -554,6 +594,10 @@ export function clip(a: Anim): void {
     cur[3] = cur[3]! + Math.sin(a.contact * 155) * s * 1.5;
   }
 
+  if (clipProbe.pose) {
+    set(cur, clipProbe.pose);
+    smear = 0;
+  }
   setSteelSmear(smear);
   blockOverlay(a, cur);
 
