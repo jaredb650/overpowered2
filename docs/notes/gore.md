@@ -1101,6 +1101,25 @@ through its own trunk. The tops' hulls stay as cut, so a swung arm does not touc
 capsules do). The cut faces turn towards the camera while they open, then away as his legs go over (backwards on the test
 body).
 
+**Fix round** (a second agent's review of f416b35f3, five faults, each with its test in `peel.test.ts`, "review fix
+round", each failing before):
+
+1. **A precut peel's waist could be the wrong one.** It was taken when the kill's plane and `hinge.at` matched, but a default
+   hinge moves with the kill point along the plane: a kill 12 cm along it joined the pieces 11 cm above their waist cut. The
+   precut is now taken only when its hinge centre is within 1 cm and its up within 2 degrees of the kill's.
+2. **A stage could read a pose he was not baked in.** The stages read his bones (the arm's joints, the bones a plane crosses),
+   and the pose was checked only at the kill: a forearm bent while the precut worked, and put back, left the arm's bodies
+   bent and the wrist 40 cm off. Each stage now checks his pose against the bake first; moved, the build fails and the kill
+   cuts him afresh.
+3. **Energy peels went past the hard cap** (45 of 44 with fifteen at once): the cap check after them left burning pieces
+   out. A peel now makes room for its three pieces first, burning pieces counted (`roomFor`): the oldest steady pieces
+   sink, then the oldest burning ones go at once as ash.
+4. **Culled pieces hid the new ones from the reveal.** The pieces were returned as the list from where it stood before the
+   cap, which may take older pieces out of it: 27 culled pieces left the next peel handing the reveal one piece of three, and
+   no fountain. A peel returns its own three; the many-plane cut returns its pieces as taken before the cap.
+5. **A revealed precut had no rib discs** (2,892 cap indices against 6,924 fresh): the ribs were added only to a fresh cut.
+   `precut` with `sliceOpts.reveal` now adds them (`CutJob.ribs`), and a kill takes a precut only when both agree.
+
 **Pictures:** `/?sandbox=gore&scenario=peel&arch=trooper&hold=1` cuts one man at frame 20 (`trap=L`, `energy=1`, `hinge=0`,
 `reveal=0` change it; `precut=1` prepares it from frame 12 with him held still, and `window.__peelMs` has the kill frame's
 time and the stages'); take a sheet with `__gore.sheet([...], 4)`.

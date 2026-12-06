@@ -110,6 +110,8 @@ class CutJob {
   done = 0;
   failed = false;
   born = 0;
+  /** Its first plane carries his ribs as bone discs (`sliceOpts.reveal`): only a revealed kill may take it, and only it. */
+  ribs = false;
   constructor(
     readonly char: CharacterInstance,
     readonly planes: CutPlane[],
@@ -545,7 +547,7 @@ export class SliceField {
       return;
     }
     while (this.jobs.length >= KatanaSlice.maxJobs) this.jobs.shift()!.dispose();
-    const job = this.newJob(char, planes.slice(0, 1 + KatanaSlice.maxMore), machine);
+    const job = this.newJob(char, planes.slice(0, 1 + KatanaSlice.maxMore), machine, opts?.reveal === true);
     job.born = this.ctx.time.elapsed;
     this.jobs.push(job);
   }
@@ -586,13 +588,21 @@ export class SliceField {
     }
   }
 
-  /** The body as it stands now, baked, with the bones crossing each plane and where every bone is. */
-  private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean): CutJob {
+  /**
+   * The body as it stands now, baked, with the bones crossing each plane and where every bone is. `reveal`: his ribs cut
+   * through on the first plane too (bone discs), as a revealed kill's cut has them, whether precut or fresh.
+   */
+  private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean, reveal = false): CutJob {
     const geometry = char.bakePose();
     const weld = this.weldFor(char, geometry);
     const own = planes.map(p => ({ point: p.point.clone(), normal: p.normal.clone().normalize() }));
     const crossings = own.map(p => (machine ? [] : this.crossings(char, p.point, p.normal)));
-    return new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine, epochOf(char));
+    const job = new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine, epochOf(char));
+    if (reveal && !machine && own.length > 0) {
+      ribCrossings(char, own[0]!.point, own[0]!.normal, crossings[0]!);
+      job.ribs = true;
+    }
+    return job;
   }
 
   /** One plane of a job: the first cuts the baked body, each next one every piece so far. */
@@ -671,12 +681,13 @@ export class SliceField {
   }
 
   /** The precut for `char` if it is the cut asked for and he has not moved since; it is taken off the list either way. */
-  private takeJob(char: CharacterInstance, planes: readonly CutPlane[]): CutJob | null {
+  private takeJob(char: CharacterInstance, planes: readonly CutPlane[], reveal = false): CutJob | null {
     const i = this.jobs.findIndex(j => j.char === char);
     if (i < 0) return null;
     const job = this.jobs[i]!;
     this.jobs.splice(i, 1);
-    if (job.failed || job.epoch !== epochOf(char) || !samePlanes(job.planes, planes) || poseMoved(char, job.pose) > KatanaSlice.poseSlack) {
+    if (job.failed || job.epoch !== epochOf(char) || !samePlanes(job.planes, planes) || poseMoved(char, job.pose) > KatanaSlice.poseSlack
+      || job.ribs !== (reveal && !job.machine)) {
       job.dispose();
       return null;
     }
@@ -709,14 +720,11 @@ export class SliceField {
       part: Math.min(opts.part ?? SliceTuning.partSpeed, KatanaSlice.maxSpeed),
       slide: Math.min(opts.slide ?? SliceTuning.slideSpeed, KatanaSlice.maxSpeed),
     };
-    let job = this.takeJob(char, planes);
+    let job = this.takeJob(char, planes, opts.reveal === true);
     this.lastKatana = job ? 'precut' : 'fresh';
     const started = performance.now();
-    if (!job) {
-      job = this.newJob(char, planes, machine);
-      // Revealed: his ribs cut through on the kill's plane (a precut, made before anyone asked, has none).
-      if (opts.reveal && !machine) ribCrossings(char, job.planes[0]!.point, job.planes[0]!.normal, job.crossings[0]!);
-    }
+    // Revealed: his ribs cut through on the kill's plane, a precut's as a fresh one's.
+    if (!job) job = this.newJob(char, planes, machine, opts.reveal === true);
     while (!job.finished) this.stepJob(job);
     this.lastCutMs = performance.now() - started;
     if (job.failed || !job.first) {
@@ -802,8 +810,10 @@ export class SliceField {
     if (machine || damage.vaporize) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
     if (machine) this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85 });
     job.dispose();
+    // The new pieces as made: the cap below may take older ones out of the list, which moves the new ones' places in it.
+    const made2 = this.halves.slice(made);
     this.enforce();
-    return this.halves.slice(made);
+    return made2.filter(h => this.halves.includes(h));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -843,6 +853,7 @@ export class SliceField {
   private readonly peelDeps = {
     crossings: (char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3) => this.crossings(char, point, normal),
     weldFor: (char: CharacterInstance, geometry: THREE.BufferGeometry) => this.weldFor(char, geometry),
+    moved: (char: CharacterInstance, pose: Float32Array) => poseMoved(char, pose) > KatanaSlice.poseSlack,
   };
 
   /** The prepared peel for `char` if it is the one asked for and he has not moved since; taken off the list either way. */
@@ -851,7 +862,9 @@ export class SliceField {
     if (i < 0) return null;
     const job = this.peelJobs[i]!;
     this.peelJobs.splice(i, 1);
-    const sameAt = (job.at === null) === (at === null) && (!at || job.at!.distanceTo(at) <= KatanaSlice.planeOffset);
+    const sameAt = (job.at === null) === (at === null) && (!at || job.at!.distanceTo(at) <= KatanaSlice.planeOffset)
+      // The waist it cut: through the same hinge centre, square to the same up (a default hinge moves with the kill point).
+      && job.frame.centre.distanceTo(frame.centre) <= KatanaSlice.planeOffset && job.frame.up.dot(frame.up) >= KatanaSlice.planeCos;
     if (job.failed || job.epoch !== epochOf(char) || !sameAt || job.reveal !== reveal || job.machine !== machine || job.limp !== limp
       || !samePlanes([{ point: job.frame.point, normal: job.frame.n }], [{ point: frame.point, normal: frame.n }])
       || poseMoved(char, job.pose) > KatanaSlice.poseSlack) {
@@ -899,7 +912,8 @@ export class SliceField {
     // waist, and the energy blade's seam is the kill's diagonal alone.
     const parting: Parting = { hold: THREE.MathUtils.clamp(opts.hold ?? SliceTuning.holdSeconds, 0, KatanaSlice.holdMax), part: 0, slide: 0, pin: true };
     const skin = char.skinMaterial;
-    const made = this.halves.length;
+    // Room for its three pieces under the hard cap at once, burning pieces counted (a burning piece is not put down).
+    this.roomFor(3);
     const baseHalf = this.spawn(parts.base, skin, _v2.set(0, 0, 0), up, -1, damage, false, burn, machine, { ...parting, seam: false });
     const topA = this.spawn(parts.a, skin, _v2.set(0, 0, 0), n, 1, damage, false, burn, machine, parting);
     const topB = this.spawn(parts.b, skin, _v2.set(0, 0, 0), n, -1, damage, false, burn, machine, parting);
@@ -982,7 +996,24 @@ export class SliceField {
     }
     if (machine || damage.vaporize) this.ctx.render.lights?.flash(point, 0xffa860, 4, 5, 0.25);
     this.enforce();
-    return this.halves.slice(made);
+    // Its own three, not the list from where it stood before: the cap may have taken older pieces out of it.
+    return [baseHalf, topA, topB].filter(h => this.halves.includes(h));
+  }
+
+  /**
+   * Room for `want` new pieces under `SliceTuning.hardCap` now, every piece not sinking counted, burning ones too: the
+   * oldest steady pieces sink (`makeRoom`), and if that is not enough the oldest burning ones go at once, as ash.
+   */
+  private roomFor(want: number): void {
+    let short = want - this.makeRoom(want);
+    for (let i = 0; i < this.halves.length && short > 0; i++) {
+      const h = this.halves[i]!;
+      if (h.sinking >= 0 || h.vapor < 0) continue;
+      this.ctx.fx.embers(_v.copy(h.side.capCenter).applyQuaternion(h.mesh.quaternion).add(h.mesh.position), 4, 0.3);
+      this.remove(h);
+      this.halves.splice(i--, 1);
+      short--;
+    }
   }
 
   /**

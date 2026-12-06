@@ -539,3 +539,91 @@ describe('the follow-up: heavy fold, faces to the camera, loose arms, prepared a
     }
   });
 });
+
+describe('review fix round (Sol on f416b35f3)', () => {
+  const capIndices = (): number => halves().reduce((n, h) => n + (h.side.geometry.groups[1]?.count ?? 0), 0);
+  const along = (n: THREE.Vector3) => v(-n.y, n.x, 0).normalize();
+
+  it('1: a precut whose hinge would sit elsewhere (the kill point 12 cm along the same plane) is cut afresh, the waist at the hinge', () => {
+    const c = spawn();
+    const { point, normal } = peelPlane(c);
+    gore.precut(c, [{ point, normal }], { hinge: true, reveal: true });
+    step(4);
+    const moved = point.clone().addScaledVector(along(normal), 0.12);
+    gore.slice(c, moved, normal, {
+      amount: 200, type: 'slash', point: moved.clone(), dir: v(0, 1, 0), force: 15, source: 'katana', bone: B.spine,
+      slicePlaneNormal: normal, sliceOpts: { hinge: true, reveal: true },
+    });
+    const p = gore.sliced.lastPeel!;
+    // The base's cut face lies on the waist plane through the joints' centre.
+    const cap = p.base.side.capCenter.clone().add(p.base.side.origin);
+    expect(Math.abs(cap.clone().sub(p.centre).dot(p.up))).toBeLessThan(0.01);
+    expect(gore.sliced.lastPeelFrom).toBe('fresh');
+  });
+
+  it('2: an arm bent while the precut works and put back is not taken from the bent pose', () => {
+    const arm = (): { wrist: THREE.Vector3; angle: number } => {
+      const l = gore.sliced.lastPeel!.tops.flatMap(t => t.limbs ?? []).find(x => x.rest.side === 0)!;
+      return { wrist: l.rest.wrist.clone(), angle: l.rest.elbowAngle };
+    };
+    peel(spawn());
+    const fresh = arm();
+    gore.clear();
+    for (const k of [...scene.children]) if (k.type === 'Group') scene.remove(k);
+    step(1);
+    const c = spawn();
+    const { point, normal } = peelPlane(c);
+    gore.precut(c, [{ point, normal }], { hinge: true, reveal: true });
+    const fore = c.bones[B.foreArmL]!;
+    const was = fore.quaternion.clone();
+    fore.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(v(1, 0, 0), -1.2));
+    c.root.updateMatrixWorld(true);
+    step(3);
+    fore.quaternion.copy(was);
+    c.root.updateMatrixWorld(true);
+    peel(c);
+    const got = arm();
+    expect(got.wrist.distanceTo(fresh.wrist)).toBeLessThan(0.01);
+    expect(Math.abs(got.angle - fresh.angle)).toBeLessThan(0.02);
+  });
+
+  it('3: fifteen energy peels before the clock moves never hold more than the hard cap, burning pieces counted', () => {
+    for (let i = 0; i < 15; i++) {
+      peel(spawn((i % 5) * 2.5 - 5, Math.floor(i / 5) * 2.5 - 2.5), { vaporize: true });
+      const live = halves().filter(h => h.sinking < 0);
+      expect(live.length).toBeLessThanOrEqual(SliceTuning.hardCap);
+      expect(live.filter(h => h.body).length).toBeLessThanOrEqual(SliceTuning.hardCap);
+    }
+  });
+
+  it('4: with old pieces culled out of sight, the next peel still hands all three pieces to the reveal', () => {
+    const sliced = gore.sliced as unknown as { inView: ((at: THREE.Vector3, r: number) => boolean) | null };
+    sliced.inView = () => false;
+    try {
+      for (let i = 0; i < 9; i++) peel(spawn((i % 5) * 2.5 - 5, Math.floor(i / 5) * 2.5 - 2.5));
+      step(450);
+      bloodCalls.length = 0;
+      peel(spawn(0, 4));
+      expect(gore.sliced.lastPeel).toBeTruthy();
+      expect(bloodCalls.filter(c => c === 'spurts.start').length).toBe(1);
+    } finally {
+      sliced.inView = null;
+    }
+  });
+
+  it('5: a reveal-only precut has the rib discs a fresh reveal has', () => {
+    const c = spawn();
+    const { point, normal } = peelPlane(c);
+    peel(c, undefined, { reveal: true });
+    const fresh = capIndices();
+    gore.clear();
+    for (const k of [...scene.children]) if (k.type === 'Group') scene.remove(k);
+    step(1);
+    const d = spawn();
+    gore.precut(d, [{ point, normal }], { reveal: true });
+    step(4);
+    peel(d, undefined, { reveal: true });
+    expect(gore.sliced.lastKatana).toBe('precut');
+    expect(capIndices()).toBe(fresh);
+  });
+});

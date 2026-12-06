@@ -97,6 +97,8 @@ export interface PeelParts {
 export interface PeelDeps {
   crossings(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3): BoneCrossing[];
   weldFor(char: CharacterInstance, geometry: THREE.BufferGeometry): Int32Array;
+  /** Whether his skin has moved past the slack since `pose` (`poseMoved`). */
+  moved(char: CharacterInstance, pose: Float32Array): boolean;
 }
 
 const _p = new THREE.Vector3();
@@ -168,6 +170,13 @@ export class PeelBuild {
 
   step(): void {
     if (this.finished) return;
+    // Each stage reads his bones (the arm's joints, the bones a plane crosses, which side a shoulder is on): they must be
+    // the pose he was baked in. Moved since (even if he is put back by the kill), the build is no good and the kill cuts
+    // him afresh.
+    if (this.deps.moved(this.char, this.pose)) {
+      this.failed = true;
+      return;
+    }
     const t = performance.now();
     if (this.stage === 0) this.cutWaist();
     else if (this.stage === 1) this.splitTop();
