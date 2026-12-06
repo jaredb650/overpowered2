@@ -327,6 +327,8 @@ export interface WeaponSystem extends GameSystem {
   readonly swordStep: number;
   /** The katana's guard is up (right click held past the stab). Optional so stand-in weapon systems need not carry it. */
   readonly guarding?: boolean;
+  /** A click-in-guard katana parry window is currently open. Optional so stand-in weapon systems need not carry it. */
+  readonly parrying?: boolean;
   /** True while a katana Dash Slash lunge is underway (contact body-check skips player bumps). */
   readonly dashSlashing?: boolean;
   /** True while katana Instinct homing lunge is underway (contact body-check skips bystander slowdowns). */
@@ -700,6 +702,8 @@ export interface ShotSpec {
   throughWall?: boolean;
   /** Damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
+  /** Live shooter that fired this enemy ray, so a katana parry sends the bullet straight back at them. */
+  shooter?: MissileTarget | null;
 }
 
 /**

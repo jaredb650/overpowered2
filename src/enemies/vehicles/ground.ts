@@ -203,7 +203,7 @@ export class GroundVehicle extends Vehicle {
   private fitGun(): Mount {
     const { sys, def } = this;
     const gun = sys.guns.get(PINTLE_GUN);
-    const mount = new Mount(sys.ctx, def.mount, gun, `${def.kind}_gun`, 'mounted_gun', def.kind === 'tank' ? 1.1 : 1);
+    const mount = new Mount(sys.ctx, def.mount, gun, `${def.kind}_gun`, 'mounted_gun', def.kind === 'tank' ? 1.1 : 1, this);
     mount.snap(this.order.stationary ? this.drive.yaw : this.drive.yaw + Math.PI, 0);
     return mount;
   }

@@ -45,11 +45,15 @@ describe('katana guard ricochet & explosive deflection', () => {
     expect(r.weapons.guarding).toBe(true);
   }
 
-  /** Holds right-click (`aim`) and steps until the frame guard opens (start of `parryWindow`). */
+  /** Holds right-click (`aim`) until guard opens, then taps left-click (`fire`) to open the parry window. */
   function holdParry(): void {
     r.input.simulate('aim', true);
     for (let i = 0; i < 60 && !r.weapons.guarding; i++) r.run(1 / 60);
     expect(r.weapons.guarding).toBe(true);
+    r.input.simulate('fire', true);
+    r.run(1 / 60);
+    r.input.simulate('fire', false);
+    expect(r.weapons.parrying).toBe(true);
   }
 
   it('ricochets ~50% of blocked bullets and aims ~35% of ricochets at a live enemy (1000 seeded shots)', () => {
@@ -160,17 +164,17 @@ describe('katana guard ricochet & explosive deflection', () => {
     expect(out.dot(forward)).toBeGreaterThanOrEqual(KATANA_RICOCHET.minForwardDot - 1e-5);
   });
 
-  it('keeps timed parry unchanged (returns along crosshair as sword_deflect)', () => {
+  it('click-in-guard parry returns shots straight to their shooter as sword_parry', () => {
     restoreRandom = seedMathRandom(1337);
     const enemy = r.enemies.add(0, -14, 1e5);
     holdParry();
 
     r.combat.fireRay(new THREE.Vector3(0, 1.0, -14), new THREE.Vector3(0, 0, 1), {
-      damage: 20, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy',
+      damage: 20, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy', shooter: enemy,
     });
 
     expect(r.player.damage.length).toBe(0);
-    const parryHits = enemy.hits.filter(h => h.source === 'sword_deflect');
+    const parryHits = enemy.hits.filter(h => h.source === 'sword_parry');
     const ricochetHits = enemy.hits.filter(h => h.source === 'sword_ricochet');
     expect(parryHits.length).toBe(1);
     expect(ricochetHits.length).toBe(0);

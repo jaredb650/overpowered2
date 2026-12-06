@@ -10,8 +10,9 @@ import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
 import type { Combat, GuardResult } from './Combat';
 import { EXPLOSIONS, SHAPED_CHARGE, SURFACE_SOUND, TUNING } from './data';
-import { KATANA_RICOCHET } from './melee/data';
+import { KATANA_PARRY, KATANA_RICOCHET } from './melee/data';
 import { cutPoint, guardCovers } from './melee/deflect';
+import { resolveParryProjectileTarget } from './melee/parry';
 import { resolveRicochetDirection, tankShellReturnDirection } from './melee/ricochet';
 import { deflectFx } from './melee/show';
 import { closestSegmentPoints } from './geometry';
@@ -333,6 +334,11 @@ export class Projectiles {
   private readonly deflectVel = new THREE.Vector3();
   private readonly remoteDeflectCut = new THREE.Vector3();
   private readonly remoteDeflectFwd = new THREE.Vector3();
+  private readonly lookaheadList: Projectile[] = [];
+  private readonly lookA = new THREE.Vector3();
+  private readonly lookB = new THREE.Vector3();
+  private readonly lookVel = new THREE.Vector3();
+  private readonly lookDir = new THREE.Vector3();
   private readonly deflectBlast: ExplosionSpec = {
     radius: 0, damage: 0, kind: 'rocket', source: 'sword_ricochet', team: 'player', selfDamage: 0,
   };
@@ -1270,7 +1276,7 @@ export class Projectiles {
       if (rg && rg.hit) {
         this.remoteDeflectCut.copy(rg.cut);
         this.remoteDeflectFwd.copy(rg.forward);
-        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, rg.id);
+        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, rg.id, rg.parry === true);
       } else if (p.explosive) {
         this.explode(p, undefined);
       }
@@ -1294,7 +1300,7 @@ export class Projectiles {
         if (p.explosive && c.weapons?.current === 'sword') {
           this.deflectExplosive(p, dir, guard);
         } else {
-          this.combat.deflected(p.position, dir, p.damage, guard);
+          this.combat.deflected(p.position, dir, p.damage, guard, p.shooter, p.spawnOrigin);
         }
         p.live = false;
         return true;
@@ -1314,8 +1320,80 @@ export class Projectiles {
     return false;
   }
 
+  /**
+   * Immediately parries every in-flight enemy projectile that would reach the player within `seconds` inside the
+   * katana guard cone with clear world line of sight. Returns the number of projectiles parried.
+   */
+  parryLookahead(seconds: number, energy: boolean): number {
+    const c = this.ctx;
+    const player = c.player;
+    if (seconds <= 0 || !player.alive || c.weapons?.current !== 'sword') return 0;
+    if (player.parked && player.interceptor !== null) return 0;
+
+    const list = this.lookaheadList;
+    list.length = 0;
+    const hasInto = typeof c.physics.raycastInto === 'function';
+
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.team !== 'enemy' || p.cosmetic || p.resting) continue;
+      const horizon = Math.min(seconds, p.life > 0 ? p.life : seconds);
+      if (horizon <= 0) continue;
+
+      const steps = p.gravity > 0 ? 4 : 1;
+      const stepDt = horizon / steps;
+      const hitR = p.kind === 'grenade' ? PLAYER_RADIUS + GRENADE_RADIUS : PLAYER_RADIUS;
+      const hitR2 = hitR * hitR;
+
+      this.lookA.copy(p.position);
+      this.lookVel.copy(p.velocity);
+
+      for (let s = 0; s < steps; s++) {
+        if (p.gravity > 0) this.lookVel.y -= p.gravity * stepDt;
+        const speed = this.lookVel.length();
+        if (speed < 1e-3) break;
+        this.lookDir.copy(this.lookVel).divideScalar(speed);
+        let segLen = speed * stepDt;
+        const wall = hasInto
+          ? (c.physics.raycastInto(this.lookA, this.lookDir, segLen, CG.World, this.aheadHit) ? this.aheadHit : null)
+          : c.physics.raycast(this.lookA, this.lookDir, segLen, CG.World);
+        if (wall) segLen = wall.distance;
+        this.lookB.copy(this.lookA).addScaledVector(this.lookDir, segLen);
+        const hit = closestSegmentPoints(this.lookA, this.lookB, player.position, player.eye);
+        if (hit.dist2 < hitR2 && guardCovers(this.lookDir, player.forward, energy)) {
+          list.push(p);
+          break;
+        }
+        if (wall) break;
+        this.lookA.copy(this.lookB);
+      }
+    }
+
+    let parried = 0;
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i]!;
+      if (!p.live) continue;
+      const speed = p.velocity.length();
+      if (speed > 1e-3) this.lookDir.copy(p.velocity).divideScalar(speed);
+      else this.lookDir.copy(player.forward).negate();
+
+      if (p.explosive) {
+        this.deflectExplosive(p, this.lookDir, 'parry');
+      } else {
+        this.combat.deflected(p.position, this.lookDir, p.damage, 'parry', p.shooter, p.spawnOrigin);
+      }
+      const idx = this.live.indexOf(p);
+      if (idx >= 0) this.retire(idx);
+      else p.live = false;
+      parried++;
+    }
+
+    list.length = 0;
+    return parried;
+  }
+
   private static isTankShell(p: Projectile): boolean {
-    return p.source === 'tank_cannon' || (p.kind === 'shell' && p.shooter !== null);
+    return p.source === 'tank_cannon' || (p.kind === 'shell' && p.gravity === 0 && p.shooter !== null);
   }
 
   private static deflectBlastKind(p: Projectile): ExplosionKind {
@@ -1339,14 +1417,22 @@ export class Projectiles {
     cut: THREE.Vector3,
     forward: THREE.Vector3,
     ownerId: string,
+    isParry = false,
   ): void {
     const c = this.ctx;
-    deflectFx(c, cut, incomingDir, false, false);
-    c.audio.play('sword_deflect', { position: cut, volume: 0.85, pitchJitter: 0.08 });
-    c.audio.play(KATANA_RICOCHET.ricochetSound, { position: cut, volume: KATANA_RICOCHET.ricochetVolume, pitchJitter: 0.12 });
-    c.coop?.world?.enemySound(KATANA_RICOCHET.ricochetSound, cut);
+    deflectFx(c, cut, incomingDir, isParry, false);
+    if (isParry) {
+      const pitch = rand(KATANA_PARRY.pitchMin, KATANA_PARRY.pitchMax);
+      c.audio.play('katana_deflect_parry', { position: cut, volume: 0.85, pitchJitter: 0.05 });
+      c.audio.play(KATANA_PARRY.sound, { position: cut, pitch, pitchJitter: 0 });
+      c.coop?.world?.enemySound(KATANA_PARRY.sound, cut);
+    } else {
+      c.audio.play('sword_deflect', { position: cut, volume: 0.85, pitchJitter: 0.08 });
+      c.audio.play(KATANA_RICOCHET.ricochetSound, { position: cut, volume: KATANA_RICOCHET.ricochetVolume, pitchJitter: 0.12 });
+      c.coop?.world?.enemySound(KATANA_RICOCHET.ricochetSound, cut);
+    }
     this.deflectCut.copy(cut);
-    this.spawnDeflectedExplosive(p, this.deflectCut, forward, false, ownerId);
+    this.spawnDeflectedExplosive(p, this.deflectCut, forward, isParry, ownerId);
   }
 
   private spawnDeflectedExplosive(
@@ -1359,11 +1445,14 @@ export class Projectiles {
     const tank = Projectiles.isTankShell(p);
     let returnTarget: MissileTarget | null = null;
     let aimedTarget: EnemyInstance | null = null;
-    if (tank) {
+    if (isParry) {
+      returnTarget = resolveParryProjectileTarget(this.ctx, origin, forward, p.shooter, p.spawnOrigin, this.deflectDir);
+      if (!returnTarget && tank) {
+        tankShellReturnDirection(origin, p.shooter, p.spawnOrigin, forward, this.deflectDir);
+      }
+    } else if (tank) {
       tankShellReturnDirection(origin, p.shooter, p.spawnOrigin, forward, this.deflectDir);
       if (p.shooter && p.shooter.alive) returnTarget = p.shooter;
-    } else if (isParry) {
-      this.deflectDir.copy(forward).normalize();
     } else {
       const outcome = resolveRicochetDirection(this.ctx, origin, forward, this.deflectDir);
       aimedTarget = outcome.target;
@@ -1371,7 +1460,8 @@ export class Projectiles {
 
     const speed = Math.max(p.velocity.length(), KATANA_RICOCHET.minExplosiveSpeed);
     this.deflectVel.copy(this.deflectDir).multiplyScalar(speed);
-    if (!tank && p.gravity > 0) {
+    const homingParry = isParry && returnTarget !== null;
+    if (!tank && !homingParry && p.gravity > 0) {
       if (aimedTarget) {
         const dist = origin.distanceTo(aimedTarget.center);
         const flight = dist / Math.max(1, speed);
@@ -1386,7 +1476,7 @@ export class Projectiles {
       origin.addScaledVector(this.deflectDir, 0.18);
     }
 
-    const src = isParry ? 'sword_deflect' : 'sword_ricochet';
+    const src = isParry ? 'sword_parry' : 'sword_ricochet';
     const blast = this.deflectBlast;
     blast.radius = p.blastRadius;
     blast.damage = p.blastDamage;
@@ -1409,7 +1499,7 @@ export class Projectiles {
     spec.damage = Math.max(p.damage, KATANA_RICOCHET.minDamage);
     spec.bossDamage = p.bossDamage;
     spec.source = src;
-    spec.gravity = p.gravity;
+    spec.gravity = homingParry ? 0 : p.gravity;
     const fuse = p.kind === 'grenade' || p.fuse > 0 ? Math.max(p.fuse, KATANA_RICOCHET.minDeflectFuse) : undefined;
     spec.fuse = fuse;
     spec.lifetime = Math.max(p.life, KATANA_RICOCHET.minDeflectLife, fuse !== undefined ? fuse + 1 : 0);
@@ -1424,7 +1514,7 @@ export class Projectiles {
     spec.killStop = p.killStop;
     spec.armorPiercing = p.armorPiercing || tank;
     spec.target = returnTarget;
-    spec.turnRate = returnTarget ? KATANA_RICOCHET.tankReturnTurnRate : 0;
+    spec.turnRate = returnTarget ? (isParry ? KATANA_PARRY.homingTurnRate : KATANA_RICOCHET.tankReturnTurnRate) : 0;
     spec.steerDelay = 0;
     spec.weave = 0;
     spec.accel = 0;
@@ -1476,7 +1566,7 @@ export class Projectiles {
         p.position.lerp(end, hit.s);
         cutPoint(p.position, dir, remote.eye, remote.forward, this.remoteDeflectCut);
         this.remoteDeflectFwd.copy(remote.forward);
-        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, id);
+        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, id, remote.parrying === true);
         p.live = false;
         return true;
       }
@@ -2122,6 +2212,7 @@ export class Projectiles {
     }
     if (p.resting) return;
 
+    if (p.turnRate > 0 && p.target) this.guide(p, dt);
     p.velocity.y -= p.gravity * dt;
     let left = dt;
     for (let bounce = 0; bounce < 4 && left > 0; bounce++) {

@@ -194,7 +194,7 @@ function soldierGun(t: GunSpec): AttackDef {
       }
       _vel.copy(_dir).multiplyScalar(t.speed);
       w.ctx.combat.spawnProjectile({
-        origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: t.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6,
+        origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: t.damage * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 1.6, shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle);
       o.suppression.round(_muzzle, _dir, e.hasLos);
@@ -278,7 +278,7 @@ const shotgunBlast: AttackDef = {
       _dir.z += rand(-0.055, 0.055);
       _dir.normalize();
       _vel.copy(_dir).multiplyScalar(80);
-      w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: 5.5 * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6 });
+      w.ctx.combat.spawnProjectile({ origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy', damage: 5.5 * e.damageMul, source: e.id, tracer: 'enemy', lifetime: 0.6, shooter: e });
     }
     w.ctx.combat.enemyMuzzle(_muzzle, _want, 'shotgun');
     s.squad.outpost.suppression.round(_muzzle, _want, e.hasLos);
@@ -321,7 +321,7 @@ const rocketShot: AttackDef = {
     _dir.subVectors(_target, _muzzle).normalize();
     _vel.copy(_dir).multiplyScalar(speed);
     w.ctx.combat.spawnProjectile({
-      origin: _muzzle, velocity: _vel, kind: 'rocket', team: 'enemy', damage: 44 * e.damageMul, source: e.id, explosion: { radius: 5, damage: 44 * e.damageMul, kind: 'enemy', selfDamage: 1 }, lifetime: isAir ? 6.5 : 5, homing: 0,
+      origin: _muzzle, velocity: _vel, kind: 'rocket', team: 'enemy', damage: 44 * e.damageMul, source: e.id, explosion: { radius: 5, damage: 44 * e.damageMul, kind: 'enemy', selfDamage: 1 }, lifetime: isAir ? 6.5 : 5, homing: 0, shooter: e,
     });
     // The real rocket hurts the player if he is near where it lands. Its burst on allies goes through the ally.
     foe?.blast(_target, 5, 44 * e.damageMul, _muzzle.distanceTo(_target) / speed, e.id);
@@ -372,7 +372,7 @@ const marksmanShot: AttackDef = {
     wander(s, w);
     _dir.subVectors(_target, _muzzle).normalize();
     const still = s.squad.outpost.stillFor >= SNIPE_STILL_SECONDS;
-    w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack' });
+    w.ctx.combat.fireRay(_muzzle, _dir, { damage: (still ? SNIPE_STILL_DAMAGE : SNIPE_DAMAGE) * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e });
     w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe');
     s.squad.outpost.suppression.round(_muzzle, _dir, e.hasLos);
     w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
@@ -401,7 +401,7 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
   // blast, so a death is put down to this throw and no other.
   const tag = o.comms.talk.thrown(s, _target, fuse, flash);
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: flash ? 'flashbang' : 'frag', gravity: -GRAVITY, fuse, lifetime: fuse + 1, trail: 'none',
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: flash ? 'flashbang' : 'frag', gravity: -GRAVITY, fuse, lifetime: fuse + 1, trail: 'none', shooter: e,
     explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
@@ -454,7 +454,7 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   const s = soldierOf(e);
   const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none',
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none', shooter: e,
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });

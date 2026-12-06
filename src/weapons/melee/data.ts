@@ -304,7 +304,7 @@ export const KATANA = {
  * `ricochetAimChance` (35% aimed straight at an eligible live enemy in sight, preferring those in front of the player;
  * 65% random direction in the forward hemisphere away from the player and clear of allies). Explosive projectiles are
  * always deflected as live player-team projectiles using the same roll; tank shells always return straight at the tank
- * that fired them. Timed parries (`SWORD.windup.parryWindow`) still send bullets straight back along the crosshair.
+ * that fired them. Active parries (left click while guarding) are governed by `KATANA_PARRY` below.
  */
 export const KATANA_RICOCHET = {
   /** Share of ordinary blocked bullets that ricochet instead of being sliced in half. */
@@ -337,6 +337,39 @@ export const KATANA_RICOCHET = {
   ricochetSound: 'ricochet',
   /** Volume of the ricochet accent sound. */
   ricochetVolume: 0.55,
+} as const;
+
+/**
+ * The katana's click-in-guard parry: hold right click to raise the guard (ordinary block), then tap left click with the
+ * right timing to snap-parry every shot about to hit you straight back at the enemy who fired it.
+ */
+export const KATANA_PARRY = {
+  /** Seconds after a left click in guard during which every incoming shot reaching the guard is parried. */
+  parryWindow: 0.2,
+  /** Lookahead seconds at click time: every enemy projectile in flight that would hit the player within this time is parried immediately. */
+  parryLookahead: 0.25,
+  /** Anti-mash cooldown (seconds) applied when a parry click's window ends without parrying any shot. Parrying ≥ 1 shot has no cooldown. */
+  whiffCooldown: 0.4,
+  /** Probability a parried bullet aims at the shooter's head instead of their chest (falls back between head/chest if one is blocked). */
+  parryHeadChance: 0.25,
+  /** Maximum metres from the cut point to pick a fallback live enemy in front of the player when the original shooter is dead or gone. */
+  fallbackRange: 40,
+  /** Search radius (m) around a fire origin when matching an unknown shooter (e.g. co-op guest `hurtIn` with no direct enemy reference). */
+  originMatchRadius: 3,
+  /** Floor on incoming damage before multiplying by `SWORD.windup.parryDamage` (3x). */
+  minDamage: 15,
+  /** Knockback force (N·s) applied by a parried bullet ray. */
+  force: 40,
+  /** Headshot multiplier on a parried bullet ray. */
+  headshotMult: 2,
+  /** Homing steering rate (rad/s) for a parried explosive or tank shell returning straight to its shooter. */
+  homingTurnRate: 8,
+  /** Minimum random playback pitch for the perfect-parry sound so repeated parries stay distinct. */
+  pitchMin: 0.6,
+  /** Maximum random playback pitch for the perfect-parry sound. */
+  pitchMax: 1.6,
+  /** Audio catalog id for the owner-supplied katana perfect-parry sample. */
+  sound: 'katana_perfect_parry',
 } as const;
 
 /**

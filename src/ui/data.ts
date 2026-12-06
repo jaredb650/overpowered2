@@ -432,7 +432,7 @@ const SOURCE_NAMES: Readonly<Record<string, string>> = {
   airstrike: 'Airstrike', warthog: 'Warthog', orbital: 'Orbital Lance', black_sun: 'Black Sun', nuke: 'Tactical Nuke',
   ac130_25mm: 'AC-130 25mm', ac130_40mm: 'AC-130 40mm', ac130_105mm: 'AC-130 105mm', ac130_hellfire: 'AC-130 Hellfire',
   sentry: 'AA Sentry', chain_storm: 'Chain Storm', chain_reaction: 'Chain Reaction', skyfall: 'Skyfall', slam: 'Ground slam',
-  grenade: 'Frag', sword_finisher: 'Sword finisher', sword_deflect: 'Deflected shot', sword_ricochet: 'Ricocheted shot', drop_pod: 'Drop pod',
+  grenade: 'Frag', sword_finisher: 'Sword finisher', sword_deflect: 'Deflected shot', sword_ricochet: 'Ricocheted shot', sword_parry: 'Parried shot', drop_pod: 'Drop pod',
   sword_stab: 'Sword stab', sword_cleave: 'Cleave', sword_tornado: 'Tornado', sword_wave: 'Flying slash', sword_flurry: 'Flurry',
   barrel: 'Barrel', tank: 'Tank', lava: 'Lava', crusher: 'Crusher', electric: 'Electric floor',
   carrier_destroyed: 'USS Sovereign Sunk', enemy_aam: 'Bandit Air-to-Air Missile', enemy_jet_gun: 'Bandit Cannon',

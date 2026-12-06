@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx, PlayOptions } from '../../core/contracts';
-import type { ShotSpec } from '../../core/gameplay';
+import type { MissileTarget, ShotSpec } from '../../core/gameplay';
 import { clamp, rand, randomInCone, wrapAngle } from '../../core/math';
 import type { Gun } from '../../vehicles/guns';
 import type { MountDef } from './data';
@@ -36,14 +36,23 @@ export class Mount {
   private settled = 0;
   private readonly shot: ShotSpec;
 
-  constructor(private readonly ctx: Ctx, private readonly def: MountDef, readonly gun: Gun, private readonly source: string, private readonly sound: string, private readonly pitchShift: number) {
-    this.shot = { damage: def.damage, source: this.source, team: 'enemy', maxDistance: def.range * 1.3, tracerFrom: _muzzle };
+  constructor(
+    private readonly ctx: Ctx,
+    private readonly def: MountDef,
+    readonly gun: Gun,
+    private readonly source: string,
+    private readonly sound: string,
+    private readonly pitchShift: number,
+    private readonly shooter: MissileTarget | null = null,
+  ) {
+    this.shot = { damage: def.damage, source: this.source, team: 'enemy', maxDistance: def.range * 1.3, tracerFrom: _muzzle, shooter: this.shooter };
   }
 
   /** A Scrambled machine's gun fires for the player's side (source `scramble_*`, credited to the caster); false is its own. */
   setAllied(allied: boolean): void {
     this.shot.team = allied ? 'player' : 'enemy';
     this.shot.source = allied ? `scramble_${this.source}` : this.source;
+    this.shot.shooter = allied ? null : this.shooter;
   }
 
   /** Points it at once, for a vehicle that has just arrived. */

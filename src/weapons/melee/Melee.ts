@@ -27,6 +27,7 @@ import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
+import { KatanaParry } from './parry';
 import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
@@ -240,6 +241,8 @@ export class Melee {
 
   /** The swing's crescents, rings and streaks, drawn here and told to the other players in co-op (show.ts). */
   private readonly show: MeleeShow;
+  /** Click-in-guard parry window & anti-mash cooldown state (parry.ts). */
+  private readonly parry = new KatanaParry();
   /** Co-op: what each swing's `weapon:fired` adds for the other players' screens. */
   private readonly note: FireNote = {
     kind: 'swing', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: new THREE.Vector3(),
@@ -345,6 +348,7 @@ export class Melee {
 
   cancel(): void {
     if (this.state === 'guard') this.ctx.viewmodel.setCharge(0);
+    this.parry.dropGuard();
     this.hold.drop();
     this.unsink();
     this.state = 'idle';
@@ -372,6 +376,7 @@ export class Melee {
   reset(): void {
     this.cancel();
     this.sheath.reset();
+    this.parry.reset();
     this.hum?.stop(0.1);
     this.hum = null;
     this.wave.on = false;
@@ -382,6 +387,7 @@ export class Melee {
   /** Runs every frame for the clock and the pull, whether or not a blade is out. */
   tick(dt: number): void {
     this.clock += dt;
+    this.parry.update(dt);
     this.holdLunge(dt);
     this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
@@ -417,6 +423,21 @@ export class Melee {
   /** The guard is up: right click held past the stab (only when katana is drawn). */
   get guarding(): boolean {
     return this.state === 'guard' && this.isKatanaDrawn;
+  }
+
+  /** A click-in-guard parry window is open. */
+  get parrying(): boolean {
+    return this.state === 'guard' && this.parry.active;
+  }
+
+  /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
+  consumeParryFeedback(): boolean {
+    return this.parry.consumeFeedback();
+  }
+
+  /** Left click while guarding: opens the parry window and immediately sweeps lookahead projectiles. */
+  private tryParryClick(): boolean {
+    return this.parry.tryClick(this.ctx, this.combat, this.energy);
   }
 
   /** The blow lands at `impact` into the swing (the frame of the click for most), and cuts for as long as it is live. */
@@ -514,16 +535,14 @@ export class Melee {
 
       case 'guard':
         this.timer += dt;
-        if (this.fireBuffer > 0 && aimDown && this.ctx.weapons.instinctExec?.hasTarget) {
-          if (this.ctx.weapons.instinctExec.trigger()) {
-            this.fireBuffer = 0;
-            break;
-          }
-        }
-        if (!aimDown || this.fireBuffer > 0) {
+        if (!aimDown) {
+          this.parry.dropGuard();
           this.ctx.viewmodel.setCharge(0);
           this.state = 'idle';
           if (this.fireBuffer > 0) this.startLight();
+        } else if (this.fireBuffer > 0) {
+          this.fireBuffer = 0;
+          this.tryParryClick();
         }
         break;
     }
@@ -539,6 +558,7 @@ export class Melee {
   // -------------------------------------------------------------------------------------------
 
   private beginAttack(state: State, seconds: number): void {
+    if (state !== 'guard') this.parry.dropGuard();
     this.hold.drop();
     this.state = state;
     this.timer = 0;
@@ -1912,17 +1932,14 @@ export class Melee {
   }
 
   /**
-   * Blocks a shot arriving from the front while the guard is up. The first moments of a press parry it back; after that
-   * the blade just stops it. The katana's alone.
+   * Blocks a shot arriving from the front while the guard is up. Raising the guard is always an ordinary block;
+   * tapping left click while holding the guard opens a parry window (`this.parry.active`). The katana's alone.
    */
   guard(incoming: THREE.Vector3): GuardResult {
     if (this.state !== 'guard') return 'none';
-    const w = SWORD.windup;
-    const energy = this.energy;
-    if (!guardCovers(incoming, this.ctx.player.forward, energy)) return 'none';
-    const parry = this.timer <= w.parryWindow * (energy ? ENERGY.parry : 1);
+    if (!guardCovers(incoming, this.ctx.player.forward, this.energy)) return 'none';
     // The blade's snap cut, its sparks, the halves and the sound are Combat.deflected's, at the cut point.
-    return parry ? 'parry' : 'block';
+    return this.parry.active ? 'parry' : 'block';
   }
 
   // -------------------------------------------------------------------------------------------
