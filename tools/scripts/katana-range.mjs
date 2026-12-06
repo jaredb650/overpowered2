@@ -1,0 +1,82 @@
+// The katana in the real game on the Test Range (`/?map=range`), as a tools/sheet.mjs --script: the player stands at the
+// range's origin (other spots have things that move the player), invulnerable, sword drawn, aim fixed. Inputs are counted
+// in frames so they happen during the sheet. Plan: docs/proposals/katana-animation.md (view C).
+//
+//   KAT=chain node tools/sheet.mjs --port <PORT> --url "/?map=range" --script tools/scripts/katana-range.mjs \
+//     --frames 150 --every 16 --pick 30 --w 1440 --h 900 --video tools/out/<job>/swings.mp4 --out tools/out/<job>/game-chain.png
+//
+// A 4x slow copy of a video: ffmpeg -t 1.9 -i swings.mp4 -filter:v "setpts=4*PTS" -an swings-slow4.mp4
+//
+// KAT=chain  hold fire through three slashes at three troopers, then a right click (after three slashes that is the tornado)
+// KAT=stab   one right click at a trooper 3 m off
+// KAT=guard  hold right click (a stab, then the guard); six shots are blocked; let go, hold again, one shot is parried
+// KAT=air    hold fire with nobody there
+const KAT = process.env.KAT ?? 'chain';
+
+export default async function katana(page, h) {
+  for (let i = 0; i < 240; i++) {
+    if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
+    await h.sleep(250);
+  }
+  await page.evaluate(KAT => {
+    const lab = window.__lab;
+    const { ctx } = window.__op2;
+    const V = ctx.player.position.constructor;
+    const P = ctx.player;
+    P.modifiers.invulnerable = true;
+    ctx.enemies.reset();
+    lab.spawner.clearBodies();
+    P.teleport(new V(0, 0.1, 0), 0);
+    lab.draw('sword');
+    const at = (ahead, side) => new V(side, 0, -ahead);
+    if (KAT === 'chain') {
+      lab.spawner.place('trooper', at(2.3, 0), 'off');
+      lab.spawner.place('trooper', at(2.6, 1.0), 'off');
+      lab.spawner.place('trooper', at(2.6, -1.0), 'off');
+      lab.spawner.place('trooper', at(3.6, 0.1), 'off');
+    } else if (KAT === 'stab') {
+      lab.spawner.place('trooper', at(3.2, 0), 'off');
+    }
+    window.__aim = () => {
+      P.teleport(new V(0, 0.1, 0), 0);
+      P.velocity.set(0, 0, 0);
+      P.yaw = 0;
+      P.pitch = -0.06;
+    };
+    window.__aim();
+  }, KAT);
+  await h.sleep(900);
+  await page.evaluate(() => window.__aim());
+  await h.sleep(50);
+  await page.evaluate(KAT => {
+    const { ctx } = window.__op2;
+    const input = ctx.input;
+    const P = ctx.player;
+    const shot = side => () => {
+      const from = P.eye.clone().addScaledVector(P.forward, 14);
+      from.x += side;
+      from.y += 0.2;
+      const to = P.eye.clone();
+      to.y -= 0.35;
+      ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+    };
+    const key = (a, on) => () => input.simulate(a, on);
+    const plan = {
+      chain: [[6, key('fire', true)], [58, key('fire', false)], [100, key('aim', true)], [103, key('aim', false)]],
+      air: [[6, key('fire', true)], [58, key('fire', false)]],
+      stab: [[6, key('aim', true)], [9, key('aim', false)]],
+      guard: [
+        [6, key('aim', true)],
+        [50, shot(0.6)], [57, shot(-0.4)], [64, shot(0.2)], [71, shot(-0.7)], [78, shot(0.5)], [85, shot(-0.2)],
+        [100, key('aim', false)], [108, key('aim', true)], [128, shot(0.3)], [146, key('aim', false)],
+      ],
+    }[KAT];
+    let f = 0;
+    const tick = () => {
+      f++;
+      while (plan.length && f >= plan[0][0]) plan.shift()[1]();
+      if (plan.length) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }, KAT);
+}

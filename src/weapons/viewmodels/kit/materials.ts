@@ -33,6 +33,11 @@ export interface VmUniforms {
   uScope: { value: THREE.Vector4 };
   /** The view's width over its height, for that circle. */
   uScopeAspect: { value: number };
+  /**
+   * A blade sunk into a body or the floor (Anim.sink): the z in the model's frame past which (toward -z, the tip) the
+   * polished blade is not drawn, with a dark wet band 1.5 cm wide at the cut. Far negative: nothing hidden.
+   */
+  uSink: { value: number };
 }
 
 /**
@@ -404,6 +409,7 @@ uniform float uFrost;
 uniform float uClock;
 uniform vec4 uScope;
 uniform float uScopeAspect;
+uniform float uSink;
 uniform highp sampler3D tSpatter;
 uniform vec4 uBloodA[${BLOOD_LAYERS}];
 uniform vec4 uBloodB[${BLOOD_LAYERS}];
@@ -496,6 +502,9 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   // Polished blade. The wear tag carries position across the blade here, 0 at the spine and 1 on the edge, so the
   // temper line can follow the curve of the sword. Mist above the line, mirror below it.
   float across = vSurf.z;
+  // Sunk into a body: past the cut-off the blade is not drawn, and the steel at the cut is dark and wet.
+  if (vOP.z < uSink) discard;
+  float vmWet = 1.0 - smoothstep(0.0, 0.015, vOP.z - uSink);
   vmEdge = 0.0;
   float grainAlong = vmTri(tDetail, vOP * vec3(26.0, 26.0, 0.9), vmW, 3.0).b;
   float line = 0.6 + 0.055 * sin(vOP.z * 46.0 + vmBig.a * 5.0) + (vmFine.a - 0.5) * 0.1;
@@ -506,6 +515,10 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   vmMetal = 1.0;
   vmBump = 0.03;
   vmHeatShape = across * across;
+  // Blood is not metal: a mirror blade only darkens by losing its metal at the cut.
+  vmAlb = mix(vmAlb, vec3(0.11, 0.008, 0.006), vmWet);
+  vmMetal = mix(vmMetal, 0.0, vmWet);
+  vmRough = mix(vmRough, 0.16, vmWet);
 } else if (vmKindId > 8.5) {
   // Satin: stainless brushed along the barrel in big flat faces. The brushing is the whole surface: it carries next to
   // none of the cast pitting and scratches the other finishes do, which on a bright flat reads as plaster.
@@ -735,6 +748,7 @@ export class VmMaterials {
       uClock: { value: 0 },
       uScope: { value: new THREE.Vector4() },
       uScopeAspect: { value: 1 },
+      uSink: { value: -1e4 },
     };
 
     const spatter = new THREE.Data3DTexture(makeSpatter(), SPATTER_SIZE, SPATTER_SIZE, SPATTER_SIZE);
@@ -746,8 +760,8 @@ export class VmMaterials {
     spatter.needsUpdate = true;
     this.blood = { gun: bloodUniforms(), handR: bloodUniforms(), handL: bloodUniforms() };
     // One program, a material per set of blood: three compiles by the cache key and keeps each material's own uniforms.
-    const makeHard = (blood: BloodUniforms): THREE.MeshStandardMaterial => {
-      const uniforms = { ...this.uniforms, ...blood, tDetail: { value: detail }, tDetailN: { value: normal }, tSpatter: { value: spatter } } as unknown as Record<string, THREE.IUniform>;
+    const makeHard = (blood: BloodUniforms, own: Partial<VmUniforms> = {}): THREE.MeshStandardMaterial => {
+      const uniforms = { ...this.uniforms, ...own, ...blood, tDetail: { value: detail }, tDetailN: { value: normal }, tSpatter: { value: spatter } } as unknown as Record<string, THREE.IUniform>;
       const hard = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.5, name: 'vm-hard' });
       // The engine's patch wraps whatever hook is present, so this has to be set first.
       hard.onBeforeCompile = shader => inject(shader, uniforms);
@@ -757,7 +771,8 @@ export class VmMaterials {
     this.hard = makeHard(this.blood.gun);
     this.handR = makeHard(this.blood.handR);
     this.handL = makeHard(this.blood.handL);
-    this.clean = makeHard(bloodUniforms());
+    // The shop's turntable never shows a blade sunk into anything: its own cut-off, always off.
+    this.clean = makeHard(bloodUniforms(), { uSink: { value: -1e4 } });
     // How a copy of a gun made for somewhere else finds it (rest.ts `restingModel`).
     this.hard.userData.clean = this.clean;
 

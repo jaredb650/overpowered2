@@ -1621,6 +1621,10 @@ export interface SwingDef {
   hitStop: number;
   killStop: number;
   kick: readonly [number, number, number];
+  /** Share of the swing before the blow lands (MeleeSwing.impact). Unset: on the click. */
+  impact?: number;
+  /** Camera lean during the load, pitch, yaw, roll, radians (MeleeSwing.lean). Unset: none. */
+  lean?: readonly [number, number, number];
   /** Extra layered sound on the swing itself, on a hit or not. */
   extra: string | null;
   /** Extra forward reach bought by the longer swings. */
