@@ -1662,11 +1662,13 @@ point leads within `0 deg`; point travels `0.74 m`.
 
 ### `katanaBehead` (`scenes/katanaBehead.ts`)
 
-Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`, weight 2)
-via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`,
-`drawAt: 1.95 s`, `fov: 78`, framing `{ dist: 0.80, aim: 'nape', drop: 0.14 }`, `cuts: [{ from: 1.20, to: 1.276 }]`. The design
-is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow two-handed raise,
-hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3 fixed what the owner saw.
+Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3), cowering men (`cower`, weight 2),
+and standing men (weight 2; a standing man drops to his knees as the player comes in) via `bodies: ['kneel', 'stand']`,
+`blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`, `drawAt: 1.95 s`,
+`fov: 78`, framing `kneel: { dist: 0.80, aim: 'nape', drop: 0.14 }` and `stand: { dist: 0.80, aim: 'nape', drop: 0.10 }`, `cuts: [{ from: 1.20, to: 1.276 }]`.
+The design is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow
+two-handed raise, hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3
+fixed what the owner saw.
 
 **The man (no bone hacks in the scene).** His keys carry the `braced` posture's numbers (`postures.ts`, see
 `docs/notes/characters.md`, "On hands and knees"): `fours` plants his palms flat on the floor under his shoulders and pins

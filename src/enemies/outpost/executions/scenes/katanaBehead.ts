@@ -1,6 +1,7 @@
 /**
- * Execution `katanaBehead` v3: the kneeling beheading. Plays on surrendered prisoners (`surrendered`, weight 3) and
- * cowering men (`cower`, weight 2) on `bodies: ['kneel']`.
+ * Execution `katanaBehead` v3: the kneeling beheading. Plays on surrendered prisoners (`surrendered`, weight 3),
+ * cowering men (`cower`, weight 2), and standing men (weight 2, who drop to their knees as the player comes in) on
+ * `bodies: ['kneel', 'stand']`.
  *
  * Timeline (2.10 s, the katana low in the right hand in a normal grip until the raise; no taps, no slow motion):
  *
@@ -1041,7 +1042,7 @@ const steps: readonly StepKey[] = [
 
 const scene: ExecScene = {
   id: 'katanaBehead',
-  bodies: ['kneel'],
+  bodies: ['kneel', 'stand'],
   blade: true,
   weapons: ['sword'],
   length: LENGTH,
@@ -1050,6 +1051,7 @@ const scene: ExecScene = {
   drawAt: DRAW,
   framing: {
     kneel: { dist: 0.80, aim: 'nape', drop: 0.14 },
+    stand: { dist: 0.80, aim: 'nape', drop: 0.10 },
   },
   steps,
   allowed: f => f.headWhole,
