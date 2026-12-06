@@ -3009,3 +3009,20 @@ The mess (2026-11-19):
   never in 13 isolated runs. On hard limits they always do.
 - Rapier's JS API allocates a little inside some calls. Gore passes target objects everywhere it can, but spawning a chain
   allocates descriptors. That happens per event, never per frame.
+
+### Katana slice internals (Step 1)
+
+When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced (`Gore.slice` / `SliceField.cut`), the cut keeps the razor-clean planar slice line and 0.14 s hold (`SliceTuning.holdSeconds`) while opening large cavities to reveal the real posed skeleton, organs, coiled bowel, skull, jaw, teeth and brain:
+
+- **Open cavities vs solid limbs (`cutMesh` cavity mode):** Trunk loops (`>= 0.012 m²`, verified by bone-proximity so thick thighs stay solid) and cranium loops (`>= 0.0065 m²` above the jaw line) emit a flat dermal/fat collar ring (`0.012 m`) plus an inward bevel lip (`0.008 m` inset, `-0.012 m` deep) and leave the interior open. A `THREE.BackSide` wet dark-crimson lining (`#240405`, roughness `0.26`, clearcoat `0.85`, `polygonOffset`, `cookable`) shares the clipped outer skin triangles via material group 2 so no sky leaks through at oblique angles. Small loops (limbs, neck) keep solid wet-meat flat caps.
+- **Posed internal anatomy clip (`Character.bakeInteriorPose` + `cutInterior`):** Skins live interior triangles (skipping `Part.muscle`, dormant `Part.shard`, hidden/severed bones, already-taken organs in `char.organsGone`, and organs/brain scheduled to spill), clips them on the exact same plane, and closes every traced interior loop with per-part cross-section caps (ivory bone + red marrow lifted `+0.0015 m` above limb caps, hollow cranium rim with diploë so the brain cavity stays open, darker wet organ hues, bowel lumen ring, tooth enamel). Attached as a child `InstancedMesh` on `Half.interior` that tracks burn via `Half.setBurn` and disposes cleanly in `SliceField.remove` / `clear`.
+- **Delayed spill on separation (`releaseAt`):** Nothing spills during the 0.14 s hold. Once `releaseAt` elapses in `SliceField.update`, `onSpill` fires once per cut by anatomical region (`classifySliceRegion` / `planSliceSpill`):
+  - **Waist / abdomen:** 3 hanging gut ropes (`ropes.hang`) anchored to upper/lower open cavities, 2 loose gut strands (`ropes.spill`), and 1–2 abdominal organs (`stomach`, `liver`).
+  - **Chest:** 1–2 thoracic organs (`heart`, `lung`).
+  - **Diagonal torso:** up to 3 organs + 2 hanging gut ropes + 1 loose gut strand.
+  - **Head (above jaw):** 2 `'brain'` chunks + 2 small `'meat'` scraps (`skipBrain: true` prevents duplicating the brain inside the cap).
+  - **Neck / limbs:** zero spill.
+  - **Special cases:** `machine`, `damage.vaporize` (molten `sear` cap), and charred bodies (`burn >= FireTuning.sootFrom`) skip wet spill. `SliceField.onDrop` drops hanging ropes when a half begins sinking or is removed.
+- **LOD & budget tiers (`SliceTuning.lod`):** Camera distance `<= 14 m`, `<= 2` full slices/frame, `<= 12` active interior halves → `full` (`a.interior`); `14..26 m` or `3..4`/frame or `13..16` active → `far` (`a.interiorFar`); beyond that → fast `flat` cap with `crossings()`.
+- **Toggle & sandbox:** `?sliceinsides=0` (or `?underskin=0`) reverts to flat caps for before/after diffs. `/?sandbox=gore&scenario=sliceclose&cut=waist|chest|diagonal|head|neck|vapor|motion` provides close-up proof views.
+

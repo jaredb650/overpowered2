@@ -252,12 +252,16 @@ export class RopeField {
     target.updateWorldMatrix(true, false);
     _a.copy(offset).applyMatrix4(target.matrixWorld);
     const P = RopeTuning.points;
+    const floorMin = RopeTuning.radius * r.thick * 1.25;
     for (let i = 0; i < P; i++) {
       // Out of the wound and down, the way it falls; a loop comes back up to where it went in.
       const k = (r.looped ? Math.min(i, P - 1 - i) : i) * r.segment;
+      const y = _a.y - k * 0.8;
+      const clampedY = y < floorMin ? floorMin : y;
+      const extraZ = y < floorMin ? (floorMin - y) * 0.85 : 0;
       r.x[i * 3] = r.px[i * 3] = _a.x + Math.sin(i * 0.9) * 0.03;
-      r.x[i * 3 + 1] = r.px[i * 3 + 1] = _a.y - k * 0.8;
-      r.x[i * 3 + 2] = r.px[i * 3 + 2] = _a.z + k * 0.3;
+      r.x[i * 3 + 1] = r.px[i * 3 + 1] = clampedY;
+      r.x[i * 3 + 2] = r.px[i * 3 + 2] = _a.z + k * 0.3 + extraZ;
     }
     r.last.copy(_a);
   }

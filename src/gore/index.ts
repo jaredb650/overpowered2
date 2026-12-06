@@ -34,7 +34,7 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { SliceField } from './sliced';
+import { SliceField, type SliceSpillEvent } from './sliced';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
 import { SpurtField } from './spurt';
@@ -706,6 +706,8 @@ export class Gore implements GoreSystem {
       },
     });
     this.sliced.inView = (at, radius) => this.mess.sees(at, radius);
+    this.sliced.onDrop = owner => this.ropes.drop(owner);
+    this.sliced.onSpill = event => this.spillSlice(event);
     this.fire = new FireField(ctx, char => {
       const b = this.owned.get(char);
       return b !== undefined && !b.down && b.vapor < 0;
@@ -4116,6 +4118,100 @@ export class Gore implements GoreSystem {
     }
     if (body) this.dropBody(body);
     char.release();
+  }
+
+  /**
+   * Fires once when a sliced body finishes its 0.14 s pause and begins to slide apart: hangs gut ropes from the open
+   * cavity halves, spills loose gut strands, drops loose abdominal/thoracic organs, and tumbles brain halves from an
+   * open cranium.
+   */
+  private spillSlice(e: SliceSpillEvent): void {
+    const { plan, upper, lower, scale, headRadius, burn, seed } = e;
+    const rnd = mulberry32((seed * 97 + 13) | 0);
+    const t1 = _v.copy(e.slide);
+    if (t1.lengthSq() < 1e-6) t1.set(1, 0, 0);
+    else t1.normalize();
+    const t2 = _v2.crossVectors(e.normal, t1);
+    if (t2.lengthSq() < 1e-6) t2.set(0, 0, 1);
+    else t2.normalize();
+
+    // Live world-space centre of the gap between the parting halves.
+    upper.mesh.updateWorldMatrix(true, false);
+    lower.mesh.updateWorldMatrix(true, false);
+    const gap = _v3.copy(upper.side.capCenter).applyMatrix4(upper.mesh.matrixWorld);
+    _v4.copy(lower.side.capCenter).applyMatrix4(lower.mesh.matrixWorld);
+    gap.add(_v4).multiplyScalar(0.5);
+
+    // 1. Hanging gut ropes anchored inside the open cavity halves.
+    for (let i = 0; i < plan.hangRopes; i++) {
+      // Alternate upper & lower halves (for 3 ropes: upper, lower, upper; for 2: upper, lower).
+      const half = i % 2 === 0 ? upper : lower;
+      const sideSign = i === 0 ? -1 : i === 1 ? 0.35 : 1;
+      const lat = sideSign * 0.045 * scale;
+      const along = (rnd() - 0.5) * 0.03 * scale;
+      // Convert small world-space tangent offset into the half's local frame around capCenter.
+      _q.copy(half.mesh.quaternion).conjugate();
+      _v5.copy(t2).multiplyScalar(lat).addScaledVector(t1, along).applyQuaternion(_q);
+      _v5.add(half.side.capCenter).addScaledVector(half.side.capNormal, -0.012 * scale);
+      this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.2));
+    }
+
+    // 2. Loose gut strands flopping gently out of the gap.
+    for (let i = 0; i < plan.spillRopes; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const p = _v4.copy(gap)
+        .addScaledVector(t2, sign * (0.025 + rnd() * 0.03) * scale)
+        .addScaledVector(t1, (rnd() - 0.3) * 0.03 * scale);
+      const speed = 0.5 + rnd() * 0.9;
+      const vel = _v5.copy(t1).multiplyScalar(speed)
+        .addScaledVector(t2, sign * (0.15 + rnd() * 0.25));
+      vel.y += 0.2 + rnd() * 0.4;
+      this.ropes.spill(p, vel, scale * (0.85 + rnd() * 0.2), seed * 31 + i * 11 + 3);
+    }
+
+    this.chunks.char = burn;
+
+    // 3. Abdominal & thoracic organs tumbling gently out of the open trunk.
+    const organCount = plan.organs.length;
+    for (let i = 0; i < organCount; i++) {
+      const organ = plan.organs[i]!;
+      const spread = organCount > 1 ? (i / (organCount - 1) - 0.5) * 2 : (rnd() - 0.5);
+      const p = _v4.copy(gap)
+        .addScaledVector(t2, spread * 0.045 * scale)
+        .addScaledVector(t1, (0.01 + rnd() * 0.025) * scale);
+      const speed = plan.region === 'waist' ? 0.5 + rnd() * 1.1 : 0.6 + rnd() * 1.2;
+      const vel = _v5.copy(t1).multiplyScalar(speed)
+        .addScaledVector(t2, spread * (0.25 + rnd() * 0.35));
+      vel.y += 0.25 + rnd() * 0.45;
+      _q.setFromEuler(new THREE.Euler(rnd() * 6.28, rnd() * 6.28, rnd() * 6.28));
+      const spin = 3 + rnd() * 3;
+      this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+    }
+
+    // 4. Brain halves + small meat scraps tumbling out of an open cranium.
+    for (let i = 0; i < plan.brains; i++) {
+      const sign = i % 2 === 0 ? -1 : 1;
+      const p = _v4.copy(gap)
+        .addScaledVector(t2, sign * 0.03 * scale)
+        .addScaledVector(e.normal, 0.01 * scale);
+      const speed = 0.5 + rnd() * 0.9;
+      const vel = _v5.copy(t1).multiplyScalar(speed)
+        .addScaledVector(t2, sign * (0.35 + rnd() * 0.3));
+      vel.y += 0.2 + rnd() * 0.35;
+      _q.setFromAxisAngle(_up, i === 0 ? 0.2 : Math.PI + 0.2);
+      this.chunks.spawn('brain', p.x, p.y, p.z, vel.x, vel.y, vel.z, headRadius * 0.58, _q, 3 + rnd() * 3);
+    }
+    for (let i = 0; i < plan.meatScraps; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const p = _v4.copy(gap).addScaledVector(t2, sign * 0.035 * scale);
+      const speed = 0.6 + rnd() * 0.9;
+      const vel = _v5.copy(t1).multiplyScalar(speed)
+        .addScaledVector(t2, sign * (0.2 + rnd() * 0.4));
+      vel.y += 0.2 + rnd() * 0.5;
+      this.chunks.spawn('meat', p.x, p.y, p.z, vel.x, vel.y, vel.z, (0.02 + rnd() * 0.015) * scale, undefined, 5 + rnd() * 5);
+    }
+
+    this.chunks.char = 0;
   }
 
   // -------------------------------------------------------------------------------------------

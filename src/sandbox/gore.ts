@@ -458,6 +458,81 @@ const scenarios: Record<string, Scenario> = {
       if (f === 100) cut(r[2]!, v(0, 1, 0.15), 0.9, v(-1, 0, 0));
     },
   },
+  /** Close-up katana slice internals proof views (`?scenario=sliceclose&cut=waist|chest|diagonal|head|neck|vapor|motion`). */
+  sliceclose: {
+    camera: [0.35, 1.55, 1.45, 0.1, 0.98, 0],
+    setup(s) {
+      const cut = new URLSearchParams(location.search).get('cut') ?? 'waist';
+      if (cut === 'vapor') {
+        s.place(-0.55, 0, 0.18);
+        const charred = s.place(0.55, 0, -0.18);
+        charred.setBurn?.(0.92);
+      } else if (cut === 'motion') {
+        s.place(-0.62, 0, 0.22);
+        s.place(0.62, 0, -0.2);
+      } else {
+        s.place(0, 0, 0.22);
+      }
+    },
+    frame(s, f) {
+      const cut = new URLSearchParams(location.search).get('cut') ?? 'waist';
+      const doCut = (
+        c: CharacterInstance, p: THREE.Vector3, n: THREE.Vector3, dir: THREE.Vector3,
+        extra?: Partial<DamageInfo>,
+      ) => {
+        const nn = n.clone().normalize();
+        s.gore.slice(c, p.clone(), nn, {
+          amount: 200, type: 'slash', point: p.clone(), dir: dir.clone().normalize(), force: 0,
+          source: extra?.vaporize ? 'energyBlade' : 'sword', slicePlaneNormal: nn, ...extra,
+        });
+      };
+      const headAxis = (c: CharacterInstance) => {
+        const head = bonePos(c, B.head);
+        const neck = bonePos(c, B.neck);
+        const m = c.bones[B.head]!.matrixWorld.elements;
+        const up = v(m[4]!, m[5]!, m[6]!);
+        if (up.lengthSq() < 1e-6) up.copy(head).sub(neck);
+        up.normalize();
+        const r = c.rig.bones[B.head]?.hit?.radius ?? 0.11 * (c.rig.height / 1.85);
+        return { head, neck, up, r };
+      };
+      const cutWaist = (c: CharacterInstance, extra?: Partial<DamageInfo>) => {
+        const p = bonePos(c, B.hips).lerp(bonePos(c, B.spine), 0.35);
+        doCut(c, p, v(0.14, 1, 0.12), v(1, 0, 0.2), extra);
+      };
+      const cutHead = (c: CharacterInstance) => {
+        const { head, up, r } = headAxis(c);
+        // Across the mid-cranium above the brow/eyes so the skullcap slides off revealing hollow bone rim + brain spill.
+        const p = head.clone().addScaledVector(up, r * 0.36);
+        const n = up.clone().add(v(0.24, 0, 0.18)).normalize();
+        doCut(c, p, n, v(1, 0, 0.2));
+      };
+      if (cut === 'motion') {
+        if (f === 16) cutWaist(s.row[0]!);
+        if (f === 28) cutHead(s.row[1]!);
+        return;
+      }
+      if (f !== 16) return;
+      const c = s.row[0]!;
+      if (cut === 'waist') {
+        cutWaist(c);
+      } else if (cut === 'chest') {
+        const p = bonePos(c, B.chest).lerp(bonePos(c, B.neck), 0.28);
+        doCut(c, p, v(0.18, 1, 0.14), v(1, 0, 0.15));
+      } else if (cut === 'diagonal') {
+        const p = bonePos(c, B.spine).lerp(bonePos(c, B.chest), 0.45);
+        doCut(c, p, v(0.62, 0.78, 0.14), v(0.8, -0.5, 0.1));
+      } else if (cut === 'head') {
+        cutHead(c);
+      } else if (cut === 'neck') {
+        const p = bonePos(c, B.chest).lerp(bonePos(c, B.neck), 0.72);
+        doCut(c, p, v(0.12, 1, 0.08), v(1, 0, 0.15));
+      } else if (cut === 'vapor') {
+        cutWaist(s.row[0]!, { vaporize: true });
+        cutWaist(s.row[1]!);
+      }
+    },
+  },
   shootcorpse: {
     camera: [1.2, 1.6, 4, 0, 0.5, -3.6],
     setup(s) {
@@ -978,6 +1053,9 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
       triangles: render.triangles(),
       ...gore.stats(),
       cutMs: gore.sliced.lastCutMs,
+      interiorCutMs: gore.sliced.lastInteriorCutMs,
+      interiorLod: gore.sliced.lastInteriorLod,
+      interiorTris: gore.sliced.lastInteriorTriangles,
     }),
   };
 }

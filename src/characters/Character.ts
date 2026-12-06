@@ -8,7 +8,7 @@ import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BU
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
-import { Organ } from './anatomy/build';
+import { Organ, Part } from './anatomy/build';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
@@ -1914,6 +1914,142 @@ export class Character implements CharacterInstance {
     take(model.indices);
     if (this.activeCaps.size && model.capIndices) take(model.capIndices);
     out.setIndex(keep);
+    return out;
+  }
+
+  /**
+   * CPU-skinned copy of the internal anatomy (bones, organs, coiled bowel, skull, jaw, teeth, brain) in world space
+   * for katana plane slicing. Skips outer muscle sleeves, dormant fracture shards, hidden/folded bones, already-taken
+   * organs, and any organs or brain about to spill out on separation.
+   */
+  bakeInteriorPose(opts?: { far?: boolean; skipOrgans?: number; skipBrain?: boolean }): THREE.BufferGeometry | null {
+    if (this.a.def.rig !== 'humanoid' || !this.a.interior) return null;
+    const srcGeo = opts?.far && this.a.interiorFar ? this.a.interiorFar : this.a.interior;
+    const posAttr = srcGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const nrmAttr = srcGeo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+    const siAttr = srcGeo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+    const swAttr = srcGeo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+    const tintAttr = srcGeo.getAttribute('aTint') as THREE.BufferAttribute | undefined;
+    const idxAttr = srcGeo.getIndex();
+    if (!posAttr || !nrmAttr || !siAttr || !swAttr || !tintAttr || !idxAttr) return null;
+
+    this.root.updateMatrixWorld(true);
+    this.skeleton.update();
+
+    const n = posAttr.count;
+    const src = posAttr.array as Float32Array;
+    const nrm = nrmAttr.array as Int8Array;
+    const si = siAttr.array as Uint8Array;
+    const sw = swAttr.array as Uint8Array;
+    const tint = tintAttr.array as Uint8Array;
+    const bm = this.skeleton.boneMatrices as Float32Array;
+    const rigLen = this.bones.length;
+    const skipMask = this.organsGone | (opts?.skipOrgans ?? 0) | (opts?.skipBrain ? (1 << Organ.brain) : 0);
+
+    const pos = new Float32Array(n * 3);
+    const nor = new Float32Array(n * 3);
+    const col = new Float32Array(n * 3);
+    const parts = new Uint8Array(n);
+    const live = new Uint8Array(n);
+    const e = new Float64Array(12);
+
+    for (let i = 0; i < n; i++) {
+      const t4 = i * 4;
+      const code = tint[t4 + 3]!;
+      const part = code & 7;
+      if (part === Part.muscle || part === Part.shard) continue;
+      const sub = code >> 3;
+      if (part === Part.organ && sub > 0 && ((skipMask >> sub) & 1) === 1) continue;
+
+      let collapsed = 0;
+      e.fill(0);
+      for (let k = 0; k < 4; k++) {
+        const w = sw[t4 + k]! / 255;
+        if (w === 0) continue;
+        const b = si[t4 + k]!;
+        if (this.hidden[b] || (b < rigLen && this.skeleton.boneInverses[b] !== this.a.bindInverses[b])) collapsed += w;
+        const o = b * 16;
+        e[0] += bm[o]! * w; e[1] += bm[o + 1]! * w; e[2] += bm[o + 2]! * w;
+        e[3] += bm[o + 4]! * w; e[4] += bm[o + 5]! * w; e[5] += bm[o + 6]! * w;
+        e[6] += bm[o + 8]! * w; e[7] += bm[o + 9]! * w; e[8] += bm[o + 10]! * w;
+        e[9] += bm[o + 12]! * w; e[10] += bm[o + 13]! * w; e[11] += bm[o + 14]! * w;
+      }
+      if (collapsed >= 0.5) continue;
+      live[i] = 1;
+      parts[i] = part;
+
+      const i3 = i * 3;
+      const x = src[i3]!, y = src[i3 + 1]!, z = src[i3 + 2]!;
+      pos[i3] = e[0]! * x + e[3]! * y + e[6]! * z + e[9]!;
+      pos[i3 + 1] = e[1]! * x + e[4]! * y + e[7]! * z + e[10]!;
+      pos[i3 + 2] = e[2]! * x + e[5]! * y + e[8]! * z + e[11]!;
+
+      const nx = nrm[t4]! / 127, ny = nrm[t4 + 1]! / 127, nz = nrm[t4 + 2]! / 127;
+      const ox = e[0]! * nx + e[3]! * ny + e[6]! * nz;
+      const oy = e[1]! * nx + e[4]! * ny + e[7]! * nz;
+      const oz = e[2]! * nx + e[5]! * ny + e[8]! * nz;
+      const invL = 1 / (Math.hypot(ox, oy, oz) || 1);
+      nor[i3] = ox * invL;
+      nor[i3 + 1] = oy * invL;
+      nor[i3 + 2] = oz * invL;
+
+      // Lift linear RGB per tissue so bone ivory, teeth, organs, coiled bowel and brain separate crisply against the dark cavity wall.
+      let r = tint[t4]! / 255;
+      let g = tint[t4 + 1]! / 255;
+      let b = tint[t4 + 2]! / 255;
+      if (part === Part.bone) {
+        r *= 1.18; g *= 1.15; b *= 1.10;
+      } else if (part === Part.tooth) {
+        r *= 1.18; g *= 1.16; b *= 1.12;
+      } else if (part === Part.gut) {
+        r *= 1.42; g *= 1.48; b *= 1.50;
+      } else if (part === Part.organ) {
+        if (sub === Organ.brain) {
+          r *= 1.40; g *= 1.55; b *= 1.58;
+        } else if (sub === Organ.liver) {
+          r *= 2.15; g *= 2.05; b *= 1.95;
+        } else if (sub === Organ.heart) {
+          r *= 1.90; g *= 1.85; b *= 1.85;
+        } else if (sub === Organ.lungL || sub === Organ.lungR) {
+          r *= 1.55; g *= 1.55; b *= 1.65;
+        } else if (sub === Organ.stomach) {
+          r *= 1.50; g *= 1.55; b *= 1.60;
+        } else {
+          r *= 1.15; g *= 1.15; b *= 1.15;
+        }
+      }
+      col[i3] = r > 1 ? 1 : r;
+      col[i3 + 1] = g > 1 ? 1 : g;
+      col[i3 + 2] = b > 1 ? 1 : b;
+    }
+
+    const srcIdx = idxAttr.array;
+    const idxLen = idxAttr.count;
+    const keep = new Uint32Array(idxLen);
+    let write = 0;
+    for (let i = 0; i < idxLen; i += 3) {
+      const a = srcIdx[i]!, b = srcIdx[i + 1]!, c = srcIdx[i + 2]!;
+      if (live[a] && live[b] && live[c]) {
+        keep[write++] = a;
+        keep[write++] = b;
+        keep[write++] = c;
+      }
+    }
+    if (write === 0) return null;
+
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.setAttribute('aPart', new THREE.BufferAttribute(parts, 1));
+    if (n <= 65535) {
+      const small = new Uint16Array(write);
+      for (let i = 0; i < write; i++) small[i] = keep[i]!;
+      out.setIndex(new THREE.BufferAttribute(small, 1));
+    } else {
+      out.setIndex(new THREE.BufferAttribute(keep.subarray(0, write), 1));
+    }
+    out.userData.sourceGeometry = srcGeo;
     return out;
   }
 
