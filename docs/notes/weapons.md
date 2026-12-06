@@ -180,11 +180,16 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   throw, the head and the limbs after it; a torn limb is set at 1.05 to 1.2 times his throw, 1.5 to 4 m/s up and up to 2.5 m/s
   sideways (`holdPart`), so the pieces fly with him. Non-killing kicks and ground kicks: unchanged. He no longer grunts the kick
   grunt when his head went.
-- **His flight** (`enemies/kickKills.ts`, `DamageModel.kickKills`, ticked by `EnemyManager.update` on every screen): for 1.6 s
-  a blood trail (a 0.55 strand every 0.06 s and a drop every other one while he flies at 4 m/s or more), and the first wall he
-  meets at 7 m/s or more into it (the splat's own ray test) **gibs him** (gore `gib`, force 900, two blood decals, `gib_squelch`,
-  `stomp_impact`). The kicker's `KickFlight` no longer holds such a body to the wall (`gibsOnWall`). A **wall splat that kills**
-  a live man gibs him too (`wallSplat` kills set `d.gib`, so the kill's `gib` flag carries it to every screen).
+- **His flight & wall splat** (`enemies/kickKills.ts`, `DamageModel.kickKills`, ticked by `EnemyManager.update` on every screen;
+  toned down on `kick/splat-tone`): for 1.6 s a blood trail (a 0.55 strand every 0.06 s and a drop every other one while he flies
+  at 4 m/s or more). On the first wall he meets at 7 m/s or more into it (and on any lethal `wallSplat` via `enemies/damage.ts`
+  `wallSplatDeath`), **no full gib** is produced at any speed. Instead it paints a big speed-scaled wall splatter
+  (`wallSplatterSize`: ~1.0 m at 10 m/s to ~2.5 m at 40+ m/s via `decals.big` `sheet` + `burst` and `decals.run`) plus a short
+  blood spray off the wall (`bloodSpray`/`bloodHit`/`bloodPuff`, `stomp_impact`, `gib_squelch`) and applies speed-scaled extra
+  damage to remaining parts (`rollSplatGore`, reusing `headshot(..., 'burst')` and `sever` + `holdPart` bouncing back off the
+  wall): `< 12 m/s` splatter only; `12–28 m/s` one extra wound (45 % head burst if head intact, else 1 limb preferring the wall
+  side); `>= 28 m/s` head burst if intact plus 1–2 limbs, or 15 % waist split (`abdomen` sever) instead of limbs. `KickFlight`
+  no longer holds such a body to the wall (`splatsOnWall`); non-lethal wall splats on live men are unchanged.
 - **The flying knee** throws a trooper at **43.4 m/s** (was 23.8): `FLYING_KNEE.throw` 31 away (was 17), 1.6 up (was 1.0), cap
   `throwCap` 45 (was 28), 1.67 times the next hardest (the dash kick's 26). In the air the same (gore's `fling` takes a cap
   of its own now; the juggle passes the knee's 45 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32
@@ -197,14 +202,17 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   top of a standing jump (press to landing): the dive kick 6.46 m, the side kick 8.07 m (1.25 times; its speed 34 at the press,
   22.9 at 0.08 s, 16.5 by 0.18 s). It went about 14 m before (23 m/s for 0.61 s; 2.2 times the dive kick). Homing:
   `magnetSpeed` 32 (was 22).
-- **Co-op:** the host's outcome rides on the `kill` event as `kg` (`packKickGore`: kind + 1 in bits 0..2, limb mask in bits
-  3..6, left out when none); a guest replays it (`KillFacts.kickGore`). The roll is drawn from the man's uid (`kickGoreRoll`), so
-  a guest's own guess at a death it plays ahead of the host's word comes out the same. The wall gib runs on each screen from its
-  own copy of the body (same throw, same wall).
-- **Lab:** `?kickgore=limbs|head|chest|mix` (or `__lab.flags.kickGore`) forces the outcome, to look at each.
-- **Tests:** `melee/kickGore.test.ts` (the roll, the weights, the wire, the knee 1.6 times every other kick), `enemies/kicks.test.ts`
-  (every flying kill does its outcome, none on a non-kill, the guest does the host's, the splat kill gibs, a kick-killed body
-  gibs on a wall), `melee/kick.test.ts` (the side kick's burst and the 1.1 to 1.3 times landing distance).
+- **Co-op:** the host is authoritative for both kill gore and wall splat outcomes. Kill gore rides on `kill` as `kg` bits 0..6
+  (`packKickGore`: kind + 1 in bits 0..2, limb mask in bits 3..6), and lethal `wallSplat` outcomes pack into `kg` bits 7..13
+  (`packKickWire` / `packSplatGore`: splat present in bit 7, head in bit 8, split in bit 9, limb mask in bits 10..13). In-flight
+  kick-killed corpse wall splats emit `kick:splat` on the host, sent as `ksplat` (`net/world/hits.ts`, `pack.ts` `WORDS`
+  appended; `hitWire.ts` `SOURCES` untouched), and guests apply the host's exact outcome via `KickKills.applyRemote`.
+- **Lab:** `?kickgore=limbs|head|chest|mix` (or `__lab.flags.kickGore`) forces the kill outcome, to look at each.
+- **Tests:** `melee/kickGore.test.ts` (kill roll/weights/wire, `wallSplatterSize` scaling, `rollSplatGore` speed bands and
+  remaining-part rules, `packSplatGore` / `packKickWire` round-trips), `enemies/kicks.test.ts` (kill gore, no gib on any wall
+  splat, `< 12` / `12–28` / `>= 28` m/s splat damage, splatter growth with speed, severed limb bounce away from wall, non-lethal
+  splat unchanged, co-op host/guest splat authority), `net/world/hitWire.test.ts` (`ksplat` + extended `kill.kg` wire tests),
+  `melee/kick.test.ts` (side kick burst/distance).
 - **Clips:** `tools/scripts/kick-reel.mjs` chapters `kgKnee`, `kgWall`, `kgDive`, `kgSide` (with the free launches side by side),
   `kgDash`.
 

@@ -1379,6 +1379,8 @@ declare module './contracts' {
      * it so every screen bursts the same plates.
      */
     'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
+    /** A kick-killed corpse splatted on a wall (enemies/kickKills.ts): host-authoritative splatter + packed splat outcome. */
+    'kick:splat': { uid: number; point: THREE.Vector3; normal: THREE.Vector3; speed: number; splat: number };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };

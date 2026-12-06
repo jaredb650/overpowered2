@@ -1306,16 +1306,24 @@ hold point for 1.0 s, then lay at the wall's foot. A side kick into a file of th
 and knocked them down. A dead trooper punted with the plan's numbers (80 N s a m/s, far end 0.7) went 1.96 m for the Sparta and
 4.94 m for the side kick; at 100 and 1.0 (asked of the kick's numbers, K1) 5.0 to 5.8 m and 11.6 to 11.8 m.
 
-### Flying kick kills and the wall gib (2026-12-06)
+### Flying kick kills and the wall splat (2026-12-06)
 
 A flying kick's kill tears the body (`weapons/melee/kickGore.ts`; numbers in docs/notes/weapons.md, "Flying kick kills tear
 him apart"): reused paths only, `blowOut` (chest punched through along the kick), `headshot(..., 'burst')` on the body just
 thrown, `sever` with the throw as its velocity and then `holdPart(limb, null, v)` to set the piece flying with him. Then
-`enemies/kickKills.ts` watches the body 1.6 s on every screen: a thin blood trail (`fx.gibTrail` 0.55 every 0.06 s; at 1.3
-every 0.03 s it stacked into a red cloud over a body flying straight away from the eye), and the first wall it meets at 7 m/s
-or more gibs it (`gib`, force 900). A `wallSplat` that kills a live man is a gib (`d.gib`). Rapier CCD goes on for every part of
-a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 43 m/s would otherwise pass a wall in a step.
-`fling` takes an optional cap (default `flingMax` 30).
+`enemies/kickKills.ts` watches the body 1.6 s on every screen for its blood trail (`fx.gibTrail` 0.55 every 0.06 s; at 1.3
+every 0.03 s it stacked into a red cloud over a body flying straight away from the eye). On the first wall it meets at 7 m/s
+or more into it — and on any lethal `wallSplat` (`enemies/damage.ts` `wallSplatDeath`) — the body **never full-gibs** (no
+organ/chunk/giblet burst at any speed). Instead it paints a large speed-scaled blood splatter on the wall (`wallSplatterSize`:
+~1.0 m at 10 m/s to ~2.5 m at 40+ m/s via `decals.big` `sheet` + `burst`, `decals.run`, and a short `bloodSpray`/`bloodHit`/
+`bloodPuff` rebound off the wall) and deals speed-scaled extra damage to whatever the body still has (`rollSplatGore`, reusing
+`gore.headshot(..., 'burst')` and `gore.sever` + `holdPart` with rebound velocity away from the wall): under 12 m/s splatter
+only; 12–28 m/s one extra wound (45 % head burst if intact, else 1 remaining limb preferring the wall-side limb); 28+ m/s head
+burst if intact plus 1–2 remaining limbs, or 15 % whole-body waist split (`sever(..., 'abdomen', ...)` with `burstHeadEarly`
+guard in `gore/index.ts`) instead of limbs. Non-lethal wall splats on live men are unchanged. Co-op: host is authoritative
+(lethal `wallSplat` carries the outcome in `kill.kg`; in-flight kick-killed bodies send `ksplat`). Rapier CCD goes on for
+every part of a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 43 m/s would otherwise pass a
+wall in a step. `fling` takes an optional cap (default `flingMax` 30).
 
 ## Torso breaks, organs, guts and spurts
 

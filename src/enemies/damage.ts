@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
-import { DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome } from '../core/contracts';
+import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
@@ -59,8 +59,11 @@ import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
 import { isKickKill } from '../weapons/melee/kickKill';
-import { kickGoreRoll, limbsOf, packKickGore, rollKickGore, tearsOnKill, unpackKickGore, type KickGore } from '../weapons/melee/kickGore';
-import { KickKills } from './kickKills';
+import {
+  kickGoreRoll, limbsOf, packKickGore, packKickWire, rollKickGore, rollSplatGore, splatSpeedOfForce, tearsOnKill,
+  unpackKickGore, unpackSplatFromWire, type KickGore, type KickSplatGore,
+} from '../weapons/melee/kickGore';
+import { applyWallSplatDamage, KickKills, paintWallSplatter, readSplatBodyState } from './kickKills';
 import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
@@ -561,6 +564,11 @@ const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const _ripVel = new THREE.Vector3();
+const _splatFrom = new THREE.Vector3();
+const _splatDir = new THREE.Vector3();
+const _splatWall = new THREE.Vector3();
+const _splatNorm = new THREE.Vector3();
+const _splatRay: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _route = newCutRoute();
 /** One scratch piece a plate for `armourCut`, filled from the plate's mesh as it sits (`DamageModel.cutArmour`). */
 const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
@@ -1977,15 +1985,22 @@ export class DamageModel {
     found.shatter = shatter;
     found.heavyHead = heavyHead;
     found.headOutcome = undefined;
-    // A body a kick throws into a wall and kills there bursts on it (owner, 2026-12-06): the splat is a gib, on every screen
-    // (the kill's `gib` flag goes with it on the co-op wire).
-    if (d.source === SPLAT_SOURCE && DevFlags.gibbing && !e.def.machine && !e.isBoss) d.gib = true;
     // A flying kick's kill tears him apart (kickGore.ts): the host's roll, or the same roll from his uid.
     const kickGore = told && told.guess !== true ? unpackKickGore(told.kickGore) : !d.slicePlaneNormal && !shatter ? this.kickGoreRolled(e, d) : null;
-    found.kickGore = packKickGore(kickGore);
+    // A lethal wall splat never full-gibs: it leaves a big speed-scaled wall splatter plus speed-scaled extra damage (kickGore.ts / kickKills.ts).
+    let splatGore: KickSplatGore | null = null;
+    let splatSpeed = 0;
+    if (d.source === SPLAT_SOURCE && DevFlags.gibbing && !e.def.machine && !e.isBoss && !e.boss && !d.slicePlaneNormal && !shatter) {
+      this.probeSplatWall(e, d, _splatWall, _splatNorm);
+      splatSpeed = splatSpeedOfForce(d.force);
+      splatGore = told && told.guess !== true
+        ? (unpackSplatFromWire(told.kickGore) ?? { head: false, limbs: 0, split: false })
+        : rollSplatGore(splatSpeed, readSplatBodyState(e.char, ctx.gore, _splatWall, _splatNorm, true, e.limbHp), kickGoreRoll(e.uid ^ 0x51a7));
+    }
+    found.kickGore = packKickWire(kickGore, splatGore);
     // The hit that is killing it, if a hit is (`run` wounds before the death is picked): the other screens wound for it too.
     found.wound = res ? this.found.amount : 0;
-    const blownUp = e.tankBlown || blast?.outcome === 'gib' || bursts(d);
+    const blownUp = e.tankBlown || blast?.outcome === 'gib' || (d.source !== SPLAT_SOURCE && bursts(d));
     let gibbed = false;
     let sliced = false;
 
@@ -2028,6 +2043,8 @@ export class DamageModel {
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
     } else if (kickGore && !e.def.machine) {
       this.kickGoreDeath(e, d, force, kickGore, body ? SUDDEN_TWITCH : undefined);
+    } else if (splatGore && !e.def.machine) {
+      this.wallSplatDeath(e, d, splatSpeed, _splatWall, _splatNorm, splatGore, body ? SUDDEN_TWITCH : undefined);
     } else if (headshot && !e.def.machine && ((d.type === 'melee' && !isStompSource(d.source)) || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
@@ -2120,9 +2137,9 @@ export class DamageModel {
       explosionId: d.explosionId ?? null,
     };
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
-    if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
+    if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    else if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
+    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
     if (facts) ctx.events.emit('enemy:killed', ev);
@@ -2155,10 +2172,61 @@ export class DamageModel {
   }
 
   /**
+   * Finds the wall plane for a lethal `wallSplat` hit along `d.dir` from the body (same probe as `WallHolds.start`),
+   * falling back to `d.point` and `-d.dir` when no wall collider is in reach (e.g. unit tests or a guest replica slightly offset).
+   */
+  private probeSplatWall(e: Enemy, d: DamageInfo, wallPoint: THREE.Vector3, wallNormal: THREE.Vector3): void {
+    const { gore, physics } = this.w.ctx;
+    if (!gore.centerOf?.(e.char, _splatFrom)) _splatFrom.copy(d.point);
+    _splatDir.set(d.dir.x, 0, d.dir.z);
+    if (physics?.raycastInto && _splatDir.lengthSq() > 1e-6) {
+      _splatDir.normalize();
+      _splatFrom.addScaledVector(_splatDir, -0.3);
+      if (physics.raycastInto(_splatFrom, _splatDir, KICK_RULES.splat.probe + 0.3, CG.World, _splatRay)
+        && Math.abs(_splatRay.normal.y) < KICK_RULES.splat.wallNormalY) {
+        wallPoint.copy(_splatRay.point);
+        wallNormal.copy(_splatRay.normal);
+        return;
+      }
+    }
+    wallPoint.copy(d.point);
+    wallNormal.copy(d.dir).negate();
+    if (wallNormal.lengthSq() > 1e-6) wallNormal.normalize();
+    else wallNormal.set(0, 0, 1);
+  }
+
+  /**
+   * A lethal wall splat (`wallSplat`): never full-gibs. Paints the big speed-scaled blood splatter and spray burst on the wall,
+   * drops the body into a ragdoll at the wall (force 0 so it does not push through), and applies the rolled speed-scaled extra
+   * damage (head burst, 1–2 limbs knocked off bouncing back off the wall, or a waist split at high speed).
+   */
+  private wallSplatDeath(
+    e: Enemy,
+    d: DamageInfo,
+    speed: number,
+    wallPoint: THREE.Vector3,
+    wallNormal: THREE.Vector3,
+    splat: KickSplatGore,
+    twitch: number | undefined,
+  ): void {
+    const { ctx } = this.w;
+    e.blood = 1;
+    e.char.setBloodiness(1);
+    paintWallSplatter(ctx, wallPoint, wallNormal, speed);
+    this.ragdoll(e, d, 0, twitch);
+    applyWallSplatDamage(ctx, e.char, wallPoint, wallNormal, speed, splat, {
+      severAt: e.def.severAt,
+      limbHp: e.limbHp,
+      onHeadBurst: () => this.throwHelmet(e, d),
+    });
+    this.updateMaim(e);
+  }
+
+  /**
    * A flying kick's kill (kickGore.ts, owner 2026-12-06): a thick blood puff at the boot, then the outcome. The chest is
    * punched through before he is thrown (gore `blowOut`, as a big round's kill does); the throw is the kick's own
    * (`ragdoll`); the head bursts and the limbs come off after it, the limbs flung on along the throw so they fly with him.
-   * Then his body is watched in flight for its blood trail and the wall that gibs him (`KickKills`). Every screen runs it
+   * Then his body is watched in flight for its blood trail and wall splat (`KickKills`). Every screen runs it
    * from the kill, with the host's roll.
    */
   private kickGoreDeath(e: Enemy, d: DamageInfo, force: number, gore: KickGore, twitch: number | undefined): void {
@@ -2226,7 +2294,7 @@ export class DamageModel {
       }
     }
     this.updateMaim(e);
-    this.kickKills.watch(e.char);
+    this.kickKills.watch(e.char, e.uid, e.def.severAt);
   }
 
   /** What the ring left of a body it killed. The ragdoll takes whatever comes after this. */

@@ -29,10 +29,10 @@ import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
 import { moveKitImpact } from '../../gore/surface';
-import { packKickGore, unpackKickGore } from '../../weapons/melee/kickGore';
-import { packFacts, packHit, packKill, unpackFacts, unpackHit, unpackKill, unpackNack, type WireFacts, type WireHit } from './hitWire';
+import { packKickWire, unpackKickWire, unpackSplatGore } from '../../weapons/melee/kickGore';
+import { packFacts, packHit, packKill, packNormal, unpackFacts, unpackHit, unpackKill, unpackNack, unpackNormal, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
-import { ENEMY_IDS, REGIONS, type Vec } from './wire';
+import { ENEMY_IDS, REGIONS, validVec, type Vec } from './wire';
 
 export type HitEvent =
   /**
@@ -44,8 +44,8 @@ export type HitEvent =
   | { t: 'ack'; c: number; u: number; h: number; a: number; f: WireFacts; k: number }
   /**
    * `by` is the killer's slot (-1 the world's own), `head` the host's headshot verdict: the killer's browser pays itself.
-   * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round. `kg`: what a flying kick's
-   * kill tore off him (weapons/melee/kickGore.ts `packKickGore`), left out when none.
+   * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round. `kg`: packed kick-kill gore
+   * and/or wall-splat outcome (weapons/melee/kickGore.ts `packKickWire`), left out when none.
    */
   | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
@@ -58,7 +58,13 @@ export type HitEvent =
   /** A long bone stripped. The point and direction in the hit are in the struck bone's frame. */
   | { t: 'strip'; uid: number; d: WireHit }
   /** A living trunk opened. The round's two torso bits carry the decision. */
-  | { t: 'torsoOpen'; u: number; d: WireHit };
+  | { t: 'torsoOpen'; u: number; d: WireHit }
+  /**
+   * Host to guests: a kick-killed corpse splatted on a wall (`enemies/kickKills.ts`). `at` is the wall contact point,
+   * `n` the octahedral-packed wall normal, `v` the impact speed in tenths of m/s, and `kg` the packed splat outcome
+   * (`packSplatGore`).
+   */
+  | { t: 'ksplat'; uid: number; at: Vec; n: number; v: number; kg: number };
 
 /** A guest's own hits still unanswered. A ring this long: an answer older than that many hits is not waited for. */
 const PENDING = 1024;
@@ -158,6 +164,17 @@ export class Hits implements WorldModule {
       w.listen('enemy:severed', event => {
         if (event.cut) w.send({ t: 'sever', uid: event.enemy.uid, region: event.cut, by: this.shooterSlot(), d: packHit(event.damage) });
       });
+      // Authoritative wall splat of a kick-killed body: host rolls the outcome and sends it to guests.
+      w.listen('kick:splat', event => {
+        w.send({
+          t: 'ksplat',
+          uid: event.uid,
+          at: event.point.toArray() as Vec,
+          n: packNormal(event.normal),
+          v: Math.max(0, Math.min(10000, Math.round(event.speed * 10))),
+          kg: event.splat,
+        });
+      });
     }
     w.router.guest('kill', value => this.killIn(value));
     w.router.guest('hitfx', value => this.hitfxIn(value));
@@ -167,6 +184,7 @@ export class Hits implements WorldModule {
     w.router.guest('sever', value => this.severIn(value));
     w.router.guest('plates', value => this.platesIn(value));
     w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
+    w.router.guest('ksplat', value => this.ksplatIn(value));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -514,6 +532,18 @@ export class Hits implements WorldModule {
     if (damage?.torso === 'blowout') this.w.ctx.gore.blowOut?.(enemy.char, damage);
   }
 
+  /** Guest: applies the host's authoritative wall-splat splatter and extra damage on a kick-killed corpse. */
+  private ksplatIn(value: Extract<HitEvent, { t: 'ksplat' }>): void {
+    if (!Number.isInteger(value.uid) || value.uid < 0 || !validVec(value.at)) return;
+    if (!Number.isInteger(value.n) || value.n < 0 || value.n >= 512 * 512) return;
+    if (typeof value.v !== 'number' || !Number.isFinite(value.v) || value.v < 0 || value.v > 10000) return;
+    const splat = unpackSplatGore(value.kg);
+    if (!splat) return;
+    _ksplatAt.set(value.at[0], value.at[1], value.at[2]);
+    unpackNormal(value.n, _ksplatNorm);
+    this.w.manager.model.kickKills.applyRemote(value.uid, _ksplatAt, _ksplatNorm, value.v / 10, splat);
+  }
+
   private killIn(value: Extract<HitEvent, { t: 'kill' }>): void {
     const { manager, session, ctx } = this.w;
     const foretold = this.foretold.get(value.uid);
@@ -568,8 +598,9 @@ export class Hits implements WorldModule {
     {
       const mine = value.by !== undefined && value.by === session.lobby.me?.slot;
       const told = unpackKill(value.k);
-      const kickGore = packKickGore(unpackKickGore(value.kg));
-      if (kickGore) told.kickGore = kickGore;
+      const parsed = unpackKickWire(value.kg);
+      const kickWire = parsed ? packKickWire(parsed.kill, parsed.splat) : 0;
+      if (kickWire) told.kickGore = kickWire;
       // The shooter drew the killing round itself, when it fired.
       if (mine && this.toldKill.has(value.uid)) told.wound = 0;
       // Dropped for dead ahead of this word: it is the corpse where it lies, and the round does not kick it a second time.
@@ -657,6 +688,8 @@ function standIn(was: Foretold, value: Extract<HitEvent, { t: 'kill' }>): Enemy 
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+const _ksplatAt = new THREE.Vector3();
+const _ksplatNorm = new THREE.Vector3();
 /** A round armour stopped, and a headshot that killed, as `Combat.remoteHit` reads them. */
 const BLOCKED: DamageResult = { dealt: 0, killed: false, headshot: false, severed: [], blocked: true, armour: 'stopped' };
 const HEAD_KILL: DamageResult = { dealt: 0, killed: true, headshot: true, severed: [], blocked: false };
@@ -698,4 +731,4 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', plates: 'fact', strip: 'fact', torsoOpen: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', plates: 'fact', strip: 'fact', torsoOpen: 'fact', ksplat: 'fact' };

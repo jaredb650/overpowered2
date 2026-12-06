@@ -7,7 +7,9 @@ import { decodeTree, encodeTree } from '../../net/tree';
 import { WORDS } from '../../net/world/pack';
 import { kickThrowSpeed } from '../../enemies/damage';
 import {
-  FLYING_KILL_SOURCES, KICK_GORE_KINDS, KICK_GORE_LIMBS, kickGoreRoll, limbsOf, packKickGore, rollKickGore, unpackKickGore, type KickGore,
+  FLYING_KILL_SOURCES, KICK_GORE_KINDS, KICK_GORE_LIMBS, kickGoreRoll, limbsOf, packKickGore, packKickWire,
+  packSplatGore, rollKickGore, rollSplatGore, splatSpeedOfForce, unpackKickGore, unpackKickWire, unpackSplatFromWire,
+  unpackSplatGore, wallSplatterSize, type KickGore, type KickSplatGore, type SplatBodyState,
 } from './kickGore';
 import { KICK_BASE_FORCE, KICK_RULES } from './kickData';
 
@@ -52,6 +54,93 @@ describe('rollKickGore', () => {
   });
 });
 
+describe('wall splat splatter size and speed-scaled extra damage', () => {
+  const wholeBody: SplatBodyState = { hasHead: true, limbs: 0b1111, preferredLimb: -1, canSplit: true };
+
+  it('wall splatter size is ~1.0 m at 10 m/s, ~2.5 m at 40+ m/s, and rises monotonically with speed', () => {
+    expect(wallSplatterSize(10)).toBeCloseTo(1.0, 2);
+    expect(wallSplatterSize(40)).toBeCloseTo(2.5, 2);
+    expect(wallSplatterSize(60)).toBeCloseTo(2.5, 2);
+    let prev = wallSplatterSize(5);
+    for (const v of [10, 15, 20, 28, 35, 40]) {
+      const cur = wallSplatterSize(v);
+      expect(cur).toBeGreaterThan(prev);
+      prev = cur;
+    }
+    expect(splatSpeedOfForce(185)).toBeCloseTo(18.5, 5);
+  });
+
+  it('v < 12 m/s produces splatter only (no head burst, no limbs, no split)', () => {
+    for (const v of [0, 6, 10, 11.99]) {
+      for (let uid = 1; uid <= 50; uid++) {
+        expect(rollSplatGore(v, wholeBody, kickGoreRoll(uid))).toEqual({ head: false, limbs: 0, split: false });
+      }
+    }
+  });
+
+  it('12 <= v < 28 m/s produces exactly one extra wound: ~45% head burst else 1 limb, prefers wall-side limb, never bursts missing head', () => {
+    let heads = 0;
+    const N = 4000;
+    const withSide: SplatBodyState = { hasHead: true, limbs: 0b1111, preferredLimb: 2 /* legL */, canSplit: true };
+    for (let uid = 1; uid <= N; uid++) {
+      const o = rollSplatGore(20, withSide, kickGoreRoll(uid));
+      expect(o.split).toBe(false);
+      if (o.head) {
+        expect(o.limbs).toBe(0);
+        heads++;
+      } else {
+        expect(bits(o.limbs)).toBe(1);
+        expect(o.limbs).toBe(1 << 2);
+      }
+    }
+    expect(heads / N).toBeCloseTo(0.45, 1);
+
+    const headless: SplatBodyState = { hasHead: false, limbs: 0b1010, preferredLimb: 3, canSplit: true };
+    for (let uid = 1; uid <= 200; uid++) {
+      const o = rollSplatGore(18, headless, kickGoreRoll(uid));
+      expect(o.head).toBe(false);
+      expect(o.split).toBe(false);
+      expect(o.limbs).toBe(1 << 3);
+    }
+
+    const stripped: SplatBodyState = { hasHead: false, limbs: 0, preferredLimb: -1, canSplit: true };
+    expect(rollSplatGore(20, stripped, kickGoreRoll(5))).toEqual({ head: false, limbs: 0, split: false });
+  });
+
+  it('v >= 28 m/s bursts a remaining head, plus 1–2 limbs or ~15% split in half (never both)', () => {
+    let splits = 0;
+    let oneLimb = 0;
+    let twoLimbs = 0;
+    const N = 4000;
+    for (let uid = 1; uid <= N; uid++) {
+      const o = rollSplatGore(43, wholeBody, kickGoreRoll(uid));
+      expect(o.head).toBe(true);
+      if (o.split) {
+        expect(o.limbs).toBe(0);
+        splits++;
+      } else {
+        const c = bits(o.limbs);
+        expect([1, 2]).toContain(c);
+        if (c === 1) oneLimb++;
+        else twoLimbs++;
+      }
+    }
+    expect(splits / N).toBeCloseTo(0.15, 1);
+    expect(oneLimb).toBeGreaterThan(500);
+    expect(twoLimbs).toBeGreaterThan(500);
+
+    // Head already gone: never head burst; canSplit false: never split.
+    const noHeadNoSplit: SplatBodyState = { hasHead: false, limbs: 0b0011, preferredLimb: 1, canSplit: false };
+    for (let uid = 1; uid <= 200; uid++) {
+      const o = rollSplatGore(35, noHeadNoSplit, kickGoreRoll(uid));
+      expect(o.head).toBe(false);
+      expect(o.split).toBe(false);
+      expect([1, 2]).toContain(bits(o.limbs));
+      expect(o.limbs & ~0b0011).toBe(0);
+    }
+  });
+});
+
 describe('the kick gore on the co-op wire', () => {
   it('packs every outcome into a small whole number and back', () => {
     expect(packKickGore(null)).toBe(0);
@@ -78,7 +167,37 @@ describe('the kick gore on the co-op wire', () => {
     }
   });
 
-  it('a kill event with its `kg` crosses the packed tree exactly, and an old kill without it reads as none', () => {
+  it('packs and unpacks wall splat outcomes cleanly and rejects invalid bitmasks', () => {
+    const cases: KickSplatGore[] = [
+      { head: false, limbs: 0, split: false },
+      { head: true, limbs: 0, split: false },
+      { head: false, limbs: 0b0100, split: false },
+      { head: true, limbs: 0b1010, split: false },
+      { head: false, limbs: 0, split: true },
+      { head: true, limbs: 0, split: true },
+    ];
+    for (const s of cases) {
+      const packed = packSplatGore(s);
+      expect(unpackSplatGore(packed)).toEqual(s);
+      const wire = packKickWire(null, s);
+      const both = unpackKickWire(wire);
+      expect(both?.kill).toBeNull();
+      expect(both?.splat).toEqual(packed === 0 ? null : s);
+      expect(unpackSplatFromWire(wire)).toEqual(s);
+    }
+    // Combined kill + splat wire round-trip
+    const kill: KickGore = { kind: 'mix', limbs: 0b0010 };
+    const splat: KickSplatGore = { head: true, limbs: 0b0100, split: false };
+    const combined = packKickWire(kill, splat);
+    expect(unpackKickWire(combined)).toEqual({ kill, splat });
+
+    // Reject junk: split + limbs, >2 limbs, out-of-range
+    for (const bad of [-1, 0.5, 64, 32 | 2 /* split + limb */, 0b1110 /* 3 limbs */, 'bad', null]) {
+      expect(unpackSplatGore(bad)).toBeNull();
+    }
+  });
+
+  it('a kill event with its `kg` and a `ksplat` event cross the packed tree exactly', () => {
     const room = new Uint8Array(4096);
     const kill = { t: 'kill', uid: 41, id: 'trooper', at: [1, 0, -3], yaw: 0.5, gib: false, by: 0, head: false, k: 1024, kg: packKickGore({ kind: 'mix', limbs: 4 }), d: [3, 2, 0, 0, 0, -127, 650, 3000, 0, 'flyingKnee', 0] };
     const end = encodeTree(kill, room, 0, room.length, WORDS);
@@ -88,6 +207,23 @@ describe('the kick gore on the co-op wire', () => {
     expect(unpackKickGore(back.kg)).toEqual({ kind: 'mix', limbs: 4 });
     const { kg: _gone, ...old } = kill;
     expect(unpackKickGore((old as { kg?: number }).kg)).toBeNull();
+
+    // Lethal wallSplat kill carrying splat outcome in `kg`
+    const splatOut: KickSplatGore = { head: true, limbs: 0b0101, split: false };
+    const wallKill = { ...kill, kg: packKickWire(null, splatOut) };
+    const wEnd = encodeTree(wallKill, room, 0, room.length, WORDS);
+    expect(wEnd).toBeGreaterThan(0);
+    const wBack = decodeTree(room.slice(0, wEnd), WORDS) as typeof wallKill;
+    expect(wBack).toEqual(wallKill);
+    expect(unpackSplatFromWire(wBack.kg)).toEqual(splatOut);
+
+    // Kick-killed corpse wall splat (`ksplat`) message
+    const ksplat = { t: 'ksplat', uid: 41, at: [0.5, 1.2, -6], n: 131328, v: 430, kg: packSplatGore({ head: true, limbs: 0, split: true }) };
+    const sEnd = encodeTree(ksplat, room, 0, room.length, WORDS);
+    expect(sEnd).toBeGreaterThan(0);
+    const sBack = decodeTree(room.slice(0, sEnd), WORDS) as typeof ksplat;
+    expect(sBack).toEqual(ksplat);
+    expect(unpackSplatGore(sBack.kg)).toEqual({ head: true, limbs: 0, split: true });
   });
 });
 

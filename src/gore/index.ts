@@ -2559,6 +2559,8 @@ export class Gore implements GoreSystem {
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
     // A head swelling to burst is not cut off whole meanwhile: it bursts.
     if (region === 'head' && this.headGoing(char)) return null;
+    // A waist split detaches the upper torso: burst any swelling head now before its chain leaves `char`.
+    if (region === 'abdomen') this.burstHeadEarly(char);
     const info = rigInfo(char.rig);
     const bone = info.severBone.get(region);
     if (bone === undefined) return null;

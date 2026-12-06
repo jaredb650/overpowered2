@@ -12,7 +12,7 @@ import type { CharacterInstance, Ctx, DamageInfo, RayHit } from '../core/contrac
 import type { EnemyId } from '../core/gameplay';
 import { rigInfo } from '../gore/rigInfo';
 import { makeCtx } from '../sandbox/harness';
-import { FLYING_KILL_SOURCES, unpackKickGore } from '../weapons/melee/kickGore';
+import { FLYING_KILL_SOURCES, packKickWire, unpackKickGore, unpackSplatFromWire, wallSplatterSize } from '../weapons/melee/kickGore';
 import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
@@ -41,9 +41,14 @@ function world(wallZ: number | null = null) {
   const alofts: number[] = [];
   const sounds: { id: string; at: THREE.Vector3 | null }[] = [];
   const feet: { dir: THREE.Vector3; speed: number; counter: number }[] = [];
+  const heldParts: { part: unknown; vel: THREE.Vector3 }[] = [];
+  const bigDecals: { kind: string; size: number; at: THREE.Vector3; normal: THREE.Vector3 }[] = [];
+  const runDecals: { size: number }[] = [];
   const gore = {
     sweepFeet: vi.fn((_c: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0) => { feet.push({ dir: dir.clone(), speed, counter }); return true; }),
-    wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null),
+    wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn((_c: CharacterInstance, region: string) => ({ stump: new THREE.Vector3(), regions: [region], limb: { region } })),
+    holdPart: vi.fn((part: unknown, _p: unknown, vel?: THREE.Vector3) => { if (vel) heldParts.push({ part, vel: vel.clone() }); }),
+    headGoing: vi.fn(() => false),
     downed: vi.fn((c: CharacterInstance) => {
       const d = downs.get(c);
       return d ? { center: d.hips, standing: d.standing === true, led: false, strength: 0, gap: 0, landed: d.landed, groundY: d.groundY } : null;
@@ -94,6 +99,16 @@ function world(wallZ: number | null = null) {
   const ctx = makeCtx({
     gore: gore as unknown as Ctx['gore'], player: player as unknown as Ctx['player'], physics: physics as unknown as Ctx['physics'],
     characters: { spawn: (id: EnemyId) => character(id) } as unknown as Ctx['characters'],
+    render: {
+      scene: new THREE.Scene(),
+      decals: {
+        add: vi.fn(),
+        big: vi.fn((kind: string, at: THREE.Vector3, normal: THREE.Vector3, size: number) => {
+          bigDecals.push({ kind, size, at: at.clone(), normal: normal.clone() });
+        }),
+        run: vi.fn((_at: THREE.Vector3, _normal: THREE.Vector3, size: number) => { runDecals.push({ size }); }),
+      },
+    } as unknown as Ctx['render'],
     audio: {
       play: (id: string, o?: { position?: THREE.Vector3 }) => { sounds.push({ id, at: o?.position?.clone() ?? null }); }, playOneOf: () => {}, startLoop: () => null,
     } as unknown as Ctx['audio'],
@@ -115,7 +130,7 @@ function world(wallZ: number | null = null) {
   const stumble = (e: Enemy): void => {
     downs.set(e.char, { landed: false, groundY: 0, hips: new THREE.Vector3(e.position.x, 1, e.position.z), standing: true });
   };
-  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds, feet };
+  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds, feet, heldParts, bigDecals, runDecals };
 }
 
 const hit = (source: string, dir: THREE.Vector3, force: number, amount = 10, extra: Partial<DamageInfo> = {}): DamageInfo => ({
@@ -638,31 +653,122 @@ describe('a flying kick that kills tears him apart (owner, 2026-12-06; weapons/m
     expect(w.gore.sever).not.toHaveBeenCalled();
   });
 
-  it('a wall splat that kills him gibs him, on every screen (the kill carries the gib flag)', () => {
-    const w = world();
-    const e = w.spawn();
-    const killed: boolean[] = [];
-    w.ctx.events.on('enemy:killed', ev => killed.push(ev.gibbed));
-    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 1e5, { type: 'crush' }));
-    expect(e.alive).toBe(false);
-    expect(w.gore.gib).toHaveBeenCalledTimes(1);
-    expect(killed).toEqual([true]);
-    // A splat he lives through only holds him to the wall, as before.
-    const live = w.spawn('trooper', -2.5);
-    w.manager.applyDamage(live, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 10, { type: 'crush' }));
+  it('no gib is ever produced by a lethal wallSplat at any speed, and non-lethal splats on the living stay unchanged', () => {
+    const w = world(-6);
+    const gibbedFlags: boolean[] = [];
+    w.ctx.events.on('enemy:killed', ev => gibbedFlags.push(ev.gibbed));
+    for (const speed of [8, 15, 24, 35, 45]) {
+      const e = w.spawn('trooper', -5.5);
+      w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), speed * 10, 1e5, { type: 'crush' }));
+      expect(e.alive).toBe(false);
+    }
+    expect(w.gore.gib).not.toHaveBeenCalled();
+    expect(gibbedFlags).toEqual([false, false, false, false, false]);
+
+    // A non-lethal splat on a living man leaves him alive, held to the wall, with no extra gore or big sheet decal.
+    const bigBefore = w.bigDecals.length;
+    const severBefore = w.gore.sever.mock.calls.length;
+    const headBefore = w.gore.headshot.mock.calls.length;
+    const live = w.spawn('trooper', -5.5);
+    w.down(live, 0, false);
+    w.manager.applyDamage(live, hit('wallSplat', new THREE.Vector3(0, 0, -1), 180, 10, { type: 'crush' }));
     expect(live.alive).toBe(true);
-    expect(w.gore.gib).toHaveBeenCalledTimes(1);
+    expect(w.gore.gib).not.toHaveBeenCalled();
+    expect(w.bigDecals.length).toBe(bigBefore);
+    expect(w.gore.sever.mock.calls.length).toBe(severBefore);
+    expect(w.gore.headshot.mock.calls.length).toBe(headBefore);
+    expect(w.manager.model.walls.holding(live)).toBe(true);
   });
 
-  it('a body a flying kick killed gibs on the wall it flies into, and trails blood on the way', () => {
+  it('a wall splat under 12 m/s produces big wall splatter only (no head burst, no limb sever, no gib)', () => {
+    const w = world(-6);
+    const e = w.spawn('trooper', -5.5);
+    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 100 /* 10 m/s */, 1e5, { type: 'crush' }));
+    expect(e.alive).toBe(false);
+    expect(w.gore.gib).not.toHaveBeenCalled();
+    expect(w.gore.headshot).not.toHaveBeenCalled();
+    expect(w.gore.sever).not.toHaveBeenCalled();
+    expect(w.bigDecals.some(d => d.kind === 'sheet' && Math.abs(d.size - wallSplatterSize(10)) < 1e-4)).toBe(true);
+    expect(w.runDecals.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('12–28 m/s produces exactly one extra wound, and never bursts a head that is already gone', () => {
+    const w = world(-6);
+    for (let i = 0; i < 20; i++) {
+      w.gore.headshot.mockClear();
+      w.gore.sever.mockClear();
+      const e = w.spawn('trooper', -5.5);
+      w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 200 /* 20 m/s */, 1e5, { type: 'crush' }));
+      const total = w.gore.headshot.mock.calls.length + w.gore.sever.mock.calls.length;
+      expect(total).toBe(1);
+      expect(w.gore.gib).not.toHaveBeenCalled();
+    }
+
+    // With the head already gone, 12–28 m/s never calls headshot and always severs exactly one limb.
+    for (let i = 0; i < 12; i++) {
+      w.gore.headshot.mockClear();
+      w.gore.sever.mockClear();
+      const e = w.spawn('trooper', -5.5);
+      (e.char.severed as Set<string>).add('head');
+      w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 200, 1e5, { type: 'crush' }));
+      expect(w.gore.headshot).not.toHaveBeenCalled();
+      expect(w.gore.sever).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it('28 m/s and up bursts a remaining head, knocks off limbs or splits torso, bounces pieces off the wall, and splatter grows with speed', () => {
+    const w = world(-6);
+    const sizes: number[] = [];
+    for (const speed of [10, 22, 43]) {
+      w.bigDecals.length = 0;
+      const e = w.spawn('trooper', -5.5);
+      w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), speed * 10, 1e5, { type: 'crush' }));
+      const sheet = w.bigDecals.find(d => d.kind === 'sheet')!;
+      expect(sheet).toBeDefined();
+      sizes.push(sheet.size);
+    }
+    expect(sizes[0]!).toBeCloseTo(1.0, 2);
+    expect(sizes[1]!).toBeGreaterThan(sizes[0]!);
+    expect(sizes[2]!).toBeCloseTo(2.5, 2);
+    expect(sizes[2]!).toBeGreaterThan(sizes[1]!);
+
+    // High-speed splats always burst an intact head and bounce severed limbs/halves off the wall (+z normal).
+    w.heldParts.length = 0;
+    for (let i = 0; i < 15; i++) {
+      w.gore.headshot.mockClear();
+      w.gore.sever.mockClear();
+      const e = w.spawn('trooper', -5.5);
+      w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 430 /* 43 m/s */, 1e5, { type: 'crush' }));
+      expect(w.gore.headshot).toHaveBeenCalledTimes(1);
+      expect(w.gore.headshot.mock.calls[0]![3]).toBe('burst');
+      expect(w.gore.sever.mock.calls.length).toBeGreaterThanOrEqual(1);
+      expect(w.gore.gib).not.toHaveBeenCalled();
+    }
+    expect(w.heldParts.length).toBeGreaterThan(0);
+    for (const p of w.heldParts) {
+      // Wall normal is (0, 0, +1): bounced velocity must point away from the wall (+z), never through it.
+      expect(p.vel.z).toBeGreaterThan(0);
+    }
+  });
+
+  it('a flying-kick-killed body splats on the wall without gibbing, trails blood in flight, and syncs to co-op guests', () => {
     const w = world(-6);
     const trails: number[] = [];
+    const splatEvents: { uid: number; speed: number; splat: number }[] = [];
+    w.ctx.events.on('kick:splat', ev => splatEvents.push({ uid: ev.uid, speed: ev.speed, splat: ev.splat }));
     const e = w.spawn();
     w.manager.applyDamage(e, hit('flyingKnee', new THREE.Vector3(0, 0, -1), 400, 1e5));
     expect(e.alive).toBe(false);
+    // Clear kill-time gore spies so we measure only the wall splat's effects.
+    w.gore.headshot.mockClear();
+    w.gore.sever.mockClear();
+    w.gore.gib.mockClear();
+    w.bigDecals.length = 0;
+    w.heldParts.length = 0;
     const none = (): void => {};
-    (w.ctx as unknown as { fx: unknown }).fx = { gibTrail: () => trails.push(1), bloodDrip: none, bloodHit: none, bloodSpray: none, bloodPuff: none };
-    // Gore's stub has no body to move: put one in flight at 40 m/s toward the wall at z = -6.
+    (w.ctx as unknown as { fx: unknown }).fx = {
+      gibTrail: () => trails.push(1), bloodDrip: none, bloodHit: none, bloodSpray: none, bloodPuff: none, bloodJet: none,
+    };
     const hips = new THREE.Vector3(0, 1, -2);
     w.gore.centerOf.mockImplementation((_c: CharacterInstance, out: THREE.Vector3) => { out.copy(hips); return true; });
     const kills = w.manager.model.kickKills;
@@ -672,9 +778,48 @@ describe('a flying kick that kills tears him apart (owner, 2026-12-06; weapons/m
       kills.tick(dt);
       hips.z -= 40 * dt;
     }
-    expect(w.gore.gib).toHaveBeenCalledTimes(1);
-    expect(w.gore.gib.mock.calls[0]![0]).toBe(e.char);
-    expect(kills.stats.gibs).toBe(1);
+    expect(w.gore.gib).not.toHaveBeenCalled();
+    expect(kills.stats.gibs).toBe(0);
+    expect(kills.stats.splats).toBe(1);
+    expect(kills.stats.lastSplatterSize).toBeCloseTo(2.5, 1);
+    expect(w.bigDecals.some(d => d.kind === 'sheet')).toBe(true);
     expect(trails.length).toBeGreaterThan(0);
+    expect(splatEvents).toHaveLength(1);
+    expect(splatEvents[0]!.uid).toBe(e.uid);
+    for (const p of w.heldParts) expect(p.vel.z).toBeGreaterThan(0);
+
+    // Co-op guest: applies host's exact splat outcome on `killShown` (wallSplat) and via `kickKills.applyRemote`.
+    const gw = world(-6);
+    const ge = gw.spawn('trooper', -5.5);
+    const hostSplat = { head: true, limbs: 0b0101 /* armL + legL */, split: false };
+    gw.manager.model.killShown(
+      ge,
+      hit('wallSplat', new THREE.Vector3(0, 0, -1), 350, 1e5, { type: 'crush' }),
+      { blast: null, shatter: false, heavyHead: false, kickGore: packKickWire(null, hostSplat) },
+    );
+    expect(unpackSplatFromWire(gw.manager.model.foundKill.kickGore)).toEqual(hostSplat);
+    expect(gw.gore.gib).not.toHaveBeenCalled();
+    expect(gw.gore.headshot).toHaveBeenCalledTimes(1);
+    expect(gw.gore.sever).toHaveBeenCalledTimes(2);
+    expect(gw.gore.sever.mock.calls.map(c => c[1])).toEqual(['armL', 'legL']);
+
+    // Guest `kickKills.applyRemote` applies exact split outcome from host without rolling locally.
+    const ge2 = gw.spawn('trooper', -5.5);
+    gw.gore.headshot.mockClear();
+    gw.gore.sever.mockClear();
+    gw.bigDecals.length = 0;
+    gw.manager.model.kickKills.watch(ge2.char, ge2.uid, ge2.def.severAt);
+    gw.manager.model.kickKills.applyRemote(
+      ge2.uid,
+      new THREE.Vector3(0, 1.2, -6),
+      new THREE.Vector3(0, 0, 1),
+      42,
+      { head: true, limbs: 0, split: true },
+    );
+    expect(gw.gore.gib).not.toHaveBeenCalled();
+    expect(gw.gore.headshot).toHaveBeenCalledTimes(1);
+    expect(gw.gore.sever).toHaveBeenCalledTimes(1);
+    expect(gw.gore.sever.mock.calls[0]![1]).toBe('abdomen');
+    expect(gw.bigDecals.some(d => d.kind === 'sheet' && Math.abs(d.size - 2.5) < 1e-4)).toBe(true);
   });
 });
