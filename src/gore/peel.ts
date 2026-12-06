@@ -22,8 +22,24 @@ export const PeelTuning = {
   /** How far it may close past where it was cut, radians: a little, so it can rock back. */
   inward: 0.12,
   /** Each top's outward turn as it lets go, rad/s (default, and the most a caller may ask). */
-  spin: 2.4,
+  spin: 0.9,
   spinMax: 5,
+  /** Each top's angular damping while it folds (a little; the hinge's motor sets the pace). */
+  damping: 2.2,
+  /**
+   * Seconds a top takes to fold fully open: its hinge's motor drives it at `angle / foldSeconds` rad/s with Rapier's motor
+   * factor `foldStrength`; from about 1000 up it holds that pace whatever the piece weighs (90% open in 0.84 to 0.91 s on
+   * the test body). Damping the piece's own turn did not slow it: most of a fold about an off-centre pivot is its fall.
+   */
+  foldSeconds: 1.05,
+  foldStrength: 1000,
+  /**
+   * How far each top's hinge is tilted so its cut face turns towards the camera as it opens: the share of the turn about
+   * his trunk's up added to the fold (0 folds straight out to the sides, its cut face edge-on to a camera in front).
+   */
+  toward: 0.9,
+  /** A loose arm's bodies' angular damping: limp, not floppy. */
+  limbDamping: 1.2,
   /**
    * Each top turns about a point out from the cut's centre towards its own side: half way to its middle, at least 2 cm and
    * at most this share of his trunk's half width.
@@ -322,8 +338,8 @@ const _rot = new THREE.Quaternion();
 
 /**
  * The cut burst open, once its pieces exist: a fountain out of the opened belly (each top bleeds from its cut
- * face as any cut piece does), two organs falling out of the opening, a loop of gut hanging out of the belly and a strand from the top that
- * keeps his head, meat and blood out along the cut. `vaporize` (the energy blade): sparks along the cut, embers and a
+ * face as any cut piece does), two organs falling out of the opening, a loop of gut hanging out of the belly, meat and
+ * blood out along the cut. `vaporize` (the energy blade): sparks along the cut, embers and a
  * flash, nothing that bleeds. A body burnt through puffs embers. A machine: sparks. Returns the blood calls made, for checks.
  */
 export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: RevealPieces, damage: DamageInfo, burnt: boolean, machine: boolean): number {
@@ -387,7 +403,8 @@ export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: Rev
     _v.copy(out).multiplyScalar((i & 1 ? 1 : -1) * rand(0.8, 1.8)).addScaledVector(up, rand(0.5, 1.5)).addScaledVector(damage.dir, 0.5);
     chunks.spawn(i === 2 ? 'viscera' : 'meat', _w.x, _w.y, _w.z, _v.x, _v.y, _v.z, rand(0.025, 0.045) * scale);
   }
-  // A heavy loop of gut out of the belly, its ends across the opening; a strand from the top that keeps his head.
+  // A heavy loop of gut out of the belly, its ends across the opening. (A strand from the top that keeps his head hung
+  // straight to the floor as a pale pole in front of him: none.)
   if (!base.dry) {
     // Its ends wide across the opening and a little in front, short enough to sag over his thighs, not hang to the
     // floor as one straight pole.
@@ -397,12 +414,6 @@ export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: Rev
     _w.copy(c).addScaledVector(out, 0.12 * scale).addScaledVector(_l, front * 0.04 * scale);
     _v.copy(c).addScaledVector(out, -0.1 * scale).addScaledVector(_l, front * 0.05 * scale);
     ropes.hang(base.mesh, _w, base.mesh, scale * 0.7, _v);
-  }
-  const head = pieces.tops[0];
-  if (head && !head.dry) {
-    // The pieces are placed unturned, so the world's up is the piece's own up as it is made.
-    _w.copy(head.side.capCenter).addScaledVector(up, -0.12 * scale);
-    ropes.hang(head.mesh, _w, head.mesh, scale * 0.8);
   }
   return calls;
 }

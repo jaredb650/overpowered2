@@ -4153,7 +4153,7 @@ export class Gore implements GoreSystem {
   /**
    * The cut burst open (`sliceOpts.reveal`): a peel's base and tops, or the lowest piece of any other cut and the two
    * biggest off it, handed to `revealCut` with the cut's low end, the way out of it and up along it. The top that keeps his
-   * head goes first: the strand of gut hangs from it.
+   * head goes first.
    */
   private reveal(char: CharacterInstance, halves: readonly Half[], point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn: number, machine: boolean): void {
     const peel = this.sliced.lastPeel;
@@ -4188,9 +4188,12 @@ export class Gore implements GoreSystem {
     );
   }
 
-  /** Works his slice out ahead on these planes, one a frame, from his pose now (`SliceField.precut`). */
-  precut(char: CharacterInstance, planes: readonly CutPlane[]): void {
-    this.sliced.precut(char, planes, isMachine(char));
+  /**
+   * Works his slice out ahead on these planes, one a frame, from his pose now (`SliceField.precut`). With `opts.hinge`, a
+   * peel on the first plane (`PeelBuild`), as the kill with the same options will cut it; `vaporize` the energy blade's.
+   */
+  precut(char: CharacterInstance, planes: readonly CutPlane[], opts?: DamageInfo['sliceOpts'], vaporize = false): void {
+    this.sliced.precut(char, planes, isMachine(char), opts, vaporize);
   }
 
   /** A thin cut line on a living man, three slow drips; `glow` the energy blade's orange seam. He is not hurt. */

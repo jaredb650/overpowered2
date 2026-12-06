@@ -660,7 +660,7 @@ export interface GoreSystem extends GameSystem {
    * since, or other planes, cut afresh). The first plane is the kill's own (`point`, `slicePlaneNormal`), the rest its
    * `sliceOpts.more`.
    */
-  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]): void;
+  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: DamageInfo['sliceOpts'], vaporize?: boolean): void;
   /** A thin cut line where the plane meets his skin on the side facing the camera, with three slow drips; `glow` an orange seam, no blood. He is not hurt. */
   cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
   /** One long opening in his belly from `from` to `to`, guts out of it and pieces thrown the way `damage.dir` goes. The body stays whole. */
