@@ -28,7 +28,7 @@ import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
 import { KICK_RULES } from './melee/kickData';
 import { deflectFx } from './melee/show';
-import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt } from './melee/stabSink';
+import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt, stabLivingAt } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -430,8 +430,8 @@ export class Watcher {
   private harpoon: Harpoon | null = null;
   /** Their stab's kill held on their blade until their pull-out (melee/stabSink.ts). */
   private stabHold: StabHold | null = null;
-  /** Their flurry's stabs into the body they hold that came before this screen's hold found it (`stab`), at most six. */
-  private readonly stabsWaiting = Array.from({ length: 6 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), x: 0, y: 0 }));
+  /** Their flurry's stabs into the body they hold that came before this screen's hold found it (`stab`), at most twelve. */
+  private readonly stabsWaiting = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), x: 0, y: 0 }));
   private stabsWaitingN = 0;
 
   /** The stabs that waited go into the held body (or, `any`, wherever their line finds a body). */
@@ -922,6 +922,19 @@ export class Watcher {
         this.stabHold?.release(e.b);
         break;
       case 'stab': {
+        const bone = Math.round(e.y);
+        // A stab that crossed an arm on its way into the torso (or went on from an arm into the torso) on a living enemy:
+        // bore that secondary hole on the same living body here. If it already died on this screen, fall through to the corpse.
+        if (e.uid && e.uid > 0) {
+          const alive = this.ctx.enemies.alive;
+          for (let i = 0; i < alive.length; i++) {
+            const en = alive[i]!;
+            if (en.uid === e.uid && en.alive) {
+              if (stabLivingAt(this.ctx, en.char, e.a, e.b, e.x, bone)) WATCHED.corpseStabs++;
+              return;
+            }
+          }
+        }
         // Their flurry stabbed the body on their blade again: the same hit on this screen's copy, the same hole. Before this
         // screen's hold has found the body (their word of the kill can come after the stab's, two hops away), it waits.
         const s = this.stabsWaiting[this.stabsWaitingN];
@@ -931,7 +944,7 @@ export class Watcher {
           s.x = e.x;
           s.y = e.y;
           this.stabsWaitingN++;
-        } else if (stabCorpseAt(this.ctx, e.a, e.b, e.x, Math.round(e.y), this.stabHold?.heldBody)) WATCHED.corpseStabs++;
+        } else if (stabCorpseAt(this.ctx, e.a, e.b, e.x, bone, this.stabHold?.heldBody)) WATCHED.corpseStabs++;
         break;
       }
     }

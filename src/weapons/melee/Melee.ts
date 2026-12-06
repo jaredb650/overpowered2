@@ -18,7 +18,7 @@ import { toldKill, type EnemyInstance, type FireNote, type WeaponId, type Weapon
 import { HumanoidBone as HB, type GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
 import { rigInfo } from '../../gore/rigInfo';
-import { FLURRY_SPREAD } from '../../gore/stabHole';
+import { FLURRY_SPREAD, STAB_THROUGH_REACH, isArmStabBone, stabArmCrossing, stabTrunkBehind } from '../../gore/stabHole';
 import { MOVE } from '../../player/tuning';
 import type { Combat, GuardResult, StrikeOptions } from '../Combat';
 import { SWORD, WEAPONS } from '../data';
@@ -27,7 +27,7 @@ import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
-import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabPullAt, stabSinkDepth } from './stabSink';
+import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
@@ -222,7 +222,9 @@ export class Melee {
   private readonly flD = new THREE.Vector3();
   private readonly flE = new THREE.Vector3();
   private readonly flHit: CapsuleHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest' };
+  private readonly flPair: CapsuleHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest' };
   private readonly flCorpse: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
+  private readonly flArmCorpse: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private readonly neck = new THREE.Vector3();
   private readonly neckNormal = new THREE.Vector3();
   /** The energy blade's hum while it is out, and whether it is pitched up for a swing. */
@@ -890,6 +892,18 @@ export class Melee {
     if (hit) {
       at.copy(hit.point);
       const amount = WEAPONS.sword.damage * KATANA.moves.flurry.swing.mult * this.meleeMult();
+      if (f.enemy && stabArmCrossing(f.enemy.char, c.player.eye, this.flD, hit.distance, this.flPair)) {
+        const arm = this.flArmCorpse;
+        arm.handle = hit.handle;
+        arm.distance = this.flPair.distance;
+        arm.point.copy(this.flPair.point);
+        arm.normal.copy(this.flPair.normal);
+        arm.bone = this.flPair.bone;
+        arm.region = this.flPair.region;
+        arm.surface = undefined;
+        this.show.stab(arm.point, this.flD, amount, arm.bone);
+        stabCorpse(c, arm, this.flD, amount, c.player.eye);
+      }
       this.show.stab(hit.point, this.flD, amount, hit.bone);
       stabCorpse(c, hit, this.flD, amount, c.player.eye);
     }
@@ -1490,11 +1504,19 @@ export class Melee {
       }
     }
     // The flurry's stabs each go in at their own place on him (FLURRY_SPREAD), so each pokes its own hole.
-    if (!hit && this.special === 'flurry' && this.katana) hit = this.flurryAim(e);
+    let flurryHit = false;
+    let crosshairHit = false;
+    if (!hit && this.special === 'flurry' && this.katana) {
+      hit = this.flurryAim(e);
+      flurryHit = hit !== null;
+    }
     hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5);
     // The katana's thrust goes down the crosshair: where the ray to the swing's contact missed him (it can pass beside a
     // narrow waist), the crosshair's own line finds what the blade went into (the stab's hole needs its bone, gore/stabHole.ts).
-    if (!hit && swing.thrust && this.katana) hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+    if (!hit && swing.thrust && this.katana) {
+      hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+      crosshairHit = hit !== null;
+    }
     let region: GoreRegion | undefined = hit?.region;
     let bone = hit?.bone;
     // The cleave goes through the man, not the arm in its way.
@@ -1528,9 +1550,19 @@ export class Melee {
       o.slicePlaneNormal = this.neckNormal;
       point.copy(this.neck);
     }
-    // The push goes along the blade, so a sideways cut throws the body sideways. It is also the line a stab's hole is bored
-    // along (gore/stabHole.ts), so the flurry's last lets a living man go along it too.
-    const push = this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
+    // The push goes along the blade, so a sideways cut throws the body sideways. For katana thrusts it follows the blade's
+    // own line (`flD` for a flurry aim, `forward` for a crosshair fallback, else `ray`), so when a stab crosses an arm into
+    // the torso both holes are bored along the exact same line.
+    const push = swing.thrust && this.katana
+      ? this.push.copy(flurryHit && this.flD.dot(dir) > 0.5 ? this.flD : crosshairHit ? c.player.forward : ray)
+      : this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
+    // Through both: a flurry stab whose line crosses an arm before reaching the torso bores the arm too; a single stab that
+    // meets an arm with the torso behind it along its line bores the torso too. Tested on the pre-hit pose.
+    let pairHit = false;
+    if (this.katana && swing.thrust && !o.vaporize && !e.machine) {
+      if (flurryHit) pairHit = stabArmCrossing(e.char, eye, this.flD, this.flHit.distance, this.flPair);
+      else if (this.special === 'stab' && isArmStabBone(bone)) pairHit = stabTrunkBehind(e.char, point, push, STAB_THROUGH_REACH, this.flPair);
+    }
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
     this.hitCount++;
     if (this.katana) this.contactShake(toldKill(res));
@@ -1584,6 +1616,11 @@ export class Melee {
         if (lastJab && stab) this.fl.heard = true;
       }
       this.sinkInto(e, near, point, killed, o.vaporize === true);
+      if (pairHit) {
+        const pairDir = flurryHit ? this.flD : push;
+        stabLivingAt(c, e.char, this.flPair.point, pairDir, amount, this.flPair.bone, flurry ? 'sword_flurry' : 'sword_stab', eye);
+        this.show.stab(this.flPair.point, pairDir, amount, this.flPair.bone, e.uid);
+      }
     } else {
       // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
       c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });

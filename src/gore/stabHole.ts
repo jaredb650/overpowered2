@@ -9,9 +9,14 @@
  * Pure numbers and rules here, tested in Node (`stabHole.test.ts`); `Gore.stabHole` does the drawing.
  */
 import * as THREE from 'three';
-import type { DamageInfo } from '../core/contracts';
+import type { CapsuleHit, CharacterInstance, DamageInfo } from '../core/contracts';
 import { HumanoidBone as H } from '../characters/rig';
 import { DevFlags } from '../core/devflags';
+import { boneRay, boneRayContact, rayBones } from './raycast';
+import { markSevered, rigInfo, type RigInfo } from './rigInfo';
+
+const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
+  rig.bones.length > H.footR && rig.bones[H.upperArmL]?.name === 'upperArmL' && rig.bones[H.footR]?.name === 'footR';
 
 export const STAB_HOLE = {
   /**
@@ -38,10 +43,11 @@ export const STAB_HOLE = {
    */
   same: 0.012,
   /**
-   * Holes kept a body: each is two of its 24 openings (bands, bores and burn points share them) and two of its 32 wounds.
-   * 8 since 2026-12-06 (was 2): a flurry's six and more. A ninth closes the oldest (`StabBook.evicted`).
+   * Holes kept a body: each is two of its 32 openings (bands, bores and burn points share them) and two of its 32 wounds.
+   * 12 since 2026-12-06 (was 8): a flurry crossing an arm into the torso bores up to 12 holes (6 arm + 6 torso). A 13th
+   * closes the oldest (`StabBook.evicted`).
    */
-  perBody: 8,
+  perBody: 12,
   /** How long both ends bleed on a living man, seconds. */
   bleed: 16,
   /** The soak round each end's bleed, as a share of a plain wound's: the streaks running down are the blood, not a stain. */
@@ -65,6 +71,13 @@ export function isKatanaThrust(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize
 /** The trunk's bones on a man: hips, spine, chest (where the flurry aims, Melee `trunkAim`). */
 export const isTrunkBone = (bone: number | undefined): boolean => bone === H.hips || bone === H.spine || bone === H.chest;
 
+/** The arm bones a stab can pass through on its way into the trunk: upper arm and forearm, both sides. */
+export const isArmStabBone = (bone: number | undefined): boolean =>
+  bone === H.upperArmL || bone === H.foreArmL || bone === H.upperArmR || bone === H.foreArmR;
+
+/** How far past an arm crossing a single stab still reaches into the trunk behind it, metres (the blade's length in a body). */
+export const STAB_THROUGH_REACH = 0.75;
+
 /**
  * The bones a stab bores through: the trunk, and since 2026-12-06 the arms and the legs, hands and feet with them (owner:
  * "Make sure you're poking holes in the forearm. I noticed it was doing slash damage onto the forearms and not holes"). Not
@@ -76,6 +89,57 @@ export const isStabBone = (bone: number | undefined): boolean =>
 /** Whether a stab draws a hole: a katana thrust that struck a man's trunk or a limb. */
 export function stabHoles(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize' | 'bone'>): boolean {
   return DevFlags.stabHole && isKatanaThrust(d) && isStabBone(d.bone);
+}
+
+const _stabSkip = new Uint8Array(64);
+
+/**
+ * Casts a stab's line from `origin` along unit `dir` up to `maxDist` against `char`'s non-severed arm capsules (upper arm
+ * and forearm, both sides). Returns true and writes the crossing contact to `out` when the blade passes through an arm
+ * before reaching the torso (`maxDist`).
+ */
+export function stabArmCrossing(
+  char: Pick<CharacterInstance, 'rig' | 'bones' | 'severed'>,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  out: CapsuleHit,
+): boolean {
+  if (!(maxDist > 0) || !isHumanoidRig(char.rig)) return false;
+  const info = rigInfo(char.rig);
+  markSevered(info, char.severed, _stabSkip);
+  for (let i = 0; i < info.count; i++) if (!isArmStabBone(i)) _stabSkip[i] = 1;
+  if (!rayBones(info, char.bones, _stabSkip, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist)) return false;
+  boneRayContact(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, out.point, out.normal);
+  out.distance = boneRay.distance;
+  out.bone = boneRay.bone;
+  out.region = char.rig.bones[boneRay.bone]!.region;
+  out.surface = undefined;
+  return true;
+}
+
+/**
+ * Casts a stab's line onward from an arm hit `origin` along unit `dir` up to `maxDist` against `char`'s non-severed trunk
+ * capsules (hips, spine, chest). Returns true and writes the trunk entry to `out` when the torso lies behind the arm.
+ */
+export function stabTrunkBehind(
+  char: Pick<CharacterInstance, 'rig' | 'bones' | 'severed'>,
+  origin: THREE.Vector3,
+  dir: THREE.Vector3,
+  maxDist: number,
+  out: CapsuleHit,
+): boolean {
+  if (!(maxDist > 0) || !isHumanoidRig(char.rig)) return false;
+  const info = rigInfo(char.rig);
+  markSevered(info, char.severed, _stabSkip);
+  for (let i = 0; i < info.count; i++) if (!isTrunkBone(i)) _stabSkip[i] = 1;
+  if (!rayBones(info, char.bones, _stabSkip, origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, maxDist)) return false;
+  boneRayContact(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, out.point, out.normal);
+  out.distance = boneRay.distance;
+  out.bone = boneRay.bone;
+  out.region = char.rig.bones[boneRay.bone]!.region;
+  out.surface = undefined;
+  return true;
 }
 
 /**

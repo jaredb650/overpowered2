@@ -371,4 +371,99 @@ describe('every stab pokes its own hole (owner, 2026-12-06: "I noticed only 1 ho
       off();
     }
   });
+
+  it('a flurry whose lines cross a side-on arm bores both the arm and the torso and tells teammates', () => {
+    const d = ahead(1.0);
+    // Position the dummy's humanoid rig at d.position, turned side-on (left arm facing the player at +Z).
+    const rig = d.char.rig;
+    const root = new THREE.Group();
+    root.position.copy(d.position);
+    root.rotation.y = -Math.PI / 2;
+    for (let i = 0; i < rig.bones.length; i++) {
+      const def = rig.bones[i]!;
+      const b = d.char.bones[i]!;
+      b.position.set(def.offset[0], def.offset[1], def.offset[2]);
+      b.rotation.set(0, 0, 0);
+      if (def.parent < 0) root.add(b);
+      else d.char.bones[def.parent]!.add(b);
+    }
+    // Hang the left arm down across the side of the chest facing the player.
+    d.char.bones[5]!.rotation.set(0, 0, -0.35);
+    d.char.bones[6]!.rotation.set(0, 0, -0.15);
+    root.updateMatrixWorld(true);
+
+    const extraWounds: { bone: number; source: string; dir: THREE.Vector3 }[] = [];
+    const toldStabs: { bone: number; uid?: number }[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'wound'
+        ? (_c: unknown, dmg: { bone?: number; source: string; dir: THREE.Vector3 }) => {
+          extraWounds.push({ bone: dmg.bone ?? -1, source: dmg.source, dir: dmg.dir.clone() });
+          return false;
+        }
+        : Reflect.get(t, k)),
+    }) as Ctx['gore'];
+    const off = r.ctx.events.on('melee:fx', (e: MeleeFx) => {
+      if (e.kind === 'stab') toldStabs.push({ bone: Math.round(e.y), uid: e.uid });
+    });
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    try {
+      flurry(d, 1e9, () => { extraWounds.length = 0; toldStabs.length = 0; });
+      expect(d.hits.filter(h => h.source === 'sword_flurry')).toHaveLength(N);
+      expect(extraWounds.length).toBeGreaterThan(0);
+      for (const w of extraWounds) {
+        expect(w.source).toBe('sword_flurry');
+        expect([5, 6, 8, 9]).toContain(w.bone);
+        expect(w.dir.z).toBeLessThan(-0.5);
+      }
+      expect(toldStabs).toHaveLength(extraWounds.length);
+      for (const s of toldStabs) {
+        expect(s.uid).toBe(d.uid);
+        expect([5, 6, 8, 9]).toContain(s.bone);
+      }
+    } finally {
+      r.ctx.gore = gore;
+      (r.ctx as unknown as { coop?: unknown }).coop = undefined;
+      off();
+    }
+  });
+
+  it('a single stab that hits a forearm with the torso behind it bores both; an arm off to the side bores only 1', () => {
+    const d = ahead(1.0);
+    const rig = d.char.rig;
+    const root = new THREE.Group();
+    root.position.copy(d.position);
+    for (let i = 0; i < rig.bones.length; i++) {
+      const def = rig.bones[i]!;
+      const b = d.char.bones[i]!;
+      b.position.set(def.offset[0], def.offset[1], def.offset[2]);
+      b.rotation.set(0, 0, 0);
+      if (def.parent < 0) root.add(b);
+      else d.char.bones[def.parent]!.add(b);
+    }
+    root.updateMatrixWorld(true);
+    const chestPos = new THREE.Vector3().setFromMatrixPosition(d.char.bones[2]!.matrixWorld);
+    const extraWounds: { bone: number; source: string }[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCharacter'
+        ? () => ({ distance: 1.0, point: new THREE.Vector3(chestPos.x, chestPos.y, chestPos.z + 0.25), normal: new THREE.Vector3(0, 0, 1), bone: 6, region: 'forearmL' })
+        : k === 'wound'
+          ? (_c: unknown, dmg: { bone?: number; source: string }) => { extraWounds.push({ bone: dmg.bone ?? -1, source: dmg.source }); return false; }
+          : Reflect.get(t, k)),
+    }) as Ctx['gore'];
+    try {
+      r.player.eye.set(0, chestPos.y, 0);
+      r.player.forward.set(0, 0, -1);
+      d.health = d.maxHealth = 1e9;
+      d.hits.length = 0;
+      press('aim', 0.5);
+      expect(d.hits.filter(h => h.source === 'sword_stab')).toHaveLength(1);
+      expect(extraWounds).toHaveLength(1);
+      expect(extraWounds[0]!.source).toBe('sword_stab');
+      expect([0, 1, 2]).toContain(extraWounds[0]!.bone);
+    } finally {
+      r.ctx.gore = gore;
+    }
+  });
 });

@@ -67,7 +67,7 @@ export type FireEvent = {
   u?: number; d?: number;
 };
 /** Something a swing drew in the air (core/gameplay.ts MeleeFx), as its vectors and numbers. */
-export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; slot?: number };
+export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; u?: number; slot?: number };
 /**
  * Something that lasts ended (`weapon:loop`). `at` and `n`: where a giant ball went off, and the wall's normal there. `proj`:
  * the sender's own projectile `i` went off at `at` (or, a stake, stopped in a body there), so its copies end there. `whine`:
@@ -197,6 +197,7 @@ export class RemoteFire implements WorldModule {
       t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
       ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' || e.kind === 'deflect' ? { l: e.look } : {}),
+      ...(e.kind === 'stab' && e.uid ? { u: Math.round(e.uid) } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -724,6 +725,7 @@ export class RemoteFire implements WorldModule {
     e.x = finite(event.x, 0, 0xffffff) ? event.x : 0;
     e.y = finite(event.y, 0, 100) ? event.y : 0;
     e.look = typeof event.l === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
+    e.uid = event.k === 'stab' && finite(event.u, 1, 0xffffffff) ? Math.round(event.u) : undefined;
     this.drawn.mfx++;
     remote.watcher.meleeFx(e);
   }

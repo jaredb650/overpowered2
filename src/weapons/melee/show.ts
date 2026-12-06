@@ -73,11 +73,12 @@ export class MeleeShow {
   }
 
   /**
-   * One of the flurry's stabs into the dead body it holds, at `at` along `dir`, for `damage`, into trunk bone `bone`: the
-   * others' copy of that body takes the same hit there, so it has the same stab hole (melee/stabSink.ts `stabCorpseAt`). The swinger's own was gore's.
+   * One of the flurry's stabs into the dead body it holds, or a secondary arm/torso crossing hole on living enemy `uid`, at
+   * `at` along `dir`, for `damage`, into bone `bone`: the others' copy of that body takes the same hole there
+   * (melee/stabSink.ts `stabLivingAt` / `stabCorpseAt`).
    */
-  stab(at: THREE.Vector3, dir: THREE.Vector3, damage: number, bone: number): void {
-    this.tell('stab', at, dir, null, damage, bone, '');
+  stab(at: THREE.Vector3, dir: THREE.Vector3, damage: number, bone: number, uid = 0): void {
+    this.tell('stab', at, dir, null, damage, bone, '', uid > 0 ? uid : undefined);
   }
 
   /**
@@ -102,7 +103,7 @@ export class MeleeShow {
     this.tell('kickBurst', point, dir, null, speed, 0, 'light');
   }
 
-  private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string): void {
+  private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string, uid?: number): void {
     if (!this.ctx.coop) return;
     const t = this.told;
     t.kind = kind;
@@ -114,6 +115,7 @@ export class MeleeShow {
     t.x = x;
     t.y = y;
     t.look = look;
+    t.uid = uid;
     this.ctx.events.emit('melee:fx', t);
   }
 }

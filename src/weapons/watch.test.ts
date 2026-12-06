@@ -705,6 +705,38 @@ describe('a friend\'s shots, drawn here', () => {
       expect(stabbed[0]!.bone).toBe(1);
       expect(stabbed[0]!.source).toBe('sword_flurry');
       expect(stabbed[0]!.point.distanceTo(v(0.05, 1.2, -1.75))).toBeLessThan(1e-6);
+      // An arm crossing stab on the held body goes onto the arm bone (not dropped by a trunk-only check).
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'damageCorpse'
+          ? (hit: { handle: unknown; bone: number }, d: { point: THREE.Vector3; source: string }) => {
+            stabbed.push({ handle: hit.handle, bone: hit.bone, point: d.point.clone(), source: d.source });
+          }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '' });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(stabbed).toHaveLength(2);
+      expect(stabbed[1]!.handle).toBe('body');
+      expect(stabbed[1]!.bone).toBe(6);
+      // A secondary arm/torso crossing hole on a living enemy (`uid` set) bores into that living body via `gore.wound`.
+      const living = r.enemies.add(0, -1.8);
+      const livingWounds: { bone?: number; source: string }[] = [];
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'wound'
+          ? (_c: unknown, d: { bone?: number; source: string }) => { livingWounds.push({ bone: d.bone, source: d.source }); return false; }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '', uid: living.uid });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(livingWounds).toHaveLength(1);
+      expect(livingWounds[0]!.bone).toBe(6);
+      expect(livingWounds[0]!.source).toBe('sword_flurry');
       watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
       expect(carried.at(-1)).toBe(1);
       // A teammate's word can never hold a body longer than the flurry's most.

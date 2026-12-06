@@ -10,8 +10,8 @@
 import * as THREE from 'three';
 import type { CharacterInstance, CorpseHit, Ctx, DamageInfo } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
-import { STAB_HOLE, isStabBone, isTrunkBone } from '../../gore/stabHole';
-import { HumanoidBone as H } from '../../characters/rig';
+import { STAB_HOLE, isStabBone } from '../../gore/stabHole';
+import { HumanoidBone as H, type GoreRegion } from '../../characters/rig';
 import { FLURRY_STABS } from '../viewmodels/models/swordClip';
 
 export const STAB_SINK = {
@@ -144,6 +144,40 @@ const _held: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new 
 const _corpseStab: DamageInfo = {
   amount: 0, type: 'slash', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: FLURRY_SINK.force, source: 'sword_flurry', severMult: 0,
 };
+const _livingStab: DamageInfo = {
+  amount: 0, type: 'slash', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: FLURRY_SINK.force, source: 'sword_flurry', severMult: 0,
+};
+
+const STAB_REGION: Readonly<Partial<Record<number, GoreRegion>>> = {
+  [H.hips]: 'abdomen', [H.spine]: 'abdomen', [H.chest]: 'chest',
+  [H.upperArmL]: 'armL', [H.foreArmL]: 'forearmL', [H.handL]: 'handL',
+  [H.upperArmR]: 'armR', [H.foreArmR]: 'forearmR', [H.handR]: 'handR',
+  [H.thighL]: 'legL', [H.shinL]: 'shinL', [H.footL]: 'footL',
+  [H.thighR]: 'legR', [H.shinR]: 'shinR', [H.footR]: 'footR',
+};
+
+/**
+ * A secondary stab hole on a living body (`char`): where a flurry stab crossed an arm on its way into the torso, or a single
+ * stab went through an arm into the torso behind it. Draws the slot, bore and bleeds through `gore.wound` with no extra
+ * health damage, stagger or sound.
+ */
+export function stabLivingAt(
+  ctx: Ctx, char: CharacterInstance, at: THREE.Vector3, dir: THREE.Vector3, amount: number, bone: number,
+  source: 'sword_flurry' | 'sword_stab' = 'sword_flurry', from?: THREE.Vector3,
+): boolean {
+  if (!isStabBone(bone) || !ctx.gore.wound) return false;
+  const d = _livingStab;
+  d.amount = amount;
+  d.point.copy(at);
+  d.dir.copy(dir);
+  d.bone = bone;
+  d.region = char.rig.bones[bone]?.region ?? STAB_REGION[bone] ?? 'chest';
+  d.surface = undefined;
+  d.source = source;
+  d.from = from;
+  ctx.gore.wound(char, d, clamp(amount / 70, 0, 1));
+  return true;
+}
 
 /**
  * A flurry stab into a dead body at `hit` along `dir`, for `amount`: gore's hit on the dead (its own stab hole, its bleed),
@@ -163,25 +197,28 @@ export function stabCorpse(ctx: Ctx, hit: CorpseHit, dir: THREE.Vector3, amount:
 
 /**
  * A teammate's flurry stab into the body they hold (`melee:fx` `stab`): the dead body this screen has where it went in, `at`
- * along `dir`, takes the same hit there, in trunk bone `bone` (whatever of it the line meets first, an arm across it, the
- * blade went on into the trunk). False when this screen has no body there.
+ * along `dir`, takes the same hit there, in bone `bone` (trunk or arm crossing). False when this screen has no body there.
  */
 export function stabCorpseAt(ctx: Ctx, at: THREE.Vector3, dir: THREE.Vector3, amount: number, bone: number, held?: unknown): boolean {
   // The body this screen holds on their blade, when it has one (StabHold): that one, where their blade went in.
-  if (held && isTrunkBone(bone)) {
+  if (held && isStabBone(bone)) {
     const h = _held;
     h.handle = held;
     h.bone = bone;
-    h.region = bone === H.chest ? 'chest' : 'abdomen';
+    h.region = STAB_REGION[bone] ?? 'chest';
     h.point.copy(at);
     h.normal.copy(dir).negate();
     stabCorpse(ctx, h, dir, amount);
     return true;
   }
-  const from = _from.copy(at).addScaledVector(dir, -0.4);
-  const hit = ctx.gore.raycastCorpses?.(from, dir, 0.8);
-  if (!hit) return false;
-  if (isStabBone(bone) && hit.bone >= 0) {
+  let hit: CorpseHit | null | undefined = null;
+  for (let i = 0; i < ADOPT_DROP.length && (!hit || hit.bone < 0); i++) {
+    const from = _from.copy(at).addScaledVector(dir, -1.2);
+    from.y -= ADOPT_DROP[i]!;
+    hit = ctx.gore.raycastCorpses?.(from, dir, 2.4);
+  }
+  if (!hit || hit.bone < 0) return false;
+  if (isStabBone(bone)) {
     hit.bone = bone;
     hit.point.copy(at);
   }

@@ -12,11 +12,12 @@
 /** Three texels each: the centre and how far it reaches; half its length along its line, and its radius; depth, char and a code. */
 export const OPEN_TEXELS = 3;
 /**
- * Openings a body can carry: a band on each of eight limb segments, and more for bores and burn points. 24 since
- * 2026-12-06 (was 12): a katana stab hole is two bores (gore/stabHole.ts) and a body keeps eight of them, a flurry's six
- * among them. The shaders loop only to the count a body has, so a body with few pays for few.
+ * Openings a body can carry: a band on each of eight limb segments, and more for bores and burn points. 32 since
+ * 2026-12-06 (was 24): a katana stab hole is two bores (gore/stabHole.ts) and a body keeps twelve of them (a flurry through
+ * an arm into the torso is up to 12 holes = 24 bores), leaving room for other openings. The shaders loop only to the count a
+ * body has, so a body with few pays for few.
  */
-export const MAX_OPENS = 24;
+export const MAX_OPENS = 32;
 /**
  * One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1), z which burnt face the
  * body has (`BurntFace`), w the height of its neck in the bind pose (where the face begins, for that choice).
