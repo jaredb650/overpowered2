@@ -1098,7 +1098,8 @@ his trunk moving while he is down; `turn` turns his head up to the player before
 axis, read live until the top of the raise). Plane coordinates are metres forward of the eye and up. The hands swing round
 the player's own shoulders (`SHOULDER`: 4 cm back and 26 cm under the eye, so they ride the player's body as it drops into
 the chop) on three keys of arm angle, arm length and the blade's angle to the arms:
-- top (`topPhi` 82 deg, `topReach` 0.46 m, the blade 3 deg behind the arms): hands above the head, out of the top of the screen;
+- top (`topPhi` 100 deg, `topReach` 0.46 m, the blade 3 deg behind the arms): hands up and a little back over the head,
+  behind the eye and out of sight (straight over the eye, 82 deg, the forearms rose through the middle of the picture);
 - kill: worked back from his neck every frame (`neckInPlane`, `chopKeys`): the arms as long as puts the blade straight on from
   them (`killReach` 0.6 m at most, `minReach` 0.38 for a nearer neck), the cutting part (`mono`) on the neck joint;
 - end (`endDrop` 20 deg further down, 6 cm shorter, `endSnap` 14 deg of wrist): hands at belt height.
@@ -1107,8 +1108,11 @@ arms swing it: wrist share about 11 %. Holds: `TURN` (right plain, left turned) 
 left hand changes to plain at 0.4 of the chop and the right to turned at 0.5 (`TURN_LOW`), both while the hands are still
 above the screen (they come into view at about 0.55); `TURN_LOW` holds through the stop and the shake.
 - Raise 0.88 to 1.10 (a curve from `JOIN_GUARD` up past the face, `MID_GUARD`, to the top); hold 1.10 to 1.20.
-- The player steps back to `CHOP_SPOT` (`fwd -0.30, right -0.36`) by 1.06: a sword's reach from his neck (1.0 to 1.1 m ahead,
-  0.9 to 1.0 m below the eye). The body follows the arms down a beat after they start (camera and step keys from 1.22,
+- The player steps back to `CHOP_SPOT` (`fwd -0.30, right -0.56`) by 1.06: a sword's reach from his neck (1.0 to 1.1 m ahead,
+  0.9 to 1.0 m below the eye), and with the eye in the chop's plane. The look aims at his nape, which is in that plane, so
+  the plane is the screen's middle line and the blade and the hands come straight down the centre (the owner, 2026-12-06:
+  at `right -0.36` the arms swung down 5 to 9 % of the width off to the left). `killScreenX`, `swingTiltDeg` (the cutting
+  part) and `killHandsX`, `handsTiltDeg` (the hands) measure it on the world camera. The body follows the arms down a beat after they start (camera and step keys from 1.22,
   eased in and out to 1.276) and stays down to the shake.
 - The stop is held in the hands (view space), with a 1.2 deg follow-through and 0.35 deg back, about a point on the blade's
   own line an arm's length behind the hands. The core times the stop in the player's frame.
@@ -1131,6 +1135,11 @@ blade: sparks and `lance_plasma`, no blood, no beheading stack.
 | `wristL` / `wristR` (deg) | 35.9 / 30.0 | 35.9 / 30.0 | 43.6 / 33.6 | 39.4 / 29.5 | 35.9 / 30.0 | 35.9 / 30.0 |
 | `stop` (s to stop / s still) | 0.02 / 0* | 0.02 / 0* | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 |
 | `beheadSounds` / `bodyOnFront` | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 0 / yes |
+
+Framing, after the centring (2026-12-06, same page): the cutting part at the kill 0.7 to 0.8 % of the width from the centre,
+its path 0.1 to 2.8 deg off straight down; the hands 1.0 to 2.1 %, 0.7 to 3.7 deg (kneel, cower, Warden, stair, wall). The
+hands now travel 1.0 to 1.14 m, the wrist share is 9.9 to 10.7 %; the rest of the table holds. The scene test holds both
+within 5 % and 10 deg on the arm check's Trooper, Warden and 0.3 m step.
 
 `neckDistCm` is from the blade's centre line; the cutting part sits 1.3 cm toward the edge from it.
 `*` On kneel and cower the core's stop reads still 0 s: the kill's camera shake turns the arms' camera 0.5 to 0.9 mrad a

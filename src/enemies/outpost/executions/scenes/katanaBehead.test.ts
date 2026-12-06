@@ -436,9 +436,21 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
       ...katanaBehead,
       victim: katanaBehead.victim.map(k => ({ ...k, lift: (k.lift ?? 0) + 0.3 })),
     };
+    // Each run also frames the chop: the blade straight down the middle of the screen onto his neck (the owner, 2026-12-06).
+    const framed = (label: string): void => {
+      const M = katanaBeheadMetrics;
+      console.log(`[katanaBehead framing ${label}] contact ${(M.killScreenX * 100).toFixed(1)}% of the width from centre, path ${M.swingTiltDeg.toFixed(1)}deg; hands ${(M.killHandsX * 100).toFixed(1)}%, ${M.handsTiltDeg.toFixed(1)}deg`);
+      expect(Math.abs(M.killScreenX)).toBeLessThanOrEqual(0.05);
+      expect(M.swingTiltDeg).toBeLessThanOrEqual(10);
+      expect(Math.abs(M.killHandsX)).toBeLessThanOrEqual(0.05);
+      expect(M.handsTiltDeg).toBeLessThanOrEqual(10);
+    };
     expect(armCheck(katanaBehead, 'kneel').over).toEqual([]);
+    framed('trooper');
     expect(armCheck(katanaBehead, 'kneel', { type: 'warden' }).over).toEqual([]);
+    framed('warden');
     expect(armCheck(stair, 'kneel').over).toEqual([]);
+    framed('stair');
   });
 });
 

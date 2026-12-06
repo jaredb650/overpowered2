@@ -175,12 +175,14 @@ export const SHOULDER = { a: -0.04, b: -0.26 } as const;
 export interface ChopKey { phi: number; reach: number; wrist: number }
 
 /**
- * The chop's keys. The top: the arms straight up over the head, hands out of the top of the screen, the blade cocked a
+ * The chop's keys. The top: the arms up and a little back over the head, hands out of sight, the blade cocked a
  * little behind the arms. The kill: worked back from his neck (`killKey`) with the arms out at `KILL_REACH`. The end: the
  * arms on down to belt height, a little longer, and the wrists' snap.
  */
 export const CHOP = {
-  topPhi: deg(82),
+  // Up and a little back over the head: with the eye in the chop's plane, hands straight over it (82 deg) brought the
+  // forearms up through the middle of the picture at the hold; at 100 both hands are behind the eye, out of sight.
+  topPhi: deg(100),
   topReach: 0.46,
   topCock: deg(3),
   killReach: 0.6,
@@ -244,6 +246,16 @@ export const katanaBeheadMetrics = {
   bodyOnFront: false,
   /** How many times the kill's beheading sound was played this run. */
   beheadSounds: 0,
+  /**
+   * On the screen (the world camera): the cutting part at the kill, as a share of the screen's width from its centre
+   * (negative left), and degrees the chop's path on the screen leans off straight down (from where the cutting part first
+   * shows to the stop, in square screen units).
+   */
+  killScreenX: NaN,
+  swingTiltDeg: NaN,
+  /** The same for the hands (the guard): their share of the width from the centre at the kill, and their path's lean. */
+  killHandsX: NaN,
+  handsTiltDeg: NaN,
 };
 if (typeof globalThis !== 'undefined') {
   (globalThis as { __katanaBeheadMetrics?: typeof katanaBeheadMetrics }).__katanaBeheadMetrics = katanaBeheadMetrics;
@@ -291,6 +303,11 @@ const state = {
   kneesW: new THREE.Vector3(),
   hasKnees: false,
   trailActive: false,
+  /** The chop's path on the screen: where the cutting part first showed (x in heights, y), and whether it has. */
+  pathFrom: new THREE.Vector2(),
+  pathOn: false,
+  handsFrom: new THREE.Vector2(),
+  handsOn: false,
 };
 
 const _bp = bladePose();
@@ -536,6 +553,53 @@ function recordCutAlignment(api: SceneApi): void {
   const s = clamp(_v0.dot(_bw.dir), 0, TIP_LEN);
   _v1.copy(_bw.guard).addScaledVector(_bw.dir, s);
   katanaBeheadMetrics.neckDistCm = _v1.distanceTo(state.neckW) * 100;
+  const cam = api.ctx.render.camera as THREE.PerspectiveCamera | undefined;
+  if (onScreen(api, monoOf(_bw, _v0), _scr) && cam) katanaBeheadMetrics.killScreenX = _scr.x / (cam.aspect ?? 16 / 9);
+  if (onScreen(api, _bw.guard, _scr) && cam) katanaBeheadMetrics.killHandsX = _scr.x / (cam.aspect ?? 16 / 9);
+}
+
+const _scr = new THREE.Vector2();
+/**
+ * A world point on the screen of the world camera, in square units (screen heights from the centre: x right, y up), into
+ * `out`; false behind the eye or well off the screen.
+ */
+function onScreen(api: SceneApi, p: THREE.Vector3, out: THREE.Vector2): boolean {
+  const cam = api.ctx.render.camera as THREE.PerspectiveCamera | undefined;
+  if (!cam || !cam.matrixWorldInverse) return false;
+  _v3.copy(p).applyMatrix4(cam.matrixWorldInverse);
+  if (_v3.z > -0.05) return false;
+  const tan = Math.tan(THREE.MathUtils.degToRad((cam.fov ?? 70) / 2));
+  out.set(_v3.x / -_v3.z / tan / 2, _v3.y / -_v3.z / tan / 2);
+  const half = (cam.aspect ?? 16 / 9) / 2;
+  return Math.abs(out.x) <= half * 1.2 && Math.abs(out.y) <= 0.6;
+}
+
+/** The cutting part (socket `mono`) of a world blade pose, into `out`. */
+function monoOf(pose: BladePose, out: THREE.Vector3): THREE.Vector3 {
+  guardFrame(pose.dir, pose.edge, _q3);
+  return out.copy(state.monoInGuard).applyQuaternion(_q3).add(pose.guard);
+}
+
+/** The chop's path on the screen: from where the cutting part first shows; `last` closes it and reads the lean. */
+function trackScreen(api: SceneApi, pose: BladePose, last: boolean): void {
+  if (onScreen(api, pose.guard, _scr)) {
+    if (!state.handsOn) {
+      state.handsFrom.copy(_scr);
+      state.handsOn = true;
+    } else if (last) {
+      const dx = _scr.x - state.handsFrom.x, dy = _scr.y - state.handsFrom.y;
+      if (Math.hypot(dx, dy) > 0.05) katanaBeheadMetrics.handsTiltDeg = THREE.MathUtils.radToDeg(Math.atan2(Math.abs(dx), Math.abs(dy)));
+    }
+  }
+  if (!onScreen(api, monoOf(pose, _v2), _scr)) return;
+  if (!state.pathOn) {
+    state.pathFrom.copy(_scr);
+    state.pathOn = true;
+    return;
+  }
+  if (!last) return;
+  const dx = _scr.x - state.pathFrom.x, dy = _scr.y - state.pathFrom.y;
+  if (Math.hypot(dx, dy) > 0.05) katanaBeheadMetrics.swingTiltDeg = THREE.MathUtils.radToDeg(Math.atan2(Math.abs(dx), Math.abs(dy)));
 }
 
 /** The hands' travel through the chop, from the live frames (world), so the player's own drop counts. */
@@ -709,6 +773,12 @@ function begin(api: SceneApi): void {
   m.headRestDist = NaN;
   m.bodyOnFront = false;
   m.beheadSounds = 0;
+  m.killScreenX = NaN;
+  m.swingTiltDeg = NaN;
+  m.killHandsX = NaN;
+  m.handsTiltDeg = NaN;
+  state.pathOn = false;
+  state.handsOn = false;
 }
 
 function frame(api: SceneApi, t: number): void {
@@ -788,6 +858,7 @@ function frame(api: SceneApi, t: number): void {
     chopView(api, _key, _bp);
     api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', u >= CHOP.switchR ? TURN_LOW : u >= CHOP.switchL ? TURN_MID : TURN);
     trackTravel(t, _bw.guard);
+    if (t >= DROP_START) trackScreen(api, _bw, false);
     if (t >= KILL - 0.008 && Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) recordCutAlignment(api);
   } else if (t < SHAKE_START) {
     // The stop: held in the hands (view space: the kill's kick and shake move the player and the blade together, and the
@@ -802,6 +873,7 @@ function frame(api: SceneApi, t: number): void {
       neckInPlane(api);
       chopWorld(api, chopKey(1, _key), _bw);
       trackTravel(DROP_SNAP, _bw.guard);
+      trackScreen(api, _bw, true);
       foot(eyeOf(api, _eye), _O);
       // The dip turns about a point on the blade's own line an arm's length behind the hands: every point of the blade
       // moves square to it, edge first, and the hands follow through with it.
@@ -930,8 +1002,14 @@ export const KILL_SPEC: KillSpec = {
 // Player steps: weight into the shove, then back and aside to a sword's reach, square to his neck
 // ---------------------------------------------------------------------------------------------
 
-/** Where the player stands for the chop (metres forward and right of the stand spot): a sword's reach from his neck. */
-export const CHOP_SPOT = { fwd: -0.30, right: -0.36 } as const;
+/**
+ * Where the player stands for the chop (metres forward and right of the stand spot): a sword's reach from his neck, and
+ * square in the plane of the chop (the eye in it), so the look at his neck puts that plane down the middle of the screen
+ * and the blade and the hands come straight down the centre (the arm check: hands 1 to 3 % of the width off it at the kill
+ * on a Trooper, a Warden, a Brute and a 0.3 m step, their path within 3 degrees of straight down; at -0.36 they were 5 to
+ * 9 % off to the left).
+ */
+export const CHOP_SPOT = { fwd: -0.30, right: -0.56 } as const;
 
 const steps: readonly StepKey[] = [
   { t: 0.20, fwd: 0, right: 0 },
