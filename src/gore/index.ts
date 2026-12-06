@@ -487,6 +487,8 @@ class LooseLimb {
   /** Present on a top half that is still pulling itself along. */
   crawler: Crawler | null = null;
   machine = false;
+  /** Cut off cauterized (the energy blade, a body burnt through): it leaves no blood where it lands or along its way. */
+  sealed = false;
   material: RagdollMaterial = 'flesh';
   /**
    * Baked into the limbs' batch (far.ts): its slot there, and what its piece hung under, which it has left for as long
@@ -2614,8 +2616,8 @@ export class Gore implements GoreSystem {
     if (!DevFlags.tornStumps || !joint || !def || def.parent < 0 || !canStump(char)) return null;
     const tear = chooseLimbTear(damage);
     const fit = limbFitFor(char.archetype, char.rig, bone);
-    // As burnt as the body: a stump made on a charred body is charred from the start.
-    const o = { patch: this.stumpPatch(), look: this.fitForChar(char).look, charred: this.fire.sooted(char), mirror: limbIsRight(bone) };
+    // As burnt as the body: a stump made on a charred body is charred from the start; the energy blade sears what it cuts.
+    const o = { patch: this.stumpPatch(), look: this.fitForChar(char).look, charred: this.fire.sooted(char) || damage.vaporize === true, mirror: limbIsRight(bone) };
     char.hideLimb(bone, false);
     const stump = buildLimbStump(joint, tear, 'body', fit, o);
     placeLimbStump(stump, char.rig, bone, 'body');
@@ -2639,7 +2641,8 @@ export class Gore implements GoreSystem {
     const joint = limbJointOf(bone);
     if (!DevFlags.boneShards || !joint || !canStump(char)) return;
     const scale = char.rig.height / 1.85;
-    this.chunks.char = this.burnOf(char);
+    // A cut that cauterizes (the energy blade) throws seared pieces: dry, no blood where they land.
+    this.chunks.char = dry ? Math.max(this.burnOf(char), FireTuning.sootFrom) : this.burnOf(char);
     this.throwBone(bonesFor('cut', seedOf(damage), joint, tear ?? chooseLimbTear(damage)), at, damage.dir, scale, 1);
     for (let i = 0; i < (Math.random() < 0.5 ? 2 : 3); i++) {
       randomInCone(damage.dir, 0.8, _bv).multiplyScalar(rand(2, 5));
@@ -2731,6 +2734,7 @@ export class Gore implements GoreSystem {
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
     limb.machine = isMachine(char);
     limb.material = ragdollMaterialOf(char.archetype);
+    limb.sealed = dry;
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -5142,7 +5146,7 @@ export class Gore implements GoreSystem {
     // As fast as it would be going at full gravity, so a landing under the tempo dial splats and sounds as it did.
     const speed = rag.speed / rag.throwScale;
     const now = this.ctx.time.elapsed;
-    const wetFlesh = !l.machine && !this.fire.sooted(l.piece);
+    const wetFlesh = !l.machine && !l.sealed && !this.fire.sooted(l.piece);
 
     // A hard stop against anything means it just hit something: leave a splat there.
     if (l.prevSpeed - speed > 2.2) {

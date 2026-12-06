@@ -68,7 +68,8 @@ export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boole
 /** How the katana is held (section 6.2 of the katana plan). */
 export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
 /** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
-export type KatanaTurn = { R?: boolean; L?: boolean };
+/** `R` may be a number 0..1: the right hand part way through sliding from `gripR` to `gripRturn` (a smooth regrip). */
+export type KatanaTurn = { R?: boolean | number; L?: boolean; Rway?: 1 | -1 };
 
 export interface Framing {
   dist: number;

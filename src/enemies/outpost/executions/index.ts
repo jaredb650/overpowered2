@@ -2111,6 +2111,11 @@ const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
 /** The kill when a scene has none of its own and must still end with one (an abort, a tail that ran out). */
 const DEFAULT_KILL: KillSpec = { type: 'melee', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 };
 
+/** Where `api.sever` strikes for each region it is asked for (the hit's point: the cut piece's push, its stump's blood). */
+const SEVER_AT: Partial<Record<GoreRegion, VictimPoint>> = {
+  head: 'head', armR: 'shoulderR', armL: 'shoulderL', forearmR: 'forearmR', forearmL: 'forearmL', handR: 'wristR', handL: 'wristL',
+};
+
 /** The damage region a point on him is in. */
 function regionOf(p: VictimPoint): GoreRegion {
   switch (p) {
@@ -2190,7 +2195,7 @@ class Api implements SceneApi {
   sever(region: GoreRegion): void {
     const run = this.r;
     const ctx = this.x.w.ctx;
-    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : region === 'head' ? 'head' : 'sternum', undefined, _a);
+    victimPoint(run.char, SEVER_AT[region] ?? 'sternum', undefined, _a);
     _b.subVectors(_a, ctx.player.eye).normalize();
     // The energy blade cauterizes what it cuts off: no blood from the stump or the piece (gore's `sever`, `vaporize`).
     const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region, vaporize: run.energy || undefined };

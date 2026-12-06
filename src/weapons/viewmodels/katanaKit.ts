@@ -47,8 +47,14 @@ export function guardFrame(dir: THREE.Vector3, edge: THREE.Vector3, out: THREE.Q
  * half a turn about the hilt's line, the fingers wrapping toward the other side of the blade). Left out: `poseKatana` picks.
  */
 export interface KatanaTurn {
-  R?: boolean;
+  /**
+   * The right hand: `false`/`true` as above, or a number 0..1 for a hand part way through sliding round the hilt from
+   * `gripR` (0) to `gripRturn` (1) (`ExecHands.slideGrip`): a regrip over several frames, the blade where it is posed.
+   */
+  R?: boolean | number;
   L?: boolean;
+  /** Which way round a sliding right hand goes (1 or -1; `slideGrip`'s `way`). */
+  Rway?: 1 | -1;
 }
 
 /**
@@ -74,6 +80,14 @@ export function poseKatana(
   hands.R.pose.set(HANDS.hilt);
   if (reverse) {
     hangRight(hands, guard, 'gripRrev');
+  } else if (typeof turn?.R === 'number') {
+    // Sliding round the hilt from one grip to the other: the fingers ease open half way and close again, no knuckle flip.
+    hands.setProp('katana', 'R', hands.propShown('katana'));
+    hands.slideGrip('katana', 'gripR', 'gripRturn', turn.R, turn.Rway ?? 1);
+    hands.placeProp('katana', 'guard', guard, _q);
+    const open = 0.45 * Math.sin(Math.PI * Math.min(1, Math.max(0, turn.R)));
+    const pose = hands.R.pose;
+    for (let i = 0; i < pose.length; i++) pose[i] = HANDS.hilt[i]! * (1 - open) + HANDS.relaxed[i]! * open;
   } else if (turn?.R !== undefined) {
     hangRight(hands, guard, turn.R ? 'gripRturn' : 'gripR');
   } else {
