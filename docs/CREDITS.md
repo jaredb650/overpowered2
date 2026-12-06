@@ -285,6 +285,8 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `sheet_metal_destroyed_3.mp3` | sheet_metal_destroyed__4_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_1.mp3` | metal_plate_destroyed__1_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_2.mp3` | metal_plate_destroyed__3_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `kick_kill.mp3` | kickKill.mp3 (2026-12-06), mixed down to mono, levelled, start kept | The owner's own | The owner's own sound |
+| `kick_kill_grunt_1.mp3`, `kick_kill_grunt_2.mp3` | kickKill Grunt.mp3, kickKill Grunt2.mp3 (2026-12-06), mixed down to mono, levelled, start kept | The owner's own | The owner's own sound |
 
 ## Burn sounds (owner-supplied, 2026-12-02)
 

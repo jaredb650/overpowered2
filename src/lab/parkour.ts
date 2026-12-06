@@ -44,6 +44,35 @@ export function parkour(k: Kit): void {
   k.block('panel', X0, 0, P.crate - 1.5, X1, 1.2, P.crate, 0.05);
   // A second wall facing the room's, for running the west wall and kicking between the two.
   k.block('concrete', P.corridorX, 0, P.corridor[1], P.corridorX + 0.5, 5, P.corridor[0], 0.04);
+  for (const z of CORRIDOR_LAMPS) corridorLamp(k, z);
   // 2 m to climb, 2.5 m deep, and an edge to walk off.
   k.block('panel', X0, 0, P.block - 2.5, X1, 2, P.block, 0.05);
+}
+
+/** Along Z: four lamps over the wall-run corridor, about 3.7 m apart, so a fight in it is not in the dark. */
+export const CORRIDOR_LAMPS = [1.6, -2.1, -5.8, -9.5] as const;
+/** Cold white, baked: no cost a frame. Strong enough for the corridor floor, short enough not to brighten the room. */
+const LAMP_LIGHT = { intensity: 38, radius: 9 } as const;
+
+/**
+ * A strip lamp clamped on top of the corridor's second wall, reaching out over the run on an arm with a brace, its tube
+ * along Z on the underside of the head. Drawn only: nothing collides, so the parkour is unchanged.
+ */
+function corridorLamp(k: Kit, z: number): void {
+  const g = k.geo;
+  const wx = PARKOUR.corridorX + 0.25, top = 5;
+  const head = -30.15, headY = top - 0.12;
+  // The clamp: a saddle over the wall top and two cheeks down its faces.
+  g.use('steelDark').bevel(wx, top + 0.06, z, 0.33, 0.06, 0.13, 0.025);
+  g.bevel(wx - 0.3, top - 0.16, z, 0.035, 0.2, 0.11, 0.012);
+  g.bevel(wx + 0.3, top - 0.16, z, 0.035, 0.2, 0.11, 0.012);
+  // The arm out over the corridor, and a brace from the cheek up under it.
+  const armX0 = wx - 0.3, armX1 = head + 0.1;
+  g.bevel((armX0 + armX1) / 2, top + 0.03, z, (armX0 - armX1) / 2, 0.045, 0.045, 0.015);
+  g.use('steel').cyl(wx - 0.33, top - 0.32, z, wx - 1.15, top - 0.01, z, 0.025, 0.025, 8, false, false);
+  // The head: a housing with a lighter lip and the tube set into its underside.
+  g.use('steelDark').bevel(head, headY, z, 0.2, 0.09, 0.6, 0.035);
+  g.use('steel').bevel(head, headY - 0.085, z, 0.17, 0.02, 0.56, 0.012);
+  g.use('emissiveWhite').box(head, headY - 0.108, z, 0.1, 0.012, 0.5, FACE.ny | FACE.px | FACE.nx);
+  k.light(head + 0.1, headY - 1.0, z, 'white', LAMP_LIGHT.intensity, LAMP_LIGHT.radius);
 }

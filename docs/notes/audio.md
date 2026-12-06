@@ -1790,6 +1790,27 @@ grunt is driven by `enemy:pained`, which `react` emits on every screen for the h
 findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
 not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
 
+## Kick kills (the owner's sounds, 2026-12-06)
+
+Kicks cut nothing and open no wounds, so a man kicked dead looked like a man knocked down, and the owner chased bodies to
+finish men already dead. A kick kill now has two sounds of the owner's own, and the red kill hit marker
+(`weapons/melee/kickKill.ts`):
+
+| Id | File | Who hears it | When |
+|---|---|---|---|
+| `kick_kill` | `kick_kill.mp3` (owner's `kickKill.mp3`) | The kicker only, flat (no position), on the `reward` mix | A kick of theirs kills a man: every kick move, the stomp, the hop's plant, and a body their kick threw that kills a man by bowling him over or splatting him (`KickFlight`). Laid over the kick's own `kick_hit`, never in its place. Never sent to anyone |
+| `kick_kill_grunt` | `kick_kill_grunt_1.mp3`, `kick_kill_grunt_2.mp3` (owner's `kickKill Grunt.mp3`, `kickKill Grunt2.mp3`), one at random | Everyone, from the dying man's head (positional, the pain grunts' ranges and family) | A kick kills a man with a human voice: the damage model plays it where it would play his dying line (`vox_dying_human`) and instead of it, on every screen, from the kill itself. Not for a man whose head went (the stomp's burst, a gib), one burning, a husk or a machine |
+
+The files: WAV inside `.mp3`, mixed down to mono at 44.1 kHz, 160 kbit/s. Nothing was trimmed: the start and lead-in are as
+the owner made them (the confirm's first sound is 10 ms in, each grunt's 0.1 s in). Gain only, set by the game's own meter
+(`analyze.ts` `loudness`, the loudest 50 ms), peaks under -1.5 dBFS (the confirm and the first grunt reached that cap first).
+Levels (`catalog.ts` `KICK_KILL_LEVEL`, `KICK_KILL_LOUD`) are against the kick's foley as the game plays it: `kick_impact`
+reads 0.71 on that meter at play volume 1. The confirm sits at 0.85, about 1.5 dB over the impact it lands on, so it is heard
+through it; the grunt at 0.40, over a pain yelp (0.23) and under the impact's crack, which it follows by its own lead-in.
+Fallbacks if a file fails to load: `hit_marker_kill` for the confirm, `vox_pain` for the grunt. Tests: `kick.test.ts` and
+`kickFlight.test.ts` (the confirm on a kill and not on a hit), `enemies/kicks.test.ts` (the grunt from the head in place of the
+dying line), `ui/hud/hitMarker.test.ts` (the kill marker is red).
+
 ## The Trommel (the owner's minigun recordings, 2026-12-04)
 
 The owner's five minigun files (44.1 kHz stereo 320 kbit/s MP3, about 51 ms of encoder padding at the head), cut as the offline demo

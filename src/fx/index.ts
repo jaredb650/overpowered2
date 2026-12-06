@@ -21,6 +21,7 @@ import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion } from './recipes/explosions';
 import { impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
+import { kickBurst } from './recipes/kickBurst';
 import { augerImpact } from './recipes/augerImpact';
 import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
@@ -103,6 +104,10 @@ class Fx implements FxSystem {
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
     impact(this.core, position, normal, surface, scale);
+  }
+
+  kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
+    return kickBurst(this.core, position, dir, speed);
   }
 
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {

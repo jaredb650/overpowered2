@@ -10,6 +10,7 @@ import { TUNING, WEAPONS, WEAPON_ORDER } from './data';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_FX, REMOTE_MODS, WATCHED, Watcher, plainNote, type Shooter } from './watch';
+import { KICK_RULES } from './melee/kickData';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const BEAM = TUNING.lance.beam;
@@ -758,5 +759,83 @@ describe('a friend\'s shots, drawn here', () => {
     pull();
     expect(man.hits.length).toBeGreaterThan(0);
     expect(r.combat.watching).toBe(0);
+  });
+});
+
+describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind kick)', () => {
+  it('punts this screen\'s dead with the kicker\'s numbers, is heard from their body, and touches nobody alive', async () => {
+    const r = await makeRange();
+    const man = r.enemies.add(0, -1.5) as Dummy;
+    const punts: unknown[][] = [];
+    let thrown = 1;
+    // The range's gore is a stub that takes no writes: a gore of one punt, recorded.
+    (r.ctx as unknown as { gore: unknown }).gore = { punt: (...a: unknown[]) => { punts.push(a); return thrown; } };
+    r.record.sounds.length = 0;
+    const watcher = new Watcher(r.ctx, friend());
+    const kicks = WATCHED.kicks, bodies = WATCHED.kickPunts;
+    const R = KICK_RULES.corpse;
+    const impulse = R.impulsePer * R.throws.flyingSideKick![0] * 1.4;
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: impulse, y: 3.5, look: 'flyingSideKick' });
+    expect(punts).toHaveLength(1);
+    const [origin, dir, range, cos, imp, near, edge, lift] = punts[0]!;
+    expect((origin as THREE.Vector3).toArray()).toEqual([0, 0.9, 0]);
+    expect((dir as THREE.Vector3).z).toBe(-1);
+    expect([range, cos, imp, near, edge, lift]).toEqual([3.5, R.cosHalf, impulse, R.near, R.edge, R.throws.flyingSideKick![1]]);
+    expect(r.record.sounds).toContain('kick_swing');
+    expect(r.record.sounds).toContain('kick_hit');
+    expect(WATCHED.kicks - kicks).toBe(1);
+    expect(WATCHED.kickPunts - bodies).toBe(1);
+    expect(man.hits).toHaveLength(0);
+
+    // Nothing here was thrown: the swing alone. A move that kicks no dead (the stomp, the hop): nothing at all.
+    r.record.sounds.length = 0;
+    thrown = 0;
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' });
+    expect(r.record.sounds).toContain('kick_swing');
+    expect(r.record.sounds).not.toContain('kick_hit');
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'stomp' });
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'hopOver' });
+    expect(punts).toHaveLength(2);
+    expect(man.hits).toHaveLength(0);
+  });
+
+  it('draws a friend\'s hard kick burst with their numbers, and touches nobody', async () => {
+    const r = await makeRange();
+    const man = r.enemies.add(0, -1.5) as Dummy;
+    const bursts: unknown[][] = [];
+    const realFx = r.ctx.fx;
+    r.ctx.fx = new Proxy(realFx, { get: (t, k) => (k === 'kickBurst' ? (...a: unknown[]) => { bursts.push(a); return true; } : Reflect.get(t, k)) });
+    const before = WATCHED.kickBursts;
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a: v(0, 1.2, -1.4), b: v(0, 0, -1), c: v(0, 0, 0), x: 23.8, y: 0, look: 'light' });
+    r.ctx.fx = realFx;
+    expect(bursts).toHaveLength(1);
+    expect((bursts[0]![0] as THREE.Vector3).toArray()).toEqual([0, 1.2, -1.4]);
+    expect((bursts[0]![1] as THREE.Vector3).z).toBe(-1);
+    expect(bursts[0]![2]).toBe(23.8);
+    expect(WATCHED.kickBursts - before).toBe(1);
+    expect(man.hits).toHaveLength(0);
+  });
+
+  it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
+    const r = await makeRange();
+    const punts: unknown[][] = [];
+    (r.ctx as unknown as { gore: unknown }).gore = { punt: (...a: unknown[]) => { punts.push(a); return 0; } };
+    const tracked = {};
+    const asked: unknown[] = [];
+    const weapons = (r.ctx as unknown as { weapons: Record<string, unknown> }).weapons;
+    weapons.kickWatches = (_char: unknown, handle: unknown) => { asked.push(handle); return handle === tracked; };
+    const fx = { kind: 'kick' as const, a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' };
+    // A guest: its own screen's punt replays the kicker's in full.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: false };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    expect(punts[0]![9]).toBeUndefined();
+    // The host: the spare asks the host's own tracker.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: true };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    const spare = punts[1]![9] as (c: unknown, h: unknown) => boolean;
+    expect(typeof spare).toBe('function');
+    expect(spare({}, tracked)).toBe(true);
+    expect(spare({}, {})).toBe(false);
+    expect(asked).toContain(tracked);
   });
 });

@@ -58,6 +58,26 @@ for (let q = 0; q < RADIAL; q++) {
   RING_SIN[q] = Math.sin(ang);
 }
 
+export interface HangOptions {
+  /** When true, initialize all points coiled tightly inside the cavity behind the anchor and pay out smoothly. */
+  coiled?: boolean;
+  /** World direction the coiled gut emerges toward as it unspools out of the gap. */
+  spillDir?: THREE.Vector3;
+  /** Initial distal payout speed in m/s (default 0.42). */
+  spillSpeed?: number;
+  /** Seconds over which segment length ramps from 0.16x to 1.0x (default 0.26). */
+  payOut?: number;
+  /** World direction pointing INTO the cavity behind the anchor (defaults to negated `spillDir`). */
+  inwardDir?: THREE.Vector3;
+}
+
+export interface SpillOptions {
+  /** Tighter initial coil radius in metres (defaults to `segment * 0.9`). */
+  coilRadius?: number;
+  /** Seconds over which segment length ramps from 0.18x to 1.0x as it unspools (default 0 = immediate). */
+  payOut?: number;
+}
+
 class Rope {
   alive = false;
   born = 0;
@@ -77,6 +97,10 @@ class Rope {
   readonly floors = new Float32Array(RopeTuning.points).fill(-1e4);
   groundAt = 0;
   segment = RopeTuning.segment;
+  targetSegment = RopeTuning.segment;
+  startSegment = RopeTuning.segment;
+  payOutDuration = 0;
+  payOutAge = 0;
   thick = 1;
   trail = 0;
   still = 0;
@@ -99,6 +123,9 @@ const _t = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _b = new THREE.Vector3();
 const _p = new THREE.Vector3();
+const _in = new THREE.Vector3();
+const _sd = new THREE.Vector3();
+const _invMat = new THREE.Matrix4();
 const _down = new THREE.Vector3(0, -1, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 /**
@@ -191,6 +218,10 @@ export class RopeField {
     r.groundAt = 0;
     r.floors.fill(-1e4);
     r.segment = RopeTuning.segment * scale;
+    r.targetSegment = r.segment;
+    r.startSegment = r.segment;
+    r.payOutDuration = 0;
+    r.payOutAge = 0;
     r.thick = scale;
     r.trail = 0;
     r.still = 0;
@@ -208,20 +239,30 @@ export class RopeField {
   }
 
   /** A loose strand, coiled at `at` and thrown at `v` m/s. */
-  spill(at: THREE.Vector3, v: THREE.Vector3, scale = 1, seed = 1): void {
+  spill(at: THREE.Vector3, v: THREE.Vector3, scale = 1, seed = 1, opts?: SpillOptions): void {
     this.ensure();
     const r = this.take(scale);
     const rnd = mulberry32(seed);
     const dt = 1 / 60;
+    const tight = opts?.coilRadius !== undefined;
+    const radBase = opts?.coilRadius ?? r.segment * 0.9;
+    const ySpan = tight ? radBase * 0.65 : r.segment;
+    if (opts?.payOut && opts.payOut > 0) {
+      r.startSegment = r.targetSegment * 0.18;
+      r.segment = r.startSegment;
+      r.payOutDuration = opts.payOut;
+      r.payOutAge = 0;
+    }
     let a = rnd() * 6.28;
     for (let i = 0; i < RopeTuning.points; i++) {
-      // A loose coil, so it unrolls as it flies.
+      // A loose coil, so it unrolls as it flies (or tight inside a belly cavity when `coilRadius` is given).
       a += 1.1 + rnd() * 0.5;
-      const rad = r.segment * 0.9;
-      const x = at.x + Math.cos(a) * rad, y = at.y + (rnd() - 0.5) * r.segment, z = at.z + Math.sin(a) * rad;
+      const frac = i / (RopeTuning.points - 1);
+      const rad = tight ? radBase * (0.35 + 0.65 * frac) : radBase;
+      const x = at.x + Math.cos(a) * rad, y = at.y + (rnd() - 0.5) * ySpan, z = at.z + Math.sin(a) * rad;
       // Its lead end leaves faster than its tail, so it strings out in flight and comes down laid across what is there,
       // not as a coil that lands in a heap (a heap cannot drape over anything).
-      const s = 0.55 + 0.9 * (i / (RopeTuning.points - 1)) + (rnd() - 0.5) * 0.16;
+      const s = tight ? 0.65 + 0.55 * frac + (rnd() - 0.5) * 0.1 : 0.55 + 0.9 * frac + (rnd() - 0.5) * 0.16;
       r.x[i * 3] = x;
       r.x[i * 3 + 1] = y;
       r.x[i * 3 + 2] = z;
@@ -234,9 +275,17 @@ export class RopeField {
 
   /**
    * A strand hanging from `target`, at `offset` in its frame, for as long as `owner` is in the scene. With `endOffset` its
-   * other end is held there too, and it hangs as a loop.
+   * other end is held there too, and it hangs as a loop. With `opts.coiled`, all vertices start coiled tightly inside the
+   * cavity behind the anchor and smoothly pay out over `opts.payOut` seconds.
    */
-  hang(target: THREE.Object3D, offset: THREE.Vector3, owner: THREE.Object3D, scale = 1, endOffset?: THREE.Vector3): void {
+  hang(
+    target: THREE.Object3D,
+    offset: THREE.Vector3,
+    owner: THREE.Object3D,
+    scale = 1,
+    endOffset?: THREE.Vector3,
+    opts?: HangOptions,
+  ): void {
     this.ensure();
     const r = this.take(scale);
     r.target = target;
@@ -247,19 +296,129 @@ export class RopeField {
       r.endOffset.copy(endOffset);
       // A loop has slack to spare: it sags low and heavy between its two ends instead of hanging as two straight strands.
       r.segment *= RopeTuning.loopSlack;
+      r.targetSegment = r.segment;
+      r.startSegment = r.segment;
       r.thick *= 1.15;
     }
     target.updateWorldMatrix(true, false);
     _a.copy(offset).applyMatrix4(target.matrixWorld);
     const P = RopeTuning.points;
-    for (let i = 0; i < P; i++) {
-      // Out of the wound and down, the way it falls; a loop comes back up to where it went in.
-      const k = (r.looped ? Math.min(i, P - 1 - i) : i) * r.segment;
-      r.x[i * 3] = r.px[i * 3] = _a.x + Math.sin(i * 0.9) * 0.03;
-      r.x[i * 3 + 1] = r.px[i * 3 + 1] = _a.y - k * 0.8;
-      r.x[i * 3 + 2] = r.px[i * 3 + 2] = _a.z + k * 0.3;
+    const floorMin = RopeTuning.radius * r.thick * 1.25;
+    if (opts?.coiled) {
+      if (opts.inwardDir && opts.inwardDir.lengthSq() > 1e-6) _in.copy(opts.inwardDir).normalize();
+      else if (opts.spillDir && opts.spillDir.lengthSq() > 1e-6) _in.copy(opts.spillDir).negate().normalize();
+      else _in.set(0, 0, -1);
+      if (opts.spillDir && opts.spillDir.lengthSq() > 1e-6) _sd.copy(opts.spillDir).normalize();
+      else _sd.copy(_in).negate();
+      // Orthonormal tangent basis perpendicular to `_in` for the tight cavity coil.
+      if (Math.abs(_in.y) < 0.9) _t.set(0, 1, 0).cross(_in).normalize();
+      else _t.set(1, 0, 0).cross(_in).normalize();
+      _b.crossVectors(_in, _t);
+      if (r.looped) _p.copy(r.endOffset).applyMatrix4(target.matrixWorld);
+      const coilR = Math.min(0.022 * scale, r.targetSegment * 0.25);
+      const speed = opts.spillSpeed ?? 0.42;
+      const dt = 1 / 60;
+      for (let i = 0; i < P; i++) {
+        let px0: number, py0: number, pz0: number;
+        const frac = r.looped ? Math.sin((i / (P - 1)) * Math.PI) : i / (P - 1);
+        if (i === 0) {
+          px0 = _a.x; py0 = _a.y; pz0 = _a.z;
+        } else if (r.looped && i === P - 1) {
+          px0 = _p.x; py0 = _p.y; pz0 = _p.z;
+        } else {
+          const ang = i * 1.45 + r.serial * 0.7;
+          const rad = coilR * (0.35 + 0.65 * frac);
+          const recess = 0.012 * scale * frac;
+          const bx = r.looped ? _a.x + (_p.x - _a.x) * (i / (P - 1)) : _a.x;
+          const by = r.looped ? _a.y + (_p.y - _a.y) * (i / (P - 1)) : _a.y;
+          const bz = r.looped ? _a.z + (_p.z - _a.z) * (i / (P - 1)) : _a.z;
+          const c = Math.cos(ang), s = Math.sin(ang);
+          px0 = bx + _in.x * recess + (_t.x * c + _b.x * s) * rad;
+          py0 = Math.max(floorMin, by + _in.y * recess + (_t.y * c + _b.y * s) * rad);
+          pz0 = bz + _in.z * recess + (_t.z * c + _b.z * s) * rad;
+        }
+        const vx = _sd.x * speed * frac;
+        const vy = Math.min(0.05, _sd.y * speed * frac - 0.12 * frac);
+        const vz = _sd.z * speed * frac;
+        r.x[i * 3] = px0;
+        r.x[i * 3 + 1] = py0;
+        r.x[i * 3 + 2] = pz0;
+        r.px[i * 3] = px0 - vx * dt;
+        r.px[i * 3 + 1] = py0 - vy * dt;
+        r.px[i * 3 + 2] = pz0 - vz * dt;
+      }
+      r.startSegment = r.targetSegment * 0.16;
+      r.segment = r.startSegment;
+      r.payOutDuration = opts.payOut ?? 0.26;
+      r.payOutAge = 0;
+    } else {
+      for (let i = 0; i < P; i++) {
+        // Out of the wound and down, the way it falls; a loop comes back up to where it went in.
+        const k = (r.looped ? Math.min(i, P - 1 - i) : i) * r.segment;
+        const y = _a.y - k * 0.8;
+        const clampedY = y < floorMin ? floorMin : y;
+        const extraZ = y < floorMin ? (floorMin - y) * 0.85 : 0;
+        r.x[i * 3] = r.px[i * 3] = _a.x + Math.sin(i * 0.9) * 0.03;
+        r.x[i * 3 + 1] = r.px[i * 3 + 1] = clampedY;
+        r.x[i * 3 + 2] = r.px[i * 3 + 2] = _a.z + k * 0.3 + extraZ;
+      }
     }
     r.last.copy(_a);
+  }
+
+  /**
+   * Re-anchors every strand currently owned by `oldOwner` onto `newTarget` (owned by `newOwner`), preserving each
+   * strand's exact live world anchor position when `newOffset` is omitted. Used when a sliced half hands off to `Rag`.
+   */
+  reanchor(
+    oldOwner: THREE.Object3D,
+    newTarget: THREE.Object3D,
+    newOwner: THREE.Object3D,
+    newOffset?: THREE.Vector3,
+  ): number {
+    let n = 0;
+    newTarget.updateWorldMatrix(true, false);
+    _invMat.copy(newTarget.matrixWorld).invert();
+    const P = RopeTuning.points;
+    for (const r of this.ropes) {
+      if (!r.alive || r.owner !== oldOwner) continue;
+      if (newOffset) {
+        r.offset.copy(newOffset);
+      } else {
+        if (r.target) {
+          r.target.updateWorldMatrix(true, false);
+          _a.copy(r.offset).applyMatrix4(r.target.matrixWorld);
+        } else {
+          _a.set(r.x[0]!, r.x[1]!, r.x[2]!);
+        }
+        r.offset.copy(_a).applyMatrix4(_invMat);
+      }
+      if (r.looped) {
+        if (r.target) {
+          _b.copy(r.endOffset).applyMatrix4(r.target.matrixWorld);
+        } else {
+          const e = (P - 1) * 3;
+          _b.set(r.x[e]!, r.x[e + 1]!, r.x[e + 2]!);
+        }
+        r.endOffset.copy(_b).applyMatrix4(_invMat);
+      }
+      r.target = newTarget;
+      r.owner = newOwner;
+      r.anchorX = NaN;
+      r.anchorY = NaN;
+      r.anchorZ = NaN;
+      r.floorsSeeded = 0;
+      r.dirty = true;
+      this.dirty = true;
+      n++;
+    }
+    return n;
+  }
+
+  /** Current segment length of the first strand hanging from `owner`, or 0. For checks. */
+  segmentOf(owner: THREE.Object3D): number {
+    const r = this.ropes.find(o => o.alive && o.owner === owner);
+    return r ? r.segment : 0;
   }
 
   /** Strands hanging from this body. */
@@ -442,6 +601,12 @@ export class RopeField {
           px[o + 1] = x[o + 1]! + 0.6 * r.prevDt;
           if (age < t.trailFor) this.blood.bleedAt(_hit.point, _hit.normal, 0.35 * r.thick);
         }
+      }
+      if (r.payOutDuration > 0 && r.payOutAge < r.payOutDuration) {
+        r.payOutAge = Math.min(r.payOutDuration, r.payOutAge + h);
+        const u = r.payOutAge / r.payOutDuration;
+        const smooth = u * u * (3 - 2 * u);
+        r.segment = r.startSegment + (r.targetSegment - r.startSegment) * smooth;
       }
       const g = t.gravity * h * h;
       const velScale = (h / r.prevDt) * Math.pow(t.damping, h * 60);
@@ -652,7 +817,8 @@ export class RopeField {
           const a = Math.max(0, j - 1) * 3, b = Math.min(P - 1, j + 1) * 3;
           _t.set(x[b]! - x[a]!, x[b + 1]! - x[a + 1]!, x[b + 2]! - x[a + 2]!);
         }
-        _t.normalize();
+        if (_t.lengthSq() < 1e-8) _t.set(0, -1, 0);
+        else _t.normalize();
         if (_n.lengthSq() < 0.5) {
           _n.set(_t.y, -_t.x, 0);
           if (_n.lengthSq() < 1e-4) _n.set(1, 0, 0);

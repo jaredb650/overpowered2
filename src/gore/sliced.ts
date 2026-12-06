@@ -9,19 +9,88 @@ import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
-import { cutMesh, weldTable, type BoneCrossing, type CutResult, type CutSide } from './cut';
-import { RagTuning } from './rag';
+import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
+import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
 import { sear, type Sear } from './sear';
 import { TrailTuning, type GibTrail, type Ribbon } from './trail';
 import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
 import { ARCHETYPES } from '../characters/archetypes';
-import { HumanoidBone } from '../characters/rig';
+import { DevFlags } from '../core/devflags';
+import { HumanoidBone, type RigDef } from '../characters/rig';
+import { Organ } from '../characters/anatomy/build';
+import { BONE_TEXTURE_SIZE } from '../characters/anatomy/glsl';
+import type { OrganKind } from './organs';
 import { flareCut, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, type LimbRest, type PeelFrame } from './peelBuild';
 
+const HB = HumanoidBone;
+
 const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
+
+/** `?sliceinsides=0` disables open-cavity real internals and reverts to flat caps, for before/after diffs. */
+const SLICE_INSIDES_DEFAULT = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('sliceinsides') === '0');
+/** `?slicerag=0` disables multi-bone Rag handoff on sliced halves (reverts to rigid-block halves). */
+const SLICE_RAG_DEFAULT = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('slicerag') === '0');
+
+export type SliceRegion = 'waist' | 'chest' | 'diagonal' | 'head' | 'neck' | 'limb' | 'none';
+export type InteriorLod = 'full' | 'far' | 'flat';
+
+export interface SliceSpillPlan {
+  region: SliceRegion;
+  organs: OrganKind[];
+  /** Bitmask of `1 << Organ.*` to strip from `bakeInteriorPose` so spilled organs never duplicate inside. */
+  skipOrgans: number;
+  /** Strip brain from `bakeInteriorPose` when brain halves spill out. */
+  skipBrain: boolean;
+  /** Hanging gut ropes attached to the open cavity halves. */
+  hangRopes: number;
+  /** Loose gut strands spilled out of the gap. */
+  spillRopes: number;
+  /** `'brain'` chunks tumbling out of an open cranium. */
+  brains: number;
+  /** Small `'meat'` scraps tumbling out of an open cranium. */
+  meatScraps: number;
+}
+
+export interface SliceSpillEvent {
+  plan: SliceSpillPlan;
+  upper: Half;
+  lower: Half;
+  point: THREE.Vector3;
+  normal: THREE.Vector3;
+  slide: THREE.Vector3;
+  /** Character anatomical +X (left) and +Z (forward) axes in world space at cut time. */
+  charRight: THREE.Vector3;
+  charForward: THREE.Vector3;
+  scale: number;
+  headRadius: number;
+  burn: number;
+  seed: number;
+}
+
+interface PendingSpill {
+  fired: boolean;
+  event: SliceSpillEvent;
+}
+
+interface RagSlicePrep {
+  rig: RigDef;
+  chainRoot: number;
+  anchorBone: number;
+  mask: Uint8Array;
+  bodyCount: number;
+  localPos: THREE.Vector3[];
+  localQuat: THREE.Quaternion[];
+  parentRootWorld: THREE.Matrix4;
+  boneInverses: THREE.Matrix4[];
+  skin: THREE.Material;
+  buckleLegs: boolean;
+  isUpper: boolean;
+  scale: number;
+  seed: number;
+}
 
 export const SliceTuning = {
   /**
@@ -33,6 +102,8 @@ export const SliceTuning = {
   hardCap: 44,
   /** Seconds the two halves hang together before the upper one lets go. */
   holdSeconds: 0.14,
+  /** Seconds a multi-bone half glides cleanly along the cut plane before handing off to live `Rag` ragdoll physics. */
+  slideSeconds: 0.16,
   /** Speed along the cut once it lets go, m/s. */
   slideSpeed: 1.9,
   /** Speed apart across the cut, m/s. */
@@ -40,10 +111,36 @@ export const SliceTuning = {
   /** Share of gravity during the hold. */
   holdGravity: 0.12,
   calmSpeed: 0.3,
+  calmSpin: 0.65,
   settle: 0.5,
+  ragSettle: 0.85,
   maxSimTime: 7,
+  maxRagSimTime: 10,
   sinkSeconds: 2.2,
   density: 900,
+  /** Enable open-cavity real internals + delayed organ/gut/brain spill (`?sliceinsides=0` disables). */
+  insides: SLICE_INSIDES_DEFAULT,
+  /** Enable multi-bone `Rag` ragdoll handoff on sliced pieces (`?slicerag=0` disables). */
+  ragdoll: SLICE_RAG_DEFAULT,
+  /** Maximum simultaneous active ragdolled sliced halves; excess cuts fall back to rigid halves. */
+  maxRagHalves: 12,
+  /** Cavity open-loop thresholds and collar/bevel dimensions. */
+  cavity: {
+    trunkArea: 0.012,
+    headArea: 0.0065,
+    rimWidth: 0.012,
+    bevelInset: 0.008,
+    bevelDepth: 0.012,
+  },
+  /** LOD and per-frame / active-count budgets for real interior clipping. */
+  lod: {
+    nearDist: 14,
+    farDist: 26,
+    maxFullPerFrame: 2,
+    maxFarPerFrame: 4,
+    maxFullActive: 12,
+    maxFarActive: 16,
+  },
   /**
    * A vaporizing cut's halves (the energy blade, DamageInfo.vaporize): they fall apart as any halves do, then once `lift` of
    * their time has gone they float up as the Lance's vaporized bodies do (VaporTuning's lift and drag), and are ash at the end
@@ -147,6 +244,32 @@ const IDENTITY = new THREE.Matrix4();
 export class Half implements BurningPiece {
   body: RAPIER.RigidBody | null = null;
   emitter: EmitterHandle | null = null;
+  /** Real clipped internal anatomy child mesh (skeleton, organs, bowel, skull/jaw/teeth) when open-cavity slicing ran. */
+  interior: THREE.InstancedMesh | null = null;
+  /** Shared delayed spill trigger fired once when `releaseAt` elapses. */
+  spill: PendingSpill | null = null;
+  /** Precomputed cut-time bone pose/inverses awaiting Phase 3 `Rag` handoff after the crisp planar slide. */
+  ragPrep: RagSlicePrep | null = null;
+  /** World time at which this rigid half hands off to live multi-bone `Rag` physics (0 if not scheduled). */
+  ragAt = 0;
+  /** Live multi-bone ragdoll chain once Phase 3 handoff has occurred. */
+  rag: Rag | null = null;
+  /** Scene root group holding the ragdolled `SkinnedMesh`es and cloned bone hierarchy. */
+  ragRoot: THREE.Group | null = null;
+  /** Cloned skeleton shared by `skinMesh` and `interiorSkin`. */
+  skeleton: THREE.Skeleton | null = null;
+  /** Cloned rig bones driven by `rag`. */
+  ragBones: THREE.Bone[] | null = null;
+  /** Outer skinned mesh once handed off to `rag`. */
+  skinMesh: THREE.SkinnedMesh | null = null;
+  /** Interior anatomy skinned mesh sharing `skeleton` once handed off to `rag`. */
+  interiorSkin: THREE.SkinnedMesh | null = null;
+  /** Primary bone near the cut opening used to anchor hanging gut ropes and stump blood spray. */
+  anchorBone = 0;
+  /** Live world-space anchor & bounds for FireSystem once handed off to `rag`. */
+  fireProxy: THREE.Object3D | null = null;
+  readonly ragMin = new THREE.Vector3();
+  readonly ragMax = new THREE.Vector3();
   calm = 0;
   age = 0;
   releaseAt = 0;
@@ -170,6 +293,7 @@ export class Half implements BurningPiece {
   readonly p = new THREE.Vector3();
   readonly q = new THREE.Quaternion();
   readonly v = new THREE.Vector3();
+  readonly w = new THREE.Vector3();
   /** 0..1 char: the body's when it was cut, and on from there if it is burning. */
   burn = 0;
   /** A piece of a machine's hull: it sparks, and has no blood in it. */
@@ -186,30 +310,36 @@ export class Half implements BurningPiece {
   readonly pivot = new THREE.Vector3();
   limbs: Limb[] | null = null;
   /** Stake pins attached to this half so waking a frozen pinned half restores its joints. */
-  readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3 }[] = [];
+  readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3; bone?: number }[] = [];
   constructor(readonly mesh: THREE.Mesh, readonly side: CutSide) {}
 
   get root(): THREE.Object3D {
-    return this.mesh;
+    return this.fireProxy ?? this.ragRoot ?? this.mesh;
   }
   get min(): THREE.Vector3 {
-    return this.side.min;
+    return this.fireProxy ? this.ragMin : this.side.min;
   }
   get max(): THREE.Vector3 {
-    return this.side.max;
+    return this.fireProxy ? this.ragMax : this.side.max;
   }
   /** Burnt past the soot line: it has no blood left to spray, trail or pool. */
   get dry(): boolean {
     return this.burn >= FireTuning.sootFrom;
   }
 
-  /** Only a piece made to burn (`SliceField.meshFor`) has a colour to write it in. */
+  /** Only a piece made to burn (`SliceField.meshFor`) has a colour to write it in. Safe on ragdolled `SkinnedMesh`es. */
   setBurn(amount: number): void {
+    this.burn = amount;
+    if (this.ragRoot) return;
     const mesh = this.mesh as THREE.InstancedMesh;
     if (!mesh.isInstancedMesh) return;
-    this.burn = amount;
-    mesh.setColorAt(0, burnTint(_tint, amount, 0, this.born));
-    mesh.instanceColor!.needsUpdate = true;
+    burnTint(_tint, amount, 0, this.born);
+    mesh.setColorAt(0, _tint);
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    if (this.interior && this.interior.isInstancedMesh) {
+      this.interior.setColorAt(0, _tint);
+      if (this.interior.instanceColor) this.interior.instanceColor.needsUpdate = true;
+    }
   }
 }
 
@@ -257,6 +387,304 @@ const _lv = { x: 0, y: 0, z: 0 };
 const HALF_CCD_SPEED = 4.0;
 const HALF_CCD_SPEED_SQ = HALF_CCD_SPEED * HALF_CCD_SPEED;
 
+const _bHips = new THREE.Vector3();
+const _bSpine = new THREE.Vector3();
+const _bChest = new THREE.Vector3();
+const _bNeck = new THREE.Vector3();
+const _bHead = new THREE.Vector3();
+const _bHeadUp = new THREE.Vector3();
+const _bJaw = new THREE.Vector3();
+const _bCrown = new THREE.Vector3();
+const _bPelvisBot = new THREE.Vector3();
+const _bSpineMid = new THREE.Vector3();
+const _bChestBot = new THREE.Vector3();
+const _bChestTop = new THREE.Vector3();
+const _bHeadCenter = new THREE.Vector3();
+const _bTmp = new THREE.Vector3();
+const _bTmp2 = new THREE.Vector3();
+
+function distSqPointToSegment(
+  px: number, py: number, pz: number,
+  ax: number, ay: number, az: number,
+  bx: number, by: number, bz: number,
+): number {
+  const abx = bx - ax, aby = by - ay, abz = bz - az;
+  const apx = px - ax, apy = py - ay, apz = pz - az;
+  const abLenSq = abx * abx + aby * aby + abz * abz;
+  let t = abLenSq > 1e-8 ? (apx * abx + apy * aby + apz * abz) / abLenSq : 0;
+  if (t < 0) t = 0;
+  else if (t > 1) t = 1;
+  const dx = apx - abx * t;
+  const dy = apy - aby * t;
+  const dz = apz - abz * t;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+/** True if the plane `(point, normal)` crosses the cylinder of radius `r` around segment `[a, b]`. */
+function planeHitsCylinder(
+  point: THREE.Vector3, normal: THREE.Vector3,
+  a: THREE.Vector3, b: THREE.Vector3, radius: number,
+): boolean {
+  const da = (a.x - point.x) * normal.x + (a.y - point.y) * normal.y + (a.z - point.z) * normal.z;
+  const db = (b.x - point.x) * normal.x + (b.y - point.y) * normal.y + (b.z - point.z) * normal.z;
+  const ax = b.x - a.x, ay = b.y - a.y, az = b.z - a.z;
+  const len = Math.hypot(ax, ay, az);
+  let spread = 0;
+  if (radius > 0 && len > 1e-5) {
+    const dot = (ax * normal.x + ay * normal.y + az * normal.z) / len;
+    spread = radius * Math.sqrt(Math.max(0, 1 - dot * dot));
+  }
+  const lo = Math.min(da, db) - spread;
+  const hi = Math.max(da, db) + spread;
+  return lo <= 0 && hi >= 0;
+}
+
+/**
+ * Classifies which anatomical region of a humanoid character a slice plane crosses, using posed world bone positions.
+ * Returns `'none'` for non-humanoid rigs.
+ */
+export function classifySliceRegion(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3): SliceRegion {
+  if (char.rig.bones.length <= HB.handR || char.rig.bones[HB.head]?.name !== 'head') return 'none';
+  const scale = char.rig.height / 1.85;
+  const nLen = normal.length();
+  const n = nLen > 1e-6 ? _bTmp.copy(normal).divideScalar(nLen) : _bTmp.set(0, 1, 0);
+
+  _bHips.setFromMatrixPosition(char.bones[HB.hips]!.matrixWorld);
+  _bSpine.setFromMatrixPosition(char.bones[HB.spine]!.matrixWorld);
+  _bChest.setFromMatrixPosition(char.bones[HB.chest]!.matrixWorld);
+  _bNeck.setFromMatrixPosition(char.bones[HB.neck]!.matrixWorld);
+  _bHead.setFromMatrixPosition(char.bones[HB.head]!.matrixWorld);
+
+  // Head's local +Y axis in world space (falls back to neck -> head).
+  const hm = char.bones[HB.head]!.matrixWorld.elements;
+  _bHeadUp.set(hm[4]!, hm[5]!, hm[6]!);
+  if (_bHeadUp.lengthSq() < 1e-6) _bHeadUp.copy(_bHead).sub(_bNeck);
+  _bHeadUp.normalize();
+
+  const headRadius = char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale;
+  _bJaw.copy(_bHead).addScaledVector(_bHeadUp, 0.01 * scale);
+  _bCrown.copy(_bHead).addScaledVector(_bHeadUp, headRadius * 1.95);
+  _bHeadCenter.copy(_bHead).addScaledVector(_bHeadUp, headRadius * 0.9);
+
+  // Spine axis for pelvis bottom and torso band boundaries.
+  _bTmp2.copy(_bSpine).sub(_bHips);
+  if (_bTmp2.lengthSq() < 1e-6) _bTmp2.set(0, 1, 0);
+  else _bTmp2.normalize();
+  _bPelvisBot.copy(_bHips).addScaledVector(_bTmp2, -0.09 * scale);
+  _bSpineMid.copy(_bSpine).lerp(_bChest, 0.32);
+  _bChestBot.copy(_bSpine).lerp(_bChest, 0.48);
+  _bChestTop.copy(_bChest).lerp(_bNeck, 0.45);
+
+  const trunkR = 0.13 * scale;
+  const bellyHit = !char.severed.has('abdomen') && planeHitsCylinder(point, n, _bPelvisBot, _bSpineMid, trunkR);
+  const chestHit = !char.severed.has('chest') && planeHitsCylinder(point, n, _bChestBot, _bChestTop, trunkR);
+  const headHit = !char.severed.has('head') && planeHitsCylinder(point, n, _bJaw, _bCrown, headRadius * 0.65);
+  const neckHit = !char.severed.has('head') && planeHitsCylinder(point, n, _bChestTop, _bJaw, 0.05 * scale);
+
+  if (bellyHit && chestHit) return 'diagonal';
+  if (bellyHit) return 'waist';
+  if (chestHit) return 'chest';
+  if (headHit) return 'head';
+  if (neckHit) return 'neck';
+
+  // Check if any unsevered limb bone segment crosses the plane.
+  const info = rigInfo(char.rig);
+  for (let i = HB.upperArmL; i < info.count; i++) {
+    const def = char.rig.bones[i]!;
+    if (char.severed.has(def.region)) continue;
+    const p = def.parent;
+    if (p < 0) continue;
+    _bTmp2.setFromMatrixPosition(char.bones[p]!.matrixWorld);
+    _bHeadCenter.setFromMatrixPosition(char.bones[i]!.matrixWorld);
+    if (planeHitsCylinder(point, n, _bTmp2, _bHeadCenter, (def.hit?.radius ?? 0.05 * scale) * 0.8)) {
+      return 'limb';
+    }
+  }
+  return 'none';
+}
+
+/**
+ * Computes what organs, gut ropes, and brain halves spill for a slice in `region`, skipping already-taken organs
+ * (`organsGone` bitmask) and skipping all wet spill on machines, vaporized cuts, or charred bodies.
+ */
+export function planSliceSpill(
+  region: SliceRegion,
+  organsGone: number,
+  opts?: { machine?: boolean; vaporize?: boolean; burn?: number },
+): SliceSpillPlan {
+  const plan: SliceSpillPlan = {
+    region,
+    organs: [],
+    skipOrgans: 0,
+    skipBrain: false,
+    hangRopes: 0,
+    spillRopes: 0,
+    brains: 0,
+    meatScraps: 0,
+  };
+  if (opts?.machine || opts?.vaporize || (opts?.burn ?? 0) >= FireTuning.sootFrom) return plan;
+
+  const take = (id: number, kind: OrganKind): void => {
+    const bit = 1 << id;
+    if ((organsGone & bit) !== 0 || (plan.skipOrgans & bit) !== 0) return;
+    plan.skipOrgans |= bit;
+    plan.organs.push(kind);
+  };
+
+  switch (region) {
+    case 'waist':
+      plan.hangRopes = 3;
+      plan.spillRopes = 2;
+      take(Organ.stomach, 'stomach');
+      take(Organ.liver, 'liver');
+      break;
+    case 'chest':
+      take(Organ.heart, 'heart');
+      if ((organsGone & (1 << Organ.lungL)) === 0) take(Organ.lungL, 'lung');
+      else take(Organ.lungR, 'lung');
+      break;
+    case 'diagonal': {
+      plan.hangRopes = 2;
+      plan.spillRopes = 1;
+      const order: readonly [number, OrganKind][] = [
+        [Organ.lungL, 'lung'],
+        [Organ.liver, 'liver'],
+        [Organ.stomach, 'stomach'],
+        [Organ.heart, 'heart'],
+        [Organ.lungR, 'lung'],
+      ];
+      for (const [id, kind] of order) {
+        if (plan.organs.length >= 3) break;
+        take(id, kind);
+      }
+      break;
+    }
+    case 'head':
+      if ((organsGone & (1 << Organ.brain)) === 0) {
+        plan.brains = 2;
+        plan.skipBrain = true;
+        plan.meatScraps = 2;
+      }
+      break;
+    default:
+      break;
+  }
+  return plan;
+}
+
+/** Builds cavity options with a bone-proximity `shouldOpen` predicate so trunk/cranium open while limbs/neck stay solid. */
+function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; headCenter?: THREE.Vector3; headRadius?: number } {
+  const cfg = SliceTuning.cavity;
+  if (char.rig.bones.length <= HB.handR || char.rig.bones[HB.head]?.name !== 'head') {
+    return {
+      cavity: {
+        trunkArea: cfg.trunkArea,
+        headArea: cfg.headArea,
+        rimWidth: cfg.rimWidth,
+        bevelInset: cfg.bevelInset,
+        bevelDepth: cfg.bevelDepth,
+        buildLining: true,
+      },
+    };
+  }
+  const scale = char.rig.height / 1.85;
+  const hips = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.hips]!.matrixWorld);
+  const spine = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.spine]!.matrixWorld);
+  const chest = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.chest]!.matrixWorld);
+  const neck = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.neck]!.matrixWorld);
+  const head = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.head]!.matrixWorld);
+
+  const hm = char.bones[HB.head]!.matrixWorld.elements;
+  const headUp = new THREE.Vector3(hm[4]!, hm[5]!, hm[6]!);
+  if (headUp.lengthSq() < 1e-6) headUp.copy(head).sub(neck);
+  headUp.normalize();
+  const headRadius = char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale;
+  const jawPos = head.clone().addScaledVector(headUp, 0.01 * scale);
+  const headCenter = head.clone().addScaledVector(headUp, headRadius * 0.85);
+  const craniumRadius = headRadius * 1.65;
+  const craniumDistSq = craniumRadius * craniumRadius;
+
+  const spineDir = spine.clone().sub(hips);
+  if (spineDir.lengthSq() < 1e-6) spineDir.set(0, 1, 0);
+  else spineDir.normalize();
+  const pelvisBot = hips.clone().addScaledVector(spineDir, -0.09 * scale);
+  const neckLower = chest.clone().lerp(neck, 0.52);
+
+  // Trunk segments (hips/pelvis -> spine -> chest -> upper ribcage).
+  const trunkSegs: [number, number, number, number, number, number][] = [
+    [pelvisBot.x, pelvisBot.y, pelvisBot.z, hips.x, hips.y, hips.z],
+    [hips.x, hips.y, hips.z, spine.x, spine.y, spine.z],
+    [spine.x, spine.y, spine.z, chest.x, chest.y, chest.z],
+    [chest.x, chest.y, chest.z, neckLower.x, neckLower.y, neckLower.z],
+  ];
+
+  // Limb + neck segments so thick thighs/arms/neck stay solidly capped.
+  const limbSegs: [number, number, number, number, number, number][] = [
+    [neckLower.x, neckLower.y, neckLower.z, jawPos.x, jawPos.y, jawPos.z],
+  ];
+  const limbBones: readonly [number, number][] = [
+    [HB.upperArmL, HB.foreArmL], [HB.foreArmL, HB.handL],
+    [HB.upperArmR, HB.foreArmR], [HB.foreArmR, HB.handR],
+    [HB.thighL, HB.shinL], [HB.shinL, HB.footL],
+    [HB.thighR, HB.shinR], [HB.shinR, HB.footR],
+  ];
+  const pa = new THREE.Vector3();
+  const pb = new THREE.Vector3();
+  for (const [aIdx, bIdx] of limbBones) {
+    const ba = char.bones[aIdx];
+    const bb = char.bones[bIdx];
+    if (!ba || !bb) continue;
+    pa.setFromMatrixPosition(ba.matrixWorld);
+    pb.setFromMatrixPosition(bb.matrixWorld);
+    limbSegs.push([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z]);
+  }
+  const maxTrunkDistSq = (0.26 * scale) ** 2;
+  const headAlive = !char.severed.has('head');
+
+  const shouldOpen = (area: number, center: THREE.Vector3): boolean => {
+    if (headAlive) {
+      const hdx = center.x - headCenter.x;
+      const hdy = center.y - headCenter.y;
+      const hdz = center.z - headCenter.z;
+      const aboveJaw = (center.x - jawPos.x) * headUp.x + (center.y - jawPos.y) * headUp.y + (center.z - jawPos.z) * headUp.z;
+      if (hdx * hdx + hdy * hdy + hdz * hdz <= craniumDistSq && aboveJaw >= -0.02 * scale) {
+        return area >= cfg.headArea;
+      }
+    }
+    if (area < cfg.trunkArea) return false;
+    let bestTrunk = Infinity;
+    for (let i = 0; i < trunkSegs.length; i++) {
+      const s = trunkSegs[i]!;
+      const d2 = distSqPointToSegment(center.x, center.y, center.z, s[0], s[1], s[2], s[3], s[4], s[5]);
+      if (d2 < bestTrunk) bestTrunk = d2;
+    }
+    if (bestTrunk > maxTrunkDistSq) return false;
+    let bestLimb = Infinity;
+    for (let i = 0; i < limbSegs.length; i++) {
+      const s = limbSegs[i]!;
+      const d2 = distSqPointToSegment(center.x, center.y, center.z, s[0], s[1], s[2], s[3], s[4], s[5]);
+      if (d2 < bestLimb) bestLimb = d2;
+    }
+    return bestTrunk <= bestLimb * 1.2;
+  };
+
+  return {
+    headCenter,
+    headRadius: craniumRadius,
+    cavity: {
+      trunkArea: cfg.trunkArea,
+      headArea: cfg.headArea,
+      headCenter,
+      headRadius: craniumRadius,
+      shouldOpen,
+      rimWidth: cfg.rimWidth,
+      bevelInset: cfg.bevelInset,
+      bevelDepth: cfg.bevelDepth,
+      buildLining: true,
+    },
+  };
+}
+
 /** Pale fibres on grey. Vertex colour supplies the hue, so one texture serves muscle, fat and bone. */
 function fleshTexture(): THREE.CanvasTexture {
   const n = 256;
@@ -284,18 +712,560 @@ function fleshTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Bright subtle wet-tissue fibre map for internal anatomy so bone ivory, teeth, organs, and brain keep full contrast. */
+function interiorTexture(): THREE.CanvasTexture {
+  const n = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#e8e8e8';
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 650; i++) {
+    const x = Math.random() * n;
+    const y = Math.random() * n;
+    const a = 0.4 + (Math.random() - 0.5) * 0.9;
+    const l = 8 + Math.random() * 28;
+    const b = Math.random() < 0.55 ? 188 + Math.random() * 36 : 235 + Math.random() * 20;
+    c.strokeStyle = `rgba(${b},${b},${b},0.38)`;
+    c.lineWidth = 0.5 + Math.random() * 1.6;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Dark mottled wet meningeal tissue map for the inside of sliced craniums (deep bloody red clots + fine vessels). */
+function skullLiningTexture(): THREE.CanvasTexture {
+  const n = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#c4a8a8';
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 110; i++) {
+    const x = Math.random() * n;
+    const y = Math.random() * n;
+    const r = 6 + Math.random() * 24;
+    const g = c.createRadialGradient(x, y, 0, x, y, r);
+    const dark = Math.random() < 0.65;
+    g.addColorStop(0, dark ? 'rgba(55, 10, 12, 0.55)' : 'rgba(180, 75, 78, 0.28)');
+    g.addColorStop(1, 'rgba(90, 20, 22, 0)');
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  }
+  for (let i = 0; i < 240; i++) {
+    let x = Math.random() * n;
+    let y = Math.random() * n;
+    let a = Math.random() * Math.PI * 2;
+    c.strokeStyle = Math.random() < 0.7 ? 'rgba(35, 4, 6, 0.55)' : 'rgba(155, 35, 38, 0.35)';
+    c.lineWidth = 0.6 + Math.random() * 1.4;
+    c.beginPath();
+    c.moveTo(x, y);
+    for (let s = 0; s < 4; s++) {
+      a += (Math.random() - 0.5) * 0.9;
+      x += Math.cos(a) * (4 + Math.random() * 8);
+      y += Math.sin(a) * (4 + Math.random() * 8);
+      c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Builds a `THREE.Skeleton` backed by a `BONE_TEXTURE_SIZE` zero-padded DataTexture matching `Character.ts`. */
+function makeSliceSkeleton(bones: THREE.Bone[], inverses: THREE.Matrix4[]): THREE.Skeleton {
+  const skeleton = new THREE.Skeleton(bones, inverses);
+  const size = BONE_TEXTURE_SIZE;
+  const data = new Float32Array(size * size * 4);
+  if (skeleton.boneMatrices) data.set(skeleton.boneMatrices);
+  const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.FloatType);
+  tex.needsUpdate = true;
+  skeleton.boneMatrices = data;
+  skeleton.boneTexture = tex;
+  return skeleton;
+}
+
+const _rmBones = new Int32Array(4);
+const _rmWeights = new Float32Array(4);
+
+/** Remaps every vertex's `skinIndex` through `boneRemap`, merging duplicate bones and renormalizing weights to sum 255. */
+function remapSkinAttributes(geo: THREE.BufferGeometry, boneRemap: Uint8Array): void {
+  const siAttr = geo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+  const swAttr = geo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+  if (!siAttr || !swAttr) return;
+  const si = siAttr.array as Uint8Array;
+  const sw = swAttr.array as Uint8Array;
+  const count = siAttr.count;
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    let m = 0;
+    for (let k = 0; k < 4; k++) {
+      const w = sw[o + k]!;
+      if (w === 0) continue;
+      const b = boneRemap[si[o + k]!] ?? boneRemap[0]!;
+      let found = -1;
+      for (let j = 0; j < m; j++) {
+        if (_rmBones[j] === b) { found = j; break; }
+      }
+      if (found >= 0) _rmWeights[found]! += w;
+      else { _rmBones[m] = b; _rmWeights[m] = w; m++; }
+    }
+    if (m === 0) {
+      si[o] = boneRemap[0]!; si[o + 1] = 0; si[o + 2] = 0; si[o + 3] = 0;
+      sw[o] = 255; sw[o + 1] = 0; sw[o + 2] = 0; sw[o + 3] = 0;
+      continue;
+    }
+    // Sort descending by weight so slot 0 is always the dominant bone.
+    for (let a = 1; a < m; a++) {
+      const kb = _rmBones[a]!, kw = _rmWeights[a]!;
+      let j = a - 1;
+      while (j >= 0 && _rmWeights[j]! < kw) {
+        _rmBones[j + 1] = _rmBones[j]!;
+        _rmWeights[j + 1] = _rmWeights[j]!;
+        j--;
+      }
+      _rmBones[j + 1] = kb;
+      _rmWeights[j + 1] = kw;
+    }
+    let sum = 0;
+    for (let k = 0; k < m; k++) sum += _rmWeights[k]!;
+    const inv = sum > 0 ? 255 / sum : 0;
+    let assigned = 0;
+    for (let k = 0; k < 4; k++) {
+      if (k < m) {
+        si[o + k] = _rmBones[k]!;
+        const q = Math.round(_rmWeights[k]! * inv);
+        sw[o + k] = q;
+        assigned += q;
+      } else {
+        si[o + k] = 0;
+        sw[o + k] = 0;
+      }
+    }
+    if (assigned !== 255) {
+      const fix = sw[o]! + (255 - assigned);
+      sw[o] = fix < 0 ? 0 : fix > 255 ? 255 : fix;
+    }
+  }
+  siAttr.needsUpdate = true;
+  swAttr.needsUpdate = true;
+}
+
+function ufFind(parent: Int32Array, x: number): number {
+  let r = x;
+  while (parent[r] !== r) r = parent[r]!;
+  while (parent[x] !== r) {
+    const n = parent[x]!;
+    parent[x] = r;
+    x = n;
+  }
+  return r;
+}
+
+/**
+ * Locks every connected cut-opening loop cluster (cut-edge, rim, bevel, cap, and bone-disc vertices) to a single
+ * dominant bone in `mask` so ragdoll joint flexing never tears, stretches, or spikes around the cut face. Also locks
+ * near-plane interior anatomy caps and hollow cranium bowls to match. Returns the dominant bone of the largest loop.
+ */
+function lockCutLoops(
+  side: CutSide,
+  interiorGeo: THREE.BufferGeometry | null,
+  cutPoint: THREE.Vector3,
+  normal: THREE.Vector3,
+  rigLen: number,
+  fallbackBone: number,
+  scale: number,
+  headCenter?: THREE.Vector3,
+  headRadius?: number,
+  mask?: Uint8Array,
+): number {
+  const geo = side.geometry;
+  const cutMask = side.cutLoopVertices;
+  const siAttr = geo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+  const swAttr = geo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+  const posAttr = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
+  if (!cutMask || !siAttr || !swAttr || !posAttr) return fallbackBone;
+
+  const n = posAttr.count;
+  const pos = posAttr.array as Float32Array;
+  const si = siAttr.array as Uint8Array;
+  const sw = swAttr.array as Uint8Array;
+  const parent = new Int32Array(n);
+  for (let i = 0; i < n; i++) parent[i] = i;
+
+  // Union cut-loop vertices connected by triangles.
+  const idx = geo.getIndex();
+  if (idx) {
+    const arr = idx.array as ArrayLike<number>;
+    for (let t = 0; t < idx.count; t += 3) {
+      const a = arr[t]!, b = arr[t + 1]!, c = arr[t + 2]!;
+      const ca = cutMask[a] === 1, cb = cutMask[b] === 1, cc = cutMask[c] === 1;
+      if (ca && cb) {
+        const ra = ufFind(parent, a), rb = ufFind(parent, b);
+        if (ra !== rb) parent[rb] = ra;
+      }
+      if (cb && cc) {
+        const rb = ufFind(parent, b), rc = ufFind(parent, c);
+        if (rb !== rc) parent[rc] = rb;
+      }
+      if (ca && cc) {
+        const ra = ufFind(parent, a), rc = ufFind(parent, c);
+        if (ra !== rc) parent[rc] = ra;
+      }
+    }
+  }
+  // Also weld cut-loop vertices within 3 mm so UV seams across the cut rim join one cluster.
+  const spatial = new Map<string, number>();
+  for (let i = 0; i < n; i++) {
+    if (cutMask[i] !== 1) continue;
+    const o3 = i * 3;
+    const key = `${Math.round(pos[o3]! * 320)},${Math.round(pos[o3 + 1]! * 320)},${Math.round(pos[o3 + 2]! * 320)}`;
+    const prev = spatial.get(key);
+    if (prev === undefined) {
+      spatial.set(key, i);
+    } else {
+      const ra = ufFind(parent, prev), rb = ufFind(parent, i);
+      if (ra !== rb) parent[rb] = ra;
+    }
+  }
+
+  // Accumulate per-cluster bone weights and centroids.
+  interface LoopCluster { weights: Float32Array; count: number; cx: number; cy: number; cz: number; winBone: number; }
+  const clusters = new Map<number, LoopCluster>();
+  for (let i = 0; i < n; i++) {
+    if (cutMask[i] !== 1) continue;
+    const r = ufFind(parent, i);
+    let cl = clusters.get(r);
+    if (!cl) {
+      cl = { weights: new Float32Array(rigLen), count: 0, cx: 0, cy: 0, cz: 0, winBone: fallbackBone };
+      clusters.set(r, cl);
+    }
+    cl.count++;
+    cl.cx += pos[i * 3]!;
+    cl.cy += pos[i * 3 + 1]!;
+    cl.cz += pos[i * 3 + 2]!;
+    const o4 = i * 4;
+    for (let k = 0; k < 4; k++) {
+      const w = sw[o4 + k]!;
+      if (w > 0) cl.weights[si[o4 + k]!]! += w;
+    }
+  }
+
+  let bestAnchor = fallbackBone;
+  let bestCount = -1;
+  const loopLocks: { cx: number; cy: number; cz: number; bone: number }[] = [];
+  for (const cl of clusters.values()) {
+    let win = fallbackBone;
+    let winW = -1;
+    for (let b = 0; b < rigLen; b++) {
+      if (cl.weights[b]! > winW) {
+        winW = cl.weights[b]!;
+        win = b;
+      }
+    }
+    cl.winBone = win;
+    const invC = 1 / Math.max(1, cl.count);
+    loopLocks.push({ cx: cl.cx * invC, cy: cl.cy * invC, cz: cl.cz * invC, bone: win });
+    if (cl.count > bestCount) {
+      bestCount = cl.count;
+      bestAnchor = win;
+    }
+  }
+
+  // Lock every cut-loop vertex 100% onto its cluster's single winning bone.
+  for (let i = 0; i < n; i++) {
+    if (cutMask[i] !== 1) continue;
+    const cl = clusters.get(ufFind(parent, i));
+    if (!cl) continue;
+    const o4 = i * 4;
+    si[o4] = cl.winBone; si[o4 + 1] = 0; si[o4 + 2] = 0; si[o4 + 3] = 0;
+    sw[o4] = 255; sw[o4 + 1] = 0; sw[o4 + 2] = 0; sw[o4 + 3] = 0;
+  }
+  siAttr.needsUpdate = true;
+  swAttr.needsUpdate = true;
+
+  // Lock near-plane interior anatomy caps and open cranium skull shells so interior anatomy never separates from the rim.
+  if (interiorGeo) {
+    const iPos = interiorGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const iSiAttr = interiorGeo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+    const iSwAttr = interiorGeo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+    if (iPos && iSiAttr && iSwAttr) {
+      const ip = iPos.array as Float32Array;
+      const isi = iSiAttr.array as Uint8Array;
+      const isw = iSwAttr.array as Uint8Array;
+      const ox = side.origin.x, oy = side.origin.y, oz = side.origin.z;
+      const nx = normal.x, ny = normal.y, nz = normal.z;
+      const planeOff = nx * cutPoint.x + ny * cutPoint.y + nz * cutPoint.z;
+      const nearBand = 0.025 * scale;
+      const maxLockDistSq = (0.18 * scale) ** 2;
+      const lockHead = Boolean(interiorGeo.userData.hasSkullLining && headCenter && mask && mask[HB.head] === 1);
+      const headR2 = ((headRadius ?? 0.22 * scale) * 1.15) ** 2;
+      for (let i = 0; i < iPos.count; i++) {
+        const o3 = i * 3;
+        const lx = ip[o3]!, ly = ip[o3 + 1]!, lz = ip[o3 + 2]!;
+        const wx = lx + ox, wy = ly + oy, wz = lz + oz;
+        const o4 = i * 4;
+        if (lockHead && headCenter) {
+          const dx = wx - headCenter.x, dy = wy - headCenter.y, dz = wz - headCenter.z;
+          if (dx * dx + dy * dy + dz * dz <= headR2) {
+            isi[o4] = HB.head; isi[o4 + 1] = 0; isi[o4 + 2] = 0; isi[o4 + 3] = 0;
+            isw[o4] = 255; isw[o4 + 1] = 0; isw[o4 + 2] = 0; isw[o4 + 3] = 0;
+            continue;
+          }
+        }
+        const d = Math.abs(wx * nx + wy * ny + wz * nz - planeOff);
+        if (d <= nearBand) {
+          let lockBone = isi[o4]!;
+          let bestD2 = maxLockDistSq;
+          for (let k = 0; k < loopLocks.length; k++) {
+            const lk = loopLocks[k]!;
+            const dx = lx - lk.cx, dy = ly - lk.cy, dz = lz - lk.cz;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              lockBone = lk.bone;
+            }
+          }
+          isi[o4] = lockBone; isi[o4 + 1] = 0; isi[o4 + 2] = 0; isi[o4 + 3] = 0;
+          isw[o4] = 255; isw[o4 + 1] = 0; isw[o4 + 2] = 0; isw[o4 + 3] = 0;
+        }
+      }
+      iSiAttr.needsUpdate = true;
+      iSwAttr.needsUpdate = true;
+    }
+  }
+
+  return bestAnchor;
+}
+
+/** Computes total vertex weight per bone on a baked geometry before cutting. */
+function computeBoneWeights(geo: THREE.BufferGeometry, rigLen: number): Float32Array {
+  const out = new Float32Array(rigLen);
+  const siAttr = geo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+  const swAttr = geo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+  if (!siAttr || !swAttr) return out;
+  const si = siAttr.array as Uint8Array;
+  const sw = swAttr.array as Uint8Array;
+  const count = siAttr.count;
+  for (let i = 0; i < count; i++) {
+    const o = i * 4;
+    for (let k = 0; k < 4; k++) {
+      const w = sw[o + k]!;
+      if (w > 0) {
+        const b = si[o + k]!;
+        if (b < rigLen) out[b]! += w / 255;
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Classifies which rig bones belong to a cut piece, verifies it carries `>= 2` ragdoll rigid bodies, remaps
+ * out-of-mask vertex weights, locks cut-opening loops to prevent tearing, and snapshots cut-time bone inverses for
+ * an exact zero-pop Phase 3 `Rag` handoff. Returns null for single-bone pieces (e.g. skullcaps, severed hands/heads).
+ */
+function prepareRagSlice(
+  char: CharacterInstance,
+  side: CutSide,
+  interiorGeo: THREE.BufferGeometry | null,
+  totalBoneWeight: Float32Array,
+  cutPoint: THREE.Vector3,
+  normal: THREE.Vector3,
+  isUpper: boolean,
+  skin: THREE.Material,
+  seed: number,
+  headCenter?: THREE.Vector3,
+  headRadius?: number,
+): RagSlicePrep | null {
+  const defs = char.rig.bones;
+  const rigLen = defs.length;
+  if (rigLen < 2 || !side.geometry.getAttribute('skinIndex')) return null;
+
+  const pieceWeight = computeBoneWeights(side.geometry, rigLen);
+  const owned = new Uint8Array(rigLen);
+  for (let b = 0; b < rigLen; b++) {
+    if (char.severed.has(defs[b]!.region)) continue;
+    const tot = totalBoneWeight[b]!;
+    if (tot <= 0) continue;
+    if (pieceWeight[b]! >= Math.max(1.5, tot * 0.30)) owned[b] = 1;
+  }
+
+  // Bridge any parent bone that connects >= 2 owned child subtrees inside this piece (e.g. `chest` connecting
+  // `head` + `upperArmL` + `upperArmR` on a chest slice).
+  const ownedKids = new Uint8Array(rigLen);
+  for (let b = rigLen - 1; b >= 1; b--) {
+    if (owned[b] || ownedKids[b]! > 0) {
+      const p = defs[b]!.parent;
+      if (p >= 0 && !char.severed.has(defs[p]!.region)) ownedKids[p]!++;
+    }
+  }
+  for (let b = 0; b < rigLen; b++) {
+    if (!owned[b] && ownedKids[b]! >= 2 && pieceWeight[b]! > 0.1) owned[b] = 1;
+  }
+
+  // Find connected tree components among `owned` bones; keep the one with the most `ragdoll === 'body'` bones.
+  let bestRoot = -1;
+  let bestBodies = 0;
+  let bestWeight = 0;
+  let bestMask: Uint8Array | null = null;
+  for (let r = 0; r < rigLen; r++) {
+    if (!owned[r]) continue;
+    const p = defs[r]!.parent;
+    if (p >= 0 && owned[p]) continue; // Not a component root.
+    const comp = new Uint8Array(rigLen);
+    comp[r] = 1;
+    let bodies = defs[r]!.ragdoll === 'body' ? 1 : 0;
+    let wt = pieceWeight[r]!;
+    for (let b = r + 1; b < rigLen; b++) {
+      if (!owned[b]) continue;
+      const bp = defs[b]!.parent;
+      if (bp >= 0 && comp[bp]) {
+        comp[b] = 1;
+        if (defs[b]!.ragdoll === 'body') bodies++;
+        wt += pieceWeight[b]!;
+      }
+    }
+    if (bodies > bestBodies || (bodies === bestBodies && wt > bestWeight)) {
+      bestRoot = r;
+      bestBodies = bodies;
+      bestWeight = wt;
+      bestMask = comp;
+    }
+  }
+
+  if (bestRoot < 0 || !bestMask || bestBodies < 2) return null;
+
+  // Build out-of-mask bone remap table: walk up ancestors to first bone in `mask`, fallback to `chainRoot`.
+  const boneRemap = new Uint8Array(rigLen);
+  for (let b = 0; b < rigLen; b++) {
+    let cur = b;
+    while (cur >= 0 && !bestMask[cur]) cur = defs[cur]!.parent;
+    boneRemap[b] = cur >= 0 ? cur : bestRoot;
+  }
+  remapSkinAttributes(side.geometry, boneRemap);
+  if (interiorGeo) remapSkinAttributes(interiorGeo, boneRemap);
+
+  const scale = char.rig.height / 1.85;
+  const anchorBone = lockCutLoops(side, interiorGeo, cutPoint, normal, rigLen, bestRoot, scale, headCenter, headRadius, bestMask);
+
+  // Snapshot exact cut-time local transforms and world inverses: `B_cut[b]^{-1} * Translate(side.origin)`.
+  const translateOrigin = new THREE.Matrix4().makeTranslation(side.origin.x, side.origin.y, side.origin.z);
+  const localPos: THREE.Vector3[] = new Array(rigLen);
+  const localQuat: THREE.Quaternion[] = new Array(rigLen);
+  const boneInverses: THREE.Matrix4[] = new Array(rigLen);
+  for (let b = 0; b < rigLen; b++) {
+    const bone = char.bones[b]!;
+    localPos[b] = bone.position.clone();
+    localQuat[b] = bone.quaternion.clone();
+    boneInverses[b] = bone.matrixWorld.clone().invert().multiply(translateOrigin);
+  }
+  const parentRootWorld = (char.bones[0]!.parent?.matrixWorld ?? char.root.matrixWorld).clone();
+
+  // Detect upright standing legs so we give them a tiny asymmetric knee-buckle nudge on handoff.
+  const hipsY = char.bones[HB.hips] ? char.bones[HB.hips]!.matrixWorld.elements[13]! : 0;
+  const hasLegs = rigLen > HB.shinR
+    && bestMask[HB.hips] === 1
+    && bestMask[HB.thighL] === 1 && bestMask[HB.shinL] === 1
+    && bestMask[HB.thighR] === 1 && bestMask[HB.shinR] === 1;
+  const buckleLegs = hasLegs && hipsY > 0.68 * scale;
+
+  return {
+    rig: char.rig,
+    chainRoot: bestRoot,
+    anchorBone,
+    mask: bestMask,
+    bodyCount: bestBodies,
+    localPos,
+    localQuat,
+    parentRootWorld,
+    boneInverses,
+    skin,
+    buckleLegs,
+    isUpper,
+    scale,
+    seed,
+  };
+}
+
+function raySphere(o: THREE.Vector3, d: THREE.Vector3, cx: number, cy: number, cz: number, r: number): number {
+  const ox = o.x - cx, oy = o.y - cy, oz = o.z - cz;
+  const b = ox * d.x + oy * d.y + oz * d.z;
+  const c = ox * ox + oy * oy + oz * oz - r * r;
+  if (c <= 0) return 0;
+  if (b > 0) return -1;
+  const disc = b * b - c;
+  if (disc < 0) return -1;
+  return -b - Math.sqrt(disc);
+}
+
+const _mHalf = new THREE.Matrix4();
+const _mDelta = new THREE.Matrix4();
+const _mTransNegOrigin = new THREE.Matrix4();
+const _mRootWorld = new THREE.Matrix4();
+const _mBoneInv = new THREE.Matrix4();
+const _sScale = new THREE.Vector3();
+const _bPos = new THREE.Vector3();
+const _bRight = new THREE.Vector3();
+
 export class SliceField {
   private halves: Half[] = [];
   private capMaterial: THREE.Material | null = null;
+  private cavityWallMaterial: THREE.Material | null = null;
+  private interiorMaterial: THREE.Material | null = null;
+  private interiorFrontMaterial: THREE.Material | null = null;
+  private skullInnerMaterial: THREE.Material | null = null;
   private readonly welds = new WeakMap<object, Int32Array>();
+  private sliceFrame = -1;
+  private slicesThisFrame = 0;
+  private spillSerial = 1;
   lastDistance = 0;
-  /** Cost of the last cut in milliseconds, excluding the character's own bakePose. */
+  /** Cost of the last cut in milliseconds (outer skin cut + interior bake/cut when active). */
   lastCutMs = 0;
+  /** Cost of the interior bake + clip portion of the last cut in milliseconds (0 on flat fallback). */
+  lastInteriorCutMs = 0;
+  /** Interior LOD tier chosen on the last cut. */
+  lastInteriorLod: InteriorLod = 'flat';
+  /** Total clipped interior triangles produced on the last cut. */
+  lastInteriorTriangles = 0;
+  /** Fired once per cut when `releaseAt` elapses (after the 0.14 s pause) so gore spills guts, organs, and brain halves. */
+  onSpill: ((event: SliceSpillEvent) => void) | null = null;
+  /** Fired when a half starts sinking or is removed so hanging gut ropes drop cleanly instead of floating. */
+  onDrop: ((owner: THREE.Object3D) => void) | null = null;
+  /** Fired when a half hands off from rigid `InstancedMesh` to live `Rag` so hanging ropes re-anchor onto its bone. */
+  onReanchor: ((oldOwner: THREE.Object3D, newTarget: THREE.Object3D, newOwner: THREE.Object3D) => void) | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {}
 
   get count(): number {
     return this.halves.length;
+  }
+
+  /** Number of live (not sinking, not vaporizing) halves that carry real interior anatomy. */
+  get interiorCount(): number {
+    let n = 0;
+    for (const h of this.halves) if ((h.interior || h.interiorSkin) && h.sinking < 0 && h.vapor < 0) n++;
+    return n;
+  }
+
+  /** Number of active or scheduled multi-bone ragdolled sliced halves. */
+  get ragCount(): number {
+    let n = 0;
+    for (const h of this.halves) {
+      if (h.sinking >= 0 || h.vapor >= 0) continue;
+      if (h.rag?.active || h.ragAt > 0) n++;
+    }
+    return n;
   }
 
   private cap(): THREE.Material {
@@ -311,6 +1281,87 @@ export class SliceField {
     cookable(m);
     this.capMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
     return this.capMaterial;
+  }
+
+  /** BackSide glistening dark crimson lining for open body/head cavities so zero sky/background leaks through at any angle. */
+  private cavityWall(): THREE.Material {
+    if (this.cavityWallMaterial) return this.cavityWallMaterial;
+    const m = new THREE.MeshPhysicalMaterial({
+      color: 0x240405,
+      roughness: 0.26,
+      metalness: 0,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.22,
+      emissive: new THREE.Color(0x120203),
+      side: THREE.BackSide,
+      polygonOffset: true,
+      polygonOffsetFactor: 1.5,
+      polygonOffsetUnits: 2,
+    });
+    cookable(m);
+    this.cavityWallMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
+    return this.cavityWallMaterial;
+  }
+
+  /** Wet glistening vertex-coloured material for clipped internal skeleton, organs, bowel, skull, jaw, teeth and brain. */
+  private interiorMat(): THREE.Material {
+    if (this.interiorMaterial) return this.interiorMaterial;
+    const m = new THREE.MeshPhysicalMaterial({
+      map: typeof document === 'undefined' ? null : interiorTexture(),
+      vertexColors: true,
+      roughness: 0.24,
+      metalness: 0,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.16,
+      emissive: new THREE.Color(0x180304),
+      side: THREE.DoubleSide,
+    });
+    cookable(m);
+    this.interiorMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
+    return this.interiorMaterial;
+  }
+
+  /** FrontSide outer skull table ivory material paired with `skullInnerMat()` on hollow sliced craniums. */
+  private interiorFrontMat(): THREE.Material {
+    if (this.interiorFrontMaterial) return this.interiorFrontMaterial;
+    const m = new THREE.MeshPhysicalMaterial({
+      map: typeof document === 'undefined' ? null : interiorTexture(),
+      vertexColors: true,
+      roughness: 0.24,
+      metalness: 0,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.16,
+      emissive: new THREE.Color(0x180304),
+      side: THREE.FrontSide,
+    });
+    cookable(m);
+    this.interiorFrontMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
+    return this.interiorFrontMaterial;
+  }
+
+  /** BackSide dark wet bloody-red meningeal lining for the inside bowl of sliced craniums. */
+  private skullInnerMat(): THREE.Material {
+    if (this.skullInnerMaterial) return this.skullInnerMaterial;
+    const m = new THREE.MeshPhysicalMaterial({
+      map: typeof document === 'undefined' ? null : skullLiningTexture(),
+      color: 0x46080b,
+      vertexColors: false,
+      roughness: 0.22,
+      metalness: 0,
+      clearcoat: 0.95,
+      clearcoatRoughness: 0.14,
+      emissive: new THREE.Color(0x180203),
+      side: THREE.BackSide,
+    });
+    cookable(m);
+    this.skullInnerMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
+    return this.skullInnerMaterial;
+  }
+
+  private interiorMaterialsFor(geo: THREE.BufferGeometry): THREE.Material | THREE.Material[] {
+    return geo.userData.hasSkullLining
+      ? [this.interiorMat(), this.interiorFrontMat(), this.skullInnerMat()]
+      : this.interiorMat();
   }
 
   private wreckMaterial: THREE.Material | null = null;
@@ -376,10 +1427,31 @@ export class SliceField {
    * every cut face dries (cooked.ts).
    */
   private meshFor(side: CutSide, skin: THREE.Material, burn: number): THREE.Mesh {
-    const mesh = new THREE.InstancedMesh(side.geometry, [skin, this.cap()], 1);
+    const mats = side.hasCavity ? [skin, this.cap(), this.cavityWall()] : [skin, this.cap()];
+    const mesh = new THREE.InstancedMesh(side.geometry, mats, 1);
     mesh.setMatrixAt(0, IDENTITY);
     mesh.setColorAt(0, burnTint(_tint, burn, 0, this.ctx.time.elapsed));
     return mesh;
+  }
+
+  /** Selects the interior detail tier based on camera distance, per-frame slice count, and live interior halves. */
+  private chooseInteriorLod(char: CharacterInstance, point: THREE.Vector3, damage: DamageInfo, machine: boolean): InteriorLod {
+    if (!SliceTuning.insides || !DevFlags.underSkin || machine || damage.vaporize || !char.bakeInteriorPose) {
+      return 'flat';
+    }
+    const frame = this.ctx.time.frame ?? this.ctx.time.elapsed;
+    if (frame !== this.sliceFrame) {
+      this.sliceFrame = frame;
+      this.slicesThisFrame = 0;
+    }
+    this.slicesThisFrame++;
+    const active = this.interiorCount;
+    const cam = this.ctx.render.camera;
+    const dist = cam ? cam.position.distanceTo(point) : 0;
+    const cfg = SliceTuning.lod;
+    if (dist > cfg.farDist || this.slicesThisFrame > cfg.maxFarPerFrame || active > cfg.maxFarActive) return 'flat';
+    if (dist > cfg.nearDist || this.slicesThisFrame > cfg.maxFullPerFrame || active > cfg.maxFullActive) return 'far';
+    return 'full';
   }
 
   /**
@@ -391,20 +1463,89 @@ export class SliceField {
     if (damage.sliceOpts) return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
     const { fx } = this.ctx;
     const made = this.halves.length;
-    const geometry = char.bakePose();
+    const wantRag = SliceTuning.ragdoll && !machine && !damage.vaporize && burn === 0 && char.rig.bones.length >= 2 && this.ragCount < SliceTuning.maxRagHalves;
+    const geometry = char.bakePose(false, wantRag);
     const n = _v.copy(normal).normalize().clone();
     const weld = this.weldFor(char, geometry);
+
+    let cutPoint = point.clone();
+    let lod = this.chooseInteriorLod(char, cutPoint, damage, machine);
+    const organsGone = char.organsGone ?? 0;
+    let region = classifySliceRegion(char, cutPoint, n);
+    let spillPlan = planSliceSpill(region, organsGone, { machine, vaporize: damage.vaporize, burn });
     const started = performance.now();
-    let result = cutMesh(geometry, point, n, machine ? [] : this.crossings(char, point, n), weld);
+    let interiorMs = 0;
+    let interiorGeo: THREE.BufferGeometry | null = null;
+    if (lod !== 'flat' && char.bakeInteriorPose) {
+      const intBakeStart = performance.now();
+      interiorGeo = char.bakeInteriorPose({
+        far: lod === 'far',
+        skipOrgans: spillPlan.skipOrgans,
+        skipBrain: spillPlan.skipBrain,
+        planePoint: cutPoint,
+        planeNormal: n,
+        keepSkinning: wantRag,
+      });
+      interiorMs += performance.now() - intBakeStart;
+      if (!interiorGeo) lod = 'flat';
+    }
+
+    const cavityInfo = interiorGeo ? buildCavityOptions(char) : null;
+    const useBones = !machine && !interiorGeo;
+    let result = cutMesh(geometry, cutPoint, n, useBones ? this.crossings(char, cutPoint, n) : [], weld, undefined, cavityInfo?.cavity, wantRag);
     if (result.above.length === 0 || result.below.length === 0) {
       // The swing plane missed the mesh. A sword kill must still cut, so move the plane onto the body.
       const hips = _o.setFromMatrixPosition(char.bones[0]!.matrixWorld).clone();
       hips.y += char.rig.height * 0.1;
-      result = cutMesh(geometry, hips, n, machine ? [] : this.crossings(char, hips, n), weld);
+      cutPoint = hips;
+      const nextRegion = classifySliceRegion(char, cutPoint, n);
+      const nextPlan = planSliceSpill(nextRegion, organsGone, { machine, vaporize: damage.vaporize, burn });
+      if (interiorGeo) {
+        interiorGeo.dispose();
+        const rebakeStart = performance.now();
+        interiorGeo = char.bakeInteriorPose!({
+          far: lod === 'far',
+          skipOrgans: nextPlan.skipOrgans,
+          skipBrain: nextPlan.skipBrain,
+          planePoint: cutPoint,
+          planeNormal: n,
+          keepSkinning: wantRag,
+        });
+        interiorMs += performance.now() - rebakeStart;
+      }
+      region = nextRegion;
+      spillPlan = nextPlan;
+      result = cutMesh(geometry, cutPoint, n, !machine && !interiorGeo ? this.crossings(char, cutPoint, n) : [], weld, undefined, interiorGeo ? cavityInfo?.cavity : undefined, wantRag);
     }
+
+    let interiorAbove: (THREE.BufferGeometry | null)[] | null = null;
+    let interiorBelow: (THREE.BufferGeometry | null)[] | null = null;
+    let interiorTris = 0;
+    if (interiorGeo && result.above.length > 0 && result.below.length > 0) {
+      const intCutStart = performance.now();
+      const cutInt = cutInterior(interiorGeo, cutPoint, n, result, {
+        headCenter: cavityInfo?.headCenter,
+        headRadius: cavityInfo?.headRadius,
+      });
+      interiorAbove = cutInt.above;
+      interiorBelow = cutInt.below;
+      interiorTris = cutInt.triangles;
+      interiorMs += performance.now() - intCutStart;
+    }
+    interiorGeo?.dispose();
+
+    const totalBoneWeight = wantRag ? computeBoneWeights(geometry, char.rig.bones.length) : null;
+
     this.lastCutMs = performance.now() - started;
+    this.lastInteriorCutMs = interiorMs;
+    this.lastInteriorLod = lod;
+    this.lastInteriorTriangles = interiorTris;
     geometry.dispose();
-    if (result.above.length === 0 || result.below.length === 0) return [];
+    if (result.above.length === 0 || result.below.length === 0) {
+      if (interiorAbove) for (const g of interiorAbove) g?.dispose();
+      if (interiorBelow) for (const g of interiorBelow) g?.dispose();
+      return [];
+    }
 
     // Which way the upper piece slides: downhill along the plane, or with the blade on a flat cut.
     const slide = _v2.set(0, -1, 0).addScaledVector(n, n.y);
@@ -414,11 +1555,62 @@ export class SliceField {
     const aboveIsUpper = result.above[0]!.origin.y >= result.below[0]!.origin.y;
 
     const skin = char.skinMaterial;
-    result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine));
-    result.below.forEach((side, i) => this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine));
+    const baseSeed = this.spillSerial;
+    const aboveStart = this.halves.length;
+    result.above.forEach((side, i) => {
+      const intGeo = interiorAbove?.[i] ?? null;
+      const isUpper = aboveIsUpper && i === 0;
+      const prep = totalBoneWeight
+        ? prepareRagSlice(char, side, intGeo, totalBoneWeight, cutPoint, n, isUpper, skin, baseSeed * 7 + i, cavityInfo?.headCenter, cavityInfo?.headRadius)
+        : null;
+      this.spawn(side, skin, slide, n, 1, damage, isUpper, burn, machine, null, intGeo, prep);
+    });
+    const belowStart = this.halves.length;
+    result.below.forEach((side, i) => {
+      const intGeo = interiorBelow?.[i] ?? null;
+      const isUpper = !aboveIsUpper && i === 0;
+      const prep = totalBoneWeight
+        ? prepareRagSlice(char, side, intGeo, totalBoneWeight, cutPoint, n, isUpper, skin, baseSeed * 11 + i, cavityInfo?.headCenter, cavityInfo?.headRadius)
+        : null;
+      this.spawn(side, skin, slide, n, -1, damage, isUpper, burn, machine, null, intGeo, prep);
+    });
     const pieces = this.halves.slice(made);
 
-    const at = _o.copy(point);
+    const hasSpill = spillPlan.organs.length > 0 || spillPlan.hangRopes > 0 || spillPlan.spillRopes > 0 || spillPlan.brains > 0 || spillPlan.meatScraps > 0;
+    if (hasSpill && SliceTuning.insides && DevFlags.underSkin) {
+      const upperHalf = aboveIsUpper ? this.halves[aboveStart]! : this.halves[belowStart]!;
+      const lowerHalf = aboveIsUpper ? this.halves[belowStart]! : this.halves[aboveStart]!;
+      const scale = char.rig.height / 1.85;
+      const headRadius = char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale;
+      const refM = (char.bones[HB.hips]?.matrixWorld ?? char.root.matrixWorld).elements;
+      const charRight = new THREE.Vector3(refM[0]!, refM[1]!, refM[2]!);
+      if (charRight.lengthSq() < 1e-6) charRight.set(1, 0, 0);
+      else charRight.normalize();
+      const charForward = new THREE.Vector3(refM[8]!, refM[9]!, refM[10]!);
+      if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1);
+      else charForward.normalize();
+      const pending: PendingSpill = {
+        fired: false,
+        event: {
+          plan: spillPlan,
+          upper: upperHalf,
+          lower: lowerHalf,
+          point: cutPoint.clone(),
+          normal: n.clone(),
+          slide: slide.clone(),
+          charRight,
+          charForward,
+          scale,
+          headRadius,
+          burn,
+          seed: this.spillSerial++,
+        },
+      };
+      upperHalf.spill = pending;
+      lowerHalf.spill = pending;
+    }
+
+    const at = _o.copy(cutPoint);
     if (machine) {
       fx.sparks(at, n, 14, 0xffd080);
       fx.sparks(at, _d.copy(n).negate(), 14, 0xffd080);
@@ -461,7 +1653,13 @@ export class SliceField {
     return weld;
   }
 
-  private spawn(side: CutSide, skin: THREE.Material, slide: THREE.Vector3, n: THREE.Vector3, sign: number, damage: DamageInfo, upper: boolean, char = 0, machine = false, parting: Parting | null = null): Half {
+  private spawn(
+    side: CutSide, skin: THREE.Material, slide: THREE.Vector3, n: THREE.Vector3, sign: number,
+    damage: DamageInfo, upper: boolean, char = 0, machine = false,
+    parting: Parting | null = null,
+    interiorGeo: THREE.BufferGeometry | null = null,
+    ragPrep: RagSlicePrep | null = null,
+  ): Half {
     const { R, world } = this.ctx.physics;
     const cap = machine ? this.wreckCap() : this.cap();
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
@@ -492,7 +1690,7 @@ export class SliceField {
         .setDensity(SliceTuning.density)
         .setFriction(0.7)
         .setRestitution(0.03)
-        .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll | CG.Gib)),
+        .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll)),
       body,
     );
     const half = new Half(mesh, side);
@@ -503,6 +1701,20 @@ export class SliceField {
     half.scrap = machine;
     half.still = still;
     half.releaseAt = this.ctx.time.elapsed + hold;
+    half.ragPrep = ragPrep;
+    half.anchorBone = ragPrep?.anchorBone ?? 0;
+    if (interiorGeo && !burn && !machine) {
+      const im = new THREE.InstancedMesh(interiorGeo, this.interiorMaterialsFor(interiorGeo), 1);
+      im.setMatrixAt(0, IDENTITY);
+      im.setColorAt(0, burnTint(_tint, half.burn, 0, half.born));
+      im.castShadow = false;
+      im.receiveShadow = true;
+      im.frustumCulled = false;
+      mesh.add(im);
+      half.interior = im;
+    } else if (interiorGeo) {
+      interiorGeo.dispose();
+    }
     if (upper) half.slide.copy(slide).multiplyScalar(parting ? parting.slide : SliceTuning.slideSpeed);
     half.slide.addScaledVector(n, sign * (parting ? parting.part : SliceTuning.partSpeed));
     half.slide.addScaledVector(damage.dir, 0.4);
@@ -1141,7 +2353,9 @@ export class SliceField {
       const h = this.halves[i]!;
       if (h.sinking >= 0 || h.vapor >= 0) continue;
       this.freeze(h);
-      h.mesh.matrixAutoUpdate = true;
+      this.onDrop?.(h.mesh);
+      if (h.ragRoot) this.onDrop?.(h.ragRoot);
+      h.root.matrixAutoUpdate = true;
       h.sinking = now;
       live--;
     }
@@ -1155,6 +2369,214 @@ export class SliceField {
     else if (burn >= FireTuning.sootFrom) this.ctx.fx.embers(at, 2, 0.2);
     else this.blood.spray(at, side.capNormal, 4, 3, 0.7, 0.06);
     side.geometry.dispose();
+  }
+
+  /**
+   * Phase 3 handoff: promotes a multi-bone rigid sliced half into a live `Rag` ragdoll with zero position/lighting
+   * discontinuity, preserving exact linear/angular velocity, re-anchoring hanging gut ropes and blood sprays onto
+   * the open cavity bone, and nudging upright standing legs so knees buckle naturally.
+   */
+  private handoffToRag(h: Half): void {
+    const prep = h.ragPrep;
+    h.ragPrep = null;
+    const body = h.body;
+    if (!prep || !body || h.sinking >= 0 || h.vapor >= 0) return;
+
+    body.translation(h.p);
+    body.rotation(h.q);
+    body.linvel(h.v);
+    body.angvel(h.w);
+
+    const defs = prep.rig.bones;
+    const rigLen = defs.length;
+    const ragRoot = new THREE.Group();
+    ragRoot.name = 'gore.slicedRag';
+    const ragBones: THREE.Bone[] = new Array(rigLen);
+    for (let b = 0; b < rigLen; b++) {
+      const bone = new THREE.Bone();
+      bone.name = defs[b]!.name;
+      bone.position.copy(prep.localPos[b]!);
+      bone.quaternion.copy(prep.localQuat[b]!);
+      ragBones[b] = bone;
+    }
+    for (let b = 0; b < rigLen; b++) {
+      const p = defs[b]!.parent;
+      if (p >= 0) ragBones[p]!.add(ragBones[b]!);
+      else ragRoot.add(ragBones[b]!);
+    }
+
+    // Place ragRoot at `M_delta * parentRootWorld` where `M_delta = M_half * Translate(-side.origin)`.
+    // Every bone then satisfies `B_now[b] * boneInverses[b] === M_half`, giving exact zero-jump vertex parity.
+    _sScale.set(1, 1, 1);
+    _mHalf.compose(h.p, h.q, _sScale);
+    _mTransNegOrigin.makeTranslation(-h.side.origin.x, -h.side.origin.y, -h.side.origin.z);
+    _mDelta.multiplyMatrices(_mHalf, _mTransNegOrigin);
+    _mRootWorld.multiplyMatrices(_mDelta, prep.parentRootWorld);
+    _mRootWorld.decompose(ragRoot.position, ragRoot.quaternion, ragRoot.scale);
+    ragRoot.updateMatrixWorld(true);
+
+    const skeleton = makeSliceSkeleton(ragBones, prep.boneInverses);
+    const outerMats = h.side.hasCavity ? [prep.skin, this.cap(), this.cavityWall()] : [prep.skin, this.cap()];
+    const outerSkin = new THREE.SkinnedMesh(h.side.geometry, outerMats);
+    outerSkin.castShadow = true;
+    outerSkin.receiveShadow = true;
+    outerSkin.frustumCulled = false;
+    ragRoot.add(outerSkin);
+    outerSkin.bind(skeleton, new THREE.Matrix4());
+
+    let intSkin: THREE.SkinnedMesh | null = null;
+    if (h.interior) {
+      const intGeo = h.interior.geometry;
+      intSkin = new THREE.SkinnedMesh(intGeo, this.interiorMaterialsFor(intGeo));
+      intSkin.castShadow = false;
+      intSkin.receiveShadow = true;
+      intSkin.frustumCulled = false;
+      ragRoot.add(intSkin);
+      intSkin.bind(skeleton, new THREE.Matrix4());
+      h.interior.removeFromParent();
+      h.interior.dispose();
+      h.interior = null;
+    }
+
+    this.ctx.render.scene.add(ragRoot);
+
+    // Seed each bone with the exact rigid-body velocity field `v + w x r` at handoff, plus realistic joint collapse.
+    const seeds = new Float32Array(rigLen * SEED_STRIDE);
+    for (let b = 0; b < rigLen; b++) {
+      const o = b * SEED_STRIDE;
+      _bPos.setFromMatrixPosition(ragBones[b]!.matrixWorld).sub(h.p);
+      // v_bone = h.v + h.w x _bPos
+      seeds[o] = h.v.x + (h.w.y * _bPos.z - h.w.z * _bPos.y);
+      seeds[o + 1] = h.v.y + (h.w.z * _bPos.x - h.w.x * _bPos.z);
+      seeds[o + 2] = h.v.z + (h.w.x * _bPos.y - h.w.y * _bPos.x);
+      seeds[o + 3] = h.w.x;
+      seeds[o + 4] = h.w.y;
+      seeds[o + 5] = h.w.z;
+    }
+
+    const asym = (prep.seed & 1) === 0 ? 1 : -1;
+    if (prep.buckleLegs) {
+      // Standing legs: nudge knees forward/back along character's local +X pitch axis and drop hips slightly so
+      // knees dramatically buckle and crumple instead of balancing upright on capsule heels.
+      const hm = ragBones[HB.hips]!.matrixWorld.elements;
+      _bRight.set(hm[0]!, hm[1]!, hm[2]!);
+      if (_bRight.lengthSq() < 1e-6) _bRight.set(1, 0, 0);
+      else _bRight.normalize();
+      const ho = HB.hips * SEED_STRIDE;
+      seeds[ho + 1]! -= 0.75;
+      seeds[ho]! += _bRight.x * 0.35 * asym;
+      seeds[ho + 2]! += _bRight.z * 0.35 * asym;
+      seeds[ho + 3]! += _bRight.x * -0.9;
+      seeds[ho + 4]! += 0.9 * asym;
+      seeds[ho + 5]! += _bRight.z * -0.9;
+
+      const addPitch = (boneIdx: number, rate: number): void => {
+        const o = boneIdx * SEED_STRIDE;
+        seeds[o + 3]! += _bRight.x * rate;
+        seeds[o + 4]! += _bRight.y * rate;
+        seeds[o + 5]! += _bRight.z * rate;
+      };
+      addPitch(HB.thighL, -2.2 - 0.6 * asym);
+      addPitch(HB.thighR, -2.2 + 0.6 * asym);
+      addPitch(HB.shinL, 3.0 + 0.7 * asym);
+      addPitch(HB.shinR, 3.0 - 0.7 * asym);
+    } else if (prep.isUpper) {
+      // Upper half: subtle secondary flop on head and arms as it slides off the cut plane.
+      const addSpin = (boneIdx: number, wx: number, wy: number, wz: number): void => {
+        if (boneIdx >= rigLen || !prep.mask[boneIdx]) return;
+        const o = boneIdx * SEED_STRIDE;
+        seeds[o + 3]! += wx;
+        seeds[o + 4]! += wy;
+        seeds[o + 5]! += wz;
+      };
+      addSpin(HB.head, 1.2 * asym, 0.7, -1.1 * asym);
+      addSpin(HB.upperArmL, -1.1, 0.4 * asym, 1.3);
+      addSpin(HB.upperArmR, -0.9, -0.4 * asym, -1.3);
+      addSpin(HB.foreArmL, -1.4, 0, 0.6);
+      addSpin(HB.foreArmR, -1.2, 0, -0.6);
+    }
+
+    const ragSource: RagSource = { rig: prep.rig, root: ragRoot, bones: ragBones };
+    const rag = new Rag(this.ctx.physics, ragSource, {
+      chainRoot: prep.chainRoot,
+      mask: prep.mask,
+      seeds,
+      membership: CG.Ragdoll,
+      collidesWith: CG.World | CG.Ragdoll,
+      restitution: 0.04,
+      friction: 0.72,
+      muscles: true,
+    });
+    skeleton.update();
+
+    const anchorObj = ragBones[prep.anchorBone] ?? ragBones[prep.chainRoot]!;
+    // Re-anchor hanging gut ropes seamlessly onto the live cavity bone.
+    this.onReanchor?.(h.mesh, anchorObj, ragRoot);
+
+    // Re-attach stump blood spray onto the live cavity bone at the exact cut cap center.
+    if (h.emitter) {
+      h.emitter.stop();
+      _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p);
+      anchorObj.updateWorldMatrix(true, false);
+      _mBoneInv.copy(anchorObj.matrixWorld).invert();
+      _v.applyMatrix4(_mBoneInv);
+      h.emitter = this.ctx.fx.attachEmitter(anchorObj, 'stumpSpray', _v.clone(), 3.2) ?? null;
+    }
+
+    // Retire the Phase 1/2 rigid body and InstancedMesh wrapper (geometries are now owned by outerSkin / intSkin).
+    this.ctx.physics.world.removeRigidBody(body);
+    h.body = null;
+    h.ccd = false;
+    h.mesh.removeFromParent();
+    (h.mesh as Partial<THREE.InstancedMesh>).dispose?.();
+
+    const fireProxy = new THREE.Object3D();
+    fireProxy.name = 'gore.slicedFireProxy';
+    this.ctx.render.scene.add(fireProxy);
+
+    h.rag = rag;
+    h.ragRoot = ragRoot;
+    h.fireProxy = fireProxy;
+    h.skeleton = skeleton;
+    h.ragBones = ragBones;
+    h.skinMesh = outerSkin;
+    h.interiorSkin = intSkin;
+    h.anchorBone = prep.anchorBone;
+    h.age = 0;
+    h.calm = 0;
+    h.p.copy(rag.center);
+    this.syncFireProxy(h);
+  }
+
+  /** Updates `fireProxy` world position and local AABB from the live `Rag` parts so flames track moving ragdolled halves. */
+  private syncFireProxy(h: Half): void {
+    const rag = h.rag;
+    const proxy = h.fireProxy;
+    if (!rag || !proxy) return;
+    const cx = rag.center.x, cy = rag.center.y, cz = rag.center.z;
+    proxy.position.set(cx, cy, cz);
+    proxy.updateMatrixWorld(true);
+    let minX = Infinity, minY = Infinity, minZ = Infinity;
+    let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    const parts = rag.parts;
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i]!;
+      const dx = part.p.x - cx, dy = part.p.y - cy, dz = part.p.z - cz;
+      const r = 0.09;
+      if (dx - r < minX) minX = dx - r;
+      if (dy - r < minY) minY = dy - r;
+      if (dz - r < minZ) minZ = dz - r;
+      if (dx + r > maxX) maxX = dx + r;
+      if (dy + r > maxY) maxY = dy + r;
+      if (dz + r > maxZ) maxZ = dz + r;
+    }
+    if (minX <= maxX) {
+      h.ragMin.set(minX, minY, minZ);
+      h.ragMax.set(maxX, maxY, maxZ);
+    } else {
+      h.ragMin.set(-0.12, -0.12, -0.12);
+      h.ragMax.set(0.12, 0.12, 0.12);
+    }
   }
 
   /**
@@ -1212,14 +2634,42 @@ export class SliceField {
 
   /**
    * Draws one piece out of sight for a frame, so the programs a cut piece is drawn with (the skin's unskinned variant, the
-   * cut face) compile at load and not on the first gib or slice of a fight.
+   * cut face, the cavity backside lining, and the internal anatomy & skull lining materials) compile at load and not on the first slice.
    */
+  private warmedInsides = false;
+
   warm(side: CutSide, skin: THREE.Material): void {
     // And the burning copies (sear.ts), so the energy blade's first cut does not compile them mid-swing.
     const burn = sear(skin, this.cap(), _up, side.capCenter);
-    const meshes: THREE.Mesh[] = [this.meshFor(side, skin, 0), new THREE.Mesh(side.geometry, burn.materials)];
-    for (const mesh of meshes) {
-      const isBurn = mesh.material === burn.materials;
+    const meshes: { mesh: THREE.Mesh; disposeGeo?: THREE.BufferGeometry; isBurn?: boolean }[] = [
+      { mesh: this.meshFor(side, skin, 0) },
+      { mesh: new THREE.Mesh(side.geometry, burn.materials), isBurn: true },
+    ];
+    if (SliceTuning.insides && !this.warmedInsides) {
+      this.warmedInsides = true;
+      const makeDummy = () => {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 0.01, 0, 0, 0, 0.01, 0]), 3));
+        g.setAttribute('normal', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]), 3));
+        g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1]), 2));
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array([1, 1, 1, 1, 1, 1, 1, 1, 1]), 3));
+        g.setIndex([0, 1, 2]);
+        return g;
+      };
+      const addWarmMat = (mat: THREE.Material) => {
+        const g = makeDummy();
+        const m = new THREE.InstancedMesh(g, mat, 1);
+        m.setMatrixAt(0, IDENTITY);
+        m.setColorAt(0, burnTint(_tint, 0, 0, 0));
+        meshes.push({ mesh: m, disposeGeo: g });
+      };
+      addWarmMat(this.cavityWall());
+      addWarmMat(this.interiorMat());
+      addWarmMat(this.interiorFrontMat());
+      addWarmMat(this.skullInnerMat());
+    }
+    for (const item of meshes) {
+      const { mesh, disposeGeo, isBurn } = item;
       mesh.position.y = -500;
       mesh.frustumCulled = false;
       mesh.onAfterRender = () => {
@@ -1227,6 +2677,7 @@ export class SliceField {
         queueMicrotask(() => {
           mesh.removeFromParent();
           (mesh as Partial<THREE.InstancedMesh>).dispose?.();
+          disposeGeo?.dispose();
           if (isBurn) for (const m of burn.materials) m.dispose();
         });
       };
@@ -1259,7 +2710,9 @@ export class SliceField {
     if (this.inView) {
       for (let i = 0; i < this.halves.length && live > SliceTuning.maxHalves; i++) {
         const h = this.halves[i]!;
-        if (h.sinking >= 0 || h.vapor >= 0 || h.body || this.inView(h.mesh.position, 1)) continue;
+        const moving = h.body !== null || (h.rag !== null && h.rag.active);
+        const pos = h.rag ? h.rag.center : h.mesh.position;
+        if (h.sinking >= 0 || h.vapor >= 0 || moving || this.inView(pos, 1)) continue;
         this.remove(h);
         this.halves.splice(i--, 1);
         live--;
@@ -1270,7 +2723,9 @@ export class SliceField {
       if (h.sinking >= 0 || h.vapor >= 0) continue;
       if (now - h.born < SliceTuning.minShown && live <= SliceTuning.hardCap) break;
       this.freeze(h);
-      h.mesh.matrixAutoUpdate = true;
+      this.onDrop?.(h.mesh);
+      if (h.ragRoot) this.onDrop?.(h.ragRoot);
+      h.root.matrixAutoUpdate = true;
       h.sinking = this.ctx.time.elapsed;
       live--;
     }
@@ -1280,6 +2735,19 @@ export class SliceField {
     // A peel's joints go before its body does: the world would drop them with the body, leaving the handles dangling.
     if (h.peel) this.dissolve(h.peel);
     if (h.limbs) this.dropLimbs(h);
+    h.ragAt = 0;
+    h.ragPrep = null;
+    if (h.rag) {
+      if (h.rag.active) h.rag.freeze(true);
+      if (h.skinMesh) h.skinMesh.castShadow = false;
+      h.emitter?.stop();
+      h.emitter = null;
+      if (!h.pooled) {
+        h.pooled = true;
+        this.blood.pool(h.rag.center, rand(1.1, 1.7), 3.5);
+      }
+      return;
+    }
     if (h.body) this.ctx.physics.world.removeRigidBody(h.body);
     h.body = null;
     h.ccd = false;
@@ -1293,6 +2761,14 @@ export class SliceField {
     if (!h.pooled) {
       h.pooled = true;
       this.blood.pool(h.mesh.position, rand(1.1, 1.7), 3.5);
+    }
+  }
+
+  /** Joint damping and cone/twist limits for all active ragdolled sliced halves. Called every physics substep. */
+  preStep(dt: number): void {
+    for (let i = 0; i < this.halves.length; i++) {
+      const rag = this.halves[i]!.rag;
+      if (rag && rag.active) rag.preStep(dt);
     }
   }
 
@@ -1317,13 +2793,35 @@ export class SliceField {
           this.remove(h);
           this.halves.splice(i, 1);
         } else {
-          h.mesh.position.y -= dt * 0.5;
+          if (h.ragRoot) {
+            h.ragRoot.position.y -= dt * 0.5;
+            h.ragRoot.updateMatrixWorld(true);
+            if (h.fireProxy) {
+              h.fireProxy.position.y -= dt * 0.5;
+              h.fireProxy.updateMatrixWorld(true);
+            }
+          } else {
+            h.mesh.position.y -= dt * 0.5;
+          }
         }
         continue;
       }
       if (h.vapor >= 0 && this.burnAway(h, now)) {
         this.remove(h);
         this.halves.splice(i, 1);
+        continue;
+      }
+      if (h.rag) {
+        if (!h.rag.active) continue;
+        h.rag.drive();
+        h.rag.measure(dt, t.calmSpeed, t.calmSpin);
+        h.p.copy(h.rag.center);
+        this.syncFireProxy(h);
+        if (!h.scrap && h.rag.thudVector > 0.8) {
+          h.nextThud = this.impacts.land('body', h.rag.thudVector * heard, h.rag.massSpeed * heard, h.p, h.nextThud);
+        }
+        h.age += dt;
+        if (h.rag.calm > t.ragSettle || h.age > t.maxRagSimTime) this.freeze(h);
         continue;
       }
       const body = h.body;
@@ -1339,6 +2837,25 @@ export class SliceField {
         body.setLinvel(h.slide, true);
         if (h.spin.lengthSq() > 0) body.setAngvel(h.spin, true);
         if (h.limbs) this.releaseLimbs(h);
+        if (h.spill && !h.spill.fired) {
+          h.spill.fired = true;
+          this.onSpill?.(h.spill.event);
+        }
+        h.spill = null;
+        // A peel's pieces stay on their hinge (motors and its own limp arms): never handed to a ragdoll while hinged.
+        if (h.ragPrep && !h.peel && t.ragdoll && this.ragCount < t.maxRagHalves) {
+          h.ragAt = now + t.slideSeconds;
+        } else {
+          h.ragPrep = null;
+        }
+      }
+      if (h.ragAt > 0 && now >= h.ragAt) {
+        h.ragAt = 0;
+        if (h.peel) h.ragPrep = null;
+        else {
+          this.handoffToRag(h);
+          continue;
+        }
       }
       body.translation(h.p);
       body.rotation(h.q);
@@ -1362,7 +2879,7 @@ export class SliceField {
       else h.calm = 0;
       // A burning half floats until it is gone.
       // A peel's pieces are frozen together, once all of them lie calm: the base frozen first would let the tops go.
-      if (h.vapor < 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
+      if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
     }
   }
 
@@ -1401,22 +2918,84 @@ export class SliceField {
   }
 
   private remove(h: Half): void {
-    this.freeze(h);
-    h.mesh.removeFromParent();
-    // An instanced mesh of one owns two GPU buffers (its matrix and its colour) that only its own dispose frees: left
-    // out, every half and trunk piece ever made kept both (the leak soak: three buffers and three vertex arrays a kill).
-    (h.mesh as Partial<THREE.InstancedMesh>).dispose?.();
+    h.ragAt = 0;
+    h.ragPrep = null;
+    this.onDrop?.(h.mesh);
+    if (h.ragRoot) this.onDrop?.(h.ragRoot);
+    if (h.spill) {
+      h.spill.fired = true;
+      h.spill = null;
+    }
+    if (h.rag) {
+      h.rag.destroy();
+      h.rag = null;
+    } else if (h.body) {
+      this.ctx.physics.world.removeRigidBody(h.body);
+      h.body = null;
+    }
+    h.emitter?.stop();
+    h.emitter = null;
+    if (h.interiorSkin) {
+      h.interiorSkin.removeFromParent();
+      h.interiorSkin.geometry.dispose();
+      h.interiorSkin = null;
+    }
+    if (h.skinMesh) {
+      h.skinMesh.removeFromParent();
+      h.skinMesh = null;
+    }
+    if (h.skeleton) {
+      h.skeleton.boneTexture?.dispose();
+      h.skeleton.dispose();
+      h.skeleton = null;
+    }
+    if (h.fireProxy) {
+      h.fireProxy.removeFromParent();
+      h.fireProxy = null;
+    }
+    if (h.ragRoot) {
+      h.ragRoot.removeFromParent();
+      h.ragRoot = null;
+    }
+    h.ragBones = null;
+    if (h.interior) {
+      h.interior.removeFromParent();
+      h.interior.dispose();
+      h.interior.geometry.dispose();
+      h.interior = null;
+    }
+    if (h.mesh.parent) {
+      h.mesh.removeFromParent();
+      // An instanced mesh of one owns two GPU buffers (its matrix and its colour) that only its own dispose frees: left
+      // out, every half and trunk piece ever made kept both (the leak soak: three buffers and three vertex arrays a kill).
+      (h.mesh as Partial<THREE.InstancedMesh>).dispose?.();
+    }
     if (h.sear) for (const m of h.sear.materials) m.dispose();
     if (!h.shared) h.side.geometry.dispose();
   }
 
-  /** Ray against each half's local bounding box. Halves are too irregular to bother with more. */
+  /** Ray against each half's local bounding box (or live ragdoll bone spheres once handed off to `Rag`). */
   raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, point: THREE.Vector3, normal: THREE.Vector3): Half | null {
     let best = maxDist;
     let found: Half | null = null;
     for (let i = 0; i < this.halves.length; i++) {
       const h = this.halves[i]!;
       if (h.sinking >= 0) continue;
+      if (h.rag && h.ragBones) {
+        const mask = h.rag.build.mask;
+        const defs = h.rag.source.rig.bones;
+        for (let b = 0; b < mask.length; b++) {
+          if (mask[b] !== 1) continue;
+          const m = h.ragBones[b]!.matrixWorld.elements;
+          const r = (defs[b]!.hit?.radius ?? 0.1) + 0.06;
+          const t = raySphere(origin, dir, m[12]!, m[13]!, m[14]!, r);
+          if (t >= 0 && t < best) {
+            best = t;
+            found = h;
+          }
+        }
+        continue;
+      }
       _inv.copy(h.mesh.quaternion).conjugate();
       _o.copy(origin).sub(h.mesh.position).applyQuaternion(_inv);
       _d.copy(dir).applyQuaternion(_inv);
@@ -1435,7 +3014,24 @@ export class SliceField {
   }
 
   private wake(h: Half, ccd = false): void {
-    if (h.body || h.sinking >= 0) return;
+    if (h.sinking >= 0) return;
+    if (h.rag) {
+      if (h.rag.active) return;
+      h.rag.wake();
+      h.age = 0;
+      h.calm = 0;
+      if (h.skinMesh) h.skinMesh.castShadow = true;
+      if (h.pins.length > 0 && h.rag.parts.length > 0) {
+        const { R, world, anchorBody } = this.ctx.physics;
+        for (const p of h.pins) {
+          const part = (p.bone !== undefined ? h.rag.parts.find(pt => pt.bone === p.bone) : undefined) ?? h.rag.parts[0]!;
+          const joint = world.createImpulseJoint(R.JointData.spherical(p.local, p.anchor), part.body, anchorBody, true);
+          joint.setContactsEnabled(false);
+        }
+      }
+      return;
+    }
+    if (h.body) return;
     const { R, world } = this.ctx.physics;
     const body = world.createRigidBody(
       R.RigidBodyDesc.dynamic()
@@ -1450,7 +3046,7 @@ export class SliceField {
       ?? R.ColliderDesc.cuboid(Math.max(h.side.max.x, 0.015), Math.max(h.side.max.y, 0.015), Math.max(h.side.max.z, 0.015));
     world.createCollider(
       collider.setDensity(SliceTuning.density).setFriction(0.7).setRestitution(0.03)
-        .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll | CG.Gib)),
+        .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Ragdoll)),
       body,
     );
     h.body = body;
@@ -1468,9 +3064,32 @@ export class SliceField {
     }
   }
 
+  private nearestRagBone(rag: Rag, point: THREE.Vector3): number {
+    let bestBone = rag.parts[0]?.bone ?? rag.build.chainRoot;
+    let bestD2 = Infinity;
+    for (let i = 0; i < rag.parts.length; i++) {
+      const part = rag.parts[i]!;
+      part.body.translation(part.p);
+      const dx = part.p.x - point.x, dy = part.p.y - point.y, dz = part.p.z - point.z;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < bestD2) {
+        bestD2 = d2;
+        bestBone = part.bone;
+      }
+    }
+    return bestBone;
+  }
+
   damage(handle: unknown, point: THREE.Vector3, impulse: THREE.Vector3): void {
     if (!(handle instanceof Half)) return;
     this.wake(handle, true);
+    if (handle.rag) {
+      if (handle.rag.parts.length > 0) {
+        const bone = this.nearestRagBone(handle.rag, point);
+        handle.rag.applyImpulse(bone, point, impulse);
+      }
+      return;
+    }
     if (handle.body && !handle.ccd) {
       handle.body.enableCcd(true);
       handle.ccd = true;
@@ -1483,7 +3102,9 @@ export class SliceField {
     for (const h of this.halves) {
       if (h.sinking >= 0 || h.vapor >= 0) continue;
       this.freeze(h);
-      h.mesh.matrixAutoUpdate = true;
+      this.onDrop?.(h.mesh);
+      if (h.ragRoot) this.onDrop?.(h.ragRoot);
+      h.root.matrixAutoUpdate = true;
       h.sinking = this.ctx.time.elapsed;
     }
   }
@@ -1498,13 +3119,25 @@ export class SliceField {
     for (let i = 0; i < this.halves.length && n < 2; i++) {
       const h = this.halves[i]!;
       if (h.sinking >= 0 || h.vapor >= 0) continue;
-      const p = h.mesh.position;
+      const p = h.rag ? h.rag.center : h.mesh.position;
       const dx = p.x - at.x;
       const dz = p.z - at.z;
       const d = Math.hypot(dx, dz);
       if (d > radius + 0.25 || p.y < at.y - 0.4 || p.y > at.y + 1.6) continue;
       const closing = d > 1e-3 ? (vx * dx + vz * dz) / d : speed;
       if (closing <= 0.3) continue;
+      const ux = d > 1e-3 ? dx / d : vx / (speed || 1);
+      const uz = d > 1e-3 ? dz / d : vz / (speed || 1);
+      if (h.rag) {
+        if (!h.rag.active) {
+          this.wake(h);
+          n++;
+        }
+        const want = Math.min(4.5, 0.8 + closing * 0.5);
+        const j = want * Math.max(1, h.rag.mass);
+        h.rag.shove(_v.set(ux * j, j * 0.15, uz * j));
+        continue;
+      }
       if (!h.body) {
         this.wake(h);
         n++;
@@ -1514,8 +3147,6 @@ export class SliceField {
       // One way only, as for a body: speed away from the walker up to a ceiling, never taken off.
       const want = Math.min(4.5, 0.8 + closing * 0.5);
       const v = body.linvel(_lv as never) as unknown as { x: number; y: number; z: number };
-      const ux = d > 1e-3 ? dx / d : vx / speed;
-      const uz = d > 1e-3 ? dz / d : vz / speed;
       const have = v.x * ux + v.z * uz;
       if (have >= want) continue;
       const j = (want - have) * body.mass();
@@ -1532,8 +3163,9 @@ export class SliceField {
     let n = 0;
     for (let i = 0; i < this.halves.length && n < 3; i++) {
       const h = this.halves[i]!;
-      if (h.body || h.sinking >= 0 || h.vapor >= 0) continue;
-      const p = h.mesh.position;
+      const active = h.rag ? h.rag.active : h.body !== null;
+      if (active || h.sinking >= 0 || h.vapor >= 0) continue;
+      const p = h.rag ? h.rag.center : h.mesh.position;
       if (p.x < lo.x - 0.3 || p.x > hi.x + 0.3 || p.z < lo.z - 0.3 || p.z > hi.z + 0.3 || p.y < lo.y || p.y > hi.y + 0.8) continue;
       this.wake(h);
       n++;
@@ -1544,9 +3176,21 @@ export class SliceField {
   pin(handle: unknown, point: THREE.Vector3, anchor: THREE.Vector3): void {
     if (!(handle instanceof Half) || handle.vapor >= 0 || handle.sinking >= 0) return;
     this.wake(handle);
+    const { R, world, anchorBody } = this.ctx.physics;
+    if (handle.rag && handle.rag.parts.length > 0) {
+      const bone = this.nearestRagBone(handle.rag, point);
+      const part = handle.rag.parts.find(pt => pt.bone === bone) ?? handle.rag.parts[0]!;
+      part.body.translation(part.p);
+      part.body.rotation(part.q);
+      const local = _v.copy(point).sub(part.p).applyQuaternion(_inv.copy(part.q).conjugate()).clone();
+      const pinAnchor = anchor.clone();
+      handle.pins.push({ local, anchor: pinAnchor, bone: part.bone });
+      const joint = world.createImpulseJoint(R.JointData.spherical(local, pinAnchor), part.body, anchorBody, true);
+      joint.setContactsEnabled(false);
+      return;
+    }
     const body = handle.body;
     if (!body) return;
-    const { R, world, anchorBody } = this.ctx.physics;
     const local = _v.copy(point).sub(handle.mesh.position).applyQuaternion(_inv.copy(handle.mesh.quaternion).conjugate()).clone();
     const pinAnchor = anchor.clone();
     handle.pins.push({ local, anchor: pinAnchor });
@@ -1565,6 +3209,8 @@ export class SliceField {
     this.jobs.length = 0;
     for (const j of this.peelJobs) j.dispose();
     this.peelJobs.length = 0;
+    this.sliceFrame = -1;
+    this.slicesThisFrame = 0;
   }
 }
 

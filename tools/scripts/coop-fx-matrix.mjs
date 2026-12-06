@@ -850,6 +850,18 @@ const CASES = [
       ok(n(w.log.sounds, 'grenade_bounce') >= 1 || n(s.log.sounds, 'grenade_bounce') === 0, 'it is heard to bounce', w.log.sounds);
     } },
   // ---- fix-hits: what the first matrix left to unit tests (checklist C15) ---------------------------------------------
+  // A kick (kicks-and-parkour 3.10, melee:fx kind kick): F with a gun in hand, a husk shot dead 1.5 m ahead of the kicker on
+  // every screen. Each watcher punts its own copy of the body with the kicker's numbers and hears the kick from them; the
+  // kicking leg is not drawn on a friend (C17).
+  { id: 'kick', weapon: 'smg', action: 'melee', dummies: 1, deadAt: 1.5, fire: { tap: 60 }, settle: 1200, shotAt: 260,
+    expect(s, w, ok) {
+      ok(s.sent.mfx >= 1 && w.drawn.mfx === s.sent.mfx, `the kick arrived (${s.sent.mfx} sent, ${w.drawn.mfx} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.watched.kicks === 1, `one kick heard from them (${w.watched.kicks})`, w.watched);
+      ok(w.watched.kickPunts >= 1, `the dead body on this screen was thrown (${w.watched.kickPunts})`, w.watched);
+      ok(n(w.log.sounds, 'kick_swing') >= 1 && n(w.log.sounds, 'kick_hit') >= 1, 'the swing and the thud are heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+      ok(w.enemies.length === 0, 'nothing alive was made or hurt', w.enemies);
+    } },
   { id: 'knife', weapon: 'knife', fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150, expect: melee },
   { id: 'crowbar', weapon: 'crowbar', fire: { pump: 600, ms: 1500 }, settle: 700, shotAt: 150, expect: melee },
   { id: 'shovel', weapon: 'shovel', fire: { pump: 600, ms: 1500 }, settle: 700, shotAt: 150, expect: melee },
@@ -984,8 +996,19 @@ export default async function (host, { sleep, outDir }) {
               // `frail`: one blow kills it (a stab kill's case).
               if (e && tough === 'frail') e.health = 1;
             }
-          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)), c.tough === true ? true : c.frail ? 'frail' : false]);
+          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6))
+            : c.deadAt ? Array.from({ length: c.dummies }, (_, i) => P(c.deadAt + i * 0.6, 0)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)),
+            c.tough === true ? true : c.frail ? 'frail' : false]);
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
+          // `deadAt`: the bodies are shot dead by the host, and every screen has its own dead body there before the case.
+          if (c.deadAt) {
+            await host.evaluate(() => {
+              const { ctx } = window.__op2; const V = ctx.player.position.constructor;
+              for (const e of [...ctx.enemies.alive]) ctx.enemies.applyDamage(e, { amount: 1e5, type: 'bullet', point: e.center.clone(), dir: new V(0, -0.2, 1).normalize(), force: 10, source: 'smg', region: 'chest', bone: 2 });
+            });
+            for (const page of party.pages) await until(page, () => window.__op2.ctx.enemies.alive.length === 0);
+            await sleep(1500);
+          }
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
         }
         await shooter.evaluate(arm, [c.weapon, c.mods ?? [], set, c.startWith]);

@@ -2,6 +2,251 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Kicks and parkour: the player's side (K1, 2026-12-05)
+
+Plan `docs/proposals/kick-parkour.md` (1.3, 1.4, 3.1 to 3.9, 3.14, 3.15). Code `src/weapons/melee/Kick.ts`, numbers
+`melee/kickData.ts`, player hooks in `src/player/Player.ts` (see `docs/notes/player.md`). Tests: `melee/kick.test.ts`
+(the picker row by row, the rules, every new move, the foot-contact rule) and `player/movement.test.ts`. Probe:
+`tools/scripts/kick-parkour.mjs` (`KICK=dash|vault|ledge|hop|boost|chain|knee|backdash|speed|tackle`, `KICK_MEASURE=1`
+prints the numbers, `KICK_LOG=1` adds the frame log; without `KICK_MEASURE` it is a `sheet.mjs` trigger that returns at
+the press).
+
+- **The picker** (`Kick.start`, top row wins): vault kick (vaulting, or 0.15 s after), ledge kick (mantling, or 0.2 s
+  after), wall kick, air stomp (looking steeply down at a floored man), slide tackle, then a dash (during, or 0.25 s
+  after): forward within 60 degrees is the hop over a stunned man with room, else the dash kick; backward (over 120
+  degrees off the look) on the ground is the push-off back kick. Then the boost kick (in the air, Jump Jet, Space held,
+  0.5 s of fuel), the air kicks by keys (A/D tornado, W side kick, S knee, none dive kick), the ground stomp, the crouched
+  sweep, the run-in hop (W, 9 m/s or more, a stunned man within 3.2 m), roundhouse (A/D), **ground knee (S)** and the
+  Sparta kick (W or none). S + F on the ground is the knee now; the back kick is on a backward dash.
+- **Every kick:** damage and force x `kickSpeedScale(speed at the press)` (x1 at 12.5 m/s to x1.75 at 30; the dash, back
+  and boost kicks count at least 26). On the first contact the flat speed is kept: min(30, max(speed at the press, speed
+  at contact x 0.85)) along the way the body goes, each air kick keeping its own up speed (dive 7.6, side 5.2, knee 5.6,
+  tornado 5.4, wall 6.8). The dive, side and wall kicks lost their backward rebound and the slide tackle its slowdown
+  (`hitKeep`): the tackle keeps the speed it had at the press, its own surge not kept. The dash kick keeps max(speed before
+  the dash, 18), the boost max(press speed, 22) with 4 up. A kick that damaged a live man calls `player.refillMoves()` and
+  `player.kickContact()` once (the hop refills, no spring). The dead in front of the leg are punted at the first impact
+  (`gore.punt` with the move's row of `KICK_RULES.corpse.throws`, the bodies handed to `flight.watchCorpse`), a struck man
+  is handed to `flight.watch`, and the others are told with `MeleeShow.kick` (`melee:fx` kind `kick`). A punt that struck
+  nobody alive plays `kick_hit` at 0.8 with `impact_flesh` and a little blood.
+- **The flight tracker** (K2's `KickFlight`) is attached as `kicker.flight`; it is null until K2 is merged, and the calls
+  are skipped. Merge step: `this.flight = new KickFlight(ctx)` in the `Kick` constructor.
+- **In the air** (gore has him, not landed, hips 1.35 m or more over his floor): the air kicks home on him by his hips (2 m
+  further, preferred) and strike x1.5 damage, x1.3 force, callout `JUGGLE`; a grounded Sparta kick or roundhouse x1.75,
+  x1.5, `LAUNCH`, the legs aimed up at him (`kickAim`).
+- **Ground knee:** steps in 6 m/s for 0.12 s (toward a man within 3.2 m, at most 7, stopping 1.05 m short) and ends at rest;
+  strike 0.96 up. From 0.12 to 0.45 s of game time after its hit, F is read again (`canStart`; `Weapons.update` passes the
+  press while the knee runs), into the Sparta kick or the roundhouse only.
+- **Back kick on a backward dash:** K1's call beyond the plan: the dash would carry the body 2.3 m off before the boot
+  lands at 0.09 s, past any chaser, so the kick turns the dash into a 3 m/s skid until just after the hit
+  (`BACK_KICK.skid`), then the body goes on backward at max(8.5, max(speed before the dash, 18)), hit or miss.
+- **Foot contact (owner playtest, 2026-12-05).** The homing kicks (dive, side, knee, wall, dash, boost:
+  `LEG_CONTACT_MOVES`) land only where the leg is: a segment from the hip point (eye - 0.7 m) out `LEG_REACH[move]` (1.0 m,
+  the knee 0.55) toward the target, tilted at most 30 degrees (the boost 70), must come within his radius + 0.15 m of his
+  body (a vertical segment 0.2 to 1.5 m over his feet, or his hips +-0.3 m in the air). Passing over a man's head never hits
+  him. The homing flies the hip point to his chest and stops 0.85 of the leg's reach short, beside him, coming down at up to
+  12 m/s, and never slows the body below its own speed. `reachOf(move)` / `LEG_REACH` are the animators' numbers: the leg
+  must be at exactly that reach at `impactAt`. The ground kicks still strike within their `reach` from the eye.
+- **Times** (plan 3.15): every hit lands 0.03 to 0.05 s after `chamberEnd`: the Sparta kick and back kick 0.09, roundhouse
+  0.11, sweep 0.11, dive 0.08, side kick 0.10, knee 0.08, tornado 0.12, wall kick 0.09, tackle 0.08; see `kickData.ts`.
+- **Sweeping kicks strike each man when the boot reaches him** (owner playtest, 2026-12-05: a swept man went down while
+  the boot was still in the bottom-left corner). The leg sweep, roundhouse and tornado (`ARC_MOVES`,
+  `src/weapons/melee/kickArc.ts`) no longer strike everyone in range at `impactAt`. Each has a table made once from its own
+  pose function (the one the viewmodel draws), 480 steps a second on the miss path: the striking ankle's bearing from the
+  look and its reach as a share of its furthest. The boot counts from the first step after `chamberEnd` where it is 0.6 of
+  the way out (sweep 0.108 s, roundhouse 0.090, tornado 0.092) to `liveEnd`. Each frame `Kick.update` checks the steps
+  since the last frame: a man is struck when the boot's bearing crosses his and (his distance - radius) is within the
+  move's `reach` x the reach share then. Once each. The arc says who is reached, not a cone: the right sweep covers about
+  -37 to +53 degrees (ahead at 0.198 s, 30 degrees right at 0.242 s), the right roundhouse about -45 to +33 (ahead at
+  0.11 s), the right tornado about -40 to +47. A man past the arc's end is never struck (the roundhouse used to reach 87
+  degrees). The roundhouse and tornado kick a wall where their boot crosses the look with nobody struck; the dead are still
+  punted at `impactAt`. The roundhouse pose's follow-through after a late hit now loads from where the boot is, not the
+  impact point. Co-op: a guest runs its own `Kick`, so its claims go out per man at the same moments.
+- **The leg sweep's camera:** drops 0.25 m (`camY`, lowest at 0.14 s, back by 0.56 s), tips down 0.175 rad (10 degrees) and
+  swings 0.435 rad (25 degrees) with the boot (`SWEEP_CAM` in `ground.ts`). Most of it is a held turn, a new cue field
+  `camTurn: [pitch, yaw, seconds]` (`CameraRig.turn`, the lift's shape: there in the first quarter, eased back over the rest;
+  view only): 0.095 down and 0.39 toward the sweep from 0.09 s for 0.48 s, fullest at 0.21 s as the boot crosses the middle.
+  The spring kicks (`cam`) snap back in about 0.1 s, so 25 degrees of them only jerked the view (first try, seen in the
+  video). Law 8 counts `camTurn` and has a per-move yaw cap now (`LawSpec.camYaw`, as `camPitch`); the sweep's caps are 0.18
+  pitch and 0.44 yaw, every other move keeps 0.08 and 0.18. `tools/scripts/kick-sheet.mjs` plays `camTurn` too.
+- **The dash kick never runs through him** (owner, 2026-12-05). Before the boot lands the dash closes no nearer than
+  `DASH_KICK.holdShort` 1.15 m to the man it homes on (`Kick.holdShort`: this frame's speed toward him cut to what reaches
+  that distance, the speed across kept, the lunge ended). He is thrown at its own cap `DASH_KICK.throwCap` 26 m/s (throw 16
+  away x 1.3 x the dash's speed scale, at least x1.58), and the player keeps max(speed before the dash, 18) but at most
+  `keepMax` 24, under his throw. On the Test Range (`kick-parkour.mjs`, `KICK=dash KICK_MEASURE=1`, `clear`): the player
+  is 1.51 m or more from his chest through the 0.5 s after the hit; he goes 15.8 m (alive) or 16.5 m (dead).
+- **The vault kick blasts him clear** (owner, 2026-12-05): throw 15 away x 1.5 = 22.5 m/s flat with 3 up (was 13.5 at the
+  common cap 14), its own cap `VAULT_KICK.throwCap` 24. `KICK=vaultOpen` (the range's long panel, open floor behind): he is
+  3.26 m past the landing spot when the feet touch down and 3.26 m or more away through the next 0.5 s; he goes 19.2 m.
+- **A kill on a man stumbling on his feet** (gore has him, `standing`) is thrown as a man on his feet: `kickThrowOf` used the
+  floor table for any body gore had, so a vault-kick kill on a trooper mid-stumble slid at 11 m/s instead of 22.
+- **The flying knee blasts him backward** (owner, 2026-12-05; it used to throw him straight up). Strike way flat along the
+  kick with 0.12 up (`FLYING_KNEE.lift`); throw `FLYING_KNEE.throw` (17 away, 1.0 up, topple 2.4, x the trooper's weight and
+  the knee's scale 1.4: 23.8 m/s flat, 1.4 up), its own cap `FLYING_KNEE.throwCap` 28 (every other kick 14 to 18), reached
+  with speed. On the Test Range a live trooper flies 23.8 m (`air-kicks.mjs`, `AIRKICK=knee AIRKICK_MEASURE=1
+  AIRKICK_WATCH=3`; 18 away gave 27.4 m, 1.8 up 26.1 m). A kill and a body on the floor go the same way
+  (`corpse.throws.flyingKnee` 24 m/s, lift 0.12). It is a juggle kick now, not a pop (the ground
+  knee still pops him up), thrown at up to 28 in the air. It splats on walls and bowls men over (`KickFlight`, no longer in
+  `NO_SPLAT`).
+
+## Kick kills and the hard-kick burst (2026-12-06)
+
+- **A kick kill is heard and marked** (`melee/kickKill.ts`): kicks cut nothing, so a man kicked dead looked knocked down. The
+  kicker hears the owner's `kick_kill` over the kick's own `kick_hit` on every kick kill (any move, the stomp, the hop's plant,
+  and a body their kick threw that kills by bowling or splatting a man, `KickFlight`), and sees the red kill hit marker (the
+  kill marker is `var(--blood)` for every kill; all these paths ask for `kill`). The dying man grunts one of the owner's two
+  `kick_kill_grunt` takes from his head instead of his dying line, on every screen, from the kill (enemies/damage.ts
+  `kickGrunt`); not when his head went, or for a burning man, a husk or a machine. Levels: docs/notes/audio.md, "Kick kills".
+- **The impact burst** (`melee/kickBurst.ts` picks, `fx/recipes/kickBurst.ts` draws): the flying knee, dive kick, boost kick,
+  flying side kick, dash kick and vault kick always, and any other kick whose throw is over 18 m/s (`kickThrowSpeed` in
+  enemies/damage.ts: the slide tackle at speed, 20; the dive, side, tornado and wall kicks reach 18 and no more). A cold grey
+  pop, a puff of dust blown on along the throw, a ring of air square to it (1.5 m across at 18 m/s, in 0.12 s) and a few bits
+  of grit at the contact, sized by the throw speed (x0.7 to x1.5). No blood. At most 4 a frame and 8 alive. In co-op the kicker
+  sends `melee:fx` kind `kickBurst` (contact, way, throw speed) and every screen draws the same (watch.ts `kickBurst`).
+  The kick's `melee:fx` kind `kick` goes out at impact, before an arc kick's boot has reached anyone, so the burst is its own
+  message sent from the hit.
+- **Co-op fixes** (review of K2+K3): a guest's kick replayed on the host punts no body the host's own `KickFlight` follows
+  (`gore.punt`'s `spare`, `Weapons.kickWatches`); a guest's copy of a bowled, Sparta-kicked, swept or splatted man goes down
+  only if the host's did (`toldStands`); the host answers a hop on a man out of the fight with a `spared` nack, so the guest
+  stops counting it; the flight tracker runs on world time (`ctx.time.dt`); the splat ray is skipped for a body flying slower
+  than `SPLAT.minSpeed`.
+- **A kick flying in throws the man, not the body ahead of it** (2026-12-06): flying in at 22 m/s the player's body-check
+  (`enemies/contact.ts`) touched the man a frame or two before the boot, floored him at 3.5 m/s, and the kick then met a man on
+  the floor and only pushed him: from a run-in, the side, dive and knee kicks threw a live trooper 3.4 to 4.2 m. While a kick
+  is flying in and its boot has not landed (`Kick.kickingIn`, through `Weapons.kickingIn`), the body-check neither shoves nor
+  floors anyone. The flying side kick also got its own throw (`FLYING_SIDE_KICK.throw`, 9.4 away, about 16.7 m/s on a trooper;
+  it was 8.8 and held to the kicks' 14 from a stand) and cap (`throwCap` 18): a live trooper flies 10.1 to 14.5 m and bowls a
+  file of three behind him. The flying knee stays the strongest throw (1.4 times it). `tools/scripts/live-throws.mjs` measures
+  every air kick on a live trooper.
+- **The leg sweep and the ledge hook kick his feet out** (owner, 2026-12-06; they used to pop him up, the sweep 7.0 m/s):
+  `damage.ts` `feetOut` knocks him down with no pop (a `FEET_OUT` drift along the kick, 0.8 m/s for the sweep, 3.4 for the
+  hook so he trips off the ledge, and the upper body tipped back against the kick), then gore drives both shins and feet along
+  the boot's way (`sweepFeet`: 9 m/s for the sweep, 8 for the hook, the thighs at half, the chest and head 3 and 1.2 m/s the other
+  way and down). The sweep's hit now goes across, the way the boot travels (`Kick.moveAxis`); the hook's goes back over the lip
+  and to the side. Everything comes from the hit's source, way and bone, so a guest's gore does the same from the host's hit;
+  a kill by either does the same on the death ragdoll. Measured on a real ragdoll (`gore/sweepFeet.test.ts`): his head is on the
+  floor by 0.4 s and under his hips by 0.5, he lies 0.2 m from where he stood; on the range a live trooper never rises (chest
+  down 1.04 m) and lies 0.5 m off; the hooked man goes from the 2 m block's top to the floor below, 2.2 m out. The juggle no
+  longer starts from the sweep (it starts from the ground knee).
+- **Arc kicks and a man flown past**: each frame the boot's bearing is checked against the man's bearing swept from where he
+  was from last frame's eye to where he is now (`kickArc.ts` `arcCross`'s `bearing0`), so the new tornado, whose boot sweeps
+  right as it flies you right, still meets a man it passes between two frames.
+- **The wall kick's chop camera** (`viewmodels/kicks/parkour.ts` `WALL_CAM`): one held turn of 0.26 rad with the sweep and
+  0.08 down plus a small snap, 18.6 degrees of yaw and 5.7 down in all, under the wall kick's own law-8 caps (`WALL_CAPS`, 0.14
+  pitch, 0.34 yaw).
+
+## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
+
+The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4.2). Nothing a player sees changed.
+
+- **Numbers:** every kick block (`KICK`, `STOMP`, `DIVE_KICK`, `FLYING_SIDE_KICK`, `FLYING_KNEE`, `SLIDE_TACKLE`, `LEG_SWEEP`,
+  `ROUNDHOUSE`, `TORNADO`, `WALL_KICK`, `BACK_KICK`) moved from `Kick.ts` to `src/weapons/melee/kickData.ts`, unchanged but for a
+  new `chamberEnd` (the wind-up's end, plan 3.15). `Kick.ts` re-exports them. The same file holds the new moves' blocks
+  (`DASH_KICK`, `VAULT_KICK`, `LEDGE_KICK`, `BOOST_KICK`, `HOP_OVER`, `GROUND_KNEE`, `SPRING_OFF`; nothing plays them yet),
+  `KICK_SOURCE_OF` (move to damage source), `KICK_BASE_FORCE`, `kickSpeedScale()` (x1 at 12.5 m/s to x1.75 at 30),
+  `KICK_RULES` (the numbers of calls C6 to C16) and `timesOf(move)`, which replaced `KickTiming` and the five `*_TIMING`
+  exports. Numbers only: no three.js, no game imports.
+- **Cues:** each move's camera kick, FOV punch, shake and swing sound are data, `cues` on its `KickDef` in
+  `src/weapons/viewmodels/kicks/` (`ground.ts`, `air.ts`, `parkour.ts`). `Kick.ts` is a cue player (`cue()`, `playCue()`):
+
+| `at` | When `Kick.ts` plays it |
+|---|---|
+| a number | that many seconds after the press (0: on the press) |
+| `hit` | the first hit on a live enemy; it also calls `ctx.viewmodel.kickHit?.(1)` so the leg can take the load |
+| `kill` | the first kill |
+| `miss` | the live window closed with nothing hit (the stomp: the heel found no head) |
+
+  A cue is `{ at, cam?: [pitch, yaw, roll], camJitter?, fov?: [degrees, seconds], shake?, sound?: [id, volume, pitch, jitter?] }`.
+  The numbers are the ones `Kick.ts` used inline: for example the Sparta kick is `kick_swing` (jitter 0.05), camera
+  (-0.028, 0.016, -0.024), FOV 3.2 for 0.12 s on the press, and on the hit camera (0.056, ±0.02, 0.036), FOV 5.2 (6.8 for the
+  dive, side and tornado kicks) for 0.16 s and the move's shake. The stomp's camera plunge at 0.095 s is a timed cue.
+  **Not cues** (they depend on what was struck, or are scheduled on the audio clock): each struck man's `kick_hit` and its
+  machine, shield and flesh variants with the side kick's `stomp_impact` and the knee's `hit_punch`; the wall kick's
+  `impact_concrete` push-off; a kick meeting a wall (`kickWall`); a punted grenade; the stomp's `stomp_hit` (delayed to land
+  with the heel) and its `impact_concrete` on a miss.
+- **Rig:** `ViewmodelRig.kick?(move, seconds, variant?)`, `kickHit?(strength)` and `kickAim?(metres)`; `Legs.hit()` stamps
+  `KickFrame.hitT`.
+
+## Air kicks: flying side kick and flying knee (2026-12-05)
+
+F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
+the look-down stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
+source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**,
+unchanged (W used to give the dive kick too). W + A/D is a side kick unless the strafe is carrying you more sideways than forward
+(the tornado's own test, `|lateral speed| > max(2, forward speed x 0.9)`); S + A/D is the tornado.
+
+| | Dive kick (unchanged) | Flying side kick | Flying knee |
+|---|---|---|---|
+| Free launch, nothing in range | forward max(fwd + 8.5, 16.5) m/s, up 2.8, full gravity | forward clamp(fwd + 10, 23, 30) m/s, up 0.8, 85 % of gravity held off for 0.34 s | hop: forward max(fwd, 6) m/s, up 3.2 |
+| Over 0.42 s from a level start (test) | 6.9 m forward, peak 0.10 m, ends 1.7 m lower | 9.6 m forward, peak 0.01 m, ends 0.36 m lower | 2.3 m forward in 0.38 s |
+| Homing | 7.2 m, dot 0.48, 17.5 m/s | 9.5 m, dot 0.62 (narrower), 22 m/s | 4.2 m, dot 0.5, 12 m/s |
+| Damage, force | 65, 300 | 85, 380 (a `heavy` kick: Riot shield stays open longer) | 65, 300 |
+| Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up (cap 14) | 23.8 m/s away, 1.4 up (cap 28; was 1.3 away, 10.6 up) |
+| On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | blasted 23.8 m backward along the floor (was: chest rises 3.1 m) |
+| Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
+
+All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
+connecting gives it back. The knee's strike direction is 0.3 along the kick and 1 straight up, so the damage model throws the man
+up along it: `spartaKick` reads `KICK_THROW[source]` (away, up, topple per unit of weight) and gives the knee's chest impulse the
+same tilt. A kill by either new kick is thrown whole too (`RagdollOptions.throw`, which gore gives to a fresh ragdoll and to a
+body already on its muscles, where `velocity` did nothing: the first build's side-kick kill slid 3 m). Both throws may reach
+14 m/s (`KICK_THROW_MAX`; `KnockdownOptions.maxThrow` / `RagdollOptions.maxThrow`) where every other throw stays at the blast
+cap of 10. Sounds reuse `kick_swing` and `kick_hit`, with `stomp_impact` (side kick) or `hit_punch` (knee) under the hit.
+
+First person (`src/weapons/viewmodels/legs.ts`, `sideKickPose`, `kneePose`): the side kick chambers the right knee high, then
+drives the leg out from the lower right to the middle of the view with the toes turned left (blade of the foot first), the left
+leg glimpsed tucked at the bottom left. The knee swings the right thigh up from below so the knee rises into the lower middle of
+the view, the shin folded back under it; the leg is placed by its thigh and shin directions, not by the foot.
+
+Co-op: as the dive kick. A guest's hit goes out as a claim with its source (class `other`, as `diveKick`); the host's hit goes
+to every screen with source and full 3D direction (`hitWire.ts`), so each copy runs the same throw, the knock-up included. Kicks
+are not drawn on another player's body (nothing in `watch.ts` or `remote.ts` shows any kick), so neither new move is either.
+The new sources are listed with the kicks in `damage.ts` (`KICK_SOURCES`), `net/world/credit.ts` (`PLAYER_MADE`),
+`progression/hardware.ts` (`MELEE_SRC`, the Hydraulic Arm) and `enemies/outpost/chatter/kit.ts` (`KICK_SOURCES`). Tests:
+`src/weapons/melee/kick.test.ts`, "Air kick variations". Probe: `tools/scripts/air-kicks.mjs` (`AIRKICK=side|knee|dive`,
+`AIRKICK_MEASURE=1` for numbers).
+
+## Wall kick, leg sweep and slide tackle (2026-12-05)
+
+The picker (`Kick.start()`) now checks walls first: on a wall run, a climb or a cling, F is the **Wall Kick**; then the stomp;
+then sliding is the **Slide Tackle**; airborne as above; grounded **crouched + A/D** is the **Leg Sweep**, then the roundhouse,
+back kick and Sparta kick as before. The mantle is left alone (the gun is away and the body is going over a ledge).
+
+**Wall Kick** (`wallKickL` / `wallKickR`, source `wallKick`), one behaviour for every wall state. It replaces the old wall-run
+kick, which steered along the look and mostly kicked the wall. It homes onto the nearest live enemy within 8 m standing at least
+0.4 m out from the wall's plane (`findWallTarget`: never one behind the wall, in sight, nearer and toward the look first), at
+20 m/s with a ballistic lift, and the strike follows the kick's own way (`aimDir`), not the view; nothing behind the wall's plane
+is struck and the kick never strikes the wall itself. With nobody in reach it is a movement tool: off the wall at 13 m/s along
+(out of the wall x 0.7 + the look along the wall x 0.75, the part into the wall taken off) and 6.8 m/s up. When the way is more
+than 1 rad off the look (always off a climb or cling, where you face the wall) the view turns to it over the wall jump's
+0.22 s turn. Refreshes the air kick; on a hit, bounces 6.8 up and 4.5 back. 65 damage, force 265, kick scale 1.35, throw
+`KICK_THROW.wallKick` (8.2 away, 2.6 up: a standing trooper goes 8.7 m on open floor). Live from 0.05 to 0.38 s of 0.46 s, long
+enough to arrive from the edge of reach. Player hooks: `wallOut(out)` (the wall's normal for a run, climb or cling) and
+`kickOffWall(velocity, face?)` (leaves the wall as any launch does, so that wall is spent until landing; sets the velocity;
+turns the view) in `src/player/Player.ts`, optional on the `Player` contract. Mid-climb the hands are on the wall
+(`Weapons.occupy`), so `Weapons.update` lets F through to the kick while `player.state === 'climb'`, and `occupy(0)` (the climb
+letting go as the kick starts) no longer cancels a running kick.
+
+**Leg Sweep** (`legSweepL` / `legSweepR`, source `legSweep`, was the slide's `slideKick`): crouched, not sliding, A or D. A low
+spinning sweep toward the strafe side: shifts you 2.2 m/s that way, strikes the shins (`shinL`, `thighL`) of anything within
+2.7 m not straight behind (dot -0.35), legs thrown sideways along the spin (0.85 sideways, 0.15 ahead) through
+`DamageModel.legSweep`, which flips the body onto its back at your feet for the stomp, under a Riot shield too. 42 damage,
+force 220, live 0.08 to 0.26 s of 0.42 s.
+
+**Slide Tackle** (`slideTackle`, source `slideTackle`): sliding + F. One leg driven straight ahead along the slide; you stay in
+the slide at your speed + 3.2 m/s (at least 12.5, at most 19 or what you had + 2). Strikes the thighs and hips (0.85 m up) of
+what is ahead (dot 0.3, 2.9 m). On the first hit the slide keeps 0.55 of its speed so the body goes on ahead of you instead of
+over you: thrown by `KICK_THROW.slideTackle` (9.4 away, 3.0 up, kick scale 1.25), about 9 m on the Test Range with the slide
+3 to 5 m behind it. 50 damage, force 280, live 0.06 to 0.26 s of 0.36 s.
+
+**Timing for the animation pass.** Superseded by the kick cues below: `timesOf(move)` in `melee/kickData.ts` gives every move's
+`duration`, `chamberEnd`, `impactAt` and `liveEnd`. The legs for the wall kick, the sweep and the tackle are still part 2's
+placeholders (now in `viewmodels/kicks/`), keyed to the move's hit and live end through `phaseU`.
+
+Sources: `legSweep` and `slideTackle` replace `slideKick` in `damage.ts` (`KICK_SOURCES`, `KICK_SCALE`, `KICK_THROW`, the lift
+table, the `legSweep` branch), `net/world/credit.ts`, `progression/hardware.ts` and `enemies/outpost/chatter/kit.ts`. Co-op as
+the other kicks: the hit and its 3D direction go to every screen; no kick is drawn on another player's body. Probe:
+`tools/scripts/wall-kicks.mjs` (`KICK=wallrun|climb|cling|sweep|tackle`, `KICK_MEASURE=1`).
+
 ## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
 
 Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so all three stack with each other and with `trommel12` (`src/core/gameplay.ts`, `src/weapons/data.ts`, `src/weapons/mods.ts`, `src/weapons/Weapons.ts`, `src/weapons/handling.ts`, `src/contracts/shop/data.ts`, `src/ui/screens/catalogue.ts`, `src/weapons/watch.ts`). `WEAPONS.buzzsaw.spread` (`0.012`) is untouched by all three.

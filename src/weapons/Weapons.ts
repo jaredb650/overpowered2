@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
-import { CG, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
@@ -138,6 +138,14 @@ export class Weapons implements WeaponSystem, Guard {
   meleeHold: MeleeHold | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
   private meleeHeldT = -1;
+  get kickingIn(): boolean {
+    return this.kicker.kickingIn;
+  }
+
+  kickWatches(char: CharacterInstance | null, handle: unknown): boolean {
+    return this.kicker.flight.watches(char, handle);
+  }
+
   get meleeHeld(): number {
     return this.meleeHeldT;
   }
@@ -1208,6 +1216,12 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   occupy(seconds: number): void {
+    // Hands given back while a kick runs: only the wall kick off a climb does that (the climb lets go as the kick starts).
+    // Releasing the hands stops nothing, least of all that kick.
+    if (seconds <= 0 && this.kicker.active) {
+      this.occupied = 0;
+      return;
+    }
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
     this.stopEverything();
     this.occupied = seconds;
@@ -1379,6 +1393,13 @@ export class Weapons implements WeaponSystem, Guard {
     this.syncAkimbo();
 
     if (this.holstered) return;
+    // Climbing a wall, both hands are on it and the gun is away, but the feet are free: F kicks off the wall (Kick.ts).
+    if (this.occupied > 0 && c.player.state === 'climb' && this._allowedSlot === null && c.input.pressed('melee')
+      && this.kicker.canStart && this.meleeHold?.locked?.() !== true) {
+      this.occupied = 0;
+      this.startKick();
+      return;
+    }
     if (this.occupied > 0) {
       this.occupied -= dt;
       return;
@@ -1396,6 +1417,11 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateDrySwap(dt);
 
     if (this.kicker.active) {
+      // After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse (Kick.canStart says when).
+      if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {
+        this.startKick();
+        return;
+      }
       this.kicker.update(dt);
       this.endContinuous();
       return;

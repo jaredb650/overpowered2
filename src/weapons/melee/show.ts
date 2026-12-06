@@ -79,6 +79,20 @@ export class MeleeShow {
     this.tell('sound', at ?? this.ctx.player.eye, null, null, pitch, at ? 1 : 0, id);
   }
 
+  /**
+   * A kick that may have thrown the dead (kicks-and-parkour 3.10): the others punt their own dead with the same numbers
+   * and hear the kick from the kicker. `move` is the KickMove.
+   */
+  kick(origin: THREE.Vector3, dir: THREE.Vector3, impulse: number, range: number, move: string): void {
+    this.tell('kick', origin, dir, null, impulse, range, move);
+  }
+
+  /** A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it (fx/recipes/kickBurst.ts). */
+  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number): void {
+    this.ctx.fx.kickBurst?.(point, dir, speed);
+    this.tell('kickBurst', point, dir, null, speed, 0, 'light');
+  }
+
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string): void {
     if (!this.ctx.coop) return;
     const t = this.told;

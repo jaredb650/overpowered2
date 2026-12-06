@@ -103,7 +103,8 @@ their saves reload the page mid-capture. These are scripted stills, not a human 
 | `def.ts` | `ViewDef` (one per weapon), `Anim` (per-frame state a clip reads), `HandCtl` (where a hand wants to be) |
 | `arms.ts` | One skinned mesh per arm: sleeve, bracer, glove, 19 bones, two-bone IK |
 | `offhand.ts` | Left hand's own life: grenade, walkie, designator, sonar tap, stim injection |
-| `legs.ts` | First-person legs for a slide and a vault: three rigid pieces a leg, posed by a two-bone solve |
+| `legs.ts` | First-person legs: three rigid pieces a leg (meshes, `place()`), the slide and vault poses, and the kick driver (builds each kick's `KickFrame`, calls its pose, places the legs, takes the gun's `dip`) |
+| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
 | `poses.ts`, `curves.ts`, `spring.ts` | Finger poses, timing curves, exact closed-form springs |
 | `kit/mesher.ts` | Procedural hard-surface builder. A part's whole surface is one buffer. Normals go through the inverse transpose, so `sheared(zPerY)` (a leaning prism with a straight Z bore) shades true |
 | `kit/materials.ts` | The one shader for every opaque surface, the decal atlas, perk looks, light band |
@@ -582,7 +583,9 @@ Stills: `tools/out/carbine/`.
 | Gun placement | `pos`, `rot` in the `ViewDef`. Sword: `REST` |
 | Bob, sway, sprint pose | `sampleMotion` and `composeGun` in `rig.ts`. Mirror changes in `composeLeftGun` |
 | What a move does to gun and hand | `ANIM` and the targets in `src/player/moveAnim.ts`. Hand targets are view space, compressed to what the 58 degree view shows at arm's length: about 23 cm tall at 42 cm out |
-| Leg poses | `LEG_POSES` in `legs.ts`, body frame, eye at the origin |
+| Leg poses | Slide and vault: `LEG_POSES` in `legs.ts`, body frame, eye at the origin. Kicks: `POSES` and the move's `anim` in `kicks/ground.ts`, `air.ts` or `parkour.ts`, view space (`space: 'body'` turns a move with the look's pitch) |
+| A kick's camera, FOV, shake and swing sound | its `cues` in the same family file; `Kick.ts` plays them (`docs/notes/weapons.md`, "Kick cues") |
+| Is a kick right? | `KICK_LAWS_PRINT=<move> npx vitest run src/weapons/viewmodels/kicks/laws.test.ts --silent=false` prints its numbers against the nine laws; a move in its file's `DONE` list must pass. Pictures: `tools/scripts/kick-sheet.mjs` |
 | Sword arcs | `CUT1..3` (each `cutThrough({ side, off, aim, pivot, hilt, blade })`), `CLEAVE_CUT` (arcs), `SWINGS` (times), `PIVOT`, `LET_GO`, `STAB`, `SPIN_TURN` in `models/swordClip.ts`; the solver in `models/swordCut.ts`; `STEEL_TRAIL` in `models/swordSmear.ts`; `COCK`, `PARRY` in `models/swordGuard.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
 | Key 5's other four | `REST` and `moves` in `models/knife.ts`, `crowbar.ts`, `shovel.ts`, `baton.ts`; the clip they share is `models/melee.ts` |
 | Dark or bright gun | `FILL_*`, `MOON_FLOOR` in `rig.ts`, the two floors in `LIGHT_BAND` |
@@ -1023,6 +1026,36 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   `akimbo`, `shot`, `lock`, `reload`, `swap`, `draw` as triggers for `tools/sheet.mjs`). Both use the game's renderer
   (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
   undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.
+
+## The kicks' animations (kicks-and-parkour, 2026-12-05 and 06)
+
+Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
+`legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
+`impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
+
+- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
+  hold, snap out and take a hit load. The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
+  shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
+  skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
+  (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
+- **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
+  and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
+  quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
+  Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
+- **Wall and parkour** (Neon, `a442b9e03`): the wall kick (`wallKickL` left leg with the wall on the right, `wallKickR` its mirror
+  to under 1 mm) is a straight side kick to 1.09 m on the open side, a dead hold with the hit load, then a downward chopping
+  sweep across the screen and off the far bottom corner. Its chop's camera turns 18.6 degrees with the sweep and 5.7 down
+  (`WALL_CAM`, a held `camTurn`, under its own caps `WALL_CAPS`, 2026-12-06). Off a climb or a cling the legs stay tucked off the
+  wall until 0.13 s. The dash kick, the vault kick (both feet over y -0.30 while within 0.7 m ahead) and the ledge kick (a low
+  ankle hook at y -0.36, or a front push further in) close the family.
+- **Where each man is struck** follows the drawn boot: the leg sweep, roundhouse and tornado build a bearing table from the pose
+  function itself (`weapons/melee/kickArc.ts`, made the first time it is asked for, so a new animation changes it with nothing
+  cached), and each man is struck when the boot crosses him (docs/notes/weapons.md).
+
+The reel of every kick on the Test Range is `tools/scripts/kick-reel.mjs` (a `tools/clip.mjs` script, `REEL=1..4`, a chapter a
+run, title cards and a camera that follows the kicked man drawn by the script, not the game).
 
 ## The execution katana (`execution.ts`, `katanaKit.ts`, `models/sword.ts`, `models/saya.ts`, 2026-12-05)
 

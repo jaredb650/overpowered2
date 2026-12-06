@@ -65,8 +65,14 @@ export function subjectOfSource(source: string): Subject | null {
 
 /** Kills that are a blade's: the run of these makes "reclassify the threat". */
 export const BLADE_SOURCES: ReadonlySet<string> = new Set(['sword', 'sword_wave', 'sword_deflect', 'knife']);
-/** Kick sources (src/weapons/melee/Kick.ts): a basic and a back kick are both 'kick'; the stomp is 'stomp'. */
-export const KICK_SOURCES: ReadonlySet<string> = new Set(['kick', 'diveKick', 'slideKick', 'roundhouse', 'tornado', 'wallKick']);
+/**
+ * Kick sources (src/weapons/melee/Kick.ts): a basic and a back kick are both 'kick'; the stomp is 'stomp'. The hop's plant
+ * (`kickHop`) is not a kick to them, nor a body thrown into a wall or a man (`wallSplat`, `bodyBowl`).
+ */
+export const KICK_SOURCES: ReadonlySet<string> = new Set([
+  'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee',
+]);
 const BLUNT_SOURCES: ReadonlySet<string> = new Set(['shovel', 'crowbar', 'baton']);
 
 /** The nickname fact for a subject: "Sword guy, left side!" (`nickSword` in lines.json). Only the gear a man is named by. */

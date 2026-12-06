@@ -48,6 +48,7 @@ import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
 import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
+import { HOP_OVER } from '../weapons/melee/kickData';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
 import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
@@ -350,6 +351,7 @@ export class EnemyManager implements EnemySystem {
     this.director.reset();
     this.telegraphs.clear();
     this.debris.clear();
+    this.model.walls.clear();
     this.spawner.reset();
     this.outpost?.reset();
     this.linkedPairs.reset();
@@ -598,6 +600,8 @@ export class EnemyManager implements EnemySystem {
       this.alwaysOn.update(this.alive, this.onHost, true);
       ctx.coop.world.updateGuests();
       this.updateDying(dt);
+      // Men a kick stuck to a wall: a guest holds its own copies, from the host's `wallSplat` hit (plan 3.12).
+      this.model.walls.tick(dt);
       this.telegraphs.update(dt);
       this.outpost?.suppression.update(dt);
       // What the villain's jammer does to this player's own sonar and minimap, from the host's word.
@@ -648,6 +652,7 @@ export class EnemyManager implements EnemySystem {
       this.sensePlayer();
     }
     this.updateDying(dt);
+    this.model.walls.tick(dt);
     this.updateStrikes();
     this.telegraphs.update(dt);
     this.debris.update(dt);
@@ -1551,6 +1556,23 @@ export class EnemyManager implements EnemySystem {
       if (this.ctx.physics && !this.director.clearLine(origin, e.center)) continue;
       e.pressure = Math.min(1, e.pressure + 0.09);
     }
+  }
+
+  /**
+   * A stunned or kneeling man the player can hop over (kicks-and-parkour plan 3.8): alive, a man (not a boss or a machine,
+   * `hop.maxMass` or lighter), not on fire, not held, not in an execution, not lying flat (that is the stomp's), and one of:
+   * staggered with more than `hop.staggerLeft` to go, dazed, his riot shield kicked open, surrendered or cowering on his knees,
+   * cuffed, or getting up off the floor. Read on the kicker's screen, from this screen's copy.
+   */
+  hoppable(enemy: EnemyInstance): boolean {
+    const e = enemy as Enemy;
+    if (!e.alive || e.isBoss || e.def.machine || e.def.mass > HOP_OVER.maxMass) return false;
+    if (e.burning > 0 || e.carried || e.downed || e.frozen > 0 || e.entrance !== 'none' || e.dying > 0) return false;
+    const s = soldierOf(e);
+    if (s?.executing || s?.collared) return false;
+    if (e.stagger > HOP_OVER.staggerLeft || e.shieldBroken > 0 || e.rising > 0) return true;
+    if (!s) return false;
+    return s.injuries.concussedUntil > this.w.now || s.surrendered || s.fate === 'surrender' || s.corner === 'cower' || s.cuffed;
   }
 
   /** Knocks a living man flat along `dir` at `speed` m/s (host and solo only); false for a boss, a machine or a held body. */

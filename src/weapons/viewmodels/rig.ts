@@ -627,9 +627,17 @@ export class Rig implements ViewmodelRig {
     this.a.sink = Math.max(0, metres);
   }
 
-  kick(move: KickMove, seconds: number): void {
+  kick(move: KickMove, seconds: number, variant?: number): void {
     this.a.swing = null;
-    this.legs.kick(move, seconds);
+    this.legs.kick(move, seconds, variant);
+  }
+
+  kickHit(strength: number): void {
+    this.legs.hit(strength);
+  }
+
+  kickAim(metres: number): void {
+    this.legs.setAim(metres);
   }
 
   setCharge(amount: number): void {

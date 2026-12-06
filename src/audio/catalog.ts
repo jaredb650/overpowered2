@@ -219,6 +219,15 @@ export const PAIN_LEVEL = { grunt: 0.3, oof: 0.3, yelp: 0.34, cut: 0.32 } as con
  * cannot take its voice in a full mix.
  */
 export const PAIN_NEAR = 15;
+/**
+ * The owner's kick kill sounds (weapons/melee/kickKill.ts), levelled by the game's own meter (analyze.ts `loudness`, the loudest
+ * 50 ms) against the kick's foley as the game plays it: `kick_impact` reads 0.71 at play volume 1 (`impact_flesh` under it). The
+ * kicker's kill confirm sits at 0.85, about 1.5 dB over the impact it lands on, so it is heard through it; the dying man's grunt
+ * at 0.40, over a pain yelp (0.23) and under the impact's crack, which it follows by its own 0.1 s lead-in. `KICK_KILL_LOUD` is
+ * each file's own reading (the grunt's the mean of its two takes, 0.261 and 0.285). The files keep their start as the owner made it.
+ */
+export const KICK_KILL_LEVEL = { confirm: 0.85, grunt: 0.4 } as const;
+export const KICK_KILL_LOUD = { confirm: 0.1977, grunt: 0.2728 } as const;
 export const PAIN_FAR = 80;
 export const PAIN_PRIORITY = 6;
 /**
@@ -920,6 +929,14 @@ const gunShots: SoundDef[] = [
   // Sparta kick & head stomp (owner, 2026-11-27/29): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.
   shot('kick_swing', 'kick_swing.mp3', 'player', 0.16, 0.1517, { maxVoices: 2, pitchJitter: 0.05 }),
   shot('kick_impact', 'kick_impact.mp3', 'gore', 0.52, 0.3061, { critical: true, family: undefined, familyMax: undefined, maxVoices: 3, perFrame: 1, priority: 8, pitchJitter: 0.04, near: 8, far: 70, send: 0.12, duck: [0.18, 0.2] }),
+  // Kick kills (owner, 2026-12-06: kickKill.mp3, kickKill Grunt.mp3, kickKill Grunt2.mp3; docs/notes/audio.md, "Kick kills").
+  { ...shot('kick_kill', 'kick_kill.mp3', 'reward', KICK_KILL_LEVEL.confirm, KICK_KILL_LOUD.confirm, { critical: true, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0 }), fallback: 'hit_marker_kill' },
+  {
+    ...MIX.voice, ...VOICE_LINE, priority: PAIN_PRIORITY, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: PAIN_NEAR, far: PAIN_FAR,
+    pitchJitter: 0.03, critical: false, volume: KICK_KILL_LEVEL.grunt / KICK_KILL_LOUD.grunt, id: 'kick_kill_grunt', kind: 'sample', loop: false,
+    // Two takes, each listed twice: a pack has at least three entries, and this keeps the two at even odds.
+    fallback: 'vox_pain', files: ['kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3', 'kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3'],
+  },
   shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
