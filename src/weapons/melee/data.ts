@@ -117,12 +117,20 @@ export interface DashDef {
   fov: number;
 }
 
-const SWORD_FEEL = { sound: 'sword_swing' } as const;
+/**
+ * The katana's own swing sounds (docs/proposals/katana-sound.md): its two light cuts a little apart in pitch, the third the
+ * heavy sweep. The other four of key 5 keep theirs.
+ */
+const SWORD_FEEL = [
+  { sound: 'katana_swing_light', pitch: 1.02 },
+  { sound: 'katana_swing_light', pitch: 0.97 },
+  { sound: 'katana_swing_heavy', pitch: 1 },
+] as const;
 
 /** The three swings of the katana keep their first-game timing and damage from SWORD.chain; only the reach is new. */
 const katana: MeleeDef = {
   chain: SWORD.chain.map((s, i) => ({
-    ...SWORD_FEEL,
+    ...SWORD_FEEL[i]!,
     move: s.move, seconds: s.seconds, mult: s.mult, sweep: s.sweep, shake: s.shake, hitStop: s.hitStop, killStop: s.killStop,
     kick: s.kick, fov: s.fov, impact: s.impact, lean: s.lean,
     // A blade of 0.86 m on an arm's length, and a step: 2.8 to 3 m to the front of a body, the long flat third the most.
@@ -133,7 +141,7 @@ const katana: MeleeDef = {
   step: 0.8, stepSpeed: 9,
   pointBlank: 0.55,
   type: 'slash', heads: false, slices: true,
-  flesh: 'sword_contact', machine: 'impact_metal', armourSound: 'impact_armor', wall: 'sword_hit2', wallDecal: 'slash', sparks: 12,
+  flesh: 'katana_flesh_hit', machine: 'katana_hit_machine', armourSound: 'katana_hit_armor', wall: 'katana_hit_wall', wallDecal: 'slash', sparks: 12,
 };
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
@@ -297,7 +305,7 @@ export const ENERGY = {
   cone: 0.1,
   parry: 2,
   /** The idle hum: a loop, its volume, and its pitch at rest and in a swing. */
-  hum: { id: 'railgun_charge_loop', volume: 0.1, rest: 0.32, swing: 0.5 },
+  hum: { id: 'katana_energy_hum', volume: 0.1, rest: 1, swing: 1.12 },
 } as const;
 
 /** Which of the weapon ids are swung. */

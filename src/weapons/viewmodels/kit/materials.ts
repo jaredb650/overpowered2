@@ -504,7 +504,7 @@ if (vmKindId > 0.5 && vmKindId < 1.5) {
   float across = vSurf.z;
   // Sunk into a body: past the cut-off the blade is not drawn, and the steel at the cut is dark and wet.
   if (vOP.z < uSink) discard;
-  float vmWet = 1.0 - smoothstep(0.0, 0.015, vOP.z - uSink);
+  float vmWet = 1.0 - smoothstep(0.02, 0.06, vOP.z - uSink); // 2 cm solid at the cut, gone by 6 cm (1.5 cm read as a few pixels)
   vmEdge = 0.0;
   float grainAlong = vmTri(tDetail, vOP * vec3(26.0, 26.0, 0.9), vmW, 3.0).b;
   float line = 0.6 + 0.055 * sin(vOP.z * 46.0 + vmBig.a * 5.0) + (vmFine.a - 0.5) * 0.1;

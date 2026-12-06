@@ -7,6 +7,14 @@ import * as THREE from 'three';
 import type { Ctx, SlashKind } from '../../core/contracts';
 import type { MeleeFx } from '../../core/gameplay';
 
+const _back = new THREE.Vector3();
+
+/** The sparks of a guard's cut, back toward where the shot came from, and its two halves flying on (fx/recipes/halves.ts). */
+export function deflectFx(ctx: Ctx, at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+  ctx.fx.sparks(at, _back.copy(incoming).negate(), parry ? 24 : 10, 0xfff2cc);
+  ctx.fx.bulletHalves?.(at, incoming, parry);
+}
+
 export class MeleeShow {
   /** Reused: read at once by whoever listens. */
   private readonly told: MeleeFx = { kind: 'slash', a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), x: 0, y: 0, look: 'light' };
@@ -32,6 +40,19 @@ export class MeleeShow {
   slam(position: THREE.Vector3, impact: number, along: THREE.Vector3): void {
     this.ctx.fx.slam(position, impact);
     this.tell('slam', position, along, null, impact, 0, 'light');
+  }
+
+  /**
+   * The katana's guard cut a shot at `at` (melee/deflect.ts), the shot going `incoming`: sparks and the shot's two halves
+   * there, and the block's or the parry's ring of steel. The swinger hears it in their own head; the others hear it from
+   * the cut point, with the same sparks and halves (weapons/watch.ts).
+   */
+  deflect(at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+    const { audio } = this.ctx;
+    const sound = parry ? 'katana_deflect_parry' : 'katana_deflect_block';
+    deflectFx(this.ctx, at, incoming, parry);
+    audio.play(sound, { pitchJitter: 0.05 });
+    this.tell('deflect', at, incoming, null, parry ? 1 : 0, 0, sound);
   }
 
   /** A sound of the swing that the swinger hears in their own head: the others hear it from the swinger. */

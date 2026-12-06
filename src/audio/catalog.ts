@@ -1123,6 +1123,84 @@ const execSamples: SoundDef[] = [
   execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
 ];
 
+/**
+ * The katana's own sounds (sfx/katana, 2026-12-05: ElevenLabs Sound Generation, the owner's picks from the audition kit,
+ * docs/proposals/katana-sound.md; mono 44.1 kHz 160 kbit/s, copied as delivered, nothing cut from the start). Each id is a pack
+ * the bank measures and matches to the mix at load (`files`), so `level` is how loud it lands on the game's meter (the audio
+ * report's `mixLoud`), set against what the katana played before: its old swing 0.052, flesh hit 0.18 with a synth slice 0.20
+ * over it, plate 0.21, deflect 0.165, draw 0.126, a severed limb 0.20. Fewer than three takes repeat to three, as `execPack`'s do.
+ * The katana's swings are timed in Melee (SOUND_PEAK) to peak as its blow lands. The Shiv, Prybar, Spade and Cosh keep the
+ * `sword_*` sounds they borrow.
+ */
+function katana(id: string, files: readonly string[], level: number, fallback: string, mix: MixClass, over: Partial<MixProfile> = {}): SoundDef {
+  const list = files.length < 3 ? Array.from({ length: 3 }, (_, i) => files[i % files.length]!) : files;
+  return {
+    ...MIX[mix], ...over, critical: false, volume: level / 0.3, id, kind: 'sample', loop: false, fallback,
+    files: list.map(f => `katana/${f}.mp3`),
+  };
+}
+const takesOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name}_${i + 1}`);
+
+/** A swing heard in the swinger's head: never thinned by a crowd of hits. */
+const KATANA_SWING: Partial<MixProfile> = { priority: 7, maxVoices: 4, perFrame: 2, pitchJitter: 0.05 };
+/** The blade on a body, heard by everyone near: 6 to 10 m full, gone by 80. A tornado or a cleave strikes several at once. */
+const KATANA_BODY: Partial<MixProfile> = { priority: 6, maxVoices: 4, perFrame: 3, family: 'gore', familyMax: 10, near: 8, far: 80, pitchJitter: 0.04 };
+/** The blade on something hard. */
+const KATANA_HARD: Partial<MixProfile> = { priority: 5, maxVoices: 4, perFrame: 2, near: 8, far: 80, pitchJitter: 0.07 };
+/** A shot cut by the guard: up to ten a second in a stream, so out of the impact family that thins a crowd of hits. */
+const KATANA_DEFLECT: Partial<MixProfile> = { priority: 7, maxVoices: 4, perFrame: 2, family: undefined, familyMax: undefined, near: 8, far: 90, pitchJitter: 0.05 };
+/** Handling: quiet and close. */
+const KATANA_HANDS: Partial<MixProfile> = { priority: 4, near: 2, far: 15 };
+
+/** The energy blade's hum, a loop: the take's last 150 ms crossfaded into its head (1.75 s). Its loudness on the meter is 0.137. */
+const KATANA_HUM = { level: 0.15, loud: 0.137 } as const;
+
+const katanaSamples: SoundDef[] = [
+  // The three cuts of the chain: the light pair (swings 1 and 2) and the heavy third, louder than the old swing (0.052) so
+  // the cut of the air is heard, and well under the hits so a blow jumps out over it.
+  katana('katana_swing_light', takesOf('katana_swing_light', 4), 0.08, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_swing_heavy', takesOf('katana_swing_heavy', 3), 0.1, 'sword_sweep', 'player', KATANA_SWING),
+  // The stab and each of the flurry's six (Melee pitches them 1.00 to 1.30).
+  katana('katana_stab', takesOf('katana_stab', 3), 0.085, 'sword_sweep', 'player', KATANA_SWING),
+  // The combo moves' swings, and the sting under each move's name.
+  katana('katana_cleave', ['katana_cleave_swing_1'], 0.12, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_tornado', ['katana_tornado_1'], 0.13, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_wave', ['katana_wave_1'], 0.12, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_shing', ['katana_shing_1'], 0.075, 'sword_deflect', 'player', { priority: 6, pitchJitter: 0.03 }),
+  // The dash out of a run and a chained stab's lock. The Furrow's bayonet keeps `blade_dash`.
+  katana('katana_dash', ['katana_dash_1'], 0.1, 'sword_sweep', 'player', KATANA_SWING),
+  // The cleave split into the floor.
+  katana('katana_cleave_land', ['katana_cleave_land_1'], 0.22, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
+  // On a body: the steel's bite (a hit), the cut through (a kill), a limb taken, a head taken; the energy blade's dry sear.
+  katana('katana_flesh_hit', takesOf('katana_flesh_hit', 4), 0.24, 'flesh_slice', 'gore', KATANA_BODY),
+  katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7 }),
+  katana('katana_sever', ['katana_sever_1'], 0.2, 'limb_sever', 'gore', KATANA_BODY),
+  katana('katana_behead', ['katana_behead_1'], 0.22, 'limb_sever', 'gore', KATANA_BODY),
+  katana('katana_energy_sear', ['katana_energy_sear_1', 'katana_energy_sear_2'], 0.22, 'flesh_slice', 'gore', KATANA_BODY),
+  // On something hard: a plate, a machine's hull, a wall (Melee plays the wall at 0.7).
+  katana('katana_hit_armor', takesOf('katana_hit_armor', 3), 0.2, 'impact_armor', 'impact', KATANA_HARD),
+  katana('katana_hit_machine', takesOf('katana_hit_machine', 3), 0.17, 'impact_metal', 'impact', KATANA_HARD),
+  katana('katana_hit_wall', takesOf('katana_hit_wall', 3), 0.12, 'impact_metal', 'impact', KATANA_HARD),
+  // The guard: raised, a shot blocked (three takes, a stream of them), a shot parried (3 dB over a block).
+  katana('katana_guard_raise', ['katana_guard_raise_1'], 0.06, 'sword_block', 'foley', KATANA_HANDS),
+  katana('katana_deflect_block', takesOf('katana_deflect_block', 3), 0.16, 'sword_deflect', 'impact', KATANA_DEFLECT),
+  katana('katana_deflect_parry', ['katana_deflect_parry_1'], 0.22, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
+  // Drawn: steel from the scabbard, or the energy blade lighting.
+  katana('katana_draw', ['katana_draw_1'], 0.12, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
+  katana('katana_energy_ignite', ['katana_energy_ignite_1'], 0.13, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
+  // The energy blade's swing, the steel's cut of the air low under it (Melee.beginSwing).
+  katana('katana_energy_swing', takesOf('katana_energy_swing', 2), 0.09, 'lance_plasma', 'player', KATANA_SWING),
+  {
+    ...MIX.loop3d, near: 2, far: 12, volume: KATANA_HUM.level / KATANA_HUM.loud, id: 'katana_energy_hum', kind: 'sample', loop: true,
+    file: 'katana/katana_energy_hum.mp3', fallback: 'railgun_charge_loop',
+  },
+  // For the katana executions, not played yet: a slow quiet draw, the chest stab and twist, the blood flicked off, the sheath.
+  katana('katana_exec_draw_quiet', ['katana_exec_draw_quiet_1'], 0.1, 'weapon_draw_blade', 'foley', KATANA_HANDS),
+  katana('katana_exec_stab_twist', ['katana_exec_stab_twist_1'], 0.46, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
+  katana('katana_exec_blood_shake', ['katana_exec_blood_shake_1'], 0.12, 'sword_sweep', 'foley', KATANA_HANDS),
+  katana('katana_sheath', ['katana_sheath_1'], 0.12, 'weapon_holster', 'foley', KATANA_HANDS),
+];
+
 function group(id: string, members: readonly string[]): SoundDef {
   return { ...MIX.impact, id, kind: 'group', loop: false, members };
 }
@@ -1176,21 +1254,6 @@ const stacks: SoundDef[] = [
     { id: 'stomp_crunch', volume: 0.76, delay: 0.01 },
     { id: 'stomp_splat', volume: 0.75, delay: 0.02 },
   ]),
-  // The katana's stab and combo moves: stand-ins built from its own recordings and synth layers, until real ones come.
-  stack('katana_stab', [{ id: 'sword_swing', pitch: 1.35, duration: 0.2, volume: 0.75 }, { id: 'sword_sweep', pitch: 2, duration: 0.16, volume: 0.45 }]),
-  stack('katana_cleave', [{ id: 'sword_windup', pitch: 2.2, duration: 0.2, volume: 0.5 }, { id: 'sword_swing', pitch: 0.78, delay: 0.16, duration: 0.35 }]),
-  stack('katana_cleave_land', [{ id: 'sword_slam', pitch: 1.1 }, { id: 'impact_concrete', pitch: 0.7, volume: 0.8 }]),
-  stack('katana_tornado', [
-    { id: 'sword_sweep', pitch: 0.9, duration: 0.32 },
-    { id: 'sword_sweep', pitch: 1.25, delay: 0.16, duration: 0.34, volume: 0.85 },
-    { id: 'sword_swing', pitch: 0.85, delay: 0.05, volume: 0.6 },
-  ]),
-  stack('katana_wave', [
-    { id: 'sword_windup', pitch: 3, duration: 0.14, volume: 0.5 },
-    { id: 'sword_sweep', pitch: 0.8, delay: 0.05, duration: 0.5 },
-    { id: 'sword_swing', pitch: 1.1, delay: 0.05, volume: 0.7 },
-  ]),
-  stack('katana_shing', [{ id: 'sword_deflect', pitch: 0.75, volume: 0.45 }]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),
@@ -1247,7 +1310,7 @@ const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...execSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );

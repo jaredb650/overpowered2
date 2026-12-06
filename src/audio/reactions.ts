@@ -352,9 +352,13 @@ export class Reactions {
    * One recorded rip with its bone in it, over the synth `limb_sever` that whoever cut it plays, and the stump spraying
    * after it. It replaces the bone snap, tear and spill that used to be layered here, which together were mud.
    */
-  private onSevered({ enemy, damage }: GameEvents['enemy:severed']): void {
+  private onSevered({ enemy, region, damage }: GameEvents['enemy:severed']): void {
     if (isMachine(enemy) || enemy.id === 'titan') return;
-    this.play('limb_rip', damage.point, 1, 1, 0.01);
+    // The katana's edge takes it clean: its own chop through the joint, or through the neck. The energy blade's cut is
+    // cauterized and already heard as its sear (Melee).
+    const katana = damage.type === 'slash' && (damage.source === 'sword' || (damage.source.startsWith('sword_') && damage.source !== 'sword_deflect'));
+    if (katana && damage.vaporize) return;
+    this.play(katana ? (region === 'head' ? 'katana_behead' : 'katana_sever') : 'limb_rip', damage.point, 1, 1, 0.01);
     this.spray(damage.point, 0.3);
   }
 

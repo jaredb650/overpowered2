@@ -806,7 +806,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.14,
     interval: 0.25, damage: 75, severMult: 3.5, force: 60,
     muzzle: 'smg', tracer: 'bullet',
-    sounds: [], reloadFoley: [], drawSound: 'weapon_draw_blade',
+    sounds: [], reloadFoley: [], drawSound: 'katana_draw',
     recoil: 0, kick: 0, shake: 0.01,
   },
   // Key 5's family. Swings, reach and what each does to a body are MELEE in melee/data.ts; these rows are what every weapon

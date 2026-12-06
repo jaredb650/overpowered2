@@ -37,7 +37,8 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist',
+    'bulletHalves']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -165,6 +166,22 @@ const switchAndFire = weapon => {
   ctx.input.simulate('fire', true);
 };
 
+/**
+ * Enemy shots at the player from 14 m ahead, `times` ms from now, a little left and right in turn and aimed at the chest: for
+ * the katana's guard to cut (the same shots as tools/scripts/katana-range.mjs).
+ */
+const incomingShots = times => {
+  const { ctx } = window.__op2;
+  const P = ctx.player;
+  times.forEach((t, i) => setTimeout(() => {
+    const from = P.eye.clone().addScaledVector(P.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = P.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
 const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
 /** Presses `action` for a frame or two every `every` ms until stopped: a semi-auto fired over and over. */
 const pump = ([action, every]) => {
@@ -597,16 +614,33 @@ const CASES = [
   { id: 'sword', weapon: 'sword', fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings === s.sent.fire && w.watched.swings >= 2, `every swing arrived (${s.sent.fire} and ${w.watched.swings})`, w.watched);
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-energy', weapon: 'sword', mods: ['swordEnergy'], fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing', 'lance_plasma'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_energy_swing', 'katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-stab', weapon: 'sword', action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings >= 1, 'the stab arrives', w.watched);
-      alike(s, w, ok, { same: ['ring'], ends: ['ring'], tol: 0.05 });
+      alike(s, w, ok, { same: ['ring'], ends: ['ring'], sounds: ['katana_stab'], tol: 0.05 });
+    } },
+  // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
+  // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut
+  // the sparks and the shot's two halves where it was cut, and hear it there.
+  { id: 'sword-guard', weapon: 'sword', action: 'aim', fire: { hold: 1700 }, incoming: [450, 600, 750, 900, 1050], settle: 700, shotAt: 760,
+    expect(s, w, ok) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the shots (${cuts} of 5)`, s.log.fx);
+      ok(w.watched.guards >= 1, 'their guard came up on this screen', w.watched);
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
+      // The halves and the sparks are drawn together (melee/show.ts deflectFx); sparks are not compared, as the parry's
+      // returned shot and the lane's walls throw their own.
+      alike(s, w, ok, { same: ['bulletHalves'], ends: ['bulletHalves'], tol: 0.05 });
+      ok(n(w.log.fx, 'sparks') >= cuts, `sparks at every cut (${n(w.log.fx, 'sparks')} for ${cuts})`, w.log.fx);
+      const heard = id => n(w.log.sounds, id);
+      ok(heard('katana_deflect_block') + heard('katana_deflect_parry') === cuts, `each cut heard at the cut (${heard('katana_deflect_block')} blocks, ${heard('katana_deflect_parry')} parries)`, w.log.sounds);
+      ok(heard('katana_guard_raise') >= 1, 'the guard\'s raise heard from them', w.log.sounds);
     } },
   { id: 'judge', weapon: 'judge', fire: { pump: 550, ms: 1300 }, settle: 700, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'rivet', weapon: 'rivet', fire: { pump: 180, ms: 900 }, settle: 700, shotAt: 200, expect: gun() },
@@ -974,6 +1008,7 @@ export default async function (host, { sleep, outDir }) {
         } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else await shooter.evaluate(hold, [action, true]);
+        if (c.incoming) await shooter.evaluate(incomingShots, c.incoming);
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
         if (fire.afterSwitch) {
           await pair();

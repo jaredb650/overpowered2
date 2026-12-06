@@ -62,6 +62,57 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `game:state` | `ui_open` and `ui_close` around pause, `game_over` |
 | Every 14 to 32 s, 22 to 45 m away | `metal_groan` in the Core, Foundry and Transit, `steam_burst` in the Refinery |
 
+## The katana
+
+The katana's own sounds (2026-12-05), the owner's picks from the ElevenLabs audition kit (`docs/proposals/katana-sound.md`):
+`public/audio/sfx/katana/<id>_<n>.mp3`, mono 44.1 kHz 160 kbit/s, copied as delivered (nothing cut from the start). Every id
+is a pack the bank measures and matches to the mix at load, so its level is how loud it lands on the game's meter (`mixLoud`
+in the audio report, `analyze.ts` `loudness`). Levels were set against what the katana played before, on that meter: its
+swing 0.052, flesh hit 0.18 with the synth `flesh_slice` 0.20 over it, plate 0.21, a deflect 0.165, the draw 0.126, a severed
+limb (`limb_rip`) 0.20, the cleave's floor slam 0.13 plus concrete. A pack of one or two takes repeats them to three. The
+Shiv, Prybar, Spade and Cosh keep the `sword_*` sounds they borrow; `blade_dash` stays the Furrow bayonet's.
+
+How a blow is layered: the swing's whoosh in the swinger's head, started early enough that its loudest moment (`SOUND_PEAK`
+in `Melee.ts`, measured from the takes) falls on the frame the blow lands (the row's `impact`); then, at the body, one contact
+layer: the steel's bite on a hit, the cut through on a kill, the energy blade's dry sear for either; a limb or a head the
+edge takes plays the katana's chop in place of `limb_rip` (`audio/reactions.ts`). The fizzy `flesh_slice` and swing 3's
+clank on a miss (`SWORD.chain[2].extra`, no longer played) are gone.
+
+| Id | Takes | Level | When |
+|---|---|---|---|
+| `katana_swing_light` | 4 | 0.08 | Swings 1 (pitch 1.02) and 2 (0.97) |
+| `katana_swing_heavy` | 3 | 0.10 | Swing 3, the flat cut |
+| `katana_stab` | 3 | 0.085 | The stab; each of the flurry's six, pitched 1.00 to 1.30 |
+| `katana_cleave` | 1 (`katana_cleave_swing_1`) | 0.12 | The cleave's overhead swing |
+| `katana_cleave_land` | 1 | 0.22 | The cleave splitting the floor, in 3D |
+| `katana_tornado` | 1 | 0.13 | The tornado's turn |
+| `katana_wave` | 1 | 0.12 | The flying slash leaving the blade |
+| `katana_shing` | 1 | 0.075 | The sting under a combo move's name, under the move's own swing |
+| `katana_dash` | 1 | 0.10 | The dash out of a run, and a chained stab's lock |
+| `katana_flesh_hit` | 4 | 0.24 | The blade biting a body that lives |
+| `katana_slice_kill` | 3 | 0.27 | A katana kill: through the body (a slice in two, a run-through) |
+| `katana_sever` | 1 | 0.20 | A limb taken by the katana's edge |
+| `katana_behead` | 1 | 0.22 | A head taken by the katana's edge |
+| `katana_energy_sear` | 2 | 0.22 | The energy blade on a body, hit or kill (no wet sound: it cauterizes) |
+| `katana_hit_armor` | 3 | 0.20 | The blade on a plate |
+| `katana_hit_machine` | 3 | 0.17 | The blade on a drone's or a skitter's hull |
+| `katana_hit_wall` | 3 | 0.12 | The blade on a wall within reach, played at 0.7 |
+| `katana_guard_raise` | 1 | 0.06 | The guard coming up (close and quiet; teammates hear it from the guard flag) |
+| `katana_deflect_block` | 3 | 0.16 | A shot cut by the guard |
+| `katana_deflect_parry` | 1 | 0.22 | A shot parried (3 dB over a block) |
+| `katana_draw` | 1 | 0.12 | The katana drawn (`WEAPONS.sword.drawSound`) |
+| `katana_energy_ignite` | 1 | 0.13 | The energy blade drawn (the `swordEnergy` mod's `drawSound`) |
+| `katana_energy_swing` | 2 | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |
+| `katana_energy_hum` | loop | 0.15 | The energy blade's hum while it is out (`ENERGY.hum`, played at 0.1, pitch 1, 1.12 in a swing): the take's last 150 ms crossfaded into its head, 1.75 s, loudness 0.137 |
+| `katana_exec_draw_quiet` | 1 | 0.10 | Not played yet: for the katana executions, a slow quiet draw |
+| `katana_exec_stab_twist` | 1 | 0.46 | Not played yet: an execution's chest stab, twist and pull-out |
+| `katana_exec_blood_shake` | 1 | 0.12 | Not played yet: the blood flicked off the blade |
+| `katana_sheath` | 1 | 0.12 | Not played yet: the blade sheathed (an execution's end, or a holster) |
+
+Other players hear a teammate's katana: the swing's sound from them (`FireNote.swing`), the first contact of each swing from
+them (`melee:fx` `sound`), a deflect's sound at the cut point with its sparks and halves (`melee:fx` `deflect`), the guard's
+raise when their guard flag comes up (`DOING.guard`), and the energy blade's swing and hum (`weapons/watch.ts`).
+
 ## Layered ids
 
 One call, all layers start on the same audio frame.
@@ -71,12 +122,12 @@ One call, all layers start on the same audio frame.
 | `headshot` | `enemy_headshot` + `enemy_headshot2` + `enemy_headshot3`, at the original 0.75 / 0.5625 / 0.75 ratio. See "Headshot" below |
 | `autocannon_shot` | `autocannon_fire` cut at 500 ms + `autocannon_fire2` in full, as in the first game |
 | `hellfire_rocket_blast` | `rocket_explosion` + `hellfirerocket_explode` |
-| `sword_contact` | `sword_flesh` |
+| `sword_contact` | `sword_flesh`. The katana's flesh hit until 2026-12-05 (now `katana_flesh_hit`); kept for anything still naming it |
 | `machine_hit` | `machine_clang` cut at 220 ms, before its ring. A living drone or skitter struck |
 | `perk_berserk` | `perk_berserk1` + `perk_berserk2` + `perk_berserk3` all at once, 0.4 / 0.6 / 0.4 as in the first game |
 | `thresher_fire` | `shotgun_fire` at pitch 0.86, cut at 420 ms, volume 0.9 + `thresher_punch`. The drum shotgun: the pump's voice, lower and short enough for five a second |
 | `quiver_fire` | `rocket_fire` at pitch 1.3, cut at 450 ms, volume 0.7 + `quiver_tube`. One tube of the four-barrel launcher |
-| `blade_dash` | `sword_sweep` at pitch 1.35, cut at 300 ms. The katana's dash out of a run |
+| `blade_dash` | `sword_sweep` at pitch 1.35, cut at 300 ms. The Furrow's bayonet charge (the katana's dash was this until 2026-12-05; it has `katana_dash` now) |
 | `knife_swing` | `sword_swing` at pitch 1.5, cut at 160 ms, volume 0.55. The Shiv's cut and thrust, played lower for the thrust |
 | `club_swing` | `sword_swing` at pitch 0.7, cut at 300 ms. The Prybar and the Cosh, the Cosh played at 1.1 to 1.3 |
 | `spade_swing` | `sword_sweep` at pitch 0.62, cut at 500 ms. The Spade, face and edge |
@@ -102,12 +153,6 @@ One call, all layers start on the same audio frame.
 | `exec_bleed_gush` | 2-take pack `exec/exec_bleed_gush_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 1.180/1.220 s, centroid 4714/3762 Hz, loud48 0.3295/0.3590, RMS 0.0601/0.0823, level 0.42, fallback `blood_spurt`). Heavy pressurized wet arterial blood spurt, gush, and drip tail (`knife.ts`, `floorKnife.ts`, `headRip.ts`) |
 | `exec_skull_puncture` | 2-take pack `exec/exec_skull_puncture_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.620/0.520 s, centroid 1469/2674 Hz, loud48 0.1575/0.1803, RMS 0.0642/0.0628, level 0.40, fallback `bone_crack`). Hard hollow bone/watermelon-rind puncture into wet pulp (`floorKnife.ts`) |
 | `exec_stab_grunt` | 3-take pack `exec/exec_stab_grunt_1..3.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.530/0.510/0.480 s, centroid 1135/1015/884 Hz, loud48 0.3057/0.3709/0.3521, RMS 0.1832/0.2339/0.1544, level 0.44, fallback `vox_choke`). Short guttural male pain grunts & choked gasps on blade impact (`knife.ts`, `floorKnife.ts`) |
-| `katana_stab` | Stand-in. `sword_swing` at 1.35, cut at 200 ms + `sword_sweep` at 2, cut at 160 ms, under half volume. The katana's stab, and each stab of the flurry played rising |
-| `katana_cleave` | Stand-in. `sword_windup` at 2.2, cut at 200 ms, half volume + `sword_swing` at 0.78, 160 ms later. The cleave going up and coming down |
-| `katana_cleave_land` | Stand-in. `sword_slam` at 1.1 + `impact_concrete` at 0.7. The cleave going into the floor |
-| `katana_tornado` | Stand-in. `sword_sweep` at 0.9, then at 1.25 160 ms later + `sword_swing` at 0.85. The tornado's full turn |
-| `katana_wave` | Stand-in. `sword_windup` at 3, cut at 140 ms + `sword_sweep` at 0.8 + `sword_swing` at 1.1. The flying slash leaving the blade; its burst on a wall is the `finisher` explosion's own sound |
-| `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
 | `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
