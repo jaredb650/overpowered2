@@ -63,7 +63,7 @@ export class FxCore {
   readonly muzzleRingsView: RingLayer | null;
   readonly trailRings: RingLayer;
   readonly waves: RingLayer;
-  /** Real-time air rings (kickBurst ring during 0.05x flying-knee slow-mo). */
+  /** Real-time air rings (kickBurst ring during 0.01x flying-knee slow-mo). */
   readonly realWaves: RingLayer;
   readonly shock: ShockLayer;
   readonly lines: LineLayer;
@@ -75,7 +75,7 @@ export class FxCore {
   readonly shimmer: ShimmerLayer;
   /** The travelling walls of pressure waves (a thermobaric rocket, a fuel-air bomb). */
   readonly walls: ShockWallLayer;
-  /** Real-time shockwave walls (flying knee boom): expand on wall time even while world time is frozen at 0.05x. */
+  /** Real-time shockwave walls (flying knee boom): expand on wall time even while world time is frozen at 0.01x. */
   readonly realWalls: ShockWallLayer;
   readonly hose: HoseLayer;
   /** Gore's arterial spurts: the same rope in blood, every strand of them in one chain. */
@@ -102,7 +102,7 @@ export class FxCore {
    * starts, stops dead and starts again is exactly what a dropped frame looks like. Slow-mo still applies.
    */
   bloodNow = 0;
-  /** Real wall time for unscaled FX layers (e.g. flying-knee boom shockwave during 0.05x slow-mo). */
+  /** Real wall time for unscaled FX layers (e.g. flying-knee boom shockwave during 0.01x slow-mo). */
   realNow = 0;
   private epoch = 0;
   private playerEpoch = 0;

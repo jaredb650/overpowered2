@@ -173,7 +173,7 @@ One call, all layers start on the same audio frame.
 | `spade_wall` | `metal_clang` at 0.8, cut at 500 ms + `impact_concrete` at 0.8 |
 | `baton_hit` | `hit_punch` at 1.12 + `wet_slap` at 0.85, a third volume |
 | `kick_hit` | Owner sample `kick_impact.mp3` (`kick_to_the_chest_impact_punch__2_.mp3`, loudness 0.3061, level 0.52). Sparta kick chest impact |
-| `knee_first_hit` | Owner sample `knee_first_hit.mp3` (`firstHit.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.637 s, peak -1.69 dBFS, loudness 0.4622, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on flying-knee contact as world + player time snap to 0.05x (also aliased as `knee_land` for positional co-op playback via `kickBurst` `y=1`). See "Flying knee beat" |
+| `knee_first_hit` | Owner sample `knee_first_hit.mp3` (`firstHit.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.637 s, peak -1.69 dBFS, loudness 0.4622, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on flying-knee contact as world + player time snap to 0.01x (also aliased as `knee_land` for positional co-op playback via `kickBurst` `y=1`). See "Flying knee beat" |
 | `knee_slowmo_undo` | Owner sample `knee_slowmo_undo.mp3` (`slowmoUndo.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 4.421 s, peak -1.64 dBFS, loudness 0.3093, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Sweep-in starts at `1.5 - UNDO_TRANSIENT_S` (~1.149 s); hard attack onset measured at sample 15483 (`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`), where slow-mo snaps back to 1.0x. See "Flying knee beat" |
 | `stomp_hit` | Stack anchored by owner sample `stomp_impact.mp3` (loudness 0.2800, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent (+1.1..1.5 dB peak over bare `stomp_impact`) |
 | `stomp_crunch` | 2-take pack `exec/stomp_crunch_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.540/0.580 s, loud48 0.2340/0.2127, RMS 0.1086/0.0673, level 0.42, fallback `bone_crack`). Hollow skull & polycarbonate helmet shatter on concrete |
@@ -1846,7 +1846,7 @@ dying line), `ui/hud/hitMarker.test.ts` (the kill marker is red).
 ## Flying knee beat (the owner's sounds, 2026-12-06)
 
 When a flying knee lands (kill or not) in single player, `weapons/melee/kneeBeat.ts` snaps both world time and `playerDt` to
-0.05x immediately on contact (replacing flying-knee hit-stop), plays `knee_first_hit` in 2D (`exempt: true`, never slowed or
+0.01x immediately on contact (replacing flying-knee hit-stop), plays `knee_first_hit` in 2D (`exempt: true`, never slowed or
 pitch-shifted), and blasts the `kneeBoom` shockwave + exposure pulse on real time. At `1.5 - UNDO_TRANSIENT_S` (~1.149 s), it
 starts `knee_slowmo_undo` in 2D via `audio.playTracked` and releases slow-mo right on the hard attack onset
 (`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`) timed from `AudioContext.currentTime`. Both files (`firstHit.wav`,

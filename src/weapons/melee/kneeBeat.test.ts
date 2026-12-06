@@ -60,22 +60,25 @@ function makeRig(opts: { coop?: boolean; audioClock?: boolean } = {}) {
 }
 
 describe('flying-knee slow-motion beat (KneeBeat)', () => {
-  it('snaps world scale and playerDt to 0.05 within one frame on contact and plays knee_first_hit 2D exempt', () => {
+  it('snaps world scale and playerDt to 0.01 within one frame on contact and plays knee_first_hit 2D exempt', () => {
+    expect(KNEE_SLOW_SCALE).toBe(0.01);
     const r = makeRig();
     r.step(1 / 60);
     expect(r.ctx.time.scale).toBe(1);
 
     const replacedHitStop = r.beat.onContact();
     expect(replacedHitStop).toBe(true);
-    // Snaps immediately on the contact frame (0 frames of lag) and stays 0.05 on the next tick.
-    expect(r.ctx.time.scale).toBeCloseTo(KNEE_SLOW_SCALE, 6);
-    expect(r.ctx.time.slowmo).toBeCloseTo(KNEE_SLOW_SCALE, 6);
-    expect(r.ctx.time.playerDt).toBeCloseTo((1 / 60) * KNEE_SLOW_SCALE, 6);
+    // Snaps immediately on the contact frame (0 frames of lag) and stays 0.01 on the next tick.
+    expect(r.ctx.time.scale).toBeCloseTo(0.01, 6);
+    expect(r.ctx.time.slowmo).toBeCloseTo(0.01, 6);
+    expect(r.ctx.time.dt).toBeCloseTo((1 / 60) * 0.01, 6);
+    expect(r.ctx.time.playerDt).toBeCloseTo((1 / 60) * 0.01, 6);
 
     r.step(1 / 60);
-    expect(r.ctx.time.scale).toBeCloseTo(KNEE_SLOW_SCALE, 6);
-    expect(r.ctx.time.dt).toBeCloseTo((1 / 60) * KNEE_SLOW_SCALE, 6);
-    expect(r.ctx.time.playerDt).toBeCloseTo((1 / 60) * KNEE_SLOW_SCALE, 6);
+    expect(r.ctx.time.scale).toBeCloseTo(0.01, 6);
+    expect(r.ctx.time.slowmo).toBeCloseTo(0.01, 6);
+    expect(r.ctx.time.dt).toBeCloseTo((1 / 60) * 0.01, 6);
+    expect(r.ctx.time.playerDt).toBeCloseTo((1 / 60) * 0.01, 6);
 
     expect(r.plays).toHaveLength(1);
     expect(r.plays[0]!.id).toBe('knee_first_hit');
@@ -86,25 +89,50 @@ describe('flying-knee slow-motion beat (KneeBeat)', () => {
     expect(lookup('knee_land')?.id).toBe('knee_first_hit');
   });
 
-  it('starts knee_slowmo_undo at 1.5 - UNDO_TRANSIENT_S and returns scale to 1.0 at 1.5 s ± 1 frame (AudioContext clock)', () => {
+  it('holds world and player at 0.01x, starts knee_slowmo_undo at 1.5 - UNDO_TRANSIENT_S, and snaps to 1.0 at 1.5 s ± 1 frame (AudioContext clock)', () => {
     const r = makeRig({ audioClock: true });
     const dt = 1 / 60;
     r.step(dt);
     const contactT = r.realT;
+    const elapsedAtContact = r.ctx.time.elapsed;
+    const playerElapsedAtContact = r.ctx.time.playerElapsed;
     r.beat.onContact();
 
     let undoAt = -1;
     let releaseAt = -1;
+    let heldFrames = 0;
     for (let i = 0; i < 150; i++) {
       r.step(dt);
       const t = r.realT - contactT;
       if (undoAt < 0 && r.plays.some(p => p.id === 'knee_slowmo_undo')) undoAt = t;
-      if (releaseAt < 0 && r.ctx.time.scale >= 0.999) releaseAt = t;
+      if (releaseAt < 0) {
+        if (r.ctx.time.scale >= 0.999) {
+          releaseAt = t;
+          // On the release frame, both world and player snap directly to 1.0 (no ramp).
+          expect(r.ctx.time.scale).toBe(1);
+          expect(r.ctx.time.slowmo).toBe(1);
+          expect(r.ctx.time.dt).toBeCloseTo(dt, 6);
+          expect(r.ctx.time.playerDt).toBeCloseTo(dt, 6);
+        } else {
+          // Every frame during the hold runs world and player at 0.01x.
+          heldFrames++;
+          expect(r.ctx.time.scale).toBeCloseTo(0.01, 6);
+          expect(r.ctx.time.slowmo).toBeCloseTo(0.01, 6);
+          expect(r.ctx.time.dt).toBeCloseTo(dt * 0.01, 6);
+          expect(r.ctx.time.playerDt).toBeCloseTo(dt * 0.01, 6);
+        }
+      }
     }
 
+    expect(heldFrames).toBeGreaterThanOrEqual(88);
     expect(undoAt).toBeGreaterThanOrEqual(KNEE_UNDO_AT_S - 1e-6);
     expect(undoAt).toBeLessThanOrEqual(KNEE_UNDO_AT_S + dt + 1e-6);
     expect(Math.abs(releaseAt - KNEE_HOLD_S)).toBeLessThanOrEqual(dt + 1e-6);
+    // Elapsed world & player time during the hold is ~1% of real time, then normal 1.0x after release.
+    const postReleaseFrames = 150 - heldFrames - 1;
+    const expectedWorldAdvance = (heldFrames + 1) * dt * 0.01 + postReleaseFrames * dt;
+    expect(r.ctx.time.elapsed - elapsedAtContact).toBeCloseTo(expectedWorldAdvance, 4);
+    expect(r.ctx.time.playerElapsed - playerElapsedAtContact).toBeCloseTo(expectedWorldAdvance, 4);
     // Audio clock driven: undo sound started via playTracked and released on startedAt + UNDO_TRANSIENT_S.
     const undo = r.plays.find(p => p.id === 'knee_slowmo_undo')!;
     expect(undo.tracked).toBe(true);
@@ -245,7 +273,7 @@ describe('flying-knee slow-motion beat (KneeBeat)', () => {
     expect(r.ctx.time.scale).toBeCloseTo(0.35, 6);
     expect(r.ctx.time.playerDt).toBeCloseTo(dt, 6);
 
-    // Flying knee lands: snaps BOTH world and playerDt to 0.05x.
+    // Flying knee lands: snaps BOTH world and playerDt to 0.01x.
     r.beat.onContact();
     expect(r.ctx.time.scale).toBeCloseTo(KNEE_SLOW_SCALE, 6);
     expect(r.ctx.time.playerDt).toBeCloseTo(dt * KNEE_SLOW_SCALE, 6);

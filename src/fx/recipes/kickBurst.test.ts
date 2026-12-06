@@ -140,18 +140,18 @@ describe('the flying knee\'s shockwave (kneeBoom)', () => {
     expect(counts(core).smoke).toBe(0);
   });
 
-  it('runs on real time (realNow) even when world slow-mo is 0.05x', () => {
+  it('runs on real time (realNow) even when world slow-mo is 0.01x', () => {
     const { core } = makeCore(0);
     const t = core.ctx.time as unknown as { slowmo: number; scale: number; realDt: number; elapsed: number };
-    t.slowmo = 0.05;
-    t.scale = 0.05;
+    t.slowmo = 0.01;
+    t.scale = 0.01;
     t.realDt = 1 / 60;
     kneeBoom(core, new THREE.Vector3(0, 1, -2));
     kickBurst(core, new THREE.Vector3(0, 1, -2), FWD, 60, makeKickBurstBudget());
     expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
     expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
     expect(counts(core).waves).toBe(0);
-    // Advance 0.30 s real time (18 frames) while world time barely moves (0.015 s): shockwall & air ring finish on real time.
+    // Advance 0.30 s real time (18 frames) while world time barely moves (0.003 s): shockwall & air ring finish on real time.
     for (let i = 0; i < 18; i++) {
       t.elapsed += t.realDt * t.slowmo;
       core.realNow += t.realDt;

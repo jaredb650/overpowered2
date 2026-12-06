@@ -31,13 +31,14 @@ describe('the game clock', () => {
   it('single player: slowPlayer scales both world dt and playerDt, and zero fade snaps immediately', () => {
     const time = new GameTime();
     time.tick(1 / 60);
-    time.pushScale('kneeSlow', 0.05, 0, 0, true);
-    expect(time.scale).toBeCloseTo(0.05, 8);
-    expect(time.dt).toBeCloseTo(0.05 / 60, 8);
-    expect(time.playerDt).toBeCloseTo(0.05 / 60, 8);
+    time.pushScale('kneeSlow', 0.01, 0, 0, true);
+    expect(time.scale).toBeCloseTo(0.01, 8);
+    expect(time.slowmo).toBeCloseTo(0.01, 8);
+    expect(time.dt).toBeCloseTo(0.01 / 60, 8);
+    expect(time.playerDt).toBeCloseTo(0.01 / 60, 8);
     // Focus underneath stays unaffected on playerDt when kneeSlow pops.
     time.pushScale('focus', 0.35, 0, 0);
-    expect(time.scale).toBeCloseTo(0.05, 8);
+    expect(time.scale).toBeCloseTo(0.01, 8);
     time.popScale('kneeSlow');
     expect(time.scale).toBeCloseTo(0.35, 8);
     expect(time.dt).toBeCloseTo(0.35 / 60, 8);

@@ -2153,7 +2153,7 @@ export class Kick {
       this.flight.watch(e, move);
       // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
       // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
-      // while the world freezes at 0.05x on this very frame.
+      // while the world freezes at 0.01x on this very frame.
       const flyingKnee = move === 'flyingKnee';
       if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
         c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);

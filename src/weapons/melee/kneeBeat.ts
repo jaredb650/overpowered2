@@ -2,7 +2,7 @@
  * The flying-knee slow-motion beat (single player only, kill or not).
  *
  * Timeline (real time from contact):
- *  - t = 0: play `knee_first_hit` (2D, exempt from slow-mo), snap world + player time to 0.05x (`kneeSlow`,
+ *  - t = 0: play `knee_first_hit` (2D, exempt from slow-mo), snap world + player time to 0.01x (`kneeSlow`,
  *    fadeIn = 0, fadeOut = 0, slowPlayer = true). Mouse look stays live at real speed; the shockwave and flash
  *    run on real time. Replaces flying-knee hit-stop so there is no extra freeze on top.
  *  - t = 1.5 - UNDO_TRANSIENT_S (~1.15 s): start `knee_slowmo_undo` (2D, exempt) via `audio.playTracked`.
@@ -19,7 +19,7 @@ import { UNDO_TRANSIENT_S } from '../../audio/catalog';
 import type { AudioPlayHandle, Ctx } from '../../core/contracts';
 
 export const KNEE_SLOW_ID = 'kneeSlow';
-export const KNEE_SLOW_SCALE = 0.05;
+export const KNEE_SLOW_SCALE = 0.01;
 export const KNEE_HOLD_S = 1.5;
 export const KNEE_UNDO_AT_S = KNEE_HOLD_S - UNDO_TRANSIENT_S;
 export const KNEE_COOLDOWN_S = 0.3;
