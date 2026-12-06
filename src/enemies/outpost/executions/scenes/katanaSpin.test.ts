@@ -19,9 +19,10 @@ import { armCheck } from '../armCheck';
 import { checkScene, type Cue, type SceneApi } from '../scene';
 import { ExecHands } from '../../../../weapons/viewmodels/execution';
 import katanaSpin, {
-  CALL_SOUNDS, COIL_ALPHA, COIL_END, COIL_START, CRESCENT_AT, CUT_END, CUT_START, DRAW, END_ALPHA, HELD, HOLD_SECS, KILL,
-  KILL_ALPHA, LENGTH, PROP_HIDE, PROP_SHOW, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, SHAKE_START, SLICE_PLANE, TRAIL_ALPHA,
-  TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha, camYawOffset,
+  CALL_SOUNDS, COIL_ALPHA, COIL_END, COIL_START, CRESCENT_AT, CUT_END, CUT_START, DRAW, END_ALPHA, EXTEND_END,
+  EXTEND_START, HELD, HOLD_SECS, KILL, KILL_ALPHA, LENGTH, PROP_HIDE, PROP_SHOW, SHAKE, SHAKE_CALL, SHAKE_SOUNDS,
+  SHAKE_START, SLICE_PLANE, TRAIL_ALPHA, TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha,
+  camYawOffset,
 } from './katanaSpin';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -37,7 +38,7 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(checkScene(katanaSpin, sounds)).toEqual([]);
   });
 
-  it('matches section 7.8 timings, full 6.58 rad spin in 0.36 s, and 0.30 s slice hold', () => {
+  it('matches section 7.8 timings, full 6.58 rad spin in 0.38 s, and 0.30 s slice hold', () => {
     expect(katanaSpin.length).toBeCloseTo(LENGTH, 6);
     expect(LENGTH).toBeCloseTo(1.65, 6);
     expect(katanaSpin.killAt).toBeCloseTo(KILL, 6);
@@ -45,16 +46,20 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(katanaSpin.drawAt).toBeCloseTo(DRAW, 6);
     expect(DRAW).toBeCloseTo(1.50, 6);
     expect(katanaSpin.cuts).toEqual([{ from: CUT_START, to: CUT_END }]);
-    expect(CUT_END - CUT_START).toBeCloseTo(0.10, 6);
-    expect(katanaSpin.turns).toEqual([{ from: SHAKE_START, to: SHAKE_START + SHAKE.wind + 0.005 }]);
+    expect(CUT_END - CUT_START).toBeCloseTo(0.12, 6);
+    expect(katanaSpin.turns).toEqual([
+      { from: EXTEND_START - 0.01, to: EXTEND_END + 0.01 },
+      { from: SHAKE_START, to: SHAKE_START + SHAKE.wind + 0.005 },
+    ]);
     // 9.4: turn 6.58 rad (+/- 0.05) in 0.36 s (+/- 0.03).
     expect(Math.abs(TURN_RAD - 6.58)).toBeLessThanOrEqual(0.05);
     expect(Math.abs(TURN_SECS - 0.36)).toBeLessThanOrEqual(0.03);
     // Camera holds zero offset through the 0.20 s glide (K2) and ends at exact 2*pi so core wraps to 0 deg.
     const camAt = (t: number) => katanaSpin.camera.find(k => Math.abs(k.t - t) < 1e-6);
     expect(camAt(COIL_START)).toMatchObject({ yaw: 0, pitch: 0, drop: 0 });
-    expect(camAt(COIL_END)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0.06 });
-    expect(camAt(TURN_START)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0.06 });
+    expect(camAt(COIL_END)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0 });
+    expect(camAt(TURN_START)).toMatchObject({ yaw: YAW_COIL, pitch: 0, drop: 0 });
+    expect(camAt(CUT_START)).toMatchObject({ yaw: 5.00, pitch: 0, drop: 0.06 });
     expect(camAt(CUT_END)).toMatchObject({ yaw: YAW_END, pitch: 0, drop: 0.06 });
     expect(camAt(LENGTH)).toMatchObject({ yaw: YAW_END, pitch: 0, drop: 0 });
     for (const k of katanaSpin.camera) expect(k.pitch ?? 0).toBe(0);
@@ -77,8 +82,10 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(has(SHAKE_START + SHAKE.whoosh, c => 'call' in c && c.call === SHAKE_CALL.whoosh)).toBe(true);
   });
 
-  it('sweeps bladeAlpha cleanly through the cut and stops dead at CUT_END', () => {
+  it('coils back-right off screen, extends sideways in the spin, sweeps cleanly through the cut, and stops dead at CUT_END', () => {
+    expect(COIL_ALPHA).toBeLessThan(-Math.PI / 2);
     expect(bladeAlpha(COIL_END)).toBeCloseTo(COIL_ALPHA, 6);
+    expect(bladeAlpha(EXTEND_START)).toBeCloseTo(COIL_ALPHA, 6);
     expect(bladeAlpha(CUT_START)).toBeCloseTo(TRAIL_ALPHA, 6);
     expect(bladeAlpha(KILL)).toBeCloseTo(KILL_ALPHA, 6);
     expect(bladeAlpha(CUT_END)).toBeCloseTo(END_ALPHA, 6);
@@ -91,11 +98,15 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     }
   });
 
-  it('passes armCheck with nothing over limits on stand and kneel', () => {
+  it('passes armCheck with nothing over limits on stand and kneel and keeps the blade off center before 0.62 s', () => {
     for (const body of ['stand', 'kneel'] as const) {
       const report = armCheck(katanaSpin, body);
       expect(report.over).toEqual([]);
       expect(report.roll).toBeLessThanOrEqual(5);
+      // Before 0.62 s the blade base stays strictly on the right side (never crosses center in front of him).
+      for (const r of report.rows) {
+        if (r.t < CUT_START && r.prop) expect(r.prop.base[0]).toBeGreaterThan(0.1);
+      }
     }
   });
 });
@@ -175,7 +186,7 @@ function fakeApi(camPitch: number, energy = false) {
 }
 
 describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geometry', () => {
-  it('keeps the blade level in world horizontal within 8 deg throughout the coil, spin, cut and beat on stand and kneel pitches', () => {
+  it('keeps the blade level in world horizontal within 8 deg through the spin cut and beat on stand and kneel pitches', () => {
     for (const pitch of [-0.46, -0.58]) {
       const f = fakeApi(pitch);
       katanaSpin.hooks!.begin!(f.api);
@@ -184,12 +195,17 @@ describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geome
       }
       expect(f.poses.length).toBeGreaterThan(30);
       for (const p of f.poses) {
-        expect(p.grip).toBe('two');
+        if (p.t >= CUT_END) expect(p.grip).toBe('two');
         if (p.t <= HELD) {
           expect(p.space).toBe('world');
-          // Strictly horizontal in world space (0 deg << 8 deg limit).
-          expect(deg(Math.asin(Math.min(1, Math.abs(p.dir.y))))).toBeLessThan(0.1);
-          expect(deg(Math.asin(Math.min(1, Math.abs(p.edge.y))))).toBeLessThan(0.1);
+          if (p.t >= EXTEND_END) {
+            // Strictly horizontal in world space through the extended spin, cut, and dead stop (0 deg << 8 deg limit).
+            expect(deg(Math.asin(Math.min(1, Math.abs(p.dir.y))))).toBeLessThan(0.1);
+            expect(deg(Math.asin(Math.min(1, Math.abs(p.edge.y))))).toBeLessThan(0.1);
+          } else {
+            // Slight hip-tuck pitch-down (< 8 deg) during the coil and early spin.
+            expect(deg(Math.asin(Math.min(1, Math.abs(p.dir.y))))).toBeLessThan(8);
+          }
         } else {
           expect(p.space).toBe('view');
         }

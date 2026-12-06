@@ -33,25 +33,28 @@ export const LENGTH = shakeLength(SHAKE_START); // 1.65
 export const DRAW = shakeDrawAt(SHAKE_START);   // 1.50
 export const KILL = 0.70;
 export const COIL_START = 0.20;
-export const COIL_END = 0.34;
-export const TURN_START = 0.38;
-export const CUT_START = 0.64;
-export const CRESCENT_AT = 0.69;
+export const COIL_END = 0.32;
+export const TURN_START = 0.36;
+export const CUT_START = 0.62;
+export const CRESCENT_AT = 0.68;
 export const CUT_END = 0.74;
 /** Hold the stopped blade in world space until the look begins easing level (`killAt + 0.15`), then ride with the look. */
 export const HELD = KILL + 0.15; // 0.85
 export const TRAIL_END = 0.86;
 export const PROP_SHOW = 0.18;
 export const PROP_HIDE = SHAKE_START + SHAKE.hide; // 1.42
-/** Left hand rises from under the screen onto `gripL` while the hilt is still low. */
-const LEFT_FROM = 0.22;
-const LEFT_ON = 0.28;
+/** Left hand stays low at the right hip during the coil/spin, then meets `gripL` under the screen as the cut whips across. */
+const LEFT_FROM = 0.60;
+const LEFT_ON = 0.67;
+/** Spin extension window: blade stays tucked back-right until he exits (~0.45 s), then extends level out to the right. */
+export const EXTEND_START = 0.44;
+export const EXTEND_END = 0.60;
 
-/** Full spin yaw schedule (rad): winds right -0.30, then spins left 6.583 rad to +2π over 0.36 s. */
+/** Full spin yaw schedule (rad): winds right -0.30, then spins left 6.583 rad to +2π over 0.38 s. */
 export const YAW_COIL = -0.30;
 export const YAW_END = Math.PI * 2; // 6.2831853...
 export const TURN_RAD = YAW_END - YAW_COIL; // 6.583 rad
-export const TURN_SECS = CUT_END - TURN_START; // 0.36 s
+export const TURN_SECS = CUT_END - TURN_START; // 0.38 s
 
 /** Horizontal slice plane at his waist (his body axes: x his left, y up, z his front). */
 export const SLICE_PLANE: SlicePlane = { at: 'belly', off: [0, -0.03, -0.12], normal: [0, 1, 0] };
@@ -66,20 +69,25 @@ export const HOLD: ShakeHold = { R: false, L: false };
 const TURN_RIGHT: KatanaTurn = { R: false };
 
 /** Blade arc angles relative to unshaken camera forward (+ = left/CCW about world +Y). */
-export const COIL_ALPHA = -0.05; // -2.9 deg: comfortable held coil (both wrists <= 25 deg across all enemy heights)
-export const TRAIL_ALPHA = -0.40; // -22.9 deg: blade trails behind the fast body spin before whipping into the cut
-export const KILL_ALPHA = 0.32;  // +18.4 deg left of screen center (= dead straight at him at yaw 5.96 rad)
-export const END_ALPHA = 0.74;   // +42.4 deg: pointing left and forward, stopped dead
+export const COIL_ALPHA = -1.95;  // -112 deg: pointing back and right at the right hip, tip behind player (off screen)
+export const TRAIL_ALPHA = -0.82; // -47 deg: extended sideways out to the right during the spin, level at waist height
+export const KILL_ALPHA = 0.15;   // +8.6 deg left of screen center (= dead through his middle at yaw ~6.14 rad)
+export const END_ALPHA = 0.74;    // +42.4 deg: pointing left and forward, stopped dead
 
 /** Cutting part (`mono`) distance from guard along the blade (m), and guard swing radius (m). */
 const MONO_DIST = 0.66;
 const ARC_RADIUS = 0.22;
+/** Slight hip-tuck pitch-down and roll during the coil, leveled out during the spin (0.44..0.60) before the cut. */
+const COIL_PITCH_Y = -0.08;
+const COIL_ROLL = THREE.MathUtils.degToRad(-8);
 
 /** Victim posture: fists up beside his head, elbows back and down (`flare` 0: never the scarecrow arms). */
 const HANDS_UP = { hands: 1, x: 0.14, y: 0.44, z: 0.06, flare: 0 } as const;
 
 const WAIT_L = { palm: [0.3, 0.2, -0.9] as V3, fingers: [0.2, 0.9, -0.3] as V3 };
 const WAIT_R = { palm: [-0.3, 0.2, -0.9] as V3, fingers: [-0.2, 0.9, -0.3] as V3 };
+/** Low right-hip off-screen pose for the left hand while the blade is coiled behind the right hip. */
+const HIP_L: V3 = [0.06, -0.52, -0.34];
 
 /** Energy blade spark color. */
 const SPARK = 0x8fe6ff;
@@ -100,7 +108,7 @@ const _bp = bladePose();
 const _guardV = new THREE.Vector3();
 const _dirV = new THREE.Vector3();
 const _edgeV = new THREE.Vector3();
-const _drawGuardV = new THREE.Vector3(OUT_R[0], OUT_R[1], OUT_R[2]);
+const _drawGuardV = new THREE.Vector3(0.36, -0.62, -0.22);
 const _curGuardV = new THREE.Vector3();
 const _fxPos = new THREE.Vector3();
 const _fxDir = new THREE.Vector3();
@@ -125,22 +133,22 @@ export function camYawOffset(t: number): number {
   if (t <= COIL_START) return 0;
   if (t < COIL_END) return YAW_COIL * inOut(clamp((t - COIL_START) / (COIL_END - COIL_START)));
   if (t <= TURN_START) return YAW_COIL;
-  if (t < 0.50) return YAW_COIL + (1.20 - YAW_COIL) * inQuad(clamp((t - TURN_START) / (0.50 - TURN_START)));
-  if (t < 0.66) return 1.20 + (5.00 - 1.20) * clamp((t - 0.50) / (0.66 - 0.50));
-  if (t < CUT_END) return 5.00 + (YAW_END - 5.00) * outQuad(clamp((t - 0.66) / (CUT_END - 0.66)));
+  if (t < 0.48) return YAW_COIL + (1.30 - YAW_COIL) * inQuad(clamp((t - TURN_START) / (0.48 - TURN_START)));
+  if (t < CUT_START) return 1.30 + (5.00 - 1.30) * clamp((t - 0.48) / (CUT_START - 0.48));
+  if (t < CUT_END) return 5.00 + (YAW_END - 5.00) * outQuad(clamp((t - CUT_START) / (CUT_END - CUT_START)));
   return YAW_END;
 }
 
 /** Blade swing angle relative to camera forward (+ = left/CCW about world +Y) at time `t`. */
 export function bladeAlpha(t: number): number {
-  if (t <= 0.55) return COIL_ALPHA;
-  if (t < CUT_START) {
-    // Trail the blade back slightly in the final 90 ms of the spin so the cut whips through a full arc.
-    return COIL_ALPHA + (TRAIL_ALPHA - COIL_ALPHA) * inOut(clamp((t - 0.55) / (CUT_START - 0.55)));
+  // Hold coiled back-right until he has left the right edge (~0.45 s), then extend sideways out to the right.
+  if (t <= EXTEND_START) return COIL_ALPHA;
+  if (t < EXTEND_END) {
+    return COIL_ALPHA + (TRAIL_ALPHA - COIL_ALPHA) * inOut(clamp((t - EXTEND_START) / (EXTEND_END - EXTEND_START)));
   }
+  if (t < CUT_START) return TRAIL_ALPHA;
   if (t < KILL) {
     const u = clamp((t - CUT_START) / (KILL - CUT_START));
-    // Smooth acceleration into the target (`u^1.5` matches exit slope cleanly while entering his waist by 0.69).
     return TRAIL_ALPHA + (KILL_ALPHA - TRAIL_ALPHA) * (u * Math.sqrt(u));
   }
   if (t < CUT_END) {
@@ -173,20 +181,22 @@ function trackSlice(api: SceneApi, lockAnchor: boolean): void {
   }
 }
 
-/** Computes the unshaken world-space horizontal blade pose at time `t` and angle `alpha` on `y = state.sliceY`. */
+/** Computes the unshaken world-space blade pose at time `t` and angle `alpha` (level on `y = state.sliceY` from `EXTEND_END`). */
 function horizontalPose(t: number, alpha: number): void {
   const yaw = state.baseYaw + camYawOffset(t);
   _fwdW.set(-Math.sin(yaw), 0, -Math.cos(yaw));
   _rightW.set(Math.cos(yaw), 0, -Math.sin(yaw));
 
-  // Place the guard circle so `mono` (0.66 m past the guard) passes through his waist center while keeping both wrists
-  // straight in the held coil (slightly left of center keeps the left forearm uncramped against the torso).
-  const dGuard = clamp(state.sliceDist - MONO_DIST, ARC_RADIUS, 0.38);
-  const dPivot = Math.max(0, dGuard - ARC_RADIUS);
-  const sideBias = -0.07;
+  // Blend pivot from right-hip coil placement into the centered waist-cut circle as the blade extends during the spin.
+  const dGuardCut = clamp(state.sliceDist - MONO_DIST, ARC_RADIUS, 0.38);
+  const dPivotCut = Math.max(0, dGuardCut - ARC_RADIUS);
+  const extendU = inOut(clamp((t - EXTEND_START) / (EXTEND_END - EXTEND_START)));
+  const dPivot = 0.30 + (dPivotCut - 0.30) * extendU;
+  const sideBias = 0.16 + (-0.07 - 0.16) * extendU;
+  const hipDrop = -0.02 * (1 - extendU);
   _pivotW.set(
     state.eyeX + _fwdW.x * dPivot + _rightW.x * sideBias,
-    state.sliceY,
+    state.sliceY + hipDrop,
     state.eyeZ + _fwdW.z * dPivot + _rightW.z * sideBias,
   );
 
@@ -194,6 +204,15 @@ function horizontalPose(t: number, alpha: number): void {
   const baseA = Math.atan2(_fwdW.dot(ARC_EY), _fwdW.dot(ARC_EX));
   const a = baseA + alpha;
   bladeArc(_bp, _pivotW, WORLD_UP, ARC_RADIUS, a - 0.1, a, 1);
+
+  // Slight hip-tuck pitch-down and roll in the coil (0.18..0.44), leveled cleanly to 0 before the cut (by 0.60).
+  const tuck = 1 - extendU;
+  if (tuck > 1e-5) {
+    _bp.dir.y = COIL_PITCH_Y * tuck;
+    _bp.dir.normalize();
+    _bp.edge.crossVectors(WORLD_UP, _bp.dir).normalize();
+    _bp.edge.applyAxisAngle(_bp.dir, COIL_ROLL * tuck).normalize();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -207,7 +226,9 @@ const RIGHT_KEYS: readonly HandKey[] = [
 
 const LEFT_KEYS: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.relaxed },
-  { t: LEFT_FROM, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
+  { t: COIL_START, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
+  { t: COIL_END, at: { view: HIP_L }, ...WAIT_L, pose: HANDS.hilt, ease: 'inOut' },
+  { t: LEFT_FROM, at: { view: HIP_L }, ...WAIT_L, pose: HANDS.hilt, ease: 'linear' },
   { t: LEFT_ON, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt, ease: 'inOut' },
   ...shakeLeft(SHAKE_START, false),
 ];
@@ -233,16 +254,16 @@ const katanaSpin: ExecScene = {
     kneel: { dist: 1.00, aim: 'belly', drop: 0.40 },
   },
   cuts: [{ from: CUT_START, to: CUT_END }],
-  // Recovery wrist turn between the horizontal cut follow-through and the diagonal blood-shake wind-up (Law 8).
-  turns: [shakeTurn(SHAKE_START)],
+  // Leveling out of the hip coil during the spin (0.43..0.61), then recovery into the blood shake (Law 8).
+  turns: [{ from: EXTEND_START - 0.01, to: EXTEND_END + 0.01 }, shakeTurn(SHAKE_START)],
   camera: [
-    // Hold zero offset through the 0.20 s glide (K2), then coil right (-0.30) and sink 0.06 m.
+    // Hold zero offset through the 0.20 s glide (K2), then wind right (-0.30 rad, ~17 deg).
     { t: COIL_START, yaw: 0, pitch: 0, drop: 0, ease: 'linear' },
-    { t: COIL_END, yaw: YAW_COIL, pitch: 0, drop: 0.06, ease: 'inOut' },
-    { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0.06, ease: 'linear' },
-    // Full 6.58 rad left turn in 0.36 s (0.38 -> 0.74), pitch held steady.
-    { t: 0.50, yaw: 1.20, pitch: 0, drop: 0.06, ease: 'in' },
-    { t: 0.66, yaw: 5.00, pitch: 0, drop: 0.06, ease: 'linear' },
+    { t: COIL_END, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'inOut' },
+    { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'linear' },
+    // Full 6.58 rad left turn in 0.38 s (0.36 -> 0.74), sinking 0.06 m into the waist cut during the spin.
+    { t: 0.48, yaw: 1.30, pitch: 0, drop: 0.03, ease: 'in' },
+    { t: CUT_START, yaw: 5.00, pitch: 0, drop: 0.06, ease: 'linear' },
     { t: CUT_END, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'out' },
     // Hold through the beat, then return drop to 0 during the blood shake; core wraps yaw at LENGTH.
     { t: SHAKE_START, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'linear' },
@@ -316,15 +337,14 @@ const katanaSpin: ExecScene = {
       }
 
       if (t < COIL_END) {
-        // Rise smoothly from off-screen low-right into the horizontal right-hip coil, staying world-level (zero roll).
+        // Rise smoothly from off-screen low-right into the back-right hip coil (blade never points at him).
         horizontalPose(t, COIL_ALPHA);
         api.toView(_bp.guard, _guardV);
         worldDirToView(api, _bp.dir, _dirV);
         worldDirToView(api, _bp.edge, _edgeV);
         const u = outQuad(clamp((t - PROP_SHOW) / (COIL_END - PROP_SHOW)));
         _curGuardV.lerpVectors(_drawGuardV, _guardV, u);
-        if (t < LEFT_ON) api.katana.pose(_curGuardV, _dirV, _edgeV, 'one', TURN_RIGHT);
-        else api.katana.pose(_curGuardV, _dirV, _edgeV, 'two', TURN);
+        api.katana.pose(_curGuardV, _dirV, _edgeV, 'one', TURN_RIGHT);
         return;
       }
 
@@ -335,9 +355,10 @@ const katanaSpin: ExecScene = {
         return;
       }
 
-      // Coil hold (0.34..0.38), spin trail (0.38..0.64), horizontal cut (0.64..0.74), world-held stop (0.74..0.85).
+      // Coil beat (0.32..0.36), spin-out (0.36..0.62), level waist cut (0.62..0.74), world-held stop (0.74..0.85).
       horizontalPose(t, bladeAlpha(t));
-      api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'two', TURN);
+      if (t < LEFT_ON) api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'one', TURN_RIGHT);
+      else api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'two', TURN);
       // Snapshot the beat's exact view-space pose up through `HELD` so the late beat and shake take over seamlessly.
       if (t >= CUT_END) {
         api.toView(_bp.guard, state.beat.guard);
