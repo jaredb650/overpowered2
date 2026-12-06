@@ -612,7 +612,8 @@ const scene: ExecScene = {
   cues,
   kill: {
     type: 'slash', region: 'chest', at: 'sternum', dir: CUT_DIR, force: 40, over: 100,
-    slice: SLICE, part: 1.2, slide: 0.8,
+    // Gore's own hold went to 0.22 s (dev's multi-slash): this scene is timed on 0.14 (`PART`), so it keeps it.
+    slice: SLICE, part: 1.2, slide: 0.8, hold: 0.14,
   },
   // The cutting part on his hip as it enters, for `metrics().muzzleGap`.
   contact: { t: HIP, at: 'sternum', off: HIP_OFF, prop: 'katana', socket: 'mono' },

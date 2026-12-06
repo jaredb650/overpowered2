@@ -103,8 +103,9 @@ describe('the rising split: its numbers', () => {
     expect(k.slice).toBe(SLICE);
     expect(k.part).toBe(1.2);
     expect(k.slide).toBe(0.8);
-    // Gore's plain hold (0.14 s): the scene asks for no other, and for no more planes.
-    expect(k.hold).toBeUndefined();
+    // The 0.14 s hold the scene is timed on (`PART`), asked for since gore's own went to 0.22; no more planes.
+    expect(k.hold).toBe(0.14);
+    expect(PART - KILL).toBeCloseTo(k.hold!, 6);
     expect(k.more).toBeUndefined();
     expect(k.fling).toBeUndefined();
     expect(k.gib).toBeUndefined();
@@ -973,11 +974,11 @@ describe('the rising split on the real Outpost', () => {
         expect(d.source).toBe('execute_katanaRise');
         expect(d.type).toBe('slash');
         expect(d.region).toBe('chest');
-        // The slice: once, on the table's plane in his own axes, with the parting speeds and gore's plain hold.
+        // The slice: once, on the table's plane in his own axes, with the parting speeds and the scene's 0.14 s hold.
         expect(g.slices).toHaveLength(1);
         const want = bodyDir(kills[0]!.yaw, SLICE.normal, new THREE.Vector3()).normalize();
         expect(deg(g.slices[0]!.normal.angleTo(want))).toBeLessThan(0.5);
-        expect(g.slices[0]!.d.sliceOpts).toEqual({ part: 1.2, slide: 0.8 });
+        expect(g.slices[0]!.d.sliceOpts).toEqual({ hold: 0.14, part: 1.2, slide: 0.8 });
         expect(g.slices[0]!.d.vaporize === true).toBe(energy);
         // The katana: shown at 0.18 in the right hand by its grip, hidden under the screen in the shake.
         expect(g.props).toEqual(['katana:R:true:gripR', 'katana:R:false:']);

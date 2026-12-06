@@ -69,7 +69,8 @@ export const PLANES_STAND: readonly SlicePlane[] = [PLANE_A, PLANE_C, PLANE_B, P
 export const PLANES_KNEEL: readonly SlicePlane[] = [PLANE_A, PLANE_C, PLANE_B];
 
 /** Kill specs: standing splits on A, C, B, D; kneeling splits on A, C, B. */
-const KILL_BASE = { type: 'slash', region: 'chest', at: 'sternum', dir: [0, -0.3, -1] as V3, force: 10, over: 100, slice: PLANE_A } as const;
+// `hold`: gore's own went to 0.22 s (dev's multi-slash); this scene was timed on 0.14 (`SHAKE_AT`), so it keeps it.
+const KILL_BASE = { type: 'slash', region: 'chest', at: 'sternum', dir: [0, -0.3, -1] as V3, force: 10, over: 100, slice: PLANE_A, hold: 0.14 } as const;
 export const KILL_STAND: KillSpec = { ...KILL_BASE, more: [PLANE_C, PLANE_B, PLANE_D] };
 export const KILL_KNEEL: KillSpec = { ...KILL_BASE, more: [PLANE_C, PLANE_B] };
 
