@@ -639,7 +639,8 @@ describe('a friend\'s shots, drawn here', () => {
       expect((carried[0]!.target as { handle: unknown }).handle).toBe('body');
       watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
       expect(WATCHED.pulls - pulls).toBe(1);
-      expect(calls.bloodJet).toBe(1);
+      // The jet back along the blade, and on a kill the gush out of the hole it leaves (stabHole.ts STAB_HOLE.gush).
+      expect(calls.bloodJet).toBe(2);
       expect(r.record.sounds).toContain('katana_stab_rip');
       expect(carried.at(-1)!.share).toBe(1);
       expect(carried.at(-1)!.v.z).toBeGreaterThan(0);

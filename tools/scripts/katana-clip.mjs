@@ -10,7 +10,11 @@
 // 3 m off), stabkill (the same, the trooper on 1 health), guard (six blocks, then a parry), reel (about 11 s: the chain held
 // through three groups of troopers, turning to each, then a beheading with swing 3, the flat cut, at neck height), combos
 // (cleave, tornado, flying slash and flurry one after another, each on its own troopers, a quick look round between them,
-// --seconds 14). The `during` result has the log:
+// --seconds 14), and the cuts of 2026-12-06 (katana-cuts branch): neck (three flat swipes at neck height, three beheadings),
+// joints (a hand, both forearms with the belly, both shins, an arm at the shoulder, then both forearms at the elbows across
+// a husk's belly), stab (two stabs into a man who lives, one that kills, then the camera held on the holes), shake (the chain
+// on tough troopers, then a swing into the floor) and gash (KAT=gash: three swings at different angles on one tough trooper,
+// then held on him). The `during` result has the log:
 // `sounds` (one row a request, `t` in ms since the first input, `ac` the audio clock), `inputs`, and the engine's counters.
 const KAT = process.env.KAT ?? 'chain';
 /** KAT_NOBED=1 silences the room's ambience bed (`amb_*`), to measure the katana's own sounds alone. */
@@ -188,7 +192,7 @@ export async function during(page) {
       ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
     };
     const key = (a, on) => () => input.simulate(a, on);
-    if (KAT === 'reel' || KAT === 'combos') {
+    if (['reel', 'combos', 'neck', 'joints', 'stab2', 'shake', 'gash'].includes(KAT)) {
       const lab = window.__lab;
       const V = P.position.constructor;
       const a = ctx.viewmodel.a;
@@ -242,7 +246,72 @@ export async function during(page) {
       };
       const idle = () => !a.swing;
       let steps;
-      if (KAT === 'reel') {
+      // One cut (katana-cuts): turned to `yaw`, at `pitch`, the chain held until `swing` winds up, a man of `kind` on `hp`
+      // put 2 m ahead (on 1 health the cut kills him), let go, then held on what it did.
+      const cut = (swing, pitch, kind, yaw, hp = 1, hold = 70, dist = 2.0) => [
+        turn(yaw, 12), run(() => { P.pitch = pitch; }), wait(4), press('fire', true),
+        until(() => a.swing === swing),
+        run(() => { const m = lab.spawner.place(kind, at(dist, 0), 'off'); if (m) { m.health = hp; m.yaw = P.yaw; } note(`${kind} ${swing} ${pitch}`); }),
+        until(() => a.swing === swing && a.swingP > 0.3), press('fire', false), until(idle), wait(hold),
+      ];
+      const stab = (pitch, settle = 50) => [run(() => { P.pitch = pitch; }), wait(3), press('aim', true), wait(3), press('aim', false), until(idle), wait(settle)];
+      const placeAt = (kind, ahead, side, hp) => run(() => { const m = lab.spawner.place(kind, at(ahead, side), 'off'); if (m) { m.health = hp; m.yaw = P.yaw; } note(`placed ${kind}`); });
+      if (KAT === 'neck') {
+        steps = [wait(10), ...cut('light3', -0.1, 'trooper', 0), ...cut('light3', -0.1, 'trooper', 0.9), ...cut('light3', -0.1, 'trooper', -0.9), turn(0, 20), wait(40)];
+      } else if (KAT === 'joints') {
+        steps = [
+          wait(10),
+          ...cut('light1', -0.2, 'gunner', 0),          // the right hand at the wrist, and the trunk sliced
+          ...cut('light3', -0.2, 'trooper', 0.9),       // the left forearm at the elbow and the right hand, across the belly
+          ...cut('light3', -0.55, 'trooper', 1.8),      // both shins at the knees
+          ...cut('light1', -0.2, 'husk', 2.7),          // the right arm at the shoulder
+          ...cut('light3', -0.3, 'husk', 3.6, 1, 110),  // both forearms at the elbows, and the belly sliced
+        ];
+      } else if (KAT === 'stab2') {
+        steps = [
+          wait(8), placeAt('trooper', 2.6, 0, 5000), wait(20),
+          // Under the rifle and the arms that hold it across his chest: the belly at the belt, then a hand higher.
+          ...stab(-0.235), ...stab(-0.205, 60),
+          turn(1.1, 14), run(() => { const m = lab.spawner.place('trooper', at(2.6, 0), 'off'); if (m) { m.health = 1; m.yaw = P.yaw; } window.__victim = m; note('placed victim'); }),
+          wait(20), ...stab(-0.19, 70),
+          // Up to the man who lived, 1.3 m in front of him and looking at his stomach: the holes and the blood running down.
+          turn(0, 14), run(() => {
+            const e = ctx.enemies.alive[0];
+            if (!e) return;
+            const f = [Math.sin(e.yaw), Math.cos(e.yaw)];
+            P.teleport(new V(e.position.x + f[0] * 1.2, e.position.y + 0.1, e.position.z + f[1] * 1.2), 0);
+            P.velocity.set(0, 0, 0);
+            P.yaw = Math.atan2(f[0], f[1]);
+            P.pitch = -0.45;
+            note('close');
+          }), wait(200),
+          // Then over the one the stab killed, lying where the pull-out threw him: 1.2 m from his middle, looking down at it.
+          run(() => {
+            const m = window.__victim;
+            const c = new V();
+            if (!m || !ctx.gore.centerOf?.(m.char, c)) return;
+            const from = new V(c.x + 0.5, P.position.y, c.z + 0.5);
+            P.teleport(from, 0);
+            P.velocity.set(0, 0, 0);
+            const d = c.clone().sub(new V(from.x, P.eye.y, from.z));
+            P.yaw = Math.atan2(-d.x, -d.z);
+            P.pitch = Math.atan2(d.y, Math.hypot(d.x, d.z));
+            note('over the body');
+          }), wait(120),
+        ];
+      } else if (KAT === 'shake') {
+        steps = [
+          wait(8), placeAt('trooper', 2.3, 0, 5000), placeAt('trooper', 2.6, 1.0, 5000), placeAt('trooper', 2.6, -1.0, 5000), wait(20),
+          run(() => { P.pitch = -0.06; }), press('fire', true), wait(100), press('fire', false), until(idle), wait(30),
+          run(() => { P.pitch = -1.05; }), wait(4), press('fire', true), wait(4), press('fire', false), until(idle), wait(40),
+        ];
+      } else if (KAT === 'gash') {
+        steps = [
+          wait(8), placeAt('trooper', 2.2, 0, 5000), wait(20), run(() => { P.pitch = -0.12; }),
+          // The chain held through its three swings: the steep cut, the rising diagonal, the flat one.
+          press('fire', true), until(() => a.swing === 'light3' && a.swingP > 0.5), press('fire', false), until(idle), wait(180),
+        ];
+      } else if (KAT === 'reel') {
         const health = window.__reelHealth ?? [];
         ctx.enemies.alive.forEach((e, i) => { e.health = health[i] ?? e.health; });
         steps = [

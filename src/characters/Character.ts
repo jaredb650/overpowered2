@@ -1137,9 +1137,10 @@ export class Character implements CharacterInstance {
    * round went in, a little wider where it comes out. Skin, muscle, organs and bone go along it, and the far side is
    * cut, so there is daylight through it. `depth` under `OpenDepth.through` leaves the bone (or, lower, the muscle) in it.
    */
-  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through): boolean {
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6): boolean {
     if (this.hidden[boneIndex]) return false;
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, 0.6));
+    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner.
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged));
   }
 
   /**

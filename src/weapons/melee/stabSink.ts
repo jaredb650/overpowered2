@@ -9,7 +9,8 @@
  */
 import * as THREE from 'three';
 import type { CharacterInstance, CorpseHit, Ctx } from '../../core/contracts';
-import { clamp } from '../../core/math';
+import { clamp, rand } from '../../core/math';
+import { STAB_HOLE } from '../../gore/stabHole';
 
 export const STAB_SINK = {
   /**
@@ -81,7 +82,24 @@ export function pullFx(ctx: Ctx, at: THREE.Vector3, back: THREE.Vector3, killed:
   ctx.fx.bloodJet(at, back, killed ? S.spurt.kill : S.spurt.hit);
   ctx.fx.bloodHit(at, back, killed ? 0.9 : 0.6);
   ctx.audio.play(S.sound, { position: at, volume: killed ? S.volume.kill : S.volume.hit, pitchJitter: 0.05 });
+  if (!killed) return;
+  // The blade ripped out of a man it killed: a short gush out of the hole it leaves (gore/stabHole.ts), falling, and drops
+  // off its lower lip. The hole then bleeds on down him (the Overgrowth streaks, gore's).
+  const G = STAB_HOLE.gush;
+  _gush.copy(back).setY(0).multiplyScalar(0.6);
+  _gush.y = -0.8;
+  ctx.fx.bloodJet(at, _gush.normalize(), G.jet);
+  for (let i = 0; i < G.drops; i++) {
+    _drop.set(back.x * rand(0.3, 1.1) + rand(-0.25, 0.25), rand(-0.6, 0.2), back.z * rand(0.3, 1.1) + rand(-0.25, 0.25));
+    _lip.copy(at);
+    _lip.y -= rand(0.01, 0.035);
+    ctx.fx.bloodDrip?.(_lip, _drop, rand(0.9, 1.4));
+  }
 }
+
+const _gush = new THREE.Vector3();
+const _drop = new THREE.Vector3();
+const _lip = new THREE.Vector3();
 
 /**
  * A body a stab killed, kept on the blade (STAB_SINK.held): one part of it, the chest on the swinger's screen and the part

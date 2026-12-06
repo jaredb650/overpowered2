@@ -1294,6 +1294,9 @@ export class Melee {
       }
     }
     hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5);
+    // The katana's thrust goes down the crosshair: where the ray to the swing's contact missed him (it can pass beside a
+    // narrow waist), the crosshair's own line finds what the blade went into (the stab's hole needs its bone, gore/stabHole.ts).
+    if (!hit && swing.thrust && this.katana) hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
     let region: GoreRegion | undefined = hit?.region;
     let bone = hit?.bone;
     // The cleave goes through the man, not the arm in its way.
@@ -1325,6 +1328,7 @@ export class Melee {
     const push = this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
     this.hitCount++;
+    if (this.katana) this.contactShake(toldKill(res));
 
     if (res.blocked) {
       c.fx.sparks(point, this.vD, d.sparks + 8, 0xfff2cc);
@@ -1374,10 +1378,17 @@ export class Melee {
     if (type === 'slash') {
       if (o.vaporize) this.sear(point, push);
       else {
-        c.fx.bloodHit(point, push, res.killed ? 1.6 : 1.1);
-        if (res.killed && d.slices) c.fx.bloodJet(point, push, 1);
-        // Blood thrown along the cut, the way the blade was going: across for a slash, on through for a thrust.
-        c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? 1.1 : 0.7);
+        if (swing.thrust && this.katana) {
+          // The katana's stab: a small spit where it went in, and the blood it drives out of his back with it. The wound
+          // itself is the hole gore bores along the blade and bleeds (gore/stabHole.ts), not a splat.
+          c.fx.bloodHit(point, push, 0.45);
+          c.fx.bloodSpray?.(this.vA.copy(point).addScaledVector(dir, 0.3), dir, res.killed ? 1.1 : 0.75);
+        } else {
+          c.fx.bloodHit(point, push, res.killed ? 1.6 : 1.1);
+          if (res.killed && d.slices) c.fx.bloodJet(point, push, 1);
+          // Blood thrown along the cut, the way the blade was going: across for a slash, on through for a thrust.
+          c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? 1.1 : 0.7);
+        }
       }
       // Run through: the point comes out of his back.
       if (this.special === 'stab' && res.killed) c.fx.ring(this.vA.copy(point).addScaledVector(dir, 0.35), dir, STAB_GLOW, 0.4);
@@ -1386,6 +1397,16 @@ export class Melee {
       c.fx.bloodHit(point, push, res.killed ? 0.8 : 0.45);
       if (region === 'head') c.audio.play('head_thud', { position: point, pitchJitter: 0.06 });
     }
+  }
+
+  /** The blade met a body (KATANA.hitShake): a little shake and a jolt against the swing, more on a kill and the cleave. */
+  private contactShake(killed: boolean): void {
+    const H = KATANA.hitShake;
+    const cleave = this.special === 'cleave';
+    this.combat.feel.shake(cleave ? H.cleave : killed ? H.kill : H.hit);
+    const k = cleave ? H.kick.cleave : killed ? H.kick.kill : H.kick.hit;
+    const [sx, sy] = this.swing.sweep;
+    this.ctx.camera.kick(-k * (0.5 + 0.5 * Math.abs(sy)), -k * sx, 0);
   }
 
   /** The katana's sound on a body: a dry sear for the energy blade, the cut through on a kill, the steel's bite on a hit. */

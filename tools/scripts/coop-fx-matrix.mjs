@@ -91,13 +91,18 @@ const record = () => {
 
 const read = () => {
   const { ctx } = window.__op2;
+  if (!window.__hitBones) { window.__hitBones = []; ctx.events.on('enemy:hit', e => window.__hitBones.push([e.damage.source, e.damage.bone ?? -1])); }
   const fxw = ctx.coop.world.weaponFx;
   const remotes = [...ctx.coop.remotes.values()].map(r => ({ slot: r.player.slot, beaming: r.watcher.beaming, giant: r.watcher.giantAt?.toArray().map(n => +n.toFixed(2)) ?? null,
     holding: r.watcher.holding, held: r.watcher.held, lit: r.watcher.lit, pouring: r.watcher.pouring,
     carrying: r.watcher.carrying, carriedUid: r.watcher.carriedUid, drawing: r.watcher.drawing }));
   return { hosting: !!ctx.coop.hosting, globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
     projectiles: ctx.combat.projectiles.active.filter(p => p.cosmetic).length, own: ctx.combat.projectiles.active.filter(p => !p.cosmetic).length,
-    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning })) };
+    hitBones: window.__hitBones.slice(-4),
+    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning, openings: e.char.openings ?? 0, severed: [...e.char.severed].sort() })),
+    // The gore of it (katana cuts, 2026-12-06): loose limbs and sliced pieces, and the bodies gore has, each with what is off it.
+    gore: (() => { const st = ctx.gore.stats(); return { limbs: st.limbs, halves: st.halves,
+      bodies: [...(ctx.gore.owned?.keys() ?? [])].map(c => ({ severed: [...c.severed].sort(), openings: c.openings ?? 0 })) }; })() };
 };
 
 /** Puts the player at `at` looking at `look`, standing still, invulnerable, playing. */
@@ -661,6 +666,33 @@ const CASES = [
       ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
       ok(n(w.log.sounds, 'katana_stab_rip') === 1, 'and hears the tear once, from the wound', w.log.sounds);
     } },
+  // The stab's hole (gore/stabHole.ts): a stab into a body that lives bores a slot through his trunk on every screen, from the
+  // hit each screen already gets (its source, bone, point and line).
+  { id: 'sword-stab-hole', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.4, tough: true, fire: { tap: 80 }, settle: 1400, shotAt: 1300,
+    expect(s, w, ok) {
+      const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
+      ok(opened(s) >= 2, `the shooter's body has the hole (${opened(s)} openings)`, { enemies: s.enemies, hits: s.hitBones });
+      ok(opened(w) === opened(s), `the watcher's body has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
+    } },
+  // A cut that kills (gore/cutRoute.ts): whatever the swing takes at the neck or a joint comes off by the host's sever events,
+  // and the slice is the host's word. Every screen ends with the same parts off and the same number of pieces.
+  { id: 'sword-cut', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, fire: { tap: 80 }, settle: 1400, shotAt: 700,
+    expect(s, w, ok) {
+      const off = page => page.gore.bodies.map(b => b.severed.join('+')).sort().join(' | ');
+      ok(s.gore.bodies.length + s.gore.halves > 0, `the shooter killed it (${s.gore.bodies.length} bodies, ${s.gore.halves} pieces)`, s.gore);
+      ok(off(w) === off(s), `the same parts off on both screens (${off(s) || 'none'} and ${off(w) || 'none'})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+      ok((w.gore.halves > 0) === (s.gore.halves > 0), `sliced on both or neither (${s.gore.halves} and ${w.gore.halves} pieces)`, { shooter: s.gore, watcher: w.gore });
+    } },
+  // The same, a level cut through the neck (`fire.neck`): the head comes off whole on every screen, nothing is sliced.
+  { id: 'sword-neck', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, fire: { neck: true, tap: 20 }, settle: 1400, shotAt: 500,
+    expect(s, w, ok) {
+      const heads = page => page.gore.bodies.filter(b => b.severed.includes('head')).length;
+      // Bodies of earlier rounds stay: counted on both screens alike.
+      ok(heads(s) >= 1, `the shooter's body lost its head (${heads(s)} headless)`, s.gore);
+      ok(heads(w) === heads(s), `so did the watcher's (${heads(w)} and ${heads(s)})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+    } },
   // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
   // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut
   // the sparks and the shot's two halves where it was cut, and hear it there.
@@ -984,7 +1016,7 @@ export default async function (host, { sleep, outDir }) {
               // `frail`: one blow kills it (a stab kill's case).
               if (e && tough === 'frail') e.health = 1;
             }
-          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)), c.tough === true ? true : c.frail ? 'frail' : false]);
+          }, [c.dummies, c.tough === true && !c.dummyAt ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)), c.tough === true ? true : c.frail ? 'frail' : false]);
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
         }
@@ -1067,6 +1099,23 @@ export default async function (host, { sleep, outDir }) {
           await pair();
         } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
+        else if (fire.neck) out.neck = await shooter.evaluate(() => {
+          // A katana kill cut level through the nearest body's neck, by the shooter's own strike (a claim on a guest), so the
+          // cut's route (gore/cutRoute.ts) is known: the head off by a sever, and no slice.
+          const { ctx } = window.__op2; const V = ctx.player.position.constructor;
+          let e = null;
+          for (const x of ctx.enemies.alive) if (!e || x.center.distanceToSquared(ctx.player.eye) < e.center.distanceToSquared(ctx.player.eye)) e = x;
+          if (!e) return 'no body';
+          e.char.root.updateMatrixWorld(true);
+          const neck = new V().setFromMatrixPosition(e.char.bones[3].matrixWorld);
+          const dir = neck.clone().sub(ctx.player.eye).setY(0).normalize();
+          const o = ctx.combat.strikeOptions('slash', 'sword');
+          o.slicePlaneNormal = new V(0, 1, 0);
+          o.force = 15;
+          o.severMult = 1;
+          const res = ctx.combat.strike(e, neck.clone().addScaledVector(dir, -0.05), dir.clone().negate(), dir, 3, 'head', 500, o);
+          return { killed: res.killed, severed: res.severed };
+        });
         else await shooter.evaluate(hold, [action, true]);
         if (c.incoming) await shooter.evaluate(incomingShots, c.incoming);
         if (c.incomingNet) {
