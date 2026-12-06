@@ -12,7 +12,8 @@
  * What it is and is not. The hands, the arm solver, the props and their sockets, the scene's own keys and its
  * `hooks.frame` are the game's. The man is a stand-in: a Trooper's skeleton in its rest pose, standing `dist` metres off
  * (on his knees he is lowered 0.46 m, as measured in the test page); his posture keys are not played, only his `pull`,
- * `lift` and `yaw`. On `floor` and `downed` he lies down (`Lie`: on his back, his front or his left side; `layDown`):
+ * `lift` and `yaw`. The eye is carried along the scene's `steps` and the look let go by its `free` keys as the core does
+ * (the edge's lead is then read from the eye, so the carry is not the blade's travel). On `floor` and `downed` he lies down (`Lie`: on his back, his front or his left side; `layDown`):
  * a floored man where the core puts him (`dist` off, head toward the player, then the keys), a downed man or a `ground`
  * scene's man left where he fell, across the view with his head to the player's right and the floor under the scene's
  * ground anchor (`ground.anchor`, else his head) `dist` off, as the core places the player beside him. The look aims at the framing's point on him with the scene's camera keys. So wrists, sleeves, screen
@@ -34,7 +35,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleSteps, span, topOf, victimPoint,
+  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -222,6 +223,7 @@ export function twistAbout(from: THREE.Quaternion, to: THREE.Quaternion, axis: T
 }
 
 const deg = THREE.MathUtils.radToDeg;
+const ZERO = new THREE.Vector3();
 const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2]);
 
 /**
@@ -248,7 +250,6 @@ export function armCheck(
   const anim = posed ? new HumanoidAnimator(char.bones, char.rig, archetypeById(opts.type ?? 'trooper'), char.root, new Set(), () => false) : null;
   if (anim) stage.pos.y = 0;
   let postureKey = -2;
-  const _st = new THREE.Vector3();
   const fov = scene.fov ?? SCENE_FOV;
   const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2));
   const camera = new THREE.PerspectiveCamera(fov, ASPECT);
@@ -300,8 +301,12 @@ export function armCheck(
   const _palm = new THREE.Vector3(), _fing = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
   const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
   const aim = { yaw: 0, pitch: 0 };
+  const free = { yaw: 0, pitch: 0, delta: NaN };
+  const _freeSpan: Span = { a: -1, b: -1, u: 0 };
   const cam = new THREE.Vector3();
   const eye = new THREE.Vector3();
+  const step = new THREE.Vector3();
+  const aimPoint = new THREE.Vector3();
 
   /** A key's palm point and directions, view space (the core's `anchor`). */
   const anchor = (k: HandKey, at: THREE.Vector3, palm: THREE.Vector3, fingers: THREE.Vector3): void => {
@@ -323,11 +328,29 @@ export function armCheck(
     }
     span(keys, t, _span);
     const a = keys[_span.a]!, b = keys[_span.b]!, u = _span.u;
-    anchor(a, _pa, _palm, _fing);
-    _c.copy(_palm);
-    _d.copy(_fing);
-    anchor(b, _pb, _palm, _fing);
-    hands.setHand(side, _pa.lerp(_pb, u), _c.lerp(_palm, u).normalize(), _d.lerp(_fing, u).normalize());
+    if (scene.smooth && _span.a !== _span.b) {
+      // As the core's `smoothHand`: each number on one smooth curve through the keys either side and their neighbours.
+      const s0 = segmentAt(keys, t);
+      const P = [0, 1, 2, 3].map(j => keys[s0 - 1 + j]);
+      const got = P.map(k => {
+        if (!k) return null;
+        const at = new THREE.Vector3(), palm = new THREE.Vector3(), fing = new THREE.Vector3();
+        anchor(k, at, palm, fing);
+        return [at, palm, fing] as const;
+      });
+      const c3 = (w: 0 | 1 | 2, c: 0 | 1 | 2): number =>
+        smoothSegment(keys, s0, t, got[0]?.[w].getComponent(c) ?? NaN, got[1]![w].getComponent(c), got[2]![w].getComponent(c), got[3]?.[w].getComponent(c) ?? NaN);
+      _pa.set(c3(0, 0), c3(0, 1), c3(0, 2));
+      _c.set(c3(1, 0), c3(1, 1), c3(1, 2)).normalize();
+      _d.set(c3(2, 0), c3(2, 1), c3(2, 2)).normalize();
+      hands.setHand(side, _pa, _c, _d);
+    } else {
+      anchor(a, _pa, _palm, _fing);
+      _c.copy(_palm);
+      _d.copy(_fing);
+      anchor(b, _pb, _palm, _fing);
+      hands.setHand(side, _pa.lerp(_pb, u), _c.lerp(_palm, u).normalize(), _d.lerp(_fing, u).normalize());
+    }
     for (let i = 0; i < h.pose.length; i++) h.pose[i] = a.pose[i]! + (b.pose[i]! - a.pose[i]!) * u;
     h.shown = true;
   };
@@ -384,9 +407,15 @@ export function armCheck(
       } else {
         span(scene.victim, tv, _span);
         const a = scene.victim[_span.a]!, b = scene.victim[_span.b]!, u = _span.u;
-        pull = (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
-        lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
-        yaw = (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+        if (scene.smooth) {
+          pull = smoothAt(scene.victim, tv, k => k.pull ?? 0);
+          lift = smoothAt(scene.victim, tv, k => k.lift ?? 0);
+          yaw = smoothAt(scene.victim, tv, k => k.yaw ?? 0);
+        } else {
+          pull = (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+          lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+          yaw = (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+        }
       }
     }
     if (!ragdolled) {
@@ -409,19 +438,34 @@ export function armCheck(
         char.root.updateMatrixWorld(true);
       }
     }
-    // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until ragdoll handoff.
+    // The look: the eye lowered by the framing and the keys, carried along the scene's steps (forward is -Z, right +X, from
+    // the stand spot), aimed at the framing's point on him until ragdoll handoff (after it, at where that point was), and let
+    // go as the core lets it go (`free`: the direction it had while `free` was last 0, the turn back followed frame to frame).
     const k = smoothstep(0, glide, t);
-    sampleCamera(scene.camera, t, cam);
-    // The player carried by the scene's steps (metres toward him, and to the right), as the core's carry.
-    sampleSteps(scene.steps, t, _st);
-    eye.set(_st.z, EYE - (framing.drop + cam.z) * k, -_st.x);
-    if (!ragdolled) {
-      victimPoint(char, framing.aim, undefined, _a).sub(eye);
+    cameraAt(scene, t, cam);
+    stepsAt(scene, t, step);
+    eye.set(step.z, EYE - (framing.drop + cam.z) * k, -step.x);
+    if (!ragdolled) victimPoint(char, framing.aim, undefined, aimPoint);
+    if (!ragdolled || (scene.steps && scene.steps.length > 0)) {
+      _a.subVectors(aimPoint, eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);
       aim.pitch = Math.atan2(_a.y, Math.hypot(_a.x, _a.z));
     }
+    const f = freeAt(scene, t, _freeSpan);
+    if (f <= 0) {
+      free.yaw = aim.yaw;
+      free.pitch = aim.pitch;
+      free.delta = NaN;
+    } else if (f >= 1) free.delta = NaN;
+    else {
+      const raw = wrapAngle(aim.yaw - free.yaw);
+      free.delta = Number.isNaN(free.delta) ? raw : free.delta + wrapAngle(raw - free.delta);
+    }
+    const delta = Number.isNaN(free.delta) ? wrapAngle(aim.yaw - free.yaw) : free.delta;
+    const lookYaw = free.yaw + delta * (1 - f);
+    const lookPitch = free.pitch + (aim.pitch - free.pitch) * (1 - f);
     camera.position.copy(eye);
-    camera.rotation.set(aim.pitch + cam.y, aim.yaw + cam.x, 0, 'YXZ');
+    camera.rotation.set(lookPitch + cam.y, lookYaw + cam.x, 0, 'YXZ');
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
@@ -478,9 +522,12 @@ export function armCheck(
       const q = (baseS ?? model.root).getWorldQuaternion(new THREE.Quaternion());
       prop = { id, base: screen(base), tip: screen(tip) };
       // In the world, so the look's own turn is not counted as the blade's travel (the katana: -Z the blade, -Y the edge).
+      // A scene that carries the player (`steps`): from the eye, so the carry is not counted either (what the arms do; the
+      // blade's travel in the world, the dash in it, is exec-measure's K5).
       const cq = camera.quaternion;
+      const from = scene.steps && scene.steps.length > 0 ? eye : ZERO;
       w = {
-        tip: toWorld(tip, new THREE.Vector3()), base: toWorld(base, new THREE.Vector3()), part: toWorld(part, new THREE.Vector3()),
+        tip: toWorld(tip, new THREE.Vector3()).sub(from), base: toWorld(base, new THREE.Vector3()).sub(from), part: toWorld(part, new THREE.Vector3()).sub(from),
         edge: new THREE.Vector3(0, -1, 0).applyQuaternion(q).applyQuaternion(cq), flat: new THREE.Vector3(1, 0, 0).applyQuaternion(q).applyQuaternion(cq),
         dir: new THREE.Vector3().subVectors(tip, base).normalize().applyQuaternion(cq), q: q.clone(),
       };

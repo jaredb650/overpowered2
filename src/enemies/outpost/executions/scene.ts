@@ -59,7 +59,8 @@ export interface HandKey {
   fingers: V3;            // the way the fingers point (kit/model.ts `grasp`): view axes for `view`, his body axes for `on`
   pose: Float32Array;     // finger curls: poses.ts HANDS.x, or the scene's own from arms.ts `packPose`
   trigger?: number;       // 0..1 index finger pull
-  ease?: Ease;            // how the hand gets here from the key before (default 'inOut')
+  ease?: Ease;            // how the hand gets here from the key before (default 'inOut'; in `smooth` scenes only 'snap')
+  hold?: Hold;            // `smooth` scenes: the hand comes to rest here ('dead': arrives moving and stops dead)
 }
 export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, frag: second copies built by A at load
   | 'katana' | 'sheath';                                   // a second Tachi and its scabbard (piece E2)
@@ -79,9 +80,15 @@ export interface Framing {
 }  // feet-to-feet metres; the camera looks at `aim`; `drop`: metres the eye is lowered (a lean, a knee)
 /** Offsets from the framing. `free` 0..1: how much of "aim at him" is let go. At 1 the look keeps the direction it had when
  *  it was let go and no longer follows him (the player may move under it); back at 0 it turns to him again, the short way. */
-export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease }
+export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease; hold?: Hold }
 /** The player's body moving in a scene: metres forward (toward him at the start) and right of the stand spot. */
-export interface StepKey { t: number; fwd: number; right: number; ease?: Ease }
+export interface StepKey { t: number; fwd: number; right: number; ease?: Ease; hold?: Hold }
+/**
+ * A key a `smooth` scene's track stops at (ExecScene.smooth). `true`: the track comes to rest at this key and leaves it from
+ * rest (a still beat between two such keys with the same values). `'dead'`: it arrives at the speed it had and stops dead
+ * there (the end of a dash, the stop after a cut), and leaves from rest. Every other key is passed through without stopping.
+ */
+export type Hold = boolean | 'dead';
 
 /** A plane through a point on him, in his body axes (x his left, y up, z his front). `normal` is of length 1. */
 export interface SlicePlane { at: VictimPoint; off?: V3; normal: V3 }
@@ -93,6 +100,7 @@ export interface VictimKey {
   rate?: number;                  // ease rate (9 as everywhere; 22 for a jolt)
   pull?: number; lift?: number;   // metres his root is moved toward the player / up
   yaw?: number;                   // radians his root is turned from facing the player
+  hold?: Hold;                    // `smooth` scenes: his root (pull, lift, yaw) comes to rest here
 }
 
 export type Cue =
@@ -193,6 +201,13 @@ export interface ExecScene {
   takedown?: boolean;
   /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
   steps?: readonly StepKey[];
+  /**
+   * The keyed tracks (hands, camera, steps, his root) pass through their keys without stopping: one smooth curve through
+   * all of a track's keys (`smoothAt`), its speed carried through each key, never past a key's value, instead of an eased
+   * segment from key to key that stops at every one. A key with `hold` still stops; a key's `ease` is not used, but 'snap'.
+   * Off by default: every scene without it plays exactly as before.
+   */
+  smooth?: boolean;
   /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
   ground?: { anchor: VictimPoint };
   /** His gun is not dropped at the start (`api.dropGun` throws it later). */
@@ -401,6 +416,141 @@ export function sampleSteps(
   const a = keys[s.a]!, b = keys[s.b]!;
   const ya = ys?.[s.a] ?? y0, yb = ys?.[s.b] ?? y0;
   return out.set(a.fwd + (b.fwd - a.fwd) * s.u, ya + (yb - ya) * s.u, a.right + (b.right - a.right) * s.u);
+}
+
+// ---------------------------------------------------------------------------------------------
+// The smooth mode (ExecScene.smooth): one curve through all of a track's keys
+// ---------------------------------------------------------------------------------------------
+
+/** A key of any track, as the smooth mode reads it. */
+export interface TimedKey { t: number; ease?: Ease; hold?: Hold }
+
+/** The index of the key that starts the segment `t` is in: -1 before the first key, the last key's at and after it. */
+export function segmentAt(keys: readonly TimedKey[], t: number): number {
+  for (let i = keys.length - 1; i >= 0; i--) if (t >= keys[i]!.t) return i;
+  return -1;
+}
+
+/**
+ * The speed a channel has at key `i` (value per second), leaving it (`out`) or arriving (`!out`), from its neighbours'
+ * values (`prev`, `v`, `next`; NaN where there is none): the time-weighted mean of the two slopes either side, so the curve
+ * passes through the key moving; 0 where the channel turns back or stands still on either side, at the first and last keys
+ * and at a `hold`; a `'dead'` hold arrives at the slope it came in on and leaves from rest.
+ */
+function keySpeed(keys: readonly TimedKey[], i: number, prev: number, v: number, next: number, out: boolean): number {
+  const k = keys[i]!;
+  const hasPrev = i > 0 && !Number.isNaN(prev), hasNext = i < keys.length - 1 && !Number.isNaN(next);
+  const h0 = hasPrev ? k.t - keys[i - 1]!.t : 0, h1 = hasNext ? keys[i + 1]!.t - k.t : 0;
+  const d0 = hasPrev && h0 > 1e-9 ? (v - prev) / h0 : 0;
+  const d1 = hasNext && h1 > 1e-9 ? (next - v) / h1 : 0;
+  if (k.hold === true) return 0;
+  if (k.hold === 'dead') return out ? 0 : d0;
+  if (!hasPrev || !hasNext || d0 * d1 <= 0) return 0;
+  // Held to three times the gentler slope either side (Fritsch and Carlson): neither segment it joins can then go past a
+  // key's value, and both share this one speed, so there is no kink at the key.
+  const m = (d0 * h1 + d1 * h0) / (h0 + h1);
+  const lim = 3 * Math.min(Math.abs(d0), Math.abs(d1));
+  return Math.abs(m) > lim ? Math.sign(m) * lim : m;
+}
+
+/**
+ * One segment of a smooth track, from key `a` to key `a + 1`, at `t`: a cubic through the two values (`va`, `vb`) leaving and
+ * arriving at the keys' speeds (`keySpeed`, from `vPrev` and `vNext`, the values either side; each key's speed is shared by
+ * the two segments it joins and small enough that neither overshoots). A segment whose end key `snap`s keeps the first
+ * value until then.
+ */
+export function smoothSegment(keys: readonly TimedKey[], a: number, t: number, vPrev: number, va: number, vb: number, vNext: number): number {
+  const b = a + 1;
+  const ta = keys[a]!.t, h = keys[b]!.t - ta;
+  if (keys[b]!.ease === 'snap' || h <= 1e-9) return t < keys[b]!.t ? va : vb;
+  const d = (vb - va) / h;
+  let ma = keySpeed(keys, a, vPrev, va, vb, true);
+  let mb = keySpeed(keys, b, va, vb, vNext, false);
+  // A flat segment stays flat; a speed the wrong way (a neighbour's value given out of turn) is none.
+  if (Math.abs(d) < 1e-12) ma = mb = 0;
+  else {
+    if (ma / d < 0) ma = 0;
+    if (mb / d < 0) mb = 0;
+  }
+  const u = Math.min(1, Math.max(0, (t - ta) / h)), u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * va + (u3 - 2 * u2 + u) * h * ma + (-2 * u3 + 3 * u2) * vb + (u3 - u2) * h * mb;
+}
+
+/** A channel of a smooth track at `t` (`get` reads it off a key): the first key's value before it, the last's after it. */
+export function smoothAt<K extends TimedKey>(keys: readonly K[], t: number, get: (k: K) => number): number {
+  const n = keys.length;
+  if (n === 0) return 0;
+  const a = segmentAt(keys, t);
+  if (a < 0) return get(keys[0]!);
+  if (a >= n - 1) return get(keys[n - 1]!);
+  return smoothSegment(keys, a, t, a > 0 ? get(keys[a - 1]!) : NaN, get(keys[a]!), get(keys[a + 1]!), a + 2 < n ? get(keys[a + 2]!) : NaN);
+}
+
+const camYaw = (k: CamKey): number => k.yaw ?? 0;
+const camPitch = (k: CamKey): number => k.pitch ?? 0;
+const camDrop = (k: CamKey): number => k.drop ?? 0;
+const camFree = (k: CamKey): number => k.free ?? 0;
+
+/** `sampleCamera` for a smooth scene. */
+export function sampleCameraSmooth(keys: readonly CamKey[], t: number, out: THREE.Vector3): THREE.Vector3 {
+  if (keys.length === 0) return out.set(0, 0, 0);
+  return out.set(smoothAt(keys, t, camYaw), smoothAt(keys, t, camPitch), smoothAt(keys, t, camDrop));
+}
+/** `sampleFree` for a smooth scene. */
+export const sampleFreeSmooth = (keys: readonly CamKey[], t: number): number => clamp(smoothAt(keys, t, camFree));
+
+/** The camera's offsets and its let-go share for a scene, in its own mode. */
+export function cameraAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, out: THREE.Vector3): THREE.Vector3 {
+  return scene.smooth ? sampleCameraSmooth(scene.camera, t, out) : sampleCamera(scene.camera, t, out);
+}
+export function freeAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s?: Span): number {
+  return scene.smooth ? sampleFreeSmooth(scene.camera, t) : sampleFree(scene.camera, t, s);
+}
+
+/**
+ * Where a smooth scene's steps are at `t` (after the first key): the leg (`leg`, as `legAt` numbers them: leg j ends at key
+ * j) and how far along it (`frac`), from one smooth curve of the distance travelled along the legs, so the player stays on
+ * the straight legs placement tested, passes each key without stopping and stops at a `hold`.
+ */
+export function stepLegSmooth(keys: readonly StepKey[], t: number, out: { leg: number; frac: number }): void {
+  const n = keys.length;
+  const a = segmentAt(keys, t);
+  if (a >= n - 1) {
+    out.leg = n - 1;
+    out.frac = 1;
+    return;
+  }
+  const da = travelTo(keys, a), db = da + Math.hypot(keys[a + 1]!.fwd - keys[a]!.fwd, keys[a + 1]!.right - keys[a]!.right);
+  const prev = a > 0 ? travelTo(keys, a - 1) : NaN;
+  const next = a + 2 < n ? db + Math.hypot(keys[a + 2]!.fwd - keys[a + 1]!.fwd, keys[a + 2]!.right - keys[a + 1]!.right) : NaN;
+  const d = smoothSegment(keys, a, t, prev, da, db, next);
+  out.leg = a + 1;
+  out.frac = db - da > 1e-9 ? Math.min(1, Math.max(0, (d - da) / (db - da))) : 1;
+}
+
+/** Metres along the legs from the first key to key `i` (worked out as needed: no arrays). */
+function travelTo(keys: readonly StepKey[], i: number): number {
+  let d = 0;
+  for (let j = 1; j <= i; j++) d += Math.hypot(keys[j]!.fwd - keys[j - 1]!.fwd, keys[j]!.right - keys[j - 1]!.right);
+  return d;
+}
+
+const _leg = { leg: 0, frac: 0 };
+/** `sampleSteps` for a smooth scene: eased in from the spot to the first key as before, then `stepLegSmooth`. */
+export function sampleStepsSmooth(
+  keys: readonly StepKey[] | undefined, t: number, out: THREE.Vector3, ys?: readonly number[], y0 = 0,
+): THREE.Vector3 {
+  if (!keys || keys.length === 0 || t <= keys[0]!.t) return sampleSteps(keys, t, out, ys, y0);
+  stepLegSmooth(keys, t, _leg);
+  const b = keys[_leg.leg]!, a = keys[Math.max(0, _leg.leg - 1)]!;
+  const u = _leg.frac;
+  const ya = ys?.[Math.max(0, _leg.leg - 1)] ?? y0, yb = ys?.[_leg.leg] ?? y0;
+  return out.set(a.fwd + (b.fwd - a.fwd) * u, ya + (yb - ya) * u, a.right + (b.right - a.right) * u);
+}
+
+/** The player's step for a scene, in its own mode. */
+export function stepsAt(scene: { steps?: readonly StepKey[]; smooth?: boolean }, t: number, out: THREE.Vector3, ys?: readonly number[], y0 = 0, s?: Span): THREE.Vector3 {
+  return scene.smooth ? sampleStepsSmooth(scene.steps, t, out, ys, y0) : sampleSteps(scene.steps, t, out, ys, y0, s);
 }
 
 /** The player's flat forward and right at a yaw (the player's convention: forward is -Z at 0), into `fwd` and `right`. */
