@@ -6,12 +6,17 @@
  *  - Grounded near ANY downed/crawling/rising opponent (or looking sharply down in low air):
  *    **Head Stomp** (`stomp`) — hoists the boot visibly overhead, snaps the camera down, and crushes their skull
  *    right inside the lower-center viewport (`source: 'stomp'`, `region: 'head'`).
- *  - Wall-running (`p.wallRunning`):
- *    **Wall-Run Kick** (`wallKickL` / `wallKickR`) — vaults explosively off the wall (refreshing your air kick),
- *    homing toward nearby targets and blasting them diagonally away (`source: 'wallKick'`).
+ *  - On a wall (wall run, climb or cling; checked first):
+ *    **Wall Kick** (`wallKickL` / `wallKickR`) — one behaviour for every wall state. Springs off the wall and homes onto
+ *    the nearest enemy on the open side of the wall (never one behind it). With nobody in reach it is a movement tool:
+ *    off the wall along (away from the wall + your look along it) with lift. Climbing or clinging you face the wall, so the
+ *    view turns to where you fly. Refreshes the air kick (`source: 'wallKick'`). F works mid-climb (Weapons.ts).
  *  - Sliding (`p.sliding`):
- *    **Slide Tackle** (`slideKick`) — surges low along your slide and sweeps enemies' legs completely out from
- *    under them (even underneath Riot shields!), flipping them onto their backs for a follow-up stomp (`source: 'slideKick'`).
+ *    **Slide Tackle** (`slideTackle`) — one leg driven straight forward along the slide, shins to chest; stays in the slide
+ *    at slide speed and throws the enemy forward and up a little (`source: 'slideTackle'`).
+ *  - Grounded + crouched + strafing (`C` + `A` / `D`):
+ *    **Leg Sweep** (`legSweepL` / `legSweepR`) — low spinning sweep toward the strafe side that takes the legs out from
+ *    under them (even underneath Riot shields), flipping them onto their backs for a follow-up stomp (`source: 'legSweep'`).
  *  - Airborne + strafing (`A` / `D`):
  *    **Tornado Kick** (`tornadoL` / `tornadoR`) — high-damage dramatic aerial spinning whip kick with air-hang lift,
  *    wide cleave, massive sideways launch, and bounce-refresh on hit (`source: 'tornado'`).
@@ -201,16 +206,38 @@ export const FLYING_KNEE = {
   shake: 0.5,
 } as const;
 
-export const SLIDE_KICK = {
-  duration: 0.34,
-  impactAt: 0.04,
-  liveEnd: 0.22,
+/** Sliding + F: one leg driven straight forward along the slide into their shins and body. */
+export const SLIDE_TACKLE = {
+  duration: 0.36,
+  impactAt: 0.06,
+  liveEnd: 0.26,
   cooldown: 0.08,
-  /** Forward speed surge added along the slide vector (m/s). */
-  surge: 3.8,
+  /** Forward speed added along the slide (m/s), at least `minSpeed`, at most `surgeCap` (or what you had + 2). */
+  surge: 3.2,
+  minSpeed: 12.5,
   surgeCap: 19,
-  reach: 2.85,
-  minDot: 0.15,
+  /** Share of the slide's speed kept when the boot meets a body, so he is thrown on ahead of you and not slid under. */
+  hitKeep: 0.55,
+  reach: 2.9,
+  minDot: 0.3,
+  damage: 50,
+  force: 280,
+  hitStop: 0.06,
+  killStop: 0.085,
+  shake: 0.44,
+} as const;
+
+/** Grounded + crouched + A/D: low spinning sweep toward the strafe side that takes the legs out. */
+export const LEG_SWEEP = {
+  duration: 0.42,
+  impactAt: 0.08,
+  liveEnd: 0.26,
+  cooldown: 0.1,
+  /** A small shift toward the strafe side as the body spins low (m/s). */
+  stepSide: 2.2,
+  reach: 2.7,
+  /** Spinning: catches anything ahead or to the sides, not straight behind. */
+  minDot: -0.35,
   damage: 42,
   force: 220,
   hitStop: 0.06,
@@ -254,15 +281,26 @@ export const TORNADO = {
   shake: 0.54,
 } as const;
 
+/** On a wall (run, climb, cling) + F: spring off the wall, homing onto someone on its open side. */
 export const WALL_KICK = {
-  duration: 0.36,
-  impactAt: 0.04,
-  liveEnd: 0.24,
+  duration: 0.46,
+  impactAt: 0.05,
+  /** Live long enough to arrive: a man at the edge of `magnetReach` is in strike reach by about 0.25 s at `magnetSpeed`. */
+  liveEnd: 0.38,
   cooldown: 0.08,
-  magnetReach: 6.2,
-  awaySpeed: 10.5,
-  fwdSpeed: 12.5,
-  lift: 7.2,
+  /** Homing reach from the body, and the least a target must stand out from the wall's plane (m): never through the wall. */
+  magnetReach: 8,
+  wallClear: 0.4,
+  /** Horizontal homing speed toward a locked enemy (m/s). */
+  magnetSpeed: 20,
+  /** Nobody in reach: off the wall at `springSpeed` along (out of the wall x `springOut` + look along the wall x `springLook`). */
+  springSpeed: 13,
+  springOut: 0.7,
+  springLook: 0.75,
+  /** Upward speed of the spring (m/s). */
+  lift: 6.8,
+  /** The view turns to the kick when it is more than this far off the look (radians): always off a climb or cling. */
+  faceTurn: 1.0,
   bounceUp: 6.8,
   bounceBack: 4.5,
   reach: 3.0,
@@ -285,6 +323,25 @@ export const BACK_KICK = {
   damage: 40,
   force: 210,
 } as const;
+
+/**
+ * When each of the newer moves' phases end, in seconds from the press, for the leg animation to key to: the chamber until
+ * `chamberEnd` (the first hit can land there), the strike with the leg out and live until `strikeEnd`, the recovery until
+ * `duration`. Taken from each move's tuning, so the animation and the hits stay in step.
+ */
+export interface KickTiming {
+  readonly duration: number;
+  readonly chamberEnd: number;
+  readonly strikeEnd: number;
+}
+const timingOf = (t: { duration: number; impactAt: number; liveEnd: number }): KickTiming => ({
+  duration: t.duration, chamberEnd: t.impactAt, strikeEnd: t.liveEnd,
+});
+export const FLYING_SIDE_KICK_TIMING: KickTiming = timingOf(FLYING_SIDE_KICK);
+export const FLYING_KNEE_TIMING: KickTiming = timingOf(FLYING_KNEE);
+export const WALL_KICK_TIMING: KickTiming = timingOf(WALL_KICK);
+export const LEG_SWEEP_TIMING: KickTiming = timingOf(LEG_SWEEP);
+export const SLIDE_TACKLE_TIMING: KickTiming = timingOf(SLIDE_TACKLE);
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
@@ -403,6 +460,10 @@ export class Kick {
   private magnetTarget: EnemyInstance | null = null;
   /** The flying side kick launched or homed the player: gravity is mostly held off until `FLYING_SIDE_KICK.holdEnd`. */
   private driving = false;
+  /** Wall kick: the flat way the kick goes (the strike cone follows it, not the view, which may still face the wall). */
+  private readonly aimDir = new THREE.Vector3();
+  /** Wall kick: the wall's normal, out of it. Nothing behind the wall's plane is struck. */
+  private readonly wallN = new THREE.Vector3();
 
   private readonly struck: EnemyInstance[] = [];
   private readonly list: EnemyInstance[] = [];
@@ -486,6 +547,9 @@ export class Kick {
     this.driving = false;
     this.struck.length = 0;
 
+    // 0. On a wall (wall run, climb or cling): the wall kick, before anything else.
+    if (this.onWall()) return this.beginWallKick(flat, right);
+
     // 1. Head Stomp (co-op / PvP / non-Outpost fallback): when single-player executions own finishers, tapping F on a
     //    prompted target already started the animated `stomp` finisher, so a tap F here always runs Sparta/martial kick.
     const execOwnsFinishers = DevFlags.executions && !c.coop?.world && !c.pvp?.active && !!c.weapons?.meleeHold;
@@ -497,14 +561,9 @@ export class Kick {
       }
     }
 
-    // 2. Wall-Run Kick: athletic parkour kick-off away from the wall with homing cleave + air-kick refresh!
-    if (p.wallRunning) {
-      return this.beginWallKick(flat, right);
-    }
-
-    // 3. Slide Tackle: low twin-leg shin sweep that stays in slide and kicks enemies' legs out from under them!
+    // 3. Slide Tackle: one leg driven forward along the slide, staying in it.
     if (p.sliding) {
-      return this.beginSlideKick(flat);
+      return this.beginSlideTackle(flat);
     }
 
     // Read movement intent (directional keys + velocity frame) to pick aerial vs grounded martial-arts moves.
@@ -525,7 +584,11 @@ export class Kick {
       return this.beginDiveKick(flat, fwdVel);
     }
 
-    // 5. Grounded kicks: Strafing -> Roundhouse; Backpedaling -> Push-Off Back Kick; Forward/Neutral -> Sparta Kick!
+    // 5. Grounded kicks: Crouched + strafing -> Leg Sweep; Strafing -> Roundhouse; Backpedaling -> Push-Off Back Kick;
+    //    Forward/Neutral -> Sparta Kick!
+    if (p.crouched && sideIn !== 0) {
+      return this.beginLegSweep(sideIn > 0 ? 1 : -1, right);
+    }
     const wantRoundhouse = sideIn !== 0 && (fwdIn <= 0 || Math.abs(latVel) > Math.max(2.5, fwdVel * 1.1));
     if (wantRoundhouse) {
       return this.beginRoundhouse(sideIn > 0 ? 1 : -1, flat, right);
@@ -578,7 +641,9 @@ export class Kick {
       const first = !this.landed;
       this.landed = true;
       if (this.timer <= spec.liveEnd || first) this.scanKick(spec);
-      if (first && this.hitCount === 0 && !this.grenadePunted && this.mode !== 'slideKick') this.kickWall(spec);
+      // A sweep or tackle runs along the floor, and a wall kick leaves the wall it pushed off: none kicks a wall.
+      if (first && this.hitCount === 0 && !this.grenadePunted && !this.isWallKick(this.mode) && this.mode !== 'slideTackle'
+        && this.mode !== 'legSweepL' && this.mode !== 'legSweepR') this.kickWall(spec);
     }
 
     if (this.timer >= this.duration) {
@@ -769,20 +834,21 @@ export class Kick {
     if (move === 'flyingSideKick') return FLYING_SIDE_KICK.magnetSpeed;
     if (move === 'flyingKnee') return FLYING_KNEE.magnetSpeed;
     if (move === 'diveKick') return DIVE_KICK.magnetSpeed;
-    return WALL_KICK.fwdSpeed + 3;
+    return WALL_KICK.magnetSpeed;
   }
 
-  private beginSlideKick(flat: THREE.Vector3): KickMove {
+  private beginSlideTackle(flat: THREE.Vector3): KickMove {
     const c = this.ctx;
     const p = c.player;
-    this.mode = 'slideKick';
-    this.duration = SLIDE_KICK.duration;
-    c.viewmodel.kick?.('slideKick', SLIDE_KICK.duration);
+    const K = SLIDE_TACKLE;
+    this.mode = 'slideTackle';
+    this.duration = K.duration;
+    c.viewmodel.kick?.('slideTackle', K.duration);
     c.audio.play('kick_swing', { pitch: 0.92, pitchJitter: 0.05 });
-    c.camera.kick(0.032, 0.045, -0.078);
-    c.camera.fovPunch?.(4.8, 0.16);
+    c.camera.kick(0.02, 0, -0.03);
+    c.camera.fovPunch?.(5.2, 0.16);
 
-    // Stay in the slide and surge forward along current slide velocity (or look forward) into their shins.
+    // Stay in the slide and drive on along it (or along the look when barely moving), feet first into them.
     const curSpeed = Math.hypot(p.velocity.x, p.velocity.z);
     let dx = flat.x;
     let dz = flat.z;
@@ -790,45 +856,134 @@ export class Kick {
       dx = p.velocity.x / curSpeed;
       dz = p.velocity.z / curSpeed;
     }
-    const nextSpeed = Math.min(Math.max(curSpeed + SLIDE_KICK.surge, 13.5), Math.max(curSpeed + 2, SLIDE_KICK.surgeCap));
+    const nextSpeed = Math.min(Math.max(curSpeed + K.surge, K.minSpeed), Math.max(curSpeed + 2, K.surgeCap));
     p.velocity.x = dx * nextSpeed;
     p.velocity.z = dz * nextSpeed;
-    return 'slideKick';
+    this.aimDir.set(dx, 0, dz);
+    return 'slideTackle';
+  }
+
+  private beginLegSweep(dir: 1 | -1, right: THREE.Vector3): KickMove {
+    const c = this.ctx;
+    const p = c.player;
+    const move: KickMove = dir > 0 ? 'legSweepR' : 'legSweepL';
+    this.mode = move;
+    this.kickSide = dir;
+    this.duration = LEG_SWEEP.duration;
+    c.viewmodel.kick?.(move, LEG_SWEEP.duration);
+    c.audio.play('kick_swing', { pitch: 0.88, pitchJitter: 0.05 });
+    c.camera.kick(0.02, -dir * 0.05, dir * 0.06);
+    c.camera.fovPunch?.(3.6, 0.14);
+    p.velocity.x += right.x * dir * LEG_SWEEP.stepSide;
+    p.velocity.z += right.z * dir * LEG_SWEEP.stepSide;
+    return move;
+  }
+
+  /** On a wall now: a wall run, a climb or a cling. */
+  private onWall(): boolean {
+    const p = this.ctx.player;
+    return p.wallRunning || p.state === 'climb' || p.state === 'cling';
+  }
+
+  private isWallKick(move: KickMove | null): boolean {
+    return move === 'wallKickL' || move === 'wallKickR';
+  }
+
+  /** The wall's normal, out of it: from the player when it can say, else from the wall side (run) or the look (climb). */
+  private wallNormal(flat: THREE.Vector3, right: THREE.Vector3): THREE.Vector3 {
+    const p = this.ctx.player;
+    if (p.wallOut?.(this.wallN)) return this.wallN;
+    // Wall on the left (-1) means out of it is to the right.
+    if (p.wallRunning) return this.wallN.copy(right).multiplyScalar(p.wallSide > 0 ? -1 : 1);
+    return this.wallN.copy(flat).negate();
   }
 
   private beginWallKick(flat: THREE.Vector3, right: THREE.Vector3): KickMove {
     const c = this.ctx;
     const p = c.player;
-    // wallSide: -1 means wall on left -> kick off to right (+1); +1 means wall on right -> kick off to left (-1).
-    const wallSide = p.wallSide === 0 ? -1 : p.wallSide;
-    const awayDir: 1 | -1 = wallSide < 0 ? 1 : -1;
-    const move: KickMove = awayDir > 0 ? 'wallKickR' : 'wallKickL';
-    this.mode = move;
-    this.kickSide = awayDir;
-    this.duration = WALL_KICK.duration;
+    const K = WALL_KICK;
+    const n = this.wallNormal(flat, right);
     // Kicking off a wall refreshes your free air dive-kick / tornado!
     this.airKickUsed = false;
+    this.duration = K.duration;
 
-    c.viewmodel.kick?.(move, WALL_KICK.duration);
-    c.audio.play('kick_swing', { volume: 1.08, pitch: 0.96, pitchJitter: 0.04 });
-    c.audio.play('impact_concrete', { position: p.position, volume: 0.75, pitch: 0.88 });
-    c.camera.kick(-0.045, wallSide * 0.09, -wallSide * 0.13);
-    c.camera.fovPunch?.(6.5, 0.18);
-
-    const target = this.findMagnetTarget(WALL_KICK.magnetReach, 0.25, flat);
+    const target = this.findWallTarget(n, flat);
+    const vel = this.tmpVel;
     if (target) {
       this.magnetTarget = target;
       const dx = target.center.x - p.position.x;
       const dz = target.center.z - p.position.z;
       const horiz = Math.hypot(dx, dz) || 1;
-      const spd = Math.max(WALL_KICK.fwdSpeed + 3.5, Math.hypot(p.velocity.x, p.velocity.z) + 3);
-      this.setAirVelocity((dx / horiz) * spd, WALL_KICK.lift, (dz / horiz) * spd);
+      this.aimDir.set(dx / horiz, 0, dz / horiz);
+      const spd = Math.max(K.magnetSpeed, Math.hypot(p.velocity.x, p.velocity.z) + 3);
+      const eta = Math.max(horiz / spd, 0.12);
+      const vy = clamp((target.center.y - (p.position.y + 0.55)) / eta + 0.5 * MOVE.gravity * eta, -6, K.lift);
+      vel.set(this.aimDir.x * spd, vy, this.aimDir.z * spd);
     } else {
-      const vx = flat.x * WALL_KICK.fwdSpeed + right.x * awayDir * WALL_KICK.awaySpeed;
-      const vz = flat.z * WALL_KICK.fwdSpeed + right.z * awayDir * WALL_KICK.awaySpeed;
-      this.setAirVelocity(vx, WALL_KICK.lift, vz);
+      // Nobody in reach: out of the wall plus the look along it (the part into the wall taken off), with lift.
+      const into = flat.x * n.x + flat.z * n.z;
+      const lx = flat.x - n.x * Math.min(0, into);
+      const lz = flat.z - n.z * Math.min(0, into);
+      this.aimDir.set(n.x * K.springOut + lx * K.springLook, 0, n.z * K.springOut + lz * K.springLook);
+      if (this.aimDir.lengthSq() < 1e-6) this.aimDir.copy(n);
+      this.aimDir.normalize();
+      vel.set(this.aimDir.x * K.springSpeed, K.lift, this.aimDir.z * K.springSpeed);
     }
+    // Left or right of the view, for the leg; the view turns to the kick when it is well off the look (off a climb, always).
+    const side = this.aimDir.x * right.x + this.aimDir.z * right.z;
+    const move: KickMove = side >= 0 ? 'wallKickR' : 'wallKickL';
+    this.mode = move;
+    this.kickSide = side >= 0 ? 1 : -1;
+    const off = Math.acos(clamp(this.aimDir.x * flat.x + this.aimDir.z * flat.z, -1, 1));
+    const face = off > K.faceTurn ? this.aimDir : undefined;
+    if (p.kickOffWall) {
+      p.kickOffWall(vel, face);
+      p.velocity.copy(vel);
+    } else {
+      this.setAirVelocity(vel.x, vel.y, vel.z);
+    }
+
+    c.viewmodel.kick?.(move, K.duration);
+    c.audio.play('kick_swing', { volume: 1.08, pitch: 0.96, pitchJitter: 0.04 });
+    c.audio.play('impact_concrete', { position: p.position, volume: 0.75, pitch: 0.88 });
+    c.camera.kick(-0.045, 0, 0);
+    c.camera.fovPunch?.(6.5, 0.18);
     return move;
+  }
+
+  /**
+   * The wall kick's target: the nearest live enemy in reach on the open side of the wall (out from its plane by
+   * `WALL_KICK.wallClear`), in sight, closer to the look the better. Anything the wall stands between is never picked.
+   */
+  private findWallTarget(n: THREE.Vector3, flat: THREE.Vector3): EnemyInstance | null {
+    const c = this.ctx;
+    const p = c.player;
+    const K = WALL_KICK;
+    const count = Math.min(c.enemies.query(p.eye, K.magnetReach + 1.5, this.list) || 0, MAX_LIST);
+    let best: EnemyInstance | null = null;
+    let bestScore = Infinity;
+    for (let i = 0; i < count; i++) {
+      const e = this.list[i]!;
+      if (!e.alive) continue;
+      const extras = e as unknown as EnemyExtras;
+      if (extras.downed || isCrawlingProne(e)) continue;
+      const dx = e.center.x - p.position.x;
+      const dz = e.center.z - p.position.z;
+      const horiz = Math.hypot(dx, dz);
+      if (horiz < 0.1 || horiz > K.magnetReach) continue;
+      const dy = e.center.y - p.position.y;
+      if (dy < -4.5 || dy > 3) continue;
+      if (dx * n.x + dz * n.z < K.wallClear) continue;
+      if (this.blocked(p.eye, e.center, Math.max(0.25, this.radiusOf(e)))) continue;
+      // Nearer first; toward the look a little better, so a man ahead wins over one at the same range behind.
+      const look = (dx * flat.x + dz * flat.z) / horiz;
+      const score = horiz + (1 - look) * 1.5;
+      if (score < bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return best;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -879,12 +1034,20 @@ export class Kick {
           impactAt: FLYING_KNEE.impactAt, liveEnd: FLYING_KNEE.liveEnd, cooldown: FLYING_KNEE.cooldown,
           hitStop: FLYING_KNEE.hitStop, killStop: FLYING_KNEE.killStop, shake: FLYING_KNEE.shake, callout: 'FLYING KNEE',
         };
-      case 'slideKick':
+      case 'slideTackle':
         return {
-          source: 'slideKick', region: 'shinL', boneName: 'thighL', fallbackBone: HumanoidBone.thighL,
-          damage: SLIDE_KICK.damage, force: SLIDE_KICK.force, reach: SLIDE_KICK.reach, minDot: SLIDE_KICK.minDot,
-          impactAt: SLIDE_KICK.impactAt, liveEnd: SLIDE_KICK.liveEnd, cooldown: SLIDE_KICK.cooldown,
-          hitStop: SLIDE_KICK.hitStop, killStop: SLIDE_KICK.killStop, shake: SLIDE_KICK.shake, callout: 'LEG SWEEP',
+          source: 'slideTackle', region: 'chest', boneName: 'chest', fallbackBone: HumanoidBone.chest,
+          damage: SLIDE_TACKLE.damage, force: SLIDE_TACKLE.force, reach: SLIDE_TACKLE.reach, minDot: SLIDE_TACKLE.minDot,
+          impactAt: SLIDE_TACKLE.impactAt, liveEnd: SLIDE_TACKLE.liveEnd, cooldown: SLIDE_TACKLE.cooldown,
+          hitStop: SLIDE_TACKLE.hitStop, killStop: SLIDE_TACKLE.killStop, shake: SLIDE_TACKLE.shake, callout: 'SLIDE TACKLE',
+        };
+      case 'legSweepL':
+      case 'legSweepR':
+        return {
+          source: 'legSweep', region: 'shinL', boneName: 'thighL', fallbackBone: HumanoidBone.thighL,
+          damage: LEG_SWEEP.damage, force: LEG_SWEEP.force, reach: LEG_SWEEP.reach, minDot: LEG_SWEEP.minDot,
+          impactAt: LEG_SWEEP.impactAt, liveEnd: LEG_SWEEP.liveEnd, cooldown: LEG_SWEEP.cooldown,
+          hitStop: LEG_SWEEP.hitStop, killStop: LEG_SWEEP.killStop, shake: LEG_SWEEP.shake, callout: 'LEG SWEEP',
         };
       case 'roundhouseL':
       case 'roundhouseR':
@@ -1125,11 +1288,14 @@ export class Kick {
     const c = this.ctx;
     const p = c.player;
     const eye = p.eye;
-    const flat = this.computeFlatForward();
+    const move = this.mode!;
+    const wallKick = this.isWallKick(move);
+    const sweep = move === 'legSweepL' || move === 'legSweepR';
+    // A wall kick strikes along its own way (the view may still be turning off the wall); a tackle along the slide.
+    const flat = wallKick || move === 'slideTackle' ? this.aimDir : this.computeFlatForward();
     const right = this.computeFlatRight(flat);
     const prevHits = this.hitCount;
     const prevKills = this.killCount;
-    const move = this.mode!;
     let brokeShield = false;
 
     const n = Math.min(c.enemies.query(eye, spec.reach + 2.5, this.list) || 0, MAX_LIST);
@@ -1141,9 +1307,12 @@ export class Kick {
 
       const extras = e as unknown as EnemyExtras;
       const radius = this.radiusOf(e);
-      if (move === 'slideKick') {
-        // Low shin/ankle contact point for slide tackle leg sweep.
+      if (sweep) {
+        // Low shin/ankle contact point for the leg sweep.
         this.contact.set(e.position.x, e.position.y + 0.55, e.position.z);
+      } else if (move === 'slideTackle' && !extras.downed) {
+        // Feet first from the floor: into the thighs and hips.
+        this.contact.set(e.position.x, e.position.y + 0.85, e.position.z);
       } else if (extras.downed || isCrawlingProne(e)) {
         this.contact.set(e.position.x, e.position.y + 0.45, e.position.z);
       } else {
@@ -1155,8 +1324,10 @@ export class Kick {
       const horiz = Math.hypot(dx, dz);
       if (horiz - radius > spec.reach) continue;
       const vTol = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR' ? 2.4
-        : move === 'flyingKnee' ? 2.1 : KICK.verticalReach;
+        : wallKick ? 2.6 : move === 'flyingKnee' ? 2.1 : KICK.verticalReach;
       if (Math.abs(this.contact.y - eye.y) > vTol) continue;
+      // Nothing on the far side of the wall that was kicked off.
+      if (wallKick && (this.contact.x - p.position.x) * this.wallN.x + (this.contact.z - p.position.z) * this.wallN.z < 0) continue;
 
       const dot = horiz > 1e-4 ? (dx * flat.x + dz * flat.z) / horiz : 1;
       const minDot = horiz <= KICK.pointBlank + radius ? Math.min(spec.minDot, KICK.pointBlankDot) : spec.minDot;
@@ -1175,12 +1346,13 @@ export class Kick {
           0,
           right.z * this.kickSide * sideW + flat.z * fwdW,
         );
-      } else if (move === 'wallKickL' || move === 'wallKickR') {
-        this.strikeDir.set(
-          flat.x * 0.65 + right.x * this.kickSide * 0.35,
-          0,
-          flat.z * 0.65 + right.z * this.kickSide * 0.35,
-        );
+      } else if (sweep) {
+        // The legs go sideways along the spin; damage.ts tips the body back the other way.
+        this.strikeDir.set(right.x * this.kickSide * 0.85 + flat.x * 0.15, 0, right.z * this.kickSide * 0.85 + flat.z * 0.15);
+      } else if (wallKick && horiz > 1e-4) {
+        // Straight on along the kick off the wall.
+        this.toTarget.set(dx / horiz, 0, dz / horiz);
+        this.strikeDir.set(flat.x * 0.7 + this.toTarget.x * 0.3, 0, flat.z * 0.7 + this.toTarget.z * 0.3);
       } else if (move === 'flyingKnee') {
         // Straight UP with a little of the way you were going: damage.ts throws them up along it.
         if (horiz > 1e-4) this.toTarget.set(dx / horiz, 0, dz / horiz);
@@ -1322,6 +1494,13 @@ export class Kick {
         Math.max(p.velocity.y, WALL_KICK.bounceUp),
         -this.strikeDir.z * WALL_KICK.bounceBack,
       );
+      return;
+    }
+
+    if (move === 'slideTackle') {
+      // The boot meets his weight: the slide goes on, slower, and he goes on ahead of it.
+      p.velocity.x *= SLIDE_TACKLE.hitKeep;
+      p.velocity.z *= SLIDE_TACKLE.hitKeep;
       return;
     }
 

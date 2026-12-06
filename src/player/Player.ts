@@ -291,6 +291,32 @@ export class Player implements PlayerSystem {
     return this.wallN;
   }
 
+  wallOut(out: THREE.Vector3): boolean {
+    if (this.wallRunning) out.copy(this.wallN);
+    else if (this.climbing || this.clinging) out.copy(this.climbN);
+    else return false;
+    out.y = 0;
+    if (out.lengthSq() < 1e-6) return false;
+    out.normalize();
+    return true;
+  }
+
+  kickOffWall(velocity: THREE.Vector3, face?: THREE.Vector3): void {
+    if (this.parked) return;
+    // Off the wall the way any launch leaves it: wall run ended, climb or cling let go (the wall spent until landing).
+    this.interruptForLaunch();
+    this.v.copy(velocity);
+    this.noWallT = T.wallKickLock;
+    this.jumpBufferT = 0;
+    if (face && face.x * face.x + face.z * face.z > 1e-6) {
+      const turn = wrapAngle(Math.atan2(-face.x, -face.z) - this.yaw);
+      if (Math.abs(turn) > 0.05) {
+        this.turnTotal = turn;
+        this.turnDone = this.turnT = 0;
+      }
+    }
+  }
+
   get dashing(): boolean {
     return this.dashT > 0;
   }

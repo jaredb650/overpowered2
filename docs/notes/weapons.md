@@ -4,8 +4,8 @@
 
 ## Air kicks: flying side kick and flying knee (2026-12-05)
 
-F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall run, a slide and the look-down
-stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
+F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
+the look-down stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
 source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**,
 unchanged (W used to give the dive kick too). W + A/D is a side kick unless the strafe is carrying you more sideways than forward
 (the tornado's own test, `|lateral speed| > max(2, forward speed x 0.9)`); S + A/D is the tornado.
@@ -40,6 +40,51 @@ The new sources are listed with the kicks in `damage.ts` (`KICK_SOURCES`), `net/
 `progression/hardware.ts` (`MELEE_SRC`, the Hydraulic Arm) and `enemies/outpost/chatter/kit.ts` (`KICK_SOURCES`). Tests:
 `src/weapons/melee/kick.test.ts`, "Air kick variations". Probe: `tools/scripts/air-kicks.mjs` (`AIRKICK=side|knee|dive`,
 `AIRKICK_MEASURE=1` for numbers).
+
+## Wall kick, leg sweep and slide tackle (2026-12-05)
+
+The picker (`Kick.start()`) now checks walls first: on a wall run, a climb or a cling, F is the **Wall Kick**; then the stomp;
+then sliding is the **Slide Tackle**; airborne as above; grounded **crouched + A/D** is the **Leg Sweep**, then the roundhouse,
+back kick and Sparta kick as before. The mantle is left alone (the gun is away and the body is going over a ledge).
+
+**Wall Kick** (`wallKickL` / `wallKickR`, source `wallKick`), one behaviour for every wall state. It replaces the old wall-run
+kick, which steered along the look and mostly kicked the wall. It homes onto the nearest live enemy within 8 m standing at least
+0.4 m out from the wall's plane (`findWallTarget`: never one behind the wall, in sight, nearer and toward the look first), at
+20 m/s with a ballistic lift, and the strike follows the kick's own way (`aimDir`), not the view; nothing behind the wall's plane
+is struck and the kick never strikes the wall itself. With nobody in reach it is a movement tool: off the wall at 13 m/s along
+(out of the wall x 0.7 + the look along the wall x 0.75, the part into the wall taken off) and 6.8 m/s up. When the way is more
+than 1 rad off the look (always off a climb or cling, where you face the wall) the view turns to it over the wall jump's
+0.22 s turn. Refreshes the air kick; on a hit, bounces 6.8 up and 4.5 back. 65 damage, force 265, kick scale 1.35, throw
+`KICK_THROW.wallKick` (8.2 away, 2.6 up: a standing trooper goes 8.7 m on open floor). Live from 0.05 to 0.38 s of 0.46 s, long
+enough to arrive from the edge of reach. Player hooks: `wallOut(out)` (the wall's normal for a run, climb or cling) and
+`kickOffWall(velocity, face?)` (leaves the wall as any launch does, so that wall is spent until landing; sets the velocity;
+turns the view) in `src/player/Player.ts`, optional on the `Player` contract. Mid-climb the hands are on the wall
+(`Weapons.occupy`), so `Weapons.update` lets F through to the kick while `player.state === 'climb'`, and `occupy(0)` (the climb
+letting go as the kick starts) no longer cancels a running kick.
+
+**Leg Sweep** (`legSweepL` / `legSweepR`, source `legSweep`, was the slide's `slideKick`): crouched, not sliding, A or D. A low
+spinning sweep toward the strafe side: shifts you 2.2 m/s that way, strikes the shins (`shinL`, `thighL`) of anything within
+2.7 m not straight behind (dot -0.35), legs thrown sideways along the spin (0.85 sideways, 0.15 ahead) through
+`DamageModel.legSweep`, which flips the body onto its back at your feet for the stomp, under a Riot shield too. 42 damage,
+force 220, live 0.08 to 0.26 s of 0.42 s.
+
+**Slide Tackle** (`slideTackle`, source `slideTackle`): sliding + F. One leg driven straight ahead along the slide; you stay in
+the slide at your speed + 3.2 m/s (at least 12.5, at most 19 or what you had + 2). Strikes the thighs and hips (0.85 m up) of
+what is ahead (dot 0.3, 2.9 m). On the first hit the slide keeps 0.55 of its speed so the body goes on ahead of you instead of
+over you: thrown by `KICK_THROW.slideTackle` (9.4 away, 3.0 up, kick scale 1.25), about 9 m on the Test Range with the slide
+3 to 5 m behind it. 50 damage, force 280, live 0.06 to 0.26 s of 0.36 s.
+
+**Timing for the animation pass.** `Kick.ts` exports `FLYING_SIDE_KICK_TIMING`, `FLYING_KNEE_TIMING`, `WALL_KICK_TIMING`,
+`LEG_SWEEP_TIMING`, `SLIDE_TACKLE_TIMING` (`KickTiming`: `duration`, `chamberEnd` = the first moment a hit can land,
+`strikeEnd` = the end of the live window, recovery after), taken from each move's tuning so the leg and the hits stay in step.
+The legs for the wall kick, the sweep and the tackle are placeholders in `legs.ts` (the wall kick uses the side kick's straight
+drive, the sweep is the old slide sweep mirrored by side, the tackle one boot driven ahead from the slide pose), keyed to those
+timings through `phaseU`; the real animation comes in a later pass.
+
+Sources: `legSweep` and `slideTackle` replace `slideKick` in `damage.ts` (`KICK_SOURCES`, `KICK_SCALE`, `KICK_THROW`, the lift
+table, the `legSweep` branch), `net/world/credit.ts`, `progression/hardware.ts` and `enemies/outpost/chatter/kit.ts`. Co-op as
+the other kicks: the hit and its 3D direction go to every screen; no kick is drawn on another player's body. Probe:
+`tools/scripts/wall-kicks.mjs` (`KICK=wallrun|climb|cling|sweep|tackle`, `KICK_MEASURE=1`).
 
 ## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
 

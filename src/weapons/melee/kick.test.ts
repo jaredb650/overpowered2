@@ -29,11 +29,17 @@ import {
   FLYING_KNEE,
   FLYING_SIDE_KICK,
   KICK,
+  LEG_SWEEP,
+  LEG_SWEEP_TIMING,
   ROUNDHOUSE,
-  SLIDE_KICK,
+  SLIDE_TACKLE,
+  SLIDE_TACKLE_TIMING,
   STOMP,
   TORNADO,
   WALL_KICK,
+  WALL_KICK_TIMING,
+  FLYING_KNEE_TIMING,
+  FLYING_SIDE_KICK_TIMING,
   isCrawlingProne,
   isGroundedOpponent,
 } from './Kick';
@@ -55,6 +61,11 @@ function setup(weapon: WeaponId = 'smg'): void {
   r.player.sliding = false;
   r.player.wallRunning = false;
   r.player.wallSide = 0;
+  const loose = r.player as unknown as { state?: string; crouched?: boolean; kickOffWall?: unknown; wallOut?: unknown };
+  loose.state = undefined;
+  loose.crouched = false;
+  loose.kickOffWall = undefined;
+  loose.wallOut = undefined;
   r.weapons.give(weapon);
   r.weapons.switchTo(weapon);
   r.run(0.5);
@@ -434,7 +445,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     expect(r.player.velocity.y).toBeGreaterThanOrEqual(DIVE_KICK.lurchLift - 0.1);
   });
 
-  it('Slide Tackle: surges forward along a slide and sweeps enemies low with source slideKick and LEG SWEEP callout', () => {
+  it('Slide Tackle: drives one leg forward along the slide, stays in it at speed, and throws them on with SLIDE TACKLE', () => {
     setup('smg');
     const kickCalls: KickMove[] = [];
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
@@ -446,16 +457,57 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     const target = r.enemies.add(0, -1.9, 150);
 
     press('melee');
-    expect(kickCalls).toEqual(['slideKick']);
-    // Forward speed surges along slide direction.
+    expect(kickCalls).toEqual(['slideTackle']);
+    // Carries the slide on, faster.
     expect(r.player.velocity.z).toBeLessThan(-12.5);
-
-    r.run(SLIDE_KICK.impactAt + 0.05);
+    r.run(SLIDE_TACKLE.impactAt + 0.05);
     expect(target.hits).toHaveLength(1);
-    expect(target.hits[0]!.source).toBe('slideKick');
-    expect(target.hits[0]!.region).toBe('shinL');
-    expect(target.hits[0]!.amount).toBe(SLIDE_KICK.damage);
-    expect(callout).toHaveBeenCalledWith('LEG SWEEP');
+    expect(target.hits[0]!.source).toBe('slideTackle');
+    expect(target.hits[0]!.amount).toBe(SLIDE_TACKLE.damage);
+    expect(-target.hits[0]!.dir.z).toBeGreaterThan(0.9);
+    expect(callout).toHaveBeenCalledWith('SLIDE TACKLE');
+    // Still sliding along, slowed by his weight (he is thrown on ahead, about 11.75 m/s, faster than you now go).
+    expect(r.player.velocity.z).toBeLessThan(-5);
+    expect(-r.player.velocity.z).toBeLessThan(9.4 * 1.25);
+  });
+
+  it('Leg Sweep: crouched + A/D sweeps low toward the strafe side, legs out sideways, with LEG SWEEP', () => {
+    for (const [action, expectedMove, sign] of [['left', 'legSweepL', -1], ['right', 'legSweepR', 1]] as const) {
+      setup('smg');
+      const kickCalls: KickMove[] = [];
+      (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+      const callout = vi.fn();
+      (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
+      (r.player as unknown as { crouched: boolean }).crouched = true;
+      // One ahead and one off to the strafe side: the spin catches both.
+      const ahead = r.enemies.add(0, -1.8, 150);
+      const beside = r.enemies.add(sign * 1.9, -0.3, 150);
+      r.input.simulate(action, true);
+      press('melee');
+      r.input.simulate(action, false);
+      expect(kickCalls).toEqual([expectedMove]);
+      expect(r.player.velocity.x * sign).toBeGreaterThan(1.5);
+      r.run(LEG_SWEEP.impactAt + 0.05);
+      for (const t of [ahead, beside]) {
+        expect(t.hits).toHaveLength(1);
+        expect(t.hits[0]!.source).toBe('legSweep');
+        expect(t.hits[0]!.region).toBe('shinL');
+        expect(t.hits[0]!.dir.x * sign).toBeGreaterThan(0.8);
+      }
+      expect(callout).toHaveBeenCalledWith('LEG SWEEP');
+    }
+    // Crouched with no strafe is still the Sparta kick; strafing standing is still the roundhouse.
+    setup('smg');
+    const calls: KickMove[] = [];
+    (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => calls.push(m);
+    (r.player as unknown as { crouched: boolean }).crouched = true;
+    press('melee');
+    r.run(KICK.duration + KICK.cooldown + 0.05);
+    (r.player as unknown as { crouched: boolean }).crouched = false;
+    r.input.simulate('left', true);
+    press('melee');
+    r.input.simulate('left', false);
+    expect(calls).toEqual(['kick', 'roundhouseL']);
   });
 
   it('Roundhouse Kick: grounded side strafing whips enemies strongly sideways in your movement direction', () => {
@@ -518,42 +570,122 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     }
   });
 
-  it('Wall-Run Kick: vaults off the wall diagonally with upward lift and blasts enemies with WALL KICK', () => {
-    for (const [wallSide, expectedMove, awaySign] of [
-      [-1, 'wallKickR', 1],
-      [1, 'wallKickL', -1],
-    ] as const) {
+  /** Puts the stub on a wall: a run (wall on `wallSide`) or a climb/cling facing it (wall ahead, normal +Z). */
+  function onWall(kind: 'run' | 'climb' | 'cling', wallSide: -1 | 1 = -1): { faces: (THREE.Vector3 | undefined)[] } {
+    const p = r.player as unknown as {
+      state?: string; wallRunning: boolean; wallSide: number; grounded: boolean;
+      wallOut?: (out: THREE.Vector3) => boolean; kickOffWall?: (v: THREE.Vector3, face?: THREE.Vector3) => void;
+    };
+    const faces: (THREE.Vector3 | undefined)[] = [];
+    p.grounded = false;
+    p.wallRunning = kind === 'run';
+    p.wallSide = kind === 'run' ? wallSide : 0;
+    p.state = kind === 'run' ? 'wallrun' : kind;
+    // Run: the wall is beside the look (-Z), out of it is away from that side. Climb/cling: the wall is ahead, out is +Z.
+    p.wallOut = out => { (kind === 'run' ? out.set(-wallSide, 0, 0) : out.set(0, 0, 1)); return true; };
+    p.kickOffWall = (v, face) => { faces.push(face?.clone()); r.player.velocity.copy(v); p.wallRunning = false; p.state = 'air'; };
+    r.player.position.set(0, 1.2, 0);
+    r.player.eye.set(0, 2.8, 0);
+    r.player.velocity.set(0, kind === 'run' ? 0 : 1, kind === 'run' ? -9 : 0);
+    return { faces };
+  }
+
+  it('Wall Kick off a wall run: nobody near, springs off away from the wall and along the look with lift', () => {
+    for (const wallSide of [-1, 1] as const) {
       setup('smg');
       const kickCalls: KickMove[] = [];
       (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
-      const callout = vi.fn();
-      (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
-
-      r.player.grounded = false;
-      r.player.wallRunning = true;
-      r.player.wallSide = wallSide;
-      r.player.position.set(0, 1.2, 0);
-      r.player.eye.set(0, 2.8, 0);
-      r.player.velocity.set(0, 0, -9);
-
-      // First test free wall-kick vault direction (no enemy): pushes away from the wall + up.
+      const { faces } = onWall('run', wallSide);
       press('melee');
-      expect(kickCalls).toEqual([expectedMove]);
-      expect(r.player.velocity.x * awaySign).toBeGreaterThan(5);
-      expect(r.player.velocity.y).toBeGreaterThanOrEqual(WALL_KICK.lift - 0.1);
+      expect(kickCalls).toHaveLength(1);
+      const v = r.player.velocity;
+      // Out of the wall (away from its side) and on along the look (-Z), both strongly, with lift.
+      expect(v.x * -wallSide).toBeGreaterThan(6);
+      expect(-v.z).toBeGreaterThan(6);
+      expect(Math.hypot(v.x, v.z)).toBeCloseTo(WALL_KICK.springSpeed, 1);
+      expect(v.y).toBeCloseTo(WALL_KICK.lift, 2);
+      // Along the look already: the view is not turned.
+      expect(faces).toEqual([undefined]);
+    }
+  });
 
-      // Now test wall-kick connecting on a target ahead.
-      r.run(WALL_KICK.duration + WALL_KICK.cooldown + 0.05);
-      r.player.wallRunning = true;
-      r.player.wallSide = wallSide;
-      const target = r.enemies.add(0, -1.9, 200);
-      target.center.set(0, 1.4, -1.9);
+  it('Wall Kick homes onto someone on the open side of the wall, never one behind it, and never kicks the wall', () => {
+    setup('smg');
+    const callout = vi.fn();
+    (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
+    const impacts = r.record.impacts.length;
+    onWall('run', -1);
+    // Wall on the left (x < 0 is behind it). One man behind the wall's plane, nearer; one out in the open behind-right.
+    const hidden = r.enemies.add(-1.5, -2, 200);
+    hidden.center.set(-1.5, 1.2, -2);
+    const open = r.enemies.add(4, 2, 200);
+    open.center.set(4, 1.2, 2);
+    press('melee');
+    // Homing on the open man (+X, +Z), at homing speed, and the view turned to him (well off the look).
+    const v = r.player.velocity;
+    expect(v.x).toBeGreaterThan(10);
+    expect(v.z).toBeGreaterThan(5);
+    for (let i = 0; i < 30 && open.hits.length === 0; i++) {
+      r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+      r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+      r.run(1 / 60);
+    }
+    expect(open.hits).toHaveLength(1);
+    expect(open.hits[0]!.source).toBe('wallKick');
+    expect(open.hits[0]!.amount).toBe(WALL_KICK.damage);
+    expect(hidden.hits).toHaveLength(0);
+    expect(callout).toHaveBeenCalledWith('WALL KICK');
+    expect(r.record.impacts.length).toBe(impacts);
+  });
+
+  it('Wall Kick off a climb or a cling: springs back off the wall with lift, turns the view, and homes on a man behind', () => {
+    for (const kind of ['climb', 'cling'] as const) {
+      setup('smg');
+      const kickCalls: KickMove[] = [];
+      (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+      const { faces } = onWall(kind);
+      // Climbing, the hands are on the wall (the gun away): F still kicks.
+      if (kind === 'climb') r.weapons.occupy(0.8);
       press('melee');
-      r.run(WALL_KICK.impactAt + 0.05);
-      expect(target.hits).toHaveLength(1);
-      expect(target.hits[0]!.source).toBe('wallKick');
-      expect(target.hits[0]!.amount).toBe(WALL_KICK.damage);
-      expect(callout).toHaveBeenCalledWith('WALL KICK');
+      expect(kickCalls).toHaveLength(1);
+      expect(kickCalls[0]).toMatch(/^wallKick[LR]$/);
+      const v = r.player.velocity;
+      // Facing the wall (look -Z, out is +Z): straight back off it, with lift.
+      expect(v.z).toBeGreaterThan(WALL_KICK.springSpeed - 0.5);
+      expect(Math.abs(v.x)).toBeLessThan(0.5);
+      expect(v.y).toBeCloseTo(WALL_KICK.lift, 2);
+      // The view turns round to where you fly.
+      expect(faces).toHaveLength(1);
+      expect(faces[0]!.z).toBeGreaterThan(0.9);
+
+      // Again with a man behind and to the side: homed on, hit.
+      setup('smg');
+      onWall(kind);
+      if (kind === 'climb') r.weapons.occupy(0.8);
+      const t = r.enemies.add(2.5, 4, 200);
+      t.center.set(2.5, 1.2, 4);
+      press('melee');
+      expect(r.player.velocity.x).toBeGreaterThan(5);
+      expect(r.player.velocity.z).toBeGreaterThan(8);
+      for (let i = 0; i < 30 && t.hits.length === 0; i++) {
+        r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+        r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+        r.run(1 / 60);
+      }
+      expect(t.hits).toHaveLength(1);
+      expect(t.hits[0]!.source).toBe('wallKick');
+    }
+  });
+
+  it('every new move exports its timing for the animation pass, and the hits land inside the strike phase', () => {
+    for (const [t, k] of [
+      [WALL_KICK_TIMING, WALL_KICK], [LEG_SWEEP_TIMING, LEG_SWEEP], [SLIDE_TACKLE_TIMING, SLIDE_TACKLE],
+      [FLYING_SIDE_KICK_TIMING, FLYING_SIDE_KICK], [FLYING_KNEE_TIMING, FLYING_KNEE],
+    ] as const) {
+      expect(t.duration).toBe(k.duration);
+      expect(t.chamberEnd).toBe(k.impactAt);
+      expect(t.strikeEnd).toBe(k.liveEnd);
+      expect(0 < t.chamberEnd && t.chamberEnd < t.strikeEnd && t.strikeEnd < t.duration).toBe(true);
     }
   });
 
@@ -778,7 +910,7 @@ describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe to
   });
 
   it('counts the new sources as kicks and melee everywhere kicks are listed', () => {
-    for (const src of ['sideKick', 'flyingKnee', 'diveKick']) {
+    for (const src of ['sideKick', 'flyingKnee', 'diveKick', 'slideTackle', 'legSweep', 'wallKick']) {
       expect(isKickSource(src)).toBe(true);
       expect(isMeleeSource(src)).toBe(true);
       expect(creditRule(src)).toBe('player');
@@ -941,12 +1073,12 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     // Riot cop facing straight at us with shield up!
     riot.yaw = 0;
     const sweepDmg: DamageInfo = {
-      amount: SLIDE_KICK.damage,
+      amount: LEG_SWEEP.damage,
       type: 'melee',
       point: new THREE.Vector3(0, 0.55, -1.6),
       dir: new THREE.Vector3(0, 0, -1),
-      force: SLIDE_KICK.force,
-      source: 'slideKick',
+      force: LEG_SWEEP.force,
+      source: 'legSweep',
       region: 'shinL',
       bone: B.thighL,
       severMult: 0,
@@ -1098,7 +1230,7 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
 });
 
 describe('First-person viewmodel Legs kick & stomp animation', () => {
-  it('animates all 13 kick moves with finite poses, dual legs on diveKick/slideKick, and keeps head-stomp boot clearly inside viewport', () => {
+  it('animates all 15 kick moves with finite poses, dual legs on diveKick/slideTackle/legSweep, and keeps head-stomp boot clearly inside viewport', () => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });
     const legs = new Legs(new Kit(mats as never));
@@ -1106,7 +1238,7 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
     const bootR = legs.root.children[5]!;
 
     const allMoves: KickMove[] = [
-      'kick', 'stomp', 'diveKick', 'slideKick',
+      'kick', 'stomp', 'diveKick', 'slideTackle', 'legSweepL', 'legSweepR',
       'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR',
       'wallKickL', 'wallKickR', 'backKick', 'flyingSideKick', 'flyingKnee',
     ];
@@ -1122,7 +1254,7 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
         expect(Number.isFinite(child.position.y)).toBe(true);
         expect(Number.isFinite(child.position.z)).toBe(true);
       }
-      if (move === 'diveKick' || move === 'slideKick') {
+      if (move === 'diveKick' || move === 'slideTackle' || move === 'legSweepL' || move === 'legSweepR') {
         expect(bootL.visible).toBe(true);
         expect(bootR.visible).toBe(true);
       }

@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import type { MovePose } from '../../core/contracts';
 import type { KickMove } from '../../core/gameplay';
+import { FLYING_SIDE_KICK_TIMING, LEG_SWEEP_TIMING, SLIDE_TACKLE_TIMING, WALL_KICK_TIMING, type KickTiming } from '../melee/Kick';
 import { clamp, lerp } from '../../core/math';
 import { bakeAo } from './kit/ao';
 import { F } from './kit/finishes';
@@ -117,6 +118,18 @@ interface Leg {
 }
 
 const _kneePt = new THREE.Vector3();
+
+/**
+ * Maps a move's 0..1 progress onto the placeholder poses' own phases (chamber to 0.16, strike to 0.70, recovery after), so a
+ * placeholder keys to the move's `KickTiming` from Kick.ts: the leg is out exactly while the kick can land.
+ */
+function phaseU(u: number, t: KickTiming): number {
+  const c = t.chamberEnd / t.duration;
+  const s = t.strikeEnd / t.duration;
+  if (u < c) return (u / c) * 0.16;
+  if (u < s) return 0.16 + ((u - c) / (s - c)) * 0.54;
+  return 0.70 + ((u - s) / (1 - s)) * 0.30;
+}
 const _mid = new THREE.Vector3();
 
 /** Straight blend between two body-space points. */
@@ -232,8 +245,19 @@ export const LEG_POSES = {
     toeStart: [0, 0.45, -0.89],
     toeDrive: [0, -0.75, -0.66],
   },
-  /** Slide tackle: left leg braced low while right shin sweeps violently low across the screen at ankle height. */
-  slideKick: {
+  /** Slide tackle placeholder: the right boot from the slide pose, chambered, then driven ahead low. */
+  tackle: {
+    start: [0.17, -0.44, -0.6],
+    chamber: [0.16, -0.36, -0.36],
+    thrust: [0.08, -0.36, -1.02],
+    toeStart: [0, 0.86, -0.5],
+    toeThrust: [0, 0.95, -0.3],
+  },
+  /**
+   * Leg sweep (crouched + A/D), a placeholder until the animation pass: the bracing leg low, the sweeping shin crossing the
+   * bottom of the view toward the strafe side. Written for a sweep to the left; a sweep to the right mirrors X.
+   */
+  legSweep: {
     hipL: [-0.13, -0.46, 0.12],
     hipR: [0.14, -0.46, 0.12],
     footL: [-0.22, -0.44, -0.72],
@@ -452,7 +476,7 @@ export class Legs {
     }
 
     if (move === 'flyingSideKick') {
-      this.sideKickPose(u);
+      this.sideKickPose(phaseU(u, FLYING_SIDE_KICK_TIMING));
       return;
     }
 
@@ -461,33 +485,41 @@ export class Legs {
       return;
     }
 
-    if (move === 'slideKick') {
-      // Slide tackle leg sweep: left boot stays low as anchor while right shin whips low across the bottom of view!
+    if (move === 'legSweepL' || move === 'legSweepR') {
+      // Placeholder: the bracing boot low, the sweeping shin whipping across the bottom of the view toward the strafe side.
+      const m = move === 'legSweepR' ? -1 : 1;
+      u = phaseU(u, LEG_SWEEP_TIMING);
       setLegVisible(this.legs[0]!, true);
       setLegVisible(this.legs[1]!, true);
-      const P = LEG_POSES.slideKick;
+      const P = LEG_POSES.legSweep;
       const shake = Math.sin(this.time * 42) * 0.006;
-      _h.set(P.hipL[0]!, P.hipL[1]!, P.hipL[2]!);
-      _a.set(P.footL[0]!, P.footL[1]! + shake, P.footL[2]!);
-      _toe.set(-0.2, 0.82, -0.54);
-      this.place(this.legs[0]!, _h, _a, _pole.set(-0.35, 1, 0.1), _toe);
+      _h.set(P.hipL[0]! * m, P.hipL[1]!, P.hipL[2]!);
+      _a.set(P.footL[0]! * m, P.footL[1]! + shake, P.footL[2]!);
+      _toe.set(-0.2 * m, 0.82, -0.54);
+      this.place(this.legs[0]!, _h, _a, _pole.set(-0.35 * m, 1, 0.1), _toe);
 
       if (u < 0.56) {
         const t = 1 - (1 - u / 0.56) ** 3;
         along(P.fromR, P.midR, P.toR, t, _a);
-        _toe.set(lerp(0.6, -0.75, t), 0.36, -0.62);
+        _a.x *= m;
+        _toe.set(lerp(0.6, -0.75, t) * m, 0.36, -0.62);
       } else {
         const t = (u - 0.56) / 0.44;
         const e = t * t;
         _a.set(
-          lerp(P.toR[0]!, P.stowR[0]!, e),
+          lerp(P.toR[0]!, P.stowR[0]!, e) * m,
           lerp(P.toR[1]!, P.stowR[1]!, e),
           lerp(P.toR[2]!, P.stowR[2]!, e),
         );
-        _toe.set(-0.2, 0.6, -0.75);
+        _toe.set(-0.2 * m, 0.6, -0.75);
       }
-      _h.set(P.hipR[0]!, P.hipR[1]!, P.hipR[2]!);
-      this.place(this.legs[1]!, _h, _a, _pole.set(0.45, 0.85, 0.2), _toe);
+      _h.set(P.hipR[0]! * m, P.hipR[1]!, P.hipR[2]!);
+      this.place(this.legs[1]!, _h, _a, _pole.set(0.45 * m, 0.85, 0.2), _toe);
+      return;
+    }
+
+    if (move === 'slideTackle') {
+      this.tacklePose(phaseU(u, SLIDE_TACKLE_TIMING));
       return;
     }
 
@@ -545,43 +577,8 @@ export class Legs {
     }
 
     if (move === 'wallKickL' || move === 'wallKickR') {
-      // Wall-run kick: pushes off wall side with inner boot and drives outer flying side-kick diagonally across screen!
-      const toRight = move === 'wallKickR';
-      const dir = toRight ? 1 : -1;
-      const leadIdx = toRight ? 1 : 0;
-      const pushIdx = 1 - leadIdx;
-      setLegVisible(this.legs[leadIdx]!, true);
-      setLegVisible(this.legs[pushIdx]!, u < 0.46);
-
-      if (u < 0.46) {
-        const pt = u / 0.46;
-        _h.set(-dir * 0.16, -0.46, 0.14);
-        _a.set(-dir * lerp(0.32, 0.56, pt), lerp(-0.42, -0.86, pt), lerp(-0.48, 0.12, pt));
-        _toe.set(-dir * 0.65, 0.35, -0.65);
-        this.place(this.legs[pushIdx]!, _h, _a, _pole.set(-dir * 0.5, 0.9, 0.1), _toe);
-      }
-
-      if (u < 0.15) {
-        const t = 1 - (1 - u / 0.15) ** 4;
-        _a.set(lerp(dir * 0.22, -dir * 0.08, t), lerp(-0.82, -0.06, t), lerp(0.08, -1.06, t));
-        _toe.set(dir * 0.35, 0.85, -0.38);
-      } else if (u < 0.58) {
-        const t = (u - 0.15) / 0.43;
-        const hold = Math.sin(t * Math.PI);
-        _a.set(
-          lerp(-dir * 0.08, dir * 0.22, t),
-          -0.06 + hold * 0.04,
-          -1.06 - hold * 0.05,
-        );
-        _toe.set(dir * 0.45, 0.82, -0.35);
-      } else {
-        const t = (u - 0.58) / 0.42;
-        const e = Math.pow(t, 1.5);
-        _a.set(lerp(dir * 0.22, dir * 0.24, e), lerp(-0.08, -0.90, e), lerp(-1.02, 0.12, e));
-        _toe.set(0, 0.45, -0.88);
-      }
-      _h.set(dir * 0.16, -0.44, 0.14);
-      this.place(this.legs[leadIdx]!, _h, _a, _pole.set(dir * 0.38, 0.95, 0.15), _toe);
+      // Placeholder until the animation pass: the same straight drive as the flying side kick, keyed to the wall kick's phases.
+      this.sideKickPose(phaseU(u, WALL_KICK_TIMING));
       return;
     }
 
@@ -774,6 +771,36 @@ export class Legs {
     _a.copy(knee).addScaledVector(_d.normalize(), SHIN * 0.98);
     _pole.copy(knee).sub(_mid.addVectors(_h, _a).multiplyScalar(0.5));
     this.place(this.legs[1]!, _h, _a, _pole, _toe);
+  }
+
+  /**
+   * Slide tackle, a placeholder until the animation pass: the left leg braced along the slide as in a slide, the right knee
+   * chambering then driving the boot straight ahead low, sole first.
+   */
+  private tacklePose(u: number): void {
+    const S = LEG_POSES.slide;
+    setLegVisible(this.legs[0]!, true);
+    setLegVisible(this.legs[1]!, true);
+    _toe.set(S.toe[0]!, S.toe[1]!, S.toe[2]!);
+    this.place(this.legs[0]!, _h.set(S.hipL[0]!, S.hipL[1]!, S.hipL[2]!), _a.set(S.footL[0]!, S.footL[1]!, S.footL[2]!), _pole.set(-0.1, 1, 0), _toe);
+    const P = LEG_POSES.tackle;
+    if (u < 0.16) {
+      const t = 1 - (1 - u / 0.16) ** 3;
+      lerp3(P.start, P.chamber, t, _a);
+      lerp3(P.toeStart, P.toeThrust, t, _toe);
+    } else if (u < 0.30) {
+      const t = 1 - (1 - (u - 0.16) / 0.14) ** 4;
+      lerp3(P.chamber, P.thrust, t, _a);
+      _toe.set(P.toeThrust[0]!, P.toeThrust[1]!, P.toeThrust[2]!);
+    } else if (u < 0.70) {
+      _a.set(P.thrust[0]!, P.thrust[1]! + Math.sin(this.time * 40) * 0.006, P.thrust[2]!);
+      _toe.set(P.toeThrust[0]!, P.toeThrust[1]!, P.toeThrust[2]!);
+    } else {
+      const e = Math.pow((u - 0.70) / 0.30, 1.4);
+      lerp3(P.thrust, P.start, e, _a);
+      lerp3(P.toeThrust, P.toeStart, e, _toe);
+    }
+    this.place(this.legs[1]!, _h.set(S.hipR[0]!, S.hipR[1]!, S.hipR[2]!), _a, _pole.set(0.2, 1, 0), _toe);
   }
 
   /** Two-bone solve from hip to ankle. Out of reach, the hip follows the foot: it is off screen and never seen to move. */

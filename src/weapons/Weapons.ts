@@ -1204,6 +1204,12 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   occupy(seconds: number): void {
+    // Hands given back while a kick runs: only the wall kick off a climb does that (the climb lets go as the kick starts).
+    // Releasing the hands stops nothing, least of all that kick.
+    if (seconds <= 0 && this.kicker.active) {
+      this.occupied = 0;
+      return;
+    }
     if (this.cooking) this.throwGrenade(this.cookLeft, 1);
     this.stopEverything();
     this.occupied = seconds;
@@ -1375,6 +1381,13 @@ export class Weapons implements WeaponSystem, Guard {
     this.syncAkimbo();
 
     if (this.holstered) return;
+    // Climbing a wall, both hands are on it and the gun is away, but the feet are free: F kicks off the wall (Kick.ts).
+    if (this.occupied > 0 && c.player.state === 'climb' && this._allowedSlot === null && c.input.pressed('melee')
+      && this.kicker.canStart && this.meleeHold?.locked?.() !== true) {
+      this.occupied = 0;
+      this.startKick();
+      return;
+    }
     if (this.occupied > 0) {
       this.occupied -= dt;
       return;

@@ -1200,6 +1200,16 @@ export interface PlayerSystem extends GameSystem {
   readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */
   push(velocity: THREE.Vector3): void;
+  /**
+   * The wall the body is on (a wall run, a climb or a cling): its unit normal, out of the wall and flat, into `out`. False on
+   * no wall. Optional so stand-in players need not carry it.
+   */
+  wallOut?(out: THREE.Vector3): boolean;
+  /**
+   * Off the wall with a kick (weapons/melee/Kick.ts): lets go as a wall jump does (that wall is spent until landing), sets the
+   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over the wall jump's turn, mouse on top.
+   */
+  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3): void;
   /** Horizontal speed in m/s. */
   readonly speed: number;
   readonly state: PlayerMoveState;

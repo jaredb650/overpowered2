@@ -60,30 +60,29 @@ const STAGGER_MAX = 1.05;
 /** Seconds a Riot cop's shield stays kicked wide open after a front kick breaks his stance. */
 const SHIELD_BREAK_SECONDS = 2.4;
 /**
- * Every melee kick move source (standard Sparta, dive kick, flying side kick, flying knee, slide sweep, roundhouse, tornado,
- * wall-run kick).
+ * Every melee kick move source (standard Sparta, dive kick, flying side kick, flying knee, slide tackle, crouched leg sweep,
+ * roundhouse, tornado, wall kick).
  */
 const KICK_SOURCES: ReadonlySet<string> = new Set([
-  'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideKick', 'roundhouse', 'tornado', 'wallKick',
+  'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
 ]);
 /** True for every kick move's damage source. */
 export const isKickSource = (source: string): boolean => KICK_SOURCES.has(source);
-const kickScale = (source: string): number => (
-  source === 'sideKick' ? 1.75
-    : source === 'tornado' ? 1.52
-      : source === 'diveKick' ? 1.48
-        : source === 'flyingKnee' ? 1.4
-          : source === 'wallKick' ? 1.35
-            : source === 'roundhouse' ? 1.18
-              : 1
-);
+/** How much harder than a standing Sparta kick (1) each kick throws and staggers. */
+const KICK_SCALE: Readonly<Record<string, number>> = {
+  sideKick: 1.75, tornado: 1.52, diveKick: 1.48, flyingKnee: 1.4, wallKick: 1.35, slideTackle: 1.25, roundhouse: 1.18,
+};
+const kickScale = (source: string): number => KICK_SCALE[source] ?? 1;
 /**
  * How a kick throws a standing man, per unit of weight (`spartaKick`): metres per second away along the strike, up, and the
- * topple. The flying side kick throws flat and far; the flying knee throws him straight up (a knock-up you can shoot).
+ * topple. The flying side kick throws flat and far; the flying knee throws him straight up (a knock-up you can shoot); the
+ * slide tackle forward and up a little; the wall kick hard along the kick off the wall.
  */
 const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: number }>> = {
   sideKick: { away: 8.8, up: 1.5, topple: 3.4 },
   flyingKnee: { away: 0.9, up: 7.6, topple: 0.8 },
+  slideTackle: { away: 9.4, up: 3.0, topple: 1.6 },
+  wallKick: { away: 8.2, up: 2.6, topple: 3.0 },
 };
 const KICK_THROW_DEFAULT = { away: 7.6, up: 2.3, topple: 2.8 };
 /** Fastest those two kicks throw a whole body (m/s): above a blast's 10, at the Mattock slug's point-blank 13.5 to 15. */
@@ -1914,7 +1913,7 @@ export class DamageModel {
       const bone = d.bone ?? REGION_BONE[d.region ?? 'chest'] ?? 0;
       _v.copy(d.dir).multiplyScalar(force);
       const lift = KICK_SOURCES.has(d.source)
-        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'slideKick' ? 0.34
+        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'legSweep' ? 0.34
           : d.source === 'sideKick' ? 0.12 : d.source === 'flyingKnee' ? 0.1 : 0.24)
         : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
@@ -1992,7 +1991,7 @@ export class DamageModel {
       }
       if (profile) {
         if (e.pinned) dropOff(e);
-        if (d.source === 'slideKick') this.legSweep(e, d, profile);
+        if (d.source === 'legSweep') this.legSweep(e, d, profile);
         else this.spartaKick(e, d, profile, scale);
         return;
       }
