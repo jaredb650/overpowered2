@@ -1130,7 +1130,9 @@ export class Executions {
     if (run.killed) {
       // With a delayed ragdoll handoff (`ragdollAt > killAt`), ease pitch level from `ragdollAt` to `length`;
       // otherwise hold for `LOOK_HOLD` after `killAt` then ease level by release.
-      const from = splitRagdoll
+      // A handoff due only after the release (`ragdollAt` in the tail) that a kill came before (the disarm's energy blade)
+      // holds the look as a plain kill does.
+      const from = splitRagdoll && sc.ragdollAt! <= sc.length
         ? Math.min(sc.ragdollAt!, sc.length - 1e-3)
         : Math.min(sc.killAt + LOOK_HOLD, sc.length - 1e-3);
       aimPitch *= 1 - smoothstep(from, sc.length, t);
@@ -1157,11 +1159,7 @@ export class Executions {
     // Props and cues of this frame; the kill (or split fatal beat at killAt + ragdoll handoff at ragdollAt).
     this.fireCues(run);
     if (splitRagdoll) {
-      if (!run.fatal && run.prev < sc.killAt && t >= sc.killAt) {
-        run.fatal = true;
-        cut(this.o, run.s);
-        if (!run.rewarded) this.give(run);
-      }
+      if (!run.fatal && run.prev < sc.killAt && t >= sc.killAt) this.fatal(run);
       if (!run.killed && run.prev < sc.ragdollAt! && t >= sc.ragdollAt! && sc.kill) this.kill(run, sc.kill);
     } else if (!run.killed && run.prev < sc.killAt && t >= sc.killAt && sc.kill) {
       this.kill(run, sc.kill);
@@ -1224,13 +1222,33 @@ export class Executions {
     return true;
   }
 
-  /** The tail after the player is free (the grenade's fuse): only the scene's hooks run, and his root is his own (ragdoll). */
+  /**
+   * The fatal blow of a split ragdoll (`ragdollAt > killAt`): the reward and his voice cut now, his death later. He is
+   * `doomed` from here (a wave does not wait on him); he is still the scene's, so nothing else can touch or take him.
+   */
+  private fatal(run: Run): void {
+    run.fatal = true;
+    cut(this.o, run.s);
+    if (!run.rewarded) this.give(run);
+    if (run.e.alive) (run.e as Enemy).doomed = true;
+  }
+
+  /**
+   * The tail after the player is free: only the scene's hooks, cues and his posture keys run. The grenade's fuse (his root
+   * his own, a ragdoll); or a split ragdoll whose handoff comes after the release (`ragdollAt` in the tail: the katana
+   * disarm's man left on his knees), his root held where the scene left it until the kill.
+   */
   private stepTail(run: Run, dt: number): void {
     run.prev = run.t;
     run.t += dt;
+    const sc = run.scene;
+    if (!run.killed && run.e.alive && !run.ragdoll) this.setPosture(run, run.t);
     this.fireCues(run);
-    run.scene.hooks?.frame?.(run.api, run.t, dt);
-    if (!run.killed && run.prev < run.scene.killAt && run.t >= run.scene.killAt && run.scene.kill) this.kill(run, run.scene.kill);
+    sc.hooks?.frame?.(run.api, run.t, dt);
+    if (sc.ragdollAt !== undefined && sc.ragdollAt > sc.killAt) {
+      if (!run.fatal && run.prev < sc.killAt && run.t >= sc.killAt) this.fatal(run);
+      if (!run.killed && run.prev < sc.ragdollAt && run.t >= sc.ragdollAt && sc.kill) this.kill(run, sc.kill);
+    } else if (!run.killed && run.prev < sc.killAt && run.t >= sc.killAt && sc.kill) this.kill(run, sc.kill);
     if (run.t >= run.scene.length + (run.scene.tail ?? 0)) {
       // Never left alive: the tail ends with the one kill if the scene's own has not happened.
       if (!run.killed && run.e.alive) this.kill(run, run.scene.kill ?? DEFAULT_KILL);
@@ -2146,7 +2164,7 @@ type MaybeGore = {
   precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: SliceOpts, vaporize?: boolean): void;
   cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
-  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void;
   flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
 };
 
@@ -2313,10 +2331,10 @@ class Api implements SceneApi {
     if (run.energy) d.vaporize = true;
     gore.tearOpen(run.char, a, b, d);
   }
-  throatSpray(dir: V3): void {
+  throatSpray(dir: V3, opts?: { pulse?: boolean }): void {
     const run = this.r;
     const gore = this.x.w.ctx.gore as MaybeGore;
-    gore.throatSpray?.(run.char, bodyDir(run.e.yaw, dir, new THREE.Vector3()).normalize(), { vaporize: run.energy });
+    gore.throatSpray?.(run.char, bodyDir(run.e.yaw, dir, new THREE.Vector3()).normalize(), opts?.pulse ? { vaporize: run.energy, pulse: true } : { vaporize: run.energy });
   }
   flick(length: number): void {
     this.x.flick(this.r, length);

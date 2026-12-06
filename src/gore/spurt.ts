@@ -154,6 +154,21 @@ export class SpurtField {
     }
   }
 
+  /**
+   * A heartbeat now on a running spurt: its beat starts over (the strong pulse comes this frame) at this push. A caller that
+   * keeps its own heart (the katana disarm's throat, gore/katana.ts) pumps the rope in step with its squirts this way.
+   */
+  pulse(id: number, power: number): void {
+    if (id <= 0) return;
+    for (const s of this.spurts) {
+      if (s.alive && s.serial === id) {
+        s.phase = 0;
+        s.power = Math.max(0.05, power);
+        return;
+      }
+    }
+  }
+
   /** Stops emission on a running spurt by handle (dressed/cauterised); globs already airborne finish falling. */
   stop(id: number): void {
     if (id <= 0) return;

@@ -425,6 +425,9 @@ describe('5. scene contract, katana override & strict alternation (pick.ts)', ()
     expect(checkScene(ok, sounds)).toEqual([]);
     expect(checkScene({ ...ok, ragdollAt: ok.killAt - 0.1 }, sounds).join('\n')).toMatch(/before killAt/);
     expect(checkScene({ ...ok, ragdollAt: ok.length + 0.2 }, sounds).join('\n')).toMatch(/outside the scene/);
+    // In the scene's tail (the player free, the man still the scene's until he falls: the katana disarm's kneel): fine.
+    expect(checkScene({ ...ok, ragdollAt: ok.length + 0.2, tail: 0.3 }, sounds)).toEqual([]);
+    expect(checkScene({ ...ok, ragdollAt: ok.length + 0.4, tail: 0.3 }, sounds).join('\n')).toMatch(/outside the scene and its tail/);
   });
 
   it('picks takedown scenes even with katana + swordEnergy equipped, and strictly alternates takedowns', () => {

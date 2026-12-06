@@ -17,11 +17,20 @@
  *                                        line, one spurt off to screen left with the blade. Stopped dead low on the left,
  *                                        clear of him
  *   4. THE BEAT          (0.74 to 0.84)  he stands with his head thrown back and his throat open
- *   5. THE ARTERY        (0.84)          it blows straight at the camera and throws him: he dies on that frame (`KILL`),
- *                                        a ragdoll seizing (`DEATH_SEIZE`), straight back off his feet onto his back
- *   6. THE WATCH         (0.84 to 1.36)  the blade settles a finger's width; the look tips down with him as he lands
- *                                        (about 1.34) and twitches, the artery pumping up out of him (1.04, 1.24)
- *   7. THE SHAKE         (1.36 to 2.01)  katanaShake.ts, given the settled pose
+ *   5. THE ARTERY        (0.84)          the first squirt, with his heart (`api.throatSpray`'s `pulse`): the fatal blow
+ *                                        (`KILL`: the reward, his voice cut). He is not thrown: he stays on his feet
+ *   6. THE STAGGER       (0.84 to 1.30)  back on his heels, catching himself step by step (his root eased back `STEP_BACK`,
+ *                                        the animator's own catch steps, `anim.stumble`), arms out, keeping his balance
+ *   7. THE KNEES         (1.30 to 1.50)  his knees give: down onto them (`KNEES`), a thud
+ *   8. THE BLEED-OUT     (1.50 to 3.01)  on his knees, swaying, choking, the blood pumping out of his neck on each
+ *                                        heartbeat (weaker each time) and pouring down his front. The player is let go at
+ *                                        `LENGTH` (2.01) as before; he is still kneeling. He stays the scene's in its tail
+ *   9. THE FALL          (3.01)          `RAGDOLL`, a second after the release: limp, he falls where his weight takes him
+ *                                        and twitches (`FALL_SEIZE`). The core's kill: score and credit as before
+ *   The blade: settles a finger's width after the stop (0.86 to 1.26), then THE SHAKE (1.36 to 2.01), katanaShake.ts.
+ *
+ * The energy blade keeps the ending it had: it kills him on the artery's frame (`ENERGY_KILL`) and burns him away where he
+ * stands. Executions are single player only: nothing here reaches co-op.
  *
  * How it is made:
  * - Both swings live in planes through points on him (`readWorldFrame` -> `viewFrame`): the bat's through his `gun` (the
@@ -43,13 +52,14 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
-import { rigInfo } from '../../../../gore/rigInfo';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
-  victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
+  victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type KillSpec, type SceneApi, type SlicePlane, type V3,
+  type VictimPoint,
 } from '../scene';
+import { pulseAt } from '../../../../gore/katana';
 import {
   OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
@@ -89,19 +99,27 @@ export const ARTERY = 0.84;
 export const TRAIL_OFF = 0.82;
 export const TRAIL_LIFE = 0.07;
 /**
- * The kill, on the artery's frame (after its cues): a tenth of a second after the cut, his head back and his throat open,
- * the blood leaves his neck and he leaves his feet with it: a ragdoll seizing (`DEATH_SEIZE`), thrown straight back.
+ * The fatal blow, on the artery's frame (`killAt`): the reward and his voice cut. He dies later, at `RAGDOLL`. With the
+ * energy blade this is the kill itself (`ENERGY_KILL`), as it always was.
  */
 export const KILL = ARTERY;
-/** Newton-seconds back at his collar as he dies (the damage model's own push): tips his shoulders back as he is thrown. */
-export const KILL_FORCE = 30;
-/** The throw (the core's fling, every part of him at once): metres a second straight back and up. */
+/** He staggers back this far (metres, his root) from the artery to `KNEES_GIVE`, fast first and slowing. */
+export const STEP_BACK = 0.42;
+/** The animator's stagger at the artery: how hard (0..1; catch steps and arms thrown out). */
+export const STAGGER = 0.75;
+/** His knees give here, and are on the floor (the thud) here. */
+export const KNEES_GIVE = 1.3;
+export const KNEES = 1.5;
+/** Seconds he kneels on after the player is let go, before he falls. */
+export const BLEED = 1.0;
+/** Newton-seconds at his collar as he falls (the damage model's own push): forward and a little to his left, a nudge. */
+export const KILL_FORCE = 6;
+/** Limp, then twitching once he is down (a headshot's shudders, no tonic lock). */
+export const FALL_SEIZE = { kind: 'headshot', side: 1, skipTonic: true, intensity: 0.75 } as const;
+/** The energy blade's kill, as the disarm always had it: on the artery's frame, thrown straight back, seizing. */
+export const ENERGY_FORCE = 30;
 export const THROW = { speed: 3.0, up: 1.3 } as const;
-/** The seize of a man whose neck is cut through to the spine: the upper body arches and the arms lock, the legs go limp. */
 export const DEATH_SEIZE = { kind: 'spine', side: 1, skipTonic: false, intensity: 1 } as const;
-/** The later beats of the artery shove him on back along the floor, m/s off his whole body, `BEAT` apart after `ARTERY`. */
-export const PUSH: readonly number[] = [0.3, 0.15];
-export const BEAT = 0.2;
 /** The blade is dead still this long after its stop, then settles over `SETTLE` (a finger's width down, the point dipping). */
 export const SETTLE_AFTER = 0.06;
 export const SETTLE = 0.4;
@@ -109,6 +127,10 @@ export const SETTLE = 0.4;
 export const SHAKE_AT = 1.36;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
+/** He falls (the core's ragdoll kill, in the scene's tail): `BLEED` after the player is let go. */
+export const RAGDOLL = +(LENGTH + BLEED).toFixed(3);
+/** The scene's tail: he is the scene's until a moment after he falls. */
+export const TAIL = +(BLEED + 0.1).toFixed(3);
 /** Quarter-turn window (flat first -> edge first) in the coil, left out of `bladeRoll`. */
 export const TURN_WINDOW = { from: END1, to: WIND2 + 0.005 } as const;
 
@@ -479,11 +501,15 @@ const _pose = bladePose();
 const _stopPose = bladePose();
 const _restPose = bladePose();
 let stopped = false;
-let pushes = 0;
 let tilted = false;
+/**
+ * The scene whose player is still held: the blade and the hands are its. Null once its player is let go (its man may
+ * still be kneeling in the tail), so a tail's hooks never reach the blade of a newer scene.
+ */
+let live: SceneApi | null = null;
 
 function begin(api: SceneApi): void {
-  pushes = 0;
+  live = api;
   tilted = false;
   _f.tilt = THROAT_TILT;
   frameRead = false;
@@ -496,6 +522,16 @@ function begin(api: SceneApi): void {
 }
 
 function frame(api: SceneApi, t: number): void {
+  // The tail: the player is free and the blade is theirs again. He kneels on his posture keys alone.
+  if (t >= LENGTH) {
+    if (live === api) {
+      // Let go as the player is: the blade put back as it was (what `end` did when the scene ended at the release).
+      api.katana.clip(null);
+      api.katana.trail(false);
+      live = null;
+    }
+    return;
+  }
   if (t < SHOW) return;
   readWorldFrame(api, t);
   if (!frameRead) return;
@@ -527,7 +563,8 @@ function frame(api: SceneApi, t: number): void {
 const SPARK_STEEL = 0xfff0c0;
 const SPARK_ENERGY = 0x8fe6ff;
 const CALL = {
-  push: 'disarm:push',
+  stagger: 'disarm:stagger',
+  bleed: 'disarm:bleed:',
   bat: 'disarm:bat',
   clang: 'disarm:clang',
   neck: 'disarm:neck',
@@ -569,8 +606,28 @@ export const NECK_LEAD = 0.05;
 /** The music is held down this much (0..1) from the first frame until `MUSIC_BACK` after the kill, so the blade is heard. */
 export const MUSIC_DUCK = 0.85;
 export const MUSIC_BACK = 0.3;
+/**
+ * His sounds from the artery to the fall, steel only (a call each, `disarm:bleed:<i>`, so the energy blade's dead man is
+ * silent): a quiet wet squirt on each heartbeat, weaker each time, a gasp as he staggers, the thud of his knees, then
+ * choking and gurgling while he kneels. `at`: where on him.
+ */
+export interface BleedSound { t: number; id: string; volume: number; at: VictimPoint }
+export const BLEED_SOUNDS: readonly BleedSound[] = ([
+  { t: ARTERY, id: 'blood_spritz', volume: 0.7, at: 'throat' },
+  { t: +(ARTERY + 0.12).toFixed(3), id: 'exec_takedown_gasp', volume: 0.8, at: 'throat' },
+  { t: +(KNEES - 0.02).toFixed(3), id: 'ragdoll_impact_soft', volume: 1.4, at: 'hips' },
+  { t: +(KNEES - 0.01).toFixed(3), id: 'gear_rustle', volume: 0.9, at: 'hips' },
+  { t: +(ARTERY + pulseAt(1)).toFixed(3), id: 'blood_spritz', volume: 0.5, at: 'throat' },
+  { t: 1.62, id: 'exec_takedown_gurgle', volume: 0.9, at: 'throat' },
+  { t: +(ARTERY + pulseAt(2)).toFixed(3), id: 'blood_spritz', volume: 0.35, at: 'throat' },
+  { t: 2.3, id: 'vox_choke', volume: 0.7, at: 'throat' },
+  { t: +(ARTERY + pulseAt(3)).toFixed(3), id: 'blood_spritz', volume: 0.22, at: 'throat' },
+  { t: 2.82, id: 'exec_takedown_gurgle', volume: 0.6, at: 'throat' },
+] as BleedSound[]).sort((a, b) => a.t - b.t);
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['katana_deflect_block', 'katana_flesh_hit', 'katana_stab_rip', 'katana_throat', 'katana_energy_sear'];
+export const CALL_SOUNDS: readonly string[] = [
+  'katana_deflect_block', 'katana_flesh_hit', 'katana_stab_rip', 'katana_throat', 'katana_energy_sear', ...new Set(BLEED_SOUNDS.map(b => b.id)),
+];
 /** The rifle is knocked away (his body axes: to his left, the screen's right; a little up; a little behind him). */
 export const GUN_DIR: V3 = [1, 0.3, -0.2];
 export const GUN_SPEED = 7.5;
@@ -578,8 +635,15 @@ export const GUN_SPEED = 7.5;
 export const BAT_DIR: V3 = [1, 0.3, 0];
 /** The spurt at the throat cut: off to the screen's left (his right), the way the blade was going, a little up and out. */
 export const HIT_DIR: V3 = [-1, 0.15, 0.2];
-/** The artery after it: straight out of his neck at the camera (his front, the eye a little above his throat). */
-export const SPRAY_DIR: V3 = [0, 0.06, 1];
+/**
+ * The artery after it: out of the front of his neck toward the camera and a little up, so each squirt arcs down onto the
+ * floor between him and the player (steel: `throatSpray`'s pulse turns it with his neck on each later beat).
+ */
+export const SPRAY_DIR: V3 = [0, 0.2, 1];
+/** The energy blade's artery, as it always was: straight at the camera. */
+export const ENERGY_SPRAY_DIR: V3 = [0, 0.06, 1];
+/** The way he staggers: straight back, away from the player (his body axes). */
+export const BACK_DIR: V3 = [0, 0, -1];
 /**
  * The throat cut's plane in his body axes (through his throat, rising toward his back as the blade climbs to it at `tilt`),
  * for the gash and the energy blade's seam. `NECK_PLANE` is a Trooper's.
@@ -589,6 +653,12 @@ export const NECK_PLANE: SlicePlane = neckPlane(THROAT_TILT);
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _v = new THREE.Vector3();
+
+/** The energy blade's kill (its ending as it was): straight back at his collar, thrown, seizing, burnt away. */
+export const ENERGY_KILL: KillSpec = {
+  type: 'slash', region: 'chest', at: 'collar', dir: [0, 0, -1], force: ENERGY_FORCE, over: 100,
+  fling: { speed: THROW.speed, dir: [0, 0, -1], up: THROW.up }, seize: DEATH_SEIZE,
+};
 
 function cue(api: SceneApi, name: string): void {
   if (shakeCue(api, name)) return;
@@ -651,29 +721,41 @@ function cue(api: SceneApi, name: string): void {
       }
       break;
     case CALL.artery:
-      // Straight out of his neck at the camera, pumping: `throatSpray` honours `energy` (spark and ember beats, a burn).
-      api.throatSpray(SPRAY_DIR);
-      if (!energy) ctx.fx.lensBlood(0.3);
+      if (energy) {
+        // The energy blade's ending, as it was: spark and ember beats at the camera, and he dies on this frame, burnt away.
+        api.throatSpray(ENERGY_SPRAY_DIR);
+        api.killNow(ENERGY_KILL);
+        break;
+      }
+      // The first squirt with his heart, then one on each beat, weaker each time, and the blood pouring down his front.
+      api.throatSpray(SPRAY_DIR, { pulse: true });
+      ctx.fx.lensBlood(0.2);
+      break;
+    case CALL.stagger:
+      // Back on his heels: the animator's catch steps and arms thrown out, as his root is eased back (`STEP_BACK`).
+      if (energy || !api.enemy.alive) break;
+      api.bodyDir(BACK_DIR, _v).normalize();
+      api.char.anim?.stumble?.(_v, STAGGER, HB.chest);
       break;
     case CALL.trailOff:
       api.katana.trail(false, TRAIL_LIFE);
       break;
-    case CALL.push: {
-      // The energy blade's kill burns him away (floats up as ash): nothing to shove.
-      if (energy || api.enemy.alive) break;
-      const i = Math.min(PUSH.length - 1, pushes++);
-      api.bodyDir([0, 0, -1], _v).setY(0).normalize().multiplyScalar(PUSH[i]! * rigInfo(api.char.rig).mass);
-      ctx.gore.fling?.(api.char, _v, 1);
-      break;
+    default: {
+      if (!name.startsWith(CALL.bleed)) break;
+      const b = BLEED_SOUNDS[Number(name.slice(CALL.bleed.length))];
+      if (!b || energy || !api.enemy.alive) break;
+      ctx.audio.play(b.id, { position: api.point(b.at, _c), volume: b.volume });
     }
   }
 }
 
-/** The one spurt at the throat cut, along `dir`: a jet, a spray and a line of drops thrown that way. */
+/**
+ * The one spurt at the throat cut, along `dir`: a jet and a line of drops thrown that way. A soft jet and no spray burst
+ * (owner, 2026-12-06: the spray "looks a little ridiculous"); the energy blade has none.
+ */
 function hitSpurt(api: SceneApi, at: THREE.Vector3, dir: THREE.Vector3): void {
   const fx = api.ctx.fx;
-  fx.bloodJet(at, dir, 1);
-  fx.bloodSpray?.(at, dir, 0.9);
+  fx.bloodJet(at, dir, HIT_JET);
   for (let i = 0; i < HIT_DROPS; i++) {
     const k = (i + 0.5) / HIT_DROPS;
     _v.copy(dir).multiplyScalar(2.2 + 2.6 * k);
@@ -681,19 +763,28 @@ function hitSpurt(api: SceneApi, at: THREE.Vector3, dir: THREE.Vector3): void {
     fx.bloodDrip?.(at, _v, 1.4 - 0.6 * k);
   }
 }
-/** Drops the throat spurt throws to the left. */
-export const HIT_DROPS = 8;
+/** Drops the throat spurt throws to the left, and its jet's strength (`fx.bloodJet`: its floor, 0.25, is its softest). */
+export const HIT_DROPS = 5;
+export const HIT_JET = 0.35;
 
 /** The tilt the last scene's cut used (for the tests and the arm check). */
 export const lastTilt = (): number => _f.tilt;
 
 function killed(api: SceneApi): void {
-  api.katana.blood(1);
+  // The energy blade's kill is on the artery's frame, the blade still the scene's; steel's comes after the release.
+  if (live === api) api.katana.blood(1);
 }
 
 function end(api: SceneApi): void {
-  api.katana.clip(null);
-  api.katana.trail(false);
+  // Ended after the release (his tail ran out): the blade is the player's or a newer scene's, and a newer disarm's state
+  // is its own. Ended while held (an abort): the blade back as it was.
+  if (live !== api) {
+    if (live !== null) return;
+  } else {
+    live = null;
+    api.katana.clip(null);
+    api.katana.trail(false);
+  }
   frameRead = false;
   gunFrozen = false;
   throatFrozen = false;
@@ -708,6 +799,14 @@ function end(api: SceneApi): void {
 const HANDS_EMPTY = { hands: 1, x: 0.1, y: 0.34, z: 0.04, flare: 0 } as const;
 /** And after the cut: falling away to his sides. */
 const HANDS_FALL = { hands: 1, x: 0.16, y: -0.3, z: 0.08, flare: 0 } as const;
+/** Staggering back: arms out and forward for balance, hands about chest high. */
+const HANDS_REEL = { hands: 1, x: 0.3, y: -0.05, z: 0.35, flare: 0 } as const;
+/** On his knees: arms hanging, hands at his thighs, nothing in front of his chest (the blood runs down it in plain view). */
+const HANDS_KNEEL = { hands: 1, x: 0.14, y: -0.72, z: 0.16, flare: 0 } as const;
+/** His root at the end of the stagger (pull: metres toward the player). */
+const BACK = -0.05 - STEP_BACK;
+/** On his knees (the kneel row's own numbers: `drop`, `kneel`), alive, breathing hard and shaking. */
+const KNELT = { drop: 0.25, shift: 0.01, kneel: 1, ...HANDS_KNEEL } as const;
 
 const WAIT_L = { palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3] } as const;
 const WAIT_R = { palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3] } as const;
@@ -745,9 +844,9 @@ const cues: readonly Cue[] = ([
   { t: THROAT + 0.03, sound: 'vox_choke' },
   { t: ARTERY, shake: 0.2 },
   { t: ARTERY, call: CALL.artery },
+  { t: ARTERY, call: CALL.stagger },
   { t: TRAIL_OFF, call: CALL.trailOff },
-  { t: +(ARTERY + BEAT).toFixed(3), call: CALL.push },
-  { t: +(ARTERY + 2 * BEAT).toFixed(3), call: CALL.push },
+  ...BLEED_SOUNDS.map((b, i): Cue => ({ t: b.t, call: `${CALL.bleed}${i}` })),
   ...shakeCues(SHAKE_AT),
   // In time order, the shake's merged in (a stable sort keeps same-time cues in the order written).
 ] as Cue[]).sort((a, b) => a.t - b.t);
@@ -775,9 +874,10 @@ const scene: ExecScene = {
     { t: WIND2, yaw: -0.04, ease: 'inOut' },
     { t: END2, yaw: 0.025, ease: 'inOut' },
     { t: ARTERY, yaw: 0.02, pitch: 0 },
-    // Down with him as he is thrown and lands, so he stays in the picture; level again as the katana comes back up.
-    { t: ARTERY + 0.4, yaw: 0, pitch: -0.12, ease: 'inOut' },
-    { t: DRAW, yaw: 0, pitch: -0.12 },
+    // Down a little more than his collar as he goes to his knees (the look follows his collar while he lives), so his
+    // chest and the blood running down it stay in the picture; level again as the katana comes back up.
+    { t: ARTERY + 0.4, yaw: 0, pitch: -0.05, ease: 'inOut' },
+    { t: DRAW, yaw: 0, pitch: -0.05 },
     { t: LENGTH, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
   left,
@@ -792,15 +892,27 @@ const scene: ExecScene = {
     // Upright again (square to the player, so the throw takes him straight back), throat wide open.
     { t: 0.58, shape: { ...HANDS_EMPTY, roll: 0, head: -0.35, bend: -0.08, tremble: 1.0, quake: 0.9, breath: 1.4 }, rate: 16, pull: -0.05 },
     { t: THROAT, shape: { ...HANDS_EMPTY, roll: 0, head: -0.35, bend: -0.08, tremble: 1.0, quake: 0.9, breath: 1.4 }, rate: 16, pull: -0.05 },
-    // The cut: his head is thrown back, his arms start to fall. A tenth of a second, then the artery takes him (`KILL`).
+    // The cut: his head is thrown back, his arms start to fall. A tenth of a second, then the artery (`KILL`).
     { t: THROAT + 0.015, shape: { ...HANDS_FALL, roll: 0, head: -0.5, bend: -0.14, tremble: 0.4, quake: 0.6 }, rate: 22, pull: -0.05 },
+    // THE STAGGER: back on his heels (his root eased back `STEP_BACK`, the animator stepping under him), arms out for
+    // balance, head still back, swaying. The pull runs from this key to `KNEES_GIVE`.
+    { t: ARTERY, shape: { ...HANDS_REEL, roll: 0.04, head: -0.42, bend: -0.12, tremble: 0.8, quake: 0.8, breath: 1.6 }, rate: 12, pull: -0.05 },
+    { t: 1.08, shape: { ...HANDS_REEL, y: -0.2, roll: -0.05, head: -0.2, bend: 0.02, tremble: 0.8, quake: 1.0, breath: 1.8 }, rate: 9, pull: -0.05 - STEP_BACK * 0.6 },
+    // THE KNEES: they give, he drops onto them, his head and shoulders coming forward over them.
+    { t: KNEES_GIVE, shape: { ...KNELT, bend: 0.22, head: 0.18, roll: 0.03, tremble: 1.0, quake: 1.2, breath: 2.0 }, rate: 11, pull: BACK },
+    // THE BLEED-OUT: upright on his knees again, swaying, his head going down, breath and shaking fading as he goes.
+    { t: 1.62, shape: { ...KNELT, bend: 0.1, head: 0.12, roll: -0.04, tremble: 0.9, quake: 1.0, breath: 1.7 }, rate: 4, pull: BACK },
+    { t: 2.2, shape: { ...KNELT, bend: 0.16, head: 0.32, roll: 0.06, tremble: 0.7, quake: 0.7, breath: 1.1 }, rate: 3, pull: BACK },
+    { t: 2.7, shape: { ...KNELT, bend: 0.24, head: 0.5, roll: 0.1, tremble: 0.5, quake: 0.4, breath: 0.6 }, rate: 2.5, pull: BACK },
   ],
   cues,
   kill: {
-    // Straight back (away from the camera), as the blood leaving his neck throws him: off his feet and onto his back.
-    type: 'slash', region: 'chest', at: 'collar', dir: [0, 0, -1], force: KILL_FORCE, over: 100,
-    fling: { speed: THROW.speed, dir: [0, 0, -1], up: THROW.up }, seize: DEATH_SEIZE,
+    // THE FALL (`RAGDOLL`, in the tail): limp, nudged forward and a little to his left, falling where his weight takes him.
+    type: 'slash', region: 'chest', at: 'collar', dir: [0.35, 0, 1], force: KILL_FORCE, over: 100, seize: FALL_SEIZE,
   },
+  // The fatal blow at `KILL`, the fall a second after the player is let go: he is the scene's (alive, doomed) till then.
+  ragdollAt: RAGDOLL,
+  tail: TAIL,
   // The point on his throat at `THROAT`, for `metrics().muzzleGap` (9.4: within 2 cm).
   contact: { t: THROAT, at: 'throat', prop: 'katana', socket: 'tip' },
   cuts: [

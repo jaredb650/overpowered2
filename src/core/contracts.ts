@@ -701,8 +701,10 @@ export interface GoreSystem extends GameSystem {
   /**
    * A cut throat: a wide flat fan of blood out of the front of his neck along `dir` in `beats` (3) beats over 0.6 s reaching
    * `reach` (1.2) m, an arterial rope for 2.5 s, a sheet on a wall, drops on the floor. `vaporize`: sparks and embers, no blood.
+   * `pulse`: no fan. A heartbeat instead (gore/katana.ts `KatanaGoreTuning.pulse`): one or two jets and the rope pumped on
+   * each beat, each weaker, following his neck, and the blood pouring down his front (the katana disarm's man on his knees).
    */
-  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void;
   /** The blood shake: a line of drops `length` m along `dir` on the floor under `from`, six drops in the air; `scorch` a mark that fades in 2 s, with sparks. */
   flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
   /**
