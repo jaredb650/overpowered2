@@ -1258,6 +1258,9 @@ const katanaSamples: SoundDef[] = [
   katana('katana_flesh_hit', takesOf('katana_flesh_hit', 4), 0.23, 'flesh_slice', 'gore', KATANA_BODY),
   katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_slice_half', takesOf('katana_slice_half', 3), 0.31, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
+  // The owner's arterial blood-spray hiss (2026-12-06, supplied file converted to mono 44.1 kHz 96 kbit/s MP3,
+  // leading/trailing dead silence trimmed): fired as a pre-separation telegraph right before held slice pieces slide apart.
+  katana('katana_slice_spray', ['katana_slice_spray_1'], 0.30, 'blood_spurt', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2, pitchJitter: 0.07 }),
   katana('katana_sever', takesOf('katana_sever', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, perFrame: 2 }),
   // The owner's own beheading (2026-12-06, supplied file: mono, 160 kbit/s, nothing cut or filtered), one take with pitch
   // variety. 0.45, not 0.28: the meter here rates it like the generated kills, but they carry about 13 dB more thump under

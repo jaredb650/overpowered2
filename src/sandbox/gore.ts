@@ -36,6 +36,7 @@ import * as THREE from 'three';
 import { createRenderSystem, type Renderer } from '../render';
 import { Physics } from '../physics/Physics';
 import { createFx } from '../fx';
+import { AudioEngine } from '../audio';
 import { createCharacterLibrary } from '../characters';
 import { createGoreSystem, type Gore } from '../gore';
 import { TestDummy } from '../gore/testDummy';
@@ -904,6 +905,69 @@ const scenarios: Record<string, Scenario> = {
       s.gore.ragdoll(c);
     },
   },
+  /** Step 3 katana multi-slash showcase on a standing trooper: 4 stacked cuts -> Beat 2 arterial spray+hiss -> Beat 3 separation + insides + Rag. */
+  slicemulti: (() => {
+    let stageStep = 0;
+    let heldHandle: unknown = null;
+    let headPt = v(0, 1.62, 0);
+    return {
+      camera: [0.42, 1.38, 2.45, 0.0, 1.05, 0.0] as [number, number, number, number, number, number],
+      setup(s: Stage) {
+        stageStep = 0;
+        heldHandle = null;
+        const c = s.place(0, 0, 0.22);
+        c.root.updateMatrixWorld(true);
+        headPt = bonePos(c, B.head).add(v(0, -0.02, 0));
+      },
+      frame(s: Stage) {
+        const t = s.ctx.time.elapsed;
+        const c = s.row[0];
+        if (!c) return;
+        const eye = v(0, 1.35, 1.8);
+        const fwd = v(0, 0, -1);
+        const slashDmg = (pt: THREE.Vector3, dir: THREE.Vector3): DamageInfo => ({
+          amount: 200,
+          type: 'slash',
+          point: pt.clone(),
+          dir: dir.clone().normalize(),
+          force: 0,
+          source: 'sword',
+        });
+        if (stageStep === 0 && t >= 0.30) {
+          stageStep = 1;
+          const pt = v(0, 0.99, 0);
+          s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.05 });
+          s.ctx.audio.play?.('katana_slice_half', { position: pt, pitchJitter: 0.05 });
+          s.gore.slice(c, pt, v(0.10, 0.99, 0.08).normalize(), slashDmg(pt, v(1, 0.08, 0.05)));
+          s.gore.extendHeldSlices(eye, 4.0);
+          heldHandle = s.gore.queryHeldSlices(eye, fwd, 4.0)[0]?.handle ?? null;
+        } else if (stageStep === 1 && t >= 0.46) {
+          stageStep = 2;
+          const pt = v(0, 1.32, 0);
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_flesh_hit', { position: pt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, pt, v(0.56, 0.81, 0.14).normalize(), slashDmg(pt, v(0.8, -0.55, 0.1)));
+          }
+        } else if (stageStep === 2 && t >= 0.62) {
+          stageStep = 3;
+          const pt = v(0, 1.37, 0);
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_flesh_hit', { position: pt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, pt, v(-0.58, 0.80, -0.14).normalize(), slashDmg(pt, v(-0.8, -0.55, 0.1)));
+          }
+        } else if (stageStep === 3 && t >= 0.78) {
+          stageStep = 4;
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_heavy', { position: headPt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_slice_kill', { position: headPt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, headPt, v(0.18, 0.96, 0.18).normalize(), slashDmg(headPt, v(0.95, 0.15, -0.1)));
+          }
+        }
+      },
+    };
+  })(),
 };
 
 export default async function goreSandbox(params: URLSearchParams): Promise<void> {
@@ -913,6 +977,16 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const ctx = makeCtx({ render, physics });
   render.init(ctx);
   if (params.get('q')) render.setQuality(Number(params.get('q')));
+
+  let audioEngine: AudioEngine | null = null;
+  if (params.get('audio') === '1') {
+    audioEngine = new AudioEngine(ctx);
+    ctx.audio = audioEngine;
+    audioEngine.init();
+    await audioEngine.opened;
+    audioEngine.unlock();
+    await audioEngine.ready;
+  }
 
   buildRoom(render, physics);
   physics.flushQueries();
@@ -948,6 +1022,10 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const cam = (params.get('cam')?.split(',').map(Number) ?? scenario.camera) as [number, number, number, number, number, number];
   render.camera.position.set(cam[0], cam[1], cam[2]);
   render.camera.lookAt(cam[3], cam[4], cam[5]);
+  if (audioEngine) {
+    const fwd = v(cam[3] - cam[0], cam[4] - cam[1], cam[5] - cam[2]).normalize();
+    audioEngine.setListener(render.camera.position, fwd, v(0, 1, 0));
+  }
 
   const frameSeconds = (scenario.dt ?? 1 / 60) * Math.max(0.01, Math.min(1, Number(params.get('slow') ?? 1) || 1));
   const tick = (draw = true): void => {
@@ -970,6 +1048,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     }
     gore.update();
     fx.update?.();
+    audioEngine?.update();
     if (draw) render.render();
   };
 

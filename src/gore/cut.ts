@@ -42,6 +42,10 @@ export interface CavityOptions {
    * only in front of it. The katana's gut tear opens his belly, not his back and spine (`PeelBuild.openWaist`).
    */
   closeBehind?: { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 };
+  /** Emit materialIndex 2 BackSide muscle lining on EVERY piece with skin triangles (including capped limbs, detached shards, and flat/far LODs). */
+  alwaysLining?: boolean;
+  /** Repair flipped skin winding, close small garment seam gaps, bridge concentric armor-to-torso shells, and keep solid caps hole-free (default true when cavity options are passed). */
+  sealGarmentGaps?: boolean;
 }
 
 export interface CutSide {
@@ -61,6 +65,8 @@ export interface CutSide {
   capArea: number;
   /** True when this piece has at least one open body/head cavity loop (and materialIndex 2 lining if enabled). */
   hasCavity?: boolean;
+  /** True when this piece carries a materialIndex 2 BackSide muscle lining group. */
+  hasLining?: boolean;
   /** Per-vertex flag (1 = cut-edge skin vertex or cap/collar/bevel vertex), present when cutMesh runs with keepSkinning. */
   cutLoopVertices?: Uint8Array;
 }
@@ -117,7 +123,7 @@ class Side {
   /** Same element types as the source, so packed colours and UVs stay packed. */
   attrs: THREE.TypedArray[] = [];
   capColor = new Float32Array(0);
-  readonly index: Uint32Array;
+  index: Uint32Array;
   indexCount = 0;
   vertexCount = 0;
   /** Source vertex for each output vertex, or -1 - k for the k-th edge vertex. */
@@ -129,12 +135,13 @@ class Side {
   readonly edgeT: Float32Array;
   edgeCount = 0;
   /** 1 per triangle that was already cap in the source: a piece cut again keeps its old cut faces. */
-  readonly capTri: Uint8Array;
+  capTri: Uint8Array;
   capFlag = 0;
+  private attrSizes: number[] = [];
 
   constructor(vertexCap: number, indexCap: number, edgeCap: number, sourceVertices: number) {
     this.index = new Uint32Array(indexCap);
-    this.capTri = new Uint8Array(Math.ceil(indexCap / 3));
+    this.capTri = new Uint8Array(Math.ceil(indexCap / 3) + 1);
     this.source = new Int32Array(vertexCap);
     this.remap = new Int32Array(sourceVertices).fill(-1);
     this.edgeA = new Int32Array(edgeCap);
@@ -168,6 +175,15 @@ class Side {
 
   tri(a: number, b: number, c: number): void {
     const n = this.indexCount;
+    if (n + 3 > this.index.length) {
+      const nextLen = Math.max(n + 3, this.index.length * 2);
+      const ni = new Uint32Array(nextLen);
+      ni.set(this.index);
+      this.index = ni;
+      const nt = new Uint8Array(Math.ceil(nextLen / 3) + 1);
+      nt.set(this.capTri);
+      this.capTri = nt;
+    }
     this.index[n] = a;
     this.index[n + 1] = b;
     this.index[n + 2] = c;
@@ -178,11 +194,36 @@ class Side {
   /** Output vertices that came from the triangle pass. Cap vertices come after them. */
   sourceVertices = 0;
 
+  /** Ensures gathered attribute and colour arrays have room for `extra` additional cap vertices. */
+  ensureCapVerts(extra: number, rawUV: Float32Array | null): Float32Array | null {
+    const need = this.vertexCount + extra;
+    const cap = this.capColor.length / 3;
+    if (need <= cap) return rawUV;
+    const nextCap = Math.max(need, cap * 2, 64);
+    const nc = new Float32Array(nextCap * 3);
+    nc.set(this.capColor);
+    this.capColor = nc;
+    for (let k = 0; k < this.attrs.length; k++) {
+      const prev = this.attrs[k]!;
+      const sz = this.attrSizes[k]!;
+      const next = new (prev.constructor as new (len: number) => THREE.TypedArray)(nextCap * sz);
+      next.set(prev);
+      this.attrs[k] = next;
+    }
+    if (rawUV) {
+      const nr = new Float32Array(nextCap * 2);
+      nr.set(rawUV);
+      return nr;
+    }
+    return null;
+  }
+
   /** Fills attribute arrays for everything the triangle pass used, leaving room for the cap. */
   gather(list: readonly Attr[], capVertices: number, srcColor: THREE.TypedArray | null): void {
     const total = this.vertexCount + capVertices;
     const n = this.vertexCount;
     this.sourceVertices = n;
+    this.attrSizes = list.map(a => a.size);
     this.capColor = new Float32Array(total * 3);
     if (srcColor) gatherAttribute(this.capColor, srcColor, 3, this.source, n, this.edgeA, this.edgeB, this.edgeT);
     const siIdx = list.findIndex(a => a.name === 'skinIndex');
@@ -363,6 +404,8 @@ interface Loop {
   area: number;
   /** An outline node on this loop that has a segment leaving it. */
   node: number;
+  /** All outline nodes along this loop so caps/collars tie to every incident skin component. */
+  nodes: Int32Array;
 }
 
 /**
@@ -401,6 +444,8 @@ export function cutMesh(
   const position = geometry.getAttribute('position') as THREE.BufferAttribute;
   const count = position.count;
   const pos = position.array as Float32Array;
+  const nrmAttrSrc = geometry.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  const nrmArr = nrmAttrSrc ? (nrmAttrSrc.array as ArrayLike<number>) : null;
   const nx = normal.x;
   const ny = normal.y;
   const nz = normal.z;
@@ -434,6 +479,8 @@ export function cutMesh(
     list.push({ name, size: attr.itemSize, normalized: attr.normalized, src: attr.array as THREE.TypedArray });
   }
 
+  const sealGaps = cavity !== undefined && cavity.sealGarmentGaps !== false;
+
   // Worst case every cut triangle gives two new vertices per side, and the cap adds its own on top.
   const capVerts = crossingsCount * (cavity ? 5 : 2) + crossings.length * 20;
   const vertexCap = count + crossingsCount * 2 + 8;
@@ -442,15 +489,16 @@ export function cutMesh(
   const above = new Side(vertexCap, indexCap, edgeCap, count);
   const below = new Side(vertexCap, indexCap, edgeCap, count);
 
-  // Welded nodes on the outline. Each segment points the way the ABOVE cap has to run to close the mesh.
+  // Welded nodes on the outline. Each directed segment points the way the ABOVE cap runs to close the mesh.
   const nodes = new Map<number, number>();
   const nodeX: number[] = [];
   const nodeY: number[] = [];
   const nodeZ: number[] = [];
-  const next = new Int32Array(crossingsCount * 2 + 1).fill(-1);
+  const segFrom: number[] = [];
+  const segTo: number[] = [];
   // A skin vertex on each side of every outline node, which ties a cap to the piece it closes.
-  const skinAbove = new Int32Array(crossingsCount * 2 + 1);
-  const skinBelow = new Int32Array(crossingsCount * 2 + 1);
+  const skinAbove: number[] = [];
+  const skinBelow: number[] = [];
   const originX = point.x;
   const originY = point.y;
   const originZ = point.z;
@@ -466,6 +514,8 @@ export function cutMesh(
       nodeX.push(x);
       nodeY.push(y);
       nodeZ.push(z);
+      skinAbove.push(-1);
+      skinBelow.push(-1);
     }
     return id;
   };
@@ -500,13 +550,19 @@ export function cutMesh(
     const q = nodeFor(qx, qy, qz);
     if (p === q) return;
     if (loneAbove) {
-      next[q] = p;
-      skinAbove[p] = n1;
-      skinBelow[p] = f1;
+      segFrom.push(q);
+      segTo.push(p);
+      if (skinAbove[p]! < 0) skinAbove[p] = n1;
+      if (skinBelow[p]! < 0) skinBelow[p] = f1;
+      if (skinAbove[q]! < 0) skinAbove[q] = n2;
+      if (skinBelow[q]! < 0) skinBelow[q] = f2;
     } else {
-      next[p] = q;
-      skinBelow[p] = n1;
-      skinAbove[p] = f1;
+      segFrom.push(p);
+      segTo.push(q);
+      if (skinBelow[p]! < 0) skinBelow[p] = n1;
+      if (skinAbove[p]! < 0) skinAbove[p] = f1;
+      if (skinBelow[q]! < 0) skinBelow[q] = n2;
+      if (skinAbove[q]! < 0) skinAbove[q] = f2;
     }
   };
 
@@ -514,9 +570,26 @@ export function cutMesh(
   const oldCap = geometry.groups.length > 1 ? geometry.groups[1]!.start : Infinity;
   for (let t = 0; t < indexCount; t += 3) {
     const a = idx ? idx[t]! : t;
-    const b = idx ? idx[t + 1]! : t + 1;
-    const c = idx ? idx[t + 2]! : t + 2;
-    above.capFlag = below.capFlag = t >= oldCap ? 1 : 0;
+    let b = idx ? idx[t + 1]! : t + 1;
+    let c = idx ? idx[t + 2]! : t + 2;
+    const isOldCap = t >= oldCap;
+    if (sealGaps && nrmArr && !isOldCap) {
+      // Repair backwards-wound baked skin triangles whose geometric winding disagrees with their vertex normals:
+      // un-repaired flipped tris break outline tracing AND render clothing diffuse on the inside of cut cavities.
+      const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+      const e1x = pos[b3]! - pos[a3]!, e1y = pos[b3 + 1]! - pos[a3 + 1]!, e1z = pos[b3 + 2]! - pos[a3 + 2]!;
+      const e2x = pos[c3]! - pos[a3]!, e2y = pos[c3 + 1]! - pos[a3 + 1]!, e2z = pos[c3 + 2]! - pos[a3 + 2]!;
+      const fnx = e1y * e2z - e1z * e2y;
+      const fny = e1z * e2x - e1x * e2z;
+      const fnz = e1x * e2y - e1y * e2x;
+      const vnx = nrmArr[a3]! + nrmArr[b3]! + nrmArr[c3]!;
+      const vny = nrmArr[a3 + 1]! + nrmArr[b3 + 1]! + nrmArr[c3 + 1]!;
+      const vnz = nrmArr[a3 + 2]! + nrmArr[b3 + 2]! + nrmArr[c3 + 2]!;
+      if (fnx * vnx + fny * vny + fnz * vnz < -1e-12) {
+        const tmp = b; b = c; c = tmp;
+      }
+    }
+    above.capFlag = below.capFlag = isOldCap ? 1 : 0;
     const sa = dist[a]! > 0;
     const sb = dist[b]! > 0;
     const sc = dist[c]! > 0;
@@ -539,14 +612,16 @@ export function cutMesh(
   const ux = _u.x, uy = _u.y, uz = _u.z;
   const vx = _v.x, vy = _v.y, vz = _v.z;
 
-  const loops = traceLoops(next, nodeX, nodeY, nodeZ, ux, uy, uz, vx, vy, vz);
+  const traced = traceLoops(segFrom, segTo, nodeX, nodeY, nodeZ, ux, uy, uz, vx, vy, vz, sealGaps);
+  const loops = traced.loops;
+  const openChains = traced.openChains;
   const outers = loops.filter(l => l.area > 0);
   const holes = loops.filter(l => l.area <= 0);
   const holesOf = new Map<Loop, Loop[]>();
   for (const h of holes) {
     let host: Loop | null = null;
     for (const o of outers) {
-      if ((!host || o.area < host.area) && contains(o, h.x[0]!, h.y[0]!)) host = o;
+      if ((!host || o.area < host.area) && containsLoop(o, h)) host = o;
     }
     if (host) {
       const list2 = holesOf.get(host);
@@ -557,65 +632,281 @@ export function cutMesh(
 
   above.capFlag = below.capFlag = 0;
   let capVertices = crossings.length * 17;
-  const ringMult = cavity ? 4 : 2;
+  const ringMult = cavity ? 5 : 2;
   for (const l of loops) capVertices += l.x.length * ringMult;
+  for (const ch of openChains) capVertices += ch.x.length * 4;
   const srcColor = oldCap < Infinity ? (geometry.getAttribute('color')?.array as THREE.TypedArray | undefined) ?? null : null;
   above.gather(list, capVertices, srcColor);
   below.gather(list, capVertices, srcColor);
 
   const planeO = _p.copy(_n).multiplyScalar(offset);
   const cap = { px: planeO.x, py: planeO.y, pz: planeO.z, ux, uy, uz, vx, vy, vz, nx, ny, nz };
-  const aboveCap = buildCap(above, list, outers, holesOf, cap, crossings, -1, skinAbove, cavity);
-  const belowCap = buildCap(below, list, outers, holesOf, cap, crossings, 1, skinBelow, cavity);
+  const aboveCap = buildCap(above, list, outers, holesOf, cap, crossings, -1, skinAbove, cavity, sealGaps, openChains);
+  const belowCap = buildCap(below, list, outers, holesOf, cap, crossings, 1, skinBelow, cavity, sealGaps, openChains);
   const buildLining = cavity !== undefined && cavity.buildLining !== false;
+  const alwaysLining = buildLining && cavity?.alwaysLining === true;
+  const hadLining = buildLining && geometry.groups.some(gr => gr.materialIndex === 2);
+  const hadCavity = buildLining && (geometry.userData.hasCavity === true || (!alwaysLining && hadLining));
 
   return {
-    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining),
-    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining),
+    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining, hadCavity, hadLining, alwaysLining),
+    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining, hadCavity, hadLining, alwaysLining),
     loops: outers.length,
   };
 }
 
+/** Max 2D bridge distance (m) allowed when stitching two separate open garment chains into a closed loop. */
+const STITCH_CHAIN_MAX_GAP = 0.08;
+/** Max 2D bridge distance (m) allowed when self-closing a single long open torso/garment chain. */
+const STITCH_SELF_MAX_GAP = 0.12;
+/** Reject absurdly large degenerate loops (> 0.85 m² cross-section). */
+const MAX_LOOP_AREA = 0.85;
+
 function traceLoops(
-  next: Int32Array, xs: number[], ys: number[], zs: number[],
+  segFrom: readonly number[], segTo: readonly number[], xs: number[], ys: number[], zs: number[],
   ux: number, uy: number, uz: number, vx: number, vy: number, vz: number,
-): Loop[] {
-  const loops: Loop[] = [];
-  const count = xs.length;
-  const seen = new Uint8Array(count);
-  const chain: number[] = [];
-  for (let start = 0; start < count; start++) {
-    if (seen[start] || next[start]! < 0) continue;
-    chain.length = 0;
+  sealGaps = false,
+): { loops: Loop[]; openChains: Loop[] } {
+  const nNodes = xs.length;
+  if (nNodes < 3 || segFrom.length === 0) return { loops: [], openChains: [] };
+
+  const px = new Float64Array(nNodes);
+  const py = new Float64Array(nNodes);
+  for (let i = 0; i < nNodes; i++) {
+    px[i] = xs[i]! * ux + ys[i]! * uy + zs[i]! * uz;
+    py[i] = xs[i]! * vx + ys[i]! * vy + zs[i]! * vz;
+  }
+
+  // Deduplicate identical segments (same-direction duplicate mesh faces) and cancel exact opposite pairs
+  // (zero-thickness double-sided cloth flaps at identical welded coordinates).
+  const pairNet = new Map<number, number>();
+  for (let i = 0; i < segFrom.length; i++) {
+    const u = segFrom[i]!;
+    const v = segTo[i]!;
+    if (u === v) continue;
+    const lo = u < v ? u : v;
+    const hi = u < v ? v : u;
+    const key = lo * nNodes + hi;
+    const delta = u < v ? 1 : -1;
+    pairNet.set(key, (pairNet.get(key) ?? 0) + delta);
+  }
+
+  const eu: number[] = [];
+  const ev: number[] = [];
+  for (const [key, net] of pairNet) {
+    if (net === 0) continue;
+    const lo = Math.floor(key / nNodes);
+    const hi = key - lo * nNodes;
+    if (net > 0) {
+      eu.push(lo);
+      ev.push(hi);
+    } else {
+      eu.push(hi);
+      ev.push(lo);
+    }
+  }
+  const edgeCount = eu.length;
+  if (edgeCount === 0) return { loops: [], openChains: [] };
+
+  const outHead = new Int32Array(nNodes).fill(-1);
+  const outNext = new Int32Array(edgeCount);
+  const inDeg = new Int32Array(nNodes);
+  const outDeg = new Int32Array(nNodes);
+  for (let e = 0; e < edgeCount; e++) {
+    const u = eu[e]!;
+    const v = ev[e]!;
+    outNext[e] = outHead[u]!;
+    outHead[u] = e;
+    outDeg[u]!++;
+    inDeg[v]!++;
+  }
+
+  const used = new Uint8Array(edgeCount);
+  const posInWalk = new Int32Array(nNodes).fill(-1);
+  const rawChains: number[][] = [];
+  const openChains: number[][] = [];
+  const walk: number[] = [];
+
+  const pickNext = (u: number, prev: number): number => {
+    let first = -1;
+    let count = 0;
+    for (let e = outHead[u]!; e >= 0; e = outNext[e]!) {
+      if (used[e]) continue;
+      if (count === 0) first = e;
+      count++;
+    }
+    if (count <= 1) return first;
+    // Branch point (e.g. armour strap or pouch meeting torso): follow the smoothest continuation.
+    if (prev < 0) return first;
+    let d0x = px[u]! - px[prev]!;
+    let d0y = py[u]! - py[prev]!;
+    const l0 = Math.hypot(d0x, d0y);
+    if (l0 < 1e-9) return first;
+    d0x /= l0;
+    d0y /= l0;
+    let bestE = first;
+    let bestDot = -2;
+    for (let e = outHead[u]!; e >= 0; e = outNext[e]!) {
+      if (used[e]) continue;
+      const v = ev[e]!;
+      let d1x = px[v]! - px[u]!;
+      let d1y = py[v]! - py[u]!;
+      const l1 = Math.hypot(d1x, d1y);
+      if (l1 < 1e-9) continue;
+      const dot = (d0x * d1x + d0y * d1y) / l1;
+      if (dot > bestDot) {
+        bestDot = dot;
+        bestE = e;
+      }
+    }
+    return bestE;
+  };
+
+  const traceFrom = (start: number): void => {
+    walk.length = 0;
     let at = start;
-    while (at >= 0 && !seen[at]) {
-      seen[at] = 1;
-      chain.push(at);
-      at = next[at]!;
+    let prev = -1;
+    while (true) {
+      const e = pickNext(at, prev);
+      if (e < 0) break;
+      if (posInWalk[at]! < 0) {
+        posInWalk[at] = walk.length;
+        walk.push(at);
+      }
+      used[e] = 1;
+      prev = at;
+      at = ev[e]!;
+      const cycleAt = posInWalk[at]!;
+      if (cycleAt >= 0) {
+        rawChains.push(walk.slice(cycleAt));
+        if (sealGaps && cycleAt >= 2) openChains.push(walk.slice(0, cycleAt));
+        for (let i = 0; i < walk.length; i++) posInWalk[walk[i]!] = -1;
+        return;
+      }
     }
-    // Reject open chains instead of closing them across empty air; if a stem entered a cycle, keep only the closed cycle.
-    if (at < 0) continue;
-    if (at !== start) {
-      const cycleAt = chain.indexOf(at);
-      if (cycleAt < 0) continue;
-      chain.splice(0, cycleAt);
+    if (walk.length > 0) {
+      if (posInWalk[at]! < 0) {
+        posInWalk[at] = walk.length;
+        walk.push(at);
+      }
+      if (sealGaps && walk.length >= 2) openChains.push(walk.slice());
+      for (let i = 0; i < walk.length; i++) posInWalk[walk[i]!] = -1;
     }
-    if (chain.length < 3) continue;
-    const n = chain.length;
+  };
+
+  // Start from open-chain heads (inDeg === 0) first so open chains are traced end-to-end rather than split in the middle.
+  for (let u = 0; u < nNodes; u++) {
+    if (inDeg[u] === 0 && outDeg[u]! > 0) {
+      while (pickNext(u, -1) >= 0) traceFrom(u);
+    }
+  }
+  for (let u = 0; u < nNodes; u++) {
+    while (pickNext(u, -1) >= 0) traceFrom(u);
+  }
+
+  const stitchedSet = new Set<number>();
+  // Safely stitch broken garment/seam open chains into closed loops without bridging across empty air.
+  if (sealGaps && openChains.length > 0) {
+    const arcLen = (c: readonly number[]): number => {
+      let s = 0;
+      for (let i = 1; i < c.length; i++) {
+        const a = c[i - 1]!, b = c[i]!;
+        s += Math.hypot(px[b]! - px[a]!, py[b]! - py[a]!);
+      }
+      return s;
+    };
+    const lengths = openChains.map(arcLen);
+    const maxIters = openChains.length * 2 + 16;
+    for (let iter = 0; iter < maxIters && openChains.length > 0; iter++) {
+      let bestI = -1;
+      let bestJ = -1;
+      let bestD = Infinity;
+      for (let i = 0; i < openChains.length; i++) {
+        const ci = openChains[i]!;
+        const tail = ci[ci.length - 1]!;
+        const tx = px[tail]!, ty = py[tail]!;
+        for (let j = 0; j < openChains.length; j++) {
+          const cj = openChains[j]!;
+          const head = cj[0]!;
+          const d = Math.hypot(px[head]! - tx, py[head]! - ty);
+          const limit = i === j
+            ? (ci.length >= 4 ? Math.min(STITCH_SELF_MAX_GAP, Math.max(0.03, lengths[i]! * 0.45)) : -1)
+            : STITCH_CHAIN_MAX_GAP;
+          if (d <= limit && d < bestD) {
+            bestD = d;
+            bestI = i;
+            bestJ = j;
+          }
+        }
+      }
+      if (bestI < 0) break;
+      if (bestI === bestJ) {
+        stitchedSet.add(rawChains.length);
+        rawChains.push(openChains[bestI]!);
+        openChains.splice(bestI, 1);
+        lengths.splice(bestI, 1);
+      } else {
+        const dst = openChains[bestI]!;
+        const src = openChains[bestJ]!;
+        const startIdx = dst[dst.length - 1] === src[0] ? 1 : 0;
+        for (let k = startIdx; k < src.length; k++) dst.push(src[k]!);
+        lengths[bestI] = lengths[bestI]! + bestD + lengths[bestJ]!;
+        openChains.splice(bestJ, 1);
+        lengths.splice(bestJ, 1);
+      }
+    }
+  }
+
+  const loops: Loop[] = [];
+  for (let c = 0; c < rawChains.length; c++) {
+    const chain = rawChains[c]!;
+    // Strip consecutive duplicates and duplicated closing vertex.
+    const clean: number[] = [];
+    for (let i = 0; i < chain.length; i++) {
+      const k = chain[i]!;
+      if (clean.length === 0 || clean[clean.length - 1] !== k) clean.push(k);
+    }
+    while (clean.length > 1 && clean[clean.length - 1] === clean[0]) clean.pop();
+    const n = clean.length;
+    if (n < 3) continue;
     const x = new Float64Array(n);
     const y = new Float64Array(n);
     for (let i = 0; i < n; i++) {
-      const k = chain[i]!;
-      x[i] = xs[k]! * ux + ys[k]! * uy + zs[k]! * uz;
-      y[i] = xs[k]! * vx + ys[k]! * vy + zs[k]! * vz;
+      const k = clean[i]!;
+      x[i] = px[k]!;
+      y[i] = py[k]!;
     }
     let area = 0;
     for (let i = 0, j = n - 1; i < n; j = i++) area += x[j]! * y[i]! - x[i]! * y[j]!;
     area *= 0.5;
-    if (Math.abs(area) < 1e-6) continue;
-    loops.push({ x, y, area, node: chain[0]! });
+    const absA = Math.abs(area);
+    if (absA < 1e-6 || (stitchedSet.has(c) && absA > MAX_LOOP_AREA)) continue;
+    loops.push({ x, y, area, node: clean[0]!, nodes: Int32Array.from(clean) });
   }
-  return loops;
+
+  const remainingOpen: Loop[] = [];
+  if (sealGaps) {
+    for (let c = 0; c < openChains.length; c++) {
+      const chain = openChains[c]!;
+      const clean: number[] = [];
+      for (let i = 0; i < chain.length; i++) {
+        const k = chain[i]!;
+        if (clean.length === 0 || clean[clean.length - 1] !== k) clean.push(k);
+      }
+      if (clean.length < 2) continue;
+      const n = clean.length;
+      const x = new Float64Array(n);
+      const y = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        const k = clean[i]!;
+        x[i] = px[k]!;
+        y[i] = py[k]!;
+      }
+      remainingOpen.push({ x, y, area: 0, node: clean[0]!, nodes: Int32Array.from(clean) });
+    }
+  }
+
+  return { loops, openChains: remainingOpen };
 }
 
 function contains(loop: Loop, px: number, py: number): boolean {
@@ -625,6 +916,68 @@ function contains(loop: Loop, px: number, py: number): boolean {
     if (y[i]! > py !== y[j]! > py && px < ((x[j]! - x[i]!) * (py - y[i]!)) / (y[j]! - y[i]!) + x[i]!) inside = !inside;
   }
   return inside;
+}
+
+/** Robust loop-in-loop containment testing centroid + 4 evenly spaced perimeter vertices so grazing contacts still match. */
+function containsLoop(outer: Loop, inner: Loop): boolean {
+  const { x, y } = inner;
+  const n = x.length;
+  if (n === 0) return false;
+  let cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) { cx += x[i]!; cy += y[i]!; }
+  cx /= n; cy /= n;
+  let hits = contains(outer, cx, cy) ? 1 : 0;
+  const step = Math.max(1, Math.floor(n / 4));
+  let tested = 1;
+  for (let k = 0; k < 4 && tested < 5; k++) {
+    const idx = (k * step) % n;
+    if (contains(outer, x[idx]!, y[idx]!)) hits++;
+    tested++;
+  }
+  return hits >= 3;
+}
+
+function loopPerimeter(loop: Loop): number {
+  const { x, y } = loop;
+  const n = x.length;
+  let p = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    p += Math.hypot(x[i]! - x[j]!, y[i]! - y[j]!);
+  }
+  return p;
+}
+
+interface NearestHit {
+  x: number;
+  y: number;
+  dist: number;
+  edge: number;
+}
+
+function nearestOnLoop(loop: Loop, qx: number, qy: number): NearestHit {
+  const { x, y } = loop;
+  const n = x.length;
+  let bestDistSq = Infinity;
+  let bestX = x[0]!, bestY = y[0]!, bestEdge = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = x[i]!, ay = y[i]!;
+    const dx = x[j]! - ax, dy = y[j]! - ay;
+    const lenSq = dx * dx + dy * dy;
+    let t = lenSq > 1e-12 ? ((qx - ax) * dx + (qy - ay) * dy) / lenSq : 0;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    const px = ax + dx * t;
+    const py = ay + dy * t;
+    const dSq = (qx - px) * (qx - px) + (qy - py) * (qy - py);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestX = px;
+      bestY = py;
+      bestEdge = i;
+    }
+  }
+  return { x: bestX, y: bestY, dist: Math.sqrt(bestDistSq), edge: bestEdge };
 }
 
 interface Plane {
@@ -654,7 +1007,8 @@ const _loopCenter = new THREE.Vector3();
  */
 function buildCap(
   side: Side, list: readonly Attr[], outers: readonly Loop[], holes: Map<Loop, Loop[]>, plane: Plane,
-  crossings: readonly BoneCrossing[], facing: number, skin: Int32Array, cavity?: CavityOptions,
+  crossings: readonly BoneCrossing[], facing: number, skin: readonly number[], cavity?: CavityOptions,
+  sealGaps = false, openChains: readonly Loop[] = [],
 ): CapInfo {
   const start = side.indexCount;
   const posAttr = list.findIndex(a => a.name === 'position');
@@ -662,18 +1016,16 @@ function buildCap(
   const uvAttr = list.findIndex(a => a.name === 'uv');
   const skinIdxAttr = list.findIndex(a => a.name === 'skinIndex');
   const skinWgtAttr = list.findIndex(a => a.name === 'skinWeight');
-  const skinIdxArr = skinIdxAttr >= 0 ? side.attrs[skinIdxAttr]! : null;
-  const skinWgtArr = skinWgtAttr >= 0 ? side.attrs[skinWgtAttr]! : null;
   const skinWgtOne = skinWgtAttr >= 0 && list[skinWgtAttr]!.normalized ? 255 : 1;
   let capBoneRef = -1;
   const packedUV = uvAttr >= 0 && list[uvAttr]!.normalized;
-  const rawUV = packedUV ? new Float32Array(side.attrs[uvAttr]!.length) : null;
-  const capColor = side.capColor;
+  let rawUV: Float32Array | null = packedUV ? new Float32Array(side.attrs[uvAttr]!.length) : null;
   const fx = plane.nx * facing;
   const fy = plane.ny * facing;
   const fz = plane.nz * facing;
 
   const add = (x: number, y: number, tint: THREE.Color, lift: number, nx = fx, ny = fy, nz = fz): number => {
+    rawUV = side.ensureCapVerts(1, rawUV);
     const o = side.vertexCount++;
     const wx = plane.px + plane.ux * x + plane.vx * y + fx * lift;
     const wy = plane.py + plane.uy * x + plane.vy * y + fy * lift;
@@ -699,7 +1051,9 @@ function buildCap(
         u[o * 2 + 1] = y * CAP_UV;
       }
     }
-    if (skinIdxArr && skinWgtArr) {
+    if (skinIdxAttr >= 0 && skinWgtAttr >= 0) {
+      const skinIdxArr = side.attrs[skinIdxAttr]!;
+      const skinWgtArr = side.attrs[skinWgtAttr]!;
       const d4 = o * 4;
       if (capBoneRef >= 0) {
         const s4 = capBoneRef * 4;
@@ -716,6 +1070,7 @@ function buildCap(
         skinWgtArr[d4] = skinWgtOne; skinWgtArr[d4 + 1] = 0; skinWgtArr[d4 + 2] = 0; skinWgtArr[d4 + 3] = 0;
       }
     }
+    const capColor = side.capColor;
     capColor[o * 3] = tint.r;
     capColor[o * 3 + 1] = tint.g;
     capColor[o * 3 + 2] = tint.b;
@@ -735,6 +1090,23 @@ function buildCap(
   const ties: number[] = [];
   const openNodes: number[] = [];
   const openLoops = new Set<Loop>();
+
+  const firstSkinOf = (loop: Loop): number => {
+    for (let i = 0; i < loop.nodes.length; i++) {
+      const s = skin[loop.nodes[i]!]!;
+      if (s >= 0) return s;
+    }
+    return -1;
+  };
+
+  const tieLoop = (capVert: number, loop: Loop, isOpen: boolean): void => {
+    for (let i = 0; i < loop.nodes.length; i++) {
+      const s = skin[loop.nodes[i]!]!;
+      if (s < 0) continue;
+      ties.push(capVert, s);
+      if (isOpen) openNodes.push(s);
+    }
+  };
 
   const rimAndInset = (
     loop: Loop,
@@ -864,6 +1236,59 @@ function buildCap(
     for (const t of tris) face(start + t[0]!, start + t[1]!, start + t[2]!);
   };
 
+  const reverseLoop = (loop: Loop): Loop => {
+    const n = loop.x.length;
+    const rx = new Float64Array(n);
+    const ry = new Float64Array(n);
+    const rn = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const s = n - 1 - i;
+      rx[i] = loop.x[s]!;
+      ry[i] = loop.y[s]!;
+      rn[i] = loop.nodes[s]!;
+    }
+    return { x: rx, y: ry, area: -loop.area, node: rn[0]!, nodes: rn };
+  };
+
+  const bridgeAnnulus = (outer: Loop, innerContours: readonly Loop[], innerReversed: boolean): number => {
+    const outerFirst = side.vertexCount;
+    const contour: THREE.Vector2[] = new Array(outer.x.length);
+    for (let i = 0; i < outer.x.length; i++) {
+      const vx = outer.x[i]!, vy = outer.y[i]!;
+      contour[i] = new THREE.Vector2(vx, vy);
+      add(vx, vy, RIM_COLOR, 0);
+    }
+    const firsts = [outerFirst];
+    const sizes = [outer.x.length];
+    const holeRings: THREE.Vector2[][] = [];
+    for (let hi = 0; hi < innerContours.length; hi++) {
+      const h = innerContours[hi]!;
+      const hn = h.x.length;
+      const hFirst = side.vertexCount;
+      const ringPts: THREE.Vector2[] = new Array(hn);
+      for (let i = 0; i < hn; i++) {
+        const idx = innerReversed ? hn - 1 - i : i;
+        const vx = h.x[idx]!, vy = h.y[idx]!;
+        ringPts[i] = new THREE.Vector2(vx, vy);
+        add(vx, vy, FLESH, 0);
+      }
+      holeRings.push(ringPts);
+      firsts.push(hFirst);
+      sizes.push(hn);
+    }
+    const triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
+    const lookup = (k: number): number => {
+      let at = k;
+      for (let r = 0; r < firsts.length; r++) {
+        if (at < sizes[r]!) return firsts[r]! + at;
+        at -= sizes[r]!;
+      }
+      return firsts[0]!;
+    };
+    for (const t of triangles) face(lookup(t[0]!), lookup(t[1]!), lookup(t[2]!));
+    return outerFirst;
+  };
+
   const isOpenLoop = (outer: Loop): boolean => {
     if (!cavity) return false;
     let avgX = 0, avgY = 0;
@@ -880,6 +1305,15 @@ function buildCap(
       plane.pz + plane.uz * avgX + plane.vz * avgY,
     );
     if (cavity.shouldOpen) return cavity.shouldOpen(outer.area, _loopCenter);
+    if (sealGaps) {
+      // A thin curved armour plate or vest crescent has low compactness and thin wall thickness; cap it solid and bridge it.
+      const perim = loopPerimeter(outer);
+      if (perim > 1e-5) {
+        const thickness = (2 * outer.area) / perim;
+        const compact = (4 * Math.PI * outer.area) / (perim * perim);
+        if (compact < 0.34 && thickness < 0.024) return false;
+      }
+    }
     const trunkArea = cavity.trunkArea ?? CAVITY_TRUNK_AREA;
     if (outer.area >= trunkArea) return true;
     const headArea = cavity.headArea ?? CAVITY_HEAD_AREA;
@@ -895,29 +1329,105 @@ function buildCap(
   const cavityBevelD = cavity?.bevelDepth ?? CAVITY_BEVEL_DEPTH;
   const headR2 = cavity?.headCenter ? (cavity.headRadius ?? 0.22) ** 2 : 0;
 
+  // Pre-classify open loops & outer-inside-outer nesting so concentric armour/torso shells are bridged cleanly.
+  const openSet = new Set<Loop>();
+  const scalpSet = new Set<Loop>();
   for (const outer of outers) {
-    capBoneRef = skin[outer.node]!;
     if (isOpenLoop(outer)) {
-      const isScalp = cavity?.headCenter !== undefined && _loopCenter.distanceToSquared(cavity.headCenter) <= headR2;
-      const scale = isScalp ? 0.58 : 1;
+      openSet.add(outer);
+      if (cavity?.headCenter !== undefined && _loopCenter.distanceToSquared(cavity.headCenter) <= headR2) {
+        scalpSet.add(outer);
+      }
+    }
+  }
+
+  const parentOuter = new Map<Loop, Loop>();
+  const childrenOf = new Map<Loop, Loop[]>();
+  if (sealGaps && outers.length > 1) {
+    for (let i = 0; i < outers.length; i++) {
+      const child = outers[i]!;
+      let host: Loop | null = null;
+      for (let j = 0; j < outers.length; j++) {
+        if (i === j) continue;
+        const cand = outers[j]!;
+        if (cand.area <= child.area * 1.02) continue;
+        if ((!host || cand.area < host.area) && containsLoop(cand, child)) host = cand;
+      }
+      if (host) {
+        parentOuter.set(child, host);
+        const list2 = childrenOf.get(host);
+        if (list2) list2.push(child);
+        else childrenOf.set(host, [child]);
+      }
+    }
+  }
+
+  // Process largest outers first so solid ancestors are capped before any enclosed solid fragments.
+  const orderedOuters = sealGaps && outers.length > 1 ? outers.slice().sort((a, b) => b.area - a.area) : outers;
+  const solidRingFirst = new Map<Loop, number>();
+
+  for (const outer of orderedOuters) {
+    capBoneRef = firstSkinOf(outer);
+    if (openSet.has(outer)) {
+      const scale = scalpSet.has(outer) ? 0.58 : 1;
+      const openKids = sealGaps ? (childrenOf.get(outer) ?? []).filter(c => openSet.has(c)) : [];
+      const bigHoles = sealGaps && openKids.length === 0
+        ? (holes.get(outer) ?? []).filter(h => Math.abs(h.area) >= 0.004)
+        : [];
+      if (openKids.length > 0) {
+        // Concentric armour/vest shell `outer` enclosing inner open torso `openKids`: fill the air channel solid with cut muscle!
+        const first = bridgeAnnulus(outer, openKids, true);
+        tieLoop(first, outer, true);
+        for (const kid of openKids) tieLoop(first, kid, true);
+        openLoops.add(outer);
+        continue;
+      }
+      if (bigHoles.length > 0) {
+        // Double-walled armour/garment shell (`outer` CCW + `bigHoles` CW inner wall): fill shell wall with cut muscle and bevel inner cavity!
+        const first = bridgeAnnulus(outer, bigHoles, false);
+        tieLoop(first, outer, true);
+        for (const h of bigHoles) {
+          const rev = reverseLoop(h);
+          const innerRing = rimAndInset(rev, cavityRimW * 0.5 * scale, CAVITY_RIM_INNER, cavityBevelI * scale, cavityBevelD * scale);
+          tieLoop(innerRing.first, h, true);
+        }
+        openLoops.add(outer);
+        continue;
+      }
       const ring = rimAndInset(outer, cavityRimW * scale, CAVITY_RIM_INNER, cavityBevelI * scale, cavityBevelD * scale);
       if (cavity?.closeBehind) closeBehindLine(ring, cavity.closeBehind);
-      const skinNode = skin[outer.node]!;
-      ties.push(ring.first, skinNode);
-      openNodes.push(skinNode);
+      tieLoop(ring.first, outer, true);
       openLoops.add(outer);
       continue;
     }
+
+    if (sealGaps) {
+      // Skip emitting coplanar overlapping flesh if an enclosing solid ancestor already filled this entire footprint.
+      let solidAnc: Loop | undefined;
+      let cur = parentOuter.get(outer);
+      while (cur) {
+        if (!openSet.has(cur) && solidRingFirst.has(cur)) { solidAnc = cur; break; }
+        cur = parentOuter.get(cur);
+      }
+      if (solidAnc) {
+        tieLoop(solidRingFirst.get(solidAnc)!, outer, false);
+        continue;
+      }
+    }
+
     const ring = rimAndInset(outer);
     const contour = ring.xs.map((x, i) => new THREE.Vector2(x, ring.ys[i]!));
     const holeRings: THREE.Vector2[][] = [];
     const firsts = [ring.first];
     const sizes = [ring.n];
-    for (const hole of holes.get(outer) ?? []) {
-      const h = rimAndInset(hole);
-      holeRings.push(h.xs.map((x, i) => new THREE.Vector2(x, h.ys[i]!)));
-      firsts.push(h.first);
-      sizes.push(h.n);
+    // On character cuts (`sealGaps`), CW holes inside solid caps are garment/pocket inner walls, never intentional sky holes.
+    if (!sealGaps) {
+      for (const hole of holes.get(outer) ?? []) {
+        const h = rimAndInset(hole);
+        holeRings.push(h.xs.map((x, i) => new THREE.Vector2(x, h.ys[i]!)));
+        firsts.push(h.first);
+        sizes.push(h.n);
+      }
     }
     // ShapeUtils may drop a duplicated closing point, which would misalign vertex ids.
     const triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
@@ -930,7 +1440,122 @@ function buildCap(
       return firsts[0]!;
     };
     for (const t of triangles) face(lookup(t[0]!), lookup(t[1]!), lookup(t[2]!));
-    ties.push(ring.first, skin[outer.node]!);
+    solidRingFirst.set(outer, ring.first);
+    tieLoop(ring.first, outer, false);
+  }
+
+  // Seal narrow air slots between adjacent non-enclosing armour/vest/collar shells (and unclosed single-sided garment sheets)
+  // and nearby open torso cavities so no sky or clothing-colored gap shows between chestplate/backplate and torso.
+  if (sealGaps && openSet.size > 0) {
+    const openList = Array.from(openSet);
+    const bonePts2D: { x: number; y: number }[] = [];
+    for (const c of crossings) {
+      const dx = c.x - plane.px;
+      const dy = c.y - plane.py;
+      const dz = c.z - plane.pz;
+      bonePts2D.push({
+        x: dx * plane.ux + dy * plane.uy + dz * plane.uz,
+        y: dx * plane.vx + dy * plane.vy + dz * plane.vz,
+      });
+    }
+
+    const hasBoneInside = (loop: Loop): boolean => {
+      for (let i = 0; i < bonePts2D.length; i++) {
+        if (contains(loop, bonePts2D[i]!.x, bonePts2D[i]!.y)) return true;
+      }
+      return false;
+    };
+
+    const bridgeStripToLoop = (strip: Loop, closed: boolean, target: Loop, maxGap: number): number => {
+      const m = strip.x.length;
+      if (m < 2) return -1;
+      const hits: NearestHit[] = new Array(m);
+      const inside = new Uint8Array(m);
+      let nearCount = 0;
+      for (let i = 0; i < m; i++) {
+        const sx = strip.x[i]!, sy = strip.y[i]!;
+        const h = nearestOnLoop(target, sx, sy);
+        hits[i] = h;
+        const ins = contains(target, sx, sy) ? 1 : 0;
+        inside[i] = ins;
+        if (!ins && h.dist <= maxGap) nearCount++;
+      }
+      if (nearCount < 2) return -1;
+
+      const tn = target.x.length;
+      const edgeCount = closed ? m : m - 1;
+      let firstVert = -1;
+      const LIFT = -0.0004;
+      for (let i = 0; i < edgeCount; i++) {
+        const j = closed ? (i + 1) % m : i + 1;
+        const hi = hits[i]!, hj = hits[j]!;
+        if (hi.dist > maxGap || hj.dist > maxGap) continue;
+        if (inside[i] && inside[j]) continue;
+        if (Math.hypot(hj.x - hi.x, hj.y - hi.y) > 0.095) continue;
+        // Skip degenerate edges already touching target within sub-mm.
+        if (hi.dist < 0.0005 && hj.dist < 0.0005) continue;
+
+        const vPi = add(strip.x[i]!, strip.y[i]!, RIM_COLOR, LIFT);
+        if (firstVert < 0) firstVert = vPi;
+        const vPj = add(strip.x[j]!, strip.y[j]!, RIM_COLOR, LIFT);
+        const qVerts: number[] = [add(hi.x, hi.y, CAVITY_RIM_INNER, LIFT)];
+        if (hi.edge !== hj.edge) {
+          const fwd = (hj.edge - hi.edge + tn) % tn;
+          const bwd = (hi.edge - hj.edge + tn) % tn;
+          if (fwd <= bwd && fwd <= 10) {
+            for (let step = 1; step <= fwd; step++) {
+              const vi = (hi.edge + step) % tn;
+              qVerts.push(add(target.x[vi]!, target.y[vi]!, CAVITY_RIM_INNER, LIFT));
+            }
+          } else if (bwd < fwd && bwd <= 10) {
+            for (let step = 0; step < bwd; step++) {
+              const vi = (hi.edge - step + tn) % tn;
+              qVerts.push(add(target.x[vi]!, target.y[vi]!, CAVITY_RIM_INNER, LIFT));
+            }
+          }
+        }
+        qVerts.push(add(hj.x, hj.y, CAVITY_RIM_INNER, LIFT));
+        const lastQ = qVerts[qVerts.length - 1]!;
+        face(vPi, vPj, lastQ);
+        for (let k = 0; k < qVerts.length - 1; k++) {
+          face(vPi, qVerts[k + 1]!, qVerts[k]!);
+        }
+      }
+      return firstVert;
+    };
+
+    const ARMOUR_GAP_MAX = 0.052;
+    for (const outer of orderedOuters) {
+      if (openSet.has(outer)) continue;
+      if (hasBoneInside(outer)) continue;
+      const perim = loopPerimeter(outer);
+      if (perim < 1e-5) continue;
+      const thickness = (2 * outer.area) / perim;
+      const compact = (4 * Math.PI * outer.area) / (perim * perim);
+      // Only bridge thin/flat armour plates, vest panels, belts, and collars — never round limbs.
+      if (thickness > 0.028 && compact > 0.52 && outer.area > 0.005) continue;
+      capBoneRef = firstSkinOf(outer);
+      for (const target of openList) {
+        if (capBoneRef < 0) capBoneRef = firstSkinOf(target);
+        const first = bridgeStripToLoop(outer, true, target, ARMOUR_GAP_MAX);
+        if (first >= 0) {
+          tieLoop(first, outer, true);
+          tieLoop(first, target, true);
+        }
+      }
+    }
+
+    for (const ch of openChains) {
+      capBoneRef = firstSkinOf(ch);
+      for (const target of openList) {
+        if (capBoneRef < 0) capBoneRef = firstSkinOf(target);
+        const first = bridgeStripToLoop(ch, false, target, ARMOUR_GAP_MAX);
+        if (first >= 0) {
+          tieLoop(first, ch, true);
+          tieLoop(first, target, true);
+        }
+      }
+    }
   }
 
   for (const c of crossings) {
@@ -946,11 +1571,11 @@ function buildCap(
         break;
       }
     }
-    if (!host || openLoops.has(host) || (holes.get(host)?.some(h => contains(h, x, y)) ?? false)) continue;
-    capBoneRef = skin[host.node]!;
+    if (!host || openLoops.has(host) || (!sealGaps && (holes.get(host)?.some(h => contains(h, x, y)) ?? false))) continue;
+    capBoneRef = firstSkinOf(host);
     const lift = 0.0015;
     const centre = add(x, y, MARROW, lift);
-    ties.push(centre, skin[host.node]!);
+    if (capBoneRef >= 0) ties.push(centre, capBoneRef);
     const inner: number[] = [];
     const outer: number[] = [];
     const n = 8;
@@ -984,7 +1609,7 @@ function find(parent: Int32Array, i: number): number {
 /** Splits a side into its connected pieces, largest first. */
 function pieces(
   side: Side, list: readonly Attr[], cap: CapInfo, weld: Int32Array | null, sourceCount: number, maxPieces: number,
-  buildLining = false,
+  buildLining = false, hadCavity = false, hadLining = false, alwaysLining = false,
 ): CutSide[] {
   const n = side.vertexCount;
   if (n === 0 || side.indexCount === 0) return [];
@@ -1030,19 +1655,19 @@ function pieces(
   for (let i = 0; i < n; i++) if (sizes[i]! > 0) roots.push(i);
   roots.sort((a, b) => sizes[b]! - sizes[a]!);
   const kept = roots.filter((r, i) => i === 0 || (i < maxPieces && sizes[r]! >= MIN_PIECE_TRIANGLES));
-  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining)];
+  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining, hadCavity, hadLining, alwaysLining)];
   // Slivers too small to bother with ride along with the largest piece.
   const slot = new Uint8Array(n);
   kept.forEach((r, i) => {
     slot[r] = i;
   });
-  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining));
+  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining, hadCavity, hadLining, alwaysLining));
 }
 
 /** Builds one piece. `slot` is null when the whole side is one piece. */
 function finish(
   side: Side, list: readonly Attr[], cap: CapInfo, slot: Uint8Array | null, which: number, rootOf: Int32Array,
-  buildLining = false,
+  buildLining = false, hadCavity = false, hadLining = false, alwaysLining = false,
 ): CutSide {
   const posIndex = list.findIndex(a => a.name === 'position');
   const src = side.index;
@@ -1053,6 +1678,7 @@ function finish(
   let vertexCount = 0;
   let skinCount = 0;
   let capCount = 0;
+  let oldCapCount = 0;
   const local = slot ? new Int32Array(side.vertexCount).fill(-1) : null;
   const order = slot ? new Int32Array(side.vertexCount) : null;
   const use = (v: number): number => {
@@ -1081,7 +1707,10 @@ function finish(
       index[write++] = use(src[t + 1]!);
       index[write++] = use(src[t + 2]!);
       if (bucket === 0) skinCount += 3;
-      else capCount += 3;
+      else {
+        capCount += 3;
+        if (bucket === 1) oldCapCount += 3;
+      }
     }
   }
   if (!local) vertexCount = side.vertexCount;
@@ -1249,8 +1878,8 @@ function finish(
   g.addGroup(0, skinCount, 0);
   g.addGroup(skinCount, capCount, 1);
 
-  let hasCavity = false;
-  if (cap.openNodes.length > 0) {
+  let hasCavity = hadCavity && (oldCapCount > 0 || capCount === 0);
+  if (!hasCavity && cap.openNodes.length > 0) {
     if (!slot) {
       hasCavity = true;
     } else {
@@ -1262,8 +1891,10 @@ function finish(
       }
     }
   }
-  if (hasCavity && buildLining && skinCount > 0) {
-    // Re-use clipped skin indices with a BackSide wet-meat material so open cavities never leak sky.
+  if (hasCavity) g.userData.hasCavity = true;
+  const hasLining = buildLining && skinCount > 0 && (hasCavity || alwaysLining || hadLining);
+  if (hasLining) {
+    // Re-use clipped skin indices with a BackSide wet fibrous muscle material so cuts never leak sky or show hollow backs.
     g.addGroup(0, skinCount, 2);
   }
 
@@ -1297,6 +1928,7 @@ function finish(
     max: new THREE.Vector3(maxX - ox, maxY - oy, maxZ - oz),
     capArea: area,
     hasCavity,
+    hasLining,
     cutLoopVertices,
   };
 }
@@ -1332,6 +1964,7 @@ class IntSide {
   pos: Float32Array;
   nor: Float32Array;
   col: Float32Array;
+  part: Uint8Array;
   si: Uint8Array | null;
   sw: Uint8Array | null;
   index: Uint32Array;
@@ -1345,6 +1978,7 @@ class IntSide {
     this.pos = new Float32Array(vertexCap * 3);
     this.nor = new Float32Array(vertexCap * 3);
     this.col = new Float32Array(vertexCap * 3);
+    this.part = new Uint8Array(vertexCap);
     this.si = keepSkin ? new Uint8Array(vertexCap * 4) : null;
     this.sw = keepSkin ? new Uint8Array(vertexCap * 4) : null;
     this.index = new Uint32Array(indexCap);
@@ -1366,6 +2000,9 @@ class IntSide {
     const nc = new Float32Array(nextCap * 3);
     nc.set(this.col);
     this.col = nc;
+    const npart = new Uint8Array(nextCap);
+    npart.set(this.part);
+    this.part = npart;
     if (this.si && this.sw) {
       const nsi = new Uint8Array(nextCap * 4);
       nsi.set(this.si);
@@ -1389,7 +2026,7 @@ class IntSide {
   }
 
   vertex(
-    i: number, srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array,
+    i: number, srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array, srcPart: Uint8Array,
     srcSi: Uint8Array | null, srcSw: Uint8Array | null,
   ): number {
     const m = this.remap[i]!;
@@ -1408,6 +2045,7 @@ class IntSide {
     this.col[o3] = srcCol[s3]!;
     this.col[o3 + 1] = srcCol[s3 + 1]!;
     this.col[o3 + 2] = srcCol[s3 + 2]!;
+    this.part[o] = srcPart[i]!;
     if (this.si && this.sw && srcSi && srcSw) {
       const s4 = i * 4;
       const o4 = o * 4;
@@ -1419,7 +2057,7 @@ class IntSide {
 
   edgeVertex(
     a: number, b: number, t: number, count: number,
-    srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array,
+    srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array, srcPart: Uint8Array,
     srcSi: Uint8Array | null, srcSw: Uint8Array | null,
   ): number {
     const key = a < b ? a * count + b : b * count + a;
@@ -1444,6 +2082,7 @@ class IntSide {
     this.col[o3] = srcCol[a3]! + (srcCol[b3]! - srcCol[a3]!) * t;
     this.col[o3 + 1] = srcCol[a3 + 1]! + (srcCol[b3 + 1]! - srcCol[a3 + 1]!) * t;
     this.col[o3 + 2] = srcCol[a3 + 2]! + (srcCol[b3 + 2]! - srcCol[a3 + 2]!) * t;
+    this.part[o] = srcPart[a]!;
     if (this.si && this.sw && srcSi && srcSw) {
       blendSkinWeights(this.si, this.sw, o * 4, srcSi, srcSw, a * 4, b * 4, t);
     }
@@ -1452,7 +2091,7 @@ class IntSide {
 
   addCapVertex(
     px: number, py: number, pz: number, nx: number, ny: number, nz: number,
-    r: number, g: number, b: number, bone = 0,
+    r: number, g: number, b: number, bone = 0, part = 0,
   ): number {
     this.ensureVerts(1);
     const o = this.vertexCount++;
@@ -1466,6 +2105,7 @@ class IntSide {
     this.col[o3] = r;
     this.col[o3 + 1] = g;
     this.col[o3 + 2] = b;
+    this.part[o] = part;
     if (this.si && this.sw) {
       const o4 = o * 4;
       this.si[o4] = bone; this.si[o4 + 1] = 0; this.si[o4 + 2] = 0; this.si[o4 + 3] = 0;
@@ -1670,13 +2310,13 @@ export function cutInterior(
     const loneAbove = dl > 0;
     const near = loneAbove ? above : below;
     const far = loneAbove ? below : above;
-    const n1 = near.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const n2 = near.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const f1 = far.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const f2 = far.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    near.tri(near.vertex(lone, srcPos, srcNor, srcCol, srcSi, srcSw), n1, n2, isCranium);
-    const va = far.vertex(o1, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const vb = far.vertex(o2, srcPos, srcNor, srcCol, srcSi, srcSw);
+    const n1 = near.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const n2 = near.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const f1 = far.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const f2 = far.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    near.tri(near.vertex(lone, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw), n1, n2, isCranium);
+    const va = far.vertex(o1, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const vb = far.vertex(o2, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
     far.tri(f1, va, vb, isCranium);
     far.tri(f1, vb, f2, isCranium);
 
@@ -1732,9 +2372,9 @@ export function cutInterior(
     if (sa === sb && sb === sc) {
       const side = sa ? above : below;
       side.tri(
-        side.vertex(a, srcPos, srcNor, srcCol, srcSi, srcSw),
-        side.vertex(b, srcPos, srcNor, srcCol, srcSi, srcSw),
-        side.vertex(c, srcPos, srcNor, srcCol, srcSi, srcSw),
+        side.vertex(a, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
+        side.vertex(b, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
+        side.vertex(c, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
         isCranium,
       );
     } else if (sa === sb) {
@@ -1834,13 +2474,14 @@ function buildInteriorCaps(
   const fz = plane.nz * facing;
   let emitted = 0;
   let curBone = 0;
+  let curPart = 0;
 
   const add = (x: number, y: number, r: number, g: number, b: number, lift: number): number =>
     side.addCapVertex(
       plane.px + plane.ux * x + plane.vx * y + fx * lift,
       plane.py + plane.uy * x + plane.vy * y + fy * lift,
       plane.pz + plane.uz * x + plane.vz * y + fz * lift,
-      fx, fy, fz, r, g, b, curBone,
+      fx, fy, fz, r, g, b, curBone, curPart,
     );
 
   const face = (a: number, b: number, c: number): void => {
@@ -1893,6 +2534,7 @@ function buildInteriorCaps(
   for (const outer of outers) {
     const { x, y, part } = outer;
     curBone = outer.bone;
+    curPart = part;
     const n = x.length;
     if (n < 3) continue;
     let cx = 0, cy = 0;
@@ -2030,6 +2672,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     const pos = new Float32Array(n * 3);
     const nor = side.nor.subarray(0, n * 3).slice();
     const col = side.col.subarray(0, n * 3).slice();
+    const partArr = side.part.subarray(0, n).slice();
     const uv = new Float32Array(n * 2);
     for (let i = 0, o3 = 0, o2 = 0; i < n; i++, o3 += 3, o2 += 2) {
       const lx = side.pos[o3]! - ox;
@@ -2045,6 +2688,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aPart', new THREE.BufferAttribute(partArr, 1));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (side.si && side.sw) {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(side.si.subarray(0, n * 4).slice(), 4));
@@ -2162,6 +2806,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     const pArr = new Float32Array(vn * 3);
     const nArr = new Float32Array(vn * 3);
     const cArr = new Float32Array(vn * 3);
+    const partArr = new Uint8Array(vn);
     const uArr = new Float32Array(vn * 2);
     const siArr = side.si && side.sw ? new Uint8Array(vn * 4) : null;
     const swArr = side.si && side.sw ? new Uint8Array(vn * 4) : null;
@@ -2181,6 +2826,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
       cArr[d3] = side.col[s3]!;
       cArr[d3 + 1] = side.col[s3 + 1]!;
       cArr[d3 + 2] = side.col[s3 + 2]!;
+      partArr[j] = side.part[sv]!;
       uArr[j * 2] = (lx + lz) * 4;
       uArr[j * 2 + 1] = ly * 4;
       if (siArr && swArr && side.si && side.sw) {
@@ -2194,6 +2840,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     g.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nArr, 3));
     g.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
+    g.setAttribute('aPart', new THREE.BufferAttribute(partArr, 1));
     g.setAttribute('uv', new THREE.BufferAttribute(uArr, 2));
     if (siArr && swArr) {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(siArr, 4));

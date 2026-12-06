@@ -219,7 +219,7 @@ describe('katana slice internals (Step 1)', () => {
     c.root.removeFromParent();
   });
 
-  it('fires delayed spill once at releaseAt (0.14 s), never before and never twice', () => {
+  it('fires delayed spill once at releaseAt (0.22 s), never before and never twice', () => {
     gore.clear();
     camera.position.set(0, 1.5, 4);
     const events: SliceSpillEvent[] = [];
@@ -233,12 +233,12 @@ describe('katana slice internals (Step 1)', () => {
     const pt = new THREE.Vector3(0, 1.03, 0);
     gore.slice(c, pt, new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(pt));
 
-    // Immediately after cut and during the 0.14 s hold: zero spills fired yet!
+    // Immediately after cut and during the 0.22 s hold: zero spills fired yet!
     expect(events.length).toBe(0);
-    stepSeconds(0.08);
+    stepSeconds(0.14);
     expect(events.length).toBe(0);
 
-    // Cross 0.14 s releaseAt -> fires ONCE, attaches hanging ropes, spawns loose strands & organs.
+    // Cross 0.22 s releaseAt -> fires ONCE, attaches hanging ropes, spawns loose strands & organs.
     stepSeconds(0.10);
     expect(events.length).toBe(1);
     expect(events[0]!.plan.region).toBe('waist');
@@ -380,8 +380,8 @@ describe('katana slice internals (Step 1)', () => {
     const intDisposeSpies = withInt.map(h => vi.spyOn(h.interior!, 'dispose'));
     const geoDisposeSpies = withInt.map(h => vi.spyOn(h.interior!.geometry, 'dispose'));
 
-    // Let releaseAt trigger so hanging ropes attach.
-    stepSeconds(0.2);
+    // Let releaseAt (0.22 s) trigger so hanging ropes attach.
+    stepSeconds(0.28);
     const hangingBefore = halves.reduce((acc, h) => acc + gore.ropes.hangingFrom(h.mesh), 0);
     expect(hangingBefore).toBe(3);
 
@@ -584,11 +584,11 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
     expect(halves.length).toBeGreaterThanOrEqual(2);
 
-    // During hold (0..0.14 s): zero organs spawned, zero hanging ropes.
-    stepSeconds(0.10);
+    // During hold (0..0.22 s): zero organs spawned, zero hanging ropes.
+    stepSeconds(0.18);
     expect(spawnSpy).not.toHaveBeenCalled();
 
-    // Right across releaseAt (0.14 s -> 0.15 s): hanging ropes attach COILED with short initial segment,
+    // Right across releaseAt (0.22 s -> 0.23 s): hanging ropes attach COILED with short initial segment,
     // while organs (+0.03..0.075 s) have NOT blinked into existence on frame 0 yet!
     stepSeconds(0.05);
     const owner0 = halves.find(h => gore.ropes.hangingFrom(h.mesh) > 0);
@@ -618,7 +618,7 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     gore.clear();
   });
 
-  it('hands off multi-bone sliced halves to live Rag after 0.14s hold + 0.16s slide, bends joints, locks cut loops, and cleans up cleanly', () => {
+  it('hands off multi-bone sliced halves to live Rag after 0.22s hold + 0.16s slide, bends joints, locks cut loops, and cleans up cleanly', () => {
     gore.clear();
     const prevRag = SliceTuning.ragdoll;
     SliceTuning.ragdoll = true;
@@ -630,11 +630,11 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
     expect(halves.length).toBeGreaterThanOrEqual(2);
 
-    // Phase 1 (0..0.14 s) & Phase 2 (0.14..0.30 s): still rigid bodies, no Rag yet.
-    stepSeconds(0.22);
+    // Phase 1 (0..0.22 s) & Phase 2 (0.22..0.38 s): still rigid bodies, no Rag yet.
+    stepSeconds(0.30);
     expect(halves.every(h => h.rag === null)).toBe(true);
 
-    // Phase 3 (> 0.30 s): both multi-bone waist halves hand off to live multi-bone Rag!
+    // Phase 3 (> 0.38 s): both multi-bone waist halves hand off to live multi-bone Rag!
     stepSeconds(0.14);
     const ragged = halves.filter(h => h.rag !== null);
     expect(ragged.length).toBeGreaterThanOrEqual(2);
@@ -687,7 +687,7 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     const headPos = new THREE.Vector3().setFromMatrixPosition(cHead.bones[B.head]!.matrixWorld);
     const headPt = headPos.clone().add(new THREE.Vector3(0, 0.04, 0));
     const headHalves = gore.sliced.cut(cHead, headPt, new THREE.Vector3(0.2, 1, 0.12).normalize(), makeDamage(headPt));
-    stepSeconds(0.36);
+    stepSeconds(0.46);
     expect(headHalves.some(h => h.rag === null)).toBe(true);
     expect(headHalves.some(h => h.rag !== null && h.rag.parts.length >= 2)).toBe(true);
 
@@ -696,7 +696,7 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     const cNoRag = spawnHusk(-1.6, 0);
     const ptNoRag = new THREE.Vector3(-1.6, 1.03, 0);
     const noRagHalves = gore.sliced.cut(cNoRag, ptNoRag, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(ptNoRag));
-    stepSeconds(0.4);
+    stepSeconds(0.46);
     expect(noRagHalves.every(h => h.rag === null)).toBe(true);
     SliceTuning.ragdoll = prevRag;
 
@@ -710,6 +710,55 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     c.root.removeFromParent();
     cHead.root.removeFromParent();
     cNoRag.root.removeFromParent();
+  });
+
+  it('always binds BackSide cut-muscle lining (matCount=3, Group 2) on organic cuts including limbs and flat LOD, never on machines', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+
+    // 1) Organic limb cut (solid cap, no open cavity): still gets Group 2 BackSide lining so clothing insides never show.
+    const cLimb = spawnHusk(0, 0);
+    const limbPt = new THREE.Vector3(0, 0.65, 0);
+    const limbHalves = gore.sliced.cut(cLimb, limbPt, new THREE.Vector3(0, 1, 0), makeDamage(limbPt));
+    expect(limbHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of limbHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+      const liningMat = (h.mesh.material as THREE.Material[])[2]!;
+      expect(liningMat.side).toBe(THREE.BackSide);
+    }
+
+    // 2) Organic far-distance flat LOD cut: still gets Group 2 BackSide lining.
+    camera.position.set(0, 1.5, 40);
+    camera.updateMatrixWorld(true);
+    const cFlat = spawnHusk(2, 0);
+    const flatPt = new THREE.Vector3(2, 1.03, 0);
+    const flatHalves = gore.sliced.cut(cFlat, flatPt, new THREE.Vector3(0, 1, 0), makeDamage(flatPt));
+    expect(flatHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of flatHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+    }
+
+    // 3) Machine cut: keeps 2 materials (no red meat lining).
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cMach = spawnHusk(-2, 0);
+    const machPt = new THREE.Vector3(-2, 1.03, 0);
+    const machHalves = gore.sliced.cut(cMach, machPt, new THREE.Vector3(0, 1, 0), makeDamage(machPt), 0, true);
+    expect(machHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of machHalves) {
+      expect(h.side.hasLining).toBe(false);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(2);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2)).toBe(false);
+    }
+    cMach.root.removeFromParent();
+
+    gore.clear();
+    cLimb.root.removeFromParent();
+    cFlat.root.removeFromParent();
   });
 });
 
