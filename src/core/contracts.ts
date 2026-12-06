@@ -82,6 +82,8 @@ export interface DamageInfo {
   pierces?: boolean;
   /** An armour-piercing round, armour or none: a carried shield does not stop it either. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (src/enemies/shieldRules.ts). */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** A kill floats up and burns away to ash (GoreSystem.vaporize): the Lance's beam and giant ball. */
   vaporize?: boolean;
   /**
@@ -1043,8 +1045,15 @@ export interface FxSystem extends GameSystem {
    * coordinate, 1 where a strand starts; see weapons/Flames). Drawn until the next call. 0 hides it.
    */
   hose?(chain: Float32Array, count: number): void;
-  /** Gore's arterial spurts this frame, as `hose`: every strand in one chain, drawn in blood until the next call. */
+  /**
+   * Gore's arterial spurts this frame, as `hose` with a 7th float per point (`push`, pulse pressure for rope width):
+   * every strand in one chain, drawn in lit arterial blood until the next call.
+   */
   bloodHose?(chain: Float32Array, count: number): void;
+  /** One bright arterial drop shed from an arterial jet (tears, aged tail, underside dribble); flies, lands and stains. */
+  bloodJetDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size?: number, floor?: number): void;
+  /** One faint short arterial mist puff at a spurt wound on a strong systolic beat. */
+  bloodJetMist?(position: THREE.Vector3, dir: THREE.Vector3, strength?: number): void;
   /** One frame of a burning napalm patch on `normal`. `heat` 0..1 thins it as it dies down. */
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */

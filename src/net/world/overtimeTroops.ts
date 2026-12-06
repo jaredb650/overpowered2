@@ -10,6 +10,7 @@
  * Bandwidth: delta-only compact tuples stay well under Overtime's `< 1.5 kB/s` per-guest budget.
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../../enemies/outpost/overtime/models';
 import type { Enemy } from '../../enemies/Enemy';
 import type { EnemyManager } from '../../enemies/EnemyManager';
 import type { CallInManager } from '../../progression/callins/manager';
@@ -839,6 +840,7 @@ export class OvertimeTroops implements WorldModule {
         rec.opticVisuals = dressOptic(e, ctx);
         break;
       case 3: // Linked Pair
+        swapEnemyArchetype(e, ctx, 'ot_linked', { clearPlates: true });
         rec.linkedRig = attachLinkedGear(e.char);
         break;
       case 4: { // Weapons Team
@@ -848,6 +850,7 @@ export class OvertimeTroops implements WorldModule {
         break;
       }
       case 5: // Item 9
+        swapEnemyArchetype(e, ctx, 'ot_item9', { clearPlates: true });
         rec.item9Rig = buildItem9Body(e.char);
         rec.item9State = createItem9State();
         break;

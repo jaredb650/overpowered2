@@ -203,7 +203,7 @@ export interface MeleeFx {
    * a flurry stab into the dead body it holds, or a secondary arm/torso crossing hole on a living enemy when `uid` is set
    * (`a` where it went in, `b` the blade's line, `x` its damage, `y` the bone, `uid` enemy uid for living).
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull' | 'stab';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'ricochet' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -646,6 +646,8 @@ export interface ShotSpec {
   penetrateWalls?: number;
   /** Goes through armour plates as if they were not there. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode tag for riot shield resolution, carried onto every hit's DamageInfo.shieldMode. */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** The gun's ammo mod, carried onto every body it strikes (DamageInfo.load). */
   load?: AmmoLoad;
   /** The modded row's armour class, carried onto every body it strikes (DamageInfo.armour). */
@@ -857,6 +859,10 @@ export interface ProjectileSpec {
   airburstDist?: number;
   /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */
   quiver?: import('../weapons/quiverMods').QuiverRound;
+  /** Live shooter that fired this projectile (e.g. a tank), so a katana guard can deflect tank shells straight back at it. */
+  shooter?: MissileTarget | null;
+  /** Co-op host only: peer id to credit when a host-spawned deflected projectile lands hits or kills. */
+  creditOwner?: string | null;
 }
 
 export interface CombatSystem extends GameSystem {
@@ -1382,6 +1388,10 @@ declare module './contracts' {
      * it so every screen bursts the same plates.
      */
     'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
+    /** A riot shield shattered (strain, direct blast, heavy slug/choke, or full Lance): host-authoritative event synced to co-op guests. */
+    'enemy:shieldBroken': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
+    /** A Gaff harpoon impaled a riot shield and pinned shield + spear to the enemy's chest: synced to co-op guests. */
+    'enemy:shieldPinned': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
     /** A kick-killed corpse splatted on a wall (enemies/kickKills.ts): host-authoritative splatter + packed splat outcome. */
     'kick:splat': { uid: number; point: THREE.Vector3; normal: THREE.Vector3; speed: number; splat: number };
 

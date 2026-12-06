@@ -19,6 +19,7 @@ import * as THREE from 'three';
 import { MISSION_ID } from '../../campaign/select';
 import type { DamageInfo } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
+import { hideShieldProp } from '../../enemies/armor';
 import type { ReplicaView } from '../../enemies/EnemyManager';
 import { statWave } from '../../enemies/outpost/overtime/plan';
 import { HELMET } from '../../enemies/wounds/armour';
@@ -264,7 +265,12 @@ export class Replicas implements WorldModule {
       replica.to.flags = e.flags;
       replica.to.target = e.target;
       replica.motion.interval = intervalOf(e.tier, tickMs);
+      const hadShield = enemy.shield;
       enemy.shield = (e.flags & SHIELD) !== 0;
+      if (hadShield && !enemy.shield && !enemy.shieldPinned) {
+        (enemy.char.anim as { setShield?(prop: null): void }).setShield?.(null);
+        hideShieldProp(enemy.char);
+      }
       if (e.full) {
         replica.to.posture = POSTURES[e.posture]!;
         // While this player's own hits on it are unanswered, its health is what the host's answers say (`ack`, `hitfx`: in

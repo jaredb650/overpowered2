@@ -433,25 +433,26 @@ describe('the stomp scene on the real Outpost (floor & downed physics ragdoll)',
     expect(g3.x.metrics.body).toBe('stand');
   });
 
-  it('strict 3D look-at rejects level/upward gaze over a downed ragdoll and locks on when looking down', () => {
+  it('matches the Sparta kick hitbox over a downed ragdoll (level/downward in cone executes; outside cone drops)', () => {
     const g = game();
     const s = g.man('goreDown');
-    // Looking straight ahead: NEVER hijacked by downed enemy at your feet.
+    // Looking straight ahead while downed target sits inside the Sparta kick hitbox: focused so F executes instead of kicking.
     g.player.forward.set(0, 0, -1);
     g.run(0.25);
-    expect(g.x.focused).toBeNull();
-    expect(g.x.hold.offer()).toBe(false);
+    expect(g.x.focused).toBe(s);
+    expect(g.x.hold.offer()).toBe(true);
 
-    // Looking up: rejected.
-    g.player.forward.set(0, 0.35, -0.94).normalize();
-    g.run(0.25);
-    expect(g.x.focused).toBeNull();
-
-    // Looking down directly at the downed enemy's body/skull: focused & offered.
+    // Looking down directly at the downed enemy's body/skull: also focused & offered.
     g.player.forward.set(0, -0.58, -0.81).normalize();
     g.run(0.25);
     expect(g.x.focused).toBe(s);
     expect(g.x.hold.offer()).toBe(true);
+
+    // Turning away outside the Sparta kick horizontal cone: dropped.
+    g.player.forward.set(0, 0, 1);
+    g.frame();
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
   });
 
   for (const mode of ['floored', 'goreDown'] as const) {

@@ -99,7 +99,7 @@ const read = () => {
   return { hosting: !!ctx.coop.hosting, globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
     projectiles: ctx.combat.projectiles.active.filter(p => p.cosmetic).length, own: ctx.combat.projectiles.active.filter(p => !p.cosmetic).length,
     hitBones: window.__hitBones.slice(-4),
-    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning, openings: e.char.openings ?? 0, severed: [...e.char.severed].sort(),
+    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, maxHealth: e.maxHealth, shield: !!e.shield, burning: e.burning, openings: e.char.openings ?? 0, severed: [...e.char.severed].sort(),
       // Gashes in its wound list (WoundKind.gash, 3): the katana's cut along the blade's line (gore/bladeGash.ts).
       gashes: (() => { const b = e.char.book; let n = 0; for (let i = 0; i < (b?.count ?? 0); i++) if (b.kind(i) === 3) n++; return n; })() })),
     // The gore of it (katana cuts, 2026-12-06): loose limbs and sliced pieces, and the bodies gore has, each with what is off it.
@@ -1000,6 +1000,18 @@ const CASES = [
     expect(s, w, ok) {
       ok(w.watched.stims >= 1 && n(w.log.sounds, 'stim_click') >= 1, 'their stim is a gesture and a click on the watcher', { watched: w.watched, sounds: w.log.sounds });
     } },
+  // Riot shield shatter (shield-rules-v3): two rapid Billhook slugs shatter the shield with zero outer-pellet scatter
+  // onto exposed gun hand/legs; host & guests both hear riot_shield_break, see shield === false, and keep the soldier
+  // alive at full health with both arms intact.
+  { id: 'shield-shatter', weapon: 'billhook', mods: ['billhookSlug'], set: { mag: 4 },
+    dummies: 1, dummyId: 'riot', dummyAt: 4.5, fire: { seq: [['fire', 280], ['fire', 0]] }, settle: 1000, shotAt: 360,
+    expect(s, w, ok) {
+      ok(n(w.log.sounds, 'riot_shield_break') >= 1, 'the watcher hears riot_shield_break when the shield shatters', w.log.sounds);
+      ok(s.enemies.length === 1 && s.enemies[0].shield === false, 'shield is shattered on the shooter screen', s.enemies);
+      ok(w.enemies.length === 1 && w.enemies[0].shield === false, 'shield is shattered on the watcher screen', w.enemies);
+      ok(w.enemies[0]?.severed.length === 0, 'shattering the shield takes off no arm on the watcher', w.enemies);
+      ok(w.enemies[0]?.health === w.enemies[0]?.maxHealth, 'shattering the shield leaves the soldier at full health', w.enemies);
+    } },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1079,13 +1091,14 @@ export default async function (host, { sleep, outDir }) {
         await calm(host);
         for (const page of party.pages) await page.evaluate(() => window.__op2.ctx.combat.projectiles.clearStickies?.());
         if (c.dummies) {
-          await host.evaluate(async ([count, pts, tough, plates]) => {
+          await host.evaluate(async ([count, pts, tough, plates, dummyId, faceAt]) => {
             const { ctx } = window.__op2; const V = ctx.player.position.constructor;
             // `plates: 'rifle'`: each wears the rifleman's plate carrier and helmet (enemies/wounds/armour.ts).
             const kit = plates ? (await import('/src/enemies/wounds/armour.ts')).ARMOUR[plates] : null;
             for (let i = 0; i < count; i++) {
-              const e = ctx.enemies.spawn('husk', new V(...pts[i]));
+              const e = ctx.enemies.spawn(dummyId, new V(...pts[i]));
               if (e && kit) ctx.enemies.fitPlates(e, kit);
+              if (e && faceAt) e.yaw = Math.atan2(faceAt[0] - pts[i][0], faceAt[2] - pts[i][2]);
               if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough === true) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
               // `frail`: one blow kills it (a stab kill's case). A number: that much health, no limb comes off.
               if (e && tough === 'frail') e.health = 1;
@@ -1093,7 +1106,7 @@ export default async function (host, { sleep, outDir }) {
             }
           }, [c.dummies, c.tough === true && !c.dummyAt ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6))
             : c.deadAt ? Array.from({ length: c.dummies }, (_, i) => P(c.deadAt + i * 0.6, 0)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)),
-            c.hp ?? (c.tough === true ? true : c.frail ? 'frail' : false), c.plates ?? null]);
+            c.hp ?? (c.tough === true ? true : c.frail ? 'frail' : false), c.plates ?? null, c.dummyId ?? 'husk', c.dummyId === 'riot' ? P(0, 0) : null]);
           // Exactly these: a man the last case left standing (`tough`) can still be on a guest's screen a moment after the host
           // took him away, and the shooter would aim at his chest (`sword-flurry-holes` then `sword-stab-hole`).
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length === count, c.dummies);

@@ -23,9 +23,10 @@
 | Cockpit | none | 1.6 times, and 5 times on top for an aimed shell |
 
 **Weak points** (`weak` in `data.ts`, found by `Vehicle.weakAt` from where the round landed, not by a collider). A rocket or
-shell direct hit, or a Sabot dart, that lands in one takes at least its share of the whole machine, plays
-`vehicle_weak_point` and shows the broken-armour marker. The Sabot is the one bullet that hurts armour anywhere
-(`SABOT_ON_ARMOUR`, a tenth of its 600); weak points are where it counts.
+shell direct hit, a Sabot dart, or an AUGER 20 mm round that lands in one takes at least its share of the whole machine, plays
+`vehicle_weak_point` and shows the broken-armour marker. Both the Sabot (`SABOT_ON_ARMOUR` = 0.1 of its 600: 17 tank hull, 11
+chopper body) and the AUGER (`AUGER_ON_ARMOUR` = 0.2 of its 650 / 800 Tungsten: 8 / 7 tank hull, 5 / 4 chopper body; spall
+fragments `auger_spall` bounce) hurt armour anywhere; weak points are where it counts.
 
 | Weak point | Where | Rockets to kill | Sabot darts | Also |
 |---|---|---|---|---|

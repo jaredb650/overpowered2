@@ -58,13 +58,13 @@ export function kitOf(weapon: WeaponId, has: (mod: ModId) => boolean, akimbo: bo
 
 /** The subject a kill's source counts towards ("That's six with the shovel"), or null. */
 export function subjectOfSource(source: string): Subject | null {
-  if (source === 'sword_wave' || source === 'sword_deflect') return 'sword';
+  if (source === 'sword_wave' || source === 'sword_deflect' || source === 'sword_ricochet') return 'sword';
   if (source === 'howitzer_cluster') return 'howitzer';
   return MAIN[source as WeaponId] ?? null;
 }
 
 /** Kills that are a blade's: the run of these makes "reclassify the threat". */
-export const BLADE_SOURCES: ReadonlySet<string> = new Set(['sword', 'sword_wave', 'sword_deflect', 'knife']);
+export const BLADE_SOURCES: ReadonlySet<string> = new Set(['sword', 'sword_wave', 'sword_deflect', 'sword_ricochet', 'knife']);
 /**
  * Kick sources (src/weapons/melee/Kick.ts): a basic and a back kick are both 'kick'; the stomp is 'stomp'. The hop's plant
  * (`kickHop`) is not a kick to them, nor a body thrown into a wall or a man (`wallSplat`, `bodyBowl`).

@@ -1631,10 +1631,20 @@ across the belly with 1.25 times the slack (`loopSlack`), so it hangs as a heavy
 (`sway`), most at its bottom.
 
 **Spurts** (`SpurtField`) fire globs at 34 a second that fall under gravity, drawn by `fx.bloodHose` (`HoseLayer` with
-`BLOOD_HOSE`), shaded in its shader as a round glossy rope: dark at the edges, brighter down the core, a tight highlight,
-swelling and pinching along its length. The push beats (`heartbeat`), falls with the pressure over three quarters of
-the stump's time, and stops. A
-landing glob hands one of the blood field's own drops to the floor, which stains it.
+`BLOOD_HOSE`, 7-float `BLOOD_STRIDE` carrying per-glob pulse `push` while leaving the Kiln's 6-float path untouched). The
+blood rope uses a `MaterialLibrary`-patched `MeshStandardMaterial` lit by the real room `LightVolume`, moon shadow, dynamic
+lights and fog, so it darkens in tunnels and catches bright arterial scarlet in lit rooms (`uThin` `(0.42, 0.012, 0.012)` on
+thin edges/necks/tips, `uCore` `(0.14, 0.003, 0.004)` in thick slug cores, backlit rim translucency, real-light wet specular
+highlight, clamped under the bloom knee). Each glob records `push = heartbeat(phase) × power × pressure`, driving
+`bloodHoseWidth` so systolic beats swell into fat slugs with thin necks (`>= 1.8x` ratio), tapering to ~40% width over the
+first ~3 cm at the wound with semicircular rounded caps at both ends. On each strong beat `fx.bloodJetMist` emits one faint
+short mist puff at the wound; at pulse tears, aged tips and underside arc dribble, `fx.bloodJetDrop` (`src/fx/recipes/jetDrops.ts`)
+sheds ~8–20 real arterial drops/s per full-pressure jet (hard-capped at `SpurtTuning.maxDropsPerFrame = 8` per frame) that
+fly, land and stain. Both raycast hits (`raysPerFrame = 20`) and interpolated floor crossings feed a unified stroke joiner:
+consecutive landings within `<= 0.5 m` and `<= 0.2 s` on the same surface merge into one stretched `'arc'`/`'trail'` mark
+(`BloodField.bleedStroke`, width from pressure, capped at `<= 15 marks/s`, zero landings dropped unmarked), so a sweeping jet
+paints a continuous line back to the body; landings lingering within `<= 15 cm` on a floor for `> 0.4 s` start a growing
+`BloodField.pool`, and fresh blood landing in the same `SOAK_CELL` re-wets dried decals older than 15 s.
 
 **On the floor** (playtest, 2026-11-16: "they clip through the floor"). Measured in live Crucible waves at eye height on
 concrete, raised metal, stairs and the grate, standing and lying bodies: no piece, strand or trunk piece ever ended under
@@ -1646,8 +1656,8 @@ near; organs and ribs lie twice the meat's linger; pieces, organs and ribs glow 
 has CCD; nothing starts below the floor under the gib (`ChunkField.floor`, the trunk pieces lifted by their lowest corner);
 chunks and organs rest on boxes from their own shape; trunk pieces' hulls take each piece's extreme points; halves past the cap
 sink only after 8 s in sight (`minShown`, hard cap 44). Strands find the floor under each point in turn and ride a radius
-above it, are 4 cm thick, paler, faintly lit and lie 30 s. The jet stains whatever it meets: 20 rays a frame along its globs,
-one `bleedAt` a spurt per 0.08 s (a decapitation near a wall left 35 to 38 stains on the wall and floor in 5 s).
+above it, are 4 cm thick, paler, faintly lit and lie 30 s. The jet stains whatever it meets through its unified landing stroke
+joiner (20 rays a frame across all spurts plus floor crossings, `<= 15 marks/s` per spurt, lingering floor hits spawning a pool).
 
 **What breaks a trunk (the gore update's G1, 2026-11-19).** The break used to be chosen by force over a line of 420, and a
 blast's force on a body is `0.875 x impulse x radius x falloff`: 73 to 84 for a rocket's fireball, 65 to 74 for a grenade's,

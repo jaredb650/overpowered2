@@ -338,6 +338,8 @@ const scene: ExecScene = {
     // Behind his left shoulder (`side: -0.18` = 18 cm to victim's left), looking cleanly past the left side of his head at his throat.
     back: { dist: 0.45, side: -0.18, aim: 'throat', drop: 0.02 },
   },
+  // Backplate clips the camera and exposes the arm stump on Brutes (owner 2026-12-06; also gated in targets.ts `NEVER_TAKEDOWN`).
+  allowed: f => f.type !== 'brute',
   // Zero offset at GLIDE (0.18 s) so framingError stays 0 deg; subtle upward tilt as chin lifts, crisp 1 cm jolt at slit,
   // follows down 0.15 m as his knees buckle and he is lowered left (pitch up slightly so head stays centered & sleeve stays off-screen),
   // then eases back to normal by LENGTH.

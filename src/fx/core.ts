@@ -130,7 +130,7 @@ export class FxCore {
     this.shimmer = new ShimmerLayer(scene, u);
     this.walls = new ShockWallLayer(scene, u);
     this.hose = new HoseLayer(scene, u);
-    this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE);
+    this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE, materials);
 
     // A stubbed render has a proxy here. Only a real scene can hold objects.
     const hasView = viewScene instanceof THREE.Scene;

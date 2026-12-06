@@ -379,6 +379,27 @@ describe('the AUGER fragments', () => {
     r.combat.fireRay(r.player.eye, DOWN, sabot);
     expect(rays.length).toBe(0);
   });
+
+  it('sends the main round to vehicles as auger (bossDamage) and its exit spall fragments as auger_spall', () => {
+    const calls: { amount: number; source: string }[] = [];
+    const vehicles = {
+      shot: (_c: unknown, _p: THREE.Vector3, amount: number, source: string) => {
+        calls.push({ amount, source });
+        return true;
+      },
+    };
+    (r.enemies as unknown as { vehicles: typeof vehicles }).vehicles = vehicles;
+    // Enemy in front of a vehicle box so the round exits him (throwing body spall) before stopping on the vehicle.
+    r.enemies.add(0, -10);
+    r.wall(-12, 2);
+    r.combat.fireRay(r.player.eye, DOWN, round({ spallSeed: 9 }));
+    const main = calls.filter(c => c.source === 'auger');
+    const spall = calls.filter(c => c.source === 'auger_spall');
+    expect(main.length).toBe(1);
+    expect(main[0]!.amount).toBeGreaterThan(300);
+    expect(spall.length).toBeGreaterThan(0);
+    for (const s of spall) expect(s.amount).toBeLessThanOrEqual(AUGER.spall.body.damage);
+  });
 });
 
 describe('the AUGER crack and shove', () => {

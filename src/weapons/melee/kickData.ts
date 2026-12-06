@@ -814,3 +814,38 @@ export const LEG_CONTACT_MOVES: readonly KickMove[] = [
 export function reachOf(move: KickMove): number {
   return LEG_REACH[move];
 }
+
+/** Default kick body radius when an enemy definition omits `radius` (matches `Kick.radiusOf`). */
+export const KICK_DEFAULT_RADIUS = 0.4;
+
+/** Body radius used by kick hit detection (`clamp(defRadius * 0.9, 0.28, 0.75)`), or `KICK_DEFAULT_RADIUS` when unset. */
+export function kickBodyRadius(defRadius?: number): number {
+  if (defRadius === undefined) return KICK_DEFAULT_RADIUS;
+  const r = defRadius * 0.9;
+  return r < 0.28 ? 0.28 : r > 0.75 ? 0.75 : r;
+}
+
+/** Line-of-sight ray margin used by grounded kick hit checks (`Math.max(0.25, radius)`). */
+export function kickLosMargin(radius: number): number {
+  return radius > 0.25 ? radius : 0.25;
+}
+
+/**
+ * True when a contact point offset `(dx, dy, dz) = contact - player.eye` sits inside the basic Sparta kick hitbox
+ * for a target with kick body `radius` (`kickBodyRadius`) and horizontal dot `flatDot` against flat view forward.
+ * `minHorizReach` optionally extends horizontal reach without shrinking the kick hitbox (e.g. prisoner prompt range).
+ */
+export function inSpartaKickHitbox(
+  dx: number,
+  dy: number,
+  dz: number,
+  flatDot: number,
+  radius: number = KICK_DEFAULT_RADIUS,
+  minHorizReach = 0,
+): boolean {
+  const horiz = Math.hypot(dx, dz);
+  if (horiz - radius > KICK.reach && horiz > minHorizReach) return false;
+  if (Math.abs(dy) > KICK.verticalReach) return false;
+  const minDot = horiz <= KICK.pointBlank + radius ? KICK.pointBlankDot : KICK.minDot;
+  return flatDot >= minDot;
+}

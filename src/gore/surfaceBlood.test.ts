@@ -7,6 +7,7 @@ import { BloodSurfacePool, BLOOD_MAP_SIZE, buildWalkMesh, findNearestTri, type W
 import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { noop } from '../core/stubs';
 import type { BloodField } from './blood';
 import type { SpurtField } from './spurt';
 import { SurfaceBloodField, SurfaceBloodTuning } from './surfaceBlood';
@@ -424,6 +425,42 @@ describe('blood from the wounds: the streaks', () => {
     let streak = 0;
     for (let x = -0.29; x <= 0.29; x += 0.005) streak = Math.max(streak, coverAt(pool, far.layer - 1, x, 1.15));
     expect(streak).toBeLessThan(0.05);
+  });
+
+  it('a chest wound streak grows down the body over time, covering at least 10 cm within 1.5 s (and still walks with a noop player stub)', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const woundY = 1.6;
+    const measure = (stubPlayer: boolean) => {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      if (stubPlayer) {
+        // Sandboxes stub `ctx.player` with a Proxy whose `.position.x` is not a number; near-ranking must not yield NaN.
+        (h.field as unknown as { ctx: { player: unknown } }).ctx.player = noop('player');
+      }
+      const c = makeChar(mesh, pool);
+      // Tight soak so the measured downward reach below the wound comes from walking streaks, not the collar alone.
+      h.field.bleedWound(c, { bone: 0, point: onFront(0, woundY), tier: 2, withSpurt: false, soak: 0.4, soakMost: 0.02 });
+      const layer = c.layer - 1;
+      const reachAt = (): number => {
+        const cov = frontCover(pool, layer, 0.15);
+        return Number.isFinite(cov.lowY) ? Math.max(0, woundY - cov.lowY) : 0;
+      };
+      h.run(0.2);
+      const r02 = reachAt();
+      h.run(0.6);
+      const r08 = reachAt();
+      h.run(0.7);
+      const r15 = reachAt();
+      return { r02, r08, r15, spawned: h.field.dropletsSpawned };
+    };
+    for (const stubPlayer of [false, true]) {
+      const res = measure(stubPlayer);
+      expect(res.spawned).toBeGreaterThan(0);
+      expect(res.r08).toBeGreaterThan(res.r02);
+      expect(res.r15).toBeGreaterThan(res.r08);
+      expect(res.r15).toBeGreaterThanOrEqual(0.1);
+    }
   });
 });
 

@@ -30,6 +30,8 @@ import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResul
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 import type { DecoyTarget } from '../core/targets';
 import { cutPoint, toView } from './melee/deflect';
+import { KATANA_RICOCHET } from './melee/data';
+import { resolveRicochetDirection, rollBlockRicochet } from './melee/ricochet';
 import { MeleeShow } from './melee/show';
 
 const MAX_RANGE = 800;
@@ -132,6 +134,8 @@ export interface StrikeOptions {
   charge: ShapedCharge | undefined;
   /** An armour-piercing round: neither plates nor a carried shield stop it. */
   pierces: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (DamageInfo.shieldMode). */
+  shieldMode: import('../enemies/shieldRules').ShieldMode | undefined;
   /** Its kill is vaporized. */
   vaporize: boolean;
   /** The gun's ammo mod, AP or HP (DamageInfo.load). */
@@ -211,7 +215,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -225,6 +229,25 @@ export class Combat implements CombatSystem {
   /** The katana guard's cut point for the shot being deflected (melee/deflect.ts), and it in view space. */
   private readonly cutAt = new THREE.Vector3();
   private readonly cutView = new THREE.Vector3();
+  private readonly ricochetDir = new THREE.Vector3();
+  private readonly ricochetShot: ShotSpec = {
+    damage: KATANA_RICOCHET.minDamage,
+    source: 'sword_ricochet',
+    team: 'player',
+    tracer: 'heavy',
+    tracerFrom: this.cutAt,
+    force: KATANA_RICOCHET.force,
+    headshotMult: KATANA_RICOCHET.headshotMult,
+  };
+  private readonly parryShot: ShotSpec = {
+    damage: 15 * SWORD.windup.parryDamage,
+    source: 'sword_deflect',
+    team: 'player',
+    tracer: 'heavy',
+    tracerFrom: this.cutAt,
+    force: 40,
+    headshotMult: 2,
+  };
   /** The guard's sparks and halves, told to the other players in co-op as the swings' effects are. */
   private show!: MeleeShow;
   private readonly blastCenter = new THREE.Vector3();
@@ -333,6 +356,7 @@ export class Combat implements CombatSystem {
     d.blastKind = undefined;
     d.pierces = undefined;
     d.armorPiercing = undefined;
+    d.shieldMode = undefined;
     d.vaporize = undefined;
     d.load = undefined;
     d.armour = undefined;
@@ -407,6 +431,7 @@ export class Combat implements CombatSystem {
     o.blastKind = undefined;
     o.charge = undefined;
     o.pierces = false;
+    o.shieldMode = undefined;
     o.vaporize = false;
     o.load = undefined;
     o.armour = undefined;
@@ -441,6 +466,7 @@ export class Combat implements CombatSystem {
     d.throwTag = o.throwTag;
     d.reach = o.reach;
     d.blastKind = o.blastKind;
+    d.shieldMode = o.shieldMode;
     d.vaporize = o.vaporize || undefined;
     d.load = o.load;
     d.armour = o.armour;
@@ -758,6 +784,7 @@ export class Combat implements CombatSystem {
         o.killStop = spec.killStop ?? 0;
         o.gib = spec.gib ?? false;
         o.pierces = spec.armorPiercing ?? false;
+        o.shieldMode = spec.shieldMode;
         o.load = spec.load;
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
@@ -857,7 +884,9 @@ export class Combat implements CombatSystem {
       }
       if (!watching) c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point);
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
-      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, spec.source) === true;
+      // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour like shrapnel.
+      const vehicleSource = spec.type === 'pellet' && spec.source === 'auger' ? 'auger_spall' : spec.source;
+      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource) === true;
       left -= wall.distance;
       flown += wall.distance;
 
@@ -1060,6 +1089,7 @@ export class Combat implements CombatSystem {
     o.killStop = spec.killStop ?? 0;
     o.gib = spec.gib ?? false;
     o.pierces = spec.armorPiercing ?? false;
+    o.shieldMode = spec.shieldMode;
     o.load = spec.load;
     o.armour = spec.armour;
     this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', spec.damage, o);
@@ -1090,6 +1120,7 @@ export class Combat implements CombatSystem {
       o.headshotMult = spec.headshotMult ?? 2;
       o.gib = spec.gib ?? false;
       o.pierces = spec.armorPiercing ?? false;
+      o.shieldMode = spec.shieldMode;
       o.load = spec.load;
       o.armour = spec.armour;
       this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
@@ -1307,24 +1338,65 @@ export class Combat implements CombatSystem {
   }
 
   /**
-   * A blocked shot stops dead with sparks. A parried one goes back along the crosshair, so good
-   * timing plus good aim sends it into whoever you are looking at.
+   * Computes the katana guard's cut point for an incoming attack (`out`), plays the guard's FX, viewmodel snap,
+   * sound and camera feel, and returns `out` (or `null` when the guard was not the katana, e.g. riot shield).
+   */
+  katanaDeflectVisual(
+    point: THREE.Vector3,
+    incoming: THREE.Vector3,
+    guard: GuardResult,
+    ricochet: boolean,
+    out: THREE.Vector3,
+  ): THREE.Vector3 | null {
+    const c = this.ctx;
+    const cut = this.guardCut(point, incoming, out);
+    if (!cut) return null;
+    const isParry = guard === 'parry';
+    this.show.deflect(cut, incoming, isParry, ricochet);
+    const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+    if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, isParry);
+    else c.viewmodel.swing('block', 0.16);
+    if (ricochet) this.play(KATANA_RICOCHET.ricochetSound, cut, KATANA_RICOCHET.ricochetVolume, 0.12);
+    if (isParry) {
+      this.feel.shake(0.03);
+      this.feel.stop(HIT_STOP.parry, true);
+      c.render.post.chromatic(0.25, 0.12);
+    } else {
+      this.feel.shake(0.01);
+    }
+    return cut;
+  }
+
+  /**
+   * Katana guard: a timed parry sends the shot back along the crosshair (`sword_deflect`). An ordinary block rolls 50/50
+   * between slicing the bullet in half (sparks + halves, stops dead) and ricocheting it either at a live enemy in sight
+   * or off in a random direction away from the player (`sword_ricochet`). Riot shield blocks stop dead with sparks.
    */
   deflected(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: GuardResult): void {
     const c = this.ctx;
-    const cut = this.guardCut(point, incoming, this.cutAt);
-    if (cut) {
-      // The katana: the shot is cut in front of the eyes (melee/deflect.ts). Sparks and the two halves there, its sound,
-      // and the blade's snap cut aimed at it.
-      point = cut;
-      this.show.deflect(cut, incoming, guard === 'parry');
-      const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
-      if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, guard === 'parry');
-      else c.viewmodel.swing('block', 0.16);
-    } else {
-      this.play('sword_deflect', undefined, 1, 0.08);
-      c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
+    if (c.weapons?.current === 'sword') {
+      const isParry = guard === 'parry';
+      const ricochet = !isParry && rollBlockRicochet();
+      const cut = this.katanaDeflectVisual(point, incoming, guard, ricochet, this.cutAt)!;
+      if (isParry) {
+        this.parryShot.damage = Math.max(damage, 15) * SWORD.windup.parryDamage;
+        this.parryShot.tracerFrom = cut;
+        const r = this.fireRay(c.player.eye, c.player.forward, this.parryShot);
+        this.show.ricochet(cut, r.end);
+        return;
+      }
+      if (!ricochet) return;
+      resolveRicochetDirection(c, cut, c.player.forward, this.ricochetDir);
+      this.ricochetShot.damage = Math.max(damage, KATANA_RICOCHET.minDamage);
+      this.ricochetShot.tracerFrom = cut;
+      const r = this.fireRay(cut, this.ricochetDir, this.ricochetShot);
+      this.show.ricochet(cut, r.end);
+      return;
     }
+
+    // Riot shield (or non-katana guard): untouched.
+    this.play('sword_deflect', undefined, 1, 0.08);
+    c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
     if (guard !== 'parry') {
       this.feel.shake(0.01);
       return;
@@ -1332,15 +1404,9 @@ export class Combat implements CombatSystem {
     this.feel.shake(0.03);
     this.feel.stop(HIT_STOP.parry, true);
     c.render.post.chromatic(0.25, 0.12);
-    this.fireRay(c.player.eye, c.player.forward, {
-      damage: Math.max(damage, 15) * SWORD.windup.parryDamage,
-      source: 'sword_deflect',
-      team: 'player',
-      tracer: 'heavy',
-      tracerFrom: point,
-      force: 40,
-      headshotMult: 2,
-    });
+    this.parryShot.damage = Math.max(damage, 15) * SWORD.windup.parryDamage;
+    this.parryShot.tracerFrom = point;
+    this.fireRay(c.player.eye, c.player.forward, this.parryShot);
   }
 
   /**

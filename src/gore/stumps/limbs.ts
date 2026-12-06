@@ -96,6 +96,13 @@ export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
   howler: { shoulder: [0.072, 0.051, 0x996064, 0xb2c1be], elbow: [0.040, 0.043, 0xbececa, 0xaebdb9], wrist: [0.029, 0.028, 0xb1bfbd, 0x9d898a], hip: [0.081, 0.099, 0x1a1d22, 0x1b1f24], knee: [0.067, 0.066, 0x1a1e23, 0x25292d], ankle: [0.034, 0.043, 0x98a1a5, 0xa4adb0] },
   lurker: { shoulder: [0.071, 0.041, 0xf0f2e6, 0xe8eee8], elbow: [0.033, 0.034, 0xeef4ec, 0xe1e6df], wrist: [0.021, 0.021, 0xe3e9e2, 0xb4bab8], hip: [0.066, 0.097, 0x2f3236, 0xc8cdc8], knee: [0.036, 0.049, 0xf4f9f1, 0xeef3eb], ankle: [0.025, 0.029, 0xd4dcda, 0x9ea3a3] },
   turned_bailiff: { shoulder: [0.086, 0.070, 0x40403e, 0x101214], elbow: [0.052, 0.054, 0x101114, 0x212327], wrist: [0.033, 0.032, 0x232429, 0x1a1a1d], hip: [0.090, 0.120, 0x373a3e, 0x101113], knee: [0.048, 0.069, 0x101114, 0x202226], ankle: [0.049, 0.060, 0x181719, 0x0e0e10] },
+  // Endless Humans: Overtime flesh humanoids.
+  ot_officer: { shoulder: [0.072, 0.076, 0x9b8d69, 0x9b8d69], elbow: [0.050, 0.052, 0x9b8d69, 0x9b8d69], wrist: [0.032, 0.032, 0x2a1f16, 0x2d1b11], hip: [0.090, 0.115, 0x9b8d69, 0x7c7257], knee: [0.052, 0.064, 0x7c7257, 0x7c7257], ankle: [0.048, 0.054, 0x2d1b11, 0x2d1b11] },
+  ot_linked: { shoulder: [0.084, 0.082, 0xd8dfe6, 0x141820], elbow: [0.052, 0.054, 0x1c222c, 0xd8dfe6], wrist: [0.033, 0.032, 0xd8dfe6, 0x12161d], hip: [0.092, 0.118, 0x1c222c, 0x141820], knee: [0.054, 0.068, 0xd8dfe6, 0xd8dfe6], ankle: [0.049, 0.054, 0xd8dfe6, 0x11151c] },
+  ot_rook: { shoulder: [0.068, 0.072, 0x5e6759, 0x5e6759], elbow: [0.048, 0.050, 0x2a2f2a, 0x5e6759], wrist: [0.031, 0.031, 0x5e6759, 0x1f2224], hip: [0.086, 0.110, 0x5e6759, 0x5e6759], knee: [0.050, 0.062, 0x2a2f2a, 0x5e6759], ankle: [0.046, 0.052, 0x5e6759, 0x1a1715] },
+  ot_provost_coat: { shoulder: [0.086, 0.088, 0x4b5563, 0x4b5563], elbow: [0.058, 0.060, 0x4b5563, 0x4b5563], wrist: [0.036, 0.036, 0x4b5563, 0x121418], hip: [0.102, 0.128, 0x4b5563, 0x1d222b], knee: [0.058, 0.070, 0x1d222b, 0x1d222b], ankle: [0.052, 0.058, 0x121418, 0x121418] },
+  ot_provost_tunic: { shoulder: [0.082, 0.084, 0x212733, 0x212733], elbow: [0.055, 0.057, 0x212733, 0x212733], wrist: [0.035, 0.035, 0x212733, 0x121418], hip: [0.098, 0.124, 0x212733, 0x181d26], knee: [0.056, 0.068, 0x181d26, 0x181d26], ankle: [0.051, 0.057, 0x121418, 0x121418] },
+  ot_mp: { shoulder: [0.099, 0.097, 0x28303c, 0x191e26], elbow: [0.062, 0.060, 0x28303c, 0x28303c], wrist: [0.036, 0.036, 0x28303c, 0x13161c], hip: [0.115, 0.136, 0x191e26, 0x191e26], knee: [0.067, 0.072, 0x28303c, 0x28303c], ankle: [0.050, 0.058, 0x28303c, 0x13161c] },
 };
 
 /** A limb's skin stands this far outside the capsule that hits are tested against. */

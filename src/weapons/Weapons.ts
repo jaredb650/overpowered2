@@ -2846,7 +2846,13 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   private fillShot(def: WeaponDef, damage: number): ShotSpec {
-    return fillShot(this.shot, def, damage, this.modifiers, this.muzzleAt);
+    const shot = fillShot(this.shot, def, damage, this.modifiers, this.muzzleAt);
+    if (def.id === 'awl' && this.fitted.has('awl50')) shot.shieldMode = 'awl50';
+    else if (def.id === 'billhook' && this.fitted.has('billhookSlug')) shot.shieldMode = 'slug';
+    else if (def.id === 'mattock' && this.fitted.has('mattockSlug')) shot.shieldMode = 'slug';
+    else if (def.id === 'mattock' && this.fitted.has('mattockFlechette') && this.fitted.has('mattockPound')) shot.shieldMode = 'poundFlechette';
+    else if (def.id === 'metalstorm' && (this.rateOf(def)?.rpm ?? 600) > 600) shot.shieldMode = 'msFast';
+    return shot;
   }
 
   /**
@@ -2926,6 +2932,7 @@ export class Weapons implements WeaponSystem, Guard {
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const shot = this.fillShot(def, def.damage * this.shotDamageMult());
+    if (def.id === 'deuce' && barrels >= 4) shot.shieldMode = 'quadBlast';
     shot.spallSeed = spallSeed;
     // The Mattock bleeds the player's momentum at the shot and plans each pellet's distance (mattockFire.ts).
     const mattock = def.fling || def.bleed ? (this.mattockFire ??= new MattockFire(c)) : null;
@@ -3296,6 +3303,7 @@ export class Weapons implements WeaponSystem, Guard {
     const weight = lerp(0.35, 1, level * level);
     this.shotFeedback(def, false, weight, 0, undefined, 'rail');
     const shot = this.fillShot(def, lerp(t.minDamage, def.damage, level * level) * this.shotDamageMult());
+    shot.shieldMode = level >= 1 ? 'lanceFull' : 'lanceTap';
     shot.pierce = t.maxTargets;
     shot.tracer = undefined;
     shot.force = def.force * weight;

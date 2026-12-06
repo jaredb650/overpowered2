@@ -579,7 +579,11 @@ const flee: Behaviour = {
       e.face = 'move';
       e.pace = WALK_SHARE;
       pose(e, 'handsUp');
-      if (!w.enemies.outpost!.routeToGate(s)) s.fate = 'surrender';
+      if (!w.enemies.outpost!.routeToGate(s)) {
+        s.released = false;
+        s.surrenderedAt = w.now;
+        s.fate = 'surrender';
+      }
       return;
     }
     if (s.fledAt < 0) s.fledAt = w.now;
@@ -611,7 +615,11 @@ const flee: Behaviour = {
     const o = w.enemies.outpost!;
     if (s.released) {
       // A man who stalled short of the gate must get there or give up: stood still, he would hold the wave open for ever.
-      if (walkRoute(e, s, w) && !o.escape(s) && !o.routeToGate(s)) s.fate = 'surrender';
+      if (walkRoute(e, s, w) && !o.escape(s) && !o.routeToGate(s)) {
+        s.released = false;
+        s.surrenderedAt = w.now;
+        s.fate = 'surrender';
+      }
       return;
     }
     if (s.corner !== 'none') {

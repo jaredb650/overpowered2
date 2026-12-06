@@ -27,6 +27,7 @@ import { armCheck } from '../armCheck';
 import { cutMetrics, fastRun, HIST_STRIDE, writeRow } from '../cutMetrics';
 import type { Executions } from '../index';
 import { isSound } from '../index';
+import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
 import { checkScene, ROOT_STILL, type Cue, type ExecScene, type PickFacts, type SceneApi } from '../scene';
 import { SWING_PEAK, shakePose, shakeTurn } from './katanaShake';
@@ -49,16 +50,26 @@ function facts(over: Partial<PickFacts> = {}): PickFacts {
 }
 
 describe('katanaBehead v2: contract, timings, weights and posture rules', () => {
-  it('is the registry\'s real katanaBehead, kneeling-only, katana-only, weighted 3 for surrendered and 2 for cower', () => {
+  it('is the registry\'s real katanaBehead, kneeling and standing, katana-only, weighted 3 for surrendered and 2 for cower or standing', () => {
     expect(SCENES.find(s => s.id === 'katanaBehead')).toBe(katanaBehead);
     expect(katanaBehead.placeholder).toBeFalsy();
-    expect(katanaBehead.bodies).toEqual(['kneel']);
+    expect(katanaBehead.bodies).toEqual(['kneel', 'stand']);
+    expect(katanaBehead.framing.kneel).toEqual({ dist: 0.80, aim: 'nape', drop: 0.14 });
+    expect(katanaBehead.framing.stand).toEqual({ dist: 0.80, aim: 'nape', drop: 0.10 });
     expect(katanaBehead.blade).toBe(true);
     expect(katanaBehead.weapons).toEqual(['sword']);
     expect(katanaBehead.allowed?.(facts({ headWhole: true }))).toBe(true);
     expect(katanaBehead.allowed?.(facts({ headWhole: false }))).toBe(false);
     expect(katanaBehead.weight?.(facts({ state: 'surrendered' }))).toBe(3);
     expect(katanaBehead.weight?.(facts({ state: 'cower' }))).toBe(2);
+    expect(katanaBehead.weight?.(facts({ body: 'stand', state: 'mortal' }))).toBe(2);
+  });
+
+  it('allowedScenes offers katanaBehead to a standing man with the sword and a whole head, and not when the head is gone', () => {
+    const withHead = allowedScenes(SCENES, facts({ body: 'stand', state: 'mortal', weapon: 'sword', headWhole: true }));
+    expect(withHead.map(s => s.id)).toContain('katanaBehead');
+    const withoutHead = allowedScenes(SCENES, facts({ body: 'stand', state: 'mortal', weapon: 'sword', headWhole: false }));
+    expect(withoutHead.map(s => s.id)).not.toContain('katanaBehead');
   });
 
   it('passes checkScene and every hook sound is a catalog id (K21, K22)', () => {
@@ -447,7 +458,7 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     expect(out.guard.x).toBeCloseTo(-0.06, 4);
   });
 
-  it('passes armCheck with nothing over the limits on kneel, Warden, and a 0.3 m stair step', () => {
+  it('passes armCheck with nothing over the limits on kneel, stand, Warden, and a 0.3 m stair step', () => {
     const stair: ExecScene = {
       ...katanaBehead,
       victim: katanaBehead.victim.map(k => ({ ...k, lift: (k.lift ?? 0) + 0.3 })),
@@ -463,6 +474,8 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     };
     expect(armCheck(katanaBehead, 'kneel').over).toEqual([]);
     framed('trooper');
+    expect(armCheck(katanaBehead, 'stand').over).toEqual([]);
+    framed('stand');
     expect(armCheck(katanaBehead, 'kneel', { type: 'warden' }).over).toEqual([]);
     framed('warden');
     expect(armCheck(stair, 'kneel').over).toEqual([]);

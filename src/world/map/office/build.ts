@@ -2,15 +2,17 @@
  * The tools the Office is built with. A wall is cut into vertical strips at every hole edge, so one wall can carry a door on the
  * ground floor, a window upstairs and a gap in the parapet. A slab is a rectangle with rectangular holes, cut into boxes.
  */
+import { isOfficeDay } from '../../../contracts/officeTime';
 import type { SurfaceKind } from '../../../core/contracts';
 import { FACE, type Mat } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import type { MapPlan, MapSpec } from '../spec';
 import { B, type Hole, type Rect, type Rgb, SKIN, T_IN, type WallLine } from './plan';
 
-/** Off-white drywall and the outside cladding. */
+/** Off-white drywall and the outside cladding (night and daytime palettes). */
 export const DRYWALL: Rgb = [0.86, 0.86, 0.84];
 export const CLAD: Rgb = [0.3, 0.34, 0.4];
+export const CLAD_DAY: Rgb = [0.56, 0.61, 0.68];
 export const CEILING: Rgb = [0.74, 0.76, 0.78];
 export const WAINSCOT: Rgb = [0.42, 0.48, 0.56];
 const DADO = 1.05;
@@ -42,7 +44,10 @@ export function cut(r: Rect, holes: readonly Rect[]): Rect[] {
 }
 
 export class Builder {
-  constructor(readonly k: Kit, readonly spec: MapSpec) {}
+  readonly day: boolean;
+  constructor(readonly k: Kit, readonly spec: MapSpec, day = isOfficeDay()) {
+    this.day = day;
+  }
 
   get plan(): MapPlan {
     return this.spec.plan!;
@@ -140,7 +145,8 @@ export class Builder {
         else g.slab(w.at, cy, um, t, hy, hu, 2.4, drawn);
         if (look.mat === 'plaster') this.dado(alongX, w.at, t, um, hu, v0, v1, out ? inFace : FACE.pz | FACE.nz | FACE.px | FACE.nx);
         if (out) {
-          g.use('panel').tint(CLAD[0], CLAD[1], CLAD[2]);
+          const clad = this.day ? CLAD_DAY : CLAD;
+          g.use('panel').tint(clad[0], clad[1], clad[2]);
           if (alongX) g.slab(um, cy, w.at, hu, hy, t, 3, outFace);
           else g.slab(w.at, cy, um, t, hy, hu, 3, outFace);
         }

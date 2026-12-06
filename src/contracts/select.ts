@@ -12,9 +12,10 @@
  *   ?dev=1                          The dev panel (F1 or backquote), in any build, the public site included
  *   ?dev=0                          On the dev server, no dev panel. It loads on every other page there (core/devflags.ts)
  *   ?rules=0                        The Crucible plays its standard rules, whatever the player has set (contracts/crucible.ts)
+ *   ?time=day · ?time=night         The Office's lighting override for this page (contracts/officeTime.ts)
  *   ?pvp=1 · ?server=wss://… · ?pvp_quickhost=1   ARBITRATION (PVP): the server browser, a server to join, a match to host (src/pvp/urls.ts)
  *
- * Every flag but ?map and ?autostart rides along when the menu moves to another contract.
+ * Every flag but ?map, ?time and ?autostart rides along when the menu moves to another contract.
  */
 import type { MapId } from '../world/map/maps';
 import { CONTRACTS, DEFAULT_CONTRACT, type ContractDef, type ContractId } from './data';
@@ -78,6 +79,7 @@ export const NAMED: boolean = query.has('contract') || query.has('map');
 export function contractSearch(id: ContractId, from: string, map?: MapId): string {
   const next = new URLSearchParams(from);
   next.delete('map');
+  next.delete('time');
   next.delete('autostart');
   // A PVP page's own keys (src/pvp/urls.ts) name a server or a hosted match, not a contract: none of them comes along.
   for (const key of PVP_URL_KEYS) next.delete(key);

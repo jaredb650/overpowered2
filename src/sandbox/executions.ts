@@ -85,6 +85,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     ctx.weapons.fitMod?.('swordEnergy', true);
   }
   const armed = params.get('armed') === '1';
+  const shield = params.get('shield');
   const blade = x.scenes.find(sc => sc.id === kind)?.blade === true;
 
   const p = ctx.player;
@@ -165,7 +166,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
       // Knock him into a real physics ragdoll on the floor (as a Sparta kick does) once the player is on the ground.
       if (!knockedDown && frames >= HOLD_FRAMES && (side || p.state === 'ground')) {
         knockedDown = true;
-        o.dropWeapon(s, false);
+        if (shield !== '1') o.dropWeapon(s, false);
         e.scriptedNpc = false;
         e.dummy = false;
         e.downed = true;
@@ -260,22 +261,22 @@ export default async function executions(params: URLSearchParams): Promise<void>
       b.condition = 'mortal';
       b.mortalUntil = Infinity;
       b.nextStumble = Infinity;
-      if (weapon === 'sword' && !armed && s.weapon !== 'none') o.dropWeapon(s, false);
+      if (weapon === 'sword' && !armed && shield !== '1' && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'kneel') {
       own.leave(s);
       s.fate = 'surrender';
       o.onSurrender(s);
       // Given up: his gun on the floor, as the morale code leaves it (`Outpost.collapse`).
-      o.dropWeapon(s, false);
+      if (shield !== '1') o.dropWeapon(s, false);
     } else if (st === 'cower') {
       own.leave(s);
       s.fate = 'flee';
       s.corner = 'cower';
-      o.dropWeapon(s, false);
+      if (shield !== '1') o.dropWeapon(s, false);
     } else if (st === 'panic') {
       s.morale = 20;
       s.state = 'panicked';
-      if (weapon === 'sword' && !armed && s.weapon !== 'none') o.dropWeapon(s, false);
+      if (weapon === 'sword' && !armed && shield !== '1' && s.weapon !== 'none') o.dropWeapon(s, false);
     } else if (st === 'floor') {
       b.floored = true;
     } else if (st === 'downed') {
@@ -288,9 +289,13 @@ export default async function executions(params: URLSearchParams): Promise<void>
       s.fate = 'flee';
       s.morale = 0;
       s.state = 'broken';
-      o.dropWeapon(s, false);
+      if (shield !== '1') o.dropWeapon(s, false);
       e.yaw = Math.PI;
       e.velocity.set(0, 0, -6);
+    }
+    if (shield === '0' && e.shield) {
+      o.dropShield(s);
+      e.shield = false;
     }
     pose(e, POSTURE[st]);
   };

@@ -250,6 +250,21 @@ function buildHarpoonGeometry(): THREE.BufferGeometry {
   return mergeGeometries(parts);
 }
 
+let cachedHarpoonGeo: THREE.BufferGeometry | null = null;
+let cachedHarpoonMat: THREE.MeshStandardMaterial | null = null;
+
+/** Shared barbed harpoon spear geometry (nose along +Y, tail along -Y), reused by Gaff shield chest-pinning. */
+export function sharedHarpoonGeometry(): THREE.BufferGeometry {
+  cachedHarpoonGeo ??= buildHarpoonGeometry();
+  return cachedHarpoonGeo;
+}
+
+/** Shared brushed dark-steel harpoon material, reused by Gaff shield chest-pinning. */
+export function sharedHarpoonMaterial(): THREE.MeshStandardMaterial {
+  cachedHarpoonMat ??= new THREE.MeshStandardMaterial({ color: 0x9aa4ae, metalness: 0.85, roughness: 0.28 });
+  return cachedHarpoonMat;
+}
+
 /** Build a segmented cylindrical BufferGeometry updated in-place for the 3D steel rope. */
 function buildRopeGeometry(segments: number, radialSides: number): THREE.BufferGeometry {
   const ringCount = segments + 1;
