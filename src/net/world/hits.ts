@@ -64,7 +64,11 @@ export type HitEvent =
    * `n` the octahedral-packed wall normal, `v` the impact speed in tenths of m/s, and `kg` the packed splat outcome
    * (`packSplatGore`).
    */
-  | { t: 'ksplat'; uid: number; at: Vec; n: number; v: number; kg: number };
+  | { t: 'ksplat'; uid: number; at: Vec; n: number; v: number; kg: number }
+  /** Host to guests: an enemy's riot shield shattered (shards, sparks, sound, arm drop; no arm sever). */
+  | { t: 'shieldBreak'; uid: number; at: Vec; dir: Vec }
+  /** Host to guests: a Gaff harpoon impaled and pinned an enemy's riot shield to his chest before death. */
+  | { t: 'shieldPin'; uid: number; at: Vec; dir: Vec };
 
 /** A guest's own hits still unanswered. A ring this long: an answer older than that many hits is not waited for. */
 const PENDING = 1024;
@@ -175,6 +179,13 @@ export class Hits implements WorldModule {
           kg: event.splat,
         });
       });
+      // Authoritative riot shield shatter & Gaff shield pin: sent reliably to every guest.
+      w.listen('enemy:shieldBroken', event => {
+        w.send({ t: 'shieldBreak', uid: event.enemy.uid, at: event.point.toArray() as Vec, dir: event.dir.toArray() as Vec });
+      });
+      w.listen('enemy:shieldPinned', event => {
+        w.send({ t: 'shieldPin', uid: event.enemy.uid, at: event.point.toArray() as Vec, dir: event.dir.toArray() as Vec });
+      });
     }
     w.router.guest('kill', value => this.killIn(value));
     w.router.guest('hitfx', value => this.hitfxIn(value));
@@ -185,6 +196,8 @@ export class Hits implements WorldModule {
     w.router.guest('plates', value => this.platesIn(value));
     w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
     w.router.guest('ksplat', value => this.ksplatIn(value));
+    w.router.guest('shieldBreak', value => this.shieldBreakIn(value));
+    w.router.guest('shieldPin', value => this.shieldPinIn(value));
   }
 
   // -------------------------------------------------------------------------------------------
@@ -544,6 +557,27 @@ export class Hits implements WorldModule {
     this.w.manager.model.kickKills.applyRemote(value.uid, _ksplatAt, _ksplatNorm, value.v / 10, splat);
   }
 
+  /** Guest: shatters an enemy's riot shield on the host's word (shards, sparks, sound, arm drop; no arm sever). */
+  private shieldBreakIn(value: Extract<HitEvent, { t: 'shieldBreak' }>): void {
+    if (!Number.isInteger(value.uid) || value.uid < 0 || !validVec(value.at) || !validVec(value.dir)) return;
+    const enemy = this.replicas.enemy(value.uid);
+    if (!enemy) { this.replicas.whenSeen(value.uid, () => this.shieldBreakIn(value)); return; }
+    if (!enemy.alive || this.replicas.dead.has(value.uid)) return;
+    _shieldAt.set(value.at[0], value.at[1], value.at[2]);
+    _shieldDir.set(value.dir[0], value.dir[1], value.dir[2]);
+    this.w.manager.model.showShieldShatter(enemy, _shieldDir, _shieldAt);
+  }
+
+  /** Guest: pins a Gaff-impaled riot shield + harpoon spear to the enemy's chest ahead of the host's kill event. */
+  private shieldPinIn(value: Extract<HitEvent, { t: 'shieldPin' }>): void {
+    if (!Number.isInteger(value.uid) || value.uid < 0 || !validVec(value.at) || !validVec(value.dir)) return;
+    const enemy = this.replicas.enemy(value.uid) ?? this.foretold.get(value.uid)?.body;
+    if (!enemy) { this.replicas.whenSeen(value.uid, () => this.shieldPinIn(value)); return; }
+    _shieldAt.set(value.at[0], value.at[1], value.at[2]);
+    _shieldDir.set(value.dir[0], value.dir[1], value.dir[2]);
+    this.w.manager.model.showShieldPin(enemy, _shieldDir, _shieldAt);
+  }
+
   private killIn(value: Extract<HitEvent, { t: 'kill' }>): void {
     const { manager, session, ctx } = this.w;
     const foretold = this.foretold.get(value.uid);
@@ -690,6 +724,8 @@ function standIn(was: Foretold, value: Extract<HitEvent, { t: 'kill' }>): Enemy 
 const UP = new THREE.Vector3(0, 1, 0);
 const _ksplatAt = new THREE.Vector3();
 const _ksplatNorm = new THREE.Vector3();
+const _shieldAt = new THREE.Vector3();
+const _shieldDir = new THREE.Vector3();
 /** A round armour stopped, and a headshot that killed, as `Combat.remoteHit` reads them. */
 const BLOCKED: DamageResult = { dealt: 0, killed: false, headshot: false, severed: [], blocked: true, armour: 'stopped' };
 const HEAD_KILL: DamageResult = { dealt: 0, killed: true, headshot: true, severed: [], blocked: false };
@@ -728,7 +764,11 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
   out.armour = d.armour;
   out.torso = d.torso;
   out.spill = d.spill;
+  out.shieldMode = d.shieldMode;
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', plates: 'fact', strip: 'fact', torsoOpen: 'fact', ksplat: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = {
+  hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', plates: 'fact', strip: 'fact', torsoOpen: 'fact', ksplat: 'fact',
+  shieldBreak: 'fact', shieldPin: 'fact',
+};

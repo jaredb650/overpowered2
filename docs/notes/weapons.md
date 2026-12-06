@@ -1325,7 +1325,7 @@ Families and penetration, with `families-live.mjs` on the Test Range, real keys 
 | Autocannon | FOV 90 to 30, look scale 0.268, scope overlay up, brute gibbed at 22 m with one shell, all restored on unscope |
 | Lance | Full charge through a line: head kill and a body split in two, in one shot |
 | Stakegun | Body kill: hanging 1.2 m off the floor, hips 0.16 m from the wall anchor 1.4 s later. Head kill pins. A severed forearm pins |
-| Grenades | Thrown, 3 bounces, fuse, blast. Shot out of the air with the SMG |
+| Grenades | Thrown, 3 bounces, fuse, blast. Shot out of the air with the SMG. Hitting an active frontal enemy riot shield (`Projectiles.stepGrenade`) bounces off along the shield normal with sparks + `riot_shield_hit`/`grenade_bounce` and keeps its fuse running (never detonates on shield contact; bare bodies, flanks, and grenades bounced underneath still detonate/kill normally; synced identically on co-op host and guests) |
 | Sword chain | 75, 94, 113 damage. Every kill through gore.slice, on planes that follow the swing: lengthwise, diagonal, flat |
 | Sweep and finisher | 5 kills in one sweep, 3 slices then ragdolls. Finisher blast 0.20 s after the press, 120 ms stop |
 | Lunge | Standing 8.5 m from a brute: 30 m/s peak, 6.2 m covered, swing connected |

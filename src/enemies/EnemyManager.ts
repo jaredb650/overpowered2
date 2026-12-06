@@ -26,6 +26,7 @@ import { ENEMIES, waveScale, type Footfall } from './data';
 import { TALLOW_IDS } from './rules';
 import { LIMB_SIZE, limbPoolSize } from './limbPools';
 import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
+import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
 import { updateMovement } from './movement';
@@ -307,6 +308,11 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < MAX_STRIKES; i++) {
       this.strikes.push({ at: 0, position: new THREE.Vector3(), radius: 0, damage: 0, source: '', live: false });
     }
+    ctx.events.on('weapon:reload', e => {
+      if (e.phase === 'start' && e.weapon === 'flail') {
+        for (let i = 0; i < this.alive.length; i++) this.alive[i]!.shieldFlailCount = 0;
+      }
+    });
   }
 
   init(ctx: Ctx): Promise<void> | void {
@@ -820,6 +826,8 @@ export class EnemyManager implements EnemySystem {
     e.bodyLoop?.setPosition(e.center);
     e.shock *= Math.exp(-SHOCK_FADE * dt);
     if (e.shaken > 0) e.shaken = Math.max(0, e.shaken - dt / SPOIL.seconds);
+    if (e.shieldStrain > 0) e.shieldStrain = Math.max(0, e.shieldStrain - SHIELD_TUNING.strainDrainRate * dt);
+    if (e.shieldFlailCount > 0 && w.now - e.shieldFlailAt > SHIELD_TUNING.flailMaxGapSeconds) e.shieldFlailCount = 0;
     if (e.physical) this.syncPhysical(e);
     if (e.downed) {
       this.updateDowned(e);

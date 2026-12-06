@@ -51,7 +51,9 @@ import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
-import { DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
+import { attachPinnedShield, DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
+import { resolveShieldHit, shieldBlocksAngleAndRegion, SHIELD_TUNING } from './shieldRules';
+import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
 import { FIRE_CONTACT, FLAME_SOURCES, slowBurns } from './slowBurn';
@@ -859,6 +861,9 @@ export class DamageModel {
    */
   shooter: THREE.Vector3 | null = null;
 
+  /** RNG used for host-authoritative shield pierce probability rolls (Bodkin). Injectable with mulberry32 in tests. */
+  shieldRng: () => number = Math.random;
+
   /** Men kicked into a wall and stuck there (plan 3.12): ticked by `EnemyManager.update`, on every screen. */
   readonly walls: WallHolds;
   /** Bodies a flying kick killed, in flight: their blood trail, and the wall that gibs them (kickKills.ts). Every screen. */
@@ -992,12 +997,9 @@ export class DamageModel {
       return res;
     }
     const bypassArmour = DevFlags.fireRules && d.type === 'fire';
-    if (told ? told.stop === 'shield' : !bypassArmour && e.shield && this.shieldStops(e, d, res)) {
-      found.stop = 'shield';
-      found.armour = 'stopped';
-      this.shieldHit(e, d, res);
-      return res;
-    }
+    const shieldRes = this.handleShield(e, d, res, told, bypassArmour);
+    if (shieldRes === 'stopped') return res;
+    const gaffShieldKill = shieldRes === 'gaffKill';
 
     let region: GoreRegion = d.region ?? 'chest';
     if (!isLimbRound(d) || !usesJointLimbPools(e)) region = END_PARENT[region] ?? region;
@@ -1019,6 +1021,7 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
+    if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
       amount = told.amount;
@@ -1156,6 +1159,7 @@ export class DamageModel {
     const spent = e.health <= 0 || headPool <= 0;
     const killed = blast?.fatal || (body ? wounds!.take(e, body, placed, d, amount, spent) : spent);
     const opensTrunk = DevFlags.torsoRules && DevFlags.gibbing && !e.def.machine && !e.isBoss && e.frozen <= 0
+      && !e.shieldPinned && !gaffShieldKill
       && takesTorsoOpen(e.char, d, d.region, amount, this.w.now);
     if (killed) {
       if (opensTrunk && !(e.tankBlown || (DevFlags.explosiveDeaths && bursts(d)))) d.torso = 'blowout';
@@ -1990,83 +1994,284 @@ export class DamageModel {
     this.emitHit(e, d, res);
   }
 
-  private shieldStops(e: Enemy, d: DamageInfo, res: DamageResult): boolean {
-    if (e.shieldBroken > 0 || e.downed) return false;
-    // Tandem precursor charge shatters the riot shield from any angle before the main shaped charge lands.
-    if (d.armorPiercing && d.type === 'explosive') {
-      if (this.facts) {
-        e.shield = false;
-        e.face = 'move';
+  /**
+   * Evaluates a hit against an active riot shield (or replays a host-told shield stop on a co-op guest).
+   * Returns `'stopped'` when the shield absorbed/handled the hit, `'gaffKill'` when a Gaff harpoon impaled
+   * the shield and must kill + pin it to the chest, or `'pass'` when the hit continues to the body.
+   *
+   * INVARIANT: stopped hits NEVER spend the left-arm limb pool, NEVER sever `armL`, and NEVER reduce HP.
+   */
+  private handleShield(
+    e: Enemy,
+    d: DamageInfo,
+    res: DamageResult,
+    told: HitFacts | null,
+    bypassArmour: boolean,
+  ): 'stopped' | 'pass' | 'gaffKill' {
+    const facts = this.facts;
+    const found = this.found;
+
+    // 1. Co-op guest replaying a host-decided hit.
+    if (told) {
+      if (told.stop !== 'shield') return 'pass';
+      found.stop = 'shield';
+      found.armour = told.armour ?? 'stopped';
+      if (KICK_SOURCES.has(d.source) || isPunt(d)) {
+        const heavy = d.source === 'diveKick' || d.source === 'sideKick' || d.source === 'tornado' || d.source === 'wallKick'
+          || d.source === 'kickDash' || d.source === 'kickVault' || d.source === 'kickBoost' || isPunt(d);
+        this.shieldStanceBreak(e, d, res, heavy);
+        return 'stopped';
       }
-      e.shieldBroken = Math.max(e.shieldBroken, 6);
-      e.char.anim.breakShield?.(2);
-      this.w.ctx.audio.play('riot_shield_break', { position: d.point, pitchJitter: 0.04 });
-      this.w.ctx.fx.sparks?.(d.point, _n.copy(d.dir).negate(), 16, 0xffe4a8);
-      res.armour = 'broken';
-      return false;
+      if ((d.source === 'sword' || d.source.startsWith('sword_')) && told.armour === 'broken') {
+        this.shieldStanceBreak(e, d, res, false);
+        return 'stopped';
+      }
+      this.shieldClang(e, d, res, told.armour === 'broken' ? 'broken' : 'stopped');
+      return 'stopped';
     }
-    const facing = Math.sin(e.yaw) * d.dir.x + Math.cos(e.yaw) * d.dir.z;
-    // Angle of the incoming shot against the body. The shield covers a little over the front half.
-    if (facing > -0.35) return false;
-    // Shots at the exposed gun arm or the legs below the rim still land.
-    const region = d.region;
-    if (region === 'armR' || region === 'forearmR' || region === 'handR'
-      || region?.startsWith('shin') || region?.startsWith('foot')) return false;
-    // An armour-piercing dart goes through the shield as it does a plate, and lands on the man behind it.
-    if (d.armorPiercing) {
-      this.w.ctx.audio.play('sabot_shield_pierce', { position: d.point, pitchJitter: 0.04 });
-      res.armour = 'broken';
-      return false;
+
+    // 2. Same-volley stopped-shatter absorption: remaining pellets/rounds of the exact blast that shattered
+    //    the shield (including co-op pellet claims straddling a network tick) are absorbed so the enemy survives
+    //    the breaking blast at full health with both arms.
+    if (
+      !e.shield
+      && facts
+      && this.w.now - e.shieldShatteredAt <= 0.09
+      && e.shieldShatterSource === d.source
+      && (d.type === 'pellet' || d.source === 'metalstorm')
+      && shieldBlocksAngleAndRegion(e.yaw, d.dir.x, d.dir.y, d.dir.z, d.region)
+    ) {
+      found.stop = 'shield';
+      found.armour = 'stopped';
+      res.blocked = true;
+      res.armour = 'stopped';
+      this.emitHit(e, d, res);
+      return 'stopped';
     }
-    return true;
+
+    if (!e.shield || e.shieldBroken > 0 || e.downed) return 'pass';
+
+    // Tandem precursor charge shatters the riot shield from any angle before the main shaped charge lands.
+    if (d.armorPiercing && d.type === 'explosive' && d.reach === undefined) {
+      if (facts) this.shatterShield(e, d, false);
+      res.armour = 'broken';
+      return 'pass';
+    }
+
+    // Plain fire (Kiln flamethrower) bypasses the shield, EXCEPT full-charge Lance beam which vaporizes it first.
+    if (bypassArmour && d.shieldMode !== 'lanceFull') return 'pass';
+
+    // Check frontal shield arc and exposed gun arm / lower legs.
+    if (!shieldBlocksAngleAndRegion(e.yaw, d.dir.x, d.dir.y, d.dir.z, d.region)) return 'pass';
+
+    const outcome = resolveShieldHit(d, facts ? this.shieldRng : null);
+    switch (outcome.kind) {
+      case 'bypass':
+        return 'pass';
+
+      case 'pierce':
+        this.w.ctx.audio.play('sabot_shield_pierce', { position: d.point, pitchJitter: 0.04 });
+        this.w.ctx.fx.sparks?.(d.point, _n.copy(d.dir).negate(), 10, 0xffe4a8);
+        res.armour = 'broken';
+        return 'pass';
+
+      case 'gaffPin':
+        if (facts) this.pinShield(e, d);
+        else this.predictKills = false;
+        res.armour = 'broken';
+        return facts && !e.isBoss ? 'gaffKill' : 'pass';
+
+      case 'shatterThrough':
+        if (facts) this.shatterShield(e, d, false);
+        res.armour = 'broken';
+        return 'pass';
+
+      case 'shatter':
+        found.stop = 'shield';
+        found.armour = 'broken';
+        if (facts) this.shatterShield(e, d, true);
+        res.blocked = true;
+        res.armour = 'broken';
+        this.emitHit(e, d, res);
+        return 'stopped';
+
+      case 'stanceBreak':
+        found.stop = 'shield';
+        found.armour = 'broken';
+        this.shieldStanceBreak(e, d, res, outcome.heavy);
+        return 'stopped';
+
+      case 'swordSwing': {
+        found.stop = 'shield';
+        const now = this.w.now;
+        if (facts && now - e.shieldSwordT0 <= SHIELD_TUNING.swordStanceWindowSeconds) {
+          e.shieldSwordT0 = -99;
+          e.shieldSwordT1 = -99;
+          found.armour = 'broken';
+          this.shieldStanceBreak(e, d, res, false);
+          return 'stopped';
+        }
+        if (facts) {
+          e.shieldSwordT0 = e.shieldSwordT1;
+          e.shieldSwordT1 = now;
+        }
+        found.armour = 'stopped';
+        this.shieldClang(e, d, res, 'stopped', 1.15);
+        return 'stopped';
+      }
+
+      case 'strain':
+        found.stop = 'shield';
+        if (facts) {
+          e.shieldStrain += outcome.amount;
+          if (e.shieldStrain >= SHIELD_TUNING.strainThreshold) {
+            this.shatterShield(e, d, true);
+            found.armour = 'broken';
+            res.blocked = true;
+            res.armour = 'broken';
+            this.emitHit(e, d, res);
+            return 'stopped';
+          }
+        }
+        found.armour = 'stopped';
+        this.shieldClang(e, d, res, 'stopped');
+        return 'stopped';
+
+      case 'flail':
+        found.stop = 'shield';
+        if (facts) {
+          const now = this.w.now;
+          if (now - e.shieldFlailAt > SHIELD_TUNING.flailMaxGapSeconds) e.shieldFlailCount = 0;
+          e.shieldFlailAt = now;
+          e.shieldFlailCount++;
+          if (e.shieldFlailCount >= SHIELD_TUNING.flailShatterHits) {
+            this.shatterShield(e, d, true);
+            found.armour = 'broken';
+            res.blocked = true;
+            res.armour = 'broken';
+            this.emitHit(e, d, res);
+            return 'stopped';
+          }
+        }
+        found.armour = 'stopped';
+        this.shieldClang(e, d, res, 'stopped');
+        return 'stopped';
+
+      case 'nothing':
+        found.stop = 'shield';
+        found.armour = 'stopped';
+        this.shieldClang(e, d, res, 'stopped');
+        return 'stopped';
+    }
   }
 
-  /** The shield took it: its ring, the arm behind it jolted, and that arm worn a little further. */
-  private shieldHit(e: Enemy, d: DamageInfo, res: DamageResult): void {
+  /** Stance-break (kick, Bellows punt, or 3 quick katana swings): slams shield wide open & staggers with ZERO arm damage. */
+  private shieldStanceBreak(e: Enemy, d: DamageInfo, res: DamageResult, heavy: boolean): void {
     const { ctx } = this.w;
-    if (KICK_SOURCES.has(d.source) || isPunt(d)) {
-      // Purposeful shield-break: kick (or the Bellows' shockwave) slams the shield wide open, staggers him back on his feet, and exposes his chest/head.
-      res.blocked = true;
-      res.armour = 'broken';
-      this.found.armour = 'broken';
-      const heavy = d.source === 'diveKick' || d.source === 'sideKick' || d.source === 'tornado' || d.source === 'wallKick'
-        || d.source === 'kickDash' || d.source === 'kickVault' || d.source === 'kickBoost' || isPunt(d);
-      const openFor = heavy ? SHIELD_BREAK_SECONDS + 0.45 : SHIELD_BREAK_SECONDS;
-      const hLen = Math.hypot(d.dir.x, d.dir.z);
-      if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
-      else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
-      _n.copy(_kickDir).negate();
-      ctx.audio.play('riot_shield_hit', { position: d.point, volume: heavy ? 1.35 : 1.2, pitch: heavy ? 0.68 : 0.74, pitchJitter: 0.05 });
-      ctx.fx.sparks?.(d.point, _n, heavy ? 22 : 16, 0xffe4a8);
-      ctx.fx.impact?.(d.point, _n, 'metal', heavy ? 1.45 : 1.2);
-      const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (heavy ? 0.65 : 0.45)), d);
-      if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
-      if (e.alive && !e.downed) {
-        e.shieldBroken = openFor;
-        if (e.attack) finishAttack(e, this.w, true);
-        e.char.hitFlash(0.65);
-        const anim = e.char.anim;
-        anim.breakShield?.(openFor);
-        anim.daze?.(openFor - 0.15);
-        const shove = heavy ? 7.2 : 5.0;
-        e.push.x += _kickDir.x * shove;
-        e.push.z += _kickDir.z * shove;
-        unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
-        this.stagger(e, openFor - 0.15, _kickDir, heavy ? 1.0 : 0.9, B.upperArmL, heavy ? 2.8 : 2.2);
-        this.cryOut(e);
-      }
-      this.emitHit(e, d, res);
-      return;
-    }
     res.blocked = true;
-    res.armour = 'stopped';
-    ctx.audio.play('riot_shield_hit', { position: d.point, pitchJitter: 0.1 });
-    e.char.anim.flinch(B.upperArmL, d.dir, 0.3);
-    if (d.type === 'explosive' || d.amount >= 40) e.char.anim.play('block', 1.4);
-    // Sustained fire batters the arm behind the shield: enough of it and the arm goes, shield and all.
-    const left = this.spendPool(e, 'armL', this.legacyLimbSpend(e, 'armL', d.amount * (d.type === 'explosive' ? 0.35 : 0.22)), d);
-    if (left <= 0 && this.facts) this.sever(e, 'armL', d, res);
+    res.armour = 'broken';
+    this.found.armour = 'broken';
+    const openFor = heavy ? SHIELD_BREAK_SECONDS + 0.45 : SHIELD_BREAK_SECONDS;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    _n.copy(_kickDir).negate();
+    ctx.audio.play('riot_shield_hit', { position: d.point, volume: heavy ? 1.35 : 1.2, pitch: heavy ? 0.68 : 0.74, pitchJitter: 0.05 });
+    ctx.fx.sparks?.(d.point, _n, heavy ? 22 : 16, 0xffe4a8);
+    ctx.fx.impact?.(d.point, _n, 'metal', heavy ? 1.45 : 1.2);
+    if (e.alive && !e.downed) {
+      e.shieldBroken = openFor;
+      if (e.attack) finishAttack(e, this.w, true);
+      e.char.hitFlash(0.65);
+      const anim = e.char.anim;
+      anim.breakShield?.(openFor);
+      anim.daze?.(openFor - 0.15);
+      const shove = heavy ? 7.2 : 5.0;
+      e.push.x += _kickDir.x * shove;
+      e.push.z += _kickDir.z * shove;
+      unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
+      this.stagger(e, openFor - 0.15, _kickDir, heavy ? 1.0 : 0.9, B.upperArmL, heavy ? 2.8 : 2.2);
+      this.cryOut(e);
+    }
     this.emitHit(e, d, res);
+  }
+
+  /** Stopped shield impact feedback: clang, sparks, arm jolt. ZERO arm pool spend, ZERO health damage. */
+  private shieldClang(e: Enemy, d: DamageInfo, res: DamageResult, armour: ArmourOutcome, pitch = 1): void {
+    const { ctx } = this.w;
+    res.blocked = true;
+    res.armour = armour;
+    ctx.audio.play('riot_shield_hit', { position: d.point, pitch, pitchJitter: 0.1 });
+    ctx.fx.sparks?.(d.point, _n.copy(d.dir).negate(), d.type === 'pellet' ? 4 : 8, 0xffe4a8);
+    e.char.anim.flinch(B.upperArmL, d.dir, 0.28);
+    if (d.type === 'explosive' || d.amount >= 40) e.char.anim.play('block', 1.4);
+    this.emitHit(e, d, res);
+  }
+
+  /** Host/local shatter: removes shield, bursts shards, keeps enemy at full health with both arms, notifies co-op. */
+  private shatterShield(e: Enemy, d: DamageInfo, absorbSameFrame: boolean): void {
+    e.shield = false;
+    e.face = 'move';
+    e.shieldBroken = 0;
+    e.shieldStrain = 0;
+    e.shieldFlailCount = 0;
+    e.shieldSwordT0 = -99;
+    e.shieldSwordT1 = -99;
+    if (absorbSameFrame) {
+      e.shieldShatteredAt = this.w.now;
+      e.shieldShatterSource = d.source;
+    }
+    e.thinkAt = 0;
+    e.behaviourUntil = 0;
+    this.showShieldShatter(e, d.dir, d.point);
+    this.w.ctx.events.emit('enemy:shieldBroken', { enemy: e, dir: d.dir, point: d.point });
+  }
+
+  /** Plays riot shield shatter visuals/audio/animation on both host and co-op guests. */
+  showShieldShatter(e: Enemy, dir: THREE.Vector3, point?: THREE.Vector3): void {
+    const { ctx } = this.w;
+    e.shield = false;
+    e.face = 'move';
+    e.shieldStrain = 0;
+    e.shieldFlailCount = 0;
+    const militia = e.def.id === 'riot' && !this.m.outpost;
+    const at = this.m.debris.shatterShield(e.char, militia, e.center, e.yaw, dir);
+    const fxAt = point ?? at;
+    _n.copy(dir).negate();
+    if (_n.lengthSq() < 1e-4) _n.set(Math.sin(e.yaw), 0.2, Math.cos(e.yaw)).normalize();
+    e.char.anim.breakShield?.(0.95);
+    e.char.hitFlash(0.5);
+    ctx.audio.play('riot_shield_break', { position: fxAt, pitchJitter: 0.05 });
+    ctx.fx.sparks?.(fxAt, _n, 24, 0xffe4a8);
+    ctx.fx.ring?.(fxAt, _n, 0xffd0a0, 1.35);
+  }
+
+  /** Host/local Gaff pin: pierces shield without shattering it, pins shield + harpoon spear to chest, notifies co-op. */
+  private pinShield(e: Enemy, d: DamageInfo): void {
+    e.shield = false;
+    e.face = 'move';
+    e.shieldBroken = 0;
+    e.shieldStrain = 0;
+    e.shieldFlailCount = 0;
+    e.shieldPinned = true;
+    this.showShieldPin(e, d.dir, d.point);
+    this.w.ctx.events.emit('enemy:shieldPinned', { enemy: e, dir: d.dir, point: d.point });
+  }
+
+  /** Attaches the cloned riot shield + barbed harpoon spear onto `B.chest` on both host and co-op guests. */
+  showShieldPin(e: Enemy, dir: THREE.Vector3, point?: THREE.Vector3): void {
+    const { ctx } = this.w;
+    e.shield = false;
+    e.face = 'move';
+    e.shieldPinned = true;
+    const militia = e.def.id === 'riot' && !this.m.outpost;
+    attachPinnedShield(e.char, sharedHarpoonGeometry(), sharedHarpoonMaterial(), militia);
+    const fxAt = point ?? e.center;
+    _n.copy(dir).negate();
+    if (_n.lengthSq() < 1e-4) _n.set(Math.sin(e.yaw), 0.2, Math.cos(e.yaw)).normalize();
+    ctx.audio.play('sabot_shield_pierce', { position: fxAt, pitchJitter: 0.04 });
+    ctx.audio.play('metal_clang', { position: fxAt, volume: 0.9, pitch: 0.88, pitchJitter: 0.05 });
+    ctx.fx.sparks?.(fxAt, _n, 16, 0xffe4a8);
   }
 
   private tankStruck(e: Enemy, d: DamageInfo, region: GoreRegion): boolean {
@@ -2192,7 +2397,7 @@ export class DamageModel {
     } else if (d.vaporize && !d.slicePlaneNormal && !shatter && ctx.gore.vaporize) {
       // A vaporizing cut (the energy blade) still cuts: its halves burn away (gore/sliced.ts), below.
       ctx.gore.vaporize(e.char, deathVelocity(e, _dying, this.w.now));
-    } else if (DevFlags.gibbing && (shatter || (blownUp && DevFlags.explosiveDeaths))) {
+    } else if (DevFlags.gibbing && !e.shieldPinned && (shatter || (blownUp && DevFlags.explosiveDeaths))) {
       gibbed = true;
       if (shatter) ctx.fx.sparks(e.center, _n.set(0, 1, 0), 40, 0xa0e8ff);
       else if (!e.def.machine) ctx.audio.play('gib_squelch', { position: e.center, pitchJitter: 0.1 });
@@ -2212,7 +2417,7 @@ export class DamageModel {
       const side = fencingSideFromHit(e.yaw, d.dir, Math.random());
       const seize = rollHeadshotSeize('hole', true, Math.random, side) ?? undefined;
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
-    } else if (headshot && !e.def.machine) {
+    } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.
       // A head stomp on any grounded opponent always explodes the entire head ('burst').
       const outcome = isStompSource(d.source) ? 'burst' : (told?.headOutcome ?? headOutcome(d.amount, heavyHead, e.def.id));
@@ -2229,19 +2434,19 @@ export class DamageModel {
         const seize = rollHeadshotSeize('hole', false, Math.random, side) ?? undefined;
         this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
       }
-    } else if (blast?.outcome === 'head' && DevFlags.gibbing) {
+    } else if (blast?.outcome === 'head' && DevFlags.gibbing && !e.shieldPinned) {
       this.throwHelmet(e, d);
       ctx.gore.headshot(e.char, d, deathVelocity(e, _dying, this.w.now));
     } else {
       if (blownUp && !DevFlags.explosiveDeaths) this.blastMaim(e, d);
-      const opensTrunk = d.torso === 'blowout'
-        || (!DevFlags.torsoRules && facts && blowsOut(d, e.position.distanceTo(player.position)));
+      const opensTrunk = !e.shieldPinned && (d.torso === 'blowout'
+        || (!DevFlags.torsoRules && facts && blowsOut(d, e.position.distanceTo(player.position))));
       if (!e.def.machine && !blast && DevFlags.gibbing && opensTrunk) {
         this.platesOff(e, d.dir, 0.9);
         ctx.gore.blowOut?.(e.char, d);
       }
       if (blast) this.blastDeath(e, d, res, blast);
-      else if (DevFlags.gibbing && !e.def.machine && tearsWaist(d, region, force)) this.sever(e, 'abdomen', d, res);
+      else if (DevFlags.gibbing && !e.def.machine && !e.shieldPinned && tearsWaist(d, region, force)) this.sever(e, 'abdomen', d, res);
       const twitch = body ? (slowly ? SLOW_TWITCH : SUDDEN_TWITCH) : undefined;
       let seize: SeizeOptions | undefined;
       if (d.deathSeize && !e.def.machine && !e.boss && !blownUp && !e.char.severed.has('abdomen')) {
@@ -2256,7 +2461,7 @@ export class DamageModel {
       }
       // Section 14.1: what kills a man all at once drops him where he is. Only a clock gives him time to go.
       if (seize) this.ragdoll(e, d, force, twitch, true, seize);
-      else if (!blownUp && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
+      else if (!blownUp && !e.shieldPinned && this.diesOnFeet(e, d, force) && (!body || slowly)) this.collapse(e, d, region, force, slowly, twitch);
       else this.ragdoll(e, d, force, twitch);
       // The Mattock slug throws what it kills whole, further than buckshot (weapons/mattock.ts `slugThrow`), on every screen.
       if (isSlugHit(d) && !e.def.machine && !e.isBoss) {

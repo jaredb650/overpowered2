@@ -31,6 +31,7 @@ import { isGuest } from '../core/coop';
 import { ArcStormPool } from './lanceArcStorm';
 import { ImplosionPool } from './lanceImplosion';
 import { LANCE_MODS, type LanceComboVariant } from './lanceMods';
+import { shieldBlocksAngleAndRegion } from '../enemies/shieldRules';
 
 const MAX_PROJECTILES = 256;
 /** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
@@ -129,6 +130,10 @@ export interface Projectile {
   stuckNormal: THREE.Vector3;
   /** Milkor MGL sticky bomb: adheres to world geometry or enemies and awaits remote/swap detonation. */
   sticky: boolean;
+  /** Enemy this sticky charge is planted on (satchel/MGL), its uid, and whether it landed on an active frontal shield. */
+  stuckEnemy: EnemyInstance | null;
+  stuckEnemyUid: number;
+  stuckOnShield: boolean;
   /** A vehicle charge whose remote detonation is resolved on the host. */
   vehicleSticky: boolean;
   popPending: boolean;
@@ -245,7 +250,8 @@ function createProjectile(): Projectile {
     trail: 'none', ringClock: 0, smokeClock: 0, lastTrail: new THREE.Vector3(),
     visualOffset: new THREE.Vector3(), visualHold: 0, whizzed: false, resting: false, spin: 0,
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
-    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false,
+    stuckEnemy: null, stuckEnemyUid: 0, stuckOnShield: false, beeps: 0, blink: 0,
     vehicleSticky: false, popPending: false,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
@@ -473,6 +479,9 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.vehicleSticky = false;
     p.popPending = false;
     // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
@@ -524,6 +533,9 @@ export class Projectiles {
     // A pooled missile must not keep a dead enemy reachable.
     p.target = null;
     p.stuckBone = null;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.hold.clear();
     p.sticky = false;
     p.throughWall = false;
@@ -620,7 +632,10 @@ export class Projectiles {
       p.live = false;
       return;
     }
-    if (p.explosive) this.explode(p, undefined);
+    if (p.explosive) {
+      if (p.sticky) this.shatterStuckShield(p);
+      this.explode(p, undefined);
+    }
     p.live = false;
   }
 
@@ -1032,6 +1047,8 @@ export class Projectiles {
     o.killStop = p.killStop;
     o.charge = p.explosive && !p.sticky ? SHAPED_CHARGE[p.blastKind] : undefined;
     o.pierces = p.armorPiercing;
+    if (p.kind === 'plasma') o.shieldMode = 'lanceTap';
+    else if (p.explosive && !p.sticky && p.kind !== 'stake') o.shieldMode = 'directBlast';
     // Tandem precursor just stripped the target's plates/shield: preserve the shaped-charge direct multiplier on the main warhead.
     const chargeMult = forceCharge && o.charge ? o.charge.direct : 1;
     o.bossDamage = p.bossDamage !== undefined ? p.bossDamage * chargeMult : undefined;
@@ -1066,7 +1083,8 @@ export class Projectiles {
       return;
     }
     if (p.sticky) {
-      this.stickCharge(p, point, normal, enemy, bone);
+      const onShield = res.blocked && (enemy as { shield?: boolean }).shield === true;
+      this.stickCharge(p, point, normal, enemy, bone, null, onShield);
       return;
     }
     if (p.explosive) this.explode(p, undefined);
@@ -1352,6 +1370,7 @@ export class Projectiles {
     o.force = 4;
     o.pierces = true;
     o.quiet = true;
+    o.shieldMode = 'directBlast';
     if (direct && direct.alive) {
       this.combat.strike(direct, center, back, dir, undefined, 'chest', t.precursorDamage, o);
     }
@@ -1368,6 +1387,7 @@ export class Projectiles {
       o2.force = 4;
       o2.pierces = true;
       o2.quiet = true;
+      o2.reach = Math.max(0.01, dist / t.precursorRadius);
       this.combat.strike(e, e.center, back, to, undefined, 'chest', t.precursorDamage, o2);
     }
     this.tripTargets.length = 0;
@@ -1581,7 +1601,7 @@ export class Projectiles {
    */
   private stickCharge(
     p: Projectile, point: THREE.Vector3, normal: THREE.Vector3, enemy: EnemyInstance | null, bone: number | undefined,
-    collider: RAPIER.Collider | null = null,
+    collider: RAPIER.Collider | null = null, onShield = false,
   ): void {
     const c = this.ctx;
     p.resting = true;
@@ -1597,6 +1617,9 @@ export class Projectiles {
     p.velocity.copy(out).multiplyScalar(0.01);
     p.stuckNormal.copy(enemy ? this.v.set(0, 0, 0) : out);
     p.stuckBone = null;
+    p.stuckEnemy = enemy;
+    p.stuckEnemyUid = enemy ? enemy.uid : 0;
+    p.stuckOnShield = onShield;
     const h = p.hold;
     h.clear();
     if (enemy) {
@@ -1710,6 +1733,9 @@ export class Projectiles {
     p.velocity.copy(p.hold.velocity);
     p.hold.clear();
     p.hold.dropped = true;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.stuckNormal.set(0, 0, 0);
     p.life = DROP_LIFE;
     p.lastHit = -1;
@@ -1868,7 +1894,34 @@ export class Projectiles {
       if (p.team === 'player') {
         const hit = c.enemies.raycast(p.position, dir, len);
         if (hit) {
-          // A frag to the face goes off there and then: bouncing off a target feels like a bug.
+          const shielded = hit.enemy as EnemyInstance & { shield?: boolean; shieldBroken?: number; downed?: boolean };
+          if (
+            shielded.shield
+            && !(shielded.shieldBroken && shielded.shieldBroken > 0)
+            && !shielded.downed
+            && shieldBlocksAngleAndRegion(hit.enemy.yaw, dir.x, dir.y, dir.z, hit.region)
+          ) {
+            // Thrown grenades bounce off active frontal riot shields like off a wall and keep their normal fuse running.
+            const travel = Math.max(0, hit.distance - GRENADE_RADIUS);
+            p.position.addScaledVector(dir, travel);
+            left -= travel / speed;
+            const n = this.w.set(Math.sin(hit.enemy.yaw), 0.1, Math.cos(hit.enemy.yaw)).normalize();
+            // Step clear along the shield outward normal so the next bounce iteration cannot re-hit the same capsule.
+            p.position.addScaledVector(n, GRENADE_RADIUS * 0.6);
+            const into = p.velocity.dot(n);
+            if (into < 0) {
+              p.velocity.addScaledVector(n, -into);
+              p.velocity.multiplyScalar(TUNING.grenade.friction);
+              p.velocity.addScaledVector(n, -into * TUNING.grenade.restitution);
+            } else {
+              p.velocity.addScaledVector(n, 2.5);
+            }
+            c.audio.play('riot_shield_hit', { position: p.position, volume: 0.78, pitch: 1.08, pitchJitter: 0.08 });
+            if (-into > 1.2) c.audio.play('grenade_bounce', { position: p.position, volume: clamp(-into / 10, 0.3, 1), pitchJitter: 0.08 });
+            c.fx.sparks?.(hit.point, n, 8, 0xffe0a0);
+            continue;
+          }
+          // A frag to the bare body goes off there and then: bouncing off a target feels like a bug.
           p.position.copy(hit.point);
           this.explode(p, undefined);
           p.live = false;
@@ -2512,11 +2565,26 @@ export class Projectiles {
       if (p.vehicleSticky && p.resting) this.ride(p, 0);
       // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
       p.live = false;
+      this.shatterStuckShield(p);
       this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);
       const at = this.live.indexOf(p);
       if (at >= 0) this.retire(at);
     }
     return count;
+  }
+
+  /** Shatters an enemy's active riot shield when a satchel or sticky MGL charge sitting on it detonates. */
+  private shatterStuckShield(p: Projectile): void {
+    if (p.cosmetic || p.ghost || p.kind === 'plasma' || !p.stuckOnShield) return;
+    const e = p.stuckEnemy;
+    if (!e || !e.alive || e.uid !== p.stuckEnemyUid) return;
+    if (!(e as { shield?: boolean }).shield) return;
+    const into = this.w.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    const o = this.combat.strikeOptions('explosive', p.source);
+    o.shieldMode = 'directBlast';
+    o.quiet = true;
+    o.force = 0;
+    this.combat.strike(e, p.position, UP, into, undefined, 'chest', 0.01, o);
   }
 
   /** Silently removes sticky bombs (and planted tripwires on full reset) without detonating or dealing damage. */

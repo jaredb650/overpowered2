@@ -656,6 +656,8 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Socket rotation of a shield held in the left hand. */
   setShield(rot: THREE.Quaternion | null): void {
+    if (rot === null && this.shieldRot !== null) this.droppedShield ??= this.shieldRot;
+    else if (rot !== null) this.droppedShield = null;
     this.shieldRot = rot;
   }
 
@@ -2104,7 +2106,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       return;
     }
 
-    if (side > 0 && this.shieldRot) {
+    if (side > 0 && (this.shieldRot || (this.droppedShield && this.shieldBreakW > 0.01))) {
       const sb = this.shieldBreakW;
       vB.set(
         lerp(0.17, 0.56, sb) * s,

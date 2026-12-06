@@ -646,6 +646,8 @@ export interface ShotSpec {
   penetrateWalls?: number;
   /** Goes through armour plates as if they were not there. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode tag for riot shield resolution, carried onto every hit's DamageInfo.shieldMode. */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** The gun's ammo mod, carried onto every body it strikes (DamageInfo.load). */
   load?: AmmoLoad;
   /** The modded row's armour class, carried onto every body it strikes (DamageInfo.armour). */
@@ -1382,6 +1384,10 @@ declare module './contracts' {
      * it so every screen bursts the same plates.
      */
     'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
+    /** A riot shield shattered (strain, direct blast, heavy slug/choke, or full Lance): host-authoritative event synced to co-op guests. */
+    'enemy:shieldBroken': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
+    /** A Gaff harpoon impaled a riot shield and pinned shield + spear to the enemy's chest: synced to co-op guests. */
+    'enemy:shieldPinned': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
     /** A kick-killed corpse splatted on a wall (enemies/kickKills.ts): host-authoritative splatter + packed splat outcome. */
     'kick:splat': { uid: number; point: THREE.Vector3; normal: THREE.Vector3; speed: number; splat: number };
 

@@ -82,6 +82,8 @@ export interface DamageInfo {
   pierces?: boolean;
   /** An armour-piercing round, armour or none: a carried shield does not stop it either. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (src/enemies/shieldRules.ts). */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** A kill floats up and burns away to ash (GoreSystem.vaporize): the Lance's beam and giant ball. */
   vaporize?: boolean;
   /**
