@@ -117,6 +117,13 @@ export interface KillSpec {
   hold?: number;
   part?: number;
   slide?: number;
+  /**
+   * The banana peel (gore/peel.ts): the cut stops at its low end (`at` on him; default his trunk's line at the kill point's
+   * height) and he comes apart as his hips and legs and two tops that fold out from it, up to `angle` radians, turned out
+   * at `spin` rad/s. Not with `more`. `reveal`: the cut torn open (turned lip, ribs, organs, guts, a fountain).
+   */
+  hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
+  reveal?: boolean;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
@@ -235,8 +242,11 @@ export interface SceneApi {
   crescent(plane: SlicePlane, start: V3, arc: number, radius: number, kind: SlashKind): void;
   /** A thin cut line where the plane meets his skin (a glowing seam with the energy blade). He is not hurt. E3. */
   cutLine(plane: SlicePlane): void;
-  /** The cut worked out ahead, while he is still drawn whole. E3. */
-  precut(planes: readonly SlicePlane[]): void;
+  /**
+   * The cut worked out ahead, while he is still drawn whole. E3. For a peel, pass the kill's `hinge` and `reveal` too (the
+   * same as its `KillSpec`), and only the kill's own plane.
+   */
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void;
   /** A long opening from one point to another, guts out, the body in one piece. E3. */
   tear(from: VictimPoint, to: VictimPoint): void;
   /** A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. */

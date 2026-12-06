@@ -198,6 +198,21 @@ function blowOut(s: Stage, c: CharacterInstance, bone: number, from: THREE.Vecto
   s.gore.ragdoll(c, { impulses: [{ bone: a.hit.bone, point: a.hit.point.clone(), impulse: a.dir.clone().multiplyScalar(60) }] });
 }
 
+/** The peel scenario's cut: from his navel up and out through a trapezius (`trap`), holding his front-to-back line. */
+function peelCut(c: CharacterInstance, q: URLSearchParams): { navel: THREE.Vector3; normal: THREE.Vector3; along: THREE.Vector3; opts: NonNullable<DamageInfo['sliceOpts']> } {
+  c.root.updateMatrixWorld(true);
+  const at = (b: number) => new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
+  const forward = new THREE.Vector3().setFromMatrixColumn(c.root.matrixWorld, 2).setY(0).normalize();
+  const navel = at(B.spine).addScaledVector(forward, 0.12).add(v(0, 0.02, 0));
+  const trap = at(B.neck).lerp(at(q.get('trap') === 'L' ? B.upperArmL : B.upperArmR), 0.45);
+  const along = trap.clone().sub(navel).normalize();
+  const normal = new THREE.Vector3().crossVectors(along, forward).normalize();
+  const opts: NonNullable<DamageInfo['sliceOpts']> = {};
+  if (q.get('hinge') !== '0') opts.hinge = true;
+  if (q.get('reveal') !== '0') opts.reveal = true;
+  return { navel, normal, along, opts };
+}
+
 const scenarios: Record<string, Scenario> = {
   crack: {
     camera: [0, 2.6, 11, 0, 0.5, 4],
@@ -456,6 +471,39 @@ const scenarios: Record<string, Scenario> = {
       if (f === 20) cut(r[1]!, v(0.45, 1, 0.1), 1.15, v(1, 0, 0));
       if (f === 60) cut(r[0]!, v(1, 0.05, 0.15), 1, v(0, -1, 0));
       if (f === 100) cut(r[2]!, v(0, 1, 0.15), 0.9, v(-1, 0, 0));
+    },
+  },
+  /**
+   * The banana peel (gore/peel.ts): one man cut at frame 20 from his navel up and out through his trapezius (`trap=R` his
+   * right, the default, or `L`), the plane holding his front-to-back line, with `sliceOpts.hinge` and `reveal`. `energy=1`
+   * the energy blade; `reveal=0` and `hinge=0` leave either out. `precut=1` prepares it from frame 12 with his animation
+   * held still (as an execution's pose is), and `window.__peelMs` gives what the kill frame cost.
+   */
+  peel: {
+    camera: [0.1, 1.62, 1.3, 0, 1.15, 0],
+    setup(s) {
+      s.place(0, 0);
+    },
+    frame(s, f) {
+      const q = new URLSearchParams(location.search);
+      const c = s.row[0]!;
+      if (f === 12 && q.get('precut') === '1') {
+        // Held still as an execution holds him (`live` is the library's own flag: false, he could not be given back).
+        (c as { still?: boolean }).still = true;
+        const pl = peelCut(c, q);
+        s.gore.precut(c, [{ point: pl.navel, normal: pl.normal }], pl.opts, q.get('energy') === '1');
+      }
+      if (f !== 20) return;
+      const { navel, normal, along, opts } = peelCut(c, q);
+      const t = performance.now();
+      s.gore.slice(c, navel, normal, {
+        amount: 200, type: 'slash', point: navel.clone(), dir: along.clone(), force: 15, source: 'katana', bone: B.spine,
+        slicePlaneNormal: normal, sliceOpts: opts, vaporize: q.get('energy') === '1' || undefined,
+      });
+      (window as unknown as { __peelMs: unknown }).__peelMs = {
+        sliceMs: performance.now() - t, from: s.gore.sliced.lastPeelFrom, cutMs: s.gore.sliced.lastCutMs,
+        stages: [...s.gore.sliced.lastPeelStages],
+      };
     },
   },
   shootcorpse: {
@@ -833,7 +881,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     for (const c of stage.row) {
       const live = (c as { live?: boolean }).live;
       // A body knocked down is still its owner's, but gore has its bones until it gets up.
-      if (live !== false && !gore.owns(c) && !gore.downed(c)) c.anim.update(ctx.time.dt, 0);
+      if (live !== false && !(c as { still?: boolean }).still && !gore.owns(c) && !gore.downed(c)) c.anim.update(ctx.time.dt, 0);
       (c as { tick?(dt: number): void }).tick?.(ctx.time.dt);
     }
     physics.step(ctx.time.dt);
