@@ -331,7 +331,8 @@ Third-person hands use a different bind frame: fingers continue the elbow-to-wri
 `docs/proposals/katana-animation-neon-briefs.md`, "The hooks"). `models/sword.ts` holds the model and `swordDef`;
 `swordClip.ts` every move (rest, the cuts, stab, flurry, spin, wave, cleave, the draw) and `KATANA_POSES` (`rest`, `guard`,
 and `load`/`contact`/`end` for each cut, stab, spin, wave and cleave: execution scenes start from these, they do not copy
-them); `swordGuard.ts` the guard (`windup`, `COCK`) and the block reaction (`a.parry`, `PARRY`); `swordSmear.ts` the trail
+them); `swordGuard.ts` the centred guard stance (`windup`, `COCK`) and anime deflect/parry reaction (`a.deflect`, legacy
+`a.parry` fallback, `PARRY`); `swordSmear.ts` the trail
 behind the blade (`follow(look)`: the energy blade's blue trail as before, `ENERGY_TRAIL`; the steel blade's ribbon
 `STEEL_TRAIL` is off, `bright: 0`), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
 root and tip as last drawn). The hooks, each a no-op until something calls it:
@@ -350,6 +351,21 @@ root and tip as last drawn). The hooks, each a no-op until something calls it:
 - `MeleeSwing.lean` (camera lean during the load) and `SwingDef.impact`/`lean` are carried through the katana's chain map
   in `melee/data.ts`; no row sets them yet. `Melee.ts` does not pass `impact` to the rig or call the other hooks yet, and
   `ViewmodelRig` in `core/gameplay.ts` does not list them (the game-side job adds both).
+
+**Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK`, a centred
+two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 14%)`, leaning ~23 deg left of upright, flat toward the eye, passing
+~4.5% left of the crosshair with forearms meeting from the bottom corners) with a 3 s, ~0.5 cm tip breath. Raise takes
+140 ms (fast into a 3 deg overshoot at 100 ms, settling over 100..140 ms with a traveling mid-to-tip `smear.glint`);
+release eases back to `rest` in 160 ms (a left-click swing interrupts it cleanly). On every `a.deflect.n` increment (or a
+new legacy `a.parry >= 0`, mapped to `(0, -0.10, -0.60)`), the blade snaps in one frame to the far side of the cut point
+`P` — alternating right (odd) and left (even) with a deterministic 8-entry slant table (6..24 deg, no `Math.random`) and
+up to 6 cm hilt shift toward `P` — emitting a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across `P`, holding 60 ms
+with a 40 Hz / 1 deg decaying ring, and returning slow-fast-slow by 190 ms. Rapid shots chain straight from the current
+blade pose (at most 4 fans alive). A parry (`a.deflect.parry`) punches the hilt 8 cm forward and sweeps 150 deg across `P`
+with three overlapping golden-white fans (`[2.4, 2.2, 1.8]`, `0.14 s`) and a large star glint at `P`, ending with the tip
+aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. `swordGuard.ts` keeps its own `SwordSmear`
+instance on `model.root.parent` and flushes its fan/glint meshes once after each step so Frame 0 appears without
+Three.js's one-frame `onBeforeRender` attribute-upload lag.
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
 cleave|spin|wave|flurry|guard|stream|energy|sink`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_LOG=1` prints ends, contacts and
