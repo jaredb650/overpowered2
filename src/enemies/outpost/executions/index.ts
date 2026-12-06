@@ -1140,7 +1140,13 @@ export class Executions {
     const lo = run.prev;
     const hands = ctx.viewmodel.execHands as MaybeHands | undefined;
     // A prop the hand layer does not have (the katana and the sheath before piece E2) is left out, not a crash.
-    if (hands) for (const k of sc.props) if (k.t > lo && k.t <= t && hasProp(hands, k.prop)) hands.setProp(k.prop, k.hand, k.show, k.socket);
+    // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
+    if (hands) {
+      for (const k of sc.props) {
+        if (!(k.t > lo && k.t <= t) || !hasProp(hands, k.prop)) continue;
+        hands.setProp(k.prop, k.hand, k.show && !(run.energy && k.prop === 'sheath'), k.socket);
+      }
+    }
     for (const c of sc.cues) {
       if (!(c.t > lo && c.t <= t)) continue;
       this.cue(run, c);

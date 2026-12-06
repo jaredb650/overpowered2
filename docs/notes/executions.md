@@ -1075,3 +1075,101 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
    hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
    arm check again after every such move.
+
+### The quiet draw (`scenes/katanaDraw.ts`)
+
+The sword starts in its sheath at the left hip. The thumb pushes the guard out; the player dashes 2.9 m past him on his right
+side, drawing as they go; one rising cut goes through him while he is still on the screen; the player stops behind him, the
+sword out to the right, and holds still looking away. Blood shake. The look comes back over the right shoulder while the blade
+goes home: its back slides across the left hand to the mouth, the point drops in, it is pushed home, click. Then he splits on
+a slant. He is alive and locked from the cut to the click. 2.05 s, `stand` only. Tests: `scenes/katanaDraw.test.ts` (21).
+Live checks: `tools/scripts/exec-draw-live.mjs` (his trunk frame by frame, hips, screen place at 1.40, every sound with its
+time, the wrist timeline, the roll timeline, the travel).
+
+**Times.** Shown 0.18 (both hands bring the sheathed sword up from under the screen) · at the hip 0.30 · thumb 0.34
+(`katana_thumb`), still to 0.38 · dash and draw 0.38 (`blade_dash`, streaks, fov punch, the look let go) · `katana_shing` 0.40
+· the point leaves the mouth 0.425 · the flash 0.44 · the cutting part in his chest 0.45 · stopped dead 0.48 · dash over 0.50
+· the drip 0.75 · shake 0.86 · onto the left hand 1.08 to 1.20 (the look starts back) · his back's cut line 1.15 · slide to
+1.315, the point drops in by 1.34 (`katana_sheath`) · on him 1.40 · home 1.50 (`katana_click`; the energy blade
+`katana_energy_off`, its beam gone by 1.48) · kill 1.52 · halves let go 1.66 · both hands under the screen 1.86 · draw 1.88 ·
+free 2.05.
+
+**How it is made.**
+
+- **Everything is in view space, the player's frame,** because the player moves 2.9 m. The sheath is a line frame (`Line`:
+  where a seated guard sits, the way in, the edge side); the left hand is put on its mouth through the sheath's own sockets
+  (`leftOnMouth`), and while any of the blade is in the sheath it is placed by `sheathLine`. The katana prop hangs from the
+  right hand, so both hands bring the sheathed sword up together (the plan's right hand reaching for a hilt already in the
+  sheath would need the sword to hang from the left hand).
+- **The cut's plane is the slice plane as it will be at 0.45, read from him every frame** (`contactFrame`): his point now, less
+  the eye's travel from now to 0.45 (the steps and the camera's drop, both known ahead). The look is let go from 0.38, so that
+  stands still on the screen and the cutting part lands on him to the millimetre (test). The sheath turns into that plane as
+  the blade comes out, so the draw's last pose, the cut and the stop lie in one plane.
+- **The draw** (`drawLine`, `drawnAt`): the blade snaps out while the sheath is still at the hip, on the screen; the sheath
+  turns late (into the cut's plane) and the left hand pulls it back 0.2 m along its line. The blade turns about its length
+  with the sheath (the `turns` window 0.38 to `TURNED_BY`, one frame past the point leaving the mouth: the measure splits the
+  straddling frame, and the cut after it turns the blade not at all).
+- **The cut** (`cutPose`, `through`): three keys in the plane, where the blade left the mouth, the hit (worked back from his
+  point), the stop; the edge leads in the plane. The right hand holds the hilt turned (`gripRturn`) from 0.42 to 1.134 and
+  plain (`gripR`) before and after, changing only under the screen (`turnAt`); the shake is told turned.
+- **The sheathing** (`notoLine`, `notoPose`): the mouth comes up to the lower left, turned right; the blade lies across the
+  web 5 cm above the sheath's line, opened 16 degrees, and slides along its own length (no roll) until the point is 1.2 cm
+  short of the mouth; the point drops in (1.315 to 1.34); home along the sheath's curve, slow for the first third, still
+  moving at the click. Nothing of the blade is ever past the mouth off the slot (test).
+- **He turns to face where the player will be at the cut** (`FACE`, 11 degrees toward the line, 0.24 to 0.34), then is locked with a breath
+  (`BREATH`: his lean, head and knees between two settings every 0.15 to 0.2 s, one shiver at 0.95). The posture's tremble
+  moves only his hands, so the breath is what keeps his trunk alive.
+- **The cut line on his back only, at 1.15** (gore draws a line only where it faces the camera, and it drips): drawn late so
+  its drops have not pooled under him by the reveal. No blood on him at the cut (the plan's mist is left out: he does not
+  bleed until the split).
+
+**Different from the plan's table (7.2), and why.**
+
+| The table | Built | Why |
+|---|---|---|
+| dash line to (2.90, -0.45), passing 0.22 m from him level with him | 2.90 m on a line 26 degrees left, passing 0.62 m from his chest | the camera came within 0.26 m of him (limit 0.30); now 0.45 m |
+| dash eased `out` | eased `in`: 0.45 m by the cut, then 2.45 m in 0.05 s and a dead stop | with `out` the player is a metre past him at 0.45 and the cut is behind the eye; now he is on the screen when it lands |
+| slice normal [0.81, -0.58, 0] (54 degrees) | 36 degrees (`SLANT`), through his spine 10 cm under the chest's middle | at a sword's reach beside him the 54 degree plane is at the player's knees, and a blade in it bends the right wrist 150 to 180 degrees; the table's own cut "rises 15 degrees" |
+| he starts to turn away at 0.38 | turns to face the player's spot at the cut, 0.24 to 0.34 | the plane holds his front: facing the player it passes near the eye and the hands can reach it |
+| the right hand comes from low right to the hilt | both hands bring the sheathed sword up | the prop hangs from the right hand (see above) |
+| the blade points forward and right at 1.08, laid near the guard on the web | points into the sheath's line (left, down, back), the web point sliding toward the point | a blade laid that way never reaches the mouth; built as a real noto |
+| the flash and `cutLine` at 0.45, a blood mist | flash at 0.44 (the last frame he is in front), the line on his back at 1.15, no mist | at 0.45 he is already beside the player; the front line is never seen and drips |
+| ribbon 0.44 to 0.60 | 0.425 to 0.462 | in view space it lay as a white wedge over the floor through the stillness |
+| `part`, `slide` gore's | 0.7 m/s apart, 1.8 m/s along the cut | at 1.1 m/s the split did not read by 1.70 |
+
+**Measured** (`exec-measure.mjs` and `exec-draw-live.mjs`, Trooper, steel; the energy blade the same to the decimal):
+
+| Row | Number |
+|---|---|
+| K1 length, kill, kills | 2.05, 1.52, 1 |
+| K2 stand error, framing | 0.00 m, 0.02 deg |
+| K4 arc, point travel | 0.096 s, 2.76 m |
+| K5 edge lead | 8 deg in the player's frame (arm check); 118.7 deg in the world: from 0.45 to 0.50 the player moves at up to 49 m/s and that is most of the blade's motion in the world |
+| K6 stop: within, still | 0.00 s, 0.35 s |
+| K7 roll outside turns | 3.7 deg |
+| K9 wrists in the game, worst | R 42.5, L 38.9; no sleeve end seen |
+| K10 nearest, fov ratio, look after | 0.45 m, 1.000, 0 |
+| K12 contact | exact at 0.45 (test, under 1 mm); `muzzleGap` reads 5.5 cm, the chord between frames 16 ms apart across an arc at about 40 m/s |
+| K13 plane | 0.2 to 0.8 cm; 19.8 deg in the world (the dash, as K5) |
+| K15 flick: snap, line, from the feet | 0.064 s, 1.2 m, 1.11 m |
+| K16 player damage, clock scale | 0, unchanged (test) |
+| K21 sounds | each within one frame of its time (live list and test) |
+| 9.4 travel | 2.899 m |
+| 9.4 hips 0.45 to 1.52 | within 1.2 cm |
+| 9.4 on the screen at 1.40 | -0.06 across, -0.01 up (the middle) |
+| 9.4 blade on the sheath's line | from the point at the mouth (1.34) to home, on it to the millimetre; before, it rides the web above it (as built) |
+| victimStill | before the cut, no trunk bone still over 0.08 s; locked, median 1.0 to 1.2 mm a frame, never still over one frame (0.016 s) |
+| swing travel | hands 0.90 m in the draw-cut; the wrist's share of the blade's 130 degree turn 3 % |
+| sheath | no blade point off the slot inside the sheath's body; its far end never on the screen (test) |
+| `wall=1` | placed from another angle round him; nobody through a wall, the carry exact |
+
+**Not passed or not judged.**
+
+- **The arm check names two one-frame numbers:** the right palm 0.82 m from the eye at 0.40 (mid-draw, the arm at full
+  stretch; the game's live sleeve check sees no sleeve end) and the right wrist 52 degrees at 1.13 at 120 frames a second (the
+  hold changing under the screen; 42.5 at the game's 62.5). Both crossovers were scanned; neither goes under its limit with
+  the draw on the screen and the hold change under it.
+- K14 (pixels at the hand-off), K17 (frame time), K18 (Warden, Sniper, a step) not measured.
+- The top half's slide is judged by eye (the head bone is not what gore moves after the slice): apart at 1.84, legs standing
+  at 1.98.
+- The blood under him in the test page is his own: the test page's `stand` man is mortally wounded and bleeding before the tap.

@@ -12,7 +12,8 @@
  * What it is and is not. The hands, the arm solver, the props and their sockets, the scene's own keys and its
  * `hooks.frame` are the game's. The man is a stand-in: a Trooper's skeleton in its rest pose, standing `dist` metres off
  * (on his knees he is lowered 0.46 m, as measured in the test page); his posture keys are not played, only his `pull`,
- * `lift` and `yaw`. On `floor` and `downed` he lies down (`Lie`: on his back, his front or his left side; `layDown`):
+ * `lift` and `yaw`. The eye is carried along the scene's `steps` and the look let go by its `free` keys as the core does
+ * (the edge's lead is then read from the eye, so the carry is not the blade's travel). On `floor` and `downed` he lies down (`Lie`: on his back, his front or his left side; `layDown`):
  * a floored man where the core puts him (`dist` off, head toward the player, then the keys), a downed man or a `ground`
  * scene's man left where he fell, across the view with his head to the player's right and the floor under the scene's
  * ground anchor (`ground.anchor`, else his head) `dist` off, as the core places the player beside him. The look aims at the framing's point on him with the scene's camera keys. So wrists, sleeves, screen
@@ -32,7 +33,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, span, topOf, victimPoint,
+  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -220,6 +221,7 @@ export function twistAbout(from: THREE.Quaternion, to: THREE.Quaternion, axis: T
 }
 
 const deg = THREE.MathUtils.radToDeg;
+const ZERO = new THREE.Vector3();
 const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2]);
 
 /**
@@ -286,8 +288,12 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
   const _palm = new THREE.Vector3(), _fing = new THREE.Vector3(), _pa = new THREE.Vector3(), _pb = new THREE.Vector3();
   const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
   const aim = { yaw: 0, pitch: 0 };
+  const free = { yaw: 0, pitch: 0, delta: NaN };
+  const _freeSpan: Span = { a: -1, b: -1, u: 0 };
   const cam = new THREE.Vector3();
   const eye = new THREE.Vector3();
+  const step = new THREE.Vector3();
+  const aimPoint = new THREE.Vector3();
 
   /** A key's palm point and directions, view space (the core's `anchor`). */
   const anchor = (k: HandKey, at: THREE.Vector3, palm: THREE.Vector3, fingers: THREE.Vector3): void => {
@@ -376,17 +382,34 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       enemy.yaw = stage.yaw + yaw;
       char.root.updateMatrixWorld(true);
     }
-    // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until the kill.
+    // The look: the eye lowered by the framing and the keys, carried along the scene's steps (forward is -Z, right +X, from
+    // the stand spot), aimed at the framing's point on him until the kill (after it, at where that point was), and let go
+    // as the core lets it go (`free`: the direction it had while `free` was last 0, the turn back followed frame to frame).
     const k = smoothstep(0, GLIDE, t);
     sampleCamera(scene.camera, t, cam);
-    eye.set(0, EYE - (framing.drop + cam.z) * k, 0);
-    if (!killed) {
-      victimPoint(char, framing.aim, undefined, _a).sub(eye);
+    sampleSteps(scene.steps, t, step);
+    eye.set(step.z, EYE - (framing.drop + cam.z) * k, -step.x);
+    if (!killed) victimPoint(char, framing.aim, undefined, aimPoint);
+    if (!killed || (scene.steps && scene.steps.length > 0)) {
+      _a.subVectors(aimPoint, eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);
       aim.pitch = Math.atan2(_a.y, Math.hypot(_a.x, _a.z));
     }
+    const f = sampleFree(scene.camera, t, _freeSpan);
+    if (f <= 0) {
+      free.yaw = aim.yaw;
+      free.pitch = aim.pitch;
+      free.delta = NaN;
+    } else if (f >= 1) free.delta = NaN;
+    else {
+      const raw = wrapAngle(aim.yaw - free.yaw);
+      free.delta = Number.isNaN(free.delta) ? raw : free.delta + wrapAngle(raw - free.delta);
+    }
+    const delta = Number.isNaN(free.delta) ? wrapAngle(aim.yaw - free.yaw) : free.delta;
+    const lookYaw = free.yaw + delta * (1 - f);
+    const lookPitch = free.pitch + (aim.pitch - free.pitch) * (1 - f);
     camera.position.copy(eye);
-    camera.rotation.set(aim.pitch + cam.y, aim.yaw + cam.x, 0, 'YXZ');
+    camera.rotation.set(lookPitch + cam.y, lookYaw + cam.x, 0, 'YXZ');
     camera.updateMatrixWorld(true);
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
 
@@ -436,9 +459,12 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       const q = (baseS ?? model.root).getWorldQuaternion(new THREE.Quaternion());
       prop = { id, base: screen(base), tip: screen(tip) };
       // In the world, so the look's own turn is not counted as the blade's travel (the katana: -Z the blade, -Y the edge).
+      // A scene that carries the player (`steps`): from the eye, so the carry is not counted either (what the arms do; the
+      // blade's travel in the world, the dash in it, is exec-measure's K5).
       const cq = camera.quaternion;
+      const from = scene.steps && scene.steps.length > 0 ? eye : ZERO;
       w = {
-        tip: toWorld(tip, new THREE.Vector3()), base: toWorld(base, new THREE.Vector3()), part: toWorld(part, new THREE.Vector3()),
+        tip: toWorld(tip, new THREE.Vector3()).sub(from), base: toWorld(base, new THREE.Vector3()).sub(from), part: toWorld(part, new THREE.Vector3()).sub(from),
         edge: new THREE.Vector3(0, -1, 0).applyQuaternion(q).applyQuaternion(cq), flat: new THREE.Vector3(1, 0, 0).applyQuaternion(q).applyQuaternion(cq),
         dir: new THREE.Vector3().subVectors(tip, base).normalize().applyQuaternion(cq), q: q.clone(),
       };
