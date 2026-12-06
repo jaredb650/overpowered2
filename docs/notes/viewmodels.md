@@ -341,7 +341,7 @@ root and tip as last drawn). The hooks, each a no-op until something calls it:
 - `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
 - `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags
   `a.swingP` by `ViewDef.drag[kind]` = [share of speed, ms]: the move's own clock runs on, so it still ends on time (light3
-  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.2, 30]. Animation only,
+  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.25, 70]. Animation only,
   no time scaling.
 - `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
   reaction as `swing('block', 0.16)` does (still works on its own).

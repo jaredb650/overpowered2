@@ -359,7 +359,7 @@ export function swordDef(kit: Kit): ViewDef {
     bladeTip: GUARD_Z - 0.008 - BLADE_LEN,
     // After a contact (Rig.contact) the swing slows to this share of its speed for this many ms, then catches up and ends on
     // time. The plan's first numbers (docs/proposals/katana-animation.md, section 2); the swings job tunes them.
-    drag: { flesh: [0.33, 40], kill: [0.33, 55], hard: [0.2, 30] },
+    drag: { flesh: [0.33, 40], kill: [0.33, 55], hard: [0.25, 70] },
     animate: a => {
       clip(a);
       energize(model, smear, clock, a);

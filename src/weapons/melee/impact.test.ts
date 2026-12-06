@@ -110,11 +110,13 @@ describe('the katana blow lands as the blade arrives', () => {
     const d = r.enemies.add(0, -(1.8 + 0.35));
     const start = r.ctx.time.elapsed;
     const t = untilStruck(d.hits);
-    // The swing has no lean: its one kick is the blow's.
-    expect(told.kicks).toHaveLength(1);
-    // On the frame of the blow (the press frame plus `t`), not the click's.
-    expect(told.kicks[0]! - start).toBeCloseTo(t + 1 / FPS, 6);
-    expect(told.kicks[0]! - start).toBeGreaterThan(2 / FPS);
+    // Two kicks: the swing's lean against the cut on the click (it has one), then the blow's kick as it lands.
+    expect(MELEE.sword.chain[0]!.lean).toBeDefined();
+    expect(told.kicks).toHaveLength(2);
+    expect(told.kicks[0]! - start).toBeCloseTo(1 / FPS, 6);
+    // The blow's on its frame (the press frame plus `t`), not the click's.
+    expect(told.kicks[1]! - start).toBeCloseTo(t + 1 / FPS, 6);
+    expect(told.kicks[1]! - start).toBeGreaterThan(2 / FPS);
     r.run(0.3, FPS);
     expect(told.contacts).toEqual(['flesh']);
   });
