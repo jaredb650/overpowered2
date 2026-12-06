@@ -1373,6 +1373,12 @@ declare module './contracts' {
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
+    /**
+     * A katana kill's cut went through these plates (bit i: `Enemy.plates[i]`) and broke them (gore/armourCut.ts), where the
+     * kill was decided; `bones` the bone of each, lowest bit first. Emitted ahead of the cut's own `enemy:severed`; co-op sends
+     * it so every screen bursts the same plates.
+     */
+    'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };

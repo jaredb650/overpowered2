@@ -1050,6 +1050,43 @@ clears `slicePlaneNormal`, so the kill's wire carries no slice bit. A guest show
 (level cut through the neck from the shooter's own strike) and `sword-combined` (level at the elbows across the belly): the
 same parts off and the trunk sliced on every screen, host and guest firing.
 
+**Armour the cut goes through bursts** (owner, 2026-12-06, branch `katana-armor-break`; `gore/armourCut.ts`, `armourCut`,
+pure, `armourCut.test.ts`; applied in `DamageModel.routeKatana` / `cutArmour`, `enemies/damage.ts`). On the same katana kills
+as the routing above (the chain, the cleave, the tornado, the flying slash's far hits; the stabs and the flurry carry no plane;
+not the energy blade, whose kill is not routed), right after `routeCut` and before any cut is made:
+
+- Each plate still on him (`Enemy.plates`: vest, back plate, belly plate, sleeves, thigh plates, the helmet, his own worn helmet
+  prop) is its mesh's geometry box where the mesh sits now. The plane crosses it when the box straddles the plane with 15 % of
+  each half-size trimmed off (`ARMOUR_CUT.inset`), so a plane that only grazes the rim leaves it.
+- Only what the cut takes counts: when the route slices, every plate the plane crosses; a beheading or a limb taken with no
+  slice, only plates on the head or on the limbs that come off. So a neck cut under the helmet leaves it on the head that
+  flies (the worn helmet's box starts 1 cm above the top of the neck band, 3.3 cm with the trim), and a level neck swipe that
+  clips a shoulder plate leaves the shoulder and its plate.
+- Each crossed plate breaks by the plates' own break (`shootOff`: sparks, ring, `armor_plate_off`, `PlateDebris.launch`), always
+  shattering into its shards (chance 1) and thrown along the blade's push (`d.dir`) rather than back up a round's line. His
+  `armor` drops by what the plate had. Breaking first means a severed head or limb carries no copy of a plate that went
+  (`SeveredPart.pose` clones only props still on their bone).
+- **The blow meets only a plate its plane touches.** Before this, a katana blow met plates by region like a round
+  (`plateFor`): the helmet covers the region `head`, and the neck's bone is in that region, so the neck cut (which `Melee`
+  aims 3 cm up the neck, square to the neck-to-head line) wore the helmet and broke it before the kill. That is what the last
+  agent saw as katana cuts "knocking the plate off". Now, on the same routed katana hits (killing or not), the plate `plateFor`
+  picks is passed over when the cut's plane does not touch its box (`bladeMeets`, no rim trimmed off), so the neck cut goes in
+  under the helmet (the worn helmet's box starts 5 cm above that cut: `armourCut.test.ts`). A plate the blow did meet and
+  break on the way is spent and is not broken twice.
+
+Measured on the Test Range (`KAT=plates tools/scripts/katana-clip.mjs`, troopers in the rifleman's carrier and helmet, 2.2 m
+off): a flat cut through the carrier (cut at 1.27 m) bursts it and leaves the helmet; a flat cut across the belly (1.0 m, under
+the carrier's bottom edge at 1.10 m) leaves it on; a flat neck cut beheads him and the head flies with its helmet on (no
+plate sound); a flat cut through the helmet (1.66 m) bursts the helmet only; swing 1's steep cut bursts the carrier, and the
+helmet too when it lands through the head. One `armor_plate_off` a plate broken.
+
+Co-op: the host decides. `enemy:armourCut` (the mask, bit i for plate i, and each plate's bone) goes out as `plates`, a
+`fact`, ahead of the cut's `sever` events and the `kill`; a guest bursts the same plates on its copy
+(`DamageModel.armourCutShown`). A guest's copy of an outpost soldier wears only his helmet (`net/world/replicas.ts` fits
+`[HELMET]` whatever his kit), so the guest matches by bone (`matchPlates`): the helmet is found, the carrier it does not wear
+is skipped. A guest playing its own sure kill ahead of the host bursts its own copy's plates; the host's `plates` then finds
+them gone. Matrix row `sword-armor-break`.
+
 **The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
 (`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
 

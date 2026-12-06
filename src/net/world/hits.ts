@@ -48,6 +48,11 @@ export type HitEvent =
   | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
+  /**
+   * The plates a katana kill's cut went through (`enemy:armourCut`), bit i for plate i: broken on every screen ahead of the
+   * cut's `sever` and the `kill`, which come after it in the same order they were made.
+   */
+  | { t: 'plates'; uid: number; m: number; b: number[]; d: WireHit }
   /** A long bone stripped. The point and direction in the hit are in the struck bone's frame. */
   | { t: 'strip'; uid: number; d: WireHit }
   /** A living trunk opened. The round's two torso bits carry the decision. */
@@ -142,6 +147,10 @@ export class Hits implements WorldModule {
         w.send({ t: 'kill', uid: event.enemy.uid, id: event.enemy.id, at: event.enemy.position.toArray() as Vec, yaw: event.enemy.yaw,
           gib: event.gibbed, by, head: event.headshot, k: packKill(w.manager.model.foundKill), d: packHit(event.damage) });
       });
+      // With each plate's bone, lowest bit first: a guest's copy of a soldier wears another list (damage.ts `armourCutShown`).
+      w.listen('enemy:armourCut', ({ enemy, plates, bones, damage }) => {
+        w.send({ t: 'plates', uid: enemy.uid, m: plates, b: [...bones], d: packHit(damage) });
+      });
       // One event a cut, at the region it was made: a cut that takes two regions is still one limb.
       w.listen('enemy:severed', event => {
         if (event.cut) w.send({ t: 'sever', uid: event.enemy.uid, region: event.cut, by: this.shooterSlot(), d: packHit(event.damage) });
@@ -153,6 +162,7 @@ export class Hits implements WorldModule {
     w.router.guest('nack', (value, _from, now) => this.nackIn(value, now));
     w.router.guest('strip', value => this.stripIn(value));
     w.router.guest('sever', value => this.severIn(value));
+    w.router.guest('plates', value => this.platesIn(value));
     w.router.guest('torsoOpen', value => this.torsoOpenIn(value));
   }
 
@@ -457,6 +467,21 @@ export class Hits implements WorldModule {
     this.w.ctx.gore.stripLimb?.(char, damage);
   }
 
+  /** Guest: the plates the host's katana kill cut through, burst here too (damage.ts `armourCutShown`). */
+  private platesIn(value: Extract<HitEvent, { t: 'plates' }>): void {
+    const enemy = this.replicas.enemy(value.uid) ?? this.foretold.get(value.uid)?.body;
+    if (!enemy) {
+      this.replicas.whenSeen(value.uid, () => this.platesIn(value));
+      return;
+    }
+    const bones = enemy.char.rig.bones.length;
+    if (enemy.uid !== value.uid || !Number.isInteger(value.m) || value.m <= 0 || !Array.isArray(value.b)
+      || value.b.length > 31 || !value.b.every(b => Number.isInteger(b) && b >= 0 && b < bones)) return;
+    const damage = unpackHit(value.d, bones);
+    if (!damage) return;
+    this.w.manager.model.armourCutShown(enemy, value.m, value.b, damage);
+  }
+
   private severIn(value: Extract<HitEvent, { t: 'sever' }>): void {
     const { manager, session, ctx } = this.w;
     const enemy = this.replicas.enemy(value.uid);
@@ -668,4 +693,4 @@ function copyDamage(out: DamageInfo, d: DamageInfo): void {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', strip: 'fact', torsoOpen: 'fact' };
+export const HITS_WIRE: import('../pressure').WireClasses<HitEvent> = { hitfx: 'cosmetic', ack: 'fact', kill: 'fact', sever: 'fact', plates: 'fact', strip: 'fact', torsoOpen: 'fact' };

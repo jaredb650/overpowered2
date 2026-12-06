@@ -164,6 +164,15 @@ export default async function setup(page, h) {
       return v;
     };
   }, [KAT, NOBED, process.env.KAT_PITCH ?? '', SOLO].join(','));
+  // KAT=plates: the rifleman's plate carrier and helmet (enemies/wounds/armour.ts), to fit on the range's troopers (who wear none).
+  // KAT_CHEST, KAT_BELLY, KAT_NECK, KAT_HEAD, KAT_STEEP: the camera's pitch for each of its cuts.
+  if (KAT === 'plates') await page.evaluate(async pitches => {
+    const A = await import('/src/enemies/wounds/armour.ts');
+    window.__kits = { rifle: A.ARMOUR.rifle, helmet: [A.HELMET] };
+    window.__pitches = pitches;
+  }, Object.fromEntries(['CHEST', 'BELLY', 'NECK', 'HEAD', 'STEEP'].filter(k => process.env[`KAT_${k}`]).map(k => [k, Number(process.env[`KAT_${k}`])])));
+  // KAT_BEFORE=1: the cut breaks no armour (the build before katana-armor-break), for a before/after pair.
+  if (KAT === 'plates' && process.env.KAT_BEFORE === '1') await page.evaluate(() => { window.__op2.ctx.enemies.model.cutArmour = () => {}; });
   await h.sleep(900);
   await page.evaluate(() => window.__aim());
   await h.sleep(50);
@@ -192,7 +201,7 @@ export async function during(page) {
       ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
     };
     const key = (a, on) => () => input.simulate(a, on);
-    if (['reel', 'combos', 'neck', 'joints', 'stab2', 'shake', 'gash'].includes(KAT)) {
+    if (['reel', 'combos', 'neck', 'joints', 'stab2', 'shake', 'gash', 'plates'].includes(KAT)) {
       const lab = window.__lab;
       const V = P.position.constructor;
       const a = ctx.viewmodel.a;
@@ -200,12 +209,15 @@ export async function during(page) {
       const severs = [];
       const offKill = ctx.events.on?.('enemy:killed', k => kills.push({ t: Math.round(performance.now() - t0), sliced: !!k.sliced, source: k.damage?.source }));
       const offSever = ctx.events.on?.('enemy:severed', s => severs.push({ t: Math.round(performance.now() - t0), region: s.region, cut: s.cut ?? null }));
+      const plates = [];
+      const offPlates = ctx.events.on?.('enemy:armourCut', p => plates.push({ t: Math.round(performance.now() - t0), mask: p.plates, y: +p.damage.point.y.toFixed(2) }));
       const finish = () => setTimeout(() => {
         offKill?.();
         offSever?.();
+        offPlates?.();
         input.simulate('fire', false);
         input.simulate('aim', false);
-        done({ inputs, kills, severs, sounds: window.__sndLog, counts: { ...ctx.audio.counts }, meters: { pre: ctx.audio.mixer.peakPre, post: ctx.audio.mixer.peakPost }, liveAtStart, cuts: window.__cuts });
+        done({ inputs, kills, severs, plates, left: (window.__dressed ?? []).map(m => m.plates.map(p => p.hp > 0 ? 'on' : 'off').join('/')), sounds: window.__sndLog, counts: { ...ctx.audio.counts }, meters: { pre: ctx.audio.mixer.peakPre, post: ctx.audio.mixer.peakPost }, liveAtStart, cuts: window.__cuts });
       }, 1500);
       const note = what => inputs.push({ i: what, t: Math.round(performance.now() - t0), frame: ctx.time.frame });
       // One step a frame; each step returns true when it is done.
@@ -256,7 +268,29 @@ export async function during(page) {
       ];
       const stab = (pitch, settle = 50) => [run(() => { P.pitch = pitch; }), wait(3), press('aim', true), wait(3), press('aim', false), until(idle), wait(settle)];
       const placeAt = (kind, ahead, side, hp) => run(() => { const m = lab.spawner.place(kind, at(ahead, side), 'off'); if (m) { m.health = hp; m.yaw = P.yaw; } note(`placed ${kind}`); });
-      if (KAT === 'neck') {
+      // KAT=plates: cuts through armour (katana-armor-break): `kit` is 'rifle' (plate carrier and helmet) or 'helmet' (one kit a
+      // scene: a pooled body keeps the plate meshes of the first kit it was fitted with, EnemyManager.fitPlates).
+      const plated = (swing, pitch, kit, yaw, hold = 80, dist = 2.2) => [
+        turn(yaw, 12), run(() => { P.pitch = pitch; }), wait(4), press('fire', true),
+        until(() => a.swing === swing),
+        run(() => {
+          const m = lab.spawner.place('trooper', at(dist, 0), 'off');
+          if (m) { ctx.enemies.fitPlates(m, window.__kits[kit]); m.health = 1; m.yaw = P.yaw; (window.__dressed ??= []).push(m); }
+          note(`${kit} ${swing} ${pitch}`);
+        }),
+        until(() => a.swing === swing && a.swingP > 0.3), press('fire', false), until(idle), wait(hold),
+      ];
+      if (KAT === 'plates') {
+        const pitch = name => window.__pitches?.[name] ?? { CHEST: -0.2, BELLY: -0.3, NECK: -0.1, HEAD: 0.0, STEEP: -0.18 }[name];
+        steps = [
+          wait(10),
+          ...plated('light3', pitch('CHEST'), 'rifle', 0),      // flat through the plate carrier: it bursts, the helmet stays
+          ...plated('light3', pitch('BELLY'), 'rifle', 0.9),    // flat across the belly, under the carrier: it stays on
+          ...plated('light3', pitch('NECK'), 'rifle', -0.9),    // flat at the neck, under the helmet: the head goes with it on
+          ...plated('light3', pitch('HEAD'), 'rifle', 1.8),     // flat through the helmet: it bursts
+          ...plated('light1', pitch('STEEP'), 'rifle', -1.8),   // the steep cut down through him: carrier and helmet both
+        ];
+      } else if (KAT === 'neck') {
         steps = [wait(10), ...cut('light3', -0.1, 'trooper', 0), ...cut('light3', -0.1, 'trooper', 0.9), ...cut('light3', -0.1, 'trooper', -0.9), turn(0, 20), wait(40)];
       } else if (KAT === 'joints') {
         steps = [
