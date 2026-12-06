@@ -24,7 +24,7 @@ import { EmissiveLines } from './EmissiveLines';
 import { XRay } from './XRay';
 import { PropBatcher } from './PropBatcher';
 
-type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray';
+type ListMode = 'all' | 'opaque' | 'decals' | 'transparent' | 'shadowStatic' | 'shadowDynamic' | 'xray' | 'occluder';
 
 interface RenderItem {
   object: THREE.Object3D;
@@ -66,7 +66,23 @@ const INVALIDATE_COLOR = [0x8ce0 /* COLOR_ATTACHMENT0 */];
 /** Isolated layers so single-purpose passes skip traversing the rest of the world. */
 const DECAL_LAYER = 1;
 const XRAY_LAYER = 4;
+const OCCLUDER_LAYER = 5;
 const NOOP_MATRIX_WORLD = (): void => {};
+/** Sentinel clear value for viewOccTarget (RGBA16F): any shaded pixel writes alpha >= 0, untouched/occluded pixels stay -1. */
+const CLEAR_OCC = new Float32Array([0, 0, 0, -1]);
+/** Copies only visible (unoccluded) viewmodel pixels and their [0, VIEW_DEPTH_MAX] depth onto sceneTarget. */
+const VIEW_OCC_MERGE_FRAG = /* glsl */ `
+uniform sampler2D tViewColor;
+uniform sampler2D tViewDepth;
+out vec4 outColor;
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 vm = texelFetch(tViewColor, p, 0);
+  if (vm.a < -0.5) discard;
+  outColor = vm;
+  gl_FragDepth = texelFetch(tViewDepth, p, 0).r;
+}
+`;
 
 export class Renderer implements RenderSystem {
   readonly renderer: THREE.WebGLRenderer;
@@ -136,6 +152,32 @@ export class Renderer implements RenderSystem {
   private lastCalls = 0;
   private lastTriangles = 0;
   private fallbackClock = new THREE.Timer();
+  /** Execution-only victim subtree whose opaque meshes hide viewmodel pixels behind them. */
+  private viewOccluderRoot: THREE.Object3D | null = null;
+  private viewOccTarget: THREE.WebGLRenderTarget | null = null;
+  private sceneColorDepth: THREE.WebGLRenderTarget | null = null;
+  private viewOccMerge: FullscreenPass | null = null;
+  private readonly occluderCam = new THREE.PerspectiveCamera();
+  private readonly occluderDepthMat = new THREE.MeshDepthMaterial({
+    colorWrite: false, depthWrite: true, depthTest: true,
+    polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2,
+  });
+  private readonly occluderMeshes: THREE.Object3D[] = [];
+  private readonly occluderSet = new Set<THREE.Object3D>();
+  private readonly collectOccluder = (o: THREE.Object3D): void => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || o.userData.shadowOnly === true) return;
+    const mat = m.material;
+    if (Array.isArray(mat)) {
+      let anyOpaque = false;
+      for (let i = 0; i < mat.length; i++) if (!mat[i]!.transparent) { anyOpaque = true; break; }
+      if (!anyOpaque) return;
+    } else if (mat && (mat as THREE.Material).transparent) {
+      return;
+    }
+    this.occluderMeshes.push(o);
+    this.occluderSet.add(o);
+  };
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -201,6 +243,8 @@ export class Renderer implements RenderSystem {
     this.scene.matrixWorldAutoUpdate = false;
     this.viewScene.matrixAutoUpdate = false;
     this.viewScene.matrixWorldAutoUpdate = false;
+    this.occluderCam.matrixAutoUpdate = false;
+    this.occluderCam.matrixWorldAutoUpdate = false;
 
     this.hookRenderList(this.scene);
     this.hookRenderList(this.viewScene);
@@ -252,6 +296,16 @@ export class Renderer implements RenderSystem {
     this.postState.setSpeed(0);
     this.postState.setLowHealth(0);
     this.xray.clear();
+    this.viewOccluderRoot = null;
+  }
+
+  /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
+  setViewOccluder(root: THREE.Object3D | null): void {
+    this.viewOccluderRoot = root;
+  }
+
+  get viewOccluder(): THREE.Object3D | null {
+    return this.viewOccluderRoot;
   }
 
   /** Switches sky dome, directional sun/moon, PMREM reflections, baked sky irradiance, and fog haze. */
@@ -361,6 +415,15 @@ export class Renderer implements RenderSystem {
         list.transmissive.length = 0;
         break;
       }
+      case 'occluder': {
+        const set = this.occluderSet;
+        let n = 0;
+        for (const item of list.opaque) if (set.has(item.object)) list.opaque[n++] = item;
+        list.opaque.length = n;
+        list.transparent.length = 0;
+        list.transmissive.length = 0;
+        break;
+      }
       case 'shadowStatic':
       case 'shadowDynamic': {
         list.transparent.length = 0;
@@ -410,6 +473,15 @@ export class Renderer implements RenderSystem {
     this.hdrColorOnly?.dispose();
     this.depthCopy?.dispose();
     this.decalTarget?.dispose();
+    if (this.viewOccTarget) {
+      this.viewOccTarget.depthTexture?.dispose();
+      this.viewOccTarget.dispose();
+      this.viewOccTarget = null;
+    }
+    if (this.sceneColorDepth) {
+      this.sceneColorDepth.dispose();
+      this.sceneColorDepth = null;
+    }
 
     const hdr = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
     // Nothing reads hdrTarget's alpha channel (sceneTarget carries reflectivity in .a for SSR), so packed
@@ -452,6 +524,8 @@ export class Renderer implements RenderSystem {
     this.width = w;
     this.height = h;
     for (const t of [this.sceneTarget, this.hdrTarget, this.hdrColorOnly, this.decalTarget]) t.viewport.set(0, 0, w, h);
+    if (this.viewOccTarget) this.viewOccTarget.viewport.set(0, 0, w, h);
+    if (this.sceneColorDepth) this.sceneColorDepth.viewport.set(0, 0, w, h);
     this.depthRegion.max.set(w, h);
     this.bloom.setArea(w, h);
     this.gtao.setArea(w, h);
@@ -780,6 +854,83 @@ export class Renderer implements RenderSystem {
     scene.overrideMaterial = null;
   }
 
+  /** Lazily allocates the execution-only viewmodel occlusion target and merge pass on first use. */
+  private ensureViewOccTarget(): THREE.WebGLRenderTarget {
+    if (this.viewOccTarget && this.sceneColorDepth) return this.viewOccTarget;
+    const w = this.fullWidth;
+    const h = this.fullHeight;
+    const hdr = { type: THREE.HalfFloatType, format: THREE.RGBAFormat, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter };
+    const occDepth = new THREE.DepthTexture(w, h, THREE.FloatType);
+    occDepth.format = THREE.DepthFormat;
+    occDepth.minFilter = occDepth.magFilter = THREE.NearestFilter;
+    this.viewOccTarget = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthTexture: occDepth, depthBuffer: true });
+    this.viewOccTarget.viewport.set(0, 0, this.width, this.height);
+    this.sceneColorDepth = new THREE.WebGLRenderTarget(w, h, { ...hdr, depthTexture: this.sceneTarget.depthTexture!, depthBuffer: true });
+    this.sceneColorDepth.texture.dispose();
+    this.sceneColorDepth.texture = this.sceneTarget.texture;
+    this.sceneColorDepth.viewport.set(0, 0, this.width, this.height);
+    this.renderer.initRenderTarget(this.viewOccTarget);
+    this.renderer.initRenderTarget(this.sceneColorDepth);
+    if (!this.viewOccMerge) {
+      this.viewOccMerge = new FullscreenPass(VIEW_OCC_MERGE_FRAG, {
+        tViewColor: { value: this.viewOccTarget.texture },
+        tViewDepth: { value: this.viewOccTarget.depthTexture },
+      });
+      this.viewOccMerge.material.depthTest = true;
+      this.viewOccMerge.material.depthFunc = THREE.AlwaysDepth;
+      this.viewOccMerge.material.depthWrite = true;
+    } else {
+      this.viewOccMerge.uniforms.tViewColor!.value = this.viewOccTarget.texture;
+      this.viewOccMerge.uniforms.tViewDepth!.value = this.viewOccTarget.depthTexture;
+    }
+    return this.viewOccTarget;
+  }
+
+  /**
+   * Draws only the execution victim's visible opaque meshes depth-only into [0, VIEW_DEPTH_MAX] using the world
+   * camera's pose and the viewmodel camera's projection (shared FOV 1.000), so hardware depth testing hides any
+   * part of the first-person hands or prop that lies behind the victim's body.
+   */
+  private drawViewOccluderDepth(worldFrame: number): void {
+    const root = this.viewOccluderRoot;
+    if (!root) return;
+    const { renderer, scene, camera, viewCamera, worldStatic } = this;
+    const meshes = this.occluderMeshes;
+    const set = this.occluderSet;
+    meshes.length = 0;
+    set.clear();
+    root.traverseVisible(this.collectOccluder);
+    if (meshes.length === 0) return;
+
+    const cam = this.occluderCam;
+    cam.matrixWorld.copy(camera.matrixWorld);
+    cam.matrixWorldInverse.copy(camera.matrixWorldInverse);
+    cam.position.setFromMatrixPosition(camera.matrixWorld);
+    cam.projectionMatrix.copy(viewCamera.projectionMatrix);
+    cam.projectionMatrixInverse.copy(viewCamera.projectionMatrixInverse);
+    cam.layers.set(OCCLUDER_LAYER);
+
+    const prevOverride = scene.overrideMaterial;
+    const prevMode = this.listMode;
+    const savedFrame = renderer.info.render.frame;
+    scene.overrideMaterial = this.occluderDepthMat;
+    this.listMode = 'occluder';
+    if (worldStatic) worldStatic.visible = false;
+    for (let i = 0; i < meshes.length; i++) meshes[i]!.layers.enable(OCCLUDER_LAYER);
+    const gl = renderer.getContext() as WebGL2RenderingContext;
+    gl.depthRange(0, VIEW_DEPTH_MAX);
+    renderer.info.render.frame = worldFrame - 1;
+    renderer.render(scene, cam);
+    renderer.info.render.frame = savedFrame;
+    gl.depthRange(0, 1);
+    for (let i = 0; i < meshes.length; i++) meshes[i]!.layers.disable(OCCLUDER_LAYER);
+    if (worldStatic) worldStatic.visible = true;
+    this.listMode = prevMode;
+    scene.overrideMaterial = prevOverride;
+    meshes.length = 0;
+    set.clear();
+  }
+
   private drawShadow = (kind: ShadowPassKind, camera: THREE.Camera): void => {
     const dynamic = kind === 'dynamic';
     this.listMode = dynamic ? 'shadowDynamic' : 'shadowStatic';
@@ -882,30 +1033,60 @@ export class Renderer implements RenderSystem {
 
     // Viewmodel first, in a sliver of the depth range, then the world in the same target. One MSAA
     // surface and one resolve serve both, and the tiler never shades world pixels behind the gun.
+    // During an execution scene (`viewOccluderRoot` set), the world resolves first and the viewmodel
+    // is depth-tested against a victim-only prepass before merging visible viewmodel pixels onto it.
+    const occlude = this.viewOccluderRoot !== null && viewScene.visible;
+    const occ = occlude ? this.ensureViewOccTarget() : null;
     const target = this.sceneTarget;
     renderer.setRenderTarget(target);
     renderer.clear(true, true, false);
     this.listMode = 'opaque';
-    // three resolves and invalidates at the end of every render(). Hiding the sample count for this
-    // one call keeps the multisampled colour alive for the world pass that follows.
-    const samples = target.samples;
-    target.samples = 0;
-    gl.depthRange(0, VIEW_DEPTH_MAX);
-    engine.opViewPass.value = 1;
-    renderer.render(viewScene, viewCamera);
-    const viewFrame = renderer.info.render.frame;
-    engine.opViewPass.value = 0;
-    gl.depthRange(0, 1);
-    target.samples = samples;
-    if (shadowRan) {
-      // Reuse the dynamic shadow pass's frame counter so WebGLObjects skips re-updating skeletons and buffers.
-      const saved = renderer.info.render.frame;
-      renderer.info.render.frame = worldFrame - 1;
-      renderer.render(scene, camera);
-      renderer.info.render.frame = saved;
+    let viewFrame: number;
+    if (occ) {
+      if (shadowRan) {
+        const saved = renderer.info.render.frame;
+        renderer.info.render.frame = worldFrame - 1;
+        renderer.render(scene, camera);
+        renderer.info.render.frame = saved;
+      } else {
+        renderer.render(scene, camera);
+        worldFrame = renderer.info.render.frame;
+      }
+      renderer.setRenderTarget(occ);
+      renderer.state.buffers.color.setMask(true);
+      renderer.state.buffers.depth.setMask(true);
+      renderer.clear(false, true, false);
+      gl.clearBufferfv(gl.COLOR, 0, CLEAR_OCC);
+      this.drawViewOccluderDepth(worldFrame);
+      gl.depthRange(0, VIEW_DEPTH_MAX);
+      engine.opViewPass.value = 1;
+      renderer.render(viewScene, viewCamera);
+      viewFrame = renderer.info.render.frame;
+      engine.opViewPass.value = 0;
+      gl.depthRange(0, 1);
+      this.viewOccMerge!.render(renderer, this.sceneColorDepth!, true);
     } else {
-      renderer.render(scene, camera);
-      worldFrame = renderer.info.render.frame;
+      // three resolves and invalidates at the end of every render(). Hiding the sample count for this
+      // one call keeps the multisampled colour alive for the world pass that follows.
+      const samples = target.samples;
+      target.samples = 0;
+      gl.depthRange(0, VIEW_DEPTH_MAX);
+      engine.opViewPass.value = 1;
+      renderer.render(viewScene, viewCamera);
+      viewFrame = renderer.info.render.frame;
+      engine.opViewPass.value = 0;
+      gl.depthRange(0, 1);
+      target.samples = samples;
+      if (shadowRan) {
+        // Reuse the dynamic shadow pass's frame counter so WebGLObjects skips re-updating skeletons and buffers.
+        const saved = renderer.info.render.frame;
+        renderer.info.render.frame = worldFrame - 1;
+        renderer.render(scene, camera);
+        renderer.info.render.frame = saved;
+      } else {
+        renderer.render(scene, camera);
+        worldFrame = renderer.info.render.frame;
+      }
     }
 
     renderer.copyTextureToTexture(this.sceneTarget.depthTexture!, this.depthCopy.depthTexture!, this.depthRegion);
@@ -948,6 +1129,7 @@ export class Renderer implements RenderSystem {
     const savedTransparent = renderer.info.render.frame;
     renderer.info.render.frame = worldFrame - 1;
     renderer.render(scene, camera);
+    if (occlude) this.drawViewOccluderDepth(worldFrame);
     renderer.info.render.frame = viewFrame - 1;
     gl.depthRange(0, VIEW_DEPTH_MAX);
     engine.opViewPass.value = 1;

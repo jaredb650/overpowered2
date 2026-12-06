@@ -1416,6 +1416,7 @@ export class Executions {
     if (run.freed) return;
     run.freed = true;
     ctx.viewmodel.execHands?.own(false);
+    ctx.render.setViewOccluder?.(null);
     if (!run.drawn) {
       run.drawn = true;
       ctx.weapons.setHolstered(false);
@@ -1505,6 +1506,7 @@ export class Executions {
     const run = this.run;
     const hands = this.w.ctx.viewmodel?.execHands;
     if (!run || !hands) {
+      this.w.ctx.render.setViewOccluder?.(null);
       this.trackBones(this.focus?.e.char ?? null);
       return;
     }
@@ -1526,11 +1528,13 @@ export class Executions {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
-    const armsFov = t >= HOLSTERED && t < sc.drawAt ? cam.fov : run.viewFov0;
+    const handsActive = t >= HOLSTERED && t < sc.drawAt;
+    const armsFov = handsActive ? cam.fov : run.viewFov0;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
       view.updateProjectionMatrix();
     }
+    render.setViewOccluder?.(handsActive ? run.char.root : null);
     this.handTargets(run, hands);
     sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     // A hand on the prop's other grip goes there now: the prop's own hand is placed (its keys, then the hook).

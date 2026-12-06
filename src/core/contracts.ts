@@ -288,6 +288,8 @@ export interface RenderSystem extends GameSystem {
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
+  /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
+  setViewOccluder?(root: THREE.Object3D | null): void;
   drawCalls(): number;
   triangles(): number;
 }
