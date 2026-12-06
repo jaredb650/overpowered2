@@ -934,7 +934,6 @@ to 0.10 s.
 when put in his state). With a blade scene the side camera stands 3.4 m out, not 2.4. `state=floor` and `state=downed` work with
 `katanaStab`.
 
-
 ### The rising split and the blood shake (`scenes/katanaRise.ts`, `scenes/katanaShake.ts`): the template
 
 One two-handed cut, upward, from his left hip to his right shoulder; the halves hang together for gore's 0.14 s and fall away
@@ -1084,3 +1083,40 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
    hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
    arm check again after every such move.
+
+### `katanaSpin` (the spin cut)
+
+Two-handed full-body spin into a level horizontal waist cut with a 0.30 s delayed split, followed by the shared right-hand blood shake (`katanaShake.ts`).
+Lives in `src/enemies/outpost/executions/scenes/katanaSpin.ts` with tests in `src/enemies/outpost/executions/scenes/katanaSpin.test.ts`.
+
+- **Length / kill / stance:** `length = 1.65 s` (blood shake starts at `1.00 s`, weapon re-draw at `1.50 s`, imported directly from `./katanaShake`), `killAt = 0.70 s`, `blade: true`, `weapons: ['sword']`, `bodies: ['stand', 'kneel']`, `framing: stand { dist: 1.05, aim: 'belly', drop: 0 } / kneel { dist: 1.00, aim: 'belly', drop: 0.40 }`.
+- **Coil & beat (`0.20..0.36 s`):** Body winds right `-0.30 rad` (`~17°`) over `0.20..0.32 s` and holds `0.32..0.36 s` (`api.precut([SLICE_PLANE])` fires at `0.32 s`). The blade coils at the right hip pointing backwards and to the right (`COIL_ALPHA = -1.95 rad`, tip behind the player, slight `-0.08` hip-tuck pitch-down / `-8°` roll) so at no frame before `0.62 s` does the blade point at him or cross center; at most the hilt peeks at the bottom-right corner.
+- **Spin & extension (`0.36..0.62 s`):** Camera accelerates left from `-0.30` to `+5.00 rad` (`0.36 -> 0.48 -> 0.62`), sweeping him off the right edge by `~0.45 s`. Once he is off screen (`0.44..0.60 s`, inside `turns`), the blade extends sideways out to the right and levels onto `y = state.sliceY` (`TRAIL_ALPHA = -0.82 rad`, ribbon on) like a spinning top, while the left hand stays low at the right hip and joins `gripL` under the bottom of the screen (`0.60..0.67 s`) with locked plain grips (`TURN = { R: false, L: false }`, `HOLD = { R: false, L: false }`).
+- **Level waist cut & dead stop (`0.62..1.00 s`):** As he enters from the left edge (`yaw 5.00 -> 6.283 rad`, easing out over `0.62..0.74 s`), the level blade whips through his waist (`KILL_ALPHA = +0.15 rad` at `0.70 s`) to a dead stop out to the left (`END_ALPHA = +0.74 rad` at `0.74 s`), holding world-level until `HELD = 0.85 s` (`killAt + 0.15`) then view-space until `1.00 s`. Slice plane is `{ at: 'belly', off: [0, -0.03, -0.12], normal: [0, 1, 0] }` with `hold: 0.30`.
+- **Blood shake (`1.00..1.65 s`):** Shared `./katanaShake` (`shakeFrame`, `shakeCues`, `shakeCue`, `shakeTurn`, `shakeLeft`, `shakeRightOut`, `shakeHide`, `shakeLength`, `shakeDrawAt`) with `HOLD = { R: false, L: false }`.
+
+#### Measured (Back-right coil pass, `arm-check` + fixed views `metrics()`, shared host)
+
+- **`node tools/arm-check.mjs katanaSpin`:** `Nothing over the limits.` (worst wrists R `31°` at `1.03 s`, L `31°` at `0.67 s`; roll `0.4°`; `edgeLead` `10.0°`).
+- **`node tools/arm-check.mjs katanaSpin kneel`:** `Nothing over the limits.` (worst wrists R `33°` at `0.74 s`, L `32°` at `0.67 s`; roll `0.8°`; `edgeLead` `8.2°`).
+
+| Metric | `stand` (Trooper) | `kneel` (Trooper) |
+|---|---|---|
+| `wristL` / `wristR` | `40.95°` / `34.97°` | `44.73°` / `38.22°` |
+| `bladeRoll` / `edgeLead` | `3.01°` / `8.09°` | `4.93°` / `5.64°` |
+| `planeErr` (`deg` / `cm`) | `0.016°` / `0.00 cm` | `0.009°` / `0.00 cm` |
+| `stop` (`secs` / `still`) | `0.012 s` / `0.128 s` | `0.012 s` / `0.112 s` |
+| `flick` (`snap` / `len` / `fromFeet`) | `0.064 s` / `1.2 m` / `0.95 m` | `0.064 s` / `1.2 m` / `0.90 m` |
+| `camNearest` / `fovRatio` / `armEndSeen` | `0.989 m` / `1.000` / `false` | `0.924 m` / `1.000` / `false` |
+| `lookAfter` / `stepErr` / `kills` / `dmg` | `8.5e-7°` / `0` / `1` / `0` | `8.5e-7°` / `0` / `1` / `0` |
+| `frameMs` / `idleMs` / `worstMs` (with `api.precut`) | `5.087` / `3.783` / `42.9 ms` | `6.869` / `5.717` / `34.2 ms` |
+
+Known engine `NEED:` follow-ups outside `katanaSpin.ts` (handled separately):
+
+- **`gripErrL` (`index.ts`):** `measureKatana` compares raw wrist socket vs. palm (`6.762 cm`).
+- **`windup.still` / `cutTip.secs` (`cutMetrics.ts`):** The full-body spin moves the tip in world space during the 0.05 s pre-cut scan window.
+- **K14 `exec-still.mjs` with `&cam=side` (`src/sandbox/executions.ts`):** Frozen-clock side stills return `started: false`.
+- **Energy blade prop mesh / bloody player sword (`src/weapons/viewmodels/execution.ts` / `katanaKit.ts`):** Execution prop katana renders its steel blade mesh when `energy=1`, and the player's own weapon re-draws bloody in steel mode.
+
+
+
