@@ -103,7 +103,8 @@ their saves reload the page mid-capture. These are scripted stills, not a human 
 | `def.ts` | `ViewDef` (one per weapon), `Anim` (per-frame state a clip reads), `HandCtl` (where a hand wants to be) |
 | `arms.ts` | One skinned mesh per arm: sleeve, bracer, glove, 19 bones, two-bone IK |
 | `offhand.ts` | Left hand's own life: grenade, walkie, designator, sonar tap, stim injection |
-| `legs.ts` | First-person legs for a slide and a vault: three rigid pieces a leg, posed by a two-bone solve |
+| `legs.ts` | First-person legs: three rigid pieces a leg (meshes, `place()`), the slide and vault poses, and the kick driver (builds each kick's `KickFrame`, calls its pose, places the legs, takes the gun's `dip`) |
+| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
 | `poses.ts`, `curves.ts`, `spring.ts` | Finger poses, timing curves, exact closed-form springs |
 | `kit/mesher.ts` | Procedural hard-surface builder. A part's whole surface is one buffer. Normals go through the inverse transpose, so `sheared(zPerY)` (a leaning prism with a straight Z bore) shades true |
 | `kit/materials.ts` | The one shader for every opaque surface, the decal atlas, perk looks, light band |
@@ -436,7 +437,9 @@ Stills: `tools/out/carbine/`.
 | Gun placement | `pos`, `rot` in the `ViewDef`. Sword: `REST` |
 | Bob, sway, sprint pose | `sampleMotion` and `composeGun` in `rig.ts`. Mirror changes in `composeLeftGun` |
 | What a move does to gun and hand | `ANIM` and the targets in `src/player/moveAnim.ts`. Hand targets are view space, compressed to what the 58 degree view shows at arm's length: about 23 cm tall at 42 cm out |
-| Leg poses | `LEG_POSES` in `legs.ts`, body frame, eye at the origin |
+| Leg poses | Slide and vault: `LEG_POSES` in `legs.ts`, body frame, eye at the origin. Kicks: `POSES` and the move's `anim` in `kicks/ground.ts`, `air.ts` or `parkour.ts`, view space (`space: 'body'` turns a move with the look's pitch) |
+| A kick's camera, FOV, shake and swing sound | its `cues` in the same family file; `Kick.ts` plays them (`docs/notes/weapons.md`, "Kick cues") |
+| Is a kick right? | `KICK_LAWS_PRINT=<move> npx vitest run src/weapons/viewmodels/kicks/laws.test.ts --silent=false` prints its numbers against the nine laws; a move in its file's `DONE` list must pass. Pictures: `tools/scripts/kick-sheet.mjs` |
 | Sword arcs | `ARCS`, `AREA`, `SLAM_*`, `COCK`, `PARRY` in `models/sword.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
 | Key 5's other four | `REST` and `moves` in `models/knife.ts`, `crowbar.ts`, `shovel.ts`, `baton.ts`; the clip they share is `models/melee.ts` |
 | Dark or bright gun | `FILL_*`, `MOON_FLOOR` in `rig.ts`, the two floors in `LIGHT_BAND` |

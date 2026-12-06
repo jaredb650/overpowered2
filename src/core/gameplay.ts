@@ -192,10 +192,11 @@ export interface FireNote {
  * Something a melee swing drew in the air, for the other players' screens in co-op (weapons/melee/show.ts): a slash (`a`
  * centre, `b` normal, `c` start direction, `x` arc, `y` radius, `look` its SlashKind), a ring (`a` at, `b` facing, `x`
  * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), or a sound heard from the swinger
- * (`look` its id, `x` its pitch).
+ * (`look` its id, `x` its pitch), or a kick that threw the dead (`kick`: `a` origin, `b` direction, `x` impulse, `y` range,
+ * `look` the KickMove; kicks-and-parkour plan, K3).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -475,7 +476,21 @@ export type KickMove =
   | 'tornadoR'
   | 'wallKickL'
   | 'wallKickR'
-  | 'backKick';
+  | 'backKick'
+  /** Kicks-and-parkour plan (docs/proposals/kick-parkour.md 4.1): a lunge kick out of a forward dash. */
+  | 'dashKick'
+  /** A kick over the cover being vaulted. */
+  | 'vaultKick'
+  /** A kick at a man on the ledge being mantled. */
+  | 'ledgeKick'
+  /** In the air on the Jump Jet with Space held: a side kick driven down the look. */
+  | 'boostKick'
+  /** Over a stunned or kneeling man (a step, not a strike). */
+  | 'hopOver'
+  /** On the ground with S: a knee that pops him up. */
+  | 'groundKnee'
+  /** Animation only: the spring off a body after a landed kick. */
+  | 'springOff';
 
 /** Reload metadata passed to the viewmodel (empty vs tactical reload, plus tubular-magazine shell timings). */
 export interface ReloadMeta {
@@ -506,8 +521,15 @@ export interface ViewmodelRig extends GameSystem {
   /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
   cancelGrenade?(): void;
   swing(move: SwordMove, seconds: number): void;
-  /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
-  kick?(move: KickMove, seconds: number): void;
+  /**
+   * Plays a first-person kick or head stomp animation with the player's leg over `seconds`. `variant` picks the shape of a
+   * move that has more than one (viewmodels/kicks/types.ts `KickFrame.variant`). Optional for stand-in rigs.
+   */
+  kick?(move: KickMove, seconds: number, variant?: number): void;
+  /** The kick in progress has landed, `strength` 1 a normal hit: the leg takes the load. Optional for stand-in rigs. */
+  kickHit?(strength: number): void;
+  /** How far above (+) or below (-) the usual line the kick's target is at full reach, metres. Optional for stand-in rigs. */
+  kickAim?(metres: number): void;
   /** 0..1 charge or spin level, for the Lance and Buzzsaw. */
   setCharge(amount: number): void;
   setAkimbo(on: boolean): void;
@@ -1066,6 +1088,8 @@ export interface EnemySystem extends GameSystem {
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;
+  /** A stunned or kneeling man the player can hop over (kicks-and-parkour plan 3.8). Optional so a stand-in need not have it. */
+  hoppable?(e: EnemyInstance): boolean;
 }
 
 export type WavePhase = 'intermission' | 'spawning' | 'clearing' | 'boss';

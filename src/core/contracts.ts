@@ -708,9 +708,13 @@ export interface GoreSystem extends GameSystem {
   /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
-   * far end. The living are thrown by the hit that reaches them. Returns how many it threw.
+   * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the
+   * whole bodies it threw (at most 8).
    */
-  punt?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number, lift?: number): number;
+  punt?(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number,
+    lift?: number, out?: CorpseHit[],
+  ): number;
   /**
    * Vaporized: the body goes limp, floats up off the floor turning slowly, glows and burns away to ash, then is gone. Takes
    * ownership like `ragdoll`. Past its cap the body is ash on the spot. Optional so a stand-in need not have it.
@@ -1218,6 +1222,36 @@ export interface PlayerSystem extends GameSystem {
   readonly mantling: boolean;
   /** Going over cover. Optional so stand-in players need not carry it. */
   readonly vaulting?: boolean;
+  /** 0 to 1 through a mantle; optional so stand-in players need not carry it. */
+  readonly mantleProgress?: number;
+  /** The top of the ledge being mantled (world y). */
+  readonly mantleTopY?: number;
+  /** 0 to 1 through a vault. */
+  readonly vaultProgress?: number;
+  /** On a wall, climbing it. */
+  readonly climbing?: boolean;
+  /** On a wall, clinging to it. */
+  readonly clinging?: boolean;
+  /** The Jump Jet implant is fitted. */
+  readonly jumpJet?: boolean;
+  /** Jet fuel left, seconds. */
+  readonly jetFuel?: number;
+  /**
+   * Kicks-and-parkour plan (docs/proposals/kick-parkour.md): a landed kick gives back a dash charge, the double jump, a third
+   * of the jet's fuel, the spent wall and the slide boost.
+   */
+  refillMoves?(): void;
+  /** A kick just landed: a jump in the next 0.25 s springs off the body. */
+  kickContact?(): void;
+  /**
+   * A dash-like lunge along (`dirX`, `dirZ`) at `speed` for `seconds`, spending no charge and sending no `player:dashed`.
+   * `exit` is the flat speed left when it ends (a dash's own when not given).
+   */
+  kickLunge?(dirX: number, dirZ: number, speed: number, seconds: number, exit?: number): void;
+  /** A scripted arc over a man whose centre is `over`, clearing `topY`. False when there is no room. */
+  hopOver?(over: THREE.Vector3, topY: number): boolean;
+  /** Burns `seconds` of jet fuel at once for the boost kick. False when there is under 0.5 s. */
+  jetBoost?(seconds: number): boolean;
   /** The first-person body layer. Absent on stand-in players, and consumers then add nothing. */
   readonly moveAnim?: MovePose;
   /** 0 to 2, fractional while recharging. */
@@ -1502,8 +1536,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

@@ -30,18 +30,14 @@ import {
   FLYING_SIDE_KICK,
   KICK,
   LEG_SWEEP,
-  LEG_SWEEP_TIMING,
   ROUNDHOUSE,
   SLIDE_TACKLE,
-  SLIDE_TACKLE_TIMING,
   STOMP,
   TORNADO,
   WALL_KICK,
-  WALL_KICK_TIMING,
-  FLYING_KNEE_TIMING,
-  FLYING_SIDE_KICK_TIMING,
   isCrawlingProne,
   isGroundedOpponent,
+  timesOf,
 } from './Kick';
 
 let r: Range;
@@ -137,6 +133,36 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     expect(r.weapons.current).toBe('smg');
     expect(equipSpy).not.toHaveBeenCalled();
     audioPlay.mockRestore();
+  });
+
+  it('plays the move\'s cues (viewmodels/kicks) with the numbers it used inline: on the press, and once on the first hit', () => {
+    setup('smg');
+    const camKick = vi.spyOn(r.ctx.camera, 'kick');
+    const fov = vi.spyOn(r.ctx.camera as unknown as { fovPunch: (d: number, s: number) => void }, 'fovPunch');
+    const audioPlay = vi.spyOn(r.ctx.audio, 'play');
+    const vm = r.ctx.viewmodel as unknown as { kickHit?: (s: number) => void };
+    const hits: number[] = [];
+    vm.kickHit = (strength: number) => hits.push(strength);
+
+    r.enemies.add(0, -1.6);
+    press('melee');
+    expect(audioPlay).toHaveBeenCalledWith('kick_swing', { volume: 1, pitch: 1, pitchJitter: 0.05 });
+    expect(camKick).toHaveBeenCalledWith(-0.028, 0.016, -0.024);
+    expect(fov).toHaveBeenCalledWith(3.2, 0.12);
+    expect(hits).toEqual([]);
+    r.run(KICK.impactAt + 0.05);
+    expect(hits).toEqual([1]);
+    const onHit = camKick.mock.calls.filter(c => c[0] === 0.056);
+    expect(onHit).toHaveLength(1);
+    expect(Math.abs(onHit[0]![1])).toBeLessThanOrEqual(0.02);
+    expect(onHit[0]![2]).toBe(0.036);
+    expect(fov).toHaveBeenCalledWith(5.2, 0.16);
+    r.run(0.5);
+    expect(hits).toEqual([1]);
+    camKick.mockRestore();
+    fov.mockRestore();
+    audioPlay.mockRestore();
+    delete vm.kickHit;
   });
 
   it('still kicks on F when knife or sword is equipped, while left click slashes normally', () => {
@@ -677,15 +703,29 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     }
   });
 
-  it('every new move exports its timing for the animation pass, and the hits land inside the strike phase', () => {
-    for (const [t, k] of [
-      [WALL_KICK_TIMING, WALL_KICK], [LEG_SWEEP_TIMING, LEG_SWEEP], [SLIDE_TACKLE_TIMING, SLIDE_TACKLE],
-      [FLYING_SIDE_KICK_TIMING, FLYING_SIDE_KICK], [FLYING_KNEE_TIMING, FLYING_KNEE],
+  it('every move gives its phase times for the animation (timesOf), from its own tuning', () => {
+    for (const [move, k] of [
+      ['wallKickR', WALL_KICK], ['legSweepL', LEG_SWEEP], ['slideTackle', SLIDE_TACKLE],
+      ['flyingSideKick', FLYING_SIDE_KICK], ['flyingKnee', FLYING_KNEE], ['kick', KICK], ['diveKick', DIVE_KICK],
+      ['roundhouseR', ROUNDHOUSE], ['tornadoL', TORNADO], ['backKick', BACK_KICK],
     ] as const) {
+      const t = timesOf(move);
       expect(t.duration).toBe(k.duration);
-      expect(t.chamberEnd).toBe(k.impactAt);
-      expect(t.strikeEnd).toBe(k.liveEnd);
-      expect(0 < t.chamberEnd && t.chamberEnd < t.strikeEnd && t.strikeEnd < t.duration).toBe(true);
+      expect(t.chamberEnd).toBe(k.chamberEnd);
+      expect(t.impactAt).toBe(k.impactAt);
+      expect(t.liveEnd).toBe(k.liveEnd);
+      expect(0 < t.impactAt && t.impactAt < t.liveEnd && t.liveEnd < t.duration).toBe(true);
+    }
+    expect(timesOf('stomp').impactAt).toBe(STOMP.impactAt);
+  });
+
+  it('the new moves carry the plan\'s phase times: a wind-up, then the hit 0.03 to 0.05 s after it (plan 3.15)', () => {
+    for (const move of ['dashKick', 'vaultKick', 'ledgeKick', 'boostKick', 'groundKnee'] as const) {
+      const t = timesOf(move);
+      expect(0 < t.chamberEnd && t.chamberEnd < t.impactAt && t.impactAt < t.liveEnd && t.liveEnd <= t.duration).toBe(true);
+      const gap = t.impactAt - t.chamberEnd;
+      expect(gap).toBeGreaterThanOrEqual(0.03 - 1e-9);
+      expect(gap).toBeLessThanOrEqual(0.05 + 1e-9);
     }
   });
 

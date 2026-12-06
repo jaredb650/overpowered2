@@ -52,296 +52,12 @@ import { clamp, rand } from '../../core/math';
 import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { extraDamage } from '../../progression/implants';
+import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
 
-export const KICK = {
-  /** Total kick animation duration (seconds) — swift, snapping Sparta thrust. */
-  duration: 0.28,
-  /** Seconds after press when the boot first connects. */
-  impactAt: 0.04,
-  /** Seconds after press when the active strike window closes. */
-  liveEnd: 0.14,
-  /** Brief recovery gap after the kick finishes before another can begin. */
-  cooldown: 0.07,
-  /** Forward clearing reach from the player's eye (meters, plus target body radius). */
-  reach: 2.6,
-  /** Horizontal distance within which flanking enemies rubbing against the player are still cleared. */
-  pointBlank: 1.3,
-  /** Minimum horizontal dot product with view forward (~70° half-angle arc). */
-  minDot: 0.35,
-  /** Wide dot product inside pointBlank so close swarmers on your hips get shoved away. */
-  pointBlankDot: -0.05,
-  /** Vertical tolerance between player eye and enemy center/chest (meters). */
-  verticalReach: 1.85,
-  /** Base kick damage (primary value is heavy ragdoll knockback and space creation). */
-  damage: 35,
-  /** Knockback impulse force passed through DamageInfo. */
-  force: 190,
-  /** Hit-stop duration on non-lethal contact. */
-  hitStop: 0.055,
-  /** Hit-stop duration on a lethal Sparta kick. */
-  killStop: 0.08,
-  /** Camera trauma on impact. */
-  shake: 0.36,
-  /** Live grenade punt reach (meters). */
-  grenadeReach: 3.4,
-} as const;
-
-export const STOMP = {
-  /** Total stomp animation duration (seconds) — clearly readable hoist, slam, and skull crush-grind. */
-  duration: 0.42,
-  /** Seconds into the animation when the heel slams down onto the skull right inside the lower-center frame. */
-  impactAt: 0.14,
-  /** Recovery gap after a stomp finishes. */
-  cooldown: 0.08,
-  /** Horizontal reach from the player to trigger a fallback head stomp on a grounded enemy (meters). */
-  reach: 3.2,
-  /** Forgiving horizontal reach at the moment of heel impact so movement during windup still connects. */
-  impactReach: 4.2,
-  /** Maximum height above the player's feet for a grounded head (keeps airborne bodies from being stomped mid-flight). */
-  maxHeadHeight: 1.3,
-  /** Maximum height below the player's feet (stairs, curbs, ledges). */
-  minHeadHeight: -1.55,
-  /** Minimum 3D dot product with player.forward toward the grounded head/body (~44° cone). */
-  minDot3D: 0.72,
-  /** Maximum forward.y to trigger a fallback head stomp — must actually look down, never straight ahead or up. */
-  maxForwardY: -0.15,
-  /** Legacy horizontal dot (kept for compatibility). */
-  minDot: 0.0,
-  /** Legacy underfoot radius (kept for compatibility). */
-  underfoot: 1.65,
-  /** Guaranteed lethal finisher damage on grounded non-boss humanoids. */
-  damage: 1000,
-  /** Downward crush force passed through DamageInfo. */
-  force: 150,
-  /** Hit-stop on skull burst. */
-  hitStop: 0.08,
-  /** Camera trauma on skull burst. */
-  shake: 0.52,
-} as const;
-
-export const DIVE_KICK = {
-  duration: 0.42,
-  impactAt: 0.03,
-  liveEnd: 0.32,
-  cooldown: 0.08,
-  /** Max homing magnet acquisition range in front/below (meters). */
-  magnetReach: 7.2,
-  /** Minimum view-forward dot for dive-kick magnet lock. */
-  magnetMinDot: 0.48,
-  /** Horizontal homing velocity toward a locked enemy's chest (m/s). */
-  magnetSpeed: 17.5,
-  /** Free air-lurch forward speed when no enemy is in range (3rd-dash movement tech, m/s). */
-  lurchSpeed: 16.5,
-  /** Minimum vertical velocity granted on a free dive-kick air-lurch so it carries cleanly across gaps. */
-  lurchLift: 2.8,
-  /** Upward bounce velocity off an enemy's chest on dive-kick impact (m/s). */
-  bounceUp: 7.6,
-  /** Backward rebound velocity off an enemy's chest on dive-kick impact (m/s). */
-  bounceBack: 5.4,
-  reach: 2.85,
-  minDot: 0.2,
-  damage: 65,
-  force: 300,
-  hitStop: 0.075,
-  killStop: 0.095,
-  shake: 0.50,
-} as const;
-
-/** Airborne + W: one-legged flying side kick that launches the player far and flat. */
-export const FLYING_SIDE_KICK = {
-  duration: 0.48,
-  impactAt: 0.06,
-  liveEnd: 0.36,
-  cooldown: 0.1,
-  /** Homing reach (longer than the dive kick's 7.2 m) and cone (narrower than its 0.48 dot, about 52 degrees each side). */
-  magnetReach: 9.5,
-  magnetMinDot: 0.62,
-  /** Horizontal homing speed toward a locked enemy's chest (m/s). */
-  magnetSpeed: 22,
-  /** Free launch with nothing in range: forward speed is your forward speed + `lurchAdd`, at least `lurchSpeed`, at most `lurchCap`. */
-  lurchSpeed: 23,
-  lurchAdd: 10,
-  lurchCap: 30,
-  /** Upward speed the launch starts with: a flat, low arc. */
-  lurchLift: 0.8,
-  /** Seconds from the press that gravity is mostly held off while the leg is out, and the share of gravity taken off. */
-  holdEnd: 0.34,
-  gravityHold: 0.85,
-  /** Rebound off the enemy on contact (m/s). */
-  bounceUp: 5.2,
-  bounceBack: 3.0,
-  reach: 3.1,
-  minDot: 0.3,
-  damage: 85,
-  force: 380,
-  hitStop: 0.085,
-  killStop: 0.11,
-  shake: 0.6,
-} as const;
-
-/** Airborne + S: close-range flying knee that throws the enemy straight up. */
-export const FLYING_KNEE = {
-  duration: 0.38,
-  impactAt: 0.05,
-  liveEnd: 0.24,
-  cooldown: 0.08,
-  /** Short homing onto a close target. */
-  magnetReach: 4.2,
-  magnetMinDot: 0.5,
-  magnetSpeed: 12,
-  /** Small forward hop with nothing in range (m/s), once per airtime like the other air lurches. */
-  hopSpeed: 6,
-  hopLift: 3.2,
-  /** Bounce up off the knee's hit, keeping this share of your horizontal speed. */
-  bounceUp: 5.6,
-  bounceKeep: 0.3,
-  reach: 2.2,
-  minDot: 0.3,
-  /** Strike direction: this much along the kick, the rest straight up (damage.ts throws them up along it). */
-  away: 0.3,
-  damage: 65,
-  force: 300,
-  hitStop: 0.08,
-  killStop: 0.1,
-  shake: 0.5,
-} as const;
-
-/** Sliding + F: one leg driven straight forward along the slide into their shins and body. */
-export const SLIDE_TACKLE = {
-  duration: 0.36,
-  impactAt: 0.06,
-  liveEnd: 0.26,
-  cooldown: 0.08,
-  /** Forward speed added along the slide (m/s), at least `minSpeed`, at most `surgeCap` (or what you had + 2). */
-  surge: 3.2,
-  minSpeed: 12.5,
-  surgeCap: 19,
-  /** Share of the slide's speed kept when the boot meets a body, so he is thrown on ahead of you and not slid under. */
-  hitKeep: 0.55,
-  reach: 2.9,
-  minDot: 0.3,
-  damage: 50,
-  force: 280,
-  hitStop: 0.06,
-  killStop: 0.085,
-  shake: 0.44,
-} as const;
-
-/** Grounded + crouched + A/D: low spinning sweep toward the strafe side that takes the legs out. */
-export const LEG_SWEEP = {
-  duration: 0.42,
-  impactAt: 0.08,
-  liveEnd: 0.26,
-  cooldown: 0.1,
-  /** A small shift toward the strafe side as the body spins low (m/s). */
-  stepSide: 2.2,
-  reach: 2.7,
-  /** Spinning: catches anything ahead or to the sides, not straight behind. */
-  minDot: -0.35,
-  damage: 42,
-  force: 220,
-  hitStop: 0.06,
-  killStop: 0.085,
-  shake: 0.40,
-} as const;
-
-export const ROUNDHOUSE = {
-  duration: 0.30,
-  impactAt: 0.05,
-  liveEnd: 0.16,
-  cooldown: 0.07,
-  stepSide: 4.2,
-  stepFwd: 2.0,
-  reach: 2.75,
-  minDot: 0.05,
-  damage: 48,
-  force: 230,
-  hitStop: 0.06,
-  killStop: 0.085,
-  shake: 0.42,
-} as const;
-
-export const TORNADO = {
-  duration: 0.44,
-  impactAt: 0.07,
-  liveEnd: 0.28,
-  cooldown: 0.10,
-  /** Aerial hang/lift on launch (m/s). */
-  lift: 4.4,
-  /** Stylish lift sustain when the tornado connects in midair (m/s). */
-  bounceUp: 5.4,
-  sideSpeed: 7.5,
-  fwdSpeed: 4.5,
-  reach: 3.1,
-  minDot: -0.35,
-  damage: 75,
-  force: 290,
-  hitStop: 0.075,
-  killStop: 0.095,
-  shake: 0.54,
-} as const;
-
-/** On a wall (run, climb, cling) + F: spring off the wall, homing onto someone on its open side. */
-export const WALL_KICK = {
-  duration: 0.46,
-  impactAt: 0.05,
-  /** Live long enough to arrive: a man at the edge of `magnetReach` is in strike reach by about 0.25 s at `magnetSpeed`. */
-  liveEnd: 0.38,
-  cooldown: 0.08,
-  /** Homing reach from the body, and the least a target must stand out from the wall's plane (m): never through the wall. */
-  magnetReach: 8,
-  wallClear: 0.4,
-  /** Horizontal homing speed toward a locked enemy (m/s). */
-  magnetSpeed: 20,
-  /** Nobody in reach: off the wall at `springSpeed` along (out of the wall x `springOut` + look along the wall x `springLook`). */
-  springSpeed: 13,
-  springOut: 0.7,
-  springLook: 0.75,
-  /** Upward speed of the spring (m/s). */
-  lift: 6.8,
-  /** The view turns to the kick when it is more than this far off the look (radians): always off a climb or cling. */
-  faceTurn: 1.0,
-  bounceUp: 6.8,
-  bounceBack: 4.5,
-  reach: 3.0,
-  minDot: 0.1,
-  damage: 65,
-  force: 265,
-  hitStop: 0.07,
-  killStop: 0.09,
-  shake: 0.48,
-} as const;
-
-export const BACK_KICK = {
-  duration: 0.28,
-  impactAt: 0.04,
-  liveEnd: 0.14,
-  cooldown: 0.07,
-  pushBack: 5.5,
-  hitPushBack: 8.5,
-  reach: 2.65,
-  damage: 40,
-  force: 210,
-} as const;
-
-/**
- * When each of the newer moves' phases end, in seconds from the press, for the leg animation to key to: the chamber until
- * `chamberEnd` (the first hit can land there), the strike with the leg out and live until `strikeEnd`, the recovery until
- * `duration`. Taken from each move's tuning, so the animation and the hits stay in step.
- */
-export interface KickTiming {
-  readonly duration: number;
-  readonly chamberEnd: number;
-  readonly strikeEnd: number;
-}
-const timingOf = (t: { duration: number; impactAt: number; liveEnd: number }): KickTiming => ({
-  duration: t.duration, chamberEnd: t.impactAt, strikeEnd: t.liveEnd,
-});
-export const FLYING_SIDE_KICK_TIMING: KickTiming = timingOf(FLYING_SIDE_KICK);
-export const FLYING_KNEE_TIMING: KickTiming = timingOf(FLYING_KNEE);
-export const WALL_KICK_TIMING: KickTiming = timingOf(WALL_KICK);
-export const LEG_SWEEP_TIMING: KickTiming = timingOf(LEG_SWEEP);
-export const SLIDE_TACKLE_TIMING: KickTiming = timingOf(SLIDE_TACKLE);
+export * from './kickData';
+import {
+  BACK_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, TORNADO, WALL_KICK,
+} from './kickData';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
@@ -447,8 +163,11 @@ export class Kick {
   private duration = 0;
   private cooldownLeft = 0;
   private landed = false;
-  private stompPlunged = false;
   private bounced = false;
+  /** Cues of the move in progress: the timed ones already played (a bit each), and whether its kill and miss cues have. */
+  private cueMask = 0;
+  private killCued = false;
+  private missCued = false;
   private hitCount = 0;
   private killCount = 0;
   private grenadePunted = false;
@@ -517,12 +236,14 @@ export class Kick {
     this.duration = 0;
     this.cooldownLeft = 0;
     this.landed = false;
-    this.stompPlunged = false;
     this.bounced = false;
     this.hitCount = 0;
     this.killCount = 0;
     this.grenadePunted = false;
     this.airKickUsed = false;
+    this.cueMask = 0;
+    this.killCued = false;
+    this.missCued = false;
     this.kickSide = 0;
   }
 
@@ -536,8 +257,10 @@ export class Kick {
 
     this.timer = 0;
     this.landed = false;
-    this.stompPlunged = false;
     this.bounced = false;
+    this.cueMask = 0;
+    this.killCued = false;
+    this.missCued = false;
     this.hitCount = 0;
     this.killCount = 0;
     this.grenadePunted = false;
@@ -602,13 +325,10 @@ export class Kick {
   update(dt: number): void {
     if (this.mode === null) return;
     this.timer += dt;
+    // The move's timed cues (the stomp's camera plunges with the descending boot just before the heel lands).
+    this.cue(this.mode, 'tick');
 
     if (this.mode === 'stomp') {
-      // Plunge the camera down with the descending boot right before impact so the skull crush happens squarely in frame.
-      if (!this.stompPlunged && this.timer >= STOMP.impactAt - 0.045) {
-        this.stompPlunged = true;
-        this.ctx.camera.kick(-0.18, 0, 0.025);
-      }
       if (!this.landed && this.timer >= STOMP.impactAt) {
         this.landed = true;
         this.landStomp();
@@ -646,6 +366,12 @@ export class Kick {
         && this.mode !== 'legSweepL' && this.mode !== 'legSweepR') this.kickWall(spec);
     }
 
+    // The live window closed with no hit.
+    if (!this.missCued && this.hitCount === 0 && this.timer > spec.liveEnd) {
+      this.missCued = true;
+      this.cue(this.mode, 'miss');
+    }
+
     if (this.timer >= this.duration) {
       this.mode = null;
       this.magnetTarget = null;
@@ -666,11 +392,11 @@ export class Kick {
     this.duration = STOMP.duration;
     const head = this.combat.headOf(stomp, this.contact);
     c.viewmodel.kick?.('stomp', STOMP.duration);
+    // Scheduled on the audio clock to land with the heel to the sample, so not a cue.
     const stompDelay = Math.max(0, (STOMP.impactAt - 0.035) / Math.max(0.25, c.time.slowmo || 1));
     c.audio.play('stomp_hit', { delay: stompDelay, pitchJitter: 0.03 });
     // Slight upward hoist cue as the knee rips high, followed by the hard downward plunge right before impact.
-    c.camera.kick(0.055, 0, -0.025);
-    c.camera.fovPunch?.(-3.2, 0.12);
+    this.cue('stomp', 'start');
 
     // Tight magnetic step-in when grounded so the skull sits right under your descending boot.
     if (p.grounded) {
@@ -691,9 +417,7 @@ export class Kick {
     this.mode = 'kick';
     this.duration = KICK.duration;
     c.viewmodel.kick?.('kick', KICK.duration);
-    c.audio.play('kick_swing', { pitchJitter: 0.05 });
-    c.camera.kick(-0.028, 0.016, -0.024);
-    c.camera.fovPunch?.(3.2, 0.12);
+    this.cue('kick', 'start');
     return 'kick';
   }
 
@@ -703,9 +427,7 @@ export class Kick {
     this.mode = 'backKick';
     this.duration = BACK_KICK.duration;
     c.viewmodel.kick?.('backKick', BACK_KICK.duration);
-    c.audio.play('kick_swing', { pitch: 1.06, pitchJitter: 0.04 });
-    c.camera.kick(-0.036, 0.012, -0.022);
-    c.camera.fovPunch?.(3.8, 0.13);
+    this.cue('backKick', 'start');
     // Immediate backward push-off burst away from the threat ahead.
     p.velocity.x = -flat.x * BACK_KICK.pushBack;
     p.velocity.z = -flat.z * BACK_KICK.pushBack;
@@ -720,9 +442,7 @@ export class Kick {
     this.kickSide = dir;
     this.duration = ROUNDHOUSE.duration;
     c.viewmodel.kick?.(move, ROUNDHOUSE.duration);
-    c.audio.play('kick_swing', { pitch: 1.12, pitchJitter: 0.05 });
-    c.camera.kick(-0.022, -dir * 0.068, dir * 0.082);
-    c.camera.fovPunch?.(4.2, 0.14);
+    this.cue(move, 'start');
     // Snappy lateral step-in burst along the roundhouse direction.
     p.velocity.x += right.x * dir * ROUNDHOUSE.stepSide + flat.x * ROUNDHOUSE.stepFwd;
     p.velocity.z += right.z * dir * ROUNDHOUSE.stepSide + flat.z * ROUNDHOUSE.stepFwd;
@@ -737,10 +457,8 @@ export class Kick {
     this.kickSide = dir;
     this.duration = TORNADO.duration;
     c.viewmodel.kick?.(move, TORNADO.duration);
-    c.audio.play('kick_swing', { volume: 1.1, pitch: 1.24, pitchJitter: 0.04 });
     // Dramatic aerial spin whip camera roll & yaw snap.
-    c.camera.kick(-0.042, -dir * 0.16, dir * 0.19);
-    c.camera.fovPunch?.(7.0, 0.18);
+    this.cue(move, 'start');
 
     if (!this.airKickUsed) {
       this.airKickUsed = true;
@@ -758,9 +476,7 @@ export class Kick {
     this.mode = 'diveKick';
     this.duration = DIVE_KICK.duration;
     c.viewmodel.kick?.('diveKick', DIVE_KICK.duration);
-    c.audio.play('kick_swing', { volume: 1.12, pitch: 0.86, pitchJitter: 0.04 });
-    c.camera.kick(-0.055, 0, 0.025);
-    c.camera.fovPunch?.(6.2, 0.18);
+    this.cue('diveKick', 'start');
 
     const target = this.findMagnetTarget(DIVE_KICK.magnetReach, DIVE_KICK.magnetMinDot, flat);
     if (target) {
@@ -784,10 +500,7 @@ export class Kick {
     this.mode = 'flyingSideKick';
     this.duration = K.duration;
     c.viewmodel.kick?.('flyingSideKick', K.duration);
-    c.audio.play('kick_swing', { volume: 1.15, pitch: 0.8, pitchJitter: 0.04 });
-    // The body turns side-on as the leg drives out: a roll toward the kicking leg and a hard forward punch.
-    c.camera.kick(-0.03, 0.02, -0.1);
-    c.camera.fovPunch?.(8.5, 0.22);
+    this.cue('flyingSideKick', 'start');
 
     const target = this.findMagnetTarget(K.magnetReach, K.magnetMinDot, flat);
     if (target) {
@@ -811,10 +524,7 @@ export class Kick {
     this.mode = 'flyingKnee';
     this.duration = K.duration;
     c.viewmodel.kick?.('flyingKnee', K.duration);
-    c.audio.play('kick_swing', { volume: 1.05, pitch: 1.08, pitchJitter: 0.04 });
-    // The knee drives up: the view tips up with it.
-    c.camera.kick(0.05, 0, 0.02);
-    c.camera.fovPunch?.(4.5, 0.14);
+    this.cue('flyingKnee', 'start');
 
     const target = this.findMagnetTarget(K.magnetReach, K.magnetMinDot, flat);
     if (target) {
@@ -844,9 +554,7 @@ export class Kick {
     this.mode = 'slideTackle';
     this.duration = K.duration;
     c.viewmodel.kick?.('slideTackle', K.duration);
-    c.audio.play('kick_swing', { pitch: 0.92, pitchJitter: 0.05 });
-    c.camera.kick(0.02, 0, -0.03);
-    c.camera.fovPunch?.(5.2, 0.16);
+    this.cue('slideTackle', 'start');
 
     // Stay in the slide and drive on along it (or along the look when barely moving), feet first into them.
     const curSpeed = Math.hypot(p.velocity.x, p.velocity.z);
@@ -871,9 +579,7 @@ export class Kick {
     this.kickSide = dir;
     this.duration = LEG_SWEEP.duration;
     c.viewmodel.kick?.(move, LEG_SWEEP.duration);
-    c.audio.play('kick_swing', { pitch: 0.88, pitchJitter: 0.05 });
-    c.camera.kick(0.02, -dir * 0.05, dir * 0.06);
-    c.camera.fovPunch?.(3.6, 0.14);
+    this.cue(move, 'start');
     p.velocity.x += right.x * dir * LEG_SWEEP.stepSide;
     p.velocity.z += right.z * dir * LEG_SWEEP.stepSide;
     return move;
@@ -944,10 +650,9 @@ export class Kick {
     }
 
     c.viewmodel.kick?.(move, K.duration);
-    c.audio.play('kick_swing', { volume: 1.08, pitch: 0.96, pitchJitter: 0.04 });
+    this.cue(move, 'start');
+    // The boot pushing off the wall: the wall's own sound, so not a cue.
     c.audio.play('impact_concrete', { position: p.position, volume: 0.75, pitch: 0.88 });
-    c.camera.kick(-0.045, 0, 0);
-    c.camera.fovPunch?.(6.5, 0.18);
     return move;
   }
 
@@ -1241,7 +946,8 @@ export class Kick {
 
     if (!target || !target.alive || target.char.severed.has('head')) {
       c.audio.play('impact_concrete', { position: p.position, volume: 0.85, pitch: 0.72 });
-      c.camera.kick(-0.08, 0, 0.016);
+      this.missCued = true;
+      this.cue('stomp', 'miss');
       return;
     }
 
@@ -1250,7 +956,8 @@ export class Kick {
     const bodyHoriz = Math.hypot(target.position.x - p.position.x, target.position.z - p.position.z);
     if (Math.min(headHoriz, bodyHoriz) > STOMP.impactReach) {
       c.audio.play('impact_concrete', { position: p.position, volume: 0.85, pitch: 0.72 });
-      c.camera.kick(-0.08, 0, 0.016);
+      this.missCued = true;
+      this.cue('stomp', 'miss');
       return;
     }
 
@@ -1273,9 +980,12 @@ export class Kick {
     c.fx.bloodHit(this.stompFx, UP, 2.8);
     c.fx.bloodJet(this.stompFx, UP, 1.7);
     c.fx.impact(head, UP, 'concrete', 1.3);
-    c.camera.kick(-0.14, rand(-0.025, 0.025), 0.048);
-    c.camera.fovPunch?.(7.5, 0.18);
-    this.combat.feel.shake(STOMP.shake);
+    this.cue('stomp', 'hit');
+    c.viewmodel.kickHit?.(1);
+    if (res.killed) {
+      this.killCued = true;
+      this.cue('stomp', 'kill');
+    }
     this.combat.feel.stop(STOMP.hitStop, true);
     c.hud.hitMarker(res.killed ? 'kill' : 'head');
   }
@@ -1432,10 +1142,13 @@ export class Kick {
     if (this.hitCount === prevHits) return;
     const kills = this.killCount - prevKills;
     if (prevHits === 0) {
-      c.camera.kick(0.056, rand(-0.02, 0.02), 0.036);
-      c.camera.fovPunch?.(move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR' ? 6.8 : 5.2, 0.16);
-      this.combat.feel.shake(spec.shake);
+      this.cue(move, 'hit');
+      c.viewmodel.kickHit?.(1);
       if (!brokeShield && spec.callout) c.hud.callout?.(spec.callout);
+    }
+    if (kills > 0 && !this.killCued) {
+      this.killCued = true;
+      this.cue(move, 'kill');
     }
     this.combat.feel.stop(kills > 0 ? spec.killStop : brokeShield ? 0.07 : spec.hitStop, true);
     c.hud.hitMarker(kills > 0 ? 'kill' : brokeShield ? 'armorBroken' : 'body');
@@ -1509,6 +1222,50 @@ export class Kick {
       p.velocity.x = -flat.x * BACK_KICK.hitPushBack;
       p.velocity.z = -flat.z * BACK_KICK.hitPushBack;
     }
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Cue player: each move's camera, FOV, shake and swing sounds are data in its pose file (viewmodels/kicks)
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * Plays `move`'s cues for one event: `start` (timed cues at 0, on the press), `tick` (timed cues whose moment has come),
+   * or the first `hit`, the first `kill`, or the `miss` (the live window closed with nothing hit). Sounds that depend on
+   * what was struck (a machine, a shield, a wall) are played by the strike code, not here.
+   */
+  private cue(move: KickMove, event: 'start' | 'tick' | 'hit' | 'kill' | 'miss'): void {
+    const cues = KICK_DEFS[move].cues;
+    for (let i = 0; i < cues.length; i++) {
+      const q = cues[i]!;
+      if (typeof q.at === 'number') {
+        if (event !== 'start' && event !== 'tick') continue;
+        const bit = 1 << i;
+        if (this.cueMask & bit) continue;
+        if (q.at > (event === 'start' ? 0 : this.timer)) continue;
+        this.cueMask |= bit;
+      } else if (q.at !== event) {
+        continue;
+      }
+      this.playCue(q);
+    }
+  }
+
+  private playCue(q: Cue): void {
+    const c = this.ctx;
+    if (q.sound) {
+      const [id, volume, pitch, jitter] = q.sound;
+      c.audio.play(id, jitter === undefined ? { volume, pitch } : { volume, pitch, pitchJitter: jitter });
+    }
+    if (q.cam) {
+      const j = q.camJitter;
+      c.camera.kick(
+        q.cam[0] + (j && j[0] ? rand(-j[0], j[0]) : 0),
+        q.cam[1] + (j && j[1] ? rand(-j[1], j[1]) : 0),
+        q.cam[2] + (j && j[2] ? rand(-j[2], j[2]) : 0),
+      );
+    }
+    if (q.fov) c.camera.fovPunch?.(q.fov[0], q.fov[1]);
+    if (q.shake !== undefined) this.combat.feel.shake(q.shake);
   }
 
   /** Boot meeting a wall, door, or explosive barrel when nothing live stood in front. */

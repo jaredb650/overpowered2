@@ -2,6 +2,38 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
+
+The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4.2). Nothing a player sees changed.
+
+- **Numbers:** every kick block (`KICK`, `STOMP`, `DIVE_KICK`, `FLYING_SIDE_KICK`, `FLYING_KNEE`, `SLIDE_TACKLE`, `LEG_SWEEP`,
+  `ROUNDHOUSE`, `TORNADO`, `WALL_KICK`, `BACK_KICK`) moved from `Kick.ts` to `src/weapons/melee/kickData.ts`, unchanged but for a
+  new `chamberEnd` (the wind-up's end, plan 3.15). `Kick.ts` re-exports them. The same file holds the new moves' blocks
+  (`DASH_KICK`, `VAULT_KICK`, `LEDGE_KICK`, `BOOST_KICK`, `HOP_OVER`, `GROUND_KNEE`, `SPRING_OFF`; nothing plays them yet),
+  `KICK_SOURCE_OF` (move to damage source), `KICK_BASE_FORCE`, `kickSpeedScale()` (x1 at 12.5 m/s to x1.75 at 30),
+  `KICK_RULES` (the numbers of calls C6 to C16) and `timesOf(move)`, which replaced `KickTiming` and the five `*_TIMING`
+  exports. Numbers only: no three.js, no game imports.
+- **Cues:** each move's camera kick, FOV punch, shake and swing sound are data, `cues` on its `KickDef` in
+  `src/weapons/viewmodels/kicks/` (`ground.ts`, `air.ts`, `parkour.ts`). `Kick.ts` is a cue player (`cue()`, `playCue()`):
+
+| `at` | When `Kick.ts` plays it |
+|---|---|
+| a number | that many seconds after the press (0: on the press) |
+| `hit` | the first hit on a live enemy; it also calls `ctx.viewmodel.kickHit?.(1)` so the leg can take the load |
+| `kill` | the first kill |
+| `miss` | the live window closed with nothing hit (the stomp: the heel found no head) |
+
+  A cue is `{ at, cam?: [pitch, yaw, roll], camJitter?, fov?: [degrees, seconds], shake?, sound?: [id, volume, pitch, jitter?] }`.
+  The numbers are the ones `Kick.ts` used inline: for example the Sparta kick is `kick_swing` (jitter 0.05), camera
+  (-0.028, 0.016, -0.024), FOV 3.2 for 0.12 s on the press, and on the hit camera (0.056, ±0.02, 0.036), FOV 5.2 (6.8 for the
+  dive, side and tornado kicks) for 0.16 s and the move's shake. The stomp's camera plunge at 0.095 s is a timed cue.
+  **Not cues** (they depend on what was struck, or are scheduled on the audio clock): each struck man's `kick_hit` and its
+  machine, shield and flesh variants with the side kick's `stomp_impact` and the knee's `hit_punch`; the wall kick's
+  `impact_concrete` push-off; a kick meeting a wall (`kickWall`); a punted grenade; the stomp's `stomp_hit` (delayed to land
+  with the heel) and its `impact_concrete` on a miss.
+- **Rig:** `ViewmodelRig.kick?(move, seconds, variant?)`, `kickHit?(strength)` and `kickAim?(metres)`; `Legs.hit()` stamps
+  `KickFrame.hitT`.
+
 ## Air kicks: flying side kick and flying knee (2026-12-05)
 
 F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
@@ -74,12 +106,9 @@ what is ahead (dot 0.3, 2.9 m). On the first hit the slide keeps 0.55 of its spe
 over you: thrown by `KICK_THROW.slideTackle` (9.4 away, 3.0 up, kick scale 1.25), about 9 m on the Test Range with the slide
 3 to 5 m behind it. 50 damage, force 280, live 0.06 to 0.26 s of 0.36 s.
 
-**Timing for the animation pass.** `Kick.ts` exports `FLYING_SIDE_KICK_TIMING`, `FLYING_KNEE_TIMING`, `WALL_KICK_TIMING`,
-`LEG_SWEEP_TIMING`, `SLIDE_TACKLE_TIMING` (`KickTiming`: `duration`, `chamberEnd` = the first moment a hit can land,
-`strikeEnd` = the end of the live window, recovery after), taken from each move's tuning so the leg and the hits stay in step.
-The legs for the wall kick, the sweep and the tackle are placeholders in `legs.ts` (the wall kick uses the side kick's straight
-drive, the sweep is the old slide sweep mirrored by side, the tackle one boot driven ahead from the slide pose), keyed to those
-timings through `phaseU`; the real animation comes in a later pass.
+**Timing for the animation pass.** Superseded by the kick cues below: `timesOf(move)` in `melee/kickData.ts` gives every move's
+`duration`, `chamberEnd`, `impactAt` and `liveEnd`. The legs for the wall kick, the sweep and the tackle are still part 2's
+placeholders (now in `viewmodels/kicks/`), keyed to the move's hit and live end through `phaseU`.
 
 Sources: `legSweep` and `slideTackle` replace `slideKick` in `damage.ts` (`KICK_SOURCES`, `KICK_SCALE`, `KICK_THROW`, the lift
 table, the `legSweep` branch), `net/world/credit.ts`, `progression/hardware.ts` and `enemies/outpost/chatter/kit.ts`. Co-op as
