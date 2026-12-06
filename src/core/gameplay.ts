@@ -286,6 +286,12 @@ export interface MeleeHold {
 }
 
 export interface WeaponSystem extends GameSystem {
+  /**
+   * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
+   * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
+   * own throw (its wall splats and bowling) stays the only one. Unset on a stand-in weapon system.
+   */
+  kickWatches?(char: CharacterInstance | null, handle: unknown): boolean;
   /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
   meleeHold?: MeleeHold | null;
   /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */

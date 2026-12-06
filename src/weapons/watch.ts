@@ -15,7 +15,7 @@
  * The wire is src/net/world/remoteFire.ts; the friend's body is src/net/remote.ts (`Shooter`).
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
@@ -433,6 +433,10 @@ export class Watcher {
 
   constructor(private readonly ctx: Ctx, private readonly shooter: Shooter) {}
 
+  /** On the host: the bodies its own kick tracker follows, which a friend's kick leaves alone (see `kick`). */
+  private readonly spareKicked = (char: CharacterInstance, handle: unknown): boolean =>
+    this.ctx.weapons?.kickWatches?.(char, handle) === true;
+
   private get combat(): Combat {
     return this.ctx.combat as Combat;
   }
@@ -644,14 +648,17 @@ export class Watcher {
    * limbs in front of their boot are punted with the kicker's numbers (`a` where from, `b` which way, `x` the impulse, `y`
    * the reach, `look` the move, whose row gives the lift). The swing is heard from their body, and the thud when something
    * here was thrown. Dead things only: nothing alive is touched, and no flight is watched (a dead body's wall hold and
-   * the bowling are the kicker's screen's).
+   * the bowling are the kicker's screen's). On the host, a body its own kick tracker is following is left alone: that
+   * tracker bowls men with what it watches, and only the host's own throw may move it (a guest's punt replayed here would
+   * bowl men with no claim of the guest's).
    */
   private kick(e: MeleeFx): void {
     const R = KICK_RULES.corpse;
     const row = R.throws[e.look as keyof typeof R.throws];
     if (!row) return;
     WATCHED.kicks++;
-    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1]) ?? 0;
+    const spare = this.ctx.coop?.hosting ? this.spareKicked : undefined;
+    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1], undefined, spare) ?? 0;
     WATCHED.kickPunts += thrown;
     this.shooter.muzzle(this.muzzleAt);
     this.say('kick_swing', 1, 1, 0, 0.05);

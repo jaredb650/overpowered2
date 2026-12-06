@@ -26,12 +26,13 @@ describe('the nine laws of a kick', () => {
     }
   });
 
-  it('law 8\'s camera caps are 0.08 rad pitch and 0.18 yaw for every move but those whose law spec sets their own (the flying knee: 0.45 pitch; the leg sweep: 0.18 pitch, 0.44 yaw)', () => {
+  it('law 8\'s camera caps are 0.08 rad pitch and 0.18 yaw for every move but those whose law spec sets their own (the flying knee: 0.45 pitch; the leg sweep: 0.18 pitch, 0.44 yaw; the wall kick: 0.14 pitch, 0.34 yaw)', () => {
     for (const move of ALL) {
       const m = measure(move);
       const sweep = move === 'legSweepL' || move === 'legSweepR';
-      expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : sweep ? 0.18 : LAW_LIMITS.camPitch);
-      expect(m.camYawLimit, move).toBe(sweep ? 0.44 : LAW_LIMITS.camYaw);
+      const wall = move === 'wallKickL' || move === 'wallKickR';
+      expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : sweep ? 0.18 : wall ? 0.14 : LAW_LIMITS.camPitch);
+      expect(m.camYawLimit, move).toBe(sweep ? 0.44 : wall ? 0.34 : LAW_LIMITS.camYaw);
     }
     expect(LAW_LIMITS.camPitch).toBe(0.08);
     expect(LAW_LIMITS.camYaw).toBe(0.18);
@@ -51,6 +52,23 @@ describe('the nine laws of a kick', () => {
     expect(yawLine(sweep)).toEqual([]);
     expect(yawLine({ ...measure('roundhouseR'), camYaw: sweep.camYaw })).toHaveLength(1);
     expect(pitchLine({ ...measure('roundhouseR'), camPitch: sweep.camPitch })).toHaveLength(1);
+    // The owner's wall kick: the chop turns the view 15 to 20 degrees with the sweep and about 6 down, inside its own caps.
+    for (const move of ['wallKickL', 'wallKickR'] as const) {
+      const m = measure(move);
+      expect(m.camYaw * 180 / Math.PI, move).toBeGreaterThanOrEqual(15);
+      expect(m.camYaw * 180 / Math.PI, move).toBeLessThanOrEqual(20);
+      expect(yawLine(m), move).toEqual([]);
+      expect(pitchLine(m), move).toEqual([]);
+      const chop = KICK_DEFS[move].cues.find(q => q.camTurn)!;
+      const down = -(chop.camTurn![0] + (chop.cam?.[0] ?? 0)) * 180 / Math.PI;
+      expect(down, move).toBeGreaterThan(5);
+      expect(down, move).toBeLessThan(7);
+      expect(yawLine({ ...measure('roundhouseR'), camYaw: m.camYaw })).toHaveLength(1);
+    }
+    // The chop turns the way the leg sweeps: mirrored for the two sides.
+    const tl = KICK_DEFS.wallKickL.cues.find(q => q.camTurn)!.camTurn!;
+    const tr = KICK_DEFS.wallKickR.cues.find(q => q.camTurn)!.camTurn!;
+    expect(tl[1]).toBeCloseTo(-tr[1], 9);
   });
 
   it('the stomp is kept as it is: in no family\'s DONE list', () => {

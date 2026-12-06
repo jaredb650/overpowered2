@@ -735,11 +735,12 @@ export interface GoreSystem extends GameSystem {
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
    * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the
-   * whole bodies it threw (at most 8).
+   * whole bodies it threw (at most 8). `spare`, when given, is asked of each whole body (its character and its handle) and a
+   * body it answers true for is left alone.
    */
   punt?(
     origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number,
-    lift?: number, out?: CorpseHit[],
+    lift?: number, out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
   ): number;
   /**
    * Vaporized: the body goes limp, floats up off the floor turning slowly, glows and burns away to ash, then is gone. Takes

@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
-import { CG, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
   AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
@@ -138,6 +138,10 @@ export class Weapons implements WeaponSystem, Guard {
   meleeHold: MeleeHold | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
   private meleeHeldT = -1;
+  kickWatches(char: CharacterInstance | null, handle: unknown): boolean {
+    return this.kicker.flight.watches(char, handle);
+  }
+
   get meleeHeld(): number {
     return this.meleeHeldT;
   }

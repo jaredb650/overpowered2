@@ -123,6 +123,15 @@ export class KickFlight {
     }
   }
 
+  /** Whether a flight is following this body now: a man thrown (`char`) or a dead body punted (`handle`). */
+  watches(char: CharacterInstance | null, handle: unknown): boolean {
+    for (const f of this.slots) {
+      if (!f.active) continue;
+      if ((char && f.char === char) || (handle && f.corpse.handle === handle)) return true;
+    }
+    return false;
+  }
+
   /** Bodies being watched now. */
   get active(): number {
     let n = 0;
@@ -300,7 +309,8 @@ export class KickFlight {
     // Along the flat part of the motion: a wall is upright, and a body dropping as it flies would otherwise find the floor
     // first (on the range a standing Sparta kick splatted one throw in three, the same throw each time).
     const flat = Math.hypot(f.vel.x, f.vel.z);
-    if (flat < 1e-3) return false;
+    // Its speed into any wall is at most its flat speed: too slow for a splat, no ray is cast (most of a throw's frames).
+    if (flat < SPLAT.minSpeed || flat < 1e-3) return false;
     const dir = this.into.set(f.vel.x / flat, 0, f.vel.z / flat);
     const ray = this.ray;
     if (!physics.raycastInto(f.prev, dir, step + SPLAT_REACH, CG.World, ray)) return false;

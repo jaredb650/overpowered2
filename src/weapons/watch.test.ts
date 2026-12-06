@@ -731,4 +731,27 @@ describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind ki
     expect(punts).toHaveLength(2);
     expect(man.hits).toHaveLength(0);
   });
+
+  it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
+    const r = await makeRange();
+    const punts: unknown[][] = [];
+    (r.ctx as unknown as { gore: unknown }).gore = { punt: (...a: unknown[]) => { punts.push(a); return 0; } };
+    const tracked = {};
+    const asked: unknown[] = [];
+    const weapons = (r.ctx as unknown as { weapons: Record<string, unknown> }).weapons;
+    weapons.kickWatches = (_char: unknown, handle: unknown) => { asked.push(handle); return handle === tracked; };
+    const fx = { kind: 'kick' as const, a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' };
+    // A guest: its own screen's punt replays the kicker's in full.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: false };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    expect(punts[0]![9]).toBeUndefined();
+    // The host: the spare asks the host's own tracker.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: true };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    const spare = punts[1]![9] as (c: unknown, h: unknown) => boolean;
+    expect(typeof spare).toBe('function');
+    expect(spare({}, tracked)).toBe(true);
+    expect(spare({}, {})).toBe(false);
+    expect(asked).toContain(tracked);
+  });
 });

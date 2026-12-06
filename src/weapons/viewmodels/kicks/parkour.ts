@@ -394,18 +394,27 @@ function wallKickAnim(side: -1 | 1): KickAnim {
 }
 
 /**
+ * The wall kick's chop camera (owner, 2026-12-05): the view follows the downward chop, about 18.6 degrees of yaw with the
+ * sweep (0.325 rad in all) and about 5.7 down (0.10 rad). Most of it is one held turn (`camTurn`, CameraRig.turn: 0.08 down
+ * and 0.26 with the sweep, fullest about 0.1 s after the chop starts, eased back over `turnFor`), on top of a small snap.
+ */
+export const WALL_CAM = { chopAt: 0.145, turnPitch: 0.08, turnYaw: 0.26, turnFor: 0.42, snapPitch: 0.02, snapYaw: 0.05 } as const;
+/** Law 8's caps for the wall kick's own camera (`WALL_CAM`); every other move keeps 0.08 pitch and 0.18 yaw. */
+export const WALL_CAPS = { camPitch: 0.14, camYaw: 0.34 } as const;
+
+/**
  * Wall kick camera & sound cues. Mirrored by `side` (-1 = wallKickL, +1 = wallKickR).
  * Launch rolls ~6 deg away from wall (+0.105 rad for L, -0.105 for R) and lifts slightly (`camY: [0.06, 0.16]`);
- * chop pitches down and yaws with the diagonal sweep up to Law 8's per-move limits (pitch <= 0.08, yaw <= 0.18,
- * roll <= 0.20, fov <= 9).
+ * the chop pitches down and turns with the diagonal sweep (`WALL_CAM`, under its own law 8 caps `WALL_CAPS`).
  */
 function wallCues(side: -1 | 1): Cue[] {
   const s = -side; // +1 for wallKickL (roll left away from right wall), -1 for wallKickR (roll right away from left wall)
+  const C = WALL_CAM;
   return [
     { at: 0, sound: ['kick_swing', 1.08, 0.96, 0.04], cam: [0.012, 0, 0.105 * s], camY: [0.06, 0.16] },
     { at: 0.065, sound: ['wall_kick', 0.9, 1.0], cam: [0.004, 0.015 * s, 0.030 * s], fov: [4.5, 0.18] },
     { at: 'hit', sound: ['kick_hit', 1.1, 0.96], cam: [0.010, 0, -0.015 * s], fov: [4.2, 0.16], shake: WALL_KICK.shake },
-    { at: 0.145, cam: [-0.052, -0.160 * s, -0.045 * s] },
+    { at: C.chopAt, cam: [-C.snapPitch, -C.snapYaw * s, -0.045 * s], camTurn: [-C.turnPitch, -C.turnYaw * s, C.turnFor] },
   ];
 }
 
@@ -881,8 +890,8 @@ const ledgeCues: Cue[] = [
 const def = (anim: KickAnim, cues: readonly Cue[], law: KickDef['law']): KickDef => ({ anim, space: 'view', cues, law });
 
 export const DEFS: KickDefs<ParkourMove> = {
-  wallKickL: def(wallKickAnim(-1), wallCues(-1), { kind: 'swing', leg: 'L', face: 'blade' }),
-  wallKickR: def(wallKickAnim(1), wallCues(1), { kind: 'swing', leg: 'R', face: 'blade' }),
+  wallKickL: def(wallKickAnim(-1), wallCues(-1), { kind: 'swing', leg: 'L', face: 'blade', ...WALL_CAPS }),
+  wallKickR: def(wallKickAnim(1), wallCues(1), { kind: 'swing', leg: 'R', face: 'blade', ...WALL_CAPS }),
   dashKick: def(dashKickAnim, dashCues, { kind: 'thrust', leg: 'R', face: 'heel' }),
   vaultKick: def(vaultKickAnim, vaultCues, { kind: 'thrust', leg: 'R', face: 'sole' }),
   ledgeKick: def(ledgeKickAnim, ledgeCues, { kind: 'swing', leg: 'R', face: 'heel' }),

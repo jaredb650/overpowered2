@@ -75,7 +75,7 @@ const KICK_SOURCES: ReadonlySet<string> = new Set([
   'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee',
 ]);
 /** The hop's plant (plan 3.8), a body meeting a wall (3.12) and a flying body meeting a man (3.11). */
-const HOP_SOURCE = 'kickHop';
+export const HOP_SOURCE = 'kickHop';
 const SPLAT_SOURCE = 'wallSplat';
 const BOWL_SOURCE = 'bodyBowl';
 /** True for every kick move's damage source. */
@@ -2735,7 +2735,7 @@ export class DamageModel {
     const throwOf = standingThrow(d);
     // Speed = damage (plan 3.1): the throw away and the topple grow with the kick's force over its base, and so does the cap.
     const k = forceRatio(d);
-    const launched = KNOCK_PASS && !held && (() => {
+    const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
       _kickLaunch.set(_kickDir.x * throwOf.away * weight * k, throwOf.up * weight, _kickDir.z * throwOf.away * weight * k);
       _kickTopple.copy(_kickDir).multiplyScalar(throwOf.topple * weight * k);
       const how = knockAs(_kickTopple, 0.9 * weight, false, d.point, undefined, undefined, undefined, 115 * weight, _kickLaunch);
@@ -2782,7 +2782,7 @@ export class DamageModel {
     const held = e.frozen > 0 || e.entrance !== 'none';
     const strength = clamp(0.9 * weight, 0.55, 1);
     const k = forceRatio(d);
-    const launched = KNOCK_PASS && !held && (() => {
+    const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
       // Up 7.0 (was 3.4): the sweep pops him for a juggle (plan 3.13), and he still flips onto his back.
       _kickLaunch.set(_kickDir.x * SWEEP_THROW.away * weight * k, SWEEP_THROW.up * weight, _kickDir.z * SWEEP_THROW.away * weight * k);
       // Negative topple tips the shoulders backward while the thigh impulse whips the legs forward under them.
@@ -2940,7 +2940,7 @@ export class DamageModel {
       }
       return;
     }
-    if (this.knockFlat(e, d.dir, bowlSpeedOf(d.force) * KICK_RULES.bowl.knock)) {
+    if (!this.toldStands() && this.knockFlat(e, d.dir, bowlSpeedOf(d.force) * KICK_RULES.bowl.knock)) {
       this.found.level = 'thrown';
       this.found.strength = 0.85;
       if (profile.pain > 0) this.cryOut(e);
@@ -2962,9 +2962,22 @@ export class DamageModel {
   private splatted(e: Enemy, d: DamageInfo, profile: ReactionProfile | null): void {
     if (!profile) return;
     if (e.pinned) dropOff(e);
-    if (!e.downed) this.knockFlat(e, d.dir, 3);
-    if (e.downed) this.walls.start(e, d.dir);
+    if (!e.downed && !this.toldStands()) this.knockFlat(e, d.dir, 3);
+    if (e.downed) {
+      this.walls.start(e, d.dir);
+      // Told to every screen: he is on the wall, off his feet (a guest's copy goes over only when the host's did).
+      this.found.level = 'thrown';
+      this.found.strength = 0.85;
+    }
     if (profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
+   * A co-op guest showing the host's hit: the host's man stayed on his feet (its floor was full, or he was held), so this
+   * copy does too, whatever room this screen has. False on the host and in single player.
+   */
+  private toldStands(): boolean {
+    return this.told !== null && !floors(this.told.level);
   }
 
   /** False if gore has no room for another body on the floor. */

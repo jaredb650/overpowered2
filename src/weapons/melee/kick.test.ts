@@ -1816,6 +1816,24 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
   });
 });
 
+describe('the flight tracker\'s clock', () => {
+  it('runs on world time: in slow-mo it steps a quarter of the player\'s frame', () => {
+    fresh();
+    const kicker = (r.weapons as unknown as { kicker: { flight: unknown } }).kicker;
+    const realFlight = kicker.flight;
+    const steps: number[] = [];
+    kicker.flight = { watch() {}, watchCorpse() {}, tick(dt: number) { steps.push(dt); }, clear() {}, watches: () => false };
+    r.ctx.time.pushScale('test-slow', 0.25, 0, 0);
+    r.run(0.5);
+    r.ctx.time.popScale('test-slow');
+    kicker.flight = realFlight;
+    expect(steps.length).toBeGreaterThan(10);
+    const last = steps[steps.length - 1]!;
+    expect(r.ctx.time.playerDt).toBeGreaterThan(0);
+    expect(last).toBeCloseTo(r.ctx.time.playerDt * 0.25, 3);
+  });
+});
+
 describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
   it('dash kick: a lunge along the dash at 26 or more, a hit keeps max(speed before the dash, 18) and refills once', () => {
     const f = fresh();

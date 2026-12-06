@@ -1625,11 +1625,12 @@ export class Gore implements GoreSystem {
    * (enemies/damage.ts). Returns how many chains it threw. `out`, when given, receives the whole bodies it threw, at most
    * `PUNT_OUT_MAX`, from its start; the entries after the last have `handle` null (a kick's flight tracker watches them,
    * weapons/melee/kickFlight.ts). Its entries are reused and it is never shrunk, so a caller that keeps one array allocates
-   * nothing once it has grown.
+   * nothing once it has grown. `spare` leaves alone each whole body it answers true for (a friend's kick on the host spares
+   * the bodies the host's own kick tracker is following).
    */
   punt(
     origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28,
-    out?: CorpseHit[],
+    out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
   ): number {
     let whole = 0;
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few, as a blast has them.
@@ -1650,6 +1651,7 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
       if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
+      if (spare?.(b.char, b)) continue;
       const d = this.inCone(b.rag.center, origin, dir, range, cosHalf, near);
       if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) {
         thrown++;

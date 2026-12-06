@@ -348,7 +348,8 @@ export class Kick {
     const p = this.ctx.player;
     if (p.grounded || p.wallRunning) this.airKickUsed = false;
     this.kneeSince += dt;
-    this.flight.tick(dt);
+    // The tracker measures how fast bodies fly, so it runs on world time: in slow-mo they are slow and so is its clock.
+    this.flight.tick(this.ctx.time.dt);
     this.tickLater(dt);
 
     // The dash: a real one (not a kick's lunge) restarts the window; its direction is the way the body goes.

@@ -101,6 +101,20 @@ function rig(wall: { z: number; normalY?: number } | null = null) {
   return { flight, man, thrown, corpse, move, bodies, carries, hud, ctx };
 }
 
+describe('what the tracker follows (a friend\'s kick on the host leaves those bodies alone)', () => {
+  it('watches answers for a thrown man by his character and a punted corpse by its handle, and not once the flight ends', () => {
+    const r = rig();
+    const body = r.thrown(new THREE.Vector3(0, 1, -2));
+    const hit = r.corpse(new THREE.Vector3(2, 0.4, -3));
+    expect(r.flight.watches(body.char, null)).toBe(true);
+    expect(r.flight.watches(null, hit.handle)).toBe(true);
+    expect(r.flight.watches({} as CharacterInstance, {})).toBe(false);
+    r.flight.clear();
+    expect(r.flight.watches(body.char, null)).toBe(false);
+    expect(r.flight.watches(null, hit.handle)).toBe(false);
+  });
+});
+
 describe('body bowling (plan 3.11)', () => {
   it('a body passing 0.8 m from a man at 12 m/s strikes him once with 35 damage, and the next frame not again', () => {
     const r = rig();

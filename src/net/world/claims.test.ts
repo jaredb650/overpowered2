@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoopSession } from '../index';
 import type { CoopWorld } from '../world';
 import { goreDoubles } from './goreDoubles';
+import { NACK_REASONS } from './hitWire';
 import { LATE_KEPT, LATE_MS } from './late';
 import { party } from './testkit';
 
@@ -160,6 +161,27 @@ describe('a claim the host refuses', () => {
     expect(g.hw.claimBooks).toMatchObject({ received: { hit: 2 }, refusedTotal: 1, accepted: 1 });
     expect(g.hw.claimBooks.refused.replay).toBe(1);
     expect(g.relay.sent('nack')).toHaveLength(0);
+    g.dispose();
+  });
+
+  it('a hop planted on a man out of the fight is answered at once: nothing applied, and the guest stops counting it', () => {
+    const g = game();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    g.guests[0]!.player.eye.set(0, 1.6, -6.5);
+    // Out of the fight on the host (the guest's copy does not know it yet).
+    g.enemy.nonHostile = true;
+    g.shoot('kickHop', 8);
+    expect(g.host.manager.applyDamage).not.toHaveBeenCalled();
+    const nacks = g.relay.sent<{ t: 'nack'; n: [number, number, number] }>('nack');
+    expect(nacks).toHaveLength(1);
+    expect(NACK_REASONS[nacks[0]!.n[2]]).toBe('spared');
+    // Not a refusal: an honest hit that does nothing.
+    expect(g.hw.claimBooks.refusedTotal).toBe(0);
+    g.relay.flush();
+    // The guest guessed the plant's damage, and the answer took it back off.
+    expect(g.gws[0]!.hitsSeen.predicted).toBe(1);
+    expect(g.gws[0]!.hitsSeen.nacks).toBe(1);
+    expect(g.copy.owed).toBe(0);
     g.dispose();
   });
 
