@@ -1075,3 +1075,69 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
    hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
    arm check again after every such move.
+
+### The thousand cuts (`scenes/katanaCuts.ts`)
+
+Six one-handed cuts in 0.48 s in a zig-zag across the victim, each leaving a trail ribbon and a thin red line (glowing cyan/amber
+seam on the energy blade), followed by a 0.30 s pause while he breathes and trembles before coming apart along the cut lines into
+about nine pieces that slide and tumble off each other (none faster than 2.5 m/s), then the blood shake from `katanaShake.ts`.
+1.85 s, `stand` and `kneel`, the katana only. Tests: `scenes/katanaCuts.test.ts` (16).
+
+**Times.** Shown 0.18 · wind-up 0.20 to 0.32 · still to 0.36 · six cuts every 0.08 s (`0.36–0.41`, `0.44–0.49`, `0.52–0.57`,
+`0.60–0.65`, `0.68–0.73`, `0.76–0.81`) with 0.03 s recovery turns between them · pause 0.81 to 1.22 (`precut` at 0.86, blood
+drips at 0.95 & 1.05, shudder at 1.08, kill at 1.14) · shake 1.22 · prop hidden 1.64 · draw 1.68 · free 1.85.
+
+**How it is made.**
+
+- **One-handed throughout, left hand open low on the left.** Right hand holds the hilt (`'one'`) with `turn` locked per cut
+  (`TURN_PLAIN` on Cut 1, `TURN_TURNED` on Cuts 2–6 and the pause/shake); recovery turns between cuts roll the edge through the
+  upper (`+Y`) hemisphere inside the `turns` windows so the wrist never twists underneath.
+- **Plane A (Cuts 1 & 6) elliptical planar arc (`TUNE_A`).** Tilted 4° (`stand`) / 3° (`kneel`) about his cut line toward the
+  eye so the wind-up hold (`0.32–0.36`) and pause (`0.81–1.22`) keep the hilt cleanly clear of his torso on the upper-right and
+  0.30+ m ahead of the eye, while Cut 6 sweeps within 4.1° / 1.77 cm of Plane A. The view-space basis is snapshotted at `0.32`
+  (wind-up hold + Cut 1) and the stop pose at `0.81` (pause) so neither chases victim breathing (`windup[0].still = 0.032 s`,
+  `stop[5].still = 0.384 s`).
+- **Cuts 2–5 (`bladeArc`)** sweep wide planar arcs anchored to his body points (`belly`, `collar`, `sternum`, `hips - 0.22 m`):
+  every cut moves the guard `0.34–0.51 m` (`>= 0.25 m`) and the tip `1.27–1.74 m` (`>= 1.0 m`), with wrist rotation share
+  `21.9–29.6 %` (`< 30 %`) of blade angle change.
+- **Lines match pieces.** `PLANE_A` (`/` sternum), `PLANE_B` (belly), `PLANE_C` (`\` sternum), and `PLANE_D` (thighs, standing
+  only) are both drawn with `api.katana.cutLine` and passed to `api.precut` at 0.86 and `api.killNow` (`slice: PLANE_A`, `more:
+  [PLANE_C, PLANE_B, PLANE_D]` standing / `[PLANE_C, PLANE_B]` kneeling) at 1.14; `PLANE_E` (collar) is a `cutLine` only.
+- **Never frozen, still within precut tolerance.** Victim posture keys (`flare: 0`, never overwriting `drop`) keep every trunk
+  bone moving (`victimStill` max `0.067 s <= 0.15 s`) with hit jolts on the six cuts, subtle breathing/tremble in the pause, and
+  a shudder at 1.08 that settles back to `0.66 cm` (`stand`) / `0.62 cm` (`kneel`) of the 0.86 precut pose by 1.14 (`<= 2 cm`).
+- **Energy blade.** Draws glowing seams on every cut line, plays `lance_plasma` + cyan sparks instead of `flesh_slice` / blood
+  drips / `gib_squelch`, leaves zero blood on the blade or world, and burns the pieces away cleanly.
+
+**Measured** (`exec-measure.mjs` + scene test, Trooper, Pass 3 final):
+
+| Row | Stand | Kneel |
+|---|---|---|
+| K1 length, kill, kills | 1.85, 1.14, 1 | 1.85, 1.14, 1 |
+| K2 stand error, framing | 0.00 m, 0.00 deg | 0.00 m, 0.00 deg |
+| K3 wind-up: away, still | 0.82 m, 0.032 s | 0.58 m, 0.032 s |
+| K4 arcs: seconds, point (6 cuts) | 0.048 / 0.032×5 s · 1.43–1.67 m | 0.048 / 0.032×5 s · 1.27–1.67 m |
+| K5 edge lead (6 cuts, limit 15) | 2.8, 1.5, 1.5, 1.5, 1.5, 6.2 deg | 2.9, 1.5, 1.6, 1.5, 1.5, 5.4 deg |
+| K6 stop after Cut 6: within, still | 0.006 s, 0.384 s | 0.006 s, 0.384 s |
+| K7 roll outside turns | 2.1 deg | 2.4 deg |
+| K9 wrists L / R, sleeve end | 21.6 / 36.0 deg, never | 21.6 / 31.6 deg, never |
+| K10 nearest, fov ratio, look after | 1.05 m, 1.000, 0 | 0.86 m, 1.000, 0 |
+| K13 plane (Cut 6 vs Plane A): deg, cm | 4.1 deg, 1.77 cm | 3.1 deg, 1.85 cm |
+| K15 flick: snap, line, from feet | 0.048 s, 1.20 m, 1.15 m | 0.048 s, 1.20 m, 1.00 m |
+| K16 player damage, clock scale | 0, 1 throughout | 0, 1 throughout |
+| `victimStill` max / precut delta | 0.067 s / 0.66 cm | 0.067 s / 0.62 cm |
+| Cut travel (guard / tip, 6 cuts) | 0.41–0.51 m / 1.46–1.70 m | 0.34–0.51 m / 1.27–1.70 m |
+| Wrist share (6 cuts, limit < 30%) | 22.0–27.8 % | 21.9–29.6 % |
+
+K18: Warden (`type=warden`) 21.6 / 43.3 deg, leads 1.5–6.2 deg, plane 4.1 deg / 1.93 cm, nearest 1.09 m; Sniper (`type=sniper`)
+21.6 / 39.2 deg, leads 1.5–6.2 deg, plane 4.1 deg / 2.37 cm, nearest 1.02 m; 0.3 m step (`stair=1`) 21.6 / 43.2 deg, leads
+1.5–6.2 deg, plane 4.1 deg / 1.82 cm, nearest 1.07 m. K19 (`wall=1`): neither player nor victim through wall. K20 (`energy=1`):
+wrists 21.6 / 36.0 deg, leads 1.5–6.2 deg, glowing seams + sparks, zero blood, pieces burn away cleanly.
+
+**Notes / caveats.**
+
+- **K13 on Sniper (`type=sniper`):** `planeErr.cm` measured 2.37 cm (vs 1.77 cm on Trooper, 1.85 cm kneel, 1.93 cm Warden)
+  because the slimmer Sniper sternum shifts slightly relative to the fixed view-space elliptical arc; `planeErr.deg` stays 4.1°.
+- **K17 frame time** on a shared host (other agents running Chromium): stand 5.77 ms vs 3.88 ms idle (worst 31.6 ms); kneel
+  5.78 ms vs 4.54 ms idle (worst 24.2 ms).
+
