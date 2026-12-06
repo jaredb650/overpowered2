@@ -33,11 +33,10 @@ import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
 import { KatanaSheath, type SheathEvent } from './katanaSheath';
 import {
-  DASH_SLASH_EXIT, DASH_SLASH_RADIUS, DASH_SLASH_SPEED, DASH_SLASH_TIME,
+  DASH_SLASH_EXIT, DASH_SLASH_RADIUS, DASH_SLASH_SPEED, DASH_SLASH_TIME, IAI_SWEEP_X, IAI_SWEEP_Y,
   dashSlashDamage, dashSlashHoldDelay, findDashSlashTargets, type DashSlashCandidate,
 } from './katanaDashSlash';
 import type { KatanaIaidoView } from '../viewmodels/katanaIaido';
-import { SLANT } from '../../enemies/outpost/executions/scenes/katanaDraw';
 
 type State = 'idle' | 'swing' | 'guard';
 /** What the katana's swing in progress is, past a plain slash. */
@@ -2021,9 +2020,8 @@ export class Melee {
     this.lastAttackAt = this.clock;
     this.next = 1;
     this.combo = 'L';
-    // Rising slanted draw cut matching katanaDraw's 36 deg slant.
-    const sl = (SLANT * Math.PI) / 180;
-    this.setPlane(-Math.cos(sl), Math.sin(sl));
+    // Rising slanted draw cut on katanaDraw's 36 deg slant, low left to high right like the blade (and the Dash Slash).
+    this.setPlane(IAI_SWEEP_X, IAI_SWEEP_Y);
     if (this.energy) {
       c.audio.play('katana_energy_swing', { pitchJitter: 0.05 });
     } else {
@@ -2054,9 +2052,8 @@ export class Melee {
 
     // Slanted 36 deg rising slice plane in world space (matching katanaDraw).
     const right = this.vA.set(-flat.z, 0, flat.x);
-    const sl = (SLANT * Math.PI) / 180;
-    this.dashNormal.copy(right).multiplyScalar(Math.sin(sl)).addScaledVector(UP, -Math.cos(sl)).normalize();
-    this.sweepDir.copy(right).multiplyScalar(Math.cos(sl)).addScaledVector(UP, Math.sin(sl)).normalize();
+    this.dashNormal.copy(right).multiplyScalar(IAI_SWEEP_Y).addScaledVector(UP, -IAI_SWEEP_X).normalize();
+    this.sweepDir.copy(right).multiplyScalar(IAI_SWEEP_X).addScaledVector(UP, IAI_SWEEP_Y).normalize();
     this.planeNormal.copy(this.dashNormal);
 
     p.kickLunge?.(flat.x, flat.z, DASH_SLASH_SPEED, DASH_SLASH_TIME, DASH_SLASH_EXIT);

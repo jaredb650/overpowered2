@@ -26,6 +26,16 @@ export const DASH_SLASH_HEAVY_MULT = 2.2;
 /** Instant-kill damage on normal unarmored soldiers. */
 export const DASH_SLASH_LETHAL = 9999;
 
+/** Slant of both sheath cuts, in degrees (katanaDraw's `SLANT`: 36). */
+const IAI_SLANT = (36 * Math.PI) / 180;
+/**
+ * Screen direction the blade travels in both sheath cuts (draw slash and Dash Slash): out of the left-hip sheath, low left
+ * to high right (`/` from the player's eye). x = across the screen (right +), y = up. The slash line and the cut plane are
+ * built from this, so they go the way the blade goes.
+ */
+export const IAI_SWEEP_X = Math.cos(IAI_SLANT);
+export const IAI_SWEEP_Y = Math.sin(IAI_SLANT);
+
 export interface Vec3Like {
   readonly x: number;
   readonly y: number;
