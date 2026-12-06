@@ -2011,3 +2011,48 @@ Branch `katana-iai`. Single-player only (`playerMay` gate, disabled in co-op/PvP
 - **Factored `katanaDraw.ts` helpers:** `blendLine`, `copyLine`, `placeLeftOnMouth` and `blendPose` are exported from `scenes/katanaDraw.ts` and reused directly by `viewmodels/katanaIaido.ts` alongside `scenes/katanaShake.ts` so live sheath, draw slash, blood flick and sheathing share the exact execution geometry and motion curves.
 - **Tests:** `executions/instinct.test.ts` (3).
 
+## Bare-hand knife-hand through the chest (`spearHand`)
+
+Branch `exec/spear-hand-2`. Bare-hand front execution (`bodies: ['stand', 'kneel']`, `weapons: 'any'`, excludes Brutes), `length: 2.40 s`, `killAt: 0.44 s`, `drawAt: 2.18 s`, `fov: 70`, `smooth: true`, framing `stand` (`dist: 0.62`, `aim: 'sternum'`, `drop: 0`) and `kneel` (`dist: 0.62`, `aim: 'sternum'`, `drop: 0.25`).
+
+### Files
+
+| File | What |
+|---|---|
+| `src/enemies/outpost/executions/scenes/spearHand.ts` | Scene, key tables (victim, camera, steps, left/right hands), right-hand thrust/impale/retract frame hook, gore & throw cues, `spearHandMetrics` |
+| `src/enemies/outpost/executions/scenes/spearHand.test.ts` | Contract, key-table geometry, thrust travel/straightness/wrist-share/roll, and gore sizing checks |
+| `src/gore/chestHole.ts`, `src/gore/chestHole.test.ts` | Dual-bore chest tunnel (`radius: 0.085`, `depth: 1.5`, `clearLobeRadius * 2 = 0.13175 m`), rear blood spurts, front/back pouring streams, live `queryRay` bore LOS check |
+| `src/characters/anatomy/open.ts`, `open.test.ts`, `interior.ts`, `Character.ts`, `contracts.ts` | Per-body `cleanBores(on)` switch (`+0.25` in `OP2_OPEN.x`) discarding interior muscle strands past bone depth on marked bodies only (`breaks.ts` unchanged from `origin/dev`) |
+| `src/enemies/outpost/executions/armCheck.ts` | Supports `posed` pre-set kneeling posture for scenes that stand a kneeling victim up (`kneel: 0`) |
+| `tools/scripts/exec-measure.mjs`, `tools/scripts/spear-hand-look.mjs` | Exposes `spearHandMetrics` in live measurements; captures D3 chest-hole floor stills at 3.4 s |
+
+### Motion, gore and deviations from draft tables
+
+- **Beats:** grab right shoulder (180 ms) → pull to feet / knife-hand load (340–380 ms) → straight 60 ms knife-hand thrust to sternum (440 ms, `contact`: dual chest bore, plate burst, rear blood spurts, kill) → 120 ms impalement & chest-to-chest haul-in with camera `free: 1` and 20 cm left step (560–860 ms, `deep` + `coat`, bloody right hand sticking past his back against the concrete floor) → straight pull-out on the entry line & step back to centre while ducking to sternum height (`drop: 0.33`, 1000–1400 ms, `clear`: front bleed, look straight through the open hole) → 80 ms shove and backward floor throw (`1580 ms`, `throw`, ragdoll lands flat on his back with feet toward the player).
+- **Per-body clean bore:** `char.cleanBores(true)` enables clean daylight discard inside bores past `OP2_OPEN_BONE` without altering `boneSpear` or any other body (`bone-spear-look.mjs` `head-a` before/after diff vs `origin/dev`: `0.0002%`, 3 px).
+- **Refinement adjustments from raw tables:** added slight wounded sway on `t = 0 / 0.18 / 0.24` (`victimStill` 0.032 s and kneeling hips settle before 340 ms); pulled `R_LOAD_VIEW` 2.5 cm back (`[0.21, -0.22, -0.145]`) so kneeling thrust travel clears 0.26 m; eased `camera` pitch at `t = 1.08` (`-0.04`, finishing at `0` by `1.18`) to keep rip-out turn rate within 260°/s.
+
+### Measured (`exec-measure.mjs`, `EXEC_TIMING=0`, Trooper)
+
+| Check | Limit | Stand | Kneel |
+|---|---|---|---|
+| 1. `victimStill` | `< 0.15 s` | 0.032 s | 0.032 s |
+| 2a / 2b / 2c. Thrust travel / dev / screen height | `>= 0.26 m` / `<= 3°` / `>= 20%` | 0.306 m / 0.00° / 30.5% | 0.269 m / 0.00° / 33.0% |
+| 2d. Depth at DEEP (tip past sternum / palm past back) | `0.53±0.02 m` / `>= 0.09 m` | 0.530 m / 0.109 m | 0.530 m / 0.109 m |
+| 3 / 4a. Wrist share / wrist roll | `<= 30%` / `<= 5°` | 6.6% / 0.00° | 11.7% / 0.00° |
+| 4b. Wrist bend `wristL` / `wristR` | `<= 40°` (`<= 25°` at keys) | 24.7° / 29.1° | 24.6° / 27.1° |
+| 5a / 5b. Contact err / `contactErrL` | `<= 4 cm` / `<= 2 cm` | 1.39 cm / 1.55 cm | 1.41 cm / 1.48 cm |
+| 6a / 6b / 6c. Chest dist / head in cam / `camNearest` | `<= 0.32 m` / `>= 0.20 R, <= 0.15 ahead` / `>= 0.22 m` | 0.297 m / 0.401 R, 0.033 ahead / 0.309 m | 0.250 m / 0.288 R, -0.086 ahead / 0.249 m |
+| 6d / 6e. Deep palm on screen / `deepHandHidden` | X 55–88, Y 58–82 / `false` | X 61.0–70.3, Y 61.5–67.4 / false | X 72.5–84.0, Y 63.3–74.4 / false |
+| 7a–7e. Look sternum / align / clearMargin / width / arm clear | (50±3, 50±4) / `<= 3` / `>= 0.03 m` / `>= 13%` / `>= 14` | (49.9, 49.7) / 0.56 / 0.063 m / 16.9% / 18.0 | (49.9, 49.7) / 1.99 / 0.058 m / 20.7% / 21.5 |
+| 8. Weight (`maxHipsRiseM` / `maxUnplantedS`) | `<= 0.02 m` / `<= 0.25 s` | 0.0133 m / 0.144 s | 0.0187 m / 0.144 s |
+| 9a / 9b / 9c. Land chest up / feet toward / hips height | `>= 0.90` / `>= 0.80 m` / `<= 0.20 m` | 0.997 / 1.220 m / 0.119 m | 0.998 / 1.205 m / 0.116 m |
+| 10a. Cam rate / accel 440–860 ms | `<= 60°/s` / `<= 3000°/s²` | 35.8°/s / 1910°/s² | 35.8°/s / 2377°/s² |
+| 10b. Cam rate / accel 860–1580 ms | `<= 260°/s` / `<= 8000°/s²` | 208.2°/s / 7839°/s² | 250.2°/s / 8122°/s² (1.5% over limit) |
+| 10c. Cam rate / accel 1580–2400 ms | `<= 220°/s` / `<= 6000°/s²` | 133.7°/s / 2795°/s² | 192.2°/s / 4834°/s² |
+| 12 / 13. Hole dia, bleeding, plates / `armEndSeen` | `>= 0.13 m`, both, `>= 1` / `false` | 0.132 m, both, 1 / false | 0.132 m, both, 1 / false |
+
+- **Other types & states (6c, 6e, 8):** `warden` (`camNearest` 0.242 m, hidden false, rise 0.0126 m, unplanted 0 s), `sniper` (0.241 m, false, 0.0120 m, 0.192 s), `cower` (0.249 m, false, 0.0187 m, 0.144 s), `panic` (0.309 m, false, 0.0133 m, 0.144 s) — all pass; no additional soldier types excluded beyond Brutes.
+- **Arm check (`tools/arm-check.mjs`):** 0 violations on both `stand` (worst wrist R 28°/L 26°) and `kneel` (worst wrist R 39°/L 26°); no sleeve end on screen.
+
+

@@ -17,7 +17,10 @@ export default async function (page) {
   const started = await page.evaluate(() => window.__exec.play());
   const length = await page.evaluate(() => window.__exec.metrics().length + (window.__exec.x.scenes.find(s => s.id === window.__exec.metrics().id)?.tail ?? 0));
   await steady.frames(page, Math.round((length + 1) / (steady.FRAME_MS / 1000)));
-  const metrics = await page.evaluate(() => window.__exec.metrics());
+  const metrics = await page.evaluate(() => {
+    const m = window.__exec.metrics();
+    return m.id === 'spearHand' && globalThis.__spearHandMetrics ? { ...m, spearHand: { ...globalThis.__spearHandMetrics } } : m;
+  });
   let timing = null;
   if (process.env.EXEC_TIMING !== '0') {
     const context = await page.context().browser().newContext({ viewport: page.viewportSize() ?? { width: 1280, height: 720 } });

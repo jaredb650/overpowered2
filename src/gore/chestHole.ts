@@ -20,21 +20,21 @@ import type { SpurtField } from './spurt';
 import type { SurfaceBloodField } from './surfaceBlood';
 
 export const ChestHoleTuning = {
-  /** Radius of each twin bore lobe at 1.85 m height (gives ~5.0 cm clear front daylight height after wall feather). */
-  radius: 0.0355,
-  /** Half-separation between twin bore axes along chest width at 1.85 m (gives ~7.3 cm clear front daylight width). */
-  twinOffset: 0.0115,
-  /** Steep wall depth (> 1, same bore layer as head tunnel) so skin rim, flesh wall & broken ribs frame open daylight. */
-  depth: 1.9,
-  /** Edge raggedness 0..1: visibly ragged skin rim while keeping the daylight centre clear. */
-  ragged: 0.3,
+  /** Radius of the round bore at 1.85 m height (17 cm skin opening, ~13.2 cm clear daylight, ~1.9 cm flesh/rib ring). */
+  radius: 0.085,
+  /** Single round bore (no twin separation). */
+  twinOffset: 0,
+  /** Wall depth (> 1) giving a ~1.9 cm torn muscle & cut-rib ring framing clear daylight. */
+  depth: 1.5,
+  /** Edge raggedness 0..1. */
+  ragged: 0.6,
   /** Fallback front-to-back chest thickness at 1.85 m when exit raycast misses. */
-  through: 0.24,
+  through: 0.28,
   /** Rear pressurized blood jets out of his back (seconds, power, count). */
   spurtSeconds: 2.2,
   spurtPower: 1.35,
   spurtCount: 2,
-  /** Pouring surface blood duration on both front and back openings, seconds. */
+  /** Pouring surface blood duration on front and back openings, seconds. */
   bleedDuration: 18,
   /** Tight soak around each rim so vertical Overgrowth streaks read clearly. */
   soak: 0.45,
@@ -67,6 +67,8 @@ export interface ChestHoleRecord {
   readonly clearRadius: number;
   readonly twinOffset: number;
   readonly scale: number;
+  bleedingBack: boolean;
+  bleedingFront: boolean;
   bleeding: boolean;
   readonly spurtIds: number[];
 }
@@ -81,6 +83,8 @@ export interface WorldChestHole {
   readonly twinOffset: number;
   readonly clearWidth: number;
   readonly clearHeight: number;
+  readonly bleedingBack: boolean;
+  readonly bleedingFront: boolean;
   readonly bleeding: boolean;
 }
 
@@ -322,7 +326,7 @@ export class ChestHoleGore {
 
   constructor(
     private readonly ctx: Ctx,
-    private readonly breaks: BreakGore,
+    _breaks: BreakGore,
     private readonly blood: BloodField,
     private readonly chunks: ChunkField,
     private readonly spurts: SpurtField,
@@ -341,9 +345,9 @@ export class ChestHoleGore {
   }
 
   /**
-   * Punches a hand-shaped see-through tunnel (~7 cm wide x 5 cm tall) through `char`'s chest from `entryWorld` along
-   * unit `dirWorld`, via `BreakGore.tunnel` on the shared bore layer, and launches 1-2 pressurized `spurt` jets plus
-   * small gibs backward out of his back. Returns the live world hole info, or null if the body cannot be opened.
+   * Punches a 17 cm round see-through chest tunnel (~13.2 cm clear daylight) through `char`'s chest from `entryWorld`
+   * along unit `dirWorld` using two direct `char.boreThrough` calls (entry along `dir`, exit along `-dir`) and sets
+   * `char.cleanBores(true)`. Launches 2 pressurized rear `spurt` jets, mist, splatter and gibs out of his back.
    */
   punch(
     char: CharacterInstance,
@@ -368,19 +372,6 @@ export class ChestHoleGore {
       else _across.normalize();
     }
 
-    const boreRadius = T.radius * scale;
-    const twinOffset = T.twinOffset * scale;
-    const opened = this.breaks.tunnel(char, entryWorld, _dir, boreRadius, undefined, {
-      bone: H.chest,
-      twinOffset,
-      across: _across,
-      depth: T.depth,
-      ragged: T.ragged,
-      through: T.through,
-      skipBurst: true,
-    });
-    if (!opened) return null;
-
     // Locate the exit on his back by raycasting back toward the front along -dir against trunk capsules.
     const reach = 0.7 * scale;
     _from.copy(entryWorld).addScaledVector(_dir, reach);
@@ -394,6 +385,14 @@ export class ChestHoleGore {
       _exit.copy(entryWorld).addScaledVector(_dir, T.through * scale);
     }
 
+    // Two round bores directly on HB.chest (entry along axis, exit along reverse axis) with per-body clean daylight.
+    const boreRadius = T.radius * scale;
+    const twinOffset = T.twinOffset * scale;
+    char.cleanBores?.(true);
+    const openedEntry = char.boreThrough(H.chest, entryWorld, _dir, boreRadius, 0, T.depth, T.ragged);
+    const openedExit = char.boreThrough(H.chest, _exit, _back, boreRadius, 0, T.depth, T.ragged);
+    if (!openedEntry && !openedExit) return null;
+
     // Store geometry in `HB.chest` local frame so it rides sway and ragdoll collapse intact.
     chest.updateWorldMatrix(true, false);
     _inv.copy(chest.matrixWorld).invert();
@@ -403,7 +402,7 @@ export class ChestHoleGore {
     const acrossLocal = _across.clone().transformDirection(_inv).normalize();
 
     const spurtIds: number[] = [];
-    // 1-2 pressurized arterial jets blasting backward out of his back.
+    // 2 pressurized arterial jets blasting backward out of his back.
     const spurtAngles = T.spurtCount >= 2 ? [-0.12, 0.14] : [0];
     for (let i = 0; i < spurtAngles.length; i++) {
       const ang = spurtAngles[i]!;
@@ -417,7 +416,7 @@ export class ChestHoleGore {
       }
     }
 
-    // Rear burst of blood, mist, wall splatter and small gibs blown out of his back.
+    // Rear burst of blood, mist, wall splatter and gibs blown out of his back.
     const { fx } = this.ctx;
     fx.bloodHit(_exit, _dir, 2.2);
     fx.bloodSpray?.(_exit, _dir, 1.4);
@@ -431,7 +430,7 @@ export class ChestHoleGore {
 
     const gibs: readonly (readonly ['meat' | 'boneSliver', number])[] = [
       ['meat', 0.032], ['meat', 0.026], ['meat', 0.022], ['meat', 0.02], ['meat', 0.018],
-      ['boneSliver', 0.028], ['boneSliver', 0.022], ['boneSliver', 0.018],
+      ['boneSliver', 0.03], ['boneSliver', 0.035], ['boneSliver', 0.04],
     ];
     for (const [kind, size] of gibs) {
       randomInCone(_dir, 0.48, _vel).multiplyScalar(rand(3.2, 6.8));
@@ -457,6 +456,8 @@ export class ChestHoleGore {
       clearRadius: clearLobeRadius(boreRadius, T.depth),
       twinOffset,
       scale,
+      bleedingBack: false,
+      bleedingFront: false,
       bleeding: false,
       spurtIds,
     };
@@ -466,10 +467,11 @@ export class ChestHoleGore {
   }
 
   /**
-   * Starts Overgrowth-style pouring surface blood streams (`SurfaceBloodField.bleedWound`) from both the front and
-   * back rims of the chest hole as the hand retracts and uncovers the opening.
+   * Starts tier-3 Overgrowth-style pouring surface blood (`SurfaceBloodField.bleedWound`) from the named end:
+   * - `'back'` (at DEEP): exit lower lip, running down his back past the forearm.
+   * - `'front'` (at CLEAR): entry lower lip, plus the front gush (`fx.bloodHit`, `blood.spray`, `blood.bleed` on both ends).
    */
-  bleed(char: CharacterInstance): boolean {
+  bleed(char: CharacterInstance, end: 'back' | 'front'): boolean {
     const rec = this.recordOf(char);
     if (!rec) return false;
     const chest = char.bones[rec.bone];
@@ -482,43 +484,45 @@ export class ChestHoleGore {
     const exit = _exit.copy(rec.exitLocal).applyMatrix4(chest.matrixWorld);
     const dir = _dir.copy(rec.dirLocal).transformDirection(chest.matrixWorld).normalize();
     const frontNormal = _back.copy(dir).negate();
-    const lipDrop = 0.018 * rec.scale;
+    const lipDrop = rec.boreRadius * 0.85;
 
-    // Front opening: Overgrowth streams pouring down his chest and torso.
-    _pt.copy(entry);
-    _pt.y -= lipDrop;
-    this.surfaceBlood.bleedWound(char, {
-      bone: rec.bone,
-      point: _pt,
-      normal: frontNormal,
-      tier: 3,
-      duration: T.bleedDuration,
-      withSpurt: false,
-      soak: T.soak,
-      soakMost: T.soakMost,
-    });
+    if (end === 'back') {
+      _pt.copy(exit);
+      _pt.y -= lipDrop;
+      this.surfaceBlood.bleedWound(char, {
+        bone: rec.bone,
+        point: _pt,
+        normal: dir,
+        tier: 3,
+        duration: T.bleedDuration,
+        withSpurt: false,
+        soak: T.soak,
+        soakMost: T.soakMost,
+      });
+      rec.bleedingBack = true;
+    } else {
+      _pt.copy(entry);
+      _pt.y -= lipDrop;
+      this.surfaceBlood.bleedWound(char, {
+        bone: rec.bone,
+        point: _pt,
+        normal: frontNormal,
+        tier: 3,
+        duration: T.bleedDuration,
+        withSpurt: false,
+        soak: T.soak,
+        soakMost: T.soakMost,
+      });
 
-    // Back opening: Overgrowth streams pouring down his back.
-    _pt.copy(exit);
-    _pt.y -= lipDrop;
-    this.surfaceBlood.bleedWound(char, {
-      bone: rec.bone,
-      point: _pt,
-      normal: dir,
-      tier: 3,
-      duration: T.bleedDuration,
-      withSpurt: false,
-      soak: T.soak,
-      soakMost: T.soakMost,
-    });
+      // Wet pull-out gush and falling drops out of both ends.
+      this.ctx.fx.bloodHit(entry, frontNormal, 1.0);
+      this.blood.spray(entry, frontNormal, 7, 3.0, 0.5, 0.1);
+      this.blood.bleed(chest, entry, 9, 0.25, char.root);
+      this.blood.bleed(chest, exit, 9, 0.25, char.root);
+      rec.bleedingFront = true;
+    }
 
-    // Wet pull-out gush and falling drops out of both ends.
-    this.ctx.fx.bloodHit(entry, frontNormal, 1.0);
-    this.blood.spray(entry, frontNormal, 7, 3.0, 0.5, 0.1);
-    this.blood.bleed(chest, entry, 9, 0.25, char.root);
-    this.blood.bleed(chest, exit, 9, 0.25, char.root);
-
-    rec.bleeding = true;
+    rec.bleeding = rec.bleedingBack && rec.bleedingFront;
     this.made.bleeds++;
     return true;
   }
@@ -546,6 +550,8 @@ export class ChestHoleGore {
       twinOffset: rec.twinOffset,
       clearWidth: 2 * (rec.twinOffset + rec.clearRadius),
       clearHeight: 2 * rec.clearRadius,
+      bleedingBack: rec.bleedingBack,
+      bleedingFront: rec.bleedingFront,
       bleeding: rec.bleeding,
     };
   }

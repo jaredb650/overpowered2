@@ -109,6 +109,7 @@ const BAND_JOIN = 0.03;
 
 export class OpenBook {
   count = 0;
+  private _clean = false;
   /** The neck's height in the bind pose: kept in the head texel's w through a clear. Set by the body once. */
   private neckY = 0;
 
@@ -121,6 +122,18 @@ export class OpenBook {
 
   private at(i: number): number {
     return this.base + (OPEN_HEAD_TEXELS + i * OPEN_TEXELS) * 4;
+  }
+
+  /** Whether bores past bone depth discard interior muscle strands on this body only (encoded as +0.25 in head texel x). */
+  get clean(): boolean {
+    return this._clean;
+  }
+
+  set clean(on: boolean) {
+    if (this._clean === on) return;
+    this._clean = on;
+    this.data[this.base] = this.count + (on ? 0.25 : 0);
+    this.onChange();
   }
 
   shape(i: number): number {
@@ -182,7 +195,7 @@ export class OpenBook {
       i = this.count++;
       this.write(i, w);
     }
-    this.data[this.base] = this.count;
+    this.data[this.base] = this.count + (this._clean ? 0.25 : 0);
     this.onChange();
     return i;
   }
@@ -190,15 +203,19 @@ export class OpenBook {
   /** Copies another book's count across, for a limb leaving its body. The caller has already copied the texels. */
   adopt(from: OpenBook): void {
     this.count = from.count;
+    this._clean = from._clean;
   }
 
   /** The count as the texels have it, for a body stood up again from a snapshot. The caller has put the texels back. */
   load(): void {
-    this.count = Math.min(MAX_OPENS, Math.max(0, Math.round(this.data[this.base]!)));
+    const raw = this.data[this.base]!;
+    this.count = Math.min(MAX_OPENS, Math.max(0, Math.round(raw)));
+    this._clean = raw - Math.floor(raw) > 0.2;
   }
 
   clear(): void {
     this.count = 0;
+    this._clean = false;
     this.data.fill(0, this.base, this.base + (OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS) * 4);
     this.data[this.base + 3] = this.neckY;
     this.onChange();
@@ -289,7 +306,7 @@ export class OpenBook {
       gone++;
     }
     if (gone > 0) {
-      this.data[this.base] = this.count;
+      this.data[this.base] = this.count + (this._clean ? 0.25 : 0);
       this.onChange();
     }
     return gone;

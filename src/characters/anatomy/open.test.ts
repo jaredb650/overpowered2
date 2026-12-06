@@ -124,6 +124,58 @@ describe('where the skin is open', () => {
     expect(again.book.count).toBe(2);
     expect(again.book.shape(0)).toBe(OpenShape.band);
   });
+
+  it('keeps the per-body clean switch in the head texel fraction without altering the whole count', () => {
+    const b = book();
+    expect(b.book.clean).toBe(false);
+    expect(b.data[8]).toBe(0);
+
+    // Turning clean on writes +0.25 while keeping Math.round / Math.floor count whole.
+    b.book.clean = true;
+    expect(b.book.clean).toBe(true);
+    expect(b.data[8]).toBeCloseTo(0.25);
+    expect(Math.floor(b.data[8]!)).toBe(0);
+    expect(Math.round(b.data[8]!)).toBe(0);
+
+    // Add with clean on: head texel carries count + 0.25.
+    b.book.add(patch(0, 0.05, { tag: 7 }));
+    b.book.add(patch(0.5, 0.05, { tag: 8 }));
+    expect(b.book.count).toBe(2);
+    expect(b.data[8]).toBeCloseTo(2.25);
+    expect(Math.floor(b.data[8]!)).toBe(2);
+    expect(Math.round(b.data[8]!)).toBe(2);
+
+    // removeTag keeps the clean switch intact and count whole.
+    expect(b.book.removeTag(7)).toBe(1);
+    expect(b.book.count).toBe(1);
+    expect(b.book.clean).toBe(true);
+    expect(b.data[8]).toBeCloseTo(1.25);
+    expect(Math.floor(b.data[8]!)).toBe(1);
+    expect(Math.round(b.data[8]!)).toBe(1);
+
+    // load() restores both whole count and clean flag from the head texel.
+    const loaded = book();
+    loaded.data.set(b.data);
+    loaded.book.load();
+    expect(loaded.book.count).toBe(1);
+    expect(loaded.book.clean).toBe(true);
+
+    // Turning clean off clears the fraction while keeping count whole.
+    loaded.book.clean = false;
+    expect(loaded.book.clean).toBe(false);
+    expect(loaded.data[8]).toBe(1);
+    const loadedOff = book();
+    loadedOff.data.set(loaded.data);
+    loadedOff.book.load();
+    expect(loadedOff.book.count).toBe(1);
+    expect(loadedOff.book.clean).toBe(false);
+
+    // clear() resets both count and clean switch.
+    b.book.clear();
+    expect(b.book.count).toBe(0);
+    expect(b.book.clean).toBe(false);
+    expect(b.data[8]).toBe(0);
+  });
 });
 
 describe('the texels and the shaders', () => {

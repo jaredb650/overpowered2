@@ -278,8 +278,8 @@ if (vPart != ${Part.shard}) {
   if (sHole > 0.0 && sAir <= 0.0) discard;
   // The layers an opening took: muscle, then everything.
   if (vPart == ${Part.muscle}) {
-    // A through-hole past bone depth leaves open daylight: no muscle strands floating with no bone to cling to.
-    if (sOpn.x > OP2_OPEN_BONE) discard;
+    // A through-hole past bone depth leaves open daylight on bodies marked clean (open.ts, +0.25 in OP2_OPEN.x).
+    if (sOpn.x > OP2_OPEN_BONE && fract(op2Extra(OP2_OPEN).x) > 0.2) discard;
     // Charred flesh comes off the bone lump by lump, with a broken edge. Raw flesh is torn: where it comes down from
     // the skin's edge to the bone it is in strands with gaps between, and past that only shreds of it cling to the bone,
     // more near the edge than in the middle (the owner's review of stage 1: the old wounds' stringy meat).
