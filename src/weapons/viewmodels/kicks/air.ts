@@ -954,10 +954,12 @@ export const DEFS: KickDefs<AirMove> = {
 
   flyingKnee: def(kneeAnim, [
     // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 144 ms (a turn, not a
-    // kick of the view: a kick lands in one frame and read as stop motion), and eases back over the rest.
-    { at: 0, sound: ['kick_swing', 1.05, 1.08, 0.04], camTurn: [-0.087, 0, 0.576], camY: [-0.035, 0.576] },
-    // B: the switch. The view tips up about 8 degrees with the right knee and rises, there by the strike (304 ms).
-    { at: FLYING_KNEE.chamberEnd, camTurn: [0.140, 0, 0.448], camY: [0.05, 0.448] },
+    // kick of the view: a kick lands in one frame and read as stop motion), and eases back over the rest. The left knee's
+    // whoosh is the swing pitched low (0.75) and a little quieter (0.85 of the drive's), owner 2026-12-06.
+    { at: 0, sound: ['kick_swing', 1.05 * 0.85, 0.75, 0.04], camTurn: [-0.087, 0, 0.576], camY: [-0.035, 0.576] },
+    // B: the switch. The view tips up about 8 degrees with the right knee and rises, there by the strike (304 ms); the
+    // right knee's drive gets the normal whoosh.
+    { at: FLYING_KNEE.chamberEnd, sound: ['kick_swing', 1.05, 1.08, 0.04], camTurn: [0.140, 0, 0.448], camY: [0.05, 0.448] },
     // C: the hit. A nod into him, a hard short punch and shake. Nothing after it.
     { at: 'hit', cam: [-0.050, 0, 0], fov: [5.5, 0.12], shake: 0.9 },
   ], {

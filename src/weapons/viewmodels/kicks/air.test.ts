@@ -431,6 +431,21 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(sampleAt(FLYING_KNEE.holdEnd, null).kneeR.distanceTo(carried.kneeR)).toBeLessThan(0.001);
   });
 
+  it('check 11b: a low whoosh as the left knee rises (time 0), the normal one at the switch (chamberEnd)', () => {
+    const sounds = DEFS.flyingKnee.cues.filter((c) => c.sound);
+    expect(sounds).toHaveLength(2);
+    const [low, normal] = sounds;
+    expect(low.at).toBe(0);
+    expect(low.sound![0]).toBe('kick_swing');
+    expect(low.sound![2]).toBeLessThan(0.85);
+    expect(normal.at).toBe(FLYING_KNEE.chamberEnd);
+    expect(normal.at).toBeCloseTo(0.192, 6);
+    expect(normal.sound![0]).toBe('kick_swing');
+    expect(normal.sound![2]).toBeCloseTo(1.08, 6);
+    expect(low.sound![1]).toBeCloseTo(normal.sound![1] * 0.85, 6);
+    expect(low.sound![3]).toBe(normal.sound![3]);
+  });
+
   it('check 11: camera sums within cap, eased turns before the hit (no snap), hit pitch negative, no afterHit, yaw 0, roll <= 0.02, FOV <= 9', () => {
     const cues = DEFS.flyingKnee.cues;
     let pitchSum = 0;
