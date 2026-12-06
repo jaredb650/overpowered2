@@ -60,6 +60,8 @@ export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, fr
 export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean; socket?: string }
 /** How the katana is held (section 6.2 of the katana plan). */
 export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
+/** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
+export type KatanaTurn = { R?: boolean; L?: boolean };
 
 export interface Framing { dist: number; aim: VictimPoint; drop: number }  // feet-to-feet metres; the camera looks at `aim`;
                                                                            // `drop`: metres the eye is lowered (a lean, a knee)
@@ -231,10 +233,14 @@ export interface SceneApi {
 
 /** The katana in the scene's hands (piece E2's hand layer, through the core). */
 export interface KatanaApi {
-  /** The right hand placed so the guard is at `guard`, the blade along `dir`, the edge facing `edge`: view space. */
-  pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void;
+  /**
+   * The right hand placed so the guard is at `guard`, the blade along `dir`, the edge facing `edge`: view space. In `one`
+   * and `two` each hand takes the hilt whichever way round keeps its wrist straight (katanaKit.ts `poseKatana`); `turn`
+   * fixes that for a hand (true: turned half a turn about the hilt, `gripRturn`/`gripLturn`) so it cannot flip mid-move.
+   */
+  pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
   /** The same, from world space (a stab placed on a body lying anywhere). */
-  poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip): void;
+  poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
   /** The blade drawn only this far from the guard; null draws it whole. */
   clip(metres: number | null): void;
   /** The afterimage ribbon. */
