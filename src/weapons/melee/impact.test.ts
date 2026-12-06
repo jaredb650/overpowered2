@@ -50,6 +50,7 @@ beforeEach(() => {
   r.player.velocity.set(0, 0, 0);
   r.weapons.give('sword');
   r.weapons.switchTo('sword');
+  r.weapons.katanaSheath.state = 'drawn';
   r.run(0.5);
   told.swings.length = told.contacts.length = told.sinks.length = told.kicks.length = 0;
   ray = true;

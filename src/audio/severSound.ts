@@ -7,7 +7,7 @@ import type { GoreRegion } from '../characters/rig';
 
 /** A cut by the katana: any of its moves (`sword`, `sword_wave`, `sword_flurry` ...) but a parried shot sent back. */
 export function isKatanaSource(source: string): boolean {
-  return source === 'sword' || (source.startsWith('sword_') && source !== 'sword_deflect' && source !== 'sword_ricochet');
+  return source === 'sword' || (source.startsWith('sword_') && source !== 'sword_deflect' && source !== 'sword_ricochet' && source !== 'sword_parry');
 }
 
 /**

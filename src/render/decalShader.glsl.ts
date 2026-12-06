@@ -227,23 +227,28 @@ if (opKind > 5.5) {
   float aa = max(fwidth(field) * 0.75, 0.003);
   vec2 mFw = abs(dmx) + abs(dmy);
   float near = 1.0 - smoothstep(0.08, 0.3, max(mFw.x, mFw.y));
+  float opCell = floor(vOpDecal.x);
+  bool opPourPool = opKind < 1.5 && opCell >= 26.5 && opCell < 29.5;
   float th = 0.32 + 0.4 * fract(vOpDecal.x);
   // A pool spreads from where it started to its outline, fast and then slowly, and keeps creeping.
   if (opKind > 2.5) th = mix(0.97, th, 1.0 - exp(-opAge * 0.55)) - min(opAge * 0.0006, 0.03);
   if (near <= 0.0 && field + 0.5 * aa <= th && a.g * 0.42 < 0.004) discard;
   // Detail at real size, whatever the stain's: one tile is 20 cm.
   vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
-  // The floor's grain breaks the outline.
-  th += (det.g - 0.5) * 0.09 * near;
+  // The floor's grain breaks the outline (gentler on liquid pour pools so the meniscus rim stays smooth and cohesive).
+  th += (det.g - 0.5) * (opPourPool ? 0.035 : 0.09) * near;
   float cover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
   float inside = field - th;
   float lipW = vOpDecal.w;
   opThick = max(a.r * smoothstep(0.0, lipW * 1.6, inside), 0.04) * cover;
   // The mist round it: specks at real size, more of them where the haze is dense, a faint film far away.
-  float haze = a.g * (1.0 - cover);
-  float speck = near > 0.0 ? smoothstep(-0.05, 0.08, det.b - (1.0 - haze * 0.92)) : 0.0;
-  float hazeA = mix(haze * 0.42, speck * 0.85 + haze * 0.12, near);
-  float alpha = max(cover * mix(0.8, 0.985, smoothstep(0.0, 0.5, opThick)), hazeA);
+  // Pour pools form by slow gravity collection with surface tension, so they have a clean liquid rim without spray haze.
+  float haze = opPourPool ? 0.0 : a.g * (1.0 - cover);
+  float speck = near > 0.0 && !opPourPool ? smoothstep(-0.05, 0.08, det.b - (1.0 - haze * 0.92)) : 0.0;
+  float hazeA = opPourPool ? 0.0 : mix(haze * 0.42, speck * 0.85 + haze * 0.12, near);
+  float alpha = opPourPool
+    ? cover * mix(0.92, 0.995, smoothstep(0.03, 0.36, opThick))
+    : max(cover * mix(0.8, 0.985, smoothstep(0.0, 0.5, opThick)), hazeA);
   if (alpha < 0.004) discard;
   opThick = max(opThick, 0.1 * step(cover, 0.5));
   opLip = cover * (1.0 - smoothstep(0.0, lipW, inside));
@@ -252,8 +257,23 @@ if (opKind > 5.5) {
   if (opLip > 0.0) {
     vec2 n2 = (textureGrad(opDecalS, uvA, uvADx, uvADy).xy * 2.0 - 1.0) / vOpSize;
     float nl = length(n2);
-    // A small drop's lip is slight; a pool's stands up.
-    opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, 1.3) * 0.46 * clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0) : vec2(0.0);
+    // A small drop's lip is slight; a pool's stands up (crisp raised liquid meniscus rim).
+    float lipStrength = opPourPool ? 0.44 : 0.46;
+    float lipPow = opPourPool ? 1.65 : 1.3;
+    float lipScale = opPourPool ? clamp(min(vOpSize.x, vOpSize.y) * 5.0, 0.55, 1.0) : clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0);
+    opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, lipPow) * lipStrength * lipScale : vec2(0.0);
+  }
+  if (opPourPool && opAge < 0.62) {
+    // Brief expanding circular surface ripple on drop landing + constant small liquid disturbance where a stream strikes.
+    vec2 opFromC = (vOpUv - 0.5) * 2.0;
+    float opR = length(opFromC);
+    vec2 opRadDir = opR > 1e-3 ? opFromC / opR : vec2(0.0);
+    float ringR = 0.04 + opAge * 1.15;
+    float ringEnv = exp(-pow((opR - ringR) / 0.055, 2.0)) * (1.0 - smoothstep(0.0, 0.62, opAge)) * smoothstep(0.008, 0.04, opAge);
+    float ringSlope = sin((opR - ringR) * 54.0) * ringEnv * 0.34;
+    float streamEnv = (1.0 - smoothstep(0.04, 0.11, opAge)) * exp(-opR * opR * 15.0);
+    float streamSlope = sin(opR * 44.0 - opWorldTime * 22.0) * streamEnv * 0.28;
+    opTilt += opRadDir * (ringSlope + streamSlope) * cover;
   }
   opA = vec4(1.0, 1.0, 1.0, alpha);
 } else {
@@ -268,17 +288,22 @@ if (opKind > 5.5) {
   opRough = opS.z;
 }
 float opDry = 0.0;
+bool opIsPourPool = opBlood && opKind < 1.5 && floor(vOpDecal.x) >= 26.5 && floor(vOpDecal.x) < 29.5;
 if (opBlood) {
   // Thin blood dries in seconds, a pool's middle stays wet for more than a minute. Wet: deep red where it is thick,
   // bright where it is thin, glossy, with a lip that stands up. Dry: flat and matt, dark at the rim, a paler middle
   // that cracks.
   opDry = smoothstep(0.3, 1.0, opAge / (5.0 + 85.0 * opThick * opThick));
-  vec3 wetC = mix(OP_THIN, OP_THICK, smoothstep(0.08, 0.8, opThick));
+  vec3 wetC = opIsPourPool
+    ? mix(vec3(0.20, 0.004, 0.005), vec3(0.095, 0.002, 0.003), smoothstep(0.06, 0.52, opThick))
+    : mix(OP_THIN, OP_THICK, smoothstep(0.08, 0.8, opThick));
   vec3 dryC = mix(OP_DRY_MID, OP_DRY_RIM, max(max(opLip, opRim * 0.85), 1.0 - smoothstep(0.12, 0.5, opThick)));
   dryC *= 1.0 - 0.6 * opCrack * smoothstep(0.45, 0.8, opThick);
   opTint = mix(wetC, dryC, opDry);
   opTilt *= 1.0 - 0.85 * opDry;
-  opRough = mix(mix(0.34, 0.1, smoothstep(0.1, 0.7, opThick)), 0.82, opDry);
+  opRough = opIsPourPool
+    ? mix(mix(0.10, 0.035, smoothstep(0.06, 0.38, opThick)), 0.82, opDry)
+    : mix(mix(0.34, 0.1, smoothstep(0.1, 0.7, opThick)), 0.82, opDry);
 }
 diffuseColor = vec4(opBlood ? vec3(1.0) : opA.rgb, opA.a);
 `;
@@ -295,8 +320,12 @@ if (opBlood) {
   reflectedLight.directDiffuse = vec3(0.0);
   // Under a hard light blood goes a deeper red, not pink: its brightness levels off.
   reflectedLight.indirectDiffuse = opTint * (opLight * 2.0 / (1.0 + opLight * 0.9));
-  // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: it keeps the glints, not the sheen.
-  reflectedLight.indirectSpecular *= 0.4;
+  // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not
+  // the sheen, while cohesive liquid pour pools hold a mirror-glossy center when wet without washing crimson to grey,
+  // and keep indirect sky sheen off the grazing rim so only directional light highlights the raised meniscus.
+  reflectedLight.indirectSpecular *= opIsPourPool
+    ? mix(0.32, 0.56, (1.0 - opDry) * (1.0 - opLip * 0.70))
+    : 0.4;
   // Under a weapon light the floor under a stain is many times white, and the fifth of it that thin blood lets through
   // was enough to wash the stain to pink, and a dried one nearly away (the fit pass's night check). Blood is a filter
   // over what it lies on, not a veil: the harder the light, the less of the floor comes through unreddened. Where there
@@ -304,7 +333,10 @@ if (opBlood) {
   float opHard = opLight * 1.6 / (1.0 + opLight * 1.6);
   diffuseColor.a += (1.0 - diffuseColor.a) * smoothstep(0.5, 0.78, diffuseColor.a) * opHard;
   // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
-  reflectedLight.directSpecular /= 1.0 + opLight * 0.7;
+  reflectedLight.directSpecular /= 1.0 + opLight * (opIsPourPool ? 0.30 : 0.7);
+  if (opIsPourPool) {
+    reflectedLight.directSpecular *= mix(1.35, 2.60, opLip * (1.0 - opDry));
+  }
 }
 `;
 

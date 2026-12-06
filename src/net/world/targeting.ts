@@ -334,10 +334,13 @@ export class Targeting implements WorldModule {
       const from = new THREE.Vector3(...value.from);
       // A round the host says hit me is still mine to block or send back with the sword, as it is in single player.
       if (value.type === 'bullet') {
-        const combat = ctx.combat as unknown as { guard?(incoming: THREE.Vector3): string; deflected?(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: string): void };
+        const combat = ctx.combat as unknown as {
+          guard?(incoming: THREE.Vector3): string;
+          deflected?(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: string, shooter?: null, fromOrigin?: THREE.Vector3): void;
+        };
         const incoming = ctx.player.eye.clone().sub(from).normalize();
         const guard = combat.guard?.(incoming) ?? 'none';
-        if (guard !== 'none' && combat.deflected) { combat.deflected(ctx.player.eye.clone().addScaledVector(incoming, -0.6), incoming, value.amount, guard); return; }
+        if (guard !== 'none' && combat.deflected) { combat.deflected(ctx.player.eye.clone().addScaledVector(incoming, -0.6), incoming, value.amount, guard, null, from); return; }
       }
       this.receivingDamage = true;
       try { ctx.player.takeDamage({ amount: value.amount, from, type: value.type as PlayerDamage['type'], source: value.source }); }

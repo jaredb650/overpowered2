@@ -1108,6 +1108,7 @@ export class OldMother implements ExtraTarget {
               velocity: _dir.clone().multiplyScalar(32),
               kind: 'rocket',
               team: 'enemy',
+              shooter: this.nearestLiveBox(launch)?.target ?? null,
               damage: CRAWLER.missileDamage,
               source: 'crawler_missile',
               gravity: 4,

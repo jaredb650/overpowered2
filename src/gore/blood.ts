@@ -679,6 +679,8 @@ export class BloodField {
       }
     }
     if (bone < 0) return;
+    // Bodies with a live surface blood map under bloodFlow pour via SurfaceBloodField -> PourField instead of flat coin drips.
+    if (hasMap && DevFlags.bloodFlow && !dart) return;
     const target = char.bones[bone];
     // A bigger wound drips faster and for longer.
     if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root);

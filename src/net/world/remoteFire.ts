@@ -299,7 +299,7 @@ export class RemoteFire implements WorldModule {
    * explosive round goes by between screens (0: none), which `landed` quotes when it goes off.
    */
   projectile(spec: ProjectileSpec): number {
-    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect';
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect' || spec.source === 'sword_parry';
     if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready) return 0;
     if (!this.w.ctx.player.alive && !(this.w.hosting && deflected)) return 0;
     // A gun's round, a thrown grenade, or a katana-deflected explosive. A call-in's rounds are the call-in's to show (callins.ts).
@@ -642,7 +642,7 @@ export class RemoteFire implements WorldModule {
   private drawProjectile(event: ProjEvent): void {
     const kind = event.k as ProjectileSpec['kind'];
     if (!PROJECTILES.includes(kind) || !validVec(event.o) || !validVec(event.v) || typeof event.src !== 'string') return;
-    if (event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && !Object.hasOwn(WEAPONS, event.src)) return;
+    if (event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && event.src !== 'sword_parry' && !Object.hasOwn(WEAPONS, event.src)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const spec = this.spec;
@@ -745,6 +745,7 @@ export class RemoteFire implements WorldModule {
     if (w.current === 'lance' && w.charge > 0) flags |= DOING.charge | (LANCE_LOOK.ball ? DOING.ball : 0);
     if (w.shield?.active) flags |= DOING.shield;
     if (w.guarding) flags |= DOING.guard;
+    if (w.parrying) flags |= DOING.parry;
     return flags;
   }
 

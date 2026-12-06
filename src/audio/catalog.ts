@@ -1289,6 +1289,10 @@ const katanaSamples: SoundDef[] = [
   katana('katana_guard_raise', takesOf('katana_guard_raise', 2), 0.08, 'sword_block', 'foley', KATANA_HANDS),
   katana('katana_deflect_block', takesOf('katana_deflect_block', 4), 0.2, 'sword_deflect', 'impact', KATANA_DEFLECT),
   katana('katana_deflect_parry', takesOf('katana_deflect_parry', 2), 0.27, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
+  // The owner's own perfect parry (2026-12-06, `perfectParry.wav`, 3.26 s: mono, +5.0 dB to peak 0.853 / meter loud 0.268,
+  // 44.1 kHz 160 kbit/s, nothing trimmed; `keepStart: true` skips load-time lead-in trim). Played once per successful parry
+  // click with wide random pitch (`KATANA_PARRY.pitchMin..pitchMax`, 0.6..1.6); 0.34 sits +2.0 dB over `katana_deflect_parry` (0.27).
+  { ...katana('katana_perfect_parry', ['katana_perfect_parry'], 0.34, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 9, pitchJitter: 0 }), keepStart: true },
   // Drawn: steel from the scabbard (2 takes), or the energy blade lighting (1 take).
   katana('katana_draw', takesOf('katana_draw', 2), 0.14, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
   katana('katana_energy_ignite', ['katana_energy_ignite_1'], 0.16, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),

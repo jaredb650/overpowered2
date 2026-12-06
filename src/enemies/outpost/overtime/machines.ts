@@ -609,6 +609,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
         team: 'enemy',
         maxDistance: 160,
         tracer: 'enemy',
+        shooter: this,
       });
       audio.play('gunship_gun', { position: _pos, volume: 0.45, pitch: 1.2 });
     }
@@ -620,6 +621,7 @@ export class OvertimeStrikeJet implements ExtraTarget, MissileTarget {
       _pos.y -= 1.0;
       _v.copy(this.lastSeen).addScaledVector(this.currentPlan!.dir, -4);
       _vel.subVectors(_v, _pos).normalize().multiplyScalar(58);
+      JET_ROCKET.shooter = this;
       this.ctx.combat.spawnProjectile(JET_ROCKET);
       this.ctx.audio.play('enemy_rocket_fire', { position: _pos, volume: 0.6 });
     }

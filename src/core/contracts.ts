@@ -1069,6 +1069,8 @@ export interface FxSystem extends GameSystem {
   bloodJetDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size?: number, floor?: number): void;
   /** One faint short arterial mist puff at a spurt wound on a strong systolic beat. */
   bloodJetMist?(position: THREE.Vector3, dir: THREE.Vector3, strength?: number): void;
+  /** Tiny capped crown of fine droplets when a pour drop or continuous stream hits a floor pool (no stray floor stains). */
+  bloodPourSplash?(position: THREE.Vector3, isStream?: boolean): void;
   /** One frame of a burning napalm patch on `normal`. `heat` 0..1 thins it as it dies down. */
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */
@@ -1100,6 +1102,24 @@ export interface FxSystem extends GameSystem {
   phosSpeck?(position: THREE.Vector3, size: number, heat: number, life: number): void;
   phosSpit?(position: THREE.Vector3, out: THREE.Vector3, count: number, floor?: number): void;
   phosSmoke?(position: THREE.Vector3, size: number): void;
+  /** Flying-knee flight trail (vapor contrail, faint sonic rings, smoke wisps) following `char` on world time. */
+  kneeTrail?(char: CharacterInstance): void;
+  /** Stops emission on `char`'s flying-knee trail (e.g. on wall splat); already-drawn vapor fades naturally. */
+  kneeTrailStop?(char: CharacterInstance): void;
+  /** Debug/test counters for the flying-knee flight trail. */
+  kneeTrailStats?(): {
+    activeSlots: number;
+    emittingSlots: number;
+    totalStarted: number;
+    totalStopped: number;
+    totalRings: number;
+    totalSmoke: number;
+    visibleLength: number;
+    peakSpeed: number;
+    lastFlightAge: number;
+    lastRings: number;
+    lastStopReason: string;
+  };
 }
 
 // ---------------------------------------------------------------------------------------------

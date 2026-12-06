@@ -31,6 +31,7 @@ import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
 import { CutBleedTuning } from './cutBleed';
 import { GearBlood, type BloodGearInfo, type GearSlot } from './gearBlood';
+import type { PourField } from './pour';
 import type { SpurtField } from './spurt';
 
 export const SurfaceBloodTuning = {
@@ -305,6 +306,7 @@ const MAX_GEAR = 2;
 interface SurfaceDroplet {
   active: boolean;
   bodyIdx: number;
+  tier: BloodTier;
   tri: number;
   prevTri: number;
   b0: number;
@@ -377,7 +379,7 @@ function makeBody(): BodyTrack {
 
 function makeDroplet(): SurfaceDroplet {
   return {
-    active: false, bodyIdx: -1, tri: -1, prevTri: -1,
+    active: false, bodyIdx: -1, tier: 1, tri: -1, prevTri: -1,
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
     wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0,
   };
@@ -508,6 +510,7 @@ const _soak: SoakShape = { radius: 0, amount: 0, fresh: 0, gx: 0, gy: -1, gz: 0,
 const _ga = new THREE.Vector3();
 const _gb = new THREE.Vector3();
 const _gq = new THREE.Quaternion();
+const _invBoneMat = new THREE.Matrix4();
 const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08 };
 const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18 };
 const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12 };
@@ -555,6 +558,7 @@ export class SurfaceBloodField {
     private readonly blood: BloodField,
     private readonly spurts: SpurtField,
     overridePool: BloodSurfacePool | null = null,
+    private readonly pours: PourField | null = null,
   ) {
     this.pool = overridePool;
     this.gear = new GearBlood(ctx);
@@ -989,6 +993,7 @@ export class SurfaceBloodField {
     }
     track.gearCount = 0;
     if (char) {
+      this.pours?.forget(char);
       this.byChar.delete(char);
       char.setBloodMapLayer?.(0, 0, 0);
       if (releaseLayer) this.resolvePool(char)?.release(char);
@@ -1324,6 +1329,7 @@ export class SurfaceBloodField {
     const spec = tiers()[tier];
     slot.active = true;
     slot.bodyIdx = bodyIdx;
+    slot.tier = tier;
     slot.tri = tri;
     slot.prevTri = -1;
     // Slight barycentric jitter so consecutive rivulets take slightly different paths down the torso/legs.
@@ -1715,12 +1721,19 @@ export class SurfaceBloodField {
         on = 1;
         d.gearSteps++;
       } else if (d.onGear && _gb.y < -ref.info.h / 2 && Math.abs(_gb.x) < ref.info.w / 2) {
-        // Off the bottom edge: a drop from the edge itself.
+        // Off the bottom edge: feed a bone-attached pour lip when bloodFlow is on, else drop directly.
         _ga.set(_gb.x, -ref.info.h / 2, ref.info.depth * 0.5);
         ref.mesh!.localToWorld(_ga);
-        // No random draw here: the streak's own wobble sways it (a seeded run elsewhere stays the same run).
-        _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
-        this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+        const gearBone = t.char?.bones[ref.bone];
+        if (this.pours && DevFlags.bloodFlow && t.char && gearBone) {
+          _invBoneMat.copy(gearBone.matrixWorld).invert();
+          _v.copy(_ga).applyMatrix4(_invBoneMat);
+          this.pours.feed(t.char, gearBone, ref.bone, _v.x, _v.y, _v.z, 0.35, d.tier);
+        } else {
+          // No random draw here: the streak's own wobble sways it (a seeded run elsewhere stays the same run).
+          _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
+          this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+        }
         this.ends.gearDrips++;
       }
     }
@@ -1783,7 +1796,7 @@ export class SurfaceBloodField {
       // Overhang check: surface faces strongly downward -> droplet drips off into the air!
       if (nDotG > SurfaceBloodTuning.overhangDot && d.age > 0.14) {
         if (!flow) {
-          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume, 0.25, 1));
           d.active = false;
           this.ends.lip++;
           return;
@@ -1792,7 +1805,7 @@ export class SurfaceBloodField {
         // the trickle runs round it on to the cloth below, so the streak goes on down the body.
         if (d.dripAt < 0 || d.age - d.dripAt >= SurfaceBloodTuning.lipEvery) {
           d.dripAt = d.age;
-          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, SurfaceBloodTuning.lipDrip);
           this.ends.lipDrips++;
           d.volume -= SurfaceBloodTuning.lipDrip;
           if (d.volume <= 0.2) {
@@ -1915,7 +1928,7 @@ export class SurfaceBloodField {
           remaining *= Math.max(0, 1 - frac);
           continue;
         }
-        this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
+        this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume, 0.25, 1));
         d.active = false;
         this.ends.hem++;
         return;
@@ -1936,7 +1949,7 @@ export class SurfaceBloodField {
           }
         }
         // Valley crease: detach into a real falling blood drop.
-        this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
+        this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume, 0.25, 1));
         d.active = false;
         this.ends.crease++;
         return;
@@ -1974,9 +1987,27 @@ export class SurfaceBloodField {
     return out;
   }
 
-  /** Converts a detaching surface droplet into a falling world drop that lands and stains the floor. */
-  private detachToWorld(bone: THREE.Bone, bindPos: THREE.Vector3, px: number, py: number, pz: number, d: SurfaceDroplet): void {
-    _v.set(px - bindPos.x, py - bindPos.y, pz - bindPos.z);
+  /** Converts a detaching surface droplet into a pour-lip feed (when bloodFlow is on) or a direct falling world drop. */
+  private detachToWorld(
+    bone: THREE.Bone,
+    boneIdx: number,
+    bindPos: THREE.Vector3,
+    px: number,
+    py: number,
+    pz: number,
+    d: SurfaceDroplet,
+    track: BodyTrack,
+    amount: number,
+  ): void {
+    const lx = px - bindPos.x;
+    const ly = py - bindPos.y;
+    const lz = pz - bindPos.z;
+    if (this.pours && DevFlags.bloodFlow && track.char) {
+      this.pours.feed(track.char, bone, boneIdx, lx, ly, lz, amount, d.tier);
+      this.dropletsDetached++;
+      return;
+    }
+    _v.set(lx, ly, lz);
     _worldPos.copy(_v).applyMatrix4(bone.matrixWorld);
     _worldVel.set(rand(-0.18, 0.18), -0.4, rand(-0.18, 0.18));
     this.blood.drip(_worldPos, _worldVel, d.detachedDropSize);

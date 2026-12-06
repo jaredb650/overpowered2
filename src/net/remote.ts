@@ -79,6 +79,8 @@ export class RemotePlayer implements Shooter {
    * into the body on every other screen (co-op matrix `sword-guard-net`).
    */
   get guardUp(): boolean { return ((this.buffer.latest()?.pose.flags ?? 0) & DOING.guard) !== 0; }
+  /** True while this teammate currently has a click-in-guard katana parry window open. */
+  get parrying(): boolean { return ((this.buffer.latest()?.pose.flags ?? 0) & DOING.parry) !== 0; }
   private removeTag: () => void;
   private material: THREE.Material;
   private original: THREE.Material | THREE.Material[];

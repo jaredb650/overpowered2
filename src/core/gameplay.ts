@@ -293,6 +293,14 @@ export interface MeleeHold {
   locked?(): boolean;
 }
 
+/** Katana Instinct execution hook set by Executions (single-player only). */
+export interface InstinctExec {
+  readonly active: boolean;
+  readonly hasTarget: boolean;
+  readonly homing: boolean;
+  trigger(): boolean;
+}
+
 export interface WeaponSystem extends GameSystem {
   /**
    * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
@@ -319,6 +327,16 @@ export interface WeaponSystem extends GameSystem {
   readonly swordStep: number;
   /** The katana's guard is up (right click held past the stab). Optional so stand-in weapon systems need not carry it. */
   readonly guarding?: boolean;
+  /** A click-in-guard katana parry window is currently open. Optional so stand-in weapon systems need not carry it. */
+  readonly parrying?: boolean;
+  /** True while a katana Dash Slash lunge is underway (contact body-check skips player bumps). */
+  readonly dashSlashing?: boolean;
+  /** True while katana Instinct homing lunge is underway (contact body-check skips bystander slowdowns). */
+  readonly instinctHoming?: boolean;
+  /** True when the katana is drawn out of its sheath (normal katana controls and Instinct active). */
+  readonly katanaDrawn?: boolean;
+  /** Katana Instinct execution hook set by Executions (single-player only). */
+  instinctExec?: InstinctExec | null;
   readonly current: WeaponId;
   readonly owned: ReadonlySet<WeaponId>;
   readonly reloading: boolean;
@@ -592,6 +610,12 @@ export interface ViewmodelRig extends GameSystem {
   poseExecKnee?(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3): void;
   /** Releases any execution leg override and hides the first-person leg rig. */
   clearExecLeg?(): void;
+  /** Current blood coverage (0..1) on a weapon's BloodCoat. Optional for stand-in rigs. */
+  weaponBlood?(id: WeaponId): number;
+  /** Clears a weapon's BloodCoat (e.g. katana blood flick). Optional for stand-in rigs. */
+  clearWeaponBlood?(id: WeaponId): void;
+  /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) on ExecHands; null returns control to the normal sword rig. */
+  setKatanaIaido?(view: import('../weapons/viewmodels/katanaIaido').KatanaIaidoView | null): void;
 }
 
 export interface ShotSpec {
@@ -682,6 +706,8 @@ export interface ShotSpec {
   throughWall?: boolean;
   /** Damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
+  /** Live shooter that fired this enemy ray, so a katana parry sends the bullet straight back at them. */
+  shooter?: MissileTarget | null;
 }
 
 /**
@@ -1284,6 +1310,24 @@ export interface SeatPanel {
   update(): void;
 }
 
+export interface InstinctHudMarker {
+  /** World-space position above the executable soldier's head. */
+  readonly position: THREE.Vector3;
+  /** True when this soldier is the currently locked crosshair-nearest target inside 8 m with LOS. */
+  readonly targeted: boolean;
+}
+
+export interface InstinctHudState {
+  /** True while holding RMB with katana drawn in single-player. */
+  readonly active: boolean;
+  /** Highlighted executable soldiers within 12 m. */
+  readonly markers: readonly InstinctHudMarker[];
+  /** Number of active entries in `markers` (reused buffer). */
+  readonly count: number;
+  /** True when a target is picked (within 8 m, clear LOS, nearest crosshair). */
+  readonly hasTarget: boolean;
+}
+
 export interface HudSystem extends GameSystem {
   /** Top-centre banner, e.g. 'WAVE 5'. */
   banner(text: string, subtext?: string, color?: string): void;
@@ -1309,6 +1353,8 @@ export interface HudSystem extends GameSystem {
   seat(panel: SeatPanel | null): void;
   /** 0 clear to 1 gone: the eyes have stopped working, and a readable minimap would say otherwise. */
   dazzle?(amount: number): void;
+  /** Katana Instinct overlay state (dimming, skull markers, and bottom-center `[LMB] Execute` prompt). */
+  setInstinct?(state: InstinctHudState | null): void;
 }
 
 // ---------------------------------------------------------------------------------------------

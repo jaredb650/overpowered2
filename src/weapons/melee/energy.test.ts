@@ -30,6 +30,7 @@ function hold(energy: boolean): void {
   r.weapons.grantMod('swordEnergy');
   r.weapons.fitMod('swordEnergy', energy);
   r.weapons.switchTo('sword');
+  r.weapons.katanaSheath.state = 'drawn';
   r.run(0.5);
   swings.length = 0;
 }
