@@ -24,20 +24,21 @@ import type { Ctx, DamageInfo } from '../core/contracts';
 import { createGoreSystem, type Gore } from './index';
 import { FireTuning } from './fire';
 import { cutMesh } from './cut';
-import { classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
+import { buildCavityOptions, classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
 import { TestDummy } from './testDummy';
 
 let physics: Physics;
 let ctx: Ctx;
 let gore: Gore;
 let huskData: ArchetypeData;
+let trooperData: ArchetypeData;
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
 
-function buildHuskArchetype(time: { elapsed: number }): ArchetypeData {
-  const def = archetypeById('husk');
+function buildArchetype(id: 'husk' | 'trooper', time: { elapsed: number }): ArchetypeData {
+  const def = archetypeById(id);
   const rig = rigFor(def);
-  const binPath = resolve(process.cwd(), 'public/assets/characters/husk.bin');
+  const binPath = resolve(process.cwd(), `public/assets/characters/${id}.bin`);
   const raw = readFileSync(binPath);
   const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
   const model = parseModel(ab);
@@ -51,7 +52,7 @@ function buildHuskArchetype(time: { elapsed: number }): ArchetypeData {
   const interiorFar = buildInterior(model, rig, bindPositions, 17, 0.5, measure);
   const mat = new THREE.MeshStandardMaterial({ color: 0x888888 });
   return {
-    id: 'husk',
+    id,
     def,
     rig,
     model,
@@ -77,6 +78,15 @@ function buildHuskArchetype(time: { elapsed: number }): ArchetypeData {
 
 function spawnHusk(x = 0, z = 0): Character {
   const c = new Character(huskData);
+  c.reset();
+  c.root.position.set(x, 0, z);
+  scene.add(c.root);
+  c.root.updateMatrixWorld(true);
+  return c;
+}
+
+function spawnTrooper(x = 0, z = 0): Character {
+  const c = new Character(trooperData);
   c.reset();
   c.root.position.set(x, 0, z);
   scene.add(c.root);
@@ -119,7 +129,8 @@ beforeAll(async () => {
       decals: { add() {}, splat() {}, clear() {} },
     } as unknown as Ctx['render'],
   });
-  huskData = buildHuskArchetype(ctx.time);
+  huskData = buildArchetype('husk', ctx.time);
+  trooperData = buildArchetype('trooper', ctx.time);
   gore = createGoreSystem(ctx);
   gore.init();
   physics.addStaticBox(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
@@ -810,5 +821,153 @@ describe('katana slice internals: the precut with his insides', () => {
       SliceTuning.insides = prevInsides;
       gore.clear();
     }
+  });
+});
+
+describe('katana slice anatomical cavities & separation barriers (Range Trooper)', () => {
+  const bonePos = (c: Character, b: number) =>
+    new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
+
+  function cutTrooperDirect(c: Character, point: THREE.Vector3, normal: THREE.Vector3, legacy = false) {
+    const outer = c.bakePose(false, true);
+    const n = normal.clone().normalize();
+    const interior = c.bakeInteriorPose({ planePoint: point, planeNormal: n }) ?? undefined;
+    const opts = legacy
+      ? { trunkArea: 0.012, headArea: 0.0065, alwaysLining: true }
+      : { ...buildCavityOptions(c).cavity, alwaysLining: true, interiorGeo: interior };
+    const r = cutMesh(outer, point, n, undefined, undefined, undefined, opts);
+    outer.dispose();
+    interior?.dispose();
+    return r;
+  }
+
+  const sumArea = (sides: { capArea: number; cavityArea?: number }[]) => ({
+    cap: sides.reduce((s, x) => s + x.capArea, 0),
+    cav: sides.reduce((s, x) => s + (x.cavityArea ?? 0), 0),
+  });
+
+  it('tightens thoracic, abdominopelvic, and cranial cavities to anatomy and fills non-cavity areas with solid meat', () => {
+    const c = spawnTrooper(0, 0);
+    const chest = bonePos(c, B.chest);
+    const spine = bonePos(c, B.spine);
+    const hips = bonePos(c, B.hips);
+    const head = bonePos(c, B.head);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    // 1) Horizontal chest (thoracic): strictly smaller cavity than footprint & higher solid cap than legacy rim-only.
+    const chestPt = new THREE.Vector3(chest.x, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), chest.z);
+    const chestAnat = cutTrooperDirect(c, chestPt, up, false);
+    const chestLeg = cutTrooperDirect(c, chestPt, up, true);
+    const cA = sumArea(chestAnat.below);
+    const cL = sumArea(chestLeg.below);
+    expect(cA.cav).toBeGreaterThan(0.015);
+    expect(cA.cav / (cA.cap + cA.cav)).toBeLessThan(0.42);
+    expect(cA.cap).toBeGreaterThan(cL.cap * 1.25);
+    expect(chestAnat.above[0]!.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+    expect(chestAnat.below[0]!.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+    for (const s of [...chestAnat.above, ...chestAnat.below]) {
+      expect(s.hasLining).toBe(true);
+      if (s.capArea > 0) expect(s.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+      expect(s.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+    }
+
+    // 2) Horizontal waist (abdominopelvic): anterior visceral pocket only, solid lumbar back.
+    const waistPt = new THREE.Vector3(hips.x, THREE.MathUtils.lerp(hips.y, spine.y, 0.5), hips.z);
+    const waistAnat = cutTrooperDirect(c, waistPt, up, false);
+    const waistLeg = cutTrooperDirect(c, waistPt, up, true);
+    const wA = sumArea(waistAnat.below);
+    const wL = sumArea(waistLeg.below);
+    expect(wA.cav).toBeGreaterThan(0.006);
+    expect(wA.cav / (wA.cap + wA.cav)).toBeLessThan(0.35);
+    expect(wA.cap).toBeGreaterThan(wL.cap * 1.4);
+
+    // 3) Cranial vault: sub-mm fit inside diploe, solid meat filling outer scalp/helmet gap.
+    const headPt = new THREE.Vector3(head.x, head.y + 0.085, head.z);
+    const headAnat = cutTrooperDirect(c, headPt, up, false);
+    const headLeg = cutTrooperDirect(c, headPt, up, true);
+    const hA = sumArea(headAnat.below);
+    const hL = sumArea(headLeg.below);
+    expect(hA.cav).toBeGreaterThan(0.005);
+    expect(hA.cap).toBeGreaterThan(hL.cap * 1.5);
+
+    c.root.removeFromParent();
+  });
+
+  it('keeps thighs, lower pelvis, upper shoulder, and horizontal/tilted neck cuts 100% solid (zero hollow cavity)', () => {
+    const c = spawnTrooper(0, 0);
+    const chest = bonePos(c, B.chest);
+    const neck = bonePos(c, B.neck);
+    const head = bonePos(c, B.head);
+    const hips = bonePos(c, B.hips);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const cases: { name: string; pt: THREE.Vector3; n: THREE.Vector3; minCap: number }[] = [
+      { name: 'thigh', pt: new THREE.Vector3(0, hips.y - 0.16, 0), n: up, minCap: 0.03 },
+      { name: 'lower-pelvis', pt: new THREE.Vector3(0, 0.91, 0), n: up, minCap: 0.03 },
+      { name: 'shoulder', pt: new THREE.Vector3(0, THREE.MathUtils.lerp(chest.y, neck.y, 0.78), 0), n: up, minCap: 0.06 },
+      { name: 'neck-horiz', pt: new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.45), 0), n: up, minCap: 0.02 },
+      {
+        name: 'neck-tilted',
+        pt: new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.35), 0),
+        n: new THREE.Vector3(0.08, 1, 0.22).normalize(),
+        minCap: 0.02,
+      },
+    ];
+    for (const tc of cases) {
+      const r = cutTrooperDirect(c, tc.pt, tc.n, false);
+      const below = sumArea(r.below);
+      expect(below.cav, `${tc.name} cavityArea`).toBe(0);
+      expect(r.below.every(s => !s.hasCavity), `${tc.name} hasCavity`).toBe(true);
+      expect(below.cap, `${tc.name} capArea`).toBeGreaterThan(tc.minCap);
+    }
+
+    c.root.removeFromParent();
+  });
+
+  it('emits limb-vs-torso separation barriers when arms are pressed/clipped into the torso, stays translation invariant, and skips machines', () => {
+    const c = spawnTrooper(0, 0);
+    // Pose arms flush/clipped tightly against & into the torso (matching arms_flush review pose).
+    c.bones[B.upperArmL]!.rotation.set(0.22, 0.1, -0.35);
+    c.bones[B.foreArmL]!.rotation.set(0.55, 0, -0.25);
+    c.bones[B.upperArmR]!.rotation.set(0.28, -0.15, 0.42);
+    c.bones[B.foreArmR]!.rotation.set(0.65, 0, 0.2);
+    c.root.updateMatrixWorld(true);
+
+    const chest = bonePos(c, B.chest);
+    const spine = bonePos(c, B.spine);
+    const chestPt = new THREE.Vector3(chest.x, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), chest.z);
+    const rFlush = cutTrooperDirect(c, chestPt, new THREE.Vector3(0, 1, 0), false);
+    expect([...rFlush.above, ...rFlush.below].some(s => s.hasBarrier === true)).toBe(true);
+    expect(sumArea(rFlush.below).cap).toBeGreaterThan(0.09);
+
+    // Exact translation invariance at (12, 0, -7).
+    const c0 = spawnTrooper(0, 0);
+    const c1 = spawnTrooper(12, -7);
+    const p0 = new THREE.Vector3(0, chestPt.y, 0);
+    const p1 = new THREE.Vector3(12, chestPt.y, -7);
+    const a0 = sumArea(cutTrooperDirect(c0, p0, new THREE.Vector3(0, 1, 0), false).below);
+    const a1 = sumArea(cutTrooperDirect(c1, p1, new THREE.Vector3(0, 1, 0), false).below);
+    expect(a1.cap).toBeCloseTo(a0.cap, 3);
+    expect(a1.cav).toBeCloseTo(a0.cav, 3);
+
+    // Machine cuts remain solid 2-material metal with no anatomical cavity or red lining.
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cm = spawnTrooper(-3, 0);
+    const pm = new THREE.Vector3(-3, chestPt.y, 0);
+    const machHalves = gore.sliced.cut(cm, pm, new THREE.Vector3(0, 1, 0), makeDamage(pm), 0, true);
+    expect(machHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of machHalves) {
+      expect(h.side.hasCavity).toBe(false);
+      expect(h.side.hasLining).toBe(false);
+      expect(h.side.cavityArea ?? 0).toBe(0);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(2);
+    }
+
+    gore.clear();
+    c.root.removeFromParent();
+    c0.root.removeFromParent();
+    c1.root.removeFromParent();
+    cm.root.removeFromParent();
   });
 });

@@ -382,6 +382,9 @@ export class PeelBuild {
       ...ins.cavity,
       headCenter: ins.cavity.headCenter?.clone().sub(o),
       shouldOpen: ins.cavity.shouldOpen ? (area, c) => ins.cavity.shouldOpen!(area, _c.copy(c).add(o)) : undefined,
+      frameOffset: o,
+      interiorGeo: this.insideTop,
+      interiorGeoLocal: false,
     } : undefined;
     const split = cutMesh(top.geometry, _p.copy(centre).sub(o), n, local, weldTable(top.geometry), 32, cavity);
     top.geometry.dispose();
