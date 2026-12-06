@@ -34,7 +34,7 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { SliceField, type Half } from './sliced';
+import { epochOf, SliceField, type Half } from './sliced';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
@@ -45,6 +45,7 @@ import { GibTrail, TrailTuning, type Ribbon } from './trail';
 import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeAt, placePiece, planGib, seedOf, spillsGuts, TorsoTuning, triangleSet, TRUNK_EXITS, type GibPlan, type TorsoKit, type TorsoPiece } from './torso';
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
+import { edgeOf, STAB_HOLE, StabBook, stabHoles } from './stabHole';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
@@ -561,6 +562,11 @@ const _tear = newTearPlan();
 /** Stage 2b's openings (`openFromHit`, `tearStrip`, `worsenTrunk`): kept apart from the scratch above. */
 const _ov = new THREE.Vector3();
 const _ov2 = new THREE.Vector3();
+const _stabEdge = new THREE.Vector3();
+const _stabAt = new THREE.Vector3();
+const _stabBack = new THREE.Vector3();
+const _stabExit = new THREE.Vector3();
+const _stabOut = new THREE.Vector3();
 /** Scratch for the bone kit's throws (gore overhaul 2c). */
 const _bv = new THREE.Vector3();
 const _bv2 = new THREE.Vector3();
@@ -2758,8 +2764,10 @@ export class Gore implements GoreSystem {
       this.surfaceBlood.stopBleeding(char);
       if (damage.type !== 'fire' && damage.type !== 'shock' && damage.type !== 'true') this.ashPuff(damage.point, 1, this.fire.heatOf(char));
     } else {
+      // A katana's stab in the trunk bleeds from where it went in and where it came out (stabHole), not as a cut.
+      const stab = stabHoles(damage) && this.stabHole(char, damage, opts?.holdOpen === true);
       if (
-        !opts?.skipSurfaceBleed
+        !stab && !opts?.skipSurfaceBleed
         && damage.bone !== undefined && damage.bone >= 0
         && (damage.type === 'bullet' || damage.type === 'pellet' || damage.type === 'slash' || damage.type === 'melee' || damage.type === 'explosive')
       ) {
@@ -2774,6 +2782,54 @@ export class Gore implements GoreSystem {
       this.blood.onHit(char, damage, severity);
     }
     return broke;
+  }
+
+  /** The stab holes each body has (stabHole.ts `StabBook`), so a flurry's stabs into one spot are one hole. */
+  private readonly stabBooks = new WeakMap<CharacterInstance, StabBook>();
+
+  /**
+   * A katana stab in a man's trunk (stabHole.ts): a slot bored through him along the blade's line, two bores side by side
+   * along its edge, then the entry and the exit bleed and run down him. A stab into a hole already there only bleeds it
+   * again. True when it drew it (the caller then leaves out the plain bleed); false for a machine, a body burnt past the soot
+   * line, or a struck bone it cannot find. The hole needs the layer under the skin (`?openwounds`, `?underskin`); without it
+   * the stab still bleeds this way.
+   */
+  stabHole(char: CharacterInstance, damage: DamageInfo, hold = false): boolean {
+    const bone = damage.bone!;
+    const b = char.bones[bone];
+    if (!b || isMachine(char) || this.fire.sooted(char)) return false;
+    const scale = char.rig.height / 1.85;
+    b.updateWorldMatrix(true, false);
+    const local = b.worldToLocal(_stabAt.copy(damage.point));
+    let book = this.stabBooks.get(char);
+    if (!book) this.stabBooks.set(char, book = new StabBook());
+    const epoch = epochOf(char);
+    if (book.epoch !== epoch) book.reset(epoch);
+    const dir = damage.dir;
+    // Where it came out: the body's far side along the blade, found from behind him.
+    const reach = 0.8 * scale;
+    _stabBack.copy(dir).negate();
+    const from = _stabOut.copy(damage.point).addScaledVector(dir, reach);
+    const exit = this.raycastCharacter(char, from, _stabBack, reach - 0.02);
+    const exitBone = exit && exit.bone >= 0 ? exit.bone : bone;
+    if (exit) _stabExit.copy(exit.point);
+    else _stabExit.copy(damage.point).addScaledVector(dir, 0.28 * scale);
+    // A co-op guest's own guess on a man in plate (`hold`) bleeds but bores nothing: a plate may have stopped it.
+    if (!hold && book.near(bone, local.x, local.y, local.z, scale) < 0 && book.add(bone, local.x, local.y, local.z)
+      && DevFlags.openWounds && DevFlags.underSkin && WoundTuning.level > 0) {
+      const edge = edgeOf(dir, _stabEdge);
+      const burn = this.burnOf(char);
+      for (const side of [-1, 1]) {
+        _stabAt.copy(damage.point).addScaledVector(edge, side * STAB_HOLE.offset * scale);
+        char.boreThrough?.(bone, _stabAt, dir, STAB_HOLE.radius * scale, burn, undefined, STAB_HOLE.ragged);
+      }
+    }
+    // Both ends bleed from their lower point, and run down him in streaks more than they soak round.
+    const H = STAB_HOLE;
+    const low = edgeOf(dir, _stabEdge).multiplyScalar(-H.slot.half * scale);
+    this.surfaceBlood.bleedWound(char, { bone, point: _stabAt.copy(damage.point).add(low), normal: _stabBack, tier: 2, duration: H.bleed, soak: H.soak });
+    this.surfaceBlood.bleedWound(char, { bone: exitBone, point: _stabExit.add(low), normal: dir, tier: 2, duration: H.bleed, soak: H.soak });
+    return true;
   }
 
   /**

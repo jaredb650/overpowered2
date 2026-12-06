@@ -170,6 +170,15 @@ export const DevFlags = {
    */
   openWounds: on('openwounds'),
   /**
+   * The katana's stab hole (gore/stabHole.ts, 2026-12-06): a stab into a trunk carves a slot through him along the blade and
+   * bleeds from both ends. `?stabhole=0` puts back the plain cut and the blood of before.
+   */
+  stabHole: on('stabhole'),
+  /**
+   * The katana's gash along the blade's line (gore/bladeGash.ts, 2026-12-06). `?bladegash=0` puts back the short fixed cut.
+   */
+  bladeGash: on('bladegash'),
+  /**
    * Gore overhaul 2, stage 2c (gore/stumps/limbs.ts; docs/notes/stumps.md, "Limb stumps"): a limb shot off leaves a torn
    * stump on the body and a torn end on the limb (ragged skin, muscle in shreds and strings, a bare or splintered bone),
    * picked from the hit. Off (`?tornstumps=0`) is the baked cap of before: one smooth lump a joint.

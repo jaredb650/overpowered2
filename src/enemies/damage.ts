@@ -28,6 +28,8 @@ import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
+import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
+import { isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
@@ -412,6 +414,13 @@ const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const _ripVel = new THREE.Vector3();
+const _route = newCutRoute();
+
+/** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
+function routesKatana(e: Enemy, d: DamageInfo): boolean {
+  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !e.def.machine && !e.boss
+    && routesCuts(e.char.rig);
+}
 const UP = new THREE.Vector3(0, 1, 0);
 /**
  * Dedicated knockdown timing profile used ONLY when TIAMAT's horizontal minigun melee swipe (`ally_tiamat_melee`)
@@ -609,6 +618,11 @@ export interface KillFacts {
   heavyHead: boolean;
   /** The host's rolled headshot outcome ('hole' | 'partial' | 'burst' | 'off'), synced so guests never diverge. */
   headOutcome?: HeadOutcome;
+  /**
+   * This machine's own guess at a death it plays ahead of the host's word (`guessKill`), not the host's finding. A guess
+   * routes a katana's killing cut itself (`routeKatana`); the host's word has its cuts already as `sever` events.
+   */
+  guess?: boolean;
 }
 
 /** A level that puts the body on the floor. */
@@ -1084,6 +1098,7 @@ export class DamageModel {
       ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
+    out.guess = true;
     if (d.torso === undefined && !e.def.machine) {
       const opens = DevFlags.torsoRules
         ? !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region) && opensTorsoOnItsOwn(d, d.amount)
@@ -1321,6 +1336,35 @@ export class DamageModel {
     this.m.outpost?.wounds.onSevered(e, region);
     e.def.onLimbLost?.(e, this.w, region);
     e.boss?.onLimbLost(e, this.w, region);
+  }
+
+  /**
+   * A katana kill's cut, routed (`routeCut`): the head or limbs it takes come off by the normal cut, each told as its own
+   * (`sever`: the sound, the co-op event). A guest playing its own guess of the death cuts here without telling anyone; the
+   * host's own cuts reach it as `sever` events, too late for a body already dead on this screen. Returns the route.
+   */
+  private routeKatana(e: Enemy, d: DamageInfo, res: DamageResult | null): CutRoute {
+    const route = routeCut(e.char.rig, e.char.bones, d.point, d.slicePlaneNormal!, e.char.severed, _route);
+    if (route.decap) this.cutFor(e, 'head', d, res);
+    for (const region of route.amputations) this.cutFor(e, region, d, res);
+    return route;
+  }
+
+  /** One routed cut: the normal sever where the kill is decided; on a guest's own guess the same cut, unannounced. */
+  private cutFor(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult | null): void {
+    if (e.char.severed.has(region)) return;
+    if (!this.dying) {
+      this.sever(e, region, d, res);
+      return;
+    }
+    const { ctx } = this.w;
+    const cut = ctx.gore.sever(e.char, e.def.severAt?.[region] ?? region, d, deathVelocity(e, _dying, this.w.now));
+    if (!cut) return;
+    ctx.audio.play('limb_sever', { position: cut.stump, pitchJitter: 0.08 });
+    const id = severSound(region, d);
+    if (id) ctx.audio.play(id, { position: d.point });
+    for (const r of cut.regions) e.limbHp.delete(r);
+    this.updateMaim(e);
   }
 
   /**
@@ -1654,6 +1698,17 @@ export class DamageModel {
 
     // The blast is the host's: a guest hears of it as an explosion.
     if (facts && e.def.tank && !e.tankBlown && chance(e.def.tank.onDeath)) this.blowTank(e, d);
+
+    // The katana's killing cut (gore/cutRoute.ts): the neck beheads, a joint takes its limb off, and only what is left is
+    // sliced. Decided where the kill is (alone, the host, or a guest's own guess); the host's word to a guest already has
+    // its cuts as `sever` events ahead of it, and no plane if nothing was left to slice.
+    if (d.slicePlaneNormal && (facts || told?.guess === true) && routesKatana(e, d)) {
+      if (!this.routeKatana(e, d, res).slice) {
+        d.slicePlaneNormal = undefined;
+        // Taken at the neck, it dies as a body: never the head shot's death on a head that has gone.
+        if (region === 'head') region = 'chest';
+      }
+    }
 
     const force = d.force || DEFAULT_FORCE[d.type];
     const wounds = this.m.outpost?.wounds ?? null;

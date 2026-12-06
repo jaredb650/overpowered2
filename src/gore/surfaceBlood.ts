@@ -204,6 +204,11 @@ export interface BleedWoundOptions {
   spurtPower?: number;
   /** Set false to suppress the 3D hose spurt even on Tier 3 (e.g. when startStump already started one). */
   withSpurt?: boolean;
+  /**
+   * The soak round a new wound, as a share of its tier's (default 1): under 1 for a wound whose blood should read as streaks
+   * running from it more than a stain round it (the katana's stab hole and gash).
+   */
+  soak?: number;
 }
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
@@ -571,8 +576,9 @@ export class SurfaceBloodField {
       em.ends = Math.max(em.ends, now + dur);
     } else {
       em.zone = opts.zone ?? '';
-      em.soakRadius = effSpec.initRadius;
-      em.maxRadius = effSpec.maxRadius;
+      const soak = opts.soak ?? 1;
+      em.soakRadius = effSpec.initRadius * soak;
+      em.maxRadius = effSpec.maxRadius * soak;
       em.growPerSec = effSpec.growPerSec;
       em.collarAmount = effSpec.collarAmount;
       em.fresh = effSpec.fresh;

@@ -284,6 +284,14 @@ export const KATANA = {
   /** The flurry's stabs, evenly through its swing. */
   flurryStabs: 6,
   /**
+   * The blade meeting a body (owner, 2026-12-06: "a tiny bit of screen shake every time your blade hits someone"): every
+   * contact, not only a swing's first, on the swinger's screen alone. `shake` is the first game's shake number (Feel.shake:
+   * 0.004 is about 0.002 rad either way, a third of a pistol round's 0.0062 rad kick), `kick` a jolt against the swing's way
+   * across the screen in radians (springs back). Each for a hit, a kill and the cleave. A wall, a deflected round and a
+   * teammate's screen get none of it; the swing's own `shake` on its first contact is kept.
+   */
+  hitShake: { hit: 0.004, kill: 0.008, cleave: 0.02, kick: { hit: 0.002, kill: 0.0035, cleave: 0.006 } },
+  /**
    * The flying slash: a crescent `half` meters either side of its line and `tall` thick, at `speed` out to `range`. It cuts
    * every body it crosses for `mult` of the row's damage, and bursts on the wall it meets.
    */
