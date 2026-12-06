@@ -54,7 +54,7 @@ import { soldierOf } from './outpost/soldier';
 import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
-import { BOOST_KICK, DASH_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import { BOOST_KICK, DASH_KICK, FLYING_KNEE, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
@@ -88,12 +88,13 @@ const KICK_SCALE: Readonly<Record<string, number>> = {
 const kickScale = (source: string): number => KICK_SCALE[source] ?? 1;
 /**
  * How a kick throws a standing man, per unit of weight (`spartaKick`): metres per second away along the strike, up, and the
- * topple. The flying side kick throws flat and far; the flying knee throws him straight up (a knock-up you can shoot); the
- * slide tackle forward and up a little; the wall kick hard along the kick off the wall.
+ * topple. The flying side kick throws flat and far; the flying knee blasts him backward, flat and furthest of all (owner,
+ * 2026-12-05; the ground knee still pops him up); the slide tackle forward and up a little; the wall kick hard along the
+ * kick off the wall.
  */
 const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: number }>> = {
   sideKick: { away: 8.8, up: 1.5, topple: 3.4 },
-  flyingKnee: { away: 0.9, up: 7.6, topple: 0.8 },
+  flyingKnee: FLYING_KNEE.throw,
   // C24: the tackle no longer slows the slide on a hit, so he is thrown on ahead harder (was 9.4 away, 3.0 up).
   slideTackle: { away: 12.0, up: 3.6, topple: 1.6 },
   wallKick: { away: 8.2, up: 2.6, topple: 3.0 },
@@ -119,7 +120,10 @@ function standingThrow(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): { awa
 /** The leg sweep's throw of a man on his feet (plan 3.13: up 3.4 to 7.0, so it pops him for a juggle). */
 const SWEEP_THROW = { away: KICK_RULES.juggle.sweepSide, up: KICK_RULES.juggle.sweepPop, topple: -3.2 };
 /** Kicks with a cap of their own (plan 3.9, 3.13 C24). */
-const KICK_THROW_CAP: Readonly<Record<string, number>> = { kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap };
+const KICK_THROW_CAP: Readonly<Record<string, number>> = {
+  kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap,
+  kickDash: DASH_KICK.throwCap, kickVault: VAULT_KICK.throwCap,
+};
 /**
  * The throw follows the force (plan 3.1), so it is the same on every screen: the kick's force over its base force, 1 to 1.75.
  * `extra` is a multiplier the force carries on top of the speed scale (the juggle's x1.3, the launch's x1.5), taken off.
@@ -150,11 +154,16 @@ function floorThrow(source: string): readonly [number, number] | null {
   const move = MOVE_OF_SOURCE.get(source);
   return (move && KICK_RULES.corpse.throws[move]) ?? null;
 }
-/** Kicks that send a man in the air across the room (plan 3.13). The knees pop him again instead. */
-const JUGGLE_SOURCES: ReadonlySet<string> = new Set(['kick', 'roundhouse', 'tornado', 'diveKick', 'sideKick', 'wallKick', 'kickDash', 'kickVault', 'kickBoost']);
+/** Kicks that send a man in the air across the room (plan 3.13). The ground knee pops him again instead. */
+const JUGGLE_SOURCES: ReadonlySet<string> = new Set([
+  'kick', 'roundhouse', 'tornado', 'diveKick', 'sideKick', 'wallKick', 'kickDash', 'kickVault', 'kickBoost', 'flyingKnee',
+]);
 /** Grounded kicks whose hit on a man in the air is the launch of owner item 14 (plan 3.14), not a juggle. */
 const LAUNCH_SOURCES: ReadonlySet<string> = new Set(['kick', 'roundhouse']);
-const POP_SOURCES: ReadonlySet<string> = new Set(['flyingKnee', 'kickKnee']);
+/** The ground knee pops a man up (the combo set-up). The flying knee blasts him backward instead (owner, 2026-12-05). */
+const POP_SOURCES: ReadonlySet<string> = new Set(['kickKnee']);
+/** The juggle's cap (plan 3.13), or a kick's own when it throws harder: the flying knee's blast. */
+const juggleCap = (source: string): number => (source === 'flyingKnee' ? FLYING_KNEE.throwCap : KICK_RULES.juggle.cap);
 /** A body thrown by a bowl hit (plan 3.11): its speed, from the hit's force, so every screen has the same. */
 function bowlSpeedOf(force: number): number {
   const b = KICK_RULES.bowl;
@@ -2006,7 +2015,7 @@ export class DamageModel {
       const lift = KICK_SOURCES.has(d.source)
         ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'legSweep' ? 0.34
           : d.source === 'sideKick' || d.source === 'kickBoost' ? 0.12 : d.source === 'kickDash' ? 0.15
-            : d.source === 'flyingKnee' || d.source === 'kickKnee' ? 0.1 : 0.24)
+            : d.source === 'kickKnee' ? 0.1 : d.source === 'flyingKnee' ? FLYING_KNEE.lift : 0.24)
         : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
       this.m.ragdollOptions.impulses![0]!.bone = bone;
@@ -2812,7 +2821,10 @@ export class DamageModel {
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     const hx = hLen > 1e-4 ? d.dir.x / hLen : -Math.sin(e.yaw);
     const hz = hLen > 1e-4 ? d.dir.z / hLen : -Math.cos(e.yaw);
-    if (gore.downed(e.char)) {
+    // A man stumbling on his feet (gore has him, still standing) is thrown as a man on his feet, not by the floor table:
+    // a vault kick's kill on a trooper caught mid-stumble slid 11 m/s instead of 22 (2026-12-05).
+    const down = gore.downed(e.char);
+    if (down && !down.standing) {
       if (inTheAir(gore, e.char)) {
         const cap = this.airThrow(d, hx, hz, out);
         if (cap > 0) return cap;
@@ -2860,8 +2872,9 @@ export class DamageModel {
       up = J.airUp;
     } else return 0;
     out.set(hx * flat, up, hz * flat);
-    if (out.lengthSq() > J.cap * J.cap) out.setLength(J.cap);
-    return J.cap;
+    const cap = juggleCap(src);
+    if (out.lengthSq() > cap * cap) out.setLength(cap);
+    return cap;
   }
 
   /** A man gore has down and in the air, kicked: thrown whole across the room, or popped again (plan 3.13). */

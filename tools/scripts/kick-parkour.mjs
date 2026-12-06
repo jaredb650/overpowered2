@@ -12,11 +12,13 @@
 // held, F at a trooper ahead), chain (three troopers 6 m apart: kick, spring off, air kick, spring off, air kick), knee
 // (S + F into a trooper, then the early Sparta kick), backdash (a backward dash + F with a trooper in front), speed (a
 // Sparta kick from 12.5 and from 28 m/s, two troopers), tackle (slide tackle: is the man kept ahead of the slide?).
-// K2's body scenes, here with real F presses (the merge's proof, K3): splat (a Sparta kick 3.3 m off the room's east wall),
+// vaultOpen (the vault kick over the range's long open panel, open floor behind him). K2's body scenes, here with real F presses (the merge's proof, K3): splat (a Sparta kick 3.3 m off the room's east wall),
 // bowl (a flying side kick into a man with a file of three behind him), kneeRound (the knee, then D + F: the roundhouse),
 // juggle (a flying knee, the bounce on past him, a flick round, then W + F in the air: the side kick on a man in the air), corpse / corpseSide (a dead trooper
 // Sparta-kicked or flying-side-kicked from 1.5 m). `bodies` in the numbers: where each man's body came to rest.
-// KICK_MEASURE=1 waits for the move to play out and returns the numbers the finish line asks for.
+// KICK_MEASURE=1 waits for the move to play out and returns the numbers the finish line asks for. KICK_HEALTH=<n> gives
+// every trooper that much health (so the kick does not kill him). For dash and vault, `clear` is how far clear of him the
+// player stays (owner, 2026-12-05).
 
 const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'dash', 'slide', 'melee'];
 
@@ -37,6 +39,8 @@ function prelude() {
     man(x, z, y) {
       const at = new V(x, (y ?? kp.floorAt(x, z)) + 0.05, z);
       const e = window.__lab.spawner.place('trooper', at, 'off');
+      // KICK_HEALTH: a man who lives through the kick (his throw, not his corpse's).
+      if (window.kpHealth > 0) e.health = e.maxHealth = window.kpHealth;
       kp.men.push(e);
       return e;
     },
@@ -61,6 +65,19 @@ function prelude() {
     });
   });
   ctx.events.on('enemy:killed', k => kp.kills.push({ man: kp.men.indexOf(k.enemy), source: k.damage.source }));
+  // What the damage model asks gore for on the men: a knockdown's launch, a death's throw and its cap.
+  kp.gore = [];
+  for (const fn of ['knockdown', 'ragdoll', 'collapse']) {
+    const orig = ctx.gore[fn].bind(ctx.gore);
+    ctx.gore[fn] = (char, o) => {
+      const i = kp.men.findIndex(e => e.char === char);
+      if (i >= 0) {
+        const r = v => (v ? v.toArray().map(n => +n.toFixed(1)) : null);
+        kp.gore.push({ fn, man: i, t: +(ctx.time.elapsed - kp.t0).toFixed(3), velocity: r(o?.velocity), throw: r(o?.throw), maxThrow: o?.maxThrow });
+      }
+      return orig(char, o);
+    };
+  }
   ctx.events.on('player:jumped', e => kp.jumps.push({ t: +(ctx.time.elapsed - kp.t0).toFixed(3), ...e }));
   const refill = P.refillMoves.bind(P);
   P.refillMoves = () => { kp.refills++; refill(); };
@@ -138,7 +155,8 @@ function prelude() {
 const SCENES = {
   /** A forward dash from 6 m/s at a trooper 7 m ahead; F during the dash. */
   dash: async (h, pg) => {
-    await pg.ev(() => { const { P, kp } = pg.here(); pg.put(0, 8, 0); kp.man(0, 1); });
+    // Looking a little down at him, so the throw is in the picture.
+    await pg.ev(() => { const { P, kp } = pg.here(); pg.put(0, 8, -0.1); kp.man(0, 1); });
     await h.sleep(3000);
     await pg.ev(() => window.kp.mark());
     await pg.sim('forward', true);
@@ -158,6 +176,34 @@ const SCENES = {
     await pg.until(() => window.__op2.ctx.player.state === 'vault', 1, h);
     await pg.tap('melee');
     if (pg.strip) return;
+    await h.sleep(300);
+    await pg.sim('forward', false);
+  },
+  /**
+   * The vault kick in the open (owner, 2026-12-05: is he blasted clear?): the range's long 1.1 m panel (x -24 to -14, z 4 to
+   * 4.5) vaulted from its -Z side toward +Z (a tall wall stands at z 0.3, 4 m off its -Z face: the run-up starts just past it), a trooper 1.5 m
+   * past it with 20 m of open floor behind him, the look a little down at him.
+   */
+  vaultOpen: async (h, pg) => {
+    await pg.ev(() => { pg.put(-19, 0.9, -0.12, Math.PI); window.kp.man(-19, 6.0); });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('forward', true);
+    await pg.until(() => window.__op2.ctx.player.position.z > 2.4, 3, h);
+    await pg.sim('jump', true); await h.sleep(32); await pg.sim('jump', false);
+    await pg.until(() => window.__op2.ctx.player.state === 'vault', 1, h);
+    await pg.tap('melee');
+    if (pg.strip) {
+      // The strip's frames start now: let go of W 0.35 s of game time after the press, so the player stops on the landing
+      // and the picture stays on him flying off (not on the far wall).
+      await pg.ev(() => {
+        const { ctx } = window.__op2;
+        const t0 = ctx.time.elapsed;
+        const step = () => (ctx.time.elapsed - t0 > 0.35 ? ctx.input.simulate('forward', false) : requestAnimationFrame(step));
+        requestAnimationFrame(step);
+      });
+      return;
+    }
     await h.sleep(300);
     await pg.sim('forward', false);
   },
@@ -414,7 +460,7 @@ function measure([name, withLog]) {
   const first = kp.hits[0] ?? null;
   const at = t => log.reduce((b, r) => (Math.abs(r.t - t) < Math.abs(b.t - t) ? r : b), log[0]);
   const flat = (a, b) => Math.hypot(a[0] - b.x, a[2] - b.z);
-  const base = { hits: kp.hits, kills: kp.kills, refills: kp.refills, contacts: kp.contacts };
+  const base = { hits: kp.hits, kills: kp.kills, refills: kp.refills, contacts: kp.contacts, gore: kp.gore };
   if (!log.length) return base;
   const end = log[log.length - 1];
   const manMoved = (i, row = end) => +Math.hypot(row.men[i][0] - kp.m0[i].x, row.men[i][2] - kp.m0[i].z).toFixed(2);
@@ -446,6 +492,25 @@ function measure([name, withLog]) {
     const rows = log.filter(r => r.t >= first.t && r.t <= first.t + 1);
     out.tackle = { least: +Math.min(...rows.map(along)).toFixed(2), atHit: +along(d0).toFixed(2), after1s: +along(rows[rows.length - 1]).toFixed(2), slideSpeedAfter: at(first.t + 0.05).speed };
   }
+  if ((name === 'dash' || name === 'vault' || name === 'vaultOpen') && first) {
+    // Clear of him (owner, 2026-12-05): the least flat distance from the player to his chest through 0.5 s from the hit (the
+    // dash) or from the landing (the vault), and for the vault how far past the landing spot he is when the feet touch down.
+    const gapFrom = t0 => {
+      const rows = log.filter(r => r.t >= t0 && r.t <= t0 + 0.5);
+      return rows.length ? +Math.min(...rows.map(r => Math.hypot(r.men[0][0] - r.x, r.men[0][2] - r.z))).toFixed(2) : null;
+    };
+    out.clear = { hitT: first.t, leastGapAfterHit: gapFrom(first.t), playerSpeedAtHit: at(first.t).speed, playerSpeedAfter: at(first.t + 0.1).speed };
+    if (name === 'vault' || name === 'vaultOpen') {
+      const land = log.find(r => r.t > first.t && r.grounded && r.state !== 'vault');
+      if (land) {
+        const dir = [land.x - kp.p0.x, land.z - kp.p0.z];
+        const len = Math.hypot(dir[0], dir[1]) || 1;
+        out.clear.landT = land.t;
+        out.clear.manPastLanding = +(((land.men[0][0] - land.x) * dir[0] + (land.men[0][2] - land.z) * dir[1]) / len).toFixed(2);
+        out.clear.leastGapAfterLanding = gapFrom(land.t);
+      }
+    }
+  }
   if ((name === 'knee' || name === 'kneeRound') && first) {
     const h = at(first.t);
     out.knee = { playerZ: { press: kp.p0.z, atHit: h.z }, manPeak: +(Math.max(...log.map(r => r.men[0][1])) - kp.m0[0].y).toFixed(2), second: kp.hits[1] ?? null };
@@ -475,6 +540,7 @@ export default async function kickParkour(page, h) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
   }
+  await page.evaluate(n => { window.kpHealth = n; }, Number(process.env.KICK_HEALTH ?? 0));
   await page.evaluate(prelude);
   // Helpers available in the page as `pg.*` through `ev`.
   await page.evaluate(() => {

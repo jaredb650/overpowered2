@@ -52,6 +52,7 @@ export const LAW_LIMITS = {
   gunClear: 0.9,
   /** Law 8's summed camera pitch, radians: every move's, unless its law spec sets its own (`LawSpec.camPitch`). */
   camPitch: 0.08,
+  /** Law 8's summed camera yaw, radians: every move's, unless its law spec sets its own (`LawSpec.camYaw`). */
   camYaw: 0.18,
   camRoll: 0.20,
   fov: 9,
@@ -102,6 +103,8 @@ export interface KickMetrics {
   /** Law 8's cap on `camPitch` for this move: its law spec's own, else `LAW_LIMITS.camPitch`. */
   readonly camPitchLimit: number;
   readonly camYaw: number;
+  /** Law 8's cap on `camYaw` for this move: its law spec's own, else `LAW_LIMITS.camYaw`. */
+  readonly camYawLimit: number;
   readonly camRoll: number;
   readonly fovSum: number;
   /** Law 9. Least distance from the eye to a thigh, a shin, an ankle (m). */
@@ -377,6 +380,10 @@ export function measure(move: KickMove): KickMetrics {
       camYaw += Math.abs(q.cam[1]) + Math.abs(q.camJitter?.[1] ?? 0);
       camRoll += Math.abs(q.cam[2]) + Math.abs(q.camJitter?.[2] ?? 0);
     }
+    if (q.camTurn) {
+      camPitch += Math.abs(q.camTurn[0]);
+      camYaw += Math.abs(q.camTurn[1]);
+    }
     if (q.fov) fovSum += Math.abs(q.fov[0]);
   }
 
@@ -389,7 +396,8 @@ export function measure(move: KickMove): KickMetrics {
     recoil, follow, exitBelow, exitSpeed, maxJump,
     offLine, offPlane,
     gunClear,
-    cueBefore, cueAtChamber, cueHit, camPitch, camPitchLimit: law.camPitch ?? LAW_LIMITS.camPitch, camYaw, camRoll, fovSum,
+    cueBefore, cueAtChamber, cueHit, camPitch, camPitchLimit: law.camPitch ?? LAW_LIMITS.camPitch, camYaw,
+    camYawLimit: law.camYaw ?? LAW_LIMITS.camYaw, camRoll, fovSum,
     thighClear: Number.isFinite(thighClear) ? thighClear : NaN,
     shinClear: Number.isFinite(shinClear) ? shinClear : NaN,
     ankleClear: Number.isFinite(ankleClear) ? ankleClear : NaN,
@@ -463,7 +471,7 @@ export function lawFailures(m: KickMetrics): string[] {
   need(m.maxJump < L.pop, `6 pop ${f2(m.maxJump)} >= ${L.pop}`);
   need(m.gunClear >= L.gunClear, `8 gunClear ${f2(m.gunClear)} < ${L.gunClear}`);
   need(m.camPitch <= m.camPitchLimit + 1e-9, `8 cam pitch sum ${f2(m.camPitch)} > ${m.camPitchLimit}`);
-  need(m.camYaw <= L.camYaw + 1e-9, `8 cam yaw sum ${f2(m.camYaw)} > ${L.camYaw}`);
+  need(m.camYaw <= m.camYawLimit + 1e-9, `8 cam yaw sum ${f2(m.camYaw)} > ${m.camYawLimit}`);
   need(m.camRoll <= L.camRoll + 1e-9, `8 cam roll sum ${f2(m.camRoll)} > ${L.camRoll}`);
   need(m.fovSum <= L.fov + 1e-9, `8 fov sum ${f2(m.fovSum)} > ${L.fov}`);
   need(!(m.thighClear < L.limbClear) && !(m.shinClear < L.limbClear), `9 limb clearance ${f2(Math.min(m.thighClear, m.shinClear))} < ${L.limbClear}`);

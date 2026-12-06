@@ -43,6 +43,7 @@ import {
   KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, SPRING_OFF,
   STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickSpeedScale,
 } from './kickData';
+import { arcCross, bootArcOf, type BootArc } from './kickArc';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
@@ -273,6 +274,14 @@ export class Kick {
     minDot: 0, vTol: 0, impactAt: 0, liveEnd: 0, cooldown: 0, hitStop: 0, killStop: 0, shake: 0, callout: null,
   };
   private readonly struck: EnemyInstance[] = [];
+  /**
+   * A sweeping kick's boot (the leg sweep, roundhouse, tornado: `kickArc.ts`): each man is struck when the boot's bearing
+   * crosses his, not all at `impactAt`. `arcDone` is the clock the boot has been checked up to; `arcWall` once the boot has
+   * crossed the look (where a wall is kicked when nobody was).
+   */
+  private arc: BootArc | null = null;
+  private arcDone = 0;
+  private arcWall = false;
   private readonly list: EnemyInstance[] = [];
   private readonly flatFwd = new THREE.Vector3();
   private readonly flatRight = new THREE.Vector3();
@@ -449,6 +458,9 @@ export class Kick {
     this.punted = false;
     this.juggleCall = null;
     this.struck.length = 0;
+    this.arc = null;
+    this.arcDone = 0;
+    this.arcWall = false;
 
     const speed = Math.hypot(p.velocity.x, p.velocity.z);
     this.carry = speed;
@@ -588,17 +600,33 @@ export class Kick {
     }
 
     if (this.mode === 'boostKick' && this.driving && !this.bounced) this.driveBoost();
+    // The dash kick never runs into the man it homes on before the boot lands (owner, 2026-12-05: it zipped through him).
+    if (this.mode === 'dashKick' && !this.bounced && this.magnetTarget?.alive) this.holdShort(this.magnetTarget, DASH_KICK.holdShort, dt);
+
+    // A sweeping kick: each man when the boot reaches him, from the boot's own path (kickArc.ts), every frame of its window.
+    const arc = this.arc ?? (this.arc = bootArcOf(this.mode));
+    if (arc && this.timer >= arc.from && this.arcDone < arc.to) {
+      const t0 = Math.max(this.arcDone, arc.from);
+      const t1 = Math.min(this.timer, arc.to);
+      this.scanKick(spec, t0, t1);
+      // The boot crossing the look with nobody struck: a wall there is kicked (the sweep runs along the floor: never).
+      if (!this.arcWall && arcCross(arc, t0, t1, 0, 0) >= 0) {
+        this.arcWall = true;
+        if (this.hitCount === 0 && !this.grenadePunted && this.mode !== 'legSweepL' && this.mode !== 'legSweepR') this.kickWall(spec);
+      }
+      this.arcDone = t1;
+    }
 
     if (this.timer >= spec.impactAt) {
       const first = !this.landed;
       this.landed = true;
       if (first) this.puntDead(spec);
-      if (this.timer <= spec.liveEnd || first) this.scanKick(spec);
+      if (!arc && (this.timer <= spec.liveEnd || first)) this.scanKick(spec);
       if (first && this.hitCount === 0 && this.punted && this.puntOut.length > 0) this.feltDead();
       // A sweep or tackle runs along the floor, a wall kick leaves the wall it pushed off, a vault or ledge kick is over
-      // the cover being crossed: none kicks a wall.
-      if (first && this.hitCount === 0 && !this.grenadePunted && !this.isWallKick(this.mode) && this.mode !== 'slideTackle'
-        && this.mode !== 'legSweepL' && this.mode !== 'legSweepR' && this.mode !== 'vaultKick' && this.mode !== 'ledgeKick') {
+      // the cover being crossed: none kicks a wall. A sweeping kick kicks one where its boot crosses the look (above).
+      if (first && !arc && this.hitCount === 0 && !this.grenadePunted && !this.isWallKick(this.mode) && this.mode !== 'slideTackle'
+        && this.mode !== 'vaultKick' && this.mode !== 'ledgeKick') {
         this.kickWall(spec);
       }
     }
@@ -1011,6 +1039,7 @@ export class Kick {
     this.carry = Math.max(this.dashEntry, KICK_RULES.keepSpeed.dashCarryMin);
     this.aimDir.copy(this.dashDir);
     const target = this.findLaneTarget(this.dashDir, K.homeReach, K.homeDot);
+    this.magnetTarget = target;
     if (target) {
       this.aimPoint(target, this.scratch);
       this.turnFlatToward(this.aimDir, this.scratch.x - p.position.x, this.scratch.z - p.position.z, K.homeTurn);
@@ -1500,6 +1529,28 @@ export class Kick {
     p.velocity.set(vx, vy, vz);
   }
 
+  /**
+   * Holds the body `hold` metres short of `target`'s middle (flat): this frame's speed toward him is cut to what reaches
+   * that distance and no nearer; the speed across is kept. Ends a running lunge when it cuts.
+   */
+  private holdShort(target: EnemyInstance, hold: number, dt: number): void {
+    const p = this.ctx.player;
+    const dx = target.center.x - p.position.x;
+    const dz = target.center.z - p.position.z;
+    const horiz = Math.hypot(dx, dz);
+    if (horiz < 1e-3) return;
+    const ux = dx / horiz;
+    const uz = dz / horiz;
+    const toward = p.velocity.x * ux + p.velocity.z * uz;
+    const allowed = Math.max(0, (horiz - hold) / Math.max(dt, 1 / 240));
+    if (toward <= allowed) return;
+    const vx = p.velocity.x - ux * (toward - allowed);
+    const vz = p.velocity.z - uz * (toward - allowed);
+    const s = Math.hypot(vx, vz);
+    if (s > 1e-3) this.setFlat(vx / s, vz / s, s);
+    else this.setFlat(ux, uz, 0);
+  }
+
   /** Sets the flat speed on the ground: through the dash's state when a dash or lunge is running, so it does not override it. */
   private setFlat(dx: number, dz: number, speed: number): void {
     const p = this.ctx.player;
@@ -1866,7 +1917,12 @@ export class Kick {
   // Kick strike sweep resolution (every move but the stomp and the hop)
   // -------------------------------------------------------------------------------------------
 
-  private scanKick(spec: StrikeSpec): void {
+  /**
+   * Strikes every live man the kick reaches this frame. A sweeping kick (`this.arc`) strikes a man only when its boot's
+   * bearing crosses his between `t0` and `t1` (seconds from the press) with the reach to touch him then (`arcCross`); its
+   * arc, not a cone, says who it reaches. Every other kick strikes all it reaches at once.
+   */
+  private scanKick(spec: StrikeSpec, t0 = 0, t1 = 0): void {
     const c = this.ctx;
     const p = c.player;
     const eye = p.eye;
@@ -1884,6 +1940,7 @@ export class Kick {
     // The homing kicks land only where the foot is (owner playtest 2026-12-05): the leg's segment must touch his body.
     const byLeg = LEG_CONTACT_MOVES.includes(move);
     if (byLeg) this.legSegment(move, flat);
+    const arc = this.arc;
     let brokeShield = false;
 
     const n = Math.min(c.enemies.query(eye, spec.reach + 2.5, this.list) || 0, MAX_LIST);
@@ -1919,6 +1976,13 @@ export class Kick {
       const horiz = Math.hypot(dx, dz);
       if (byLeg) {
         if (this.legToBody(e, air, !air && (extras.downed === true || isCrawlingProne(e))) > radius + KICK_CONTACT.margin) continue;
+      } else if (arc) {
+        // The boot's reach then, as a share of the move's: he is touched when his near side is inside it.
+        const need = (horiz - radius) / spec.reach;
+        if (need > 1) continue;
+        if (Math.abs(this.contact.y - eye.y) > vTol) continue;
+        const bearing = Math.atan2(dx * right.x + dz * right.z, dx * flat.x + dz * flat.z);
+        if (arcCross(arc, t0, t1, bearing, need) < 0) continue;
       } else {
         if (horiz - radius > spec.reach) continue;
         if (Math.abs(this.contact.y - eye.y) > vTol) continue;
@@ -1930,7 +1994,7 @@ export class Kick {
 
       const dot = horiz > 1e-4 ? (dx * flat.x + dz * flat.z) / horiz : 1;
       const minDot = horiz <= KICK.pointBlank + radius ? Math.min(spec.minDot, KICK.pointBlankDot) : spec.minDot;
-      if (!byLeg && dot < minDot) continue;
+      if (!byLeg && !arc && dot < minDot) continue;
       if (move === 'vaultKick') {
         // He is crouched behind the cover being crossed: sight is tested to his head, and not at all up close.
         if (horiz > VAULT_KICK.noSightInside && this.blocked(eye, this.combat.headOf(e, this.toTarget), 0.2)) continue;
@@ -1967,11 +2031,16 @@ export class Kick {
       } else if (wallKick) {
         // From you through him and on away from the wall: never back into it.
         wallKickDir(dx, dz, this.wallN, this.strikeDir);
-      } else if (knee) {
-        // Straight UP with a little of the way you were going: damage.ts throws them up along it.
+      } else if (move === 'flyingKnee') {
+        // Blasted BACKWARD (owner, 2026-12-05): flat along the kick with a little lift; damage.ts throws him along it.
         if (horiz > 1e-4) this.toTarget.set(dx / horiz, 0, dz / horiz);
         else this.toTarget.copy(flat);
-        const away = move === 'groundKnee' ? GROUND_KNEE.away : FLYING_KNEE.away;
+        this.strikeDir.set(flat.x * 0.7 + this.toTarget.x * 0.3, FLYING_KNEE.lift, flat.z * 0.7 + this.toTarget.z * 0.3);
+      } else if (knee) {
+        // The ground knee: straight UP with a little of the way you were going (the combo's pop); damage.ts throws him up it.
+        if (horiz > 1e-4) this.toTarget.set(dx / horiz, 0, dz / horiz);
+        else this.toTarget.copy(flat);
+        const away = GROUND_KNEE.away;
         this.strikeDir.set(
           (flat.x * 0.5 + this.toTarget.x * 0.5) * away,
           1,
@@ -2121,7 +2190,8 @@ export class Kick {
         return;
       }
       case 'dashKick':
-        this.setFlat(tx, tz, Math.min(R.cap, this.carry));
+        // Kept, but under the speed he is thrown at (`keepMax` < `throwCap`), so the dash never runs through him.
+        this.setFlat(tx, tz, Math.min(R.cap, this.carry, DASH_KICK.keepMax));
         return;
       case 'backKick': {
         // Off his chest, backward, never slower than the dash kick keeps.
@@ -2213,6 +2283,7 @@ export class Kick {
     }
     if (q.fov) c.camera.fovPunch?.(q.fov[0], q.fov[1]);
     if (q.camY) c.camera.lift?.(q.camY[0], q.camY[1]);
+    if (q.camTurn) c.camera.turn?.(q.camTurn[0], q.camTurn[1], q.camTurn[2]);
     if (q.shake !== undefined) this.combat.feel.shake(q.shake);
   }
 

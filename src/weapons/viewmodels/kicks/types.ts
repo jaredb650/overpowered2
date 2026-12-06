@@ -70,6 +70,11 @@ export interface Cue {
    * over the rest, on top of the eye (CameraRig.lift); the aim is untouched.
    */
   readonly camY?: readonly [number, number];
+  /**
+   * A held turn of the view: `[pitch, yaw, seconds]` radians (as `cam`), there in the first quarter of `seconds` and eased
+   * back over the rest (CameraRig.turn), so the view follows a move instead of snapping back as `cam` does. Law 8 counts it.
+   */
+  readonly camTurn?: readonly [number, number, number];
   readonly camJitter?: readonly [number, number, number];
   readonly fov?: readonly [number, number];
   readonly shake?: number;
@@ -96,6 +101,11 @@ export interface LawSpec {
    * (0.08). The owner's flying knee (dip, drive up, then follow the man up after the hit) has its own.
    */
   readonly camPitch?: number;
+  /**
+   * Law 8's cap on the summed camera yaw of this move's cues, radians, when the move needs more than `LAW_LIMITS.camYaw`
+   * (0.18). The owner's leg sweep (the view swings about 25 degrees with the boot) has its own.
+   */
+  readonly camYaw?: number;
 }
 
 export interface KickDef {

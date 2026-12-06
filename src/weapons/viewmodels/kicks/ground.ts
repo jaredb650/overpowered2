@@ -492,21 +492,26 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR', dir: 1 | -1): KickAnim {
       placeHipAtDist(_h, _a, wantDist, _h);
       along(P.poleCh, P.poleMid, P.poleImp, smooth(lin), _pole); _pole.x *= s;
     } else if (t < followEnd) {
+      // Miss: no slowing or load — straight through along the same arc from T.impactAt onward.
+      const missFrom = Math.max(imp, T.impactAt);
+      const missArc = (at: number): number =>
+        1 + easeOut3(Math.max(0, at - missFrom) / Math.max(0.04, followEnd - missFrom));
       let arcU: number;
       if (hT >= 0) {
-        // Hit: impact compression gives back ~0.065 m along the arc over 0.024 s, then slows to 1/3 and follows through.
+        // Hit: impact compression gives back ~0.065 m along the arc over 0.024 s, then slows and follows through. Each man
+        // is struck when the boot reaches him (Kick.ts, kickArc.ts), so a hit after `imp` loads from where the boot is on
+        // the arc then, not from the impact point.
+        const hitAt = t - hT;
+        const from = missArc(hitAt) - 0.038;
         if (hT < 0.024) {
           const back = Math.sin((hT / 0.024) * Math.PI * 0.5);
-          arcU = 1 - 0.038 * back;
+          arcU = from + 0.038 * (1 - back);
         } else {
-          const k = (hT - 0.024) / (followEnd - imp - 0.024);
-          arcU = mix(1 - 0.038, 2.0, easeOut3(k));
+          const k = clamp01((hT - 0.024) / Math.max(0.02, followEnd - hitAt - 0.024));
+          arcU = mix(from, 2.0, easeOut3(k));
         }
       } else {
-        // Miss: no slowing or load — straight through along the same arc from T.impactAt onward.
-        const dt = Math.max(0, t - Math.max(imp, T.impactAt));
-        const k = dt / Math.max(0.04, followEnd - Math.max(imp, T.impactAt));
-        arcU = 1 + easeOut3(k);
+        arcU = missArc(t);
       }
       evalArc(arcU, aimY, _a);
       evalArc(Math.max(0, arcU - 0.02), aimY, _prev);
@@ -966,16 +971,30 @@ const roundhouseCues = (dir: 1 | -1): Cue[] => {
   ];
 };
 
+/**
+ * The leg sweep's camera (owner's request): the body drops low with it (0.25 m, `camY`, at its lowest as the sweep begins
+ * at 0.14 s), the view tips down about 10 degrees (0.175 rad of pitch in all) and swings about 25 degrees with the boot
+ * (0.435 rad of yaw in all). Most of it is one held turn (`camTurn`, CameraRig.turn: 0.095 down and 0.39 toward the sweep,
+ * fullest at 0.21 s as the boot crosses the middle, eased back by 0.57 s); the spring kicks snap back within 0.1 s, so 25
+ * degrees of them would only jerk. The press and the chamber keep their small snaps. Its law spec raises law 8's pitch and
+ * yaw caps to fit these numbers only.
+ */
+export const SWEEP_CAM = { drop: 0.25, dropFor: 0.56, pitch: 0.175, yaw: 0.435, turnAt: 0.09, turnFor: 0.48, turnPitch: 0.095, turnYaw: 0.39 } as const;
+
 const sweepCues = (dir: 1 | -1): Cue[] => {
   const s = -dir;
   const ch = timesOf('legSweepL').chamberEnd;
+  const C = SWEEP_CAM;
   return [
-    { at: 0, sound: ['kick_swing', 1, 0.95, 0.05], cam: [-0.060, -s * 0.015, s * 0.030] },
-    { at: ch + 0.01, cam: [-0.020, s * 0.095, -s * 0.090], fov: [4.5, 0.18], sound: ['slide_start', 0.5, 1.2] },
-    { at: 0.16, cam: [0, s * 0.070, -s * 0.040] },
+    { at: 0, sound: ['kick_swing', 1, 0.95, 0.05], cam: [-0.060, -s * 0.015, s * 0.030], camY: [-C.drop, C.dropFor] },
+    { at: ch + 0.01, cam: [-0.020, s * 0.030, -s * 0.090], fov: [4.5, 0.18], sound: ['slide_start', 0.5, 1.2] },
+    { at: C.turnAt, camTurn: [-C.turnPitch, s * C.turnYaw, C.turnFor] },
+    { at: 0.16, cam: [0, 0, -s * 0.040] },
     { at: 'hit', cam: [0, 0, -s * 0.020], shake: LEG_SWEEP.shake, sound: ['kick_hit', 1, 0.9] },
   ];
 };
+/** Law 8's caps for the sweep's own camera (`SWEEP_CAM`); every other move keeps 0.08 pitch and 0.18 yaw. */
+const SWEEP_CAPS = { camPitch: 0.18, camYaw: 0.44 } as const;
 
 export const DEFS: KickDefs<GroundMove> = {
   kick: def(thrustAnim('kick'), [
@@ -1001,8 +1020,8 @@ export const DEFS: KickDefs<GroundMove> = {
     { at: timesOf('slideTackle').chamberEnd + 0.01, cam: [0.032, 0.020, -0.050], fov: [4.8, 0.16] },
     { at: 'hit', cam: [0.030, 0, 0.020], shake: SLIDE_TACKLE.shake, sound: ['kick_hit', 1, 0.92] },
   ], { kind: 'thrust', leg: 'R', face: 'heel' }, 'body'),
-  legSweepL: def(legSweepAnim('legSweepL', -1), sweepCues(-1), { kind: 'swing', leg: 'R', face: 'blade' }),
-  legSweepR: def(legSweepAnim('legSweepR', 1), sweepCues(1), { kind: 'swing', leg: 'L', face: 'blade' }),
+  legSweepL: def(legSweepAnim('legSweepL', -1), sweepCues(-1), { kind: 'swing', leg: 'R', face: 'blade', ...SWEEP_CAPS }),
+  legSweepR: def(legSweepAnim('legSweepR', 1), sweepCues(1), { kind: 'swing', leg: 'L', face: 'blade', ...SWEEP_CAPS }),
   hopOver: def(hopAnim, [
     { at: 0, cam: [0.018, 0, 0], fov: [3.0, 0.30], sound: ['kick_swing', 0.8, 1.15] },
     { at: timesOf('hopOver').impactAt, cam: [-0.018, 0, 0], sound: ['kick_hit', 0.75, 1.1] },

@@ -28,8 +28,8 @@ const JUGGLE = KICK_RULES.juggle;
 /** Hips over the floor of a man standing, metres (plan 3.13: "about 1.0 m over `groundY`"). */
 export const STANDING_HIPS = 1.0;
 
-/** Moves that do not throw flat, and so never splat a body on a wall (plan 3.12). */
-const NO_SPLAT: ReadonlySet<KickMove> = new Set<KickMove>(['flyingKnee', 'groundKnee', 'legSweepL', 'legSweepR', 'hopOver', 'stomp']);
+/** Moves that do not throw flat, and so never splat a body on a wall (plan 3.12). The flying knee blasts flat: it splats. */
+const NO_SPLAT: ReadonlySet<KickMove> = new Set<KickMove>(['groundKnee', 'legSweepL', 'legSweepR', 'hopOver', 'stomp']);
 
 const _hips = new THREE.Vector3();
 /**

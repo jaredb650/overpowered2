@@ -6,21 +6,30 @@
 //     --frames 150 --every 16 --pick 12 --w 1440 --h 900 --dpr 2 --out tools/out/<you>/climb.png --video tools/out/<you>/climb.mp4
 //
 // KICK = wallrun (trooper out in the open off the wall), climb (trooper behind you), cling (nobody: the spring off the wall),
-// sweep (crouched + D, trooper ahead-right), tackle (slide into a trooper ahead). KICK_NOBODY=1 leaves the trooper out.
+// sweep (crouched + D, trooper ahead-right), tackle (slide into a trooper ahead), roundhouse (standing + D, trooper
+// ahead-right). KICK_NOBODY=1 leaves the trooper out. KICK_AT=<ahead>,<side> moves the trooper (metres along the look and to
+// the right) for the sweep, the tackle and the roundhouse. Each gore call on him logs the kick's clock (`kt`).
 // KICK_MEASURE=1 waits 1.6 s and returns the hit, the kill and where the trooper's chest and the player went.
 // The wall spots are the parkour strip's (tools/scripts/parkour-live.mjs); the climb and the cling use the room's open east wall.
 const MOVES = {
   wallrun: { place: [-30.6, 0.1, 4.7, 0, 0], look: 0.32, until: 'wallrun', after: 0.12, victim: { abs: [-29.2, -6.5] } },
   climb: { place: [30.4, 0.1, 0, -Math.PI / 2, 0.15], until: 'climb', after: 0.1, victim: { out: 5, ahead: 0, side: 1.6 } },
   cling: { place: [30.4, 0.1, 0, -Math.PI / 2, 0], until: 'cling', after: 0.15, victim: null },
-  sweep: { place: null, until: 'crouch', victim: { ahead: 1.2, side: 1.3 } },
+  // The sweep and the roundhouse: he goes in first and settles (a fresh spawn stumbles as he lands), and the strafe key goes
+  // down with F, so neither the player's drift nor a landing stumble is in the picture before the boot reaches him.
+  sweep: { place: null, until: 'crouch', early: true, victim: { ahead: 2.0, side: 1.0 } },
   tackle: { place: null, until: 'slide', victim: { ahead: 5.5, side: 0 } },
+  roundhouse: { place: null, until: null, early: true, victim: { ahead: 1.6, side: 0.7 } },
 };
 
 export default async function wallKicks(page, h) {
   const name = process.env.KICK ?? 'climb';
   const move = MOVES[name];
   if (!move) throw new Error(`KICK must be one of ${Object.keys(MOVES).join(', ')}`);
+  if (process.env.KICK_AT && move.victim && !move.victim.abs) {
+    const [ahead, side] = process.env.KICK_AT.split(',').map(Number);
+    move.victim = { ...move.victim, ahead, side };
+  }
   for (let i = 0; i < 240; i++) {
     if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
     await h.sleep(250);
@@ -56,7 +65,7 @@ export default async function wallKicks(page, h) {
       ctx.gore[fn] = (char, o) => {
         if (window.kickProbe.victim?.char === char) {
           const r = v => v ? v.toArray().map(n => +n.toFixed(1)) : null;
-          window.kickProbe.gore.push({ fn, t: +ctx.time.elapsed.toFixed(3), velocity: r(o?.velocity), throw: r(o?.throw), maxThrow: o?.maxThrow, stumble: !!o?.stumble });
+          window.kickProbe.gore.push({ fn, t: +ctx.time.elapsed.toFixed(3), kt: +(ctx.weapons.kicker?.timer ?? -1).toFixed(3), velocity: r(o?.velocity), throw: r(o?.throw), maxThrow: o?.maxThrow, stumble: !!o?.stumble });
         }
         return orig(char, o);
       };
@@ -64,7 +73,7 @@ export default async function wallKicks(page, h) {
     ctx.events.on('enemy:killed', k => { if (k.enemy === window.kickProbe.victim) window.kickProbe.killed = k.damage.source; });
     ctx.events.on('enemy:hit', e => {
       if (window.kickProbe.hit) return;
-      window.kickProbe.hit = { downedBefore: e.enemy.downed, blocked: e.result?.blocked, source: e.damage.source, dir: e.damage.dir.toArray().map(n => +n.toFixed(2)), at: +ctx.time.elapsed.toFixed(3) };
+      window.kickProbe.hit = { kt: +(ctx.weapons.kicker?.timer ?? -1).toFixed(3), downedBefore: e.enemy.downed, blocked: e.result?.blocked, source: e.damage.source, dir: e.damage.dir.toArray().map(n => +n.toFixed(2)), at: +ctx.time.elapsed.toFixed(3) };
     });
     // A trooper at a fixed spot goes in now, well before the kick: one spawned a frame before it stumbles as he lands.
   }, move.place);
@@ -76,6 +85,21 @@ export default async function wallKicks(page, h) {
       window.kickProbe.victim = window.__lab.spawner.place('trooper', new V(abs[0], hit ? hit.point.y + 0.05 : 0.1, abs[1]), 'off');
     }, move.victim.abs);
     // A fresh spawn here stumbles as he settles: give him time to be up again before the run.
+    await h.sleep(3500);
+    await page.evaluate(() => window.kickProbe.gore.length = 0);
+  }
+  if (move.early && move.victim && !process.env.KICK_NOBODY) {
+    await page.evaluate(victim => {
+      const { ctx } = window.__op2;
+      const P = ctx.player;
+      const V = P.position.constructor;
+      const fwd = P.forward.clone().setY(0).normalize();
+      const right = new V(-fwd.z, 0, fwd.x);
+      const at = new V(P.position.x, 0.1, P.position.z).addScaledVector(fwd, victim.ahead).addScaledVector(right, victim.side);
+      const hit = ctx.physics.raycast(new V(at.x, P.position.y + 3, at.z), new V(0, -1, 0), 20, 1);
+      at.y = hit ? hit.point.y + 0.05 : 0.1;
+      window.kickProbe.victim = window.__lab.spawner.place('trooper', at, 'off');
+    }, move.victim);
     await h.sleep(3500);
     await page.evaluate(() => window.kickProbe.gore.length = 0);
   }
@@ -95,13 +119,12 @@ export default async function wallKicks(page, h) {
   } else if (name === 'sweep') {
     await sim('slide', true);
     await h.sleep(300);
-    await sim('right', true);
   } else if (name === 'tackle') {
     await sim('forward', true);
     await h.sleep(700);
     await sim('slide', true);
   }
-  const reached = await until(move.until, 2.5);
+  const reached = move.until ? await until(move.until, 2.5) : true;
   await h.sleep((move.after ?? 0.05) * 1000);
 
   // The trooper, placed from where the player is now: out from the wall, ahead along the look, to the side.
@@ -113,7 +136,7 @@ export default async function wallKicks(page, h) {
     const onWall = P.wallOut?.(n) ?? false;
     const fwd = P.forward.clone().setY(0).normalize();
     const right = new V(-fwd.z, 0, fwd.x);
-    if (!victim || nobody || victim.abs) return { onWall, state: P.state };
+    if (!victim || nobody || victim.abs || victim.early) return { onWall, state: P.state };
     const at = new V(P.position.x, 0.1, P.position.z);
     if (onWall) at.addScaledVector(n, victim.out ?? 0);
     at.addScaledVector(fwd, victim.ahead ?? 0).addScaledVector(right, victim.side ?? 0);
@@ -123,8 +146,9 @@ export default async function wallKicks(page, h) {
     const e = window.__lab.spawner.place('trooper', at, 'off');
     window.kickProbe.victim = e;
     return { onWall, state: P.state, at: at.toArray().map(x => +x.toFixed(2)), entrance: e.entrance, frozen: e.frozen, y: +e.position.y.toFixed(2) };
-  }, { victim: move.victim, nobody: !!process.env.KICK_NOBODY });
+  }, { victim: move.early ? { early: true } : move.victim, nobody: !!process.env.KICK_NOBODY });
 
+  if (name === 'sweep' || name === 'roundhouse') await sim('right', true);
   await sim('melee', true);
   await h.sleep(16);
   const atPress = await page.evaluate(() => {
@@ -135,6 +159,7 @@ export default async function wallKicks(page, h) {
   });
   // Let go of the wall keys once off it, so the run does not grab the next wall; the sweep and tackle keep theirs a moment.
   if (name === 'wallrun' || name === 'climb' || name === 'cling') await sim('forward', false);
+  if (name === 'sweep' || name === 'roundhouse') await sim('right', false);
 
   await page.evaluate(() => {
     const { ctx } = window.__op2;

@@ -25,6 +25,7 @@ import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit
 import { creditRule } from '../../net/world/credit';
 import { MOVE } from '../../player/tuning';
 import { isMeleeSource } from '../../progression/hardware';
+import { arcTimeOf } from './kickArc';
 import {
   BACK_KICK,
   DIVE_KICK,
@@ -157,15 +158,19 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     r.enemies.add(0, -1.6);
     press('melee');
     expect(audioPlay).toHaveBeenCalledWith('kick_swing', { volume: 1, pitch: 1, pitchJitter: 0.05 });
-    expect(camKick).toHaveBeenCalledWith(-0.028, 0.016, -0.024);
+    // The Sparta kick's cues (ground.ts): a small lean on the press, the chamber's beat just after `chamberEnd`, the hit.
+    expect(camKick).toHaveBeenCalledWith(0.010, 0, -0.010);
+    expect(fov).not.toHaveBeenCalled();
+    expect(hits).toEqual([]);
+    r.run(KICK.chamberEnd + 0.02);
+    expect(camKick).toHaveBeenCalledWith(-0.024, 0.016, -0.024);
     expect(fov).toHaveBeenCalledWith(3.2, 0.12);
     expect(hits).toEqual([]);
-    r.run(KICK.impactAt + 0.05);
+    r.run(KICK.impactAt - KICK.chamberEnd + 0.03);
     expect(hits).toEqual([1]);
-    const onHit = camKick.mock.calls.filter(c => c[0] === 0.056);
+    const onHit = camKick.mock.calls.filter(c => c[0] === 0.044);
     expect(onHit).toHaveLength(1);
-    expect(Math.abs(onHit[0]![1])).toBeLessThanOrEqual(0.02);
-    expect(onHit[0]![2]).toBe(0.036);
+    expect(onHit[0]).toEqual([0.044, 0, 0.036]);
     expect(fov).toHaveBeenCalledWith(5.2, 0.16);
     r.run(0.5);
     expect(hits).toEqual([1]);
@@ -523,15 +528,18 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
       const callout = vi.fn();
       (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
       (r.player as unknown as { crouched: boolean }).crouched = true;
-      // One ahead and one off to the strafe side: the spin catches both.
+      // One ahead and one off to the strafe side, inside the boot's arc: the sweep catches both. One past the arc's end
+      // (81 degrees off the look; the boot stops near 53 by the window's end) is never touched.
       const ahead = r.enemies.add(0, -1.8, 150);
-      const beside = r.enemies.add(sign * 1.9, -0.3, 150);
+      const beside = r.enemies.add(sign * 1.3, -1.4, 150);
+      const past = r.enemies.add(sign * 1.9, -0.3, 150);
       r.input.simulate(action, true);
       press('melee');
       r.input.simulate(action, false);
       expect(kickCalls).toEqual([expectedMove]);
       expect(r.player.velocity.x * sign).toBeGreaterThan(1.5);
-      r.run(LEG_SWEEP.impactAt + 0.05);
+      r.run(LEG_SWEEP.liveEnd + 0.05);
+      expect(past.hits).toHaveLength(0);
       for (const t of [ahead, beside]) {
         expect(t.hits).toHaveLength(1);
         expect(t.hits[0]!.source).toBe('legSweep');
@@ -1001,7 +1009,7 @@ describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe to
     }
   });
 
-  it('Flying Knee: short magnet, strikes mostly UP, bounces the player and refreshes the air kick', () => {
+  it('Flying Knee: short magnet, strikes flat along the kick, bounces the player and refreshes the air kick', () => {
     setup('smg');
     const callout = vi.fn();
     (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
@@ -1024,7 +1032,9 @@ describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe to
     const hit = target.hits[0]!;
     expect(hit.source).toBe('flyingKnee');
     expect(hit.amount).toBe(FLYING_KNEE.damage);
-    expect(hit.dir.y).toBeGreaterThan(2 * Math.hypot(hit.dir.x, hit.dir.z));
+    // Blasted backward (owner, 2026-12-05): along the kick, flat, with a little lift.
+    expect(-hit.dir.z).toBeGreaterThan(5 * hit.dir.y);
+    expect(hit.dir.y).toBeGreaterThan(0);
     expect(callout).toHaveBeenCalledWith('FLYING KNEE');
     expect(r.player.velocity.y).toBeGreaterThanOrEqual(FLYING_KNEE.bounceUp - 0.1);
 
@@ -1263,7 +1273,7 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     expect(w.knockdownCalls[2]!.velocity.x).toBeGreaterThan(8);
   });
 
-  it('the flying knee throws a standing man straight UP; the flying side kick throws him flat and farther than the dive kick', () => {
+  it('the flying knee blasts a standing man BACKWARD, flat and further than the side kick; the side kick throws flat and farther than the dive kick', () => {
     const w = makeDamageWorld();
     const kneeMan = w.spawn('trooper', -1.6);
     const sideMan = w.spawn('trooper', -1.6);
@@ -1272,36 +1282,40 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
       amount: 30, type: 'melee', point: new THREE.Vector3(0, 1.1, -1.6), dir: dir.normalize(), force, source,
       region: 'chest', bone: B.chest, severMult: 0,
     });
-    w.manager.applyDamage(kneeMan, hit('flyingKnee', new THREE.Vector3(0, 1, -FLYING_KNEE.away), FLYING_KNEE.force));
+    w.manager.applyDamage(kneeMan, hit('flyingKnee', new THREE.Vector3(0, FLYING_KNEE.lift, -1), FLYING_KNEE.force));
     w.manager.applyDamage(sideMan, hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
     w.manager.applyDamage(diveMan, hit('diveKick', new THREE.Vector3(0, 0, -1), DIVE_KICK.force));
     expect(w.knockdownCalls).toHaveLength(3);
     const [knee, side, dive] = w.knockdownCalls as [typeof w.knockdownCalls[0], typeof w.knockdownCalls[0], typeof w.knockdownCalls[0]];
     const flat = (v: THREE.Vector3): number => Math.hypot(v.x, v.z);
 
-    // Knee: launch speed and the chest impulse both mostly vertical, and a real height (v^2/2g at 9.81 is over 3 m).
-    expect(knee.velocity.y).toBeGreaterThan(2 * flat(knee.velocity));
-    expect(knee.velocity.y).toBeGreaterThan(8);
-    expect(knee.impulse!.y).toBeGreaterThan(2 * flat(knee.impulse!));
+    // Knee: launch speed and the chest impulse both mostly flat, backward along the kick, and far further than the side kick.
+    expect(-knee.velocity.z).toBeGreaterThan(5 * knee.velocity.y);
+    expect(flat(knee.velocity)).toBeGreaterThan(1.5 * flat(side.velocity));
+    expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
     // Side kick: flat and farther than the dive kick.
     expect(flat(side.velocity)).toBeGreaterThan(3 * side.velocity.y);
     expect(-side.velocity.z).toBeGreaterThan(-dive.velocity.z * 1.1);
     expect(side.velocity.y).toBeLessThan(dive.velocity.y);
   });
 
-  it('a lethal knee ragdolls the body upward', () => {
+  it('a lethal flying knee ragdolls the body backward, mostly flat', () => {
     const w = makeDamageWorld();
     const man = w.spawn('trooper', -1.6);
     const ragdoll = w.gore.ragdoll as unknown as ReturnType<typeof vi.fn>;
     w.manager.applyDamage(man, {
       amount: 999, type: 'melee', point: new THREE.Vector3(0, 1.1, -1.6),
-      dir: new THREE.Vector3(0, 1, -FLYING_KNEE.away).normalize(), force: FLYING_KNEE.force, source: 'flyingKnee',
+      dir: new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize(), force: FLYING_KNEE.force, source: 'flyingKnee',
       region: 'chest', bone: B.chest, severMult: 0,
     });
     expect(man.alive).toBe(false);
     expect(ragdoll).toHaveBeenCalledTimes(1);
-    const imp = (ragdoll.mock.calls[0]![1] as { impulses: { impulse: THREE.Vector3 }[] }).impulses[0]!.impulse;
-    expect(imp.y).toBeGreaterThan(2 * Math.hypot(imp.x, imp.z));
+    const o = ragdoll.mock.calls[0]![1] as { impulses: { impulse: THREE.Vector3 }[]; throw?: THREE.Vector3; maxThrow?: number };
+    const imp = o.impulses[0]!.impulse;
+    expect(Math.hypot(imp.x, imp.z)).toBeGreaterThan(2 * Math.abs(imp.y));
+    expect(imp.z).toBeLessThan(0);
+    expect(o.throw!.z).toBeLessThan(-20);
+    expect(o.maxThrow).toBe(FLYING_KNEE.throwCap);
   });
 
   it('punts an already-downed enemy further along the floor when kicked again', () => {
@@ -1367,7 +1381,7 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
 });
 
 describe('First-person viewmodel Legs kick & stomp animation', () => {
-  it('animates all 15 kick moves with finite poses, dual legs on diveKick/slideTackle/legSweep, and keeps head-stomp boot clearly inside viewport', () => {
+  it('animates all 15 kick moves with finite poses, dual legs on diveKick/slideTackle, one long leg on the sweep, and keeps head-stomp boot clearly inside viewport', () => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });
     const legs = new Legs(new Kit(mats as never));
@@ -1391,9 +1405,14 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
         expect(Number.isFinite(child.position.y)).toBe(true);
         expect(Number.isFinite(child.position.z)).toBe(true);
       }
-      if (move === 'diveKick' || move === 'slideTackle' || move === 'legSweepL' || move === 'legSweepR') {
+      if (move === 'diveKick' || move === 'slideTackle') {
         expect(bootL.visible).toBe(true);
         expect(bootR.visible).toBe(true);
+      }
+      // The leg sweep is one long leg across the floor (the new ground animation): the sweeping boot only, the other hidden.
+      if (move === 'legSweepL' || move === 'legSweepR') {
+        expect((move === 'legSweepL' ? bootR : bootL).visible).toBe(true);
+        expect((move === 'legSweepL' ? bootL : bootR).visible).toBe(false);
       }
       legs.update(null, 0, 0.40);
       expect(legs.kicking).toBe(false);
@@ -1718,8 +1737,10 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
         if (!c.ground) air(0);
         r.player.sliding = c.slide === true;
         // He stands where the move goes: ahead, or to the right for the sideways ones.
-        const side = c.move === 'roundhouseR' || c.move === 'tornadoR';
-        const man = side ? r.enemies.add(1.3, -0.6, 1e6) : r.enemies.add(0, -1.3, 1e6);
+        // Each man is struck when the boot reaches him: the roundhouse's arc ends about 33 degrees to the right, so he stands
+        // inside it; the tornado flies you right at 7.5 m/s as its boot sweeps right, so he stands ahead and right.
+        const man = c.move === 'roundhouseR' ? r.enemies.add(0.6, -1.2, 1e6)
+          : c.move === 'tornadoR' ? r.enemies.add(1.6, -1.6, 1e6) : r.enemies.add(0, -1.3, 1e6);
         r.player.velocity.set(0, 0, -carry);
         pressWith(c.keys);
         expect(f.moves[0]).toBe(c.move);
@@ -1817,6 +1838,30 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     expect(man.hits[0]!.amount).toBeCloseTo(DASH_KICK.damage * kickSpeedScale(26), 5);
     expect(Math.hypot(r.player.velocity.x, r.player.velocity.z)).toBeCloseTo(18, 3);
     expect(f.refills.n).toBe(1);
+  });
+
+  it('dash kick: never runs nearer than 1.15 m to the man before the boot lands; a hit keeps at most 24, under his throw', () => {
+    for (const before of [6, 28]) {
+      const f = fresh();
+      r.player.velocity.set(0, 0, -before);
+      r.run(1 / 60);
+      f.p.dashing = true;
+      r.player.velocity.set(0, 0, -26);
+      r.run(1 / 60);
+      const man = r.enemies.add(0, -2.6, 1e6);
+      press('melee');
+      expect(f.moves).toEqual(['dashKick']);
+      f.p.dashing = false;
+      let least = Infinity;
+      flyUntil(0.3, () => {
+        if (man.hits.length === 0) least = Math.min(least, Math.hypot(man.center.x - r.player.position.x, man.center.z - r.player.position.z));
+        return man.hits.length > 0;
+      }, false);
+      expect(man.hits, `from ${before}`).toHaveLength(1);
+      expect(least, `from ${before}`).toBeGreaterThanOrEqual(DASH_KICK.holdShort - 1e-6);
+      // Kept: max(speed before the dash, 18), at most 24 (he is thrown at 26).
+      expect(Math.hypot(r.player.velocity.x, r.player.velocity.z), `from ${before}`).toBeCloseTo(Math.min(Math.max(before, 18), DASH_KICK.keepMax), 3);
+    }
   });
 
   it('vault kick: hits a man behind cover whose chest is hidden and head is not; the vault speed is untouched', () => {
@@ -2143,5 +2188,100 @@ describe('Cues timed from the hit, the camera lift, and the spring-off\'s timed 
     expect(liftShape(0.6)).toBeGreaterThan(0);
     expect(liftShape(0.6)).toBeLessThan(1);
     expect(liftShape(1)).toBeCloseTo(0, 9);
+  });
+});
+
+describe('Sweeping kicks strike each man when the boot reaches him (owner playtest 2026-12-05)', () => {
+  type Kicker = { timer: number };
+  const kicker = (): Kicker => (r.weapons as unknown as { kicker: Kicker }).kicker;
+  /** Runs frame by frame, noting the kick's clock when each man is first struck. */
+  function hitTimes(men: Dummy[], seconds: number): number[] {
+    const at = men.map(() => -1);
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      r.run(1 / 60);
+      men.forEach((m, j) => {
+        if (at[j]! < 0 && m.hits.length > 0) at[j] = kicker().timer;
+      });
+    }
+    return at;
+  }
+  const bearingOf = (m: Dummy): number => Math.atan2(m.position.x, -m.position.z);
+
+  it('a right leg sweep strikes the man on its right later than the man ahead, each in the frame the boot passes him, and nobody past the arc', () => {
+    setup('smg');
+    const loads: number[] = [];
+    (r.ctx.viewmodel as unknown as { kickHit?: (s: number) => void }).kickHit = () => loads.push(kicker().timer);
+    (r.player as unknown as { crouched: boolean }).crouched = true;
+    const ahead = r.enemies.add(0, -1.8, 1e6);
+    const right = r.enemies.add(1.1, -1.9, 1e6);
+    const past = r.enemies.add(1.9, -0.3, 1e6);
+    r.input.simulate('right', true);
+    r.input.simulate('melee', true);
+    r.run(1 / 60);
+    r.input.simulate('melee', false);
+    r.input.simulate('right', false);
+    const t0 = kicker().timer;
+    const before = [ahead.hits.length, right.hits.length, past.hits.length];
+    const [tAhead, tRight, tPast] = hitTimes([ahead, right, past], LEG_SWEEP.liveEnd + 0.1);
+    // Nothing on the press: no man is struck before the boot is at him.
+    expect(t0).toBeLessThan(0.02);
+    expect(before).toEqual([0, 0, 0]);
+    const want = [arcTimeOf('legSweepR', bearingOf(ahead)), arcTimeOf('legSweepR', bearingOf(right))];
+    console.log(`leg sweep R: ahead struck ${tAhead.toFixed(3)} s (boot there ${want[0]!.toFixed(3)}), right 30 deg ${tRight.toFixed(3)} s (boot ${want[1]!.toFixed(3)}); impactAt ${LEG_SWEEP.impactAt}`);
+    expect(tAhead).toBeGreaterThanOrEqual(want[0]! - 1e-9);
+    expect(tAhead - want[0]!).toBeLessThan(1 / 60 + 1e-6);
+    expect(tRight).toBeGreaterThanOrEqual(want[1]! - 1e-9);
+    expect(tRight - want[1]!).toBeLessThan(1 / 60 + 1e-6);
+    expect(tRight).toBeGreaterThan(tAhead + 1 / 60);
+    // Well after the old all-at-once moment, when the boot was still in the bottom-left corner.
+    expect(tAhead).toBeGreaterThan(LEG_SWEEP.impactAt + 0.05);
+    expect(tPast).toBe(-1);
+    expect(past.hits).toHaveLength(0);
+    // The leg loads on the first contact, not before.
+    expect(loads).toEqual([tAhead]);
+    delete (r.ctx.viewmodel as unknown as { kickHit?: unknown }).kickHit;
+  });
+
+  it('the leg sweep\'s camera: drops 0.25 m on the press and turns 0.39 rad toward the sweep and 0.095 down, held through the sweep', () => {
+    setup('smg');
+    const cam = r.ctx.camera as unknown as { lift?: unknown; turn?: unknown };
+    const lift = vi.fn();
+    const turn = vi.fn();
+    cam.lift = lift;
+    cam.turn = turn;
+    (r.player as unknown as { crouched: boolean }).crouched = true;
+    r.input.simulate('right', true);
+    press('melee');
+    r.input.simulate('right', false);
+    expect(lift).toHaveBeenCalledWith(-0.25, 0.56);
+    expect(turn).not.toHaveBeenCalled();
+    r.run(0.1);
+    // Right sweep: the view turns right (yaw -), down (pitch -).
+    expect(turn).toHaveBeenCalledWith(-0.095, -0.39, 0.48);
+    delete cam.lift;
+    delete cam.turn;
+  });
+
+  it('a right roundhouse strikes left, ahead, then right as the boot whips across; a man far right of its end is never struck', () => {
+    setup('smg');
+    const left = r.enemies.add(-0.5, -1.3, 1e6);
+    const ahead = r.enemies.add(0, -1.6, 1e6);
+    const right = r.enemies.add(0.6, -1.4, 1e6);
+    const wide = r.enemies.add(1.4, -0.5, 1e6);
+    r.input.simulate('right', true);
+    r.input.simulate('melee', true);
+    r.run(1 / 60);
+    r.input.simulate('melee', false);
+    r.input.simulate('right', false);
+    const [tl, ta, tr, tw] = hitTimes([left, ahead, right, wide], ROUNDHOUSE.liveEnd + 0.1);
+    console.log(`roundhouse R: left -21 deg ${tl.toFixed(3)} s, ahead ${ta.toFixed(3)} s, right 23 deg ${tr.toFixed(3)} s; impactAt ${ROUNDHOUSE.impactAt}`);
+    for (const [m, t] of [[left, tl], [ahead, ta], [right, tr]] as const) {
+      const want = arcTimeOf('roundhouseR', bearingOf(m));
+      expect(t).toBeGreaterThanOrEqual(want - 1e-9);
+      expect(t - want).toBeLessThan(1 / 60 + 1e-6);
+    }
+    expect(tl).toBeLessThanOrEqual(ta);
+    expect(tr).toBeGreaterThan(ta);
+    expect(tw).toBe(-1);
   });
 });

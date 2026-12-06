@@ -71,7 +71,7 @@ describe('ground family kicks', () => {
   }
 
   it('uses only valid catalog sound ids and cue times inside each move', () => {
-    const validKeys = new Set(['at', 'cam', 'camJitter', 'fov', 'shake', 'sound']);
+    const validKeys = new Set(['at', 'cam', 'camJitter', 'camY', 'camTurn', 'fov', 'shake', 'sound']);
     for (const move of Object.keys(DEFS) as GroundMove[]) {
       const T = timesOf(move);
       for (const cue of DEFS[move].cues) {

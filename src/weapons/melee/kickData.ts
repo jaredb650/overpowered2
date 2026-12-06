@@ -141,7 +141,12 @@ export const FLYING_SIDE_KICK = {
   shake: 0.6,
 } as const;
 
-/** Airborne + S: close-range flying knee that throws the enemy straight up. */
+/**
+ * Airborne + S: close-range flying knee that blasts the man BACKWARD (owner, 2026-12-05; it used to throw him straight up).
+ * The strongest throw of any kick: mostly flat along the kick with a little lift, 23.8 m/s on a trooper (`throw` x his
+ * weight x the kick's scale 1.4, up to its own cap `throwCap` with speed), so a live trooper on open floor flies about 24 m
+ * (23.8 measured on the Test Range) and bowls over or splats what is behind him. The ground knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
+ */
 export const FLYING_KNEE = {
   duration: 0.38,
   /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
@@ -161,8 +166,12 @@ export const FLYING_KNEE = {
   bounceKeep: 0.3,
   reach: 2.2,
   minDot: 0.3,
-  /** Strike direction: this much along the kick, the rest straight up (damage.ts throws them up along it). */
-  away: 0.3,
+  /** Strike direction: along the kick, flat, with this much up (damage.ts throws him along it). */
+  lift: 0.12,
+  /** The throw of a man on his feet (`damage.ts` `KICK_THROW`): m/s away and up per unit of weight, and the topple. */
+  throw: { away: 17, up: 1.0, topple: 2.4 } as KickThrow,
+  /** Its own cap on the whole-body throw (m/s), above every other kick's 14 to 18 and the juggle's 20. */
+  throwCap: 28,
   damage: 65,
   force: 300,
   hitStop: 0.08,
@@ -346,11 +355,22 @@ export const DASH_KICK = {
   damage: 45,
   force: 240,
   kickScale: 1.3,
-  throw: { away: 9.5, up: 1.8, topple: 3.0 } as KickThrow,
+  /**
+   * Thrown clear ahead of the dash (owner, 2026-12-05: the player zipped through him). The dash kick's speed counts as at
+   * least 26 (x1.58 force), so a trooper goes at its own cap `throwCap` 26, faster than the 18 to 24 the player keeps.
+   */
+  throw: { away: 16, up: 1.8, topple: 3.0 } as KickThrow,
+  throwCap: 26,
   /** A heavy kick for a Riot shield. */
   heavy: true,
-  /** The speed a hit keeps (C7): max(speed before the dash, `carryMin`). */
+  /** The speed a hit keeps (C7): max(speed before the dash, `carryMin`), at most `keepMax` (under his throw, so he stays ahead). */
   carryMin: 18,
+  keepMax: 24,
+  /**
+   * Before the boot lands, the dash closes no nearer than this to the man it homes on (flat, from his middle): the leg
+   * strikes him from its reach, the body never runs into or through him (owner, 2026-12-05).
+   */
+  holdShort: 1.15,
   /** A miss ends as a dash ends: this flat speed. */
   missExit: 13,
 } as const;
@@ -377,7 +397,12 @@ export const VAULT_KICK = {
   damage: 70,
   force: 320,
   kickScale: 1.5,
-  throw: { away: 9.0, up: 2.6, topple: 3.2 } as KickThrow,
+  /**
+   * Blasted out of the way (owner, 2026-12-05: the player landed on him or walked through him): 15 x 1.5 = 22.5 m/s on a
+   * trooper (the side kick throws 15.4), held to its own cap `throwCap`, so he is metres clear before the vault lands.
+   */
+  throw: { away: 15, up: 2.0, topple: 3.2 } as KickThrow,
+  throwCap: 24,
   heavy: true,
 } as const;
 
@@ -618,7 +643,7 @@ export const KICK_RULES = {
       kick: [9, 0.22], roundhouseL: [9, 0.22], roundhouseR: [9, 0.22], backKick: [8, 0.22], ledgeKick: [7, 0.22],
       slideTackle: [12, 0.3], legSweepL: [6, 0.6], legSweepR: [6, 0.6],
       diveKick: [12, 0.25], tornadoL: [11, 0.25], tornadoR: [11, 0.25], wallKickL: [11, 0.25], wallKickR: [11, 0.25],
-      vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [4, 0.9], boostKick: [17, 0.12],
+      vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [24, 0.12], boostKick: [17, 0.12],
       groundKnee: [4, 0.9],
     } as Readonly<Partial<Record<KickMove, readonly [number, number]>>>,
   },

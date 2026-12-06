@@ -12,7 +12,7 @@
 //             (no viewmodels/kicks), the move's length comes from melee/Kick.ts and the camera is left still.
 //
 // The move's cues (viewmodels/kicks) are played on the page's world camera: `cam` through the game camera's own kick
-// spring, `fov` as the game's FOV punch, `camY` as the game camera's lift (CameraRig.liftShape), and a `hit` cue with
+// spring, `fov` as the game's FOV punch, `camY` as the game camera's lift (CameraRig.liftShape), `camTurn` as its held turn (same shape), and a `hit` cue with
 // `afterHit` that long after the hit, as Kick plays them. Shake and sounds are not drawn (the sheet is silent and steady).
 const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts', '/src/player/CameraRig.ts'];
 
@@ -78,9 +78,11 @@ export default async function kickSheet(page, h) {
     const kr = { x: 0, v: 0 };
     const punches = [];
     const lifts = [];
+    const turns = [];
     const later = [];
     const play = q => {
       if (q.camY && liftShape) lifts.push({ metres: q.camY[0], left: q.camY[1], duration: q.camY[1] });
+      if (q.camTurn && liftShape) turns.push({ p: q.camTurn[0], y: q.camTurn[1], left: q.camTurn[2], duration: q.camTurn[2] });
       if (q.cam) {
         kp.x += q.cam[0];
         ky.x += q.cam[1];
@@ -139,7 +141,16 @@ export default async function kickSheet(page, h) {
           p.left -= dt;
           if (p.left > 0) punch += p.degrees * (p.left / p.duration) ** 2;
         }
-        cam.rotation.set(base.p + kp.x, base.y + ky.x, base.r + kr.x, 'YXZ');
+        let tp = 0;
+        let ty = 0;
+        for (const h of turns) {
+          if (h.left <= 0) continue;
+          h.left = Math.max(0, h.left - dt);
+          const k = liftShape(1 - h.left / h.duration);
+          tp += h.p * k;
+          ty += h.y * k;
+        }
+        cam.rotation.set(base.p + kp.x + tp, base.y + ky.x + ty, base.r + kr.x, 'YXZ');
         let lift = 0;
         for (const l of lifts) {
           if (l.left <= 0) continue;

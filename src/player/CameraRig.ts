@@ -50,6 +50,10 @@ export class CameraRigSystem implements CameraRig {
   private lifts: Punch[] = Array.from({ length: MAX_PUNCHES }, () => ({ degrees: 0, left: 0, duration: 1 }));
   /** The summed height of the lifts this frame, metres. */
   private liftY = 0;
+  /** Held turns (`turn`), each `pitch`/`yaw` radians in the lift's shape, and their sum this frame. */
+  private turns = Array.from({ length: 4 }, () => ({ pitch: 0, yaw: 0, left: 0, duration: 1 }));
+  private turnP = 0;
+  private turnY = 0;
 
   private trauma = 0;
   private shakeHold = 0;
@@ -142,6 +146,36 @@ export class CameraRigSystem implements CameraRig {
     slot.duration = slot.left;
   }
 
+  turn(pitch: number, yaw: number, seconds: number): void {
+    let slot = this.turns[0]!;
+    for (const p of this.turns) {
+      if (p.left <= 0) {
+        slot = p;
+        break;
+      }
+      if (p.left < slot.left) slot = p;
+    }
+    slot.pitch = pitch;
+    slot.yaw = yaw;
+    slot.left = Math.max(1e-3, seconds);
+    slot.duration = slot.left;
+  }
+
+  /** The held turns' sums now (in the lift's shape), into `turnP` and `turnY`, and their clocks run. */
+  private stepTurns(dt: number): void {
+    let p = 0;
+    let y = 0;
+    for (const t of this.turns) {
+      if (t.left <= 0) continue;
+      t.left = Math.max(0, t.left - dt);
+      const k = liftShape(1 - t.left / t.duration);
+      p += t.pitch * k;
+      y += t.yaw * k;
+    }
+    this.turnP = p;
+    this.turnY = y;
+  }
+
   /** The lifts' summed height now (each there in its first quarter, eased back over the rest), and their clocks run. */
   private stepLifts(dt: number): number {
     let y = 0;
@@ -206,6 +240,7 @@ export class CameraRigSystem implements CameraRig {
     springStep(this.kickR, VIEW.kickOmega, VIEW.kickZeta, real);
     springStep(this.dip, VIEW.dipOmega, VIEW.dipZeta, dt);
     this.liftY = this.stepLifts(dt);
+    this.stepTurns(dt);
 
     const yaw = player.yaw;
     const sinY = Math.sin(yaw);
@@ -253,8 +288,8 @@ export class CameraRigSystem implements CameraRig {
         bodyRoll = pose.camRoll;
       }
       cam.rotation.set(
-        player.pitch + this.kickP.x + this.shakeP,
-        yaw + this.kickY.x + this.shakeY,
+        player.pitch + this.kickP.x + this.turnP + this.shakeP,
+        yaw + this.kickY.x + this.turnY + this.shakeY,
         this.roll + this.wallRoll + bodyRoll + this.kickR.x + this.shakeR,
       );
     }
@@ -323,6 +358,8 @@ export class CameraRigSystem implements CameraRig {
     this.shakeP = this.shakeR = this.shakeY = 0;
     this.kickP.x = this.kickP.v = this.kickY.x = this.kickY.v = this.kickR.x = this.kickR.v = 0;
     this.dip.x = this.dip.v = 0;
+    for (const t of this.turns) t.left = 0;
+    this.turnP = this.turnY = 0;
     this.speedFov = 0;
     this.roll = this.wallRoll = 0;
     this.zoomFov = null;

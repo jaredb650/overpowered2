@@ -1111,6 +1111,12 @@ export interface CameraRig extends GameSystem {
    * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
    */
   lift?(metres: number, seconds: number): void;
+  /**
+   * The view turned `pitch` and `yaw` radians (+ up, + left) and back over `seconds`, in the same shape as `lift`: a held
+   * turn that follows a move (the leg sweep's swing with the boot), where `kick` snaps back within a tenth of a second.
+   * View only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  turn?(pitch: number, yaw: number, seconds: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**

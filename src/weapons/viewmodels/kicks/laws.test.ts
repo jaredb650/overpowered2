@@ -26,12 +26,15 @@ describe('the nine laws of a kick', () => {
     }
   });
 
-  it('law 8\'s camera-pitch cap is 0.08 rad for every move but one whose law spec sets its own (the flying knee: 0.45)', () => {
+  it('law 8\'s camera caps are 0.08 rad pitch and 0.18 yaw for every move but those whose law spec sets their own (the flying knee: 0.45 pitch; the leg sweep: 0.18 pitch, 0.44 yaw)', () => {
     for (const move of ALL) {
       const m = measure(move);
-      expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : LAW_LIMITS.camPitch);
+      const sweep = move === 'legSweepL' || move === 'legSweepR';
+      expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : sweep ? 0.18 : LAW_LIMITS.camPitch);
+      expect(m.camYawLimit, move).toBe(sweep ? 0.44 : LAW_LIMITS.camYaw);
     }
     expect(LAW_LIMITS.camPitch).toBe(0.08);
+    expect(LAW_LIMITS.camYaw).toBe(0.18);
     // The owner's knee: a 6 degree dip, 8 up on the drive, 10 more following the man: 0.42 rad, inside its own cap...
     const owner = (6 + 8 + 10) * Math.PI / 180;
     const pitchLine = (m: ReturnType<typeof measure>) => lawFailures(m).filter(l => l.startsWith('8 cam pitch'));
@@ -39,6 +42,15 @@ describe('the nine laws of a kick', () => {
     // ...and over everyone else's.
     expect(pitchLine({ ...measure('diveKick'), camPitch: owner })).toHaveLength(1);
     expect(pitchLine({ ...measure('flyingKnee'), camPitch: 0.5 })).toHaveLength(1);
+    // The owner's sweep: about 10 degrees down and 25 of yaw with the boot, inside its own caps and over everyone else's.
+    const yawLine = (m: ReturnType<typeof measure>) => lawFailures(m).filter(l => l.startsWith('8 cam yaw'));
+    const sweep = measure('legSweepR');
+    expect(sweep.camPitch).toBeCloseTo(10 * Math.PI / 180, 2);
+    expect(sweep.camYaw).toBeCloseTo(25 * Math.PI / 180, 2);
+    expect(pitchLine(sweep)).toEqual([]);
+    expect(yawLine(sweep)).toEqual([]);
+    expect(yawLine({ ...measure('roundhouseR'), camYaw: sweep.camYaw })).toHaveLength(1);
+    expect(pitchLine({ ...measure('roundhouseR'), camPitch: sweep.camPitch })).toHaveLength(1);
   });
 
   it('the stomp is kept as it is: in no family\'s DONE list', () => {

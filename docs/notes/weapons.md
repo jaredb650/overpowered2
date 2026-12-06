@@ -48,6 +48,45 @@ the press).
   must be at exactly that reach at `impactAt`. The ground kicks still strike within their `reach` from the eye.
 - **Times** (plan 3.15): every hit lands 0.03 to 0.05 s after `chamberEnd`: the Sparta kick and back kick 0.09, roundhouse
   0.11, sweep 0.11, dive 0.08, side kick 0.10, knee 0.08, tornado 0.12, wall kick 0.09, tackle 0.08; see `kickData.ts`.
+- **Sweeping kicks strike each man when the boot reaches him** (owner playtest, 2026-12-05: a swept man went down while
+  the boot was still in the bottom-left corner). The leg sweep, roundhouse and tornado (`ARC_MOVES`,
+  `src/weapons/melee/kickArc.ts`) no longer strike everyone in range at `impactAt`. Each has a table made once from its own
+  pose function (the one the viewmodel draws), 480 steps a second on the miss path: the striking ankle's bearing from the
+  look and its reach as a share of its furthest. The boot counts from the first step after `chamberEnd` where it is 0.6 of
+  the way out (sweep 0.108 s, roundhouse 0.090, tornado 0.092) to `liveEnd`. Each frame `Kick.update` checks the steps
+  since the last frame: a man is struck when the boot's bearing crosses his and (his distance - radius) is within the
+  move's `reach` x the reach share then. Once each. The arc says who is reached, not a cone: the right sweep covers about
+  -37 to +53 degrees (ahead at 0.198 s, 30 degrees right at 0.242 s), the right roundhouse about -45 to +33 (ahead at
+  0.11 s), the right tornado about -40 to +47. A man past the arc's end is never struck (the roundhouse used to reach 87
+  degrees). The roundhouse and tornado kick a wall where their boot crosses the look with nobody struck; the dead are still
+  punted at `impactAt`. The roundhouse pose's follow-through after a late hit now loads from where the boot is, not the
+  impact point. Co-op: a guest runs its own `Kick`, so its claims go out per man at the same moments.
+- **The leg sweep's camera:** drops 0.25 m (`camY`, lowest at 0.14 s, back by 0.56 s), tips down 0.175 rad (10 degrees) and
+  swings 0.435 rad (25 degrees) with the boot (`SWEEP_CAM` in `ground.ts`). Most of it is a held turn, a new cue field
+  `camTurn: [pitch, yaw, seconds]` (`CameraRig.turn`, the lift's shape: there in the first quarter, eased back over the rest;
+  view only): 0.095 down and 0.39 toward the sweep from 0.09 s for 0.48 s, fullest at 0.21 s as the boot crosses the middle.
+  The spring kicks (`cam`) snap back in about 0.1 s, so 25 degrees of them only jerked the view (first try, seen in the
+  video). Law 8 counts `camTurn` and has a per-move yaw cap now (`LawSpec.camYaw`, as `camPitch`); the sweep's caps are 0.18
+  pitch and 0.44 yaw, every other move keeps 0.08 and 0.18. `tools/scripts/kick-sheet.mjs` plays `camTurn` too.
+- **The dash kick never runs through him** (owner, 2026-12-05). Before the boot lands the dash closes no nearer than
+  `DASH_KICK.holdShort` 1.15 m to the man it homes on (`Kick.holdShort`: this frame's speed toward him cut to what reaches
+  that distance, the speed across kept, the lunge ended). He is thrown at its own cap `DASH_KICK.throwCap` 26 m/s (throw 16
+  away x 1.3 x the dash's speed scale, at least x1.58), and the player keeps max(speed before the dash, 18) but at most
+  `keepMax` 24, under his throw. On the Test Range (`kick-parkour.mjs`, `KICK=dash KICK_MEASURE=1`, `clear`): the player
+  is 1.51 m or more from his chest through the 0.5 s after the hit; he goes 15.8 m (alive) or 16.5 m (dead).
+- **The vault kick blasts him clear** (owner, 2026-12-05): throw 15 away x 1.5 = 22.5 m/s flat with 3 up (was 13.5 at the
+  common cap 14), its own cap `VAULT_KICK.throwCap` 24. `KICK=vaultOpen` (the range's long panel, open floor behind): he is
+  3.26 m past the landing spot when the feet touch down and 3.26 m or more away through the next 0.5 s; he goes 19.2 m.
+- **A kill on a man stumbling on his feet** (gore has him, `standing`) is thrown as a man on his feet: `kickThrowOf` used the
+  floor table for any body gore had, so a vault-kick kill on a trooper mid-stumble slid at 11 m/s instead of 22.
+- **The flying knee blasts him backward** (owner, 2026-12-05; it used to throw him straight up). Strike way flat along the
+  kick with 0.12 up (`FLYING_KNEE.lift`); throw `FLYING_KNEE.throw` (17 away, 1.0 up, topple 2.4, x the trooper's weight and
+  the knee's scale 1.4: 23.8 m/s flat, 1.4 up), its own cap `FLYING_KNEE.throwCap` 28 (every other kick 14 to 18), reached
+  with speed. On the Test Range a live trooper flies 23.8 m (`air-kicks.mjs`, `AIRKICK=knee AIRKICK_MEASURE=1
+  AIRKICK_WATCH=3`; 18 away gave 27.4 m, 1.8 up 26.1 m). A kill and a body on the floor go the same way
+  (`corpse.throws.flyingKnee` 24 m/s, lift 0.12). It is a juggle kick now, not a pop (the ground
+  knee still pops him up), thrown at up to 28 in the air. It splats on walls and bowls men over (`KickFlight`, no longer in
+  `NO_SPLAT`).
 
 ## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
 
@@ -95,8 +134,8 @@ unchanged (W used to give the dive kick too). W + A/D is a side kick unless the 
 | Over 0.42 s from a level start (test) | 6.9 m forward, peak 0.10 m, ends 1.7 m lower | 9.6 m forward, peak 0.01 m, ends 0.36 m lower | 2.3 m forward in 0.38 s |
 | Homing | 7.2 m, dot 0.48, 17.5 m/s | 9.5 m, dot 0.62 (narrower), 22 m/s | 4.2 m, dot 0.5, 12 m/s |
 | Damage, force | 65, 300 | 85, 380 (a `heavy` kick: Riot shield stays open longer) | 65, 300 |
-| Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up | 1.3 m/s away, 10.6 up |
-| On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | chest rises 3.1 m, peaks at 0.7 s, drifts 1.1 m |
+| Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up (cap 14) | 23.8 m/s away, 1.4 up (cap 28; was 1.3 away, 10.6 up) |
+| On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | blasted 23.8 m backward along the floor (was: chest rises 3.1 m) |
 | Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
 
 All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
