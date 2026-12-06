@@ -1460,7 +1460,8 @@ export class Melee {
     const size = d.wallDecal === 'slash' ? rand(0.9, 1.3) * (this.id === 'knife' ? 0.5 : 1) : rand(0.35, 0.5);
     c.render.decals.add(d.wallDecal, wall.point, wall.normal, size, Math.atan2(this.sweepDir.y, this.sweepDir.x));
     c.fx.sparks(wall.point, wall.normal, d.sparks, 0xfff2cc);
-    c.audio.play(d.wall, { position: wall.point, volume: 0.7, pitchJitter: 0.08 });
+    // The katana's wall bite is levelled in the catalogue to land over its swing; the other blades' borrowed impacts keep 0.7.
+    c.audio.play(d.wall, { position: wall.point, volume: this.katana ? 1 : 0.7, pitchJitter: 0.08 });
     this.meet('hard');
     if (this.katana) this.show.sound(d.wall, 1);
     c.camera.kick(0.006 * (row.damage / 75 + 0.5), 0, 0);

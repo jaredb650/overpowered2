@@ -1206,7 +1206,8 @@ const katanaSamples: SoundDef[] = [
   // On something hard: plate, machine hull, concrete wall (Pass 3: mass + grit baked in; Melee plays wall at 0.7).
   katana('katana_hit_armor', takesOf('katana_hit_armor', 3), 0.24, 'impact_armor', 'impact', KATANA_HARD),
   katana('katana_hit_machine', takesOf('katana_hit_machine', 3), 0.21, 'impact_metal', 'impact', KATANA_HARD),
-  katana('katana_hit_wall', takesOf('katana_hit_wall', 3), 0.16, 'impact_concrete', 'impact', KATANA_HARD),
+  // 0.28 played at 1 (was 0.16 at 0.7, measured 2.6 LU under its own swing in the game, 2026-12-05): +8 dB, now over the swing.
+  katana('katana_hit_wall', takesOf('katana_hit_wall', 3), 0.28, 'impact_concrete', 'impact', KATANA_HARD),
   // The guard: raised (2 takes), shot blocked (4 short takes <= 0.55 s), shot parried (2 resonant takes).
   katana('katana_guard_raise', takesOf('katana_guard_raise', 2), 0.08, 'sword_block', 'foley', KATANA_HANDS),
   katana('katana_deflect_block', takesOf('katana_deflect_block', 4), 0.2, 'sword_deflect', 'impact', KATANA_DEFLECT),
