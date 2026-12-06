@@ -227,8 +227,8 @@ export const KATANA = {
   dash: { range: 7, from: 7, cone: 0.93, speed: 30, seconds: 0.15, fov: 5 } as DashDef,
   /** Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. */
   stab: {
-    move: 'stab', seconds: 0.26, mult: 1.2, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
-    shake: 0.014, hitStop: 0.045, killStop: 0.08, kick: [-0.01, 0, 0], fov: -2, sound: 'katana_stab',
+    move: 'stab', seconds: 0.26, impact: 0.31, mult: 1.2, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
+    shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0, 0, 0], kick: [-0.0087, 0, 0], fov: -2, sound: 'katana_stab',
   } as MeleeSwing,
   /**
    * A stab in a chain, at a body past the slashes' reach and inside `range` (eye to his front) in the cone: the player dashes
@@ -248,8 +248,8 @@ export const KATANA = {
     tornado: {
       name: 'TORNADO',
       swing: {
-        move: 'spin', seconds: 0.5, mult: 1.5, sweep: [-1, 0], reach: 2.7, arc: Math.PI * 2, width: 0.75, fling: 130,
-        shake: 0.04, hitStop: 0.05, killStop: 0.09, kick: [0, -0.06, 0.035], fov: 4, sound: 'katana_tornado',
+        move: 'spin', seconds: 0.5, impact: 0.12, mult: 1.5, sweep: [-1, 0], reach: 2.7, arc: Math.PI * 2, width: 0.75, fling: 130,
+        shake: 0.04, hitStop: 0.05, killStop: 0.09, lean: [0, -0.0105, -0.0087], kick: [0, -0.06, 0.035], fov: 4, sound: 'katana_tornado',
       },
     },
     // Two stabs, then a slash: the cut leaves the blade and flies.
