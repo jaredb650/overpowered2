@@ -18,7 +18,9 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
-  | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin';
+  | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
+  // Bare hands, three blows (owner, 2026-12-05): last in the list, so the first seven and the katana's eight keep their places.
+  | 'boneSpear';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
@@ -27,9 +29,10 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
+  'boneSpear',
 ];
 /** The katana's eight, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7);
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 15);
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -168,6 +171,8 @@ export interface ExecScene {
   weapons?: readonly WeaponId[];
   /** The wider distances of FRAMING_RANGE_BLADE and up to MAX_LENGTH_BLADE. */
   blade?: boolean;
+  /** A bare-hand scene of several blows: up to MAX_LENGTH_LONG (the bone spear's three). */
+  long?: boolean;
   /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
   steps?: readonly StepKey[];
   /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
@@ -261,8 +266,10 @@ export interface KatanaApi {
 export const MAX_LENGTH = 1.6;
 /** The longest a katana (`blade`) scene holds the player (owner, 2026-12-05). */
 export const MAX_LENGTH_BLADE = 2.1;
+/** The longest a `long` scene holds the player (owner, 2026-12-05: up to 2.4 s if its three blows need it). */
+export const MAX_LENGTH_LONG = 2.4;
 /** The longest a scene may run: its own limit. */
-export const maxLength = (s: Pick<ExecScene, 'blade'>): number => (s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
+export const maxLength = (s: Pick<ExecScene, 'blade' | 'long'>): number => (s.long ? MAX_LENGTH_LONG : s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
 /** Default field of view of a scene, and the range a scene may pick in. */
 export const SCENE_FOV = 70;
 export const FOV_RANGE: readonly [number, number] = [60, 80];

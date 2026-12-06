@@ -1099,6 +1099,13 @@ const execSamples: SoundDef[] = [
   execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
   execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
   execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  // The bone spear execution (scenes/boneSpear.ts, 2026-12-05; tools/audio/bone-spear-sfx.py: five candidates each, two kept,
+  // the start of each take untouched). Mean / peak dBFS: chop_break -18.1/-1.4 and -18.3/0.0 (0.84 and 0.29 s: a low body
+  // thud; a short crack), elbow_snap -17.7/0.0 and -19.7/0.0 (0.71 and 0.52 s), skull_through -15.4/0.0 and -20.9/0.0 (1.23 s).
+  // Levels beside the knife stab's 0.48 and the head rip's 0.52: the two breaks a step under the ram, which is the kill.
+  execPack('exec_chop_break', ['exec_chop_break_1.mp3', 'exec_chop_break_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_elbow_snap', ['exec_elbow_snap_1.mp3', 'exec_elbow_snap_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_skull_through', ['exec_skull_through_1.mp3', 'exec_skull_through_2.mp3'], 0.54, 'head_pop', { priority: 9, pitchJitter: 0.03, duck: [0.2, 0.26] }),
 ];
 
 function group(id: string, members: readonly string[]): SoundDef {

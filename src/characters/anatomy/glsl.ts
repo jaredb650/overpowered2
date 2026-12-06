@@ -424,7 +424,8 @@ float op2OpenFeather(vec4 t1, vec4 t2) {
 // How open, 0 to 1, a point that far inside an opening is.
 float op2OpenDepth(float inside, vec4 t1, vec4 t2) {
   float edge = min(t2.x, OP2_OPEN_SKIN);
-  return inside >= 0.0 ? edge + (t2.x - edge) * clamp(inside / op2OpenFeather(t1, t2), 0.0, 1.0) : edge * clamp(1.0 + inside / OP2_OPEN_RIM, 0.0, 1.0);
+  // A depth over 1 (a scripted tunnel's) only steepens the wall: what comes back is never over 1.
+  return inside >= 0.0 ? min(1.0, edge + (t2.x - edge) * clamp(inside / op2OpenFeather(t1, t2), 0.0, 1.0)) : edge * clamp(1.0 + inside / OP2_OPEN_RIM, 0.0, 1.0);
 }
 // The deepest opening in the list at bind-space p: x how open, y how charred what it bares is, z metres inside the
 // nearest edge, w 1 in a band. \`region\` is the WoundRegion bit of whatever p belongs to. Writes \`under\`: metres inside
