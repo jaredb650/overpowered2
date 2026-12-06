@@ -20,8 +20,8 @@ const ATTRS = ['aA', 'aB', 'aC', 'aS', 'aH'] as const;
 
 /** Pieces along a wake. Each bends on its own, so this is how smooth the curve is. */
 export const VAPOR_SEGMENTS = 40;
-/** Records in the ring: a full-auto long barrel keeps about ten alive. */
-export const VAPOR_CAP = 96;
+/** Records in the ring: full-auto long barrels plus multiple chained 150 m/s curved body wakes. */
+export const VAPOR_CAP = 256;
 
 const VERT = /* glsl */ `
 attribute vec4 aA;
@@ -37,13 +37,13 @@ ${COMMON_VERT}
 vec3 side1;
 vec3 side2;
 
-/** Where the wake is at distance s along it, for a point that has aged kt of its life and tau seconds. */
-vec3 wakeAt(vec3 from, vec3 dir, float s, float kt, float tau, float seed, float wander) {
+/** Where the wake is at distance s along the chord (and arc-length sWave for wave continuity), aged kt / tau seconds. */
+vec3 wakeAt(vec3 from, vec3 dir, float s, float sWave, float kt, float tau, float seed, float wander) {
   // Straight where it leaves the gun (seen end on from behind the sight, a wander there is a corkscrew round the crosshair),
   // free from about six metres out.
-  float g = sqrt(kt) * mix(0.15, 1.0, smoothstep(0.5, 6.0, s));
-  float w1 = sin(s * 0.55 + seed) + 0.55 * sin(s * 1.9 - seed * 1.7 + tau * 2.0) + 0.12 * sin(s * 4.3 + seed * 3.1);
-  float w2 = sin(s * 0.47 + seed * 2.3) + 0.5 * sin(s * 1.6 + seed + tau * 1.6) + 0.12 * sin(s * 3.7 - seed);
+  float g = sqrt(kt) * mix(0.15, 1.0, smoothstep(0.5, 6.0, sWave));
+  float w1 = sin(sWave * 0.55 + seed) + 0.55 * sin(sWave * 1.9 - seed * 1.7 + tau * 2.0) + 0.12 * sin(sWave * 4.3 + seed * 3.1);
+  float w2 = sin(sWave * 0.47 + seed * 2.3) + 0.5 * sin(sWave * 1.6 + seed + tau * 1.6) + 0.12 * sin(sWave * 3.7 - seed);
   return from + dir * s + (side1 * w1 + side2 * w2) * wander * g + vec3(0.0, 0.09 * tau, 0.0);
 }
 
@@ -67,17 +67,21 @@ void main() {
   float sTail = clamp(speed * (age - linger), 0.0, dist);
   float along = position.y * 0.5 + 0.5;
   float s = mix(sTail, sHead, along);
+  float sBase = aH.w;
+  bool chained = sBase > 0.0;
+  float sGlobal = sBase + s;
+  float wScale = chained ? 0.42 : 1.0;
   float tau = max(age - s / speed, 0.0);
   float kt = min(tau / linger, 1.0);
   float seed = aS.z;
-  vec3 p = wakeAt(aA.xyz, dir, s, kt, tau, seed, aS.w);
+  vec3 p = wakeAt(aA.xyz, dir, s, sGlobal * wScale, kt, tau, seed, aS.w);
   float ds = max((sHead - sTail) / ${VAPOR_SEGMENTS}.0, 0.02);
   float s2 = min(s + ds, dist);
   float s1 = max(s2 - ds, 0.0);
   float tau1 = max(age - s1 / speed, 0.0);
   float tau2 = max(age - s2 / speed, 0.0);
-  vec3 pa = wakeAt(aA.xyz, dir, s1, min(tau1 / linger, 1.0), tau1, seed, aS.w);
-  vec3 pb = wakeAt(aA.xyz, dir, s2, min(tau2 / linger, 1.0), tau2, seed, aS.w);
+  vec3 pa = wakeAt(aA.xyz, dir, s1, (sBase + s1) * wScale, min(tau1 / linger, 1.0), tau1, seed, aS.w);
+  vec3 pb = wakeAt(aA.xyz, dir, s2, (sBase + s2) * wScale, min(tau2 / linger, 1.0), tau2, seed, aS.w);
 
   vec4 view = viewMatrix * vec4(p, 1.0);
   vec4 va = viewMatrix * vec4(pa, 1.0);
@@ -104,16 +108,19 @@ void main() {
   gl_Position = c;
 
   // Fades in over the first few hundredths behind the round, and out with age. Tapers at the gun and at the far end, and is
-  // gone within a metre of the eye, so the shooter's own wake never sits on his sight.
+  // gone within a metre of the eye, so the shooter's own wake never sits on his sight. Chained body-trail segments feather
+  // only at the launch origin so consecutive curved chords join seamlessly.
   float fade = smoothstep(0.0, 0.025, tau) * (1.0 - kt) * (1.0 - kt);
-  float ends = smoothstep(0.4, 3.0, s) * smoothstep(0.0, 0.8, dist - s);
+  float ends = chained
+    ? smoothstep(0.25, 1.8, sGlobal)
+    : smoothstep(0.4, 3.0, s) * smoothstep(0.0, 0.8, dist - s);
   float nearEye = smoothstep(0.8, 3.0, depth);
   float thin = min(truePx / px, 1.0);
   vColor = vec4(applyFog(aC.rgb, depth), aC.a * fade * ends * nearEye * thin);
   // The light right behind the round: a few hundredths of a second, so it is a short hot streak chasing the head.
   float hot = exp(-tau / 0.03) * ends * nearEye * min(truePx / px * 1.6, 1.0);
   vHeat = aH.rgb * hot;
-  vW = vec4(position.x, s, kt, seed);
+  vW = vec4(position.x, sGlobal, kt, seed);
 }
 `;
 
@@ -190,10 +197,11 @@ export class VaporLayer {
   /**
    * A wake from `from` to `to`, uncovered by a head leaving `from` at `birth` at `speed`; each point lives `linger` after the
    * head passed. `width` is its width when fresh (it grows about threefold), `wander` how far it drifts off the line by the end.
+   * When `sOffset > 0`, this chord continues a curved body wake seamlessly from that arc-length offset.
    */
   add(
     from: THREE.Vector3, to: THREE.Vector3, birth: number, speed: number, linger: number,
-    color: Rgb, alpha: number, width: number, wander: number, heat: Rgb, seed: number,
+    color: Rgb, alpha: number, width: number, wander: number, heat: Rgb, seed: number, sOffset = 0,
   ): void {
     const d = this.ring.data;
     const flight = from.distanceTo(to) / speed;
@@ -217,7 +225,7 @@ export class VaporLayer {
     d[o + 16] = heat.r;
     d[o + 17] = heat.g;
     d[o + 18] = heat.b;
-    d[o + 19] = 0;
+    d[o + 19] = sOffset;
   }
 
   sync(now: number): void {

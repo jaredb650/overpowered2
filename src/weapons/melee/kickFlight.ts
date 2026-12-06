@@ -64,11 +64,23 @@ export function inTheAir(gore: Pick<GoreSystem, 'downed' | 'centerOf'>, char: Ch
 /** A bowl hit's damage and force by the body's speed (plan 3.11). */
 export const bowlDamage = (speed: number): number => Math.min(BOWL.damageMax, BOWL.damageBase + BOWL.damagePer * (speed - BOWL.minSpeed));
 export const bowlForce = (speed: number): number => Math.min(BOWL.forceMax, BOWL.forceBase + BOWL.forcePer * (speed - BOWL.minSpeed));
-/** A splat's damage by the body's speed into the wall (plan 3.12). High-speed flying-knee wall impacts are always lethal. */
+/** A splat's damage by the body's speed into the wall (plan 3.12). */
 export const splatDamage = (speed: number): number =>
-  speed >= FLYING_KNEE.splatLethalSpeed
-    ? FLYING_KNEE.splatLethalDamage
-    : Math.min(SPLAT.damageMax, SPLAT.damageBase + SPLAT.damagePer * (speed - SPLAT.minSpeed));
+  Math.min(SPLAT.damageMax, SPLAT.damageBase + SPLAT.damagePer * Math.max(0, speed - SPLAT.minSpeed));
+
+/**
+ * Speed-scaled first-hard-impact damage for a flying-knee launch (wall, ground, prop, or vehicle):
+ * scales cleanly with impact speed up to `FLYING_KNEE.impactDamageMax` so knee + first impact kills ~90% of Endless Humans R1–10
+ * while leaving ~10% of heavy enemies able to survive both; bosses still pass through `bossHit()`.
+ */
+export const kneeImpactDamage = (speed: number): number =>
+  Math.min(
+    FLYING_KNEE.impactDamageMax,
+    Math.max(
+      splatDamage(speed),
+      SPLAT.damageBase + FLYING_KNEE.impactDamagePer * Math.max(0, speed - SPLAT.minSpeed),
+    ),
+  );
 
 interface Flight {
   active: boolean;
@@ -245,7 +257,7 @@ export class KickFlight {
     f.splats = !NO_SPLAT.has(move);
     f.knee = move === 'flyingKnee';
     f.splatted = false;
-    f.left = BOWL.watch;
+    f.left = f.knee ? FLYING_KNEE.impactWatch : BOWL.watch;
     f.age = 0;
     f.flown = 0;
     f.hasPrev = false;
@@ -324,40 +336,82 @@ export class KickFlight {
     }
   }
 
-  /** The wall test of plan 3.12, along the body's motion from where it was last frame. True when it splatted. */
+  /**
+   * The wall test of plan 3.12, along the body's motion from where it was last frame. For a flying-knee launch (`f.knee`),
+   * catches the FIRST hard contact with any solid surface in `CG.World` (walls, ground/floor, props, or vehicles) and deals
+   * speed-scaled `kneeImpactDamage` through the standard `wallSplat` hit/kill path (replicated to co-op guests).
+   */
   private splat(f: Flight, step: number, speed: number): boolean {
     const { ctx } = this;
     const physics = ctx.physics;
     if (!physics?.raycastInto) return false;
-    // Along the flat part of the motion: a wall is upright, and a body dropping as it flies would otherwise find the floor
-    // first (on the range a standing Sparta kick splatted one throw in three, the same throw each time).
-    const flat = Math.hypot(f.vel.x, f.vel.z);
-    // Its speed into any wall is at most its flat speed: too slow for a splat, no ray is cast (most of a throw's frames).
-    if (flat < SPLAT.minSpeed || flat < 1e-3) return false;
-    const dir = this.into.set(f.vel.x / flat, 0, f.vel.z / flat);
     const ray = this.ray;
-    if (!physics.raycastInto(f.prev, dir, step + SPLAT_REACH, CG.World, ray)) return false;
-    if (Math.abs(ray.normal.y) >= SPLAT.wallNormalY) return false;
-    // Speed into the wall: the flat part of the body's motion along the wall's inward normal.
-    const into = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
-    if (into < SPLAT.minSpeed) return false;
+    let impactSpeed = 0;
+    let isWall = true;
+    let dir: THREE.Vector3;
+
+    if (f.knee) {
+      if (speed < SPLAT.minSpeed) return false;
+      dir = this.into.copy(f.vel).divideScalar(speed);
+      let hit = false;
+      if (physics.raycastInto(f.prev, dir, step + SPLAT_REACH, CG.World, ray)) {
+        if (Math.abs(ray.normal.y) < SPLAT.wallNormalY) {
+          const into = -(dir.x * ray.normal.x + dir.y * ray.normal.y + dir.z * ray.normal.z) * speed;
+          if (into >= SPLAT.minSpeed) {
+            impactSpeed = Math.max(into, speed * 0.85);
+            isWall = true;
+            hit = true;
+          }
+        } else if (f.flown >= 0.6 && f.vel.y < -0.5) {
+          impactSpeed = speed;
+          isWall = false;
+          hit = true;
+        }
+      }
+      // Shallow grazing slam into the ground/hood: hips dropped within 0.6 m of a floor after flying >= 1.5 m.
+      if (!hit && f.flown >= 1.5 && f.vel.y <= 0.5) {
+        const down = this.way.set(0, -1, 0);
+        if (physics.raycastInto(this.here, down, 0.6, CG.World, ray) && ray.normal.y >= SPLAT.wallNormalY) {
+          impactSpeed = speed;
+          isWall = false;
+          hit = true;
+        }
+      }
+      if (!hit) return false;
+    } else {
+      // Along the flat part of the motion: a wall is upright, and a body dropping as it flies would otherwise find the floor
+      // first (on the range a standing Sparta kick splatted one throw in three, the same throw each time).
+      const flat = Math.hypot(f.vel.x, f.vel.z);
+      // Its speed into any wall is at most its flat speed: too slow for a splat, no ray is cast (most of a throw's frames).
+      if (flat < SPLAT.minSpeed || flat < 1e-3) return false;
+      dir = this.into.set(f.vel.x / flat, 0, f.vel.z / flat);
+      if (!physics.raycastInto(f.prev, dir, step + SPLAT_REACH, CG.World, ray)) return false;
+      if (Math.abs(ray.normal.y) >= SPLAT.wallNormalY) return false;
+      // Speed into the wall: the flat part of the body's motion along the wall's inward normal.
+      const into = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
+      if (into < SPLAT.minSpeed) return false;
+      impactSpeed = into;
+      isWall = true;
+    }
+
     f.splatted = true;
     if (f.char) ctx.fx?.kneeTrailStop?.(f.char);
     const e = f.self;
     let paintBlood = true;
     if (e && e.alive) {
       // The living: a hit, and the damage model holds him to the wall on every screen from it (or splats him if lethal).
-      // `force` carries the impact speed into the wall (tenths of m/s) so every screen scales the splatter and extra damage alike.
+      // `force` carries the impact speed (tenths of m/s) so every screen scales the splatter and extra damage alike.
       const info = this.info;
       info.source = 'wallSplat';
       info.type = 'crush';
-      info.amount = bossHit(e.isBoss, splatDamage(into));
-      info.force = Math.max(1, Math.round(into * SPLAT_FORCE_PER_SPEED));
-      info.point.copy(f.prev);
+      const rawDamage = f.knee ? kneeImpactDamage(impactSpeed) : splatDamage(impactSpeed);
+      info.amount = bossHit(e.isBoss, rawDamage);
+      info.force = Math.max(1, Math.round(impactSpeed * SPLAT_FORCE_PER_SPEED));
+      info.point.copy(isWall ? f.prev : ray.point);
       info.dir.copy(ray.normal).negate();
       info.bone = 2;
       info.region = 'chest';
-      info.pierces = into >= FLYING_KNEE.splatLethalSpeed && !e.isBoss ? true : undefined;
+      info.pierces = f.knee && !e.isBoss ? true : undefined;
       const result = ctx.enemies?.applyDamage(e, info);
       const killed = result !== undefined && result !== null && toldKill(result);
       // The kicker's: a body their kick threw killed him (kickKill.ts), heard and marked red as the kick's own kill.
@@ -368,23 +422,25 @@ export class KickFlight {
       ctx.hud?.hitMarker?.(killed ? 'kill' : 'body');
       this.stats.splats++;
     } else if (splatsOnWall(f.char)) {
-      // A flying kick's kill: KickKills paints the big wall splatter and deals speed-scaled extra damage (never a full gib). Not held.
+      // A flying kick's kill: KickKills paints the big wall/ground splatter and deals speed-scaled extra damage (never a full gib). Not held.
       this.stats.corpseSplats++;
-      paintBlood = false;
+      paintBlood = !isWall;
     } else {
-      // The dead: held here, on this screen alone.
-      f.hold = SPLAT.hold;
-      f.lift = 0;
-      f.holdAt.copy(ray.point).addScaledVector(ray.normal, SPLAT.standoff);
-      f.holdAt.y = f.prev.y + CHEST_OVER_HIPS;
+      // The dead: held to upright walls here, on this screen alone (never pinned to flat floors).
+      if (isWall) {
+        f.hold = SPLAT.hold;
+        f.lift = 0;
+        f.holdAt.copy(ray.point).addScaledVector(ray.normal, SPLAT.standoff);
+        f.holdAt.y = f.prev.y + CHEST_OVER_HIPS;
+      }
       this.stats.corpseSplats++;
     }
-    this.shown(ray, dir, paintBlood);
+    this.shown(ray, dir, paintBlood, isWall);
     return true;
   }
 
-  /** Blood on the wall, the thud, a shake and the callout. */
-  private shown(ray: RayHit, dir: THREE.Vector3, paintBlood = true): void {
+  /** Blood on the surface, the thud, a shake and the callout. */
+  private shown(ray: RayHit, dir: THREE.Vector3, paintBlood = true, isWall = true): void {
     const { ctx } = this;
     const at = ray.point;
     if (paintBlood) {
@@ -399,7 +455,7 @@ export class KickFlight {
       const d = eye.distanceTo(at);
       if (d < SPLAT.shakeRange) ctx.camera?.addTrauma(SPLAT.shake * (1 - d / SPLAT.shakeRange));
     }
-    ctx.hud?.callout?.('WALL SPLAT');
+    ctx.hud?.callout?.(isWall ? 'WALL SPLAT' : 'GROUND SLAM');
   }
 
   /** A dead body held to the wall for its second, then let go to slide down. */

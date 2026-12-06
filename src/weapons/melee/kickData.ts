@@ -165,9 +165,11 @@ export const FLYING_SIDE_KICK = {
  * Airborne + S: close-range flying knee that blasts the man BACKWARD (owner, 2026-12-05; it used to throw him straight up).
  * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "150 meters per second"): mostly flat
  * along the kick with a little lift, ~150 m/s on a trooper (`throw` 107 away / 4.5 up x his weight x the kick's scale 1.4,
- * up to its own cap `throwCap` 152 with speed; was 60.3 m/s), and lethal to almost every non-boss human in Endless Humans
- * (`damage` 420, shattering non-boss body plates). Gore sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall
- * and splats instead of tunnelling, and gibs if the knee killed him. The ground knee (`GROUND_KNEE`) still pops a man up.
+ * up to its own cap `throwCap` 152 with speed; was 60.3 m/s). Tuned against Endless Humans rounds 1–10 so the knee alone kills
+ * ~50% (shattering non-boss chest plates) and the knee plus first hard impact (wall, ground, prop, or vehicle) kills ~90%,
+ * leaving ~10% of heavy late-round enemies able to survive both; bosses go through `bossHit()` and are never instakilled.
+ * Gore sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall and splats instead of tunnelling. The ground knee
+ * (`GROUND_KNEE`) still pops a man up.
  */
 export const FLYING_KNEE = {
   /**
@@ -202,14 +204,16 @@ export const FLYING_KNEE = {
   throw: { away: 107, up: 4.5, topple: 2.4 } as KickThrow,
   /** Its own cap on the whole-body throw (m/s), far above every other kick's 14 to 26 and the juggle's 20. */
   throwCap: 152,
-  /** Lethal to ~95% of non-boss Endless Humans (rounds 1–10); bosses still go through `bossHit()` and boss phase caps. */
-  damage: 420,
-  /** Maximum flight distance (m) over which a flying-knee launch can still trigger a wall splat (normal kicks: 6 m). */
-  splatMaxFlown: 150,
-  /** Wall impact speed (m/s) at or above which a wall splat is guaranteed lethal to non-bosses (`bossHit`-clamped on bosses). */
-  splatLethalSpeed: 60,
-  /** Damage dealt by a high-speed lethal wall splat (`bossHit` clamps for bosses). */
-  splatLethalDamage: 9999,
+  /** Kills ~50% of non-boss Endless Humans (rounds 1–10) on the knee alone; bosses go through `bossHit()` and phase caps. */
+  damage: 150,
+  /** Maximum flight distance (m) over which a flying-knee launch can still trigger first-hard-impact damage (normal kicks: 6 m). */
+  splatMaxFlown: 300,
+  /** Flight watch duration (s) for a flying-knee launch so long open arcs still catch their first ground slam. */
+  impactWatch: 3.0,
+  /** Speed-scaled impact damage slope (HP per m/s above `KICK_RULES.splat.minSpeed`) on a flying-knee launch's first hard contact. */
+  impactDamagePer: 1.25,
+  /** Cap on flying-knee first-hard-impact damage (combined with knee `damage`, kills ~90% of Endless Humans R1–10). */
+  impactDamageMax: 215,
   force: 300,
   hitStop: 0.12,
   killStop: 0.16,

@@ -484,44 +484,53 @@ Tests: `recipes/kickBurst.test.ts`.
 ## The flying-knee flight trail (2026-12-06)
 
 `recipes/kneeTrail.ts`, `fx.kneeTrail(target)` / `fx.kneeTrailStop(target)` (plus `fx.kneeTrailStats?.()` for probes):
-a cold contrail following a trooper launched at **150 m/s** by a flying knee (lethal or non-lethal; `enemies/damage.ts`,
-`enemies/kickKills.ts`, `weapons/melee/kickFlight.ts`). Strictly cold off-white and pale slate-blue (linear colour capped at
-0.68, well below bloom's 1.1 threshold / 0.55 soft knee: zero glow/bloom). Three pooled parts, zero per-frame allocations:
+a supersonic body tracer following a trooper launched at **150 m/s** by a flying knee (lethal or non-lethal;
+`enemies/damage.ts`, `enemies/kickKills.ts`, `weapons/melee/kickFlight.ts`). Reuses the long-barrel rifle round look from
+`recipes/supersonic.ts` (`SUPERSONIC.scoutLong`: bright bolt + torn air wake + `ShimmerLayer.tube` air bending) scaled up
+for a ~0.3–0.5 m human body at 150 m/s instead of a flat ribbon, with subtle shock rings and tiny grey smoke wisps.
+Pooled at 8 simultaneous slots (`KNEE_TRAIL.slots`), zero per-frame allocations:
 
-1. **Vapor trail (`core.vaporHose`, `HoseLayer` with `KNEE_VAPOR_HOSE`, `renderOrder = ORDER.rings - 1`):** camera-facing
-   condensation ribbon through the pelvis/torso path. 0.36 m wide at the body (`vaporWidthStart`), tapering at the nose and
-   widening/softening to 0.56 m (`vaporWidthEnd`) as each point fades over 0.85 s (`vaporLife`). Drawn with a cold off-white
-   core `(0.58, 0.63, 0.68)` inside a pale cool-slate contrast sheath `(0.14, 0.20, 0.28)` modulated by 3-octave turbulent
-   wisp noise so it reads against both dark floors and light concrete walls. 8 pooled slots × 192 points = 1,536 max points
-   (`KNEE_TRAIL.slots`, `KNEE_TRAIL.pointsPerSlot`; `maxStepPerPoint = 1.25 m`, up to 6 subdivisions/frame so a 150 m/s
-   flight stays continuous over its full ~128 m live span); 0 draw calls when idle, 1 draw call when active.
-2. **Shock rings (`core.waves` + `core.shimmer.hoop`):** thin Gaussian translucent sonic pulses (`layers/rings.ts` soft-sonic
+1. **Body-riding bolt + hot nose (`core.lines.bolt`, `SUPERSONIC.scoutLong.bolt` & `nose`):** drawn every frame directly ON
+   his pelvis/torso, sampling backward along his recorded curved path (`192` points/slot ring buffer, curves included). Bolt
+   half-width `0.16 m` (~`0.32 m` across, tapering down a speed-scaled tail up to `18 m`), hot nose half-width `0.23 m`
+   (~`0.46 m` across, up to `2.8 m`), flickering frame to frame with a 1 ms hold epsilon (`BOLT_FRAME_EPS = 1e-3`, via
+   optional `life` parameter on `LineLayer.bolt`) so it stays frozen on pause and never stacks across consecutive frames.
+2. **Torn air wake (`core.vapor.add`, `VaporLayer` with `VAPOR_CAP = 256`):** chained curved chords flushed every `1.5 m`
+   (`segmentStep`) or `0.05 s` (`segmentMaxDt`) and on impact/stop. Passes continuous arc length in `aH.w` (`sOffset = segS + 0.001`)
+   so `VaporLayer` feathers only at the launch origin and uses broader spatial wave frequency (`0.42x`) on chained body wakes
+   (unchained rifle wakes with `sOffset = 0` are bit-for-bit unchanged). Fresh half-width `0.18 m` (`~0.36 m` across)
+   blooming ~3x into frayed cold grey-blue wisps over `vaporLinger = 0.72 s` (`vaporWander = 0.13`, `vaporAlpha = 0.50`,
+   scaled warm chase `VAPOR_HEAT = hot(0xffe8c8, 0.55)`).
+3. **Air-bending shimmer (`core.shimmer.tube`):** refracting wake sleeve along the same curved chords (`shimmerRadius = 0.24 m`,
+   `shimmerLinger = 0.38 s`, `shimmerStrength = 0.20`, open flag `0` on chord 0 then `1`), scaled inversely with radius so
+   displacement (`r * strength ≈ 0.048 m`) bends the scene like `scoutLong` without distorting the bolt into a sawtooth.
+4. **Shock rings (`core.waves` + `core.shimmer.hoop`):** thin Gaussian translucent sonic pulses (`layers/rings.ts` soft-sonic
    mode via negative `aS.w`) perpendicular to flight while speed > 30 m/s (`ringMinSpeed`), spaced by
-   `kneeRingSpacing(speed) = max(3.5, speed * 0.11)` (`ringEvery = 3.5 m`, `ringTimeStep = 0.11 s`: ~16.5 m apart at 150 m/s
-   so the max 5 rings spread across ~73 m / ~0.5 s instead of bunching in the first 0.1 s). Expands from 0.4 m to 1.6 m
-   diameter in 0.20 s (`ringStartDiameter`, `ringEndDiameter`, `ringLife`) with peak opacity 0.28 (`ringPeakOpacity` ≤ 0.35),
-   cold `hot(0xc6dcf0, 0.50)`, paired with subtle air refraction (`shimmer.hoop`).
-3. **Smoke trail (`core.smoke`, `Lit`):** tiny cold grey wisps (`hot(0x7c8b9c, 0.42)`, `0.11–0.15 m` → `0.19–0.25 m` across)
+   `kneeRingSpacing(speed) = max(3.5, speed * 0.11)` (~16.5 m apart at 150 m/s so the max 5 rings spread across ~73 m / ~0.5 s).
+   Expands from 0.4 m to 1.6 m diameter in 0.20 s with peak opacity 0.28 (`≤ 0.35`), cold `hot(0xc6dcf0, 0.50)`, paired with
+   `shimmer.hoop`.
+5. **Smoke trail (`core.smoke`, `Lit`):** tiny cold grey wisps (`hot(0x7c8b9c, 0.42)`, `0.11–0.15 m` → `0.19–0.25 m` across)
    shed every 0.34 m (~3/m, `smokeMaxPerFrame = 10` so density holds at 150 m/s), drifting and fading over `0.90–1.15 s` at
-   peak opacity 0.22 (`smokePeakOpacity` ≤ 0.25, range 0.17–0.22).
+   peak opacity 0.22 (`≤ 0.25`).
 
 **Rules & co-op:** waits while `ctx.time.scale <= 0.05` (the 1% slow-mo hold) so nothing emits before release; in co-op
 (no hold) emission begins on contact. Tracks `char.pelvis` / `char.torso` on world time (`ctx.time.dt`) and switches to the
 severed torso (`gore:limb` with chest mask) if waist-split mid-flight. Stops emitting when smoothed speed drops under 10 m/s
-(`stopSpeed`), on wall splat (`kneeTrailStop`), or after 1.5 s (`maxFlight`), whichever first; already-drawn points fade out
-naturally. Co-op guests drive the same pool locally from existing `hit`/`kill` (`source === 'flyingKnee'`) and
-`ksplat`/`wallSplat` events with no new network messages.
+(`stopSpeed`), on first hard impact (`kneeTrailStop`), or after 1.5 s (`maxFlight`), whichever first; already-emitted torn
+wake, shimmer, rings, and smoke fade naturally on the GPU. Co-op guests drive the same pool locally from existing `hit`/`kill`
+(`source === 'flyingKnee'`) and `ksplat`/`wallSplat` events with no new network messages.
 
 **First-decal black-frame fix (`src/render/Renderer.ts` `resize()`):** `decalTarget` aliases `sceneTarget.texture` and
 `hdrColorOnly` aliases `hdrTarget.texture`. Pre-initializing both in `resize()` via `initRenderTarget(...)` prevents Three.js
 r187 from lazily allocating `decalTarget` (`texImage2D(..., null)`) on the frame the first wall-splat decal appears, which
 previously wiped the rendered world colour buffer to black for 1–2 frames right as the 1% slow-mo released (`wall.mp4`
-global minimum `signalstats` YAVG improved from **32.44** pre-fix to **82.35** post-fix with zero black frames).
+global minimum `signalstats` YAVG improved from **32.44** pre-fix to **81.55** post-fix with zero black frames).
 
-**Measured (1440×900 dpr 2, 60 fps clips at 150 m/s):** launch speed **151.7 m/s**, distance flown **360–395 m** on Proving
-Ground runway; open-far visible trail length **50.22 m** at 0.3 s after release (3 rings, 147 smoke wisps; peak **115.39 m**
-at 0.75 s, all 5 rings, 616 wisps, 60.0 fps / `longestGapMs: 16.7 ms`, median frame time 16.7 ms vs 16.6 ms pre-kick);
-4 m wall scene stops at 0.02 s on wall splat with zero tunnelling and zero black frames (59.8 fps).
+**Measured (1440×900 dpr 2, 60 fps clips at 150 m/s):** launch speed **151.7 m/s**, distance flown **323–385 m** on Proving
+Ground runway; visible wake length **50.25 m** at 0.3 s after release (3 rings, 147 smoke wisps; peak **98.74 m** at 0.65 s,
+60 bolts / 60 vapor chords / 60 shimmer tubes, all 5 rings, 429 wisps before ground impact at 1.0 s; **60.0 fps**,
+`longestGapMs: 16.7 ms`, flight median **16.6 ms** vs pre-kick **16.6 ms**); 4 m wall scene stops cleanly at 0.02 s on wall
+splat with zero tunnelling and zero black frames (59.8 fps).
 Tests: `src/fx/recipes/kneeTrail.test.ts` and `src/weapons/melee/knee150.test.ts`.
 
 ## The Mattock slug's world impact (2026-12-04)

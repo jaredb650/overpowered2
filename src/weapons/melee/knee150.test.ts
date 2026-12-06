@@ -15,7 +15,7 @@ import type { Enemy } from '../../enemies/Enemy';
 import { EnemyManager } from '../../enemies/EnemyManager';
 import { kickThrowSpeed } from '../../enemies/damage';
 import { composeOutpostWave } from '../../enemies/outpost/doctrine';
-import { atLeastRegular, RANKS, rollGrade } from '../../enemies/outpost/rank';
+import { rollGrade } from '../../enemies/outpost/rank';
 import type { FxCore } from '../../fx/core';
 import { KNEE_TRAIL, kneeRingSpacing, KneeTrailPool } from '../../fx/recipes/kneeTrail';
 import { createGoreSystem, type Gore } from '../../gore/index';
@@ -25,7 +25,7 @@ import { Physics } from '../../physics/Physics';
 import { makeCtx } from '../../sandbox/harness';
 import { bossHit } from '../data';
 import { FLYING_KNEE, KICK_BASE_FORCE, KICK_RULES } from './kickData';
-import { KickFlight, splatDamage } from './kickFlight';
+import { KickFlight, kneeImpactDamage, splatDamage } from './kickFlight';
 
 const DT = 1 / 60;
 const trooperArch = archetypeById('trooper');
@@ -345,7 +345,9 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
     const prevDef = ACTIVE.def;
     ACTIVE.def = CONTRACTS.find((c) => c.id === 'outpost')!;
     try {
-      const fx = new Proxy({}, { get: () => () => undefined }) as unknown as Ctx['fx'];
+      const fx = new Proxy({} as Record<string, unknown>, {
+        get: (t, k) => (typeof k === 'string' && k in t ? t[k] : () => undefined),
+      }) as unknown as Ctx['fx'];
       const gore = {
         wound: vi.fn(() => false),
         headPellets: vi.fn(() => 1),
@@ -353,6 +355,7 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
         sever: vi.fn(() => null),
         knockdown: vi.fn(() => true),
         downed: vi.fn(() => null),
+        setStrength: vi.fn(),
         centerOf: vi.fn((_c: CharacterInstance, out: THREE.Vector3) => {
           out.set(0, 1, -2);
           return true;
@@ -397,63 +400,104 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
     }
   }
 
-  it('a clean standing-speed flying knee kills >= 90% of non-boss Endless Humans across rounds 1–10 (including armour & wounds)', () => {
+  it('over the Endless Humans R1–10 HP+armour table: knee alone kills 45–55%, knee + first hard impact kills 85–93%, ~7–15% survive both', () => {
     withOutpostWorld(({ manager }) => {
-      const rng = makeSeededRng(20261206);
       let total = 0;
-      let killed = 0;
-      const byType = new Map<EnemyId, { total: number; killed: number; maxHp: number }>();
-      const trained = new Set<EnemyId>(['brute', 'rocketeer', 'sniper', 'warden']);
+      let kneeKilled = 0;
+      let comboKilled = 0;
+      const byType = new Map<EnemyId, { total: number; kneeKilled: number; comboKilled: number; minHp: number; maxHp: number; plateHpMax: number; launchSpeed: number }>();
+      const outpost = manager.outpost!;
+      const spawnAt = new THREE.Vector3(0, 0, -2);
 
-      for (let wave = 1; wave <= 10; wave++) {
-        manager.setWave(wave);
-        const squads = composeOutpostWave(wave, rng);
-        for (const squad of squads) {
-          const grade = rollGrade(wave, rng);
-          for (const id of squad) {
-            if (id === 'juggernaut') continue;
-            const e = manager.spawn(id, new THREE.Vector3(0, 0, -2))!;
-            const rank = trained.has(id) ? atLeastRegular(grade) : grade;
-            const tough = RANKS[rank].toughness;
-            e.maxHealth *= tough;
-            e.health = e.maxHealth;
-            // Clean flying knee to the chest (flanking a riot trooper or after stance break so we test HP/armour lethality).
-            if (e.shield) e.shield = false;
-            const res = manager.applyDamage(e, {
-              amount: FLYING_KNEE.damage,
-              type: 'melee',
-              point: new THREE.Vector3(0, 1.15, -2),
-              dir: new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize(),
-              force: FLYING_KNEE.force,
-              source: 'flyingKnee',
-              region: 'chest',
-              bone: B.chest,
-            });
-            total++;
-            if (res.killed) killed++;
-            const rec = byType.get(id) ?? { total: 0, killed: 0, maxHp: 0 };
-            rec.total++;
-            if (res.killed) rec.killed++;
-            rec.maxHp = Math.max(rec.maxHp, e.maxHealth);
-            byType.set(id, rec);
+      // Evaluate 10 seeded R1–10 campaigns (~1,700 non-boss spawns) through the real EnemyManager + Outpost + armour + wounds pipeline.
+      for (let seed = 1; seed <= 10; seed++) {
+        const rng = makeSeededRng(20261200 + seed);
+        for (let wave = 1; wave <= 10; wave++) {
+          manager.setWave(wave);
+          const squads = composeOutpostWave(wave, rng);
+          for (const squad of squads) {
+            outpost.gradeRoll = () => rollGrade(wave, rng);
+            outpost.formSquad(squad.length, spawnAt);
+            for (const id of squad) {
+              if (id === 'juggernaut') continue;
+              const e = manager.spawn(id, spawnAt)!;
+              const plateHp = e.plates.reduce((sum, p) => sum + p.hp, 0);
+              // Clean flying knee to the chest (flanking a riot trooper or post-stance-break so we test HP+armour lethality).
+              if (e.shield) e.shield = false;
+
+              // Exact launch speed `spartaKick` gives this enemy's mass (damage.ts).
+              const weight = Math.min(1, Math.max(0.42, 1 - (e.def.mass ?? 0) * 0.55)) * 1.4;
+              const launchSpeed = Math.min(FLYING_KNEE.throwCap, Math.hypot(FLYING_KNEE.throw.away * weight, FLYING_KNEE.throw.up * weight));
+
+              const kneeRes = manager.applyDamage(e, {
+                amount: FLYING_KNEE.damage,
+                type: 'melee',
+                point: new THREE.Vector3(0, 1.15, -2),
+                dir: new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize(),
+                force: FLYING_KNEE.force,
+                source: 'flyingKnee',
+                region: 'chest',
+                bone: B.chest,
+              });
+              const diedToKnee = kneeRes.killed || !e.alive;
+              let diedToCombo = diedToKnee;
+
+              if (!diedToKnee && e.alive) {
+                // First hard contact of his flight (wall splat, ground slam, prop, or vehicle) at ~95% launch speed.
+                const impactSpeed = launchSpeed * 0.95;
+                const impRes = manager.applyDamage(e, {
+                  amount: kneeImpactDamage(impactSpeed),
+                  type: 'crush',
+                  point: new THREE.Vector3(0, 1.0, -20),
+                  dir: new THREE.Vector3(0, 0, -1),
+                  force: Math.max(1, Math.round(impactSpeed * 10)),
+                  source: 'wallSplat',
+                  region: 'chest',
+                  bone: B.chest,
+                  pierces: true,
+                });
+                diedToCombo = impRes.killed || !e.alive;
+              }
+
+              total++;
+              if (diedToKnee) kneeKilled++;
+              if (diedToCombo) comboKilled++;
+              const rec = byType.get(id) ?? { total: 0, kneeKilled: 0, comboKilled: 0, minHp: Infinity, maxHp: 0, plateHpMax: 0, launchSpeed };
+              rec.total++;
+              if (diedToKnee) rec.kneeKilled++;
+              if (diedToCombo) rec.comboKilled++;
+              rec.minHp = Math.min(rec.minHp, e.maxHealth);
+              rec.maxHp = Math.max(rec.maxHp, e.maxHealth);
+              rec.plateHpMax = Math.max(rec.plateHpMax, plateHp);
+              byType.set(id, rec);
+            }
           }
+          (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).alive.length = 0;
+          (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).dying.length = 0;
         }
-        (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).alive.length = 0;
-        (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).dying.length = 0;
       }
 
-      const killRate = killed / total;
-      expect(total).toBeGreaterThan(100);
-      expect(killRate).toBeGreaterThanOrEqual(0.9);
-      // Every trooper, gunner, sniper, rocketeer, warden, and clean-hit riot across R1-10 dies outright.
-      for (const id of ['trooper', 'gunner', 'sniper', 'rocketeer', 'warden', 'riot'] as EnemyId[]) {
+      const kneeRate = kneeKilled / total;
+      const comboRate = comboKilled / total;
+      const surviveRate = 1 - comboRate;
+      expect(total).toBeGreaterThan(1000);
+      // Owner spec: knee alone ~50% (45–55%), knee + first hard impact ~90% (85–93%), small chance (~7–15%) survive both.
+      expect(kneeRate).toBeGreaterThanOrEqual(0.45);
+      expect(kneeRate).toBeLessThanOrEqual(0.55);
+      expect(comboRate).toBeGreaterThanOrEqual(0.85);
+      expect(comboRate).toBeLessThanOrEqual(0.93);
+      expect(surviveRate).toBeGreaterThanOrEqual(0.07);
+      expect(surviveRate).toBeLessThanOrEqual(0.15);
+      // Every trooper, gunner, sniper, rocketeer, and clean-hit riot dies to knee + first hard impact; Brutes are the main survivors.
+      for (const id of ['trooper', 'gunner', 'sniper', 'rocketeer', 'riot'] as EnemyId[]) {
         const rec = byType.get(id);
-        if (rec) expect(rec.killed, id).toBe(rec.total);
+        if (rec) expect(rec.comboKilled, id).toBe(rec.total);
       }
+      expect(byType.get('brute')!.kneeKilled).toBe(0);
     });
   });
 
-  it('bosses go through bossHit() and are NOT instakilled by a flying knee or high-speed wall splat', () => {
+  it('bosses go through bossHit() and are NOT instakilled by a flying knee or high-speed first hard impact', () => {
     withOutpostWorld(({ manager }) => {
       manager.setWave(10);
       const boss = manager.spawn('juggernaut', new THREE.Vector3(0, 0, -2))!;
@@ -476,10 +520,11 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       expect(boss.alive).toBe(true);
       expect(boss.health).toBeGreaterThan(startHp * 0.8);
 
-      // High-speed wall splat (150 m/s) -> splatDamage returns 9999 -> bossHit clamps to 900 -> boss filter caps per hit!
-      expect(splatDamage(150)).toBe(FLYING_KNEE.splatLethalDamage);
-      const bossSplat = bossHit(boss.isBoss, splatDamage(150));
-      expect(bossSplat).toBeLessThan(1000);
+      // High-speed impact (150 m/s) -> kneeImpactDamage is speed-scaled & bossHit-filtered, never instakills.
+      expect(kneeImpactDamage(150)).toBeGreaterThan(200);
+      expect(kneeImpactDamage(150)).toBeLessThanOrEqual(FLYING_KNEE.impactDamageMax);
+      expect(splatDamage(40)).toBe(KICK_RULES.splat.damageMax);
+      const bossSplat = bossHit(boss.isBoss, kneeImpactDamage(150));
       const splatRes = manager.applyDamage(boss, {
         amount: bossSplat,
         type: 'crush',
@@ -495,27 +540,36 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
     });
   });
 
-  it('a flying-knee wall splat at 150 m/s always kills a surviving non-boss (even a max-round Elite Brute)', () => {
+  it('first hard contact on ground, prop, vehicle, or wall deals speed-scaled kneeImpactDamage ONCE and stops the trail', () => {
     withOutpostWorld(({ ctx, manager }) => {
       manager.setWave(10);
-      const brute = manager.spawn('brute', new THREE.Vector3(0, 0, -2))!;
-      brute.maxHealth *= RANKS.elite.toughness;
-      brute.health = brute.maxHealth;
-      expect(brute.health).toBeGreaterThan(600);
+      manager.outpost!.gradeRoll = () => 'elite';
+      // Late-round Elite Trooper (~167 HP): survives the 150 HP knee with ~17 HP left, then dies on first hard ground slam.
+      const trooper = manager.spawn('trooper', new THREE.Vector3(0, 0, -2))!;
+      expect(trooper.maxHealth).toBeGreaterThan(160);
+      manager.applyDamage(trooper, {
+        amount: FLYING_KNEE.damage, type: 'melee', point: new THREE.Vector3(0, 1.15, -2),
+        dir: new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize(), force: FLYING_KNEE.force,
+        source: 'flyingKnee', region: 'chest', bone: B.chest,
+      });
+      expect(trooper.alive).toBe(true);
+      expect(trooper.health).toBeGreaterThan(10);
 
-      // Stub wall at z = -15 (13 m downrange — past normal kick's 6 m maxFlown, inside flyingKnee's 150 m splatMaxFlown).
-      const pos = new THREE.Vector3(0, 1.0, -2);
+      const trailStopped = vi.fn();
+      ctx.fx.kneeTrailStop = trailStopped;
+      const pos = new THREE.Vector3(0, 1.8, -2);
       ctx.gore.centerOf = ((_c: CharacterInstance, out: THREE.Vector3) => {
         out.copy(pos);
         return true;
       }) as Ctx['gore']['centerOf'];
+      // Open flat ground at y = 0 (no walls anywhere!): body descends onto concrete at 140 m/s.
       ctx.physics = {
         raycastInto: (o: THREE.Vector3, dir: THREE.Vector3, max: number, _m: number, out: { point: THREE.Vector3; normal: THREE.Vector3; distance: number; surface: string }) => {
-          if (dir.z >= -1e-4) return false;
-          const t = (-15 - o.z) / dir.z;
+          if (dir.y >= -1e-4) return false;
+          const t = (0 - o.y) / dir.y;
           if (t < 0 || t > max) return false;
           out.point.copy(o).addScaledVector(dir, t);
-          out.normal.set(0, 0, 1);
+          out.normal.set(0, 1, 0);
           out.distance = t;
           out.surface = 'concrete';
           return true;
@@ -524,22 +578,62 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       (ctx as { enemies: unknown }).enemies = manager;
 
       const flight = new KickFlight(ctx);
-      flight.watch(brute, 'flyingKnee');
-      for (let f = 0; f < 10 && brute.alive; f++) {
-        pos.z -= 150 * DT;
+      flight.watch(trooper, 'flyingKnee');
+      for (let f = 0; f < 15 && trooper.alive; f++) {
+        pos.z -= 140 * DT;
+        pos.y = Math.max(0.25, pos.y - 12 * DT);
         flight.tick(DT);
       }
-      expect(brute.alive).toBe(false);
+      expect(trooper.alive).toBe(false);
       expect(flight.stats.splats).toBe(1);
+      expect(trailStopped).toHaveBeenCalledWith(trooper.char);
+
+      // A heavy R10 Elite Brute (~620 HP) hitting a vehicle/prop box at 84 m/s takes speed-scaled impact damage ONCE and survives both!
+      const brute = manager.spawn('brute', new THREE.Vector3(0, 0, -2))!;
+      expect(brute.maxHealth).toBeGreaterThan(600);
+      manager.applyDamage(brute, {
+        amount: FLYING_KNEE.damage, type: 'melee', point: new THREE.Vector3(0, 1.15, -2),
+        dir: new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize(), force: FLYING_KNEE.force,
+        source: 'flyingKnee', region: 'chest', bone: B.chest,
+      });
+      const hpAfterKnee = brute.health;
+      expect(brute.alive).toBe(true);
+
+      // Stub metal vehicle/prop box face at z = -15.
+      pos.set(0, 1.0, -2);
+      ctx.physics = {
+        raycastInto: (o: THREE.Vector3, dir: THREE.Vector3, max: number, _m: number, out: { point: THREE.Vector3; normal: THREE.Vector3; distance: number; surface: string }) => {
+          if (dir.z >= -1e-4) return false;
+          const t = (-15 - o.z) / dir.z;
+          if (t < 0 || t > max) return false;
+          out.point.copy(o).addScaledVector(dir, t);
+          out.normal.set(0, 0, 1);
+          out.distance = t;
+          out.surface = 'metal';
+          return true;
+        },
+      } as unknown as Ctx['physics'];
+      flight.watch(brute, 'flyingKnee');
+      for (let f = 0; f < 15; f++) {
+        pos.z -= 84 * DT;
+        flight.tick(DT);
+      }
+      expect(brute.alive).toBe(true);
+      // Took speed-scaled impact damage exactly once (~126 HP at 84 m/s), leaving > 300 HP.
+      expect(hpAfterKnee - brute.health).toBeGreaterThan(115);
+      expect(hpAfterKnee - brute.health).toBeLessThan(145);
+      expect(flight.stats.splats).toBe(2);
     });
   });
 });
 
-describe('flying-knee trail tuning at 150 m/s', () => {
-  it('spreads the max 5 sonic rings across the flight instead of firing all 5 in the first 0.1 s, with continuous contrail and ~3 wisps/m smoke', () => {
+describe('flying-knee trail tuning at 150 m/s (scoutLong bolt + torn wake + shimmer + rings + smoke)', () => {
+  it('emits body-riding scoutLong bolts, chained torn air wake, shimmer tubes, 5 spread sonic rings, and ~3 wisps/m smoke', () => {
+    const bolts: Array<{ from: THREE.Vector3; to: THREE.Vector3; width: number }> = [];
+    const vapors: Array<{ from: THREE.Vector3; to: THREE.Vector3; width: number; sOffset: number }> = [];
+    const tubes: Array<{ radius: number; open: number }> = [];
     const waves: Array<{ z: number; at: number }> = [];
     const smokes: Array<{ z: number }> = [];
-    let lastDrawCount = 0;
     const pos = new THREE.Vector3(0, 1.0, 0);
     const camera = new THREE.PerspectiveCamera();
     camera.position.set(15, 2, -40);
@@ -554,11 +648,25 @@ describe('flying-knee trail tuning at 150 m/s', () => {
       },
       get now() { return time.elapsed; },
       get birth() { return time.elapsed - DT; },
-      vaporHose: { draw: (_c: Float32Array, count: number) => { lastDrawCount = count; }, clear: vi.fn() },
+      lines: {
+        bolt: (from: THREE.Vector3, to: THREE.Vector3, _c: unknown, width: number) => {
+          bolts.push({ from: from.clone(), to: to.clone(), width });
+        },
+      },
+      vapor: {
+        add: (from: THREE.Vector3, to: THREE.Vector3, _b: number, _s: number, _l: number, _c: unknown, _a: number, width: number, _w: number, _h: unknown, _seed: number, sOffset = 0) => {
+          vapors.push({ from: from.clone(), to: to.clone(), width, sOffset });
+        },
+      },
       waves: {
         add: (_x: number, _y: number, z: number) => { waves.push({ z, at: time.elapsed }); },
       },
-      shimmer: { hoop: vi.fn() },
+      shimmer: {
+        tube: (_fx: number, _fy: number, _fz: number, _tx: number, _ty: number, _tz: number, radius: number, _b: number, _s: number, _l: number, _str: number, open = 0) => {
+          tubes.push({ radius, open });
+        },
+        hoop: vi.fn(),
+      },
       smoke: {
         begin() { return this; },
         add: (_x: number, _y: number, z: number) => { smokes.push({ z }); },
@@ -569,13 +677,27 @@ describe('flying-knee trail tuning at 150 m/s', () => {
     const body = { id: 1, root: new THREE.Group(), severed: new Set() } as unknown as CharacterInstance;
     pool.start(body);
 
-    // Fly at 150 m/s for 0.8 s (120 m).
+    // Fly along a curved gravity arc at 150 m/s for 0.8 s (~120 m).
+    let vy = 6.3;
     for (let i = 0; i < 48; i++) {
       pos.z -= 150 * DT;
+      vy -= 9.8 * DT;
+      pos.y += vy * DT;
       time.elapsed += DT;
       time.frame++;
       pool.update();
     }
+
+    // Body-riding scoutLong bolts + hot nose emitted every frame, widths scaled to ~0.3–0.5 m body.
+    expect(bolts.length).toBeGreaterThanOrEqual(90);
+    expect(KNEE_TRAIL.boltWidth * 2).toBeGreaterThanOrEqual(0.28);
+    expect(KNEE_TRAIL.noseWidth * 2).toBeLessThanOrEqual(0.52);
+    // Torn air wake & air-bending shimmer tubes emitted seamlessly along the curved path.
+    expect(vapors.length).toBeGreaterThan(30);
+    expect(tubes.length).toBe(vapors.length);
+    expect(tubes[0]!.open).toBe(0);
+    expect(tubes[1]!.open).toBe(1);
+    expect(vapors[vapors.length - 1]!.sOffset).toBeGreaterThan(100);
 
     // Ring spacing scales with speed (~16.5 m at 150 m/s) -> 5 rings spread over ~66 m and ~0.44 s.
     expect(kneeRingSpacing(150)).toBeCloseTo(16.5, 2);
@@ -592,10 +714,9 @@ describe('flying-knee trail tuning at 150 m/s', () => {
       expect(gap).toBeLessThan(19);
     }
 
-    // Continuous contrail with zero tail clipping over 0.8 s (< 0.85 s vaporLife -> full ~120 m visible).
+    // Continuous visible wake length over vaporLinger (~0.72 s at 150 m/s -> ~100 m visible).
     const st = pool.stats();
-    expect(st.visibleLength).toBeGreaterThan(105);
-    expect(lastDrawCount).toBeLessThan(KNEE_TRAIL.pointsPerSlot);
+    expect(st.visibleLength).toBeGreaterThan(95);
 
     // Smoke density preserved at ~3 wisps/m over 120 m (~340-360 wisps).
     expect(smokes.length).toBeGreaterThan(320);

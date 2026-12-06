@@ -136,24 +136,30 @@ export function paintWallSplatter(
   if (tl > 1e-4) _tangent.set(-normal.z / tl, 0, normal.x / tl);
   else _tangent.set(1, 0, 0);
 
+  const isWall = Math.abs(normal.y) < SPLAT.wallNormalY;
   const decals = ctx.render?.decals;
   if (decals) {
     if (typeof decals.big === 'function') {
-      // Main vertical wall sheet (its dense impact core sits slightly above center, so shift down so core hits `wall`).
-      _sheetAt.copy(wall);
-      _sheetAt.y -= size * 0.14;
-      decals.big('sheet', _sheetAt, normal, size, _intoDir);
-      // Heavy radial burst right on the impact center for strong dark-red coverage.
-      decals.big('burst', wall, normal, size * 0.72, _intoDir);
-      // Animated gravity runs down the wall from the splatter core.
-      if (typeof decals.run === 'function') {
-        const runs = speed >= 28 ? 3 : 2;
-        for (let i = 0; i < runs; i++) {
-          const frac = (i / (runs - 1) - 0.5) * 2;
-          _runAt.copy(wall).addScaledVector(_tangent, frac * size * 0.22);
-          _runAt.y += (i === 1 ? 0.06 : -0.05) * size;
-          decals.run(_runAt, normal, size * (i === 1 ? 0.36 : 0.28));
+      if (isWall) {
+        // Main vertical wall sheet (its dense impact core sits slightly above center, so shift down so core hits `wall`).
+        _sheetAt.copy(wall);
+        _sheetAt.y -= size * 0.14;
+        decals.big('sheet', _sheetAt, normal, size, _intoDir);
+        // Heavy radial burst right on the impact center for strong dark-red coverage.
+        decals.big('burst', wall, normal, size * 0.72, _intoDir);
+        // Animated gravity runs down the wall from the splatter core.
+        if (typeof decals.run === 'function') {
+          const runs = speed >= 28 ? 3 : 2;
+          for (let i = 0; i < runs; i++) {
+            const frac = (i / (runs - 1) - 0.5) * 2;
+            _runAt.copy(wall).addScaledVector(_tangent, frac * size * 0.22);
+            _runAt.y += (i === 1 ? 0.06 : -0.05) * size;
+            decals.run(_runAt, normal, size * (i === 1 ? 0.36 : 0.28));
+          }
         }
+      } else {
+        // Ground / horizontal surface slam: big radial blood burst without vertical wall runs.
+        decals.big('burst', wall, normal, size * 0.85, _intoDir);
       }
     } else {
       decals.add('blood', wall, normal, size, Math.random() * Math.PI * 2);
@@ -464,18 +470,38 @@ export class KickKills {
     w.severAt = undefined;
   }
 
-  /** The wall test, along the flat part of the motion from last frame's spot. True when it splatted him. */
+  /** The wall test, along the flat part of the motion from last frame's spot (plus high-speed ground slams for flying-knee kills). True when it splatted him. */
   private wall(w: Watch, step: number): boolean {
     const physics = this.ctx.physics;
     if (!physics?.raycastInto || !DevFlags.gibbing) return false;
     const flat = Math.hypot(w.vel.x, w.vel.z);
-    if (flat < SPLAT.minSpeed) return false;
-    const dir = this.into.set(w.vel.x / flat, 0, w.vel.z / flat);
+    const speed = w.vel.length();
+    if (speed < SPLAT.minSpeed) return false;
     const ray = this.ray;
-    if (!physics.raycastInto(w.prev, dir, step + REACH, CG.World, ray)) return false;
-    if (Math.abs(ray.normal.y) >= SPLAT.wallNormalY) return false;
-    const intoSpeed = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
-    if (intoSpeed < SPLAT.minSpeed) return false;
+    let intoSpeed = 0;
+    let hit = false;
+    if (flat >= SPLAT.minSpeed) {
+      const dir = this.into.set(w.vel.x / flat, 0, w.vel.z / flat);
+      if (physics.raycastInto(w.prev, dir, step + REACH, CG.World, ray) && Math.abs(ray.normal.y) < SPLAT.wallNormalY) {
+        intoSpeed = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
+        if (intoSpeed >= SPLAT.minSpeed) hit = true;
+      }
+    }
+    // High-speed flying-knee kills also splat on their first hard ground slam (host-authoritative `ksplat` to guests).
+    if (!hit && speed >= 40 && w.age >= 0.08 && w.vel.y <= 0.5) {
+      const dir3 = this.into.copy(w.vel).divideScalar(speed);
+      if (w.vel.y < -0.5 && physics.raycastInto(w.prev, dir3, step + REACH, CG.World, ray) && ray.normal.y >= SPLAT.wallNormalY) {
+        intoSpeed = speed;
+        hit = true;
+      } else {
+        this.into.set(0, -1, 0);
+        if (physics.raycastInto(this.here, this.into, 0.6, CG.World, ray) && ray.normal.y >= SPLAT.wallNormalY) {
+          intoSpeed = speed;
+          hit = true;
+        }
+      }
+    }
+    if (!hit) return false;
     const char = w.char!;
     const uid = w.uid;
     const severAt = w.severAt;
