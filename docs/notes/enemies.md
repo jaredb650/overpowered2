@@ -254,6 +254,36 @@ Bosses and machines have no profile and stagger by `poise`, the old way. For sca
 
 **While `e.downed`** gore has the body. `updateDowned` copies where it is into `e.position` and `e.center`, and nothing else runs but status: it can bleed, burn and be shot. `e.airborne` is set so crowds and contact ignore it. When `gore.downed` answers null, the root is where it stands, `e.rising` counts the clip down, and `e.stagger` covers the clip and the daze after it. Knockback and crowd separation stay off while rising, because the clip is keyed to the root.
 
+**Kicks (kicks-and-parkour plan, K2, 2026-12-05).** `damage.ts` takes every kick source in `KICK_SOURCES`, now with
+`kickDash`, `kickVault`, `kickLedge`, `kickBoost`, `kickKnee` (their throws and `kickScale`s from `weapons/melee/kickData.ts`;
+the dash, vault and boost kicks are `heavy` on a riot shield). What a kick does to a man, all from the hit's source, direction,
+force and bone, so every screen does it to its own copy:
+
+- **Throw by force** (3.1): `k = clamp(force / KICK_BASE_FORCE[source], 1, 1.75)` multiplies the throw away and the topple (not
+  the lift), and the throw cap is `14 + 4 (k - 1) / 0.75` (18 at full speed; the boost kick and the slide tackle 20). Every kick
+  has that cap now; before, only the four with a throw of their own did and the rest stopped at a blast's 10, so a standing
+  tornado or dive kick goes about 11.5 where it went 10.
+- **Every kick throws what it kills whole** (`ragdoll`'s `throw`): standing, the kick's own throw; in the air, the juggle's; on
+  the floor, the dead-body table at full speed. Before, only the side kick, flying knee, slide tackle and wall kick did.
+- **In the air** (`inTheAir`, `weapons/melee/kickFlight.ts`): a knee pops him again (its own up speed); a grounded Sparta kick
+  (`kick`) or roundhouse is the launch, `fling` at 18 (16 for the roundhouse) x the force ratio with the launch's x1.5 taken off,
+  + 3 (4) up; any other throwing kick juggles him at `max(16, its own throw)` x the ratio (the juggle's x1.3 off), + 3 up. Capped
+  at 20, `aloft(1.2)`.
+- **On the floor, landed** (3.10): `fling` at the dead-body table x 0.7 x the ratio, lifted as the table says: he slides 2 to 4 m.
+- **The ground knee** pops a standing trooper 8.4 up, 0.84 flat. **The sweep** now pops him 7.0 up (was 3.4).
+- **The ledge kick** struck at his left shin (`region` `shinL`) is the hook: thrown 6.96 flat along the hit's direction
+  (`Kick` puts the way back over the lip and the side in it) and 2.5 up. Anywhere else it is the push: the Sparta throw x1.2.
+- **`kickHop`** (the hop's plant): nothing at all to a man surrendered, cowering, cuffed, collared, carried or not hostile
+  (`hopSpares`: returns before any damage). A hostile man: the damage, bent forward along the player's way, shoved 2.5 m/s back
+  the way the player came, stunned 0.9 s more, still on his feet or knees.
+- **`bodyBowl`**: `knockFlat` along the hit at 0.6 of the body's speed, which is read back from the force. Bosses and machines
+  take the damage only.
+- **`wallSplat`**: a copy still standing is knocked over against the wall first, then `walls.start` (`enemies/wallHold.ts`)
+  finds this screen's wall along the hit (a ray to 1.2 m past his hips) and holds him 1.0 s. No wall here: no stick.
+- **`EnemyManager.hoppable(e)`** (3.8): alive, not a boss or machine, mass 0.5 or less, not burning, carried, collared, frozen,
+  down, entering, dying or in an execution; and staggered over 0.25 s, his shield kicked open, getting up, concussed,
+  surrendered, cowering or cuffed.
+
 **Section 14's wound states** are in `src/enemies/wounds`, see `docs/notes/wounds.md`. Only soldiers reach them: `DamageModel.apply` asks `WoundSystem.take` whether a hit kills, and every other body dies when its health is gone, as before.
 
 ## Burning

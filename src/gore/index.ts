@@ -432,6 +432,8 @@ class FarBody {
 /** What a character on the floor is waiting to do. */
 /** The rig's chest bone (HumanoidBone.chest), where a line takes hold. */
 const CHEST = 2;
+/** Most whole bodies `punt` reports in its `out`. */
+const PUNT_OUT_MAX = 8;
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
 const _flingV = new THREE.Vector3();
@@ -1610,9 +1612,16 @@ export class Gore implements GoreSystem {
    * A directed blast: every dead body and loose limb inside the cone (`cosHalf` about `dir` from `origin`, out to `range`,
    * and anything within `near` metres whichever way it lies) is woken and thrown away from `origin`, with the most at the
    * muzzle and `edge` of it at the far end. The living are not touched: they are thrown by the hit that reaches them
-   * (enemies/damage.ts). Returns how many chains it threw.
+   * (enemies/damage.ts). Returns how many chains it threw. `out`, when given, receives the whole bodies it threw, at most
+   * `PUNT_OUT_MAX`, from its start; the entries after the last have `handle` null (a kick's flight tracker watches them,
+   * weapons/melee/kickFlight.ts). Its entries are reused and it is never shrunk, so a caller that keeps one array allocates
+   * nothing once it has grown.
    */
-  punt(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28): number {
+  punt(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28,
+    out?: CorpseHit[],
+  ): number {
+    let whole = 0;
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few, as a blast has them.
     for (let n = 0; n < 4 && this.farBodies.length > 0; n++) {
       let close: FarBody | null = null;
@@ -1632,8 +1641,22 @@ export class Gore implements GoreSystem {
       const b = this.bodies[i]!;
       if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
       const d = this.inCone(b.rag.center, origin, dir, range, cosHalf, near);
-      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) thrown++;
+      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) {
+        thrown++;
+        if (out && whole < PUNT_OUT_MAX) {
+          const hit = out[whole] ?? (out[whole] = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: CHEST, region: 'chest' });
+          hit.distance = d;
+          hit.point.copy(b.rag.center);
+          hit.normal.copy(dir).negate();
+          hit.handle = b;
+          hit.bone = CHEST;
+          hit.region = 'chest';
+          whole++;
+        }
+      }
     }
+    // Past the last body thrown this time, the entries say so (`handle` null): the array is never shrunk, so it stays allocated.
+    if (out) for (let i = whole; i < out.length; i++) out[i]!.handle = null;
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i]!;
       if (l.sinking >= 0) continue;

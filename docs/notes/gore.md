@@ -917,8 +917,11 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
   `Rag.throwScale`. A round's push (`Rag.shove`) tops out at 5 m/s and a blast's at 10: this is a launch. A stumbling body leaves
   its feet, a living one's reflexes are told it is in the air, and the limbs get the kick a blast's throw gives them. The
   landing is read as any other (`Rag.pushed` is only set on the frame of the throw), so the landing sounds fire.
-- `punt(origin, dir, range, cosHalf, impulse, near, edge, lift)`: `fling` for every dead body and loose limb in a cone, the
-  nearest few baked bodies stood up first, as `blast` does. The living (down or not) are left to the hit that reaches them.
+- `punt(origin, dir, range, cosHalf, impulse, near, edge, lift, out?)`: `fling` for every dead body and loose limb in a cone,
+  the nearest few baked bodies stood up first, as `blast` does. The living (down or not) are left to the hit that reaches them.
+  `out` (kicks-and-parkour plan, K2) receives the whole dead bodies it threw as corpse hits (handle, chest bone), at most 8,
+  from its start; entries past the last have `handle` null, and the array is never shrunk, so a caller that keeps one allocates
+  nothing once it has grown. A kick hands them to its flight tracker (`weapons/melee/kickFlight.ts`).
 - `aloft(char, lie)`: a body down and alive that is held off the floor: its reflex is put back to its fall whenever it thinks it
   has landed, so it does not gather itself to get up in the hand, and `lie` is how long it lies once it does land.
 - `centerOf(target, out)`: where a body gore has is.
@@ -928,6 +931,35 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
 `enemies/damage.ts` reads two hits of the Bellows' by source and type (`isPunt`, `isSeize`): `punt` (a man is knocked down and
 flung, a kill's corpse is flung, a downed body is flung as it lies, what cannot fall is shoved) and `seize` (a liftable man goes
 down limp with `Knock.lie` 30 s, to be carried).
+
+### Bodies a kick throws (kicks-and-parkour plan, K2, 2026-12-05)
+
+`weapons/melee/kickFlight.ts` (`KickFlight`, owned by `Kick`, 8 slots) watches every body a kick threw for 1.6 s: a man it hit
+(`watch`) and each dead body its boot punted (`watchCorpse`). Its velocity is the change of `centerOf` a frame, smoothed (0.45
+of each frame's into the running value), because physics takes one, two or no sub-steps in a frame and a body flying at 8 m/s
+read 13, 6, 6, 12 frame by frame.
+
+- **Bowling:** moving 7 m/s or more, it strikes each living man within 1.15 m (and 1.3 m of its height) once, at most 4 a throw:
+  `bodyBowl`, type `crush`, `min(55, 25 + 2 (speed - 7))` damage, force `min(750, 400 + 40 (speed - 7))`.
+- **Wall splat:** a ray from last frame's hips along the motion, the step + 0.95 m long, meets a wall (normal y under 0.35) with
+  the body going 7 m/s or more into it, within 6 m of flight: once a throw, never for the knees, the sweep or the hop. The plan
+  had 0.55 m: a man thrown backward goes head first, and on the range his shoulders met the wall with his hips 0.7 to 0.8 m off
+  it, so no Sparta kick ever splatted. A living man takes `wallSplat` (`min(70, 30 + 2.5 (speed - 7))`, force 120, along the
+  wall's inward normal) and the damage model holds him (`enemies/wallHold.ts`, on every screen). A dead body is held by the
+  tracker on this screen alone, the same way. Shown: `fx.bloodHit` 1.6 and `fx.impact` 1.2 at the wall, a `blood` decal on it,
+  `stomp_impact` (pitch 0.8) and `kick_impact`, 0.25 camera trauma falling to nothing at 12 m, the callout `WALL SPLAT`.
+- **The hold** (`WallHolds`, `KickFlight.holdDead`): `carry` by the chest, share 0.6, 60 % of gravity off (the plan said all of
+  it; then his legs, still turning from the throw, floated over his head and he hung upside down), sprung to 0.22 m off the wall
+  at his hips' height + 0.3 (spring 95, damping 11) with the Bellows' lift building against the sag (70 per metre per second,
+  -12 to 40). `aloft(char, 1.0)` each frame, `aloft(char, 0.9)` at the end: he slides down and lies. Dead or released, let go.
+- `inTheAir(gore, char)` is the one "in the air" test `Kick` and the damage model share: gore has him down, not landed, not on
+  his feet, hips 0.35 m or more over standing height (1.0 m over `groundY`).
+
+Measured on the Test Range (`tools/scripts/kick-bodies.mjs`, direct `applyDamage` hits before `Kick` uses the tracker): a
+trooper Sparta-kicked from 3.3 m off the east wall took one `wallSplat` of 31.7 (7.7 m/s in), his chest 0.02 to 0.4 m from the
+hold point for 1.0 s, then lay at the wall's foot. A side kick into a file of three 4 m behind struck all three (41.5, 39.1, 37.9)
+and knocked them down. A dead trooper punted with the plan's numbers (80 N s a m/s, far end 0.7) went 1.96 m for the Sparta and
+4.94 m for the side kick; at 100 and 1.0 (asked of the kick's numbers, K1) 5.0 to 5.8 m and 11.6 to 11.8 m.
 
 ## Torso breaks, organs, guts and spurts
 
