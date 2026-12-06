@@ -24,6 +24,8 @@ import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
 import { MAX_LENGTH, MAX_LENGTH_LONG, REACH, ROOT_STILL, checkScene, maxLength, type Cue, type PickFacts } from '../scene';
 import boneSpear, {
+  OWN,
+  OWN_LEAD,
   AIMED, CHOP1, CHOP2, DEPTH, DRAW, GRAB, HAUL, HEAD_HELD, HEAD_SPEAR, HELD, HYPER, KILL_SPEC, LENGTH, LETGO, LOAD, LOADED, LOAD_BACK,
   LOAD_STEP, LUNGE, PULLED, PULL_IN, RAM, REACH_HELD, SAG_REACH, STEP_BACK, STRETCH_MOST, TAUT, THROUGH, TOP1, TOP2, TOP_HOLD, TURN_HELD,
   TURN_SPEAR, armClearance, boneSpearMetrics, headTurn, holdDip, holdOut, holdReach, segmentGap, standoff, through,
@@ -232,6 +234,22 @@ describe('the bone spear scene: its numbers and contract', () => {
     const cam = boneSpear.camera[boneSpear.camera.length - 1]!;
     expect([cam.yaw ?? 0, cam.pitch ?? 0, cam.drop ?? 0]).toEqual([0, 0, 0]);
     expect(cam.t).toBeLessThanOrEqual(LENGTH);
+    // The owner's layers (2026-12-06) over the game's own, each with its hit on its frame: the grab's snap and the hardest
+    // tug of the pull, the wooshes ending on their blows, the breaks and the ram on theirs, his screams just after.
+    const own = (id: string): number => boneSpear.cues.find(c => 'sound' in c && c.sound === id)!.t;
+    expect(own(OWN.grab) + OWN_LEAD.grab).toBeCloseTo(GRAB, 6);
+    expect(own(OWN.pull) + OWN_LEAD.pull).toBeCloseTo(HELD, 6);
+    expect(own(OWN.chop1_woosh)).toBeLessThan(CHOP1);
+    expect(own(OWN.chop2_woosh) + OWN_LEAD.chop2_woosh).toBeCloseTo(CHOP2, 6);
+    expect(own(OWN.elbow_break) + OWN_LEAD.elbow_break).toBeCloseTo(CHOP2, 6);
+    for (const id of [OWN.chop1_impact, OWN.upper_break]) expect(own(id)).toBe(CHOP1);
+    for (const id of [OWN.ram_impact, OWN.face_burst]) expect(own(id)).toBe(RAM);
+    expect(own(OWN.upper_scream)).toBe(CHOP1 + 0.03);
+    expect(own(OWN.elbow_scream)).toBe(CHOP2 + 0.03);
+    expect(own(OWN.face_woosh)).toBe(LOAD);
+    expect(own(OWN.gurgle)).toBeGreaterThan(RAM);
+    // Layered, not replacing: the game's own sounds for the same blows are still there, under them.
+    for (const id of Object.values(OWN)) expect(isSound(id)).toBe(true);
     // Nothing in it scales time: no cue is a slow-motion or a hit-stop (the contract has none to give).
     for (const c of boneSpear.cues) expect(Object.keys(c).some(k => /slow|stop|scale/i.test(k))).toBe(false);
   });

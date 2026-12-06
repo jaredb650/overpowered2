@@ -176,6 +176,22 @@ const BLADE = packPose({
 const SND = {
   chop_swing: 'knife_swing', chop_break: 'exec_chop_break', arm_stretch: 'flesh_slosh', elbow_snap: 'exec_elbow_snap', skull_through: 'exec_skull_through',
 } as const;
+/**
+ * The owner's own layers for it (2026-12-06), each over the game's sounds for the same event: the grab, the pull, each
+ * chop's woosh, impact, break and his scream, the woosh of the load, the ram's impact and burst, and the gurgle as he falls.
+ */
+export const OWN = {
+  grab: 'exec_spear_grab', pull: 'exec_spear_pull', chop1_woosh: 'exec_spear_chop1_woosh', chop1_impact: 'exec_spear_chop1_impact',
+  upper_break: 'exec_spear_upper_break', upper_scream: 'exec_spear_upper_scream', chop2_woosh: 'exec_spear_chop2_woosh',
+  elbow_break: 'exec_spear_elbow_break', elbow_scream: 'exec_spear_elbow_scream', face_woosh: 'exec_spear_face_woosh',
+  ram_impact: 'exec_spear_ram_impact', face_burst: 'exec_spear_face_burst', gurgle: 'exec_spear_gurgle',
+} as const;
+/**
+ * Seconds from the start of an owner file (as the game plays it, its leading silence skipped) to the moment it is for: the
+ * snap of the grab, the hardest tug of the pull (on `HELD`), the crack of the elbow. A woosh is set so it ends on its blow.
+ * The rest hit within 10 ms of their start and play on their frame.
+ */
+export const OWN_LEAD = { grab: 0.05, pull: 0.26, chop2_woosh: 0.1, elbow_break: 0.03 } as const;
 /** Shut round his wrist. */
 const CLAMP = HANDS.foregrip;
 
@@ -1088,41 +1104,56 @@ const scene: ExecScene = {
   victim,
   cues: [
     { t: 0.05, say: 'victim' },
-    { t: GRAB, sound: 'gear_rustle', at: 'wristL' },
-    { t: 0.3, sound: 'gear_rustle', at: 'shoulderL', volume: 0.8 },
-    { t: CHOP1 - 0.07, sound: SND.chop_swing, at: 'shoulderL', volume: 0.95, pitch: 0.72 },
+    // The owner's layers (`OWN`) lead each event; the game's own sounds stay under them, pulled back where they masked them.
+    // Each owner file is placed so its main transient lands on its frame (`OWN_LEAD`: seconds from its start to it).
+    { t: HELD - OWN_LEAD.pull, sound: OWN.pull, at: 'shoulderL' },
+    { t: GRAB - OWN_LEAD.grab, sound: OWN.grab, at: 'wristL' },
+    { t: GRAB, sound: 'gear_rustle', at: 'wristL', volume: 0.6 },
+    { t: 0.3, sound: 'gear_rustle', at: 'shoulderL', volume: 0.5 },
+    { t: CHOP1 - 0.07, sound: OWN.chop1_woosh, at: 'shoulderL' },
+    { t: CHOP1 - 0.07, sound: SND.chop_swing, at: 'shoulderL', volume: 0.55, pitch: 0.72 },
     { t: CHOP1, call: 'chop1' },
-    { t: CHOP1, sound: SND.chop_break, at: 'shoulderL', volume: 1.0 },
-    { t: CHOP1, sound: 'bone_crack', at: 'shoulderL', volume: 0.75 },
-    { t: CHOP1, sound: 'hit_punch', at: 'shoulderL', volume: 0.8 },
+    { t: CHOP1, sound: OWN.chop1_impact, at: 'shoulderL' },
+    { t: CHOP1, sound: OWN.upper_break, at: 'shoulderL' },
+    { t: CHOP1, sound: SND.chop_break, at: 'shoulderL', volume: 0.6 },
+    { t: CHOP1, sound: 'bone_crack', at: 'shoulderL', volume: 0.45 },
+    { t: CHOP1, sound: 'hit_punch', at: 'shoulderL', volume: 0.55 },
     { t: CHOP1, shake: 0.42 },
     { t: CHOP1, kick: [-0.06, 0.01] },
     { t: CHOP1, fov: [-2, 0.2] },
-    { t: CHOP1 + 0.03, sound: 'vox_scream', at: 'head', volume: 0.95 },
+    { t: CHOP1 + 0.03, sound: OWN.upper_scream, at: 'head' },
+    { t: CHOP1 + 0.03, sound: 'vox_scream', at: 'head', volume: 0.4 },
     { t: CHOP1 + 0.05, sound: 'flesh_slosh', at: 'shoulderL', volume: 0.6 },
     { t: HAUL + 0.02, sound: SND.arm_stretch, at: 'forearmL', volume: 0.8 },
-    { t: CHOP2 - 0.07, sound: SND.chop_swing, at: 'forearmL', volume: 1.0, pitch: 0.66 },
+    { t: CHOP2 - OWN_LEAD.chop2_woosh, sound: OWN.chop2_woosh, at: 'forearmL' },
+    { t: CHOP2 - 0.07, sound: SND.chop_swing, at: 'forearmL', volume: 0.55, pitch: 0.66 },
+    { t: CHOP2 - OWN_LEAD.elbow_break, sound: OWN.elbow_break, at: 'forearmL' },
     { t: CHOP2, call: 'chop2' },
-    { t: CHOP2, sound: SND.elbow_snap, at: 'forearmL', volume: 1.0 },
-    { t: CHOP2, sound: 'bone_crack', at: 'forearmL', volume: 0.75 },
-    { t: CHOP2, sound: 'hit_punch', at: 'forearmL', volume: 0.7 },
+    { t: CHOP2, sound: SND.elbow_snap, at: 'forearmL', volume: 0.6 },
+    { t: CHOP2, sound: 'bone_crack', at: 'forearmL', volume: 0.45 },
+    { t: CHOP2, sound: 'hit_punch', at: 'forearmL', volume: 0.5 },
     { t: CHOP2, shake: 0.55 },
     { t: CHOP2, kick: [-0.08, 0] },
     { t: CHOP2, fov: [-3, 0.25] },
-    { t: CHOP2 + 0.03, sound: 'vox_scream', at: 'head', volume: 1.0, pitch: 0.9 },
+    { t: CHOP2 + 0.03, sound: OWN.elbow_scream, at: 'head' },
+    { t: CHOP2 + 0.03, sound: 'vox_scream', at: 'head', volume: 0.4, pitch: 0.9 },
     { t: CHOP2 + 0.04, sound: 'flesh_slosh', at: 'forearmL', volume: 0.7 },
     { t: CHOP2 + 0.2, sound: 'gear_rustle', at: 'forearmL', volume: 0.6 },
-    { t: AIMED - 0.06, sound: 'vox_pain', at: 'head', volume: 0.75, pitch: 1.12 },
-    { t: LOAD, sound: 'gear_rustle', at: 'forearmL', volume: 0.7 },
-    { t: LOADED + 0.02, sound: SND.chop_swing, at: 'head', volume: 0.85, pitch: 0.6 },
+    { t: AIMED - 0.06, sound: 'vox_pain', at: 'head', volume: 0.4, pitch: 1.12 },
+    { t: LOAD, sound: OWN.face_woosh, at: 'head' },
+    { t: LOAD, sound: 'gear_rustle', at: 'forearmL', volume: 0.5 },
+    { t: LOADED + 0.02, sound: SND.chop_swing, at: 'head', volume: 0.5, pitch: 0.6 },
     { t: RAM, call: 'ram' },
-    { t: RAM, sound: SND.skull_through, at: 'head', volume: 1.0 },
-    { t: RAM, sound: 'exec_skull_puncture', at: 'head', volume: 0.8 },
+    { t: RAM, sound: OWN.ram_impact, at: 'head' },
+    { t: RAM, sound: OWN.face_burst, at: 'head' },
+    { t: RAM, sound: SND.skull_through, at: 'head', volume: 0.55 },
+    { t: RAM, sound: 'exec_skull_puncture', at: 'head', volume: 0.45 },
     { t: RAM, shake: 0.65 },
     { t: RAM, kick: [0.05, 0.02] },
     { t: RAM, fov: [-4, 0.3] },
-    { t: RAM + 0.02, sound: 'blood_spray_short', at: 'head', volume: 0.7 },
-    { t: RAM + 0.05, sound: 'exec_bleed_gush', at: 'head', volume: 0.85 },
+    { t: RAM + 0.02, sound: 'blood_spray_short', at: 'head', volume: 0.5 },
+    { t: RAM + 0.05, sound: 'exec_bleed_gush', at: 'head', volume: 0.6 },
+    { t: RAM + 0.1, sound: OWN.gurgle, at: 'head' },
   ],
   kill: null,
   hooks: { begin, cue, frame, abort: onAbort, end },
