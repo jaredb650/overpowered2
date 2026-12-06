@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
 import type { DamageResult, EnemyInstance, PerkId, PickupKind, PowerupId } from '../core/gameplay';
-import type { AudioSystem, Ctx, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
+import type { AudioSystem, Ctx, DamageInfo, DamageType, GameEvents, LoopHandle, LoopOptions, PlayOptions, RagdollSlide, RayHit, SurfaceKind } from '../core/contracts';
 import { makeCtx } from '../sandbox/harness';
 import { arbitrate, type VoiceSlot } from './allocator';
 import { analyze, checkStats, loudness, type AudioStats } from './analyze';
@@ -406,6 +406,18 @@ describe('body hit reactions', () => {
     const count = (id: string) => plays.filter(p => p.id === id).length;
     return { ctx, plays, hit, endFrame, frames, count };
   };
+
+  it('plays one katana chop for a cut that takes two regions (arm and forearm come off as two events, one cut)', () => {
+    const r = rig();
+    const enemy = { id: 'trooper', center: new Vector3() } as unknown as EnemyInstance;
+    const damage = { amount: 90, type: 'slash', point: new Vector3(1, 1, -2), dir: new Vector3(0, 0, -1), force: 40, source: 'sword' } as DamageInfo;
+    // As damage.ts sever() tells it: the region cut first, with `cut`, then the one below it.
+    r.ctx.events.emit('enemy:severed', { enemy, region: 'armL', damage, cut: 'armL' });
+    r.ctx.events.emit('enemy:severed', { enemy, region: 'forearmL', damage });
+    expect(r.count('katana_sever')).toBe(1);
+    r.ctx.events.emit('enemy:severed', { enemy, region: 'head', damage, cut: 'head' });
+    expect(r.count('katana_behead')).toBe(1);
+  });
 
   it('lands an SMG round as a punch where it struck and a 2D confirmation, every round at 800 a minute', () => {
     const r = rig();
