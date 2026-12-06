@@ -921,3 +921,147 @@ to 0.10 s.
 when put in his state). With a blade scene the side camera stands 3.4 m out, not 2.4. `state=floor` and `state=downed` work with
 `katanaStab`.
 
+
+### The rising split and the blood shake (`scenes/katanaRise.ts`, `scenes/katanaShake.ts`): the template
+
+One two-handed cut, upward, from his left hip to his right shoulder; the halves hang together for gore's 0.14 s and fall away
+from each other; the blade stops dead and the scene ends with the blood shake. 1.50 s, `stand` and `kneel`, the katana only.
+`katanaRise.ts` is written to be copied: four named parts in the order they play (`windUp`, `cut`, the stop, the shake).
+Tests: `scenes/katanaRise.test.ts` (35), `scenes/katanaShake.test.ts` (15).
+
+**Times.** Shown 0.18 · low guard 0.27 · top of the wind-up 0.40 · still to 0.46 · the cut 0.46 to 0.55 (hip 0.50, kill
+0.52) · halves let go 0.66 · the blade held still in the world to 0.67 · shake 0.85 · prop hidden 1.27 · draw 1.35 · free 1.50.
+
+**How it is made.**
+
+- **One plane, read from him every frame.** `readPlane` takes a point and directions in his body axes into the world,
+  `viewFrame` into view space, and the blade is placed by plane coordinates (`PlaneKey`: `a` metres forward, `b` metres up and
+  to the left of the foot of the eye on the plane, `th` the blade's angle). From the kill on the plane stays where he stood.
+- **The contacts are worked back from him, not keyed** (`contactKeys`): at 0.50 the guard is put where the cutting part
+  (`mono`) is on his hip point; at 0.52 where the blade's line crosses the plane's point on him. The guard keeps going forward
+  between the two (`fwd`): pulled back along the blade there, the edge stopped leading (28 degrees). `through` runs each
+  coordinate smoothly through the four keys, from rest, arriving still moving.
+- **`bladeArc` places the blade** with one turn of angles, so the edge it gives is always the one a rising cut leads with.
+- **The swing plane is the slice plane turned 6 degrees about his own cut line** (`SWING_TILT`), toward the eye. The slice
+  plane passes 17 to 25 cm from the eye (through the player's right hip and left shoulder), which put the hands under the
+  screen for the whole wind-up. The gore cuts on the table's plane; the line the blade draws on him is the same line.
+- **Grips locked** (`TURN = { R: false, L: true }`): the right hand the plain way round, the left on `gripLturn`. The left
+  hand takes the hilt between 0.26 and 0.34, under the screen (grip keys); before that the hilt is close against the body,
+  where a second hand bends 40 to 70 degrees.
+- **The stop is held in the world until 0.67** (numbers along his front, his cut line and the normal), so the kill's shake
+  and kick move the look and not the blade; after that it rides with the look (held in the world while the look came level
+  it read as 5.2 degrees of roll).
+- **A blade inside him is cut off at his skin** (`clipAt`, `api.katana.clip`) from 0.46 to 0.55.
+
+**Different from the plan's table (7.6), and why.**
+
+| The table | Built | Why |
+|---|---|---|
+| swing in the slice plane | 6 degrees off it (limit 8) | the hands would be under the screen all wind-up |
+| wind-up guard at the bottom right corner | bottom, a little right of the middle | in a plane through his middle the hands lie on the screen's diagonal through its middle |
+| ease `in` over the whole arc | from rest, then near-even: about 20 rad/s | hip at 0.50 and chest at 0.52 fix the speed in him (18 m/s); a pure ease-in from a blade pointing down and back cannot reach both |
+| `flesh_slice`, the blood, `blood_spray_jet` as cues | call cues | the energy blade plays sparks and `lance_plasma` in their place |
+
+**The blood shake** (`katanaShake.ts`). A scene gives `shakeFrame(api, t, S, from, hold)` the start time, the pose its last
+cut stopped in (view space) and how the hilt was held (`ShakeHold`: `R` turned or not, `L` if the left hand was on it), and
+adds `shakeCues(S)`, `shakeHide(S)`, `shakeRightOut(S)`, `shakeLeft(S, turned)`, `shakeTurn(S)`, `shakeDrawAt(S)`,
+`shakeLength(S)`; its `hooks.cue` hands names to `shakeCue`. Carry to the wind-up 0.08 s (the blade turns over: the scene's
+`turns` window), still 0.02, snap 0.067 (four frames at 60), still to 0.27, lowered and hidden by 0.42. The right hand stays
+the way round the scene had it; a left hand leaves from where it was on the hilt, not from the turning blade.
+**Different from 7.0:** a **flat leads the flick**, not the edge (with either grip the edge-led flick bends the wrist 87 to
+170 degrees; a quarter turn keeps it under 31); the wind-up is 65 degrees above level, not 45 (the wrist); the blade ends 22
+degrees below level and 15 left of ahead, lying across the bottom of the screen, not 35 below and 30 right (that pointed it
+straight away from the eye: only the hilt's end showed).
+
+**Measured** (`exec-measure.mjs`, Trooper, the final pass):
+
+| Row | Stand | Kneel |
+|---|---|---|
+| K1 length, kill, kills | 1.50, 0.52, 1 | 1.50, 0.52, 1 |
+| K2 stand error, framing | 0.00 m, 0.02 deg | 0.00 m, 0.02 deg |
+| K3 wind-up: away, still | 0.59 m, 0.048 s | 0.63 m, 0.048 s |
+| K4 arc: seconds, point | 0.096 s, 3.15 m | 0.096 s, 2.97 m |
+| K5 edge lead | 14.3 deg | 13.4 deg |
+| K6 stop: within, then still | 0.010 s, 0.096 s | 0.010 s, 0.096 s |
+| K7 roll outside turns | 4.2 deg | 4.2 deg |
+| K9 wrists L / R, sleeve end | 28.1 / 30.3, never | 34.5 / 33.8, never |
+| K10 nearest, fov ratio, look after | 1.04 m, 1.000, 0 | 0.86 m, 1.000, 0 |
+| K13 plane: degrees, cm | 6.0, 0.9 | 6.0, 1.3 |
+| K15 flick: snap, line, from the feet | 0.048 s, 1.2 m, 1.17 m | 0.048 s, 1.2 m, 1.08 m |
+| K16 player damage, clock scale | 0, 1 throughout | 0, 1 throughout |
+| 9.4 eye sinks / rises | 0.10 / 0.15 m | 0.10 / 0.15 m |
+| 9.4 halves 0.5 s after they let go | 1.43 m apart, opposite sides | 1.12 m apart, opposite sides |
+
+K18: Warden 28.0 / 30.3 deg, lead 14.2, wind-up 0.54 m; Sniper 26.2 / 30.3, 14.3, 0.58 m; a 0.3 m step 27.5 / 30.3, 14.2,
+0.56 m; kneeling Warden 25.0 / 30.3, 13.4. K19 with `wall=1`: neither through. K20 energy blade: wrists and lead the same,
+sparks and a wave flash, no blood call or wet sound, the halves burn away, the beam snaps off 0.27 s into the shake.
+
+**Not passed or not judged.**
+
+- **K8 `gripErrL` reads 6.76 cm, and is a fault of the measurement:** it compares the left palm with the socket's origin
+  (the wrist), which is the palm-to-wrist offset for a hand exactly on its grip. The scene test has the palm within 1 mm.
+  `NEED: executions/index.ts measureKatana: compare with palmOf(the socket's frame).`
+- **K12 `muzzleGap` reads 20 cm:** the contact is sampled on the first frame at or after 0.50, 12 ms late at 18 m/s. In the
+  scene test the cutting part is within 5 mm of his hip at t = 0.50 and the blade's line within 1 mm of his chest at 0.52.
+- **K14 by `diff.mjs`: 41.8 % of pixels**, because the kill frame's flash recolours the whole frame. By eye his pose is the
+  same in both stills. A body-only comparison needs the effects off.
+- **K17 frame time, on a busy machine** (load 17, other agents' browsers): stand 7.50 ms against 6.05 idle (+1.45), worst
+  frame 63.7 ms; kneel +3.0, worst 63.5. To be measured again on a quiet machine; if the worst frame is the slice,
+  `api.precut([SLICE])` at the top of the wind-up is the thing to try.
+- **Side-camera stills never start a scene on the frozen clock:** with `cam=side` the test page says `ready` while the player
+  is still in the air. `NEED: src/sandbox/executions.ts: with cam=side, ready must also wait for p.state === 'ground'.`
+- The wind-up shows the hilt and both fists low in the middle of the screen with the blade down and back out of view; the
+  left forearm is large in the lower left. The blade is seen nearly edge-on through the cut (the swing plane passes 5 to 14
+  cm from the eye): the ribbon and the flash carry the read.
+
+### How to place hands and arms (the method that worked)
+
+For a builder who has never seen the arm solver. The owner liked how the rising split's arms move with the cut; this is how
+they were made, in the order to do it.
+
+**What you are working with.** A hand is placed by where its palm is and which way it faces; the arm is then *solved*: a
+shoulder that sits 0.62 m under the eye (so no sleeve end shows), an elbow, and a forearm that is turned part of the way
+onto the hand's own line. What is left over is the wrist's bend. A hand on a hilt has its long axis (wrist to knuckles) square
+to the hilt, toward the edge on `gripR`, toward the back of the blade on `gripL`. Because the shoulders are so low, a forearm
+always comes **up** into a hand that is on the screen. So a hand is comfortable only when its long axis points up, forward or
+across, and breaks (100 to 180 degrees) when it must point down or back at the player. Almost every bad arm is that.
+
+1. **Measure before you key.** `node tools/arm-check.mjs <scene> [body]` (about 5 s, no browser) plays your scene file
+   through the real hands and prints: every place a limit is passed (wrists over 25 degrees held, 40 on any frame, 50 at
+   the ends of a big katana cut; a sleeve's cut end on the screen; a palm out of reach; an edge or point that does not lead;
+   a blade that rolls), each cut's numbers, and both hands and the prop at every key time (bend, on or off the screen, where).
+   It works on any `scenes/*.ts`, the knife and pistol scenes too. Run it on the first rough pose, before any picture: a
+   picture costs two minutes and cannot tell 30 degrees from 60. Change one number, run it again. For a search (which roll,
+   which wind-up angle) call `armCheck()` from a scratch test in a loop and print the worst wrist per try; delete the
+   scratch test after. *katanaRise:* the wind-up angle was scanned from 62 to 120 degrees below level; 100 gave a right
+   wrist of 29, 120 gave 53, so it is 100.
+2. **Place the blade and the hands from points on him, not from screen spots.** Read a point and directions from his body
+   each frame (`victimPoint`, `api.bodyDir`), turn them into view space (`api.toView`), and work the pose back from them:
+   "the cutting part is on his hip, so the guard is 0.668 m back along the blade from it". Then a taller man, a step or a
+   kneeling man moves the hands with him and the contact stays exact. Keep only the ends of a move (the wind-up, the stop) as
+   body-attached numbers, and check those on a Warden and a 0.3 m step: a pose that is fine on a Trooper can sit against the
+   camera on a taller man. *katanaRise:* the low guard broke the right wrist (120 degrees) on a Warden until it was moved
+   10 cm forward, where it had been cramped against the body.
+3. **Pick each hand's way round with `turn`, and lock it for the whole move.** `api.katana.pose(guard, dir, edge, grip,
+   turn)`. A hand can hold the hilt the plain way (`gripR`, `gripL`) or turned half a turn about it (`gripRturn`,
+   `gripLturn`). The rule: the right hand plain for an edge that faces up, left or away, turned for an edge that faces down;
+   the left hand the other way about. Left out, `pose` picks the straighter wrist every frame, and a hand can flip over on
+   the hilt in one frame as the blade swings past side-on. So decide once per move (the arm check tells you which is
+   straighter at both ends), pass it on every frame of the move, and give the shake the same (`ShakeHold`). Change it only
+   between moves, where a hand is off the screen or off the hilt. *katanaRise:* `{ R: false, L: true }` from the first
+   frame to the shake: the sword is upside down, which `gripL` holds at 150 degrees and `gripLturn` at 23.
+4. **If no way round works, turn the blade, not the hand.** The blood shake's flick goes down and to the right with the
+   edge leading in the plan. Plain, that bends the right wrist 170 degrees at the stop; turned, 87 at the wind-up. Rolled a
+   quarter turn about its own length (a flat leading) it stays under 31 the whole way, and at 0.067 s nobody can see which
+   side leads. A roll is only allowed where the blade is not cutting: never inside a `cuts` window, and a turn between
+   moves goes in the scene's `turns`.
+5. **When the solver twists an arm** (a forearm through the hand, a hand folded back, a sleeve end on the screen), in this
+   order: (a) run the arm check and find the frame; (b) look at which way the hand's long axis points there: if down or
+   back, try the other way round (`turn`); (c) move the hand 5 to 10 cm forward or toward its own shoulder's side (a hand
+   close against the body or across the middle is cramped); (d) lower or raise the end of the move a little (a hand above
+   the eye and far out pulls the shoulder up into view); (e) roll the blade if the move is not a cut; (f) let that hand
+   join later or leave earlier, off the screen (the rising split's left hand takes the hilt at 0.34, under the screen).
+   Never fix it by turning the hand about the hilt mid-move, and never by keying the palm by hand: the grip stops being a grip.
+6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
+   hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
+   arm check again after every such move.
