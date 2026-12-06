@@ -23,7 +23,7 @@
 const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'dash', 'slide', 'melee'];
 
 /** Installed in the page once: the recorder every scenario reads. */
-function prelude() {
+export function prelude() {
   const { ctx } = window.__op2;
   const P = ctx.player;
   const V = P.position.constructor;
@@ -152,7 +152,7 @@ function prelude() {
   };
 }
 
-const SCENES = {
+export const SCENES = {
   /** A forward dash from 6 m/s at a trooper 7 m ahead; F during the dash. */
   dash: async (h, pg) => {
     // Looking a little down at him, so the throw is in the picture.
@@ -532,17 +532,8 @@ function measure([name, withLog]) {
   return out;
 }
 
-export default async function kickParkour(page, h) {
-  const name = process.env.KICK ?? 'dash';
-  const scene = SCENES[name];
-  if (!scene) throw new Error(`KICK must be one of ${Object.keys(SCENES).join(', ')}`);
-  for (let i = 0; i < 240; i++) {
-    if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
-    await h.sleep(250);
-  }
-  await page.evaluate(n => { window.kpHealth = n; }, Number(process.env.KICK_HEALTH ?? 0));
-  await page.evaluate(prelude);
-  // Helpers available in the page as `pg.*` through `ev`.
+/** The page's helpers (`window.pg`) and the Node side's (`pg`) every scene is written against. `strip`: see `pg.strip`. */
+export async function makePg(page, h, strip) {
   await page.evaluate(() => {
     window.pg = {
       here: () => ({ P: window.__op2.ctx.player, kp: window.kp }),
@@ -554,9 +545,9 @@ export default async function kickParkour(page, h) {
       },
     };
   });
-  const pg = {
+  return {
     /** A strip (no KICK_MEASURE): the trigger returns at the press, keys still held, and the frames show the rest. */
-    strip: !process.env.KICK_MEASURE,
+    strip,
     ev: (fn, arg) => page.evaluate(`(${fn.toString()})(${JSON.stringify(arg ?? null)})`.replace(/\bpg\./g, 'window.pg.')),
     sim: (a, on) => page.evaluate(([x, o]) => window.__op2.ctx.input.simulate(x, o), [a, on]),
     tap: async a => {
@@ -574,6 +565,21 @@ export default async function kickParkour(page, h) {
       return false;
     },
   };
+}
+
+export const KEYS_HELD = KEYS;
+
+export default async function kickParkour(page, h) {
+  const name = process.env.KICK ?? 'dash';
+  const scene = SCENES[name];
+  if (!scene) throw new Error(`KICK must be one of ${Object.keys(SCENES).join(', ')}`);
+  for (let i = 0; i < 240; i++) {
+    if (await page.evaluate(() => !!window.__lab && window.__op2?.game?.state === 'playing')) break;
+    await h.sleep(250);
+  }
+  await page.evaluate(n => { window.kpHealth = n; }, Number(process.env.KICK_HEALTH ?? 0));
+  await page.evaluate(prelude);
+  const pg = await makePg(page, h, !process.env.KICK_MEASURE);
   await scene(h, pg);
   if (pg.strip) return { name };
   for (const k of KEYS) await pg.sim(k, false);

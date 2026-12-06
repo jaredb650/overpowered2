@@ -881,6 +881,36 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
   (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
   undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.
 
+## The kicks' animations (kicks-and-parkour, 2026-12-05 and 06)
+
+Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
+`legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
+`impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
+
+- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
+  hold, snap out and take a hit load. The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
+  shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
+  skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
+  (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
+- **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
+  and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
+  quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
+  Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
+- **Wall and parkour** (Neon, `a442b9e03`): the wall kick (`wallKickL` left leg with the wall on the right, `wallKickR` its mirror
+  to under 1 mm) is a straight side kick to 1.09 m on the open side, a dead hold with the hit load, then a downward chopping
+  sweep across the screen and off the far bottom corner. Its chop's camera turns 18.6 degrees with the sweep and 5.7 down
+  (`WALL_CAM`, a held `camTurn`, under its own caps `WALL_CAPS`, 2026-12-06). Off a climb or a cling the legs stay tucked off the
+  wall until 0.13 s. The dash kick, the vault kick (both feet over y -0.30 while within 0.7 m ahead) and the ledge kick (a low
+  ankle hook at y -0.36, or a front push further in) close the family.
+- **Where each man is struck** follows the drawn boot: the leg sweep, roundhouse and tornado build a bearing table from the pose
+  function itself (`weapons/melee/kickArc.ts`, made the first time it is asked for, so a new animation changes it with nothing
+  cached), and each man is struck when the boot crosses him (docs/notes/weapons.md).
+
+The reel of every kick on the Test Range is `tools/scripts/kick-reel.mjs` (a `tools/clip.mjs` script, `REEL=1..4`, a chapter a
+run, title cards and a camera that follows the kicked man drawn by the script, not the game).
+
 ## The execution katana (`execution.ts`, `katanaKit.ts`, `models/sword.ts`, `models/saya.ts`, 2026-12-05)
 
 Piece E2 of the katana executions (`docs/proposals/katana-executions.md`, sections 4 and 5). The execution scenes' hand layer
