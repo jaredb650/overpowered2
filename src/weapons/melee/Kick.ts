@@ -277,11 +277,13 @@ export class Kick {
   /**
    * A sweeping kick's boot (the leg sweep, roundhouse, tornado: `kickArc.ts`): each man is struck when the boot's bearing
    * crosses his, not all at `impactAt`. `arcDone` is the clock the boot has been checked up to; `arcWall` once the boot has
-   * crossed the look (where a wall is kicked when nobody was).
+   * crossed the look (where a wall is kicked when nobody was). `arcEye` is the eye where the last frame left it, so a man the
+   * kicker flies past is swept from his bearing then to his bearing now (the boot and he may pass between two frames).
    */
   private arc: BootArc | null = null;
   private arcDone = 0;
   private arcWall = false;
+  private readonly arcEye = new THREE.Vector3();
   private readonly list: EnemyInstance[] = [];
   private readonly flatFwd = new THREE.Vector3();
   private readonly flatRight = new THREE.Vector3();
@@ -461,6 +463,7 @@ export class Kick {
     this.arc = null;
     this.arcDone = 0;
     this.arcWall = false;
+    this.arcEye.copy(p.eye);
 
     const speed = Math.hypot(p.velocity.x, p.velocity.z);
     this.carry = speed;
@@ -616,6 +619,7 @@ export class Kick {
       }
       this.arcDone = t1;
     }
+    if (arc) this.arcEye.copy(this.ctx.player.eye);
 
     if (this.timer >= spec.impactAt) {
       const first = !this.landed;
@@ -1982,7 +1986,11 @@ export class Kick {
         if (need > 1) continue;
         if (Math.abs(this.contact.y - eye.y) > vTol) continue;
         const bearing = Math.atan2(dx * right.x + dz * right.z, dx * flat.x + dz * flat.z);
-        if (arcCross(arc, t0, t1, bearing, need) < 0) continue;
+        // Where he was from the eye at t0 (last frame's eye): the tornado carries you sideways past him.
+        const dx0 = this.contact.x - this.arcEye.x;
+        const dz0 = this.contact.z - this.arcEye.z;
+        const bearing0 = Math.atan2(dx0 * right.x + dz0 * right.z, dx0 * flat.x + dz0 * flat.z);
+        if (arcCross(arc, t0, t1, bearing, need, bearing0) < 0) continue;
       } else {
         if (horiz - radius > spec.reach) continue;
         if (Math.abs(this.contact.y - eye.y) > vTol) continue;

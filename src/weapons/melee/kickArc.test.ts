@@ -8,7 +8,7 @@ import type { KickMove } from '../../core/gameplay';
 import { KICK_DEFS } from '../viewmodels/kicks';
 import { measure } from '../viewmodels/kicks/metrics';
 import type { KickFrame, KickOut, LegPose } from '../viewmodels/kicks/types';
-import { ARC_MOVES, ARC_RATE, arcTimeOf, bootArcOf } from './kickArc';
+import { ARC_MOVES, ARC_RATE, arcCross, arcTimeOf, bootArcOf } from './kickArc';
 import { timesOf } from './kickData';
 
 const FRAME = 1 / 60;
@@ -69,6 +69,25 @@ describe('the sweeping kicks\' boot table (kickArc.ts)', () => {
       expect(arcTimeOf(move, -side * 75 * DEG), move).toBe(-1);
       expect(arcTimeOf(move, side * 150 * DEG), move).toBe(-1);
     }
+  });
+
+  it('a man the kicker flies past meets the boot even when they pass each other between two frames (tornado)', () => {
+    const arc = bootArcOf('tornadoR')!;
+    // Boot and man cross inside one 60 fps frame: the boot sweeps right while the man drifts left across the view.
+    const tm = arc.from + 0.04;
+    const boot = arc.bearing[Math.round(tm * ARC_RATE)]!;
+    const t0 = tm - FRAME / 2;
+    const t1 = tm + FRAME / 2;
+    // Judged at one bearing (his at t1, already left of where the boot is at t0) the frame misses him...
+    const b1 = boot - 6 * DEG;
+    const b0 = boot + 6 * DEG;
+    expect(arcCross(arc, t0, t1, b1, 0)).toBe(-1);
+    // ...swept from where he was at t0 to where he is at t1, the boot meets him inside the frame.
+    const hit = arcCross(arc, t0, t1, b1, 0, b0);
+    expect(hit).toBeGreaterThan(t0);
+    expect(hit).toBeLessThanOrEqual(t1 + 1e-9);
+    // A man behind, crossing straight back across +-180 degrees, is never met at the front.
+    expect(arcCross(arc, arc.from, arc.to, -179 * DEG, 0, 179 * DEG)).toBe(-1);
   });
 
   it('the boot only counts once it is out past the chamber', () => {

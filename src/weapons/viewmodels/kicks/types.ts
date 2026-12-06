@@ -106,6 +106,8 @@ export interface LawSpec {
    * (0.18). The owner's leg sweep (the view swings about 25 degrees with the boot) has its own.
    */
   readonly camYaw?: number;
+  /** Law 1 is read on this leg when the chamber the player sees is not the striking leg's; default `leg`. */
+  readonly chamberLeg?: 'L' | 'R';
 }
 
 export interface KickDef {

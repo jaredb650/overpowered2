@@ -90,22 +90,30 @@ export function bootArcOf(move: KickMove): BootArc | null {
 }
 
 /**
- * The first moment in (`t0`, `t1`] (seconds from the press, clamped to the table) when the boot's bearing crosses `bearing`
- * while its reach share is at least `need`; -1 when it does not. Steps from `from` on only. Consecutive frames passing the
- * last frame's `t1` as the next `t0` cover every step once, so a man is never skipped and never struck before the boot is
- * at him (at most one step, 2 ms, after).
+ * The first moment in (`t0`, `t1`] (seconds from the press, clamped to the table) when the boot's bearing crosses the man's
+ * while its reach share is at least `need`; -1 when it does not. Steps from `from` on only. `bearing` is the man's bearing at
+ * `t1`; `bearing0`, his bearing at `t0` (default: the same), is for a man the kicker flies past: his bearing runs from one to
+ * the other across the frame, so a boot and a man that pass each other between two frames still meet (the tornado flies you
+ * sideways as its boot sweeps the other way round). Consecutive frames passing the last frame's `t1` as the next `t0` cover
+ * every step once, so a man is never skipped and never struck before the boot is at him (at most one step, 2 ms, after).
  */
-export function arcCross(arc: BootArc, t0: number, t1: number, bearing: number, need: number): number {
+export function arcCross(arc: BootArc, t0: number, t1: number, bearing: number, need: number, bearing0 = bearing): number {
   const last = arc.bearing.length - 1;
   const iFrom = Math.round(arc.from * ARC_RATE);
   const i0 = Math.max(iFrom, Math.min(last, Math.floor(Math.max(t0, arc.from) * ARC_RATE + 1e-6)));
   const i1 = Math.min(last, Math.floor(t1 * ARC_RATE + 1e-6));
+  // The man's bearing at step j, on a straight line from `bearing0` at t0 to `bearing` at t1.
+  // (Taken the short way round: a man behind you crossing straight back never sweeps through the front.)
+  let b0 = bearing0;
+  if (b0 - bearing > Math.PI) b0 -= 2 * Math.PI;
+  else if (bearing - b0 > Math.PI) b0 += 2 * Math.PI;
+  const span = t1 - t0;
+  const slope = span > 1e-9 ? (bearing - b0) / span : 0;
+  const at = (j: number): number => (span > 1e-9 ? b0 + slope * (j / ARC_RATE - t0) : bearing);
   for (let j = i0 + 1; j <= i1; j++) {
-    const a = arc.bearing[j - 1]!;
-    const b = arc.bearing[j]!;
-    const lo = a < b ? a : b;
-    const hi = a < b ? b : a;
-    if (bearing < lo || bearing > hi) continue;
+    const a = arc.bearing[j - 1]! - at(j - 1);
+    const b = arc.bearing[j]! - at(j);
+    if ((a > 0 && b > 0) || (a < 0 && b < 0)) continue;
     if (arc.reach[j]! < need) continue;
     return j / ARC_RATE;
   }
