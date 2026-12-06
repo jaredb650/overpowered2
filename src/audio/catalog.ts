@@ -1099,6 +1099,17 @@ const execSamples: SoundDef[] = [
   execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
   execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
   execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+
+  // Behind-the-back knife takedown layers (2026-12-05, ElevenLabs v2, mono 44.1 kHz 160 kbit/s, original starts preserved untouched):
+  // muffled struggle grunt behind hand, sharp startled gasp, wet throat slit, heavy shoulder stab + collarbone tick, wet blade pull-out, dying throat gurgle.
+  // loud48: grunt 0.3047/0.3047 (rms 0.1350/0.1170), gasp 0.2566/0.2566 (rms 0.0976/0.1091), slit 0.2859/0.2858 (rms 0.0802/0.0707),
+  // stab 0.2709/0.2674 (rms 0.0618/0.1419), pull 0.2720/0.2665 (rms 0.0588/0.0839), gurgle 0.2858/0.2854 (rms 0.1038/0.1338).
+  execPack('exec_takedown_grunt', ['exec_takedown_grunt_1.mp3', 'exec_takedown_grunt_2.mp3'], 0.42, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_gasp', ['exec_takedown_gasp_1.mp3', 'exec_takedown_gasp_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_slit', ['exec_takedown_slit_1.mp3', 'exec_takedown_slit_2.mp3'], 0.46, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.16, 0.22] }),
+  execPack('exec_takedown_stab', ['exec_takedown_stab_1.mp3', 'exec_takedown_stab_2.mp3'], 0.48, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.18, 0.22] }),
+  execPack('exec_takedown_pull', ['exec_takedown_pull_1.mp3', 'exec_takedown_pull_2.mp3'], 0.42, 'gib_squelch', { priority: 8, pitchJitter: 0.04, send: 0.1 }),
+  execPack('exec_takedown_gurgle', ['exec_takedown_gurgle_1.mp3', 'exec_takedown_gurgle_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.04, send: 0.08 }),
 ];
 
 function group(id: string, members: readonly string[]): SoundDef {
