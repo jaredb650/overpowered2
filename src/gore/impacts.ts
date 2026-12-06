@@ -88,7 +88,11 @@ const SOFT_CAP = 0.24;
 export function impactKind(def: BoneDef): ImpactKind {
   const role = def.joint?.role;
   if (role === 'head') return 'head';
-  return role === 'arm' || role === 'leg' ? 'limb' : 'body';
+  if (role === 'arm' || role === 'leg') return 'limb';
+  // A hand or a foot has no joint of its own (merged into its forearm or shin): cut off alone it lands as a limb, not as a body
+  // falling (a severed hand used to thud down as a whole man: `body_fall_concrete`, `ragdoll_slam_heavy`).
+  const r = def.region;
+  return r === 'handL' || r === 'handR' || r === 'footL' || r === 'footR' ? 'limb' : 'body';
 }
 
 export class ImpactEvents {

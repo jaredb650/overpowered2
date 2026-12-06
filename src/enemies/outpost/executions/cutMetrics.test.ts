@@ -121,3 +121,52 @@ describe('a thrust is judged point first (review fix 3)', () => {
     expect(c.leads[0]).toBeCloseTo(30, 0);
   });
 });
+
+describe('a body turn is not blade motion (the spin cut)', () => {
+  /**
+   * The spin cut, made up: the blade flat, its point 1 m out from the eye in the player's frame. Wound back to 1 rad by
+   * 0.34 s, held there (the coil) while the whole player turns 6.58 rad from 0.38 to 0.74 s, cut through 2.5 rad from 0.64
+   * to 0.74, stopped dead. In the world the turn alone moves the point at 18 m/s from 0.38 on. `bodyToo` false writes no
+   * player-frame point (the rows as they were before it existed: the world point stands in).
+   */
+  function spin(bodyToo = true): { h: Float64Array; n: number } {
+    const n = 50;
+    const h = new Float64Array(n * HIST_STRIDE);
+    const body = new THREE.Vector3(), tip = new THREE.Vector3(), mono = new THREE.Vector3(), dir = new THREE.Vector3();
+    const edge = new THREE.Vector3(), flat = new THREE.Vector3(0, 1, 0), up = new THREE.Vector3(0, 1, 0);
+    for (let i = 0; i < n; i++) {
+      const t = 0.2 + i / 60;
+      const alpha = t <= 0.2 ? 0 : t <= 0.34 ? (t - 0.2) / 0.14 : t <= 0.64 ? 1 : t <= 0.74 ? 1 - 2.5 * ((t - 0.64) / 0.1) : -1.5;
+      const yaw = t <= 0.38 ? 0 : t <= 0.74 ? 6.58 * ((t - 0.38) / 0.36) : 6.58;
+      body.set(Math.sin(alpha), 0, -Math.cos(alpha));
+      tip.copy(body).applyAxisAngle(up, yaw);
+      dir.copy(tip);
+      mono.copy(tip).multiplyScalar(0.8);
+      edge.crossVectors(up, dir);
+      writeRow(h, i, t, tip, mono, edge, flat, dir, bodyToo ? body : tip);
+    }
+    return { h, n };
+  }
+  const CUT = [{ from: 0.64, to: 0.74 }];
+
+  it('the coil reads still through the turn; the arc is the cut alone; the stop is dead', () => {
+    const { h, n } = spin();
+    const c = cutMetrics(h, n, CUT);
+    // Still from 0.34 to the cut at 0.64 in the player's frame (to the frame).
+    expect(c.windup[0]!.still).toBeGreaterThan(0.25);
+    // 1 rad back from the start, measured against the cut's end at -1.5 rad: 2 sin 1.25 - 2 sin 0.75 = 0.535 m.
+    expect(c.windup[0]!.dist).toBeCloseTo(0.535, 1);
+    // The 0.10 s arc, straddling a frame at most at each end; it no longer reaches back into the turn.
+    expect(c.cutTip[0]!.secs).toBeGreaterThan(0.08);
+    expect(c.cutTip[0]!.secs).toBeLessThanOrEqual(0.1 + 1 / 60 + 1e-9);
+    expect(c.stop[0]!.secs).toBeLessThan(0.05);
+    expect(c.stop[0]!.still).toBeGreaterThan(0.2);
+  });
+
+  it('read in the world alone, the same history hides the coil and stretches the arc into the turn', () => {
+    const { h, n } = spin(false);
+    const c = cutMetrics(h, n, CUT);
+    expect(c.windup[0]!.still).toBeLessThan(0.02);
+    expect(c.cutTip[0]!.secs).toBeGreaterThan(0.12);
+  });
+});

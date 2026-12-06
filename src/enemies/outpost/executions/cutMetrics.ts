@@ -3,26 +3,34 @@
  * katana prop is shown, written by the core (`Executions.measure`), read here once, when the metrics are asked for. Pure,
  * so the rules are tests.
  *
- * A row is HIST_STRIDE numbers, all world space: the time, the point (`tip`), the cutting part (`mono`, 20 cm back from the
- * point), the way the edge faces, a flat face's normal, and the way the blade points (guard to point).
+ * A row is HIST_STRIDE numbers: the time, the point (`tip`), the cutting part (`mono`, 20 cm back from the point), the way
+ * the edge faces, a flat face's normal, and the way the blade points (guard to point), all world space; then the point
+ * again in the player's own frame (`body`: the eye's, where the arms live), so a turn of the whole body is not blade motion.
+ *
+ * Which frame each number reads: the blade's own moves (the wind-up's distance and stillness, the arc's seconds, the stop)
+ * are timed in the player's frame, because the spin cut turns the player 6.58 rad round a blade held still in the hands,
+ * which in the world reads as a fast blade. What the blade does to him (the lead, the metres the point swept, the plane)
+ * stays in the world.
  *
  *   edgeLead  worst degrees, over every cut window, between what should lead and the way the cutting part moves: the edge
  *             for a cut, a flat face (either side) for a `flat` cut, the point (the blade's line, guard to point) for a
  *             `thrust`; frames where it moves under MOVING m/s are left out (no direction to lead). `leads[]`: per cut
  *   windup    per cut: metres the point moved away from where this cut ends, added up from the end of the cut before (or
- *             the first row) to the cut's start; and seconds it stood still (under STILL m/s) just before the cut
- *   cutTip    per cut: seconds of the arc (the run of frames over FAST m/s round its fastest frame, inside the window give
- *             or take 0.03 s; to the frame, so an arc that straddles a frame at each end reads up to one frame long) and
- *             metres the point travelled in the frames that overlap the window
+ *             the first row) to the cut's start; and seconds it stood still (under STILL m/s) just before the cut (both in
+ *             the player's frame)
+ *   cutTip    per cut: seconds of the arc (the run of frames over FAST m/s in the player's frame round its fastest frame,
+ *             inside the window give or take 0.03 s; to the frame, so an arc that straddles a frame at each end reads up
+ *             to one frame long) and metres the point travelled in the world in the frames that overlap the window
  *   stop      per cut: seconds from the window's end to the point under STOPPED m/s, and seconds it then stayed under it
+ *             (in the player's frame)
  *   planeErr  at a slice: degrees between the slice plane and the plane the blade swept in its cut (the last cut that
  *             starts by the slice), and cm from the slice plane to the cutting part where it passed nearest his point
  */
 import type { CutWindow } from './scene';
 
-/** Numbers a row holds: t, tip xyz, mono xyz, edge xyz, flat xyz, dir xyz. */
-export const HIST_STRIDE = 16;
-const T = 0, TIP = 1, MONO = 4, EDGE = 7, FLAT = 10, DIR = 13;
+/** Numbers a row holds: t, tip xyz, mono xyz, edge xyz, flat xyz, dir xyz (world), then tip xyz in the player's frame. */
+export const HIST_STRIDE = 19;
+const T = 0, TIP = 1, MONO = 4, EDGE = 7, FLAT = 10, DIR = 13, BODY = 16;
 
 /** Speeds, m/s: under STILL is standing still at the top of a wind-up; under STOPPED is stopped after a cut. */
 export const STILL = 0.3;
@@ -46,7 +54,7 @@ const time = (h: Float64Array, i: number): number => at(h, i, T);
 function dist(h: Float64Array, i: number, j: number, k: number): number {
   return Math.hypot(at(h, i, k) - at(h, j, k), at(h, i, k + 1) - at(h, j, k + 1), at(h, i, k + 2) - at(h, j, k + 2));
 }
-/** Speed of part `k` (TIP or MONO) between row i-1 and row i; 0 for the first row. */
+/** Speed of part `k` (TIP, MONO or BODY) between row i-1 and row i; 0 for the first row. */
 function speed(h: Float64Array, i: number, k = TIP): number {
   if (i <= 0) return 0;
   const dt = time(h, i) - time(h, i - 1);
@@ -115,16 +123,16 @@ export function cutMetrics(
         const t = time(h, i);
         if (t < from - 1e-6) continue;
         if (t > cut.from + 1e-6) break;
-        const d = dist(h, i, end, TIP);
+        const d = dist(h, i, end, BODY);
         if (d > prevD) away += d - prevD;
         prevD = d;
       }
       // Still at the top: back from the cut's start, past at most 0.05 s of moving frames, then the run of still ones.
       const start = rowAt(h, n, cut.from);
       let i = start;
-      while (i > 0 && time(h, start) - time(h, i) < 0.05 && speed(h, i) >= STILL) i--;
+      while (i > 0 && time(h, start) - time(h, i) < 0.05 && speed(h, i, BODY) >= STILL) i--;
       let still = 0;
-      while (i > 0 && speed(h, i) < STILL && time(h, i - 1) >= from - 1e-6) {
+      while (i > 0 && speed(h, i, BODY) < STILL && time(h, i - 1) >= from - 1e-6) {
         still += time(h, i) - time(h, i - 1);
         i--;
       }
@@ -136,14 +144,14 @@ export function cutMetrics(
       for (let i = 1; i < n; i++) {
         if (time(h, i) <= cut.from + 1e-6 || time(h, i - 1) >= cut.to - 1e-6) continue;
         metres += dist(h, i, i - 1, TIP);
-        const v = speed(h, i);
+        const v = speed(h, i, BODY);
         if (v > bestV) { bestV = v; best = i; }
       }
       let secs = NaN;
       if (best > 0 && bestV > FAST) {
         let a = best, b = best;
-        while (a > 1 && speed(h, a - 1) > FAST && time(h, a - 1) > cut.from - 0.03) a--;
-        while (b < n - 1 && speed(h, b + 1) > FAST && time(h, b + 1) < cut.to + 0.03) b++;
+        while (a > 1 && speed(h, a - 1, BODY) > FAST && time(h, a - 1) > cut.from - 0.03) a--;
+        while (b < n - 1 && speed(h, b + 1, BODY) > FAST && time(h, b + 1) < cut.to + 0.03) b++;
         secs = time(h, b) - time(h, a - 1);
       }
       out.cutTip.push({ secs, metres });
@@ -153,13 +161,13 @@ export function cutMetrics(
     else {
       let i = 1;
       while (i < n && time(h, i) < cut.to + 1e-6) i++;
-      while (i < n && speed(h, i) >= STOPPED) i++;
+      while (i < n && speed(h, i, BODY) >= STOPPED) i++;
       if (i >= n) out.stop.push({ secs: NaN, still: 0 });
       else {
         const secs = Math.max(0, time(h, i - 1) - cut.to);
         let still = 0;
         let j = i;
-        while (j + 1 < n && speed(h, j + 1) < STOPPED) {
+        while (j + 1 < n && speed(h, j + 1, BODY) < STOPPED) {
           still += time(h, j + 1) - time(h, j);
           j++;
         }
@@ -219,11 +227,12 @@ export function fastRun(h: Float64Array, n: number, fast = 2): number {
   return secs;
 }
 
-/** Writes one row (tests and the core). */
+/** Writes one row (tests and the core). `body`: the point in the player's own frame (default: `tip`, a player who never moves). */
 export function writeRow(
   h: Float64Array, i: number, t: number,
   tip: { x: number; y: number; z: number }, mono: { x: number; y: number; z: number },
   edge: { x: number; y: number; z: number }, flat: { x: number; y: number; z: number }, dir: { x: number; y: number; z: number },
+  body: { x: number; y: number; z: number } = tip,
 ): void {
   const o = i * HIST_STRIDE;
   h[o + T] = t;
@@ -232,6 +241,7 @@ export function writeRow(
   h[o + EDGE] = edge.x; h[o + EDGE + 1] = edge.y; h[o + EDGE + 2] = edge.z;
   h[o + FLAT] = flat.x; h[o + FLAT + 1] = flat.y; h[o + FLAT + 2] = flat.z;
   h[o + DIR] = dir.x; h[o + DIR + 1] = dir.y; h[o + DIR + 2] = dir.z;
+  h[o + BODY] = body.x; h[o + BODY + 1] = body.y; h[o + BODY + 2] = body.z;
 }
 
 /** The point of row i, into `out`. */

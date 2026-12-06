@@ -158,7 +158,8 @@ describe('a body held on the blade (StabHold)', () => {
   });
 
   it('on a teammate\'s screen: the first dead body on the blade\'s line, held by the part the line meets, let go at their pull-out', () => {
-    const w = world(3);
+    // No body there for three frames: three looks a frame (the line, then 0.35 and 0.7 m lower) find nothing.
+    const w = world(9);
     w.hold.watch(new THREE.Vector3(0, 1.3, -2.2), fwd);
     for (let i = 0; i < 3; i++) w.hold.tick(DT, eye, fwd);
     expect(w.calls.length).toBe(0);
@@ -170,5 +171,18 @@ describe('a body held on the blade (StabHold)', () => {
     w.hold.release(new THREE.Vector3(0, 0, 1));
     expect(w.calls.at(-1)!.share).toBe(1);
     expect(w.calls.at(-1)!.v.z).toBeGreaterThan(0);
+  });
+
+  it('on a teammate\'s screen: a body already falling under the line is found lower down it', () => {
+    const w = world();
+    const looked: number[] = [];
+    const g = w.ctx.gore as unknown as { raycastCorpses: (from: THREE.Vector3, dir: THREE.Vector3, max: number) => unknown };
+    const real = g.raycastCorpses;
+    // The body is 0.6 m under the line: only the look 0.7 m lower meets it.
+    g.raycastCorpses = (from, dir, max) => { looked.push(from.y); return from.y < 0.7 ? real(from, dir, max) : null; };
+    w.hold.watch(new THREE.Vector3(0, 1.3, -2.2), fwd);
+    w.hold.tick(DT, eye, fwd);
+    expect(looked.map(y => +y.toFixed(2))).toEqual([1.3, 0.95, 0.6]);
+    expect(w.calls).toHaveLength(1);
   });
 });

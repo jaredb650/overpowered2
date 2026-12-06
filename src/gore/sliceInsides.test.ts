@@ -763,3 +763,52 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
 });
 
 
+describe('katana slice internals: the precut with his insides', () => {
+  it('a one-plane precut with his insides is three frames (the bake, his body, his insides) and the kill takes it whole', () => {
+    gore.clear();
+    const prevInsides = SliceTuning.insides;
+    SliceTuning.insides = true;
+    try {
+      camera.position.set(0, 1.5, 4);
+      const c = spawnHusk(0, 0);
+      const p = new THREE.Vector3(0, 1.05, 0);
+      const n = new THREE.Vector3(0.25, 1, 0.12).normalize();
+      const bake = vi.spyOn(c, 'bakeInteriorPose');
+      gore.sliced.precut(c, [{ point: p.clone(), normal: n.clone() }]);
+      expect(gore.sliced.precuts).toBe(1);
+      expect(bake).not.toHaveBeenCalled();
+      const job = () => (gore.sliced as unknown as { jobs: { done: number; outer: unknown }[] }).jobs[0]!;
+      // The frame it is made on (its bake): no step yet.
+      gore.update();
+      expect(job().outer).toBeNull();
+      expect(job().done).toBe(0);
+      // Frame 1: his body is cut; his insides wait.
+      stepSeconds(1 / 60);
+      expect(job().outer).not.toBeNull();
+      expect(bake).not.toHaveBeenCalled();
+      // Frame 2: his insides, baked and cut to match.
+      stepSeconds(1 / 60);
+      expect(bake).toHaveBeenCalledTimes(1);
+      const halves = gore.sliced.cut(c, p, n, makeDamage(p, new THREE.Vector3(1, 0, 0), { slicePlaneNormal: n, sliceOpts: { part: 1.2, slide: 0.8 } }));
+      expect(gore.sliced.lastKatana).toBe('precut');
+      expect(bake).toHaveBeenCalledTimes(1);
+      expect(gore.sliced.precuts).toBe(0);
+      expect(halves.length).toBeGreaterThanOrEqual(2);
+
+      // The same cut made fresh on the kill frame finishes both steps at once.
+      gore.clear();
+      const d = spawnHusk(2, 0);
+      const pd = new THREE.Vector3(2, 1.05, 0);
+      const bakeD = vi.spyOn(d, 'bakeInteriorPose');
+      const fresh = gore.sliced.cut(d, pd, n, makeDamage(pd, new THREE.Vector3(1, 0, 0), { slicePlaneNormal: n, sliceOpts: { part: 1.2, slide: 0.8 } }));
+      expect(gore.sliced.lastKatana).toBe('fresh');
+      expect(bakeD).toHaveBeenCalledTimes(1);
+      expect(fresh.length).toBe(halves.length);
+      c.root.removeFromParent();
+      d.root.removeFromParent();
+    } finally {
+      SliceTuning.insides = prevInsides;
+      gore.clear();
+    }
+  });
+});

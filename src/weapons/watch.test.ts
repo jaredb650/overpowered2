@@ -11,6 +11,7 @@ import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_FX, REMOTE_MODS, WATCHED, Watcher, plainNote, type Shooter } from './watch';
 import { KICK_RULES } from './melee/kickData';
+import { FLURRY_SINK } from './melee/stabSink';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const BEAM = TUNING.lance.beam;
@@ -650,6 +651,134 @@ describe('a friend\'s shots, drawn here', () => {
       watcher.update(1 / 60);
       expect(carried.length).toBe(n);
     } finally {
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('their flurry\'s kill: held for the seconds they say (`x`), past the stab\'s 0.5 s, to their last stab\'s pull-out', () => {
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const chest = v(0, 1.3, -1.8);
+    const carried: number[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => ({ distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'carry'
+          ? (_target: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void, share = 0) => {
+            pull(chest, new THREE.Vector3());
+            carried.push(share);
+            return chest;
+          }
+          : Reflect.get(t, k)),
+    }) as typeof gore;
+    // The hold runs on the world clock's step (watch.ts), which a watcher's update alone does not move.
+    const time = r.ctx.time as { dt: number };
+    const dt = time.dt;
+    time.dt = 1 / 60;
+    try {
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0.68, y: 0, look: '' });
+      for (let i = 0; i < 36; i++) watcher.update(1 / 60);
+      // 0.6 s in: still held (the stab's own hold would have let go at 0.5).
+      const held = carried.length;
+      expect(held).toBe(36);
+      // Their next stab into it (`stab`): the body this screen holds takes it, on their trunk bone, where they put it.
+      const stabbed: { handle: unknown; bone: number; point: THREE.Vector3; source: string }[] = [];
+      const holding = r.ctx.gore;
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'damageCorpse'
+          ? (hit: { handle: unknown; bone: number }, d: { point: THREE.Vector3; source: string }) => {
+            stabbed.push({ handle: hit.handle, bone: hit.bone, point: d.point.clone(), source: d.source });
+          }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      const was = WATCHED.corpseStabs;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.75), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 1, look: '' });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(WATCHED.corpseStabs - was).toBe(1);
+      expect(stabbed).toHaveLength(1);
+      expect(stabbed[0]!.handle).toBe('body');
+      expect(stabbed[0]!.bone).toBe(1);
+      expect(stabbed[0]!.source).toBe('sword_flurry');
+      expect(stabbed[0]!.point.distanceTo(v(0.05, 1.2, -1.75))).toBeLessThan(1e-6);
+      // An arm crossing stab on the held body goes onto the arm bone (not dropped by a trunk-only check).
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'damageCorpse'
+          ? (hit: { handle: unknown; bone: number }, d: { point: THREE.Vector3; source: string }) => {
+            stabbed.push({ handle: hit.handle, bone: hit.bone, point: d.point.clone(), source: d.source });
+          }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '' });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(stabbed).toHaveLength(2);
+      expect(stabbed[1]!.handle).toBe('body');
+      expect(stabbed[1]!.bone).toBe(6);
+      // A secondary arm/torso crossing hole on a living enemy (`uid` set) bores into that living body via `gore.wound`.
+      const living = r.enemies.add(0, -1.8);
+      const livingWounds: { bone?: number; source: string }[] = [];
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'wound'
+          ? (_c: unknown, d: { bone?: number; source: string }) => { livingWounds.push({ bone: d.bone, source: d.source }); return false; }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '', uid: living.uid });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(livingWounds).toHaveLength(1);
+      expect(livingWounds[0]!.bone).toBe(6);
+      expect(livingWounds[0]!.source).toBe('sword_flurry');
+      watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+      expect(carried.at(-1)).toBe(1);
+      // A teammate's word can never hold a body longer than the flurry's most.
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 60, y: 0, look: '' });
+      const from = carried.length;
+      for (let i = 0; i < 120; i++) watcher.update(1 / 60);
+      expect(carried.length - from).toBeLessThanOrEqual(Math.ceil(FLURRY_SINK.cap * 60));
+    } finally {
+      time.dt = dt;
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('their flurry\'s stab that comes before this screen has the held body waits, then goes into that body', () => {
+    const watcher = new Watcher(r.ctx, friend());
+    const chest = v(0, 1.3, -1.8);
+    let found = false;
+    const stabbed: unknown[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => (found ? { distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' } : null)
+        : k === 'carry'
+          ? (_t: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void) => { pull(chest, new THREE.Vector3()); return chest; }
+          : k === 'damageCorpse' ? (hit: { handle: unknown }) => { stabbed.push(hit.handle); } : Reflect.get(t, k)),
+    }) as typeof gore;
+    const time = r.ctx.time as { dt: number };
+    const dt = time.dt;
+    time.dt = 1 / 60;
+    try {
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0.68, y: 0, look: '' });
+      watcher.update(1 / 60);
+      // The stab comes before the body is here: nothing yet.
+      watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.75), b: v(0, 0, -1), c: v(0, 0, 0), x: 41, y: 1, look: '' });
+      expect(stabbed).toHaveLength(0);
+      // The body arrives (the kill's word): the hold finds it and the waiting stab goes into it.
+      found = true;
+      watcher.update(1 / 60);
+      expect(stabbed).toEqual(['body']);
+    } finally {
+      time.dt = dt;
       r.ctx.gore = gore;
       watcher.dispose();
     }

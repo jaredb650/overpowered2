@@ -163,11 +163,11 @@ function toBind(a: ArchetypeData, bone: THREE.Bone, boneIndex: number, point: TH
  * Opens the skin of a body (gore overhaul 2, stage 1; anatomy/open.ts): what the three calls on a body and on a loose
  * limb share. Nothing on a machine, on anything that is not a humanoid, or with the layer switched off (`?underskin=0`).
  */
-function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number): boolean {
+function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, tag = 0): boolean {
   if (!bone || !a.interior || a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
   toBind(a, bone, boneIndex, point);
   const o = openSpec;
-  o.depth = depth; o.char = char; o.ragged = ragged;
+  o.depth = depth; o.char = char; o.ragged = ragged; o.tag = tag;
   const end = SEGMENT_END[boneIndex];
   if (shape === OpenShape.band && end !== undefined && a.flesh) {
     // A band right round the limb: its middle on the bone's own line, nearest the point, kept off the joints at each
@@ -1178,10 +1178,15 @@ export class Character implements CharacterInstance {
    * over 1 (to 2) makes the wall steeper, so the hole is open nearly to its edge. `ragged` 0 a clean edge to 1 torn (a
    * round's is 0.6): a scripted tunnel (gore/breaks.ts) asks for a clean, steep one.
    */
-  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6): boolean {
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6, tag = 0): boolean {
     if (this.hidden[boneIndex]) return false;
-    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner.
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged));
+    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner. `tag`: whose it is, to close it by.
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, tag));
+  }
+
+  /** Closes the openings tagged `tag` (a stab hole's two bores, gore/stabHole.ts): the skin is whole there again. */
+  closeOpenings(tag: number): boolean {
+    return this.opened(this.opens.removeTag(tag) > 0);
   }
 
   /**

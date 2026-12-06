@@ -421,6 +421,9 @@ export class BloodSurfacePool {
   private visitStamp = 1;
 
   constructor() {
+    // The soak's ragged edge (65,536 texels of noise) is made now, as the game loads, not on the first wound to bleed: there
+    // it was most of a 3 ms paint (the first katana stab hole of a session cost 5 ms against 0.5 for the rest).
+    soakEdgeTable();
     const tex = new THREE.DataArrayTexture(this.data, BLOOD_MAP_SIZE, BLOOD_MAP_SIZE, BLOOD_MAP_LAYERS);
     tex.format = THREE.RGFormat;
     tex.type = THREE.UnsignedByteType;

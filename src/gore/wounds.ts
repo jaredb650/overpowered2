@@ -9,7 +9,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
-import { edgeOf, STAB_HOLE, stabHoles } from './stabHole';
+import { edgeOf, STAB_HOLE, stabHoles, stabScale } from './stabHole';
 import { bladeGashes, bladeLine, GASH, newGashLine } from './bladeGash';
 import { isKatanaSource } from '../audio/severSound';
 import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_SWELLS, pelletWeight, type CavityHold, type PelletHit, type PelletSwell } from './cavitation';
@@ -511,10 +511,12 @@ export class WoundPlanner {
     if (bone < 0) return;
     char.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') {
-      // A katana's stab in the trunk is a hole through him (gore/stabHole.ts), not a cut on the skin.
-      // A katana's stab in the trunk: its skin and what he wears are cut where it goes in and where it comes out (`stabSlot`),
-      // so the bore between them (gore's `stabHole`) shows daylight; the bore alone opens what is inside, not the skin.
-      if (!machine && stabHoles({ type: d.type, source: d.source, vaporize: d.vaporize, bone })) this.stabSlot(char, info, bone, point, d.dir, size);
+      // A katana's stab in the trunk or a limb is a hole through it (gore/stabHole.ts), not a cut on the skin: its skin and what
+      // he wears are cut where it goes in and where it comes out (`stabSlot`), the limb's the limb's size, so the bore between
+      // them (gore's `stabHole`) shows daylight; the bore alone opens what is inside, not the skin.
+      if (!machine && stabHoles({ type: d.type, source: d.source, vaporize: d.vaporize, bone })) {
+        this.stabSlot(char, info, bone, point, d.dir, size * stabScale(bone, char.rig.bones[bone]?.hit?.radius));
+      }
       // The katana's cut along its blade's line, the whole way across what it met (bladeGash.ts); the energy blade's is its
       // glowing seam (gore's `wound`), no cut.
       else if (!machine && bladeGashes(d)) {

@@ -23,12 +23,14 @@ import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { REACH, bodyDir, checkScene, sampleCamera, type Body, type SceneApi, type V3 } from '../scene';
+import { precutDrift } from '../precutCheck';
+import { KatanaSlice } from '../../../../gore/sliced';
 import rise, {
   CALL_SOUNDS, CUT, DRAW, HELD, HIP, HIP_DOWN, HIP_OFF, HOLD, KILL, LEFT_FROM, LEFT_ON, LENGTH, LINE, MONO_ALONG, MONO_EDGE, PART,
-  PASS_MAX, PASS_MIN, READY, SHAKE_AT, SHOW, SKIN, SLICE, STOP, SWING_NORMAL, SWING_TILT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, WIND,
+  PASS_MAX, PASS_MIN, READY, SHAKE_AT, SHOW, SKIN, SLICE, STOP, SWING_NORMAL, SWING_TILT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, WIND, FREEZE, FROZEN_TREMBLE, PRECUT_AT,
   clipAt, riseFrame, risePose, through, type PlaneKey,
 } from './katanaRise';
-import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -101,8 +103,9 @@ describe('the rising split: its numbers', () => {
     expect(k.slice).toBe(SLICE);
     expect(k.part).toBe(1.2);
     expect(k.slide).toBe(0.8);
-    // Gore's plain hold (0.14 s): the scene asks for no other, and for no more planes.
-    expect(k.hold).toBeUndefined();
+    // The 0.14 s hold the scene is timed on (`PART`), asked for since gore's own went to 0.22; no more planes.
+    expect(k.hold).toBe(0.14);
+    expect(PART - KILL).toBeCloseTo(k.hold!, 6);
     expect(k.more).toBeUndefined();
     expect(k.fling).toBeUndefined();
     expect(k.gib).toBeUndefined();
@@ -141,10 +144,11 @@ describe('the rising split: its numbers', () => {
 
   it('every sound is a catalog id, at the table\'s times (K21)', () => {
     const at = (id: string): number => (rise.cues.find(c => 'sound' in c && c.sound === id) as { t: number } | undefined)?.t ?? NaN;
-    expect(at('sword_windup')).toBe(0.24);
+    expect(at('katana_guard_raise')).toBe(0.24);
     expect(at('gear_rustle')).toBe(0.26);
-    expect(at('sword_swing')).toBe(CUT);
-    expect((rise.cues.find(c => 'sound' in c && c.sound === 'sword_swing') as { pitch?: number }).pitch).toBe(0.8);
+    // The swing stack peaks on the cut through him (SWING_PEAK), the energy blade's own swing with it.
+    expect(at('katana_swing_heavy')).toBeCloseTo(KILL - SWING_PEAK.katana_swing_heavy, 6);
+    expect(rise.cues.some(c => 'call' in c && c.call === SHAKE_CALL.energySwing && Math.abs(c.t - at('katana_swing_heavy')) < 1e-9)).toBe(true);
     for (const c of rise.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
     const call = (name: string): number => (rise.cues.find(c => 'call' in c && c.call === name) as { t: number } | undefined)?.t ?? NaN;
@@ -159,22 +163,43 @@ describe('the rising split: its numbers', () => {
     expect(rise.cues.find(c => 'kick' in c)).toEqual({ t: KILL, kick: [0.04, 0.02] });
   });
 
-  it('his pose: flare 0 on every key, fists up beside his head, afraid, leaning back; still for the last 0.10 s (K11)', () => {
+  it('his pose: flare 0 on every key, fists up beside his head, afraid, leaning back; frozen for the precut; still for the last 0.10 s (K11)', () => {
     for (const k of rise.victim) {
       expect(k.shape.flare).toBe(0);
       expect(k.shape.hands).toBe(1);
       expect(k.shape.x!).toBeLessThanOrEqual(0.16);
-      // Never a dummy standing dead still.
-      expect(k.shape.tremble!).toBeGreaterThanOrEqual(1);
+      // Never a dummy standing dead still: trembling, and once frozen with fear, still shivering.
+      expect(k.shape.tremble!).toBeGreaterThanOrEqual(k.t >= FREEZE ? FROZEN_TREMBLE : 1);
       expect(k.shape.tremble!).toBeLessThanOrEqual(2.5);
       expect(k.t).toBeLessThanOrEqual(KILL - 0.1);
     }
+    // Afraid and trembling until he freezes as the blade goes back, before the precut.
+    expect(rise.victim.filter(k => k.t < FREEZE).every(k => k.shape.tremble! >= 1.8)).toBe(true);
+    expect(FREEZE).toBeLessThan(PRECUT_AT);
+    expect(FROZEN_TREMBLE).toBeGreaterThan(0);
     const last = rise.victim[rise.victim.length - 1]!;
     expect(last.t).toBe(WIND);
     expect(last.pull).toBe(-0.04);
     expect(last.shape.bend).toBe(-0.1);
     expect(last.shape.head).toBe(-0.2);
-    expect(last.shape.tremble).toBe(2.2);
+    expect(last.shape.tremble).toBe(FROZEN_TREMBLE);
+  });
+
+  it('prepares the cut ahead: precut on the kill\'s own plane at the top of the wind-up, 4 frames and more before the kill', () => {
+    const at = rise.cues.filter(c => 'call' in c && c.call === 'rise:precut').map(c => c.t);
+    expect(at).toEqual([PRECUT_AT]);
+    expect(PRECUT_AT).toBeGreaterThanOrEqual(WIND);
+    expect(KILL - PRECUT_AT).toBeGreaterThanOrEqual(4 / 60);
+    for (let i = 1; i < rise.cues.length; i++) expect(rise.cues[i]!.t).toBeGreaterThanOrEqual(rise.cues[i - 1]!.t);
+  });
+
+  it('he stays within gore\'s 2 cm of the precut pose to the kill, so the kill frame takes it (stand and kneel, Trooper and Brute)', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      for (const type of ['trooper', 'brute'] as const) {
+        const moved = precutDrift(rise, body, PRECUT_AT, KILL, type);
+        expect(moved, `${body} ${type}: ${(moved * 100).toFixed(2)} cm`).toBeLessThanOrEqual(KatanaSlice.poseSlack * 0.75);
+      }
+    }
   });
 
   it('the eye sinks 0.09 m and more in the wind-up and rises 0.14 m and more through the cut; level again by the shake (9.4, K2, K10)', () => {
@@ -756,7 +781,7 @@ describe('the rising split: the hooks', () => {
     for (const name of ['rise:trailOn', 'rise:crescent', 'rise:slice', 'rise:part', 'rise:trailOff']) rise.hooks!.cue!(f.api, name);
     rise.hooks!.killed!(f.api);
     expect(f.calls).toEqual([
-      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:flesh_slice', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
+      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:katana_slice_half', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
     ]);
   });
 
@@ -768,9 +793,9 @@ describe('the rising split: the hooks', () => {
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) rise.hooks!.cue!(f.api, name);
     expect(f.calls).toContain('crescent:slice:2.4:1.2:wave');
     expect(f.calls).toContain('sparks:18');
-    expect(f.calls).toContain('sound:lance_plasma');
+    expect(f.calls).toContain('sound:katana_energy_sear');
     expect(f.calls).toContain('beam:0');
-    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:flesh_slice' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
+    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:katana_slice_half' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
   });
 });
 
@@ -949,11 +974,11 @@ describe('the rising split on the real Outpost', () => {
         expect(d.source).toBe('execute_katanaRise');
         expect(d.type).toBe('slash');
         expect(d.region).toBe('chest');
-        // The slice: once, on the table's plane in his own axes, with the parting speeds and gore's plain hold.
+        // The slice: once, on the table's plane in his own axes, with the parting speeds and the scene's 0.14 s hold.
         expect(g.slices).toHaveLength(1);
         const want = bodyDir(kills[0]!.yaw, SLICE.normal, new THREE.Vector3()).normalize();
         expect(deg(g.slices[0]!.normal.angleTo(want))).toBeLessThan(0.5);
-        expect(g.slices[0]!.d.sliceOpts).toEqual({ part: 1.2, slide: 0.8 });
+        expect(g.slices[0]!.d.sliceOpts).toEqual({ hold: 0.14, part: 1.2, slide: 0.8 });
         expect(g.slices[0]!.d.vaporize === true).toBe(energy);
         // The katana: shown at 0.18 in the right hand by its grip, hidden under the screen in the shake.
         expect(g.props).toEqual(['katana:R:true:gripR', 'katana:R:false:']);
@@ -975,22 +1000,24 @@ describe('the rising split on the real Outpost', () => {
           expect(at(what), what).toBeGreaterThanOrEqual(t - 1e-6);
           expect(at(what), what).toBeLessThan(t + 1 / 60 + 1e-6);
         };
-        near('sword_windup', 0.24);
+        near('katana_guard_raise', 0.24);
         near('gear_rustle', 0.26);
-        near('sword_swing', CUT);
+        near('katana_swing_heavy', KILL - SWING_PEAK.katana_swing_heavy);
         near('fx.slash', 0.51);
         near('camera.addTrauma(0.35)', KILL);
         near('camera.kick(0.04,0.02)', KILL);
         if (energy) {
           near('fx.sparks', KILL);
-          near('lance_plasma', KILL);
+          near('katana_energy_swing', KILL - SWING_PEAK.katana_swing_heavy);
+          near('katana_energy_sear', KILL);
           near('katana_energy_off', SHAKE_AT + SHAKE.lower);
-          expect(g.log.some(l => ['flesh_slice', 'blood_spray_jet', 'blood_drip', 'katana_flick'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
+          expect(g.log.some(l => ['katana_slice_half', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
         } else {
           near('fx.bloodHit', KILL);
-          near('flesh_slice', KILL);
+          near('katana_slice_half', KILL);
           near('blood_spray_jet', PART);
-          near('katana_flick', SHAKE_AT + SHAKE.whoosh);
+          near('katana_exec_blood_shake', SHAKE_AT + SHAKE.whoosh);
+          expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(false);
           near('blood_drip', SHAKE_AT + SHAKE.drip);
           expect(g.log.some(l => l.what.startsWith('fx.sparks'))).toBe(false);
         }

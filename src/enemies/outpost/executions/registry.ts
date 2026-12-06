@@ -31,13 +31,14 @@ export const SCENES: readonly ExecScene[] = [
 ];
 
 /**
- * The katana's executions, on or off (owner, 2026-12-06: off on the live site until the katana scenes are finished). Off,
+ * The katana's executions, on or off (owner, 2026-12-06: off on the live site until the katana scenes were finished; on since
+ * they are). Off,
  * the game never offers a katana scene (`katana*`, the stab and the rising split included): with the katana in hand the
  * ordinary scenes play and the head stomp stays the downed finisher, as before the katana work. The rear takedowns stay on
  * with any weapon. `SCENES` keeps every scene file either way (the contract tests and the executions sandbox reach them by
  * id); the game picks from `scenesInPlay()`.
  */
-export const KATANA_EXECUTIONS = false;
+export const KATANA_EXECUTIONS = true;
 
 /** A katana scene: one the katana owns (`weapons: ['sword']`), or any `katana*` id (its placeholders included). */
 export const isKatanaScene = (s: ExecScene): boolean => s.id.startsWith('katana') || (s.weapons?.includes('sword') ?? false);

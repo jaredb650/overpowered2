@@ -1223,6 +1223,8 @@ function katana(
 }
 /** Seconds from the start of a katana stab's chop (`katana_stab_hit`) to its pull-out (`katana_stab_rip`): past the chop's main hit. */
 export const STAB_RIP_GAP = 0.18;
+/** Seconds of the owner's chop each of the flurry's stabs 1 to 5 plays (`katana_flurry_hit`): up to where the next one lands. */
+export const FLURRY_CHOP = 0.11;
 const takesOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name}_${i + 1}`);
 
 /** A swing heard in the swinger's head: never thinned by a crowd of hits. */
@@ -1294,7 +1296,8 @@ const katanaSamples: SoundDef[] = [
     ...MIX.loop3d, near: 2, far: 12, volume: KATANA_HUM.level / KATANA_HUM.loud, id: 'katana_energy_hum', kind: 'sample', loop: true,
     file: 'katana/katana_energy_hum.mp3', fallback: 'railgun_charge_loop',
   },
-  // For the katana executions, not played yet: a slow quiet draw, the chest stab and twist, the blood flicked off, the sheath.
+  // For the katana executions: a slow quiet draw and the sheath (not played yet), the chest stab's twist and the blood flicked off
+  // (scenes/katanaStab.ts, katanaSkewer.ts, katanaShake.ts).
   katana('katana_exec_draw_quiet', takesOf('katana_exec_draw_quiet', 2), 0.12, 'weapon_draw_blade', 'foley', KATANA_HANDS),
   katana('katana_exec_stab_twist', takesOf('katana_exec_stab_twist', 2), 0.24, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
   katana('katana_exec_blood_shake', takesOf('katana_exec_blood_shake', 2), 0.14, 'sword_sweep', 'foley', KATANA_HANDS),
@@ -1311,6 +1314,22 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+];
+
+/**
+ * The beheading v3's layers under the owner's `katana_behead` (katana_behead_layers / katana_behead_full), at v3's own
+ * balance (1.6 to 2.6 over their levels) times BEHEAD_LAYER_SCALE. Measured as the bank plays them (lead silence cut, pack
+ * loudness matched by `trimFor`, loudest 50 ms on the game's meter): at v3's levels the layers were 7.0 dB over the owner's
+ * file (meter 1.007 against 0.450) and peaked 7.6 dB over it. At 0.25 (-12 dB) they sit 5.0 dB under it (0.252), the two
+ * together read 0.471 (+0.4 dB on the owner's file alone) and peak 0.6 dB over it: one hit, the owner's on top.
+ */
+const BEHEAD_LAYER_SCALE = 0.25;
+const BEHEAD_LAYERS: readonly SoundLayer[] = [
+  { id: 'sword_flesh', pitch: 0.74, volume: 2.6 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_neck_snap', delay: 0.012, volume: 2.4 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_head_pop', delay: 0.035, volume: 2.2 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_bleed_gush', delay: 0.08, volume: 1.8 * BEHEAD_LAYER_SCALE },
+  { id: 'blood_spray_jet', delay: 0.17, volume: 1.6 * BEHEAD_LAYER_SCALE },
 ];
 
 function stack(id: string, layers: readonly SoundLayer[]): SoundDef {
@@ -1368,6 +1387,13 @@ const stacks: SoundDef[] = [
     { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
   ]),
   stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
+  // The katana beheading (scenes/katanaBehead.ts; owner, 2026-12-06: stack both, the owner's file the louder layer).
+  // `katana_behead` is the owner's own recording (katanaSamples) and plays on every beheading. `katana_behead_layers` is
+  // the beheading v3's built stack under it: a heavy wet chop (the sword in flesh, pitched down), the neck's crunch, the
+  // head coming off, then the gush and, a beat later, the jet. `katana_behead_full` plays the two as one hit, the owner's
+  // file 5 dB over the layers on the game's meter (see BEHEAD_LAYERS).
+  stack('katana_behead_layers', BEHEAD_LAYERS),
+  stack('katana_behead_full', [{ id: 'katana_behead' }, ...BEHEAD_LAYERS]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),
@@ -1400,6 +1426,17 @@ const stacks: SoundDef[] = [
   ]),
   stack('katana_stab_out', [
     { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  // The flurry's stabs 1 to 5 (owner, 2026-12-06): the owner's chop alone, no pull-out, so six stabs 0.09 s apart are heard as
+  // six (their six chop-and-rip pairs ran into one flat 0.9 s smear). Each is cut `FLURRY_CHOP` s in (the engine's 20 ms fade),
+  // as the next lands 0.115 to 0.135 s later in the game: the five takes ring 0.27 to 0.62 s, and whole, each stab after the
+  // first rose only 3 to 10 dB over the one before. The start is untouched. The last stab is `katana_stab_in_out`, whole: its
+  // chop, then the one pull-out. On a kill (or into the body held on the blade) the chop is 1.2 louder, as the stab's.
+  stack('katana_flurry_hit', [
+    { id: 'katana_stab_hit', volume: 1, duration: FLURRY_CHOP },
+  ]),
+  stack('katana_flurry_hit_kill', [
+    { id: 'katana_stab_hit', volume: 1.2, duration: FLURRY_CHOP },
   ]),
   // The owner's stab alone, as they asked (2026-12-06): the whoosh layer the other swings keep is not under it.
   stack('katana_stab', [

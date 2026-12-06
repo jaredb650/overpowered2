@@ -53,6 +53,8 @@ const FRAG = /* glsl */ `
 export interface Sear {
   readonly materials: THREE.Material[];
   readonly k: { value: number };
+  /** The plane its seam glows along, in the piece's own frame: normal xyz, offset w. */
+  readonly plane: THREE.Vector4;
 }
 
 /** A burning copy of `base`, reading `u`. */
@@ -85,5 +87,5 @@ export function sear(
 ): Sear {
   const u = { uSear: { value: 0 }, uSearPlane: { value: new THREE.Vector4(normal.x, normal.y, normal.z, normal.dot(at)) } };
   const materials = lining ? [searing(skin, u), searing(cap, u), searing(lining, u)] : [searing(skin, u), searing(cap, u)];
-  return { materials, k: u.uSear };
+  return { materials, k: u.uSear, plane: u.uSearPlane.value };
 }

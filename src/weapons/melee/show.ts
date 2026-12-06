@@ -56,11 +56,12 @@ export class MeleeShow {
   }
 
   /**
-   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`.
-   * The others hold the dead body on that line on their screen until the `pull`.
+   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`,
+   * `cap` seconds at most (the stab's 0.5, the flurry's to its last stab). The others hold the dead body on that line on their
+   * screen until the `pull`.
    */
-  held(at: THREE.Vector3, line: THREE.Vector3): void {
-    this.tell('hold', at, line, null, 0, 0, '');
+  held(at: THREE.Vector3, line: THREE.Vector3, cap: number): void {
+    this.tell('hold', at, line, null, cap, 0, '');
   }
 
   /**
@@ -69,6 +70,15 @@ export class MeleeShow {
    */
   pull(at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
     this.tell('pull', at, back, null, 0, killed ? 1 : 0, '');
+  }
+
+  /**
+   * One of the flurry's stabs into the dead body it holds, or a secondary arm/torso crossing hole on living enemy `uid`, at
+   * `at` along `dir`, for `damage`, into bone `bone`: the others' copy of that body takes the same hole there
+   * (melee/stabSink.ts `stabLivingAt` / `stabCorpseAt`).
+   */
+  stab(at: THREE.Vector3, dir: THREE.Vector3, damage: number, bone: number, uid = 0): void {
+    this.tell('stab', at, dir, null, damage, bone, '', uid > 0 ? uid : undefined);
   }
 
   /**
@@ -93,7 +103,7 @@ export class MeleeShow {
     this.tell('kickBurst', point, dir, null, speed, 0, 'light');
   }
 
-  private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string): void {
+  private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string, uid?: number): void {
     if (!this.ctx.coop) return;
     const t = this.told;
     t.kind = kind;
@@ -105,6 +115,7 @@ export class MeleeShow {
     t.x = x;
     t.y = y;
     t.look = look;
+    t.uid = uid;
     this.ctx.events.emit('melee:fx', t);
   }
 }
