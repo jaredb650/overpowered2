@@ -19,6 +19,7 @@
  *   5. THE SHAKE       (1.10 to 1.75)  katanaShake.ts down to bottom-right
  */
 import * as THREE from 'three';
+import { HumanoidBone as HB } from '../../../../characters/rig';
 import { inOut, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
@@ -688,13 +689,16 @@ function cue(api: SceneApi, name: string): void {
     case CALL.impale:
       api.point('belly', _c);
       api.bodyDir(BACK_SPRAY_DIR, _d).normalize();
+      ctx.gore.wound(api.char, {
+        amount: 0, type: 'slash', point: _c.clone(), dir: _d.clone(), force: 0,
+        source: 'execute_katanaSkewer', region: 'abdomen', bone: HB.spine,
+        vaporize: energy || undefined,
+        stab: { blade: 'katana', through: false },
+      }, 0.8);
       if (energy) {
         ctx.fx.sparks(_c, _d, 16, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
-        ctx.gore.wound(api.char, {
-          amount: 0, type: 'slash', point: _c.clone(), dir: _d.clone(), force: 0, source: 'execute_katanaSkewer', region: 'abdomen',
-        }, 0.8);
         ctx.fx.bloodHit(_c, _d, 1.3);
         api.katana.blood(0.6);
         // The blade into his belly.

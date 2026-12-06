@@ -1292,10 +1292,22 @@ export class Executions {
       else _d.subVectors(_c, ctx.player.eye).normalize();
       ctx.fx.bloodHit(_c, _d, c.amount);
     } else if ('mark' in c) {
-      if (!run.e.alive) return;
-      victimPoint(run.char, c.mark, undefined, _c);
-      _d.subVectors(_c, ctx.player.eye).normalize();
-      ctx.gore.wound(run.char, this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0), c.severity);
+      if (!run.e.alive && !c.stab) return;
+      if (c.entry) victimPoint(run.char, c.entry.at, c.entry.off, _c);
+      else victimPoint(run.char, c.mark, undefined, _c);
+      if (c.dir) bodyDir(run.e.yaw, c.dir, _d).normalize();
+      else _d.subVectors(_c, ctx.player.eye).normalize();
+      const d = this.damage(run, c.type, regionOf(c.mark), _c, _d, 0, 0);
+      if (c.bone !== undefined) d.bone = c.bone;
+      if (c.stab) {
+        d.stab = {
+          blade: c.stab.blade,
+          through: c.stab.through,
+          snap: c.stab.snap,
+          edge: c.stab.edge ? bodyDir(run.e.yaw, c.stab.edge, new THREE.Vector3()).normalize() : undefined,
+        };
+      }
+      ctx.gore.wound(run.char, d, c.severity);
     } else if ('say' in c) {
       if (c.say === 'victim') { if (run.e.alive) victimLine(this.o, run.s, run.state); }
       else witnessLine(this.o, run.s, run.scene.id);
@@ -2331,6 +2343,12 @@ class Api implements SceneApi {
     bodyDir(run.e.yaw, dir, _as).normalize().multiplyScalar(speed);
     // Outpost keeps its floor guns private; the thrown one is the drop that `dropWeapon` just made.
     (this.x.o as unknown as { dropped: DroppedWeapons }).dropped.fling(at, _as);
+  }
+  burstStabPlates(point: THREE.Vector3, dir: THREE.Vector3): number {
+    const run = this.r;
+    const d = this.x.damage(run, 'slash', 'chest', point, dir, 0, 30);
+    if (run.energy && run.scene.weapons?.includes('sword')) d.vaporize = true;
+    return this.x.o.burstStabPlates?.(run.e, point, dir, d) ?? 0;
   }
   holdLimb(viewPoint: THREE.Vector3 | null, velocity?: THREE.Vector3): void {
     const run = this.r;

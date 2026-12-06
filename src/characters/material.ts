@@ -708,7 +708,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float runBlood = hasBloodMap ? 0.0 : blood;
     float stainScale = hasBloodMap ? 0.55 : 1.0;
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
-    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0;
+    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0, edgeSear = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
@@ -739,8 +739,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float dist = op2Slot(vBind, t0, t1, axis, along, off, radius);
       float past = op2SlotEnds(along, OP2_SKIN_ABOVE, op2SkinBelow(t1.w));
       if (past > t0.w) continue;
-      // Fire seals what it burns.
-      if (kind != OP2_DENT && kind != OP2_BURN) {
+      // Fire and the energy blade seal what they burn: no blood stain round a sear or burn.
+      if (kind != OP2_DENT && kind != OP2_BURN && kind != OP2_SEAR) {
         // Below the wound it runs in rivulets on fallback bodies without a dynamic UV blood map.
         float below = smoothstep(0.0, 0.05, -off.y) * runBlood;
         float rivulet = texture2D(tDetail, vec2(vBind.x * 4.1 + vBind.z * 3.3, vBind.y * 0.11 + t0.x)).a - 0.5;
@@ -756,6 +756,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
         pit = max(pit, smoothstep(0.003, -0.002, m));
         torn = max(torn, smoothstep(radius * 0.5, 0.0, abs(m)));
       } else {
+        if (kind == OP2_SEAR) {
+          scorch = max(scorch, smoothstep(1.8, 0.85, (dist + past * 2.0) / max(radius, 0.008) + tear * 0.25));
+        }
         float wander = mix(tear, tearBig, smoothstep(0.02, 0.06, t1.w));
         float m = dist + past * 2.0 - radius * (1.0 + wander * mix(0.1, 0.55, ragged)) + tearFine * mix(0.3, 1.0, ragged);
         if (kind == OP2_CRATER) m -= radius * op2Lobes(off, axis, t0.xyz) * smoothstep(0.035, 0.055, radius);
@@ -763,8 +766,9 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edge = m;
           edgeAt = t0.xyz;
           edgeAxis = axis;
-          rimWidth = kind == OP2_GASH ? 0.007 : clamp(radius * 0.45, 0.006, 0.03);
+          rimWidth = kind == OP2_GASH ? 0.007 : kind == OP2_SEAR ? clamp(radius * 0.55, 0.007, 0.022) : clamp(radius * 0.45, 0.006, 0.03);
           edgeGash = kind == OP2_GASH ? 1.0 : 0.0;
+          edgeSear = kind == OP2_SEAR ? 1.0 : 0.0;
           funnel = min(radius * 0.6, 0.022);
         }
       }
@@ -815,28 +819,36 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float streak = macro.a * 0.5 + micro.a * 0.5;
       sAlb = mix(mix(vec3(0.3, 0.04, 0.035), vec3(0.12, 0.009, 0.012), smoothstep(0.38, 0.62, streak)), vec3(0.02, 0.0015, 0.002), pow(inner, 1.4));
       // Charred: the crust's wall, cooked meat in its splits, black deep in.
-      sAlb = mix(sAlb, mix(mix(vec3(0.04, 0.022, 0.014), vec3(0.012, 0.009, 0.008), smoothstep(0.35, 0.65, streak)), vec3(0.004), pow(inner, 1.4)), wCooked);
-      sRough = mix(0.34, 0.85, wCooked);
+      sAlb = mix(sAlb, mix(mix(vec3(0.04, 0.022, 0.014), vec3(0.012, 0.009, 0.008), smoothstep(0.35, 0.65, streak)), vec3(0.004), pow(inner, 1.4)), max(wCooked, edgeSear));
+      sRough = mix(0.34, 0.85, max(wCooked, edgeSear));
       sMetal = 0.0;
       sWoundH -= rimWidth * 0.5 + inner * funnel * 0.45;
-      sBare = max(sBare, (1.0 - inner * 0.6) * 0.65 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - wCooked));
-      sCoal = max(sCoal, wCooked);
+      sBare = max(sBare, (1.0 - inner * 0.6) * 0.65 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - max(wCooked, edgeSear)));
+      sCoal = max(sCoal, max(wCooked, edgeSear));
+      if (edgeSear > 0.5) {
+        sGlow += vec3(2.4, 0.65, 0.12) * (1.0 - inner * 0.65);
+      }
     } else if (ring > 0.0) {
       // Bruised, then torn.
-      sAlb = mix(sAlb, vec3(0.035, 0.004, 0.008), ring * 0.8);
+      float cookedRim = max(wCooked, edgeSear);
+      sAlb = mix(sAlb, mix(vec3(0.035, 0.004, 0.008), vec3(0.014, 0.01, 0.009), edgeSear), ring * 0.8);
       vec3 raw = mix(vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
       // Charred: the crust broken back to dark cooked meat, not raw.
-      raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), wCooked);
+      raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), cookedRim);
       // A blade's cut (a gash): its lips are skin pulled apart, pale and a little raised, not torn and sunk.
-      raw = mix(raw, mix(vec3(0.36, 0.17, 0.14), vec3(0.2, 0.03, 0.025), smoothstep(0.55, 1.0, rim)), edgeGash * (1.0 - wCooked));
+      raw = mix(raw, mix(vec3(0.36, 0.17, 0.14), vec3(0.2, 0.03, 0.025), smoothstep(0.55, 1.0, rim)), edgeGash * (1.0 - cookedRim));
       sAlb = mix(sAlb, raw, rim);
-      sRough = mix(sRough, mix(0.26, 0.8, wCooked), ring);
+      sRough = mix(sRough, mix(0.26, 0.8, cookedRim), ring);
       sMetal *= 1.0 - rim;
       sWoundH -= rim * rim * rimWidth * mix(0.7, -0.5, edgeGash);
-      sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - wCooked));
+      sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - cookedRim));
+      sCoal = max(sCoal, ring * edgeSear);
+      if (edgeSear > 0.5) {
+        sGlow += vec3(2.2, 0.58, 0.1) * (rim * rim * 1.15 + ring * 0.18);
+      }
     }
     #ifdef OP2_KIT_HOLES
-    if (kit > 0.5 && ring > 0.0) {
+    if (kit > 0.5 && ring > 0.0 && edgeSear < 0.5) {
       // A round through kit is not raw meat at the edge (docs/notes/wounds.md, "Armour hit marks"). Spokes round the hole,
       // by the angle about the round's line, so they run outward whatever the hole's size: spoke picks each one's look.
       vec3 out_ = vBind - edgeAt;

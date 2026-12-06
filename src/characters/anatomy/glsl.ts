@@ -142,6 +142,7 @@ export const WOUND_COMMON = /* glsl */ `
 #define OP2_BURN ${K.burn}
 #define OP2_GRAZE ${K.graze}
 #define OP2_DENT ${K.dent}
+#define OP2_SEAR ${K.sear}
 #define OP2_STAIN_RADII ${STAIN_RADII.toFixed(3)}
 #define OP2_STAIN_MARGIN ${STAIN_MARGIN.toFixed(3)}
 // Every model's bone texture is the same size, which spares each fetch an integer divide.

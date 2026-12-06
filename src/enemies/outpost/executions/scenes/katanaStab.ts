@@ -491,14 +491,9 @@ function cue(api: SceneApi, name: string): void {
       break;
     case CALL.mark:
       readChest(api);
+      api.burstStabPlates?.(_H, DOWN);
       if (energy) {
         ctx.fx.sparks(_H, UP, 10, SPARK);
-      } else if (api.enemy.alive) {
-        const d: DamageInfo = {
-          amount: 0, type: 'slash', point: _H.clone(), dir: DOWN.clone(), force: 0,
-          source: 'execute_katanaStab', region: 'chest',
-        };
-        ctx.gore.wound(api.char, d, 1.0);
       }
       break;
     case CALL.impact:
@@ -513,7 +508,16 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('katana_slice_kill', { position: _H });
       }
       break;
-    case CALL.twist:
+    case CALL.twist: {
+      api.topOf('core', _tip);
+      horizDir(_fwd, _right, EDGE0_RAD + TWIST_RAD, _e1);
+      const d: DamageInfo = {
+        amount: 0, type: 'slash', point: _tip.clone(), dir: DOWN.clone(), force: 0,
+        source: 'execute_katanaStab', region: 'chest', bone: HB.chest,
+        vaporize: energy || undefined,
+        stab: { blade: 'katana', through: true, edge: _e1.clone() },
+      };
+      ctx.gore.wound(api.char, d, 1.0);
       if (energy) {
         ctx.fx.sparks(_H, UP, 10, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _H, volume: 0.6 });
@@ -521,6 +525,7 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('katana_exec_stab_twist', { position: _H });
       }
       break;
+    }
     case CALL.spray:
       if (energy) {
         ctx.fx.sparks(_H, UP, 20, SPARK);

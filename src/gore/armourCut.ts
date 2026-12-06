@@ -106,3 +106,98 @@ export function matchPlates(mask: number, bones: readonly number[], guestBones: 
   }
   return out;
 }
+
+const _invM = new THREE.Matrix4();
+const _lo = new THREE.Vector3();
+const _lp = new THREE.Vector3();
+const _ld = new THREE.Vector3();
+
+/**
+ * Whether the stab line `point + t * dir` (for `t` in `[minT, maxT]`, world metres, `dir` unit length) pierces the
+ * oriented box `box` placed by `m`, with `inset` trimmed off each half-size (keeping at least 2 mm thickness so flat
+ * chest plates remain hittable). Zero allocations.
+ */
+export function boxStabbed(
+  box: THREE.Box3,
+  m: THREE.Matrix4,
+  point: THREE.Vector3,
+  dir: THREE.Vector3,
+  inset: number = ARMOUR_CUT.inset,
+  minT = -0.15,
+  maxT = 0.65,
+): boolean {
+  if (box.isEmpty()) return false;
+  if (m.determinant() === 0) return false;
+  _invM.copy(m).invert();
+  _lo.copy(point).applyMatrix4(_invM);
+  _lp.copy(point).add(dir).applyMatrix4(_invM);
+  _ld.subVectors(_lp, _lo);
+
+  const cx = (box.min.x + box.max.x) * 0.5;
+  const cy = (box.min.y + box.max.y) * 0.5;
+  const cz = (box.min.z + box.max.z) * 0.5;
+  const hx = Math.max(0.002, (box.max.x - box.min.x) * 0.5 * (1 - inset));
+  const hy = Math.max(0.002, (box.max.y - box.min.y) * 0.5 * (1 - inset));
+  const hz = Math.max(0.002, (box.max.z - box.min.z) * 0.5 * (1 - inset));
+
+  let tMin = minT;
+  let tMax = maxT;
+  // X slab
+  if (Math.abs(_ld.x) < 1e-8) {
+    if (_lo.x < cx - hx || _lo.x > cx + hx) return false;
+  } else {
+    let t1 = (cx - hx - _lo.x) / _ld.x;
+    let t2 = (cx + hx - _lo.x) / _ld.x;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return false;
+  }
+  // Y slab
+  if (Math.abs(_ld.y) < 1e-8) {
+    if (_lo.y < cy - hy || _lo.y > cy + hy) return false;
+  } else {
+    let t1 = (cy - hy - _lo.y) / _ld.y;
+    let t2 = (cy + hy - _lo.y) / _ld.y;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return false;
+  }
+  // Z slab
+  if (Math.abs(_ld.z) < 1e-8) {
+    if (_lo.z < cz - hz || _lo.z > cz + hz) return false;
+  } else {
+    let t1 = (cz - hz - _lo.z) / _ld.z;
+    let t2 = (cz + hz - _lo.z) / _ld.z;
+    if (t1 > t2) { const tmp = t1; t1 = t2; t2 = tmp; }
+    if (t1 > tMin) tMin = t1;
+    if (t2 < tMax) tMax = t2;
+    if (tMin > tMax) return false;
+  }
+  return tMax >= minT && tMin <= maxT;
+}
+
+/**
+ * The armour pieces (`pieces[i]`, null for one not on him) that a stab along `(point, dir)` passes through, as a bit
+ * mask (bit i for `pieces[i]`). Used by `katanaStab` to burst any chest/back plate the blade plunges through.
+ */
+export function armourStab(
+  pieces: readonly (ArmourPiece | null)[],
+  point: THREE.Vector3,
+  dir: THREE.Vector3,
+  inset: number = ARMOUR_CUT.inset,
+  minT = -0.15,
+  maxT = 0.65,
+): number {
+  if (dir.lengthSq() < 1e-12) return 0;
+  _n.copy(dir).normalize();
+  let mask = 0;
+  const count = Math.min(pieces.length, ARMOUR_CUT.max);
+  for (let i = 0; i < count; i++) {
+    const piece = pieces[i];
+    if (!piece) continue;
+    if (boxStabbed(piece.box, piece.matrixWorld, point, _n, inset, minT, maxT)) mask |= 1 << i;
+  }
+  return mask;
+}

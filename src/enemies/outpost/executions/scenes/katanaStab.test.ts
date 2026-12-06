@@ -264,7 +264,8 @@ function fakeApi(energy: boolean) {
         embers: () => calls.push('fx.embers'),
       },
       gore: {
-        wound: () => calls.push('gore.wound'),
+        wound: (_c: unknown, d?: { vaporize?: boolean; stab?: { blade: string; through?: boolean } }) =>
+          calls.push(`gore.wound:${Boolean(d?.vaporize)}:${d?.stab?.blade ?? 'none'}:${Boolean(d?.stab?.through)}`),
         bleedWound: (_c: unknown, _b: unknown, _p: unknown, tier: number) => calls.push(`gore.bleedWound:${tier}`),
       },
       audio: {
@@ -276,6 +277,7 @@ function fakeApi(energy: boolean) {
     toView: (w: THREE.Vector3, out: THREE.Vector3) => out.copy(w),
     hand: () => h,
     flick: (len: number) => calls.push(`flick:${len}`),
+    burstStabPlates: () => { calls.push('burstStabPlates'); return 0; },
     katana: {
       pose: () => calls.push('katana.pose'),
       poseOn: () => calls.push('katana.poseOn'),
@@ -295,7 +297,7 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     'stab:spray', 'stab:rip', 'stab:clear', 'stab:whoosh', 'stab:flick', 'stab:off',
   ];
 
-  it('steel: wound, bloodHit, bloodJet, arterial bleedWound tier 3, bloodDrip, flick(1.0), bloodied then cleaned', () => {
+  it('steel: plate burst, through stab wound, bloodHit, bloodJet, arterial bleedWound tier 3, bloodDrip, flick(1.0), bloodied then cleaned', () => {
     const f = fakeApi(false);
     stab.hooks!.begin!(f.api);
     f.calls.length = 0;
@@ -303,7 +305,8 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     stab.hooks!.killed!(f.api);
     expect(f.calls).toContain('trail:true');
     expect(f.calls).toContain('trail:false');
-    expect(f.calls).toContain('gore.wound');
+    expect(f.calls).toContain('burstStabPlates');
+    expect(f.calls).toContain('gore.wound:false:katana:true');
     expect(f.calls).toContain('fx.bloodHit');
     expect(f.calls).toContain('fx.bloodJet');
     expect(f.calls).toContain('gore.bleedWound:3');
@@ -320,11 +323,13 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).not.toContain('beam:0');
   });
 
-  it('energy blade: sparks, embers, katana_energy_sear, beam(0), katana_energy_off, zero blood and zero wet sounds', () => {
+  it('energy blade: seared through-stab wound, sparks, embers, katana_energy_sear, beam(0), katana_energy_off, zero blood and zero wet sounds', () => {
     const f = fakeApi(true);
     stab.hooks!.begin!(f.api);
     f.calls.length = 0;
     for (const c of allCues) stab.hooks!.cue!(f.api, c);
+    expect(f.calls).toContain('burstStabPlates');
+    expect(f.calls).toContain('gore.wound:true:katana:true');
     expect(f.calls).toContain('fx.sparks');
     expect(f.calls).toContain('fx.embers');
     expect(f.calls).toContain('sound:katana_energy_sear');
@@ -333,7 +338,7 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('beam:0');
     expect(f.calls).toContain('flick:1');
     const forbidden = [
-      'gore.wound', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
+      'gore.wound:false:katana:true', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
       'sound:katana_slice_kill', 'sound:katana_exec_stab_twist', 'sound:flesh_slosh',
       'sound:blood_spray_short', 'sound:katana_stab_rip', 'sound:katana_exec_blood_shake',
     ];

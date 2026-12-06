@@ -112,7 +112,20 @@ export type Cue =
   | { t: number; sound: string; at?: VictimPoint; volume?: number; pitch?: number }   // catalog id, played at him
   | { t: number; shake: number } | { t: number; kick: readonly [number, number] } | { t: number; fov: readonly [number, number] }
   | { t: number; blood: VictimPoint; amount: number; dir?: V3 }                       // fx only
-  | { t: number; mark: VictimPoint; severity: number; type: DamageType }              // gore.wound: a mark, never a hit
+  | {
+      t: number;
+      mark: VictimPoint;
+      severity: number;
+      type: DamageType;
+      /** Optional exact entry anchor (victim point + bone-axis offset) instead of `mark`. */
+      entry?: { at: VictimPoint; off?: V3 };
+      /** Optional explicit bone index for the wound (e.g. `HB.neck` or `HB.head`). */
+      bone?: number;
+      /** Optional inward blade direction in victim body axes. */
+      dir?: V3;
+      /** Optional stab hole options (knife or katana slot, entry-only or through, optional edge axis in victim body axes). */
+      stab?: { blade: 'katana' | 'knife'; through?: boolean; edge?: V3; snap?: boolean };
+    }                                                                                 // gore.wound: a mark, never a hit
   | { t: number; say: 'victim' | 'witness' }                                          // executions/voice.ts
   | { t: number; call: string };                                                      // hooks.cue(api, name)
 
@@ -282,6 +295,8 @@ export interface SceneApi {
   flick(length: number): void;
   /** His gun leaves his hands, thrown along `dir` (his body axes) at `speed` m/s. */
   dropGun(dir: V3, speed: number): void;
+  /** Bursts any armour plate still worn on him that the stab ray through `point` along `dir` (world) crosses. */
+  burstStabPlates?(point: THREE.Vector3, dir: THREE.Vector3): number;
 }
 
 /** The katana in the scene's hands (piece E2's hand layer, through the core). */

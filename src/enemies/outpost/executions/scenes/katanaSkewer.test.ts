@@ -463,7 +463,7 @@ function fakeApi(energy = false) {
     ctx: {
       audio: { play: (id: string) => calls.push(`sound:${id}`) },
       gore: {
-        wound: () => calls.push('gore:wound'),
+        wound: (_c: unknown, d?: DamageInfo) => calls.push(`gore:wound:${Boolean(d?.vaporize)}`),
         tearOpen: (_c: unknown, a: THREE.Vector3, b: THREE.Vector3, d: DamageInfo) => calls.push(`tearOpen:${a.distanceTo(b).toFixed(2)}:${!!d.vaporize}`),
       },
       fx: {
@@ -530,7 +530,7 @@ describe('gut and rip: the hooks', () => {
       gutRip.hooks!.cue!(f.api, name);
     }
     gutRip.hooks!.killed!(f.api);
-    expect(f.calls).toContain('gore:wound');
+    expect(f.calls).toContain('gore:wound:false');
     expect(f.calls).toContain('bloodHit:1.3');
     expect(f.calls).toContain('bloodDrip');
     expect(f.calls).toContain('bloodJet:1.4');
@@ -559,6 +559,7 @@ describe('gut and rip: the hooks', () => {
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) {
       gutRip.hooks!.cue!(f.api, name);
     }
+    expect(f.calls).toContain('gore:wound:true');
     expect(f.calls).toContain('precut:1:true:true');
     expect(f.calls).toContain('sparks:16');
     expect(f.calls).toContain('sparks:18');
@@ -569,7 +570,7 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toContain('beam:0');
     expect(f.calls.some(c => c.startsWith('tearOpen:') && c.endsWith(':true'))).toBe(true);
     const forbidden = new Set([
-      'gore:wound', 'blood:1', 'blood:0.6', 'blood:0.9',
+      'gore:wound:false', 'blood:1', 'blood:0.6', 'blood:0.9',
       'sound:katana_flesh_hit', 'sound:flesh_slosh', 'sound:katana_exec_stab_twist', 'sound:katana_exec_blood_shake',
       'sound:flesh_tear', 'sound:exec_bleed_gush', 'sound:gib_squelch', 'sound:katana_slice_half',
       'sound:bone_snap', 'sound:blood_spray_jet', 'sound:organ_splat', 'sound:limb_thud',
