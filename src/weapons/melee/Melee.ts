@@ -79,7 +79,7 @@ const SIDE_BLOW = [0.55, 0.3] as const;
  * started early enough to peak as the blow lands. A sound loudest later than the blow starts on the click: its start is never cut.
  */
 const SOUND_PEAK: Readonly<Record<string, number>> = {
-  katana_swing_light: 0.04, katana_swing_heavy: 0.05, katana_stab: 0.01, katana_cleave: 0.03, katana_tornado: 0.1, katana_wave: 0.17,
+  katana_swing_light: 0.09, katana_swing_heavy: 0.095, katana_stab: 0.03, katana_cleave: 0.05, katana_tornado: 0.09, katana_wave: 0.08,
 };
 
 /**
