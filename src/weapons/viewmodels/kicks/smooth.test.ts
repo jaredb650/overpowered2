@@ -1,0 +1,90 @@
+/**
+ * The flying knee moves smoothly on screen (owner, 2026-12-06: "it's not using keyframes... like a stop-motion picture").
+ * `smooth.ts` plays the move frame by frame at 60 and 144 fps and measures each frame's biggest knee or ankle move on the
+ * 1440x900 picture, in % of its height.
+ *
+ * `KICK_SMOOTH_PRINT=1 npx vitest run src/weapons/viewmodels/kicks/smooth.test.ts` prints every kick's numbers.
+ */
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import type { KickMove } from '../../../core/gameplay';
+import { FLYING_KNEE, timesOf } from '../../melee/kickData';
+import { KNEE_TIMES } from './air';
+import { KICK_DEFS } from './index';
+import { STILL, frameSteps, smoothness } from './smooth';
+import { kneeOf } from './solve';
+import type { KickFrame, KickOut, LegPose } from './types';
+
+const newPose = (): LegPose => ({
+  hip: new THREE.Vector3(), ankle: new THREE.Vector3(), pole: new THREE.Vector3(0, 1, 0), toe: new THREE.Vector3(0, 0, -1), visible: false,
+});
+
+const T = timesOf('flyingKnee');
+
+describe('the flying knee moves smoothly, frame by frame', () => {
+  for (const fps of [60, 144]) {
+    for (const hit of [true, false]) {
+      const steps = frameSteps('flyingKnee', fps, hit ? T.impactAt : null);
+      const tag = `${fps} fps, ${hit ? 'hit' : 'miss'}`;
+      // The strike's own frames: the last 50 ms before the hit, and the frame the hit lands in.
+      const strike: [number, number] = [T.impactAt - 0.05, T.impactAt + 1 / fps];
+
+      it(`${tag}: no still frame next to one that jumps more than 5% of the picture`, () => {
+        expect(smoothness(steps, 5).stillNextToJump).toBe(0);
+      });
+
+      it(`${tag}: no frame moves more than 6% of the picture, but the strike's`, () => {
+        const s = smoothness(steps, 5, strike);
+        expect(s.maxStep, `at ${(s.maxAt * 1000).toFixed(0)} ms`).toBeLessThan(6);
+      });
+
+      it(`${tag}: during every transition the knee and foot move every frame`, () => {
+        // The rise, float and switch: from the left knee's first frame in the picture to the hit.
+        const firstSeen = steps.find(s => s.seen)!.t;
+        expect(firstSeen).toBeLessThan(KNEE_TIMES.leftPeak);
+        // The drop: from the hold's end to the knee's last frame in the picture.
+        const lastSeen = [...steps].reverse().find(s => s.seen)!.t;
+        expect(lastSeen).toBeGreaterThan(FLYING_KNEE.holdEnd + 0.1);
+        for (const s of steps) {
+          const moving = (s.t >= firstSeen && s.t <= T.impactAt) || (s.t > FLYING_KNEE.holdEnd + 1 / fps && s.t <= lastSeen);
+          if (moving) expect(s.step, `still at ${(s.t * 1000).toFixed(1)} ms`).toBeGreaterThanOrEqual(STILL);
+        }
+      });
+    }
+  }
+
+  it('the hit comes at full drive: the right knee speeds up all through the switch and is fastest as it lands', () => {
+    const def = KICK_DEFS.flyingKnee;
+    const out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
+    const f: KickFrame = { t: 0, u: 0, duration: T.duration, hitT: -1, time: 0, variant: 0, aim: 0 };
+    const knee = (t: number): THREE.Vector3 => {
+      f.t = t;
+      f.u = t / T.duration;
+      def.anim(f, out);
+      return kneeOf(out.R.hip, out.R.ankle, out.R.pole, new THREE.Vector3());
+    };
+    const ms = 0.001;
+    let prev = 0;
+    for (let t = T.chamberEnd + 0.01; t <= T.impactAt + 1e-9; t += ms) {
+      const speed = knee(t).distanceTo(knee(t - ms)) / ms;
+      expect(speed, `right knee at ${(t * 1000).toFixed(0)} ms`).toBeGreaterThanOrEqual(prev - 1e-6);
+      prev = speed;
+    }
+  });
+
+  if (process.env.KICK_SMOOTH_PRINT) {
+    it('prints every kick\'s numbers', () => {
+      for (const move of Object.keys(KICK_DEFS) as KickMove[]) {
+        const M = timesOf(move);
+        const row: string[] = [];
+        for (const fps of [60, 144]) {
+          for (const hit of [null, M.impactAt]) {
+            const s = smoothness(frameSteps(move, fps, hit), 5, [M.impactAt - 0.05, M.impactAt + 1 / fps]);
+            row.push(`${fps}${hit === null ? ' miss' : ' hit'}: max ${s.maxStep.toFixed(1)} @${(s.maxAt * 1000).toFixed(0)} still-by-jump ${s.stillNextToJump.toFixed(1)}`);
+          }
+        }
+        console.log(`${move.padEnd(15)} ${row.join(' | ')}`);
+      }
+    });
+  }
+});

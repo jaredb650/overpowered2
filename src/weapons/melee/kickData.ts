@@ -156,11 +156,18 @@ export const FLYING_SIDE_KICK = {
  * (23.8 measured on the Test Range) and bowls over or splats what is behind him. The ground knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
  */
 export const FLYING_KNEE = {
-  duration: 0.38,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
-  chamberEnd: 0.04,
-  impactAt: 0.08,
-  liveEnd: 0.26,
+  /**
+   * Slowed so the switch can be seen (owner, 2026-12-06: "way too fast, you can't even see it"). The left knee rises by 0.18
+   * and floats; the switch runs `chamberEnd` to `impactAt`, the right knee speeding into the strike; on a hit it holds to
+   * `holdEnd`, then the leg drops out of the picture by the end.
+   */
+  duration: 0.70,
+  /** The left knee at its peak, the switch begins. */
+  chamberEnd: 0.24,
+  impactAt: 0.38,
+  liveEnd: 0.56,
+  /** A hit at `impactAt` holds the knee in him until this (s from the press); the drop follows. */
+  holdEnd: 0.52,
   cooldown: 0.08,
   /** Short homing onto a close target. */
   magnetReach: 4.2,

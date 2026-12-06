@@ -184,6 +184,12 @@ unchanged (W used to give the dive kick too). W + A/D is a side kick unless the 
 | On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | blasted 23.8 m backward along the floor (was: chest rises 3.1 m) |
 | Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
 
+**The flying knee is slowed** (owner, 2026-12-06; `docs/notes/viewmodels.md`): 0.70 s long, the left knee up by 0.18 s, the switch
+0.24 to 0.38, the hit at `impactAt` 0.38, live to 0.56, held in him to `holdEnd` 0.52. The homing still flies at 12 m/s and gets
+there first, so for the knee it glides in (`Kick.ts`, `holdShort` with the time left to the hit): its speed toward him is cut to
+what reaches striking distance (0.5 m) by 0.38 s, and it waits there until the knee lands, never flying into him. The blast,
+the burst and the kill sound play on that hit as before; `kickingIn` stays on until it.
+
 All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
 connecting gives it back. The knee's strike direction is 0.3 along the kick and 1 straight up, so the damage model throws the man
 up along it: `spartaKick` reads `KICK_THROW[source]` (away, up, topple per unit of weight) and gives the knee's chest impulse the
