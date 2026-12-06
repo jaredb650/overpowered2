@@ -189,6 +189,8 @@ unchanged (W used to give the dive kick too). W + A/D is a side kick unless the 
 there first, so for the knee it glides in (`Kick.ts`, `holdShort` with the time left to the hit): its speed toward him is cut to
 what reaches striking distance (0.5 m) by 0.38 s, and it waits there until the knee lands, never flying into him. The blast,
 the burst and the kill sound play on that hit as before; `kickingIn` stays on until it.
+Then made 25 % faster (owner, same day): every time / 1.25, so 0.56 s long, the switch 0.192 to 0.304, the hit at 0.304, live
+to 0.448, held to 0.416; the glide reaches striking distance by 0.304 (it reads `impactAt`).
 
 All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
 connecting gives it back. The knee's strike direction is 0.3 along the kick and 1 straight up, so the damage model throws the man

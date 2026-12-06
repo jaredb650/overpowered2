@@ -271,12 +271,18 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
   const downL = (s: KneeSample): number => (s.visL && s.kneeL.z < 0 ? screenSpot(s.kneeL).down : Infinity);
   const downR = (s: KneeSample): number => (s.visR && s.kneeR.z < 0 ? screenSpot(s.kneeR).down : Infinity);
 
-  it('keeps the gameplay times in step: hit at 380 ms, live to 560, hold to 520, 700 ms long', () => {
-    expect(T.duration).toBeCloseTo(0.70, 6);
-    expect(T.chamberEnd).toBeCloseTo(0.24, 6);
-    expect(T.impactAt).toBeCloseTo(0.38, 6);
-    expect(T.liveEnd).toBeCloseTo(0.56, 6);
-    expect(FLYING_KNEE.holdEnd).toBeCloseTo(0.52, 6);
+  it('keeps the gameplay times in step (the slowed knee made 25 % faster): hit at 304 ms, live to 448, hold to 416, 560 ms long', () => {
+    expect(T.duration).toBeCloseTo(0.56, 6);
+    expect(T.chamberEnd).toBeCloseTo(0.192, 6);
+    expect(T.impactAt).toBeCloseTo(0.304, 6);
+    expect(T.liveEnd).toBeCloseTo(0.448, 6);
+    expect(FLYING_KNEE.holdEnd).toBeCloseTo(0.416, 6);
+    // Every one of the slowed knee's times divided by 1.25.
+    for (const [now, slowed] of [[T.duration, 0.70], [T.chamberEnd, 0.24], [T.impactAt, 0.38], [T.liveEnd, 0.56],
+      [FLYING_KNEE.holdEnd, 0.52], [K.leftPeak, 0.18], [K.floatLead, 0.03], [K.floatEnd, 0.27], [K.leftGone, 0.42],
+      [K.carryEnd, 0.50], [K.loadTime, 0.034], [K.lateHold, 0.06], [K.dropEnd, 0.695], [K.dipBackAfter, 0.07]] as const) {
+      expect(now).toBeCloseTo(slowed / 1.25, 6);
+    }
   });
 
   it('check 1: right knee peaks >= 12% of screen height above left knee peak', () => {
@@ -289,7 +295,7 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(minDownL - minDownR).toBeGreaterThanOrEqual(12);
   });
 
-  it('check 2: left knee rises from below the picture to about (35%, 80%) by 180 ms, then floats up 1 to 3% to 240 ms', () => {
+  it('check 2: left knee rises from below the picture to about (35%, 80%) by 144 ms, then floats up 1 to 3% to 192 ms', () => {
     expect(downL(sampleAt(0, null))).toBeGreaterThan(100);
     const peak = sampleAt(K.leftPeak, null);
     const spot = screenSpot(peak.kneeL);
@@ -305,22 +311,22 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(best.t).toBeLessThanOrEqual(T.chamberEnd + 0.02);
   });
 
-  it('check 3: the switch (240..380 ms) is one motion: left leg out of the bottom, right knee seen rising for 60 ms or more, fastest at the end', () => {
-    // The left knee goes down from the switch and is out of the picture by 420 ms.
+  it('check 3: the switch (192..304 ms) is one motion: left leg out of the bottom, right knee seen rising for 48 ms or more, fastest at the end', () => {
+    // The left knee goes down from the switch and is out of the picture by 336 ms.
     for (const s of missSamples) {
       if (s.t >= K.leftGone) expect(downL(s), `left knee at t=${s.t}`).toBeGreaterThan(100);
     }
     const leftOut = missSamples.find((s) => s.t > T.chamberEnd && downL(s) > 100)!;
     expect(leftOut.t).toBeLessThanOrEqual(K.leftGone);
-    // The right knee comes into the picture at least 60 ms before the hit and rises every step to it.
+    // The right knee comes into the picture at least 48 ms before the hit and rises every step to it.
     const rightIn = missSamples.find((s) => s.t > T.chamberEnd && downR(s) < 100)!;
-    expect(T.impactAt - rightIn.t).toBeGreaterThanOrEqual(0.06);
+    expect(T.impactAt - rightIn.t).toBeGreaterThanOrEqual(0.048);
     const drive = missSamples.filter((s) => s.t >= rightIn.t && s.t <= T.impactAt);
     for (let i = 1; i < drive.length; i++) expect(downR(drive[i]!)).toBeLessThan(downR(drive[i - 1]!));
-    // Its last 60 ms are the fastest: screen speed over them beats the 60 ms before, and rises step on step.
+    // Its last 48 ms are the fastest: screen speed over them beats the 48 ms before, and rises step on step.
     const at = (t: number): number => downR(sampleAt(t, null));
-    const late = at(T.impactAt - 0.06) - at(T.impactAt);
-    const early = at(T.impactAt - 0.12) - at(T.impactAt - 0.06);
+    const late = at(T.impactAt - 0.048) - at(T.impactAt);
+    const early = at(T.impactAt - 0.096) - at(T.impactAt - 0.048);
     expect(late).toBeGreaterThan(early * 1.5);
     for (let i = 2; i < drive.length; i++) {
       const a = downR(drive[i - 2]!) - downR(drive[i - 1]!);
@@ -329,7 +335,7 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     }
   });
 
-  it('check 4: right knee is not in the picture before the switch (240 ms) while the left knee shows', () => {
+  it('check 4: right knee is not in the picture before the switch (192 ms) while the left knee shows', () => {
     for (const s of hitSamples) {
       if (s.t < T.chamberEnd) {
         expect(inPicture(s.kneeR), `right knee in picture at t=${(s.t * 1000).toFixed(1)} ms`).toBe(false);
@@ -409,9 +415,9 @@ describe('flyingKnee switch-knee pose sheet checks (docs/proposals/flying-knee-s
     expect(foldDeg).toBeLessThanOrEqual(60);
   });
 
-  it('check 10: a hit stops the knee dead to 520 ms; a miss carries it on 2 to 4% up the picture, easing out, then still', () => {
+  it('check 10: a hit stops the knee dead to 416 ms; a miss carries it on 2 to 4% up the picture, easing out, then still', () => {
     const hold = hitSamples.filter((s) => s.t >= T.impactAt + K.loadTime && s.t <= FLYING_KNEE.holdEnd);
-    expect(hold.length).toBeGreaterThan(20);
+    expect(hold.length).toBeGreaterThanOrEqual(Math.floor((FLYING_KNEE.holdEnd - T.impactAt - K.loadTime) * RATE));
     for (const s of hold) expect(s.kneeR.distanceTo(hold[0]!.kneeR)).toBeLessThan(0.001);
 
     const at = sampleAt(T.impactAt, null);

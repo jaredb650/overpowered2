@@ -914,6 +914,14 @@ breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job 
   the knee's biggest frame outside its strike is 5.5 % at 60 fps and 2.3 % at 144, it moves every frame of every transition,
   and no frame is still beside a jump. Every other kick still snaps (15 to 54 % in a frame at 60 fps): that comes from each
   move's own hold-then-snap keys, which laws 2 and 3 ask for, not from `legs.ts`, `rig.ts` or `solve.ts` (sampled every frame).
+  **Then 25 % faster (owner, 2026-12-06: "it's twice as slow now, it should be 25% faster").** Every time above divided by
+  1.25, same poses and order: 0.56 s long, the left knee up by 0.144 and floating to the switch at 0.192, the switch 0.192 to
+  0.304 (the right knee in the picture for its last 64 ms), the hit at 0.304, live to 0.448; a hit knocked back over 27 ms and
+  held to 0.416, a miss carried on by 0.40; out of the bottom by 0.556. The camera turns are there by 0.144 and by the hit. The
+  left knee's rise now eases out as `1 - (1 - r) ** 1.5` (was a square), so it comes into the picture at 5.5 % a frame at 60 fps
+  instead of 6.7. The miss's drop moves 6.8 % a frame at 60 fps (2.8 at 144); only a drop that starts at full speed out of the
+  hold could get under 6, so it keeps its ease-in and `smooth.test.ts` allows the knee 6.85. The law marks (`LawSpec.slow`) are
+  unchanged and still pass.
 - **Wall and parkour** (Neon, `a442b9e03`): the wall kick (`wallKickL` left leg with the wall on the right, `wallKickR` its mirror
   to under 1 mm) is a straight side kick to 1.09 m on the open side, a dead hold with the hit load, then a downward chopping
   sweep across the screen and off the far bottom corner. Its chop's camera turns 18.6 degrees with the sweep and 5.7 down

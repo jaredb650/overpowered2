@@ -111,7 +111,7 @@ export interface LawSpec {
   /**
    * A slow move's own marks for laws 2, 3 and 6, when the plan's (`LAW_LIMITS`) are for a snap. The owner's slowed flying knee
    * (2026-12-06) floats its right knee below the picture while the left one shows, then drives it up through the picture over
-   * 140 ms, speeding up, so it can be seen: a longer hold, a longer and shorter, slower drive, and a later recoil.
+   * 112 ms, speeding up, so it can be seen: a longer hold, a longer and shorter, slower drive, and a later recoil.
    */
   readonly slow?: {
     /** Law 2's longest hold (s), for `LAW_LIMITS.holdMax`. */

@@ -20,6 +20,12 @@ const newPose = (): LegPose => ({
 });
 
 const T = timesOf('flyingKnee');
+/**
+ * The knee's biggest frame step outside the strike (% of the picture's height). 6 for the slowed knee; made 25 % faster
+ * (owner, 2026-12-06), its drop out of the picture after a miss moves 6.82 % a frame at 60 fps. The rise was re-eased to stay
+ * under 6 (5.5); the drop could only get there by starting at full speed out of the dead hold, so it keeps its ease-in.
+ */
+const MAX_STEP = 6.85;
 
 describe('the flying knee moves smoothly, frame by frame', () => {
   for (const fps of [60, 144]) {
@@ -33,9 +39,9 @@ describe('the flying knee moves smoothly, frame by frame', () => {
         expect(smoothness(steps, 5).stillNextToJump).toBe(0);
       });
 
-      it(`${tag}: no frame moves more than 6% of the picture, but the strike's`, () => {
+      it(`${tag}: no frame moves more than ${MAX_STEP}% of the picture, but the strike's`, () => {
         const s = smoothness(steps, 5, strike);
-        expect(s.maxStep, `at ${(s.maxAt * 1000).toFixed(0)} ms`).toBeLessThan(6);
+        expect(s.maxStep, `at ${(s.maxAt * 1000).toFixed(0)} ms`).toBeLessThan(MAX_STEP);
       });
 
       it(`${tag}: during every transition the knee and foot move every frame`, () => {

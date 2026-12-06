@@ -463,32 +463,32 @@ function onLineAtDown(a: THREE.Vector3, b: THREE.Vector3, down: number, out: THR
   return e;
 }
 
-/** The slowed flying knee's moments (owner, 2026-12-06), seconds from the press; the hit and live times are `FLYING_KNEE`'s. */
+/** The slowed flying knee's moments (owner, 2026-12-06; then 25 % faster, every time / 1.25), seconds from the press; the hit and live times are `FLYING_KNEE`'s. */
 export const KNEE_TIMES = {
   /** The left knee reaches its peak, easing out, then floats up (`L_FLOAT`) until the switch (`chamberEnd`). */
-  leftPeak: 0.18,
+  leftPeak: 0.144,
   /** The float begins this long before the peak, so the knee never stops there, and ends this long into the sweep. */
-  floatLead: 0.03,
-  floatEnd: 0.27,
+  floatLead: 0.024,
+  floatEnd: 0.216,
   /** The left leg sweeps out of the bottom of the picture from `chamberEnd` to this, then is gone. */
-  leftGone: 0.42,
+  leftGone: 0.336,
   /** The right knee's drive (`chamberEnd` to `impactAt`): its height on the picture eases in, `u ** drivePow`. */
   drivePow: 2.5,
   /** The right knee's drive: the last stretch of `KNEE_LINE` to the strike (m), from just under the picture's bottom. */
   driveLen: 0.22,
   /** A miss carries the knee on, up the picture, this far (m, square to its line, about 3 % of the height) by `carryEnd`. */
   carry: 0.03,
-  carryEnd: 0.50,
+  carryEnd: 0.40,
   /** On a hit the knee is knocked back `load` m along its line over `loadTime` s, then held (to `FLYING_KNEE.holdEnd`). */
   load: 0.05,
-  loadTime: 0.034,
+  loadTime: 0.0272,
   /** A late hit is held at least this long after its knock-back. */
-  lateHold: 0.06,
+  lateHold: 0.048,
   /** The drop: back down the knee's line until it is `dropDown` % down the picture (out of it), by `dropEnd`; then gone. */
-  dropEnd: 0.695,
+  dropEnd: 0.556,
   dropDown: 108,
   /** The gun starts back this long after the drop begins, once the knee is clear of the middle. */
-  dipBackAfter: 0.07,
+  dipBackAfter: 0.056,
 } as const;
 
 /**
@@ -524,24 +524,25 @@ const _c = new THREE.Vector3();
 
 /** When the knee's hold on a hit (struck at `from`, s from the press) ends, and the drop begins. */
 const kneeHoldEnd = (from: number): number =>
-  Math.min(Math.max(FLYING_KNEE.holdEnd, from + KNEE_TIMES.loadTime + KNEE_TIMES.lateHold), KNEE_TIMES.dropEnd - 0.08);
+  Math.min(Math.max(FLYING_KNEE.holdEnd, from + KNEE_TIMES.loadTime + KNEE_TIMES.lateHold), KNEE_TIMES.dropEnd - 0.064);
 
 /**
- * 7.11 Flying knee, slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture"). Every
+ * 7.11 Flying knee, slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture"), then
+ * made 25 % faster (every time / 1.25; owner, 2026-12-06: "it's twice as slow now, it should be 25% faster"). Every
  * stretch is one eased curve, sampled every frame, and no stretch ends still where the next starts fast. Heights are on the
  * 1440x900 picture.
- *  - 0..180 ms: the left (lead) knee rises from below the picture to about (35 %, 80 %), easing out, its shin hanging under
+ *  - 0..144 ms: the left (lead) knee rises from below the picture to about (35 %, 80 %), easing out, its shin hanging under
  *    it; the gun dips over the same time.
- *  - 150..270 ms: it floats up about 2 % more (overlapping the rise and the sweep, so it never stops at either).
- *  - 240..380 ms, the switch: the left leg sweeps down and forward out of the bottom (gone by 420 ms) as the right knee
+ *  - 120..216 ms: it floats up about 2 % more (overlapping the rise and the sweep, so it never stops at either).
+ *  - 192..304 ms, the switch: the left leg sweeps down and forward out of the bottom (gone by 336 ms) as the right knee
  *    drives up the last 0.22 m of `KNEE_LINE`, from just under the bottom middle to the strike at about (50 %, 64 %), its
- *    height easing in (`u ** 2.5`), so its last 60 ms are the fastest; its shin turns 46 degrees out (the calf to the camera)
+ *    height easing in (`u ** 2.5`), so its last 48 ms are the fastest; its shin turns 46 degrees out (the calf to the camera)
  *    as it comes into the picture.
- *  - 380 ms, the hit (`impactAt`). On a hit: knocked back 0.05 m over 34 ms and held dead still to `holdEnd` (520 ms). On a
- *    miss: carried on about 3 % up the picture, easing out by 500 ms, then still.
- *  - From the hold's end: the knee goes back down its line, speeding up and then steady, out of the bottom by 695 ms; the
+ *  - 304 ms, the hit (`impactAt`). On a hit: knocked back 0.05 m over 27 ms and held dead still to `holdEnd` (416 ms). On a
+ *    miss: carried on about 3 % up the picture, easing out by 400 ms, then still.
+ *  - From the hold's end: the knee goes back down its line, speeding up and then steady, out of the bottom by 556 ms; the
  *    gun is back by the end.
- * A late hit (to `liveEnd`) is knocked back from where the knee has carried to and held at least 60 ms; the drop is shorter.
+ * A late hit (to `liveEnd`) is knocked back from where the knee has carried to and held at least 48 ms; the drop is shorter.
  */
 const kneeAnim: KickAnim = (f, out) => {
   const P = POSES.knee;
@@ -552,11 +553,12 @@ const kneeAnim: KickAnim = (f, out) => {
 
   // --- Left leg (lead knee): on the press clock, hit or no hit ---
   if (t < K.leftGone) {
-    // Up its line from just under the picture, its height easing out (fast start, soft arrival).
+    // Up its line from just under the picture, its height easing out (soft arrival), `1 - (1 - r) ** 1.5`: gentler than a
+    // square so it comes into the picture at no more than about 5.5 % a frame at 60 fps in the faster knee.
     const r = clamp01(t / K.leftPeak);
     _c.set(L_START.knee[0], L_START.knee[1], L_START.knee[2]);
     _d.set(P.lUp.knee[0], P.lUp.knee[1], P.lUp.knee[2]);
-    const rise = clamp01(onLineAtDown(_c, _d, mix(downOf(_c.y, _c.z), downOf(_d.y, _d.z), 1 - (1 - r) * (1 - r)), _k));
+    const rise = clamp01(onLineAtDown(_c, _d, mix(downOf(_c.y, _c.z), downOf(_d.y, _d.z), 1 - Math.pow(1 - r, 1.5)), _k));
     // The float overlaps the end of the rise and the start of the sweep, so the knee never stops at either.
     const floatFrom = K.leftPeak - K.floatLead;
     _k.y += (L_FLOAT.knee[1] - P.lUp.knee[1]) * smooth((t - floatFrom) / (K.floatEnd - floatFrom));
@@ -641,7 +643,7 @@ const kneeAnim: KickAnim = (f, out) => {
   } else {
     const holdEnd = hitAt >= 0 ? kneeHoldEnd(Math.max(imp, hitAt)) : FLYING_KNEE.holdEnd;
     // (A late hit brings it back sooner, so it is always back by the end.)
-    const back = Math.min(holdEnd + K.dipBackAfter, f.duration - 0.06);
+    const back = Math.min(holdEnd + K.dipBackAfter, f.duration - 0.048);
     out.dip = t < back ? 1 : 1 - smooth((t - back) / (f.duration - back));
   }
 };
@@ -951,11 +953,11 @@ export const DEFS: KickDefs<AirMove> = {
   ], { kind: 'thrust', leg: 'R', face: 'blade' }),
 
   flyingKnee: def(kneeAnim, [
-    // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 180 ms (a turn, not a
+    // A: the wind-up. The view dips about 5 degrees and drops as the left knee rises, eased in by 144 ms (a turn, not a
     // kick of the view: a kick lands in one frame and read as stop motion), and eases back over the rest.
-    { at: 0, sound: ['kick_swing', 1.05, 1.08, 0.04], camTurn: [-0.087, 0, 0.72], camY: [-0.035, 0.72] },
-    // B: the switch. The view tips up about 8 degrees with the right knee and rises, there by the strike (380 ms).
-    { at: FLYING_KNEE.chamberEnd, camTurn: [0.140, 0, 0.56], camY: [0.05, 0.56] },
+    { at: 0, sound: ['kick_swing', 1.05, 1.08, 0.04], camTurn: [-0.087, 0, 0.576], camY: [-0.035, 0.576] },
+    // B: the switch. The view tips up about 8 degrees with the right knee and rises, there by the strike (304 ms).
+    { at: FLYING_KNEE.chamberEnd, camTurn: [0.140, 0, 0.448], camY: [0.05, 0.448] },
     // C: the hit. A nod into him, a hard short punch and shake. Nothing after it.
     { at: 'hit', cam: [-0.050, 0, 0], fov: [5.5, 0.12], shake: 0.9 },
   ], {
