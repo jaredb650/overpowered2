@@ -1897,7 +1897,7 @@ function hasProp(hands: MaybeHands, id: PropId): boolean {
 
 /** Gore as the katana's scenes use it (piece E3, optional until it lands). */
 type MaybeGore = {
-  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]): void;
+  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: SliceOpts, vaporize?: boolean): void;
   cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
   throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
@@ -2032,10 +2032,16 @@ class Api implements SceneApi {
     this.x.planeOf(run, plane, _ap, _an);
     gore.cutLine(run.char, _ap.clone(), _an.clone(), run.energy);
   }
-  precut(planes: readonly SlicePlane[]): void {
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void {
     const run = this.r;
     const gore = this.x.w.ctx.gore as MaybeGore;
     if (!gore.precut) return;
+    // A peel (`KillSpec.hinge`): the kill's plane first, the hinge and the reveal as the kill will ask for them.
+    let opts: SliceOpts | undefined;
+    if (peel?.hinge) {
+      const h = peel.hinge === true ? {} : peel.hinge;
+      opts = { hinge: { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined }, reveal: peel.reveal };
+    }
     // Once a scene: gore keeps the list while it works the cut out over the next frames.
     const world = planes.map(pl => {
       const point = new THREE.Vector3();
@@ -2043,7 +2049,7 @@ class Api implements SceneApi {
       this.x.planeOf(run, pl, point, normal);
       return { point, normal };
     });
-    gore.precut(run.char, world);
+    gore.precut(run.char, world, opts, run.energy && run.scene.weapons?.includes('sword'));
   }
   tear(from: VictimPoint, to: VictimPoint): void {
     const run = this.r;

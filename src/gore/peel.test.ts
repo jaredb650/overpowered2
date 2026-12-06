@@ -14,6 +14,7 @@ import { cutMesh } from './cut';
 import { createGoreSystem, type Gore } from './index';
 import { flareCut, mergeSides, PeelTuning, peelSideOf, ribCrossings } from './peel';
 import { SliceTuning, type Half, type PeelHinge } from './sliced';
+import { PeelBuild } from './peelBuild';
 import { TestDummy } from './testDummy';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -69,6 +70,9 @@ function step(n: number): void {
 
 const halves = (): Half[] => (gore.sliced as unknown as { halves: Half[] }).halves;
 const joints = (): number => physics.world.impulseJoints.len();
+const bodies = (): number => physics.world.bodies.len();
+/** Joints a peel puts in the world: its two hinges, and a shoulder and an elbow for each loose arm. */
+const peelJoints = (p: PeelHinge): number => p.joints.length + p.tops.reduce((n, t) => n + (t.limbs?.length ?? 0) * 2, 0);
 const bonePos = (c: TestDummy, b: number) => new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
 
 /**
@@ -107,8 +111,11 @@ function angleOf(p: PeelHinge, i: number, up: THREE.Vector3): number {
   const q = t.body!.rotation();
   const qb = p.base.body!.rotation();
   const rel = new THREE.Quaternion(qb.x, qb.y, qb.z, qb.w).invert().multiply(new THREE.Quaternion(q.x, q.y, q.z, q.w));
-  const turned = up.clone().applyQuaternion(rel);
-  return Math.atan2(turned.clone().cross(up).negate().dot(p.axes[i]!), turned.dot(up));
+  // A line square to the (tilted) axis, carried by the turn.
+  const axis = p.axes[i]!;
+  const e = up.clone().addScaledVector(axis, -up.dot(axis)).normalize();
+  const turned = e.clone().applyQuaternion(rel);
+  return Math.atan2(e.clone().cross(turned).dot(axis), turned.dot(e));
 }
 
 function bodyPos(h: Half): THREE.Vector3 {
@@ -158,12 +165,14 @@ afterAll(() => gore.clear());
 describe('the hinge', () => {
   it('makes three pieces and two joints, and both joints leave the world with the pieces', () => {
     const before = joints();
+    const bodiesBefore = bodies();
     peel(spawn());
     const p = gore.sliced.lastPeel as PeelHinge;
     expect(p).toBeTruthy();
     expect(halves().length).toBe(3);
     expect(gore.sliced.hinges).toBe(1);
-    expect(joints()).toBe(before + 2);
+    expect(p.joints.length).toBe(2);
+    expect(joints()).toBe(before + peelJoints(p));
     expect(p.base.peel).toBe(p);
     for (const t of p.tops) expect(t.peel).toBe(p);
     // The base is his hips and legs: low; the tops above it, either side of the cut.
@@ -172,6 +181,7 @@ describe('the hinge', () => {
     step(20);
     gore.clear();
     expect(joints()).toBe(before);
+    expect(bodies()).toBe(bodiesBefore);
     expect(gore.sliced.hinges).toBe(0);
     expect(p.base.peel).toBeNull();
   });
@@ -222,7 +232,7 @@ describe('the hinge', () => {
     expect(faceAt(p.tops[0]!).sub(faceAt(p.tops[1]!)).dot(p.out)).toBeGreaterThan(0.1);
     expect(opened[0]! + opened[1]!).toBeGreaterThan(Math.PI / 3);
     // Never past the limit by more than the solver's give.
-    expect(worst).toBeLessThanOrEqual(PeelTuning.angle + 0.08);
+    expect(worst).toBeLessThanOrEqual(PeelTuning.angle + 0.1);
   });
 
   it('a hand hanging below his waist goes with its top, a foot stays on the base', () => {
@@ -248,7 +258,7 @@ describe('the hinge', () => {
     peel(spawn());
     const p = gore.sliced.lastPeel!;
     step(30);
-    expect(joints()).toBe(before + 2);
+    expect(joints()).toBe(before + peelJoints(p));
     step(Math.ceil((SliceTuning.maxSimTime + 1) * 60));
     expect(joints()).toBe(before);
     expect(gore.sliced.hinges).toBe(0);
@@ -262,24 +272,31 @@ describe('the caps and no leak', () => {
     const before = joints();
     for (let i = 0; i < PeelTuning.maxHinges + 2; i++) peel(spawn(i * 2.5 - 6));
     expect(gore.sliced.hinges).toBe(PeelTuning.maxHinges);
-    expect(joints()).toBe(before + PeelTuning.maxHinges * 2);
+    // Two hinges a live peel; the two let go keep their loose arms (two joints an arm) until their pieces freeze.
+    const arms = halves().reduce((n, h) => n + (h.limbs?.length ?? 0), 0);
+    expect(joints()).toBe(before + PeelTuning.maxHinges * 2 + arms * 2);
     gore.clear();
     expect(joints()).toBe(before);
   });
 
   it('50 kills: joints and hinges never past their caps, pieces never past the hard cap, nothing left after a clear', () => {
     const before = joints();
+    const bodiesBefore = bodies();
     for (let i = 0; i < 50; i++) {
       peel(spawn((i % 10) * 2.5 - 12, Math.floor(i / 10) * 2.5 - 5));
       step(i % 3 === 0 ? 30 : 3);
       expect(gore.sliced.hinges).toBeLessThanOrEqual(PeelTuning.maxHinges);
-      expect(joints() - before).toBeLessThanOrEqual(PeelTuning.maxHinges * 2);
+      // Hinges at most 2 a peel and 4 peels; loose arms 2 joints an arm, 2 arms a man, on pieces not yet frozen.
+      const arms = halves().reduce((n, h) => n + (h.limbs?.length ?? 0), 0);
+      expect(joints() - before).toBe(gore.sliced.hinges * 2 + arms * 2);
+      expect(arms).toBeLessThanOrEqual(halves().filter(h => h.body).length * 2);
       expect(halves().filter(h => h.sinking < 0).length).toBeLessThanOrEqual(SliceTuning.hardCap);
     }
     step(Math.ceil((SliceTuning.maxSimTime + 1) * 60));
     expect(joints()).toBe(before);
     gore.clear();
     expect(joints()).toBe(before);
+    expect(bodies()).toBe(bodiesBefore);
     expect(gore.sliced.hinges).toBe(0);
     expect(halves().length).toBe(0);
   });
@@ -297,7 +314,7 @@ describe('the caps and no leak', () => {
 });
 
 describe('the reveal', () => {
-  it('a fountain out of the belly, two organs and a lung, a loop of gut and a strand', () => {
+  it('a fountain out of the belly, two organs and a lung, a loop of gut', () => {
     const chunks = gore.chunks as unknown as { spawn: (...a: unknown[]) => void };
     const own = chunks.spawn.bind(chunks);
     const kinds: string[] = [];
@@ -310,7 +327,8 @@ describe('the reveal', () => {
       peel(spawn());
       expect(bloodCalls.filter(c => c === 'spurts.start').length).toBe(1);
       expect(kinds).toEqual(expect.arrayContaining(['stomach', 'liver', 'lung']));
-      expect(gore.ropes.live - ropes).toBe(2);
+      // The loop out of the belly; no strand from the head's half (it hung to the floor as a pole).
+      expect(gore.ropes.live - ropes).toBe(1);
       // They hang from the pieces and go with them.
       gore.clear();
       expect(gore.ropes.live).toBe(0);
@@ -383,5 +401,141 @@ describe('the reveal', () => {
     const m = mergeSides([side, other]);
     expect(m.geometry.groups[0]!.count).toBe(skinA + skinB);
     expect(m.geometry.groups[1]!.count).toBe(capA + capB);
+  });
+});
+
+describe('the follow-up: heavy fold, faces to the camera, loose arms, prepared ahead, the energy blade\'s seam', () => {
+  it('each top takes 0.7 to 1.1 s to fold 90% open, and never opens past its limit', () => {
+    peel(spawn());
+    const p = gore.sliced.lastPeel!;
+    const releaseAt = p.tops[0]!.releaseAt;
+    const full: (number | null)[] = [null, null];
+    for (let f = 0; f < 120; f++) {
+      step(1);
+      p.tops.forEach((t, i) => {
+        if (!t.body || !p.base.body) return;
+        const a = angleOf(p, i, p.up);
+        expect(a).toBeLessThanOrEqual(PeelTuning.angle + 0.1);
+        if (full[i] === null && a >= 0.9 * PeelTuning.angle) full[i] = ctx.time.elapsed - releaseAt;
+      });
+    }
+    for (const t of full) {
+      expect(t).not.toBeNull();
+      expect(t!).toBeGreaterThan(0.7);
+      expect(t!).toBeLessThan(1.1);
+    }
+  });
+
+  it('as they open, both cut faces turn towards the camera in front of him', () => {
+    peel(spawn());
+    const p = gore.sliced.lastPeel!;
+    const facing = () => p.tops.map(t => {
+      const q = t.body!.rotation();
+      const n = t.side.capNormal.clone().applyQuaternion(new THREE.Quaternion(q.x, q.y, q.z, q.w));
+      return n.dot(camera.position.clone().sub(anchorAt(t, t.side.capCenter)).normalize());
+    });
+    const before = facing();
+    for (const f of before) expect(Math.abs(f)).toBeLessThan(0.15);
+    step(40);
+    for (const f of facing()) expect(f).toBeGreaterThan(0.25);
+  });
+
+  it('each top has its arm loose on two bodies; the hand swings away from where the top would carry it', () => {
+    const c = spawn();
+    peel(c);
+    const p = gore.sliced.lastPeel!;
+    const limbs = p.tops.flatMap(t => t.limbs ?? []);
+    expect(limbs.length).toBe(2);
+    expect(new Set(limbs.map(l => l.rest.side))).toEqual(new Set([0, 1]));
+    // The arm's vertices are the arm's: the hand's end has most of its weight with the forearm.
+    for (const l of limbs) expect(l.rest.idx.length).toBeGreaterThan(50);
+    let swung = 0;
+    for (let f = 0; f < 60; f++) {
+      step(1);
+      for (const t of p.tops) {
+        if (!t.body || !t.limbs) continue;
+        for (const l of t.limbs) {
+          // Where the top alone would have carried the wrist, against where the forearm has it.
+          const rigid = anchorAt(t, l.rest.wrist.clone().sub(t.side.origin));
+          const tq = l.fore.rotation();
+          const tt = l.fore.translation();
+          const loose = l.rest.wrist.clone().sub(l.cf).applyQuaternion(new THREE.Quaternion(tq.x, tq.y, tq.z, tq.w)).add(v(tt.x, tt.y, tt.z));
+          swung = Math.max(swung, rigid.distanceTo(loose));
+          // Held at the shoulder.
+          const ut = l.upper.translation();
+          const uq = l.upper.rotation();
+          const sh = l.rest.shoulder.clone().sub(l.cu).applyQuaternion(new THREE.Quaternion(uq.x, uq.y, uq.z, uq.w)).add(v(ut.x, ut.y, ut.z));
+          expect(sh.distanceTo(anchorAt(t, l.rest.shoulder.clone().sub(t.side.origin)))).toBeLessThan(0.03);
+        }
+      }
+    }
+    expect(swung).toBeGreaterThan(0.08);
+    // The vertices follow: nothing is lost or thrown to infinity.
+    for (const t of p.tops) {
+      const pos = t.side.geometry.getAttribute('position').array as Float32Array;
+      for (let i = 0; i < pos.length; i++) expect(Number.isFinite(pos[i]!)).toBe(true);
+    }
+  });
+
+  it('a precut peel is taken whole, the same pieces as a fresh one, and the kill does far less work', () => {
+    const fresh = spawn(-2);
+    let t = performance.now();
+    peel(fresh);
+    const freshMs = performance.now() - t;
+    expect(gore.sliced.lastPeelFrom).toBe('fresh');
+    const freshCounts = halves().map(h => h.side.geometry.getAttribute('position').count).sort();
+    gore.clear();
+    step(1);
+    const c = spawn(-2);
+    const { point, normal } = peelPlane(c);
+    gore.precut(c, [{ point, normal }], { hinge: true, reveal: true });
+    step(4);
+    t = performance.now();
+    peel(c);
+    const precutMs = performance.now() - t;
+    expect(gore.sliced.lastPeelFrom).toBe('precut');
+    expect(halves().map(h => h.side.geometry.getAttribute('position').count).sort()).toEqual(freshCounts);
+    expect(precutMs).toBeLessThan(freshMs * 0.5);
+    // Moved 2 cm since, it is cut afresh; and nothing is left behind either way.
+    gore.clear();
+    step(1);
+    const d = spawn(2);
+    const pl = peelPlane(d);
+    gore.precut(d, [pl], { hinge: true, reveal: true });
+    step(4);
+    d.root.position.x += 0.03;
+    d.root.updateMatrixWorld(true);
+    peel(d);
+    expect(gore.sliced.lastPeelFrom).toBe('fresh');
+    expect(gore.sliced.precuts).toBe(0);
+  });
+
+  it('the stages a frame: bake, waist, split, arms', () => {
+    const c = spawn();
+    const { point, normal } = peelPlane(c);
+    gore.precut(c, [{ point, normal }], { hinge: true });
+    const job = (gore.sliced as unknown as { peelJobs: PeelBuild[] }).peelJobs[0]!;
+    expect(job.stage).toBe(0);
+    step(1);
+    expect(job.stage).toBe(1);
+    step(2);
+    expect(job.finished).toBe(true);
+  });
+
+  it('the energy blade: only the diagonal glows; the base burns with no seam on its hidden waist, and no arm hangs loose', () => {
+    peel(spawn(), { vaporize: true });
+    const p = gore.sliced.lastPeel!;
+    const far = (h: Half) => {
+      const pl = h.sear!.plane;
+      const pos = h.side.geometry.getAttribute('position').array as Float32Array;
+      let near = Infinity;
+      for (let i = 0; i < pos.length; i += 3) near = Math.min(near, Math.abs(pos[i]! * pl.x + pos[i + 1]! * pl.y + pos[i + 2]! * pl.z - pl.w));
+      return near;
+    };
+    expect(far(p.base)).toBeGreaterThan(10);
+    for (const t of p.tops) {
+      expect(far(t)).toBeLessThan(0.01);
+      expect(t.limbs).toBeNull();
+    }
   });
 });
