@@ -555,6 +555,35 @@ export class BloodField {
     this.ctx.render.decals.splat(point, normal, 0.12 + 0.3 * Math.sqrt(amount), _splat);
   }
 
+  /**
+   * Lays one stretched arterial blood mark joining `from` to `to` on `normal` using `'arc'` or `'trail'` cells,
+   * with width driven by jet pressure. Falls back to `bleedAt` for a stationary single point.
+   */
+  bleedStroke(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    normal: THREE.Vector3,
+    width: number,
+    velocity?: THREE.Vector3,
+    how: SplatHow = 'arc',
+  ): void {
+    if (!(width > 0)) return;
+    _splat.subVectors(to, from);
+    const into = _splat.dot(normal);
+    _splat.addScaledVector(normal, -into);
+    const span = _splat.length();
+    if (span < 0.04) {
+      this.bleedAt(to, normal, Math.max(0.15, width * 1.6), velocity);
+      return;
+    }
+    _at.addVectors(from, to).multiplyScalar(0.5);
+    // `cellArc`/`cellTrail` taper near their ends; overlapping slightly joins consecutive strokes into one unbroken line.
+    const long = Math.max(span / 0.72, width * 1.45);
+    _splat.multiplyScalar(5 / span).addScaledVector(normal, -0.5);
+    this.ctx.render.decals.splat(_at, normal, long, _splat, how, width);
+    if (normal.y > 0.6 && width >= 0.22) this.wetSpot(_at.x, _at.y, _at.z, Math.max(width * 0.42, 0.16));
+  }
+
   /** One drop falling from `point`, leaving a spot where it lands. Inside a per-frame budget; false when it was skipped. */
   drip(point: THREE.Vector3, velocity?: THREE.Vector3, size = 1): boolean {
     if (this.drips >= BloodTuning.dripsPerFrame) return false;

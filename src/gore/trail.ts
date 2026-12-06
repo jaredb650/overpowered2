@@ -12,6 +12,7 @@
  */
 import * as THREE from 'three';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
+import { BLOOD_STRIDE } from '../fx/layers/hose';
 
 export const TrailTuning = {
   /** Ribbons at once, and globs in each. Two bodies burst at once is about forty. */
@@ -34,8 +35,8 @@ export const TrailTuning = {
 
 /** x y z vx vy vz age alive. */
 const G = 8;
-/** One point of the hose's chain: x y z age serial break. */
-const STRIDE = 6;
+/** One point of the blood hose's chain: x y z age serial break push. */
+const STRIDE = BLOOD_STRIDE;
 
 const _o = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
@@ -205,6 +206,7 @@ export class GibTrail {
     chain[o + 3] = age;
     chain[o + 4] = serial * 0.35;
     chain[o + 5] = this.putFirst || split ? 1 : 0;
+    chain[o + 6] = 0.85;
     this.putLx = x;
     this.putLy = y;
     this.putLz = z;
