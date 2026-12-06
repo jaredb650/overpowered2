@@ -18,6 +18,8 @@ const FPS = 120;
 /** What the viewmodel and the camera were told, frame by frame. */
 const told = { swings: [] as [string, number, number][], contacts: [] as string[], sinks: [] as number[], kicks: [] as number[] };
 let ray: boolean;
+/** gore.carry while a test sets it (a stab kill's hold), else the stub's. */
+let carry: ((target: unknown, pull: (p: THREE.Vector3, v: THREE.Vector3) => void, share?: number, float?: number) => THREE.Vector3 | null) | null = null;
 
 beforeAll(async () => {
   r = await makeRange();
@@ -30,7 +32,7 @@ beforeAll(async () => {
   r.ctx.gore = new Proxy(gore, {
     get: (t, k) => (k === 'raycastCharacter'
       ? (_c: unknown, eye: THREE.Vector3, dir: THREE.Vector3) => (ray ? { point: eye.clone().addScaledVector(dir, 2), region: 'chest', bone: 0 } : null)
-      : Reflect.get(t, k)),
+      : k === 'carry' && carry ? carry : Reflect.get(t, k)),
   }) as Ctx['gore'];
 });
 
@@ -226,5 +228,145 @@ describe('the blade hidden in a body', () => {
     untilStruck(d.hits);
     r.run(0.5, FPS);
     expect(told.sinks.filter(m => m > 0)).toHaveLength(0);
+  });
+});
+
+describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.held)', () => {
+  type Call = { target: unknown; share: number; v: THREE.Vector3; t: number };
+  let calls: Call[];
+  let chest: THREE.Vector3;
+  let heard: { id: string; t: number }[];
+  let play: unknown;
+  const audio = () => r.ctx.audio as unknown as Record<string, unknown>;
+  beforeEach(() => {
+    calls = [];
+    heard = [];
+    chest = new THREE.Vector3(0, 1.3, -2.95);
+    carry = (target, pull, share = 0) => {
+      const v = new THREE.Vector3();
+      pull(chest, v);
+      calls.push({ target, share, v: v.clone(), t: r.ctx.time.elapsed });
+      chest.addScaledVector(v, 1 / FPS);
+      return chest;
+    };
+    play = audio().play;
+    audio().play = (id: string) => { heard.push({ id, t: r.ctx.time.elapsed }); };
+  });
+  afterEach(() => {
+    carry = null;
+    audio().play = play;
+    r.player.alive = true;
+  });
+
+  it('held from the kill, thrown off toward the player and down on the frame of the pull-out, then left alone', () => {
+    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    untilStruck(d.hits, 'aim');
+    expect(d.alive).toBe(false);
+    r.run(0.5, FPS);
+    expect(calls.length).toBeGreaterThan(5);
+    expect(calls.every(c => c.target === d.char)).toBe(true);
+    const thrown = calls.filter(c => c.share === 1);
+    expect(thrown).toHaveLength(1);
+    expect(calls.at(-1)).toBe(thrown[0]);
+    // Toward the player (who looks down -z), and falling.
+    expect(thrown[0]!.v.z).toBeGreaterThan(1);
+    expect(thrown[0]!.v.y).toBeLessThan(0);
+    // On the frame the blade comes out: the tear is heard then.
+    const tear = heard.find(h => h.id === STAB_SINK.sound)!;
+    expect(tear).toBeDefined();
+    expect(thrown[0]!.t).toBeCloseTo(tear.t, 9);
+    // Until then it stayed where the blade had it.
+    expect(Math.max(...calls.slice(1, -1).map(c => c.v.length()))).toBeLessThan(0.5);
+  });
+
+  it('a stab that does not kill holds nothing', () => {
+    const d = r.enemies.add(0, -(2.6 + 0.35));
+    untilStruck(d.hits, 'aim');
+    r.run(0.5, FPS);
+    expect(calls).toHaveLength(0);
+  });
+
+  it('the energy blade\'s kill leaves no body to hold', () => {
+    r.weapons.grantMod('swordEnergy');
+    r.weapons.fitMod('swordEnergy', true);
+    try {
+      const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+      untilStruck(d.hits, 'aim');
+      r.run(0.5, FPS);
+      expect(calls).toHaveLength(0);
+      expect(heard.map(h => h.id)).not.toContain(STAB_SINK.sound);
+    } finally {
+      r.weapons.fitMod('swordEnergy', false);
+    }
+  });
+
+  it('let go, nothing thrown, when the player dies holding it', () => {
+    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    untilStruck(d.hits, 'aim');
+    r.run(2 / FPS, FPS);
+    const held = calls.length;
+    expect(held).toBeGreaterThan(0);
+    r.player.alive = false;
+    r.run(0.5, FPS);
+    expect(calls.length).toBeLessThanOrEqual(held + 1);
+    expect(calls.some(c => c.share === 1)).toBe(false);
+  });
+
+  it('let go, nothing thrown, when the player puts the blade away', () => {
+    r.weapons.give('smg');
+    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    untilStruck(d.hits, 'aim');
+    r.run(2 / FPS, FPS);
+    const held = calls.length;
+    expect(held).toBeGreaterThan(0);
+    r.weapons.switchTo('smg');
+    r.run(0.5, FPS);
+    expect(calls.length).toBeLessThanOrEqual(held + 1);
+    expect(calls.some(c => c.share === 1)).toBe(false);
+  });
+});
+
+describe('the stab\'s blade goes in and out with the hands, not the clock', () => {
+  it('a drag after the contact holds the pull-out back to the frame the hands get there', () => {
+    const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
+    const swing = vm.swing;
+    const a = { swing: null as string | null, swingP: 0 };
+    let seconds = 1;
+    vm.a = a;
+    vm.swing = (move: string, s: number, impact = 0) => {
+      told.swings.push([move, s, impact]);
+      a.swing = move;
+      a.swingP = 0;
+      seconds = s;
+    };
+    const heard: string[] = [];
+    const audio = r.ctx.audio as unknown as Record<string, unknown>;
+    const play = audio.play;
+    audio.play = (id: string) => { heard.push(id); };
+    try {
+      const d = r.enemies.add(0, -(2.6 + 0.35));
+      r.input.simulate('aim', true);
+      /** What the hands showed on each frame (the rig runs after the weapons), and whether the tear came on it. */
+      const drawn: { p: number; tear: boolean }[] = [];
+      for (let i = 0; i < 0.6 * FPS; i++) {
+        const before = heard.length;
+        r.run(1 / FPS, FPS);
+        if (i === 0) r.input.simulate('aim', false);
+        // The rig: half speed once the blade is in, as a drag.
+        if (a.swing) a.swingP += (told.contacts.length ? 0.5 : 1) / (seconds * FPS);
+        drawn.push({ p: a.swingP, tear: heard.slice(before).includes(STAB_SINK.sound) });
+      }
+      expect(d.hits.length).toBe(1);
+      const at = drawn.findIndex(f => f.tear);
+      expect(at).toBeGreaterThan(0);
+      // The tear on the frame the hands reach the pull-out share, not before; the clock alone would have it far sooner.
+      expect(drawn[at]!.p).toBeGreaterThanOrEqual(STAB_SINK.hold - 1e-9);
+      expect(drawn[at - 1]!.p).toBeLessThan(STAB_SINK.hold);
+      expect(at / FPS).toBeGreaterThan(STAB_SINK.hold * KATANA.stab.seconds + 4 / FPS);
+    } finally {
+      vm.swing = swing;
+      delete vm.a;
+      audio.play = play;
+    }
   });
 });

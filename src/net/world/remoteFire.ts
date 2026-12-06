@@ -108,6 +108,8 @@ const TRAILS: readonly ProjectileTrail[] = ['none', 'smoke', 'big', 'hellfire', 
  * launches and landings together ran it out, and copies went untold where they ended). `end` is a round's landing: one for
  * each launch and more, so the word that ends a copy is the last thing ever dropped.
  */
+/** What a swing may draw on other screens (MeleeFx `kind`). */
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'deflect', 'hold', 'pull'];
 const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60, reload: 10 } as const;
 /** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), by number on the wire. Add at the end only. */
 export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk'];
@@ -701,7 +703,7 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawMelee(event: MeleeFxEvent): void {
-    if (!validVec(event.a) || !['slash', 'ring', 'streaks', 'slam', 'sound', 'deflect'].includes(event.k)) return;
+    if (!validVec(event.a) || !MELEE_FX.includes(event.k)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;

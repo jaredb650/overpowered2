@@ -680,6 +680,15 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
 
+### Held on a blade (2026-12-05)
+
+A katana stab that kills keeps the body on the blade until the pull-out (`StabHold`, `src/weapons/melee/stabSink.ts`). It uses
+`carry` (the Bellows' carry) every frame rather than a stake (`pin`): a stake is a joint to the world, fixed for good and slow
+to place (it drags the bone in over up to 0.3 s), while the blade's hold moves with the player's eye, ends on a given frame, and
+must throw the body off when it ends; `carry` gives that for one call a frame, wakes a frozen body, keeps it a character
+(`holdUntil`), and turns a body dying on its feet limp in the hand. On the swinger's screen it holds the chest; on a
+teammate's the part the blade's line meets (`raycastCorpses`). See `docs/notes/weapons.md`, the katana's stab.
+
 ### The ragdoll budget
 
 `GoreTuning.maxRagdolls` (14) chains simulate at once; past it the budget freezes one. It used to freeze the oldest plain

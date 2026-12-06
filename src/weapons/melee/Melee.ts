@@ -26,7 +26,7 @@ import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
-import { STAB_SINK, stabPullAt, stabSinkDepth } from './stabSink';
+import { STAB_SINK, StabHold, nextShare, pullFx, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
@@ -172,6 +172,16 @@ export class Melee {
   };
   /** What the viewmodel was last told of it (Rig.setSink). */
   private sinkShown = 0;
+  /**
+   * The share of the move the hands are at on screen this frame (`share`): the viewmodel's own progress, drag after a contact
+   * included, so the stab's blade goes in and comes out with the hands and not with the clock. Its last value and step.
+   */
+  private p = 0;
+  private lastP = 0;
+  private lastDt = 0;
+  /** A stab's kill held on the blade until the pull-out (STAB_SINK.held), and which stab it is (a guest's late word). */
+  private readonly hold: StabHold;
+  private stabs = 0;
 
   private readonly struck: EnemyInstance[] = [];
   private readonly list: EnemyInstance[] = [];
@@ -207,6 +217,7 @@ export class Melee {
 
   constructor(private readonly ctx: Ctx, private readonly combat: Combat, private readonly modifiers: WeaponModifiers) {
     this.show = new MeleeShow(ctx);
+    this.hold = new StabHold(ctx);
   }
 
   /** The weapon whose swings these are. */
@@ -254,6 +265,7 @@ export class Melee {
 
   cancel(): void {
     if (this.state === 'guard') this.ctx.viewmodel.setCharge(0);
+    this.hold.drop();
     this.unsink();
     this.state = 'idle';
     this.timer = 0;
@@ -278,6 +290,7 @@ export class Melee {
   tick(dt: number): void {
     this.clock += dt;
     this.holdLunge(dt);
+    this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
     this.humTick();
   }
@@ -362,11 +375,15 @@ export class Melee {
 
       case 'swing':
         this.timer += dt;
+        this.p = this.share(dt);
         if (this.special === 'flurry') this.jabs();
         this.landSwing();
         this.driveSink();
         if (this.timer >= this.length) {
           this.special = null;
+          // The hands are back however the drag went: a stab still in a body comes out now.
+          if (this.sunk.stab && !this.sunk.out) this.pullOut();
+          this.hold.drop();
           this.unsink();
           if (this.katana && this.aimBuffer > 0) this.startStab();
           else if (this.fireBuffer > 0 || fireDown) this.startLight();
@@ -391,8 +408,10 @@ export class Melee {
   // -------------------------------------------------------------------------------------------
 
   private beginAttack(state: State, seconds: number): void {
+    this.hold.drop();
     this.state = state;
     this.timer = 0;
+    this.p = this.lastP = this.lastDt = 0;
     this.length = seconds;
     this.struck.length = 0;
     this.hitCount = this.killCount = 0;
@@ -421,13 +440,31 @@ export class Melee {
     this.driveSink();
   }
 
+  /**
+   * The share of the move the viewmodel will draw this frame: its own progress (Anim.swingP, which a contact's drag holds
+   * back), stepped on by its last step since the rig runs after the weapons. The clock's share when the rig is not playing
+   * this move (a stand-in rig, or none).
+   */
+  private share(dt: number): number {
+    const a = this.ctx.viewmodel.a;
+    const clock = this.timer / Math.max(this.length, 1e-6);
+    if (!a || a.swing !== this.swing.move) {
+      this.lastDt = 0;
+      return clock;
+    }
+    const next = nextShare(a.swingP, this.lastP, dt, this.lastDt);
+    this.lastP = a.swingP;
+    this.lastDt = dt;
+    return clamp(next, 0, 1);
+  }
+
   /** The stab went into `e` at `point`: most of the blade in it, then pulled out (STAB_SINK). */
   private sinkStab(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
     const s = this.sunk;
     const depth = killed ? STAB_SINK.kill : STAB_SINK.hit;
     if (s.stab && depth <= s.depth) return;
     s.depth = depth;
-    s.at = this.timer;
+    s.at = this.p;
     s.stab = true;
     s.out = false;
     s.killed = killed;
@@ -435,15 +472,52 @@ export class Melee {
     s.enemy = e;
     s.point.copy(point);
     s.offset.subVectors(point, e.position);
+    this.holdOn(e, killed, vaporize);
     this.driveSink();
+  }
+
+  /**
+   * A stab that killed keeps the body on the blade until the pull-out (STAB_SINK.held). The host's word is the kill: alone or
+   * hosting, the strike's answer; a guest's body is held when the host's kill comes, if the blade is still in it then. The
+   * energy blade's kill leaves no body.
+   */
+  private holdOn(e: EnemyInstance, killed: boolean, vaporize: boolean): void {
+    if (vaporize || !this.ctx.gore.carry) return;
+    const c = this.ctx;
+    const stab = ++this.stabs;
+    if (isGuest(c)) {
+      c.coop!.world.whenKilled(e, body => {
+        if (stab !== this.stabs || this.sunk.out || this.sunk.enemy !== e || this.sunk.vaporize) return;
+        this.holdStart(body);
+      });
+      return;
+    }
+    if (killed && !e.alive) this.holdStart(e);
+  }
+
+  private holdStart(e: EnemyInstance): void {
+    this.hold.start(e.char);
+    this.sunk.killed = true;
+    // The teammates hold the same body on this blade: where the wound is and the line it went in along.
+    this.show.held(this.sunk.point, this.ctx.player.forward);
+  }
+
+  /** The held body keeps its place on the blade, and is let go when the player can no longer hold it. */
+  private tickHold(dt: number): void {
+    if (!this.hold.on) return;
+    const c = this.ctx;
+    if (c.player.alive === false || this.state !== 'swing' || this.special !== 'stab') {
+      this.hold.drop();
+      return;
+    }
+    this.hold.tick(dt, c.player.eye, c.player.forward);
   }
 
   private driveSink(): void {
     const s = this.sunk;
     if (s.depth <= 0) return;
-    const len = Math.max(this.length, 1e-6);
-    if (s.stab && !s.out && this.timer >= stabPullAt(s.at / len) * len) this.pullOut();
-    const m = s.stab ? stabSinkDepth(s.depth, s.at / len, this.timer / len) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    if (s.stab && !s.out && this.p >= stabPullAt(s.at)) this.pullOut();
+    const m = s.stab ? stabSinkDepth(s.depth, s.at, this.p) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
     if (Math.abs(m - this.sinkShown) < 1e-4) return;
     this.sinkShown = m;
     this.ctx.viewmodel.setSink?.(m);
@@ -456,17 +530,18 @@ export class Melee {
   private pullOut(): void {
     const s = this.sunk;
     s.out = true;
-    if (s.vaporize) return;
     const c = this.ctx;
+    const back = this.vB.copy(c.player.forward).negate();
+    // The body comes off the blade with it, toward the player (STAB_SINK.held).
+    this.hold.release(back);
+    if (s.vaporize) return;
     const S = STAB_SINK;
     const e = s.enemy;
     // A living man's wound moves with him; a body is where the blade left it.
     const at = e && e.alive ? this.vA.copy(e.position).add(s.offset) : this.vA.copy(s.point);
-    const back = this.vB.copy(c.player.forward).negate();
-    c.fx.bloodJet(at, back, s.killed ? S.spurt.kill : S.spurt.hit);
-    c.fx.bloodHit(at, back, s.killed ? 0.9 : 0.6);
-    c.audio.play(S.sound, { position: at, volume: s.killed ? S.volume.kill : S.volume.hit, pitchJitter: 0.05 });
-    this.show.sound(S.sound, 1, at);
+    pullFx(c, at, back, s.killed);
+    // The teammates see the same jet and hear the tear from the wound (watch.ts `pull`).
+    this.show.pull(at, back, s.killed);
     c.viewmodel.spatter?.(at, s.killed ? S.blade.kill : S.blade.hit, true);
   }
 

@@ -56,6 +56,22 @@ export class MeleeShow {
   }
 
   /**
+   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`.
+   * The others hold the dead body on that line on their screen until the `pull`.
+   */
+  held(at: THREE.Vector3, line: THREE.Vector3): void {
+    this.tell('hold', at, line, null, 0, 0, '');
+  }
+
+  /**
+   * The stab's blade comes out of a body at `at`, back along `back`: the others see the blood jet and hear the tear from the
+   * wound, and a body they hold comes off the blade (`y` = 1: it was a kill). The swinger drew theirs (Melee.pullOut).
+   */
+  pull(at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
+    this.tell('pull', at, back, null, 0, killed ? 1 : 0, '');
+  }
+
+  /**
    * A sound of the swing that the swinger hears in their own head: the others hear it from the swinger, or from `at` when
    * it is given (the flying slash striking a body far off; `y` = 1 tells them so).
    */

@@ -196,7 +196,11 @@ export interface FireNote {
  * parry, `look` the sound).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'deflect';
+  /**
+   * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
+   */
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'deflect' | 'hold' | 'pull';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -512,6 +516,11 @@ export interface ViewmodelRig extends GameSystem {
   deflect?(x: number, y: number, z: number, parry: boolean): void;
   /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
   setSink?(metres: number): void;
+  /**
+   * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
+   * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.
+   */
+  readonly a?: { readonly swing: SwordMove | null; readonly swingP: number };
   /**
    * Blood thrown at the player from `from` (world): `amount` 0..1 of it on the weapon in the hands and a share on the gloves.
    * `blade`: the weapon was in the body, so it is wet along its length. Optional for stand-in rigs.
