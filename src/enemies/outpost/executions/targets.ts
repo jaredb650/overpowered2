@@ -110,6 +110,7 @@ export const BODY_OF: Readonly<Record<ExecState, Body>> = {
   panic: 'stand',
   floor: 'floor',
   downed: 'downed',
+  takedown: 'back',
 };
 
 /** Reach (section 1, spec section 2): flat metres feet to feet; panicked men at closer range. */
@@ -123,6 +124,97 @@ export const REACH_RISE = 0.85;
 export const GROUND_MAX_FORWARD_Y = -0.10;
 /** Aim point below player eye by more than this counts as low on the floor. */
 const GROUND_LOW_REL_Y = -0.75;
+
+/** Rear knife takedown thresholds: back cone (>= 125 deg from victim forward), range, height, and fleeing prediction. */
+export const TAKEDOWN_ANGLE_DEG = 125;
+export const TAKEDOWN_BACK_COS = Math.cos((TAKEDOWN_ANGLE_DEG * Math.PI) / 180);
+export const TAKEDOWN_REACH = 2.0;
+export const TAKEDOWN_REACH_FLEE = 2.4;
+export const TAKEDOWN_RISE = 0.5;
+export const TAKEDOWN_PREDICT = 0.15;
+/** Above max soldier walk speed (~2.60 m/s for gunner) and below min jog speed (3.2 m/s), cleanly distinguishing running/fleeing from walking. */
+export const TAKEDOWN_RUN_SPEED = 2.7;
+
+/**
+ * True when a standing soldier can be taken down from behind: any eligible fighting, patrolling, unaware, retreating,
+ * fleeing, or standing execution-eligible (`mortal`/`hurt`/`panic`) soldier. Excludes bosses, machines, scripted NPCs,
+ * riot/brute, voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
+ * pinned fake-surrenderers, and non-standing states (surrendered/cowering/floor/downed/rising).
+ */
+export function canTakedown(m: ManFacts): boolean {
+  if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.burning || m.nonHostile) return false;
+  if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
+  if (m.fake === 'pinned') return false;
+  if ((m.surrendered && m.fate === 'surrender') || m.corner === 'cower') return false;
+  if (m.goreDown || m.rising || m.floored || m.crawlingProne) return false;
+  return true;
+}
+
+/**
+ * True when the player is behind the victim's facing cone (`>= 125°` between body forward `(sin(yaw), cos(yaw))`
+ * and the horizontal vector from victim to player `(dxToPlayer, dzToPlayer)`).
+ */
+export function isTakedownRear(victimYaw: number, dxToPlayer: number, dzToPlayer: number): boolean {
+  const len = Math.hypot(dxToPlayer, dzToPlayer);
+  if (len < 1e-4) return false;
+  const fx = Math.sin(victimYaw);
+  const fz = Math.cos(victimYaw);
+  const dot = (fx * dxToPlayer + fz * dzToPlayer) / len;
+  return dot <= TAKEDOWN_BACK_COS + 1e-6;
+}
+
+/**
+ * True when a soldier is running or fleeing away from the player (`fate === 'flee'` or horizontal speed >= `TAKEDOWN_RUN_SPEED`
+ * with positive horizontal velocity component along the player-to-victim vector `(dxToVictim, dzToVictim)`).
+ */
+export function isMovingAwayFast(
+  fate: ManFacts['fate'],
+  vx: number,
+  vz: number,
+  dxToVictim: number,
+  dzToVictim: number,
+): boolean {
+  const awayDot = vx * dxToVictim + vz * dzToVictim;
+  if (awayDot <= 0) return false;
+  if (fate === 'flee') return true;
+  return Math.hypot(vx, vz) >= TAKEDOWN_RUN_SPEED;
+}
+
+/**
+ * Checks whether a standing back-facing soldier is in rear takedown range, cone, height, and aim.
+ * `dx, dy, dz` are `victim - player` (feet); `vx, vz` are the victim's horizontal velocity; `pvx, pvz` are the player's
+ * horizontal velocity (optional, default 0). When the soldier is running or fleeing away, reach expands to 2.4 m and
+ * velocity prediction (`TAKEDOWN_PREDICT = 0.15 s`) is evaluated alongside current position for reach and cone.
+ */
+export function inTakedownReach(
+  victimYaw: number,
+  fate: ManFacts['fate'],
+  dx: number,
+  dy: number,
+  dz: number,
+  cos: number,
+  vx = 0,
+  vz = 0,
+  pvx = 0,
+  pvz = 0,
+  predCos?: number,
+): boolean {
+  if (Math.abs(dy) > TAKEDOWN_RISE) return false;
+  const fleeingAway = isMovingAwayFast(fate, vx, vz, dx, dz);
+  const maxDist = fleeingAway ? TAKEDOWN_REACH_FLEE : TAKEDOWN_REACH;
+  const flatNow = Math.hypot(dx, dz);
+  const rearNow = isTakedownRear(victimYaw, -dx, -dz);
+  const okNow = flatNow <= maxDist && rearNow && cos >= REACH_COS;
+  if (okNow) return true;
+  if (!fleeingAway) return false;
+  // Predict 0.15 s ahead using horizontal velocity so chasing a fleeing/running soldier leads him reliably.
+  const pdx = dx + (vx - pvx) * TAKEDOWN_PREDICT;
+  const pdz = dz + (vz - pvz) * TAKEDOWN_PREDICT;
+  const flatPred = Math.hypot(pdx, pdz);
+  if (flatPred > maxDist) return false;
+  if (!isTakedownRear(victimYaw, -pdx, -pdz)) return false;
+  return (predCos ?? cos) >= REACH_COS;
+}
 
 /**
  * In reach of the player: `dx, dz` flat from the player's feet to his (or head for grounded targets), `dy` his feet over the
@@ -140,7 +232,9 @@ export function inReach(
   aimRelY?: number,
 ): boolean {
   const flat = Math.hypot(dx, dz);
-  if (flat > (state === 'panic' ? REACH_PANIC : REACH_FLAT) || Math.abs(dy) > REACH_RISE || cos < REACH_COS) return false;
+  const maxFlat = state === 'takedown' ? TAKEDOWN_REACH : state === 'panic' ? REACH_PANIC : REACH_FLAT;
+  const maxRise = state === 'takedown' ? TAKEDOWN_RISE : REACH_RISE;
+  if (flat > maxFlat || Math.abs(dy) > maxRise || cos < REACH_COS) return false;
   if ((state === 'floor' || state === 'downed') && forwardY !== undefined && aimRelY !== undefined) {
     if (aimRelY < GROUND_LOW_REL_Y && forwardY > GROUND_MAX_FORWARD_Y) return false;
   }
@@ -163,4 +257,12 @@ export interface PlayerFacts {
  */
 export function playerMay(p: PlayerFacts): boolean {
   return p.alive && p.state === 'ground' && !p.parked && !p.blocked;
+}
+
+/**
+ * Rear stealth takedowns may also start while crouched (e.g. sneaking behind a guard in Quiet Title without tripping
+ * standing touch-detection). Still refuses airborne, sliding, dashing, wallrunning, mantling, parked, or co-op states.
+ */
+export function playerMayTakedown(p: PlayerFacts): boolean {
+  return p.alive && (p.state === 'ground' || p.state === 'crouch') && !p.parked && !p.blocked;
 }

@@ -135,6 +135,8 @@ function game() {
   const man = (id: EnemyId = 'trooper', where = at): Soldier => {
     const squad = o.muster(1, where.clone());
     const e = o.enlistInto(squad, id, where.clone())!;
+    // Face the player at +Z (enlistInto defaults toward the origin, which puts his back to the player at z = 6).
+    e.yaw = 0;
     return o.soldierOf(e)!;
   };
   const surrender = (s: Soldier) => {

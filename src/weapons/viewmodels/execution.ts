@@ -281,8 +281,9 @@ export class ExecHands {
       p.model.resetParts();
       for (const m of p.modParts) m.visible = false;
     }
-    // Each scene starts with the katana whole, clean, steel, unlit, in the right hand by its grip, and the sheath in the left.
+    // Each scene starts with the knife and katana on their default right-hand grips, and the sheath in the left.
     this.katana.reset();
+    this.setProp('knife', 'R', false, 'gripR');
     this.setProp('katana', 'R', false, 'gripR');
     this.setProp('sheath', 'L', false, 'mouth');
     if (!on) {

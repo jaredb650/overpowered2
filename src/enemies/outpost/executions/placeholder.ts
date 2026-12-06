@@ -53,6 +53,7 @@ const DRAW_STEPS: readonly StepKey[] = [{ t: 0.3, fwd: 0, right: 0 }, { t: 0.42,
 const DRAW_CAMERA: readonly CamKey[] = [{ t: 0.3, free: 0 }, { t: 0.32, free: 1, ease: 'linear' }, { t: 0.5, free: 1 }, { t: 0.8, free: 0 }];
 
 export function placeholder(id: ExecId): ExecScene {
+  if (id === 'takedownStab' || id === 'takedownSlit') return takedown(id);
   const k = KATANA[id];
   if (k) return katana(id, k);
   const floor = id === 'floorPistol' || id === 'floorKnife' || id === 'stomp';
@@ -86,6 +87,50 @@ export function placeholder(id: ExecId): ExecScene {
     kill: { type: 'melee', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 25, over: 20, fling: { speed: 1.5, dir: [0, 0, -1], up: 0.2 } },
     // The stomp stands beside his head and leaves his body where it lies (index.ts `placeFor`, `start`).
     ...(id === 'stomp' ? { ground: { anchor: 'head' as const } } : {}),
+  };
+}
+
+/** Temporary stand-in for rear knife takedowns until Pieces 2 and 3 replace scenes/takedownStab.ts and scenes/takedownSlit.ts. */
+function takedown(id: 'takedownStab' | 'takedownSlit'): ExecScene {
+  return {
+    id,
+    placeholder: true,
+    takedown: true,
+    bodies: ['back'],
+    length: 0.9,
+    killAt: 0.55,
+    ragdollAt: 0.72,
+    drawAt: 0.75,
+    framing: {
+      back: { dist: 0.55, aim: 'nape', drop: 0, side: 0.08 },
+    },
+    camera: [],
+    left: [
+      { t: 0, at: { view: OUT_L }, palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3], pose: HANDS.relaxed },
+      { t: 0.2, at: { on: 'chin', off: [0, 0, 0.06] }, palm: [0, 0, -1], fingers: [-1, 0, 0], pose: HANDS.foregrip, ease: 'out' },
+      { t: 0.65, at: { on: 'chin', off: [0, 0, 0.06] }, palm: [0, 0, -1], fingers: [-1, 0, 0], pose: HANDS.foregrip },
+      { t: 0.75, at: { view: OUT_L }, palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3], pose: HANDS.open, ease: 'in' },
+    ],
+    right: [
+      { t: 0, at: { view: OUT_R }, palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3], pose: HANDS.relaxed },
+      { t: 0.22, at: { view: [0.22, -0.2, -0.32] }, palm: [-0.6, -0.5, -0.6], fingers: [-0.2, 0.4, -0.9], pose: HANDS.hilt, ease: 'out' },
+      { t: 0.55, at: { on: 'nape', off: [-0.06, -0.05, -0.06] }, palm: [0, -0.3, 1], fingers: [0.2, -0.9, 0.2], pose: HANDS.hilt, ease: 'in' },
+      { t: 0.75, at: { view: OUT_R }, palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3], pose: HANDS.open, ease: 'in' },
+    ],
+    props: [
+      { t: 0, prop: 'knife', hand: 'R', show: true, socket: id === 'takedownStab' ? 'gripRrev' : 'gripR' },
+      { t: 0.75, prop: 'knife', hand: 'R', show: false },
+    ],
+    victim: [
+      { t: 0.18, shape: { bend: -0.08, head: -0.3, hands: 0.85, x: 0.04, y: 0.08, z: 0.22, flare: 0.35, tremble: 1 }, rate: 22 },
+      { t: 0.55, shape: { bend: 0.18, head: -0.45, hands: 0.5, x: 0.08, y: -0.1, z: 0.18, flare: 0.4, tremble: 1 }, rate: 22 },
+    ],
+    cues: [
+      { t: 0.2, sound: 'gear_rustle', at: 'nape' },
+      { t: 0.55, sound: 'hit_punch', at: 'nape' },
+      { t: 0.55, blood: 'nape', amount: 12 },
+    ],
+    kill: { type: 'melee', region: 'chest', at: 'nape', dir: [0, -0.5, 0.86], force: 12, over: 40 },
   };
 }
 

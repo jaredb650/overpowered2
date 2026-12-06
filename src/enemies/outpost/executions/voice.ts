@@ -20,11 +20,13 @@ const VICTIM_FLAG: Readonly<Record<ExecState, 'execKneel' | 'execDying' | 'execP
   mortal: 'execDying',
   hurt: 'execDying',
   panic: 'execPanic',
+  takedown: 'execPanic',
 };
 
-/** The victim's last words, said now over anything else he had going. */
+/** The victim's last words, said now over anything else he had going. Silent for muffled rear takedowns. */
 export function victimLine(o: Outpost, s: Soldier, state: ExecState): void {
   o.comms.silence(s.e);
+  if (state === 'takedown') return;
   o.comms.say(EXEC_VICTIM, s, null, { force: true, flags: { [VICTIM_FLAG[state]]: true } });
 }
 
