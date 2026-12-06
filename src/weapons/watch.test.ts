@@ -581,7 +581,8 @@ describe('a friend\'s shots, drawn here', () => {
     const note = { ...plainNote({ to: v(0, 0, 0) } as FireNote, 'swing'), swing: { sound: 'sword_swing', pitch: 1.1, heavy: false, energy: true } };
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), note);
     expect(body.gestures).toEqual(['swing']);
-    expect(r.record.sounds).toEqual(['sword_swing', 'lance_plasma']);
+    // The energy blade's own swing, the steel's cut of the air low under it.
+    expect(r.record.sounds).toEqual(['katana_energy_swing', 'sword_swing']);
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), { ...note, swing: { sound: 'not_a_sound', pitch: 1, heavy: true, energy: false } });
     expect(body.gestures).toEqual(['swing', 'heavy']);
     expect(r.record.sounds).toHaveLength(2);
@@ -608,6 +609,73 @@ describe('a friend\'s shots, drawn here', () => {
     r.run(0.5);
     expect(told).toHaveBeenCalled();
     expect(notes.at(-1)!.note.kind).toBe('swing');
+  });
+
+  it('their stab\'s kill: the dead body on their blade\'s line held on this screen, then the pull-out\'s blood and tear and the body thrown off', () => {
+    const calls = count(r);
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const chest = v(0, 1.3, -2.2);
+    const carried: { target: unknown; share: number; v: THREE.Vector3 }[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => ({ distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'carry'
+          ? (target: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void, share = 0) => {
+            const vel = new THREE.Vector3();
+            pull(chest, vel);
+            carried.push({ target, share, v: vel });
+            return chest;
+          }
+          : Reflect.get(t, k)),
+    }) as typeof gore;
+    try {
+      const holds = WATCHED.stabHolds, pulls = WATCHED.pulls, held = WATCHED.stabHeld;
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0, y: 0, look: '' });
+      watcher.update(1 / 60);
+      watcher.update(1 / 60);
+      expect(WATCHED.stabHolds - holds).toBe(1);
+      expect(WATCHED.stabHeld - held).toBe(2);
+      expect((carried[0]!.target as { handle: unknown }).handle).toBe('body');
+      watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+      expect(WATCHED.pulls - pulls).toBe(1);
+      // The jet back along the blade, and on a kill the gush out of the hole it leaves (stabHole.ts STAB_HOLE.gush).
+      expect(calls.bloodJet).toBe(2);
+      expect(r.record.sounds).toContain('katana_stab_rip');
+      expect(carried.at(-1)!.share).toBe(1);
+      expect(carried.at(-1)!.v.z).toBeGreaterThan(0);
+      const n = carried.length;
+      watcher.update(1 / 60);
+      expect(carried.length).toBe(n);
+    } finally {
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('a katana guard: the blade held up while it is up, its raise heard once, and each shot it cuts drawn and heard at the cut', () => {
+    const calls = count(r);
+    const guards: number[] = [];
+    const body = { ...friend(), guard: (seconds: number) => { guards.push(seconds); } };
+    const watcher = new Watcher(r.ctx, body);
+    watcher.hold('sword', []);
+    const was = WATCHED.guards;
+    const up = { stim: false, laser: false, charge: false, ball: false, guard: true };
+    watcher.doing(up, 1 / 20);
+    watcher.doing(up, 1 / 20);
+    expect(guards.length).toBe(2);
+    expect(WATCHED.guards - was).toBe(1);
+    expect(r.record.sounds.filter(id => id === 'katana_guard_raise')).toHaveLength(1);
+    watcher.doing({ ...up, guard: false }, 1 / 20);
+    expect(guards.length).toBe(2);
+    const deflects = WATCHED.deflects;
+    const cut = { kind: 'deflect' as const, a: v(0.1, 1.5, -0.6), b: v(0, 0, 1), c: v(0, 0, 0), x: 1, y: 0, look: 'katana_deflect_parry' };
+    watcher.meleeFx(cut);
+    expect(WATCHED.deflects - deflects).toBe(1);
+    expect(calls.sparks).toBe(1);
+    expect(calls.bulletHalves).toBe(1);
+    expect(r.record.sounds).toContain('katana_deflect_parry');
   });
 
   it.each([

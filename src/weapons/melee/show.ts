@@ -7,6 +7,14 @@ import * as THREE from 'three';
 import type { Ctx, SlashKind } from '../../core/contracts';
 import type { MeleeFx } from '../../core/gameplay';
 
+const _back = new THREE.Vector3();
+
+/** The sparks of a guard's cut, back toward where the shot came from, and its two halves flying on (fx/recipes/halves.ts). */
+export function deflectFx(ctx: Ctx, at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+  ctx.fx.sparks(at, _back.copy(incoming).negate(), parry ? 24 : 10, 0xfff2cc);
+  ctx.fx.bulletHalves?.(at, incoming, parry);
+}
+
 export class MeleeShow {
   /** Reused: read at once by whoever listens. */
   private readonly told: MeleeFx = { kind: 'slash', a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), x: 0, y: 0, look: 'light' };
@@ -34,9 +42,41 @@ export class MeleeShow {
     this.tell('slam', position, along, null, impact, 0, 'light');
   }
 
-  /** A sound of the swing that the swinger hears in their own head: the others hear it from the swinger. */
-  sound(id: string, pitch = 1): void {
-    this.tell('sound', this.ctx.player.eye, null, null, pitch, 0, id);
+  /**
+   * The katana's guard cut a shot at `at` (melee/deflect.ts), the shot going `incoming`: sparks and the shot's two halves
+   * there, and the block's or the parry's ring of steel. The swinger hears it in their own head; the others hear it from
+   * the cut point, with the same sparks and halves (weapons/watch.ts).
+   */
+  deflect(at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+    const { audio } = this.ctx;
+    const sound = parry ? 'katana_deflect_parry' : 'katana_deflect_block';
+    deflectFx(this.ctx, at, incoming, parry);
+    audio.play(sound, { pitchJitter: 0.05 });
+    this.tell('deflect', at, incoming, null, parry ? 1 : 0, 0, sound);
+  }
+
+  /**
+   * A stab killed a body and holds it on the blade (melee/stabSink.ts StabHold): the wound at `at`, the blade's line `line`.
+   * The others hold the dead body on that line on their screen until the `pull`.
+   */
+  held(at: THREE.Vector3, line: THREE.Vector3): void {
+    this.tell('hold', at, line, null, 0, 0, '');
+  }
+
+  /**
+   * The stab's blade comes out of a body at `at`, back along `back`: the others see the blood jet and hear the tear from the
+   * wound, and a body they hold comes off the blade (`y` = 1: it was a kill). The swinger drew theirs (Melee.pullOut).
+   */
+  pull(at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
+    this.tell('pull', at, back, null, 0, killed ? 1 : 0, '');
+  }
+
+  /**
+   * A sound of the swing that the swinger hears in their own head: the others hear it from the swinger, or from `at` when
+   * it is given (the flying slash striking a body far off; `y` = 1 tells them so).
+   */
+  sound(id: string, pitch = 1, at?: THREE.Vector3): void {
+    this.tell('sound', at ?? this.ctx.player.eye, null, null, pitch, at ? 1 : 0, id);
   }
 
   /**

@@ -696,7 +696,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
     float runBlood = hasBloodMap ? 0.0 : blood;
     float stainScale = hasBloodMap ? 0.55 : 1.0;
     // Metres outside the nearest cut, and how much of each kind of damage this pixel is in.
-    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0;
+    float edge = 1.0, rimWidth = 0.01, funnel = 0.0, bruise = 0.0, stain = 0.0, scorch = 0.0, pit = 0.0, torn = 0.0, edgeGash = 0.0;
     vec3 edgeAt = vBind, edgeAxis = vec3(0.0, 0.0, 1.0);
     // Skin tears along a few long lines, not at every grain of it. Big wounds wander on a big noise, and only the finest
     // grain reaches the very edge, in millimetres, or the edge breaks up into islands. One tap, skewed so that no face of
@@ -752,6 +752,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
           edgeAt = t0.xyz;
           edgeAxis = axis;
           rimWidth = kind == OP2_GASH ? 0.007 : clamp(radius * 0.45, 0.006, 0.03);
+          edgeGash = kind == OP2_GASH ? 1.0 : 0.0;
           funnel = min(radius * 0.6, 0.022);
         }
       }
@@ -814,10 +815,12 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       vec3 raw = mix(vec3(0.19, 0.02, 0.016), vec3(0.042, 0.003, 0.003), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5));
       // Charred: the crust broken back to dark cooked meat, not raw.
       raw = mix(raw, mix(vec3(0.05, 0.026, 0.015), vec3(0.014, 0.01, 0.009), smoothstep(0.35, 1.0, rim + (micro.g - 0.5) * 0.5)), wCooked);
+      // A blade's cut (a gash): its lips are skin pulled apart, pale and a little raised, not torn and sunk.
+      raw = mix(raw, mix(vec3(0.36, 0.17, 0.14), vec3(0.2, 0.03, 0.025), smoothstep(0.55, 1.0, rim)), edgeGash * (1.0 - wCooked));
       sAlb = mix(sAlb, raw, rim);
       sRough = mix(sRough, mix(0.26, 0.8, wCooked), ring);
       sMetal *= 1.0 - rim;
-      sWoundH -= rim * rim * rimWidth * 0.7;
+      sWoundH -= rim * rim * rimWidth * mix(0.7, -0.5, edgeGash);
       sBare = max(sBare, rim * 0.45 * (1.0 - sDry * 0.55) * (1.0 - sCoal) * (1.0 - wCooked));
     }
     #ifdef OP2_KIT_HOLES

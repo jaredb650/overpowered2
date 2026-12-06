@@ -1430,6 +1430,23 @@ pose is not shown on the friend's body, and the bayonet is not on the third-pers
 `furrow-stab` and `furrow-charge`, and `FB_DO=guest tools/scripts/furrow-bayonet.mjs` (two pages, loopback, Endless Humans: a
 guest's charge kills a Trooper on the host and takes off a plated Warden on the host what the host's own charge takes off).
 
+**The katana's guard and cuts** (2026-12-05, `docs/proposals/katana-animation.md`). One new pose bit, `DOING.guard` (64, on the end
+of `Pose.flags`, `net/pose.ts`), set while the guard is up (`WeaponSystem.guarding`, sent by `world/remoteFire.ts` `doing()`): the
+friend's body holds both hands and the blade up before the face (`Shooter.guard`, the animator's own `guard()`, renewed each pose
+for 0.2 s, so one lost pose does not drop it), and `katana_guard_raise` is heard from them as it comes up. Each shot the guard
+cuts is a new `melee:fx` kind, `deflect` (`a` the cut point, `b` the shot's way, `x` 1 for a parry, `l` the sound), told by
+`MeleeShow.deflect`: the watcher draws the sparks and the two halves there (`deflectFx`) and plays the block's or parry's sound
+there. A parry's returned shot is a player ray as before. The first contact of each katana swing is also told as a `sound`
+row (heard from the swinger); a kill that cuts a body in two is heard from gore's `slice` on every screen
+(`katana_slice_kill`). The energy blade's swing is `katana_energy_swing` with the steel low under it, its hum
+`katana_energy_hum`. Matrix rows `sword`, `sword-energy`, `sword-stab` and the new `sword-guard` (five shots cut while the guard
+is up): all pass, host and guest firing, 80 s for the four (`FX_ONLY=sword`). **A stab's kill held on the blade, and its pull-out** (2026-12-05, `melee/stabSink.ts`): two more `melee:fx` kinds. `hold` (`a` the wound, `b` the blade's line), sent by `MeleeShow.held` when the swinger's hold starts (host or solo: on the strike that killed; a guest: when the host's kill reaches it): each watcher's `StabHold` takes the first dead body on that line on its own screen (`gore.raycastCorpses`, from 1.2 m back along it, 2.4 m long; the host's kill may arrive later, so it keeps looking) and carries it by the part the line meets along the friend's pose line until `pull` or 0.5 s. `pull` (`a` the wound, `b` back along the blade, `y` 1 on a kill), sent by `MeleeShow.pull` at the pull-out in place of the old `sound` row: the watcher draws the same blood jet and `bloodHit` and plays `exec_knife_rip` at the wound (`pullFx`, shared with the swinger), and throws its held body off the blade toward the friend. Counters `WATCHED.stabHolds`, `stabHeld` (frames a body was held), `pulls`. Matrix row `sword-stab-kill` (one 1-health husk 2.6 m out, `dummyAt`, `frail`): the shooter's jet and tear, the hold arrived, held 6 to 7 frames, the pull-out arrived, the jet seen and the tear heard once, on both watchers, host and guest firing. The matrix counts `bloodJet` now. **A cut shot's tracer ends at the cut on every screen** (2026-12-05): the host's `enemyRay` (`world/enemyFire.ts`) ends a shot at
+a guarding player's cut point before sending it: its own guard as `Combat.enemyRay` asks it, a teammate's from their pose (the
+guard bit, the katana in hand, `guardCovers` for the cone, `cutFrom` on the line from the shooter to their eye, the line their own
+`hurtIn` cuts on). A guest whose own guard takes a shot that ends at it re-ends it at its own cut point. Matrix row
+`sword-guard-net` fires the shots from the host's enemy code, so they go the real way: every screen's tracer ends on the cut
+(0.000 m, both rounds); with the fix off it fails (0.63 to 0.70 m, in the body).
+
 ## The shared world: pods, dropped guns, things that break (overhaul lane "world-a", 2026-11-18)
 
 Owner decision 4: everything is shared. One supply pod, guns on the ground that anyone can take, and one set of barrels, windows

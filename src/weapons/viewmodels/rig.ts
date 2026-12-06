@@ -11,7 +11,7 @@ import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../..
 import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
 import { inQuad, outBack, outCubic } from './curves';
-import { Anim, HandCtl, ironsUp, movedSight, type ModLook, type Tuple3, type ViewDef } from './def';
+import { Anim, HandCtl, ironsUp, movedSight, type BladeContact, type ModLook, type Tuple3, type ViewDef } from './def';
 import { Kit } from './kit/kit';
 import { VmMaterials } from './kit/materials';
 import { BloodCoat, clearByte, closeness, killBlood, reachByte, VmBloodTuning } from './blood';
@@ -183,6 +183,14 @@ export class Rig implements ViewmodelRig {
   private held = 0;
   private defs: Record<string, ViewDef> = {};
   private def: ViewDef | null = null;
+  /**
+   * A blade's drag after a contact (`contact`): the move's own clock runs on (`swingClock`, what ends it), and `a.swingP`
+   * trails it by `swingLag`, which grows at `dragShare` speed for `dragLeft` seconds and then shrinks to nothing by the end.
+   */
+  private swingClock = 0;
+  private swingLag = 0;
+  private dragLeft = 0;
+  private dragShare = 1;
   private defLeft: ViewDef | null = null;
   private offhand!: Offhand;
   /** Executions' two-hand layer (execution.ts): owns both arms, gun down, while a scene runs. */
@@ -476,6 +484,10 @@ export class Rig implements ViewmodelRig {
     a.swing = null;
     a.parry = -1;
     a.bladeHeat = 0;
+    a.contact = -1;
+    a.sink = 0;
+    this.swingLag = 0;
+    this.dragLeft = 0;
     a.spinRate = 0;
     this.holstered = false;
     this.holsterRate = 0;
@@ -566,7 +578,8 @@ export class Rig implements ViewmodelRig {
     this.reloadLeft = 0;
   }
 
-  swing(move: SwordMove, seconds: number): void {
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands (`Anim.impact`), 0 on the click. */
+  swing(move: SwordMove, seconds: number, impact = 0): void {
     const a = this.a;
     if (move === 'block') {
       // A parry lands on top of the guard, so it plays as an overlay and the held pose survives it.
@@ -577,6 +590,41 @@ export class Rig implements ViewmodelRig {
     a.swing = move;
     a.swingP = 0;
     a.swingSeconds = Math.max(seconds, 0.05);
+    a.impact = clamp(impact);
+    a.contact = -1;
+    this.swingClock = 0;
+    this.swingLag = 0;
+    this.dragLeft = 0;
+  }
+
+  /**
+   * The blade met something in this move: `a.contact` counts from now, and the move drags for the weapon's `drag` numbers
+   * (none set: no drag), then catches up so it ends on time. Animation only: no time is slowed anywhere.
+   */
+  contact(kind: BladeContact): void {
+    const a = this.a;
+    a.contact = 0;
+    a.contactKind = kind;
+    const drag = this.def?.drag?.[kind];
+    if (!drag || !a.swing || a.swing === 'windup' || this.swingClock >= 1) return;
+    this.dragShare = clamp(drag[0]);
+    this.dragLeft = Math.max(0, drag[1]) / 1000;
+  }
+
+  /** A guard deflected a shot at the cut point (`x`, `y`, `z` in view space, metres). Plays the block reaction as `swing('block')` does. */
+  deflect(x: number, y: number, z: number, parry: boolean): void {
+    const d = this.a.deflect;
+    d.n++;
+    d.x = x;
+    d.y = y;
+    d.z = z;
+    d.parry = parry;
+    this.swing('block', 0.16);
+  }
+
+  /** Hides `metres` of blade back from its tip (`Anim.sink`): the part inside a body or the floor. 0 shows it all. */
+  setSink(metres: number): void {
+    this.a.sink = Math.max(0, metres);
   }
 
   kick(move: KickMove, seconds: number, variant?: number): void {
@@ -1050,8 +1098,23 @@ export class Rig implements ViewmodelRig {
       }
     }
     if (a.swing) {
-      a.swingP += dt / a.swingSeconds;
-      if (a.swing !== 'windup' && a.swingP >= 1 + a.recover / a.swingSeconds) a.swing = null;
+      // The move's own clock always runs at speed, so drag never makes a move end late.
+      const step = dt / a.swingSeconds;
+      const was = this.swingClock;
+      this.swingClock += step;
+      if (this.swingClock >= 1) {
+        this.dragLeft = 0;
+        this.swingLag = 0;
+      } else if (this.dragLeft > 0) {
+        const t = Math.min(dt, this.dragLeft);
+        this.dragLeft -= t;
+        this.swingLag += (t / a.swingSeconds) * (1 - this.dragShare);
+      } else if (this.swingLag > 0) {
+        this.swingLag = was < 1 && this.swingClock < 1 ? this.swingLag * (1 - this.swingClock) / (1 - was) : 0;
+      }
+      a.swingP = this.swingClock - this.swingLag;
+      if (a.contact >= 0) a.contact += dt;
+      if (a.swing !== 'windup' && this.swingClock >= 1 + a.recover / a.swingSeconds) a.swing = null;
     }
     if (a.parry >= 0) {
       a.parry += dt / a.parrySeconds;
@@ -1475,6 +1538,9 @@ export class Rig implements ViewmodelRig {
     this.frost = damp(this.frost, this.frostLeft > 0 ? 1 : 0, this.frostLeft > 0 ? 7 : 0.9, dt);
     u.uFrost.value = this.frost;
     u.uGunHeat.value = Math.max(this.a.heat, this.a.bladeHeat);
+    // The blade's cut-off (Anim.sink), as the z in the model below which the blade is not drawn. Far away: nothing hidden.
+    const tip = this.def?.bladeTip;
+    u.uSink.value = tip !== undefined && this.a.sink > 0 ? tip + this.a.sink : -1e4;
     this.maskScope();
     this.pollDevices();
   }

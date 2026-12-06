@@ -680,6 +680,15 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
 
+### Held on a blade (2026-12-05)
+
+A katana stab that kills keeps the body on the blade until the pull-out (`StabHold`, `src/weapons/melee/stabSink.ts`). It uses
+`carry` (the Bellows' carry) every frame rather than a stake (`pin`): a stake is a joint to the world, fixed for good and slow
+to place (it drags the bone in over up to 0.3 s), while the blade's hold moves with the player's eye, ends on a given frame, and
+must throw the body off when it ends; `carry` gives that for one call a frame, wakes a frozen body, keeps it a character
+(`holdUntil`), and turns a body dying on its feet limp in the hand. On the swinger's screen it holds the chest; on a
+teammate's the part the blade's line meets (`raycastCorpses`). See `docs/notes/weapons.md`, the katana's stab.
+
 ### The ragdoll budget
 
 `GoreTuning.maxRagdolls` (14) chains simulate at once; past it the budget freezes one. It used to freeze the oldest plain
@@ -1011,6 +1020,74 @@ to try.
 
 **Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
 hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).
+
+## Katana cuts: the neck, the joints, the stab hole, the gash along the blade (2026-12-06)
+
+Branch `katana-cuts`. Four owner requests. Switches: `?stabhole=0` (`DevFlags.stabHole`) and `?bladegash=0`
+(`DevFlags.bladeGash`) put back the stab's and the slash's wounds of before. The routing and the shake have no switch.
+
+**Where a killing cut goes** (`gore/cutRoute.ts`, `routeCut`, pure, `cutRoute.test.ts`; applied in `DamageModel.kill`,
+`enemies/damage.ts`, `routeKatana`). A katana kill that carries a slice plane (any `sword*` source, type `slash`, not the
+energy blade, not an execution's `sliceOpts`, not a machine or a boss, on the 17-bone humanoid rig) is routed before the slice:
+
+| Rule | Numbers (metres on a 1.85 m body, scaled by height) |
+|---|---|
+| The plane crosses the line hips, spine, chest, neck, head, top of the head inside the neck band: **the head comes off** (`sever(head)`, `katana_behead`, the head flies whole) and he dies as a body, not as a head shot | from 6 cm under the neck joint to 8 cm over it (`CUT_ROUTE.neckBelow`, `neckAbove`) |
+| A beheading takes no shoulder: a level swipe that clips the tops of the shoulders (4.5 cm under the neck joint) is the neck's | |
+| The plane crosses a limb within the margin of one of its joints (shoulder, elbow, wrist, hip, knee, ankle; along the bone, from where it crosses): **that limb comes off there** by the normal cut (`DamageModel.sever`: torn stump, blood, `katana_sever`), the joint nearest the body if two are near | 8 cm (`CUT_ROUTE.joint`) |
+| Whatever is left for the plane (the trunk under the neck band, the head over it, the collarbone or pelvis away from the joint, a limb crossed far from its joints on a part that stays on) is **today's slice**; a plane that crosses nothing is a slice too | |
+
+So the elbow and the belly in one cut is both: the forearm by the normal cut, then the slice, and the slice never makes a
+second forearm (`SliceField.crossings` and the bake already leave out what is off). Measured on the Test Range (real swings,
+`KAT=joints`): a gunner's right hand at the wrist with the trunk sliced; a trooper's left forearm and right hand across the
+belly with the trunk sliced; both shins at the knees, no slice; a husk's right arm at the shoulder, no slice; a husk's two
+forearms at the elbows with the belly sliced. Flat swipes at neck height (`KAT=neck`) behead three troopers in three swings.
+
+**Co-op.** The host routes: its cuts go out as `sever` events ahead of the `kill`, and a kill with nothing left to slice
+clears `slicePlaneNormal`, so the kill's wire carries no slice bit. A guest shown the host's kill does not route again
+(`KillFacts.guess` is unset there). A guest playing its own sure kill ahead of the host (`foretell`) routes on its own copy
+(`cutFor` cuts without telling anyone; the host's later `sever` events find the body gone). Matrix rows `sword-neck`
+(level cut through the neck from the shooter's own strike) and `sword-combined` (level at the elbows across the belly): the
+same parts off and the trunk sliced on every screen, host and guest firing.
+
+**The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
+(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
+
+- The skin and what he wears are opened in a slot along the blade's edge (the world's up, square to the blade): a puncture
+  (`WoundKind.hole`) where it went in, 6 cm tall and 3 cm wide (`STAB_HOLE.slot`), and an exit (`WoundKind.exit`) where the
+  blade's line leaves his hit capsule, 6.8 by 3.6 cm (`STAB_HOLE.exit`), both drawn long so their sides are straight and their
+  ends pointed. Not gashes: a gash keeps the meat under it (it is a cut), which closed both ends of the tunnel.
+- Between them two bores side by side (`Character.boreThrough`, a 1.5 cm radius each, 1.5 cm either side of the middle, a
+  clean edge `ragged` 0.15 where a round's is 0.6), so from in front along the blade the wall behind him shows through.
+- A flurry's stabs within 4.5 cm of a hole already there open no new one (`StabBook`), two holes a body at most: each takes
+  two of the body's 12 openings and two of its 32 wounds.
+- Both ends bleed from their lower point (`bleedWound` tier 2, 16 s, the soak 0.4 of a plain wound's so the streaks show more
+  than a stain), and on a kill the pull-out (`stabSink.ts` `pullFx`) adds a gush out of the hole and five drops off its lip.
+- The stab's own splat is smaller (Melee: `bloodHit` 0.45 at the entry, the spray from 30 cm out along the blade). When the
+  ray to the swing's contact misses a narrow waist, the crosshair's own line finds the bone.
+- Co-op: drawn from the hit each screen already gets (source, bone, point, line). Matrix row `sword-stab-hole`: 2 openings
+  on every screen, host and guest firing.
+
+**The gash along the blade** (`gore/bladeGash.ts`, `bladeLine`, `WoundPlanner.katanaGash`, `Gore.gashBleed`;
+`bladeGash.test.ts`). A katana edge hit that carries its swing's plane (every slash and combo move but the stabs) leaves one
+gash where that plane crosses the skin facing the blade: from the struck point a ray along the blade's view (projected into
+the plane) every 1.5 cm each way along the line, stopping where the body ends, where the surface jumps more than 6 cm (an arm
+across the chest is its own), past 9 cm deeper than the struck point (the body turned away), on another limb, or at 22.5 cm
+(45 cm end to end); at least 7 cm long. One `WoundKind.gash` in the wound list on that chord (the slot follows the curve: it
+is measured square to the blade's line), 2.2 to 2.5 cm open in the middle by severity (`GASH.radius`), 4.5 to 7 cm deep,
+narrowing to a point at each end; its lips are pale and a little raised (`material.ts`, any gash). It bleeds from its lower
+lip, a bleed every 10 cm of it (at most 4), each soaking 0.45 of a plain wound's, the middle one tier 2 on a cut over 25 cm
+or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`). The energy blade's: the glowing
+seam (`KatanaGore.cutLine` with `glow`) along the plane, no blood. Crossing swings make crossing cuts. Co-op: the plane is in
+every slash's hit on the wire; matrix row `sword-gash`: one gash on every screen.
+
+**Cost** (Trooper, `/?sandbox=gore`, this machine): a stab 0.6 ms median, 6 ms on a body's first wound (setting up its
+blood map, as before: 0.7 and 6.9 ms with `?stabhole=0`); a gash 0.5 ms median, 1.1 ms worst (the old fixed cut 0.1 and 0.4);
+a routed kill one pass over 22 points and 4 limbs. Nothing runs per frame; the bleeds are the surface blood's own budget.
+
+**Not built:** the parallax-occlusion decal the brief named as a fallback where the carve cannot give depth. The carve draws
+on every body near enough to see a 2 cm cut; the far level of detail (60 m and more) and the far corpse batch draw no wounds
+at all, as before. The katana does not strike corpses (it never has), so "hits on corpses" get no gash.
 
 ## Co-op: every screen makes its own (2026-11-18)
 

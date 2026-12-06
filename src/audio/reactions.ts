@@ -22,6 +22,7 @@ import { burnMuted } from '../enemies/burnt';
 import { ENEMIES } from '../enemies/data';
 import { HitGrunts } from './hitGrunts';
 import { DevFlags } from '../core/devflags';
+import { severSound } from './severSound';
 
 const CASINGS: Record<GameEvents['fx:casing']['kind'], string> = {
   pistol: 'casing_brass', rifle: 'casing_brass', shotgun: 'casing_shotgun', cannon: 'casing_heavy',
@@ -361,9 +362,14 @@ export class Reactions {
    * One recorded rip with its bone in it, over the synth `limb_sever` that whoever cut it plays, and the stump spraying
    * after it. It replaces the bone snap, tear and spill that used to be layered here, which together were mud.
    */
-  private onSevered({ enemy, damage }: GameEvents['enemy:severed']): void {
-    if (isMachine(enemy) || enemy.id === 'titan') return;
-    this.play('limb_rip', damage.point, 1, 1, 0.01);
+  private onSevered({ enemy, region, damage, cut }: GameEvents['enemy:severed']): void {
+    // One cut, one sound: a cut at the shoulder or hip is told once for each region it takes (arm and forearm), and only
+    // the first carries `cut` (enemies/damage.ts `sever`). Both used to play on the same frame.
+    if (cut === undefined || isMachine(enemy) || enemy.id === 'titan') return;
+    // The katana's edge takes it clean; the energy blade's cut is silent here (severSound.ts, shared with a teammate's screen).
+    const id = severSound(region, damage);
+    if (!id) return;
+    this.play(id, damage.point, 1, 1, 0.01);
     this.spray(damage.point, 0.3);
   }
 

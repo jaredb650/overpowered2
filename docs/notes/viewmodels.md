@@ -326,7 +326,153 @@ Third-person hands use a different bind frame: fingers continue the elbow-to-wri
 
 **Perk looks.** Emission lives in thin veins, in patches, on hard surfaces only, plus broken edge lines. Everything between keeps its albedo and wear. Do not widen `vmVein` or drop `vmVeinMask`: at full coverage the gun turns into marble. Sustained-fire heat is squared so one shot leaves a barrel dark.
 
-**Sword.** Timings are the first game's, the arcs are not. Each runs along the `sweep` in `SWORD.chain`, so blade, crescent and cut plane agree. A move starts from wherever the blade is, so a chain flows. The hilt stays near the bottom edge and the blade does the crossing, otherwise a cut disappears below the screen. The blast frame of the finisher is `p = 0.571`, and `SLAM_END` lands exactly there. The blade shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
+**Sword.** Timings are the first game's. No cut is keyed by hand: each one is an arc in a cutting plane, swung from a
+pivot, worked out by the cut solver (`models/swordCut.ts`), because two keyed versions in a row turned the sword about
+hands that stood still ("twisting his wrists from the middle") and let the flat lead.
+
+- **The solver.** A cut is `{ pivot, lever, sweep, from, to, reach, wrist }`: the hilt is `pivot + reach * lever(angle)`,
+  so the hands ride the arc and cross the screen; the blade is the lever turned on by the wrists, in the plane; the edge
+  is `normal x blade`. The only rotation is about the plane's normal: the blade cannot leave its plane or turn about its
+  own length inside a cut, and the flat can never lead. One number, the lever's angle (0 as the blow lands), gives the
+  whole pose (`cutPose`); `leverPose` takes the wrist's angle as well.
+- **Cutting planes go out through the target** (`cutThrough`, 2026-12-05; the first build tipped each plane 47 degrees
+  toward the camera, which showed the blade's flat but stood it up and wiped it across the screen with its edge to the
+  side: "how are you going to cut anyone like that?"). A plane now holds the side the cut comes from and the line from
+  beside the eye (`off`, 0.22 to 0.24 m) to the point on the line of sight where the target is cut (`aim`, 1.25 to
+  1.65 m). A cut is authored by what is seen: the hilt's place and the blade's direction wound up, as the blow lands and
+  at the end (`hilt`, `blade`, in the plane). `blade` is degrees from the line to the target toward the wind-up side:
+  above 0 the blade has yet to pass the target and its edge faces into the scene (by the sine of the angle).
+- **Why 0.23 m off the eye.** A plane through the eye is seen exactly edge on: the cut is one line through the crosshair
+  and the blade a needle seen from its back. At 0.23 m the cut is seen about 14 degrees from one side, the blade shows a
+  quarter of its flat and its back, and it passes 7 to 13 % of the screen's height from the crosshair, not over it. More
+  than that and it is upright again. This is the trade the three cuts sit on.
+- **Hands lead, blade trails, edge on the target.** The blade is carried in already set: 69 to 76 degrees off the line
+  to the target at the end of the wind-up (edge within 25 degrees of straight at the enemy), 55 to 62 as it lands (edge
+  into the scene 0.8 to 0.87), turning 14 degrees in the whole strike. So it is a drawn cut: until the blow the blade's
+  middle travels 50 to 60 degrees off the way the edge faces, the rest along its own length, never across the flat. As
+  the blow lands the wrists let go (`LET_GO`, `whip`): the blade whips through to the far side of the target over the
+  follow-through, on the clock, 50 to 70 degrees a frame at its fastest, while the hands brake. An edge within 20
+  degrees of the travel with the hands crossing the screen would be an edge facing sideways: the thing rejected.
+- **The three cuts** (`CUT1..3`, `SWINGS`): swing 1 down and to the left in a plane 28 degrees from level (at 38 the
+  blade stood 35 degrees above level at contact and read as pointing up; at 28 it is 29); swing 2 rising up and to the
+  right at 38 degrees, the blade low and reaching out, edge up; swing 3 flat right to left, the blade within 5 degrees of
+  level all the way (the plane tips 8 degrees up toward the target). Hands travel 79 / 58 / 86 % of the screen's width.
+  The pivot is 0.4 m behind the eye and the hilt 0.56 to 0.7 m ahead, so the arc is flat enough to cross the 58 degree
+  view and the gloves stay small.
+- **What cannot hold at once** (the owner's rules against each other, measured): hands low on the screen with the blade
+  reaching out means the tip is always higher on the screen than the hilt, level blade or not; an edge that faces into
+  the scene means the blade has not yet passed the target, so on swing 1 it still points forward and up (29 degrees
+  above level) as it lands and only points forward, down and left in the follow-through; and the blade turning 14
+  degrees in the strike means it is not turning fast as it lands (12 degrees a frame), it is travelling fast (26 to
+  42 m/s at its middle) and turns after.
+- **Through time** (`swingAngle`, `swingPose`): load (the same arc pulled back, reached in 10 ms from rest or already
+  there from the cut before, creeping 1.6 degrees further, still for its last 20 ms), strike (the angle left falls as
+  `1 - u^2`, fastest at contact), follow-through (the hands brake hard, 2 degrees too far and back, the blade whips
+  through), hold, set (the one place the edge turns over: a slerp to the next cut's wind-up, so held fire loops).
+- **The bite** (`bite`). Weapons update before the viewmodel, so the rig's swing clock is one frame ahead of Melee's and
+  the blow lands one or two frames after a straight-played blade has passed the crosshair. A move with a hit time is
+  shown one frame behind the rig until its blow lands, exactly at its contact pose on the frame `a.contact` starts (the
+  single-player hit-stop then freezes that picture), and gives the time back over 120 ms after the rig's drag. A blade
+  that meets a body late in the cut (a lunge arriving) is left where it is.
+- **Cleave, flying slash, tornado** are on the solver too (rebuilt 2026-12-05, plan `docs/proposals/katana-combo-moves.md`):
+  - **Cleave** (`CLEAVE_CUT`, `SWINGS.cleave`, 500 ms): upright cutting plane (`cutThrough`: `side 90`, `off 0.54`, `aim 1.2`, `pivot [0,0]`, `hilt [[0.56,0.022],[0.6,-0.14],[0.6,-0.155]]`, `blade [97,-27,-28]`). `hilt[0]` sits at `0.022` (lowered four 2 % steps from `0.07` so the open left-sleeve cuff exits cleanly off the bottom edge at HIGH). Beats: HIGH by 80 ms (`cock 0.16`), creeps back 2° (`creepBack`) to 128 ms (`load 0.256`), slams to PLANTED at 180 ms (`hit 0.36`, `stop 0.38`, `settle 0.41`), shudders (`0.014`, fading out 0.56–0.64) while held stuck, then pulls straight back 0.12 m along `-blade` with no turn from 0.8 to 1.0 (400–500 ms) so the floor's wet ring holds still on screen. Click adds a 0.7° upward `lean` (`[0.012,0,0]`).
+  - **Tornado** (`SPIN_TURN`, `SPIN_RAISED`, `SPIN_RAISED_OVER`, `spinPose`, 500 ms): swing 3's lever carried twice round (720°), three level front crossings at 60, 160 and 260 ms (`SPIN_LAST = 260`, `SPIN_LAST_STOP = 308`; blow still at 60 ms, `impact 0.12`), blade trailing the hands with its edge leading and let go to whip through only after the third pass (260–308 ms). From 308 to 380 ms `slerpPose` (`outCubic`) stands the blade up about the edge's axis to `SPIN_RAISED` (`[-0.185,-0.219,-0.58,1.328,0.307,-2.208]`, flat to the eye on the left), overshoots 3° to `SPIN_RAISED_OVER` and settles 380–420 ms, held to 500 ms. Steel smear runs on the three front crossings (34–96, 137–196, 237–308 ms).
+  - **Flying slash** (`WAVE_CUT`, `SWINGS.wave`, 420 ms): swing 3's plane (`cutThrough`: `side 0`, `off 0.24`, `aim 1.65`, `pivot [-0.4,0]` (`PIVOT`), `hilt [[0.56,0.18],[0.7,-0.35],[0.69,-0.39]]`, `blade [78,56,42]`). Hit share moved from 0.12 (50 ms) to `0.4` (168 ms): gathers low right by 40 ms (`cock 40/420`), creeps back 2° (`creepBack`, `creep 2°`, `over 1°`) to 120 ms (`load 120/420`) while blade heat rises 0→1, snaps across to RELEASE at 168 ms, brakes at HELD (`42°`, `stop 200/420`, `settle 230/420`) instead of whipping through, with a 1 cm shudder (200–280 ms) as heat falls 1→0.2 by 250 ms and 0 by 420 ms.
+- **The stab** is a thrust, not a cut: the hilt only moves along one line (`STAB_HILT` to `STAB_AIM`), which ends on the
+  crosshair. The move is 0.4 s (katana-all, 2026-12-05: 0.26 s could not hold a killed body on the blade long enough to
+  read). Its beats (`STAB`, shares of the 400 ms move): drawn back 0.6 m down the line by 34 ms (`cock` 0.085; owner,
+  2026-12-05: twice the first build's 0.3, "pull it back way further"): the hands leave the bottom right of the view and
+  only the blade shows, levelled at the crosshair. Still to 52 ms (`load` 0.13), then the lunge: the tip arrives at 80 ms
+  (`hit` 0.2, the melee row's `impact` 0.2), buried by 128 ms (`in` 0.32), held to 330 ms (`hold` 0.825), ripped out by
+  374 ms (`out` 0.935); the wrench runs 168 to 220 ms (`wrench` 0.42 to 0.55). The game's own sink (`STAB_SINK` in
+  `melee/stabSink.ts`) uses the same shares: in over 0.12 from contact, held to 0.825, out by 0.935. From there **the hands follow the steel**: the hilt drives on by the share
+  of `STAB.bury` (30 cm) that `a.sink` is of 0.6 m, and comes back by the share that has come out (46 cm in all), so
+  hands and the buried length are in step whatever clock or curve `melee/stabSink.ts` uses. Buried, the hilt is 0.8 m
+  ahead of the eye, the arms thrown straight out (0.65 m at the air, where it drives on 15 cm, holds, and draws back on
+  the clock: `in`, `hold`, `out`). The rig's arms were already at their full length there (its shoulders slide to keep
+  them so); the longer thrust is what brings the straight forearms into view. While buried the hilt is levered 3.6 cm
+  about the wound (the wrench: the blade turns in him, never about its length).
+- **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
+  stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
+  `stick` 14 ms, then `slerpPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
+  drives 0.15 m deeper by 490 ms (`driveTo`) with a 6 mm shudder, and pulls back by `_stab.peak - a.sink` as the game
+  withdraws a buried blade so the steel in view never grows while the hands stand still.
+- Hard contact (`a.contactKind === 'hard'`) adds a 2 cm damped shudder over 100 ms on top of the rig's drag. The blade
+  shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
+- **Measured, not judged by eye alone.** `swordCut.test.ts` holds the rules as numbers on the clip itself: hand travel,
+  the flat never leading, in plane, no roll, the edge within 25 degrees of straight at the target wound up and turning
+  under 15 to contact, the blade 30 to 70 degrees off the line of sight as it lands, 40 % of the screen's width long,
+  level on the flat cut (under 15 degrees on screen, under 20 all through the strike) and 25 to 60 on the other two,
+  speeds, the bite, the stab's line and its hands against a buried length on any clock, plus all four combo moves (cleave
+  HIGH/PLANTED/pull-out, tornado 3 passes + RAISED edge-axis stand-up, wave GATHER/RELEASE/HELD/no whip-through, flurry
+  6 tips/sides/travel/sink pull-out). `KAT_LOG=1` on either proof
+  script prints the sword's pose each frame and `node tools/scripts/katana-measure.mjs <sheet>.json` turns that into the
+  same numbers from the page or the game. `KAT=poses KAT_POSES=<file.json>` on `katana-sheets.mjs` shows given poses as
+  stills (the clip's `clipProbe`), for judging a pose before it is in a move.
+
+**Sword files and hooks** (katana makeover; plan `docs/proposals/katana-animation.md`, hook names fixed in
+`docs/proposals/katana-animation-neon-briefs.md`, "The hooks"). `models/sword.ts` holds the model and `swordDef`;
+`swordCut.ts` the cut solver; `swordClip.ts` every move (rest, the three cuts, stab, flurry, spin, wave, cleave, the
+draw) and `KATANA_POSES` (`rest`, `guard`, and `load`/`contact`/`end` for each cut, stab, spin (plus `raised`), wave and cleave, worked out
+from the arcs: execution scenes start from these, they do not copy them); `swordGuard.ts` the centred guard stance (`windup`, `COCK`, seven whole-arm guard positions) and the anime deflect/parry reaction (`a.deflect`, legacy `a.parry` fallback, `PARRY`);
+`swordSmear.ts` the trail behind the blade (`follow(look)`: the energy blade's blue trail unchanged, `ENERGY_TRAIL`; the
+steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, off the outer half of the blade only and 50 ms long
+(the whole blade's width filled the screen once the cuts carried the sword across it), speed-gated (fading in from 5 m/s of tip
+speed) and suppressed on loads/holds/sets/idle via `setSteelSmear`, subdivided into curved arc chords and synced in `scene.onBeforeRender` so it
+never lags a frame behind the blade), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
+root and tip as last drawn). The hooks, each a no-op until something calls it:
+
+- `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
+- `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags
+  `a.swingP` by `ViewDef.drag[kind]` = [share of speed, ms]: the move's own clock runs on, so it still ends on time (light3
+  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.25, 70]. Animation only,
+  no time scaling.
+- `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
+  reaction as `swing('block', 0.16)` does (still works on its own).
+- `rig.setSink(metres)` sets `a.sink`: the blade past `ViewDef.bladeTip + sink` (model z) is not drawn
+  (`uSink` in `kit/materials.ts`, polished-blade branch) with a 1.5 cm dark wet band at the cut (blood: not metal). With
+  the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
+  `uSink`, always off. Reset to 0 on equip.
+- `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
+  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `cleave` 0.36, `tornado` 0.12, `wave` 0.4), `lean` during the load (including `cleave` `[0.012, 0, 0]`), and `kick` on the cut.
+  `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
+
+**Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK` (`HOME`), a centred
+two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 15%)`, leaning ~23 deg left of upright, flat toward the eye, passing
+~4% left of the crosshair with forearms meeting from the bottom corners) with a 3 s, ~0.5 cm tip breath. Raise takes
+140 ms (fast into a 3 deg overshoot at 100 ms, settling over 100..140 ms with a traveling mid-to-tip `smear.glint`);
+release eases back to `rest` in 160 ms (a left-click swing interrupts it cleanly). On every `a.deflect.n` increment (or a
+new legacy `a.parry >= 0`, mapped to `(0, -0.05, -0.60)`), both hands stay locked to `gripR`/`gripL` while the whole arms
+and blade snap in one frame to one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
+`HIGH` `(55, 34)->(15, 22)` edge up, `HANGING` `(34, 44)->(66, 88)` tip down across body, `LOW` `(42, 93)->(85, 78)`,
+`LEFT` `(30, 70)->(24, 10)`, `RIGHT` `(76, 72)->(84, 12)`, `CROSS` `(36, 60)->(82, 18)`). Selection is deterministic (no
+`Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, left → `LEFT`/`CROSS`,
+right → `RIGHT`, anything else → any of the seven), judged against the game's cut spot and box (`CUT` in
+`melee/deflect.ts`: 0.6 m ahead, 0.1 m down; high or to the side means past 40 % of the box). There is no low region: a
+shot at the body crosses under the spot and is held at the box's floor, the same point for the chest or the legs; with
+one, real fire on the range (six shots from ahead at the chest, all cut at `(0.0, -0.18, -0.61)`) only ever went `LOW` and
+back. Now the same six give six different positions (hanging, right, left, high, low, home). Never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
+screen. Each snap emits a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across the jump (splitting into two fans over a
+mid-pose when the turn exceeds 125 deg), holds dead still for 90 ms with a 40 Hz / 1 deg decaying ring, and eases back to
+`HOME` via quaternion slerp by 225 ms once shots stop. Every third block adds a 2-frame (32 ms) edge-leading swipe from the
+new guard through the cut point (pure local `+X` rotation with zero axial spin, bright white swipe fan `[2.0, 2.0, 1.9]`
+and glint), holding 84 ms and returning by 250 ms. A parry (`a.deflect.parry`) starts from whichever arm position is active,
+sweeping a 150 deg golden-white crescent (`[2.4, 2.2, 1.8]`, `0.14 s`, three overlapping segments lerping the hilt from
+previous guard to `PARRY` at `(-0.34, -0.36, -0.98)` with both shoulder caps off-screen) and a large star glint at `P`,
+ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. The guard draws its fans and glints
+through the sword's one `SwordSmear` (made in `sword.ts`, handed over by `bindGuardSmear`), whose scene hook writes
+every buffer before three.js uploads it: a fan shows on the frame of the snap. The stab is 0.4 s, so held right click
+raises the guard 0.4 s after the press (was 0.26 s).
+
+Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
+cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
+as the game does, `KAT_LOG=1` prints ends, contacts, deflect counts and the sword's pose each frame in the sheet's
+`errors`), `tools/scripts/katana-range.mjs` (the Test Range, `KAT=chain|stab|guard|air|cleave|tornado|wave|flurry`, `KAT_LOG=1`) and
+`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's and combo moves' numbers). Header comments give the commands.
+
+The sword missing for one frame in a test-page sheet is the capture, not the game: the frame moves from run to run under
+the frozen, seeded clock (about one chain sheet in four, run several at once), and a log inside the page showed the sword
+drawn exactly once on every frame, the flicker frames included. Take that sheet again.
 
 **Key 5's other four.** The Shiv (`knife.ts`), Prybar (`crowbar.ts`), Spade (`shovel.ts`) and Cosh (`baton.ts`) are one file each and share one clip, `models/melee.ts`: a move is three poses, start, middle and end, run as one curve, and a move whose row in `MELEE` has an `impact` share first winds up to its start pose over that share, so the model and the blow agree. Moves are `light1`..`light3` and `heavy` (`SwordMove`), each model reading them as its own. The arcs follow the sword's rule: the hand stays low and the head of the weapon crosses the view. A backhand keeps the hand's roll on the forehand side (Z near -1.5); rolled the other way the forearm turned into the view and the weapon pointed at the camera. The Shiv, Prybar and Cosh are one-handed (`left: null`); the Spade has the left hand on its D grip. The Cosh opens on the draw: its two outer tubes are parts (`tube1`, `tube2`) that slide out over the first half of it.
 
@@ -440,7 +586,7 @@ Stills: `tools/out/carbine/`.
 | Leg poses | Slide and vault: `LEG_POSES` in `legs.ts`, body frame, eye at the origin. Kicks: `POSES` and the move's `anim` in `kicks/ground.ts`, `air.ts` or `parkour.ts`, view space (`space: 'body'` turns a move with the look's pitch) |
 | A kick's camera, FOV, shake and swing sound | its `cues` in the same family file; `Kick.ts` plays them (`docs/notes/weapons.md`, "Kick cues") |
 | Is a kick right? | `KICK_LAWS_PRINT=<move> npx vitest run src/weapons/viewmodels/kicks/laws.test.ts --silent=false` prints its numbers against the nine laws; a move in its file's `DONE` list must pass. Pictures: `tools/scripts/kick-sheet.mjs` |
-| Sword arcs | `ARCS`, `AREA`, `SLAM_*`, `COCK`, `PARRY` in `models/sword.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
+| Sword arcs | `CUT1..3` (each `cutThrough({ side, off, aim, pivot, hilt, blade })`), `CLEAVE_CUT` (arcs), `SWINGS` (times), `PIVOT`, `LET_GO`, `STAB`, `SPIN_TURN` in `models/swordClip.ts`; the solver in `models/swordCut.ts`; `STEEL_TRAIL` in `models/swordSmear.ts`; `COCK`, `PARRY` in `models/swordGuard.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
 | Key 5's other four | `REST` and `moves` in `models/knife.ts`, `crowbar.ts`, `shovel.ts`, `baton.ts`; the clip they share is `models/melee.ts` |
 | Dark or bright gun | `FILL_*`, `MOON_FLOOR` in `rig.ts`, the two floors in `LIGHT_BAND` |
 | Flash on the gun | The `0.4` in `POINT_LIMITED`. Lower is brighter |

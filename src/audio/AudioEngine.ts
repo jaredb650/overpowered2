@@ -369,6 +369,7 @@ export class AudioEngine implements AudioSystem {
     }
     // A sample that failed to load, or has not landed yet, still has something to say.
     if (!sound.buffers && def.fallback) {
+      this.bank?.want(sound);
       this.play(def.fallback, options);
       return;
     }
@@ -394,7 +395,9 @@ export class AudioEngine implements AudioSystem {
     const resolve = (id: string): Sound | undefined => {
       const s = this.find(id);
       if (!s) return undefined;
-      return !s.buffers && s.def.fallback ? this.find(s.def.fallback) : s;
+      if (s.buffers || !s.def.fallback) return s;
+      this.bank?.want(s);
+      return this.find(s.def.fallback);
     };
     const closeSound = close > 0 ? resolve(blend.close) : undefined;
     const farSound = far > 0 ? resolve(blend.far) : undefined;
@@ -437,7 +440,10 @@ export class AudioEngine implements AudioSystem {
     const sound = this.find(id);
     if (!sound) return DEAD_HANDLE;
     // A sample loop that has not landed yet (the rotary guns' spin) is heard as its synth until it has.
-    if (!sound.buffers && sound.def.fallback) return this.startLoop(sound.def.fallback, options);
+    if (!sound.buffers && sound.def.fallback) {
+      this.bank?.want(sound);
+      return this.startLoop(sound.def.fallback, options);
+    }
     const voice = this.startVoice(sound, options, NO_LAYER, 0);
     if (!voice) return DEAD_HANDLE;
     voice.useDoppler = options.doppler === true && voice.spatial;

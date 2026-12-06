@@ -27,6 +27,7 @@ import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
+import { bulletHalves } from './recipes/halves';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { kilnHose, kilnPatch, kilnSplash } from './recipes/kilnFuel';
@@ -285,6 +286,10 @@ class Fx implements FxSystem {
 
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void {
     misc.dashStreaks(this.core, position, dir);
+  }
+
+  bulletHalves(position: THREE.Vector3, dir: THREE.Vector3, parry = false): void {
+    bulletHalves(this.core, position, dir, parry);
   }
 
   jumpPad(position: THREE.Vector3, normal: THREE.Vector3, color?: THREE.ColorRepresentation): void {

@@ -53,6 +53,11 @@ function click(action: 'fire' | 'aim' = 'fire'): void {
   r.input.simulate(action, false);
 }
 
+/** Waits out the wind-up: the katana's blow lands when the blade arrives (`impact` into the swing), not on the click. */
+function arrive(): void {
+  for (let i = 0; i < 6; i++) r.run(1 / 60);
+}
+
 describe('energy blade', () => {
   it('is the katana\'s mod, sold late enough and by the break after wave 9 in Endless Humans', () => {
     expect(MODS.swordEnergy.weapon).toBe('sword');
@@ -133,12 +138,14 @@ describe('energy blade', () => {
     hold(false);
     const plain = ahead(1.8);
     click();
+    arrive();
     expect(plain.hits[0]!.slicePlaneNormal).toBeDefined();
     expect(plain.hits[0]!.vaporize).toBeUndefined();
 
     hold(true);
     const lit = ahead(1.8);
     click();
+    arrive();
     const h = lit.hits[0]!;
     expect(h.slicePlaneNormal).toBeDefined();
     expect(h.vaporize).toBe(true);
@@ -150,12 +157,14 @@ describe('energy blade', () => {
     const plain = ahead(1.8);
     plain.armor = 100;
     click();
+    arrive();
     expect(plain.hits[0]!.pierces).toBeFalsy();
 
     hold(true);
     const lit = ahead(1.8);
     lit.armor = 100;
     click();
+    arrive();
     expect(lit.hits[0]!.pierces).toBe(true);
     expect(lit.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * ENERGY.armour.direct, 5);
   });

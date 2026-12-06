@@ -191,12 +191,17 @@ export interface FireNote {
 /**
  * Something a melee swing drew in the air, for the other players' screens in co-op (weapons/melee/show.ts): a slash (`a`
  * centre, `b` normal, `c` start direction, `x` arc, `y` radius, `look` its SlashKind), a ring (`a` at, `b` facing, `x`
- * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), or a sound heard from the swinger
- * (`look` its id, `x` its pitch), or a kick that threw the dead (`kick`: `a` origin, `b` direction, `x` impulse, `y` range,
+ * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), a sound heard from the swinger
+ * (`look` its id, `x` its pitch), the katana's guard cutting a shot (`a` the cut point, `b` the way the shot came, `x` 1 for a
+ * parry, `look` the sound), or a kick that threw the dead (`kick`: `a` origin, `b` direction, `x` impulse, `y` range,
  * `look` the KickMove; kicks-and-parkour plan, K3).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst';
+  /**
+   * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
+   */
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -309,6 +314,8 @@ export interface WeaponSystem extends GameSystem {
   readonly spread: number;
   /** Which of the three chain swings comes next. */
   readonly swordStep: number;
+  /** The katana's guard is up (right click held past the stab). Optional so stand-in weapon systems need not carry it. */
+  readonly guarding?: boolean;
   readonly current: WeaponId;
   readonly owned: ReadonlySet<WeaponId>;
   readonly reloading: boolean;
@@ -531,7 +538,24 @@ export interface ViewmodelRig extends GameSystem {
   cancelReload?(fadeSeconds?: number): void;
   /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
   cancelGrenade?(): void;
-  swing(move: SwordMove, seconds: number): void;
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. */
+  swing(move: SwordMove, seconds: number, impact?: number): void;
+  /** The blade met a body, a body it killed, or something hard, once a swing: the move drags. Optional for stand-in rigs. */
+  contact?(kind: 'flesh' | 'kill' | 'hard'): void;
+  /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */
+  deflect?(x: number, y: number, z: number, parry: boolean): void;
+  /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
+  setSink?(metres: number): void;
+  /**
+   * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
+   * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.
+   */
+  readonly a?: { readonly swing: SwordMove | null; readonly swingP: number };
+  /**
+   * Blood thrown at the player from `from` (world): `amount` 0..1 of it on the weapon in the hands and a share on the gloves.
+   * `blade`: the weapon was in the body, so it is wet along its length. Optional for stand-in rigs.
+   */
+  spatter?(from: THREE.Vector3, amount: number, blade?: boolean): void;
   /**
    * Plays a first-person kick or head stomp animation with the player's leg over `seconds`. `variant` picks the shape of a
    * move that has more than one (viewmodels/kicks/types.ts `KickFrame.variant`). Optional for stand-in rigs.
