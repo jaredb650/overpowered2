@@ -87,6 +87,8 @@ export interface OpenSpec {
 
 export const newOpenSpec = (): OpenSpec => ({ shape: OpenShape.patch, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, radius: 0.05, depth: OpenDepth.toMuscle, char: 0, ragged: 0.7, regions: 31 });
 
+/** The most a bore's depth is kept at: past 1 it only steepens the wall (a scripted tunnel, gore/breaks.ts). */
+export const DEPTH_MOST = 2;
 /** Ragged lives in the fraction of the code, and must never round the whole number up. */
 const RAGGED_SCALE = 0.99;
 /** How far past its own size an opening's trace reaches: the bruise outside its edge, and the skin drawn in at a band's ends. */
@@ -203,7 +205,8 @@ export class OpenBook {
     // A patch's and a bore's reach also takes in what lies deep under them (`OPEN_UNDER`): it is in view through them.
     d[o] = w.cx; d[o + 1] = w.cy; d[o + 2] = w.cz; d[o + 3] = Math.hypot(half + OPEN_MARGIN, side) + OPEN_MARGIN * 0.5 + (w.shape === OpenShape.band ? 0 : OPEN_UNDER);
     d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
-    d[o + 8] = Math.min(Math.max(w.depth, 0), 1);
+    // Over 1 (to `DEPTH_MOST`) a bore's wall is steeper: it reaches "right through" nearer its edge (`op2OpenDepth` caps what it gives at 1).
+    d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape === OpenShape.bore ? DEPTH_MOST : 1);
     d[o + 9] = 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
     d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;

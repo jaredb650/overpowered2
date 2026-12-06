@@ -1175,7 +1175,9 @@ export class Character implements CharacterInstance {
   /**
    * Bores a hole right through the body: a tunnel `radius` metres wide along `worldDir` from the world point where the
    * round went in, a little wider where it comes out. Skin, muscle, organs and bone go along it, and the far side is
-   * cut, so there is daylight through it. `depth` under `OpenDepth.through` leaves the bone (or, lower, the muscle) in it.
+   * cut, so there is daylight through it. `depth` under `OpenDepth.through` leaves the bone (or, lower, the muscle) in it;
+   * over 1 (to 2) makes the wall steeper, so the hole is open nearly to its edge. `ragged` 0 a clean edge to 1 torn (a
+   * round's is 0.6): a scripted tunnel (gore/breaks.ts) asks for a clean, steep one.
    */
   boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6): boolean {
     if (this.hidden[boneIndex]) return false;

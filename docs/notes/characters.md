@@ -280,7 +280,7 @@ own line, never by a noise read at the pixel: skin, flesh and far wall are at di
 | Call | What it does |
 |---|---|
 | `stripLimb(bone, worldPoint, half, depth = OpenDepth.toBone, char = 0)` | A band round the limb segment `bone` (upper arm, forearm, thigh or shin), centred as near the point as the segment allows (never within a tenth of its length of a joint) and `half` metres either side. On any other bone it is a patch of that size |
-| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through |
+| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through, ragged = 0.6)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through. `depth` over 1 (to 2) makes its wall steeper, so it is open nearly to its edge; `ragged` 0 a clean edge to 1 torn (2026-12-05, for a scripted tunnel through a head: `docs/notes/gore.md`, "Breaks dealt by hand") |
 | `openPatch(bone, worldPoint, radius, depth = OpenDepth.toMuscle, char = 0)` | A bite at a point on the skin. Call it again from inside to widen or deepen it |
 | `setBurnOpen(0..1)`, `burnOpen` | Fire's driver, above |
 | `setBurnOrigin(bone, worldPoint)` | Where the fire caught; called again (stage 3a), another place it eats in from: up to `BURN_PLAIN` (3) more, 28 cm apart, each opening on its own clock from when it caught (`burnPoints` counts them) |
