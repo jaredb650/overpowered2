@@ -11,7 +11,6 @@ import type { EventBus } from './events';
 import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
 import type { CavityHold } from '../gore/cavitation';
-import type { RibCage } from '../characters/anatomy/cage';
 import type { SeizeOptions } from '../gore/seize';
 
 // ---------------------------------------------------------------------------------------------
@@ -536,8 +535,6 @@ export interface CharacterInstance {
   spawnSevered(boneIndex: number): SeveredLimb;
   /** CPU-skinned copy of the current pose in world space, for plane slicing. Caller owns the geometry. */
   bakePose(bind?: boolean, keepSkinning?: boolean): THREE.BufferGeometry;
-  /** Where his trunk bones lie round his trunk, bind pose (characters/anatomy/cage.ts); null without insides. */
-  ribCage?(): RibCage | null;
   /** CPU-skinned copy of internal anatomy (skeleton, organs, bowel, teeth) in world space for slice clipping. */
   bakeInteriorPose?(opts?: {
     far?: boolean;

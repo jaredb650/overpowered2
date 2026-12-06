@@ -1,5 +1,4 @@
 /** One pooled skinned character, and the severed limbs it sheds. */
-import { ribCageOf, type RibCage } from './anatomy/cage';
 import * as THREE from 'three';
 import type { CharacterInstance, SeveredLimb, SurfaceImpact, TorsoTrauma, WoundHit } from '../core/contracts';
 import { CavitationTuning, cavityEnvelope, headRingRadius, type CavityHold } from '../gore/cavitation';
@@ -1984,10 +1983,6 @@ export class Character implements CharacterInstance {
    * organs, any organs or brain about to spill out on separation, and uncut hand/foot/far-limb bones outside cavity
    * sightline (preventing finger/toe bone poke-through on intact gloves/boots and speeding up cuts).
    */
-  ribCage(): RibCage | null {
-    return this.a.def.rig === 'humanoid' && this.a.interior ? ribCageOf(this.a.interior, this.a.bindPositions) : null;
-  }
-
   bakeInteriorPose(opts?: {
     far?: boolean;
     skipOrgans?: number;
@@ -2161,8 +2156,7 @@ export class Character implements CharacterInstance {
       const code = tint[t4 + 3]!;
       const part = code & 7;
       const sub = code >> 3;
-      // An organ keeps which organ it is (`part + organ * 8`), so its cut face can be drawn as that organ's (gore/cut.ts).
-      parts[dst] = part === Part.organ ? code : part;
+      parts[dst] = part;
 
       const d3 = dst * 3;
       const i3 = i * 3;
@@ -2238,8 +2232,7 @@ export class Character implements CharacterInstance {
         } else if (sub === Organ.heart) {
           r *= 1.90; g *= 1.85; b *= 1.85;
         } else if (sub === Organ.lungL || sub === Organ.lungR) {
-          // Darker than it was (1.55): a lit pale-pink lung read as a flat plate inside an opened chest.
-          r *= 1.05; g *= 0.8; b *= 0.85;
+          r *= 1.55; g *= 1.55; b *= 1.65;
         } else if (sub === Organ.stomach) {
           r *= 1.50; g *= 1.55; b *= 1.60;
         } else {

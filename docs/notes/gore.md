@@ -3609,34 +3609,6 @@ When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced
 - **LOD & budget tiers (`SliceTuning.lod`):** Camera distance `<= 14 m`, `<= 2` full slices/frame, `<= 12` active interior halves → `full` (`a.interior`); `14..26 m` or `3..4`/frame or `13..16` active → `far` (`a.interiorFar`); beyond that → fast `flat` cap with `crossings()`.
 - **Toggle & sandbox:** `?sliceinsides=0` (or `?underskin=0`) reverts to flat caps for before/after diffs. `/?sandbox=gore&scenario=sliceclose&cut=waist|chest|diagonal|head|neck|vapor|motion` provides close-up proof views.
 
-### The body wall on an opened body (muscle and fat, 2026-12-06)
-
-The owner found the real insides too clean: a skeleton and organs floating in a hollow dark shell, no meat. Now:
-
-- **An open cavity's rim is the wall cut through** (`cut.ts` `bodyWall`): from the outside in, the skin's band
-  (`WALL_SKIN` 0.25 cm), yellow fat (`WALL_FAT` 0.7 cm, colour `FAT`), dark muscle (`WALL_MUSCLE` going to
-  `WALL_MUSCLE_DEEP`) as deep as the wall is there, then a wet skirt (`WALL_SKIRT`) 3 cm down into the cavity. Offsets run
-  along the outline's smoothed inward normal; the depth is smoothed along it and never more than 0.42 of the way to the
-  outline's middle. A solid cut face (`rimAndInset`, limbs and flat caps) has the same skin and fat bands before its meat.
-- **How deep** (`sliced.ts` `BodyWall`, `bodyWallOf`, the cavity options' `wall`): muscle by where the point sits round his
-  trunk's line: chest 3 cm, belly 2.2 cm, beside the spine 5 cm, sides 2 cm (a 1.85 m man; scaled), plus skin and fat;
-  none in a limb's flesh (within its hit-capsule radius of its line, fading over 2.5 cm) or his neck or head. **At least
-  down to his bones:** `characters/anatomy/cage.ts` (`ribCageOf`, `Character.ribCage`) tables, once a body type, how far out
-  his ribs, breast bone, spine and pelvis lie by height (2 cm rows) and direction (32), bind pose, gaps between ribs filled;
-  the wall then reaches 0.7 cm past the bones' outer face (`BodyWall.sink`), so they sit half in the muscle. On the husk
-  the chest wall comes out about 5 cm, as its ribs lie that deep under its bulk.
-- **The lining is the inside of the muscle** (`cut.ts` `liningWall`, attribute `aWall`; `sliced.ts` `liningInset` adds it
-  to `transformed` in the lining's vertex shader): each skin vertex's BackSide copy is drawn in by the wall there, toward
-  his trunk's line, never out through the face just cut; a value from an earlier cut (the peel's waist) is kept. The
-  lining material is dark wet red (`0x5a0a0c`) with a fibre map (`liningTexture`), not the old near-black shell. Pieces
-  lined after the fact (`lineCavity`: the peel's tops, a one-plane execution cut) get it too.
-- **A cut lung is spongy** (`cut.ts` `lungFace`): organs keep which organ they are in `aPart` (`part + organ * 8`,
-  `bakeInteriorPose`), so a lung's face is drawn as glossy pleura, tissue in rings mottled light to dark, and 3 to 12 cut
-  airways and vessels (dark holes, pale or red rims). The lung's own surface is darker too (lift 1.05/0.8/0.85, was 1.55).
-- Tests: `src/gore/bodyWall.test.ts` (fat band 0.25 to 0.95 cm in, muscle to the full depth, skirt; lining never out
-  through the face; depths by region and none on a limb; 80 % of rib points within the wall; a solid face's fat; a lung's
-  mottled face with airways).
-
 ### Katana slice internals — Step 2 & polish
 
 - **Bloody-red hollow cranium lining:** Clipped cranium `Part.bone` triangles emit a 3rd material group (`BackSide` wet bloody-red meningeal lining `#42080a`, emissive `#180203`, roughness `0.22`, clearcoat `0.95`, `polygonOffset`, `cookable`) inside the open skull bowl while keeping the outer skull table + cut cortical rim crisp pale ivory with its dark-red diploë border.
