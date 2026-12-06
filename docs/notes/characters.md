@@ -151,6 +151,32 @@ over the child cap. Props on the chain are cloned onto the limb, because a limb 
 
 None of these exist on skitters and drones, which is how gore and the enemies know not to ask.
 
+### On hands and knees: the `braced` posture (2026-12-06)
+
+`postures.ts` has a `braced` row and four numbers any scripted shape (`Postures.script`, an execution's victim keys) can
+carry. All are 0 in every other row, so nothing else changed.
+
+- `fours` (0..1): down on his hands and knees. The animator (`HumanoidAnimator.plant`) puts each wrist on the floor under
+  its shoulder (0.008 body heights wide, 0.022 forward), a palm's thickness up (`PALM_DROP` 0.015), turns the hand palm
+  down and flat, fingers forward and 0.22 rad in (`palmDown`, from the hand bone's own rest frame), elbows back. The hand
+  is pinned the moment `fours` reaches 0.97 (`floorOn`) and holds still while the trunk moves over it; it steps again only
+  if the shoulder goes 0.07 body heights from over it, or `fours` falls under 0.5. The floor comes from `groundAt` (a
+  step under the hand counts; anything 0.35 m off is ignored). On all fours the pelvis tips 0.92 rad forward with the
+  back, and the neck stops lifting the eyes: it carries on from the back, laid level with the floor (`neckLevel`, read off
+  the chest's own up: Euler angles flip as the chest passes level), and the head hangs from it by `head`.
+- Every body fits itself: the back bends until the shoulders sit 0.95 of an arm's length from the pinned palms (elbows
+  about 20 to 50 degrees), and the hips settle until the knees are 0.024 body heights over the floor (`fourFit`,
+  `fourSink`, slow integrators fitted only once the hands have landed). One posture serves a Trooper, a Warden and a
+  long-armed Stalker.
+- `breath` (1: out of breath; more is panic): the back and shoulders heave 2.1 times a second (`heave`: bend and hips).
+- `quake` (1: a hard shiver of fear): the shake in the trunk itself, hips, back, shoulders and head, on two beating rates
+  (`shiver`). A planted hand does not shake (`tremble` leaves it): its arm shakes over it.
+- `turn`: radians the head is turned to his left.
+- `anim.fours` and `anim.plantAt(side, out)` (the pinned palm, world) are public: executions measure `handsPlanted` with them.
+- `braced.test.ts` holds it on seven bodies: palms within 0.02 cm of the floor, sliding under 0.1 cm, shoulders within
+  12 cm of over the palms, elbows 20 to 56 degrees, back 78 to 87 degrees from upright, neck level within 0.1 degree,
+  knees 3.5 to 4.7 cm over the floor, the chest heaving 2 to 3 cm, and no trunk bone still for more than 0.07 s.
+
 ### Getting up
 
 `getUp.ts` is two clips, keys on a 1.85 m body: hips, spine, ankles, wrists. IK does the rest, so one clip fits every humanoid and a missing limb just is not solved. Lead side is mirrored at random.

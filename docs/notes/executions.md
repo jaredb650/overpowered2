@@ -911,6 +911,8 @@ turn. What the blade does to him (`edgeLead`, the metres the point swept, `plane
 | `flick` | at `api.flick`: the snap's seconds (the last run over 2 m/s), the line's metres, metres from the player's feet to its start |
 | `stepErr` | worst cm between where the steps put the player and where the player is, as each frame is drawn |
 | `lookAfter` | degrees the look turned in the 0.5 s after the scene ended |
+| `victimStill` | seconds of the longest stretch any bone of his trunk (head, chest, hips) stood still (under 0.12 m/s: 2 mm in a 1/60 s frame) while he was alive; over 0.15 s reads as a frozen man |
+| `handsPlanted` | while his palms are planted (posture `fours`, the animator's `plantAt`), alive: worst cm from either palm to the floor under it (a ray down), and worst cm a palm slid from where it landed; null if they never were |
 
 `windup`, `cutTip`, `stop` and `edgeLead` are to the frame: at 60 fps an arc of 0.08 s that straddles a frame at each end reads up
 to 0.10 s.
@@ -1040,6 +1042,8 @@ always comes **up** into a hand that is on the screen. So a hand is comfortable 
 across, and breaks (100 to 180 degrees) when it must point down or back at the player. Almost every bad arm is that.
 
 1. **Measure before you key.** `node tools/arm-check.mjs <scene> [body]` (about 5 s, no browser) plays your scene file
+   (with its `steps`; and, for a scene that puts him on his hands with `fours`, his own posture keys through the real
+   animator instead of the rest-pose stand-in: `armCheck`'s `posed`)
    through the real hands and prints: every place a limit is passed (wrists over 25 degrees held, 40 on any frame, 50 at
    the ends of a big katana cut; a sleeve's cut end on the screen; a palm out of reach; an edge or point that does not lead;
    a blade that rolls), each cut's numbers, and both hands and the prop at every key time (bend, on or off the screen, where).
@@ -1361,3 +1365,75 @@ point leads within `0 deg`; point travels `0.74 m`.
 - **K18 browser `exec-measure.mjs` on Warden/Sniper/stair:** captured on Pass 3 (`DIST = 0.38`) prior to the final
   `DIST = 0.45` `checkScene` bump; `katanaStab.test.ts` verifies Warden and Sniper `armCheck` on the final build.
 
+### `katanaBehead` (`scenes/katanaBehead.ts`)
+
+Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`, weight 2)
+via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`,
+`drawAt: 1.95 s`, `fov: 78`, framing `{ dist: 0.80, aim: 'nape', drop: 0.14 }`, `cuts: [{ from: 1.20, to: 1.276 }]`. The design
+is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow two-handed raise,
+hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3 fixed what the owner saw.
+
+**The man (no bone hacks in the scene).** His keys carry the `braced` posture's numbers (`postures.ts`, see
+`docs/notes/characters.md`, "On hands and knees"): `fours` plants his palms flat on the floor under his shoulders and pins
+them, the back bends with the shove, the neck is carried level and the head hangs; `breath` and `quake` keep every bone of
+his trunk moving while he is down; `turn` turns his head up to the player before the grab. Keys: look (`quake 0.8`, `breath
+0.8`, `turn 0.5`), grab (`quake 1.3`), pin from 0.42 (`braced` + `quake 1.7`, rate 16: palms land at 0.65), let go at 0.74
+(`quake 1.2`, `breath 1.5`). v2's `refineVictimPose` (overriding `HB.neck`, `HB.head` and faking the breath) is gone.
+
+**The chop (`CHOP`, `chopKey`, `chopWorld`).** One plane fixed in the world, square to his neck (level normal along the neck
+axis, read live until the top of the raise). Plane coordinates are metres forward of the eye and up. The hands swing round
+the player's own shoulders (`SHOULDER`: 4 cm back and 26 cm under the eye, so they ride the player's body as it drops into
+the chop) on three keys of arm angle, arm length and the blade's angle to the arms:
+- top (`topPhi` 100 deg, `topReach` 0.46 m, the blade 3 deg behind the arms): hands up and a little back over the head,
+  behind the eye and out of sight (straight over the eye, 82 deg, the forearms rose through the middle of the picture);
+- kill: worked back from his neck every frame (`neckInPlane`, `chopKeys`): the arms as long as puts the blade straight on from
+  them (`killReach` 0.6 m at most, `minReach` 0.38 for a nearer neck), the cutting part (`mono`) on the neck joint;
+- end (`endDrop` 20 deg further down, 6 cm shorter, `endSnap` 14 deg of wrist): hands at belt height.
+`through3` runs each from rest at the top, fastest through the kill, still moving at the stop. The blade turns because the
+arms swing it: wrist share about 11 %. Holds: `TURN` (right plain, left turned) for the raise, hold and top of the chop; the
+left hand changes to plain at 0.4 of the chop and the right to turned at 0.5 (`TURN_LOW`), both while the hands are still
+above the screen (they come into view at about 0.55); `TURN_LOW` holds through the stop and the shake.
+- Raise 0.88 to 1.10 (a curve from `JOIN_GUARD` up past the face, `MID_GUARD`, to the top); hold 1.10 to 1.20.
+- The player steps back to `CHOP_SPOT` (`fwd -0.30, right -0.56`) by 1.06: a sword's reach from his neck (1.0 to 1.1 m ahead,
+  0.9 to 1.0 m below the eye), and with the eye in the chop's plane. The look aims at his nape, which is in that plane, so
+  the plane is the screen's middle line and the blade and the hands come straight down the centre (the owner, 2026-12-06:
+  at `right -0.36` the arms swung down 5 to 9 % of the width off to the left). `killScreenX`, `swingTiltDeg` (the cutting
+  part) and `killHandsX`, `handsTiltDeg` (the hands) measure it on the world camera. The body follows the arms down a beat after they start (camera and step keys from 1.22,
+  eased in and out to 1.276) and stays down to the shake.
+- The stop is held in the hands (view space), with a 1.2 deg follow-through and 0.35 deg back, about a point on the blade's
+  own line an arm's length behind the hands. The core times the stop in the player's frame.
+
+**The kill.** `api.sever('head')`, the head released forward and down, `KILL_SPEC` drops the body onto its front, and one
+sound: `katana_behead` (audio/catalog.ts; wet chop, neck crunch, head-off pop, gush, jet), counted in `beheadSounds`. Energy
+blade: sparks and `lance_plasma`, no blood, no beheading stack.
+
+**Measured (2026-12-06, the executions page, `__exec.metrics()` + `__katanaBeheadMetrics`):**
+
+| | kneel | cower | warden | stair=1 | wall=1 | energy=1 |
+|---|---|---|---|---|---|---|
+| `victimStill` (core, s) | 0.016 | 0.016 | 0.016 | 0.016 | 0.016 | 0.016 |
+| `handsPlanted` gap / slide (cm) | 1.5 / 0.11 | 1.5 / 0.11 | 1.6 / 0.12 | 0.2 / 0.02 | 1.5 / 0.11 | 0.6 / 0.05 |
+| `handTravelM` / path (m) | 1.09 / 1.37 | 1.09 / 1.37 | 1.02 / 1.28 | 0.95 / 1.15 | 1.09 / 1.37 | 1.09 / 1.37 |
+| `wristSharePct` | 11.1 | 11.1 | 11.5 | 12.0 | 11.1 | 11.1 |
+| `cutNeckAngleDeg` / `neckLevelErrDeg` | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 |
+| `neckDistCm` (blade line) / `monoNeckDistCm` | 1.34 / 1.8 | 1.34 / 1.8 | 1.31 / 0.0 | 1.31 / 0.0 | 1.34 / 1.8 | 1.34 / 1.8 |
+| `edgeLead` / `bladeRoll` (deg) | 3.9 / 2.6 | 3.9 / 2.6 | 4.1 / 2.3 | 3.1 / 2.6 | 3.9 / 2.6 | 3.9 / 2.6 |
+| `wristL` / `wristR` (deg) | 35.9 / 30.0 | 35.9 / 30.0 | 43.6 / 33.6 | 39.4 / 29.5 | 35.9 / 30.0 | 35.9 / 30.0 |
+| `stop` (s to stop / s still) | 0.02 / 0* | 0.02 / 0* | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 |
+| `beheadSounds` / `bodyOnFront` | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 0 / yes |
+
+Framing, after the centring (2026-12-06, same page): the cutting part at the kill 0.7 to 0.8 % of the width from the centre,
+its path 0.1 to 2.8 deg off straight down; the hands 1.0 to 2.1 %, 0.7 to 3.7 deg (kneel, cower, Warden, stair, wall). The
+hands now travel 1.0 to 1.14 m, the wrist share is 9.9 to 10.7 %; the rest of the table holds. The scene test holds both
+within 5 % and 10 deg on the arm check's Trooper, Warden and 0.3 m step.
+
+`neckDistCm` is from the blade's centre line; the cutting part sits 1.3 cm toward the edge from it.
+`*` On kneel and cower the core's stop reads still 0 s: the kill's camera shake turns the arms' camera 0.5 to 0.9 mrad a
+frame, and with the blade's point 1.47 m out that alone reaches the 0.2 m/s "stopped" line. In the hands the blade is still
+from 1.296 to 1.44 s (a probe of the point in the hands' space: under 0.1 m/s). The unit sweep reads 0.024 s / 0.133 s.
+
+The arm check (`node tools/arm-check.mjs katanaBehead kneel`) plays this scene's steps and, because his keys put him on his
+hands, his posture through the real animator (`armCheck`'s `posed`): nothing over the limits on a Trooper, a Warden and a
+0.3 m step (worst wrists 31 to 44 deg, edge within 5 deg). The scene test (`katanaBehead.test.ts`) holds `victimStill < 0.15
+s`, palms within 3 cm of the floor sliding under 1 cm, hands travelling at least 0.7 m in the chop, the wrist share under
+30 %, the beheading sound once on the kill frame with nothing else, and the alignment numbers.

@@ -28,6 +28,7 @@ import { DevFlags } from '../../../core/devflags';
 import { clamp, smoothstep, wrapAngle } from '../../../core/math';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { postureShape, type PostureShape } from '../../../characters/animation/postures';
+import { palmPoint } from '../../../characters/animation/HumanoidAnimator';
 import { rigInfo } from '../../../gore/rigInfo';
 import { isCrawlingProne } from '../../../weapons/melee/Kick';
 import { inView, palmOf, wristFrame, type ExecHands } from '../../../weapons/viewmodels/execution';
@@ -139,14 +140,28 @@ export interface ExecMetrics {
   stepErr: number;
   /** Degrees the look turned in the 0.5 s after the scene ended (nobody at the mouse). */
   lookAfter: number;
+  /**
+   * Seconds of the longest stretch any bone of his trunk (head, chest, hips) stood still (under `STILL_SPEED`: 2 mm in a
+   * 1/60 s frame) while he was alive in the scene. A living man held in a pose is never that still for long: over 0.15 s
+   * reads as a frozen, glitched body.
+   */
+  victimStill: number;
+  /**
+   * While his palms are planted on the floor (posture `fours`, the animator's `plantAt`), alive: worst cm from either palm
+   * to the floor under it, and worst cm a palm slid from where it landed. Null if they never were.
+   */
+  handsPlanted: { gap: number; slide: number } | null;
 }
+
+/** Motionless, for `victimStill`: metres a second (2 mm in a 1/60 s frame, whatever the frame rate). */
+export const STILL_SPEED = 0.12;
 
 const blankMetrics = (): ExecMetrics => ({
   id: null, body: null, length: 0, killAt: 0, standError: NaN, framingError: NaN, contactErrL: 0, contactErrR: 0, wristL: 0, wristR: 0,
   camNearest: Infinity, beginJump: NaN, handoffJump: NaN, speedAfter: 0, landed: NaN, fovRatio: 1, armEndSeen: false, playerDamage: 0,
   gunRoll: 0, muzzleGap: NaN, victimThroughWall: false, playerThroughWall: false, kills: 0, frames: 0,
   bladeRoll: NaN, bladeTurn: NaN, edgeLead: NaN, leads: [], windup: [], cutTip: [], stop: [], gripErrL: NaN, planeErr: null, flick: null,
-  stepErr: 0, lookAfter: 0,
+  stepErr: 0, lookAfter: 0, victimStill: 0, handsPlanted: null,
 });
 
 /** One scene under way. */
@@ -1675,6 +1690,54 @@ export class Executions {
   }
   private jumpBone = -1;
   private startPhysical = false;
+  /** `victimStill`: each trunk bone's place last frame and its run of still seconds; `handsPlanted`'s landing spots. */
+  private readonly stillAt = TRUNK.map(() => new THREE.Vector3());
+  private readonly stillRun = TRUNK.map(() => 0);
+  private stillRunOf: Run | null = null;
+  private readonly plantFrom = [new THREE.Vector3(), new THREE.Vector3()];
+  private plantOn = false;
+
+  /** `victimStill` and `handsPlanted` for this drawn frame (him alive). */
+  private measureAlive(run: Run): void {
+    const m = this.metrics;
+    const { ctx } = this.w;
+    const char = run.char;
+    const fresh = this.stillRunOf !== run;
+    if (fresh) {
+      this.stillRunOf = run;
+      this.plantOn = false;
+      for (let i = 0; i < TRUNK.length; i++) this.stillRun[i] = 0;
+    }
+    if (!run.e.alive || run.killed) return;
+    const dt = Math.max(1e-4, ctx.time.dt);
+    for (let i = 0; i < TRUNK.length; i++) {
+      _a.setFromMatrixPosition(char.bones[TRUNK[i]!]!.matrixWorld);
+      if (!fresh) {
+        this.stillRun[i] = _a.distanceTo(this.stillAt[i]!) < STILL_SPEED * dt ? this.stillRun[i]! + dt : 0;
+        m.victimStill = Math.max(m.victimStill, this.stillRun[i]!);
+      }
+      this.stillAt[i]!.copy(_a);
+    }
+    const anim = char.anim as unknown as { plantAt?(side: 1 | -1, out: THREE.Vector3): boolean };
+    if (!anim.plantAt || !anim.plantAt(1, _b) || !anim.plantAt(-1, _b)) {
+      this.plantOn = false;
+      return;
+    }
+    const first = !this.plantOn;
+    this.plantOn = true;
+    const hp = m.handsPlanted ?? (m.handsPlanted = { gap: 0, slide: 0 });
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? 1 : -1;
+      palmPoint(char.bones[side > 0 ? HB.handL : HB.handR]!, side, char.rig.height, _c);
+      // The floor under the palm, from the world; where the animator pinned it if the world has none there.
+      _floorOrigin.copy(_c);
+      _floorOrigin.y += 0.3;
+      const floorY = ctx.physics.raycastInto(_floorOrigin, _down, 0.8, CG.World, _ray) ? _ray.point.y : (anim.plantAt(side, _b), _b.y);
+      hp.gap = Math.max(hp.gap, Math.abs(_c.y - floorY) * 100);
+      if (first) this.plantFrom[k]!.copy(_c);
+      else hp.slide = Math.max(hp.slide, Math.hypot(_c.x - this.plantFrom[k]!.x, _c.z - this.plantFrom[k]!.z) * 100);
+    }
+  }
 
   private measure(run: Run, hands: ExecHands): void {
     const m = this.metrics;
@@ -1706,6 +1769,7 @@ export class Executions {
     if (handedOffNow) run.handedOff = true;
     if (run.killed) run.sinceKill++;
     this.trackBones(char);
+    this.measureAlive(run);
     // The camera and him.
     const camPos = ctx.render.camera.position;
     for (let i = 0; i < WATCH.length; i++) m.camNearest = Math.min(m.camNearest, this.lastBones[i]!.distanceTo(camPos));

@@ -1309,6 +1309,17 @@ const stacks: SoundDef[] = [
     { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
   ]),
   stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
+  // The kneeling beheading's kill (scenes/katanaBehead.ts): its signature sound, the loudest thing at the kill. A heavy wet
+  // chop (the sword in flesh, pitched down), the neck's crunch under it, the head coming off, then the blood: the gush and,
+  // a beat later, the jet from the neck. Layers 1.6 to 2.6 over their own levels: in the executions page it peaks 5.7 dB
+  // over the ambience bed and 2 dB over anything else in the scene; louder only drives the master limiter.
+  stack('katana_behead', [
+    { id: 'sword_flesh', pitch: 0.74, volume: 2.6 },
+    { id: 'exec_neck_snap', delay: 0.012, volume: 2.4 },
+    { id: 'exec_head_pop', delay: 0.035, volume: 2.2 },
+    { id: 'exec_bleed_gush', delay: 0.08, volume: 1.8 },
+    { id: 'blood_spray_jet', delay: 0.17, volume: 1.6 },
+  ]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),
