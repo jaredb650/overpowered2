@@ -8,7 +8,7 @@ import { isBlunt } from './mattock';
 import { shredOf } from '../gore/wounds';
 import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
-  CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
+  CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, MissileTarget, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
 import { toldKill } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
@@ -30,7 +30,8 @@ import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResul
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 import type { DecoyTarget } from '../core/targets';
 import { cutPoint, toView } from './melee/deflect';
-import { KATANA_RICOCHET } from './melee/data';
+import { KATANA_PARRY, KATANA_RICOCHET } from './melee/data';
+import { resolveParryBulletAim } from './melee/parry';
 import { resolveRicochetDirection, rollBlockRicochet } from './melee/ricochet';
 import { MeleeShow } from './melee/show';
 
@@ -146,6 +147,8 @@ export interface StrikeOptions {
   bossDamage: number | undefined;
   /** True when the round penetrated wall or cover geometry before striking this body. */
   throughWall: boolean;
+  /** Optional slice options (e.g. delayed split hold for katana Dash Slash). */
+  sliceOpts: DamageInfo['sliceOpts'] | undefined;
 }
 
 interface QueuedBlast {
@@ -171,6 +174,8 @@ export interface GuardOptions {
 /** Implemented by WeaponSystem. Combat asks before an enemy shot lands. */
 export interface Guard {
   guard(incoming: THREE.Vector3, damage?: number, opts?: GuardOptions): GuardResult;
+  /** Returns true on the first shot parried by a click so parry feel/sound fire once per click. */
+  consumeParryFeedback?(): boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -215,7 +220,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false, sliceOpts: undefined,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -230,6 +235,8 @@ export class Combat implements CombatSystem {
   private readonly cutAt = new THREE.Vector3();
   private readonly cutView = new THREE.Vector3();
   private readonly ricochetDir = new THREE.Vector3();
+  private readonly parryDir = new THREE.Vector3();
+  private readonly resolveHead = (enemy: EnemyInstance, out: THREE.Vector3): THREE.Vector3 => this.headOf(enemy, out);
   private readonly ricochetShot: ShotSpec = {
     damage: KATANA_RICOCHET.minDamage,
     source: 'sword_ricochet',
@@ -240,13 +247,13 @@ export class Combat implements CombatSystem {
     headshotMult: KATANA_RICOCHET.headshotMult,
   };
   private readonly parryShot: ShotSpec = {
-    damage: 15 * SWORD.windup.parryDamage,
-    source: 'sword_deflect',
+    damage: KATANA_PARRY.minDamage * SWORD.windup.parryDamage,
+    source: 'sword_parry',
     team: 'player',
     tracer: 'heavy',
     tracerFrom: this.cutAt,
-    force: 40,
-    headshotMult: 2,
+    force: KATANA_PARRY.force,
+    headshotMult: KATANA_PARRY.headshotMult,
   };
   /** The guard's sparks and halves, told to the other players in co-op as the swings' effects are. */
   private show!: MeleeShow;
@@ -366,6 +373,7 @@ export class Combat implements CombatSystem {
     d.claim = undefined;
     d.ragdollTorque = undefined;
     d.throughWall = undefined;
+    d.sliceOpts = undefined;
     return d;
   }
 
@@ -437,6 +445,7 @@ export class Combat implements CombatSystem {
     o.armour = undefined;
     o.bossDamage = undefined;
     o.throughWall = false;
+    o.sliceOpts = undefined;
     return o;
   }
 
@@ -471,6 +480,7 @@ export class Combat implements CombatSystem {
     d.load = o.load;
     d.armour = o.armour;
     d.throughWall = o.throughWall || undefined;
+    d.sliceOpts = o.sliceOpts;
     if (o.charge && enemy.armor > 0) {
       d.amount *= o.charge.direct;
       d.pierces = true;
@@ -1259,7 +1269,7 @@ export class Combat implements CombatSystem {
           // The katana's guard cuts the shot in front of the eyes: its tracer ends there, not at the body.
           const cut = this.guardCut(st.end, st.dir, this.cutAt);
           if (spec.tracer) c.fx.tracer(st.from, cut ?? st.end, spec.tracer);
-          this.deflected(st.end, st.dir, spec.damage, guard);
+          this.deflected(st.end, st.dir, spec.damage, guard, spec.shooter, st.origin);
           return;
         }
         if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
@@ -1337,9 +1347,16 @@ export class Combat implements CombatSystem {
     return g.guard?.(incoming, damage, opts) ?? 'none';
   }
 
+  /** Sweeps incoming enemy projectiles that would reach the player within `seconds` and parries them immediately. */
+  parryLookahead(seconds: number, energy: boolean): number {
+    return this.projectiles.parryLookahead(seconds, energy);
+  }
+
   /**
    * Computes the katana guard's cut point for an incoming attack (`out`), plays the guard's FX, viewmodel snap,
    * sound and camera feel, and returns `out` (or `null` when the guard was not the katana, e.g. riot shield).
+   * On a parry, feel (hit-stop, shake, chromatic flash, big sparks, and pitched perfect-parry sound) fires once
+   * per click even when several shots are parried at once.
    */
   katanaDeflectVisual(
     point: THREE.Vector3,
@@ -1352,36 +1369,56 @@ export class Combat implements CombatSystem {
     const cut = this.guardCut(point, incoming, out);
     if (!cut) return null;
     const isParry = guard === 'parry';
-    this.show.deflect(cut, incoming, isParry, ricochet);
+    if (isParry) {
+      const g = c.weapons as unknown as Partial<Guard>;
+      const first = g.consumeParryFeedback ? g.consumeParryFeedback() : true;
+      if (first) {
+        this.show.deflect(cut, incoming, true, true);
+        const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+        if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, true);
+        else c.viewmodel.swing('block', 0.16);
+        const pitch = rand(KATANA_PARRY.pitchMin, KATANA_PARRY.pitchMax);
+        c.audio.play(KATANA_PARRY.sound, { pitch, pitchJitter: 0 });
+        this.show.sound(KATANA_PARRY.sound, pitch, cut);
+        this.feel.shake(0.03);
+        this.feel.stop(HIT_STOP.parry, true);
+        c.render.post.chromatic(0.25, 0.12);
+      }
+      return cut;
+    }
+    this.show.deflect(cut, incoming, false, ricochet);
     const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
-    if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, isParry);
+    if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, false);
     else c.viewmodel.swing('block', 0.16);
     if (ricochet) this.play(KATANA_RICOCHET.ricochetSound, cut, KATANA_RICOCHET.ricochetVolume, 0.12);
-    if (isParry) {
-      this.feel.shake(0.03);
-      this.feel.stop(HIT_STOP.parry, true);
-      c.render.post.chromatic(0.25, 0.12);
-    } else {
-      this.feel.shake(0.01);
-    }
+    this.feel.shake(0.01);
     return cut;
   }
 
   /**
-   * Katana guard: a timed parry sends the shot back along the crosshair (`sword_deflect`). An ordinary block rolls 50/50
-   * between slicing the bullet in half (sparks + halves, stops dead) and ricocheting it either at a live enemy in sight
-   * or off in a random direction away from the player (`sword_ricochet`). Riot shield blocks stop dead with sparks.
+   * Katana guard: an active click-in-guard parry sends every shot straight back at the shooter that fired it
+   * (`sword_parry`), falling back to the nearest live enemy in front within 40 m or the crosshair. An ordinary block
+   * rolls 50/50 between slicing the bullet in half (sparks + halves, stops dead) and ricocheting it either at a live
+   * enemy in sight or off in a random direction away from the player (`sword_ricochet`). Riot shield blocks stop dead.
    */
-  deflected(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: GuardResult): void {
+  deflected(
+    point: THREE.Vector3,
+    incoming: THREE.Vector3,
+    damage: number,
+    guard: GuardResult,
+    shooter?: MissileTarget | null,
+    fromOrigin?: THREE.Vector3 | null,
+  ): void {
     const c = this.ctx;
     if (c.weapons?.current === 'sword') {
       const isParry = guard === 'parry';
       const ricochet = !isParry && rollBlockRicochet();
       const cut = this.katanaDeflectVisual(point, incoming, guard, ricochet, this.cutAt)!;
       if (isParry) {
-        this.parryShot.damage = Math.max(damage, 15) * SWORD.windup.parryDamage;
+        resolveParryBulletAim(c, cut, c.player.forward, shooter, fromOrigin, this.resolveHead, this.parryDir);
+        this.parryShot.damage = Math.max(damage, KATANA_PARRY.minDamage) * SWORD.windup.parryDamage;
         this.parryShot.tracerFrom = cut;
-        const r = this.fireRay(c.player.eye, c.player.forward, this.parryShot);
+        const r = this.fireRay(cut, this.parryDir, this.parryShot);
         this.show.ricochet(cut, r.end);
         return;
       }
@@ -1404,7 +1441,7 @@ export class Combat implements CombatSystem {
     this.feel.shake(0.03);
     this.feel.stop(HIT_STOP.parry, true);
     c.render.post.chromatic(0.25, 0.12);
-    this.parryShot.damage = Math.max(damage, 15) * SWORD.windup.parryDamage;
+    this.parryShot.damage = Math.max(damage, KATANA_PARRY.minDamage) * SWORD.windup.parryDamage;
     this.parryShot.tracerFrom = point;
     this.fireRay(c.player.eye, c.player.forward, this.parryShot);
   }

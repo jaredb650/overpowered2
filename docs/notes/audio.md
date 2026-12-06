@@ -124,7 +124,8 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_hit_wall` | 3 takes (Pass 3) | 0.28 | The blade into concrete/stone within reach, played at 1 (was 0.16 at 0.7, measured 2.6 LU under its own swing; now about 5 LU over it). The other blades' wall sounds keep 0.7 |
 | `katana_guard_raise` | 2 takes (Pass 3) | 0.08 | The guard coming up (leather grip + faint steel ring; teammates hear it from the guard flag) |
 | `katana_deflect_block` | 4 takes (Pass 3) | 0.20 | A shot cut by the guard (tight ping + short ring, ≤ 0.55 s) |
-| `katana_deflect_parry` | 2 takes (Pass 3) | 0.27 | A shot parried (bigger resonant ping + longer ring) |
+| `katana_deflect_parry` | 2 takes (Pass 3) | 0.27 | A shot parried (bigger resonant ping + longer ring, stays underneath `katana_perfect_parry`) |
+| `katana_perfect_parry` | 1 take, the owner's own (`katana_perfect_parry.mp3`, `perfectParry.wav`, 2026-12-06, 3.26 s, mono 44.1 kHz 160 kbit/s, +5.0 dB to peak 0.853 / meter loudness 0.268, `trimFor` 1.12, nothing trimmed, `keepStart: true`) | 0.34 | Played once per successful katana parry click (not per bullet, not on a whiff) with wide random pitch 0.6 to 1.6 (`KATANA_PARRY.pitchMin..pitchMax`), +2.0 dB over `katana_deflect_parry` (0.27) on the game's meter |
 | `katana_draw` | 2 takes (Pass 3) | 0.14 | The katana drawn (`WEAPONS.sword.drawSound`) |
 | `katana_energy_ignite` | 1 take (Pass 3) | 0.16 | The energy blade drawn (the `swordEnergy` mod's `drawSound`) |
 | `katana_energy_swing` | 2 takes (Pass 1) | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |

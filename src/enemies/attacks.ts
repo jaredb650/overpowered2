@@ -318,7 +318,7 @@ export function gun(t: GunTuning): AttackDef {
       w.ctx.combat.spawnProjectile({
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy',
         damage: grazed(w, t.damage * e.damageMul), source: t.source ?? e.id,
-        tracer: t.tracer ?? 'enemy', lifetime: 3,
+        tracer: t.tracer ?? 'enemy', lifetime: 3, shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, t.muzzle);
       w.ctx.audio.play(t.sound, { position: _muzzle, volume: t.volume ?? 1, pitch: t.pitch ?? 1, pitchJitter: 0.08 });
@@ -376,7 +376,7 @@ export function shotgun(t: ShotgunTuning): AttackDef {
         _vel.copy(_dir).multiplyScalar(t.speed);
         w.ctx.combat.spawnProjectile({
           origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy',
-          damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 1.2,
+          damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 1.2, shooter: e,
         });
       }
       w.ctx.combat.enemyMuzzle(_muzzle, _a, 'shotgun');
@@ -437,7 +437,7 @@ export function rocket(t: RocketTuning): AttackDef {
       w.ctx.combat.spawnProjectile({
         origin: _muzzle, velocity: _vel, kind: 'rocket', team: 'enemy', damage: t.damage * e.damageMul, source: e.id,
         explosion: { radius: t.radius, damage: t.damage * e.damageMul, kind: 'enemy', selfDamage: 1 },
-        lifetime: 6.5, homing: inVehicle ? Math.max(t.homing ?? 0, 1.95) : (t.homing ?? 0),
+        lifetime: 6.5, homing: inVehicle ? Math.max(t.homing ?? 0, 1.95) : (t.homing ?? 0), shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'rocket');
       w.ctx.audio.play('enemy_rocket_fire', { position: _muzzle, pitchJitter: 0.08 });
@@ -516,6 +516,7 @@ export function acidLob(t: AcidLobTuning): AttackDef {
         gravity: g,
         explosion: { radius: t.radius, damage: t.damage * e.damageMul, kind: 'acid', selfDamage: 1 },
         lifetime: 6,
+        shooter: e,
       });
       w.ctx.fx.smoke?.(_muzzle, 0x55ff22, 0.55, 0.45);
       w.ctx.audio.play('flesh_slosh', { position: _muzzle, volume: 0.85, pitch: 1.15, pitchJitter: 0.1 });
@@ -573,7 +574,7 @@ export function sniperShot(t: SniperTuning): AttackDef {
       _dir.subVectors(e.aimPoint, _muzzle).normalize();
       shake(e, _dir);
       w.ctx.combat.fireRay(_muzzle, _dir, {
-        damage: t.damage * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack',
+        damage: t.damage * e.damageMul, source: e.id, team: 'enemy', maxDistance: 240, tracer: 'snipe', whizz: 'sniper_crack', shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'snipe');
       w.ctx.audio.play('sniper_fire', { position: _muzzle, pitchJitter: 0.05 });
@@ -639,7 +640,7 @@ export function stream(t: StreamTuning): AttackDef {
       _vel.copy(_dir).multiplyScalar(t.speed);
       w.ctx.combat.spawnProjectile({
         origin: _muzzle, velocity: _vel, kind: 'bullet', team: 'enemy',
-        damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 2,
+        damage: grazed(w, t.damage * e.damageMul), source: e.id, tracer: 'enemy', lifetime: 2, shooter: e,
       });
       w.ctx.combat.enemyMuzzle(_muzzle, _dir, 'minigun');
     },

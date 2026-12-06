@@ -2136,6 +2136,68 @@ What it does now:
 Test: `surfaceBlood.test.ts`, "blood on a plate worn over the body" (a streak set off above a plate runs down its face, drips
 off its bottom edge and carries on down the body below; the plate gets its own material back).
 
+### Pour-off and cohesive pools (2026-12-06)
+
+Previously, when a surface streak reached a lip or armor plate hem (`surfaceBlood.ts`) or a wound bled (`gore/blood.ts`
+`bleed`), each drop stamped its own independent ~4 cm floor decal, so standing or lying bodies accumulated dozens to hundreds
+of overlapping coin-sized circles (442 blood decals at 30 s standing; 119 at 20 s lying).
+
+What it does now (under `DevFlags.bloodFlow`, `?bloodflow=0` restores the old behaviour):
+
+- **Per-body legacy drip gating (`src/gore/blood.ts`, `src/gore/index.ts`).** `BloodField.onHit` still registers every
+  bleeder, and `updateBleeders` only suppresses stationary legacy `drip()` for a body that `SurfaceBloodField.isRunningFor`
+  or `PourField.isPouringFor` is actually running this frame (~6 nearest bodies within 32 m). Far bodies outside the near
+  set keep legacy drips (`26` drips at `35 m` on the Test Range), and walking wounded still seed their stride origin and
+  leave `trailFrom` drip trails.
+- **Higher physical pour edges (`src/gore/surfaceBlood.ts`).** Instead of walking all the way down the leg to the boot,
+  streaks detach into `PourField` and stop when they reach a real overhang or hem:
+  - armor/vest plate bottom edge (`gearStreak`);
+  - jacket/vest hem and belt line on a standing body (`~0.9–1.1 m` high, plus torso-to-thigh crossings, pushed `1.8 cm`
+    outward);
+  - hanging hands/fingertips (`handL`/`handR`) and horizontal forearm undersides;
+  - lowest side edge of a lying body's torso or limbs (`|hipUpY| < 0.50`, `n · g >= 0.26`).
+- **Pour points, beads, and longer visible streams (`src/gore/pour.ts`, `PourField`).** Detached streaks funnel into up to
+  `2` bone-attached pour points per body (`4.5 cm` merge radius, `28 cm` per-body funnel radius, global cap `8` nearest to
+  the camera, zero hot-path allocations). Low flow gathers a hanging teardrop bead (`~2 mm` → `5–8 mm` over `0.3–0.8 s`)
+  that wobbles and detaches. Higher flow transitions into a `3–6 mm` lit dark-red stream (`y = 0.96–1.10 m`, `dropHeight
+  0.96–1.10 m` on a standing Trooper) with flow-dependent breakup (`0.34 m` at low flow breaking into beads, up to `1.25 m`
+  unbroken at high flow). Rendered by appending negative-push ribbons into the existing `BLOOD_HOSE` layer
+  (`src/fx/layers/hose.ts`, `0` new draw calls; arterial jet ribbons and venous spurts unchanged).
+- **One smooth glossy growing pool per pour (`src/render/Decals.ts`, `src/render/decalShader.glsl.ts`).** Every drop or
+  stream landing feeds one cohesive floor pool updated in-place via a single decal slot (`Decals.placePool` / `updatePool`,
+  generation-checked handle). Pools start around `3 cm`, grow visibly to `15–25 cm` over 20 s of steady pouring (Test Range
+  standing Trooper: `14.3 cm` at 5 s → `19.5 cm` at 10 s → `24.2 cm` at 20 s; lying Trooper side pool: `20.5 cm`), and cap
+  at `40 cm`. Landings within `max(10 cm, 0.55 × diameter + 3 cm)` merge; moving the body leaves the pool behind. The decal
+  shader's `opPourPool` branch replaces the spiky `cellPool` splat mask with an analytical smooth roundish SDF (low-order
+  organic lobe wobble, zero star spikes) matched to `lipOf(CELL.pool, size)`: only the outer ~10% edge (`opPourEdge`) is
+  translucent while the interior is near-opaque (`0.998`), deep dark red darker toward the centre (`(0.20, 0.010, 0.012)`
+  near the edge to `(0.095, 0.0038, 0.0055)` in the thick core, never pink/salmon), with a gentle convex liquid dome +
+  meniscus tilt (`0.088` + `0.022`), wet roughness `0.115–0.16`, Fresnel-driven sky sheen (`opPourSheen`) and bloom-safe
+  broad specular reflection (`opPourSpec`), plus a thin brighter raised meniscus rim; drying reuses the existing decal
+  drying curve unchanged.
+- **Smooth resting-body floor stains (`src/gore/index.ts`, `src/gore/spurt.ts`, `src/gore/pour.ts`, `src/gore/blood.ts`).**
+  Where a body's blood feeds a pour pool (`SurfaceBloodField.isRunningFor` or `PourField.isPouringFor`), `freezeBody` feeds
+  `PourField.feedFloor` instead of dumping spiky `blood.soak` + `blood.pool` splats, and `SpurtField` routes low/lying
+  body floor strokes, linger pools, and low shed-drop floor scatter into `PourField.feedFloorAt(..., 0.34)` while keeping
+  bullet impact splatter flying away from the body, wall hits, and standing arterial arcs intact. `PourField.onWetSpot`
+  registers pool footprints with `BloodField.addWetSpot` so boots still track wet blood out of pour pools.
+- **Crown splashes (`src/fx/recipes/blood.ts`, `bloodPourSplash`).** Drop landings emit 2–5 capped fine crown droplets
+  with no extra floor stains; steady streams keep small surface disturbance and occasional micro-droplets.
+
+**Cost.** Zero new draw calls (`BLOOD_HOSE`, `BloodLayer`, and `Decals` are all reused). Measured on the Test Range with
+6 bleeding Troopers over 10 s (`601` frames, `8` active streams, `8` pools): `pourAvgMs` `0.0221 ms` (`pourP95Ms` `0.10 ms`),
+`sbAvgMs + pourAvgMs` `0.2005 ms` total average (faster than C's `0.2204 ms` and baseline `0.2362 ms`, `60 fps`, `238` draw calls).
+
+**Co-op.** Nothing new on the wire; each client drives pour points and pools locally from the wounds it already receives.
+
+Tests: `src/gore/pour.test.ts` (9 tests: bead gather/drop timing, high-flow unbroken stream / low-flow bead breakup /
+thin-back, cohesive pool growth & 40 cm cap + single-slot `Decals.placePool`/`updatePool`, pool merging & body walk-away,
+lip merge / per-body funneling & 8-lip nearest cap, splash caps & ripple decay, pool drying, humanoid hip-hem /
+hanging-hand / lying-side detachment & `isRunningFor` near-set checks, plus `feedFloor`/`feedFloorAt`/`onWetSpot`),
+`src/gore/spurt.test.ts` (8 tests including lying pouring-body floor pool routing vs standing/wall arcs),
+`src/render/Decals.test.ts` (pour pool shader regression check), and `src/gore/blood.test.ts` (24 tests including
+far-body legacy drips and walking-wounded `trailFrom` under active pouring).
+
 ## Fire rules (gore overhaul, 2026-12-02)
 
 `?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.

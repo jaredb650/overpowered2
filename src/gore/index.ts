@@ -38,6 +38,7 @@ import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
+import { PourField } from './pour';
 import { SpurtField } from './spurt';
 import { SurfaceBloodField } from './surfaceBlood';
 import type { BloodTier } from '../characters/anatomy/bloodSurface';
@@ -634,6 +635,8 @@ export class Gore implements GoreSystem {
   readonly ropes: RopeField;
   /** Arterial jets out of necks and stumps (spurt.ts). */
   readonly spurts: SpurtField;
+  /** Pour-off hanging beads, thin streams and cohesive growing pools (pour.ts). */
+  readonly pours: PourField;
   /** The katana executions' cut lines, throat sprays and blood-shake lines (katana.ts). Single player only. */
   readonly katana: KatanaGore;
   /** Breaks dealt by hand in a scripted scene (breaks.ts): a limp arm, a bone end out of an elbow, a tunnel through a head. */
@@ -696,14 +699,17 @@ export class Gore implements GoreSystem {
     this.tracks = new Tracks(ctx, this.blood);
     this.impacts = new ImpactEvents(ctx);
     this.trail = new GibTrail(ctx);
+    this.pours = new PourField(ctx);
     this.chunks = new ChunkField(ctx, this.blood, this.impacts, this.trail);
     this.chunks.ensure();
     this.wounds = new WoundPlanner(ctx, isMachine, (char, bone) => this.owned.get(char)?.rag?.breakJoint(bone));
     this.sliced = new SliceField(ctx, this.blood, this.impacts, this.trail);
     this.ropes = new RopeField(ctx, this.blood);
     this.ropes.ensure();
-    this.spurts = new SpurtField(ctx, this.blood, this.trail);
-    this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts);
+    this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
+    this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
+    this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
+    this.blood.isPouring = owner => this.surfaceBlood.isRunningFor(owner) || this.pours.isPouringFor(owner);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
@@ -855,6 +861,7 @@ export class Gore implements GoreSystem {
     this.chunks.dismiss();
     this.sliced.dismiss();
     this.ropes.clear();
+    this.pours.clear();
     // Clear active blood pools/wet spots/tracks/queued stains so the cleaned floor isn't re-stained or walked through.
     this.blood.sweep();
     this.tracks.clear();
@@ -2180,9 +2187,14 @@ export class Gore implements GoreSystem {
       else {
         // Lying in blood that was there before it, it soaks it up.
         if (this.blood.soakBody(b.char, at)) this.surfaceBlood.soakPool(b.char, at.y - 0.12, 0.85, 0.28);
-        // The patch it has soaked into the floor is there at once; the pool then spreads out of it.
-        this.blood.soak(at, rand(1.3, 1.8));
-        this.blood.pool(at, rand(1.2, 1.9), 4.5);
+        if (this.surfaceBlood.isRunningFor(b.char.root) || this.pours.isPouringFor(b.char.root)) {
+          // Blood on this resting body is feeding cohesive pour pools: grow a smooth pool under it instead of spiky splats.
+          this.pours.feedFloor(at, rand(2.2, 3.8));
+        } else {
+          // The patch it has soaked into the floor is there at once; the pool then spreads out of it.
+          this.blood.soak(at, rand(1.3, 1.8));
+          this.blood.pool(at, rand(1.2, 1.9), 4.5);
+        }
       }
     }
   }
@@ -5650,6 +5662,7 @@ export class Gore implements GoreSystem {
     this.fire.update(dt);
     this.ropes.update(dt);
     this.surfaceBlood.update(dt);
+    this.pours.update(dt);
     this.blood.update(dt);
     this.tracks.update(dt);
     this.chunks.update(dt);
@@ -5928,6 +5941,7 @@ export class Gore implements GoreSystem {
       s.emitter = null;
     }
     this.surfaceBlood.clear();
+    this.pours.clear();
     this.blood.clear();
     this.tracks.clear();
     this.pendingSliceSpills.length = 0;

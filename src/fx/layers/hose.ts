@@ -169,30 +169,52 @@ float bhNoise(vec2 p) {
 `;
 
 const BLOOD_FRAG_COVER = /* glsl */ `
-float bhK = clamp(vS.z / 0.75, 0.0, 1.0);
-// Organic liquid lumps & surface swell riding along the glob serial so the rope reads as pulsing thick blood, not a tube.
-float bhSwell = bhNoise(vec2(vS.y * 0.90, 1.7)) * 0.55 + bhNoise(vec2(vS.y * 2.5 - uTime * 2.4, 5.3)) * 0.45;
-float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.36, bhK);
-float bhRad = clamp(0.64 + bhSwell * 0.36 - bhK * 0.10, 0.42, 1.0);
-float bhX = vS.x / bhRad;
-// Semicircular rounded caps at both ends (no square cuts anywhere).
+bool bhPour = vS.z < 0.0;
+float bhK = bhPour ? 0.0 : clamp(vS.z / 0.75, 0.0, 1.0);
+float bhX;
 float bhCapS = 1.0 - clamp(vEnd.x, 0.0, 1.0);
 float bhCapE = 1.0 - clamp(vEnd.y, 0.0, 1.0);
 float bhCap = max(bhCapS, bhCapE);
-float bhR2 = bhX * bhX + bhCap * bhCap;
-float bhR = sqrt(bhR2) + bhWobble * (1.0 - bhCap * 0.65);
-float bhEdge = max(fwidth(bhR) * 1.25, 0.032);
-float bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
-// Aged far end pinches into organic liquid beads as it sheds real drops.
-float bhBead = smoothstep(0.24, 0.54, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.60 - bhK * 0.90);
-bhShape *= mix(1.0, bhBead, smoothstep(0.38, 0.96, bhK));
-if (bhShape <= 0.01) discard;
-// Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
-float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
-float bhWidthNorm = clamp(vS.w / 0.020, 0.28, 1.38);
-float bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.20), 0.0, 1.32);
-vec3 bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
-float bhAlpha = bhShape * mix(0.56, 0.99, smoothstep(0.06, 0.56, bhThick));
+float bhR2;
+float bhShape;
+float bhThick;
+vec3 bhTint;
+float bhAlpha;
+if (bhPour) {
+  // Pour stream / hanging bead / falling drop: smooth dark venous liquid cylinder or teardrop with subtle surface ripple.
+  float bhMicro = (bhNoise(vec2(vS.y * 2.2 - uTime * 3.0, 2.7)) - 0.5) * 0.07;
+  bhX = vS.x / (0.94 + bhMicro);
+  bhR2 = bhX * bhX + bhCap * bhCap;
+  float bhR = sqrt(bhR2);
+  float bhEdge = max(fwidth(bhR) * 1.15, 0.038);
+  bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
+  if (bhShape <= 0.01) discard;
+  float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
+  bhThick = clamp(bhCylZ * 1.15, 0.0, 1.0);
+  bhTint = mix(vec3(0.24, 0.005, 0.007), vec3(0.06, 0.001, 0.002), smoothstep(0.10, 0.70, bhThick));
+  bhAlpha = bhShape * mix(0.84, 0.99, smoothstep(0.05, 0.45, bhThick));
+} else {
+  // Organic liquid lumps & surface swell riding along the glob serial so the rope reads as pulsing thick blood, not a tube.
+  float bhSwell = bhNoise(vec2(vS.y * 0.90, 1.7)) * 0.55 + bhNoise(vec2(vS.y * 2.5 - uTime * 2.4, 5.3)) * 0.45;
+  float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.36, bhK);
+  float bhRad = clamp(0.64 + bhSwell * 0.36 - bhK * 0.10, 0.42, 1.0);
+  bhX = vS.x / bhRad;
+  // Semicircular rounded caps at both ends (no square cuts anywhere).
+  bhR2 = bhX * bhX + bhCap * bhCap;
+  float bhR = sqrt(bhR2) + bhWobble * (1.0 - bhCap * 0.65);
+  float bhEdge = max(fwidth(bhR) * 1.25, 0.032);
+  bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
+  // Aged far end pinches into organic liquid beads as it sheds real drops.
+  float bhBead = smoothstep(0.24, 0.54, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.60 - bhK * 0.90);
+  bhShape *= mix(1.0, bhBead, smoothstep(0.38, 0.96, bhK));
+  if (bhShape <= 0.01) discard;
+  // Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
+  float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
+  float bhWidthNorm = clamp(vS.w / 0.020, 0.28, 1.38);
+  bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.20), 0.0, 1.32);
+  bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
+  bhAlpha = bhShape * mix(0.56, 0.99, smoothstep(0.06, 0.56, bhThick));
+}
 diffuseColor = vec4(vec3(1.0), bhAlpha);
 `;
 
@@ -202,8 +224,9 @@ const BLOOD_FRAG_NORMAL = /* glsl */ `
   vec3 bhAlongN = normalize(cross(normal, bhSideN));
   float bhRollX = clamp(bhX, -0.96, 0.96);
   float bhRollY = clamp(bhCapE - bhCapS, -0.92, 0.92);
-  float bhRip1 = bhNoise(vec2(vS.y * 4.2 - uTime * 3.8, vS.x * 2.2)) - 0.5;
-  float bhRip2 = bhNoise(vec2(vS.y * 8.6 - uTime * 6.0, vS.x * 4.0 + 3.1)) - 0.5;
+  float bhRipScale = bhPour ? 0.08 : 1.0;
+  float bhRip1 = (bhNoise(vec2(vS.y * 4.2 - uTime * 3.8, vS.x * 2.2)) - 0.5) * bhRipScale;
+  float bhRip2 = (bhNoise(vec2(vS.y * 8.6 - uTime * 6.0, vS.x * 4.0 + 3.1)) - 0.5) * bhRipScale;
   float bhTiltX = clamp(bhRollX * 0.92 + bhRip1 * 0.34, -0.96, 0.96);
   float bhTiltY = clamp(bhRollY * 0.85 + bhRip2 * 0.28, -0.94, 0.94);
   float bhZ = sqrt(max(0.04, 1.0 - min(bhTiltX * bhTiltX + bhTiltY * bhTiltY, 0.96)));
@@ -238,29 +261,35 @@ const BLOOD_FRAG_LIGHT = /* glsl */ `
       // Thin wet specular highlight driven by the real dominant room light direction.
       vec3 bhDomV = normalize((viewMatrix * vec4(bhDom, 0.0)).xyz);
       vec3 bhHalfV = normalize(bhDomV + geometryViewDir);
-      bhSpecGlint += pow(max(dot(normal, bhHalfV), 0.0), 42.0) * min(bhDomLum * 1.4, 1.2);
+      float bhExp = bhPour ? 72.0 : 42.0;
+      bhSpecGlint += pow(max(dot(normal, bhHalfV), 0.0), bhExp) * min(bhDomLum * (bhPour ? 1.85 : 1.4), bhPour ? 1.55 : 1.2);
     }
     #if NUM_DIR_LIGHTS > 0
     {
       float bhMoonBack = pow(clamp(dot(opMoonDir, -bhToEyeW), 0.0, 1.0), 2.0);
       float bhMoonL = dot(directionalLights[0].color, vec3(0.2126, 0.7152, 0.0722)) * opMoonVis;
       bhBackLum += bhMoonBack * bhMoonL;
+      if (bhPour) {
+        vec3 bhMoonV = normalize((viewMatrix * vec4(opMoonDir, 0.0)).xyz);
+        vec3 bhMoonHalf = normalize(bhMoonV + geometryViewDir);
+        bhSpecGlint += pow(max(dot(normal, bhMoonHalf), 0.0), 80.0) * min(bhMoonL * 2.2, 1.4);
+      }
     }
     #endif
-    bhBack = uBacklit * bhRim * bhBackLum * 1.05;
+    bhBack = uBacklit * bhRim * bhBackLum * (bhPour ? 0.55 : 1.05);
   }
   #endif
   reflectedLight.directDiffuse = vec3(0.0);
   float bhLit = max(bhLight, 0.34);
-  reflectedLight.indirectDiffuse = bhTint * bhLit * uLift + bhBack;
-  reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (1.35 - bhK * 0.35);
-  reflectedLight.directSpecular += vec3(0.32, 0.16, 0.16) * bhSpecGlint * (1.0 - bhK * 0.35);
-  reflectedLight.indirectSpecular *= 0.45;
+  reflectedLight.indirectDiffuse = bhTint * bhLit * (bhPour ? 1.9 : uLift) + bhBack;
+  reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (bhPour ? 1.65 : (1.35 - bhK * 0.35));
+  reflectedLight.directSpecular += (bhPour ? vec3(0.55, 0.38, 0.38) : vec3(0.32, 0.16, 0.16)) * bhSpecGlint * (1.0 - bhK * 0.35);
+  reflectedLight.indirectSpecular *= bhPour ? 0.85 : 0.45;
 }
 `;
 
 const BLOOD_FRAG_LIMIT = /* glsl */ `
-gl_FragColor.rgb = min(gl_FragColor.rgb, vec3(0.50, 0.28, 0.28));
+gl_FragColor.rgb = min(gl_FragColor.rgb, bhPour ? vec3(0.68, 0.42, 0.42) : vec3(0.50, 0.28, 0.28));
 #include <tonemapping_fragment>
 `;
 
@@ -321,8 +350,8 @@ export const BLOOD_HOSE: HoseStyle = {
     uLift: { value: 2.4 },
   },
   width: bloodHoseWidth,
-  // Eight spurts of 31 points, and the ribbons flying pieces of a body trail (gore/trail.ts): 48 of 8.
-  points: 640,
+  // Spurts (12 * 31), gib trails (gore/trail.ts), and up to 8 pour streams/beads + falling drops (gore/pour.ts).
+  points: 840,
 };
 
 const _p = new THREE.Vector3();
@@ -579,10 +608,20 @@ export class HoseLayer {
         const distStart = arc[i]!;
         const distEnd = totalLen - distStart;
         const push = ls >= 6 ? L[o + 5]! : 1;
-        w = this.width(age, push) * 0.5 * bloodEndTaper(distStart, distEnd, isWoundStart);
-        const capR = Math.max(Math.min(w, totalLen * 0.45), 1e-4);
-        dStart = distStart / capR;
-        dEnd = distEnd / capR;
+        if (push < 0) {
+          // Pour stream / hanging bead / falling drop: exact physical diameter in metres (`-push`), no arterial taper.
+          w = -push * 0.5;
+          const camDist = _e.length();
+          w = Math.max(w, camDist * 0.00055);
+          const capR = Math.max(Math.min(w * 1.15, totalLen * 0.49), 1e-4);
+          dStart = distStart / capR;
+          dEnd = distEnd / capR;
+        } else {
+          w = this.width(age, push) * 0.5 * bloodEndTaper(distStart, distEnd, isWoundStart);
+          const capR = Math.max(Math.min(w, totalLen * 0.45), 1e-4);
+          dStart = distStart / capR;
+          dEnd = distEnd / capR;
+        }
       } else {
         // The open end tapers off instead of stopping square.
         const tip = i === m - 1 ? 0.35 : 1;

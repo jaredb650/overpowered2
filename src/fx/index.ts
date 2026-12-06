@@ -8,14 +8,14 @@
 import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
-  BeamKind, BloodPuffKind, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
+  BeamKind, BloodPuffKind, CharacterInstance, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
   SliceFxKind, SurfaceKind, TracerKind,
 } from '../core/contracts';
 import { FxCore } from './core';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
-import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
+import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
@@ -23,6 +23,7 @@ import { embers, explosion, kneeBoom } from './recipes/explosions';
 import { impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
+import { KneeTrailPool, type KneeTrailStats } from './recipes/kneeTrail';
 import { augerImpact } from './recipes/augerImpact';
 import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
@@ -54,6 +55,7 @@ const CASING_KINDS = Object.keys(CASINGS) as CasingKind[];
 class Fx implements FxSystem {
   private core!: FxCore;
   private emitters!: EmitterPool;
+  private kneeTrails!: KneeTrailPool;
   private readonly casingEvent: GameEvents['fx:casing'] = { position: new THREE.Vector3(), kind: 'pistol', strength: 0 };
 
   constructor(private readonly ctx: Ctx) {}
@@ -62,6 +64,8 @@ class Fx implements FxSystem {
     if (this.core) return;
     this.core = new FxCore(this.ctx);
     this.emitters = new EmitterPool(this.core);
+    this.kneeTrails = new KneeTrailPool(this.core);
+    this.ctx.events?.on?.('gore:limb', e => this.kneeTrails.onLimb(e.char, e.limb, e.mask));
     listen(this.ctx, this.core);
   }
 
@@ -71,6 +75,7 @@ class Fx implements FxSystem {
 
   update(): void {
     this.emitters.update();
+    this.kneeTrails.update();
     this.core.runTinkles(this.onTinkle);
     this.core.runStains();
     this.core.syncFrame();
@@ -82,6 +87,7 @@ class Fx implements FxSystem {
 
   clear(): void {
     this.emitters.stopAll();
+    this.kneeTrails.clear();
     this.core.clear();
   }
 
@@ -242,6 +248,10 @@ class Fx implements FxSystem {
 
   bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void {
     bloodDrip(this.core, position, velocity, size);
+  }
+
+  bloodPourSplash(position: THREE.Vector3, isStream = false): void {
+    bloodPourSplash(this.core, position, isStream);
   }
 
   gibTrail(position: THREE.Vector3, velocity: THREE.Vector3, size?: number): void {
@@ -406,6 +416,18 @@ class Fx implements FxSystem {
 
   phosSmoke(position: THREE.Vector3, size: number): void {
     phosSmoke(this.core, position.x, position.y, position.z, size);
+  }
+
+  kneeTrail(char: CharacterInstance): void {
+    this.kneeTrails.start(char);
+  }
+
+  kneeTrailStop(char: CharacterInstance): void {
+    this.kneeTrails.stop(char);
+  }
+
+  kneeTrailStats(): KneeTrailStats {
+    return this.kneeTrails.stats();
   }
 
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */

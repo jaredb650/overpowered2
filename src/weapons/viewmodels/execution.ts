@@ -158,8 +158,20 @@ export function palmOf(wrist: THREE.Vector3, q: THREE.Quaternion, out: THREE.Vec
 }
 
 export class ExecHands {
-  /** True while a scene owns both arms: the rig leaves them alone (`Rig.solveArms`). */
-  owns = false;
+  /** Who currently owns both first-person arms: execution always preempts Iaido. */
+  private owner: 'none' | 'exec' | 'iaido' = 'none';
+  /** True while either an execution scene or katana Iaido owns both arms: the rig leaves them alone (`Rig.solveArms`). */
+  get owns(): boolean {
+    return this.owner !== 'none';
+  }
+  /** True while an execution scene specifically owns both arms. */
+  get execActive(): boolean {
+    return this.owner === 'exec';
+  }
+  /** True while katana Iaido (sheath/draw/flick/noto) owns both arms. */
+  get iaidoActive(): boolean {
+    return this.owner === 'iaido';
+  }
   readonly R: ExecHandTarget = { position: new THREE.Vector3(0.2, -0.7, -0.3), quaternion: new THREE.Quaternion(), pose: new Float32Array(POSE_SIZE), trigger: 0, shown: false };
   readonly L: ExecHandTarget = { position: new THREE.Vector3(-0.2, -0.7, -0.3), quaternion: new THREE.Quaternion(), pose: new Float32Array(POSE_SIZE), trigger: 0, shown: false };
   readonly root = new THREE.Group();
@@ -378,9 +390,36 @@ export class ExecHands {
     wristFrame(contact, palm, fingers, h.position, h.quaternion);
   }
 
-  /** Takes both arms from the gun (a scene starts) or gives them back. Props are put away either way. */
+  /** Takes both arms from the gun (an execution scene starts) or gives them back. Always preempts Iaido. */
   own(on: boolean): void {
-    this.owns = on;
+    if (on) {
+      this.owner = 'exec';
+      this.resetLayer();
+    } else if (this.owner !== 'iaido') {
+      this.owner = 'none';
+      this.resetLayer();
+      this.armR.mesh.visible = false;
+      this.armL.mesh.visible = false;
+    }
+  }
+
+  /** Takes both arms for katana Iaido (sheath / draw / flick / noto) unless an execution owns them. */
+  ownIaido(on: boolean): void {
+    if (this.owner === 'exec') return;
+    if (on) {
+      if (this.owner !== 'iaido') {
+        this.owner = 'iaido';
+        this.resetLayer();
+      }
+    } else if (this.owner === 'iaido') {
+      this.owner = 'none';
+      this.resetLayer();
+      this.armR.mesh.visible = false;
+      this.armL.mesh.visible = false;
+    }
+  }
+
+  private resetLayer(): void {
     this.slideOnEnds(false);
     this.R.shown = this.L.shown = false;
     this.R.trigger = this.L.trigger = 0;
@@ -396,10 +435,6 @@ export class ExecHands {
     this.setProp('knife', 'R', false, 'gripR');
     this.setProp('katana', 'R', false, 'gripR');
     this.setProp('sheath', 'L', false, 'mouth');
-    if (!on) {
-      this.armR.mesh.visible = false;
-      this.armL.mesh.visible = false;
-    }
   }
 
   /**
