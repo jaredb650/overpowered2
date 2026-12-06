@@ -35,7 +35,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
+  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -444,8 +444,15 @@ export function armCheck(
     const k = smoothstep(0, glide, t);
     cameraAt(scene, t, cam);
     stepsAt(scene, t, step);
-    eye.set(step.z, EYE - (framing.drop + cam.z) * k, -step.x);
-    if (!ragdolled) victimPoint(char, framing.aim, undefined, aimPoint);
+    // As the core: the aim point found first (trailed by a scene's `follow`), the eye's height his by a key's `level`.
+    if (!ragdolled) {
+      victimPoint(char, framing.aim, undefined, _a);
+      if (scene.follow && t > dt) aimPoint.lerp(_a, 1 - Math.exp(-dt / scene.follow));
+      else aimPoint.copy(_a);
+    }
+    const lvl = levelAt(scene, t);
+    const own = EYE - framing.drop * k;
+    eye.set(step.z, lvl > 0 ? own + (aimPoint.y - own) * lvl * k - cam.z * k : EYE - (framing.drop + cam.z) * k, -step.x);
     if (!ragdolled || (scene.steps && scene.steps.length > 0)) {
       _a.subVectors(aimPoint, eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);

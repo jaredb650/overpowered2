@@ -3794,15 +3794,18 @@ export class Gore implements GoreSystem {
       this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 16);
     }
 
-    // Big blood burst + mist + bone flecks + floor/wall splatter.
-    fx.headBurst(at, upBack);
-    fx.bloodHit(at, upBack, 2.4);
-    fx.bloodSpray?.(at, upBack, 1.6);
-    fx.bloodMist(at, 0.54, 'headburst');
-    fx.boneFlecks?.(at, upBack, 14);
+    // The burst goes outward, not up in a cloud: strands of blood thrown in every direction (leaning up and away from the
+    // knee), one hit's small puff, a little mist that is gone at once, bone flecks, and the floor and wall behind him
+    // painted. So the pieces are seen flying off and the middle clears: the stump is there to be seen the moment after.
+    // (It was `fx.headBurst` under a second mist, a spray fan and a hit two and a half times the size: a red cloud half a
+    // metre across that hung where his head had been, between the eye and the stump, for a third of a second.)
+    fx.bloodSpray?.(at, upBack, 1, true);
+    fx.bloodHit(at, upBack, 1.0);
+    fx.bloodMist(at, 0.2, 'headburst');
+    fx.boneFlecks?.(at, upBack, 16);
     this.blood.fan(at, upBack, 1.8);
     this.blood.splatterAlong(at, upBack, 6, 8, 0.65);
-    this.blood.spray(at, upBack, 14, 7.5, 0.38, 0.13);
+    this.blood.spray(at, upBack, 14, 7.5, 0.55, 0.13);
 
     // Arterial stump spurt + continuous surfaceBlood pour from the open cranial stump.
     head.getWorldQuaternion(_q2).invert();

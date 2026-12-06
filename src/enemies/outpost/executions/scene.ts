@@ -87,7 +87,16 @@ export interface Framing {
 }  // feet-to-feet metres; the camera looks at `aim`; `drop`: metres the eye is lowered (a lean, a knee)
 /** Offsets from the framing. `free` 0..1: how much of "aim at him" is let go. At 1 the look keeps the direction it had when
  *  it was let go and no longer follows him (the player may move under it); back at 0 it turns to him again, the short way. */
-export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease; hold?: Hold }
+export interface CamKey {
+  t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease; hold?: Hold;
+  /**
+   * 0..1: how much of the eye's height is taken from him. At 1 the eye is at the height of the framing's aim point (his head
+   * when it aims there), whatever his size and whether he stands or kneels, and `drop` is measured down from there (a
+   * negative drop is above it): the camera looks straight at him, never down on him. At 0 (the default) the eye is the
+   * player's own, less the framing's drop, as every scene before. After the kill it is where his aim point last was alive.
+   */
+  level?: number;
+}
 /** The player's body moving in a scene: metres forward (toward him at the start) and right of the stand spot. */
 export interface StepKey { t: number; fwd: number; right: number; ease?: Ease; hold?: Hold }
 /**
@@ -163,6 +172,11 @@ export interface KillSpec {
    * katana disarm's cut throat.
    */
   seize?: SeizeOptions;
+  /**
+   * The scene bursts his head itself at the kill (`DamageInfo.headBurst`): no head-injury seizure is rolled for the body,
+   * as none is for any burst head, so it goes limp and lies where the kill throws it (the face dent's knee).
+   */
+  headBurst?: boolean;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
@@ -245,6 +259,12 @@ export interface ExecScene {
    * Off by default: every scene without it plays exactly as before.
    */
   smooth?: boolean;
+  /**
+   * Seconds the look trails the framing's aim point by (a low-pass on it, 0.05 to 0.1): his shaking and the jolt of a blow
+   * do not shake the camera, and a big move of his is followed with a soft start and a settle. Left out: followed exactly,
+   * frame by frame, as every scene before.
+   */
+  follow?: number;
   /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
   ground?: { anchor: VictimPoint };
   /** His gun is not dropped at the start (`api.dropGun` throws it later). */
@@ -536,6 +556,7 @@ const camYaw = (k: CamKey): number => k.yaw ?? 0;
 const camPitch = (k: CamKey): number => k.pitch ?? 0;
 const camDrop = (k: CamKey): number => k.drop ?? 0;
 const camFree = (k: CamKey): number => k.free ?? 0;
+const camLevel = (k: CamKey): number => k.level ?? 0;
 
 /** `sampleCamera` for a smooth scene. */
 export function sampleCameraSmooth(keys: readonly CamKey[], t: number, out: THREE.Vector3): THREE.Vector3 {
@@ -551,6 +572,15 @@ export function cameraAt(scene: { camera: readonly CamKey[]; smooth?: boolean },
 }
 export function freeAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s?: Span): number {
   return scene.smooth ? sampleFreeSmooth(scene.camera, t) : sampleFree(scene.camera, t, s);
+}
+
+/** How much of the eye's height is his (`CamKey.level`) at `t`, 0..1, in the scene's own mode. */
+export function levelAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s: Span = _span): number {
+  if (scene.smooth) return clamp(smoothAt(scene.camera, t, camLevel));
+  span(scene.camera, t, s);
+  if (s.a < 0) return 0;
+  const a = scene.camera[s.a]!.level ?? 0, b = scene.camera[s.b]!.level ?? 0;
+  return clamp(a + (b - a) * s.u);
 }
 
 /**

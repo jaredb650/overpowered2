@@ -21,6 +21,8 @@ import { layerGeometry, type Mesher, type V3 } from './kit/mesher';
 
 /** Where a hidden rig waits, below the view. */
 const STOW = 0.7;
+/** How many times its own length the thigh is drawn for an execution's knee (`poseExecKnee`). */
+const EXEC_THIGH = 1.35;
 const LEGS_SLIDE = 1;
 
 const _z = new THREE.Vector3();
@@ -178,36 +180,61 @@ export class Legs {
   }
 
   /**
-   * Poses the right leg as a knee strike in view space: thigh near level, shin tucked down, kneecap pad leading
-   * straight onto `kneecapView`. Writes the resulting exact kneecap-front position (view space) into `outKneecapView`.
+   * Poses the right leg as a knee strike in view space, the front of its knee pad on `kneecapView`; writes where the pad
+   * ended up (view space) into `outKneecapView`. `drive` 0..1 is how far through the strike the leg is: at 0 it is coming
+   * up off the floor (thigh ahead and a little up, the shin hanging under it), at 1 the knee is driven home (thigh steep,
+   * rising away from the camera, the heel pulled up under it so the knee is a point).
+   *
+   * The leg always comes up from under the bottom of the screen, right of the middle, the thigh seen from above running
+   * away to the knee, never across the lens (it was a black shape filling the screen when the hip sat beside the camera).
+   * A knee in the middle of the screen at arm's length is further from the screen's bottom edge than a thigh is long, so
+   * the thigh is drawn `EXEC_THIGH` times its length (it is seen end-on, where its length cannot be judged): its hip end
+   * is then well under the edge wherever the knee is.
    */
-  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3): void {
+  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive = 1): void {
     this.execOverride = true;
     this.root.visible = true;
     this.root.position.set(0, 0, 0);
     this.root.rotation.set(0, 0, 0);
     setLegVisible(this.legs[0]!, false);
     setLegVisible(this.legs[1]!, true);
-    // The knee pad sits +0.052 m along shin +Y (which faces forward -Z) and -0.02 m along shin -Z (down).
-    // Offset knee joint back by +0.052 m in +Z so the front face of the kneecap lands squarely on `kneecapView`.
-    const kx = kneecapView.x;
-    const ky = kneecapView.y + 0.014;
-    const kz = kneecapView.z + 0.052;
-    // Thigh angled up from bottom-right (length ≈ THIGH = 0.44): hip stays well below the camera near-plane at contact.
-    _h.set(kx + 0.17, ky - 0.27, kz + 0.31);
-    // Shin hanging down and tucked slightly back (length ≈ SHIN = 0.43).
-    _a.set(kx + 0.04, ky - 0.42, kz + 0.085);
-    // Pole straight forward (-Z) and slightly up so kneecap (+Y of shin) leads cleanly into the face.
-    _pole.set(0.06, 0.24, -0.969);
-    _toe.set(0.02, -0.82, 0.572);
+    const s = clamp(drive);
+    // The thigh's line from hip to knee and the shin's from knee to ankle, view space (x right, y up, -z ahead). The leg
+    // comes in from the lower right, half turned to the camera, so its knee and the pad on it are seen from the side.
+    // At full drive the knee is the point of a wide "A": the thigh up to it from the lower right, the shin down from it to
+    // the lower left. That outline is what says "knee" (a tight fold seen from behind was one dark bar).
+    _d.set(-0.4 - 0.02 * s, 0.25 + 0.47 * s, -0.88 + 0.33 * s).normalize();
+    _toe.set(0.05 - 0.41 * s, -0.98 + 0.06 * s, 0.1).normalize();
+    // The knee joint a pad's depth behind the kneecap; the hip and ankle a thigh and a shin from it.
+    _k.copy(kneecapView);
+    _h.copy(_k).addScaledVector(_d, -THIGH);
+    _a.copy(_k).addScaledVector(_toe, SHIN);
+    // The pole that solves back to exactly this knee: the knee's own offset from the line hip to ankle.
+    _x.subVectors(_a, _h).normalize();
+    _pole.subVectors(_k, _h);
+    _pole.addScaledVector(_x, -_pole.dot(_x));
+    if (_pole.lengthSq() < 1e-8) _pole.set(0, 0.3, -0.95);
+    // Toes pointed down and back, as a struck knee carries them.
+    _toe.set(0.03 - 0.2 * s, -0.9, 0.44);
     this.place(this.legs[1]!, _h, _a, _pole, _toe);
-    // Rigidly align the solved leg so the leading face of the kneecap pad lands squarely on `kneecapView`.
+    // The shin's front faces away from the thigh. `place` gives both pieces one "up", which is right for a leg bent a
+    // little; with the heel pulled up under the thigh (a fold past a right angle) it put the knee pad on the calf.
+    const bent = this.legs[1]!;
+    _x.subVectors(bent.boot.position, bent.shin.position).normalize();
+    _y.subVectors(bent.thigh.position, bent.shin.position).normalize();
+    _pole.copy(_y).addScaledVector(_x, -_y.dot(_x)).negate();
+    if (_pole.lengthSq() > 1e-8) lookAlong(_k.copy(_x), _pole, bent.shin.quaternion);
+    // The whole leg moved as one so the front of the knee pad is on the point asked for.
     const leg = this.legs[1]!;
     _k.set(0, 0.052, -0.02).applyQuaternion(leg.shin.quaternion).add(leg.shin.position);
     _d.subVectors(kneecapView, _k);
     leg.thigh.position.add(_d);
     leg.shin.position.add(_d);
     leg.boot.position.add(_d);
+    // The thigh drawn longer, from the knee back: its hip end goes further down and out of the picture.
+    _d.subVectors(leg.thigh.position, leg.shin.position);
+    leg.thigh.position.copy(leg.shin.position).addScaledVector(_d, EXEC_THIGH);
+    leg.thigh.scale.z = EXEC_THIGH;
     if (outKneecapView) {
       outKneecapView.set(0, 0.052, -0.02).applyQuaternion(leg.shin.quaternion).add(leg.shin.position);
     }
@@ -216,13 +243,19 @@ export class Legs {
   /** Releases any execution leg override and hides the legs rig. */
   clearExecLeg(): void {
     if (!this.execOverride) return;
-    this.execOverride = false;
+    this.endExec();
     this.root.visible = false;
+  }
+
+  /** The execution's leg is over: the thigh back to its own length for the kicks, the slide and the vault. */
+  private endExec(): void {
+    this.execOverride = false;
+    this.legs[1]!.thigh.scale.z = 1;
   }
 
   /** Starts a first-person leg strike animation over `seconds`; `variant` picks the shape of a move that has more than one. */
   kick(move: KickMove, seconds: number, variant = 0): void {
-    this.execOverride = false;
+    this.endExec();
     this.kickMove = move;
     this.kickTime = 0;
     this.kickDuration = Math.max(seconds, 0.12);
@@ -245,7 +278,7 @@ export class Legs {
 
   /** Cancels any kick/stomp animation in progress (e.g. holster or reset). */
   cancelKick(): void {
-    this.execOverride = false;
+    this.endExec();
     this.kickMove = null;
     this.kickTime = 0;
     this.kickDuration = 0;

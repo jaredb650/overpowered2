@@ -953,6 +953,120 @@ sound packs in `audio/catalog.ts` (`exec_chop_break`, `exec_elbow_snap`, `exec_s
 - **With no 0.28 m of room behind the player the scene is not placed** and another plays.
 - Not measured on a Warden, a Sniper, a step or against a wall; frame times not measured.
 
+## The face dent and knee (`scenes/faceDent.ts`, 2026-12-06)
+
+Bare hands, for a standing or kneeling man with his head whole (any weapon but the katana; the bone spear's weight). The
+left hand takes his collar; a punch caves his face in (a prebuilt dented head, one eye hanging on its stalk and one out)
+and drives him back onto his knees, the left hand letting him down; both hands take his head and lift his face to the
+camera; a knee from under the screen bursts it into the knee stump (jaw, the base of the skull, brain) and throws him up
+and away onto his back, his feet toward the player. 2.40 s, `smooth`, no slow motion. Built by a Neon agent, then polished
+by Fable after the owner's review ("the camera tilts down super far ... looking at the ground", "knock him all the way
+onto his back", "smoother and more cinematic").
+
+### Times
+
+| s | |
+|---|---|
+| 0.15 | left hand shut on his collar |
+| 0.32 to 0.36 | the top of the wind-up (a moving hold) |
+| 0.44 | **the punch lands**: the dented head, his plates and helmet off, the kick |
+| 0.50 to 0.82 | he folds onto his knees (knees land 0.80); the left hand lets him down, lets go at 0.74 |
+| 1.00 | both hands shut on his head; the haul (the knee's wind-up) to 1.12 |
+| 1.28 | **the knee lands** (`killAt`): his head bursts, the kick |
+| 1.38 | he leaves the knee (`ragdollAt`): the kill, the throw |
+| 1.48 | the look leaves the burst and goes down after him |
+| 1.94 | the look is on him lying on his back |
+| 2.06 / 2.40 | the weapon starts up / the player is free |
+
+### What it added to the core (all opt-in: a scene without them plays exactly as before)
+
+- **`CamKey.level`** (scene.ts, index.ts `step`, armCheck.ts): 0..1, how much of the eye's height is his. At 1 the eye is
+  at the height of the framing's aim point and `drop` is measured down from there (negative: above it). So "the eye 11 cm
+  over the middle of his head" is one key for a standing man, a kneeling man and a man of any size. The Neon version keyed
+  metres of drop: on a man who had dropped to his knees the look was 72 degrees down, at the floor.
+- **`ExecScene.follow`** (seconds): the look trails the aim point through a low-pass (0.06 s here). His shaking and the
+  jolt of each blow do not shake the picture, and a big move of his is followed with a soft start and a settle.
+- **`KillSpec.headBurst`** / `DamageInfo.headBurst` (enemies/damage.ts): the killer bursts the head itself, so the blunt
+  blow's head-injury seizure is not rolled (a burst head never seizes anywhere else). Without it the body thrashed, turned
+  face down and crawled on about six runs in ten.
+- **`poseExecKnee(kneecap, out, drive)`** (viewmodels/legs.ts): the first-person knee. It comes up from under the bottom of
+  the screen, right of the middle, half turned to the camera: at full drive the thigh and shin are a wide "A" with the
+  knee and its pad at the point. The thigh is drawn 1.35 times its length so its hip end stays under the screen edge (a
+  knee in the middle of the screen is further from the edge than a thigh is long). The shin's front is set to face away
+  from the thigh (the shared solve put the pad on the calf once the knee folds past a right angle).
+
+### How it is made
+
+- **The camera.** Both framings aim at `head`. On his feet the look is 0.09 rad under his head (his head over the
+  crosshair, room for the arms). As he folds, `level` goes to 1: the eye comes down with him and by the grab on his head
+  it is 11 cm over the middle of his head and 0.6 m back, so the look is about 12 degrees down and his head is on the
+  crosshair with his shoulders round it. It sinks 1.5 cm with the haul, rises 4 cm and drives 7 cm in with the knee, and
+  stops dead on it. No trauma shake anywhere: one `kick` at each blow (a spring, gone in 0.3 s). After the knee it holds
+  on what is left of his head for 0.2 s, goes down after him, holds on him lying there, and is level as the gun comes up.
+  (A `fov` cue does nothing in a scene: the core holds both cameras at the scene's field of view.)
+- **The hands are keyed on the screen and landed by the frame hook**, as the bone spear's: the collar hand is found on his
+  collar every frame until it lets go; the fist flies a straight line in the world to his nose as it is that frame; both
+  palms are on the sides of his head, exactly, from the grab to the knee. When his head is gone each hand leaves from
+  where it was (its offset from its key eased out over 0.12 s) and is flung apart.
+- **His body under the keys** (`poseVictimOverlay`): the sway of a man alive; his head snapped back 25 degrees by the
+  punch with his neck 20 ms and his back 40 ms after it; his back rounding and shoulders dropping as he folds; a bounce up
+  through him as his knees land; his face lifted 0.3 rad to the camera by the hands.
+- **The hanging eye is a weight on its stalk** (`swingEye`): a damped pendulum in his head's frame, pulled by gravity and
+  thrown by every acceleration of its socket, stopped by his face. The mesh (gore/stumps/faceDent.ts `hangingEye`) hangs
+  3.6 cm under the socket, with veins, a streaked iris and blood run over it.
+- **The knee goes through him before he flies.** At 1.28 his head is burst and the stump mounted while he is still the
+  scene's; for 0.1 s his posture key whips his back over and the hook drives his hips back and up, faster all the way,
+  to the throw's own speed. At 1.38 the `throw` cue deals the kill (`fling` 3.1 m/s away and 2.7 up) and sweeps his shins
+  and feet toward the player (`gore.sweepFeet` 4.2 m/s, his chest and head 1.8 the other way), which turns him onto his
+  back in the air with his legs out.
+- **The burst goes outward** (gore/index.ts `kneeBurstHead`): strands in every direction, a small puff, flecks, chunks.
+  It was the stock head burst under three more layers: a red cloud half a metre across between the eye and the stump.
+- **Armour on his head goes at the punch**: the plates the punch's line crosses are burst, and any other plate fitted on
+  his head is knocked off with his helmet (as the bone spear does). One was seen left on, a grey box over the dent.
+
+### Measured (the scene's test, real physics, gore, animator and leg; standing / kneeling Trooper)
+
+| | standing | kneeling |
+|---|---|---|
+| a trunk bone still while alive (limit 0.15 s) | 0 s | 0 s |
+| punch: travel in the world / the arm's own (0.4 m) | 0.57 / 0.42 m | 0.63 / 0.49 m |
+| punch: off a straight line, wrist's share of the turn (30%) | 5.1 deg, 9% | 6.3 deg, 2% |
+| knee: travel in the world / the leg's own (0.4 m) | 0.59 / 0.58 m | 0.60 / 0.59 m |
+| contact: knuckles to nose, kneecap to face, palms to head (4 cm) | 0 / 0 / 0 cm | 0 / 0 / 0 cm |
+| his head from the crosshair as the knee lands (5%) | 2.2% | 1.7% |
+| worst from the grab to the knee | 8.2% | 8.4% |
+| eye to his head as the knee lands | 0.63 m | 0.60 m |
+| lowest the look goes, grab to reveal (floor -22) | -12.3 deg | -13.0 deg |
+| stump in the middle of the picture after the knee | 0.99 s | 1.02 s |
+| biggest turn of the look in 1/60 s, outside the blows | 2.2 deg | 2.0 deg |
+| hip end of the thigh against the bottom edge (-1 is on it) | -2.0 | -2.1 |
+| settled: chest up (1 is flat), head beyond hips | 0.96, 0.63 m | 0.94, 0.63 m |
+| hips thrown from the knee | 1.10 m | 1.10 m |
+| blood pouring, punch to the end | every frame | every frame |
+
+The throw over 8 random seeds each: on his back 16 runs of 16; hips 0.86 to 1.01 m from the handoff; feet 0.74 to 0.86 m
+nearer the player than his hips.
+
+### Files, and how to look at it
+
+- `/?sandbox=executions&exec=faceDent&state=stand&cam=fp` (or `state=kneel`); `window.__faceDentMetrics` has the numbers
+  above after a run.
+- A sheet and a video: `node tools/sheet.mjs --port <yours> --url "<that>" --w 1440 --h 900 --dpr 2 --frames 150 --every 16
+  --pick 12 --seed 3 --until "window.__exec&&window.__exec.ready" --script tools/scripts/exec-sheet.mjs --video <mp4> --out <png>`.
+- Tests: `scenes/faceDent.test.ts` (the table above as checks), `gore/stumps/faceDent.test.ts`, `kneeStump.test.ts`.
+
+### Still wrong
+
+- **On a surrendered man the GENEVA perk fires at the kill** (progression/perks.ts `announce`: a white flash, blur and a
+  shake of its own for about 0.15 s, at 1.38). It is the perk system's, as for every execution of a prisoner, and washes
+  out the frames just after the burst. A perk pickup dropped by the kill can flash the same way on any man, by chance.
+- **The knee leg is black on a dark picture**: it reads by its outline and the pad at the knee, not by detail.
+- **The player's arms are nearly straight on his head** (0.6 m): nearer, his head filled the picture.
+- **Lying on his back he is 2.5 m away** and the stump is small; the stump is seen best in the 0.2 s after the knee.
+- **The step back for the wind-up is 0.36 m**: with less room behind the player the scene is not placed and another plays.
+- **His feet slide** as he is driven back onto his knees (0.18 m).
+- Not measured on a Warden, a Sniper, a Brute, a step or against a wall; frame times not measured.
+
 ## Katana
 
 With the katana (`sword`) in hand, tap F plays a katana kill: the stab and twist on a man lying where he fell, one of seven full

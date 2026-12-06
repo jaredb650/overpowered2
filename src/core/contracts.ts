@@ -91,6 +91,11 @@ export interface DamageInfo {
    * pick (dying on his feet, a rolled seize, none): an execution's own death (the katana disarm's cut throat). Single player.
    */
   deathSeize?: SeizeOptions;
+  /**
+   * The killer bursts his head itself as it kills (an execution's knee: the scene mounts its own stump). The damage model
+   * then gives the body no head-injury seizure, as it gives none to any burst head: he goes limp and lies where he lands.
+   */
+  headBurst?: boolean;
   /** The round's ammo mod (src/weapons/mods.ts): AP gets through plates, HP does not even try. See AMMO in src/weapons/data.ts. */
   load?: AmmoLoad;
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */

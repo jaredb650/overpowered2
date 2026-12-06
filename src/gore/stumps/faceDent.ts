@@ -39,6 +39,8 @@ export const RIGHT_EYE_SOCKET = v3(-0.032, 0.108, 0.068);
 export const LEFT_EYE_SOCKET = v3(0.032, 0.108, 0.068);
 
 const HEAD_LOW = -0.028;
+/** Swollen skin on the slope of the dent: a deep bruise. */
+const BRUISE = new THREE.Color(0x4a1f3c);
 
 /**
  * Inward dent displacement (metres, >= 0) for a point on the unit head surface.
@@ -204,10 +206,21 @@ export function buildFaceDentSoup(): Soup {
       const chinRun = raw.z > 0.02 ? sstep(0.095, 0.008, raw.y) * sstep(0.072, 0.01, Math.abs(raw.x)) * (0.65 + 0.35 * noise(raw.x * 35, raw.y * 22, 1.3)) : 0;
       const n = noise(p.x * 48, p.y * 48, p.z * 48);
       const edge = sstep(0.024, 0.002, keep[i]!);
-      const stain = clamp01(Math.max(dentFrac * 1.25, socket * 1.1, chinRun * 0.95, edge * 0.95) * (0.80 + 0.20 * n));
-      const deepBlood = clamp01(Math.max(sstep(0.28, 0.78, dentFrac + 0.12 * n), socket * 0.95, edge * 0.72));
+      // The bowl is read by its tones, not only its shape (it was one flat red all over: a mask). Its slope is swollen,
+      // bruised skin, purple going to raw; the blood lies in the bottom of it, in the sockets and where it has run; and
+      // the bottom is in its own shadow, nearly black.
+      const slope = sstep(0.03, 0.22, dentFrac) * (1 - sstep(0.4, 0.75, dentFrac + 0.1 * n));
+      const pooled = sstep(0.42, 0.85, dentFrac + 0.12 * n);
+      const stain = clamp01(Math.max(pooled * 1.1, socket * 1.1, chinRun * 0.95, edge * 0.95) * (0.80 + 0.20 * n));
+      const deepBlood = clamp01(Math.max(sstep(0.38, 0.82, dentFrac + 0.12 * n), socket * 0.95, edge * 0.72));
       tissue.head(out, (0.78 + 0.22 * n) * (1 - 0.45 * deepBlood)).stain(stain);
+      if (slope > 0.02) {
+        const bruise = slope * (0.6 + 0.3 * n);
+        out.tint(BRUISE, bruise);
+        out.head *= 1 - bruise * 0.75;
+      }
       if (deepBlood > 0.05) out.blood(deepBlood * 0.92, 0.92);
+      out.shade(1 - 0.6 * sstep(0.55, 1, dentFrac));
       if (stain > 0.35) out.wet = Math.max(out.wet, 0.82 * stain);
       return out;
     },
@@ -336,14 +349,77 @@ export function buildFaceDentSoup(): Soup {
   return s;
 }
 
-/** Builds the separate swinging right eye (-X): pivot at socket origin (0,0,0), eyeball hanging half out on stalk. */
+/**
+ * Where the hanging eye's middle is from its socket (the mesh's own origin), unit head: under it and out in front of his
+ * cheek, on 4 cm of stalk. The way it hangs at rest; the scene turns the mesh from this to wherever it is swinging.
+ */
+export const DANGLING_EYE_REST: readonly [number, number, number] = [-0.006, -0.036, 0.022];
+
+const _eyeD = new THREE.Vector3();
+const SCLERA = new THREE.Color(0xd8cfbd);
+const PUPIL = new THREE.Color(0x050505);
+const IRIS = new THREE.Color(0x4f7260);
+const IRIS_DARK = new THREE.Color(0x17241f);
+const VEIN = new THREE.Color(0x9a1418);
+
+/**
+ * An eye out of its socket, hanging: `eyeball` (head.ts) with what a close look wants. A little egg-shaped with the bulge
+ * of the cornea, the white yellowed and run through with red veins that thicken toward the back, a dark ring round a
+ * streaked iris and a pupil blown wide, blood from the socket running down over the top of it, and a thicker stalk in a
+ * sheath of torn muscle. So it reads as an eye and not as a white ball.
+ */
+function hangingEye(s: Soup, at: THREE.Vector3, look: THREE.Vector3, root: THREE.Vector3, r: number): void {
+  const l = look.clone().normalize();
+  blob(s, 14, 10, (d, out) => {
+    const a = d.dot(l);
+    // Longer front to back than across, and the cornea stands out of the front of it.
+    out.copy(at).addScaledVector(d, r * (0.96 + 0.05 * a * a + 0.06 * sstep(0.8, 0.97, a)));
+  }, (p, out) => {
+    const a = _eyeD.copy(p).sub(at).normalize().dot(l);
+    if (a > 0.95) return out.set(PUPIL, 1);
+    if (a > 0.79) {
+      // The iris: streaked out from the pupil, dark at its rim.
+      const rim = 1 - sstep(0.79, 0.83, a);
+      const streak = 0.5 + 0.5 * noise(p.x * 900, p.y * 900, p.z * 900);
+      return out.set(IRIS, 1).tint(IRIS_DARK, clamp01(rim * 0.85 + (1 - streak) * 0.45));
+    }
+    out.set(SCLERA, 1);
+    // Veins: thin branching lines of red, more of them and wider toward the back of it.
+    const back = sstep(0.7, -0.6, a);
+    const n = noise(p.x * 430, p.y * 430, p.z * 430);
+    const vein = sstep(0.16, 0.02, Math.abs(n)) * (0.25 + 0.75 * back);
+    out.tint(VEIN, clamp01(back * back * 0.8 + vein * 0.85));
+    // Blood from the socket has run down over the top of it and gathers under it.
+    const up = (p.y - at.y) / r;
+    const run = noise(p.x * 150, 2.7, p.z * 150);
+    const film = clamp01(sstep(0.15, 0.85, up) * (0.55 + 0.45 * run) + sstep(-0.7, -1, up) * 0.6);
+    if (film > 0.04) out.blood(film * 0.9, 0.55);
+    out.wet = 1;
+    return out;
+  });
+  // The stalk: from the socket, sagging, to the back of the eye. Thick where it leaves the socket, wet and red.
+  const back = at.clone().addScaledVector(l, -r * 0.88);
+  const mid = back.clone().lerp(root, 0.5);
+  mid.y -= back.distanceTo(root) * 0.12;
+  mid.z += 0.004;
+  const path = curve([root, mid, back], 8);
+  tube(s, path, (_i, t) => 0.0042 - 0.0016 * t, (p, out) =>
+    tissue.cord(out, 0.7).tint(new THREE.Color(0xa0303a), 0.6).blood(0.45 + 0.35 * Math.max(0, noise(p.x * 200, p.y * 200, p.z * 200)), 0.4), { sides: 6 });
+  // Two shreds of the muscle that held it, torn off with it.
+  scrap(s, root.clone().add(v3(0.003, 0.001, 0.002)), mid.clone().add(v3(0.004, -0.004, 0.002)), 0.0034,
+    (p, out) => tissue.muscle(out, 0.3 + 0.3 * noise(p.x * 220, p.y * 220, p.z * 220)).blood(0.6, 0.7), 0.3);
+  scrap(s, root.clone().add(v3(-0.003, 0, 0.001)), mid.clone().add(v3(-0.005, -0.008, -0.001)), 0.003,
+    (p, out) => tissue.muscle(out, 0.3 + 0.3 * noise(p.x * 240, p.y * 200, p.z * 220)).blood(0.7, 0.7), 0.35);
+}
+
+/** Builds the dangling right eye soup (-X) in local pivot space (origin = socket pivot): hanging under it on its stalk. */
 export function buildDanglingEyeSoup(): Soup {
   const s = new Soup();
-  // Eye hangs halfway out of the right socket, slightly down and outward on its optic nerve stalk.
-  const eyePos = v3(-0.007, -0.011, 0.034);
-  const look = v3(-0.2, -0.28, 0.94).normalize();
+  const eyePos = v3(DANGLING_EYE_REST[0], DANGLING_EYE_REST[1], DANGLING_EYE_REST[2]);
+  // It looks out and down, so the iris is toward anyone in front of him.
+  const look = v3(-0.12, -0.42, 0.9).normalize();
   const root = v3(0, 0, -0.006);
-  eyeball(s, eyePos, look, root, 0.0138);
+  hangingEye(s, eyePos, look, root, 0.0128);
   return s;
 }
 
