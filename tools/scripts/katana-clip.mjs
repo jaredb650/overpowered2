@@ -201,7 +201,7 @@ export async function during(page) {
       ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
     };
     const key = (a, on) => () => input.simulate(a, on);
-    if (['reel', 'combos', 'neck', 'joints', 'stab2', 'shake', 'gash', 'plates'].includes(KAT)) {
+    if (['reel', 'combos', 'neck', 'joints', 'stab2', 'shake', 'gash', 'plates', 'owner'].includes(KAT)) {
       const lab = window.__lab;
       const V = P.position.constructor;
       const a = ctx.viewmodel.a;
@@ -289,6 +289,18 @@ export async function during(page) {
           ...plated('light3', pitch('NECK'), 'rifle', -0.9),    // flat at the neck, under the helmet: the head goes with it on
           ...plated('light3', pitch('HEAD'), 'rifle', 1.8),     // flat through the helmet: it bursts
           ...plated('light1', pitch('STEEP'), 'rifle', -1.8),   // the steep cut down through him: carrier and helmet both
+        ];
+      } else if (KAT === 'owner') {
+        // The owner's stab and behead sounds (2026-12-06): two stabs into a man who lives, the flurry (swing, then aim, aim) on
+        // a man who stays standing, then two flat cuts at neck height, two beheadings.
+        const clear = run(() => { ctx.enemies.reset(); lab.spawner.clearBodies(); P.teleport(new V(0, 0.1, 0), 0); P.velocity.set(0, 0, 0); note('clear'); });
+        const tough = (ahead, hp = 5000) => run(() => { const m = lab.spawner.place('trooper', at(ahead, 0), 'off'); if (m) { m.health = m.maxHealth = hp; for (const r of m.limbHp.keys()) m.limbHp.set(r, 1e9); m.yaw = P.yaw; } note('placed'); });
+        steps = [
+          wait(8), tough(2.6), wait(20), ...stab(-0.235, 30), ...stab(-0.205, 50),
+          turn(Math.PI / 2, 12), clear, turn(Math.PI, 12), run(() => { P.pitch = -0.1; }), tough(2.3, 1e6), wait(20),
+          combo([[null, 'fire'], ['light1', 'aim'], ['stab', 'aim', 1]]), until(idle), wait(50),
+          turn(1.5 * Math.PI, 12), clear, run(() => { P.yaw = 0; }),
+          ...cut('light3', -0.1, 'trooper', 0, 1, 60), ...cut('light3', -0.1, 'trooper', 0.9, 1, 80),
         ];
       } else if (KAT === 'neck') {
         steps = [wait(10), ...cut('light3', -0.1, 'trooper', 0), ...cut('light3', -0.1, 'trooper', 0.9), ...cut('light3', -0.1, 'trooper', -0.9), turn(0, 20), wait(40)];

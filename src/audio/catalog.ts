@@ -1246,7 +1246,9 @@ const katanaSamples: SoundDef[] = [
   // `katana_swing_light_1..4` level-matched to 0.04 dB spread (mean loud48 0.1749; was 5.9 dB spread in Pass 1).
   katana('katana_swing_light_air', takesOf('katana_swing_light', 4), 0.092, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_swing_heavy_air', takesOf('katana_swing_heavy', 3), 0.125, 'sword_sweep', 'player', KATANA_SWING),
-  katana('katana_stab_air', takesOf('katana_stab', 3), 0.08, 'sword_sweep', 'player', KATANA_SWING),
+  // The owner's own stab (2026-12-06, `stab1..3.mp3`: mono, 160 kbit/s, nothing cut), heard alone in `katana_stab` (no
+  // `katana_whoosh_low` under it). 0.115: -24.1 to -26.2 LUFS in the game against the old stab's -23.6 and a swing's -22.0.
+  katana('katana_stab_air', takesOf('katana_stab_owner', 3), 0.115, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_cleave_air', ['katana_cleave_swing_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_tornado_air', ['katana_tornado_1'], 0.125, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_wave_air', ['katana_wave_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
@@ -1259,10 +1261,10 @@ const katanaSamples: SoundDef[] = [
   katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_slice_half', takesOf('katana_slice_half', 3), 0.31, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
   katana('katana_sever', takesOf('katana_sever', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, perFrame: 2 }),
-  // The owner's own beheading (2026-12-06, supplied file: mono, 160 kbit/s, nothing cut or filtered), one take with pitch
-  // variety. 0.45, not 0.28: the meter here rates it like the generated kills, but they carry about 13 dB more thump under
-  // 200 Hz, so at 0.30 it landed 3.3 LU under a kill in the game; at 0.45 it measures -12.1 LUFS beside a kill's -12.0.
-  katana('katana_behead', ['katana_behead_owner'], 0.45, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
+  // The owner's own beheading (2026-12-06, their second pick `beheadKatana.mp3`: mono, 4 dB down so the mono mix stays under
+  // full scale, 160 kbit/s, nothing cut or filtered), one take with pitch variety. 0.41 puts it where their first pick sat at
+  // 0.45 (-12.1 LUFS in the game beside a kill's -12.0): it measures -12.1 to -12.3, 2.5 LU over `katana_slice_half`.
+  katana('katana_behead', ['katana_behead_owner_2'], 0.41, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
   katana('katana_stab_rip', takesOf('katana_stab_rip', 2), 0.36, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_energy_sear', takesOf('katana_energy_sear', 2), 0.25, 'flesh_slice', 'gore', KATANA_BODY),
   // On something hard: plate, machine hull, concrete wall (Pass 3: mass + grit baked in; Melee plays wall at 0.7).
@@ -1374,9 +1376,9 @@ const stacks: SoundDef[] = [
     { id: 'katana_swing_heavy_air', volume: 1 },
     { id: 'katana_whoosh_low', volume: 1.15, pitch: 0.86 },
   ]),
+  // The owner's stab alone, as they asked (2026-12-06): the whoosh layer the other swings keep is not under it.
   stack('katana_stab', [
     { id: 'katana_stab_air', volume: 1 },
-    { id: 'katana_whoosh_low', volume: 0.72, pitch: 1.24, duration: 0.28 },
   ]),
   stack('katana_cleave', [
     { id: 'katana_cleave_air', volume: 1 },
