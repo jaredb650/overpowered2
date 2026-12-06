@@ -352,20 +352,27 @@ root and tip as last drawn). The hooks, each a no-op until something calls it:
   in `melee/data.ts`; no row sets them yet. `Melee.ts` does not pass `impact` to the rig or call the other hooks yet, and
   `ViewmodelRig` in `core/gameplay.ts` does not list them (the game-side job adds both).
 
-**Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK`, a centred
-two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 14%)`, leaning ~23 deg left of upright, flat toward the eye, passing
-~4.5% left of the crosshair with forearms meeting from the bottom corners) with a 3 s, ~0.5 cm tip breath. Raise takes
+**Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK` (`HOME`), a centred
+two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 15%)`, leaning ~23 deg left of upright, flat toward the eye, passing
+~4% left of the crosshair with forearms meeting from the bottom corners) with a 3 s, ~0.5 cm tip breath. Raise takes
 140 ms (fast into a 3 deg overshoot at 100 ms, settling over 100..140 ms with a traveling mid-to-tip `smear.glint`);
 release eases back to `rest` in 160 ms (a left-click swing interrupts it cleanly). On every `a.deflect.n` increment (or a
-new legacy `a.parry >= 0`, mapped to `(0, -0.10, -0.60)`), the blade snaps in one frame to the far side of the cut point
-`P` — alternating right (odd) and left (even) with a deterministic 8-entry slant table (6..24 deg, no `Math.random`) and
-up to 6 cm hilt shift toward `P` — emitting a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across `P`, holding 60 ms
-with a 40 Hz / 1 deg decaying ring, and returning slow-fast-slow by 190 ms. Rapid shots chain straight from the current
-blade pose (at most 4 fans alive). A parry (`a.deflect.parry`) punches the hilt 8 cm forward and sweeps 150 deg across `P`
-with three overlapping golden-white fans (`[2.4, 2.2, 1.8]`, `0.14 s`) and a large star glint at `P`, ending with the tip
-aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. `swordGuard.ts` keeps its own `SwordSmear`
-instance on `model.root.parent` and flushes its fan/glint meshes once after each step so Frame 0 appears without
-Three.js's one-frame `onBeforeRender` attribute-upload lag.
+new legacy `a.parry >= 0`, mapped to `(0, -0.05, -0.60)`), both hands stay locked to `gripR`/`gripL` while the whole arms
+and blade snap in one frame to one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
+`HIGH` `(55, 34)->(15, 22)` edge up, `HANGING` `(34, 44)->(66, 88)` tip down across body, `LOW` `(42, 93)->(85, 78)`,
+`LEFT` `(30, 70)->(24, 10)`, `RIGHT` `(76, 72)->(84, 12)`, `CROSS` `(36, 60)->(82, 18)`). Selection is deterministic (no
+`Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, low → `LOW`, left → `LEFT`/`CROSS`,
+right → `RIGHT`, middle → any), never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
+screen. Each snap emits a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across the jump (splitting into two fans over a
+mid-pose when the turn exceeds 125 deg), holds dead still for 90 ms with a 40 Hz / 1 deg decaying ring, and eases back to
+`HOME` via quaternion slerp by 225 ms once shots stop. Every third block adds a 2-frame (32 ms) edge-leading swipe from the
+new guard through the cut point (pure local `+X` rotation with zero axial spin, bright white swipe fan `[2.0, 2.0, 1.9]`
+and glint), holding 84 ms and returning by 250 ms. A parry (`a.deflect.parry`) starts from whichever arm position is active,
+sweeping a 150 deg golden-white crescent (`[2.4, 2.2, 1.8]`, `0.14 s`, three overlapping segments lerping the hilt from
+previous guard to `PARRY` at `(-0.34, -0.36, -0.98)` with both shoulder caps off-screen) and a large star glint at `P`,
+ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. `swordGuard.ts` keeps its own
+`SwordSmear` instance on `model.root.parent` and flushes its fan/glint meshes once after each step so Frame 0 appears
+without Three.js's one-frame `onBeforeRender` attribute-upload lag.
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
 cleave|spin|wave|flurry|guard|stream|energy|sink`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_LOG=1` prints ends, contacts and

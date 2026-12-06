@@ -54,19 +54,32 @@ function schedule() {
     move(0.1, KAT);
   } else if (KAT === 'guard') {
     q.push([0.1, 'swing', 'windup', 0.3, 0], [0.1, 'charge', 1]);
-    deflect(0.6, 0.08, 0.03, false);
-    deflect(0.72, -0.06, -0.02, false);
-    deflect(0.84, 0.05, 0.06, false);
-    q.push([1.2, 'charge', 0]);
-    q.push([1.5, 'swing', 'windup', 0.3, 0], [1.5, 'charge', 1]);
-    deflect(1.62, -0.04, 0.02, true);
-    q.push([2.1, 'charge', 0]);
+    // Three blocks: high, low, middle (third block swipes), then release, raise, non-home block, and parry from it.
+    deflect(0.55, 0.02, 0.14, false);
+    deflect(0.67, -0.04, -0.14, false);
+    deflect(0.79, 0.01, 0.0, false);
+    q.push([1.15, 'charge', 0]);
+    q.push([1.42, 'swing', 'windup', 0.3, 0], [1.42, 'charge', 1]);
+    deflect(1.62, 0.18, 0.01, false);
+    deflect(1.70, -0.04, 0.02, true);
+    q.push([2.12, 'charge', 0]);
   } else if (KAT === 'stream') {
     q.push([0.1, 'swing', 'windup', 0.3, 0], [0.1, 'charge', 1]);
-    // Cut points 0.6 m ahead, spread over the middle of the screen: left, right, left...
-    const pts = [[-0.12, 0.05], [0.13, -0.04], [-0.09, -0.08], [0.1, 0.09], [-0.14, 0.0], [0.08, -0.1], [-0.05, 0.11], [0.15, 0.02], [-0.11, -0.03], [0.06, 0.06]];
-    pts.forEach(([x, y], i) => deflect(0.5 + i * 0.1, x, y, false));
-    q.push([1.6, 'charge', 0]);
+    // Ten shots 100 ms apart spread across high, low, middle, left, right (0.6 m ahead), then hold to show 220 ms return.
+    const pts = [
+      [0.02, 0.15],   // high
+      [-0.03, -0.15], // low
+      [0.01, 0.0],    // middle
+      [-0.18, 0.02],  // left
+      [0.18, 0.01],   // right
+      [-0.16, 0.05],  // left
+      [0.04, 0.14],   // high
+      [-0.02, -0.14], // low
+      [0.17, -0.02],  // right
+      [-0.17, 0.01],  // left
+    ];
+    pts.forEach(([x, y], i) => deflect(0.45 + i * 0.1, x, y, false));
+    q.push([1.75, 'charge', 0]);
   } else if (KAT === 'sink') {
     // At rest, where the blade stands up full length: hidden from 0.2 s to 0.6 s.
     q.push([0.2, 'sink', SINK], [0.6, 'sink', 0]);
