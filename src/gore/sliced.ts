@@ -17,11 +17,12 @@ import { sear, type Sear } from './sear';
 import { TrailTuning, type GibTrail, type Ribbon } from './trail';
 import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
+import { cutBleedable, SLICE_META_TEXEL, tickCutBleed } from './cutBleed';
 import { ARCHETYPES } from '../characters/archetypes';
 import { DevFlags } from '../core/devflags';
 import { HumanoidBone, type GoreRegion, type RigDef } from '../characters/rig';
 import { Organ } from '../characters/anatomy/build';
-import { BONE_TEXTURE_SIZE } from '../characters/anatomy/glsl';
+import { BONE_TEXTURE_SIZE, EXTRA_BLOOD_MAP, EXTRA_PARAMS } from '../characters/anatomy/glsl';
 import type { OrganKind } from './organs';
 import { flareCut, lineCavity, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type PeelFrame, type PeelInsides } from './peelBuild';
@@ -418,6 +419,12 @@ export class Half implements BurningPiece {
   calm = 0;
   age = 0;
   releaseAt = 0;
+  /** World time the cut opened (1e9 while held), driving delayed cut-face bleed-in and outside edge streaks. */
+  splitAt = 1e9;
+  /** 1-based `tBloodMap` layer shared by this slice's halves (0 = clean). */
+  bloodLayer = 0;
+  /** True for organic blade-sliced halves wearing `cutCap()` (false for exploded gibs, machines, energy blade). */
+  cutFace = false;
   sinking = -1;
   pooled = false;
   born = 0;
@@ -472,16 +479,52 @@ export class Half implements BurningPiece {
     return this.burn >= FireTuning.sootFrom;
   }
 
+  /** Pushes burn, split time, and 1-based blood-map layer to the rigid instance colour or ragdoll bone texture. */
+  syncTint(): void {
+    if (this.skeleton && this.ragBones) {
+      const data = this.skeleton.boneMatrices;
+      if (data) {
+        const extras = this.ragBones.length * 4;
+        const bm = (extras + EXTRA_BLOOD_MAP) * 4;
+        const bp = (extras + EXTRA_PARAMS) * 4;
+        const meta = SLICE_META_TEXEL * 4;
+        data[bm] = this.bloodLayer;
+        data[bp + 2] = this.burn;
+        data[meta] = this.splitAt;
+        data[meta + 1] = this.cutFace ? 1 : 0;
+        data[meta + 2] = this.burn;
+        data[meta + 3] = 0;
+        if (this.skeleton.boneTexture) this.skeleton.boneTexture.needsUpdate = true;
+      }
+      return;
+    }
+    const mesh = this.mesh as THREE.InstancedMesh;
+    if (!mesh.isInstancedMesh) return;
+    burnTint(_tint, this.burn, 0, this.cutFace ? this.splitAt : this.born, this.bloodLayer + (this.cutFace ? 0.25 : 0));
+    mesh.setColorAt(0, _tint);
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
+  /** Records the exact world time this cut opened (`t = 0`) and syncs it to the shader. */
+  markSplit(at: number): void {
+    this.splitAt = at;
+    this.syncTint();
+  }
+
+  /** Assigns (or clears with 0) the 1-based `tBloodMap` layer rendered on this piece's outer skin. */
+  setBloodLayer(layer: number): void {
+    if (this.bloodLayer === layer) return;
+    this.bloodLayer = layer;
+    this.syncTint();
+  }
+
   /** Only a piece made to burn (`SliceField.meshFor`) has a colour to write it in. Safe on ragdolled `SkinnedMesh`es. */
   setBurn(amount: number): void {
     this.burn = amount;
+    this.syncTint();
     if (this.ragRoot) return;
-    const mesh = this.mesh as THREE.InstancedMesh;
-    if (!mesh.isInstancedMesh) return;
-    burnTint(_tint, amount, 0, this.born);
-    mesh.setColorAt(0, _tint);
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     if (this.interior && this.interior.isInstancedMesh) {
+      burnTint(_tint, amount, 0, this.born);
       this.interior.setColorAt(0, _tint);
       if (this.interior.instanceColor) this.interior.instanceColor.needsUpdate = true;
     }
@@ -1656,6 +1699,8 @@ export class SliceField {
   onDrop: ((owner: THREE.Object3D) => void) | null = null;
   /** Fired when a half hands off from rigid `InstancedMesh` to live `Rag` so hanging ropes re-anchor onto its bone. */
   onReanchor: ((oldOwner: THREE.Object3D, newTarget: THREE.Object3D, newOwner: THREE.Object3D) => void) | null = null;
+  /** Fired when a half is permanently removed so surface blood can release any slice blood layer. */
+  onRemove: ((half: Half) => void) | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {
     this.cavityWall();
@@ -1781,6 +1826,8 @@ export class SliceField {
     });
     // The cut face of a burnt piece is cooked, not wet (cooked.ts).
     cookable(m);
+    // Fresh organic blade slices bleed in on pale skin/fat rims (gated by instanceColor.b / SLICE_META_TEXEL; zero work on gibs/energy blade).
+    cutBleedable(m);
     this.capMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
     return this.capMaterial;
   }
@@ -1989,11 +2036,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    * piece keeps how burnt it is and when it was made (`burnTint`): a burnt body's halves are burnt and can burn on, and
    * every cut face dries (cooked.ts).
    */
-  private meshFor(side: CutSide, skin: THREE.Material, burn: number): THREE.Mesh {
+  private meshFor(side: CutSide, skin: THREE.Material, burn: number, bleedCut = true, time = this.ctx.time.elapsed): THREE.Mesh {
     const mats = (side.hasLining || side.hasCavity) ? [skin, this.cap(), this.cavityWall()] : [skin, this.cap()];
     const mesh = new THREE.InstancedMesh(side.geometry, mats, 1);
     mesh.setMatrixAt(0, IDENTITY);
-    mesh.setColorAt(0, burnTint(_tint, burn, 0, this.ctx.time.elapsed));
+    mesh.setColorAt(0, burnTint(_tint, burn, 0, time, bleedCut ? 0.25 : 0));
     return mesh;
   }
 
@@ -2310,7 +2357,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (target > held.releaseAt) {
         held.releaseAt = target;
         held.sprayAt = Math.max(now + 0.02, held.releaseAt - SliceTuning.sprayLeadSeconds);
-        for (const h of held.halves) h.releaseAt = held.releaseAt;
+        for (const h of held.halves) {
+          h.releaseAt = held.releaseAt;
+          h.markSplit(held.releaseAt);
+        }
       }
     }
   }
@@ -2492,6 +2542,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         newHalves.push(child);
       }
 
+      const inheritedLayer = h.bloodLayer;
+      for (const nh of newHalves) if (inheritedLayer > 0) nh.setBloodLayer(inheritedLayer);
       // Retire replaced parent piece from both `this.halves` and `held.halves`.
       const hi = held.halves.indexOf(h);
       if (hi >= 0) held.halves.splice(hi, 1);
@@ -2566,7 +2618,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       held.releaseAt = Math.min(held.born + SliceTuning.maxHoldSeconds, now + SliceTuning.followupGraceSeconds);
       held.sprayAt = Math.max(now + 0.02, held.releaseAt - SliceTuning.multiSprayLeadSeconds);
     }
-    for (const h of held.halves) h.releaseAt = held.releaseAt;
+    for (const h of held.halves) {
+      h.releaseAt = held.releaseAt;
+      h.markSplit(held.releaseAt);
+    }
     this.enforce();
     return true;
   }
@@ -2680,6 +2735,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
       const body = h.body!;
       h.releaseAt = 0;
+      h.markSplit(now);
       if (h.still) {
         h.still = false;
         body.setBodyType(R.RigidBodyType.Dynamic, true);
@@ -2778,12 +2834,16 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     ragPrep: RagSlicePrep | null = null,
   ): Half {
     const { R, world } = this.ctx.physics;
-    const cap = machine ? this.wreckCap() : this.cap();
     const useLining = !machine && Boolean(side.hasLining || side.hasCavity);
+    const hold = parting ? parting.hold : SliceTuning.holdSeconds;
+    const still = parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6;
+    const now = this.ctx.time.elapsed;
+    const splitAt = hold > 0 ? now + hold : now;
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
     // A piece with no seam burns from a plane far off its body: no edge glows, it still burns away.
-    const burn = damage.vaporize ? sear(skin, cap, n, parting?.seam === false ? side.capCenter.clone().addScaledVector(n, -50) : side.capCenter, useLining ? this.cavityWall() : undefined) : null;
-    const mesh = burn ? new THREE.Mesh(side.geometry, burn.materials) : machine ? new THREE.Mesh(side.geometry, [skin, cap]) : this.meshFor(side, skin, char);
+    // Energy-blade halves pass `this.cap()` (no cutBleedable hook) so they char with zero blood.
+    const burn = damage.vaporize ? sear(skin, machine ? this.wreckCap() : this.cap(), n, parting?.seam === false ? side.capCenter.clone().addScaledVector(n, -50) : side.capCenter, useLining ? this.cavityWall() : undefined) : null;
+    const mesh = burn ? new THREE.Mesh(side.geometry, burn.materials) : machine ? new THREE.Mesh(side.geometry, [skin, this.wreckCap()]) : this.meshFor(side, skin, char, true, splitAt);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.position.copy(side.origin);
@@ -2791,8 +2851,6 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.ctx.render.scene.add(mesh);
 
     // Held pieces stay kinematic (zero drift) until Beat 3 release so cut seams sit flush and follow-up slashes align cleanly.
-    const hold = parting ? parting.hold : SliceTuning.holdSeconds;
-    const still = parting?.pin === true || hold > SliceTuning.holdSeconds + 1e-6;
     const body = world.createRigidBody(
       (still ? R.RigidBodyDesc.kinematicPositionBased() : R.RigidBodyDesc.dynamic())
         .setTranslation(side.origin.x, side.origin.y, side.origin.z)
@@ -2812,13 +2870,15 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       body,
     );
     const half = new Half(mesh, side);
-    half.born = this.ctx.time.elapsed;
+    half.born = now;
+    half.cutFace = !burn && !machine;
+    half.splitAt = splitAt;
     half.body = body;
     half.ccd = true;
     half.burn = burn ? 0 : char;
     half.scrap = machine;
     half.still = still;
-    half.releaseAt = this.ctx.time.elapsed + hold;
+    half.releaseAt = now + hold;
     half.ragPrep = ragPrep;
     half.anchorBone = ragPrep?.anchorBone ?? 0;
     if (interiorGeo && !burn && !machine) {
@@ -3289,6 +3349,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       kept.forEach((side, i) => {
         const half = this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned);
         half.releaseAt = now + parting.hold + (kept.length > 1 ? (KatanaSlice.letGo * i) / (kept.length - 1) : 0);
+        half.markSplit(half.releaseAt);
         pushOut(half.slide, side.origin, middle, rand(KatanaSlice.push[0], KatanaSlice.push[1]));
       });
     }
@@ -3993,6 +4054,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     h.age = 0;
     h.calm = 0;
     h.p.copy(rag.center);
+    h.syncTint();
     this.syncFireProxy(h);
   }
 
@@ -4059,7 +4121,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    */
   throwPiece(side: CutSide, skin: THREE.Material, p: THREE.Vector3, q: THREE.Quaternion, v: THREE.Vector3, spin: number, burn = 0, cap: THREE.Material | null = null): Half {
     const { R, world } = this.ctx.physics;
-    const mesh = cap ? new THREE.Mesh(side.geometry, [skin, cap]) : this.meshFor(side, skin, burn);
+    const mesh = cap ? new THREE.Mesh(side.geometry, [skin, cap]) : this.meshFor(side, skin, burn, false);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.position.copy(p);
@@ -4251,6 +4313,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
   update(dt: number): void {
     const now = this.ctx.time.elapsed;
+    if (this.halves.length > 0) tickCutBleed(now);
     if (this.jobs.length > 0 || this.peelJobs.length > 0) this.stepJobs(now);
     // Drive HeldSlice 3-beat anime timing (Beat 2 pre-separation spray+hiss -> Beat 3 release -> brief follow-through).
     for (let i = this.held.length - 1; i >= 0; i--) {
@@ -4335,6 +4398,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (!body) continue;
       if (h.releaseAt > 0 && now >= h.releaseAt) {
         h.releaseAt = 0;
+        h.markSplit(now);
         if (h.still) {
           h.still = false;
           body.setBodyType(this.ctx.physics.R.RigidBodyType.Dynamic, true);
@@ -4433,6 +4497,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   }
 
   private remove(h: Half): void {
+    this.onRemove?.(h);
     // A peel's joints and its loose arms go before its body does: the world would drop them with the body, leaving the
     // handles dangling (removal no longer runs through `freeze`).
     if (h.peel) this.dissolve(h.peel);

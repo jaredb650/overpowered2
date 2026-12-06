@@ -496,6 +496,21 @@ export class BloodSurfacePool {
     return pick;
   }
 
+  /** Transfers `from`'s layer to `to` without clearing its painted stains, or acquires a fresh layer if `from` had none. */
+  transfer(from: object, to: object, priority: number, now: number): number {
+    const existing = this.ownerLayer.get(from);
+    if (existing !== undefined) {
+      this.ownerLayer.delete(from);
+      const slot = this.slots[existing]!;
+      slot.owner = to;
+      slot.priority = priority;
+      slot.lastActive = now;
+      this.ownerLayer.set(to, existing);
+      return existing;
+    }
+    return this.acquire(to, priority, now);
+  }
+
   /** Lowers a settled body's priority so live active bleeders can reclaim its layer first when full. */
   setPriority(owner: object, priority: number): void {
     const layer = this.ownerLayer.get(owner);
