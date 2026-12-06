@@ -156,9 +156,10 @@ const JOINED = 0.4;
  */
 export const KILL_SPEC: KillSpec = {
   // Along the tunnel, in his own axes: his head is turned `HEAD_SPEAR` back over his left shoulder, so straight in through
-  // his face is to his right and behind him. Hard on his head, which goes back first; his body is thrown after it.
-  type: 'melee', region: 'head', at: 'head', dir: [-0.87, 0.05, -0.5], force: 34, over: 80,
-  fling: { speed: 2.8, dir: [-0.87, 0, -0.5], up: 0.35 },
+  // his face is to his right and behind him. Hard on his head, slightly back and up so he goes over onto his back or side
+  // rather than rolling face-down onto the forearm.
+  type: 'melee', region: 'head', at: 'head', dir: [-0.81, 0.14, -0.57], force: 30, over: 80,
+  fling: { speed: 2.4, dir: [-0.82, 0, -0.57], up: 0.55 },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -826,6 +827,53 @@ function cue(api: SceneApi, name: string): void {
     state.killed = true;
     m.killedAt = RAM;
     api.killNow(KILL_SPEC);
+    // `killNow`'s `fling` resets every part's velocity uniformly (`keep = 0`), erasing the top-heavy backward blow of the
+    // ram and flinging the legs back at the same speed as the head (which pitches a standing man face-down onto the
+    // threaded forearm). Restore a natural top-heavy backward fall: head/chest back, legs held under him, and backward
+    // pitch torque so he lands on his back or side with the forearm-through-face legible.
+    const rag = (api.ctx.gore as unknown as {
+      owned?: Map<unknown, {
+        rag?: {
+          active: boolean;
+          partOf: ({
+            body: {
+              linvel(): { x: number; y: number; z: number };
+              setLinvel(v: { x: number; y: number; z: number }, wake: boolean): void;
+              angvel(): { x: number; y: number; z: number };
+              setAngvel(v: { x: number; y: number; z: number }, wake: boolean): void;
+            };
+          } | null)[];
+          invalidateVelocity?: () => void;
+        };
+      }>;
+    })?.owned?.get(api.char)?.rag;
+    if (rag?.active) {
+      api.bodyDir([0, 0, -1], _a);
+      api.bodyDir([-1, 0, 0], _b);
+      const seen = new Set<object>();
+      const tip = (bone: number, back: number, up: number, pitch = 0): void => {
+        const b = rag.partOf[bone]?.body;
+        if (!b || seen.has(b)) return;
+        seen.add(b);
+        const lv = b.linvel();
+        b.setLinvel({ x: lv.x + _a.x * back, y: lv.y + up, z: lv.z + _a.z * back }, true);
+        if (pitch !== 0) {
+          const av = b.angvel();
+          b.setAngvel({ x: av.x + _b.x * pitch, y: av.y + _b.y * pitch, z: av.z + _b.z * pitch }, true);
+        }
+      };
+      tip(HB.head, 2.2, 0.35, 3.2);
+      tip(HB.chest, 1.5, 0.25, 3.0);
+      tip(HB.spine, 0.7, 0.1, 2.6);
+      tip(HB.hips, -0.4, -0.05, 2.4);
+      tip(HB.thighL, -1.2, -0.1);
+      tip(HB.thighR, -1.2, -0.1);
+      tip(HB.shinL, -1.8, -0.15);
+      tip(HB.shinR, -1.8, -0.15);
+      tip(HB.footL, -2.0, -0.15);
+      tip(HB.footR, -2.0, -0.15);
+      rag.invalidateVelocity?.();
+    }
   }
 }
 
