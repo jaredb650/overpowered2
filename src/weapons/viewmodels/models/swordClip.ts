@@ -2,13 +2,14 @@
  * The katana's moves in first person: rest, the three cuts, the stab, the flurry, the tornado (`spin`), the flying slash
  * (`wave`), the cleave, and the draw. The guard and the block reaction live in swordGuard.ts; the smear in swordSmear.ts.
  *
- * No cut is keyed by hand. Each one is an arc in a cutting plane, swung from a pivot at the chest (swordCut.ts): the hands
- * ride the arc at arm's reach, so they cross the screen; the blade lies in the plane out along the arms; and the edge faces
- * the way the blade travels, at every angle, so it cannot land with its flat. This file drives the one angle of each arc
- * through time:
- *   load (wound back along the same arc, still for its last moments) -> strike (speeding up into contact at `a.impact`)
- *   -> follow-through (the hands carry on across and past, braking hard, a few degrees too far and back) -> hold -> set
- *   (the one place the edge turns over: across to where the next cut winds up from).
+ * No cut is keyed by hand. Each one is an arc in a cutting plane that goes out through the target, swung from a pivot behind
+ * the chest (swordCut.ts): the hands ride the arc, so they cross the screen; the blade lies in the plane, reaching out
+ * ahead of the hands with its edge into the target; and nothing turns it but a turn about the plane's normal, so it
+ * cannot land with its flat or roll about its own length. This file drives each arc through time:
+ *   load (wound back along the same arc, the blade already set, still for its last moments) -> strike (the hands speeding
+ *   up into contact at `a.impact`, the blade carried in as it is) -> follow-through (the hands brake hard; the blade, let
+ *   go, whips through to the far side of the target) -> hold -> set (the one place the edge turns over: across to where
+ *   the next cut winds up from).
  * The stab and the flurry are thrusts: the blade travels along its own line, which runs through the crosshair.
  * If `a.impact` is 0 (hits on the click), the cuts, the stab and the tornado skip the load and start cutting on frame one.
  */
@@ -33,22 +34,23 @@ const DEG = Math.PI / 180;
 
 /**
  * The three cuts share one build (swordCut.ts, `cutThrough`). Each cutting plane runs from beside the eye out to a point on
- * the line of sight 1.3 to 1.6 m ahead, where the target is cut: it goes out through whoever stands at the crosshair
- * instead of facing the camera. The eye is 0.23 m off the plane, so a cut is seen about 14 degrees from one side: at less
- * the blade is a needle seen from its back, at more it stands up and wipes across the screen again.
+ * the line of sight 1.25 to 1.65 m ahead, where the target is cut: it goes out through whoever stands at the crosshair
+ * instead of facing the camera. The eye is 0.22 to 0.24 m off the plane, so a cut is seen about 14 degrees from one side:
+ * at less the blade is a needle seen from its back, at more it stands up and wipes across the screen again.
  *
  * The hands lead and the blade trails them, reaching out ahead with its edge into the target. It is carried in already
- * set (it turns 14 degrees in the whole strike), lands 48 to 56 degrees off the line to the target, and is let go as it
+ * set (it turns 14 degrees in the whole strike), lands 55 to 62 degrees off the line to the target, and is let go as it
  * lands: it whips through to the other side of the target in the follow-through. So the edge faces what it cuts from the
  * end of the wind-up until it has cut, and the only thing that ever turns the edge over is the set between two cuts.
  *
  * The pivot is 0.4 m behind the eye (the turn of the hips and shoulders behind the arms): from there the hands' arc is
- * flat enough to cross the 58 degree view from edge to edge 0.55 to 0.7 m ahead, far enough that the gloves stay small.
+ * flat enough to cross the 58 degree view from edge to edge 0.56 to 0.7 m ahead, far enough that the gloves stay small.
  */
 const PIVOT = [-0.4, 0] as const;
 /**
- * Swing 1: shoulder to hip, down and to the left. Wound up by the right shoulder with the blade already over the target,
- * edge down into him and its back to the eye; the hands drive down to the left hip and the blade chops down after them.
+ * Swing 1: shoulder to hip, down and to the left, in a plane 28 degrees from level (steeper and the blade stands too far
+ * above level as it lands). Wound up by the right shoulder with the blade already over the target, edge down into him and
+ * its back to the eye; the hands drive down to the left hip and the blade chops down after them.
  */
 const CUT1 = cutThrough({ side: 28, off: 0.244, aim: 1.25, pivot: PIVOT, hilt: [[0.56, 0.38], [0.68, -0.34], [0.66, -0.41]], blade: [69, 55, -30], whip: 1 });
 /** Swing 2: rising, up and to the right from the left hip, the blade low and reaching out, edge up into the target. */

@@ -85,6 +85,7 @@ for (const run of runs) {
     let iStop = iLoad;
     for (let i = iLoad; i < fr.length; i++) if (fr[i].ct <= B.stop + 1e-6) iStop = i;
     const iHit = fr.findIndex(f => f.contact >= 0) >= 0 ? fr.findIndex(f => f.contact >= 0) : fr.findIndex(f => f.ct >= B.hit);
+    if (iHit < 0) { console.log('   cut off before its blow landed: no numbers'); continue; }
     const a = fr[iLoad], z = fr[iStop], c = fr[iHit];
     const clampS = s => [Math.max(0, Math.min(100, s[0])), Math.max(0, Math.min(100, s[1]))];
     let crosses = false;

@@ -5,12 +5,13 @@
  * the lever:
  *
  *   hilt   = pivot + reach * lever(angle)            the hands ride the arc at arm's reach, so they cross the screen
- *   blade  = lever turned by the wrists, in the plane it points out along the arms, a little behind them before contact
- *   edge   = normal x blade                          the edge faces the way the blade travels, at every angle
+ *   blade  = lever turned by the wrists, in the plane  trailing the hands before contact, whipped past them after
+ *   edge   = normal x blade                          in the plane, square to the blade, on the side it is swung toward
  *
  * The blade never leaves the plane and never turns about its own length inside a cut, because the only rotation there is
- * is about the plane's normal. Time does not appear here: swordClip.ts drives the one angle (load, speed up into contact,
- * brake, hold) and this file turns it into a pose.
+ * is about the plane's normal; so its flat can never lead. Time does not appear here: swordClip.ts drives the angle (load,
+ * speed up into contact, brake, hold) and this file turns it into a pose. `cutThrough` builds a cut whose plane goes out
+ * through the target, which is how the katana's three cuts are made.
  *
  * View space: x right, y up, -z ahead, metres, the eye at the origin. The sword's model has its blade along -Z, its edge
  * on -Y and its origin at the middle of the hilt (sword.ts).
