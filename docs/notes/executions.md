@@ -785,25 +785,30 @@ Known, and outside the Stage E scene files (`NEED:` items for a core follow-up):
 
 The owner's idea: bare hands and karate chops. The left hand takes his left wrist and **pulls**: he is drawn half a step in
 and his body turns side-on, his left shoulder toward the player and his chest to the player's left, so the arm is held
-straight out from his shoulder, clear of his chest. A chop with the edge of the right hand breaks the upper arm; the limp arm
-is hauled out a little past straight and turned over and a second chop on the back of the elbow breaks it the wrong way,
-leaving a jagged bone end out through the flesh on the end of the forearm. The forearm is brought round level with his face,
-bone end first, and rammed in: through the middle of his face and out of the back of his skull. He is held up on his own arm
-for a moment, his head three-quarters to the player with the bone standing out behind it, then let go. His arm is still on at
-the shoulder. One file and its test (`scenes/boneSpear.test.ts`, 21). Damage source `execute_boneSpear`. Single player, tap F,
-no slow motion or hit-stop.
+straight out from his shoulder, clear of his chest. A chop from over the player's head breaks the upper arm: it is left
+with a dent and blood on it and hangs dead from the hand, swinging. The limp arm is hauled out a little past straight,
+flopping as it comes, and turned over; a second overhead chop on the back of the elbow breaks it the wrong way, leaving a
+jagged bone end out through the flesh on the end of the forearm. The forearm is brought round level with his face, bone end
+first, drawn back 25 cm (the load) and rammed in: through the middle of his face and out of the back of his skull. That is
+the kill: his head goes back with it and he falls in one movement, the forearm still going through as he goes; the hand
+lets go mid-fall. His arm is still on at the shoulder. One file and its test (`scenes/boneSpear.test.ts`, 21). Damage source
+`execute_boneSpear`. Single player, tap F, no slow motion or hit-stop.
 
-**Second pass (owner, 2026-12-05):** the chops and the ram were good and are kept; the grab became a pull that turns him
-(his arm had been drawn across his own chest and clipped through it); the upper arm is never drawn over 1.15 of its length (it
-had been 1.5 to 1.7); the spear comes in along his own face from the player's left, so his head is side-on to three-quarter
-at the ram and the bone end out of the back of his skull shows; he hangs on the arm for 0.2 s before he is let go; his hand
-stays 0.34 m and more from the eye (it had been 0.21).
+**Second pass (owner, 2026-12-05):** the grab became a pull that turns him (his arm had been drawn across his own chest and
+clipped through it); the upper arm is never drawn over 1.15 of its length; the spear comes in along his own face from the
+player's left, so his head is side-on to three-quarter at the ram; his hand stays 0.34 m and more from the eye.
+
+**Third pass (owner, 2026-12-06), edits to the same scene:** both chops start over the player's head, out of the top of the
+screen ("nobody chops from eye level"), with a held beat and a dip of the view on the blow; the first chop visibly shatters
+the arm (a crater and a graze where it lands, the flesh shaking, the arm dropping at once and hanging in a V); the hanging
+arm swings and flops while it is hauled; the forearm is drawn back before the ram; and the hold after the ram is gone (he
+had been held up on his own arm for 0.2 s "so you can see the damage"): the ram is the kill again and he falls with it.
 
 **Who.** A man on his feet or his knees (so cowering and panicked men too) whose head is on and whose left arm (the one at the
 player's right hand: `PickFacts.armR`) is whole. No weapon set: it is in the ordinary pool with the pistol, knife, grenade and
 head rip, weight 1, and never plays with the katana out while a katana scene can.
 
-**Length 2.30 s** (`ExecScene.long`: a bare-hand scene of several blows may run to `MAX_LENGTH_LONG` 2.4 s, the owner's limit
+**Length 2.35 s** (`ExecScene.long`: a bare-hand scene of several blows may run to `MAX_LENGTH_LONG` 2.4 s, the owner's limit
 for this one; the others keep 1.6, the katana's 2.1). Field of view 80. Framing: standing 0.62 m, aimed at his chin;
 kneeling 0.55 m, aimed at his head, the eye 0.24 m lower.
 
@@ -812,20 +817,21 @@ kneeling 0.55 m, aimed at his head, the eye 0.24 m lower.
 | 0.05 | | | his line |
 | 0.22 | the left hand shuts on his left wrist, up beside his head | hands up, head back | `gear_rustle` |
 | 0.22 to 0.42 | **the pull**: his wrist out toward the player, then down and across to the left; the player gives 0.20 m of ground | drawn 0.18 m in and turned 72 degrees (nine tenths of the turn by 0.31), leaning after his arm, his head back over his shoulder | `gear_rustle`; the look goes left and down onto the arm |
-| 0.42 | his arm held straight out from his shoulder (0.985 of its length), across the screen | side-on: chest to the player's left | |
-| 0.50 to 0.54 | the right hand up at the right, a blade, still | | |
-| 0.60 | **the first chop**, onto the middle of his upper arm | the upper arm breaks: the elbow drops and swings; he jolts over it, head thrown back | `knife_swing` (low) before; `exec_chop_break`, `bone_crack`, `hit_punch`; shake 0.3, kick; `vox_scream` |
-| 0.72 to 0.94 | the limp arm hauled out to 1.06 of its length and turned over, the back of the elbow up | hauled after it, his good hand across his chest | `flesh_slosh` |
-| 1.00 to 1.05 | the right hand higher and further back, still | | |
-| 1.12 | **the second chop**, onto the back of his elbow; the left hand levers the wrist up and lets it in | the elbow breaks the wrong way (46 degrees and more past straight, eased in over 0.07 s) and the bone end comes out of it | `knife_swing` before; `exec_elbow_snap`, `bone_crack`, `hit_punch`, `flesh_slosh`; shake 0.42, kick, FOV punch; `vox_scream` (lower) |
-| 1.26 to 1.48 | the right hand leaves the picture; the left brings the forearm round level, at the left of the screen | dragged further round (112 degrees), his head turned back 60: his face three-quarters to the player | `gear_rustle`, `vox_pain`; the look goes further left |
-| 1.52 | the bone end 5 cm from his face, on the line straight out of it | | |
-| 1.60 | drawn back to 8.5 cm, still | | `knife_swing` (lowest) |
-| 1.70 | **the ram**: a lunge of 0.12 m and the arm driven across; the point reaches his face | the tunnel through his head; his helmet flies | `exec_skull_through`, `exec_skull_puncture`, `blood_spray_short`, `exec_bleed_gush`; shake 0.55, kick, FOV punch |
-| 1.76 | holds him up on it | the forearm is through to its depth (elbow 20 cm in, 11 cm of bone out behind his skull); everything goes out of him | |
-| 1.92 | **the left hand opens: the kill** (blunt, to the head: his head stays on) | thrown away from the player at 2 m/s | `flesh_slosh`; the look follows him down and comes level by 2.26 |
-| 2.15 | the player's weapon starts back up | | |
-| 2.30 | free (0.5 s of grace) | | |
+| 0.28 to 0.52 | the right hand goes up past his head and over the player's own, out of the top of the screen | arm held straight out from his shoulder (0.985 of its length) | the look lifts a little after it |
+| 0.52 to 0.58 | held there | | |
+| 0.65 | **the first chop**: the whole arm down, 0.55 m in 0.07 s, onto the middle of his upper arm | the upper arm shatters: a dent and blood where it landed, the flesh shaking; the arm drops at once | `knife_swing` (low) before; `exec_chop_break`, `bone_crack`, `hit_punch`; shake 0.42, kick, FOV punch; the look dips 0.13 rad and the eye 4.5 cm; `vox_scream` |
+| 0.65 to 0.86 | the hand that holds it drops with it | the arm hangs dead from the hand in a V, the elbow 18 cm under where it was held, and swings | `flesh_slosh`; the look stays down on it |
+| 0.86 to 1.04 | hauled out to 1.06 of its length and turned over, the back of the elbow up; the right hand goes up again, higher | it flops as it comes (slack until the end of the haul) | `flesh_slosh` |
+| 1.10 to 1.16 | held over the head | | |
+| 1.24 | **the second chop**, onto the back of his elbow; the left hand levers the wrist up and lets it in | the elbow breaks the wrong way (46 degrees and more past straight, eased in over 0.07 s) and the bone end comes out of it | `knife_swing` before; `exec_elbow_snap`, `bone_crack`, `hit_punch`, `flesh_slosh`; shake 0.55, kick, FOV punch; the look dips 0.11 rad and the eye 5.5 cm; `vox_scream` (lower) |
+| 1.36 to 1.56 | the right hand leaves the picture; the left brings the forearm round level, at the left of the screen | dragged further round (112 degrees), his head turned back 60: his face three-quarters to the player | `gear_rustle`, `vox_pain`; the look goes further left |
+| 1.56 | the bone end 5 cm from his face, on the line straight out of it | | |
+| 1.60 to 1.71 | **the load**: the forearm drawn back 25 cm, most of it at once; the player rocks back 0.08 m | | `gear_rustle`, then `knife_swing` (lowest) |
+| 1.79 | **the ram and the kill**: a lunge of 0.20 m and the arm driven across; the point reaches his face | the tunnel through his head; his helmet flies; blunt, to the head (his head stays on): 34 N s on his head along the tunnel and a throw of 2.8 m/s after it | `exec_skull_through`, `exec_skull_puncture`, `blood_spray_short`, `exec_bleed_gush`; shake 0.65, kick, FOV punch |
+| 1.79 to 1.85 | the hand goes with him | falling: the forearm goes on through to its depth (elbow 20 cm in, 11 cm of bone out behind his skull) and is his head's from there | |
+| 1.89 to 1.96 | the left hand opens and lets go, mid-fall | | the look follows him down and comes level by 2.31 |
+| 2.20 | the player's weapon starts back up | | |
+| 2.35 | free (0.5 s of grace) | | |
 
 ### How it is made
 
@@ -835,6 +841,13 @@ kneeling 0.55 m, aimed at his head, the eye 0.24 m lower.
   is worked out from the two lengths. Once the upper arm is broken the elbow is a weight on the forearm that sags, jolts and
   swings. Once the elbow is broken it is kept the wrong way, `HYPER` (0.8 rad) and more. The upper arm is never drawn over
   `STRETCH_MOST` (1.15) of its length (`LimpArm.maxStretch`).
+- **The shatter is faked with the joints** (the rig has one bone a segment). At the first chop the scene turns the arm's own
+  slack up and its damping down (`LimpArm.slackMax` 1.15, `damping` 2.6 a second where the tuning's are 1.1 and 7), knocks
+  the elbow down 7 m/s, lets the wrist in to 0.9 of the arm's length and down 7 degrees under level, so the shoulder and
+  the elbow fold and the elbow hangs 18 cm under the line it was held on. While it hangs and is hauled the elbow is shoved
+  2.4 m/s one way and then the other every 0.07 s (`LimpArm.jolt`), less as it comes straight; the haul is slack until its
+  end (`holdReach` goes out as the square of the time). Where the hand landed: a crater 5 cm across and 3 deep, a graze
+  8.5 cm round it, a swell of the flesh that rings for half a second (`char.wound`, `char.cavitate`) and a spit of blood.
 - **The pull is his whole body's.** The victim keys turn his root (`yaw` -1.25 rad, most of it in the first 0.09 s so the
   arm is never drawn across his front) and draw it in (`pull` 0.18 m); the player's `steps` give 0.20 m of ground, so his
   shoulder, now toward the player, stays out of the lens. The hook (`turnHead`) turns his head back over his shoulder (0.75
@@ -843,20 +856,24 @@ kneeling 0.55 m, aimed at his head, the eye 0.24 m lower.
   (his chest stood 29 degrees off square where a standing man's stood 67). The hook takes that twist out of his spine, chest,
   neck and head each frame from the grab on (`untwist`), so his chest points where his body is turned.
 - **The left hand is keyed on the screen and finished by the frame hook.** While it holds the arm out the hook sets how far
-  the wrist is from his shoulder (`holdReach`: 0.985 of the arm's length for the first chop, the forearm plus 1.06 upper arms
-  for the second, 0.8 of the length once the elbow is broken), and keeps the arm out of his front whatever the framing: never
-  under 4 degrees above level from his shoulder, never less than 20 degrees to his own left of straight ahead. For the spear
-  the hook puts the wrist on the line straight out of his face (`spearLine`: his head's own front-to-back line, 0 degrees
-  off).
-- **The chops are keyed on the screen and landed by the hook**: the little-finger edge of the right hand is put on the skin
-  of his arm as it is that frame (the middle of the upper arm, then the elbow) and rides it down as it gives. Each has a
-  wind-up key held still 0.04 to 0.05 s and comes down in 0.06 to 0.07 s, `ease: 'in'`. Unchanged in the second pass.
-- **The bone end never enters his face before the tunnel is there**: `standoff(t)` is 0 only at the ram, when the `ram` cue
-  (run before the frame is drawn) bores the head; `through(t)` then takes the elbow to its depth in 0.06 s.
-- **The ram is not the kill.** The tunnel is made at 1.70; he is held up on the arm, still posed by the scene, and the arm is
-  laid in the hole again every frame (`breaks.lay`); the kill is dealt by the `drop` cue at 1.92 (`kill: null`). The arm is
-  first settled at his side in his bones' own turns (`LimpArm.settle(true)`), so his ragdoll starts from a sane arm; gore
-  lays the drawn one back in the hole after.
+  the wrist is from his shoulder (`holdReach`: 0.985 of the arm's length for the first chop, 0.9 while it hangs, the forearm
+  plus 1.06 upper arms for the second, 0.8 of the length once the elbow is broken), and keeps the arm out of his front
+  whatever the framing: never under 4 degrees above level from his shoulder (7 under while it hangs: `holdDip`), never less
+  than 20 degrees to his own left of straight ahead (23 while it hangs: `holdOut`). For the spear the hook puts the wrist on
+  the line straight out of his face (`spearLine`: his head's own front-to-back line, 0 degrees off).
+- **The chops are keyed on the screen and landed by the hook.** Each starts with the palm 0.47 and 0.52 m above the eye,
+  0.27 and 0.35 m over the top edge of the screen at its depth, fingers up, held 0.06 s; it comes down in 0.07 s, `ease:
+  'in'`, over 7 m/s. The hook puts the little-finger edge of the hand on the skin of his arm as it is that frame (the
+  middle of the upper arm, then the elbow) and rides it down as it gives. The camera's pitch and the eye dip on the frame
+  after each lands.
+- **The load** (`standoff(t)`): the bone end is held 5 cm from his face, drawn back to 30 cm between 1.60 and 1.71 (three
+  quarters of it in the first half), then comes in faster all the way and is at his face at the ram, never before. The
+  player's `steps` rock back 0.08 m with it and lunge 0.20 m with the ram.
+- **The ram is the kill** (`kill: null`, dealt by the `ram` cue, which bores his head before the frame is drawn). The arm is
+  first settled into a pose of whole lengths in his bones' own turns (`LimpArm.settle`), so his ragdoll starts from a sane
+  arm. Nothing holds him up: the blow is along the tunnel in his own axes, hard on his head, and the throw follows it. The
+  hook goes on driving the forearm to its depth in his falling head (`through(t)`, 0.06 s), then `breaks.thread` keeps it
+  there, and the left hand stays on his wrist for 0.1 s of the fall and opens.
 - **The upper arm goes to the elbow inside his head**, not round to the mouth of the hole (`breaks.thread(..., false)`): the
   broken end of his upper arm shows its bone where the skin is torn, and at the mouth that bone stood up in front of his
   face like a horn.
@@ -871,24 +888,22 @@ half thickness (4.5 cm). Above 0, his arm, as a tube 9 cm across, was never insi
 `clearHeldCm` from the hold to the ram. `armClearance` and `segmentGap` are exported and tested (an arm across the chest
 reads under -3 cm, one straight out in front over 0).
 
-### Measured (Trooper, `tools/scripts/bone-spear-look.mjs`, the last pass)
+### Measured (Trooper, `tools/scripts/bone-spear-look.mjs` at 1440 by 900, the third pass)
 
 | | stand | kneel |
 |---|---|---|
-| length, kill, kills | 2.30, 1.92, 1 | 2.30, 1.92, 1 |
-| his chest off square to the player at the first chop | 71 deg | 73 deg |
+| length, kill, kills | 2.35, 1.79, 1 | 2.35, 1.79, 1 |
+| his chest off square to the player at the first chop | 72 deg | 73 deg |
 | his arm at the first chop / the second (wrist to shoulder over its whole length) | 0.98 / 1.04 | 0.96 / 1.05 |
-| arm to trunk, nearest: the pull / the hold to the ram | +2.1 cm / +3.1 cm | +3.8 cm / +5.1 cm |
+| after the first chop: the elbow under the line it was held on; the most it moved in a frame while it swung | 18 cm; 4.0 cm | 18 cm; 3.6 cm |
+| arm to trunk, nearest: held out for a chop / the pull / hanging and on to the ram | +4.1 / +2.1 / +1.3 cm | +5.9 / +3.7 / +2.9 cm |
 | the upper arm at its longest, as drawn | 1.15 of its own length | 1.15 |
-| the longest it was asked to be (one moment, 1.76 s, inside his head) | 1.17 | 1.18 |
+| the longest it was asked to be (the load, 1.71 s) | 1.63 | 1.53 |
 | nearest part of him to the eye (`camNearest`) | 0.35 m | 0.34 m |
-| the bone end's line off the line of sight while he is held (90: side on) | 63 deg | 78 deg |
+| the bone end's line off the line of sight after the ram (90: side on) | 86 deg | 82 deg |
 | left palm off his wrist; edge of the right hand off his arm at a chop | 0.0 / 0.0 cm | 0.0 / 0.0 cm |
-| the elbow past straight 0.1 s after the second chop | 80 deg | 80 deg |
-| bone end to his face on the last frame before the ram | 1.0 cm | 1.0 cm |
-| the spear's line off straight in through his face | 0 deg | 0 deg |
-| worst wrist bend, left / right | 26 / 22 deg | 28 / 21 deg |
-| handoff jump, worst speed after | 7.7 cm, 4.9 m/s | 7.0 cm, 4.8 m/s |
+| the elbow past straight 0.1 s after the second chop | 80 deg | 79 deg |
+| worst wrist bend, left / right | 27 / 21 deg | 28 / 20 deg |
 | sleeve end on screen, player damage, steps error | never, 0, 0 | never, 0, 0 |
 
 Arm check (`node tools/arm-check.mjs boneSpear`): nothing over the limits, standing and kneeling.
@@ -910,21 +925,21 @@ sound packs in `audio/catalog.ts` (`exec_chop_break`, `exec_elbow_snap`, `exec_s
 
 ### Still wrong
 
-- **Daylight through the hole does not show in first person.** The forearm stays in it and the head is three-quarters to
-  the player, so the tunnel is seen from its side: what reads is the forearm in through his face and the bone out behind.
-- **The margin against his trunk is thin when standing: 2 cm at the tightest** (during the pull). The measure uses the hit
-  capsules, which are a little fatter than his drawn chest.
-- **The upper arm asks for 1.17 to 1.18 of its length for one moment** as the forearm reaches its depth; it is drawn at 1.15
-  and the 1 cm between is inside his head.
-- **A second bone shows at the broken elbow**: where the skin is torn open his own inner arm bone shows, pointing up, beside
-  the bone end the scene adds (which points along the forearm at his face). It reads as bone out of the elbow, but it is two.
-- **The break in the upper arm is behaviour, not shape**: the rig has one bone a segment, so it sags and swings but has no
-  kink half way down it.
+- **In the load the upper arm is asked for 1.5 to 1.6 of its length** (the elbow is drawn 43 cm out from his face while his
+  shoulder stays). It is drawn at 1.15 and the skin at the elbow takes up the 13 cm between for 0.19 s.
+- **The first chop's dent is an open crater** (bone shows in it): the wound system has no closed dent for flesh.
+- **The margin against his trunk is thin while the arm hangs, standing: 1.3 cm.** The measure uses the hit capsules, which
+  are a little fatter than his drawn chest. The scene test's own body has no animator and does not lean after its arm: it is
+  held to 0 while the arm is held for a chop and allowed 2.5 cm while it hangs.
+- **`handoffJump` 35 cm and `speedAfter` 16 to 18 m/s** are his left hand (from the settled arm to its place in the hole in
+  one frame at the ram) and his head, which takes the blow.
+- **On a window nearly square (900 by 700) a sleeve's cut end showed for a moment on the kneeling run**; not at 1440 by 900.
+- **The break in the upper arm is the joints folding, not a kink in it**: the rig has one bone a segment.
 - **His feet slide** through the pull and the turn (0.18 m and 72 degrees in 0.2 s): there is no step in his legs.
 - **Which way he falls is his ragdoll's**; the forearm is laid in the hole whatever lies in the way (into the floor under a
   body that ends face down).
 - **Only his left arm**: a man with that arm gone and the right whole is not offered the scene (no mirrored version).
-- **With no 0.2 m of room behind the player the scene is not placed** and another plays.
+- **With no 0.28 m of room behind the player the scene is not placed** and another plays.
 - Not measured on a Warden, a Sniper, a step or against a wall; frame times not measured.
 
 ## Katana

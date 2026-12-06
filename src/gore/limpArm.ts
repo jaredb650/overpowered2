@@ -115,6 +115,13 @@ export class LimpArm {
   maxStretch: number = LimpArmTuning.stretchMax;
   /** How long the upper arm was asked to be last frame, before any cap: over `maxStretch` means the cap was reached. */
   asked = 1;
+  /**
+   * How quickly a hanging part comes to rest (per second) and how far a broken upper arm lets its elbow out when nothing
+   * forces it (a share of its length): the tuning's when taken. A scene that wants the break seen, an arm gone to jelly
+   * that swings and wobbles, turns the first down and the second up.
+   */
+  damping: number = LimpArmTuning.damping;
+  slackMax: number = LimpArmTuning.slackMax;
 
   private iu = 0;
   private ifo = 0;
@@ -164,6 +171,8 @@ export class LimpArm {
     this.stretch = 1;
     this.asked = 1;
     this.maxStretch = LimpArmTuning.stretchMax;
+    this.damping = LimpArmTuning.damping;
+    this.slackMax = LimpArmTuning.slackMax;
     this.placed = false;
     this.hasW = this.hasE = this.hasV = false;
     this.kickE.set(0, 0, 0);
@@ -200,6 +209,11 @@ export class LimpArm {
     this.joint = true;
     this.hyper = hyper;
     if (jolt) this.kickE.add(jolt);
+  }
+
+  /** A shove to the elbow (m/s, world), felt on the next step while it hangs or sags: a flop, a wobble. */
+  jolt(v: THREE.Vector3): void {
+    this.kickE.add(v);
   }
 
   /** The point `metres` past the elbow along the forearm's line away from the hand (a bone end sticking out), world. */
@@ -264,7 +278,7 @@ export class LimpArm {
   private sag(step: number, S: THREE.Vector3, E: THREE.Vector3, W: THREE.Vector3): void {
     const T = LimpArmTuning;
     if (step > 0) {
-      const keep = Math.exp(-T.damping * step);
+      const keep = Math.exp(-this.damping * step);
       _a.subVectors(E, this.prevE).multiplyScalar(keep).addScaledVector(this.kickE, step);
       this.prevE.copy(E);
       E.add(_a);
@@ -272,7 +286,7 @@ export class LimpArm {
       this.kickE.set(0, 0, 0);
     }
     for (let i = 0; i < 3; i++) {
-      this.span(E, S, this.l1 * T.slackMin, this.l1 * T.slackMax);
+      this.span(E, S, this.l1 * T.slackMin, this.l1 * this.slackMax);
       this.span(E, W, this.l2, this.l2);
     }
     if (this.joint && this.hyper > 0) {
@@ -295,7 +309,7 @@ export class LimpArm {
   private hang(step: number, body: ArmBody, S: THREE.Vector3, E: THREE.Vector3, W: THREE.Vector3): void {
     const T = LimpArmTuning;
     if (step > 0) {
-      const keep = Math.exp(-T.damping * step);
+      const keep = Math.exp(-this.damping * step);
       _a.subVectors(E, this.prevE).multiplyScalar(keep).addScaledVector(this.kickE, step);
       _b.subVectors(W, this.prevW).multiplyScalar(keep);
       this.prevE.copy(E);
@@ -306,7 +320,7 @@ export class LimpArm {
       W.y -= T.gravity * step * step;
       this.kickE.set(0, 0, 0);
     }
-    const lo = this.shaft ? this.l1 * T.slackMin : this.l1, hi = this.shaft ? this.l1 * T.slackMax : this.l1;
+    const lo = this.shaft ? this.l1 * T.slackMin : this.l1, hi = this.shaft ? this.l1 * this.slackMax : this.l1;
     const hips = body.bones[B.hips], chest = body.bones[B.chest];
     for (let i = 0; i < 4; i++) {
       this.span(E, S, lo, hi);

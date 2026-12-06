@@ -1034,7 +1034,8 @@ frame, then the two bones laid along them. `grip(wrist, elbow?, via?)` says what
 it); `maxStretch` caps how long a broken upper arm is drawn (1.9 of its length unless a scene sets it lower; `asked` is what
 the pose wanted, and past the cap the skin at the elbow takes up the rest); `settle()` leaves a pose of whole lengths in the
 bones' own turns for a ragdoll to start from, and `settle(true)` the arm straight down at his side (for one drawn somewhere a
-ragdoll's own arm could not start from: through his own head).
+ragdoll's own arm could not start from: through his own head). `damping` and `slackMax` are the arm's own (the tuning's 7 a second and 1.1 when
+taken): a scene that wants the break seen turns the first down and the second up, and `jolt(v)` shoves the elbow (a flop).
 
 | Held | Broken | The elbow |
 |---|---|---|

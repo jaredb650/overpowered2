@@ -4,10 +4,13 @@
  * the arm is held straight out from his shoulder and clear of his chest. A chop with the edge of the right hand breaks the
  * upper arm, which goes slack. The limp arm is hauled out straight and turned over; a second chop on the back of the elbow
  * breaks the joint the wrong way and leaves a jagged bone end out through the flesh, on the end of the forearm. The
- * forearm is brought round level with his face, bone end first, and rammed in: through the middle of his face and out of
- * the back of his skull. He is held there on his own arm for a moment, his head three-quarters to the player with the bone
- * standing out behind it, then let go. His arm is still on at the shoulder. 2.30 s, for stand, kneel, cower and panic; any
- * weapon but the katana.
+ * forearm is brought round level with his face, bone end first, drawn back a forearm's length (the load) and rammed in:
+ * through the middle of his face and out of the back of his skull. That is the kill: his head goes back with it and he
+ * falls in one movement, the forearm still going through as he goes; the hand lets go mid-fall. His arm is still on at the
+ * shoulder. 2.35 s, for stand, kneel, cower and panic; any weapon but the katana.
+ *
+ * Both chops start over the player's head, out of the top of the screen, and come down the whole arm's length. The first
+ * leaves its mark (a dent, blood, the flesh shaking) and the arm hangs dead from the hand and swings before it is hauled out.
  *
  * How it is made:
  * - **His arm is a `LimpArm`** (gore/limpArm.ts, through `gore.breaks`) from the grab on. Its wrist is wherever the
@@ -25,9 +28,9 @@
  *   it is that frame (the middle of the upper arm, then the elbow), and rides it down as it gives.
  * - **The engine pieces** (gore/breaks.ts): `compound` puts the bone end out of the elbow, `tunnel` bores his head and
  *   knocks his helmet off, `thread` keeps the forearm in the hole.
- * - **The ram is not yet the kill**: the tunnel is made at `RAM`, and he is held up skewered, still the scene's to pose,
- *   until the hand lets go at `LETGO`. The kill is dealt there by the `drop` cue (`kill: null`): blunt, to the head, so the
- *   damage model leaves his head on and whole (enemies/damage.ts) and the tunnel is the only wound.
+ * - **The ram is the kill** (`kill: null`, dealt by the `ram` cue as the bone end reaches his face): blunt, to the head, so
+ *   the damage model leaves his head on and whole (enemies/damage.ts) and the tunnel is the only wound. Nothing holds him
+ *   up after it: his ragdoll takes the blow, and the hook goes on driving the forearm to its depth in his falling head.
  * - **His arm is measured against his trunk every frame** from the grab to the ram (`boneSpearMetrics.clearCm`): the
  *   scene's test holds it clear.
  */
@@ -40,6 +43,7 @@ import { packPose } from '../../../../weapons/viewmodels/arms';
 import { inOut, outCubic, seg } from '../../../../weapons/viewmodels/curves';
 import { palmOf } from '../../../../weapons/viewmodels/execution';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
+import { WoundKind } from '../../../../characters/anatomy/wounds';
 import { ROOT_STILL, type ExecScene, type HandKey, type KillSpec, type SceneApi, type V3 } from '../scene';
 
 // ---------------------------------------------------------------------------------------------
@@ -50,36 +54,50 @@ import { ROOT_STILL, type ExecScene, type HandKey, type KillSpec, type SceneApi,
 export const GRAB = 0.22;
 /** The pull is done: he has been drawn in and turned side-on, his arm held straight out from his shoulder. */
 export const HELD = 0.42;
-/** The right hand is at the top of its first wind-up, and still. */
-export const TOP1 = 0.5;
-/** The first chop lands on his upper arm: it breaks. */
-export const CHOP1 = 0.6;
+/** The right hand is over the player's head, out of the top of the screen, and still (to `TOP1 + TOP_HOLD`). */
+export const TOP1 = 0.52;
+export const TOP_HOLD = 0.06;
+/** The first chop lands on his upper arm: it shatters. */
+export const CHOP1 = 0.65;
+/** His arm has hung dead and swung; the haul begins. */
+export const HAUL = 0.86;
 /** The limp arm is hauled out straight and turned over, the back of the elbow up. */
-export const TAUT = 0.94;
+export const TAUT = 1.04;
 /** The top of the second, bigger wind-up. */
-export const TOP2 = 1.0;
+export const TOP2 = 1.1;
 /** The second chop lands on the back of the elbow: it breaks the wrong way and the bone comes out. */
-export const CHOP2 = 1.12;
+export const CHOP2 = 1.24;
 /** The forearm is level, the bone end on the line straight out of his face. */
-export const AIMED = 1.52;
-/** Drawn back a hand's width, and still. */
-export const BACK = 1.6;
-/** The bone end reaches his face: the tunnel. */
-export const RAM = 1.7;
+export const AIMED = 1.56;
+/** The load begins: the forearm is drawn back away from his face. */
+export const LOAD = 1.6;
+/** Loaded: drawn back `LOAD_BACK`. */
+export const LOADED = 1.71;
+/** The bone end reaches his face: the tunnel, and the kill. He is falling from here. */
+export const RAM = 1.79;
 /** The forearm is through to its depth and is his head's from here on. */
-export const THROUGH = 1.76;
-/** The left hand opens and lets him go: the kill. Until here he is held up on his own arm. */
-export const LETGO = 1.92;
+export const THROUGH = 1.85;
+/** The left hand has opened and let him go, mid-fall. */
+export const LETGO = 1.96;
 /** The player's own weapon starts back up. */
-export const DRAW = 2.15;
+export const DRAW = 2.2;
 /** The player is free: longer than the 1.6 s of the other bare-hand scenes, for three blows (`long`). */
-export const LENGTH = 2.3;
+export const LENGTH = 2.35;
 
 /** Metres he is drawn toward the player by the pull (half a step), and metres the player gives ground as he comes. */
 export const PULL_IN = 0.18;
 export const STEP_BACK = 0.2;
-/** How much of that ground the lunge takes back at the ram. */
-export const LUNGE = 0.12;
+/** Metres more the player rocks back with the load, and how much ground the lunge takes back at the ram. */
+export const LOAD_STEP = 0.08;
+export const LUNGE = 0.2;
+/** Metres the forearm is drawn back away from his face in the load (`LOAD` to `LOADED`, 0.11 s). */
+export const LOAD_BACK = 0.25;
+/** With his upper arm shattered the wrist is let in to this share of the arm's length from his shoulder, so the arm folds
+ *  at the shoulder and the elbow and hangs; and how far its elbow may hang out (a share of the upper arm), and how slowly
+ *  it comes to rest (per second: the tuning's is 7). */
+export const SAG_REACH = 0.9;
+const SAG_SLACK = 1.15;
+const SAG_DAMPING = 2.6;
 /** Radians his body is turned from facing the player while his arm is held out for the chops (his left shoulder toward
  *  the player, his chest to the player's left), and for the spear (further: the ruined shoulder is dragged round). */
 export const TURN_HELD = 1.25;
@@ -104,13 +122,17 @@ const BREAK_IN = 0.07;
 export const STRETCH_MOST = 1.15;
 /** The point on his face the spear goes in at: metres up and forward of his head bone at 1.85 m (his nose). */
 const FACE: V3 = [0, 0.085, 0.115];
-/** Metres from the bone end's point to his face: aimed, drawn back. */
+/** Metres from the bone end's point to his face when it is aimed, before the load. */
 const STAND_AIMED = 0.05;
-const STAND_BACK = 0.085;
 /** The lowest his held arm points from his shoulder: the sine of the angle above level (0.07: 4 degrees up). */
 const HOLD_DIP = 0.07;
+/** And while it hangs shattered from the hand: 7 degrees under level. */
+const HANG_DIP = -0.12;
 /** The least his held arm points to his own left of straight ahead of him: the tangent of the angle (0.36: 20 degrees). */
 const HOLD_OUT = 0.36;
+/** And while it hangs shattered: 23 degrees. (Further, or with the wrist let in nearer his shoulder, the hand that holds it
+ *  came within 15 cm of the eye and its wrist bent 46 degrees.) */
+const HANG_OUT = 0.42;
 /** The furthest from the eye the left palm follows his wrist. */
 const HOLD_REACH = 0.64;
 /** The palm sits this far from the middle of the wrist it holds. */
@@ -118,6 +140,9 @@ const WRIST_R = 0.03;
 /** From the palm's middle to the striking edge of the hand, and from his arm's middle to its skin. */
 const EDGE = 0.04;
 const ARM_R = 0.045;
+/** While the limp arm hangs and is hauled out its elbow is shoved this hard (m/s), one way then the other, this often (s). */
+const FLOP_PUSH = 2.4;
+const FLOP_EVERY = 0.07;
 /** The share of his upper arm, from the shoulder, that is not measured against his trunk: it joins it there. */
 const JOINED = 0.4;
 
@@ -127,12 +152,13 @@ const JOINED = 0.4;
 
 /**
  * Blunt (`melee`) to the head: the damage model keeps a head a club kills on and whole, so the tunnel is all that is done
- * to it. Dealt as the hand lets go: shoved off the player's arm, away from the player.
+ * to it. Dealt as the bone end reaches his face: he goes over backward with the blow, in one movement.
  */
 export const KILL_SPEC: KillSpec = {
-  type: 'melee', region: 'head', at: 'head', dir: [-0.97, 0.1, 0.22], force: 14, over: 80,
-  // In his own axes, and he is turned `TURN_SPEAR` by then: his right is away from the player, his back to the player's right.
-  fling: { speed: 2.0, dir: [-0.99, 0, -0.12], up: 0.4 },
+  // Along the tunnel, in his own axes: his head is turned `HEAD_SPEAR` back over his left shoulder, so straight in through
+  // his face is to his right and behind him. Hard on his head, which goes back first; his body is thrown after it.
+  type: 'melee', region: 'head', at: 'head', dir: [-0.87, 0.05, -0.5], force: 34, over: 80,
+  fling: { speed: 2.8, dir: [-0.87, 0, -0.5], up: 0.35 },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -176,56 +202,65 @@ const left: readonly HandKey[] = [
   // 0.42: then down and across: he comes with it, side-on (the hook sets how far the wrist is from his shoulder).
   { t: HELD, at: { view: [-0.3, -0.13, -0.31] }, ...OVER, pose: CLAMP, ease: 'out' },
   { t: CHOP1 - 0.02, at: { view: [-0.3, -0.13, -0.31] }, ...OVER, pose: CLAMP },
-  // The blow goes through the arm into the hand that holds it.
-  { t: CHOP1 + 0.04, at: { view: [-0.305, -0.165, -0.31] }, ...OVER, pose: CLAMP, ease: 'out' },
-  { t: 0.72, at: { view: [-0.3, -0.13, -0.31] }, ...OVER, pose: CLAMP, ease: 'inOut' },
-  // Hauled out a little further and turned over.
-  { t: 0.83, at: { view: [-0.285, -0.125, -0.33] }, ...SIDE, pose: CLAMP, ease: 'inOut' },
+  // The blow goes through the arm: its weight is gone and the hand that holds it drops with it.
+  { t: CHOP1 + 0.06, at: { view: [-0.29, -0.23, -0.32] }, ...OVER, pose: CLAMP, ease: 'out' },
+  // It hangs from the hand, dead, and swings.
+  { t: HAUL, at: { view: [-0.29, -0.215, -0.32] }, ...OVER, pose: CLAMP, ease: 'inOut' },
+  // Hauled out and turned over: it flops as it comes.
+  { t: HAUL + 0.1, at: { view: [-0.285, -0.14, -0.33] }, ...SIDE, pose: CLAMP, ease: 'inOut' },
   { t: TAUT, at: { view: [-0.31, -0.12, -0.31] }, ...UNDER, pose: CLAMP, ease: 'out' },
   { t: CHOP2 - 0.02, at: { view: [-0.31, -0.12, -0.31] }, ...UNDER, pose: CLAMP },
   // The wrist is levered up as the elbow is driven down.
   { t: CHOP2 + 0.05, at: { view: [-0.3, -0.05, -0.32] }, ...UNDER, pose: CLAMP, ease: 'out' },
   // The forearm brought round level: from here to the ram the hook puts the wrist on the line out of his face.
   { t: AIMED, at: { view: [-0.24, 0.03, -0.36] }, ...SPEAR, pose: CLAMP, ease: 'inOut' },
-  { t: BACK, at: { view: [-0.26, 0.03, -0.34] }, ...SPEAR, pose: CLAMP, ease: 'inOut' },
+  { t: LOAD, at: { view: [-0.24, 0.03, -0.36] }, ...SPEAR, pose: CLAMP },
+  // The load: drawn back away from his face.
+  { t: LOADED, at: { view: [-0.34, 0.03, -0.26] }, ...SPEAR, pose: CLAMP, ease: 'out' },
   { t: THROUGH, at: { view: [-0.02, 0.05, -0.5] }, ...SPEAR, pose: CLAMP, ease: 'in' },
-  // Holds him up on it.
-  { t: LETGO - 0.08, at: { view: [-0.02, 0.04, -0.5] }, ...SPEAR, pose: CLAMP },
-  // Opens, and comes away.
-  { t: LETGO, at: { view: [-0.08, 0, -0.45] }, ...SPEAR, pose: HANDS.open, ease: 'out' },
-  { t: 2.04, at: { view: [-0.22, -0.4, -0.38] }, palm: [0.4, 0.1, -0.91], fingers: [0.2, 0.72, -0.66], pose: HANDS.relaxed, ease: 'in' },
+  // Goes with him a moment as he falls, then opens and comes away.
+  { t: RAM + 0.12, at: { view: [-0.02, 0.03, -0.52] }, ...SPEAR, pose: CLAMP },
+  { t: LETGO, at: { view: [-0.1, -0.02, -0.45] }, ...SPEAR, pose: HANDS.open, ease: 'out' },
+  { t: LETGO + 0.12, at: { view: [-0.22, -0.4, -0.38] }, palm: [0.4, 0.1, -0.91], fingers: [0.2, 0.72, -0.66], pose: HANDS.relaxed, ease: 'in' },
   { t: DRAW - 0.02, at: { view: OUT_L }, palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3], pose: HANDS.relaxed, ease: 'out' },
 ];
 
-/** The knife hand raised: fingers up and away, palm to the left. */
+/**
+ * The knife hand over the player's head: out of the top of the screen, the elbow high at the right edge, fingers up and a
+ * little back. A chop starts here ("nobody chops from eye level").
+ */
+const OVERHEAD = { palm: [-0.95, 0.05, -0.3] as V3, fingers: [-0.1, 0.85, 0.5] as V3 };
+/** Coming back up between the two: fingers up and away, palm to the left. */
 const RAISED = { palm: [-0.92, 0.1, -0.38] as V3, fingers: [-0.12, 0.74, -0.66] as V3 };
-const RAISED_HIGH = { palm: [-0.9, 0.16, -0.4] as V3, fingers: [-0.1, 0.86, -0.5] as V3 };
 /** Landed: fingers level and away, the edge of the hand down. */
 const LANDED = { palm: [-0.97, -0.1, -0.2] as V3, fingers: [-0.2, 0.12, -0.97] as V3 };
+/** Where the hand is at the top of each wind-up: over the head (the top of the screen is 0.2 m up at that depth). */
+const HIGH1: V3 = [0.24, 0.47, -0.24];
+const HIGH2: V3 = [0.2, 0.52, -0.2];
 /** Where the keys have each chop land on the screen: the hook moves the hand from here onto his arm. */
 const HIT1: V3 = [0.04, -0.08, -0.42];
 const HIT2: V3 = [-0.1, -0.08, -0.36];
 
 const right: readonly HandKey[] = [
   { t: 0, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed },
-  { t: 0.26, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed },
-  // 0.50: up at the right, the hand a blade. Still to 0.54.
-  { t: TOP1, at: { view: [0.2, 0.13, -0.38] }, ...RAISED, pose: BLADE, ease: 'out' },
-  { t: TOP1 + 0.04, at: { view: [0.2, 0.135, -0.38] }, ...RAISED, pose: BLADE },
-  // 0.60: down onto his upper arm, faster all the way.
+  { t: 0.28, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed },
+  // 0.52: up past the right of his head and over the player's own, out of the top of the screen. Still to 0.58.
+  { t: TOP1, at: { view: HIGH1 }, ...OVERHEAD, pose: BLADE, ease: 'out' },
+  { t: TOP1 + TOP_HOLD, at: { view: [HIGH1[0], HIGH1[1] + 0.01, HIGH1[2]] }, ...OVERHEAD, pose: BLADE },
+  // 0.65: the whole arm down onto his upper arm, faster all the way: over half a metre in 0.07 s.
   { t: CHOP1, at: { view: HIT1 }, ...LANDED, pose: BLADE, ease: 'in' },
-  // Through it: the arm gives.
-  { t: CHOP1 + 0.06, at: { view: [HIT1[0], HIT1[1] - 0.045, HIT1[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
-  { t: 0.8, at: { view: [0.22, -0.04, -0.37] }, ...RAISED, pose: BLADE, ease: 'inOut' },
-  // 1.00: higher, further back: the bigger one. Still to 1.05.
-  { t: TOP2, at: { view: [0.12, 0.19, -0.36] }, ...RAISED_HIGH, pose: BLADE, ease: 'out' },
-  { t: TOP2 + 0.05, at: { view: [0.12, 0.195, -0.36] }, ...RAISED_HIGH, pose: BLADE },
-  // 1.12: onto the back of his elbow.
+  // Through it: the arm folds under the hand.
+  { t: CHOP1 + 0.07, at: { view: [HIT1[0], HIT1[1] - 0.11, HIT1[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
+  { t: HAUL, at: { view: [0.26, -0.04, -0.36] }, ...RAISED, pose: BLADE, ease: 'inOut' },
+  // 1.10: over the head again, higher. Still to 1.16.
+  { t: TOP2, at: { view: HIGH2 }, ...OVERHEAD, pose: BLADE, ease: 'out' },
+  { t: TOP2 + TOP_HOLD, at: { view: [HIGH2[0], HIGH2[1] + 0.01, HIGH2[2]] }, ...OVERHEAD, pose: BLADE },
+  // 1.24: down onto the back of his elbow.
   { t: CHOP2, at: { view: HIT2 }, ...LANDED, pose: BLADE, ease: 'in' },
-  { t: CHOP2 + 0.07, at: { view: [HIT2[0], HIT2[1] - 0.07, HIT2[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
+  { t: CHOP2 + 0.07, at: { view: [HIT2[0], HIT2[1] - 0.09, HIT2[2]] }, ...LANDED, pose: BLADE, ease: 'out' },
   // Away, low and right, and out: the left hand does the rest.
-  { t: 1.34, at: { view: [0.3, -0.42, -0.36] }, palm: [-0.5, 0.2, -0.84], fingers: [-0.2, 0.8, -0.56], pose: HANDS.relaxed, ease: 'inOut' },
-  { t: 1.5, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed, ease: 'in' },
+  { t: CHOP2 + 0.22, at: { view: [0.3, -0.42, -0.36] }, palm: [-0.5, 0.2, -0.84], fingers: [-0.2, 0.8, -0.56], pose: HANDS.relaxed, ease: 'inOut' },
+  { t: CHOP2 + 0.36, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed, ease: 'in' },
   { t: DRAW - 0.02, at: { view: OUT_R }, palm: [-0.4, 0.2, -0.88], fingers: [-0.2, 0.88, -0.42], pose: HANDS.relaxed },
 ];
 
@@ -239,8 +274,6 @@ const ONE_UP: Partial<PostureShape> = { hands: 1, x: 0.12, y: 0.42, z: 0.04, fla
 const CLUTCH: Partial<PostureShape> = { hands: 1, x: -0.18, y: -0.05, z: 0.16, flare: 0.06, rightOnly: 1 };
 /** His good hand low across his body, at the shoulder of the ruined arm: out of the way of what is coming at his face. */
 const WARD: Partial<PostureShape> = { hands: 1, x: -0.24, y: -0.12, z: 0.22, flare: 0.06, rightOnly: 1 };
-/** Dead on his feet, held up by the arm through his head: his good arm hangs. */
-const HUNG: Partial<PostureShape> = { hands: 1, x: -0.02, y: -0.5, z: 0.05, flare: 0, rightOnly: 1 };
 
 /**
  * No key sets `drop`: a key's numbers replace his body's own, and a kneeling man's own `drop` is what has him on his knees
@@ -255,9 +288,11 @@ const victim = [
   // Drawn half a step in and turned side-on, leaning after his arm.
   { t: HELD, shape: { ...ONE_UP, bend: 0.06, roll: -0.12, head: -0.05, tremble: 2 }, rate: 22, pull: PULL_IN, yaw: -TURN_HELD },
   { t: CHOP1 - 0.01, shape: { ...ONE_UP, bend: 0.06, roll: -0.12, head: -0.05, tremble: 2.2 }, rate: 18, pull: PULL_IN, yaw: -TURN_HELD },
-  // The upper arm goes: he jolts down on that side, head thrown back, screaming.
-  { t: CHOP1 + 0.05, shape: { ...ONE_UP, y: 0.3, bend: 0.1, roll: -0.22, head: -0.38, tremble: 2.8 }, rate: 26, pull: PULL_IN, yaw: -TURN_HELD - 0.05 },
-  // Hauled after his own arm, his good hand across to it.
+  // The upper arm goes: he drops on that side, head thrown back, screaming.
+  { t: CHOP1 + 0.05, shape: { ...ONE_UP, y: 0.3, bend: 0.12, roll: -0.28, head: -0.4, tremble: 2.8 }, rate: 28, pull: PULL_IN, yaw: -TURN_HELD - 0.05 },
+  // He hangs off it, swaying, his good hand going across to it.
+  { t: HAUL, shape: { ...CLUTCH, bend: 0.14, roll: -0.24, head: -0.25, tremble: 2.6 }, rate: 12, pull: PULL_IN, yaw: -TURN_HELD - 0.05 },
+  // Hauled after his own arm.
   { t: TAUT, shape: { ...CLUTCH, bend: 0.1, roll: -0.18, head: -0.2, tremble: 2.4 }, rate: 12, pull: PULL_IN + 0.02, yaw: -TURN_HELD - 0.1 },
   { t: CHOP2 - 0.01, shape: { ...CLUTCH, bend: 0.1, roll: -0.18, head: -0.2, tremble: 2.6 }, rate: 12, pull: PULL_IN + 0.02, yaw: -TURN_HELD - 0.1 },
   // The elbow: he folds over it.
@@ -265,10 +300,9 @@ const victim = [
   // He comes up off it and is dragged further round by the ruined arm, so its shoulder leads and it has no further to
   // reach than its own length; his head is turned back to what is pointed at it.
   { t: AIMED - 0.14, shape: { ...WARD, bend: 0.04, roll: -0.1, head: -0.02, tremble: 1 }, rate: 12, pull: 0.1, yaw: -TURN_SPEAR },
-  { t: BACK - 0.04, shape: { ...WARD, bend: 0, roll: -0.08, head: -0.06, tremble: 1.2 }, rate: 14, pull: 0.1, yaw: -TURN_SPEAR },
+  { t: AIMED, shape: { ...WARD, bend: 0, roll: -0.08, head: -0.06, tremble: 1.2 }, rate: 14, pull: 0.1, yaw: -TURN_SPEAR },
+  // Still from here to the ram, so his ragdoll starts from a still body. From the ram he is his ragdoll's.
   { t: RAM - ROOT_STILL, shape: { ...WARD, bend: -0.02, roll: -0.08, head: -0.08, tremble: 1.2 }, rate: 14, pull: 0.1, yaw: -TURN_SPEAR },
-  // Through: everything goes out of him. He hangs on the arm until the hand opens.
-  { t: THROUGH + 0.02, shape: { ...HUNG, bend: 0.06, roll: -0.12, head: 0, tremble: 0 }, rate: 16, pull: 0.1, yaw: -TURN_SPEAR },
 ] as const;
 
 // ---------------------------------------------------------------------------------------------
@@ -281,6 +315,11 @@ export const boneSpearMetrics = {
   chop1At: NaN, chop2At: NaN, rammedAt: NaN, threadedAt: NaN, killedAt: NaN,
   /** The engine pieces answered. */
   spike: 0, tunnel: false,
+  /** The first chop left its dent and blood on his upper arm. */
+  dent: false,
+  /** The furthest his elbow hung under the line from his shoulder to his wrist after the first chop, cm, and the most it
+   *  moved in one frame while it swung (cm): the shatter, seen. */
+  sagCm: 0, wobbleCm: 0,
   /** Worst cm between the left palm's hold and his wrist while it holds him. */
   gripErrCm: 0,
   /** Worst cm between the edge of the right hand and his arm on the frames the chops land. */
@@ -301,6 +340,8 @@ export const boneSpearMetrics = {
   clearCm: Infinity, clearAt: NaN,
   /** The same over the pull alone (grab to held) and from there to the ram (the chops and the spear). */
   clearPullCm: Infinity, clearHeldCm: Infinity, clearHeldAt: NaN,
+  /** The same while his arm is held out straight for a chop (the hold to the first, taut to the second). */
+  clearChopCm: Infinity,
   /** How straight his arm was held for each chop: the wrist's distance from his shoulder over the arm's whole length. */
   straight1: 0, straight2: 0,
   /** Degrees his chest faced away from the player (0: square on) when the first chop landed. */
@@ -318,6 +359,10 @@ const state = {
   threaded: false,
   killed: false,
   hyperRead: false,
+  /** Which flop of the haul was last given, and where the elbow was a frame ago (for the wobble's measure). */
+  flop: -1,
+  hasLast: false,
+  lastElbow: new THREE.Vector3(),
   spike: 0.13,
   /** The forearm's direction when the aim began (world). */
   hasAim: false,
@@ -521,13 +566,19 @@ function spearLine(api: SceneApi, face: THREE.Vector3, line: THREE.Vector3): voi
   line.set(0, 0, -1).transformDirection(head.matrixWorld);
 }
 
-/** How far the bone end's point is from his face along the spear's line at `t`: positive in front of it. */
+/**
+ * How far the bone end's point is from his face along the spear's line at `t`: positive in front of it. Aimed close, then
+ * the load (drawn back `LOAD_BACK`, quickly at first), then in, faster all the way, to his face at the ram.
+ */
 export function standoff(t: number): number {
-  if (t <= AIMED) return STAND_AIMED;
-  if (t < BACK) return STAND_AIMED + (STAND_BACK - STAND_AIMED) * inOut(seg(t, AIMED, BACK));
+  if (t <= LOAD) return STAND_AIMED;
+  if (t < LOADED) {
+    const u = seg(t, LOAD, LOADED);
+    return STAND_AIMED + LOAD_BACK * (1 - (1 - u) * (1 - u));
+  }
   if (t < RAM) {
-    const u = seg(t, BACK, RAM);
-    return STAND_BACK * (1 - u * u * u);
+    const u = seg(t, LOADED, RAM);
+    return (STAND_AIMED + LOAD_BACK) * (1 - u * u * u);
   }
   return 0;
 }
@@ -539,13 +590,38 @@ export function through(t: number): number {
 
 /** How far his wrist is held from his shoulder at `t`, metres, for an arm of these two lengths. */
 export function holdReach(t: number, upper: number, fore: number): number {
-  const held = REACH_HELD * (upper + fore);
+  const whole = upper + fore;
+  const held = REACH_HELD * whole;
   const out = fore + upper * PULLED;
-  if (t <= 0.72) return held;
-  if (t < TAUT) return held + (out - held) * inOut(seg(t, 0.72, TAUT));
+  if (t <= CHOP1) return held;
+  // Shattered: the wrist is let in, and the arm folds at the shoulder and the elbow and hangs.
+  if (t < HAUL) return held + (SAG_REACH * whole - held) * outCubic(seg(t, CHOP1, CHOP1 + 0.07));
+  // Hauled out: slack most of the way (it flops), straight only at the end.
+  if (t < TAUT) {
+    const u = seg(t, HAUL, TAUT);
+    return SAG_REACH * whole + (out - SAG_REACH * whole) * u * u;
+  }
   if (t <= CHOP2) return out;
   // The elbow driven down, the wrist comes back in: the two bones no longer lie in a line.
-  return out + ((upper + fore) * BROKEN_REACH - out) * outCubic(seg(t, CHOP2, CHOP2 + BREAK_IN));
+  return out + (whole * BROKEN_REACH - out) * outCubic(seg(t, CHOP2, CHOP2 + BREAK_IN));
+}
+
+/** The least his held arm points to his own left of straight ahead at `t` (a tangent): further out while it hangs shattered,
+ *  when its elbow swings low in front of him. */
+export function holdOut(t: number): number {
+  if (t <= CHOP1) return HOLD_OUT;
+  if (t < HAUL) return HOLD_OUT + (HANG_OUT - HOLD_OUT) * outCubic(seg(t, CHOP1, CHOP1 + 0.07));
+  return HANG_OUT + (HOLD_OUT - HANG_OUT) * inOut(seg(t, HAUL, TAUT));
+}
+
+/**
+ * The lowest his held arm points from his shoulder at `t` (the sine of the angle from level): a little above level while
+ * it is whole and when it is hauled out for the second chop; let down while it hangs shattered.
+ */
+export function holdDip(t: number): number {
+  if (t <= CHOP1) return HOLD_DIP;
+  if (t < HAUL) return HOLD_DIP + (HANG_DIP - HOLD_DIP) * outCubic(seg(t, CHOP1, CHOP1 + 0.07));
+  return HANG_DIP + (HOLD_DIP - HANG_DIP) * inOut(seg(t, HAUL, TAUT));
 }
 
 /** The left hand holds him out for the chops from the pull until the forearm is turned into a spear. */
@@ -555,7 +631,7 @@ function holdWeight(t: number): number {
 
 /** The forearm is a spear from here: 0 before, 1 once it is level. */
 function aimWeight(t: number): number {
-  return inOut(seg(t, CHOP2 + 0.14, AIMED - 0.04));
+  return inOut(seg(t, CHOP2 + 0.12, AIMED - 0.04));
 }
 
 /** The right hand is moved from its keys onto his arm round each chop. */
@@ -622,15 +698,18 @@ function begin(): void {
   state.chop1 = state.chop2 = state.rammed = state.threaded = state.killed = state.hyperRead = false;
   state.hasAim = false;
   state.turned = false;
+  state.flop = -1;
+  state.hasLast = false;
   state.spike = 0.13;
   const m = boneSpearMetrics;
   m.chop1At = m.chop2At = m.rammedAt = m.threadedAt = m.killedAt = NaN;
   m.spike = 0;
-  m.tunnel = false;
+  m.tunnel = m.dent = false;
+  m.sagCm = m.wobbleCm = 0;
   m.gripErrCm = m.chopErrCm = m.stretchPeak = m.askedPeak = m.hyperDeg = m.lineDeg = 0;
   m.straight1 = m.straight2 = m.bladedDeg = m.boneSideDeg = 0;
   m.tipGap = NaN;
-  m.clearCm = m.clearPullCm = m.clearHeldCm = Infinity;
+  m.clearCm = m.clearPullCm = m.clearHeldCm = m.clearChopCm = Infinity;
   m.clearAt = m.clearHeldAt = m.askedAt = NaN;
 }
 
@@ -663,8 +742,25 @@ function cue(api: SceneApi, name: string): void {
         m.bladedDeg = THREE.MathUtils.radToDeg(_a.angleTo(_b));
       }
     }
-    arm?.breakShaft(_jolt.set(0, -4, 0));
     (api.char as { fracture?: SceneApi['char']['fracture'] }).fracture?.(HB.upperArmL, 'limp');
+    if (!arm) return;
+    // Shattered: the elbow is knocked down and the arm has nothing in it. It hangs out further and swings longer than a
+    // broken arm does by the tuning, so the break is seen.
+    arm.breakShaft(_jolt.set(0, -7, 0));
+    arm.damping = SAG_DAMPING;
+    arm.slackMax = SAG_SLACK;
+    // Where the hand landed, on the top of his upper arm: a dent in it, blood and bruising round it, and the flesh of
+    // the arm shaking with the blow (the gore system's own crater, graze and swell).
+    const k = api.char.rig.height / 1.85;
+    _a.lerpVectors(arm.shoulder, arm.elbow, 0.52);
+    _a.y += ARM_R * 0.8 * k;
+    const char = api.char;
+    char.wound?.({ kind: WoundKind.crater, bone: HB.upperArmL, point: _a, dir: _down, radius: 0.05 * k, depth: 0.03 * k, ragged: 0.5 });
+    char.wound?.({ kind: WoundKind.graze, bone: HB.upperArmL, point: _a, dir: _down, radius: 0.085 * k, depth: 0.004, ragged: 0.9 });
+    char.cavitate?.(HB.upperArmL, _a, _down, undefined, 0.035 * k, 0.09 * k, 0.14 * k, 0.1 * k, 'none', 1.6);
+    // A spit of blood out of the split skin, toward the player: not a jet.
+    api.ctx.fx?.bloodHit?.(_a, _b.copy(_camFwd).negate().setY(0.3).normalize(), 0.3);
+    m.dent = true;
     return;
   }
   if (name === 'chop2') {
@@ -672,6 +768,11 @@ function cue(api: SceneApi, name: string): void {
     state.chop2 = true;
     m.chop2At = CHOP2;
     if (arm) m.straight2 = arm.wrist.distanceTo(arm.shoulder) / (arm.upperLength + arm.foreLength);
+    // The limp arm's slack and swing are done with: from here it is held hard.
+    if (arm) {
+      arm.damping = 7;
+      arm.slackMax = 1.1;
+    }
     arm?.breakElbow(0.02, _jolt.set(0, -3.2, 0));
     if (breaks && arm) {
       // The bone end leaves along the forearm's own line, past the elbow.
@@ -703,14 +804,11 @@ function cue(api: SceneApi, name: string): void {
       m.tunnel = breaks.tunnel(api.char, _face, _line, undefined, _plates);
       _plates.length = 0;
     }
-    return;
-  }
-  if (name === 'drop') {
-    if (state.killed) return;
+    // The kill is the blow: his ragdoll starts from an arm of its own length, posed by its own bones, and takes the blow
+    // on his head. The hook goes on driving the forearm through his head as he falls.
+    arm?.settle();
     state.killed = true;
-    m.killedAt = LETGO;
-    // His ragdoll starts from an arm at his side, posed by its own bones; gore lays the drawn one back in the hole after.
-    arm?.settle(true);
+    m.killedAt = RAM;
     api.killNow(KILL_SPEC);
   }
 }
@@ -742,13 +840,15 @@ function frame(api: SceneApi, t: number, dt: number): void {
             _t0.setFromMatrixColumn(chest.matrixWorld, 0).setY(0).normalize();
             _t1.setFromMatrixColumn(chest.matrixWorld, 2).setY(0).normalize();
             const left = _b.dot(_t0), front = _b.dot(_t1);
-            if (front > 0 && left < HOLD_OUT * front) {
+            const outBy = holdOut(t);
+            if (front > 0 && left < outBy * front) {
               const y = _b.y;
-              const flat = Math.sqrt(Math.max(1e-6, 1 - y * y)) / Math.hypot(1, HOLD_OUT);
-              _b.copy(_t1).multiplyScalar(flat).addScaledVector(_t0, flat * HOLD_OUT).setY(y);
+              const flat = Math.sqrt(Math.max(1e-6, 1 - y * y)) / Math.hypot(1, outBy);
+              _b.copy(_t1).multiplyScalar(flat).addScaledVector(_t0, flat * outBy).setY(y);
             }
           }
-          if (_b.y < HOLD_DIP) _b.setY(0).normalize().multiplyScalar(Math.sqrt(1 - HOLD_DIP * HOLD_DIP)).setY(HOLD_DIP);
+          const dip = holdDip(t);
+          if (_b.y < dip) _b.setY(0).normalize().multiplyScalar(Math.sqrt(1 - dip * dip)).setY(dip);
           _b.multiplyScalar(holdReach(t, arm.upperLength, arm.foreLength)).add(_s);
           setPalm(api, 'L', _b, hold);
         }
@@ -766,7 +866,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
       palmWorld(api, 'L', _a, _n);
       _w.copy(_a).addScaledVector(_n, WRIST_R * k);
       // The back of his elbow: under the arm while it is whole, turned up as the limp arm is hauled out.
-      const turn = inOut(seg(t, 0.74, TAUT - 0.02)) * Math.PI;
+      const turn = inOut(seg(t, HAUL, TAUT - 0.02)) * Math.PI;
       arm.pole.copy(_down).addScaledVector(_camFwd, -0.6).normalize();
       if (state.chop1) arm.back.copy(_down).multiplyScalar(Math.cos(turn)).addScaledVector(_camFwd, -Math.sin(turn)).normalize();
       // The wrong way at the elbow comes in as the wrist is let back toward him.
@@ -780,7 +880,26 @@ function frame(api: SceneApi, t: number, dt: number): void {
         _elbow.copy(_w).addScaledVector(_d, arm.foreLength);
         arm.grip(_w, _elbow);
       } else arm.grip(_w);
+      // Hauled out, it flops: a shove to the elbow one way and then the other, less as it comes straight.
+      if (state.chop1 && !state.chop2 && t >= CHOP1 + 0.12 && t < TAUT - 0.03) {
+        const n = Math.floor((t - CHOP1) / FLOP_EVERY);
+        if (n !== state.flop) {
+          state.flop = n;
+          const push = FLOP_PUSH * (1 - 0.6 * seg(t, HAUL, TAUT)) * (n % 2 === 0 ? 1 : -1);
+          arm.jolt(_jolt.copy(_camFwd).cross(_up).multiplyScalar(push).setY(push * 0.6));
+        }
+      }
       arm.update(dt);
+      if (state.chop1 && !state.chop2) {
+        // How far the elbow hangs under the line from shoulder to wrist, and how far it moved this frame.
+        _b.subVectors(arm.wrist, arm.shoulder).normalize();
+        _c.subVectors(arm.elbow, arm.shoulder);
+        _c.addScaledVector(_b, -_c.dot(_b));
+        if (_c.y < 0) m.sagCm = Math.max(m.sagCm, _c.length() * 100);
+        if (state.hasLast && t > CHOP1 + 0.1) m.wobbleCm = Math.max(m.wobbleCm, arm.elbow.distanceTo(state.lastElbow) * 100);
+        state.lastElbow.copy(arm.elbow);
+        state.hasLast = true;
+      }
       m.stretchPeak = Math.max(m.stretchPeak, arm.stretch);
       if (arm.shaft && arm.asked > m.askedPeak) {
         m.askedPeak = arm.asked;
@@ -793,12 +912,13 @@ function frame(api: SceneApi, t: number, dt: number): void {
         m.clearCm = clear;
         m.clearAt = t;
       }
+      if ((t >= HELD && t <= CHOP1) || (t >= TAUT && t <= CHOP2)) m.clearChopCm = Math.min(m.clearChopCm, clear);
       if (t < HELD) m.clearPullCm = Math.min(m.clearPullCm, clear);
       else if (clear < m.clearHeldCm) {
         m.clearHeldCm = clear;
         m.clearHeldAt = t;
       }
-      if (t >= BACK) {
+      if (t >= LOADED) {
         arm.beyondElbow(state.spike, _a);
         m.tipGap = _a.sub(_face).dot(_line) * -1;
       }
@@ -838,10 +958,10 @@ function frame(api: SceneApi, t: number, dt: number): void {
       }
     }
   }
-  // --- Held up on it: his head moves after gore's own frame while he is still posed, so the arm is laid in the hole again.
+  // --- In the hole it goes where his head goes: laid again as each frame is drawn, and its angle to the eye measured.
   if (arm && state.threaded) {
     breaksOf(api)?.lay(arm);
-    if (!state.killed) {
+    if (t < RAM + 0.2) {
       const head = api.char.bones[HB.head]!;
       _line.copy(state.dirL).transformDirection(head.matrixWorld);
       // How side-on the bone end stands out of his skull to the eye that looks at it.
@@ -850,9 +970,9 @@ function frame(api: SceneApi, t: number, dt: number): void {
       m.boneSideDeg = Math.max(m.boneSideDeg, deg > 90 ? 180 - deg : deg);
     }
   }
-  // --- The left hand stays shut on his wrist through the ram and while it holds him up, then the keys take it away.
+  // --- The left hand stays shut on his wrist through the ram and into his fall, then lets go.
   if (arm && state.rammed) {
-    const stay = 1 - inOut(seg(t, LETGO - 0.08, LETGO));
+    const stay = 1 - inOut(seg(t, RAM + 0.1, LETGO - 0.01));
     if (stay > 0) {
       palmWorld(api, 'L', _a, _n);
       _c.copy(arm.wrist).addScaledVector(_n, -WRIST_R * k);
@@ -895,7 +1015,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
 
 /** Interrupted: his ragdoll must start from an arm of its own length, posed by its own bones. */
 function onAbort(): void {
-  if (state.arm && !state.killed) state.arm.settle(state.threaded);
+  if (state.arm && !state.killed) state.arm.settle();
 }
 
 function end(api: SceneApi): void {
@@ -916,7 +1036,7 @@ const scene: ExecScene = {
   long: true,
   length: LENGTH,
   fov: 80,
-  killAt: LETGO,
+  killAt: RAM,
   drawAt: DRAW,
   framing: {
     stand: { dist: 0.62, aim: 'chin', drop: 0.02 },
@@ -926,31 +1046,40 @@ const scene: ExecScene = {
   // His head to put it through, and his left arm (the one at the player's right hand) whole to do it with. Bare hands: with
   // the katana out its own scenes play (pick.ts).
   allowed: f => f.headWhole && f.armR,
-  // The player gives ground as he is pulled in, and takes most of it back with the lunge.
+  // The player gives ground as he is pulled in, rocks back with the load, and takes most of it back with the lunge.
   steps: [
     { t: GRAB, fwd: 0, right: 0 },
     { t: HELD, fwd: -STEP_BACK, right: 0, ease: 'inOut' },
-    { t: BACK, fwd: -STEP_BACK, right: 0 },
-    { t: RAM + 0.03, fwd: -(STEP_BACK - LUNGE), right: 0, ease: 'in' },
-    { t: LENGTH, fwd: -(STEP_BACK - LUNGE), right: 0 },
+    { t: LOAD, fwd: -STEP_BACK, right: 0 },
+    { t: LOADED, fwd: -(STEP_BACK + LOAD_STEP), right: 0, ease: 'out' },
+    { t: RAM + 0.03, fwd: -(STEP_BACK + LOAD_STEP - LUNGE), right: 0, ease: 'in' },
+    { t: LENGTH, fwd: -(STEP_BACK + LOAD_STEP - LUNGE), right: 0 },
   ],
   // The look goes left with the pull, onto the arm held out across the screen: he stands right of the middle, side-on.
-  // For the spear it goes further, so the forearm lies across the screen from the fist at the left to his face at the right
-  // and the back of his skull is in the clear. It holds there while he hangs on it, follows him down, and comes level.
+  // It lifts a little after the hand as it goes up over the head, and dips hard with each blow; after the first it stays
+  // down on the arm that hangs shattered. For the spear it goes
+  // further left, so the forearm lies across the screen from the fist to his face and the back of his skull is in the
+  // clear; it stays on him through the load (so the fist is seen to draw away from his face), goes down after him as he
+  // falls, and comes level.
   camera: [
     { t: GRAB, yaw: 0, pitch: 0, drop: 0 },
     { t: HELD, yaw: 0.13, pitch: -0.07, drop: 0, ease: 'inOut' },
-    { t: CHOP1, yaw: 0.13, pitch: -0.07, drop: 0 },
-    { t: CHOP1 + 0.05, yaw: 0.135, pitch: -0.1, drop: 0.015, ease: 'out' },
-    { t: 0.8, yaw: 0.13, pitch: -0.08, drop: 0, ease: 'inOut' },
-    { t: CHOP2, yaw: 0.13, pitch: -0.09, drop: 0 },
-    { t: CHOP2 + 0.05, yaw: 0.13, pitch: -0.13, drop: 0.02, ease: 'out' },
+    { t: TOP1, yaw: 0.12, pitch: -0.02, drop: -0.01, ease: 'inOut' },
+    { t: CHOP1, yaw: 0.13, pitch: -0.07, drop: 0, ease: 'in' },
+    { t: CHOP1 + 0.05, yaw: 0.15, pitch: -0.2, drop: 0.045, ease: 'out' },
+    // Down on the arm while it hangs and swings: the elbow is under where the arm was held.
+    { t: HAUL, yaw: 0.17, pitch: -0.22, drop: 0.02, ease: 'inOut' },
+    { t: TAUT, yaw: 0.13, pitch: -0.1, drop: 0, ease: 'inOut' },
+    { t: TOP2, yaw: 0.12, pitch: -0.03, drop: -0.015, ease: 'inOut' },
+    { t: CHOP2, yaw: 0.13, pitch: -0.09, drop: 0, ease: 'in' },
+    { t: CHOP2 + 0.05, yaw: 0.13, pitch: -0.2, drop: 0.055, ease: 'out' },
     { t: AIMED, yaw: 0.26, pitch: 0, drop: 0, ease: 'inOut' },
-    { t: BACK, yaw: 0.27, pitch: 0, drop: -0.01, ease: 'inOut' },
-    { t: RAM, yaw: 0.24, pitch: 0, drop: 0.02, ease: 'in' },
-    { t: LETGO, yaw: 0.22, pitch: 0, drop: 0, ease: 'inOut' },
-    { t: 2.08, yaw: 0.1, pitch: -0.3, drop: 0, ease: 'inOut' },
-    { t: 2.16, yaw: 0.06, pitch: -0.3, drop: 0 },
+    { t: LOAD, yaw: 0.26, pitch: 0, drop: 0 },
+    { t: LOADED, yaw: 0.24, pitch: 0.01, drop: -0.01, ease: 'out' },
+    { t: RAM, yaw: 0.22, pitch: 0, drop: 0.03, ease: 'in' },
+    { t: RAM + 0.14, yaw: 0.2, pitch: -0.06, drop: 0.01, ease: 'out' },
+    { t: LETGO + 0.12, yaw: 0.1, pitch: -0.3, drop: 0, ease: 'inOut' },
+    { t: DRAW, yaw: 0.05, pitch: -0.3, drop: 0 },
     { t: LENGTH - 0.04, yaw: 0, pitch: 0, drop: 0, ease: 'inOut' },
   ],
   left,
@@ -961,39 +1090,39 @@ const scene: ExecScene = {
     { t: 0.05, say: 'victim' },
     { t: GRAB, sound: 'gear_rustle', at: 'wristL' },
     { t: 0.3, sound: 'gear_rustle', at: 'shoulderL', volume: 0.8 },
-    { t: CHOP1 - 0.08, sound: SND.chop_swing, at: 'shoulderL', volume: 0.8, pitch: 0.8 },
+    { t: CHOP1 - 0.07, sound: SND.chop_swing, at: 'shoulderL', volume: 0.95, pitch: 0.72 },
     { t: CHOP1, call: 'chop1' },
     { t: CHOP1, sound: SND.chop_break, at: 'shoulderL', volume: 1.0 },
-    { t: CHOP1, sound: 'bone_crack', at: 'shoulderL', volume: 0.55 },
-    { t: CHOP1, sound: 'hit_punch', at: 'shoulderL', volume: 0.7 },
-    { t: CHOP1, mark: 'shoulderL', severity: 0.5, type: 'melee' },
-    { t: CHOP1, shake: 0.3 },
-    { t: CHOP1, kick: [-0.035, 0.01] },
+    { t: CHOP1, sound: 'bone_crack', at: 'shoulderL', volume: 0.75 },
+    { t: CHOP1, sound: 'hit_punch', at: 'shoulderL', volume: 0.8 },
+    { t: CHOP1, shake: 0.42 },
+    { t: CHOP1, kick: [-0.06, 0.01] },
+    { t: CHOP1, fov: [-2, 0.2] },
     { t: CHOP1 + 0.03, sound: 'vox_scream', at: 'head', volume: 0.95 },
-    { t: 0.76, sound: SND.arm_stretch, at: 'forearmL', volume: 0.8 },
-    { t: CHOP2 - 0.09, sound: SND.chop_swing, at: 'forearmL', volume: 0.9, pitch: 0.72 },
+    { t: CHOP1 + 0.05, sound: 'flesh_slosh', at: 'shoulderL', volume: 0.6 },
+    { t: HAUL + 0.02, sound: SND.arm_stretch, at: 'forearmL', volume: 0.8 },
+    { t: CHOP2 - 0.07, sound: SND.chop_swing, at: 'forearmL', volume: 1.0, pitch: 0.66 },
     { t: CHOP2, call: 'chop2' },
     { t: CHOP2, sound: SND.elbow_snap, at: 'forearmL', volume: 1.0 },
-    { t: CHOP2, sound: 'bone_crack', at: 'forearmL', volume: 0.7 },
-    { t: CHOP2, sound: 'hit_punch', at: 'forearmL', volume: 0.6 },
-    { t: CHOP2, shake: 0.42 },
-    { t: CHOP2, kick: [-0.05, 0] },
-    { t: CHOP2, fov: [-2.5, 0.25] },
+    { t: CHOP2, sound: 'bone_crack', at: 'forearmL', volume: 0.75 },
+    { t: CHOP2, sound: 'hit_punch', at: 'forearmL', volume: 0.7 },
+    { t: CHOP2, shake: 0.55 },
+    { t: CHOP2, kick: [-0.08, 0] },
+    { t: CHOP2, fov: [-3, 0.25] },
     { t: CHOP2 + 0.03, sound: 'vox_scream', at: 'head', volume: 1.0, pitch: 0.9 },
     { t: CHOP2 + 0.04, sound: 'flesh_slosh', at: 'forearmL', volume: 0.7 },
-    { t: 1.36, sound: 'gear_rustle', at: 'forearmL', volume: 0.6 },
-    { t: 1.46, sound: 'vox_pain', at: 'head', volume: 0.75, pitch: 1.12 },
-    { t: BACK + 0.03, sound: SND.chop_swing, at: 'head', volume: 0.7, pitch: 0.65 },
+    { t: CHOP2 + 0.2, sound: 'gear_rustle', at: 'forearmL', volume: 0.6 },
+    { t: AIMED - 0.06, sound: 'vox_pain', at: 'head', volume: 0.75, pitch: 1.12 },
+    { t: LOAD, sound: 'gear_rustle', at: 'forearmL', volume: 0.7 },
+    { t: LOADED + 0.02, sound: SND.chop_swing, at: 'head', volume: 0.85, pitch: 0.6 },
     { t: RAM, call: 'ram' },
     { t: RAM, sound: SND.skull_through, at: 'head', volume: 1.0 },
     { t: RAM, sound: 'exec_skull_puncture', at: 'head', volume: 0.8 },
-    { t: RAM, shake: 0.55 },
-    { t: RAM, kick: [0.05, 0] },
+    { t: RAM, shake: 0.65 },
+    { t: RAM, kick: [0.05, 0.02] },
     { t: RAM, fov: [-4, 0.3] },
     { t: RAM + 0.02, sound: 'blood_spray_short', at: 'head', volume: 0.7 },
     { t: RAM + 0.05, sound: 'exec_bleed_gush', at: 'head', volume: 0.85 },
-    { t: LETGO, call: 'drop' },
-    { t: LETGO, sound: 'flesh_slosh', at: 'head', volume: 0.6 },
   ],
   kill: null,
   hooks: { begin, cue, frame, abort: onAbort, end },
