@@ -67,6 +67,7 @@ beforeAll(async () => {
   physics = await Physics.create();
   ctx = makeCtx({ physics, render: { scene, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'] });
   gore = createGoreSystem(ctx);
+  (ctx as unknown as { gore: Gore }).gore = gore;
   gore.init();
   physics.addStaticBox(v(0, -0.5, 0), v(40, 0.5, 40), null, 'concrete');
   physics.flushQueries();
@@ -265,3 +266,110 @@ describe('a bore kept past right through', () => {
     expect(book.depth(book.add({ ...newOpenSpec(), shape: OpenShape.bore, cy: 2, hz: -0.2, depth: 9 }))).toBe(DEPTH_MOST);
   });
 });
+
+describe('a threaded forearm collides with the floor and never sits below it', () => {
+  function minYOf(c: Man): { bodyMin: number; foreMin: number; handMin: number; spikeMin: number } {
+    c.root.updateMatrixWorld(true);
+    const p = v(0, 0, 0);
+    const q = v(0, 0, 0);
+    let bodyMin = Infinity;
+    let foreMin = Infinity;
+    let handMin = Infinity;
+    for (let i = 0; i < c.bones.length; i++) {
+      const b = c.bones[i]!;
+      const def = c.rig.bones[i]!;
+      b.updateWorldMatrix(true, false);
+      const shape = def.collider ?? def.hit;
+      let lo = p.setFromMatrixPosition(b.matrixWorld).y;
+      if (shape) {
+        p.set(...shape.from).applyMatrix4(b.matrixWorld);
+        q.set(...shape.to).applyMatrix4(b.matrixWorld);
+        lo = Math.min(p.y, q.y) - shape.radius * 0.88;
+      }
+      if (lo < bodyMin) bodyMin = lo;
+      if (i === B.foreArmL) foreMin = lo;
+      if (i === B.handL) {
+        const hh = def.hit!;
+        p.set(...hh.from).applyMatrix4(b.matrixWorld);
+        q.set(...hh.to).applyMatrix4(b.matrixWorld);
+        handMin = Math.min(p.y, q.y) - hh.radius * 0.88;
+      }
+    }
+    let spikeMin = Infinity;
+    const fore = c.bones[B.foreArmL]!;
+    for (const ch of fore.children) {
+      const m = ch as THREE.Mesh;
+      if (m.isMesh && m.geometry === buildSpike()) {
+        m.updateWorldMatrix(true, false);
+        const pa = m.geometry.getAttribute('position') as THREE.BufferAttribute;
+        for (let k = 0; k < pa.count; k++) {
+          p.fromBufferAttribute(pa, k).applyMatrix4(m.matrixWorld);
+          if (p.y < spikeMin) spikeMin = p.y;
+        }
+      }
+    }
+    return { bodyMin, foreMin, handMin, spikeMin };
+  }
+
+  for (const [label, dir, speed] of [
+    ['face-down', v(0, -0.1, 1).normalize(), 2.2],
+    ['back-down', v(0, -0.1, -1).normalize(), 2.2],
+    ['sideways', v(-0.87, 0.05, -0.5).normalize(), 2.8],
+  ] as const) {
+    it(`${label}: head collider + CCD + floor guard keep every body part, forearm, hand and bone spike >= -1 cm after 4 s`, () => {
+      gore.clear();
+      const c = man(0);
+      gore.breaks.compound(c, 'L', v(0, -1, 0));
+      const arm = gore.breaks.arm(c, 'L');
+      arm.breakShaft();
+      arm.breakElbow(0.8);
+      arm.maxStretch = 1.15;
+      arm.update(0);
+      const { from, dir: fdir } = face(c);
+      gore.breaks.tunnel(c, from, fdir);
+      arm.settle();
+      gore.ragdoll(c, { impulses: [{ bone: B.head, point: from, impulse: dir.clone().multiplyScalar(34) }] });
+      gore.fling(c, dir.clone().multiplyScalar(speed * 78).setY(0.35 * 78));
+      gore.breaks.thread(c, arm, from, fdir, 0.2, false);
+
+      // Head body has CCD enabled and a collider attached for the threaded forearm + spike.
+      const owned = (gore as unknown as { owned: Map<CharacterInstance, { rag: { partOf: ({ body: { isCcdEnabled(): boolean; numColliders(): number } } | null)[] } }> }).owned.get(c);
+      const headBody = owned?.rag.partOf[B.head]?.body;
+      expect(headBody).toBeDefined();
+      expect(headBody!.isCcdEnabled()).toBe(true);
+      expect(headBody!.numColliders()).toBeGreaterThanOrEqual(2);
+
+      // Run 4 s of settling (240 frames at 60 Hz).
+      run(240);
+      const m = minYOf(c);
+      expect(m.bodyMin).toBeGreaterThanOrEqual(-0.01);
+      expect(m.foreMin).toBeGreaterThanOrEqual(-0.01);
+      expect(m.handMin).toBeGreaterThanOrEqual(-0.01);
+      expect(m.spikeMin).toBeGreaterThanOrEqual(-0.01);
+
+      // The forearm stays visibly threaded through the head tunnel (not ejected far away).
+      const headNow = face(c);
+      const elbowNow = at(c.bones[B.foreArmL]!);
+      expect(elbowNow.distanceTo(headNow.from.clone().addScaledVector(headNow.dir, 0.2))).toBeLessThan(0.18);
+    });
+  }
+
+  it('detaches the head-mounted forearm collider when dropped or when the head is severed', () => {
+    gore.clear();
+    const c = man(0);
+    gore.breaks.compound(c, 'L', v(0, -1, 0));
+    const arm = gore.breaks.arm(c, 'L');
+    arm.update(0);
+    const { from, dir } = face(c);
+    arm.settle();
+    gore.ragdoll(c, { impulses: [{ bone: B.head, point: from, impulse: v(0, 0, -20) }] });
+    const owned = (gore as unknown as { owned: Map<CharacterInstance, { rag: { partOf: ({ body: { numColliders(): number } } | null)[] } }> }).owned.get(c);
+    const headBody = owned!.rag.partOf[B.head]!.body;
+    const baseCount = headBody.numColliders();
+    gore.breaks.thread(c, arm, from, dir, 0.2, false);
+    expect(headBody.numColliders()).toBe(baseCount + 1);
+    gore.breaks.drop(arm);
+    expect(headBody.numColliders()).toBe(baseCount);
+  });
+});
+

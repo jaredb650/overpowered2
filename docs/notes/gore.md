@@ -1063,6 +1063,26 @@ and neck: only this scripted call bores one. `boreThrough` took two changes (`ch
 **The helmet is a prop** and a bore cuts skin, not props: bored with the helmet on, the face opened red and nothing showed
 through. So the tunnel knocks the headgear off first.
 
+**Threaded forearm floor collision (2026-12-06).** `breaks.thread` used to place the forearm strictly in `head.matrixWorld`
+local space with no world collision, so a ragdoll ending face-down or on its side drove the hand, forearm, or bone spike
+into the floor (up to ~15 cm). `BreakGore` now keeps the threaded forearm and head physically above `CG.World`:
+
+- Attaches a real `CG.Ragdoll -> CG.World` Rapier capsule collider directly onto the ragdoll's `head` body (`syncCollider`,
+  detached on `drop`/`forget`/`clear`), spanning from the hand tip (`frontExt`) through the skull to the compound bone-spike
+  tip (`backExt`, radius `foreArm` collider radius, `0.02 kg`, friction `0.6`, restitution `0.05`) so the forearm supports
+  and deflects the head on floors and walls.
+- Enables Rapier CCD (`enableCcd(true)`) on the `head`, `upperArm`, and `foreArm` ragdoll bodies so fast ram velocities
+  cannot tunnel through the floor.
+- Runs a `CG.World` raycast floor-clearance pass (`clearFloor`, `preserveForeLength`) in `pose()` across wrist, elbow, via,
+  hand hit-capsule tip, and bone-spike tip as a belt-and-suspenders guard, sliding along the tunnel line first and lifting
+  residual penetration while preserving exact `arm.foreLength`.
+- `boneSpear.ts` restores a top-heavy backward fall right after `api.killNow(KILL_SPEC)` (head/chest/spine back with
+  backward pitch `angvel`, legs held under him) so standing and kneeling bodies land naturally on their back or side with
+  the forearm-through-face legible.
+- Tests: `breaks.test.ts` (15, +4 real-ragdoll face-down / back-down / sideways floor-clearance & collider-detachment tests)
+  and `boneSpear.test.ts` (23, +2 real-physics standing and kneeling 4 s settling tests verifying every bone, forearm, hand,
+  and bone spike stay `>= -1 cm`).
+
 ## Co-op: every screen makes its own (2026-11-18)
 
 The host sends its damage decisions. Each screen runs the effects on its own copy of the body

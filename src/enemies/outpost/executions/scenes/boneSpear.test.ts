@@ -9,11 +9,16 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../../characters/archetypes';
+import { HumanoidAnimator } from '../../../../characters/animation/HumanoidAnimator';
 import { HumanoidBone as HB, type GoreRegion } from '../../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts/select';
 import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
+import { buildSpike } from '../../../../gore/breaks';
+import { createGoreSystem } from '../../../../gore/index';
 import { LimpArm } from '../../../../gore/limpArm';
+import { TestDummy } from '../../../../gore/testDummy';
+import { Physics } from '../../../../physics/Physics';
 import { makeCtx } from '../../../../sandbox/harness';
 import { wristFrame } from '../../../../weapons/viewmodels/execution';
 import { EnemyManager } from '../../../EnemyManager';
@@ -747,3 +752,213 @@ describe('the bone spear scene on the real Outpost', () => {
     expect(g.x.metrics.id).not.toBe('boneSpear');
   });
 });
+
+describe('the bone spear aftermath on real physics: standing and kneeling stay above the floor after 4 s', () => {
+  let saved: ActiveContract;
+  let physics: Physics;
+
+  beforeAll(async () => {
+    saved = { ...ACTIVE };
+    Object.assign(ACTIVE, pickContract('outpost', null));
+    physics = await Physics.create();
+    physics.addStaticBox(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
+    physics.flushQueries();
+  });
+
+  afterAll(() => {
+    Object.assign(ACTIVE, saved);
+  });
+
+  function spawnDummy(id: EnemyId, atPos: THREE.Vector3 | undefined, scene: THREE.Scene): CharacterInstance {
+    const def = archetypeById(id);
+    const rig = rigFor(def);
+    const c = new TestDummy(rig) as unknown as CharacterInstance & {
+      boreThrough: () => boolean;
+      openPatch: () => boolean;
+      setLookAt: () => void;
+      setLook: () => void;
+      setLod: () => void;
+      update: (dt: number) => void;
+      detachProp: () => void;
+      props: unknown[];
+    };
+    const hidden = (c as unknown as { hidden: Uint8Array }).hidden;
+    (c as unknown as { anim: HumanoidAnimator }).anim = new HumanoidAnimator(c.bones, rig, def, c.root, c.severed, b => hidden[b] === 1);
+    if (atPos) c.root.position.copy(atPos);
+    scene.add(c.root);
+    c.boreThrough = () => true;
+    c.openPatch = () => true;
+    c.setLookAt = () => {};
+    c.setLook = () => {};
+    c.setLod = () => {};
+    c.detachProp = () => {};
+    c.props = [];
+    c.root.updateMatrixWorld(true);
+    return c;
+  }
+
+  for (const surrendered of [false, true]) {
+    it(`${surrendered ? 'kneeling' : 'standing'}: every body part and the threaded forearm/hand/spike rest >= -1 cm after 4 s of settling`, () => {
+      const scene = new THREE.Scene();
+      const cam = new THREE.PerspectiveCamera(80, 1.6);
+      const viewCam = new THREE.PerspectiveCamera(80, 1.6);
+      const ctx = makeCtx({
+        physics,
+        render: { scene, camera: cam, viewCamera: viewCam, decals: { add() {}, splat() {}, clear() {} }, beforeDraw: new Set(), materials: { patch: <T>(m: T) => m } } as unknown as Ctx['render'],
+      });
+      const gore = createGoreSystem(ctx);
+      (ctx as unknown as { gore: unknown }).gore = gore;
+      gore.init();
+
+      const player = {
+        position: new THREE.Vector3(0, 0, 5.6),
+        eye: new THREE.Vector3(0, 1.72, 5.6),
+        forward: new THREE.Vector3(0, 0, -1),
+        velocity: new THREE.Vector3(),
+        yaw: 0, pitch: surrendered ? -0.32 : -0.12, alive: true, state: 'ground', parked: false, grace: 0,
+        health: 100, maxHealth: 100, armor: 10, maxArmor: 100,
+        park(p: THREE.Vector3) { this.parked = true; this.carry(p); },
+        carry(p: THREE.Vector3) { this.position.copy(p); this.eye.set(p.x, p.y + 1.72, p.z); },
+        unpark(g = 0) { this.parked = false; this.grace = g; },
+        heal() {}, addArmor() {}, takeDamage() {},
+      };
+      (ctx as unknown as { player: typeof player }).player = player;
+      (ctx as unknown as { camera: unknown }).camera = { addTrauma() {}, kick() {}, fovPunch() {} };
+      (ctx as unknown as { audio: unknown }).audio = { play() {}, duck() {} };
+      (ctx as unknown as { weapons: unknown }).weapons = { current: 'smg', setHolstered() {} };
+      const bone = () => ({ position: new THREE.Vector3(), quaternion: new THREE.Quaternion() });
+      const hands = {
+        owns: false,
+        L: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), shown: false, pose: new Float32Array(20), trigger: 0 },
+        R: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), shown: false, pose: new Float32Array(20), trigger: 0 },
+        endL: new THREE.Vector3(0, -1, 0), endR: new THREE.Vector3(0, -1, 0),
+        own(on: boolean) { this.owns = on; },
+        setHand(side: 'L' | 'R', contact: THREE.Vector3, palm: THREE.Vector3, fingers: THREE.Vector3) {
+          const h = side === 'R' ? this.R : this.L;
+          wristFrame(contact, palm, fingers, h.position, h.quaternion);
+        },
+        setProp() {}, solve() {}, propShown: () => false, prop() {},
+        arm: () => ({ bones: [bone(), bone(), bone(), bone()] }),
+      };
+      (ctx as unknown as { viewmodel: unknown }).viewmodel = {
+        execHands: hands,
+        toView: (w: THREE.Vector3, out: THREE.Vector3) => out.copy(w).applyMatrix4(cam.matrixWorldInverse),
+      };
+      (ctx as unknown as { hud: unknown }).hud = { feed() {}, follow: () => () => {} };
+      (ctx as unknown as { input: unknown }).input = { labelFor: () => 'F' };
+      (ctx as unknown as { characters: unknown }).characters = {
+        spawn: (id: EnemyId, atPos: THREE.Vector3) => spawnDummy(id, atPos, scene),
+        despawn() {}, update() {},
+      };
+      (ctx as unknown as { progression: unknown }).progression = { isActive: () => false };
+
+      const manager = new EnemyManager(ctx as unknown as Ctx);
+      (ctx as unknown as { enemies: unknown }).enemies = manager;
+      const o = manager.outpost as Outpost;
+      o.init();
+      const x = o.executions as Executions;
+      const w = (manager as unknown as { w: { now: number } }).w;
+
+      const pos = new THREE.Vector3(0, 0, 4);
+      const squad = o.muster(1, pos.clone());
+      const s = o.soldierOf(o.enlistInto(squad, 'trooper', pos.clone())!)!;
+      if (surrendered) {
+        s.squad.leave(s);
+        s.fate = 'surrender';
+        o.onSurrender(s);
+      } else {
+        s.injuries.condition = 'mortal';
+        s.injuries.mortalUntil = Infinity;
+      }
+
+      const step = (dt = 1 / 60) => {
+        ctx.time.dt = ctx.time.playerDt = dt;
+        ctx.time.elapsed += dt;
+        ctx.time.playerElapsed += dt;
+        ctx.time.frame++;
+        w.now = ctx.time.elapsed;
+        (manager as unknown as { sensePlayer(): void }).sensePlayer();
+        x.update();
+        if (s.e.alive) {
+          s.e.char.root.position.copy(s.e.position);
+          s.e.char.root.rotation.y = s.e.yaw;
+          s.e.char.anim.update(dt, 0);
+          s.e.char.root.updateMatrixWorld(true);
+        }
+        physics.step(dt);
+        gore.update();
+        cam.position.copy(player.eye);
+        cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
+        cam.updateMatrixWorld(true);
+        viewCam.updateMatrixWorld(true);
+        (x as unknown as { late(): void }).late();
+      };
+
+      // Let posture settle before starting the execution (especially kneeling).
+      for (let i = 0; i < 60; i++) step();
+      expect(x.startOn(s, 'boneSpear')).toBe(true);
+
+      // Step through the whole scene and 4.0 s of settling after the kill at RAM.
+      const totalFrames = Math.ceil((RAM + 4.05) * 60);
+      for (let i = 0; i < totalFrames; i++) step();
+
+      expect(s.e.alive).toBe(false);
+      const char = s.e.char;
+      char.root.updateMatrixWorld(true);
+      const p = new THREE.Vector3();
+      const q = new THREE.Vector3();
+      const lows: Record<string, number> = {};
+      for (let i = 0; i < char.bones.length; i++) {
+        const b = char.bones[i]!;
+        const def = char.rig.bones[i]!;
+        b.updateWorldMatrix(true, false);
+        const shape = def.collider ?? def.hit;
+        let lo = p.setFromMatrixPosition(b.matrixWorld).y;
+        if (shape) {
+          p.set(...shape.from).applyMatrix4(b.matrixWorld);
+          q.set(...shape.to).applyMatrix4(b.matrixWorld);
+          lo = Math.min(p.y, q.y) - shape.radius * 0.88;
+        }
+        lows[def.name] = lo;
+      }
+      // Also check full handL hit capsule and bone spike mesh vertices.
+      const handDef = char.rig.bones[HB.handL]!;
+      const handBone = char.bones[HB.handL]!;
+      p.set(...handDef.hit!.from).applyMatrix4(handBone.matrixWorld);
+      q.set(...handDef.hit!.to).applyMatrix4(handBone.matrixWorld);
+      lows.handLHit = Math.min(p.y, q.y) - handDef.hit!.radius * 0.88;
+
+      let spikeMin = Infinity;
+      const fore = char.bones[HB.foreArmL]!;
+      for (const ch of fore.children) {
+        const m = ch as THREE.Mesh;
+        if (m.isMesh && m.geometry === buildSpike()) {
+          m.updateWorldMatrix(true, false);
+          const pa = m.geometry.getAttribute('position') as THREE.BufferAttribute;
+          for (let k = 0; k < pa.count; k++) {
+            p.fromBufferAttribute(pa, k).applyMatrix4(m.matrixWorld);
+            if (p.y < spikeMin) spikeMin = p.y;
+          }
+        }
+      }
+      expect(spikeMin).toBeLessThan(Infinity);
+      lows.spike = spikeMin;
+
+      for (const [name, y] of Object.entries(lows)) {
+        expect(y, `${surrendered ? 'kneel' : 'stand'} ${name} min Y`).toBeGreaterThanOrEqual(-0.01);
+      }
+
+      // The forearm stays visibly in his head tunnel (elbow within 32 cm of the head bone).
+      const headPos = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.head]!.matrixWorld);
+      const elbowPos = new THREE.Vector3().setFromMatrixPosition(fore.matrixWorld);
+      expect(elbowPos.distanceTo(headPos)).toBeLessThan(0.32);
+
+      // Lands on his back or side rather than flat face-down so the forearm-through-face reads.
+      const chestFwd = new THREE.Vector3(0, 0, 1).transformDirection(char.bones[HB.chest]!.matrixWorld);
+      expect(chestFwd.y, `${surrendered ? 'kneel' : 'stand'} chestFwd.y`).toBeGreaterThan(-0.25);
+
+      gore.clear();
+    });
+  }
+});
+

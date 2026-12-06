@@ -13,6 +13,7 @@
  *   wall    a wall 0.6 m behind him and one 0.6 m behind the player        stair  him one 0.3 m step up
  *   squad   four troopers 12 m behind him (the grenade's friends)          fling  0: the kill's throw left out
  *   hud     1: the HUD shown (hidden by default, so two runs of a fixed view are the same: its text fades in real time)
+ *   vm      0: the player's gun and viewmodel hidden
  *   warm    0: no man killed in the background before the scene (by default one is, so first-kill shaders are compiled)
  *   phys    1: his brain on from the start, so he stands on his physics body (gore's led body) when the scene takes him
  *   weapon  the weapon in the player's hand (`sword`: the katana, whose own scenes are then the only ones drawn)
@@ -21,7 +22,8 @@
  *   (the side camera stands 3.4 m out for a katana scene, not 2.4: a man 1.4 m away and a 2.9 m dash fit in it)
  *   (a panicked man is only offered at arm's length: the player stands 1.5 m from him, not 2.0)
  *
- * window.__exec: ready (true once he stands in his state), play(kind?, state?), metrics(), victim(), step(seconds) for scripts.
+ * window.__exec: ready (true once he stands in his state), play(kind?, state?), hideView(hide?), orbit(target, yaw, pitch, dist),
+ * metrics(), victim() for scripts.
  * Frame times for `metrics()` come from the game's own per-frame CPU time (`game.stats().cpuMs`).
  */
 import * as THREE from 'three';
@@ -92,6 +94,7 @@ export default async function executions(params: URLSearchParams): Promise<void>
     if (ui) ui.style.visibility = on ? '' : 'hidden';
   };
   showHud(params.get('hud') === '1');
+  if (params.get('vm') === '0') ctx.render.viewScene.visible = false;
   p.teleport(playerAt, 0);
   p.yaw = 0;
   p.pitch = state === 'floor' || state === 'downed' ? -0.58 : state === 'kneel' || state === 'cower' ? -0.32 : -0.12;
@@ -277,6 +280,42 @@ export default async function executions(params: URLSearchParams): Promise<void>
     ready: false,
     ctx, game, o, x, s,
     victim: () => e,
+    /** Hides (or restores) the player's gun, viewmodel, and HUD. */
+    hideView(hide = true): void {
+      ctx.render.viewScene.visible = !hide;
+      showHud(!hide);
+    },
+    /** Free orbit camera around a world point (independent of the player's eye); pass null to release. */
+    orbit(
+      target: readonly [number, number, number] | { x: number; y: number; z: number } | null,
+      yaw = 0,
+      pitch = 0.25,
+      dist = 0.65,
+    ): void {
+      if (!target) {
+        ctx.camera.setSeat(null);
+        return;
+      }
+      const tx = Array.isArray(target) ? target[0] : (target as { x: number; y: number; z: number }).x;
+      const ty = Array.isArray(target) ? target[1] : (target as { x: number; y: number; z: number }).y;
+      const tz = Array.isArray(target) ? target[2] : (target as { x: number; y: number; z: number }).z;
+      const cp = Math.cos(pitch);
+      const pos = new THREE.Vector3(
+        tx + Math.sin(yaw) * cp * dist,
+        ty + Math.sin(pitch) * dist,
+        tz + Math.cos(yaw) * cp * dist,
+      );
+      const look = new THREE.Vector3(tx - pos.x, ty - pos.y, tz - pos.z);
+      ctx.render.viewScene.visible = false;
+      ctx.camera.setSeat({
+        position: pos,
+        yaw: Math.atan2(-look.x, -look.z),
+        pitch: Math.atan2(look.y, Math.hypot(look.x, look.z)),
+        roll: 0,
+        shake: 0,
+      });
+      ctx.camera.syncSeat();
+    },
     /** His brain on (and the player let stand), for a still of the prompt before any scene. */
     wake(): void {
       awake = true;
