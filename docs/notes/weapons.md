@@ -2,6 +2,53 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Kicks and parkour: the player's side (K1, 2026-12-05)
+
+Plan `docs/proposals/kick-parkour.md` (1.3, 1.4, 3.1 to 3.9, 3.14, 3.15). Code `src/weapons/melee/Kick.ts`, numbers
+`melee/kickData.ts`, player hooks in `src/player/Player.ts` (see `docs/notes/player.md`). Tests: `melee/kick.test.ts`
+(the picker row by row, the rules, every new move, the foot-contact rule) and `player/movement.test.ts`. Probe:
+`tools/scripts/kick-parkour.mjs` (`KICK=dash|vault|ledge|hop|boost|chain|knee|backdash|speed|tackle`, `KICK_MEASURE=1`
+prints the numbers, `KICK_LOG=1` adds the frame log; without `KICK_MEASURE` it is a `sheet.mjs` trigger that returns at
+the press).
+
+- **The picker** (`Kick.start`, top row wins): vault kick (vaulting, or 0.15 s after), ledge kick (mantling, or 0.2 s
+  after), wall kick, air stomp (looking steeply down at a floored man), slide tackle, then a dash (during, or 0.25 s
+  after): forward within 60 degrees is the hop over a stunned man with room, else the dash kick; backward (over 120
+  degrees off the look) on the ground is the push-off back kick. Then the boost kick (in the air, Jump Jet, Space held,
+  0.5 s of fuel), the air kicks by keys (A/D tornado, W side kick, S knee, none dive kick), the ground stomp, the crouched
+  sweep, the run-in hop (W, 9 m/s or more, a stunned man within 3.2 m), roundhouse (A/D), **ground knee (S)** and the
+  Sparta kick (W or none). S + F on the ground is the knee now; the back kick is on a backward dash.
+- **Every kick:** damage and force x `kickSpeedScale(speed at the press)` (x1 at 12.5 m/s to x1.75 at 30; the dash, back
+  and boost kicks count at least 26). On the first contact the flat speed is kept: min(30, max(speed at the press, speed
+  at contact x 0.85)) along the way the body goes, each air kick keeping its own up speed (dive 7.6, side 5.2, knee 5.6,
+  tornado 5.4, wall 6.8). The dive, side and wall kicks lost their backward rebound and the slide tackle its slowdown
+  (`hitKeep`): the tackle keeps the speed it had at the press, its own surge not kept. The dash kick keeps max(speed before
+  the dash, 18), the boost max(press speed, 22) with 4 up. A kick that damaged a live man calls `player.refillMoves()` and
+  `player.kickContact()` once (the hop refills, no spring). The dead in front of the leg are punted at the first impact
+  (`gore.punt` with the move's row of `KICK_RULES.corpse.throws`, the bodies handed to `flight.watchCorpse`), a struck man
+  is handed to `flight.watch`, and the others are told with `MeleeShow.kick` (`melee:fx` kind `kick`). A punt that struck
+  nobody alive plays `kick_hit` at 0.8 with `impact_flesh` and a little blood.
+- **The flight tracker** (K2's `KickFlight`) is attached as `kicker.flight`; it is null until K2 is merged, and the calls
+  are skipped. Merge step: `this.flight = new KickFlight(ctx)` in the `Kick` constructor.
+- **In the air** (gore has him, not landed, hips 1.35 m or more over his floor): the air kicks home on him by his hips (2 m
+  further, preferred) and strike x1.5 damage, x1.3 force, callout `JUGGLE`; a grounded Sparta kick or roundhouse x1.75,
+  x1.5, `LAUNCH`, the legs aimed up at him (`kickAim`).
+- **Ground knee:** steps in 6 m/s for 0.12 s (toward a man within 3.2 m, at most 7, stopping 1.05 m short) and ends at rest;
+  strike 0.96 up. From 0.12 to 0.45 s of game time after its hit, F is read again (`canStart`; `Weapons.update` passes the
+  press while the knee runs), into the Sparta kick or the roundhouse only.
+- **Back kick on a backward dash:** K1's call beyond the plan: the dash would carry the body 2.3 m off before the boot
+  lands at 0.09 s, past any chaser, so the kick turns the dash into a 3 m/s skid until just after the hit
+  (`BACK_KICK.skid`), then the body goes on backward at max(8.5, max(speed before the dash, 18)), hit or miss.
+- **Foot contact (owner playtest, 2026-12-05).** The homing kicks (dive, side, knee, wall, dash, boost:
+  `LEG_CONTACT_MOVES`) land only where the leg is: a segment from the hip point (eye - 0.7 m) out `LEG_REACH[move]` (1.0 m,
+  the knee 0.55) toward the target, tilted at most 30 degrees (the boost 70), must come within his radius + 0.15 m of his
+  body (a vertical segment 0.2 to 1.5 m over his feet, or his hips +-0.3 m in the air). Passing over a man's head never hits
+  him. The homing flies the hip point to his chest and stops 0.85 of the leg's reach short, beside him, coming down at up to
+  12 m/s, and never slows the body below its own speed. `reachOf(move)` / `LEG_REACH` are the animators' numbers: the leg
+  must be at exactly that reach at `impactAt`. The ground kicks still strike within their `reach` from the eye.
+- **Times** (plan 3.15): every hit lands 0.03 to 0.05 s after `chamberEnd`: the Sparta kick and back kick 0.09, roundhouse
+  0.11, sweep 0.11, dive 0.08, side kick 0.10, knee 0.08, tornado 0.12, wall kick 0.09, tackle 0.08; see `kickData.ts`.
+
 ## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
 
 The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4.2). Nothing a player sees changed.

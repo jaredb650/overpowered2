@@ -292,6 +292,13 @@ export const BACK_KICK = {
   cooldown: 0.07,
   /** A hit throws you backward at max(this, the speed the dash kick keeps) (C21, 3.2). It no longer pushes on the press. */
   hitPushBack: 8.5,
+  /**
+   * K1's call (the plan did not see it): on a backward dash the body is 2.3 m further off by `impactAt`, past any chaser.
+   * So the kick plants: the dash becomes a skid back at `skid` m/s until just after the boot lands (`impactAt` +
+   * `skidAfter`), then the body goes on backward at max(`hitPushBack`, max(speed before the dash, 18)), hit or miss.
+   */
+  skid: 3,
+  skidAfter: 0.02,
   reach: 2.65,
   damage: 40,
   force: 210,

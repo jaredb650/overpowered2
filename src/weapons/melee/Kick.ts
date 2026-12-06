@@ -802,13 +802,18 @@ export class Kick {
     return 'kick';
   }
 
-  /** The push-off back kick, on a backward dash (C21): it strikes ahead; the dash is its push. */
-  private beginBackKick(_flat: THREE.Vector3): KickMove {
+  /**
+   * The push-off back kick, on a backward dash (C21): it strikes ahead; the dash is its push. The dash is held to a skid
+   * until the boot lands (or it would carry the body past any chaser first), then paid out backward (`BACK_KICK.skid`).
+   */
+  private beginBackKick(flat: THREE.Vector3): KickMove {
     const c = this.ctx;
     this.mode = 'backKick';
     this.duration = BACK_KICK.duration;
     this.floorScale();
     this.carry = Math.max(this.dashEntry, KICK_RULES.keepSpeed.dashCarryMin);
+    const out = Math.max(BACK_KICK.hitPushBack, this.carry);
+    this.lunge(-flat.x, -flat.z, BACK_KICK.skid, BACK_KICK.impactAt + BACK_KICK.skidAfter, out);
     c.viewmodel.kick?.('backKick', BACK_KICK.duration);
     this.cue('backKick', 'start');
     return 'backKick';

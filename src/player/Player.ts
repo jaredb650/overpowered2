@@ -1378,7 +1378,7 @@ export class Player implements PlayerSystem {
   private applySoftCap(h: number): void {
     const s = this.speed;
     const cap = T.softCap * this.modifiers.speed;
-    if (s <= cap || this.dashT > 0 || this.flung) return;
+    if (s <= cap || this.dashT > 0 || this.flung || this.boostT > 0) return;
     const limited = softLimit(s, cap, T.softDrag, h);
     const k = limited / s;
     this.v.x *= k;
