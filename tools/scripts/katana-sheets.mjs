@@ -28,6 +28,9 @@ const IMPACT = process.env.KAT_IMPACT;
 const SINK = Number(process.env.KAT_SINK ?? 0.3);
 const LOG = process.env.KAT_LOG === '1';
 const ENERGY = KAT === 'energy' || process.env.KAT_ENERGY === '1';
+// KAT=poses KAT_POSES=<file.json>: stills of given poses ([[x, y, z, eulerX, eulerY, eulerZ], ...], the clip's own form),
+//   one every 48 ms (--every 48 --frames <count>), through the clip's `clipProbe`: for judging a pose before it is in a move.
+const POSES = KAT === 'poses' ? JSON.parse((await import('node:fs')).readFileSync(process.env.KAT_POSES, 'utf8')) : null;
 const BURY = process.env.KAT_BURY ? { hit: 0.6, kill: 0.7 }[process.env.KAT_BURY] ?? 0 : 0;
 
 /** Move lengths at normal speed (seconds) and the plan's hit share of each (section 3, "Contact times"). */
@@ -86,6 +89,8 @@ function schedule() {
     ];
     pts.forEach(([x, y], i) => deflect(0.45 + i * 0.1, x, y, false));
     q.push([1.75, 'charge', 0]);
+  } else if (KAT === 'poses') {
+    // Nothing scheduled: the poses are shown by the clock below.
   } else if (KAT === 'sink') {
     // At rest, where the blade stands up full length: hidden from 0.2 s to 0.6 s.
     q.push([0.2, 'sink', SINK], [0.6, 'sink', 0]);
@@ -97,8 +102,9 @@ function schedule() {
 
 export default async function katanaSheets(page) {
   const q = schedule();
-  return page.evaluate(async ({ q, energy, log, bury }) => {
+  return page.evaluate(async ({ q, energy, log, bury, poses }) => {
     const v = window.__vm;
+    const probe = poses ? (await import('/src/weapons/viewmodels/models/swordClip.ts')).clipProbe : null;
     // The clip's own module (the page's copy), for its time inside a move and the cuts' planes and beats.
     const clipMod = log ? await import('/src/weapons/viewmodels/models/swordClip.ts') : null;
     if (clipMod?.KATANA_BEATS) {
@@ -113,6 +119,7 @@ export default async function katanaSheets(page) {
     const update = r.update.bind(r);
     r.update = () => {
       const t = v.ctx.time.elapsed - t0;
+      if (probe) probe.pose = poses[Math.min(poses.length - 1, Math.max(0, Math.round(t / 0.048)))];
       while (q.length && t >= q[0][0] - 1e-6) {
         const [, what, ...args] = q.shift();
         kat.calls.push([+t.toFixed(3), what, ...args]);
@@ -163,5 +170,5 @@ export default async function katanaSheets(page) {
       if (log && a.contact >= 0 && a.contact < 0.1) console.error(`[kat] t=${(v.ctx.time.elapsed - t0).toFixed(3)} contact ${a.contactKind} +${(a.contact * 1000).toFixed(0)} ms swingP=${a.swingP.toFixed(3)}`);
     };
     return { scene: q.map(e => e.slice()), energy };
-  }, { q, energy: ENERGY, log: LOG, bury: BURY });
+  }, { q, energy: ENERGY, log: LOG, bury: BURY, poses: POSES });
 }
