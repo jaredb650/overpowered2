@@ -306,10 +306,28 @@ export async function during(page) {
           run(() => { P.pitch = -1.05; }), wait(4), press('fire', true), wait(4), press('fire', false), until(idle), wait(40),
         ];
       } else if (KAT === 'gash') {
+        // One trooper who neither dies nor loses a limb, so every swing is a gash: the chain's three (the steep cut, the rising
+        // diagonal, the flat one), then the camera 1.1 m in front of him, held while the cuts bleed.
         steps = [
-          wait(8), placeAt('trooper', 2.2, 0, 5000), wait(20), run(() => { P.pitch = -0.12; }),
-          // The chain held through its three swings: the steep cut, the rising diagonal, the flat one.
-          press('fire', true), until(() => a.swing === 'light3' && a.swingP > 0.5), press('fire', false), until(idle), wait(180),
+          wait(8), run(() => {
+            const m = lab.spawner.place('trooper', at(2.2, 0), 'off');
+            if (m) { m.health = m.maxHealth = 1e6; for (const r of m.limbHp.keys()) m.limbHp.set(r, 1e9); m.yaw = P.yaw; }
+            window.__gashed = m;
+            note('placed');
+          }), wait(20), run(() => { P.pitch = -0.16; }),
+          press('fire', true), until(() => a.swing === 'light3' && a.swingP > 0.5), press('fire', false), until(idle), wait(20),
+          // The swings put him down: wait for him to be back on his feet (6 s at most), then step in.
+          (() => { let n = 0; return () => { const e = window.__gashed; return ++n > 360 || !e || (!e.downed && !(e.rising > 0) && !(e.stagger > 0)); }; })(),
+          run(() => {
+            const e = window.__gashed;
+            if (!e) return;
+            const f = [Math.sin(e.yaw), Math.cos(e.yaw)];
+            P.teleport(new V(e.position.x + f[0] * 1.1, e.position.y + 0.1, e.position.z + f[1] * 1.1), 0);
+            P.velocity.set(0, 0, 0);
+            P.yaw = Math.atan2(f[0], f[1]);
+            P.pitch = -0.32;
+            note('close');
+          }), wait(200),
         ];
       } else if (KAT === 'reel') {
         const health = window.__reelHealth ?? [];

@@ -45,6 +45,7 @@ import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeA
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { edgeOf, STAB_HOLE, StabBook, stabHoles } from './stabHole';
+import { bladeGashes, GASH } from './bladeGash';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
@@ -2755,8 +2756,11 @@ export class Gore implements GoreSystem {
     } else {
       // A katana's stab in the trunk bleeds from where it went in and where it came out (stabHole), not as a cut.
       const stab = stabHoles(damage) && this.stabHole(char, damage, opts?.holdOpen === true);
+      // A katana's gash bleeds from its lower lip, along it (bladeGash.ts); the energy blade's is a glowing seam that bleeds
+      // nothing (`cutLine`, as an execution's glowing cut line).
+      const gash = !stab && bladeGashes(damage) && this.gashBleed(char, damage);
       if (
-        !stab && !opts?.skipSurfaceBleed
+        !stab && !gash && !opts?.skipSurfaceBleed
         && damage.bone !== undefined && damage.bone >= 0
         && (damage.type === 'bullet' || damage.type === 'pellet' || damage.type === 'slash' || damage.type === 'melee' || damage.type === 'explosive')
       ) {
@@ -2771,6 +2775,30 @@ export class Gore implements GoreSystem {
       this.blood.onHit(char, damage, severity);
     }
     return broke;
+  }
+
+  /**
+   * The katana's gash, bleeding (bladeGash.ts): a bleed on its lower lip every `GASH.lipEvery` along it, each soaking only a
+   * little round itself so what shows is the streaks running down from the cut; the middle one heavier on a long or deep cut.
+   * The energy blade's cut: the glowing seam along the plane, sparks, no blood. True when it took the hit's bleeding.
+   */
+  private gashBleed(char: CharacterInstance, damage: DamageInfo): boolean {
+    if (damage.vaporize) {
+      if (damage.slicePlaneNormal) this.katana.cutLine(char, damage.point, damage.slicePlaneNormal, true, true);
+      return true;
+    }
+    const w = this.wounds;
+    if (!w.gashed) return false;
+    const line = w.gashLine;
+    const scale = char.rig.height / 1.85;
+    const heavy = line.half * 2 > 0.25 * scale || damage.amount >= 60;
+    _v.copy(damage.dir).negate();
+    for (let i = 0; i < line.lipCount; i++) {
+      const middle = i === line.lipCount >> 1;
+      _ov.set(line.lips[i * 3]!, line.lips[i * 3 + 1]!, line.lips[i * 3 + 2]!);
+      this.surfaceBlood.bleedWound(char, { bone: line.lipBones[i]!, point: _ov, normal: _v, tier: heavy && middle ? 2 : 1, soak: GASH.soak });
+    }
+    return true;
   }
 
   /** The stab holes each body has (stabHole.ts `StabBook`), so a flurry's stabs into one spot are one hole. */
