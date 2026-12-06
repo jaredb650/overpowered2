@@ -135,6 +135,56 @@ describe('cutMesh', () => {
     }
     expect(best).toBeLessThan(10);
   });
+
+  it('repairs backwards-wound skin triangles and emits BackSide lining when alwaysLining is true', () => {
+    // Flip a few triangles' index winding while keeping outward vertex normals; sealGaps must fix winding.
+    const s = new THREE.SphereGeometry(0.15, 16, 12);
+    const idx = s.getIndex()!;
+    for (let i = 0; i < 30; i += 3) {
+      const a = idx.getX(i);
+      idx.setX(i, idx.getX(i + 1));
+      idx.setX(i + 1, a);
+    }
+    const r = cutMesh(s, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), undefined, undefined, undefined, {
+      trunkArea: 0.012,
+      alwaysLining: true,
+    });
+    expect(r.above.length).toBe(1);
+    expect(r.below.length).toBe(1);
+    for (const side of [...r.above, ...r.below]) {
+      expect(side.hasLining).toBe(true);
+      const liningGrp = side.geometry.groups.find(g => g.materialIndex === 2);
+      const skinGrp = side.geometry.groups.find(g => g.materialIndex === 0);
+      expect(skinGrp && skinGrp.count > 0).toBe(true);
+      expect(liningGrp && liningGrp.count).toBe(skinGrp!.count);
+    }
+
+    // Without cavity or alwaysLining (e.g. machine), no Group 2 lining is emitted.
+    const rPlain = cutMesh(new THREE.SphereGeometry(0.15, 12, 8), new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0));
+    for (const side of [...rPlain.above, ...rPlain.below]) {
+      expect(side.hasLining).toBe(false);
+      expect(side.geometry.groups.some(g => g.materialIndex === 2)).toBe(false);
+    }
+  });
+
+  it('bridges concentric outer armor shell to open torso cavity with cut-muscle cap triangles', () => {
+    // Concentric outer vest cylinder (r=0.22) surrounding an open torso cylinder (r=0.17).
+    const torso = new THREE.CylinderGeometry(0.17, 0.17, 0.8, 24, 1, false);
+    const vest = new THREE.CylinderGeometry(0.22, 0.22, 0.5, 24, 1, false);
+    const merged = mergeIndexed([torso, vest]);
+    const r = cutMesh(merged, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), undefined, undefined, undefined, {
+      trunkArea: 0.012,
+      alwaysLining: true,
+    });
+    expect(r.above.length).toBeGreaterThanOrEqual(1);
+    expect(r.below.length).toBeGreaterThanOrEqual(1);
+    for (const side of [...r.above, ...r.below]) {
+      const capGrp = side.geometry.groups.find(g => g.materialIndex === 1);
+      expect(capGrp && capGrp.count).toBeGreaterThan(0);
+      expect(side.hasCavity).toBe(true);
+      expect(side.hasLining).toBe(true);
+    }
+  });
 });
 
 function flip(g: THREE.BufferGeometry): void {

@@ -802,7 +802,21 @@ export interface GoreSystem extends GameSystem {
   releaseChar?(char: CharacterInstance): void;
   /** Registers a floor blood pool at (x, y, z) so footsteps, splashes and body soaking see it as wet blood. */
   poolBlood?(x: number, y: number, z: number, radius?: number): void;
+  /** Extends nearby pre-spray held katana slices during an active combo swing/input so rapid follow-up slashes connect. */
+  extendHeldSlices?(origin: THREE.Vector3, radius: number): void;
+  /** Queries currently held (pre-slide, pre-spray-committed) sliced bodies within reach/cone of a katana swing. */
+  queryHeldSlices?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[];
+  /** Adds a follow-up cut plane onto a held sliced body (returns true when accepted and split). */
+  addSliceCut?(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean;
   clear(): void;
+}
+
+export interface HeldSliceTarget {
+  readonly handle: unknown;
+  readonly center: THREE.Vector3;
+  readonly radius: number;
+  readonly cuts: number;
+  readonly maxCuts: number;
 }
 
 export interface CorpseHit {
@@ -852,6 +866,7 @@ export interface EmitterHandle {
 }
 
 export type BloodPuffKind = 'bullet' | 'headshot' | 'headburst' | 'shotgun' | 'limb' | 'blowout' | 'gib';
+export type SliceFxKind = 'blood' | 'vaporize' | 'machine' | 'sooted';
 
 export interface FxSystem extends GameSystem {
   /** Primes soft-depth defines and empty ring warm-ups during load so FX shaders compile off the main thread. */
@@ -908,6 +923,16 @@ export interface FxSystem extends GameSystem {
    * `scale` multipliers size; `kind` chooses silhouette ('bullet', 'headshot', 'shotgun', 'blowout', 'gib').
    */
   bloodPuff?(position: THREE.Vector3, dir: THREE.Vector3, weight?: number, scale?: number, kind?: BloodPuffKind): void;
+  /**
+   * Immediate Beat 1 line-shaped puff/splatter along the exact cut chord (`segments`: 9-tuples from `planeSegments`,
+   * `ax,ay,az, bx,by,bz, nx,ny,nz`). Non-blood kinds emit plasma/metal sparks or dry ash along the line.
+   */
+  sliceLinePuff?(segments: readonly number[], tangent: THREE.Vector3, normal: THREE.Vector3, kind?: SliceFxKind): void;
+  /**
+   * Beat 2 pre-separation pressurized arterial blood spray jets + crimson mist erupting outward along a sealed cut seam
+   * right before held pieces slide apart. Non-blood kinds emit a crisp spark/ember pop instead.
+   */
+  sliceSeamSpray?(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;

@@ -9,13 +9,13 @@ import * as THREE from 'three';
 import { clamp, rand } from '../core/math';
 import type {
   BeamKind, BloodPuffKind, Ctx, EmitterHandle, EmitterPreset, ExplosionOptions, FxSystem, GameEvents, MuzzleKind, SlashKind,
-  SurfaceKind, TracerKind,
+  SliceFxKind, SurfaceKind, TracerKind,
 } from '../core/contracts';
 import { FxCore } from './core';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
-import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst } from './recipes/blood';
+import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion } from './recipes/explosions';
@@ -213,6 +213,14 @@ class Fx implements FxSystem {
 
   bloodPuff(position: THREE.Vector3, dir: THREE.Vector3, weight?: number, scale?: number, kind?: BloodPuffKind): void {
     bloodPuff(this.core, position, dir, weight, scale, kind);
+  }
+
+  sliceLinePuff(segments: readonly number[], tangent: THREE.Vector3, normal: THREE.Vector3, kind?: SliceFxKind): void {
+    sliceLinePuff(this.core, segments, tangent, normal, kind);
+  }
+
+  sliceSeamSpray(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void {
+    sliceSeamSpray(this.core, segments, normal, kind, scale);
   }
 
   headBurst(position: THREE.Vector3, dir: THREE.Vector3): void {
