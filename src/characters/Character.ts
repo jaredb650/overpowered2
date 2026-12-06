@@ -249,7 +249,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
     v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
     n.copy(hit.dir).transformDirection(m);
   }
-  spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze ? WoundKind.dent : hit.kind) as WoundKindId;
+  spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze && hit.kind !== WoundKind.sear ? WoundKind.dent : hit.kind) as WoundKindId;
   spec.nx = n.x; spec.ny = n.y; spec.nz = n.z;
   spec.radius = hit.radius;
   spec.depth = hit.depth;
@@ -654,13 +654,14 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     let hole = 0;
     for (let q = 0; q < wounds; q++) {
       const o = w0 + q * WOUND_TEXELS * 4;
+      const wKind = Math.floor(d[o + 11]!) & 7;
       const r = d[o + 7]!;
       const dx = x - d[o]!, dy = y - d[o + 1]!, dz = z - d[o + 2]!;
       // Below the wound counts for more: blood runs down.
       const dist = Math.hypot(dx, dy > 0 ? dy : dy * 0.55, dz);
       // The skin shader's own reach for a stain (`STAIN_RADII`, `STAIN_MARGIN`), and it runs further on a wetter body.
       const reach = (r * STAIN_RADII + STAIN_MARGIN) * (1 + wet * 0.5);
-      if (dist < reach) stain = Math.max(stain, 1 - dist / reach);
+      if (wKind !== WoundKind.sear && wKind !== WoundKind.burn && wKind !== WoundKind.dent && dist < reach) stain = Math.max(stain, 1 - dist / reach);
       if (dist < r) hole = Math.max(hole, 1 - dist / r);
     }
     let mapBlood = 0;

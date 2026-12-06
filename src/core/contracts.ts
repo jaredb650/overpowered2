@@ -125,6 +125,17 @@ export interface DamageInfo {
     hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
     reveal?: boolean;
   };
+  /**
+   * An explicit stab wound (gore/stabHole.ts): blade size (`katana` 3×6 cm or `knife` 1.5×3 cm), whether it bores
+   * all the way through (`through`), optional world-space slot long-axis (`edge`), and optional nearest-skin snap (`snap`)
+   * for joints such as the neck/collar notch.
+   */
+  stab?: {
+    blade: 'katana' | 'knife';
+    through?: boolean;
+    edge?: THREE.Vector3;
+    snap?: boolean;
+  };
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */

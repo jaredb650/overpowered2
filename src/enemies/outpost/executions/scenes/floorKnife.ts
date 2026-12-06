@@ -18,6 +18,7 @@
  *     end (E3).
  */
 import * as THREE from 'three';
+import { HumanoidBone as HB } from '../../../../characters/rig';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { inCubic, inOut, outCubic, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import type { Model } from '../../../../weapons/viewmodels/kit/model';
@@ -423,7 +424,13 @@ const scene: ExecScene = {
     { t: KILL, sound: 'exec_stab_grunt', at: 'head', volume: 0.88 },
     { t: KILL, sound: 'vox_choke', at: 'head', volume: 0.22 },
     { t: KILL, blood: 'head', amount: 2.2, dir: [0.3, 0.85, -0.45] },
-    { t: KILL, mark: 'head', severity: 1.0, type: 'slash' },
+    {
+      t: KILL, mark: 'head', severity: 1.0, type: 'slash',
+      entry: { at: 'head', off: STAB_OFF },
+      bone: HB.head,
+      dir: [0, -0.94, 0.34],
+      stab: { blade: 'knife', through: false, snap: true },
+    },
     { t: KILL, kick: [-0.075, 0] },
     { t: KILL, shake: 0.38 },
     { t: KILL, fov: [-3.5, 0.18] },

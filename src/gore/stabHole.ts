@@ -12,11 +12,25 @@ import * as THREE from 'three';
 import type { CapsuleHit, CharacterInstance, DamageInfo } from '../core/contracts';
 import { HumanoidBone as H } from '../characters/rig';
 import { DevFlags } from '../core/devflags';
+import { findNearestTri, type WalkMesh } from '../characters/anatomy/bloodSurface';
 import { boneRay, boneRayContact, rayBones } from './raycast';
 import { markSevered, rigInfo, type RigInfo } from './rigInfo';
 
 const isHumanoidRig = (rig: RigInfo['rig']): boolean =>
   rig.bones.length > H.footR && rig.bones[H.upperArmL]?.name === 'upperArmL' && rig.bones[H.footR]?.name === 'footR';
+
+export interface StabBladeSpec {
+  readonly slot: { readonly half: number; readonly radius: number; readonly depth: number };
+  readonly exit: { readonly half: number; readonly radius: number };
+  readonly radius: number;
+  readonly offset: number;
+  readonly ragged: number;
+  readonly bleed: number;
+  readonly soak: number;
+  readonly soakMost: number;
+}
+
+export type StabBlade = 'katana' | 'knife';
 
 export const STAB_HOLE = {
   /**
@@ -63,6 +77,35 @@ export const STAB_HOLE = {
   gush: { jet: 0.75, drops: 5 },
 } as const;
 
+/** Shiv / knife stab slot: ~1.5 cm wide by ~3 cm long (`2 * radius` by `2 * half`). */
+export const STAB_KNIFE: StabBladeSpec = {
+  slot: { half: 0.015, radius: 0.0075, depth: 0.065 },
+  exit: { half: 0.017, radius: 0.009 },
+  radius: 0.008,
+  offset: 0.0075,
+  ragged: 0.14,
+  bleed: 12,
+  soak: 0.4,
+  soakMost: 0.016,
+};
+
+export const STAB_BLADES: Readonly<Record<StabBlade, StabBladeSpec>> = {
+  katana: STAB_HOLE,
+  knife: STAB_KNIFE,
+};
+
+export interface StabConfig {
+  blade: StabBlade;
+  spec: StabBladeSpec;
+  through: boolean;
+  energy: boolean;
+  snap: boolean;
+  explicit: boolean;
+  edge?: THREE.Vector3;
+}
+
+const _cfg: StabConfig = { blade: 'katana', spec: STAB_HOLE, through: true, energy: false, snap: false, explicit: false };
+
 /** A stab of the katana: its right-click thrust, or one of the flurry's stabs. Not the energy blade: it cauterizes. */
 export function isKatanaThrust(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize'>): boolean {
   return d.type === 'slash' && !d.vaporize && (d.source === 'sword_stab' || d.source === 'sword_flurry');
@@ -79,16 +122,54 @@ export const isArmStabBone = (bone: number | undefined): boolean =>
 export const STAB_THROUGH_REACH = 0.75;
 
 /**
- * The bones a stab bores through: the trunk, and since 2026-12-06 the arms and the legs, hands and feet with them (owner:
- * "Make sure you're poking holes in the forearm. I noticed it was doing slash damage onto the forearms and not holes"). Not
- * the neck or the head: a stab there is the head's own (a beheading, a burst).
+ * The bones a combat katana thrust bores through: the trunk, and since 2026-12-06 the arms and the legs, hands and feet with
+ * them (owner: "Make sure you're poking holes in the forearm. I noticed it was doing slash damage onto the forearms and not
+ * holes"). Not the neck or the head: a combat stab there is the head's own (a beheading, a burst).
  */
 export const isStabBone = (bone: number | undefined): boolean =>
   bone !== undefined && bone >= H.hips && bone <= H.footR && bone !== H.neck && bone !== H.head;
 
-/** Whether a stab draws a hole: a katana thrust that struck a man's trunk or a limb. */
-export function stabHoles(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize' | 'bone'>): boolean {
-  return DevFlags.stabHole && isKatanaThrust(d) && isStabBone(d.bone);
+/** Bones that can take an explicit execution stab hole (`d.stab`): trunk, neck, and head. */
+export const isExplicitStabBone = (bone: number | undefined): boolean =>
+  bone === H.hips || bone === H.spine || bone === H.chest || bone === H.neck || bone === H.head;
+
+/**
+ * Resolves the blade spec and options for any stab that should leave a real stab hole:
+ * - explicit `d.stab` (execution stabs: knife or katana, trunk/neck/head, through or entry-only, steel or energy);
+ * - combat katana thrusts (`sword_stab`, `sword_flurry`) in the trunk or limbs (steel or energy).
+ * Returns null if the hit is not a stab hole.
+ */
+export function stabConfigOf(
+  d: Pick<DamageInfo, 'type' | 'source' | 'vaporize' | 'bone' | 'stab'>,
+  out: StabConfig = _cfg,
+): StabConfig | null {
+  if (!DevFlags.stabHole || d.type !== 'slash') return null;
+  if (d.stab && isExplicitStabBone(d.bone)) {
+    out.blade = d.stab.blade;
+    out.spec = STAB_BLADES[d.stab.blade];
+    out.through = d.stab.through === true;
+    out.energy = d.vaporize === true;
+    out.snap = d.stab.snap === true;
+    out.explicit = true;
+    out.edge = d.stab.edge;
+    return out;
+  }
+  if ((d.source === 'sword_stab' || d.source === 'sword_flurry') && isStabBone(d.bone)) {
+    out.blade = 'katana';
+    out.spec = STAB_HOLE;
+    out.through = true;
+    out.energy = d.vaporize === true;
+    out.snap = false;
+    out.explicit = false;
+    out.edge = undefined;
+    return out;
+  }
+  return null;
+}
+
+/** Whether a stab draws a hole: a katana thrust in the trunk/limbs, or an explicit stab on trunk/neck/head. */
+export function stabHoles(d: Pick<DamageInfo, 'type' | 'source' | 'vaporize' | 'bone' | 'stab'>): boolean {
+  return stabConfigOf(d) !== null;
 }
 
 const _stabSkip = new Uint8Array(64);
@@ -154,13 +235,113 @@ export function stabScale(bone: number, radius: number | undefined): number {
 }
 
 /**
- * The line along the blade's edge at a stab going `dir`: the world's up, square to the blade. A stab straight down (or up)
- * has no up square to it: the world's x is used. Written to `out` and returned.
+ * The line along the blade's edge at a stab going `dir`: `preferred` when given (projected square to `dir`), else
+ * the world's up square to the blade (or world x for a vertical stab). Written to `out` and returned.
  */
-export function edgeOf(dir: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+export function edgeOf(dir: THREE.Vector3, out: THREE.Vector3, preferred?: THREE.Vector3): THREE.Vector3 {
+  if (preferred && preferred.lengthSq() > 1e-6) {
+    out.copy(preferred).addScaledVector(dir, -preferred.dot(dir));
+    if (out.lengthSq() > 1e-4) return out.normalize();
+  }
   out.set(0, 1, 0).addScaledVector(dir, -dir.y);
   if (out.lengthSq() < 1e-4) out.set(1, 0, 0).addScaledVector(dir, -dir.x);
   return out.normalize();
+}
+
+/**
+ * Builds an orthonormal `(outDir, outEdge)` stab frame. When `preferred` is given (e.g. horizontal left-to-right on
+ * a neck stab), `outEdge` keeps `preferred`'s exact direction and `outDir` is orthogonalized against it so `placeWound`
+ * never tilts the slot's long axis away from `preferred`.
+ */
+export function alignStabFrame(
+  dir: THREE.Vector3,
+  preferred: THREE.Vector3 | undefined,
+  outDir: THREE.Vector3,
+  outEdge: THREE.Vector3,
+): void {
+  if (dir.lengthSq() > 1e-8) outDir.copy(dir).normalize();
+  else outDir.set(0, 0, -1);
+  if (preferred && preferred.lengthSq() > 1e-6) {
+    outEdge.copy(preferred).normalize();
+    outDir.addScaledVector(outEdge, -outDir.dot(outEdge));
+    if (outDir.lengthSq() < 1e-4) {
+      outDir.set(0, -1, 0).addScaledVector(outEdge, outEdge.y);
+      if (outDir.lengthSq() < 1e-4) outDir.set(0, 0, -1).addScaledVector(outEdge, outEdge.z);
+    }
+    outDir.normalize();
+    return;
+  }
+  edgeOf(outDir, outEdge);
+}
+
+interface WalkChar {
+  readonly a?: {
+    readonly walkMesh?: WalkMesh | null;
+    readonly bindPositions?: readonly THREE.Vector3[];
+  };
+}
+
+const _snapInv = new THREE.Matrix4();
+const _snapBary = new Float32Array(3);
+const _snapLocal = new THREE.Vector3();
+const _snapN = new THREE.Vector3();
+
+/**
+ * Snaps a world-space stab entry point onto the nearest skin triangle of `char`'s `WalkMesh` (searching across all
+ * bones so joint points like the neck/collar notch land cleanly on skin), clamped within `maxSnap` metres of the
+ * blade's entry point. Also writes an inward surface direction into `outDir` when snapped. Zero allocations.
+ */
+export function snapStabToSkin(
+  char: CharacterInstance,
+  bone: number,
+  worldPoint: THREE.Vector3,
+  worldDir: THREE.Vector3,
+  maxSnap: number,
+  outPoint: THREE.Vector3,
+  outDir: THREE.Vector3,
+): boolean {
+  outPoint.copy(worldPoint);
+  if (worldDir.lengthSq() > 1e-8) outDir.copy(worldDir).normalize();
+  else outDir.set(0, 0, -1);
+
+  const bObj = char.bones[bone];
+  const a = (char as unknown as WalkChar).a;
+  const mesh = a?.walkMesh;
+  const bind = a?.bindPositions?.[bone];
+  if (!bObj || !mesh || !bind || mesh.triCount === 0) return false;
+
+  bObj.updateWorldMatrix(true, false);
+  _snapInv.copy(bObj.matrixWorld).invert();
+  _snapLocal.copy(worldPoint).applyMatrix4(_snapInv);
+  const bx = _snapLocal.x + bind.x;
+  const by = _snapLocal.y + bind.y;
+  const bz = _snapLocal.z + bind.z;
+
+  // Search full mesh (-1) so points sitting at a head/neck/shoulder joint find the nearest skin regardless of bone owner.
+  const tri = findNearestTri(mesh, -1, bx, by, bz, _snapBary);
+  if (tri < 0) return false;
+
+  const p = tri * 9;
+  const b0 = _snapBary[0]!, b1 = _snapBary[1]!, b2 = _snapBary[2]!;
+  const sx = mesh.triPos[p]! * b0 + mesh.triPos[p + 3]! * b1 + mesh.triPos[p + 6]! * b2;
+  const sy = mesh.triPos[p + 1]! * b0 + mesh.triPos[p + 4]! * b1 + mesh.triPos[p + 7]! * b2;
+  const sz = mesh.triPos[p + 2]! * b0 + mesh.triPos[p + 5]! * b1 + mesh.triPos[p + 8]! * b2;
+
+  let dx = sx - bx, dy = sy - by, dz = sz - bz;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist > maxSnap && dist > 1e-6) {
+    const k = maxSnap / dist;
+    dx *= k; dy *= k; dz *= k;
+  }
+
+  _snapLocal.set(bx + dx - bind.x, by + dy - bind.y, bz + dz - bind.z);
+  outPoint.copy(_snapLocal).applyMatrix4(bObj.matrixWorld);
+
+  // Inward surface normal from the snapped triangle (negated outward face normal, transformed to world space).
+  const n3 = tri * 3;
+  _snapN.set(-mesh.triNormal[n3]!, -mesh.triNormal[n3 + 1]!, -mesh.triNormal[n3 + 2]!).transformDirection(bObj.matrixWorld);
+  if (_snapN.lengthSq() > 1e-6) outDir.copy(_snapN).normalize();
+  return true;
 }
 
 /** Floats a hole takes in `StabBook.at`: bone, x, y, z and its tag. */
@@ -168,7 +349,7 @@ const SLOT = 5;
 
 /**
  * The holes a body has, oldest first, in the struck bone's frame: a stab within `STAB_HOLE.same` of one is the same hole.
- * Each has a tag its bores carry (`Character.boreThrough`), so the oldest can be closed when a ninth comes (`evicted`).
+ * Each has a tag its bores carry (`Character.boreThrough`), so the oldest can be closed when a 13th comes (`evicted`).
  * `epoch` is the body's (a pooled body given back starts again).
  */
 export class StabBook {

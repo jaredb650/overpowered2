@@ -29,7 +29,7 @@ import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoI
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
-import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
+import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
 import { peelFrame } from '../gore/peelBuild';
 import { isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
@@ -1565,6 +1565,38 @@ export class DamageModel {
       if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
       this.shootOff(e, p, d, 1, d.dir);
     }
+  }
+
+  /**
+   * Bursts any armour plate still worn on `e` whose bounding box is pierced by a stab ray along `dir` through `point`
+   * (`armourStab`), reusing the same `platesCut` / `shootOff` burst as a katana cut. Returns the bitmask of burst plates.
+   */
+  stabArmour(e: Enemy, point: THREE.Vector3, dir: THREE.Vector3, d: DamageInfo): number {
+    const plates = e.plates;
+    if (plates.length === 0) return 0;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    if (!any) return 0;
+    const mask = armourStab(_piecesOn, point, dir);
+    if (mask === 0) return 0;
+    this.platesCut(e, mask, d);
+    return mask;
   }
 
   /**

@@ -35,6 +35,8 @@ import type { SpurtField } from './spurt';
 export const SurfaceBloodTuning = {
   maxBodies: BLOOD_MAP_LAYERS,
   maxEmittersPerBody: 6,
+  /** Hard global cap across all bleeding bodies combined. */
+  maxEmittersTotal: 48,
   maxDroplets: 192,
   /** Maximum triangle crossings a single droplet may traverse in one frame. */
   maxCrossingsPerStep: 4,
@@ -393,6 +395,9 @@ const _soak: SoakShape = { radius: 0, amount: 0, fresh: 0, gx: 0, gy: -1, gz: 0,
 const _ga = new THREE.Vector3();
 const _gb = new THREE.Vector3();
 const _gq = new THREE.Quaternion();
+const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08 };
+const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18 };
+const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12 };
 
 export class SurfaceBloodField {
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
@@ -588,7 +593,13 @@ export class SurfaceBloodField {
     }
 
     const wasActive = em.active;
-    if (!wasActive) resetEmitter(em);
+    if (!wasActive) {
+      resetEmitter(em);
+      // Enforce the global emitter cap across all bodies combined before activating a fresh slot.
+      while (this.activeEmitters >= SurfaceBloodTuning.maxEmittersTotal) {
+        if (!this.evictLowestGlobalEmitter()) break;
+      }
+    }
     const upgrade = wasActive && opts.tier > em.tier;
     const keepTier = wasActive ? (Math.max(em.tier, opts.tier) as BloodTier) : opts.tier;
     const effSpec = tiers()[keepTier];
@@ -815,7 +826,7 @@ export class SurfaceBloodField {
           const listener = this.ctx.player?.position;
           if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
             track.nextSquishAt = now + rand(1.3, 2.2);
-            this.ctx.audio?.play('blood_squish', { position: _worldPos, volume: 0.48, pitchJitter: 0.12 });
+            this.ctx.audio?.play('blood_squish', _squishOpts);
           }
         }
       }
@@ -996,8 +1007,8 @@ export class SurfaceBloodField {
           if (!listener || _worldPos.distanceToSquared(listener) <= 18 * 18) {
             this.lastDribbleAudioAt = now;
             t.nextDribbleAt = now + rand(4.5, 7.5);
-            const vol = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
-            this.ctx.audio?.play('blood_dribble', { position: _worldPos, volume: vol, pitchJitter: 0.08 });
+            _dribbleOpts.volume = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
+            this.ctx.audio?.play('blood_dribble', _dribbleOpts);
           } else {
             t.nextDribbleAt = now + 1.0;
           }
@@ -1513,15 +1524,69 @@ export class SurfaceBloodField {
       const listener = this.ctx.player?.position;
       if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
         this.lastSplashAudioAt = now;
-        this.ctx.audio?.play('blood_splash', { position: _worldPos, volume: 0.42, pitch: rand(1.05, 1.25), delay: 0.18 });
+        _splashOpts.pitch = rand(1.05, 1.25);
+        this.ctx.audio?.play('blood_splash', _splashOpts);
       }
     }
     this.dropletsDetached++;
   }
 
+  /** Evicts the single lowest-priority active emitter across all tracked bodies (dead before living, lower tier, older). */
+  private evictLowestGlobalEmitter(): boolean {
+    let victimTrack: BodyTrack | null = null;
+    let victimEm: BleedEmitter | null = null;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i]!;
+      if (!t.active) continue;
+      for (let j = 0; j < t.emitters.length; j++) {
+        const e = t.emitters[j]!;
+        if (!e.active) continue;
+        if (!victimEm) {
+          victimTrack = t;
+          victimEm = e;
+          continue;
+        }
+        const tDead = t.dead ? 1 : 0;
+        const vDead = victimTrack!.dead ? 1 : 0;
+        if (tDead > vDead
+          || (tDead === vDead && e.tier < victimEm.tier)
+          || (tDead === vDead && e.tier === victimEm.tier && e.started < victimEm.started)) {
+          victimTrack = t;
+          victimEm = e;
+        }
+      }
+    }
+    if (!victimEm || !victimTrack) return false;
+    if (victimEm.spurtId > 0) this.spurts.stop(victimEm.spurtId);
+    resetEmitter(victimEm);
+    this.syncBloodLayer(victimTrack, this.maxActiveTier(victimTrack) / 3);
+    return true;
+  }
+
   /** Active tracked bodies count, for diagnostics and tests. */
   get activeBodies(): number {
     return this.byChar.size;
+  }
+
+  /** Total active bleeding emitters across all tracked bodies, for diagnostics and tests. */
+  get activeEmitters(): number {
+    let n = 0;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i]!;
+      if (!t.active) continue;
+      for (let j = 0; j < t.emitters.length; j++) if (t.emitters[j]!.active) n++;
+    }
+    return n;
+  }
+
+  /** Active bleeding emitters on one character, for diagnostics and tests. */
+  activeEmittersOn(char: CharacterInstance): number {
+    const idx = this.byChar.get(char);
+    if (idx === undefined) return 0;
+    const t = this.bodies[idx]!;
+    let n = 0;
+    for (let j = 0; j < t.emitters.length; j++) if (t.emitters[j]!.active) n++;
+    return n;
   }
 
   /** Active walking surface droplets count, for diagnostics and tests. */
