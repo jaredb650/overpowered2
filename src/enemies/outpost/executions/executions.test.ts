@@ -392,6 +392,39 @@ describe('an execution on the real Outpost', () => {
     }
   });
 
+  it('muzzleGap is read at the contact\'s own moment: a socket crossing his chin at 18 m/s between frames reads 0, not a frame\'s travel', () => {
+    // The socket passes the point at exactly ct.t in continuous time; the frames (1/60 s) never land on it. The first frame at
+    // or after it alone reads up to 30 cm; the socket and the point carried to the moment read the true 0.
+    for (const at of [0.205, 0.2125]) {
+      const g = game();
+      const s = g.man();
+      s.injuries.condition = 'mortal';
+      const scene = { ...placeholder('pistol'), placeholder: false, props: [{ t: 0, prop: 'pistol' as const, hand: 'R' as const, show: true }],
+        contact: { t: at, at: 'chin' as const, prop: 'pistol' as const } };
+      g.x.scenes = [scene];
+      const root = new THREE.Group();
+      const muzzle = new THREE.Object3D();
+      root.add(muzzle);
+      new THREE.Scene().add(root);
+      const chin = new THREE.Vector3();
+      Object.assign(g.hands, {
+        propShown: () => true,
+        prop: () => ({ root, sockets: { muzzle } }),
+        // Each frame: the muzzle on his chin plus 18 m/s along x times how far this frame is from the contact.
+        solve: () => {
+          const t = (g.x as unknown as { run: { t: number } | null }).run?.t ?? 0;
+          s.e.char.root.updateMatrixWorld(true);
+          victimPoint(s.e.char, 'chin', undefined, chin);
+          root.position.copy(chin).add(new THREE.Vector3(18 * (t - at), 0, 0));
+        },
+      });
+      (g.ctx as { render: unknown }).render = { camera: new THREE.PerspectiveCamera(70), viewCamera: new THREE.PerspectiveCamera(70) };
+      expect(g.x.startOn(s, 'pistol')).toBe(true);
+      g.run(0.4);
+      expect(g.x.readMetrics().muzzleGap).toBeLessThan(0.5);
+    }
+  });
+
   it('riot men are never offered, nor a man out of reach (A3, A4)', () => {
     const g = game();
     const r = g.man('riot');
@@ -936,7 +969,12 @@ describe('the katana\'s core (katana plan piece E1)', () => {
   function tachi() {
     const root = new THREE.Group();
     const sock = (z: number, y = 0) => { const o = new THREE.Object3D(); o.position.set(0, y, z); root.add(o); return o; };
-    const sockets: Record<string, THREE.Object3D> = { guard: sock(0), tip: sock(-0.86), mono: sock(-0.66), gripR: sock(0.04), gripL: sock(0.19), gripRrev: sock(0.04) };
+    // The turned holds: the plain socket turned half a turn about the hilt's line (x and y negated), as models/sword.ts has them.
+    const turned = (z: number) => { const o = sock(z); o.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI); return o; };
+    const sockets: Record<string, THREE.Object3D> = {
+      guard: sock(0), tip: sock(-0.86), mono: sock(-0.66), gripR: sock(0.04), gripL: sock(0.19), gripRrev: sock(0.04),
+      gripRturn: turned(0.04), gripLturn: turned(0.19),
+    };
     new THREE.Scene().add(root);
     return { root, sockets, parts: {} };
   }
@@ -953,11 +991,10 @@ describe('the katana\'s core (katana plan piece E1)', () => {
     hands.propShown = (id: string) => id === 'katana' && shown;
     hands.setProp = vi.fn((id: string, _hand: string, show: boolean) => { if (id === 'katana') shown = show; });
     hands.gripTarget = vi.fn((_id: string, socket: string, p: THREE.Vector3, q: THREE.Quaternion) => {
-      // The wrist frame whose palm lands on the socket.
+      // As ExecHands.gripTarget: a grip socket is the wrist frame of a hand on it (the hands' root is the identity here).
       const s = model.sockets[socket]!;
       s.updateWorldMatrix(true, false);
-      q.copy(model.root.quaternion);
-      p.setFromMatrixPosition(s.matrixWorld).sub(palmOf(new THREE.Vector3(), q, new THREE.Vector3()));
+      s.matrixWorld.decompose(p, q, new THREE.Vector3());
     });
     hands.setKatana = vi.fn();
     hands.clipBlade = vi.fn();
@@ -1010,6 +1047,67 @@ describe('the katana\'s core (katana plan piece E1)', () => {
     // The energy blade counts only with the katana in hand.
     (k.weapons as { current: string }).current = 'smg';
     expect((k.x as unknown as { pickFacts(s: Soldier, st: string): { energy: boolean } }).pickFacts(s, 'mortal').energy).toBe(false);
+  });
+
+  it('the prop katana is the energy blade for the whole scene when the player\'s katana has it: set after own() resets it', () => {
+    for (const energy of [true, false]) {
+      const k = katanaGame(energy);
+      const s = k.man();
+      s.injuries.condition = 'mortal';
+      // As ExecHands: own() puts the prop back to steel, setKatana picks the blade.
+      let propEnergy: boolean | null = null;
+      const h = k.hands as unknown as { own(on: boolean): void; owns: boolean; setKatana: (o: { energy: boolean }) => void };
+      h.own = (on: boolean) => { h.owns = on; if (on) propEnergy = false; };
+      h.setKatana = o => { propEnergy = o.energy; };
+      expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+      expect(propEnergy).toBe(energy);
+      k.run(0.3);
+      expect(propEnergy).toBe(energy);
+    }
+  });
+
+  it('handoffJump leaves out a head cut off on the kill frame, and still counts one that only jumps', () => {
+    for (const cutOff of [true, false]) {
+      const k = katanaGame();
+      const s = k.man();
+      s.injuries.condition = 'mortal';
+      const base = placeholder('katanaRise');
+      let cutDone = false;
+      // As gore does: the head taken off (it leaves with the piece, or collapses) and its region marked severed.
+      (k.gore as unknown as { sever: unknown }).sever = vi.fn((char: CharacterInstance) => {
+        char.bones[HB.head]!.position.y += 0.09;
+        char.root.updateMatrixWorld(true);
+        if (cutOff) (char.severed as Set<string>).add('head');
+        return null;
+      });
+      k.x.scenes = [{
+        ...base, placeholder: false, killAt: 0.5, length: 0.8, drawAt: 0.65, props: [],
+        hooks: { frame: (api, t) => { if (!cutDone && t >= 0.5) { cutDone = true; api.sever('head'); } } },
+      }];
+      expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+      k.run(0.7);
+      const m = k.x.readMetrics();
+      if (cutOff) expect(m.handoffJump).toBeLessThan(1);
+      else expect(m.handoffJump).toBeGreaterThan(8);
+    }
+  });
+
+  it('api.sever with the energy blade cuts as the energy blade: the damage vaporizes (gore cauterizes the stump)', () => {
+    for (const energy of [true, false]) {
+      const k = katanaGame(energy);
+      const s = k.man();
+      s.injuries.condition = 'mortal';
+      const sever = vi.fn(() => null);
+      (k.gore as unknown as { sever: unknown }).sever = sever;
+      let done = false;
+      k.x.scenes = [{ ...placeholder('katanaRise'), placeholder: false, props: [],
+        hooks: { frame: (api) => { if (!done) { done = true; api.sever('head'); } } } }];
+      expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+      k.run(0.1);
+      expect(sever).toHaveBeenCalledTimes(1);
+      const d = (sever.mock.calls[0] as unknown as [unknown, unknown, DamageInfo])[2];
+      expect(d.vaporize === true).toBe(energy);
+    }
   });
 
   it('keepsGun: his gun stays in his hands until api.dropGun throws it (C7)', () => {
@@ -1228,10 +1326,39 @@ describe('the katana\'s core (katana plan piece E1)', () => {
     k.run(0.4);
     expect(k.hands.setProp).toHaveBeenCalledWith('katana', 'R', true, 'gripR');
     const gl = k.model.sockets.gripL!.getWorldPosition(new THREE.Vector3());
-    expect(palmOf(k.hands.L.position, k.hands.L.quaternion, new THREE.Vector3()).distanceTo(gl)).toBeLessThan(1e-6);
+    expect(k.hands.L.position.distanceTo(gl)).toBeLessThan(1e-6);
     k.run(0.6);
     const m = k.x.readMetrics();
     expect(m.gripErrL).toBeLessThan(0.1);
+  });
+
+  it('gripErrL compares palm with palm on every grip socket, the turned ones too, and still sees a hand off its grip', () => {
+    // A left hand exactly on its grip read 6.76 cm (the palm-to-wrist offset) when the palm was compared with the socket's
+    // origin, which is the wrist. Each socket: the hand on it reads under 0.1 mm; the same hand moved 3 cm reads 3 cm.
+    for (const socket of ['gripL', 'gripLturn']) {
+      for (const off of [0, 0.03]) {
+        const k = katanaGame();
+        const s = k.man();
+        s.injuries.condition = 'mortal';
+        const base = placeholder('katanaRise');
+        const key = (t: number) => ({ t, at: { grip: 'katana' as const, socket }, palm: [0, 0, -1] as [number, number, number], fingers: [0, 1, 0] as [number, number, number], pose: base.left[0]!.pose });
+        const shift = new THREE.Vector3(off, 0, 0);
+        const L = k.hands.L as { position: THREE.Vector3 };
+        k.x.scenes = [{
+          ...base, placeholder: false, killAt: 0.5, length: 0.8, drawAt: 0.65,
+          props: [{ t: 0.01, prop: 'katana', hand: 'R', show: true, socket: 'gripR' }, { t: 0.6, prop: 'katana', hand: 'R', show: false }],
+          left: [key(0), key(0.6)],
+          hooks: { frame: () => { k.model.root.position.set(0.1, -0.1, -0.4); k.model.root.rotation.set(0.6, 0.3, 0.2); k.model.root.updateMatrixWorld(true); } },
+        }];
+        // The hand put off its grip after the core places it: shifted `off` metres, as a solver that missed would leave it.
+        const solve = (k.hands as { solve: (...a: unknown[]) => void }).solve;
+        (k.hands as { solve: (...a: unknown[]) => void }).solve = (...a: unknown[]) => { L.position.add(shift); solve.apply(k.hands, a); };
+        expect(k.x.startOn(s, 'katanaRise')).toBe(true);
+        k.run(0.5);
+        const m = k.x.readMetrics();
+        expect(m.gripErrL).toBeCloseTo(off * 100, 2);
+      }
+    }
   });
 
   it('the katana\'s numbers come back from metrics(): roll outside and inside the turns, a cut, the flick (C9)', () => {

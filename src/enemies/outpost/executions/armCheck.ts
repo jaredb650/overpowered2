@@ -12,7 +12,10 @@
  * What it is and is not. The hands, the arm solver, the props and their sockets, the scene's own keys and its
  * `hooks.frame` are the game's. The man is a stand-in: a Trooper's skeleton in its rest pose, standing `dist` metres off
  * (on his knees he is lowered 0.46 m, as measured in the test page); his posture keys are not played, only his `pull`,
- * `lift` and `yaw`. The look aims at the framing's point on him with the scene's camera keys. So wrists, sleeves, screen
+ * `lift` and `yaw`. On `floor` and `downed` he lies down (`Lie`: on his back, his front or his left side; `layDown`):
+ * a floored man where the core puts him (`dist` off, head toward the player, then the keys), a downed man or a `ground`
+ * scene's man left where he fell, across the view with his head to the player's right and the floor under the scene's
+ * ground anchor (`ground.anchor`, else his head) `dist` off, as the core places the player beside him. The look aims at the framing's point on him with the scene's camera keys. So wrists, sleeves, screen
  * places and leads are within a few degrees and centimetres of the game's; the finish line's numbers still come from
  * `exec-measure.mjs`. Everything else a hook may call (gore, sounds, effects, kills) is a no-op here.
  */
@@ -20,7 +23,8 @@ import * as THREE from 'three';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
 import type { CharacterInstance } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
-import { smoothstep } from '../../../core/math';
+import { HumanoidBone as HB } from '../../../characters/rig';
+import { smoothstep, wrapAngle } from '../../../core/math';
 import { Arm } from '../../../weapons/viewmodels/arms';
 import { ExecHands, inView, palmOf, wristFrame } from '../../../weapons/viewmodels/execution';
 import { poseKatana } from '../../../weapons/viewmodels/katanaKit';
@@ -28,7 +32,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, span, topOf, victimPoint,
+  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, span, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -72,6 +76,10 @@ export interface CutReport {
 }
 export interface ArmReport {
   scene: string; body: Body;
+  /** How the stand-in lies on `floor` and `downed`; null standing or kneeling. */
+  lie: Lie | null;
+  /** The stand-in's pose and place in words (the report's second line). */
+  pose: string;
   rows: ArmRow[];
   /** The rows at the scene's own key times (hands, camera, victim, props, cuts, the kill). */
   keys: ArmRow[];
@@ -129,6 +137,23 @@ const nothing: unknown = new Proxy(function () {}, {
   apply: () => nothing,
 });
 
+/** How a lying stand-in lies: on his back (face up), his front (face down) or his left side (his right flank up). */
+export type Lie = 'back' | 'front' | 'side';
+export const LIES: readonly Lie[] = ['back', 'front', 'side'];
+/** Which way a body lies when nobody says: the core scripts a floored man prone (`scriptPosture(..., prone)`), a ragdoll on his back. */
+export const LIE_OF: Readonly<Record<'floor' | 'downed', Lie>> = { floor: 'front', downed: 'back' };
+/** In words, for the report. */
+const LIE_TEXT: Readonly<Record<Lie, string>> = { back: 'on his back, face up', front: 'on his front, face down', side: 'on his left side, his right flank up' };
+/**
+ * The prone crawl's hips (characters/animation/HumanoidAnimator.ts, `plan === 'crawl'`): `PRONE_HIP_Y` of his height up,
+ * `PRONE_HIP_Z` behind his root, pitched `PRONE_PITCH` so the spine runs along his front. On his side the hips sit
+ * `SIDE_RAISE` higher (half their width, not their depth: scene.ts BODY_HALF, 0.17 against 0.12 m).
+ */
+const PRONE_PITCH = 1.42;
+const PRONE_HIP_Y = 0.105;
+const PRONE_HIP_Z = -0.2;
+const SIDE_RAISE = 0.05;
+
 function standIn(type: EnemyId): CharacterInstance {
   const rig = rigFor(archetypeById(type));
   const root = new THREE.Group();
@@ -141,6 +166,59 @@ function standIn(type: EnemyId): CharacterInstance {
   return { archetype: type, rig, root, bones, severed: new Set() } as unknown as CharacterInstance;
 }
 
+/**
+ * Lays a stand-in down (`lie`): his hips as the prone crawl puts them, then turned about his spine. His head ends up toward
+ * his own front (+Z of his root), so his root's yaw still says which way he lies. Call once; the bones are not animated.
+ */
+export function layDown(char: CharacterInstance, lie: Lie): void {
+  const h = char.rig.height;
+  const hips = char.bones[HB.hips]!;
+  // About his spine first (his rest frame's Y): face down as is, face up half a turn, a quarter turn onto his left side.
+  const roll = lie === 'front' ? 0 : lie === 'back' ? Math.PI : -Math.PI / 2;
+  hips.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), PRONE_PITCH).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), roll));
+  hips.position.set(0, PRONE_HIP_Y * h + (lie === 'side' ? SIDE_RAISE : 0), PRONE_HIP_Z * h);
+  char.root.updateMatrixWorld(true);
+}
+
+/**
+ * A stand-in man for `body` (lying for `floor` and `downed`) and where his root sits before the scene's keys: `pos` and
+ * `yaw`. `ragdoll`: the keys do not move him (a downed man is a physics body the core leaves alone).
+ */
+export function stageStandIn(
+  body: Body, dist: number, opts: { type?: EnemyId; lie?: Lie; anchor?: VictimPoint | null } = {},
+): { char: CharacterInstance; lie: Lie | null; pos: THREE.Vector3; yaw: number; ragdoll: boolean; laid: boolean } {
+  const char = standIn(opts.type ?? 'trooper');
+  const lying = body === 'floor' || body === 'downed';
+  const lie = lying ? (opts.lie ?? LIE_OF[body]) : null;
+  if (lie) layDown(char, lie);
+  const pos = new THREE.Vector3(0, body === 'kneel' ? -KNEEL_DROP : 0, -dist);
+  let yaw = 0;
+  // Where he fell (a ragdoll, or a `ground` scene's man): the core stands the player `dist` from the floor under the anchor.
+  const laid = body === 'downed' || (lying && opts.anchor != null);
+  if (laid) {
+    yaw = Math.PI / 2;
+    char.root.position.set(0, 0, 0);
+    char.root.rotation.set(0, yaw, 0);
+    char.root.updateMatrixWorld(true);
+    const a = victimPoint(char, opts.anchor ?? 'head', undefined, new THREE.Vector3());
+    pos.set(-a.x, 0, -dist - a.z);
+  }
+  char.root.position.copy(pos);
+  char.root.rotation.set(0, yaw, 0);
+  char.root.updateMatrixWorld(true);
+  return { char, lie, pos, yaw, ragdoll: body === 'downed', laid };
+}
+
+/**
+ * The turn about `axis` (a unit vector, world) from orientation `from` to `to`, radians in (-PI, PI]. A quaternion and its
+ * negative are the same turn, so the raw `2 atan2` reads a still blade whose quaternion changed sign as a full turn
+ * (the 359 degree rolls of an edge pointing straight up); wrapped, as executions/index.ts measures `bladeRoll`.
+ */
+export function twistAbout(from: THREE.Quaternion, to: THREE.Quaternion, axis: THREE.Vector3): number {
+  const d = from.clone().invert().premultiply(to);
+  return wrapAngle(2 * Math.atan2(d.x * axis.x + d.y * axis.y + d.z * axis.z, d.w));
+}
+
 const deg = THREE.MathUtils.radToDeg;
 const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2]);
 
@@ -148,15 +226,15 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * Plays `scene` on `body` through the real hands and reports. `dt` is the step (1/120 s); `type` the stand-in's
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
-export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId } = {}): ArmReport {
+export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie } = {}): ArmReport {
   const dt = opts.dt ?? 1 / 120;
   const hands = realHands();
   const notes: string[] = [];
   const framing = scene.framing[body] ?? { dist: 0.6, aim: 'sternum' as VictimPoint, drop: 0 };
   if (!scene.framing[body]) notes.push(`the scene has no framing for ${body}: 0.6 m, aimed at his sternum, used`);
-  if (body === 'floor' || body === 'downed') notes.push(`no stand-in for a man on the floor: he is played standing (${body})`);
-  const char = standIn(opts.type ?? 'trooper');
-  const enemy = { alive: true, yaw: 0, position: char.root.position };
+  const stage = stageStandIn(body, framing.dist, { type: opts.type, lie: opts.lie, anchor: scene.ground?.anchor ?? null });
+  const char = stage.char;
+  const enemy = { alive: true, yaw: stage.yaw, position: char.root.position };
   const fov = scene.fov ?? SCENE_FOV;
   const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2));
   const camera = new THREE.PerspectiveCamera(fov, ASPECT);
@@ -276,7 +354,7 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     // Him: at `dist`, facing the player; the keys' pull, lift and turn, still for the last 0.10 s before the kill.
     const tv = scene.killAt - ROOT_STILL <= t && t <= scene.killAt ? scene.killAt - ROOT_STILL : t;
     let pull = 0, lift = 0, yaw = 0;
-    if (scene.victim.length > 0) {
+    if (scene.victim.length > 0 && !stage.ragdoll) {
       const first = scene.victim[0]!;
       if (tv < first.t) {
         const w = smoothstep(0, first.t, tv);
@@ -292,9 +370,10 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       }
     }
     if (!killed) {
-      char.root.position.set(0, (body === 'kneel' ? -KNEEL_DROP : 0) + lift, -framing.dist + pull);
-      char.root.rotation.set(0, yaw, 0);
-      enemy.yaw = yaw;
+      // The core's sum: his spot, `pull` along the way he faces, `lift` up, `yaw` on his own.
+      char.root.position.set(stage.pos.x + Math.sin(stage.yaw) * pull, stage.pos.y + lift, stage.pos.z + Math.cos(stage.yaw) * pull);
+      char.root.rotation.set(0, stage.yaw + yaw, 0);
+      enemy.yaw = stage.yaw + yaw;
       char.root.updateMatrixWorld(true);
     }
     // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until the kill.
@@ -318,6 +397,8 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       enemy.alive = false;
       hook('killed', () => scene.hooks?.killed?.(api));
     }
+    // As the core: inside a `turns` window a palm on the pommel slides round it.
+    hands.slideOnEnds(inWindows(scene.turns, t));
     handSide(scene.right, 'R', t);
     handSide(scene.left, 'L', t);
     hook('frame', () => scene.hooks?.frame?.(api, t, dt));
@@ -392,9 +473,7 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     if (!has(i) || !has(i - 1)) continue;
     const t = rows[i]!.t;
     if ((scene.turns ?? []).some(x => t > x.from && rows[i - 1]!.t < x.to)) continue;
-    const d = world[i - 1]!.q.clone().invert().premultiply(world[i]!.q);
-    const axis = new THREE.Vector3(0, 0, -1).applyQuaternion(world[i]!.q);
-    sum += 2 * Math.atan2(d.x * axis.x + d.y * axis.y + d.z * axis.z, d.w);
+    sum += twistAbout(world[i - 1]!.q, world[i]!.q, new THREE.Vector3(0, 0, -1).applyQuaternion(world[i]!.q));
     roll = Math.max(roll, Math.abs(deg(sum)));
   }
 
@@ -441,7 +520,12 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
   times.add(scene.killAt);
   times.add(scene.drawAt);
   const keys = [...times].filter(t => t <= end).sort((a, b) => a - b).map(t => rows[Math.min(rows.length - 1, Math.round(t / dt))]!);
-  return { scene: scene.id, body, rows, keys, cuts, worst, roll: +roll.toFixed(1), over, notes };
+  const pose = stage.lie === null
+    ? (body === 'kneel' ? `on his knees, ${framing.dist} m off` : `standing, ${framing.dist} m off`)
+    : `lying ${LIE_TEXT[stage.lie]}, ${stage.laid
+      ? `where he fell: across the view, head to the right, the floor under his ${scene.ground?.anchor ?? 'head'} ${framing.dist} m off`
+      : `where the core puts a floored man: ${framing.dist} m off, head toward the player, then the scene's keys`}`;
+  return { scene: scene.id, body, lie: stage.lie, pose, rows, keys, cuts, worst, roll: +roll.toFixed(1), over, notes };
 }
 
 function cutOf(
@@ -497,6 +581,7 @@ function handText(h: HandRow): string {
 export function armText(r: ArmReport): string {
   const out: string[] = [];
   out.push(`ARM CHECK  ${r.scene}  on ${r.body}  (a stand-in Trooper; the real hands, arms and props)`);
+  out.push(`The man: ${r.pose}.`);
   out.push('');
   out.push(r.over.length === 0 ? 'Nothing over the limits.' : `OVER THE LIMITS (${r.over.length}):`);
   for (const o of r.over) out.push(`  - ${o}`);

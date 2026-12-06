@@ -145,6 +145,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
   let downedLandedFrames = 0;
   let positionedForDowned = false;
   let downedReadyFrames = 0;
+  /** His own `holdout` from before the hold, while the hold stands in for it (null: not standing in). */
+  let heldOut: boolean | null = null;
   const hold = (): void => {
     if (!holding || !e.alive) return;
     if (state === 'downed') {
@@ -205,6 +207,18 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.velocity.set(0, 0, 0);
     e.yaw = 0;
     e.attack = null;
+    // A man on his feet with his gun keeps it until the scene starts. A kill nearby (the warm-up's) still scares him and
+    // the morale tick would break him about half a second later, dropping the gun (`Outpost.collapse`), and a scene that
+    // needs it (the katana's disarm) would not be offered. `collapse` passes over a man holding out, so he holds out while
+    // held; a panicked man's morale stays where it was put. `play()` gives him back his own `holdout`.
+    if ((state === 'stand' || state === 'panic') && s.weapon !== 'none') {
+      heldOut ??= s.holdout;
+      s.holdout = true;
+      if (state === 'panic') {
+        s.morale = 20;
+        s.state = 'panicked';
+      }
+    }
     // A prisoner or a cowering man is on his knees, as in the game once he has given up.
     if (state === 'kneel' || state === 'cower') pose(e, POSTURE[state]);
     // Friends hold still too, facing him, so every picture is the same.
@@ -286,6 +300,10 @@ export default async function executions(params: URLSearchParams): Promise<void>
     play(k: ExecId = kind, st?: State): boolean {
       if (st && st !== state) putInState(st);
       holding = false;
+      if (heldOut !== null) {
+        s.holdout = heldOut;
+        heldOut = null;
+      }
       e.scriptedNpc = false;
       e.dummy = false;
       if (side && state !== 'downed') {
@@ -339,13 +357,14 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const tick = (): void => {
     frames++;
     hold();
-    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground.
     if (warm && !warmed && frames > HOLD_FRAMES) {
       warmed = true;
       o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });
     }
     const downedOk = state !== 'downed' || downedReadyFrames >= 25;
-    if (holding && frames > SETTLE_FRAMES && downedOk && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground, with the side
+    // camera too: the seat holds the camera, not the player, who may still be falling, and a scene does not start in the air.
+    if (holding && frames > SETTLE_FRAMES && downedOk && p.state === 'ground' && (!phys || e.physical)) api.ready = true;
     const k = at % RING;
     // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
     ms[k] = (game as unknown as { cpuMs: number }).cpuMs;

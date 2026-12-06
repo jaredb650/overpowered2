@@ -904,7 +904,11 @@ socket, p, q)` moves the prop's hand so that socket lands on the frame; `gripTar
 from the hand target as it stands (the other hand's wrist frame, or the guard, or the sheath's line). `setKatana({ energy })`,
 `clipBlade(m | null)`, `trail(on, life?)`, `bladeBlood(0..1)`, `beam(0..1)` drive `katana` (`models/sword.ts` `katanaProp`).
 `solve(now?)`: `now` is the player clock (`ctx.time.playerElapsed`) the ribbon ages on; without it the ribbon steps 1/60 s a
-solve. `own()` resets the blade each scene: steel, whole, clean, lit, no ribbon.
+solve. `own()` resets the blade each scene: steel, whole, clean, lit, no ribbon; so the executions core calls `setKatana` after
+`own(true)`, or an energy blade's scene drew the steel prop (fixed on `katana/engine-fix`). **The player's own sword through a
+katana execution:** while `ExecHands.owns` and the weapon out is the sword, `Rig.spatterView` lays nothing on the sword's coat
+(the scene's kill is close and used to bloody it under the prop, so it was drawn back wet at the scene's end); the gloves still
+take their share (`execBlood.test.ts`). Other guns' executions keep the old rule.
 
 **The prop's blade** (`katanaProp`): its own copy of the gun surface (`vm-hard-exec`, the engine-patched `vm-hard` hook run
 first, then its own lines), its own glow materials and halo, so nothing reaches the player's sword or the arms.
