@@ -7,6 +7,7 @@
  * teammate immediately by shooting the tether line or snatch drone (`otprovost` `cutline`).
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../../enemies/outpost/overtime/models';
 import type { Ctx, ExplosionKind } from '../../core/contracts';
 import type { BossSegmentState } from '../../core/gameplay';
 import type { Enemy } from '../../enemies/Enemy';
@@ -22,11 +23,10 @@ import {
 import {
   createProvostDroneAirframe,
   dressMpDetailChar,
-  dressProvostChar,
   positionBeam,
   rayToPointDistance,
   rayToSegmentDistance,
-  setProvostCoatOff,
+  syncProvostBody,
   setProvostCrackle,
   setProvostLauncherBroken,
   type ProvostMarshalManager,
@@ -507,7 +507,7 @@ export class OvertimeBosses implements WorldModule {
     const rep = this.replicas.map.get(s.uid)?.enemy as Enemy | undefined;
     if (rep) {
       if (this.provostDressedUid !== s.uid) {
-        this.provostRig = dressProvostChar(rep.char, this.w.ctx);
+        this.provostRig = syncProvostBody(rep, this.w.ctx, s.coatOff);
         this.provostDressedUid = s.uid;
       }
       rep.isBoss = true;
@@ -519,7 +519,7 @@ export class OvertimeBosses implements WorldModule {
         broken: i < s.seg,
       }));
       rep.bossSegments = segs;
-      setProvostCoatOff(rep.char, s.coatOff);
+      if (this.provostRig?.coatOff !== s.coatOff) this.provostRig = syncProvostBody(rep, this.w.ctx, s.coatOff);
       setProvostLauncherBroken(rep.char, s.launcherBroken);
       if (this.provostRig) {
         const level = s.action === 'batonTell' ? 1.0 : s.action === 'batonSwing' ? 0.92 : s.coatOff ? 0.45 : 0.22;
@@ -531,6 +531,7 @@ export class OvertimeBosses implements WorldModule {
       if (this.dressedDetails.has(duid)) continue;
       const drep = this.replicas.map.get(duid)?.enemy;
       if (drep && drep.alive) {
+        swapEnemyArchetype(drep, this.w.ctx, 'ot_mp', { rebindHelmetProp: 'mpHelmet' });
         dressMpDetailChar(drep.char, this.w.ctx);
         this.dressedDetails.add(duid);
       }

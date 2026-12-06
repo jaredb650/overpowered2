@@ -366,6 +366,60 @@
    "bytes": 21632,
    "triangles": 598,
    "kind": "prop"
+  },
+  "ot_officer": {
+   "file": "ot_officer.bin",
+   "bytes": 701216,
+   "triangles": 13000,
+   "kind": "character"
+  },
+  "ot_item9": {
+   "file": "ot_item9.bin",
+   "bytes": 867708,
+   "triangles": 15924,
+   "kind": "character"
+  },
+  "ot_linked": {
+   "file": "ot_linked.bin",
+   "bytes": 770948,
+   "triangles": 13378,
+   "kind": "character"
+  },
+  "ot_rook": {
+   "file": "ot_rook.bin",
+   "bytes": 687012,
+   "triangles": 12500,
+   "kind": "character"
+  },
+  "ot_provost_coat": {
+   "file": "ot_provost_coat.bin",
+   "bytes": 753164,
+   "triangles": 14990,
+   "kind": "character"
+  },
+  "ot_provost_tunic": {
+   "file": "ot_provost_tunic.bin",
+   "bytes": 733136,
+   "triangles": 13968,
+   "kind": "character"
+  },
+  "ot_mp": {
+   "file": "ot_mp.bin",
+   "bytes": 753876,
+   "triangles": 12910,
+   "kind": "character"
+  },
+  "mpShield": {
+   "file": "mpShield.bin",
+   "bytes": 90300,
+   "triangles": 3400,
+   "kind": "prop"
+  },
+  "mpHelmet": {
+   "file": "mpHelmet.bin",
+   "bytes": 66208,
+   "triangles": 2396,
+   "kind": "prop"
   }
  }
 }

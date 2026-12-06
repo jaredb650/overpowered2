@@ -88,6 +88,7 @@ export class LabSpawner {
     this.enemies = ctx.enemies as unknown as EnemyManager;
     // The list has the Tallow zombies, whose models only the Crucible loads at boot. Any other map gets them now.
     void this.enemies.preloadTallow?.();
+    void this.enemies.preloadOvertime?.();
   }
 
   /** Writes where the crosshair lands on the floor, kept clear of walls and of the player, into `out`. */

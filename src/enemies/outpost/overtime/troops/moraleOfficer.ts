@@ -12,6 +12,7 @@
  *   events (`arrived`, `dead`, `captured`).
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../models';
 import { HumanoidBone as B } from '../../../../characters/rig';
 import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import { clamp, lerp } from '../../../../core/math';
@@ -86,8 +87,8 @@ const PISTOL_DARK = 0x1c2026;
 const PISTOL_GRIP = 0x4c301c;
 
 /** Megaphone slung vs raised speaking poses in `B.chest` local space. */
-const MEGA_SLUNG_POS = new THREE.Vector3(0.22, 0.01, 0.18);
-const MEGA_SLUNG_ROT = new THREE.Euler(0.18, 0.38, -0.20);
+const MEGA_SLUNG_POS = new THREE.Vector3(0.135, -0.035, 0.13);
+const MEGA_SLUNG_ROT = new THREE.Euler(0.28, 0.36, -0.18);
 const MEGA_RAISED_POS = new THREE.Vector3(0.0, 0.22, 0.28);
 const MEGA_RAISED_ROT = new THREE.Euler(-0.04, 0.02, 0.0);
 
@@ -247,6 +248,23 @@ function buildOfficerBootShin(m: ModelMaterials): THREE.Group {
   return m.group(b, m.nearby);
 }
 
+/** Sleek rounded conical military bullhorn for the baked `ot_officer` SDF model (replaces floating cube). */
+function buildConicalMegaphone(m: ModelMaterials): THREE.Group {
+  const b = new ModelBuilder();
+  b.cyl(0.032, 0.030, 0.085, 14, MEGA_TRIM, { at: [0, 0, -0.055], rot: [Math.PI / 2, 0, 0] });
+  b.glow(new THREE.SphereGeometry(0.007, 8, 6), 0xffaa33, 2.2, { at: [0, 0.018, -0.10] });
+  b.cyl(0.072, 0.028, 0.145, 18, MEGA_BODY, { at: [0, 0, 0.055], rot: [Math.PI / 2, 0, 0] });
+  b.cyl(0.076, 0.073, 0.018, 18, MEGA_TRIM, { at: [0, 0, 0.128], rot: [Math.PI / 2, 0, 0] });
+  b.cyl(0.064, 0.064, 0.010, 16, MEGA_MOUTH, { at: [0, 0, 0.122], rot: [Math.PI / 2, 0, 0] });
+  b.cyl(0.022, 0.014, 0.026, 12, MEGA_TRIM, { at: [0, 0, 0.126], rot: [Math.PI / 2, 0, 0] });
+  b.cyl(0.013, 0.011, 0.075, 10, DARK_LEATHER, { at: [0, -0.056, -0.028], rot: [0.28, 0, 0] });
+  const group = m.group(b, m.nearby);
+  group.scale.setScalar(0.85);
+  group.position.copy(MEGA_SLUNG_POS);
+  group.rotation.copy(MEGA_SLUNG_ROT);
+  return group;
+}
+
 /** Distinctive boxy/square military megaphone with bright inner horn baffle, grip, LED, and shoulder strap. */
 function buildSquareMegaphone(m: ModelMaterials): THREE.Group {
   const b = new ModelBuilder();
@@ -317,10 +335,32 @@ function buildOfficerSidearm(m: ModelMaterials): THREE.Group {
  * and officer sidearm. Safe to call in both Kill House (Outpost) and Test Range (Lab). Restores pooled body state cleanly on release.
  */
 export function dressMoraleOfficer(e: Enemy, ctx?: Ctx | null): DressedKit | null {
+  swapEnemyArchetype(e, ctx, 'ot_officer', { clearPlates: true });
   const char = e.char as unknown as DressableChar | undefined;
   if (!char || !char.bones || !char.attachProp) return null;
   const existing = dressedKit.get(char);
   if (existing) return existing;
+
+  // Baked SDF Morale Officer (`ot_officer`): uniform, Sam Browne belt, peaked cap, radio & pistol are sculpted in.
+  // Mount only his dynamic clipboard (off-hand) and sleek conical megaphone (smoothly raised on barks).
+  if (char.archetype === 'ot_officer') {
+    const mats = materialsFor(ctx);
+    const megaphone = buildConicalMegaphone(mats);
+    const clipboard = buildClipboard(mats);
+    clipboard.scale.setScalar(0.84);
+    clipboard.position.set(0.028, 0.048, 0.045);
+    char.attachProp(B.chest, megaphone, true);
+    char.attachProp(B.handL, clipboard, true);
+    const prevRelease = char.releaseHook ?? null;
+    char.releaseHook = inst => {
+      dressedKit.delete(inst);
+      (inst as DressableChar).releaseHook = prevRelease;
+      prevRelease?.(inst);
+    };
+    const kit: DressedKit = { megaphone, raiseBlend: 0 };
+    dressedKit.set(char, kit);
+    return kit;
+  }
 
   // Hide baked trooper helmet & SMG (restored automatically in Character.reset() when pooled body is reused)
   if (char.props) {
