@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_OF, NEVER, execState, inReach, playerMay, type ManFacts } from './targets';
+import { BODY_OF, NEVER, NEVER_TAKEDOWN, canTakedown, execState, inReach, playerMay, type ManFacts } from './targets';
+import { allowedScenes } from './pick';
+import { SCENES } from './registry';
+import type { PickFacts } from './scene';
 
 const man = (o: Partial<ManFacts> = {}): ManFacts => ({
   alive: true, id: 'trooper', isBoss: false, machine: false, scriptedNpc: false, pinned: false, carried: false, burning: false,
@@ -82,12 +85,48 @@ describe('who can be executed (A4, spec section 2)', () => {
       expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
     });
   }
-  it('never a riot man, shield or no shield, and never a Brute (owner)', () => {
+  it('never a riot man, shield or no shield; Brutes allow executions except rear takedowns and boneSpear (owner)', () => {
     expect(NEVER.has('riot')).toBe(true);
-    expect(NEVER.has('brute')).toBe(true);
+    expect(NEVER.has('brute')).toBe(false);
+    expect(NEVER_TAKEDOWN.has('riot')).toBe(true);
+    expect(NEVER_TAKEDOWN.has('brute')).toBe(true);
     expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBeNull();
-    expect(execState(man({ id: 'brute', mortal: true }))).toBeNull();
     expect(execState(man({ id: 'riot', dazed: true }))).toBeNull();
+    expect(execState(man({ id: 'brute', mortal: true }))).toBe('mortal');
+    expect(execState(man({ id: 'brute', healthFrac: 0.3 }))).toBe('hurt');
+    expect(execState(man({ id: 'brute', surrendered: true, fate: 'surrender' }))).toBe('surrendered');
+    expect(execState(man({ id: 'brute', floored: true }))).toBe('floor');
+    expect(execState(man({ id: 'brute', goreDown: true, healthFrac: 0.5 }))).toBe('downed');
+    expect(canTakedown(man({ id: 'brute' }))).toBe(false);
+    expect(canTakedown(man({ id: 'riot' }))).toBe(false);
+    expect(canTakedown(man({ id: 'trooper' }))).toBe(true);
+
+    const base = (o: Partial<PickFacts>): PickFacts => ({
+      body: 'stand', state: 'mortal', headWhole: true, armR: true, armL: true, lane: true,
+      weapon: 'smg', type: 'brute', energy: false, armed: true, ...o,
+    });
+    const bruteAllowed = new Set<string>();
+    const combos: Partial<PickFacts>[] = [
+      { body: 'stand', state: 'mortal', weapon: 'smg' },
+      { body: 'kneel', state: 'surrendered', weapon: 'smg' },
+      { body: 'floor', state: 'floor', weapon: 'smg' },
+      { body: 'downed', state: 'downed', weapon: 'smg' },
+      { body: 'back', state: 'takedown', weapon: 'smg' },
+      { body: 'stand', state: 'mortal', weapon: 'sword' },
+      { body: 'kneel', state: 'surrendered', weapon: 'sword' },
+      { body: 'floor', state: 'floor', weapon: 'sword' },
+      { body: 'downed', state: 'downed', weapon: 'sword' },
+      { body: 'back', state: 'takedown', weapon: 'sword' },
+    ];
+    for (const c of combos) {
+      for (const s of allowedScenes(SCENES, base(c))) bruteAllowed.add(s.id);
+    }
+    const excluded = ['boneSpear', 'takedownStab', 'takedownSlit'];
+    for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
+    expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
+    // All three excluded scenes remain allowed on a Trooper.
+    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'stand', state: 'mortal' })).some(s => s.id === 'boneSpear')).toBe(true);
+    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'back', state: 'takedown' })).map(s => s.id).sort()).toEqual(['takedownSlit', 'takedownStab']);
   });
 });
 

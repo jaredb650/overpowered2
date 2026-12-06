@@ -65,7 +65,8 @@ prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
 only once a scene lists `floor`, so not before stage E), mortally wounded on his feet (stand), panicked or broken with no attack
 under way (stand). Never: dead, a boss, a machine, a mission NPC (`scriptedNpc`), pinned, carried, burning, a Voice Box recruit,
 headless, held down by gore after a knockdown (`gore.downed` and not `led`), cuffed, collared, released, already being executed,
-a fake surrenderer with the pin out, a riot man (shield or not), a Brute.
+a fake surrenderer with the pin out, a riot man (shield or not). Brutes allow all executions **except** `boneSpear` (shoulder clip)
+and rear knife takedowns (`takedownStab`, `takedownSlit`; backplate clip, owner 2026-12-06 — 15 of 18 scenes enabled).
 
 Reach: 2.4 m flat feet to feet (panicked: 1.6 m), at most 0.6 m of height, his chest inside a cone of cos 0.6 round the look, and a
 clear ray from the eye to his chest. The player: alive, `state === 'ground'` (not crouched, sliding, dashing, in the air, on a

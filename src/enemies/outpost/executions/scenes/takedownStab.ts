@@ -383,6 +383,8 @@ const scene: ExecScene = {
     // 0.50 m behind him, slightly to his left (`side: -0.06`), aiming at back of his neck (`nape`).
     back: { dist: 0.50, side: -0.06, aim: 'nape', drop: 0 },
   },
+  // Backplate clips the camera on Brutes (owner 2026-12-06; also gated in targets.ts `NEVER_TAKEDOWN`).
+  allowed: f => f.type !== 'brute',
   // Zero yaw/pitch offset at GLIDE_END (0.18 s) so framingError stays < 1 deg.
   // Eye sits slightly above his head (-0.06 drop) looking down at his nape and right shoulder, nudges slightly on
   // clamp, jolts down on plunge, follows down ~5 cm on twist/sag and ~22 cm total as he is lowered to his knees.
