@@ -42,7 +42,7 @@ import type { DroppedWeapons } from '../dropped';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
-import { SCENES } from './registry';
+import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import {
   GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, isTakedownId, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
@@ -273,8 +273,8 @@ export const isSound = (id: string): boolean => lookup(id) !== undefined;
 export class Executions {
   /** Lab: the next execution is this kind when it is allowed. */
   force: ExecId | null = null;
-  /** Lab: the registry the system picks from (tests swap in their own scenes). */
-  scenes: readonly ExecScene[] = SCENES;
+  /** Lab: the registry the system picks from (tests swap in their own scenes); the katana's only with KATANA_EXECUTIONS on. */
+  scenes: readonly ExecScene[] = scenesInPlay();
   private focus: Soldier | null = null;
   private focusState: ExecState | null = null;
   private readonly spot: Placement = { spot: new THREE.Vector3(), victim: new THREE.Vector3(), yaw: 0 };

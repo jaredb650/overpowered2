@@ -33,6 +33,7 @@ import type { Waves } from '../enemies/waves';
 import type { Outpost } from '../enemies/outpost';
 import { pose, type Soldier } from '../enemies/outpost/soldier';
 import type { ExecId } from '../enemies/outpost/executions/scene';
+import { SCENES } from '../enemies/outpost/executions/registry';
 import { HumanoidBone as HB } from '../characters/rig';
 import type { PostureName } from '../characters/animation/postures';
 
@@ -60,6 +61,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
   waves.reset();
   const o = enemies.outpost as Outpost;
   const x = o.executions;
+  // Every scene file, the katana's too, whatever KATANA_EXECUTIONS says: this page is where they are built and checked.
+  x.scenes = SCENES;
 
   const kind = (params.get('exec') ?? 'pistol') as ExecId;
   let state = (params.get('state') ?? 'stand') as State;
