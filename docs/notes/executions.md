@@ -889,6 +889,10 @@ sound packs in `audio/catalog.ts` (`exec_chop_break`, `exec_elbow_snap`, `exec_s
   swings from the shoulder but has no kink half way down it.
 - **Which way he falls is his ragdoll's**: on his back with the arm standing up out of his face (the frozen-clock runs), or
   thrown further and over (a real-time run). Both keep the arm in the hole.
+- **The forearm is laid in the hole whatever lies in the way**: on a body that ends face down, the wrist end of it goes
+  into the floor under his face.
+- **The "donut" is hard to see in first person**: the arm stays in the hole, so the daylight round it shows only close up or
+  from behind (the bone end out of the back of his skull is the clearer read).
 - **Only his left arm**: a man with that arm gone and the right whole is not offered the scene (no mirrored version).
 - **`victimThroughWall` reads true on the kneeling run** with no wall there: the floor fault the floor scenes already note
   (a trunk bone of a body lying flat is under 8 cm from the floor).
