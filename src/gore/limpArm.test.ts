@@ -142,6 +142,27 @@ describe('a broken upper arm', () => {
   });
 });
 
+describe('a cap on the stretch', () => {
+  it('draws the upper arm no longer than the cap, says how long it was asked to be, and leaves the forearm where it was put', () => {
+    const { arm, at, upperEnd } = body();
+    arm.update(0);
+    arm.breakShaft();
+    arm.maxStretch = 1.15;
+    const wrist = arm.shoulder.clone().add(v(0, 0.05, 0.75));
+    const elbow = wrist.clone().add(v(0, 0, -arm.foreLength));
+    arm.grip(wrist, elbow);
+    arm.update(0);
+    expect(arm.asked).toBeGreaterThan(1.4);
+    expect(arm.stretch).toBeCloseTo(1.15, 6);
+    expect(upperEnd().distanceTo(arm.shoulder)).toBeCloseTo(arm.upperLength * 1.15, 3);
+    expect(at(B.foreArmL).distanceTo(elbow)).toBeLessThan(1e-4);
+    expect(at(B.handL).distanceTo(wrist)).toBeLessThan(1e-4);
+    // Taken again, the cap is the tuning's own.
+    arm.take(arm.body!, 'L');
+    expect(arm.maxStretch).toBe(LimpArmTuning.stretchMax);
+  });
+});
+
 describe('a broken elbow', () => {
   it('is kept bent the wrong way: away from the back of the elbow by at least the angle asked', () => {
     const { arm, at } = body();
@@ -213,6 +234,20 @@ describe('giving it back', () => {
     expect(arm.body).toBeNull();
     expect(bones[B.upperArmL]!.matrixAutoUpdate).toBe(true);
     expect(bones[B.foreArmL]!.matrixAutoUpdate).toBe(true);
+  });
+
+  it('settle with `hang` leaves the arm straight down at his side, whatever it was drawn as', () => {
+    const { arm, at, bones } = body();
+    arm.update(0);
+    arm.breakShaft();
+    const wrist = arm.shoulder.clone().add(v(-0.2, 0.3, 0.1));
+    arm.grip(wrist, wrist.clone().add(v(0, 0, -arm.foreLength)));
+    arm.update(0);
+    arm.settle(true);
+    expect(bones[B.upperArmL]!.matrixAutoUpdate).toBe(true);
+    const s = arm.shoulder;
+    expect(at(B.foreArmL).distanceTo(v(s.x, s.y - arm.upperLength, s.z))).toBeLessThan(1e-4);
+    expect(at(B.handL).distanceTo(v(s.x, s.y - arm.upperLength - arm.foreLength, s.z))).toBeLessThan(1e-4);
   });
 
   it('takes the other side, and a body of another size, by its own bones', () => {

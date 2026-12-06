@@ -108,6 +108,13 @@ export class LimpArm {
   readonly pole = new THREE.Vector3(0, -1, 0);
   /** How long the upper arm is drawn, as a share of its own (1 whole). Read by tests and the scene. */
   stretch = 1;
+  /**
+   * The most a broken upper arm is drawn stretched (a share of its own length; `LimpArmTuning.stretchMax` when taken). A
+   * scene that wants an arm that never looks rubbery sets it lower; past it the skin at the elbow takes up the rest.
+   */
+  maxStretch: number = LimpArmTuning.stretchMax;
+  /** How long the upper arm was asked to be last frame, before any cap: over `maxStretch` means the cap was reached. */
+  asked = 1;
 
   private iu = 0;
   private ifo = 0;
@@ -155,6 +162,8 @@ export class LimpArm {
     this.joint = false;
     this.hyper = 0;
     this.stretch = 1;
+    this.asked = 1;
+    this.maxStretch = LimpArmTuning.stretchMax;
     this.placed = false;
     this.hasW = this.hasE = this.hasV = false;
     this.kickE.set(0, 0, 0);
@@ -340,7 +349,8 @@ export class LimpArm {
     const u = _u.subVectors(X, S);
     let len = u.length();
     if (len < 1e-5) { u.set(0, -1, 0); len = this.l1; } else u.divideScalar(len);
-    const s = Math.min(Math.max(len / this.l1, T.stretchMin), T.stretchMax);
+    this.asked = len / this.l1;
+    const s = Math.min(Math.max(this.asked, T.stretchMin), Math.min(T.stretchMax, this.maxStretch));
     // A whole bone is never drawn shorter or longer than it is by more than a hair's give.
     this.stretch = this.shaft ? s : Math.min(Math.max(s, 0.97), 1.06);
     const thin = Math.min(Math.max(1 / Math.sqrt(this.stretch), T.thinMin), T.thinMax);
@@ -373,11 +383,21 @@ export class LimpArm {
 
   /**
    * Hands the two bones back to whoever poses them, in a pose a ragdoll can start from: the arm as it is drawn now but
-   * with the upper arm its own length and the forearm on the end of it. Call before a kill that makes a ragdoll.
+   * with the upper arm its own length and the forearm on the end of it. Call before a kill that makes a ragdoll. `hang`:
+   * the arm at his side instead, straight down from the shoulder (for an arm drawn somewhere a ragdoll's own arm could not
+   * start from: through his own head).
    */
-  settle(): void {
+  settle(hang = false): void {
     const body = this.body;
     if (!body || !this.placed) return;
+    if (hang) {
+      const up0 = body.bones[this.iu]!;
+      up0.parent?.updateWorldMatrix(true, false);
+      if (up0.parent) this.shoulder.copy(up0.position).applyMatrix4(up0.parent.matrixWorld);
+      this.elbow.copy(this.shoulder).y -= this.l1;
+      this.wrist.copy(this.elbow).y -= this.l2;
+      this.back.set(0, 0, -1);
+    }
     const up = body.bones[this.iu]!, fo = body.bones[this.ifo]!;
     const parent = up.parent;
     if (!parent) return;

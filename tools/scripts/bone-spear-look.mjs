@@ -7,6 +7,7 @@
 //     --script tools/scripts/bone-spear-look.mjs --out tools/out/<you>/look.png --w 1440 --h 900
 //
 // LOOK_AT=<seconds> stops there instead of running to the end (1.2: just after the elbow; 1.6: the spear aimed).
+// LOOK_SHOTS=<names> picks the stills, in order: head-a, head-b, head-c, head-d, head-top, elbow, elbow-near, elbow-left.
 import * as steady from './lib/steady.mjs';
 
 export const before = page => steady.install(page, { seed: Number(process.env.STEADY_SEED ?? 1) });
@@ -33,11 +34,12 @@ export default async function (page, { shot }) {
     await shot(name);
   };
   // Bone 4 is his head, 6 his left forearm (the elbow is its joint).
-  await seat(4, [0.0, 0.25, 0.75], 'head-a');
-  await seat(4, [0.75, 0.3, 0.0], 'head-b');
-  await seat(4, [0.0, 0.3, -0.75], 'head-c');
-  await seat(4, [-0.75, 0.3, 0.0], 'head-d');
-  await seat(4, [0.1, 0.8, 0.1], 'head-top');
-  await seat(6, [0.45, 0.2, 0.45], 'elbow');
+  const shots = {
+    'head-a': [4, [0.0, 0.25, 0.75]], 'head-b': [4, [0.75, 0.3, 0.0]], 'head-c': [4, [0.0, 0.3, -0.75]], 'head-d': [4, [-0.75, 0.3, 0.0]],
+    'head-top': [4, [0.1, 0.8, 0.1]], elbow: [6, [0.45, 0.2, 0.45]], 'elbow-near': [6, [-0.05, 0.12, 0.5]], 'elbow-left': [6, [-0.5, 0.1, 0.1]],
+  };
+  // Each still moves the frozen clock on two frames: with LOOK_AT, name the one or two that matter first.
+  const names = (process.env.LOOK_SHOTS ?? 'head-a,head-b,head-c,head-d,head-top,elbow').split(',');
+  for (const name of names) if (shots[name]) await seat(shots[name][0], shots[name][1], name);
   return { started, ...metrics };
 }

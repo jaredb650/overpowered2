@@ -72,6 +72,8 @@ class Thread {
   readonly elbow = new THREE.Vector3();
   readonly wrist = new THREE.Vector3();
   readonly via = new THREE.Vector3();
+  /** The upper arm is drawn to `via` (the mouth of the hole); false, to the elbow. */
+  mouth = true;
 }
 
 const _a = new THREE.Vector3();
@@ -356,9 +358,11 @@ export class BreakGore {
    * His forearm stays in the tunnel through his head from here on: the elbow `depth` metres in from where the tunnel
    * starts at his face (past the back of his skull for a bone end that shows behind him), the wrist out in front, the
    * upper arm drawn into the mouth of the hole. `from` and `dir` as given to `tunnel`. It goes with his head, alive or as a
-   * ragdoll, until the head or that arm comes off or the body is reused.
+   * ragdoll, until the head or that arm comes off or the body is reused. `mouth` false: the upper arm goes to the elbow
+   * where it is, inside his head, and not round to the mouth of the hole (the end of a broken upper arm shows its bone, and
+   * at the mouth that bone stands in front of his face).
    */
-  thread(char: CharacterInstance, arm: LimpArm, from: THREE.Vector3, dir: THREE.Vector3, depth: number): void {
+  thread(char: CharacterInstance, arm: LimpArm, from: THREE.Vector3, dir: THREE.Vector3, depth: number, mouth = true): void {
     const head = char.bones[B.head];
     if (!head || arm.body !== char) return;
     let t = this.threads.find(x => x.arm === arm) ?? this.threads.find(x => !x.char);
@@ -375,7 +379,13 @@ export class BreakGore {
     // The mouth of the hole, on the side his shoulder is: where the broken upper arm goes in.
     const side = _c.setFromMatrixColumn(head.matrixWorld, 0).multiplyScalar(arm.side === 'L' ? 1 : -1);
     t.via.copy(from).addScaledVector(dir, 0.015 * scale).addScaledVector(side, 0.03 * scale).addScaledVector(_up, -0.03 * scale).applyMatrix4(_m);
+    t.mouth = mouth;
     this.pose(t);
+  }
+
+  /** Lays a threaded arm in its hole again now: for a man still animated, whose head moves after gore's own update. */
+  lay(arm: LimpArm): void {
+    for (const t of this.threads) if (t.arm === arm && t.char) this.pose(t);
   }
 
   private pose(t: Thread): void {
@@ -386,7 +396,7 @@ export class BreakGore {
     _c.copy(t.via).applyMatrix4(head.matrixWorld);
     const arm = t.arm!;
     arm.shaft = true;
-    arm.grip(_a, _b, _c);
+    arm.grip(_a, _b, t.mouth ? _c : null);
     arm.update(0);
   }
 

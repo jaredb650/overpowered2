@@ -193,6 +193,30 @@ describe('a forearm kept in the tunnel', () => {
     expect(end.distanceTo(at(c.bones[B.foreArmL]!))).toBeGreaterThan(0.1);
   });
 
+  it('with `mouth` off the upper arm goes to the elbow inside his head; `lay` puts the arm back when his head has moved', () => {
+    const c = man(30);
+    const arm = gore.breaks.arm(c, 'L');
+    arm.update(0);
+    arm.maxStretch = 1.15;
+    const { from, dir } = face(c);
+    gore.breaks.thread(c, arm, from, dir, 0.2, false);
+    const elbow = at(c.bones[B.foreArmL]!);
+    expect(elbow.distanceTo(from.clone().addScaledVector(dir, 0.2))).toBeLessThan(1e-4);
+    // The upper arm points at the elbow, as long as its cap lets it be: not at the mouth of the hole.
+    const end = v(...rig.bones[B.foreArmL]!.offset).applyMatrix4(c.bones[B.upperArmL]!.matrixWorld);
+    const toElbow = elbow.clone().sub(arm.shoulder).normalize();
+    expect(end.clone().sub(arm.shoulder).normalize().dot(toElbow)).toBeGreaterThan(0.999);
+    expect(arm.stretch).toBeLessThanOrEqual(1.15 + 1e-9);
+    // His head turns with no gore frame in between (a man still posed by his animation): `lay` follows it at once.
+    const head = c.bones[B.head]!;
+    const local = head.worldToLocal(elbow.clone());
+    head.quaternion.setFromAxisAngle(v(0, 1, 0), -0.7);
+    c.root.updateMatrixWorld(true);
+    expect(at(c.bones[B.foreArmL]!).distanceTo(head.localToWorld(local.clone()))).toBeGreaterThan(0.05);
+    gore.breaks.lay(arm);
+    expect(at(c.bones[B.foreArmL]!).distanceTo(head.localToWorld(local.clone()))).toBeLessThan(1e-4);
+  });
+
   it('is let go when his head comes off, and when his body is given back', () => {
     const c = man(12);
     const arm = gore.breaks.arm(c, 'L');

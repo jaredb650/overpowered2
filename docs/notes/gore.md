@@ -1016,7 +1016,7 @@ hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are
 
 `src/gore/breaks.ts` (`BreakGore`, owned by `Gore` as `gore.breaks`) and `src/gore/limpArm.ts` (`LimpArm`), built for the
 bone spear execution (`docs/notes/executions.md`, "The bone spear") as pieces any later scene can call. Tests:
-`breaks.test.ts` (10), `limpArm.test.ts` (11). **Single player only**: nothing is sent and nothing in co-op calls them. No
+`breaks.test.ts` (11), `limpArm.test.ts` (13). **Single player only**: nothing is sent and nothing in co-op calls them. No
 sounds: the scene's cues carry them. In `gore/index.ts` it is six lines: the field and its construction, `breaks.update(dt)`
 after the katana's (so after every ragdoll has posed its body), `breaks.forget(char)` in `releaseChar`, `breaks.clear()`.
 
@@ -1025,12 +1025,16 @@ after the katana's (so after every ragdoll has posed its body), `breaks.forget(c
 | `breaks.arm(char, 'L' \| 'R')` | His arm taken over from the pose it is in: a `LimpArm`, one of four (a fifth taken at once gives the oldest back). The caller poses it each frame (`grip`, `update`) after his animation, and gives it back with `breaks.drop(arm)` |
 | `breaks.compound(char, side, dir)` | The elbow broken open: `char.fracture(forearm, 'hyper')` (his ragdoll's elbow then has no limit), a jagged bone end on the forearm bone pointing away from the hand (13 cm at 1.85 m, until the body is reset), the skin torn to the bone round it (`openPatch`, 4.2 cm), a splinter, two lumps, flecks and blood along `dir`. Returns the bone end's length |
 | `breaks.tunnel(char, from, dir, radius?, also?)` | A tunnel through his head from a point on his face: `Character.boreThrough` with a clean edge and a steep wall (below). What he wears on his head (`shedHeadgear`, and `also`: plates the caller knows are fitted there) is hidden and a copy of each flies the way the blow went and comes to rest (four at most, gone after 14 s). Skull, brain, flecks, a fan, a sheet behind and a spray out of the far side; a little back out of his face; both ends drip. The head is not burst and not cut off |
-| `breaks.thread(char, arm, from, dir, depth)` | His forearm stays in that tunnel: the elbow `depth` in from his face, the wrist out in front, the upper arm drawn to the mouth of the hole. Kept in his head bone's frame and laid again every frame, alive or as a ragdoll, until his head or that arm comes off or the body is reused |
+| `breaks.thread(char, arm, from, dir, depth, mouth = true)` | His forearm stays in that tunnel: the elbow `depth` in from his face, the wrist out in front, the upper arm drawn to the mouth of the hole (`mouth` false: to the elbow where it is, inside his head. The broken end of an upper arm shows its bone where the skin is torn, and at the mouth that bone stands in front of his face). Kept in his head bone's frame and laid again every frame, alive or as a ragdoll, until his head or that arm comes off or the body is reused |
+| `breaks.lay(arm)` | Lays a threaded arm in its hole again now: for a man still posed by his animation, whose head moves after gore's own frame (a scene that holds him up on it calls this as each frame is drawn) |
 
 **The arm** (`LimpArm`): three points, the shoulder (where his body has it that frame), the elbow and the wrist, found each
 frame, then the two bones laid along them. `grip(wrist, elbow?, via?)` says what holds it; `breakShaft(jolt?)` and
 `breakElbow(hyper, jolt?)` what is broken; `back` which way the point of the elbow faces (the scene turns the arm over with
-it); `settle()` leaves a pose of whole lengths in the bones' own turns for a ragdoll to start from.
+it); `maxStretch` caps how long a broken upper arm is drawn (1.9 of its length unless a scene sets it lower; `asked` is what
+the pose wanted, and past the cap the skin at the elbow takes up the rest); `settle()` leaves a pose of whole lengths in the
+bones' own turns for a ragdoll to start from, and `settle(true)` the arm straight down at his side (for one drawn somewhere a
+ragdoll's own arm could not start from: through his own head).
 
 | Held | Broken | The elbow |
 |---|---|---|

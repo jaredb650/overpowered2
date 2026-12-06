@@ -1,9 +1,10 @@
 /**
- * The bone spear execution (three blows: a chop that breaks his upper arm, a chop that breaks his elbow the wrong way and
- * puts the bone out, his own forearm rammed through his face): its times and contract, where the hands are keyed, the
- * curves the hook drives the arm and the spear by, and the whole scene on the real Outpost with the engine pieces
- * (gore/breaks.ts) recorded: each called once, on its frame, in order, one kill, his head left on, the player never hurt
- * and the clock never scaled.
+ * The bone spear execution (the pull that turns him side-on, a chop that breaks his upper arm, a chop that breaks his elbow
+ * the wrong way and puts the bone out, his own forearm rammed through his face, a moment held up on it): its times and
+ * contract, where the hands are keyed, the curves the hook drives the arm and the spear by, the measure of his arm against
+ * his trunk, and the whole scene on the real Outpost with the engine pieces (gore/breaks.ts) recorded: each called once,
+ * on its frame, in order, one kill, his head left on, his arm clear of his chest and never drawn over 1.15 of its length,
+ * the player never hurt and the clock never scaled.
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -14,6 +15,7 @@ import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
 import { LimpArm } from '../../../../gore/limpArm';
 import { makeCtx } from '../../../../sandbox/harness';
+import { wristFrame } from '../../../../weapons/viewmodels/execution';
 import { EnemyManager } from '../../../EnemyManager';
 import type { Outpost } from '../../index';
 import type { Executions } from '../index';
@@ -22,8 +24,9 @@ import { allowedScenes } from '../pick';
 import { SCENES } from '../registry';
 import { MAX_LENGTH, MAX_LENGTH_LONG, REACH, ROOT_STILL, checkScene, maxLength, type Cue, type PickFacts } from '../scene';
 import boneSpear, {
-  AIMED, BACK, CHOP1, CHOP2, DEPTH, DRAW, GRAB, HELD, HYPER, KILL_SPEC, LENGTH, LETGO, LUNGE, PULLED, RAM, REACH_HELD, STEP_BACK, TAUT,
-  THROUGH, TOP1, TOP2, boneSpearMetrics, holdReach, standoff, through,
+  AIMED, BACK, CHOP1, CHOP2, DEPTH, DRAW, GRAB, HEAD_HELD, HEAD_SPEAR, HELD, HYPER, KILL_SPEC, LENGTH, LETGO, LUNGE, PULLED, PULL_IN, RAM,
+  REACH_HELD, STEP_BACK, STRETCH_MOST, TAUT, THROUGH, TOP1, TOP2, TURN_HELD, TURN_SPEAR, armClearance, boneSpearMetrics, headTurn, holdReach,
+  segmentGap, standoff, through,
 } from './boneSpear';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -53,12 +56,14 @@ describe('the bone spear scene: its numbers and contract', () => {
     expect(checkScene({ ...boneSpear, long: undefined }, sounds).some(p => p.includes('length'))).toBe(true);
   });
 
-  it('timeline: grab 0.22, held 0.42, chop 0.60, taut 0.94, chop 1.12, aimed 1.52, back 1.60, ram and kill 1.70, through 1.76, let go 1.92, draw 2.15', () => {
+  it('timeline: grab 0.22, pulled and held 0.42, chop 0.60, taut 0.94, chop 1.12, aimed 1.52, back 1.60, ram 1.70, through 1.76, let go and kill 1.92, draw 2.15', () => {
     expect([GRAB, HELD, TOP1, CHOP1, TAUT, TOP2, CHOP2, AIMED, BACK, RAM, THROUGH, LETGO, DRAW, LENGTH])
       .toEqual([0.22, 0.42, 0.5, 0.6, 0.94, 1.0, 1.12, 1.52, 1.6, 1.7, 1.76, 1.92, 2.15, 2.3]);
     const beats = [0.2, GRAB, HELD, TOP1, CHOP1, TAUT, TOP2, CHOP2, AIMED, BACK, RAM, THROUGH, LETGO, DRAW, LENGTH];
     for (let i = 1; i < beats.length; i++) expect(beats[i]!).toBeGreaterThan(beats[i - 1]!);
-    expect(boneSpear.killAt).toBe(RAM);
+    // The ram bores his head; he is held up on the arm until the hand opens, and that is the kill.
+    expect(boneSpear.killAt).toBe(LETGO);
+    expect(LETGO - RAM).toBeGreaterThanOrEqual(0.2);
     expect(boneSpear.drawAt).toBe(DRAW);
     expect(boneSpear.tail ?? 0).toBe(0);
   });
@@ -114,34 +119,71 @@ describe('the bone spear scene: its numbers and contract', () => {
     expect(allowedScenes(SCENES, { ...facts, body: 'floor', state: 'floor' }).includes(boneSpear)).toBe(false);
   });
 
-  it('his root is still for ROOT_STILL before the ram, and no key sets `drop` (a kneeling man stays on his knees)', () => {
-    const last = boneSpear.victim[boneSpear.victim.length - 1]!;
-    expect(last.t).toBeLessThanOrEqual(RAM - ROOT_STILL + 1e-9);
+  it('the pull turns him side-on and draws him half a step in; the spear turns him further', () => {
+    const at = (t: number) => boneSpear.victim.find(k => Math.abs(k.t - t) < 1e-9)! as { yaw?: number; pull?: number };
+    // Square on at the grab; by the hold his left shoulder is toward the player (a negative turn) by 60 degrees and more.
+    expect(at(GRAB).yaw).toBe(0);
+    expect(at(HELD).yaw).toBe(-TURN_HELD);
+    expect(THREE.MathUtils.radToDeg(TURN_HELD)).toBeGreaterThan(60);
+    expect(THREE.MathUtils.radToDeg(TURN_HELD)).toBeLessThan(80);
+    expect(at(HELD).pull).toBe(PULL_IN);
+    expect(PULL_IN).toBeGreaterThanOrEqual(0.15);
+    // His turn leads the pull: nine tenths of it is done half way through.
+    const lead = boneSpear.victim.find(k => k.t > GRAB && k.t < HELD)! as { t: number; yaw?: number };
+    expect(lead.t).toBeLessThanOrEqual((GRAB + HELD) / 2 + 1e-9);
+    expect(-lead.yaw! / TURN_HELD).toBeGreaterThanOrEqual(0.85);
+    // Every key from the hold to the second chop keeps him turned at least that far.
+    for (const k of boneSpear.victim as readonly { t: number; yaw?: number }[]) if (k.t >= HELD) expect(-(k.yaw ?? 0)).toBeGreaterThanOrEqual(TURN_HELD - 1e-9);
+    expect(TURN_SPEAR).toBeGreaterThan(TURN_HELD);
+    // His head comes back over his shoulder: three-quarters to the player at the ram, never square on, never further than a neck goes.
+    expect(headTurn(GRAB)).toBe(0);
+    expect(headTurn(HELD)).toBeCloseTo(HEAD_HELD, 6);
+    expect(headTurn(RAM)).toBeCloseTo(HEAD_SPEAR, 6);
+    expect(HEAD_SPEAR).toBeLessThanOrEqual(1.2);
+    const facing = THREE.MathUtils.radToDeg(TURN_SPEAR - HEAD_SPEAR);
+    expect(facing).toBeGreaterThan(40);
+    expect(facing).toBeLessThan(75);
+  });
+
+  it('his root is still for ROOT_STILL before the ram and on to the kill, and no key sets `drop` (a kneeling man stays on his knees)', () => {
+    const keys = boneSpear.victim as readonly { t: number; yaw?: number; pull?: number; lift?: number }[];
+    const still = keys.filter(k => k.t >= RAM - ROOT_STILL - 0.2);
+    expect(still.length).toBeGreaterThanOrEqual(3);
+    expect(still.some(k => k.t <= RAM - ROOT_STILL + 1e-9)).toBe(true);
+    for (const k of still) expect([k.yaw, k.pull, k.lift]).toEqual([still[0]!.yaw, still[0]!.pull, still[0]!.lift]);
+    expect(keys[keys.length - 1]!.t).toBeLessThanOrEqual(LETGO - ROOT_STILL);
     for (const k of boneSpear.victim) expect('drop' in k.shape).toBe(false);
     // From the grab on his left arm is the scene's: every key leaves it out of his own posture.
     for (const k of boneSpear.victim) if (k.t >= GRAB) expect(k.shape.rightOnly).toBe(1);
   });
 
-  it('the player steps back for the length of his forearm and takes part of it back with the lunge', () => {
+  it('the player gives ground as he is pulled in and takes part of it back with the lunge', () => {
     const s = boneSpear.steps!;
     expect(Math.min(...s.map(k => k.fwd))).toBeCloseTo(-STEP_BACK, 6);
     expect(s[s.length - 1]!.fwd).toBeCloseTo(-(STEP_BACK - LUNGE), 6);
     expect(s.every(k => k.right === 0)).toBe(true);
-    // Not before the elbow is broken; back before the spear is level; the lunge lands with the ram.
-    expect(s[0]!.t).toBeGreaterThan(CHOP2);
-    expect(s.find(k => k.fwd === -STEP_BACK)!.t).toBeLessThan(AIMED);
+    // Back with the pull, not before the grab; the lunge lands with the ram.
+    expect(s[0]!).toMatchObject({ t: GRAB, fwd: 0 });
+    expect(s.find(k => k.fwd === -STEP_BACK)!.t).toBe(HELD);
     const lunge = s.find(k => Math.abs(k.fwd + (STEP_BACK - LUNGE)) < 1e-9)!;
     expect(Math.abs(lunge.t - RAM)).toBeLessThanOrEqual(0.05);
+    // He comes in about as far as the player goes back: his shoulder, turned toward the player, stays out of the lens.
+    expect(Math.abs(STEP_BACK - PULL_IN)).toBeLessThanOrEqual(0.05);
   });
 
-  it('the kill is the ram: blunt, to the head (the damage model leaves a clubbed head on), dealt by the cue, thrown back', () => {
+  it('the kill is the letting go: blunt, to the head (the damage model leaves a clubbed head on), dealt by a cue, thrown away from the player', () => {
     expect(boneSpear.kill).toBeNull();
     expect(boneSpear.cues.some(c => 'call' in c && c.call === 'ram' && c.t === RAM)).toBe(true);
+    expect(boneSpear.cues.some(c => 'call' in c && c.call === 'drop' && c.t === LETGO)).toBe(true);
     expect(KILL_SPEC.type).toBe('melee');
     expect(KILL_SPEC.region).toBe('head');
     expect(KILL_SPEC.gib).toBeFalsy();
     expect(KILL_SPEC.slice).toBeUndefined();
-    expect(KILL_SPEC.fling!.dir[2]).toBeLessThan(0);
+    // In his own axes, turned `TURN_SPEAR` from facing the player: the throw, taken back into the player's, goes away.
+    const [x, , z] = KILL_SPEC.fling!.dir;
+    const c = Math.cos(-TURN_SPEAR), sn = Math.sin(-TURN_SPEAR);
+    const towardPlayer = -x * sn + z * c;
+    expect(towardPlayer).toBeLessThan(-0.7);
   });
 
   it('cues: each blow has its call, its own sound, a shake that grows, and his scream; the camera is level at the end', () => {
@@ -172,9 +214,9 @@ describe('the bone spear scene: its numbers and contract', () => {
 });
 
 describe('the curves the hook drives', () => {
-  it('the bone end never reaches his face before the ram: aimed 6 cm off, drawn back to 10, then in, faster all the way', () => {
-    expect(standoff(AIMED)).toBeCloseTo(0.06, 6);
-    expect(standoff(BACK)).toBeCloseTo(0.1, 6);
+  it('the bone end never reaches his face before the ram: aimed 5 cm off, drawn back to 8.5, then in, faster all the way', () => {
+    expect(standoff(AIMED)).toBeCloseTo(0.05, 6);
+    expect(standoff(BACK)).toBeCloseTo(0.085, 6);
     let prev = standoff(BACK);
     let step = 0;
     for (let t = BACK + 1 / 120; t < RAM; t += 1 / 120) {
@@ -196,23 +238,55 @@ describe('the curves the hook drives', () => {
     expect(through(THROUGH)).toBe(1);
     expect(through(THROUGH + 1)).toBe(1);
     expect(THROUGH - RAM).toBeCloseTo(0.06, 6);
-    // Its depth leaves the bone end out behind him: the back of his skull is 0.22 m in.
-    expect(DEPTH).toBeGreaterThan(0.12);
-    expect(DEPTH + 0.13).toBeGreaterThan(0.22);
+    // Its depth leaves the bone end well out behind him: the back of his skull is 0.22 m in, the bone end 0.13 long.
+    expect(DEPTH + 0.13 - 0.22).toBeGreaterThanOrEqual(0.1);
     expect(DEPTH).toBeLessThan(0.22);
   });
 
-  it('his wrist is held a little short of his arm\'s length for the first chop, hauled out past straight for the second, let in as the elbow goes', () => {
+  it('his arm is held straight for the first chop, hauled out a little past for the second, and let in as the elbow goes', () => {
     const up = 0.3, fore = 0.25;
     expect(holdReach(HELD, up, fore)).toBeCloseTo(REACH_HELD * (up + fore), 6);
-    expect(holdReach(CHOP1, up, fore)).toBeLessThan(up + fore);
+    // Straight, to a hair: he "pulls the arm straight".
+    expect(REACH_HELD).toBeGreaterThanOrEqual(0.97);
+    expect(REACH_HELD).toBeLessThan(1);
     expect(holdReach(TAUT, up, fore)).toBeCloseTo(fore + up * PULLED, 6);
     expect(holdReach(CHOP2, up, fore)).toBeGreaterThan(up + fore);
-    expect(holdReach(CHOP2 + 0.1, up, fore)).toBeLessThan(up + fore);
-    // Room for the elbow to stand `HYPER` the wrong way with the two bones their own lengths.
-    expect(holdReach(CHOP2 + 0.1, up, fore)).toBeLessThanOrEqual(up + fore * Math.cos(HYPER) + 0.12);
-    expect(PULLED).toBeGreaterThan(1.05);
+    // Never asked to be longer than the cap on its stretch.
+    expect(PULLED).toBeGreaterThan(1);
+    expect(PULLED).toBeLessThanOrEqual(STRETCH_MOST);
+    expect(STRETCH_MOST).toBe(1.15);
+    // With the elbow the wrong way the wrist is let in far enough that the upper arm is within its own length:
+    // along the line, the forearm's share is its length times the cosine of the bend; the rest is the upper arm's.
+    const after = holdReach(CHOP2 + 0.1, up, fore);
+    const upperNeeds = Math.hypot(after - fore * Math.cos(HYPER), fore * Math.sin(HYPER));
+    expect(upperNeeds / up).toBeLessThanOrEqual(STRETCH_MOST);
     expect(HYPER).toBeGreaterThan(0.5);
+  });
+
+  it('measures the gap between two segments, and his arm against his trunk', () => {
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    // Crossing lines a metre apart; parallel ones; end to end; a point and a line.
+    expect(segmentGap(v(-1, 0, 0), v(1, 0, 0), v(0, 1, -1), v(0, 1, 1))).toBeCloseTo(1, 9);
+    expect(segmentGap(v(0, 0, 0), v(1, 0, 0), v(0, 0.3, 0), v(1, 0.3, 0))).toBeCloseTo(0.3, 9);
+    expect(segmentGap(v(0, 0, 0), v(1, 0, 0), v(2, 0, 0), v(3, 0, 0))).toBeCloseTo(1, 9);
+    expect(segmentGap(v(0.5, 2, 0), v(0.5, 2, 0), v(0, 0, 0), v(1, 0, 0))).toBeCloseTo(2, 9);
+    expect(segmentGap(v(0, 0, 0), v(1, 1, 0), v(0, 1, 0), v(1, 0, 0))).toBeCloseTo(0, 9);
+
+    // A man facing +Z. His left arm straight out in front of his shoulder is clear of his trunk; drawn across his chest
+    // to his right side it is inside it; the same arm out to his left is clear by more.
+    const char = rigCharacter('trooper');
+    const b = char.bones;
+    const shoulder = new THREE.Vector3().setFromMatrixPosition(b[HB.upperArmL]!.matrixWorld);
+    const arm = (dir: THREE.Vector3) => {
+      const d = dir.clone().normalize();
+      return armClearance(char, shoulder, shoulder.clone().addScaledVector(d, 0.3), shoulder.clone().addScaledVector(d, 0.55));
+    };
+    const front = arm(v(0, 0, 1));
+    const across = arm(v(-1, -0.25, 0.25));
+    const side = arm(v(1, 0, 0.2));
+    expect(front).toBeGreaterThan(0);
+    expect(across).toBeLessThan(-0.03);
+    expect(side).toBeGreaterThan(front);
   });
 });
 
@@ -299,9 +373,10 @@ function game() {
       calls.push({ t: at(), what: 'tunnel', from: from.clone(), dir: dir.clone(), also: also?.length ?? 0 });
       return true;
     }),
-    thread: vi.fn((_c: CharacterInstance, _a: LimpArm, from: THREE.Vector3, dir: THREE.Vector3, depth: number) => {
-      calls.push({ t: at(), what: 'thread', from: from.clone(), dir: dir.clone(), depth });
+    thread: vi.fn((_c: CharacterInstance, _a: LimpArm, from: THREE.Vector3, dir: THREE.Vector3, depth: number, mouth?: boolean) => {
+      calls.push({ t: at(), what: `thread${mouth === false ? '' : ' mouth'}`, from: from.clone(), dir: dir.clone(), depth });
     }),
+    lay: vi.fn(),
     drop: vi.fn((a: LimpArm) => {
       calls.push({ t: at(), what: 'drop' });
       a.release();
@@ -336,7 +411,12 @@ function game() {
     R: { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), shown: false, pose: new Float32Array(20), trigger: 0 },
     endL: new THREE.Vector3(0, -1, 0), endR: new THREE.Vector3(0, -1, 0),
     own(on: boolean) { this.owns = on; },
-    setProp: vi.fn(), setHand: vi.fn(), solve: vi.fn(), propShown: () => false, prop: vi.fn(),
+    // As the real hand layer does it: the keys' palm, facing and fingers become the wrist's place and turn, in view space.
+    setHand(side: 'L' | 'R', contact: THREE.Vector3, palm: THREE.Vector3, fingers: THREE.Vector3) {
+      const h = side === 'R' ? this.R : this.L;
+      wristFrame(contact, palm, fingers, h.position, h.quaternion);
+    },
+    setProp: vi.fn(), solve: vi.fn(), propShown: () => false, prop: vi.fn(),
     arm: () => ({ bones: [bone(), bone(), bone(), bone()] }),
   };
   (ctx as unknown as { viewmodel: unknown }).viewmodel = {
@@ -358,6 +438,7 @@ function game() {
   const x = o.executions as Executions;
   const w = (manager as unknown as { w: { now: number } }).w;
 
+  const placed: { e: { position: THREE.Vector3; yaw: number }; char: CharacterInstance }[] = [];
   const frame = (dt = 1 / 60) => {
     ctx.time.dt = ctx.time.playerDt = dt;
     ctx.time.elapsed += dt;
@@ -367,6 +448,12 @@ function game() {
     (manager as unknown as { sensePlayer(): void }).sensePlayer();
     if (player.grace > 0) player.grace = Math.max(0, player.grace - dt);
     x.update();
+    // His body where the scene has him and turned as it has him, as the enemy manager poses a man each frame.
+    for (const body of placed) {
+      body.char.root.position.copy(body.e.position);
+      body.char.root.rotation.y = body.e.yaw;
+      body.char.root.updateMatrixWorld(true);
+    }
     // The world camera is the player's eye, as the game's camera rig has it.
     cam.position.copy(player.eye);
     cam.rotation.set(player.pitch, player.yaw, 0, 'YXZ');
@@ -378,6 +465,7 @@ function game() {
     const pos = new THREE.Vector3(0, 0, 4);
     const squad = o.muster(1, pos.clone());
     const s = o.soldierOf(o.enlistInto(squad, 'trooper', pos.clone())!)!;
+    placed.push({ e: s.e, char: s.e.char });
     if (surrendered) {
       s.squad.leave(s);
       s.fate = 'surrender';
@@ -406,7 +494,7 @@ describe('the bone spear scene on the real Outpost', () => {
   });
 
   for (const surrendered of [false, true]) {
-    it(`${surrendered ? 'kneeling' : 'standing'}: takes his arm at the grab, breaks it at 0.60 and 1.12, rams it through his head at 1.70 (one kill, his head left on), free at 2.30`, () => {
+    it(`${surrendered ? 'kneeling' : 'standing'}: takes his arm at the grab, turns him side-on, breaks the arm at 0.60 and 1.12, rams it through his head at 1.70, lets him go at 1.92 (one kill, his head left on), free at 2.30`, () => {
       const g = game();
       const s = g.man(surrendered);
       for (let i = 0; i < 18; i++) g.frame();
@@ -423,10 +511,14 @@ describe('the bone spear scene on the real Outpost', () => {
       expect(g.start(s)).toBe(true);
       expect(g.x.metrics.id).toBe('boneSpear');
       // Fire on the player through the scene and its 0.5 s of grace: none lands, and the clock is never scaled.
+      let nearestHand = Infinity;
+      const hand = new THREE.Vector3();
       for (let i = 0; i < Math.round(2.75 * 60); i++) {
         g.player.takeDamage({ amount: 10 });
         g.frame();
         expect(g.ctx.time.scale).toBe(scale);
+        const t = g.now();
+        if (t >= GRAB + 0.05 && t < LETGO) nearestHand = Math.min(nearestHand, hand.setFromMatrixPosition(s.e.char.bones[HB.handL]!.matrixWorld).distanceTo(g.player.eye));
       }
       expect(hurt).toBe(0);
 
@@ -460,9 +552,8 @@ describe('the bone spear scene on the real Outpost', () => {
       const head = s.e.char.bones[HB.head]!;
       const tun = call('tunnel')[0]!;
       expect(tun.dir!.length()).toBeCloseTo(1, 6);
-      // (Against the line from the eye to his head: the stand-in body here has no facing of its own to measure from.)
-      const sight = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld).sub(g.player.eye).normalize();
-      expect(THREE.MathUtils.radToDeg(sight.angleTo(tun.dir!))).toBeLessThan(30);
+      // Straight in through the middle of his face, front to back: his head's own line.
+      expect(boneSpearMetrics.lineDeg).toBeLessThan(1);
       expect(tun.from!.distanceTo(new THREE.Vector3().setFromMatrixPosition(head.matrixWorld))).toBeLessThan(0.2);
 
       // The hands: the left palm was on his wrist the whole time it held him; the edge of the right hand landed on his arm.
@@ -473,13 +564,32 @@ describe('the bone spear scene on the real Outpost', () => {
       expect(boneSpearMetrics.tipGap).toBeLessThan(0.06);
       // Kept bent the wrong way after the second chop, by at least the angle asked.
       expect(boneSpearMetrics.hyperDeg).toBeGreaterThanOrEqual(THREE.MathUtils.radToDeg(HYPER) - 1);
-      // The broken upper arm was hauled out past its own length.
-      expect(boneSpearMetrics.stretchPeak).toBeGreaterThan(1.1);
+      // The upper arm is never drawn over the cap, and was hauled out past its own length for the second chop.
+      expect(boneSpearMetrics.stretchPeak).toBeLessThanOrEqual(STRETCH_MOST + 1e-9);
+      expect(boneSpearMetrics.stretchPeak).toBeGreaterThan(1.02);
+      expect(arm.maxStretch).toBe(STRETCH_MOST);
 
-      // One kill, at the ram, blunt to the head: no burst, no cut, one ragdoll, thrown back.
+      // The pull turned him side-on: when the first chop landed his chest was more than 55 degrees off square to the
+      // player, and his arm was held out straight for both.
+      expect(boneSpearMetrics.bladedDeg).toBeGreaterThan(55);
+      expect(boneSpearMetrics.straight1).toBeGreaterThan(0.95);
+      expect(boneSpearMetrics.straight1).toBeLessThanOrEqual(1);
+      expect(boneSpearMetrics.straight2).toBeGreaterThan(1);
+      // No clipping: from the hold to the ram his arm (a tube 9 cm across, past the shoulder) never entered his trunk.
+      // The body here has no animator, so the "kneeling" man stands at full height while the hands are keyed and the eye
+      // is lowered for a man on his knees: half a centimetre is allowed him. The game's own bodies are measured by
+      // tools/scripts/bone-spear-look.mjs (docs/notes/executions.md: 1 cm clear standing, 3 kneeling).
+      expect(boneSpearMetrics.clearHeldCm).toBeGreaterThanOrEqual(surrendered ? -0.5 : 0);
+      // His hand is never nearer the eye than 0.30 m while the player has his arm.
+      expect(nearestHand).toBeGreaterThanOrEqual(0.3);
+      // The bone end stands out of his skull well to the side of the line of sight while he is held up on it.
+      expect(boneSpearMetrics.boneSideDeg).toBeGreaterThan(40);
+
+      // One kill, as the hand lets go, blunt to the head: no burst, no cut, one ragdoll, thrown.
       expect(kills.length).toBe(1);
-      expect(kills[0]!.t).toBeGreaterThanOrEqual(RAM - 1e-6);
-      expect(kills[0]!.t).toBeLessThan(RAM + frameT);
+      expect(boneSpearMetrics.killedAt).toBe(LETGO);
+      expect(kills[0]!.t).toBeGreaterThanOrEqual(LETGO - 1e-6);
+      expect(kills[0]!.t).toBeLessThan(LETGO + frameT);
       const d = kills[0]!.k.damage;
       expect(d.source).toBe('execute_boneSpear');
       expect(d.type).toBe('melee');
@@ -491,9 +601,12 @@ describe('the bone spear scene on the real Outpost', () => {
       expect(g.gore.fling).toHaveBeenCalledTimes(1);
       expect(s.e.char.severed.has('head')).toBe(false);
       expect(g.x.metrics.kills).toBe(1);
-      // His ragdoll was made from bones posed by their own turns: the arm was settled before the kill.
+      // His ragdoll was made after the tunnel and the threading, from bones posed by their own turns (the arm settled at his side).
       const madeAt = (g.gore.ragdoll as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!;
       expect(madeAt).toBeGreaterThan((g.breaks.tunnel as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+      expect(madeAt).toBeGreaterThan((g.breaks.thread as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0]!);
+      // While he was held up the arm was laid in the hole again every frame his head could have moved.
+      expect((g.breaks.lay as ReturnType<typeof vi.fn>).mock.calls.length).toBeGreaterThanOrEqual(Math.floor((LETGO - THROUGH) * 60) - 1);
 
       // The three new sounds on their frames, and the shakes.
       const first = (what: string): number => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
@@ -508,6 +621,24 @@ describe('the bone spear scene on the real Outpost', () => {
       expect(g.player.parked).toBe(false);
     });
   }
+
+  it('interrupted while he is held up on it: one kill, the arm stays gore\'s, his bones are given back posed by their own turns', () => {
+    const g = game();
+    const s = g.man(false);
+    for (let i = 0; i < 18; i++) g.frame();
+    const kills: KillEvent[] = [];
+    g.ctx.events.on('enemy:killed', k => kills.push(k));
+    expect(g.start(s)).toBe(true);
+    for (let i = 0; i < Math.round(1.84 * 60); i++) g.frame();
+    expect(g.breaks.thread).toHaveBeenCalledTimes(1);
+    expect(kills.length).toBe(0);
+    g.ctx.events.emit('execution:abort', { reason: 'test' } as never);
+    for (let i = 0; i < 10; i++) g.frame();
+    expect(kills.length).toBe(1);
+    expect(g.breaks.drop).not.toHaveBeenCalled();
+    expect(s.e.char.bones[HB.upperArmL]!.matrixAutoUpdate).toBe(true);
+    expect(s.e.char.bones[HB.foreArmL]!.matrixAutoUpdate).toBe(true);
+  });
 
   it('interrupted before the ram: one kill, his arm given back to his ragdoll, no tunnel', () => {
     const g = game();
