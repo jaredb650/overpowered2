@@ -921,3 +921,78 @@ to 0.10 s.
 when put in his state). With a blade scene the side camera stands 3.4 m out, not 2.4. `state=floor` and `state=downed` work with
 `katanaStab`.
 
+### `katanaBehead` (`scenes/katanaBehead.ts`)
+
+Kneeling beheading (plan section 7.3), played on both surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`,
+weight 2) via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `1.95 s`, `killAt:
+1.06 s`, `drawAt: 1.78 s`, `fov: 78`, framing `{ dist: 0.85, aim: 'nape', drop: 0.10 }`, `cuts: [{ from: 1.00, to: 1.08 }]`,
+`turns: [{ from: 1.304, to: 1.42 }]`.
+
+**How it is made:**
+- **Side-on kneel (`VICTIM_YAW = -1.45`).** Over the `0.00..0.20 s` glide he turns side-on (facing screen left, left shoulder
+  toward the player, neck running left-to-right across screen centre) with `HANDS_LOW` (`flare: 0`, `x: 0.08`, elbows tucked
+  below shoulders), bowed (`bend: 0.45`, `head: 0.55`, `tremble: 1.2`). He flinches at Tap 1 (`0.42 s`, `rate: 24`, `tremble:
+  2.5`) and goes still at Tap 2 (`0.56 s`, `tremble: 0.6`), keeping the root still from `0.20 s` onward (`> ROOT_STILL`).
+- **Exact measuring taps (`0.42..0.44 s`, `0.56..0.60 s`).** `hooks.begin` reads the live `mono`-in-`guard` offset from the
+  katana prop sockets; `hooks.frame` tracks live `api.point('nape')` and solves `guardForMono` so `mono` lands directly on his
+  `nape` (`0.00 cm` gap) on both taps with no blood and no camera shake (`katana_tap` at `0.42 s`, `vox_pain` at `0.44 s`,
+  `katana_tap` pitch `1.06` at `0.56 s`).
+- **Slow overhead rise & upright planar drop.** From `0.60..0.92 s` (`0.32 s`, `inOut`), the blade rises slowly to `118°` world
+  pitch (`28°` past world upright) and holds dead still for `0.08 s` (`0.92..1.00 s`). From `1.00..1.076 s` (`inQuad`),
+  `evalDrop` drives the orientation with `bladeArc` in the upright `CUT_NORMAL = (1, 0, 0)` plane and shifts the guard Bézier
+  so `mono` slices straight through `nape` at `1.06 s` (upright error `0.00°`, squareness error `6.13°`).
+- **World-anchored dead stop (`1.076..1.32 s`).** At `1.076 s`, the stop pose is captured in world space and held via
+  `api.katana.poseOn` so the camera kick (`[-0.05, 0]`) and shake (`0.30`) at `1.06 s` never vibrate the stopped blade (`stop:
+  0.008 s / 0.208 s`).
+- **Decapitation & slump (`1.06 s`).** `hooks.cue('sever')` runs before `kill`, calling `api.sever('head')` and releasing the
+  head with `api.holdLimb(null, vel)` at `1.6 m/s` forward (screen left) and `-0.6 m/s` down (`1.71 m/s` total); `KILL_SPEC`
+  uses `type: 'melee', region: 'head', force: 12, over: 100, fling: { speed: 1.2, dir: [0, 0, 1], up: 0 }` so the headless body
+  slumps forward onto its front (`bodyOnFront: true`).
+- **Blood shake (`S = 1.32 s`).** Matched verbatim to `katana/rise`'s `scenes/katanaShake.ts` (`c9eeaa888`) behind an isolated
+  adapter block in `katanaBehead.ts` (one-line import swap once `katanaShake.ts` + `katana/grips` land on `katana/base`).
+- **Two-handed left wrist fallback (`poseTwo`).** While `katana/grips` (`d39039ed6`) is not yet on `katana/base`, `poseTwo`
+  computes the exact 2-bone IK left wrist bend for plain `gripL` vs `GRIP_L_TURN_IN_GUARD` and keeps the straighter wrist (with
+  `left` keys anchored in view space so `Executions.gripHands` does not overwrite the turned grip), holding `wristL` to `36.2°`
+  on Trooper `kneel`/`cower`.
+- **Energy blade (`&energy=1`).** Each tap plays `lance_plasma` (pitch `1.8`, vol `0.2`), sparks, a `0.2` vaporize scorch wound
+  (`skipSurfaceBleed: true`), and a harder flinch (`tremble: 3.0`); the kill plays `20` cyan sparks with no `bloodHit` or
+  `blood_spray_jet`; the shake casts a `scorch` flick line, sparks, `lance_plasma`, and `katana.beam(0)` + `katana_energy_off`.
+
+**Measured (Pass 3 final, `metrics()` + `__katanaBeheadMetrics`, Trooper unless named):**
+
+| Metric | `kneel` | `kneel` (`fling=0`) | `cower` | `warden` | `sniper` | `stair=1` | `wall=1` |
+|---|---|---|---|---|---|---|---|
+| `length` / `killAt` / `kills` | `1.95 s / 1.06 s / 1` | same | same | same | same | same | same |
+| `standError` / `framingError` | `0.000 m / 0.00°` | `0 / 0` | `0 / 0` | `0 / 0` | `0 / 0` | `0 / 0` | `0 / 0` |
+| `muzzleGap` (Tap 1 `mono` to `nape`) | `0.00 cm` | `0.00 cm` | `0.00 cm` | `0.00 cm` | `0.00 cm` | `0.00 cm` | `0.00 cm` |
+| `windup` (dist / still) | `1.90 m / 0.080 s` | `1.90 m / 0.080 s` | `1.90 m / 0.080 s` | `2.01 m / 0.080 s` | `1.96 m / 0.080 s` | `2.01 m / 0.080 s` | `1.91 m / 0.080 s` |
+| `cutTip` (secs / metres) | `0.096 s / 2.79 m` | `0.096 s / 2.79 m` | `0.096 s / 2.79 m` | `0.096 s / 2.83 m` | `0.096 s / 2.80 m` | `0.096 s / 2.84 m` | `0.096 s / 2.79 m` |
+| `edgeLead` | `12.71°` | `12.71°` | `12.70°` | `10.07°` | `11.96°` | `9.71°` | `12.71°` |
+| `stop` (secs / still) | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` | `0.008 s / 0.208 s` |
+| `bladeRoll` (outside `turns`) | `3.51°` | `3.49°` | `3.83°` | `3.63°` | `3.45°` | `3.74°` | `3.61°` |
+| `wristL` / `wristR`* | `36.2° / 162.7°` | `36.2° / 162.7°` | `36.2° / 162.6°` | `71.2° / 172.5°` | `45.3° / 174.1°` | `63.2° / 168.4°` | `36.1° / 163.1°` |
+| `camNearest` / `fovRatio` / `armEndSeen` | `0.869 m / 1.00 / no` | `0.869 m / 1.00 / no` | `0.868 m / 1.00 / no` | `0.752 m / 1.00 / no` | `0.819 m / 1.00 / no` | `0.750 m / 1.00 / no` | `0.870 m / 1.00 / no` |
+| `flick` (snap / len / fromFeet) | `0.064 s / 1.2 m / 0.86 m` | `0.064 s / 1.2 m / 0.86 m` | `0.064 s / 1.2 m / 0.86 m` | `0.064 s / 1.2 m / 1.03 m` | `0.064 s / 1.2 m / 0.91 m` | `0.064 s / 1.2 m / 1.05 m` | `0.064 s / 1.2 m / 0.86 m` |
+| `speedAfter` / `handoffJump`** | `2.22 m/s / 8.50 cm` | `1.39 m/s / 8.89 cm` | `2.03 m/s / 8.51 cm` | `1.97 m/s / 9.74 cm` | `1.85 m/s / 9.44 cm` | `3.45 m/s / 8.38 cm` | `2.19 m/s / 8.49 cm` |
+| `victimThroughWall` / `playerThroughWall` | `no / no` | `no / no` | `no / no` | `no / no` | `no / no` | `no / no` | `no / no` |
+| `playerDamage` / `lookAfter` / `stepErr` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` |
+
+Scene-specific rows (9.4, `kneel` at `t = 1.94 s`): `tap1ErrCm = 0.00 cm`, `tap2ErrCm = 0.00 cm`, rise duration `0.32 s`,
+`cutUprightErrDeg = 0.00°`, `cutSquareErrDeg = 6.13°`, `headLeaveSpeed = 1.71 m/s` (downward `-0.6 m/s`), `headRestDist = 1.71 m`
+from hips (`~1.4–1.5 m` from forward knees), `bodyOnFront = true`. Real-clock frame timing (`kneel`): `frameMs = 5.209 ms` vs
+`idleMs = 3.597 ms` (`+1.61 ms` under headless SwiftShader), `worstMs = 23.2 ms` (`<= 25 ms`), zero per-frame allocations in hooks.
+
+*Notes & `NEED:` items outside `katanaBehead.ts`:*
+- `*` `wristR` (`~163°`) is the known `katana/base` (`80ca4b617`) right-hand edge-down grip bug fixed by `katana/grips`
+  (`d39039ed6`); `katanaBehead.ts` auto-detects `gripLturn`/`gripRturn` in `hooks.begin` and passes `POST_CUT_HOLD` once merged.
+  On `warden` and `stair=1`, `wristL` briefly spikes to `71.2°` / `63.2°` during the mid-rise grip crossover at shallower downward
+  camera pitches.
+- `**` `handoffJump` reads `~8.5–8.9 cm` because `api.sever('head')` collapses the victim's `HB.head` bone (watched by
+  `Executions.measure`) on the kill frame; `speedAfter` on `fling=0` is `1.39 m/s` (`<= 2.0 m/s`) and `V4`/`V5` show a clean slump.
+- `NEED: gore: no spurt after a vaporizing sever` — in `V7-kneel` (`&energy=1`), the neck stump still plays `SpurtField`'s red
+  arterial blood rope after `api.sever('head')`.
+- `NEED: src/audio/catalog.ts`: add `'flesh_slice'` (table 7.3) or confirm `'sword_flesh'` (currently using `'sword_flesh'`).
+- `NEED: src/enemies/outpost/executions/index.ts`: `measureKatana` `gripErrL` compares `palmOf(hands.L)` to the `gripL` socket's
+  wrist origin instead of `palmOf(sock)`.
+
+
