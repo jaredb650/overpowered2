@@ -55,9 +55,12 @@ export class MeleeShow {
     this.tell('deflect', at, incoming, null, parry ? 1 : 0, 0, sound);
   }
 
-  /** A sound of the swing that the swinger hears in their own head: the others hear it from the swinger. */
-  sound(id: string, pitch = 1): void {
-    this.tell('sound', this.ctx.player.eye, null, null, pitch, 0, id);
+  /**
+   * A sound of the swing that the swinger hears in their own head: the others hear it from the swinger, or from `at` when
+   * it is given (the flying slash striking a body far off; `y` = 1 tells them so).
+   */
+  sound(id: string, pitch = 1, at?: THREE.Vector3): void {
+    this.tell('sound', at ?? this.ctx.player.eye, null, null, pitch, at ? 1 : 0, id);
   }
 
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string): void {

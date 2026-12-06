@@ -72,6 +72,8 @@ export class RemotePlayer implements Shooter {
   private readonly doing: Doing = { stim: false, laser: false, charge: false, ball: false, shield: false, guard: false };
   /** True while this teammate currently has their riot shield actively raised. */
   get shieldActive(): boolean { return this.doing.shield === true; }
+  /** True while their katana's guard is up (the pose's guard bit). */
+  get guardUp(): boolean { return this.doing.guard === true; }
   private removeTag: () => void;
   private material: THREE.Material;
   private original: THREE.Material | THREE.Material[];

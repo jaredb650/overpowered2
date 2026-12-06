@@ -23,6 +23,7 @@ import { floors, newFacts, type HitFacts, type KillFacts } from '../../enemies/d
 import type { Enemy } from '../../enemies/Enemy';
 import type { ReactionLevel } from '../../enemies/reactions';
 import { killSounds } from '../../audio/reactions';
+import { severSound } from '../../audio/severSound';
 import { COOP_FEEL } from '../feel';
 import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
@@ -468,7 +469,12 @@ export class Hits implements WorldModule {
     // The shooter's own: the sound and the stop its gun gives a limb in single player. A teammate's is heard where it was
     // cut (the rip audio lays under every `enemy:severed`, which here is the shooter's news alone).
     if (mine) ctx.combat.severConfirm?.(damage.point);
-    else if (enemy.def?.machine !== true) ctx.audio.play('limb_rip', { position: damage.point });
+    else if (enemy.def?.machine !== true && enemy.id !== 'titan') {
+      // Chosen as the cutter's own screen chooses it (audio/reactions.ts): the katana's chop or behead, nothing for the
+      // energy blade's cauterized cut, a rip for anything else.
+      const id = severSound(value.region, damage);
+      if (id) ctx.audio.play(id, { position: damage.point });
+    }
     this.seen.severs++;
   }
 

@@ -512,6 +512,11 @@ export interface ViewmodelRig extends GameSystem {
   deflect?(x: number, y: number, z: number, parry: boolean): void;
   /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
   setSink?(metres: number): void;
+  /**
+   * Blood thrown at the player from `from` (world): `amount` 0..1 of it on the weapon in the hands and a share on the gloves.
+   * `blade`: the weapon was in the body, so it is wet along its length. Optional for stand-in rigs.
+   */
+  spatter?(from: THREE.Vector3, amount: number, blade?: boolean): void;
   /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
   kick?(move: KickMove, seconds: number): void;
   /** 0..1 charge or spin level, for the Lance and Buzzsaw. */

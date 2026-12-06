@@ -830,7 +830,9 @@ export class Watcher {
         break;
       case 'sound':
         if (!lookup(e.look)) return;
-        this.shooter.muzzle(this.muzzleAt);
+        // From the swinger, or from where it struck when they say so (the flying slash, melee/show.ts `sound`).
+        if (e.y > 0) this.muzzleAt.copy(e.a);
+        else this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
         break;
       case 'deflect':

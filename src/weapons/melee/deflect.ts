@@ -6,6 +6,8 @@
  * the end of the incoming tracer, the two halves and the parry's returned shot there, and the viewmodel's snap cut aims at it.
  */
 import * as THREE from 'three';
+import { SWORD } from '../data';
+import { ENERGY } from './data';
 
 export const CUT = {
   /** Metres ahead of the eye, along the view. */
@@ -30,6 +32,7 @@ const _right = new THREE.Vector3();
 const _spot = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _view = new THREE.Vector3();
+const _line = new THREE.Vector3();
 
 /**
  * The cut point, written to `out`. `point` is any point on the shot's line and `incoming` the way it travels; `eye` and
@@ -59,6 +62,25 @@ export function cutPoint(
   v.x = Math.min(Math.max(v.x, -CUT.across * ahead), CUT.across * ahead);
   v.y = Math.min(Math.max(v.y, -CUT.down * ahead), CUT.up * ahead);
   return fromView(v, eye, forward, out);
+}
+
+/**
+ * The katana's guard takes a shot travelling `incoming` (a unit vector) when it comes from inside its cone in front of
+ * `forward`: the energy blade's is wider. Melee.guard asks this on the guarding player's own screen; the co-op host asks it
+ * of a teammate's pose, to end the shot it sends at their cut point (net/world/enemyFire.ts).
+ */
+export function guardCovers(incoming: THREE.Vector3, forward: THREE.Vector3, energy: boolean): boolean {
+  return -incoming.dot(forward) >= (energy ? ENERGY.cone : SWORD.windup.cone);
+}
+
+/**
+ * The cut point of a shot fired from `from` at the player whose eye is `eye`, as a co-op guest's screen cuts it: the line
+ * it knows is from the shooter to its own eye (net/world/targeting.ts `hurtIn`), so the host and the guest's own tracer use
+ * that line too, and every screen's tracer ends where the guest's sparks are. Written to `out`.
+ */
+export function cutFrom(from: THREE.Vector3, eye: THREE.Vector3, forward: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  _line.subVectors(eye, from);
+  return cutPoint(eye, _line, eye, forward, out);
 }
 
 /** The view's up: square to `forward`, toward the world's up. Straight up or down, the world's -Z stands in. */

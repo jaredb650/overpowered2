@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CUT, cutPoint, toView } from './deflect';
+import { CUT, cutFrom, cutPoint, guardCovers, toView } from './deflect';
 
 const eye = new THREE.Vector3(0, 1.6, 0);
 const forward = new THREE.Vector3(0, 0, -1);
@@ -66,5 +66,30 @@ describe('the guard cut point', () => {
     expect(v.x).toBeCloseTo(0.2, 6);
     expect(v.y).toBeCloseTo(0.1, 6);
     expect(v.z).toBeCloseTo(-0.6, 6);
+  });
+});
+
+describe('the guard\'s cone and the cut a co-op screen works out', () => {
+  it('covers a shot from ahead, not one from the side or behind; the energy blade\'s cone is wider', () => {
+    const forward = new THREE.Vector3(0, 0, -1);
+    const fromAhead = new THREE.Vector3(0, 0, 1);
+    const fromSide = new THREE.Vector3(-1, 0, 0.5).normalize();
+    const fromBehind = new THREE.Vector3(0, 0, -1);
+    expect(guardCovers(fromAhead, forward, false)).toBe(true);
+    expect(guardCovers(fromSide, forward, false)).toBe(true);
+    expect(guardCovers(new THREE.Vector3(-1, 0, 0.2).normalize(), forward, false)).toBe(false);
+    expect(guardCovers(new THREE.Vector3(-1, 0, 0.2).normalize(), forward, true)).toBe(true);
+    expect(guardCovers(fromBehind, forward, false)).toBe(false);
+    expect(guardCovers(fromBehind, forward, true)).toBe(false);
+  });
+
+  it('cutFrom is the cut on the line from the shooter to the eye, as a guest\'s own screen cuts it', () => {
+    const eye = new THREE.Vector3(2, 1.6, 3);
+    const forward = new THREE.Vector3(0.3, -0.05, -1).normalize();
+    const from = new THREE.Vector3(5, 2.4, -12);
+    const incoming = eye.clone().sub(from).normalize();
+    const want = cutPoint(eye.clone().addScaledVector(incoming, -0.6), incoming, eye, forward, new THREE.Vector3());
+    const got = cutFrom(from, eye, forward, new THREE.Vector3());
+    expect(got.distanceTo(want)).toBeLessThan(1e-9);
   });
 });

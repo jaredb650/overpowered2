@@ -1423,7 +1423,12 @@ there. A parry's returned shot is a player ray as before. The first contact of e
 row (heard from the swinger); a kill that cuts a body in two is heard from gore's `slice` on every screen
 (`katana_slice_kill`). The energy blade's swing is `katana_energy_swing` with the steel low under it, its hum
 `katana_energy_hum`. Matrix rows `sword`, `sword-energy`, `sword-stab` and the new `sword-guard` (five shots cut while the guard
-is up): all pass, host and guest firing, 80 s for the four (`FX_ONLY=sword`).
+is up): all pass, host and guest firing, 80 s for the four (`FX_ONLY=sword`). **A cut shot's tracer ends at the cut on every screen** (2026-12-05): the host's `enemyRay` (`world/enemyFire.ts`) ends a shot at
+a guarding player's cut point before sending it: its own guard as `Combat.enemyRay` asks it, a teammate's from their pose (the
+guard bit, the katana in hand, `guardCovers` for the cone, `cutFrom` on the line from the shooter to their eye, the line their own
+`hurtIn` cuts on). A guest whose own guard takes a shot that ends at it re-ends it at its own cut point. Matrix row
+`sword-guard-net` fires the shots from the host's enemy code, so they go the real way: every screen's tracer ends on the cut
+(0.000 m, both rounds); with the fix off it fails (0.63 to 0.70 m, in the body).
 
 ## The shared world: pods, dropped guns, things that break (overhaul lane "world-a", 2026-11-18)
 

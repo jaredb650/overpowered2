@@ -182,6 +182,29 @@ const incomingShots = times => {
     ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
   }, t));
 };
+/**
+ * The same shots, fired on the host's own page by its enemy code (Combat.fireRay, team 'enemy') at the shooter as the host
+ * has them: so they go the real way, the host's enemyRay to every screen's tracer and, for a guest, the `hurt` its own
+ * guard cuts. `slot`: the shooter's.
+ */
+const incomingNet = ([times, slot]) => {
+  const { ctx } = window.__op2;
+  const at = () => {
+    if (ctx.coop.lobby.me.slot === slot) return { eye: ctx.player.eye, forward: ctx.player.forward };
+    const r = [...ctx.coop.remotes.values()].find(r => r.player.slot === slot);
+    return r ? { eye: r.eye, forward: r.forward } : null;
+  };
+  times.forEach((t, i) => setTimeout(() => {
+    const them = at();
+    if (!them) return;
+    const from = them.eye.clone().addScaledVector(them.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = them.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
 const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
 /** Presses `action` for a frame or two every `every` ms until stopped: a semi-auto fired over and over. */
 const pump = ([action, every]) => {
@@ -642,6 +665,28 @@ const CASES = [
       ok(heard('katana_deflect_block') + heard('katana_deflect_parry') === cuts, `each cut heard at the cut (${heard('katana_deflect_block')} blocks, ${heard('katana_deflect_parry')} parries)`, w.log.sounds);
       ok(heard('katana_guard_raise') >= 1, 'the guard\'s raise heard from them', w.log.sounds);
     } },
+  // The guard under real enemy fire: the host's enemy code fires at the shooter, so each shot goes the real way to every
+  // screen (the host's enemyRay, the `ray` every guest draws, the `hurt` a guest's own guard cuts). Every screen's tracer of
+  // a cut shot ends at the cut, where the shooter's sparks and halves are, never in the body behind it.
+  { id: 'sword-guard-net', weapon: 'sword', action: 'aim', fire: { hold: 1900 }, incomingNet: [500, 650, 800, 950, 1100], settle: 700, shotAt: 860,
+    expect(s, w, ok, info) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the host's shots (${cuts} of 5)`, s.log.fx);
+      const eye = info.eye;
+      const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const halves = s.log.points.bulletHalves ?? [];
+      const nearest = p => Math.min(...halves.map(h => d(h, p)));
+      // The body: from the feet to the eye.
+      const inBody = p => { const t = Math.max(0, Math.min(1, (p[1] - (eye[1] - 1.62)) / 1.62)); return Math.hypot(p[0] - eye[0], p[2] - eye[2]) < 0.3 && t > 0 && t < 1; };
+      const atShooter = log => (log.points.tracer ?? []).filter(p => d(p, eye) < 1.3);
+      const mine = atShooter(s.log);
+      ok(mine.length >= cuts && mine.every(p => nearest(p) < 0.03), `the shooter's own tracers end at its cuts (${mine.length}, worst ${Math.max(0, ...mine.map(nearest)).toFixed(3)} m)`, mine);
+      const theirs = atShooter(w.log);
+      ok(theirs.length >= cuts, `every cut shot drawn here ends at the shooter (${theirs.length} for ${cuts})`, w.log.points.tracer);
+      ok(theirs.every(p => nearest(p) < 0.12), `each ends at the cut, not the body (worst ${Math.max(0, ...theirs.map(nearest)).toFixed(3)} m from a cut)`, { theirs, halves });
+      ok(![...mine, ...theirs].some(inBody), 'no tracer ends inside the shooter\'s body', { mine, theirs });
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
+    } },
   { id: 'judge', weapon: 'judge', fire: { pump: 550, ms: 1300 }, settle: 700, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'rivet', weapon: 'rivet', fire: { pump: 180, ms: 900 }, settle: 700, shotAt: 200, expect: gun() },
   { id: 'ultramag', weapon: 'ultramag', mods: ['ultramagCan'], fire: { pump: 450, ms: 1200 }, settle: 700, shotAt: 120, expect: gun({ sounds: ['ultramag_suppressed_shot'] }) },
@@ -1009,6 +1054,10 @@ export default async function (host, { sleep, outDir }) {
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else await shooter.evaluate(hold, [action, true]);
         if (c.incoming) await shooter.evaluate(incomingShots, c.incoming);
+        if (c.incomingNet) {
+          info.eye = await shooter.evaluate(() => window.__op2.ctx.player.eye.toArray());
+          await host.evaluate(incomingNet, [c.incomingNet, await shooter.evaluate(() => window.__op2.ctx.coop.lobby.me.slot)]);
+        }
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
         if (fire.afterSwitch) {
           await pair();

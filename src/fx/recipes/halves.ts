@@ -41,7 +41,7 @@ export function bulletHalves(core: FxCore, at: THREE.Vector3, dir: THREE.Vector3
   const width = H.width * (parry ? 1.4 : 1);
   const cos = Math.cos(H.split);
   const sin = Math.sin(H.split);
-  for (const k of [-1, 1]) {
+  for (let k = -1; k <= 1; k += 2) {
     _dir.copy(dir).normalize().multiplyScalar(cos).addScaledVector(_side, k * sin);
     _to.copy(at).addScaledVector(_dir, H.travel);
     core.lines.bolt(at, _to, color, width, core.now, speed, H.length, 3.5, 1.4);

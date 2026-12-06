@@ -25,6 +25,8 @@ import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
+import { guardCovers } from './deflect';
+import { STAB_SINK, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
@@ -82,10 +84,11 @@ const SOUND_PEAK: Readonly<Record<string, number>> = {
 
 /**
  * The blade hidden inside what it went into (docs/proposals/katana-animation.md, section 2), on the slow moves only: metres
- * of blade in a body it hit (`hit`), killed (`kill`), or in the floor under a cleave (`floor`); seconds it takes to go in
- * (`rise`); and the share of each move where the pull-out begins, the blade coming back out by the move's end (`pull`).
+ * of blade in a body the flurry's last stab hit (`hit`), killed (`kill`), or in the floor under a cleave (`floor`); seconds it
+ * takes to go in (`rise`); and the share of each move where the pull-out begins, the blade coming back out by the move's end
+ * (`pull`). The stab's own deep thrust is STAB_SINK (stabSink.ts).
  */
-export const SINK = { hit: 0.3, kill: 0.45, floor: 0.12, rise: 0.03, pull: { stab: 0.73, flurry: 0.9, cleave: 0.8 } } as const;
+export const SINK = { hit: 0.3, kill: 0.45, floor: 0.12, rise: 0.03, pull: { flurry: 0.9, cleave: 0.8 } } as const;
 
 /**
  * Metres of blade hidden `t` seconds into a move that went in `depth` metres at `at`: in over SINK.rise, held, then out from
@@ -138,6 +141,8 @@ export class Melee {
     on: false, travelled: 0, drawn: 0,
     pos: new THREE.Vector3(), dir: new THREE.Vector3(), across: new THREE.Vector3(), normal: new THREE.Vector3(),
     struck: [] as EnemyInstance[],
+    /** Its first sound on a body has been told to the teammates (one a flight, as a swing's is). */
+    told: false,
   };
   private readonly tip = new THREE.Vector3();
 
@@ -156,8 +161,15 @@ export class Melee {
   private pulled = false;
   /** The blade has met something in this swing: the viewmodel was told once (Rig.contact). */
   private touched = false;
-  /** The blade inside a body or the floor in this move (SINK): how deep, since when, from when it comes out. */
-  private readonly sunk = { depth: 0, at: 0, pull: 0 };
+  /**
+   * The blade inside a body or the floor in this move (SINK): how deep, since when, from when it comes out. A stab's runs by
+   * STAB_SINK (`stab`), with the body it went into, the wound (`point`, and `offset` from the body's feet while it lives),
+   * how it went in, and whether it has been pulled out yet.
+   */
+  private readonly sunk = {
+    depth: 0, at: 0, pull: 0, stab: false, out: false, killed: false, vaporize: false,
+    enemy: null as EnemyInstance | null, point: new THREE.Vector3(), offset: new THREE.Vector3(),
+  };
   /** What the viewmodel was last told of it (Rig.setSink). */
   private sinkShown = 0;
 
@@ -405,19 +417,63 @@ export class Melee {
     s.depth = depth;
     s.at = this.timer;
     s.pull = this.length * pull;
+    s.stab = false;
+    this.driveSink();
+  }
+
+  /** The stab went into `e` at `point`: most of the blade in it, then pulled out (STAB_SINK). */
+  private sinkStab(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
+    const s = this.sunk;
+    const depth = killed ? STAB_SINK.kill : STAB_SINK.hit;
+    if (s.stab && depth <= s.depth) return;
+    s.depth = depth;
+    s.at = this.timer;
+    s.stab = true;
+    s.out = false;
+    s.killed = killed;
+    s.vaporize = vaporize;
+    s.enemy = e;
+    s.point.copy(point);
+    s.offset.subVectors(point, e.position);
     this.driveSink();
   }
 
   private driveSink(): void {
     const s = this.sunk;
     if (s.depth <= 0) return;
-    const m = sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    const len = Math.max(this.length, 1e-6);
+    if (s.stab && !s.out && this.timer >= stabPullAt(s.at / len) * len) this.pullOut();
+    const m = s.stab ? stabSinkDepth(s.depth, s.at / len, this.timer / len) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
     if (Math.abs(m - this.sinkShown) < 1e-4) return;
     this.sinkShown = m;
     this.ctx.viewmodel.setSink?.(m);
   }
 
+  /**
+   * The stab's blade starts out of the body: blood out of the wound back along the blade, the wet tear of it coming out
+   * (heard by the teammates there too), and the blade comes out bloodier. The energy blade's wound is cauterized: nothing.
+   */
+  private pullOut(): void {
+    const s = this.sunk;
+    s.out = true;
+    if (s.vaporize) return;
+    const c = this.ctx;
+    const S = STAB_SINK;
+    const e = s.enemy;
+    // A living man's wound moves with him; a body is where the blade left it.
+    const at = e && e.alive ? this.vA.copy(e.position).add(s.offset) : this.vA.copy(s.point);
+    const back = this.vB.copy(c.player.forward).negate();
+    c.fx.bloodJet(at, back, s.killed ? S.spurt.kill : S.spurt.hit);
+    c.fx.bloodHit(at, back, s.killed ? 0.9 : 0.6);
+    c.audio.play(S.sound, { position: at, volume: s.killed ? S.volume.kill : S.volume.hit, pitchJitter: 0.05 });
+    this.show.sound(S.sound, 1, at);
+    c.viewmodel.spatter?.(at, s.killed ? S.blade.kill : S.blade.hit, true);
+  }
+
   private unsink(): void {
+    const s = this.sunk;
+    s.stab = false;
+    s.enemy = null;
     this.sunk.depth = 0;
     if (this.sinkShown === 0) return;
     this.sinkShown = 0;
@@ -667,6 +723,7 @@ export class Melee {
     w.travelled = 0;
     w.drawn = WAVE_DRAW;
     w.struck.length = 0;
+    w.told = false;
     // It lies on the plane of the cut that threw it, so it slices on that plane too.
     w.dir.copy(player.forward);
     w.across.copy(this.sweepDir);
@@ -739,9 +796,17 @@ export class Melee {
     const d = this.def;
     if (res.blocked || e.machine) {
       c.fx.sparks(at, this.vD, d.sparks + 8, 0xfff2cc);
-      c.audio.play(res.blocked ? d.armourSound : d.machine, { position: at, pitchJitter: 0.08 });
+      const id = res.blocked ? d.armourSound : d.machine;
+      c.audio.play(id, { position: at, pitchJitter: 0.08 });
+      this.tellWave(id, at);
     } else {
-      if (!(toldKill(res) && slice && !o.vaporize)) c.audio.play(this.contactSound(o.vaporize === true, toldKill(res)), { position: at, pitchJitter: 0.04 });
+      // A kill that parts the body is heard from gore on every screen; anything else is heard here, and by the teammates
+      // where it struck (the flight's first, as a swing's first is in strikeOne), however far past melee reach that is.
+      if (!(toldKill(res) && slice && !o.vaporize)) {
+        const id = this.contactSound(o.vaporize === true, toldKill(res));
+        c.audio.play(id, { position: at, pitchJitter: 0.04 });
+        this.tellWave(id, at);
+      }
       if (o.vaporize) this.sear(at, dir);
       else {
         c.fx.bloodHit(at, dir, toldKill(res) ? 1.6 : 1.1);
@@ -750,6 +815,13 @@ export class Melee {
     }
     c.hud.hitMarker(toldKill(res) ? 'kill' : 'body');
     this.combat.feel.stop(toldKill(res) ? 0.045 : 0.025, true);
+  }
+
+  /** The flying slash's first sound on a body, told to the teammates, who hear it at `at`. */
+  private tellWave(id: string, at: THREE.Vector3): void {
+    if (this.wave.told) return;
+    this.wave.told = true;
+    this.show.sound(id, 1, at);
   }
 
   /** The flying slash meets a wall: it goes off there, and cuts the wall. */
@@ -1218,7 +1290,7 @@ export class Melee {
         c.audio.play(id, { position: point, pitchJitter: 0.04 });
         if (first) this.show.sound(id);
       }
-      this.sinkInto(e, near, killed);
+      this.sinkInto(e, near, point, killed, o.vaporize === true);
     } else {
       // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
       c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
@@ -1251,13 +1323,15 @@ export class Melee {
    * A stab, or the flurry's last, gone into a body: the end of the blade is hidden in it (SINK). Only when the blade's line
    * on screen, the crosshair, meets that body: a stab locked on to a man off to the side would look cut off in mid-air.
    */
-  private sinkInto(e: EnemyInstance, near: THREE.Vector3, killed: boolean): void {
+  private sinkInto(e: EnemyInstance, near: THREE.Vector3, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
     const last = this.special === 'flurry' && this.jab === KATANA.flurryStabs - 1;
     if (this.special !== 'stab' && !last) return;
     const c = this.ctx;
     const eye = c.player.eye;
     if (!c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5)) return;
-    this.sink(killed ? SINK.kill : SINK.hit, last ? SINK.pull.flurry : SINK.pull.stab);
+    // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's last keeps the short sink.
+    if (this.special === 'stab') this.sinkStab(e, point, killed, vaporize);
+    else this.sink(killed ? SINK.kill : SINK.hit, SINK.pull.flurry);
   }
 
   /**
@@ -1325,7 +1399,7 @@ export class Melee {
     if (this.state !== 'guard') return 'none';
     const w = SWORD.windup;
     const energy = this.energy;
-    if (-incoming.dot(this.ctx.player.forward) < (energy ? ENERGY.cone : w.cone)) return 'none';
+    if (!guardCovers(incoming, this.ctx.player.forward, energy)) return 'none';
     const parry = this.timer <= w.parryWindow * (energy ? ENERGY.parry : 1);
     // The blade's snap cut, its sparks, the halves and the sound are Combat.deflected's, at the cut point.
     return parry ? 'parry' : 'block';

@@ -8,6 +8,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { MeleeSwing } from './data';
 import { KATANA, MELEE } from './data';
 import { SINK, sinkDepth } from './Melee';
+import { STAB_SINK } from './stabSink';
 import { makeRange, type Range } from '../testkit';
 import type { Ctx } from '../../core/contracts';
 
@@ -140,19 +141,73 @@ describe('the blade hidden in a body', () => {
     expect(sinkDepth(0, 0.08, 0.15, 0.19, 0.26)).toBe(0);
   });
 
-  it('a stab into a living body hides 0.3 m, and gives it all back by the end of the move', () => {
+  it('a stab into a living body runs 0.6 m of blade in, then pulls it all back out by the end of the move', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35));
     untilStruck(d.hits, 'aim');
     r.run(0.5, FPS);
-    expect(Math.max(...told.sinks)).toBeCloseTo(SINK.hit, 6);
+    expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.hit, 6);
     expect(told.sinks.at(-1)).toBe(0);
   });
 
-  it('a stab that kills hides 0.45 m', () => {
+  it('a stab that kills runs 0.7 m in, and the guard and some steel stay in view', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35), 10);
     untilStruck(d.hits, 'aim');
     r.run(0.5, FPS);
-    expect(Math.max(...told.sinks)).toBeCloseTo(SINK.kill, 6);
+    expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.kill, 6);
+    expect(STAB_SINK.kill).toBeLessThan(0.86 - 0.1);
+  });
+
+  it('the pull-out: blood out of the wound back along the blade, the wet tear, the blade bloodier, once', () => {
+    const jets: [THREE.Vector3, THREE.Vector3][] = [];
+    const heard: string[] = [];
+    const coated: number[] = [];
+    const fx = r.ctx.fx;
+    const audio = r.ctx.audio as unknown as Record<string, unknown>;
+    const vm = r.ctx.viewmodel as unknown as Record<string, unknown>;
+    const play = audio.play, spatter = vm.spatter;
+    const bloodJet = (at: THREE.Vector3, dir: THREE.Vector3) => jets.push([at.clone(), dir.clone()]);
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'bloodJet' ? bloodJet : Reflect.get(t, k)) });
+    audio.play = (id: string) => { heard.push(id); };
+    vm.spatter = (_at: THREE.Vector3, amount: number, blade: boolean) => { if (blade) coated.push(amount); };
+    try {
+      const d = r.enemies.add(0, -(2.6 + 0.35));
+      const start = r.ctx.time.elapsed;
+      untilStruck(d.hits, 'aim');
+      let pulledAt = -1;
+      for (let i = 0; i < 0.5 * FPS; i++) {
+        r.run(1 / FPS, FPS);
+        if (pulledAt < 0 && heard.includes(STAB_SINK.sound)) pulledAt = r.ctx.time.elapsed - start;
+      }
+      expect(heard.filter(id => id === STAB_SINK.sound)).toHaveLength(1);
+      // At the hold's end of the move, not at the contact.
+      expect(pulledAt).toBeGreaterThanOrEqual(STAB_SINK.hold * KATANA.stab.seconds);
+      expect(pulledAt).toBeLessThan(STAB_SINK.hold * KATANA.stab.seconds + 3 / FPS);
+      // The pull-out's jet (the last), back toward the player: against the view.
+      const [, dir] = jets.at(-1)!;
+      expect(dir.dot(r.player.forward)).toBeCloseTo(-1, 6);
+      expect(coated).toContain(STAB_SINK.blade.hit);
+    } finally {
+      r.ctx.fx = fx; audio.play = play; vm.spatter = spatter;
+    }
+  });
+
+  it('the energy blade\'s cauterized stab goes in as deep and comes out dry and silent', () => {
+    const heard: string[] = [];
+    const audio = r.ctx.audio as unknown as Record<string, unknown>;
+    const play = audio.play;
+    audio.play = (id: string) => { heard.push(id); };
+    r.weapons.grantMod('swordEnergy');
+    r.weapons.fitMod('swordEnergy', true);
+    try {
+      const d = r.enemies.add(0, -(2.6 + 0.35));
+      untilStruck(d.hits, 'aim');
+      r.run(0.5, FPS);
+      expect(Math.max(...told.sinks)).toBeGreaterThanOrEqual(STAB_SINK.hit - 1e-6);
+      expect(heard).not.toContain(STAB_SINK.sound);
+    } finally {
+      audio.play = play;
+      r.weapons.fitMod('swordEnergy', false);
+    }
   });
 
   it('hides nothing when the blade\'s line on screen misses the body', () => {
