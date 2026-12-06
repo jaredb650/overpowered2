@@ -325,31 +325,33 @@ Third-person hands use a different bind frame: fingers continue the elbow-to-wri
 
 **Perk looks.** Emission lives in thin veins, in patches, on hard surfaces only, plus broken edge lines. Everything between keeps its albedo and wear. Do not widen `vmVein` or drop `vmVeinMask`: at full coverage the gun turns into marble. Sustained-fire heat is squared so one shot leaves a barrel dark.
 
-**Sword.** Timings are the first game's, the arcs are not. Each runs along the `sweep` in `SWORD.chain`, so blade, crescent and cut plane agree. A move starts from wherever the blade is, so a chain flows. The hilt stays near the bottom edge and the blade does the crossing, otherwise a cut disappears below the screen. The blast frame of the finisher is `p = 0.571`, and `SLAM_END` lands exactly there. The blade shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
+**Sword.** Timings are the first game's, the arcs are keyed tracks (`swordClip.ts`, N1 "Swings with weight"). Each cut follows a four-beat weight curve — **load** (wind-up, slow-out into peak), **strike** (whip-fast straight across the crosshair with edge leading and steep mid-sweep acceleration), **brake & hold** (short rebound overshoot then a dead-still end pose), and **set** (wrist-turn lead into the next cut in a chain, or overhead/relaxed return to rest). The hilt stays in the lower frame with both hands locked on the tsuka (`gripR`/`gripL` unchanged) while the blade crosses the view. When `rig.swing(move, seconds, impact)` gives a non-zero `impact`, the track scales its load/strike boundary so the blade crosses the crosshair at `a.impact`; when `a.impact === 0` (pre-impact callers), the track skips straight past the load into the strike so blade and click stay aligned. Hard contact (`a.contactKind === 'hard'`) adds a 2 cm high-frequency damped shudder over 100 ms in addition to the rig's drag. The blast frame of the finisher (`cleave`) lands at `p = 0.571` (`SLAM_END`), with the blade canted slightly so the flat catches overhead light while planted. The blade shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
 
-**Sword files and hooks** (katana makeover groundwork; plan `docs/proposals/katana-animation.md`, hook names fixed in
+**Sword files and hooks** (katana makeover; plan `docs/proposals/katana-animation.md`, hook names fixed in
 `docs/proposals/katana-animation-neon-briefs.md`, "The hooks"). `models/sword.ts` holds the model and `swordDef`;
-`swordClip.ts` every move (rest, the cuts, stab, flurry, spin, wave, cleave, the draw) and `KATANA_POSES` (`rest`, `guard`,
-and `load`/`contact`/`end` for each cut, stab, spin, wave and cleave: execution scenes start from these, they do not copy
-them); `swordGuard.ts` the guard (`windup`, `COCK`) and the block reaction (`a.parry`, `PARRY`); `swordSmear.ts` the trail
-behind the blade (`follow(look)`: the energy blade's blue trail as before, `ENERGY_TRAIL`; the steel blade's ribbon
-`STEEL_TRAIL` is off, `bright: 0`), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
+`swordClip.ts` every move (rest, the three keyed light cuts, stab, flurry, spin, wave, cleave, the draw) and `KATANA_POSES`
+(`rest`, `guard`, and `load`/`contact`/`end` for each cut, stab, spin, wave and cleave: execution scenes start from these,
+they do not copy them); `swordGuard.ts` the guard (`windup`, `COCK`) and the block reaction (`a.parry`, `PARRY`);
+`swordSmear.ts` the trail behind the blade (`follow(look)`: the energy blade's blue trail unchanged, `ENERGY_TRAIL`; the
+steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, speed-gated above 3.8 m/s tip speed and suppressed on
+loads/holds/sets/idle via `setSteelSmear`, subdivided into curved arc chords and synced in `scene.onBeforeRender` so it
+never lags a frame behind the blade), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
 root and tip as last drawn). The hooks, each a no-op until something calls it:
 
 - `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
 - `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags
   `a.swingP` by `ViewDef.drag[kind]` = [share of speed, ms]: the move's own clock runs on, so it still ends on time (light3
-  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.2, 30], the plan's
-  first numbers. Animation only, no time scaling.
+  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.2, 30]. Animation only,
+  no time scaling.
 - `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
   reaction as `swing('block', 0.16)` does (still works on its own).
 - `rig.setSink(metres)` sets `a.sink`: the blade past `ViewDef.bladeTip + sink` (model z) is not drawn
   (`uSink` in `kit/materials.ts`, polished-blade branch) with a 1.5 cm dark wet band at the cut (blood: not metal). With
   the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
   `uSink`, always off. Reset to 0 on equip.
-- `MeleeSwing.lean` (camera lean during the load) and `SwingDef.impact`/`lean` are carried through the katana's chain map
-  in `melee/data.ts`; no row sets them yet. `Melee.ts` does not pass `impact` to the rig or call the other hooks yet, and
-  `ViewmodelRig` in `core/gameplay.ts` does not list them (the game-side job adds both).
+- `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
+  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.31, `tornado` 0.12), `lean` during the load, and `kick` on the cut.
+  `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
 cleave|spin|wave|flurry|guard|stream|energy|sink`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_LOG=1` prints ends, contacts and
@@ -470,7 +472,7 @@ Stills: `tools/out/carbine/`.
 | Bob, sway, sprint pose | `sampleMotion` and `composeGun` in `rig.ts`. Mirror changes in `composeLeftGun` |
 | What a move does to gun and hand | `ANIM` and the targets in `src/player/moveAnim.ts`. Hand targets are view space, compressed to what the 58 degree view shows at arm's length: about 23 cm tall at 42 cm out |
 | Leg poses | `LEG_POSES` in `legs.ts`, body frame, eye at the origin |
-| Sword arcs | `ARCS`, `SPIN`, `STAB`, `CLEAVE_*` in `models/swordClip.ts`; `COCK`, `PARRY` in `models/swordGuard.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
+| Sword arcs | `LIGHT_TRACKS`, `KATANA_POSES`, `STAB_*`, `SPIN_*`, `CLEAVE_*` in `models/swordClip.ts`; `STEEL_TRAIL` in `models/swordSmear.ts`; `COCK`, `PARRY` in `models/swordGuard.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
 | Key 5's other four | `REST` and `moves` in `models/knife.ts`, `crowbar.ts`, `shovel.ts`, `baton.ts`; the clip they share is `models/melee.ts` |
 | Dark or bright gun | `FILL_*`, `MOON_FLOOR` in `rig.ts`, the two floors in `LIGHT_BAND` |
 | Flash on the gun | The `0.4` in `POINT_LIMITED`. Lower is brighter |

@@ -21,12 +21,19 @@ export interface SmearLook {
   life: number;
   width: number;
   bright: number;
+  /** Optional minimum tip speed in view space (m/s) before the ribbon appears; unset draws at any speed. */
+  minSpeed?: number;
 }
 
 /** The energy blade's trail, as it always was. */
 export const ENERGY_TRAIL: SmearLook = { color: [0.18, 0.7, 2.0], life: 0.11, width: 1, bright: 1 };
-/** The steel blade's ribbon: warm white, off until a clip turns `bright` up. */
-export const STEEL_TRAIL: SmearLook = { color: [1.6, 1.45, 1.25], life: 0.09, width: 1, bright: 0 };
+/** The steel blade's ribbon: warm white, 70 ms life, gated by tip speed (> 6 m/s) and active cut phase. */
+export const STEEL_TRAIL: SmearLook = { color: [1.6, 1.5, 1.3], life: 0.07, width: 1, bright: 0, minSpeed: 6 };
+
+/** Turns the steel blade's smear on during fast cutting strokes and off during load, hold, set and rest. */
+export function setSteelSmear(bright: number): void {
+  STEEL_TRAIL.bright = bright;
+}
 
 /** A blade the ribbon can follow: its object, and its root and tip in that object's frame. The first one shown is used. */
 export interface SmearBlade {
@@ -35,8 +42,8 @@ export interface SmearBlade {
   tip: THREE.Vector3;
 }
 
-/** The most points the ribbon holds. */
-const MAX = 18;
+/** The most points the ribbon holds (room for subdivided arcs on fast cuts). */
+const MAX = 48;
 const FANS = 4;
 /** Steps across a fan, from position A to position B. */
 const FAN_STEPS = 6;
@@ -47,6 +54,10 @@ const _tw = new THREE.Vector3();
 const CORNERS = [-1, -1, 1, -1, 1, 1, -1, 1] as const;
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
+const _dirA = new THREE.Vector3();
+const _dirB = new THREE.Vector3();
+const _axis = new THREE.Vector3();
+const _qArc = new THREE.Quaternion();
 
 function additive(vertex: string, fragment: string, uniforms: Record<string, THREE.IUniform> = {}): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -85,20 +96,26 @@ export class SwordSmear {
   /** Everything the smear draws: add it next to the model, in the view scene. */
   readonly group = new THREE.Group();
   private readonly look: SmearLook = { ...STEEL_TRAIL, color: [...STEEL_TRAIL.color] as [number, number, number] };
-  // The ribbon: points kept in the camera's frame, newest first: root, tip, and when.
+  // The ribbon: points kept in the camera's frame, newest first: root, tip, when, and per-sample gain.
   private readonly ribbon: THREE.Mesh;
   private readonly rPos = new Float32Array(MAX * 2 * 3);
   private readonly rFade = new Float32Array(MAX * 2);
   private readonly rColor: THREE.Vector3;
+  private readonly rPosAttr: THREE.BufferAttribute;
+  private readonly rFadeAttr: THREE.BufferAttribute;
   private readonly root: THREE.Vector3[] = [];
   private readonly tip: THREE.Vector3[] = [];
   private readonly when: number[] = [];
+  private readonly gain: number[] = [];
   private source: SmearBlade | null = null;
   // The fans: FAN_STEPS + 1 lines from root to tip each, two points a line.
   private readonly fans: THREE.Mesh;
   private readonly fPos = new Float32Array(FANS * (FAN_STEPS + 1) * 2 * 3);
   private readonly fFade = new Float32Array(FANS * (FAN_STEPS + 1) * 2);
   private readonly fCol = new Float32Array(FANS * (FAN_STEPS + 1) * 2 * 3);
+  private readonly fPosAttr: THREE.BufferAttribute;
+  private readonly fFadeAttr: THREE.BufferAttribute;
+  private readonly fColAttr: THREE.BufferAttribute;
   private readonly fanBorn = new Float64Array(FANS).fill(-1e9);
   private readonly fanLook: SmearLook[] = [];
   private readonly fanShape = new Float32Array(FANS * (FAN_STEPS + 1) * 2 * 3);
@@ -108,11 +125,15 @@ export class SwordSmear {
   private readonly gPos = new Float32Array(GLINTS * 4 * 3);
   private readonly gCorner = new Float32Array(GLINTS * 4 * 2);
   private readonly gFade = new Float32Array(GLINTS * 4);
+  private readonly gPosAttr: THREE.BufferAttribute;
+  private readonly gFadeAttr: THREE.BufferAttribute;
   private readonly glintAt: THREE.Vector3[] = [];
   private readonly glintSize = new Float32Array(GLINTS);
   private readonly glintBorn = new Float64Array(GLINTS).fill(-1e9);
   private readonly glintLife = new Float32Array(GLINTS).fill(0.1);
   private nextGlint = 0;
+  private hookedScene: THREE.Scene | null = null;
+  private syncedAt = -1;
 
   constructor(private readonly blades: readonly SmearBlade[], private readonly clock: { t: number }) {
     // The ribbon.
@@ -124,6 +145,8 @@ export class SwordSmear {
     const g = new THREE.BufferGeometry();
     const pAttr = new THREE.BufferAttribute(this.rPos, 3).setUsage(THREE.DynamicDrawUsage);
     const fAttr = new THREE.BufferAttribute(this.rFade, 1).setUsage(THREE.DynamicDrawUsage);
+    this.rPosAttr = pAttr;
+    this.rFadeAttr = fAttr;
     g.setAttribute('position', pAttr);
     g.setAttribute('aFade', fAttr);
     g.setIndex(idx);
@@ -140,7 +163,11 @@ export class SwordSmear {
       varying float vFade;
       void main() { gl_FragColor = vec4(uColor * vFade * vFade, 1.0); }`, { uColor: { value: this.rColor } });
     this.ribbon = eyeMesh(g, mat, 'bladeTrail');
-    this.ribbon.onBeforeRender = (_r, _s, camera) => this.drawRibbon(camera, pAttr, fAttr, g);
+    this.ribbon.onBeforeRender = (_r, scene, camera) => {
+      this.hookScene(scene);
+      if (this.syncedAt !== this.clock.t) this.drawRibbon(camera, pAttr, fAttr, g);
+      else this.ribbon.matrixWorld.copy(camera.matrixWorld);
+    };
     this.group.add(this.ribbon);
 
     // The fans.
@@ -153,14 +180,18 @@ export class SwordSmear {
     const fpA = new THREE.BufferAttribute(this.fPos, 3).setUsage(THREE.DynamicDrawUsage);
     const ffA = new THREE.BufferAttribute(this.fFade, 1).setUsage(THREE.DynamicDrawUsage);
     const fcA = new THREE.BufferAttribute(this.fCol, 3).setUsage(THREE.DynamicDrawUsage);
+    this.fPosAttr = fpA;
+    this.fFadeAttr = ffA;
+    this.fColAttr = fcA;
     fg.setAttribute('position', fpA);
     fg.setAttribute('aFade', ffA);
     fg.setAttribute('aColor', fcA);
     fg.setIndex(fIdx);
     this.fans = eyeMesh(fg, additive(FADE_VERT, FADE_FRAG), 'bladeFans');
-    this.fans.onBeforeRender = (_r, _s, camera) => {
+    this.fans.onBeforeRender = (_r, scene, camera) => {
+      this.hookScene(scene);
       this.fans.matrixWorld.copy(camera.matrixWorld);
-      this.drawFans(fpA, ffA, fcA);
+      if (this.syncedAt !== this.clock.t) this.drawFans(fpA, ffA, fcA);
     };
     this.group.add(this.fans);
     for (let i = 0; i < FANS; i++) this.fanLook.push({ ...STEEL_TRAIL });
@@ -171,6 +202,8 @@ export class SwordSmear {
     const gg = new THREE.BufferGeometry();
     const gpA = new THREE.BufferAttribute(this.gPos, 3).setUsage(THREE.DynamicDrawUsage);
     const gfA = new THREE.BufferAttribute(this.gFade, 1).setUsage(THREE.DynamicDrawUsage);
+    this.gPosAttr = gpA;
+    this.gFadeAttr = gfA;
     gg.setAttribute('position', gpA);
     gg.setAttribute('aCorner', new THREE.BufferAttribute(this.gCorner, 2));
     gg.setAttribute('aFade', gfA);
@@ -197,11 +230,33 @@ export class SwordSmear {
         gl_FragColor = vec4(vec3(2.4, 2.3, 2.1) * star * vFade, 1.0);
       }`), 'bladeGlints');
     this.glints.renderOrder = 5;
-    this.glints.onBeforeRender = (_r, _s, camera) => {
+    this.glints.onBeforeRender = (_r, scene, camera) => {
+      this.hookScene(scene);
       this.glints.matrixWorld.copy(camera.matrixWorld);
-      this.drawGlints(gpA, gfA);
+      if (this.syncedAt !== this.clock.t) this.drawGlints(gpA, gfA);
     };
     this.group.add(this.glints);
+  }
+
+  /**
+   * Hooks `scene.onBeforeRender` once so ribbon, fan and glint buffers update after `scene.updateMatrixWorld()` and
+   * `camera.updateMatrixWorld()` but *before* Three.js uploads vertex buffers in `projectObject()`. This eliminates
+   * the one-frame lag between the blade and its smear.
+   */
+  private hookScene(scene: THREE.Scene | null): void {
+    if (!scene || scene === this.hookedScene) return;
+    this.hookedScene = scene;
+    const prev = scene.onBeforeRender;
+    scene.onBeforeRender = (renderer, s, camera, geometry, material, group) => {
+      prev.call(s, renderer, s, camera, geometry, material, group);
+      if (!this.group.parent || !this.shown(this.group)) return;
+      this.syncedAt = this.clock.t;
+      this.drawRibbon(camera, this.rPosAttr, this.rFadeAttr, this.ribbon.geometry);
+      this.fans.matrixWorld.copy(camera.matrixWorld);
+      this.drawFans(this.fPosAttr, this.fFadeAttr, this.fColAttr);
+      this.glints.matrixWorld.copy(camera.matrixWorld);
+      this.drawGlints(this.gPosAttr, this.gFadeAttr);
+    };
   }
 
   /** The ribbon's look from now on: call each frame with what the clip wants. */
@@ -211,6 +266,12 @@ export class SwordSmear {
     l.life = look.life;
     l.width = look.width;
     l.bright = look.bright;
+    l.minSpeed = look.minSpeed;
+    if (!this.hookedScene && this.group.parent) {
+      let cur: THREE.Object3D | null = this.group.parent;
+      while (cur.parent) cur = cur.parent;
+      if ((cur as THREE.Scene).isScene) this.hookScene(cur as THREE.Scene);
+    }
   }
 
   /** The blade's root and tip in view space, as last drawn. False before the first frame drawn. */
@@ -253,11 +314,28 @@ export class SwordSmear {
     return true;
   }
 
+  private pushSample(rSrc: THREE.Vector3, tSrc: THREE.Vector3, whenVal: number, gainVal: number): void {
+    const { root, tip, when, gain } = this;
+    const r = root.length >= MAX ? root.pop()! : new THREE.Vector3();
+    const t = tip.length >= MAX ? tip.pop()! : new THREE.Vector3();
+    if (when.length >= MAX) {
+      when.pop();
+      gain.pop();
+    }
+    r.copy(rSrc);
+    t.copy(tSrc);
+    root.unshift(r);
+    tip.unshift(t);
+    when.unshift(whenVal);
+    gain.unshift(gainVal);
+  }
+
   private drawRibbon(camera: THREE.Camera, pAttr: THREE.BufferAttribute, fAttr: THREE.BufferAttribute, g: THREE.BufferGeometry): void {
-    const { root, tip, when, look } = this;
+    const { root, tip, when, gain, look } = this;
     const pos = this.rPos;
     const fade = this.rFade;
     const now = this.clock.t;
+    const minSpeed = look.minSpeed ?? 0;
     this.ribbon.matrixWorld.copy(camera.matrixWorld);
     let blade: SmearBlade | null = null;
     for (const b of this.blades) if (this.shown(b.obj)) { blade = b; break; }
@@ -265,33 +343,88 @@ export class SwordSmear {
     if (blade !== this.source) {
       this.source = blade;
       when.length = 0;
+      gain.length = 0;
     }
     // Drawn twice a frame (a shadow or a second pass) is still one sample.
     if (blade && (when.length === 0 || now - when[0]! > 0.004 || now < when[0]!)) {
-      const r = (root.length >= MAX ? root.pop()! : new THREE.Vector3());
-      const t = (tip.length >= MAX ? tip.pop()! : new THREE.Vector3());
-      if (when.length >= MAX) when.pop();
-      r.copy(blade.root).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-      t.copy(blade.tip).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-      root.unshift(r);
-      tip.unshift(t);
-      when.unshift(now);
+      _a.copy(blade.root).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      _b.copy(blade.tip).applyMatrix4(blade.obj.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      let gSample = look.bright;
+      if (minSpeed > 0) {
+        const dt = when.length > 0 ? now - when[0]! : 0;
+        const dist = when.length > 0 ? _b.distanceTo(tip[0]!) : 0;
+        const speed = dt > 1e-4 && dt < 0.2 ? dist / dt : 0;
+        const u = Math.max(0, Math.min(1, (speed - minSpeed * 0.85) / (minSpeed * 1.15)));
+        gSample = look.bright * (u * u * (3 - 2 * u));
+        // Subdivide fast sweeping strokes along a circular arc so 60-85 deg/frame cuts stay smooth instead of faceted.
+        if (when.length > 0 && dt > 1e-4 && dt < 0.08 && dist > 0.06 && (gSample > 0.01 || (gain[0] ?? 0) > 0.01)) {
+          const prevR = root[0]!;
+          const prevT = tip[0]!;
+          const prevWhen = when[0]!;
+          const prevGain = gain[0] ?? 0;
+          _dirA.subVectors(prevT, prevR);
+          _dirB.subVectors(_b, _a);
+          const lenA = _dirA.length();
+          const lenB = _dirB.length();
+          if (lenA > 1e-4 && lenB > 1e-4) {
+            _dirA.divideScalar(lenA);
+            _dirB.divideScalar(lenB);
+            const dot = Math.max(-1, Math.min(1, _dirA.dot(_dirB)));
+            const angle = Math.acos(dot);
+            if (angle > 0.05 && angle < Math.PI - 0.05) {
+              _axis.crossVectors(_dirA, _dirB).normalize();
+              const steps = Math.min(6, Math.max(2, Math.ceil(angle / 0.14)));
+              const mr = new THREE.Vector3();
+              const mt = new THREE.Vector3();
+              for (let s = 1; s < steps; s++) {
+                const f = s / steps;
+                mr.lerpVectors(prevR, _a, f);
+                _qArc.setFromAxisAngle(_axis, angle * f);
+                mt.copy(_dirA).applyQuaternion(_qArc).multiplyScalar(lenA + (lenB - lenA) * f).add(mr);
+                this.pushSample(mr, mt, prevWhen + dt * f, prevGain + (gSample - prevGain) * f);
+              }
+            }
+          }
+        }
+      }
+      this.pushSample(_a, _b, now, gSample);
     }
-    this.rColor.set(look.color[0] * look.bright, look.color[1] * look.bright, look.color[2] * look.bright);
+
     let count = 0;
-    if (look.bright > 0) {
+    if (minSpeed > 0) {
+      // Steel smear: brightest at tip and leading edge, fading to nothing at root and tail; only fast cuts leave a mark.
+      this.rColor.set(look.color[0], look.color[1], look.color[2]);
+      let any = false;
       for (let i = 0; i < when.length; i++) {
         const age = (now - when[i]!) / look.life;
         if (age >= 1 || age < 0 || !blade) break;
-        // A blade at rest leaves nothing: only a point the tip has moved well away from shows.
-        _tw.subVectors(tip[i]!, tip[0]!);
-        const k = (1 - age) * Math.min(1, _tw.length() / 0.12) * (i === 0 ? 0 : 1);
+        const k = Math.pow(1 - age, 1.35) * (gain[i] ?? 0);
+        if (k > 1e-4) any = true;
         if (look.width >= 1) root[i]!.toArray(pos, i * 6);
         else _a.lerpVectors(tip[i]!, root[i]!, look.width).toArray(pos, i * 6);
         tip[i]!.toArray(pos, i * 6 + 3);
-        fade[i * 2] = k * 0.15;
+        fade[i * 2] = 0;
         fade[i * 2 + 1] = k;
         count = i + 1;
+      }
+      if (!any) count = 0;
+    } else {
+      // Energy blade trail: exact original formula.
+      this.rColor.set(look.color[0] * look.bright, look.color[1] * look.bright, look.color[2] * look.bright);
+      if (look.bright > 0) {
+        for (let i = 0; i < when.length; i++) {
+          const age = (now - when[i]!) / look.life;
+          if (age >= 1 || age < 0 || !blade) break;
+          // A blade at rest leaves nothing: only a point the tip has moved well away from shows.
+          _tw.subVectors(tip[i]!, tip[0]!);
+          const k = (1 - age) * Math.min(1, _tw.length() / 0.12) * (i === 0 ? 0 : 1);
+          if (look.width >= 1) root[i]!.toArray(pos, i * 6);
+          else _a.lerpVectors(tip[i]!, root[i]!, look.width).toArray(pos, i * 6);
+          tip[i]!.toArray(pos, i * 6 + 3);
+          fade[i * 2] = k * 0.15;
+          fade[i * 2 + 1] = k;
+          count = i + 1;
+        }
       }
     }
     g.setDrawRange(0, Math.max(0, count - 1) * 6);
