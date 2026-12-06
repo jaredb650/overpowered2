@@ -1482,6 +1482,38 @@ export class Gore implements GoreSystem {
   }
 
   /** Where a body gore has is: its hips, written to `out`. A character (dead, or down and alive) or a corpse hit. False if gore has no such body. */
+  /**
+   * His feet kicked out from under him (owner, 2026-12-06: the leg sweep and the ledge kick's hook): on a body gore has just
+   * knocked down, both shins and feet are driven along `dir` (flat) at `speed` m/s and the thighs at `thigh` of it, and his
+   * chest, neck and head go `counter` m/s the other way and a little down, so he pivots over his feet and lands on his back
+   * or side where he stood (a man the kick killed too, on the ragdoll his death made). Each part takes its mass times the
+   * change, so a heavier man is moved the same. `out`, when given, receives each part's impulse by bone (the tests read both
+   * feet). False when gore has no ragdoll of him.
+   */
+  sweepFeet(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0, thigh = 0.5, out?: Map<number, THREE.Vector3>): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || rag.parts.length === 0) return false;
+    _v.set(dir.x, 0, dir.z);
+    if (_v.lengthSq() < 1e-8) return false;
+    _v.normalize();
+    const B = HumanoidBone;
+    for (const part of rag.parts) {
+      const b = part.bone;
+      let k = 0;
+      let down = 0;
+      if (b === B.shinL || b === B.shinR || b === B.footL || b === B.footR) k = speed;
+      else if (b === B.thighL || b === B.thighR) k = speed * thigh;
+      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter; down = counter * 0.5; }
+      if (k === 0 && down === 0) continue;
+      _v2.copy(_v).multiplyScalar(k * part.mass);
+      _v2.y -= down * part.mass;
+      part.body.applyImpulse(_v2, true);
+      out?.set(b, _v2.clone());
+    }
+    return true;
+  }
+
   centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
     const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
     const rag = body?.rag;

@@ -732,6 +732,12 @@ export interface GoreSystem extends GameSystem {
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
   /**
+   * His feet kicked out from under him, on a body just knocked down (gore/index.ts `sweepFeet`): both shins and feet driven
+   * along `dir` at `speed` m/s, the thighs at `thigh` of it, the chest and head `counter` m/s the other way and down. `out`
+   * gets each part's impulse by bone. False when gore has no ragdoll of him. Optional so a stand-in need not have it.
+   */
+  sweepFeet?(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter?: number, thigh?: number, out?: Map<number, THREE.Vector3>): boolean;
+  /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
    * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the

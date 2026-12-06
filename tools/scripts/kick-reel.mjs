@@ -51,6 +51,36 @@ const OWN = {
     await h.sleep(500);
     await pg.sim('slide', false);
   },
+  /** The leg sweep looked down at (2026-12-06): his feet go out from under him and he falls where he stood. */
+  sweepFeet: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 6, -0.42); window.kp.man(1.0, 4.0); });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('slide', true);
+    await h.sleep(300);
+    await pg.sim('right', true);
+    await pg.tap('melee');
+    await h.sleep(80);
+    await pg.sim('right', false);
+    await h.sleep(700);
+    await pg.sim('slide', false);
+  },
+  /**
+   * The ledge kick hooking him at the lip, seen from the top (2026-12-06): W is let go at the press so the player stays on the
+   * block, and the view may look steeply down after him as he trips off the edge.
+   */
+  ledgeFeet: async (h, pg) => {
+    await pg.ev(() => { pg.put(-29.5, -8, 0); window.kp.man(-29.5, -13.6, 2); window.reel.pitchMin = -1.1; });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('forward', true);
+    await pg.until(() => window.__op2.ctx.player.position.z < -11.2, 3, h);
+    await pg.tap('jump');
+    await pg.until(() => window.__op2.ctx.player.state === 'mantle', 1.5, h);
+    await pg.tap('melee');
+    await pg.sim('forward', false);
+    await h.sleep(900);
+  },
   /** Jump, no keys, F: the dive kick on a trooper 4.5 m ahead. */
   dive: async (h, pg) => air(h, pg, null, 4.5, -0.1),
   /** Jump, W held, F: the flying side kick on a trooper 8 m ahead. */
@@ -208,6 +238,10 @@ const CHAPTERS = {
     ['killKnee', 'Flying knee kill: the burst, the kill sound, his grunt'],
     ['killDive', 'Dive kick kill'],
   ] },
+  feet: { name: 'Feet kicked out from under him', scenes: [
+    ['sweepFeet', 'Leg sweep (crouch + D + F): his feet go out, he falls where he stood'],
+    ['ledgeFeet', 'Ledge kick hooking him at the lip: feet out, off the edge'],
+  ] },
   live: { name: 'Flying side kick on a live trooper', scenes: [
     ['side', 'Flying side kick: a live trooper (400 health), open floor'],
     ['bowl', 'Flying side kick from a run-in: a live trooper into a file of three', 400],
@@ -260,6 +294,7 @@ function install() {
     ctx.camera.setZoom?.(null);
     R.bursts = 0;
     R.sounds = {};
+    R.pitchMin = undefined;
     R.following = false;
     card.innerHTML = `<small>${chapter}</small>${title}`;
     card.style.display = 'flex';
@@ -280,13 +315,13 @@ function install() {
     const c = kp.chest(e);
     const dx = c.x - P.eye.x, dy = c.y - P.eye.y, dz = c.z - P.eye.z;
     const flat = Math.hypot(dx, dz);
-    if (flat < 0.8) return;
+    if (flat < 0.8 && !(R.pitchMin < -0.45)) return;
     const yaw = Math.atan2(-dx, -dz);
     let dyaw = yaw - P.yaw;
     while (dyaw > Math.PI) dyaw -= 2 * Math.PI;
     while (dyaw < -Math.PI) dyaw += 2 * Math.PI;
     // A little down toward him, never steeply.
-    const pitch = Math.max(-0.45, Math.min(0.15, Math.atan2(dy, flat) - 0.04));
+    const pitch = Math.max(R.pitchMin ?? -0.45, Math.min(0.15, Math.atan2(dy, flat) - 0.04));
     const k = Math.min(1, ctx.time.realDt * 5);
     P.yaw += dyaw * k;
     P.pitch += (pitch - P.pitch) * k;

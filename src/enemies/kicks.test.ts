@@ -12,7 +12,7 @@ import type { CharacterInstance, Ctx, DamageInfo, RayHit } from '../core/contrac
 import type { EnemyId } from '../core/gameplay';
 import { rigInfo } from '../gore/rigInfo';
 import { makeCtx } from '../sandbox/harness';
-import { DASH_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
+import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
 import { enlist, Soldier } from './outpost/soldier';
@@ -39,7 +39,9 @@ function world(wallZ: number | null = null) {
   const carries: number[] = [];
   const alofts: number[] = [];
   const sounds: { id: string; at: THREE.Vector3 | null }[] = [];
+  const feet: { dir: THREE.Vector3; speed: number; counter: number }[] = [];
   const gore = {
+    sweepFeet: vi.fn((_c: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0) => { feet.push({ dir: dir.clone(), speed, counter }); return true; }),
     wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null),
     downed: vi.fn((c: CharacterInstance) => {
       const d = downs.get(c);
@@ -112,7 +114,7 @@ function world(wallZ: number | null = null) {
   const stumble = (e: Enemy): void => {
     downs.set(e.char, { landed: false, groundY: 0, hips: new THREE.Vector3(e.position.x, 1, e.position.z), standing: true });
   };
-  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds };
+  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds, feet };
 }
 
 const hit = (source: string, dir: THREE.Vector3, force: number, amount = 10, extra: Partial<DamageInfo> = {}): DamageInfo => ({
@@ -214,10 +216,30 @@ describe('plan 3.13: the juggle', () => {
     expect(w.flings).toHaveLength(0);
   });
 
-  it('the sweep pops a standing man 7.0 up', () => {
+  it('the sweep no longer pops a standing man: he drifts along the kick and gore kicks his feet out (owner, 2026-12-06)', () => {
     const w = world();
     w.manager.applyDamage(w.spawn(), hit('legSweep', new THREE.Vector3(1, 0, 0), 220));
-    expect(w.knocks[0]!.velocity.y).toBeCloseTo(KICK_RULES.juggle.sweepPop, 5);
+    const k = w.knocks[0]!;
+    expect(k.velocity.y).toBeLessThanOrEqual(FEET_OUT.sweep.lift + 1e-6);
+    expect(k.velocity.x).toBeCloseTo(FEET_OUT.sweep.drift, 5);
+    expect(w.feet).toHaveLength(1);
+    expect(w.feet[0]!.dir.x).toBeCloseTo(1, 5);
+    expect(w.feet[0]!.speed).toBeCloseTo(FEET_OUT.sweep.feet, 5);
+  });
+
+  it('the ledge kick hooking him at the lip kicks his feet out over it, no pop; pushing him further in is a throw as before', () => {
+    const w = world();
+    const back = new THREE.Vector3(0.3, 0, 1).normalize();
+    w.manager.applyDamage(w.spawn(), hit('kickLedge', back, 230, 10, { region: 'shinL', bone: B.shinL }));
+    const hook = w.knocks[0]!;
+    expect(hook.velocity.y).toBeLessThanOrEqual(FEET_OUT.hook.lift + 1e-6);
+    expect(Math.hypot(hook.velocity.x, hook.velocity.z)).toBeCloseTo(FEET_OUT.hook.drift, 4);
+    expect(w.feet).toHaveLength(1);
+    expect(w.feet[0]!.dir.z).toBeGreaterThan(0.9);
+    // Struck at the chest further in: the push throw, no feet.
+    w.manager.applyDamage(w.spawn('trooper', -3), hit('kickLedge', new THREE.Vector3(0, 0, -1), 230));
+    expect(w.feet).toHaveLength(1);
+    expect(-w.knocks[1]!.velocity.z).toBeGreaterThan(5);
   });
 });
 

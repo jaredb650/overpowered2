@@ -28,6 +28,7 @@ import { isMeleeSource } from '../../progression/hardware';
 import { arcTimeOf } from './kickArc';
 import {
   BACK_KICK,
+  FEET_OUT,
   DIVE_KICK,
   FLYING_KNEE,
   FLYING_SIDE_KICK,
@@ -1094,6 +1095,7 @@ function makeDamageWorld() {
     downed: vi.fn(() => null),
     handedBack: vi.fn(() => null),
     rouse: vi.fn(),
+    sweepFeet: vi.fn(() => true),
     ragdoll: vi.fn(),
     collapse: vi.fn(),
     headshot: vi.fn((_char: CharacterInstance, d: DamageInfo, vel?: THREE.Vector3, outcome?: string) => {
@@ -1213,7 +1215,7 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     expect(w.knockdownCalls[0]!.velocity.z).toBeLessThan(-4);
   });
 
-  it('slide-tackle legSweep knocks enemies legs out from under them (B.thighL + upward flip), even underneath a Riot shield', () => {
+  it('the leg sweep kicks his feet out from under him (no pop, both feet driven along the kick), even underneath a Riot shield', () => {
     const w = makeDamageWorld();
     const riot = w.spawn('riot', -1.6);
     // Riot cop facing straight at us with shield up!
@@ -1235,10 +1237,14 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     expect(riot.downed).toBe(true);
     expect(w.knockdownCalls).toHaveLength(1);
     const call = w.knockdownCalls[0]!;
-    expect(call.bone).toBe(B.thighL);
-    expect(call.velocity.y).toBeGreaterThan(2.0);
-    expect(call.impulse).not.toBeNull();
-    expect(call.impulse!.z).toBeLessThan(-60);
+    // No pop: the whole body only drifts along the kick (owner, 2026-12-06); the feet are gore's (`sweepFeet`).
+    expect(call.velocity.y).toBeLessThanOrEqual(FEET_OUT.sweep.lift + 1e-6);
+    expect(call.impulse).toBeNull();
+    const sweep = (w.gore as unknown as { sweepFeet: ReturnType<typeof vi.fn> }).sweepFeet;
+    expect(sweep).toHaveBeenCalledTimes(1);
+    const [, dir, speed] = sweep.mock.calls[0]! as [unknown, THREE.Vector3, number];
+    expect(dir.z).toBeLessThan(-0.99);
+    expect(speed).toBeGreaterThan(5);
   });
 
   it('diveKick and tornado scale ragdoll launch speed substantially higher than a grounded Sparta kick', () => {

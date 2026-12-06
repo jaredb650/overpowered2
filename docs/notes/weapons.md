@@ -117,6 +117,16 @@ the press).
   it was 8.8 and held to the kicks' 14 from a stand) and cap (`throwCap` 18): a live trooper flies 10.1 to 14.5 m and bowls a
   file of three behind him. The flying knee stays the strongest throw (1.4 times it). `tools/scripts/live-throws.mjs` measures
   every air kick on a live trooper.
+- **The leg sweep and the ledge hook kick his feet out** (owner, 2026-12-06; they used to pop him up, the sweep 7.0 m/s):
+  `damage.ts` `feetOut` knocks him down with no pop (a `FEET_OUT` drift along the kick, 0.8 m/s for the sweep, 3.4 for the
+  hook so he trips off the ledge, and the upper body tipped back against the kick), then gore drives both shins and feet along
+  the boot's way (`sweepFeet`: 9 m/s for the sweep, 8 for the hook, the thighs at half, the chest and head 3 and 1.2 m/s the other
+  way and down). The sweep's hit now goes across, the way the boot travels (`Kick.moveAxis`); the hook's goes back over the lip
+  and to the side. Everything comes from the hit's source, way and bone, so a guest's gore does the same from the host's hit;
+  a kill by either does the same on the death ragdoll. Measured on a real ragdoll (`gore/sweepFeet.test.ts`): his head is on the
+  floor by 0.4 s and under his hips by 0.5, he lies 0.2 m from where he stood; on the range a live trooper never rises (chest
+  down 1.04 m) and lies 0.5 m off; the hooked man goes from the 2 m block's top to the floor below, 2.2 m out. The juggle no
+  longer starts from the sweep (it starts from the ground knee).
 - **Arc kicks and a man flown past**: each frame the boot's bearing is checked against the man's bearing swept from where he
   was from last frame's eye to where he is now (`kickArc.ts` `arcCross`'s `bearing0`), so the new tornado, whose boot sweeps
   right as it flies you right, still meets a man it passes between two frames.

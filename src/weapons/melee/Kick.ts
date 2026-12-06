@@ -2070,6 +2070,9 @@ export class Kick {
           1,
           (flat.z * 0.5 + this.toTarget.z * 0.5) * away,
         );
+      } else if (sweep) {
+        // Across, the way the boot is sweeping (owner, 2026-12-06): his feet go out from under him along it (damage.ts `feetOut`).
+        this.moveAxis(move, this.strikeDir);
       } else if ((move === 'flyingSideKick' || move === 'dashKick' || move === 'vaultKick') && horiz > 1e-4) {
         // Straight away along the kick, flat.
         this.toTarget.set(dx / horiz, 0, dz / horiz);

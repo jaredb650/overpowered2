@@ -444,6 +444,19 @@ export const LEDGE_KICK = {
   heavy: false,
 } as const;
 
+/**
+ * Feet kicked out from under him (owner, 2026-12-06): the leg sweep and the ledge kick's hook no longer pop a man up. Gore
+ * knocks him down and drives both shins and feet along the boot's way at `feet` m/s (the thighs at `thigh` of it), his
+ * chest and head `counter` m/s the other way and a little down (gore `sweepFeet`), the upper body tipped back the other way
+ * at `topple` m/s; the whole body keeps only `drift` m/s along the kick and `lift` up. He pivots over his feet and lands on
+ * his back or side where he stood. The hook drifts on over the lip (`drift` 3.4) so he trips off the ledge, down to the
+ * floor below. `feet` grows with the kick's force over its base (the speed scale), as every throw does.
+ */
+export const FEET_OUT = {
+  sweep: { feet: 9, thigh: 0.5, counter: 3, topple: 1.6, drift: 0.8, lift: 0 },
+  hook: { feet: 8, thigh: 0.5, counter: 1.2, topple: 1.4, drift: 3.4, lift: 0.6 },
+} as const;
+
 /** In the air on the Jump Jet, Space held, F: a side kick driven down the look (plan 3.9, C10). Source `kickBoost`. */
 export const BOOST_KICK = {
   /** Fuel needed (s), and burnt at once (s). */
@@ -631,7 +644,7 @@ export const KICK_RULES = {
     airborneRise: 0.35, standHips: 1.0, homeExtra: 2, homeScore: -3, heightTolerance: 3.0,
     airDamage: 1.5, airForce: 1.3, airFlat: 16, airUp: 3.0,
     launchDamage: 1.75, launchForce: 1.5, spartaFlat: 18, spartaUp: 3.0, roundFlat: 16, roundUp: 4.0, roundSide: 0.82,
-    cap: 20, aloft: 1.2, sweepPop: 7.0, sweepSide: 3.8,
+    cap: 20, aloft: 1.2,
   },
   /** C15, 3.11: body bowling. */
   bowl: {

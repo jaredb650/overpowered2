@@ -55,7 +55,7 @@ import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
 import { isKickKill } from '../weapons/melee/kickKill';
-import { BOOST_KICK, DASH_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
@@ -114,12 +114,17 @@ const KICK_THROW_DEFAULT = { away: 7.6, up: 2.3, topple: 2.8 };
  */
 const LEDGE_HOOK = { away: Math.hypot(LEDGE_KICK.hook.back, LEDGE_KICK.hook.side), up: LEDGE_KICK.hook.up, topple: 2.2 };
 /** How a kick throws a man off his feet: its own row, the ledge kick's hook at the lip, or the Sparta kick's. */
+/** The kicks that sweep a man's feet out from under him (`FEET_OUT`): the leg sweep, and the ledge kick hooking him at the lip. */
+function feetOutOf(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): (typeof FEET_OUT)[keyof typeof FEET_OUT] | null {
+  if (d.source === 'legSweep') return FEET_OUT.sweep;
+  if (d.source === 'kickLedge' && (d.region === 'shinL' || d.bone === B.shinL)) return FEET_OUT.hook;
+  return null;
+}
 function standingThrow(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): { away: number; up: number; topple: number } {
   if (d.source === 'kickLedge' && (d.region === 'shinL' || d.bone === B.shinL)) return LEDGE_HOOK;
   return KICK_THROW[d.source] ?? KICK_THROW_DEFAULT;
 }
 /** The leg sweep's throw of a man on his feet (plan 3.13: up 3.4 to 7.0, so it pops him for a juggle). */
-const SWEEP_THROW = { away: KICK_RULES.juggle.sweepSide, up: KICK_RULES.juggle.sweepPop, topple: -3.2 };
 /** Kicks with a cap of their own (plan 3.9, 3.13 C24). */
 const KICK_THROW_CAP: Readonly<Record<string, number>> = {
   kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap, sideKick: FLYING_SIDE_KICK.throwCap,
@@ -152,9 +157,11 @@ function throwCap(source: string, k: number): number {
  */
 export function kickThrowSpeed(source: string, force: number): number {
   const k = forceRatio({ source, force });
-  const sweep = source === 'legSweep';
-  const t = sweep ? SWEEP_THROW : standingThrow({ source, region: 'chest', bone: B.chest });
-  const w = sweep ? 1 : kickScale(source);
+  // The sweep drifts him, no more: his feet go out from under him (`FEET_OUT`).
+  const feet = feetOutOf({ source, region: 'chest', bone: B.chest });
+  if (feet) return Math.hypot(feet.drift, feet.lift);
+  const t = standingThrow({ source, region: 'chest', bone: B.chest });
+  const w = kickScale(source);
   return Math.min(throwCap(source, k), Math.hypot(t.away * w * k, t.up * w));
 }
 /** A move for each kick source, for the dead-body table (`KICK_RULES.corpse.throws`): the first move with that source. */
@@ -2068,6 +2075,13 @@ export class DamageModel {
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
+    // Killed by the sweep or the hook: his feet go out from under him as a living man's would (`feetOut`).
+    const feet = cap > 0 && d ? feetOutOf(d) : null;
+    if (feet && _kickThrow.lengthSq() > 0) {
+      const w = clamp(1 - e.def.mass * 0.45, 0.5, 1);
+      _kickDir.set(_kickThrow.x, 0, _kickThrow.z);
+      if (_kickDir.lengthSq() > 1e-8) ctx.gore.sweepFeet?.(e.char, _kickDir.normalize(), feet.feet * w * forceRatio(d!), feet.counter * w, feet.thigh);
+    }
   }
 
   /** Non-lethal hits always answer, on the same frame. This is the first game's biggest missing feel. */
@@ -2753,6 +2767,12 @@ export class DamageModel {
    * with upward lift, chest lever-arm torque, and zero stumble delay so kicking a crowd opens real space.
    */
   private spartaKick(e: Enemy, d: DamageInfo, profile: ReactionProfile, scale: number): void {
+    // The ledge kick hooking him at the lip: his feet go out from under him over it (`FEET_OUT.hook`), no pop.
+    const feet = feetOutOf(d);
+    if (feet) {
+      this.feetOut(e, d, profile, feet);
+      return;
+    }
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     if (hLen > 1e-4) {
       _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -2802,6 +2822,16 @@ export class DamageModel {
    * their upper body backward so they flip onto their back right at your feet (prime Head Stomp setup).
    */
   private legSweep(e: Enemy, d: DamageInfo, profile: ReactionProfile): void {
+    this.feetOut(e, d, profile, FEET_OUT.sweep);
+  }
+
+  /**
+   * His feet kicked out from under him (`FEET_OUT`; the leg sweep, the ledge kick's hook): knocked down with no pop, the
+   * upper body tipped back against the kick, then gore drives both feet along it (`sweepFeet`). All of it from the hit's
+   * source and way, so every screen's gore does the same with what the hit carries. A man gore has no room for, or one held,
+   * staggers along the kick instead.
+   */
+  private feetOut(e: Enemy, d: DamageInfo, profile: ReactionProfile, F: (typeof FEET_OUT)[keyof typeof FEET_OUT]): void {
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     if (hLen > 1e-4) {
       _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -2813,15 +2843,15 @@ export class DamageModel {
     const strength = clamp(0.9 * weight, 0.55, 1);
     const k = forceRatio(d);
     const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
-      // Up 7.0 (was 3.4): the sweep pops him for a juggle (plan 3.13), and he still flips onto his back.
-      _kickLaunch.set(_kickDir.x * SWEEP_THROW.away * weight * k, SWEEP_THROW.up * weight, _kickDir.z * SWEEP_THROW.away * weight * k);
-      // Negative topple tips the shoulders backward while the thigh impulse whips the legs forward under them.
-      _kickTopple.copy(_kickDir).multiplyScalar(SWEEP_THROW.topple * weight * k);
-      const how = knockAs(_kickTopple, 1.05 * weight, false, d.point, undefined, undefined, undefined, 130 * weight, _kickLaunch);
+      _kickLaunch.set(_kickDir.x * F.drift, F.lift, _kickDir.z * F.drift);
+      // The shoulders go back against the kick while the feet go out with it: he pivots over his feet.
+      _kickTopple.copy(_kickDir).multiplyScalar(-F.topple * weight);
+      const how = knockAs(_kickTopple, 0.6 * weight, false, d.point, undefined, undefined, undefined, 0, _kickLaunch);
       how.maxThrow = throwCap(d.source, k);
-      return this.knockDown(e, _kickDir, strength, B.thighL, profile, false, how);
+      return this.knockDown(e, _kickDir, strength, B.shinL, profile, false, how);
     })();
     if (launched) {
+      this.w.ctx.gore.sweepFeet?.(e.char, _kickDir, F.feet * weight * k, F.counter * weight, F.thigh);
       const found = this.found;
       found.level = 'felled';
       found.strength = strength;
@@ -2836,8 +2866,8 @@ export class DamageModel {
     e.push.x += _kickDir.x * shove;
     e.push.z += _kickDir.z * shove;
     unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
-    e.char.anim.flinch(B.thighL, _kickDir, 1, d.point);
-    this.stagger(e, STAGGER_MAX, _kickDir, 1, B.thighL, profile.reel * 1.8);
+    e.char.anim.flinch(B.shinL, _kickDir, 1, d.point);
+    this.stagger(e, STAGGER_MAX, _kickDir, 1, B.shinL, profile.reel * 1.8);
     if (profile.pain > 0) this.cryOut(e);
   }
 
@@ -2865,11 +2895,11 @@ export class DamageModel {
       out.set(hx, t[1], hz).normalize().multiplyScalar(speed);
       return speed + 0.01;
     }
-    if (d.source === 'legSweep') {
-      const w = clamp(1 - e.def.mass * 0.45, 0.5, 1);
-      const k = forceRatio(d);
-      out.set(hx * SWEEP_THROW.away * w * k, SWEEP_THROW.up * w, hz * SWEEP_THROW.away * w * k);
-      return throwCap(d.source, k);
+    // The sweep and the hook: only the drift; his feet go out from under him on top (`sweepFeet`, in `die`).
+    const feet = feetOutOf(d);
+    if (feet) {
+      out.set(hx * feet.drift, feet.lift, hz * feet.drift);
+      return throwCap(d.source, forceRatio(d));
     }
     const throwOf = standingThrow(d);
     const w = clamp(1 - e.def.mass * 0.55, 0.42, 1) * kickScale(d.source);
