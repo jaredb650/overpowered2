@@ -37,7 +37,7 @@ import * as THREE from 'three';
 import { inOut, inQuad, seg } from '../../../../weapons/viewmodels/curves';
 import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
-import type { Cue, HandKey, KatanaTurn, PropKey, SceneApi, V3 } from '../scene';
+import type { Cue, HandKey, KatanaTurn, PropKey, SceneApi, V3, VictimPoint } from '../scene';
 
 // ---------------------------------------------------------------------------------------------
 // Times, in seconds after the shake starts (S)
@@ -181,9 +181,32 @@ export function shakePose(out: BladePose, s: number, from: BladePose, turned = f
 // ---------------------------------------------------------------------------------------------
 
 /** Names of the shake's call cues (`hooks.cue` gets them; hand them to `shakeCue`). */
-export const SHAKE_CALL = { whoosh: 'shake:whoosh', cast: 'shake:cast', drip: 'shake:drip', off: 'shake:off' } as const;
-/** Every sound the shake can play, for the contract test (each a catalog id). */
-export const SHAKE_SOUNDS: readonly string[] = ['gear_rustle', 'katana_flick', 'sword_swing', 'lance_plasma', 'blood_drip', 'katana_energy_off'];
+export const SHAKE_CALL = {
+  whoosh: 'shake:whoosh', cast: 'shake:cast', drip: 'shake:drip', off: 'shake:off', energySwing: 'katana:energySwing',
+} as const;
+/** Every sound the shake (and `swingCues`' energy call) can play, for the contract test (each a catalog id). */
+export const SHAKE_SOUNDS: readonly string[] = [
+  'gear_rustle', 'katana_exec_blood_shake', 'katana_energy_swing', 'blood_drip', 'katana_energy_off',
+];
+
+/**
+ * Seconds from the start of each katana swing stack to its loudest moment, as Melee.ts `SOUND_PEAK` has them for the game's
+ * own swings: a scene starts the swing this long before the blade lands, so the swing peaks on the hit.
+ */
+export const SWING_PEAK = {
+  katana_swing_light: 0.09, katana_swing_heavy: 0.095, katana_stab: 0.03, katana_cleave: 0.05, katana_tornado: 0.09,
+} as const;
+export type SwingId = keyof typeof SWING_PEAK;
+
+/**
+ * A katana swing (the game's own swing stacks) timed to peak on the hit at `hit`, and the energy blade's own swing on top of
+ * it when the blade is the energy one (`SHAKE_CALL.energySwing`, played by `shakeCue`), as Melee plays an energy swing.
+ * Two cues at one time; put them in the scene's list in time order.
+ */
+export function swingCues(hit: number, id: SwingId, opts: { at?: VictimPoint; volume?: number } = {}): Cue[] {
+  const t = +(hit - SWING_PEAK[id]).toFixed(3);
+  return [{ t, sound: id, ...opts }, { t, call: SHAKE_CALL.energySwing }];
+}
 
 /** The shake's cues, in time order, to be merged into the scene's own (keep the whole list in time order). */
 export function shakeCues(S: number): Cue[] {
@@ -296,11 +319,11 @@ export function shakeCue(api: SceneApi, name: string): boolean {
   switch (name) {
     case SHAKE_CALL.whoosh:
       katana.tip(_tip);
-      if (energy) {
-        // Nothing wet in it: the swing's air, and the beam's hum bent up.
-        ctx.audio.play('sword_swing', { position: _tip, pitch: 1.8, volume: 0.7 });
-        ctx.audio.play('lance_plasma', { position: _tip, pitch: 1.6, volume: 0.25 });
-      } else ctx.audio.play('katana_flick', { position: _tip });
+      // Steel: the katana's own blood flick. Energy: nothing wet in it, the energy blade's swing.
+      ctx.audio.play(energy ? 'katana_energy_swing' : 'katana_exec_blood_shake', { position: _tip });
+      return true;
+    case SHAKE_CALL.energySwing:
+      if (energy) ctx.audio.play('katana_energy_swing');
       return true;
     case SHAKE_CALL.cast:
       // From the point, the way it was moving: drops on the floor, or a scorch line that fades in 2 s.

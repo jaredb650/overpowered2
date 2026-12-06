@@ -289,6 +289,34 @@ export class Renderer implements RenderSystem {
     this.viewOccluderRoot = root;
   }
 
+  private readonly warmedOccluders = new WeakSet<THREE.Object3D>();
+
+  /**
+   * The occluder pass (`drawViewOccluderDepth`) draws the victim through a camera on `OCCLUDER_LAYER` alone, so with no
+   * lights: different programs from the ones his materials use in the world pass, and the depth-fix pass is new too. Drawn
+   * cold, the first execution's first frame with the hands up stalled 55 to 85 ms linking them (getProgramInfoLog). This
+   * starts those compiles in the background (`compileAsync`, the parallel-compile extension) once per root, with the same
+   * camera layers, lights and target kind the pass uses, so they are linked by the time the hands come up.
+   */
+  warmViewOccluder(root: THREE.Object3D): void {
+    if (this.warmedOccluders.has(root)) return;
+    this.warmedOccluders.add(root);
+    const { renderer } = this;
+    const keepTarget = renderer.getRenderTarget();
+    const cam = this.occluderCam;
+    const keepMask = cam.layers.mask;
+    try {
+      this.ensureViewOccTargets();
+      cam.layers.set(OCCLUDER_LAYER);
+      renderer.setRenderTarget(this.sceneTarget);
+      void renderer.compileAsync(root, cam, this.scene).catch(() => {});
+      void this.viewOccDepthFix?.compile(renderer, this.depthCopy).catch(() => {});
+    } finally {
+      cam.layers.mask = keepMask;
+      renderer.setRenderTarget(keepTarget);
+    }
+  }
+
   get viewOccluder(): THREE.Object3D | null {
     return this.viewOccluderRoot;
   }

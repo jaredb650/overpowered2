@@ -925,6 +925,16 @@ goes after 6 s or when his body leaves the scene. **For the scene builders:** a 
 and the kill throws the work away, so `precut` goes after the last move (the plan's thousand cuts calls it at 0.86 s, before
 the shudder at 1.08: measure the shudder, or call it again after).
 
+**Spread over frames** (2026-12-06). A precut is never stepped on the frame it is made (that frame has the bake), and a
+one-plane cut with his real insides is two steps: his body (`cutMesh`), then his insides baked and cut to match
+(`cutInterior`; `CutJob.outer` holds the body's cut between them). So the bake, the body's cut and the insides' land on three
+frames; a slice that finishes the job at once runs both steps in the same call, as before. On the RTX 4090 machine (rise and
+spin cut, stand, one run each): the precut's own frame 33 ms (its call about 17 ms, of which about 7 ms is the rig's weld
+table on the first cut of a rig, kept after), the body's cut 12 to 17 ms, the insides 9 to 15 ms. Tests:
+`sliceInsides.test.ts`, "a one-plane precut with his insides is three frames". The scene tests check a precut will be taken
+with `executions/precutCheck.ts` (`precutDrift`: how far the man moves from the precut to the kill on the scene's own
+posture keys).
+
 **The hold and the parting** (`sliceOpts.hold`, `part`, `slide`). `hold` is 0.14 s (the plain one) to `holdMax` 0.6. A hold
 longer than the plain one is held still: the pieces are kinematic bodies with no gravity and no speed until they let go, then
 turn dynamic (`Half.still`; a plain hold keeps its 0.12 of gravity as before). `part` (default 0.55 m/s, across the cut) and
@@ -975,6 +985,11 @@ touched. The wound soaks and runs down his front (`bleedWound` tier 3, without a
 blade; the plan's contract had no flag for it, so `opts.vaporize` was added): sparks and embers on the same beats, a light
 on the first and a burn mark, no blood at all (no smoke: `fx.smoke` at this size drew a grey box round his head). A body burnt through puffs ash.
 
+**A cauterized cut** (`Gore.sever` with `damage.vaporize`, the energy blade; branch `katana/engine-fix`). Treated as a body
+burnt through is: dry, so no arterial rope from the stump (`SpurtField`), no stump spray, no blood trail on the piece, no
+guts, an ash puff in place of the blood hit; and sparks (8, 0xffb060) and 3 embers at the stump. The executions core's
+`api.sever` sets `vaporize` with the energy blade, so an energy beheading no longer spurts (`cauterize.test.ts`).
+
 **The blood shake** (`Gore.flickLine(from, dir, length, kind)`). A cast-off line (`BloodField.castOff`, its decal `length`
 across) on the floor under the middle of the line, which starts under `from` and runs `length` along `dir` made level; six
 drops thrown off the point at 2.2 to 4.2 m/s. `scorch`: a strip 1 cm wide and `length` long laid 3 mm over the floor, glowing
@@ -1020,6 +1035,157 @@ to try.
 
 **Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
 hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).
+
+### The banana peel: a cut that stops and folds open (`sliceOpts.hinge`, `reveal`, 2026-12-06)
+
+For the katana execution that ends with one cut from his navel up through his shoulder (branch `katana/peel`). Code:
+`src/gore/peel.ts` (pure pieces and the spills), `src/gore/peelBuild.ts` (the cut a stage at a time, the arms' weights and
+their per-frame sum), `SliceField.cutPeel` and `hangLimbs` in `sliced.ts`, `Gore.reveal` in `gore/index.ts`.
+Tests: `src/gore/peel.test.ts`. **Single player only**, as the rest of the katana slice: nothing is sent, no slow motion.
+A slice with neither option is the slice as it was (no new line runs: the spin is only set by a peel, and every katana
+test passes unchanged).
+
+**For the scene builders: the options.** On `DamageInfo.sliceOpts` (`contracts.ts`), beside `hold`, `part`, `slide`:
+
+| Option | Fields | What it does |
+|---|---|---|
+| `hinge` | `true`, or `{ at?: Vector3; angle?: number; spin?: number }` | The cut stops at its low end and he comes apart as **three** pieces: the base (hips and legs) and two tops, held to the base there, that fold out from the cut. `at`: the low end of the cut, a world point (default: his trunk's line at the kill point's height, kept between his spine bone and chest bone, moved onto the plane). `angle`: how far each top may fold out, radians (default 2.0, 0.2 to 2.6). `spin`: each top's outward turn as it lets go, rad/s (default 0.9, 0 to 5; the hinge's motor sets the pace after that). `more` is not used with it. `hold` works as before (the pieces are held still, then let go together). |
+| `reveal` | `true` | The cut torn open: the skin's lip along both cut edges turned out 2.2 cm (fading over 6 cm back), his ribs cut through (his real insides; rows of bone discs on a body with none, below), a fountain out of the opened belly, the stomach and liver falling out either side and a lung out of the chest, five lumps of meat along the cut, a loop of gut sagging out of the belly over his thighs (a strand from the top with his head hung to the floor as a pole, and was dropped). Each top bleeds from its cut face as any cut piece does (`stumpSpray`); a spurt rope on a top was tried and whipped round with it as long red bars. Works on a plain katana slice too (without `hinge`: the lowest piece is the "belly"). |
+
+The kill's own point and normal are the cut's plane, as for any slice. For the plane the owner described (navel up and out
+through a trapezius), the normal is square to the navel-to-shoulder line and holds his front-to-back line:
+`normal = (trap - navel).normalize().cross(forward)`. **Which half keeps what:** a plane from his navel to his *right*
+trapezius passes between his neck and his right shoulder, so his head goes with his *left* arm and his right arm with the
+other top. For the head and his right arm on one half, end the cut at his *left* trapezius (`trap=L` in the sandbox).
+
+**From a scene:** `KillSpec` (`enemies/outpost/executions/scene.ts`) has `hinge?: true | { at?: VictimPoint; angle?;
+spin? }` and `reveal?: boolean`; `kill()` turns `at` into a world point on him and passes both on in `sliceOpts`.
+**Prepare it:** `api.precut([killPlane], { hinge, reveal })` (the same `hinge` and `reveal` as the kill, and only the kill's
+own plane) after his last move, at least 4 frames before the kill; gore: `precut(char, planes, sliceOpts, vaporize)`.
+
+**Why three pieces.** A plane is endless: one from his navel to his shoulder goes on down through a leg, which splits him
+lengthwise to the floor. So a peel is two cuts of his baked body: across his waist through the hinge (square to his trunk:
+hips to neck), which takes off the base, then the kill's plane through the rest only. A forearm or hand hanging below the
+waist is put back on the top it belongs to, and leg gear stays on the base, by the region of the nearest bone's hit capsule
+(`regionNear`, `peelSideOf`); the parts of each are joined into one piece (`mergeSides`). The kill's plane runs on past
+him too, so an arm held out in front (a rifle's grip) is cut by it: an arm's pieces go whole with the top that has its
+shoulder, so neither top shows a stump at the elbow.
+
+**The hinge.** Each top is held to the base by one Rapier revolute joint, about the line the two planes meet on, at a
+point out from the hinge's centre towards that top's side: half way to the top's middle, at least 2 cm, at most 0.9 of his
+spine's hit radius. Out from the centre, the inner edges part first and the cut opens like a book. At the outer edge of
+the waist (the first try) the top with his head, whose middle is near his spine, had its weight inside its pivot and was
+held shut by it until the whole of him went over. **The axis is tilted towards the camera** (`PeelTuning.toward` 0.9: the
+turn about his trunk's up that swings each cut face round towards the camera, from the hinge, level; his front with no
+camera), so the cut opens towards the player, not edge-on to him: in first person the faces go from side on to a dot of
+0.34 and 0.56 with the way to the camera in 0.67 s (test body), then turn away as his legs go over. Limits: 0.12 rad closed past where it was cut to `angle` open. **Rapier does not read limits off a
+revolute `JointData`**: they are set on the joint (`setLimits`); outward is positive about the axis used. Each top lets go
+turning out at `spin` and moving with that turn about its pivot (so the joint has nothing to correct), the base with 0.3 of
+the blade's level direction. **Heavy:** each hinge's velocity motor (`configureMotorVelocity`) holds the fold to `angle`
+over `foldSeconds` (1.05), factor `foldStrength` (1000: above about that it holds the pace whatever the piece weighs), so a
+top is 90% open 0.84 to 0.91 s after it lets go. Damping the pieces' turn (even 10) changed almost nothing: most of a fold
+about an off-centre pivot is the piece falling; the two tops touch the world and loose pieces but not each other (they meet along the cut).
+
+**Loose arms.** Each top's arm hangs on two bodies of its own: an upper arm and a forearm (with the hand), each a capsule
+on its bone's hit capsule as he was cut, a ball joint at the shoulder (no limits: an arm can swing through its own top's
+trunk) and a revolute elbow within the rig's 0 to 2.4 rad bend from the bend he had, touching the world only, angular
+damping 1.2. Held still with the top, let go with it at the speed its turn gives them. The top's mesh is not skinned, so
+the arm's vertices are weighed when it is cut (`weighLimb`: surface distance to the upper arm, the forearm and hand, and
+his trunk's five capsules, shared softly over 1.5 cm, 3% the least kept; about 500 vertices an arm on the test body) and
+placed each frame from the two bodies' poses (`deformLimb`: linear blend, positions, normals and the skin turn
+`aSkinQuat`, written in place, no allocation). Not with the energy blade (the pieces burn away in a second) nor on a
+machine. The arms go (joints first) when their top is frozen, and the arm stays where it last hung.
+
+**Caps and clean-up.** One hinge a body (a body is sliced once); 4 hinges alive at once (`PeelTuning.maxHinges`), the
+oldest letting its pieces go free. The joints leave the world before either piece's body does (`freeze`, which every
+removal, sinking, the cap and `clear` go through), so no handle is left dangling; a peel's pieces are frozen together once
+all lie calm (or at the 7 s limit). Its guts hang from the pieces and go with them. A prepared peel goes with his body
+(given back, burnt away, a 6 s wait, or another cut), as a precut does. The piece cap is the halves' as always.
+
+**The energy blade** (`vaporize`): no blood, no organs, no guts, no loose arms. Sparks along the cut and both ways out of
+it, embers, a flash; the tops' burn (`sear`) glows along the kill's diagonal, and they burn away as any energy-cut piece,
+the hinge with them. The base burns from a plane 50 m off it (`Parting.seam: false`), so its hidden waist cut shows no
+glowing line: only the diagonal glows. A body burnt through: embers only. A machine: sparks, no ribs, no turned lip.
+
+**Cost** (a Trooper, `/?sandbox=gore&scenario=peel&arch=trooper&precut=1`, the RTX 4090 machine, `gore.slice`'s own time).
+Cut fresh in the kill's frame: 112, 125 and 146 ms (the bake 20 to 27, the waist 29 to 37, the split 33 to 45, the arms 20
+to 22). Prepared with `precut`: 14.1, 14.2 and 15.6 ms on the kill's frame (placing the pieces, their hulls, the joints, the
+arm bodies, the spills), against 7.5 to 10.6 ms for a plain one-plane katana slice from its precut in the same runs. The
+four stages then land on the four frames from the precut on: 15 to 50 ms each, so the precut is a hitch of its own on
+those frames (a plain precut plane is about 4 ms a frame).
+
+**With the real insides** (merge of the katana real-insides slice, branch `katana-exec-insides`, 2026-12-06). A peel now cuts
+his posed skeleton and organs (`Character.bakeInteriorPose`, `cutInterior`) as a plain katana slice does, so both cut faces
+show real ribs, spine, lungs and bowel instead of flat caps and the `ribCrossings()` discs (those stay only for a body with
+no insides: TestDummy, `?sliceinsides=0`). `PeelBuild` (`peelBuild.ts`) has six stages after the bake, one a frame from a
+precut: [0] the waist, closed (a plane cannot re-cut an open face, and the tops are cut again); [1] the same waist again with
+`CavityOptions`, only its lower side kept: the base's opened belly; [2] his insides baked (on the kill's plane, his arms'
+bones left out by skin weight, `withoutBones`: the arms hang loose and bend, and an inside that did not bend would poke
+through) and cut at the waist for the base, the rest (whole triangles above the waist) kept for the tops; [3] the kill's
+plane through the top with `CavityOptions`; [4] his insides cut on it (world plane, the pieces' world origins), the pieces and
+their insides joined (`mergeSides` keeps the lining group, `mergeInteriors` the skull's groups), the lip turned out (outer
+shell only); [5] the arms. Without insides (machine, energy blade, TestDummy) [1] and [2] are skipped and [4] runs with [3]:
+three frames, as before. **A real body's diagonal never closes one outline** (its gear and shoulder break it into open
+chains: the Trooper's gives a dozen; it was so before the merge, and the faces were open holes), so a top with insides is
+lined as a cavity anyway (`lineCavity`: the BackSide wet lining over its skin), and the faces read as an opened chest.
+**One set of organs:** a revealed kill throws its stomach, liver and one lung (`revealCut`) and plans none of the slice's own
+spill (`planSliceSpill`, `Gore.spillSlice` never fire for it); those three are left out of his insides
+(`revealedOrgans`). The belly's gut loop stays on the base and is hung coiled (`HangOptions { coiled, payOut: 0.26,
+spillDir, spillSpeed: PeelTuning.gutSpill, inwardDir }`), so it unspools out of the opened belly. **No ragdoll fight:** the
+tops are spawned with no `ragPrep` and are never scheduled or handed to a `Rag` (`update`), even one given a `ragPrep`.
+
+**The gut tear opens his belly, it does not cut him in two** (the owner, 2026-12-06: "the gut slash is not supposed to cut
+him in half ... then his legs just sit there"). Since the peel was built the waist plane cut him through, and the base (hips
+and legs) was one rigid block the tops hung on: it stood in its crouch about 2 s after the kill, then tipped over stiff (the
+same with `?sliceinsides=0`, so not the insides merge; the merge made it plain by opening the base's waist as a whole
+cross-section through his back and spine). Now: the base is baked skinned (`PeelBuild`, `bakePose(false, true)`, the waist
+cuts `keepSkinning`, `PeelParts.weights`) and spawned with a `ragPrep`; `PeelTuning.stand` (0.7 s) after he is let go, while
+the tops fold open over his standing legs as approved, it is handed to a `Rag` (knees buckle) and he goes down as one body.
+The tops' revolute hinges cannot be moved onto a ragdoll body (they assume both bodies as made), so the base's old body stays
+as the **hub** (`Half.hub`, `weldHub`): touching nothing, half its weight (`HUB_WEIGHT`; at a thousandth the hinges stretched
+40 cm), welded to the ragdoll's pelvis by a fixed joint. The base's unskinned insides ride its hips bone (`hipsInterior`).
+`peelCalm` waits for the base's ragdoll, so no top freezes in the air at its fold limit. The base's waist face opens only in
+front of his spine (`CavityOptions.closeBehind`, a line `PeelTuning.spineLine` from his bones' line): behind it the plain open
+rim's inner outline is filled with meat (`closeBehindLine` in cut.ts), his insides behind the line stop `PeelTuning.spineGap` short of the waist (`withoutBehind`),
+and the waist's bone discs are his limbs' only, so nothing shows his spine cut. Tests in `peelInsides.test.ts` ("the gut
+tear opens his belly"): no piece but the base reaches his knees, the base is a ragdoll with both hinges on the hub (welded
+within 3 cm, hinges within 5 cm through the fall), he and both tops end on the ground, no insides cut behind the line and
+meat over his spine's place. Tests: `src/gore/peelInsides.test.ts` (a real husk). Cost (Trooper, sandbox `peel&precut=1`, shared
+machine, 4 runs): the kill frame 10.9 to 21.3 ms with insides against 9.0 to 18.5 without; the precut's stages 7 to 26 ms each.
+
+**A katana execution's one-plane cut** (`cutKatana`, `sliceOpts` with `hold`/`part`, the rising split and the spin cut) has his
+insides too (`katanaInsides`, `CutJob.insides`): the plane cut with `CavityOptions`, his insides cut on it, the halves lined,
+and the slice's spill fired when they part; no rag handoff, so the scene's hold and parting stand as tuned. Revealed: no
+spill of its own, as the peel. Several planes (`more`) stay flat. The beheading (`api.sever('head')`) makes no slice.
+
+**Still wrong:** the precut's stages are 15 to 50 ms frames of their own before the kill (the waist and the split are each a
+whole cut of a body; they could be split finer, by triangles a frame). A loose arm has no shoulder limits and can swing
+through its own trunk. The tops' hulls stay as cut, so a swung arm does not touch the floor with its piece's hull (its own
+capsules do). The cut faces turn towards the camera while they open, then away as his legs go over (backwards on the test
+body).
+
+**Fix round** (a second agent's review of f416b35f3, five faults, each with its test in `peel.test.ts`, "review fix
+round", each failing before):
+
+1. **A precut peel's waist could be the wrong one.** It was taken when the kill's plane and `hinge.at` matched, but a default
+   hinge moves with the kill point along the plane: a kill 12 cm along it joined the pieces 11 cm above their waist cut. The
+   precut is now taken only when its hinge centre is within 1 cm and its up within 2 degrees of the kill's.
+2. **A stage could read a pose he was not baked in.** The stages read his bones (the arm's joints, the bones a plane crosses),
+   and the pose was checked only at the kill: a forearm bent while the precut worked, and put back, left the arm's bodies
+   bent and the wrist 40 cm off. Each stage now checks his pose against the bake first; moved, the build fails and the kill
+   cuts him afresh.
+3. **Energy peels went past the hard cap** (45 of 44 with fifteen at once): the cap check after them left burning pieces
+   out. A peel now makes room for its three pieces first, burning pieces counted (`roomFor`): the oldest steady pieces
+   sink, then the oldest burning ones go at once as ash.
+4. **Culled pieces hid the new ones from the reveal.** The pieces were returned as the list from where it stood before the
+   cap, which may take older pieces out of it: 27 culled pieces left the next peel handing the reveal one piece of three, and
+   no fountain. A peel returns its own three; the many-plane cut returns its pieces as taken before the cap.
+5. **A revealed precut had no rib discs** (2,892 cap indices against 6,924 fresh): the ribs were added only to a fresh cut.
+   `precut` with `sliceOpts.reveal` now adds them (`CutJob.ribs`), and a kill takes a precut only when both agree.
+
+**Pictures:** `/?sandbox=gore&scenario=peel&arch=trooper&hold=1` cuts one man at frame 20 (`trap=L`, `energy=1`, `hinge=0`,
+`reveal=0` change it; `precut=1` prepares it from frame 12 with him held still, and `window.__peelMs` has the kill frame's
+time and the stages'); take a sheet with `__gore.sheet([...], 4)`.
 
 ## Breaks dealt by hand: a limp arm, a bone end out of an elbow, a tunnel through a head (2026-12-05)
 
@@ -1091,6 +1257,7 @@ into the floor (up to ~15 cm). `BreakGore` now keeps the threaded forearm and he
 - Tests: `breaks.test.ts` (15, +4 real-ragdoll face-down / back-down / sideways floor-clearance & collider-detachment tests)
   and `boneSpear.test.ts` (23, +2 real-physics standing and kneeling 4 s settling tests verifying every bone, forearm, hand,
   and bone spike stay `>= -1 cm`).
+
 ## Katana cuts: the neck, the joints, the stab hole, the gash along the blade (2026-12-06)
 
 Branch `katana-cuts`. Four owner requests. Switches: `?stabhole=0` (`DevFlags.stabHole`) and `?bladegash=0`
@@ -3491,5 +3658,9 @@ When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced
 
 - **Garment & armor gap sealing (`src/gore/cut.ts`):** For organic cuts (`sealGaps`), `cutMesh` repairs backwards-wound Group 0 skin triangles (`fn · vn < 0`), upgrades outline tracing with edge deduplication, smooth-turn branching, and bounded open-chain stitching (`STITCH_CHAIN_MAX_GAP = 0.08`, `STITCH_SELF_MAX_GAP = 0.12`), and seals double-walled shells, concentric enclosing vests (`bridgeAnnulus`), adjacent non-enclosing chest/backplates (`bridgeStripToLoop`), and unclosed single-sided garment `openChains` directly onto the open torso rim with wet cut-muscle cap triangles (Group 1) while suppressing spurious garment-pocket holes in solid caps.
 - **Procedural 3D wet fibrous cut-muscle lining (`src/gore/sliced.ts` + `src/gore/sear.ts`):** `cavityWall()` replaces flat `#240405` with an object-space procedural wet fibrous cut-muscle `MeshPhysicalMaterial` (fascicle grain, dark inter-bundle clefts, pale sinew flecks, screen-space derivative normal perturbation, `clearcoat: 0.92`, `roughness: 0.22`, `BackSide`, `polygonOffset`, `cookable` + `materials.patch`). All organic cuts pass `alwaysLining: true` across every LOD and multi-plane stack (including solid limbs, flat LOD, and `vaporize` via `sear(..., lining)`) so clothing/armor diffuse never shows from inside a slice, while `machine === true` archetypes remain 2-material dark metal with no meat lining.
-
-
+- **One muscle system (owner, 2026-12-06):** this is the only cut-muscle treatment. The katana-executions branch's own
+  body-wall bands (skin, fat and muscle rings on cavity rims, the lining drawn inward, spongy lung faces, `bodyWall.test.ts`)
+  were removed for it. A katana execution's precut cut (the rising split, the spin cut) passes its insides' cavity options
+  with `alwaysLining: true`, so its halves carry this lining; the gut and rip's peel lines its tops as a cavity
+  (`lineCavity`), so they carry it too. Where it does not reach: flat solid cap faces keep the cap material (group 1), and
+  the real insides (bones, organs) keep their own anatomy material.

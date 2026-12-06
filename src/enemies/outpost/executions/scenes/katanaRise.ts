@@ -45,7 +45,7 @@ import {
   victimPoint, type Body, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
+  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
 
@@ -61,6 +61,16 @@ export const READY = 0.27;
 export const WIND = 0.4;
 /** The cut starts. */
 export const CUT = 0.46;
+/**
+ * Gore works his cut out ahead (`api.precut`): at the top of the wind-up, with him gone still, 8 frames before the kill, so
+ * the kill frame only lets the halves go. He holds still from here (gore reuses the precut only if nothing of him has
+ * moved 2 cm since).
+ */
+export const PRECUT_AT = 0.44;
+/** He stops trembling: frozen with fear as the blade goes back (`PRECUT_AT` needs him still to the kill). */
+export const FREEZE = 0.34;
+/** How much he trembles once frozen: a shiver, never a dummy (gore's 2 cm allows it). */
+export const FROZEN_TREMBLE = 0.3;
 /** The cutting part enters at his left hip. */
 export const HIP = 0.5;
 /** The blade crosses the middle of his chest: the kill. */
@@ -457,9 +467,11 @@ function frame(api: SceneApi, t: number): void {
 
 /** The energy blade's sparks. */
 const SPARK = 0x8fe6ff;
-const CALL = { trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff' } as const;
+const CALL = {
+  precut: 'rise:precut', trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff',
+} as const;
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['flesh_slice', 'blood_spray_jet', 'lance_plasma'];
+export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_spray_jet', 'katana_energy_sear'];
 /** The way the blade goes through him, his body axes: up, to his right, a little back. */
 const CUT_DIR: V3 = [-0.5, 0.8, -0.3];
 const _c = new THREE.Vector3();
@@ -469,6 +481,10 @@ function cue(api: SceneApi, name: string): void {
   if (shakeCue(api, name)) return;
   const { ctx, energy } = api;
   switch (name) {
+    case CALL.precut:
+      // The kill's own plane, as the kill will ask for it: the kill frame then takes the cut ready made.
+      api.precut([SLICE]);
+      break;
     case CALL.trailOn:
       api.katana.trail(true);
       break;
@@ -485,10 +501,11 @@ function cue(api: SceneApi, name: string): void {
       api.bodyDir(CUT_DIR, _d).normalize();
       if (energy) {
         ctx.fx.sparks(_c, _d, 18, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.3, volume: 0.4 });
+        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.fx.bloodHit(_c, _d, 2);
-        ctx.audio.play('flesh_slice', { position: _c });
+        // He comes apart in two: the katana's slice-in-two.
+        ctx.audio.play('katana_slice_half', { position: _c });
       }
       break;
     case CALL.part:
@@ -538,9 +555,11 @@ const left: readonly HandKey[] = [
 
 const cues: readonly Cue[] = [
   { t: 0.05, say: 'victim' },
-  { t: 0.24, sound: 'sword_windup' },
+  { t: 0.24, sound: 'katana_guard_raise' },
   { t: 0.26, sound: 'gear_rustle' },
-  { t: CUT, sound: 'sword_swing', pitch: 0.8 },
+  // The rising cut's swing, peaking as the blade goes through him at KILL.
+  ...swingCues(KILL, 'katana_swing_heavy'),
+  { t: PRECUT_AT, call: CALL.precut },
   { t: CUT, call: CALL.trailOn },
   { t: 0.51, call: CALL.crescent },
   { t: KILL, shake: 0.35 },
@@ -571,7 +590,10 @@ const scene: ExecScene = {
     { t: 0.2, drop: 0, yaw: 0, pitch: 0 },
     { t: WIND, drop: 0.1, yaw: -0.08, pitch: -0.04, ease: 'inOut' },
     { t: CUT, drop: 0.1, yaw: -0.08, pitch: -0.04 },
-    { t: STOP, drop: -0.05, yaw: 0.1, pitch: 0.1, ease: 'in' },
+    // Speeding up with the blade (a quarter of the way at half time, as the old 'in' ease) and stopping dead with it: the
+    // blade's path is drawn in the look, so the look keeps the speed curve the edge lead was tuned on.
+    { t: (CUT + STOP) / 2, drop: 0.0625, yaw: -0.035, pitch: -0.005 },
+    { t: STOP, drop: -0.05, yaw: 0.1, pitch: 0.1, ease: 'in', hold: 'dead' },
     { t: HELD, drop: -0.05, yaw: 0.1, pitch: 0.1 },
     { t: SHAKE_AT, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
@@ -583,18 +605,23 @@ const scene: ExecScene = {
     { t: 0.06, shape: { ...HANDS_UP, bend: -0.04, head: -0.1, tremble: 1.8 }, rate: 14 },
     // Leaning back from the blade as it goes down and back.
     { t: 0.2, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: 1.8 }, rate: 16 },
-    { t: WIND, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: 2.2 }, rate: 16, pull: -0.04 },
+    // Then frozen with fear as the blade goes back: still enough for the precut (a shiver only) through the kill.
+    { t: FREEZE, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: FROZEN_TREMBLE }, rate: 24, pull: -0.03 },
+    { t: WIND, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: FROZEN_TREMBLE }, rate: 24, pull: -0.04 },
   ],
   cues,
   kill: {
     type: 'slash', region: 'chest', at: 'sternum', dir: CUT_DIR, force: 40, over: 100,
-    slice: SLICE, part: 1.2, slide: 0.8,
+    // Gore's own hold went to 0.22 s (dev's multi-slash): this scene is timed on 0.14 (`PART`), so it keeps it.
+    slice: SLICE, part: 1.2, slide: 0.8, hold: 0.14,
   },
   // The cutting part on his hip as it enters, for `metrics().muzzleGap`.
   contact: { t: HIP, at: 'sternum', off: HIP_OFF, prop: 'katana', socket: 'mono' },
   cuts: [{ from: CUT, to: STOP }],
   // The only turn about its own length the blade makes: turned over on the way to the shake's wind-up.
   turns: [shakeTurn(SHAKE_AT)],
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`); the look stops dead with the blade (`hold`).
+  smooth: true,
   hooks: { begin, frame, cue, killed, end },
 };
 

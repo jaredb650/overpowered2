@@ -34,7 +34,8 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { epochOf, SliceField, type SliceSpillEvent } from './sliced';
+import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
+import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
 import { SpurtField } from './spurt';
@@ -66,7 +67,7 @@ import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
 import type { CutPlane } from './sliced';
-import { isKatanaSource } from '../audio/severSound';
+import { isKatanaExecution, isKatanaSource } from '../audio/severSound';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -489,6 +490,8 @@ class LooseLimb {
   /** Present on a top half that is still pulling itself along. */
   crawler: Crawler | null = null;
   machine = false;
+  /** Cut off cauterized (the energy blade, a body burnt through): it leaves no blood where it lands or along its way. */
+  sealed = false;
   material: RagdollMaterial = 'flesh';
   /**
    * Baked into the limbs' batch (far.ts): its slot there, and what its piece hung under, which it has left for as long
@@ -555,6 +558,10 @@ const _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3();
 /** The katana methods' own (eviscerate and the rest use the _v ones). */
 const _kDir = new THREE.Vector3();
+/** A piece's box, its three sides added: which pieces of a cut are the big ones. */
+function boxSize(h: Half): number {
+  return h.side.max.x - h.side.min.x + h.side.max.y - h.side.min.y + h.side.max.z - h.side.min.z;
+}
 const _kOut = new THREE.Vector3();
 const _kAt = new THREE.Vector3();
 const _tear = newTearPlan();
@@ -2606,8 +2613,10 @@ export class Gore implements GoreSystem {
       body.rag.cut(_mask);
     }
     // Cut from a chain in flight, the limb falls as that chain does: its seed is that chain's speed, already on the dial.
-    // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end.
-    const dry = this.fire.sooted(char);
+    // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end. A
+    // vaporizing cut (the energy blade) cauterizes as it goes: dry too, with sparks and embers where the blood would be.
+    const cauterized = damage.vaporize === true;
+    const dry = this.fire.sooted(char) || cauterized;
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
     // A limb shot off is torn off (gore overhaul 2c): a torn stump on the body and a torn end on the limb, not the cap.
     const torn = region === 'head' ? null : this.tearLimb(char, piece, bone, damage);
@@ -2656,6 +2665,10 @@ export class Gore implements GoreSystem {
       }
     }
     this.woundEffects(char, bone, stump, damage, dry);
+    if (cauterized && !isMachine(char)) {
+      this.ctx.fx.sparks(stump, damage.dir, 8, 0xffb060);
+      this.ctx.fx.embers(stump, 3, 0.15);
+    }
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
     // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
@@ -2675,8 +2688,8 @@ export class Gore implements GoreSystem {
     if (!DevFlags.tornStumps || !joint || !def || def.parent < 0 || !canStump(char)) return null;
     const tear = chooseLimbTear(damage);
     const fit = limbFitFor(char.archetype, char.rig, bone);
-    // As burnt as the body: a stump made on a charred body is charred from the start.
-    const o = { patch: this.stumpPatch(), look: this.fitForChar(char).look, charred: this.fire.sooted(char), mirror: limbIsRight(bone) };
+    // As burnt as the body: a stump made on a charred body is charred from the start; the energy blade sears what it cuts.
+    const o = { patch: this.stumpPatch(), look: this.fitForChar(char).look, charred: this.fire.sooted(char) || damage.vaporize === true, mirror: limbIsRight(bone) };
     char.hideLimb(bone, false);
     const stump = buildLimbStump(joint, tear, 'body', fit, o);
     placeLimbStump(stump, char.rig, bone, 'body');
@@ -2700,7 +2713,8 @@ export class Gore implements GoreSystem {
     const joint = limbJointOf(bone);
     if (!DevFlags.boneShards || !joint || !canStump(char)) return;
     const scale = char.rig.height / 1.85;
-    this.chunks.char = this.burnOf(char);
+    // A cut that cauterizes (the energy blade) throws seared pieces: dry, no blood where they land.
+    this.chunks.char = dry ? Math.max(this.burnOf(char), FireTuning.sootFrom) : this.burnOf(char);
     this.throwBone(bonesFor('cut', seedOf(damage), joint, tear ?? chooseLimbTear(damage)), at, damage.dir, scale, 1);
     for (let i = 0; i < (Math.random() < 0.5 ? 2 : 3); i++) {
       randomInCone(damage.dir, 0.8, _bv).multiplyScalar(rand(2, 5));
@@ -2709,6 +2723,8 @@ export class Gore implements GoreSystem {
     }
     this.chunks.char = 0;
     if (!dry) this.ctx.fx.boneFlecks?.(at, damage.dir, 9);
+    // A katana execution plays its own cut: no crack over it (as `woundEffects`).
+    if (isKatanaExecution(damage.source)) return;
     this.ctx.audio.play('bone_snap', { position: at, volume: 0.95, pitchJitter: 0.1 });
     if (damage.type === 'pellet' || damage.type === 'explosive' || damage.amount >= 150) {
       this.ctx.audio.play('skull_fragments', { position: at, volume: 0.5, pitch: 1.18, pitchJitter: 0.1, delay: 0.05 });
@@ -2792,6 +2808,7 @@ export class Gore implements GoreSystem {
     const limb = new LooseLimb(piece, rag, bone, info, this.ctx.time.elapsed, char.archetype);
     limb.machine = isMachine(char);
     limb.material = ragdollMaterialOf(char.archetype);
+    limb.sealed = dry;
     if (!dry) limb.emitter = this.ctx.fx.attachEmitter(piece.bones[bone]!, limb.machine ? 'sparkTrail' : 'bloodTrail', undefined, 3) ?? null;
     if (!limb.machine && !dry) {
       // The limb's own cut end spits back the way it came, for a moment.
@@ -3005,6 +3022,9 @@ export class Gore implements GoreSystem {
     if (parent) char.addWound(def.parent, at, (def.hit?.radius ?? 0.06) * 1.8);
     if (!dry) char.setBloodiness(0.14);
     char.hitFlash(1);
+    // A katana execution plays its own cut (its scene's sounds): gore's hit sounds would bury its swing and its cut. A head
+    // keeps them (the beheading scenes are mixed with them).
+    if (isKatanaExecution(damage.source) && damage.region !== 'head') return;
     audio.play('enemy_hit', { position: at, volume: 0.6, pitchJitter: 0.08 });
     audio.playOneOf(['bullet_hit1', 'bullet_hit2'], { position: at, volume: 0.35, pitch: 0.7 });
   }
@@ -4332,11 +4352,16 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.forget(char);
     // His cut lines go with him: the pieces have the cut faces now.
     this.katana.forget(char);
+    // A katana cut torn open (gore/peel.ts): what spills out of it, from the pieces it left.
+    if (damage.sliceOpts?.reveal && halves.length >= 2) this.reveal(char, halves, point, normal, damage, burn, machine);
     if (!machine) {
       // The katana's own cut through (Melee leaves a slicing kill's sound to this, so every screen hears it as the body
       // parts); its energy blade's is the hiss below. Anything else that slices keeps the old blade sound.
       const katana = isKatanaSource(damage.source);
-      if (!katana) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+      // A katana execution plays its own cut (its scene, the katana's set): no blade sound here over it.
+      if (!katana) {
+        if (!isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+      }
       // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
       else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: 0.04 });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
@@ -4598,9 +4623,50 @@ export class Gore implements GoreSystem {
   // Katana executions (katana.ts, sliced.ts). Single player only: nothing here is sent.
   // -------------------------------------------------------------------------------------------
 
-  /** Works his slice out ahead on these planes, one a frame, from his pose now (`SliceField.precut`). */
-  precut(char: CharacterInstance, planes: readonly CutPlane[]): void {
-    this.sliced.precut(char, planes, isMachine(char));
+  /**
+   * The cut burst open (`sliceOpts.reveal`): a peel's base and tops, or the lowest piece of any other cut and the two
+   * biggest off it, handed to `revealCut` with the cut's low end, the way out of it and up along it. The top that keeps his
+   * head goes first.
+   */
+  private reveal(char: CharacterInstance, halves: readonly Half[], point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn: number, machine: boolean): void {
+    const peel = this.sliced.lastPeel;
+    const n = _kOut.copy(normal).normalize();
+    let base: Half;
+    let tops: Half[];
+    const up = new THREE.Vector3();
+    const low = new THREE.Vector3();
+    if (peel && halves.includes(peel.base)) {
+      base = peel.base;
+      tops = [...peel.tops];
+      up.copy(peel.up);
+      low.copy(peel.centre);
+    } else {
+      base = halves.reduce((a, b) => (b.side.origin.y < a.side.origin.y ? b : a));
+      tops = halves.filter(h => h !== base).sort((a, b) => boxSize(b) - boxSize(a)).slice(0, 2);
+      up.set(0, 1, 0);
+      low.copy(point);
+    }
+    // Up along the cut, and level across it.
+    up.addScaledVector(n, -up.dot(n));
+    if (up.lengthSq() < 1e-4) up.set(0, 1, 0);
+    up.normalize();
+    const out = new THREE.Vector3().copy(n).setY(0);
+    if (out.lengthSq() < 1e-4) out.copy(damage.dir).setY(0);
+    out.normalize();
+    const head = _kAt.setFromMatrixPosition(char.bones[HumanoidBone.head]?.matrixWorld ?? char.bones[0]!.matrixWorld);
+    tops.sort((a, b) => _v.copy(a.side.origin).distanceToSquared(head) - _v.copy(b.side.origin).distanceToSquared(head));
+    revealCut(
+      { ctx: this.ctx, blood: this.blood, chunks: this.chunks, ropes: this.ropes, spurts: this.spurts }, char,
+      { base, tops, low, out, up }, damage, burn >= FireTuning.sootFrom, machine,
+    );
+  }
+
+  /**
+   * Works his slice out ahead on these planes, one a frame, from his pose now (`SliceField.precut`). With `opts.hinge`, a
+   * peel on the first plane (`PeelBuild`), as the kill with the same options will cut it; `vaporize` the energy blade's.
+   */
+  precut(char: CharacterInstance, planes: readonly CutPlane[], opts?: DamageInfo['sliceOpts'], vaporize = false): void {
+    this.sliced.precut(char, planes, isMachine(char), opts, vaporize);
   }
 
   /** A thin cut line on a living man, three slow drips; `glow` the energy blade's orange seam. He is not hurt. */
@@ -5438,7 +5504,7 @@ export class Gore implements GoreSystem {
     // As fast as it would be going at full gravity, so a landing under the tempo dial splats and sounds as it did.
     const speed = rag.speed / rag.throwScale;
     const now = this.ctx.time.elapsed;
-    const wetFlesh = !l.machine && !this.fire.sooted(l.piece);
+    const wetFlesh = !l.machine && !l.sealed && !this.fire.sooted(l.piece);
 
     // A hard stop against anything means it just hit something: leave a splat there.
     if (l.prevSpeed - speed > 2.2) {

@@ -38,7 +38,9 @@ interface Prop {
   readonly inverse: ReadonlyMap<string, THREE.Matrix4>;
   /** The socket it hangs from in its hand now, and that socket's inverse. */
   socket: string;
-  gripInv: THREE.Matrix4;
+  readonly gripInv: THREE.Matrix4;
+  /** That socket's own frame in the model (its forward matrix): a named socket's, or a slid one (`slideGrip`). */
+  readonly hung: THREE.Matrix4;
   /** Its mod parts (suppressor, magwell, light...): kept hidden, a prop is always the bare gun. */
   readonly modParts: readonly THREE.Object3D[];
   hand: ExecSide;
@@ -70,6 +72,27 @@ const _one = new THREE.Vector3(1, 1, 1);
 const _sh = new THREE.Vector3();
 const _g = new THREE.Matrix4();
 const _tq = new THREE.Quaternion();
+const _ec = new THREE.Vector3();
+const _ea = new THREE.Vector3();
+const _eq = new THREE.Quaternion();
+const _sa = new THREE.Vector3();
+const _sb = new THREE.Vector3();
+const _sc = new THREE.Vector3();
+const _sp = new THREE.Vector3();
+const _ax = new THREE.Vector3();
+const _qa = new THREE.Quaternion();
+const _qb = new THREE.Quaternion();
+const _qd = new THREE.Quaternion();
+const _qr = new THREE.Quaternion();
+const _qf = new THREE.Quaternion();
+const _qe = new THREE.Quaternion();
+const _qi = new THREE.Quaternion();
+
+/**
+ * Sockets where a palm presses flat on the end of a prop (the katana's pommel) rather than wrapping it. Inside a scene's
+ * `turns` window (`ExecHands.slideOnEnds`) a hand on one of these slides round the end instead of turning with the prop.
+ */
+export const PALM_ON_END: ReadonlySet<string> = new Set(['pommelL']);
 
 /** Every mod part of a gun (its own part and any it shows with it), hidden; returned so they can be hidden again. */
 function bare(def: ViewDef): THREE.Object3D[] {
@@ -104,7 +127,7 @@ function makeProp(model: Model, socket: string, modParts: readonly THREE.Object3
   }
   const gripInv = inverse.get(socket);
   if (!gripInv) throw new Error(`execution prop: no socket ${socket}`);
-  return { model, sockets, inverse, socket, gripInv, modParts, hand, shown: false };
+  return { model, sockets, inverse, socket, gripInv: gripInv.clone(), hung: sockets.get(socket)!.clone(), modParts, hand, shown: false };
 }
 
 function socketOf(p: Prop, name: string, table: ReadonlyMap<string, THREE.Matrix4>): THREE.Matrix4 {
@@ -150,6 +173,10 @@ export class ExecHands {
   readonly katana: KatanaProp;
   /** Seconds on the clock the katana's ribbon ages by: `solve(now)` sets it, or it steps 1/60 a solve without one. */
   private now = 0;
+  /** Inside a `turns` window: hands on `PALM_ON_END` sockets slide round the end (`slideOnEnds`). */
+  private sliding = false;
+  /** Per such socket, the hand's frame and palm normal when the window started (view space). */
+  private readonly slideRefs = new Map<string, { q: THREE.Quaternion; axis: THREE.Vector3 }>();
 
   constructor(
     kit: Kit,
@@ -201,9 +228,47 @@ export class ExecHands {
     p.hand = hand;
     p.shown = show;
     if (socket !== undefined && socket !== p.socket) {
-      p.gripInv = socketOf(p, socket, p.inverse);
+      p.gripInv.copy(socketOf(p, socket, p.inverse));
+      p.hung.copy(socketOf(p, socket, p.sockets));
       p.socket = socket;
     }
+  }
+
+  /**
+   * Hangs a prop from a grip part way between two of its sockets that are the same hand turned half a turn about the hilt
+   * (`gripR` and `gripRturn`): `u` 0 is `from`, 1 is `to`, between them the hand slid round the hilt's line (the palm
+   * sliding on it), so a hand can change from one grip to the other over several frames instead of in one. `way` (1 or -1)
+   * picks which way round it goes. The prop stays where `placeProp` puts it; only the hand's place on it moves. A later
+   * `setProp` with a socket name hangs it from that socket again.
+   */
+  slideGrip(id: ExecPropId, from: string, to: string, u: number, way: 1 | -1 = 1): void {
+    const p = this.props[id];
+    const a = socketOf(p, from, p.sockets), b = socketOf(p, to, p.sockets);
+    a.decompose(_sa, _qa, _s);
+    b.decompose(_sb, _qb, _s);
+    // The turn from one to the other: half a turn about the hilt's line, through the middle of the two places.
+    _qd.copy(_qb).multiply(_tq.copy(_qa).invert());
+    _ax.set(_qd.x, _qd.y, _qd.z);
+    if (_ax.lengthSq() < 1e-10) _ax.set(0, 0, 1);
+    _ax.normalize();
+    // Signed along the hilt (the model's -Z, guard to point), then `way`.
+    if (_ax.z > 0) _ax.negate();
+    if (way < 0) _ax.negate();
+    const k = Math.min(1, Math.max(0, u));
+    const turn = 2 * Math.acos(Math.min(1, Math.abs(_qd.w)));
+    _qr.setFromAxisAngle(_ax, turn * k);
+    _sc.addVectors(_sa, _sb).multiplyScalar(0.5);
+    _sp.subVectors(_sa, _sc).applyQuaternion(_qr).add(_sc);
+    _qr.multiply(_qa);
+    // What the turn leaves over at the end (the sockets are not exactly a half turn apart), taken up along the way.
+    _qf.setFromAxisAngle(_ax, turn).multiply(_qa);
+    _qe.copy(_qb).multiply(_qf.invert());
+    _qr.premultiply(_qi.identity().slerp(_qe, k));
+    _v.subVectors(_sa, _sc).applyQuaternion(_qf.setFromAxisAngle(_ax, turn)).add(_sc);
+    _sp.addScaledVector(_v.subVectors(_sb, _v), k);
+    p.hung.compose(_sp, _qr, _one);
+    p.gripInv.copy(p.hung).invert();
+    p.socket = `${from}>${to}`;
   }
 
   /**
@@ -236,6 +301,34 @@ export class ExecHands {
     const h = p.hand === 'R' ? this.R : this.L;
     _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv).multiply(socketOf(p, socket, p.sockets));
     _w.decompose(outP, outQ, _s);
+    if (this.sliding && PALM_ON_END.has(socket)) this.slideOnEnd(socket, outP, outQ);
+  }
+
+  /**
+   * Turns the sliding on or off: the core calls it every frame with whether the scene's time is inside one of its `turns`
+   * windows (the stab's twist). While on, a palm pressed on the end of the prop (`PALM_ON_END`: the left palm on the
+   * katana's pommel) follows the end's place and the hilt's direction but keeps the turn about the hilt it had when the
+   * window started: a flat palm on a round pommel lets the hilt turn under it, so the right hand's grip takes the whole
+   * twist and the left wrist stays as it was. Off, every socket is rigid, as before.
+   */
+  slideOnEnds(on: boolean): void {
+    if (!on && this.slideRefs.size > 0) this.slideRefs.clear();
+    this.sliding = on;
+  }
+
+  /** The rigid socket frame (outP, outQ) made to slide: the same palm point, the hand turned only as far as the hilt swung. */
+  private slideOnEnd(socket: string, outP: THREE.Vector3, outQ: THREE.Quaternion): void {
+    // The palm faces the hand frame's -Y; on an end socket that is along the hilt.
+    palmOf(outP, outQ, _ec);
+    _ea.set(0, -1, 0).applyQuaternion(outQ);
+    const ref = this.slideRefs.get(socket);
+    if (!ref) {
+      this.slideRefs.set(socket, { q: outQ.clone(), axis: _ea.clone() });
+      return;
+    }
+    // The start's frame swung (no twist) from the start's palm normal to this frame's: the hilt's direction followed.
+    outQ.copy(_eq.setFromUnitVectors(ref.axis, _ea).multiply(ref.q));
+    outP.copy(_ec).sub(_v.copy(PALM_IN_HAND).applyQuaternion(outQ));
   }
 
   /**
@@ -246,7 +339,7 @@ export class ExecHands {
     const p = this.props[id];
     const h = p.hand === 'R' ? this.R : this.L;
     // Hand = socket's frame x inverse(socket in the model) x the hung-from socket in the model.
-    _g.compose(position, quaternion, _one).multiply(socketOf(p, socket, p.inverse)).multiply(socketOf(p, p.socket, p.sockets));
+    _g.compose(position, quaternion, _one).multiply(socketOf(p, socket, p.inverse)).multiply(p.hung);
     _g.decompose(h.position, h.quaternion, _s);
   }
 
@@ -288,6 +381,7 @@ export class ExecHands {
   /** Takes both arms from the gun (a scene starts) or gives them back. Props are put away either way. */
   own(on: boolean): void {
     this.owns = on;
+    this.slideOnEnds(false);
     this.R.shown = this.L.shown = false;
     this.R.trigger = this.L.trigger = 0;
     for (const p of this.propList) {

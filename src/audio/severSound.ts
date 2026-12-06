@@ -11,6 +11,14 @@ export function isKatanaSource(source: string): boolean {
 }
 
 /**
+ * A katana execution's own damage (`execute_katanaRise` ...): the scene plays its cut's sound itself (the katana's set,
+ * enemies/outpost/executions/scenes), so gore's slicing kill adds no blade sound of its own over it.
+ */
+export function isKatanaExecution(source: string): boolean {
+  return source.startsWith('execute_katana');
+}
+
+/**
  * The sound of `region` coming off by `damage`, or null when it is silent. The katana's edge takes it clean, its own chop
  * through the joint or through the neck; the energy blade's cut is cauterized and already heard as its sear (Melee).
  * Anything else rips.

@@ -405,14 +405,14 @@ describe('the blood shake: the hooks', () => {
   it('steel: the whoosh, a 1.2 m line of drops and a clean blade, one last drop; no sparks, the beam untouched', () => {
     const f = fake(false);
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) expect(shakeCue(f.api, name)).toBe(true);
-    expect(f.calls).toEqual(['sound:katana_flick', 'flick:1.2', 'blood:0', 'bloodHit', 'sound:blood_drip']);
+    expect(f.calls).toEqual(['sound:katana_exec_blood_shake', 'flick:1.2', 'blood:0', 'bloodHit', 'sound:blood_drip']);
   });
 
   it('the energy blade draws no blood: sparks off the point, a scorch line (the core\'s), and the beam snaps off', () => {
     const f = fake(true);
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) expect(shakeCue(f.api, name)).toBe(true);
-    expect(f.calls).toEqual(['sound:sword_swing', 'sound:lance_plasma', 'flick:1.2', 'sparks:10', 'blood:0', 'beam:0', 'sound:katana_energy_off']);
-    expect(f.calls.some(c => c === 'bloodHit' || c === 'sound:blood_drip' || c === 'sound:katana_flick')).toBe(false);
+    expect(f.calls).toEqual(['sound:katana_energy_swing', 'flick:1.2', 'sparks:10', 'blood:0', 'beam:0', 'sound:katana_energy_off']);
+    expect(f.calls.some(c => c === 'bloodHit' || c === 'sound:blood_drip' || c === 'sound:katana_exec_blood_shake')).toBe(false);
   });
 
   it('leaves a scene\'s own call cues alone', () => {

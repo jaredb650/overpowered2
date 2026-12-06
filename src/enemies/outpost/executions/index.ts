@@ -28,6 +28,7 @@ import { DevFlags } from '../../../core/devflags';
 import { clamp, smoothstep, wrapAngle } from '../../../core/math';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { postureShape, type PostureShape } from '../../../characters/animation/postures';
+import { palmPoint } from '../../../characters/animation/HumanoidAnimator';
 import { rigInfo } from '../../../gore/rigInfo';
 import { isCrawlingProne } from '../../../weapons/melee/Kick';
 import { inView, palmOf, wristFrame, type ExecHands } from '../../../weapons/viewmodels/execution';
@@ -45,9 +46,10 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import {
-  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, isTakedownId, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
+  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
+  victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
-  type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimPoint,
+  type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
 } from './scene';
 import { BODY_OF, TAKEDOWN_PREDICT, canTakedown, execState, inReach, inTakedownReach, playerMay, playerMayTakedown, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
@@ -139,14 +141,28 @@ export interface ExecMetrics {
   stepErr: number;
   /** Degrees the look turned in the 0.5 s after the scene ended (nobody at the mouse). */
   lookAfter: number;
+  /**
+   * Seconds of the longest stretch any bone of his trunk (head, chest, hips) stood still (under `STILL_SPEED`: 2 mm in a
+   * 1/60 s frame) while he was alive in the scene. A living man held in a pose is never that still for long: over 0.15 s
+   * reads as a frozen, glitched body.
+   */
+  victimStill: number;
+  /**
+   * While his palms are planted on the floor (posture `fours`, the animator's `plantAt`), alive: worst cm from either palm
+   * to the floor under it, and worst cm a palm slid from where it landed. Null if they never were.
+   */
+  handsPlanted: { gap: number; slide: number } | null;
 }
+
+/** Motionless, for `victimStill`: metres a second (2 mm in a 1/60 s frame, whatever the frame rate). */
+export const STILL_SPEED = 0.12;
 
 const blankMetrics = (): ExecMetrics => ({
   id: null, body: null, length: 0, killAt: 0, standError: NaN, framingError: NaN, contactErrL: 0, contactErrR: 0, wristL: 0, wristR: 0,
   camNearest: Infinity, beginJump: NaN, handoffJump: NaN, speedAfter: 0, landed: NaN, fovRatio: 1, armEndSeen: false, playerDamage: 0,
   gunRoll: 0, muzzleGap: NaN, victimThroughWall: false, playerThroughWall: false, kills: 0, frames: 0,
   bladeRoll: NaN, bladeTurn: NaN, edgeLead: NaN, leads: [], windup: [], cutTip: [], stop: [], gripErrL: NaN, planeErr: null, flick: null,
-  stepErr: 0, lookAfter: 0,
+  stepErr: 0, lookAfter: 0, victimStill: 0, handsPlanted: null,
 });
 
 /** One scene under way. */
@@ -247,6 +263,13 @@ const _fing = new THREE.Vector3();
 const _pa = new THREE.Vector3();
 const _pb = new THREE.Vector3();
 const _span: Span = { a: -1, b: -1, u: 0 };
+const vPull = (k: VictimKey): number => k.pull ?? 0;
+const vLift = (k: VictimKey): number => k.lift ?? 0;
+const vYaw = (k: VictimKey): number => k.yaw ?? 0;
+/** The four keys' anchors a smooth hand is drawn through. */
+const _sk = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _sp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _sf = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _span2: Span = { a: -1, b: -1, u: 0 };
 const _leg = { leg: 0, frac: 0 };
 const _st = new THREE.Vector3();
@@ -324,6 +347,11 @@ export class Executions {
    *  scene's `turns`, `bladeIn`. */
   private readonly bladeQ = new THREE.Quaternion();
   private bladeOn = false;
+  /** The scene contact's socket and point on him (world) on the last frame before its moment, and that frame's time. */
+  private contactRun: Run | null = null;
+  private contactT = 0;
+  private readonly contactS = new THREE.Vector3();
+  private readonly contactV = new THREE.Vector3();
   private bladeOut = 0;
   private bladeIn = 0;
   /** The slice this scene dealt, world, and when (NaN: none). */
@@ -687,6 +715,8 @@ export class Executions {
       this.place(best, bestState);
       this.focus = best;
       this.focusState = bestState;
+      // His shaders as the scene's occluder pass draws them, compiled before F (Renderer.warmViewOccluder).
+      this.w.ctx.render.warmViewOccluder?.(best.e.char.root);
     }
   }
 
@@ -965,6 +995,7 @@ export class Executions {
     // The carried path's floor, once: the same heights placement tested the capsule at (place.ts `carryPath`).
     if (scene.steps && scene.steps.length > 0) carryPath(ctx.physics, run.spot, run.spotYaw, scene.steps, run.pathY, run.pathLegs);
     run.api = new Api(this, run);
+    ctx.render.warmViewOccluder?.(run.char.root);
     this.run = run;
     this.last = run;
     // The metrics of this scene.
@@ -976,12 +1007,13 @@ export class Executions {
     this.bladeOut = this.bladeIn = 0;
     this.sliceAt = NaN;
     this.lookLeft = 0;
-    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
 
     // The player: parked (untouchable), the gun down, both arms to the scene.
     p.park(p.position);
     ctx.weapons.setHolstered(true);
     ctx.viewmodel.execHands?.own(true);
+    // After `own`, which puts the katana back to steel: the prop's blade is the player's (the energy blade when fitted).
+    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
     if (!ragdoll) {
       this.setPosture(run, -1);
@@ -1027,9 +1059,16 @@ export class Executions {
           const a = sc.victim[_span.a]!, b = sc.victim[_span.b]!;
           const before = tv < sc.victim[0]!.t;
           const u = _span.u;
-          pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
-          lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
-          yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+          if (sc.smooth && !before) {
+            // One smooth curve through all of his keys (scene.ts `smoothAt`).
+            pull = smoothAt(sc.victim, tv, vPull);
+            lift = smoothAt(sc.victim, tv, vLift);
+            yaw = smoothAt(sc.victim, tv, vYaw);
+          } else {
+            pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+            lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+            yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+          }
           if (before) {
             // Eased in from nothing to the first key.
             const f = sc.victim[0]!;
@@ -1052,7 +1091,7 @@ export class Executions {
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
     const fr = sc.framing[run.body]!;
-    sampleCamera(sc.camera, t, _cam);
+    cameraAt(sc, t, _cam);
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
@@ -1075,7 +1114,7 @@ export class Executions {
     }
     // The look let go (`free`), alive or dead: it keeps the direction it had while `free` was last 0. Coming back, the turn
     // is followed frame to frame from where the blend starts, so it never flips side when he crosses the bearing behind.
-    const f = sampleFree(sc.camera, t, _span);
+    const f = freeAt(sc, t, _span);
     if (f <= 0) {
       run.freeYaw = run.aimYaw;
       run.freePitch = run.aimPitch;
@@ -1152,10 +1191,11 @@ export class Executions {
     out.lerpVectors(run.from, run.spot, smoothstep(0, glideOf(run.scene), t));
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
-    sampleSteps(keys, t, _st, undefined, run.spot.y, _span2);
+    stepsAt(run.scene, t, _st, undefined, run.spot.y, _span2);
     stepPoint(out, run.spotYaw, _st.x, _st.z, out);
     // On the heights placement tested the capsule at.
-    legAt(keys, t, _leg, _span2);
+    if (run.scene.smooth && t > keys[0]!.t) stepLegSmooth(keys, t, _leg);
+    else legAt(keys, t, _leg, _span2);
     const y = pathHeight(run.pathY, run.pathLegs, _leg.leg, _leg.frac);
     if (Number.isFinite(y)) out.y += y - run.spot.y;
     return out;
@@ -1225,7 +1265,13 @@ export class Executions {
     const lo = run.prev;
     const hands = ctx.viewmodel.execHands as MaybeHands | undefined;
     // A prop the hand layer does not have (the katana and the sheath before piece E2) is left out, not a crash.
-    if (hands) for (const k of sc.props) if (k.t > lo && k.t <= t && hasProp(hands, k.prop)) hands.setProp(k.prop, k.hand, k.show, k.socket);
+    // The energy blade has no sheath: a scene's sheath is never shown with it (its hand still goes where the sheath's would).
+    if (hands) {
+      for (const k of sc.props) {
+        if (!(k.t > lo && k.t <= t) || !hasProp(hands, k.prop)) continue;
+        hands.setProp(k.prop, k.hand, k.show && !(run.energy && k.prop === 'sheath'), k.socket);
+      }
+    }
     for (const c of sc.cues) {
       if (!(c.t > lo && c.t <= t)) continue;
       this.cue(run, c);
@@ -1282,6 +1328,7 @@ export class Executions {
     bodyDir(e.yaw, spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     if (spec.gib) d.gib = true;
+    if (spec.seize) d.deathSeize = spec.seize;
     if (spec.slice) {
       // A slice: the plane through its point on him, in his body axes, as the damage model's sword cut takes it. More planes,
       // the hold and the speeds go to gore (piece E3) in `sliceOpts`.
@@ -1290,7 +1337,7 @@ export class Executions {
       this.slicePoint.copy(d.point);
       this.sliceNormal.copy(_n);
       this.sliceAt = run.t;
-      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined) {
+      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal) {
         const opts: SliceOpts = {};
         if (spec.more) opts.more = spec.more.map(pl => {
           const point = new THREE.Vector3();
@@ -1301,6 +1348,11 @@ export class Executions {
         if (spec.hold !== undefined) opts.hold = spec.hold;
         if (spec.part !== undefined) opts.part = spec.part;
         if (spec.slide !== undefined) opts.slide = spec.slide;
+        if (spec.hinge) {
+          const h = spec.hinge === true ? {} : spec.hinge;
+          opts.hinge = { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined };
+        }
+        if (spec.reveal) opts.reveal = true;
         (d as DamageWithSlice).sliceOpts = opts;
       }
     }
@@ -1535,6 +1587,8 @@ export class Executions {
       view.updateProjectionMatrix();
     }
     render.setViewOccluder?.(handsActive ? run.char.root : null);
+    // Inside a `turns` window a palm on the pommel slides round it (`ExecHands.slideOnEnds`); everywhere else it is rigid.
+    (hands as unknown as MaybeHands).slideOnEnds?.(inWindows(sc.turns, t));
     this.handTargets(run, hands);
     sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     // A hand on the prop's other grip goes there now: the prop's own hand is placed (its keys, then the hook).
@@ -1586,18 +1640,48 @@ export class Executions {
     span(keys, run.t, _span);
     const a = keys[_span.a]!, b = keys[_span.b]!;
     const u = _span.u;
-    this.anchor(run, a, _pa, _palm, _fing);
-    _c.copy(_palm);
-    _d.copy(_fing);
-    this.anchor(run, b, _pb, _palm, _fing);
-    _pa.lerp(_pb, u);
-    _c.lerp(_palm, u).normalize();
-    _d.lerp(_fing, u).normalize();
+    if (run.scene.smooth && _span.a !== _span.b) this.smoothHand(run, keys, run.t);
+    else {
+      this.anchor(run, a, _pa, _palm, _fing);
+      _c.copy(_palm);
+      _d.copy(_fing);
+      this.anchor(run, b, _pb, _palm, _fing);
+      _pa.lerp(_pb, u);
+      _c.lerp(_palm, u).normalize();
+      _d.lerp(_fing, u).normalize();
+    }
     hands.setHand(side, _pa, _c, _d);
     const pose = h.pose;
     for (let i = 0; i < pose.length; i++) pose[i] = a.pose[i]! + (b.pose[i]! - a.pose[i]!) * u;
     h.trigger = (a.trigger ?? 0) + ((b.trigger ?? 0) - (a.trigger ?? 0)) * u;
     h.shown = true;
+  }
+
+  /**
+   * A smooth scene's hand (`ExecScene.smooth`): its palm centre and palm and finger directions on one smooth curve through
+   * the keys either side of `t` and their neighbours (scene.ts `smoothSegment`, each number on its own), into `_pa`, `_c`,
+   * `_d`. Read from the four keys' anchors as they stand now.
+   */
+  private smoothHand(run: Run, keys: readonly HandKey[], t: number): void {
+    const a = segmentAt(keys, t);
+    const n = keys.length;
+    for (let j = 0; j < 4; j++) {
+      const i = a - 1 + j;
+      if (i < 0 || i >= n) {
+        _sk[j]!.set(NaN, NaN, NaN);
+        _sp[j]!.set(NaN, NaN, NaN);
+        _sf[j]!.set(NaN, NaN, NaN);
+        continue;
+      }
+      this.anchor(run, keys[i]!, _sk[j]!, _sp[j]!, _sf[j]!);
+    }
+    for (let c = 0; c < 3; c++) {
+      _pa.setComponent(c, smoothSegment(keys, a, t, _sk[0]!.getComponent(c), _sk[1]!.getComponent(c), _sk[2]!.getComponent(c), _sk[3]!.getComponent(c)));
+      _c.setComponent(c, smoothSegment(keys, a, t, _sp[0]!.getComponent(c), _sp[1]!.getComponent(c), _sp[2]!.getComponent(c), _sp[3]!.getComponent(c)));
+      _d.setComponent(c, smoothSegment(keys, a, t, _sf[0]!.getComponent(c), _sf[1]!.getComponent(c), _sf[2]!.getComponent(c), _sf[3]!.getComponent(c)));
+    }
+    _c.normalize();
+    _d.normalize();
   }
 
   /** A key's palm centre (view space) and its palm and finger directions (view space) into the three outs. */
@@ -1649,6 +1733,8 @@ export class Executions {
   private boneJump(char: CharacterInstance): number {
     let worst = 0;
     for (let i = 0; i < WATCH.length; i++) {
+      // A part cut off (a head taken on the kill frame) leaves with the cut, not with a jump of his pose: left out.
+      if (char.severed.size > 0 && char.severed.has(char.rig.bones[WATCH[i]!]!.region)) continue;
       _a.setFromMatrixPosition(char.bones[WATCH[i]!]!.matrixWorld);
       const d = _a.distanceTo(this.lastBones[i]!);
       if (d > worst) {
@@ -1660,6 +1746,54 @@ export class Executions {
   }
   private jumpBone = -1;
   private startPhysical = false;
+  /** `victimStill`: each trunk bone's place last frame and its run of still seconds; `handsPlanted`'s landing spots. */
+  private readonly stillAt = TRUNK.map(() => new THREE.Vector3());
+  private readonly stillRun = TRUNK.map(() => 0);
+  private stillRunOf: Run | null = null;
+  private readonly plantFrom = [new THREE.Vector3(), new THREE.Vector3()];
+  private plantOn = false;
+
+  /** `victimStill` and `handsPlanted` for this drawn frame (him alive). */
+  private measureAlive(run: Run): void {
+    const m = this.metrics;
+    const { ctx } = this.w;
+    const char = run.char;
+    const fresh = this.stillRunOf !== run;
+    if (fresh) {
+      this.stillRunOf = run;
+      this.plantOn = false;
+      for (let i = 0; i < TRUNK.length; i++) this.stillRun[i] = 0;
+    }
+    if (!run.e.alive || run.killed) return;
+    const dt = Math.max(1e-4, ctx.time.dt);
+    for (let i = 0; i < TRUNK.length; i++) {
+      _a.setFromMatrixPosition(char.bones[TRUNK[i]!]!.matrixWorld);
+      if (!fresh) {
+        this.stillRun[i] = _a.distanceTo(this.stillAt[i]!) < STILL_SPEED * dt ? this.stillRun[i]! + dt : 0;
+        m.victimStill = Math.max(m.victimStill, this.stillRun[i]!);
+      }
+      this.stillAt[i]!.copy(_a);
+    }
+    const anim = char.anim as unknown as { plantAt?(side: 1 | -1, out: THREE.Vector3): boolean };
+    if (!anim.plantAt || !anim.plantAt(1, _b) || !anim.plantAt(-1, _b)) {
+      this.plantOn = false;
+      return;
+    }
+    const first = !this.plantOn;
+    this.plantOn = true;
+    const hp = m.handsPlanted ?? (m.handsPlanted = { gap: 0, slide: 0 });
+    for (let k = 0; k < 2; k++) {
+      const side = k === 0 ? 1 : -1;
+      palmPoint(char.bones[side > 0 ? HB.handL : HB.handR]!, side, char.rig.height, _c);
+      // The floor under the palm, from the world; where the animator pinned it if the world has none there.
+      _floorOrigin.copy(_c);
+      _floorOrigin.y += 0.3;
+      const floorY = ctx.physics.raycastInto(_floorOrigin, _down, 0.8, CG.World, _ray) ? _ray.point.y : (anim.plantAt(side, _b), _b.y);
+      hp.gap = Math.max(hp.gap, Math.abs(_c.y - floorY) * 100);
+      if (first) this.plantFrom[k]!.copy(_c);
+      else hp.slide = Math.max(hp.slide, Math.hypot(_c.x - this.plantFrom[k]!.x, _c.z - this.plantFrom[k]!.z) * 100);
+    }
+  }
 
   private measure(run: Run, hands: ExecHands): void {
     const m = this.metrics;
@@ -1691,6 +1825,7 @@ export class Executions {
     if (handedOffNow) run.handedOff = true;
     if (run.killed) run.sinceKill++;
     this.trackBones(char);
+    this.measureAlive(run);
     // The camera and him.
     const camPos = ctx.render.camera.position;
     for (let i = 0; i < WATCH.length; i++) m.camNearest = Math.min(m.camNearest, this.lastBones[i]!.distanceTo(camPos));
@@ -1767,9 +1902,12 @@ export class Executions {
       this.carryPoint(run, Math.min(t, run.scene.length), _a);
       m.stepErr = Math.max(m.stepErr, _a.distanceTo(ctx.player.position) * 100);
     }
-    // The contact the scene names (`contact`): how far its prop's socket is from the point on him, at that moment.
+    // The contact the scene names (`contact`): how far its prop's socket is from the point on him, at that moment. Frames
+    // rarely fall on it, so the socket and the point are each read on the frames either side and both carried to the
+    // moment itself: the first frame after it alone is up to a frame late (20 cm at 18 m/s for a contact exact in time).
     const ct = run.scene.contact;
-    if (ct && run.prev < ct.t && t >= ct.t) {
+    // Before the moment each frame is kept; the first frame at or after it measures.
+    if (ct && (t < ct.t || run.prev < ct.t)) {
       const mh = hands as unknown as MaybeHands;
       const model = ct.prop && hasProp(mh, ct.prop) && mh.propShown(ct.prop) ? mh.prop(ct.prop) : null;
       const socket = model?.sockets[ct.socket ?? 'muzzle'];
@@ -1777,8 +1915,22 @@ export class Executions {
         socket.updateWorldMatrix(true, false);
         viewToWorld(ctx, _b.setFromMatrixPosition(socket.matrixWorld), _c);
         victimPoint(char, ct.at, ct.off, _d);
-        m.muzzleGap = _c.distanceTo(_d) * 100;
-      }
+        if (t >= ct.t) {
+          const prevOk = this.contactRun === run && this.contactT < ct.t && t > this.contactT;
+          const u = prevOk ? (ct.t - this.contactT) / (t - this.contactT) : 1;
+          if (prevOk) {
+            _c.lerpVectors(this.contactS, _c, u);
+            _d.lerpVectors(this.contactV, _d, u);
+          }
+          m.muzzleGap = _c.distanceTo(_d) * 100;
+          this.contactRun = null;
+        } else {
+          this.contactRun = run;
+          this.contactT = t;
+          this.contactS.copy(_c);
+          this.contactV.copy(_d);
+        }
+      } else if (t < ct.t) this.contactRun = null;
     }
     // Walls: the player's capsule at the spot; his trunk's bones inside the world.
     if (ctx.physics.overlapCapsule(_a.set(ctx.player.position.x, ctx.player.position.y + 0.9, ctx.player.position.z), 0.3, 0.45, CG.World)) m.playerThroughWall = true;
@@ -1829,25 +1981,31 @@ export class Executions {
           sock.updateWorldMatrix(true, false);
           hands.root.updateMatrixWorld(true);
           _m.copy(hands.root.matrixWorld).invert().multiply(sock.matrixWorld);
-          _b.setFromMatrixPosition(_m);
+          // A grip socket is a wrist frame (`ExecHands.gripTarget`): its palm, not its origin, is where the palm belongs.
+          // Turned sockets (`gripLturn`) carry their turn in the frame, so palm against palm holds for every one.
+          _m.decompose(_a, _kq, _s);
+          palmOf(_a, _kq, _b);
           palmOf(hands.L.position, hands.L.quaternion, _c);
           const err = _c.distanceTo(_b) * 100;
           m.gripErrL = Number.isNaN(m.gripErrL) ? err : Math.max(m.gripErrL, err);
         }
       }
     }
-    // One row of the history: the point and the cutting part, the edge, a flat face and the blade's line, in the world.
+    // One row of the history: the point and the cutting part, the edge, a flat face and the blade's line, in the world, and
+    // the point in the player's frame.
     const tip = model.sockets.tip, mono = model.sockets.mono;
     if (!tip || !mono || this.histN >= HIST) return;
     tip.updateWorldMatrix(true, false);
     mono.updateWorldMatrix(true, false);
     viewToWorld(ctx, _b.setFromMatrixPosition(tip.matrixWorld), _kt);
+    // The point in the player's own frame (the arms' camera's: the eye), so a body turn is not blade motion (cutMetrics.ts).
+    _kb.copy(_b).applyMatrix4(ctx.render.viewCamera.matrixWorldInverse);
     viewToWorld(ctx, _b.setFromMatrixPosition(mono.matrixWorld), _km);
     // The Tachi's blade runs along its model's -Z with the edge on -Y (models/sword.ts); its flats face +-X.
     this.dirToWorld(_ke.set(0, -1, 0).applyQuaternion(_q), _ke);
     this.dirToWorld(_kf.set(1, 0, 0).applyQuaternion(_q), _kf);
     this.dirToWorld(_kd.set(0, 0, -1).applyQuaternion(_q), _kd);
-    writeRow(this.hist, this.histN++, t, _kt, _km, _ke, _kf, _kd);
+    writeRow(this.hist, this.histN++, t, _kt, _km, _ke, _kf, _kd, _kb);
   }
 
   /** A view-space direction to the world: the inverse of `dirToView`. */
@@ -1929,6 +2087,8 @@ const _km = new THREE.Vector3();
 const _ke = new THREE.Vector3();
 const _kf = new THREE.Vector3();
 const _kd = new THREE.Vector3();
+const _kq = new THREE.Quaternion();
+const _kb = new THREE.Vector3();
 
 /** The share of the frame from `a` to `b` that lies inside these windows (0..1). */
 function overlapShare(w: readonly { from: number; to: number }[] | undefined, a: number, b: number): number {
@@ -1947,7 +2107,8 @@ function overlapShare(w: readonly { from: number; to: number }[] | undefined, a:
  * from, the other hand on a grip, and the blade's clip, ribbon, blood and beam. Optional here, so this piece builds and
  * runs before E2 lands; with E2 merged these are its own members.
  */
-type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget'> & {
+type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget' | 'slideOnEnds'> & {
+  slideOnEnds?(on: boolean): void;
   prop(id: PropId): Model;
   propShown(id: PropId): boolean;
   setProp(id: PropId, hand: 'L' | 'R', show: boolean, socket?: string): void;
@@ -1982,7 +2143,7 @@ function hasProp(hands: MaybeHands, id: PropId): boolean {
 
 /** Gore as the katana's scenes use it (piece E3, optional until it lands). */
 type MaybeGore = {
-  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]): void;
+  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: SliceOpts, vaporize?: boolean): void;
   cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
   tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
   throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
@@ -1990,7 +2151,7 @@ type MaybeGore = {
 };
 
 /** `DamageInfo.sliceOpts` (piece E3): more planes, the hold, the speeds apart and along the cut. */
-type SliceOpts = { more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number };
+type SliceOpts = NonNullable<DamageInfo['sliceOpts']>;
 type DamageWithSlice = DamageInfo & { sliceOpts?: SliceOpts };
 
 /**
@@ -2005,6 +2166,11 @@ const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
 
 /** The kill when a scene has none of its own and must still end with one (an abort, a tail that ran out). */
 const DEFAULT_KILL: KillSpec = { type: 'melee', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 };
+
+/** Where `api.sever` strikes for each region it is asked for (the hit's point: the cut piece's push, its stump's blood). */
+const SEVER_AT: Partial<Record<GoreRegion, VictimPoint>> = {
+  head: 'head', armR: 'shoulderR', armL: 'shoulderL', forearmR: 'forearmR', forearmL: 'forearmL', handR: 'wristR', handL: 'wristL',
+};
 
 /** The damage region a point on him is in. */
 function regionOf(p: VictimPoint): GoreRegion {
@@ -2085,9 +2251,10 @@ class Api implements SceneApi {
   sever(region: GoreRegion): void {
     const run = this.r;
     const ctx = this.x.w.ctx;
-    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : region === 'head' ? 'head' : 'sternum', undefined, _a);
+    victimPoint(run.char, SEVER_AT[region] ?? 'sternum', undefined, _a);
     _b.subVectors(_a, ctx.player.eye).normalize();
-    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region };
+    // The energy blade cauterizes what it cuts off: no blood from the stump or the piece (gore's `sever`, `vaporize`).
+    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region, vaporize: run.energy || undefined };
     const res = ctx.gore.sever(run.char, region, d);
     run.limb = res?.limb ?? null;
   }
@@ -2116,10 +2283,16 @@ class Api implements SceneApi {
     this.x.planeOf(run, plane, _ap, _an);
     gore.cutLine(run.char, _ap.clone(), _an.clone(), run.energy);
   }
-  precut(planes: readonly SlicePlane[]): void {
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void {
     const run = this.r;
     const gore = this.x.w.ctx.gore as MaybeGore;
     if (!gore.precut) return;
+    // A peel (`KillSpec.hinge`): the kill's plane first, the hinge and the reveal as the kill will ask for them.
+    let opts: SliceOpts | undefined;
+    if (peel?.hinge) {
+      const h = peel.hinge === true ? {} : peel.hinge;
+      opts = { hinge: { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined }, reveal: peel.reveal };
+    }
     // Once a scene: gore keeps the list while it works the cut out over the next frames.
     const world = planes.map(pl => {
       const point = new THREE.Vector3();
@@ -2127,7 +2300,7 @@ class Api implements SceneApi {
       this.x.planeOf(run, pl, point, normal);
       return { point, normal };
     });
-    gore.precut(run.char, world);
+    gore.precut(run.char, world, opts, run.energy && run.scene.weapons?.includes('sword'));
   }
   tear(from: VictimPoint, to: VictimPoint): void {
     const run = this.r;
@@ -2201,9 +2374,9 @@ class KatanaHands implements KatanaApi {
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
   }
-  trail(on: boolean): void {
-    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3).
-    this.hands?.trail?.(on, this.run.energy ? 0.24 : 0.18);
+  trail(on: boolean, life?: number): void {
+    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3), unless the scene gives its own.
+    this.hands?.trail?.(on, life ?? (this.run.energy ? 0.24 : 0.18));
   }
   blood(amount: number): void {
     // The energy blade never carries blood (owner, 2026-12-05).
