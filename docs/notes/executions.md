@@ -1459,6 +1459,9 @@ The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layer
   0.5, 0.45), `katana_energy_swing` for swings and the flick; `katana_energy_off` (the beam going out) stays.
 - **The beheading** plays `katana_behead_full`: the owner's `katana_behead` with v3's built layers (`katana_behead_layers`)
   5 dB under it, one stack (audio.md has the measurements).
+- Gore's slicing kill adds no blade sound for a katana execution (`isKatanaExecution`, audio/severSound.ts: the source
+  `execute_katana*`), since the scene plays its own cut on that frame; it used to add a generic `sword_flesh`. Its blood
+  spill stays. Tested on the real gore system in `gore/sliceSound.test.ts`.
 - `api.sever` makes no sound of its own (gore's `sever` is silent for `melee`), so a scene that takes a part off plays its
   sound itself. No merged scene draws or sheathes on screen, so `katana_draw`, `katana_shing` and `katana_sheath` are not
   cued yet; the weapon's own draw plays when it comes back (`drawAt`).

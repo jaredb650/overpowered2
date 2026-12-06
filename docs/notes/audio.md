@@ -104,7 +104,7 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, and a chained stab's lock |
 | `katana_flesh_hit` | 4 takes (Pass 3) | 0.23 | The blade biting a body that lives (~0.60 s) |
 | `katana_slice_kill` | 3 takes (Pass 3) | 0.28 | A plain katana kill (stab, flurry, non-slicing kill) |
-| `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom) |
+| `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
 | `katana_sever` | 3 takes (Pass 3) | 0.27 | A limb taken by the katana's edge |
 | `katana_behead` | 1 take, the owner's own (`katana_behead_owner.mp3`, 2026-12-06, 1.85 s, nothing trimmed), pitch jitter 0.04 | 0.45 | A head taken by the katana's edge: a slicing kill whose cut goes across the neck (`gore/index.ts` `cutsHeadOff`: head on one side, base of the neck and hips on the other, the cut within 60 degrees of square to the neck), heard in place of `katana_slice_half`; also a head severed outright (`severSound.ts`). 0.45 because the generated kills carry about 13 dB more low thump than this file at the same meter level: measured in the game at -12.1 LUFS beside a kill's -12.0, 7.5 LU over its swing |
 | `katana_stab_rip` | 2 takes (Pass 3) | 0.36 | The blade pulled back out of a body (`melee/stabSink.ts`, played at 0.55 on hit, 0.75 on kill) |
