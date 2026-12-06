@@ -107,6 +107,8 @@ import { KH } from './killhouse/plan';
 import { LEVEL, RING } from './layout';
 import type { MapSpec } from './spec';
 import type { FireWindSpec, MapZone } from '../../core/contracts';
+import type { Atmosphere } from '../../render/Sky';
+import { isOfficeDay } from '../../contracts/officeTime';
 import { ACTIVE } from '../../contracts/select';
 
 export type MapId = 'crucible' | 'killhouse' | 'outpost' | 'fort' | 'holdfast' | 'office' | 'range' | 'annex' | 'rooftop' | 'chancery' | 'bank' | 'desert' | 'badlands' | 'dogfight' | 'airbase' | 'strait' | 'halcyon' | 'endless_war' | 'openmind' | 'sump_rim' | 'sump_works' | 'sump_deep' | 'sump_kettle' | 'proving_ground'
@@ -131,8 +133,8 @@ export interface MapDef {
   stages: readonly MapStage[];
   author(k: Kit, spec: MapSpec): void;
   readyLabel: string;
-  /** Optional atmosphere preset ('night' default, 'dawn' for golden desert sunrise, 'overcast' for storm war front). */
-  atmosphere?: 'night' | 'dawn' | 'overcast';
+  /** Optional atmosphere preset ('night' default, 'dawn' desert sunrise, 'overcast' storm front, 'day' clear city daylight). */
+  atmosphere?: Atmosphere;
   /** Optional exponential fog density override applied after setAtmosphere. */
   fogDensity?: number;
   /** Optional atmospheric wind & dryness profile for systemic world fire. */
@@ -650,5 +652,7 @@ export const MAPS: Record<MapId, MapDef> = { crucible, killhouse, outpost, fort,
 
 /** The map of the page's contract, or whatever `?map=` names. contracts/select.ts has the rules. */
 export function selectMap(): MapDef {
-  return MAPS[ACTIVE.map];
+  const def = MAPS[ACTIVE.map];
+  if (def.id === 'office' && isOfficeDay()) return { ...def, atmosphere: 'day' };
+  return def;
 }

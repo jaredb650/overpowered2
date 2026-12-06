@@ -22,14 +22,17 @@ export const ROOF_HOLES: readonly Rect[] = [
 
 function floors(b: Builder): void {
   for (const r of ROOMS) {
-    for (const p of r.floor === 'g' ? [r] : cut(r, F2_HOLES)) b.finish(r.mat, r.tint, p, floorY(r.floor) + 0.006, 2);
+    const tint = b.day && r.mat === 'carpet'
+      ? [Math.min(0.9, r.tint[0] + 0.14), Math.min(0.9, r.tint[1] + 0.14), Math.min(0.9, r.tint[2] + 0.15)] as const
+      : r.tint;
+    for (const p of r.floor === 'g' ? [r] : cut(r, F2_HOLES)) b.finish(r.mat, tint, p, floorY(r.floor) + 0.006, 2);
     if (r.floor === 'g') b.fill(r, r.paint);
   }
-  b.finish('concreteDark', [0.5, 0.5, 0.52], LIFT, LV.g + 0.006);
+  b.finish('concreteDark', b.day ? [0.64, 0.64, 0.66] : [0.5, 0.5, 0.52], LIFT, LV.g + 0.006);
   // The first floor, its underside the ground floor's ceiling. Its top is the rooms' finishes.
   b.slab(B, CEIL.g, LV.f2, F2_HOLES, CEILING);
-  // The roof, its top a dark membrane.
-  b.slab(B, CEIL.f2, LV.roof, ROOF_HOLES, CEILING, { mat: 'concreteDark', tint: [0.42, 0.44, 0.46] });
+  // The roof, its top a membrane (lighter weathered grey in daylight).
+  b.slab(B, CEIL.f2, LV.roof, ROOF_HOLES, CEILING, { mat: 'concreteDark', tint: b.day ? [0.60, 0.62, 0.65] : [0.42, 0.44, 0.46] });
 }
 
 function walls(b: Builder): void {
@@ -109,16 +112,18 @@ function roof(b: Builder): void {
   tower(b.k, b);
 }
 
-/** A dark glass tower over the west of the roof, lit window by window. Out of bounds: one collider, no climb. */
+/** A glass tower over the west of the roof: dark and lit at night, sky-reflecting steel-blue in daytime. Out of bounds: one collider, no climb. */
 function tower(k: Kit, b: Builder): void {
   const T = TOWER, g = k.geo;
   k.noClimb(() => b.solid(T.x0, LV.roof, T.z0, T.x1, T.top, T.z1, 'glass'));
   const w = T.x1 - T.x0, d = T.z1 - T.z0, h = T.top - LV.roof, cx = (T.x0 + T.x1) / 2, cz = (T.z0 + T.z1) / 2, cy = (LV.roof + T.top) / 2;
-  g.use('steelDark').tint(0.32, 0.38, 0.48).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
+  if (b.day) g.use('steelDark').tint(0.46, 0.58, 0.72).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
+  else g.use('steelDark').tint(0.32, 0.38, 0.48).slab(cx, cy, cz, w / 2, h / 2, d / 2, 4, FACE.sides | FACE.py);
   g.tint(1);
-  // Spandrels and mullions: a grid of lines proud of the glass, and a scatter of lit windows.
+  // Spandrels and mullions: a grid of lines proud of the glass, and a scatter of lit (or sky-lit) windows.
   const floors = Math.floor(h / 3.6);
-  g.use('steel').tint(0.36, 0.4, 0.46);
+  if (b.day) g.use('steel').tint(0.68, 0.72, 0.77);
+  else g.use('steel').tint(0.36, 0.4, 0.46);
   for (let i = 1; i < floors; i++) {
     const y = LV.roof + i * 3.6;
     g.box(cx, y, T.z1 + 0.04, w / 2, 0.12, 0.04, FACE.pz | FACE.py | FACE.ny);
@@ -130,17 +135,28 @@ function tower(k: Kit, b: Builder): void {
   for (let i = 2; i < floors; i++) {
     for (let x = T.x0 + 0.75; x < T.x1 - 0.5; x += 1.5) {
       if (k.rng() > 0.22) continue;
-      const lit = k.rng() > 0.4 ? 'emissiveDim' : 'screen';
-      g.use(lit).box(x, LV.roof + i * 3.6 + 1.7, T.z1 + 0.01, 0.66, 1.3, 0.01, FACE.pz);
+      if (b.day) {
+        const bright = k.rng() > 0.45;
+        g.use('paintWhite').tint(bright ? 0.68 : 0.54, bright ? 0.80 : 0.66, bright ? 0.92 : 0.80);
+      } else {
+        g.use(k.rng() > 0.4 ? 'emissiveDim' : 'screen').tint(1);
+      }
+      g.box(x, LV.roof + i * 3.6 + 1.7, T.z1 + 0.01, 0.66, 1.3, 0.01, FACE.pz);
     }
     for (let z = T.z0 + 0.75; z < T.z1 - 0.5; z += 1.5) {
       if (k.rng() > 0.18) continue;
-      g.use('emissiveDim').box(T.x1 + 0.01, LV.roof + i * 3.6 + 1.7, z, 0.01, 1.3, 0.66, FACE.px);
+      if (b.day) g.use('paintWhite').tint(0.62, 0.74, 0.86);
+      else g.use('emissiveDim').tint(1);
+      g.box(T.x1 + 0.01, LV.roof + i * 3.6 + 1.7, z, 0.01, 1.3, 0.66, FACE.px);
     }
   }
+  g.tint(1);
   // Its name, high on the south face, where the whole plaza reads it.
-  g.use('emissiveMagenta').box(cx, T.top - 4, T.z1 + 0.08, w * 0.36, 0.08, 0.02, FACE.pz);
+  if (b.day) g.use('paintWhite').tint(0.74, 0.24, 0.46);
+  else g.use('emissiveMagenta');
+  g.box(cx, T.top - 4, T.z1 + 0.08, w * 0.36, 0.08, 0.02, FACE.pz);
   g.box(cx, T.top - 6.4, T.z1 + 0.08, w * 0.36, 0.08, 0.02, FACE.pz);
+  g.tint(1);
 }
 
 /** The fire escape on the north face: steel flights and grated landings, rails on the open side. */

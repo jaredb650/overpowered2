@@ -26,8 +26,9 @@ function lights(b: Builder): void {
     const ceil = r.floor === 'g' ? CEIL.g : CEIL.f2;
     if (r.lux <= 0) continue;
     const lamps = lampsOf(r);
+    const lux = b.day ? Math.round(r.lux * 1.12) : r.lux;
     for (const [x, z] of lamps) {
-      b.k.light(x, ceil - 1, z, r.light, r.lux, Math.max(9, Math.min(15, Math.max((r.x1 - r.x0) / Math.max(1, Math.round((r.x1 - r.x0) / 8)), (r.z1 - r.z0) / Math.max(1, Math.round((r.z1 - r.z0) / 8))) * 1.3)));
+      b.k.light(x, ceil - 1, z, r.light, lux, Math.max(9, Math.min(15, Math.max((r.x1 - r.x0) / Math.max(1, Math.round((r.x1 - r.x0) / 8)), (r.z1 - r.z0) / Math.max(1, Math.round((r.z1 - r.z0) / 8))) * 1.3)));
     }
     if (!NO_CEILING.test(r.id)) ceiling(b, r.x0 + 0.15, r.z0 + 0.15, r.x1 - 0.15, r.z1 - 0.15, ceil, lamps);
     else if (!/server/.test(r.id)) for (const [x, z] of lamps) b.k.lampBar(x, ceil - 0.2, z, 0, 1.2, 'white', 0, 0);
@@ -39,7 +40,7 @@ function lights(b: Builder): void {
 // -------------------------------------------------------------------------------------------------
 
 function server(b: Builder, s: MapSpec): void {
-  // Two rows of racks, fronts out, aisles between; the dark fight of the map, lit by the racks themselves.
+  // Two rows of racks, fronts out, aisles between; dark and blue at night, lit by overhead maintenance strips in daytime.
   for (let x = -26.6; x <= -17.4; x += 0.82) {
     s.breakable('rack', x, 0, -14.5, S);
     s.breakable('rack', x, 0, -10, N);
@@ -51,9 +52,20 @@ function server(b: Builder, s: MapSpec): void {
   g.use('emissiveCyan').tint(0.5);
   for (const z of [-15.3, -13.7, -10.8, -9.2]) g.box(-22, 3.95, z, 4.6, 0.01, 0.02, FACE.ny);
   g.tint(1);
-  b.k.light(-22, 2.4, -12.2, 0x2f8dff, 22, 10);
-  b.k.light(-15.8, 2.6, -8, 0x2f8dff, 14, 8);
-  b.k.light(-22, 2.4, -16.4, 0xff2a24, 8, 6);
+  if (b.day) {
+    for (const x of [-25, -21, -17]) {
+      b.k.lampBar(x, CEIL.g - 0.2, -12.2, 0, 1.6, 'white', 0, 0);
+    }
+    b.k.light(-24.5, 3.0, -12.2, 0xd4ebff, 42, 13);
+    b.k.light(-18.5, 3.0, -12.2, 0xd4ebff, 42, 13);
+    b.k.light(-22, 3.0, -7.8, 0xd4ebff, 36, 12);
+    b.k.light(-22, 3.0, -16.4, 0xc8e2ff, 34, 11);
+    b.k.light(-15.6, 2.8, -8.2, 0x8cc8ff, 26, 10);
+  } else {
+    b.k.light(-22, 2.4, -12.2, 0x2f8dff, 22, 10);
+    b.k.light(-15.8, 2.6, -8, 0x2f8dff, 14, 8);
+    b.k.light(-22, 2.4, -16.4, 0xff2a24, 8, 6);
+  }
   s.breakable('extinguisher', -14.35, 1, -8.2, W);
   sign(b, -18, 3.25, -5.8, N, 'SERVER ROOM', 1.6);
 }

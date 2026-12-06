@@ -141,9 +141,9 @@ export class World implements WorldSystem {
     // Drop raw CPU vertex/index builder arrays now that BufferGeometries are built.
     kit.geo.clear();
 
-    // Apply map atmosphere (e.g. golden dawn desert for Surplus) before baking sky irradiance into the LightVolume.
+    // Apply map atmosphere (e.g. golden dawn desert, overcast war front, or clear daytime Office) before baking sky irradiance into the LightVolume.
     if (def.atmosphere) {
-      (ctx.render as { setAtmosphere?: (a: 'night' | 'dawn' | 'overcast') => void }).setAtmosphere?.(def.atmosphere);
+      (ctx.render as { setAtmosphere?: (a: 'night' | 'dawn' | 'overcast' | 'day') => void }).setAtmosphere?.(def.atmosphere);
     }
     if (def.fogDensity !== undefined) {
       const fog = (ctx.render as unknown as { fog?: { density: number } }).fog;

@@ -1,12 +1,15 @@
 import * as THREE from 'three';
 import type { EngineUniforms } from './engine';
 
+export type Atmosphere = 'night' | 'dawn' | 'overcast' | 'day';
+
 /** Radiance of the sky in a world direction. Shared by the dome and the environment bake. */
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 opMoonDir;
 uniform float uSkyTime;
 uniform float uDawn;
 uniform float uOvercast;
+uniform float uDay;
 uniform sampler2D opNoise;
 
 #define SKY_PI 3.14159265
@@ -25,6 +28,17 @@ float skyHash3(vec3 p) {
 
 vec3 skyGradient(vec3 d) {
   float h = max(d.y, 0.0);
+  if (uDay > 0.5) {
+    // Crisp clear corporate midday sky: clean blue zenith easing down into bright pale sunlit horizon haze.
+    vec3 zenith = vec3(0.16, 0.39, 0.74);
+    vec3 mid = vec3(0.42, 0.66, 0.92);
+    vec3 horizon = vec3(0.80, 0.88, 0.95);
+    vec3 c = mix(horizon, mid, 1.0 - exp(-h * 6.5));
+    c = mix(c, zenith, 1.0 - exp(-h * 2.1));
+    float towardSun = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(opMoonDir.x, 0.0, opMoonDir.z))), 0.0);
+    c += vec3(0.16, 0.15, 0.11) * exp(-h * 7.0) * pow(towardSun, 2.0);
+    return c;
+  }
   if (uOvercast > 0.5) {
     // War-torn overcast front: brooding storm-slate zenith descending into smoky ash mist + faint distant firelight on the north horizon.
     vec3 zenith = vec3(0.145, 0.168, 0.198);
@@ -77,12 +91,12 @@ vec3 stars(vec3 d) {
   return sum;
 }
 
-// Moon (or low golden desert sunrise disc when uDawn > 0.5; hidden behind heavy clouds on overcast).
+// Moon (or daytime sun when uDay > 0.5; low golden desert sunrise disc when uDawn > 0.5; hidden behind heavy clouds on overcast).
 vec3 moonDisc(vec3 d, out float cover) {
   if (uOvercast > 0.5) { cover = 0.0; return vec3(0.0); }
   float facing = dot(d, opMoonDir);
   if (facing < 0.995) { cover = 0.0; return vec3(0.0); }
-  float radius = uDawn > 0.5 ? 0.056 : 0.082;
+  float radius = uDay > 0.5 ? 0.044 : (uDawn > 0.5 ? 0.056 : 0.082);
   vec3 m = opMoonDir;
   vec3 up = abs(m.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
   vec3 ax = normalize(cross(up, m));
@@ -91,6 +105,10 @@ vec3 moonDisc(vec3 d, out float cover) {
   float r2 = dot(q, q);
   cover = 1.0 - smoothstep(0.96, 1.04, sqrt(r2));
   if (cover <= 0.0) return vec3(0.0);
+  if (uDay > 0.5) {
+    float core = pow(max(1.0 - r2, 0.0), 0.3);
+    return vec3(2.9, 2.75, 2.4) * (0.85 + core * 0.65);
+  }
   if (uDawn > 0.5) {
     float core = pow(max(1.0 - r2, 0.0), 0.35);
     return vec3(2.8, 1.75, 0.92) * (0.75 + core * 0.85);
@@ -117,6 +135,20 @@ float cloudField(vec2 p, float t) {
 vec3 clouds(vec3 d, vec3 base, float moonAmount) {
   if (d.y < 0.015) return base;
   float t = uSkyTime * 0.0009;
+  if (uDay > 0.5) {
+    float fade = smoothstep(0.015, 0.14, d.y);
+    vec2 high = d.xz / (d.y + 0.10) * vec2(0.65, 1.6);
+    float hc = cloudField(high + 3.0, t);
+    float cirrus = smoothstep(0.52, 0.78, hc) * fade;
+    vec3 c = mix(base, vec3(0.95, 0.97, 1.0), cirrus * 0.48);
+    vec2 low = d.xz / (d.y + 0.24) * 1.45;
+    float lc = cloudField(low + 9.0, t * 1.8);
+    float puff = smoothstep(0.54, 0.76, lc) * fade;
+    float rim = smoothstep(0.52, 0.64, lc) * (1.0 - smoothstep(0.64, 0.78, lc));
+    vec3 shade = mix(vec3(0.70, 0.78, 0.88), vec3(0.94, 0.96, 0.99), smoothstep(0.08, 0.55, d.y) * 0.6 + moonAmount * 0.4);
+    vec3 bright = vec3(1.04, 1.03, 1.0);
+    return mix(c, mix(shade, bright, rim * 0.85 + smoothstep(0.64, 0.78, lc) * 0.45), puff * 0.72);
+  }
   if (uOvercast > 0.5) {
     float fade = smoothstep(0.015, 0.12, d.y);
     vec2 high = d.xz / (d.y + 0.12) * vec2(0.85, 1.35);
@@ -241,13 +273,19 @@ vec3 skyline(vec3 d, vec3 c) {
   // Far to near, each row less hazy than the last.
   float id, across;
   float top = skylineRow(a, 30.0, 0.075, 11.0, id, across);
-  c = mix(c, mix(haze, vec3(0.032, 0.058, 0.094), 0.22), step(e, top));
   float glow, ribs;
   float big = colossus(a, e, glow, ribs);
-  c = mix(c, mix(haze, vec3(0.016, 0.03, 0.054), 0.55 + ribs * 0.2), big);
-  c += vec3(0.1, 0.34, 0.44) * glow * 0.5;
   float top2 = skylineRow(a, 62.0, 0.05, 37.0, id, across);
   float row2 = step(e, top2);
+  if (uDay > 0.5) {
+    c = mix(c, mix(haze, vec3(0.56, 0.65, 0.76), 0.28), step(e, top));
+    c = mix(c, mix(haze, vec3(0.46, 0.56, 0.68), 0.44 + ribs * 0.12), big);
+    c = mix(c, mix(haze, vec3(0.38, 0.46, 0.56), 0.62), row2);
+    return c;
+  }
+  c = mix(c, mix(haze, vec3(0.032, 0.058, 0.094), 0.22), step(e, top));
+  c = mix(c, mix(haze, vec3(0.016, 0.03, 0.054), 0.55 + ribs * 0.2), big);
+  c += vec3(0.1, 0.34, 0.44) * glow * 0.5;
   vec3 near = vec3(0.0105, 0.018, 0.032);
   c = mix(c, near, row2 * 0.9);
   // Sparse window lights, and red beacons on the masts.
@@ -263,7 +301,10 @@ vec3 skyline(vec3 d, vec3 c) {
 vec3 skyRadiance(vec3 d) {
   vec3 c = skyGradient(d);
   float moonCos = max(dot(d, opMoonDir), 0.0);
-  if (uOvercast > 0.5) {
+  if (uDay > 0.5) {
+    float halo = pow(moonCos, 140.0) * 0.75 + pow(moonCos, 24.0) * 0.16 + pow(moonCos, 5.0) * 0.06;
+    c += vec3(1.0, 0.96, 0.88) * halo;
+  } else if (uOvercast > 0.5) {
     float diffuseHalo = pow(moonCos, 16.0) * 0.14 + pow(moonCos, 4.0) * 0.07;
     c += vec3(0.56, 0.59, 0.64) * diffuseHalo;
   } else if (uDawn > 0.5) {
@@ -284,7 +325,9 @@ vec3 skyRadiance(vec3 d) {
   c = clouds(d, c, pow(moonCos, 10.0) * 0.5 + pow(moonCos, 80.0) * 0.5);
   c = uOvercast > 0.5 ? overcastRidges(d, c) : (uDawn > 0.5 ? desertMesas(d, c) : skyline(d, c));
   // Below the horizon is a ground haze the map hides.
-  vec3 groundHaze = uOvercast > 0.5 ? vec3(0.18, 0.185, 0.19) : (uDawn > 0.5 ? vec3(0.34, 0.22, 0.14) : vec3(0.02, 0.032, 0.05));
+  vec3 groundHaze = uDay > 0.5
+    ? vec3(0.54, 0.59, 0.65)
+    : (uOvercast > 0.5 ? vec3(0.18, 0.185, 0.19) : (uDawn > 0.5 ? vec3(0.34, 0.22, 0.14) : vec3(0.02, 0.032, 0.05)));
   if (d.y < 0.0) c = mix(c, groundHaze, clamp(-d.y * 8.0, 0.0, 1.0));
   return c;
 }
@@ -305,7 +348,7 @@ void main() {
   gl_FragColor = vec4(skyRadiance(normalize(vDir)), 1.0);
 }`;
 
-/** Procedural dome (blue-hour night default, golden dawn desert, or overcast storm war front) plus PMREM environment. */
+/** Procedural dome (blue-hour night default, golden dawn desert, overcast storm war front, or clear city day) plus PMREM environment. */
 export class Sky {
   readonly mesh: THREE.Mesh;
   environment: THREE.Texture;
@@ -321,6 +364,7 @@ export class Sky {
         uSkyTime: { value: 0 },
         uDawn: { value: 0 },
         uOvercast: { value: 0 },
+        uDay: { value: 0 },
       },
       side: THREE.BackSide,
       depthWrite: false,
@@ -349,12 +393,18 @@ export class Sky {
     return tex;
   }
 
-  setAtmosphere(renderer: THREE.WebGLRenderer, preset: 'night' | 'dawn' | 'overcast'): void {
+  setAtmosphere(renderer: THREE.WebGLRenderer, preset: Atmosphere): void {
     const dawn = preset === 'dawn' ? 1 : 0;
     const overcast = preset === 'overcast' ? 1 : 0;
-    if (this.material.uniforms.uDawn!.value === dawn && this.material.uniforms.uOvercast!.value === overcast) return;
+    const day = preset === 'day' ? 1 : 0;
+    if (
+      this.material.uniforms.uDawn!.value === dawn
+      && this.material.uniforms.uOvercast!.value === overcast
+      && this.material.uniforms.uDay!.value === day
+    ) return;
     this.material.uniforms.uDawn!.value = dawn;
     this.material.uniforms.uOvercast!.value = overcast;
+    this.material.uniforms.uDay!.value = day;
     this.environment.dispose();
     this.environment = this.bakeEnv(renderer);
   }
