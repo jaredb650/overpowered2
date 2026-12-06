@@ -251,7 +251,7 @@ function stabAlong(t: number, sink: number): number {
   const peak = _stab.peak;
   if (peak > 0) {
     // In a body: in with the steel, and out with it.
-    s = Math.max(s, S.bury * Math.min(1, peak / S.full));
+    s += (S.bury - s) * Math.min(1, peak / S.full);
     if (sink < peak) s = end + (s - end) * (sink / peak);
   }
   // Free: the hands give 3 cm.

@@ -105,10 +105,14 @@ export default async function katanaSheets(page) {
         kat.calls.push([+t.toFixed(3), what, ...args]);
         if (what === 'swing') {
           // Before the hooks there was no impact argument; the extra one is ignored there.
+          if (args[0] === 'stab') kat.stab = { t, len: args[1] };
           if (args[0] === 'windup' || args[0] === 'block') r.swing(args[0], args[1]);
           else r.swing(args[0], args[1], args[2]);
         } else if (what === 'charge') r.setCharge(args[0]);
-        else if (what === 'contact') r.contact?.(args[0]);
+        else if (what === 'contact') {
+          r.contact?.(args[0]);
+          if (kat.stab && kat.stab.hit === undefined) kat.stab.hit = t;
+        }
         else if (what === 'sink') r.setSink?.(args[0]);
         else if (what === 'deflect') {
           if (r.deflect) {
@@ -119,18 +123,20 @@ export default async function katanaSheets(page) {
         }
       }
       const before = a.swing && a.swing !== 'windup' && a.swingP < 1 ? a.swing : null;
-      update();
-      if (bury && a.swing === 'stab') {
-        // melee/stabSink.ts, stabSinkDepth, by the swing's progress: in over 0.08 of the move from the contact (fast, slowing),
-        // held to 0.73, out by 0.9 (slow, yanked, settling).
-        const at = a.impact, s = a.swingP;
-        if (a.contact < 0 || s < at || s > 1) r.setSink(0);
+      if (bury && kat.stab) {
+        // As Melee does it (melee/stabSink.ts, stabSinkDepth), before the rig updates: by the move's own time since the
+        // click, in over 0.08 of the move from the contact (fast, slowing), held to 0.73, out by 0.9 (slow, yanked, settling).
+        const s = (t - kat.stab.t) / kat.stab.len;
+        const at = kat.stab.hit === undefined ? 2 : (kat.stab.hit - kat.stab.t) / kat.stab.len;
+        if (s < at || s > 1) r.setSink(0);
         else {
           const going = Math.min(1, (s - at) / 0.08);
-          const left = s <= 0.73 ? 1 : Math.max(0, 1 - (s - 0.73) / (0.9 - 0.73));
+          const hold = Math.max(0.73, at + 0.08);
+          const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / (0.9 - hold));
           r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
         }
       }
+      update();
       // When the move's own time ran out (swingP reached 1), with or without drag on the way.
       if (before && a.swing === before && a.swingP >= 1) {
         kat.ends.push([before, +(v.ctx.time.elapsed - t0).toFixed(3)]);

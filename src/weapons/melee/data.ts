@@ -236,7 +236,7 @@ export const KATANA = {
   /** Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. */
   stab: {
     move: 'stab', seconds: 0.26, impact: 0.31, mult: 1.2, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
-    shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0, 0, 0], kick: [-0.0087, 0, 0], fov: -2, sound: 'katana_stab',
+    shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0.0035, -0.0044, 0], kick: [-0.0105, 0.0044, 0], fov: -2, sound: 'katana_stab',
   } as MeleeSwing,
   /**
    * A stab in a chain, at a body past the slashes' reach and inside `range` (eye to his front) in the cone: the player dashes
