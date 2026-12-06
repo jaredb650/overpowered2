@@ -427,12 +427,12 @@ describe('an execution on the real Outpost', () => {
     }
   });
 
-  it('riot men are never offered, nor a man out of reach (A3, A4)', () => {
+  it('riot men are offered, while a man out of reach is not (A3, A4)', () => {
     const g = game();
     const r = g.man('riot');
     r.injuries.condition = 'mortal';
     g.run(0.3);
-    expect(g.x.focused).toBeNull();
+    expect(g.x.focused).toBe(r);
     const h = game();
     const far = h.man('trooper', new THREE.Vector3(0, 0, 2.8));
     far.injuries.condition = 'mortal';

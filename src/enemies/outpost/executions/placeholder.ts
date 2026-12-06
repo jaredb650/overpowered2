@@ -40,7 +40,7 @@ const right: readonly HandKey[] = [
 const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickFacts): number; allowed?(f: PickFacts): boolean }>> = {
   katanaStab: { bodies: ['downed', 'floor'] },
   katanaDraw: { bodies: ['stand'] },
-  katanaBehead: { bodies: ['kneel'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
+  katanaBehead: { bodies: ['kneel', 'stand'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
   katanaSkewer: { bodies: ['stand'] },
   katanaCuts: { bodies: ['stand', 'kneel'] },
   katanaRise: { bodies: ['stand', 'kneel'] },
@@ -53,7 +53,7 @@ const DRAW_STEPS: readonly StepKey[] = [{ t: 0.3, fwd: 0, right: 0 }, { t: 0.42,
 const DRAW_CAMERA: readonly CamKey[] = [{ t: 0.3, free: 0 }, { t: 0.32, free: 1, ease: 'linear' }, { t: 0.5, free: 1 }, { t: 0.8, free: 0 }];
 
 export function placeholder(id: ExecId): ExecScene {
-  if (id === 'takedownStab' || id === 'takedownSlit') return takedown(id);
+  if (id === 'takedownStab' || id === 'takedownSlit' || id === 'takedownBrute') return takedown(id);
   const k = KATANA[id];
   if (k) return katana(id, k);
   const floor = id === 'floorPistol' || id === 'floorKnife' || id === 'stomp';
@@ -90,19 +90,20 @@ export function placeholder(id: ExecId): ExecScene {
   };
 }
 
-/** Temporary stand-in for rear knife takedowns until Pieces 2 and 3 replace scenes/takedownStab.ts and scenes/takedownSlit.ts. */
-function takedown(id: 'takedownStab' | 'takedownSlit'): ExecScene {
+/** Temporary stand-in for rear knife takedowns in core unit tests. */
+function takedown(id: 'takedownStab' | 'takedownSlit' | 'takedownBrute'): ExecScene {
   return {
     id,
     placeholder: true,
     takedown: true,
     bodies: ['back'],
+    ...(id === 'takedownBrute' ? { allowed: f => f.type === 'brute' } : {}),
     length: 0.9,
     killAt: 0.55,
     ragdollAt: 0.72,
     drawAt: 0.75,
     framing: {
-      back: { dist: 0.55, aim: 'nape', drop: 0, side: 0.08 },
+      back: { dist: id === 'takedownBrute' ? 0.85 : 0.55, aim: 'nape', drop: 0, side: 0.08 },
     },
     camera: [],
     left: [
@@ -118,7 +119,7 @@ function takedown(id: 'takedownStab' | 'takedownSlit'): ExecScene {
       { t: 0.75, at: { view: OUT_R }, palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3], pose: HANDS.open, ease: 'in' },
     ],
     props: [
-      { t: 0, prop: 'knife', hand: 'R', show: true, socket: id === 'takedownStab' ? 'gripRrev' : 'gripR' },
+      { t: 0, prop: 'knife', hand: 'R', show: true, socket: id === 'takedownSlit' ? 'gripR' : 'gripRrev' },
       { t: 0.75, prop: 'knife', hand: 'R', show: false },
     ],
     victim: [

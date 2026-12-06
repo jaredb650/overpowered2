@@ -58,7 +58,7 @@ export type ClaimClass = 'gun' | 'melee' | 'blast' | 'callin' | 'perk' | 'mounte
 const CALLIN_SOURCE = /^(airstrike|warthog|chopper|door_gun|gunship|orbital|ac130|black_sun|nuke|sentry|drop_pod|frame|mech|harrow_|attack|manpads|(?:viper|moto|quad|jackal|aegis|bastion|kestrel|valkyrie|harrier|raptor|hornet|lancer)_)/;
 const PERK_SOURCE = /^(chain|skyfall|frost|rigged|deadman|vampire|overdrive)/;
 const MOUNTED_SOURCE = /^(emplacement|mounted|turret)/;
-const BODY_SOURCE = /^(slam|sword_deflect|gib|kick|stomp)/;
+const BODY_SOURCE = /^(slam|sword_deflect|sword_ricochet|gib|kick|stomp)/;
 const WORLD_SOURCE = /^(mortar|mine|tripwire|claymore|barrel|hazard_|vehicle_blast|wreck)/;
 
 export function claimClass(source: string, type: string): ClaimClass {

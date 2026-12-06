@@ -203,7 +203,7 @@ export interface MeleeFx {
    * a flurry stab into the dead body it holds, or a secondary arm/torso crossing hole on a living enemy when `uid` is set
    * (`a` where it went in, `b` the blade's line, `x` its damage, `y` the bone, `uid` enemy uid for living).
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull' | 'stab';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'ricochet' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -859,6 +859,10 @@ export interface ProjectileSpec {
   airburstDist?: number;
   /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */
   quiver?: import('../weapons/quiverMods').QuiverRound;
+  /** Live shooter that fired this projectile (e.g. a tank), so a katana guard can deflect tank shells straight back at it. */
+  shooter?: MissileTarget | null;
+  /** Co-op host only: peer id to credit when a host-spawned deflected projectile lands hits or kills. */
+  creditOwner?: string | null;
 }
 
 export interface CombatSystem extends GameSystem {

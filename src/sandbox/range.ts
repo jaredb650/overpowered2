@@ -1192,7 +1192,8 @@ const tests: Record<string, (r: Rig) => void> = {
     check('parry sends it back on the crosshair', d.hits.length === 1 && d.hits[0]!.source === 'sword_deflect', d.hits.length);
     run(r, 0.4, 60);
     r.ctx.combat.fireRay(from, dir, shot);
-    check('late guard blocks', r.player.damage.length === 0 && d.hits.length === 1, `${r.player.damage.length}/${d.hits.length}`);
+    const parries = d.hits.filter(h => h.source === 'sword_deflect').length;
+    check('late guard blocks', r.player.damage.length === 0 && parries === 1, `${r.player.damage.length}/${parries}`);
     r.input.simulate('aim', false);
     run(r, 1, 60);
     r.ctx.combat.fireRay(from, dir, shot);

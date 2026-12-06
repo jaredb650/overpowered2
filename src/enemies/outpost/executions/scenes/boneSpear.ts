@@ -1108,8 +1108,8 @@ const scene: ExecScene = {
     kneel: { dist: 0.55, aim: 'head', drop: 0.24 },
   },
   // His head to put it through, and his left arm (the one at the player's right hand) whole to do it with. Bare hands: with
-  // the katana out its own scenes play (pick.ts).
-  allowed: f => f.headWhole && f.armR,
+  // the katana out its own scenes play (pick.ts). Excluded on Brutes (camera clips into their spiked shoulder, owner 2026-12-06).
+  allowed: f => f.headWhole && f.armR && f.type !== 'brute',
   // The player gives ground as he is pulled in, rocks back with the load, and takes most of it back with the lunge.
   steps: [
     { t: GRAB, fwd: 0, right: 0 },

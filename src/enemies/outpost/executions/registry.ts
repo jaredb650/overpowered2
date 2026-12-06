@@ -22,12 +22,13 @@ import katanaSpin from './scenes/katanaSpin';
 import boneSpear from './scenes/boneSpear';
 import takedownStab from './scenes/takedownStab';
 import takedownSlit from './scenes/takedownSlit';
+import takedownBrute from './scenes/takedownBrute';
 
 export const SCENES: readonly ExecScene[] = [
   pistol, knife, grenade, headRip, floorPistol, floorKnife, stomp,
   katanaStab, katanaDraw, katanaBehead, katanaSkewer, katanaCuts, katanaRise, katanaDisarm, katanaSpin,
   boneSpear,
-  takedownStab, takedownSlit,
+  takedownStab, takedownSlit, takedownBrute,
 ];
 
 /**

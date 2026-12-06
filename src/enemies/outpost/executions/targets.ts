@@ -55,8 +55,11 @@ export interface ManFacts {
   executing: boolean;
 }
 
-/** Never targets, whatever their state (section 7): riot men with or without the shield (owner), Brutes not in this build. */
-export const NEVER: ReadonlySet<EnemyId> = new Set<EnemyId>(['riot', 'brute']);
+/** Never targets, whatever their state (section 7): empty since riot men and Brutes were enabled (owner 2026-12-06). */
+export const NEVER: ReadonlySet<EnemyId> = new Set<EnemyId>();
+
+/** Excluded from rear knife takedowns (empty: riot men use standard takedowns; Brutes use `takedownBrute`). */
+export const NEVER_TAKEDOWN: ReadonlySet<EnemyId> = new Set<EnemyId>();
 
 /** Maximum health fraction for a physics-downed/rising enemy to count as hurt enough for a stomp finisher. */
 export const DOWNED_HURT_HP = 0.60;
@@ -138,12 +141,12 @@ export const TAKEDOWN_RUN_SPEED = 2.7;
 /**
  * True when a standing soldier can be taken down from behind: any eligible fighting, patrolling, unaware, retreating,
  * fleeing, or standing execution-eligible (`mortal`/`hurt`/`panic`) soldier. Excludes bosses, machines, scripted NPCs,
- * riot/brute, voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
+ * voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
  * pinned fake-surrenderers, and non-standing states (surrendered/cowering/floor/downed/rising).
  */
 export function canTakedown(m: ManFacts): boolean {
   if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.burning || m.nonHostile) return false;
-  if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
+  if (NEVER.has(m.id) || NEVER_TAKEDOWN.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
   if (m.fake === 'pinned') return false;
   if (m.fate === 'surrender' || m.corner === 'cower') return false;
   if (m.goreDown || m.rising || m.floored || m.crawlingProne) return false;
