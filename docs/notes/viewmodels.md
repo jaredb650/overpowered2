@@ -357,8 +357,9 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   slash is swing 3's cut after a short gather; the tornado is swing 3's lever carried the whole way round (`SPIN_TURN`),
   twice across the front, the wrists winding back while it is behind.
 - **The stab** is a thrust, not a cut: the hilt only moves along one line (`STAB_HILT` to `STAB_AIM`), which ends on the
-  crosshair. Hip (30 cm back down the line, the guard in the bottom right corner) by 34 ms, still to 52, the lunge to
-  contact at 0.31. From there **the hands follow the steel**: the hilt drives on by the share of `STAB.bury` (20 cm) that
+  crosshair. The move is 0.4 s (katana-all, 2026-12-05: 0.26 s could not hold a killed body on the blade long enough to
+  read). Hip (30 cm back down the line, the guard in the bottom right corner) by 34 ms, still to 52, the lunge to
+  contact at 0.2 (80 ms, as before), buried by 0.32, held to 0.825 (0.25 s after contact), ripped out by 0.935. From there **the hands follow the steel**: the hilt drives on by the share of `STAB.bury` (20 cm) that
   `a.sink` is of 0.6 m, and comes back by the share that has come out (36 cm in all), so hands and the buried length are
   in step whatever clock or curve `melee/stabSink.ts` uses. While buried the hilt is levered 3.6 cm about the wound (the
   wrench: the blade turns in him, never about its length). At the air it drives on 6 cm, holds, and draws back on the
@@ -394,7 +395,7 @@ root and tip as last drawn). The hooks, each a no-op until something calls it:
   the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
   `uSink`, always off. Reset to 0 on equip.
 - `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
-  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.31, `tornado` 0.12), `lean` during the load, and `kick` on the cut.
+  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `tornado` 0.12), `lean` during the load, and `kick` on the cut.
   `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
 
 **Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK` (`HOME`), a centred
@@ -406,8 +407,12 @@ new legacy `a.parry >= 0`, mapped to `(0, -0.05, -0.60)`), both hands stay locke
 and blade snap in one frame to one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
 `HIGH` `(55, 34)->(15, 22)` edge up, `HANGING` `(34, 44)->(66, 88)` tip down across body, `LOW` `(42, 93)->(85, 78)`,
 `LEFT` `(30, 70)->(24, 10)`, `RIGHT` `(76, 72)->(84, 12)`, `CROSS` `(36, 60)->(82, 18)`). Selection is deterministic (no
-`Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, low → `LOW`, left → `LEFT`/`CROSS`,
-right → `RIGHT`, middle → any), never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
+`Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, left → `LEFT`/`CROSS`,
+right → `RIGHT`, anything else → any of the seven), judged against the game's cut spot and box (`CUT` in
+`melee/deflect.ts`: 0.6 m ahead, 0.1 m down; high or to the side means past 40 % of the box). There is no low region: a
+shot at the body crosses under the spot and is held at the box's floor, the same point for the chest or the legs; with
+one, real fire on the range (six shots from ahead at the chest, all cut at `(0.0, -0.18, -0.61)`) only ever went `LOW` and
+back. Now the same six give six different positions (hanging, right, left, high, low, home). Never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
 screen. Each snap emits a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across the jump (splitting into two fans over a
 mid-pose when the turn exceeds 125 deg), holds dead still for 90 ms with a 40 Hz / 1 deg decaying ring, and eases back to
 `HOME` via quaternion slerp by 225 ms once shots stop. Every third block adds a 2-frame (32 ms) edge-leading swipe from the
@@ -415,9 +420,10 @@ new guard through the cut point (pure local `+X` rotation with zero axial spin, 
 and glint), holding 84 ms and returning by 250 ms. A parry (`a.deflect.parry`) starts from whichever arm position is active,
 sweeping a 150 deg golden-white crescent (`[2.4, 2.2, 1.8]`, `0.14 s`, three overlapping segments lerping the hilt from
 previous guard to `PARRY` at `(-0.34, -0.36, -0.98)` with both shoulder caps off-screen) and a large star glint at `P`,
-ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. `swordGuard.ts` keeps its own
-`SwordSmear` instance on `model.root.parent` and flushes its fan/glint meshes once after each step so Frame 0 appears
-without Three.js's one-frame `onBeforeRender` attribute-upload lag.
+ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. The guard draws its fans and glints
+through the sword's one `SwordSmear` (made in `sword.ts`, handed over by `bindGuardSmear`), whose scene hook writes
+every buffer before three.js uploads it: a fan shows on the frame of the snap. The stab is 0.4 s, so held right click
+raises the guard 0.4 s after the press (was 0.26 s).
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
 cleave|spin|wave|flurry|guard|stream|energy|sink`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade

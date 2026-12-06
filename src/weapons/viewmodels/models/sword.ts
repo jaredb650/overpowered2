@@ -22,6 +22,7 @@ import { outCubic } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
 import { clip, resetClip, REST } from './swordClip';
+import { bindGuardSmear } from './swordGuard';
 import { ENERGY_TRAIL, STEEL_TRAIL, SwordSmear } from './swordSmear';
 
 const GUARD_Z = -0.112;
@@ -347,6 +348,8 @@ export function swordDef(kit: Kit): ViewDef {
     // The steel blade: 10 cm out from the guard to the tip, along the middle of the blade.
     { obj: model.parts.steel!, root: new THREE.Vector3(0, sori(0.1), GUARD_Z - 0.008 - 0.1), tip: new THREE.Vector3(0, sori(BLADE_LEN * 0.97), GUARD_Z - 0.008 - BLADE_LEN * 0.97) },
   ], clock);
+  // The guard's deflect fans and glints draw through the same smear (one scene hook, no frame of lag).
+  bindGuardSmear(model, smear, clock);
   return {
     id: 'sword',
     model,

@@ -202,7 +202,7 @@ describe('katana reach', () => {
     click();
     walk(0.3);
     click('aim');
-    walk(0.3);
+    walk(0.45);
     expect(r.weapons.swordStep).toBe(1);
     click();
     walk(0.05);
@@ -279,7 +279,7 @@ describe('katana reach', () => {
 
   it('right click held past the stab is the guard: a parry as it comes up, a block after', () => {
     r.input.simulate('aim', true);
-    walk(0.4);
+    walk(0.5);
     expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('parry');
     walk(0.4);
     expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('block');

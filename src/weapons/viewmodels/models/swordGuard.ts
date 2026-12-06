@@ -16,7 +16,8 @@ import { clamp } from '../../../core/math';
 import { inOut, outCubic } from '../curves';
 import type { Anim } from '../def';
 import type { Model } from '../kit/model';
-import { SwordSmear, type SmearLook } from './swordSmear';
+import { CUT } from '../../melee/deflect';
+import type { SmearLook, SwordSmear } from './swordSmear';
 
 type Pose = readonly [number, number, number, number, number, number];
 
@@ -103,10 +104,6 @@ const PARRY_TOTAL_S = 0.28;
 const RING_OMEGA = 40 * Math.PI * 2;
 const RING_AMP = 1.0 * DEG2RAD;
 
-/** View camera projection constants (58 deg vFOV, 1440x900 = 1.6 aspect) for shot-region classification. */
-const TAN_HALF_VFOV = Math.tan(29 * DEG2RAD);
-const VIEW_ASPECT = 1440 / 900;
-
 /** Deflect fan looks (exact spec colours and lifetimes). */
 const BLOCK_FAN: SmearLook = { color: [1.8, 1.8, 1.7], life: 0.09, width: 0.96, bright: 1.0 };
 const SWIPE_FAN: SmearLook = { color: [2.0, 2.0, 1.9], life: 0.09, width: 1.0, bright: 1.15 };
@@ -151,12 +148,21 @@ const _glintPt = new THREE.Vector3();
 const _overshoot = new Float64Array(6);
 const _tempPose = new Float64Array(6);
 const _midPose = new Float64Array(6);
-const _flushCam = new THREE.PerspectiveCamera();
 
-/** Per-model SwordSmear instance for guard fans and glints (ribbon stays off via default STEEL_TRAIL). */
+/**
+ * The sword's one SwordSmear (made in sword.ts, which also draws the blade's trail with it) and its clock, per model. The
+ * guard's fans and glints go through it, so they share its scene hook: every buffer is written before three.js uploads
+ * it, with no one-frame lag.
+ */
+const smears = new WeakMap<Model, { smear: SwordSmear; clock: { t: number } }>();
 let smearModel: Model | null = null;
 let guardSmear: SwordSmear | null = null;
 let smearClock = { t: 0 };
+
+/** Hands the guard the sword's own smear and its clock (sword.ts, once per model). */
+export function bindGuardSmear(model: Model, smear: SwordSmear, clock: { t: number }): void {
+  smears.set(model, { smear, clock });
+}
 
 /** Guard & deflect animation state (reset automatically on model swap or time rewind). */
 let lastTime = -1;
@@ -222,25 +228,12 @@ function getSmear(a: Anim): SwordSmear | null {
   const model = a.model;
   if (!model) return null;
   if (!guardSmear) {
-    smearClock = { t: a.time };
-    const beamLen = BLADE_LEN - 0.03;
-    const beamY = (s: number) => sori(s + 0.03);
-    guardSmear = new SwordSmear([
-      {
-        obj: model.parts.beam!,
-        root: new THREE.Vector3(0, beamY(0.12), -0.12),
-        tip: new THREE.Vector3(0, beamY(beamLen * 0.97), -beamLen * 0.97),
-      },
-      {
-        obj: model.parts.steel!,
-        root: ROOT_LOCAL.clone(),
-        tip: TIP_LOCAL.clone(),
-      },
-    ], smearClock);
+    const bound = smears.get(model);
+    if (!bound) return null;
+    guardSmear = bound.smear;
+    smearClock = bound.clock;
   }
-  if (!guardSmear.group.parent && model.root.parent) {
-    model.root.parent.add(guardSmear.group);
-  }
+  if (!guardSmear.group.parent && model.root.parent) model.root.parent.add(guardSmear.group);
   smearClock.t = a.time;
   return guardSmear;
 }
@@ -253,28 +246,6 @@ function emitGlint(smear: SwordSmear, now: number, at: THREE.Vector3, size: numb
   smearClock.t = now - leadS;
   smear.glint(at, size, ms);
   smearClock.t = now;
-}
-
-/**
- * Pre-populates fan and glint vertex attributes before Three.js's `projectObject` uploads buffers for the current
- * frame. Without this, SwordSmear's `onBeforeRender` writes attributes after `objects.update` has already uploaded
- * the prior frame's buffers, delaying every new fan and expiration by one frame.
- */
-function flushSmear(smear: SwordSmear | null): void {
-  if (!smear) return;
-  for (const name of ['bladeFans', 'bladeGlints'] as const) {
-    const mesh = smear.group.getObjectByName(name) as THREE.Mesh | undefined;
-    if (mesh) {
-      mesh.onBeforeRender(
-        null as unknown as THREE.WebGLRenderer,
-        null as unknown as THREE.Scene,
-        _flushCam,
-        mesh.geometry,
-        mesh.material as THREE.Material,
-        null as unknown as THREE.Group,
-      );
-    }
-  }
 }
 
 function mixLinear(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
@@ -380,33 +351,33 @@ function buildSwipeEndPose(out: Float64Array, basePose: ArrayLike<number>, meta:
 }
 
 /**
- * Deterministic guard selection for a cut point `(px, py, pz)` in view space:
- * - high cut point -> HIGH or HANGING
- * - low cut point  -> LOW (fallback HANGING / HOME if already LOW)
- * - left cut point -> LEFT or CROSS
- * - right cut point -> RIGHT (fallback HANGING / CROSS if already RIGHT)
- * - middle cut point -> any of the 7 guards
+ * Deterministic guard selection for a cut point `(px, py, pz)` in view space. The game's cut points (melee/deflect.ts
+ * `cutPoint`) lie round a spot `CUT.ahead` in front of the eye and `CUT.below` under it, kept inside a box of the middle of
+ * the screen, so the point is judged against that spot and box:
+ * - high (above the spot by over 40 % of the box) -> HIGH or HANGING
+ * - left / right (over 40 % of the box across) -> LEFT or CROSS / RIGHT
+ * - anything else -> any of the 7 guards. That includes every shot at the body: aimed at the chest it crosses under the
+ *   spot and is held at the box's floor, the same point for a shot at the chest or the legs, so a low cut point says
+ *   nothing about where the shot was going (on the range all six shots were cut there and the guard only ever went
+ *   LOW and back).
  * Never picks the same guard twice in a row; prefers swapping sides, large hilt travel (>= 18% of screen), and
  * spreading usage across all guards without `Math.random`.
  */
 function pickGuardPosition(px: number, py: number, pz: number, seq: number, prev: GuardId): GuardId {
-  const depth = Math.max(0.25, -pz);
-  const sx = (px / depth) / (TAN_HALF_VFOV * VIEW_ASPECT);
-  const sy = (py / depth) / TAN_HALF_VFOV;
+  const ahead = Math.max(0.05, -pz);
+  const nx = px / (CUT.across * ahead);
+  const ny = (py + CUT.below) / (CUT.up * ahead + CUT.below);
 
   let primary: readonly GuardId[];
   let secondary: readonly GuardId[] = ALL_GUARDS;
 
-  if (sy > 0.16 && sy >= Math.abs(sx) * 0.72) {
+  if (ny > 0.4 && ny >= Math.abs(nx) * 0.72) {
     primary = ['high', 'hanging'];
     secondary = ['cross', 'right', 'left'];
-  } else if (sy < -0.16 && -sy >= Math.abs(sx) * 0.72) {
-    primary = ['low'];
-    secondary = ['hanging', 'home', 'right', 'left'];
-  } else if (sx < -0.14) {
+  } else if (nx < -0.4) {
     primary = ['left', 'cross'];
     secondary = ['home', 'low', 'high'];
-  } else if (sx > 0.14) {
+  } else if (nx > 0.4) {
     primary = ['right'];
     secondary = ['hanging', 'cross', 'high', 'home'];
   } else {
@@ -735,9 +706,6 @@ export function blockOverlay(a: Anim, cur: Float64Array): void {
       }
     }
   }
-
-  // Flush fans & glints before Three.js uploads buffers in projectObject so frame-0 hits and expirations are exact.
-  flushSmear(guardSmear);
 
   renderedPose.set(cur);
   hasRendered = true;

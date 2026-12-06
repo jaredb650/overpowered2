@@ -18,12 +18,15 @@ export const STAB_SINK = {
    */
   hit: 0.6,
   kill: 0.7,
-  /** Share of the move the blade takes to go all the way in, from the frame it meets the body: fast, slowing as it buries. */
-  enter: 0.08,
-  /** Share of the move up to which it stays in (the plan's "held out", 110 to 190 ms of 260). */
-  hold: 0.73,
-  /** Share of the move by which it is all the way out: ripped back, quick (190 to 234 ms of 260). */
-  withdraw: 0.9,
+  /**
+   * Share of the move the blade takes to go all the way in, from the frame it meets the body: fast, slowing as it buries
+   * (48 ms of the 0.4 s stab; 0.08 of the old 0.26 s one sank 0.67 m in one frame).
+   */
+  enter: 0.12,
+  /** Share of the move up to which it stays in: 0.25 s after the tip arrives (at 0.2), so a body held on it reads (330 ms of 400). */
+  hold: 0.825,
+  /** Share of the move by which it is all the way out: ripped back, quick (330 to 374 ms of 400). */
+  withdraw: 0.935,
   /** The pull-out. Blood out of the wound back along the blade (fx.bloodJet intensity), on a hit and on a kill. */
   spurt: { hit: 0.75, kill: 1.15 },
   /** Its sound: a wet blade drawn out of a body (the takedown knife's, catalog `exec_knife_rip`), and how loud. */

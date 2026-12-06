@@ -35,7 +35,7 @@ const MOVES = {
   light1: [0.25, 70 / 250],
   light2: [0.3, 70 / 300],
   light3: [0.35, 100 / 350],
-  stab: [0.26, 80 / 260],
+  stab: [0.4, 80 / 400],
   cleave: [0.5, 0.36],
   spin: [0.5, 60 / 500],
   wave: [0.42, 50 / 420],
@@ -138,14 +138,14 @@ export default async function katanaSheets(page) {
       const before = a.swing && a.swing !== 'windup' && a.swingP < 1 ? a.swing : null;
       if (bury && kat.stab) {
         // As Melee does it (melee/stabSink.ts, stabSinkDepth), before the rig updates: by the move's own time since the
-        // click, in over 0.08 of the move from the contact (fast, slowing), held to 0.73, out by 0.9 (slow, yanked, settling).
+        // click, in over 0.12 of the move from the contact (fast, slowing), held to 0.825, out by 0.935 (slow, yanked, settling).
         const s = (t - kat.stab.t) / kat.stab.len;
         const at = kat.stab.hit === undefined ? 2 : (kat.stab.hit - kat.stab.t) / kat.stab.len;
         if (s < at || s > 1) r.setSink(0);
         else {
-          const going = Math.min(1, (s - at) / 0.08);
-          const hold = Math.max(0.73, at + 0.08);
-          const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / (0.9 - hold));
+          const going = Math.min(1, (s - at) / 0.12);
+          const hold = Math.max(0.825, at + 0.12);
+          const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / (0.935 - hold));
           r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
         }
       }

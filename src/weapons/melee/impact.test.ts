@@ -348,12 +348,15 @@ describe('the stab\'s blade goes in and out with the hands, not the clock', () =
       r.input.simulate('aim', true);
       /** What the hands showed on each frame (the rig runs after the weapons), and whether the tear came on it. */
       const drawn: { p: number; tear: boolean }[] = [];
+      let dragged = 0;
       for (let i = 0; i < 0.6 * FPS; i++) {
         const before = heard.length;
         r.run(1 / FPS, FPS);
         if (i === 0) r.input.simulate('aim', false);
-        // The rig: half speed once the blade is in, as a drag.
-        if (a.swing) a.swingP += (told.contacts.length ? 0.5 : 1) / (seconds * FPS);
+        // The rig: half speed for 0.1 s once the blade is in, as a drag (the hands fall 50 ms behind the clock).
+        const drag = told.contacts.length > 0 && dragged < 0.1 * FPS;
+        if (drag) dragged++;
+        if (a.swing) a.swingP += (drag ? 0.5 : 1) / (seconds * FPS);
         drawn.push({ p: a.swingP, tear: heard.slice(before).includes(STAB_SINK.sound) });
       }
       expect(d.hits.length).toBe(1);

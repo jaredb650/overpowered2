@@ -233,9 +233,13 @@ export interface KatanaMoveDef {
 /** The katana's specials: the stab on right click, its two dashes and the combo moves (inputs in combo.ts). */
 export const KATANA = {
   dash: { range: 7, from: 7, cone: 0.93, speed: 30, seconds: 0.15, fov: 5 } as DashDef,
-  /** Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. */
+  /**
+   * Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. 0.4 s so a body it kills
+   * stays on the blade a readable 0.25 s before the pull-out (STAB_SINK); the tip still arrives 80 ms after the click, and
+   * `mult` went from 1.2 at 0.26 s to 1.85 to keep the damage per second.
+   */
   stab: {
-    move: 'stab', seconds: 0.26, impact: 0.31, mult: 1.2, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
+    move: 'stab', seconds: 0.4, impact: 0.2, mult: 1.85, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
     shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0.0035, -0.0044, 0], kick: [-0.0105, 0.0044, 0], fov: -2, sound: 'katana_stab',
   } as MeleeSwing,
   /**

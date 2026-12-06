@@ -90,7 +90,7 @@ export default async function katana(page, h) {
       guard: [
         [6, key('aim', true)],
         [50, shot(0.6)], [57, shot(-0.4)], [64, shot(0.2)], [71, shot(-0.7)], [78, shot(0.5)], [85, shot(-0.2)],
-        [100, key('aim', false)], [108, key('aim', true)], [128, shot(0.3)], [146, key('aim', false)],
+        [100, key('aim', false)], [108, key('aim', true)], [138, shot(0.3)], [156, key('aim', false)],
       ],
     }[KAT];
     if (KAT === 'stabkill') {

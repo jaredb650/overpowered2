@@ -218,7 +218,7 @@ const STAB_LINE: Vec3 = (() => {
  */
 export const STAB = {
   /** At the hip by `cock`, still until `load`, then the lunge; the tip arrives at `hit`. */
-  cock: 0.13, load: 0.2, hit: 0.31, in: 0.39, hold: 0.73, out: 0.9,
+  cock: 0.085, load: 0.13, hit: 0.2, in: 0.32, hold: 0.825, out: 0.935,
   /** Metres the hilt is drawn back along the line at the hip. */
   back: 0.3,
   /** Metres it drives on past the tip's arrival with the blade `full` metres or more into a body, and at the air. */
@@ -226,7 +226,7 @@ export const STAB = {
   /** Metres ripped back from there: it ends 16 cm short of where the tip arrived. */
   rip: 0.36,
   /** The wrench, while buried: from, to (shares), and how far the hilt is levered (metres, right and down) about the wound. */
-  wrench: [0.44, 0.52] as const, lever: [0.02, -0.03] as const,
+  wrench: [0.42, 0.55] as const, lever: [0.02, -0.03] as const,
 } as const;
 
 /** The deepest the blade has been in a body this stab (metres hidden): what the rip-out is measured against. */
