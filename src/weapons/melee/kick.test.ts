@@ -18,6 +18,8 @@ import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
 import { Kit } from '../viewmodels/kit/kit';
 import { Legs } from '../viewmodels/legs';
+import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { liftShape } from '../../player/CameraRig';
 import { isKickSource } from '../../enemies/damage';
 import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit';
 import { creditRule } from '../../net/world/credit';
@@ -45,6 +47,7 @@ import {
   isGroundedOpponent,
   kickSpeedScale,
   timesOf,
+  wallKickDir,
 } from './Kick';
 
 let r: Range;
@@ -718,6 +721,72 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     }
   });
 
+  it('Wall Kick with a man to kick always turns the view to him before the leg fires, and throws him away from the wall', () => {
+    const cases: { kind: 'run' | 'climb' | 'cling'; x: number; z: number }[] = [
+      // Nearly dead ahead along a wall run (well inside the no-target turn angle): it still turns.
+      { kind: 'run', x: 1.2, z: -5 },
+      // Off to the open side, and behind.
+      { kind: 'run', x: 4, z: 2 },
+      // Off a climb and a cling: behind and to the side, and straight behind.
+      { kind: 'climb', x: 2.5, z: 4 },
+      { kind: 'cling', x: 0, z: 5 },
+    ];
+    for (const c of cases) {
+      setup('smg');
+      onWall(c.kind, -1);
+      if (c.kind === 'climb') r.weapons.occupy(0.8);
+      const p = r.player as unknown as { kickOffWall?: (v: THREE.Vector3, face?: THREE.Vector3, turn?: number) => void; wallRunning: boolean; state?: string };
+      const turns: { face?: THREE.Vector3; seconds?: number }[] = [];
+      p.kickOffWall = (v, face, seconds) => {
+        turns.push({ face: face?.clone(), seconds });
+        r.player.velocity.copy(v);
+        p.wallRunning = false;
+        p.state = 'air';
+      };
+      const t = r.enemies.add(c.x, c.z, 200);
+      t.center.set(c.x, 1.2, c.z);
+      press('melee');
+      expect(turns).toHaveLength(1);
+      const face = turns[0]!.face!;
+      expect(face).toBeDefined();
+      // The view's turn goes to the man, and is done by the chamber's end.
+      const h = Math.hypot(c.x, c.z);
+      expect(face.x * (c.x / h) + face.z * (c.z / h)).toBeGreaterThan(0.99);
+      expect(turns[0]!.seconds!).toBeGreaterThan(0);
+      expect(turns[0]!.seconds!).toBeLessThan(WALL_KICK.chamberEnd);
+      for (let i = 0; i < 30 && t.hits.length === 0; i++) {
+        r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+        r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+        r.run(1 / 60);
+      }
+      expect(t.hits).toHaveLength(1);
+      // Thrown on away from the wall: out of it by at least awayMin, and along the line from the player to him.
+      const n = c.kind === 'run' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      const d = t.hits[0]!.dir;
+      expect(d.x * n.x + d.z * n.z).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-6);
+      expect(d.x * (c.x / h) + d.z * (c.z / h)).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('wallKickDir: player through the man, plus out of the wall, never into it', () => {
+    const n = new THREE.Vector3(1, 0, 0);
+    const out = new THREE.Vector3();
+    // Straight out from the wall: straight out.
+    wallKickDir(3, 0, n, out);
+    expect(out.x).toBeCloseTo(1, 6);
+    // Along the wall: bent out of it by at least awayMin.
+    wallKickDir(0, -4, n, out);
+    expect(out.x).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-9);
+    expect(out.z).toBeLessThan(-0.9);
+    // A man a hair behind the wall's line (the player drifted): still thrown out of it.
+    wallKickDir(-0.3, -4, n, out);
+    expect(out.x).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-9);
+    expect(Math.hypot(out.x, out.z)).toBeCloseTo(1, 9);
+    // On top of him: straight out.
+    wallKickDir(0, 0, n, out);
+    expect(out.x).toBeCloseTo(1, 9);
+  });
+
   it('every move gives its phase times for the animation (timesOf), from its own tuning', () => {
     for (const [move, k] of [
       ['wallKickR', WALL_KICK], ['legSweepL', LEG_SWEEP], ['slideTackle', SLIDE_TACKLE],
@@ -1168,21 +1237,22 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     const tDive = w.spawn('trooper', -1.6);
     const tTornado = w.spawn('trooper', -1.6);
 
-    const makeKick = (source: string, dir: THREE.Vector3): DamageInfo => ({
+    // Each kick at its own force (KICK 190, DIVE_KICK 300, TORNADO 290): the throw follows force / base force (plan 3.1).
+    const makeKick = (source: string, dir: THREE.Vector3, force: number): DamageInfo => ({
       amount: 30,
       type: 'melee',
       point: new THREE.Vector3(0, 1.1, -1.6),
       dir,
-      force: 260,
+      force,
       source,
       region: 'chest',
       bone: B.chest,
       severMult: 0,
     });
 
-    w.manager.applyDamage(tBase, makeKick('kick', new THREE.Vector3(0, 0, -1)));
-    w.manager.applyDamage(tDive, makeKick('diveKick', new THREE.Vector3(0, 0, -1)));
-    w.manager.applyDamage(tTornado, makeKick('tornado', new THREE.Vector3(1, 0, 0)));
+    w.manager.applyDamage(tBase, makeKick('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    w.manager.applyDamage(tDive, makeKick('diveKick', new THREE.Vector3(0, 0, -1), DIVE_KICK.force));
+    w.manager.applyDamage(tTornado, makeKick('tornado', new THREE.Vector3(1, 0, 0), TORNADO.force));
 
     expect(w.knockdownCalls).toHaveLength(3);
     const baseSpeed = w.knockdownCalls[0]!.velocity.length();
@@ -1703,8 +1773,10 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
       const f = fresh();
       r.ctx.gore = gore as unknown as Ctx['gore'];
       const watched: KickMove[] = [];
-      (r.weapons as unknown as { kicker: { flight: unknown } }).kicker.flight = {
-        watch() {}, watchCorpse(_h: unknown, _d: unknown, m: KickMove) { watched.push(m); }, tick() {}, reset() {},
+      const kicker = (r.weapons as unknown as { kicker: { flight: unknown } }).kicker;
+      const realFlight = kicker.flight;
+      kicker.flight = {
+        watch() {}, watchCorpse(_h: unknown, m: KickMove) { watched.push(m); }, tick() {}, clear() {},
       };
       if (!ground) air();
       pressWith([...keys]);
@@ -1718,7 +1790,7 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
       expect(calls[0]!.origin.y).toBeCloseTo(r.player.eye.y - KICK_RULES.corpse.hip, 1);
       expect(watched).toEqual([want]);
       expect(f.refills.n).toBe(0);
-      (r.weapons as unknown as { kicker: { flight: unknown } }).kicker.flight = null;
+      kicker.flight = realFlight;
     }
   });
 });
@@ -1958,5 +2030,118 @@ describe('Kicks land only where the foot is (owner playtest 2026-12-05)', () => 
     r.run(FLYING_SIDE_KICK.impactAt + 0.05);
     expect(g.moves).toEqual(['flyingSideKick']);
     expect(near.hits).toHaveLength(1);
+  });
+});
+
+describe('Cues timed from the hit, the camera lift, and the spring-off\'s timed cues (kick engine, step 3)', () => {
+  type Rec = { t: number; kind: 'kick' | 'lift'; a: number; b: number };
+  /**
+   * A camera that records each kick and lift with the player-clock time it came at (`clock.t`, the end of the frame it came
+   * in: `step` adds the frame's `playerDt`, which the kick's hit-stop holds at 0, as it holds the game).
+   */
+  function recordCamera(): { log: Rec[]; clock: { t: number }; step: () => void } {
+    const log: Rec[] = [];
+    const clock = { t: 0 };
+    (r.ctx as unknown as { camera: unknown }).camera = {
+      addTrauma() {}, setZoom() {}, fovPunch() {},
+      kick(p: number) { log.push({ t: clock.t, kind: 'kick', a: p, b: 0 }); },
+      lift(m: number, s: number) { log.push({ t: clock.t, kind: 'lift', a: m, b: s }); },
+    };
+    // The frame's own playerDt is known only once the frame ticks: the clock is moved to the end of the frame at its start.
+    const step = (): void => {
+      const before = r.ctx.time.tick.bind(r.ctx.time);
+      const time = r.ctx.time as unknown as { tick: (dt: number) => void };
+      time.tick = (dt: number) => { before(dt); clock.t += r.ctx.time.playerDt; };
+      try { r.run(1 / 60); } finally { time.tick = before; }
+    };
+    return { log, clock, step };
+  }
+  function withCues<T>(move: KickMove, cues: Cue[], body: () => T): T {
+    const def = KICK_DEFS[move] as unknown as { cues: readonly Cue[] };
+    const old = def.cues;
+    def.cues = cues;
+    try { return body(); } finally { def.cues = old; }
+  }
+  const KNEE_CUES: Cue[] = [
+    { at: 0, cam: [-0.09, 0, 0], camY: [-0.03, 0.12] },
+    { at: 'hit', cam: [0.14, 0, 0] },
+    { at: 'hit', afterHit: 0.15, cam: [0.16, 0, 0] },
+  ];
+  /** A flying knee at a man 1.6 m ahead (`hit`) or at nobody; returns the time of the hit (or -1) and steps 0.6 s. */
+  function flyingKnee(hit: boolean, clock: { t: number }, step: () => void): number {
+    setup('smg');
+    r.player.grounded = false;
+    r.player.position.set(0, 1.0, 0);
+    r.player.eye.set(0, 2.6, 0);
+    r.player.velocity.set(0, 0.5, 1.5);
+    const target = hit ? r.enemies.add(0, -1.6, 300) : null;
+    target?.center.set(0, 1.2, -1.6);
+    clock.t = 0;
+    r.input.simulate('back', true);
+    r.input.simulate('melee', true);
+    step();
+    r.input.simulate('melee', false);
+    r.input.simulate('back', false);
+    let hitAt = -1;
+    for (let i = 0; i < 40; i++) {
+      r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+      r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+      step();
+      if (hitAt < 0 && target && target.hits.length > 0) hitAt = clock.t;
+    }
+    return hitAt;
+  }
+
+  it('an afterHit cue plays that long after the hit, even once the move is over, and never on a miss; camY lifts the camera', () => {
+    withCues('flyingKnee', KNEE_CUES, () => {
+      const { log, clock, step } = recordCamera();
+      const hitAt = flyingKnee(true, clock, step);
+      expect(hitAt).toBeGreaterThan(0);
+      // The press (its first frame): the dip and the drop.
+      const first = r.ctx.time.playerDt;
+      expect(log.find(x => x.kind === 'kick' && x.a === -0.09)!.t).toBeLessThanOrEqual(first + 1e-9);
+      expect(log.find(x => x.kind === 'lift')).toMatchObject({ a: -0.03, b: 0.12 });
+      // On the hit, the hit cue; 0.15 s of the player's clock on, the follow (within a frame).
+      const onHit = log.find(x => x.kind === 'kick' && x.a === 0.14)!;
+      expect(onHit.t).toBeCloseTo(hitAt, 9);
+      const follow = log.filter(x => x.kind === 'kick' && x.a === 0.16);
+      expect(follow).toHaveLength(1);
+      expect(follow[0]!.t - onHit.t).toBeGreaterThanOrEqual(0.15 - 1e-9);
+      expect(follow[0]!.t - onHit.t).toBeLessThanOrEqual(0.15 + 1 / 60 + 1e-9);
+
+      // A miss: the press's cues, no hit cue and no follow, however long after.
+      log.length = 0;
+      expect(flyingKnee(false, clock, step)).toBe(-1);
+      expect(log.some(x => x.kind === 'kick' && x.a === -0.09)).toBe(true);
+      expect(log.some(x => x.a === 0.14 || x.a === 0.16)).toBe(false);
+    });
+    // The follow outlives the move: the knee is 0.38 s long and its live window ends at 0.26.
+    expect(FLYING_KNEE.liveEnd + 0.15).toBeGreaterThan(FLYING_KNEE.duration);
+  });
+
+  it('the spring-off plays its timed cues on time, not only those at 0 (it cancels the move, so it has a clock of its own)', () => {
+    withCues('springOff', [{ at: 0, cam: [0.011, 0, 0] }, { at: 0.04, cam: [0.022, 0, 0] }], () => {
+      setup('smg');
+      const { log, clock, step } = recordCamera();
+      const man = r.enemies.add(0, -1.6, 300);
+      clock.t = 0;
+      r.ctx.events.emit('player:jumped', { double: false, wall: false, enemy: man } as never);
+      expect(log.map(x => x.a)).toEqual([0.011]);
+      for (let i = 0; i < 6; i++) step();
+      const late = log.find(x => x.a === 0.022)!;
+      expect(late).toBeDefined();
+      expect(late.t).toBeGreaterThanOrEqual(0.04 - 1e-9);
+      expect(late.t).toBeLessThanOrEqual(0.04 + 1 / 60 + 1e-9);
+      expect(log.filter(x => x.a === 0.022)).toHaveLength(1);
+    });
+  });
+
+  it('the camera lift is there in the first quarter of its time and eased back by the end', () => {
+    expect(liftShape(0)).toBe(0);
+    expect(liftShape(0.25)).toBeCloseTo(1, 9);
+    expect(liftShape(0.125)).toBeGreaterThan(0.3);
+    expect(liftShape(0.6)).toBeGreaterThan(0);
+    expect(liftShape(0.6)).toBeLessThan(1);
+    expect(liftShape(1)).toBeCloseTo(0, 9);
   });
 });

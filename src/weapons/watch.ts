@@ -26,6 +26,7 @@ import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
+import { KICK_RULES } from './melee/kickData';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -377,7 +378,9 @@ export const WATCHED = {
   /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
   get spall(): number { return AUGER_WATCHED.spall; },
   augerWaves: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0,
+  /** Friends' kicks heard (`melee:fx` kind `kick`), and the dead bodies and limbs those kicks threw on this screen. */
+  kicks: 0, kickPunts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -636,6 +639,28 @@ export class Watcher {
   }
 
   /** A sound of theirs, from their muzzle: placed and faded by distance as any sound in the world. */
+  /**
+   * A friend's kick at its hit (kicks-and-parkour 3.10, `melee:fx` kind `kick`): this screen's own dead bodies and loose
+   * limbs in front of their boot are punted with the kicker's numbers (`a` where from, `b` which way, `x` the impulse, `y`
+   * the reach, `look` the move, whose row gives the lift). The swing is heard from their body, and the thud when something
+   * here was thrown. Dead things only: nothing alive is touched, and no flight is watched (a dead body's wall hold and
+   * the bowling are the kicker's screen's).
+   */
+  private kick(e: MeleeFx): void {
+    const R = KICK_RULES.corpse;
+    const row = R.throws[e.look as keyof typeof R.throws];
+    if (!row) return;
+    WATCHED.kicks++;
+    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1]) ?? 0;
+    WATCHED.kickPunts += thrown;
+    this.shooter.muzzle(this.muzzleAt);
+    this.say('kick_swing', 1, 1, 0, 0.05);
+    if (thrown > 0) {
+      this.say('kick_hit', R.soundVolume, 1, 0, 0.04);
+      this.say('impact_flesh', R.soundVolume, 1, 0, 0.06);
+    }
+  }
+
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
@@ -820,6 +845,9 @@ export class Watcher {
         if (!lookup(e.look)) return;
         this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
+        break;
+      case 'kick':
+        this.kick(e);
         break;
     }
   }

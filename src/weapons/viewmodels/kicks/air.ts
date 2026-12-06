@@ -820,8 +820,7 @@ export const DEFS: KickDefs<AirMove> = {
     { at: 0, sound: ['kick_swing', 1.05, 1.08, 0.04], cam: [-0.022, 0, -0.010] },
     { at: KNEE_HOLD_END, cam: [0.032, 0, 0.020], fov: [4.5, 0.14] },
     { at: 'hit', cam: [0.026, 0, 0], fov: [3.5, 0.16], shake: FLYING_KNEE.shake + 0.05 },
-  ], { kind: 'knee', leg: 'R', face: 'knee' }),
-
+  ], { kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.45 }),
   tornadoL: def(tornadoAnim(-1), tornadoCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
   tornadoR: def(tornadoAnim(1), tornadoCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
 

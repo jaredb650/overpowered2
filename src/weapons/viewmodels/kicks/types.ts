@@ -54,11 +54,22 @@ export type KickAnim = (f: KickFrame, out: KickOut) => void;
  * A camera, FOV, shake or sound event of a move (6.3). `at` is seconds from the press, or `hit` (the first hit), `kill`
  * (the first kill), `miss` (the live window closing with no hit). `cam` is `[pitch, yaw, roll]` radians (pitch + looks up,
  * yaw + turns left, roll - leans toward the right leg). `camJitter` adds a random amount up to it on each axis.
+ * `afterHit` times a `hit` cue from the first hit; `camY` moves the camera up or down a little and back.
  * `fov` is `[degrees, seconds]`. `sound` is `[catalog id, volume, pitch, pitchJitter?]` (no jitter: the catalog's own).
  */
 export interface Cue {
   readonly at: number | 'hit' | 'kill' | 'miss';
+  /**
+   * With `at: 'hit'` only: seconds after the first hit (Kick's own moment of it), played only when the move hits. It plays
+   * even if the move has ended by then (the flying knee's camera following the man it launched). Unset or 0: on the hit.
+   */
+  readonly afterHit?: number;
   readonly cam?: readonly [number, number, number];
+  /**
+   * The camera's height: `[metres, seconds]`, + rises, - drops. It eases there in the first quarter of `seconds` and back
+   * over the rest, on top of the eye (CameraRig.lift); the aim is untouched.
+   */
+  readonly camY?: readonly [number, number];
   readonly camJitter?: readonly [number, number, number];
   readonly fov?: readonly [number, number];
   readonly shake?: number;
@@ -80,6 +91,11 @@ export interface LawSpec {
   /** The striking leg. A two-footed move names the one it is measured by. */
   readonly leg: 'L' | 'R';
   readonly face: StrikeFace;
+  /**
+   * Law 8's cap on the summed camera pitch of this move's cues, radians, when the move needs more than `LAW_LIMITS.camPitch`
+   * (0.08). The owner's flying knee (dip, drive up, then follow the man up after the hit) has its own.
+   */
+  readonly camPitch?: number;
 }
 
 export interface KickDef {

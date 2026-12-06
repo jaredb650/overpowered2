@@ -18,6 +18,10 @@ import { settle, springStep, type SpringState } from './moveMath';
 import { FEEDBACK, VIEW } from './tuning';
 
 const MAX_PUNCHES = 8;
+/** A lift reaches its height in this share of its time, then eases back over the rest. */
+const LIFT_IN = 0.25;
+/** A lift's share of its height at `k` (0 to 1) of its time: 0, eased up to 1 at `LIFT_IN`, eased back to 0 at the end. */
+export const liftShape = (k: number): number => (k < LIFT_IN ? smoothstep(0, LIFT_IN, k) : 1 - smoothstep(LIFT_IN, 1, k));
 const DEG = Math.PI / 180;
 const UP = new THREE.Vector3();
 const FORWARD = new THREE.Vector3();
@@ -42,6 +46,10 @@ export class CameraRigSystem implements CameraRig {
   private aimLook = 1;
   private aimFocus = 1;
   private punches: Punch[] = Array.from({ length: MAX_PUNCHES }, () => ({ degrees: 0, left: 0, duration: 1 }));
+  /** Height moves (`lift`), summed: each `degrees` holds its metres. */
+  private lifts: Punch[] = Array.from({ length: MAX_PUNCHES }, () => ({ degrees: 0, left: 0, duration: 1 }));
+  /** The summed height of the lifts this frame, metres. */
+  private liftY = 0;
 
   private trauma = 0;
   private shakeHold = 0;
@@ -120,6 +128,32 @@ export class CameraRigSystem implements CameraRig {
     slot.duration = seconds;
   }
 
+  lift(metres: number, seconds: number): void {
+    let slot = this.lifts[0]!;
+    for (const p of this.lifts) {
+      if (p.left <= 0) {
+        slot = p;
+        break;
+      }
+      if (p.left < slot.left) slot = p;
+    }
+    slot.degrees = metres;
+    slot.left = Math.max(1e-3, seconds);
+    slot.duration = slot.left;
+  }
+
+  /** The lifts' summed height now (each there in its first quarter, eased back over the rest), and their clocks run. */
+  private stepLifts(dt: number): number {
+    let y = 0;
+    for (const p of this.lifts) {
+      if (p.left <= 0) continue;
+      p.left = Math.max(0, p.left - dt);
+      const k = 1 - p.left / p.duration;
+      y += p.degrees * liftShape(k);
+    }
+    return y;
+  }
+
   setZoom(fov: number | null): void {
     this.zoomFov = fov;
     if (fov !== null) this.lastZoomFov = fov;
@@ -171,6 +205,7 @@ export class CameraRigSystem implements CameraRig {
     springStep(this.kickY, VIEW.kickOmega, VIEW.kickZeta, real);
     springStep(this.kickR, VIEW.kickOmega, VIEW.kickZeta, real);
     springStep(this.dip, VIEW.dipOmega, VIEW.dipZeta, dt);
+    this.liftY = this.stepLifts(dt);
 
     const yaw = player.yaw;
     const sinY = Math.sin(yaw);
@@ -206,7 +241,7 @@ export class CameraRigSystem implements CameraRig {
       cam.position.copy(player.eye);
       cam.position.x += cosY * bobX;
       cam.position.z -= sinY * bobX;
-      cam.position.y += bobY + this.dip.x;
+      cam.position.y += bobY + this.dip.x + this.liftY;
       // The body layer: roll and small offsets only. It has no pitch or yaw to give, so the crosshair stays on the shot.
       const pose = player.moveAnim;
       let bodyRoll = 0;

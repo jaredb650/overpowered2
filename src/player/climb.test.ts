@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Physics } from '../physics/Physics';
 import { createHeadlessGame, type HeadlessGame } from './testkit/headless';
 import { MOVE } from './tuning';
+import { WALL_KICK } from '../weapons/melee/kickData';
 
 /** Each lane runs down -Z toward its walls, far enough from the next to be alone. */
 const LANE = { wall: 0, ledge: 20, chimney: 40, corridor: 70, open: 100 } as const;
@@ -322,6 +323,25 @@ describe('wall jumps', () => {
     expect(steps.at(-1)!).toBeCloseTo(0.002, 9);
     // Facing out of the wall now.
     expect(-Math.sin(p.yaw - 0.002 * steps.length) * n.x - Math.cos(p.yaw - 0.002 * steps.length) * n.z).toBeCloseTo(1, 6);
+  });
+
+  it('a wall kick with a man to kick turns the view to him by the leg\'s chamber end, from a cling', () => {
+    climbTallWall();
+    const p = game.player;
+    expect(stepUntil(() => p.clinging, 1)).toBe(true);
+    const n = p.climbNormal.clone().setY(0).normalize();
+    // A man behind and to the side: 135 degrees off a look straight into the wall.
+    const side = new THREE.Vector3(-n.z, 0, n.x);
+    const face = n.clone().multiplyScalar(0.7).addScaledVector(side, 0.7).normalize();
+    p.kickOffWall(new THREE.Vector3(face.x * 20, 3, face.z * 20), face, WALL_KICK.turnBy);
+    // The leg chambers at WALL_KICK.chamberEnd: by then the view faces him.
+    let t = 0;
+    while (t + DT <= WALL_KICK.chamberEnd + 1e-9) { step(); t += DT; }
+    const fx = -Math.sin(p.yaw);
+    const fz = -Math.cos(p.yaw);
+    expect(fx * face.x + fz * face.z).toBeGreaterThan(0.999);
+    // And it no longer faces the wall at all.
+    expect(fx * n.x + fz * n.z).toBeGreaterThan(0.5);
   });
 
   it('climbs a chimney all the way up, wall to wall, with no limit', () => {

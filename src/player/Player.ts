@@ -275,6 +275,8 @@ export class Player implements PlayerSystem {
   private turnTotal = 0;
   private turnDone = 0;
   private turnT = 0;
+  /** Seconds the eased turn takes: the wall jump's, or a wall kick's (done by its chamber's end). */
+  private turnLen: number = T.wallJumpTurn;
 
   // Scratch
   private readonly hit = newSweepHit();
@@ -307,7 +309,7 @@ export class Player implements PlayerSystem {
     return true;
   }
 
-  kickOffWall(velocity: THREE.Vector3, face?: THREE.Vector3): void {
+  kickOffWall(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void {
     if (this.parked) return;
     // Off the wall the way any launch leaves it: wall run ended, climb or cling let go (the wall spent until landing).
     this.interruptForLaunch();
@@ -319,6 +321,7 @@ export class Player implements PlayerSystem {
       if (Math.abs(turn) > 0.05) {
         this.turnTotal = turn;
         this.turnDone = this.turnT = 0;
+        this.turnLen = turnSeconds !== undefined && turnSeconds > 0 ? turnSeconds : T.wallJumpTurn;
       }
     }
   }
@@ -648,7 +651,7 @@ export class Player implements PlayerSystem {
   /** The eased turn after a wall jump, added to whatever the mouse does. */
   private stepTurn(dt: number): void {
     this.turnT += dt;
-    const k = clamp(this.turnT / T.wallJumpTurn);
+    const k = clamp(this.turnT / this.turnLen);
     const want = this.turnTotal * k * k * (3 - 2 * k);
     this.yaw += want - this.turnDone;
     this.turnDone = want;
@@ -1848,6 +1851,7 @@ export class Player implements PlayerSystem {
       if (Math.abs(Math.abs(turn) - Math.PI) < 1e-3) turn = Math.PI * (fx * n.z - fz * n.x > 0 ? 1 : -1);
       this.turnTotal = turn;
       this.turnDone = this.turnT = 0;
+      this.turnLen = T.wallJumpTurn;
     }
     this.kickSide = 0;
     this.noWallT = T.wallKickLock;

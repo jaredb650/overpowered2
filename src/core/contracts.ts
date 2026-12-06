@@ -1106,6 +1106,11 @@ export interface CameraRig extends GameSystem {
   kick(pitch: number, yaw: number, roll?: number): void;
   /** Temporary FOV offset in degrees. */
   fovPunch(degrees: number, seconds: number): void;
+  /**
+   * The camera's height moved `metres` (+ up, - down) and back over `seconds`: there in the first quarter, eased back over
+   * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  lift?(metres: number, seconds: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**
@@ -1211,9 +1216,10 @@ export interface PlayerSystem extends GameSystem {
   wallOut?(out: THREE.Vector3): boolean;
   /**
    * Off the wall with a kick (weapons/melee/Kick.ts): lets go as a wall jump does (that wall is spent until landing), sets the
-   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over the wall jump's turn, mouse on top.
+   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over `turnSeconds` (default the wall jump's
+   * turn), mouse on top.
    */
-  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3): void;
+  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void;
   /** Horizontal speed in m/s. */
   readonly speed: number;
   readonly state: PlayerMoveState;
