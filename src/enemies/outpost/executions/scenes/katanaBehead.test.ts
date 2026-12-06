@@ -19,15 +19,17 @@ import type { VmMaterials } from '../../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../../weapons/viewmodels/rig';
 import { EnemyManager } from '../../../EnemyManager';
 import type { Outpost } from '../../index';
+import { armCheck } from '../armCheck';
 import { cutMetrics, fastRun, HIST_STRIDE, writeRow } from '../cutMetrics';
 import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
-import { checkScene, ROOT_STILL, type Cue, type PickFacts, type SceneApi } from '../scene';
+import { checkScene, ROOT_STILL, type Cue, type ExecScene, type PickFacts, type SceneApi } from '../scene';
+import { shakePose, shakeTurn } from './katanaShake';
 import katanaBehead, {
   DRAW, DROP_END, DROP_START, HOOK_SOUNDS, KILL, KILL_SPEC, LENGTH, PROP_OFF, PROP_ON,
   RISE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START, SHAKE_WIND, TAP1,
-  TAP2, TAP2_HOLD, VICTIM_YAW, katanaBeheadMetrics, shakePose,
+  TAP2, TAP2_HOLD, VICTIM_YAW, katanaBeheadMetrics,
 } from './katanaBehead';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -67,7 +69,7 @@ describe('katanaBehead: contract, timings, weights and posture rules', () => {
     expect(katanaBehead.fov).toBe(78);
     expect(katanaBehead.framing.kneel).toEqual({ dist: 0.85, aim: 'nape', drop: 0.10 });
     expect(katanaBehead.cuts).toEqual([{ from: 1.00, to: 1.08 }]);
-    expect(katanaBehead.turns).toEqual([{ from: SHAKE_START - 0.016, to: SHAKE_HOLD }]);
+    expect(katanaBehead.turns).toEqual([{ from: shakeTurn(SHAKE_START).from - 0.016, to: SHAKE_HOLD }]);
     expect(TAP1).toBeCloseTo(0.42, 6);
     expect(TAP2).toBeCloseTo(0.56, 6);
     expect(RISE_END - TAP2_HOLD).toBeGreaterThanOrEqual(0.30);
@@ -182,14 +184,14 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
         return o.set(d[0] * c + d[2] * s, d[1], -d[0] * s + d[2] * c);
       },
       katana: {
-        pose: (g: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3, grip: 'two' | 'one' | 'reverse' | 'reversePommel') => {
-          poseKatana(hands, g, d, e, grip);
+        pose: (g: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3, grip: 'two' | 'one' | 'reverse' | 'reversePommel', turn?: { R?: boolean; L?: boolean }) => {
+          poseKatana(hands, g, d, e, grip, turn);
         },
-        poseOn: (at: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3, grip: 'two' | 'one' | 'reverse' | 'reversePommel') => {
+        poseOn: (at: THREE.Vector3, d: THREE.Vector3, e: THREE.Vector3, grip: 'two' | 'one' | 'reverse' | 'reversePommel', turn?: { R?: boolean; L?: boolean }) => {
           const vg = toView(at, new THREE.Vector3());
           const vd = dirToView(d, new THREE.Vector3());
           const ve = dirToView(e, new THREE.Vector3());
-          poseKatana(hands, vg, vd, ve, grip);
+          poseKatana(hands, vg, vd, ve, grip, turn);
         },
         trail: () => {},
         blood: () => {},
@@ -275,7 +277,7 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     }
 
     const cm = cutMetrics(hist, histN, katanaBehead.cuts!);
-    // Log wrist bends so we can inspect immediately against K9 (25 held / 50 cut ends; grips fix status on base).
+    // Log wrist bends so we can inspect immediately against K9 (25 held / 50 cut ends).
     console.log(
       `[katanaBehead sweep] tap1=${katanaBeheadMetrics.tap1ErrCm.toFixed(2)}cm tap2=${katanaBeheadMetrics.tap2ErrCm.toFixed(2)}cm ` +
       `edgeLead=${cm.edgeLead.toFixed(1)}deg windup=${cm.windup[0]!.dist.toFixed(2)}m/${cm.windup[0]!.still.toFixed(3)}s ` +
@@ -307,19 +309,30 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     // K15 blood shake snap <= 0.08 s and tip >= 1.2 m
     expect(flickSnap).toBeLessThanOrEqual(0.08 + 1e-6);
     expect(flickTipTravel).toBeGreaterThanOrEqual(1.2);
-    // K9 left wrist stays within the 50° cut-end ceiling across the whole two-handed sweep.
+    // K9 both wrists stay within the 50° cut-end ceiling across the whole sweep.
     expect(maxWristL).toBeLessThanOrEqual(50);
+    expect(maxWristR).toBeLessThanOrEqual(50);
     // Left palm seats cleanly on gripL while two-handed (K8).
     hands.prop('katana').root.updateMatrixWorld(true);
     const pL = palmOf(hands.L.position, hands.L.quaternion, new THREE.Vector3());
     expect(pL.length()).toBeGreaterThan(0);
-    // Pure `shakePose` boundary check (matches `katanaShake.ts`).
+    // Pure `shakePose` boundary check (from `katanaShake.ts`).
     const out = { guard: new THREE.Vector3(), dir: new THREE.Vector3(), edge: new THREE.Vector3() };
     const start = { guard: new THREE.Vector3(0.04, -0.22, -0.4), dir: new THREE.Vector3(0, -0.1, -0.995).normalize(), edge: new THREE.Vector3(0, -0.995, 0.1).normalize() };
-    shakePose(out, 0, start, false);
+    shakePose(out, 0, start, true);
     expect(out.guard.distanceTo(start.guard)).toBeCloseTo(0, 6);
-    shakePose(out, SHAKE_WIND - SHAKE_START, start, false);
+    shakePose(out, SHAKE_WIND - SHAKE_START, start, true);
     expect(out.guard.x).toBeCloseTo(-0.06, 4);
+  });
+
+  it('passes armCheck with nothing over the limits on kneel, Warden, and a 0.3 m stair step', () => {
+    const stair: ExecScene = {
+      ...katanaBehead,
+      victim: katanaBehead.victim.map(k => ({ ...k, lift: (k.lift ?? 0) + 0.3 })),
+    };
+    expect(armCheck(katanaBehead, 'kneel').over).toEqual([]);
+    expect(armCheck(katanaBehead, 'kneel', { type: 'warden' }).over).toEqual([]);
+    expect(armCheck(stair, 'kneel').over).toEqual([]);
   });
 });
 
@@ -452,6 +465,7 @@ function game(energy = false) {
     setKatana: vi.fn(),
     setHand: vi.fn(),
     solve: vi.fn(),
+    trialBend: () => 0,
     propShown: () => false,
     prop: () => ({ root: new THREE.Group(), sockets: {} }),
     bladeBlood: (n: number) => { bladeBloods.push(n); },
