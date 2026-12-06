@@ -66,6 +66,7 @@ import { bonesFor, type BoneThrow } from './bonekit';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
+import { ChestHoleGore } from './chestHole';
 import type { CutPlane } from './sliced';
 import { isKatanaExecution, isKatanaSource } from '../audio/severSound';
 
@@ -637,6 +638,8 @@ export class Gore implements GoreSystem {
   readonly katana: KatanaGore;
   /** Breaks dealt by hand in a scripted scene (breaks.ts): a limp arm, a bone end out of an elbow, a tunnel through a head. */
   readonly breaks: BreakGore;
+  /** See-through chest tunnel, rear spurts, and pouring front/back streams (chestHole.ts). */
+  readonly chestHole: ChestHoleGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
   readonly surfaceBlood: SurfaceBloodField;
   /** The blood a flying piece trails (trail.ts): one budget for trunk pieces, limbs and loose pieces. */
@@ -704,6 +707,7 @@ export class Gore implements GoreSystem {
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
+    this.chestHole = new ChestHoleGore(ctx, this.breaks, this.blood, this.chunks, this.spurts, this.surfaceBlood);
     const gore = this;
     this.far = new FarBatch(ctx);
     this.farLimbs = new FarBatch(ctx, FarTuning.limb.slots, FarTuning.limb, 'gore.farLimbs');

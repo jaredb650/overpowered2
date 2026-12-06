@@ -286,52 +286,90 @@ export class BreakGore {
   }
 
   // -------------------------------------------------------------------------------------------
-  // (c) The head
+  // (c) The tunnel (head by default; generalised via `opts` for chest / twin bores)
   // -------------------------------------------------------------------------------------------
 
   /**
-   * A tunnel through his head from `from` (world, on his face) along `dir` (world, of length 1), `radius` metres (the
-   * tuned 6.5 cm at his height if left out). Whatever he wears on his head (his headgear, and `also`: plates the caller
-   * knows are fitted there) flies off the way the blow went. Blood, brain
-   * and skull leave by the far side. False, and nothing done, on a body that cannot be opened or a head already gone.
+   * A clean tunnel through `opts.bone` (default `HumanoidBone.head`) from `from` (world) along `dir` (world, unit),
+   * `radius` metres (tuned 6.5 cm at 1.85 m if left out). When `opts.twinOffset > 0`, places two side-by-side bores along
+   * `opts.across` (hand- or blade-shaped oval tunnel) on the same bore layer (`Character.boreThrough`). For a head tunnel,
+   * headgear and `also` plates fly off and cranium/brain/blood leave by the far side unless `opts.skipBurst` is set.
+   * Returns false, and does nothing, on a body that cannot be opened or whose target bone is gone.
    */
-  tunnel(char: CharacterInstance, from: THREE.Vector3, dir: THREE.Vector3, radius?: number, also?: readonly THREE.Object3D[]): boolean {
-    const head = char.bones[B.head];
-    if (!head || char.severed.has('head') || !char.boreThrough) return false;
+  tunnel(
+    char: CharacterInstance,
+    from: THREE.Vector3,
+    dir: THREE.Vector3,
+    radius?: number,
+    also?: readonly THREE.Object3D[],
+    opts?: {
+      bone?: number;
+      twinOffset?: number;
+      across?: THREE.Vector3;
+      depth?: number;
+      ragged?: number;
+      through?: number;
+      skipBurst?: boolean;
+    },
+  ): boolean {
+    const boneIdx = opts?.bone ?? B.head;
+    const bone = char.bones[boneIdx];
+    const isHead = boneIdx === B.head;
+    if (!bone || (isHead && char.severed.has('head')) || !char.boreThrough) return false;
     const scale = char.rig.height / 1.85;
     const T = BreakTuning.tunnel;
     char.root.updateMatrixWorld(true);
-    this.knockOff(char, dir, also);
+    if (isHead && !opts?.skipBurst) this.knockOff(char, dir, also);
     const r = radius ?? T.radius * scale;
-    if (!char.boreThrough(B.head, from, dir, r, 0, T.depth, T.ragged)) return false;
+    const depth = opts?.depth ?? T.depth;
+    const ragged = opts?.ragged ?? T.ragged;
+    const twin = opts?.twinOffset ?? 0;
+    if (twin > 0) {
+      if (opts?.across && opts.across.lengthSq() > 1e-6) {
+        _c.copy(opts.across).normalize();
+      } else {
+        _c.crossVectors(_up, dir);
+        if (_c.lengthSq() < 1e-6) _c.set(1, 0, 0);
+        else _c.normalize();
+      }
+      let opened = false;
+      for (const side of [-1, 1]) {
+        _d.copy(from).addScaledVector(_c, side * twin);
+        if (char.boreThrough(boneIdx, _d, dir, r, 0, depth, ragged)) opened = true;
+      }
+      if (!opened) return false;
+    } else if (!char.boreThrough(boneIdx, from, dir, r, 0, depth, ragged)) {
+      return false;
+    }
     this.made.tunnels++;
-    const out = _a.copy(from).addScaledVector(dir, T.through * scale);
+    if (opts?.skipBurst) return true;
+    const out = _a.copy(from).addScaledVector(dir, (opts?.through ?? T.through) * scale);
     const { fx } = this.ctx;
-    // Out of the back of his skull, the way the blow went.
+    // Out of the far side, the way the blow went.
     fx.bloodHit(out, dir, 2);
     fx.bloodSpray?.(out, dir, 1.3);
-    fx.bloodMist(out, 0.5, 'headburst');
+    fx.bloodMist(out, 0.5, isHead ? 'headburst' : 'blowout');
     fx.boneFlecks?.(out, dir, 12);
     this.blood.fan(out, dir, 1.7);
     this.blood.sheetBehind(out, dir, 1.5);
     this.blood.splatterAlong(out, dir, 7, 7, 0.6);
     this.blood.spray(out, dir, 16, 7, 0.38, 0.13);
-    const pieces: readonly (readonly ['cranium' | 'brain' | 'meat', number])[] = [
-      ['cranium', 0.05], ['cranium', 0.036], ['brain', 0.05], ['brain', 0.036], ['meat', 0.03], ['meat', 0.024],
-    ];
+    const pieces: readonly (readonly ['cranium' | 'brain' | 'boneSliver' | 'meat', number])[] = isHead
+      ? [['cranium', 0.05], ['cranium', 0.036], ['brain', 0.05], ['brain', 0.036], ['meat', 0.03], ['meat', 0.024]]
+      : [['boneSliver', 0.028], ['boneSliver', 0.022], ['meat', 0.032], ['meat', 0.024], ['meat', 0.02]];
     for (const [kind, size] of pieces) {
       randomInCone(dir, 0.45, _v).multiplyScalar(rand(3, 6.5));
       _v.y += rand(0.3, 1.6);
       this.chunks.spawn(kind, out.x, out.y, out.z, _v.x, _v.y, _v.z, size * scale);
     }
-    // And a little back at whoever did it, out of his face.
+    // And a little back at whoever did it, out of the entry.
     _b.copy(dir).negate();
     fx.bloodHit(from, _b, 1.1);
     this.blood.spray(from, _b, 6, 3.5, 0.6, 0.1);
     this.blood.stainBelow(from, 0.8);
     // It runs out of both ends for a while.
-    this.blood.bleed(head, out, 9, 0.22, char.root);
-    this.blood.bleed(head, from, 7, 0.3, char.root);
+    this.blood.bleed(bone, out, 9, 0.22, char.root);
+    this.blood.bleed(bone, from, 7, 0.3, char.root);
     char.setBloodiness(Math.max((char as { bloodiness?: number }).bloodiness ?? 0, 0.5));
     return true;
   }

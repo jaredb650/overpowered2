@@ -195,7 +195,7 @@ function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undef
     // stands farther out than that.
     n.copy(dir).transformDirection(m);
     const lead = 0.14;
-    const reach = Math.min(0.58, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.12 + lead - 0.06);
+    const reach = Math.min(0.62, (a.rig.bones[boneIndex]!.hit?.radius ?? 0.1) * 2 + 0.18 + lead - 0.06);
     o.shape = OpenShape.bore;
     o.hx = n.x * reach * 0.5; o.hy = n.y * reach * 0.5; o.hz = n.z * reach * 0.5;
     o.cx += n.x * (reach * 0.5 - lead); o.cy += n.y * (reach * 0.5 - lead); o.cz += n.z * (reach * 0.5 - lead);
