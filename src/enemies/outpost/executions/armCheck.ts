@@ -32,7 +32,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, span, topOf, victimPoint,
+  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, span, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -397,6 +397,8 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       enemy.alive = false;
       hook('killed', () => scene.hooks?.killed?.(api));
     }
+    // As the core: inside a `turns` window a palm on the pommel slides round it.
+    hands.slideOnEnds(inWindows(scene.turns, t));
     handSide(scene.right, 'R', t);
     handSide(scene.left, 'L', t);
     hook('frame', () => scene.hooks?.frame?.(api, t, dt));

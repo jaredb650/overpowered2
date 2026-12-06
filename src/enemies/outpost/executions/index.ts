@@ -45,7 +45,7 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { SCENES } from './registry';
 import { reward } from './reward';
 import {
-  GLIDE, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
+  GLIDE, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimPoint,
 } from './scene';
@@ -1424,6 +1424,8 @@ export class Executions {
       view.fov = armsFov;
       view.updateProjectionMatrix();
     }
+    // Inside a `turns` window a palm on the pommel slides round it (`ExecHands.slideOnEnds`); everywhere else it is rigid.
+    (hands as unknown as MaybeHands).slideOnEnds?.(inWindows(sc.turns, t));
     this.handTargets(run, hands);
     sc.hooks?.frame?.(run.api, t, this.w.ctx.time.playerDt);
     // A hand on the prop's other grip goes there now: the prop's own hand is placed (its keys, then the hook).
@@ -1857,7 +1859,8 @@ function overlapShare(w: readonly { from: number; to: number }[] | undefined, a:
  * from, the other hand on a grip, and the blade's clip, ribbon, blood and beam. Optional here, so this piece builds and
  * runs before E2 lands; with E2 merged these are its own members.
  */
-type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget'> & {
+type MaybeHands = Omit<ExecHands, 'prop' | 'propShown' | 'setProp' | 'gripTarget' | 'slideOnEnds'> & {
+  slideOnEnds?(on: boolean): void;
   prop(id: PropId): Model;
   propShown(id: PropId): boolean;
   setProp(id: PropId, hand: 'L' | 'R', show: boolean, socket?: string): void;

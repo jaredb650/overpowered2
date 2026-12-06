@@ -10,7 +10,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { LIES, WRIST_CUT_END, armCheck, armText, stageStandIn, twistAbout, type Lie } from './armCheck';
+import { palmOf } from '../../../weapons/viewmodels/execution';
+import { poseKatana } from '../../../weapons/viewmodels/katanaKit';
+import { LIES, WRIST_CUT_END, armCheck, armText, realHands, stageStandIn, twistAbout, wristOf, type Lie } from './armCheck';
 import { topOf, victimPoint, type Body, type ExecScene } from './scene';
 import katanaRise, { CUT, STOP } from './scenes/katanaRise';
 
@@ -181,5 +183,80 @@ describe.runIf(!asked)('the arm check: its stand-ins and its roll', () => {
     expect(armCheck(katanaRise, 'floor').lie).toBe('front');
     expect(armCheck(katanaRise, 'downed').lie).toBe('back');
     expect(armCheck(katanaRise, 'stand').lie).toBeNull();
+  });
+});
+
+/**
+ * The left palm on the pommel slides round it inside a `turns` window (ExecHands.slideOnEnds): a reverse-grip stab whose
+ * blade turns 90 degrees clockwise about its own length from TWIST_FROM to TWIST_TO, the left palm flat on the pommel.
+ */
+const TWIST_FROM = 0.3;
+const TWIST_TO = 0.6;
+// A stab straight down in front, right of the middle; both wrists start near 14 degrees (scanned with the arm check).
+const GUARD = new THREE.Vector3(0.1, -0.3, -0.5);
+const DIR = new THREE.Vector3(0.2, -1, -0.3).normalize();
+const EDGE0 = new THREE.Vector3(1, 0, 0);
+/** +1 clockwise as the player sees it, looking down the blade from the hilt (a positive turn about DIR); -1 the other way. */
+const twistAt = (t: number, sign: number) => sign * Math.PI / 2 * THREE.MathUtils.smoothstep(t, TWIST_FROM, TWIST_TO);
+const edgeAt = (t: number, sign = 1) => EDGE0.clone().addScaledVector(DIR, -EDGE0.dot(DIR)).normalize().applyAxisAngle(DIR, twistAt(t, sign));
+const twistScene = (turns: boolean): ExecScene => ({
+  ...katanaRise, left: [], right: [], cuts: [], cues: [], victim: [],
+  turns: turns ? [{ from: TWIST_FROM, to: TWIST_TO }] : [],
+  props: [{ t: 0, prop: 'katana', hand: 'R', show: true, socket: 'gripRrev' }],
+  length: 1, killAt: 0.9, drawAt: 0.95,
+  hooks: { frame: (api, t) => api.katana.pose(GUARD.clone(), DIR.clone(), edgeAt(t), 'reversePommel') },
+});
+
+describe.runIf(!asked)('the left palm slides round the pommel in a turns window', () => {
+  it('a 90 degree clockwise twist: the left wrist stays within 2 degrees, the palm on the pommel within 1 cm', () => {
+    const hands = realHands();
+    const run = (slide: boolean, sign = 1) => {
+      hands.own(true);
+      hands.setProp('katana', 'R', true, 'gripRrev');
+      let start = NaN, drift = 0, worst = 0, off = 0;
+      for (let i = 0; i <= 100; i++) {
+        const t = i / 100;
+        hands.slideOnEnds(slide && t >= TWIST_FROM && t <= TWIST_TO);
+        poseKatana(hands, GUARD, DIR, edgeAt(t, sign), 'reversePommel');
+        hands.solve(t);
+        const w = wristOf(hands, 'L');
+        if (t <= TWIST_FROM) start = w;
+        else if (t <= TWIST_TO) {
+          drift = Math.max(drift, Math.abs(w - start));
+          worst = Math.max(worst, w);
+        }
+        // The palm against the pommel's own (rigid) palm point.
+        const s = hands.prop('katana').sockets.pommelL!;
+        s.updateWorldMatrix(true, false);
+        const q = s.getWorldQuaternion(new THREE.Quaternion());
+        const pommel = palmOf(new THREE.Vector3().setFromMatrixPosition(s.matrixWorld), q, new THREE.Vector3());
+        off = Math.max(off, palmOf(hands.L.position, hands.L.quaternion, new THREE.Vector3()).distanceTo(pommel));
+      }
+      hands.own(false);
+      return { start, drift, worst, off };
+    };
+    const rigid = run(false);
+    const slid = run(true);
+    console.log(`left wrist through the 90 degree twist: rigid ${rigid.start.toFixed(1)} -> worst ${rigid.worst.toFixed(1)} (drift ${rigid.drift.toFixed(1)}); sliding ${slid.start.toFixed(1)} -> worst ${slid.worst.toFixed(1)} (drift ${slid.drift.toFixed(2)}); palm off the pommel ${(slid.off * 100).toFixed(2)} cm`);
+    expect(slid.start).toBeCloseTo(rigid.start, 6);
+    expect(slid.drift).toBeLessThanOrEqual(2);
+    expect(slid.off).toBeLessThanOrEqual(0.01);
+    // Rigid, the left wrist folds past any limit (it reaches about 134 degrees).
+    expect(rigid.worst).toBeGreaterThan(90);
+    // The other way round slides as well.
+    const back = run(true, -1);
+    expect(back.drift).toBeLessThanOrEqual(2);
+    expect(back.off).toBeLessThanOrEqual(0.01);
+  });
+
+  it('the arm check plays it as the game does: only inside the window, only with the window', () => {
+    const left = (r: ReturnType<typeof armCheck>, a: number, b: number) => r.rows.filter(x => x.t >= a && x.t <= b && x.L.shown).map(x => x.L.wrist);
+    const withTurns = armCheck(twistScene(true), 'stand');
+    const without = armCheck(twistScene(false), 'stand');
+    const start = left(withTurns, TWIST_FROM - 0.01, TWIST_FROM)[0]!;
+    console.log(`arm check, left wrist in the twist: without the window up to ${Math.max(...left(without, TWIST_FROM, TWIST_TO)).toFixed(1)}, with it ${Math.min(...left(withTurns, TWIST_FROM, TWIST_TO)).toFixed(1)} to ${Math.max(...left(withTurns, TWIST_FROM, TWIST_TO)).toFixed(1)} (start ${start.toFixed(1)})`);
+    for (const w of left(withTurns, TWIST_FROM, TWIST_TO)) expect(Math.abs(w - start)).toBeLessThanOrEqual(2);
+    // Before the window the two are the same frame for frame.
+    expect(left(withTurns, 0, TWIST_FROM - 0.01)).toEqual(left(without, 0, TWIST_FROM - 0.01));
   });
 });

@@ -1060,6 +1060,11 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
    quarter turn about its own length (a flat leading) it stays under 31 the whole way, and at 0.067 s nobody can see which
    side leads. A roll is only allowed where the blade is not cutting: never inside a `cuts` window, and a turn between
    moves goes in the scene's `turns`.
+   Inside a `turns` window a palm pressed on the pommel (`pommelL`, the sockets in `PALM_ON_END`, viewmodels/execution.ts)
+   slides round it (`ExecHands.slideOnEnds`, switched on by the core and the arm check): it follows the pommel and the hilt's
+   direction but keeps the turn about the hilt it had when the window started, so the right hand's grip takes the whole
+   twist. A 90 degree clockwise stab twist in `reversePommel` folds a rigid left wrist from 14 to 134 degrees; sliding, it
+   stays within 1.1 degrees, the palm on the pommel. Outside `turns` windows every socket is rigid.
 5. **When the solver twists an arm** (a forearm through the hand, a hand folded back, a sleeve end on the screen), in this
    order: (a) run the arm check and find the frame; (b) look at which way the hand's long axis points there: if down or
    back, try the other way round (`turn`); (c) move the hand 5 to 10 cm forward or toward its own shoulder's side (a hand
