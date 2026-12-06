@@ -124,6 +124,13 @@ export interface DamageInfo {
     more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number;
     hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
     reveal?: boolean;
+    /**
+     * A many-plane cut (`more`) held as the katana multi-slash holds its pieces (gore/sliced.ts `HeldSlice`): a seam on every
+     * line, the lines spraying one after another `step` s apart (highest first, the slice spray and its hiss), starting
+     * `lead` s before the pieces part at `hold`, then the multi-slash's parting with his real insides. `lines`: drawn and
+     * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
+     */
+    spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
   };
 }
 
@@ -542,6 +549,8 @@ export interface CharacterInstance {
     skipBrain?: boolean;
     planePoint?: THREE.Vector3;
     planeNormal?: THREE.Vector3;
+    /** Several cut planes (a many-plane katana execution cut): a bone is culled only when every plane culls it. */
+    planes?: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[];
     keepSkinning?: boolean;
   }): THREE.BufferGeometry | null;
   /** Returns the instance to its pool, restored to pristine state. */

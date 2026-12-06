@@ -1989,6 +1989,11 @@ export class Character implements CharacterInstance {
     skipBrain?: boolean;
     planePoint?: THREE.Vector3;
     planeNormal?: THREE.Vector3;
+    /**
+     * Several cut planes (a katana execution's many-plane cut, gore/sliced.ts): a bone is culled only when every plane
+     * would cull it on its own. Takes the place of `planePoint`/`planeNormal`.
+     */
+    planes?: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[];
     keepSkinning?: boolean;
   }): THREE.BufferGeometry | null {
     if (this.a.def.rig !== 'humanoid' || !this.a.interior) return null;
@@ -2020,15 +2025,21 @@ export class Character implements CharacterInstance {
     // - faraway sealed cavities: neck/head culled on lower cuts (> 0.38*scale); hips/spine/chest culled on head/shin cuts (> 0.55*scale)
     const culledBone = new Uint8Array(rigLen);
     const extremityBone = new Uint8Array(rigLen);
-    const hasPlane = !!(opts?.planePoint && opts?.planeNormal);
+    const planeList = opts?.planes && opts.planes.length > 0
+      ? opts.planes
+      : opts?.planePoint && opts?.planeNormal ? [{ point: opts.planePoint, normal: opts.planeNormal }] : [];
     let pnx = 0, pny = 1, pnz = 0, pOff = 0, slabReach = Infinity;
-    if (hasPlane) {
+    // Many planes: a bone stays unless every plane culls it (`allCulled` counts the planes that did).
+    const allCulled = planeList.length > 1 ? new Uint8Array(rigLen) : null;
+    for (let pi = 0; pi < planeList.length; pi++) {
+      if (allCulled) culledBone.fill(0);
+      const plane = planeList[pi]!;
       const scale = this.rig.height / 1.85;
-      const pLen = opts!.planeNormal!.length();
-      pnx = pLen > 1e-6 ? opts!.planeNormal!.x / pLen : 0;
-      pny = pLen > 1e-6 ? opts!.planeNormal!.y / pLen : 1;
-      pnz = pLen > 1e-6 ? opts!.planeNormal!.z / pLen : 0;
-      pOff = pnx * opts!.planePoint!.x + pny * opts!.planePoint!.y + pnz * opts!.planePoint!.z;
+      const pLen = plane.normal.length();
+      pnx = pLen > 1e-6 ? plane.normal.x / pLen : 0;
+      pny = pLen > 1e-6 ? plane.normal.y / pLen : 1;
+      pnz = pLen > 1e-6 ? plane.normal.z / pLen : 0;
+      pOff = pnx * plane.point.x + pny * plane.point.y + pnz * plane.point.z;
       slabReach = 0.24 * scale;
       const extReach = 0.18 * scale;
       const extHit = 0.02 * scale;
@@ -2077,7 +2088,9 @@ export class Character implements CharacterInstance {
           if (b < rigLen) culledBone[b] = 1;
         }
       }
+      if (allCulled) for (let b = 0; b < rigLen; b++) allCulled[b]! += culledBone[b]!;
     }
+    if (allCulled) for (let b = 0; b < rigLen; b++) culledBone[b] = allCulled[b] === planeList.length ? 1 : 0;
 
     const table = interiorSliceTable(srcGeo);
     if (!table || table.index.length === 0) return null;
@@ -2244,15 +2257,26 @@ export class Character implements CharacterInstance {
       col[d3 + 2] = b > 1 ? 1 : b;
     }
 
-    if (hasPlane) {
+    if (planeList.length > 0) {
       let filtered = 0;
       for (let i = 0; i < write; i += 3) {
         const a = keep[i]!, b = keep[i + 1]!, c = keep[i + 2]!;
         const a3 = a * 3, b3 = b * 3, c3 = c * 3;
-        const da = Math.abs(pos[a3]! * pnx + pos[a3 + 1]! * pny + pos[a3 + 2]! * pnz - pOff);
-        const db = Math.abs(pos[b3]! * pnx + pos[b3 + 1]! * pny + pos[b3 + 2]! * pnz - pOff);
-        const dc = Math.abs(pos[c3]! * pnx + pos[c3 + 1]! * pny + pos[c3 + 2]! * pnz - pOff);
-        if (da <= slabReach || db <= slabReach || dc <= slabReach) {
+        // Near any of the planes (one plane: the plane worked out above).
+        let near = false;
+        for (let pi = 0; pi < planeList.length && !near; pi++) {
+          if (planeList.length > 1) {
+            const pl = planeList[pi]!;
+            const len = pl.normal.length() || 1;
+            pnx = pl.normal.x / len; pny = pl.normal.y / len; pnz = pl.normal.z / len;
+            pOff = pnx * pl.point.x + pny * pl.point.y + pnz * pl.point.z;
+          }
+          const da = Math.abs(pos[a3]! * pnx + pos[a3 + 1]! * pny + pos[a3 + 2]! * pnz - pOff);
+          const db = Math.abs(pos[b3]! * pnx + pos[b3 + 1]! * pny + pos[b3 + 2]! * pnz - pOff);
+          const dc = Math.abs(pos[c3]! * pnx + pos[c3 + 1]! * pny + pos[c3 + 2]! * pnz - pOff);
+          near = da <= slabReach || db <= slabReach || dc <= slabReach;
+        }
+        if (near) {
           keep[filtered++] = a;
           keep[filtered++] = b;
           keep[filtered++] = c;

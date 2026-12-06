@@ -96,6 +96,8 @@ interface HeldCutRecord {
   segments: number[];
   seamMesh: THREE.Mesh | null;
   region: SliceRegion;
+  /** A line drawn and sprayed but not cut (`sliceOpts.spray.lines`): no piece parts along it. */
+  lineOnly?: boolean;
 }
 
 interface HeldSpillEntry {
@@ -117,6 +119,17 @@ class HeldSlice {
   releaseAt: number;
   sprayAt: number;
   sprayFired = false;
+  /** Seconds between one line's spray and the next (`sliceOpts.spray.step`); 0: every line at once. */
+  sprayStep = 0;
+  /** Lines sprayed so far, in `cuts` order. */
+  sprayed = 0;
+  /** A katana execution's: no slash may add a cut to it or lengthen its hold. */
+  closed = false;
+  /**
+   * Pieces given a spurting stump as they part, the biggest first (a katana execution's: the camera is a metre off, and ten
+   * stumps at once hide the pieces sliding apart); every piece when unset.
+   */
+  stumps = Infinity;
   postSprayAt = 0;
   postSprayFired = false;
   released = false;
@@ -312,6 +325,13 @@ class CutJob {
    * (`cutInterior`), so a precut spreads them over two frames. The body's cut waits here between them.
    */
   outer: CutResult | null = null;
+  /**
+   * A many-plane cut with his insides (`sliceOpts.spray`): each piece's insides, in step with `pieces`, what spills from
+   * which plane when they part, and each plane's line on his skin as he stood (for its seam and spray).
+   */
+  ints: (THREE.BufferGeometry | null)[] | null = null;
+  spills: { plan: SliceSpillPlan; plane: number }[] = [];
+  segments: number[][] | null = null;
   constructor(
     readonly char: CharacterInstance,
     readonly planes: CutPlane[],
@@ -341,6 +361,8 @@ class CutJob {
     for (const g of this.intAbove ?? []) g?.dispose();
     for (const g of this.intBelow ?? []) g?.dispose();
     this.intAbove = this.intBelow = null;
+    for (const g of this.ints ?? []) g?.dispose();
+    this.ints = null;
   }
 }
 
@@ -2280,7 +2302,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const now = this.ctx.time.elapsed;
     for (let i = 0; i < this.held.length; i++) {
       const held = this.held[i]!;
-      if (held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
+      if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
       if (held.cuts.length > 1) continue;
       const reach = radius + held.radius;
       if (origin.distanceToSquared(held.center) > reach * reach) continue;
@@ -2299,7 +2321,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const out: (HeldSliceTarget & { dist: number })[] = [];
     for (let i = 0; i < this.held.length; i++) {
       const held = this.held[i]!;
-      if (held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
+      if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
       if (now >= held.sprayAt || held.halves.length === 0) continue;
       _v.copy(held.center).sub(origin);
       const dist = _v.length();
@@ -2330,7 +2352,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     if (this.held.indexOf(handle) < 0) return false;
     const held = handle;
     const now = this.ctx.time.elapsed;
-    if (held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts || now >= held.sprayAt) {
+    if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts || now >= held.sprayAt) {
       return false;
     }
 
@@ -2549,21 +2571,26 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     return true;
   }
 
-  /** Beat 2: pressurized arterial blood spray along every stacked cut seam + `katana_slice_spray` hiss SFX. */
-  private fireHeldSpray(held: HeldSlice, _now: number): void {
-    held.sprayFired = true;
+  /**
+   * Beat 2: pressurized arterial blood spray along every stacked cut seam + `katana_slice_spray` hiss SFX. With a
+   * `sprayStep` (a katana execution's) the lines spray one after another, each when its turn comes (`all`: the rest now);
+   * the hiss once, with the first.
+   */
+  private fireHeldSpray(held: HeldSlice, now: number, all = false): void {
     const { fx } = this.ctx;
     const intensity = held.cuts.length > 1 ? 0.88 : 1.0;
-    for (let i = 0; i < held.cuts.length; i++) {
-      const c = held.cuts[i]!;
+    const first = held.sprayed === 0;
+    while (held.sprayed < held.cuts.length && (all || held.sprayStep <= 0 || now >= held.sprayAt + held.sprayStep * held.sprayed - 1e-6)) {
+      const c = held.cuts[held.sprayed++]!;
       fx.sliceSeamSpray?.(c.segments, c.normal, held.fxKind, intensity);
       if (held.fxKind === 'blood') {
         this.blood.spray(c.point, c.dir, held.cuts.length > 1 ? 5 : 8, 8.5, 0.5, 0.12);
       }
     }
-    if (held.fxKind === 'blood') {
+    if (first && held.sprayed > 0 && held.fxKind === 'blood') {
       this.ctx.audio?.play('katana_slice_spray', { position: held.center, pitchJitter: 0.07 });
     }
+    held.sprayFired = held.sprayed >= held.cuts.length;
   }
 
   /** Beat 3: dispose temporary seams, launch all stacked pieces together with distinct separation vectors, fire spills, and schedule Rag handoff. */
@@ -2585,6 +2612,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         const v = h.slide.set(0, 0, 0);
         for (let ci = 0; ci < held.cuts.length; ci++) {
           const c = held.cuts[ci]!;
+          if (c.lineOnly) continue;
           const signed = (h.side.origin.x - c.point.x) * c.normal.x
             + (h.side.origin.y - c.point.y) * c.normal.y
             + (h.side.origin.z - c.point.z) * c.normal.z;
@@ -2613,6 +2641,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
     const { R } = this.ctx.physics;
     const t = SliceTuning;
+    const spurts = held.stumps >= live.length ? null : new Set(live.slice().sort((a, b) => boxVolume(b.side) - boxVolume(a.side)).slice(0, held.stumps));
     for (let i = 0; i < live.length; i++) {
       const h = live[i]!;
       if (held.wantRag && held.totalBoneWeight && t.ragdoll && this.ragCount < t.maxRagHalves) {
@@ -2620,6 +2649,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         let bestDist = Infinity;
         for (let ci = 0; ci < held.cuts.length; ci++) {
           const c = held.cuts[ci]!;
+          if (c.lineOnly) continue;
           const d = Math.abs(
             (h.side.origin.x - c.point.x) * c.normal.x
             + (h.side.origin.y - c.point.y) * c.normal.y
@@ -2656,7 +2686,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
-      if (!h.emitter && held.fxKind === 'blood' && !h.dry && h.vapor < 0) {
+      if (!h.emitter && held.fxKind === 'blood' && !h.dry && h.vapor < 0 && (!spurts || spurts.has(h))) {
         h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'stumpSpray', h.side.capCenter, 3.2) ?? null;
       } else if (!h.emitter && held.machine) {
         h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'sparkTrail', h.side.capCenter, 2.2) ?? null;
@@ -2715,7 +2745,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
     }
 
-    if (held.fxKind === 'blood' && t.postReleaseSpraySeconds > 0) {
+    // A katana execution's lines have sprayed their own beat (`sprayStep`): no second pulse on them as they part.
+    if (held.fxKind === 'blood' && t.postReleaseSpraySeconds > 0 && !held.closed) {
       held.postSprayAt = now + t.postReleaseSpraySeconds * 0.5;
     } else {
       held.postSprayFired = true;
@@ -2846,7 +2877,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       return;
     }
     while (this.jobs.length >= KatanaSlice.maxJobs) this.jobs.shift()!.dispose();
-    const job = this.newJob(char, planes.slice(0, 1 + KatanaSlice.maxMore), machine, opts?.reveal === true, vaporize);
+    const own = planes.slice(0, 1 + KatanaSlice.maxMore);
+    const job = this.newJob(char, own, machine, opts?.reveal === true, vaporize, opts?.spray !== undefined && own.length > 1);
     job.born = this.ctx.time.elapsed;
     this.jobs.push(job);
   }
@@ -2912,15 +2944,39 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    * The body as it stands now, baked, with the bones crossing each plane and where every bone is. `reveal`: his ribs cut
    * through on the first plane too (bone discs), as a revealed kill's cut has them, whether precut or fresh.
    */
-  private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean, reveal = false, vaporize = false): CutJob {
+  private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean, reveal = false, vaporize = false, held = false): CutJob {
     const geometry = char.bakePose();
     const weld = this.weldFor(char, geometry);
     const own = planes.map(p => ({ point: p.point.clone(), normal: p.normal.clone().normalize() }));
-    const job0 = own.length === 1 ? this.katanaInsides(char, own[0]!, machine, reveal, vaporize) : null;
+    const many = held && own.length > 1;
+    const job0 = own.length === 1 || many ? this.katanaInsides(char, own[0]!, machine, reveal && !many, vaporize) : null;
     // With his real insides, his bones are drawn cut: no bone discs on that plane.
     const crossings = own.map(p => (machine || job0 ? [] : this.crossings(char, p.point, p.normal)));
     const job = new CutJob(char, own, geometry, weld, crossings, poseOf(char), machine, epochOf(char));
     job.insides = job0;
+    if (many) {
+      // Held as the multi-slash holds (`sliceOpts.spray`): each plane's line for its seam, and with his insides what spills
+      // from each plane, one region once (as stacked slashes spill), none of it drawn inside him too.
+      job.segments = [];
+      if (job0) {
+        const spilled = new Set<SpillBucket>();
+        let gone = char.organsGone ?? 0;
+        let skip = 0;
+        let brain = false;
+        own.forEach((p, i) => {
+          const region = classifySliceRegion(char, p.point, p.normal);
+          const plan = dedupeSpillPlan(planSliceSpill(region, gone), spilled);
+          if (!planHasSpill(plan)) return;
+          for (const b of spillBucketsFor(region)) spilled.add(b);
+          gone |= plan.skipOrgans;
+          skip |= plan.skipOrgans;
+          if (plan.skipBrain) { brain = true; gone |= 1 << Organ.brain; }
+          job.spills.push({ plan, plane: i });
+        });
+        job0.skipOrgans = skip;
+        job0.skipBrain = brain;
+      }
+    }
     if (reveal && !machine && !job0 && own.length > 0) {
       ribCrossings(char, own[0]!.point, own[0]!.normal, crossings[0]!);
       job.ribs = true;
@@ -2939,7 +2995,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       const result = job.outer;
       const ins = job.insides!;
       job.outer = null;
-      const interior = job.char.bakeInteriorPose!({ skipOrgans: ins.skipOrgans, skipBrain: ins.skipBrain, planePoint: plane.point, planeNormal: plane.normal });
+      // Many planes: every bone any of them crosses is kept.
+      const many = job.planes.length > 1;
+      const interior = job.char.bakeInteriorPose!({
+        skipOrgans: ins.skipOrgans, skipBrain: ins.skipBrain,
+        planePoint: plane.point, planeNormal: plane.normal, planes: many ? job.planes : undefined,
+      });
       if (interior) {
         const cut = cutInterior(interior, plane.point, plane.normal, result, { headCenter: ins.cavity.headCenter, headRadius: ins.cavity.headRadius });
         job.intAbove = cut.above;
@@ -2949,11 +3010,24 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       job.done = 1;
       job.first = result;
       job.pieces = [...result.above, ...result.below];
+      if (many) {
+        // Each piece's insides go with it through the next planes (`splitInsides`).
+        job.ints = job.pieces.map((_, i) => (i < result.above.length ? job.intAbove?.[i] : job.intBelow?.[i - result.above.length]) ?? null);
+        job.intAbove = job.intBelow = null;
+      }
       return;
     }
     if (job.done === 0) {
       const geometry = job.geometry!;
       const ins = job.insides;
+      // A held many-plane cut: each plane's line on his skin as he stands, before the body is cut.
+      if (job.segments && job.segments.length === 0) {
+        for (const p of job.planes) {
+          const segs: number[] = [];
+          extractCutSegmentsFromGeo(geometry, p.point, p.normal, null, false, segs);
+          job.segments.push(segs);
+        }
+      }
       // With his insides, his cavity options as dev's slice gives them (`alwaysLining`: dev's cut-muscle lining on every piece).
       const jobCavity: CavityOptions | undefined = ins?.cavity.cavity ? { ...ins.cavity.cavity, alwaysLining: true } : liningOpts;
       let result = cutMesh(geometry, plane.point, plane.normal, job.crossings[0], job.weld, undefined, jobCavity);
@@ -2984,8 +3058,72 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       job.pieces = [...result.above, ...result.below];
       return;
     }
-    job.pieces = this.split(job.pieces, plane, job.crossings[job.done]!, liningOpts);
+    if (job.ints) this.splitInsides(job, plane);
+    else job.pieces = this.split(job.pieces, plane, job.crossings[job.done]!, liningOpts);
     job.done++;
+  }
+
+  /**
+   * `split` for a many-plane cut with his insides: each piece and its insides cut together, as a slash stacked on a held
+   * body cuts them (`addSliceCut`): open cavities where his insides show, the cut-muscle lining everywhere else.
+   */
+  private splitInsides(job: CutJob, plane: CutPlane): void {
+    const ins = job.insides!;
+    const ints = job.ints!;
+    const base = ins.cavity.cavity;
+    const order = job.pieces.map((_, i) => i).sort((a, b) => boxVolume(job.pieces[b]!) - boxVolume(job.pieces[a]!));
+    const outP: CutSide[] = [];
+    const outI: (THREE.BufferGeometry | null)[] = [];
+    let count = job.pieces.length;
+    const p = new THREE.Vector3();
+    const head = new THREE.Vector3();
+    const probe = new THREE.Vector3();
+    for (const idx of order) {
+      const side = job.pieces[idx]!;
+      const int = ints[idx] ?? null;
+      const most = count + 3 <= KatanaSlice.maxPieces ? 2 : count + 1 <= KatanaSlice.maxPieces ? 1 : 0;
+      if (most === 0) {
+        outP.push(side);
+        outI.push(int);
+        continue;
+      }
+      p.copy(plane.point).sub(side.origin);
+      if (ins.cavity.headCenter) head.copy(ins.cavity.headCenter).sub(side.origin);
+      const origin = side.origin;
+      const cavity: CavityOptions = int
+        ? {
+          trunkArea: base.trunkArea,
+          headArea: base.headArea,
+          headCenter: ins.cavity.headCenter ? head : undefined,
+          headRadius: ins.cavity.headRadius,
+          shouldOpen: base.shouldOpen ? (area: number, center: THREE.Vector3) => base.shouldOpen!(area, probe.copy(center).add(origin)) : undefined,
+          rimWidth: base.rimWidth,
+          bevelInset: base.bevelInset,
+          bevelDepth: base.bevelDepth,
+          buildLining: base.buildLining,
+          alwaysLining: true,
+        }
+        : { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
+      const r = cutMesh(side.geometry, p, plane.normal, [], weldTable(side.geometry), most, cavity);
+      if (r.above.length === 0 || r.below.length === 0 || (r.loops === 0 && !side.hasCavity)) {
+        if (r.above.length > 0 && r.below.length > 0) this.refused++;
+        for (const sd of r.above) sd.geometry.dispose();
+        for (const sd of r.below) sd.geometry.dispose();
+        outP.push(side);
+        outI.push(int);
+        continue;
+      }
+      const cut = int
+        ? cutInterior(int, p, plane.normal, r, { headCenter: ins.cavity.headCenter ? head : undefined, headRadius: ins.cavity.headRadius })
+        : null;
+      r.above.forEach((sd, i) => { sd.origin.add(origin); outP.push(sd); outI.push(cut?.above[i] ?? null); });
+      r.below.forEach((sd, i) => { sd.origin.add(origin); outP.push(sd); outI.push(cut?.below[i] ?? null); });
+      count += r.above.length + r.below.length - 1;
+      side.geometry.dispose();
+      int?.dispose();
+    }
+    job.pieces = outP;
+    job.ints = outI;
   }
 
   /**
@@ -3074,12 +3212,14 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       part: Math.min(opts.part ?? SliceTuning.partSpeed, KatanaSlice.maxSpeed),
       slide: Math.min(opts.slide ?? SliceTuning.slideSpeed, KatanaSlice.maxSpeed),
     };
-    const insides = planes.length === 1 && this.katanaInsides(char, planes[0]!, machine, opts.reveal === true, damage.vaporize === true) !== null;
-    let job = this.takeJob(char, planes, opts.reveal === true, insides);
+    // Many planes held as the multi-slash holds (`opts.spray`): his insides through every plane.
+    const held = planes.length > 1 && opts.spray !== undefined;
+    const insides = (planes.length === 1 || held) && this.katanaInsides(char, planes[0]!, machine, opts.reveal === true && !held, damage.vaporize === true) !== null;
+    let job = this.takeJob(char, planes, opts.reveal === true && !held, insides);
     this.lastKatana = job ? 'precut' : 'fresh';
     const started = performance.now();
     // Revealed: his ribs cut through on the kill's plane, a precut's as a fresh one's (bone discs only without his insides).
-    if (!job) job = this.newJob(char, planes, machine, opts.reveal === true, damage.vaporize === true);
+    if (!job) job = this.newJob(char, planes, machine, opts.reveal === true, damage.vaporize === true, held);
     while (!job.finished) this.stepJob(job);
     this.lastCutMs = performance.now() - started;
     if (job.failed || !job.first) {
@@ -3128,6 +3268,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         if (room > 0) v.addScaledVector(carry, Math.min(1, Math.sqrt(room) / Math.max(carry.length(), 1e-6)));
         v.clampLength(0, KatanaSlice.maxSpeed);
       }
+    } else if (held) {
+      this.holdKatana(char, job, damage, opts.spray!, parting, burn, machine);
     } else {
       // Several: what is too small to keep goes as blood; the rest let go from the top down over `letGo`, each pushed out
       // from the middle of his trunk. He comes apart; he does not burst.
@@ -3152,7 +3294,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
 
     // What the blade leaves where it went through him: the plain slice's at the first plane, and less at each next one.
-    for (let i = 0; i < job.planes.length; i++) {
+    // Held, the lines' own spray is all of it (`fireHeldSpray`).
+    for (let i = 0; i < (held ? 0 : job.planes.length); i++) {
       const p = job.planes[i]!;
       const first = i === 0;
       if (machine) {
@@ -3174,13 +3317,118 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         this.blood.spray(p.point, damage.dir, 5, 7, 0.5, 0.1);
       }
     }
-    if (machine || damage.vaporize) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
+    if (!held && (machine || damage.vaporize)) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
     if (machine) this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85 });
     job.dispose();
     // The new pieces as made: the cap below may take older ones out of the list, which moves the new ones' places in it.
     const made2 = this.halves.slice(made);
     this.enforce();
     return made2.filter(h => this.halves.includes(h));
+  }
+
+  /**
+   * A many-plane katana execution cut held as the multi-slash holds its pieces (`sliceOpts.spray`, `HeldSlice`): the
+   * pieces pinned together with his insides, a seam on each plane and each line, the lines spraying one after another
+   * (the highest first) from `spray.lead` s before the parting with the slice spray's hiss, then the multi-slash's
+   * parting (`releaseHeldSlice`) and its spills. Rigid pieces: no ragdoll handoff (the precut is baked without skinning).
+   */
+  private holdKatana(
+    char: CharacterInstance, job: CutJob, damage: DamageInfo, spray: NonNullable<NonNullable<DamageInfo['sliceOpts']>['spray']>,
+    parting: Parting, burn: number, machine: boolean,
+  ): void {
+    const now = this.ctx.time.elapsed;
+    const skin = char.skinMaterial;
+    const room = this.makeRoom(Math.min(KatanaSlice.maxPieces, job.pieces.length));
+    const ints = job.ints;
+    const pinned: Parting = { ...parting, pin: true };
+    const start = this.halves.length;
+    let kept = 0;
+    job.pieces.forEach((side, i) => {
+      const int = ints?.[i] ?? null;
+      if (acrossOf(side) < KatanaSlice.minAcross || kept >= room) {
+        int?.dispose();
+        this.spit(side, damage, burn, machine);
+        return;
+      }
+      kept++;
+      if (int) lineCavity(side);
+      this.spawn(side, skin, _v2.set(0, 0, 0), side.capNormal, 1, damage, false, burn, machine, pinned, int, null);
+    });
+    job.pieces = [];
+    job.ints = null;
+    const pieces = this.halves.slice(start);
+    if (pieces.length === 0) return;
+
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    for (const h of pieces) {
+      const o = h.side.origin;
+      minX = Math.min(minX, o.x + h.side.min.x); minY = Math.min(minY, o.y + h.side.min.y); minZ = Math.min(minZ, o.z + h.side.min.z);
+      maxX = Math.max(maxX, o.x + h.side.max.x); maxY = Math.max(maxY, o.y + h.side.max.y); maxZ = Math.max(maxZ, o.z + h.side.max.z);
+    }
+    const snap = snapshotRig(char);
+    const scale = snap.scale;
+    const refM = (char.bones[HB.hips]?.matrixWorld ?? char.root.matrixWorld).elements;
+    const charRight = new THREE.Vector3(refM[0]!, refM[1]!, refM[2]!);
+    if (charRight.lengthSq() < 1e-6) charRight.set(1, 0, 0); else charRight.normalize();
+    const charForward = new THREE.Vector3(refM[8]!, refM[9]!, refM[10]!);
+    if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1); else charForward.normalize();
+    const fxKind = sliceFxKindOf(machine, damage.vaporize, burn);
+    const hold = parting.hold;
+    const lead = THREE.MathUtils.clamp(spray.lead ?? SliceTuning.multiSprayLeadSeconds, 0, hold);
+    const held = new HeldSlice(
+      this.heldSerial++, now,
+      new THREE.Vector3((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5),
+      THREE.MathUtils.clamp(Math.hypot(maxX - minX, maxY - minY, maxZ - minZ) * 0.5, 0.35 * scale, 1.15 * scale),
+      scale, skin, burn, machine, damage.vaporize === true, fxKind, snap, null, job.insides?.cavity ?? null,
+      char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale, charRight, charForward, false, this.spillSerial,
+      char.organsGone ?? 0, now + hold, now + hold - lead,
+    );
+    held.closed = true;
+    held.stumps = 4;
+    held.sprayStep = Math.max(0, spray.step ?? 0);
+    for (const h of pieces) held.halves.push(h);
+
+    // Every line: the planes cut (their lines as he stood, `job.segments`) and the lines only drawn (from the pieces).
+    const lines: HeldCutRecord[] = [];
+    const add = (point: THREE.Vector3, normal: THREE.Vector3, segments: number[], lineOnly: boolean): void => {
+      if (segments.length < 9) return;
+      const n = normal.clone().normalize();
+      const slide = computeSlideDir(n, damage.dir, new THREE.Vector3());
+      const dir = damage.dir.clone().addScaledVector(n, -damage.dir.dot(n));
+      if (dir.lengthSq() < 1e-4) dir.copy(slide); else dir.normalize();
+      lines.push({
+        point: point.clone(), normal: n, dir, slide, segments, seamMesh: this.makeSeamMesh(segments, n, fxKind),
+        region: classifySliceRegion(char, point, n), lineOnly,
+      });
+    };
+    job.planes.forEach((p, i) => add(p.point, p.normal, job.segments?.[i] ?? [], false));
+    for (const l of spray.lines ?? []) {
+      const n = l.normal.clone().normalize();
+      const segs: number[] = [];
+      for (const h of pieces) if (aabbCrossesPlane(h.side, l.point, n)) extractCutSegmentsFromGeo(h.side.geometry, l.point, n, h.side.origin, true, segs);
+      add(l.point, n, segs, true);
+    }
+    // The highest line first: they spray down him.
+    const height = (c: HeldCutRecord): number => {
+      let y = 0;
+      const k = c.segments.length / 9;
+      for (let i = 0; i < k; i++) y += c.segments[i * 9 + 1]! + c.segments[i * 9 + 4]!;
+      return y / (2 * k);
+    };
+    lines.sort((a, b) => height(b) - height(a));
+    held.cuts.push(...lines);
+
+    // What spills when they part, plane by plane (planned with the precut, so none of it is drawn inside him too).
+    if (fxKind === 'blood' && SliceTuning.insides && DevFlags.underSkin) {
+      for (const sp of job.spills) {
+        const p = job.planes[sp.plane]!;
+        for (const b of spillBucketsFor(sp.plan.region)) held.spilledRegions.add(b);
+        held.organsGone |= sp.plan.skipOrgans;
+        if (sp.plan.skipBrain) held.organsGone |= 1 << Organ.brain;
+        held.spills.push({ plan: sp.plan, point: p.point.clone(), normal: p.normal.clone(), slide: computeSlideDir(p.normal, damage.dir, new THREE.Vector3()), seed: this.spillSerial++ });
+      }
+    }
+    this.held.push(held);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -4017,6 +4265,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         this.fireHeldSpray(held, now);
       }
       if (!held.released && now >= held.releaseAt) {
+        if (!held.sprayFired) this.fireHeldSpray(held, now, true);
         this.releaseHeldSlice(held, now);
       }
       if (held.released) {
