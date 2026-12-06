@@ -426,3 +426,43 @@ describe('blood from the wounds: the streaks', () => {
     expect(streak).toBeLessThan(0.05);
   });
 });
+
+describe('blood on a plate worn over the body (gearBlood)', () => {
+  it('a streak started on the chest above the plate runs over the plate’s face, drips off its bottom edge and goes on below', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    // A front plate as EnemyManager.fitPlates hangs one: on the bone, standing off the front, y 1.25..1.55 on the body.
+    const plain = new THREE.MeshStandardMaterial();
+    const plate = new THREE.Mesh(new THREE.BufferGeometry(), plain);
+    plate.position.set(0, 0.2, 0.2);
+    plate.userData.bloodGear = { w: 0.34, h: 0.3, depth: 0.05 };
+    c.bones[0]!.add(plate);
+    h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.62), tier: 2, withSpurt: false });
+    h.run(10);
+    const slot = h.field.gear.slots.find(s => s.owner === plate);
+    expect(slot).toBeDefined();
+    // The plate wears the blood material now, and blood runs down its face from top to bottom, in the wound's column.
+    expect(plate.material).toBe(slot!.material);
+    const column = (y: number): number => {
+      let best = 0;
+      for (let x = -0.08; x <= 0.08; x += 0.004) best = Math.max(best, h.field.gear.coverageAt(slot!, x, y));
+      return best;
+    };
+    expect(column(0.12)).toBeGreaterThan(0.15);
+    expect(column(0)).toBeGreaterThan(0.15);
+    expect(column(-0.13)).toBeGreaterThan(0.15);
+    // Nothing far off to the side of the plate.
+    expect(h.field.gear.coverageAt(slot!, 0.16, 0)).toBeLessThan(0.05);
+    // Drops fall off its bottom edge, and the streaks carry on down the body below the plate.
+    expect(h.field.ends.gearDrips).toBeGreaterThan(0);
+    let below = 0;
+    for (let x = -0.1; x <= 0.1; x += 0.005) below = Math.max(below, coverAt(pool, c.layer - 1, x, 1.15));
+    expect(below).toBeGreaterThan(0.15);
+    // The body's blood dropped (he is gone): the plate gets its own material back.
+    h.field.clear();
+    expect(plate.material).toBe(plain);
+  });
+});

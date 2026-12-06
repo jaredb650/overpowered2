@@ -29,6 +29,7 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
+import { GearBlood, type BloodGearInfo, type GearSlot } from './gearBlood';
 import type { SpurtField } from './spurt';
 
 export const SurfaceBloodTuning = {
@@ -280,7 +281,23 @@ interface BodyTrack {
   sentActive: number;
   sentSoak: number;
   readonly emitters: BleedEmitter[];
+  /** Separate kit over the body (a front plate with `userData.bloodGear`): blood painted under its face shows on it. */
+  readonly gear: GearRef[];
+  gearCount: number;
 }
+
+/** A piece of kit over a tracked body: its mesh on bone `bone`, its face, and its blood map once it has blood. */
+interface GearRef {
+  mesh: THREE.Mesh | null;
+  bone: number;
+  info: BloodGearInfo;
+  slot: GearSlot | null;
+  /** Bone space to the plate's own space, as it hangs now (recomputed each walk). */
+  readonly inv: THREE.Matrix4;
+}
+
+/** Most pieces of kit a body's blood paints on. */
+const MAX_GEAR = 2;
 
 interface SurfaceDroplet {
   active: boolean;
@@ -301,6 +318,9 @@ interface SurfaceDroplet {
   detachedDropSize: number;
   /** Age at which it last let a drop fall off a lip. */
   dripAt: number;
+  /** 1 while it runs under a plate's face (painted on the plate), else 0; and how many steps it ran on one. */
+  onGear: number;
+  gearSteps: number;
 }
 
 function makeEmitter(): BleedEmitter {
@@ -347,6 +367,8 @@ function makeBody(): BodyTrack {
     layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false, bled: 0, near: true,
     sentLayer: -1, sentActive: -1, sentSoak: -1,
     emitters: Array.from({ length: SurfaceBloodTuning.maxEmittersPerBody }, makeEmitter),
+    gear: Array.from({ length: MAX_GEAR }, () => ({ mesh: null, bone: 0, info: { w: 0, h: 0, depth: 0 }, slot: null, inv: new THREE.Matrix4() })),
+    gearCount: 0,
   };
 }
 
@@ -354,7 +376,7 @@ function makeDroplet(): SurfaceDroplet {
   return {
     active: false, bodyIdx: -1, tri: -1, prevTri: -1,
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
-    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1,
+    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0,
   };
 }
 
@@ -368,6 +390,9 @@ const _worldVel = new THREE.Vector3();
 const _bary = new Float32Array(3);
 const _nbary = new Float32Array(3);
 const _soak: SoakShape = { radius: 0, amount: 0, fresh: 0, gx: 0, gy: -1, gz: 0, stretch: 0 };
+const _ga = new THREE.Vector3();
+const _gb = new THREE.Vector3();
+const _gq = new THREE.Quaternion();
 
 export class SurfaceBloodField {
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
@@ -384,13 +409,15 @@ export class SurfaceBloodField {
   private soaksLeft = 0;
   private rankAt = -10;
   private readonly bodyDropCount = new Int16Array(SurfaceBloodTuning.maxBodies);
+  /** Blood on separate kit over the bodies (front plates): `gearBlood.ts`. */
+  readonly gear: GearBlood;
 
   /** Counters for unit tests and diagnostics. */
   dropletsSpawned = 0;
   dropletsDetached = 0;
   spurtsStarted = 0;
   /** Why droplets ended (diagnostics): fell off a lip, ran off an open hem, a crease, pooled, dried up. */
-  readonly ends = { lip: 0, hem: 0, crease: 0, pooled: 0, spent: 0, lipDrips: 0, caught: 0 };
+  readonly ends = { lip: 0, hem: 0, crease: 0, pooled: 0, spent: 0, lipDrips: 0, caught: 0, gearDrips: 0 };
 
   constructor(
     private readonly ctx: Ctx,
@@ -399,6 +426,7 @@ export class SurfaceBloodField {
     overridePool: BloodSurfacePool | null = null,
   ) {
     this.pool = overridePool;
+    this.gear = new GearBlood(ctx);
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
@@ -474,6 +502,7 @@ export class SurfaceBloodField {
     for (const em of t.emitters) {
       resetEmitter(em);
     }
+    this.findGear(t, host);
     this.byChar.set(char, idx);
     this.syncBloodLayer(t, 0);
     // A far body never gets a streak, not even its first.
@@ -811,6 +840,13 @@ export class SurfaceBloodField {
     for (const d of this.droplets) {
       if (d.active && d.bodyIdx === idx) d.active = false;
     }
+    for (let g = 0; g < track.gearCount; g++) {
+      const ref = track.gear[g]!;
+      if (ref.slot) this.gear.release(ref.slot);
+      ref.slot = null;
+      ref.mesh = null;
+    }
+    track.gearCount = 0;
     if (char) {
       this.byChar.delete(char);
       char.setBloodMapLayer?.(0, 0, 0);
@@ -865,6 +901,8 @@ export class SurfaceBloodField {
       : (tier === 3 ? rand(5.5, 9.0) : tier === 2 ? rand(4.0, 7.0) : rand(2.2, 4.0));
     slot.detachedDropSize = tier === 3 ? 1.25 : tier === 2 ? 1.0 : 0.72;
     slot.dripAt = -1;
+    slot.onGear = 0;
+    slot.gearSteps = 0;
     this.dropletsSpawned++;
   }
 
@@ -999,6 +1037,7 @@ export class SurfaceBloodField {
 
     // 4. Upload only dirty layers to GPU.
     pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS);
+    this.gear.flush();
   }
 
   /** Marks the nearest few bleeding bodies within `nearRange` of the player as near: only they get walking streaks. */
@@ -1122,6 +1161,104 @@ export class SurfaceBloodField {
     _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch * (em.soakMost > 0 ? 0.5 : 1) : SurfaceBloodTuning.farSoakStretch)
       * (em.tier === 1 ? 0.75 : 1);
     pool.paintSoak(t.layer, t.mesh, em.tri, em.bx, em.by, em.bz, _soak, this.nearbyBonesFor(char, em.bone));
+    if (t.gearCount > 0) this.gearSoak(t, char, em);
+  }
+
+  /** Finds the kit hanging on `char`'s bones that blood shows on (`userData.bloodGear`, set where the plate is fitted). */
+  private findGear(t: BodyTrack, char: SurfaceCharHost): void {
+    t.gearCount = 0;
+    const bones = char.bones;
+    for (let b = 0; b < bones.length && t.gearCount < MAX_GEAR; b++) {
+      const kids = bones[b]!.children;
+      for (let k = 0; k < kids.length && t.gearCount < MAX_GEAR; k++) {
+        const m = kids[k] as THREE.Mesh;
+        const info = m.userData?.bloodGear as BloodGearInfo | undefined;
+        if (!info || !(m as THREE.Mesh).isMesh) continue;
+        const ref = t.gear[t.gearCount++]!;
+        ref.mesh = m;
+        ref.bone = b;
+        ref.info = info;
+        ref.slot = null;
+      }
+    }
+  }
+
+  /** Bind-space point to a plate's own space (bind rotations are identity, so bone space is bind less the bone's place). */
+  private toGear(t: BodyTrack, ref: GearRef, x: number, y: number, z: number, out: THREE.Vector3): boolean {
+    const bp = t.bindPositions![ref.bone]!;
+    out.set(x - bp.x, y - bp.y, z - bp.z).applyMatrix4(ref.inv);
+    const { w, h, depth } = ref.info;
+    return Math.abs(out.x) < w / 2 && Math.abs(out.y) < h / 2 && out.z < depth + 0.03 && out.z > -0.2;
+  }
+
+  /** True if the plate can take blood now (shown, still on him, a slot to hold it), its `inv` refreshed. */
+  private gearReady(ref: GearRef): boolean {
+    const m = ref.mesh;
+    if (!m || !m.visible || !m.parent || m.parent.type !== 'Bone') return false;
+    m.updateMatrix();
+    ref.inv.copy(m.matrix).invert();
+    return true;
+  }
+
+  private gearSlot(ref: GearRef): GearSlot | null {
+    const s = this.gear.acquire(ref.mesh!, ref.info);
+    ref.slot = s;
+    return s;
+  }
+
+  /** The wound's soak where it lies under a plate's face, painted on the plate. */
+  private gearSoak(t: BodyTrack, char: SurfaceCharHost, em: BleedEmitter): void {
+    for (let g = 0; g < t.gearCount; g++) {
+      const ref = t.gear[g]!;
+      if (!this.gearReady(ref)) continue;
+      const bp = t.bindPositions![ref.bone]!;
+      _ga.set(em.bx - bp.x, em.by - bp.y, em.bz - bp.z).applyMatrix4(ref.inv);
+      const { w, h, depth } = ref.info;
+      const r = _soak.radius;
+      const reach = r * (1 + _soak.stretch);
+      // The soak's middle in front of his back and within its reach of the plate's face.
+      if (_ga.z < -0.2 || _ga.z > depth + 0.05) continue;
+      if (_ga.x < -w / 2 - reach || _ga.x > w / 2 + reach || _ga.y < -h / 2 - reach || _ga.y > h / 2 + reach) continue;
+      // World down in the plate's own space, across its face.
+      const bone = char.bones[ref.bone]!;
+      const me = bone.matrixWorld.elements;
+      _gb.set(-me[1]!, -me[5]!, -me[9]!).applyQuaternion(_gq.copy(ref.mesh!.quaternion).invert());
+      const dl = Math.hypot(_gb.x, _gb.y) || 1;
+      const slot = this.gearSlot(ref);
+      if (!slot) continue;
+      this.gear.paintSoak(slot, _ga.x, _ga.y, r, _gb.x / dl, _gb.y / dl, _soak.stretch, _soak.amount, _soak.fresh);
+    }
+  }
+
+  /**
+   * A streak's step from bind-space a to b, painted on any plate whose face it runs under. Running off a plate's bottom
+   * edge, a drop falls off the edge (the streak goes on down the body below, as it already does).
+   */
+  private gearStreak(t: BodyTrack, d: SurfaceDroplet, ax: number, ay: number, az: number, bx: number, by: number, bz: number, cov: number): void {
+    let on = 0;
+    for (let g = 0; g < t.gearCount; g++) {
+      const ref = t.gear[g]!;
+      if (!this.gearReady(ref)) continue;
+      const inA = this.toGear(t, ref, ax, ay, az, _ga);
+      const inB = this.toGear(t, ref, bx, by, bz, _gb);
+      if (inA || inB) {
+        const slot = this.gearSlot(ref);
+        if (!slot) continue;
+        // Body-map texels are 1.17 cm on a Trooper; on the plate a little wider, so a run reads from across the room.
+        this.gear.paintLine(slot, _ga.x, _ga.y, _gb.x, _gb.y, d.width * 0.0117 * 1.15, Math.max(0.45, cov), d.fresh);
+        on = 1;
+        d.gearSteps++;
+      } else if (d.onGear && _gb.y < -ref.info.h / 2 && Math.abs(_gb.x) < ref.info.w / 2) {
+        // Off the bottom edge: a drop from the edge itself.
+        _ga.set(_gb.x, -ref.info.h / 2, ref.info.depth * 0.5);
+        ref.mesh!.localToWorld(_ga);
+        // No random draw here: the streak's own wobble sways it (a seeded run elsewhere stays the same run).
+        _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
+        this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+        this.ends.gearDrips++;
+      }
+    }
+    d.onGear = on;
   }
 
   private stepDroplet(d: SurfaceDroplet, dt: number, pool: BloodSurfacePool): void {
@@ -1259,6 +1396,7 @@ export class SurfaceBloodField {
         const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
         const cov = clamp(d.volume * 0.85, 0.15, 0.96);
         pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, d.fresh);
+        if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
         d.b2 = _nbary[2]!;
@@ -1288,6 +1426,7 @@ export class SurfaceBloodField {
       const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
       const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
       pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, clamp(d.volume * 0.85, 0.15, 0.96), d.fresh);
+      if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, clamp(d.volume * 0.85, 0.15, 0.96));
       d.volume -= stepDist * frac * (flow ? 0.5 : 0.42);
 
       const nextTri = mesh.triAdj[tri * 3 + edgeIdx]!;
@@ -1409,6 +1548,7 @@ export class SurfaceBloodField {
     this.walkAcc = 0;
     this.rankAt = -10;
     this.bodyDropCount.fill(0);
+    this.gear.clear();
     this.pool?.clear();
   }
 }

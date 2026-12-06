@@ -1723,6 +1723,45 @@ lip drips and the streak carries on below, and did not with `?bloodflow=0`; only
 `src/characters/anatomy/bloodSurface.test.ts`. Pictures: `tools/scripts/blood-rethink.mjs` (cases `stand walk floor
 soaked husk ten`; the header has the commands).
 
+### Blood on the kit over the body (2026-12-06)
+
+The owner: the streaks never showed on a Trooper's vest; they seemed to run under it and come out on his legs. Measured with
+`tools/scripts/blood-on-gear.mjs` (a living Trooper on the Test Range, one SMG round at the top of the chest or three katana
+cuts at the collar; `GEAR_PLATE=1` gives him the rifleman's front plate and helmet from `enemies/wounds/armour.ts`):
+
+- **The Outpost rifleman's front plate is its own mesh** (`armour.ts` `CARRIER`, fitted by `EnemyManager.fitPlates`), with no
+  share of the body's blood map. Everything the soak and the streaks painted under it was hidden: one SMG round, 12 s on,
+  7 of 7 streaks ran under the plate, 6 of them came out below it on to the belt and legs, 0 showed on it.
+- **The baked vest** (`soldiers.ts` `cuirass`, what a Test Range Trooper wears) is part of the one baked surface, so the
+  streaks do run over it, mostly down the sternum seam and the shoulder straps (SMG: 4 of 7 chest streaks cross the vest's
+  face; katana: 9 of 19). But blood on it was drawn as a tint of the paint (the paint times (0.3, 0.05, 0.05)), glossy and
+  darker than the plate, so it mirrored the cold sky and read as the plate's own blue.
+
+What it does now:
+
+- **Plates carry blood** (`gore/gearBlood.ts`). A slab plate is fitted with `userData.bloodGear` (its width, height, depth).
+  A tracked body finds such plates on its bones (`findGear`, at most 2), and every soak repaint and every streak step under a
+  plate's face (`toGear`: inside its width and height, in front of his back) is painted on the plate too, in its own 64 x 64
+  map in the plate's x, y (about 5 mm a texel on the 34 x 30 cm carrier): the soak with the same downhill reach, the streak
+  1.15 times its body width. A streak that runs past the plate's bottom edge drops a drip off the edge (`ends.gearDrips`, no
+  random draw) and goes on down the body below, as before. The plate wears a copy of its material that draws the map as a
+  wet, glossy dark red film on the paint (0.1 thin to 0.052 thick red, roughness 0.3 to 0.12, metal off). Up to 12 plates
+  hold blood at once (`GEAR_SLOTS`; each its own material, so its own batch in `PropBatcher`); a plate past that stays clean.
+  The slot and the plate's own material go back when the body's blood is dropped, and `fitPlates` puts the plain material
+  back on a pooled plate. One SMG round, 12 s on: 7 of 7 streaks now run on the plate's face, 6 drip off its bottom edge and go
+  on down; about 460 of the map's 4096 texels have blood.
+- **Hard kit on the body** (painted metal and rubber: the baked vest, pauldrons, buckles; `characters/material.ts`,
+  `OP2_BLOOD_FLOW`): blood lies on it as a film of the same dark red (0.1) instead of a tint of the paint, a thin soak covers it
+  to 0.96 instead of 0.85, its wet roughness is 0.2 where thin, and it gets a little more of the warm fill (0.16 thin) so it does
+  not just mirror the sky. Cloth still soaks it in darker; dark cloth (webbing, straps, the belt) keeps a floor of 0.085 red.
+- Not done: the helmet (a worn prop, `HELMET.worn`) and the Brute's and Juggernaut's sleeve plates take no blood; the katana's
+  cuts spend and knock off the front plate, so they fall back to the baked vest. Cost not re-measured (one map upload of 8 KB
+  per plate that changed, a few rectangle stamps per streak step under a plate). Co-op: nothing new on the wire; each screen
+  paints its own plates from the wounds it already gets.
+
+Test: `surfaceBlood.test.ts`, "blood on a plate worn over the body" (a streak set off above a plate runs down its face, drips
+off its bottom edge and carries on down the body below; the plate gets its own material back).
+
 ## Fire rules (gore overhaul, 2026-12-02)
 
 `?fireRules=0` restores the old damage and rolling rules. It can be used with either fire look.
