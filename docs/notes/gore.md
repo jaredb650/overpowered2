@@ -1050,6 +1050,43 @@ clears `slicePlaneNormal`, so the kill's wire carries no slice bit. A guest show
 (level cut through the neck from the shooter's own strike) and `sword-combined` (level at the elbows across the belly): the
 same parts off and the trunk sliced on every screen, host and guest firing.
 
+**Armour the cut goes through bursts** (owner, 2026-12-06, branch `katana-armor-break`; `gore/armourCut.ts`, `armourCut`,
+pure, `armourCut.test.ts`; applied in `DamageModel.routeKatana` / `cutArmour`, `enemies/damage.ts`). On the same katana kills
+as the routing above (the chain, the cleave, the tornado, the flying slash's far hits; the stabs and the flurry carry no plane;
+not the energy blade, whose kill is not routed), right after `routeCut` and before any cut is made:
+
+- Each plate still on him (`Enemy.plates`: vest, back plate, belly plate, sleeves, thigh plates, the helmet, his own worn helmet
+  prop) is its mesh's geometry box where the mesh sits now. The plane crosses it when the box straddles the plane with 15 % of
+  each half-size trimmed off (`ARMOUR_CUT.inset`), so a plane that only grazes the rim leaves it.
+- Only what the cut takes counts: when the route slices, every plate the plane crosses; a beheading or a limb taken with no
+  slice, only plates on the head or on the limbs that come off. So a neck cut under the helmet leaves it on the head that
+  flies (the worn helmet's box starts 1 cm above the top of the neck band, 3.3 cm with the trim), and a level neck swipe that
+  clips a shoulder plate leaves the shoulder and its plate.
+- Each crossed plate breaks by the plates' own break (`shootOff`: sparks, ring, `armor_plate_off`, `PlateDebris.launch`), always
+  shattering into its shards (chance 1) and thrown along the blade's push (`d.dir`) rather than back up a round's line. His
+  `armor` drops by what the plate had. Breaking first means a severed head or limb carries no copy of a plate that went
+  (`SeveredPart.pose` clones only props still on their bone).
+- **The blow meets only a plate its plane touches.** Before this, a katana blow met plates by region like a round
+  (`plateFor`): the helmet covers the region `head`, and the neck's bone is in that region, so the neck cut (which `Melee`
+  aims 3 cm up the neck, square to the neck-to-head line) wore the helmet and broke it before the kill. That is what the last
+  agent saw as katana cuts "knocking the plate off". Now, on the same routed katana hits (killing or not), the plate `plateFor`
+  picks is passed over when the cut's plane does not touch its box (`bladeMeets`, no rim trimmed off), so the neck cut goes in
+  under the helmet (the worn helmet's box starts 5 cm above that cut: `armourCut.test.ts`). A plate the blow did meet and
+  break on the way is spent and is not broken twice.
+
+Measured on the Test Range (`KAT=plates tools/scripts/katana-clip.mjs`, troopers in the rifleman's carrier and helmet, 2.2 m
+off): a flat cut through the carrier (cut at 1.27 m) bursts it and leaves the helmet; a flat cut across the belly (1.0 m, under
+the carrier's bottom edge at 1.10 m) leaves it on; a flat neck cut beheads him and the head flies with its helmet on (no
+plate sound); a flat cut through the helmet (1.66 m) bursts the helmet only; swing 1's steep cut bursts the carrier, and the
+helmet too when it lands through the head. One `armor_plate_off` a plate broken.
+
+Co-op: the host decides. `enemy:armourCut` (the mask, bit i for plate i, and each plate's bone) goes out as `plates`, a
+`fact`, ahead of the cut's `sever` events and the `kill`; a guest bursts the same plates on its copy
+(`DamageModel.armourCutShown`). A guest's copy of an outpost soldier wears only his helmet (`net/world/replicas.ts` fits
+`[HELMET]` whatever his kit), so the guest matches by bone (`matchPlates`): the helmet is found, the carrier it does not wear
+is skipped. A guest playing its own sure kill ahead of the host bursts its own copy's plates; the host's `plates` then finds
+them gone. Matrix row `sword-armor-break`.
+
 **The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
 (`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
 
@@ -1077,7 +1114,30 @@ across the chest is its own), past 9 cm deeper than the struck point (the body t
 is measured square to the blade's line), 2.2 to 2.5 cm open in the middle by severity (`GASH.radius`), 4.5 to 7 cm deep,
 narrowing to a point at each end; its lips are pale and a little raised (`material.ts`, any gash). It bleeds from its lower
 lip, a bleed every 10 cm of it (at most 4), each soaking 0.45 of a plain wound's, the middle one tier 2 on a cut over 25 cm
-or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`). The energy blade's: the glowing
+or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`).
+
+**No coat of blood from the katana** (owner, 2026-12-06: after a few swings a living trooper's chest, belly and collar were
+one red pattern with white scratchy streaks, and the cuts could not be seen under it). Two things made it, both gone for
+every katana move (`isKatanaSource`: `sword`, `sword_stab`, `sword_flurry`, the combos; the energy blade is the same
+sources), and nothing else changed for guns, blasts or fire:
+- **The wear.** The scratchy pattern was the wear you can see (`docs/notes/characters.md`, "Wear you can see"): a blade's
+  `cut` kind, long slanting tears to red muscle with white fibres, on the trunk up to 0.7 of the way through. `wearScaleOf`
+  is 0 for the katana now (trunk, limbs and head); other blades (the Shiv) still wear.
+- **The soak.** Every bleed a katana hit starts soaks only tightly round itself: `bladeSoak(source)` (`bladeGash.ts`) gives
+  the gash's soak share (0.45) and `soakMost` 1.6 cm (`GASH.soakMost`; the stab hole's ends 2 cm, `STAB_HOLE.soakMost`), the
+  farthest the soak ever reaches from the bleed (`BleedWoundOptions.soakMost`, `surfaceBlood.ts`). The body having bled a
+  lot no longer spreads it (`maxRadius x (1 + 1.6 bled)` is skipped), and it reaches half as far downhill as a plain soak
+  near by; the streaks are the rest. That covers the gash's lip bleeds, the stab hole's two ends, a katana hit that found no
+  gash, the damage model's heavy bleed at the struck point once a man is under 35% health or already bleeding
+  (`damage.ts`, the one that made the coat: tier 2 or 3 at full soak every swing) and an outpost soldier's wound record
+  (`enemies/wounds`). A bleed landing on one already there keeps its own share; the limit stays while every wound on it
+  asked for one, or the same wound (its zone) bleeds again, as when a soldier goes mortal; a round landing on a katana's
+  stain lifts it and soaks as a round's.
+- Measured (`tools/scripts/katana-soak.mjs`, the Test Range, a trooper kept alive through the swings, 1.5 m off, frozen
+  clock): 4 swings before, wear 0.7 on the chest and a red coat over the left half of it; after, wear 0 and the cuts with
+  thin streaks under them. Tests: `surfaceBlood.test.ts` (16 tight wounds cover about a third of what 16 plain ones do, most of it streaks;
+  4 cm across from a cut stays clean; a round on it spreads), `enemies/wear.test.ts` (no wear from any katana move; the heavy
+  bleed is tight under the katana, full under a shotgun). The energy blade's: the glowing
 seam (`KatanaGore.cutLine` with `glow`) along the plane, no blood. Crossing swings make crossing cuts. Co-op: the plane is in
 every slash's hit on the wire; matrix row `sword-gash`: one gash on every screen.
 
@@ -1699,6 +1759,45 @@ bleed on; many wounds drench; streaks run straight down a standing body as thin 
 lip drips and the streak carries on below, and did not with `?bloodflow=0`; only the nearest bodies walk streaks) and
 `src/characters/anatomy/bloodSurface.test.ts`. Pictures: `tools/scripts/blood-rethink.mjs` (cases `stand walk floor
 soaked husk ten`; the header has the commands).
+
+### Blood on the kit over the body (2026-12-06)
+
+The owner: the streaks never showed on a Trooper's vest; they seemed to run under it and come out on his legs. Measured with
+`tools/scripts/blood-on-gear.mjs` (a living Trooper on the Test Range, one SMG round at the top of the chest or three katana
+cuts at the collar; `GEAR_PLATE=1` gives him the rifleman's front plate and helmet from `enemies/wounds/armour.ts`):
+
+- **The Outpost rifleman's front plate is its own mesh** (`armour.ts` `CARRIER`, fitted by `EnemyManager.fitPlates`), with no
+  share of the body's blood map. Everything the soak and the streaks painted under it was hidden: one SMG round, 12 s on,
+  7 of 7 streaks ran under the plate, 6 of them came out below it on to the belt and legs, 0 showed on it.
+- **The baked vest** (`soldiers.ts` `cuirass`, what a Test Range Trooper wears) is part of the one baked surface, so the
+  streaks do run over it, mostly down the sternum seam and the shoulder straps (SMG: 4 of 7 chest streaks cross the vest's
+  face; katana: 9 of 19). But blood on it was drawn as a tint of the paint (the paint times (0.3, 0.05, 0.05)), glossy and
+  darker than the plate, so it mirrored the cold sky and read as the plate's own blue.
+
+What it does now:
+
+- **Plates carry blood** (`gore/gearBlood.ts`). A slab plate is fitted with `userData.bloodGear` (its width, height, depth).
+  A tracked body finds such plates on its bones (`findGear`, at most 2), and every soak repaint and every streak step under a
+  plate's face (`toGear`: inside its width and height, in front of his back) is painted on the plate too, in its own 64 x 64
+  map in the plate's x, y (about 5 mm a texel on the 34 x 30 cm carrier): the soak with the same downhill reach, the streak
+  1.15 times its body width. A streak that runs past the plate's bottom edge drops a drip off the edge (`ends.gearDrips`, no
+  random draw) and goes on down the body below, as before. The plate wears a copy of its material that draws the map as a
+  wet, glossy dark red film on the paint (0.1 thin to 0.052 thick red, roughness 0.3 to 0.12, metal off). Up to 12 plates
+  hold blood at once (`GEAR_SLOTS`; each its own material, so its own batch in `PropBatcher`); a plate past that stays clean.
+  The slot and the plate's own material go back when the body's blood is dropped, and `fitPlates` puts the plain material
+  back on a pooled plate. One SMG round, 12 s on: 7 of 7 streaks now run on the plate's face, 6 drip off its bottom edge and go
+  on down; about 460 of the map's 4096 texels have blood.
+- **Hard kit on the body** (painted metal and rubber: the baked vest, pauldrons, buckles; `characters/material.ts`,
+  `OP2_BLOOD_FLOW`): blood lies on it as a film of the same dark red (0.1) instead of a tint of the paint, a thin soak covers it
+  to 0.96 instead of 0.85, its wet roughness is 0.2 where thin, and it gets a little more of the warm fill (0.16 thin) so it does
+  not just mirror the sky. Cloth still soaks it in darker; dark cloth (webbing, straps, the belt) keeps a floor of 0.085 red.
+- Not done: the helmet (a worn prop, `HELMET.worn`) and the Brute's and Juggernaut's sleeve plates take no blood; the katana's
+  cuts spend and knock off the front plate, so they fall back to the baked vest. Cost not re-measured (one map upload of 8 KB
+  per plate that changed, a few rectangle stamps per streak step under a plate). Co-op: nothing new on the wire; each screen
+  paints its own plates from the wounds it already gets.
+
+Test: `surfaceBlood.test.ts`, "blood on a plate worn over the body" (a streak set off above a plate runs down its face, drips
+off its bottom edge and carries on down the body below; the plate gets its own material back).
 
 ## Fire rules (gore overhaul, 2026-12-02)
 

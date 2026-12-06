@@ -1065,6 +1065,12 @@ What it leaves alone: a dash, a slide, a wall run, a climb, a vault and a slam, 
   and 0.006 rad; plates and machines too, never a wall (its own kick stays), a deflected round or a teammate's screen. The
   swing's own `shake` on its first contact is kept; there is no screen-shake setting to read. Measured: each of three bodies
   in one swing now gets its 0.149 trauma and its jolt, where the second and third got nothing.
+- *A killing cut bursts the armour it goes through* (2026-12-06, branch `katana-armor-break`; `docs/notes/gore.md`, "Armour the
+  cut goes through bursts"). Every plate or helmet the kill's slice plane crosses (`gore/armourCut.ts`) breaks with the plates'
+  own break, always in shards, thrown along the blade; one it misses stays on. The blade meets only a plate its plane touches,
+  so a neck cut goes in under the helmet and the head flies off with the helmet on (before, the helmet covered the neck and
+  broke). All the katana's cutting kills (chain, cleave, tornado, flying slash); not the stabs, the flurry or the
+  energy blade. Every screen in co-op (`plates` event).
 - *Removed 2026-11-15*: the charged sweep on held right click (`SWORD.area`, `KATANA.area`) and the finisher slam on right click after swing 2 or 3 (`SWORD.finisher`, a radius 8 blast). The player's own ground slam is not the katana's and is untouched.
 
 **The katana's combo moves.** Slashes (`s`, left click) and stabs (`t`, right click) make a chain; a move fires when the chain ends with its input, the longest first, and empties the chain (`combo.ts`, `readCombo`). Slashes alone and stabs alone never spell anything, so held fire and mashed stabs stay plain swings. Each move ends the slash chain, calls its name small under the crosshair (`HudSystem.callout`, `ui/hud/callout.ts`) with `katana_shing`, and hits as `sword_<move>`, so a kill feeds the last gun like any sword kill.

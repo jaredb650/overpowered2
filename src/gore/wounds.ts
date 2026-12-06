@@ -11,6 +11,7 @@ import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
 import { edgeOf, STAB_HOLE, stabHoles } from './stabHole';
 import { bladeGashes, bladeLine, GASH, newGashLine } from './bladeGash';
+import { isKatanaSource } from '../audio/severSound';
 import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_SWELLS, pelletWeight, type CavityHold, type PelletHit, type PelletSwell } from './cavitation';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayCapsule } from './raycast';
 import { CAP_STRIDE, markSevered, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
@@ -138,6 +139,9 @@ export function isSmallArm(d: Pick<DamageInfo, 'type' | 'source'>): boolean {
 export function wearScaleOf(d: Pick<DamageInfo, 'type' | 'source'> & { load?: DamageInfo['load'] }, part: 'trunk' | 'head' | 'limb'): number {
   // A rubber round or a flash shell wears nothing (weapons/mattock.ts `isBlunt`).
   if (d.load === 'rubber' || d.load === 'flash') return 0;
+  // The katana wears nothing (owner, 2026-12-06): its marks are the carved gashes, the stab holes and the cuts through, and an
+  // all-over torn-skin pattern only hid them. Other blades (the Shiv, a buzzsaw) still wear.
+  if (isKatanaSource(d.source)) return 0;
   switch (d.type) {
     case 'fire':
     case 'shock':

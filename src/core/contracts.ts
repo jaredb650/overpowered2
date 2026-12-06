@@ -784,7 +784,8 @@ export interface GoreSystem extends GameSystem {
     bone: number,
     point: THREE.Vector3,
     tier: 1 | 2 | 3,
-    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number },
+    /** `soak` and `soakMost`: as gore/surfaceBlood.ts `BleedWoundOptions` (a katana's wound: `bladeGash.ts` `bladeSoak`). */
+    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void;
   /** Damps arterial spurt on the clutched bone and stains the clutching hand/forearm. */
   clutchWound?(char: CharacterInstance, heldBone: number | null, handBone?: number, forearmBone?: number): void;

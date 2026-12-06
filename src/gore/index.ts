@@ -45,7 +45,7 @@ import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeA
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { edgeOf, STAB_HOLE, StabBook, stabHoles } from './stabHole';
-import { bladeGashes, GASH } from './bladeGash';
+import { bladeGashes, bladeSoak, GASH } from './bladeGash';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
@@ -750,7 +750,7 @@ export class Gore implements GoreSystem {
     bone: number,
     point: THREE.Vector3,
     tier: BloodTier,
-    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number },
+    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void {
     if (isMachine(char) || this.fire.sooted(char)) return;
     this.surfaceBlood.bleedWound(char, {
@@ -761,6 +761,8 @@ export class Gore implements GoreSystem {
       zone: opts?.zone,
       duration: opts?.duration,
       spurtPower: opts?.spurtPower,
+      soak: opts?.soak,
+      soakMost: opts?.soakMost,
     });
   }
 
@@ -2831,11 +2833,15 @@ export class Gore implements GoreSystem {
         && (damage.type === 'bullet' || damage.type === 'pellet' || damage.type === 'slash' || damage.type === 'melee' || damage.type === 'explosive')
       ) {
         const tier: BloodTier = woundBloodTier(damage, this.wounds.openedHeavy || char.lastWoundPromoted === true);
+        // A katana hit that drew no gash (none found on the skin) still stains only tightly round where it struck.
+        const tight = bladeSoak(damage.source);
         this.surfaceBlood.bleedWound(char, {
           bone: damage.bone,
           point: damage.point,
           normal: _v.copy(damage.dir).negate(),
           tier,
+          soak: tight?.soak,
+          soakMost: tight?.soakMost,
         });
       }
       this.blood.onHit(char, damage, severity);
@@ -2862,7 +2868,7 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < line.lipCount; i++) {
       const middle = i === line.lipCount >> 1;
       _ov.set(line.lips[i * 3]!, line.lips[i * 3 + 1]!, line.lips[i * 3 + 2]!);
-      this.surfaceBlood.bleedWound(char, { bone: line.lipBones[i]!, point: _ov, normal: _v, tier: heavy && middle ? 2 : 1, soak: GASH.soak });
+      this.surfaceBlood.bleedWound(char, { bone: line.lipBones[i]!, point: _ov, normal: _v, tier: heavy && middle ? 2 : 1, soak: GASH.soak, soakMost: GASH.soakMost });
     }
     return true;
   }
@@ -2910,8 +2916,8 @@ export class Gore implements GoreSystem {
     // Both ends bleed from their lower point, and run down him in streaks more than they soak round.
     const H = STAB_HOLE;
     const low = edgeOf(dir, _stabEdge).multiplyScalar(-H.slot.half * scale);
-    this.surfaceBlood.bleedWound(char, { bone, point: _stabAt.copy(damage.point).add(low), normal: _stabBack, tier: 2, duration: H.bleed, soak: H.soak });
-    this.surfaceBlood.bleedWound(char, { bone: exitBone, point: _stabExit.add(low), normal: dir, tier: 2, duration: H.bleed, soak: H.soak });
+    this.surfaceBlood.bleedWound(char, { bone, point: _stabAt.copy(damage.point).add(low), normal: _stabBack, tier: 2, duration: H.bleed, soak: H.soak, soakMost: H.soakMost });
+    this.surfaceBlood.bleedWound(char, { bone: exitBone, point: _stabExit.add(low), normal: dir, tier: 2, duration: H.bleed, soak: H.soak, soakMost: H.soakMost });
     return true;
   }
 
