@@ -1122,8 +1122,25 @@ lined as a cavity anyway (`lineCavity`: the BackSide wet lining over its skin), 
 spill (`planSliceSpill`, `Gore.spillSlice` never fire for it); those three are left out of his insides
 (`revealedOrgans`). The belly's gut loop stays on the base and is hung coiled (`HangOptions { coiled, payOut: 0.26,
 spillDir, spillSpeed: PeelTuning.gutSpill, inwardDir }`), so it unspools out of the opened belly. **No ragdoll fight:** the
-pieces are spawned with no `ragPrep`, and a piece with `h.peel` is never scheduled or handed to a `Rag` (`update`), even one
-given a `ragPrep`. Tests: `src/gore/peelInsides.test.ts` (a real husk). Cost (Trooper, sandbox `peel&precut=1`, shared
+tops are spawned with no `ragPrep` and are never scheduled or handed to a `Rag` (`update`), even one given a `ragPrep`.
+
+**The gut tear opens his belly, it does not cut him in two** (the owner, 2026-12-06: "the gut slash is not supposed to cut
+him in half ... then his legs just sit there"). Since the peel was built the waist plane cut him through, and the base (hips
+and legs) was one rigid block the tops hung on: it stood in its crouch about 2 s after the kill, then tipped over stiff (the
+same with `?sliceinsides=0`, so not the insides merge; the merge made it plain by opening the base's waist as a whole
+cross-section through his back and spine). Now: the base is baked skinned (`PeelBuild`, `bakePose(false, true)`, the waist
+cuts `keepSkinning`, `PeelParts.weights`) and spawned with a `ragPrep`; `PeelTuning.stand` (0.7 s) after he is let go, while
+the tops fold open over his standing legs as approved, it is handed to a `Rag` (knees buckle) and he goes down as one body.
+The tops' revolute hinges cannot be moved onto a ragdoll body (they assume both bodies as made), so the base's old body stays
+as the **hub** (`Half.hub`, `weldHub`): touching nothing, half its weight (`HUB_WEIGHT`; at a thousandth the hinges stretched
+40 cm), welded to the ragdoll's pelvis by a fixed joint. The base's unskinned insides ride its hips bone (`hipsInterior`).
+`peelCalm` waits for the base's ragdoll, so no top freezes in the air at its fold limit. The base's waist face opens only in
+front of his spine (`CavityOptions.closeBehind`, a line `PeelTuning.spineLine` from his bones' line): behind it the wall's
+inside is filled with meat, his insides behind the line stop `PeelTuning.spineGap` short of the waist (`withoutBehind`),
+and the waist's bone discs are his limbs' only, so nothing shows his spine cut. Tests in `peelInsides.test.ts` ("the gut
+tear opens his belly"): no piece but the base reaches his knees, the base is a ragdoll with both hinges on the hub (welded
+within 3 cm, hinges within 5 cm through the fall), he and both tops end on the ground, no insides cut behind the line and
+meat over his spine's place. Tests: `src/gore/peelInsides.test.ts` (a real husk). Cost (Trooper, sandbox `peel&precut=1`, shared
 machine, 4 runs): the kill frame 10.9 to 21.3 ms with insides against 9.0 to 18.5 without; the precut's stages 7 to 26 ms each.
 
 **A katana execution's one-plane cut** (`cutKatana`, `sliceOpts` with `hold`/`part`, the rising split and the spin cut) has his

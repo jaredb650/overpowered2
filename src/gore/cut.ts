@@ -43,6 +43,12 @@ export interface CavityOptions {
    * what is inside sits in meat rather than in a hollow shell. Without it an open rim is `WALL_DEFAULT` deep.
    */
   wall?: (x: number, y: number, z: number, inward: THREE.Vector3) => number;
+  /**
+   * An opening that stops at a line: on an open body loop, what lies behind the line through `point` (on the plane's
+   * side away from `normal`, which lies along the cut face) is closed with solid muscle inside the wall, so the cut opens
+   * only in front of it. The katana's gut tear opens his belly, not his back and spine (`PeelBuild.openWaist`).
+   */
+  closeBehind?: { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 };
 }
 
 export interface CutSide {
@@ -466,7 +472,7 @@ export function cutMesh(
 
   // Worst case every cut triangle gives two new vertices per side, and the cap adds its own on top.
   // Rings round each outline: five on a solid face (skin, two of fat, meat, inner), eight on an open wall with its skirt.
-  const capVerts = crossingsCount * (cavity ? 8 : 5) + crossings.length * 20;
+  const capVerts = crossingsCount * (cavity ? 9 : 5) + crossings.length * 20;
   const vertexCap = count + crossingsCount * 2 + 8;
   const indexCap = indexCount + crossingsCount * 6 + capVerts * 6 + 64;
   const edgeCap = crossingsCount * 2 + 2;
@@ -588,7 +594,7 @@ export function cutMesh(
 
   above.capFlag = below.capFlag = 0;
   let capVertices = crossings.length * 17;
-  const ringMult = cavity ? 8 : 5;
+  const ringMult = cavity ? 9 : 5;
   for (const l of loops) capVertices += l.x.length * ringMult;
   const srcColor = oldCap < Infinity ? (geometry.getAttribute('color')?.array as THREE.TypedArray | undefined) ?? null : null;
   above.gather(list, capVertices, srcColor);
@@ -992,6 +998,43 @@ function buildCap(
       const j = (i + 1) % n;
       face(prev + i, prev + j, skirt + j);
       face(prev + i, skirt + j, skirt + i);
+    }
+    const behind = cavity?.closeBehind;
+    if (behind) {
+      // The wall's inner outline clipped to the side behind the line, filled with meat: the opening stops at the line.
+      const lx = (behind.point.x - plane.px) * plane.ux + (behind.point.y - plane.py) * plane.uy + (behind.point.z - plane.pz) * plane.uz;
+      const ly = (behind.point.x - plane.px) * plane.vx + (behind.point.y - plane.py) * plane.vy + (behind.point.z - plane.pz) * plane.vz;
+      let nx2 = behind.normal.x * plane.ux + behind.normal.y * plane.uy + behind.normal.z * plane.uz;
+      let ny2 = behind.normal.x * plane.vx + behind.normal.y * plane.vy + behind.normal.z * plane.vz;
+      const nl = Math.hypot(nx2, ny2);
+      if (nl > 1e-6) {
+        nx2 /= nl;
+        ny2 /= nl;
+        const poly: THREE.Vector2[] = [];
+        const ahead = (px: number, py: number): number => (px - lx) * nx2 + (py - ly) * ny2;
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          const ax = x[i]! + mxs[i]! * ts[i]!, ay = y[i]! + mys[i]! * ts[i]!;
+          const bx = x[j]! + mxs[j]! * ts[j]!, by = y[j]! + mys[j]! * ts[j]!;
+          const da = ahead(ax, ay), db = ahead(bx, by);
+          if (da <= 0) poly.push(new THREE.Vector2(ax, ay));
+          if ((da <= 0) !== (db <= 0)) {
+            const k = da / (da - db);
+            poly.push(new THREE.Vector2(ax + (bx - ax) * k, ay + (by - ay) * k));
+          }
+        }
+        if (poly.length >= 3) {
+          const start = side.vertexCount;
+          for (const q of poly) add(q.x, q.y, WALL_MUSCLE, 0);
+          let tris: number[][] = [];
+          try {
+            tris = THREE.ShapeUtils.triangulateShape(poly, []);
+          } catch {
+            tris = [];
+          }
+          for (const t of tris) face(start + t[0]!, start + t[1]!, start + t[2]!);
+        }
+      }
     }
     return first;
   };

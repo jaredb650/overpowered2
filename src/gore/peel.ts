@@ -16,6 +16,18 @@ import type { RopeField } from './rope';
 import type { SpurtField } from './spurt';
 
 export const PeelTuning = {
+  /**
+   * The gut tear stops in front of his spine (`PeelBuild.behind`): the line across his waist is this far forward of his
+   * bones' line (negative: behind it; his spine lies 7 to 8 cm behind it, a man of 1.85 m), and behind the line his
+   * insides stop `spineGap` short of the waist, under the meat that closes it.
+   */
+  spineLine: -0.045,
+  spineGap: 0.045,
+  /**
+   * Seconds his legs stand after he is let go, while the tops fold open (the approved peel, seen upright), before his
+   * hips and legs go to a ragdoll and he goes down as one body, the tops on his pelvis (`SliceField`, `Half.hub`).
+   */
+  stand: 0.7,
   /** How far each top may fold out from closed, radians (default, and the most a caller may ask). */
   angle: 2.0,
   angleMax: 2.6,

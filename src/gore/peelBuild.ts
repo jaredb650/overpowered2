@@ -9,7 +9,7 @@ import type { CharacterInstance } from '../core/contracts';
 import { HumanoidBone } from '../characters/rig';
 import { Organ } from '../characters/anatomy/build';
 import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
-import { flareCut, lineCavity, mergeSides, peelSideOf, regionNear, ribCrossings } from './peel';
+import { flareCut, lineCavity, mergeSides, PeelTuning, peelSideOf, regionNear, ribCrossings } from './peel';
 
 const ARM_L: ReadonlySet<string> = new Set(['armL', 'forearmL', 'handL']);
 const ARM_R: ReadonlySet<string> = new Set(['armR', 'forearmR', 'handR']);
@@ -94,6 +94,11 @@ export interface PeelParts {
   readonly limbsB: LimbRest[];
   /** Each piece's real insides, in its own frame (`PeelBuild.insides`); null with none. */
   readonly baseInt: THREE.BufferGeometry | null;
+  /**
+   * His whole body's skin weight by bone as it was baked (the base keeps its skinning, so his hips and legs go over as a
+   * ragdoll with the peel hinged on his pelvis: `SliceField.cutPeel`); null on a machine, which has none.
+   */
+  readonly weights: Float32Array | null;
   readonly aInt: THREE.BufferGeometry | null;
   readonly bInt: THREE.BufferGeometry | null;
 }
@@ -175,6 +180,8 @@ export class PeelBuild {
   private topCut: CutResult | null = null;
   private base: CutSide | null = null;
   private baseInt: THREE.BufferGeometry | null = null;
+  /** His skin weight by bone (`PeelParts.weights`). */
+  private readonly weights: Float32Array | null;
   private a: CutSide | null = null;
   private b: CutSide | null = null;
   private aInt: THREE.BufferGeometry | null = null;
@@ -204,8 +211,10 @@ export class PeelBuild {
     readonly insides: PeelInsides | null = null,
   ) {
     const t = performance.now();
-    this.geometry = char.bakePose();
+    // Skinned, but for a machine: the base's hips and legs become a ragdoll when he is let go, with the tops on its pelvis.
+    this.geometry = char.bakePose(false, !machine);
     this.weld = deps.weldFor(char, this.geometry);
+    this.weights = machine ? null : boneWeights(this.geometry, char.rig.bones.length);
     this.ms[0] = performance.now() - t;
   }
 
@@ -262,7 +271,9 @@ export class PeelBuild {
   private cutWaist(): void {
     const { centre, up } = this.frame;
     const geometry = this.geometry!;
-    this.waist = cutMesh(geometry, centre, up, this.machine ? [] : this.deps.crossings(this.char, centre, up), this.weld, 32);
+    // His limbs' bones only (a forearm hanging past his waist): the waist is not cut through his spine.
+    const crossings = this.machine ? [] : this.deps.crossings(this.char, centre, up).filter(c => LIMB_REGIONS.has(regionNear(this.char, _p.set(c.x, c.y, c.z))));
+    this.waist = cutMesh(geometry, centre, up, crossings, this.weld, 32, undefined, !this.machine);
     if (!this.insides) {
       geometry.dispose();
       this.geometry = null;
@@ -275,7 +286,8 @@ export class PeelBuild {
     if (!this.insides) return;
     const { centre, up } = this.frame;
     const geometry = this.geometry!;
-    const open = cutMesh(geometry, centre, up, this.crossingsOf(centre, up), this.weld, 32, this.insides.cavity);
+    // Open in front of his spine only: the gut tear opens his belly; his back and spine stay whole (closed with meat).
+    const open = cutMesh(geometry, centre, up, this.crossingsOf(centre, up), this.weld, 32, { ...this.insides.cavity, closeBehind: this.behind() }, !this.machine);
     geometry.dispose();
     this.geometry = null;
     for (const sd of open.above) sd.geometry.dispose();
@@ -285,6 +297,22 @@ export class PeelBuild {
       return;
     }
     this.openBelow = open.below;
+  }
+
+  /**
+   * Where the gut tear stops on the waist (`CavityOptions.closeBehind`): a line across his waist just in front of his spine
+   * (his spine lies a quarter of the way in from his back, `spineZ` in anatomy/build.ts, behind his bones' line), facing
+   * forward. In the world.
+   */
+  private behind(): { point: THREE.Vector3; normal: THREE.Vector3 } {
+    const { centre, up } = this.frame;
+    const m = (this.char.bones[HumanoidBone.hips] ?? this.char.root).matrixWorld.elements;
+    const fwd = new THREE.Vector3(m[8]!, m[9]!, m[10]!);
+    fwd.addScaledVector(up, -fwd.dot(up));
+    if (fwd.lengthSq() < 1e-8) fwd.set(0, 0, 1);
+    fwd.normalize();
+    const scale = this.char.rig.height / 1.85;
+    return { point: centre.clone().addScaledVector(fwd, PeelTuning.spineLine * scale), normal: fwd };
   }
 
   /** With insides: his posed insides baked (arms left out), cut at the waist for the base, the rest kept for the tops. */
@@ -298,8 +326,16 @@ export class PeelBuild {
     raw.dispose();
     if (!inside) return;
     if (this.openBelow) {
-      const cut = cutInterior(inside, centre, up, { above: [], below: this.openBelow, loops: 0 }, { headCenter: ins.headCenter, headRadius: ins.headRadius });
-      this.openBelowInt = cut.below;
+      // Behind the tear's line his insides stop short of the waist (his spine, the back of his pelvis): nothing of them is
+      // cut there, under the meat that closes it.
+      const b = this.behind();
+      const scale = this.char.rig.height / 1.85;
+      const base = withoutBehind(inside, centre, up, b.point, b.normal, PeelTuning.spineGap * scale);
+      if (base) {
+        const cut = cutInterior(base, centre, up, { above: [], below: this.openBelow, loops: 0 }, { headCenter: ins.headCenter, headRadius: ins.headRadius });
+        this.openBelowInt = cut.below;
+        base.dispose();
+      }
     }
     // Whole triangles above the waist only: none pokes out of a top's closed waist face.
     this.insideTop = withoutBones(inside, null, { point: centre, normal: up });
@@ -421,7 +457,7 @@ export class PeelBuild {
     if (this.failed || !this.finished || !this.base || !this.a || !this.b) return null;
     const parts = {
       base: this.base, a: this.a, b: this.b, limbsA: this.limbsA, limbsB: this.limbsB,
-      baseInt: this.baseInt, aInt: this.aInt, bInt: this.bInt,
+      baseInt: this.baseInt, aInt: this.aInt, bInt: this.bInt, weights: this.weights,
     };
     this.base = this.a = this.b = null;
     this.baseInt = this.aInt = this.bInt = null;
@@ -503,6 +539,39 @@ export function withoutBones(
   out.setIndex(count <= 65535 ? new THREE.BufferAttribute(Uint16Array.from(keep), 1) : new THREE.BufferAttribute(Uint32Array.from(keep), 1));
   // The attributes are shared with `g` until it is disposed: copy them, so either can go first.
   for (const name of Object.keys(out.attributes)) out.setAttribute(name, out.getAttribute(name).clone());
+  return out;
+}
+
+/**
+ * A baked insides geometry without its triangles that reach behind the line through `line` (in the waist's plane, facing
+ * `forward`) within `gap` below the waist (`point`, `up`) or above it: what is behind the gut tear (his spine, the back of
+ * his pelvis) stops `gap` short of the waist. Null when nothing is left.
+ */
+export function withoutBehind(
+  g: THREE.BufferGeometry, point: THREE.Vector3, up: THREE.Vector3, line: THREE.Vector3, forward: THREE.Vector3, gap: number,
+): THREE.BufferGeometry | null {
+  const pos = g.getAttribute('position').array as Float32Array;
+  const idx = g.getIndex()!.array as ArrayLike<number>;
+  const count = g.getAttribute('position').count;
+  const upOff = up.x * point.x + up.y * point.y + up.z * point.z;
+  const fwdOff = forward.x * line.x + forward.y * line.y + forward.z * line.z;
+  const drop = new Uint8Array(count);
+  for (let i = 0; i < count; i++) {
+    const x = pos[i * 3]!, y = pos[i * 3 + 1]!, z = pos[i * 3 + 2]!;
+    const h = x * up.x + y * up.y + z * up.z - upOff;
+    const f = x * forward.x + y * forward.y + z * forward.z - fwdOff;
+    if (f < 0 && h > -gap) drop[i] = 1;
+  }
+  const keep: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t]!, b = idx[t + 1]!, c = idx[t + 2]!;
+    if (drop[a] || drop[b] || drop[c]) continue;
+    keep.push(a, b, c);
+  }
+  if (keep.length === 0) return null;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) out.setAttribute(name, g.getAttribute(name).clone());
+  out.setIndex(count <= 65535 ? new THREE.BufferAttribute(Uint16Array.from(keep), 1) : new THREE.BufferAttribute(Uint32Array.from(keep), 1));
   return out;
 }
 
@@ -709,4 +778,18 @@ export function deformLimb(
       }
     }
   }
+}
+
+/** Total skin weight by bone over a skinned geometry (0 for every bone without skinning). */
+function boneWeights(g: THREE.BufferGeometry, bones: number): Float32Array {
+  const out = new Float32Array(bones);
+  const si = g.getAttribute('skinIndex')?.array as Uint8Array | undefined;
+  const sw = g.getAttribute('skinWeight')?.array as Uint8Array | undefined;
+  if (!si || !sw) return out;
+  for (let i = 0; i < si.length; i++) {
+    const w = sw[i]!;
+    const b = si[i]!;
+    if (w > 0 && b < bones) out[b]! += w / 255;
+  }
+  return out;
 }

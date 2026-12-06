@@ -259,6 +259,14 @@ class CutJob {
 const _up = new THREE.Vector3(0, 1, 0);
 const _tint = new THREE.Color();
 const IDENTITY = new THREE.Matrix4();
+/**
+ * The hub's weight as a share of the base's own (`weldHub`): enough that the tops' hinges hold to it (at a thousandth they
+ * stretched 40 cm in a second; at a quarter 5 cm through his fall; at a half under 5 cm), lighter than his legs.
+ */
+const HUB_WEIGHT = 0.5;
+const _hubQ = new THREE.Quaternion();
+const _hubQ2 = new THREE.Quaternion();
+const _hubV = new THREE.Vector3();
 
 /** A half or a trunk piece. It can burn (`BurningPiece`: gore/fire.ts), drawn charred by its instance colour. */
 export class Half implements BurningPiece {
@@ -274,6 +282,13 @@ export class Half implements BurningPiece {
   ragAt = 0;
   /** Live multi-bone ragdoll chain once Phase 3 handoff has occurred. */
   rag: Rag | null = null;
+  /**
+   * A peel's base once it is a ragdoll: its old rigid body, kept as the hub the tops' hinges hold to, light and touching
+   * nothing, welded to the ragdoll's pelvis (`weldHub`), so his legs and the opened tops fall as one body.
+   */
+  hub: RAPIER.RigidBody | null = null;
+  /** Unskinned insides moved onto the ragdoll's hips bone at handoff (`handoffToRag`); disposed with the piece. */
+  hipsInterior: THREE.InstancedMesh | null = null;
   /** Scene root group holding the ragdolled `SkinnedMesh`es and cloned bone hierarchy. */
   ragRoot: THREE.Group | null = null;
   /** Cloned skeleton shared by `skinMesh` and `interiorSkin`. */
@@ -1459,7 +1474,7 @@ export class SliceField {
   /** Number of live (not sinking, not vaporizing) halves that carry real interior anatomy. */
   get interiorCount(): number {
     let n = 0;
-    for (const h of this.halves) if ((h.interior || h.interiorSkin) && h.sinking < 0 && h.vapor < 0) n++;
+    for (const h of this.halves) if ((h.interior || h.interiorSkin || h.hipsInterior) && h.sinking < 0 && h.vapor < 0) n++;
     return n;
   }
 
@@ -2404,8 +2419,13 @@ export class SliceField {
     const skin = char.skinMaterial;
     // Room for its three pieces under the hard cap at once, burning pieces counted (a burning piece is not put down).
     this.roomFor(3);
-    // Each with its real insides, if it has them (`PeelBuild.insides`); no rag handoff (`ragPrep` null): the hinge drives them.
-    const baseHalf = this.spawn(parts.base, skin, _v2.set(0, 0, 0), up, -1, damage, false, burn, machine, { ...parting, seam: false }, parts.baseInt, null);
+    // Each with its real insides, if it has them (`PeelBuild.insides`). The tops have no rag handoff: the hinge drives them.
+    // The base (his hips and legs) goes over as a ragdoll when he is let go, the tops' hinges held to its pelvis (`hub`):
+    // his legs never stand on their own.
+    const basePrep = !machine && parts.weights && SliceTuning.ragdoll
+      ? prepareRagSlice(char, parts.base, null, parts.weights, centre, up, false, skin, epochOf(char) * 13 + 5)
+      : null;
+    const baseHalf = this.spawn(parts.base, skin, _v2.set(0, 0, 0), up, -1, damage, false, burn, machine, { ...parting, seam: false }, parts.baseInt, basePrep);
     const topA = this.spawn(parts.a, skin, _v2.set(0, 0, 0), n, 1, damage, false, burn, machine, parting, parts.aInt, null);
     const topB = this.spawn(parts.b, skin, _v2.set(0, 0, 0), n, -1, damage, false, burn, machine, parting, parts.bInt, null);
     // The base goes over with the blade a little; the tops are what move.
@@ -2606,6 +2626,10 @@ export class SliceField {
     const world = this.ctx.physics.world;
     for (const j of peel.joints) if (j.isValid()) world.removeImpulseJoint(j, true);
     peel.joints.length = 0;
+    if (peel.base.hub) {
+      world.removeRigidBody(peel.base.hub);
+      peel.base.hub = null;
+    }
     peel.base.peel = null;
     for (const t of peel.tops) t.peel = null;
     const i = this.peels.indexOf(peel);
@@ -2613,9 +2637,14 @@ export class SliceField {
     if (this.lastPeel === peel) this.lastPeel = null;
   }
 
-  /** Every piece of a peel has lain calm `settle` seconds (or has no body): only then may one of them be frozen. */
+  /**
+   * Every piece of a peel has lain calm `settle` seconds: only then may one of them be frozen. The base gone to a ragdoll
+   * counts by its ragdoll (a top resting still at its fold's limit over his legs must not freeze in the air as they go).
+   */
   private peelCalm(peel: PeelHinge, settle: number): boolean {
     if (peel.base.body && peel.base.calm <= settle) return false;
+    if (peel.base.ragAt > 0) return false;
+    if (peel.base.rag && peel.base.rag.active && peel.base.rag.calm <= SliceTuning.ragSettle) return false;
     for (const t of peel.tops) if (t.body && t.calm <= settle) return false;
     return true;
   }
@@ -2704,7 +2733,20 @@ export class SliceField {
     outerSkin.bind(skeleton, new THREE.Matrix4());
 
     let intSkin: THREE.SkinnedMesh | null = null;
-    if (h.interior) {
+    if (h.interior && !h.interior.geometry.getAttribute('skinIndex')) {
+      // Insides without skinning (a peel's base: his pelvis, the bowel, the base of his spine) ride his hips bone whole.
+      const hipsBone = ragBones[HB.hips] ?? ragBones[prep.chainRoot]!;
+      const im = h.interior;
+      h.mesh.updateMatrixWorld(true);
+      _mHalf.copy(im.matrixWorld);
+      hipsBone.updateWorldMatrix(true, false);
+      _mBoneInv.copy(hipsBone.matrixWorld).invert().multiply(_mHalf);
+      im.removeFromParent();
+      _mBoneInv.decompose(im.position, im.quaternion, im.scale);
+      hipsBone.add(im);
+      h.interior = null;
+      h.hipsInterior = im;
+    } else if (h.interior) {
       const intGeo = h.interior.geometry;
       intSkin = new THREE.SkinnedMesh(intGeo, this.interiorMaterialsFor(intGeo));
       intSkin.castShadow = false;
@@ -2802,8 +2844,11 @@ export class SliceField {
       h.emitter = this.ctx.fx.attachEmitter(anchorObj, 'stumpSpray', _v.clone(), 3.2) ?? null;
     }
 
-    // Retire the Phase 1/2 rigid body and InstancedMesh wrapper (geometries are now owned by outerSkin / intSkin).
-    this.ctx.physics.world.removeRigidBody(body);
+    // Retire the Phase 1/2 rigid body and InstancedMesh wrapper (geometries are now owned by outerSkin / intSkin). A peel's
+    // base keeps its body as the hub its tops' hinges hold to (revolute joints assume both bodies as they were made, so
+    // they are not moved): weightless, touching nothing, welded to the ragdoll's pelvis.
+    if (h.peel && h.peel.base === h) this.weldHub(h, body, rag);
+    else this.ctx.physics.world.removeRigidBody(body);
     h.body = null;
     h.ccd = false;
     h.mesh.removeFromParent();
@@ -2825,6 +2870,32 @@ export class SliceField {
     h.calm = 0;
     h.p.copy(rag.center);
     this.syncFireProxy(h);
+  }
+
+  /**
+   * A peel's base gone to a ragdoll: its old body becomes the hub its tops' hinges hold to, welded to the ragdoll's pelvis
+   * with the two as they are now, so it moves with his hips. It touches nothing and keeps half its weight
+   * (`HUB_WEIGHT`): his legs are the ragdoll's, and the tops' weight pulls on his pelvis through it.
+   */
+  private weldHub(h: Half, body: RAPIER.RigidBody, rag: Rag): void {
+    const { R, world } = this.ctx.physics;
+    const pelvis = rag.partFor(HB.hips).body;
+    for (let i = 0; i < body.numColliders(); i++) {
+      const c = body.collider(i);
+      c.setCollisionGroups(0);
+      c.setDensity(SliceTuning.density * HUB_WEIGHT);
+    }
+    const pt = pelvis.translation(), pq = pelvis.rotation();
+    const ht = body.translation(), hq = body.rotation();
+    const pInv = _hubQ.set(pq.x, pq.y, pq.z, pq.w).invert();
+    const hInv = _hubQ2.set(hq.x, hq.y, hq.z, hq.w).invert();
+    // The joint's frame: at the pelvis, square with the world, in each body's own frame.
+    const onHub = _hubV.set(pt.x - ht.x, pt.y - ht.y, pt.z - ht.z).applyQuaternion(hInv);
+    world.createImpulseJoint(
+      R.JointData.fixed({ x: 0, y: 0, z: 0 }, { x: pInv.x, y: pInv.y, z: pInv.z, w: pInv.w }, { x: onHub.x, y: onHub.y, z: onHub.z }, { x: hInv.x, y: hInv.y, z: hInv.z, w: hInv.w }),
+      pelvis, body, true,
+    );
+    h.hub = body;
   }
 
   /** Updates `fireProxy` world position and local AABB from the live `Rag` parts so flames track moving ragdolled halves. */
@@ -3121,16 +3192,19 @@ export class SliceField {
           this.onSpill?.(h.spill.event);
         }
         h.spill = null;
-        // A peel's pieces stay on their hinge (motors and its own limp arms): never handed to a ragdoll while hinged.
-        if (h.ragPrep && !h.peel && t.ragdoll && this.ragCount < t.maxRagHalves) {
-          h.ragAt = now + t.slideSeconds;
+        // A peel's tops stay on their hinge (motors and their own limp arms): never handed to a ragdoll. Its base (his hips
+        // and legs) is, once the tops have mostly folded open (`PeelTuning.stand`), the tops' hinges going with it on his
+        // pelvis (`hub`).
+        const base = h.peel !== null && h.peel.base === h;
+        if (h.ragPrep && (!h.peel || base) && t.ragdoll && (base || this.ragCount < t.maxRagHalves)) {
+          h.ragAt = now + (base ? PeelTuning.stand : t.slideSeconds);
         } else {
           h.ragPrep = null;
         }
       }
       if (h.ragAt > 0 && now >= h.ragAt) {
         h.ragAt = 0;
-        if (h.peel) h.ragPrep = null;
+        if (h.peel && h.peel.base !== h) h.ragPrep = null;
         else {
           this.handoffToRag(h);
           continue;
@@ -3218,6 +3292,12 @@ export class SliceField {
     }
     h.emitter?.stop();
     h.emitter = null;
+    if (h.hipsInterior) {
+      h.hipsInterior.removeFromParent();
+      h.hipsInterior.geometry.dispose();
+      h.hipsInterior.dispose();
+      h.hipsInterior = null;
+    }
     if (h.interiorSkin) {
       h.interiorSkin.removeFromParent();
       h.interiorSkin.geometry.dispose();
