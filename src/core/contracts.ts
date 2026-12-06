@@ -1052,6 +1052,8 @@ export interface FxSystem extends GameSystem {
   bloodJetDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size?: number, floor?: number): void;
   /** One faint short arterial mist puff at a spurt wound on a strong systolic beat. */
   bloodJetMist?(position: THREE.Vector3, dir: THREE.Vector3, strength?: number): void;
+  /** Tiny capped crown of fine droplets when a pour drop or continuous stream hits a floor pool (no stray floor stains). */
+  bloodPourSplash?(position: THREE.Vector3, isStream?: boolean): void;
   /** One frame of a burning napalm patch on `normal`. `heat` 0..1 thins it as it dies down. */
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */

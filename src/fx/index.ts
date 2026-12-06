@@ -15,7 +15,7 @@ import { FxCore } from './core';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
-import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
+import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
@@ -238,6 +238,10 @@ class Fx implements FxSystem {
 
   bloodDrip(position: THREE.Vector3, velocity?: THREE.Vector3, size?: number): void {
     bloodDrip(this.core, position, velocity, size);
+  }
+
+  bloodPourSplash(position: THREE.Vector3, isStream = false): void {
+    bloodPourSplash(this.core, position, isStream);
   }
 
   gibTrail(position: THREE.Vector3, velocity: THREE.Vector3, size?: number): void {

@@ -183,14 +183,16 @@ export class SpurtField {
   private frameDrops = 0;
 
   /**
-   * `tail` is more rope for the same layer, drawn after the spurts' own: the ribbons flying pieces trail (trail.ts). It
-   * says how many chain points it may add, and adds them.
+   * `tail` and `tail2` are more rope for the same layer, drawn after the spurts' own: the ribbons flying pieces trail
+   * (`trail.ts`) and the hanging beads / thin streams pouring off bodies (`pour.ts`). Each says how many chain points it
+   * may add, and appends them into the shared `BLOOD_HOSE` draw call.
    */
   constructor(
     private readonly ctx: Ctx, private readonly blood: BloodField,
     private readonly tail: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
+    private readonly tail2: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
   ) {
-    this.chain = new Float32Array((SpurtTuning.max * (SpurtTuning.globs + 1) + (tail?.points ?? 0)) * STRIDE);
+    this.chain = new Float32Array((SpurtTuning.max * (SpurtTuning.globs + 1) + (tail?.points ?? 0) + (tail2?.points ?? 0)) * STRIDE);
   }
 
   /**
@@ -730,6 +732,7 @@ export class SpurtField {
     }
     let count = this.putCount;
     if (this.tail) count = this.tail.append(c, count);
+    if (this.tail2) count = this.tail2.append(c, count);
     if (this.warming > 0 && count === 0) {
       // A short rope far under the world, for a frame or two: the layer's program compiles now, not on the first neck
       // opened or the first body burst in a fight.

@@ -557,6 +557,37 @@ export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE
 }
 
 /**
+ * Tiny crown of fine dark-red droplets thrown up when a hanging drop or continuous pour stream strikes its floor pool.
+ * Deliberately books NO extra floor decals so the cohesive pool stays clean without coin-stacking around its rim.
+ */
+export function bloodPourSplash(core: FxCore, position: THREE.Vector3, isStream = false): void {
+  const { x, y, z } = position;
+  const b = core.blood.begin(core.bloodNow, y - 0.004, null, BLOOD_TONE.venous);
+  const count = isStream ? 2 : 4 + (Math.random() < 0.45 ? 1 : 0);
+  const baseAngle = Math.random() * Math.PI * 2;
+  for (let i = 0; i < count; i++) {
+    const ang = baseAngle + (i / count) * Math.PI * 2 + rand(-0.35, 0.35);
+    const outSpd = isStream ? rand(0.22, 0.48) : rand(0.38, 0.88);
+    const upSpd = isStream ? rand(0.42, 0.78) : rand(0.68, 1.25);
+    const half = isStream ? rand(0.0012, 0.0019) : rand(0.0015, 0.0025);
+    b.setTone(strandTone(BLOOD_TONE.venous, half));
+    b.add(
+      x + Math.cos(ang) * 0.004,
+      y + 0.003,
+      z + Math.sin(ang) * 0.004,
+      Math.cos(ang) * outSpd,
+      upSpd,
+      Math.sin(ang) * outSpd,
+      half,
+      isStream ? 0.010 : 0.014,
+      rand(2.2, 3.6),
+      0,
+      isStream ? 0.14 : 0.22,
+    );
+  }
+}
+
+/**
  * What a piece of a burst body trails as it flies: a fat strand left in its path that keeps a third of the piece's speed,
  * so the piece draws away from it and the strand falls behind, stretched along the arc. Gore calls it for each piece in
  * flight every few hundredths of a second (`gore/trail.ts`, a few a frame over all of them). One in three stains where
