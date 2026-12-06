@@ -24,7 +24,8 @@ const CHEST_BONE = 2;
 
 export const KNEE_TRAIL = {
   slots: 8,
-  pointsPerSlot: 96,
+  /** Enough ring-buffer capacity for 150 m/s over the full 0.85 s vaporLife (~128 m) with zero tail clipping. */
+  pointsPerSlot: 192,
   /** World time scale at or below which we are in the 1% slow-mo hold (do not emit). */
   holdScale: 0.05,
   /** Real-time safety timeout for a waiting slot if slow-mo never releases (s). */
@@ -43,12 +44,14 @@ export const KNEE_TRAIL = {
   vaporWidthEnd: 0.56,
   /** Minimum world spacing between newly pushed vapor vertices (m). */
   minPointDist: 0.18,
-  /** Subdivide a single high-speed frame step above this length (m) to keep Catmull-Rom smooth. */
-  maxStepPerPoint: 0.85,
+  /** Subdivide a single high-speed frame step above this length (m) to keep Catmull-Rom smooth at 150 m/s. */
+  maxStepPerPoint: 1.25,
   /** Minimum smoothed speed to spawn subtle sonic shock rings (m/s). */
   ringMinSpeed: 30,
-  /** Travel distance between sonic shock rings (m) — inside 3–4 m spec. */
+  /** Minimum travel distance between sonic shock rings at low supersonic speeds (m). */
   ringEvery: 3.5,
+  /** Target world-time interval between sonic rings (s) so the max 5 spread across the flight at 150 m/s (~16.5 m apart). */
+  ringTimeStep: 0.11,
   /** Maximum sonic shock rings per flight. */
   ringMax: 5,
   /** Sonic ring diameter at birth (m). */
@@ -61,8 +64,8 @@ export const KNEE_TRAIL = {
   ringPeakOpacity: 0.28,
   /** Travel distance between tiny smoke wisps (m) — ~3 per metre. */
   smokeEvery: 0.34,
-  /** Cap smoke wisps spawned per frame per slot so a large dt spike never floods the ring. */
-  smokeMaxPerFrame: 5,
+  /** Cap smoke wisps spawned per frame per slot (2.5 m / 0.34 = 7.4 wisps/frame at 150 m/s, 60 Hz). */
+  smokeMaxPerFrame: 10,
   /** Smoke wisp peak opacity (<= 0.25 spec). */
   smokePeakOpacity: 0.22,
   smokeOpacityMin: 0.17,
@@ -75,6 +78,11 @@ export const KNEE_TRAIL = {
   smokeSize1Min: 0.095,
   smokeSize1Max: 0.125,
 } as const;
+
+/** Distance (m) between consecutive sonic rings at `speed` (m/s): spreads the max 5 across the flight instead of bunching. */
+export function kneeRingSpacing(speed: number): number {
+  return Math.max(KNEE_TRAIL.ringEvery, speed * KNEE_TRAIL.ringTimeStep);
+}
 
 const VEL_SMOOTH = 0.5;
 const RING_COLOR = hot(0xc6dcf0, 0.50);
@@ -192,7 +200,7 @@ interface TrailSlot {
   flightAge: number;
   flown: number;
   peakSpeed: number;
-  ringAccum: number;
+  ringPhase: number;
   rings: number;
   smokeAccum: number;
   hasPrev: boolean;
@@ -219,7 +227,7 @@ function makeSlot(): TrailSlot {
     flightAge: 0,
     flown: 0,
     peakSpeed: 0,
-    ringAccum: 0,
+    ringPhase: 0,
     rings: 0,
     smokeAccum: 0,
     hasPrev: false,
@@ -278,8 +286,8 @@ export class KneeTrailPool {
     slot.flightAge = 0;
     slot.flown = 0;
     slot.peakSpeed = 0;
-    // Offset first ring ~1.6 m downrange so it reads cleanly past the contact kickBurst ring.
-    slot.ringAccum = KNEE_TRAIL.ringEvery * 0.55;
+    // Offset first ring 0.45 spacings downrange (~7.4 m at 150 m/s) so it reads cleanly past the contact kickBurst ring.
+    slot.ringPhase = 0.55;
     slot.rings = 0;
     slot.smokeAccum = 0;
     slot.hasPrev = false;
@@ -516,7 +524,7 @@ export class KneeTrailPool {
       this.pushPoint(s, from.x, from.y, from.z, Math.min(dt, 0.05), startFlown);
     }
     if (stepLen > KNEE_TRAIL.maxStepPerPoint) {
-      const segs = Math.min(4, Math.ceil(stepLen / KNEE_TRAIL.maxStepPerPoint));
+      const segs = Math.min(6, Math.ceil(stepLen / KNEE_TRAIL.maxStepPerPoint));
       for (let k = 1; k <= segs; k++) {
         const t = k / segs;
         this.pushPoint(
@@ -554,17 +562,17 @@ export class KneeTrailPool {
     speed: number,
   ): void {
     if (speed <= KNEE_TRAIL.ringMinSpeed || s.rings >= KNEE_TRAIL.ringMax) return;
-    const prevAccum = s.ringAccum;
-    s.ringAccum += stepLen;
+    const spacing = kneeRingSpacing(speed);
+    s.ringPhase += stepLen / spacing;
     const nx = (to.x - from.x) / stepLen;
     const ny = (to.y - from.y) / stepLen;
     const nz = (to.z - from.z) / stepLen;
     const now = this.core.now;
 
-    while (s.ringAccum >= KNEE_TRAIL.ringEvery && s.rings < KNEE_TRAIL.ringMax) {
-      s.ringAccum -= KNEE_TRAIL.ringEvery;
-      const distIntoStep = Math.max(0, stepLen - s.ringAccum);
-      const t = stepLen > 1e-5 ? Math.min(1, Math.max(0, (distIntoStep + (prevAccum < 0 ? 0 : 0)) / stepLen)) : 1;
+    while (s.ringPhase >= 1 && s.rings < KNEE_TRAIL.ringMax) {
+      s.ringPhase -= 1;
+      const distBack = s.ringPhase * spacing;
+      const t = stepLen > 1e-5 ? Math.min(1, Math.max(0, 1 - distBack / stepLen)) : 1;
       const rx = from.x + (to.x - from.x) * t;
       const ry = from.y + (to.y - from.y) * t;
       const rz = from.z + (to.z - from.z) * t;

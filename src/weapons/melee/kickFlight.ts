@@ -19,7 +19,8 @@ import * as THREE from 'three';
 import { confirmKickKill } from './kickKill';
 import { CG, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type GoreSystem, type RayHit } from '../../core/contracts';
 import { toldKill, type EnemyInstance, type KickMove } from '../../core/gameplay';
-import { KICK_RULES } from './kickData';
+import { FLYING_KNEE, KICK_RULES } from './kickData';
+import { bossHit } from '../data';
 import { WALL_FLOAT, WALL_LIFT_GAIN, WALL_LIFT_MAX, WALL_LIFT_MIN } from '../../enemies/wallHold';
 import { splatsOnWall } from '../../enemies/kickKills';
 import { SPLAT_FORCE_PER_SPEED } from './kickGore';
@@ -63,8 +64,11 @@ export function inTheAir(gore: Pick<GoreSystem, 'downed' | 'centerOf'>, char: Ch
 /** A bowl hit's damage and force by the body's speed (plan 3.11). */
 export const bowlDamage = (speed: number): number => Math.min(BOWL.damageMax, BOWL.damageBase + BOWL.damagePer * (speed - BOWL.minSpeed));
 export const bowlForce = (speed: number): number => Math.min(BOWL.forceMax, BOWL.forceBase + BOWL.forcePer * (speed - BOWL.minSpeed));
-/** A splat's damage by the body's speed into the wall (plan 3.12). */
-export const splatDamage = (speed: number): number => Math.min(SPLAT.damageMax, SPLAT.damageBase + SPLAT.damagePer * (speed - SPLAT.minSpeed));
+/** A splat's damage by the body's speed into the wall (plan 3.12). High-speed flying-knee wall impacts are always lethal. */
+export const splatDamage = (speed: number): number =>
+  speed >= FLYING_KNEE.splatLethalSpeed
+    ? FLYING_KNEE.splatLethalDamage
+    : Math.min(SPLAT.damageMax, SPLAT.damageBase + SPLAT.damagePer * (speed - SPLAT.minSpeed));
 
 interface Flight {
   active: boolean;
@@ -75,6 +79,7 @@ interface Flight {
   self: EnemyInstance | null;
   uid: number;
   splats: boolean;
+  knee: boolean;
   splatted: boolean;
   left: number;
   age: number;
@@ -120,7 +125,7 @@ export class KickFlight {
   constructor(private readonly ctx: Ctx) {
     for (let i = 0; i < BOWL.slots; i++) {
       this.slots.push({
-        active: false, char: null, corpse: blankHit(), self: null, uid: 0, splats: true, splatted: false, left: 0, age: 0, flown: 0,
+        active: false, char: null, corpse: blankHit(), self: null, uid: 0, splats: true, knee: false, splatted: false, left: 0, age: 0, flown: 0,
         hasPrev: false, prev: new THREE.Vector3(), hasVel: false, vel: new THREE.Vector3(), struck: new Int32Array(BOWL.maxStruck), count: 0, hold: 0, lift: 0, holdAt: new THREE.Vector3(),
       });
     }
@@ -204,6 +209,10 @@ export class KickFlight {
       }
       const way = this.way.subVectors(here, f.prev);
       const step = way.length();
+      if (!f.hasVel && step <= 1e-4) {
+        f.prev.copy(here);
+        continue;
+      }
       // The body's velocity, smoothed over a few frames: physics takes one, two or no sub-steps in a frame, and a frame's
       // own step alone reads 13, 6, 6, 12 m/s for a body flying at 8.
       way.divideScalar(dt);
@@ -211,10 +220,11 @@ export class KickFlight {
       else f.vel.copy(way);
       f.hasVel = true;
       const speed = f.vel.length();
-      // Metres flown before this step: a body that had flown `splat.maxFlown` already is past splatting.
+      // Metres flown before this step: a body that had flown `maxFlown` already is past splatting.
       const flown = f.flown;
       f.flown += step;
-      if (f.splats && !f.splatted && flown <= SPLAT.maxFlown && speed > 1e-3 && this.splat(f, Math.max(step, speed * dt), speed)) {
+      const maxFlown = f.knee ? FLYING_KNEE.splatMaxFlown : SPLAT.maxFlown;
+      if (f.splats && !f.splatted && flown <= maxFlown && speed > 1e-3 && this.splat(f, Math.max(step, speed * dt), speed)) {
         f.prev.copy(here);
         continue;
       }
@@ -233,6 +243,7 @@ export class KickFlight {
   private begin(f: Flight, move: KickMove): void {
     f.active = true;
     f.splats = !NO_SPLAT.has(move);
+    f.knee = move === 'flyingKnee';
     f.splatted = false;
     f.left = BOWL.watch;
     f.age = 0;
@@ -241,6 +252,11 @@ export class KickFlight {
     f.hasVel = false;
     f.count = 0;
     f.hold = 0;
+    const here = this.centerOf(f);
+    if (here) {
+      f.prev.copy(here);
+      f.hasPrev = true;
+    }
     this.stats.watched++;
   }
 
@@ -298,6 +314,7 @@ export class KickFlight {
       info.dir.normalize();
       info.bone = 2;
       info.region = 'chest';
+      info.pierces = undefined;
       const result = enemies.applyDamage(e, info);
       this.stats.bowled++;
       const killed = result !== undefined && result !== null && toldKill(result);
@@ -334,12 +351,13 @@ export class KickFlight {
       const info = this.info;
       info.source = 'wallSplat';
       info.type = 'crush';
-      info.amount = splatDamage(into);
+      info.amount = bossHit(e.isBoss, splatDamage(into));
       info.force = Math.max(1, Math.round(into * SPLAT_FORCE_PER_SPEED));
       info.point.copy(f.prev);
       info.dir.copy(ray.normal).negate();
       info.bone = 2;
       info.region = 'chest';
+      info.pierces = into >= FLYING_KNEE.splatLethalSpeed && !e.isBoss ? true : undefined;
       const result = ctx.enemies?.applyDamage(e, info);
       const killed = result !== undefined && result !== null && toldKill(result);
       // The kicker's: a body their kick threw killed him (kickKill.ts), heard and marked red as the kick's own kill.

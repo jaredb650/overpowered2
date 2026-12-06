@@ -214,7 +214,7 @@ export class WoundSystem {
     const legs = zone === 'thigh' || zone === 'innerThigh';
     const limb = legs || zone === 'hand' || zone === 'arm' || zone === 'shoulder';
     if (!limb && share >= T.overwhelming) return true;
-    if (fatal && d.slicePlaneNormal) return true;
+    if (fatal && (d.slicePlaneNormal || d.source === 'flyingKnee')) return true;
     if (share < T.graze && !fatal) return false;
     if (b.condition === 'mortal' || b.floored) {
       if (b.piledOn(share, this.w.now)) return true;

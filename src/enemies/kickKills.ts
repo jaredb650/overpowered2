@@ -330,6 +330,10 @@ export class KickKills {
     slot.trail = 0;
     slot.hasPrev = false;
     slot.hasVel = false;
+    if (this.ctx.gore.centerOf?.(char, this.here)) {
+      slot.prev.copy(this.here);
+      slot.hasPrev = true;
+    }
     watched.add(char);
     splatted.delete(char);
     if (uid > 0) this.remember(uid, char, severAt);
@@ -376,6 +380,10 @@ export class KickKills {
       }
       const step = this.step.subVectors(here, w.prev);
       const length = step.length();
+      if (!w.hasVel && length <= 1e-4) {
+        w.prev.copy(here);
+        continue;
+      }
       step.divideScalar(dt);
       if (w.hasVel) w.vel.lerp(step, VEL_SMOOTH);
       else w.vel.copy(step);
