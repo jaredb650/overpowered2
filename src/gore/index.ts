@@ -24,7 +24,7 @@ import { DryTuning, tickFlesh } from './cooked';
 import { ChunkField, scatter, type ChunkKind } from './chunks';
 import { ImpactEvents, impactKind, ImpactTuning, type ImpactMeta, type RagdollMaterial } from './impacts';
 import { CollapseDrive, impactStrength, MASS_PASS, MuscleTuning, STAND_PASS, STRENGTH_PASS, WEIGHT_PASS, type CollapseOptions, type DownedBody, type KnockdownOptions, type LimbStrength, type MuscleState } from './muscles';
-import { BodyFilter, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE, throwShare } from './rag';
+import { BodyFilter, CCD_ON, fillVelocity, LimbFilter, measureAnimVelocity, Rag, RagTuning, type RagPart, SEED_STRIDE, throwShare } from './rag';
 import { markKitImpact, rayKit, raySkin } from './surface';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
@@ -1642,13 +1642,13 @@ export class Gore implements GoreSystem {
    * most) this is a launch: a body flies, lands and is heard landing. For a character gore has (dead, or down and alive) or
    * a corpse hit. False if there is nothing to throw.
    */
-  fling(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep = 0): boolean {
+  fling(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep = 0, max: number = GoreTuning.flingMax): boolean {
     const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
     if (body instanceof DeadBody && (body.sinking >= 0 || body.vapor >= 0)) return false;
-    return body !== null && this.throwChain(body, impulse, keep);
+    return body !== null && this.throwChain(body, impulse, keep, max);
   }
 
-  private throwChain(target: PinTarget, push: THREE.Vector3, keep: number): boolean {
+  private throwChain(target: PinTarget, push: THREE.Vector3, keep: number, max: number = GoreTuning.flingMax): boolean {
     const rag = target.rag;
     const force = push.length();
     if (!rag || force < 1e-3 || !Number.isFinite(force)) return false;
@@ -1662,7 +1662,7 @@ export class Gore implements GoreSystem {
     const whole = target instanceof DeadBody;
     // A loose limb's `info` is the whole body's: it is as heavy as its own chain.
     const mass = Math.max(1, whole ? Math.max(target.info.mass, rag.mass) : rag.mass);
-    const speed = Math.min((force * DevFlags.force) / mass, GoreTuning.flingMax) * rag.throwScale;
+    const speed = Math.min((force * DevFlags.force) / mass, max) * rag.throwScale;
     const velocity = _flingV.copy(impulse).multiplyScalar(speed / force);
     // On its feet (stumbling, or dying there) it leaves them with the throw.
     rag.muscle?.loseFooting('thrown');
@@ -1674,6 +1674,8 @@ export class Gore implements GoreSystem {
       part.v.multiplyScalar(keep).add(velocity);
       part.body.setLinvel(part.v, true);
     }
+    // Fast enough to pass through a wall in one physics step: swept collision until it slows (rag.ts `CCD_ON`).
+    if (speed >= CCD_ON) rag.sweep(true);
     // The limbs trail the trunk, as a blast's throw has them.
     rag.muscle?.kick(impulse.divideScalar(force), clamp(speed / GoreTuning.flingMax) * (whole ? massShare(rag.info.mass, MuscleTuning.blastMassExp) : 1));
     rag.pushed = true;
@@ -2602,6 +2604,8 @@ export class Gore implements GoreSystem {
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null {
     // A head swelling to burst is not cut off whole meanwhile: it bursts.
     if (region === 'head' && this.headGoing(char)) return null;
+    // A waist split detaches the upper torso: burst any swelling head now before its chain leaves `char`.
+    if (region === 'abdomen') this.burstHeadEarly(char);
     const info = rigInfo(char.rig);
     const bone = info.severBone.get(region);
     if (bone === undefined) return null;

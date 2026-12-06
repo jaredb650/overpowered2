@@ -782,7 +782,7 @@ export interface GoreSystem extends GameSystem {
    * Throws a whole body as one, at the speed `impulse` (newton-seconds) gives its mass: a character gore has (dead, or down
    * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
    */
-  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
+  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number, max?: number): boolean;
   /**
    * Holds a loose piece (a corpse hit, e.g. `SeverResult.limb`) by its bone at the world point `at` this frame: the bone is
    * driven there and the rest of the piece comes with it, gravity off. `at` null lets go, every part at `velocity` (m/s).

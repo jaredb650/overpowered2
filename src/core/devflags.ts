@@ -37,6 +37,11 @@ export const DevFlags = {
   /** Master multiplier on every push a body takes. */
   force: 1,
   /**
+   * A flying kick's kill always does this (weapons/melee/kickGore.ts): `limbs`, `head`, `chest` or `mix` (`?kickgore=head`, or
+   * the lab's `flags.kickGore`), to look at each. Empty: the roll.
+   */
+  kickGore: query?.get('kickgore') ?? '',
+  /**
    * The gore update's hit reactions (docs/notes/gore-update.md, lane "react"), each with its URL switch, so the game can be
    * played with and without one. `flinch` (`?flinch=0`): every hit shows, in the shape and at the size of the update; off,
    * the small nod from before it. `clutch` (`?clutch=0`): a hand to the wound and a hurt posture on a plain flinch too.

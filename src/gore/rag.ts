@@ -93,6 +93,13 @@ export function throwShare(torque: number): number {
   return Math.min(1 + (torque - 2.4) * 0.5, 2);
 }
 
+/**
+ * A chain thrown at this speed or more (m/s) gets swept collision on every part, so a body flying at a flying knee's 43 m/s
+ * (2026-12-06) meets the wall instead of passing through it in one physics step; off again once it slows under `CCD_OFF`.
+ */
+export const CCD_ON = 18;
+export const CCD_OFF = 9;
+
 export const RagTuning = {
   /**
    * The tempo of a fall: the share of world gravity a body falls under, 0.5..1. World gravity is 19, about twice the real
@@ -485,6 +492,8 @@ export class Rag {
   gravity = 1;
   /** Gore pushed the chain since the last `measure`, so what its momentum did then says nothing about the floor. */
   pushed = false;
+  /** Swept collision is on for every part: a throw at `CCD_ON` m/s or more (a flying knee's 43) would pass through a wall. */
+  private ccd = false;
   /** Falling at full gravity until it lands. */
   private lofted = false;
   /** Landed last frame, at full gravity: takes the dial on this one. */
@@ -1230,9 +1239,17 @@ export class Rag {
     const room = Math.max(0, maxSpeed * throwScale * Math.max(force, 1) - first.v.dot(impulse) / length);
     const speed = Math.min(((length * force) / mass) * throwScale, room);
     for (const part of this.parts) part.body.applyImpulse(_d.copy(impulse).multiplyScalar((speed * part.mass) / length), true);
+    if (speed + first.v.dot(impulse) / length >= CCD_ON) this.sweep(true);
     this.pushed = true;
     this.velFresh = false;
     this.droveSleeping = false;
+  }
+
+  /** Swept collision (Rapier CCD) on every part, on or off: on for a fast throw, off by `measure` once it slows. */
+  sweep(on: boolean): void {
+    if (this.ccd === on) return;
+    this.ccd = on;
+    for (const part of this.parts) part.body.enableCcd(on);
   }
 
   /**
@@ -1480,6 +1497,7 @@ export class Rag {
     this.momentum = momentum;
     this.mass = mass;
     this.speed = Math.sqrt(v);
+    if (this.ccd && mass > 0 && momentum / mass < CCD_OFF) this.sweep(false);
     this.age += dt;
     // Smoothed horizontal slide speed (full-gravity equivalent) when moving along a surface rather than airborne.
     const comVx = mass > 0 ? px / mass : 0;

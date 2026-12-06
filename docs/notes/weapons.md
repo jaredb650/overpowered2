@@ -166,6 +166,56 @@ The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4
 - **Rig:** `ViewmodelRig.kick?(move, seconds, variant?)`, `kickHit?(strength)` and `kickAim?(metres)`; `Legs.hit()` stamps
   `KickFrame.hitT`.
 
+## Flying kick kills tear him apart; the knee launches comically hard; the side kick bursts and brakes (2026-12-06)
+
+Owner: "the sound for killing someone with a kick is super violent, but then you see their body and it's pretty much
+untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
+
+- **Kill gore** (`melee/kickGore.ts`, used by `enemies/damage.ts` `kickGoreDeath`): a kill by a flying move (`FLYING_KILL_SOURCES`:
+  dive kick, flying side kick, flying knee, tornado, wall kick, dash kick, boost kick, vault kick) always throws a blood puff 0.35 m
+  out along the kick (`bloodPuff` 'blowout' x1.1, `bloodHit` 1.6, a `gib_squelch` at 0.75) and does one of: `limbs` (1 or 2,
+  45 % two), `head` (a full burst), `chest` (gore `blowOut` along the kick, in at the front of his chest: ribs, a lung or the
+  heart out of his back, the inside open to the spine), `mix` (one limb and the chest). Weights [limbs, head, chest, mix]:
+  35/25/25/15; the knee and the dive kick 15/35/40/10; the side kick and the boost kick 55/15/15/15. The chest goes before the
+  throw, the head and the limbs after it; a torn limb is set at 1.05 to 1.2 times his throw, 1.5 to 4 m/s up and up to 2.5 m/s
+  sideways (`holdPart`), so the pieces fly with him. Non-killing kicks and ground kicks: unchanged. He no longer grunts the kick
+  grunt when his head went.
+- **His flight & wall splat** (`enemies/kickKills.ts`, `DamageModel.kickKills`, ticked by `EnemyManager.update` on every screen;
+  toned down on `kick/splat-tone`): for 1.6 s a blood trail (a 0.55 strand every 0.06 s and a drop every other one while he flies
+  at 4 m/s or more). On the first wall he meets at 7 m/s or more into it (and on any lethal `wallSplat` via `enemies/damage.ts`
+  `wallSplatDeath`), **no full gib** is produced at any speed. Instead it paints a big speed-scaled wall splatter
+  (`wallSplatterSize`: ~1.0 m at 10 m/s to ~2.5 m at 40+ m/s via `decals.big` `sheet` + `burst` and `decals.run`) plus a short
+  blood spray off the wall (`bloodSpray`/`bloodHit`/`bloodPuff`, `stomp_impact`, `gib_squelch`) and applies speed-scaled extra
+  damage to remaining parts (`rollSplatGore`, reusing `headshot(..., 'burst')` and `sever` + `holdPart` bouncing back off the
+  wall): `< 12 m/s` splatter only; `12–28 m/s` one extra wound (45 % head burst if head intact, else 1 limb preferring the wall
+  side); `>= 28 m/s` head burst if intact plus 1–2 limbs, or 15 % waist split (`abdomen` sever) instead of limbs. `KickFlight`
+  no longer holds such a body to the wall (`splatsOnWall`); non-lethal wall splats on live men are unchanged.
+- **The flying knee** throws a trooper at **43.4 m/s** (was 23.8): `FLYING_KNEE.throw` 31 away (was 17), 1.6 up (was 1.0), cap
+  `throwCap` 45 (was 28), 1.67 times the next hardest (the dash kick's 26). In the air the same (gore's `fling` takes a cap
+  of its own now; the juggle passes the knee's 45 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32
+  (was 24). **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under `CCD_OFF` 9): Rapier CCD on every part of a chain
+  shoved or flung that fast, so a body at 43 m/s meets the wall instead of passing through it.
+- **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):
+  the press puts you at clamp(fwd + 14, 34, max(42, fwd)) m/s (was clamp(fwd + 10, 23, 30): 1.48 times), held for 0.05 s, then
+  eased at 30/s toward the dive kick's lurch for the same run-up (`diveLurch`: max(fwd + 8.5, 16.5)) x `cruise` 1.0, never under
+  your speed before the press. Lift 0.6 (was 0.8), gravity 85 % held off to 0.12 s (was 0.34). Measured in the game from the
+  top of a standing jump (press to landing): the dive kick 6.46 m, the side kick 8.07 m (1.25 times; its speed 34 at the press,
+  22.9 at 0.08 s, 16.5 by 0.18 s). It went about 14 m before (23 m/s for 0.61 s; 2.2 times the dive kick). Homing:
+  `magnetSpeed` 32 (was 22).
+- **Co-op:** the host is authoritative for both kill gore and wall splat outcomes. Kill gore rides on `kill` as `kg` bits 0..6
+  (`packKickGore`: kind + 1 in bits 0..2, limb mask in bits 3..6), and lethal `wallSplat` outcomes pack into `kg` bits 7..13
+  (`packKickWire` / `packSplatGore`: splat present in bit 7, head in bit 8, split in bit 9, limb mask in bits 10..13). In-flight
+  kick-killed corpse wall splats emit `kick:splat` on the host, sent as `ksplat` (`net/world/hits.ts`, `pack.ts` `WORDS`
+  appended; `hitWire.ts` `SOURCES` untouched), and guests apply the host's exact outcome via `KickKills.applyRemote`.
+- **Lab:** `?kickgore=limbs|head|chest|mix` (or `__lab.flags.kickGore`) forces the kill outcome, to look at each.
+- **Tests:** `melee/kickGore.test.ts` (kill roll/weights/wire, `wallSplatterSize` scaling, `rollSplatGore` speed bands and
+  remaining-part rules, `packSplatGore` / `packKickWire` round-trips), `enemies/kicks.test.ts` (kill gore, no gib on any wall
+  splat, `< 12` / `12–28` / `>= 28` m/s splat damage, splatter growth with speed, severed limb bounce away from wall, non-lethal
+  splat unchanged, co-op host/guest splat authority), `net/world/hitWire.test.ts` (`ksplat` + extended `kill.kg` wire tests),
+  `melee/kick.test.ts` (side kick burst/distance).
+- **Clips:** `tools/scripts/kick-reel.mjs` chapters `kgKnee`, `kgWall`, `kgDive`, `kgSide` (with the free launches side by side),
+  `kgDash`.
+
 ## Air kicks: flying side kick and flying knee (2026-12-05)
 
 F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
