@@ -815,7 +815,9 @@ export class Rig implements ViewmodelRig {
     _bd.y += T.rain;
     _bd.normalize();
     const def = this.def;
-    if (def) {
+    // In a katana execution the blade in the hands is the scene's own (ExecHands' prop, with its own blood, shaken clean at
+    // the end); the player's sword is put away under it and comes back as it went.
+    if (def && !(def.id === 'sword' && this.execHands?.owns)) {
       let coat = this.coats.get(def.id);
       if (!coat) this.coats.set(def.id, coat = new BloodCoat());
       def.model.root.getWorldQuaternion(_bq).invert();

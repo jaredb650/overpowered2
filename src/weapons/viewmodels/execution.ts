@@ -70,6 +70,15 @@ const _one = new THREE.Vector3(1, 1, 1);
 const _sh = new THREE.Vector3();
 const _g = new THREE.Matrix4();
 const _tq = new THREE.Quaternion();
+const _ec = new THREE.Vector3();
+const _ea = new THREE.Vector3();
+const _eq = new THREE.Quaternion();
+
+/**
+ * Sockets where a palm presses flat on the end of a prop (the katana's pommel) rather than wrapping it. Inside a scene's
+ * `turns` window (`ExecHands.slideOnEnds`) a hand on one of these slides round the end instead of turning with the prop.
+ */
+export const PALM_ON_END: ReadonlySet<string> = new Set(['pommelL']);
 
 /** Every mod part of a gun (its own part and any it shows with it), hidden; returned so they can be hidden again. */
 function bare(def: ViewDef): THREE.Object3D[] {
@@ -150,6 +159,10 @@ export class ExecHands {
   readonly katana: KatanaProp;
   /** Seconds on the clock the katana's ribbon ages by: `solve(now)` sets it, or it steps 1/60 a solve without one. */
   private now = 0;
+  /** Inside a `turns` window: hands on `PALM_ON_END` sockets slide round the end (`slideOnEnds`). */
+  private sliding = false;
+  /** Per such socket, the hand's frame and palm normal when the window started (view space). */
+  private readonly slideRefs = new Map<string, { q: THREE.Quaternion; axis: THREE.Vector3 }>();
 
   constructor(
     kit: Kit,
@@ -236,6 +249,34 @@ export class ExecHands {
     const h = p.hand === 'R' ? this.R : this.L;
     _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv).multiply(socketOf(p, socket, p.sockets));
     _w.decompose(outP, outQ, _s);
+    if (this.sliding && PALM_ON_END.has(socket)) this.slideOnEnd(socket, outP, outQ);
+  }
+
+  /**
+   * Turns the sliding on or off: the core calls it every frame with whether the scene's time is inside one of its `turns`
+   * windows (the stab's twist). While on, a palm pressed on the end of the prop (`PALM_ON_END`: the left palm on the
+   * katana's pommel) follows the end's place and the hilt's direction but keeps the turn about the hilt it had when the
+   * window started: a flat palm on a round pommel lets the hilt turn under it, so the right hand's grip takes the whole
+   * twist and the left wrist stays as it was. Off, every socket is rigid, as before.
+   */
+  slideOnEnds(on: boolean): void {
+    if (!on && this.slideRefs.size > 0) this.slideRefs.clear();
+    this.sliding = on;
+  }
+
+  /** The rigid socket frame (outP, outQ) made to slide: the same palm point, the hand turned only as far as the hilt swung. */
+  private slideOnEnd(socket: string, outP: THREE.Vector3, outQ: THREE.Quaternion): void {
+    // The palm faces the hand frame's -Y; on an end socket that is along the hilt.
+    palmOf(outP, outQ, _ec);
+    _ea.set(0, -1, 0).applyQuaternion(outQ);
+    const ref = this.slideRefs.get(socket);
+    if (!ref) {
+      this.slideRefs.set(socket, { q: outQ.clone(), axis: _ea.clone() });
+      return;
+    }
+    // The start's frame swung (no twist) from the start's palm normal to this frame's: the hilt's direction followed.
+    outQ.copy(_eq.setFromUnitVectors(ref.axis, _ea).multiply(ref.q));
+    outP.copy(_ec).sub(_v.copy(PALM_IN_HAND).applyQuaternion(outQ));
   }
 
   /**
@@ -288,6 +329,7 @@ export class ExecHands {
   /** Takes both arms from the gun (a scene starts) or gives them back. Props are put away either way. */
   own(on: boolean): void {
     this.owns = on;
+    this.slideOnEnds(false);
     this.R.shown = this.L.shown = false;
     this.R.trigger = this.L.trigger = 0;
     for (const p of this.propList) {

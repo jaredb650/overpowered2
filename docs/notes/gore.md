@@ -975,6 +975,11 @@ touched. The wound soaks and runs down his front (`bleedWound` tier 3, without a
 blade; the plan's contract had no flag for it, so `opts.vaporize` was added): sparks and embers on the same beats, a light
 on the first and a burn mark, no blood at all (no smoke: `fx.smoke` at this size drew a grey box round his head). A body burnt through puffs ash.
 
+**A cauterized cut** (`Gore.sever` with `damage.vaporize`, the energy blade; branch `katana/engine-fix`). Treated as a body
+burnt through is: dry, so no arterial rope from the stump (`SpurtField`), no stump spray, no blood trail on the piece, no
+guts, an ash puff in place of the blood hit; and sparks (8, 0xffb060) and 3 embers at the stump. The executions core's
+`api.sever` sets `vaporize` with the energy blade, so an energy beheading no longer spurts (`cauterize.test.ts`).
+
 **The blood shake** (`Gore.flickLine(from, dir, length, kind)`). A cast-off line (`BloodField.castOff`, its decal `length`
 across) on the floor under the middle of the line, which starts under `from` and runs `length` along `dir` made level; six
 drops thrown off the point at 2.2 to 4.2 m/s. `scorch`: a strip 1 cm wide and `length` long laid 3 mm over the floor, glowing

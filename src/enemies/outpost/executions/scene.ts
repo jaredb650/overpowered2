@@ -509,6 +509,13 @@ export function topOf(char: CharacterInstance, p: VictimPoint, out: THREE.Vector
   return out;
 }
 
+/** True when `t` is inside one of these windows (a scene's `turns`), ends included. */
+export function inWindows(w: readonly { from: number; to: number }[] | undefined, t: number): boolean {
+  if (!w) return false;
+  for (const x of w) if (t >= x.from && t <= x.to) return true;
+  return false;
+}
+
 /** A direction in his body axes (from his root's yaw only) turned into the world, written to `out`. */
 export function bodyDir(yaw: number, d: V3, out: THREE.Vector3): THREE.Vector3 {
   const c = Math.cos(yaw), s = Math.sin(yaw);
