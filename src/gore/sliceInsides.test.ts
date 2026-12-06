@@ -711,5 +711,55 @@ describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
     cHead.root.removeFromParent();
     cNoRag.root.removeFromParent();
   });
+
+  it('always binds BackSide cut-muscle lining (matCount=3, Group 2) on organic cuts including limbs and flat LOD, never on machines', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+
+    // 1) Organic limb cut (solid cap, no open cavity): still gets Group 2 BackSide lining so clothing insides never show.
+    const cLimb = spawnHusk(0, 0);
+    const limbPt = new THREE.Vector3(0, 0.65, 0);
+    const limbHalves = gore.sliced.cut(cLimb, limbPt, new THREE.Vector3(0, 1, 0), makeDamage(limbPt));
+    expect(limbHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of limbHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+      const liningMat = (h.mesh.material as THREE.Material[])[2]!;
+      expect(liningMat.side).toBe(THREE.BackSide);
+    }
+
+    // 2) Organic far-distance flat LOD cut: still gets Group 2 BackSide lining.
+    camera.position.set(0, 1.5, 40);
+    camera.updateMatrixWorld(true);
+    const cFlat = spawnHusk(2, 0);
+    const flatPt = new THREE.Vector3(2, 1.03, 0);
+    const flatHalves = gore.sliced.cut(cFlat, flatPt, new THREE.Vector3(0, 1, 0), makeDamage(flatPt));
+    expect(flatHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of flatHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+    }
+
+    // 3) Machine cut: keeps 2 materials (no red meat lining).
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cMach = spawnHusk(-2, 0);
+    const machPt = new THREE.Vector3(-2, 1.03, 0);
+    const machHalves = gore.sliced.cut(cMach, machPt, new THREE.Vector3(0, 1, 0), makeDamage(machPt), 0, true);
+    expect(machHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of machHalves) {
+      expect(h.side.hasLining).toBe(false);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(2);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2)).toBe(false);
+    }
+    cMach.root.removeFromParent();
+
+    gore.clear();
+    cLimb.root.removeFromParent();
+    cFlat.root.removeFromParent();
+  });
 });
+
 

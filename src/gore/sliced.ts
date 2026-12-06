@@ -1557,7 +1557,9 @@ export class SliceField {
   /** Fired when a half hands off from rigid `InstancedMesh` to live `Rag` so hanging ropes re-anchor onto its bone. */
   onReanchor: ((oldOwner: THREE.Object3D, newTarget: THREE.Object3D, newOwner: THREE.Object3D) => void) | null = null;
 
-  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {}
+  constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {
+    this.cavityWall();
+  }
 
   get count(): number {
     return this.halves.length;
@@ -1683,22 +1685,83 @@ export class SliceField {
     return this.capMaterial;
   }
 
-  /** BackSide glistening dark crimson lining for open body/head cavities so zero sky/background leaks through at any angle. */
+  /** BackSide glistening procedural 3D fibrous red cut-muscle lining so open cavities, slivers, and inner walls read as wet muscle tissue. */
   private cavityWall(): THREE.Material {
     if (this.cavityWallMaterial) return this.cavityWallMaterial;
     const m = new THREE.MeshPhysicalMaterial({
-      color: 0x240405,
-      roughness: 0.26,
+      color: new THREE.Color(0.46, 0.028, 0.032),
+      roughness: 0.22,
       metalness: 0,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.22,
-      emissive: new THREE.Color(0x120203),
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.18,
+      emissive: new THREE.Color(0x320507),
       side: THREE.BackSide,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 2,
     });
     cookable(m);
+    const cookHook = m.onBeforeCompile;
+    m.onBeforeCompile = (shader, renderer) => {
+      cookHook(shader, renderer);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vMuscleP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMuscleP = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vMuscleP;
+float muscleH = 0.0;
+float muscleHash(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(0.11, 0.23, 0.37));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float muscleNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(muscleHash(i), muscleHash(i + vec3(1, 0, 0)), f.x), mix(muscleHash(i + vec3(0, 1, 0)), muscleHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(muscleHash(i + vec3(0, 0, 1)), muscleHash(i + vec3(1, 0, 1)), f.x), mix(muscleHash(i + vec3(0, 1, 1)), muscleHash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z) * 2.0 - 1.0;
+}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 mp = vMuscleP;
+  float warp = muscleNoise(mp * 22.0 + 3.0);
+  // Striated muscle fascicles running longitudinally with cross-section bundle stipple, dark clefts, and pale fascia threads.
+  float grain = muscleNoise(vec3(mp.x * 240.0, mp.y * 44.0, mp.z * 240.0) + warp * 0.85);
+  float strand = muscleNoise(vec3(mp.x * 360.0, mp.y * 28.0, mp.z * 360.0) + warp * 1.1);
+  float bundle = muscleNoise(mp * 72.0 + 5.0);
+  float film = muscleNoise(mp * 110.0 + 11.0);
+  float cleft = smoothstep(0.18, -0.58, strand);
+  float sinew = smoothstep(0.68, 0.92, muscleNoise(vec3(mp.x * 190.0 + 9.0, mp.y * 22.0, mp.z * 190.0) + warp * 0.5));
+  diffuseColor.rgb *= 1.0 + grain * 0.34 + bundle * 0.24 - film * 0.14;
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.24, 0.06, 0.08), cleft * 0.72);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.66, 0.36, 0.30), sinew * 0.38);
+  muscleH = grain * 0.22 + bundle * 0.14 + 0.65 * sinew - 0.85 * cleft;
+}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance *= clamp(0.65 + muscleH * 0.55, 0.25, 1.35);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = clamp(roughnessFactor - muscleH * 0.06, 0.14, 0.92);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+{
+  vec3 msx = dFdx(-vViewPosition);
+  vec3 msy = dFdy(-vViewPosition);
+  vec3 mr1 = cross(msy, normal);
+  vec3 mr2 = cross(normal, msx);
+  float mdet = dot(msx, mr1);
+  vec2 mdh = vec2(dFdx(muscleH), dFdy(muscleH)) * 0.0013;
+  vec3 mgrad = sign(mdet) * (mdh.x * mr1 + mdh.y * mr2);
+  normal = normalize(abs(mdet) * normal - mgrad);
+}`)
+        .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+#ifdef USE_CLEARCOAT
+clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
+#endif`);
+    };
+    m.customProgramCacheKey = () => 'op2-cavity-muscle';
     this.cavityWallMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
     return this.cavityWallMaterial;
   }
@@ -1827,7 +1890,7 @@ export class SliceField {
    * every cut face dries (cooked.ts).
    */
   private meshFor(side: CutSide, skin: THREE.Material, burn: number): THREE.Mesh {
-    const mats = side.hasCavity ? [skin, this.cap(), this.cavityWall()] : [skin, this.cap()];
+    const mats = (side.hasLining || side.hasCavity) ? [skin, this.cap(), this.cavityWall()] : [skin, this.cap()];
     const mesh = new THREE.InstancedMesh(side.geometry, mats, 1);
     mesh.setMatrixAt(0, IDENTITY);
     mesh.setColorAt(0, burnTint(_tint, burn, 0, this.ctx.time.elapsed));
@@ -1891,8 +1954,14 @@ export class SliceField {
     }
 
     const cavityInfo = interiorGeo ? buildCavityOptions(char) : null;
+    const liningOnly: CavityOptions = { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
+    const cavityOpts: CavityOptions | undefined = machine
+      ? undefined
+      : cavityInfo
+        ? { ...cavityInfo.cavity, alwaysLining: true }
+        : liningOnly;
     const useBones = !machine && !interiorGeo;
-    let result = cutMesh(geometry, cutPoint, n, useBones ? this.crossings(char, cutPoint, n) : [], weld, undefined, cavityInfo?.cavity, wantRag);
+    let result = cutMesh(geometry, cutPoint, n, useBones ? this.crossings(char, cutPoint, n) : [], weld, undefined, cavityOpts, wantRag);
     if (result.above.length === 0 || result.below.length === 0) {
       // The swing plane missed the mesh. A sword kill must still cut, so move the plane onto the body.
       const hips = _o.setFromMatrixPosition(char.bones[0]!.matrixWorld).clone();
@@ -1915,7 +1984,8 @@ export class SliceField {
       }
       region = nextRegion;
       spillPlan = nextPlan;
-      result = cutMesh(geometry, cutPoint, n, !machine && !interiorGeo ? this.crossings(char, cutPoint, n) : [], weld, undefined, interiorGeo ? cavityInfo?.cavity : undefined, wantRag);
+      const retryCavity = machine ? undefined : (interiorGeo && cavityInfo ? { ...cavityInfo.cavity, alwaysLining: true } : liningOnly);
+      result = cutMesh(geometry, cutPoint, n, !machine && !interiorGeo ? this.crossings(char, cutPoint, n) : [], weld, undefined, retryCavity, wantRag);
     }
 
     let interiorAbove: (THREE.BufferGeometry | null)[] | null = null;
@@ -2203,22 +2273,27 @@ export class SliceField {
         : [];
 
       let localCavity: CavityOptions | undefined;
-      if (hasInterior && held.cavityInfo) {
-        const base = held.cavityInfo.cavity;
-        if (held.cavityInfo.headCenter) localHead.copy(held.cavityInfo.headCenter).sub(h.side.origin);
-        localCavity = {
-          trunkArea: base.trunkArea,
-          headArea: base.headArea,
-          headCenter: held.cavityInfo.headCenter ? localHead : undefined,
-          headRadius: held.cavityInfo.headRadius,
-          shouldOpen: base.shouldOpen
-            ? (area: number, center: THREE.Vector3) => base.shouldOpen!(area, worldProbe.copy(center).add(h.side.origin))
-            : undefined,
-          rimWidth: base.rimWidth,
-          bevelInset: base.bevelInset,
-          bevelDepth: base.bevelDepth,
-          buildLining: base.buildLining,
-        };
+      if (!held.machine) {
+        if (hasInterior && held.cavityInfo) {
+          const base = held.cavityInfo.cavity;
+          if (held.cavityInfo.headCenter) localHead.copy(held.cavityInfo.headCenter).sub(h.side.origin);
+          localCavity = {
+            trunkArea: base.trunkArea,
+            headArea: base.headArea,
+            headCenter: held.cavityInfo.headCenter ? localHead : undefined,
+            headRadius: held.cavityInfo.headRadius,
+            shouldOpen: base.shouldOpen
+              ? (area: number, center: THREE.Vector3) => base.shouldOpen!(area, worldProbe.copy(center).add(h.side.origin))
+              : undefined,
+            rimWidth: base.rimWidth,
+            bevelInset: base.bevelInset,
+            bevelDepth: base.bevelDepth,
+            buildLining: base.buildLining,
+            alwaysLining: true,
+          };
+        } else {
+          localCavity = { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
+        }
       }
 
       const r = cutMesh(h.side.geometry, localPoint, n, localCrossings, weldTable(h.side.geometry), most, localCavity, held.wantRag);
@@ -2555,8 +2630,9 @@ export class SliceField {
   ): Half {
     const { R, world } = this.ctx.physics;
     const cap = machine ? this.wreckCap() : this.cap();
+    const useLining = !machine && Boolean(side.hasLining || side.hasCavity);
     // A half is placed unturned at its origin, so the cut lies through its cap's centre along `n` in its own frame too.
-    const burn = damage.vaporize ? sear(skin, cap, n, side.capCenter) : null;
+    const burn = damage.vaporize ? sear(skin, cap, n, side.capCenter, useLining ? this.cavityWall() : undefined) : null;
     const mesh = burn ? new THREE.Mesh(side.geometry, burn.materials) : machine ? new THREE.Mesh(side.geometry, [skin, cap]) : this.meshFor(side, skin, char);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -2685,15 +2761,18 @@ export class SliceField {
   /** One plane of a job: the first cuts the baked body, each next one every piece so far. */
   private stepJob(job: CutJob): void {
     const plane = job.planes[job.done]!;
+    const liningOpts: CavityOptions | undefined = job.machine
+      ? undefined
+      : { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
     if (job.done === 0) {
       const geometry = job.geometry!;
-      let result = cutMesh(geometry, plane.point, plane.normal, job.crossings[0], job.weld);
+      let result = cutMesh(geometry, plane.point, plane.normal, job.crossings[0], job.weld, undefined, liningOpts);
       if (result.above.length === 0 || result.below.length === 0) {
         // As a plain slice: a kill must cut, so a plane that missed him is moved onto his body.
         const hips = _o.setFromMatrixPosition(job.char.bones[0]!.matrixWorld).clone();
         hips.y += job.char.rig.height * 0.1;
         (plane.point as THREE.Vector3).copy(hips);
-        result = cutMesh(geometry, hips, plane.normal, job.machine ? [] : this.crossings(job.char, hips, plane.normal), job.weld);
+        result = cutMesh(geometry, hips, plane.normal, job.machine ? [] : this.crossings(job.char, hips, plane.normal), job.weld, undefined, liningOpts);
       }
       geometry.dispose();
       job.geometry = null;
@@ -2707,7 +2786,7 @@ export class SliceField {
       job.pieces = [...result.above, ...result.below];
       return;
     }
-    job.pieces = this.split(job.pieces, plane, job.crossings[job.done]!);
+    job.pieces = this.split(job.pieces, plane, job.crossings[job.done]!, liningOpts);
     job.done++;
   }
 
@@ -2716,7 +2795,7 @@ export class SliceField {
    * No more than `KatanaSlice.maxPieces` come out of it: a piece cut when that is near keeps each side whole (islands
    * ride with it), and past it the rest are left uncut.
    */
-  private split(pieces: CutSide[], plane: CutPlane, crossings: readonly BoneCrossing[]): CutSide[] {
+  private split(pieces: CutSide[], plane: CutPlane, crossings: readonly BoneCrossing[], liningOpts?: CavityOptions): CutSide[] {
     const order = pieces.slice().sort((a, b) => boxVolume(b) - boxVolume(a));
     const out: CutSide[] = [];
     let count = pieces.length;
@@ -2732,7 +2811,7 @@ export class SliceField {
       }
       // A piece cut before has its cut face as its own vertices: welded by position, it is one piece with its skin, and
       // only what really is apart (a hand) comes off as its own.
-      const r = cutMesh(side.geometry, p, plane.normal, local, weldTable(side.geometry), most);
+      const r = cutMesh(side.geometry, p, plane.normal, local, weldTable(side.geometry), most, liningOpts);
       // The cut cannot always close a face that runs across two or more old cut faces: its outline is found as no loop at
       // all, and the new face is left open. Such a piece is kept whole for this plane instead.
       if (r.above.length > 0 && r.below.length > 0 && r.loops === 0) {
@@ -2956,7 +3035,7 @@ export class SliceField {
     ragRoot.updateMatrixWorld(true);
 
     const skeleton = makeSliceSkeleton(ragBones, prep.boneInverses);
-    const outerMats = h.side.hasCavity ? [prep.skin, this.cap(), this.cavityWall()] : [prep.skin, this.cap()];
+    const outerMats = (h.side.hasLining || h.side.hasCavity) ? [prep.skin, this.cap(), this.cavityWall()] : [prep.skin, this.cap()];
     const outerSkin = new THREE.SkinnedMesh(h.side.geometry, outerMats);
     outerSkin.castShadow = true;
     outerSkin.receiveShadow = true;
@@ -3180,7 +3259,7 @@ export class SliceField {
 
   warm(side: CutSide, skin: THREE.Material): void {
     // And the burning copies (sear.ts), so the energy blade's first cut does not compile them mid-swing.
-    const burn = sear(skin, this.cap(), _up, side.capCenter);
+    const burn = sear(skin, this.cap(), _up, side.capCenter, this.cavityWall());
     const meshes: { mesh: THREE.Mesh; disposeGeo?: THREE.BufferGeometry; isBurn?: boolean }[] = [
       { mesh: this.meshFor(side, skin, 0) },
       { mesh: new THREE.Mesh(side.geometry, burn.materials), isBurn: true },
