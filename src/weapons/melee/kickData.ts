@@ -93,8 +93,9 @@ export const DIVE_KICK = {
   magnetMinDot: 0.48,
   /** Horizontal homing velocity toward a locked enemy's chest (m/s). */
   magnetSpeed: 17.5,
-  /** Free air-lurch forward speed when no enemy is in range (3rd-dash movement tech, m/s). */
+  /** Free air-lurch forward speed when no enemy is in range (3rd-dash movement tech, m/s): your speed + `lurchAdd`, at least this. */
   lurchSpeed: 16.5,
+  lurchAdd: 8.5,
   /** Minimum vertical velocity granted on a free dive-kick air-lurch so it carries cleanly across gaps. */
   lurchLift: 2.8,
   /** Upward bounce velocity off an enemy's chest on dive-kick impact (m/s). */
@@ -119,16 +120,27 @@ export const FLYING_SIDE_KICK = {
   /** Homing reach (longer than the dive kick's 7.2 m) and cone (narrower than its 0.48 dot, about 52 degrees each side). */
   magnetReach: 9.5,
   magnetMinDot: 0.62,
-  /** Horizontal homing speed toward a locked enemy's chest (m/s). */
-  magnetSpeed: 22,
-  /** Free launch with nothing in range: forward speed is your forward speed + `lurchAdd`, at least `lurchSpeed`, at most `lurchCap`. */
-  lurchSpeed: 23,
-  lurchAdd: 10,
-  lurchCap: 30,
-  /** Upward speed the launch starts with: a flat, low arc. */
-  lurchLift: 0.8,
-  /** Seconds from the press that gravity is mostly held off while the leg is out, and the share of gravity taken off. */
-  holdEnd: 0.34,
+  /** Horizontal homing speed toward a locked enemy's chest (m/s): a fast arrival (was 22; owner, 2026-12-06). */
+  magnetSpeed: 32,
+  /**
+   * Free launch with nothing in range (owner, 2026-12-06: "it travels too far ... it should accelerate you way harder"): a
+   * violent burst, then a hard brake. The press puts your flat speed at your forward speed + `lurchAdd`, at least
+   * `lurchSpeed`, at most `lurchCap` (was 23 / 10 / 30: the burst is 1.48 times the old one). It holds for `burstEnd` s, then
+   * eases at `brake` per second toward the dive kick's lurch for the same run-up (max(forward + 8.5, 16.5)) x `cruise`. Free
+   * launch to landing from the top of a standing jump, measured in the game: 8.1 m against the dive kick's 6.5 m, 1.25 times (it went 14 m,
+   * 2.1 times); in the movement test 1.16 times standing and 1.12 times at a run (were 2.2 and 1.7). Never under your speed
+   * before the press.
+   */
+  lurchSpeed: 34,
+  lurchAdd: 14,
+  lurchCap: 42,
+  burstEnd: 0.05,
+  brake: 30,
+  cruise: 1.0,
+  /** Upward speed the launch starts with: a flat, low arc (was 0.8). */
+  lurchLift: 0.6,
+  /** Seconds from the press that gravity is mostly held off while the leg is out, and the share of gravity taken off (was 0.34 s). */
+  holdEnd: 0.12,
   gravityHold: 0.85,
   /** Up speed off the enemy on contact (m/s); the flat speed is kept (C7). */
   bounceUp: 5.2,
@@ -136,7 +148,7 @@ export const FLYING_SIDE_KICK = {
    * How it throws a standing man, per unit of his weight (enemies/damage.ts `spartaKick`; the kick's scale 1.75 on top): flat
    * and far, 9.4 away (was 8.8) and 1.5 up, so a trooper leaves at about 16.7 m/s (was held to the kicks' 14 from a stand),
    * under its own cap `throwCap`. Owner, 2026-12-06: the side kick must wreck a man; a live trooper flies 10 m or more even
-   * when he bowls over a file of three on the way. The flying knee stays the strongest throw (23.8, 1.4 times this).
+   * when he bowls over a file of three on the way. The flying knee is the strongest throw by far (43.4, 2.6 times this).
    */
   throw: { away: 9.4, up: 1.5, topple: 3.4 },
   throwCap: 18,
@@ -151,9 +163,11 @@ export const FLYING_SIDE_KICK = {
 
 /**
  * Airborne + S: close-range flying knee that blasts the man BACKWARD (owner, 2026-12-05; it used to throw him straight up).
- * The strongest throw of any kick: mostly flat along the kick with a little lift, 23.8 m/s on a trooper (`throw` x his
- * weight x the kick's scale 1.4, up to its own cap `throwCap` with speed), so a live trooper on open floor flies about 24 m
- * (23.8 measured on the Test Range) and bowls over or splats what is behind him. The ground knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
+ * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "the flying knee should launch the
+ * hardest, like you should launch comically hard"): mostly flat along the kick with a little lift, 43.4 m/s on a trooper
+ * (`throw` 31 x his weight x the kick's scale 1.4, up to its own cap `throwCap` 45 with speed; it was 17 and 28, 23.8 m/s),
+ * 1.67 times the next hardest (the dash kick's 26). Gore sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall
+ * and splats, and gibs if the knee killed him. The ground knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
  */
 export const FLYING_KNEE = {
   /**
@@ -185,9 +199,9 @@ export const FLYING_KNEE = {
   /** Strike direction: along the kick, flat, with this much up (damage.ts throws him along it). */
   lift: 0.12,
   /** The throw of a man on his feet (`damage.ts` `KICK_THROW`): m/s away and up per unit of weight, and the topple. */
-  throw: { away: 17, up: 1.0, topple: 2.4 } as KickThrow,
-  /** Its own cap on the whole-body throw (m/s), above every other kick's 14 to 18 and the juggle's 20. */
-  throwCap: 28,
+  throw: { away: 31, up: 1.6, topple: 2.4 } as KickThrow,
+  /** Its own cap on the whole-body throw (m/s), far above every other kick's 14 to 26 and the juggle's 20. */
+  throwCap: 45,
   damage: 65,
   force: 300,
   hitStop: 0.08,
@@ -672,7 +686,7 @@ export const KICK_RULES = {
       kick: [9, 0.22], roundhouseL: [9, 0.22], roundhouseR: [9, 0.22], backKick: [8, 0.22], ledgeKick: [7, 0.22],
       slideTackle: [12, 0.3], legSweepL: [6, 0.6], legSweepR: [6, 0.6],
       diveKick: [12, 0.25], tornadoL: [11, 0.25], tornadoR: [11, 0.25], wallKickL: [11, 0.25], wallKickR: [11, 0.25],
-      vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [24, 0.12], boostKick: [17, 0.12],
+      vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [32, 0.12], boostKick: [17, 0.12],
       groundKnee: [4, 0.9],
     } as Readonly<Partial<Record<KickMove, readonly [number, number]>>>,
   },

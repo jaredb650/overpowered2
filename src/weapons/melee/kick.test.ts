@@ -920,20 +920,53 @@ describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe to
     return { forward: z0 - p.position.z, rise, end: p.position.y - y0 };
   }
 
-  it('the side kick launches the player farther and flatter than the dive kick lurch, once per airtime', () => {
-    // Over 0.42 s (the dive kick's length before the plan's 3.15 table made it 0.44).
-    const dive = fly([], 0.42);
-    const side = fly(['forward'], 0.42);
-    expect(side.forward).toBeGreaterThan(dive.forward * 1.3);
-    expect(side.forward).toBeGreaterThan(9);
-    // Lower: it never rises as high as the dive kick, and it does not drop away under the player either.
-    expect(side.rise).toBeLessThan(dive.rise);
-    expect(side.rise).toBeLessThan(0.15);
-    expect(side.end).toBeGreaterThan(dive.end + 0.8);
-    expect(Math.abs(side.end)).toBeLessThan(0.4);
+  /**
+   * A free launch from the top of a jump (1.41 m up, `fwd` m/s forward), pressed there and flown under the player's gravity
+   * (the stub has none) until the feet are back on the floor: how far it went, its fastest flat speed and when.
+   */
+  function launch(keys: ('forward' | 'back')[], fwd: number): { forward: number; peak: number; peakAt: number; rise: number } {
+    const top = (MOVE.jumpSpeed * MOVE.jumpSpeed) / (2 * MOVE.gravity);
+    airPick(keys, new THREE.Vector3(0, 0, -fwd));
+    const p = r.player;
+    const floor = p.position.y - top;
+    const z0 = p.position.z;
+    const y0 = p.position.y;
+    const dt = 1 / 120;
+    let peak = 0;
+    let peakAt = 0;
+    let rise = 0;
+    for (let i = 0; i < 600; i++) {
+      if (i > 0) r.run(dt);
+      const flatSpeed = Math.hypot(p.velocity.x, p.velocity.z);
+      if (flatSpeed > peak + 1e-6) { peak = flatSpeed; peakAt = i * dt; }
+      p.velocity.y -= MOVE.gravity * dt;
+      p.position.addScaledVector(p.velocity, dt);
+      p.eye.set(p.position.x, p.position.y + 1.6, p.position.z);
+      rise = Math.max(rise, p.position.y - y0);
+      if (p.position.y <= floor) break;
+    }
+    return { forward: z0 - p.position.z, peak, peakAt, rise };
+  }
+
+  it('the side kick bursts far harder than it did, then brakes: it lands only 10 to 30 % past the dive kick (owner, 2026-12-06)', () => {
+    for (const fwd of [0, 12.5]) {
+      const dive = launch([], fwd);
+      const side = launch(['forward'], fwd);
+      // 1.4 times the old launch's 23 m/s or more, at once (within 0.05 s of the press).
+      expect(side.peak, `run-up ${fwd}`).toBeGreaterThanOrEqual(1.4 * 23);
+      expect(side.peakAt).toBeLessThanOrEqual(0.05);
+      expect(side.peak).toBeGreaterThan(1.5 * dive.peak);
+      // Press to landing: a little further than the dive kick, never twice as far as it was.
+      const ratio = side.forward / dive.forward;
+      expect(ratio, `run-up ${fwd}: side ${side.forward.toFixed(2)} m, dive ${dive.forward.toFixed(2)} m`).toBeGreaterThanOrEqual(1.1);
+      expect(ratio, `run-up ${fwd}: side ${side.forward.toFixed(2)} m, dive ${dive.forward.toFixed(2)} m`).toBeLessThanOrEqual(1.3);
+      // Flatter than the dive kick.
+      expect(side.rise).toBeLessThan(dive.rise);
+    }
 
     // The free launch is spent: a second side kick in the same airtime keeps your speed.
     r.run(FLYING_SIDE_KICK.duration + FLYING_SIDE_KICK.cooldown);
+    r.player.grounded = false;
     r.player.velocity.set(0, -2, -4);
     r.input.simulate('forward', true);
     press('melee');

@@ -21,6 +21,7 @@ import { CG, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, 
 import { toldKill, type EnemyInstance, type KickMove } from '../../core/gameplay';
 import { KICK_RULES } from './kickData';
 import { WALL_FLOAT, WALL_LIFT_GAIN, WALL_LIFT_MAX, WALL_LIFT_MIN } from '../../enemies/wallHold';
+import { gibsOnWall } from '../../enemies/kickKills';
 
 const BOWL = KICK_RULES.bowl;
 const SPLAT = KICK_RULES.splat;
@@ -341,6 +342,9 @@ export class KickFlight {
       if (killed) confirmKickKill(ctx);
       ctx.hud?.hitMarker?.(killed ? 'kill' : 'body');
       this.stats.splats++;
+    } else if (gibsOnWall(f.char)) {
+      // A flying kick's kill: the wall gibs him, on every screen (enemies/kickKills.ts). Not held.
+      this.stats.corpseSplats++;
     } else {
       // The dead: held here, on this screen alone.
       f.hold = SPLAT.hold;

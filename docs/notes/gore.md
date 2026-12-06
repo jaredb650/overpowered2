@@ -1306,6 +1306,17 @@ hold point for 1.0 s, then lay at the wall's foot. A side kick into a file of th
 and knocked them down. A dead trooper punted with the plan's numbers (80 N s a m/s, far end 0.7) went 1.96 m for the Sparta and
 4.94 m for the side kick; at 100 and 1.0 (asked of the kick's numbers, K1) 5.0 to 5.8 m and 11.6 to 11.8 m.
 
+### Flying kick kills and the wall gib (2026-12-06)
+
+A flying kick's kill tears the body (`weapons/melee/kickGore.ts`; numbers in docs/notes/weapons.md, "Flying kick kills tear
+him apart"): reused paths only, `blowOut` (chest punched through along the kick), `headshot(..., 'burst')` on the body just
+thrown, `sever` with the throw as its velocity and then `holdPart(limb, null, v)` to set the piece flying with him. Then
+`enemies/kickKills.ts` watches the body 1.6 s on every screen: a thin blood trail (`fx.gibTrail` 0.55 every 0.06 s; at 1.3
+every 0.03 s it stacked into a red cloud over a body flying straight away from the eye), and the first wall it meets at 7 m/s
+or more gibs it (`gib`, force 900). A `wallSplat` that kills a live man is a gib (`d.gib`). Rapier CCD goes on for every part of
+a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 43 m/s would otherwise pass a wall in a step.
+`fling` takes an optional cap (default `flingMax` 30).
+
 ## Torso breaks, organs, guts and spurts
 
 `torso.ts`, `organs.ts`, `rope.ts`, `spurt.ts`. Proposal and audit: `docs/proposals/torso-gore.md`. Sandbox:

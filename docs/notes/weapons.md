@@ -166,6 +166,48 @@ The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4
 - **Rig:** `ViewmodelRig.kick?(move, seconds, variant?)`, `kickHit?(strength)` and `kickAim?(metres)`; `Legs.hit()` stamps
   `KickFrame.hitT`.
 
+## Flying kick kills tear him apart; the knee launches comically hard; the side kick bursts and brakes (2026-12-06)
+
+Owner: "the sound for killing someone with a kick is super violent, but then you see their body and it's pretty much
+untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
+
+- **Kill gore** (`melee/kickGore.ts`, used by `enemies/damage.ts` `kickGoreDeath`): a kill by a flying move (`FLYING_KILL_SOURCES`:
+  dive kick, flying side kick, flying knee, tornado, wall kick, dash kick, boost kick, vault kick) always throws a blood puff 0.35 m
+  out along the kick (`bloodPuff` 'blowout' x1.1, `bloodHit` 1.6, a `gib_squelch` at 0.75) and does one of: `limbs` (1 or 2,
+  45 % two), `head` (a full burst), `chest` (gore `blowOut` along the kick, in at the front of his chest: ribs, a lung or the
+  heart out of his back, the inside open to the spine), `mix` (one limb and the chest). Weights [limbs, head, chest, mix]:
+  35/25/25/15; the knee and the dive kick 15/35/40/10; the side kick and the boost kick 55/15/15/15. The chest goes before the
+  throw, the head and the limbs after it; a torn limb is set at 1.05 to 1.2 times his throw, 1.5 to 4 m/s up and up to 2.5 m/s
+  sideways (`holdPart`), so the pieces fly with him. Non-killing kicks and ground kicks: unchanged. He no longer grunts the kick
+  grunt when his head went.
+- **His flight** (`enemies/kickKills.ts`, `DamageModel.kickKills`, ticked by `EnemyManager.update` on every screen): for 1.6 s
+  a blood trail (a 0.55 strand every 0.06 s and a drop every other one while he flies at 4 m/s or more), and the first wall he
+  meets at 7 m/s or more into it (the splat's own ray test) **gibs him** (gore `gib`, force 900, two blood decals, `gib_squelch`,
+  `stomp_impact`). The kicker's `KickFlight` no longer holds such a body to the wall (`gibsOnWall`). A **wall splat that kills**
+  a live man gibs him too (`wallSplat` kills set `d.gib`, so the kill's `gib` flag carries it to every screen).
+- **The flying knee** throws a trooper at **43.4 m/s** (was 23.8): `FLYING_KNEE.throw` 31 away (was 17), 1.6 up (was 1.0), cap
+  `throwCap` 45 (was 28), 1.67 times the next hardest (the dash kick's 26). In the air the same (gore's `fling` takes a cap
+  of its own now; the juggle passes the knee's 45 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32
+  (was 24). **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under `CCD_OFF` 9): Rapier CCD on every part of a chain
+  shoved or flung that fast, so a body at 43 m/s meets the wall instead of passing through it.
+- **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):
+  the press puts you at clamp(fwd + 14, 34, max(42, fwd)) m/s (was clamp(fwd + 10, 23, 30): 1.48 times), held for 0.05 s, then
+  eased at 30/s toward the dive kick's lurch for the same run-up (`diveLurch`: max(fwd + 8.5, 16.5)) x `cruise` 1.0, never under
+  your speed before the press. Lift 0.6 (was 0.8), gravity 85 % held off to 0.12 s (was 0.34). Measured in the game from the
+  top of a standing jump (press to landing): the dive kick 6.46 m, the side kick 8.07 m (1.25 times; its speed 34 at the press,
+  22.9 at 0.08 s, 16.5 by 0.18 s). It went about 14 m before (23 m/s for 0.61 s; 2.2 times the dive kick). Homing:
+  `magnetSpeed` 32 (was 22).
+- **Co-op:** the host's outcome rides on the `kill` event as `kg` (`packKickGore`: kind + 1 in bits 0..2, limb mask in bits
+  3..6, left out when none); a guest replays it (`KillFacts.kickGore`). The roll is drawn from the man's uid (`kickGoreRoll`), so
+  a guest's own guess at a death it plays ahead of the host's word comes out the same. The wall gib runs on each screen from its
+  own copy of the body (same throw, same wall).
+- **Lab:** `?kickgore=limbs|head|chest|mix` (or `__lab.flags.kickGore`) forces the outcome, to look at each.
+- **Tests:** `melee/kickGore.test.ts` (the roll, the weights, the wire, the knee 1.6 times every other kick), `enemies/kicks.test.ts`
+  (every flying kill does its outcome, none on a non-kill, the guest does the host's, the splat kill gibs, a kick-killed body
+  gibs on a wall), `melee/kick.test.ts` (the side kick's burst and the 1.1 to 1.3 times landing distance).
+- **Clips:** `tools/scripts/kick-reel.mjs` chapters `kgKnee`, `kgWall`, `kgDive`, `kgSide` (with the free launches side by side),
+  `kgDash`.
+
 ## Air kicks: flying side kick and flying knee (2026-12-05)
 
 F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and

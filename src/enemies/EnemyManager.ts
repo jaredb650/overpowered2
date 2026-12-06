@@ -352,6 +352,7 @@ export class EnemyManager implements EnemySystem {
     this.telegraphs.clear();
     this.debris.clear();
     this.model.walls.clear();
+    this.model.kickKills.clear();
     this.spawner.reset();
     this.outpost?.reset();
     this.linkedPairs.reset();
@@ -608,6 +609,7 @@ export class EnemyManager implements EnemySystem {
       this.updateDying(dt);
       // Men a kick stuck to a wall: a guest holds its own copies, from the host's `wallSplat` hit (plan 3.12).
       this.model.walls.tick(dt);
+      this.model.kickKills.tick(dt);
       this.telegraphs.update(dt);
       this.outpost?.suppression.update(dt);
       // What the villain's jammer does to this player's own sonar and minimap, from the host's word.
@@ -659,6 +661,7 @@ export class EnemyManager implements EnemySystem {
     }
     this.updateDying(dt);
     this.model.walls.tick(dt);
+    this.model.kickKills.tick(dt);
     this.updateStrikes();
     this.telegraphs.update(dt);
     this.debris.update(dt);

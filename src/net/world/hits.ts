@@ -29,6 +29,7 @@ import type { Claims, NackEvent } from './claims';
 import type { Credit } from './credit';
 import type { WorldContext, WorldModule } from './context';
 import { moveKitImpact } from '../../gore/surface';
+import { packKickGore, unpackKickGore } from '../../weapons/melee/kickGore';
 import { packFacts, packHit, packKill, unpackFacts, unpackHit, unpackKill, unpackNack, type WireFacts, type WireHit } from './hitWire';
 import type { Replicas } from './replicas';
 import { ENEMY_IDS, REGIONS, type Vec } from './wire';
@@ -43,9 +44,10 @@ export type HitEvent =
   | { t: 'ack'; c: number; u: number; h: number; a: number; f: WireFacts; k: number }
   /**
    * `by` is the killer's slot (-1 the world's own), `head` the host's headshot verdict: the killer's browser pays itself.
-   * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round.
+   * `k` is what the host found about the death (hitWire.ts `packKill`), `d` the killing round. `kg`: what a flying kick's
+   * kill tore off him (weapons/melee/kickGore.ts `packKickGore`), left out when none.
    */
-  | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; d: WireHit }
+  | { t: 'kill'; uid: number; id: EnemyId; at: Vec; yaw: number; gib: boolean; by?: number; head?: boolean; k?: number; kg?: number; d: WireHit }
   /** A cut made at `region`, by the player in slot `by`. */
   | { t: 'sever'; uid: number; region: GoreRegion; by?: number; d: WireHit }
   /**
@@ -144,8 +146,9 @@ export class Hits implements WorldModule {
       w.listen('enemy:hit', event => this.hitOut(event.enemy as Enemy, event.damage, event.result));
       w.listen('enemy:killed', event => {
         const by = this.credit.slot(event.enemy.uid);
+        const found = w.manager.model.foundKill;
         w.send({ t: 'kill', uid: event.enemy.uid, id: event.enemy.id, at: event.enemy.position.toArray() as Vec, yaw: event.enemy.yaw,
-          gib: event.gibbed, by, head: event.headshot, k: packKill(w.manager.model.foundKill), d: packHit(event.damage) });
+          gib: event.gibbed, by, head: event.headshot, k: packKill(found), ...(found.kickGore ? { kg: found.kickGore } : {}), d: packHit(event.damage) });
       });
       // With each plate's bone, lowest bit first: a guest's copy of a soldier wears another list (damage.ts `armourCutShown`).
       w.listen('enemy:armourCut', ({ enemy, plates, bones, damage }) => {
@@ -565,6 +568,8 @@ export class Hits implements WorldModule {
     {
       const mine = value.by !== undefined && value.by === session.lobby.me?.slot;
       const told = unpackKill(value.k);
+      const kickGore = packKickGore(unpackKickGore(value.kg));
+      if (kickGore) told.kickGore = kickGore;
       // The shooter drew the killing round itself, when it fired.
       if (mine && this.toldKill.has(value.uid)) told.wound = 0;
       // Dropped for dead ahead of this word: it is the corpse where it lies, and the round does not kick it a second time.

@@ -12,6 +12,7 @@ import type { CharacterInstance, Ctx, DamageInfo, RayHit } from '../core/contrac
 import type { EnemyId } from '../core/gameplay';
 import { rigInfo } from '../gore/rigInfo';
 import { makeCtx } from '../sandbox/harness';
+import { FLYING_KILL_SOURCES, unpackKickGore } from '../weapons/melee/kickGore';
 import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
 import { EnemyManager } from './EnemyManager';
 import type { Enemy } from './Enemy';
@@ -420,15 +421,15 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
   /** The speed gore will throw at: the launch held to its cap. */
   const thrown = (k: { velocity: THREE.Vector3; maxThrow: number | undefined }): number => Math.min(k.velocity.length(), k.maxThrow ?? Infinity);
 
-  it('on a standing trooper: about 24 m/s (23.5 to 28), mostly flat along the kick, the strongest throw of any kick (above the side kick)', () => {
+  it('on a standing trooper: comically hard, about 43 m/s (40 to 45), mostly flat along the kick, the strongest throw of any kick by far', () => {
     const w = world();
     w.manager.applyDamage(w.spawn(), hit('flyingKnee', kneeDir, FLYING_KNEE.force));
     w.manager.applyDamage(w.spawn('trooper', -2.5), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
     w.manager.applyDamage(w.spawn('trooper', -3), hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
     const [knee, side, ground] = w.knocks as [typeof w.knocks[0], typeof w.knocks[0], typeof w.knocks[0]];
-    // 23.8 m/s: on the Test Range a live trooper flies 23.8 m along the open floor (air-kicks.mjs, AIRKICK_MEASURE).
-    expect(thrown(knee)).toBeGreaterThanOrEqual(23.5);
-    expect(thrown(knee)).toBeLessThanOrEqual(28 + 1e-6);
+    // 43.4 m/s (owner, 2026-12-06: "you should launch comically hard"; it was 23.8).
+    expect(thrown(knee)).toBeGreaterThanOrEqual(40);
+    expect(thrown(knee)).toBeLessThanOrEqual(45 + 1e-6);
     expect(knee.maxThrow).toBe(FLYING_KNEE.throwCap);
     // Backward along the kick (-z here), with a little lift.
     expect(-knee.velocity.z).toBeGreaterThan(5 * knee.velocity.y);
@@ -436,14 +437,13 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
     expect(knee.velocity.y).toBeLessThan(3);
     // The blow on his chest is mostly flat too.
     expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
-    // Further than the side kick (the old strongest flat throw), by 1.4 times or more (half again until the side kick was raised
-    // to wreck a live man, owner 2026-12-06).
-    expect(thrown(knee)).toBeGreaterThan(1.4 * thrown(side));
+    // Far further than the side kick: 2.6 times.
+    expect(thrown(knee)).toBeGreaterThan(2.4 * thrown(side));
     // The ground knee is unchanged: it still pops him up (the combo set-up).
     expect(ground.velocity.y).toBeGreaterThan(2 * flat(ground.velocity));
   });
 
-  it('a killing flying knee throws the corpse the same: flat, about 24 m/s, under its own cap', () => {
+  it('a killing flying knee throws the corpse the same: flat, about 43 m/s, under its own cap', () => {
     const w = world();
     const e = w.spawn();
     e.health = 1;
@@ -451,19 +451,19 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
     const r = w.ragdolls.find(o => o.throw)!;
     expect(r).toBeDefined();
     expect(r.maxThrow).toBe(FLYING_KNEE.throwCap);
-    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeGreaterThanOrEqual(23.5);
+    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeGreaterThanOrEqual(40);
     expect(flat(r.throw!)).toBeGreaterThan(5 * r.throw!.y);
   });
 
-  it('a body on the floor is thrown by its row of the dead-body table: 24 m/s, lifted 0.12', () => {
-    expect(KICK_RULES.corpse.throws.flyingKnee).toEqual([24, 0.12]);
+  it('a body on the floor is thrown by its row of the dead-body table: 32 m/s, lifted 0.12', () => {
+    expect(KICK_RULES.corpse.throws.flyingKnee).toEqual([32, 0.12]);
     const w = world();
     const e = w.spawn();
     w.down(e, -0.7, true);
     e.health = 1;
     w.manager.applyDamage(e, hit('flyingKnee', kneeDir, FLYING_KNEE.force, 500));
     const r = w.ragdolls.find(o => o.throw)!;
-    expect(r.throw!.length()).toBeCloseTo(24, 1);
+    expect(r.throw!.length()).toBeCloseTo(32, 1);
     expect(flat(r.throw!)).toBeGreaterThan(5 * r.throw!.y);
   });
 
@@ -519,7 +519,8 @@ describe('the dash and vault kicks throw him clear (owner, 2026-12-05: the playe
 
 describe('a kick kill: the dying man grunts the owner\'s kick grunt from his head, in place of his dying line (owner, 2026-12-06)', () => {
   const ids = (w: ReturnType<typeof world>) => w.sounds.map(s => s.id);
-  it.each(['kick', 'sideKick', 'flyingKnee', 'tornado', 'bodyBowl', 'wallSplat', 'kickHop'])('%s', source => {
+  // A wall splat that kills him gibs him (owner, 2026-12-06): no grunt from a head that is gone. Its own test, below.
+  it.each(['kick', 'sideKick', 'flyingKnee', 'tornado', 'bodyBowl', 'kickHop'])('%s', source => {
     const w = world();
     const e = w.spawn();
     w.manager.applyDamage(e, hit(source, new THREE.Vector3(0, 0, -1), 300, 1e5));
@@ -555,5 +556,125 @@ describe('a kick kill: the dying man grunts the owner\'s kick grunt from his hea
     const e = w.spawn('husk');
     w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), 300, 1e5));
     expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+});
+
+describe('a flying kick that kills tears him apart (owner, 2026-12-06; weapons/melee/kickGore.ts)', () => {
+  /** What gore was asked to do to him, by the outcome the damage model found. */
+  function killWith(source: string, n = 24) {
+    const w = world();
+    const out: { kind: string; limbs: number; blowOut: number; headshot: number; sever: number; watched: boolean; ragdolled: boolean }[] = [];
+    for (let i = 0; i < n; i++) {
+      const e = w.spawn('trooper', -2 - i * 0.01);
+      w.gore.blowOut.mockClear();
+      w.gore.headshot.mockClear();
+      w.gore.sever.mockClear();
+      w.gore.ragdoll.mockClear();
+      w.manager.applyDamage(e, hit(source, new THREE.Vector3(0, 0, -1), 400, 1e5));
+      expect(e.alive).toBe(false);
+      const g = unpackKickGore(w.manager.model.foundKill.kickGore);
+      out.push({
+        kind: g?.kind ?? 'none', limbs: g?.limbs ?? 0,
+        blowOut: w.gore.blowOut.mock.calls.length, headshot: w.gore.headshot.mock.calls.length, sever: w.gore.sever.mock.calls.length,
+        watched: w.manager.model.kickKills.watches(e.char), ragdolled: w.gore.ragdoll.mock.calls.length === 1,
+      });
+    }
+    return out;
+  }
+  const bits = (n: number): number => { let c = 0; for (let b = n; b; b &= b - 1) c++; return c; };
+
+  it.each([...FLYING_KILL_SOURCES])('%s: every kill gets exactly one outcome, and gore does that outcome to him', source => {
+    const all = killWith(source);
+    for (const o of all) {
+      expect(o.kind, source).not.toBe('none');
+      // Thrown by the kick as before, and watched in flight (its trail, and the wall that gibs him).
+      expect(o.ragdolled).toBe(true);
+      expect(o.watched).toBe(true);
+      expect(o.blowOut, `${source} ${o.kind}`).toBe(o.kind === 'chest' || o.kind === 'mix' ? 1 : 0);
+      expect(o.headshot, `${source} ${o.kind}`).toBe(o.kind === 'head' ? 1 : 0);
+      expect(o.sever, `${source} ${o.kind}`).toBe(bits(o.limbs));
+      if (o.kind === 'limbs') expect([1, 2]).toContain(bits(o.limbs));
+      if (o.kind === 'mix') expect(bits(o.limbs)).toBe(1);
+    }
+  });
+
+  it('the head burst is a full burst', () => {
+    const w = world();
+    let seen = 0;
+    for (let i = 0; i < 40 && seen === 0; i++) {
+      const e = w.spawn('trooper', -2);
+      w.manager.applyDamage(e, hit('flyingKnee', new THREE.Vector3(0, 0, -1), 400, 1e5));
+      if (unpackKickGore(w.manager.model.foundKill.kickGore)?.kind === 'head') {
+        seen++;
+        expect(w.gore.headshot.mock.calls.at(-1)![3]).toBe('burst');
+      }
+    }
+    expect(seen).toBe(1);
+  });
+
+  it('a flying kick he lives through, and a ground kick that kills him: no gore, no watch', () => {
+    const w = world();
+    const live = w.spawn();
+    w.manager.applyDamage(live, hit('flyingKnee', new THREE.Vector3(0, 0, -1), 400, 5));
+    expect(live.alive).toBe(true);
+    const dead = w.spawn('trooper', -2.5);
+    w.manager.applyDamage(dead, hit('kick', new THREE.Vector3(0, 0, -1), 300, 1e5));
+    expect(dead.alive).toBe(false);
+    expect(w.manager.model.foundKill.kickGore ?? 0).toBe(0);
+    expect(w.gore.blowOut).not.toHaveBeenCalled();
+    expect(w.gore.headshot).not.toHaveBeenCalled();
+    expect(w.gore.sever).not.toHaveBeenCalled();
+    expect(w.manager.model.kickKills.watches(live.char)).toBe(false);
+    expect(w.manager.model.kickKills.watches(dead.char)).toBe(false);
+  });
+
+  it('a guest shown the host\'s kill does what the host found, not its own roll', () => {
+    const w = world();
+    const e = w.spawn();
+    const d = hit('sideKick', new THREE.Vector3(0, 0, -1), 400, 1e5);
+    w.manager.model.killShown(e, d, { blast: null, shatter: false, heavyHead: false, kickGore: 3 /* chest */ });
+    expect(w.gore.blowOut).toHaveBeenCalledTimes(1);
+    expect(w.gore.headshot).not.toHaveBeenCalled();
+    expect(w.gore.sever).not.toHaveBeenCalled();
+  });
+
+  it('a wall splat that kills him gibs him, on every screen (the kill carries the gib flag)', () => {
+    const w = world();
+    const e = w.spawn();
+    const killed: boolean[] = [];
+    w.ctx.events.on('enemy:killed', ev => killed.push(ev.gibbed));
+    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 1e5, { type: 'crush' }));
+    expect(e.alive).toBe(false);
+    expect(w.gore.gib).toHaveBeenCalledTimes(1);
+    expect(killed).toEqual([true]);
+    // A splat he lives through only holds him to the wall, as before.
+    const live = w.spawn('trooper', -2.5);
+    w.manager.applyDamage(live, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 10, { type: 'crush' }));
+    expect(live.alive).toBe(true);
+    expect(w.gore.gib).toHaveBeenCalledTimes(1);
+  });
+
+  it('a body a flying kick killed gibs on the wall it flies into, and trails blood on the way', () => {
+    const w = world(-6);
+    const trails: number[] = [];
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit('flyingKnee', new THREE.Vector3(0, 0, -1), 400, 1e5));
+    expect(e.alive).toBe(false);
+    const none = (): void => {};
+    (w.ctx as unknown as { fx: unknown }).fx = { gibTrail: () => trails.push(1), bloodDrip: none, bloodHit: none, bloodSpray: none, bloodPuff: none };
+    // Gore's stub has no body to move: put one in flight at 40 m/s toward the wall at z = -6.
+    const hips = new THREE.Vector3(0, 1, -2);
+    w.gore.centerOf.mockImplementation((_c: CharacterInstance, out: THREE.Vector3) => { out.copy(hips); return true; });
+    const kills = w.manager.model.kickKills;
+    expect(kills.watches(e.char)).toBe(true);
+    const dt = 1 / 60;
+    for (let i = 0; i < 30 && kills.watches(e.char); i++) {
+      kills.tick(dt);
+      hips.z -= 40 * dt;
+    }
+    expect(w.gore.gib).toHaveBeenCalledTimes(1);
+    expect(w.gore.gib.mock.calls[0]![0]).toBe(e.char);
+    expect(kills.stats.gibs).toBe(1);
+    expect(trails.length).toBeGreaterThan(0);
   });
 });
