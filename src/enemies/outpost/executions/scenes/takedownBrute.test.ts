@@ -32,6 +32,7 @@ import takedownBrute, {
   PULL_APEX_GUARD,
   PULL_END,
   PUSH_END,
+  PUSH_START,
   RAGDOLL,
   S1_APEX,
   S1_APEX_GUARD,
@@ -52,9 +53,12 @@ import takedownBrute, {
   S4_APEX_GUARD,
   S4_IN,
   S4_WIND,
+  STAB4_OFF,
   TURNS,
   TWIST_DELTA_DEG,
   TWIST_END,
+  TWIST_MID,
+  TWIST_PEAK,
   TWIST_POST,
   TWIST_PRE,
   TWIST_START,
@@ -212,6 +216,7 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
     expect(TWIST_DELTA_DEG).toBeGreaterThan(70);
     expect(bladeTwist(S1_IN)).toBe(TWIST_PRE);
     expect(bladeTwist(TWIST_START)).toBe(TWIST_PRE);
+    expect(bladeTwist(TWIST_MID)).toBeCloseTo(TWIST_PEAK, 4);
     expect(bladeTwist(TWIST_END)).toBe(TWIST_POST);
     expect(bladeTwist(PULL_END)).toBe(TWIST_POST);
     // Both twist and slash-to-stab reorientation stay strictly inside `TURNS`.
@@ -274,10 +279,35 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
       expect(down(g)).toBeGreaterThanOrEqual(12);
       expect(g[2]).toBeLessThanOrEqual(-0.34);
     }
-    // Final skull-base stab raises highest of all 4.
+    // Final skull stab raises highest of all 4 and targets the center-back of his skull (above low neck base).
     expect(down(S4_APEX_GUARD)).toBeLessThan(down(S3_APEX_GUARD));
     expect(down(S4_APEX_GUARD)).toBeLessThan(down(S1_APEX_GUARD));
     expect(down(S4_APEX_GUARD)).toBeLessThan(down(S2_APEX_GUARD));
     expect(down(PULL_APEX_GUARD)).toBeLessThanOrEqual(28);
+    expect(STAB4_OFF[1]).toBeGreaterThan(0);
+    expect(STAB4_OFF[2]).toBeLessThanOrEqual(-0.12);
+
+    // Bone-seat hit-stop, dramatic forward head lever, >= 90 deg wrench twist, and layered bone-cracking audio.
+    expect(PUSH_START - S4_IN).toBeGreaterThanOrEqual(0.035);
+    const windPose = takedownBrute.victim.find(k => Math.abs(k.t - S4_WIND) < 1e-6)!;
+    const leverPose = takedownBrute.victim.find(k => Math.abs(k.t - PUSH_END) < 1e-6)!;
+    expect(leverPose.shape.head! - windPose.shape.head!).toBeGreaterThanOrEqual(1.3);
+    expect(TWIST_DELTA_DEG).toBeGreaterThanOrEqual(90);
+
+    const soundIds = takedownBrute.cues
+      .filter((c): c is Extract<Cue, { sound: string }> => 'sound' in c && c.t >= KILL && c.t <= PULL_END)
+      .map(c => c.sound);
+    expect(soundIds).toEqual(expect.arrayContaining([
+      'exec_skull_puncture',
+      'exec_head_strain',
+      'exec_chop_break',
+      'exec_neck_snap',
+      'bone_crack',
+      'exec_elbow_snap',
+      'skull_fragments',
+      'exec_knife_twist',
+      'katana_exec_stab_twist',
+      'exec_knife_rip',
+    ]));
   });
 });

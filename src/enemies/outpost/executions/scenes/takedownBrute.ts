@@ -19,13 +19,15 @@
  *                1. Right side of neck (apex `0.85–0.89`, plunge `0.945`)
  *                2. Left side of neck  (apex `1.06–1.10`, plunge `1.155`, diagonal down-left from high center-right)
  *                3. Back of neck / nape (apex `1.27–1.31`, plunge `1.365`)
- *   1.44–1.67  Stab 4 — Base of skull (occiput): hero high overhead raise (`1.53`), 65 ms tense hang (`1.53–1.595`),
- *              brutal angled slam straight into the helmet base (`killAt = 1.66`, `S4_IN = 1.67`: `TAKEDOWN` reward,
- *              silenced, `exec_skull_puncture` + `bone_crack`).
- *   1.67–1.94  Forward head push: buried knife shoved forward and down, driving his helmet brutally down and
- *              forward (`head: +0.85, bend: +0.62`) while player leans in.
- *   1.94–2.13  Twist & wrench out: violent 72 deg twist about the blade (`1.94–2.03`, `-8 -> +64 deg`, `TURNS[1]`)
- *              then sharp upward rip free (`2.03–2.13`) to high right apex with arterial spray; left hand releases.
+ *   1.44–1.645 Stab 4 — Back of skull (occiput): high overhead cock-back (`1.525`), 60 ms tense hang (`1.525–1.585`),
+ *              brutal forward-angled ram straight into the back of the helmet/skull (`killAt = 1.635`, `S4_IN = 1.645`:
+ *              `TAKEDOWN` reward, silenced, `exec_skull_puncture` + `armour_crunch` + `skull_fragments`).
+ *   1.645–1.915 Two-stage forward crowbar lever: 40 ms heavy bone-seat hit-stop, then violently crank the buried knife
+ *              forward and down (~44 deg blade lever, strain tremor), breaking his head hard down into his chest
+ *              (`head: -0.18 -> +1.38, bend: 0.24 -> 0.82`) with `exec_head_strain`, `exec_chop_break`, and `exec_neck_snap`.
+ *   1.915–2.13 Violent double-wrench twist & rip-out: crank buried blade `-10 -> -85 -> +15 deg` (`TURNS[1]`)
+ *              with torque shudder, metallic bone grind (`exec_knife_twist` + `katana_exec_stab_twist`), and
+ *              `exec_elbow_snap`, then rip free (`2.035–2.13`) to high right apex with arterial gush; left hand releases.
  *   2.14–2.40  Heavy face-down ragdoll slump (`ragdollAt = 2.14`, no fling), hands withdraw low before `drawAt = 2.24`,
  *              player's weapon returns by `2.40 s`.
  */
@@ -79,18 +81,20 @@ export const S3_IN = 1.365;
 export const S3_HOLD = 1.39;
 export const S3_OUT = 1.44;
 
-/** Stab 4 — base of skull (fatal `KILL`): big 140 ms overhead raise, 65 ms tense apex hold, 75 ms brutal slam. */
-export const S4_APEX = 1.53;
-export const S4_WIND = 1.595;
-export const KILL = 1.66;
-export const S4_IN = 1.67;
-/** End of the brutal forward/downward head-tilting shove with the knife buried in the skull base. */
-export const PUSH_END = 1.94;
-/** Quarter twist buried inside the base of the skull (`TURNS[1]`). */
-export const TWIST_START = 1.94;
-export const TWIST_MID = 1.985;
-export const TWIST_END = 2.03;
-/** Sharp high rip straight out of the skull base. */
+/** Stab 4 — back of skull (fatal `KILL`): big overhead cock-back, 60 ms tense hang, 60 ms forward ram into occiput. */
+export const S4_APEX = 1.525;
+export const S4_WIND = 1.585;
+export const KILL = 1.635;
+export const S4_IN = 1.645;
+/** 40 ms heavy bone-seat hit-stop, then two-stage forward crowbar lever cracking his head hard down into his chest. */
+export const PUSH_START = 1.685;
+export const PUSH_MID = 1.80;
+export const PUSH_END = 1.915;
+/** Violent double-wrench twist (`-10 -> -85 -> +15 deg`) buried inside the back of the skull (`TURNS[1]`). */
+export const TWIST_START = 1.915;
+export const TWIST_MID = 1.970;
+export const TWIST_END = 2.035;
+/** Sharp high rip straight out of the skull. */
 export const PULL_END = 2.13;
 
 /** Heavy face-down ragdoll handoff (no throw). */
@@ -102,11 +106,11 @@ export const LENGTH = 2.40;
 /**
  * Deliberate blade-axis turn windows excluded from `gunRoll`:
  *   - `[0.45, 0.84]`: reorienting the Shiv from low horizontal backhand hamstring slash to overhead icepick stabs
- *   - `[1.91, 2.06]`: the violent ~72 deg buried twist at the base of the skull before ripping it free
+ *   - `[1.89, 2.07]`: the violent double-wrench buried twist (`-10 -> -85 -> +15 deg`) before ripping free
  */
 export const TURNS: readonly { from: number; to: number }[] = [
   { from: 0.45, to: 0.84 },
-  { from: 1.91, to: 2.06 },
+  { from: 1.89, to: 2.07 },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -126,9 +130,11 @@ const fingersG = new THREE.Vector3(0, 0, -1).applyQuaternion(gripQ);
 const deg = (d: number): number => (d * Math.PI) / 180;
 const v3 = (v: THREE.Vector3): V3 => [v.x, v.y, v.z];
 
-export const TWIST_PRE = deg(-8);
-export const TWIST_POST = deg(64);
-export const TWIST_DELTA_DEG = ((TWIST_POST - TWIST_PRE) * 180) / Math.PI;
+export const TWIST_PRE = deg(-10);
+export const TWIST_PEAK = deg(-85);
+export const TWIST_POST = deg(15);
+/** Peak-to-peak wrench snap (`-85 -> +15 deg` = `100 deg`; total double-wrench excursion `175 deg`). */
+export const TWIST_DELTA_DEG = ((TWIST_POST - TWIST_PEAK) * 180) / Math.PI;
 
 const _bx = new THREE.Vector3();
 const _by = new THREE.Vector3();
@@ -197,8 +203,8 @@ export const STAB1_OFF: V3 = [-0.082, 0.022, 0.044];
 export const STAB2_OFF: V3 = [0.068, 0.022, 0.044];
 /** Stab 3 — back of neck (nape center gap between collar back rim and helmet base). */
 export const STAB3_OFF: V3 = [0.0, 0.016, -0.008];
-/** Stab 4 — base of skull / occiput (lower back of helmet, anchored on `head` so knife rides the head tilt). */
-export const STAB4_OFF: V3 = [0.0, -0.068, -0.108];
+/** Stab 4 — center-back of skull / occiput (clearly higher than nape stab 3, anchored on `head` so knife levers the skull). */
+export const STAB4_OFF: V3 = [0.0, 0.035, -0.125];
 
 /** Left hand grab spot: visible upper-left rim of the Brute's dark blast collar (on `core` = `HB.chest`). */
 export const COLLAR_OFF: V3 = [0.145, 0.36, -0.025];
@@ -212,8 +218,9 @@ const FWD_E: V3 = [0, 0, -1];
 // Natural reverse-grip backhand slice across the knee: blade out left-down, handle up-right, cutting edge forward/right.
 const SLASH_B: V3 = [-0.80, -0.38, -0.46];
 const SLASH_E: V3 = [0.36, -0.22, -0.90];
-const SKULL_B: V3 = [-0.12, -0.72, -0.68];
-const PUSH_B: V3 = [-0.06, -0.84, -0.54];
+// Stab 4 drives forward-and-down straight into the back of his skull, then levers ~44 deg steep down like a crowbar.
+const SKULL_B: V3 = [-0.10, -0.46, -0.88];
+const PUSH_B: V3 = [-0.05, -0.90, -0.43];
 
 const LOW_R: V3 = [0.28, -0.56, -0.34];
 
@@ -227,18 +234,19 @@ const right: readonly HandKey[] = [
   // Lift & reorient high to overhead icepick reverse grip while player rises over lowered backplate (inside TURNS[0]).
   revKey(0.62, [0.26, -0.02, -0.34], DOWN_B, FWD_E, TWIST_PRE, 'inOut'),
   revKey(GRAB, [0.21, 0.11, -0.35], DOWN_B, FWD_E, TWIST_PRE, 'out'),
-  // Approximate view keys across the 4 high-arc neck stabs (overridden by live pose+bone lock in `hooks.frame`).
+  // Approximate view keys across the 4 high-arc neck/skull stabs (overridden by live pose+bone lock in `hooks.frame`).
   revKey(S1_WIND, [0.18, 0.14, -0.35], [-0.20, -0.88, -0.43], FWD_E, TWIST_PRE, 'out'),
   revKey(S1_IN, [0.07, -0.04, -0.46], [-0.20, -0.88, -0.43], FWD_E, TWIST_PRE, 'in'),
   revKey(S2_WIND, [0.06, 0.14, -0.38], [-0.24, -0.86, -0.45], FWD_E, TWIST_PRE, 'out'),
   revKey(S2_IN, [-0.06, -0.04, -0.46], [-0.24, -0.86, -0.45], FWD_E, TWIST_PRE, 'in'),
   revKey(S3_WIND, [0.14, 0.17, -0.37], [-0.14, -0.84, -0.52], FWD_E, TWIST_PRE, 'out'),
   revKey(S3_IN, [0.01, -0.04, -0.46], [-0.14, -0.84, -0.52], FWD_E, TWIST_PRE, 'in'),
-  revKey(S4_WIND, [0.14, 0.20, -0.37], SKULL_B, FWD_E, TWIST_PRE, 'out'),
-  revKey(S4_IN, [0.01, -0.06, -0.46], SKULL_B, FWD_E, TWIST_PRE, 'in'),
-  revKey(PUSH_END, [0.01, -0.16, -0.46], PUSH_B, FWD_E, TWIST_PRE, 'inOut'),
-  revKey(TWIST_END, [0.01, -0.16, -0.46], PUSH_B, FWD_E, TWIST_POST, 'inOut'),
-  revKey(PULL_END, [0.18, 0.12, -0.32], PUSH_B, FWD_E, TWIST_POST, 'out'),
+  revKey(S4_WIND, [0.16, 0.20, -0.35], SKULL_B, FWD_E, TWIST_PRE, 'out'),
+  revKey(S4_IN, [0.01, 0.05, -0.44], SKULL_B, FWD_E, TWIST_PRE, 'in'),
+  revKey(PUSH_END, [0.01, -0.10, -0.50], PUSH_B, FWD_E, TWIST_PRE, 'inOut'),
+  revKey(TWIST_MID, [0.01, -0.10, -0.50], PUSH_B, FWD_E, TWIST_PEAK, 'out'),
+  revKey(TWIST_END, [0.01, -0.10, -0.50], PUSH_B, FWD_E, TWIST_POST, 'inOut'),
+  revKey(PULL_END, [0.19, 0.13, -0.35], PUSH_B, FWD_E, TWIST_POST, 'out'),
   revKey(2.19, [0.26, -0.28, -0.32], DOWN_B, FWD_E, TWIST_POST, 'in'),
   revKey(DRAW - 0.02, LOW_R, DOWN_B, FWD_E, TWIST_POST, 'in'),
 ];
@@ -307,8 +315,20 @@ export const HAM_END_GUARD: V3 = [0.27, -0.07, -0.37];   // guard (80%, 63%), ti
 export const S1_APEX_GUARD: V3 = [0.18, 0.135, -0.35];   // guard (71%, 24%), tip (64%, 53%), wrist (86%, 11%)
 export const S2_APEX_GUARD: V3 = [0.06, 0.130, -0.38];   // guard (57%, 27%), tip (52%, 53%), wrist (66%, 17%) — diagonal down-left
 export const S3_APEX_GUARD: V3 = [0.14, 0.158, -0.37];   // guard (66%, 22%), tip (60%, 49%), wrist (78%,  9%)
-export const S4_APEX_GUARD: V3 = [0.14, 0.186, -0.37];   // guard (66%, 17%), tip (60%, 42%), wrist (78%,  6%) — hero overhead raise
-export const PULL_APEX_GUARD: V3 = [0.18, 0.120, -0.32]; // guard (73%, 25%), tip (67%, 54%), wrist (84%, 10%) — high bloody wrench-out
+export const S4_APEX_GUARD: V3 = [0.16, 0.190, -0.35];   // guard (69%, 14%), tip (62%, 36%), wrist (82%, 10%) — high cock-back aimed at skull back
+export const PULL_APEX_GUARD: V3 = [0.19, 0.130, -0.35]; // guard (73%, 25%), violent high bloody wrench-out, sleeve off bottom
+
+/**
+ * Two-stage forward crowbar curve: heavy crank into first crack (`u = 0..0.48`), brief bony resistance hitch
+ * (`0.48..0.58`), then explosive snap all the way down as the neck breaks (`0.58..1.0`).
+ */
+const leverEase = (u: number): number => {
+  if (u <= 0) return 0;
+  if (u >= 1) return 1;
+  if (u < 0.48) return 0.46 * outQuad(u / 0.48);
+  if (u < 0.58) return 0.46 + 0.06 * ((u - 0.48) / 0.10);
+  return 0.52 + 0.48 * plungeEase((u - 0.58) / 0.42);
+};
 
 interface StabSpec {
   point: VictimPoint;
@@ -342,21 +362,27 @@ export function neckGuardGap(t: number): number {
       return s.gapIn + (GAP_OUT - s.gapIn) * outQuad(seg(t, s.hold, s.outAt));
     }
   }
-  // Stab 4 — base of skull: big overhead wind-up, 65 ms pause, deep plunge, buried push & twist, high rip-out.
+  // Stab 4 — back of skull: big cock-back, 60 ms pause, forward ram, hit-stop + buried crowbar lever & twist, violent rip-out.
   if (t <= S4_APEX) return GAP_OUT + (GAP_WIND_FINAL - GAP_OUT) * outQuad(seg(t, S3_OUT, S4_APEX));
   if (t <= S4_WIND) return GAP_WIND_FINAL;
   if (t <= S4_IN) return GAP_WIND_FINAL + (GAP_IN_FINAL - GAP_WIND_FINAL) * plungeEase(seg(t, S4_WIND, S4_IN));
-  if (t <= PUSH_END) return GAP_IN_FINAL - 0.002 * inOut(seg(t, S4_IN, PUSH_END));
-  if (t <= TWIST_END) return GAP_IN_FINAL - 0.002;
-  if (t <= PULL_END) return (GAP_IN_FINAL - 0.002) + (GAP_PULL - (GAP_IN_FINAL - 0.002)) * outQuad(seg(t, TWIST_END, PULL_END));
+  if (t <= PUSH_END) return GAP_IN_FINAL - 0.004 * leverEase(seg(t, PUSH_START, PUSH_END));
+  if (t <= TWIST_END) return GAP_IN_FINAL - 0.004;
+  if (t <= PULL_END) return (GAP_IN_FINAL - 0.004) + (GAP_PULL - (GAP_IN_FINAL - 0.004)) * outQuad(seg(t, TWIST_END, PULL_END));
   return GAP_PULL;
 }
 
-/** Twist angle (radians) about the blade axis during the neck sequence: constant outside [TWIST_START..TWIST_END]. */
+/** Twist angle (radians) about the blade axis: double-wrench `-10 -> -85 -> +15 deg` inside [TWIST_START..TWIST_END]. */
 export function bladeTwist(t: number): number {
   if (t <= TWIST_START) return TWIST_PRE;
   if (t >= TWIST_END) return TWIST_POST;
-  return TWIST_PRE + (TWIST_POST - TWIST_PRE) * inOut(seg(t, TWIST_START, TWIST_END));
+  if (t <= TWIST_MID) {
+    return TWIST_PRE + (TWIST_PEAK - TWIST_PRE) * outQuad(seg(t, TWIST_START, TWIST_MID));
+  }
+  // Heavy bite against skull bone, then violent 100 deg reverse snap.
+  const u = seg(t, TWIST_MID, TWIST_END);
+  const w = u < 0.55 ? 0.65 * inQuad(u / 0.55) : 0.65 + 0.35 * outQuad((u - 0.55) / 0.45);
+  return TWIST_PEAK + (TWIST_POST - TWIST_PEAK) * w;
 }
 
 /** Hamstring slash hook weight (0..1). */
@@ -494,10 +520,11 @@ function sampleNeckPose(
     return;
   }
 
-  // Stab 4 — base of skull: hero high overhead raise, 65 ms pause, violent slam, forward head shove, twist, high rip-out.
+  // Stab 4 — back of skull: high cock-back, 60 ms tense hang, forward ram into occiput, 40 ms hit-stop,
+  // two-stage 44 deg crowbar lever with strain tremor, double-wrench twist shudder, and brutal high rip-out.
   const prev = STABS[2]!;
   api.toView(victimPoint(api.char, 'head', STAB4_OFF, _world), outTarget);
-  const pushU = inOut(seg(t, S4_IN, PUSH_END));
+  const pushU = leverEase(seg(t, PUSH_START, PUSH_END));
   outDir.set(
     SKULL_B[0] + (PUSH_B[0] - SKULL_B[0]) * pushU,
     SKULL_B[1] + (PUSH_B[1] - SKULL_B[1]) * pushU,
@@ -515,28 +542,56 @@ function sampleNeckPose(
     return;
   }
   if (t <= S4_WIND) {
-    // Tense 65 ms overhead hang (+12 mm extra pull-back) before the fatal skull-base drop.
-    const h = seg(t, S4_APEX, S4_WIND);
+    // Tense 60 ms overhead cock-back (+14 mm lift, +8 mm pull-back) before driving into the back of his skull.
+    const h = outQuad(seg(t, S4_APEX, S4_WIND));
     outGuard.copy(_apex);
-    outGuard.y += 0.012 * outQuad(h);
+    outGuard.y += 0.014 * h;
+    outGuard.z += 0.008 * h;
     return;
   }
-  const buryGap = GAP_IN_FINAL - 0.002 * pushU;
+  const buryGap = GAP_IN_FINAL - 0.004 * pushU;
   _inGuard.copy(outTarget).addScaledVector(outDir, -buryGap);
   if (t <= S4_IN) {
     const u = plungeEase(seg(t, S4_WIND, S4_IN));
-    _apex.y += 0.012;
+    _apex.y += 0.014;
+    _apex.z += 0.008;
     outGuard.lerpVectors(_apex, _inGuard, u);
     return;
   }
-  if (t <= TWIST_END) {
+  if (t <= PUSH_START) {
+    // 40 ms heavy bone-seat hit-stop with micro-impact crunch jitter.
+    const j = 1 - seg(t, S4_IN, PUSH_START);
     outGuard.copy(_inGuard);
+    outGuard.x += Math.sin(t * 145) * 0.0028 * j;
+    outGuard.y += Math.cos(t * 170) * 0.0024 * j;
     return;
   }
-  // Sharp wrench straight out and high up-right so the bloody blade flashes clear.
-  const u = outQuad(seg(t, TWIST_END, PULL_END));
+  if (t <= PUSH_END) {
+    // Brutal straining tremor while crowbar-levering his skull forward and cracking his neck.
+    const env = Math.sin(seg(t, PUSH_START, PUSH_END) * Math.PI);
+    outGuard.copy(_inGuard);
+    outGuard.x += Math.sin(t * 120) * 0.0045 * env;
+    outGuard.y += Math.cos(t * 155) * 0.0032 * env;
+    return;
+  }
+  if (t <= TWIST_END) {
+    // Violent lateral torque shudder as the buried blade double-wrenches (-10 -> -85 -> +15 deg) through skull bone.
+    const env = Math.sin(seg(t, TWIST_START, TWIST_END) * Math.PI);
+    outGuard.copy(_inGuard);
+    outGuard.x += Math.sin(t * 135) * 0.0055 * env;
+    outGuard.y += Math.cos(t * 110) * 0.0038 * env;
+    return;
+  }
+  // Resistant initial pop straight back out of skull bone, then explosive rip high up-right.
+  const pu = seg(t, TWIST_END, PULL_END);
   _apex.set(PULL_APEX_GUARD[0], PULL_APEX_GUARD[1], PULL_APEX_GUARD[2]);
-  outGuard.lerpVectors(_inGuard, _apex, u);
+  if (pu < 0.30) {
+    const k = inQuad(pu / 0.30);
+    outGuard.copy(outTarget).addScaledVector(outDir, -(buryGap + 0.085 * k));
+  } else {
+    _prevGuard.copy(outTarget).addScaledVector(outDir, -(buryGap + 0.085));
+    outGuard.lerpVectors(_prevGuard, _apex, outQuad((pu - 0.30) / 0.70));
+  }
 }
 
 function frame(api: SceneApi, t: number): void {
@@ -682,9 +737,12 @@ const scene: ExecScene = {
     // Now towering above his kneeling backplate: step right in behind his dark neck collar.
     { t: GRAB, fwd: 0.60, right: -0.03, ease: 'inOut' },
     { t: S4_IN, fwd: 0.62, right: -0.03 },
-    // Lean body weight forward over his shoulders into the skull-base head shove.
-    { t: PUSH_END, fwd: 0.68, right: -0.03, ease: 'inOut' },
-    { t: PULL_END, fwd: 0.58, right: -0.03, ease: 'out' },
+    // Throw body weight hard forward over his shoulders as the knife crowbar-levers his skull down.
+    { t: PUSH_MID, fwd: 0.72, right: -0.03, ease: 'out' },
+    { t: PUSH_END, fwd: 0.78, right: -0.03, ease: 'inOut' },
+    { t: TWIST_END, fwd: 0.76, right: -0.01, ease: 'inOut' },
+    // Sharp pull back as the blade rips free from the back of his skull.
+    { t: PULL_END, fwd: 0.54, right: -0.03, ease: 'out' },
     { t: LENGTH - 0.04, fwd: 0.28, right: -0.03, ease: 'inOut' },
   ],
   // Zero yaw/pitch at GLIDE_END (0.18 s) so framingError stays < 1 deg.
@@ -713,15 +771,17 @@ const scene: ExecScene = {
     { t: S3_APEX, yaw: 0.01, pitch: 0.13, drop: -0.50, ease: 'out' },
     { t: S3_WIND, yaw: 0.01, pitch: 0.14, drop: -0.51 },
     { t: S3_IN, yaw: 0.01, pitch: -0.05, drop: -0.36, ease: 'in' },
-    // Stab 4 (base of skull): huge dramatic overhead raise + tense hang -> brutal crunch drop.
-    { t: S4_APEX, yaw: -0.01, pitch: 0.17, drop: -0.53, ease: 'out' },
-    { t: S4_WIND, yaw: -0.015, pitch: 0.19, drop: -0.54 },
-    { t: S4_IN, yaw: 0.01, pitch: -0.06, drop: -0.37, ease: 'in' },
-    // Brutal forward/downward head shove — stay HIGH above backplate while looking squarely at his driven helmet.
-    { t: PUSH_END, yaw: 0.01, pitch: -0.15, drop: -0.32, ease: 'inOut' },
-    // Twist & high wrench out.
-    { t: TWIST_END, yaw: 0.025, pitch: -0.16, drop: -0.31, ease: 'inOut' },
-    { t: PULL_END, yaw: -0.02, pitch: 0.02, drop: -0.42, ease: 'out' },
+    // Stab 4 (back of skull): big overhead cock-back + tense hang -> brutal forward ram.
+    { t: S4_APEX, yaw: -0.02, pitch: 0.19, drop: -0.55, ease: 'out' },
+    { t: S4_WIND, yaw: -0.025, pitch: 0.21, drop: -0.56 },
+    { t: S4_IN, yaw: 0.01, pitch: 0.06, drop: -0.46, ease: 'in' },
+    // Keep camera pitched cleanly above the backplate so his helmet visibly dives across mid-frame and right sleeve stays off-screen.
+    { t: PUSH_MID, yaw: -0.01, pitch: 0.07, drop: -0.44, ease: 'out' },
+    { t: PUSH_END, yaw: 0.015, pitch: 0.06, drop: -0.42, ease: 'in' },
+    // Violent double-wrench buried twist jerk (CCW yank -> hard CW snap) & snappy high wrench-out.
+    { t: TWIST_MID, yaw: -0.025, pitch: 0.06, drop: -0.42, ease: 'out' },
+    { t: TWIST_END, yaw: 0.06, pitch: 0.05, drop: -0.41, ease: 'in' },
+    { t: PULL_END, yaw: -0.035, pitch: 0.14, drop: -0.49, ease: 'out' },
     { t: LENGTH - 0.02, yaw: 0, pitch: 0, drop: -0.25, ease: 'inOut' },
   ],
   left,
@@ -738,7 +798,7 @@ const scene: ExecScene = {
     { t: HAM_END + 0.05, shape: { ...HANDS_BRACE, drop: 0.14, brace: 1, roll: 0.12, bend: 0.18, head: -0.14, turn: -0.18, tremble: 1.8 }, rate: 24, pull: 0, lift: 0, yaw: 0 },
     // 0.51–0.72: slams hard onto both knees, backplate pitching forward below player eye height.
     { t: KNEE_DROP, shape: { ...HANDS_BRACE, drop: 0.27, kneel: 1, bend: 0.30, roll: 0.04, head: 0.12, turn: 0, tremble: 1.4 }, rate: 20, pull: 0, lift: 0, yaw: 0 },
-    // 0.82: collar seized — jolted back slightly, hands come up weakly.
+    // 0.78: collar seized — jolted back slightly, hands come up weakly.
     { t: GRAB, shape: { ...HANDS_GRAB_COLLAR, drop: 0.27, kneel: 1, bend: 0.26, roll: -0.02, head: 0.06, tremble: 2.0 }, rate: 20, pull: 0, lift: 0, yaw: 0 },
     // Stab 1 (R neck) — head snaps left.
     { t: S1_IN, shape: { ...HANDS_GRAB_COLLAR, drop: 0.275, kneel: 1, bend: 0.30, roll: -0.09, head: 0.10, turn: 0.26, tremble: 2.4 }, rate: 26, pull: 0, lift: 0, yaw: 0 },
@@ -746,16 +806,21 @@ const scene: ExecScene = {
     { t: S2_IN, shape: { ...HANDS_WEAK, drop: 0.28, kneel: 1, bend: 0.33, roll: 0.09, head: 0.14, turn: -0.26, tremble: 2.4 }, rate: 26, pull: 0, lift: 0, yaw: 0 },
     // Stab 3 (back of neck) — head & shoulders hunch forward, strength draining.
     { t: S3_IN, shape: { ...HANDS_WEAK, drop: 0.285, kneel: 1, bend: 0.38, roll: 0.0, head: 0.22, turn: 0, tremble: 2.1 }, rate: 24, pull: 0, lift: 0, yaw: 0 },
-    // Slight rise during Stab 4 wind-up.
-    { t: S4_WIND, shape: { ...HANDS_WEAK, drop: 0.28, kneel: 1, bend: 0.32, roll: 0.0, head: 0.08, turn: 0, tremble: 1.5 }, rate: 16, pull: 0, lift: 0, yaw: 0 },
-    // Stab 4 (base of skull, lethal) — body stiffens, hands go slack.
-    { t: S4_IN, shape: { ...HANDS_LIMP, drop: 0.29, kneel: 1, bend: 0.40, roll: 0.0, head: 0.28, turn: 0, tremble: 0.9 }, rate: 28, pull: 0, lift: 0, yaw: 0 },
-    // Brutal forward push: helmet & upper spine forced hard down and forward toward his knees.
-    { t: PUSH_END, shape: { ...HANDS_LIMP, drop: 0.30, kneel: 1, bend: 0.62, roll: 0.02, head: 0.85, turn: 0.04, tremble: 0.5 }, rate: 22, pull: 0, lift: 0, yaw: 0 },
-    // Buried twist shudder.
-    { t: TWIST_END, shape: { ...HANDS_LIMP, drop: 0.30, kneel: 1, bend: 0.60, roll: -0.04, head: 0.80, turn: -0.08, tremble: 2.0 }, rate: 24, pull: 0, lift: 0, yaw: 0 },
-    // Wrench out — head jerks back slightly right before dead-weight ragdoll slump.
-    { t: PULL_END, shape: { ...HANDS_LIMP, drop: 0.29, kneel: 1, bend: 0.50, roll: 0.0, head: 0.52, turn: 0, tremble: 0.1 }, rate: 22, pull: 0, lift: 0, yaw: 0 },
+    // Yanked slightly upright during Stab 4 cock-back so the entire back of his skull faces the player squarely.
+    { t: S4_WIND, shape: { ...HANDS_WEAK, drop: 0.275, kneel: 1, bend: 0.24, roll: 0.0, head: -0.18, turn: 0, tremble: 1.8 }, rate: 20, pull: 0, lift: 0, yaw: 0 },
+    // Stab 4 (back of skull, lethal) — violent puncture jolt forward, hands go slack.
+    { t: S4_IN, shape: { ...HANDS_LIMP, drop: 0.285, kneel: 1, bend: 0.32, roll: 0.0, head: 0.14, turn: 0, tremble: 2.8 }, rate: 34, pull: 0, lift: 0, yaw: 0 },
+    // 40 ms heavy bone-seat hit-stop before the forward crowbar crank begins.
+    { t: PUSH_START, shape: { ...HANDS_LIMP, drop: 0.288, kneel: 1, bend: 0.34, roll: 0.01, head: 0.18, turn: 0.02, tremble: 3.2 }, rate: 30, pull: 0, lift: 0, yaw: 0 },
+    // Stage 1 of crowbar lever (first heavy bone crack).
+    { t: PUSH_MID, shape: { ...HANDS_LIMP, drop: 0.295, kneel: 1, bend: 0.56, roll: 0.04, head: 0.72, turn: 0.06, tremble: 3.6 }, rate: 30, pull: 0, lift: 0, yaw: 0 },
+    // Stage 2 of crowbar lever (deep cervical snap — chin crushed straight down into his chest).
+    { t: PUSH_END, shape: { ...HANDS_LIMP, drop: 0.31, kneel: 1, bend: 0.82, roll: 0.05, head: 1.38, turn: 0.08, tremble: 3.0 }, rate: 32, pull: 0, lift: 0, yaw: 0 },
+    // Violent double-wrench twist inside the cracked occiput — skull wrenches one way then snaps hard back across.
+    { t: TWIST_MID, shape: { ...HANDS_LIMP, drop: 0.31, kneel: 1, bend: 0.81, roll: 0.10, head: 1.35, turn: 0.20, tremble: 4.2 }, rate: 34, pull: 0, lift: 0, yaw: 0 },
+    { t: TWIST_END, shape: { ...HANDS_LIMP, drop: 0.31, kneel: 1, bend: 0.78, roll: -0.16, head: 1.30, turn: -0.30, tremble: 4.2 }, rate: 36, pull: 0, lift: 0, yaw: 0 },
+    // Brutal wrench-out — skull jerks back up from the pull right before dead-weight ragdoll slump.
+    { t: PULL_END, shape: { ...HANDS_LIMP, drop: 0.295, kneel: 1, bend: 0.56, roll: 0.04, head: 0.78, turn: 0.06, tremble: 0.4 }, rate: 28, pull: 0, lift: 0, yaw: 0 },
   ],
   cues: [
     // Approach & crouch.
@@ -836,40 +901,56 @@ const scene: ExecScene = {
     { t: S3_IN, shake: 0.32 },
     { t: S3_IN + 0.01, sound: 'exec_stab_grunt', at: 'head', volume: 0.68, pitch: 0.68 },
 
-    // Stab 4 — base of skull (fatal blow).
-    { t: S4_WIND, sound: 'knife_swing', at: 'head', volume: 0.78, pitch: 0.84 },
-    { t: KILL, sound: 'exec_skull_puncture', at: 'head', volume: 1.0, pitch: 0.92 },
-    { t: KILL, sound: 'bone_crack', at: 'head', volume: 0.76, pitch: 0.86 },
-    { t: KILL, sound: 'exec_takedown_stab', at: 'head', volume: 0.92, pitch: 0.82 },
-    { t: KILL, sound: 'blood_spray_short', at: 'head', volume: 0.68 },
+    // Stab 4 — brutal forward ram straight into the back of his skull (fatal blow).
+    { t: S4_WIND, sound: 'knife_swing', at: 'head', volume: 0.84, pitch: 0.80 },
+    { t: KILL, sound: 'exec_skull_puncture', at: 'head', volume: 1.0, pitch: 0.90 },
+    { t: KILL, sound: 'armour_crunch', at: 'head', volume: 0.56, pitch: 1.16 },
+    { t: KILL, sound: 'exec_takedown_stab', at: 'head', volume: 0.90, pitch: 0.80 },
+    { t: KILL, sound: 'blood_spray_short', at: 'head', volume: 0.72 },
     {
-      t: KILL, mark: 'head', severity: 0.95, type: 'slash',
+      t: KILL, mark: 'head', severity: 1.0, type: 'slash',
       entry: { at: 'head', off: STAB4_OFF },
       bone: HB.head,
-      dir: [0, -0.52, 0.85],
+      dir: [0, -0.25, 0.97],
       stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true },
     },
-    { t: KILL, kick: [-0.072, 0.014] },
-    { t: KILL, fov: [-4.8, 0.20] },
-    { t: KILL, shake: 0.46 },
-    { t: S4_IN, blood: 'head', amount: 1.4, dir: [0.32, 0.78, -0.54] },
-    { t: KILL + 0.03, sound: 'exec_takedown_gurgle', at: 'head', volume: 0.95, pitch: 0.72 },
+    { t: KILL, kick: [-0.082, 0.018] },
+    { t: KILL, fov: [-5.6, 0.22] },
+    { t: KILL, shake: 0.56 },
+    { t: S4_IN, blood: 'head', amount: 1.5, dir: [0.32, 0.72, -0.62] },
+    { t: S4_IN + 0.008, sound: 'skull_fragments', at: 'head', volume: 0.88, pitch: 0.94 },
+    { t: S4_IN + 0.01, blood: 'head', amount: 0.9, dir: [-0.52, 0.54, -0.66] },
+    { t: KILL + 0.03, sound: 'exec_takedown_gurgle', at: 'head', volume: 0.88, pitch: 0.70 },
 
-    // Forward head push — subtle crunch & wet pressure.
-    { t: 1.79, sound: 'bone_crack', at: 'head', volume: 0.38, pitch: 0.76 },
-    { t: 1.81, blood: 'nape', amount: 0.75, dir: [-0.45, 0.55, 0.70] },
-    { t: 1.82, shake: 0.14 },
+    // Two-stage forward crowbar head lever — visceral flesh strain + two distinct loud bone cracks!
+    { t: PUSH_START + 0.01, sound: 'exec_head_strain', at: 'head', volume: 0.95, pitch: 0.88 },
+    { t: 1.745, sound: 'exec_chop_break', at: 'head', volume: 0.95, pitch: 0.86 },
+    { t: 1.75, blood: 'head', amount: 0.85, dir: [-0.48, 0.62, -0.62] },
+    { t: 1.75, kick: [-0.036, 0.016] },
+    { t: 1.75, shake: 0.30 },
+    { t: 1.845, sound: 'exec_neck_snap', at: 'nape', volume: 1.0, pitch: 0.84 },
+    { t: 1.855, blood: 'nape', amount: 1.05, dir: [0.42, 0.56, 0.71] },
+    { t: 1.855, fov: [-3.2, 0.14] },
+    { t: 1.855, kick: [-0.048, -0.020] },
+    { t: 1.855, shake: 0.38 },
+    { t: 1.862, sound: 'bone_crack', at: 'head', volume: 0.82, pitch: 0.78 },
 
-    // Buried twist & brutal rip out.
-    { t: TWIST_MID - 0.01, sound: 'exec_knife_twist', at: 'head', volume: 1.0, pitch: 0.88 },
-    { t: TWIST_MID, blood: 'head', amount: 0.90, dir: [0.58, 0.56, -0.59] },
-    { t: TWIST_MID, shake: 0.18 },
-    { t: TWIST_END + 0.01, sound: 'exec_knife_rip', at: 'head', volume: 1.0, pitch: 0.90 },
-    { t: TWIST_END + 0.02, sound: 'exec_bleed_gush', at: 'nape', volume: 0.92 },
-    { t: TWIST_END + 0.02, sound: 'blood_spray_short', at: 'head', volume: 0.65 },
-    { t: TWIST_END + 0.02, kick: [0.048, -0.016] },
-    { t: TWIST_END + 0.02, shake: 0.24 },
-    { t: TWIST_END + 0.03, blood: 'head', amount: 1.35, dir: [-0.48, 0.72, -0.50] },
+    // Violent double-wrench buried twist (metallic grind + skull crack) & brutal rip out.
+    { t: TWIST_START + 0.01, sound: 'exec_knife_twist', at: 'head', volume: 1.0, pitch: 0.85 },
+    { t: TWIST_START + 0.015, sound: 'katana_exec_stab_twist', at: 'head', volume: 0.95, pitch: 0.86 },
+    { t: TWIST_MID - 0.005, sound: 'exec_elbow_snap', at: 'head', volume: 0.92, pitch: 0.78 },
+    { t: TWIST_MID, blood: 'head', amount: 1.15, dir: [0.64, 0.52, -0.56] },
+    { t: TWIST_MID, kick: [0.024, 0.042] },
+    { t: TWIST_MID, shake: 0.40 },
+    { t: TWIST_MID + 0.01, sound: 'skull_fragments', at: 'head', volume: 0.78, pitch: 0.90 },
+    { t: TWIST_END + 0.005, sound: 'exec_knife_rip', at: 'head', volume: 1.0, pitch: 0.86 },
+    { t: TWIST_END + 0.012, sound: 'exec_takedown_pull', at: 'head', volume: 0.88, pitch: 0.82 },
+    { t: TWIST_END + 0.012, kick: [0.068, -0.028] },
+    { t: TWIST_END + 0.012, shake: 0.42 },
+    { t: TWIST_END + 0.015, sound: 'exec_bleed_gush', at: 'nape', volume: 1.0 },
+    { t: TWIST_END + 0.015, blood: 'head', amount: 1.45, dir: [-0.52, 0.74, -0.43] },
+    { t: TWIST_END + 0.018, sound: 'blood_spray_short', at: 'head', volume: 0.75 },
+    { t: TWIST_END + 0.032, blood: 'head', amount: 1.10, dir: [0.46, 0.68, -0.57] },
 
     // Heavy armored face-down collapse.
     { t: 2.25, sound: 'ragdoll_armor_thud', at: 'sternum', volume: 1.0, pitch: 0.78 },
