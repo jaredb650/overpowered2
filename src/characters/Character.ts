@@ -2064,6 +2064,16 @@ export class Character implements CharacterInstance {
         if (b >= rigLen) continue;
         if (boneSegDist(b).segDist > 0.55 * scale) culledBone[b] = 1;
       }
+      // On a pure cranial cut (plane crosses head while neck base & chest remain sealed below it), cull the sealed
+      // trunk, neck & arm bones so top ribs / sternum / lungs never poke through an intact armored collar.
+      const headSeg = H.head < rigLen ? boneSegDist(H.head) : null;
+      const neckSeg = H.neck < rigLen ? boneSegDist(H.neck) : null;
+      const chestSeg = H.chest < rigLen ? boneSegDist(H.chest) : null;
+      if (headSeg && neckSeg && chestSeg && headSeg.segDist <= 0.02 * scale && Math.abs(neckSeg.d0) > 0.08 * scale && chestSeg.segDist > 0.15 * scale) {
+        for (const b of [H.hips, H.spine, H.chest, H.neck, H.upperArmL, H.upperArmR, H.foreArmL, H.foreArmR]) {
+          if (b < rigLen) culledBone[b] = 1;
+        }
+      }
     }
 
     const table = interiorSliceTable(srcGeo);
