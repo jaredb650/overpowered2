@@ -13,7 +13,8 @@
  * for a guest's own guess, and for a hit the host decided that the guest only shows (which emits no `enemy:hit`), so nothing goes on the wire. No grunt for:
  *   - a dead man (death sounds own it), nor the hit that kills him, nor a guest's guess that it will (`killSoon`, `sure`, `doomed`),
  *     nor a man who went mortal or down this frame or before (his dying line is his: `GruntWho.dying`)
- *   - a man on fire or burnt (his voice is the burn voices'), a man the wound system has taken the voice from (`voiceless`)
+ *   - a man on fire or burnt (his voice is the burn voices'). A man the wound system has taken the voice from (`voiceless`: a lung
+ *     or the throat) still grunts, without the shout (a yelp is an `oof`), and the dying test does not hold him back
  *   - a hit his plate stopped (the plate rings instead), a tick of fire or blood (`painfulHit`)
  *   - a man who grunted `GAP` s ago, so one man never machine-guns; and only `CAP` voices are going at once, the nearest kept.
  * The grunt is chosen at the end of the frame (`flush`, from reactions.ts `update`): a hit that cut his line (`comms:cut` of the same
@@ -33,16 +34,23 @@ export type PainKind = (typeof PAIN_KINDS)[number];
 export function painId(kind: PainKind, voice: number): string {
   return `pain_${kind}_${PAIN_VOICES[voice]}`;
 }
-/** Seconds between two grunts of one man. */
-export const GRUNT_GAP = 0.9;
+/**
+ * Seconds between two grunts of one man. 0.9 until 2026-12-05; at 0.55 every round of a rifle fired at a normal tap rate gets
+ * its grunt, and a man held under an SMG grunts about twice a second instead of once (a take is 0.21 to 0.72 s, so they barely
+ * touch). `GRUNT_CAP` still keeps it to three men at once.
+ */
+export const GRUNT_GAP = 0.55;
 /** The same when the hit cut his line: a man hit again just after a grunt still stops mid-word and cries out. */
 export const CUT_GAP = 0.35;
 /** Grunts going at once (a take is 0.21 to 0.72 s); more would be a choir. When full, a nearer man takes the farthest one's place. */
 export const GRUNT_CAP = 3;
-/** Metres past which a man does not grunt (the catalogue's `far` is 60). */
+/** Metres past which a man does not grunt (the catalogue's `far` is 80). */
 export const GRUNT_RANGE = 55;
-/** The grunt's play volume, under the 0.7 of his dying line (the packs' own level is 0.2 against that one's 0.22). */
-export const GRUNT_VOLUME = 0.7;
+/**
+ * The grunt's play volume: whole. The level is set in the catalogue (`PAIN_LEVEL`); until 2026-12-05 this was 0.7, like the
+ * dying line, which with the old level left the grunt 11 dB under the player's SMG at 10 m.
+ */
+export const GRUNT_VOLUME = 1;
 /** A hit of this share of his health or more, or one that took a limb, is a big hit: a yelp. comms.ts `BIG_HIT` is the same. */
 export const BIG_HIT = 0.3;
 /** The share of light rounds that get an `oof` instead of a `grunt`, so a man does not make one sound only. */
@@ -64,7 +72,7 @@ interface Pending { e: EnemyInstance; kind: PainKind; at: number }
 export interface GruntWho {
   /** The soldier's chatter voice index, or -1 (a man with none gets one from his uid, so he still sounds like someone). */
   voice(e: EnemyInstance): number;
-  /** A throat or lung wound has taken his voice. */
+  /** A throat or lung wound has taken his voice: he cannot speak or shout (no yelp), but still grunts. */
   voiceless(e: EnemyInstance): boolean;
   /** His kind's own pitch (enemies/data.ts `voice.pitch`): a brute is lower than a trooper. */
   pitch(e: EnemyInstance): number;
@@ -150,7 +158,14 @@ export class HitGrunts {
   }
 
   private cry(e: EnemyInstance, now: number, kind: PainKind, gap: number): void {
-    if (!e.alive || e.isBoss || e.machine || !burnHuman(e) || burnMuted(e) || this.who.voiceless(e) || this.who.dying?.(e)) return;
+    if (!e.alive || e.isBoss || e.machine || !burnHuman(e) || burnMuted(e)) return;
+    // A man a wound has taken the voice from (a lung, the throat) cannot speak or shout, but a round still gets a grunt or the
+    // wind knocked out of him: his yelp is an `oof`. Every chest hit is a lung (enemies/wounds/zones.ts), so until 2026-12-05
+    // most men went silent for good at their first centre-mass hit. He has no dying line either (reactions.ts marks him voiced),
+    // so the dying test is only for men who can still speak.
+    const muted = this.who.voiceless(e);
+    if (!muted && this.who.dying?.(e)) return;
+    if (muted && kind === 'yelp') kind = 'oof';
     const was = this.last.get(e.uid);
     if (was !== undefined && now - was < gap) return;
     const at = this.listener();

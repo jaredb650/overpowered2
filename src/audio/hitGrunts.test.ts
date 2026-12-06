@@ -3,7 +3,9 @@ import { Vector3 } from 'three';
 import type { AudioSystem, GameEvents, PlayOptions } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { lookup, PAIN_KINDS, PAIN_TAKES, PAIN_VOICES } from './catalog';
-import { CUT_GAP, GRUNT_CAP, GRUNT_GAP, GRUNT_RANGE, HitGrunts, KIND_PITCH_SHARE, gruntVoice, painId, painKind, type GruntWho } from './hitGrunts';
+import { MIX } from './mix';
+import { attenuation } from './voices';
+import { CUT_GAP, GRUNT_CAP, GRUNT_GAP, GRUNT_RANGE, GRUNT_VOLUME, HitGrunts, KIND_PITCH_SHARE, gruntVoice, painId, painKind, type GruntWho } from './hitGrunts';
 import { painfulHit } from '../enemies/hitVoice';
 import { VOICES } from '../enemies/outpost/chatter/voices';
 
@@ -30,7 +32,7 @@ function rig(who: Partial<GruntWho> = {}, random = () => 0.9) {
 }
 
 describe('soldier pain grunts', () => {
-  it('has a pack of every kind for each of the four soldier voices, on disk, on the voice bus, under the dying line', () => {
+  it('has a pack of every kind for each of the four soldier voices, on disk, heard over the player\'s own gunfire', () => {
     expect(PAIN_VOICES).toEqual(VOICES.slice(0, 4));
     for (const kind of PAIN_KINDS) for (let v = 0; v < PAIN_VOICES.length; v++) {
       const def = lookup(painId(kind, v))!;
@@ -39,9 +41,18 @@ describe('soldier pain grunts', () => {
       expect(def.files).toHaveLength(PAIN_TAKES);
       expect(def.files!.every(f => f.startsWith(`pain/pain_${kind}_${PAIN_VOICES[v]}_`))).toBe(true);
       expect(def.family).toBe(lookup('vox_hit_human')!.family);
-      expect(def.near).toBeGreaterThan(0);
-      expect(def.far).toBeGreaterThan(def.near!);
-      expect(def.volume!).toBeLessThanOrEqual(lookup('vox_dying_human')!.volume!);
+      expect(def.far).toBeGreaterThan(GRUNT_RANGE);
+      // Played level (catalogue level x play volume x distance; the bank trims every take to the 0.3 reference) against the
+      // player's SMG shot (0.28): level with it to 15 m, no more than 6 dB under it at 30 m, and well over the owner's old takes.
+      const level = def.volume! * 0.3 * GRUNT_VOLUME;
+      expect(level).toBeGreaterThanOrEqual(0.28);
+      expect(level).toBeLessThanOrEqual(0.36);
+      expect(level * attenuation(15, def.near!, def.far!)).toBeGreaterThanOrEqual(0.28);
+      expect(20 * Math.log10((level * attenuation(30, def.near!, def.far!)) / 0.28)).toBeGreaterThan(-6.5);
+      expect(level).toBeGreaterThan(lookup('vox_hit_human')!.volume! * 0.3 * 1.4);
+      // Over the impacts, gore and enemy guns of the same burst, so a full mix cannot take its voice; still not critical.
+      expect(def.priority).toBeGreaterThan(Math.max(MIX.impact.priority, MIX.gore.priority, MIX.enemyGun.priority));
+      expect(def.critical).toBe(false);
     }
     expect(PAIN_TAKES).toBeGreaterThanOrEqual(4);
   });
@@ -115,10 +126,23 @@ describe('soldier pain grunts', () => {
     expect(r.played).toHaveLength(1);
   });
 
+  it('a man whose voice a wound took (a lung, the throat) still grunts, without the shout (a yelp is an oof), past the dying test', () => {
+    const r = rig({ voiceless: () => true, dying: () => true });
+    const e = man();
+    r.shoot(bullet(e));
+    r.at(r.now + GRUNT_GAP + 0.01);
+    r.shoot(bullet(e, {}, { dealt: 40 }));
+    expect(r.played.map(p => p.id)).toEqual([`pain_grunt_${PAIN_VOICES[e.uid % 4]}`, `pain_oof_${PAIN_VOICES[e.uid % 4]}`]);
+    // A speaking man whose dying line is due stays quiet under it.
+    const d = rig({ dying: () => true });
+    d.shoot(bullet(man()));
+    expect(d.played).toHaveLength(0);
+  });
+
   it('is one grunt per man per GRUNT_GAP, however many rounds: a machine gun is not a grunt a round', () => {
     const r = rig();
     const e = man();
-    for (let i = 0; i < 30; i++) { r.at(10 + i * 0.03); r.shoot(bullet(e)); }
+    for (let i = 0; i < 30; i++) { r.at(10 + i * (GRUNT_GAP / 31)); r.shoot(bullet(e)); }
     expect(r.played).toHaveLength(1);
     r.at(10 + GRUNT_GAP + 0.01);
     r.shoot(bullet(e));
@@ -137,12 +161,10 @@ describe('soldier pain grunts', () => {
     expect(r.played).toHaveLength(0);
   });
 
-  it('is silent for a man on fire or burnt (burn voices own him), and for a throat or lung wound', () => {
-    const r = rig({ voiceless: e => e.uid === mute.uid });
-    const mute = man();
+  it('is silent for a man on fire or burnt (burn voices own him)', () => {
+    const r = rig();
     r.shoot(bullet(man(5, { burning: 3 })));
     r.shoot(bullet(man(5, { burnt: true })));
-    r.shoot(bullet(mute));
     expect(r.played).toHaveLength(0);
     r.shoot(bullet(man()));
     expect(r.played).toHaveLength(1);

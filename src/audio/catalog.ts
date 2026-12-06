@@ -207,8 +207,20 @@ export const PAIN_KINDS = ['grunt', 'oof', 'yelp', 'cut'] as const;
 export const PAIN_VOICES = ['t2', 't3', 't4', 't5'] as const;
 /** Takes in each pack. */
 export const PAIN_TAKES = 5;
-/** Catalogue level of each kind, next to the owner's grunts (0.2) and the dying line (0.22): a yelp is a shout. */
-export const PAIN_LEVEL = { grunt: 0.19, oof: 0.19, yelp: 0.21, cut: 0.2 } as const;
+/**
+ * Catalogue level of each kind: a yelp is a shout. Level with the player's own SMG shot (0.28) and a little over, because a
+ * grunt is heard over that gunfire or not at all (2026-12-05: at 0.19, played at 0.7 and gone by 6 m, it sat 11 dB under the SMG at
+ * 10 m and 17 dB under at 20 m, and the owner could not hear it; docs/notes/audio.md, "Soldier pain grunts").
+ */
+export const PAIN_LEVEL = { grunt: 0.3, oof: 0.3, yelp: 0.34, cut: 0.32 } as const;
+/**
+ * Full level to 15 m (a fight's near half), then falling to 0.47 at 30 m and gone at 80 m, past the grunt's own 55 m cut
+ * (hitGrunts.ts `GRUNT_RANGE`). Priority 6, the big voices' band, so the impacts, gore and enemy guns of the same burst (4 to 5)
+ * cannot take its voice in a full mix.
+ */
+export const PAIN_NEAR = 15;
+export const PAIN_FAR = 80;
+export const PAIN_PRIORITY = 6;
 /**
  * One voice's pack of one kind: `pain_<kind>_<voice>`, files `sfx/pain/pain_<kind>_<voice>_<n>.mp3`. If they fail to load, the synth
  * `vox_pain` the men had before stands in.
@@ -216,7 +228,8 @@ export const PAIN_LEVEL = { grunt: 0.19, oof: 0.19, yelp: 0.21, cut: 0.2 } as co
 function painPack(kind: (typeof PAIN_KINDS)[number], voice: (typeof PAIN_VOICES)[number]): SoundDef {
   const files = Array.from({ length: PAIN_TAKES }, (_, i) => `pain/pain_${kind}_${voice}_${i + 1}.mp3`);
   return {
-    ...MIX.voice, ...VOICE_LINE, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: 6, far: 60, pitchJitter: 0.03,
+    ...MIX.voice, ...VOICE_LINE, priority: PAIN_PRIORITY, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: PAIN_NEAR, far: PAIN_FAR,
+    pitchJitter: 0.03,
     critical: false, volume: PAIN_LEVEL[kind] / 0.3, id: `pain_${kind}_${voice}`, kind: 'sample', loop: false, fallback: 'vox_pain', files,
   };
 }

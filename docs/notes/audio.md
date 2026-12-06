@@ -49,7 +49,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:hit` from the player | `hit_marker`, `hit_marker_head`, or by the hit's armour outcome `armour_stopped`, `armour_through`, or a piece broken off: `armour_broken` for a helmet (a broken piece on a `head` hit, since only helmets cover the head), `plate_destroyed` for any other plate (all 2D). A broken piece is heard even on a kill and inside the marker gap. Skips fire ticks. `hit_marker_armor` is kept but no longer played |
 | `enemy:hit` from a round of the player's own guns (`bullet`, `pellet`) on a body | `hit_punch` at the hit and `hit_confirm` in 2D, weighted by the round and played at the end of the frame. A machine gets a quieter, lower `hit_punch` and no confirm, and a kill has `hit_marker_kill` in place of the confirm. See "Body hits" |
 | `enemy:wounded` from the player | The worst zone named on the frame, 2D, in place of that hit's `hit_confirm`: `wound_minor` (thigh, hand, arm, shoulder) or `wound_crippling` (femoral, gut, lung, spine, pelvis, carotid). Nothing if he died of it, since the kill is the sound. Femoral and carotid also spray (`blood_spray` at the wound) |
-| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One pain grunt in his own chatter voice from his body at the end of the frame (`pain_<kind>_<voice>`: grunt, oof, yelp, or cut if the hit cut his line), once per man per 0.9 s, the nearest 3 at a time; see "Soldier pain grunts". Replaces the owner's `vox_hit_human` takes and, before them, the synth `vox_pain` bark |
+| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One pain grunt in his own chatter voice from his body at the end of the frame (`pain_<kind>_<voice>`: grunt, oof, yelp, or cut if the hit cut his line), once per man per 0.55 s, the nearest 3 at a time, level with the player's own SMG to 15 m; see "Soldier pain grunts". Replaces the owner's `vox_hit_human` takes and, before them, the synth `vox_pain` bark |
 | `enemy:condition` to mortal or downed | `vox_dying_human` from the body at the end of the frame, once per man, and never for one hit in the lung or the throat (no voice left). The comms `dying` line is text only, so the two do not double |
 | `enemy:killed` from the player | `hit_marker_kill`, and `kill_body` (2D) when a round from the player's gun killed and it was neither a headshot nor a gib |
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
@@ -1595,16 +1595,38 @@ chatter, 324 KB in all. Levelled by the game's own meter (`loudness` in `analyze
 loudest 250 ms, the measure the owner's takes below were levelled by) to the owner's takes: -15.0 dB on that measure (the 80 takes -15.4
 to -14.7, the owner's seven -15.0), peaks -2.1 to -7.6 dBFS.
 
-| Kind | When | Catalogue level |
+| Kind | When | Catalogue level (`PAIN_LEVEL`; 0.19 to 0.21 before 2026-12-05) |
 |---|---|---|
-| `grunt` | A light round, pellet or blade (3 in 4 of them) | 0.19 |
-| `oof` | A blast, a blow or a crush, and 1 in 4 light rounds (`LIGHT_OOF`), so a man does not make one sound only | 0.19 |
-| `yelp` | A big hit: 30% of his health or more in one hit (`BIG_HIT`, as comms.ts), or a lost limb | 0.21 |
-| `cut` | The hit cut his line mid-word (`comms:cut` in the same moment): a cry that stops short, as his clip stops | 0.20 |
+| `grunt` | A light round, pellet or blade (3 in 4 of them) | 0.30 |
+| `oof` | A blast, a blow or a crush, and 1 in 4 light rounds (`LIGHT_OOF`), so a man does not make one sound only; a mute man's yelp | 0.30 |
+| `yelp` | A big hit: 30% of his health or more in one hit (`BIG_HIT`, as comms.ts), or a lost limb (not for a mute man: an `oof`) | 0.34 |
+| `cut` | The hit cut his line mid-word (`comms:cut` in the same moment): a cry that stops short, as his clip stops | 0.32 |
 
-**Catalogue.** `painPack` in `catalog.ts`: voice mix, 3 voices a pack, family `hitGrunt` (4, shared with `vox_hit_human`), heard to 6 m
-at full and gone at 60 m, pitch jitter 3%, fallback the synth `vox_pain` if the files fail to load. The bank levels each pack by its
-mean, so the level column is what sets kind against kind (the owner's takes 0.2, the dying line 0.22).
+**Catalogue.** `painPack` in `catalog.ts`: voice mix, 3 voices a pack, family `hitGrunt` (4, shared with `vox_hit_human`), priority 6
+(`PAIN_PRIORITY`, the big voices' band, over impacts 4, gore 5 and enemy guns 5), heard at full to 15 m (`PAIN_NEAR`) and gone at 80 m
+(`PAIN_FAR`), pitch jitter 3%, fallback the synth `vox_pain` if the files fail to load. Played at volume 1 (`GRUNT_VOLUME`). The bank
+levels each pack by its mean, so the level column is what the ear gets at full, on the same ladder as the guns (the player's SMG shot
+0.28, the Harrow 0.33).
+
+**Heard in a fight (fixed 2026-12-05, "I can't hear it").** Measured in Endless Humans with the AI on, the player firing the Harrow and
+the SMG at living troopers from 5 to 30 m (`tools/scripts/pain-grunts-fight.mjs`: every hit followed from the player's `enemy:hit` to
+`enemy:pained`, the grunt asked for, the voice the engine started and its level at the ear on the bank's loudness scale). Before:
+101 painful hits gave 8 grunts. Of 43 non-lethal hits that got through a plate, 8 (19%) started a grunt and 3 (7%) one within 10 dB of
+the player's shot; counted per moment (a man's first such hit after 0.9 s), 2 of 18. Three causes, in order of size:
+1. **Every chest hit is a lung** (`enemies/wounds/zones.ts`: region `chest` is zone `lung`), and a lung wound is mute, so a man went
+   silent for good at his first centre-mass hit, the hit itself included (the wound is marked before the grunt is chosen). Now a mute
+   man (lung or throat) still grunts; he only loses the shout (a yelp is an `oof`) and his speech stays gone.
+2. **Too quiet.** Level 0.19 to 0.21, played at 0.7, full only to 6 m and gone at 60 m: 11 dB under the SMG shot at 10 m, 17 dB at
+   20 m, 21 dB at 30 m. Now 0.30 to 0.34 at volume 1, full to 15 m, gone at 80 m: measured 0 to +1 dB against the shot to 10 m, -1 to
+   -3 dB at 20 m, -5 to -6 dB at 30 m.
+3. **A wound line held a man silent.** The grunt's "dying line due" test read `voiced`, which also holds men who have only said a
+   wound line (gut, artery, a lost limb) and are still fighting. It now reads `fallen` in `reactions.ts`: men gone mortal or down
+   (cleared if he is revived).
+The gap went from 0.9 to 0.55 s (`GRUNT_GAP`): at 0.9 a rifle tapped twice a second got every other round. After: of 56 non-lethal
+hits, 25 (45%) started a grunt and every one of those was within 10 dB of the shot; per moment 17 of 20. What is left: rounds within
+0.55 s of the same man's last grunt (25; a 10-round-a-second gun is meant to give about two grunts a second, not ten) and men really
+mortal, whose dying line is theirs (4). The engine refused none (no family, budget or thinning drop of a grunt in either run). The
+cap (3 at once, nearest kept) and range (55 m) are as they were.
 
 **What changed in the firing (`src/audio/hitGrunts.ts`).** Hits are gathered during the frame and played at its end (`flush`, from
 `reactions.ts` `update`, before the dying lines), so a cut of the same moment, which on the host comes after the hit's event, is known
@@ -1614,8 +1636,9 @@ gets one by his uid (`uid % 4`), so every human still sounds like someone. The f
 already his); his kind's pitch is applied at half strength (`KIND_PITCH_SHARE`, a brute 0.85 instead of 0.7), since a whole 0.7 turns a real
 voice into a slowed-down tape. The cap is still 3 going at once, but when full a nearer man takes the farthest one's slot (the engine's
 family cap of 4 lets the far one's take finish or steals it), so the nearest are heard. A man gone mortal or down (this frame or before)
-gets no grunt: his dying line is his. Gap (0.9 s, 0.35 s for a cut), range (55 m), volume (0.7) and every "no grunt" rule below are as
-they were.
+gets no grunt: his dying line is his (a mute man has none, so he still grunts). Gap 0.55 s (0.9 before 2026-12-05; 0.35 s for a cut),
+range 55 m, volume 1 (0.7 before); the "no grunt" rules below hold except the throat or lung wound, which since 2026-12-05 only takes
+the shout.
 
 **The owner's takes (2026-12-02), now unused but kept in the catalogue.** One voice for every man, so they no longer match a man's
 speech; `vox_hit_human` stays listed and on disk, and pointing `painId` back at it brings them back. What follows is how they were made
