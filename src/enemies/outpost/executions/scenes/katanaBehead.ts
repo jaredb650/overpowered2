@@ -1098,6 +1098,8 @@ const scene: ExecScene = {
   kill: KILL_SPEC,
   // The cutting part (`mono`) through his neck at `KILL`.
   contact: { t: KILL, at: 'nape', prop: 'katana', socket: 'mono' },
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`): the grab flows into the shove, the join into the raise.
+  smooth: true,
   hooks: { begin, frame, cue, end },
 };
 

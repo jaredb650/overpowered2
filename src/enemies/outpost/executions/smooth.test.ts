@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import {
   cameraAt, freeAt, sampleCamera, sampleFree, sampleSteps, smoothAt, stepLegSmooth, stepsAt, type CamKey, type StepKey, type TimedKey,
 } from './scene';
+import { SCENES } from './registry';
 
 type K = TimedKey & { v: number };
 const v = (k: K): number => k.v;
@@ -93,5 +94,15 @@ describe('smooth tracks', () => {
       expect(freeAt(scene, t)).toBe(sampleFree(camera, t));
       expect(stepsAt(scene, t, new THREE.Vector3())).toEqual(sampleSteps(steps, t, new THREE.Vector3()));
     }
+  });
+});
+
+describe('smooth katana scenes', () => {
+  it('every katana scene is smooth, the disarm aside (being rebuilt on its own branch)', () => {
+    const katana = SCENES.filter(s => s.id.startsWith('katana') && s.id !== 'katanaDisarm');
+    expect(katana.map(s => s.id).sort()).toEqual(
+      ['katanaBehead', 'katanaCuts', 'katanaDraw', 'katanaRise', 'katanaSkewer', 'katanaSpin', 'katanaStab'],
+    );
+    for (const s of katana) expect(s.smooth, s.id).toBe(true);
   });
 });

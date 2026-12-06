@@ -872,13 +872,16 @@ const scene: ExecScene = {
     { t: 0.20, drop: 0, yaw: 0, pitch: 0 },
     { t: WIND, drop: 0.12, yaw: -0.09, pitch: -0.06, ease: 'inOut' },
     { t: THRUST, drop: 0.12, yaw: -0.09, pitch: -0.06 },
-    { t: THRUST_END, drop: 0.04, yaw: 0.02, pitch: -0.02, ease: 'in' },
+    // The lunge speeds up into the thrust (a quarter of the way at half time, as the old 'in' ease) and stops dead in him:
+    // the thrust line follows the look, so the look keeps the speed curve the point lead was tuned on.
+    { t: (THRUST + THRUST_END) / 2, drop: 0.10, yaw: -0.0625, pitch: -0.05 },
+    { t: THRUST_END, drop: 0.04, yaw: 0.02, pitch: -0.02, ease: 'in', hold: 'dead' },
     { t: TWIST_START, drop: 0.04, yaw: 0.02, pitch: -0.02 },
     { t: TEAR_AT, drop: 0.07, yaw: -0.03, pitch: -0.04, ease: 'inOut' },
     { t: TWIST_END, drop: 0.09, yaw: -0.06, pitch: -0.05, ease: 'inOut' },
     { t: COIL_HOLD, drop: 0.11, yaw: -0.08, pitch: -0.05, ease: 'inOut' },
     { t: RIP_START, drop: 0.11, yaw: -0.08, pitch: -0.05 },
-    { t: RIP_END, drop: -0.05, yaw: 0.07, pitch: 0.09, ease: 'in' },
+    { t: RIP_END, drop: -0.05, yaw: 0.07, pitch: 0.09, ease: 'in', hold: 'dead' },
     { t: 0.96, drop: -0.04, yaw: 0.06, pitch: 0.08, ease: 'out' },
     { t: SHAKE_AT, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
@@ -916,6 +919,8 @@ const scene: ExecScene = {
     { from: TWIST_START, to: TWIST_END + 0.01 },
     shakeTurn(SHAKE_AT),
   ],
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`); the lunge and the rip land with a dead stop (`hold`).
+  smooth: true,
   hooks: { begin, frame, cue, killed, end },
 };
 

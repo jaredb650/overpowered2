@@ -10,12 +10,12 @@
  */
 import * as THREE from 'three';
 import { clamp } from '../../../../core/math';
-import { inOut, inQuad, outQuad } from '../../../../weapons/viewmodels/curves';
+import { inOut, outQuad } from '../../../../weapons/viewmodels/curves';
 import { bladeArc, bladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
-  victimPoint,
-  type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
+  smoothAt, victimPoint,
+  type CamKey, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
   OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft,
@@ -128,15 +128,36 @@ const state = {
   },
 };
 
-/** Deterministic camera yaw offset matching `katanaSpin.camera`, immune to camera shake jitter. */
+/**
+ * The look's yaw at `KILL`: where the spin's old eased schedule had it (the out-eased last turn, 2/3 of the way through the
+ * cut), so the blade at `KILL_ALPHA` still goes dead through his middle now the scene is `smooth`.
+ */
+export const YAW_KILL = 5.00 + (YAW_END - 5.00) * outQuad((KILL - CUT_START) / (CUT_END - CUT_START));
+
+/** The look (the scene's `camera`; a `smooth` scene, so one curve through these keys: scene.ts `smoothAt`). */
+export const CAMERA: readonly CamKey[] = [
+  // Hold zero offset through the 0.20 s glide (K2), then wind right (-0.30 rad, ~17 deg).
+  { t: COIL_START, yaw: 0, pitch: 0, drop: 0, ease: 'linear' },
+  { t: COIL_END, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'inOut' },
+  { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'linear' },
+  // Full 6.58 rad left turn in 0.38 s (0.36 -> 0.74), sinking 0.06 m into the waist cut during the spin.
+  { t: 0.48, yaw: 1.30, pitch: 0, drop: 0.03, ease: 'in' },
+  { t: CUT_START, yaw: 5.00, pitch: 0, drop: 0.06, ease: 'linear' },
+  { t: KILL, yaw: YAW_KILL, pitch: 0, drop: 0.06, ease: 'out' },
+  { t: CUT_END, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'out' },
+  // Hold through the beat, then return drop to 0 during the blood shake; core wraps yaw at LENGTH.
+  { t: SHAKE_START, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'linear' },
+  { t: PROP_HIDE, yaw: YAW_END, pitch: 0, drop: 0, ease: 'inOut' },
+  { t: LENGTH, yaw: YAW_END, pitch: 0, drop: 0, ease: 'linear' },
+];
+const camYaw = (k: CamKey): number => k.yaw ?? 0;
+
+/**
+ * The look's yaw offset at `t`, exactly as the core plays `CAMERA` in this smooth scene, without the camera's shake: the
+ * blade is placed in the world from it, so it sits where the look puts it on the screen.
+ */
 export function camYawOffset(t: number): number {
-  if (t <= COIL_START) return 0;
-  if (t < COIL_END) return YAW_COIL * inOut(clamp((t - COIL_START) / (COIL_END - COIL_START)));
-  if (t <= TURN_START) return YAW_COIL;
-  if (t < 0.48) return YAW_COIL + (1.30 - YAW_COIL) * inQuad(clamp((t - TURN_START) / (0.48 - TURN_START)));
-  if (t < CUT_START) return 1.30 + (5.00 - 1.30) * clamp((t - 0.48) / (CUT_START - 0.48));
-  if (t < CUT_END) return 5.00 + (YAW_END - 5.00) * outQuad(clamp((t - CUT_START) / (CUT_END - CUT_START)));
-  return YAW_END;
+  return smoothAt(CAMERA, t, camYaw);
 }
 
 /** Blade swing angle relative to camera forward (+ = left/CCW about world +Y) at time `t`. */
@@ -256,20 +277,7 @@ const katanaSpin: ExecScene = {
   cuts: [{ from: CUT_START, to: CUT_END }],
   // Leveling out of the hip coil during the spin (0.43..0.61), then recovery into the blood shake (Law 8).
   turns: [{ from: EXTEND_START - 0.01, to: EXTEND_END + 0.01 }, shakeTurn(SHAKE_START)],
-  camera: [
-    // Hold zero offset through the 0.20 s glide (K2), then wind right (-0.30 rad, ~17 deg).
-    { t: COIL_START, yaw: 0, pitch: 0, drop: 0, ease: 'linear' },
-    { t: COIL_END, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'inOut' },
-    { t: TURN_START, yaw: YAW_COIL, pitch: 0, drop: 0, ease: 'linear' },
-    // Full 6.58 rad left turn in 0.38 s (0.36 -> 0.74), sinking 0.06 m into the waist cut during the spin.
-    { t: 0.48, yaw: 1.30, pitch: 0, drop: 0.03, ease: 'in' },
-    { t: CUT_START, yaw: 5.00, pitch: 0, drop: 0.06, ease: 'linear' },
-    { t: CUT_END, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'out' },
-    // Hold through the beat, then return drop to 0 during the blood shake; core wraps yaw at LENGTH.
-    { t: SHAKE_START, yaw: YAW_END, pitch: 0, drop: 0.06, ease: 'linear' },
-    { t: PROP_HIDE, yaw: YAW_END, pitch: 0, drop: 0, ease: 'inOut' },
-    { t: LENGTH, yaw: YAW_END, pitch: 0, drop: 0, ease: 'linear' },
-  ],
+  camera: CAMERA,
   left: LEFT_KEYS,
   right: RIGHT_KEYS,
   props: [
@@ -301,6 +309,8 @@ const katanaSpin: ExecScene = {
     { t: SHAKE_START, call: 'splitRelease' },
     ...shakeCues(SHAKE_START),
   ],
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`).
+  smooth: true,
   kill: {
     type: 'slash',
     region: 'abdomen',

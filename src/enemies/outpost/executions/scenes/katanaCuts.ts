@@ -715,6 +715,8 @@ const scene: ExecScene = {
     { from: 0.76, to: 0.81, noWind: true },
   ],
   turns,
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`); the blade is the hooks' own (`bladeArc`).
+  smooth: true,
   hooks: { begin, frame, cue, killed, end },
 };
 

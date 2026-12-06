@@ -1115,6 +1115,20 @@ frame). To switch a scene on: add `smooth: true`, and mark each still beat and s
 `executions/smooth.test.ts` (7); a scene can hold itself to it with a check that no key that is not a `hold` is a stop (see
 `katanaDraw.test.ts`, "no key that is not a hold is a stop").
 
+**Which scenes are smooth** (2026-12-06; `smooth.test.ts` checks it): every katana scene but the disarm (being rebuilt):
+the quiet draw, the stab, the beheading, the gut and rip, the thousand cuts, the rising split and the spin cut. What each
+needed beyond the flag:
+
+- **Stab:** the look's drive down onto the stab stops dead at KILL (`hold: 'dead'`).
+- **Gut and rip, rising split:** the thrust's and the rising cut's blade is drawn in the look, so the look keeps the speed
+  curve the blade's lead was tuned on: a key at half time a quarter of the way (as the old `in` ease) and a dead stop. Plain
+  smooth had the thrust's point lead at 13.5 to 19 degrees (7.4 before, limit 15) and the rise's edge lead at 9.8 (7.0);
+  with the keys 7.4 and 8.1 (stand 8.8). The rip lands with a dead stop too.
+- **Spin cut:** the blade is placed in the world from the look's yaw, which the scene carried as its own copy of the old
+  eases (`camYawOffset`); it is now the camera's own smooth curve (`CAMERA`), with a key at KILL at the old yaw
+  (`YAW_KILL`, 6.14 rad) so the blade still goes through his middle there. Without it the two were up to 0.13 rad apart.
+- **Beheading, thousand cuts:** the flag only (the thousand cuts' keys are all still beats: nothing changes).
+
 ### The test page
 
 `/?sandbox=executions` takes `exec=` with the eight ids, and: `weapon=<id>` (the weapon in hand: `sword` puts the katana there),

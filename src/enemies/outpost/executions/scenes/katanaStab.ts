@@ -652,7 +652,8 @@ const scene: ExecScene = {
     { t: 0.20, drop: 0, pitch: 0 },
     { t: WIND, drop: -0.02, pitch: 0.08, ease: 'inOut' },
     { t: PLUNGE, drop: -0.02, pitch: 0.08 },
-    { t: KILL, drop: 0.22, pitch: 0.30, ease: 'in' },
+    // Driven down onto the stab and stopped dead by it (a `smooth` scene: the other keys are passed through).
+    { t: KILL, drop: 0.22, pitch: 0.30, ease: 'in', hold: 'dead' },
     { t: TWIST_TO, drop: 0.22, pitch: 0.30 },
     { t: PULL_END, drop: 0.04, pitch: 0.16, ease: 'out' },
     { t: LENGTH - 0.02, drop: -DROP, pitch: 0, ease: 'inOut' },
@@ -673,6 +674,8 @@ const scene: ExecScene = {
   cuts: [{ from: PLUNGE, to: KILL, thrust: true, tip: 0.40 }],
   // Covers the 90 deg twist (0.52..0.64) and keeps the sliding pommel palm engaged through the pull-up until the left hand lets go at 0.72.
   turns: [{ from: TWIST_FROM, to: LEFT_OFF }],
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`): the rise out of the pull-out flows into standing.
+  smooth: true,
   hooks: { begin, frame, cue, killed, end },
 };
 

@@ -573,7 +573,10 @@ const scene: ExecScene = {
     { t: 0.2, drop: 0, yaw: 0, pitch: 0 },
     { t: WIND, drop: 0.1, yaw: -0.08, pitch: -0.04, ease: 'inOut' },
     { t: CUT, drop: 0.1, yaw: -0.08, pitch: -0.04 },
-    { t: STOP, drop: -0.05, yaw: 0.1, pitch: 0.1, ease: 'in' },
+    // Speeding up with the blade (a quarter of the way at half time, as the old 'in' ease) and stopping dead with it: the
+    // blade's path is drawn in the look, so the look keeps the speed curve the edge lead was tuned on.
+    { t: (CUT + STOP) / 2, drop: 0.0625, yaw: -0.035, pitch: -0.005 },
+    { t: STOP, drop: -0.05, yaw: 0.1, pitch: 0.1, ease: 'in', hold: 'dead' },
     { t: HELD, drop: -0.05, yaw: 0.1, pitch: 0.1 },
     { t: SHAKE_AT, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
@@ -597,6 +600,8 @@ const scene: ExecScene = {
   cuts: [{ from: CUT, to: STOP }],
   // The only turn about its own length the blade makes: turned over on the way to the shake's wind-up.
   turns: [shakeTurn(SHAKE_AT)],
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`); the look stops dead with the blade (`hold`).
+  smooth: true,
   hooks: { begin, frame, cue, killed, end },
 };
 
