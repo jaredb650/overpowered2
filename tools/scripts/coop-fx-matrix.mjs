@@ -654,12 +654,12 @@ const CASES = [
   { id: 'sword-stab-kill', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
     expect(s, w, ok) {
       ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the stab killed the body', s.enemies);
-      ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'exec_knife_rip') === 1, 'the shooter\'s pull-out: the jet and the tear', { fx: s.log.fx, sounds: s.log.sounds });
+      ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'katana_stab_rip') === 1, 'the shooter\'s pull-out: the jet and the tear', { fx: s.log.fx, sounds: s.log.sounds });
       ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
       ok(w.watched.stabHeld >= 1, `the watcher held the dead body on the blade (${w.watched.stabHeld} frames)`, w.watched);
       ok(w.watched.pulls === 1, `the pull-out arrived (${w.watched.pulls})`, w.watched);
       ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
-      ok(n(w.log.sounds, 'exec_knife_rip') === 1, 'and hears the tear once, from the wound', w.log.sounds);
+      ok(n(w.log.sounds, 'katana_stab_rip') === 1, 'and hears the tear once, from the wound', w.log.sounds);
     } },
   // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
   // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut

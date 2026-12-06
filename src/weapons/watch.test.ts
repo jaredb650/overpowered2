@@ -640,7 +640,7 @@ describe('a friend\'s shots, drawn here', () => {
       watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
       expect(WATCHED.pulls - pulls).toBe(1);
       expect(calls.bloodJet).toBe(1);
-      expect(r.record.sounds).toContain('exec_knife_rip');
+      expect(r.record.sounds).toContain('katana_stab_rip');
       expect(carried.at(-1)!.share).toBe(1);
       expect(carried.at(-1)!.v.z).toBeGreaterThan(0);
       const n = carried.length;

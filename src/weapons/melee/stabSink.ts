@@ -29,8 +29,8 @@ export const STAB_SINK = {
   withdraw: 0.935,
   /** The pull-out. Blood out of the wound back along the blade (fx.bloodJet intensity), on a hit and on a kill. */
   spurt: { hit: 0.75, kill: 1.15 },
-  /** Its sound: a wet blade drawn out of a body (the takedown knife's, catalog `exec_knife_rip`), and how loud. */
-  sound: 'exec_knife_rip',
+  /** Its sound: a wet meaty blade pull-out from the body (catalog `katana_stab_rip`), and how loud. */
+  sound: 'katana_stab_rip',
   volume: { hit: 0.55, kill: 0.75 },
   /** Blood the blade comes out with (Rig.spatter, blade): on top of what every blow of a blade leaves. */
   blade: { hit: 0.3, kill: 0.55 },
