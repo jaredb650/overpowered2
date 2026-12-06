@@ -151,6 +151,9 @@ function holdOff(e: Enemy, w: AiWorld, nx: number, nz: number, gap: number, step
 export function updateContact(e: Enemy, w: AiWorld): void {
   const p = w.player;
   if (!p.alive || e.airborne || e.pinned || e.carried) return;
+  // A vault or a hop over a stunned man (kicks-and-parkour 3.8) is a scripted path over him: nothing bumps or bowls it,
+  // or the dash into the hop would knock down the man it is about to plant on.
+  if (w.ctx.player.vaulting === true) return;
   const dx = p.position.x - e.position.x;
   const dz = p.position.z - e.position.z;
   const solid = e.def.mass >= SOLID_MASS;

@@ -1211,9 +1211,10 @@ export interface PlayerSystem extends GameSystem {
   wallOut?(out: THREE.Vector3): boolean;
   /**
    * Off the wall with a kick (weapons/melee/Kick.ts): lets go as a wall jump does (that wall is spent until landing), sets the
-   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over the wall jump's turn, mouse on top.
+   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over `turnSeconds` (default the wall jump's
+   * turn), mouse on top.
    */
-  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3): void;
+  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void;
   /** Horizontal speed in m/s. */
   readonly speed: number;
   readonly state: PlayerMoveState;

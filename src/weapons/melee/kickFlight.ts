@@ -34,10 +34,11 @@ const NO_SPLAT: ReadonlySet<KickMove> = new Set<KickMove>(['flyingKnee', 'ground
 const _hips = new THREE.Vector3();
 /**
  * How far past its step the wall ray reaches from the hips. The plan's `splat.rayPad` (0.55) is from the hips, but a man thrown
- * backward goes head and shoulders first: on the range his upper body met the wall with his hips 0.7 to 0.8 m off it, and at
- * 0.55 no Sparta kick ever splatted. The speed into the wall still has to be `splat.minSpeed`.
+ * backward goes head and shoulders first: on the range his upper body met the wall with his hips 0.7 to 0.9 m off it, and at
+ * 0.55 no Sparta kick ever splatted (0.95 splatted one real Sparta kick in three). The speed into the wall still has to be
+ * `splat.minSpeed`.
  */
-const SPLAT_REACH = Math.max(SPLAT.rayPad, 0.95);
+const SPLAT_REACH = Math.max(SPLAT.rayPad, 1.05);
 /** Share of a frame's own velocity taken into the smoothed one (about three frames' worth). */
 const VEL_SMOOTH = 0.45;
 /** The held bone is the chest, this far over the hips `centerOf` gives. */
@@ -296,12 +297,16 @@ export class KickFlight {
     const { ctx } = this;
     const physics = ctx.physics;
     if (!physics?.raycastInto) return false;
-    const dir = this.into.copy(f.vel).divideScalar(speed);
+    // Along the flat part of the motion: a wall is upright, and a body dropping as it flies would otherwise find the floor
+    // first (on the range a standing Sparta kick splatted one throw in three, the same throw each time).
+    const flat = Math.hypot(f.vel.x, f.vel.z);
+    if (flat < 1e-3) return false;
+    const dir = this.into.set(f.vel.x / flat, 0, f.vel.z / flat);
     const ray = this.ray;
     if (!physics.raycastInto(f.prev, dir, step + SPLAT_REACH, CG.World, ray)) return false;
     if (Math.abs(ray.normal.y) >= SPLAT.wallNormalY) return false;
-    // Speed into the wall: the part of the body's motion along the wall's inward normal.
-    const into = -(dir.x * ray.normal.x + dir.y * ray.normal.y + dir.z * ray.normal.z) * speed;
+    // Speed into the wall: the flat part of the body's motion along the wall's inward normal.
+    const into = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
     if (into < SPLAT.minSpeed) return false;
     f.splatted = true;
     const e = f.self;

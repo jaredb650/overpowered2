@@ -12,6 +12,10 @@
 // held, F at a trooper ahead), chain (three troopers 6 m apart: kick, spring off, air kick, spring off, air kick), knee
 // (S + F into a trooper, then the early Sparta kick), backdash (a backward dash + F with a trooper in front), speed (a
 // Sparta kick from 12.5 and from 28 m/s, two troopers), tackle (slide tackle: is the man kept ahead of the slide?).
+// K2's body scenes, here with real F presses (the merge's proof, K3): splat (a Sparta kick 3.3 m off the room's east wall),
+// bowl (a flying side kick into a man with a file of three behind him), kneeRound (the knee, then D + F: the roundhouse),
+// juggle (a flying knee, the bounce on past him, a flick round, then W + F in the air: the side kick on a man in the air), corpse / corpseSide (a dead trooper
+// Sparta-kicked or flying-side-kicked from 1.5 m). `bodies` in the numbers: where each man's body came to rest.
 // KICK_MEASURE=1 waits for the move to play out and returns the numbers the finish line asks for.
 
 const KEYS = ['forward', 'back', 'left', 'right', 'jump', 'dash', 'slide', 'melee'];
@@ -38,9 +42,15 @@ function prelude() {
     },
     chest(e) {
       const out = new V();
+      // A dead man's body the kick punted: its corpse handle (the man himself may be back in the pool).
+      const i = kp.men.indexOf(e);
+      if (i >= 0 && kp.corpse[i] && ctx.gore.centerOf?.(kp.corpse[i], out)) return out;
       if (ctx.gore.centerOf?.(e.char, out)) return out;
       return out.setFromMatrixPosition(e.char.bones[2].matrixWorld);
     },
+    corpse: [],
+    /** A wall hold seen on a man: seconds held, by man. */
+    held: [],
   };
   ctx.events.on('enemy:hit', e => {
     const i = kp.men.indexOf(e.enemy);
@@ -71,7 +81,11 @@ function prelude() {
           if (hit) s.at = kp.t0 + hit.t + s.dt;
           continue;
         }
-        if (s.down === 0 && now >= s.at) {
+        if (s.down === 0 && now >= s.at && s.action === 'flick') {
+          // A mouse flick: the view half way round.
+          P.yaw += Math.PI;
+          s.down = 2;
+        } else if (s.down === 0 && now >= s.at) {
           if (s.hold) ctx.input.simulate(s.hold, true);
           ctx.input.simulate(s.action, true);
           s.down = 1;
@@ -100,6 +114,21 @@ function prelude() {
         speed: +P.speed.toFixed(2), vy: +P.velocity.y.toFixed(2), dash: +P.dashCharges.toFixed(2), fuel: +(P.jetFuel ?? 0).toFixed(2),
         men: kp.men.map(e => { const c = kp.chest(e); return [+c.x.toFixed(2), +c.y.toFixed(2), +c.z.toFixed(2), e.alive ? 1 : 0]; }),
       });
+      // The punted dead: their handles, the first time the kicker reports them (the first is the scene's corpse).
+      const out = ctx.weapons.kicker?.puntOut;
+      if (out && out.length && kp.corpseOf !== undefined && !kp.corpse[kp.corpseOf]) {
+        const c = out.find(x => x.handle);
+        if (c) { kp.corpse[kp.corpseOf] = { ...c, point: c.point.clone(), normal: c.normal.clone() }; kp.m0[kp.corpseOf] = kp.chest(kp.men[kp.corpseOf]); }
+      }
+      // The flight tracker's own smoothed speed of each body it watches: the most seen, and where (x) it was.
+      const fl = ctx.weapons.kicker?.flight;
+      if (fl) for (const f of fl.slots) if (f.active && f.hasVel) {
+        const sp = f.vel.length();
+        if (!(kp.flyPeak?.speed >= sp)) kp.flyPeak = { speed: +sp.toFixed(2), x: +f.prev.x.toFixed(2), z: +f.prev.z.toFixed(2), t: +t.toFixed(3) };
+        if (kp.wallX !== undefined) (kp.flyLog ??= []).push(`${t.toFixed(3)} x=${f.prev.x.toFixed(2)} vx=${f.vel.x.toFixed(1)} |v|=${sp.toFixed(1)}`);
+      }
+      const walls = ctx.enemies.model?.walls;
+      if (walls) kp.men.forEach((e, i) => { if (walls.pointOf(e)) kp.held[i] = (kp.held[i] ?? 0) + ctx.time.dt; });
       requestAnimationFrame(track);
     };
     requestAnimationFrame(track);
@@ -242,6 +271,26 @@ const SCENES = {
       await h.sleep(1600);
     }
   },
+  /**
+   * One Sparta kick at `KP_SPEED` m/s (12.5 run speed, or 28) on one trooper in the open lane down x = 0, standing where
+   * the boot is at the hit (K1's numbers: 2.7 m ahead at 12.5, 4.1 at 28). How far his body goes.
+   */
+  speedRun: async (h, pg) => {
+    const v = Number(process.env.KP_SPEED ?? 12.5);
+    await pg.ev(sp => { window.pg.put(0, 12, 0); window.kp.man(0, 12 - (sp > 20 ? 4.1 : 2.7)); }, v);
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('forward', true);
+    await pg.ev(sp => {
+      window.__op2.ctx.player.velocity.set(0, 0, -sp);
+      window.__op2.ctx.input.simulate('melee', true);
+    }, v);
+    await h.sleep(16);
+    await pg.sim('melee', false);
+    await pg.sim('forward', false);
+    if (pg.strip) return;
+    await h.sleep(1600);
+  },
   /** Run, slide at a trooper 12 m ahead, F at 3.2 m: is he kept in front of the slide (C24)? */
   tackle: async (h, pg) => {
     await pg.ev(() => { pg.put(0, 10, 0); window.kp.man(0, -2); });
@@ -256,6 +305,105 @@ const SCENES = {
     await h.sleep(900);
     await pg.sim('slide', false);
     await pg.sim('forward', false);
+  },
+  /** A Sparta kick on a trooper 3.3 m off the room's east wall, from 1.5 m, facing the wall (+X). */
+  splat: async (h, pg) => {
+    await pg.ev(() => {
+      const kp = window.kp;
+      const r = window.__op2.ctx.physics.raycast(new kp.V(20, 1, 0), new kp.V(1, 0, 0), 30);
+      const wall = r ? r.distance + 20 : 31;
+      kp.wallX = wall;
+      kp.man(wall - 3.3, 0);
+      window.pg.put(wall - 4.8, 0, 0, -Math.PI / 2);
+    });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.tap('melee');
+    if (pg.strip) return;
+    await h.sleep(1500);
+  },
+  /** Jump, W held, F: the flying side kick on a trooper 5 m ahead with three more 4, 4.8 and 5.6 m behind him. */
+  bowl: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 10, 0); const kp = window.kp; kp.man(0, 5); kp.man(-0.25, 1); kp.man(0, 0.2); kp.man(0.25, -0.6); });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('forward', true);
+    await h.sleep(200);
+    await pg.sim('jump', true); await h.sleep(32); await pg.sim('jump', false);
+    await h.sleep(120);
+    await pg.tap('melee');
+    if (pg.strip) return;
+    await h.sleep(600);
+    await pg.sim('forward', false);
+    await h.sleep(1200);
+  },
+  /** As `knee`, but the early second press holds D: the roundhouse throws him sideways. */
+  kneeRound: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 6, 0); window.kp.man(0, 4.4); });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('back', true);
+    await h.sleep(150);
+    await pg.ev(() => window.kp.autopilot([[0, 0.13, 'melee', 'right']]));
+    await pg.tap('melee');
+    await pg.sim('back', false);
+    if (pg.strip) return;
+    await h.sleep(1500);
+  },
+  /** Jump, S held, F: the flying knee pops a trooper; Space, a flick round, then W + F: the side kick on a man in the air. */
+  juggle: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 7, 0); window.kp.man(0, 4.6); });
+    await h.sleep(3000);
+    await pg.ev(() => window.kp.mark());
+    await pg.sim('forward', true);
+    await h.sleep(120);
+    await pg.sim('forward', false);
+    await pg.sim('jump', true); await h.sleep(32); await pg.sim('jump', false);
+    await h.sleep(60);
+    // The knee carries the player on past him (kicks keep your speed): Space with W 0.06 s after its hit (the bounce, on
+    // and away), a flick round to face him, then W + F after the knee's 0.38 s and its cooldown: the side kick in the air.
+    await pg.ev(() => window.kp.autopilot([[0, 0.06, 'jump', 'forward'], [0, 0.33, 'flick'], [0, 0.36, 'melee', 'forward']]));
+    await pg.sim('back', true);
+    await pg.tap('melee');
+    await pg.sim('back', false);
+    if (pg.strip) return;
+    await h.sleep(1800);
+  },
+  /** A trooper shot dead and left to settle, then a Sparta kick from 1.5 m. */
+  corpse: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 6.5, 0); window.kp.man(0, 5); });
+    await h.sleep(2500);
+    await pg.ev(() => {
+      const { ctx } = window.__op2;
+      const v = window.kp.men[0];
+      ctx.enemies.applyDamage(v, { amount: 5000, type: 'bullet', point: v.center.clone(), dir: new window.kp.V(0, 0, -1), force: 10, source: 'test', region: 'chest', bone: 2 });
+    });
+    await h.sleep(2500);
+    await pg.ev(() => { const kp = window.kp; kp.corpseOf = 0; kp.mark(); });
+    await pg.tap('melee');
+    if (pg.strip) return;
+    await h.sleep(1800);
+  },
+  /** The same dead trooper, met by a flying side kick: jump from 4 m, W held, F. */
+  corpseSide: async (h, pg) => {
+    await pg.ev(() => { pg.put(0, 12, 0); window.kp.man(0, 5); });
+    await h.sleep(2500);
+    await pg.ev(() => {
+      const { ctx } = window.__op2;
+      const v = window.kp.men[0];
+      ctx.enemies.applyDamage(v, { amount: 5000, type: 'bullet', point: v.center.clone(), dir: new window.kp.V(0, 0, -1), force: 10, source: 'test', region: 'chest', bone: 2 });
+    });
+    await h.sleep(2500);
+    await pg.ev(() => { const kp = window.kp; kp.corpseOf = 0; kp.mark(); });
+    await pg.sim('forward', true);
+    // Jump 4.5 m short of him and kick at once, so the boot's hit (0.1 s on) comes with him still ahead and close below.
+    await pg.until(() => window.__op2.ctx.player.position.z < 5 + 4.5, 3, h);
+    await pg.sim('jump', true); await h.sleep(16); await pg.sim('jump', false);
+    await pg.tap('melee');
+    if (pg.strip) return;
+    await h.sleep(600);
+    await pg.sim('forward', false);
+    await h.sleep(1200);
   },
 };
 
@@ -298,12 +446,24 @@ function measure([name, withLog]) {
     const rows = log.filter(r => r.t >= first.t && r.t <= first.t + 1);
     out.tackle = { least: +Math.min(...rows.map(along)).toFixed(2), atHit: +along(d0).toFixed(2), after1s: +along(rows[rows.length - 1]).toFixed(2), slideSpeedAfter: at(first.t + 0.05).speed };
   }
-  if (name === 'knee' && first) {
+  if ((name === 'knee' || name === 'kneeRound') && first) {
     const h = at(first.t);
     out.knee = { playerZ: { press: kp.p0.z, atHit: h.z }, manPeak: +(Math.max(...log.map(r => r.men[0][1])) - kp.m0[0].y).toFixed(2), second: kp.hits[1] ?? null };
   }
+  // Where each body came to rest (flat metres from where it stood, along the press's look and sideways), the flight tracker's
+  // counts, and wall holds.
+  const fl = window.__op2.ctx.weapons.kicker?.flight;
+  if (fl) out.flight = { ...fl.stats };
+  out.bodies = kp.men.map((e, i) => {
+    const m0 = kp.m0[i];
+    const r = end.men[i];
+    return { alive: e.alive, downed: !!e.downed, moved: manMoved(i), dx: +(r[0] - m0.x).toFixed(2), dz: +(r[2] - m0.z).toFixed(2), peakY: +(Math.max(...log.map(q => q.men[i][1])) - m0.y).toFixed(2), held: +(kp.held[i] ?? 0).toFixed(2) };
+  });
+  if (kp.wallX !== undefined) out.wallX = +kp.wallX.toFixed(2);
+  if (kp.flyPeak) out.flyPeak = kp.flyPeak;
+  if (kp.flyLog) out.flyLog = kp.flyLog.slice(0, 40);
   // The speed at the press, read back from the damage: 35 x scale (plan 3.1).
-  if (name === 'speed') out.speed = kp.hits.map(x => ({ man: x.man, amount: x.amount, force: x.force, scale: +(x.amount / 35).toFixed(3), moved: manMoved(x.man) }));
+  if (name === 'speed' || name === 'speedRun') out.speed = kp.hits.map(x => ({ man: x.man, amount: x.amount, force: x.force, scale: +(x.amount / 35).toFixed(3), moved: manMoved(x.man) }));
   return out;
 }
 
@@ -320,9 +480,9 @@ export default async function kickParkour(page, h) {
   await page.evaluate(() => {
     window.pg = {
       here: () => ({ P: window.__op2.ctx.player, kp: window.kp }),
-      put(x, z, pitch = 0) {
+      put(x, z, pitch = 0, yaw = 0) {
         const P = window.__op2.ctx.player;
-        P.teleport(new window.kp.V(x, window.kp.floorAt(x, z) + 0.1, z), 0);
+        P.teleport(new window.kp.V(x, window.kp.floorAt(x, z) + 0.1, z), yaw);
         P.pitch = pitch;
         P.dashCharges = 2;
       },

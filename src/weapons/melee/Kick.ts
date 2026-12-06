@@ -21,7 +21,7 @@
  * flat speed is kept), refills the dash, the double jump and the jet (`PlayerSystem.refillMoves`), and opens a short window
  * in which a jump springs off the body (`kickContact`). A man thrown into the air is homed on and juggled (x1.5, `JUGGLE`);
  * a grounded Sparta kick or roundhouse on him is the launch (x1.75, `LAUNCH`). The leg throws the dead in front of it
- * (`gore.punt`), and every thrown body is handed to the flight tracker (`KickFlight`, K2) for wall splats and bowling.
+ * (`gore.punt`), and every thrown body is handed to the flight tracker (`KickFlight`, kickFlight.ts) for wall splats and bowling.
  * After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse only.
  */
 import * as THREE from 'three';
@@ -35,6 +35,7 @@ import type { Combat } from '../Combat';
 import { extraDamage } from '../../progression/implants';
 import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { MeleeShow } from './show';
+import { KickFlight } from './kickFlight';
 
 export * from './kickData';
 import {
@@ -45,20 +46,6 @@ import {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
-
-/**
- * The flight tracker (`kickFlight.ts`, K2's piece, plan 3.11 and 4.3): watches the bodies a kick threw for wall splats and
- * bowling. `Kick` calls it through this interface; until K2's class is merged nothing is attached (`Kick.flight` is null)
- * and the calls do nothing.
- */
-export interface KickFlightApi {
-  /** A live or just-killed man this kick threw, and the way it threw him. */
-  watch(enemy: EnemyInstance, dir: THREE.Vector3, move: KickMove): void;
-  /** A dead body `gore.punt` threw. */
-  watchCorpse(hit: CorpseHit, dir: THREE.Vector3, move: KickMove): void;
-  tick(dt: number): void;
-  reset(): void;
-}
 
 interface EnemyExtras {
   downed?: boolean;
@@ -169,12 +156,32 @@ export function isGroundedOpponent(
   return false;
 }
 
+/**
+ * The wall kick's hit way (flat, unit, into `out`): from the player through the man (`dx`, `dz`), with `WALL_KICK.awayAdd`
+ * of the wall's out-normal `n` on top, and at least `WALL_KICK.awayMin` out of the wall. Head on, straight out.
+ */
+export function wallKickDir(dx: number, dz: number, n: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  const h = Math.hypot(dx, dz);
+  if (h > 1e-4) out.set(dx / h + n.x * WALL_KICK.awayAdd, 0, dz / h + n.z * WALL_KICK.awayAdd);
+  else out.set(n.x, 0, n.z);
+  if (out.lengthSq() < 1e-6) out.set(n.x, 0, n.z);
+  out.normalize();
+  const along = out.x * n.x + out.z * n.z;
+  if (along < WALL_KICK.awayMin) {
+    // Lift the part out of the wall to the least, keep the rest's way along the wall.
+    const ax = out.x - n.x * along;
+    const az = out.z - n.z * along;
+    const a = Math.hypot(ax, az);
+    const keep = Math.sqrt(1 - WALL_KICK.awayMin * WALL_KICK.awayMin);
+    if (a > 1e-6) out.set(n.x * WALL_KICK.awayMin + (ax / a) * keep, 0, n.z * WALL_KICK.awayMin + (az / a) * keep);
+    else out.set(n.x, 0, n.z);
+  }
+  return out;
+}
+
 export class Kick {
-  /**
-   * The flight tracker (K2's `KickFlight`, plan 3.11). Attached by whoever builds it; null until then, and every call to it
-   * is skipped. K2 merge: `this.flight = new KickFlight(ctx)` in the constructor.
-   */
-  flight: KickFlightApi | null = null;
+  /** The flight tracker (`kickFlight.ts`, plan 3.11, 3.12): watches the bodies a kick threw for wall splats and bowling. */
+  readonly flight: KickFlight;
 
   private mode: KickMove | null = null;
   private timer = 0;
@@ -285,6 +292,7 @@ export class Kick {
     private readonly modifiers: WeaponModifiers,
   ) {
     this.show = new MeleeShow(ctx);
+    this.flight = new KickFlight(ctx);
     const events = ctx.events as Ctx['events'] | undefined;
     events?.on('player:dashed', e => {
       if (this.lungeLeft > 0) return;
@@ -322,7 +330,7 @@ export class Kick {
     const p = this.ctx.player;
     if (p.grounded || p.wallRunning) this.airKickUsed = false;
     this.kneeSince += dt;
-    this.flight?.tick(dt);
+    this.flight.tick(dt);
 
     // The dash: a real one (not a kick's lunge) restarts the window; its direction is the way the body goes.
     const speed = Math.hypot(p.velocity.x, p.velocity.z);
@@ -398,7 +406,7 @@ export class Kick {
     this.sinceDash = this.sinceVault = this.sinceMantle = 9;
     this.wasDashing = false;
     this.lungeLeft = 0;
-    this.flight?.reset();
+    this.flight.clear();
   }
 
   /** Selects and starts the kick for the player's state and keys (plan 1.3, top row wins). */
@@ -720,7 +728,7 @@ export class Kick {
     const impulse = R.impulsePer * row[0] * this.scale;
     c.gore.punt?.(origin, dir, range, R.cosHalf, impulse, R.near, R.edge, row[1], this.puntOut);
     if (this.puntOut.length > R.maxBodies) this.puntOut.length = R.maxBodies;
-    if (this.flight) for (let i = 0; i < this.puntOut.length; i++) this.flight.watchCorpse(this.puntOut[i]!, dir, move);
+    for (let i = 0; i < this.puntOut.length; i++) this.flight.watchCorpse(this.puntOut[i]!, move);
     this.show.kick(origin, dir, impulse, range, move);
   }
 
@@ -1403,15 +1411,18 @@ export class Kick {
       this.aimDir.normalize();
       vel.set(this.aimDir.x * K.springSpeed, K.lift, this.aimDir.z * K.springSpeed);
     }
-    // Left or right of the view, for the leg; the view turns to the kick when it is well off the look (off a climb, always).
+    // Left or right of the view, for the leg. With a man to kick the view always turns to him, done by the chamber's end
+    // (`turnBy`), so the leg never comes out at the wall. With none it turns when the kick is well off the look, or the
+    // look is into the wall (a climb or cling, always).
     const side = this.aimDir.x * right.x + this.aimDir.z * right.z;
     const move: KickMove = side >= 0 ? 'wallKickR' : 'wallKickL';
     this.mode = move;
     this.kickSide = side >= 0 ? 1 : -1;
     const off = Math.acos(clamp(this.aimDir.x * flat.x + this.aimDir.z * flat.z, -1, 1));
-    const face = off > K.faceTurn ? this.aimDir : undefined;
+    const intoWall = flat.x * n.x + flat.z * n.z < -K.intoWall;
+    const face = target || off > K.faceTurn || intoWall ? this.aimDir : undefined;
     if (p.kickOffWall) {
-      p.kickOffWall(vel, face);
+      p.kickOffWall(vel, face, target ? K.turnBy : undefined);
       p.velocity.copy(vel);
     } else {
       this.setAirVelocity(vel.x, vel.y, vel.z);
@@ -1926,16 +1937,21 @@ export class Kick {
         // The legs go sideways along the spin; damage.ts tips the body back the other way.
         this.strikeDir.set(right.x * this.kickSide * 0.85 + flat.x * 0.15, 0, right.z * this.kickSide * 0.85 + flat.z * 0.15);
       } else if (move === 'ledgeKick') {
-        // Hooked back over the lip past you, or pushed away (damage.ts tells which by this direction, 3.7).
-        if (this.ledgeVariant === 0) this.strikeDir.copy(this.mantleDir).negate();
-        else this.strikeDir.copy(this.mantleDir);
+        // Hooked back over the lip past you, or pushed away (3.7). The hook's way is `hook.back` against the mantle plus
+        // `hook.side` to his side of you (the right of the mantle when he is dead ahead); damage.ts throws him along it.
+        if (this.ledgeVariant === 0) {
+          const H = LEDGE_KICK.hook;
+          const m = this.mantleDir;
+          const lateral = dx * -m.z + dz * m.x;
+          const side = lateral < -0.05 ? -1 : 1;
+          this.strikeDir.set(-m.x * H.back - m.z * H.side * side, 0, -m.z * H.back + m.x * H.side * side).normalize();
+        } else this.strikeDir.copy(this.mantleDir);
       } else if (move === 'boostKick') {
         // Down the drive.
         this.strikeDir.copy(this.boostDir);
-      } else if (wallKick && horiz > 1e-4) {
-        // Straight on along the kick off the wall.
-        this.toTarget.set(dx / horiz, 0, dz / horiz);
-        this.strikeDir.set(flat.x * 0.7 + this.toTarget.x * 0.3, 0, flat.z * 0.7 + this.toTarget.z * 0.3);
+      } else if (wallKick) {
+        // From you through him and on away from the wall: never back into it.
+        wallKickDir(dx, dz, this.wallN, this.strikeDir);
       } else if (knee) {
         // Straight UP with a little of the way you were going: damage.ts throws them up along it.
         if (horiz > 1e-4) this.toTarget.set(dx / horiz, 0, dz / horiz);
@@ -1987,7 +2003,7 @@ export class Kick {
       this.hitCount++;
       if (res.killed) this.killCount++;
       // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
-      this.flight?.watch(e, this.strikeDir, move);
+      this.flight.watch(e, move);
 
       // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
       if (!this.bounced) this.onFirstEnemyContact(move, flat);

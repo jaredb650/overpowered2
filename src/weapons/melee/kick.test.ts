@@ -45,6 +45,7 @@ import {
   isGroundedOpponent,
   kickSpeedScale,
   timesOf,
+  wallKickDir,
 } from './Kick';
 
 let r: Range;
@@ -718,6 +719,72 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     }
   });
 
+  it('Wall Kick with a man to kick always turns the view to him before the leg fires, and throws him away from the wall', () => {
+    const cases: { kind: 'run' | 'climb' | 'cling'; x: number; z: number }[] = [
+      // Nearly dead ahead along a wall run (well inside the no-target turn angle): it still turns.
+      { kind: 'run', x: 1.2, z: -5 },
+      // Off to the open side, and behind.
+      { kind: 'run', x: 4, z: 2 },
+      // Off a climb and a cling: behind and to the side, and straight behind.
+      { kind: 'climb', x: 2.5, z: 4 },
+      { kind: 'cling', x: 0, z: 5 },
+    ];
+    for (const c of cases) {
+      setup('smg');
+      onWall(c.kind, -1);
+      if (c.kind === 'climb') r.weapons.occupy(0.8);
+      const p = r.player as unknown as { kickOffWall?: (v: THREE.Vector3, face?: THREE.Vector3, turn?: number) => void; wallRunning: boolean; state?: string };
+      const turns: { face?: THREE.Vector3; seconds?: number }[] = [];
+      p.kickOffWall = (v, face, seconds) => {
+        turns.push({ face: face?.clone(), seconds });
+        r.player.velocity.copy(v);
+        p.wallRunning = false;
+        p.state = 'air';
+      };
+      const t = r.enemies.add(c.x, c.z, 200);
+      t.center.set(c.x, 1.2, c.z);
+      press('melee');
+      expect(turns).toHaveLength(1);
+      const face = turns[0]!.face!;
+      expect(face).toBeDefined();
+      // The view's turn goes to the man, and is done by the chamber's end.
+      const h = Math.hypot(c.x, c.z);
+      expect(face.x * (c.x / h) + face.z * (c.z / h)).toBeGreaterThan(0.99);
+      expect(turns[0]!.seconds!).toBeGreaterThan(0);
+      expect(turns[0]!.seconds!).toBeLessThan(WALL_KICK.chamberEnd);
+      for (let i = 0; i < 30 && t.hits.length === 0; i++) {
+        r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+        r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+        r.run(1 / 60);
+      }
+      expect(t.hits).toHaveLength(1);
+      // Thrown on away from the wall: out of it by at least awayMin, and along the line from the player to him.
+      const n = c.kind === 'run' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1);
+      const d = t.hits[0]!.dir;
+      expect(d.x * n.x + d.z * n.z).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-6);
+      expect(d.x * (c.x / h) + d.z * (c.z / h)).toBeGreaterThan(0.5);
+    }
+  });
+
+  it('wallKickDir: player through the man, plus out of the wall, never into it', () => {
+    const n = new THREE.Vector3(1, 0, 0);
+    const out = new THREE.Vector3();
+    // Straight out from the wall: straight out.
+    wallKickDir(3, 0, n, out);
+    expect(out.x).toBeCloseTo(1, 6);
+    // Along the wall: bent out of it by at least awayMin.
+    wallKickDir(0, -4, n, out);
+    expect(out.x).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-9);
+    expect(out.z).toBeLessThan(-0.9);
+    // A man a hair behind the wall's line (the player drifted): still thrown out of it.
+    wallKickDir(-0.3, -4, n, out);
+    expect(out.x).toBeGreaterThanOrEqual(WALL_KICK.awayMin - 1e-9);
+    expect(Math.hypot(out.x, out.z)).toBeCloseTo(1, 9);
+    // On top of him: straight out.
+    wallKickDir(0, 0, n, out);
+    expect(out.x).toBeCloseTo(1, 9);
+  });
+
   it('every move gives its phase times for the animation (timesOf), from its own tuning', () => {
     for (const [move, k] of [
       ['wallKickR', WALL_KICK], ['legSweepL', LEG_SWEEP], ['slideTackle', SLIDE_TACKLE],
@@ -1168,21 +1235,22 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     const tDive = w.spawn('trooper', -1.6);
     const tTornado = w.spawn('trooper', -1.6);
 
-    const makeKick = (source: string, dir: THREE.Vector3): DamageInfo => ({
+    // Each kick at its own force (KICK 190, DIVE_KICK 300, TORNADO 290): the throw follows force / base force (plan 3.1).
+    const makeKick = (source: string, dir: THREE.Vector3, force: number): DamageInfo => ({
       amount: 30,
       type: 'melee',
       point: new THREE.Vector3(0, 1.1, -1.6),
       dir,
-      force: 260,
+      force,
       source,
       region: 'chest',
       bone: B.chest,
       severMult: 0,
     });
 
-    w.manager.applyDamage(tBase, makeKick('kick', new THREE.Vector3(0, 0, -1)));
-    w.manager.applyDamage(tDive, makeKick('diveKick', new THREE.Vector3(0, 0, -1)));
-    w.manager.applyDamage(tTornado, makeKick('tornado', new THREE.Vector3(1, 0, 0)));
+    w.manager.applyDamage(tBase, makeKick('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    w.manager.applyDamage(tDive, makeKick('diveKick', new THREE.Vector3(0, 0, -1), DIVE_KICK.force));
+    w.manager.applyDamage(tTornado, makeKick('tornado', new THREE.Vector3(1, 0, 0), TORNADO.force));
 
     expect(w.knockdownCalls).toHaveLength(3);
     const baseSpeed = w.knockdownCalls[0]!.velocity.length();
@@ -1703,8 +1771,10 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
       const f = fresh();
       r.ctx.gore = gore as unknown as Ctx['gore'];
       const watched: KickMove[] = [];
-      (r.weapons as unknown as { kicker: { flight: unknown } }).kicker.flight = {
-        watch() {}, watchCorpse(_h: unknown, _d: unknown, m: KickMove) { watched.push(m); }, tick() {}, reset() {},
+      const kicker = (r.weapons as unknown as { kicker: { flight: unknown } }).kicker;
+      const realFlight = kicker.flight;
+      kicker.flight = {
+        watch() {}, watchCorpse(_h: unknown, m: KickMove) { watched.push(m); }, tick() {}, clear() {},
       };
       if (!ground) air();
       pressWith([...keys]);
@@ -1718,7 +1788,7 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
       expect(calls[0]!.origin.y).toBeCloseTo(r.player.eye.y - KICK_RULES.corpse.hip, 1);
       expect(watched).toEqual([want]);
       expect(f.refills.n).toBe(0);
-      (r.weapons as unknown as { kicker: { flight: unknown } }).kicker.flight = null;
+      kicker.flight = realFlight;
     }
   });
 });

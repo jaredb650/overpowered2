@@ -271,8 +271,15 @@ export const WALL_KICK = {
   springLook: 0.75,
   /** Upward speed of the spring (m/s). */
   lift: 6.8,
-  /** The view turns to the kick when it is more than this far off the look (radians): always off a climb or cling. */
+  /** No target: the view turns to the kick when it is more than this far off the look (radians), or the look is into the wall. */
   faceTurn: 1.0,
+  /** No target: the look counts as into the wall when its part into it is more than this (cos). */
+  intoWall: 0.2,
+  /** With a target the view always turns to him, done in this many seconds: before `chamberEnd`, so the leg never fires at the wall. */
+  turnBy: 0.05,
+  /** The hit's way: player to man, plus this much of the wall's out-normal, and at least `awayMin` (cos) out of the wall. */
+  awayAdd: 0.35,
+  awayMin: 0.25,
   bounceUp: 6.8,
   reach: 3.0,
   minDot: 0.1,
@@ -604,7 +611,7 @@ export const KICK_RULES = {
    * `impulsePer` x the move's speed below x the speed scale. Nothing refills, nothing bounces.
    */
   corpse: {
-    hip: 0.7, sweepDrop: 1.2, rangeAdd: 0.4, cosHalf: 0.64, near: 1.0, edge: 0.7, impulsePer: 80, maxBodies: 8,
+    hip: 0.7, sweepDrop: 1.2, rangeAdd: 0.4, cosHalf: 0.64, near: 1.0, edge: 1.0, impulsePer: 100, maxBodies: 8,
     soundVolume: 0.8, downedShare: 0.7,
     /** m/s a body is thrown, and its lift, by move. */
     throws: {
