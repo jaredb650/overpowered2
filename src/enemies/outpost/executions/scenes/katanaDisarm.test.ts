@@ -28,7 +28,7 @@ import { checkScene, sampleCamera, victimPoint, type PickFacts, type V3 } from '
 import { bladePose, poseKatana } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import disarm, {
-  ARTERY, CALL_SOUNDS, CUT1, CUT2, DRAW, END1, END2, GUN_DIR, GUN_SPEED, HIT_DIR, HIT_DROPS, HOLD, KILL, LENGTH, MONO_ALONG,
+  ARTERY, CALL_SOUNDS, DEATH_SEIZE, KILL_FORCE, PUSH, CUT1, CUT2, DRAW, END1, END2, GUN_DIR, GUN_SPEED, HIT_DIR, HIT_DROPS, HOLD, KILL, LENGTH, MONO_ALONG,
   MONO_EDGE, NECK_PLANE, REGRIP_FROM, REGRIP_TO, SHAKE_AT, SHOW, SPRAY_DIR, THROAT, TIP_ALONG, TOP, TRAIL_OFF, TUNE, TURN,
   TURN_CUT1, TURN_WINDOW, WIND2, WRISTS, cut2Smooth, disarmFrame, disarmPose, gripAt, strikeTh, strikeUp,
 } from './katanaDisarm';
@@ -99,10 +99,11 @@ describe('katanaDisarm: its numbers', () => {
     expect(THROAT).toBe(0.67);
     expect(END2).toBe(0.71);
     expect(ARTERY).toBeGreaterThan(THROAT);
-    expect(KILL).toBe(1.05);
-    expect(SHAKE_AT).toBe(1.08);
-    expect(DRAW).toBeCloseTo(1.58, 9);
-    expect(LENGTH).toBeCloseTo(1.73, 9);
+    // Dead on the throat cut's own frame: no dying on his feet. The shake once he is going over.
+    expect(KILL).toBe(THROAT);
+    expect(SHAKE_AT).toBe(0.92);
+    expect(DRAW).toBeCloseTo(1.42, 9);
+    expect(LENGTH).toBeCloseTo(1.57, 9);
     expect(disarm.killAt).toBe(KILL);
     expect(disarm.drawAt).toBe(shakeDrawAt(SHAKE_AT));
     expect(disarm.length).toBe(shakeLength(SHAKE_AT));
@@ -170,16 +171,17 @@ describe('katanaDisarm: its numbers', () => {
     expect(call(SHAKE_CALL.cast)).toBeCloseTo(SHAKE_AT + SHAKE.cast, 9);
   });
 
-  it('victim keys: holds the rifle to the wrists cut, then arms hanging at his sides on every key (no clutch), knees sink', () => {
+  it('victim keys: holds the rifle to the wrists cut, then arms hanging at his sides on every key (no clutch), to the kill', () => {
     for (const k of disarm.victim) {
       expect(k.shape.flare).toBe(0);
-      expect(k.t).toBeLessThanOrEqual(KILL - 0.1);
+      // He is a ragdoll from the throat cut: no posture key after it.
+      expect(k.t).toBeLessThan(KILL);
     }
     const before = disarm.victim.filter(k => k.t < WRISTS);
     expect(before.length).toBeGreaterThan(0);
     for (const k of before) expect(k.shape.hands).toBe(0);
     const after = disarm.victim.filter(k => k.t >= WRISTS);
-    expect(after.length).toBeGreaterThanOrEqual(3);
+    expect(after.length).toBeGreaterThanOrEqual(2);
     for (const k of after) {
       // Straight down from each shoulder, a little out and forward: never across his chest, never up at his neck.
       expect(k.shape.hands).toBe(1);
@@ -188,8 +190,7 @@ describe('katanaDisarm: its numbers', () => {
       expect(Math.abs(k.shape.z!)).toBeLessThanOrEqual(0.1);
       expect(k.shape.claw ?? 0).toBe(0);
     }
-    const last = disarm.victim[disarm.victim.length - 1]!;
-    expect(last.shape.drop).toBe(0.18);
+    expect(disarm.victim.some(k => (k.shape.drop ?? 0) > 0)).toBe(false);
   });
 
   it('camera is zero at glide end (0.2) and level again well before scene end (K2, K10)', () => {
@@ -455,12 +456,20 @@ function character(id: EnemyId): CharacterInstance {
 function game(energy: boolean) {
   const sprays: { dir: THREE.Vector3; opts: { vaporize?: boolean }; t: number; eye: THREE.Vector3; throat: THREE.Vector3 }[] = [];
   const severs: { region: string; t: number; vaporize: boolean }[] = [];
+  const ragdolls: { t: number; seize: unknown; limp?: boolean; impulse?: THREE.Vector3 }[] = [];
+  const flung: THREE.Vector3[] = [];
   const jets: { what: string; dir: THREE.Vector3; t: number }[] = [];
   const gore = {
     wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null),
     knockdown: vi.fn(() => false), downed: vi.fn(() => null), handedBack: vi.fn(() => null),
-    rouse: vi.fn(), ragdoll: vi.fn(), collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), blowOut: vi.fn(),
-    slice: vi.fn(), vaporize: vi.fn(), owns: () => false, fling: vi.fn(() => true), giveBack: vi.fn(() => true),
+    rouse: vi.fn(), collapse: vi.fn(),
+    // The options object is the damage model's own, reused: what it held at the call is copied.
+    ragdoll: vi.fn((_c: unknown, o?: { seize?: unknown; limp?: boolean; impulses?: { impulse: THREE.Vector3 }[] }) => {
+      ragdolls.push({ t: ctx.time.playerElapsed - started, seize: o?.seize, limp: o?.limp, impulse: o?.impulses?.[0]?.impulse.clone() });
+    }), headshot: vi.fn(), gib: vi.fn(), blowOut: vi.fn(),
+    slice: vi.fn(), vaporize: vi.fn(), owns: () => false,
+    // The callers pass shared scratch vectors: what each call threw is copied as it was.
+    fling: vi.fn((_c: unknown, imp: THREE.Vector3) => { flung.push(imp.clone()); return true; }), giveBack: vi.fn(() => true),
     flickLine: vi.fn(), clutchWound: vi.fn(), cutLine: vi.fn(),
     throatSpray: vi.fn((c: CharacterInstance, dir: THREE.Vector3, opts: { vaporize?: boolean }) => {
       sprays.push({ dir: dir.clone(), opts: { ...opts }, t: ctx.time.playerElapsed - started, eye: player.eye.clone(), throat: victimPoint(c, 'throat', undefined, new THREE.Vector3()) });
@@ -578,7 +587,7 @@ function game(energy: boolean) {
     started = ctx.time.playerElapsed;
     return x.startOn(s, 'katanaDisarm');
   };
-  return { ctx, o, x, player, hands, katana, log, sprays, severs, jets, gore, frame, run, man, start, now: () => ctx.time.playerElapsed - started };
+  return { ctx, o, x, player, hands, katana, log, sprays, severs, jets, ragdolls, flung, gore, frame, run, man, start, now: () => ctx.time.playerElapsed - started };
 }
 
 describe('katanaDisarm on the real Outpost', () => {
@@ -592,7 +601,7 @@ describe('katanaDisarm on the real Outpost', () => {
   });
 
   for (const energy of [false, true]) {
-    it(`${energy ? 'energy blade' : 'steel'}: rifle to 0.42, both hands off at 0.42, gash and sprays at the throat, alive to 1.05`, () => {
+    it(`${energy ? 'energy blade' : 'steel'}: rifle to 0.42, both hands off at 0.42, gash and sprays at the throat, dead on its frame`, () => {
       const g = game(energy);
       const s = g.man();
       const startPos = s.e.position.clone();
@@ -611,21 +620,24 @@ describe('katanaDisarm on the real Outpost', () => {
 
       let weaponAt040: string | null = null;
       let weaponAt044: string | null = null;
-      let aliveAt090: boolean | null = null;
+      let aliveBefore: boolean | null = null;
+      let aliveAfter: boolean | null = null;
       for (let i = 0; i < Math.round((LENGTH + 0.5) * 60); i++) {
         g.player.takeDamage({ amount: 10 });
         g.frame();
         const t = g.now();
         if (weaponAt040 === null && t >= 0.40) weaponAt040 = s.weapon;
         if (weaponAt044 === null && t >= 0.44) weaponAt044 = s.weapon;
-        if (aliveAt090 === null && t >= 0.90) aliveAt090 = s.e.alive;
+        if (aliveBefore === null && t >= THROAT - 0.02) aliveBefore = s.e.alive;
+        if (aliveAfter === null && t >= THROAT + 0.02) aliveAfter = s.e.alive;
         expect(g.ctx.time.scale).toBe(scale);
       }
 
       expect(hurt).toBe(0);
       expect(weaponAt040).toBe('primary');
       expect(weaponAt044).toBe('none');
-      expect(aliveAt090).toBe(true);
+      expect(aliveBefore).toBe(true);
+      expect(aliveAfter).toBe(false);
 
       // Both hands off at the wrist on the contact's frame (his right first, the blade's way), cauterized with the energy blade.
       expect(g.severs.map(x => x.region)).toEqual(['handR', 'handL']);
@@ -650,7 +662,8 @@ describe('katanaDisarm on the real Outpost', () => {
       const toEye = sp.eye.clone().sub(sp.throat).normalize();
       expect(deg(sp.dir.angleTo(toEye)), 'artery off the camera line').toBeLessThanOrEqual(20);
 
-      // Kill at 1.05: chest region, no slice, head stays on.
+      // Kill on the throat cut's frame: chest region, no slice, head stays on; straight to a seizing ragdoll (never dying on
+      // his feet), thrown back away from the player at his collar, then shoved back on each beat of the artery.
       expect(kills).toHaveLength(1);
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
@@ -659,6 +672,24 @@ describe('katanaDisarm on the real Outpost', () => {
       expect(kills[0]!.k.damage.vaporize === true).toBe(energy);
       expect(g.gore.slice).not.toHaveBeenCalled();
       expect(s.e.char.severed.has('head')).toBe(false);
+      expect(kills[0]!.k.damage.deathSeize).toBe(DEATH_SEIZE);
+      if (!energy) {
+        expect(g.gore.collapse).not.toHaveBeenCalled();
+        expect(g.ragdolls).toHaveLength(1);
+        expect(g.ragdolls[0]!.t).toBeCloseTo(kills[0]!.t, 6);
+        expect(g.ragdolls[0]!.seize).toBe(DEATH_SEIZE);
+        expect(g.ragdolls[0]!.limp).toBe(true);
+        // Back, away from the player (who looks down -Z: back for him is -Z).
+        expect(g.ragdolls[0]!.impulse!.z).toBeLessThan(-KILL_FORCE * 0.9);
+        // The core's fling at the kill, then one shove a beat (three).
+        expect(g.flung).toHaveLength(1 + PUSH.length);
+        for (const imp of g.flung) expect(imp.z).toBeLessThan(0);
+      }
+      // The swings: each strike's whoosh, peaking on its hit.
+      const swings = g.log.filter(l => l.what === 'katana_swing_light').map(l => l.t);
+      expect(swings).toHaveLength(2);
+      expect(Math.abs(swings[0]! - (WRISTS - SWING_PEAK.katana_swing_light))).toBeLessThan(1 / 60 + 1e-6);
+      expect(Math.abs(swings[1]! - (THROAT - SWING_PEAK.katana_swing_light))).toBeLessThan(1 / 60 + 1e-6);
 
       const right = new THREE.Vector3(1, 0, 0);   // the player's right: yaw 0 looks down -Z
       if (energy) {
@@ -689,6 +720,11 @@ describe('katanaDisarm on the real Outpost', () => {
         expect(near('katana_slice_kill', WRISTS)).toBe(true);
         expect(near('katana_flesh_hit', THROAT)).toBe(true);
         expect(near('katana_throat', THROAT)).toBe(true);
+        // The cut throat's sounds go before the spurt's jet on that frame (the jet would take its `blood_spray_jet` layer).
+        const iThroat = g.log.findIndex(l => l.what === 'katana_throat');
+        const iJet = g.log.findIndex(l => l.what.startsWith('fx.bloodJet') && Math.abs(l.t - THROAT) < 1 / 60 + 1e-6);
+        expect(iThroat).toBeGreaterThan(-1);
+        expect(iThroat).toBeLessThan(iJet);
         expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(false);
       }
 

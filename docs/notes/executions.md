@@ -1173,6 +1173,25 @@ the camera from `0.73` (`api.throatSpray([0, 0.06, 1])`, three beats) · blade s
   (`LooseLimb.sealed`, gore). At the throat: sparks to the left, the glowing seam (`api.cutLine`), and `throatSpray`'s spark and
   ember beats. No blood anywhere.
 
+**v3 (2026-12-06, after the owner watched v2).**
+
+- **He dies on the throat cut's frame** (`KILL = THROAT = 0.67`, after that frame's cues): `KillSpec.seize` sets
+  `DamageInfo.deathSeize`, which the damage model honours ahead of its own choice (no dying on his feet, no rolled seize):
+  straight to a limp ragdoll seizing `DEATH_SEIZE` (`spine`: the upper body arches, the arms lock, then shudder; legs limp).
+  The kill's impulse is `KILL_FORCE` 40 back at his collar (`dir [0, 0, -1]`), the core's fling 0.8 m/s back, and each beat of
+  the artery (`ARTERY 0.73` + 0.2 s steps) shoves him on back (`PUSH` 0.55, 0.35, 0.2 m/s, `ctx.gore.fling`, keep 1). The
+  artery's rope rides his neck bone, so it rises toward the sky as he goes over. Real physics
+  (`scenes/katanaDisarm.fall.test.ts`): on his back, chest facing within 1.2 to 2.8 degrees of straight up, head behind his
+  hips, seizing all 4 s, on Trooper, Warden and Sniper. The shake from `0.92`; length `1.57 s`. The energy blade's kill
+  burns him away standing, as every energy katana kill: he does not fall.
+- **Sounds.** The swings and the throat were played but buried: gore's sever added `enemy_hit`, two `bullet_hit`s and two
+  `bone_snap`s on the wrists' frame, each severed hand landed as a whole body (`body_fall_concrete`, `ragdoll_slam_heavy`)
+  under the second swing, and the spurt's `blood_spray_jet` took the throat stack's jet layer (one a frame). Now: gore's
+  sever is silent for a katana execution's limb (`isKatanaExecution`, not a head: the behead scenes keep theirs), a severed
+  hand or foot lands as a limb (`impactKind`), and the throat's `katana_flesh_hit` + `katana_throat` play before the spurt
+  (test: `gore/execSeverSounds.test.ts`). The kill's own feedback (`hit_marker_kill`, `style_bonus`, `combo_tick`,
+  `vox_dying_human`) now falls on the throat's frame with it.
+
 **Measured** (v1, the bat version of 2026-12-05; not re-measured with `exec-measure.mjs` for the rework) (`exec-measure.mjs`, Trooper `state=panic&armed=1`, final pass):
 
 | Row | Value |

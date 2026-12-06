@@ -1303,6 +1303,7 @@ export class Executions {
     bodyDir(e.yaw, spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     if (spec.gib) d.gib = true;
+    if (spec.seize) d.deathSeize = spec.seize;
     if (spec.slice) {
       // A slice: the plane through its point on him, in his body axes, as the damage model's sword cut takes it. More planes,
       // the hold and the speeds go to gore (piece E3) in `sliceOpts`.

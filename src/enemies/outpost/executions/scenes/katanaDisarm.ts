@@ -11,12 +11,14 @@
  *   2. RECOVERY      (0.45 to 0.64)      follow-through, then the blade travels back up and right while the edge turns
  *                                        half a turn over the top (edge now leads leftward) and the right hand slides round
  *                                        the hilt from the turned grip to the plain one (0.468 to 0.60); still 0.60 to 0.64
- *   3. THROAT CUT    (0.64 to 0.71)      fast level forehand right to left; tip crosses his `throat` at 0.67
- *   4. THE WATCH     (0.71 to 1.08)      blade stopped dead on the left; his arms hang limp at his sides, the stumps
- *                                        bleeding; a gash along the blade's line on his neck, one spurt off to screen left
- *                                        at the hit (0.67), then the artery pumps straight at the camera (0.73, 0.93,
- *                                        1.13); knees sink; kill at 1.05 (folds backward, head stays on)
- *   5. THE SHAKE     (1.08 to 1.73)      katanaShake.ts, given the stop's pose
+ *   3. THROAT CUT    (0.64 to 0.71)      fast level forehand right to left; tip crosses his `throat` at 0.67: a gash along
+ *                                        the blade's line on his neck, one spurt off to screen left, and he dies on that
+ *                                        frame (`KILL`): straight to a ragdoll seizing (`DEATH_SEIZE`), thrown back at his
+ *                                        collar, no dying on his feet
+ *   4. THE FALL      (0.67 to 0.92)      blade stopped dead on the left; he goes over backwards onto his back, twitching,
+ *                                        his arms' stumps bleeding, the artery pumping out of his neck (0.73, 0.93, 1.13),
+ *                                        each beat shoving him on back (`PUSH`); head stays on
+ *   5. THE SHAKE     (0.92 to 1.57)      katanaShake.ts, given the stop's pose
  *
  * How it is made:
  * - Both cuts live in body-anchored planes (`readFrame` -> `viewFrame`), so contacts at his `gun` (0.42, the middle of his
@@ -40,6 +42,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
+import { rigInfo } from '../../../../gore/rigInfo';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
@@ -82,10 +85,20 @@ export const ARTERY = 0.73;
 export const END2 = 0.71;
 /** Afterimage ribbon off. */
 export const TRAIL_OFF = 0.79;
-/** Kill: he folds backward off his knees (head stays on). */
-export const KILL = 1.05;
+/**
+ * Kill on the throat cut's own frame (after its cues): he drops at once as a ragdoll, seizing (`DEATH_SEIZE`), thrown back by
+ * the cut (`KILL_FORCE` back at his collar) and by each beat of the artery after it (`PUSH`), onto his back.
+ */
+export const KILL = THROAT;
+/** Newton-seconds back (and a little up) at his collar as he dies: tips him over backwards from where he stands. */
+export const KILL_FORCE = 40;
+/** The seize of a man whose neck is cut through to the spine: the upper body arches and the arms lock, the legs go limp. */
+export const DEATH_SEIZE = { kind: 'spine', side: 1, skipTonic: false, intensity: 1 } as const;
+/** Each beat of the artery shoves him on back, m/s off his whole body (the blood leaving his neck), at `ARTERY` + 0.2 s steps. */
+export const PUSH: readonly number[] = [0.55, 0.35, 0.2];
+export const BEAT = 0.2;
 /** The blood shake starts. */
-export const SHAKE_AT = 1.08;
+export const SHAKE_AT = 0.92;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
 /** Half-turn window (edge right -> edge up -> edge forward) between the cuts, left out of `bladeRoll`. */
@@ -443,6 +456,7 @@ const _stopPose = bladePose();
 let stopped = false;
 
 function begin(api: SceneApi): void {
+  pushes = 0;
   frameRead = false;
   gunFrozen = false;
   throatFrozen = false;
@@ -475,6 +489,7 @@ function frame(api: SceneApi, t: number): void {
 
 const SPARK_ENERGY = 0x8fe6ff;
 const CALL = {
+  push: 'disarm:push',
   hands: 'disarm:hands',
   trailOn: 'disarm:trailOn',
   throat: 'disarm:throat',
@@ -540,6 +555,10 @@ function cue(api: SceneApi, name: string): void {
         api.cutLine(NECK_PLANE);
         ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
+        // The tip opens his throat: the katana in flesh and the cut throat, first, so the spurt's own jet cannot take the
+        // throat's jet layer on this frame (one `blood_spray_jet` a frame).
+        ctx.audio.play('katana_flesh_hit', { position: _c });
+        ctx.audio.play('katana_throat', { position: _c });
         hitSpurt(api, _c, _d);
         // The gash along the blade's line across his neck (gore/bladeGash.ts): the katana's own wound on the cut's plane.
         api.bodyDir(NECK_PLANE.normal, _v).normalize();
@@ -549,9 +568,6 @@ function cue(api: SceneApi, name: string): void {
         }, 1.0);
         ctx.fx.lensBlood(0.15);
         api.katana.blood(1);
-        // The tip opens his throat (he dies of it at KILL): the katana in flesh, then the choke.
-        ctx.audio.play('katana_flesh_hit', { position: _c });
-        ctx.audio.play('katana_throat', { position: _c });
       }
       break;
     case CALL.artery:
@@ -562,8 +578,17 @@ function cue(api: SceneApi, name: string): void {
     case CALL.trailOff:
       api.katana.trail(false);
       break;
+    case CALL.push: {
+      // The energy blade's kill burns him away (floats up as ash): nothing to shove.
+      if (energy || api.enemy.alive) break;
+      const i = Math.min(PUSH.length - 1, pushes++);
+      api.bodyDir([0, 0, -1], _v).setY(0).normalize().multiplyScalar(PUSH[i]! * rigInfo(api.char.rig).mass);
+      ctx.gore.fling?.(api.char, _v, 1);
+      break;
+    }
   }
 }
+let pushes = 0;
 
 /** The one spurt at the throat cut, along `dir`: a jet, a spray and a line of drops thrown that way. */
 function hitSpurt(api: SceneApi, at: THREE.Vector3, dir: THREE.Vector3): void {
@@ -619,7 +644,7 @@ const left: readonly HandKey[] = [
   { t: SHAKE_AT + 0.18, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open, ease: 'inOut' },
 ];
 
-const cues: readonly Cue[] = [
+const cues: readonly Cue[] = ([
   { t: 0.05, say: 'victim' },
   { t: 0.22, sound: 'gear_rustle' },
   // Each swing peaks on its hit: the edge through his wrists at WRISTS, the tip through his throat at THROAT.
@@ -637,10 +662,14 @@ const cues: readonly Cue[] = [
   { t: THROAT, call: CALL.throat },
   { t: 0.7, sound: 'vox_choke' },
   { t: ARTERY, call: CALL.artery },
+  { t: ARTERY, call: CALL.push },
   { t: TRAIL_OFF, call: CALL.trailOff },
   { t: 0.85, sound: 'vox_choke', pitch: 0.85 },
+  { t: +(ARTERY + BEAT).toFixed(3), call: CALL.push },
+  { t: +(ARTERY + 2 * BEAT).toFixed(3), call: CALL.push },
   ...shakeCues(SHAKE_AT),
-];
+  // In time order, the shake's merged in (a stable sort keeps same-time cues in the order written).
+] as Cue[]).sort((a, b) => a.t - b.t);
 
 const scene: ExecScene = {
   id: 'katanaDisarm',
@@ -664,7 +693,7 @@ const scene: ExecScene = {
     { t: WIND2, yaw: -0.04, ease: 'inOut' },
     { t: END2, yaw: -0.04 },
     { t: 0.82, yaw: 0.02, ease: 'inOut' },
-    { t: KILL, yaw: 0.02 },
+    { t: SHAKE_AT, yaw: 0.02 },
     { t: SHAKE_AT + 0.35, drop: 0, yaw: 0, pitch: 0, ease: 'inOut' },
   ],
   left,
@@ -678,15 +707,13 @@ const scene: ExecScene = {
     { t: WRISTS, shape: { ...ARMS_HANG, roll: -0.12, head: -0.25, bend: -0.06, tremble: 0.6 }, rate: 18, pull: -0.03 },
     // Stumbling back in shock, throat wide open, arms hanging.
     { t: 0.52, shape: { ...ARMS_HANG, roll: -0.1, head: -0.32, bend: -0.06, tremble: 0.5 }, rate: 12, pull: -0.04 },
-    // Throat cut: not dead yet. His head jerks, his body shudders; the arms still hang (no clutch: he has no hands).
-    { t: THROAT + 0.015, shape: { ...ARMS_HANG, roll: 0.04, head: -0.18, bend: 0.06, tremble: 1.6 }, rate: 22, pull: -0.06 },
-    // Dying on his feet: knees going (`drop: 0.18`), still for the last 0.10 s before `KILL` (1.05).
-    { t: 0.94, shape: { ...ARMS_HANG, drop: 0.18, roll: 0, head: 0.1, bend: 0.2, tremble: 1.0 }, rate: 10, pull: -0.06 },
+    // The throat cut kills him on its frame (`KILL`): from there he is a ragdoll, no posture of his own.
   ],
   cues,
   kill: {
-    type: 'slash', region: 'chest', at: 'collar', dir: [0, -0.3, -1], force: 8, over: 100,
-    fling: { speed: 0.8, dir: [0, 0, -1], up: 0 },
+    // Back (away from the camera) at his collar, as the blood leaving his neck would throw him: he goes over onto his back.
+    type: 'slash', region: 'chest', at: 'collar', dir: [0, 0, -1], force: KILL_FORCE, over: 100,
+    fling: { speed: 0.8, dir: [0, 0, -1], up: 0 }, seize: DEATH_SEIZE,
   },
   // The point on his throat at 0.67, for `metrics().muzzleGap` (9.4: within 2 cm).
   contact: { t: THROAT, at: 'throat', prop: 'katana', socket: 'tip' },

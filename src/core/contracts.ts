@@ -11,6 +11,7 @@ import type { EventBus } from './events';
 import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
 import type { CavityHold } from '../gore/cavitation';
+import type { SeizeOptions } from '../gore/seize';
 
 // ---------------------------------------------------------------------------------------------
 // Shared vocabulary
@@ -83,6 +84,11 @@ export interface DamageInfo {
   armorPiercing?: boolean;
   /** A kill floats up and burns away to ash (GoreSystem.vaporize): the Lance's beam and giant ball. */
   vaporize?: boolean;
+  /**
+   * A kill that drops him at once as a ragdoll seizing this way (gore/seize.ts), instead of whatever the damage model would
+   * pick (dying on his feet, a rolled seize, none): an execution's own death (the katana disarm's cut throat). Single player.
+   */
+  deathSeize?: SeizeOptions;
   /** The round's ammo mod (src/weapons/mods.ts): AP gets through plates, HP does not even try. See AMMO in src/weapons/data.ts. */
   load?: AmmoLoad;
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */

@@ -2651,6 +2651,8 @@ export class Gore implements GoreSystem {
     }
     this.chunks.char = 0;
     if (!dry) this.ctx.fx.boneFlecks?.(at, damage.dir, 9);
+    // A katana execution plays its own cut: no crack over it (as `woundEffects`).
+    if (isKatanaExecution(damage.source)) return;
     this.ctx.audio.play('bone_snap', { position: at, volume: 0.95, pitchJitter: 0.1 });
     if (damage.type === 'pellet' || damage.type === 'explosive' || damage.amount >= 150) {
       this.ctx.audio.play('skull_fragments', { position: at, volume: 0.5, pitch: 1.18, pitchJitter: 0.1, delay: 0.05 });
@@ -2923,6 +2925,9 @@ export class Gore implements GoreSystem {
     if (parent) char.addWound(def.parent, at, (def.hit?.radius ?? 0.06) * 1.8);
     if (!dry) char.setBloodiness(0.14);
     char.hitFlash(1);
+    // A katana execution plays its own cut (its scene's sounds): gore's hit sounds would bury its swing and its cut. A head
+    // keeps them (the beheading scenes are mixed with them).
+    if (isKatanaExecution(damage.source) && damage.region !== 'head') return;
     audio.play('enemy_hit', { position: at, volume: 0.6, pitchJitter: 0.08 });
     audio.playOneOf(['bullet_hit1', 'bullet_hit2'], { position: at, volume: 0.35, pitch: 0.7 });
   }

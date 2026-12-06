@@ -11,6 +11,7 @@ import type { CharacterInstance, CorpseHit, Ctx, DamageType, SlashKind } from '.
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyId, EnemyInstance, WeaponId } from '../../../core/gameplay';
 import type { PostureShape } from '../../../characters/animation/postures';
+import type { SeizeOptions } from '../../../gore/seize';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
@@ -125,6 +126,11 @@ export interface KillSpec {
    */
   hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
   reveal?: boolean;
+  /**
+   * He drops at once as a ragdoll seizing this way (`DamageInfo.deathSeize`, gore/seize.ts), never dying on his feet: the
+   * katana disarm's cut throat.
+   */
+  seize?: SeizeOptions;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
