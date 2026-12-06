@@ -626,7 +626,8 @@ describe('fix round (review of e74bf73ec)', () => {
     expect(pieces.length).toBeGreaterThanOrEqual(6);
     const start = pieces.map(h => h.mesh.position.clone());
     let checked = 0;
-    for (let f = 0; f < 20; f++) {
+    const frames = Math.ceil((SliceTuning.holdSeconds + KatanaSlice.letGo + 0.05) * 60);
+    for (let f = 0; f < frames; f++) {
       const held = pieces.map(h => h.releaseAt > 0);
       step(1);
       pieces.forEach((h, i) => {

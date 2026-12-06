@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import type { BloodPuffKind } from '../../core/contracts';
+import type { BloodPuffKind, SliceFxKind } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
 import type { FxCore } from '../core';
-import { BLOOD_TONE } from '../palette';
+import { SmokeMode } from '../layers/smoke';
+import { hot } from '../layers/shared';
+import { BLOOD_TONE, FIRE, SPARK } from '../palette';
 import { STAIN_SCALE } from '../stains';
 
 const _v = new THREE.Vector3();
@@ -493,3 +495,270 @@ const TRAIL_KEEP = 0.32;
 const DRIP_HALF = 0.0055;
 /** A drip's spot against what a strand of its width leaves: a falling drop hits square and does not spread far. */
 const DRIP_STAIN = 0.75;
+
+const SLICE_ASH_DARK = hot(0x34302e, 0.9);
+const SLICE_ASH_LIGHT = hot(0x5a5450, 0.9);
+const SLICE_EMBER = hot(0xff6a1c, 1.8);
+const SLICE_PLASMA = hot(0xff7a18, 2.2);
+const _sliceCenter = new THREE.Vector3();
+const _sliceTan = new THREE.Vector3();
+const _sliceOut = new THREE.Vector3();
+
+/**
+ * Beat 1 — Immediate line-shaped cut puff & splatter right along the exact blade-body intersection chord
+ * (`segments` are 9-tuples `ax,ay,az, bx,by,bz, nx,ny,nz` from `planeSegments`). Short, razor-crisp read
+ * (`~0.14–0.24 s`) extending slightly past entry/exit along the blade travel tangent without muddying the silhouette.
+ */
+export function sliceLinePuff(
+  core: FxCore, segments: readonly number[], tangent: THREE.Vector3, normal: THREE.Vector3, kind: SliceFxKind = 'blood',
+): void {
+  const segCount = Math.floor(segments.length / 9);
+  if (segCount <= 0) return;
+
+  _sliceTan.copy(tangent);
+  // Project tangent onto the cut plane so the blade sweep line runs flush with the cut.
+  _sliceTan.addScaledVector(normal, -_sliceTan.dot(normal));
+  if (_sliceTan.lengthSq() < 1e-6) {
+    _sliceTan.set(Math.abs(normal.x) < 0.9 ? 1 : 0, Math.abs(normal.x) < 0.9 ? 0 : 1, 0).cross(normal);
+  }
+  _sliceTan.normalize();
+  const tx = _sliceTan.x, ty = _sliceTan.y, tz = _sliceTan.z;
+
+  // Compute centroid and entry/exit chord endpoints along the blade travel tangent.
+  let cx = 0, cy = 0, cz = 0;
+  let minT = Infinity, maxT = -Infinity;
+  let enX = 0, enY = 0, enZ = 0, exX = 0, exY = 0, exZ = 0;
+  for (let i = 0; i < segCount; i++) {
+    const o = i * 9;
+    const mx = (segments[o]! + segments[o + 3]!) * 0.5;
+    const my = (segments[o + 1]! + segments[o + 4]!) * 0.5;
+    const mz = (segments[o + 2]! + segments[o + 5]!) * 0.5;
+    cx += mx; cy += my; cz += mz;
+    const proj = mx * tx + my * ty + mz * tz;
+    if (proj < minT) { minT = proj; enX = mx; enY = my; enZ = mz; }
+    if (proj > maxT) { maxT = proj; exX = mx; exY = my; exZ = mz; }
+  }
+  cx /= segCount; cy /= segCount; cz /= segCount;
+  const floor = core.floorAt(cx, cy, cz);
+
+  const maxSamples = 11;
+  const stride = Math.max(1, Math.floor(segCount / maxSamples));
+
+  if (kind === 'blood') {
+    const b = core.blood.begin(core.bloodNow, floor, null, BLOOD_TONE.arterial);
+    for (let i = 0; i < segCount; i += stride) {
+      const o = i * 9;
+      const fx = segments[o + 6]!, fy = segments[o + 7]!, fz = segments[o + 8]!;
+      const px = (segments[o]! + segments[o + 3]!) * 0.5 + fx * 0.012;
+      const py = (segments[o + 1]! + segments[o + 4]!) * 0.5 + fy * 0.012;
+      const pz = (segments[o + 2]! + segments[o + 5]!) * 0.5 + fz * 0.012;
+      // Tight fine mist clinging to the exact razor cut line.
+      const outSpd = rand(0.55, 1.35);
+      const tanSpd = rand(0.75, 1.9);
+      b.mist(
+        px, py, pz,
+        fx * outSpd + tx * tanSpd + rand(-0.22, 0.22),
+        fy * outSpd + ty * tanSpd + rand(-0.14, 0.28),
+        fz * outSpd + tz * tanSpd + rand(-0.22, 0.22),
+        rand(0.024, 0.044), rand(0.15, 0.23), rand(9.0, 12.0), rand(0.64, 0.80),
+      );
+      // Razor micro-droplet streak whipping along the cut tangent.
+      const nSpd = rand(3.6, 7.2);
+      b.add(
+        px, py, pz,
+        tx * nSpd + fx * rand(0.8, 2.2) + rand(-0.45, 0.45),
+        ty * nSpd + fy * rand(0.8, 2.2) + rand(-0.2, 0.65),
+        tz * nSpd + fz * rand(0.8, 2.2) + rand(-0.45, 0.45),
+        rand(0.0042, 0.0078), rand(0.030, 0.054), rand(3.4, 5.4), 0, rand(0.14, 0.22),
+      );
+    }
+    // Slight overhang past entry and exit edges along the blade travel line so the cut chord pops immediately.
+    const enPx = enX - tx * 0.042, enPy = enY - ty * 0.042, enPz = enZ - tz * 0.042;
+    const exPx = exX + tx * 0.075, exPy = exY + ty * 0.075, exPz = exZ + tz * 0.075;
+    b.mist(enPx, enPy, enPz, -tx * 1.4, -ty * 1.4 + 0.15, -tz * 1.4, 0.032, 0.18, 10, 0.68);
+    b.mist(exPx, exPy, exPz, tx * 2.4, ty * 2.4 + 0.2, tz * 2.4, 0.042, 0.21, 9.5, 0.74);
+    b.splash(exPx, exPy, exPz, tx * 3.8, ty * 3.8 + 0.35, tz * 3.8, 0.078, 0.20, 6.8, 0.90, 0);
+    b.splash(enPx, enPy, enPz, -tx * 2.0, -ty * 2.0 + 0.25, -tz * 2.0, 0.058, 0.17, 7.2, 0.84, 0);
+    // Crisp exit streak needles leaving the far edge of the body.
+    for (let k = 0; k < 4; k++) {
+      const sp = rand(5.0, 8.8);
+      b.add(
+        exPx, exPy, exPz,
+        tx * sp + rand(-0.55, 0.55), ty * sp + rand(-0.25, 0.65), tz * sp + rand(-0.55, 0.55),
+        rand(0.0045, 0.008), rand(0.042, 0.068), rand(2.6, 4.2), k * 0.004, rand(0.16, 0.24),
+      );
+    }
+    return;
+  }
+
+  if (kind === 'vaporize') {
+    // Energy blade: crisp glowing orange-white spark & ember line along the exact cut chord (no wet blood).
+    const stHot = core.streaks.begin(SPARK.white, core.birth, 0.19, -12, floor, 0.034, 2.2);
+    const stOrg = core.streaks.begin(SPARK.amber, core.birth, 0.26, -15, floor, 0.036, 1.8);
+    const sm = core.smoke;
+    for (let i = 0; i < segCount; i += stride) {
+      const o = i * 9;
+      const fx = segments[o + 6]!, fy = segments[o + 7]!, fz = segments[o + 8]!;
+      const px = (segments[o]! + segments[o + 3]!) * 0.5 + fx * 0.01;
+      const py = (segments[o + 1]! + segments[o + 4]!) * 0.5 + fy * 0.01;
+      const pz = (segments[o + 2]! + segments[o + 5]!) * 0.5 + fz * 0.01;
+      const sp = rand(3.5, 7.5);
+      stHot.add(px, py, pz, tx * sp + fx * rand(1.0, 2.5), ty * sp + fy * rand(1.0, 2.5) + 0.4, tz * sp + fz * rand(1.0, 2.5), rand(0.009, 0.015));
+      stOrg.add(px, py, pz, tx * sp * 0.8 + fx * rand(1.5, 3.2), ty * sp * 0.8 + fy * rand(1.2, 2.8), tz * sp * 0.8 + fz * rand(1.5, 3.2), rand(0.011, 0.018));
+      sm.begin(SLICE_PLASMA, 0.85, core.birth, rand(0.14, 0.24), 0.018, 0.042, 6.5, 0.6, 0.3, SmokeMode.Glow);
+      sm.add(px, py, pz, fx * 0.8 + tx * 1.1, fy * 0.8 + ty * 1.1 + 0.2, fz * 0.8 + tz * 1.1, rand(-2, 2));
+    }
+    return;
+  }
+
+  if (kind === 'machine') {
+    // Machine hull: crisp golden metallic spark line along the cut chord.
+    const stGold = core.streaks.begin(SPARK.yellow, core.birth, 0.24, -18, floor, 0.032, 1.5);
+    const stAmb = core.streaks.begin(SPARK.amber, core.birth, 0.30, -18, floor, 0.034, 1.4);
+    for (let i = 0; i < segCount; i += stride) {
+      const o = i * 9;
+      const fx = segments[o + 6]!, fy = segments[o + 7]!, fz = segments[o + 8]!;
+      const px = (segments[o]! + segments[o + 3]!) * 0.5 + fx * 0.01;
+      const py = (segments[o + 1]! + segments[o + 4]!) * 0.5 + fy * 0.01;
+      const pz = (segments[o + 2]! + segments[o + 5]!) * 0.5 + fz * 0.01;
+      const sp = rand(4.0, 8.2);
+      stGold.add(px, py, pz, tx * sp + fx * rand(1.2, 3.0), ty * sp + fy * rand(1.2, 3.0) + 0.5, tz * sp + fz * rand(1.2, 3.0), rand(0.010, 0.016));
+      stAmb.add(px, py, pz, -tx * sp * 0.3 + fx * rand(1.6, 3.4), fy * rand(1.0, 2.8) + 0.6, -tz * sp * 0.3 + fz * rand(1.6, 3.4), rand(0.009, 0.015));
+    }
+    return;
+  }
+
+  // Sooted / burnt-through corpse: thin dry ash + charcoal ember puff along the cut line (zero wet blood).
+  const sm = core.smoke;
+  for (let i = 0; i < segCount; i += stride) {
+    const o = i * 9;
+    const fx = segments[o + 6]!, fy = segments[o + 7]!, fz = segments[o + 8]!;
+    const px = (segments[o]! + segments[o + 3]!) * 0.5 + fx * 0.01;
+    const py = (segments[o + 1]! + segments[o + 4]!) * 0.5 + fy * 0.01;
+    const pz = (segments[o + 2]! + segments[o + 5]!) * 0.5 + fz * 0.01;
+    sm.begin(i % 2 === 0 ? SLICE_ASH_DARK : SLICE_ASH_LIGHT, 0.62, core.birth, rand(0.24, 0.42), 0.020, 0.055, 4.2, 0.75, 0.25, SmokeMode.Lit);
+    sm.add(px, py, pz, fx * rand(0.5, 1.2) + tx * rand(0.4, 1.0), fy * 0.6 + 0.35, fz * rand(0.5, 1.2) + tz * rand(0.4, 1.0), rand(-3, 3));
+    if (i % 3 === 0) {
+      sm.begin(SLICE_EMBER, 0.9, core.birth, rand(0.18, 0.34), 0.008, 0.004, 3.2, 1.1, 0.3, SmokeMode.Glow);
+      sm.add(px, py, pz, fx * rand(0.9, 1.8) + tx * 0.9, 0.65, fz * rand(0.9, 1.8) + tz * 0.9, 0);
+    }
+  }
+}
+
+/**
+ * Beat 2 — Pre-separation pressurized arterial blood spray erupting outward around a sealed cut seam right before
+ * held pieces slide apart. Non-blood variants emit a crisp outward spark/ember pop instead of wet blood.
+ */
+export function sliceSeamSpray(
+  core: FxCore, segments: readonly number[], normal: THREE.Vector3, kind: SliceFxKind = 'blood', scale = 1,
+): void {
+  const segCount = Math.floor(segments.length / 9);
+  if (segCount <= 0) return;
+
+  const s = clamp(scale, 0.45, 1.35);
+  let cx = 0, cy = 0, cz = 0;
+  for (let i = 0; i < segCount; i++) {
+    const o = i * 9;
+    cx += (segments[o]! + segments[o + 3]!) * 0.5;
+    cy += (segments[o + 1]! + segments[o + 4]!) * 0.5;
+    cz += (segments[o + 2]! + segments[o + 5]!) * 0.5;
+  }
+  cx /= segCount; cy /= segCount; cz /= segCount;
+  _sliceCenter.set(cx, cy, cz);
+  const floor = core.floorAt(cx, cy, cz);
+
+  const jetCount = Math.max(4, Math.min(10, Math.round(8 * s)));
+  const stride = Math.max(1, Math.floor(segCount / jetCount));
+
+  if (kind === 'blood') {
+    let emitted = 0;
+    for (let i = 0; i < segCount && emitted < jetCount; i += stride, emitted++) {
+      const o = i * 9;
+      const mx = (segments[o]! + segments[o + 3]!) * 0.5;
+      const my = (segments[o + 1]! + segments[o + 4]!) * 0.5;
+      const mz = (segments[o + 2]! + segments[o + 5]!) * 0.5;
+      // Pure outward jet direction lying in the cut plane perpendicular to the sealed seam.
+      const fx = segments[o + 6]!, fy = segments[o + 7]!, fz = segments[o + 8]!;
+      const fn = fx * normal.x + fy * normal.y + fz * normal.z;
+      _sliceOut.set(fx - normal.x * fn, fy - normal.y * fn, fz - normal.z * fn);
+      if (_sliceOut.lengthSq() < 0.04) {
+        const rx = mx - cx, ry = my - cy, rz = mz - cz;
+        const rn = rx * normal.x + ry * normal.y + rz * normal.z;
+        _sliceOut.set(rx - normal.x * rn, ry - normal.y * rn, rz - normal.z * rn);
+      }
+      if (_sliceOut.lengthSq() < 1e-6) continue;
+      _sliceOut.normalize();
+      const ox = _sliceOut.x, oy = _sliceOut.y, oz = _sliceOut.z;
+      const px = mx + ox * 0.012, py = my + oy * 0.012, pz = mz + oz * 0.012;
+
+      const b = core.blood.begin(core.bloodNow, floor, core.wallAlong(px, py, pz, ox, oy, oz), BLOOD_TONE.arterial);
+      // Two staggered high-pressure thin arterial spray jets per perimeter nozzle.
+      for (let j = 0; j < 2; j++) {
+        const spd = rand(6.4, 10.6) * (j === 0 ? 1 : 0.78);
+        const wait = j * 0.028 + (emitted & 1) * 0.010;
+        const half = rand(0.0068, 0.0118);
+        const l = b.add(
+          px, py, pz,
+          ox * spd + rand(-0.6, 0.6),
+          oy * spd + rand(0.35, 1.35),
+          oz * spd + rand(-0.6, 0.6),
+          half, rand(0.085, 0.145), rand(1.5, 2.2), wait,
+        );
+        if (j === 0) core.stains.book(core.bloodNow + wait + l.time, l, half * STAIN_SCALE);
+      }
+      // Pressurized crimson mist cloud around the spray nozzle.
+      const mSpd = rand(2.6, 4.8);
+      b.mist(
+        px, py, pz,
+        ox * mSpd + rand(-0.35, 0.35),
+        oy * mSpd + rand(0.15, 0.65),
+        oz * mSpd + rand(-0.35, 0.35),
+        rand(0.042, 0.076), rand(0.24, 0.38), rand(6.4, 8.6), rand(0.56, 0.72), (emitted & 1) * 0.012,
+      );
+      if ((emitted & 1) === 0) {
+        const sSpd = rand(2.2, 3.8);
+        b.splash(px, py, pz, ox * sSpd, oy * sSpd + 0.3, oz * sSpd, rand(0.095, 0.145), rand(0.20, 0.30), 5.2, 0.90, 0.006);
+      }
+    }
+    spatter(core, _sliceCenter, 0.20 * s);
+    return;
+  }
+
+  // Non-blood variants: sharp outward spark / ember pop (no wet blood).
+  const isVapor = kind === 'vaporize';
+  const isMachine = kind === 'machine';
+  const st = isVapor || isMachine
+    ? core.streaks.begin(isVapor ? SPARK.amber : SPARK.yellow, core.birth, 0.28, -16, floor, 0.036, 1.5)
+    : null;
+  const sm = core.smoke;
+  let emitted = 0;
+  for (let i = 0; i < segCount && emitted < jetCount; i += stride, emitted++) {
+    const o = i * 9;
+    const mx = (segments[o]! + segments[o + 3]!) * 0.5;
+    const my = (segments[o + 1]! + segments[o + 4]!) * 0.5;
+    const mz = (segments[o + 2]! + segments[o + 5]!) * 0.5;
+    const rx = mx - cx, ry = my - cy, rz = mz - cz;
+    const rn = rx * normal.x + ry * normal.y + rz * normal.z;
+    _sliceOut.set(rx - normal.x * rn, ry - normal.y * rn, rz - normal.z * rn);
+    if (_sliceOut.lengthSq() < 1e-6) _sliceOut.set(segments[o + 6]!, segments[o + 7]!, segments[o + 8]!);
+    if (_sliceOut.lengthSq() < 1e-6) continue;
+    _sliceOut.normalize();
+    const ox = _sliceOut.x, oy = _sliceOut.y, oz = _sliceOut.z;
+    if (st) {
+      for (let j = 0; j < 2; j++) {
+        const spd = rand(4.5, 9.0);
+        st.add(mx, my, mz, ox * spd + rand(-0.8, 0.8), oy * spd + rand(0.4, 1.6), oz * spd + rand(-0.8, 0.8), rand(0.011, 0.018));
+      }
+      if (isVapor) {
+        sm.begin(FIRE.orange, 0.75, core.birth, 0.22, 0.025, 0.06, 5.5, 0.9, 0.3, SmokeMode.Glow);
+        sm.add(mx, my, mz, ox * 1.8, oy * 1.8 + 0.4, oz * 1.8, rand(-2, 2));
+      }
+    } else {
+      // Sooted: dry charcoal dust + ember pop.
+      sm.begin(SLICE_ASH_DARK, 0.55, core.birth, rand(0.28, 0.48), 0.028, 0.075, 4.0, 0.8, 0.28, SmokeMode.Lit);
+      sm.add(mx, my, mz, ox * rand(1.2, 2.4), oy * 1.2 + 0.4, oz * rand(1.2, 2.4), rand(-3, 3));
+      sm.begin(SLICE_EMBER, 0.85, core.birth, rand(0.22, 0.38), 0.010, 0.005, 3.0, 1.2, 0.3, SmokeMode.Glow);
+      sm.add(mx, my, mz, ox * rand(1.8, 3.4), 0.7, oz * rand(1.8, 3.4), 0);
+    }
+  }
+}

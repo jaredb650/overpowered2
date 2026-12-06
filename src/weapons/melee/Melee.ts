@@ -13,7 +13,7 @@
  *  - Everything runs on player time, so swings stay full speed in SLOWMO.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
+import { CG, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
 import { toldKill, type EnemyInstance, type FireNote, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
 import type { GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
@@ -196,6 +196,7 @@ export class Melee {
   };
 
   private readonly struck: EnemyInstance[] = [];
+  private readonly struckHeld: unknown[] = [];
   private readonly list: EnemyInstance[] = [];
   private hitCount = 0;
   private killCount = 0;
@@ -414,6 +415,11 @@ export class Melee {
         }
         break;
     }
+
+    // Active katana combo/queueing extends nearby freshly killed held slices so follow-up slashes connect cleanly.
+    if (this.katana && (fireDown || this.fireBuffer > 0 || (this.state === 'swing' && !this.swing.thrust && !this.landed))) {
+      this.ctx.gore.extendHeldSlices?.(this.ctx.player.eye, this.swing.reach + 1.4);
+    }
   }
 
   // -------------------------------------------------------------------------------------------
@@ -427,6 +433,7 @@ export class Melee {
     this.p = this.lastP = this.lastDt = 0;
     this.length = seconds;
     this.struck.length = 0;
+    this.struckHeld.length = 0;
     this.hitCount = this.killCount = 0;
     this.fireBuffer = this.aimBuffer = 0;
     this.pulled = false;
@@ -1276,10 +1283,20 @@ export class Melee {
     const k = this.killCount;
     const source = this.special ? `sword_${this.special}` : this.id;
     const damage = row.damage * swing.mult * this.meleeMult();
+    const canMultiSlash = this.katana && !swing.thrust && this.special !== 'flurry' && this.special !== 'stab';
+    const heldHits = canMultiSlash ? this.scanHeldSlices(damage, source) : 0;
     if (this.id === 'sword' && BLADE_OLD) this.scanCone(SWORD.reach, SWORD.halfArc, damage, source, row.force);
     else {
       this.fillShape(swing, swing.reach);
       this.scan(damage, source);
+    }
+    // Prevent the same killing swing from immediately re-cutting a body it just killed on remaining live frames.
+    if (canMultiSlash && this.killCount > k && this.ctx.gore.queryHeldSlices) {
+      const fresh = this.ctx.gore.queryHeldSlices(this.ctx.player.eye, this.ctx.player.forward, swing.reach + 2, -1) ?? [];
+      for (let i = 0; i < fresh.length; i++) {
+        const h = fresh[i]!;
+        if (h.cuts === 1 && !this.struckHeld.includes(h.handle)) this.struckHeld.push(h.handle);
+      }
     }
     // Baseball-bat any live grenade in the swing arc back down the crosshair.
     const batted = this.combat.batGrenade?.(this.ctx.player.eye, this.ctx.player.forward, Math.max(3.6, swing.reach + 1.4));
@@ -1291,7 +1308,10 @@ export class Melee {
       this.ctx.hud.hitMarker('armor');
       this.ctx.hud.callout?.('GRENADE DEFLECTED');
     }
-    if (this.hitCount === n) return;
+    if (this.hitCount === n) {
+      if (heldHits > 0) this.combat.feel.stop(0.028, true);
+      return;
+    }
     const kills = this.killCount - k;
     const extra = this.hitCount - n - 1;
     const stop = (kills > 0 ? swing.killStop : swing.hitStop) + extra * STOP_PER_EXTRA;
@@ -1299,6 +1319,45 @@ export class Melee {
     // Only on contact, and only once per swing: this restraint is what makes the heavy attacks land.
     if (n === 0) this.combat.feel.shake(swing.shake);
     this.ctx.hud.hitMarker(kills > 0 ? 'kill' : 'body');
+  }
+
+  /** Local follow-up katana slashes against held pre-spray sliced bodies (no combat.strike, zero co-op wire traffic). */
+  private scanHeldSlices(damage: number, source: string): number {
+    const c = this.ctx;
+    if (!c.gore.queryHeldSlices || !c.gore.addSliceCut) return 0;
+    const eye = c.player.eye;
+    const fwd = c.player.forward;
+    const minDot = this.special === 'tornado' ? -1 : Math.max(-0.2, Math.cos(Math.min(Math.PI, this.swing.arc * 0.65)));
+    const targets = c.gore.queryHeldSlices(eye, fwd, this.swing.reach + 0.35, minDot) ?? [];
+    let hits = 0;
+    const energy = this.energy;
+    const force = this.swing.force ?? WEAPONS[this.id].force;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i]!;
+      if (this.struckHeld.includes(t.handle)) continue;
+      if (this.blocked(eye, t.center, t.radius * 0.6)) continue;
+      const dist = eye.distanceTo(t.center);
+      const aimY = clamp(eye.y + fwd.y * dist, t.center.y - t.radius * 0.72, t.center.y + t.radius * 0.72);
+      const cutPt = new THREE.Vector3(t.center.x, aimY, t.center.z);
+      const info: DamageInfo = {
+        amount: damage,
+        type: 'slash',
+        point: cutPt,
+        dir: this.sweepDir.clone(),
+        force,
+        source,
+        vaporize: energy || undefined,
+        slicePlaneNormal: this.planeNormal.clone(),
+      };
+      if (!c.gore.addSliceCut(t.handle, cutPt, this.planeNormal, info)) continue;
+      this.struckHeld.push(t.handle);
+      hits++;
+      c.audio.play(this.contactSound(energy, true), { position: cutPt, pitchJitter: 0.05 });
+      this.contactShake(false);
+      this.meet('kill');
+      if (!energy) c.viewmodel.spatter?.(cutPt, 0.5, false);
+    }
+    return hits;
   }
 
   /** Every body the current shape touches and the eye can see, struck once a swing. */
