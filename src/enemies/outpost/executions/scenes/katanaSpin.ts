@@ -267,8 +267,13 @@ const LEFT_KEYS: readonly HandKey[] = [
   ...shakeLeft(SHAKE_START, false),
 ];
 
+/**
+ * The kill's sound (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the owner's beheading
+ * with the slice-in-two inside it (`katana_split_full`, audio/catalog.ts), the loudest thing as the cut lands.
+ */
+export const SPLIT_SOUND = 'katana_split_full';
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_drip', 'blood_spill', 'blood_spray_jet', 'katana_energy_sear'];
+export const CALL_SOUNDS: readonly string[] = [SPLIT_SOUND, 'blood_drip', 'blood_spill', 'blood_spray_jet', 'katana_energy_sear'];
 
 // ---------------------------------------------------------------------------------------------
 // Scene definition
@@ -413,8 +418,8 @@ const katanaSpin: ExecScene = {
           api.ctx.audio.play('katana_energy_sear', { position: _fxPos });
         } else {
           api.ctx.fx.bloodHit(_fxPos, _fxDir, 1.0);
-          // Cut in two at the waist: the katana's slice-in-two.
-          api.ctx.audio.play('katana_slice_half', { position: _fxPos });
+          // Cut in two at the waist: the big split (the beheading's weight over the katana's slice-in-two, one stack).
+          api.ctx.audio.play(SPLIT_SOUND, { position: _fxPos });
           api.katana.blood(1);
         }
       } else if (name === 'beatDrip') {

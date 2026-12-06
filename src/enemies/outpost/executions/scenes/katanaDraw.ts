@@ -722,12 +722,18 @@ const SPARK = 0x8fe6ff;
 const CALL = {
   thumb: 'draw:thumb', dash: 'draw:dash', shing: 'draw:shing', swing: 'draw:swing', hit: 'draw:hit', stop: 'draw:stop',
   backLine: 'draw:backLine', trailOff: 'draw:trailOff', lay: 'draw:lay', sheath: 'draw:sheath', precut: 'draw:precut',
-  home: 'draw:home', part: 'draw:part', rustle: 'draw:rustle', drip: 'draw:drip',
+  home: 'draw:home', part: 'draw:part', rustle: 'draw:rustle', drip: 'draw:drip', split: 'draw:split',
 } as const;
+/**
+ * The kill's sound (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the owner's beheading
+ * with the slice-in-two inside it (`katana_split_full`, audio/catalog.ts), the loudest thing in the scene as he splits, just
+ * after the click home. The cut itself (`FLASH`) stays the quiet `flesh_slice`: he is not hurt until the split.
+ */
+export const SPLIT_SOUND = 'katana_split_full';
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = [
   'katana_thumb', 'blade_dash', 'katana_shing', 'lance_plasma', 'sword_swing', 'flesh_slice', 'gear_rustle', 'katana_sheath',
-  'katana_click', 'katana_energy_off', 'blood_spray_jet', 'blood_drip',
+  'katana_click', 'katana_energy_off', 'blood_spray_jet', 'blood_drip', SPLIT_SOUND,
 ];
 /** The way the blade goes through him, his body axes: up, to his left, back (the plan's). */
 const CUT_DIR: V3 = [0.5, 0.5, -0.7];
@@ -811,6 +817,10 @@ function cue(api: SceneApi, name: string): void {
     case CALL.home:
       if (energy) here(api, 'katana_energy_off');
       else here(api, 'katana_click');
+      break;
+    case CALL.split:
+      // He comes apart in two: the big split. Steel only: the energy blade's split stays silent, as before.
+      if (!energy) ctx.audio.play(SPLIT_SOUND, { position: api.point('sternum', _w) });
       break;
     case CALL.part:
       if (!energy) ctx.audio.play('blood_spray_jet', { position: api.point('sternum', _w) });
@@ -898,6 +908,7 @@ const cues: readonly Cue[] = [
   { t: 1.24, call: CALL.precut },
   { t: POINT_IN, call: CALL.sheath },
   { t: HOME, call: CALL.home },
+  { t: KILL, call: CALL.split },
   { t: PART, call: CALL.part },
 ];
 

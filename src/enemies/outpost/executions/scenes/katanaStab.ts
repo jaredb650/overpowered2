@@ -468,9 +468,15 @@ const CALL = {
   off: 'stab:off',
 } as const;
 
+/**
+ * The twist's sound (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the twist's grind with
+ * the edge taking flesh, a crack of ribs and the owner's beheading under them as the weight (`katana_twist_full`,
+ * audio/catalog.ts), the loudest thing in the scene, on the twist.
+ */
+export const TWIST_SOUND = 'katana_twist_full';
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = [
-  'katana_slice_kill', 'katana_exec_stab_twist', 'flesh_slosh', 'blood_spray_short',
+  'katana_slice_kill', TWIST_SOUND, 'flesh_slosh', 'blood_spray_short',
   'katana_stab_rip', 'katana_exec_blood_shake', 'katana_energy_swing', 'katana_energy_sear', 'katana_energy_off',
 ];
 
@@ -509,8 +515,9 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('katana_energy_sear', { position: _H });
       } else {
         ctx.fx.bloodHit(_H, UP, 1.6);
-        // The killing plunge: the katana's killing hit, as the game's own killing stab is heard (Melee).
-        ctx.audio.play('katana_slice_kill', { position: _H });
+        // The killing plunge: the katana's killing hit, as the game's own killing stab is heard (Melee), pulled back to half
+        // (was 1): the twist 80 ms later is the scene's big sound, and the plunge at full filled its window.
+        ctx.audio.play('katana_slice_kill', { position: _H, volume: 0.5 });
       }
       break;
     case CALL.twist:
@@ -518,7 +525,8 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_H, UP, 10, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _H, volume: 0.6 });
       } else {
-        ctx.audio.play('katana_exec_stab_twist', { position: _H });
+        // The twist: the big one (the twist's own grind is inside the stack).
+        ctx.audio.play(TWIST_SOUND, { position: _H });
       }
       break;
     case CALL.spray:
@@ -531,8 +539,9 @@ function cue(api: SceneApi, name: string): void {
         _sprayDir.copy(UP).addScaledVector(_right, 0.45).normalize();
         ctx.fx.bloodHit(_H, _sprayDir, 2.2);
         ctx.gore.bleedWound?.(api.char, HB.chest, _H, 3, { normal: UP, spurtPower: 1.2, duration: 1.5 });
-        ctx.audio.play('flesh_slosh', { position: _H });
-        ctx.audio.play('blood_spray_short', { position: _H });
+        // Pulled back (was 1): 40 ms after the twist's big sound, which carries the wet now; the spray sits under it.
+        ctx.audio.play('flesh_slosh', { position: _H, volume: 0.5 });
+        ctx.audio.play('blood_spray_short', { position: _H, volume: 0.6 });
       }
       break;
     case CALL.rip:

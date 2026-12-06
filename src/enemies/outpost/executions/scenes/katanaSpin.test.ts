@@ -594,7 +594,7 @@ describe('katanaSpin on the real Outpost', () => {
       expect(at('katana_swing_heavy')).toBeGreaterThanOrEqual(KILL - SWING_PEAK.katana_swing_heavy - 1e-6);
       expect(at('katana_swing_heavy')).toBeLessThan(KILL - SWING_PEAK.katana_swing_heavy + 1 / 60 + 1e-6);
       expect(at('fx.slash')).toBeGreaterThanOrEqual(CRESCENT_AT - 1e-6);
-      expect(at('katana_slice_half')).toBeGreaterThanOrEqual(KILL - 1e-6);
+      expect(at('katana_split_full')).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(at('blood_spill')).toBeGreaterThanOrEqual(SHAKE_START - 1e-6);
       expect(at('katana_exec_blood_shake')).toBeGreaterThanOrEqual(SHAKE_START + 0.15 - 1e-6);
       expect(ends.length).toBe(1);

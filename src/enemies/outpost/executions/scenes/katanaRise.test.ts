@@ -781,7 +781,7 @@ describe('the rising split: the hooks', () => {
     for (const name of ['rise:trailOn', 'rise:crescent', 'rise:slice', 'rise:part', 'rise:trailOff']) rise.hooks!.cue!(f.api, name);
     rise.hooks!.killed!(f.api);
     expect(f.calls).toEqual([
-      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:katana_slice_half', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
+      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:katana_split_full', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
     ]);
   });
 
@@ -795,7 +795,7 @@ describe('the rising split: the hooks', () => {
     expect(f.calls).toContain('sparks:18');
     expect(f.calls).toContain('sound:katana_energy_sear');
     expect(f.calls).toContain('beam:0');
-    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:katana_slice_half' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
+    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:katana_split_full' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
   });
 });
 
@@ -1011,10 +1011,10 @@ describe('the rising split on the real Outpost', () => {
           near('katana_energy_swing', KILL - SWING_PEAK.katana_swing_heavy);
           near('katana_energy_sear', KILL);
           near('katana_energy_off', SHAKE_AT + SHAKE.lower);
-          expect(g.log.some(l => ['katana_slice_half', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
+          expect(g.log.some(l => ['katana_split_full', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
         } else {
           near('fx.bloodHit', KILL);
-          near('katana_slice_half', KILL);
+          near('katana_split_full', KILL);
           near('blood_spray_jet', PART);
           near('katana_exec_blood_shake', SHAKE_AT + SHAKE.whoosh);
           expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(false);

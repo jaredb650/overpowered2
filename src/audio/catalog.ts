@@ -1392,6 +1392,27 @@ const stacks: SoundDef[] = [
   // file 5 dB over the layers on the game's meter (see BEHEAD_LAYERS).
   stack('katana_behead_layers', BEHEAD_LAYERS),
   stack('katana_behead_full', [{ id: 'katana_behead' }, ...BEHEAD_LAYERS]),
+  // The big killing blows of the other katana executions (owner, 2026-12-06: "a big dismemberment type sound, kind of like
+  // the beheading"). `katana_split_full`: a man cut in two by an execution (rising split, spin cut, quiet draw). The owner's
+  // beheading recording carries the weight as it does on the beheading, with the slice-in-two's own cut, the heavy wet chop
+  // and the gush under it (no neck crunch or head pop: no neck is cut). `katana_twist_full`: the stab-and-twist's twist,
+  // the twist's grind over the edge taking flesh (`katana_sever`), a deep crack of ribs, and the owner's beheading under them
+  // as the weight. Each is the loudest sound on its frame, as the beheading is on its own. Both sit 3.5 dB over the beheading's
+  // balance (the owner's file at 1.5, not 1): the kill frame's other sounds (his dying cry, the kill marker, the gore's spill)
+  // already ride the limiter there, and at the beheading's level the split lifted its moment only 1.3 to 3 dB over the old
+  // slice-in-two (measured in docs/notes/audio.md).
+  stack('katana_split_full', [
+    { id: 'katana_behead', volume: 1.5 },
+    { id: 'katana_slice_half', volume: 1.1 },
+    { id: 'sword_flesh', pitch: 0.74, volume: 0.9 },
+    { id: 'exec_bleed_gush', delay: 0.08, volume: 0.65 },
+  ]),
+  stack('katana_twist_full', [
+    { id: 'katana_exec_stab_twist', volume: 2.4 },
+    { id: 'katana_sever', volume: 1.6 },
+    { id: 'exec_neck_snap', delay: 0.03, volume: 1.2 },
+    { id: 'katana_behead', volume: 1.05 },
+  ]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),

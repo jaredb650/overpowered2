@@ -657,7 +657,7 @@ describe('the quiet draw on the real Outpost', () => {
       if (energy) {
         near('katana_energy_off', HOME);
         near('lance_plasma', SHING);
-        expect(g.log.some(l => ['katana_thumb', 'katana_sheath', 'katana_click', 'flesh_slice', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake'].includes(l.what))).toBe(false);
+        expect(g.log.some(l => ['katana_thumb', 'katana_sheath', 'katana_click', 'flesh_slice', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake', 'katana_split_full'].includes(l.what))).toBe(false);
         expect(g.katana).toContain('beam:0');
       } else {
         near('katana_thumb', THUMB);
@@ -667,6 +667,7 @@ describe('the quiet draw on the real Outpost', () => {
         near('katana_exec_blood_shake', SHAKE_AT + SHAKE.whoosh);
         near('katana_sheath', POINT_IN);
         near('katana_click', HOME);
+        near('katana_split_full', KILL);
         near('blood_spray_jet', PART);
         // He does not bleed at the cut: no blood effect before the kill but the blade's own drip and flick.
         expect(g.log.some(l => l.what.startsWith('fx.bloodHit') && l.t < 0.7)).toBe(false);
