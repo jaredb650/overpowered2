@@ -7,7 +7,7 @@
  * and split normals on the source mesh do not break the loops.
  */
 import * as THREE from 'three';
-import { Part } from '../characters/anatomy/build';
+import { Organ, Part } from '../characters/anatomy/build';
 
 export interface BoneCrossing {
   x: number; y: number; z: number;
@@ -36,6 +36,13 @@ export interface CavityOptions {
   bevelDepth?: number;
   /** Emit a 3rd geometry group (materialIndex 2) on open-cavity pieces for the BackSide wet cavity wall (default true). */
   buildLining?: boolean;
+  /**
+   * The body wall under the skin at a point on it, in the cut's frame: skin, fat and muscle together in metres (0 off
+   * the trunk), with the unit direction into the body written to `inward`. An open cavity's rim is then drawn as the
+   * wall's layers (`WALL_SKIN`, `WALL_FAT`, the rest muscle) that deep, and its lining is set that far in (`aWall`), so
+   * what is inside sits in meat rather than in a hollow shell. Without it an open rim is `WALL_DEFAULT` deep.
+   */
+  wall?: (x: number, y: number, z: number, inward: THREE.Vector3) => number;
 }
 
 export interface CutSide {
@@ -87,6 +94,23 @@ const WELD = 2048; // 1/2048 m grid: finer than any mesh here, coarse enough to 
 
 const FLESH = new THREE.Color(0.62, 0.035, 0.04);
 const RIM_COLOR = new THREE.Color(0.95, 0.72, 0.62);
+/** Yellow subcutaneous fat, between the skin and the muscle on every cut face. */
+const FAT = new THREE.Color(0.93, 0.6, 0.13);
+/** The body wall's muscle on an open cavity's rim: darker than a limb's cut meat, going darker deeper in. */
+const WALL_MUSCLE = new THREE.Color(0.5, 0.028, 0.03);
+const WALL_MUSCLE_DEEP = new THREE.Color(0.34, 0.018, 0.02);
+/** The wet skirt from the wall's inner edge down into the cavity. */
+const WALL_SKIRT = new THREE.Color(0.17, 0.009, 0.011);
+/** Skin and fat on a cut face (m): the skin's own band, then yellow fat. The rest of the wall is muscle. */
+export const WALL_SKIN = 0.0025;
+export const WALL_FAT = 0.007;
+/** An open rim's depth when the cut has no `wall` (a body that is not a humanoid). */
+const WALL_DEFAULT = 0.022;
+/** How far the wet skirt runs into the cavity from the wall's inner edge, and how far it steps further in. */
+const WALL_SKIRT_DEPTH = 0.03;
+const WALL_SKIRT_INSET = 0.006;
+/** No wall deeper than this share of the loop's distance to its middle, so the opening never closes up. */
+const WALL_MAX_SHARE = 0.42;
 const CAVITY_RIM_INNER = new THREE.Color(0.28, 0.016, 0.018);
 const CAVITY_BEVEL_DEEP = new THREE.Color(0.10, 0.006, 0.007);
 const BONE = new THREE.Color(0.98, 0.93, 0.82);
@@ -95,6 +119,18 @@ const INT_BONE_CORTICAL = new THREE.Color(0.86, 0.78, 0.62);
 const INT_BONE_DIPLOE = new THREE.Color(0.32, 0.032, 0.028);
 const INT_BONE_MARROW = new THREE.Color(0.26, 0.016, 0.016);
 const INT_GUT_LUMEN = new THREE.Color(0.18, 0.025, 0.025);
+/** A cut lung (`lungFace`): glossy pleura at the edge, spongy tissue mottled between light and dark, airways and vessels. */
+const LUNG_PLEURA = new THREE.Color(0.42, 0.11, 0.12);
+const LUNG_LIGHT = new THREE.Color(0.36, 0.075, 0.085);
+const LUNG_DARK = new THREE.Color(0.13, 0.016, 0.022);
+const LUNG_AIRWAY = new THREE.Color(0.03, 0.004, 0.006);
+const LUNG_AIRWAY_RIM = new THREE.Color(0.62, 0.42, 0.38);
+const LUNG_VESSEL = new THREE.Color(0.09, 0.004, 0.008);
+const LUNG_VESSEL_RIM = new THREE.Color(0.3, 0.03, 0.04);
+const LUNG_AIRWAYS_MAX = 12;
+const _airX = new Float64Array(LUNG_AIRWAYS_MAX);
+const _airY = new Float64Array(LUNG_AIRWAYS_MAX);
+const _airR = new Float64Array(LUNG_AIRWAYS_MAX);
 
 interface Attr {
   name: string;
@@ -429,7 +465,8 @@ export function cutMesh(
   }
 
   // Worst case every cut triangle gives two new vertices per side, and the cap adds its own on top.
-  const capVerts = crossingsCount * (cavity ? 4 : 2) + crossings.length * 20;
+  // Rings round each outline: five on a solid face (skin, two of fat, meat, inner), eight on an open wall with its skirt.
+  const capVerts = crossingsCount * (cavity ? 8 : 5) + crossings.length * 20;
   const vertexCap = count + crossingsCount * 2 + 8;
   const indexCap = indexCount + crossingsCount * 6 + capVerts * 6 + 64;
   const edgeCap = crossingsCount * 2 + 2;
@@ -551,7 +588,7 @@ export function cutMesh(
 
   above.capFlag = below.capFlag = 0;
   let capVertices = crossings.length * 17;
-  const ringMult = cavity ? 3 : 2;
+  const ringMult = cavity ? 8 : 5;
   for (const l of loops) capVertices += l.x.length * ringMult;
   const srcColor = oldCap < Infinity ? (geometry.getAttribute('color')?.array as THREE.TypedArray | undefined) ?? null : null;
   above.gather(list, capVertices, srcColor);
@@ -564,8 +601,8 @@ export function cutMesh(
   const buildLining = cavity !== undefined && cavity.buildLining !== false;
 
   return {
-    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining),
-    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining),
+    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining, cavity?.wall),
+    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining, cavity?.wall),
     loops: outers.length,
   };
 }
@@ -641,6 +678,12 @@ interface CapInfo {
 }
 
 const _loopCenter = new THREE.Vector3();
+/** Scratch for `bodyWall`, grown as a longer outline needs (never shrunk). */
+let _wallMx = new Float64Array(256);
+let _wallMy = new Float64Array(256);
+let _wallT = new Float64Array(256);
+let _wallTmp = new Float64Array(512);
+const _wallIn = new THREE.Vector3();
 
 /**
  * Appends the flesh cap to one side. `facing` is the sign of the plane normal that points out of this
@@ -757,8 +800,8 @@ function buildCap(
     const bevel = bevelInset > 0 ? Math.min(bevelInset, Math.max(0.002, minRadius * 0.35)) : 0;
     const xs = new Array<number>(n);
     const ys = new Array<number>(n);
-    const mxs = bevel > 0 ? new Float64Array(n) : null;
-    const mys = bevel > 0 ? new Float64Array(n) : null;
+    const mxs = new Float64Array(n);
+    const mys = new Float64Array(n);
     const first = side.vertexCount;
     for (let i = 0; i < n; i++) {
       const a = (i + n - 1) % n;
@@ -780,20 +823,36 @@ function buildCap(
       my /= ml;
       xs[i] = x[i]! + mx * inset;
       ys[i] = y[i]! + my * inset;
-      if (mxs && mys) {
-        mxs[i] = mx;
-        mys[i] = my;
-      }
+      mxs[i] = mx;
+      mys[i] = my;
       add(x[i]!, y[i]!, RIM_COLOR, 0);
+    }
+    // A solid cut face: the skin's band, yellow fat, then the meat (thinner bands on a thin limb, in step with its inset).
+    let prev = first;
+    if (bevel <= 0) {
+      const k = inset / RIM;
+      const bands = [WALL_SKIN * k, (WALL_SKIN + WALL_FAT) * k, (WALL_SKIN + WALL_FAT + 0.0015) * k];
+      const tints = [FAT, FAT, innerColor];
+      for (let b = 0; b < bands.length; b++) {
+        const ring = side.vertexCount;
+        const d = bands[b]!;
+        for (let i = 0; i < n; i++) add(x[i]! + mxs[i]! * d, y[i]! + mys[i]! * d, tints[b]!, 0);
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          face(prev + i, prev + j, ring + j);
+          face(prev + i, ring + j, ring + i);
+        }
+        prev = ring;
+      }
     }
     const inner = side.vertexCount;
     for (let i = 0; i < n; i++) add(xs[i]!, ys[i]!, innerColor, 0);
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
-      face(first + i, first + j, inner + j);
-      face(first + i, inner + j, inner + i);
+      face(prev + i, prev + j, inner + j);
+      face(prev + i, inner + j, inner + i);
     }
-    if (bevel > 0 && bevelDepth > 0 && mxs && mys) {
+    if (bevel > 0 && bevelDepth > 0) {
       // Inward-stepping bevel lip so the open cut edge reads as thick skin/fat/dermis rather than paper.
       const deep = side.vertexCount;
       for (let i = 0; i < n; i++) {
@@ -817,6 +876,124 @@ function buildCap(
       }
     }
     return { xs, ys, first: inner, n };
+  };
+
+  /**
+   * An open cavity's rim as the body wall cut through, outside in: the skin's band, yellow fat, dark muscle as deep as
+   * the wall is there (`CavityOptions.wall`), then a wet skirt down into the cavity. Returns its outer ring's first vertex.
+   */
+  const bodyWall = (loop: Loop): number => {
+    const { x, y } = loop;
+    const n = x.length;
+    if (_wallMx.length < n) {
+      const size = Math.max(n, _wallMx.length * 2);
+      _wallMx = new Float64Array(size);
+      _wallMy = new Float64Array(size);
+      _wallT = new Float64Array(size);
+      _wallTmp = new Float64Array(size * 2);
+    }
+    const mxs = _wallMx, mys = _wallMy, ts = _wallT, tmp = _wallTmp;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) {
+      cx += x[i]!;
+      cy += y[i]!;
+    }
+    cx /= n;
+    cy /= n;
+    // Into the material (left of the loop) at each corner, then smoothed along the loop: a deep wall offset from a cut
+    // outline's every kink would zigzag.
+    for (let i = 0; i < n; i++) {
+      const a = (i + n - 1) % n;
+      const b = (i + 1) % n;
+      let mx = -(y[b]! - y[a]!);
+      let my = x[b]! - x[a]!;
+      const ml = Math.hypot(mx, my);
+      if (ml < 1e-9) {
+        mx = cx - x[i]!;
+        my = cy - y[i]!;
+      }
+      const l = Math.hypot(mx, my) || 1;
+      mxs[i] = mx / l;
+      mys[i] = my / l;
+    }
+    for (let pass = 0; pass < 3; pass++) {
+      for (let i = 0; i < n; i++) {
+        const a = (i + n - 1) % n;
+        const b = (i + 1) % n;
+        tmp[i * 2] = mxs[a]! + 2 * mxs[i]! + mxs[b]!;
+        tmp[i * 2 + 1] = mys[a]! + 2 * mys[i]! + mys[b]!;
+      }
+      for (let i = 0; i < n; i++) {
+        const l = Math.hypot(tmp[i * 2]!, tmp[i * 2 + 1]!) || 1;
+        mxs[i] = tmp[i * 2]! / l;
+        mys[i] = tmp[i * 2 + 1]! / l;
+      }
+    }
+    // How deep the wall is at each point, smoothed, and never so deep the opening closes.
+    const wallAt = cavity?.wall;
+    const least = WALL_SKIN + WALL_FAT + 0.004;
+    for (let i = 0; i < n; i++) {
+      const lx = x[i]!, ly = y[i]!;
+      const t = wallAt
+        ? wallAt(plane.px + plane.ux * lx + plane.vx * ly, plane.py + plane.uy * lx + plane.vy * ly, plane.pz + plane.uz * lx + plane.vz * ly, _wallIn)
+        : WALL_DEFAULT;
+      ts[i] = Math.max(least, t);
+    }
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < n; i++) tmp[i] = (ts[(i + n - 1) % n]! + 2 * ts[i]! + ts[(i + 1) % n]!) * 0.25;
+      for (let i = 0; i < n; i++) ts[i] = tmp[i]!;
+    }
+    for (let i = 0; i < n; i++) {
+      const cap = WALL_MAX_SHARE * Math.hypot(x[i]! - cx, y[i]! - cy);
+      if (ts[i]! > cap) ts[i] = cap;
+    }
+    const tints = [RIM_COLOR, FAT, FAT, WALL_MUSCLE, WALL_MUSCLE_DEEP, CAVITY_RIM_INNER];
+    const first = side.vertexCount;
+    let prev = -1;
+    for (let r = 0; r < tints.length; r++) {
+      const ring = side.vertexCount;
+      for (let i = 0; i < n; i++) {
+        const t = ts[i]!;
+        const k = Math.min(1, t / least);
+        const fat = (WALL_SKIN + WALL_FAT) * k;
+        const d = r === 0 ? 0
+          : r === 1 ? WALL_SKIN * k
+          : r === 2 ? fat
+          : r === 3 ? fat + 0.0015 * k
+          : r === 4 ? Math.max(fat + 0.002 * k, t - 0.006)
+          : t;
+        add(x[i]! + mxs[i]! * d, y[i]! + mys[i]! * d, tints[r]!, 0);
+      }
+      if (prev >= 0) {
+        for (let i = 0; i < n; i++) {
+          const j = (i + 1) % n;
+          face(prev + i, prev + j, ring + j);
+          face(prev + i, ring + j, ring + i);
+        }
+      }
+      prev = ring;
+    }
+    // The skirt: from the wall's inner edge in and down, its normal tilted to face out of the cavity.
+    const skirt = side.vertexCount;
+    for (let i = 0; i < n; i++) {
+      const mx = mxs[i]!, my = mys[i]!;
+      const ix = plane.ux * mx + plane.vx * my;
+      const iy = plane.uy * mx + plane.vy * my;
+      const iz = plane.uz * mx + plane.vz * my;
+      let bnx = fx * 0.35 + ix * 0.94;
+      let bny = fy * 0.35 + iy * 0.94;
+      let bnz = fz * 0.35 + iz * 0.94;
+      const bl = 1 / (Math.hypot(bnx, bny, bnz) || 1);
+      bnx *= bl; bny *= bl; bnz *= bl;
+      const d = ts[i]! + WALL_SKIRT_INSET;
+      add(x[i]! + mx * d, y[i]! + my * d, WALL_SKIRT, -WALL_SKIRT_DEPTH, bnx, bny, bnz);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      face(prev + i, prev + j, skirt + j);
+      face(prev + i, skirt + j, skirt + i);
+    }
+    return first;
   };
 
   const isOpenLoop = (outer: Loop): boolean => {
@@ -855,9 +1032,11 @@ function buildCap(
     if (isOpenLoop(outer)) {
       const isScalp = cavity?.headCenter !== undefined && _loopCenter.distanceToSquared(cavity.headCenter) <= headR2;
       const scale = isScalp ? 0.58 : 1;
-      const ring = rimAndInset(outer, cavityRimW * scale, CAVITY_RIM_INNER, cavityBevelI * scale, cavityBevelD * scale);
+      const tie = isScalp
+        ? rimAndInset(outer, cavityRimW * scale, CAVITY_RIM_INNER, cavityBevelI * scale, cavityBevelD * scale).first
+        : bodyWall(outer);
       const skinNode = skin[outer.node]!;
-      ties.push(ring.first, skinNode);
+      ties.push(tie, skinNode);
       openNodes.push(skinNode);
       openLoops.add(outer);
       continue;
@@ -938,7 +1117,7 @@ function find(parent: Int32Array, i: number): number {
 /** Splits a side into its connected pieces, largest first. */
 function pieces(
   side: Side, list: readonly Attr[], cap: CapInfo, weld: Int32Array | null, sourceCount: number, maxPieces: number,
-  buildLining = false,
+  buildLining = false, wall?: CavityOptions['wall'],
 ): CutSide[] {
   const n = side.vertexCount;
   if (n === 0 || side.indexCount === 0) return [];
@@ -984,19 +1163,19 @@ function pieces(
   for (let i = 0; i < n; i++) if (sizes[i]! > 0) roots.push(i);
   roots.sort((a, b) => sizes[b]! - sizes[a]!);
   const kept = roots.filter((r, i) => i === 0 || (i < maxPieces && sizes[r]! >= MIN_PIECE_TRIANGLES));
-  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining)];
+  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining, wall)];
   // Slivers too small to bother with ride along with the largest piece.
   const slot = new Uint8Array(n);
   kept.forEach((r, i) => {
     slot[r] = i;
   });
-  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining));
+  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining, wall));
 }
 
 /** Builds one piece. `slot` is null when the whole side is one piece. */
 function finish(
   side: Side, list: readonly Attr[], cap: CapInfo, slot: Uint8Array | null, which: number, rootOf: Int32Array,
-  buildLining = false,
+  buildLining = false, wall?: CavityOptions['wall'],
 ): CutSide {
   const posIndex = list.findIndex(a => a.name === 'position');
   const src = side.index;
@@ -1219,6 +1398,7 @@ function finish(
   if (hasCavity && buildLining && skinCount > 0) {
     // Re-use clipped skin indices with a BackSide wet-meat material so open cavities never leak sky.
     g.addGroup(0, skinCount, 2);
+    liningWall(g, skinCount, _o.set(ox, oy, oz), _capN.set(cap.nx, cap.ny, cap.nz), wall);
   }
 
   const stride = Math.max(1, Math.floor(n / HULL_POINTS));
@@ -1255,6 +1435,60 @@ function finish(
   };
 }
 
+const _o = new THREE.Vector3();
+const _capN = new THREE.Vector3();
+const _in = new THREE.Vector3();
+
+/**
+ * Where an open piece's BackSide lining is drawn (`aWall`, added to each skin vertex by the lining's material): in from the
+ * skin by the body wall there (`CavityOptions.wall`), so the cavity's wet wall is the inside of the muscle, and the ribs
+ * and spine sit in it. Measured in the cut's frame: a vertex is at its position plus `origin`. A value carried from an
+ * earlier cut is kept (it already keeps clear of that cut's face); none moves a vertex out through `capNormal`, the face
+ * just cut. Without `wall` (and nothing carried) the lining stays on the skin. Once a cut, never in a frame.
+ */
+export function liningWall(
+  g: THREE.BufferGeometry, skinCount: number, origin: THREE.Vector3, capNormal: THREE.Vector3, wall?: CavityOptions['wall'],
+): void {
+  const posAttr = g.getAttribute('position') as THREE.BufferAttribute;
+  const n = posAttr.count;
+  let attr = g.getAttribute('aWall') as THREE.BufferAttribute | undefined;
+  if (!attr || attr.count !== n) {
+    if (!wall) return;
+    attr = new THREE.BufferAttribute(new Float32Array(n * 3), 3);
+    g.setAttribute('aWall', attr);
+  }
+  const out = attr.array as Float32Array;
+  const pos = posAttr.array as ArrayLike<number>;
+  const idx = g.getIndex()!.array as ArrayLike<number>;
+  const done = new Uint8Array(n);
+  const mx = capNormal.x, my = capNormal.y, mz = capNormal.z;
+  for (let t = 0; t < skinCount; t++) {
+    const v = idx[t]!;
+    if (done[v]) continue;
+    done[v] = 1;
+    const o = v * 3;
+    let dx = out[o]!, dy = out[o + 1]!, dz = out[o + 2]!;
+    if (dx === 0 && dy === 0 && dz === 0) {
+      if (!wall) continue;
+      const depth = wall(pos[o]! + origin.x, pos[o + 1]! + origin.y, pos[o + 2]! + origin.z, _in);
+      if (!(depth > 0)) continue;
+      dx = _in.x * depth;
+      dy = _in.y * depth;
+      dz = _in.z * depth;
+    }
+    const along = dx * mx + dy * my + dz * mz;
+    if (along > 0) {
+      dx -= mx * along;
+      dy -= my * along;
+      dz -= mz * along;
+    }
+    out[o] = dx;
+    out[o + 1] = dy;
+    out[o + 2] = dz;
+  }
+  attr.needsUpdate = true;
+}
+
 export interface CutInteriorOptions {
   /** World-space center and radius of the cranium so skull cuts remain hollow shells instead of solid discs. */
   headCenter?: THREE.Vector3;
@@ -1275,6 +1509,7 @@ interface IntLoop {
   x: Float64Array;
   y: Float64Array;
   area: number;
+  /** `aPart`'s code: the part in its low three bits, and for an organ which organ above them. */
   part: number;
   r: number;
   g: number;
@@ -1593,7 +1828,8 @@ export function cutInterior(
   const above = new IntSide(Math.max(64, Math.min(count, aboveCount) + crossingsCount * 4), aboveCount + crossingsCount * 18 + 128, count, keepSkin);
   const below = new IntSide(Math.max(64, Math.min(count, belowCount) + crossingsCount * 4), belowCount + crossingsCount * 18 + 128, count, keepSkin);
 
-  const outlines: (PartOutline | null)[] = [null, null, null, null, null, null, null, null];
+  // One outline per `aPart` code: an organ's code says which organ, so each is traced (and faced) as itself.
+  const outlines: (PartOutline | null)[] = new Array<PartOutline | null>(64).fill(null);
   const originX = point.x, originY = point.y, originZ = point.z;
   const headCenter = options?.headCenter;
   const headR2 = headCenter ? (options?.headRadius ?? 0.22) ** 2 : 0;
@@ -1634,7 +1870,7 @@ export function cutInterior(
     far.tri(f1, va, vb, isCranium);
     far.tri(f1, vb, f2, isCranium);
 
-    const part = srcPart[lone]!;
+    const part = srcPart[lone]! & 63;
     let outline = outlines[part];
     if (!outline) {
       outline = makePartOutline();
@@ -1673,7 +1909,7 @@ export function cutInterior(
   for (let t = 0; t < indexCount; t += 3) {
     const a = idx[t]!, b = idx[t + 1]!, c = idx[t + 2]!;
     let isCranium = 0;
-    if (headCenter && srcPart[a] === Part.bone) {
+    if (headCenter && (srcPart[a]! & 7) === Part.bone) {
       const a3 = a * 3, b3 = b * 3, c3 = c * 3;
       const cx = (srcPos[a3]! + srcPos[b3]! + srcPos[c3]!) / 3 - headCenter.x;
       const cy = (srcPos[a3 + 1]! + srcPos[b3 + 1]! + srcPos[c3 + 1]!) / 3 - headCenter.y;
@@ -1844,8 +2080,114 @@ function buildInteriorCaps(
     }
   };
 
+  /**
+   * A cut lung: spongy, not a plate. A thin glossy pleura round its edge, then the tissue in rings that go darker inwards and
+   * mottled point to point, and the cut airways and vessels in it as small dark holes with pale rims, scattered by a hash of
+   * the loop so a cut draws the same way every time.
+   */
+  const lungFace = (outer: IntLoop, cx: number, cy: number, minRadius: number, holeLoops: readonly IntLoop[]): void => {
+    const { x, y } = outer;
+    const n = x.length;
+    const lift = 0.0005;
+    const pleura = insetLoopSafe(outer, cx, cy, Math.min(minRadius * 0.15, 0.004));
+    const rings = [pleura, insetLoopSafe(outer, cx, cy, minRadius * 0.4), insetLoopSafe(outer, cx, cy, minRadius * 0.7)];
+    let seed = (n * 2654435761 + Math.round(Math.abs(cx) * 1e5) * 40503 + Math.round(Math.abs(cy) * 1e5)) >>> 0;
+    const rnd = (): number => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = seed;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const outerV = side.vertexCount;
+    for (let i = 0; i < n; i++) add(x[i]!, y[i]!, LUNG_PLEURA.r, LUNG_PLEURA.g, LUNG_PLEURA.b, lift);
+    let prev = outerV;
+    for (let r = 0; r < rings.length; r++) {
+      const ring = side.vertexCount;
+      const deep = r / (rings.length - 1);
+      for (let i = 0; i < n; i++) {
+        // Mottled: each point a random mix of the light and the dark tissue, darker deeper in.
+        const k = Math.min(1, Math.max(0, 0.25 + deep * 0.45 + (rnd() - 0.5) * 0.8));
+        add(rings[r]!.xs[i]!, rings[r]!.ys[i]!,
+          LUNG_LIGHT.r + (LUNG_DARK.r - LUNG_LIGHT.r) * k,
+          LUNG_LIGHT.g + (LUNG_DARK.g - LUNG_LIGHT.g) * k,
+          LUNG_LIGHT.b + (LUNG_DARK.b - LUNG_LIGHT.b) * k, lift);
+      }
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        face(prev + i, prev + j, ring + j);
+        face(prev + i, ring + j, ring + i);
+      }
+      prev = ring;
+    }
+    const last = rings[rings.length - 1]!;
+    const holeList: { xs: ArrayLike<number>; ys: ArrayLike<number>; first: number; n: number }[] = [];
+    for (const h of holeLoops) {
+      const hf = side.vertexCount;
+      for (let i = 0; i < h.x.length; i++) add(h.x[i]!, h.y[i]!, LUNG_DARK.r, LUNG_DARK.g, LUNG_DARK.b, lift);
+      holeList.push({ xs: h.x, ys: h.y, first: hf, n: h.x.length });
+    }
+    triangulateFill(last.xs, last.ys, prev, n, holeList);
+    // Airways and vessels: rejection-sampled inside the pleura, kept off each other.
+    const area = Math.abs(outer.area);
+    const want = Math.min(LUNG_AIRWAYS_MAX, Math.max(3, Math.round(area / 0.0012)));
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < n; i++) {
+      if (x[i]! < minX) minX = x[i]!;
+      if (x[i]! > maxX) maxX = x[i]!;
+      if (y[i]! < minY) minY = y[i]!;
+      if (y[i]! > maxY) maxY = y[i]!;
+    }
+    const probe: IntLoop = { x: pleura.xs, y: pleura.ys, area: outer.area, part: outer.part, r: 0, g: 0, b: 0, bone: 0 };
+    let placed = 0;
+    for (let tries = 0; tries < want * 6 && placed < want; tries++) {
+      const r = Math.min(minRadius * 0.22, 0.0022 + rnd() * 0.0035);
+      const px = minX + (maxX - minX) * rnd();
+      const py = minY + (maxY - minY) * rnd();
+      if (!intLoopContains(probe, px, py) || !intLoopContains(probe, px + r, py) || !intLoopContains(probe, px - r, py)
+        || !intLoopContains(probe, px, py + r) || !intLoopContains(probe, px, py - r)) continue;
+      let clear = true;
+      for (let k = 0; k < placed; k++) {
+        const dx = _airX[k]! - px, dy = _airY[k]! - py;
+        if (dx * dx + dy * dy < (r + _airR[k]! + 0.002) ** 2) {
+          clear = false;
+          break;
+        }
+      }
+      if (!clear) continue;
+      _airX[placed] = px;
+      _airY[placed] = py;
+      _airR[placed] = r;
+      placed++;
+      const vessel = rnd() < 0.35;
+      const rimC = vessel ? LUNG_VESSEL_RIM : LUNG_AIRWAY_RIM;
+      const holeC = vessel ? LUNG_VESSEL : LUNG_AIRWAY;
+      const lift2 = lift + 0.0004;
+      const c = add(px, py, holeC.r, holeC.g, holeC.b, lift2);
+      const inner = side.vertexCount;
+      const sides = 7;
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        add(px + Math.cos(a) * r * 0.62, py + Math.sin(a) * r * 0.62, holeC.r, holeC.g, holeC.b, lift2);
+      }
+      const outerRing = side.vertexCount;
+      for (let s = 0; s < sides; s++) {
+        const a = (s / sides) * Math.PI * 2;
+        add(px + Math.cos(a) * r, py + Math.sin(a) * r, rimC.r, rimC.g, rimC.b, lift2);
+      }
+      for (let s = 0; s < sides; s++) {
+        const t = (s + 1) % sides;
+        face(c, inner + s, inner + t);
+        face(inner + s, outerRing + s, outerRing + t);
+        face(inner + s, outerRing + t, inner + t);
+      }
+    }
+  };
+
   for (const outer of outers) {
-    const { x, y, part } = outer;
+    const { x, y } = outer;
+    const part = outer.part & 7;
+    const organ = outer.part >> 3;
     curBone = outer.bone;
     const n = x.length;
     if (n < 3) continue;
@@ -1931,6 +2273,9 @@ function buildInteriorCaps(
         face(outerV + i, innerV + j, innerV + i);
       }
       triangulateFill(inner.xs, inner.ys, innerV, n, []);
+      emitted++;
+    } else if (part === Part.organ && (organ === Organ.lungL || organ === Organ.lungR)) {
+      lungFace(outer, cx, cy, minRadius, holes.get(outer) ?? []);
       emitted++;
     } else if (part === Part.organ) {
       // Rich wet darker/saturated cross-section matching the organ's own hue.

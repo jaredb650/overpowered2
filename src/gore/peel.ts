@@ -10,7 +10,7 @@ import { rand } from '../core/math';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import type { BloodField } from './blood';
 import type { ChunkField } from './chunks';
-import type { BoneCrossing, CutSide } from './cut';
+import { liningWall, type BoneCrossing, type CavityOptions, type CutSide } from './cut';
 import type { OrganKind } from './organs';
 import type { RopeField } from './rope';
 import type { SpurtField } from './spurt';
@@ -198,13 +198,16 @@ export function mergeSides(parts: readonly CutSide[]): CutSide {
  * face is then left open with no rim): the inside of the skin is drawn as the cavity's wall, not see-through, round his
  * real insides. A piece with a lining already is left as it is.
  */
-export function lineCavity(side: CutSide): void {
+export function lineCavity(side: CutSide, wall?: CavityOptions['wall']): void {
   if (side.hasCavity) return;
   const g = side.geometry;
   const skin = g.groups[0]?.count ?? g.getIndex()?.count ?? 0;
   if (skin <= 0) return;
   g.addGroup(0, skin, 2);
   side.hasCavity = true;
+  // Set in by his body wall (cut.ts `liningWall`), as a traced cavity's lining is. `wall` is in the world: the piece's own
+  // frame plus its origin.
+  liningWall(g, skin, side.origin, side.capNormal, wall);
 }
 
 /**

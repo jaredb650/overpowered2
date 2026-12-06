@@ -2,6 +2,7 @@
  * The sword's signature. A slice replaces the character with two rigid meshes cut by the swing plane.
  * For a moment nothing moves, then the top slides off along the cut. That small delay is the whole effect.
  */
+import { cageCell, cageHit } from '../characters/anatomy/cage';
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle } from '../core/contracts';
@@ -9,7 +10,7 @@ import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
-import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
+import { cutInterior, cutMesh, weldTable, WALL_FAT, WALL_SKIN, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
 import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
 import { sear, type Sear } from './sear';
@@ -91,6 +92,15 @@ interface RagSlicePrep {
   scale: number;
   seed: number;
 }
+
+/**
+ * His body wall's muscle (metres, for a 1.85 m man), under the skin and fat (`WALL_SKIN`, `WALL_FAT` in cut.ts): the chest
+ * wall and its pecs, the belly wall, the long muscles beside his spine, the side of him. `reach`: no wall further than this
+ * from his trunk's line; `blend`: how it fades out where a limb or his neck is nearer; `share`: never deeper than this
+ * share of the way to his trunk's line, unless his bones lie deeper; `sink`: the wall runs at least this far past his ribs'
+ * and spine's outer face (`ribCage`), so they sit half in it (a rib is 1.5 cm thick).
+ */
+export const BodyWall = { chest: 0.03, belly: 0.022, back: 0.05, side: 0.02, reach: 0.34, blend: 0.025, share: 0.4, sink: 0.007 };
 
 export const SliceTuning = {
   /**
@@ -648,6 +658,18 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
     pb.setFromMatrixPosition(bb.matrixWorld);
     limbSegs.push([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z]);
   }
+  // For the body wall: each limb with its flesh radius (its hit capsule's), his neck from its own bone, not from low on his
+  // chest as `shouldOpen` takes it (the top of his chest wall is chest).
+  const neckR = char.rig.bones[HB.neck]?.hit?.radius ?? 0.06 * scale;
+  const wallLimbs: number[][] = [[neck.x, neck.y, neck.z, jawPos.x, jawPos.y, jawPos.z, neckR]];
+  for (const [aIdx, bIdx] of limbBones) {
+    const ba = char.bones[aIdx];
+    const bb = char.bones[bIdx];
+    if (!ba || !bb) continue;
+    pa.setFromMatrixPosition(ba.matrixWorld);
+    pb.setFromMatrixPosition(bb.matrixWorld);
+    wallLimbs.push([pa.x, pa.y, pa.z, pb.x, pb.y, pb.z, char.rig.bones[aIdx]?.hit?.radius ?? 0.05 * scale]);
+  }
   const maxTrunkDistSq = (0.26 * scale) ** 2;
   const headAlive = !char.severed.has('head');
 
@@ -687,12 +709,122 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
       headCenter,
       headRadius: craniumRadius,
       shouldOpen,
+      wall: bodyWallOf(char, trunkSegs, wallLimbs, scale),
       rimWidth: cfg.rimWidth,
       bevelInset: cfg.bevelInset,
       bevelDepth: cfg.bevelDepth,
       buildLining: true,
     },
   };
+}
+
+/**
+ * How deep his body wall is (skin, fat and muscle, metres) at a point on his skin, and which way is in: `BodyWall` by where
+ * the point sits round his trunk (in front, behind, at the side; chest or belly), nothing in a limb's flesh (within its
+ * radius of its line, fading over `BodyWall.blend` past it), his neck or his head, and never more than `BodyWall.share` of the way to his middle. The `wall` of his cavity options.
+ */
+function bodyWallOf(
+  char: CharacterInstance, trunk: readonly (readonly number[])[], limbs: readonly (readonly number[])[], scale: number,
+  // `limbs`: each segment's ends and its flesh radius, seven numbers.
+): (x: number, y: number, z: number, inward: THREE.Vector3) => number {
+  const W = BodyWall;
+  // Each trunk segment's forward (his +Z), square to the segment: the hips' for the two low ones, the spine's, the chest's.
+  const bones = [HB.hips, HB.hips, HB.spine, HB.chest];
+  const fwd = new Float64Array(12);
+  for (let k = 0; k < 4; k++) {
+    const s = trunk[k]!;
+    const m = (char.bones[bones[k]!] ?? char.root).matrixWorld.elements;
+    let ax = s[3]! - s[0]!, ay = s[4]! - s[1]!, az = s[5]! - s[2]!;
+    const al = Math.hypot(ax, ay, az) || 1;
+    ax /= al; ay /= al; az /= al;
+    let fx = m[8]!, fy = m[9]!, fz = m[10]!;
+    const d = fx * ax + fy * ay + fz * az;
+    fx -= ax * d; fy -= ay * d; fz -= az * d;
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    fwd[k * 3] = fx / fl; fwd[k * 3 + 1] = fy / fl; fwd[k * 3 + 2] = fz / fl;
+  }
+  const reach = W.reach * scale;
+  const blend = W.blend * scale;
+  const sink = W.sink * scale;
+  // His trunk bones in his bind pose (`ribCage`), and each trunk segment's bone's way back to it: a point is looked up in
+  // the cage as that bone carries it. Bind rotations are none (the rig's bind inverses are translations), so a point's
+  // bind position is the bone's inverse world matrix applied to it, plus the bone's bind origin.
+  const cage = char.ribCage?.() ?? null;
+  const toBind = new Float64Array(64);
+  if (cage) {
+    const inv = new THREE.Matrix4();
+    for (let k = 0; k < 4; k++) {
+      const b = bones[k]!;
+      inv.copy((char.bones[b] ?? char.root).matrixWorld).invert();
+      const e = inv.elements;
+      for (let j = 0; j < 16; j++) toBind[k * 16 + j] = e[j]!;
+      toBind[k * 16 + 12] += cage.bind[b * 3] ?? 0;
+      toBind[k * 16 + 13] += cage.bind[b * 3 + 1] ?? 0;
+      toBind[k * 16 + 14] += cage.bind[b * 3 + 2] ?? 0;
+    }
+  }
+  return (x, y, z, inward) => {
+    let best = Infinity, seg = 0, bt = 0;
+    for (let k = 0; k < trunk.length; k++) {
+      const s = trunk[k]!;
+      const ax = s[3]! - s[0]!, ay = s[4]! - s[1]!, az = s[5]! - s[2]!;
+      const len = ax * ax + ay * ay + az * az;
+      let t = len > 1e-12 ? ((x - s[0]!) * ax + (y - s[1]!) * ay + (z - s[2]!) * az) / len : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const dx = x - s[0]! - ax * t, dy = y - s[1]! - ay * t, dz = z - s[2]! - az * t;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 < best) {
+        best = d2;
+        seg = k;
+        bt = t;
+      }
+    }
+    const dTrunk = Math.sqrt(best);
+    if (dTrunk > reach || dTrunk < 1e-4) return 0;
+    // In a limb's flesh (within its radius of its line, and nearer it than his trunk's line): no body wall there.
+    let onTrunk = 1;
+    for (let k = 0; k < limbs.length; k++) {
+      const s = limbs[k]!;
+      const d = Math.sqrt(distSqPointToSegment(x, y, z, s[0]!, s[1]!, s[2]!, s[3]!, s[4]!, s[5]!));
+      if (d >= dTrunk) continue;
+      const k2 = THREE.MathUtils.smoothstep(d - s[6]!, 0, blend);
+      if (k2 < onTrunk) onTrunk = k2;
+    }
+    if (onTrunk <= 0) return 0;
+    const s = trunk[seg]!;
+    const cx = s[0]! + (s[3]! - s[0]!) * bt, cy = s[1]! + (s[4]! - s[1]!) * bt, cz = s[2]! + (s[5]! - s[2]!) * bt;
+    const ox = (x - cx) / dTrunk, oy = (y - cy) / dTrunk, oz = (z - cz) / dTrunk;
+    inward.set(-ox, -oy, -oz);
+    const f = ox * fwd[seg * 3]! + oy * fwd[seg * 3 + 1]! + oz * fwd[seg * 3 + 2]!;
+    // Belly below the middle of the spine-to-chest segment, chest above it.
+    const chest = THREE.MathUtils.smoothstep(seg + bt, 2.2, 2.8);
+    const front = W.belly + (W.chest - W.belly) * chest;
+    const ahead = f > 0 ? f * Math.sqrt(f) : 0;
+    const behind = f < 0 ? -f * Math.sqrt(-f) : 0;
+    const muscle = W.side + (front - W.side) * ahead + (W.back - W.side) * behind;
+    let depth = WALL_SKIN + WALL_FAT + muscle * scale;
+    let most = W.share * dTrunk;
+    if (cage) {
+      // At least down to his bones there, and a little past their outer face: his ribs and spine sit half in the muscle.
+      const o = seg * 16;
+      const bx = toBind[o]! * x + toBind[o + 4]! * y + toBind[o + 8]! * z + toBind[o + 12]!;
+      const by = toBind[o + 1]! * x + toBind[o + 5]! * y + toBind[o + 9]! * z + toBind[o + 13]!;
+      const bz = toBind[o + 2]! * x + toBind[o + 6]! * y + toBind[o + 10]! * z + toBind[o + 14]!;
+      const at = cageCell(cage, bx, by, bz);
+      const bone = at >= 0 ? cage.r[at]! : 0;
+      if (bone > 0 && cageHit.r > bone) {
+        const toBone = cageHit.r - bone + sink;
+        if (toBone > depth) depth = toBone;
+        if (toBone > most) most = toBone;
+      }
+    }
+    return Math.min(depth * onTrunk, most);
+  };
+}
+
+/** His body wall (`bodyWallOf`) as he stands now: what a cut through him lines its open cavity with. Null off a humanoid. */
+export function bodyWallFor(char: CharacterInstance): CavityOptions['wall'] | null {
+  return buildCavityOptions(char).cavity.wall ?? null;
 }
 
 /** Pale fibres on grey. Vertex colour supplies the hue, so one texture serves muscle, fat and bone. */
@@ -718,6 +850,53 @@ function fleshTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * The cavity's wall: the inside of the muscle, read across the skin's own UVs (`liningTexture` repeats it). Dark streaks
+ * of fibre and a few vessels on mid grey, so the material's dark red reads as meat, not as a flat shell.
+ */
+function liningTexture(): THREE.CanvasTexture {
+  const n = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = n;
+  const c = canvas.getContext('2d')!;
+  c.fillStyle = '#c8c8c8';
+  c.fillRect(0, 0, n, n);
+  for (let i = 0; i < 1400; i++) {
+    const x = Math.random() * n;
+    const y = Math.random() * n;
+    const a = 0.15 + (Math.random() - 0.5) * 0.35;
+    const l = 14 + Math.random() * 40;
+    const b = Math.random() < 0.65 ? 70 + Math.random() * 60 : 225 + Math.random() * 30;
+    c.strokeStyle = `rgba(${b},${b},${b},0.45)`;
+    c.lineWidth = 0.8 + Math.random() * 2.2;
+    c.beginPath();
+    c.moveTo(x, y);
+    c.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l);
+    c.stroke();
+  }
+  for (let i = 0; i < 40; i++) {
+    let x = Math.random() * n;
+    let y = Math.random() * n;
+    let a = Math.random() * Math.PI * 2;
+    c.strokeStyle = 'rgba(40,40,40,0.5)';
+    c.lineWidth = 0.8 + Math.random() * 1.2;
+    c.beginPath();
+    c.moveTo(x, y);
+    for (let s = 0; s < 5; s++) {
+      a += (Math.random() - 0.5) * 0.9;
+      x += Math.cos(a) * (6 + Math.random() * 10);
+      y += Math.sin(a) * (6 + Math.random() * 10);
+      c.lineTo(x, y);
+    }
+    c.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(6, 6);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -790,6 +969,22 @@ function skullLiningTexture(): THREE.CanvasTexture {
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/**
+ * The cavity's lining drawn in from the skin by its `aWall` (cut.ts `liningWall`): the inside of his body wall's muscle,
+ * not of his skin. A piece without it draws its lining on the skin. Layered on whatever the material's hook already does.
+ */
+function liningInset(m: THREE.Material): void {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec3 aWall;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += aWall;');
+  };
+  const key = m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => `${key()}|lining-inset`;
 }
 
 /** Builds a `THREE.Skeleton` backed by a `BONE_TEXTURE_SIZE` zero-padded DataTexture matching `Character.ts`. */
@@ -1296,19 +1491,22 @@ export class SliceField {
   /** BackSide glistening dark crimson lining for open body/head cavities so zero sky/background leaks through at any angle. */
   private cavityWall(): THREE.Material {
     if (this.cavityWallMaterial) return this.cavityWallMaterial;
+    // The inside of his body wall's muscle (set in by `aWall`): dark wet red meat with its fibres, not a black shell.
     const m = new THREE.MeshPhysicalMaterial({
-      color: 0x240405,
-      roughness: 0.26,
+      color: 0x5a0a0c,
+      map: typeof document === 'undefined' ? null : liningTexture(),
+      roughness: 0.24,
       metalness: 0,
-      clearcoat: 0.85,
-      clearcoatRoughness: 0.22,
-      emissive: new THREE.Color(0x120203),
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.2,
+      emissive: new THREE.Color(0x1c0304),
       side: THREE.BackSide,
       polygonOffset: true,
       polygonOffsetFactor: 1.5,
       polygonOffsetUnits: 2,
     });
     cookable(m);
+    liningInset(m);
     this.cavityWallMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
     return this.cavityWallMaterial;
   }
@@ -2016,8 +2214,8 @@ export class SliceField {
       }
       // His insides go with each half (`spawn` takes them over); no rag handoff here: the scene's hold and parting stand.
       if (job.insides) {
-        result.above.forEach((side, i) => { if (job.intAbove?.[i]) lineCavity(side); });
-        result.below.forEach((side, i) => { if (job.intBelow?.[i]) lineCavity(side); });
+        result.above.forEach((side, i) => { if (job.intAbove?.[i]) lineCavity(side, job.insides!.cavity.cavity.wall); });
+        result.below.forEach((side, i) => { if (job.intBelow?.[i]) lineCavity(side, job.insides!.cavity.cavity.wall); });
       }
       const aboveStart = this.halves.length;
       result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting, job.intAbove?.[i] ?? null, null));

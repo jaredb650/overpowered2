@@ -346,6 +346,7 @@ export class PeelBuild {
       ...ins.cavity,
       headCenter: ins.cavity.headCenter?.clone().sub(o),
       shouldOpen: ins.cavity.shouldOpen ? (area, c) => ins.cavity.shouldOpen!(area, _c.copy(c).add(o)) : undefined,
+      wall: ins.cavity.wall ? (x, y, z, inward) => ins.cavity.wall!(x + o.x, y + o.y, z + o.z, inward) : undefined,
     } : undefined;
     const split = cutMesh(top.geometry, _p.copy(centre).sub(o), n, local, weldTable(top.geometry), 32, cavity);
     top.geometry.dispose();
@@ -395,8 +396,8 @@ export class PeelBuild {
     this.a = mergeSides(partsA);
     this.b = mergeSides(partsB);
     // His insides show through each top's opened face: its skin is lined as a cavity's wall, outline or none.
-    if (this.aInt) lineCavity(this.a);
-    if (this.bInt) lineCavity(this.b);
+    if (this.aInt) lineCavity(this.a, this.insides?.cavity.wall);
+    if (this.bInt) lineCavity(this.b, this.insides?.cavity.wall);
     // Torn open: the skin's lip along both edges turned out (the energy blade's too: its burn starts at the cut face).
     // The outer shell only: his insides are not turned out with it.
     if (this.reveal && !this.machine) {
