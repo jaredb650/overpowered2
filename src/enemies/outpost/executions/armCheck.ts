@@ -33,7 +33,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
+  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -315,11 +315,29 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     }
     span(keys, t, _span);
     const a = keys[_span.a]!, b = keys[_span.b]!, u = _span.u;
-    anchor(a, _pa, _palm, _fing);
-    _c.copy(_palm);
-    _d.copy(_fing);
-    anchor(b, _pb, _palm, _fing);
-    hands.setHand(side, _pa.lerp(_pb, u), _c.lerp(_palm, u).normalize(), _d.lerp(_fing, u).normalize());
+    if (scene.smooth && _span.a !== _span.b) {
+      // As the core's `smoothHand`: each number on one smooth curve through the keys either side and their neighbours.
+      const s0 = segmentAt(keys, t);
+      const P = [0, 1, 2, 3].map(j => keys[s0 - 1 + j]);
+      const got = P.map(k => {
+        if (!k) return null;
+        const at = new THREE.Vector3(), palm = new THREE.Vector3(), fing = new THREE.Vector3();
+        anchor(k, at, palm, fing);
+        return [at, palm, fing] as const;
+      });
+      const c3 = (w: 0 | 1 | 2, c: 0 | 1 | 2): number =>
+        smoothSegment(keys, s0, t, got[0]?.[w].getComponent(c) ?? NaN, got[1]![w].getComponent(c), got[2]![w].getComponent(c), got[3]?.[w].getComponent(c) ?? NaN);
+      _pa.set(c3(0, 0), c3(0, 1), c3(0, 2));
+      _c.set(c3(1, 0), c3(1, 1), c3(1, 2)).normalize();
+      _d.set(c3(2, 0), c3(2, 1), c3(2, 2)).normalize();
+      hands.setHand(side, _pa, _c, _d);
+    } else {
+      anchor(a, _pa, _palm, _fing);
+      _c.copy(_palm);
+      _d.copy(_fing);
+      anchor(b, _pb, _palm, _fing);
+      hands.setHand(side, _pa.lerp(_pb, u), _c.lerp(_palm, u).normalize(), _d.lerp(_fing, u).normalize());
+    }
     for (let i = 0; i < h.pose.length; i++) h.pose[i] = a.pose[i]! + (b.pose[i]! - a.pose[i]!) * u;
     h.shown = true;
   };
@@ -370,9 +388,15 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       } else {
         span(scene.victim, tv, _span);
         const a = scene.victim[_span.a]!, b = scene.victim[_span.b]!, u = _span.u;
-        pull = (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
-        lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
-        yaw = (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+        if (scene.smooth) {
+          pull = smoothAt(scene.victim, tv, k => k.pull ?? 0);
+          lift = smoothAt(scene.victim, tv, k => k.lift ?? 0);
+          yaw = smoothAt(scene.victim, tv, k => k.yaw ?? 0);
+        } else {
+          pull = (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+          lift = (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+          yaw = (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+        }
       }
     }
     if (!killed) {
@@ -386,8 +410,8 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     // the stand spot), aimed at the framing's point on him until the kill (after it, at where that point was), and let go
     // as the core lets it go (`free`: the direction it had while `free` was last 0, the turn back followed frame to frame).
     const k = smoothstep(0, GLIDE, t);
-    sampleCamera(scene.camera, t, cam);
-    sampleSteps(scene.steps, t, step);
+    cameraAt(scene, t, cam);
+    stepsAt(scene, t, step);
     eye.set(step.z, EYE - (framing.drop + cam.z) * k, -step.x);
     if (!killed) victimPoint(char, framing.aim, undefined, aimPoint);
     if (!killed || (scene.steps && scene.steps.length > 0)) {
@@ -395,7 +419,7 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       aim.yaw = Math.atan2(-_a.x, -_a.z);
       aim.pitch = Math.atan2(_a.y, Math.hypot(_a.x, _a.z));
     }
-    const f = sampleFree(scene.camera, t, _freeSpan);
+    const f = freeAt(scene, t, _freeSpan);
     if (f <= 0) {
       free.yaw = aim.yaw;
       free.pitch = aim.pitch;

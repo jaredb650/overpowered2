@@ -45,9 +45,9 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { SCENES } from './registry';
 import { reward } from './reward';
 import {
-  GLIDE, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleFree, sampleSteps, span, topOf, victimPoint,
+  GLIDE, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf, victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
-  type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimPoint,
+  type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
 } from './scene';
 import { BODY_OF, execState, inReach, playerMay, type ManFacts, type PlayerFacts } from './targets';
 import { cut, victimLine, witnessLine } from './voice';
@@ -243,6 +243,13 @@ const _fing = new THREE.Vector3();
 const _pa = new THREE.Vector3();
 const _pb = new THREE.Vector3();
 const _span: Span = { a: -1, b: -1, u: 0 };
+const vPull = (k: VictimKey): number => k.pull ?? 0;
+const vLift = (k: VictimKey): number => k.lift ?? 0;
+const vYaw = (k: VictimKey): number => k.yaw ?? 0;
+/** The four keys' anchors a smooth hand is drawn through. */
+const _sk = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _sp = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
+const _sf = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
 const _span2: Span = { a: -1, b: -1, u: 0 };
 const _leg = { leg: 0, frac: 0 };
 const _st = new THREE.Vector3();
@@ -956,9 +963,16 @@ export class Executions {
           const a = sc.victim[_span.a]!, b = sc.victim[_span.b]!;
           const before = tv < sc.victim[0]!.t;
           const u = _span.u;
-          pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
-          lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
-          yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+          if (sc.smooth && !before) {
+            // One smooth curve through all of his keys (scene.ts `smoothAt`).
+            pull = smoothAt(sc.victim, tv, vPull);
+            lift = smoothAt(sc.victim, tv, vLift);
+            yaw = smoothAt(sc.victim, tv, vYaw);
+          } else {
+            pull = before ? 0 : (a.pull ?? 0) + ((b.pull ?? 0) - (a.pull ?? 0)) * u;
+            lift = before ? 0 : (a.lift ?? 0) + ((b.lift ?? 0) - (a.lift ?? 0)) * u;
+            yaw = before ? 0 : (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
+          }
           if (before) {
             // Eased in from nothing to the first key.
             const f = sc.victim[0]!;
@@ -981,7 +995,7 @@ export class Executions {
 
     // The player: along the glide, the eye lowered by the framing and the camera keys, turned to aim at the point on him.
     const fr = sc.framing[run.body]!;
-    sampleCamera(sc.camera, t, _cam);
+    cameraAt(sc, t, _cam);
     this.carryPoint(run, t, _a);
     p.carry(_a);
     run.carried.copy(_a);
@@ -1004,7 +1018,7 @@ export class Executions {
     }
     // The look let go (`free`), alive or dead: it keeps the direction it had while `free` was last 0. Coming back, the turn
     // is followed frame to frame from where the blend starts, so it never flips side when he crosses the bearing behind.
-    const f = sampleFree(sc.camera, t, _span);
+    const f = freeAt(sc, t, _span);
     if (f <= 0) {
       run.freeYaw = run.aimYaw;
       run.freePitch = run.aimPitch;
@@ -1067,10 +1081,11 @@ export class Executions {
     out.lerpVectors(run.from, run.spot, smoothstep(0, GLIDE, t));
     const keys = run.scene.steps;
     if (!keys || keys.length === 0) return out;
-    sampleSteps(keys, t, _st, undefined, run.spot.y, _span2);
+    stepsAt(run.scene, t, _st, undefined, run.spot.y, _span2);
     stepPoint(out, run.spotYaw, _st.x, _st.z, out);
     // On the heights placement tested the capsule at.
-    legAt(keys, t, _leg, _span2);
+    if (run.scene.smooth && t > keys[0]!.t) stepLegSmooth(keys, t, _leg);
+    else legAt(keys, t, _leg, _span2);
     const y = pathHeight(run.pathY, run.pathLegs, _leg.leg, _leg.frac);
     if (Number.isFinite(y)) out.y += y - run.spot.y;
     return out;
@@ -1483,18 +1498,48 @@ export class Executions {
     span(keys, run.t, _span);
     const a = keys[_span.a]!, b = keys[_span.b]!;
     const u = _span.u;
-    this.anchor(run, a, _pa, _palm, _fing);
-    _c.copy(_palm);
-    _d.copy(_fing);
-    this.anchor(run, b, _pb, _palm, _fing);
-    _pa.lerp(_pb, u);
-    _c.lerp(_palm, u).normalize();
-    _d.lerp(_fing, u).normalize();
+    if (run.scene.smooth && _span.a !== _span.b) this.smoothHand(run, keys, run.t);
+    else {
+      this.anchor(run, a, _pa, _palm, _fing);
+      _c.copy(_palm);
+      _d.copy(_fing);
+      this.anchor(run, b, _pb, _palm, _fing);
+      _pa.lerp(_pb, u);
+      _c.lerp(_palm, u).normalize();
+      _d.lerp(_fing, u).normalize();
+    }
     hands.setHand(side, _pa, _c, _d);
     const pose = h.pose;
     for (let i = 0; i < pose.length; i++) pose[i] = a.pose[i]! + (b.pose[i]! - a.pose[i]!) * u;
     h.trigger = (a.trigger ?? 0) + ((b.trigger ?? 0) - (a.trigger ?? 0)) * u;
     h.shown = true;
+  }
+
+  /**
+   * A smooth scene's hand (`ExecScene.smooth`): its palm centre and palm and finger directions on one smooth curve through
+   * the keys either side of `t` and their neighbours (scene.ts `smoothSegment`, each number on its own), into `_pa`, `_c`,
+   * `_d`. Read from the four keys' anchors as they stand now.
+   */
+  private smoothHand(run: Run, keys: readonly HandKey[], t: number): void {
+    const a = segmentAt(keys, t);
+    const n = keys.length;
+    for (let j = 0; j < 4; j++) {
+      const i = a - 1 + j;
+      if (i < 0 || i >= n) {
+        _sk[j]!.set(NaN, NaN, NaN);
+        _sp[j]!.set(NaN, NaN, NaN);
+        _sf[j]!.set(NaN, NaN, NaN);
+        continue;
+      }
+      this.anchor(run, keys[i]!, _sk[j]!, _sp[j]!, _sf[j]!);
+    }
+    for (let c = 0; c < 3; c++) {
+      _pa.setComponent(c, smoothSegment(keys, a, t, _sk[0]!.getComponent(c), _sk[1]!.getComponent(c), _sk[2]!.getComponent(c), _sk[3]!.getComponent(c)));
+      _c.setComponent(c, smoothSegment(keys, a, t, _sp[0]!.getComponent(c), _sp[1]!.getComponent(c), _sp[2]!.getComponent(c), _sp[3]!.getComponent(c)));
+      _d.setComponent(c, smoothSegment(keys, a, t, _sf[0]!.getComponent(c), _sf[1]!.getComponent(c), _sf[2]!.getComponent(c), _sf[3]!.getComponent(c)));
+    }
+    _c.normalize();
+    _d.normalize();
   }
 
   /** A key's palm centre (view space) and its palm and finger directions (view space) into the three outs. */

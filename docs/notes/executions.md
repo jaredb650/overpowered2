@@ -918,6 +918,31 @@ to 0.10 s.
   best 46; the player's own resting katana hold is 34). Other scenes keep 25 held, 40 on any frame. The cut end of a sleeve is
   still never on screen.
 
+### Smooth tracks (`ExecScene.smooth`, opt-in)
+
+A scene's keyed tracks are sampled segment by segment, each with its own ease (`in`, `out`, `inOut`), so every track stops at
+every key: hands, camera, steps and his root reach a pose, stand, and start again, which reads as stop-motion. A scene with
+**`smooth: true`** has each of those tracks drawn as one curve through all its keys instead (scene.ts `smoothAt`,
+`smoothSegment`): a cubic between each two keys, each key passed at one speed shared by the segments either side (the
+time-weighted mean of the two slopes, held to three times the gentler one so no segment goes past a key's value: no
+overshoot, no kink). A track still stops where it turns back, where it stands still on either side, at its first and last
+keys, and at a key marked **`hold`**:
+
+- `hold: true` (on any `HandKey`, `CamKey`, `StepKey`, `VictimKey`): it comes to rest at this key and leaves from rest. Two
+  such keys with the same values are a still beat.
+- `hold: 'dead'`: it arrives at the speed it came in with and stops dead (the end of a dash; a stop after a cut).
+- A key's `ease` is not used in a smooth scene, except `'snap'` (the value jumps at the key's time).
+
+What it covers: the hands' keyed targets (each number of the palm point and its directions, from the anchors of the four keys
+round the time: `Executions.smoothHand`), the camera's yaw, pitch, drop and let-go share (`cameraAt`, `freeAt`), the steps
+(one smooth curve of the distance travelled along the legs, so the player stays on the straight legs placement tested:
+`stepLegSmooth`, `stepsAt`), his root's pull, lift and turn. His posture keeps its own rate. Grip anchors and a scene's
+hooks are the scene's own business (a hook can use `smoothAt` on its own keys). The arm check plays a smooth scene the same
+way. **Off by default:** a scene without the flag samples exactly as before (`smooth.test.ts`: the same numbers, frame for
+frame). To switch a scene on: add `smooth: true`, and mark each still beat and stop dead with `hold`. Tests:
+`executions/smooth.test.ts` (7); a scene can hold itself to it with a check that no key that is not a `hold` is a stop (see
+`katanaDraw.test.ts`, "no key that is not a hold is a stop").
+
 ### The test page
 
 `/?sandbox=executions` takes `exec=` with the eight ids, and: `weapon=<id>` (the weapon in hand: `sword` puts the katana there),
@@ -1079,18 +1104,20 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 ### The quiet draw (`scenes/katanaDraw.ts`)
 
 The sword starts in its sheath at the left hip. The thumb pushes the guard out; the player dashes 2.9 m past him on his right
-side, drawing as they go; one rising cut goes through him while he is still on the screen; the player stops behind him, the
+side (he is on the player's right), drawing as they go, the look turning down the dash line; one rising cut sweeps out to
+the right into him while he is still on the screen; the player stops behind him, the
 sword out to the right, and holds still looking away. Blood shake. The look comes back over the right shoulder while the blade
 goes home: its back slides across the left hand to the mouth, the point drops in, it is pushed home, click. Then he splits on
-a slant. He is alive and locked from the cut to the click. 2.05 s, `stand` only. Tests: `scenes/katanaDraw.test.ts` (21).
+a slant. He is alive and locked from the cut to the click. 2.05 s, `stand` only. A `smooth` scene. Tests:
+`scenes/katanaDraw.test.ts` (26).
 Live checks: `tools/scripts/exec-draw-live.mjs` (his trunk frame by frame, hips, screen place at 1.40, every sound with its
 time, the wrist timeline, the roll timeline, the travel).
 
 **Times.** Shown 0.18 (both hands bring the sheathed sword up from under the screen) · at the hip 0.30 · thumb 0.34
-(`katana_thumb`), still to 0.38 · dash and draw 0.38 (`blade_dash`, streaks, fov punch, the look let go) · `katana_shing` 0.40
-· the point leaves the mouth 0.425 · the flash 0.44 · the cutting part in his chest 0.45 · stopped dead 0.48 · dash over 0.50
-· the drip 0.75 · shake 0.86 · onto the left hand 1.08 to 1.20 (the look starts back) · his back's cut line 1.15 · slide to
-1.315, the point drops in by 1.34 (`katana_sheath`) · on him 1.40 · home 1.50 (`katana_click`; the energy blade
+(`katana_thumb`), still to 0.38 · dash and draw 0.38 (`blade_dash`, streaks, fov punch, the look let go and turning 21
+degrees down the line by 0.44) · `katana_shing` 0.40 · the point leaves the mouth 0.425 · the flash 0.44 · the cutting part in his chest 0.45 · stopped dead 0.48 · dash over 0.50
+· the drip 0.75 · shake 0.86 · onto the left hand 1.08 to 1.20 (the look starts back; the right hand turns over on the hilt
+at 1.13, under the screen) · his back's cut line 1.15 · slide to 1.315, the point drops in by 1.34 (`katana_sheath`) · on him 1.40 · home 1.50 (`katana_click`; the energy blade
 `katana_energy_off`, its beam gone by 1.48) · kill 1.52 · halves let go 1.66 · both hands under the screen 1.86 · draw 1.88 ·
 free 2.05.
 
@@ -1105,6 +1132,20 @@ free 2.05.
   the eye's travel from now to 0.45 (the steps and the camera's drop, both known ahead). The look is let go from 0.38, so that
   stands still on the screen and the cutting part lands on him to the millimetre (test). The sheath turns into that plane as
   the blade comes out, so the draw's last pose, the cut and the stop lie in one plane.
+- **His side** (owner, 2026-12-06: "you need to be dashing to his right side for you to slash him like that"). The line
+  always passed him on the player's right (his right side), but the look stayed on the spot he stood on, 26 degrees off the
+  line: at the cut he sat nearly in the middle of the screen with the hands to his right, so the blade came back left into
+  him, which reads as passing his left. The look now turns 21 degrees down the line between 0.38 and 0.44 (`DASH_YAW`,
+  0.8 of the line's angle: the whole of it put the hands off the right edge at the cut); he is right of the middle as the
+  player closes and the blade rises from low in the middle up and out to the right into him. The prediction of where he
+  will be at 0.45 takes in that turn. The look back is over the right shoulder, the short way (158 degrees).
+- **Smooth** (`smooth: true`, see "Smooth tracks"): the camera's still beats and the dash's start are `hold`, the dash's end
+  is `hold: 'dead'` (through the cut at 19 m/s, no longer 12.9 then 49 m/s in one frame, a burst to 49 m/s and a dead stop).
+  The hooks' own curves are smooth through their keys too: the cut leaves the mouth at the draw's own speed (`drawSpeed`),
+  the empty sheath carries on from the way it was going, and the sheathing is four smooth channels (`GUARD_KEYS`,
+  `MOUTH_KEYS`, `LIFT_KEYS`, `OPEN_KEYS`): the blade is carried from the shake onto the slide already under way, the sheath
+  slides one way only (forward, to meet the guard), the push home goes on from the point's drop without a check and stops
+  dead at the click.
 - **The draw** (`drawLine`, `drawnAt`): the blade snaps out while the sheath is still at the hip, on the screen; the sheath
   turns late (into the cut's plane) and the left hand pulls it back 0.2 m along its line. The blade turns about its length
   with the sheath (the `turns` window 0.38 to `TURNED_BY`, one frame past the point leaving the mouth: the measure splits the
@@ -1116,7 +1157,7 @@ free 2.05.
   web 5 cm above the sheath's line, opened 16 degrees, and slides along its own length (no roll) until the point is 1.2 cm
   short of the mouth; the point drops in (1.315 to 1.34); home along the sheath's curve, slow for the first third, still
   moving at the click. Nothing of the blade is ever past the mouth off the slot (test).
-- **He turns to face where the player will be at the cut** (`FACE`, 11 degrees toward the line, 0.24 to 0.34), then is locked with a breath
+- **He turns to face where the player will be at the cut** (`FACE`, 6 degrees toward the line, 0.24 to 0.34), then is locked with a breath
   (`BREATH`: his lean, head and knees between two settings every 0.15 to 0.2 s, one shiver at 0.95). The posture's tremble
   moves only his hands, so the breath is what keeps his trunk alive.
 - **The cut line on his back only, at 1.15** (gore draws a line only where it faces the camera, and it drips): drawn late so
@@ -1128,7 +1169,7 @@ free 2.05.
 | The table | Built | Why |
 |---|---|---|
 | dash line to (2.90, -0.45), passing 0.22 m from him level with him | 2.90 m on a line 26 degrees left, passing 0.62 m from his chest | the camera came within 0.26 m of him (limit 0.30); now 0.45 m |
-| dash eased `out` | eased `in`: 0.45 m by the cut, then 2.45 m in 0.05 s and a dead stop | with `out` the player is a metre past him at 0.45 and the cut is behind the eye; now he is on the screen when it lands |
+| dash eased `out` | smooth from rest: 0.30 m by the cut, through it at 19 m/s, then 2.60 m in 0.05 s and a dead stop | with `out` the player is a metre past him at 0.45 and the cut is behind the eye; now he is on the screen when it lands |
 | slice normal [0.81, -0.58, 0] (54 degrees) | 36 degrees (`SLANT`), through his spine 10 cm under the chest's middle | at a sword's reach beside him the 54 degree plane is at the player's knees, and a blade in it bends the right wrist 150 to 180 degrees; the table's own cut "rises 15 degrees" |
 | he starts to turn away at 0.38 | turns to face the player's spot at the cut, 0.24 to 0.34 | the plane holds his front: facing the player it passes near the eye and the hands can reach it |
 | the right hand comes from low right to the hilt | both hands bring the sheathed sword up | the prop hangs from the right hand (see above) |
@@ -1163,12 +1204,29 @@ free 2.05.
 | sheath | no blade point off the slot inside the sheath's body; its far end never on the screen (test) |
 | `wall=1` | placed from another angle round him; nobody through a wall, the carry exact |
 
+**After the side and smoothness changes** (2026-12-06; same measures): K4 0.096 s, 2.82 m · K5 14.1 deg in the player's frame
+(arm check), 137 in the world (the dash) · K6 0.00 s, then still 0.35 s · K7 3.6 deg · K9 in the game R 40.6, L 28.4, no
+sleeve end · K10 0.45 m, look after 0 · K12 exact (test); `muzzleGap` 3.4 cm (the chord between frames) · K13 0.3 cm,
+15.8 deg in the world · K15 0.064 s, 1.2 m, 1.11 m · travel 2.90 m · hips within 1.6 cm · on him at 1.40: -0.06 across ·
+victimStill: before the cut never still over 0.08 s; locked, median 0.9 to 1.2 mm a frame, never still over 0.048 s.
+
+Smoothness (`tools/scripts/exec-smooth.mjs`, frozen clock, quiet windows 0.29-0.40, 0.42-0.52, 0.48-0.86, 0.86-1.085,
+1.48-1.67: the holds, the cut, the shake's beats and the click):
+
+| Track | Before (3b792159c) | After |
+|---|---|---|
+| right hand, stops between moves | 1.36 (the push home starting from rest) | 1.20 only: a turn back (the hand brings the blade to the left hand, then draws it out along its length), passed through smoothly |
+| left hand, stops | 1.216, 1.344 (laid, then pulled back and pushed) | none |
+| eye, stops | 0.208 (the glide's end, the core's) | 0.208 |
+| dash speed at the cut | 12.9 then 49 m/s from one frame to the next | 19.3 m/s, continuous; a burst to 49 m/s and the dead stop at 0.50 |
+| largest speed change a frame outside the quiet windows: eye / left hand | 2.9 m/s / 14.7 m/s | 1.7 / 15.4 |
+| the look | no turn in the dash | turns 21 degrees in 0.06 s (334 deg/s change at 0.40, the dash's own whip) |
+
 **Not passed or not judged.**
 
-- **The arm check names two one-frame numbers:** the right palm 0.82 m from the eye at 0.40 (mid-draw, the arm at full
-  stretch; the game's live sleeve check sees no sleeve end) and the right wrist 52 degrees at 1.13 at 120 frames a second (the
-  hold changing under the screen; 42.5 at the game's 62.5). Both crossovers were scanned; neither goes under its limit with
-  the draw on the screen and the hold change under it.
+- **The arm check names one one-frame number:** the right palm 0.83 m from the eye at 0.40 (mid-draw, the arm at full
+  stretch; the game's live sleeve check sees no sleeve end). The hold change at 1.13 is now 48 degrees at worst over 60,
+  62.5, 120 and 144 frames a second (it was 52); the blade is laid on the slide's place, not on the turning sheath.
 - K14 (pixels at the hand-off), K17 (frame time), K18 (Warden, Sniper, a step) not measured.
 - The top half's slide is judged by eye (the head bone is not what gore moves after the slice): apart at 1.84, legs standing
   at 1.98.

@@ -31,8 +31,11 @@
  * - **He turns to face where the player will be at the cut** (`FACE`), 0.24 to 0.34, as he sees it coming. The slice plane
  *   holds his front: turned so, it passes close to the eye, as the rising split's does, and the hands can be on the screen
  *   (facing straight ahead, the plane would be at the player's knees beside him).
- * - **The dash eases in to the cut and bursts past after it** (`STEPS`): 0.45 m by 0.45, so he is on the screen when the
- *   cut lands, then the other 2.45 m by 0.50 and a dead stop. A straight line, 2.90 m long, passing 0.62 m from his chest.
+ * - **The dash speeds up into the cut and bursts past after it** (`STEPS`, a `smooth` scene): 0.30 m by 0.45, so he is on
+ *   the screen when the cut lands, through it without a check, the other 2.60 m by 0.50 and a dead stop. A straight line,
+ *   2.90 m long, passing 0.62 m from his chest on the player's right: the player dashes past his right side.
+ * - **The look turns down the line as the dash starts** (`DASH_YAW`, 0.38 to 0.44): he is right of the middle as the player
+ *   closes, and the blade rises from low in the middle out to the right into him.
  * - **The right hand holds the hilt turned (`gripRturn`) from the end of the draw through the shake** and plain before and
  *   after; it changes hold only under the screen (`turnAt`).
  * - **The cut line is drawn once, on his back, at 1.15** (gore draws only the side that faces the camera, and the line
@@ -40,12 +43,12 @@
  * - **No slow motion, no hit-stop.**
  */
 import * as THREE from 'three';
-import { inOut, inQuad, outQuad, seg } from '../../../../weapons/viewmodels/curves';
+import { inOut, inQuad, outCubic, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import { bladePose, guardFrame, sheathLine, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { SAYA } from '../../../../weapons/viewmodels/models/saya';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
-  sampleCamera, sampleSteps, victimPoint, type CamKey, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi,
+  cameraAt, smoothAt, stepsAt, victimPoint, type Hold, type CamKey, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi,
   type SlicePlane, type StepKey, type V3, type VictimKey,
 } from '../scene';
 import { SHAKE, SHAKE_CALL, shakeCue, shakeCues, shakePose, shakeTurn } from './katanaShake';
@@ -121,14 +124,14 @@ export const DASH_SIDE = 0.62;
 /** The line turns this far left of straight at him (radians). */
 export const DASH_ANGLE = Math.asin(DASH_SIDE / STAND);
 /** Metres along the line by the cut: he is still on the screen, a little right of the middle. */
-export const CUT_ALONG = 0.45;
+export const CUT_ALONG = 0.3;
 const DC = Math.cos(DASH_ANGLE);
 const DS = Math.sin(DASH_ANGLE);
 export const STEPS: readonly StepKey[] = [
-  { t: DASH, fwd: 0, right: 0 },
-  // Speeding up into the cut, then the burst past him, and a dead stop.
-  { t: HIT, fwd: CUT_ALONG * DC, right: -CUT_ALONG * DS, ease: 'in' },
-  { t: ARRIVE, fwd: DASH_LEN * DC, right: -DASH_LEN * DS, ease: 'linear' },
+  { t: DASH, fwd: 0, right: 0, hold: true },
+  // Speeding up into the cut and through it without a check (the scene is `smooth`), the burst past him, a dead stop.
+  { t: HIT, fwd: CUT_ALONG * DC, right: -CUT_ALONG * DS },
+  { t: ARRIVE, fwd: DASH_LEN * DC, right: -DASH_LEN * DS, hold: 'dead' },
 ];
 /** How far he stands back after his flinch (his key's `pull`). */
 export const FLINCH = 0.05;
@@ -182,7 +185,7 @@ export const TURN_FROM = 0.42;
  * Back to plain for the sheathing, as the right hand dips under the screen on its way to the left hand: where both holds
  * bend the wrist least (45 degrees either side of it, measured at 125 frames a second).
  */
-export const TURN_BACK = 1.134;
+export const TURN_BACK = 1.13;
 export const turnAt = (t: number): KatanaTurn => (t >= TURN_FROM && t < TURN_BACK ? TURNED : PLAIN);
 /** Metres the guard dips on its way from the shake's stop to the left hand (under the screen at `TURN_BACK`). */
 export const DIP = 0.12;
@@ -232,7 +235,7 @@ export const LOW = setLine(line(), [-0.1, -0.62, -0.36], [-0.6, -0.15, 0.89], [0
 export const REST = setLine(line(), [-0.3, -0.42, -0.24], [-0.42, -0.5, 0.76], [0, 1, 0]);
 /** The sheathing: the mouth brought up and forward and turned to the right; the sheath runs left, down and back from it. */
 export const NOTO = setLine(line(), [-0.38, -0.25, -0.42], [-0.97, -0.2, 0.1], [0, 1, 0]);
-/** Metres the left hand pulls the sheath back to meet the point (1.20 to 1.34), and slides it forward to meet the guard. */
+/** Metres the left hand holds the sheath back as the blade is laid on it, and slides it forward past `NOTO` to meet the guard. */
 export const NOTO_BACK = 0.03;
 export const NOTO_FWD = 0.1;
 /** Where the hands lower the sheathed sword to: under the screen. */
@@ -287,7 +290,7 @@ export const CLEAR_TH = rad(-100);
 export const CLEAR_A = 0.3;
 export const CLEAR_B = -0.25;
 /** The blade's angle as the cutting part goes through his chest, and at the stop. */
-export const HIT_TH = rad(-15);
+export const HIT_TH = rad(8);
 export const STOP_TH = rad(48);
 /** The stop: metres the guard travels on from the hit (along L, along U). */
 export const STOP_ON: readonly [number, number] = [0.02, 0.14];
@@ -335,13 +338,16 @@ function cutKeys(c: Contact, clear: BladePose): void {
  * A value through three keys at `CLEAR`, `HIT` and `STOP`: a smooth curve that leaves the first already moving (the blade
  * comes out of the mouth at speed), never overshoots, and arrives at the last still moving (the cut stops dead).
  */
-export function through(t: number, v0: number, v1: number, v2: number): number {
+export function through(t: number, v0: number, v1: number, v2: number, m0 = NaN): number {
   if (t <= CLEAR) return v0;
   if (t >= STOP) return v2;
   const h0 = HIT - CLEAR, h1 = STOP - HIT;
   const d0 = (v1 - v0) / h0, d1 = (v2 - v1) / h1;
   const m = d0 * d1 > 0 ? (2 * d0 * d1) / (d0 + d1) : 0;
-  if (t < HIT) return hermite((t - CLEAR) / h0, h0, v0, v1, d0, m);
+  // Leaving the first key at the speed it came in with (`m0`: the draw's own, so the blade does not check as it leaves the
+  // mouth), held to what cannot carry it past the hit; at the first slope when not given.
+  const s0 = Number.isNaN(m0) ? d0 : d0 === 0 ? 0 : Math.min(3, Math.max(0, m0 / d0)) * d0;
+  if (t < HIT) return hermite((t - CLEAR) / h0, h0, v0, v1, s0, m);
   return hermite((t - HIT) / h1, h1, v1, v2, m, d1);
 }
 function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: number): number {
@@ -386,7 +392,8 @@ export function drawLine(out: Line, t: number, c: Contact): Line {
 /** After the draw: the empty sheath carried to its rest at the hip, then held still. */
 export function restLine(out: Line, t: number, c: Contact): Line {
   clearLine(_cl, c);
-  return blendLine(out, _cl, REST, inOut(seg(t, CLEAR, 0.62)));
+  // Carried on from the way it was going as the blade left it, slowing into its rest (no check at `CLEAR`).
+  return blendLine(out, _cl, REST, outCubic(seg(t, CLEAR, 0.62)));
 }
 
 const _clearPose = bladePose();
@@ -401,9 +408,10 @@ function clearPose(c: Contact): BladePose {
 /** 3. THE CUT: from where the blade left the mouth, through his chest at `HIT`, to the stop. */
 export function cutPose(out: BladePose, t: number, c: Contact, key?: PlaneKey): BladePose {
   cutKeys(c, clearPose(c));
-  const a = through(t, _k0.a, _k1.a, _k2.a);
-  const b = through(t, _k0.b, _k1.b, _k2.b);
-  const th = through(t, _k0.th, _k1.th, _k2.th);
+  drawSpeed(c);
+  const a = through(t, _k0.a, _k1.a, _k2.a, _m0.a);
+  const b = through(t, _k0.b, _k1.b, _k2.b, _m0.b);
+  const th = through(t, _k0.th, _k1.th, _k2.th, _m0.th);
   if (key) {
     key.a = a;
     key.b = b;
@@ -414,6 +422,24 @@ export function cutPose(out: BladePose, t: number, c: Contact, key?: PlaneKey): 
   return out;
 }
 
+const _m0: PlaneKey = { a: 0, b: 0, th: 0 };
+const _dl = line();
+const _dp = bladePose();
+/**
+ * How fast the blade is going in the plane's own numbers as it leaves the mouth (into `_m0`, per second): the draw's pose
+ * a hundredth of a second before `CLEAR` against its pose at `CLEAR`.
+ */
+function drawSpeed(c: Contact): void {
+  const h = 0.004;
+  drawLine(_dl, CLEAR - h, c);
+  onLine(_dp, _dl, drawnAt(CLEAR - h));
+  foot(c);
+  _m0.a = (_k0.a - aOf(c, _dp.guard)) / h;
+  _m0.b = (_k0.b - bOf(c, _dp.guard)) / h;
+  _m0.th = wrap(_k0.th - Math.atan2(_dp.dir.dot(c.U), _dp.dir.dot(c.L))) / h;
+}
+const wrap = (x: number): number => Math.atan2(Math.sin(x), Math.cos(x));
+
 /** The blade along a line frame, `drawn` metres out of it. */
 export function onLine(out: BladePose, l: Line, drawn: number): BladePose {
   guardFrame(l.d, l.e, _lq);
@@ -422,16 +448,22 @@ export function onLine(out: BladePose, l: Line, drawn: number): BladePose {
 
 /**
  * 6. THE SHEATHING, the sheath's line frame (the left hand on its mouth) at `t` from `LIFT` on: brought up and turned to
- * the right (to `LAID`), pulled back to meet the point (to `POINT_IN`), slid forward to meet the guard (to `HOME`), held,
+ * the right (to `LAID`), slid forward along its line all the way to meet the guard (`MOUTH_KEYS`, to `HOME`), held,
  * lowered (from `PART` to `LOWERED`).
  */
 export function notoLine(out: Line, t: number, from: Line): Line {
-  if (t < LAID) return blendLine(out, from, NOTO, inOut(seg(t, LIFT, LAID)));
+  // The mouth's way along its own line, on one smooth curve: drawn back to meet the point, then forward to meet the guard,
+  // stopping dead at the click. Until `LAID` it is carried from where it rested onto that curve (no check at `LAID`).
   copyLine(out, NOTO);
-  out.p.addScaledVector(NOTO.d, NOTO_BACK * inOut(seg(t, LAID, POINT_IN)) - NOTO_FWD * inOut(seg(t, POINT_IN, HOME)));
+  out.p.addScaledVector(NOTO.d, smoothAt(MOUTH_KEYS, t, keyV));
+  if (t < LAID) blendLine(out, from, out, inOut(seg(t, LIFT, LAID)));
   if (t > PART) out.p.addScaledVector(DOWN, inQuad(seg(t, PART, LOWERED)));
   return out;
 }
+
+/** A key of one of the sheathing's own smooth channels (scene.ts `smoothAt`). */
+interface ChannelKey { t: number; v: number; hold?: Hold }
+const keyV = (k: ChannelKey): number => k.v;
 
 /** Metres the blade's line is lifted off the sheath's while it lies across the hand (its back on the web, the edge up). */
 export const WEB_LIFT = 0.05;
@@ -441,13 +473,38 @@ export const LAID_OPEN = rad(16);
 export const SHORT = 0.012;
 export const DROP_AT = POINT_IN - 0.025;
 /** Metres from the guard to where the blade lies on the hand at `LAID`. */
-export const LAID_AT = 0.06;
+export const LAID_AT = 0.15;
 
 const _ax = new THREE.Vector3();
-/** How far the blade is out of the sheath, pushed home from `POINT_IN` (slow for the first third, then smooth, still moving at the click). */
+/**
+ * The sheathing's channels, each one smooth curve through its keys (no stop at a key but where it turns back or is told to):
+ * the guard's distance back from the web along the blade (`GUARD_KEYS`: it lies on the hand near the guard, slides out
+ * until the point is just short of the mouth, where it turns back, and goes home, stopping dead at the click; the energy
+ * blade's hilt is home at `BEAM_GONE`), the blade's lift off the sheath's line and its angle open from it.
+ */
+const guardKeys = (home: number): ChannelKey[] => [
+  { t: LIFT, v: 0 },
+  { t: LAID, v: LAID_AT },
+  { t: DROP_AT, v: TIP_ALONG + SHORT },
+  { t: POINT_IN, v: TIP_ALONG },
+  { t: home, v: 0, hold: 'dead' },
+];
+export const GUARD_KEYS: readonly ChannelKey[] = guardKeys(HOME);
+export const GUARD_KEYS_ENERGY: readonly ChannelKey[] = guardKeys(BEAM_GONE);
+export const LIFT_KEYS: readonly ChannelKey[] = [{ t: LIFT, v: WEB_LIFT }, { t: DROP_AT, v: WEB_LIFT }, { t: POINT_IN, v: 0 }];
+export const OPEN_KEYS: readonly ChannelKey[] = [{ t: LIFT, v: LAID_OPEN }, { t: LAID, v: LAID_OPEN }, { t: DROP_AT, v: 0 }];
+/**
+ * The mouth along its own line from `NOTO` (+ back toward the sheath's end): held back as the blade is laid on the hand,
+ * slid forward all the way to meet the guard at the click, one way only (a hand that pulled back and then pushed would
+ * have to stop between).
+ */
+export const MOUTH_KEYS: readonly ChannelKey[] = [
+  { t: LIFT, v: NOTO_BACK + 0.02 }, { t: LAID, v: NOTO_BACK }, { t: POINT_IN, v: 0 }, { t: HOME, v: -NOTO_FWD, hold: 'dead' },
+];
+
+/** How far the blade is out of the sheath from `POINT_IN` (the guard's distance back from the mouth). */
 export function homeDrawn(t: number, until = HOME): number {
-  const u = seg(t, POINT_IN, until);
-  return TIP_ALONG * (1 - (1 - Math.cos(Math.PI * 0.82 * u)) / (1 - Math.cos(Math.PI * 0.82)));
+  return smoothAt(until === HOME ? GUARD_KEYS : GUARD_KEYS_ENERGY, Math.max(t, POINT_IN), keyV);
 }
 
 /**
@@ -458,11 +515,9 @@ export function notoPose(out: BladePose, t: number, l: Line, until = HOME): Blad
   if (t >= POINT_IN) return onLine(out, l, homeDrawn(t, until));
   // Slid along its own length on the web, lifted clear of the sheath, closing on its line, until the point is just short
   // of the mouth (`DROP_AT`); then the point drops into the mouth. No part of it is ever past the mouth off the slot.
-  const u = inOut(seg(t, LAID, DROP_AT));
-  const w = inOut(seg(t, DROP_AT, POINT_IN));
-  const lift = WEB_LIFT * (1 - w);
-  const open = LAID_OPEN * (1 - u);
-  const s = LAID_AT + (TIP_ALONG + SHORT - LAID_AT) * u - SHORT * w;
+  const lift = smoothAt(LIFT_KEYS, t, keyV);
+  const open = smoothAt(OPEN_KEYS, t, keyV);
+  const s = smoothAt(until === HOME ? GUARD_KEYS : GUARD_KEYS_ENERGY, t, keyV);
   // The blade's line: the sheath's, opened about the axis square to it and the edge side (no roll about its own length).
   _ax.crossVectors(l.d, l.e).normalize();
   out.dir.copy(l.d).applyAxisAngle(_ax, open);
@@ -490,6 +545,8 @@ const _q = new THREE.Vector3();
 const _r = new THREE.Vector3();
 const _s = new THREE.Vector3();
 const _up = new THREE.Vector3(0, 1, 0);
+const _eye = new THREE.Vector3();
+const _v = new THREE.Vector3();
 
 /**
  * The slice plane as it will be at `HIT`, in this frame's view space (into `out`): his point now, less the eye's travel
@@ -498,22 +555,25 @@ const _up = new THREE.Vector3(0, 1, 0);
  */
 export function contactFrame(api: SceneApi, scene: ExecScene, t: number, out: Contact): Contact {
   victimPoint(api.char, SLICE.at, SLICE.off, _Pw);
-  // The eye's travel from now to HIT, world.
-  sampleSteps(scene.steps, t, _st0);
-  sampleSteps(scene.steps, HIT, _st1);
-  sampleCamera(scene.camera, t, _cam0);
-  sampleCamera(scene.camera, HIT, _cam1);
+  // The eye's travel from now to HIT (world), and the look's turn about the upright from now to HIT.
+  stepsAt(scene, t, _st0);
+  stepsAt(scene, HIT, _st1);
+  cameraAt(scene, t, _cam0);
+  cameraAt(scene, HIT, _cam1);
   _q.copy(_fwdW).multiplyScalar(_st1.x - _st0.x).addScaledVector(_rightW, _st1.z - _st0.z);
   _q.y -= _cam1.z - _cam0.z;
-  api.toView(_r.copy(_Pw).sub(_q), out.P);
-  // Directions into view space.
+  const turn = _cam1.x - _cam0.x;
+  _eye.setFromMatrixPosition(api.ctx.render.camera.matrixWorld);
+  // Seen from the eye where it will be, turned as it will be: the world turned the other way about the eye, as seen now.
+  const ahead = (w: THREE.Vector3, out3: THREE.Vector3): THREE.Vector3 =>
+    api.toView(_v.copy(w).sub(_q).sub(_eye).applyAxisAngle(_up, -turn).add(_eye), out3);
+  ahead(_Pw, out.P);
+  // Directions into that view.
   api.bodyDir(SLICE.normal, _Nw);
   api.bodyDir(FRONT, _Fw);
-  api.toView(_Pw, _r);
-  api.toView(_q.copy(_Pw).add(_Nw), _s);
-  _s.sub(_r);
-  api.toView(_q.copy(_Pw).add(_Fw), _Nw);
-  _Nw.sub(_r);
+  ahead(_r.copy(_Pw), _r);
+  ahead(_s.copy(_Pw).add(_Nw), _s).sub(_r);
+  ahead(_Nw.copy(_Pw).add(_Fw), _Nw).sub(_r);
   return planeAxes(out, _s, _Nw);
 }
 
@@ -613,11 +673,15 @@ function posesAt(api: SceneApi, t: number): void {
   }
   notoLine(_line, t, _restAt);
   if (t < LAID) {
-    // Carried from the shake's stop onto the left hand.
-    notoPose(_laid, LAID, notoLine(_cl, LAID, _restAt));
+    // Carried from the shake's stop onto the left hand, where the slide is already under way (no check at `LAID`), dipping
+    // under the screen on the way (gently in and out).
+    // The slide on the sheath where it is going (`NOTO`, drawn along its line), not where the left hand has it yet: the blade
+    // is laid on the sheath's place as the hand brings it there.
+    copyLine(_cl, NOTO).p.addScaledVector(NOTO.d, smoothAt(MOUTH_KEYS, t, keyV));
+    notoPose(_laid, t, _cl, api.energy ? BEAM_GONE : HOME);
     const u = seg(t, LIFT, LAID);
     blendPose(_pose, _shakeEnd, _laid, inOut(u));
-    const k = Math.sin(Math.PI * u);
+    const k = 0.5 - 0.5 * Math.cos(2 * Math.PI * u);
     _pose.guard.y -= DIP * k;
     _pose.guard.x += DIP_X * k;
     _pose.guard.z += DIP_Z * k;
@@ -631,11 +695,11 @@ const copyPose = (out: BladePose, a: BladePose): void => {
   out.dir.copy(a.dir);
   out.edge.copy(a.edge);
 };
-function blendPose(out: BladePose, a: BladePose, b: BladePose, u: number): void {
+function blendPose(out: BladePose, a: BladePose, b: BladePose, u: number, turn = u): void {
   out.guard.lerpVectors(a.guard, b.guard, u);
   guardFrame(a.dir, a.edge, _qa);
   guardFrame(b.dir, b.edge, _qb);
-  _qa.slerp(_qb, u);
+  _qa.slerp(_qb, turn);
   out.dir.set(0, 0, -1).applyQuaternion(_qa);
   out.edge.set(0, -1, 0).applyQuaternion(_qa);
 }
@@ -846,18 +910,29 @@ const cues: readonly Cue[] = [
   { t: PART, call: CALL.part },
 ];
 
+/**
+ * Radians the look turns left as the dash starts, so it looks straight down the line (`DASH_ANGLE`): he is then on the
+ * right of the screen as the player closes, and the blade sweeps out to the right into him. (Kept on the spot he stood
+ * on, the look was 26 degrees off the line: he sat nearly in the middle at the cut and the blade came back left into him.)
+ */
+export const DASH_YAW = DASH_ANGLE * 0.8;
+/** The look has turned down the line, just before the cut (its turn is in the prediction of where he will be). */
+export const TURNED_TO_LINE = 0.44;
+
+/** Every key the look stops at holds (`smooth`): the bent knees, the stillness after the thumb, the beat, the arrival on him. */
 const camera: readonly CamKey[] = [
   { t: 0.2, drop: 0, yaw: 0, pitch: 0, free: 0 },
   // The knees bend.
-  { t: THUMB, drop: 0.1, pitch: -0.03, free: 0, ease: 'inOut' },
-  { t: DASH, drop: 0.1, pitch: -0.03, free: 0 },
-  // Let go: the look stays where it was, straight on, as the player dashes.
-  { t: 0.4, drop: 0.1, pitch: -0.03, free: 1, ease: 'linear' },
-  { t: ARRIVE, drop: 0.1, pitch: -0.03, free: 1 },
-  { t: 0.62, drop: 0.04, pitch: 0, free: 1, ease: 'inOut' },
-  { t: LIFT, drop: 0.04, pitch: 0, free: 1 },
+  { t: THUMB, drop: 0.1, yaw: 0, pitch: -0.03, free: 0, hold: true },
+  { t: DASH, drop: 0.1, yaw: 0, pitch: -0.03, free: 0, hold: true },
+  // Let go, and turned straight down the line as the player dashes.
+  { t: 0.4, drop: 0.1, yaw: DASH_YAW * 0.3, pitch: -0.03, free: 1 },
+  { t: TURNED_TO_LINE, drop: 0.1, yaw: DASH_YAW, pitch: -0.03, free: 1, hold: true },
+  { t: ARRIVE, drop: 0.1, yaw: DASH_YAW, pitch: -0.03, free: 1, hold: true },
+  { t: 0.62, drop: 0.04, yaw: DASH_YAW, pitch: 0, free: 1, hold: true },
+  { t: LIFT, drop: 0.04, yaw: DASH_YAW, pitch: 0, free: 1, hold: true },
   // The look comes back over the right shoulder, the short way, and is on him by 1.40.
-  { t: LOOKED, drop: 0, pitch: 0, free: 0, ease: 'inOut' },
+  { t: LOOKED, drop: 0, yaw: 0, pitch: 0, free: 0, hold: true },
 ];
 
 const scene: ExecScene = {
@@ -871,6 +946,8 @@ const scene: ExecScene = {
   drawAt: DRAW,
   framing: { stand: { dist: STAND, aim: 'sternum', drop: 0 } },
   steps: STEPS,
+  // The keyed tracks pass through their keys (scene.ts `smoothAt`); the hooks' own curves are smooth through theirs.
+  smooth: true,
   camera,
   left,
   right,

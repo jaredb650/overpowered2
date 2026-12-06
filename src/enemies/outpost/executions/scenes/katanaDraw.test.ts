@@ -21,11 +21,11 @@ import { armCheck, realHands, wristOf } from '../armCheck';
 import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
-import { bodyDir, checkScene, sampleSteps } from '../scene';
+import { bodyDir, cameraAt, checkScene, smoothAt, stepLegSmooth, stepsAt, type TimedKey } from '../scene';
 import draw, {
   ARRIVE, BREATH, CALL_SOUNDS, CLEAR, DASH, DASH_LEN, DASH_SIDE, DRAW, FACE, FLASH, HIP, HIT, HOME, KILL, LAID, LENGTH, LIFT,
   LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, STAND, STEPS, STOP, THUMB, TIP_ALONG,
-  TURNED_BY, TURN_BACK, DROP_AT, SHORT, TURN_FROM, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
+  TURNED_BY, TURN_BACK, DROP_AT, SHORT, GUARD_KEYS, GUARD_KEYS_ENERGY, LIFT_KEYS, MOUTH_KEYS, OPEN_KEYS, DASH_YAW, DASH_ANGLE, TURNED_TO_LINE, TURN_FROM, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
   turnAt,
 } from './katanaDraw';
 import { SHAKE, SHAKE_CALL, SHAKE_SOUNDS } from './katanaShake';
@@ -100,8 +100,8 @@ describe('the quiet draw: its numbers', () => {
 
   it('the dash: 2.90 m on one straight line past his right side, at least 0.55 m from his chest, ending 1 m and more past him (9.4)', () => {
     const a = new THREE.Vector3(), b = new THREE.Vector3();
-    sampleSteps(STEPS, DASH, a);
-    sampleSteps(STEPS, ARRIVE, b);
+    stepsAt(draw, DASH, a);
+    stepsAt(draw, ARRIVE, b);
     expect(a.length()).toBe(0);
     expect(Math.abs(b.length() - 2.9)).toBeLessThan(0.05);
     expect(DASH_LEN).toBe(2.9);
@@ -110,7 +110,7 @@ describe('the quiet draw: its numbers', () => {
     const dir = b.clone().normalize();
     let nearest = Infinity;
     for (let t = DASH; t <= ARRIVE + 1e-9; t += 0.002) {
-      sampleSteps(STEPS, t, a);
+      stepsAt(draw, t, a);
       expect(Math.abs(a.x * dir.z - a.z * dir.x)).toBeLessThan(1e-9);
       // His chest at (STAND, 0), the player's eye over (fwd, right).
       nearest = Math.min(nearest, Math.hypot(a.x - STAND, a.z));
@@ -120,7 +120,7 @@ describe('the quiet draw: its numbers', () => {
     expect(b.z).toBeLessThan(0);
     expect(b.x - STAND).toBeGreaterThanOrEqual(1);
     // Speeding up into the cut: under a third of the way by 0.45, the rest by 0.50 and a dead stop.
-    sampleSteps(STEPS, HIT, a);
+    stepsAt(draw, HIT, a);
     expect(a.length()).toBeLessThan(DASH_LEN / 3);
   });
 
@@ -355,6 +355,80 @@ describe('the quiet draw on the real arms (arm check, swing travel, the sheath)'
     expect(HIP.p.x).toBeLessThan(0);
     expect(-HIP.p.y / -HIP.p.z).toBeLessThan(0.8 * tan / Math.tan(THREE.MathUtils.degToRad(38)));
     expect(NOTO.p.x).toBeLessThan(0);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Smooth: no stop-motion
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Every key of a channel that is not a hold, where the channel goes on the same way on both sides, is passed moving: its
+ * speed there at least a third of the slower of the two slopes either side, and the same just before and just after (no
+ * kink). Returns the keys that fail, in words.
+ */
+function stops<K extends TimedKey>(name: string, keys: readonly K[], get: (k: K) => number): string[] {
+  const out: string[] = [];
+  const at = (t: number): number => smoothAt(keys, t, get);
+  for (let i = 1; i + 1 < keys.length; i++) {
+    const k = keys[i]!;
+    if (k.hold) continue;
+    const d0 = (get(k) - get(keys[i - 1]!)) / (k.t - keys[i - 1]!.t), d1 = (get(keys[i + 1]!) - get(k)) / (keys[i + 1]!.t - k.t);
+    if (d0 * d1 <= 0) continue;
+    const h = 1e-4;
+    const v = (at(k.t + h) - at(k.t - h)) / (2 * h);
+    const before = (at(k.t - h) - at(k.t - 2 * h)) / h, after = (at(k.t + 2 * h) - at(k.t + h)) / h;
+    if (Math.abs(v) < Math.min(Math.abs(d0), Math.abs(d1)) / 3) out.push(`${name} all but stops at ${k.t}`);
+    if (Math.abs(before - after) > 0.05 * Math.abs(v) + 1e-3) out.push(`${name} kinks at ${k.t}`);
+  }
+  return out;
+}
+
+describe('the quiet draw: smooth, no stop-motion', () => {
+  it('is a smooth scene: its keyed tracks are one curve through their keys (scene.ts smoothAt)', () => {
+    expect(draw.smooth).toBe(true);
+  });
+
+  it('no key that is not a hold is a stop: the camera, the dash, his root, the sheathing\'s own channels', () => {
+    const bad = [
+      ...stops('yaw', draw.camera, k => k.yaw ?? 0), ...stops('pitch', draw.camera, k => k.pitch ?? 0),
+      ...stops('drop', draw.camera, k => k.drop ?? 0), ...stops('free', draw.camera, k => k.free ?? 0),
+      ...stops('dash fwd', STEPS, k => k.fwd), ...stops('dash right', STEPS, k => k.right),
+      ...stops('his pull', draw.victim, k => k.pull ?? 0), ...stops('his turn', draw.victim, k => k.yaw ?? 0),
+      ...stops('guard', GUARD_KEYS, k => k.v), ...stops('guard (energy)', GUARD_KEYS_ENERGY, k => k.v),
+      ...stops('mouth', MOUTH_KEYS, k => k.v), ...stops('lift', LIFT_KEYS, k => k.v), ...stops('open', OPEN_KEYS, k => k.v),
+    ];
+    expect(bad).toEqual([]);
+  });
+
+  it('the dash: from rest, through the cut at speed, a burst, and a dead stop at 0.50', () => {
+    const p = new THREE.Vector3(), q = new THREE.Vector3();
+    const v = (t: number, h = 1e-4) => stepsAt(draw, t + h, p).distanceTo(stepsAt(draw, t - h, q)) / (2 * h);
+    expect(v(DASH + 2e-4, 1e-4)).toBeLessThan(0.5);
+    expect(v(HIT)).toBeGreaterThan(10);
+    expect(v(ARRIVE - 3e-4, 1e-4)).toBeGreaterThan(40);
+    expect(v(ARRIVE + 3e-4, 1e-4)).toBe(0);
+    const leg = { leg: 0, frac: 0 };
+    stepLegSmooth(STEPS, HIT, leg);
+    expect(leg.leg).toBe(2);
+  });
+
+  it('the beats stay still: the look from the stop to the lift, the blade from the stop to the shake', () => {
+    const a = new THREE.Vector3(), b = new THREE.Vector3();
+    cameraAt(draw, 0.62, a);
+    for (let t = 0.62; t <= LIFT; t += 0.01) expect(cameraAt(draw, t, b).distanceTo(a)).toBeLessThan(1e-9);
+    // The thumb's stillness: the look from 0.34 to 0.38.
+    cameraAt(draw, THUMB, a);
+    for (let t = THUMB; t <= DASH; t += 0.005) expect(cameraAt(draw, t, b).distanceTo(a)).toBeLessThan(1e-9);
+  });
+
+  it('the look turns down the dash line as the dash starts (he is on the right as the player closes), and back to him by 1.40', () => {
+    const c = new THREE.Vector3();
+    expect(DASH_YAW).toBeGreaterThan(0.6 * DASH_ANGLE);
+    expect(cameraAt(draw, DASH, c).x).toBe(0);
+    expect(cameraAt(draw, TURNED_TO_LINE, c).x).toBeCloseTo(DASH_YAW, 9);
+    expect(cameraAt(draw, HIT, c).x).toBeCloseTo(DASH_YAW, 9);
+    expect(cameraAt(draw, 1.4, c).x).toBe(0);
   });
 });
 
