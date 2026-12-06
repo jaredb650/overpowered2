@@ -1,12 +1,15 @@
 /**
- * The kneeling beheading execution (`katanaBehead`, docs/proposals/katana-executions.md 7.3, 7.0, 9.3, 9.4):
- * contract check, exact timings, `flare: 0`, catalog sounds, real `ExecHands` kinematic sweep (taps within 1 cm of `nape`,
- * 0.32 s rise, upright planar drop via `bladeArc`, edge lead, windup/cutTip/stop, bladeRoll, wrists, blood shake),
- * and full Outpost integration on both `surrendered` (`kneel`) and `cower` (`kneel`) plus energy blade mode.
+ * The kneeling beheading execution v2 (`katanaBehead`):
+ * contract check, exact v2 timings (grab, shove, pin, slow raise + 0.10 s hold, straight-down chop, settle, blood shake;
+ * zero measuring taps), `flare: 0`, catalog sounds, real `ExecHands` + real `HumanoidAnimator` neck-alignment sweep
+ * (swing plane 90° ± 5° to live `HB.neck -> HB.head` axis, blade within 3 cm of neck joint at KILL, cut laws K3–K9, K12,
+ * K15), `armCheck` on kneel/Warden/0.3 m stair, and full Outpost integration on `surrendered`, `cower`, and energy blade.
  */
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../../characters/archetypes';
+import { HumanoidAnimator } from '../../../../characters/animation/HumanoidAnimator';
+import { HumanoidBone as HB } from '../../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts/select';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
@@ -27,9 +30,9 @@ import { SCENES } from '../registry';
 import { checkScene, ROOT_STILL, type Cue, type ExecScene, type PickFacts, type SceneApi } from '../scene';
 import { shakePose, shakeTurn } from './katanaShake';
 import katanaBehead, {
-  DRAW, DROP_END, DROP_START, HOOK_SOUNDS, KILL, KILL_SPEC, LENGTH, PROP_OFF, PROP_ON,
-  RISE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START, SHAKE_WIND, TAP1,
-  TAP2, TAP2_HOLD, VICTIM_YAW, katanaBeheadMetrics,
+  DRAW, DROP_END, DROP_START, GRAB_CLAMP, GRAB_START, HOOK_SOUNDS, JOIN_HILT, KILL, KILL_SPEC, LENGTH,
+  PIN_END, PROP_OFF, PROP_ON, RAISE_END, SETTLE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START,
+  SHAKE_WIND, SHOVE_LAND, SHOVE_START, STEP_DONE, VICTIM_YAW, katanaBeheadMetrics,
 } from './katanaBehead';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -44,7 +47,7 @@ function facts(over: Partial<PickFacts> = {}): PickFacts {
   };
 }
 
-describe('katanaBehead: contract, timings, weights and posture rules', () => {
+describe('katanaBehead v2: contract, timings, weights and posture rules', () => {
   it('is the registry\'s real katanaBehead, kneeling-only, katana-only, weighted 3 for surrendered and 2 for cower', () => {
     expect(SCENES.find(s => s.id === 'katanaBehead')).toBe(katanaBehead);
     expect(katanaBehead.placeholder).toBeFalsy();
@@ -62,27 +65,37 @@ describe('katanaBehead: contract, timings, weights and posture rules', () => {
     for (const id of HOOK_SOUNDS) expect(isSound(id), `missing catalog sound: ${id}`).toBe(true);
   });
 
-  it('matches section 7.3 & 7.0 timings, framing, cut window, turns, and 9.4 rise duration (>= 0.30 s)', () => {
-    expect(katanaBehead.length).toBeCloseTo(1.95, 6);
-    expect(katanaBehead.killAt).toBeCloseTo(1.06, 6);
-    expect(katanaBehead.drawAt).toBeCloseTo(1.78, 6);
+  it('matches the v2 owner design timings, no taps, 0.10 s overhead hold, 0.08 s drop, and shared blood shake', () => {
+    expect(katanaBehead.length).toBeCloseTo(2.10, 6);
+    expect(katanaBehead.killAt).toBeCloseTo(1.255, 6);
+    expect(katanaBehead.drawAt).toBeCloseTo(1.95, 6);
     expect(katanaBehead.fov).toBe(78);
-    expect(katanaBehead.framing.kneel).toEqual({ dist: 0.85, aim: 'nape', drop: 0.10 });
-    expect(katanaBehead.cuts).toEqual([{ from: 1.00, to: 1.08 }]);
-    expect(katanaBehead.turns).toEqual([{ from: shakeTurn(SHAKE_START).from - 0.016, to: SHAKE_HOLD }]);
-    expect(TAP1).toBeCloseTo(0.42, 6);
-    expect(TAP2).toBeCloseTo(0.56, 6);
-    expect(RISE_END - TAP2_HOLD).toBeGreaterThanOrEqual(0.30);
-    expect(DROP_START - RISE_END).toBeCloseTo(0.08, 6);
-    expect(DROP_END - DROP_START).toBeCloseTo(0.08, 6);
-    expect(SHAKE_START - DROP_END).toBeCloseTo(0.24, 6);
-    expect(SHAKE_FLICK - SHAKE_HOLD).toBeCloseTo(0.07, 6);
+    expect(katanaBehead.cuts).toEqual([{ from: DROP_START, to: DROP_END }]);
+    expect(katanaBehead.turns?.length).toBe(2);
+    expect(katanaBehead.turns![1]).toEqual({ from: shakeTurn(SHAKE_START).from - 0.016, to: SHAKE_HOLD });
+
     expect(PROP_ON).toBeCloseTo(0.18, 6);
-    expect(PROP_OFF).toBeCloseTo(1.74, 6);
+    expect(GRAB_START).toBeCloseTo(0.20, 6);
+    expect(GRAB_CLAMP).toBeCloseTo(0.36, 6);
+    expect(SHOVE_START).toBeCloseTo(0.40, 6);
+    expect(SHOVE_LAND).toBeCloseTo(0.64, 6);
+    expect(PIN_END).toBeCloseTo(0.74, 6);
+    expect(STEP_DONE).toBeCloseTo(0.85, 6);
+    expect(JOIN_HILT).toBeCloseTo(0.88, 6);
+    expect(RAISE_END).toBeCloseTo(1.10, 6);
+    expect(DROP_START - RAISE_END).toBeCloseTo(0.10, 6);
+    expect(DROP_END - DROP_START).toBeCloseTo(0.076, 6);
+    expect(SETTLE_END).toBeGreaterThan(DROP_END);
+    expect(SHAKE_START).toBeCloseTo(1.45, 6);
+    expect(SHAKE_FLICK - SHAKE_HOLD).toBeCloseTo(0.07, 6);
+    expect(PROP_OFF).toBeCloseTo(1.87, 6);
+    expect(DRAW).toBeCloseTo(1.95, 6);
+    expect(LENGTH).toBeCloseTo(2.10, 6);
   });
 
-  it('keeps flare === 0 on every victim key, arms tucked (x <= 0.16), side-on yaw -1.45, and root still for ROOT_STILL before kill (K11)', () => {
-    expect(katanaBehead.victim.length).toBeGreaterThanOrEqual(3);
+  it('keeps flare === 0 on every victim key, arms tucked (x <= 0.16), strictly side-on yaw -pi/2, and root still for ROOT_STILL before kill (K11)', () => {
+    expect(katanaBehead.victim.length).toBeGreaterThanOrEqual(4);
+    expect(VICTIM_YAW).toBeCloseTo(-Math.PI / 2, 6);
     for (const k of katanaBehead.victim) {
       expect(k.shape.flare).toBe(0);
       if (k.shape.x !== undefined) expect(k.shape.x).toBeLessThanOrEqual(0.16);
@@ -94,14 +107,19 @@ describe('katanaBehead: contract, timings, weights and posture rules', () => {
     expect(KILL - lastRootMove).toBeGreaterThanOrEqual(ROOT_STILL);
   });
 
-  it('has no blood or camera shake on either tap, and fires exact table & katanaShake cues', () => {
+  it('has zero measuring taps, no pre-cut blood/shake, shove grunt + floor slap, and exact kill & katanaShake cues', () => {
     const has = (t: number, f: (c: Cue) => boolean): boolean => katanaBehead.cues.some(c => Math.abs(c.t - t) < 1e-6 && f(c));
     expect(has(0.05, c => 'say' in c && c.say === 'victim')).toBe(true);
-    expect(has(TAP1, c => 'sound' in c && c.sound === 'katana_tap')).toBe(true);
-    expect(has(0.44, c => 'sound' in c && c.sound === 'vox_pain')).toBe(true);
-    expect(has(TAP2, c => 'sound' in c && c.sound === 'katana_tap')).toBe(true);
-    expect(has(0.62, c => 'sound' in c && c.sound === 'sword_windup')).toBe(true);
+    // No katana taps anywhere in the scene.
+    expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'katana_tap')).toBe(false);
+    // Shove grunt + hands slapping floor.
+    expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'vox_hit_human' && c.t >= SHOVE_START && c.t <= SHOVE_LAND)).toBe(true);
+    expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'impact_concrete' && c.t >= 0.55 && c.t <= 0.68)).toBe(true);
+    expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'ragdoll_bump' && c.t >= 0.55 && c.t <= 0.68)).toBe(true);
+    // Raise, swing, kill, spray, and shared blood shake.
+    expect(has(JOIN_HILT, c => 'sound' in c && c.sound === 'sword_windup')).toBe(true);
     expect(has(DROP_START, c => 'sound' in c && c.sound === 'sword_swing')).toBe(true);
+    expect(has(KILL, c => 'call' in c && c.call === 'sever')).toBe(true);
     expect(has(KILL, c => 'sound' in c && c.sound === 'bone_snap')).toBe(true);
     expect(has(KILL, c => 'kick' in c)).toBe(true);
     expect(has(KILL, c => 'shake' in c && c.shake === 0.30)).toBe(true);
@@ -109,7 +127,7 @@ describe('katanaBehead: contract, timings, weights and posture rules', () => {
     expect(has(SHAKE_START + SHAKE.cast, c => 'call' in c && c.call === SHAKE_CALL.cast)).toBe(true);
     expect(has(SHAKE_START + SHAKE.drip, c => 'call' in c && c.call === SHAKE_CALL.drip)).toBe(true);
     expect(has(SHAKE_START + SHAKE.lower, c => 'call' in c && c.call === SHAKE_CALL.off)).toBe(true);
-    // Neither tap may have a declarative blood or shake cue (9.4).
+
     for (const c of katanaBehead.cues) {
       if (c.t < DROP_START) {
         expect('blood' in c).toBe(false);
@@ -123,7 +141,7 @@ describe('katanaBehead: contract, timings, weights and posture rules', () => {
   });
 });
 
-describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', () => {
+describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinematic sweep', () => {
   let hands: ExecHands;
   beforeAll(() => {
     vi.stubGlobal('document', {
@@ -152,30 +170,51 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     return deg(Math.max(Math.abs(Math.atan2(-f.y, -f.z)), Math.abs(Math.atan2(-f.x, -f.z))));
   }
 
-  it('meets tap contact, cut laws (windup, cutTip, edgeLead, stop), bladeRoll, and blood shake kinematics', () => {
-    // Set up a realistic kneeling framing camera pitched down 30° looking at `nape` at (0, 0, -0.98) in view space.
+  function makeLiveVictim(id: EnemyId = 'trooper') {
+    const arch = archetypeById(id);
+    const rig = rigFor(arch);
+    const root = new THREE.Group();
+    const scene = new THREE.Scene();
+    scene.add(root);
+    const bones = rig.bones.map(() => new THREE.Bone());
+    rig.bones.forEach((def, i) => {
+      bones[i]!.position.set(...def.offset);
+      (def.parent >= 0 ? bones[def.parent]! : root).add(bones[i]!);
+    });
+    const anim = new HumanoidAnimator(bones, rig, arch, root, new Set(), () => false);
+    root.rotation.y = VICTIM_YAW;
+    root.updateMatrixWorld(true);
+    return { rig, root, bones, anim };
+  }
+
+  it('meets neck alignment (90° ± 5° swing plane to neck axis, <= 3 cm to neck joint at KILL), cut laws, bladeRoll, and blood shake', () => {
+    const victim = makeLiveVictim('trooper');
+    // Camera matching the kneeling step-aside framing looking at the braced neck.
     const cam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 100);
-    cam.position.set(0, 1.55, 0.85);
-    cam.lookAt(0, 1.00, 0);
+    cam.position.set(-0.30, 1.38, 0.82);
+    cam.lookAt(-0.32, 0.56, 0);
     cam.updateMatrixWorld(true);
     const viewCam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 100);
     viewCam.updateMatrixWorld(true);
-    const napeW = new THREE.Vector3(0, 1.00, 0);
 
     hands.own(true);
-    hands.setProp('katana', 'R', true);
+    hands.setProp('katana', 'R', true, 'gripR');
     const toView = (w: THREE.Vector3, o: THREE.Vector3) => o.copy(w).applyMatrix4(cam.matrixWorldInverse).applyMatrix4(viewCam.matrixWorld);
     const toWorld = (v: THREE.Vector3, o: THREE.Vector3) => o.copy(v).applyMatrix4(viewCam.matrixWorldInverse).applyMatrix4(cam.matrixWorld);
     const dirToWorld = (v: THREE.Vector3, o: THREE.Vector3) => o.copy(v).transformDirection(viewCam.matrixWorldInverse).transformDirection(cam.matrixWorld);
-
     const dirToView = (v: THREE.Vector3, o: THREE.Vector3) => o.copy(v).transformDirection(cam.matrixWorldInverse).transformDirection(viewCam.matrixWorld);
+
     const api = {
       ctx: { render: { camera: cam, viewCamera: viewCam }, viewmodel: { toView } },
       enemy: { alive: true },
-      char: { bones: [] },
+      char: { root: victim.root, bones: victim.bones, rig: victim.rig },
       body: 'kneel',
       energy: false,
-      point: (_p: string, o: THREE.Vector3) => o.copy(napeW),
+      point: (p: string, o: THREE.Vector3) => {
+        const b = p === 'crown' ? victim.bones[HB.head]! : victim.bones[HB.neck]!;
+        b.updateWorldMatrix(true, false);
+        return o.setFromMatrixPosition(b.matrixWorld);
+      },
       toView,
       hand: (side: 'L' | 'R') => (side === 'L' ? hands.L : hands.R),
       prop: () => hands.prop('katana'),
@@ -201,7 +240,7 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
 
     katanaBehead.hooks!.begin!(api);
 
-    const hist = new Float64Array(240 * HIST_STRIDE);
+    const hist = new Float64Array(260 * HIST_STRIDE);
     let histN = 0;
     let bladeOn = false;
     let bladeRollSum = 0;
@@ -225,12 +264,31 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     const prevFlickTip = new THREE.Vector3();
     let hasPrevFlickTip = false;
     let flickSnap = NaN;
+    let appliedKeyIdx = -1;
 
     const dt = 1 / 60;
-    let prevT = PROP_ON;
-    for (let t = PROP_ON; t <= PROP_OFF + 1e-6; t += dt) {
+    let prevT = 0;
+    for (let t = 0; t <= PROP_OFF + 1e-6; t += dt) {
+      // Advance real HumanoidAnimator through the scene's victim posture keys.
+      for (let ki = appliedKeyIdx + 1; ki < katanaBehead.victim.length; ki++) {
+        const vk = katanaBehead.victim[ki]!;
+        if (vk.t <= t + 1e-6) {
+          victim.anim.scriptPosture({
+            drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0,
+            x: 0.14, y: 0, z: 0.12, flare: 0, tremble: 0, pump: 0, leftOnly: 0, rightOnly: 0, droop: 0, claw: 0,
+            ...vk.shape,
+          }, vk.rate);
+          if (vk.yaw !== undefined) victim.root.rotation.y = vk.yaw;
+          appliedKeyIdx = ki;
+        }
+      }
+      victim.anim.update(dt, 0);
+      victim.root.updateMatrixWorld(true);
+
       if (t >= KILL) (api.enemy as { alive: boolean }).alive = false;
       katanaBehead.hooks!.frame!(api, t, dt);
+      if (t < PROP_ON) { prevT = t; continue; }
+
       hands.solve(t);
       const model = hands.prop('katana');
       model.root.updateMatrixWorld(true);
@@ -242,7 +300,6 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
         let twist = 2 * Math.atan2(qDelta.x * axis.x + qDelta.y * axis.y + qDelta.z * axis.z, qDelta.w);
         while (twist > Math.PI) twist -= 2 * Math.PI;
         while (twist < -Math.PI) twist += 2 * Math.PI;
-        // Mirror Executions.measureKatana: exclude twist inside `scene.turns`.
         let inside = 0;
         for (const w of katanaBehead.turns ?? []) inside += Math.max(0, Math.min(t, w.to) - Math.max(prevT, w.from));
         const share = Math.min(1, inside / Math.max(1e-9, t - prevT));
@@ -277,9 +334,10 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     }
 
     const cm = cutMetrics(hist, histN, katanaBehead.cuts!);
-    // Log wrist bends so we can inspect immediately against K9 (25 held / 50 cut ends).
     console.log(
-      `[katanaBehead sweep] tap1=${katanaBeheadMetrics.tap1ErrCm.toFixed(2)}cm tap2=${katanaBeheadMetrics.tap2ErrCm.toFixed(2)}cm ` +
+      `[katanaBehead v2 sweep] angle=${katanaBeheadMetrics.cutNeckAngleDeg.toFixed(2)}deg ` +
+      `neckDist=${katanaBeheadMetrics.neckDistCm.toFixed(2)}cm monoDist=${katanaBeheadMetrics.monoNeckDistCm.toFixed(2)}cm ` +
+      `neckLevelErr=${katanaBeheadMetrics.neckLevelErrDeg.toFixed(2)}deg ` +
       `edgeLead=${cm.edgeLead.toFixed(1)}deg windup=${cm.windup[0]!.dist.toFixed(2)}m/${cm.windup[0]!.still.toFixed(3)}s ` +
       `cutTip=${cm.cutTip[0]!.secs.toFixed(3)}s/${cm.cutTip[0]!.metres.toFixed(2)}m ` +
       `stop=${cm.stop[0]!.secs.toFixed(3)}s/${cm.stop[0]!.still.toFixed(3)}s ` +
@@ -287,12 +345,14 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
       `wristL=${maxWristL.toFixed(1)}deg@${worstWristLT.toFixed(2)} wristR=${maxWristR.toFixed(1)}deg@${worstWristRT.toFixed(2)}`,
     );
 
-    // 9.4 taps within 1 cm of nape.
-    expect(katanaBeheadMetrics.tap1ErrCm).toBeLessThanOrEqual(1.0);
-    expect(katanaBeheadMetrics.tap2ErrCm).toBeLessThanOrEqual(1.0);
-    // 9.4 cut plane upright and square across neck within 10°.
-    expect(katanaBeheadMetrics.cutUprightErrDeg).toBeLessThanOrEqual(10);
-    expect(katanaBeheadMetrics.cutSquareErrDeg).toBeLessThanOrEqual(10);
+    // Owner alignment rule: swing plane meets posed neck axis at 90° ± 5°, and blade passes within 3 cm of neck joint.
+    expect(katanaBeheadMetrics.cutNeckAngleDeg).toBeGreaterThanOrEqual(85);
+    expect(katanaBeheadMetrics.cutNeckAngleDeg).toBeLessThanOrEqual(95);
+    expect(katanaBeheadMetrics.cutSquareErrDeg).toBeLessThanOrEqual(5);
+    expect(katanaBeheadMetrics.cutUprightErrDeg).toBeLessThanOrEqual(1);
+    expect(katanaBeheadMetrics.neckLevelErrDeg).toBeLessThanOrEqual(2);
+    expect(katanaBeheadMetrics.neckDistCm).toBeLessThanOrEqual(3.0);
+
     // K3 windup
     expect(cm.windup[0]!.dist).toBeGreaterThanOrEqual(0.5);
     expect(cm.windup[0]!.still).toBeGreaterThanOrEqual(0.03);
@@ -301,7 +361,7 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     expect(cm.cutTip[0]!.metres).toBeGreaterThanOrEqual(1.0);
     // K5 edge leads
     expect(cm.edgeLead).toBeLessThanOrEqual(15);
-    // K6 dead stop
+    // K6 stop & settle
     expect(cm.stop[0]!.secs).toBeLessThanOrEqual(0.05 + 1e-6);
     expect(cm.stop[0]!.still).toBeGreaterThanOrEqual(0.08);
     // K7 no rolling outside turns
@@ -309,14 +369,14 @@ describe('katanaBehead: real ExecHands kinematic sweep (K3-K9, K12, K15, 9.4)', 
     // K15 blood shake snap <= 0.08 s and tip >= 1.2 m
     expect(flickSnap).toBeLessThanOrEqual(0.08 + 1e-6);
     expect(flickTipTravel).toBeGreaterThanOrEqual(1.2);
-    // K9 both wrists stay within the 50° cut-end ceiling across the whole sweep.
+    // K9 both wrists stay within the 50° ceiling across the whole sweep.
     expect(maxWristL).toBeLessThanOrEqual(50);
     expect(maxWristR).toBeLessThanOrEqual(50);
-    // Left palm seats cleanly on gripL while two-handed (K8).
+
     hands.prop('katana').root.updateMatrixWorld(true);
     const pL = palmOf(hands.L.position, hands.L.quaternion, new THREE.Vector3());
     expect(pL.length()).toBeGreaterThan(0);
-    // Pure `shakePose` boundary check (from `katanaShake.ts`).
+
     const out = { guard: new THREE.Vector3(), dir: new THREE.Vector3(), edge: new THREE.Vector3() };
     const start = { guard: new THREE.Vector3(0.04, -0.22, -0.4), dir: new THREE.Vector3(0, -0.1, -0.995).normalize(), edge: new THREE.Vector3(0, -0.995, 0.1).normalize() };
     shakePose(out, 0, start, true);
@@ -525,7 +585,7 @@ function game(energy = false) {
   };
 }
 
-describe('katanaBehead on the real Outpost (surrendered, cower, and energy blade)', () => {
+describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy blade)', () => {
   let saved: ActiveContract;
   beforeAll(() => {
     saved = { ...ACTIVE };
@@ -536,7 +596,7 @@ describe('katanaBehead on the real Outpost (surrendered, cower, and energy blade
   });
 
   for (const mode of ['surrendered', 'cower'] as const) {
-    it(`${mode}: severs head (< 2 m/s downward), kills once at 1.06, slumps forward, flicks clean at 1.49, untouchable, no slow-mo`, () => {
+    it(`${mode}: severs head (< 2 m/s downward), kills once at 1.25, slumps flat onto front, flicks clean, untouchable, no slow-mo`, () => {
       const g = game(false);
       const s = g.man(mode);
       g.run(0.3);
@@ -565,17 +625,17 @@ describe('katanaBehead on the real Outpost (surrendered, cower, and energy blade
       expect(kills[0]!.k.damage.type).toBe('melee');
       expect(kills[0]!.k.damage.region).toBe('head');
 
-      // Head severed and released downward at < 2 m/s (row 9.4).
+      // Head severed and released forward-downward at < 2 m/s.
       expect(g.severs).toEqual(['head']);
       expect(g.holdVels.length).toBe(1);
       expect(g.holdVels[0]!.length()).toBeLessThan(2.0);
       expect(g.holdVels[0]!.y).toBeLessThan(0);
 
-      // Body slumps forward (flat fling, no upward pop).
+      // Body collapses onto its front (flat fling, no upward pop).
       expect(g.flings.length).toBe(1);
       expect(g.flings[0]!.y).toBeCloseTo(0, 6);
 
-      // Steel blood only at kill + last drip at S+0.22 (never on taps); blade bloody at kill then cleaned at 1.49.
+      // Steel blood only at kill + last drip at SHAKE_START+0.22; blade bloody at kill then cleaned.
       expect(g.bloodHits.length).toBe(2);
       expect(Math.abs(g.bloodHits[0]! - KILL)).toBeLessThanOrEqual(1 / 60 + 1e-6);
       expect(Math.abs(g.bloodHits[1]! - (SHAKE_START + SHAKE.drip))).toBeLessThanOrEqual(1 / 60 + 1e-6);
@@ -593,7 +653,7 @@ describe('katanaBehead on the real Outpost (surrendered, cower, and energy blade
     });
   }
 
-  it('energy blade: scorch marks + sparks + lance_plasma on taps/kill/flick, beam off, zero blood calls, scorch flick line (K20)', () => {
+  it('energy blade: sparks + lance_plasma on kill & flick, beam off, zero blood calls, scorch flick line (K20)', () => {
     const g = game(true);
     const s = g.man('surrendered');
     g.run(0.3);
@@ -601,12 +661,11 @@ describe('katanaBehead on the real Outpost (surrendered, cower, and energy blade
     for (let i = 0; i < Math.round((LENGTH + 0.2) * 60); i++) g.frame();
 
     expect(g.bloodHits.length).toBe(0);
-    expect(g.sparksCalls.length).toBe(4); // tap1, tap2, kill, flick
-    expect(g.wounds.filter(d => d.vaporize).length).toBe(2); // tap1, tap2 scorch marks
+    expect(g.sparksCalls.length).toBe(2); // kill + flick
     expect(g.flicks).toEqual([{ length: 1.2, kind: 'scorch' }]);
-    expect(g.log.filter(l => l.what === 'lance_plasma').length).toBe(3); // tap1, tap2, flick
+    expect(g.log.filter(l => l.what === 'lance_plasma').length).toBe(2); // kill + flick
     expect(g.log.some(l => l.what === 'katana_energy_off')).toBe(true);
     expect(g.hands.beam).toHaveBeenCalledWith(0);
-    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip')).toBe(false);
+    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip' || l.what === 'sword_flesh')).toBe(false);
   });
 });
