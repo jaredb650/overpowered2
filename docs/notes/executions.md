@@ -1996,3 +1996,18 @@ Smoothness (`tools/scripts/exec-smooth.mjs`, frozen clock, quiet windows 0.29-0.
 - The top half's slide is judged by eye (the head bone is not what gore moves after the slice): apart at 1.84, legs standing
   at 1.98.
 - The blood under him in the test page is his own: the test page's `stand` man is mortally wounded and bleeding before the tap.
+
+## Katana Instinct & factored draw/noto helpers (2026-12-06)
+
+Branch `katana-iai`. Single-player only (`playerMay` gate, disabled in co-op/PvP). Pure target selection and short-vs-long scene picking in `src/enemies/outpost/executions/instinct.ts`, lazy-pooled 3D X-ray vitals in `executions/instinctVisuals.ts`, HUD radial dim + skull markers + bottom-center prompt in `src/ui/hud/instinctHud.ts`, wired in `executions/index.ts`, `melee/Melee.ts`, `Weapons.ts` and `ui/Hud.ts`.
+
+- **Activation:** holding RMB with the katana `drawn` keeps the bullet-deflecting guard active and enables Instinct (`Weapons.instinctExec`). While active, the HUD applies a slight radial edge dim and suppresses the on-body `[F] Execute` prompt.
+- **12 m scan & visuals:** every already-executable Outpost soldier (`execState(manFacts(s)) !== null` and `bodyOffered(scenes, BODY_OF[state], 'sword')`, no new executable states) within `INSTINCT_RADIUS` (12 m) gets:
+  - a 2D projected skull-and-crossbones HUD marker above his head (orange-red glow, brighter on the locked target);
+  - 3D glowing dual-lobe brain at `HB.head` and lub-dub pulsing heart at `sternum` (`depthTest: false`, `depthWrite: false`, `toneMapped: false`, `renderOrder` 949–950) visible through bodies and walls. `InstinctVisuals` allocates its Three.js pool lazily on first use so unused scenes incur zero allocations or RNG calls.
+- **Targeting & homing:** the highlighted soldier nearest the crosshair (`cos >= 0.78`) within `INSTINCT_HOMING_RANGE` (8 m) with clear world LOS (`CG.World`) becomes the locked target, showing `[LMB] EXECUTE` at bottom-center (never on the enemy's body). Clicking LMB while holding RMB plays `judge_fan_lock` and launches a `Player.kickLunge` home (`INSTINCT_HOMING_SPEED` 26 m/s, stopping at `INSTINCT_HOMING_STOP` 1.35 m, cap `INSTINCT_HOMING_MAX_TIME` 0.55 s) that skips body-check (`enemies/contact.ts`) and shoves bystanders aside laterally (`INSTINCT_BYSTANDER_RADIUS` 1.15 m, `INSTINCT_BYSTANDER_PUSH` 7.5 m/s, zero damage/cuts). On arrival (or immediate start if already close), `Executions.beginInstinct` starts the execution directly without requiring `player.state === 'ground'`, allowing mid-air or mid-dash starts.
+- **Short vs long scene rule:** if any *other* executable soldier stands within 12 m (`shouldUseShortInstinctScene`), Instinct restricts selection to the short katana scenes (`SHORT_INSTINCT_IDS`: `katanaStab`, `katanaRise`, `katanaSpin`) when available for that body; otherwise it picks normally across all allowed katana scenes.
+- **Chaining:** holding RMB through an execution's finish unholsters the katana already `drawn` (0.02 s) so guard and Instinct resume immediately for the next target.
+- **Factored `katanaDraw.ts` helpers:** `blendLine`, `copyLine`, `placeLeftOnMouth` and `blendPose` are exported from `scenes/katanaDraw.ts` and reused directly by `viewmodels/katanaIaido.ts` alongside `scenes/katanaShake.ts` so live sheath, draw slash, blood flick and sheathing share the exact execution geometry and motion curves.
+- **Tests:** `executions/instinct.test.ts` (3).
+

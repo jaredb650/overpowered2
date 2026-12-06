@@ -23,7 +23,7 @@
 import * as THREE from 'three';
 import { CG, type CharacterInstance, type CorpseHit, type DamageInfo, type RayHit, type SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
-import type { EnemyInstance, KillEvent } from '../../../core/gameplay';
+import type { EnemyInstance, InstinctExec, InstinctHudMarker, InstinctHudState, KillEvent } from '../../../core/gameplay';
 import { DevFlags } from '../../../core/devflags';
 import { clamp, smoothstep, wrapAngle } from '../../../core/math';
 import { HumanoidBone as HB } from '../../../characters/rig';
@@ -41,6 +41,12 @@ import type { Enemy } from '../../Enemy';
 import type { Outpost } from '../index';
 import { soldierOf, type Soldier } from '../soldier';
 import type { DroppedWeapons } from '../dropped';
+import {
+  INSTINCT_BYSTANDER_PUSH, INSTINCT_BYSTANDER_RADIUS, INSTINCT_HOMING_MAX_TIME,
+  INSTINCT_HOMING_RANGE, INSTINCT_HOMING_SPEED, INSTINCT_HOMING_STOP, INSTINCT_RADIUS,
+  pickInstinctTarget, selectInstinctScenes, shouldUseShortInstinctScene, type InstinctCandidate,
+} from './instinct';
+import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
 import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
@@ -371,6 +377,46 @@ export class Executions {
   private readonly lookEnd = new THREE.Vector3();
   private lookLeft = 0;
 
+  /** Katana Instinct mode (single-player only): 3D vitals, targeting, HUD markers, and homing execution lunge. */
+  private readonly instinctVisuals = new InstinctVisuals();
+  private instinctActive = false;
+  private instinctCount = 0;
+  private instinctTarget: Soldier | null = null;
+  private instinctTargetState: ExecState | null = null;
+  private instinctHomingTarget: Soldier | null = null;
+  private instinctHomingState: ExecState | null = null;
+  private instinctHomingShort = false;
+  private instinctHomingTime = 0;
+  private readonly instinctShoved = new Set<Soldier>();
+  private readonly instinctEntries: {
+    s: Soldier | null;
+    state: ExecState;
+    head: THREE.Vector3;
+    chest: THREE.Vector3;
+    skull: THREE.Vector3;
+    dist: number;
+    hasLos: boolean;
+  }[] = Array.from({ length: 24 }, () => ({
+    s: null,
+    state: 'hurt' as ExecState,
+    head: new THREE.Vector3(),
+    chest: new THREE.Vector3(),
+    skull: new THREE.Vector3(),
+    dist: 0,
+    hasLos: false,
+  }));
+  private readonly instinctCands: InstinctCandidate<Soldier>[] = [];
+  private readonly instinctMarkersPool: { position: THREE.Vector3; targeted: boolean }[] = Array.from({ length: 24 }, () => ({
+    position: new THREE.Vector3(),
+    targeted: false,
+  }));
+  private readonly instinctHudState: { active: boolean; hasTarget: boolean; count: number; markers: readonly InstinctHudMarker[] } = {
+    active: false,
+    hasTarget: false,
+    count: 0,
+    markers: [],
+  };
+
   /** For the hold on the melee key: set on `ctx.weapons.meleeHold` at init. */
   readonly hold = {
     offer: (): boolean => this.offer(),
@@ -379,11 +425,23 @@ export class Executions {
     locked: (): boolean => this.locked(),
   };
 
-  constructor(readonly w: AiWorld, readonly o: Outpost) {}
+  /** For katana Instinct mode: set on `ctx.weapons.instinctExec` at init. */
+  readonly instinct: InstinctExec;
+
+  constructor(readonly w: AiWorld, readonly o: Outpost) {
+    const self = this;
+    this.instinct = {
+      get active(): boolean { return self.instinctActive; },
+      get hasTarget(): boolean { return self.instinctTarget !== null && self.instinctHomingTarget === null; },
+      get homing(): boolean { return self.instinctHomingTarget !== null; },
+      trigger: (): boolean => self.triggerInstinct(),
+    };
+  }
 
   init(): void {
     const { ctx } = this.w;
     (ctx.weapons as { meleeHold?: unknown }).meleeHold = this.hold;
+    (ctx.weapons as { instinctExec?: InstinctExec | null }).instinctExec = this.instinct;
     ctx.render?.beforeDraw?.add(this.late);
     const on = ctx.events.on.bind(ctx.events);
     this.unsub.push(
@@ -442,6 +500,7 @@ export class Executions {
     if (this.run) this.finish(this.run, true, false);
     // Every burning tail too, with no kill: a reset drops everything.
     for (let i = this.tails.length - 1; i >= 0; i--) this.retire(this.tails[i]!, true);
+    this.clearInstinct();
     this.victimUids.clear();
     this.run = null;
     this.focus = null;
@@ -952,15 +1011,19 @@ export class Executions {
     }
     const run = this.run;
     if (run) {
+      if (this.instinctActive || this.instinctHomingTarget) this.clearInstinct();
       this.step(run, dt);
       return;
     }
     if (!this.allowed()) {
+      this.clearInstinct();
       this.focus = null;
       this.holdOn = null;
       this.clearPrompt();
       return;
     }
+    this.updateInstinct(dt);
+    if (this.run) return;
     if (this.holding) {
       // The hold's own man, checked whole each frame; gone, the hold ends with no kick (the weapon reads `offer`).
       this.focus = this.check(this.holdOn!, this.holdState!, true) ? this.holdOn : null;
@@ -980,7 +1043,8 @@ export class Executions {
         this.look();
       }
     }
-    this.prompt();
+    if (this.instinctActive) this.clearPrompt();
+    else this.prompt();
   }
 
   /** Starts the scene on the focused man (instant tap-F finisher). */
@@ -1002,6 +1066,244 @@ export class Executions {
     // If a specific scene was forced and is allowed on this body, do not silently fall back when its placement is blocked.
     if (force && allowed.some(sc => sc.id === force) && !placeable.some(sc => sc.id === force)) return false;
     const scene = pickScene(placeable, facts, this.recent, force);
+    if (!scene || !this.placeFor(s, state, scene, _placement)) return false;
+    this.start(s, state, scene, _placement);
+    return true;
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Katana Instinct (single-player only)
+  // -------------------------------------------------------------------------------------------
+
+  private clearInstinct(): void {
+    const wasOn = this.instinctActive || this.instinctHomingTarget !== null;
+    this.instinctActive = false;
+    this.instinctCount = 0;
+    this.instinctTarget = null;
+    this.instinctTargetState = null;
+    this.instinctHomingTarget = null;
+    this.instinctHomingState = null;
+    this.instinctHomingShort = false;
+    this.instinctHomingTime = 0;
+    this.instinctShoved.clear();
+    this.instinctVisuals.hide();
+    if (wasOn) this.w.ctx.hud.setInstinct?.(null);
+  }
+
+  private hasInstinctLos(eye: THREE.Vector3, target: THREE.Vector3): boolean {
+    const physics = this.w.ctx.physics;
+    if (!physics?.raycastInto) return true;
+    const dist = _b.subVectors(target, eye).length();
+    if (dist <= 0.35) return true;
+    return !physics.raycastInto(eye, _b.divideScalar(dist), dist - 0.25, CG.World, _ray);
+  }
+
+  private updateInstinct(dt: number): void {
+    const { ctx } = this.w;
+    const p = ctx.player;
+    const w = ctx.weapons;
+
+    if (this.instinctHomingTarget) {
+      this.stepInstinctHoming(dt);
+      if (this.run) return;
+    }
+
+    const active = !this.run
+      && p.alive
+      && !p.parked
+      && w.grenadeCooking !== true
+      && w.current === 'sword'
+      && w.katanaDrawn === true
+      && (w.guarding === true || this.instinctHomingTarget !== null);
+
+    if (!active) {
+      this.clearInstinct();
+      return;
+    }
+
+    this.instinctActive = true;
+    const radiusSq = INSTINCT_RADIUS * INSTINCT_RADIUS;
+    let count = 0;
+    this.instinctCands.length = 0;
+
+    for (const s of this.o.soldiers) {
+      const e = s.e;
+      if (!e.alive) continue;
+      const dx = e.position.x - p.position.x;
+      const dz = e.position.z - p.position.z;
+      const dy = e.position.y - p.position.y;
+      if (dx * dx + dz * dz > radiusSq || Math.abs(dy) > 8) continue;
+
+      const facts = this.manFacts(s, this.facts);
+      const state = execState(facts);
+      if (!state) continue;
+      if (!bodyOffered(this.scenes, BODY_OF[state], 'sword')) continue;
+      if (count >= this.instinctEntries.length) break;
+
+      const entry = this.instinctEntries[count++]!;
+      entry.s = s;
+      entry.state = state;
+
+      const head = this.headWorldOf(e, entry.head);
+      if (!head) entry.head.set(e.position.x, e.position.y + 1.62, e.position.z);
+      if (e.char?.bones?.[HB.chest] && e.char.rig) {
+        victimPoint(e.char, 'sternum', undefined, entry.chest);
+      } else {
+        entry.chest.copy(e.center);
+      }
+      entry.skull.set(entry.head.x, entry.head.y + 0.34, entry.head.z);
+      entry.dist = p.eye.distanceTo(entry.chest);
+      entry.hasLos = this.hasInstinctLos(p.eye, entry.chest) || this.hasInstinctLos(p.eye, entry.head);
+
+      this.instinctCands.push({
+        item: s,
+        point: entry.chest,
+        dist: entry.dist,
+        hasLos: entry.hasLos,
+      });
+    }
+
+    const target = this.instinctHomingTarget
+      ?? pickInstinctTarget(p.eye, p.forward, this.instinctCands, INSTINCT_HOMING_RANGE);
+    let targetState: ExecState | null = null;
+
+    this.instinctVisuals.attach(ctx.render?.scene);
+    this.instinctVisuals.begin();
+    const t = this.w.now;
+
+    for (let i = 0; i < count; i++) {
+      const entry = this.instinctEntries[i]!;
+      const s = entry.s!;
+      const isTarget = s === target;
+      if (isTarget) targetState = entry.state;
+      this.instinctVisuals.place(entry.head, entry.chest, s.e.yaw, isTarget, t, (s.e.uid * 0.37) % 1);
+
+      const m = this.instinctMarkersPool[i]!;
+      m.position.copy(entry.skull);
+      m.targeted = isTarget;
+    }
+    this.instinctVisuals.end();
+
+    this.instinctCount = count;
+    this.instinctTarget = target;
+    this.instinctTargetState = targetState;
+    this.instinctHudState.active = true;
+    this.instinctHudState.hasTarget = target !== null && this.instinctHomingTarget === null;
+    this.instinctHudState.count = count;
+    this.instinctHudState.markers = this.instinctMarkersPool;
+    ctx.hud.setInstinct?.(this.instinctHudState);
+  }
+
+  private triggerInstinct(): boolean {
+    const target = this.instinctTarget;
+    const state = this.instinctTargetState;
+    const { ctx } = this.w;
+    if (!target || !state || this.run || this.instinctHomingTarget || !this.allowed()) return false;
+    if (!ctx.player.alive || ctx.player.parked || !target.e.alive) return false;
+
+    const p = ctx.player;
+    const dx = target.e.position.x - p.position.x;
+    const dz = target.e.position.z - p.position.z;
+    const horiz = Math.hypot(dx, dz);
+    const shortOnly = shouldUseShortInstinctScene(this.instinctCount);
+
+    ctx.audio.play('judge_fan_lock', { pitch: 1.08, volume: 0.9 });
+
+    // Already within execution arrival range: launch immediately without redundant lunge frames.
+    if (horiz <= INSTINCT_HOMING_STOP) {
+      return this.beginInstinct(target, state, shortOnly);
+    }
+
+    ctx.audio.play('katana_dash', { pitch: 1.05, volume: 0.85 });
+    this.instinctHomingTarget = target;
+    this.instinctHomingState = state;
+    this.instinctHomingShort = shortOnly;
+    this.instinctHomingTime = 0;
+    this.instinctShoved.clear();
+    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, INSTINCT_HOMING_MAX_TIME, 3);
+    return true;
+  }
+
+  private stepInstinctHoming(dt: number): void {
+    const target = this.instinctHomingTarget;
+    const fallbackState = this.instinctHomingState;
+    const { ctx } = this.w;
+    const p = ctx.player;
+    if (!target || !fallbackState || !target.e.alive || !p.alive || p.parked || ctx.weapons.current !== 'sword') {
+      this.instinctHomingTarget = null;
+      this.instinctHomingState = null;
+      return;
+    }
+
+    this.instinctHomingTime += dt;
+    const dx = target.e.position.x - p.position.x;
+    const dz = target.e.position.z - p.position.z;
+    const horiz = Math.hypot(dx, dz);
+
+    // Push aside any bystanders in the homing path laterally (no damage, no cuts).
+    if (horiz > 1e-4) {
+      const fx = dx / horiz;
+      const fz = dz / horiz;
+      for (const o of this.o.soldiers) {
+        if (o === target || !o.e.alive) continue;
+        const bx = o.e.position.x - p.position.x;
+        const bz = o.e.position.z - p.position.z;
+        const bDist = Math.hypot(bx, bz);
+        if (bDist >= INSTINCT_BYSTANDER_RADIUS) continue;
+        // Cross product determines which side of the lunge path the bystander stands on.
+        const sideSign = fx * bz - fz * bx >= 0 ? 1 : -1;
+        const sx = -fz * sideSign;
+        const sz = fx * sideSign;
+        const oe = o.e as Enemy;
+        oe.push.x += sx * INSTINCT_BYSTANDER_PUSH;
+        oe.push.z += sz * INSTINCT_BYSTANDER_PUSH;
+        if (!this.instinctShoved.has(o)) {
+          this.instinctShoved.add(o);
+          oe.stagger = Math.max(oe.stagger ?? 0, 0.35);
+          ctx.audio.play('gear_rustle', { position: oe.center, volume: 0.5 });
+        }
+      }
+    }
+
+    if (horiz <= INSTINCT_HOMING_STOP || this.instinctHomingTime >= INSTINCT_HOMING_MAX_TIME) {
+      const shortOnly = this.instinctHomingShort;
+      this.instinctHomingTarget = null;
+      this.instinctHomingState = null;
+      this.instinctShoved.clear();
+      if (horiz > 1e-4) p.kickLunge?.(dx, dz, 0, 0, 0);
+      if (horiz <= INSTINCT_HOMING_STOP + 0.9) {
+        this.beginInstinct(target, fallbackState, shortOnly);
+      }
+      return;
+    }
+
+    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, Math.max(0.06, INSTINCT_HOMING_MAX_TIME - this.instinctHomingTime), 3);
+  }
+
+  /**
+   * Starts a katana execution triggered via Instinct (works even mid-air or out of a dash/lunge,
+   * applying the short-vs-long katana scene selection rule).
+   */
+  beginInstinct(s: Soldier, fallbackState: ExecState, shortOnly: boolean): boolean {
+    const { ctx } = this.w;
+    if (!this.allowed() || this.run || !ctx.player.alive || ctx.player.parked || ctx.weapons.grenadeCooking === true) return false;
+    if (!s.e.alive) return false;
+    const liveState = execState(this.manFacts(s, this.facts));
+    const state = liveState ?? fallbackState;
+    if (!bodyOffered(this.scenes, BODY_OF[state], 'sword')) return false;
+
+    const facts: PickFacts = { ...this.pickFacts(s, state), weapon: 'sword' };
+    const allowed = allowedScenes(this.scenes, facts, this.allowedBuf);
+    const placeable = this.placeableBuf;
+    placeable.length = 0;
+    for (const sc of allowed) {
+      if (this.placeFor(s, state, sc, _placement)) placeable.push(sc);
+    }
+    if (placeable.length === 0) return false;
+
+    const chosenPool = selectInstinctScenes(placeable, shortOnly);
+    const force = this.force ?? EXEC_LAB.force;
+    const scene = pickScene(chosenPool, facts, this.recent, force);
     if (!scene || !this.placeFor(s, state, scene, _placement)) return false;
     this.start(s, state, scene, _placement);
     return true;
@@ -1033,6 +1335,7 @@ export class Executions {
     // A downed physics ragdoll (`goreDown` / `e.downed` / `body === 'downed'`) stays lying naturally on the floor where
     // he fell — NEVER call `giveBack()`, NEVER snap upright or overwrite ragdoll pose/root.
     const ragdoll = body === 'downed' || (down !== null && !down.led) || e.downed === true;
+    this.clearInstinct();
     this.clearPrompt();
     this.focus = null;
     this.recent.push(scene.id);
@@ -1651,6 +1954,7 @@ export class Executions {
    * right), and the player is free with no grace. The camera is left where the script wants it.
    */
   abort(_reason: string): void {
+    this.clearInstinct();
     // The scene, and every fuse still burning: each man killed now if he is not dead, each run retired once.
     const run = this.run;
     if (run) {
