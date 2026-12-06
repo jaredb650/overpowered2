@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import type { KickMove } from '../../../core/gameplay';
 import { KICK_DEFS, KICK_DONE } from './index';
-import { formatMetrics, lawFailures, measure } from './metrics';
+import { LAW_LIMITS, formatMetrics, lawFailures, measure } from './metrics';
 
 const ALL = Object.keys(KICK_DEFS) as KickMove[];
 const DONE = new Set<KickMove>([...KICK_DONE.ground, ...KICK_DONE.air, ...KICK_DONE.parkour]);
@@ -24,6 +24,21 @@ describe('the nine laws of a kick', () => {
         expect(Number.isFinite(m[key]), `${move} ${key}`).toBe(true);
       }
     }
+  });
+
+  it('law 8\'s camera-pitch cap is 0.08 rad for every move but one whose law spec sets its own (the flying knee: 0.45)', () => {
+    for (const move of ALL) {
+      const m = measure(move);
+      expect(m.camPitchLimit, move).toBe(move === 'flyingKnee' ? 0.45 : LAW_LIMITS.camPitch);
+    }
+    expect(LAW_LIMITS.camPitch).toBe(0.08);
+    // The owner's knee: a 6 degree dip, 8 up on the drive, 10 more following the man: 0.42 rad, inside its own cap...
+    const owner = (6 + 8 + 10) * Math.PI / 180;
+    const pitchLine = (m: ReturnType<typeof measure>) => lawFailures(m).filter(l => l.startsWith('8 cam pitch'));
+    expect(pitchLine({ ...measure('flyingKnee'), camPitch: owner })).toEqual([]);
+    // ...and over everyone else's.
+    expect(pitchLine({ ...measure('diveKick'), camPitch: owner })).toHaveLength(1);
+    expect(pitchLine({ ...measure('flyingKnee'), camPitch: 0.5 })).toHaveLength(1);
   });
 
   it('the stomp is kept as it is: in no family\'s DONE list', () => {

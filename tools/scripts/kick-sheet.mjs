@@ -12,8 +12,9 @@
 //             (no viewmodels/kicks), the move's length comes from melee/Kick.ts and the camera is left still.
 //
 // The move's cues (viewmodels/kicks) are played on the page's world camera: `cam` through the game camera's own kick
-// spring, `fov` as the game's FOV punch. Shake and sounds are not drawn (the sheet is silent and steady).
-const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts'];
+// spring, `fov` as the game's FOV punch, `camY` as the game camera's lift (CameraRig.liftShape), and a `hit` cue with
+// `afterHit` that long after the hit, as Kick plays them. Shake and sounds are not drawn (the sheet is silent and steady).
+const IMPORTS = ['/src/weapons/viewmodels/kicks/index.ts', '/src/weapons/melee/kickData.ts', '/src/player/moveMath.ts', '/src/player/tuning.ts', '/src/player/CameraRig.ts'];
 
 export default async function kickSheet(page, h) {
   const opts = {
@@ -35,8 +36,10 @@ export default async function kickSheet(page, h) {
     let T;
     let springStep;
     let VIEW;
+    let liftShape = null;
     try {
-      const [kicks, data, math, tuning] = await Promise.all(imports.map(p => import(p)));
+      const [kicks, data, math, tuning, rigMod] = await Promise.all(imports.map(p => import(p)));
+      liftShape = rigMod.liftShape ?? null;
       def = kicks.KICK_DEFS[move];
       if (!def) throw new Error(`KICK must be a KickMove, one of ${Object.keys(kicks.KICK_DEFS).join(', ')}`);
       T = data.timesOf(move);
@@ -74,7 +77,10 @@ export default async function kickSheet(page, h) {
     const ky = { x: 0, v: 0 };
     const kr = { x: 0, v: 0 };
     const punches = [];
+    const lifts = [];
+    const later = [];
     const play = q => {
+      if (q.camY && liftShape) lifts.push({ metres: q.camY[0], left: q.camY[1], duration: q.camY[1] });
       if (q.cam) {
         kp.x += q.cam[0];
         ky.x += q.cam[1];
@@ -88,6 +94,10 @@ export default async function kickSheet(page, h) {
       const due = typeof q.at === 'number' ? event === 'time' && q.at <= t && !played.has(i) : q.at === event;
       if (!due) return;
       played.add(i);
+      if (event === 'hit' && q.afterHit > 0) {
+        later.push({ q, at: t + q.afterHit, i });
+        return;
+      }
       log.push({ at: q.at, t: +t.toFixed(3) });
       play(q);
     });
@@ -98,6 +108,14 @@ export default async function kickSheet(page, h) {
     const update = rig.update.bind(rig);
     rig.update = () => {
       const dt = ctx.time.playerDt;
+      // The clock runs on past the move's end for cues timed from the hit.
+      for (let k = later.length - 1; k >= 0; k--) {
+        if (t + dt < later[k].at) continue;
+        log.push({ at: 'hit', afterHit: later[k].q.afterHit, t: +(t + dt).toFixed(3) });
+        play(later[k].q);
+        later.splice(k, 1);
+      }
+      if (t > T.duration) t += dt;
       if (t <= T.duration) {
         t += dt;
         cuesAt('time', t);
@@ -122,6 +140,13 @@ export default async function kickSheet(page, h) {
           if (p.left > 0) punch += p.degrees * (p.left / p.duration) ** 2;
         }
         cam.rotation.set(base.p + kp.x, base.y + ky.x, base.r + kr.x, 'YXZ');
+        let lift = 0;
+        for (const l of lifts) {
+          if (l.left <= 0) continue;
+          l.left = Math.max(0, l.left - dt);
+          lift += l.metres * liftShape(1 - l.left / l.duration);
+        }
+        cam.position.y = (base.y0 ??= cam.position.y) + lift;
         cam.fov = base.fov + punch;
         cam.updateProjectionMatrix();
         cam.updateMatrixWorld();

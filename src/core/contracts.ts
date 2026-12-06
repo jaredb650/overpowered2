@@ -1106,6 +1106,11 @@ export interface CameraRig extends GameSystem {
   kick(pitch: number, yaw: number, roll?: number): void;
   /** Temporary FOV offset in degrees. */
   fovPunch(degrees: number, seconds: number): void;
+  /**
+   * The camera's height moved `metres` (+ up, - down) and back over `seconds`: there in the first quarter, eased back over
+   * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  lift?(metres: number, seconds: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**

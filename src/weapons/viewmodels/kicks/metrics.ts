@@ -50,6 +50,7 @@ export const LAW_LIMITS = {
   gunBoxX: 0.4,
   gunBoxY: 0.5,
   gunClear: 0.9,
+  /** Law 8's summed camera pitch, radians: every move's, unless its law spec sets its own (`LawSpec.camPitch`). */
   camPitch: 0.08,
   camYaw: 0.18,
   camRoll: 0.20,
@@ -98,6 +99,8 @@ export interface KickMetrics {
   readonly cueAtChamber: boolean;
   readonly cueHit: boolean;
   readonly camPitch: number;
+  /** Law 8's cap on `camPitch` for this move: its law spec's own, else `LAW_LIMITS.camPitch`. */
+  readonly camPitchLimit: number;
   readonly camYaw: number;
   readonly camRoll: number;
   readonly fovSum: number;
@@ -386,7 +389,7 @@ export function measure(move: KickMove): KickMetrics {
     recoil, follow, exitBelow, exitSpeed, maxJump,
     offLine, offPlane,
     gunClear,
-    cueBefore, cueAtChamber, cueHit, camPitch, camYaw, camRoll, fovSum,
+    cueBefore, cueAtChamber, cueHit, camPitch, camPitchLimit: law.camPitch ?? LAW_LIMITS.camPitch, camYaw, camRoll, fovSum,
     thighClear: Number.isFinite(thighClear) ? thighClear : NaN,
     shinClear: Number.isFinite(shinClear) ? shinClear : NaN,
     ankleClear: Number.isFinite(ankleClear) ? ankleClear : NaN,
@@ -459,7 +462,7 @@ export function lawFailures(m: KickMetrics): string[] {
   need(m.exitSpeed < L.exitSpeed, `6 exit speed ${f2(m.exitSpeed)} >= ${L.exitSpeed}`);
   need(m.maxJump < L.pop, `6 pop ${f2(m.maxJump)} >= ${L.pop}`);
   need(m.gunClear >= L.gunClear, `8 gunClear ${f2(m.gunClear)} < ${L.gunClear}`);
-  need(m.camPitch <= L.camPitch + 1e-9, `8 cam pitch sum ${f2(m.camPitch)} > ${L.camPitch}`);
+  need(m.camPitch <= m.camPitchLimit + 1e-9, `8 cam pitch sum ${f2(m.camPitch)} > ${m.camPitchLimit}`);
   need(m.camYaw <= L.camYaw + 1e-9, `8 cam yaw sum ${f2(m.camYaw)} > ${L.camYaw}`);
   need(m.camRoll <= L.camRoll + 1e-9, `8 cam roll sum ${f2(m.camRoll)} > ${L.camRoll}`);
   need(m.fovSum <= L.fov + 1e-9, `8 fov sum ${f2(m.fovSum)} > ${L.fov}`);

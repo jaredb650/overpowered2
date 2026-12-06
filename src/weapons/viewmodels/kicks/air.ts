@@ -291,7 +291,8 @@ export const DEFS: KickDefs<AirMove> = {
     // The knee drives up: the view tips up with it.
     { at: 0, sound: ['kick_swing', 1.05, 1.08, 0.04], cam: [0.05, 0, 0.02], fov: [4.5, 0.14] },
     hitCue(5.2, FLYING_KNEE.shake),
-  ], { kind: 'knee', leg: 'R', face: 'knee' }),
+    // Its own camera-pitch cap (law 8): the owner's knee dips on the wind-up, drives up, then follows the man up after the hit.
+  ], { kind: 'knee', leg: 'R', face: 'knee', camPitch: 0.45 }),
   tornadoL: def(tornadoAnim(-1), tornadoCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
   tornadoR: def(tornadoAnim(1), tornadoCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
   boostKick: def(sideKickAnim('boostKick'), sideCues, { kind: 'thrust', leg: 'R', face: 'blade' }),

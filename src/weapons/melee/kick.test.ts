@@ -18,6 +18,8 @@ import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
 import { Kit } from '../viewmodels/kit/kit';
 import { Legs } from '../viewmodels/legs';
+import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
+import { liftShape } from '../../player/CameraRig';
 import { isKickSource } from '../../enemies/damage';
 import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit';
 import { creditRule } from '../../net/world/credit';
@@ -2028,5 +2030,118 @@ describe('Kicks land only where the foot is (owner playtest 2026-12-05)', () => 
     r.run(FLYING_SIDE_KICK.impactAt + 0.05);
     expect(g.moves).toEqual(['flyingSideKick']);
     expect(near.hits).toHaveLength(1);
+  });
+});
+
+describe('Cues timed from the hit, the camera lift, and the spring-off\'s timed cues (kick engine, step 3)', () => {
+  type Rec = { t: number; kind: 'kick' | 'lift'; a: number; b: number };
+  /**
+   * A camera that records each kick and lift with the player-clock time it came at (`clock.t`, the end of the frame it came
+   * in: `step` adds the frame's `playerDt`, which the kick's hit-stop holds at 0, as it holds the game).
+   */
+  function recordCamera(): { log: Rec[]; clock: { t: number }; step: () => void } {
+    const log: Rec[] = [];
+    const clock = { t: 0 };
+    (r.ctx as unknown as { camera: unknown }).camera = {
+      addTrauma() {}, setZoom() {}, fovPunch() {},
+      kick(p: number) { log.push({ t: clock.t, kind: 'kick', a: p, b: 0 }); },
+      lift(m: number, s: number) { log.push({ t: clock.t, kind: 'lift', a: m, b: s }); },
+    };
+    // The frame's own playerDt is known only once the frame ticks: the clock is moved to the end of the frame at its start.
+    const step = (): void => {
+      const before = r.ctx.time.tick.bind(r.ctx.time);
+      const time = r.ctx.time as unknown as { tick: (dt: number) => void };
+      time.tick = (dt: number) => { before(dt); clock.t += r.ctx.time.playerDt; };
+      try { r.run(1 / 60); } finally { time.tick = before; }
+    };
+    return { log, clock, step };
+  }
+  function withCues<T>(move: KickMove, cues: Cue[], body: () => T): T {
+    const def = KICK_DEFS[move] as unknown as { cues: readonly Cue[] };
+    const old = def.cues;
+    def.cues = cues;
+    try { return body(); } finally { def.cues = old; }
+  }
+  const KNEE_CUES: Cue[] = [
+    { at: 0, cam: [-0.09, 0, 0], camY: [-0.03, 0.12] },
+    { at: 'hit', cam: [0.14, 0, 0] },
+    { at: 'hit', afterHit: 0.15, cam: [0.16, 0, 0] },
+  ];
+  /** A flying knee at a man 1.6 m ahead (`hit`) or at nobody; returns the time of the hit (or -1) and steps 0.6 s. */
+  function flyingKnee(hit: boolean, clock: { t: number }, step: () => void): number {
+    setup('smg');
+    r.player.grounded = false;
+    r.player.position.set(0, 1.0, 0);
+    r.player.eye.set(0, 2.6, 0);
+    r.player.velocity.set(0, 0.5, 1.5);
+    const target = hit ? r.enemies.add(0, -1.6, 300) : null;
+    target?.center.set(0, 1.2, -1.6);
+    clock.t = 0;
+    r.input.simulate('back', true);
+    r.input.simulate('melee', true);
+    step();
+    r.input.simulate('melee', false);
+    r.input.simulate('back', false);
+    let hitAt = -1;
+    for (let i = 0; i < 40; i++) {
+      r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+      r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+      step();
+      if (hitAt < 0 && target && target.hits.length > 0) hitAt = clock.t;
+    }
+    return hitAt;
+  }
+
+  it('an afterHit cue plays that long after the hit, even once the move is over, and never on a miss; camY lifts the camera', () => {
+    withCues('flyingKnee', KNEE_CUES, () => {
+      const { log, clock, step } = recordCamera();
+      const hitAt = flyingKnee(true, clock, step);
+      expect(hitAt).toBeGreaterThan(0);
+      // The press (its first frame): the dip and the drop.
+      const first = r.ctx.time.playerDt;
+      expect(log.find(x => x.kind === 'kick' && x.a === -0.09)!.t).toBeLessThanOrEqual(first + 1e-9);
+      expect(log.find(x => x.kind === 'lift')).toMatchObject({ a: -0.03, b: 0.12 });
+      // On the hit, the hit cue; 0.15 s of the player's clock on, the follow (within a frame).
+      const onHit = log.find(x => x.kind === 'kick' && x.a === 0.14)!;
+      expect(onHit.t).toBeCloseTo(hitAt, 9);
+      const follow = log.filter(x => x.kind === 'kick' && x.a === 0.16);
+      expect(follow).toHaveLength(1);
+      expect(follow[0]!.t - onHit.t).toBeGreaterThanOrEqual(0.15 - 1e-9);
+      expect(follow[0]!.t - onHit.t).toBeLessThanOrEqual(0.15 + 1 / 60 + 1e-9);
+
+      // A miss: the press's cues, no hit cue and no follow, however long after.
+      log.length = 0;
+      expect(flyingKnee(false, clock, step)).toBe(-1);
+      expect(log.some(x => x.kind === 'kick' && x.a === -0.09)).toBe(true);
+      expect(log.some(x => x.a === 0.14 || x.a === 0.16)).toBe(false);
+    });
+    // The follow outlives the move: the knee is 0.38 s long and its live window ends at 0.26.
+    expect(FLYING_KNEE.liveEnd + 0.15).toBeGreaterThan(FLYING_KNEE.duration);
+  });
+
+  it('the spring-off plays its timed cues on time, not only those at 0 (it cancels the move, so it has a clock of its own)', () => {
+    withCues('springOff', [{ at: 0, cam: [0.011, 0, 0] }, { at: 0.04, cam: [0.022, 0, 0] }], () => {
+      setup('smg');
+      const { log, clock, step } = recordCamera();
+      const man = r.enemies.add(0, -1.6, 300);
+      clock.t = 0;
+      r.ctx.events.emit('player:jumped', { double: false, wall: false, enemy: man } as never);
+      expect(log.map(x => x.a)).toEqual([0.011]);
+      for (let i = 0; i < 6; i++) step();
+      const late = log.find(x => x.a === 0.022)!;
+      expect(late).toBeDefined();
+      expect(late.t).toBeGreaterThanOrEqual(0.04 - 1e-9);
+      expect(late.t).toBeLessThanOrEqual(0.04 + 1 / 60 + 1e-9);
+      expect(log.filter(x => x.a === 0.022)).toHaveLength(1);
+    });
+  });
+
+  it('the camera lift is there in the first quarter of its time and eased back by the end', () => {
+    expect(liftShape(0)).toBe(0);
+    expect(liftShape(0.25)).toBeCloseTo(1, 9);
+    expect(liftShape(0.125)).toBeGreaterThan(0.3);
+    expect(liftShape(0.6)).toBeGreaterThan(0);
+    expect(liftShape(0.6)).toBeLessThan(1);
+    expect(liftShape(1)).toBeCloseTo(0, 9);
   });
 });

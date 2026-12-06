@@ -46,6 +46,8 @@ import {
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
+/** Cues that can wait at once (`Kick.later`). */
+const LATER_MAX = 8;
 
 interface EnemyExtras {
   downed?: boolean;
@@ -191,6 +193,11 @@ export class Kick {
   private bounced = false;
   /** Cues of the move in progress: the timed ones already played (a bit each), and whether its kill and miss cues have. */
   private cueMask = 0;
+  /**
+   * Cues waiting on a clock of their own, whatever the move is doing by then: a move's `afterHit` cues (queued on its first
+   * hit) and the spring-off's timed cues (`springOff` cancels the move, so it has no timer). `left` seconds each.
+   */
+  private readonly later: { cue: Cue | null; left: number }[] = Array.from({ length: LATER_MAX }, () => ({ cue: null, left: 0 }));
   private killCued = false;
   private missCued = false;
   private hitCount = 0;
@@ -331,6 +338,7 @@ export class Kick {
     if (p.grounded || p.wallRunning) this.airKickUsed = false;
     this.kneeSince += dt;
     this.flight.tick(dt);
+    this.tickLater(dt);
 
     // The dash: a real one (not a kick's lunge) restarts the window; its direction is the way the body goes.
     const speed = Math.hypot(p.velocity.x, p.velocity.z);
@@ -407,6 +415,7 @@ export class Kick {
     this.wasDashing = false;
     this.lungeLeft = 0;
     this.flight.clear();
+    for (const w of this.later) w.cue = null;
   }
 
   /** Selects and starts the kick for the player's state and keys (plan 1.3, top row wins). */
@@ -649,8 +658,14 @@ export class Kick {
     this.cancel();
     this.cooldownLeft = 0;
     this.ctx.viewmodel.kick?.('springOff', SPRING_OFF.duration);
+    // Its timed cues on a clock of their own: the move is cancelled, so the move's timer never reaches them.
     const cues = KICK_DEFS.springOff.cues;
-    for (let i = 0; i < cues.length; i++) if (cues[i]!.at === 0) this.playCue(cues[i]!);
+    for (let i = 0; i < cues.length; i++) {
+      const q = cues[i]!;
+      if (typeof q.at !== 'number') continue;
+      if (q.at <= 0) this.playCue(q);
+      else this.queueCue(q, q.at);
+    }
   }
 
   /**
@@ -2147,7 +2162,37 @@ export class Kick {
         this.cueMask |= bit;
       } else if (q.at !== event) {
         continue;
+      } else if (event === 'hit' && q.afterHit !== undefined && q.afterHit > 0) {
+        // Timed from the hit, and only on one: it waits on its own clock (it may outlive the move).
+        this.queueCue(q, q.afterHit);
+        continue;
       }
+      this.playCue(q);
+    }
+  }
+
+  /** Holds `q` for `seconds`, then plays it (`later`). With every slot taken, the one nearest to playing goes now. */
+  private queueCue(q: Cue, seconds: number): void {
+    let slot = this.later[0]!;
+    for (const w of this.later) {
+      if (!w.cue) {
+        slot = w;
+        break;
+      }
+      if (w.left < slot.left) slot = w;
+    }
+    if (slot.cue) this.playCue(slot.cue);
+    slot.cue = q;
+    slot.left = seconds;
+  }
+
+  private tickLater(dt: number): void {
+    for (const w of this.later) {
+      if (!w.cue) continue;
+      w.left -= dt;
+      if (w.left > 0) continue;
+      const q = w.cue;
+      w.cue = null;
       this.playCue(q);
     }
   }
@@ -2167,6 +2212,7 @@ export class Kick {
       );
     }
     if (q.fov) c.camera.fovPunch?.(q.fov[0], q.fov[1]);
+    if (q.camY) c.camera.lift?.(q.camY[0], q.camY[1]);
     if (q.shake !== undefined) this.combat.feel.shake(q.shake);
   }
 
