@@ -54,6 +54,14 @@ function click(action: 'fire' | 'aim' = 'fire'): void {
   r.input.simulate(action, false);
 }
 
+/**
+ * Waits out the katana's wind-up: its blow lands when the blade arrives, `impact` of the way into the swing (70 ms for the
+ * first cut, 80 ms for the stab), not on the click.
+ */
+function arrive(): void {
+  for (let i = 0; i < 6; i++) r.run(1 / 60);
+}
+
 /** A click, and the swing's wind-up waited out: a heavy blow lands some way into its swing. */
 function blow(action: 'fire' | 'aim' = 'fire'): void {
   click(action);
@@ -63,9 +71,11 @@ function blow(action: 'fire' | 'aim' = 'fire'): void {
 describe('katana reach', () => {
   beforeEach(() => hold('sword'));
 
-  it('cuts on the frame of the click inside its reach', () => {
+  it('cuts inside its reach when the blade arrives, not on the click', () => {
     const d = ahead(1.8);
     click();
+    expect(d.hits.length).toBe(0);
+    arrive();
     expect(d.hits.length).toBe(1);
     expect(d.hits[0]!.amount).toBe(WEAPONS.sword.damage);
     expect(d.hits[0]!.slicePlaneNormal).toBeDefined();
@@ -108,6 +118,7 @@ describe('katana reach', () => {
     r.player.position.set(x + 5, 0, 0);
     r.player.eye.set(x + 5, 1.6, 0);
     click();
+    arrive();
     expect(open.hits.length).toBe(1);
   });
 
@@ -140,6 +151,7 @@ describe('katana reach', () => {
   it('the stab on right click: no charge, a meter past a slash, and no dash from idle', () => {
     const d = ahead(3.0);
     click('aim');
+    arrive();
     expect(d.hits.length).toBe(1);
     expect(d.hits[0]!.source).toBe('sword_stab');
     expect(d.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * KATANA.stab.mult, 5);

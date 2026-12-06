@@ -22,8 +22,8 @@ export interface Pose {
    */
   flags?: number;
 }
-/** The bits of `Pose.flags`. Bit 1 was the reload flag. New ones go on the end. */
-export const DOING = { stim: 2, laser: 4, charge: 8, ball: 16, shield: 32 } as const;
+/** The bits of `Pose.flags`. Bit 1 was the reload flag. New ones go on the end. `guard`: the katana's guard is up. */
+export const DOING = { stim: 2, laser: 4, charge: 8, ball: 16, shield: 32, guard: 64 } as const;
 const VERSION = 2;
 const HEADER = 41;
 const encoder = new TextEncoder();

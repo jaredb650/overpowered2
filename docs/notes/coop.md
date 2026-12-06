@@ -1413,6 +1413,23 @@ pose is not shown on the friend's body, and the bayonet is not on the third-pers
 `furrow-stab` and `furrow-charge`, and `FB_DO=guest tools/scripts/furrow-bayonet.mjs` (two pages, loopback, Endless Humans: a
 guest's charge kills a Trooper on the host and takes off a plated Warden on the host what the host's own charge takes off).
 
+**The katana's guard and cuts** (2026-12-05, `docs/proposals/katana-animation.md`). One new pose bit, `DOING.guard` (64, on the end
+of `Pose.flags`, `net/pose.ts`), set while the guard is up (`WeaponSystem.guarding`, sent by `world/remoteFire.ts` `doing()`): the
+friend's body holds both hands and the blade up before the face (`Shooter.guard`, the animator's own `guard()`, renewed each pose
+for 0.2 s, so one lost pose does not drop it), and `katana_guard_raise` is heard from them as it comes up. Each shot the guard
+cuts is a new `melee:fx` kind, `deflect` (`a` the cut point, `b` the shot's way, `x` 1 for a parry, `l` the sound), told by
+`MeleeShow.deflect`: the watcher draws the sparks and the two halves there (`deflectFx`) and plays the block's or parry's sound
+there. A parry's returned shot is a player ray as before. The first contact of each katana swing is also told as a `sound`
+row (heard from the swinger); a kill that cuts a body in two is heard from gore's `slice` on every screen
+(`katana_slice_kill`). The energy blade's swing is `katana_energy_swing` with the steel low under it, its hum
+`katana_energy_hum`. Matrix rows `sword`, `sword-energy`, `sword-stab` and the new `sword-guard` (five shots cut while the guard
+is up): all pass, host and guest firing, 80 s for the four (`FX_ONLY=sword`). **A cut shot's tracer ends at the cut on every screen** (2026-12-05): the host's `enemyRay` (`world/enemyFire.ts`) ends a shot at
+a guarding player's cut point before sending it: its own guard as `Combat.enemyRay` asks it, a teammate's from their pose (the
+guard bit, the katana in hand, `guardCovers` for the cone, `cutFrom` on the line from the shooter to their eye, the line their own
+`hurtIn` cuts on). A guest whose own guard takes a shot that ends at it re-ends it at its own cut point. Matrix row
+`sword-guard-net` fires the shots from the host's enemy code, so they go the real way: every screen's tracer ends on the cut
+(0.000 m, both rounds); with the fix off it fails (0.63 to 0.70 m, in the body).
+
 ## The shared world: pods, dropped guns, things that break (overhaul lane "world-a", 2026-11-18)
 
 Owner decision 4: everything is shared. One supply pod, guns on the ground that anyone can take, and one set of barrels, windows
