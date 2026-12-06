@@ -2144,36 +2144,48 @@ of overlapping coin-sized circles (442 blood decals at 30 s standing; 119 at 20 
 
 What it does now (under `DevFlags.bloodFlow`, `?bloodflow=0` restores the old behaviour):
 
-- **Pour points (`src/gore/pour.ts`, `PourField`).** Streaks detaching at a lip or plate hem feed a bone-attached pour point
-  (`3 cm` merge radius, global cap of `8` keeping the bodies nearest the camera, zero hot-path allocations).
-- **Hanging bead and continuous stream.** Low flow gathers a hanging teardrop bead (`~2 mm` → `5–8 mm` over `0.3–0.8 s`,
-  faster with higher flow) that wobbles and detaches into a falling lit teardrop. Above the flow threshold (tier 2/3 or
-  2+ streaks within ~1 s), the lip shifts into a continuous `3–6 mm` lit dark-red stream with an exit bulge and wobble that
-  breaks into falling drops below `~0.6 m` and thins back to drips as flow drops. Rendered by appending negative-push
-  ribbons into the existing `BLOOD_HOSE` layer (`src/fx/layers/hose.ts`, buffer `840` points, `0` new draw calls; arterial
-  spurts unchanged).
-- **One growing pool per pour (`src/render/Decals.ts`, `src/render/decalShader.glsl.ts`).** Every drop or stream landing
-  from a pour point feeds one cohesive floor pool updated in-place via a single decal slot (`Decals.placePool` /
-  `updatePool`, generation-checked handle). Pools start around `3 cm`, grow to `~15–25 cm` over 20 s of steady pouring
-  (standing 30 s test: `20.2 cm`, `30` blood decals vs `442` before; lying 20 s: `17.0 cm` and `15.9 cm`, `6` decals vs
-  `119` before), and cap at `40 cm`. Landings within `max(10 cm, 0.55 × diameter + 3 cm)` merge into the existing pool;
-  moving the body leaves the pool behind. The decal shader's `opPourPool` branch shades pools with a deep glossy wet center
-  (roughness `0.035`), crisp directional specular raised meniscus rim, expanding drop ripple rings, and stream impact
-  disturbance, reusing the existing decal drying curve when flow stops.
+- **Per-body legacy drip gating (`src/gore/blood.ts`, `src/gore/index.ts`).** `BloodField.onHit` still registers every
+  bleeder, and `updateBleeders` only suppresses stationary legacy `drip()` for a body that `SurfaceBloodField.isRunningFor`
+  or `PourField.isPouringFor` is actually running this frame (~6 nearest bodies within 32 m). Far bodies outside the near
+  set keep legacy drips (`26` drips at `35 m` on the Test Range), and walking wounded still seed their stride origin and
+  leave `trailFrom` drip trails.
+- **Higher physical pour edges (`src/gore/surfaceBlood.ts`).** Instead of walking all the way down the leg to the boot,
+  streaks detach into `PourField` and stop when they reach a real overhang or hem:
+  - armor/vest plate bottom edge (`gearStreak`);
+  - jacket/vest hem and belt line on a standing body (`~0.9–1.1 m` high, plus torso-to-thigh crossings, pushed `1.8 cm`
+    outward);
+  - hanging hands/fingertips (`handL`/`handR`) and horizontal forearm undersides;
+  - lowest side edge of a lying body's torso or limbs (`|hipUpY| < 0.50`, `n · g >= 0.26`).
+- **Pour points, beads, and longer visible streams (`src/gore/pour.ts`, `PourField`).** Detached streaks funnel into up to
+  `2` bone-attached pour points per body (`4.5 cm` merge radius, `28 cm` per-body funnel radius, global cap `8` nearest to
+  the camera, zero hot-path allocations). Low flow gathers a hanging teardrop bead (`~2 mm` → `5–8 mm` over `0.3–0.8 s`)
+  that wobbles and detaches. Higher flow transitions into a `3–6 mm` lit dark-red stream (`y = 0.96–1.10 m`, `dropHeight
+  0.96–1.10 m` on a standing Trooper) with flow-dependent breakup (`0.34 m` at low flow breaking into beads, up to `1.25 m`
+  unbroken at high flow). Rendered by appending negative-push ribbons into the existing `BLOOD_HOSE` layer
+  (`src/fx/layers/hose.ts`, `0` new draw calls; arterial jet ribbons and venous spurts unchanged).
+- **One smooth glossy growing pool per pour (`src/render/Decals.ts`, `src/render/decalShader.glsl.ts`).** Every drop or
+  stream landing feeds one cohesive floor pool updated in-place via a single decal slot (`Decals.placePool` / `updatePool`,
+  generation-checked handle). Pools start around `3 cm`, grow visibly to `15–25 cm` over 20 s of steady pouring (Test Range
+  standing Trooper: `14.8 cm` at 5 s → `19.1 cm` at 10 s → `24.6 cm` at 20 s; lying Trooper side pool: `20.6 cm`), and cap
+  at `40 cm`. Landings within `max(10 cm, 0.55 × diameter + 3 cm)` merge; moving the body leaves the pool behind. The decal
+  shader's `opPourPool` branch replaces the spiky `cellPool` splat mask with an analytical smooth roundish SDF (low-order
+  organic lobe wobble, zero star spikes) matched to `lipOf(CELL.pool, size)`, deep dark crimson middle, mirror-glossy wet
+  surface (`roughness 0.018`, boosted wet Fresnel/specular reflection), and a thin brighter raised meniscus rim; drying
+  reuses the existing decal drying curve unchanged.
 - **Crown splashes (`src/fx/recipes/blood.ts`, `bloodPourSplash`).** Drop landings emit 2–5 capped fine crown droplets
-  with no extra floor stains; steady streams keep small surface disturbance and occasional micro-droplets. Legacy
-  `blood.ts` coin-dropper bleeders are skipped on bodies with a blood map when `DevFlags.bloodFlow` is active.
+  with no extra floor stains; steady streams keep small surface disturbance and occasional micro-droplets.
 
 **Cost.** Zero new draw calls (`BLOOD_HOSE`, `BloodLayer`, and `Decals` are all reused). Measured on the Test Range with
-6 bleeding Troopers over 10 s (8 active pours, 12 pools, 54 surface droplets): `sbAvgMs` `0.1977 ms` + `pourAvgMs`
-`0.0228 ms` (`pourMaxMs` `0.3 ms`) = `0.2204 ms` total average (`p95` `0.8 ms`, max `1.3 ms`) vs baseline `0.2362 ms`
-(`p95` `1.0 ms`, max `2.3 ms`; delta `-0.0158 ms`).
+6 bleeding Troopers over 10 s (`601` frames, `8` active streams, `8` pools): `sbAvgMs` `0.1531 ms` + `pourAvgMs`
+`0.0221 ms` (`pourP95Ms` `0.10 ms`) = `0.1752 ms` total average (down from `0.2204 ms` in C and `0.2362 ms` baseline).
 
 **Co-op.** Nothing new on the wire; each client drives pour points and pools locally from the wounds it already receives.
 
-Tests: `src/gore/pour.test.ts` (7 tests: bead gather/drop timing, stream start/breakup/thin-back, cohesive pool growth &
-40 cm cap + single-slot `Decals.placePool`/`updatePool`, pool merging & body walk-away, 3 cm lip merge & 8-lip nearest
-cap, splash caps & ripple decay, pool drying).
+Tests: `src/gore/pour.test.ts` (8 tests: bead gather/drop timing, high-flow unbroken stream / low-flow bead breakup /
+thin-back, cohesive pool growth & 40 cm cap + single-slot `Decals.placePool`/`updatePool`, pool merging & body walk-away,
+lip merge / per-body funneling & 8-lip nearest cap, splash caps & ripple decay, pool drying, plus humanoid hip-hem /
+hanging-hand / lying-side detachment & `isRunningFor` near-set checks) and `src/gore/blood.test.ts` (24 tests including
+far-body legacy drips and walking-wounded `trailFrom` under active pouring).
 
 ## Fire rules (gore overhaul, 2026-12-02)
 

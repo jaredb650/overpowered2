@@ -25,8 +25,12 @@ import { BLOOD_STRIDE } from '../fx/layers/hose';
 export const PourTuning = {
   /** Global cap on active pour points across the world (nearest bodies first). */
   maxPoints: 8,
-  /** Drip points within this distance (m) on the same body merge into one lip. */
-  mergeRadius: 0.03,
+  /** Max concurrent pour lips on one body before extra hem streaks funnel into its nearest lip. */
+  maxPointsPerBody: 2,
+  /** Drip points within this distance (m) on the same body always merge into one lip. */
+  mergeRadius: 0.045,
+  /** Once a body has `maxPointsPerBody` lips, streaks within this distance (m) funnel into the nearest lip. */
+  bodyFunnelRadius: 0.28,
   /** Pooled cohesive floor pools tracked for in-place growth & joining. */
   maxPools: 24,
   /** Landings within this horizontal distance (m) join an existing pool. */
@@ -59,8 +63,9 @@ export const PourTuning = {
   streamMaxWidth: 0.0058,
   /** Slight meniscus bulge right where the stream leaves the cloth/body lip. */
   streamBulgeMul: 1.48,
-  /** Continuous stream length (m) before breaking into a string of falling drops below. */
-  breakupLength: 0.60,
+  /** Unbroken stream length (m) at low flow vs high flow (high-flow hip pours stay unbroken to floor; low-flow streams break into beads). */
+  breakupMinLength: 0.34,
+  breakupMaxLength: 1.25,
   /** Gravity (m/s^2) for falling drops and lower-stream breakup pacing. */
   gravity: 9.81,
   /** Pooled falling drops released from hanging beads. */
@@ -80,9 +85,9 @@ export const PourTuning = {
 };
 
 const ARRIVAL_RING = 8;
-const STREAM_SEGMENTS = 7;
-const BREAKUP_DROPS = 4;
-/** Max chain points `PourField.append` may emit into `BLOOD_HOSE`: 8 lips * (8 stream + 4*2 breakup) + 32 falling drops * 2. */
+const STREAM_SEGMENTS = 9;
+const BREAKUP_DROPS = 5;
+/** Max chain points `PourField.append` may emit into `BLOOD_HOSE`: 8 lips * (10 stream + 5*2 breakup) + 32 falling drops * 2. */
 const POUR_MAX_POINTS = PourTuning.maxPoints * (STREAM_SEGMENTS + 1 + BREAKUP_DROPS * 2) + PourTuning.maxDrops * 2;
 const STRIDE = BLOOD_STRIDE;
 
@@ -346,12 +351,18 @@ export class PourField {
     const wx = _v.x, wy = _v.y, wz = _v.z;
     const mergeR2 = PourTuning.mergeRadius * PourTuning.mergeRadius;
 
-    // 1. Merge into an existing pour point on the same body within ~3 cm.
+    // 1. Merge into an existing pour point on the same body within mergeRadius, or funnel once body hits maxPointsPerBody.
     let target: PourPoint | null = null;
     let bestD2 = mergeR2;
+    let bodyLips = 0;
+    let nearestBodyLip: PourPoint | null = null;
+    let nearestBodyD2 = PourTuning.bodyFunnelRadius * PourTuning.bodyFunnelRadius;
+    let weakestBodyLip: PourPoint | null = null;
     for (let i = 0; i < this.lips.length; i++) {
       const p = this.lips[i]!;
       if (!p.active || p.owner !== char.root || !p.bone) continue;
+      bodyLips++;
+      if (!weakestBodyLip || p.flow < weakestBodyLip.flow) weakestBodyLip = p;
       this.worldOf(p.bone, p.lx, p.ly, p.lz, _v2);
       const dx = _v2.x - wx, dy = _v2.y - wy, dz = _v2.z - wz;
       const d2 = dx * dx + dy * dy + dz * dz;
@@ -359,12 +370,21 @@ export class PourField {
         bestD2 = d2;
         target = p;
       }
+      if (d2 <= nearestBodyD2) {
+        nearestBodyD2 = d2;
+        nearestBodyLip = p;
+      }
+    }
+
+    const closeMerge = target !== null;
+    if (!target && bodyLips >= PourTuning.maxPointsPerBody) {
+      target = nearestBodyLip ?? weakestBodyLip;
     }
 
     if (target) {
       this.merges++;
-      // Gentle anchor blend on the same bone so the drip point stays visually rock-steady.
-      if (target.bone === bone) {
+      // Gentle anchor blend on close merges on the same bone so the drip point stays visually rock-steady.
+      if (closeMerge && target.bone === bone) {
         target.lx = target.lx * 0.9 + lx * 0.1;
         target.ly = target.ly * 0.9 + ly * 0.1;
         target.lz = target.lz * 0.9 + lz * 0.1;
@@ -601,7 +621,7 @@ export class PourField {
       }
 
       if (p.mode === 'stream') {
-        p.streamStrength = clamp((p.flow - 0.35) / 1.35, 0, 1);
+        p.streamStrength = clamp((p.flow - 0.35) / 1.05, 0, 1);
         // Advance stream front downward under gravity until it meets the floor.
         const fallSpeed = Math.sqrt(0.36 + 2 * T.gravity * Math.max(0, p.streamReach));
         p.streamReach = Math.min(Math.max(dropHeight, 0.05), p.streamReach + fallSpeed * stepDt);
@@ -860,11 +880,14 @@ export class PourField {
         put(p.wx + ox, p.wy - len, p.wz + oz, -2, ser + 0.4, 0, botDia);
       } else {
         // Continuous thin dark-red stream with exit bulge & gentle traveling wobble.
+        // High flow stays unbroken all the way down from hip/vest hem to floor; low flow breaks into beads.
         const reach = Math.min(dropHeight, p.streamReach);
         if (reach < 0.012) continue;
         const baseDia = lerp(T.streamMinWidth, T.streamMaxWidth, p.streamStrength);
-        const contLen = Math.min(reach, T.breakupLength);
-        const segs = contLen > 0.25 ? STREAM_SEGMENTS : 4;
+        const st = clamp((p.streamStrength - 0.15) / 0.55, 0, 1);
+        const breakupLen = lerp(T.breakupMinLength, T.breakupMaxLength, st * st * (3 - 2 * st));
+        const contLen = Math.min(reach, breakupLen);
+        const segs = contLen > 0.55 ? STREAM_SEGMENTS : contLen > 0.25 ? 6 : 4;
         const serBase = p.serial * 17.3 - now * 4.5;
 
         for (let k = 0; k <= segs; k++) {
@@ -873,7 +896,7 @@ export class PourField {
           // Small meniscus bulge right at the edge exit, narrowing cleanly to baseDia and tapering gently under gravity.
           const bulge = Math.exp(-dist * 58) * (T.streamBulgeMul - 1);
           const gravThin = 1 / (1 + 0.24 * u);
-          const tipPinch = reach > T.breakupLength && k === segs ? 0.72 : 1;
+          const tipPinch = reach > breakupLen && k === segs ? 0.72 : 1;
           const dia = baseDia * (1 + bulge) * gravThin * tipPinch;
           const amp = (0.0008 + 0.0022 * u) * (1 - Math.exp(-dist * 28));
           const wx = p.wx + Math.sin(dist * 13.5 - now * 15.0 + p.seed) * amp;
@@ -881,10 +904,10 @@ export class PourField {
           put(wx, p.wy - dist, wz, -1, serBase + dist * 6.0, k === 0 ? 1 : 0, dia);
         }
 
-        // Streams longer than ~0.6 m break into a string of falling drops in their lower part.
-        if (reach > T.breakupLength + 0.04) {
-          const rem = reach - T.breakupLength;
-          const v0 = Math.sqrt(0.36 + 2 * T.gravity * T.breakupLength);
+        // When flow is lower, the lower portion past `breakupLen` breaks into a string of falling beads.
+        if (reach > breakupLen + 0.04) {
+          const rem = reach - breakupLen;
+          const v0 = Math.sqrt(0.36 + 2 * T.gravity * breakupLen);
           const tTotal = (-v0 + Math.sqrt(v0 * v0 + 2 * T.gravity * rem)) / T.gravity;
           const dropFreq = 5.5 + 3.0 * p.streamStrength;
           const nDrops = Math.min(BREAKUP_DROPS, Math.max(2, Math.round(rem * 9)));
@@ -892,11 +915,11 @@ export class PourField {
             const phase = ((now * dropFreq + p.seed * 0.13 + k / nDrops) % 1 + 1) % 1;
             const tf = phase * tTotal;
             const dy = v0 * tf + 0.5 * T.gravity * tf * tf;
-            const yTop = p.wy - T.breakupLength - dy;
+            const yTop = p.wy - breakupLen - dy;
             if (yTop <= p.floorY + 0.005) continue;
             const dropLen = Math.min(0.022 + 0.012 * phase, yTop - p.floorY);
             const dropDia = baseDia * (1.05 + 0.18 * (1 - phase));
-            const dist = T.breakupLength + dy;
+            const dist = breakupLen + dy;
             const amp = 0.0032;
             const wx = p.wx + Math.sin(dist * 12.0 - now * 14.0 + p.seed + k) * amp;
             const wz = p.wz + Math.cos(dist * 10.5 - now * 12.5 + p.seed * 1.7 + k) * amp;
@@ -921,6 +944,15 @@ export class PourField {
     }
 
     return count;
+  }
+
+  /** True when `PourField` holds at least one active pour lip for `owner` this frame. */
+  isPouringFor(owner: THREE.Object3D): boolean {
+    for (let i = 0; i < this.lips.length; i++) {
+      const p = this.lips[i]!;
+      if (p.active && p.owner === owner) return true;
+    }
+    return false;
   }
 
   /** Number of active bone-attached pour points. */
