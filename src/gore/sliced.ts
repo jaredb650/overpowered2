@@ -25,6 +25,8 @@ import { BONE_TEXTURE_SIZE } from '../characters/anatomy/glsl';
 import type { OrganKind } from './organs';
 import { flareCut, lineCavity, PeelTuning, ribCrossings } from './peel';
 import { deformLimb, PeelBuild, peelFrame, revealedOrgans, type LimbRest, type PeelFrame, type PeelInsides } from './peelBuild';
+import type { BloodSurfacePool } from '../characters/anatomy/bloodSurface';
+import { SliceSeamBleed, type SliceBloodGroup } from './sliceSeamBleed';
 
 const HB = HumanoidBone;
 
@@ -120,13 +122,14 @@ class HeldSlice {
   postSprayAt = 0;
   postSprayFired = false;
   released = false;
+  bleedGroup: SliceBloodGroup | null = null;
   constructor(
     readonly id: number,
     readonly born: number,
     readonly center: THREE.Vector3,
     readonly radius: number,
     readonly scale: number,
-    readonly skin: THREE.Material,
+    public skin: THREE.Material,
     readonly burn: number,
     readonly machine: boolean,
     readonly vaporize: boolean,
@@ -1634,9 +1637,38 @@ export class SliceField {
   onDrop: ((owner: THREE.Object3D) => void) | null = null;
   /** Fired when a half hands off from rigid `InstancedMesh` to live `Rag` so hanging ropes re-anchor onto its bone. */
   onReanchor: ((oldOwner: THREE.Object3D, newTarget: THREE.Object3D, newOwner: THREE.Object3D) => void) | null = null;
+  /** Dynamic, progressive Overgrowth-style cut-seam bleeding and clothing/body staining pool. */
+  readonly seamBleed: SliceSeamBleed;
 
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly impacts: ImpactEvents, private readonly trail: GibTrail | null = null) {
     this.cavityWall();
+    this.seamBleed = new SliceSeamBleed(blood);
+    this.seamBleed.onEvictGroup = (group) => {
+      for (const held of this.held) {
+        if (held.bleedGroup === group) {
+          held.bleedGroup = null;
+          held.skin = group.baseSkin;
+        }
+      }
+    };
+  }
+
+  /** Acquires a pooled cut-seam blood layer for an eligible organic victim (skipping machines, vaporized, and cold burnt corpses). */
+  private startSeamBleed(
+    char: CharacterInstance,
+    baseSkin: THREE.Material,
+    planes: readonly CutPlane[],
+    burn: number,
+    machine: boolean,
+    vaporize: boolean | undefined,
+  ): SliceBloodGroup | null {
+    if (machine || vaporize || burn >= FireTuning.sootFrom) return null;
+    const host = char as unknown as { a?: { interior?: unknown; bloodPool?: BloodSurfacePool } };
+    if (host.a && !host.a.interior) return null;
+    const lib = this.ctx.characters as unknown as { bloodPool?: BloodSurfacePool } | undefined;
+    const srcPool = lib?.bloodPool ?? host.a?.bloodPool ?? null;
+    const srcLayer = srcPool ? srcPool.layerOf(char) : -1;
+    return this.seamBleed.beginVictim(baseSkin, planes, srcPool, srcLayer);
   }
 
   get count(): number {
@@ -2103,7 +2135,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const slide = computeSlideDir(n, damage.dir, new THREE.Vector3());
     const aboveIsUpper = result.above[0]!.origin.y >= result.below[0]!.origin.y;
 
-    const skin = char.skinMaterial;
+    const baseSkin = char.skinMaterial;
+    const bleedGroup = this.startSeamBleed(char, baseSkin, [{ point: cutPoint, normal: n }], burn, machine, damage.vaporize);
+    const skin = bleedGroup?.sliceSkin ?? baseSkin;
     const baseSeed = this.spillSerial;
     const heldParting: Parting = {
       hold: SliceTuning.holdSeconds,
@@ -2122,6 +2156,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       this.spawn(side, skin, slide, n, -1, damage, isUpper, burn, machine, heldParting, intGeo, null);
     });
     const pieces = this.halves.slice(made);
+    if (bleedGroup) {
+      for (const h of pieces) this.seamBleed.attachHalf(bleedGroup, h);
+    }
 
     const snap = snapshotRig(char);
     const scale = snap.scale;
@@ -2180,6 +2217,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       releaseAt,
       sprayAt,
     );
+    held.bleedGroup = bleedGroup;
     for (const h of pieces) held.halves.push(h);
 
     if (planHasSpill(spillPlan) && SliceTuning.insides && DevFlags.underSkin) {
@@ -2372,6 +2410,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     };
 
     let splitCount = 0;
+    let newPlaneIdx = -1;
     let totalPieces = held.halves.length;
     const localPoint = new THREE.Vector3();
     const localHead = new THREE.Vector3();
@@ -2463,11 +2502,18 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         this.spit(sl.side, damage, held.burn, held.machine);
       }
 
+      if (held.bleedGroup && held.bleedGroup.active && newPlaneIdx < 0) {
+        newPlaneIdx = this.seamBleed.addPlane(held.bleedGroup, point, n);
+      }
       const newHalves: Half[] = [];
       for (let i = 0; i < kept.length; i++) {
         const k = kept[i]!;
         const child = this.spawn(k.side, held.skin, slideDir, n, k.sign, damage, k.sign > 0 && i === 0, held.burn, held.machine, heldParting, k.intGeo, null);
         newHalves.push(child);
+        // Attach children BEFORE retiring replaced parent so the shared layer never empties mid-swap.
+        if (held.bleedGroup && held.bleedGroup.active) {
+          this.seamBleed.attachHalf(held.bleedGroup, child, newPlaneIdx);
+        }
       }
 
       // Retire replaced parent piece from both `this.halves` and `held.halves`.
@@ -3088,7 +3134,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
     const n = job.planes[0]!.normal;
     const at = job.planes[0]!.point;
-    const skin = char.skinMaterial;
+    const baseSkin = char.skinMaterial;
+    const bleedGroup = this.startSeamBleed(char, baseSkin, job.planes, burn, machine, damage.vaporize);
+    const skin = bleedGroup?.sliceSkin ?? baseSkin;
 
     if (job.planes.length === 1) {
       // One plane: the plain slice's two halves, its upper one sliding off, at the speeds asked for.
@@ -3180,7 +3228,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // The new pieces as made: the cap below may take older ones out of the list, which moves the new ones' places in it.
     const made2 = this.halves.slice(made);
     this.enforce();
-    return made2.filter(h => this.halves.includes(h));
+    const kept2 = made2.filter(h => this.halves.includes(h));
+    if (bleedGroup) {
+      for (const h of kept2) this.seamBleed.attachHalf(bleedGroup, h);
+      this.seamBleed.releaseIfEmpty(bleedGroup);
+    }
+    return kept2;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -3292,7 +3345,16 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // The pieces, held still through the hold and let go together. The base's burn shows no seam: its cut is the hidden
     // waist, and the energy blade's seam is the kill's diagonal alone.
     const parting: Parting = { hold: THREE.MathUtils.clamp(opts.hold ?? SliceTuning.holdSeconds, 0, KatanaSlice.holdMax), part: 0, slide: 0, pin: true };
-    const skin = char.skinMaterial;
+    const baseSkin = char.skinMaterial;
+    const bleedGroup = this.startSeamBleed(
+      char,
+      baseSkin,
+      [{ point: centre, normal: up }, { point, normal: n }],
+      burn,
+      machine,
+      damage.vaporize,
+    );
+    const skin = bleedGroup?.sliceSkin ?? baseSkin;
     // Room for its three pieces under the hard cap at once, burning pieces counted (a burning piece is not put down).
     this.roomFor(3);
     // Each with its real insides, if it has them (`PeelBuild.insides`). The tops have no rag handoff: the hinge drives them.
@@ -3384,7 +3446,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     if (machine || damage.vaporize) this.ctx.render.lights?.flash(point, 0xffa860, 4, 5, 0.25);
     this.enforce();
     // Its own three, not the list from where it stood before: the cap may have taken older pieces out of it.
-    return [baseHalf, topA, topB].filter(h => this.halves.includes(h));
+    const keptPeel = [baseHalf, topA, topB].filter(h => this.halves.includes(h));
+    if (bleedGroup) {
+      for (const h of keptPeel) this.seamBleed.attachHalf(bleedGroup, h);
+      this.seamBleed.releaseIfEmpty(bleedGroup);
+    }
+    return keptPeel;
   }
 
   /**
@@ -3746,6 +3813,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     h.calm = 0;
     h.p.copy(rag.center);
     this.syncFireProxy(h);
+    this.seamBleed.onHandoffToRag(h);
   }
 
   /**
@@ -4147,6 +4215,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       // A peel's pieces are frozen together, once all of them lie calm: the base frozen first would let the tops go.
       if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
     }
+    this.seamBleed.update(dt);
   }
 
   /** One frame of a half burning away (`SliceTuning.vapor`). True when it is ash, and should go. */
@@ -4184,6 +4253,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   }
 
   private remove(h: Half): void {
+    this.seamBleed.removeHalf(h);
     // A peel's joints and its loose arms go before its body does: the world would drop them with the body, leaving the
     // handles dangling (removal no longer runs through `freeze`).
     if (h.peel) this.dissolve(h.peel);
@@ -4491,6 +4561,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.peelJobs.length = 0;
     this.sliceFrame = -1;
     this.slicesThisFrame = 0;
+    this.seamBleed.clear();
   }
 }
 
