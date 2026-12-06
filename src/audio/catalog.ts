@@ -1413,6 +1413,18 @@ const stacks: SoundDef[] = [
     { id: 'exec_neck_snap', delay: 0.03, volume: 1.2 },
     { id: 'katana_behead', volume: 1.05 },
   ]),
+  // The quiet draw's cut (`scenes/katanaDraw.ts` `CHOP_SOUND`; owner, 2026-12-06: "a meteor chop sound" on the first slice
+  // through him): a heavy, deep, impact-like chop on the hit frame, distinct from `katana_split_full` when he splits apart
+  // later. `stomp_sub` and pitched-down `kick_impact` anchor an immediate deep low-end thump on frame 0, `impact_metal`
+  // pitched down adds heavy steel-chop impact, `katana_sever` brings the blade bite, and pitched-down `sword_flesh` (the
+  // beheading's heavy wet chop layer) carries the meaty follow-through.
+  stack('katana_meteor_chop', [
+    { id: 'katana_sever', volume: 1.2 },
+    { id: 'sword_flesh', pitch: 0.74, volume: 0.75 },
+    { id: 'kick_impact', pitch: 0.78, duration: 0.32, volume: 0.85 },
+    { id: 'stomp_sub', volume: 1.55 },
+    { id: 'impact_metal', pitch: 0.55, duration: 0.22, volume: 0.65 },
+  ]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),

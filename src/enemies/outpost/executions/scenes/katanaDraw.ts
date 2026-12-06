@@ -54,7 +54,7 @@ import {
   cameraAt, smoothAt, stepsAt, victimPoint, type Hold, type CamKey, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi,
   type SlicePlane, type StepKey, type V3, type VictimKey,
 } from '../scene';
-import { SHAKE, SHAKE_CALL, shakeCue, shakeCues, shakePose, shakeTurn } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeCue, shakeCues, shakePose, shakeTurn, swingCues } from './katanaShake';
 
 // ---------------------------------------------------------------------------------------------
 // Times (seconds from the tap)
@@ -720,19 +720,35 @@ function frame(api: SceneApi, t: number): void {
 /** The energy blade's sparks. */
 const SPARK = 0x8fe6ff;
 const CALL = {
-  thumb: 'draw:thumb', dash: 'draw:dash', shing: 'draw:shing', swing: 'draw:swing', hit: 'draw:hit', stop: 'draw:stop',
-  backLine: 'draw:backLine', trailOff: 'draw:trailOff', lay: 'draw:lay', sheath: 'draw:sheath', precut: 'draw:precut',
-  home: 'draw:home', part: 'draw:part', rustle: 'draw:rustle', drip: 'draw:drip', split: 'draw:split',
+  thumb: 'draw:thumb', dash: 'draw:dash', shing: 'draw:shing', swing: 'draw:swing', hit: 'draw:hit', chop: 'draw:chop',
+  stop: 'draw:stop', backLine: 'draw:backLine', trailOff: 'draw:trailOff', lay: 'draw:lay', sheath: 'draw:sheath',
+  precut: 'draw:precut', home: 'draw:home', part: 'draw:part', rustle: 'draw:rustle', drip: 'draw:drip', split: 'draw:split',
 } as const;
+/**
+ * Seconds the cut's sword whoosh peaks before `HIT` (0.45 s): ahead of the meteor chop so the chop cannot bury it
+ * (copying katanaDisarm.ts's `SWING_LEAD` + `BRIGHT` approach).
+ */
+export const SWING_LEAD = 0.055;
+export const SWING_VOLUME = 1.4;
+/**
+ * Bright, airy air-cut layer over `katana_swing_light` (`katana_cleave_air`: bright 1241 Hz centroid, peaking ~0.05 s in),
+ * timed to peak at `HIT - SWING_LEAD` (0.395 s, 0.055 s before `HIT`).
+ */
+export const BRIGHT = { id: 'katana_cleave_air', peak: SWING_PEAK.katana_cleave, volume: 3.0 } as const;
+/**
+ * The cut's heavy impact chop (`HIT`, 0.45 s; owner, 2026-12-06: "a meteor chop sound" on the first slice through him):
+ * stacked in `audio/catalog.ts` from `katana_sever`, `sword_flesh` (0.74 pitch), `stomp_sub` and pitched-down `impact_metal`.
+ */
+export const CHOP_SOUND = 'katana_meteor_chop';
 /**
  * The kill's sound (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the owner's beheading
  * with the slice-in-two inside it (`katana_split_full`, audio/catalog.ts), the loudest thing in the scene as he splits, just
- * after the click home. The cut itself (`FLASH`) stays the quiet `flesh_slice`: he is not hurt until the split.
+ * after the click home.
  */
 export const SPLIT_SOUND = 'katana_split_full';
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = [
-  'katana_thumb', 'blade_dash', 'katana_shing', 'lance_plasma', 'sword_swing', 'flesh_slice', 'gear_rustle', 'katana_sheath',
+  'katana_thumb', 'blade_dash', 'katana_shing', 'lance_plasma', 'flesh_slice', CHOP_SOUND, 'gear_rustle', 'katana_sheath',
   'katana_click', 'katana_energy_off', 'blood_spray_jet', 'blood_drip', SPLIT_SOUND,
 ];
 /** The way the blade goes through him, his body axes: up, to his left, back (the plan's). */
@@ -765,11 +781,9 @@ function cue(api: SceneApi, name: string): void {
       else here(api, 'katana_shing');
       break;
     case CALL.swing:
-      here(api, 'sword_swing', 1, 1.3);
       api.katana.trail(true);
       break;
     case CALL.hit:
-      // The one flash across him, the line it leaves, a mist; he is not hurt yet.
       // The one flash across him. No blood on him or under him: he does not bleed until the split. The line it leaves is
       // drawn on his back as the player stops behind him (gore draws only what faces the camera, and drips from it).
       api.crescent(SLICE, [-1, -0.4, 0.3], 2.2, 1.1, energy ? 'wave' : 'finisher');
@@ -782,6 +796,10 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('flesh_slice', { position: _w, pitch: 1.25, volume: 0.6 });
         api.katana.blood(0.6);
       }
+      break;
+    case CALL.chop:
+      // Heavy, deep impact chop on the hit frame as the blade slices through him; steel only.
+      if (!energy) ctx.audio.play(CHOP_SOUND, { position: api.point('sternum', _w) });
       break;
     case CALL.stop:
       here(api, 'gear_rustle', 0.7);
@@ -887,16 +905,20 @@ const left: readonly HandKey[] = [
 /** The shake's cues, less its last (the energy blade's beam goes off at the click here, not in the shake). */
 const shake = shakeCues(SHAKE_AT).filter(c => !('call' in c && c.call === SHAKE_CALL.off));
 
-const cues: readonly Cue[] = [
+const cues: readonly Cue[] = ([
   { t: 0.05, say: 'victim' },
   { t: 0.22, call: CALL.rustle },
+  // The cut's sword whoosh peaks `SWING_LEAD` before `HIT` so the meteor chop does not bury it (katanaDisarm's pattern).
+  ...swingCues(HIT - SWING_LEAD, 'katana_swing_light', { volume: SWING_VOLUME }),
   { t: THUMB, call: CALL.thumb },
+  { t: +(HIT - SWING_LEAD - BRIGHT.peak).toFixed(3), sound: BRIGHT.id, volume: BRIGHT.volume },
   { t: DASH, call: CALL.dash },
   { t: DASH, fov: [5, 0.15] },
   { t: SHING, call: CALL.shing },
   { t: CLEAR, call: CALL.swing },
   // The flash and the line go on the frame before the blade reaches him (within one frame), while he is still in front.
   { t: FLASH, call: CALL.hit },
+  { t: HIT, call: CALL.chop },
   { t: HIT, shake: 0.12 },
   { t: HIT + 0.012, call: CALL.trailOff },
   { t: ARRIVE, call: CALL.stop },
@@ -910,7 +932,7 @@ const cues: readonly Cue[] = [
   { t: HOME, call: CALL.home },
   { t: KILL, call: CALL.split },
   { t: PART, call: CALL.part },
-];
+] as Cue[]).sort((a, b) => a.t - b.t);
 
 /**
  * Radians the look turns as the dash starts, toward the line (to the right: negative yaw), 0.8 of the line's angle, so it

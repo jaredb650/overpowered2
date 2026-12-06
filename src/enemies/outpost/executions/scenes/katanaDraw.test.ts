@@ -23,12 +23,12 @@ import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { bodyDir, cameraAt, checkScene, smoothAt, stepLegSmooth, stepsAt, type TimedKey } from '../scene';
 import draw, {
-  ARRIVE, BREATH, CALL_SOUNDS, CLEAR, DASH, DASH_LEN, DASH_SIDE, DRAW, FACE, FLASH, HIP, HIT, HOME, KILL, LAID, LENGTH, LIFT,
-  LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, STAND, STEPS, STOP, THUMB, TIP_ALONG,
+  ARRIVE, BREATH, BRIGHT, CALL_SOUNDS, CHOP_SOUND, CLEAR, DASH, DASH_LEN, DASH_SIDE, DRAW, FACE, FLASH, HIP, HIT, HOME, KILL, LAID, LENGTH, LIFT,
+  LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, SPLIT_SOUND, STAND, STEPS, STOP, SWING_LEAD, THUMB, TIP_ALONG,
   TURNED_BY, DROP_AT, SHORT, GUARD_KEYS, GUARD_KEYS_ENERGY, LIFT_KEYS, MOUTH_KEYS, OPEN_KEYS, DASH_YAW, DASH_ANGLE, TURNED_TO_LINE, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
   PLAIN, SIDE,
 } from './katanaDraw';
-import { SHAKE, SHAKE_CALL, SHAKE_SOUNDS } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SHAKE_SOUNDS, SWING_PEAK } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -140,9 +140,31 @@ describe('the quiet draw: its numbers', () => {
     }
   });
 
-  it('every sound is a catalog id (K21)', () => {
+  it('every sound is a catalog id; whoosh peaks 0.04 to 0.07 s before HIT and meteor chop sits on HIT (K21)', () => {
     for (const c of draw.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of [...CALL_SOUNDS, ...SHAKE_SOUNDS]) expect(isSound(id), id).toBe(true);
+    expect(isSound(BRIGHT.id)).toBe(true);
+    expect(CHOP_SOUND).toBe('katana_meteor_chop');
+    expect(SPLIT_SOUND).toBe('katana_split_full');
+    expect(CALL_SOUNDS).toContain(CHOP_SOUND);
+    expect(CALL_SOUNDS).toContain(SPLIT_SOUND);
+    // The sword whoosh (`katana_swing_light` + bright airy `BRIGHT.id`) peaks 0.04 to 0.07 s before `HIT`.
+    expect(SWING_LEAD).toBeGreaterThanOrEqual(0.04);
+    expect(SWING_LEAD).toBeLessThanOrEqual(0.07);
+    const swing = draw.cues.find(c => 'sound' in c && c.sound === 'katana_swing_light');
+    const bright = draw.cues.find(c => 'sound' in c && c.sound === BRIGHT.id);
+    expect(swing).toBeDefined();
+    expect(bright).toBeDefined();
+    const swingPeakBeforeHit = HIT - (swing!.t + SWING_PEAK.katana_swing_light);
+    const brightPeakBeforeHit = HIT - (bright!.t + BRIGHT.peak);
+    expect(swingPeakBeforeHit).toBeGreaterThanOrEqual(0.04 - 1e-6);
+    expect(swingPeakBeforeHit).toBeLessThanOrEqual(0.07 + 1e-6);
+    expect(brightPeakBeforeHit).toBeGreaterThanOrEqual(0.04 - 1e-6);
+    expect(brightPeakBeforeHit).toBeLessThanOrEqual(0.07 + 1e-6);
+    expect(draw.cues.some(c => 'call' in c && c.call === SHAKE_CALL.energySwing && c.t === swing!.t)).toBe(true);
+    // The meteor chop sits on the hit frame (`HIT`), and the split kill sound stays on `KILL`.
+    expect(draw.cues.some(c => 'call' in c && c.call === 'draw:chop' && Math.abs(c.t - HIT) < 1e-6)).toBe(true);
+    expect(draw.cues.some(c => 'call' in c && c.call === 'draw:split' && Math.abs(c.t - KILL) < 1e-6)).toBe(true);
     // The shake's beam-off is not used: the energy blade's beam goes at the click.
     expect(draw.cues.some(c => 'call' in c && c.call === SHAKE_CALL.off)).toBe(false);
     expect(draw.cues.find(c => 'fov' in c)).toEqual({ t: DASH, fov: [5, 0.15] });
@@ -648,26 +670,29 @@ describe('the quiet draw on the real Outpost', () => {
         expect(when(what), what).toBeLessThan(t + 1 / 60 + 1e-6);
       };
       near('gear_rustle', 0.22);
+      near('katana_swing_light', +(HIT - SWING_LEAD - SWING_PEAK.katana_swing_light).toFixed(3));
+      near(BRIGHT.id, +(HIT - SWING_LEAD - BRIGHT.peak).toFixed(3));
       near('blade_dash', DASH);
       near('camera.fovPunch', DASH);
       near('fx.dashStreaks', DASH);
-      near('sword_swing', CLEAR);
       near('fx.slash', FLASH);
       near('camera.addTrauma(0.12)', HIT);
       if (energy) {
+        near('katana_energy_swing', +(HIT - SWING_LEAD - SWING_PEAK.katana_swing_light).toFixed(3));
         near('katana_energy_off', HOME);
         near('lance_plasma', SHING);
-        expect(g.log.some(l => ['katana_thumb', 'katana_sheath', 'katana_click', 'flesh_slice', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake', 'katana_split_full'].includes(l.what))).toBe(false);
+        expect(g.log.some(l => ['katana_thumb', 'katana_sheath', 'katana_click', 'flesh_slice', CHOP_SOUND, 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake', SPLIT_SOUND].includes(l.what))).toBe(false);
         expect(g.katana).toContain('beam:0');
       } else {
         near('katana_thumb', THUMB);
         near('katana_shing', SHING);
         near('flesh_slice', FLASH);
+        near(CHOP_SOUND, HIT);
         near('blood_drip', 0.75);
         near('katana_exec_blood_shake', SHAKE_AT + SHAKE.whoosh);
         near('katana_sheath', POINT_IN);
         near('katana_click', HOME);
-        near('katana_split_full', KILL);
+        near(SPLIT_SOUND, KILL);
         near('blood_spray_jet', PART);
         // He does not bleed at the cut: no blood effect before the kill but the blade's own drip and flick.
         expect(g.log.some(l => l.what.startsWith('fx.bloodHit') && l.t < 0.7)).toBe(false);
