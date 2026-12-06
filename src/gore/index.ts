@@ -339,6 +339,7 @@ const isMachine = (char: CharacterInstance): boolean => machines.has(char.archet
 const armoredArchetypes = new Set([
   'trooper', 'gunner', 'brute', 'rocketeer', 'riot', 'bomber', 'burner',
   'warden', 'juggernaut', 'contractor', 'bailiff', 'bailiffHeavy', 'tiamat',
+  'ot_linked', 'ot_rook', 'ot_provost_coat', 'ot_provost_tunic', 'ot_mp',
 ]);
 const ragdollMaterialOf = (archetype: string): RagdollMaterial =>
   machines.has(archetype) ? 'machine' : armoredArchetypes.has(archetype) ? 'armored' : 'flesh';

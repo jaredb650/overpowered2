@@ -11,6 +11,7 @@
  * variants on later ordinals (round 30, 42+). Does NOT touch Foreclosure (`rivalFrame.ts`).
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../models';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { HumanoidBone as B } from '../../../../characters/rig';
 import { isGuest } from '../../../../core/coop';
@@ -716,10 +717,12 @@ function buildWarningRing(): { group: THREE.Group; fill: THREE.Mesh; matOuter: T
 
 /** Dresses Warrant Officer Rook when she climbs out on foot (flight helmet, amber visor, pilot harness over grey flight suit). */
 export function dressWarrantOfficerRook(e: Enemy, ctx?: Ctx | null): void {
+  if (swapEnemyArchetype(e, ctx, 'ot_rook', { clearPlates: true })) return;
   const char = e.char as unknown as (CharacterInstance & {
     attachProp?(bone: number, object: THREE.Object3D, untilReset?: boolean): void;
   }) | undefined;
   if (!char?.attachProp) return;
+  if (char.archetype === 'ot_rook') return;
   const mat = new ModelMaterials(ctx ?? (null as unknown as Ctx));
 
   const helmetB = new ModelBuilder()

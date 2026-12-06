@@ -23,6 +23,7 @@
  *  - Dark + sparking: destroyed (0 HP)
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../models';
 import { HumanoidBone as B, type GoreRegion } from '../../../../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type PhysicsSystem, type RayHit } from '../../../../core/contracts';
 import type { EnemyInstance } from '../../../../core/gameplay';
@@ -1021,6 +1022,144 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     return g;
   };
 
+  // Baked SDF Item 9 (`ot_item9`): keep the sculpted anatomical-mechanical cyborg mesh visible and mount ONLY
+  // flush dynamic HUD/gameplay overlays (5 part status lights, dorsal core shutters + hit cylinder, pulse shield arc,
+  // cannon muzzle charge ring & muzzle locator).
+  if (char.archetype === 'ot_item9') {
+    const sc = 1.12;
+    if (char.mesh) char.mesh.visible = true;
+    char.root.scale.setScalar(1);
+
+    // 1. Head: flush glowing bionic-eye lens ring & halo
+    const headG = attach(B.head, 'head');
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.020 * sc, 0.004 * sc, 8, 16), parts.head.lightMat);
+    eyeRing.position.set(-0.038 * sc, 0.090 * sc, 0.128 * sc);
+    headG.add(eyeRing);
+    const eyeHalo = new THREE.Mesh(new THREE.SphereGeometry(0.024 * sc, 10, 8), parts.head.haloMat);
+    eyeHalo.position.set(-0.038 * sc, 0.090 * sc, 0.128 * sc);
+    headG.add(eyeHalo);
+
+    // 2. Chest: dorsal reactor core cylinder (`rayKit` hittable) + sleek twin hinged armor shutters
+    const chestG = attach(B.chest, 'chest');
+    const coreMount = new THREE.Group();
+    coreMount.name = 'item9_backCore';
+    coreMount.position.set(0, (1.345 - 1.25) * sc, -0.205 * sc);
+    const coreInnerMat = new THREE.MeshStandardMaterial({
+      color: 0x26323d,
+      emissive: LIGHT_WHITE.clone(),
+      emissiveIntensity: 0.35,
+      metalness: 0.4,
+      roughness: 0.25,
+      toneMapped: false,
+    });
+    const coreHitMesh = addCyl(coreMount, 0.042 * sc, 0.042 * sc, 0.175 * sc, 14, coreInnerMat, 0, 0, -0.012 * sc);
+    coreHitMesh.name = 'item9_coreCylinder';
+    registerImpactPlate(coreHitMesh, 9);
+    addLightLine(coreMount, parts.core, 0.014 * sc, 0.155 * sc, 0.010 * sc, 0, 0, -0.056 * sc);
+
+    const shutterL = new THREE.Group();
+    shutterL.name = 'item9_coreShutterL';
+    shutterL.position.set(0.052 * sc, 0, -0.008 * sc);
+    addBox(shutterL, 0.048 * sc, 0.18 * sc, 0.016 * sc, M.brushed, -0.024 * sc, 0, -0.032 * sc);
+    coreMount.add(shutterL);
+
+    const shutterR = new THREE.Group();
+    shutterR.name = 'item9_coreShutterR';
+    shutterR.position.set(-0.052 * sc, 0, -0.008 * sc);
+    addBox(shutterR, 0.048 * sc, 0.18 * sc, 0.016 * sc, M.brushed, 0.024 * sc, 0, -0.032 * sc);
+    coreMount.add(shutterR);
+    chestG.add(coreMount);
+
+    // 3. Left arm: flush outer indicator ring + reactive frontal pulse shield arc (hidden until shieldActive > 0)
+    const fArmL = attach(B.foreArmL, 'foreArmL');
+    const emGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036 * sc, 0.005 * sc, 8, 16), parts.leftArm.lightMat);
+    emGlow.rotation.y = Math.PI / 2;
+    emGlow.position.set(0.102 * sc, -0.140 * sc, 0.016 * sc);
+    fArmL.add(emGlow);
+
+    const shieldGroup = new THREE.Group();
+    shieldGroup.name = 'item9_pulseShield';
+    shieldGroup.position.set(0.11, -0.16, 0.16);
+    shieldGroup.visible = false;
+    const shieldArcMat = new THREE.MeshBasicMaterial({
+      color: SHIELD_CYAN.clone(),
+      transparent: true,
+      opacity: 0.42,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const shieldFrameMat = new THREE.MeshStandardMaterial({
+      color: 0xccf6ff,
+      emissive: SHIELD_CYAN.clone(),
+      emissiveIntensity: 3.4,
+      roughness: 0.15,
+      metalness: 0.2,
+      toneMapped: false,
+    });
+    const arcGeo = new THREE.CylinderGeometry(0.68, 0.68, 1.32, 18, 1, true, -Math.PI * 0.34, Math.PI * 0.68);
+    const arcMesh = new THREE.Mesh(arcGeo, shieldArcMat);
+    arcMesh.position.set(-0.08, 0.12, -0.22);
+    shieldGroup.add(arcMesh);
+    for (const ry of [-0.54, 0, 0.54]) {
+      const ribGeo = new THREE.CylinderGeometry(0.69, 0.69, 0.028, 18, 1, true, -Math.PI * 0.34, Math.PI * 0.68);
+      const rib = new THREE.Mesh(ribGeo, shieldFrameMat);
+      rib.position.set(-0.08, 0.12 + ry, -0.22);
+      shieldGroup.add(rib);
+    }
+    fArmL.add(shieldGroup);
+
+    // 4. Right arm: cannon charge-up ring aligned with baked integrated burst cannon + muzzle Object3D
+    const fArmR = attach(B.foreArmR, 'foreArmR');
+    const cannonG = new THREE.Group();
+    cannonG.name = 'item9_armCannonOverlay';
+    const dx = -0.086, dy = -0.270, dz = 0.020;
+    const flen = Math.hypot(dx, dy, dz);
+    const dir = new THREE.Vector3(dx / flen, dy / flen, dz / flen);
+    cannonG.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+
+    const chargeMat = new THREE.MeshStandardMaterial({
+      color: 0x3b444d,
+      emissive: CHARGE_HOT.clone(),
+      emissiveIntensity: 0.1,
+      roughness: 0.2,
+      metalness: 0.4,
+      toneMapped: false,
+    });
+    const chargeRing = new THREE.Mesh(new THREE.TorusGeometry(0.041 * sc, 0.0065 * sc, 8, 18), chargeMat);
+    chargeRing.rotation.x = Math.PI / 2;
+    chargeRing.position.set(0, -(flen + 0.125) * sc, 0);
+    cannonG.add(chargeRing);
+    addLightLine(cannonG, parts.rightArm, 0.011 * sc, 0.19 * sc, 0.011 * sc, 0, -0.175 * sc, 0.056 * sc);
+
+    const cannonMuzzle = new THREE.Object3D();
+    cannonMuzzle.position.set(0, -(flen + 0.17) * sc, 0);
+    cannonG.add(cannonMuzzle);
+    fArmR.add(cannonG);
+
+    // 5. Legs: flush outer-thigh capacitor strips tracking `parts.legs` status
+    for (const side of [1, -1] as const) {
+      const thighG = attach(side === 1 ? B.thighL : B.thighR, side === 1 ? 'thighL' : 'thighR');
+      addLightLine(thighG, parts.legs, 0.009 * sc, 0.21 * sc, 0.011 * sc, side * 0.072 * sc, -0.21 * sc, 0.012 * sc);
+    }
+
+    return {
+      parts,
+      rootGroups,
+      shieldGroup,
+      shieldArcMat,
+      shieldFrameMat,
+      chargeMat,
+      shutterL,
+      shutterR,
+      coreHitMesh,
+      coreInnerMat,
+      cannonMuzzle,
+      coreOpenVisual: 0,
+      chargeVisual: 0,
+    };
+  }
+
   // Hide baked character mesh & default gear; our steel cyborg chassis replaces the silhouette cleanly.
   if (char.mesh) char.mesh.visible = false;
   char.root.scale.set(ITEM9_SCALE.x, ITEM9_SCALE.y, ITEM9_SCALE.z);
@@ -1872,6 +2011,7 @@ export class Item9System {
     e.barkAt = Infinity;
     e.footbound = false;
 
+    swapEnemyArchetype(e, this.ctx, 'ot_item9', { clearPlates: true });
     const state = createItem9State();
     const rig = buildItem9Body(e.char);
     const unit: LiveItem9 = {
