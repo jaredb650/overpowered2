@@ -26,7 +26,7 @@ import {
   victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
+  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
 
@@ -669,8 +669,9 @@ const CALL = {
 } as const;
 
 export const CALL_SOUNDS: readonly string[] = [
-  'exec_knife_stab', 'exec_stab_grunt', 'sword_flesh', 'flesh_slosh', 'exec_knife_twist', 'flesh_tear',
-  'exec_bleed_gush', 'gib_squelch', 'flesh_slice', 'bone_snap', 'blood_spray_jet', 'organ_splat', 'limb_thud', 'lance_plasma',
+  'katana_flesh_hit', 'exec_stab_grunt', 'flesh_slosh', 'katana_exec_stab_twist', 'flesh_tear',
+  'exec_bleed_gush', 'gib_squelch', 'katana_slice_half', 'bone_snap', 'blood_spray_jet', 'organ_splat', 'limb_thud',
+  'katana_energy_sear',
 ];
 
 const BACK_SPRAY_DIR: V3 = [0, 0, -1];
@@ -689,15 +690,15 @@ function cue(api: SceneApi, name: string): void {
       api.bodyDir(BACK_SPRAY_DIR, _d).normalize();
       if (energy) {
         ctx.fx.sparks(_c, _d, 16, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.25, volume: 0.45 });
+        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.gore.wound(api.char, {
           amount: 0, type: 'slash', point: _c.clone(), dir: _d.clone(), force: 0, source: 'execute_katanaSkewer', region: 'abdomen',
         }, 0.8);
         ctx.fx.bloodHit(_c, _d, 1.3);
         api.katana.blood(0.6);
-        ctx.audio.play('exec_knife_stab', { position: _c });
-        ctx.audio.play('sword_flesh', { position: _c, volume: 0.7 });
+        // The blade into his belly.
+        ctx.audio.play('katana_flesh_hit', { position: _c });
       }
       ctx.audio.play('exec_stab_grunt', { position: _c });
       break;
@@ -713,9 +714,9 @@ function cue(api: SceneApi, name: string): void {
       if (energy) {
         api.bodyDir(FRONT_DIR, _d).normalize();
         ctx.fx.sparks(_c, _d, 10, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.05, volume: 0.35 });
+        ctx.audio.play('katana_energy_sear', { position: _c, volume: 0.6 });
       } else {
-        ctx.audio.play('exec_knife_twist', { position: _c });
+        ctx.audio.play('katana_exec_stab_twist', { position: _c });
       }
       break;
     case CALL.tear: {
@@ -736,7 +737,7 @@ function cue(api: SceneApi, name: string): void {
       api.bodyDir([0, -0.1, 1], _d).normalize();
       if (energy) {
         ctx.fx.sparks(_c, _d, 18, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.35, volume: 0.45 });
+        ctx.audio.play('katana_energy_sear', { position: _c, volume: 0.8 });
       } else {
         ctx.fx.bloodHit(_c, _d, 2.0);
         ctx.fx.bloodJet(_c, _d, 1.4);
@@ -766,12 +767,13 @@ function cue(api: SceneApi, name: string): void {
       api.bodyDir(RIP_DIR, _d).normalize();
       if (energy) {
         ctx.fx.sparks(_c, _d, 26, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.4, volume: 0.55 });
+        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.fx.bloodHit(_c, _d, 2.8);
         ctx.fx.bloodJet(_c, _d, 2.2);
         ctx.fx.bloodSpray?.(_c, _d, 1.8);
-        ctx.audio.play('flesh_slice', { position: _c });
+        // The rip comes out through him and he peels apart: the katana's slice-in-two, the bone under it.
+        ctx.audio.play('katana_slice_half', { position: _c });
         ctx.audio.play('bone_snap', { position: _c });
         ctx.audio.play('blood_spray_jet', { position: _c });
       }
@@ -827,7 +829,8 @@ const left: readonly HandKey[] = [
 const cues: readonly Cue[] = [
   { t: 0.05, say: 'victim' },
   { t: 0.20, sound: 'gear_rustle' },
-  { t: THRUST, sound: 'katana_stab' },
+  // The thrust peaks as the blade goes in at IN; the rip's swing as it comes out through him at KILL.
+  ...swingCues(IN, 'katana_stab'),
   { t: IN, kick: [-0.03, 0] },
   { t: IN, shake: 0.22 },
   { t: IN, fov: [-3, 0.22] },
@@ -839,7 +842,7 @@ const cues: readonly Cue[] = [
   { t: TEAR_AT, call: CALL.tear },
   { t: PRE_CUT, call: CALL.precut },
   { t: 0.74, sound: 'gear_rustle', volume: 0.6 },
-  { t: RIP_START, sound: 'sword_swing', pitch: 0.78 },
+  ...swingCues(KILL, 'katana_swing_heavy'),
   { t: RIP_START, call: CALL.trailOn },
   { t: 0.84, call: CALL.crescent },
   { t: KILL, kick: [0.045, 0.025] },

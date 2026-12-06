@@ -18,7 +18,7 @@
  *              from above the player's head, past his neck, to belt height (`handTravelM`, >= 0.7 m), arms extending, the
  *              wrists firm with a snap at the end (`wristSharePct` < 30), the player's body dropping into it.
  *              Kill at 1.255: `api.sever('head')` at the neck joint; the head drops and rolls, the body collapses.
- *              The beheading sound (`katana_behead`: wet chop, neck crunch, head-off pop, then the blood).
+ *              The beheading sound (`katana_behead_full`: the owner's beheading over the wet chop, crunch, pop and blood).
  *   1.274–1.45 The blade stops low, settles with a small follow-through.
  *   1.45–2.10  THE SHAKE: the shared blood shake (`scenes/katanaShake.ts`), the weapon back at `drawAt: 1.95`.
  *
@@ -45,7 +45,7 @@ import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { ExecScene, HandKey, KatanaTurn, KillSpec, SceneApi, StepKey } from '../scene';
 import {
   OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS,
-  shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
+  shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
 
@@ -84,10 +84,13 @@ export const LENGTH = shakeLength(SHAKE_START);       // 2.10
 /** Victim yaw (rad) over the glide: strictly side-on facing screen left (-X), neck pointing straight left. */
 export const VICTIM_YAW = -Math.PI / 2;
 
-/** The kill's sound: the signature beheading stack (audio/catalog.ts), heard over everything else at the kill. */
-export const BEHEAD_SOUND = 'katana_behead';
+/**
+ * The kill's sound (audio/catalog.ts, owner 2026-12-06): the owner's own beheading (`katana_behead`) with the beheading's
+ * built layers under it 5 dB down (`katana_behead_layers`), as one stack, heard over everything else at the kill.
+ */
+export const BEHEAD_SOUND = 'katana_behead_full';
 /** Audio ids played through `hooks.cue` (checked against catalog in `katanaBehead.test.ts`). */
-export const HOOK_SOUNDS: readonly string[] = [BEHEAD_SOUND, 'lance_plasma', ...SHAKE_SOUNDS];
+export const HOOK_SOUNDS: readonly string[] = [BEHEAD_SOUND, 'katana_energy_sear', ...SHAKE_SOUNDS];
 
 // ---------------------------------------------------------------------------------------------
 // The victim (postures.ts: `braced` gives the hands-and-knees numbers, `fours`, `breath`, `quake`, `turn`)
@@ -965,10 +968,10 @@ function cue(api: SceneApi, name: string): void {
   api.bodyDir([0, 0.55, 0.84], _v0).normalize();
   if (api.energy) {
     ctx.fx.sparks(_at, _v0, 20, SPARK_COLOR);
-    ctx.audio.play('lance_plasma', { position: _at, pitch: 1.35, volume: 0.45 });
+    ctx.audio.play('katana_energy_sear', { position: _at });
   } else {
     ctx.fx.bloodHit(_at, _v0, 2.0);
-    // The beheading: wet chop, neck crunch, head-off pop, then the blood (one stack, the loudest thing at the kill).
+    // The beheading: the owner's recording over the wet chop, neck crunch, head-off pop and the blood (one stack).
     ctx.audio.play(BEHEAD_SOUND, { position: _at });
     katanaBeheadMetrics.beheadSounds++;
     api.katana.blood(1);
@@ -1083,8 +1086,9 @@ const scene: ExecScene = {
     { t: 0.62, sound: 'impact_concrete', at: 'sternum', pitch: 1.25, volume: 0.55 },
     { t: 0.62, sound: 'ragdoll_bump', at: 'sternum', pitch: 1.15, volume: 0.75 },
     { t: 0.85, sound: 'gear_rustle', at: 'nape', volume: 0.5 },
-    { t: 0.88, sound: 'sword_windup', at: 'nape', pitch: 0.85 },
-    { t: DROP_START, sound: 'sword_swing', at: 'nape', pitch: 0.8, volume: 0.7 },
+    { t: 0.88, sound: 'katana_guard_raise', at: 'nape' },
+    // The overhead chop's swing (the katana's cleave), peaking as the blade goes through his neck at KILL.
+    ...swingCues(KILL, 'katana_cleave', { at: 'nape', volume: 0.7 }),
     // `sever` runs before `kill` on the kill frame: the head off, the beheading sound, the blood (energy: sparks).
     { t: KILL, call: 'sever' },
     { t: KILL, kick: [-0.05, 0] },

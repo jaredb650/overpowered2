@@ -27,6 +27,7 @@ import stab, {
   KILL, LEFT_OFF, LENGTH, LOWER_FROM, MARK, PLUNGE, PULL_END, PULL_H, RIP, SHOW, SPRAY, START_H, TIP_ALONG, TOP_H,
   TWIST_FROM, TWIST_RAD, TWIST_TO, WIND, computeStabPose, plungeY, stabPose,
 } from './katanaStab';
+import { SHAKE_CALL, SWING_PEAK } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -95,6 +96,12 @@ describe('katanaStab: contract, timings, pool and sounds', () => {
   it('uses only valid catalog sound ids on every cue and call cue (K21)', () => {
     for (const c of stab.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
+    // The plunge's thrust (the katana's stab swing) peaks as the tip goes into his chest at ENTER, the energy swing beside it.
+    const swing = stab.cues.find(c => 'sound' in c && c.sound === 'katana_stab');
+    expect(swing?.t).toBe(+(ENTER - SWING_PEAK.katana_stab).toFixed(3));
+    expect(stab.cues.some(c => 'call' in c && c.call === SHAKE_CALL.energySwing && c.t === swing?.t)).toBe(true);
+    // Time order.
+    for (let i = 1; i < stab.cues.length; i++) expect(stab.cues[i]!.t).toBeGreaterThanOrEqual(stab.cues[i - 1]!.t);
   });
 
   it('is picked for downed and floor when holding the katana, and never allowed with other weapons', () => {
@@ -304,32 +311,31 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('flick:1');
     expect(f.calls).toContain('blood:0');
     expect(f.calls).toContain('blood:1');
-    expect(f.calls).toContain('sound:exec_knife_stab');
-    expect(f.calls).toContain('sound:sword_flesh');
-    expect(f.calls).toContain('sound:exec_knife_twist');
+    expect(f.calls).toContain('sound:katana_slice_kill');
+    expect(f.calls).toContain('sound:katana_exec_stab_twist');
     expect(f.calls).toContain('sound:flesh_slosh');
     expect(f.calls).toContain('sound:blood_spray_short');
-    expect(f.calls).toContain('sound:exec_knife_rip');
-    expect(f.calls).toContain('sound:katana_flick');
+    expect(f.calls).toContain('sound:katana_stab_rip');
+    expect(f.calls).toContain('sound:katana_exec_blood_shake');
     expect(f.calls).not.toContain('beam:0');
   });
 
-  it('energy blade: sparks, embers, lance_plasma, beam(0), katana_energy_off, zero blood and zero wet sounds', () => {
+  it('energy blade: sparks, embers, katana_energy_sear, beam(0), katana_energy_off, zero blood and zero wet sounds', () => {
     const f = fakeApi(true);
     stab.hooks!.begin!(f.api);
     f.calls.length = 0;
     for (const c of allCues) stab.hooks!.cue!(f.api, c);
     expect(f.calls).toContain('fx.sparks');
     expect(f.calls).toContain('fx.embers');
-    expect(f.calls).toContain('sound:lance_plasma');
-    expect(f.calls).toContain('sound:sword_swing');
+    expect(f.calls).toContain('sound:katana_energy_sear');
+    expect(f.calls).toContain('sound:katana_energy_swing');
     expect(f.calls).toContain('sound:katana_energy_off');
     expect(f.calls).toContain('beam:0');
     expect(f.calls).toContain('flick:1');
     const forbidden = [
       'gore.wound', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
-      'sound:sword_flesh', 'sound:exec_knife_twist', 'sound:flesh_slosh',
-      'sound:blood_spray_short', 'sound:exec_knife_rip', 'sound:katana_flick',
+      'sound:katana_slice_kill', 'sound:katana_exec_stab_twist', 'sound:flesh_slosh',
+      'sound:blood_spray_short', 'sound:katana_stab_rip', 'sound:katana_exec_blood_shake',
     ];
     for (const bad of forbidden) expect(f.calls, bad).not.toContain(bad);
     expect(f.calls.some(c => c.startsWith('gore.bleedWound'))).toBe(false);

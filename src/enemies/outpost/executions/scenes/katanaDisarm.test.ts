@@ -27,7 +27,7 @@ import disarm, {
   SHAKE_AT, SHOW, SPRAY_DIR, THROAT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, TURN_WINDOW, WIND1, WIND2,
   cut2Smooth, disarmFrame, disarmPose, through3,
 } from './katanaDisarm';
-import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -120,6 +120,11 @@ describe('katanaDisarm: its numbers', () => {
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
     const call = (name: string) => (disarm.cues.find(c => 'call' in c && c.call === name) as { t: number } | undefined)?.t ?? NaN;
     expect(call('disarm:bat')).toBe(BAT);
+    // Each swing (the katana's light swing) peaks on its hit, with the energy blade's swing call beside it.
+    const swings = disarm.cues.filter(c => 'sound' in c && c.sound === 'katana_swing_light').map(c => c.t);
+    expect(swings).toEqual([BAT - SWING_PEAK.katana_swing_light, THROAT - SWING_PEAK.katana_swing_light].map(t => +t.toFixed(3)));
+    for (const t of swings) expect(disarm.cues.some(c => 'call' in c && c.call === SHAKE_CALL.energySwing && c.t === t)).toBe(true);
+    expect(disarm.cues.some(c => 'sound' in c && c.sound === 'sword_swing')).toBe(false);
     expect(call('disarm:trailOn')).toBe(CUT2);
     expect(call('disarm:throat')).toBe(THROAT);
     expect(call('disarm:trailOff')).toBe(TRAIL_OFF);
@@ -526,8 +531,10 @@ describe('katanaDisarm on the real Outpost', () => {
         expect(g.gore.wound).not.toHaveBeenCalled();
         expect(g.katana).not.toContain('blood:1');
         expect(g.katana).toContain('beam:0');
-        expect(g.log.some(l => l.what.startsWith('fx.lensBlood') || l.what === 'flesh_slice' || l.what === 'katana_throat' || l.what === 'blood_drip')).toBe(false);
-        expect(g.log.some(l => l.what === 'lance_plasma')).toBe(true);
+        expect(g.log.some(l => l.what.startsWith('fx.lensBlood') || l.what === 'katana_flesh_hit' || l.what === 'katana_throat' || l.what === 'blood_drip')).toBe(false);
+        expect(g.log.some(l => l.what === 'katana_energy_sear')).toBe(true);
+        expect(g.log.some(l => l.what === 'katana_deflect_block')).toBe(true);
+        expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(true);
         expect(g.log.some(l => l.what.startsWith('fx.sparks'))).toBe(true);
       } else {
         expect(g.gore.clutchWound).toHaveBeenCalledTimes(1);
@@ -535,8 +542,9 @@ describe('katanaDisarm on the real Outpost', () => {
         expect(g.katana.indexOf('blood:1')).toBeGreaterThan(-1);
         expect(g.katana.indexOf('blood:0')).toBeGreaterThan(g.katana.indexOf('blood:1'));
         expect(g.log.some(l => l.what.startsWith('fx.lensBlood'))).toBe(true);
-        expect(g.log.some(l => l.what === 'katana_clang')).toBe(true);
-        expect(g.log.some(l => l.what === 'flesh_slice')).toBe(true);
+        expect(g.log.some(l => l.what === 'katana_deflect_block')).toBe(true);
+        expect(g.log.some(l => l.what === 'katana_flesh_hit')).toBe(true);
+        expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(false);
         expect(g.log.some(l => l.what === 'katana_throat')).toBe(true);
       }
 

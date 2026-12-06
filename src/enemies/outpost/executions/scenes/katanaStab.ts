@@ -25,7 +25,7 @@ import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
   type Cue, type ExecScene, type HandKey, type SceneApi, type V3,
 } from '../scene';
-import { OUT_L, OUT_R } from './katanaShake';
+import { OUT_L, OUT_R, shakeCue, swingCues } from './katanaShake';
 
 // ---------------------------------------------------------------------------------------------
 // Times (seconds from the tap)
@@ -470,8 +470,8 @@ const CALL = {
 
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = [
-  'exec_knife_stab', 'sword_flesh', 'exec_knife_twist', 'flesh_slosh', 'blood_spray_short',
-  'exec_knife_rip', 'katana_flick', 'sword_swing', 'lance_plasma', 'katana_energy_off',
+  'katana_slice_kill', 'katana_exec_stab_twist', 'flesh_slosh', 'blood_spray_short',
+  'katana_stab_rip', 'katana_exec_blood_shake', 'katana_energy_swing', 'katana_energy_sear', 'katana_energy_off',
 ];
 
 function cue(api: SceneApi, name: string): void {
@@ -480,6 +480,8 @@ function cue(api: SceneApi, name: string): void {
     readChest(api);
     captureHorizontalFrame(api, false);
   }
+  // The energy blade's swing over the plunge's (`swingCues`).
+  if (shakeCue(api, name)) return;
   switch (name) {
     case CALL.trailOn:
       katana.trail(true);
@@ -504,27 +506,26 @@ function cue(api: SceneApi, name: string): void {
       if (energy) {
         ctx.fx.sparks(_H, UP, 18, SPARK);
         ctx.fx.embers(_H, 12, 0.5);
-        ctx.audio.play('lance_plasma', { position: _H, pitch: 1.3, volume: 0.45 });
-        ctx.audio.play('exec_knife_stab', { position: _H, volume: 0.55 });
+        ctx.audio.play('katana_energy_sear', { position: _H });
       } else {
         ctx.fx.bloodHit(_H, UP, 1.6);
-        ctx.audio.play('exec_knife_stab', { position: _H });
-        ctx.audio.play('sword_flesh', { position: _H });
+        // The killing plunge: the katana's killing hit, as the game's own killing stab is heard (Melee).
+        ctx.audio.play('katana_slice_kill', { position: _H });
       }
       break;
     case CALL.twist:
       if (energy) {
         ctx.fx.sparks(_H, UP, 10, SPARK);
-        ctx.audio.play('lance_plasma', { position: _H, pitch: 1.15, volume: 0.35 });
+        ctx.audio.play('katana_energy_sear', { position: _H, volume: 0.6 });
       } else {
-        ctx.audio.play('exec_knife_twist', { position: _H });
+        ctx.audio.play('katana_exec_stab_twist', { position: _H });
       }
       break;
     case CALL.spray:
       if (energy) {
         ctx.fx.sparks(_H, UP, 20, SPARK);
         ctx.fx.embers(_H, 14, 0.6);
-        ctx.audio.play('lance_plasma', { position: _H, pitch: 1.45, volume: 0.35 });
+        ctx.audio.play('katana_energy_sear', { position: _H, volume: 0.5 });
       } else {
         ctx.fx.bloodJet(_H, UP, 1.6);
         _sprayDir.copy(UP).addScaledVector(_right, 0.45).normalize();
@@ -536,9 +537,10 @@ function cue(api: SceneApi, name: string): void {
       break;
     case CALL.rip:
       if (energy) {
-        ctx.audio.play('lance_plasma', { position: _H, pitch: 1.5, volume: 0.3 });
+        ctx.audio.play('katana_energy_sear', { position: _H, volume: 0.45 });
       } else {
-        ctx.audio.play('exec_knife_rip', { position: _H });
+        // The blade pulled out of him.
+        ctx.audio.play('katana_stab_rip', { position: _H });
       }
       break;
     case CALL.clear:
@@ -556,12 +558,7 @@ function cue(api: SceneApi, name: string): void {
       break;
     case CALL.whoosh:
       katana.tip(_tip);
-      if (energy) {
-        ctx.audio.play('sword_swing', { position: _tip, pitch: 1.8, volume: 0.7 });
-        ctx.audio.play('lance_plasma', { position: _tip, pitch: 1.6, volume: 0.25 });
-      } else {
-        ctx.audio.play('katana_flick', { position: _tip });
-      }
+      ctx.audio.play(energy ? 'katana_energy_swing' : 'katana_exec_blood_shake', { position: _tip });
       break;
     case CALL.flick:
       api.flick(1.0);
@@ -615,8 +612,9 @@ const cues: readonly Cue[] = [
   { t: 0.03, say: 'victim' },
   { t: SHOW, sound: 'gear_rustle', at: 'core', volume: 0.6 },
   { t: 0.26, sound: 'vox_pain', at: 'core', volume: 0.6 },
-  { t: PLUNGE, sound: 'katana_stab', at: 'core' },
   { t: PLUNGE, call: CALL.trailOn },
+  // The plunge's thrust peaks as the tip goes into his chest at ENTER.
+  ...swingCues(ENTER, 'katana_stab', { at: 'core' }),
   { t: MARK, call: CALL.mark },
   { t: KILL, shake: 0.28 },
   { t: KILL, kick: [-0.022, 0] },

@@ -24,6 +24,7 @@ import katanaSpin, {
   SHAKE_START, SLICE_PLANE, TRAIL_ALPHA, TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha,
   camYawOffset,
 } from './katanaSpin';
+import { SWING_PEAK } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -73,11 +74,14 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     for (const k of katanaSpin.victim) {
       expect(k.shape.flare ?? 0).toBe(0);
     }
-    const cueSounds = ['gear_rustle', 'katana_tornado', 'sword_swing', ...CALL_SOUNDS, ...SHAKE_SOUNDS];
+    const cueSounds = ['gear_rustle', 'katana_tornado', 'katana_swing_heavy', ...CALL_SOUNDS, ...SHAKE_SOUNDS];
     for (const id of cueSounds) expect(isSound(id)).toBe(true);
     const has = (t: number, f: (c: Cue) => boolean) => katanaSpin.cues.some(c => Math.abs(c.t - t) < 1e-6 && f(c));
     expect(has(0.40, c => 'sound' in c && c.sound === 'katana_tornado')).toBe(true);
-    expect(has(CUT_START, c => 'sound' in c && c.sound === 'sword_swing')).toBe(true);
+    expect(has(0.40, c => 'call' in c && c.call === SHAKE_CALL.energySwing)).toBe(true);
+    // The waist cut's swing stack peaks on the cut through him (SWING_PEAK).
+    expect(has(KILL - SWING_PEAK.katana_swing_heavy, c => 'sound' in c && c.sound === 'katana_swing_heavy')).toBe(true);
+    expect(has(KILL - SWING_PEAK.katana_swing_heavy, c => 'call' in c && c.call === SHAKE_CALL.energySwing)).toBe(true);
     expect(has(KILL, c => 'call' in c && c.call === 'killFx')).toBe(true);
     expect(has(SHAKE_START + SHAKE.whoosh, c => 'call' in c && c.call === SHAKE_CALL.whoosh)).toBe(true);
   });
@@ -359,7 +363,7 @@ describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geome
     expect(f.fxBlood).not.toHaveBeenCalled();
     expect(f.fxSparks).toHaveBeenCalledTimes(2);
     expect(f.bloodCalls.every(b => b === 0)).toBe(true);
-    expect(f.audioPlays).toEqual(['lance_plasma', 'sword_swing', 'lance_plasma', 'katana_energy_off']);
+    expect(f.audioPlays).toEqual(['katana_energy_sear', 'katana_energy_swing', 'katana_energy_off']);
     expect(f.beam).toHaveBeenCalledWith(0);
     expect(f.crescents).toEqual([{ kind: 'wave', arc: -2.6 }]);
     expect(f.flicks).toEqual([1.2]);
@@ -566,11 +570,12 @@ describe('katanaSpin on the real Outpost', () => {
       expect(g.bloods.some(t => Math.abs(t - KILL) <= 1 / 60 + 1e-6)).toBe(true);
       const at = (what: string) => g.log.find(l => l.what.startsWith(what))?.t ?? NaN;
       expect(at('katana_tornado')).toBeGreaterThanOrEqual(0.40 - 1e-6);
-      expect(at('sword_swing')).toBeGreaterThanOrEqual(CUT_START - 1e-6);
+      expect(at('katana_swing_heavy')).toBeGreaterThanOrEqual(KILL - SWING_PEAK.katana_swing_heavy - 1e-6);
+      expect(at('katana_swing_heavy')).toBeLessThan(KILL - SWING_PEAK.katana_swing_heavy + 1 / 60 + 1e-6);
       expect(at('fx.slash')).toBeGreaterThanOrEqual(CRESCENT_AT - 1e-6);
-      expect(at('flesh_slice')).toBeGreaterThanOrEqual(KILL - 1e-6);
+      expect(at('katana_slice_half')).toBeGreaterThanOrEqual(KILL - 1e-6);
       expect(at('blood_spill')).toBeGreaterThanOrEqual(SHAKE_START - 1e-6);
-      expect(at('katana_flick')).toBeGreaterThanOrEqual(SHAKE_START + 0.15 - 1e-6);
+      expect(at('katana_exec_blood_shake')).toBeGreaterThanOrEqual(SHAKE_START + 0.15 - 1e-6);
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
       expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
@@ -594,7 +599,8 @@ describe('katanaSpin on the real Outpost', () => {
     expect(g.bloods.length).toBe(0);
     expect(g.sparks.length).toBe(2);
     expect(g.log.some(l => l.what.startsWith('blood_'))).toBe(false);
-    expect(g.log.some(l => l.what === 'lance_plasma')).toBe(true);
+    expect(g.log.some(l => l.what === 'katana_energy_sear')).toBe(true);
+    expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(true);
     expect(TRAIL_END).toBeGreaterThan(CUT_END);
     expect(PROP_SHOW).toBeLessThan(COIL_START);
   });

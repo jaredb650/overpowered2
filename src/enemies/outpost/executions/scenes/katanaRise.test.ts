@@ -28,7 +28,7 @@ import rise, {
   PASS_MAX, PASS_MIN, READY, SHAKE_AT, SHOW, SKIN, SLICE, STOP, SWING_NORMAL, SWING_TILT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, WIND,
   clipAt, riseFrame, risePose, through, type PlaneKey,
 } from './katanaRise';
-import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -141,10 +141,11 @@ describe('the rising split: its numbers', () => {
 
   it('every sound is a catalog id, at the table\'s times (K21)', () => {
     const at = (id: string): number => (rise.cues.find(c => 'sound' in c && c.sound === id) as { t: number } | undefined)?.t ?? NaN;
-    expect(at('sword_windup')).toBe(0.24);
+    expect(at('katana_guard_raise')).toBe(0.24);
     expect(at('gear_rustle')).toBe(0.26);
-    expect(at('sword_swing')).toBe(CUT);
-    expect((rise.cues.find(c => 'sound' in c && c.sound === 'sword_swing') as { pitch?: number }).pitch).toBe(0.8);
+    // The swing stack peaks on the cut through him (SWING_PEAK), the energy blade's own swing with it.
+    expect(at('katana_swing_heavy')).toBeCloseTo(KILL - SWING_PEAK.katana_swing_heavy, 6);
+    expect(rise.cues.some(c => 'call' in c && c.call === SHAKE_CALL.energySwing && Math.abs(c.t - at('katana_swing_heavy')) < 1e-9)).toBe(true);
     for (const c of rise.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
     const call = (name: string): number => (rise.cues.find(c => 'call' in c && c.call === name) as { t: number } | undefined)?.t ?? NaN;
@@ -756,7 +757,7 @@ describe('the rising split: the hooks', () => {
     for (const name of ['rise:trailOn', 'rise:crescent', 'rise:slice', 'rise:part', 'rise:trailOff']) rise.hooks!.cue!(f.api, name);
     rise.hooks!.killed!(f.api);
     expect(f.calls).toEqual([
-      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:flesh_slice', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
+      'trail:true', 'crescent:slice:2.4:1.2:heavy', 'bloodHit:2', 'sound:katana_slice_half', 'sound:blood_spray_jet', 'trail:false', 'blood:1',
     ]);
   });
 
@@ -768,9 +769,9 @@ describe('the rising split: the hooks', () => {
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) rise.hooks!.cue!(f.api, name);
     expect(f.calls).toContain('crescent:slice:2.4:1.2:wave');
     expect(f.calls).toContain('sparks:18');
-    expect(f.calls).toContain('sound:lance_plasma');
+    expect(f.calls).toContain('sound:katana_energy_sear');
     expect(f.calls).toContain('beam:0');
-    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:flesh_slice' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
+    expect(f.calls.some(c => c.startsWith('bloodHit') || c === 'sound:katana_slice_half' || c === 'sound:blood_spray_jet' || c === 'sound:blood_drip')).toBe(false);
   });
 });
 
@@ -975,22 +976,24 @@ describe('the rising split on the real Outpost', () => {
           expect(at(what), what).toBeGreaterThanOrEqual(t - 1e-6);
           expect(at(what), what).toBeLessThan(t + 1 / 60 + 1e-6);
         };
-        near('sword_windup', 0.24);
+        near('katana_guard_raise', 0.24);
         near('gear_rustle', 0.26);
-        near('sword_swing', CUT);
+        near('katana_swing_heavy', KILL - SWING_PEAK.katana_swing_heavy);
         near('fx.slash', 0.51);
         near('camera.addTrauma(0.35)', KILL);
         near('camera.kick(0.04,0.02)', KILL);
         if (energy) {
           near('fx.sparks', KILL);
-          near('lance_plasma', KILL);
+          near('katana_energy_swing', KILL - SWING_PEAK.katana_swing_heavy);
+          near('katana_energy_sear', KILL);
           near('katana_energy_off', SHAKE_AT + SHAKE.lower);
-          expect(g.log.some(l => ['flesh_slice', 'blood_spray_jet', 'blood_drip', 'katana_flick'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
+          expect(g.log.some(l => ['katana_slice_half', 'blood_spray_jet', 'blood_drip', 'katana_exec_blood_shake'].includes(l.what) || l.what.startsWith('fx.bloodHit'))).toBe(false);
         } else {
           near('fx.bloodHit', KILL);
-          near('flesh_slice', KILL);
+          near('katana_slice_half', KILL);
           near('blood_spray_jet', PART);
-          near('katana_flick', SHAKE_AT + SHAKE.whoosh);
+          near('katana_exec_blood_shake', SHAKE_AT + SHAKE.whoosh);
+          expect(g.log.some(l => l.what === 'katana_energy_swing')).toBe(false);
           near('blood_drip', SHAKE_AT + SHAKE.drip);
           expect(g.log.some(l => l.what.startsWith('fx.sparks'))).toBe(false);
         }

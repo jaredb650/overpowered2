@@ -1437,3 +1437,28 @@ hands, his posture through the real animator (`armCheck`'s `posed`): nothing ove
 0.3 m step (worst wrists 31 to 44 deg, edge within 5 deg). The scene test (`katanaBehead.test.ts`) holds `victimStill < 0.15
 s`, palms within 3 cm of the floor sliding under 1 cm, hands travelling at least 0.7 m in the chop, the wrist share under
 30 %, the beheading sound once on the kill frame with nothing else, and the alignment numbers.
+
+### The katana scenes' sounds (the katana's own set, 2026-12-06)
+
+Every katana scene plays the katana's own sounds (`sfx/katana`, docs/notes/audio.md), as the owner asked in the katana makeover.
+The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layers, cloth) stay as built.
+
+- **Swings** are the game's own swing stacks, unchanged, and each is cued so its loudest moment lands on the hit:
+  `swingCues(hit, id)` in `katanaShake.ts` starts it `SWING_PEAK[id]` early (Melee.ts `SOUND_PEAK`: light 0.09 s, heavy
+  0.095, stab 0.03, cleave 0.05, tornado 0.09), and adds a `SHAKE_CALL.energySwing` call on the same time that plays
+  `katana_energy_swing` over it when the energy blade is fitted (`shakeCue`). Rise and spin: `katana_swing_heavy` on KILL;
+  spin's spin itself `katana_tornado` (0.40, with the energy call); disarm: `katana_swing_light` on BAT and on THROAT;
+  gut and rip: `katana_stab` on IN, `katana_swing_heavy` on KILL; stab: `katana_stab` on ENTER; beheading: `katana_cleave`
+  on KILL (0.7, at the nape). The raise before a big cut (rise 0.24, beheading 0.88) is `katana_guard_raise`.
+- **Blade into a body:** `katana_flesh_hit` (gut-and-rip's thrust, disarm's throat cut). **A killing hit:** `katana_slice_kill`
+  (the stab's plunge, as the game hears its own killing stab). **A body in two:** `katana_slice_half` (rise, spin, the
+  gut-and-rip's peel at KILL). **The twist:** `katana_exec_stab_twist` (stab, gut and rip). **Blade pulled out:**
+  `katana_stab_rip` (stab's RIP). **Blood shake:** `katana_exec_blood_shake` (`katanaShake.ts` and the stab's own flick).
+- **Disarm's bat** on the rifle: `katana_deflect_block` (steel on steel; `katana_hit_armor` carries a body's thump).
+- **Energy blade:** `katana_energy_sear` wherever steel would draw blood (quieter on the twist, spray and pull-out: 0.6,
+  0.5, 0.45), `katana_energy_swing` for swings and the flick; `katana_energy_off` (the beam going out) stays.
+- **The beheading** plays `katana_behead_full`: the owner's `katana_behead` with v3's built layers (`katana_behead_layers`)
+  5 dB under it, one stack (audio.md has the measurements).
+- `api.sever` makes no sound of its own (gore's `sever` is silent for `melee`), so a scene that takes a part off plays its
+  sound itself. No merged scene draws or sheathes on screen, so `katana_draw`, `katana_shing` and `katana_sheath` are not
+  cued yet; the weapon's own draw plays when it comes back (`drawAt`).

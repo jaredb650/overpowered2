@@ -18,7 +18,7 @@ import {
   type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft,
+  OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft,
   shakeLength, shakeRightOut, shakeTurn, type ShakeHold,
 } from './katanaShake';
 
@@ -234,7 +234,7 @@ const LEFT_KEYS: readonly HandKey[] = [
 ];
 
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['flesh_slice', 'blood_drip', 'blood_spill', 'blood_spray_jet', 'lance_plasma'];
+export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_drip', 'blood_spill', 'blood_spray_jet', 'katana_energy_sear'];
 
 // ---------------------------------------------------------------------------------------------
 // Scene definition
@@ -288,8 +288,10 @@ const katanaSpin: ExecScene = {
     { t: COIL_END, call: 'precut' },
     { t: TURN_START, call: 'trailOn' },
     { t: 0.40, sound: 'katana_tornado' },
+    { t: 0.40, call: SHAKE_CALL.energySwing },
     { t: 0.40, fov: [4, 0.30] },
-    { t: CUT_START, sound: 'sword_swing', pitch: 0.75 },
+    // The waist cut's swing, peaking as the blade goes through him at KILL.
+    ...swingCues(KILL, 'katana_swing_heavy'),
     { t: CRESCENT_AT, call: 'crescent' },
     { t: KILL, shake: 0.35 },
     { t: KILL, kick: [0, 0.04] },
@@ -383,10 +385,11 @@ const katanaSpin: ExecScene = {
         api.bodyDir([-1, 0, 0], _fxDir).normalize();
         if (api.energy) {
           api.ctx.fx.sparks(_fxPos, _fxDir, 18, SPARK);
-          api.ctx.audio.play('lance_plasma', { position: _fxPos, pitch: 1.3, volume: 0.4 });
+          api.ctx.audio.play('katana_energy_sear', { position: _fxPos });
         } else {
           api.ctx.fx.bloodHit(_fxPos, _fxDir, 1.0);
-          api.ctx.audio.play('flesh_slice', { position: _fxPos });
+          // Cut in two at the waist: the katana's slice-in-two.
+          api.ctx.audio.play('katana_slice_half', { position: _fxPos });
           api.katana.blood(1);
         }
       } else if (name === 'beatDrip') {

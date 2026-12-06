@@ -45,7 +45,7 @@ import {
   victimPoint, type Body, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
+  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
 
@@ -459,7 +459,7 @@ function frame(api: SceneApi, t: number): void {
 const SPARK = 0x8fe6ff;
 const CALL = { trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff' } as const;
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['flesh_slice', 'blood_spray_jet', 'lance_plasma'];
+export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_spray_jet', 'katana_energy_sear'];
 /** The way the blade goes through him, his body axes: up, to his right, a little back. */
 const CUT_DIR: V3 = [-0.5, 0.8, -0.3];
 const _c = new THREE.Vector3();
@@ -485,10 +485,11 @@ function cue(api: SceneApi, name: string): void {
       api.bodyDir(CUT_DIR, _d).normalize();
       if (energy) {
         ctx.fx.sparks(_c, _d, 18, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.3, volume: 0.4 });
+        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.fx.bloodHit(_c, _d, 2);
-        ctx.audio.play('flesh_slice', { position: _c });
+        // He comes apart in two: the katana's slice-in-two.
+        ctx.audio.play('katana_slice_half', { position: _c });
       }
       break;
     case CALL.part:
@@ -538,9 +539,10 @@ const left: readonly HandKey[] = [
 
 const cues: readonly Cue[] = [
   { t: 0.05, say: 'victim' },
-  { t: 0.24, sound: 'sword_windup' },
+  { t: 0.24, sound: 'katana_guard_raise' },
   { t: 0.26, sound: 'gear_rustle' },
-  { t: CUT, sound: 'sword_swing', pitch: 0.8 },
+  // The rising cut's swing, peaking as the blade goes through him at KILL.
+  ...swingCues(KILL, 'katana_swing_heavy'),
   { t: CUT, call: CALL.trailOn },
   { t: 0.51, call: CALL.crescent },
   { t: KILL, shake: 0.35 },

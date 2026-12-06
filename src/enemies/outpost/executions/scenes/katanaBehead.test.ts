@@ -29,7 +29,7 @@ import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { checkScene, ROOT_STILL, type Cue, type ExecScene, type PickFacts, type SceneApi } from '../scene';
-import { shakePose, shakeTurn } from './katanaShake';
+import { SWING_PEAK, shakePose, shakeTurn } from './katanaShake';
 import katanaBehead, {
   BEHEAD_SOUND, DRAW, DROP_END, DROP_START, GRAB_CLAMP, GRAB_START, HOOK_SOUNDS, JOIN_HILT, KILL, KILL_SPEC, LENGTH,
   PIN_END, PROP_OFF, PROP_ON, RAISE_END, SETTLE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START,
@@ -118,8 +118,12 @@ describe('katanaBehead v2: contract, timings, weights and posture rules', () => 
     expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'impact_concrete' && c.t >= 0.55 && c.t <= 0.68)).toBe(true);
     expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'ragdoll_bump' && c.t >= 0.55 && c.t <= 0.68)).toBe(true);
     // Raise, swing, kill, spray, and shared blood shake.
-    expect(has(JOIN_HILT, c => 'sound' in c && c.sound === 'sword_windup')).toBe(true);
-    expect(has(DROP_START, c => 'sound' in c && c.sound === 'sword_swing')).toBe(true);
+    expect(has(JOIN_HILT, c => 'sound' in c && c.sound === 'katana_guard_raise')).toBe(true);
+    // The overhead chop's swing (the katana's cleave) peaks as the blade goes through his neck, the energy swing beside it.
+    expect(has(KILL - SWING_PEAK.katana_cleave, c => 'sound' in c && c.sound === 'katana_cleave')).toBe(true);
+    expect(has(KILL - SWING_PEAK.katana_cleave, c => 'call' in c && c.call === SHAKE_CALL.energySwing)).toBe(true);
+    // The owner's beheading over the built layers, as one stack (owner, 2026-12-06).
+    expect(BEHEAD_SOUND).toBe('katana_behead_full');
     expect(has(KILL, c => 'call' in c && c.call === 'sever')).toBe(true);
     // The kill's sound is the beheading stack, played by the `sever` call; nothing else is played on the kill frame.
     expect(HOOK_SOUNDS).toContain(BEHEAD_SOUND);
@@ -705,11 +709,14 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
       expect(g.props).toContain('katana:R:true');
       expect(g.props).toContain('katana:R:false');
 
-      // The beheading sound, once, on the kill frame; no other sound with it.
+      // The beheading sound, once, on the kill frame; no other sound with it but the chop's swing, which peaks on it.
       const behead = g.log.filter(l => l.what === BEHEAD_SOUND);
       expect(behead.length).toBe(1);
       expect(Math.abs(behead[0]!.t - KILL)).toBeLessThanOrEqual(1 / 60 + 1e-6);
-      expect(g.log.filter(l => !l.what.startsWith('camera.') && l.what !== BEHEAD_SOUND && Math.abs(l.t - behead[0]!.t) < 0.05)).toEqual([]);
+      expect(g.log.filter(l => !l.what.startsWith('camera.') && l.what !== BEHEAD_SOUND && l.what !== 'katana_cleave' && Math.abs(l.t - behead[0]!.t) < 0.05)).toEqual([]);
+      const swing = g.log.find(l => l.what === 'katana_cleave');
+      expect(swing!.t).toBeGreaterThanOrEqual(KILL - SWING_PEAK.katana_cleave - 1e-6);
+      expect(swing!.t).toBeLessThan(KILL - SWING_PEAK.katana_cleave + 1 / 60 + 1e-6);
 
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
@@ -719,7 +726,7 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
     });
   }
 
-  it('energy blade: sparks + lance_plasma on kill & flick, beam off, zero blood calls, scorch flick line (K20)', () => {
+  it('energy blade: sparks + the energy sear on kill, the energy swing on chop & flick, beam off, zero blood calls, scorch flick line (K20)', () => {
     const g = game(true);
     const s = g.man('surrendered');
     g.run(0.3);
@@ -729,9 +736,10 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
     expect(g.bloodHits.length).toBe(0);
     expect(g.sparksCalls.length).toBe(2); // kill + flick
     expect(g.flicks).toEqual([{ length: 1.2, kind: 'scorch' }]);
-    expect(g.log.filter(l => l.what === 'lance_plasma').length).toBe(2); // kill + flick
+    expect(g.log.filter(l => l.what === 'katana_energy_sear').length).toBe(1); // kill
+    expect(g.log.filter(l => l.what === 'katana_energy_swing').length).toBe(2); // chop + flick
     expect(g.log.some(l => l.what === 'katana_energy_off')).toBe(true);
     expect(g.hands.beam).toHaveBeenCalledWith(0);
-    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip' || l.what === 'sword_flesh' || l.what === BEHEAD_SOUND)).toBe(false);
+    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip' || l.what === 'katana_behead' || l.what === BEHEAD_SOUND)).toBe(false);
   });
 });

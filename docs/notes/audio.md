@@ -120,8 +120,8 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_energy_swing` | 2 takes (Pass 1) | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |
 | `katana_energy_hum` | loop (Pass 1) | 0.15 | The energy blade's hum while it is out (`ENERGY.hum`, played at 0.1, pitch 1, 1.12 in a swing): the take's last 150 ms crossfaded into its head, 1.75 s, loudness 0.137 |
 | `katana_exec_draw_quiet` | 2 takes (Pass 3) | 0.12 | Not played yet: for the katana executions, a slow quiet draw |
-| `katana_exec_stab_twist` | 2 takes (Pass 3) | 0.24 | Not played yet: an execution's chest stab, twist and pull-out |
-| `katana_exec_blood_shake` | 2 takes (Pass 3) | 0.14 | Not played yet: the blood flicked off the blade |
+| `katana_exec_stab_twist` | 2 takes (Pass 3) | 0.24 | The twist in a body: the katana scenes' stab-and-twist (`katanaStab`) and gut-and-rip (`katanaSkewer`) |
+| `katana_exec_blood_shake` | 2 takes (Pass 3) | 0.14 | The blood flicked off the blade: every katana scene's blood shake (`katanaShake.ts`, `katanaStab`) |
 | `katana_sheath` | 2 takes (Pass 3) | 0.13 | Not played yet: the blade sheathed (an execution's end, or a holster) |
 
 Measured in the game (2026-12-05, `tools/scripts/katana-clip.mjs` through `tools/clip.mjs`, each layer alone with `KAT_SOLO`, the
@@ -186,12 +186,13 @@ One call, all layers start on the same audio frame.
 | `katana_cleave_land` | Stand-in. `sword_slam` at 1.1 + `impact_concrete` at 0.7. The cleave going into the floor |
 | `katana_tap` | Execution stand-in (2026-12-05). `gear_rustle` at 1.6, cut at 130 ms, 0.92 + `sword_deflect` at 1.05, cut at 84 ms, 0.124. The edge laid on the back of a neck: a tick and cloth, about 0.08 s heard |
 | `katana_thumb` | Execution stand-in. `sword_deflect` at 1.35, cut at 81 ms, 0.5. The guard thumbed 2 cm out of the sheath: one small click |
-| `katana_clang` | Execution stand-in. `impact_metal` 0.43 + `sword_hit1` at 1.15, 0.43. The flat of the blade on a rifle |
-| `katana_flick` | Execution stand-in. `sword_swing` at 1.8, cut at 216 ms (0.12 s heard), 0.7 + `blood_splatter` 100 ms later, 0.2. The blood shake: a hard whip, then the spatter |
+| `katana_clang` | Execution stand-in. `impact_metal` 0.43 + `sword_hit1` at 1.15, 0.43. Was the disarm's flat of the blade on a rifle (now `katana_deflect_block`); no scene plays it |
+| `katana_flick` | Execution stand-in. `sword_swing` at 1.8, cut at 216 ms (0.12 s heard), 0.7 + `blood_splatter` 100 ms later, 0.2. Was the blood shake (now `katana_exec_blood_shake`); no scene plays it |
 | `katana_click` | Execution stand-in, until a real recording. `sword_deflect` at 1.65, cut at 83 ms, 0.32 + `gear_rustle` at 2, cut at 100 ms, 0.6. The guard meeting the sheath's mouth |
 | `katana_throat` | Execution stand-in. `blood_spray_long` 0.28 + `blood_spray_jet` 0.28 + `exec_bleed_gush` 0.17 + `vox_choke` at 0.9, 120 ms later, 0.28. A cut throat: a wet rush and a choke, 2.5 s |
 | `katana_energy_off` | Execution stand-in. `lance_plasma` at 0.6, cut at 72 ms (0.12 s heard), 0.2. The energy blade snapping off |
-| `katana_behead` | The kneeling beheading's kill (`scenes/katanaBehead.ts`), its signature sound and the loudest thing at the kill. `sword_flesh` at 0.74 pitch, 2.6 (a heavy wet chop), `exec_neck_snap` 2.4, 12 ms later (the neck's crunch), `exec_head_pop` 2.2 at 35 ms (the head coming off), `exec_bleed_gush` 1.8 at 80 ms, `blood_spray_jet` 1.6 at 170 ms (the blood from the neck). All recordings already in the game. Measured in a clip of the executions page: its loudest 50 ms is 5.7 dB over the ambience bed's median and 2 dB over any other moment of the scene; more gain only drives the master limiter |
+| `katana_behead_layers` | The beheading v3's built layers, now under the owner's `katana_behead` (owner, 2026-12-06: stack both, the owner's file the louder layer). `sword_flesh` at 0.74 pitch (a heavy wet chop), `exec_neck_snap` 12 ms later (the neck's crunch), `exec_head_pop` at 35 ms (the head coming off), `exec_bleed_gush` at 80 ms, `blood_spray_jet` at 170 ms (the blood from the neck), at v3's balance (2.6, 2.4, 2.2, 1.8, 1.6) times `BEHEAD_LAYER_SCALE` 0.25 (catalog.ts): 0.65, 0.6, 0.55, 0.45, 0.4. Measured as the bank plays them (lead silence cut, pack loudness matched by `trimFor`, loudest 50 ms on the game's meter): at v3's own levels the layers were 7.0 dB over the owner's file (1.007 against 0.450) and peaked 7.6 dB over it; at 0.25 they read 0.252, 5.0 dB under it |
+| `katana_behead_full` | The katana beheading's kill (`scenes/katanaBehead.ts` `BEHEAD_SOUND`): the owner's `katana_behead` at its own level with `katana_behead_layers`' five layers under it, on one frame. Together 0.471 on the meter (+0.4 dB on the owner's file alone), peak 0.6 dB over the owner's file alone: one hit, the owner's on top |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
 | `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |

@@ -1235,7 +1235,8 @@ const katanaSamples: SoundDef[] = [
     ...MIX.loop3d, near: 2, far: 12, volume: KATANA_HUM.level / KATANA_HUM.loud, id: 'katana_energy_hum', kind: 'sample', loop: true,
     file: 'katana/katana_energy_hum.mp3', fallback: 'railgun_charge_loop',
   },
-  // For the katana executions, not played yet: a slow quiet draw, the chest stab and twist, the blood flicked off, the sheath.
+  // For the katana executions: a slow quiet draw and the sheath (not played yet), the chest stab's twist and the blood flicked off
+  // (scenes/katanaStab.ts, katanaSkewer.ts, katanaShake.ts).
   katana('katana_exec_draw_quiet', takesOf('katana_exec_draw_quiet', 2), 0.12, 'weapon_draw_blade', 'foley', KATANA_HANDS),
   katana('katana_exec_stab_twist', takesOf('katana_exec_stab_twist', 2), 0.24, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
   katana('katana_exec_blood_shake', takesOf('katana_exec_blood_shake', 2), 0.14, 'sword_sweep', 'foley', KATANA_HANDS),
@@ -1252,6 +1253,22 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+];
+
+/**
+ * The beheading v3's layers under the owner's `katana_behead` (katana_behead_layers / katana_behead_full), at v3's own
+ * balance (1.6 to 2.6 over their levels) times BEHEAD_LAYER_SCALE. Measured as the bank plays them (lead silence cut, pack
+ * loudness matched by `trimFor`, loudest 50 ms on the game's meter): at v3's levels the layers were 7.0 dB over the owner's
+ * file (meter 1.007 against 0.450) and peaked 7.6 dB over it. At 0.25 (-12 dB) they sit 5.0 dB under it (0.252), the two
+ * together read 0.471 (+0.4 dB on the owner's file alone) and peak 0.6 dB over it: one hit, the owner's on top.
+ */
+const BEHEAD_LAYER_SCALE = 0.25;
+const BEHEAD_LAYERS: readonly SoundLayer[] = [
+  { id: 'sword_flesh', pitch: 0.74, volume: 2.6 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_neck_snap', delay: 0.012, volume: 2.4 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_head_pop', delay: 0.035, volume: 2.2 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_bleed_gush', delay: 0.08, volume: 1.8 * BEHEAD_LAYER_SCALE },
+  { id: 'blood_spray_jet', delay: 0.17, volume: 1.6 * BEHEAD_LAYER_SCALE },
 ];
 
 function stack(id: string, layers: readonly SoundLayer[]): SoundDef {
@@ -1309,17 +1326,13 @@ const stacks: SoundDef[] = [
     { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
   ]),
   stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
-  // The kneeling beheading's kill (scenes/katanaBehead.ts): its signature sound, the loudest thing at the kill. A heavy wet
-  // chop (the sword in flesh, pitched down), the neck's crunch under it, the head coming off, then the blood: the gush and,
-  // a beat later, the jet from the neck. Layers 1.6 to 2.6 over their own levels: in the executions page it peaks 5.7 dB
-  // over the ambience bed and 2 dB over anything else in the scene; louder only drives the master limiter.
-  stack('katana_behead', [
-    { id: 'sword_flesh', pitch: 0.74, volume: 2.6 },
-    { id: 'exec_neck_snap', delay: 0.012, volume: 2.4 },
-    { id: 'exec_head_pop', delay: 0.035, volume: 2.2 },
-    { id: 'exec_bleed_gush', delay: 0.08, volume: 1.8 },
-    { id: 'blood_spray_jet', delay: 0.17, volume: 1.6 },
-  ]),
+  // The katana beheading (scenes/katanaBehead.ts; owner, 2026-12-06: stack both, the owner's file the louder layer).
+  // `katana_behead` is the owner's own recording (katanaSamples) and plays on every beheading. `katana_behead_layers` is
+  // the beheading v3's built stack under it: a heavy wet chop (the sword in flesh, pitched down), the neck's crunch, the
+  // head coming off, then the gush and, a beat later, the jet. `katana_behead_full` plays the two as one hit, the owner's
+  // file 5 dB over the layers on the game's meter (see BEHEAD_LAYERS).
+  stack('katana_behead_layers', BEHEAD_LAYERS),
+  stack('katana_behead_full', [{ id: 'katana_behead' }, ...BEHEAD_LAYERS]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),

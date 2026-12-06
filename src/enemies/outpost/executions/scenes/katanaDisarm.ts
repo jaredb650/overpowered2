@@ -30,7 +30,7 @@ import {
   victimPoint, type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLength, shakeRightOut, shakeTurn,
+  OUT_L, OUT_R, shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
 
@@ -396,7 +396,7 @@ const CALL = {
   trailOff: 'disarm:trailOff',
 } as const;
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['katana_clang', 'flesh_slice', 'katana_throat', 'lance_plasma'];
+export const CALL_SOUNDS: readonly string[] = ['katana_deflect_block', 'katana_flesh_hit', 'katana_throat', 'katana_energy_sear'];
 /** Rifle throw direction (his body axes: right of screen, slightly up, slightly behind him). */
 export const GUN_DIR: V3 = [1, 0.3, -0.2];
 export const GUN_SPEED = 6;
@@ -417,12 +417,11 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.sparks(_c, _d, 22, SPARK_ENERGY);
         ctx.fx.embers(_c, 6, 0.18);
         ctx.render.lights?.flash(_c, SPARK_ENERGY, 3, 2.5, 0.14);
-        ctx.audio.play('katana_clang', { position: _c });
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.45, volume: 0.35 });
       } else {
         ctx.fx.sparks(_c, _d, 10, SPARK_STEEL);
-        ctx.audio.play('katana_clang', { position: _c });
       }
+      // The flat of the blade on the rifle: steel on steel, the katana's block clang (its armour hit carries a body's thump).
+      ctx.audio.play('katana_deflect_block', { position: _c });
       break;
     case CALL.trailOn:
       api.katana.trail(true);
@@ -434,7 +433,7 @@ function cue(api: SceneApi, name: string): void {
       // 3 spark/ember beats + burn mark (zero blood) on energy blade.
       api.throatSpray(SPRAY_DIR);
       if (energy) {
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.35, volume: 0.4 });
+        ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.gore.wound(api.char, {
           amount: 0, type: 'slash', point: _c.clone(), dir: _d.clone().negate(),
@@ -443,7 +442,8 @@ function cue(api: SceneApi, name: string): void {
         ctx.gore.clutchWound?.(api.char, HB.neck, HB.handL, HB.foreArmL);
         ctx.fx.lensBlood(0.25);
         api.katana.blood(1);
-        ctx.audio.play('flesh_slice', { position: _c, pitch: 1.3 });
+        // The tip opens his throat (he dies of it at KILL): the katana in flesh, then the spray and the choke.
+        ctx.audio.play('katana_flesh_hit', { position: _c });
         ctx.audio.play('katana_throat', { position: _c });
       }
       break;
@@ -493,12 +493,13 @@ const left: readonly HandKey[] = [
 const cues: readonly Cue[] = [
   { t: 0.05, say: 'victim' },
   { t: 0.22, sound: 'gear_rustle' },
-  { t: CUT1, sound: 'sword_swing', pitch: 1.1 },
+  // Each swing peaks on its hit: the bat on the rifle at BAT, the tip through his throat at THROAT.
+  ...swingCues(BAT, 'katana_swing_light'),
   { t: BAT, shake: 0.25 },
   { t: BAT, kick: [0, -0.03] },
   { t: BAT, call: CALL.bat },
   { t: 0.44, sound: 'vox_pain', volume: 0.6 },
-  { t: CUT2, sound: 'sword_swing', pitch: 1.35 },
+  ...swingCues(THROAT, 'katana_swing_light'),
   { t: CUT2, call: CALL.trailOn },
   { t: THROAT, shake: 0.15 },
   { t: THROAT, kick: [0, 0.03] },

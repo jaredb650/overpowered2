@@ -33,7 +33,7 @@ import gutRip, {
   SWING_NORMAL, TEAR_AT, TEAR_FROM_OFF, TEAR_TO_OFF, THRUST, THRUST_END, THRUST_PULL, TIP_ALONG, TRAIL_OFF, TRAP_OFF,
   TURN_RIP, TURN_STAB, TWIST_END, TWIST_REGIP, TWIST_START, UNCLIP, WIND, WIND_GAP, clipAt, gutRipFrame, gutRipPose,
 } from './katanaSkewer';
-import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -144,9 +144,14 @@ describe('gut and rip: its numbers', () => {
     for (const c of gutRip.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
     const wet = new Set([
-      'exec_knife_stab', 'sword_flesh', 'flesh_slosh', 'exec_knife_twist', 'flesh_tear',
-      'exec_bleed_gush', 'gib_squelch', 'flesh_slice', 'bone_snap', 'blood_spray_jet', 'organ_splat', 'limb_thud',
+      'katana_flesh_hit', 'flesh_slosh', 'katana_exec_stab_twist', 'flesh_tear',
+      'exec_bleed_gush', 'gib_squelch', 'katana_slice_half', 'bone_snap', 'blood_spray_jet', 'organ_splat', 'limb_thud',
     ]);
+    // The thrust peaks as the blade goes in (IN), the rip's heavy swing as it comes out through him (KILL).
+    const at = (id: string) => gutRip.cues.find(c => 'sound' in c && c.sound === id)?.t ?? NaN;
+    expect(at('katana_stab')).toBe(+(IN - SWING_PEAK.katana_stab).toFixed(3));
+    expect(at('katana_swing_heavy')).toBe(+(KILL - SWING_PEAK.katana_swing_heavy).toFixed(3));
+    expect(gutRip.cues.filter(c => 'call' in c && c.call === SHAKE_CALL.energySwing).map(c => c.t)).toEqual([at('katana_stab'), at('katana_swing_heavy')]);
     for (const c of gutRip.cues) {
       if ('sound' in c) expect(wet.has(c.sound), `wet sound ${c.sound} in static cue`).toBe(false);
     }
@@ -533,8 +538,9 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toContain('precut:1:true:true');
     expect(f.calls).toContain('crescent:heavy');
     expect(f.calls.some(c => c.startsWith('tearOpen:') && c.endsWith(':false'))).toBe(true);
-    expect(f.calls).toContain('sound:exec_knife_stab');
-    expect(f.calls).toContain('sound:exec_knife_twist');
+    expect(f.calls).toContain('sound:katana_flesh_hit');
+    expect(f.calls).toContain('sound:katana_exec_stab_twist');
+    expect(f.calls).toContain('sound:katana_slice_half');
     expect(f.calls).toContain('sound:flesh_tear');
     expect(f.calls).toContain('sound:exec_bleed_gush');
     expect(f.calls).toContain('sound:bone_snap');
@@ -558,13 +564,14 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toContain('sparks:18');
     expect(f.calls).toContain('sparks:26');
     expect(f.calls).toContain('crescent:wave');
-    expect(f.calls).toContain('sound:lance_plasma');
+    expect(f.calls).toContain('sound:katana_energy_sear');
+    expect(f.calls).toContain('sound:katana_energy_swing');
     expect(f.calls).toContain('beam:0');
     expect(f.calls.some(c => c.startsWith('tearOpen:') && c.endsWith(':true'))).toBe(true);
     const forbidden = new Set([
       'gore:wound', 'blood:1', 'blood:0.6', 'blood:0.9',
-      'sound:exec_knife_stab', 'sound:sword_flesh', 'sound:flesh_slosh', 'sound:exec_knife_twist',
-      'sound:flesh_tear', 'sound:exec_bleed_gush', 'sound:gib_squelch', 'sound:flesh_slice',
+      'sound:katana_flesh_hit', 'sound:flesh_slosh', 'sound:katana_exec_stab_twist', 'sound:katana_exec_blood_shake',
+      'sound:flesh_tear', 'sound:exec_bleed_gush', 'sound:gib_squelch', 'sound:katana_slice_half',
       'sound:bone_snap', 'sound:blood_spray_jet', 'sound:organ_splat', 'sound:limb_thud',
     ]);
     expect(f.calls.some(c => forbidden.has(c) || c.startsWith('bloodHit') || c.startsWith('bloodSpray') || c.startsWith('bloodDrip') || c.startsWith('bloodJet'))).toBe(false);
@@ -758,9 +765,9 @@ describe('gut and rip on the real Outpost', () => {
         expect(g.katana).not.toContain('blood:1');
         expect(g.katana).toContain('beam:0');
         expect(g.log.some(l => [
-          'exec_knife_stab', 'sword_flesh', 'flesh_slosh', 'exec_knife_twist', 'flesh_tear',
-          'exec_bleed_gush', 'gib_squelch', 'flesh_slice', 'bone_snap', 'blood_spray_jet',
-          'organ_splat', 'limb_thud', 'katana_flick',
+          'katana_flesh_hit', 'flesh_slosh', 'katana_exec_stab_twist', 'flesh_tear',
+          'exec_bleed_gush', 'gib_squelch', 'katana_slice_half', 'bone_snap', 'blood_spray_jet',
+          'organ_splat', 'limb_thud', 'katana_exec_blood_shake',
         ].includes(l.what) || l.what.startsWith('fx.blood'))).toBe(false);
       } else {
         expect(g.katana.indexOf('blood:1')).toBeGreaterThan(-1);
