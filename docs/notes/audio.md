@@ -64,50 +64,59 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 
 ## The katana
 
-The katana's own sounds (2026-12-05), the owner's picks from the ElevenLabs audition kit (`docs/proposals/katana-sound.md`):
-`public/audio/sfx/katana/<id>_<n>.mp3`, mono 44.1 kHz 160 kbit/s, copied as delivered (nothing cut from the start). Every id
-is a pack the bank measures and matches to the mix at load, so its level is how loud it lands on the game's meter (`mixLoud`
-in the audio report, `analyze.ts` `loudness`). Levels were set against what the katana played before, on that meter: its
-swing 0.052, flesh hit 0.18 with the synth `flesh_slice` 0.20 over it, plate 0.21, a deflect 0.165, the draw 0.126, a severed
-limb (`limb_rip`) 0.20, the cleave's floor slam 0.13 plus concrete. A pack of one or two takes repeats them to three. The
-Shiv, Prybar, Spade and Cosh keep the `sword_*` sounds they borrow; `blade_dash` stays the Furrow bayonet's.
+The katana's own sounds (2026-12-05, Pass 1 + Pass 2), generated via ElevenLabs Sound Generation (`docs/proposals/katana-sound.md`):
+`public/audio/sfx/katana/<id>_<n>.mp3`, mono 44.1 kHz 160 kbit/s, nothing cut from the start. Pass 2 replaced the thin swings,
+flesh hits, kills, severs, beheads, hard impacts, and guard deflects with heavier low-mid takes, level-matched multi-take packs
+(bringing `katana_swing_light_1..4` from a 5.9 dB loudness spread down to 0.04 dB), and added three dedicated low-end weight
+layer packs (`katana_whoosh_low`, `katana_body_thump`, `katana_steel_mass`) stacked under the public katana ids below. Every
+underlying pack is matched by the bank at load, so its `level` is how loud it lands on the game's meter (`mixLoud` in the audio
+report, `analyze.ts` `loudness`); sub-heavy layers (`katana_whoosh_low`, `katana_body_thump`) pass an explicit `volumeOverride`
+so `loudness()`'s 90 Hz high-pass does not over-boost them into the limiter. Levels were set against what the katana played
+before, on that meter: its swing 0.052, flesh hit 0.18 with the synth `flesh_slice` 0.20 over it, plate 0.21, a deflect 0.165,
+the draw 0.126, a severed limb (`limb_rip`) 0.20, the cleave's floor slam 0.13 plus concrete. A pack of one or two takes repeats
+them to three. The Shiv, Prybar, Spade and Cosh keep the `sword_*` sounds they borrow; `blade_dash` stays the Furrow bayonet's.
 
-How a blow is layered: the swing's whoosh in the swinger's head, started early enough that its loudest moment (`SOUND_PEAK`
-in `Melee.ts`, measured from the takes) falls on the frame the blow lands (the row's `impact`); then, at the body, one contact
-layer: the steel's bite on a hit, the cut through on a kill, the energy blade's dry sear for either; a limb or a head the
-edge takes plays the katana's chop in place of `limb_rip` (`audio/reactions.ts`). The fizzy `flesh_slice` and swing 3's
-clank on a miss (`SWORD.chain[2].extra`, no longer played) are gone.
+How a blow is layered: the swing's whoosh in the swinger's head (primary air cut + `katana_whoosh_low` air displacement), started
+early enough that its loudest moment (`SOUND_PEAK` in `Melee.ts`, measured from the takes) falls on the frame the blow lands (the
+row's `impact`); then, at the body, one contact stack: the steel's bite + chest thump on a hit, the heavier cut-through + deeper
+chest thump on a kill, the energy blade's dry sear for either; a limb or a head the edge takes plays the katana's chop + body
+thump in place of `limb_rip` (`audio/reactions.ts`). Hard hits (plate, machine, wall, cleave floor slam) and guard blocks/parries
+stack `katana_steel_mass` underneath for forged-steel mass. The fizzy `flesh_slice` and swing 3's clank on a miss
+(`SWORD.chain[2].extra`, no longer played) are gone.
 
-| Id | Takes | Level | When |
+| Id | Kind / Takes | Level | When |
 |---|---|---|---|
-| `katana_swing_light` | 4 | 0.08 | Swings 1 (pitch 1.02) and 2 (0.97) |
-| `katana_swing_heavy` | 3 | 0.10 | Swing 3, the flat cut |
-| `katana_stab` | 3 | 0.085 | The stab; each of the flurry's six, pitched 1.00 to 1.30 |
-| `katana_cleave` | 1 (`katana_cleave_swing_1`) | 0.12 | The cleave's overhead swing |
-| `katana_cleave_land` | 1 | 0.22 | The cleave splitting the floor, in 3D |
-| `katana_tornado` | 1 | 0.13 | The tornado's turn |
-| `katana_wave` | 1 | 0.12 | The flying slash leaving the blade |
-| `katana_shing` | 1 | 0.075 | The sting under a combo move's name, under the move's own swing |
-| `katana_dash` | 1 | 0.10 | The dash out of a run, and a chained stab's lock |
-| `katana_flesh_hit` | 4 | 0.24 | The blade biting a body that lives |
-| `katana_slice_kill` | 3 | 0.27 | A katana kill: through the body (a slice in two, a run-through) |
-| `katana_sever` | 1 | 0.20 | A limb taken by the katana's edge |
-| `katana_behead` | 1 | 0.22 | A head taken by the katana's edge |
-| `katana_energy_sear` | 2 | 0.22 | The energy blade on a body, hit or kill (no wet sound: it cauterizes) |
-| `katana_hit_armor` | 3 | 0.20 | The blade on a plate |
-| `katana_hit_machine` | 3 | 0.17 | The blade on a drone's or a skitter's hull |
-| `katana_hit_wall` | 3 | 0.12 | The blade on a wall within reach, played at 0.7 |
-| `katana_guard_raise` | 1 | 0.06 | The guard coming up (close and quiet; teammates hear it from the guard flag) |
-| `katana_deflect_block` | 3 | 0.16 | A shot cut by the guard |
-| `katana_deflect_parry` | 1 | 0.22 | A shot parried (3 dB over a block) |
-| `katana_draw` | 1 | 0.12 | The katana drawn (`WEAPONS.sword.drawSound`) |
-| `katana_energy_ignite` | 1 | 0.13 | The energy blade drawn (the `swordEnergy` mod's `drawSound`) |
-| `katana_energy_swing` | 2 | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |
+| `katana_whoosh_low` | 3 takes | 0.075 (vol 0.25) | Low-end air-displacement whoomp layer stacked under katana swings, stab, dash, and combo moves |
+| `katana_body_thump` | 4 takes | 0.12 (vol 0.42) | Chest-felt low torso impact thump (`perFrame: 1`, no family) stacked under flesh hit, slice kill, sever, and behead |
+| `katana_steel_mass` | 4 takes | 0.16 | Heavy blunt forged-steel impact mass stacked under armor, machine, wall, cleave landing, and guard block/parry |
+| `katana_swing_light` | stack (`katana_swing_light_air` 4 takes + `katana_whoosh_low` 0.65 @ 1.08) | 0.092 | Swings 1 (pitch 1.02) and 2 (0.97) |
+| `katana_swing_heavy` | stack (`katana_swing_heavy_air` 3 takes + `katana_whoosh_low` 1.15 @ 0.86) | 0.125 | Swing 3, the heaviest flat cut |
+| `katana_stab` | stack (`katana_stab_air` 3 takes + `katana_whoosh_low` 0.72 @ 1.24) | 0.08 | The stab; each of the flurry's six, pitched 1.00 to 1.30 |
+| `katana_cleave` | stack (`katana_cleave_air` 1 take `katana_cleave_swing_1` + `katana_whoosh_low` 1.20 @ 0.80) | 0.115 | The cleave's overhead swing |
+| `katana_cleave_land` | stack (`katana_cleave_land_slam` 2 takes + `katana_steel_mass` 1.00 @ 0.78) | 0.23 | The cleave splitting the floor, in 3D |
+| `katana_tornado` | stack (`katana_tornado_air` 1 take + `katana_whoosh_low` 1.05 @ 0.88) | 0.125 | The tornado's turn |
+| `katana_wave` | stack (`katana_wave_air` 1 take + `katana_whoosh_low` 1.05 @ 0.90) | 0.115 | The flying slash leaving the blade |
+| `katana_shing` | 1 take | 0.075 | The sting under a combo move's name, under the move's own swing |
+| `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, and a chained stab's lock |
+| `katana_flesh_hit` | stack (`katana_flesh_hit_cut` 4 takes + `katana_body_thump` 0.78 @ 1.04) | 0.23 | The blade biting a body that lives |
+| `katana_slice_kill` | stack (`katana_slice_kill_cut` 3 takes + `katana_body_thump` 1.15 @ 0.88) | 0.26 | A katana kill: through the body (a slice in two, a run-through) |
+| `katana_sever` | stack (`katana_sever_cut` 3 takes + `katana_body_thump` 0.95 @ 0.92) | 0.21 | A limb taken by the katana's edge |
+| `katana_behead` | stack (`katana_behead_cut` 2 takes + `katana_body_thump` 1.05 @ 0.86) | 0.23 | A head taken by the katana's edge |
+| `katana_energy_sear` | 2 takes | 0.22 | The energy blade on a body, hit or kill (no wet sound: it cauterizes) |
+| `katana_hit_armor` | stack (`katana_hit_armor_ring` 3 takes + `katana_steel_mass` 0.85 @ 0.92) | 0.20 | The blade on a plate |
+| `katana_hit_machine` | stack (`katana_hit_machine_ring` 3 takes + `katana_steel_mass` 0.78 @ 0.96) | 0.17 | The blade on a drone's or a skitter's hull |
+| `katana_hit_wall` | stack (`katana_hit_wall_ring` 3 takes + `katana_steel_mass` 0.55 @ 0.88) | 0.12 | The blade on a wall within reach, played at 0.7 |
+| `katana_guard_raise` | 1 take | 0.06 | The guard coming up (close and quiet; teammates hear it from the guard flag) |
+| `katana_deflect_block` | stack (`katana_deflect_block_ring` 3 takes + `katana_steel_mass` 0.65 @ 1.04) | 0.15 | A shot cut by the guard |
+| `katana_deflect_parry` | stack (`katana_deflect_parry_ring` 2 takes + `katana_steel_mass` 0.95 @ 0.92) | 0.20 | A shot parried (heavier + resonant over a block) |
+| `katana_draw` | 1 take | 0.12 | The katana drawn (`WEAPONS.sword.drawSound`) |
+| `katana_energy_ignite` | 1 take | 0.13 | The energy blade drawn (the `swordEnergy` mod's `drawSound`) |
+| `katana_energy_swing` | 2 takes | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |
 | `katana_energy_hum` | loop | 0.15 | The energy blade's hum while it is out (`ENERGY.hum`, played at 0.1, pitch 1, 1.12 in a swing): the take's last 150 ms crossfaded into its head, 1.75 s, loudness 0.137 |
-| `katana_exec_draw_quiet` | 1 | 0.10 | Not played yet: for the katana executions, a slow quiet draw |
-| `katana_exec_stab_twist` | 1 | 0.46 | Not played yet: an execution's chest stab, twist and pull-out |
-| `katana_exec_blood_shake` | 1 | 0.12 | Not played yet: the blood flicked off the blade |
-| `katana_sheath` | 1 | 0.12 | Not played yet: the blade sheathed (an execution's end, or a holster) |
+| `katana_exec_draw_quiet` | 1 take | 0.10 | Not played yet: for the katana executions, a slow quiet draw |
+| `katana_exec_stab_twist` | 1 take | 0.46 | Not played yet: an execution's chest stab, twist and pull-out |
+| `katana_exec_blood_shake` | 1 take | 0.12 | Not played yet: the blood flicked off the blade |
+| `katana_sheath` | 1 take | 0.12 | Not played yet: the blade sheathed (an execution's end, or a holster) |
 
 Other players hear a teammate's katana: the swing's sound from them (`FireNote.swing`), the first contact of each swing from
 them (`melee:fx` `sound`), a deflect's sound at the cut point with its sparks and halves (`melee:fx` `deflect`), the guard's
