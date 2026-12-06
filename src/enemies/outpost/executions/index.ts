@@ -319,6 +319,11 @@ export class Executions {
    *  scene's `turns`, `bladeIn`. */
   private readonly bladeQ = new THREE.Quaternion();
   private bladeOn = false;
+  /** The scene contact's socket and point on him (world) on the last frame before its moment, and that frame's time. */
+  private contactRun: Run | null = null;
+  private contactT = 0;
+  private readonly contactS = new THREE.Vector3();
+  private readonly contactV = new THREE.Vector3();
   private bladeOut = 0;
   private bladeIn = 0;
   /** The slice this scene dealt, world, and when (NaN: none). */
@@ -903,12 +908,13 @@ export class Executions {
     this.bladeOut = this.bladeIn = 0;
     this.sliceAt = NaN;
     this.lookLeft = 0;
-    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
 
     // The player: parked (untouchable), the gun down, both arms to the scene.
     p.park(p.position);
     ctx.weapons.setHolstered(true);
     ctx.viewmodel.execHands?.own(true);
+    // After `own`, which puts the katana back to steel: the prop's blade is the player's (the energy blade when fitted).
+    (ctx.viewmodel.execHands as MaybeHands | undefined)?.setKatana?.({ energy: run.energy });
     ctx.events.emit('execution:start', { enemy: e, kind: scene.id });
     if (!ragdoll) {
       this.setPosture(run, -1);
@@ -1532,6 +1538,8 @@ export class Executions {
   private boneJump(char: CharacterInstance): number {
     let worst = 0;
     for (let i = 0; i < WATCH.length; i++) {
+      // A part cut off (a head taken on the kill frame) leaves with the cut, not with a jump of his pose: left out.
+      if (char.severed.size > 0 && char.severed.has(char.rig.bones[WATCH[i]!]!.region)) continue;
       _a.setFromMatrixPosition(char.bones[WATCH[i]!]!.matrixWorld);
       const d = _a.distanceTo(this.lastBones[i]!);
       if (d > worst) {
@@ -1644,9 +1652,12 @@ export class Executions {
       this.carryPoint(run, Math.min(t, run.scene.length), _a);
       m.stepErr = Math.max(m.stepErr, _a.distanceTo(ctx.player.position) * 100);
     }
-    // The contact the scene names (`contact`): how far its prop's socket is from the point on him, at that moment.
+    // The contact the scene names (`contact`): how far its prop's socket is from the point on him, at that moment. Frames
+    // rarely fall on it, so the socket and the point are each read on the frames either side and both carried to the
+    // moment itself: the first frame after it alone is up to a frame late (20 cm at 18 m/s for a contact exact in time).
     const ct = run.scene.contact;
-    if (ct && run.prev < ct.t && t >= ct.t) {
+    // Before the moment each frame is kept; the first frame at or after it measures.
+    if (ct && (t < ct.t || run.prev < ct.t)) {
       const mh = hands as unknown as MaybeHands;
       const model = ct.prop && hasProp(mh, ct.prop) && mh.propShown(ct.prop) ? mh.prop(ct.prop) : null;
       const socket = model?.sockets[ct.socket ?? 'muzzle'];
@@ -1654,8 +1665,22 @@ export class Executions {
         socket.updateWorldMatrix(true, false);
         viewToWorld(ctx, _b.setFromMatrixPosition(socket.matrixWorld), _c);
         victimPoint(char, ct.at, ct.off, _d);
-        m.muzzleGap = _c.distanceTo(_d) * 100;
-      }
+        if (t >= ct.t) {
+          const prevOk = this.contactRun === run && this.contactT < ct.t && t > this.contactT;
+          const u = prevOk ? (ct.t - this.contactT) / (t - this.contactT) : 1;
+          if (prevOk) {
+            _c.lerpVectors(this.contactS, _c, u);
+            _d.lerpVectors(this.contactV, _d, u);
+          }
+          m.muzzleGap = _c.distanceTo(_d) * 100;
+          this.contactRun = null;
+        } else {
+          this.contactRun = run;
+          this.contactT = t;
+          this.contactS.copy(_c);
+          this.contactV.copy(_d);
+        }
+      } else if (t < ct.t) this.contactRun = null;
     }
     // Walls: the player's capsule at the spot; his trunk's bones inside the world.
     if (ctx.physics.overlapCapsule(_a.set(ctx.player.position.x, ctx.player.position.y + 0.9, ctx.player.position.z), 0.3, 0.45, CG.World)) m.playerThroughWall = true;
@@ -1706,25 +1731,31 @@ export class Executions {
           sock.updateWorldMatrix(true, false);
           hands.root.updateMatrixWorld(true);
           _m.copy(hands.root.matrixWorld).invert().multiply(sock.matrixWorld);
-          _b.setFromMatrixPosition(_m);
+          // A grip socket is a wrist frame (`ExecHands.gripTarget`): its palm, not its origin, is where the palm belongs.
+          // Turned sockets (`gripLturn`) carry their turn in the frame, so palm against palm holds for every one.
+          _m.decompose(_a, _kq, _s);
+          palmOf(_a, _kq, _b);
           palmOf(hands.L.position, hands.L.quaternion, _c);
           const err = _c.distanceTo(_b) * 100;
           m.gripErrL = Number.isNaN(m.gripErrL) ? err : Math.max(m.gripErrL, err);
         }
       }
     }
-    // One row of the history: the point and the cutting part, the edge, a flat face and the blade's line, in the world.
+    // One row of the history: the point and the cutting part, the edge, a flat face and the blade's line, in the world, and
+    // the point in the player's frame.
     const tip = model.sockets.tip, mono = model.sockets.mono;
     if (!tip || !mono || this.histN >= HIST) return;
     tip.updateWorldMatrix(true, false);
     mono.updateWorldMatrix(true, false);
     viewToWorld(ctx, _b.setFromMatrixPosition(tip.matrixWorld), _kt);
+    // The point in the player's own frame (the arms' camera's: the eye), so a body turn is not blade motion (cutMetrics.ts).
+    _kb.copy(_b).applyMatrix4(ctx.render.viewCamera.matrixWorldInverse);
     viewToWorld(ctx, _b.setFromMatrixPosition(mono.matrixWorld), _km);
     // The Tachi's blade runs along its model's -Z with the edge on -Y (models/sword.ts); its flats face +-X.
     this.dirToWorld(_ke.set(0, -1, 0).applyQuaternion(_q), _ke);
     this.dirToWorld(_kf.set(1, 0, 0).applyQuaternion(_q), _kf);
     this.dirToWorld(_kd.set(0, 0, -1).applyQuaternion(_q), _kd);
-    writeRow(this.hist, this.histN++, t, _kt, _km, _ke, _kf, _kd);
+    writeRow(this.hist, this.histN++, t, _kt, _km, _ke, _kf, _kd, _kb);
   }
 
   /** A view-space direction to the world: the inverse of `dirToView`. */
@@ -1806,6 +1837,8 @@ const _km = new THREE.Vector3();
 const _ke = new THREE.Vector3();
 const _kf = new THREE.Vector3();
 const _kd = new THREE.Vector3();
+const _kq = new THREE.Quaternion();
+const _kb = new THREE.Vector3();
 
 /** The share of the frame from `a` to `b` that lies inside these windows (0..1). */
 function overlapShare(w: readonly { from: number; to: number }[] | undefined, a: number, b: number): number {
@@ -1964,7 +1997,8 @@ class Api implements SceneApi {
     const ctx = this.x.w.ctx;
     victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : region === 'head' ? 'head' : 'sternum', undefined, _a);
     _b.subVectors(_a, ctx.player.eye).normalize();
-    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region };
+    // The energy blade cauterizes what it cuts off: no blood from the stump or the piece (gore's `sever`, `vaporize`).
+    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region, vaporize: run.energy || undefined };
     const res = ctx.gore.sever(run.char, region, d);
     run.limb = res?.limb ?? null;
   }

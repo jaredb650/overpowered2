@@ -244,10 +244,11 @@ real-clock run in a fresh browser context.
 
 `metrics()`: `length`, `killAt`, `standError` (m, at 0.2 s), `framingError` (degrees), `contactErrL/R` (worst cm between a palm
 and its `on` anchor while keyed on him), `wristL/R` (worst bend, the larger of extension and deviation, as `hands-grips.mjs`),
-`camNearest`, `beginJump` and `handoffJump` (cm, head, chest, hips, both hands, both feet), `speedAfter` (m/s, 5 frames after the
+`camNearest`, `beginJump` and `handoffJump` (cm, head, chest, hips, both hands, both feet; a bone whose region is cut off, `char.severed`, is left out, so a head taken on the kill frame does not count), `speedAfter` (m/s, 5 frames after the
 kill), `landed`, `fovRatio`, `armEndSeen`, `frameMs`, `idleMs`, `worstMs`, `playerDamage` (to 0.5 s after the end), `gunRoll`
 (degrees of twist about the barrel, added up frame to frame; rising and tipping up do not count), `muzzleGap` (cm, at the scene's
-`contact`), `victimThroughWall`, `playerThroughWall`, `kills`, and `beginJumpBone`, `wasPhysical` for diagnosis.
+`contact`: the socket and the point on him read on the frames either side of its moment and both carried to the moment itself,
+so a contact exact in time reads 0 however fast it moves; the first frame after it alone read 20 cm at 18 m/s), `victimThroughWall`, `playerThroughWall`, `kills`, and `beginJumpBone`, `wasPhysical` for diagnosis.
 
 ### The placeholder, measured (Trooper, `exec=pistol` before stage B; after the stage A fix round)
 
@@ -883,17 +884,20 @@ a blade scene's length and distances by the blade's limits.
 ### The katana's numbers (`metrics()`)
 
 Measured each drawn frame while the katana prop is shown (one history row: the point, the cutting part `mono`, the edge `-Y`,
-a flat `+X`, the blade's line `-Z`, all world), and worked out per cut in `readMetrics` (`cutMetrics.ts`), in the windows of
-`ExecScene.cuts`:
+a flat `+X`, the blade's line `-Z`, all world, and the point again in the player's own frame, the arms' camera's), and worked
+out per cut in `readMetrics` (`cutMetrics.ts`), in the windows of `ExecScene.cuts`. **The blade's own moves are timed in the
+player's frame** (`windup`, the arc's seconds, `stop`): the spin cut turns the whole player 6.58 rad round a blade held still in
+the hands, which in the world read as a fast blade, hid the coil (0.34 to 0.38 s) and stretched the arc 0.028 s back into the
+turn. What the blade does to him (`edgeLead`, the metres the point swept, `planeErr`, the flick's snap) stays in the world.
 
 | Name | What |
 |---|---|
 | `bladeRoll` / `bladeTurn` | degrees of twist about the blade's length, added up, outside / inside the scene's `turns` (each frame split by how much of it lies inside) |
 | `edgeLead` / `leads[]` | worst degrees (over all cuts / per cut) between what should lead and the way the cutting part moves: the edge for a cut, a flat face (either side) for `flat`, the point (the blade's line, guard to point) for `thrust`; frames under 0.5 m/s left out |
-| `windup[]` | per cut: metres the point moved away from where the cut ends, from the end of the cut before; seconds still (under 0.3 m/s) just before it |
-| `cutTip[]` | per cut: seconds of the arc (the run of frames over 1 m/s round the fastest, to the frame) and metres the point travelled |
-| `stop[]` | per cut: seconds from its end to the point under 0.2 m/s, and seconds it then stayed there |
-| `gripErrL` | worst cm between the left palm and its socket on the hilt while both of the left hand's keys are grips on the katana |
+| `windup[]` | per cut, player's frame: metres the point moved away from where the cut ends, from the end of the cut before; seconds still (under 0.3 m/s) just before it |
+| `cutTip[]` | per cut: seconds of the arc (the run of frames over 1 m/s in the player's frame round the fastest, to the frame) and metres the point travelled in the world |
+| `stop[]` | per cut, player's frame: seconds from its end to the point under 0.2 m/s, and seconds it then stayed there |
+| `gripErrL` | worst cm between the left palm and where a palm on its socket of the hilt would be (a socket is a wrist frame: palm against palm, the turned sockets too) while both of the left hand's keys are grips on the katana |
 | `planeErr` | at a slice: degrees between the slice plane and the plane the blade swept in the last cut that starts by then; cm from the plane to the cutting part where it passed nearest his point |
 | `flick` | at `api.flick`: the snap's seconds (the last run over 2 m/s), the line's metres, metres from the player's feet to its start |
 | `stepErr` | worst cm between where the steps put the player and where the player is, as each frame is drawn |
@@ -998,18 +1002,19 @@ sparks and a wave flash, no blood call or wet sound, the halves burn away, the b
 
 **Not passed or not judged.**
 
-- **K8 `gripErrL` reads 6.76 cm, and is a fault of the measurement:** it compares the left palm with the socket's origin
-  (the wrist), which is the palm-to-wrist offset for a hand exactly on its grip. The scene test has the palm within 1 mm.
-  `NEED: executions/index.ts measureKatana: compare with palmOf(the socket's frame).`
-- **K12 `muzzleGap` reads 20 cm:** the contact is sampled on the first frame at or after 0.50, 12 ms late at 18 m/s. In the
-  scene test the cutting part is within 5 mm of his hip at t = 0.50 and the blade's line within 1 mm of his chest at 0.52.
+- **K8 `gripErrL` read 6.76 cm, a fault of the measurement:** it compared the left palm with the socket's origin (the
+  wrist). Fixed on `katana/engine-fix`: palm against palm, every socket (`executions.test.ts`, "gripErrL compares palm with
+  palm").
+- **K12 `muzzleGap` read 20 cm:** the contact was sampled on the first frame at or after 0.50, 12 ms late at 18 m/s. Fixed on
+  `katana/engine-fix`: both read either side and carried to the moment (`executions.test.ts`, "muzzleGap is read at the
+  contact's own moment"). In the scene test the cutting part is within 5 mm of his hip at t = 0.50.
 - **K14 by `diff.mjs`: 41.8 % of pixels**, because the kill frame's flash recolours the whole frame. By eye his pose is the
   same in both stills. A body-only comparison needs the effects off.
 - **K17 frame time, on a busy machine** (load 17, other agents' browsers): stand 7.50 ms against 6.05 idle (+1.45), worst
   frame 63.7 ms; kneel +3.0, worst 63.5. To be measured again on a quiet machine; if the worst frame is the slice,
   `api.precut([SLICE])` at the top of the wind-up is the thing to try.
-- **Side-camera stills never start a scene on the frozen clock:** with `cam=side` the test page says `ready` while the player
-  is still in the air. `NEED: src/sandbox/executions.ts: with cam=side, ready must also wait for p.state === 'ground'.`
+- **Side-camera stills did not start a scene on the frozen clock:** with `cam=side` the test page said `ready` while the
+  player was still in the air. Fixed on `katana/engine-fix`: `ready` waits for the ground with either camera.
 - The wind-up shows the hilt and both fists low in the middle of the screen with the blade down and back out of view; the
   left forearm is large in the lower left. The blade is seen nearly edge-on through the cut (the swing plane passes 5 to 14
   cm from the eye): the ribbon and the flash carry the read.

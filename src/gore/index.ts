@@ -2526,8 +2526,10 @@ export class Gore implements GoreSystem {
       body.rag.cut(_mask);
     }
     // Cut from a chain in flight, the limb falls as that chain does: its seed is that chain's speed, already on the dial.
-    // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end.
-    const dry = this.fire.sooted(char);
+    // A body burnt past the soot line is cooked through: what is cut from it is dry, and nothing sprays from either end. A
+    // vaporizing cut (the energy blade) cauterizes as it goes: dry too, with sparks and embers where the blood would be.
+    const cauterized = damage.vaporize === true;
+    const dry = this.fire.sooted(char) || cauterized;
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
     // A limb shot off is torn off (gore overhaul 2c): a torn stump on the body and a torn end on the limb, not the cap.
     const torn = region === 'head' ? null : this.tearLimb(char, piece, bone, damage);
@@ -2576,6 +2578,10 @@ export class Gore implements GoreSystem {
       }
     }
     this.woundEffects(char, bone, stump, damage, dry);
+    if (cauterized && !isMachine(char)) {
+      this.ctx.fx.sparks(stump, damage.dir, 8, 0xffb060);
+      this.ctx.fx.embers(stump, 3, 0.15);
+    }
     if (region !== 'head' && region !== 'abdomen') this.cutBones(char, bone, stump, damage, torn, dry);
     this.enforceBudget();
     // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).

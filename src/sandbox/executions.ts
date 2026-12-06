@@ -339,13 +339,14 @@ export default async function executions(params: URLSearchParams): Promise<void>
   const tick = (): void => {
     frames++;
     hold();
-    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground.
     if (warm && !warmed && frames > HOLD_FRAMES) {
       warmed = true;
       o.killOutright(warm, { amount: 999, type: 'melee', point: warm.center.clone(), dir: new THREE.Vector3(0, 0, -1), force: 25, source: 'lab', region: 'chest' });
     }
     const downedOk = state !== 'downed' || downedReadyFrames >= 25;
-    if (holding && frames > SETTLE_FRAMES && downedOk && (side || p.state === 'ground') && (!phys || e.physical)) api.ready = true;
+    // Ready once he stands in his state (with `phys=1`, on his physics body) and the player on the ground, with the side
+    // camera too: the seat holds the camera, not the player, who may still be falling, and a scene does not start in the air.
+    if (holding && frames > SETTLE_FRAMES && downedOk && p.state === 'ground' && (!phys || e.physical)) api.ready = true;
     const k = at % RING;
     // The game's own last frame CPU time, read directly (`stats()` builds an object every call).
     ms[k] = (game as unknown as { cpuMs: number }).cpuMs;
