@@ -9,7 +9,7 @@ import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
-import { BodyGroup, cutInterior, cutMesh, weldTable, type AirwayLumen, type ArmpitInfo, type BoneCrossing, type CavityOptions, type CavityVolume, type CutResult, type CutSide } from './cut';
+import { BodyGroup, cutInterior, cutMesh, weldTable, type AirwayLumen, type ArmpitInfo, type BoneCrossing, type CavityOptions, type CavityVolume, type CutResult, type CutSide, type SpineCrossSectionSpec, type SpineNode } from './cut';
 import { planeSegments, ribbon } from './katana';
 import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
@@ -1031,6 +1031,86 @@ export function buildCavityOptions(char: CharacterInstance): { cavity: CavityOpt
     },
   ];
 
+  // --- Posed Vertebral Column Spline (matches addSpine() posterior offsets; refined to interiorGeo at slice time) ---
+  const hipsAx = boneAxes(char.bones[HB.hips]!, spineDir);
+  const makeSpineNode = (
+    pos: THREE.Vector3,
+    ax: { x: THREE.Vector3; y: THREE.Vector3; z: THREE.Vector3 },
+    region: SpineNode['region'],
+  ): SpineNode => ({
+    pos,
+    right: ax.x.clone().normalize(),
+    forward: ax.z.clone().normalize(),
+    up: ax.y.clone().normalize(),
+    region,
+  });
+  const spineNodes: SpineNode[] = [
+    makeSpineNode(
+      hips.clone().addScaledVector(spineDir, -0.045 * scale).addScaledVector(hipsAx.z, -0.056 * scale),
+      hipsAx,
+      'sacral',
+    ),
+    makeSpineNode(
+      hips.clone().addScaledVector(spineDir, 0.015 * scale).addScaledVector(hipsAx.z, -0.054 * scale),
+      hipsAx,
+      'sacral',
+    ),
+    makeSpineNode(
+      hips.clone().lerp(spine, 0.55).addScaledVector(spineAx.z, -0.052 * scale),
+      spineAx,
+      'lumbar',
+    ),
+    makeSpineNode(
+      spine.clone().lerp(chest, 0.25).addScaledVector(spineAx.z, -0.056 * scale),
+      spineAx,
+      'lumbar',
+    ),
+    makeSpineNode(
+      spine.clone().lerp(chest, 0.65).addScaledVector(chestAx.z, -0.064 * scale),
+      chestAx,
+      'thoracic',
+    ),
+    makeSpineNode(
+      chest.clone().lerp(neck, 0.25).addScaledVector(chestAx.z, -0.068 * scale),
+      chestAx,
+      'thoracic',
+    ),
+    makeSpineNode(
+      chest.clone().lerp(neck, 0.62).addScaledVector(chestAx.z, -0.052 * scale),
+      chestAx,
+      'thoracic',
+    ),
+    makeSpineNode(
+      chest.clone().lerp(neck, 0.85).addScaledVector(neckAx.z, -0.036 * scale),
+      neckAx,
+      'cervical',
+    ),
+    makeSpineNode(
+      neck.clone().lerp(head, 0.32).addScaledVector(neckAx.z, -0.030 * scale),
+      neckAx,
+      'cervical',
+    ),
+    makeSpineNode(
+      head.clone().addScaledVector(neckAx.y, 0.010 * scale).addScaledVector(neckAx.z, -0.030 * scale),
+      neckAx,
+      'cervical',
+    ),
+  ];
+  // Re-orthonormalize each node's up tangent along the posed spline so oblique dot-products reflect curvature.
+  for (let i = 0; i < spineNodes.length; i++) {
+    const prev = spineNodes[Math.max(0, i - 1)]!.pos;
+    const next = spineNodes[Math.min(spineNodes.length - 1, i + 1)]!.pos;
+    const tang = next.clone().sub(prev);
+    if (tang.lengthSq() > 1e-8) {
+      const node = spineNodes[i]!;
+      node.up.copy(tang.normalize());
+      node.forward.addScaledVector(node.up, -node.forward.dot(node.up));
+      if (node.forward.lengthSq() > 1e-8) node.forward.normalize();
+      node.right.crossVectors(node.up, node.forward).normalize();
+    }
+  }
+  const spineSpec: SpineCrossSectionSpec = { nodes: spineNodes, scale };
+
   // --- Shoulder / Armpit Landmarks for continuous single-loop arm+trunk divider below the glenohumeral joint ---
   const armpits: ArmpitInfo | undefined = char.bones[HB.upperArmL] && char.bones[HB.upperArmR]
     ? {
@@ -1056,6 +1136,7 @@ export function buildCavityOptions(char: CharacterInstance): { cavity: CavityOpt
       buildLining: true,
       volumes,
       airways,
+      spine: spineSpec,
       armpits,
     },
   };
@@ -2440,6 +2521,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       const cutInt = cutInterior(interiorGeo, cutPoint, n, result, {
         headCenter: cavityInfo?.headCenter,
         headRadius: cavityInfo?.headRadius,
+        spine: cavityInfo?.cavity.spine,
       });
       interiorAbove = cutInt.above;
       interiorBelow = cutInt.below;
@@ -2786,6 +2868,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
             alwaysLining: true,
             volumes: base.volumes,
             airways: base.airways,
+            spine: base.spine,
             armpits: base.armpits,
             frameOffset: h.side.origin,
             interiorGeo: h.interior?.geometry,
@@ -2811,6 +2894,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         const cutInt = cutInterior(h.interior.geometry, localPoint, n, r, {
           headCenter: held.cavityInfo?.headCenter ? localHead : undefined,
           headRadius: held.cavityInfo?.headRadius,
+          spine: held.cavityInfo?.cavity.spine,
+          frameOffset: h.side.origin,
         });
         intAbove = cutInt.above;
         intBelow = cutInt.below;
@@ -3380,7 +3465,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         planePoint: plane.point, planeNormal: plane.normal, planes: many ? job.planes : undefined,
       });
       if (interior) {
-        const cut = cutInterior(interior, plane.point, plane.normal, result, { headCenter: ins.cavity.headCenter, headRadius: ins.cavity.headRadius });
+        const cut = cutInterior(interior, plane.point, plane.normal, result, {
+          headCenter: ins.cavity.headCenter,
+          headRadius: ins.cavity.headRadius,
+          spine: ins.cavity.cavity.spine,
+        });
         job.intAbove = cut.above;
         job.intBelow = cut.below;
         interior.dispose();
@@ -3480,6 +3569,13 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
           bevelDepth: base.bevelDepth,
           buildLining: base.buildLining,
           alwaysLining: true,
+          volumes: base.volumes,
+          airways: base.airways,
+          spine: base.spine,
+          armpits: base.armpits,
+          frameOffset: origin,
+          interiorGeo: int,
+          interiorGeoLocal: true,
         }
         : { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
       const r = cutMesh(side.geometry, p, plane.normal, [], weldTable(side.geometry), most, cavity);
@@ -3492,7 +3588,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         continue;
       }
       const cut = int
-        ? cutInterior(int, p, plane.normal, r, { headCenter: ins.cavity.headCenter ? head : undefined, headRadius: ins.cavity.headRadius })
+        ? cutInterior(int, p, plane.normal, r, {
+          headCenter: ins.cavity.headCenter ? head : undefined,
+          headRadius: ins.cavity.headRadius,
+          spine: base.spine,
+          frameOffset: origin,
+        })
         : null;
       r.above.forEach((sd, i) => { sd.origin.add(origin); outP.push(sd); outI.push(cut?.above[i] ?? null); });
       r.below.forEach((sd, i) => { sd.origin.add(origin); outP.push(sd); outI.push(cut?.below[i] ?? null); });

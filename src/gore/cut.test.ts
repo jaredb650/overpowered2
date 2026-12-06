@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { BodyGroup, cutMesh, type AirwayLumen, type CavityVolume } from './cut';
+import { BodyGroup, cutMesh, type AirwayLumen, type CavityVolume, type SpineCrossSectionSpec } from './cut';
 
 /** Signed volume of a closed mesh. Zero-gap cuts conserve it exactly, which proves the caps seal. */
 function volume(g: THREE.BufferGeometry, offset = new THREE.Vector3()): number {
@@ -361,6 +361,107 @@ describe('cutMesh', () => {
     expect(n1.geometry.groups.find(g => g.materialIndex === 1)?.count).toBe(
       n0.geometry.groups.find(g => g.materialIndex === 1)?.count,
     );
+  });
+
+  it('stamps axial butterfly and steep longitudinal vertebrae strictly inside >= 4mm skin margin with zero extra pieces and translation invariance', () => {
+    const makeSpine = (shift: THREE.Vector3): SpineCrossSectionSpec => {
+      const right = new THREE.Vector3(1, 0, 0);
+      const fwd = new THREE.Vector3(0, 0, 1);
+      const up = new THREE.Vector3(0, 1, 0);
+      return {
+        scale: 1,
+        nodes: [
+          { pos: new THREE.Vector3(0, -0.35, -0.05).add(shift), right, forward: fwd, up, region: 'sacral' },
+          { pos: new THREE.Vector3(0, -0.15, -0.05).add(shift), right, forward: fwd, up, region: 'lumbar' },
+          { pos: new THREE.Vector3(0, 0.12, -0.055).add(shift), right, forward: fwd, up, region: 'thoracic' },
+          { pos: new THREE.Vector3(0, 0.35, -0.03).add(shift), right, forward: fwd, up, region: 'cervical' },
+        ],
+      };
+    };
+
+    // Pass a non-intersecting CavityVolume so cutMesh runs in anatomical solid-cap mode (matching line 250).
+    const makeFarVol = (shift: THREE.Vector3): CavityVolume => ({
+      kind: 'thoracic',
+      center: new THREE.Vector3(0, 5, 0).add(shift),
+      axisX: new THREE.Vector3(1, 0, 0),
+      axisY: new THREE.Vector3(0, 1, 0),
+      axisZ: new THREE.Vector3(0, 0, 1),
+      halfX: 0.05,
+      halfY: 0.05,
+      halfZ: 0.05,
+      minWall: 0.015,
+      bodyGroup: BodyGroup.trunk,
+    });
+
+    const runAxial = (shift: THREE.Vector3, radius = 0.14) => {
+      const torso = tagSkinAndColor(new THREE.CylinderGeometry(radius, radius, 0.8, 32, 1), 1, 180, 180, 180);
+      torso.translate(shift.x, shift.y, shift.z);
+      const r = cutMesh(torso, new THREE.Vector3(0, -0.05, 0).add(shift), new THREE.Vector3(0, 1, 0), undefined, undefined, undefined, {
+        volumes: [makeFarVol(shift)],
+        spine: makeSpine(shift),
+        alwaysLining: true,
+      });
+      torso.dispose();
+      return r;
+    };
+
+    const a0 = runAxial(new THREE.Vector3());
+    const a1 = runAxial(new THREE.Vector3(12, 0, -7));
+    expect(a0.above.length).toBe(1);
+    expect(a0.below.length).toBe(1);
+    expect(a0.above[0]!.hasVertebra).toBe(true);
+    expect(a0.below[0]!.hasVertebra).toBe(true);
+    expect(a0.below[0]!.vertebraMode).toBe('axial');
+    expect(a0.below[0]!.vertebraTris).toBeGreaterThan(180);
+    expect(a1.below[0]!.vertebraTris).toBe(a0.below[0]!.vertebraTris);
+
+    // Every stamped vertebra vertex on a tight 0.105 m cylinder stays strictly inside (radius - 0.0035 m).
+    const tightR = 0.105;
+    const tight = runAxial(new THREE.Vector3(), tightR);
+    const side = tight.below[0]!;
+    expect(side.hasVertebra).toBe(true);
+    const pos = side.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const col = side.geometry.getAttribute('color') as THREE.BufferAttribute;
+    for (let i = 0; i < pos.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      const isVertIvory = r > 0.78 && g > 0.70 && b > 0.48 && (r - Math.max(g, b)) <= 0.145;
+      if (!isVertIvory) continue;
+      const wx = pos.getX(i) + side.origin.x;
+      const wz = pos.getZ(i) + side.origin.z;
+      expect(Math.hypot(wx, wz)).toBeLessThanOrEqual(tightR - 0.0035);
+    }
+
+    // Steep sagittal cut (|n·up| < 0.42) switches to longitudinal stacked bodies + discs, translation-invariant.
+    const runLong = (shift: THREE.Vector3) => {
+      const torso = tagSkinAndColor(new THREE.CylinderGeometry(0.15, 0.15, 0.8, 32, 1), 2, 180, 180, 180);
+      torso.translate(shift.x, shift.y, shift.z);
+      const n = new THREE.Vector3(0.95, 0.30, 0).normalize();
+      const r = cutMesh(torso, new THREE.Vector3(0, 0.0, 0).add(shift), n, undefined, undefined, undefined, {
+        volumes: [makeFarVol(shift)],
+        spine: makeSpine(shift),
+        alwaysLining: true,
+      });
+      torso.dispose();
+      return r;
+    };
+    const l0 = runLong(new THREE.Vector3());
+    const l1 = runLong(new THREE.Vector3(12, 0, -7));
+    expect(l0.above.length).toBe(1);
+    expect(l0.below.length).toBe(1);
+    expect(l0.below[0]!.hasVertebra).toBe(true);
+    expect(l0.below[0]!.vertebraMode).toBe('longitudinal');
+    expect(l1.below[0]!.vertebraTris).toBe(l0.below[0]!.vertebraTris);
+
+    // Pure limb bone index (thighL = 11) never stamps a vertebra even if positioned over the spline.
+    const limb = tagSkinAndColor(new THREE.CylinderGeometry(0.11, 0.11, 0.6, 20, 1), 11, 180, 180, 180);
+    const rLimb = cutMesh(limb, new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 1, 0), undefined, undefined, undefined, {
+      volumes: [makeFarVol(new THREE.Vector3())],
+      spine: makeSpine(new THREE.Vector3()),
+      alwaysLining: true,
+    });
+    limb.dispose();
+    expect(rLimb.above.every(s => !s.hasVertebra)).toBe(true);
+    expect(rLimb.below.every(s => !s.hasVertebra)).toBe(true);
   });
 });
 

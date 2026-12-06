@@ -274,7 +274,10 @@ float cutBleedNoise(vec3 x) {
 
 const CUT_BLEED_FRAG_COLOR = /* glsl */ `
 {
-  float boneMask = step(0.76, vCutCol.b) * step(0.84, vCutCol.g);
+  float isIvoryBone = step(0.76, vCutCol.b) * step(0.84, vCutCol.g);
+  // Neutral/low-chroma bone marrow, intervertebral discs, cord, and cartilage stay readable; peachy skin/fat rims (r - max(g,b) >= 0.23) still saturate fully.
+  float isNeutralTissue = step(0.14, vCutCol.b) * (1.0 - smoothstep(0.145, 0.205, vCutCol.r - max(vCutCol.g, vCutCol.b)));
+  float boneMask = max(isIvoryBone, isNeutralTissue);
   cutPale = smoothstep(0.05, 0.16, vCutCol.g) * (1.0 - boneMask);
   float cbInner = clamp(1.0 - (vCutCol.g - 0.035) / 0.685, 0.0, 1.0);
   float cbAge = uCutBleedNow - vSplitAt;
@@ -306,8 +309,8 @@ const CUT_BLEED_FRAG_COLOR = /* glsl */ `
       vec3 cbEdge = diffuseColor.rgb * vec3(0.32, 0.025, 0.03) + vec3(0.11, 0.002, 0.003);
       vec3 cbPool = mix(vec3(0.125, 0.0025, 0.0032), vec3(0.048, 0.001, 0.0014), cbThick * (0.6 + 0.4 * cn2));
       vec3 cbBlood = mix(cbEdge, cbPool, cbThick);
-      // Full wet dark red across the pale skin/fat band; lighter splash tint on cut bone discs.
-      float stainAmt = cutPale * cutWet * mix(0.90, 0.99, cbThick) + boneMask * cutWet * 0.42;
+      // Full wet dark red across the pale skin/fat band; subtle light blood splash on cut bone/vertebrae.
+      float stainAmt = cutPale * cutWet * mix(0.90, 0.99, cbThick) + boneMask * cutWet * 0.24;
       diffuseColor.rgb = mix(diffuseColor.rgb, cbBlood, clamp(stainAmt, 0.0, 0.99));
     }
   }
