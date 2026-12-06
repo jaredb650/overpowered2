@@ -26,6 +26,9 @@ const GUARD_Z = -0.112;
 const BLADE_LEN = 0.86;
 const TIP_START = 0.8;
 const POMMEL_Z = 0.158;
+/** Where the steel leaves the guard's spacers, and the far face of the pommel cap (kashira): model space. */
+const BLADE_ROOT_Z = GUARD_Z - 0.008;
+const POMMEL_END = POMMEL_Z - 0.012 + 0.008 + 0.011;
 const BLADE: Finish = { color: 0xb0b4ba, rough: 0.2, metal: 1, wear: 1, heat: 1, kind: Kind.blade };
 
 /** Curve of the blade: the back rises toward the tip, so the edge sits on the outside of the bow. */
@@ -36,6 +39,9 @@ const thick = (s: number) => lerp(0.0042, 0.0024, s / BLADE_LEN);
 function spineY(s: number): number {
   return sori(s) + halfHeight(s);
 }
+
+/** The turn about X that points -Z from the guard straight at the point (the blade bows up 3.4 cm over its length). */
+const CHORD_TILT = Math.atan2(BLADE_LEN * 0.03 * BLADE_LEN + 0.0118, BLADE_LEN + 0.008);
 
 function edgeY(s: number): number {
   const base = sori(s) - halfHeight(s);
@@ -297,13 +303,25 @@ const TRAIL = { life: 0.11, max: 18, color: [0.18, 0.7, 2.0] } as const;
 const _tw = new THREE.Vector3();
 
 /**
- * The light a swing leaves: a ribbon between where the beam's root and tip have been over the last `TRAIL.life` seconds, in
- * the eye's frame, so it hangs where the blade passed in view. Sampled as it is drawn, from the beam's own place that frame.
+ * What a trail follows: an object, two points on it (its root and its tip, in the object's own space) and how long a point
+ * lasts. `on` false stops it sampling: what is there fades out over `life`. The player's energy blade has one fixed for good;
+ * the execution prop's (`katanaProp`) is switched between the steel blade and the beam.
+ */
+interface TrailSource {
+  src: THREE.Object3D;
+  readonly root: THREE.Vector3;
+  readonly tip: THREE.Vector3;
+  life: number;
+  on: boolean;
+}
+
+/**
+ * The light a swing leaves: a ribbon between where the blade's root and tip have been over the last `life` seconds, in
+ * the eye's frame, so it hangs where the blade passed in view. Sampled as it is drawn, from the blade's own place that frame.
  * Kept beside the model, not in it, so the shop's studio clone of the model does not carry it. It ages on the viewmodel's
  * clock (`clock.t`, set each frame), so a pause holds it where it is.
  */
-function bladeTrail(beam: THREE.Object3D, clock: { t: number }): THREE.Mesh {
-  const n = TRAIL.max;
+function bladeTrail(s: TrailSource, clock: { t: number }, n: number, color: readonly [number, number, number]): THREE.Mesh {
   const pos = new Float32Array(n * 2 * 3);
   const fade = new Float32Array(n * 2);
   const idx: number[] = [];
@@ -319,7 +337,7 @@ function bladeTrail(beam: THREE.Object3D, clock: { t: number }): THREE.Mesh {
   g.setIndex(idx);
   g.setDrawRange(0, 0);
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Vector3(...TRAIL.color) } },
+    uniforms: { uColor: { value: new THREE.Vector3(...color) } },
     vertexShader: /* glsl */ `
       attribute float aFade;
       varying float vFade;
@@ -344,26 +362,26 @@ function bladeTrail(beam: THREE.Object3D, clock: { t: number }): THREE.Mesh {
   const tip: THREE.Vector3[] = [];
   const when: number[] = [];
   const shown = (): boolean => {
-    for (let o: THREE.Object3D | null = beam; o; o = o.parent) if (!o.visible) return false;
+    for (let o: THREE.Object3D | null = s.src; o; o = o.parent) if (!o.visible) return false;
     return true;
   };
   mesh.onBeforeRender = (_r, _s, camera) => {
     const now = clock.t;
     mesh.matrixWorld.copy(camera.matrixWorld);
     // Drawn twice a frame (a shadow or a second pass) is still one sample.
-    if (shown() && (when.length === 0 || now - when[0]! > 0.004 || now < when[0]!)) {
+    if (s.on && shown() && (when.length === 0 || now - when[0]! > 0.004 || now < when[0]!)) {
       const r = (root.length >= n ? root.pop()! : new THREE.Vector3());
       const t = (tip.length >= n ? tip.pop()! : new THREE.Vector3());
       if (when.length >= n) when.pop();
-      r.set(0, beamY(0.12), -0.12).applyMatrix4(beam.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-      t.set(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97).applyMatrix4(beam.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      r.copy(s.root).applyMatrix4(s.src.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      t.copy(s.tip).applyMatrix4(s.src.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       root.unshift(r);
       tip.unshift(t);
       when.unshift(now);
     }
     let count = 0;
     for (let i = 0; i < when.length; i++) {
-      const age = (now - when[i]!) / TRAIL.life;
+      const age = (now - when[i]!) / s.life;
       if (age >= 1 || age < 0 || !shown()) break;
       // A blade at rest leaves nothing: only a point the tip has moved well away from shows.
       _tw.subVectors(tip[i]!, tip[0]!);
@@ -400,6 +418,23 @@ function buildSword(kit: Kit): Model {
   model.hand('gripR', [0.0158, 0, -0.052], [0, 0, 1], [-0.32, -0.95, 0]);
   // Both palms on the same side of the hilt and both thumbs toward the blade; the fingers wrap it the opposite way.
   model.grasp('gripL', [0.0158, 0, 0.098], [-0.95, 0.32, 0], [0.32, 0.95, 0]);
+  // Executions' sockets (viewmodels/execution.ts, katanaKit.ts). Empty transforms: nothing drawn, the player's sword unchanged.
+  // The reverse grip: the same fist on the same 4 cm of hilt turned end for end about the palm, so the little finger is at
+  // the guard and the blade leaves that side of the fist.
+  model.hand('gripRrev', [0.0158, 0, -0.052], [0, 0, -1], [0.32, 0.95, 0]);
+  // The same two hands turned half a turn about the hilt's line (x and y negated): the palm on the hilt's other flat, the
+  // fingers wrapping toward the other side of the blade. `gripRturn` holds an edge-down blade and `gripLturn` an edge-up one
+  // with a straight wrist where `gripR`/`gripL` would bend it 150 degrees and more (katanaKit.ts `poseKatana` picks).
+  model.hand('gripRturn', [-0.0158, 0, -0.052], [0, 0, 1], [0.32, 0.95, 0]);
+  model.grasp('gripLturn', [-0.0158, 0, 0.098], [0.95, -0.32, 0], [-0.32, -0.95, 0]);
+  // A left palm flat on the end of the pommel, pressing toward the blade, the fingers folding over its far side.
+  model.grasp('pommelL', [0, 0, POMMEL_END + 0.003], [0, 0, -1], [0, -1, 0]);
+  // The guard and the point: -Z runs from the guard to the point, -Y is the edge. Tables place the katana by these.
+  model.socket('guard', [0, 0, GUARD_Z], [CHORD_TILT, 0, 0]);
+  model.socket('tip', [0, spineY(BLADE_LEN), BLADE_ROOT_Z - BLADE_LEN], [CHORD_TILT, 0, 0]);
+  // The cutting part, 20 cm back from the point, along the blade's own line there.
+  const sm = BLADE_LEN - 0.2;
+  model.socket('mono', [0, sori(sm), BLADE_ROOT_Z - sm], [Math.atan(0.06 * sm), 0, 0]);
   return model;
 }
 
@@ -561,7 +596,13 @@ export function swordDef(kit: Kit): ViewDef {
   set(cur, REST);
   const model = buildSword(kit);
   const clock = { t: 0 };
-  const trail = bladeTrail(model.parts.beam!, clock);
+  const trail = bladeTrail({
+    src: model.parts.beam!,
+    root: new THREE.Vector3(0, beamY(0.12), -0.12),
+    tip: new THREE.Vector3(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97),
+    life: TRAIL.life,
+    on: true,
+  }, clock, TRAIL.max, TRAIL.color);
   return {
     id: 'sword',
     model,
@@ -578,3 +619,272 @@ export function swordDef(kit: Kit): ViewDef {
   };
 }
 
+
+// ---------------------------------------------------------------------------------------------
+// The katana an execution holds (viewmodels/execution.ts)
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The Tachi's measures for the pieces that fit to it (the sheath in saya.ts, the maths in katanaKit.ts). Model space: the
+ * blade along -Z, the edge on -Y, the origin the middle of the hilt. The blade's centre line is `sori(s)` up at `s` metres
+ * from `rootZ`; it is a circle of `bow` metres to within 0.02 mm, which is what lets a blade slide along a sheath.
+ */
+export const KATANA = {
+  guardZ: GUARD_Z,
+  rootZ: BLADE_ROOT_Z,
+  bladeLen: BLADE_LEN,
+  pommelEnd: POMMEL_END,
+  halfHeight,
+  thick,
+  sori,
+  bow: 1 / (2 * 0.03),
+  /** The guard socket's turn about X (-Z from the guard straight at the point). */
+  chordTilt: CHORD_TILT,
+} as const;
+
+/** Linear colours of the prop's afterimage: pale for steel, the energy blade's cyan; and how long a point of it lasts. */
+const PROP_TRAIL = { steel: [0.55, 0.62, 0.72], energy: [0.18, 0.7, 2.0], lifeSteel: 0.18, lifeEnergy: 0.24, max: 48 } as const;
+
+/** Its uniforms: the plane past which nothing is drawn (world space, `n.p + w < 0` is cut) and the blood on the blade. */
+interface PropUniforms {
+  uExecClip: { value: THREE.Vector4 };
+  uExecBlood: { value: number };
+}
+
+const CLIP_DECL = 'uniform vec4 uExecClip;\nvarying vec3 vExecW;\n';
+const CLIP_VERT = 'vExecW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n';
+const CLIP_FRAG = 'if (dot(vec4(vExecW, 1.0), uExecClip) < 0.0) discard;\n';
+
+/**
+ * Wet blood on the last third of the steel blade: dark saturated red, glossy, its edge toward the guard ragged and run
+ * along the blade. `uExecBlood` 0..1 is how far back from the point it reaches; 0 is a clean blade. Model space (`vExecL`):
+ * the blade's meshes sit in part `steel`, at the model's origin.
+ */
+const BLOOD_DECL = 'uniform float uExecBlood;\nvarying vec3 vExecL;\n';
+const BLOOD_VERT = 'vExecL = position;\n';
+const BLOOD_FRAG = /* glsl */ `
+if (uExecBlood > 0.001) {
+  float bs = ${(BLADE_ROOT_Z).toFixed(4)} - vExecL.z;
+  float bl = ${BLADE_LEN.toFixed(4)};
+  // Runs along the blade: the boundary wanders by streak, a few drops sit ahead of it toward the guard.
+  float run = sin(vExecL.y * 610.0 + 1.7) * 0.5 + sin(vExecL.y * 1530.0 + vExecL.x * 900.0) * 0.3 + sin(bs * 47.0) * 0.2;
+  float from = bl - bl * 0.34 * uExecBlood + run * 0.045 * uExecBlood;
+  float cover = smoothstep(from - 0.006, from + 0.006, bs);
+  float drops = step(0.93, fract(sin(dot(floor(vec2(bs * 140.0, vExecL.y * 260.0)), vec2(12.9898, 78.233))) * 43758.5453));
+  cover = max(cover, drops * smoothstep(from - 0.09, from - 0.01, bs) * step(bs, from));
+  cover *= step(0.0, bs);
+  if (cover > 0.0) {
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.012, 0.010), cover);
+    roughnessFactor = mix(roughnessFactor, 0.1, cover);
+    metalnessFactor = mix(metalnessFactor, 0.15, cover);
+  }
+}
+`;
+
+function inject(shader: { vertexShader: string; fragmentShader: string }, at: string, add: string, label: string): void {
+  for (const key of ['vertexShader', 'fragmentShader'] as const) {
+    if (!shader[key].includes(at)) continue;
+    shader[key] = shader[key].replace(at, `${add}${at}`);
+    return;
+  }
+  console.warn(`[vm] katana prop: anchor ${at} missing in ${label}`);
+}
+
+function clipShader(shader: THREE.WebGLProgramParametersWithUniforms, u: PropUniforms, blood: boolean, label: string): void {
+  shader.uniforms.uExecClip = u.uExecClip;
+  shader.vertexShader = CLIP_DECL + (blood ? BLOOD_DECL : '') + shader.vertexShader;
+  shader.fragmentShader = CLIP_DECL + (blood ? BLOOD_DECL : '') + shader.fragmentShader;
+  inject(shader, '#include <fog_vertex>', CLIP_VERT + (blood ? BLOOD_VERT : ''), label);
+  inject(shader, '#include <clipping_planes_fragment>', CLIP_FRAG, label);
+  if (blood) {
+    shader.uniforms.uExecBlood = u.uExecBlood;
+    inject(shader, '#include <normal_fragment_maps>', BLOOD_FRAG, label);
+  }
+}
+
+/**
+ * The gun surface with the prop's clip and blood laid on top: its own material, so the player's gun and arms never get them.
+ * The engine's patch sits on the original (render/materials/patch.ts); this runs that whole hook first, then adds its own.
+ */
+function propHard(src: THREE.MeshStandardMaterial, u: PropUniforms): THREE.MeshStandardMaterial {
+  // As VmMaterials makes the gun surface; `clone()` would deep-copy its userData (a whole second material) through JSON.
+  const m = new THREE.MeshStandardMaterial({ color: src.color, roughness: src.roughness, metalness: src.metalness, name: 'vm-hard-exec' });
+  m.onBeforeCompile = (shader, renderer) => {
+    src.onBeforeCompile.call(src, shader, renderer);
+    clipShader(shader, u, true, m.name);
+  };
+  m.customProgramCacheKey = () => `${src.customProgramCacheKey()}:exec-clip`;
+  return m;
+}
+
+/** The prop's own glow materials (made per model by the kit) cut by the same plane. */
+function propGlow(m: THREE.Material, u: PropUniforms): void {
+  m.onBeforeCompile = shader => clipShader(shader, u, false, 'vm-glow-exec');
+  m.customProgramCacheKey = () => 'vm-glow-exec-clip';
+}
+
+/** The beam's halo (its own ShaderMaterial on the prop) cut by the same plane. */
+function propHalo(m: THREE.ShaderMaterial, u: PropUniforms): void {
+  m.uniforms.uExecClip = u.uExecClip;
+  m.vertexShader = CLIP_DECL + m.vertexShader.replace('vec4 mv = modelViewMatrix', 'vExecW = (modelMatrix * vec4(position, 1.0)).xyz;\n        vec4 mv = modelViewMatrix');
+  m.fragmentShader = CLIP_DECL + m.fragmentShader.replace('void main() {', `void main() {\n        ${CLIP_FRAG}`);
+  m.needsUpdate = true;
+}
+
+/** The execution katana's controls. Everything it changes is its own: the player's sword never sees any of it. */
+export interface KatanaProp {
+  readonly model: Model;
+  /** The afterimage ribbon: the caller parents it (in the eye's frame, as the player's). */
+  readonly trail: THREE.Mesh;
+  readonly energy: boolean;
+  /** The world plane the blade is cut at this frame (`n.p + w < 0` is not drawn; 0,0,0,1 draws all). For tests. */
+  readonly clipPlane: THREE.Vector4;
+  setEnergy(on: boolean): void;
+  /** Nothing drawn further than `metres` from the guard along the blade, steel or beam; null draws it whole. */
+  clip(metres: number | null): void;
+  /** 0..1 of the last third of the steel blade wet with blood. The energy blade draws none. */
+  blood(amount: number): void;
+  /** The energy blade's length 0..1; 0 hides its light. */
+  beam(amount: number): void;
+  /** The ribbon on or off; `life` seconds a point of it lasts (0.18 s steel, 0.24 s energy by default). */
+  trailOn(on: boolean, life?: number): void;
+  /** Once a frame after the model is placed (its world matrices current): the clip plane, the flicker, the parts shown. */
+  update(now: number): void;
+  /** Back to a clean, whole, steel, unlit blade with no ribbon. */
+  reset(): void;
+}
+
+const _cp = new THREE.Vector3();
+const _cn = new THREE.Vector3();
+const _cq = new THREE.Quaternion();
+const _cs = new THREE.Vector3();
+
+/** A second Tachi for the execution scenes, with the blade that can be cut short, bloodied, lit and traced. */
+export function katanaProp(kit: Kit): KatanaProp {
+  const model = buildSword(kit);
+  const u: PropUniforms = { uExecClip: { value: new THREE.Vector4(0, 0, 0, 1) }, uExecBlood: { value: 0 } };
+  const src = kit.mats.hard;
+  const hard = propHard(src, u);
+  let srcVersion = src.version;
+  const glows = new Set<THREE.Material>();
+  let halo: THREE.ShaderMaterial | null = null;
+  model.root.traverse(o => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    if (mesh.material === src) mesh.material = hard;
+    else if (mesh.name === 'halo') halo = mesh.material as THREE.ShaderMaterial;
+    else if ((mesh.material as THREE.Material).type === 'MeshBasicMaterial') glows.add(mesh.material as THREE.Material);
+  });
+  for (const g of glows) propGlow(g, u);
+  if (halo) propHalo(halo, u);
+  const haloMat = halo as THREE.ShaderMaterial | null;
+  const steel = model.parts.steel!;
+  const energyPart = model.parts.energy!;
+  const beamPart = model.parts.beam!;
+  const guard = model.sockets.guard!;
+
+  const clock = { t: 0 };
+  const steelSrc = {
+    root: new THREE.Vector3(0, sori(0.12), BLADE_ROOT_Z - 0.12),
+    tip: new THREE.Vector3(0, sori(BLADE_LEN * 0.97), BLADE_ROOT_Z - BLADE_LEN * 0.97),
+  };
+  const beamSrc = {
+    root: new THREE.Vector3(0, beamY(0.12), -0.12),
+    tip: new THREE.Vector3(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97),
+  };
+  const ts: TrailSource = { src: steel, root: new THREE.Vector3(), tip: new THREE.Vector3(), life: PROP_TRAIL.lifeSteel, on: false };
+  const trail = bladeTrail(ts, clock, PROP_TRAIL.max, PROP_TRAIL.steel);
+  trail.name = 'execTrail';
+  // Out of the draw list until a scene shows the katana: an empty ribbon still sorts among the player's own additive light.
+  trail.visible = false;
+  const trailColor = (trail.material as THREE.ShaderMaterial).uniforms.uColor!.value as THREE.Vector3;
+
+  let energy = false;
+  let clipAt: number | null = null;
+  let beamAmount = 1;
+  let lifeOverride: number | null = null;
+
+  const source = (): void => {
+    const s = energy ? beamSrc : steelSrc;
+    ts.src = energy ? beamPart : steel;
+    ts.root.copy(s.root);
+    ts.tip.copy(s.tip);
+    ts.life = lifeOverride ?? (energy ? PROP_TRAIL.lifeEnergy : PROP_TRAIL.lifeSteel);
+    trailColor.fromArray(energy ? PROP_TRAIL.energy : PROP_TRAIL.steel);
+  };
+  source();
+
+  const prop: KatanaProp = {
+    model,
+    trail,
+    get energy() { return energy; },
+    clipPlane: u.uExecClip.value,
+    setEnergy(on) {
+      energy = on;
+      if (on) u.uExecBlood.value = 0;
+      source();
+    },
+    clip(metres) {
+      clipAt = metres;
+    },
+    blood(amount) {
+      u.uExecBlood.value = energy ? 0 : clamp(amount);
+    },
+    beam(amount) {
+      beamAmount = clamp(amount);
+    },
+    trailOn(on, life) {
+      ts.on = on;
+      lifeOverride = life ?? null;
+      source();
+    },
+    update(now) {
+      clock.t = now;
+      trail.visible = true;
+      if (src.version !== srcVersion) {
+        // The engine recompiled the gun surface (a quality change): follow it.
+        srcVersion = src.version;
+        hard.needsUpdate = true;
+      }
+      steel.visible = !energy;
+      energyPart.visible = energy;
+      beamPart.visible = energy && beamAmount > 0.002;
+      beamPart.scale.z = Math.max(0.002, beamAmount);
+      if (energy) {
+        // The energy blade's own flicker, as in the player's hand (no dice: a scene plays the same every time).
+        const f = 1 + 0.05 * Math.sin(now * 61) + 0.035 * Math.sin(now * 147 + 1.3);
+        const core = model.glows.core;
+        if (core) core.color.copy(core.userData.base as THREE.Color).multiplyScalar(f);
+        if (haloMat) haloMat.uniforms.uPower!.value = f;
+      }
+      const v = u.uExecClip.value;
+      if (clipAt === null) {
+        v.set(0, 0, 0, 1);
+      } else {
+        // The plane square to the guard's line (guard to point), `clipAt` along it: the hilt side is kept.
+        guard.updateWorldMatrix(true, false);
+        guard.matrixWorld.decompose(_cp, _cq, _cs);
+        _cn.set(0, 0, 1).applyQuaternion(_cq);
+        _cp.addScaledVector(_cn, -clipAt * _cs.z);
+        v.set(_cn.x, _cn.y, _cn.z, -_cn.dot(_cp));
+      }
+    },
+    reset() {
+      energy = false;
+      clipAt = null;
+      beamAmount = 1;
+      lifeOverride = null;
+      ts.on = false;
+      trail.visible = false;
+      u.uExecBlood.value = 0;
+      u.uExecClip.value.set(0, 0, 0, 1);
+      source();
+    },
+  };
+  return prop;
+}
+
+/** The plane a prop's blade is cut at, for tests: true where a world point is drawn. */
+export function keptByClip(plane: THREE.Vector4, p: THREE.Vector3): boolean {
+  return plane.x * p.x + plane.y * p.y + plane.z * p.z + plane.w >= 0;
+}

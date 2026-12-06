@@ -874,6 +874,144 @@ blast as one; never one SMG round. Not from a body burnt past the soot line, and
 **Co-op: nothing new on the wire.** Which stump is the hit's own (its type, gun, point, amount and force all cross with
 the `sever` event). Bone and flecks are each screen's own, from the hits and events it already gets.
 
+## Katana executions: many cuts, a hold, a cut line, a torn belly, a cut throat, the shake (2026-12-05)
+
+Piece E3 of `docs/proposals/katana-executions.md`. `src/gore/katana.ts` (`KatanaGore`, owned by `Gore` as `gore.katana`), the
+katana half of `src/gore/sliced.ts`, five new `Gore` methods and `DamageInfo.sliceOpts` (`contracts.ts`). Tests:
+`src/gore/katana.test.ts` (rows G1 to G9 of the plan). **Single player only**: nothing here is sent, `sliceOpts` is not on
+the wire, and nothing in co-op calls these methods (a co-op guest given a kill with `sliceOpts` would see a plain slice).
+No slow motion, hit-stop or time scale anywhere in it. Outside its new methods `Gore` changes in four lines: the `katana`
+field and its construction, `katana.update()` after the halves' update, `katana.clear()` in `clear`, and `slice` dropping his
+cut lines (`katana.forget`) as he is cut up.
+
+**A plain slice is untouched.** `SliceField.cut` hands a slice to the katana code only when `damage.sliceOpts` is set; with
+it left out, the old code runs line for line (the weld table was moved into `weldFor` unchanged, and `spawn` takes an
+optional `parting` that defaults to the old constants). With `sliceOpts: {}` the pieces, their speeds and their hold are the
+plain slice's, which `katana.test.ts` checks.
+
+**Many planes** (`sliceOpts.more`, up to `KatanaSlice.maxMore` 3 past the kill's own). The kill's plane cuts the baked
+body as a plain slice does (bone discs, the plane moved onto the body if it missed); each next plane cuts every piece made so
+far, in the piece's own frame (`split`, as `torso.ts` cuts its kit), biggest piece first. Choices:
+
+- A re-cut piece is welded by position (`weldTable` of the piece) before it is cut: without that, the piece's old cut face is
+  an island of its own and came off as a loose flat piece, leaving a hole in the skin.
+- At most `maxPieces` (10): a re-cut may split a side into 2 islands while there is room for 3 more pieces, 1 when there is
+  room for 1, and past that the rest of the pieces are left uncut by that plane.
+- A piece under `minAcross` (6 cm, its box's longest side) is not kept: it goes as a spit of blood (sparks with the energy
+  blade, embers off a burnt body). Pieces count in the halves cap (`SliceTuning.maxHalves`, `hardCap`) as any halves.
+- **A limit of `cut.ts` found here:** a plane that crosses two or more old cut faces of one piece can fail to find its outline
+  as a loop at all, and the new face is not closed (on a closed capsule cut by these four planes: one re-cut in ten, a
+  0.19 m² hole). `cut.ts` was not changed. A re-cut whose result has no loop (`CutResult.loops` 0) is thrown away and that
+  piece stays whole for that plane (`SliceField.refused` counts them; none on the Trooper's four planes). A test of the skin
+  being closed (the sum of the triangles' area vectors) is used in `katana.test.ts` on a closed capsule, not in the game: a
+  real body's skin is not one closed surface (its gear and pouches), and that test refused every re-cut on a Trooper.
+  Where three cut faces meet, the cap's triangles leave a seam of a few square centimetres.
+
+**Prepared ahead** (`Gore.precut(char, planes)`, the kill's plane first). His body is baked at once, from his pose now, with
+the bones crossing each plane and every bone's world position; `SliceField.update` then works one plane a frame. The kill's
+slice takes the precut if the planes are the same (normals within 2 degrees, `planeCos`; points within 1 cm of each other's
+plane, `planeOffset`) and no bone has moved more than `poseSlack` (2 cm); it finishes any plane still left, and only places
+the pieces. Otherwise it cuts afresh (`SliceField.lastKatana` says which). Two precuts are kept at most; one nobody slices
+goes after 6 s or when his body leaves the scene. **For the scene builders:** a tremble or a step of 2 cm between `precut`
+and the kill throws the work away, so `precut` goes after the last move (the plan's thousand cuts calls it at 0.86 s, before
+the shudder at 1.08: measure the shudder, or call it again after).
+
+**The hold and the parting** (`sliceOpts.hold`, `part`, `slide`). `hold` is 0.14 s (the plain one) to `holdMax` 0.6. A hold
+longer than the plain one is held still: the pieces are kinematic bodies with no gravity and no speed until they let go, then
+turn dynamic (`Half.still`; a plain hold keeps its 0.12 of gravity as before). `part` (default 0.55 m/s, across the cut) and
+`slide` (default 1.9 m/s, along it, the upper half only) replace the plain slice's constants; the speed is capped at
+`maxSpeed` 2.5 m/s. With several planes the pieces let go from the highest down, evenly over `letGo` (0.12 s) after the
+hold, each pushed `push` 0.4 to 0.9 m/s straight out from his spine, level (a piece under the trunk is pushed aside, not into
+the floor), and nothing else: he comes apart, he does not burst. At the first plane the plain slice's blood; at each next
+one a smaller spit (`bloodJet` 0.3 and five drops); sparks for a machine or the energy blade.
+
+**The cut line** (`Gore.cutLine(char, point, normal, glow)`). His body is baked as he stands; every triangle the plane
+crosses that faces the camera (its vertex normals towards `render.camera`, `facing` 0.05) gives a segment, and each segment a
+ribbon 8 mm across (`line.width`) lying on its triangle 3 mm off the skin, across the plane. The segments ride the bone they
+lie nearest (joint to child joint), one mesh a bone, placed on the bone each frame and again just before it is drawn, so a line
+across an arm goes with the arm. A ribbon and not a wound: a gash wound's stain reaches 4 cm and more round it, and a
+wound slot is one of the body's 32. Dark wet red (`MeshStandardMaterial`, 0.2/0.004/0.006, roughness 0.22); three drip
+points spread along the lower half of the line, each dripping every 0.85 s for 2.6 s, started 0.3 s apart (`blood.dripFrom`).
+`glow`: an orange seam (an unlit colour of 2.4/0.75/0.14, over 1 so the bloom takes it), six sparks, no drips; a body burnt
+through or a machine drips nothing either. He is not hurt: no wound, no damage, no blood on his body. Six lines a man at
+most (`perMan`), 24 in all, the oldest going; they go when he is sliced, burnt away or given back to the pool. Cost: one bake
+of his pose and one pass over his triangles.
+
+**The torn belly** (`Gore.tearOpen(char, from, to, damage)`). Built as `blowOut` builds its own, on the layer under the
+skin: three craters along the line a third of its length apart (`tearPlan`), each of radius 0.15 of the length (3 to 6 cm,
+4.5 for 30 cm), 16 cm deep, going in square to the line towards his spine, and a gash down the whole line (radius 0.7 of a
+crater's) that joins them into one opening. Why not three overlapping craters: the wound list merges craters closer than 0.92
+of their radii and 8 mm (`WoundBook`), which would pull them into one round hole; a third of 30 cm apart at 4.5 cm they stay
+three, and the gash (which never merges) bridges the 1 cm between them. The opening runs 0.29 m for a 0.3 m line. Then the
+guts hang out of it (`eviscerate`, as an opened belly's), six pieces (five meat, one viscera) thrown along `damage.dir` and out
+of the wound at 2.5 to 5 m/s, a fan, a spray and the wall splatter along the blade's way, and the wound soaks and runs down
+him (`bleedWound` tier 2). With `DevFlags.torsoRules` it marks his trunk opened, so a later round does not blow it out again.
+**It never tears the waist:** it cuts nothing off and calls nothing in the damage model. And the damage model's own waist
+tear (`tearsWaist`, `enemies/blast.ts`) is a shotgun's point-blank pellet rule only: `type === 'pellet'` and a force of 100 or
+more, so a 15 N·s katana kill in the belly (`slash` or `melee`) is false whatever the roll (`katana.test.ts`). The energy
+blade (or a body burnt through): the lips burnt (three burn marks), sparks, embers and a light, no guts, no blood.
+
+**The cut throat** (`Gore.throatSpray(char, dir, { beats, reach, vaporize })`). From the front of his neck (0.35 of the
+way from the neck bone to the head, out by the neck's radius): `beats` (3) beats `period` 0.2 s apart, so all three inside
+0.6 s, strengths 1, 0.7 and 0.48. Each beat is a wide flat fan of drops (16 at full, ±0.62 rad across, ±0.06 up and down) at
+the speed that lands the first beat's furthest drop `reach` (1.2 m) out over the floor under the drops' own gravity
+(`launchSpeed`, `BloodTuning.dropletGravity`), each next beat slower by the square root of its strength; five `bloodJet`s
+across the fan and a `bloodSpray` draw it. The first beat adds a mist, a sheet on any wall within 2.5 m along it, the drops'
+line on the floor out along it (`castOff`), and the arterial rope (`SpurtField.start` on the neck bone, 2.5 s, power 1.25),
+which goes on from the ragdoll because it rides the bone. **Hands at his throat:** at each beat, a hand within 14 cm of the
+wound (whatever posed it: the scene's `HANDS_THROAT` with `clutchWound`) makes it squeeze out between the fingers: four narrow
+jets at ±0.14 and ±0.42 rad in place of the fan, at 0.6 of the strength, and the rope at 0.6 of its power. Measured by the
+hands' bones rather than by `clutchWound`, so the order the scene calls them in does not matter and `clutchWound` is not
+touched. The wound soaks and runs down his front (`bleedWound` tier 3, without a second rope). `vaporize` (the energy
+blade; the plan's contract had no flag for it, so `opts.vaporize` was added): sparks and embers on the same beats, a light
+on the first and a burn mark, no blood at all (no smoke: `fx.smoke` at this size drew a grey box round his head). A body burnt through puffs ash.
+
+**The blood shake** (`Gore.flickLine(from, dir, length, kind)`). A cast-off line (`BloodField.castOff`, its decal `length`
+across) on the floor under the middle of the line, which starts under `from` and runs `length` along `dir` made level; six
+drops thrown off the point at 2.2 to 4.2 m/s. `scorch`: a strip 1 cm wide and `length` long laid 3 mm over the floor, glowing
+at first, cooled by 0.7 s, gone at 2 s (`flick.scorchSeconds`), four sprays of sparks along it; four at most.
+
+**Sounds:** none of these play any. The scene's own cues and E4's ids carry them, so nothing is heard twice.
+
+**Measured** on a Trooper in `/?sandbox=gore&scenario=idle&arch=trooper&hold=1`, dpr 2, the RTX 4090 machine, two runs: four
+planes leave 8 pieces, no re-cut refused; the frame the pieces appear on costs 5.8 and 6.0 ms with a precut (all of it placing
+and spawning), 15.1 and 17.9 ms cut fresh, against 5.7 and 5.3 ms for a plain one-plane slice. With the energy blade, 0.8 to
+1.3 ms. Not measured on the M1.
+
+**Fix round** (a second agent's review of the first commit, five faults, each with its test in `katana.test.ts`, each test
+failing on the first commit):
+
+1. **A pooled body inherited the last man's effects.** The pool gives back the same instance with `Character.epoch` counted
+   on; a body spawned again before gore's next frame kept his cut line, throat spray, rope and precut. Every line, spray and
+   precut now records the body's epoch and goes when it no longer matches (`epochOf` in `sliced.ts`), and
+   `Gore.releaseChar` drops them at once (`katana.forget`, `sliced.dropJob`), the rope's spurt stopped with them. A throat
+   spray is kept on the list until its rope has run out, so it can be stopped. Dying into a ragdoll keeps them: the rope going
+   on from the ragdoll is the plan's (G7).
+2. **A many-plane cut's pieces drifted before their release.** Only a hold longer than the plain 0.14 s was kinematic, and
+   the pieces' releases are staggered up to 0.12 s past it. Every piece of a many-plane cut is now kinematic until its own
+   release (`Parting.pin`), whatever the hold.
+3. **A precut was reused after his head turned.** The pose check compared bone origins, which a turn leaves where they are
+   (a 45-degree head turn moved his face 11.9 cm). It now compares each bone's whole world matrix at the points its hit
+   capsule reaches (both ends, out by its radius each way) and its children's joints (`poseMoved`).
+4. **The rising split's slide came out at 0.42 m/s for 0.8.** `spawn` adds 0.4 of `damage.dir`, which on that plane ran
+   against the slide. On the katana path that carry is kept only where it lies across both the slide and the parting, so the
+   speeds asked for are the speeds along their lines, and it gives way first to the 2.5 m/s ceiling.
+5. **The energy blade's pieces went past the hard cap** (44 to 53: the cap leaves burning pieces out). A many-plane cut now
+   makes room under `SliceTuning.hardCap` with burning pieces counted, sinking the oldest steady pieces first, and what still
+   does not fit goes as a spit of sparks or blood (`makeRoom`). The plain slice's cap is unchanged.
+
+And the two looks: the cut line is now unlit dark red (0.3, 0.008, 0.012), 4 mm off the skin, pulled well forward in depth
+(`polygonOffset` -4, -16), and runs on to a little past side on (`facing` -0.25): the lit, wet line broke into dashes on a
+vest. The blood shake also lays 14 drops down its line, from under the point to `length` on, 6 to 3.5 cm.
+
+**Still wrong:** the blood shake's line reads about 1.05 m of 1.2 from straight above beside a 1.2 m scorch rule. The 14 drops
+are laid (decals 3 to 5 cm, from 0 to 1.2 m) but the decal shader draws such small clean drops too faint to see, and the
+cast-off pattern fills about 88% of its decal. Bigger drops, or the cast-off given 1/0.88 of the length, are the next things
+to try.
+
+**Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
+hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).
+
 ## Co-op: every screen makes its own (2026-11-18)
 
 The host sends its damage decisions. Each screen runs the effects on its own copy of the body

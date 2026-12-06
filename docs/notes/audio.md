@@ -49,7 +49,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:hit` from the player | `hit_marker`, `hit_marker_head`, or by the hit's armour outcome `armour_stopped`, `armour_through`, or a piece broken off: `armour_broken` for a helmet (a broken piece on a `head` hit, since only helmets cover the head), `plate_destroyed` for any other plate (all 2D). A broken piece is heard even on a kill and inside the marker gap. Skips fire ticks. `hit_marker_armor` is kept but no longer played |
 | `enemy:hit` from a round of the player's own guns (`bullet`, `pellet`) on a body | `hit_punch` at the hit and `hit_confirm` in 2D, weighted by the round and played at the end of the frame. A machine gets a quieter, lower `hit_punch` and no confirm, and a kill has `hit_marker_kill` in place of the confirm. See "Body hits" |
 | `enemy:wounded` from the player | The worst zone named on the frame, 2D, in place of that hit's `hit_confirm`: `wound_minor` (thigh, hand, arm, shoulder) or `wound_crippling` (femoral, gut, lung, spine, pelvis, carotid). Nothing if he died of it, since the kill is the sound. Femoral and carotid also spray (`blood_spray` at the wound) |
-| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One pain grunt in his own chatter voice from his body at the end of the frame (`pain_<kind>_<voice>`: grunt, oof, yelp, or cut if the hit cut his line), once per man per 0.9 s, the nearest 3 at a time; see "Soldier pain grunts". Replaces the owner's `vox_hit_human` takes and, before them, the synth `vox_pain` bark |
+| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One pain grunt in his own chatter voice from his body at the end of the frame (`pain_<kind>_<voice>`: grunt, oof, yelp, or cut if the hit cut his line), once per man per 0.55 s, the nearest 3 at a time, level with the player's own SMG to 15 m; see "Soldier pain grunts". Replaces the owner's `vox_hit_human` takes and, before them, the synth `vox_pain` bark |
 | `enemy:condition` to mortal or downed | `vox_dying_human` from the body at the end of the frame, once per man, and never for one hit in the lung or the throat (no voice left). The comms `dying` line is text only, so the two do not double |
 | `enemy:killed` from the player | `hit_marker_kill`, and `kill_body` (2D) when a round from the player's gun killed and it was neither a headshot nor a gib |
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
@@ -102,12 +102,26 @@ One call, all layers start on the same audio frame.
 | `exec_bleed_gush` | 2-take pack `exec/exec_bleed_gush_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 1.180/1.220 s, centroid 4714/3762 Hz, loud48 0.3295/0.3590, RMS 0.0601/0.0823, level 0.42, fallback `blood_spurt`). Heavy pressurized wet arterial blood spurt, gush, and drip tail (`knife.ts`, `floorKnife.ts`, `headRip.ts`) |
 | `exec_skull_puncture` | 2-take pack `exec/exec_skull_puncture_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.620/0.520 s, centroid 1469/2674 Hz, loud48 0.1575/0.1803, RMS 0.0642/0.0628, level 0.40, fallback `bone_crack`). Hard hollow bone/watermelon-rind puncture into wet pulp (`floorKnife.ts`) |
 | `exec_stab_grunt` | 3-take pack `exec/exec_stab_grunt_1..3.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.530/0.510/0.480 s, centroid 1135/1015/884 Hz, loud48 0.3057/0.3709/0.3521, RMS 0.1832/0.2339/0.1544, level 0.44, fallback `vox_choke`). Short guttural male pain grunts & choked gasps on blade impact (`knife.ts`, `floorKnife.ts`) |
+| `exec_takedown_grunt` | 2-take pack `exec/exec_takedown_grunt_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.840/0.880 s, centroid 1263/850 Hz, loud48 0.3047/0.3047, RMS 0.1350/0.1170, level 0.42, fallback `vox_choke`). Male grunt/scream violently muffled behind a hand clamped over his mouth (behind-the-back knife takedowns) |
+| `exec_takedown_gasp` | 2-take pack `exec/exec_takedown_gasp_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.640/0.640 s, centroid 857/489 Hz, loud48 0.2566/0.2566, RMS 0.0976/0.1091, level 0.38, fallback `vox_choke`). Sharp muffled startled male gasp cut short as head is yanked back from behind |
+| `exec_takedown_slit` | 2-take pack `exec/exec_takedown_slit_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 4406/6346 Hz, loud48 0.2859/0.2858, RMS 0.0802/0.0707, level 0.46, fallback `limb_sever`). Close-up wet throat slash across skin and cartilage with arterial slice |
+| `exec_takedown_stab` | 2-take pack `exec/exec_takedown_stab_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 2061/427 Hz, loud48 0.2709/0.2674, RMS 0.0618/0.1419, level 0.48, fallback `limb_sever`). Heavy downward combat knife plunge into shoulder muscle with wet flesh impact and dull collarbone tick |
+| `exec_takedown_pull` | 2-take pack `exec/exec_takedown_pull_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 5523/4793 Hz, loud48 0.2720/0.2665, RMS 0.0588/0.0839, level 0.42, fallback `gib_squelch`). Wet suction squelch and slick blade extraction out of deep flesh |
+| `exec_takedown_gurgle` | 2-take pack `exec/exec_takedown_gurgle_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 1.080/1.080 s, centroid 1132/1134 Hz, loud48 0.2858/0.2854, RMS 0.1038/0.1338, level 0.38, fallback `vox_choke`). Wet dying male throat gurgle and congested bubbling exhale |
 | `katana_stab` | Stand-in. `sword_swing` at 1.35, cut at 200 ms + `sword_sweep` at 2, cut at 160 ms, under half volume. The katana's stab, and each stab of the flurry played rising |
 | `katana_cleave` | Stand-in. `sword_windup` at 2.2, cut at 200 ms, half volume + `sword_swing` at 0.78, 160 ms later. The cleave going up and coming down |
 | `katana_cleave_land` | Stand-in. `sword_slam` at 1.1 + `impact_concrete` at 0.7. The cleave going into the floor |
 | `katana_tornado` | Stand-in. `sword_sweep` at 0.9, then at 1.25 160 ms later + `sword_swing` at 0.85. The tornado's full turn |
 | `katana_wave` | Stand-in. `sword_windup` at 3, cut at 140 ms + `sword_sweep` at 0.8 + `sword_swing` at 1.1. The flying slash leaving the blade; its burst on a wall is the `finisher` explosion's own sound |
 | `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
+| `katana_tap` | Execution stand-in (2026-12-05). `gear_rustle` at 1.6, cut at 130 ms, 0.92 + `sword_deflect` at 1.05, cut at 84 ms, 0.124. The edge laid on the back of a neck: a tick and cloth, about 0.08 s heard |
+| `katana_thumb` | Execution stand-in. `sword_deflect` at 1.35, cut at 81 ms, 0.5. The guard thumbed 2 cm out of the sheath: one small click |
+| `katana_clang` | Execution stand-in. `impact_metal` 0.43 + `sword_hit1` at 1.15, 0.43. The flat of the blade on a rifle |
+| `katana_flick` | Execution stand-in. `sword_swing` at 1.8, cut at 216 ms (0.12 s heard), 0.7 + `blood_splatter` 100 ms later, 0.2. The blood shake: a hard whip, then the spatter |
+| `katana_sheath` | Execution stand-in, until a real recording. `sword_windup` at 1.6 from 0.38 s in, cut at 240 ms (0.15 s heard, rising to the windup's top), 0.9. Steel sliding into the sheath |
+| `katana_click` | Execution stand-in, until a real recording. `sword_deflect` at 1.65, cut at 83 ms, 0.32 + `gear_rustle` at 2, cut at 100 ms, 0.6. The guard meeting the sheath's mouth |
+| `katana_throat` | Execution stand-in. `blood_spray_long` 0.28 + `blood_spray_jet` 0.28 + `exec_bleed_gush` 0.17 + `vox_choke` at 0.9, 120 ms later, 0.28. A cut throat: a wet rush and a choke, 2.5 s |
+| `katana_energy_off` | Execution stand-in. `lance_plasma` at 0.6, cut at 72 ms (0.12 s heard), 0.2. The energy blade snapping off |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
 | `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
@@ -122,6 +136,16 @@ One call, all layers start on the same audio frame.
 | `furrow_bayonet_stab` | Sample `guns/furrow_bayonet_stab.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.330 s, loudness 0.226, level 0.16 on `player`). Heavy steel bayonet thrust and lunge air cut |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
+A layer must be one sound (a sample or synth): `layer()` skips a stack, group or distance id, so `katana_shing` is written out as
+`sword_deflect` inside the katana execution stacks. `duration` and `offset` are in the recording's own time, so a layer at pitch 1.6
+cut at 0.24 s is heard for 0.15 s.
+
+**The katana execution stand-ins** (`katana_tap` to `katana_energy_off`, 2026-12-05) are levelled so each one's peak sits within
+2 dB of `katana_stab`'s (-13.15 dBFS before the mixer), on every take of every pack in it: rendered offline from the game's own
+loaded buffers and `levelOf` gains, as `Voice.begin` plays them (the audio report does not render stacks). Measured peaks against
+`katana_stab`, loudest take / quietest take: tap -0.2/-1.5, thumb +0.1/-1.1, clang -0.2/-0.3, flick -0.6/-0.6, sheath -0.3/-0.3,
+click -0.5/-1.2, throat -0.2/-2.0, energy off -0.4/-1.3 dB. `katana_sheath` and `katana_click` are stand-ins the owner agreed to
+until real recordings come; the rest may be replaced too (docs/proposals/katana-executions.md, section 12).
 
 **Headshot.** The first game started `enemy_headshot3` at `currentTime = 1.0` to skip its leading silence. Here the load-time
 trim does that for every caller, so no one passes `offset`, and passing one would skip the sound itself. Measured from the file
@@ -1595,16 +1619,38 @@ chatter, 324 KB in all. Levelled by the game's own meter (`loudness` in `analyze
 loudest 250 ms, the measure the owner's takes below were levelled by) to the owner's takes: -15.0 dB on that measure (the 80 takes -15.4
 to -14.7, the owner's seven -15.0), peaks -2.1 to -7.6 dBFS.
 
-| Kind | When | Catalogue level |
+| Kind | When | Catalogue level (`PAIN_LEVEL`; 0.19 to 0.21 before 2026-12-05) |
 |---|---|---|
-| `grunt` | A light round, pellet or blade (3 in 4 of them) | 0.19 |
-| `oof` | A blast, a blow or a crush, and 1 in 4 light rounds (`LIGHT_OOF`), so a man does not make one sound only | 0.19 |
-| `yelp` | A big hit: 30% of his health or more in one hit (`BIG_HIT`, as comms.ts), or a lost limb | 0.21 |
-| `cut` | The hit cut his line mid-word (`comms:cut` in the same moment): a cry that stops short, as his clip stops | 0.20 |
+| `grunt` | A light round, pellet or blade (3 in 4 of them) | 0.30 |
+| `oof` | A blast, a blow or a crush, and 1 in 4 light rounds (`LIGHT_OOF`), so a man does not make one sound only; a mute man's yelp | 0.30 |
+| `yelp` | A big hit: 30% of his health or more in one hit (`BIG_HIT`, as comms.ts), or a lost limb (not for a mute man: an `oof`) | 0.34 |
+| `cut` | The hit cut his line mid-word (`comms:cut` in the same moment): a cry that stops short, as his clip stops | 0.32 |
 
-**Catalogue.** `painPack` in `catalog.ts`: voice mix, 3 voices a pack, family `hitGrunt` (4, shared with `vox_hit_human`), heard to 6 m
-at full and gone at 60 m, pitch jitter 3%, fallback the synth `vox_pain` if the files fail to load. The bank levels each pack by its
-mean, so the level column is what sets kind against kind (the owner's takes 0.2, the dying line 0.22).
+**Catalogue.** `painPack` in `catalog.ts`: voice mix, 3 voices a pack, family `hitGrunt` (4, shared with `vox_hit_human`), priority 6
+(`PAIN_PRIORITY`, the big voices' band, over impacts 4, gore 5 and enemy guns 5), heard at full to 15 m (`PAIN_NEAR`) and gone at 80 m
+(`PAIN_FAR`), pitch jitter 3%, fallback the synth `vox_pain` if the files fail to load. Played at volume 1 (`GRUNT_VOLUME`). The bank
+levels each pack by its mean, so the level column is what the ear gets at full, on the same ladder as the guns (the player's SMG shot
+0.28, the Harrow 0.33).
+
+**Heard in a fight (fixed 2026-12-05, "I can't hear it").** Measured in Endless Humans with the AI on, the player firing the Harrow and
+the SMG at living troopers from 5 to 30 m (`tools/scripts/pain-grunts-fight.mjs`: every hit followed from the player's `enemy:hit` to
+`enemy:pained`, the grunt asked for, the voice the engine started and its level at the ear on the bank's loudness scale). Before:
+101 painful hits gave 8 grunts. Of 43 non-lethal hits that got through a plate, 8 (19%) started a grunt and 3 (7%) one within 10 dB of
+the player's shot; counted per moment (a man's first such hit after 0.9 s), 2 of 18. Three causes, in order of size:
+1. **Every chest hit is a lung** (`enemies/wounds/zones.ts`: region `chest` is zone `lung`), and a lung wound is mute, so a man went
+   silent for good at his first centre-mass hit, the hit itself included (the wound is marked before the grunt is chosen). Now a mute
+   man (lung or throat) still grunts; he only loses the shout (a yelp is an `oof`) and his speech stays gone.
+2. **Too quiet.** Level 0.19 to 0.21, played at 0.7, full only to 6 m and gone at 60 m: 11 dB under the SMG shot at 10 m, 17 dB at
+   20 m, 21 dB at 30 m. Now 0.30 to 0.34 at volume 1, full to 15 m, gone at 80 m: measured 0 to +1 dB against the shot to 10 m, -1 to
+   -3 dB at 20 m, -5 to -6 dB at 30 m.
+3. **A wound line held a man silent.** The grunt's "dying line due" test read `voiced`, which also holds men who have only said a
+   wound line (gut, artery, a lost limb) and are still fighting. It now reads `fallen` in `reactions.ts`: men gone mortal or down
+   (cleared if he is revived).
+The gap went from 0.9 to 0.55 s (`GRUNT_GAP`): at 0.9 a rifle tapped twice a second got every other round. After: of 56 non-lethal
+hits, 25 (45%) started a grunt and every one of those was within 10 dB of the shot; per moment 17 of 20. What is left: rounds within
+0.55 s of the same man's last grunt (25; a 10-round-a-second gun is meant to give about two grunts a second, not ten) and men really
+mortal, whose dying line is theirs (4). The engine refused none (no family, budget or thinning drop of a grunt in either run). The
+cap (3 at once, nearest kept) and range (55 m) are as they were.
 
 **What changed in the firing (`src/audio/hitGrunts.ts`).** Hits are gathered during the frame and played at its end (`flush`, from
 `reactions.ts` `update`, before the dying lines), so a cut of the same moment, which on the host comes after the hit's event, is known
@@ -1614,8 +1660,9 @@ gets one by his uid (`uid % 4`), so every human still sounds like someone. The f
 already his); his kind's pitch is applied at half strength (`KIND_PITCH_SHARE`, a brute 0.85 instead of 0.7), since a whole 0.7 turns a real
 voice into a slowed-down tape. The cap is still 3 going at once, but when full a nearer man takes the farthest one's slot (the engine's
 family cap of 4 lets the far one's take finish or steals it), so the nearest are heard. A man gone mortal or down (this frame or before)
-gets no grunt: his dying line is his. Gap (0.9 s, 0.35 s for a cut), range (55 m), volume (0.7) and every "no grunt" rule below are as
-they were.
+gets no grunt: his dying line is his (a mute man has none, so he still grunts). Gap 0.55 s (0.9 before 2026-12-05; 0.35 s for a cut),
+range 55 m, volume 1 (0.7 before); the "no grunt" rules below hold except the throat or lung wound, which since 2026-12-05 only takes
+the shout.
 
 **The owner's takes (2026-12-02), now unused but kept in the catalogue.** One voice for every man, so they no longer match a man's
 speech; `vox_hit_human` stays listed and on disk, and pointing `painId` back at it brings them back. What follows is how they were made

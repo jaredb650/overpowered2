@@ -166,7 +166,8 @@ class Progression implements ProgressionSystem {
     // An execution's style row (enemies/outpost/executions), after the kill has scored as any kill.
     events.on('execution:kill', e => {
       if (!DevFlags.progression) return;
-      const { bonus, label } = STYLE_ROWS.executed;
+      const isTakedown = e.takedown === true || e.kind === 'takedownStab' || e.kind === 'takedownSlit';
+      const { bonus, label } = isTakedown ? STYLE_ROWS.takedown : STYLE_ROWS.executed;
       this.scoreKeeper.add(bonus, label, e.enemy.center);
       ctx.hud.feed(`${label} +${bonus}`, STYLE_COLOR);
     });

@@ -182,6 +182,12 @@ export class Reactions {
   private readonly dying: EnemyInstance[] = [];
   /** Men who have had their dying line, or have no voice left to have it with. */
   private readonly voiced = new Set<number>();
+  /**
+   * Men gone mortal or down: their dying line is playing or due, so no pain grunt over it (hitGrunts.ts `dying`). Not `voiced`,
+   * which also holds men who have only said a wound line (gut, artery, a lost limb) and are still fighting; until 2026-12-05 those
+   * never grunted again.
+   */
+  private readonly fallen = new Set<number>();
   /** Men a throat or lung wound has made mute, on whatever screen saw the wound. */
   private readonly silent = new Set<number>();
   private lastSpray = -SPRAY_GAP;
@@ -193,7 +199,7 @@ export class Reactions {
       voice: e => soldierOf(e)?.voice ?? -1,
       voiceless: e => soldierOf(e)?.injuries.mute === true || this.silent.has(e.uid),
       pitch: e => ENEMIES[e.id]?.voice.pitch ?? 1,
-      dying: e => this.voiced.has(e.uid) || this.dying.includes(e),
+      dying: e => this.fallen.has(e.uid) || this.dying.includes(e),
     });
     const { events } = ctx;
     events.on('fx:casing', e => this.onCasing(e));
@@ -208,6 +214,9 @@ export class Reactions {
     events.on('enemy:wounded', e => this.onWounded(e));
     events.on('enemy:condition', ({ enemy, condition }) => {
       this.burnVoices.condition(enemy, condition);
+      // A man revived (wounds "revive") is back on his feet and grunts again.
+      if (condition === 'mortal' || condition === 'downed') this.fallen.add(enemy.uid);
+      else this.fallen.delete(enemy.uid);
       if ((condition === 'mortal' || condition === 'downed') && !this.voiced.has(enemy.uid)) {
         // Outpost soldiers voice their own downed/scream lines through ChatterVoices; skip synth vox_dying_human on downed to avoid double-voicing.
         if (condition === 'downed' && soldierOf(enemy)) return;
@@ -474,6 +483,7 @@ export class Reactions {
     this.woundEnemy = null;
     this.dying.length = 0;
     this.voiced.clear();
+    this.fallen.clear();
     this.silent.clear();
     this.hitGrunts.reset();
     this.lastSpray = -SPRAY_GAP;

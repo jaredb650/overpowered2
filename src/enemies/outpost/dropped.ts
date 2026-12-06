@@ -55,6 +55,19 @@ export class DroppedWeapons {
     return last;
   }
 
+  /**
+   * The gun just dropped at `at` (what `drop` returned) thrown instead: `velocity` m/s, and a hard tumble (the katana's
+   * disarm knocks it out of his hands). False if no drop is there.
+   */
+  fling(at: THREE.Vector3, velocity: THREE.Vector3): boolean {
+    const d = this.drops.find(x => x.mesh.position === at);
+    if (!d) return false;
+    d.velocity.copy(velocity);
+    d.spin.set(rand(-9, 9), rand(-6, 6), rand(-9, 9));
+    d.resting = false;
+    return true;
+  }
+
   /** He got back to it. It leaves the floor and goes back in his hand. False if the slot went to a newer drop while he crawled for it. */
   reclaim(at: THREE.Vector3, e: Enemy): boolean {
     const d = this.drops.find(x => x.mesh.position === at);

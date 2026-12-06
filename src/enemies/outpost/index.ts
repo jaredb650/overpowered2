@@ -24,7 +24,7 @@
  */
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../../characters/rig';
-import type { DamageInfo, PlayerSystem } from '../../core/contracts';
+import { CG, type DamageInfo, type PlayerSystem, type RayHit } from '../../core/contracts';
 import type { DamageResult, EnemyId, EnemyInstance, KillEvent, WeaponId } from '../../core/gameplay';
 import { clamp, rand, TAU } from '../../core/math';
 import { Pool } from '../../core/pool';
@@ -60,6 +60,7 @@ import { personalityOf } from './chatter/personality';
 import { hear, Intel, sense, SENSE_INTERVAL, type PerceptionOptions } from './perception';
 import { Prisoners } from './prisoners';
 import { Executions } from './executions';
+import { isTakedownId } from './executions/scene';
 import { atLeastRegular, promoted, RANKS, rollGrade, type Rank } from './rank';
 import { RouteFinder, type NavGrid } from './routes';
 import { discharge, enlist, Soldier, soldierOf, type Urgency } from './soldier';
@@ -960,6 +961,10 @@ export class Outpost {
   private updateStealth(dt: number, now: number): void {
     for (let i = 0; i < this.soldiers.length; i++) {
       const s = this.soldiers[i]!;
+      if (s.executing !== null) {
+        this.stealth.syncBody(s.e.uid, s.e.position, s.e.yaw, true);
+        continue;
+      }
       if (!s.fighting) continue;
       const staggered = s.e.stagger > 0 || s.injuries.concussed(now);
       this.stealth.syncBody(s.e.uid, s.e.position, s.e.yaw, staggered);
@@ -1552,6 +1557,7 @@ export class Outpost {
     const crowd = this.crowd?.players();
     if (this.stealthMode) {
       if (!crowd) {
+        if (this.executions.active) return;
         const p = this.w.ctx.player;
         if (p.alive && (p.grounded || p.dashing)) {
           const r = movementSoundRadius(p.speed, p.crouched, p.sliding, p.dashing);
@@ -1961,6 +1967,8 @@ export class Outpost {
     // Burnt: he died on fire or of it. His body goes on burning where it fell, and frightening those who can see it.
     const burned = k.damage.type === 'fire' || k.enemy.burning > 0;
     const executed = s.executing !== null;
+    const source = k.damage.source;
+    const takedown = isTakedownId(s.executing) || (source.startsWith('execute_') && isTakedownId(source.slice(8)));
     dread.onKill({ gibbed: k.gibbed, sliced: k.sliced, headshot: k.headshot, severed, burned, executed }, w.now);
     const brutal = k.gibbed || k.sliced || k.headshot || severed > 0;
     if (burned && !k.gibbed) {
@@ -1973,25 +1981,52 @@ export class Outpost {
     // Any execution by hand frightens as a prisoner shot does, and as an ugly one: 27 (owner, build plan A8).
     const fear = executed ? FEAR.execution + FEAR.brutal : s.surrendered ? FEAR.execution : FEAR.allyDown + (brutal ? FEAR.brutal : 0) + (burned ? FEAR.burnedAlive : 0);
     const r2 = WITNESS_RANGE * WITNESS_RANGE;
+    let takedownWitnesses = 0;
     for (const o of this.soldiers) {
-      if (o.fighting && (o.squad === s.squad || o.e.position.distanceToSquared(k.enemy.position) < r2)) {
+      if (!o.fighting || o === s) continue;
+      if (takedown) {
+        // Rear takedowns only frighten witnesses within 14 m who have clear line of sight.
+        if (o.e.position.distanceToSquared(k.enemy.position) < r2 && this.hasWitnessLos(o, k.enemy.position)) {
+          this.scare(o, fear);
+          o.witnessed++;
+          takedownWitnesses++;
+        }
+      } else if (o.squad === s.squad || o.e.position.distanceToSquared(k.enemy.position) < r2) {
         this.scare(o, fear);
         o.witnessed++;
       }
     }
+    const silentStealthTakedown = takedown && this.stealthMode && !this.stealth.lockdown && takedownWitnesses === 0;
     // His own side's rounds and grenades are not an execution, whoever he was held in front of.
-    const source = k.damage.source;
     if (s.surrendered && !(source in ROLE_OF) && source !== 'frag' && !GIFT_SOURCES.test(source)) {
       this.captives.executed++;
       w.ctx.events.emit('enemy:executed', { kill: k });
+    } else if (!s.surrendered && !silentStealthTakedown) {
+      s.squad.onLoss(k, s.wasLeader);
     }
-    else if (!s.surrendered) s.squad.onLoss(k, s.wasLeader);
     this.moraleOfficers.onKilled(s, w.now);
-    this.adoptOrphans(s.squad);
+    this.adoptOrphans(s.squad, silentStealthTakedown);
+  }
+
+  private readonly witnessEye = new THREE.Vector3();
+  private readonly witnessDir = new THREE.Vector3();
+  private readonly witnessHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+
+  /** True when `witness` has an unobstructed world sightline from eye height to the victim's chest/upper back. */
+  private hasWitnessLos(witness: Soldier, victimPos: THREE.Vector3): boolean {
+    const physics = this.w.ctx.physics;
+    if (!physics?.raycastInto) return true;
+    const eyeH = (witness.e.def as { eyeHeight?: number } | undefined)?.eyeHeight ?? 1.6;
+    this.witnessEye.set(witness.e.position.x, witness.e.position.y + eyeH, witness.e.position.z);
+    this.witnessDir.set(victimPos.x - this.witnessEye.x, victimPos.y + 1.2 - this.witnessEye.y, victimPos.z - this.witnessEye.z);
+    const dist = this.witnessDir.length();
+    if (dist < 1e-3) return true;
+    this.witnessDir.divideScalar(dist);
+    return !physics.raycastInto(this.witnessEye, this.witnessDir, Math.max(0, dist - 0.05), CG.World, this.witnessHit);
   }
 
   /** A last man joins whoever is left, rather than carrying on a squad of one. */
-  private adoptOrphans(squad: OutpostSquad): void {
+  private adoptOrphans(squad: OutpostSquad, quiet = false): void {
     if (squad.members.length !== 1) return;
     const last = squad.members[0]!;
     if (!last.fighting) return;
@@ -1999,7 +2034,7 @@ export class Outpost {
       if (q === squad || !q.absorb(last)) continue;
       squad.leave(last);
       last.e.squad = q;
-      if (q.leader && q.leader !== last) this.comms.say('merge', q.leader, null, { slots: { squad: q.name } });
+      if (!quiet && q.leader && q.leader !== last) this.comms.say('merge', q.leader, null, { slots: { squad: q.name } });
       return;
     }
   }

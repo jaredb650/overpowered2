@@ -386,7 +386,7 @@ Position alone cannot find a heart from behind, so `zones.ts` tests the round's 
 | Inner thigh | 14% | 0.5 | 1.5 | FEMORAL. Hand on it, jets, down in about 8.7 s |
 | Hand | 0.3% | 1 | 1.3 | DISARMED. Gun drops. Half go after it, half draw |
 | Arm, shoulder | 0.6%, 1% | 0.95, 0.9 | 1.7 | ARM SHOT. `fracture(.., 'limp')`, so it really hangs |
-| Lung | 2% | 0.6 | 2.2 | LUNG SHOT. Mortal at once. Coughs blood, no sprint, no voice |
+| Lung | 2% | 0.6 | 2.2 | LUNG SHOT. Mortal at once. Coughs blood, no sprint, no voice (no speech or shout; pain grunts still sound: audio.md, "Soldier pain grunts") |
 | Heart | | | | HEART SHOT. Dead |
 | Gut | 1.2% | 0.42 | 2.4 | GUT SHOT. Posture `hunched`, screams every 4 s |
 | Carotid | 30% | | | CAROTID. Down at once, jets, no voice, gone in 3 s |
