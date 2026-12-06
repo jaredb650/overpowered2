@@ -20,24 +20,36 @@ import takedownBrute, {
   GAP_WIND_FINAL,
   GLIDE_END,
   GRAB,
+  HAM_COIL,
+  HAM_COIL_GUARD,
   HAM_END,
+  HAM_END_GUARD,
   HAM_HIT,
   HAM_WIND,
   KILL,
   KNEE_DROP,
   LENGTH,
+  PULL_APEX_GUARD,
   PULL_END,
   PUSH_END,
   RAGDOLL,
+  S1_APEX,
+  S1_APEX_GUARD,
   S1_IN,
   S1_OUT,
   S1_WIND,
+  S2_APEX,
+  S2_APEX_GUARD,
   S2_IN,
   S2_OUT,
   S2_WIND,
+  S3_APEX,
+  S3_APEX_GUARD,
   S3_IN,
   S3_OUT,
   S3_WIND,
+  S4_APEX,
+  S4_APEX_GUARD,
   S4_IN,
   S4_WIND,
   TURNS,
@@ -234,5 +246,38 @@ describe('takedownBrute: orientation, gap profile & frame hook', () => {
     }
     takedownBrute.hooks!.end!(f.api, false);
     expect(f.bladeMesh.scale.z).toBeCloseTo(1, 5);
+  });
+
+  it('loads real force with visible anticipation holds, full blade clearance, and wide screen-space travel (1440x900 @ fov 74)', () => {
+    const tanV = Math.tan((74 * Math.PI) / 360);
+    const aspect = 1440 / 900;
+    const across = (p: readonly [number, number, number]) => 50 + (p[0] / (-p[2] * tanV * aspect)) * 50;
+    const down = (p: readonly [number, number, number]) => 50 - (p[1] / (-p[2] * tanV)) * 50;
+
+    // Anticipation pauses before each strike.
+    expect(HAM_WIND - HAM_COIL).toBeGreaterThanOrEqual(0.035);
+    expect(S1_WIND - S1_APEX).toBeGreaterThanOrEqual(0.035);
+    expect(S2_WIND - S2_APEX).toBeGreaterThanOrEqual(0.035);
+    expect(S3_WIND - S3_APEX).toBeGreaterThanOrEqual(0.035);
+    expect(S4_WIND - S4_APEX).toBeGreaterThanOrEqual(0.06);
+
+    // Every wind-up clears the entire 17.6 cm blade well above skin (no tiny poking).
+    expect(GAP_WIND).toBeGreaterThan(BLADE_LEN + 0.1);
+    expect(GAP_WIND_FINAL).toBeGreaterThan(GAP_WIND);
+
+    // Hamstring sweeps across roughly half the screen width.
+    expect(across(HAM_END_GUARD) - across(HAM_COIL_GUARD)).toBeGreaterThanOrEqual(45);
+
+    // All 4 stab apexes raise the guard high into the upper third while staying safely forward of the near plane.
+    for (const g of [S1_APEX_GUARD, S2_APEX_GUARD, S3_APEX_GUARD, S4_APEX_GUARD]) {
+      expect(down(g)).toBeLessThanOrEqual(30);
+      expect(down(g)).toBeGreaterThanOrEqual(12);
+      expect(g[2]).toBeLessThanOrEqual(-0.34);
+    }
+    // Final skull-base stab raises highest of all 4.
+    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S3_APEX_GUARD));
+    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S1_APEX_GUARD));
+    expect(down(S4_APEX_GUARD)).toBeLessThan(down(S2_APEX_GUARD));
+    expect(down(PULL_APEX_GUARD)).toBeLessThanOrEqual(28);
   });
 });
