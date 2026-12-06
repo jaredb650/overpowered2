@@ -55,8 +55,8 @@ export interface ManFacts {
   executing: boolean;
 }
 
-/** Never targets, whatever their state (section 7): riot men with or without the shield (owner), Brutes not in this build. */
-export const NEVER: ReadonlySet<EnemyId> = new Set<EnemyId>(['riot', 'brute']);
+/** Never targets, whatever their state (section 7): Brutes not in this build. */
+export const NEVER: ReadonlySet<EnemyId> = new Set<EnemyId>(['brute']);
 
 /** Maximum health fraction for a physics-downed/rising enemy to count as hurt enough for a stomp finisher. */
 export const DOWNED_HURT_HP = 0.60;

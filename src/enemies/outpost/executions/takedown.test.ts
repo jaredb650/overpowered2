@@ -234,7 +234,7 @@ function setupWorld(opts: { wallTest?: (o: THREE.Vector3, d: THREE.Vector3, max:
 
 describe('1. takedown eligibility & single-player gating', () => {
   it('accepts all standing non-excluded Outpost roles in fighting, patrolling, fleeing, mortal, hurt, and panic states', () => {
-    for (const id of ['trooper', 'gunner', 'rocketeer', 'sniper', 'warden'] as EnemyId[]) {
+    for (const id of ['trooper', 'gunner', 'rocketeer', 'sniper', 'riot', 'warden'] as EnemyId[]) {
       expect(canTakedown(baseMan({ id }))).toBe(true);
     }
     expect(canTakedown(baseMan({ fate: 'flee', morale: 'broken' }))).toBe(true);
@@ -244,9 +244,9 @@ describe('1. takedown eligibility & single-player gating', () => {
     expect(canTakedown(baseMan({ attacking: true }))).toBe(true);
   });
 
-  it('rejects riot, brute, boss, machine, scriptedNpc, recruits, burning, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
+  it('rejects brute, boss, machine, scriptedNpc, recruits, burning, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
     const bad: Partial<ManFacts>[] = [
-      { alive: false }, { id: 'riot' }, { id: 'brute' }, { isBoss: true }, { machine: true },
+      { alive: false }, { id: 'brute' }, { isBoss: true }, { machine: true },
       { scriptedNpc: true }, { nonHostile: true }, { burning: true }, { pinned: true },
       { carried: true }, { headOn: false }, { airborne: true }, { cuffed: true }, { collared: true },
       { released: true }, { executing: true }, { fake: 'pinned' },

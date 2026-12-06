@@ -65,7 +65,12 @@ prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
 only once a scene lists `floor`, so not before stage E), mortally wounded on his feet (stand), panicked or broken with no attack
 under way (stand). Never: dead, a boss, a machine, a mission NPC (`scriptedNpc`), pinned, carried, burning, a Voice Box recruit,
 headless, held down by gore after a knockdown (`gore.downed` and not `led`), cuffed, collared, released, already being executed,
-a fake surrenderer with the pin out, a riot man (shield or not), a Brute.
+a fake surrenderer with the pin out, a Brute.
+
+Riot men can be executed and taken down since 2026-12-06 (owner). Known glitches accepted for now: in most scenes the dropped shield
+tumbles past the camera at the start; on a downed riot man (stomp, katana stab) the shield stays in his hand and sinks through him;
+katana disarm keeps the shield up and the blade passes through it; floor knife and katana stab go through intact helmet/chest plate;
+hands clip the shoulder pads and wide helmet.
 
 Reach: 2.4 m flat feet to feet (panicked: 1.6 m), at most 0.6 m of height, his chest inside a cone of cos 0.6 round the look, and a
 clear ray from the eye to his chest. The player: alive, `state === 'ground'` (not crouched, sliding, dashing, in the air, on a

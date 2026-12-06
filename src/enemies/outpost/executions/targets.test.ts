@@ -85,12 +85,12 @@ describe('who can be executed (A4, spec section 2)', () => {
       expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
     });
   }
-  it('never a riot man, shield or no shield, and never a Brute (owner)', () => {
-    expect(NEVER.has('riot')).toBe(true);
+  it('offers riot men and never a Brute', () => {
+    expect(NEVER.has('riot')).toBe(false);
     expect(NEVER.has('brute')).toBe(true);
-    expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBeNull();
+    expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBe('surrendered');
     expect(execState(man({ id: 'brute', mortal: true }))).toBeNull();
-    expect(execState(man({ id: 'riot', dazed: true }))).toBeNull();
+    expect(execState(man({ id: 'riot', dazed: true }))).toBe('hurt');
   });
 });
 
