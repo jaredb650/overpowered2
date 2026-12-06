@@ -282,6 +282,8 @@ export interface SceneApi {
   flick(length: number): void;
   /** His gun leaves his hands, thrown along `dir` (his body axes) at `speed` m/s. */
   dropGun(dir: V3, speed: number): void;
+  /** Immediately bursts every armour plate or worn helmet the world-space blade line `from -> to` crosses, now. */
+  burstPlatesAlong?(from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3): number;
 }
 
 /** The katana in the scene's hands (piece E2's hand layer, through the core). */

@@ -2344,6 +2344,10 @@ class Api implements SceneApi {
       run.holding = false;
     }
   }
+  burstPlatesAlong(from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3): number {
+    const run = this.r;
+    return this.x.o.burstPlatesAlong(run.e, from, to, dir, run.energy);
+  }
 }
 
 const _ap = new THREE.Vector3();

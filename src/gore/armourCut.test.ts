@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { HumanoidBone as H, humanoidRig, type GoreRegion } from '../characters/rig';
 import { plateGeometry, type PlateSpec } from '../enemies/armor';
 import { HELMET } from '../enemies/wounds/armour';
-import { ARMOUR_CUT, armourCut, boxCrossed, matchPlates, type ArmourPiece } from './armourCut';
+import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, boxCrossed, boxCrossedBySegment, matchPlates, type ArmourPiece } from './armourCut';
 import { routeCut } from './cutRoute';
 
 const rig = humanoidRig('trooper');
@@ -165,3 +165,50 @@ describe('matchPlates: the host\'s cut plates on a guest\'s copy', () => {
     expect(matchPlates(0b10, [H.head], [H.head], 0)).toBe(0);
   });
 });
+
+describe('armourCutPlanes & armourCutLine: multi-plane, peel half-space, and blade segment', () => {
+  const w = wearing([CARRIER, HELMET, SLEEVE]);
+  const chest = at(w.bones, H.chest);
+  const head = at(w.bones, H.head);
+  const UP = new THREE.Vector3(0, 1, 0);
+
+  it('armourCutPlanes returns the union of plates crossed by any plane in a multi-plane cut', () => {
+    const chestPlane = { point: new THREE.Vector3(0, chest.y + 0.1, 0), normal: UP };
+    const headPlane = { point: new THREE.Vector3(0, head.y + 0.23, 0), normal: UP };
+    // In bind pose the upper-arm sleeve hangs at chest height, so the level chest plane crosses both carrier (bit 0) and sleeve (bit 2).
+    expect(armourCutPlanes(w.pieces, [chestPlane])).toBe(0b101);
+    expect(armourCutPlanes(w.pieces, [headPlane])).toBe(0b010);
+    expect(armourCutPlanes(w.pieces, [chestPlane, headPlane])).toBe(0b111);
+  });
+
+  it('armourCutPlanes respects the peel waist half-space (`above`)', () => {
+    // Vertical plane through centreline crosses both carrier and helmet.
+    const vertical = { point: new THREE.Vector3(0, chest.y, 0), normal: new THREE.Vector3(1, 0, 0) };
+    expect(armourCutPlanes(w.pieces, [vertical])).toBe(0b011);
+    // Restrict to above neck: carrier is wholly below neck, helmet is above -> only helmet bursts.
+    const aboveNeck = { point: new THREE.Vector3(0, head.y - 0.02, 0), normal: UP };
+    expect(armourCutPlanes(w.pieces, [vertical], ARMOUR_CUT.inset, aboveNeck)).toBe(0b010);
+  });
+
+  it('boxCrossedBySegment & armourCutLine detect only plates pierced by the blade segment', () => {
+    const front = new THREE.Vector3();
+    w.pieces[0]!.box.getCenter(front).applyMatrix4(w.pieces[0]!.matrixWorld);
+    // Thrust straight through the chest carrier from front to back.
+    const from = front.clone().add(new THREE.Vector3(0, 0, 0.35));
+    const to = front.clone().add(new THREE.Vector3(0, 0, -0.35));
+    expect(boxCrossedBySegment(w.pieces[0]!.box, w.pieces[0]!.matrixWorld, from, to)).toBe(true);
+    expect(armourCutLine(w.pieces, from, to)).toBe(0b001);
+    // Short thrust that stops in front of the carrier misses it.
+    const shortTo = front.clone().add(new THREE.Vector3(0, 0, 0.2));
+    expect(armourCutLine(w.pieces, from, shortTo)).toBe(0);
+    // Thrust through the helmet hits only the helmet.
+    const helmCenter = new THREE.Vector3();
+    w.pieces[1]!.box.getCenter(helmCenter).applyMatrix4(w.pieces[1]!.matrixWorld);
+    expect(armourCutLine(
+      w.pieces,
+      helmCenter.clone().add(new THREE.Vector3(0, 0, 0.3)),
+      helmCenter.clone().add(new THREE.Vector3(0, 0, -0.3)),
+    )).toBe(0b010);
+  });
+});
+

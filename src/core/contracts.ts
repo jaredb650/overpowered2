@@ -832,7 +832,20 @@ export interface GoreSystem extends GameSystem {
   queryHeldSlices?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[];
   /** Adds a follow-up cut plane onto a held sliced body (returns true when accepted and split). */
   addSliceCut?(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean;
+  /**
+   * Stages a body's live armour plates / worn helmets ahead of the next `slice(char, ...)` call: crossed plates stay seated
+   * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
+   */
+  queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
   clear(): void;
+}
+
+/** One live plate or worn helmet staged for `GoreSystem.queueSlicePlates`. */
+export interface SlicePlate {
+  readonly mesh: THREE.Mesh;
+  readonly bone: number;
+  readonly burst: boolean;
+  readonly onBurst?: (clone: THREE.Mesh) => void;
 }
 
 export interface HeldSliceTarget {
