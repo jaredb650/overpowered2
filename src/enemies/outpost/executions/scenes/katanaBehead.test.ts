@@ -610,7 +610,7 @@ function game(energy = false) {
   const o = manager.outpost as Outpost;
   o.init();
   const x = o.executions as Executions;
-  // The katana's scenes are switched off in the game (registry KATANA_EXECUTIONS); this test plays its own scene.
+  // The game offers the katana's scenes only with registry KATANA_EXECUTIONS on; this test plays its own scene either way.
   x.scenes = SCENES;
   const w = (manager as unknown as { w: { now: number } }).w;
   const frame = (dt = 1 / 60) => {

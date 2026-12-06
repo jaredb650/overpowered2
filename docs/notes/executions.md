@@ -950,14 +950,14 @@ scenes on a man on his feet or knees, each ending in a blood shake. Plan: `docs/
 only; no slow motion, no hit-stop, no time scaling; tap F only. This section is piece E1 (the core); each scene builder adds its
 own part at the end of it.
 
-**Switched off in the game (2026-12-06).** The owner shipped the knife takedowns with the katana scenes unfinished, so
-`KATANA_EXECUTIONS = false` in `executions/registry.ts`. Off, the game picks from `scenesInPlay()`, which leaves out every
-katana scene (`isKatanaScene`: a `katana*` id or `weapons: ['sword']`, the stab and the rising split included). With the katana
-in hand F then plays exactly what an SMG gets: the ordinary scenes, the head stomp as the downed finisher, and the rear knife
-takedowns from behind with any weapon. `SCENES` still lists every scene file (the contract tests run over all of them), and
-the executions sandbox sets `x.scenes = SCENES`, so `/?sandbox=executions&exec=katanaRise&weapon=sword` still plays the
-katana's scenes while they are built. Set the constant to `true` when they are done. Tests: `executions/katanaSwitch.test.ts`
-(both states through the real pick); `scenes/katanaRise.test.ts` sets `x.scenes = SCENES` for itself.
+**The switch.** `KATANA_EXECUTIONS` in `executions/registry.ts` is **on** (2026-12-06, the scenes finished; it was off while
+they were built, when the owner shipped the knife takedowns first). The game picks from `scenesInPlay()`; off, that leaves out
+every katana scene (`isKatanaScene`: a `katana*` id or `weapons: ['sword']`, the stab and the rising split included), so with
+the katana in hand F plays exactly what an SMG gets: the ordinary scenes, the head stomp as the downed finisher, and the rear
+knife takedowns from behind with any weapon. On, the katana plays its own set and the stab finishes the downed. `SCENES` lists
+every scene file either way (the contract tests run over all of them), and the executions sandbox sets `x.scenes = SCENES`.
+Tests: `executions/katanaSwitch.test.ts` (both states through the real pick); `scenes/katanaRise.test.ts` sets
+`x.scenes = SCENES` for itself.
 
 ### The core (piece E1)
 

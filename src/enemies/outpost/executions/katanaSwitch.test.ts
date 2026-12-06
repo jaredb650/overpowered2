@@ -30,8 +30,8 @@ function picks(scenes: readonly ExecScene[], f: PickFacts): Set<ExecId> {
 }
 
 describe('the katana executions switch', () => {
-  it('is off on the live site', () => {
-    expect(KATANA_EXECUTIONS).toBe(false);
+  it('is on: the katana scenes are finished and offered in the game', () => {
+    expect(KATANA_EXECUTIONS).toBe(true);
   });
 
   it('off: the game is offered every scene but the katana eight; on: every scene file', () => {
