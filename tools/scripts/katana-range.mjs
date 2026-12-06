@@ -39,6 +39,18 @@ export default async function katana(page, h) {
       lab.spawner.place('trooper', at(3.6, 0.1), 'off');
     } else if (KAT === 'stab') {
       lab.spawner.place('trooper', at(3.2, 0), 'off');
+    } else if (KAT === 'cleave') {
+      lab.spawner.place('trooper', at(2.3, 0), 'off');
+      lab.spawner.place('trooper', at(2.5, 0.9), 'off');
+      lab.spawner.place('trooper', at(3.4, -0.2), 'off');
+    } else if (KAT === 'tornado') {
+      for (const [a, s] of [[2.3, 0], [2.4, 1.1], [2.4, -1.1], [0.2, 2.3], [0.2, -2.3], [-2.2, 0.4], [3.4, 0.2]]) lab.spawner.place('trooper', at(a, s), 'off');
+    } else if (KAT === 'wave') {
+      lab.spawner.place('trooper', at(2.6, 0), 'off');
+      for (const [a, s] of [[6, 0.5], [6.5, -0.7], [10, 0.2], [14, -0.4]]) lab.spawner.place('trooper', at(a, s), 'off');
+    } else if (KAT === 'flurry') {
+      lab.spawner.place('trooper', at(2.3, 0), 'off');
+      lab.spawner.place('trooper', at(3.3, 0.1), 'off');
     }
     window.__aim = () => {
       P.teleport(new V(0, 0.1, 0), 0);
@@ -71,6 +83,31 @@ export default async function katana(page, h) {
     const { ctx } = window.__op2;
     const input = ctx.input;
     const P = ctx.player;
+    // Combo scenes: [the move that must be under way (null: start), the button, which start of that move (for stab, stab)].
+    const steps = {
+      cleave: [[null, 'fire'], ['light1', 'fire'], ['light2', 'aim']],
+      tornado: [[null, 'fire'], ['light1', 'fire'], ['light2', 'fire'], ['light3', 'aim']],
+      wave: [[null, 'aim'], ['stab', 'aim', 1], ['stab', 'fire', 2]],
+      flurry: [[null, 'fire'], ['light1', 'aim'], ['stab', 'aim', 1]],
+    }[KAT];
+    if (steps) {
+      const a = ctx.viewmodel.a;
+      let i = 0, held = null, since = 0, wait = 6, starts = 0, last = null, lastP = 0;
+      const tick = () => {
+        // A second stab is a new start of the same move: count starts by name.
+        if (a.swing && (a.swing !== last || a.swingP < lastP - 0.2)) starts = a.swing === last ? starts + 1 : 1;
+        last = a.swing; lastP = a.swingP;
+        if (held && ctx.time.elapsed - since > 0.04) { input.simulate(held, false); held = null; }
+        if (!held && i < steps.length) {
+          const [need, button, nth] = steps[i];
+          const ok = need === null ? --wait <= 0 : a.swing === need && a.swingP > 0.35 && a.swingP < 0.95 && (!nth || starts >= nth);
+          if (ok) { input.simulate(button, true); held = button; since = ctx.time.elapsed; i++; }
+        }
+        if (i < steps.length || held) requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      return;
+    }
     const shot = side => () => {
       const from = P.eye.clone().addScaledVector(P.forward, 14);
       from.x += side;

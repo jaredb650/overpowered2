@@ -136,6 +136,76 @@ for (const run of runs) {
     let linPeak = 0, linAt = 0;
     for (let i = Math.max(1, iLoad); i <= iStop; i++) if (lin(i) > linPeak) { linPeak = lin(i); linAt = i; }
     console.log(`   speed: blade's middle ${iHit > 0 ? lin(iHit).toFixed(0) : '?'} m/s into contact, fastest ${linPeak.toFixed(0)} (frame ${linAt}); blade turn, deg a frame: the two frames into contact ${into.toFixed(0)}, fastest ${peak.toFixed(0)} (frame ${peakAt}), last 20 ms of the load ${loadMax.toFixed(1)}, hold ${holdMax.toFixed(1)}; frame by frame from the load (* contact): ${steps.join(' ')}`);
+    if (run.move === 'cleave') {
+      const fAt = ms => fr.reduce((b, x) => (Math.abs((x.t - fr[0].t) * 1000 - ms) < Math.abs((b.t - fr[0].t) * 1000 - ms) ? x : b), fr[0]);
+      const fHigh = fAt(80), fLoad = fAt(128), fHit = fAt(180);
+      let stillMax = 0, stuckMax = 0, crossX = null;
+      for (let i = 1; i < fr.length; i++) {
+        const ms = (fr[i].t - fr[0].t) * 1000;
+        const d = turn(fr[i - 1].q, fr[i].q, fr[i].b).all;
+        if (ms >= 96 && ms <= 128) stillMax = Math.max(stillMax, d);
+        if (ms >= 290 && ms <= 400) stuckMax = Math.max(stuckMax, d);
+        if (ms >= 128 && ms <= 185 && (fr[i - 1].tip[1] - 50) * (fr[i].tip[1] - 50) <= 0 && fr[i - 1].tip[1] !== fr[i].tip[1]) {
+          const u = (50 - fr[i - 1].tip[1]) / (fr[i].tip[1] - fr[i - 1].tip[1]);
+          crossX = fr[i - 1].tip[0] + u * (fr[i].tip[0] - fr[i - 1].tip[0]);
+        }
+      }
+      console.log(`   cleave: HIGH@80 hilt ${pc(fHigh.hs)} guard ${pc(fHigh.guard)}; still(96-128) ${stillMax.toFixed(2)} deg/f; fall hilt travel ${(fHit.hs[1] - fLoad.hs[1]).toFixed(1)} % H; tip crosses y=50 at x=${crossX?.toFixed(1) ?? '?'} %; stuck(290-400) ${stuckMax.toFixed(2)} deg/f`);
+    }
+    if (run.move === 'wave') {
+      const fAt = ms => fr.reduce((b, x) => (Math.abs((x.t - fr[0].t) * 1000 - ms) < Math.abs((b.t - fr[0].t) * 1000 - ms) ? x : b), fr[0]);
+      const fG = fAt(40), fH = fAt(230);
+      let still1 = 0, still2 = 0;
+      for (let i = 1; i < fr.length; i++) {
+        const ms = (fr[i].t - fr[0].t) * 1000;
+        const d = turn(fr[i - 1].q, fr[i].q, fr[i].b).all;
+        if (ms >= 60 && ms <= 120) still1 = Math.max(still1, d);
+        if (ms >= 240 && ms <= 420) still2 = Math.max(still2, d);
+      }
+      // Visible length of steel on screen at GATHER (clipped to x <= 100).
+      const gClip = (a, b) => {
+        if (b[0] <= 100) return px(a, b);
+        const u = Math.max(0, Math.min(1, (100 - a[0]) / (b[0] - a[0])));
+        return px(a, [100, a[1] + u * (b[1] - a[1])]);
+      };
+      console.log(`   wave: GATHER@40 hilt ${pc(fG.hs)} guard ${pc(fG.guard)} on-screen ${gClip(fG.guard, fG.tip).toFixed(0)} px; still(60-120) ${still1.toFixed(2)} deg/f; HELD@230 guard ${pc(fH.guard)} tip ${pc(fH.tip)} ${px(fH.guard, fH.tip).toFixed(0)} px; held(240-420) ${still2.toFixed(2)} deg/f`);
+    }
+  }
+  if (run.move === 'spin') {
+    const onScr = f => [f.hs, f.guard, f.tip].some(p => p[0] >= 0 && p[0] <= 100 && p[1] >= 0 && p[1] <= 100) && f.h[2] < 0;
+    const gaps = [];
+    let gap = 0;
+    for (const f of fr) {
+      if (!onScr(f)) gap++;
+      else if (gap > 0) { gaps.push(gap); gap = 0; }
+    }
+    if (gap > 0) gaps.push(gap);
+    const fAt = ms => fr.reduce((b, x) => (Math.abs((x.t - fr[0].t) * 1000 - ms) < Math.abs((b.t - fr[0].t) * 1000 - ms) ? x : b), fr[0]);
+    const fR = fAt(380);
+    const topClip = (a, b) => {
+      if (b[1] >= 0) return px(a, b);
+      const u = Math.max(0, Math.min(1, (0 - a[1]) / (b[1] - a[1])));
+      return px(a, [a[0] + u * (b[0] - a[0]), 0]);
+    };
+    let heldMax = 0;
+    for (let i = 1; i < fr.length; i++) {
+      const ms = (fr[i].t - fr[0].t) * 1000;
+      if (ms >= 420 && ms <= 500) heldMax = Math.max(heldMax, turn(fr[i - 1].q, fr[i].q, fr[i].b).all);
+    }
+    const passes = [60, 160, 260].map(ms => { const f = fAt(ms); return `${ms}ms(actual ${((f.t - fr[0].t) * 1000).toFixed(0)}ms): guard ${pc(f.guard)} tip ${pc(f.tip)}`; }).join(' | ');
+    console.log(`   spin: ${passes}`);
+    console.log(`   spin: empty gaps (frames) [${gaps.join(', ')}]; RAISED@380 hilt ${pc(fR.hs)} guard ${pc(fR.guard)} on-screen ${topClip(fR.guard, fR.tip).toFixed(0)} px; held(420-500) ${heldMax.toFixed(2)} deg/f`);
+  }
+  if (run.move === 'flurry') {
+    const fAt = ms => fr.reduce((b, x) => (Math.abs((x.t - fr[0].t) * 1000 - ms) < Math.abs((b.t - fr[0].t) * 1000 - ms) ? x : b), fr[0]);
+    for (const [k, ms] of [25, 92, 183, 275, 367, 458].entries()) {
+      const f = fAt(ms);
+      const fBack = k > 0 ? fAt(ms - 30) : null;
+      const dist = fBack ? px(fBack.hs, f.hs).toFixed(0) : '-';
+      console.log(`   flurry stab ${k + 1} @${ms}ms (actual ${((f.t - fr[0].t) * 1000).toFixed(0)}ms): hilt ${pc(f.hs)} guard ${pc(f.guard)} tip ${pc(f.tip)} last30ms=${dist}px`);
+    }
+    const fEnd = fAt(490);
+    console.log(`   flurry drive@490: hilt ${pc(fEnd.hs)} guard ${pc(fEnd.guard)} tip ${pc(fEnd.tip)}`);
   }
   if (run.move === 'stab') {
     const hitF = fr.find(f => f.contact >= 0) ?? fr.find(f => stab && f.ct >= stab.hit);
