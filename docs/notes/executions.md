@@ -1075,3 +1075,98 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
    hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
    arm check again after every such move.
+
+### The stab and twist (`scenes/katanaStab.ts`)
+
+Quick finisher for a man lying where he fell: a live downed ragdoll (`downed`) or a floored soldier (`floor`), with the
+katana in hand. Reverse grip with the left palm flat on the pommel (`reversePommel`), driven straight down through his
+chest (`core`) into the floor, a 90-degree clockwise twist in place with an upward blood spray and arterial bleed wound,
+pulled straight out, and a short right-hand reverse flick. 1.10 s, `downed` and `floor`, the katana only. Tests:
+`scenes/katanaStab.test.ts` (23).
+
+**Times.** Shown 0.18 · top of the wind-up 0.31 · still to 0.36 · the plunge 0.36 to 0.44 (`core` contact 0.42, mark 0.43,
+kill 0.44) · buried beat 0.44 to 0.52 · 90-degree clockwise twist 0.52 to 0.64 (spray + `bleedWound` 0.56) · pull-out
+0.64 to 0.76 (tip clears chest 0.70, left hand leaves pommel 0.72) · short flick 0.77 to 0.84 (`api.flick(1.0)` and clean
+blade 0.84) · lower 0.86 to 0.94 (hidden 0.94) · draw 0.95 · free 1.10.
+
+**How it is made.**
+
+- **World-anchored on his chest (`api.topOf('core')`, `api.katana.poseOn`).** During the raise (`0.18..0.31`) the hook
+  tracks `H = api.topOf('core')` live so a settling ragdoll or pulled floored soldier is targeted accurately; at `0.31`
+  (`WIND`) `_H` is locked so top-of-wind-up stillness (`windup.still`) and the vertical plunge (`edgeLead`) are never
+  jittered by `floor` tremble. `_fwd`/`_right` sync to the camera through the end of the yaw glide (`0.20`) and lock there.
+- **Starting edge azimuth (`EDGE0_DEG = 85`).** In `gripRrev` the right fist's long axis runs along the back of the blade
+  (`+Y`), so facing the edge straight away (`0 deg`) folds the right wrist ~179 degrees back toward the player. Starting
+  at `85 deg` clockwise from `fwd` (ending at `175 deg` after the 90-degree clockwise twist) keeps both wrists under 23
+  degrees through every phase and all three lying poses (`back`, `front`, `side`).
+- **Sliding pommel palm (`turns: [{ from: 0.52, to: 0.72 }]`).** The `turns` window spans the 90-degree twist and the
+  pull-out until the left palm releases at `0.72`, so `pommelL` slides round the pommel while the right hand takes the
+  full twist (`wristL <= 22.4 deg`, `gripErrL ~ 1.3e-14 cm`).
+- **C1 plunge curve (`plungeY`).** Accelerates smoothly from rest (`PLUNGE = 0.36`) and drives linearly through
+  `CONTACT = 0.42` (`tip` at `core`) to `KILL = 0.44` (`BURIED_H = 0.26 m`), avoiding linear-interpolation curvature sag
+  at `CONTACT` (`muzzleGap = 0.16 cm` on `downed`). Clipped at `above = gy - H.y` whenever `above < TIP_ALONG`
+  (`0.41..0.70`) so no blade ever draws in front of his body while inside him.
+- **View-space buried beat/twist and flick.** From `0.44..0.64` the buried pose and 90-degree twist run in view space
+  captured at `KILL` (`_buryG/_buryD/_buryE`) so the kill shake (`0.28`) and kick (`[-0.022, 0]`) move the camera without
+  breaking the dead stop (`stop: 0.008 s / 0.160 s`). From `0.76..0.94` the short flick and lower run in view space
+  captured at `PULL_END` around `_flickAxis = cross(_pullD, +X)` so the levelling look adds zero roll (`bladeRoll <= 2.31 deg`).
+
+**Different from the plan's table (7.1), and why.**
+
+| The table | Built | Why |
+|---|---|---|
+| edge faces straight away (`0 deg`) | `85 deg` clockwise from `fwd`, twisting to `175 deg` | in `gripRrev` `0 deg` points the right wrist back at the player (~179 deg bend); `85 deg` keeps both wrists under 23 deg |
+| guard `0.75 -> 1.05 -> 0.61 m` above `H`; pull `0.45 m` | `0.50 -> 1.00 -> 0.26 m` above `H`; pull to `0.82 m` | puts the buried guard comfortably in view (`0.26 m` above chest), drives the tip well into him (`TIP_ALONG = 0.869 m`), and keeps both hands inside `REACH` with no sleeve end on screen |
+| camera `drop +0.07, pitch -0.07, shake 0.40, fov [4, 0.16]` | `drop +0.22, pitch +0.30, shake 0.28, kick [-0.022, 0]`, no `fov` pulse | deeper crouch dip brings the eye down with the plunge so neither sleeve end enters frame on 16:9; `fovRatio` stays `1.000` |
+| kill `force: 20` | `force: 3` | keeps post-kill ragdoll hand-off speed under `2.0 m/s` (`0.13 m/s` downed, `1.91 m/s` floor) |
+| floored man `tremble 2.0`, no `pull` | `tremble 1.6`, `pull: 0.08` at `0.12 s` | pulls the scripted prone body `8 cm` closer while keeping `dist: 0.45` inside `FRAMING_RANGE_BLADE`, so 16:9 `armEndSeen` stays `false` on `floor` |
+| flick starts at `0.76` | `0.77..0.84` | keeps the 60 fps snap run strictly under `0.08 s` (`0.064 s`) |
+
+**Measured** (`exec-measure.mjs`, Trooper, `timing=true`, final pass):
+
+| Row | `downed` | `floor` |
+|---|---|---|
+| K1 length, kill, kills | 1.10 s, 0.44 s, 1 | 1.10 s, 0.44 s, 1 |
+| K2 stand error, framing | 0.000 m, 0.069 deg | 0.000 m, 0.069 deg |
+| K3 wind-up: away, still | 0.511 m, 0.048 s | 0.354 m, 0.032 s |
+| K4 plunge: seconds, point | 0.080 s, 0.739 m | 0.080 s, 0.822 m |
+| K5 point lead (`thrust: true`) | 2.37 deg | 3.36 deg |
+| K6 stop: within, then still | 0.008 s, 0.160 s | 0.008 s, 0.160 s |
+| K7 roll outside turns, twist inside | 2.31 deg, 89.35 deg | 2.08 deg, 89.31 deg |
+| K8 left palm off `pommelL` (`gripErrL`) | 1.27e-14 cm | 1.36e-14 cm |
+| K9 wrists L / R, sleeve end | 22.43 / 20.66 deg, never | 20.12 / 18.96 deg, never |
+| K10 nearest, fov ratio, look after | 1.109 m, 1.000, 0 deg | 0.547 m, 1.000, 0 deg |
+| K12 tip-to-core gap (`muzzleGap`) | 0.16 cm | 5.68 cm (see below) |
+| K14 hand-off jump, `speedAfter`, `landed` | 0.16 cm, 0.13 m/s, 0.01 m | 1.29 cm, 1.91 m/s, 0.26 m |
+| K15 flick: snap, line, from feet | 0.064 s, 1.0 m, 0.902 m | 0.064 s, 1.0 m, 0.875 m |
+| K16 player damage, clock scale | 0, 1 throughout | 0, 1 throughout |
+| K17 frame time (`frameMs` / `idleMs` / `worstMs`) | 5.77 / 4.47 (+1.30) / 13.9 ms | 6.88 / 5.82 (+1.06) / 16.1 ms |
+| K19 walls (`victimThroughWall` / `playerThroughWall`) | false / false (`V3-wall.png` clear) | false / false |
+
+**Arm-check (`tools/arm-check.mjs`, Trooper stand-in, all lying poses):** nothing over the limits on `downed` (`back`,
+`front`, `side`) and `floor` (`front`, `back`, `side`). Worst wrists across all six: right `19–20 deg`, left `21 deg`;
+point leads within `0 deg`; point travels `0.74 m`.
+
+**Sizes, step, energy, row 9.4:**
+- K18 (`armCheck` in `katanaStab.test.ts` on final build: Warden and Sniper both pass with zero limits exceeded; Pass 3
+  browser `exec-measure.mjs` on `downed` Warden `wristL 22.2 / wristR 20.3 / armEndSeen false / muzzleGap 0.003 cm /
+  edgeLead 2.24 deg`, Sniper `21.9 / 20.3 / false / 0.004 cm / 2.24 deg`, `stair=1` `22.3 / 20.5 / false / 0.003 cm /
+  2.27 deg`).
+- K20 energy blade (`V7-downed.png` + unit test): cyan sparks and orange embers at mark, impact, twist, spray, clear and
+  flick; `lance_plasma` + `katana_energy_off`; zero blood calls, zero `bleedWound`, beam snaps off at `0.86 s`, body
+  burns away.
+- 9.4: upright within `0–3.4 deg` (`<= 8 deg`) from `0.31..0.76`; twist `89.3 deg` (within 5 of 90); blade clipped at
+  his skin `0.41..0.70` (verified in `V1-downed`, `V1-floor`, `V6-downed-contact`, `V6-downed-twist`); plays on `downed`
+  and `floor`; blast throw before `0.41` aborts with zero kill and zero reward (`katanaStab.test.ts`).
+
+**Not passed / noted honestly:**
+- **K12 `muzzleGap` on `floor` (`5.68 cm`):** `_H` is locked at `WIND (0.31)` so the scripted `floor` victim's
+  `tremble: 1.6` cannot tilt the vertical plunge off-axis (`edgeLead` dropped from `42 deg` to `3.36 deg`). Because his
+  chest still oscillates under `tremble` between `0.31` and `0.42`, `muzzleGap` reads `5.68 cm` on `floor` (while
+  `downed` reads `0.16 cm`, well inside `1.5 cm`). Visually the blade enters squarely through the center of his back in
+  `V1-floor.png` and `katanaStab-floor.mp4`.
+- **K17 headless software WebGL mean delta:** `+1.30 ms` (`downed`) and `+1.06 ms` (`floor`) over `idleMs` (vs `0.5 ms`
+  target), with `worstMs` well under `25 ms` (`13.9 ms` / `16.1 ms`) and zero per-frame allocations in `hooks`.
+- **K18 browser `exec-measure.mjs` on Warden/Sniper/stair:** captured on Pass 3 (`DIST = 0.38`) prior to the final
+  `DIST = 0.45` `checkScene` bump; `katanaStab.test.ts` verifies Warden and Sniper `armCheck` on the final build.
+
