@@ -1165,9 +1165,18 @@ export interface SoundLayer {
   duration?: number;
 }
 
+export interface AudioPlayHandle {
+  /** AudioContext.currentTime at which the one-shot was scheduled to start. */
+  readonly startedAt: number;
+  /** Stops the playing voice early (fades out over `fadeSeconds`). Safe to call twice. */
+  stop(fadeSeconds?: number): void;
+}
+
 export interface AudioSystem extends GameSystem {
   /** Plays a sound by its id, e.g. 'smg_fire'. Unknown ids log once and do nothing. */
   play(id: string, options?: PlayOptions): void;
+  /** Starts a one-shot and returns its scheduled audio-clock start time and a stop handle, or null if it could not start. */
+  playTracked?(id: string, options?: PlayOptions): AudioPlayHandle | null;
   /** Picks a random id from the list. */
   playOneOf(ids: readonly string[], options?: PlayOptions): void;
   setListener(position: THREE.Vector3, forward: THREE.Vector3, up: THREE.Vector3): void;

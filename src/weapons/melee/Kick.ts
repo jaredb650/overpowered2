@@ -38,6 +38,7 @@ import { MeleeShow } from './show';
 import { KickFlight } from './kickFlight';
 import { confirmKickKill } from './kickKill';
 import { kickBursts } from './kickBurst';
+import { KneeBeat } from './kneeBeat';
 import { kickThrowSpeed } from '../../enemies/damage';
 
 export * from './kickData';
@@ -313,6 +314,7 @@ export class Kick {
   private readonly axis = new THREE.Vector3();
   private readonly quat = new THREE.Quaternion();
   private readonly show: MeleeShow;
+  private readonly kneeBeat: KneeBeat;
 
   constructor(
     private readonly ctx: Ctx,
@@ -321,6 +323,7 @@ export class Kick {
   ) {
     this.show = new MeleeShow(ctx);
     this.flight = new KickFlight(ctx);
+    this.kneeBeat = new KneeBeat(ctx);
     const events = ctx.events as Ctx['events'] | undefined;
     events?.on('player:dashed', e => {
       if (this.lungeLeft > 0) return;
@@ -359,11 +362,17 @@ export class Kick {
     return (this.mode === null && this.cooldownLeft <= 0) || this.followReady();
   }
 
+  /** Aborts any active flying-knee slow-mo beat (e.g. cutscene start / weapon holster). */
+  abortKneeBeat(): void {
+    this.kneeBeat.abort();
+  }
+
   /**
    * Follows the cooldown, the free air lurch, the dash (its direction and the speed before it), the vault and the mantle
    * (how fast each goes, and the time since each ended), and the flight tracker.
    */
   tick(dt: number): void {
+    this.kneeBeat.update(this.ctx.time.realDt);
     if (this.cooldownLeft > 0) this.cooldownLeft = Math.max(0, this.cooldownLeft - dt);
     const p = this.ctx.player;
     if (p.grounded || p.wallRunning) this.airKickUsed = false;
@@ -429,6 +438,7 @@ export class Kick {
 
   reset(): void {
     this.cancel();
+    this.kneeBeat.reset();
     this.timer = 0;
     this.duration = 0;
     this.cooldownLeft = 0;
@@ -2142,8 +2152,13 @@ export class Kick {
       // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
       this.flight.watch(e, move);
       // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
-      // The flying knee layers the `kneeBoom` shockwave on top of it (`boom = true`) on every hit (kill or not).
+      // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
+      // while the world freezes at 0.05x on this very frame.
       const flyingKnee = move === 'flyingKnee';
+      if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
+        c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
+        this.kneeBeat.onContact();
+      }
       if (!res.blocked || res.armour === 'broken') {
         const thrown = kickThrowSpeed(spec.source, force);
         if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, flyingKnee);
@@ -2181,10 +2196,6 @@ export class Kick {
         } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
         c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
       }
-      if (flyingKnee) {
-        c.audio.play('knee_land', { position: this.contact, volume: 1, pitchJitter: 0.03 });
-        if (res.killed) c.audio.play('knee_land_kill', { position: this.contact, volume: 1, pitchJitter: 0.03 });
-      }
     }
 
     if (!this.grenadePunted) {
@@ -2207,8 +2218,6 @@ export class Kick {
     if (prevHits === 0) {
       this.cue(move, 'hit');
       c.viewmodel.kickHit?.(1);
-      // Local kicker only: brief cool-white brightness pulse (+40% exposure: 20 ms rise, 30 ms hold, 90 ms fade).
-      if (move === 'flyingKnee') c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
       const call = this.juggleCall ?? spec.callout;
       if (!brokeShield && call) c.hud.callout?.(call);
     }
@@ -2217,7 +2226,9 @@ export class Kick {
       this.cue(move, 'kill');
       confirmKickKill(c);
     }
-    this.combat.feel.stop(kills > 0 ? spec.killStop : brokeShield ? 0.07 : spec.hitStop, true);
+    if (!this.kneeBeat.active) {
+      this.combat.feel.stop(kills > 0 ? spec.killStop : brokeShield ? 0.07 : spec.hitStop, true);
+    }
     c.hud.hitMarker(kills > 0 ? 'kill' : brokeShield ? 'armorBroken' : 'body');
   }
 

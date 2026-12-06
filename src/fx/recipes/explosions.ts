@@ -645,9 +645,10 @@ export function kneeBoom(core: FxCore, position: THREE.Vector3): void {
   const { x, y, z } = position;
   const floor = core.floorAt(x, y, z);
   const K = KNEE_BOOM;
-  // Short 6 ms pre-roll so a crisp pressurized shell opens on contact frame 0, swells through hit-stop, and blasts past on release.
+  // Real-time clock: the shockwave blasts out violently over 0.12 s even while world time is snapped to 0.05x.
+  const bReal = core.realNow - 0.006;
+  core.realWalls.addEaseOut(x, y, z, bReal, K.expand, K.life, K.reach, floor, K.opacity, K.refraction, K.start, K.warmth);
   const b = core.now - 0.006;
-  core.walls.addEaseOut(x, y, z, b, K.expand, K.life, K.reach, floor, K.opacity, K.refraction, K.start, K.warmth);
   const above = y - floor;
   if (floor <= -1e5 || above > K.floorMax || above < -0.3) return;
   const s = core.smoke;

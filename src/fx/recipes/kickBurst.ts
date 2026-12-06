@@ -127,8 +127,14 @@ export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3
     s.add(x, y, z, (dx + _t.x * ca + _b.x * sa) * v, (dy + _t.y * ca + _b.y * sa) * v, (dz + _t.z * ca + _b.z * sa) * v, rand(-1.2, 1.2));
   }
   // The ring of air: a thin disc square to the kick, eased out to its radius in 0.12 s.
-  core.waves.add(x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.ringAlpha, now, KICK_BURST.ringLife,
-    KICK_BURST.ringRadius * k, KICK_BURST.ringBand, 1, 0.3);
+  // Under extreme slow-mo (0.05x flying-knee beat), run the shock ring on real time so it blasts out instead of
+  // hanging across the camera for the entire 1.5 s hold.
+  const realRing = core.ctx.time.scale <= 0.1;
+  (realRing ? core.realWaves : core.waves).add(
+    x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.ringAlpha,
+    realRing ? core.realNow : now, KICK_BURST.ringLife,
+    KICK_BURST.ringRadius * k, KICK_BURST.ringBand, 1, 0.3,
+  );
   // Grit: a few bits thrown on along the kick, falling to the floor.
   const grit = Math.ceil(KICK_BURST.grit * k);
   const floor = core.floorAt(x, y, z);

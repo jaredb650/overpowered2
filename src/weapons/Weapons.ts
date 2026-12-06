@@ -1137,6 +1137,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (holstered) {
       if (this.current === 'mgl') this.detonateStickies('mgl', true);
       if (this.cooking) this.throwGrenade(this.cookLeft, 1);
+      this.kicker.abortKneeBeat();
       this.stopEverything();
       this.ctx.viewmodel.holster(0.18);
     } else {

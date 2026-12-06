@@ -63,6 +63,8 @@ export class FxCore {
   readonly muzzleRingsView: RingLayer | null;
   readonly trailRings: RingLayer;
   readonly waves: RingLayer;
+  /** Real-time air rings (kickBurst ring during 0.05x flying-knee slow-mo). */
+  readonly realWaves: RingLayer;
   readonly shock: ShockLayer;
   readonly lines: LineLayer;
   /** The torn air behind a very fast round (recipes/supersonic.ts). */
@@ -73,6 +75,8 @@ export class FxCore {
   readonly shimmer: ShimmerLayer;
   /** The travelling walls of pressure waves (a thermobaric rocket, a fuel-air bomb). */
   readonly walls: ShockWallLayer;
+  /** Real-time shockwave walls (flying knee boom): expand on wall time even while world time is frozen at 0.05x. */
+  readonly realWalls: ShockWallLayer;
   readonly hose: HoseLayer;
   /** Gore's arterial spurts: the same rope in blood, every strand of them in one chain. */
   readonly bloodHose: HoseLayer;
@@ -98,6 +102,8 @@ export class FxCore {
    * starts, stops dead and starts again is exactly what a dropped frame looks like. Slow-mo still applies.
    */
   bloodNow = 0;
+  /** Real wall time for unscaled FX layers (e.g. flying-knee boom shockwave during 0.05x slow-mo). */
+  realNow = 0;
   private epoch = 0;
   private playerEpoch = 0;
   private readonly events: Tinkle[] = [];
@@ -121,6 +127,7 @@ export class FxCore {
     this.muzzleRings = new RingLayer(scene, playerClock, 48, 32, 'fx.muzzleRings');
     this.trailRings = new RingLayer(scene, u, 16, 512, 'fx.trailRings');
     this.waves = new RingLayer(scene, u, 48, 96, 'fx.waves');
+    this.realWaves = new RingLayer(scene, { ...u, uTime: u.uTimeReal }, 48, 8, 'fx.realWaves');
     this.shock = new ShockLayer(scene, u);
     // 1,024: a Mattock blast of 140 darts draws 280 (a streak and a path a dart, recipes/muzzle.ts `trail`).
     this.lines = new LineLayer(scene, u, 1024);
@@ -129,6 +136,7 @@ export class FxCore {
     this.slashes = new SlashLayer(scene, u);
     this.shimmer = new ShimmerLayer(scene, u);
     this.walls = new ShockWallLayer(scene, u);
+    this.realWalls = new ShockWallLayer(scene, { ...u, uTime: u.uTimeReal }, 6);
     this.hose = new HoseLayer(scene, u);
     this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE, materials);
 
@@ -216,6 +224,7 @@ export class FxCore {
     this.smoke.enableSoftDepth();
     this.shimmer.enableSoftDepth();
     this.walls.enableSoftDepth();
+    this.realWalls.enableSoftDepth();
     this.warm();
   }
 
@@ -237,6 +246,7 @@ export class FxCore {
     this.muzzleRingsView?.ring.warm();
     this.trailRings.ring.warm();
     this.waves.ring.warm();
+    this.realWaves.ring.warm();
     this.shock.ring.warm();
     this.lines.ring.warm();
     this.vapor.ring.warm();
@@ -244,6 +254,7 @@ export class FxCore {
     this.slashes.ring.warm();
     this.shimmer.warm();
     this.walls.ring.warm();
+    this.realWalls.ring.warm();
     this.hose.warm();
     this.bloodHose.warm();
     this.lens?.warm();
@@ -257,8 +268,12 @@ export class FxCore {
     u.uTime.value = now;
     u.uTimePlayer.value = this.playerNow;
     const { paused, realDt, slowmo } = this.ctx.time;
-    if (!paused) this.bloodNow += realDt * slowmo;
+    if (!paused) {
+      this.bloodNow += realDt * slowmo;
+      this.realNow += realDt;
+    }
     u.uTimeBlood.value = this.bloodNow;
+    u.uTimeReal.value = this.realNow;
 
     const r = this.ctx.render;
     const cam = r.camera;
@@ -277,6 +292,7 @@ export class FxCore {
       this.smoke.enableSoftDepth();
       this.shimmer.enableSoftDepth();
       this.walls.enableSoftDepth();
+      this.realWalls.enableSoftDepth();
     }
 
     this.chips.sync(now);
@@ -287,6 +303,7 @@ export class FxCore {
     this.flashes.sync(now);
     this.trailRings.sync(now);
     this.waves.sync(now);
+    this.realWaves.sync(this.realNow);
     this.shock.sync(now);
     this.lines.sync(now);
     this.vapor.sync(now);
@@ -294,6 +311,7 @@ export class FxCore {
     this.slashes.sync(now);
     this.shimmer.sync(now, cam);
     this.walls.sync(now);
+    this.realWalls.sync(this.realNow);
     this.hose.sync();
     this.bloodHose.sync();
     const pn = u.uTimePlayer.value;
@@ -348,6 +366,7 @@ export class FxCore {
     this.muzzleRingsView?.ring.clear();
     this.trailRings.ring.clear();
     this.waves.ring.clear();
+    this.realWaves.ring.clear();
     this.shock.ring.clear();
     this.lines.ring.clear();
     this.vapor.ring.clear();
@@ -355,6 +374,7 @@ export class FxCore {
     this.slashes.ring.clear();
     this.shimmer.clear();
     this.walls.ring.clear();
+    this.realWalls.ring.clear();
     this.hose.clear();
     this.bloodHose.clear();
     this.lens?.clear();
@@ -364,5 +384,6 @@ export class FxCore {
     this.epoch = this.ctx.time.elapsed;
     this.playerEpoch = this.ctx.time.playerElapsed;
     this.bloodNow = 0;
+    this.realNow = 0;
   }
 }
