@@ -152,12 +152,12 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.014,
     maxRadius: 0.06,
     growPerSec: 0.005,
-    dropEvery: [1.1, 1.9],
-    dropSpeed: [0.09, 0.15],
-    dropWidth: [0.75, 1.0],
-    dropVolume: [0.9, 1.2],
-    collarAmount: 0.78,
-    fresh: 0.7,
+    dropEvery: [0.70, 1.20],
+    dropSpeed: [0.14, 0.22],
+    dropWidth: [1.25, 1.65],
+    dropVolume: [0.95, 1.25],
+    collarAmount: 0.82,
+    fresh: 0.88,
     duration: [10, 16],
     spurtPower: 0,
   },
@@ -165,12 +165,12 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.022,
     maxRadius: 0.12,
     growPerSec: 0.009,
-    dropEvery: [0.45, 0.8],
-    dropSpeed: [0.11, 0.19],
-    dropWidth: [0.8, 1.15],
-    dropVolume: [1.3, 1.8],
-    collarAmount: 0.9,
-    fresh: 0.85,
+    dropEvery: [0.42, 0.72],
+    dropSpeed: [0.18, 0.28],
+    dropWidth: [1.50, 1.95],
+    dropVolume: [1.35, 1.85],
+    collarAmount: 0.92,
+    fresh: 0.94,
     duration: [18, 28],
     spurtPower: 0,
   },
@@ -178,10 +178,10 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.035,
     maxRadius: 0.2,
     growPerSec: 0.02,
-    dropEvery: [0.2, 0.34],
-    dropSpeed: [0.15, 0.26],
-    dropWidth: [0.95, 1.35],
-    dropVolume: [1.6, 2.2],
+    dropEvery: [0.22, 0.36],
+    dropSpeed: [0.22, 0.34],
+    dropWidth: [1.75, 2.25],
+    dropVolume: [1.65, 2.25],
     collarAmount: 0.98,
     fresh: 1.0,
     duration: [16, 26],
@@ -785,7 +785,7 @@ export class SurfaceBloodField {
     if (DevFlags.bloodFlow) {
       this.paintSoak(track, em, char as SurfaceCharHost, 0);
       if (track.near) {
-        const seedDrops = keepTier === 3 ? 2 : 1;
+        const seedDrops = keepTier >= 2 ? 2 : 1;
         for (let i = 0; i < seedDrops; i++) this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
       }
     } else {
@@ -1505,7 +1505,11 @@ export class SurfaceBloodField {
   /** Marks the nearest few bleeding bodies within `nearRange` of the player as near: only they get walking streaks. */
   private rankNear(): void {
     const T = SurfaceBloodTuning;
-    const from = this.ctx.player?.position;
+    const p = this.ctx.player?.position;
+    const c = this.ctx.render?.camera?.position;
+    const from = (p && typeof p.x === 'number' && Number.isFinite(p.x))
+      ? p
+      : (c && typeof c.x === 'number' && Number.isFinite(c.x) ? c : null);
     for (let k = 0; k < this.bodies.length; k++) {
       const t = this.bodies[k]!;
       if (!t.active || !t.char) continue;
@@ -1853,17 +1857,21 @@ export class SurfaceBloodField {
       triBarycentric(mesh, tri, npx, npy, npz, _nbary);
       const inside = _nbary[0]! >= 0 && _nbary[1]! >= 0 && _nbary[2]! >= 0;
 
+      const minW = flow ? 0.74 : 1.05;
+      const taperRate = flow ? 2.8 : 0.25;
+      const paintFresh = flow ? Math.max(0.85, d.fresh) : d.fresh;
+
       if (inside) {
         const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
         const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
-        const cov = clamp(d.volume * 0.85, 0.15, 0.96);
-        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, d.fresh);
+        const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
+        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
         if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
         d.b2 = _nbary[2]!;
         d.volume -= stepDist * (flow ? 0.5 : 0.42);
-        d.width = Math.max(flow ? 0.8 : 1.05, d.width - stepDist * 0.25);
+        d.width = Math.max(minW, d.width - stepDist * taperRate);
         return;
       }
 
@@ -1878,18 +1886,21 @@ export class SurfaceBloodField {
       const endB = edgeIdx === 0 ? _nbary[2]! : edgeIdx === 1 ? _nbary[0]! : _nbary[1]!;
       const denom = startB - endB;
       const frac = denom > 1e-6 ? clamp(startB / denom, 0.01, 1) : 1;
+      const segDist = stepDist * frac;
 
-      const cpx = px + fx * stepDist * frac;
-      const cpy = py + fy * stepDist * frac;
-      const cpz = pz + fz * stepDist * frac;
+      const cpx = px + fx * segDist;
+      const cpy = py + fy * segDist;
+      const cpz = pz + fz * segDist;
       triBarycentric(mesh, tri, cpx, cpy, cpz, _nbary);
       clampBarycentric(_nbary);
 
       const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
       const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
-      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, clamp(d.volume * 0.85, 0.15, 0.96), d.fresh);
-      if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, clamp(d.volume * 0.85, 0.15, 0.96));
-      d.volume -= stepDist * frac * (flow ? 0.5 : 0.42);
+      const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
+      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
+      if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
+      d.volume -= segDist * (flow ? 0.5 : 0.42);
+      d.width = Math.max(minW, d.width - segDist * taperRate);
 
       const nextTri = mesh.triAdj[tri * 3 + edgeIdx]!;
       if (nextTri < 0) {

@@ -475,7 +475,7 @@ const scene: ExecScene = {
       entry: { at: 'chin', off: STAB_OFF },
       bone: HB.neck,
       dir: [0, 0.48, -0.88],
-      stab: { blade: 'knife', through: false, snap: true },
+      stab: { blade: 'knife', through: false, snap: true, edge: [1, 0, 0] },
     },
     { t: THRUST, fov: [-4.5, 0.2] },
     { t: THRUST, kick: [-0.065, 0.015] },

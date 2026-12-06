@@ -11,6 +11,7 @@ import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts
 import type { CharacterInstance, Ctx } from '../../../../core/contracts';
 import type { EnemyId, KillEvent } from '../../../../core/gameplay';
 import { makeCtx } from '../../../../sandbox/harness';
+import { alignStabFrame } from '../../../../gore/stabHole';
 import { palmOf, wristFrame } from '../../../../weapons/viewmodels/execution';
 import { Kit } from '../../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../../weapons/viewmodels/kit/materials';
@@ -129,6 +130,27 @@ describe('the knife scene: its numbers', () => {
 
   it('contact measurement targets under-chin entry with the knife muzzle socket right after thrust (K2)', () => {
     expect(knife.contact).toEqual({ t: THRUST + 0.016, at: 'chin', off: STAB_OFF, prop: 'knife', socket: 'muzzle' });
+  });
+
+  it('under-chin knife wound long axis is rotated 90 degrees from its prior direction, keeping position and size', () => {
+    // Reference long axis from before the 90-degree rotation (stab.edge omitted -> edgeOf projected world up onto dir [0, 0.48, -0.88]).
+    const PRIOR_LONG_AXIS = new THREE.Vector3(0, 0.8778955729, 0.4788521307).normalize();
+    const cue = knife.cues.find(c => Math.abs(c.t - THRUST) < 1e-9 && 'mark' in c && c.mark === 'collar');
+    expect(cue && 'mark' in cue && cue.stab).toBeTruthy();
+    if (!cue || !('mark' in cue) || !cue.stab) return;
+    // Exact same position and blade size.
+    expect(cue.entry).toEqual({ at: 'chin', off: STAB_OFF });
+    expect(cue.stab.blade).toBe('knife');
+    expect(cue.stab.through).toBe(false);
+    expect(cue.stab.snap).toBe(true);
+    expect(cue.stab.edge).toBeDefined();
+    const stabDir = v(cue.dir ?? [0, 0, -1]).normalize();
+    const edgePref = v(cue.stab.edge!).normalize();
+    const outDir = new THREE.Vector3();
+    const longAxis = new THREE.Vector3();
+    alignStabFrame(stabDir, edgePref, outDir, longAxis);
+    const angleDeg = deg(longAxis.angleTo(PRIOR_LONG_AXIS));
+    expect(Math.abs(angleDeg - 90)).toBeLessThan(10);
   });
 });
 

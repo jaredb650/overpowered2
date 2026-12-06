@@ -66,9 +66,9 @@ const GEAR_COLOR = /* glsl */ `
   vec2 gb = texture2D(tGearBlood, vGearPos.xy / uGearSize + 0.5).rg;
   gearBlood = smoothstep(0.03, 0.3, gb.r);
   gearThick = smoothstep(0.35, 0.85, gb.r);
-  vec3 film = mix(vec3(0.1, 0.0032, 0.004), vec3(0.052, 0.0015, 0.002), gearThick);
-  film = mix(film, vec3(0.13, 0.0045, 0.0055), gb.g * 0.5);
-  diffuseColor.rgb = mix(diffuseColor.rgb, film, gearBlood * 0.96);
+  vec3 film = mix(vec3(0.21, 0.005, 0.006), vec3(0.12, 0.0025, 0.0035), gearThick);
+  film = mix(film, vec3(0.36, 0.010, 0.012), gb.g * 0.85);
+  diffuseColor.rgb = mix(diffuseColor.rgb, film, gearBlood * 0.98);
 }`;
 const GEAR_ROUGH = /* glsl */ `
 #include <roughnessmap_fragment>
