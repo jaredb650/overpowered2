@@ -367,8 +367,9 @@ export class HardwareRuntime {
     if (this.fitted.has('hydraulicArm') && p.alive && !p.parked) {
       // An execution target in focus takes the melee key (enemies/outpost/executions): the interact grab is untouched.
       const w = this.ctx.weapons;
-      const meleeFree = !((w?.meleeHeld ?? -1) >= 0 || (w?.meleeHold?.offer() ?? false));
-      const wantGrab = (this.ctx.input?.pressed?.('melee') && meleeFree) || this.ctx.input?.pressed?.('interact');
+      const meleePressed = this.ctx.input?.pressed?.('melee') === true;
+      const meleeFree = meleePressed && !((w?.meleeHeld ?? -1) >= 0 || (w?.meleeHold?.offer() ?? false));
+      const wantGrab = meleeFree || this.ctx.input?.pressed?.('interact');
       if (wantGrab) this.tryHurlNearbyLimb(now);
     }
     this.stepHurledLimbs(dt);

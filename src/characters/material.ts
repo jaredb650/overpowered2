@@ -660,20 +660,17 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       // Pure stain: thin edges absorb into fabric/skin; thicker collars & rivulets pool dark glossy crimson,
       // with actively pumping arterial blood reading slightly brighter and wetter until bleeding stops.
       #ifdef OP2_BLOOD_FLOW
-      // Darker, as the old wound stains were (the owner, 2 Dec 2026), and still a saturated red: cloth it has only
-      // wicked into goes a deep red-black, a thick soak or streak is dark crimson, and fresh blood is wetter, not pinker.
-      // Hard kit (painted plate, metal, rubber: the vest, pauldrons, pouch buckles) does not drink it: blood lies on it as a
-      // wet dark red film over the paint, not a tint of the paint (the owner, 2026-12-06: the vest read clean). Dark cloth
-      // (webbing, straps, the belt) keeps a floor of red so a streak down a strap still reads as blood.
+      // Vivid wet crimson for fresh running streaks so they clearly read against dark navy uniform cloth and armor plates,
+      // while absorbed edges and aging/dried blood still deepen naturally through bFresh and sDried.
       float hard = vDetailW.z + vDetailW.w;
-      vec3 absorbed = sAlb * vec3(0.3, 0.05, 0.05) + vec3(0.05, 0.0015, 0.002);
-      absorbed.r = max(absorbed.r, 0.085);
-      absorbed = mix(absorbed, vec3(0.1, 0.0032, 0.004), hard);
-      vec3 pooled = mix(vec3(0.115, 0.0035, 0.0045), vec3(0.052, 0.0015, 0.002), thick);
-      vec3 arterial = vec3(0.15, 0.005, 0.006);
-      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.6), thick) * sDried;
+      vec3 absorbed = sAlb * vec3(0.32, 0.05, 0.05) + vec3(0.09, 0.0022, 0.0028);
+      absorbed.r = max(absorbed.r, 0.14);
+      absorbed = mix(absorbed, vec3(0.21, 0.005, 0.006), hard);
+      vec3 pooled = mix(vec3(0.24, 0.006, 0.007), vec3(0.12, 0.0025, 0.0035), thick);
+      vec3 arterial = vec3(0.36, 0.010, 0.012);
+      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.85), thick) * sDried;
       damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
-      sAlb = mix(sAlb, stainCol, damp * mix(mix(0.85, 0.96, hard), 0.98, thick));
+      sAlb = mix(sAlb, stainCol, damp * mix(mix(0.88, 0.97, hard), 0.99, thick));
       #else
       vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
       vec3 pooled = mix(vec3(0.20, 0.007, 0.008), vec3(0.105, 0.003, 0.004), thick);
@@ -682,7 +679,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sAlb = mix(sAlb, stainCol, damp * mix(0.80, 0.97, thick));
       #endif
       #ifdef OP2_BLOOD_FLOW
-      float wetRough = mix(mix(0.32, 0.2, hard), mix(0.13, 0.08, bFresh), thick);
+      float wetRough = mix(mix(0.30, 0.18, hard), mix(0.13, 0.07, bFresh), thick);
       #else
       float wetRough = mix(0.32, mix(0.13, 0.08, bFresh), thick);
       #endif
@@ -690,9 +687,8 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sMetal *= 1.0 - damp * 0.88;
       sH *= 1.0 - thick * 0.82;
       #ifdef OP2_BLOOD_FLOW
-      // Blood on cloth is not bared meat: only a little of the warm fill, so it stays dark under a bright light.
-      // On hard kit a little more of it, or the glossy film only mirrors the cold sky and reads as the paint's own blue.
-      sBare = max(sBare, damp * mix(mix(0.08, 0.16, hard), 0.2, thick) * (1.0 - sDry * 0.65) * (1.0 - sCoal));
+      // Warm fill keeps fresh crimson streaks legible under cool moonlit/ambient lighting instead of crushing to navy shadow.
+      sBare = max(sBare, damp * mix(mix(0.18, 0.28, hard), mix(0.28, 0.46, bFresh), thick) * (1.0 - sDry * 0.65) * (1.0 - sCoal));
       #else
       sBare = max(sBare, damp * mix(0.34, 0.78, thick) * (1.0 - sDry * 0.65) * (1.0 - sCoal));
       #endif
@@ -946,15 +942,15 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       float damp = soak * (1.0 - sCoal * 0.75);
       #ifdef OP2_BLOOD_FLOW
       float hard = vDetailW.z + vDetailW.w;
-      vec3 absorbed = sAlb * vec3(0.3, 0.05, 0.05) + vec3(0.05, 0.0015, 0.002);
-      absorbed.r = max(absorbed.r, 0.085);
-      absorbed = mix(absorbed, vec3(0.1, 0.0032, 0.004), hard);
-      vec3 pooled = mix(vec3(0.115, 0.0035, 0.0045), vec3(0.052, 0.0015, 0.002), thick);
-      vec3 arterial = vec3(0.15, 0.005, 0.006);
-      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.6), thick);
+      vec3 absorbed = sAlb * vec3(0.32, 0.05, 0.05) + vec3(0.09, 0.0022, 0.0028);
+      absorbed.r = max(absorbed.r, 0.14);
+      absorbed = mix(absorbed, vec3(0.21, 0.005, 0.006), hard);
+      vec3 pooled = mix(vec3(0.24, 0.006, 0.007), vec3(0.12, 0.0025, 0.0035), thick);
+      vec3 arterial = vec3(0.36, 0.010, 0.012);
+      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.85), thick);
       damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
-      sAlb = mix(sAlb, stainCol, damp * mix(mix(0.85, 0.96, hard), 0.98, thick));
-      float wetRough = mix(mix(0.32, 0.2, hard), mix(0.13, 0.08, bFresh), thick);
+      sAlb = mix(sAlb, stainCol, damp * mix(mix(0.88, 0.97, hard), 0.99, thick));
+      float wetRough = mix(mix(0.30, 0.18, hard), mix(0.13, 0.07, bFresh), thick);
       #else
       vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
       vec3 pooled = mix(vec3(0.20, 0.007, 0.008), vec3(0.105, 0.003, 0.004), thick);
@@ -967,7 +963,7 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
       sMetal *= 1.0 - damp * 0.88;
       sH *= 1.0 - thick * 0.82;
       #ifdef OP2_BLOOD_FLOW
-      sBare = max(sBare, damp * mix(mix(0.08, 0.16, hard), 0.2, thick) * (1.0 - sCoal));
+      sBare = max(sBare, damp * mix(mix(0.18, 0.28, hard), mix(0.28, 0.46, bFresh), thick) * (1.0 - sCoal));
       #else
       sBare = max(sBare, damp * mix(0.34, 0.78, thick) * (1.0 - sCoal));
       #endif

@@ -31,6 +31,7 @@ import { postureShape, type PostureShape } from '../../../characters/animation/p
 import { palmPoint } from '../../../characters/animation/HumanoidAnimator';
 import { rigInfo } from '../../../gore/rigInfo';
 import { isCrawlingProne } from '../../../weapons/melee/Kick';
+import { kickBodyRadius, kickLosMargin } from '../../../weapons/melee/kickData';
 import { inView, palmOf, wristFrame, type ExecHands } from '../../../weapons/viewmodels/execution';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 import { lookup } from '../../../audio/catalog';
@@ -60,8 +61,8 @@ const glideOf = (sc: Pick<ExecScene, 'takedown'>): number => (sc.takedown ? GLID
 export const PROMPT_COLOR = '#ff6a3a';
 /** Seconds between looks for the focused man. */
 const LOOK_EVERY = 0.1;
-/** The furthest any man's feet/hips are checked (allows downed ragdolls whose head is closer than their hips). */
-const LOOK_RANGE = 4.0;
+/** The furthest any man's feet/hips are checked (covers Sparta kick reach + body radius + lying ragdoll head offset). */
+const LOOK_RANGE = 4.5;
 /** Seconds of untouchable after the scene, because the fight is standing round the player. */
 const GRACE = 0.5;
 /** The gun's holster takes this long: the arms' camera follows the world's from here (no arm of the gun is left on screen). */
@@ -249,6 +250,8 @@ interface Run {
 const _h = new THREE.Vector3();
 const _anchor = new THREE.Vector3();
 const _aimPt = new THREE.Vector3();
+const _flat = new THREE.Vector3();
+const _contact = new THREE.Vector3();
 
 const _a = new THREE.Vector3();
 const _b = new THREE.Vector3();
@@ -304,6 +307,9 @@ export class Executions {
   private readonly laneDir = new THREE.Vector3();
   private hasLane = false;
   private lookAt = 0;
+  private lookedFrame = -1;
+  private readonly aimRes = { ok: false, dist: 0, cos: 0, flat: 0, margin: 0 };
+  private readonly takedownAimRes = { ok: false, dist: 0, cos: 0, flat: 0 };
   private run: Run | null = null;
   /**
    * Scenes in their tail after the player is free (the grenade's fuse): hooks still run. More than one at once when a new
@@ -444,6 +450,10 @@ export class Executions {
     this.holdState = null;
     this.recent.length = 0;
     this.graceUntil = -1;
+    this.lookAt = 0;
+    this.memoAt = 0;
+    this.lookedFrame = -1;
+    this.checkedFrame = -1;
     this.clearPrompt();
   }
 
@@ -473,49 +483,106 @@ export class Executions {
     return at.y - _ray.point.y <= maxDrop;
   }
 
+  /** Flat unit forward matching `Kick.computeFlatForward()` (falls back to yaw when looking straight up or down). */
+  private flatForward(out: THREE.Vector3): THREE.Vector3 {
+    const p = this.w.ctx.player;
+    out.set(p.forward.x, 0, p.forward.z);
+    if (out.lengthSq() < 1e-6) {
+      out.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    } else {
+      out.normalize();
+    }
+    return out;
+  }
+
+  /** Line-of-sight block check matching `Kick.blocked()` (`margin = kickLosMargin(radius)`). */
+  private kickLosBlocked(eye: THREE.Vector3, target: THREE.Vector3, dist: number, margin: number): boolean {
+    if (dist <= margin + 0.05) return false;
+    return this.w.ctx.physics.raycastInto(eye, _b.subVectors(target, eye).divideScalar(dist), dist - margin, CG.World, _ray);
+  }
+
   /**
-   * Evaluates strict 3D look-at cone + reach against both `e.center` and live `HB.head`, writing the better-aligned
-   * aim point into `outPt`. For grounded targets (`floor`/`downed`), flat reach uses the closer of body and head so
-   * standing beside their skull works reliably, and low grounded targets require looking downward (`forward.y <= -0.10`).
+   * Evaluates whether `s` sits inside the basic Sparta kick hitbox (horizontal reach `KICK.reach + radius`, horizontal
+   * dot `KICK.minDot` or `KICK.pointBlankDot` inside `KICK.pointBlank + radius`, vertical `KICK.verticalReach`, and the
+   * same `contact` point and LOS margin as `Kick.scanKick`). For `floor`/`downed` targets, also accepts the live skull
+   * (`HB.head`) so lying bodies whose head is closer than their hips stay easy to stomp. Writes the chosen target point
+   * to `outPt` and keeps 3D alignment in `cos` so target-priority scoring favours the enemy closest to the crosshair.
    */
-  private aimCheck(s: Soldier, state: ExecState, outPt: THREE.Vector3): { ok: boolean; dist: number; cos: number; flat: number } {
+  private aimCheck(s: Soldier, state: ExecState, outPt: THREE.Vector3): { ok: boolean; dist: number; cos: number; flat: number; margin: number } {
     const p = this.w.ctx.player;
     const e = s.e;
-    // Check 3D cone to torso/center
-    _a.subVectors(e.center, p.eye);
-    let dist = _a.length();
-    let cos = dist > 1e-4 ? _a.dot(p.forward) / dist : 1;
-    outPt.copy(e.center);
+    const res = this.aimRes;
+    const radius = kickBodyRadius((e as { def?: { radius?: number } }).def?.radius);
+    const margin = kickLosMargin(radius);
+    const flatFwd = this.flatForward(_flat);
 
-    // Also check 3D cone to live head bone (crucial for lying/ragdolled bodies whose skull is offset from hips).
+    const extras = e as { downed?: boolean };
+    if (extras.downed || isCrawlingProne(e)) {
+      _contact.set(e.position.x, e.position.y + 0.45, e.position.z);
+    } else {
+      _contact.copy(e.center);
+    }
+
+    const cdx = _contact.x - p.eye.x;
+    const cdy = _contact.y - p.eye.y;
+    const cdz = _contact.z - p.eye.z;
+    const cHoriz = Math.hypot(cdx, cdz);
+    const cFlatDot = cHoriz > 1e-4 ? (cdx * flatFwd.x + cdz * flatFwd.z) / cHoriz : 1;
+    const cDist = Math.hypot(cHoriz, cdy);
+    let scoreCos = cDist > 1e-4 ? (cdx * p.forward.x + cdy * p.forward.y + cdz * p.forward.z) / cDist : 1;
+
+    const contactOk = inReach(state, cdx, cdy, cdz, cFlatDot, radius);
+    let ok = contactOk;
+    let dist = cDist;
+    let flat = cHoriz;
+    outPt.copy(_contact);
+
     const head = this.headWorldOf(e, _h);
     if (head) {
-      _b.subVectors(head, p.eye);
-      const hDist = _b.length();
-      const hCos = hDist > 1e-4 ? _b.dot(p.forward) / hDist : 1;
-      if (hCos > cos) {
-        cos = hCos;
-        dist = hDist;
-        outPt.copy(head);
+      const hdx = head.x - p.eye.x;
+      const hdy = head.y - p.eye.y;
+      const hdz = head.z - p.eye.z;
+      const hHoriz = Math.hypot(hdx, hdz);
+      const hDist = Math.hypot(hHoriz, hdy);
+      const hCos = hDist > 1e-4 ? (hdx * p.forward.x + hdy * p.forward.y + hdz * p.forward.z) / hDist : 1;
+      if (hCos > scoreCos) scoreCos = hCos;
+      if (state === 'floor' || state === 'downed') {
+        if (hHoriz < flat) flat = hHoriz;
+        if (!contactOk) {
+          const hFlatDot = hHoriz > 1e-4 ? (hdx * flatFwd.x + hdz * flatFwd.z) / hHoriz : 1;
+          if (inReach(state, hdx, hdy, hdz, hFlatDot, radius)) {
+            ok = true;
+            dist = hDist;
+            outPt.copy(head);
+          }
+        }
       }
     }
 
-    let dx = e.position.x - p.position.x;
-    let dz = e.position.z - p.position.z;
-    let flat = Math.hypot(dx, dz);
-    if ((state === 'floor' || state === 'downed') && head) {
-      const hdx = head.x - p.position.x;
-      const hdz = head.z - p.position.z;
-      const hFlat = Math.hypot(hdx, hdz);
-      if (hFlat < flat) {
-        dx = hdx;
-        dz = hdz;
-        flat = hFlat;
-      }
-    }
+    res.ok = ok;
+    res.dist = dist;
+    res.cos = scoreCos;
+    res.flat = flat;
+    res.margin = margin;
+    return res;
+  }
 
-    const ok = inReach(state, dx, e.position.y - p.position.y, dz, cos, p.forward.y, outPt.y - p.eye.y);
-    return { ok, dist, cos, flat };
+  /** True when the chosen aim point (or, for grounded targets, the fallback head point) has clear Sparta-kick LOS. */
+  private hasKickLos(s: Soldier, state: ExecState, aimPt: THREE.Vector3, dist: number, margin: number): boolean {
+    const p = this.w.ctx.player;
+    if (!this.kickLosBlocked(p.eye, aimPt, dist, margin)) return true;
+    if (state !== 'floor' && state !== 'downed') return false;
+    const head = this.headWorldOf(s.e, _h);
+    if (!head || head.distanceToSquared(aimPt) < 1e-6) return false;
+    const radius = kickBodyRadius((s.e as { def?: { radius?: number } }).def?.radius);
+    const flatFwd = this.flatForward(_flat);
+    const hdx = head.x - p.eye.x;
+    const hdy = head.y - p.eye.y;
+    const hdz = head.z - p.eye.z;
+    const hHoriz = Math.hypot(hdx, hdz);
+    const hFlatDot = hHoriz > 1e-4 ? (hdx * flatFwd.x + hdz * flatFwd.z) / hHoriz : 1;
+    if (!inReach(state, hdx, hdy, hdz, hFlatDot, radius)) return false;
+    return !this.kickLosBlocked(p.eye, head, Math.hypot(hHoriz, hdy), margin);
   }
 
   /** World position of the soldier's upper back (chest back offset on live rigs, fallback 1.35 m above feet). */
@@ -547,8 +614,12 @@ export class Executions {
     _b.subVectors(_h, p.eye);
     const predDist = _b.length();
     const predCos = predDist > 1e-4 ? _b.dot(p.forward) / predDist : 1;
-    const ok = inTakedownReach(e.yaw, s.fate, dx, dy, dz, cos, vx, vz, pvx, pvz, predCos);
-    return { ok, dist, cos: Math.max(cos, predCos), flat: Math.hypot(dx, dz) };
+    const res = this.takedownAimRes;
+    res.ok = inTakedownReach(e.yaw, s.fate, dx, dy, dz, cos, vx, vz, pvx, pvz, predCos);
+    res.dist = dist;
+    res.cos = Math.max(cos, predCos);
+    res.flat = Math.hypot(dx, dz);
+    return res;
   }
 
   /** The facts about one man that decide whether he is a target (targets.ts). */
@@ -643,8 +714,13 @@ export class Executions {
     let ok = this.playerFree(isTakedown) && eligible && bodyOffered(this.scenes, BODY_OF[state], ctx.weapons.current);
     if (ok) {
       const p = ctx.player;
-      const aim = isTakedown ? this.takedownAimCheck(s, _aimPt) : this.aimCheck(s, state, _aimPt);
-      ok = aim.ok && !(aim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World, _ray));
+      if (isTakedown) {
+        const aim = this.takedownAimCheck(s, _aimPt);
+        ok = aim.ok && !(aim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World, _ray));
+      } else {
+        const aim = this.aimCheck(s, state, _aimPt);
+        ok = aim.ok && this.hasKickLos(s, state, _aimPt, aim.dist, aim.margin);
+      }
       if (ok && full) ok = this.place(s, state, false);
     }
     this.checkedFrame = frame;
@@ -658,6 +734,7 @@ export class Executions {
   private look(): void {
     const { ctx } = this.w;
     const p = ctx.player;
+    this.lookedFrame = ctx.time.frame;
     this.focus = null;
     this.focusState = null;
     const canNormal = this.playerFree(false);
@@ -698,7 +775,7 @@ export class Executions {
         if (!aim.ok) continue;
         const score = aim.cos * 4 - aim.flat;
         if (score <= bestScore) continue;
-        if (aim.dist > 1e-3 && ctx.physics.raycastInto(p.eye, _b.subVectors(_aimPt, p.eye).divideScalar(aim.dist), aim.dist - 0.05, CG.World, _ray)) continue;
+        if (!this.hasKickLos(s, state, _aimPt, aim.dist, aim.margin)) continue;
         if (!this.place(s, state)) continue;
         pickedState = state;
         pickedAim = aim;
@@ -790,10 +867,14 @@ export class Executions {
   }
 
   private offer(): boolean {
-    if (this.run) return false;
+    if (this.run || !this.allowed()) return false;
     // A hold is for the man it started on, checked whole every frame: reach, the cone, sight of him, a place to stand.
     if (this.holding) return this.check(this.holdOn!, this.holdState!, true);
-    // Before a hold: the man in focus, checked whole this frame (the same answer the prompt is shown on).
+    // Refresh once on the press frame so a quick turn, step, or fresh wound inside LOOK_EVERY never falls through to a kick.
+    if (this.lookedFrame !== this.w.ctx.time.frame) {
+      this.lookAt = this.w.now + LOOK_EVERY;
+      this.look();
+    }
     if (!this.focus || !this.focusState) return false;
     return this.check(this.focus, this.focusState, true);
   }
@@ -891,10 +972,12 @@ export class Executions {
         this.look();
       }
       // Between looks: turned away, out of reach, out of sight, no place to stand or a grenade cooking drops him at once,
-      // prompt and all.
+      // prompt and all. Re-scan immediately so state flips (e.g. hurt/panic -> surrendered) keep focus with no flicker.
       if (this.focus && this.focusState && !this.check(this.focus, this.focusState, true)) {
         this.focus = null;
         this.focusState = null;
+        this.lookAt = now + LOOK_EVERY;
+        this.look();
       }
     }
     this.prompt();

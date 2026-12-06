@@ -16,6 +16,7 @@ import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
 import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
+import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion } from './recipes/explosions';
@@ -341,6 +342,14 @@ class Fx implements FxSystem {
     // The camera can ride on a rig, so its world position and not its local one.
     const m = this.core.ctx.render.camera.matrixWorld.elements;
     this.core.bloodHose.draw(chain, count, _eye.set(m[12]!, m[13]!, m[14]!));
+  }
+
+  bloodJetDrop(position: THREE.Vector3, velocity: THREE.Vector3, size?: number, floor?: number): void {
+    bloodJetDrop(this.core, position, velocity, size, floor);
+  }
+
+  bloodJetMist(position: THREE.Vector3, dir: THREE.Vector3, strength?: number): void {
+    bloodJetMist(this.core, position, dir, strength);
   }
 
   napalm(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void {

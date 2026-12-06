@@ -9,7 +9,7 @@ import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
-import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
+import { BodyGroup, cutInterior, cutMesh, weldTable, type AirwayLumen, type ArmpitInfo, type BoneCrossing, type CavityOptions, type CavityVolume, type CutResult, type CutSide } from './cut';
 import { planeSegments, ribbon } from './katana';
 import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
@@ -785,8 +785,26 @@ export function planSliceSpill(
   return plan;
 }
 
-/** Builds cavity options with a bone-proximity `shouldOpen` predicate so trunk/cranium open while limbs/neck stay solid. */
-function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; headCenter?: THREE.Vector3; headRadius?: number } {
+/** Extracts an orthonormal right/up/forward basis from a bone's world matrix with safe directional fallbacks. */
+function boneAxes(bone: THREE.Object3D, upFallback: THREE.Vector3): { x: THREE.Vector3; y: THREE.Vector3; z: THREE.Vector3 } {
+  const m = bone.matrixWorld.elements;
+  const y = new THREE.Vector3(m[4]!, m[5]!, m[6]!);
+  if (y.lengthSq() < 1e-6) y.copy(upFallback);
+  if (y.lengthSq() < 1e-6) y.set(0, 1, 0);
+  y.normalize();
+  const z = new THREE.Vector3(m[8]!, m[9]!, m[10]!);
+  z.addScaledVector(y, -z.dot(y));
+  if (z.lengthSq() < 1e-6) {
+    z.set(Math.abs(y.z) < 0.9 ? 0 : 1, 0, Math.abs(y.z) < 0.9 ? 1 : 0);
+    z.addScaledVector(y, -z.dot(y));
+  }
+  z.normalize();
+  const x = new THREE.Vector3().crossVectors(y, z).normalize();
+  return { x, y, z };
+}
+
+/** Builds anatomical cavity volumes, neck airways, armpit landmarks, and legacy `shouldOpen` fallback from the character's posed skeleton. */
+export function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; headCenter?: THREE.Vector3; headRadius?: number } {
   const cfg = SliceTuning.cavity;
   if (char.rig.bones.length <= HB.handR || char.rig.bones[HB.head]?.name !== 'head') {
     return {
@@ -807,10 +825,9 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
   const neck = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.neck]!.matrixWorld);
   const head = new THREE.Vector3().setFromMatrixPosition(char.bones[HB.head]!.matrixWorld);
 
-  const hm = char.bones[HB.head]!.matrixWorld.elements;
-  const headUp = new THREE.Vector3(hm[4]!, hm[5]!, hm[6]!);
-  if (headUp.lengthSq() < 1e-6) headUp.copy(head).sub(neck);
-  headUp.normalize();
+  const headFallback = head.clone().sub(neck);
+  const headAx = boneAxes(char.bones[HB.head]!, headFallback);
+  const headUp = headAx.y;
   const headRadius = char.rig.bones[HB.head]?.hit?.radius ?? 0.11 * scale;
   const jawPos = head.clone().addScaledVector(headUp, 0.01 * scale);
   const headCenter = head.clone().addScaledVector(headUp, headRadius * 0.85);
@@ -820,8 +837,13 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
   const spineDir = spine.clone().sub(hips);
   if (spineDir.lengthSq() < 1e-6) spineDir.set(0, 1, 0);
   else spineDir.normalize();
-  const pelvisBot = hips.clone().addScaledVector(spineDir, -0.09 * scale);
-  const neckLower = chest.clone().lerp(neck, 0.52);
+  const spineAx = boneAxes(char.bones[HB.spine]!, spineDir);
+  const chestFallback = neck.clone().sub(chest);
+  const chestAx = boneAxes(char.bones[HB.chest]!, chestFallback.lengthSq() > 1e-6 ? chestFallback : spineDir);
+  const neckAx = boneAxes(char.bones[HB.neck]!, headFallback.lengthSq() > 1e-6 ? headFallback : chestAx.y);
+
+  const pelvisBot = hips.clone().addScaledVector(spineDir, -0.045 * scale);
+  const neckLower = chest.clone().lerp(neck, 0.60);
 
   // Trunk segments (hips/pelvis -> spine -> chest -> upper ribcage).
   const trunkSegs: [number, number, number, number, number, number][] = [
@@ -881,6 +903,144 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
     return bestTrunk <= bestLimb * 1.2;
   };
 
+  // --- Anatomical Cavity Volumes ---
+  // 1. Thoracic cavity: strictly inside the ribcage (pecs, deltoids, axilla, lats, thick posterior back & backpack stay solid).
+  const thorBot = spine.clone().lerp(chest, 0.56);
+  const thorTop = chest.clone().lerp(neck, 0.64);
+  const thorSpan = thorBot.distanceTo(thorTop);
+  const thorCenter = thorBot.clone().lerp(thorTop, 0.5).addScaledVector(chestAx.z, -0.006 * scale);
+  const chestUpAxis = thorTop.clone().sub(thorBot);
+  if (chestUpAxis.lengthSq() > 1e-6) {
+    chestUpAxis.normalize();
+    chestAx.y.copy(chestUpAxis);
+    chestAx.z.addScaledVector(chestAx.y, -chestAx.z.dot(chestAx.y)).normalize();
+    chestAx.x.crossVectors(chestAx.y, chestAx.z).normalize();
+  }
+
+  // 2. Abdominopelvic cavity: anterior visceral pocket below diaphragm tapering into the upper iliac basin above pelvic floor.
+  //    Thick lumbar/erector-spinae back behind spine, lateral flanks, glutes, and lower pelvis stay 100% solid meat.
+  const abBot = hips.clone().addScaledVector(spineDir, -0.038 * scale);
+  const abTop = spine.clone().lerp(chest, 0.80);
+  const abSpan = abBot.distanceTo(abTop);
+  const abCenter = abBot.clone().lerp(abTop, 0.5).addScaledVector(spineAx.z, 0.034 * scale);
+  const abUpAxis = abTop.clone().sub(abBot);
+  if (abUpAxis.lengthSq() > 1e-6) {
+    abUpAxis.normalize();
+    spineAx.y.copy(abUpAxis);
+    spineAx.z.addScaledVector(spineAx.y, -spineAx.z.dot(spineAx.y)).normalize();
+    spineAx.x.crossVectors(spineAx.y, spineAx.z).normalize();
+  }
+
+  const volumes: CavityVolume[] = [
+    {
+      kind: 'thoracic',
+      center: thorCenter,
+      axisX: chestAx.x,
+      axisY: chestAx.y,
+      axisZ: chestAx.z,
+      halfX: 0.122 * scale,
+      halfY: Math.max(0.105 * scale, thorSpan * 0.52),
+      halfZ: 0.098 * scale,
+      taperBottom: 0.90,
+      taperTop: 0.72,
+      minWall: 0.014 * scale,
+      bodyGroup: BodyGroup.trunk,
+      backClipZ: -0.094 * scale,
+    },
+    {
+      kind: 'abdominopelvic',
+      center: abCenter,
+      axisX: spineAx.x,
+      axisY: spineAx.y,
+      axisZ: spineAx.z,
+      halfX: 0.098 * scale,
+      halfY: Math.max(0.115 * scale, abSpan * 0.52),
+      halfZ: 0.068 * scale,
+      taperBottom: 0.54,
+      taperTop: 0.98,
+      minWall: 0.016 * scale,
+      bodyGroup: BodyGroup.trunk,
+      backClipZ: -0.060 * scale,
+    },
+  ];
+
+  // 3. Cranial vault & conditional tight oral pocket (oral opens ONLY when near-plane teeth cross the slice plane).
+  if (headAlive) {
+    volumes.push(
+      {
+        kind: 'cranial',
+        center: head.clone().addScaledVector(headAx.y, 0.086 * scale).addScaledVector(headAx.z, 0.008 * scale),
+        axisX: headAx.x,
+        axisY: headAx.y,
+        axisZ: headAx.z,
+        halfX: 0.066 * scale,
+        halfY: 0.058 * scale,
+        halfZ: 0.082 * scale,
+        taperBottom: 0.88,
+        taperTop: 0.70,
+        minWall: 0.004 * scale,
+        bodyGroup: BodyGroup.head,
+      },
+      {
+        kind: 'oral',
+        center: head.clone().addScaledVector(headAx.y, -0.012 * scale).addScaledVector(headAx.z, 0.055 * scale),
+        axisX: headAx.x,
+        axisY: headAx.y,
+        axisZ: headAx.z,
+        halfX: 0.032 * scale,
+        halfY: 0.026 * scale,
+        halfZ: 0.032 * scale,
+        minWall: 0.006 * scale,
+        bodyGroup: BodyGroup.head,
+      },
+    );
+  }
+
+  // --- Solid Neck Airway Lumens (trachea + flattened esophagus anterior to cervical vertebra) ---
+  const neckBot = chest.clone().lerp(neck, 0.62);
+  const neckTop = neck.clone().lerp(head, 0.64);
+  const neckMid = neckBot.clone().lerp(neckTop, 0.5);
+  const neckHalfY = Math.max(0.035 * scale, neckBot.distanceTo(neckTop) * 0.5);
+  const neckDir = neckTop.clone().sub(neckBot);
+  if (neckDir.lengthSq() > 1e-6) {
+    neckDir.normalize();
+    neckAx.y.copy(neckDir);
+    neckAx.z.addScaledVector(neckAx.y, -neckAx.z.dot(neckAx.y)).normalize();
+    neckAx.x.crossVectors(neckAx.y, neckAx.z).normalize();
+  }
+  const airways: AirwayLumen[] = [
+    {
+      center: neckMid.clone().addScaledVector(neckAx.z, 0.022 * scale),
+      axisX: neckAx.x,
+      axisY: neckAx.y,
+      axisZ: neckAx.z,
+      halfY: neckHalfY,
+      rx: 0.0105 * scale,
+      rz: 0.0095 * scale,
+      ringKind: 'cartilage',
+    },
+    {
+      center: neckMid.clone().addScaledVector(neckAx.z, 0.003 * scale),
+      axisX: neckAx.x,
+      axisY: neckAx.y,
+      axisZ: neckAx.z,
+      halfY: neckHalfY,
+      rx: 0.0085 * scale,
+      rz: 0.0046 * scale,
+      ringKind: 'mucosa',
+    },
+  ];
+
+  // --- Shoulder / Armpit Landmarks for continuous single-loop arm+trunk divider below the glenohumeral joint ---
+  const armpits: ArmpitInfo | undefined = char.bones[HB.upperArmL] && char.bones[HB.upperArmR]
+    ? {
+        left: new THREE.Vector3().setFromMatrixPosition(char.bones[HB.upperArmL]!.matrixWorld),
+        right: new THREE.Vector3().setFromMatrixPosition(char.bones[HB.upperArmR]!.matrixWorld),
+        up: chestAx.y.clone(),
+        drop: 0.058 * scale,
+      }
+    : undefined;
+
   return {
     headCenter,
     headRadius: craniumRadius,
@@ -894,6 +1054,9 @@ function buildCavityOptions(char: CharacterInstance): { cavity: CavityOptions; h
       bevelInset: cfg.bevelInset,
       bevelDepth: cfg.bevelDepth,
       buildLining: true,
+      volumes,
+      airways,
+      armpits,
     },
   };
 }
@@ -1882,6 +2045,84 @@ export class SliceField {
     cookable(m);
     // Fresh organic blade slices bleed in on pale skin/fat rims (gated by instanceColor.b / SLICE_META_TEXEL; zero work on gibs/energy blade).
     cutBleedable(m);
+    const cookHook = m.onBeforeCompile;
+    const prevKey = m.customProgramCacheKey?.bind(m);
+    m.onBeforeCompile = (shader, renderer) => {
+      cookHook(shader, renderer);
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCapP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCapP = position;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vCapP;
+float capMuscleH = 0.0;
+float capMeatMask = 0.0;
+float capHash(vec3 p) {
+  p = fract(p * 0.3183099 + vec3(0.17, 0.29, 0.41));
+  p *= 17.0;
+  return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+}
+float capNoise(vec3 x) {
+  vec3 i = floor(x);
+  vec3 f = fract(x);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(
+    mix(mix(capHash(i), capHash(i + vec3(1, 0, 0)), f.x), mix(capHash(i + vec3(0, 1, 0)), capHash(i + vec3(1, 1, 0)), f.x), f.y),
+    mix(mix(capHash(i + vec3(0, 0, 1)), capHash(i + vec3(1, 0, 1)), f.x), mix(capHash(i + vec3(0, 1, 1)), capHash(i + vec3(1, 1, 1)), f.x), f.y),
+    f.z) * 2.0 - 1.0;
+}`)
+        .replace('#include <map_fragment>', `{
+#ifdef USE_COLOR
+  vec3 capRawC = vColor.rgb;
+  capMeatMask = smoothstep(0.14, 0.30, capRawC.r - max(capRawC.g, capRawC.b));
+#else
+  capMeatMask = 1.0;
+#endif
+  vec3 capPreMap = diffuseColor.rgb;
+#include <map_fragment>
+  diffuseColor.rgb = mix(capPreMap, diffuseColor.rgb, capMeatMask * 0.85);
+}`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+if (capMeatMask > 0.001) {
+  vec3 cp = vCapP;
+  float warp = capNoise(cp * 26.0 + 1.7);
+  // Cross-section muscle fascicle bundles, marbling/endomysium septa, deep blood clefts, and fine wet stipple.
+  float fasc = capNoise(cp * 92.0 + warp * 1.15);
+  float fine = capNoise(cp * 225.0 + warp * 0.85);
+  float lobe = capNoise(cp * 38.0 + 4.3);
+  float cleft = smoothstep(0.24, -0.52, fasc * 0.65 + fine * 0.35);
+  float septa = 1.0 - smoothstep(0.0, 0.14, abs(capNoise(cp * 62.0 + warp * 1.45)));
+  vec3 meatCol = diffuseColor.rgb * (1.0 + fine * 0.28 + lobe * 0.26);
+  meatCol = mix(meatCol, meatCol * vec3(0.22, 0.05, 0.07), cleft * 0.72);
+  meatCol = mix(meatCol, vec3(0.72, 0.38, 0.34), clamp(septa * 0.16 + smoothstep(0.76, 0.94, capNoise(cp * 115.0 + warp * 1.2 + 7.1)) * 0.30, 0.0, 0.42));
+  diffuseColor.rgb = mix(diffuseColor.rgb, meatCol, capMeatMask);
+  capMuscleH = (fine * 0.26 + fasc * 0.20 - 0.78 * cleft) * capMeatMask;
+}`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+totalEmissiveRadiance *= capMeatMask * clamp(0.72 + capMuscleH * 0.55, 0.28, 1.35);`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+roughnessFactor = mix(0.76, clamp(roughnessFactor - capMuscleH * 0.06, 0.14, 0.85), capMeatMask);`)
+        .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+#ifdef USE_CLEARCOAT
+material.clearcoat *= mix(0.08, 1.0, capMeatMask);
+#endif`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+if (capMeatMask > 0.01) {
+  vec3 csx = dFdx(-vViewPosition);
+  vec3 csy = dFdy(-vViewPosition);
+  vec3 cr1 = cross(csy, normal);
+  vec3 cr2 = cross(normal, csx);
+  float cdet = dot(csx, cr1);
+  vec2 cdh = vec2(dFdx(capMuscleH), dFdy(capMuscleH)) * 0.0014;
+  vec3 cgrad = sign(cdet) * (cdh.x * cr1 + cdh.y * cr2);
+  normal = normalize(abs(cdet) * normal - cgrad);
+}`)
+        .replace('#include <clearcoat_normal_fragment_maps>', `#include <clearcoat_normal_fragment_maps>
+#ifdef USE_CLEARCOAT
+clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55 * capMeatMask));
+#endif`);
+    };
+    m.customProgramCacheKey = () => `${prevKey ? prevKey() : ''}:op2-cut-cap`;
     this.capMaterial = this.ctx.render.materials?.patch ? this.ctx.render.materials.patch(m) ?? m : m;
     return this.capMaterial;
   }
@@ -2128,7 +2369,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const { fx } = this.ctx;
     const made = this.halves.length;
     const wantRag = SliceTuning.ragdoll && !machine && !damage.vaporize && burn === 0 && char.rig.bones.length >= 2 && this.ragCount < SliceTuning.maxRagHalves;
-    const geometry = char.bakePose(false, wantRag);
+    // Always bake skinIndex/skinWeight on organic slices so cutMesh can enforce BodyGroup separation & barriers
+    // even when rigid (`!wantRag`), without writing skinning attributes onto the output geometry.
+    const geometry = char.bakePose(false, wantRag || !machine);
     const n = _v.copy(normal).normalize().clone();
     const weld = this.weldFor(char, geometry);
 
@@ -2159,7 +2402,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const cavityOpts: CavityOptions | undefined = machine
       ? undefined
       : cavityInfo
-        ? { ...cavityInfo.cavity, alwaysLining: true }
+        ? { ...cavityInfo.cavity, alwaysLining: true, interiorGeo: interiorGeo ?? undefined }
         : liningOnly;
     const useBones = !machine && !interiorGeo;
     let result = cutMesh(geometry, cutPoint, n, useBones ? this.crossings(char, cutPoint, n) : [], weld, undefined, cavityOpts, wantRag);
@@ -2185,7 +2428,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       region = nextRegion;
       spillPlan = nextPlan;
-      const retryCavity = machine ? undefined : (interiorGeo && cavityInfo ? { ...cavityInfo.cavity, alwaysLining: true } : liningOnly);
+      const retryCavity = machine ? undefined : (interiorGeo && cavityInfo ? { ...cavityInfo.cavity, alwaysLining: true, interiorGeo } : liningOnly);
       result = cutMesh(geometry, cutPoint, n, !machine && !interiorGeo ? this.crossings(char, cutPoint, n) : [], weld, undefined, retryCavity, wantRag);
     }
 
@@ -2541,6 +2784,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
             bevelDepth: base.bevelDepth,
             buildLining: base.buildLining,
             alwaysLining: true,
+            volumes: base.volumes,
+            airways: base.airways,
+            armpits: base.armpits,
+            frameOffset: h.side.origin,
+            interiorGeo: h.interior?.geometry,
+            interiorGeoLocal: true,
           };
         } else {
           localCavity = { trunkArea: Infinity, headArea: Infinity, buildLining: true, alwaysLining: true };
@@ -3074,7 +3323,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
    * through on the first plane too (bone discs), as a revealed kill's cut has them, whether precut or fresh.
    */
   private newJob(char: CharacterInstance, planes: readonly CutPlane[], machine: boolean, reveal = false, vaporize = false, held = false): CutJob {
-    const geometry = char.bakePose();
+    const geometry = char.bakePose(false, !machine);
     const weld = this.weldFor(char, geometry);
     const own = planes.map(p => ({ point: p.point.clone(), normal: p.normal.clone().normalize() }));
     const many = held && own.length > 1;

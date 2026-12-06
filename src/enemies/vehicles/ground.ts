@@ -607,6 +607,7 @@ export class GroundVehicle extends Vehicle {
     SHELL.explosion!.kind = allied ? 'rocket' : 'enemy';
     SHELL.explosion!.playerPush = allied ? 0 : 20;
     SHELL.explosion!.selfDamage = allied ? 0 : undefined;
+    SHELL.shooter = allied ? null : this;
     combat.spawnProjectile(SHELL);
     // Deliver shell splash to friendly ground troops and AI armor on arrival (not when it is on their side).
     const travel = _muzzle.distanceTo(this.layAt) / Math.max(1, c.speed);

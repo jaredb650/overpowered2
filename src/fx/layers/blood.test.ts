@@ -1,9 +1,10 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { MaterialLibrary } from '../../core/contracts';
 import type { FxCore } from '../core';
-import { BLOOD_PUFF_SCALE, bloodMist, bloodPuff, PUFF } from '../recipes/blood';
-import { BloodLayer, crossing } from './blood';
+import { BLOOD } from '../palette';
+import { BLOOD_PUFF_SCALE, bloodHit, bloodJet, bloodMist, bloodPuff, PUFF } from '../recipes/blood';
+import { BloodLayer, crossing, FINE_HALF_MAX, strandShape, type StrandShape } from './blood';
 import { makeUniforms } from './shared';
 
 /** Euler steps of the same motion the vertex shader evaluates in closed form. */
@@ -84,7 +85,7 @@ describe('the impact puff', () => {
     expect(blood.ring.countLive(2.03)).toBe(capped + 8);
   });
 
-  it('compiles splash, puff and mist vertex/fragment shaders without pow(0, y) NaN traps', () => {
+  it('compiles splash, puff, mist and strand vertex/fragment shaders without pow(0, y) NaN traps and adds glint after body cap', () => {
     const blood = layer();
     const mat = (blood.ring.object as THREE.Mesh).material as THREE.MeshStandardMaterial;
     const fake = {
@@ -95,13 +96,14 @@ describe('the impact puff', () => {
     mat.onBeforeCompile(fake as unknown as THREE.WebGLProgramParametersWithUniforms, {} as THREE.WebGLRenderer);
     const stripComments = (s: string) => s.replace(/\/\/[^\n]*/g, '');
     expect(stripComments(fake.vertexShader)).not.toContain('pow(');
-    // Extract the splash, puff, and mist branches of FRAG_COVER and verify none call pow().
-    const nonStrand = stripComments(fake.fragmentShader.slice(
-      fake.fragmentShader.indexOf('if (vStrand.z < -2.5)'),
-      fake.fragmentShader.indexOf('float beads = max(vStrand.z, 1.0);'),
-    ));
-    expect(nonStrand.length).toBeGreaterThan(200);
-    expect(nonStrand).not.toContain('pow(');
+    expect(stripComments(fake.fragmentShader)).not.toContain('pow(');
+    // Wet glint must be added AFTER the body colour clamp so fat drops can reach pale pinkish-white highlights.
+    const capAt = fake.fragmentShader.indexOf('gl_FragColor.rgb = min(gl_FragColor.rgb');
+    const glintAt = fake.fragmentShader.indexOf('gl_FragColor.rgb += bGlint;');
+    expect(capAt).toBeGreaterThan(0);
+    expect(glintAt).toBeGreaterThan(capAt);
+    // No extra instanced attributes beyond aP, aV, aC, aF.
+    expect(blood.ring.stride).toBe(16);
   });
 
   it('scales blood puffs and mists independently per event kind and with the overall multiplier', () => {
@@ -144,5 +146,113 @@ describe('the impact puff', () => {
       BLOOD_PUFF_SCALE.blowout = 1;
       BLOOD_PUFF_SCALE.gib = 1;
     }
+  });
+});
+
+describe('blood spurts overhaul', () => {
+  const layer = () => new BloodLayer(new THREE.Scene(), makeUniforms(), { patch: () => null } as unknown as MaterialLibrary, 1024);
+  const hitCore = (blood: BloodLayer, now = 1) => ({
+    blood,
+    bloodNow: now,
+    floorAt: () => 0,
+    wallAlong: () => null,
+    stains: { book: () => {} },
+  } as unknown as FxCore);
+  const at = new THREE.Vector3(0, 1.2, 0);
+  const dir = new THREE.Vector3(0, 0, -1);
+
+  it('keeps bloodHit at or under 9 records with width ratio >= 8 and >= 60% fine strands', () => {
+    const blood = layer();
+    const addSpy = vi.spyOn(blood, 'add');
+    const mistSpy = vi.spyOn(blood, 'mist');
+
+    for (let burst = 0; burst < 20; burst++) {
+      addSpy.mockClear();
+      mistSpy.mockClear();
+      bloodHit(hitCore(blood, 1 + burst * 0.2), at, dir, 1);
+
+      const strandCount = addSpy.mock.calls.length;
+      const totalRecords = strandCount + mistSpy.mock.calls.length;
+      expect(totalRecords).toBeLessThanOrEqual(9);
+      expect(strandCount).toBeGreaterThanOrEqual(5);
+
+      const widths = addSpy.mock.calls.map(c => c[6]);
+      const maxW = Math.max(...widths);
+      const minW = Math.min(...widths);
+      expect(maxW / minW).toBeGreaterThanOrEqual(8);
+
+      const fineCount = widths.filter(w => w <= FINE_HALF_MAX).length;
+      expect(fineCount / strandCount).toBeGreaterThanOrEqual(0.6);
+    }
+  });
+
+  it('produces all four droplet/strand shapes across 50 bloodHit bursts', () => {
+    const blood = layer();
+    const seen = new Set<StrandShape>();
+
+    for (let burst = 0; burst < 50; burst++) {
+      blood.ring.clear();
+      bloodHit(hitCore(blood, 1 + burst * 0.2), at, dir, 1);
+      const d = blood.ring.data;
+      for (let i = 0; i < blood.ring.highCount; i++) {
+        const o = i * blood.ring.stride;
+        // Strands have positive opacity (aC.w > 0); check non-fine strands as well as all strands.
+        if (d[o + 11]! > 0 && d[o + 9]! > FINE_HALF_MAX) {
+          seen.add(strandShape(d[o + 15]!));
+        }
+      }
+    }
+
+    expect(seen).toEqual(new Set<StrandShape>(['round', 'teardrop', 'beaded', 'satellite']));
+  });
+
+  it('uses darker venous tones for bloodHit (<= 0.7x old mean, fat darker than fine) while bloodJet stays arterial', () => {
+    // BLOOD.arterial must remain untouched because floor stains and other systems rely on it.
+    expect(BLOOD.arterial).toEqual({ r: 0.2, g: 0.0042, b: 0.0052 });
+
+    const blood = layer();
+    let fatToneSum = 0;
+    let fatN = 0;
+    let fineToneSum = 0;
+    let fineN = 0;
+    let redSum = 0;
+    let totalN = 0;
+
+    for (let burst = 0; burst < 30; burst++) {
+      blood.ring.clear();
+      bloodHit(hitCore(blood, 1 + burst * 0.2), at, dir, 1);
+      const d = blood.ring.data;
+      for (let i = 0; i < blood.ring.highCount; i++) {
+        const o = i * blood.ring.stride;
+        if (d[o + 11]! <= 0) continue; // skip mist
+        const tone = d[o + 8]!;
+        const half = d[o + 9]!;
+        const r = BLOOD.venous.r + (BLOOD.arterial.r - BLOOD.venous.r) * tone;
+        redSum += r;
+        totalN++;
+        if (half >= 0.018) { fatToneSum += tone; fatN++; }
+        if (half <= FINE_HALF_MAX) { fineToneSum += tone; fineN++; }
+      }
+    }
+
+    const oldMeanRed = 0.06 + (0.2 - 0.06) * 0.55; // 0.137
+    const newMeanRed = redSum / totalN;
+    expect(newMeanRed).toBeLessThanOrEqual(oldMeanRed * 0.7);
+    expect(newMeanRed).toBeGreaterThan(0.045); // clearly red, never black oil
+    expect(fatN).toBeGreaterThan(0);
+    expect(fineN).toBeGreaterThan(0);
+    expect(fatToneSum / fatN).toBeLessThan(fineToneSum / fineN);
+
+    // bloodJet keeps arterial tone on its pressurized jet strands.
+    blood.ring.clear();
+    bloodJet(hitCore(blood, 20), at, dir, 1);
+    const d = blood.ring.data;
+    const jetTones: number[] = [];
+    for (let i = 0; i < blood.ring.highCount; i++) {
+      const o = i * blood.ring.stride;
+      if (d[o + 11]! > 0 && d[o + 9]! < 0.018) jetTones.push(d[o + 8]!);
+    }
+    const meanJetTone = jetTones.reduce((a, b) => a + b, 0) / jetTones.length;
+    expect(meanJetTone).toBeGreaterThan(0.8);
   });
 });

@@ -1631,10 +1631,20 @@ across the belly with 1.25 times the slack (`loopSlack`), so it hangs as a heavy
 (`sway`), most at its bottom.
 
 **Spurts** (`SpurtField`) fire globs at 34 a second that fall under gravity, drawn by `fx.bloodHose` (`HoseLayer` with
-`BLOOD_HOSE`), shaded in its shader as a round glossy rope: dark at the edges, brighter down the core, a tight highlight,
-swelling and pinching along its length. The push beats (`heartbeat`), falls with the pressure over three quarters of
-the stump's time, and stops. A
-landing glob hands one of the blood field's own drops to the floor, which stains it.
+`BLOOD_HOSE`, 7-float `BLOOD_STRIDE` carrying per-glob pulse `push` while leaving the Kiln's 6-float path untouched). The
+blood rope uses a `MaterialLibrary`-patched `MeshStandardMaterial` lit by the real room `LightVolume`, moon shadow, dynamic
+lights and fog, so it darkens in tunnels and catches bright arterial scarlet in lit rooms (`uThin` `(0.42, 0.012, 0.012)` on
+thin edges/necks/tips, `uCore` `(0.14, 0.003, 0.004)` in thick slug cores, backlit rim translucency, real-light wet specular
+highlight, clamped under the bloom knee). Each glob records `push = heartbeat(phase) × power × pressure`, driving
+`bloodHoseWidth` so systolic beats swell into fat slugs with thin necks (`>= 1.8x` ratio), tapering to ~40% width over the
+first ~3 cm at the wound with semicircular rounded caps at both ends. On each strong beat `fx.bloodJetMist` emits one faint
+short mist puff at the wound; at pulse tears, aged tips and underside arc dribble, `fx.bloodJetDrop` (`src/fx/recipes/jetDrops.ts`)
+sheds ~8–20 real arterial drops/s per full-pressure jet (hard-capped at `SpurtTuning.maxDropsPerFrame = 8` per frame) that
+fly, land and stain. Both raycast hits (`raysPerFrame = 20`) and interpolated floor crossings feed a unified stroke joiner:
+consecutive landings within `<= 0.5 m` and `<= 0.2 s` on the same surface merge into one stretched `'arc'`/`'trail'` mark
+(`BloodField.bleedStroke`, width from pressure, capped at `<= 15 marks/s`, zero landings dropped unmarked), so a sweeping jet
+paints a continuous line back to the body; landings lingering within `<= 15 cm` on a floor for `> 0.4 s` start a growing
+`BloodField.pool`, and fresh blood landing in the same `SOAK_CELL` re-wets dried decals older than 15 s.
 
 **On the floor** (playtest, 2026-11-16: "they clip through the floor"). Measured in live Crucible waves at eye height on
 concrete, raised metal, stairs and the grate, standing and lying bodies: no piece, strand or trunk piece ever ended under
@@ -1646,8 +1656,8 @@ near; organs and ribs lie twice the meat's linger; pieces, organs and ribs glow 
 has CCD; nothing starts below the floor under the gib (`ChunkField.floor`, the trunk pieces lifted by their lowest corner);
 chunks and organs rest on boxes from their own shape; trunk pieces' hulls take each piece's extreme points; halves past the cap
 sink only after 8 s in sight (`minShown`, hard cap 44). Strands find the floor under each point in turn and ride a radius
-above it, are 4 cm thick, paler, faintly lit and lie 30 s. The jet stains whatever it meets: 20 rays a frame along its globs,
-one `bleedAt` a spurt per 0.08 s (a decapitation near a wall left 35 to 38 stains on the wall and floor in 5 s).
+above it, are 4 cm thick, paler, faintly lit and lie 30 s. The jet stains whatever it meets through its unified landing stroke
+joiner (20 rays a frame across all spurts plus floor crossings, `<= 15 marks/s` per spurt, lingering floor hits spawning a pool).
 
 **What breaks a trunk (the gore update's G1, 2026-11-19).** The break used to be chosen by force over a line of 420, and a
 blast's force on a body is `0.875 x impulse x radius x falloff`: 73 to 84 for a rocket's fireball, 65 to 74 for a grenade's,
@@ -3743,4 +3753,29 @@ Organic sliced body parts dynamically bleed, drip, and progressively soak clothi
 - **Verification & benchmarks (Range Trooper `arch=trooper`):**
   - Headless progression (horizontal waist cut, upper tipped `-120°` at `0.75 s`): `t = 0.00 s` `0` texels → `0.20 s` `525` (`35` drips, `9` air drops, `0.16 m` down) → `0.75 s` `1,726` → `2.00 s` `3,502` → `5.00 s` `5,808` → `10.00 s` `7,141` (`218` drips, `143` air drops, lower `1.07 m` / tipped upper `0.30 m`). Diagonal 4-piece cut: `0 → 832 → 2,497 → 4,739` texels (`1` shared layer).
   - `src/gore/sliceSeamBleed.test.ts` (9 tests). Cut benchmarks: `sliceInsides` `full=5.33 ms`, `far=6.11 ms`, `flat=3.24 ms`, `5-kill-flurry=24.25 ms`; `multiSlash` `cut1=12.81 ms`, `cut2=10.13 ms`, `cut3=11.02 ms`, `cut4=4.25 ms` (`14` pieces).
+
+### Katana slice anatomical cavities & limb-vs-torso separation barriers
+
+Tightens katana plane-slice cavities to real human anatomy (filling all non-cavity body walls and limbs with solid wet fibrous meat) and emits crisp double skin/clothing separation barriers whenever limbs sit flush against or clip inside the torso (`src/gore/cut.ts`, `src/gore/sliced.ts`, `src/gore/peelBuild.ts`; `src/characters/material.ts` untouched):
+
+- **True anatomical cavity volumes (`buildCavityOptions` + `computeAnatomicalHoles`):** Replaces the uniform `~1.8 cm` rim-only inset with posed 3D tapered super-ellipsoid `CavityVolume` definitions restricted by `BodyGroup` and refitted in 2D (`M = 36` radial bins) to near-plane `interiorGeo` anatomy:
+  - **Thoracic (`trunk`):** Strictly inside the ribcage and in front of the thoracic spine (`rb - 0.002 m`); pecs, deltoids, shoulders, lats, arms, and thick posterior back muscles outside the ribs are filled solid with marbled cut meat.
+  - **Abdominopelvic (`trunk`):** Anterior visceral pocket tapering into the upper pelvic basin above the pelvic floor (`backClipZ` keeps lumbar/erector-spinae muscles solid).
+  - **Cranial (`head`):** Strictly inside the skull vault using a tight `<= 1.4 cm` near-plane diploë band (`sk - 0.0012 m`), filling outer scalp/helmet gaps solid.
+  - **Oral (`head`, conditional):** Opens only when `>= 6` near-plane `Part.tooth` vertices cross the cut plane.
+  - **100% solid regions & neck airways:** Arms, forearms, legs/thighs, glutes, lower pelvis, upper shoulders, and **neck** stay completely solid (`cavityArea = 0`). Neck slices stamp dark wet oval `AirwayLumen` openings (`cartilage` trachea ring + flattened posterior `mucosa` esophagus) onto the solid cap around the cervical vertebra.
+  - **Cap assembly & physics:** Outer loops get a `4.5 mm` dermis ribbon, `bridgeAnnulus` fills everything between outer skin and clipped cavity holes, beveled wet cavity lips frame open windows, and `Part.bone` caps lift `+0.0020 m`. `finish()` samples the 56-point convex `hull` over `skinVertEnd` so extra cap verts do not distort physics hulls; every emitted ribbon/bevel/barrier quad pushes union-find `ties` to its host anchor vertex (zero floating cap islands). Two-pass `traceLoops` `openChains` stitching stitches same-`BodyGroup` first, then allows bounded cross-group stitches on remaining unclosed seams (`<= 0.025 m` limb shoulder seams; `<= 0.08 m` axial `head <-> trunk` neck collar seams). All `plane.p` origin subtractions keep cuts translation-invariant.
+- **Limb-vs-torso separation barriers (`BodyGroup`):** Tags vertices/edges/loops into `trunk=0, head=1, armL=2, armR=3, legL=4, legR=5` from `skinIndex`/`skinWeight` (organic cuts bake skin weights even without ragdoll) and samples linearized `SRGB_TO_LIN` `aColor`. Never merges, nest-suppresses, cancels opposite edges, or bridges armor gaps across distinct `BodyGroup`s:
+  - **Case 1 (separate loops within `2.5 cm`, touching, or clipping):** Per-loop inward sleeve/skin collar + host-owned recessed dark shadow groove V-trough and vest border.
+  - **Case 2 (continuous single-loop armpit fold):** `findArmpitRuns` emits a continuous axilla clothing/skin divider across merged `armL`/`armR` + `trunk` loops strictly below the glenohumeral shoulder joint (`drop >= 0.058 * scale`), keeping true shoulder/deltoid cuts continuous meat.
+- **Procedural 3D cut-muscle cap shader (`SliceField.cap`):** Adds object-space fibrous fascicle grain and pale perimysium `septa` webbing gated by `capMeatMask` (leaving ivory bones, pale dermis, blue sleeve collars, and dark shadow grooves clean), modulating `material.clearcoat *= mix(0.08, 1.0, capMeatMask)` in `#include <lights_physical_fragment>`. `CutSide` reports `cavityArea` and `hasBarrier`.
+- **Measured Range Trooper (`arch=trooper`, before `0e994d7a1` vs after, zero WebGL/console errors):**
+  - Chest (horizontal): `capArea 0.0751 → 0.1233 m² (+64%)`, `cavityArea 0.0434 m²` (`26%` hollow / `74%` solid), `hasBarrier=true`.
+  - Waist (horizontal): `capArea 0.0415 → 0.1010 m² (+143%)`, `cavityArea 0.0179 m²` (`15%` hollow / `85%` solid), `hasBarrier=true`.
+  - Diagonal torso: `capArea 0.0841 → 0.1237 m² (+47%)`, `cavityArea 0.0304 m²` (`20%` hollow / `80%` solid), `hasBarrier=true`.
+  - Head (cranial vault): `capArea 0.0096 → 0.0287 m² (+199%)`, `cavityArea 0.0114 m²` (`28%` hollow, sub-mm diploë fit).
+  - Arm clipped (`arms_flush`): `capArea 0.1065 → 0.1420 m² (+33%)`, `cavityArea 0.0434 m²`, `hasBarrier=true`, `pieces 1/1 → 2/2`.
+  - Solid suite: thigh `0.0651 m²`, shoulder `0.1459 m²`, tilted neck `0.0588 m²` (all `cavityArea = 0`).
+  - Benchmarks (isolated): `sliceInsides` `full=7.26 ms (int=2.06 ms, tris=6897) | far=5.92 ms (int=1.05 ms, tris=3197) | flat=3.24 ms | 5-kill-flurry=26.55 ms`; `multiSlash` `cut1=14.12 ms | cut2=11.70 ms | cut3=13.34 ms | cut4=7.61 ms | pieces=14`.
+  - Tests: `src/gore/cut.test.ts` (12), `src/gore/sliceInsides.test.ts` (17), `src/gore/multiSlash.test.ts` (9), `src/gore/peelInsides.test.ts` (12), `src/gore/sliceSeamBleed.test.ts` (9).
 

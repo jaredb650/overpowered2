@@ -427,14 +427,14 @@ describe('an execution on the real Outpost', () => {
     }
   });
 
-  it('riot men are never offered, nor a man out of reach (A3, A4)', () => {
+  it('riot men are offered, while a man out of reach is not (A3, A4)', () => {
     const g = game();
     const r = g.man('riot');
     r.injuries.condition = 'mortal';
     g.run(0.3);
-    expect(g.x.focused).toBeNull();
+    expect(g.x.focused).toBe(r);
     const h = game();
-    const far = h.man('trooper', new THREE.Vector3(0, 0, 3));
+    const far = h.man('trooper', new THREE.Vector3(0, 0, 2.8));
     far.injuries.condition = 'mortal';
     h.run(0.3);
     expect(h.x.focused).toBeNull();
@@ -508,9 +508,9 @@ describe('the fix round: takeovers, one hold one man, tails, isolation (stage A 
     g.run(0.2);
     expect(g.x.focused).toBe(a);
     expect(g.x.hold.offer()).toBe(true);
-    // The player backs off past 2.4 m from him: the hold's offer goes, at once.
-    g.player.position.set(0.6, 0, 7.2);
-    g.player.eye.set(0.6, 1.62, 7.2);
+    // The player backs off past trooper Sparta kick reach (2.6 + 0.405 = 3.005 m): the hold's offer goes, at once.
+    g.player.position.set(0.6, 0, 7.4);
+    g.player.eye.set(0.6, 1.62, 7.4);
     g.frame();
     expect(g.x.hold.offer()).toBe(false);
     expect(g.x.focused).toBeNull();
@@ -955,14 +955,132 @@ describe('the fix round 2: tails retired once, the blast held off the clock, one
     const beforeTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
     expect(beforeTurn).toMatch(/· \[.*\] Execute$/);
 
-    // Turn ~52 deg off-axis (cos ~0.62: outside executions REACH_COS 0.72, inside prisoners REACH_COS 0.5).
+    // Turn ~52 deg off-axis (flat dot ~0.62: inside both prisoners REACH_COS 0.55 and Sparta kick minDot 0.35).
     g2.player.forward.set(Math.sin(0.91), -0.1, -Math.cos(0.91)).normalize();
-    // Same update order as Outpost.update: executions first, then captives -> updated on THIS exact frame!
+    g2.frame();
+    g2.o.captives.update(1 / 60);
+    expect(g2.x.focused).toBe(p);
+    expect(g2.o.captives.promptTarget()).toBe(p);
+    const at52 = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(at52).toMatch(/· \[.*\] Execute$/);
+
+    // Turn ~63 deg off-axis (flat dot ~0.45: outside prisoners 0.55 cone, still inside Sparta kick 0.35 cone -> standalone [F] Execute).
+    g2.player.forward.set(Math.sin(1.10), -0.1, -Math.cos(1.10)).normalize();
+    g2.frame();
+    g2.o.captives.update(1 / 60);
+    expect(g2.x.focused).toBe(p);
+    expect(g2.o.captives.promptTarget()).toBeNull();
+    const at63 = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(at63).toMatch(/^\[.*\] Execute$/);
+
+    // Turn ~75 deg off-axis (flat dot ~0.26 at 2 m, beyond pointBlank: outside both -> dropped on this exact frame).
+    g2.player.forward.set(Math.sin(1.31), -0.1, -Math.cos(1.31)).normalize();
     g2.frame();
     g2.o.captives.update(1 / 60);
     expect(g2.x.focused).toBeNull();
-    const afterTurn = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
-    expect(afterTurn).not.toMatch(/Execute/);
+    expect(g2.o.captives.promptTarget()).toBeNull();
+  });
+
+  it('matches the basic Sparta kick hitbox (reach, horizontal cone, point-blank arc, and immediate offer() between looks)', () => {
+    const g = game();
+    // Trooper kick body radius is 0.45 * 0.9 = 0.405 -> Sparta kick reach is 3.005 m.
+    const s = g.man('trooper', new THREE.Vector3(0, 0, 4));
+    s.injuries.condition = 'mortal';
+
+    // Just inside Sparta kick reach (2.99 m) -> focused and offered.
+    g.player.position.set(0, 0, 6.99);
+    g.player.eye.set(0, 1.62, 6.99);
+    g.player.forward.set(0, 0, -1);
+    g.run(0.2);
+    expect(g.x.focused).toBe(s);
+    expect(g.x.hold.offer()).toBe(true);
+
+    // Just outside Sparta kick reach (3.05 m) -> not focused.
+    g.player.position.set(0, 0, 7.05);
+    g.player.eye.set(0, 1.62, 7.05);
+    g.frame();
+    expect(g.x.focused).toBeNull();
+    expect(g.x.hold.offer()).toBe(false);
+
+    // 68 deg off-axis at 2.2 m (flat dot ~0.375 >= 0.35): focused; 72 deg (~0.309 < 0.35): dropped.
+    g.player.position.set(0, 0, 6.2);
+    g.player.eye.set(0, 1.62, 6.2);
+    const a68 = (68 * Math.PI) / 180;
+    g.player.forward.set(Math.sin(a68), 0, -Math.cos(a68));
+    // Step a single frame (inside LOOK_EVERY = 0.1 s): offer() must still refresh and catch s with no dead window!
+    g.frame();
+    expect(g.x.hold.offer()).toBe(true);
+    expect(g.x.focused).toBe(s);
+    const a72 = (72 * Math.PI) / 180;
+    g.player.forward.set(Math.sin(a72), 0, -Math.cos(a72));
+    g.frame();
+    expect(g.x.focused).toBeNull();
+
+    // Point-blank wide arc (1.2 m <= 1.3 + 0.405 = 1.705 m): 88 deg off-axis (dot ~0.035 >= -0.05) still executes!
+    g.player.position.set(0, 0, 5.2);
+    g.player.eye.set(0, 1.62, 5.2);
+    const a88 = (88 * Math.PI) / 180;
+    g.player.forward.set(Math.sin(a88), 0, -Math.cos(a88));
+    g.frame();
+    expect(g.x.hold.offer()).toBe(true);
+    expect(g.x.hold.begin()).toBe(true);
+    expect(g.x.active).toBe(true);
+  });
+
+  it('surrendering enemies always show an execute prompt and execute (transition tick, 3.05 m edge, hurt->surrender flip, prisoners=0)', () => {
+    // 1) Transition tick: fate flipped to 'surrender' before surrender.enter() ran onSurrender().
+    const g1 = game();
+    const t = g1.man('trooper', new THREE.Vector3(0, 0, 4));
+    t.squad.leave(t);
+    t.fate = 'surrender';
+    expect(t.surrendered).toBe(false);
+    g1.run(0.2);
+    expect(g1.x.focused).toBe(t);
+    const call1 = g1.hud.follow.mock.calls.at(-1) as unknown as [THREE.Vector3, string, string];
+    expect(call1[1]).toMatch(/^\[.*\] Execute$/);
+    expect(g1.x.hold.begin()).toBe(true);
+    expect(g1.x.metrics.body).toBe('kneel');
+
+    // 2) Edge of Prisoners [E] range (3.05 m, past old 2.8 m cap): joined prompt carries [F] Execute and F executes.
+    const g2 = game();
+    const p = g2.man('trooper', new THREE.Vector3(0, 0, 4));
+    g2.surrender(p);
+    g2.player.position.set(0, 0, 7.05);
+    g2.player.eye.set(0, 1.62, 7.05);
+    g2.player.forward.set(0, 0, -1);
+    g2.run(0.2);
+    g2.o.captives.update(1 / 60);
+    expect(g2.x.focused).toBe(p);
+    const edgeLabel = (g2.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(edgeLabel).toMatch(/question · Hold .* to capture · \[.*\] Execute$/);
+    expect(g2.x.hold.begin()).toBe(true);
+
+    // 3) State flip hurt -> surrendered between LOOK_EVERY ticks keeps focus on the same frame without dropping prompt.
+    const g3 = game();
+    const h = g3.man('trooper', new THREE.Vector3(0, 0, 4));
+    h.e.health = Math.round(h.e.maxHealth * 0.3);
+    g3.run(0.2);
+    expect(g3.x.focused).toBe(h);
+    g3.surrender(h);
+    g3.frame();
+    g3.o.captives.update(1 / 60);
+    expect(g3.x.focused).toBe(h);
+    const flipLabel = (g3.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(flipLabel).toMatch(/· \[.*\] Execute$/);
+
+    // 4) If o.prisoners counter is 0, promptTarget() returns null so Executions still displays standalone [F] Execute.
+    const g4 = game();
+    const z = g4.man('trooper', new THREE.Vector3(0, 0, 4));
+    z.squad.leave(z);
+    z.fate = 'surrender';
+    z.surrendered = true;
+    g4.o.prisoners = 0;
+    g4.run(0.2);
+    g4.o.captives.update(1 / 60);
+    expect(g4.o.captives.promptTarget()).toBeNull();
+    expect(g4.x.focused).toBe(z);
+    const soloLabel = (g4.hud.follow.mock.calls.at(-1) as unknown as [unknown, string])[1];
+    expect(soloLabel).toMatch(/^\[.*\] Execute$/);
   });
 });
 

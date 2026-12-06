@@ -40,7 +40,7 @@ const right: readonly HandKey[] = [
 const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickFacts): number; allowed?(f: PickFacts): boolean }>> = {
   katanaStab: { bodies: ['downed', 'floor'] },
   katanaDraw: { bodies: ['stand'] },
-  katanaBehead: { bodies: ['kneel'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
+  katanaBehead: { bodies: ['kneel', 'stand'], weight: f => (f.state === 'surrendered' ? 3 : 2) },
   katanaSkewer: { bodies: ['stand'] },
   katanaCuts: { bodies: ['stand', 'kneel'] },
   katanaRise: { bodies: ['stand', 'kneel'] },

@@ -65,10 +65,17 @@ prompt shows and nothing starts (`WeaponSystem.grenadeCooking`).
 only once a scene lists `floor`, so not before stage E), mortally wounded on his feet (stand), panicked or broken with no attack
 under way (stand). Never: dead, a boss, a machine, a mission NPC (`scriptedNpc`), pinned, carried, burning, a Voice Box recruit,
 headless, held down by gore after a knockdown (`gore.downed` and not `led`), cuffed, collared, released, already being executed,
-a fake surrenderer with the pin out, a riot man (shield or not). Brutes allow all executions **except** `boneSpear` (shoulder clip)
-and the standard standing rear takedowns (`takedownStab`, `takedownSlit`; backplate clip); from behind, Brutes use their dedicated
-2.40 s rear knife takedown `takedownBrute` (hamstring slash, drop to knees, blast-collar grab, 4 neck/skull-base stabs, forward head
-shove, twist-out — owner 2026-12-06, 16 of 19 scenes enabled on Brutes).
+a fake surrenderer with the pin out.
+
+Brutes allow all executions **except** `boneSpear` (shoulder clip) and the standard standing rear takedowns (`takedownStab`,
+`takedownSlit`; backplate clip); from behind, Brutes use their dedicated 2.40 s rear knife takedown `takedownBrute` (hamstring
+slash, drop to knees, blast-collar grab, 4 neck/skull stabs, forward skull crowbar lever, double-wrench twist-out — owner
+2026-12-06, 16 of 19 scenes enabled on Brutes).
+
+Riot men can be executed and taken down since 2026-12-06 (owner). Known glitches accepted for now: in most scenes the dropped shield
+tumbles past the camera at the start; on a downed riot man (stomp, katana stab) the shield stays in his hand and sinks through him;
+katana disarm keeps the shield up and the blade passes through it; floor knife and katana stab go through intact helmet/chest plate;
+hands clip the shoulder pads and wide helmet.
 
 Reach: 2.4 m flat feet to feet (panicked: 1.6 m), at most 0.6 m of height, his chest inside a cone of cos 0.6 round the look, and a
 clear ray from the eye to his chest. The player: alive, `state === 'ground'` (not crouched, sliding, dashing, in the air, on a
@@ -1660,11 +1667,13 @@ point leads within `0 deg`; point travels `0.74 m`.
 
 ### `katanaBehead` (`scenes/katanaBehead.ts`)
 
-Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`, weight 2)
-via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`,
-`drawAt: 1.95 s`, `fov: 78`, framing `{ dist: 0.80, aim: 'nape', drop: 0.14 }`, `cuts: [{ from: 1.20, to: 1.276 }]`. The design
-is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow two-handed raise,
-hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3 fixed what the owner saw.
+Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3), cowering men (`cower`, weight 2),
+and standing men (weight 2; a standing man drops to his knees as the player comes in) via `bodies: ['kneel', 'stand']`,
+`blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`, `drawAt: 1.95 s`,
+`fov: 78`, framing `kneel: { dist: 0.80, aim: 'nape', drop: 0.14 }` and `stand: { dist: 0.80, aim: 'nape', drop: 0.10 }`, `cuts: [{ from: 1.20, to: 1.276 }]`.
+The design is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow
+two-handed raise, hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3
+fixed what the owner saw.
 
 **The man (no bone hacks in the scene).** His keys carry the `braced` posture's numbers (`postures.ts`, see
 `docs/notes/characters.md`, "On hands and knees"): `fours` plants his palms flat on the floor under his shoulders and pins

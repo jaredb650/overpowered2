@@ -144,7 +144,7 @@ declare module '../core/contracts' {
      * along the travel (`cast`: a line of drops off a swung blade; `arc`: an arterial wave; `trail`: drips under a
      * walking man), which is `size` long.
      */
-    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how?: SplatHow): void;
+    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how?: SplatHow, wide?: number): void;
     /**
      * Blood running down a wall from `position`, as wide as a stain of `size` would feed. Grows downward over a second
      * or two. Does nothing on a floor or ceiling. `splat` calls it by itself for big enough wall stains.
@@ -761,23 +761,25 @@ export class Decals implements DecalSystem {
     if (end > this.mesh.count) this.mesh.count = end;
   }
 
-  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop'): void {
+  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop', wideOverride?: number): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
     const into = -(velocity.x * nx + velocity.y * ny + velocity.z * nz);
     let tx = velocity.x + nx * into, ty = velocity.y + ny * into, tz = velocity.z + nz * into;
     const skim = Math.hypot(tx, ty, tz);
-    if (how === 'drop') this.feedRun(position, normal, ny, size);
+    if (how === 'drop' || how === 'arc') this.feedRun(position, normal, ny, wideOverride ?? size);
     const pick = chooseSplat(size, skim < 0.01 ? 0 : speed, into, Math.random(), how);
+    const long = pick.long;
+    const wide = wideOverride !== undefined ? wideOverride : pick.wide;
+    const cell = pick.cell;
     if (speed < 0.01 || skim < 0.01) {
-      this.lay(this.ringOf.blood, pick.cell, Flag.Blood, position, normal, pick.long, pick.wide, Math.random() * Math.PI * 2);
+      this.lay(this.ringOf.blood, cell, Flag.Blood, position, normal, long, wide, Math.random() * Math.PI * 2);
       return;
     }
     tx /= skim;
     ty /= skim;
     tz /= skim;
-    const { long, wide, cell } = pick;
     const off = pick.lead * long;
     _at.set(position.x + tx * off, position.y + ty * off, position.z + tz * off);
     this.write(
@@ -981,6 +983,23 @@ export class Decals implements DecalSystem {
     // Whole part: what it is and how it is mirrored. Fraction: this decal's own seed for the shader.
     this.data[d + 2] = flag + flips * 8 + Math.random() * 0.99;
     this.data[d + 3] = w;
+    // Fresh blood landing on dried stains in the same cell re-wets them so they catch light again.
+    if (spot && (flag === Flag.Blood || flag === Flag.Grow)) {
+      const px = position.x, pz = position.z;
+      for (let s = 0; s < spot.n; s++) {
+        const old = spot.slots[s]!;
+        if (old === at || old >= r.live || this.slotCell[old] !== key) continue;
+        const oi = r.base + old;
+        const od = oi * 4;
+        if (this.now - this.data[od + 1]! <= 15) continue;
+        const om = oi * 16;
+        const dx = m[om + 12]! - px, dz = m[om + 14]! - pz;
+        if (dx * dx + dz * dz > 0.25) continue;
+        this.data[od + 1] = this.now;
+        if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = oi;
+        else r.flush = Math.max(r.flush, r.live);
+      }
+    }
 
     if (reuse) {
       // Out of the run of slots the cursor is writing: sent on its own, or with the whole ring if there are too many.

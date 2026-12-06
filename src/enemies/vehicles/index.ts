@@ -911,7 +911,7 @@ export class VehicleSystem implements VehicleTargets {
     let dealt = bulletDamage(v.def, part.def, amount, source) * spotterMultiplier(v, this.ctx.time.elapsed);
     if (dealt > 0 && part.def.id === 'cab' && v instanceof GroundVehicle) v.shotDriver(dealt, point);
     const pierced = dealt > 0 && v.def.armoured;
-    const weak = pierced && source === 'sabot' ? v.weakAt(part, point) : null;
+    const weak = pierced && (source === 'sabot' || source === 'auger') ? v.weakAt(part, point) : null;
     if (weak) dealt = this.weakHit(v, weak, weak.sabot, dealt, point);
     const thermite = source === 'kiln_thermite';
     if (pierced && !thermite) this.ctx.audio.play('sabot_on_vehicle', { position: point, pitchJitter: 0.04 });

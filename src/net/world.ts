@@ -391,6 +391,8 @@ export class CoopWorld {
   enemyRay(from: THREE.Vector3, to: THREE.Vector3, damage: number, source: string, trace = true, tracer?: TracerKind, whizz?: string, armorPiercing?: boolean): THREE.Vector3 | null {
     return this.enemyFire.enemyRay(from, to, damage, source, trace, tracer, whizz, armorPiercing);
   }
+  /** Host: whether the most recent `enemyRay` call was cut by a remote teammate's katana guard (scratch; read immediately). */
+  get lastRemoteGuard() { return this.enemyFire.lastRemoteGuard; }
   /** Host: an enemy launched a projectile; guests fly a copy. Returns its number if its end must be told, else 0. */
   projectile(spec: ProjectileSpec): number { return this.enemyFire.projectile(spec); }
   /** Host: enemy projectile `id` is gone. */

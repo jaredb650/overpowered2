@@ -1508,8 +1508,9 @@ export class Lance {
     shot.bodyCost = Infinity;
     shot.penetrateKeep = 1;
     shot.cleave = split;
-    // Not stopped by a plate or a carried shield: it goes through them as it goes through the man.
+    // Not stopped by a plate, though tap rail does NOTHING on an active riot shield (`shieldMode: 'lanceTap'`).
     shot.armorPiercing = RAIL.pierces;
+    shot.shieldMode = 'lanceTap';
     shot.impactScale = 1 + 0.6 * RAIL.weight;
     shot.maxDistance = sw.reach;
     const before = list.count;
@@ -1529,6 +1530,7 @@ export class Lance {
       // The spec is the one every gun fills. The next gun's shot must not write into this list.
       shot.struck = undefined;
       shot.skipCorpses = undefined;
+      shot.shieldMode = undefined;
     }
     const got = list.count - before;
     sw.bodies -= got;
@@ -1801,6 +1803,7 @@ export class Lance {
         o.quiet = true;
         o.pierces = true;
         o.vaporize = true;
+        o.shieldMode = 'lanceFull';
         const res = this.combat.strike(e, this.far, UP, dir, undefined, 'chest', b.damage, o);
         struck++;
         // A friend's beam sets nobody alight here: whether he burns is the host's word.
@@ -2346,7 +2349,7 @@ export class Lance {
         }
         g.fuse -= dt;
         if (g.fuse <= 0) {
-          this.detonateGiant(i, g.hasNormal ? g.stickNormal : null);
+          this.detonateGiant(i, g.hasNormal ? g.stickNormal : null, g.stickEnemy);
           continue;
         }
         this.drawGiantAt(i);
@@ -2392,7 +2395,7 @@ export class Lance {
           this.drawGiantAt(i);
           if (!soundPos) soundPos = g.at;
         } else {
-          this.detonateGiant(i, null);
+          this.detonateGiant(i, null, body.enemy);
         }
         continue;
       }
@@ -2413,7 +2416,7 @@ export class Lance {
           if (!soundPos) soundPos = g.at;
           continue;
         }
-        this.detonateGiant(i, null);
+        this.detonateGiant(i, null, touchEnemy);
         continue;
       }
       if (g.age >= GIANT.life) {
@@ -2506,7 +2509,7 @@ export class Lance {
   }
 
   /** A giant ball ends: Implosion Giants open a big gravity singularity; others detonate in a massive plasma blast. */
-  private detonateGiant(index: number, normal: THREE.Vector3 | null): void {
+  private detonateGiant(index: number, normal: THREE.Vector3 | null, directEnemy: EnemyInstance | null = null): void {
     const c = this.ctx;
     const g = this.giants[index]!;
     if (!g.active) return;
@@ -2515,7 +2518,23 @@ export class Lance {
     const blast = g.blast;
     const variant = g.variant;
     const overcharged = g.overcharged;
+    const hitDir = this.w.copy(g.dir);
+    if (g.stuck && directEnemy && directEnemy.alive) {
+      hitDir.subVectors(directEnemy.center, at);
+      if (hitDir.lengthSq() > 1e-4) hitDir.normalize();
+      else hitDir.set(-Math.sin(directEnemy.yaw), 0, -Math.cos(directEnemy.yaw));
+    }
     this.endGiantAt(index);
+    // Full-charge Lance giant ball vaporizes a riot shield on direct contact before the nova blast lands.
+    if (this.self && directEnemy && directEnemy.alive && (directEnemy as { shield?: boolean }).shield) {
+      const o = this.combat.strikeOptions('fire', DEF.id);
+      o.force = 0;
+      o.quiet = true;
+      o.pierces = true;
+      o.vaporize = true;
+      o.shieldMode = 'lanceFull';
+      this.combat.strike(directEnemy, at, UP, hitDir, undefined, 'chest', 0.01, o);
+    }
     if (this.self) {
       // Co-op: the others' copy of the ball goes off here, not where it has got to on their screens.
       LOOP_GIANT_OFF.at.copy(at);

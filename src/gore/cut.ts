@@ -15,11 +15,91 @@ export interface BoneCrossing {
 }
 
 /**
- * Options for leaving large trunk/head cut loops open to reveal real posed internal anatomy while keeping
- * small limb/neck loops solidly capped.
+ * Anatomical body-part groups derived from rig `skinIndex`/`skinWeight` so `cutMesh` never fuses,
+ * bridges, or hides a limb loop inside/against the trunk (or crossed limbs against each other), and
+ * can emit crisp double skin/clothing separation barriers wherever distinct groups touch or overlap.
+ */
+export const BodyGroup = {
+  trunk: 0,
+  head: 1,
+  armL: 2,
+  armR: 3,
+  legL: 4,
+  legR: 5,
+} as const;
+export type BodyGroupId = (typeof BodyGroup)[keyof typeof BodyGroup];
+
+/** Default HumanoidBone (0..16) -> BodyGroupId lookup table. */
+const DEFAULT_BONE_GROUPS = new Uint8Array([
+  0, 0, 0, 0, // hips, spine, chest, neck -> trunk
+  1,          // head -> head
+  2, 2, 2,    // upperArmL, foreArmL, handL -> armL
+  3, 3, 3,    // upperArmR, foreArmR, handR -> armR
+  4, 4, 4,    // thighL, shinL, footL -> legL
+  5, 5, 5,    // thighR, shinR, footR -> legR
+]);
+
+export type CavityKind = 'thoracic' | 'abdominopelvic' | 'cranial' | 'oral';
+
+/**
+ * Posed 3D tapered super-ellipsoid describing a natural human anatomical cavity.
+ * Everything inside an outer loop OUTSIDE its clipped cavity hole(s) is filled solid with wet cut meat.
+ */
+export interface CavityVolume {
+  readonly kind: CavityKind;
+  readonly center: THREE.Vector3;
+  /** Unit anatomical left/right (+X) axis. */
+  readonly axisX: THREE.Vector3;
+  /** Unit anatomical up (+Y) axis. */
+  readonly axisY: THREE.Vector3;
+  /** Unit anatomical forward (+Z) axis. */
+  readonly axisZ: THREE.Vector3;
+  readonly halfX: number;
+  readonly halfY: number;
+  readonly halfZ: number;
+  /** Radial scale at bottom (`t = -1`) and top (`t = +1`) for pelvic/ribcage/cranial tapering. */
+  readonly taperBottom?: number;
+  readonly taperTop?: number;
+  /** Minimum solid body-wall thickness (m) kept between outer skin and the clipped cavity opening. */
+  readonly minWall?: number;
+  /** BodyGroup allowed to receive this cavity (`trunk` for chest/belly, `head` for cranium/oral). */
+  readonly bodyGroup: BodyGroupId;
+  /** Optional posterior local-Z hard clip (`lz >= backClipZ`) keeping thick lumbar/back muscles solid behind spine. */
+  readonly backClipZ?: number;
+}
+
+/**
+ * Small dark wet oval airway lumen stamped onto solid neck cross-sections (trachea + flattened esophagus).
+ */
+export interface AirwayLumen {
+  readonly center: THREE.Vector3;
+  readonly axisX: THREE.Vector3;
+  readonly axisY: THREE.Vector3;
+  readonly axisZ: THREE.Vector3;
+  readonly halfY: number;
+  readonly rx: number;
+  readonly rz: number;
+  readonly ringKind: 'cartilage' | 'mucosa';
+}
+
+/**
+ * Shoulder joint reference used to emit an armpit/axilla clothing/skin divider across continuous merged
+ * arm+trunk loops strictly *below* the glenohumeral shoulder joint (keeping true deltoid joint cuts continuous meat).
+ */
+export interface ArmpitInfo {
+  readonly left: THREE.Vector3;
+  readonly right: THREE.Vector3;
+  readonly up: THREE.Vector3;
+  /** Minimum drop (m) along `-up` below shoulder center before a contiguous arm vertex run counts as an armpit fold. */
+  readonly drop: number;
+}
+
+/**
+ * Options for leaving natural anatomical trunk/head cavities open to reveal real posed internal anatomy while
+ * filling all non-cavity body walls, limbs, back, shoulders, lower pelvis, and neck solidly with wet cut meat.
  */
 export interface CavityOptions {
-  /** Minimum loop area (m²) to leave open as a trunk cavity (default 0.012). */
+  /** Minimum loop area (m²) to leave open as a trunk cavity when `volumes` is omitted (default 0.012). */
   trunkArea?: number;
   /** Minimum loop area (m²) to leave open as a head/cranium cavity when near `headCenter` (default 0.0065). */
   headArea?: number;
@@ -30,7 +110,7 @@ export interface CavityOptions {
   shouldOpen?: (area: number, center: THREE.Vector3) => boolean;
   /** Flat dermal/fat collar width on open cavities (default 0.012 m). */
   rimWidth?: number;
-  /** Inward bevel inset beyond the collar ring (default 0.008 m). */
+  /** Inward bevel inset beyond the cavity lip (default 0.008 m). */
   bevelInset?: number;
   /** Depth the bevel lip steps inward along `-capNormal` (default 0.012 m). */
   bevelDepth?: number;
@@ -46,6 +126,20 @@ export interface CavityOptions {
   alwaysLining?: boolean;
   /** Repair flipped skin winding, close small garment seam gaps, bridge concentric armor-to-torso shells, and keep solid caps hole-free (default true when cavity options are passed). */
   sealGarmentGaps?: boolean;
+  /** Posed anatomical cavity volumes (thoracic, abdominopelvic, cranial, oral). When supplied, everything outside the clipped holes is filled SOLID with wet cut meat. */
+  volumes?: readonly CavityVolume[];
+  /** Optional posed interior anatomy geometry used to refit 2D cavity openings tightly to actual near-plane ribs, viscera, skull vault, and teeth. */
+  interiorGeo?: THREE.BufferGeometry;
+  /** When true, `interiorGeo` is already expressed in the cut mesh's local frame (e.g. `addSliceCut` child pieces). */
+  interiorGeoLocal?: boolean;
+  /** Optional neck trachea/esophagus airway lumens stamped onto solid trunk/neck cut caps. */
+  airways?: readonly AirwayLumen[];
+  /** Optional shoulder-joint landmarks for separating continuous armpit-crease arm lobes below the shoulder joint. */
+  armpits?: ArmpitInfo;
+  /** Optional custom bone-index -> `BodyGroupId` table (defaults to `HumanoidBone` 0..16 mapping). */
+  boneGroups?: ArrayLike<number>;
+  /** Optional offset subtracted from world-space `volumes`, `airways`, `armpits` (and `interiorGeo` if not `interiorGeoLocal`) when cutting a shifted piece. */
+  frameOffset?: THREE.Vector3;
 }
 
 export interface CutSide {
@@ -67,6 +161,10 @@ export interface CutSide {
   hasCavity?: boolean;
   /** True when this piece carries a materialIndex 2 BackSide muscle lining group. */
   hasLining?: boolean;
+  /** Total 2D open cavity window area (m²) carved inside loops on this cut face (0 for solid pieces). */
+  cavityArea?: number;
+  /** True when at least one limb-vs-torso or inter-limb skin/clothing separation barrier was emitted on this piece. */
+  hasBarrier?: boolean;
   /** Per-vertex flag (1 = cut-edge skin vertex or cap/collar/bevel vertex), present when cutMesh runs with keepSkinning. */
   cutLoopVertices?: Uint8Array;
 }
@@ -85,22 +183,31 @@ const HULL_POINTS = 56;
 /** Separate pieces kept per side. Anything smaller is carried by the largest. */
 const MAX_PIECES = 4;
 const MIN_PIECE_TRIANGLES = 48;
-/** Width of the pale band at the edge of the cut. */
+/** Width of the pale dermis/fat band at the edge of a plain/solid cut. */
 const RIM = 0.014;
+/** Tight realistic dermis/subcutis rim used on anatomical character caps (`sealGaps`). */
+const RIM_ANATOMY = 0.0055;
 /** Cavity collar + inward bevel lip defaults. */
 const CAVITY_RIM = 0.012;
 const CAVITY_BEVEL_INSET = 0.008;
-const CAVITY_BEVEL_DEPTH = 0.012;
+const CAVITY_BEVEL_DEPTH = 0.014;
 const CAVITY_TRUNK_AREA = 0.012;
 const CAVITY_HEAD_AREA = 0.0065;
+/** Max 2D separation (m) between distinct `BodyGroup` loops that triggers a skin/clothing separation barrier. */
+const BARRIER_PROX = 0.025;
 /** Texture repeats per meter on the cut face. */
 const CAP_UV = 3.5;
 const WELD = 2048; // 1/2048 m grid: finer than any mesh here, coarse enough to absorb float noise.
 
-const FLESH = new THREE.Color(0.62, 0.035, 0.04);
-const RIM_COLOR = new THREE.Color(0.95, 0.72, 0.62);
-const CAVITY_RIM_INNER = new THREE.Color(0.28, 0.016, 0.018);
-const CAVITY_BEVEL_DEEP = new THREE.Color(0.10, 0.006, 0.007);
+const FLESH = new THREE.Color(0.46, 0.024, 0.028);
+const RIM_COLOR = new THREE.Color(0.84, 0.56, 0.46);
+const CAVITY_RIM_INNER = new THREE.Color(0.28, 0.015, 0.017);
+const CAVITY_BEVEL_DEEP = new THREE.Color(0.09, 0.005, 0.006);
+const BARRIER_CREASE = new THREE.Color(0.014, 0.014, 0.018);
+const BARRIER_FALLBACK = new THREE.Color(0.11, 0.14, 0.19);
+const AIRWAY_CARTILAGE = new THREE.Color(0.76, 0.68, 0.62);
+const AIRWAY_MUCOSA = new THREE.Color(0.42, 0.12, 0.13);
+const AIRWAY_LUMEN = new THREE.Color(0.022, 0.004, 0.005);
 const BONE = new THREE.Color(0.98, 0.93, 0.82);
 const MARROW = new THREE.Color(0.45, 0.06, 0.05);
 const INT_BONE_CORTICAL = new THREE.Color(0.86, 0.78, 0.62);
@@ -396,6 +503,10 @@ const _v = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _p = new THREE.Vector3();
 
+/** Fast exact sRGB byte (0..255) -> linear float lookup table matching `src/characters/material.ts` (`pow(c, 2.2)`). */
+const SRGB_TO_LIN = new Float32Array(256);
+for (let i = 0; i < 256; i++) SRGB_TO_LIN[i] = Math.pow(i / 255, 2.2);
+
 /** The cut outline as closed loops of 2D points in the plane's own coordinates. */
 interface Loop {
   x: Float64Array;
@@ -406,6 +517,38 @@ interface Loop {
   node: number;
   /** All outline nodes along this loop so caps/collars tie to every incident skin component. */
   nodes: Int32Array;
+  /** Dominant anatomical BodyGroupId for this loop (perimeter-weighted majority). */
+  group: BodyGroupId;
+  /** Per-vertex BodyGroupId along this loop (for detecting continuous armpit arm+trunk folds). */
+  vertGroup: Uint8Array;
+  /** Linearized outer surface RGB color sampled from source `aColor` (3 floats per vertex). */
+  rgb: Float32Array;
+  /** True when the source mesh provided `aColor`. */
+  hasColor: boolean;
+}
+
+/** Clipped 2D CCW anatomical cavity opening inside an outer skin loop. */
+interface CavityHole {
+  kind: CavityKind;
+  x: Float64Array;
+  y: Float64Array;
+  area: number;
+}
+
+/** Active continuous armpit-crease arm lobe on a merged trunk loop strictly below the shoulder joint. */
+interface ArmpitRun {
+  loop: Loop;
+  group: BodyGroupId;
+  /** Indices inside `loop` forming the contiguous cyclic arm vertex run (in CCW order). */
+  indices: number[];
+  /** Start endpoint index `P` on the loop (trunk -> arm transition). */
+  startIdx: number;
+  /** End endpoint index `Q` on the loop (arm -> trunk transition). */
+  endIdx: number;
+  px: number; py: number;
+  qx: number; qy: number;
+  /** Unit normal perpendicular to chord P->Q pointing INTO the arm lobe. */
+  armNx: number; armNy: number;
 }
 
 /**
@@ -481,8 +624,61 @@ export function cutMesh(
 
   const sealGaps = cavity !== undefined && cavity.sealGarmentGaps !== false;
 
+  // Read rig skinning even when `!keepSkinning` so BodyGroup loop separation & barriers work on rigid slices too.
+  const srcSiAttr = geometry.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+  const srcSwAttr = geometry.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+  let srcGroup: Uint8Array | null = null;
+  if (sealGaps && srcSiAttr && srcSwAttr && srcSiAttr.itemSize >= 4 && srcSwAttr.itemSize >= 4) {
+    const siArr = srcSiAttr.array as ArrayLike<number>;
+    const swArr = srcSwAttr.array as ArrayLike<number>;
+    const boneMap = cavity?.boneGroups ?? DEFAULT_BONE_GROUPS;
+    const mapLen = boneMap.length;
+    srcGroup = new Uint8Array(count);
+    const gw = new Float32Array(6);
+    for (let i = 0, o = 0; i < count; i++, o += 4) {
+      gw[0] = 0; gw[1] = 0; gw[2] = 0; gw[3] = 0; gw[4] = 0; gw[5] = 0;
+      for (let k = 0; k < 4; k++) {
+        const w = swArr[o + k]!;
+        if (w <= 0) continue;
+        const b = siArr[o + k]!;
+        const g = b >= 0 && b < mapLen ? boneMap[b]! : 0;
+        if (g >= 0 && g < 6) gw[g]! += w;
+      }
+      let bestG = 0;
+      let bestW = gw[0]!;
+      for (let g = 1; g < 6; g++) {
+        if (gw[g]! > bestW) { bestW = gw[g]!; bestG = g; }
+      }
+      srcGroup[i] = bestG;
+    }
+  }
+
+  const srcAColorAttr = sealGaps ? (geometry.getAttribute('aColor') as THREE.BufferAttribute | undefined) : undefined;
+  const srcAColorArr = srcAColorAttr && srcAColorAttr.itemSize >= 3 ? (srcAColorAttr.array as ArrayLike<number>) : null;
+  const srcAColorStride = srcAColorAttr ? srcAColorAttr.itemSize : 0;
+  const srcAColorByte = srcAColorAttr ? (srcAColorAttr.normalized && srcAColorAttr.array instanceof Uint8Array) : false;
+
+  const sampleLinearColor = (vIdx: number, out: [number, number, number]): void => {
+    if (!srcAColorArr) return;
+    const o = vIdx * srcAColorStride;
+    if (srcAColorByte) {
+      out[0] = SRGB_TO_LIN[srcAColorArr[o]! & 255]!;
+      out[1] = SRGB_TO_LIN[srcAColorArr[o + 1]! & 255]!;
+      out[2] = SRGB_TO_LIN[srcAColorArr[o + 2]! & 255]!;
+    } else {
+      const r = srcAColorArr[o]!;
+      const g = srcAColorArr[o + 1]!;
+      const b = srcAColorArr[o + 2]!;
+      out[0] = Math.pow(r < 0 ? 0 : r > 1 ? 1 : r, 2.2);
+      out[1] = Math.pow(g < 0 ? 0 : g > 1 ? 1 : g, 2.2);
+      out[2] = Math.pow(b < 0 ? 0 : b > 1 ? 1 : b, 2.2);
+    }
+  };
+  const _ca: [number, number, number] = [0, 0, 0];
+  const _cb: [number, number, number] = [0, 0, 0];
+
   // Worst case every cut triangle gives two new vertices per side, and the cap adds its own on top.
-  const capVerts = crossingsCount * (cavity ? 5 : 2) + crossings.length * 20;
+  const capVerts = crossingsCount * (cavity ? 8 : 2) + crossings.length * 20;
   const vertexCap = count + crossingsCount * 2 + 8;
   const indexCap = indexCount + crossingsCount * 6 + capVerts * 6 + 64;
   const edgeCap = crossingsCount * 2 + 2;
@@ -494,8 +690,14 @@ export function cutMesh(
   const nodeX: number[] = [];
   const nodeY: number[] = [];
   const nodeZ: number[] = [];
+  const nodeR: number[] = [];
+  const nodeG: number[] = [];
+  const nodeB: number[] = [];
+  const nodeCnt: number[] = [];
+  const nodeGrp: number[] = [];
   const segFrom: number[] = [];
   const segTo: number[] = [];
+  const segGroup: number[] = [];
   // A skin vertex on each side of every outline node, which ties a cap to the piece it closes.
   const skinAbove: number[] = [];
   const skinBelow: number[] = [];
@@ -514,13 +716,18 @@ export function cutMesh(
       nodeX.push(x);
       nodeY.push(y);
       nodeZ.push(z);
+      nodeR.push(0);
+      nodeG.push(0);
+      nodeB.push(0);
+      nodeCnt.push(0);
+      nodeGrp.push(-1);
       skinAbove.push(-1);
       skinBelow.push(-1);
     }
     return id;
   };
 
-  const emitCut = (lone: number, o1: number, o2: number): void => {
+  const emitCut = (lone: number, o1: number, o2: number, isOldCap: boolean): void => {
     // lone sits alone on one side of the plane; o1 and o2 are on the other, in winding order.
     const dl = dist[lone]!;
     const t1 = dl / (dl - dist[o1]!);
@@ -548,10 +755,35 @@ export function cutMesh(
     const qz = pos[l3 + 2]! + (pos[b3 + 2]! - pos[l3 + 2]!) * t2;
     const p = nodeFor(px, py, pz);
     const q = nodeFor(qx, qy, qz);
+    let grp = 0;
+    if (srcGroup) {
+      const gl = srcGroup[lone]!;
+      const g1 = srcGroup[o1]!;
+      const g2 = srcGroup[o2]!;
+      const gp = t1 < 0.5 ? gl : g1;
+      const gq = t2 < 0.5 ? gl : g2;
+      if (nodeGrp[p]! < 0) nodeGrp[p] = gp;
+      if (nodeGrp[q]! < 0) nodeGrp[q] = gq;
+      grp = gl === g1 || gl === g2 ? gl : g1 === g2 ? g1 : gp;
+    }
+    if (srcAColorArr && !isOldCap) {
+      sampleLinearColor(lone, _ca);
+      sampleLinearColor(o1, _cb);
+      nodeR[p]! += _ca[0] + (_cb[0] - _ca[0]) * t1;
+      nodeG[p]! += _ca[1] + (_cb[1] - _ca[1]) * t1;
+      nodeB[p]! += _ca[2] + (_cb[2] - _ca[2]) * t1;
+      nodeCnt[p]!++;
+      sampleLinearColor(o2, _cb);
+      nodeR[q]! += _ca[0] + (_cb[0] - _ca[0]) * t2;
+      nodeG[q]! += _ca[1] + (_cb[1] - _ca[1]) * t2;
+      nodeB[q]! += _ca[2] + (_cb[2] - _ca[2]) * t2;
+      nodeCnt[q]!++;
+    }
     if (p === q) return;
     if (loneAbove) {
       segFrom.push(q);
       segTo.push(p);
+      segGroup.push(grp);
       if (skinAbove[p]! < 0) skinAbove[p] = n1;
       if (skinBelow[p]! < 0) skinBelow[p] = f1;
       if (skinAbove[q]! < 0) skinAbove[q] = n2;
@@ -559,6 +791,7 @@ export function cutMesh(
     } else {
       segFrom.push(p);
       segTo.push(q);
+      segGroup.push(grp);
       if (skinBelow[p]! < 0) skinBelow[p] = n1;
       if (skinAbove[p]! < 0) skinAbove[p] = f1;
       if (skinBelow[q]! < 0) skinBelow[q] = n2;
@@ -597,11 +830,11 @@ export function cutMesh(
       const side = sa ? above : below;
       side.tri(side.vertex(a), side.vertex(b), side.vertex(c));
     } else if (sa === sb) {
-      emitCut(c, a, b);
+      emitCut(c, a, b, isOldCap);
     } else if (sa === sc) {
-      emitCut(b, c, a);
+      emitCut(b, c, a, isOldCap);
     } else {
-      emitCut(a, b, c);
+      emitCut(a, b, c, isOldCap);
     }
   }
 
@@ -612,7 +845,12 @@ export function cutMesh(
   const ux = _u.x, uy = _u.y, uz = _u.z;
   const vx = _v.x, vy = _v.y, vz = _v.z;
 
-  const traced = traceLoops(segFrom, segTo, nodeX, nodeY, nodeZ, ux, uy, uz, vx, vy, vz, sealGaps);
+  const hasGroups = srcGroup !== null;
+  const hasAColor = srcAColorArr !== null;
+  const traced = traceLoops(
+    segFrom, segTo, segGroup, nodeX, nodeY, nodeZ, nodeGrp, nodeR, nodeG, nodeB, nodeCnt,
+    ux, uy, uz, vx, vy, vz, sealGaps, hasGroups, hasAColor,
+  );
   const loops = traced.loops;
   const openChains = traced.openChains;
   const outers = loops.filter(l => l.area > 0);
@@ -621,6 +859,7 @@ export function cutMesh(
   for (const h of holes) {
     let host: Loop | null = null;
     for (const o of outers) {
+      if (hasGroups && o.group !== h.group) continue;
       if ((!host || o.area < host.area) && containsLoop(o, h)) host = o;
     }
     if (host) {
@@ -632,17 +871,25 @@ export function cutMesh(
 
   above.capFlag = below.capFlag = 0;
   let capVertices = crossings.length * 17;
-  const ringMult = cavity ? 5 : 2;
+  const ringMult = cavity ? 10 : 2;
   for (const l of loops) capVertices += l.x.length * ringMult;
   for (const ch of openChains) capVertices += ch.x.length * 4;
+  if (cavity?.volumes) capVertices += cavity.volumes.length * 160;
+  if (cavity?.airways) capVertices += cavity.airways.length * 64;
   const srcColor = oldCap < Infinity ? (geometry.getAttribute('color')?.array as THREE.TypedArray | undefined) ?? null : null;
   above.gather(list, capVertices, srcColor);
   below.gather(list, capVertices, srcColor);
 
   const planeO = _p.copy(_n).multiplyScalar(offset);
-  const cap = { px: planeO.x, py: planeO.y, pz: planeO.z, ux, uy, uz, vx, vy, vz, nx, ny, nz };
-  const aboveCap = buildCap(above, list, outers, holesOf, cap, crossings, -1, skinAbove, cavity, sealGaps, openChains);
-  const belowCap = buildCap(below, list, outers, holesOf, cap, crossings, 1, skinBelow, cavity, sealGaps, openChains);
+  const cap: Plane = { px: planeO.x, py: planeO.y, pz: planeO.z, ux, uy, uz, vx, vy, vz, nx, ny, nz };
+  const armpitRuns = sealGaps && hasGroups && cavity?.armpits
+    ? findArmpitRuns(outers, cap, cavity.armpits, cavity.frameOffset)
+    : EMPTY_ARMPITS;
+  const anatomicalHoles = cavity?.volumes && cavity.volumes.length > 0
+    ? computeAnatomicalHoles(outers, cap, cavity, hasGroups, sealGaps, armpitRuns)
+    : null;
+  const aboveCap = buildCap(above, list, outers, holesOf, cap, crossings, -1, skinAbove, cavity, sealGaps, openChains, hasGroups, anatomicalHoles, armpitRuns);
+  const belowCap = buildCap(below, list, outers, holesOf, cap, crossings, 1, skinBelow, cavity, sealGaps, openChains, hasGroups, anatomicalHoles, armpitRuns);
   const buildLining = cavity !== undefined && cavity.buildLining !== false;
   const alwaysLining = buildLining && cavity?.alwaysLining === true;
   const hadLining = buildLining && geometry.groups.some(gr => gr.materialIndex === 2);
@@ -663,9 +910,11 @@ const STITCH_SELF_MAX_GAP = 0.12;
 const MAX_LOOP_AREA = 0.85;
 
 function traceLoops(
-  segFrom: readonly number[], segTo: readonly number[], xs: number[], ys: number[], zs: number[],
+  segFrom: readonly number[], segTo: readonly number[], segGroup: readonly number[],
+  xs: number[], ys: number[], zs: number[],
+  nodeGrp: readonly number[], nodeR: readonly number[], nodeG: readonly number[], nodeB: readonly number[], nodeCnt: readonly number[],
   ux: number, uy: number, uz: number, vx: number, vy: number, vz: number,
-  sealGaps = false,
+  sealGaps = false, hasGroups = false, hasAColor = false,
 ): { loops: Loop[]; openChains: Loop[] } {
   const nNodes = xs.length;
   if (nNodes < 3 || segFrom.length === 0) return { loops: [], openChains: [] };
@@ -677,32 +926,57 @@ function traceLoops(
     py[i] = xs[i]! * vx + ys[i]! * vy + zs[i]! * vz;
   }
 
-  // Deduplicate identical segments (same-direction duplicate mesh faces) and cancel exact opposite pairs
-  // (zero-thickness double-sided cloth flaps at identical welded coordinates).
+  // Deduplicate identical segments and cancel exact opposite pairs ONLY within the same BodyGroup
+  // (zero-thickness cloth flaps cancel; grazing limb+torso opposite edges stay separate).
   const pairNet = new Map<number, number>();
+  const strideG = hasGroups ? 6 : 1;
+  const maxKeySafe = nNodes * nNodes * strideG < 9e15;
+  const pairNetStr = maxKeySafe ? null : new Map<string, number>();
   for (let i = 0; i < segFrom.length; i++) {
     const u = segFrom[i]!;
     const v = segTo[i]!;
     if (u === v) continue;
+    const g = hasGroups ? (segGroup[i]! & 7) : 0;
     const lo = u < v ? u : v;
     const hi = u < v ? v : u;
-    const key = lo * nNodes + hi;
     const delta = u < v ? 1 : -1;
-    pairNet.set(key, (pairNet.get(key) ?? 0) + delta);
+    if (maxKeySafe) {
+      const key = (lo * nNodes + hi) * strideG + g;
+      pairNet.set(key, (pairNet.get(key) ?? 0) + delta);
+    } else {
+      const key = `${lo}:${hi}:${g}`;
+      pairNetStr!.set(key, (pairNetStr!.get(key) ?? 0) + delta);
+    }
   }
 
   const eu: number[] = [];
   const ev: number[] = [];
-  for (const [key, net] of pairNet) {
-    if (net === 0) continue;
-    const lo = Math.floor(key / nNodes);
-    const hi = key - lo * nNodes;
-    if (net > 0) {
-      eu.push(lo);
-      ev.push(hi);
-    } else {
-      eu.push(hi);
-      ev.push(lo);
+  const eg: number[] = [];
+  if (maxKeySafe) {
+    for (const [key, net] of pairNet) {
+      if (net === 0) continue;
+      const g = hasGroups ? key % strideG : 0;
+      const pair = hasGroups ? Math.floor(key / strideG) : key;
+      const lo = Math.floor(pair / nNodes);
+      const hi = pair - lo * nNodes;
+      if (net > 0) {
+        eu.push(lo); ev.push(hi); eg.push(g);
+      } else {
+        eu.push(hi); ev.push(lo); eg.push(g);
+      }
+    }
+  } else {
+    for (const [key, net] of pairNetStr!) {
+      if (net === 0) continue;
+      const parts = key.split(':');
+      const lo = Number(parts[0]!);
+      const hi = Number(parts[1]!);
+      const g = Number(parts[2]!);
+      if (net > 0) {
+        eu.push(lo); ev.push(hi); eg.push(g);
+      } else {
+        eu.push(hi); ev.push(lo); eg.push(g);
+      }
     }
   }
   const edgeCount = eu.length;
@@ -727,30 +1001,39 @@ function traceLoops(
   const openChains: number[][] = [];
   const walk: number[] = [];
 
-  const pickNext = (u: number, prev: number): number => {
+  const pickNext = (u: number, prev: number, curGrp: number): number => {
     let first = -1;
+    let firstSame = -1;
     let count = 0;
+    let sameCount = 0;
     for (let e = outHead[u]!; e >= 0; e = outNext[e]!) {
       if (used[e]) continue;
       if (count === 0) first = e;
       count++;
+      if (hasGroups && curGrp >= 0 && eg[e] === curGrp) {
+        if (sameCount === 0) firstSame = e;
+        sameCount++;
+      }
     }
     if (count <= 1) return first;
-    // Branch point (e.g. armour strap or pouch meeting torso): follow the smoothest continuation.
-    if (prev < 0) return first;
+    const onlySame = hasGroups && curGrp >= 0 && sameCount > 0;
+    if (onlySame && sameCount === 1) return firstSame;
+    // Branch point (e.g. armour strap or grazing limb meeting torso): prefer same BodyGroup, then smoothest turn.
+    if (prev < 0) return onlySame ? firstSame : first;
     let d0x = px[u]! - px[prev]!;
     let d0y = py[u]! - py[prev]!;
     const l0 = Math.hypot(d0x, d0y);
-    if (l0 < 1e-9) return first;
+    if (l0 < 1e-9) return onlySame ? firstSame : first;
     d0x /= l0;
     d0y /= l0;
-    let bestE = first;
+    let bestE = onlySame ? firstSame : first;
     let bestDot = -2;
     for (let e = outHead[u]!; e >= 0; e = outNext[e]!) {
       if (used[e]) continue;
+      if (onlySame && eg[e] !== curGrp) continue;
       const v = ev[e]!;
-      let d1x = px[v]! - px[u]!;
-      let d1y = py[v]! - py[u]!;
+      const d1x = px[v]! - px[u]!;
+      const d1y = py[v]! - py[u]!;
       const l1 = Math.hypot(d1x, d1y);
       if (l1 < 1e-9) continue;
       const dot = (d0x * d1x + d0y * d1y) / l1;
@@ -766,14 +1049,16 @@ function traceLoops(
     walk.length = 0;
     let at = start;
     let prev = -1;
+    let curGrp = -1;
     while (true) {
-      const e = pickNext(at, prev);
+      const e = pickNext(at, prev, curGrp);
       if (e < 0) break;
       if (posInWalk[at]! < 0) {
         posInWalk[at] = walk.length;
         walk.push(at);
       }
       used[e] = 1;
+      curGrp = eg[e]!;
       prev = at;
       at = ev[e]!;
       const cycleAt = posInWalk[at]!;
@@ -797,15 +1082,38 @@ function traceLoops(
   // Start from open-chain heads (inDeg === 0) first so open chains are traced end-to-end rather than split in the middle.
   for (let u = 0; u < nNodes; u++) {
     if (inDeg[u] === 0 && outDeg[u]! > 0) {
-      while (pickNext(u, -1) >= 0) traceFrom(u);
+      while (pickNext(u, -1, -1) >= 0) traceFrom(u);
     }
   }
   for (let u = 0; u < nNodes; u++) {
-    while (pickNext(u, -1) >= 0) traceFrom(u);
+    while (pickNext(u, -1, -1) >= 0) traceFrom(u);
   }
 
+  const gw = new Float64Array(6);
+  const dominantGroupOf = (chain: readonly number[], closed: boolean): BodyGroupId => {
+    if (!hasGroups || chain.length === 0) return BodyGroup.trunk;
+    gw[0] = 0; gw[1] = 0; gw[2] = 0; gw[3] = 0; gw[4] = 0; gw[5] = 0;
+    const n = chain.length;
+    const edges = closed ? n : n - 1;
+    for (let i = 0; i < edges; i++) {
+      const a = chain[i]!;
+      const b = chain[(i + 1) % n]!;
+      const len = Math.hypot(px[b]! - px[a]!, py[b]! - py[a]!) + 1e-5;
+      const ga = nodeGrp[a]!;
+      const gb = nodeGrp[b]!;
+      if (ga >= 0 && ga < 6) gw[ga]! += len * 0.5;
+      if (gb >= 0 && gb < 6) gw[gb]! += len * 0.5;
+    }
+    let bestG = 0;
+    let bestW = gw[0]!;
+    for (let g = 1; g < 6; g++) {
+      if (gw[g]! > bestW) { bestW = gw[g]!; bestG = g; }
+    }
+    return bestG as BodyGroupId;
+  };
+
   const stitchedSet = new Set<number>();
-  // Safely stitch broken garment/seam open chains into closed loops without bridging across empty air.
+  // Safely stitch broken garment/seam open chains into closed loops without bridging across different BodyGroups.
   if (sealGaps && openChains.length > 0) {
     const arcLen = (c: readonly number[]): number => {
       let s = 0;
@@ -816,46 +1124,83 @@ function traceLoops(
       return s;
     };
     const lengths = openChains.map(arcLen);
+    const groups = openChains.map(c => dominantGroupOf(c, false));
     const maxIters = openChains.length * 2 + 16;
-    for (let iter = 0; iter < maxIters && openChains.length > 0; iter++) {
-      let bestI = -1;
-      let bestJ = -1;
-      let bestD = Infinity;
-      for (let i = 0; i < openChains.length; i++) {
-        const ci = openChains[i]!;
-        const tail = ci[ci.length - 1]!;
-        const tx = px[tail]!, ty = py[tail]!;
-        for (let j = 0; j < openChains.length; j++) {
-          const cj = openChains[j]!;
-          const head = cj[0]!;
-          const d = Math.hypot(px[head]! - tx, py[head]! - ty);
-          const limit = i === j
-            ? (ci.length >= 4 ? Math.min(STITCH_SELF_MAX_GAP, Math.max(0.03, lengths[i]! * 0.45)) : -1)
-            : STITCH_CHAIN_MAX_GAP;
-          if (d <= limit && d < bestD) {
-            bestD = d;
-            bestI = i;
-            bestJ = j;
+    const CROSS_GROUP_SEAM_MAX_GAP = 0.025;
+    for (let pass = 0; pass < (hasGroups ? 2 : 1) && openChains.length > 0; pass++) {
+      const strictGroup = hasGroups && pass === 0;
+      for (let iter = 0; iter < maxIters && openChains.length > 0; iter++) {
+        let bestI = -1;
+        let bestJ = -1;
+        let bestD = Infinity;
+        for (let i = 0; i < openChains.length; i++) {
+          const ci = openChains[i]!;
+          const tail = ci[ci.length - 1]!;
+          const tx = px[tail]!, ty = py[tail]!;
+          const gi = groups[i]!;
+          for (let j = 0; j < openChains.length; j++) {
+            const gj = groups[j]!;
+            const cross = i !== j && hasGroups && gj !== gi;
+            if (strictGroup && cross) continue;
+            const cj = openChains[j]!;
+            const head = cj[0]!;
+            const d = Math.hypot(px[head]! - tx, py[head]! - ty);
+            const crossLim = gi <= 1 && gj <= 1 ? STITCH_CHAIN_MAX_GAP : CROSS_GROUP_SEAM_MAX_GAP;
+            const limit = i === j
+              ? (ci.length >= 4 ? Math.min(STITCH_SELF_MAX_GAP, Math.max(0.03, lengths[i]! * 0.45)) : -1)
+              : (cross ? crossLim : STITCH_CHAIN_MAX_GAP);
+            if (d <= limit && d < bestD) {
+              bestD = d;
+              bestI = i;
+              bestJ = j;
+            }
           }
         }
-      }
-      if (bestI < 0) break;
-      if (bestI === bestJ) {
-        stitchedSet.add(rawChains.length);
-        rawChains.push(openChains[bestI]!);
-        openChains.splice(bestI, 1);
-        lengths.splice(bestI, 1);
-      } else {
-        const dst = openChains[bestI]!;
-        const src = openChains[bestJ]!;
-        const startIdx = dst[dst.length - 1] === src[0] ? 1 : 0;
-        for (let k = startIdx; k < src.length; k++) dst.push(src[k]!);
-        lengths[bestI] = lengths[bestI]! + bestD + lengths[bestJ]!;
-        openChains.splice(bestJ, 1);
-        lengths.splice(bestJ, 1);
+        if (bestI < 0) break;
+        if (bestI === bestJ) {
+          stitchedSet.add(rawChains.length);
+          rawChains.push(openChains[bestI]!);
+          openChains.splice(bestI, 1);
+          lengths.splice(bestI, 1);
+          groups.splice(bestI, 1);
+        } else {
+          const dst = openChains[bestI]!;
+          const src = openChains[bestJ]!;
+          const startIdx = dst[dst.length - 1] === src[0] ? 1 : 0;
+          for (let k = startIdx; k < src.length; k++) dst.push(src[k]!);
+          lengths[bestI] = lengths[bestI]! + bestD + lengths[bestJ]!;
+          groups[bestI] = dominantGroupOf(dst, false);
+          openChains.splice(bestJ, 1);
+          lengths.splice(bestJ, 1);
+          groups.splice(bestJ, 1);
+        }
       }
     }
   }
+
+  const buildLoopMeta = (clean: readonly number[], closed: boolean): { group: BodyGroupId; vertGroup: Uint8Array; rgb: Float32Array; hasColor: boolean } => {
+    const n = clean.length;
+    const vertGroup = new Uint8Array(n);
+    const rgb = new Float32Array(n * 3);
+    let anyCol = false;
+    for (let i = 0; i < n; i++) {
+      const k = clean[i]!;
+      vertGroup[i] = hasGroups && nodeGrp[k]! >= 0 ? nodeGrp[k]! : 0;
+      const cnt = hasAColor ? nodeCnt[k]! : 0;
+      if (cnt > 0) {
+        const inv = 1 / cnt;
+        rgb[i * 3] = nodeR[k]! * inv;
+        rgb[i * 3 + 1] = nodeG[k]! * inv;
+        rgb[i * 3 + 2] = nodeB[k]! * inv;
+        anyCol = true;
+      } else {
+        rgb[i * 3] = BARRIER_FALLBACK.r;
+        rgb[i * 3 + 1] = BARRIER_FALLBACK.g;
+        rgb[i * 3 + 2] = BARRIER_FALLBACK.b;
+      }
+    }
+    return { group: dominantGroupOf(clean, closed), vertGroup, rgb, hasColor: anyCol };
+  };
 
   const loops: Loop[] = [];
   for (let c = 0; c < rawChains.length; c++) {
@@ -881,7 +1226,8 @@ function traceLoops(
     area *= 0.5;
     const absA = Math.abs(area);
     if (absA < 1e-6 || (stitchedSet.has(c) && absA > MAX_LOOP_AREA)) continue;
-    loops.push({ x, y, area, node: clean[0]!, nodes: Int32Array.from(clean) });
+    const meta = buildLoopMeta(clean, true);
+    loops.push({ x, y, area, node: clean[0]!, nodes: Int32Array.from(clean), ...meta });
   }
 
   const remainingOpen: Loop[] = [];
@@ -902,7 +1248,8 @@ function traceLoops(
         x[i] = px[k]!;
         y[i] = py[k]!;
       }
-      remainingOpen.push({ x, y, area: 0, node: clean[0]!, nodes: Int32Array.from(clean) });
+      const meta = buildLoopMeta(clean, false);
+      remainingOpen.push({ x, y, area: 0, node: clean[0]!, nodes: Int32Array.from(clean), ...meta });
     }
   }
 
@@ -987,6 +1334,984 @@ interface Plane {
   nx: number; ny: number; nz: number;
 }
 
+const EMPTY_ARMPITS: readonly ArmpitRun[] = [];
+
+function polySignedArea(xs: ArrayLike<number>, ys: ArrayLike<number>): number {
+  const n = xs.length;
+  let a = 0;
+  for (let i = 0, j = n - 1; i < n; j = i++) a += xs[j]! * ys[i]! - xs[i]! * ys[j]!;
+  return a * 0.5;
+}
+
+function polyContains(xs: ArrayLike<number>, ys: ArrayLike<number>, px: number, py: number): boolean {
+  const n = xs.length;
+  let inside = false;
+  for (let i = 0, j = n - 1; i < n; j = i++) {
+    if (ys[i]! > py !== ys[j]! > py && px < ((xs[j]! - xs[i]!) * (py - ys[i]!)) / (ys[j]! - ys[i]!) + xs[i]!) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/** Smallest positive `t > 1e-6` where ray `(ox, oy) + t * (dx, dy)` intersects closed polygon `(xs, ys)`. */
+function rayMinHitPoly(ox: number, oy: number, dx: number, dy: number, xs: ArrayLike<number>, ys: ArrayLike<number>): number {
+  const n = xs.length;
+  let best = Infinity;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = xs[i]!, ay = ys[i]!;
+    const ex = xs[j]! - ax, ey = ys[j]! - ay;
+    const denom = dx * ey - dy * ex;
+    if (Math.abs(denom) < 1e-12) continue;
+    const rx = ax - ox, ry = ay - oy;
+    const t = (rx * ey - ry * ex) / denom;
+    if (t <= 1e-6 || t >= best) continue;
+    const s = (rx * dy - ry * dx) / denom;
+    if (s >= -1e-6 && s <= 1 + 1e-6) best = t;
+  }
+  return best;
+}
+
+/** Largest positive `t > 1e-6` where ray `(ox, oy) + t * (dx, dy)` intersects closed polygon `(xs, ys)`. */
+function rayMaxHitPoly(ox: number, oy: number, dx: number, dy: number, xs: ArrayLike<number>, ys: ArrayLike<number>): number {
+  const n = xs.length;
+  let best = -1;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const ax = xs[i]!, ay = ys[i]!;
+    const ex = xs[j]! - ax, ey = ys[j]! - ay;
+    const denom = dx * ey - dy * ex;
+    if (Math.abs(denom) < 1e-12) continue;
+    const rx = ax - ox, ry = ay - oy;
+    const t = (rx * ey - ry * ex) / denom;
+    if (t <= 1e-6 || t <= best) continue;
+    const s = (rx * dy - ry * dx) / denom;
+    if (s >= -1e-6 && s <= 1 + 1e-6) best = t;
+  }
+  return best;
+}
+
+function segsCross(
+  ax: number, ay: number, bx: number, by: number,
+  cx: number, cy: number, dx: number, dy: number,
+): boolean {
+  const d1x = bx - ax, d1y = by - ay;
+  const d2x = dx - cx, d2y = dy - cy;
+  const denom = d1x * d2y - d1y * d2x;
+  if (Math.abs(denom) < 1e-12) return false;
+  const rx = cx - ax, ry = cy - ay;
+  const t = (rx * d2y - ry * d2x) / denom;
+  const u = (rx * d1y - ry * d1x) / denom;
+  return t > 1e-5 && t < 1 - 1e-5 && u > 1e-5 && u < 1 - 1e-5;
+}
+
+function polyCrossesLoop(xs: ArrayLike<number>, ys: ArrayLike<number>, loop: Loop): boolean {
+  const n = xs.length;
+  const m = loop.x.length;
+  const lx = loop.x, ly = loop.y;
+  for (let i = 0; i < n; i++) {
+    const i2 = (i + 1) % n;
+    const ax = xs[i]!, ay = ys[i]!, bx = xs[i2]!, by = ys[i2]!;
+    for (let j = 0; j < m; j++) {
+      const j2 = (j + 1) % m;
+      if (segsCross(ax, ay, bx, by, lx[j]!, ly[j]!, lx[j2]!, ly[j2]!)) return true;
+    }
+  }
+  return false;
+}
+
+/** Smooth circular float array in-place with `[w, 1 - 2w, w]` kernel. */
+function smoothCircular(arr: Float64Array, passes: number, w = 0.25): void {
+  const n = arr.length;
+  if (n < 3) return;
+  const tmp = new Float64Array(n);
+  const c = 1 - 2 * w;
+  for (let p = 0; p < passes; p++) {
+    for (let i = 0; i < n; i++) {
+      tmp[i] = arr[(i + n - 1) % n]! * w + arr[i]! * c + arr[(i + 1) % n]! * w;
+    }
+    arr.set(tmp);
+  }
+}
+
+/**
+ * Finds contiguous cyclic `armL`/`armR` vertex runs on a single continuous merged `trunk` loop whose midpoint
+ * drops strictly below the glenohumeral shoulder joint (armpit/axilla fold). Cuts through the deltoid joint
+ * itself stay continuous solid meat.
+ */
+function findArmpitRuns(
+  outers: readonly Loop[], plane: Plane, armpits: ArmpitInfo, frameOffset?: THREE.Vector3,
+): ArmpitRun[] {
+  const fx = frameOffset ? frameOffset.x : 0;
+  const fy = frameOffset ? frameOffset.y : 0;
+  const fz = frameOffset ? frameOffset.z : 0;
+  const lx = armpits.left.x - fx, ly = armpits.left.y - fy, lz = armpits.left.z - fz;
+  const rx = armpits.right.x - fx, ry = armpits.right.y - fy, rz = armpits.right.z - fz;
+  const upx = armpits.up.x, upy = armpits.up.y, upz = armpits.up.z;
+  const minDrop = armpits.drop;
+  const runs: ArmpitRun[] = [];
+  const armGroups: readonly BodyGroupId[] = [BodyGroup.armL, BodyGroup.armR];
+
+  for (const loop of outers) {
+    if (loop.group !== BodyGroup.trunk) continue;
+    const n = loop.x.length;
+    if (n < 8) continue;
+    const vg = loop.vertGroup;
+    for (const ag of armGroups) {
+      // Build smoothed boolean mask bridging tiny 1-2 vertex blending glitches along the arm sleeve.
+      const mask = new Uint8Array(n);
+      let count = 0;
+      for (let i = 0; i < n; i++) {
+        if (vg[i] === ag) { mask[i] = 1; count++; }
+      }
+      if (count < 3 || n - count < 4) continue;
+      for (let i = 0; i < n; i++) {
+        if (!mask[i] && mask[(i + n - 1) % n] && mask[(i + 1) % n]) mask[i] = 1;
+      }
+      for (let i = 0; i < n; i++) {
+        if (!mask[i] && !mask[(i + 1) % n] && mask[(i + n - 1) % n] && mask[(i + 2) % n]) {
+          mask[i] = 1;
+          mask[(i + 1) % n] = 1;
+        }
+      }
+      // Find first non-arm vertex so cyclic runs never wrap past index 0 split in two.
+      let startOff = -1;
+      for (let i = 0; i < n; i++) {
+        if (!mask[i]) { startOff = i; break; }
+      }
+      if (startOff < 0) continue;
+
+      const jx = ag === BodyGroup.armL ? lx : rx;
+      const jy = ag === BodyGroup.armL ? ly : ry;
+      const jz = ag === BodyGroup.armL ? lz : rz;
+
+      let k = 0;
+      while (k < n) {
+        const idx = (startOff + k) % n;
+        if (!mask[idx]) { k++; continue; }
+        const indices: number[] = [];
+        while (k < n && mask[(startOff + k) % n]) {
+          indices.push((startOff + k) % n);
+          k++;
+        }
+        if (indices.length < 3 || n - indices.length < 4) continue;
+        const startIdx = indices[0]!;
+        const endIdx = indices[indices.length - 1]!;
+        const p2x = loop.x[startIdx]!, p2y = loop.y[startIdx]!;
+        const q2x = loop.x[endIdx]!, q2y = loop.y[endIdx]!;
+        const chord = Math.hypot(q2x - p2x, q2y - p2y);
+        if (chord < 0.012 || chord > 0.19) continue;
+        let arcLen = 0;
+        let sumX = 0, sumY = 0;
+        for (let m = 0; m < indices.length; m++) {
+          const vi = indices[m]!;
+          sumX += loop.x[vi]!;
+          sumY += loop.y[vi]!;
+          if (m > 0) {
+            const vp = indices[m - 1]!;
+            arcLen += Math.hypot(loop.x[vi]! - loop.x[vp]!, loop.y[vi]! - loop.y[vp]!);
+          }
+        }
+        if (chord >= arcLen * 0.85) continue;
+        const midX = (p2x + q2x) * 0.5;
+        const midY = (p2y + q2y) * 0.5;
+        const wx = plane.px + plane.ux * midX + plane.vx * midY;
+        const wy = plane.py + plane.uy * midX + plane.vy * midY;
+        const wz = plane.pz + plane.uz * midX + plane.vz * midY;
+        const dropAmt = (jx - wx) * upx + (jy - wy) * upy + (jz - wz) * upz;
+        if (dropAmt < minDrop) continue;
+
+        const avgX = sumX / indices.length;
+        const avgY = sumY / indices.length;
+        // Normal perpendicular to chord P->Q oriented toward the arm lobe centroid.
+        let anx = -(q2y - p2y) / chord;
+        let any = (q2x - p2x) / chord;
+        if ((avgX - midX) * anx + (avgY - midY) * any < 0) {
+          anx = -anx;
+          any = -any;
+        }
+        runs.push({ loop, group: ag, indices, startIdx, endIdx, px: p2x, py: p2y, qx: q2x, qy: q2y, armNx: anx, armNy: any });
+      }
+    }
+  }
+  return runs;
+}
+
+const CAVITY_MIN_AREA: Record<CavityKind, number> = {
+  thoracic: 0.0018,
+  abdominopelvic: 0.0016,
+  cranial: 0.0012,
+  oral: 0.00030,
+};
+
+const CAVITY_DEFAULT_WALL: Record<CavityKind, number> = {
+  thoracic: 0.012,
+  abdominopelvic: 0.014,
+  cranial: 0.004,
+  oral: 0.006,
+};
+
+/**
+ * Computes anatomically accurate 2D CCW cavity openings (`thoracic`, `abdominopelvic`, `cranial`, `oral`)
+ * intersected with the cut plane, tightly refitted against near-plane `interiorGeo` ribs/viscera/skull/teeth
+ * (with skeletal capsule fallbacks so spilled organs/brain never collapse a cavity), merged where overlapping,
+ * and strictly clamped inside each `outer` loop and strictly outside overlapping other-`BodyGroup` loops.
+ */
+function computeAnatomicalHoles(
+  outers: readonly Loop[], plane: Plane, cavity: CavityOptions,
+  hasGroups: boolean, sealGaps: boolean, armpitRuns: readonly ArmpitRun[],
+): Map<Loop, CavityHole[]> {
+  const result = new Map<Loop, CavityHole[]>();
+  const vols = cavity.volumes;
+  if (!vols || vols.length === 0 || outers.length === 0) return result;
+
+  const fx = cavity.frameOffset ? cavity.frameOffset.x : 0;
+  const fy = cavity.frameOffset ? cavity.frameOffset.y : 0;
+  const fz = cavity.frameOffset ? cavity.frameOffset.z : 0;
+
+  // Single fast pass scanning near-plane vertices of posed interiorGeo.
+  const intWx: number[] = [];
+  const intWy: number[] = [];
+  const intWz: number[] = [];
+  const intU: number[] = [];
+  const intV: number[] = [];
+  const intPart: number[] = [];
+  const intBone: number[] = [];
+  const intDist: number[] = [];
+  const ig = cavity.interiorGeo;
+  if (ig) {
+    const pAttr = ig.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const partAttr = ig.getAttribute('aPart') as THREE.BufferAttribute | undefined;
+    if (pAttr && partAttr) {
+      const pa = pAttr.array as Float32Array;
+      const pta = partAttr.array as Uint8Array;
+      const siAttr = ig.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+      const sia = siAttr ? (siAttr.array as ArrayLike<number>) : null;
+      const shiftInt = !cavity.interiorGeoLocal && cavity.frameOffset !== undefined;
+      const sx = shiftInt ? fx : 0;
+      const sy = shiftInt ? fy : 0;
+      const sz = shiftInt ? fz : 0;
+      const pOff = plane.nx * plane.px + plane.ny * plane.py + plane.nz * plane.pz;
+      const cnt = pAttr.count;
+      for (let i = 0, o = 0; i < cnt; i++, o += 3) {
+        const pt = pta[i]!;
+        if (pt !== Part.bone && pt !== Part.organ && pt !== Part.gut && pt !== Part.tooth) continue;
+        const wx = pa[o]! - sx;
+        const wy = pa[o + 1]! - sy;
+        const wz = pa[o + 2]! - sz;
+        const d = Math.abs(wx * plane.nx + wy * plane.ny + wz * plane.nz - pOff);
+        const tol = pt === Part.tooth ? 0.020 : 0.032;
+        if (d > tol) continue;
+        const rwX = wx - plane.px;
+        const rwY = wy - plane.py;
+        const rwZ = wz - plane.pz;
+        intWx.push(wx);
+        intWy.push(wy);
+        intWz.push(wz);
+        intU.push(rwX * plane.ux + rwY * plane.uy + rwZ * plane.uz);
+        intV.push(rwX * plane.vx + rwY * plane.vy + rwZ * plane.vz);
+        intPart.push(pt);
+        intBone.push(sia ? sia[i * 4]! : -1);
+        intDist.push(d);
+      }
+    }
+  }
+  const intCount = intPart.length;
+
+  const M = 32;
+  const candidates: { hole: CavityHole; bodyGroup: BodyGroupId; minWall: number; cx: number; cy: number }[] = [];
+
+  for (let vi = 0; vi < vols.length; vi++) {
+    const vol = vols[vi]!;
+    const vcx = vol.center.x - fx;
+    const vcy = vol.center.y - fy;
+    const vcz = vol.center.z - fz;
+    const axx = vol.axisX.x, axy = vol.axisX.y, axz = vol.axisX.z;
+    const ayx = vol.axisY.x, ayy = vol.axisY.y, ayz = vol.axisY.z;
+    const azx = vol.axisZ.x, azy = vol.axisZ.y, azz = vol.axisZ.z;
+    const hx = vol.halfX, hy = vol.halfY, hz = vol.halfZ;
+    const tBot = vol.taperBottom ?? 1;
+    const tTop = vol.taperTop ?? 1;
+    const maxTaper = Math.max(1, tBot, tTop);
+    const rMax = Math.hypot(hx * maxTaper, hy, hz * maxTaper);
+    const dc = (vcx - plane.px) * plane.nx + (vcy - plane.py) * plane.ny + (vcz - plane.pz) * plane.nz;
+    if (Math.abs(dc) >= rMax) continue;
+
+    // Oral cavity opens ONLY when real near-plane teeth cross the cut plane.
+    if (vol.kind === 'oral') {
+      if (intCount === 0) continue;
+      let tHits = 0;
+      let sumU = 0, sumV = 0;
+      for (let i = 0; i < intCount; i++) {
+        if (intPart[i] !== Part.tooth) continue;
+        const dx = intWx[i]! - vcx, dy = intWy[i]! - vcy, dz = intWz[i]! - vcz;
+        const lx = dx * axx + dy * axy + dz * axz;
+        const ly = dx * ayx + dy * ayy + dz * ayz;
+        const lz = dx * azx + dy * azy + dz * azz;
+        if (Math.abs(lx) <= hx * 1.4 && Math.abs(ly) <= hy * 1.4 && Math.abs(lz) <= hz * 1.4) {
+          sumU += intU[i]!;
+          sumV += intV[i]!;
+          tHits++;
+        }
+      }
+      if (tHits < 6) continue;
+      // Shift center slightly posterior behind the front teeth into the oral pocket.
+      const backU = -(azx * plane.ux + azy * plane.uy + azz * plane.uz);
+      const backV = -(azx * plane.vx + azy * plane.vy + azz * plane.vz);
+      const bl = Math.hypot(backU, backV) || 1;
+      const ou = sumU / tHits + (backU / bl) * 0.010;
+      const ov = sumV / tHits + (backV / bl) * 0.010;
+      const rxO = Math.min(hx, 0.026);
+      const rzO = Math.min(hz, 0.018);
+      const xs = new Float64Array(20);
+      const ys = new Float64Array(20);
+      const rightU = -backV / bl, rightV = backU / bl;
+      for (let i = 0; i < 20; i++) {
+        const ang = (i / 20) * Math.PI * 2;
+        const ca = Math.cos(ang) * rxO;
+        const sa = Math.sin(ang) * rzO;
+        xs[i] = ou + rightU * ca + (backU / bl) * sa;
+        ys[i] = ov + rightV * ca + (backV / bl) * sa;
+      }
+      let area = polySignedArea(xs, ys);
+      if (area < 0) { xs.reverse(); ys.reverse(); area = -area; }
+      if (area >= CAVITY_MIN_AREA.oral) {
+        candidates.push({
+          hole: { kind: 'oral', x: xs, y: ys, area },
+          bodyGroup: vol.bodyGroup,
+          minWall: vol.minWall ?? CAVITY_DEFAULT_WALL.oral,
+          cx: ou, cy: ov,
+        });
+      }
+      continue;
+    }
+
+    const pExp = vol.kind === 'cranial' ? 2.0 : 2.6;
+    const pY = vol.kind === 'cranial' ? 2.0 : 3.4;
+    const hasBackClip = vol.backClipZ !== undefined;
+    const backClip = vol.backClipZ ?? -Infinity;
+
+    const evalVol2D = (u: number, v: number): number => {
+      const wx = plane.px + plane.ux * u + plane.vx * v - vcx;
+      const wy = plane.py + plane.uy * u + plane.vy * v - vcy;
+      const wz = plane.pz + plane.uz * u + plane.vz * v - vcz;
+      const ly = wx * ayx + wy * ayy + wz * ayz;
+      const ty = ly / hy;
+      const aty = Math.abs(ty);
+      if (aty >= 1.0) return 2.0 + aty;
+      const lz = wx * azx + wy * azy + wz * azz;
+      if (hasBackClip && lz < backClip) return 2.0 + (backClip - lz) * 20;
+      const lx = wx * axx + wy * axy + wz * axz;
+      const taper = Math.max(0.15, ty < 0 ? 1 + (tBot - 1) * (-ty) : 1 + (tTop - 1) * ty);
+      const rx = hx * taper;
+      const rz = hz * taper;
+      const nxL = Math.abs(lx / rx);
+      const nzL = Math.abs(lz / rz);
+      const rh = pExp === 2.0
+        ? Math.hypot(nxL, nzL)
+        : Math.pow(Math.pow(nxL, pExp) + Math.pow(nzL, pExp), 1 / pExp);
+      return rh * rh + Math.pow(aty, pY);
+    };
+
+    // Exact closest point of the stretched ellipsoid to the cut plane as interior seed.
+    const nlx = (plane.nx * axx + plane.ny * axy + plane.nz * axz) * hx;
+    const nly = (plane.nx * ayx + plane.ny * ayy + plane.nz * ayz) * hy;
+    const nlz = (plane.nx * azx + plane.ny * azy + plane.nz * azz) * hz;
+    const nlSq = nlx * nlx + nly * nly + nlz * nlz;
+    if (nlSq < 1e-12) continue;
+    const kSeed = -dc / nlSq;
+    const slx = kSeed * nlx * hx;
+    const sly = kSeed * nly * hy;
+    const slz = kSeed * nlz * hz;
+    const swx = vcx + axx * slx + ayx * sly + azx * slz - plane.px;
+    const swy = vcy + axy * slx + ayy * sly + azy * slz - plane.py;
+    const swz = vcz + axz * slx + ayz * sly + azz * slz - plane.pz;
+    let su = swx * plane.ux + swy * plane.uy + swz * plane.uz;
+    let sv = swx * plane.vx + swy * plane.vy + swz * plane.vz;
+
+    if (evalVol2D(su, sv) >= 0.995) {
+      // If posterior backClipZ sliced the initial seed, step forward along projected +axisZ on the plane.
+      const fwdU = azx * plane.ux + azy * plane.uy + azz * plane.uz;
+      const fwdV = azx * plane.vx + azy * plane.vy + azz * plane.vz;
+      const fl = Math.hypot(fwdU, fwdV);
+      let found = false;
+      if (fl > 1e-4) {
+        const fu = fwdU / fl, fv = fwdV / fl;
+        for (let step = 1; step <= 6; step++) {
+          const tu = su + fu * step * (hz * 0.16);
+          const tv = sv + fv * step * (hz * 0.16);
+          if (evalVol2D(tu, tv) < 0.98) { su = tu; sv = tv; found = true; break; }
+        }
+      }
+      if (!found) continue;
+    }
+
+    // Ray-bisect the 2D super-ellipsoid intersection around (su, sv).
+    const radii = new Float64Array(M);
+    const maxRay = rMax * 2.1;
+    for (let i = 0; i < M; i++) {
+      const ang = (i / M) * Math.PI * 2;
+      const du = Math.cos(ang), dv = Math.sin(ang);
+      let lo = 0;
+      let hi = Math.max(hx, hz) * 0.5;
+      while (hi < maxRay && evalVol2D(su + du * hi, sv + dv * hi) < 1.0) hi *= 1.6;
+      if (hi > maxRay) hi = maxRay;
+      for (let it = 0; it < 10; it++) {
+        const mid = (lo + hi) * 0.5;
+        if (evalVol2D(su + du * mid, sv + dv * mid) < 1.0) lo = mid;
+        else hi = mid;
+      }
+      radii[i] = lo;
+    }
+
+    // Re-center to the actual polygon centroid so angular refit bins align symmetrically (important on tilted/clipped cuts).
+    let avgU = 0, avgV = 0;
+    for (let i = 0; i < M; i++) {
+      const ang = (i / M) * Math.PI * 2;
+      avgU += su + Math.cos(ang) * radii[i]!;
+      avgV += sv + Math.sin(ang) * radii[i]!;
+    }
+    avgU /= M; avgV /= M;
+    if (evalVol2D(avgU, avgV) < 0.92) {
+      su = avgU; sv = avgV;
+      for (let i = 0; i < M; i++) {
+        const ang = (i / M) * Math.PI * 2;
+        const du = Math.cos(ang), dv = Math.sin(ang);
+        let lo = 0;
+        let hi = Math.max(hx, hz) * 0.5;
+        while (hi < maxRay && evalVol2D(su + du * hi, sv + dv * hi) < 1.0) hi *= 1.6;
+        if (hi > maxRay) hi = maxRay;
+        for (let it = 0; it < 10; it++) {
+          const mid = (lo + hi) * 0.5;
+          if (evalVol2D(su + du * mid, sv + dv * mid) < 1.0) lo = mid;
+          else hi = mid;
+        }
+        radii[i] = lo;
+      }
+    }
+
+    const baseRadii = radii.slice();
+
+    // Tightly refit 2D cavity radii against near-plane posed interiorGeo (ribs/spine/organs/bowel/skull).
+    if (intCount > 0) {
+      const boneMin = new Float64Array(M).fill(Infinity);
+      const boneMinTight = vol.kind === 'cranial' ? new Float64Array(M).fill(Infinity) : null;
+      const viscMax = new Float64Array(M).fill(0);
+      let boneHits = 0;
+      let tightHits = 0;
+      let viscHits = 0;
+      const boneLimX = vol.kind === 'cranial' ? hx * 1.48 : hx * 1.38;
+      const boneLimZ = vol.kind === 'cranial' ? hz * 1.48 : hz * 1.42;
+      const boneLimY = hy * 1.08;
+      const invStep = M / (Math.PI * 2);
+
+      for (let i = 0; i < intCount; i++) {
+        const pt = intPart[i]!;
+        const dx = intWx[i]! - vcx, dy = intWy[i]! - vcy, dz = intWz[i]! - vcz;
+        const ly = dx * ayx + dy * ayy + dz * ayz;
+        if (Math.abs(ly) > boneLimY) continue;
+        const lx = dx * axx + dy * axy + dz * axz;
+        const lz = dx * azx + dy * azy + dz * azz;
+        if (Math.abs(lx) > boneLimX || Math.abs(lz) > boneLimZ) continue;
+
+        const ru = intU[i]! - su;
+        const rv = intV[i]! - sv;
+        const r = Math.hypot(ru, rv);
+        if (r < 0.008) continue;
+        let ang = Math.atan2(rv, ru);
+        if (ang < 0) ang += Math.PI * 2;
+        const bin = Math.floor(ang * invStep) % M;
+
+        if (pt === Part.bone) {
+          const b = intBone[i]!;
+          if (vol.kind === 'cranial') {
+            if (b >= 0 && b !== 4) continue; // head bone only when skinned
+          } else {
+            if (b >= 4) continue; // exclude arm/leg/head bones when skinned
+          }
+          // Ignore tiny stray vertebra spinous process inside cavity center on cranial.
+          if (vol.kind === 'cranial' && r < Math.min(hx, hz) * 0.45) continue;
+          if (r < boneMin[bin]!) boneMin[bin] = r;
+          if (boneMinTight && intDist[i]! <= 0.014) {
+            if (r < boneMinTight[bin]!) boneMinTight[bin] = r;
+            tightHits++;
+          }
+          boneHits++;
+        } else if (pt === Part.organ || pt === Part.gut) {
+          if (vol.kind === 'cranial') {
+            // Brain verts inside skull stay inside skull envelope.
+            if (r > viscMax[bin]!) viscMax[bin] = r;
+            viscHits++;
+          } else if (!hasBackClip || lz >= backClip) {
+            if (r > viscMax[bin]!) viscMax[bin] = r;
+            viscHits++;
+          }
+        }
+      }
+
+      if (vol.kind === 'thoracic' && (boneHits >= 6 || viscHits >= 4)) {
+        // Interpolate ribcage inner envelope across small intercostal gaps (up to 4 bins).
+        const ribEnv = new Float64Array(M);
+        for (let i = 0; i < M; i++) {
+          if (Number.isFinite(boneMin[i]!)) {
+            ribEnv[i] = boneMin[i]!;
+          } else {
+            let lD = 99, lV = 0, rD = 99, rV = 0;
+            for (let s = 1; s <= 4; s++) {
+              const li = (i - s + M) % M;
+              if (lD === 99 && Number.isFinite(boneMin[li]!)) { lD = s; lV = boneMin[li]!; }
+              const ri = (i + s) % M;
+              if (rD === 99 && Number.isFinite(boneMin[ri]!)) { rD = s; rV = boneMin[ri]!; }
+            }
+            if (lD <= 4 && rD <= 4) ribEnv[i] = (lV * rD + rV * lD) / (lD + rD);
+            else if (lD <= 2) ribEnv[i] = lV;
+            else if (rD <= 2) ribEnv[i] = rV;
+            else ribEnv[i] = Infinity;
+          }
+        }
+        for (let i = 0; i < M; i++) {
+          let r = baseRadii[i]!;
+          const rb = ribEnv[i]!;
+          const vo = viscMax[i]!;
+          if (Number.isFinite(rb)) {
+            // Hug the inside of the ribcage & front of thoracic spine tightly so zero air sits outside ribs.
+            const target = rb - 0.002;
+            r = Math.min(r * 1.18, Math.max(baseRadii[i]! * 0.42, target));
+          }
+          if (vo > 0) {
+            const want = vo + 0.006;
+            const cap = Number.isFinite(rb) ? rb + 0.001 : baseRadii[i]! * 1.15;
+            if (want > r) r = Math.min(want, cap);
+          }
+          radii[i] = r;
+        }
+        smoothCircular(radii, 2, 0.25);
+        // Re-enforce posterior backClipZ so smoothing never leaks behind thoracic spine.
+        if (hasBackClip) {
+          for (let i = 0; i < M; i++) radii[i] = Math.min(radii[i]!, baseRadii[i]! * 1.16);
+        }
+      } else if (vol.kind === 'abdominopelvic') {
+        for (let i = 0; i < M; i++) {
+          let r = baseRadii[i]!;
+          const vo = viscMax[i]!;
+          const pb = boneMin[i]!;
+          if (vo > 0) r = Math.max(r, Math.min(baseRadii[i]! * 1.24, vo + 0.006));
+          if (Number.isFinite(pb) && pb > baseRadii[i]! * 0.50) {
+            // Pull inside iliac crest / lumbar vertebra so pelvic wings stay embedded in solid meat.
+            r = Math.min(r, pb - 0.002);
+          }
+          // Never push past hard posterior backClipZ.
+          if (hasBackClip) {
+            const ang = (i / M) * Math.PI * 2;
+            const tu = su + Math.cos(ang) * r;
+            const tv = sv + Math.sin(ang) * r;
+            const wx = plane.px + plane.ux * tu + plane.vx * tv - vcx;
+            const wy = plane.py + plane.uy * tu + plane.vy * tv - vcy;
+            const wz = plane.pz + plane.uz * tu + plane.vz * tv - vcz;
+            const lz = wx * azx + wy * azy + wz * azz;
+            if (lz < backClip) r = Math.min(r, baseRadii[i]!);
+          }
+          radii[i] = r;
+        }
+        smoothCircular(radii, 2, 0.25);
+      } else if (vol.kind === 'cranial' && boneHits >= 8) {
+        // Fit right beneath the skull vault's ivory cortical ring so zero air moat sits outside the skull!
+        const srcBins = boneMinTight && tightHits >= 8 ? boneMinTight : boneMin;
+        for (let i = 0; i < M; i++) {
+          let sk = srcBins[i]!;
+          if (!Number.isFinite(sk)) {
+            let lD = 99, lV = 0, rD = 99, rV = 0;
+            for (let s = 1; s <= 5; s++) {
+              const li = (i - s + M) % M;
+              if (lD === 99 && Number.isFinite(srcBins[li]!)) { lD = s; lV = srcBins[li]!; }
+              const ri = (i + s) % M;
+              if (rD === 99 && Number.isFinite(srcBins[ri]!)) { rD = s; rV = srcBins[ri]!; }
+            }
+            if (lD <= 5 && rD <= 5) sk = (lV * rD + rV * lD) / (lD + rD);
+            else if (Number.isFinite(boneMin[i]!)) sk = boneMin[i]!;
+          }
+          if (Number.isFinite(sk)) {
+            radii[i] = Math.max(0.014, sk - 0.0012);
+          }
+        }
+        smoothCircular(radii, 2, 0.20);
+      }
+    }
+
+    const xs = new Float64Array(M);
+    const ys = new Float64Array(M);
+    for (let i = 0; i < M; i++) {
+      const ang = (i / M) * Math.PI * 2;
+      xs[i] = su + Math.cos(ang) * radii[i]!;
+      ys[i] = sv + Math.sin(ang) * radii[i]!;
+    }
+    let area = polySignedArea(xs, ys);
+    if (area < 0) { xs.reverse(); ys.reverse(); area = -area; }
+    if (area < CAVITY_MIN_AREA[vol.kind] * 0.5) continue;
+    candidates.push({
+      hole: { kind: vol.kind, x: xs, y: ys, area },
+      bodyGroup: vol.bodyGroup,
+      minWall: vol.minWall ?? CAVITY_DEFAULT_WALL[vol.kind],
+      cx: su, cy: sv,
+    });
+  }
+
+  if (candidates.length === 0) return result;
+
+  // Clip helper for `cavity.closeBehind` half-plane (keeps `(p - l) . n >= pad`).
+  const clipHalfPlane = (xs: Float64Array, ys: Float64Array, lx: number, ly: number, nx2: number, ny2: number, pad: number): { x: Float64Array; y: Float64Array } | null => {
+    const n = xs.length;
+    const ox: number[] = [];
+    const oy: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      const ax = xs[i]!, ay = ys[i]!;
+      const bx = xs[j]!, by = ys[j]!;
+      const da = (ax - lx) * nx2 + (ay - ly) * ny2 - pad;
+      const db = (bx - lx) * nx2 + (by - ly) * ny2 - pad;
+      if (da >= 0) { ox.push(ax); oy.push(ay); }
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        ox.push(ax + (bx - ax) * t);
+        oy.push(ay + (by - ay) * t);
+      }
+    }
+    if (ox.length < 3) return null;
+    return { x: Float64Array.from(ox), y: Float64Array.from(oy) };
+  };
+
+  let cbLx = 0, cbLy = 0, cbNx = 0, cbNy = 0, hasCB = false;
+  if (cavity.closeBehind) {
+    const cb = cavity.closeBehind;
+    cbLx = (cb.point.x - plane.px) * plane.ux + (cb.point.y - plane.py) * plane.uy + (cb.point.z - plane.pz) * plane.uz;
+    cbLy = (cb.point.x - plane.px) * plane.vx + (cb.point.y - plane.py) * plane.vy + (cb.point.z - plane.pz) * plane.vz;
+    const tx = cb.normal.x * plane.ux + cb.normal.y * plane.uy + cb.normal.z * plane.uz;
+    const ty = cb.normal.x * plane.vx + cb.normal.y * plane.vy + cb.normal.z * plane.vz;
+    const tl = Math.hypot(tx, ty);
+    if (tl > 1e-6) { cbNx = tx / tl; cbNy = ty / tl; hasCB = true; }
+  }
+
+  // Merge two overlapping/near-touching holes of the same loop into one smooth star-shaped CCW polygon.
+  const holesNearOrOverlap = (a: CavityHole, b: CavityHole, gap: number): boolean => {
+    const gapSq = gap * gap;
+    for (let i = 0; i < a.x.length; i++) {
+      const ax = a.x[i]!, ay = a.y[i]!;
+      if (polyContains(b.x, b.y, ax, ay)) return true;
+      for (let j = 0; j < b.x.length; j++) {
+        const dx = ax - b.x[j]!, dy = ay - b.y[j]!;
+        if (dx * dx + dy * dy <= gapSq) return true;
+      }
+    }
+    for (let j = 0; j < b.x.length; j++) {
+      if (polyContains(a.x, a.y, b.x[j]!, b.y[j]!)) return true;
+    }
+    return false;
+  };
+
+  const mergeTwoHoles = (a: CavityHole, b: CavityHole, outer: Loop): CavityHole | null => {
+    // Pick seed inside the overlap of A & B if they overlap, else midpoint of their closest vertices.
+    let ox = 0, oy = 0, oCnt = 0;
+    for (let i = 0; i < a.x.length; i++) {
+      if (polyContains(b.x, b.y, a.x[i]!, a.y[i]!)) { ox += a.x[i]!; oy += a.y[i]!; oCnt++; }
+    }
+    for (let j = 0; j < b.x.length; j++) {
+      if (polyContains(a.x, a.y, b.x[j]!, b.y[j]!)) { ox += b.x[j]!; oy += b.y[j]!; oCnt++; }
+    }
+    let mx: number, my: number;
+    if (oCnt > 0) {
+      mx = ox / oCnt; my = oy / oCnt;
+    } else {
+      let bestD = Infinity, bAx = a.x[0]!, bAy = a.y[0]!, bBx = b.x[0]!, bBy = b.y[0]!;
+      for (let i = 0; i < a.x.length; i++) {
+        for (let j = 0; j < b.x.length; j++) {
+          const d = (a.x[i]! - b.x[j]!) ** 2 + (a.y[i]! - b.y[j]!) ** 2;
+          if (d < bestD) { bestD = d; bAx = a.x[i]!; bAy = a.y[i]!; bBx = b.x[j]!; bBy = b.y[j]!; }
+        }
+      }
+      mx = (bAx + bBx) * 0.5;
+      my = (bAy + bBy) * 0.5;
+    }
+    if (!contains(outer, mx, my)) return null;
+    const K = 36;
+    const rs = new Float64Array(K);
+    for (let i = 0; i < K; i++) {
+      const ang = (i / K) * Math.PI * 2;
+      const du = Math.cos(ang), dv = Math.sin(ang);
+      const tA = rayMaxHitPoly(mx, my, du, dv, a.x, a.y);
+      const tB = rayMaxHitPoly(mx, my, du, dv, b.x, b.y);
+      const r = Math.max(tA, tB);
+      if (r <= 0) return null;
+      rs[i] = r;
+    }
+    smoothCircular(rs, 1, 0.20);
+    const xs = new Float64Array(K);
+    const ys = new Float64Array(K);
+    for (let i = 0; i < K; i++) {
+      const ang = (i / K) * Math.PI * 2;
+      xs[i] = mx + Math.cos(ang) * rs[i]!;
+      ys[i] = my + Math.sin(ang) * rs[i]!;
+    }
+    let area = polySignedArea(xs, ys);
+    if (area < 0) { xs.reverse(); ys.reverse(); area = -area; }
+    return { kind: a.area >= b.area ? a.kind : b.kind, x: xs, y: ys, area };
+  };
+
+  // Precompute AABBs of outers for fast other-group overlap pruning.
+  const aabb = outers.map(o => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (let i = 0; i < o.x.length; i++) {
+      const x = o.x[i]!, y = o.y[i]!;
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+    return { minX, minY, maxX, maxY };
+  });
+
+  // Identify same-group inner nested loops so we put the cavity inside the innermost open trunk shell, not double-carving.
+  for (let oi = 0; oi < outers.length; oi++) {
+    const outer = outers[oi]!;
+    if (sealGaps) {
+      const perim = loopPerimeter(outer);
+      if (perim > 1e-5) {
+        const thickness = (2 * outer.area) / perim;
+        const compact = (4 * Math.PI * outer.area) / (perim * perim);
+        if (compact < 0.34 && thickness < 0.024) continue;
+      }
+    }
+    // Collect matching candidates that fall inside this outer loop.
+    const matched: { hole: CavityHole; minWall: number; cx: number; cy: number }[] = [];
+    for (const cand of candidates) {
+      if (hasGroups && cand.bodyGroup !== outer.group) continue;
+      if (!hasGroups && outer.area < (cand.bodyGroup === BodyGroup.head ? (cavity.headArea ?? CAVITY_HEAD_AREA) : (cavity.trunkArea ?? CAVITY_TRUNK_AREA))) {
+        continue;
+      }
+      if (contains(outer, cand.cx, cand.cy)) {
+        matched.push({
+          hole: { kind: cand.hole.kind, x: cand.hole.x.slice(), y: cand.hole.y.slice(), area: cand.hole.area },
+          minWall: cand.minWall,
+          cx: cand.cx, cy: cand.cy,
+        });
+      } else {
+        let hits = 0, sx = 0, sy = 0;
+        const n = cand.hole.x.length;
+        for (let i = 0; i < n; i++) {
+          if (contains(outer, cand.hole.x[i]!, cand.hole.y[i]!)) {
+            hits++;
+            sx += cand.hole.x[i]!;
+            sy += cand.hole.y[i]!;
+          }
+        }
+        if (hits >= Math.max(4, Math.floor(n * 0.28))) {
+          const ncx = sx / hits, ncy = sy / hits;
+          if (contains(outer, ncx, ncy)) {
+            matched.push({
+              hole: { kind: cand.hole.kind, x: cand.hole.x.slice(), y: cand.hole.y.slice(), area: cand.hole.area },
+              minWall: cand.minWall,
+              cx: ncx, cy: ncy,
+            });
+          }
+        }
+      }
+    }
+    if (matched.length === 0) continue;
+
+    // Merge overlapping/near-touching same-group cavities (e.g. diagonal chest + belly slice).
+    const merged: { hole: CavityHole; minWall: number }[] = matched.map(m => ({ hole: m.hole, minWall: m.minWall }));
+    for (let i = 0; i < merged.length; i++) {
+      for (let j = i + 1; j < merged.length; j++) {
+        const a = merged[i]!, b = merged[j]!;
+        if (!holesNearOrOverlap(a.hole, b.hole, 0.016)) continue;
+        const combined = mergeTwoHoles(a.hole, b.hole, outer);
+        if (combined) {
+          merged[i] = { hole: combined, minWall: Math.min(a.minWall, b.minWall) };
+          merged.splice(j, 1);
+          j = i;
+        } else {
+          // Keep the larger hole if an awkward non-star overlap can't merge cleanly.
+          if (b.hole.area > a.hole.area) merged[i] = b;
+          merged.splice(j, 1);
+          j--;
+        }
+      }
+    }
+
+    // Gather overlapping other-BodyGroup loops & active armpit chords for this outer loop.
+    const boxO = aabb[oi]!;
+    const otherLoops: Loop[] = [];
+    if (hasGroups) {
+      for (let oj = 0; oj < outers.length; oj++) {
+        if (oi === oj) continue;
+        const other = outers[oj]!;
+        if (other.group === outer.group) continue;
+        const boxB = aabb[oj]!;
+        if (boxB.maxX < boxO.minX - 0.015 || boxB.minX > boxO.maxX + 0.015 || boxB.maxY < boxO.minY - 0.015 || boxB.minY > boxO.maxY + 0.015) continue;
+        otherLoops.push(other);
+      }
+    }
+    const loopArmpits = armpitRuns.filter(r => r.loop === outer);
+
+    const valid: CavityHole[] = [];
+    for (const item of merged) {
+      let xs: Float64Array = item.hole.x;
+      let ys: Float64Array = item.hole.y;
+      const kind = item.hole.kind;
+      const minWall = item.minWall;
+
+      // Clip cavity strictly behind any active armpit-crease chord so cavities never spill into an arm lobe.
+      let clippedOk = true;
+      for (const ar of loopArmpits) {
+        const clipped = clipHalfPlane(xs, ys, ar.px, ar.py, -ar.armNx, -ar.armNy, Math.max(0.010, minWall * 0.85));
+        if (!clipped) { clippedOk = false; break; }
+        xs = clipped.x; ys = clipped.y;
+      }
+      if (!clippedOk) continue;
+
+      // Clip strictly ahead of `cavity.closeBehind` (e.g. katana gut rip opens belly only, keeping back/spine solid).
+      if (hasCB) {
+        const clipped = clipHalfPlane(xs, ys, cbLx, cbLy, cbNx, cbNy, 0.004);
+        if (!clipped) continue;
+        xs = clipped.x; ys = clipped.y;
+      }
+
+      // Compute interior anchor (hx, hy) inside `outer` and outside all overlapping `otherLoops`.
+      let hcx = 0, hcy = 0;
+      for (let i = 0; i < xs.length; i++) { hcx += xs[i]!; hcy += ys[i]!; }
+      hcx /= xs.length; hcy /= xs.length;
+      if (!contains(outer, hcx, hcy)) {
+        let sx = 0, sy = 0, sc = 0;
+        for (let i = 0; i < xs.length; i++) {
+          if (contains(outer, xs[i]!, ys[i]!)) { sx += xs[i]!; sy += ys[i]!; sc++; }
+        }
+        if (sc === 0) continue;
+        hcx = sx / sc; hcy = sy / sc;
+        if (!contains(outer, hcx, hcy)) continue;
+      }
+      for (const other of otherLoops) {
+        if (contains(other, hcx, hcy)) {
+          let ox = 0, oy = 0;
+          for (let i = 0; i < other.x.length; i++) { ox += other.x[i]!; oy += other.y[i]!; }
+          ox /= other.x.length; oy /= other.y.length;
+          const dx = hcx - ox, dy = hcy - oy;
+          const dl = Math.hypot(dx, dy) || 1;
+          const hit = nearestOnLoop(other, hcx, hcy);
+          const nxO = dx / dl, nyO = dy / dl;
+          hcx = hit.x + nxO * 0.015;
+          hcy = hit.y + nyO * 0.015;
+          if (!contains(outer, hcx, hcy)) { clippedOk = false; break; }
+        }
+      }
+      if (!clippedOk) continue;
+
+      // Ray-clamp every vertex strictly inside `outer` (clearance `minWall`) and strictly outside overlapping limbs (`0.007 m`).
+      const hn = xs.length;
+      const limbClear = 0.007;
+      for (let i = 0; i < hn; i++) {
+        let vx = xs[i]!, vy = ys[i]!;
+        const dx = vx - hcx, dy = vy - hcy;
+        const r = Math.hypot(dx, dy);
+        if (r < 1e-6) continue;
+        const du = dx / r, dv = dy / r;
+        let maxR = r;
+        const tOut = rayMinHitPoly(hcx, hcy, du, dv, outer.x, outer.y);
+        if (Number.isFinite(tOut)) maxR = Math.min(maxR, Math.max(0.002, tOut - minWall));
+        for (const other of otherLoops) {
+          const tLimb = rayMinHitPoly(hcx, hcy, du, dv, other.x, other.y);
+          if (Number.isFinite(tLimb)) maxR = Math.min(maxR, Math.max(0.002, tLimb - limbClear));
+        }
+        vx = hcx + du * maxR;
+        vy = hcy + dv * maxR;
+        // Also pull away from concave grazing boundary points of `outer` or `other`.
+        for (let iter = 0; iter < 3; iter++) {
+          const hO = nearestOnLoop(outer, vx, vy);
+          if (!contains(outer, vx, vy) || hO.dist < minWall) {
+            const deficit = !contains(outer, vx, vy) ? (hO.dist + minWall) : (minWall - hO.dist);
+            const px = hcx - vx, py = hcy - vy;
+            const pl = Math.hypot(px, py);
+            if (pl > 1e-5) {
+              const step = Math.min(pl * 0.85, deficit * 1.15);
+              vx += (px / pl) * step;
+              vy += (py / pl) * step;
+            }
+          }
+          for (const other of otherLoops) {
+            const ins = contains(other, vx, vy);
+            const hL = nearestOnLoop(other, vx, vy);
+            if (ins || hL.dist < limbClear) {
+              const deficit = ins ? (hL.dist + limbClear) : (limbClear - hL.dist);
+              const px = hcx - vx, py = hcy - vy;
+              const pl = Math.hypot(px, py);
+              if (pl > 1e-5) {
+                const step = Math.min(pl * 0.85, deficit * 1.15);
+                vx += (px / pl) * step;
+                vy += (py / pl) * step;
+              }
+            }
+          }
+        }
+        xs[i] = vx;
+        ys[i] = vy;
+      }
+
+      // Deduplicate collapsed consecutive vertices after clamping.
+      const cxArr: number[] = [];
+      const cyArr: number[] = [];
+      for (let i = 0; i < hn; i++) {
+        const vx = xs[i]!, vy = ys[i]!;
+        if (cxArr.length === 0 || Math.hypot(vx - cxArr[cxArr.length - 1]!, vy - cyArr[cyArr.length - 1]!) > 0.0012) {
+          cxArr.push(vx);
+          cyArr.push(vy);
+        }
+      }
+      while (cxArr.length > 2 && Math.hypot(cxArr[0]! - cxArr[cxArr.length - 1]!, cyArr[0]! - cyArr[cyArr.length - 1]!) <= 0.0012) {
+        cxArr.pop();
+        cyArr.pop();
+      }
+      if (cxArr.length < 3) continue;
+      xs = Float64Array.from(cxArr);
+      ys = Float64Array.from(cyArr);
+
+      // Final edge-crossing safety shrink against `outer`.
+      let safe = true;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        let allIn = true;
+        for (let i = 0; i < xs.length; i++) {
+          if (!contains(outer, xs[i]!, ys[i]!)) { allIn = false; break; }
+        }
+        if (allIn && !polyCrossesLoop(xs, ys, outer)) break;
+        if (attempt === 4) { safe = false; break; }
+        for (let i = 0; i < xs.length; i++) {
+          xs[i] = hcx + (xs[i]! - hcx) * 0.86;
+          ys[i] = hcy + (ys[i]! - hcy) * 0.86;
+        }
+      }
+      if (!safe) continue;
+
+      let area = polySignedArea(xs, ys);
+      if (area < 0) { xs.reverse(); ys.reverse(); area = -area; }
+      if (area < CAVITY_MIN_AREA[kind]) continue;
+      valid.push({ kind, x: xs, y: ys, area });
+    }
+
+    // Ensure multiple surviving holes inside one outer loop are mutually well-separated.
+    if (valid.length > 1) {
+      valid.sort((a, b) => b.area - a.area);
+      const kept: CavityHole[] = [valid[0]!];
+      for (let i = 1; i < valid.length; i++) {
+        const cand = valid[i]!;
+        if (kept.every(k => !holesNearOrOverlap(k, cand, 0.006))) kept.push(cand);
+      }
+      if (kept.length > 0) result.set(outer, kept);
+    } else if (valid.length === 1) {
+      result.set(outer, valid);
+    }
+  }
+
+  return result;
+}
+
 interface CapInfo {
   /** First cap index. Everything before it is skin. */
   start: number;
@@ -995,11 +2320,49 @@ interface CapInfo {
   ties: number[];
   /** Skin vertex indices belonging to open cavity loops, so each piece knows whether it needs cavity lining. */
   openNodes: number[];
+  /** Per-open-loop cavity window area (m²) attached to a skin vertex so each piece reports exact `cavityArea`. */
+  cavityEntries: { node: number; area: number }[];
+  /** Skin vertex indices belonging to loops with an emitted skin/clothing separation barrier. */
+  barrierNodes: number[];
   /** Unwrapped float UVs for newly emitted cap vertices when the source UV attribute is normalized (packed Uint16). */
   rawUV: Float32Array | null;
 }
 
 const _loopCenter = new THREE.Vector3();
+const _tmpCol = new THREE.Color();
+const _tmpCol2 = new THREE.Color();
+const _creaseDeep = new THREE.Color(0.008, 0.008, 0.011);
+
+/** Reads a gently smoothed, contrast-safe linear barrier color at vertex `idx` of `loop`. */
+function sampleBarrierColor(loop: Loop, idx: number, out: THREE.Color, closed = true): THREE.Color {
+  if (!loop.hasColor) return out.copy(BARRIER_FALLBACK);
+  const n = loop.x.length;
+  const rgb = loop.rgb;
+  let r = 0, g = 0, b = 0, wSum = 0;
+  for (let d = -2; d <= 2; d++) {
+    let k = idx + d;
+    if (closed) k = (k % n + n) % n;
+    else if (k < 0 || k >= n) continue;
+    const w = d === 0 ? 3 : Math.abs(d) === 1 ? 2 : 1;
+    r += rgb[k * 3]! * w;
+    g += rgb[k * 3 + 1]! * w;
+    b += rgb[k * 3 + 2]! * w;
+    wSum += w;
+  }
+  if (wSum <= 0) return out.copy(BARRIER_FALLBACK);
+  r /= wSum; g /= wSum; b /= wSum;
+  // Slightly tone down bright specular whites and lift crushed blacks so the sleeve/vest collar stays distinct from both pale dermis and dark shadow crease.
+  const lum = r * 0.2126 + g * 0.7152 + b * 0.0722;
+  if (lum > 0.55) {
+    const s = 0.55 / lum;
+    r *= s; g *= s; b *= s;
+  } else if (lum < 0.035) {
+    r = Math.max(r, 0.042);
+    g = Math.max(g, 0.048);
+    b = Math.max(b, 0.058);
+  }
+  return out.setRGB(r, g, b);
+}
 
 /**
  * Appends the flesh cap to one side. `facing` is the sign of the plane normal that points out of this
@@ -1008,7 +2371,8 @@ const _loopCenter = new THREE.Vector3();
 function buildCap(
   side: Side, list: readonly Attr[], outers: readonly Loop[], holes: Map<Loop, Loop[]>, plane: Plane,
   crossings: readonly BoneCrossing[], facing: number, skin: readonly number[], cavity?: CavityOptions,
-  sealGaps = false, openChains: readonly Loop[] = [],
+  sealGaps = false, openChains: readonly Loop[] = [], hasGroups = false,
+  anatomicalHoles: Map<Loop, CavityHole[]> | null = null, armpitRuns: readonly ArmpitRun[] = EMPTY_ARMPITS,
 ): CapInfo {
   const start = side.indexCount;
   const posAttr = list.findIndex(a => a.name === 'position');
@@ -1089,9 +2453,18 @@ function buildCap(
 
   const ties: number[] = [];
   const openNodes: number[] = [];
+  const cavityEntries: { node: number; area: number }[] = [];
+  const barrierNodes: number[] = [];
   const openLoops = new Set<Loop>();
 
   const firstSkinOf = (loop: Loop): number => {
+    if (hasGroups) {
+      for (let i = 0; i < loop.nodes.length; i++) {
+        if (loop.vertGroup[i] !== loop.group) continue;
+        const s = skin[loop.nodes[i]!]!;
+        if (s >= 0) return s;
+      }
+    }
     for (let i = 0; i < loop.nodes.length; i++) {
       const s = skin[loop.nodes[i]!]!;
       if (s >= 0) return s;
@@ -1100,12 +2473,47 @@ function buildCap(
   };
 
   const tieLoop = (capVert: number, loop: Loop, isOpen: boolean): void => {
+    let tied = 0;
     for (let i = 0; i < loop.nodes.length; i++) {
+      // Never union-find across a single grazing welded node first claimed by a different BodyGroup.
+      if (hasGroups && loop.vertGroup[i] !== loop.group) continue;
       const s = skin[loop.nodes[i]!]!;
       if (s < 0) continue;
       ties.push(capVert, s);
       if (isOpen) openNodes.push(s);
+      tied++;
     }
+    if (tied === 0) {
+      for (let i = 0; i < loop.nodes.length; i++) {
+        const s = skin[loop.nodes[i]!]!;
+        if (s < 0) continue;
+        ties.push(capVert, s);
+        if (isOpen) openNodes.push(s);
+      }
+    }
+  };
+
+  const inwardBisector = (xs: ArrayLike<number>, ys: ArrayLike<number>, i: number): [number, number] => {
+    const n = xs.length;
+    const a = (i + n - 1) % n;
+    const b = (i + 1) % n;
+    let e1x = xs[i]! - xs[a]!, e1y = ys[i]! - ys[a]!;
+    let e2x = xs[b]! - xs[i]!, e2y = ys[b]! - ys[i]!;
+    const l1 = Math.hypot(e1x, e1y) || 1;
+    const l2 = Math.hypot(e2x, e2y) || 1;
+    e1x /= l1; e1y /= l1;
+    e2x /= l2; e2y /= l2;
+    let mx = -(e1y + e2y);
+    let my = e1x + e2x;
+    const ml = Math.hypot(mx, my);
+    if (ml < 0.05) {
+      mx = -e1y;
+      my = e1x;
+    } else {
+      mx /= ml;
+      my /= ml;
+    }
+    return [mx, my];
   };
 
   const rimAndInset = (
@@ -1114,6 +2522,8 @@ function buildCap(
     innerColor = FLESH,
     bevelInset = 0,
     bevelDepth = 0,
+    lift = 0,
+    outerColor = RIM_COLOR,
   ): { xs: number[]; ys: number[]; first: number; n: number } => {
     // Inset along each corner's bisector. Material is to the left of a loop for outers and holes alike.
     const { x, y } = loop;
@@ -1139,33 +2549,17 @@ function buildCap(
     const mys = bevel > 0 ? new Float64Array(n) : null;
     const first = side.vertexCount;
     for (let i = 0; i < n; i++) {
-      const a = (i + n - 1) % n;
-      const b = (i + 1) % n;
-      let e1x = x[i]! - x[a]!;
-      let e1y = y[i]! - y[a]!;
-      let e2x = x[b]! - x[i]!;
-      let e2y = y[b]! - y[i]!;
-      const l1 = Math.hypot(e1x, e1y) || 1;
-      const l2 = Math.hypot(e2x, e2y) || 1;
-      e1x /= l1;
-      e1y /= l1;
-      e2x /= l2;
-      e2y /= l2;
-      let mx = -(e1y + e2y);
-      let my = e1x + e2x;
-      const ml = Math.hypot(mx, my) || 1;
-      mx /= ml;
-      my /= ml;
+      const [mx, my] = inwardBisector(x, y, i);
       xs[i] = x[i]! + mx * inset;
       ys[i] = y[i]! + my * inset;
       if (mxs && mys) {
         mxs[i] = mx;
         mys[i] = my;
       }
-      add(x[i]!, y[i]!, RIM_COLOR, 0);
+      add(x[i]!, y[i]!, outerColor, lift);
     }
     const inner = side.vertexCount;
-    for (let i = 0; i < n; i++) add(xs[i]!, ys[i]!, innerColor, 0);
+    for (let i = 0; i < n; i++) add(xs[i]!, ys[i]!, innerColor, lift);
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n;
       face(first + i, first + j, inner + j);
@@ -1186,7 +2580,7 @@ function buildCap(
         let bnz = fz * 0.45 + iz * 0.89;
         const bl = 1 / (Math.hypot(bnx, bny, bnz) || 1);
         bnx *= bl; bny *= bl; bnz *= bl;
-        add(xs[i]! + mx * bevel, ys[i]! + my * bevel, CAVITY_BEVEL_DEEP, -bevelDepth, bnx, bny, bnz);
+        add(xs[i]! + mx * bevel, ys[i]! + my * bevel, CAVITY_BEVEL_DEEP, lift - bevelDepth, bnx, bny, bnz);
       }
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
@@ -1195,6 +2589,86 @@ function buildCap(
       }
     }
     return { xs, ys, first: inner, n };
+  };
+
+  /** Safe thin dermis/subcutis outer ribbon stamped slightly proud of a solid-meat anatomical annulus wall. */
+  const emitOuterRibbon = (
+    loop: Loop, width: number, outerCol: THREE.Color, innerCol: THREE.Color, lift: number, avoidHoles?: readonly CavityHole[],
+  ): number => {
+    const { x, y } = loop;
+    const n = x.length;
+    if (n < 3) return -1;
+    const oFirst = side.vertexCount;
+    for (let i = 0; i < n; i++) add(x[i]!, y[i]!, outerCol, lift);
+    const iFirst = side.vertexCount;
+    for (let i = 0; i < n; i++) {
+      const [mx, my] = inwardBisector(x, y, i);
+      let step = width;
+      for (let k = 0; k < 3; k++) {
+        const tx = x[i]! + mx * step;
+        const ty = y[i]! + my * step;
+        let ok = contains(loop, tx, ty);
+        if (ok && avoidHoles) {
+          for (let h = 0; h < avoidHoles.length; h++) {
+            if (polyContains(avoidHoles[h]!.x, avoidHoles[h]!.y, tx, ty)) { ok = false; break; }
+          }
+        }
+        if (ok) break;
+        step *= 0.4;
+        if (k === 2) step = 0;
+      }
+      add(x[i]! + mx * step, y[i]! + my * step, innerCol, lift);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      face(oFirst + i, oFirst + j, iFirst + j);
+      face(oFirst + i, iFirst + j, iFirst + i);
+    }
+    return oFirst;
+  };
+
+  /** Inward-sloping wet beveled muscle lip descending down around an anatomical cavity opening. */
+  const emitCavityBevel = (hole: CavityHole, bevelInset: number, bevelDepth: number): number => {
+    const { x, y } = hole;
+    const n = x.length;
+    if (n < 3) return -1;
+    let cx = 0, cy = 0;
+    for (let i = 0; i < n; i++) { cx += x[i]!; cy += y[i]!; }
+    cx /= n; cy /= n;
+    let minR = Infinity;
+    for (let i = 0; i < n; i++) {
+      const r = Math.hypot(x[i]! - cx, y[i]! - cy);
+      if (r < minR) minR = r;
+    }
+    const bevel = Math.min(bevelInset, Math.max(0.0015, minR * 0.35));
+    const topV = side.vertexCount;
+    for (let i = 0; i < n; i++) add(x[i]!, y[i]!, CAVITY_RIM_INNER, 0);
+    const deepV = side.vertexCount;
+    for (let i = 0; i < n; i++) {
+      let [mx, my] = inwardBisector(x, y, i);
+      const dx = cx - x[i]!, dy = cy - y[i]!;
+      const dl = Math.hypot(dx, dy);
+      if (mx * dx + my * dy <= 0 && dl > 1e-5) {
+        mx = dx / dl;
+        my = dy / dl;
+      }
+      const step = Math.min(bevel, dl * 0.55);
+      const ix = plane.ux * mx + plane.vx * my;
+      const iy = plane.uy * mx + plane.vy * my;
+      const iz = plane.uz * mx + plane.vz * my;
+      let bnx = fx * 0.42 + ix * 0.91;
+      let bny = fy * 0.42 + iy * 0.91;
+      let bnz = fz * 0.42 + iz * 0.91;
+      const bl = 1 / (Math.hypot(bnx, bny, bnz) || 1);
+      bnx *= bl; bny *= bl; bnz *= bl;
+      add(x[i]! + mx * step, y[i]! + my * step, CAVITY_BEVEL_DEEP, -bevelDepth, bnx, bny, bnz);
+    }
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      face(topV + i, topV + j, deepV + j);
+      face(topV + i, deepV + j, deepV + i);
+    }
+    return topV;
   };
 
   /**
@@ -1225,7 +2699,7 @@ function buildCap(
       }
     }
     if (poly.length < 3) return;
-    const start = side.vertexCount;
+    const startV = side.vertexCount;
     for (const q of poly) add(q.x, q.y, FLESH, 0);
     let tris: number[][] = [];
     try {
@@ -1233,7 +2707,7 @@ function buildCap(
     } catch {
       tris = [];
     }
-    for (const t of tris) face(start + t[0]!, start + t[1]!, start + t[2]!);
+    for (const t of tris) face(startV + t[0]!, startV + t[1]!, startV + t[2]!);
   };
 
   const reverseLoop = (loop: Loop): Loop => {
@@ -1241,22 +2715,31 @@ function buildCap(
     const rx = new Float64Array(n);
     const ry = new Float64Array(n);
     const rn = new Int32Array(n);
+    const rvg = new Uint8Array(n);
+    const rrgb = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
       const s = n - 1 - i;
       rx[i] = loop.x[s]!;
       ry[i] = loop.y[s]!;
       rn[i] = loop.nodes[s]!;
+      rvg[i] = loop.vertGroup[s]!;
+      rrgb[i * 3] = loop.rgb[s * 3]!;
+      rrgb[i * 3 + 1] = loop.rgb[s * 3 + 1]!;
+      rrgb[i * 3 + 2] = loop.rgb[s * 3 + 2]!;
     }
-    return { x: rx, y: ry, area: -loop.area, node: rn[0]!, nodes: rn };
+    return { x: rx, y: ry, area: -loop.area, node: rn[0]!, nodes: rn, group: loop.group, vertGroup: rvg, rgb: rrgb, hasColor: loop.hasColor };
   };
 
-  const bridgeAnnulus = (outer: Loop, innerContours: readonly Loop[], innerReversed: boolean): number => {
+  const bridgeAnnulus = (
+    outer: Loop, innerContours: readonly { x: Float64Array; y: Float64Array }[], innerReversed: boolean,
+    outerCol = RIM_COLOR, innerCol = FLESH, lift = 0,
+  ): number => {
     const outerFirst = side.vertexCount;
     const contour: THREE.Vector2[] = new Array(outer.x.length);
     for (let i = 0; i < outer.x.length; i++) {
       const vx = outer.x[i]!, vy = outer.y[i]!;
       contour[i] = new THREE.Vector2(vx, vy);
-      add(vx, vy, RIM_COLOR, 0);
+      add(vx, vy, outerCol, lift);
     }
     const firsts = [outerFirst];
     const sizes = [outer.x.length];
@@ -1270,13 +2753,18 @@ function buildCap(
         const idx = innerReversed ? hn - 1 - i : i;
         const vx = h.x[idx]!, vy = h.y[idx]!;
         ringPts[i] = new THREE.Vector2(vx, vy);
-        add(vx, vy, FLESH, 0);
+        add(vx, vy, innerCol, lift);
       }
       holeRings.push(ringPts);
       firsts.push(hFirst);
       sizes.push(hn);
     }
-    const triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
+    let triangles: number[][];
+    try {
+      triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
+    } catch {
+      triangles = [];
+    }
     const lookup = (k: number): number => {
       let at = k;
       for (let r = 0; r < firsts.length; r++) {
@@ -1289,7 +2777,7 @@ function buildCap(
     return outerFirst;
   };
 
-  const isOpenLoop = (outer: Loop): boolean => {
+  const isOpenLoopLegacy = (outer: Loop): boolean => {
     if (!cavity) return false;
     let avgX = 0, avgY = 0;
     const len = outer.x.length;
@@ -1306,7 +2794,6 @@ function buildCap(
     );
     if (cavity.shouldOpen) return cavity.shouldOpen(outer.area, _loopCenter);
     if (sealGaps) {
-      // A thin curved armour plate or vest crescent has low compactness and thin wall thickness; cap it solid and bridge it.
       const perim = loopPerimeter(outer);
       if (perim > 1e-5) {
         const thickness = (2 * outer.area) / perim;
@@ -1329,18 +2816,8 @@ function buildCap(
   const cavityBevelD = cavity?.bevelDepth ?? CAVITY_BEVEL_DEPTH;
   const headR2 = cavity?.headCenter ? (cavity.headRadius ?? 0.22) ** 2 : 0;
 
-  // Pre-classify open loops & outer-inside-outer nesting so concentric armour/torso shells are bridged cleanly.
-  const openSet = new Set<Loop>();
-  const scalpSet = new Set<Loop>();
-  for (const outer of outers) {
-    if (isOpenLoop(outer)) {
-      openSet.add(outer);
-      if (cavity?.headCenter !== undefined && _loopCenter.distanceToSquared(cavity.headCenter) <= headR2) {
-        scalpSet.add(outer);
-      }
-    }
-  }
-
+  // Same-group outer-inside-outer nesting so concentric armour/torso shells bridge cleanly,
+  // while a clipped limb inside a torso is NEVER suppressed or bridged into the torso!
   const parentOuter = new Map<Loop, Loop>();
   const childrenOf = new Map<Loop, Loop[]>();
   if (sealGaps && outers.length > 1) {
@@ -1350,6 +2827,7 @@ function buildCap(
       for (let j = 0; j < outers.length; j++) {
         if (i === j) continue;
         const cand = outers[j]!;
+        if (hasGroups && cand.group !== child.group) continue;
         if (cand.area <= child.area * 1.02) continue;
         if ((!host || cand.area < host.area) && containsLoop(cand, child)) host = cand;
       }
@@ -1362,28 +2840,156 @@ function buildCap(
     }
   }
 
+  // Classify open loops: anatomical mode opens ONLY loops that hold a valid CavityHole (or enclose a same-group open loop).
+  const openSet = new Set<Loop>();
+  const scalpSet = new Set<Loop>();
+  const useAnatomical = anatomicalHoles !== null;
+  if (useAnatomical) {
+    for (const outer of outers) {
+      const ch = anatomicalHoles!.get(outer);
+      if (ch && ch.length > 0) {
+        openSet.add(outer);
+        if (ch.some(h => h.kind === 'cranial')) scalpSet.add(outer);
+      }
+    }
+    // Promote any enclosing same-group concentric outer shell (e.g. vest over torso) into openSet so bridgeAnnulus seals the channel.
+    for (const outer of outers) {
+      if (!openSet.has(outer)) continue;
+      let cur = parentOuter.get(outer);
+      while (cur) {
+        openSet.add(cur);
+        cur = parentOuter.get(cur);
+      }
+    }
+  } else {
+    for (const outer of outers) {
+      if (isOpenLoopLegacy(outer)) {
+        openSet.add(outer);
+        if (cavity?.headCenter !== undefined && _loopCenter.distanceToSquared(cavity.headCenter) <= headR2) {
+          scalpSet.add(outer);
+        }
+      }
+    }
+  }
+
+  // Precompute 2D AABBs & cross-group proximity/overlap lifts so overlapping limb caps render proud without z-fighting.
+  const loopLift = new Map<Loop, number>();
+  const crossPairs: [Loop, Loop, boolean][] = []; // [a, b, overlaps]
+  const nearLoops = new Set<Loop>();
+  if (sealGaps && hasGroups && outers.length > 1) {
+    const boxes = outers.map(o => {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (let i = 0; i < o.x.length; i++) {
+        const vx = o.x[i]!, vy = o.y[i]!;
+        if (vx < minX) minX = vx;
+        if (vy < minY) minY = vy;
+        if (vx > maxX) maxX = vx;
+        if (vy > maxY) maxY = vy;
+      }
+      return { minX, minY, maxX, maxY };
+    });
+    for (let i = 0; i < outers.length; i++) {
+      const a = outers[i]!;
+      const ba = boxes[i]!;
+      for (let j = i + 1; j < outers.length; j++) {
+        const b = outers[j]!;
+        if (a.group === b.group) continue;
+        const bb = boxes[j]!;
+        if (bb.maxX < ba.minX - BARRIER_PROX || bb.minX > ba.maxX + BARRIER_PROX || bb.maxY < ba.minY - BARRIER_PROX || bb.minY > ba.maxY + BARRIER_PROX) {
+          continue;
+        }
+        let near = false;
+        let overlaps = false;
+        for (let k = 0; k < a.x.length; k++) {
+          const ax = a.x[k]!, ay = a.y[k]!;
+          if (contains(b, ax, ay)) { overlaps = true; near = true; break; }
+          if (!near && nearestOnLoop(b, ax, ay).dist <= BARRIER_PROX) near = true;
+        }
+        if (!overlaps) {
+          for (let k = 0; k < b.x.length; k++) {
+            const bx = b.x[k]!, by = b.y[k]!;
+            if (contains(a, bx, by)) { overlaps = true; near = true; break; }
+            if (!near && nearestOnLoop(a, bx, by).dist <= BARRIER_PROX) near = true;
+          }
+        }
+        if (!near) continue;
+        crossPairs.push([a, b, overlaps]);
+        nearLoops.add(a);
+        nearLoops.add(b);
+        if (overlaps) {
+          const aLimb = a.group >= 2;
+          const bLimb = b.group >= 2;
+          if (aLimb && !bLimb) {
+            loopLift.set(a, Math.max(loopLift.get(a) ?? 0, 0.0009));
+          } else if (bLimb && !aLimb) {
+            loopLift.set(b, Math.max(loopLift.get(b) ?? 0, 0.0009));
+          } else if (aLimb && bLimb) {
+            const hi = a.group > b.group ? a : b;
+            const lo = a.group > b.group ? b : a;
+            loopLift.set(lo, Math.max(loopLift.get(lo) ?? 0, 0.0009));
+            loopLift.set(hi, Math.max(loopLift.get(hi) ?? 0, 0.0011));
+          }
+        }
+      }
+    }
+  }
+
   // Process largest outers first so solid ancestors are capped before any enclosed solid fragments.
   const orderedOuters = sealGaps && outers.length > 1 ? outers.slice().sort((a, b) => b.area - a.area) : outers;
   const solidRingFirst = new Map<Loop, number>();
+  const solidRimWidth = sealGaps ? RIM_ANATOMY : RIM;
 
   for (const outer of orderedOuters) {
     capBoneRef = firstSkinOf(outer);
+    const lift = loopLift.get(outer) ?? 0;
+
     if (openSet.has(outer)) {
-      const scale = scalpSet.has(outer) ? 0.58 : 1;
       const openKids = sealGaps ? (childrenOf.get(outer) ?? []).filter(c => openSet.has(c)) : [];
-      const bigHoles = sealGaps && openKids.length === 0
-        ? (holes.get(outer) ?? []).filter(h => Math.abs(h.area) >= 0.004)
-        : [];
       if (openKids.length > 0) {
-        // Concentric armour/vest shell `outer` enclosing inner open torso `openKids`: fill the air channel solid with cut muscle!
-        const first = bridgeAnnulus(outer, openKids, true);
+        // Concentric armour/vest shell `outer` enclosing inner open torso `openKids`: fill the air channel solid with wet cut muscle!
+        const first = bridgeAnnulus(outer, openKids, true, useAnatomical ? FLESH : RIM_COLOR, FLESH, lift);
+        if (useAnatomical) {
+          const rib = emitOuterRibbon(outer, 0.0045, RIM_COLOR, FLESH, lift + 0.00015);
+          if (rib >= 0) ties.push(rib, first);
+        }
         tieLoop(first, outer, true);
         for (const kid of openKids) tieLoop(first, kid, true);
         openLoops.add(outer);
         continue;
       }
+
+      if (useAnatomical) {
+        const cHoles = anatomicalHoles!.get(outer);
+        if (cHoles && cHoles.length > 0) {
+          // Fill everything outside the true anatomical cavity hole(s) SOLID with deep wet fibrous cut meat!
+          const first = bridgeAnnulus(outer, cHoles, true, FLESH, CAVITY_RIM_INNER, lift);
+          const rib = emitOuterRibbon(outer, 0.0045, RIM_COLOR, FLESH, lift + 0.00015, cHoles);
+          if (rib >= 0) ties.push(rib, first);
+          let totalHoleArea = 0;
+          for (const ch of cHoles) {
+            totalHoleArea += ch.area;
+            const bInset = ch.kind === 'cranial' ? 0.0025 : ch.kind === 'oral' ? 0.0025 : cavityBevelI;
+            const bDepth = ch.kind === 'cranial' ? 0.008 : ch.kind === 'oral' ? 0.007 : cavityBevelD;
+            const bev = emitCavityBevel(ch, bInset, bDepth);
+            if (bev >= 0) ties.push(bev, first);
+          }
+          tieLoop(first, outer, true);
+          // Tie any same-group inner double-wall CW garment holes so inner vest walls travel with this piece.
+          for (const h of holes.get(outer) ?? []) {
+            if (Math.abs(h.area) >= 0.004) tieLoop(first, h, true);
+          }
+          if (capBoneRef >= 0) cavityEntries.push({ node: capBoneRef, area: totalHoleArea });
+          openLoops.add(outer);
+          continue;
+        }
+      }
+
+      // Legacy open-rim path (when `cavity.volumes === undefined`, preserving synthetic unit tests).
+      const scale = scalpSet.has(outer) ? 0.58 : 1;
+      const bigHoles = sealGaps && openKids.length === 0
+        ? (holes.get(outer) ?? []).filter(h => Math.abs(h.area) >= 0.004)
+        : [];
       if (bigHoles.length > 0) {
-        // Double-walled armour/garment shell (`outer` CCW + `bigHoles` CW inner wall): fill shell wall with cut muscle and bevel inner cavity!
         const first = bridgeAnnulus(outer, bigHoles, false);
         tieLoop(first, outer, true);
         for (const h of bigHoles) {
@@ -1398,11 +3004,12 @@ function buildCap(
       if (cavity?.closeBehind) closeBehindLine(ring, cavity.closeBehind);
       tieLoop(ring.first, outer, true);
       openLoops.add(outer);
+      if (capBoneRef >= 0) cavityEntries.push({ node: capBoneRef, area: Math.max(0, polySignedArea(ring.xs, ring.ys)) });
       continue;
     }
 
     if (sealGaps) {
-      // Skip emitting coplanar overlapping flesh if an enclosing solid ancestor already filled this entire footprint.
+      // Skip emitting coplanar overlapping flesh if an enclosing SAME-GROUP solid ancestor already filled this footprint.
       let solidAnc: Loop | undefined;
       let cur = parentOuter.get(outer);
       while (cur) {
@@ -1415,7 +3022,7 @@ function buildCap(
       }
     }
 
-    const ring = rimAndInset(outer);
+    const ring = rimAndInset(outer, solidRimWidth, FLESH, 0, 0, lift);
     const contour = ring.xs.map((x, i) => new THREE.Vector2(x, ring.ys[i]!));
     const holeRings: THREE.Vector2[][] = [];
     const firsts = [ring.first];
@@ -1423,14 +3030,18 @@ function buildCap(
     // On character cuts (`sealGaps`), CW holes inside solid caps are garment/pocket inner walls, never intentional sky holes.
     if (!sealGaps) {
       for (const hole of holes.get(outer) ?? []) {
-        const h = rimAndInset(hole);
+        const h = rimAndInset(hole, solidRimWidth, FLESH, 0, 0, lift);
         holeRings.push(h.xs.map((x, i) => new THREE.Vector2(x, h.ys[i]!)));
         firsts.push(h.first);
         sizes.push(h.n);
       }
     }
-    // ShapeUtils may drop a duplicated closing point, which would misalign vertex ids.
-    const triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
+    let triangles: number[][];
+    try {
+      triangles = THREE.ShapeUtils.triangulateShape(contour, holeRings);
+    } catch {
+      triangles = [];
+    }
     const lookup = (k: number): number => {
       let at = k;
       for (let r = 0; r < firsts.length; r++) {
@@ -1444,8 +3055,8 @@ function buildCap(
     tieLoop(ring.first, outer, false);
   }
 
-  // Seal narrow air slots between adjacent non-enclosing armour/vest/collar shells (and unclosed single-sided garment sheets)
-  // and nearby open torso cavities so no sky or clothing-colored gap shows between chestplate/backplate and torso.
+  // Seal narrow air slots between adjacent SAME-GROUP non-enclosing armour/vest/collar shells (and unclosed garment sheets)
+  // and nearby open torso cavities so no sky or dark slit shows between chestplate/backplate and torso.
   if (sealGaps && openSet.size > 0) {
     const openList = Array.from(openSet);
     const bonePts2D: { x: number; y: number }[] = [];
@@ -1485,36 +3096,38 @@ function buildCap(
       const tn = target.x.length;
       const edgeCount = closed ? m : m - 1;
       let firstVert = -1;
-      const LIFT = -0.0004;
+      const LIFT = useAnatomical ? -0.00012 : -0.0004;
+      const colOuter = useAnatomical ? FLESH : RIM_COLOR;
+      const colInner = useAnatomical ? FLESH : CAVITY_RIM_INNER;
       for (let i = 0; i < edgeCount; i++) {
         const j = closed ? (i + 1) % m : i + 1;
         const hi = hits[i]!, hj = hits[j]!;
         if (hi.dist > maxGap || hj.dist > maxGap) continue;
         if (inside[i] && inside[j]) continue;
         if (Math.hypot(hj.x - hi.x, hj.y - hi.y) > 0.095) continue;
-        // Skip degenerate edges already touching target within sub-mm.
         if (hi.dist < 0.0005 && hj.dist < 0.0005) continue;
 
-        const vPi = add(strip.x[i]!, strip.y[i]!, RIM_COLOR, LIFT);
+        const vPi = add(strip.x[i]!, strip.y[i]!, colOuter, LIFT);
         if (firstVert < 0) firstVert = vPi;
-        const vPj = add(strip.x[j]!, strip.y[j]!, RIM_COLOR, LIFT);
-        const qVerts: number[] = [add(hi.x, hi.y, CAVITY_RIM_INNER, LIFT)];
+        else ties.push(vPi, firstVert);
+        const vPj = add(strip.x[j]!, strip.y[j]!, colOuter, LIFT);
+        const qVerts: number[] = [add(hi.x, hi.y, colInner, LIFT)];
         if (hi.edge !== hj.edge) {
           const fwd = (hj.edge - hi.edge + tn) % tn;
           const bwd = (hi.edge - hj.edge + tn) % tn;
           if (fwd <= bwd && fwd <= 10) {
             for (let step = 1; step <= fwd; step++) {
               const vi = (hi.edge + step) % tn;
-              qVerts.push(add(target.x[vi]!, target.y[vi]!, CAVITY_RIM_INNER, LIFT));
+              qVerts.push(add(target.x[vi]!, target.y[vi]!, colInner, LIFT));
             }
           } else if (bwd < fwd && bwd <= 10) {
             for (let step = 0; step < bwd; step++) {
               const vi = (hi.edge - step + tn) % tn;
-              qVerts.push(add(target.x[vi]!, target.y[vi]!, CAVITY_RIM_INNER, LIFT));
+              qVerts.push(add(target.x[vi]!, target.y[vi]!, colInner, LIFT));
             }
           }
         }
-        qVerts.push(add(hj.x, hj.y, CAVITY_RIM_INNER, LIFT));
+        qVerts.push(add(hj.x, hj.y, colInner, LIFT));
         const lastQ = qVerts[qVerts.length - 1]!;
         face(vPi, vPj, lastQ);
         for (let k = 0; k < qVerts.length - 1; k++) {
@@ -1536,6 +3149,7 @@ function buildCap(
       if (thickness > 0.028 && compact > 0.52 && outer.area > 0.005) continue;
       capBoneRef = firstSkinOf(outer);
       for (const target of openList) {
+        if (hasGroups && outer.group !== target.group) continue;
         if (capBoneRef < 0) capBoneRef = firstSkinOf(target);
         const first = bridgeStripToLoop(outer, true, target, ARMOUR_GAP_MAX);
         if (first >= 0) {
@@ -1548,12 +3162,412 @@ function buildCap(
     for (const ch of openChains) {
       capBoneRef = firstSkinOf(ch);
       for (const target of openList) {
+        if (hasGroups && ch.group !== target.group) continue;
         if (capBoneRef < 0) capBoneRef = firstSkinOf(target);
         const first = bridgeStripToLoop(ch, false, target, ARMOUR_GAP_MAX);
         if (first >= 0) {
           tieLoop(first, ch, true);
           tieLoop(first, target, true);
         }
+      }
+    }
+  }
+
+  // Part B (Case 1): Double skin/clothing separation barriers + dark recessed shadow groove between
+  // distinct `BodyGroup` loops sitting within `BARRIER_PROX` (2.5 cm), touching, or overlapping/clipping.
+  if (crossPairs.length > 0) {
+    // (a) Per-loop inward clothing/skin collar + outer dark edge line, strictly inside each loop's own silhouette.
+    for (const loop of nearLoops) {
+      const n = loop.x.length;
+      if (n < 3) continue;
+      const neighbors: Loop[] = [];
+      for (const [a, b] of crossPairs) {
+        if (a === loop) neighbors.push(b);
+        else if (b === loop) neighbors.push(a);
+      }
+      if (neighbors.length === 0) continue;
+
+      let cx = 0, cy = 0;
+      for (let i = 0; i < n; i++) { cx += loop.x[i]!; cy += loop.y[i]!; }
+      cx /= n; cy /= n;
+      let minR = Infinity;
+      for (let i = 0; i < n; i++) {
+        const r = Math.hypot(loop.x[i]! - cx, loop.y[i]! - cy);
+        if (r < minR) minR = r;
+      }
+      const maxCollar = Math.max(0.0022, minR * 0.36);
+      const isLimb = loop.group >= 2;
+      const cHoles = anatomicalHoles?.get(loop);
+      const baseLift = (loopLift.get(loop) ?? 0) + (isLimb ? 0.00009 : 0.00028);
+
+      const weights = new Float32Array(n);
+      let anyNear = false;
+      for (let i = 0; i < n; i++) {
+        const vx = loop.x[i]!, vy = loop.y[i]!;
+        let minD = Infinity;
+        for (let k = 0; k < neighbors.length; k++) {
+          const nb = neighbors[k]!;
+          if (contains(nb, vx, vy)) { minD = 0; break; }
+          const d = nearestOnLoop(nb, vx, vy).dist;
+          if (d < minD) minD = d;
+        }
+        if (minD <= BARRIER_PROX) {
+          weights[i] = 1 - minD / BARRIER_PROX;
+          anyNear = true;
+        }
+      }
+      if (!anyNear) continue;
+
+      // Clamp helper keeping inward collar strictly inside `loop` and outside any cavity hole.
+      const safeInsetPt = (vx: number, vy: number, mx: number, my: number, want: number): [number, number] => {
+        let step = Math.min(want, maxCollar);
+        for (let it = 0; it < 3; it++) {
+          const tx = vx + mx * step, ty = vy + my * step;
+          let ok = contains(loop, tx, ty);
+          if (ok && cHoles) {
+            for (let h = 0; h < cHoles.length; h++) {
+              if (polyContains(cHoles[h]!.x, cHoles[h]!.y, tx, ty)) { ok = false; break; }
+            }
+          }
+          if (ok) return [tx, ty];
+          step *= 0.42;
+        }
+        return [vx, vy];
+      };
+
+      capBoneRef = firstSkinOf(loop);
+      const isOpen = openSet.has(loop);
+      let firstV = -1;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const wi = weights[i]!, wj = weights[j]!;
+        // For limbs near trunk, wrap the full sleeve collar cleanly (thick at interface, thin on free side)
+        // so the limb reads immediately as a distinct sleeved cross-section; on trunk, paint only near edges.
+        if (!isLimb && wi <= 0.01 && wj <= 0.01) continue;
+        const xi = loop.x[i]!, yi = loop.y[i]!;
+        const xj = loop.x[j]!, yj = loop.y[j]!;
+        const [mxi, myi] = inwardBisector(loop.x, loop.y, i);
+        const [mxj, myj] = inwardBisector(loop.x, loop.y, j);
+        const edgeWi = wi > 0.08 ? Math.min(0.0017, 0.0007 + 0.0011 * wi) : (isLimb ? 0.0008 : 0);
+        const edgeWj = wj > 0.08 ? Math.min(0.0017, 0.0007 + 0.0011 * wj) : (isLimb ? 0.0008 : 0);
+        const colWi = isLimb ? (0.0024 + 0.0044 * wi) : (0.0062 * wi);
+        const colWj = isLimb ? (0.0024 + 0.0044 * wj) : (0.0062 * wj);
+
+        const [eix, eiy] = safeInsetPt(xi, yi, mxi, myi, edgeWi);
+        const [ejx, ejy] = safeInsetPt(xj, yj, mxj, myj, edgeWj);
+        const [cix, ciy] = safeInsetPt(xi, yi, mxi, myi, edgeWi + colWi);
+        const [cjx, cjy] = safeInsetPt(xj, yj, mxj, myj, edgeWj + colWj);
+
+        const ci = sampleBarrierColor(loop, i, _tmpCol, true);
+        const cj = sampleBarrierColor(loop, j, _tmpCol2, true);
+        const vO0 = add(xi, yi, BARRIER_CREASE, baseLift + 0.00004);
+        if (firstV < 0) firstV = vO0;
+        else ties.push(vO0, firstV);
+        const vO1 = add(xj, yj, BARRIER_CREASE, baseLift + 0.00004);
+        const vE0 = add(eix, eiy, edgeWi > 0.0003 ? BARRIER_CREASE : ci, baseLift);
+        const vE1 = add(ejx, ejy, edgeWj > 0.0003 ? BARRIER_CREASE : cj, baseLift);
+        const vS0 = add(eix, eiy, ci, baseLift + 0.00001);
+        ties.push(vS0, firstV);
+        const vS1 = add(ejx, ejy, cj, baseLift + 0.00001);
+        const vI0 = add(cix, ciy, ci, baseLift);
+        const vI1 = add(cjx, cjy, cj, baseLift);
+        face(vO0, vO1, vE1);
+        face(vO0, vE1, vE0);
+        face(vS0, vS1, vI1);
+        face(vS0, vI1, vI0);
+      }
+      if (firstV >= 0) {
+        tieLoop(firstV, loop, isOpen);
+        if (capBoneRef >= 0) barrierNodes.push(capBoneRef);
+      }
+    }
+
+    // (b) Trunk/host-owned recessed shadow groove V-trough + matching vest/skin border band around overlapping limb arcs.
+    // Tied STRICTLY to the host loop `T`, never to the limb `L`, so detached limbs fly away cleanly with zero overhang.
+    for (const [a, b, overlaps] of crossPairs) {
+      if (!overlaps) continue;
+      const aIsHost = (a.group < 2 && b.group >= 2) || (a.group >= 2 && b.group >= 2 && a.group < b.group) || (a.group < 2 && b.group < 2 && a.area >= b.area);
+      const host = aIsHost ? a : b;
+      const limb = aIsHost ? b : a;
+      const ln = limb.x.length;
+      if (ln < 3) continue;
+      const hostHoles = anatomicalHoles?.get(host);
+      const hostLift = loopLift.get(host) ?? 0;
+
+      const clampIntoHost = (bx: number, by: number, ox: number, oy: number, want: number): [number, number] => {
+        let step = want;
+        for (let it = 0; it < 4; it++) {
+          const tx = bx + ox * step, ty = by + oy * step;
+          let ok = contains(host, tx, ty);
+          if (ok && hostHoles) {
+            for (let h = 0; h < hostHoles.length; h++) {
+              if (polyContains(hostHoles[h]!.x, hostHoles[h]!.y, tx, ty)) { ok = false; break; }
+            }
+          }
+          if (ok) return [tx, ty];
+          step *= 0.45;
+        }
+        if (contains(host, bx, by)) return [bx, by];
+        const hit = nearestOnLoop(host, bx, by);
+        return [hit.x, hit.y];
+      };
+
+      const inHost = new Uint8Array(ln);
+      for (let i = 0; i < ln; i++) {
+        const lx = limb.x[i]!, ly = limb.y[i]!;
+        if (contains(host, lx, ly) || nearestOnLoop(host, lx, ly).dist <= 0.005) inHost[i] = 1;
+      }
+
+      capBoneRef = firstSkinOf(host);
+      const hostOpen = openSet.has(host);
+      let firstV = -1;
+      for (let i = 0; i < ln; i++) {
+        const j = (i + 1) % ln;
+        if (!inHost[i] && !inHost[j]) continue;
+        const xi = limb.x[i]!, yi = limb.y[i]!;
+        const xj = limb.x[j]!, yj = limb.y[j]!;
+        const [mxi, myi] = inwardBisector(limb.x, limb.y, i);
+        const [mxj, myj] = inwardBisector(limb.x, limb.y, j);
+        // Outward normal of limb points into the host torso!
+        const oxi = -mxi, oyi = -myi;
+        const oxj = -mxj, oyj = -myj;
+
+        const [p0ix, p0iy] = clampIntoHost(xi, yi, oxi, oyi, 0);
+        const [p0jx, p0jy] = clampIntoHost(xj, yj, oxj, oyj, 0);
+        const [p1ix, p1iy] = clampIntoHost(xi, yi, oxi, oyi, 0.0019);
+        const [p1jx, p1jy] = clampIntoHost(xj, yj, oxj, oyj, 0.0019);
+        const [p2ix, p2iy] = clampIntoHost(xi, yi, oxi, oyi, 0.0038);
+        const [p2jx, p2jy] = clampIntoHost(xj, yj, oxj, oyj, 0.0038);
+        const [p3ix, p3iy] = clampIntoHost(xi, yi, oxi, oyi, 0.0086);
+        const [p3jx, p3jy] = clampIntoHost(xj, yj, oxj, oyj, 0.0086);
+
+        // Tilted AO normals inside the V-trough shadow groove for crisp recessed depth under key lighting.
+        const out3ix = plane.ux * oxi + plane.vx * oyi;
+        const out3iy = plane.uy * oxi + plane.vy * oyi;
+        const out3iz = plane.uz * oxi + plane.vz * oyi;
+        const nInX = fx * 0.55 + out3ix * 0.83, nInY = fy * 0.55 + out3iy * 0.83, nInZ = fz * 0.55 + out3iz * 0.83;
+        const nOutX = fx * 0.55 - out3ix * 0.83, nOutY = fy * 0.55 - out3iy * 0.83, nOutZ = fz * 0.55 - out3iz * 0.83;
+
+        const hitI = nearestOnLoop(host, p2ix, p2iy);
+        const hitJ = nearestOnLoop(host, p2jx, p2jy);
+        const tcI = sampleBarrierColor(host, hitI.edge, _tmpCol, true);
+        const tcJ = sampleBarrierColor(host, hitJ.edge, _tmpCol2, true);
+
+        const g0i = add(p0ix, p0iy, BARRIER_CREASE, hostLift + 0.00062, nInX, nInY, nInZ);
+        if (firstV < 0) firstV = g0i;
+        else ties.push(g0i, firstV);
+        const g0j = add(p0jx, p0jy, BARRIER_CREASE, hostLift + 0.00062, nInX, nInY, nInZ);
+        const g1i = add(p1ix, p1iy, _creaseDeep, hostLift + 0.00035);
+        const g1j = add(p1jx, p1jy, _creaseDeep, hostLift + 0.00035);
+        const g2i = add(p2ix, p2iy, BARRIER_CREASE, hostLift + 0.00050, nOutX, nOutY, nOutZ);
+        const g2j = add(p2jx, p2jy, BARRIER_CREASE, hostLift + 0.00050, nOutX, nOutY, nOutZ);
+        face(g0i, g0j, g1j);
+        face(g0i, g1j, g1i);
+        face(g1i, g1j, g2j);
+        face(g1i, g2j, g2i);
+
+        const b0i = add(p2ix, p2iy, tcI, hostLift + 0.00046);
+        ties.push(b0i, firstV);
+        const b0j = add(p2jx, p2jy, tcJ, hostLift + 0.00046);
+        const b1i = add(p3ix, p3iy, tcI, hostLift + 0.00044);
+        const b1j = add(p3jx, p3jy, tcJ, hostLift + 0.00044);
+        face(b0i, b0j, b1j);
+        face(b0i, b1j, b1i);
+      }
+      if (firstV >= 0) {
+        tieLoop(firstV, host, hostOpen);
+        if (capBoneRef >= 0) barrierNodes.push(capBoneRef);
+      }
+    }
+  }
+
+  // Part B (Case 2): Continuous single-loop armpit/axilla crease divider when an arm folds into the trunk
+  // *below* the glenohumeral shoulder joint (cuts right through the deltoid shoulder stay continuous solid meat).
+  if (armpitRuns.length > 0) {
+    const armCol = new THREE.Color();
+    const trunkCol = new THREE.Color();
+    for (const ar of armpitRuns) {
+      const loop = ar.loop;
+      const n = loop.x.length;
+      const cHoles = anatomicalHoles?.get(loop);
+      capBoneRef = firstSkinOf(loop);
+      const isOpen = openSet.has(loop);
+
+      // Average sampled sleeve color along arm run and vest/shirt color on adjacent trunk vertices.
+      let arR = 0, arG = 0, arB = 0;
+      for (const vi of ar.indices) {
+        sampleBarrierColor(loop, vi, _tmpCol, true);
+        arR += _tmpCol.r; arG += _tmpCol.g; arB += _tmpCol.b;
+      }
+      const invA = 1 / ar.indices.length;
+      armCol.setRGB(arR * invA, arG * invA, arB * invA);
+
+      let trR = 0, trG = 0, trB = 0, trC = 0;
+      for (let s = 1; s <= 3; s++) {
+        sampleBarrierColor(loop, (ar.startIdx - s + n) % n, _tmpCol, true);
+        trR += _tmpCol.r; trG += _tmpCol.g; trB += _tmpCol.b; trC++;
+        sampleBarrierColor(loop, (ar.endIdx + s) % n, _tmpCol, true);
+        trR += _tmpCol.r; trG += _tmpCol.g; trB += _tmpCol.b; trC++;
+      }
+      trunkCol.setRGB(trR / trC, trG / trC, trB / trC);
+
+      const K = 8;
+      const nxA = ar.armNx, nyA = ar.armNy;
+      const clampSafe = (bx: number, by: number, dx: number, dy: number): [number, number] => {
+        let s = 1;
+        for (let it = 0; it < 4; it++) {
+          const tx = bx + dx * s, ty = by + dy * s;
+          let ok = contains(loop, tx, ty);
+          if (ok && cHoles) {
+            for (let h = 0; h < cHoles.length; h++) {
+              if (polyContains(cHoles[h]!.x, cHoles[h]!.y, tx, ty)) { ok = false; break; }
+            }
+          }
+          if (ok) return [tx, ty];
+          s *= 0.4;
+        }
+        return [bx, by];
+      };
+
+      const vTOut: number[] = [];
+      const vTIn: number[] = [];
+      const vCMid: number[] = [];
+      const vAIn: number[] = [];
+      const vAOut: number[] = [];
+      for (let k = 0; k <= K; k++) {
+        const t = k / K;
+        let bx = ar.px + (ar.qx - ar.px) * t;
+        let by = ar.py + (ar.qy - ar.py) * t;
+        // Nudge chord slightly toward arm side if an interior cavity hole sits unusually close.
+        if (cHoles) {
+          for (const ch of cHoles) {
+            if (polyContains(ch.x, ch.y, bx, by)) {
+              const hit = rayMaxHitPoly(bx, by, nxA, nyA, ch.x, ch.y);
+              if (hit > 0) { bx += nxA * (hit + 0.008); by += nyA * (hit + 0.008); }
+            }
+          }
+        }
+        const taperEnd = k === 0 || k === K ? 0.55 : 1.0;
+        const [tox, toy] = clampSafe(bx, by, -nxA * 0.0068 * taperEnd, -nyA * 0.0068 * taperEnd);
+        const [tix, tiy] = clampSafe(bx, by, -nxA * 0.0020 * taperEnd, -nyA * 0.0020 * taperEnd);
+        const [aix, aiy] = clampSafe(bx, by, nxA * 0.0020 * taperEnd, nyA * 0.0020 * taperEnd);
+        const [aox, aoy] = clampSafe(bx, by, nxA * 0.0068 * taperEnd, nyA * 0.0068 * taperEnd);
+        vTOut.push(add(tox, toy, trunkCol, 0.00074));
+        vTIn.push(add(tix, tiy, trunkCol, 0.00076));
+        vCMid.push(add(bx, by, _creaseDeep, 0.00062));
+        vAIn.push(add(aix, aiy, armCol, 0.00076));
+        vAOut.push(add(aox, aoy, armCol, 0.00074));
+      }
+      for (let k = 0; k < K; k++) {
+        face(vTOut[k]!, vTOut[k + 1]!, vTIn[k + 1]!);
+        face(vTOut[k]!, vTIn[k + 1]!, vTIn[k]!);
+        face(vTIn[k]!, vTIn[k + 1]!, vCMid[k + 1]!);
+        face(vTIn[k]!, vCMid[k + 1]!, vCMid[k]!);
+        face(vCMid[k]!, vCMid[k + 1]!, vAIn[k + 1]!);
+        face(vCMid[k]!, vAIn[k + 1]!, vAIn[k]!);
+        face(vAIn[k]!, vAIn[k + 1]!, vAOut[k + 1]!);
+        face(vAIn[k]!, vAOut[k + 1]!, vAOut[k]!);
+      }
+
+      const anchorV = vTOut[0]!;
+      // Wrap matching sleeve/skin collar along the outer arc of the merged arm lobe.
+      for (let m = 0; m < ar.indices.length - 1; m++) {
+        const i = ar.indices[m]!;
+        const j = ar.indices[m + 1]!;
+        const xi = loop.x[i]!, yi = loop.y[i]!;
+        const xj = loop.x[j]!, yj = loop.y[j]!;
+        const [mxi, myi] = inwardBisector(loop.x, loop.y, i);
+        const [mxj, myj] = inwardBisector(loop.x, loop.y, j);
+        const [cix, ciy] = clampSafe(xi, yi, mxi * 0.0046, myi * 0.0046);
+        const [cjx, cjy] = clampSafe(xj, yj, mxj * 0.0046, myj * 0.0046);
+        const o0 = add(xi, yi, armCol, 0.00072);
+        ties.push(o0, anchorV);
+        const o1 = add(xj, yj, armCol, 0.00072);
+        const i0 = add(cix, ciy, armCol, 0.00070);
+        const i1 = add(cjx, cjy, armCol, 0.00070);
+        face(o0, o1, i1);
+        face(o0, i1, i0);
+      }
+
+      if (vTOut.length > 0) {
+        tieLoop(anchorV, loop, isOpen);
+        if (capBoneRef >= 0) barrierNodes.push(capBoneRef);
+      }
+    }
+  }
+
+  // Stamp small dark wet oval airway lumens (trachea w/ pale cartilage ring + flattened esophagus) onto solid neck caps.
+  if (cavity?.airways && cavity.airways.length > 0) {
+    const ofx = cavity.frameOffset ? cavity.frameOffset.x : 0;
+    const ofy = cavity.frameOffset ? cavity.frameOffset.y : 0;
+    const ofz = cavity.frameOffset ? cavity.frameOffset.z : 0;
+    const pOff = plane.nx * plane.px + plane.ny * plane.py + plane.nz * plane.pz;
+    for (const aw of cavity.airways) {
+      const denom = aw.axisY.x * plane.nx + aw.axisY.y * plane.ny + aw.axisY.z * plane.nz;
+      if (Math.abs(denom) < 0.25) continue;
+      const cx3 = aw.center.x - ofx, cy3 = aw.center.y - ofy, cz3 = aw.center.z - ofz;
+      const t = (pOff - (cx3 * plane.nx + cy3 * plane.ny + cz3 * plane.nz)) / denom;
+      if (Math.abs(t) > aw.halfY) continue;
+      const wx = cx3 + aw.axisY.x * t - plane.px;
+      const wy = cy3 + aw.axisY.y * t - plane.py;
+      const wz = cz3 + aw.axisY.z * t - plane.pz;
+      const au = wx * plane.ux + wy * plane.uy + wz * plane.uz;
+      const av = wx * plane.vx + wy * plane.vy + wz * plane.vz;
+
+      // Only stamp onto a solid trunk (or head/neck transition) loop clear of outer edge and any cavity hole.
+      let host: Loop | null = null;
+      for (const o of outers) {
+        if (hasGroups && o.group !== BodyGroup.trunk && o.group !== BodyGroup.head) continue;
+        if (!contains(o, au, av)) continue;
+        if (!host || o.area < host.area) host = o;
+      }
+      if (!host) continue;
+      const cHoles = anatomicalHoles?.get(host);
+      if (openLoops.has(host)) {
+        if (!useAnatomical) continue;
+        if (cHoles && cHoles.some(h => polyContains(h.x, h.y, au, av))) continue;
+      }
+      const stretch = Math.min(1.45, 1 / Math.abs(denom));
+      const maxR = Math.max(aw.rx, aw.rz) * stretch;
+      if (nearestOnLoop(host, au, av).dist < maxR + 0.004) continue;
+
+      let exu = aw.axisX.x * plane.ux + aw.axisX.y * plane.uy + aw.axisX.z * plane.uz;
+      let exv = aw.axisX.x * plane.vx + aw.axisX.y * plane.vy + aw.axisX.z * plane.vz;
+      const exl = Math.hypot(exu, exv);
+      if (exl < 1e-4) { exu = 1; exv = 0; } else { exu /= exl; exv /= exl; }
+      const ezu = -exv, ezv = exu;
+      const rx = aw.rx;
+      const rz = aw.rz * stretch;
+
+      capBoneRef = firstSkinOf(host);
+      const lift = (loopLift.get(host) ?? 0) + 0.0012;
+      const segs = 16;
+      const ringCol = aw.ringKind === 'cartilage' ? AIRWAY_CARTILAGE : AIRWAY_MUCOSA;
+      const centerV = add(au, av, AIRWAY_LUMEN, lift);
+      if (capBoneRef >= 0) ties.push(centerV, capBoneRef);
+      const vOuter: number[] = [];
+      const vWall: number[] = [];
+      const vInner: number[] = [];
+      for (let i = 0; i < segs; i++) {
+        const ang = (i / segs) * Math.PI * 2;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const dx = exu * ca * rx + ezu * sa * rz;
+        const dy = exv * ca * rx + ezv * sa * rz;
+        const rl = Math.hypot(dx, dy) || 1;
+        const ix = -(plane.ux * (dx / rl) + plane.vx * (dy / rl));
+        const iy = -(plane.uy * (dx / rl) + plane.vy * (dy / rl));
+        const iz = -(plane.uz * (dx / rl) + plane.vz * (dy / rl));
+        vOuter.push(add(au + dx * 1.28, av + dy * 1.28, FLESH, lift - 0.00008));
+        vWall.push(add(au + dx, av + dy, ringCol, lift + 0.00010));
+        vInner.push(add(au + dx * 0.68, av + dy * 0.68, AIRWAY_LUMEN, lift, fx * 0.4 + ix * 0.9, fy * 0.4 + iy * 0.9, fz * 0.4 + iz * 0.9));
+      }
+      for (let i = 0; i < segs; i++) {
+        const j = (i + 1) % segs;
+        face(vOuter[i]!, vOuter[j]!, vWall[j]!);
+        face(vOuter[i]!, vWall[j]!, vWall[i]!);
+        face(vWall[i]!, vWall[j]!, vInner[j]!);
+        face(vWall[i]!, vInner[j]!, vInner[i]!);
+        face(centerV, vInner[i]!, vInner[j]!);
       }
     }
   }
@@ -1567,13 +3581,19 @@ function buildCap(
     let host: Loop | null = null;
     for (let o = 0; o < outers.length; o++) {
       if (contains(outers[o]!, x, y)) {
-        host = outers[o]!;
-        break;
+        if (!host || outers[o]!.area < host.area) host = outers[o]!;
       }
     }
-    if (!host || openLoops.has(host) || (!sealGaps && (holes.get(host)?.some(h => contains(h, x, y)) ?? false))) continue;
+    if (!host) continue;
+    if (openLoops.has(host)) {
+      if (!useAnatomical) continue;
+      const cHoles = anatomicalHoles?.get(host);
+      if (cHoles && cHoles.some(h => polyContains(h.x, h.y, x, y))) continue;
+    } else if (!sealGaps && (holes.get(host)?.some(h => contains(h, x, y)) ?? false)) {
+      continue;
+    }
     capBoneRef = firstSkinOf(host);
-    const lift = 0.0015;
+    const lift = 0.0020;
     const centre = add(x, y, MARROW, lift);
     if (capBoneRef >= 0) ties.push(centre, capBoneRef);
     const inner: number[] = [];
@@ -1592,7 +3612,7 @@ function buildCap(
     }
   }
 
-  return { start, nx: fx, ny: fy, nz: fz, ties, openNodes, rawUV };
+  return { start, nx: fx, ny: fy, nz: fz, ties, openNodes, cavityEntries, barrierNodes, rawUV };
 }
 
 function find(parent: Int32Array, i: number): number {
@@ -1693,9 +3713,11 @@ function finish(
   };
   let write = 0;
   let newCapStart = 0;
+  let skinVertEnd = 0;
   // Three passes: skin, prior cuts' caps, then this cut's cap. Old and new caps stay in group 1, while capCenter/capArea
   // and packed UV shifting operate only on the newly emitted cap triangles starting at `newCapStart`.
   for (let pass = 0; pass < 3; pass++) {
+    if (pass === 1) skinVertEnd = vertexCount;
     if (pass === 2) newCapStart = write;
     for (let t = 0; t < total; t += 3) {
       if (slot && slot[rootOf[src[t]!]!] !== which) continue;
@@ -1713,7 +3735,10 @@ function finish(
       }
     }
   }
-  if (!local) vertexCount = side.vertexCount;
+  if (!local) {
+    vertexCount = side.vertexCount;
+    skinVertEnd = side.sourceVertices;
+  }
 
   const n = vertexCount;
   const attrs = list.map((a, k) => {
@@ -1891,6 +3916,18 @@ function finish(
       }
     }
   }
+  let cavityArea = 0;
+  for (let i = 0; i < cap.cavityEntries.length; i++) {
+    const entry = cap.cavityEntries[i]!;
+    if (!slot || slot[rootOf[entry.node]!] === which) cavityArea += entry.area;
+  }
+  let hasBarrier = false;
+  for (let i = 0; i < cap.barrierNodes.length; i++) {
+    if (!slot || slot[rootOf[cap.barrierNodes[i]!]!] === which) {
+      hasBarrier = true;
+      break;
+    }
+  }
   if (hasCavity) g.userData.hasCavity = true;
   const hasLining = buildLining && skinCount > 0 && (hasCavity || alwaysLining || hadLining);
   if (hasLining) {
@@ -1898,10 +3935,11 @@ function finish(
     g.addGroup(0, skinCount, 2);
   }
 
-  const stride = Math.max(1, Math.floor(n / HULL_POINTS));
-  const samples = Math.ceil(n / stride);
+  const hullN = skinVertEnd >= 16 ? skinVertEnd : n;
+  const stride = Math.max(1, Math.floor(hullN / HULL_POINTS));
+  const samples = Math.ceil(hullN / stride);
   const hull = new Float32Array(samples * 3);
-  for (let i = 0, s = 0; i < n && s < samples; i += stride, s++) {
+  for (let i = 0, s = 0; i < hullN && s < samples; i += stride, s++) {
     hull[s * 3] = pos[i * 3]!;
     hull[s * 3 + 1] = pos[i * 3 + 1]!;
     hull[s * 3 + 2] = pos[i * 3 + 2]!;
@@ -1929,6 +3967,8 @@ function finish(
     capArea: area,
     hasCavity,
     hasLining,
+    cavityArea,
+    hasBarrier,
     cutLoopVertices,
   };
 }
@@ -2564,7 +4604,7 @@ function buildInteriorCaps(
         ? _loopCenter.distanceToSquared(options.headCenter) <= ((options.headRadius ?? 0.22) ** 2)
         : true;
       const isCranium = nearHead && outer.area >= (options?.headCenter ? 0.0018 : 0.0045);
-      const lift = 0.0015;
+      const lift = 0.0020;
       if (isCranium) {
         const wall = Math.min(0.007, minRadius * 0.22);
         const mid = insetLoopSafe(outer, cx, cy, wall * 0.5);

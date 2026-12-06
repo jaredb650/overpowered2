@@ -44,6 +44,7 @@ export function fillShot(s: ShotSpec, def: WeaponDef, damage: number, m: WeaponM
   s.penetrateKeep = undefined;
   s.penetrateWalls = undefined;
   s.armorPiercing = def.armorPiercing ?? false;
+  s.shieldMode = undefined;
   s.load = def.load;
   s.armour = def.armour;
   s.falloff = REACH_ON ? def.falloff : undefined;

@@ -15,6 +15,7 @@
  *  - Chatter facts & events: holds `twinsUp` while a pair is alive, emits `overtime:troop` and `overtime:disconnect`.
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../models';
 import { HumanoidBone as B } from '../../../../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../../../core/contracts';
 import type { EnemyInstance } from '../../../../core/gameplay';
@@ -216,6 +217,46 @@ export function attachLinkedGear(char: CharacterInstance): LinkedGearRig {
     depthWrite: false,
     toneMapped: false,
   });
+
+  // Baked SDF Linked Pair (`ot_linked`): bone-white & obsidian armor, dual-bar cyan visor, twin stub antennae,
+  // 360-deg neural collar, and 5-vertebra dorsal spine are sculpted in. Mount only flush pulsing state emitters
+  // so `applyLinkedRigVisual` smoothly shifts cyan <-> berserk crimson strobe <-> dead dark!
+  if (char.archetype === 'ot_linked') {
+    const s = 1.02;
+    const headRig = new THREE.Group();
+    headRig.name = 'linkedPair_headTips';
+    for (const side of [-1, 1] as const) {
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 10, 8), stripMat);
+      tip.position.set(side * 0.158 * s, 0.345 * s, -0.095 * s);
+      headRig.add(tip);
+      const halo = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 10, 8), haloMat);
+      halo.position.copy(tip.position);
+      headRig.add(halo);
+    }
+    const neckRig = new THREE.Group();
+    neckRig.name = 'linkedPair_collarRing';
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.136 * s, 0.0085, 8, 28), stripMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 0.014 * s, -0.006 * s);
+    neckRig.add(ring);
+    const ringHalo = new THREE.Mesh(new THREE.TorusGeometry(0.139 * s, 0.016, 8, 28), haloMat);
+    ringHalo.rotation.x = Math.PI / 2;
+    ringHalo.position.copy(ring.position);
+    neckRig.add(ringHalo);
+
+    const chestRig = new THREE.Group();
+    chestRig.name = 'linkedPair_spineNodes';
+    for (const side of [-1, 1] as const) {
+      const bar = cyl(0.0085, 0.0085, 0.115 * s, 8, stripMat, side * 0.088 * s, (1.385 - 1.25) * s, -0.200 * s);
+      chestRig.add(bar);
+      const bHalo = cyl(0.016, 0.016, 0.125 * s, 8, haloMat, side * 0.088 * s, (1.385 - 1.25) * s, -0.202 * s);
+      chestRig.add(bHalo);
+    }
+    char.attachProp(B.head, headRig, true);
+    char.attachProp(B.neck, neckRig, true);
+    char.attachProp(B.chest, chestRig, true);
+    return { stripMat, haloMat, mode: 'linked', intensity: 3.0, phase: 0 };
+  }
 
   // 1. Head bone: brushed-steel mastoid plates behind both ears + occipital bridge + sync aerial stub.
   // Positioned right behind the ears & beneath/along the helmet rim so they read cleanly from side, 3/4, back, and front.
@@ -655,6 +696,7 @@ export class LinkedPairSystem {
   // -------------------------------------------------------------------------------------------
 
   private makeMember(enemy: Enemy, soldier: Soldier | null, slot: 0 | 1): LinkedMember {
+    swapEnemyArchetype(enemy, this.ctx, 'ot_linked', { clearPlates: true });
     const rig = attachLinkedGear(enemy.char);
     return {
       enemy,
