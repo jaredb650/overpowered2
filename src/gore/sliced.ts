@@ -18,7 +18,10 @@ import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
 import { ARCHETYPES } from '../characters/archetypes';
 import { HumanoidBone } from '../characters/rig';
+import { flareCut, mergeSides, peelSideOf, PeelTuning, regionNear, ribCrossings } from './peel';
 
+const ARM_L: ReadonlySet<string> = new Set(['armL', 'forearmL', 'handL']);
+const ARM_R: ReadonlySet<string> = new Set(['armR', 'forearmR', 'handR']);
 const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
 
 export const SliceTuning = {
@@ -173,6 +176,10 @@ export class Half implements BurningPiece {
   ccd = false;
   /** Held kinematic through a katana slice's long hold (`KatanaSlice`): it turns dynamic as it lets go. */
   still = false;
+  /** A katana peel's hinge this piece is in (`SliceField.cutPeel`): the base, or one of the two tops. */
+  peel: PeelHinge | null = null;
+  /** Its turn as it lets go, rad/s: a peel's top folding out. Zero for every other piece (none is set). */
+  readonly spin = new THREE.Vector3();
   /** Stake pins attached to this half so waking a frozen pinned half restores its joints. */
   readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3 }[] = [];
   constructor(readonly mesh: THREE.Mesh, readonly side: CutSide) {}
@@ -199,6 +206,24 @@ export class Half implements BurningPiece {
     mesh.setColorAt(0, burnTint(_tint, amount, 0, this.born));
     mesh.instanceColor!.needsUpdate = true;
   }
+}
+
+/**
+ * A katana peel (`sliceOpts.hinge`): the base (his hips and legs) and the two tops cut apart down to it, each top held to
+ * the base by one revolute joint at its own outer edge of his waist, so they fold out from the cut like a book opening.
+ */
+export class PeelHinge {
+  readonly joints: RAPIER.ImpulseJoint[] = [];
+  /** Where each top's joint is, in the base's frame and in the top's (the same point when it was cut), for checks. */
+  readonly onBase: THREE.Vector3[] = [];
+  readonly onTop: THREE.Vector3[] = [];
+  /** The axis each top turns out about (world, as cut), and his waist's centre at the cut and its up, for checks. */
+  readonly axes: THREE.Vector3[] = [];
+  readonly centre = new THREE.Vector3();
+  readonly up = new THREE.Vector3();
+  /** Level, square to the cut, towards the first top. */
+  readonly out = new THREE.Vector3();
+  constructor(readonly base: Half, readonly tops: Half[]) {}
 }
 
 const _v = new THREE.Vector3();
@@ -632,6 +657,11 @@ export class SliceField {
     burn: number, machine: boolean,
   ): Half[] {
     const { fx } = this.ctx;
+    this.lastPeel = null;
+    if (opts.hinge) {
+      const peeled = this.cutPeel(char, point, normal, damage, opts, burn, machine);
+      if (peeled) return peeled;
+    }
     const made = this.halves.length;
     const planes: CutPlane[] = [{ point, normal: normal.clone().normalize() }];
     for (const m of (opts.more ?? []).slice(0, KatanaSlice.maxMore)) planes.push({ point: m.point, normal: m.normal.clone().normalize() });
@@ -645,6 +675,8 @@ export class SliceField {
     const started = performance.now();
     if (!job) {
       job = this.newJob(char, planes, machine);
+      // Revealed: his ribs cut through on the kill's plane (a precut, made before anyone asked, has none).
+      if (opts.reveal && !machine) ribCrossings(char, job.planes[0]!.point, job.planes[0]!.normal, job.crossings[0]!);
     }
     while (!job.finished) this.stepJob(job);
     this.lastCutMs = performance.now() - started;
@@ -664,6 +696,11 @@ export class SliceField {
       if (slide.lengthSq() < 1e-4) slide.set(1, 0, 0);
       slide.normalize();
       const aboveIsUpper = result.above[0]!.origin.y >= result.below[0]!.origin.y;
+      // Revealed: the skin's lip along both edges turned out.
+      if (opts.reveal && !machine) {
+        flareCut(result.above[0]!);
+        flareCut(result.below[0]!);
+      }
       result.above.forEach((side, i) => this.spawn(side, skin, slide, n, 1, damage, aboveIsUpper && i === 0, burn, machine, parting));
       result.below.forEach((side, i) => this.spawn(side, skin, slide, n, -1, damage, !aboveIsUpper && i === 0, burn, machine, parting));
       // The speeds asked for are the speeds it gets along their lines: the blade's own carry (`spawn` adds 0.4 of
@@ -728,6 +765,202 @@ export class SliceField {
     job.dispose();
     this.enforce();
     return this.halves.slice(made);
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // The banana peel (`sliceOpts.hinge`, gore/peel.ts)
+  // -------------------------------------------------------------------------------------------
+
+  private readonly peels: PeelHinge[] = [];
+  /** The last peel made, for gore's reveal and for checks. Null after a cut that made none. */
+  lastPeel: PeelHinge | null = null;
+
+  /** Hinged cuts whose joints are still in the world. For checks. */
+  get hinges(): number {
+    return this.peels.length;
+  }
+
+  /**
+   * A cut that stops at the low end and folds open there. A full plane from his belly to his shoulder would go on down
+   * through a leg, so it is two cuts: his waist across (`up`, through the hinge), which takes his hips and legs off as the
+   * base, then the kill's plane through the rest only. A forearm or hand hanging below the waist is put back with the top
+   * it belongs to, a leg (and the gear on it) stays with the base. Each top is held to the base at its outer edge of the
+   * waist by a revolute joint about the line the two planes meet on, and turns out about it as it lets go. Null when it
+   * cannot be made (not a man's rig, a plane square to his trunk, a cut that misses), and the caller cuts as before.
+   */
+  private cutPeel(
+    char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, opts: NonNullable<DamageInfo['sliceOpts']>,
+    burn: number, machine: boolean,
+  ): Half[] | null {
+    if (char.rig.bones[HumanoidBone.spine]?.name !== 'spine' || char.severed.has('abdomen') || char.severed.has('chest')) return null;
+    const hinge = typeof opts.hinge === 'object' ? opts.hinge : {};
+    char.root.updateMatrixWorld(true);
+    const n = normal.clone().normalize();
+    const hips = new THREE.Vector3().setFromMatrixPosition(char.bones[HumanoidBone.hips]!.matrixWorld);
+    const spine = new THREE.Vector3().setFromMatrixPosition(char.bones[HumanoidBone.spine]!.matrixWorld);
+    const chest = new THREE.Vector3().setFromMatrixPosition(char.bones[HumanoidBone.chest]!.matrixWorld);
+    const neck = new THREE.Vector3().setFromMatrixPosition(char.bones[HumanoidBone.neck]!.matrixWorld);
+    const up = neck.clone().sub(hips).normalize();
+    // Level across him and square to the cut: the way the first top folds.
+    const out = n.clone().addScaledVector(up, -n.dot(up));
+    if (out.lengthSq() < 0.09) return null;
+    out.normalize();
+    // The hinge's centre: where the caller says, or on his trunk's line at the kill point's height kept in his belly
+    // (between his spine bone and his chest bone); either way on the cut plane.
+    const centre = new THREE.Vector3();
+    if (hinge.at) centre.copy(hinge.at);
+    else {
+      const h = THREE.MathUtils.clamp(_v.copy(point).sub(hips).dot(up), spine.clone().sub(hips).dot(up) - 0.03, chest.clone().sub(hips).dot(up));
+      centre.copy(hips).addScaledVector(up, h);
+    }
+    centre.addScaledVector(n, -_v.copy(centre).sub(point).dot(n));
+
+    this.dropJob(char);
+    const started = performance.now();
+    const geometry = char.bakePose();
+    const weld = this.weldFor(char, geometry);
+    const waist = cutMesh(geometry, centre, up, machine ? [] : this.crossings(char, centre, up), weld, 32);
+    geometry.dispose();
+    const drop = (sides: CutSide[]): null => {
+      for (const sd of sides) sd.geometry.dispose();
+      return null;
+    };
+    if (waist.above.length === 0 || waist.below.length === 0) return drop([...waist.above, ...waist.below]);
+    const topParts: CutSide[] = [];
+    const baseParts: CutSide[] = [];
+    // The main pieces lead: the top's frame is the trunk's above the waist, the base's the hips'.
+    for (const [list, above] of [[waist.above, true], [waist.below, false]] as const) {
+      list.forEach((sd, i) => {
+        const where = i === 0 ? (above ? 'top' : 'base') : peelSideOf(regionNear(char, _v.copy(sd.origin)), above);
+        (where === 'top' ? topParts : baseParts).push(sd);
+      });
+    }
+    // The largest island of a side leads its piece (its cut face is the trunk's).
+    topParts.sort((a, b) => (a === waist.above[0] ? -1 : b === waist.above[0] ? 1 : 0));
+    baseParts.sort((a, b) => (a === waist.below[0] ? -1 : b === waist.below[0] ? 1 : 0));
+    const top = mergeSides(topParts);
+    const base = mergeSides(baseParts);
+
+    // The kill's plane through the top alone, with the bones it crosses above his waist and, revealed, his ribs.
+    const crossing: BoneCrossing[] = machine ? [] : this.crossings(char, centre, n).filter(c => (c.x - centre.x) * up.x + (c.y - centre.y) * up.y + (c.z - centre.z) * up.z > 0.005);
+    if (opts.reveal && !machine) ribCrossings(char, centre, n, crossing);
+    const local = crossing.map(c => ({ x: c.x - top.origin.x, y: c.y - top.origin.y, z: c.z - top.origin.z, radius: c.radius }));
+    const split = cutMesh(top.geometry, _v.copy(centre).sub(top.origin), n, local, weldTable(top.geometry), 32);
+    top.geometry.dispose();
+    if (split.above.length === 0 || split.below.length === 0 || split.loops === 0) return drop([...split.above, ...split.below, base]);
+    for (const sd of [...split.above, ...split.below]) sd.origin.add(top.origin);
+    // The plane runs on past him: an arm held out in front of him (a rifle's grip) is cut by it too. An arm's pieces go
+    // whole with the top that has its shoulder; the rest by their side, the largest leading.
+    const shoulderSide = (bone: number): boolean => _v.setFromMatrixPosition(char.bones[bone]!.matrixWorld).sub(centre).dot(n) > 0;
+    const leftAbove = shoulderSide(HumanoidBone.upperArmL);
+    const rightAbove = shoulderSide(HumanoidBone.upperArmR);
+    const partsA: CutSide[] = [split.above[0]!];
+    const partsB: CutSide[] = [split.below[0]!];
+    for (const [list, above] of [[split.above, true], [split.below, false]] as const) {
+      list.forEach((sd, i) => {
+        if (i === 0) return;
+        const region = regionNear(char, sd.origin);
+        const side = ARM_L.has(region) ? leftAbove : ARM_R.has(region) ? rightAbove : above;
+        (side ? partsA : partsB).push(sd);
+      });
+    }
+    const a = mergeSides(partsA);
+    const b = mergeSides(partsB);
+    this.lastCutMs = performance.now() - started;
+    // Torn open: the skin's lip along both edges turned out (the energy blade's too: its burn starts at the cut face).
+    if (opts.reveal && !machine) {
+      flareCut(a);
+      flareCut(b);
+    }
+
+    // The pieces, held still through the hold and let go together.
+    const parting: Parting = { hold: THREE.MathUtils.clamp(opts.hold ?? SliceTuning.holdSeconds, 0, KatanaSlice.holdMax), part: 0, slide: 0, pin: true };
+    const skin = char.skinMaterial;
+    const made = this.halves.length;
+    const baseHalf = this.spawn(base, skin, _v2.set(0, 0, 0), up, -1, damage, false, burn, machine, parting);
+    const topA = this.spawn(a, skin, _v2.set(0, 0, 0), n, 1, damage, false, burn, machine, parting);
+    const topB = this.spawn(b, skin, _v2.set(0, 0, 0), n, -1, damage, false, burn, machine, parting);
+    // The base goes over with the blade a little; the tops are what move.
+    baseHalf.slide.copy(damage.dir).addScaledVector(up, -damage.dir.dot(up)).clampLength(0, 1).multiplyScalar(0.3);
+
+    while (this.peels.length >= PeelTuning.maxHinges) this.dissolve(this.peels[0]!);
+    const peel = new PeelHinge(baseHalf, [topA, topB]);
+    peel.centre.copy(centre);
+    peel.up.copy(up);
+    peel.out.copy(out);
+    const angle = THREE.MathUtils.clamp(hinge.angle ?? PeelTuning.angle, 0.2, PeelTuning.angleMax);
+    const spin = THREE.MathUtils.clamp(hinge.spin ?? PeelTuning.spin, 0, PeelTuning.spinMax);
+    const halfWidth = (char.rig.bones[HumanoidBone.spine]!.hit?.radius ?? 0.135) * PeelTuning.pivotOut;
+    const { R, world } = this.ctx.physics;
+    [topA, topB].forEach((t, i) => {
+      const sign = i === 0 ? 1 : -1;
+      // Its pivot, and the line it turns about: square to his trunk and to the way it folds. Out towards its own outer edge
+      // of the waist, so its inner edge parts first, but never past half way to its middle: a top whose weight sat inside
+      // its pivot (the one with his head, whose middle is near his spine) was held shut by its own weight.
+      const reach = Math.max(0, _v.copy(t.side.origin).sub(centre).dot(out) * sign);
+      const pivot = new THREE.Vector3().copy(centre).addScaledVector(out, sign * THREE.MathUtils.clamp(reach * 0.5, 0.02, halfWidth));
+      const axis = new THREE.Vector3().crossVectors(up, out).multiplyScalar(sign).normalize();
+      const onBase = pivot.clone().sub(baseHalf.side.origin);
+      const onTop = pivot.clone().sub(t.side.origin);
+      const joint = world.createImpulseJoint(R.JointData.revolute(onBase, onTop, axis), baseHalf.body!, t.body!, true) as RAPIER.RevoluteImpulseJoint;
+      // Outward is positive about this axis (`peel.test.ts` measures it). Limits set on the joint data are not read for a
+      // revolute joint: they are set on the joint.
+      joint.setLimits(-PeelTuning.inward, angle);
+      joint.setContactsEnabled(false);
+      peel.joints.push(joint);
+      peel.onBase.push(onBase);
+      peel.onTop.push(onTop);
+      peel.axes.push(axis);
+      // Turning out about the pivot as it lets go, and moving as that turn moves it, so the joint has nothing to undo.
+      t.spin.copy(axis).multiplyScalar(spin);
+      t.slide.crossVectors(t.spin, _v.copy(t.side.origin).sub(pivot)).clampLength(0, KatanaSlice.maxSpeed);
+      // The tops meet along the cut and would push each other off: they touch the world and loose pieces only.
+      t.body!.collider(0).setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib));
+      t.peel = peel;
+    });
+    baseHalf.peel = peel;
+    this.peels.push(peel);
+    this.lastPeel = peel;
+
+    const { fx } = this.ctx;
+    if (machine) {
+      fx.sparks(point, n, 14, 0xffd080);
+      fx.sparks(point, _d.copy(n).negate(), 14, 0xffd080);
+      this.ctx.audio?.play('impact_armor', { position: point, volume: 0.9, pitch: 0.85 });
+    } else if (burn >= FireTuning.sootFrom && !damage.vaporize) {
+      fx.embers(point, 4, 0.3);
+    } else if (damage.vaporize) {
+      fx.sparks(point, n, 14, 0xffb060);
+      fx.sparks(point, _d.copy(n).negate(), 14, 0xffb060);
+    } else {
+      fx.bloodJet(point, _d.copy(damage.dir), 0.5);
+      this.blood.fan(point, damage.dir, 1.25);
+      this.blood.castOff(point, damage.dir, 0.9 + Math.random() * 0.6);
+      this.blood.splatterAlong(point, damage.dir, 5, 7, 0.6);
+      this.blood.spray(point, damage.dir, 10, 9, 0.5, 0.12);
+    }
+    if (machine || damage.vaporize) this.ctx.render.lights?.flash(point, 0xffa860, 4, 5, 0.25);
+    this.enforce();
+    return this.halves.slice(made);
+  }
+
+  /** A peel's joints leave the world and its pieces go on free (one of them frozen, gone, or the hinge cap reached). */
+  private dissolve(peel: PeelHinge): void {
+    const world = this.ctx.physics.world;
+    for (const j of peel.joints) if (j.isValid()) world.removeImpulseJoint(j, true);
+    peel.joints.length = 0;
+    peel.base.peel = null;
+    for (const t of peel.tops) t.peel = null;
+    const i = this.peels.indexOf(peel);
+    if (i >= 0) this.peels.splice(i, 1);
+    if (this.lastPeel === peel) this.lastPeel = null;
+  }
+
+  /** Every piece of a peel has lain calm `settle` seconds (or has no body): only then may one of them be frozen. */
+  private peelCalm(peel: PeelHinge, settle: number): boolean {
+    if (peel.base.body && peel.base.calm <= settle) return false;
+    for (const t of peel.tops) if (t.body && t.calm <= settle) return false;
+    return true;
   }
 
   /**
@@ -878,6 +1111,8 @@ export class SliceField {
   }
 
   private freeze(h: Half): void {
+    // A peel's joints go before its body does: the world would drop them with the body, leaving the handles dangling.
+    if (h.peel) this.dissolve(h.peel);
     if (h.body) this.ctx.physics.world.removeRigidBody(h.body);
     h.body = null;
     h.ccd = false;
@@ -935,6 +1170,7 @@ export class SliceField {
         // Halves of a body fall the way a body does, on the tempo dial.
         body.setGravityScale(RagTuning.gravityScale, true);
         body.setLinvel(h.slide, true);
+        if (h.spin.lengthSq() > 0) body.setAngvel(h.spin, true);
       }
       body.translation(h.p);
       body.rotation(h.q);
@@ -956,7 +1192,8 @@ export class SliceField {
       if (h.v.lengthSq() < t.calmSpeed * t.calmSpeed && h.releaseAt === 0) h.calm += dt;
       else h.calm = 0;
       // A burning half floats until it is gone.
-      if (h.vapor < 0 && (h.calm > t.settle || h.age > t.maxSimTime)) this.freeze(h);
+      // A peel's pieces are frozen together, once all of them lie calm: the base frozen first would let the tops go.
+      if (h.vapor < 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
     }
   }
 
@@ -1152,6 +1389,9 @@ export class SliceField {
     for (const h of this.halves) this.remove(h);
     this.halves = [];
     this.nextEnforce = 0;
+    // Every peel went with its pieces (`freeze`); none is left with joints in the world.
+    for (const p of [...this.peels]) this.dissolve(p);
+    this.lastPeel = null;
     for (const j of this.jobs) j.dispose();
     this.jobs.length = 0;
   }

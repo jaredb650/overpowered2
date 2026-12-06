@@ -458,6 +458,37 @@ const scenarios: Record<string, Scenario> = {
       if (f === 100) cut(r[2]!, v(0, 1, 0.15), 0.9, v(-1, 0, 0));
     },
   },
+  /**
+   * The banana peel (gore/peel.ts): one man cut at frame 20 from his navel up and out through his trapezius (`trap=R` his
+   * right, the default, or `L`), the plane holding his front-to-back line, with `sliceOpts.hinge` and `reveal`. `energy=1`
+   * the energy blade; `reveal=0` and `hinge=0` leave either out.
+   */
+  peel: {
+    camera: [0.1, 1.62, 1.3, 0, 1.15, 0],
+    setup(s) {
+      s.place(0, 0);
+    },
+    frame(s, f) {
+      if (f !== 20) return;
+      const q = new URLSearchParams(location.search);
+      const c = s.row[0]!;
+      c.root.updateMatrixWorld(true);
+      const at = (b: number) => new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
+      const forward = new THREE.Vector3().setFromMatrixColumn(c.root.matrixWorld, 2).setY(0).normalize();
+      const navel = at(B.spine).addScaledVector(forward, 0.12).add(v(0, 0.02, 0));
+      const side = q.get('trap') === 'L' ? B.upperArmL : B.upperArmR;
+      const trap = at(B.neck).lerp(at(side), 0.45);
+      const along = trap.clone().sub(navel).normalize();
+      const normal = new THREE.Vector3().crossVectors(along, forward).normalize();
+      const opts: NonNullable<DamageInfo['sliceOpts']> = {};
+      if (q.get('hinge') !== '0') opts.hinge = true;
+      if (q.get('reveal') !== '0') opts.reveal = true;
+      s.gore.slice(c, navel, normal, {
+        amount: 200, type: 'slash', point: navel.clone(), dir: along.clone(), force: 15, source: 'katana', bone: B.spine,
+        slicePlaneNormal: normal, sliceOpts: opts, vaporize: q.get('energy') === '1' || undefined,
+      });
+    },
+  },
   shootcorpse: {
     camera: [1.2, 1.6, 4, 0, 0.5, -3.6],
     setup(s) {

@@ -34,7 +34,8 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { SliceField } from './sliced';
+import { SliceField, type Half } from './sliced';
+import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
 import { SpurtField } from './spurt';
@@ -549,6 +550,10 @@ const _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3();
 /** The katana methods' own (eviscerate and the rest use the _v ones). */
 const _kDir = new THREE.Vector3();
+/** A piece's box, its three sides added: which pieces of a cut are the big ones. */
+function boxSize(h: Half): number {
+  return h.side.max.x - h.side.min.x + h.side.max.y - h.side.min.y + h.side.max.z - h.side.min.z;
+}
 const _kOut = new THREE.Vector3();
 const _kAt = new THREE.Vector3();
 const _tear = newTearPlan();
@@ -4129,6 +4134,8 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.forget(char);
     // His cut lines go with him: the pieces have the cut faces now.
     this.katana.forget(char);
+    // A katana cut torn open (gore/peel.ts): what spills out of it, from the pieces it left.
+    if (damage.sliceOpts?.reveal && halves.length >= 2) this.reveal(char, halves, point, normal, damage, burn, machine);
     if (!machine) {
       this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
@@ -4142,6 +4149,44 @@ export class Gore implements GoreSystem {
   // -------------------------------------------------------------------------------------------
   // Katana executions (katana.ts, sliced.ts). Single player only: nothing here is sent.
   // -------------------------------------------------------------------------------------------
+
+  /**
+   * The cut burst open (`sliceOpts.reveal`): a peel's base and tops, or the lowest piece of any other cut and the two
+   * biggest off it, handed to `revealCut` with the cut's low end, the way out of it and up along it. The top that keeps his
+   * head goes first: the strand of gut hangs from it.
+   */
+  private reveal(char: CharacterInstance, halves: readonly Half[], point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo, burn: number, machine: boolean): void {
+    const peel = this.sliced.lastPeel;
+    const n = _kOut.copy(normal).normalize();
+    let base: Half;
+    let tops: Half[];
+    const up = new THREE.Vector3();
+    const low = new THREE.Vector3();
+    if (peel && halves.includes(peel.base)) {
+      base = peel.base;
+      tops = [...peel.tops];
+      up.copy(peel.up);
+      low.copy(peel.centre);
+    } else {
+      base = halves.reduce((a, b) => (b.side.origin.y < a.side.origin.y ? b : a));
+      tops = halves.filter(h => h !== base).sort((a, b) => boxSize(b) - boxSize(a)).slice(0, 2);
+      up.set(0, 1, 0);
+      low.copy(point);
+    }
+    // Up along the cut, and level across it.
+    up.addScaledVector(n, -up.dot(n));
+    if (up.lengthSq() < 1e-4) up.set(0, 1, 0);
+    up.normalize();
+    const out = new THREE.Vector3().copy(n).setY(0);
+    if (out.lengthSq() < 1e-4) out.copy(damage.dir).setY(0);
+    out.normalize();
+    const head = _kAt.setFromMatrixPosition(char.bones[HumanoidBone.head]?.matrixWorld ?? char.bones[0]!.matrixWorld);
+    tops.sort((a, b) => _v.copy(a.side.origin).distanceToSquared(head) - _v.copy(b.side.origin).distanceToSquared(head));
+    revealCut(
+      { ctx: this.ctx, blood: this.blood, chunks: this.chunks, ropes: this.ropes, spurts: this.spurts }, char,
+      { base, tops, low, out, up }, damage, burn >= FireTuning.sootFrom, machine,
+    );
+  }
 
   /** Works his slice out ahead on these planes, one a frame, from his pose now (`SliceField.precut`). */
   precut(char: CharacterInstance, planes: readonly CutPlane[]): void {

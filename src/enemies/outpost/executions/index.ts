@@ -1205,7 +1205,7 @@ export class Executions {
       this.slicePoint.copy(d.point);
       this.sliceNormal.copy(_n);
       this.sliceAt = run.t;
-      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined) {
+      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal) {
         const opts: SliceOpts = {};
         if (spec.more) opts.more = spec.more.map(pl => {
           const point = new THREE.Vector3();
@@ -1216,6 +1216,11 @@ export class Executions {
         if (spec.hold !== undefined) opts.hold = spec.hold;
         if (spec.part !== undefined) opts.part = spec.part;
         if (spec.slide !== undefined) opts.slide = spec.slide;
+        if (spec.hinge) {
+          const h = spec.hinge === true ? {} : spec.hinge;
+          opts.hinge = { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined };
+        }
+        if (spec.reveal) opts.reveal = true;
         (d as DamageWithSlice).sliceOpts = opts;
       }
     }
@@ -1900,7 +1905,7 @@ type MaybeGore = {
 };
 
 /** `DamageInfo.sliceOpts` (piece E3): more planes, the hold, the speeds apart and along the cut. */
-type SliceOpts = { more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number };
+type SliceOpts = NonNullable<DamageInfo['sliceOpts']>;
 type DamageWithSlice = DamageInfo & { sliceOpts?: SliceOpts };
 
 /**
