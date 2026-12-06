@@ -974,11 +974,13 @@ export class Gore implements GoreSystem {
           for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse);
         }
         this.strike(existing.rag, options, MuscleTuning.corpseImpact);
+        if (options?.throw) existing.rag.shove(_v.copy(options.throw).multiplyScalar(existing.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
       }
       return;
     }
     const body = this.adopt(char);
     this.startRag(body, options);
+    if (options?.throw && body.rag) body.rag.shove(_v.copy(options.throw).multiplyScalar(body.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
   }
 
   collapse(char: CharacterInstance, options?: CollapseOptions): void {
@@ -1240,7 +1242,7 @@ export class Gore implements GoreSystem {
     // knockdown starts at would be.
     if (options.velocity) {
       _v.copy(options.velocity).sub(drive.drift);
-      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), RagTuning.maxBlastSpeed);
+      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
     }
     muscle.endStand(options.topple === undefined && !options.impulses ? 'thrown' : 'momentum');
     muscle.startReflex(reflex);

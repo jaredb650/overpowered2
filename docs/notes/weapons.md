@@ -2,6 +2,45 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Air kicks: flying side kick and flying knee (2026-12-05)
+
+F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall run, a slide and the look-down
+stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
+source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**,
+unchanged (W used to give the dive kick too). W + A/D is a side kick unless the strafe is carrying you more sideways than forward
+(the tornado's own test, `|lateral speed| > max(2, forward speed x 0.9)`); S + A/D is the tornado.
+
+| | Dive kick (unchanged) | Flying side kick | Flying knee |
+|---|---|---|---|
+| Free launch, nothing in range | forward max(fwd + 8.5, 16.5) m/s, up 2.8, full gravity | forward clamp(fwd + 10, 23, 30) m/s, up 0.8, 85 % of gravity held off for 0.34 s | hop: forward max(fwd, 6) m/s, up 3.2 |
+| Over 0.42 s from a level start (test) | 6.9 m forward, peak 0.10 m, ends 1.7 m lower | 9.6 m forward, peak 0.01 m, ends 0.36 m lower | 2.3 m forward in 0.38 s |
+| Homing | 7.2 m, dot 0.48, 17.5 m/s | 9.5 m, dot 0.62 (narrower), 22 m/s | 4.2 m, dot 0.5, 12 m/s |
+| Damage, force | 65, 300 | 85, 380 (a `heavy` kick: Riot shield stays open longer) | 65, 300 |
+| Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up | 1.3 m/s away, 10.6 up |
+| On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | chest rises 3.1 m, peaks at 0.7 s, drifts 1.1 m |
+| Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
+
+All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
+connecting gives it back. The knee's strike direction is 0.3 along the kick and 1 straight up, so the damage model throws the man
+up along it: `spartaKick` reads `KICK_THROW[source]` (away, up, topple per unit of weight) and gives the knee's chest impulse the
+same tilt. A kill by either new kick is thrown whole too (`RagdollOptions.throw`, which gore gives to a fresh ragdoll and to a
+body already on its muscles, where `velocity` did nothing: the first build's side-kick kill slid 3 m). Both throws may reach
+14 m/s (`KICK_THROW_MAX`; `KnockdownOptions.maxThrow` / `RagdollOptions.maxThrow`) where every other throw stays at the blast
+cap of 10. Sounds reuse `kick_swing` and `kick_hit`, with `stomp_impact` (side kick) or `hit_punch` (knee) under the hit.
+
+First person (`src/weapons/viewmodels/legs.ts`, `sideKickPose`, `kneePose`): the side kick chambers the right knee high, then
+drives the leg out from the lower right to the middle of the view with the toes turned left (blade of the foot first), the left
+leg glimpsed tucked at the bottom left. The knee swings the right thigh up from below so the knee rises into the lower middle of
+the view, the shin folded back under it; the leg is placed by its thigh and shin directions, not by the foot.
+
+Co-op: as the dive kick. A guest's hit goes out as a claim with its source (class `other`, as `diveKick`); the host's hit goes
+to every screen with source and full 3D direction (`hitWire.ts`), so each copy runs the same throw, the knock-up included. Kicks
+are not drawn on another player's body (nothing in `watch.ts` or `remote.ts` shows any kick), so neither new move is either.
+The new sources are listed with the kicks in `damage.ts` (`KICK_SOURCES`), `net/world/credit.ts` (`PLAYER_MADE`),
+`progression/hardware.ts` (`MELEE_SRC`, the Hydraulic Arm) and `enemies/outpost/chatter/kit.ts` (`KICK_SOURCES`). Tests:
+`src/weapons/melee/kick.test.ts`, "Air kick variations". Probe: `tools/scripts/air-kicks.mjs` (`AIRKICK=side|knee|dive`,
+`AIRKICK_MEASURE=1` for numbers).
+
 ## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
 
 Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so all three stack with each other and with `trommel12` (`src/core/gameplay.ts`, `src/weapons/data.ts`, `src/weapons/mods.ts`, `src/weapons/Weapons.ts`, `src/weapons/handling.ts`, `src/contracts/shop/data.ts`, `src/ui/screens/catalogue.ts`, `src/weapons/watch.ts`). `WEAPONS.buzzsaw.spread` (`0.012`) is untouched by all three.

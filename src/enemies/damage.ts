@@ -59,17 +59,39 @@ const STAGGER_MIN = 0.45;
 const STAGGER_MAX = 1.05;
 /** Seconds a Riot cop's shield stays kicked wide open after a front kick breaks his stance. */
 const SHIELD_BREAK_SECONDS = 2.4;
-/** Every melee kick move source (standard Sparta, dive kick, slide sweep, roundhouse, tornado, wall-run kick). */
+/**
+ * Every melee kick move source (standard Sparta, dive kick, flying side kick, flying knee, slide sweep, roundhouse, tornado,
+ * wall-run kick).
+ */
 const KICK_SOURCES: ReadonlySet<string> = new Set([
-  'kick', 'diveKick', 'slideKick', 'roundhouse', 'tornado', 'wallKick',
+  'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideKick', 'roundhouse', 'tornado', 'wallKick',
 ]);
+/** True for every kick move's damage source. */
+export const isKickSource = (source: string): boolean => KICK_SOURCES.has(source);
 const kickScale = (source: string): number => (
-  source === 'tornado' ? 1.52
-    : source === 'diveKick' ? 1.48
-      : source === 'wallKick' ? 1.35
-        : source === 'roundhouse' ? 1.18
-          : 1
+  source === 'sideKick' ? 1.75
+    : source === 'tornado' ? 1.52
+      : source === 'diveKick' ? 1.48
+        : source === 'flyingKnee' ? 1.4
+          : source === 'wallKick' ? 1.35
+            : source === 'roundhouse' ? 1.18
+              : 1
 );
+/**
+ * How a kick throws a standing man, per unit of weight (`spartaKick`): metres per second away along the strike, up, and the
+ * topple. The flying side kick throws flat and far; the flying knee throws him straight up (a knock-up you can shoot).
+ */
+const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: number }>> = {
+  sideKick: { away: 8.8, up: 1.5, topple: 3.4 },
+  flyingKnee: { away: 0.9, up: 7.6, topple: 0.8 },
+};
+const KICK_THROW_DEFAULT = { away: 7.6, up: 2.3, topple: 2.8 };
+/** Fastest those two kicks throw a whole body (m/s): above a blast's 10, at the Mattock slug's point-blank 13.5 to 15. */
+const KICK_THROW_MAX = 14;
+/** The flying knee's chest impulse goes this much along the strike and the rest straight up. */
+const KNEE_IMPULSE_AWAY = 0.3;
+const _kneeDir = new THREE.Vector3();
+const _kickThrow = new THREE.Vector3();
 /**
  * The Bellows' two hits (weapons/bellows.ts, numbers in `BELLOWS`): its shockwave, or a body it threw landing on another,
  * which throws a body whole; and its draw, which takes a living body off its feet limp, to be carried.
@@ -134,6 +156,8 @@ const RISE_PUSHED = 0.27;
 
 /** How a knockdown goes over, where the default from its direction and strength will not do. */
 interface Knock {
+  /** Fastest the launch may throw the whole body (m/s). Left out, `RagTuning.maxBlastSpeed`. */
+  maxThrow?: number;
   /** m/s on the upper body. Left out, along the hit by its strength. Null, none: it drops from the pose it is in. */
   topple?: THREE.Vector3 | null;
   /** How hard the limbs are thrown, along the knockdown's direction. Left out, by its strength. */
@@ -440,6 +464,7 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.react = undefined;
   _knock.led = false;
   _knock.posture = undefined;
+  _knock.maxThrow = undefined;
   return _knock;
 }
 
@@ -1563,7 +1588,7 @@ export class DamageModel {
       res.blocked = true;
       res.armour = 'broken';
       this.found.armour = 'broken';
-      const heavy = d.source === 'diveKick' || d.source === 'tornado' || d.source === 'wallKick' || isPunt(d);
+      const heavy = d.source === 'diveKick' || d.source === 'sideKick' || d.source === 'tornado' || d.source === 'wallKick' || isPunt(d);
       const openFor = heavy ? SHIELD_BREAK_SECONDS + 0.45 : SHIELD_BREAK_SECONDS;
       const hLen = Math.hypot(d.dir.x, d.dir.z);
       if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -1889,7 +1914,8 @@ export class DamageModel {
       const bone = d.bone ?? REGION_BONE[d.region ?? 'chest'] ?? 0;
       _v.copy(d.dir).multiplyScalar(force);
       const lift = KICK_SOURCES.has(d.source)
-        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'slideKick' ? 0.34 : 0.24)
+        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'slideKick' ? 0.34
+          : d.source === 'sideKick' ? 0.12 : d.source === 'flyingKnee' ? 0.1 : 0.24)
         : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
       this.m.ragdollOptions.impulses![0]!.bone = bone;
@@ -1901,6 +1927,16 @@ export class DamageModel {
       this.m.ragdollOptions.impulses![0]!.torque = undefined;
     }
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
+    // The flying side kick and the flying knee throw what they kill whole, as they throw the living (`spartaKick`).
+    const throwOf = d ? KICK_THROW[d.source] : undefined;
+    if (d && throwOf && !e.def.machine && !e.isBoss) {
+      const hLen = Math.hypot(d.dir.x, d.dir.z);
+      const w = clamp(1 - e.def.mass * 0.55, 0.42, 1) * kickScale(d.source);
+      const hx = hLen > 1e-4 ? d.dir.x / hLen : 0;
+      const hz = hLen > 1e-4 ? d.dir.z / hLen : 0;
+      this.m.ragdollOptions.throw = _kickThrow.set(hx * throwOf.away * w, throwOf.up * w, hz * throwOf.away * w);
+      this.m.ragdollOptions.maxThrow = KICK_THROW_MAX;
+    } else this.m.ragdollOptions.throw = this.m.ragdollOptions.maxThrow = undefined;
     this.m.ragdollOptions.twitch = twitch;
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
@@ -2583,11 +2619,17 @@ export class DamageModel {
     const weight = clamp(1 - e.def.mass * 0.55, 0.42, 1) * scale;
     const held = e.frozen > 0 || e.entrance !== 'none';
     const strength = clamp(0.85 * weight, 0.45, 1);
+    const throwOf = KICK_THROW[d.source] ?? KICK_THROW_DEFAULT;
     const launched = KNOCK_PASS && !held && (() => {
-      _kickLaunch.set(_kickDir.x * 7.6 * weight, 2.3 * weight, _kickDir.z * 7.6 * weight);
-      _kickTopple.copy(_kickDir).multiplyScalar(2.8 * weight);
+      _kickLaunch.set(_kickDir.x * throwOf.away * weight, throwOf.up * weight, _kickDir.z * throwOf.away * weight);
+      _kickTopple.copy(_kickDir).multiplyScalar(throwOf.topple * weight);
       const how = knockAs(_kickTopple, 0.9 * weight, false, d.point, undefined, undefined, undefined, 115 * weight, _kickLaunch);
-      return this.knockDown(e, _kickDir, strength, B.chest, profile, false, how);
+      if (KICK_THROW[d.source]) how.maxThrow = KICK_THROW_MAX;
+      // The knee's blow on the chest goes up with the body: `knockDown` takes only the flat part for the fall's way.
+      const dir = d.source === 'flyingKnee'
+        ? _kneeDir.copy(_kickDir).multiplyScalar(KNEE_IMPULSE_AWAY).setY(1).normalize()
+        : _kickDir;
+      return this.knockDown(e, dir, strength, B.chest, profile, false, how);
     })();
     if (launched) {
       const found = this.found;
@@ -2710,6 +2752,7 @@ export class DamageModel {
     o.strength = this.strengthOf(e);
     o.roll = how?.roll;
     o.posture = how?.posture;
+    o.maxThrow = how?.maxThrow;
     const wounds = m.outpost?.wounds ?? null;
     const floored = wounds?.bodyOf(e)?.floored ?? false;
     // Before gore has the body: what it hands back at the end depends on this.

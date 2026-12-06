@@ -18,9 +18,16 @@ import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
 import { Kit } from '../viewmodels/kit/kit';
 import { Legs } from '../viewmodels/legs';
+import { isKickSource } from '../../enemies/damage';
+import { KICK_SOURCES as CHATTER_KICKS } from '../../enemies/outpost/chatter/kit';
+import { creditRule } from '../../net/world/credit';
+import { MOVE } from '../../player/tuning';
+import { isMeleeSource } from '../../progression/hardware';
 import {
   BACK_KICK,
   DIVE_KICK,
+  FLYING_KNEE,
+  FLYING_SIDE_KICK,
   KICK,
   ROUNDHOUSE,
   SLIDE_KICK,
@@ -347,7 +354,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     const callout = vi.fn();
     (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
 
-    // Airborne jump forward with an enemy inside strike + magnet range ahead.
+    // Airborne jump forward (no keys held: W is the flying side kick) with an enemy inside strike + magnet range ahead.
     r.player.grounded = false;
     r.player.position.set(0, 1.1, 0);
     r.player.eye.set(0, 2.7, 0);
@@ -355,9 +362,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     const target = r.enemies.add(0.4, -2.0, 200);
     target.center.set(0.4, 1.1, -2.0);
 
-    r.input.simulate('forward', true);
     press('melee');
-    r.input.simulate('forward', false);
 
     expect(kickCalls).toEqual(['diveKick']);
     // Magnet steers toward enemy (+X, -Z) before contact.
@@ -597,6 +602,191 @@ function character(id: EnemyId): CharacterInstance {
   } as unknown as CharacterInstance;
 }
 
+describe('Air kick variations (W side kick, S knee, no keys dive kick, strafe tornado)', () => {
+  /** Airborne, nothing in range, holding `keys`, moving at `vel`: the move F picks. */
+  function airPick(keys: ('forward' | 'back' | 'left' | 'right')[], vel = new THREE.Vector3(0, 1, -4)): KickMove[] {
+    setup('smg');
+    const kickCalls: KickMove[] = [];
+    (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
+    r.player.grounded = false;
+    r.player.position.set(0, 1.5, 0);
+    r.player.eye.set(0, 3.1, 0);
+    r.player.velocity.copy(vel);
+    for (const k of keys) r.input.simulate(k, true);
+    press('melee');
+    for (const k of keys) r.input.simulate(k, false);
+    return kickCalls;
+  }
+
+  it('picks the side kick on W, the knee on S, the dive kick with no keys and the tornado on a strafe', () => {
+    expect(airPick(['forward'])).toEqual(['flyingSideKick']);
+    expect(airPick(['back'])).toEqual(['flyingKnee']);
+    expect(airPick([])).toEqual(['diveKick']);
+    expect(airPick(['left'])).toEqual(['tornadoL']);
+    expect(airPick(['right'])).toEqual(['tornadoR']);
+    // S + a strafe is the tornado (its own test, unchanged).
+    expect(airPick(['back', 'right'])).toEqual(['tornadoR']);
+    // W + a strafe: a side kick while you are flying forward, a tornado once the strafe carries you more sideways.
+    expect(airPick(['forward', 'right'], new THREE.Vector3(1, 1, -8))).toEqual(['flyingSideKick']);
+    expect(airPick(['forward', 'right'], new THREE.Vector3(7, 1, -2))).toEqual(['tornadoR']);
+  });
+
+  /** Flies the kick under the player's gravity (the stub has none) and reports how far forward and how high it went. */
+  function fly(keys: ('forward' | 'back')[], seconds: number): { forward: number; rise: number; end: number } {
+    airPick(keys, new THREE.Vector3(0, -1, -5));
+    const p = r.player;
+    const y0 = p.position.y;
+    const z0 = p.position.z;
+    let rise = 0;
+    const dt = 1 / 60;
+    for (let i = 0; i < Math.round(seconds / dt); i++) {
+      if (i > 0) r.run(dt);
+      p.velocity.y -= MOVE.gravity * dt;
+      p.position.addScaledVector(p.velocity, dt);
+      p.eye.set(p.position.x, p.position.y + 1.6, p.position.z);
+      rise = Math.max(rise, p.position.y - y0);
+    }
+    return { forward: z0 - p.position.z, rise, end: p.position.y - y0 };
+  }
+
+  it('the side kick launches the player farther and flatter than the dive kick lurch, once per airtime', () => {
+    const dive = fly([], DIVE_KICK.duration);
+    const side = fly(['forward'], DIVE_KICK.duration);
+    expect(side.forward).toBeGreaterThan(dive.forward * 1.3);
+    expect(side.forward).toBeGreaterThan(9);
+    // Lower: it never rises as high as the dive kick, and it does not drop away under the player either.
+    expect(side.rise).toBeLessThan(dive.rise);
+    expect(side.rise).toBeLessThan(0.15);
+    expect(side.end).toBeGreaterThan(dive.end + 0.8);
+    expect(Math.abs(side.end)).toBeLessThan(0.4);
+
+    // The free launch is spent: a second side kick in the same airtime keeps your speed.
+    r.run(FLYING_SIDE_KICK.duration + FLYING_SIDE_KICK.cooldown);
+    r.player.velocity.set(0, -2, -4);
+    r.input.simulate('forward', true);
+    press('melee');
+    r.input.simulate('forward', false);
+    expect(r.player.velocity.z).toBeCloseTo(-4, 2);
+  });
+
+  it('the knee is a small hop, not a lurch', () => {
+    const knee = fly(['back'], FLYING_KNEE.duration);
+    const dive = fly([], FLYING_KNEE.duration);
+    expect(knee.forward).toBeGreaterThan(1);
+    expect(knee.forward).toBeLessThan(dive.forward * 0.5);
+  });
+
+  it('Flying Side Kick: homes in a narrower, longer cone, hits harder than the dive kick and throws flat; a hit refreshes the air kick', () => {
+    setup('smg');
+    const callout = vi.fn();
+    (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
+    r.player.grounded = false;
+    r.player.position.set(0, 1.1, 0);
+    r.player.eye.set(0, 2.7, 0);
+    r.player.velocity.set(0, 1, -6);
+    // 8.5 m out: past the dive kick's magnet reach, inside the side kick's.
+    const target = r.enemies.add(0.6, -8.5, 300);
+    target.center.set(0.6, 1.1, -8.5);
+    expect(8.5).toBeGreaterThan(DIVE_KICK.magnetReach);
+    r.input.simulate('forward', true);
+    press('melee');
+    r.input.simulate('forward', false);
+    expect(r.player.velocity.z).toBeLessThan(-FLYING_SIDE_KICK.magnetSpeed + 0.5);
+    expect(r.player.velocity.x).toBeGreaterThan(0.3);
+
+    // Fly in under the homing until the boot lands.
+    for (let i = 0; i < 30 && target.hits.length === 0; i++) {
+      r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+      r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
+      r.run(1 / 60);
+    }
+    expect(target.hits).toHaveLength(1);
+    const hit = target.hits[0]!;
+    expect(hit.source).toBe('sideKick');
+    expect(hit.amount).toBe(FLYING_SIDE_KICK.damage);
+    expect(FLYING_SIDE_KICK.damage).toBeGreaterThan(DIVE_KICK.damage);
+    expect(hit.force).toBeGreaterThan(DIVE_KICK.force);
+    expect(Math.abs(hit.dir.y)).toBeLessThan(0.05);
+    expect(-hit.dir.z).toBeGreaterThan(0.9);
+    expect(callout).toHaveBeenCalledWith('FLYING SIDE KICK');
+    // Rebound off him, and the air kick is back: the next kick launches again.
+    expect(r.player.velocity.y).toBeGreaterThanOrEqual(FLYING_SIDE_KICK.bounceUp - 0.1);
+    r.run(FLYING_SIDE_KICK.duration + FLYING_SIDE_KICK.cooldown);
+    target.alive = false;
+    r.player.velocity.set(0, -1, -3);
+    r.input.simulate('forward', true);
+    press('melee');
+    r.input.simulate('forward', false);
+    expect(r.player.velocity.z).toBeLessThanOrEqual(-FLYING_SIDE_KICK.lurchSpeed + 0.5);
+  });
+
+  it('a target wide of the side kick\'s narrower cone is not homed on (the dive kick would)', () => {
+    for (const keys of [['forward'], []] as const) {
+      setup('smg');
+      r.player.grounded = false;
+      r.player.position.set(0, 1.1, 0);
+      r.player.eye.set(0, 2.7, 0);
+      r.player.velocity.set(0, 1, -2);
+      // About 58 degrees off the look: inside the dive kick's cone (dot 0.48), outside the side kick's (0.62).
+      const target = r.enemies.add(-4.3, -2.75, 300);
+      target.center.set(-4.3, 1.1, -2.75);
+      for (const k of keys) r.input.simulate(k, true);
+      press('melee');
+      for (const k of keys) r.input.simulate(k, false);
+      if (keys.length) expect(r.player.velocity.x).toBeCloseTo(0, 3);
+      else expect(r.player.velocity.x).toBeLessThan(-5);
+    }
+  });
+
+  it('Flying Knee: short magnet, strikes mostly UP, bounces the player and refreshes the air kick', () => {
+    setup('smg');
+    const callout = vi.fn();
+    (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
+    r.player.grounded = false;
+    r.player.position.set(0, 1.0, 0);
+    r.player.eye.set(0, 2.6, 0);
+    r.player.velocity.set(0, 0.5, 1.5);
+    const target = r.enemies.add(0, -1.6, 300);
+    target.center.set(0, 1.2, -1.6);
+    r.input.simulate('back', true);
+    press('melee');
+    r.input.simulate('back', false);
+    r.run(FLYING_KNEE.impactAt + 0.05);
+    expect(target.hits).toHaveLength(1);
+    const hit = target.hits[0]!;
+    expect(hit.source).toBe('flyingKnee');
+    expect(hit.amount).toBe(FLYING_KNEE.damage);
+    expect(hit.dir.y).toBeGreaterThan(2 * Math.hypot(hit.dir.x, hit.dir.z));
+    expect(callout).toHaveBeenCalledWith('FLYING KNEE');
+    expect(r.player.velocity.y).toBeGreaterThanOrEqual(FLYING_KNEE.bounceUp - 0.1);
+
+    // Nothing in reach a moment later: the knee 4.2 m out is homed on, one 6 m out is not.
+    for (const [z, homes] of [[-3.8, true], [-6, false]] as const) {
+      setup('smg');
+      r.player.grounded = false;
+      r.player.position.set(0, 1.0, 0);
+      r.player.eye.set(0, 2.6, 0);
+      r.player.velocity.set(0, 0.5, 0);
+      const t = r.enemies.add(0.5, z, 300);
+      t.center.set(0.5, 1.1, z);
+      r.input.simulate('back', true);
+      press('melee');
+      r.input.simulate('back', false);
+      if (homes) expect(r.player.velocity.x).toBeGreaterThan(1);
+      else expect(r.player.velocity.x).toBeCloseTo(0, 3);
+    }
+  });
+
+  it('counts the new sources as kicks and melee everywhere kicks are listed', () => {
+    for (const src of ['sideKick', 'flyingKnee', 'diveKick']) {
+      expect(isKickSource(src)).toBe(true);
+      expect(isMeleeSource(src)).toBe(true);
+      expect(creditRule(src)).toBe('player');
+      expect(CHATTER_KICKS.has(src)).toBe(true);
+    }
+  });
+});
+
 function makeDamageWorld() {
   const player = {
     position: new THREE.Vector3(0, 0, 0),
@@ -804,6 +994,47 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
     expect(w.knockdownCalls[2]!.velocity.x).toBeGreaterThan(8);
   });
 
+  it('the flying knee throws a standing man straight UP; the flying side kick throws him flat and farther than the dive kick', () => {
+    const w = makeDamageWorld();
+    const kneeMan = w.spawn('trooper', -1.6);
+    const sideMan = w.spawn('trooper', -1.6);
+    const diveMan = w.spawn('trooper', -1.6);
+    const hit = (source: string, dir: THREE.Vector3, force: number): DamageInfo => ({
+      amount: 30, type: 'melee', point: new THREE.Vector3(0, 1.1, -1.6), dir: dir.normalize(), force, source,
+      region: 'chest', bone: B.chest, severMult: 0,
+    });
+    w.manager.applyDamage(kneeMan, hit('flyingKnee', new THREE.Vector3(0, 1, -FLYING_KNEE.away), FLYING_KNEE.force));
+    w.manager.applyDamage(sideMan, hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
+    w.manager.applyDamage(diveMan, hit('diveKick', new THREE.Vector3(0, 0, -1), DIVE_KICK.force));
+    expect(w.knockdownCalls).toHaveLength(3);
+    const [knee, side, dive] = w.knockdownCalls as [typeof w.knockdownCalls[0], typeof w.knockdownCalls[0], typeof w.knockdownCalls[0]];
+    const flat = (v: THREE.Vector3): number => Math.hypot(v.x, v.z);
+
+    // Knee: launch speed and the chest impulse both mostly vertical, and a real height (v^2/2g at 9.81 is over 3 m).
+    expect(knee.velocity.y).toBeGreaterThan(2 * flat(knee.velocity));
+    expect(knee.velocity.y).toBeGreaterThan(8);
+    expect(knee.impulse!.y).toBeGreaterThan(2 * flat(knee.impulse!));
+    // Side kick: flat and farther than the dive kick.
+    expect(flat(side.velocity)).toBeGreaterThan(3 * side.velocity.y);
+    expect(-side.velocity.z).toBeGreaterThan(-dive.velocity.z * 1.1);
+    expect(side.velocity.y).toBeLessThan(dive.velocity.y);
+  });
+
+  it('a lethal knee ragdolls the body upward', () => {
+    const w = makeDamageWorld();
+    const man = w.spawn('trooper', -1.6);
+    const ragdoll = w.gore.ragdoll as unknown as ReturnType<typeof vi.fn>;
+    w.manager.applyDamage(man, {
+      amount: 999, type: 'melee', point: new THREE.Vector3(0, 1.1, -1.6),
+      dir: new THREE.Vector3(0, 1, -FLYING_KNEE.away).normalize(), force: FLYING_KNEE.force, source: 'flyingKnee',
+      region: 'chest', bone: B.chest, severMult: 0,
+    });
+    expect(man.alive).toBe(false);
+    expect(ragdoll).toHaveBeenCalledTimes(1);
+    const imp = (ragdoll.mock.calls[0]![1] as { impulses: { impulse: THREE.Vector3 }[] }).impulses[0]!.impulse;
+    expect(imp.y).toBeGreaterThan(2 * Math.hypot(imp.x, imp.z));
+  });
+
   it('punts an already-downed enemy further along the floor when kicked again', () => {
     const w = makeDamageWorld();
     const trooper = w.spawn('trooper', -1.6);
@@ -867,7 +1098,7 @@ describe('DamageModel Sparta kick ragdoll & head stomp skull burst', () => {
 });
 
 describe('First-person viewmodel Legs kick & stomp animation', () => {
-  it('animates all 11 kick moves with finite poses, dual legs on diveKick/slideKick, and keeps head-stomp boot clearly inside viewport', () => {
+  it('animates all 13 kick moves with finite poses, dual legs on diveKick/slideKick, and keeps head-stomp boot clearly inside viewport', () => {
     const mat = new THREE.MeshStandardMaterial();
     const mats = new Proxy({}, { get: () => mat });
     const legs = new Legs(new Kit(mats as never));
@@ -877,7 +1108,7 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
     const allMoves: KickMove[] = [
       'kick', 'stomp', 'diveKick', 'slideKick',
       'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR',
-      'wallKickL', 'wallKickR', 'backKick',
+      'wallKickL', 'wallKickR', 'backKick', 'flyingSideKick', 'flyingKnee',
     ];
 
     for (const move of allMoves) {
@@ -899,6 +1130,29 @@ describe('First-person viewmodel Legs kick & stomp animation', () => {
       expect(legs.kicking).toBe(false);
       expect(legs.kickDip).toBe(0);
     }
+
+    // Flying side kick: one boot driven out through the middle of the view, sole at the target, toes turned sideways.
+    legs.kick('flyingSideKick', FLYING_SIDE_KICK.duration);
+    legs.update(null, 0, FLYING_SIDE_KICK.duration * 0.45);
+    expect(bootR.visible).toBe(true);
+    expect(Math.abs(bootR.position.x)).toBeLessThan(0.12);
+    expect(bootR.position.z).toBeLessThan(-0.95);
+    const toe = new THREE.Vector3(0, 0, -1).applyQuaternion(bootR.quaternion);
+    expect(Math.abs(toe.x)).toBeGreaterThan(0.7);
+    legs.update(null, 0, FLYING_SIDE_KICK.duration);
+
+    // Flying knee: the knee rises into the lower middle of the view with the shin folded back under it.
+    legs.kick('flyingKnee', FLYING_KNEE.duration);
+    legs.update(null, 0, FLYING_KNEE.duration * 0.4);
+    const shinR = legs.root.children[4]!;
+    expect(shinR.visible).toBe(true);
+    expect(legs.root.children[1]!.visible).toBe(false);
+    expect(shinR.position.z).toBeLessThan(-0.4);
+    expect(shinR.position.y).toBeGreaterThan(-0.3);
+    // The boot is below and behind the knee.
+    expect(bootR.position.y).toBeLessThan(shinR.position.y - 0.25);
+    expect(bootR.position.z).toBeGreaterThan(shinR.position.z + 0.1);
+    legs.update(null, 0, FLYING_KNEE.duration);
 
     // Head stomp visibility check: boot looms in upper-center at hoist and crushes squarely inside lower-center viewport
     // (NOT off-screen below -30° pitch!).

@@ -15,10 +15,20 @@
  *  - Airborne + strafing (`A` / `D`):
  *    **Tornado Kick** (`tornadoL` / `tornadoR`) — high-damage dramatic aerial spinning whip kick with air-hang lift,
  *    wide cleave, massive sideways launch, and bounce-refresh on hit (`source: 'tornado'`).
- *  - Airborne + forward / neutral:
+ *  - Airborne + forward (`W`, also `W`+`A`/`D` unless the strafe is carrying you more sideways than forward):
+ *    **Flying Side Kick** (`flyingSideKick`) — one leg chambers and drives straight out, blade of the foot first. Homes on a
+ *    target in a narrower, longer cone than the dive kick, and with nothing in range launches you hard forward on a flat,
+ *    low arc (gravity mostly held off while the leg is out), once per airtime. Hits hard and throws them flat and far
+ *    (`source: 'sideKick'`, a heavy kick in damage.ts).
+ *  - Airborne + backward (`S`, no strafe):
+ *    **Flying Knee** (`flyingKnee`) — one knee driven up and forward at close range, with a small forward hop. Throws the
+ *    enemy straight UP into the air (a knock-up you can shoot) and bounces you a little (`source: 'flyingKnee'`).
+ *  - Airborne + no movement keys:
  *    **Dive Kick** (`diveKick`) — double-leg flying dropkick that magnets toward enemies in range, blasts their chest
  *    across the room, and bounces you cleanly off them (refreshing air kicks!). With no enemy in range, lurches you
  *    aggressively forward once per airtime — usable as a skill-based 3rd air dash (`source: 'diveKick'`).
+ *  The dive kick, side kick, knee and tornado share one free air lurch per airtime (`airKickUsed`); landing, a wall run, a
+ *  wall kick, or any of them connecting with an enemy gives it back.
  *  - Grounded + strafing (`A` / `D`):
  *    **Roundhouse Kick** (`roundhouseL` / `roundhouseR`) — whipping horizontal kick in your movement direction that
  *    blasts enemies sideways (`source: 'roundhouse'`).
@@ -34,6 +44,7 @@ import { CG, type CharacterInstance, type Ctx, type RayHit } from '../../core/co
 import { DevFlags } from '../../core/devflags';
 import type { EnemyInstance, KickMove, WeaponModifiers } from '../../core/gameplay';
 import { clamp, rand } from '../../core/math';
+import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { extraDamage } from '../../progression/implants';
 
@@ -129,6 +140,65 @@ export const DIVE_KICK = {
   hitStop: 0.075,
   killStop: 0.095,
   shake: 0.50,
+} as const;
+
+/** Airborne + W: one-legged flying side kick that launches the player far and flat. */
+export const FLYING_SIDE_KICK = {
+  duration: 0.48,
+  impactAt: 0.06,
+  liveEnd: 0.36,
+  cooldown: 0.1,
+  /** Homing reach (longer than the dive kick's 7.2 m) and cone (narrower than its 0.48 dot, about 52 degrees each side). */
+  magnetReach: 9.5,
+  magnetMinDot: 0.62,
+  /** Horizontal homing speed toward a locked enemy's chest (m/s). */
+  magnetSpeed: 22,
+  /** Free launch with nothing in range: forward speed is your forward speed + `lurchAdd`, at least `lurchSpeed`, at most `lurchCap`. */
+  lurchSpeed: 23,
+  lurchAdd: 10,
+  lurchCap: 30,
+  /** Upward speed the launch starts with: a flat, low arc. */
+  lurchLift: 0.8,
+  /** Seconds from the press that gravity is mostly held off while the leg is out, and the share of gravity taken off. */
+  holdEnd: 0.34,
+  gravityHold: 0.85,
+  /** Rebound off the enemy on contact (m/s). */
+  bounceUp: 5.2,
+  bounceBack: 3.0,
+  reach: 3.1,
+  minDot: 0.3,
+  damage: 85,
+  force: 380,
+  hitStop: 0.085,
+  killStop: 0.11,
+  shake: 0.6,
+} as const;
+
+/** Airborne + S: close-range flying knee that throws the enemy straight up. */
+export const FLYING_KNEE = {
+  duration: 0.38,
+  impactAt: 0.05,
+  liveEnd: 0.24,
+  cooldown: 0.08,
+  /** Short homing onto a close target. */
+  magnetReach: 4.2,
+  magnetMinDot: 0.5,
+  magnetSpeed: 12,
+  /** Small forward hop with nothing in range (m/s), once per airtime like the other air lurches. */
+  hopSpeed: 6,
+  hopLift: 3.2,
+  /** Bounce up off the knee's hit, keeping this share of your horizontal speed. */
+  bounceUp: 5.6,
+  bounceKeep: 0.3,
+  reach: 2.2,
+  minDot: 0.3,
+  /** Strike direction: this much along the kick, the rest straight up (damage.ts throws them up along it). */
+  away: 0.3,
+  damage: 65,
+  force: 300,
+  hitStop: 0.08,
+  killStop: 0.1,
+  shake: 0.5,
 } as const;
 
 export const SLIDE_KICK = {
@@ -331,6 +401,8 @@ export class Kick {
   private kickSide = 0;
   private stompTarget: EnemyInstance | null = null;
   private magnetTarget: EnemyInstance | null = null;
+  /** The flying side kick launched or homed the player: gravity is mostly held off until `FLYING_SIDE_KICK.holdEnd`. */
+  private driving = false;
 
   private readonly struck: EnemyInstance[] = [];
   private readonly list: EnemyInstance[] = [];
@@ -411,6 +483,7 @@ export class Kick {
     this.kickSide = 0;
     this.stompTarget = null;
     this.magnetTarget = null;
+    this.driving = false;
     this.struck.length = 0;
 
     // 1. Head Stomp (co-op / PvP / non-Outpost fallback): when single-player executions own finishers, tapping F on a
@@ -440,12 +513,15 @@ export class Kick {
     const fwdVel = p.velocity.x * flat.x + p.velocity.z * flat.z;
     const latVel = p.velocity.x * right.x + p.velocity.z * right.z;
 
-    // 4. Airborne kicks: Jump-strafing -> Tornado Kick; Jump-forward / neutral -> Double-Leg Dive Kick!
+    // 4. Airborne kicks: strafing -> Tornado Kick; W -> Flying Side Kick; S -> Flying Knee; no keys -> Dive Kick.
+    //    W + A/D is a side kick unless the strafe is carrying you more sideways than forward (the tornado's own test).
     if (!p.grounded) {
       const wantTornado = sideIn !== 0 && (fwdIn <= 0 || Math.abs(latVel) > Math.max(2.0, fwdVel * 0.9));
       if (wantTornado) {
         return this.beginTornado(sideIn > 0 ? 1 : -1, flat, right);
       }
+      if (fwdIn > 0) return this.beginFlyingSideKick(flat, fwdVel);
+      if (fwdIn < 0) return this.beginFlyingKnee(flat, fwdVel);
       return this.beginDiveKick(flat, fwdVel);
     }
 
@@ -484,10 +560,18 @@ export class Kick {
 
     const spec = this.specOf(this.mode);
 
-    // Gentle mid-flight homing for Dive Kick / Wall Kick until first enemy contact.
-    if ((this.mode === 'diveKick' || this.mode === 'wallKickL' || this.mode === 'wallKickR')
+    // Gentle mid-flight homing for Dive Kick / Side Kick / Knee / Wall Kick until first enemy contact.
+    if ((this.mode === 'diveKick' || this.mode === 'flyingSideKick' || this.mode === 'flyingKnee'
+      || this.mode === 'wallKickL' || this.mode === 'wallKickR')
       && !this.bounced && this.magnetTarget?.alive && this.timer < spec.liveEnd) {
-      this.steerMagnet(this.magnetTarget, this.mode === 'diveKick' ? DIVE_KICK.magnetSpeed : WALL_KICK.fwdSpeed + 3);
+      this.steerMagnet(this.magnetTarget, this.magnetSpeedOf(this.mode));
+    }
+
+    // Flying side kick: the leg is out and the body flies flat, gravity mostly held off until it is drawn back.
+    if (this.mode === 'flyingSideKick' && this.driving && !this.bounced && this.timer < FLYING_SIDE_KICK.holdEnd) {
+      const p = this.ctx.player;
+      if (p.grounded || p.wallRunning) this.driving = false;
+      else p.velocity.y += MOVE.gravity * FLYING_SIDE_KICK.gravityHold * dt;
     }
 
     if (this.timer >= spec.impactAt) {
@@ -628,6 +712,66 @@ export class Kick {
     return 'diveKick';
   }
 
+  private beginFlyingSideKick(flat: THREE.Vector3, fwdVel: number): KickMove {
+    const c = this.ctx;
+    const p = c.player;
+    const K = FLYING_SIDE_KICK;
+    this.mode = 'flyingSideKick';
+    this.duration = K.duration;
+    c.viewmodel.kick?.('flyingSideKick', K.duration);
+    c.audio.play('kick_swing', { volume: 1.15, pitch: 0.8, pitchJitter: 0.04 });
+    // The body turns side-on as the leg drives out: a roll toward the kicking leg and a hard forward punch.
+    c.camera.kick(-0.03, 0.02, -0.1);
+    c.camera.fovPunch?.(8.5, 0.22);
+
+    const target = this.findMagnetTarget(K.magnetReach, K.magnetMinDot, flat);
+    if (target) {
+      this.magnetTarget = target;
+      this.driving = true;
+      const speed = Math.max(Math.hypot(p.velocity.x, p.velocity.z) + 5, K.magnetSpeed);
+      this.steerMagnet(target, speed);
+    } else if (!this.airKickUsed) {
+      this.airKickUsed = true;
+      this.driving = true;
+      const surge = clamp(fwdVel + K.lurchAdd, K.lurchSpeed, Math.max(K.lurchCap, fwdVel));
+      this.setAirVelocity(flat.x * surge, K.lurchLift, flat.z * surge);
+    }
+    return 'flyingSideKick';
+  }
+
+  private beginFlyingKnee(flat: THREE.Vector3, fwdVel: number): KickMove {
+    const c = this.ctx;
+    const p = c.player;
+    const K = FLYING_KNEE;
+    this.mode = 'flyingKnee';
+    this.duration = K.duration;
+    c.viewmodel.kick?.('flyingKnee', K.duration);
+    c.audio.play('kick_swing', { volume: 1.05, pitch: 1.08, pitchJitter: 0.04 });
+    // The knee drives up: the view tips up with it.
+    c.camera.kick(0.05, 0, 0.02);
+    c.camera.fovPunch?.(4.5, 0.14);
+
+    const target = this.findMagnetTarget(K.magnetReach, K.magnetMinDot, flat);
+    if (target) {
+      this.magnetTarget = target;
+      const speed = Math.max(Math.hypot(p.velocity.x, p.velocity.z), K.magnetSpeed);
+      this.steerMagnet(target, speed);
+    } else if (!this.airKickUsed) {
+      // A small hop forward and up, never a lurch: the knee is a close-range move.
+      this.airKickUsed = true;
+      const fwd = Math.max(fwdVel, K.hopSpeed);
+      this.setAirVelocity(flat.x * fwd, Math.max(p.velocity.y, K.hopLift), flat.z * fwd);
+    }
+    return 'flyingKnee';
+  }
+
+  private magnetSpeedOf(move: KickMove): number {
+    if (move === 'flyingSideKick') return FLYING_SIDE_KICK.magnetSpeed;
+    if (move === 'flyingKnee') return FLYING_KNEE.magnetSpeed;
+    if (move === 'diveKick') return DIVE_KICK.magnetSpeed;
+    return WALL_KICK.fwdSpeed + 3;
+  }
+
   private beginSlideKick(flat: THREE.Vector3): KickMove {
     const c = this.ctx;
     const p = c.player;
@@ -719,6 +863,21 @@ export class Kick {
           damage: DIVE_KICK.damage, force: DIVE_KICK.force, reach: DIVE_KICK.reach, minDot: DIVE_KICK.minDot,
           impactAt: DIVE_KICK.impactAt, liveEnd: DIVE_KICK.liveEnd, cooldown: DIVE_KICK.cooldown,
           hitStop: DIVE_KICK.hitStop, killStop: DIVE_KICK.killStop, shake: DIVE_KICK.shake, callout: 'DIVE KICK',
+        };
+      case 'flyingSideKick':
+        return {
+          source: 'sideKick', region: 'chest', boneName: 'chest', fallbackBone: HumanoidBone.chest,
+          damage: FLYING_SIDE_KICK.damage, force: FLYING_SIDE_KICK.force, reach: FLYING_SIDE_KICK.reach,
+          minDot: FLYING_SIDE_KICK.minDot, impactAt: FLYING_SIDE_KICK.impactAt, liveEnd: FLYING_SIDE_KICK.liveEnd,
+          cooldown: FLYING_SIDE_KICK.cooldown, hitStop: FLYING_SIDE_KICK.hitStop, killStop: FLYING_SIDE_KICK.killStop,
+          shake: FLYING_SIDE_KICK.shake, callout: 'FLYING SIDE KICK',
+        };
+      case 'flyingKnee':
+        return {
+          source: 'flyingKnee', region: 'chest', boneName: 'chest', fallbackBone: HumanoidBone.chest,
+          damage: FLYING_KNEE.damage, force: FLYING_KNEE.force, reach: FLYING_KNEE.reach, minDot: FLYING_KNEE.minDot,
+          impactAt: FLYING_KNEE.impactAt, liveEnd: FLYING_KNEE.liveEnd, cooldown: FLYING_KNEE.cooldown,
+          hitStop: FLYING_KNEE.hitStop, killStop: FLYING_KNEE.killStop, shake: FLYING_KNEE.shake, callout: 'FLYING KNEE',
         };
       case 'slideKick':
         return {
@@ -995,7 +1154,8 @@ export class Kick {
       const dz = this.contact.z - eye.z;
       const horiz = Math.hypot(dx, dz);
       if (horiz - radius > spec.reach) continue;
-      const vTol = move === 'diveKick' || move === 'tornadoL' || move === 'tornadoR' ? 2.4 : KICK.verticalReach;
+      const vTol = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR' ? 2.4
+        : move === 'flyingKnee' ? 2.1 : KICK.verticalReach;
       if (Math.abs(this.contact.y - eye.y) > vTol) continue;
 
       const dot = horiz > 1e-4 ? (dx * flat.x + dz * flat.z) / horiz : 1;
@@ -1021,6 +1181,19 @@ export class Kick {
           0,
           flat.z * 0.65 + right.z * this.kickSide * 0.35,
         );
+      } else if (move === 'flyingKnee') {
+        // Straight UP with a little of the way you were going: damage.ts throws them up along it.
+        if (horiz > 1e-4) this.toTarget.set(dx / horiz, 0, dz / horiz);
+        else this.toTarget.copy(flat);
+        this.strikeDir.set(
+          (flat.x * 0.5 + this.toTarget.x * 0.5) * FLYING_KNEE.away,
+          1,
+          (flat.z * 0.5 + this.toTarget.z * 0.5) * FLYING_KNEE.away,
+        );
+      } else if (move === 'flyingSideKick' && horiz > 1e-4) {
+        // Straight away along the kick, flat.
+        this.toTarget.set(dx / horiz, 0, dz / horiz);
+        this.strikeDir.set(flat.x * 0.8 + this.toTarget.x * 0.2, 0, flat.z * 0.8 + this.toTarget.z * 0.2);
       } else if (horiz > 1e-4) {
         this.toTarget.set(dx / horiz, 0, dz / horiz);
         this.strikeDir.set(flat.x * 0.7 + this.toTarget.x * 0.3, 0, flat.z * 0.7 + this.toTarget.z * 0.3);
@@ -1058,8 +1231,13 @@ export class Kick {
       } else if (res.blocked) {
         c.audio.play('kick_hit', { volume: 0.96, pitch: 0.94, pitchJitter: 0.04 });
       } else {
-        const pitch = move === 'diveKick' ? 0.86 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
-        c.audio.play('kick_hit', { volume: move === 'diveKick' || move === 'tornadoL' || move === 'tornadoR' ? 1.15 : 1, pitch, pitchJitter: 0.04 });
+        const big = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR';
+        const pitch = move === 'diveKick' ? 0.86 : move === 'flyingSideKick' ? 0.8 : move === 'flyingKnee' ? 0.94
+          : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
+        c.audio.play('kick_hit', { volume: big ? 1.15 : 1, pitch, pitchJitter: 0.04 });
+        // A low body thump under the kick: the side kick's heavier, the knee's a short punch into the ribs.
+        if (move === 'flyingSideKick') c.audio.play('stomp_impact', { position: this.contact, volume: 0.5, pitch: 0.9, pitchJitter: 0.04 });
+        else if (move === 'flyingKnee') c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
         c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
       }
     }
@@ -1083,7 +1261,7 @@ export class Kick {
     const kills = this.killCount - prevKills;
     if (prevHits === 0) {
       c.camera.kick(0.056, rand(-0.02, 0.02), 0.036);
-      c.camera.fovPunch?.(move === 'diveKick' || move === 'tornadoL' || move === 'tornadoR' ? 6.8 : 5.2, 0.16);
+      c.camera.fovPunch?.(move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR' ? 6.8 : 5.2, 0.16);
       this.combat.feel.shake(spec.shake);
       if (!brokeShield && spec.callout) c.hud.callout?.(spec.callout);
     }
@@ -1103,6 +1281,29 @@ export class Kick {
         -this.strikeDir.x * DIVE_KICK.bounceBack,
         DIVE_KICK.bounceUp,
         -this.strikeDir.z * DIVE_KICK.bounceBack,
+      );
+      return;
+    }
+
+    if (move === 'flyingSideKick') {
+      // Stopped dead by the body you hit: a short rebound up and back, and the air kick refreshed.
+      this.airKickUsed = false;
+      this.driving = false;
+      this.setAirVelocity(
+        -this.strikeDir.x * FLYING_SIDE_KICK.bounceBack,
+        FLYING_SIDE_KICK.bounceUp,
+        -this.strikeDir.z * FLYING_SIDE_KICK.bounceBack,
+      );
+      return;
+    }
+
+    if (move === 'flyingKnee') {
+      // A small bounce up off the knee, keeping a little of your way, and the air kick refreshed for a follow-up.
+      this.airKickUsed = false;
+      this.setAirVelocity(
+        p.velocity.x * FLYING_KNEE.bounceKeep,
+        Math.max(p.velocity.y, FLYING_KNEE.bounceUp),
+        p.velocity.z * FLYING_KNEE.bounceKeep,
       );
       return;
     }

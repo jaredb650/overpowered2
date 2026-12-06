@@ -464,6 +464,8 @@ export type KickMove =
   | 'kick'
   | 'stomp'
   | 'diveKick'
+  | 'flyingSideKick'
+  | 'flyingKnee'
   | 'slideKick'
   | 'roundhouseL'
   | 'roundhouseR'

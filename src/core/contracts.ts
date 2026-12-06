@@ -596,6 +596,13 @@ export interface RagdollOptions {
   impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** Linear velocity the character already had. */
   velocity?: THREE.Vector3;
+  /**
+   * Whole-body speed (m/s) a blow throws it at, on top of everything else: given to a fresh ragdoll and to a body that was
+   * already on physics (a living ragdoll on its muscles). The flying side kick and flying knee throw what they kill with it.
+   */
+  throw?: THREE.Vector3;
+  /** Fastest `throw` may put the whole body (m/s). Left out, `RagTuning.maxBlastSpeed` (10). */
+  maxThrow?: number;
 }
 
 /** Active sliding ragdoll summary for continuous scrape loop audio. Reused across frames. */

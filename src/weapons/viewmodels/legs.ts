@@ -116,6 +116,14 @@ interface Leg {
   boot: THREE.Mesh;
 }
 
+const _kneePt = new THREE.Vector3();
+const _mid = new THREE.Vector3();
+
+/** Straight blend between two body-space points. */
+function lerp3(a: readonly number[], b: readonly number[], t: number, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(lerp(a[0]!, b[0]!, t), lerp(a[1]!, b[1]!, t), lerp(a[2]!, b[2]!, t));
+}
+
 /** Quadratic curve through three body-space points, for a foot's path. */
 function along(a: readonly number[], b: readonly number[], c: readonly number[], t: number, out: THREE.Vector3): THREE.Vector3 {
   const u = 1 - t;
@@ -187,6 +195,43 @@ export const LEG_POSES = {
     toeStart: [0, 0.45, -0.89],
     toeThrust: [0, 0.92, -0.39],
   },
+  /**
+   * Flying side kick: the right knee chambers high and tight, then the leg drives straight out through center-screen with the
+   * blade of the foot first (toes turned to the left, sole at the target), the hip turning in behind it. The left leg is
+   * tucked under, glimpsed at the bottom left.
+   */
+  sideKick: {
+    hip: [0.15, -0.46, 0.14],
+    hipDrive: [0.2, -0.44, 0.02],
+    start: [0.22, -0.86, 0.10],
+    chamber: [0.3, -0.36, -0.26],
+    thrust: [0.06, -0.2, -1.06],
+    stow: [0.22, -0.90, 0.12],
+    poleChamber: [0.85, 0.45, -0.1],
+    poleThrust: [0.6, 0.8, 0.1],
+    toeStart: [0, 0.45, -0.89],
+    toeChamber: [-0.55, -0.15, -0.82],
+    toeThrust: [-0.95, -0.12, -0.28],
+    tuckHip: [-0.15, -0.46, 0.14],
+    tuckFoot: [-0.2, -0.82, -0.12],
+  },
+  /**
+   * Flying knee: the right thigh drives up and forward so the knee pad rises into the lower middle of the view, the shin
+   * folded hard back under it, then the leg drops away.
+   */
+  knee: {
+    hip: [0.16, -0.52, 0.12],
+    hipDrive: [0.12, -0.43, -0.16],
+    /** Thigh direction, hip to knee. */
+    thighStart: [0.02, -1, 0.08],
+    thighDrive: [-0.16, 0.4, -0.9],
+    thighPeak: [-0.17, 0.64, -0.8],
+    /** Shin direction, knee to ankle. */
+    shinStart: [0, -1, 0.15],
+    shinDrive: [0.04, -0.86, 0.5],
+    toeStart: [0, 0.45, -0.89],
+    toeDrive: [0, -0.75, -0.66],
+  },
   /** Slide tackle: left leg braced low while right shin sweeps violently low across the screen at ankle height. */
   slideKick: {
     hipL: [-0.13, -0.46, 0.12],
@@ -251,7 +296,8 @@ export class Legs {
   get kickDip(): number {
     if (!this.kickMove || this.kickDuration <= 0) return 0;
     const u = clamp(this.kickTime / this.kickDuration);
-    const holdEnd = this.kickMove === 'diveKick' || this.kickMove === 'tornadoL' || this.kickMove === 'tornadoR' || this.kickMove === 'stomp'
+    const holdEnd = this.kickMove === 'diveKick' || this.kickMove === 'flyingSideKick' || this.kickMove === 'tornadoL'
+      || this.kickMove === 'tornadoR' || this.kickMove === 'stomp'
       ? 0.66
       : 0.56;
     if (u < 0.09) return u / 0.09;
@@ -402,6 +448,16 @@ export class Legs {
         _h.set(hip[0]!, hip[1]!, hip[2]!);
         this.place(this.legs[i]!, _h, _a, _pole.set(isR ? 0.25 : -0.25, 1, 0.16), _toe);
       }
+      return;
+    }
+
+    if (move === 'flyingSideKick') {
+      this.sideKickPose(u);
+      return;
+    }
+
+    if (move === 'flyingKnee') {
+      this.kneePose(u);
       return;
     }
 
@@ -625,6 +681,99 @@ export class Legs {
     }
     _h.set(hx, hy, hz);
     this.place(this.legs[1]!, _h, _a, _pole.set(px, py, pz), _toe);
+  }
+
+  /**
+   * Flying side kick, by phase of the move:
+   *   0.00..0.16  chamber: boot comes up from below into a high, tight knee with the toes turning in.
+   *   0.16..0.30  drive: the leg extends straight out through center-screen, the hip turning in behind it.
+   *   0.30..0.70  flight: held out, blade of the foot first, the body flying behind it.
+   *   0.70..1.00  draw back down and out of view.
+   */
+  private sideKickPose(u: number): void {
+    const P = LEG_POSES.sideKick;
+    setLegVisible(this.legs[1]!, true);
+    // The trailing leg tucked under the body: only glimpsed at the bottom left while the kick is out.
+    const tuck = u > 0.08 && u < 0.8;
+    setLegVisible(this.legs[0]!, tuck);
+    if (tuck) {
+      const k = Math.sin(clamp((u - 0.08) / 0.72) * Math.PI);
+      _h.set(P.tuckHip[0]!, P.tuckHip[1]!, P.tuckHip[2]!);
+      _a.set(P.tuckFoot[0]!, P.tuckFoot[1]! + 0.12 * k, P.tuckFoot[2]! - 0.1 * k);
+      _toe.set(0.2, -0.3, -0.93);
+      this.place(this.legs[0]!, _h, _a, _pole.set(-0.2, 0.6, -1), _toe);
+    }
+
+    let hipT = 0;
+    let poleT = 0;
+    if (u < 0.16) {
+      const t = 1 - (1 - u / 0.16) ** 3;
+      lerp3(P.start, P.chamber, t, _a);
+      lerp3(P.toeStart, P.toeChamber, t, _toe);
+    } else if (u < 0.30) {
+      const t = 1 - (1 - (u - 0.16) / 0.14) ** 4;
+      lerp3(P.chamber, P.thrust, t, _a);
+      lerp3(P.toeChamber, P.toeThrust, t, _toe);
+      hipT = t;
+      poleT = t;
+    } else if (u < 0.70) {
+      const t = (u - 0.30) / 0.40;
+      const flutter = Math.sin(this.time * 90) * 0.008 * (1 - t);
+      _a.set(P.thrust[0]! + flutter, P.thrust[1]! + flutter * 0.6 - 0.04 * t, P.thrust[2]! + 0.03 * t);
+      _toe.set(P.toeThrust[0]!, P.toeThrust[1]!, P.toeThrust[2]!);
+      hipT = 1;
+      poleT = 1;
+    } else {
+      const t = (u - 0.70) / 0.30;
+      const e = Math.pow(t, 1.4);
+      along(P.thrust, P.chamber, P.stow, e, _a);
+      lerp3(P.toeThrust, P.toeStart, e, _toe);
+      hipT = 1 - e;
+      poleT = 1 - e;
+    }
+    lerp3(P.hip, P.hipDrive, hipT, _h);
+    lerp3(P.poleChamber, P.poleThrust, poleT, _pole);
+    this.place(this.legs[1]!, _h, _a, _pole, _toe);
+  }
+
+  /**
+   * Flying knee, by phase of the move:
+   *   0.00..0.20  drive: thigh swings up from hanging to forward-and-up, shin folding back under it, hips driving forward.
+   *   0.20..0.58  the knee keeps rising into the target.
+   *   0.58..1.00  the leg drops away below the view.
+   */
+  private kneePose(u: number): void {
+    const P = LEG_POSES.knee;
+    setLegVisible(this.legs[0]!, false);
+    setLegVisible(this.legs[1]!, true);
+    let hipT: number;
+    if (u < 0.20) {
+      const t = 1 - (1 - u / 0.20) ** 3;
+      lerp3(P.thighStart, P.thighDrive, t, _k);
+      lerp3(P.shinStart, P.shinDrive, t, _d);
+      lerp3(P.toeStart, P.toeDrive, t, _toe);
+      hipT = t;
+    } else if (u < 0.58) {
+      const t = (u - 0.20) / 0.38;
+      const s = Math.sin(t * Math.PI * 0.5);
+      lerp3(P.thighDrive, P.thighPeak, s, _k);
+      _d.set(P.shinDrive[0]!, P.shinDrive[1]!, P.shinDrive[2]!);
+      _toe.set(P.toeDrive[0]!, P.toeDrive[1]!, P.toeDrive[2]!);
+      hipT = 1;
+    } else {
+      const t = (u - 0.58) / 0.42;
+      const e = Math.pow(t, 1.3);
+      lerp3(P.thighPeak, P.thighStart, e, _k);
+      lerp3(P.shinDrive, P.shinStart, e, _d);
+      lerp3(P.toeDrive, P.toeStart, e, _toe);
+      hipT = 1 - e;
+    }
+    lerp3(P.hip, P.hipDrive, hipT, _h);
+    // Knee from the thigh's direction, ankle from the shin's; the pole puts the bend exactly at that knee.
+    const knee = _kneePt.copy(_h).addScaledVector(_k.normalize(), THIGH);
+    _a.copy(knee).addScaledVector(_d.normalize(), SHIN * 0.98);
+    _pole.copy(knee).sub(_mid.addVectors(_h, _a).multiplyScalar(0.5));
+    this.place(this.legs[1]!, _h, _a, _pole, _toe);
   }
 
   /** Two-bone solve from hip to ankle. Out of reach, the hip follows the foot: it is off screen and never seen to move. */

@@ -24,7 +24,9 @@ import type { Stims } from './stims';
 import { bladeNotShot } from '../weapons/bayonet';
 
 const UP = new THREE.Vector3(0, 1, 0);
-const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|roundhouse|tornado|backKick|wallKick)/;
+const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
+/** True for the player's own swings and kicks (what the Hydraulic Arm flings). */
+export const isMeleeSource = (source: string): boolean => MELEE_SRC.test(source);
 
 /** Passive multipliers contributed by fitted Hardware + Off-Label + Maker Sets, consumed by PerkRunner. */
 export interface HardwareModifiers {
