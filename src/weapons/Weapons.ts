@@ -632,6 +632,10 @@ export class Weapons implements WeaponSystem, Guard {
     return this.bladeOut && this.sword.guarding;
   }
 
+  get parrying(): boolean {
+    return this.bladeOut && this.sword.parrying;
+  }
+
   get dashSlashing(): boolean {
     return this.current === 'sword' && this.sword.dashSlashing;
   }
@@ -1269,6 +1273,10 @@ export class Weapons implements WeaponSystem, Guard {
       }
     }
     return 'none';
+  }
+
+  consumeParryFeedback(): boolean {
+    return this.bladeOut && this.sword.consumeParryFeedback();
   }
 
   /** Stops every continuous thing. Called on death, pause and holster, so nothing keeps roaring in a menu. */

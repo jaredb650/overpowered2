@@ -791,7 +791,7 @@ export class Watcher {
   launch(spec: ProjectileSpec): void {
     const s = this.shooter;
     const thrown = spec.source === 'grenade';
-    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect';
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect' || spec.source === 'sword_parry';
     // Their own number for it, under their seat, so no two friends' rounds share one.
     spec.tag = spec.tag ? (s.seat << 16) | spec.tag : 0;
     spec.cosmetic = true;

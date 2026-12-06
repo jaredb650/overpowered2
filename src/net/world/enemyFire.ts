@@ -96,7 +96,7 @@ export class EnemyFire {
   private readonly cutAt = new THREE.Vector3();
   private readonly cutDir = new THREE.Vector3();
   /** Scratch result for the last `enemyRay` call when a remote teammate's katana guard cut the shot. */
-  private readonly remoteGuard = { hit: false, id: '', cut: new THREE.Vector3(), forward: new THREE.Vector3() };
+  private readonly remoteGuard = { hit: false, parry: false, id: '', cut: new THREE.Vector3(), forward: new THREE.Vector3() };
   private readonly spec: ProjectileSpec = { origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'bullet', team: 'enemy', damage: 0, source: 'coop', cosmetic: true };
   private readonly blast = { radius: 1, damage: 0, kind: 'enemy' as const };
 
@@ -124,7 +124,7 @@ export class EnemyFire {
   /** Host: true while an attack that guests play themselves is running its own code. */
   get scoped(): boolean { return this.depth > 0; }
   /** Host: whether the most recent `enemyRay` call was cut by a remote teammate's katana guard (scratch; read immediately). */
-  get lastRemoteGuard(): Readonly<{ hit: boolean; id: string; cut: THREE.Vector3; forward: THREE.Vector3 }> { return this.remoteGuard; }
+  get lastRemoteGuard(): Readonly<{ hit: boolean; parry: boolean; id: string; cut: THREE.Vector3; forward: THREE.Vector3 }> { return this.remoteGuard; }
   enter(): void { this.depth++; }
   leave(): void { if (this.depth > 0) this.depth--; }
   /** Host: from here until `take`, enemy shots are gathered instead of sent. */
@@ -146,6 +146,7 @@ export class EnemyFire {
   /** Host: an enemy's ray from `from` to `to`. Returns where it stopped on a remote player (or raised teammate shield), or null if it hit none. */
   enemyRay(from: THREE.Vector3, to: THREE.Vector3, damage: number, source: string, trace = true, tracer?: TracerKind, whizz?: string, armorPiercing?: boolean): THREE.Vector3 | null {
     this.remoteGuard.hit = false;
+    this.remoteGuard.parry = false;
     if (!this.w.hosting) return null;
     const rayDir = this.shieldDir.subVectors(to, from);
     const rayLen = rayDir.length();
@@ -191,6 +192,7 @@ export class EnemyFire {
         const remote = this.w.session.remotes.get(target.id);
         if (remote) {
           this.remoteGuard.hit = true;
+          this.remoteGuard.parry = remote.parrying;
           this.remoteGuard.id = target.id;
           this.remoteGuard.cut.copy(this.cutAt);
           this.remoteGuard.forward.copy(remote.forward);

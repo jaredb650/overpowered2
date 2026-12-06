@@ -1797,6 +1797,7 @@ function buildItem9Attacks(
       w.ctx.combat.spawnProjectile({
         kind: 'bullet',
         team: 'enemy',
+        shooter: e,
         origin: _v1,
         velocity: _v3.copy(_v2).multiplyScalar(CANNON_SHOT_SPEED),
         damage: grazed(w, CANNON_SHOT_DAMAGE * e.damageMul),

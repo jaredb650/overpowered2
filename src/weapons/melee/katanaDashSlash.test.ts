@@ -73,3 +73,29 @@ describe('katanaDashSlash path-cut & damage rules', () => {
     expect(dashSlashHoldDelay(2.0)).toBe(0.6);
   });
 });
+
+describe('sheath cut slash line', () => {
+  it('runs the same way across the screen as the blade in the draw cut', async () => {
+    const THREE = await import('three');
+    const { CLEAR, STOP, SLANT, contact, cutPose, planeAxes } = await import('../../enemies/outpost/executions/scenes/katanaDraw');
+    const { bladePose } = await import('../viewmodels/katanaKit');
+    const { IAI_SWEEP_X, IAI_SWEEP_Y } = await import('./katanaDashSlash');
+    // The same contact the first-person draw slash uses (src/weapons/viewmodels/katanaIaido.ts).
+    const r = (SLANT * Math.PI) / 180;
+    const c = planeAxes(contact(), new THREE.Vector3(Math.sin(r), -Math.cos(r), 0), new THREE.Vector3(0, 0, 1));
+    c.P.set(0, -0.08, -1.35);
+    const screen = (t: number): [number, number] => {
+      const p = cutPose(bladePose(), t, c);
+      const tip = p.guard.clone().addScaledVector(p.dir, 0.7);
+      return [tip.x / -tip.z, tip.y / -tip.z];
+    };
+    const [x0, y0] = screen(CLEAR);
+    const [x1, y1] = screen(STOP);
+    // The blade tip crosses the screen low left to high right; the line must sweep the same way.
+    expect(x1 - x0).toBeGreaterThan(0.5);
+    expect(y1 - y0).toBeGreaterThan(0.3);
+    expect(Math.sign(IAI_SWEEP_X)).toBe(Math.sign(x1 - x0));
+    expect(Math.sign(IAI_SWEEP_Y)).toBe(Math.sign(y1 - y0));
+    expect(Math.atan2(IAI_SWEEP_Y, IAI_SWEEP_X)).toBeCloseTo(r, 6);
+  });
+});

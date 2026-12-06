@@ -486,5 +486,43 @@ describe('blood that reacts', () => {
     expect(blood.soakBody(char, new THREE.Vector3(0.2, 0.1, 0))).toBe(true);
     expect(wet).toBeGreaterThanOrEqual(0.9);
   });
+
+  it('a wounded body with a blood map outside the near pour set still drips; one actively pouring skips stationary drips', () => {
+    const { blood, calls, run } = stage();
+    const farMan = { ...body(), bloodMapLayer: 1 } as unknown as CharacterInstance;
+    const nearMan = { ...body(), bloodMapLayer: 2 } as unknown as CharacterInstance;
+    nearMan.root.position.set(0, 0, 3);
+    farMan.root.position.set(0, 0, 45);
+    nearMan.root.updateMatrixWorld(true);
+    farMan.root.updateMatrixWorld(true);
+
+    // Only nearMan is being run by SurfaceBloodField/PourField this frame.
+    blood.isPouring = owner => owner === nearMan.root;
+
+    blood.onHit(nearMan, damage('bullet', 45), 0.7);
+    run(3);
+    expect(calls.drips.length).toBe(0);
+
+    // farMan also has a blood map, but is outside the near set -> keeps legacy drips.
+    blood.onHit(farMan, { ...damage('bullet', 45), point: new THREE.Vector3(0, 1.2, 45) }, 0.7);
+    run(3);
+    expect(calls.drips.length).toBeGreaterThan(2);
+  });
+
+  it('a walking wounded body with a blood map and active pouring still leaves a drip trail', () => {
+    const { blood, calls, run } = stage();
+    const walker = { ...body(), bloodMapLayer: 1 } as unknown as CharacterInstance;
+    blood.isPouring = owner => owner === walker.root;
+
+    blood.onHit(walker, damage('bullet', 45), 0.7);
+    run(4, () => {
+      walker.root.position.x += 3 / 60;
+      walker.root.updateMatrixWorld(true);
+    });
+    // Stationary drips stay suppressed while pouring owns them, but walking still lays trailFrom trails.
+    expect(calls.drips.length).toBe(0);
+    expect(calls.trails).toBeGreaterThanOrEqual(10);
+  });
 });
+
 

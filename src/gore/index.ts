@@ -705,6 +705,8 @@ export class Gore implements GoreSystem {
     this.ropes.ensure();
     this.spurts = new SpurtField(ctx, this.blood, this.trail, this.pours);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts, null, this.pours);
+    this.pours.onWetSpot = (x, y, z, r) => this.blood.addWetSpot(x, y, z, r);
+    this.blood.isPouring = owner => this.surfaceBlood.isRunningFor(owner) || this.pours.isPouringFor(owner);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
@@ -2182,9 +2184,14 @@ export class Gore implements GoreSystem {
       else {
         // Lying in blood that was there before it, it soaks it up.
         if (this.blood.soakBody(b.char, at)) this.surfaceBlood.soakPool(b.char, at.y - 0.12, 0.85, 0.28);
-        // The patch it has soaked into the floor is there at once; the pool then spreads out of it.
-        this.blood.soak(at, rand(1.3, 1.8));
-        this.blood.pool(at, rand(1.2, 1.9), 4.5);
+        if (this.surfaceBlood.isRunningFor(b.char.root) || this.pours.isPouringFor(b.char.root)) {
+          // Blood on this resting body is feeding cohesive pour pools: grow a smooth pool under it instead of spiky splats.
+          this.pours.feedFloor(at, rand(2.2, 3.8));
+        } else {
+          // The patch it has soaked into the floor is there at once; the pool then spreads out of it.
+          this.blood.soak(at, rand(1.3, 1.8));
+          this.blood.pool(at, rand(1.2, 1.9), 4.5);
+        }
       }
     }
   }

@@ -356,9 +356,10 @@ export class CoopSession implements GameSystem {
     if (this.world && this.hud) this.hud.update(this.world.team.roster(), now);
     if (!this.lobby.match) return;
     const flags = this.world?.doing() ?? 0;
-    // The katana's guard going up is sent the frame it happens, not on the next tick: the host draws the shots it cuts
-    // from it (remote.ts `guardUp`). Once a raise, so it never bursts.
-    const raised = (flags & DOING.guard) !== 0 && (this.sentFlags & DOING.guard) === 0;
+    // The katana's guard raise and parry snap are sent the frame they happen, not on the next tick, so the host sees
+    // the cut and parry window immediately (remote.ts `guardUp`, `parrying`). Once per rise, so it never bursts.
+    const raised = ((flags & DOING.guard) !== 0 && (this.sentFlags & DOING.guard) === 0)
+      || ((flags & DOING.parry) !== 0 && (this.sentFlags & DOING.parry) === 0);
     if (now < this.nextPose && !raised) return;
     this.sentFlags = flags;
     // Never catch up by bursting a backlog after a stalled/background tab. A raise sent early keeps the tick where it was.
