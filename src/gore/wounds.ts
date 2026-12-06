@@ -224,6 +224,15 @@ export class WoundPlanner {
   gashed = false;
   /** Whether the last hit opened a heavy wound (crater, large exit, gash, fracture, or merged small-arms crater). */
   openedHeavy = false;
+  /** Exit wound placed by the last bullet hit, so Gore can attach a pouring emitter to the far side too. */
+  exitPlaced = false;
+  exitBone = -1;
+  readonly exitPoint = new THREE.Vector3();
+  exitRadius = 0;
+  /** Bone and contact point struck by the last explosive blast (which has no bone on DamageInfo). */
+  blastPlaced = false;
+  blastBone = -1;
+  readonly blastPoint = new THREE.Vector3();
 
   constructor(
     private readonly ctx: Ctx,
@@ -337,7 +346,12 @@ export class WoundPlanner {
     } else if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
     // Inward from the far side, so the slot starts at the skin it comes out of.
     _n.copy(dir).negate();
-    this.cut(on, WoundKind.exit, bone, _q, _n, exit * size, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
+    const exitR = exit * size;
+    this.cut(on, WoundKind.exit, bone, _q, _n, exitR, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
+    this.exitPlaced = true;
+    this.exitBone = bone;
+    this.exitPoint.copy(_q);
+    this.exitRadius = exitR;
     if (!machine) this.ctx.fx.bloodHit(_q, dir, exit > 0.05 ? 1.2 : 0.7);
   }
 
@@ -425,7 +439,12 @@ export class WoundPlanner {
     const s = clamp(severity, 0, 1);
     const radius = lerp(0.045, 0.185, s) * size;
     _along.copy(d.dir);
-    if (s > 0.16) this.cut(char, WoundKind.crater, bone, _p, _along, radius, lerp(0.045, 0.15, s), 1);
+    if (s > 0.16) {
+      this.cut(char, WoundKind.crater, bone, _p, _along, radius, lerp(0.045, 0.15, s), 1);
+      this.blastPlaced = true;
+      this.blastBone = bone;
+      this.blastPoint.copy(_p);
+    }
     if (!machine) this.cut(char, WoundKind.burn, bone, _p, _along, radius * 1.8 + 0.04, 0.05, 1);
     const pieces = Math.round(lerp(3, 9, s));
     for (let i = 0; i < pieces; i++) {
@@ -501,6 +520,11 @@ export class WoundPlanner {
     this.broke = false;
     this.openedHeavy = false;
     this.gashed = false;
+    this.exitPlaced = false;
+    this.exitBone = -1;
+    this.exitRadius = 0;
+    this.blastPlaced = false;
+    this.blastBone = -1;
     const info = rigInfo(char.rig);
     const size = (char.rig.height / 1.85) ** 0.7;
     const machine = this.isMachine(char);
