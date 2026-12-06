@@ -299,6 +299,47 @@ export const KATANA = {
 };
 
 /**
+ * The katana guard's ricochet and explosive-deflection rules (beside `SWORD.windup` in ../data.ts).
+ * Ordinary blocked bullets roll `ricochetChance` (50% ricochet, 50% sliced in half as before). A ricochet rolls
+ * `ricochetAimChance` (35% aimed straight at an eligible live enemy in sight, preferring those in front of the player;
+ * 65% random direction in the forward hemisphere away from the player and clear of allies). Explosive projectiles are
+ * always deflected as live player-team projectiles using the same roll; tank shells always return straight at the tank
+ * that fired them. Timed parries (`SWORD.windup.parryWindow`) still send bullets straight back along the crosshair.
+ */
+export const KATANA_RICOCHET = {
+  /** Share of ordinary blocked bullets that ricochet instead of being sliced in half. */
+  ricochetChance: 0.5,
+  /** Share of ricochets (and blocked non-tank explosives) sent straight at an eligible enemy rather than a random direction. */
+  ricochetAimChance: 0.35,
+  /** Maximum metres from the cut point to select a live, visible enemy for an aimed ricochet. */
+  aimRange: 40,
+  /** Floor on ricochet ray damage (otherwise inherits the incoming shot's damage). */
+  minDamage: 15,
+  /** Knockback force (N·s) applied by a ricocheted bullet ray. */
+  force: 25,
+  /** Headshot multiplier on a ricocheted bullet ray. */
+  headshotMult: 2,
+  /** Minimum dot(dir, player.forward) for a random ricochet direction so it always leaves away from the player's face. */
+  minForwardDot: 0.1,
+  /** Lateral clearance (m) kept away from live squad allies and co-op teammates when picking a random ricochet direction. */
+  allyClearance: 1.25,
+  /** Maximum sampling attempts to find a random away direction clear of allies. */
+  randomAttempts: 8,
+  /** Minimum launch speed (m/s) for a deflected explosive (e.g. a lobbed grenade) so it flies well clear of the player. */
+  minExplosiveSpeed: 18,
+  /** Minimum fuse seconds left on a deflected timed grenade so it never detonates in the player's face. */
+  minDeflectFuse: 0.85,
+  /** Minimum lifetime seconds given to a deflected explosive so it has time to reach its target or return to a tank. */
+  minDeflectLife: 3.5,
+  /** Gentle steering rate (rad/s) for a returned tank shell locked on to its live shooter tank. */
+  tankReturnTurnRate: 4,
+  /** Existing audio catalog id played softly on a guard ricochet / deflection. */
+  ricochetSound: 'ricochet',
+  /** Volume of the ricochet accent sound. */
+  ricochetVolume: 0.55,
+} as const;
+
+/**
  * The katana's energy blade (weapons/mods.ts `swordEnergy`): a blade of light on an emitter hilt, so nothing to swing but the
  * hilt. Every swing, stab and combo move, and the window that chains them, takes 1/`speed` of the time. The dash out of a run
  * and the stab's lock find a body `reach` times as far off, and pull the player `pull.speed` times as fast for `pull.seconds`
