@@ -1325,6 +1325,7 @@ export class Executions {
     bodyDir(e.yaw, spec.dir, _d).normalize();
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     if (spec.gib) d.gib = true;
+    if (spec.seize) d.deathSeize = spec.seize;
     if (spec.slice) {
       // A slice: the plane through its point on him, in his body axes, as the damage model's sword cut takes it. More planes,
       // the hold and the speeds go to gore (piece E3) in `sliceOpts`.
@@ -2163,6 +2164,11 @@ const TRUNK: readonly number[] = [HB.head, HB.chest, HB.hips];
 /** The kill when a scene has none of its own and must still end with one (an abort, a tail that ran out). */
 const DEFAULT_KILL: KillSpec = { type: 'melee', region: 'chest', at: 'sternum', dir: [0, 0, -1], force: 40, over: 20 };
 
+/** Where `api.sever` strikes for each region it is asked for (the hit's point: the cut piece's push, its stump's blood). */
+const SEVER_AT: Partial<Record<GoreRegion, VictimPoint>> = {
+  head: 'head', armR: 'shoulderR', armL: 'shoulderL', forearmR: 'forearmR', forearmL: 'forearmL', handR: 'wristR', handL: 'wristL',
+};
+
 /** The damage region a point on him is in. */
 function regionOf(p: VictimPoint): GoreRegion {
   switch (p) {
@@ -2242,7 +2248,7 @@ class Api implements SceneApi {
   sever(region: GoreRegion): void {
     const run = this.r;
     const ctx = this.x.w.ctx;
-    victimPoint(run.char, region === 'armR' ? 'shoulderR' : region === 'armL' ? 'shoulderL' : region === 'head' ? 'head' : 'sternum', undefined, _a);
+    victimPoint(run.char, SEVER_AT[region] ?? 'sternum', undefined, _a);
     _b.subVectors(_a, ctx.player.eye).normalize();
     // The energy blade cauterizes what it cuts off: no blood from the stump or the piece (gore's `sever`, `vaporize`).
     const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 30, source: `execute_${run.scene.id}`, region, vaporize: run.energy || undefined };
@@ -2365,9 +2371,9 @@ class KatanaHands implements KatanaApi {
   clip(metres: number | null): void {
     this.hands?.clipBlade?.(metres);
   }
-  trail(on: boolean): void {
-    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3).
-    this.hands?.trail?.(on, this.run.energy ? 0.24 : 0.18);
+  trail(on: boolean, life?: number): void {
+    // The ribbon's life: 0.18 s for steel, 0.24 s for the energy blade (katana plan section 3), unless the scene gives its own.
+    this.hands?.trail?.(on, life ?? (this.run.energy ? 0.24 : 0.18));
   }
   blood(amount: number): void {
     // The energy blade never carries blood (owner, 2026-12-05).

@@ -2044,7 +2044,10 @@ export class DamageModel {
       else if (DevFlags.gibbing && !e.def.machine && tearsWaist(d, region, force)) this.sever(e, 'abdomen', d, res);
       const twitch = body ? (slowly ? SLOW_TWITCH : SUDDEN_TWITCH) : undefined;
       let seize: SeizeOptions | undefined;
-      if (!e.def.machine && !e.boss && !blownUp && !slowly && !e.char.severed.has('abdomen')) {
+      if (d.deathSeize && !e.def.machine && !e.boss && !blownUp && !e.char.severed.has('abdomen')) {
+        // Asked for by the killer (an execution's scripted death): down at once, seizing so.
+        seize = d.deathSeize;
+      } else if (!e.def.machine && !e.boss && !blownUp && !slowly && !e.char.severed.has('abdomen')) {
         if (d.type === 'shock') {
           seize = rollShockSeize(Math.random) ?? undefined;
         } else if (!AREA_TYPES.has(d.type) && (body?.paralysed || isSpineHit(e, d, region))) {

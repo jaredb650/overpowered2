@@ -1032,7 +1032,7 @@ frame, after the prop's own hand is placed and the scene's frame hook has run (`
 with the key before or after it. `PropKey.socket` picks the socket the prop hangs from (`gripR`, or `gripRrev`).
 
 **The scene's helpers** (`SceneApi`; each a no-op while its engine piece is missing). `api.energy`; `api.katana.pose(guard, dir,
-edge, grip)` (view space, E2's `poseKatana`), `poseOn` (world), `clip`, `trail` (0.18 s steel, 0.24 s energy), `blood` (never
+edge, grip)` (view space, E2's `poseKatana`), `poseOn` (world), `clip`, `trail(on, life?)` (0.18 s steel, 0.24 s energy unless the scene gives its own `life`), `blood` (never
 with the energy blade), `beam`, `tip`; `api.topOf`, `api.bodyDir`; `api.crescent(plane, start, arc, radius, kind)` (`fx.slash`
 on him); E3's `api.cutLine` (a glowing seam with the energy blade), `api.precut`, `api.tear(from, to)`, `api.throatSpray(dir)`,
 `api.flick(length)` (from the blade's point dropped to the floor, along the way the point moved on the last frame, flat; kind
@@ -1341,70 +1341,99 @@ Known engine `NEED:` follow-ups outside `katanaSpin.ts` (handled separately):
 
 ### Disarm and cut (`scenes/katanaDisarm.ts`)
 
-One-handed throughout (`grip: 'one'`, `TURN = { R: false }`, `HOLD = { R: false }`), standing only, `keepsGun: true`,
-`allowed: f => f.armed === true`, `weight: f => (f.state === 'panic' ? 3 : 1)`. Length `1.73 s`, `killAt: 1.05`,
-`drawAt: 1.58`, FOV `78`, framing `{ stand: { dist: 1.35, aim: 'collar', drop: 0 } }`. Tests: `scenes/katanaDisarm.test.ts` (17).
+The owner's original design, rebuilt 2026-12-06 (branch `katana/disarm-fable`): the flat of the blade knocks the rifle out of
+his hands (his hands stay on), a throat cut opens a gash with one spurt to the screen's left, then the artery blows at the
+camera and throws him straight back onto his back, a ragdoll, twitching. The hands-cut version of the same day
+(`katana/disarm2`) and the first bat version (he clutched his throat and sank) are both replaced. One-handed throughout
+(`grip: 'one'`, the plain grip `gripR` from the first frame through the shake), standing only, `keepsGun: true`,
+`allowed: f => f.armed === true`, `weight: f => (f.state === 'panic' ? 3 : 1)`. Length `2.01 s`, `killAt: 0.84`,
+`drawAt: 1.86`, FOV `78`, framing `{ stand: { dist: 1.35, aim: 'collar', drop: 0 } }`. Tests: `scenes/katanaDisarm.test.ts`
+(25) and `scenes/katanaDisarm.fall.test.ts` (4, real physics).
 
-**Times.** Shown `0.18` · top of wind-up 1 `0.33` (still to `0.38`) · flat-side bat `0.38` to `0.45` (meets `gun` at `0.42`,
-sparks, `katana_clang`, `api.dropGun([1, 0.3, -0.2], 6)`) · follow-through & quarter turn `0.45` to `0.55` (`turns[0]` `0.45` to
-`0.555`, still to `0.60`) · tip-only throat cut `0.60` to `0.67` (tip on `throat` at `0.63`, `api.throatSpray([-0.8, 0.2, 0.4])`,
-`clutchWound`, `lensBlood`) · blade stopped dead on left `0.67` to `1.08` while he clutches his throat, gurgles, and sinks
-(`drop: 0.18`) · kill `1.05` (`chest`, no slice/gib, head stays on, folds backward off knees) · blood shake `1.08` to `1.73`
-(`katanaShake.ts`).
+**Times.** Shown `0.18` · the rise up and across to the left, top `0.34` (no hold: the blade is already turning back at
+`260 deg/s` and the hand going right at `1.7 m/s` there) · the backhand, flat first, edge up; the flat on his rifle (`gun`) at
+`BAT = 0.44` (`cuts[0]` `0.42` to `0.51`, `flat`, `noWind`, `noStop`): sparks, a flash, `katana_deflect_block`, the rifle
+knocked away (`api.dropGun([1, 0.3, -0.2], 7.5)`), his arms thrown up empty · the coil `0.51` to `0.66`: the follow-through
+carried on round to the right while the blade turns a quarter turn to edge first (`turns[0]`), the hand pulling back 8 cm
+toward the shoulder · the forehand throat cut, tip only, `0.66` to `0.80` (`cuts[1]` from `0.72`), the point on `throat` at
+`THROAT = 0.74`: the gash, one spurt left, `katana_flesh_hit` + `katana_stab_rip` + `katana_throat` · stopped dead low on the
+left at `0.80` · a tenth of a second with his head thrown back · `ARTERY = KILL = 0.84`: `api.throatSpray([0, 0.06, 1])`
+straight at the camera and the kill on the same frame · the watch to `1.36` (he lands at about `1.34`; the artery's later
+beats at `1.04` and `1.24`) · blood shake `1.36` to `2.01` (`katanaShake.ts`).
 
 **How it is made.**
 
-- **Two body-anchored pivot arcs (`solvePivot`, `arcKey`).** Cut 1 lies in a plane tilted `BAT_TILT = 16°` down through his
-  `gun` point (frozen at `WIND1 = 0.33` so trembling hands cannot shift the plane), with `edge` strictly along the plane normal
-  so the flat face leads at `0.0°` analytic lead. Cut 2 lies in a level plane through his `throat` (frozen at `WIND2 = 0.55`),
-  with the blade turned a quarter turn in `turns[0]` so the edge leads (`1.35°` live) and only the tip (`TIP_ALONG = 0.8687 m`)
-  crosses `throat` at `0.63`.
-- **Frame-straddle precision.** Phase 3 delays its upward lift to `END1 + 0.018` so the 60 fps frame straddling `0.45` stays
-  purely in the bat plane (`leads[0] = 0.00°`). Cut 2 uses `cut2Smooth` (constant `980 deg/s` across `[0.622, 0.642]`) and holds
-  the throat-open victim posture to `THROAT + 0.01` (`0.64`) before clutching (`0.645`), keeping 60 fps interpolated `muzzleGap`
-  at `0.35 cm` across Trooper, Warden, Sniper, and stair.
-- **No scarecrow arms (`flare: 0` on every victim key).** Empty raised arms use `HANDS_HALF` (`x: 0.1, y: 0.34, z: 0.04`);
-  throat clutch uses `HANDS_THROAT` (`x: -0.24, y: 0.08, z: 0.22`, negative `x` pulls hands inward to the neck in `postures.ts`).
-- **Energy blade.** Cyan sparks/embers/flash + `lance_plasma` on the bat; `api.throatSpray` honours `vaporize` (three spark/ember
-  beats and cauterized neck burn, zero blood/lensBlood/wet sounds); body vaporizes on kill; scorch flick line on shake.
+- **A swing is three curves in a plane through a point on him**: the guard's place (`a` right, `b` ahead) and the blade's
+  angle (`th`), each a run of cubics through timed values with the speed given at each (`H`), so nothing stops at a join
+  unless its speed there is 0. The values are worked back from the contact: the guard at the contact is the blade's length
+  back from his rifle (or his throat) along the blade at its contact angle, and every other value is metres from there
+  (`TUNE`). The bat's plane goes through his `gun` point tilted `BAT_TILT` 7 degrees (down away from the player); the
+  cut's through his `throat`, rising away from the player.
+- **The hand leads and travels.** At each contact the guard is well off to the side the swing is going to (the bat: 0.25 m
+  right of his rifle with the blade trailing back to the left at 112 degrees; the cut: 0.18 m left of his throat with the
+  blade trailing right at 78 degrees), so the blade crosses the view at 45 to 60 degrees and is never seen hilt-on, and the
+  hand is in the lower part of the screen under the target, never across his chest. The guard covers 0.6 m in each swing
+  (the old pivot-arc swings turned the blade about a point 18 cm from a hand that moved 0.25 m). The hand peaks a little
+  before each hit and the blade's turn at it (`batRate 1100`, `throatRate 1000 deg/s`): the whip.
+- **Nothing stops but the stop.** The rise arrives at its top already going back, so the turn is a loop. The coil is not a
+  pose: `disarmPose` mixes the bat's own curve, still running down to rest at `REST1 0.63`, into the cut's own curve,
+  already under way from `REST0 0.54` (`coilMix`, a quintic ease with no speed at either end; the guard lerped, the blade
+  slerped, which is the quarter turn). The blade's point is under 1 m/s only where it turns round (the top of the rise, the
+  back of the coil), each for under 0.05 s (test). The one dead stop is after the throat cut; the blade holds dead still
+  for `SETTLE_AFTER 0.06 s`, then settles 1.5 cm down with the point dipping 2 degrees over `SETTLE 0.4 s`, under 0.2 m/s
+  (`settlePose`), and the shake takes it from there.
+- **A taller man.** The cut's plane steepens so the hand is at the same height on the screen at the contact (`cutTilt`,
+  `CUT_GUARD_Y -0.15`: 8.6 degrees on a Trooper, 15.6 on a Sniper, 21.1 on a Warden, between `CUT_TILT_MAX 6` and
+  `CUT_TILT_MIN 30`), set once as the katana comes up (`DisarmFrame.tilt`). Without it the hand came up to the middle of the
+  screen on a Warden. The gash and the energy seam lie in that same plane (`neckPlane(tilt)`).
+- **The ribbon** is on for each swing with a life of `TRAIL_LIFE 0.07 s` (`api.katana.trail(on, life)`): the core's own
+  0.18 s lay over his chest as a white veil through the cut.
+- **Him.** Shaking in his trunk too while he waits (`quake`, `breath`: a man with only trembling hands read as frozen,
+  `victimStill` 0.40 s). The bat rocks him the blade's way (`roll -0.1`) and he is upright and square to the player again
+  by `0.58` (`roll 0` on every key from there: the owner's note that the hit tilted him and the ragdoll then went off to a
+  side). His root stands still from `0.58` to the kill. On the cut his head goes back and his arms start to fall. No
+  clutch, no sinking to his knees: from standing to a ragdoll.
+- **The throw.** `KillSpec.seize` (`DEATH_SEIZE`, `spine`), the kill's push `KILL_FORCE 30` straight back at his collar,
+  the core's fling `THROW` (`3.0 m/s` straight back, `1.3` up, every part of him), and a shove on each later beat of the
+  artery (`PUSH` 0.3, 0.15 m/s). Real physics (`katanaDisarm.fall.test.ts`): on his back 0.48 to 0.85 s after the kill,
+  1.26 to 1.46 m back, 0.03 to 0.06 m to a side, lying 2 to 8 degrees off straight back, on Trooper, Warden and Sniper. In
+  the game he ends 2.9 to 3.3 m from the eye, in the middle of the picture; the look tips down 0.12 rad over 0.4 s after
+  the kill to keep him there and is level again as the katana comes back up. The energy blade's kill burns him away
+  standing, as every energy katana kill: he does not fall.
+- **The left hand** stays out of the picture (it sat open and still in the corner for the whole scene).
+- **Sounds.** Each swing is heard ahead of its hit, not under it: `swingCues` alone puts a swing's loudest moment on the hit
+  (where the game's own swings have it), and here the clang and the blade in his neck land there, so the stacks start
+  `SWING_LEAD 0.06 s` earlier (`katana_swing_heavy` for the backhand, `katana_swing_light` for the cut). The katana's swing
+  stacks are low whooshes, nearly all under 400 Hz, which is where a reactor room's bed (`amb_core`) is loudest, so each
+  gets one bright layer of the katana's own over it (`BRIGHT`): `katana_cleave_air` x2 on the backhand, `katana_stab_air`
+  x6 and `katana_shing` x2 on the cut. The neck is `katana_flesh_hit` x1.2, `katana_stab_rip` (the bright wet rip) and
+  `katana_throat` x1.6, a tenth of a second before the kill's own feedback sounds. The clang starts `CLANG_LEAD 0.04 s`
+  and the flesh hit and the rip `NECK_LEAD 0.05 s` before their contacts: those files are loudest 0 to 0.14 s and 0.03 to
+  0.19 s in, by take, and started on the contact some takes had the clang trailing its sparks and the neck cut under the kill. His pain yell after the bat is gone (it
+  ran over the second swing). The music is ducked `MUSIC_DUCK 0.85` from the first frame to `MUSIC_BACK 0.3 s` after the
+  kill (`ctx.audio.duck`). Measured on real-time clips of the test page (`warm=0`, bed and music on, three takes, against
+  takes with those sounds muted; RMS over 400 Hz / over 2 kHz): swing 1 `-15.6 / -24.7 dBFS` against `-27 / -29 to -42` muted;
+  swing 2 `-12.4 / -14.2` against `-29 / -32` (and `-11.6 / -20.1` in a take where his own last words fall there); the neck
+  `-11.6 / -12.0` against `-22.5 / -22.9` (and `-11.2 / -11.3` in a take where gore's own blood sounds are as loud). The
+  limiter: under 1 dB until the bat in every take, 0 to 4 dB between the bat and the cut depending on the take, worst 3.5 to
+  5.4 dB on the neck and the kill, over 3 dB on 4 to 22 % of the scene's frames.
+  The bed alone peaks at 0 dBFS (40 and 60 Hz), which is most of that.
 
-**Measured** (`exec-measure.mjs`, Trooper `state=panic&armed=1`, final pass):
+**Measured** (`__exec.metrics()` on the frozen clock, as `tools/scripts/exec-measure.mjs` reads it, `warm=0`; Trooper / Warden / Sniper):
 
 | Row | Value |
 |---|---|
-| K1 length, kill, kills | `1.73 s`, `1.05 s`, `1` |
-| K2 stand error, framing | `0.000 m`, `0.025 deg` |
-| K3 wind-up 1 / 2: away, still | `1.21 m` (`0.032 s`) / `0.70 m` (`0.032 s`) |
-| K4 arc 1 / 2: seconds, point | `0.080 s`, `1.63 m` / `0.080 s`, `2.00 m` |
-| K5 lead: cut 1 (flat) / cut 2 (edge) | `0.00 deg` / `1.35 deg` (limit `15`) |
-| K6 stop (cut 2): within, then still | `0.002 s`, `0.384 s` |
-| K7 roll outside turns / turn inside | `3.59 deg` (limit `5`) / `91.53 deg` |
-| K9 wrists L / R, sleeve end | `17.24` / `30.42 deg`, never |
-| K10 nearest, fov ratio, look after | `1.01 m`, `1.000`, `0 deg` |
-| K12 / 9.4 tip to throat at `0.63` (`muzzleGap`) | `0.35 cm` (limit `1.5` / `2.0 cm`) |
-| K15 flick: snap, line, from feet | `0.064 s`, `1.2 m`, `0.90 m` |
-| K16 player damage, clock scale | `0`, `1` throughout |
-| K17 frame time (`frameMs` / `idleMs` / `worstMs`) | `3.60` / `2.68` / `11.7 ms` |
-| Handoff (`beginJump`, `handoffJump`, `speedAfter`) | `0.0005 cm`, `1.62 cm`, `1.99 m/s` |
-| 9.4 rifle distance / spray / head | `>= 2.0 m` (unit test & `V3` > 3 m) / 3 beats `>= 1.2 m` / head stays on |
-
-K18 (`EXEC_TIMING=0`): Warden `17.24 / 30.40 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.34 cm`, `bladeRoll 3.66 deg`,
-`windup[1].dist 0.385 m`; Sniper `17.24 / 30.38 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.35 cm`, `bladeRoll 3.68 deg`,
-`windup[1].dist 0.69 m`; `stair=1` `17.24 / 30.37 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.35 cm`, `bladeRoll 3.57 deg`.
-K19 (`wall=1`): `playerThroughWall: false`, `victimThroughWall: true` (ragdoll helmet grazes the rear wall 0.6 m behind him on
-backward collapse; visually in `V3-wall` he slumps down cleanly in front of the wall and never penetrates through it).
-K20 (`energy=1`): wrists/leads/`muzzleGap`/`bladeRoll` identical; `V7-energy` and `katana-disarm-energy.mp4` confirm zero blood,
-cyan bat sparks, 3 orange cauterized throat spark/ember bursts, incandescent vaporize dissolve, and scorch flick line.
-
-**`NEED:` notes (outside allowed files):**
-
-- `NEED: src/sandbox/executions.ts`: while `holding` is true under `state=panic&armed=1`, `Outpost` morale decay drops the
-  panicked soldier's rifle within ~400–500 ms (after the warm-up trooper kill shock), causing `sheet.mjs` (default `--wait 500`)
-  and `clip.mjs` (200 ms click settle + lead) to fall back to `katanaRise`. Pinning `s.morale` / skipping panic weapon drop
-  while `holding` is true fixes this cleanly.
-- `NEED: src/enemies/outpost/executions/armCheck.ts`: wrap per-frame twist angle (`wrapAngle`, matching `index.ts`) before
-  summing `bladeRoll` so quaternion double-cover (`q` vs `-q`) when the blade edge points straight up (`+Y`) does not print
-  false `359 deg` roll on Warden/Sniper (live `index.ts` reports `3.66–3.68 deg`).
+| K1 length, kill, kills | `2.01 s`, `0.84 s`, `1` |
+| K2 stand error, framing | `0.000 m`, `0.016 deg` |
+| K3 wind-up 2: away | `0.68 / 0.47 / 0.68 m` (the coil carries on from the bat's follow-through; no hold) |
+| K4 arc 1 / 2: point | `1.36 m` / `1.33 m` |
+| K5 lead: bat (flat) / cut (edge) | `9.5 deg` / `4.4 deg` (limit `15`); arm check `10.8` / `9.8` |
+| K6 stop (cut): within, then still | `0.000 s`, `0.544 s` |
+| K7 roll outside turns / turn inside | `2.6 / 3.4 / 2.8 deg` (limit `5`) / `93 / 83 / 89 deg` |
+| K9 wrists L / R, sleeve end | `8.8` / `30.3 deg` (the shared shake; `24` in the scene's own part), never |
+| 9.4 tip to throat at `0.74` (`muzzleGap`) | `1.6 / 1.9 / 1.8 cm` (limit `2.0`) |
+| `victimStill` | `0.21 / 0.18 / 0.18 s` before the last shake was added (not re-measured) |
+| His hips from the eye: standing, landed, at rest | `1.40`, `2.65`, `3.17 m` (Trooper) |
 
 ### Gut and rip (`scenes/katanaSkewer.ts`)
 
@@ -1666,7 +1695,8 @@ The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layer
   `katana_energy_swing` over it when the energy blade is fitted (`shakeCue`). Rise and spin: `katana_swing_heavy` on KILL;
   spin's spin itself `katana_tornado` (0.40, with the energy call); thousand cuts: `katana_swing_light` on each of the six
   cuts at the cut's rising pitch (1.15 to 1.55; `cutSwingAt` starts it `0.09 / pitch` early, since a pitched-up swing peaks
-  sooner), each with the energy call; disarm: `katana_swing_light` on BAT and on THROAT;
+  sooner), each with the energy call; disarm: `katana_swing_heavy` 0.06 s ahead of BAT and
+  `katana_swing_light` 0.06 s ahead of THROAT, each under a bright layer (see "Disarm and cut", "Sounds");
   gut and rip: `katana_stab` on IN, `katana_swing_heavy` on KILL; stab: `katana_stab` on ENTER; beheading: `katana_cleave`
   on KILL (0.7, at the nape). The raise before a big cut (rise 0.24, beheading 0.88) is `katana_guard_raise`.
 - **Blade into a body:** `katana_flesh_hit` (gut-and-rip's thrust, disarm's throat cut, each of the thousand cuts at its

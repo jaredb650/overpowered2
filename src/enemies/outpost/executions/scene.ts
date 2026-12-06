@@ -11,6 +11,7 @@ import type { CharacterInstance, CorpseHit, Ctx, DamageType, SlashKind } from '.
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyId, EnemyInstance, WeaponId } from '../../../core/gameplay';
 import type { PostureShape } from '../../../characters/animation/postures';
+import type { SeizeOptions } from '../../../gore/seize';
 import { HumanoidBone as HB } from '../../../characters/rig';
 import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
@@ -72,7 +73,8 @@ export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boole
 /** How the katana is held (section 6.2 of the katana plan). */
 export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
 /** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
-export type KatanaTurn = { R?: boolean; L?: boolean };
+/** `R` may be a number 0..1: the right hand part way through sliding from `gripR` to `gripRturn` (a smooth regrip). */
+export type KatanaTurn = { R?: boolean | number; L?: boolean; Rway?: 1 | -1 };
 
 export interface Framing {
   dist: number;
@@ -135,6 +137,11 @@ export interface KillSpec {
    */
   hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
   reveal?: boolean;
+  /**
+   * He drops at once as a ragdoll seizing this way (`DamageInfo.deathSeize`, gore/seize.ts), never dying on his feet: the
+   * katana disarm's cut throat.
+   */
+  seize?: SeizeOptions;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
@@ -289,8 +296,8 @@ export interface KatanaApi {
   poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
   /** The blade drawn only this far from the guard; null draws it whole. */
   clip(metres: number | null): void;
-  /** The afterimage ribbon. */
-  trail(on: boolean): void;
+  /** The afterimage ribbon. `life`: seconds a point of it lasts (left out: 0.18 for steel, 0.24 for the energy blade). */
+  trail(on: boolean, life?: number): void;
   /** 0..1 blood on the blade; 0 clears it. */
   blood(amount: number): void;
   /** The energy blade's length 0..1. */
