@@ -189,7 +189,7 @@ bhShape *= mix(1.0, bhBead, smoothstep(0.38, 0.96, bhK));
 if (bhShape <= 0.01) discard;
 // Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
 float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
-float bhWidthNorm = clamp(vS.w / 0.034, 0.22, 1.38);
+float bhWidthNorm = clamp(vS.w / 0.020, 0.28, 1.38);
 float bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.20), 0.0, 1.32);
 vec3 bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
 float bhAlpha = bhShape * mix(0.56, 0.99, smoothstep(0.06, 0.56, bhThick));
@@ -251,7 +251,8 @@ const BLOOD_FRAG_LIGHT = /* glsl */ `
   }
   #endif
   reflectedLight.directDiffuse = vec3(0.0);
-  reflectedLight.indirectDiffuse = bhTint * bhLight * uLift + bhBack;
+  float bhLit = max(bhLight, 0.34);
+  reflectedLight.indirectDiffuse = bhTint * bhLit * uLift + bhBack;
   reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (1.35 - bhK * 0.35);
   reflectedLight.directSpecular += vec3(0.32, 0.16, 0.16) * bhSpecGlint * (1.0 - bhK * 0.35);
   reflectedLight.indirectSpecular *= 0.45;
@@ -278,13 +279,14 @@ export interface HoseStyle {
 }
 
 /**
- * Metres across, by age and pulse push (`heartbeat * power * pressure`): systolic peaks swell into fat slugs while
- * diastolic troughs pinch into thin necks (>= 1.8x slug-to-neck ratio), keeping the thick squiggly rope feel.
+ * Metres across, by age and pulse push: linear in push (no squaring) so a full-pressure neck slug starts <= 5 cm across
+ * (<= 6.5 cm after age spread), a limb slug is ~3.5 cm, thin necks sit near 2 cm (>= 1.8x slug-to-neck ratio), and
+ * width shrinks gradually as arterial pressure falls.
  */
 export function bloodHoseWidth(age: number, push = 1): number {
-  const p = Math.min(Math.max(push, 0), 1.6);
-  const slug = 0.011 + 0.112 * Math.pow(p / 1.1, 2.05);
-  const spread = 1 + 0.34 * Math.min(1, age / 0.52);
+  const p = Math.min(Math.max(push, 0), 1.4);
+  const slug = Math.max(0.008, 0.038 * p - 0.0025);
+  const spread = 1 + 0.28 * Math.min(1, age / 0.55);
   return slug * spread;
 }
 

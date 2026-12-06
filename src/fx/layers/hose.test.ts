@@ -36,13 +36,32 @@ describe('BLOOD_HOSE style & pulse width', () => {
     expect(BLOOD_HOSE.stride).toBe(BLOOD_STRIDE);
   });
 
-  it('produces fat pulse slugs >= 1.8x wider than thin necks between beats', () => {
+  it('scales linearly in push with neck slug <= 5 cm at wound (<= 6.5 cm spread), ~3.5 cm limb, ~2 cm neck, and slug/neck >= 1.8', () => {
     const peakPush = heartbeat(0);
     const neckPush = heartbeat(0.92);
+    const neckSlugWound = bloodHoseWidth(0, 1.35);
+    const neckSlugSpread = bloodHoseWidth(0.6, 1.35);
+    const limbSlugWound = bloodHoseWidth(0, 1.0);
+    const neckThin = bloodHoseWidth(0, 1.35 * 0.44);
+
+    expect(neckSlugWound).toBeLessThanOrEqual(0.05);
+    expect(neckSlugWound).toBeGreaterThan(0.038);
+    expect(neckSlugSpread).toBeLessThanOrEqual(0.065);
+    expect(limbSlugWound).toBeGreaterThan(0.03);
+    expect(limbSlugWound).toBeLessThan(0.04);
+    expect(neckThin).toBeGreaterThan(0.015);
+    expect(neckThin).toBeLessThan(0.025);
+    expect(neckSlugWound / neckThin).toBeGreaterThanOrEqual(1.8);
+
+    // Linear in push (no squaring): equal steps in push produce equal steps in width.
+    const d1 = bloodHoseWidth(0, 0.85) - bloodHoseWidth(0, 0.45);
+    const d2 = bloodHoseWidth(0, 1.25) - bloodHoseWidth(0, 0.85);
+    expect(d2 / d1).toBeCloseTo(1.0, 3);
+
+    // Direct heartbeat peak/trough ratio still maintains >= 1.8x slug-to-neck ratio.
     const slugW = bloodHoseWidth(0.12, peakPush);
     const neckW = bloodHoseWidth(0.12, neckPush);
     expect(slugW / neckW).toBeGreaterThanOrEqual(1.8);
-    // Neck jet with power 1.2 also maintains >= 1.8x slug-to-neck ratio.
     expect(bloodHoseWidth(0.2, peakPush * 1.2) / bloodHoseWidth(0.2, neckPush * 1.2)).toBeGreaterThanOrEqual(1.8);
   });
 

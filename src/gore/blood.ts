@@ -577,8 +577,8 @@ export class BloodField {
       return;
     }
     _at.addVectors(from, to).multiplyScalar(0.5);
-    // `cellArc`/`cellTrail` taper near their ends; overlapping slightly joins consecutive strokes into one unbroken line.
-    const long = Math.max(span / 0.72, width * 1.45);
+    // `cellArc` solid ribbon runs to +-0.85/1.08 (0.787) of the quad; dividing by 0.74 overlaps consecutive strokes seamlessly.
+    const long = Math.max(span / 0.74, Math.min(width * 0.85, span + 0.14));
     _splat.multiplyScalar(5 / span).addScaledVector(normal, -0.5);
     this.ctx.render.decals.splat(_at, normal, long, _splat, how, width);
     if (normal.y > 0.6 && width >= 0.22) this.wetSpot(_at.x, _at.y, _at.z, Math.max(width * 0.42, 0.16));

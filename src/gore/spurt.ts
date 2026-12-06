@@ -34,13 +34,16 @@ export const SpurtTuning = {
    */
   raysPerFrame: 20,
   stainEvery: 0.08,
-  /** Consecutive landings within this distance (m) and time (s) join into one stretched arterial mark. */
+  /** Consecutive landings within this distance (m) and time (s) merge into one stretched arterial mark. */
   joinDist: 0.5,
   joinTime: 0.2,
+  /** Maximum jump (m) and pause (s) over which the next stroke still anchors to the previous endpoint on the same surface. */
+  anchorDist: 1.8,
+  anchorTime: 0.55,
   /** Maximum length (m) of one joined stroke before flushing and anchoring the next segment. */
   maxStrokeSpan: 0.58,
   /** Minimum seconds between flushed marks per spurt (keeps rate <= 15 marks/s). */
-  markEvery: 0.07,
+  markEvery: 0.072,
   /** Landings staying within this radius (m) on the floor for `lingerTime` (s) start a growing pool. */
   lingerDist: 0.15,
   lingerTime: 0.4,
@@ -352,8 +355,8 @@ export class SpurtField {
   ): void {
     const t = SpurtTuning;
     const drive = clamp(pressure * s.power, 0.12, 1.5);
-    const width = 0.28 + 0.34 * Math.sqrt(drive);
-    const how: 'arc' | 'trail' = drive >= 0.25 ? 'arc' : 'trail';
+    const width = 0.28 + 0.28 * Math.sqrt(drive);
+    const how: 'arc' = 'arc';
 
     // Linger pool check on floors: staying within 15 cm for > 0.4 s starts a growing pool.
     if (normal.y > 0.6) {
@@ -389,7 +392,7 @@ export class SpurtField {
         s.sVy = vel.y;
         s.sVz = vel.z;
         s.sWidth = Math.max(s.sWidth, width);
-        if (how === 'arc') s.sHow = 'arc';
+        s.sHow = how;
         s.sEndTime = now;
         s.sCount++;
         if (distStart >= 0.35) this.flushStroke(s, now, false);
@@ -397,7 +400,7 @@ export class SpurtField {
       }
       // Cannot extend further cleanly: try to flush pending stroke if rate cap allows.
       if (this.flushStroke(s, now, false)) {
-        // Flushed! Fall through to seed the new stroke (using continuity anchor if close).
+        // Flushed! Fall through to seed the new stroke anchored to the flushed endpoint.
       } else if (canMerge && distStart <= 1.15) {
         // Rate-limited while sweeping along the same surface: keep stretching so nothing drops.
         s.sBx = point.x;
@@ -411,7 +414,7 @@ export class SpurtField {
         s.sCount++;
         return;
       } else {
-        // Rate-limited on a jump: fold the older end toward the latest landing rather than dropping.
+        // Rate-limited on a jump: extend the active stroke to the latest landing so no gap opens.
         s.sBx = point.x;
         s.sBy = point.y;
         s.sBz = point.z;
@@ -421,11 +424,11 @@ export class SpurtField {
       }
     }
 
-    // Start a new pending stroke, anchored seamlessly to the previous flushed endpoint when close in space & time.
+    // Start a new pending stroke, anchored seamlessly to the previous flushed endpoint on the same surface.
     const anchorOk = s.aHas
       && s.aNx * normal.x + s.aNy * normal.y + s.aNz * normal.z > 0.7
-      && now - s.aTime <= t.joinTime + 1e-4
-      && Math.hypot(point.x - s.aX, point.y - s.aY, point.z - s.aZ) <= t.joinDist + 1e-4;
+      && now - s.aTime <= t.anchorTime + 1e-4
+      && Math.hypot(point.x - s.aX, point.y - s.aY, point.z - s.aZ) <= t.anchorDist + 1e-4;
     s.sHas = true;
     s.sCount = anchorOk ? 2 : 1;
     s.sAx = anchorOk ? s.aX : point.x;
@@ -513,8 +516,9 @@ export class SpurtField {
       const gone = s.owner !== null && s.owner.parent === null;
       const life = clamp((now - s.started) / Math.max(1e-3, s.ends - s.started));
       const pressure = (1 - life) ** 1.3;
+      const caliber = 0.30 + 0.70 * Math.pow(1 - life, 0.65);
       s.emitting = !gone && now < s.ends && s.target !== null;
-      let curPush = 0.55 * s.power * pressure;
+      let curPush = 0.44 * s.power * caliber;
       let beatStart = false;
       if (s.emitting) {
         s.target!.updateWorldMatrix(true, false);
@@ -537,7 +541,8 @@ export class SpurtField {
         if (dt > 0) s.phase = (s.phase + dt / period) % 1;
         beatStart = !s.mistInit || s.phase < prevPhase;
         const beat = heartbeat(s.phase);
-        curPush = beat * s.power * pressure;
+        const beatPush = 0.44 + 0.56 * clamp((beat - 0.55) / 0.45, 0, 1);
+        curPush = beatPush * s.power * caliber;
         const speed = (t.slow + (t.fast - t.slow) * pressure) * beat * s.power;
         s.acc += dt * t.rate;
         while (s.acc >= 1) {

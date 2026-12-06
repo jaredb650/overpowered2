@@ -102,25 +102,37 @@ function makeHarness(opts?: {
 }
 
 describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
-  it('encodes heartbeat push per glob so pulse slugs are >= 1.8x wider than thin necks', () => {
+  it('keeps neck wound slug <= 5 cm, slug/neck >= 1.8, >= 70% slug width at mid-life, and ~40% near the end', () => {
     const h = makeHarness();
-    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(1, 0.35, 0), h.root, 5, 1.2, 0.1);
-    // Run one full beat (~0.62s) so both systolic peak and diastolic trough globs coexist in the chain.
-    for (let i = 0; i < 42; i++) h.step(1 / 60);
+    const duration = 4.0;
+    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(1, 0.35, 0), h.root, duration, 1.35, 0.1);
+    const earlyPushes: number[] = [];
+    const midPushes: number[] = [];
+    const latePushes: number[] = [];
 
-    let minPush = Infinity;
-    let maxPush = 0;
-    for (const f of h.hoseFrames) {
-      for (let i = 0; i < f.count; i++) {
-        const push = f.chain[i * BLOOD_STRIDE + 6]!;
-        if (push > 0) {
-          if (push < minPush) minPush = push;
-          if (push > maxPush) maxPush = push;
-        }
-      }
+    // Step across the full 4 s pumping life and inspect fresh nozzle globs (index 0, age === 0).
+    for (let i = 0; i < 245; i++) {
+      h.step(1 / 60);
+      const t = h.getTime();
+      const last = h.hoseFrames[h.hoseFrames.length - 1];
+      if (!last || last.count === 0) continue;
+      if (last.chain[3]! > 0.001) continue; // only nozzle point (age === 0)
+      const push = last.chain[6]!;
+      if (t <= 0.8) earlyPushes.push(push);
+      else if (t >= 1.7 && t <= 2.65) midPushes.push(push);
+      else if (t >= 3.3 && t <= 3.98) latePushes.push(push);
     }
-    expect(maxPush).toBeGreaterThan(minPush);
-    expect(bloodHoseWidth(0.15, maxPush) / bloodHoseWidth(0.15, minPush)).toBeGreaterThanOrEqual(1.8);
+
+    const startSlug = bloodHoseWidth(0, Math.max(...earlyPushes));
+    const startNeck = bloodHoseWidth(0, Math.min(...earlyPushes));
+    const midSlug = bloodHoseWidth(0, Math.max(...midPushes));
+    const lateSlug = bloodHoseWidth(0, Math.max(...latePushes));
+
+    expect(startSlug).toBeLessThanOrEqual(0.05);
+    expect(startSlug / startNeck).toBeGreaterThanOrEqual(1.8);
+    expect(midSlug / startSlug).toBeGreaterThanOrEqual(0.7);
+    expect(lateSlug / startSlug).toBeGreaterThanOrEqual(0.32);
+    expect(lateSlug / startSlug).toBeLessThanOrEqual(0.55);
     expect(heartbeat(0) / heartbeat(0.95)).toBeGreaterThan(1.7);
   });
 
@@ -252,6 +264,30 @@ describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
     // Joined strokes actually stretch across the floor (not all zero-length points).
     const stretched = h.strokes.filter(s => s.from.distanceTo(s.to) > 0.1);
     expect(stretched.length).toBeGreaterThan(4);
+  });
+
+  it('leaves one continuous floor line (max gap <= 10 cm between joined marks) along a 3 s sweeping jet at <= 15 marks/s', () => {
+    const h = makeHarness();
+    const secs = 3.0;
+    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(0.92, 0.38, 0).normalize(), h.root, secs, 1.25, 0.08);
+    // Run the full 3 s sweep (matching View D) plus a brief tail so airborne globs land and flush.
+    for (let f = 0; f < 195; f++) {
+      const sweepT = Math.max(0, (f - 33) / 147);
+      h.bone.rotation.y = (sweepT - 0.45) * 1.15;
+      h.step(1 / 60);
+    }
+    expect(h.strokes.length).toBeGreaterThan(10);
+    expect(h.strokes.length / secs).toBeLessThanOrEqual(15);
+    let maxGap = 0;
+    for (let i = 1; i < h.strokes.length; i++) {
+      const prev = h.strokes[i - 1]!;
+      const next = h.strokes[i]!;
+      const gap = prev.to.distanceTo(next.from);
+      if (gap > maxGap) maxGap = gap;
+    }
+    expect(maxGap).toBeLessThanOrEqual(0.1);
+    // Every pumping stroke uses continuous arterial arc strokes rather than dotted walking trails.
+    expect(h.strokes.every(s => s.how === 'arc')).toBe(true);
   });
 
   it('starts a growing floor pool when landings linger within 15 cm for > 0.4 s', () => {
