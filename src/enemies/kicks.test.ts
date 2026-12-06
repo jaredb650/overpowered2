@@ -38,6 +38,7 @@ function world(wallZ: number | null = null) {
   const ragdolls: { throw?: THREE.Vector3; maxThrow?: number }[] = [];
   const carries: number[] = [];
   const alofts: number[] = [];
+  const sounds: { id: string; at: THREE.Vector3 | null }[] = [];
   const gore = {
     wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null),
     downed: vi.fn((c: CharacterInstance) => {
@@ -90,7 +91,9 @@ function world(wallZ: number | null = null) {
   const ctx = makeCtx({
     gore: gore as unknown as Ctx['gore'], player: player as unknown as Ctx['player'], physics: physics as unknown as Ctx['physics'],
     characters: { spawn: (id: EnemyId) => character(id) } as unknown as Ctx['characters'],
-    audio: { play: () => {}, playOneOf: () => {}, startLoop: () => null } as unknown as Ctx['audio'],
+    audio: {
+      play: (id: string, o?: { position?: THREE.Vector3 }) => { sounds.push({ id, at: o?.position?.clone() ?? null }); }, playOneOf: () => {}, startLoop: () => null,
+    } as unknown as Ctx['audio'],
   });
   (ctx as { progression: unknown }).progression = { isActive: () => false };
   const manager = new EnemyManager(ctx);
@@ -109,7 +112,7 @@ function world(wallZ: number | null = null) {
   const stumble = (e: Enemy): void => {
     downs.set(e.char, { landed: false, groundY: 0, hips: new THREE.Vector3(e.position.x, 1, e.position.z), standing: true });
   };
-  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble };
+  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds };
 }
 
 const hit = (source: string, dir: THREE.Vector3, force: number, amount = 10, extra: Partial<DamageInfo> = {}): DamageInfo => ({
@@ -488,5 +491,46 @@ describe('the dash and vault kicks throw him clear (owner, 2026-12-05: the playe
     const r = w.ragdolls.find(o => o.throw)!;
     expect(r.maxThrow).toBe(VAULT_KICK.throwCap);
     expect(r.throw!.length()).toBeGreaterThanOrEqual(22);
+  });
+});
+
+describe('a kick kill: the dying man grunts the owner\'s kick grunt from his head, in place of his dying line (owner, 2026-12-06)', () => {
+  const ids = (w: ReturnType<typeof world>) => w.sounds.map(s => s.id);
+  it.each(['kick', 'sideKick', 'flyingKnee', 'tornado', 'bodyBowl', 'wallSplat', 'kickHop'])('%s', source => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit(source, new THREE.Vector3(0, 0, -1), 300, 1e5));
+    expect(e.alive).toBe(false);
+    const grunts = w.sounds.filter(s => s.id === 'kick_kill_grunt');
+    expect(grunts, source).toHaveLength(1);
+    expect(ids(w), source).not.toContain('vox_dying_human');
+    // From his head bone.
+    const head = e.char.bones[B.head]!.getWorldPosition(new THREE.Vector3());
+    expect(grunts[0]!.at, source).not.toBeNull();
+    expect(grunts[0]!.at!.distanceTo(head)).toBeLessThan(1e-6);
+  });
+
+  it('a round that kills him: his own dying line, no kick grunt', () => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit('smg', new THREE.Vector3(0, 0, -1), 20, 1e5, { type: 'bullet' }));
+    expect(e.alive).toBe(false);
+    expect(ids(w)).toContain('vox_dying_human');
+    expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+
+  it('a kick that leaves him alive: no grunt of a dying man', () => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), 300, 5));
+    expect(e.alive).toBe(true);
+    expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+
+  it('a husk kicked dead keeps its own dying sound', () => {
+    const w = world();
+    const e = w.spawn('husk');
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), 300, 1e5));
+    expect(ids(w)).not.toContain('kick_kill_grunt');
   });
 });

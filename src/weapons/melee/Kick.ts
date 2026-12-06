@@ -36,6 +36,9 @@ import { extraDamage } from '../../progression/implants';
 import { KICK_DEFS, type Cue } from '../viewmodels/kicks';
 import { MeleeShow } from './show';
 import { KickFlight } from './kickFlight';
+import { confirmKickKill } from './kickKill';
+import { kickBursts } from './kickBurst';
+import { kickThrowSpeed } from '../../enemies/damage';
 
 export * from './kickData';
 import {
@@ -1401,6 +1404,7 @@ export class Kick {
     if (res.killed) this.killCount++;
     c.audio.play('kick_impact', { position: this.contact, volume: 0.7, pitch: 1.1, pitchJitter: 0.05 });
     this.cue('hopOver', 'hit');
+    if (res.killed) confirmKickKill(c);
     c.hud.hitMarker(res.killed ? 'kill' : 'body');
     // A hostile man paid for the hop: the moves come back. No spring-off: the path is scripted.
     this.landedOnce(false);
@@ -1913,6 +1917,7 @@ export class Kick {
     if (res.killed) {
       this.killCued = true;
       this.cue('stomp', 'kill');
+      confirmKickKill(c);
     }
     this.combat.feel.stop(STOMP.hitStop, true);
     c.hud.hitMarker(res.killed ? 'kill' : 'head');
@@ -2097,6 +2102,11 @@ export class Kick {
       if (res.killed) this.killCount++;
       // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
       this.flight.watch(e, move);
+      // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
+      if (!res.blocked || res.armour === 'broken') {
+        const thrown = kickThrowSpeed(spec.source, force);
+        if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown);
+      }
 
       // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
       if (!this.bounced) this.onFirstEnemyContact(move, flat);
@@ -2156,6 +2166,7 @@ export class Kick {
     if (kills > 0 && !this.killCued) {
       this.killCued = true;
       this.cue(move, 'kill');
+      confirmKickKill(c);
     }
     this.combat.feel.stop(kills > 0 ? spec.killStop : brokeShield ? 0.07 : spec.hitStop, true);
     c.hud.hitMarker(kills > 0 ? 'kill' : brokeShield ? 'armorBroken' : 'body');

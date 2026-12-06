@@ -88,6 +88,34 @@ the press).
   knee still pops him up), thrown at up to 28 in the air. It splats on walls and bowls men over (`KickFlight`, no longer in
   `NO_SPLAT`).
 
+## Kick kills and the hard-kick burst (2026-12-06)
+
+- **A kick kill is heard and marked** (`melee/kickKill.ts`): kicks cut nothing, so a man kicked dead looked knocked down. The
+  kicker hears the owner's `kick_kill` over the kick's own `kick_hit` on every kick kill (any move, the stomp, the hop's plant,
+  and a body their kick threw that kills by bowling or splatting a man, `KickFlight`), and sees the red kill hit marker (the
+  kill marker is `var(--blood)` for every kill; all these paths ask for `kill`). The dying man grunts one of the owner's two
+  `kick_kill_grunt` takes from his head instead of his dying line, on every screen, from the kill (enemies/damage.ts
+  `kickGrunt`); not when his head went, or for a burning man, a husk or a machine. Levels: docs/notes/audio.md, "Kick kills".
+- **The impact burst** (`melee/kickBurst.ts` picks, `fx/recipes/kickBurst.ts` draws): the flying knee, dive kick, boost kick,
+  flying side kick, dash kick and vault kick always, and any other kick whose throw is over 18 m/s (`kickThrowSpeed` in
+  enemies/damage.ts: the slide tackle at speed, 20; the dive, side, tornado and wall kicks reach 18 and no more). A cold grey
+  pop, a puff of dust blown on along the throw, a ring of air square to it (1.5 m across at 18 m/s, in 0.12 s) and a few bits
+  of grit at the contact, sized by the throw speed (x0.7 to x1.5). No blood. At most 4 a frame and 8 alive. In co-op the kicker
+  sends `melee:fx` kind `kickBurst` (contact, way, throw speed) and every screen draws the same (watch.ts `kickBurst`).
+  The kick's `melee:fx` kind `kick` goes out at impact, before an arc kick's boot has reached anyone, so the burst is its own
+  message sent from the hit.
+- **Co-op fixes** (review of K2+K3): a guest's kick replayed on the host punts no body the host's own `KickFlight` follows
+  (`gore.punt`'s `spare`, `Weapons.kickWatches`); a guest's copy of a bowled, Sparta-kicked, swept or splatted man goes down
+  only if the host's did (`toldStands`); the host answers a hop on a man out of the fight with a `spared` nack, so the guest
+  stops counting it; the flight tracker runs on world time (`ctx.time.dt`); the splat ray is skipped for a body flying slower
+  than `SPLAT.minSpeed`.
+- **Arc kicks and a man flown past**: each frame the boot's bearing is checked against the man's bearing swept from where he
+  was from last frame's eye to where he is now (`kickArc.ts` `arcCross`'s `bearing0`), so the new tornado, whose boot sweeps
+  right as it flies you right, still meets a man it passes between two frames.
+- **The wall kick's chop camera** (`viewmodels/kicks/parkour.ts` `WALL_CAM`): one held turn of 0.26 rad with the sweep and
+  0.08 down plus a small snap, 18.6 degrees of yaw and 5.7 down in all, under the wall kick's own law-8 caps (`WALL_CAPS`, 0.14
+  pitch, 0.34 yaw).
+
 ## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
 
 The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4.2). Nothing a player sees changed.

@@ -1816,6 +1816,86 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
   });
 });
 
+describe('a kick kill (owner, 2026-12-06): the kicker hears kick_kill over the hit and sees the red kill marker', () => {
+  const cases: { move: KickMove; ground: boolean; keys: ('forward' | 'back' | 'left' | 'right')[]; at: [number, number] }[] = [
+    { move: 'kick', ground: true, keys: [], at: [0, -1.4] },
+    { move: 'roundhouseR', ground: true, keys: ['right'], at: [0.6, -1.2] },
+    { move: 'diveKick', ground: false, keys: [], at: [0, -1.3] },
+    { move: 'flyingKnee', ground: false, keys: ['back'], at: [0, -1.3] },
+  ];
+  for (const c of cases) {
+    for (const kill of [true, false]) {
+      it(`${c.move}, ${kill ? 'a kill' : 'a hit he lives through'}`, () => {
+        const f = fresh();
+        if (!c.ground) air(0);
+        const man = r.enemies.add(c.at[0], c.at[1], kill ? 1 : 1e6);
+        const marker = vi.spyOn(r.ctx.hud, 'hitMarker');
+        r.record.sounds.length = 0;
+        pressWith([...c.keys]);
+        expect(f.moves[0]).toBe(c.move);
+        if (c.ground) r.run(0.4);
+        else flyUntil(0.6, () => man.hits.length > 0, false);
+        r.run(0.05);
+        expect(man.hits.length, c.move).toBeGreaterThan(0);
+        const confirms = r.record.sounds.filter(s => s === 'kick_kill').length;
+        if (kill) {
+          expect(confirms, c.move).toBe(1);
+          // Laid over the kick's own hit, not in its place.
+          expect(r.record.sounds, c.move).toContain('kick_hit');
+          expect(marker).toHaveBeenCalledWith('kill');
+        } else {
+          expect(confirms, c.move).toBe(0);
+          expect(marker).not.toHaveBeenCalledWith('kill');
+        }
+        marker.mockRestore();
+      });
+    }
+  }
+});
+
+describe('the hard kick\'s impact burst (owner, 2026-12-06): the listed kicks and any throw over 18 m/s', () => {
+  const cases: { move: KickMove; ground: boolean; keys: ('forward' | 'back' | 'left' | 'right')[]; carry: number; slide?: boolean; burst: boolean }[] = [
+    { move: 'flyingKnee', ground: false, keys: ['back'], carry: 0, burst: true },
+    { move: 'diveKick', ground: false, keys: [], carry: 0, burst: true },
+    { move: 'flyingSideKick', ground: false, keys: ['forward'], carry: 0, burst: true },
+    { move: 'kick', ground: true, keys: [], carry: 0, burst: false },
+    { move: 'kick', ground: true, keys: [], carry: 28, burst: false },
+    { move: 'roundhouseR', ground: true, keys: ['right'], carry: 0, burst: false },
+    // The slide tackle throws 15.7 from a run and 20 at speed: only the second bursts.
+    { move: 'slideTackle', ground: true, keys: [], carry: 8, slide: true, burst: false },
+    { move: 'slideTackle', ground: true, keys: [], carry: 28, slide: true, burst: true },
+  ];
+  for (const c of cases) {
+    it(`${c.move} at ${c.carry} m/s: ${c.burst ? 'a burst' : 'none'}`, () => {
+      const f = fresh();
+      if (!c.ground) air(0);
+      r.player.sliding = c.slide === true;
+      const man = c.move === 'roundhouseR' ? r.enemies.add(0.6, -1.2, 1e6) : r.enemies.add(0, -1.3, 1e6);
+      const bursts: { at: THREE.Vector3; dir: THREE.Vector3; speed: number }[] = [];
+      const realFx = r.ctx.fx;
+      const spy = (at: THREE.Vector3, dir: THREE.Vector3, speed: number) => {
+        bursts.push({ at: at.clone(), dir: dir.clone(), speed });
+        return true;
+      };
+      r.ctx.fx = new Proxy(realFx, { get: (t, k) => (k === 'kickBurst' ? spy : Reflect.get(t, k)) });
+      r.player.velocity.set(0, 0, -c.carry);
+      pressWith([...c.keys]);
+      expect(f.moves[0]).toBe(c.move);
+      if (c.ground) r.run(0.4);
+      else flyUntil(0.6, () => man.hits.length > 0, false);
+      r.ctx.fx = realFx;
+      expect(man.hits.length, c.move).toBeGreaterThan(0);
+      expect(bursts.length, `${c.move} at ${c.carry}`).toBe(c.burst ? 1 : 0);
+      if (c.burst) {
+        // At the contact on him, along the throw, sized by it.
+        expect(bursts[0]!.at.distanceTo(man.hits[0]!.point)).toBeLessThan(1e-6);
+        expect(bursts[0]!.dir.dot(man.hits[0]!.dir)).toBeGreaterThan(0.99);
+        expect(bursts[0]!.speed).toBeGreaterThan(c.move === 'slideTackle' ? 18 : 10);
+      }
+    });
+  }
+});
+
 describe('the flight tracker\'s clock', () => {
   it('runs on world time: in slow-mo it steps a quarter of the player\'s frame', () => {
     fresh();

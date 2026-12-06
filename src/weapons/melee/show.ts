@@ -47,6 +47,12 @@ export class MeleeShow {
     this.tell('kick', origin, dir, null, impulse, range, move);
   }
 
+  /** A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it (fx/recipes/kickBurst.ts). */
+  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number): void {
+    this.ctx.fx.kickBurst?.(point, dir, speed);
+    this.tell('kickBurst', point, dir, null, speed, 0, 'light');
+  }
+
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string): void {
     if (!this.ctx.coop) return;
     const t = this.told;

@@ -41,7 +41,7 @@ import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
 import { say } from './attacks';
-import { burnHuman } from './burnt';
+import { burnHuman, burnMuted } from './burnt';
 import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
@@ -54,6 +54,7 @@ import { soldierOf } from './outpost/soldier';
 import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
+import { isKickKill } from '../weapons/melee/kickKill';
 import { BOOST_KICK, DASH_KICK, FLYING_KNEE, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
@@ -144,6 +145,18 @@ function throwCap(source: string, k: number): number {
   const c = KICK_RULES.throwCap;
   return c.base + (c.add * (k - 1)) / (KICK_RULES.speedScale.max - 1);
 }
+/**
+ * How fast a kick of this source and force throws a standing man of no extra weight (a trooper), m/s: the throw `spartaKick`
+ * (or the leg sweep's) gives him, held to the kick's cap. The impact burst is sized by it (fx/recipes/kickBurst.ts), and a
+ * kick that throws above 18 gets one whatever its move (weapons/melee/kickBurst.ts).
+ */
+export function kickThrowSpeed(source: string, force: number): number {
+  const k = forceRatio({ source, force });
+  const sweep = source === 'legSweep';
+  const t = sweep ? SWEEP_THROW : standingThrow({ source, region: 'chest', bone: B.chest });
+  const w = sweep ? 1 : kickScale(source);
+  return Math.min(throwCap(source, k), Math.hypot(t.away * w * k, t.up * w));
+}
 /** A move for each kick source, for the dead-body table (`KICK_RULES.corpse.throws`): the first move with that source. */
 const MOVE_OF_SOURCE = new Map<string, KickMove>();
 for (const [move, source] of Object.entries(KICK_SOURCE_OF) as [KickMove, string][]) {
@@ -182,6 +195,8 @@ const _juggle = new THREE.Vector3();
 /** The flying knee's chest impulse goes this much along the strike and the rest straight up. */
 const KNEE_IMPULSE_AWAY = 0.3;
 const _kneeDir = new THREE.Vector3();
+/** Where a kicked man's dying grunt comes from (his head). */
+const _gruntAt = new THREE.Vector3();
 const _kickThrow = new THREE.Vector3();
 /**
  * The Bellows' two hits (weapons/bellows.ts, numbers in `BELLOWS`): its shockwave, or a body it threw landing on another,
@@ -1925,13 +1940,28 @@ export class DamageModel {
       distance: e.position.distanceTo(player.position),
       explosionId: d.explosionId ?? null,
     };
+    // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
+    if (isKickKill(d.source) && !headshot && !gibbed && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
+    else if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
     if (facts) ctx.events.emit('enemy:killed', ev);
     if (e.dyingKind === 'none') this.m.retire(e);
     else this.m.holdForDeath(e);
+  }
+
+  /**
+   * The dying grunt of a man a kick killed (`kick_kill_grunt`, one of the owner's two takes), from his head, at his kind's
+   * pitch bent half as far as the pain grunts bend it. Only a man with a human voice who is not burning (a burning man's voice
+   * is the burn voices'); every other kind keeps its own dying sound.
+   */
+  private kickGrunt(e: Enemy): void {
+    if (burnMuted(e)) return;
+    const head = e.char.bones[B.head];
+    if (head) head.getWorldPosition(_gruntAt);
+    else _gruntAt.copy(e.center);
+    this.w.ctx.audio.play('kick_kill_grunt', { position: _gruntAt, volume: 1, pitch: 1 + (e.def.voice.pitch - 1) * 0.5 });
   }
 
   /** What the ring left of a body it killed. The ragdoll takes whatever comes after this. */

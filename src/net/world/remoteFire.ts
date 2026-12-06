@@ -708,6 +708,8 @@ export class RemoteFire implements WorldModule {
     // A kick's boot: a move that kicks the dead, at no more than the hardest punt any kick can make, a kick's reach away.
     if (event.k === 'kick' && (typeof event.l !== 'string' || !Object.hasOwn(KICK_RULES.corpse.throws, event.l)
       || !finite(event.x, 0, KICK_PUNT_MAX) || !finite(event.y, 0, KICK_RANGE_MAX) || !validVec(event.b))) return;
+    // A hard kick's burst: a throw speed no kick passes, along a way.
+    if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -760,7 +762,9 @@ function validReload(event: ReloadEvent): boolean {
 }
 
 /** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
-const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick'];
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst'];
+/** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
+const KICK_BURST_SPEED_MAX = 40;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */
 const KICK_PUNT_MAX = Math.ceil(Math.max(...Object.values(KICK_RULES.corpse.throws).map(r => r![0])) * KICK_RULES.corpse.impulsePer * KICK_RULES.speedScale.max * 1.1);
 /** A kick's punt reaches the move's reach + `rangeAdd`: the longest is under 5 m. */

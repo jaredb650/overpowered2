@@ -16,6 +16,7 @@
  * screen. Eight slots, nothing allocated while it runs.
  */
 import * as THREE from 'three';
+import { confirmKickKill } from './kickKill';
 import { CG, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type GoreSystem, type RayHit } from '../../core/contracts';
 import { toldKill, type EnemyInstance, type KickMove } from '../../core/gameplay';
 import { KICK_RULES } from './kickData';
@@ -297,7 +298,10 @@ export class KickFlight {
       info.region = 'chest';
       const result = enemies.applyDamage(e, info);
       this.stats.bowled++;
-      ctx.hud?.hitMarker?.(result && toldKill(result) ? 'kill' : 'body');
+      const killed = result !== undefined && result !== null && toldKill(result);
+      // The kicker's: a body their kick threw killed him (kickKill.ts), heard and marked red as the kick's own kill.
+      if (killed) confirmKickKill(ctx);
+      ctx.hud?.hitMarker?.(killed ? 'kill' : 'body');
     }
   }
 
@@ -332,7 +336,10 @@ export class KickFlight {
       info.bone = 2;
       info.region = 'chest';
       const result = ctx.enemies?.applyDamage(e, info);
-      ctx.hud?.hitMarker?.(result && toldKill(result) ? 'kill' : 'body');
+      const killed = result !== undefined && result !== null && toldKill(result);
+      // The kicker's: a body their kick threw killed him (kickKill.ts), heard and marked red as the kick's own kill.
+      if (killed) confirmKickKill(ctx);
+      ctx.hud?.hitMarker?.(killed ? 'kill' : 'body');
       this.stats.splats++;
     } else {
       // The dead: held here, on this screen alone.

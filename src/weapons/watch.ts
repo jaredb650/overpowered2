@@ -380,7 +380,7 @@ export const WATCHED = {
   augerWaves: 0,
   raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0,
   /** Friends' kicks heard (`melee:fx` kind `kick`), and the dead bodies and limbs those kicks threw on this screen. */
-  kicks: 0, kickPunts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  kicks: 0, kickPunts: 0, kickBursts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -668,6 +668,16 @@ export class Watcher {
     }
   }
 
+  /**
+   * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
+   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). Drawing only: the man's hit is the
+   * host's.
+   */
+  private kickBurst(e: MeleeFx): void {
+    WATCHED.kickBursts++;
+    this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+  }
+
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
@@ -855,6 +865,9 @@ export class Watcher {
         break;
       case 'kick':
         this.kick(e);
+        break;
+      case 'kickBurst':
+        this.kickBurst(e);
         break;
     }
   }

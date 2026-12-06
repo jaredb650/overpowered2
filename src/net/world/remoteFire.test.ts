@@ -367,6 +367,20 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect(guest.watcher.meleeFx).toHaveBeenCalledTimes(1);
   });
 
+  it('a hard kick\'s burst goes out with its contact, way and throw speed; a speed no kick throws, or no way, is dropped', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('melee:fx', { kind: 'kickBurst', a: v(0.5, 1.2, -1.4), b: v(0, 0, -1), c: v(0, 0, 0), x: 23.8, y: 0, look: 'light' });
+    expect(host.sent[0]).toMatchObject({ t: 'mfx', k: 'kickBurst', a: [0.5, 1.2, -1.4], b: [0, 0, -1], x: 23.8 });
+    guest.hear(host.sent[0]!);
+    const got = guest.watcher.meleeFx.mock.calls[0]![0] as MeleeFx;
+    expect(got.kind).toBe('kickBurst');
+    expect(got.a.toArray()).toEqual([0.5, 1.2, -1.4]);
+    expect(got.b.toArray()).toEqual([0, 0, -1]);
+    expect(got.x).toBe(23.8);
+    for (const over of [{ x: 500 }, { b: undefined }]) guest.hear({ ...(host.sent[0] as object), ...over } as WorldEvent);
+    expect(guest.watcher.meleeFx).toHaveBeenCalledTimes(1);
+  });
+
   it('a guest\'s kick reaches the host\'s watcher and is passed on to the other guests', () => {
     const host = side(true, 0), guest = side(false, 1);
     guest.emit('melee:fx', { kind: 'kick', a: v(0.5, 0.9, 0.5), b: v(1, 0, 0), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' });

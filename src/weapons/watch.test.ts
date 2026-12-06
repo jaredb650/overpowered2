@@ -732,6 +732,23 @@ describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind ki
     expect(man.hits).toHaveLength(0);
   });
 
+  it('draws a friend\'s hard kick burst with their numbers, and touches nobody', async () => {
+    const r = await makeRange();
+    const man = r.enemies.add(0, -1.5) as Dummy;
+    const bursts: unknown[][] = [];
+    const realFx = r.ctx.fx;
+    r.ctx.fx = new Proxy(realFx, { get: (t, k) => (k === 'kickBurst' ? (...a: unknown[]) => { bursts.push(a); return true; } : Reflect.get(t, k)) });
+    const before = WATCHED.kickBursts;
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a: v(0, 1.2, -1.4), b: v(0, 0, -1), c: v(0, 0, 0), x: 23.8, y: 0, look: 'light' });
+    r.ctx.fx = realFx;
+    expect(bursts).toHaveLength(1);
+    expect((bursts[0]![0] as THREE.Vector3).toArray()).toEqual([0, 1.2, -1.4]);
+    expect((bursts[0]![1] as THREE.Vector3).z).toBe(-1);
+    expect(bursts[0]![2]).toBe(23.8);
+    expect(WATCHED.kickBursts - before).toBe(1);
+    expect(man.hits).toHaveLength(0);
+  });
+
   it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
     const r = await makeRange();
     const punts: unknown[][] = [];

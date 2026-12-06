@@ -12,7 +12,7 @@ import { bowlDamage, inTheAir, KickFlight, splatDamage } from './kickFlight';
 
 const DT = 1 / 60;
 
-interface Man { uid: number; alive: boolean; center: THREE.Vector3; char: CharacterInstance; hits: DamageInfo[] }
+interface Man { uid: number; alive: boolean; center: THREE.Vector3; char: CharacterInstance; hits: DamageInfo[]; dies?: boolean }
 
 function rig(wall: { z: number; normalY?: number } | null = null) {
   const bodies = new Map<unknown, THREE.Vector3>();
@@ -45,7 +45,7 @@ function rig(wall: { z: number; normalY?: number } | null = null) {
     },
     applyDamage: (e: EnemyInstance, d: DamageInfo) => {
       (e as unknown as Man).hits.push({ ...d, point: d.point.clone(), dir: d.dir.clone() });
-      return { killed: false, dealt: d.amount } as never;
+      return { killed: (e as unknown as Man).dies === true, dealt: d.amount } as never;
     },
   };
   const physics = {
@@ -133,6 +133,27 @@ describe('body bowling (plan 3.11)', () => {
     r.move(body.char, v);
     expect(target.hits).toHaveLength(1);
     expect(body.hits).toHaveLength(0);
+  });
+
+  it('a body that kills the man it bowls over gives the kicker the kick kill: its sound and the red kill marker; one that does not, neither', () => {
+    const r = rig();
+    const play = r.ctx.audio.play as unknown as ReturnType<typeof vi.fn>;
+    const dies = r.man(0.8, 1, -3);
+    dies.dies = true;
+    const body = r.thrown(new THREE.Vector3(0, 1, -2.6));
+    r.move(body.char, new THREE.Vector3(0, 0, -12));
+    expect(dies.hits).toHaveLength(1);
+    expect(play.mock.calls.filter(c => c[0] === 'kick_kill')).toHaveLength(1);
+    expect(r.hud.hitMarker).toHaveBeenLastCalledWith('kill');
+
+    const q = rig();
+    const qplay = q.ctx.audio.play as unknown as ReturnType<typeof vi.fn>;
+    const lives = q.man(0.8, 1, -3);
+    const b2 = q.thrown(new THREE.Vector3(0, 1, -2.6));
+    q.move(b2.char, new THREE.Vector3(0, 0, -12));
+    expect(lives.hits).toHaveLength(1);
+    expect(qplay.mock.calls.filter(c => c[0] === 'kick_kill')).toHaveLength(0);
+    expect(q.hud.hitMarker).toHaveBeenLastCalledWith('body');
   });
 
   it('at 5 m/s it strikes nobody', () => {

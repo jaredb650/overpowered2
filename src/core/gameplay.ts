@@ -196,7 +196,7 @@ export interface FireNote {
  * `look` the KickMove; kicks-and-parkour plan, K3).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
