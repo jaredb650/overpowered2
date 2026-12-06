@@ -1026,24 +1026,31 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
   // flush dynamic HUD/gameplay overlays (5 part status lights, dorsal core shutters + hit cylinder, pulse shield arc,
   // cannon muzzle charge ring & muzzle locator).
   if (char.archetype === 'ot_item9') {
-    const sc = 1.12;
+    const sc = 1.22;
     if (char.mesh) char.mesh.visible = true;
     char.root.scale.setScalar(1);
 
-    // 1. Head: flush glowing bionic-eye lens ring & halo
+    // 1. Head: crisp secondary forehead/optic status ring (leaves blazing crimson baked Terminator lens unobstructed)
     const headG = attach(B.head, 'head');
-    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.020 * sc, 0.004 * sc, 8, 16), parts.head.lightMat);
-    eyeRing.position.set(-0.038 * sc, 0.090 * sc, 0.128 * sc);
+    const eyeRing = new THREE.Mesh(new THREE.TorusGeometry(0.025 * sc, 0.0018 * sc, 8, 16), parts.head.lightMat);
+    eyeRing.position.set(-0.040 * sc, 0.088 * sc, 0.124 * sc);
     headG.add(eyeRing);
-    const eyeHalo = new THREE.Mesh(new THREE.SphereGeometry(0.024 * sc, 10, 8), parts.head.haloMat);
-    eyeHalo.position.set(-0.038 * sc, 0.090 * sc, 0.128 * sc);
+    const eyeHaloMat = new THREE.MeshBasicMaterial({
+      color: 0xff2a14,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const eyeHalo = new THREE.Mesh(new THREE.SphereGeometry(0.020 * sc, 10, 8), eyeHaloMat);
+    eyeHalo.position.set(-0.040 * sc, 0.088 * sc, 0.129 * sc);
     headG.add(eyeHalo);
 
-    // 2. Chest: dorsal reactor core cylinder (`rayKit` hittable) + sleek twin hinged armor shutters
+    // 2. Chest: dorsal reactor core cylinder (`rayKit` hittable) + heavy twin hinged armor shutters
     const chestG = attach(B.chest, 'chest');
     const coreMount = new THREE.Group();
     coreMount.name = 'item9_backCore';
-    coreMount.position.set(0, (1.345 - 1.25) * sc, -0.205 * sc);
+    coreMount.position.set(0, (1.365 - 1.25) * sc, -0.242 * sc);
     const coreInnerMat = new THREE.MeshStandardMaterial({
       color: 0x26323d,
       emissive: LIGHT_WHITE.clone(),
@@ -1060,21 +1067,22 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     const shutterL = new THREE.Group();
     shutterL.name = 'item9_coreShutterL';
     shutterL.position.set(0.052 * sc, 0, -0.008 * sc);
-    addBox(shutterL, 0.048 * sc, 0.18 * sc, 0.016 * sc, M.brushed, -0.024 * sc, 0, -0.032 * sc);
+    const shutterMat = new THREE.MeshStandardMaterial({ color: 0x222a34, roughness: 0.38, metalness: 0.75 });
+    addBox(shutterL, 0.048 * sc, 0.18 * sc, 0.016 * sc, shutterMat, -0.024 * sc, 0, -0.032 * sc);
     coreMount.add(shutterL);
 
     const shutterR = new THREE.Group();
     shutterR.name = 'item9_coreShutterR';
     shutterR.position.set(-0.052 * sc, 0, -0.008 * sc);
-    addBox(shutterR, 0.048 * sc, 0.18 * sc, 0.016 * sc, M.brushed, 0.024 * sc, 0, -0.032 * sc);
+    addBox(shutterR, 0.048 * sc, 0.18 * sc, 0.016 * sc, shutterMat, 0.024 * sc, 0, -0.032 * sc);
     coreMount.add(shutterR);
     chestG.add(coreMount);
 
-    // 3. Left arm: flush outer indicator ring + reactive frontal pulse shield arc (hidden until shieldActive > 0)
+    // 3. Left arm: flush outer indicator ring on heavy hexagonal buckler + reactive frontal pulse shield arc
     const fArmL = attach(B.foreArmL, 'foreArmL');
-    const emGlow = new THREE.Mesh(new THREE.TorusGeometry(0.036 * sc, 0.005 * sc, 8, 16), parts.leftArm.lightMat);
+    const emGlow = new THREE.Mesh(new THREE.TorusGeometry(0.044 * sc, 0.0055 * sc, 8, 16), parts.leftArm.lightMat);
     emGlow.rotation.y = Math.PI / 2;
-    emGlow.position.set(0.102 * sc, -0.140 * sc, 0.016 * sc);
+    emGlow.position.set(0.130 * sc, -0.130 * sc, 0.022 * sc);
     fArmL.add(emGlow);
 
     const shieldGroup = new THREE.Group();
@@ -1109,11 +1117,11 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
     }
     fArmL.add(shieldGroup);
 
-    // 4. Right arm: cannon charge-up ring aligned with baked integrated burst cannon + muzzle Object3D
+    // 4. Right arm: cannon charge-up ring aligned with baked heavy twin-barrel burst cannon + muzzle Object3D
     const fArmR = attach(B.foreArmR, 'foreArmR');
     const cannonG = new THREE.Group();
     cannonG.name = 'item9_armCannonOverlay';
-    const dx = -0.086, dy = -0.270, dz = 0.020;
+    const dx = -0.08, dy = -0.25, dz = 0.02;
     const flen = Math.hypot(dx, dy, dz);
     const dir = new THREE.Vector3(dx / flen, dy / flen, dz / flen);
     cannonG.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
@@ -1126,21 +1134,21 @@ export function buildItem9Body(char: CharacterInstance): Item9VisualRig {
       metalness: 0.4,
       toneMapped: false,
     });
-    const chargeRing = new THREE.Mesh(new THREE.TorusGeometry(0.041 * sc, 0.0065 * sc, 8, 18), chargeMat);
+    const chargeRing = new THREE.Mesh(new THREE.TorusGeometry(0.048 * sc, 0.007 * sc, 8, 18), chargeMat);
     chargeRing.rotation.x = Math.PI / 2;
-    chargeRing.position.set(0, -(flen + 0.125) * sc, 0);
+    chargeRing.position.set(0, -(flen + 0.19) * sc, -0.016 * sc);
     cannonG.add(chargeRing);
-    addLightLine(cannonG, parts.rightArm, 0.011 * sc, 0.19 * sc, 0.011 * sc, 0, -0.175 * sc, 0.056 * sc);
+    addLightLine(cannonG, parts.rightArm, 0.007 * sc, 0.19 * sc, 0.007 * sc, 0, -0.175 * sc, 0.084 * sc);
 
     const cannonMuzzle = new THREE.Object3D();
-    cannonMuzzle.position.set(0, -(flen + 0.17) * sc, 0);
+    cannonMuzzle.position.set(0, -(flen + 0.25) * sc, -0.016 * sc);
     cannonG.add(cannonMuzzle);
     fArmR.add(cannonG);
 
     // 5. Legs: flush outer-thigh capacitor strips tracking `parts.legs` status
     for (const side of [1, -1] as const) {
       const thighG = attach(side === 1 ? B.thighL : B.thighR, side === 1 ? 'thighL' : 'thighR');
-      addLightLine(thighG, parts.legs, 0.009 * sc, 0.21 * sc, 0.011 * sc, side * 0.072 * sc, -0.21 * sc, 0.012 * sc);
+      addLightLine(thighG, parts.legs, 0.010 * sc, 0.22 * sc, 0.012 * sc, side * 0.098 * sc, -0.21 * sc, -0.016 * sc);
     }
 
     return {

@@ -23,7 +23,7 @@ import {
   hood, hosePath, kneePad, lineH, lineV, padOn, pauldron, pouch, respirator, rivets, shinGuard, stencil, suit,
   thighPlate,
 } from '../parts/gear';
-import { cloth, darkSteel, glow, hexc, leather, rubber, skin, steel } from '../parts/materials';
+import { cloth, darkSteel, glow, hazard, hexc, leather, paintedMetal, rubber, skin, steel } from '../parts/materials';
 import { standardSockets } from '../parts/sockets';
 import { B, type Side, type Sk } from '../parts/skeleton';
 import { clothedBody } from './soldiers';
@@ -486,252 +486,432 @@ export function otOfficer(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
 }
 
 // ============================================================================
-// 2. ITEM 9 — CYBORG (`ot_item9`) — Showpiece anatomical-mechanical sculpt
+// 2. ITEM 9 — HEAVY COMBAT CYBORG (`ot_item9`) — Sculpted heavy war-borg
 // ============================================================================
 export function otItem9(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const P = headP(sk);
-  const titanium = brushedMetal(0xaeb8c4, 0.30, 0.82);
-  const tiDark = cleanArmor(0x363e4a, 0.40, 0.62);
-  const gunmetal = darkSteel;
-  const chrome = brushedMetal(0xd4dce4, 0.18, 0.98);
-  const copper = brushedMetal(0xc06b38, 0.30, 0.92);
-  const synthMuscle: Mat = {
-    albedo: [0.075, 0.082, 0.095], rough: 0.56, metal: 0.18, detail: DETAIL_RUBBER,
+
+  // Battle-hardened dark gunmetal-titanium with realistic metallic grain & edge scratches.
+  const gunPlate: Mat = {
+    albedo: hexc(0x323b47), rough: 0.34, metal: 0.80, detail: DETAIL_METAL, wear: 0.58,
     paint: (x, y, z, o) => {
-      const rib = Math.sin(y * 110 + x * 18) * 0.12 + fbm(x * 16, y * 16, z * 16, 2) * 0.18;
-      const f = 0.88 + rib;
+      const n = fbm(x * 16, y * 16, z * 16, 3);
+      const grain = fbm(x * 75, y * 14, z * 75, 2) * 0.10;
+      const scratch = Math.max(0, fbm(x * 48 + 3, y * 48, z * 18, 2) - 0.61) * 0.58;
+      const f = 0.85 + n * 0.28 + grain;
+      o.r = o.r * f + scratch * 0.34;
+      o.g = o.g * f + scratch * 0.36;
+      o.b = o.b * f + scratch * 0.38;
+      o.rough = clamp(o.rough + (0.5 - n) * 0.16 - scratch * 0.25, 0.16, 0.62);
+    },
+  };
+  const obsidianPlate = paintedMetal(0x171c24, 0.40, 0.40);
+  const oliveArmor = paintedMetal(0x414942, 0.44, 0.50);
+  const darkIron = darkSteel;
+  const chrome = brushedMetal(0xd2dbe4, 0.16, 0.98);
+  const bronzeCoil = brushedMetal(0xc26930, 0.26, 0.92);
+  const hazBand = hazard(0xe28218, 0x15181e, 0.030);
+  // Striated dark synthetic myomer muscle fibers wrapping joints & waist.
+  const synthMuscle: Mat = {
+    albedo: [0.13, 0.062, 0.064], rough: 0.52, metal: 0.18, detail: DETAIL_RUBBER,
+    paint: (x, y, z, o) => {
+      const rib = Math.sin(y * 125 + x * 24) * 0.20 + fbm(x * 18, y * 18, z * 18, 2) * 0.20;
+      const f = 0.86 + rib;
       o.r *= f; o.g *= f; o.b *= f;
     },
   };
-  const paleSkin = skin([0.62, 0.55, 0.52]);
-  const tiredEye: Mat = { albedo: [0.04, 0.04, 0.05], rough: 0.12, detail: DETAIL_SKIN };
-  const cyanGlow = glow(0x4ae8ff, 1.2);
-  const amberMark = cleanArmor(0xdc8b22, 0.42, 0.15);
+  const scarSkin = skin([0.55, 0.45, 0.41]);
+  const darkSocket: Mat = { albedo: [0.03, 0.025, 0.03], rough: 0.14, detail: DETAIL_SKIN };
+  // Blazing predator crimson-red optics + high-voltage plasma-cyan chest furnace & weapon rails!
+  const opticRed = glow(0xff2410, 1.95);
+  const plasmaCyan = glow(0x28ecff, 1.50);
+  const ventAmber = glow(0xff7418, 1.25);
 
-  // Subtle lean anatomical torso reference inside so chest/hip proportions are authentically human.
-  const ref = new Model();
-  torso(ref, sk, synthMuscle, 0.88);
-  const torsoRef = ref.snapshot();
+  // --- 1. HULKING SCULPTED V-TAPERED TORSO & EXPOSED PLASMA-FURNACE CORE ---
+  // Thick striated synthetic-muscle core pillar (strong athletic V-taper: narrow waist -> massive lats!).
+  m.add(cone([0, 0.96, -0.008], [0, 1.53, -0.008], 0.114, 0.165), synthMuscle, B.spine, { k: 0.018 });
 
-  // --- RIBBED SYNTHETIC-MUSCLE CORE & EXPOSED ABDOMEN WITH HYDRAULIC PISTONS ---
-  m.add(cone([0, 0.98, -0.005], [0, 1.48, -0.005], 0.095, 0.118), synthMuscle, B.spine, { k: 0.015 });
-  // Ribbed abdominal flex segments.
-  for (let i = 0; i < 4; i++) {
-    const yy = 1.04 + i * 0.048;
-    m.add(ellipsoid([0, yy, 0.032], [0.088 - i * 0.002, 0.021, 0.072]), synthMuscle, B.spine, { k: 0.005 });
-    m.add(ellipsoid([0, yy, -0.035], [0.084, 0.020, 0.068]), tiDark, B.spine, { k: 0.004 });
+  // 3 stacked curved V-shaped armored abdominal lames (sculpted armored abs, NOT flat blocks!).
+  for (let i = 0; i < 3; i++) {
+    const yy = 1.055 + i * 0.060;
+    const hw = 0.108 + i * 0.014;
+    const lame = blend(
+      0.010,
+      at(frameE([0.044, yy, 0.062 + i * 0.008], 0.10, 0.24, -0.10), ellipsoid([0, 0, 0], [hw * 0.62, 0.027, 0.058])),
+      at(frameE([-0.044, yy, 0.062 + i * 0.008], 0.10, -0.24, 0.10), ellipsoid([0, 0, 0], [hw * 0.62, 0.027, 0.058])),
+    );
+    m.add(lame, i === 1 ? obsidianPlate : gunPlate, B.spine, { rigid: true });
+    m.add(ellipsoid([0, yy, -0.062], [hw * 0.96, 0.026, 0.058]), obsidianPlate, B.spine, { rigid: true });
   }
-  // Sculpted armored titanium ribcage/pectoral carapace with circular central core aperture!
-  const chestCore = blend(
-    0.022,
-    ellipsoid([0, 1.37, 0.015], [0.168, 0.145, 0.132]),
-    ellipsoid([0.078, 1.38, 0.052], [0.098, 0.102, 0.098]),
-    ellipsoid([-0.078, 1.38, 0.052], [0.098, 0.102, 0.098]),
-    frustum([0, 1.20, 0.005], [0, 1.40, 0.012], 0.116, 0.156, 0.014),
-  );
-  const trimmedChest = cut(chestCore, rbox([0, 1.07, 0], [0.36, 0.15, 0.36], 0.012), 0.012);
-  // Carve recessed central chest core housing (matches runtime shutterL/shutterR/coreHitMesh).
-  const carvedChest = cut(trimmedChest, cyl([0, 1.345, 0.08], [0, 1.345, 0.22], 0.054, 0.006), 0.004);
-  m.add(carvedChest, titanium, B.chest, { rigid: true });
-  groove(m, carvedChest, lineV(0, 1.21, 1.50, 0.13, 0.0026, 0.14));
-  groove(m, carvedChest, lineH(1.425, -0.17, 0.17, 0.11, 0.0024, 0.14));
-  groove(m, carvedChest, lineH(1.275, -0.14, 0.14, 0.11, 0.0024, 0.14));
-  // Beveled chest core frame + copper induction ring + glowing ice-cyan reactor core interior.
-  m.add(torus([0, 1.345, 0.138], [0, 0, 1], 0.056, 0.012), gunmetal, B.chest, { rigid: true });
-  m.add(torus([0, 1.345, 0.144], [0, 0, 1], 0.044, 0.007), copper, B.chest, { rigid: true });
-  m.add(ellipsoid([0, 1.345, 0.120], [0.040, 0.040, 0.018]), cyanGlow, B.chest, { rigid: true });
-  // Painted Bureau prototype '09' warning stripe & stencil on left pec + flush laminated ID tag.
-  m.paint(rbox([0.102, 1.445, 0.15], [0.046, 0.0085, 0.08], 0.001), amberMark, 0.0015);
-  stencil(m, [0.102, 1.405, 0.19], 0.058, 0.022, 9);
-  const tagHit = hitFront(torsoRef, 0.095, 1.305);
-  m.add(rbox([tagHit[0], 1.305, 0.140], [0.020, 0.028, 0.006], 0.002), cleanArmor(0xe6ecf2, 0.25, 0.05), B.chest, { rigid: true });
-  m.paint(rbox([tagHit[0], 1.320, 0.145], [0.022, 0.007, 0.010], 0.001), cyanGlow, 0.001);
 
-  // Clavicle yoke & twin copper cooling pipes arching over shoulders.
-  m.add(
-    cut(
-      frustum(sk.p(B.neck, 0, -0.06, -0.01), sk.p(B.neck, 0, 0.018, -0.006), 0.145, 0.094, 0.010),
-      cyl(sk.p(B.neck, 0, -0.14, 0), sk.p(B.neck, 0, 0.12, 0), 0.064, 0.003),
-    ),
-    tiDark, B.chest, { rigid: true },
-  );
+  // 4 THICK dual-stage hydraulic waist stabilizer pistons flanking the exposed striated obliques!
   for (const s of BOTH) {
-    const pipe = spline([
-      [s * 0.075, 1.46, 0.095], [s * 0.105, 1.545, 0.03], [s * 0.105, 1.545, -0.06], [s * 0.078, 1.46, -0.135],
-    ], 14);
-    m.add(tube(pipe, 0.010), copper, B.chest, { rigid: true });
-    // 4 diagonal hydraulic waist pistons flanking the exposed abdomen.
-    m.add(cyl([s * 0.118, 1.24, 0.032], [s * 0.098, 1.00, 0.025], 0.012, 0.002), gunmetal, B.spine, { rigid: true });
-    m.add(cyl([s * 0.108, 1.12, 0.029], [s * 0.098, 0.99, 0.025], 0.008, 0.001), chrome, B.spine, { rigid: true });
-    m.add(cyl([s * 0.112, 1.24, -0.042], [s * 0.094, 1.00, -0.036], 0.011, 0.002), copper, B.spine, { rigid: true });
+    m.add(cyl([s * 0.158, 1.27, 0.046], [s * 0.122, 0.99, 0.036], 0.017, 0.003), darkIron, B.spine, { rigid: true });
+    m.add(cyl([s * 0.142, 1.13, 0.041], [s * 0.122, 0.98, 0.036], 0.0115, 0.002), chrome, B.spine, { rigid: true });
+    m.add(cyl([s * 0.152, 1.27, -0.054], [s * 0.118, 0.99, -0.046], 0.016, 0.003), bronzeCoil, B.spine, { rigid: true });
+    m.add(cyl([s * 0.136, 1.13, -0.050], [s * 0.118, 0.98, -0.046], 0.0105, 0.002), chrome, B.spine, { rigid: true });
   }
 
-  // Sculpted titanium armored pelvis girdle + exposed rotary hip ball-joints.
+  // SCULPTED BUFF ANATOMICAL PECTORAL CARAPACE (broad muscular superhero/Adam-Smasher contour — NOT a square box!).
+  const corePocket = cyl([0, 1.360, 0.06], [0, 1.360, 0.30], 0.064, 0.006);
+  const chestMass = cut(
+    cut(
+      blend(
+        0.026,
+        // Wide muscular tapered ribcage / lats core
+        frustum([0, 1.21, -0.008], [0, 1.49, 0.004], 0.142, 0.215, 0.022),
+        // Two massive sculpted forward-projecting pectoral muscle-armor mounds
+        at(frameE([0.116, 1.395, 0.072], -0.10, 0.26, -0.10), ellipsoid([0, 0, 0], [0.132, 0.118, 0.108])),
+        at(frameE([-0.116, 1.395, 0.072], -0.10, -0.26, 0.10), ellipsoid([0, 0, 0], [0.132, 0.118, 0.108])),
+        // Strong sculpted trapezius / upper back wedge
+        ellipsoid([0, 1.43, -0.045], [0.228, 0.122, 0.118]),
+        // Broad sternum bridge
+        ellipsoid([0, 1.36, 0.065], [0.135, 0.122, 0.108]),
+      ),
+      // Crisp lower ribcage chamfer trim (exposes armored V-abs cleanly!)
+      rbox([0, 1.09, 0], [0.58, 0.15, 0.50], 0.018),
+      0.014,
+    ),
+    corePocket,
+    0.005,
+  );
+  m.add(chestMass, gunPlate, B.chest, { rigid: true });
+
+  // Sculpted upper-pec olive-drab secondary armor plates + panel seam grooves + gleaming hex bolts!
+  for (const s of BOTH) {
+    m.add(
+      cut(
+        at(frameE([s * 0.142, 1.455, 0.098], -0.18, s * 0.30, -s * 0.14), ellipsoid([0, 0, 0], [0.080, 0.052, 0.056])),
+        corePocket,
+        0.004,
+      ),
+      oliveArmor, B.chest, { rigid: true },
+    );
+    // Clean bolted rib flanges framing the chest.
+    for (const [bx, by, bz] of [[0.192, 1.445, 0.118], [0.168, 1.295, 0.126], [0.098, 1.475, 0.146], [0.092, 1.275, 0.142]] as const) {
+      m.add(hexBolt([s * bx, by, bz], [s * 0.35, 0, 1], 0.008, 0.008), chrome, B.chest, { rigid: true });
+    }
+  }
+  groove(m, chestMass, lineV(0, 1.22, 1.52, 0.17, 0.0032, 0.16));
+  groove(m, chestMass, lineH(1.438, -0.22, 0.22, 0.15, 0.0028, 0.16));
+  groove(m, chestMass, lineH(1.288, -0.19, 0.19, 0.15, 0.0028, 0.16));
+
+  // Diagonal industrial hazard warning strip + crisp prototype '09' stencil on upper left pec.
+  m.paint(rbox([0.142, 1.468, 0.165], [0.062, 0.016, 0.09], 0.001), hazBand, 0.0015);
+  stencil(m, [0.140, 1.395, 0.22], 0.070, 0.026, 9);
+
+  // BRIGHT UNOBSTRUCTED ARMORED PLASMA-FURNACE CHEST CORE + bronze ring + 4 angled blast-claws!
+  m.add(torus([0, 1.360, 0.172], [0, 0, 1], 0.068, 0.015), darkIron, B.chest, { rigid: true });
+  m.add(torus([0, 1.360, 0.179], [0, 0, 1], 0.053, 0.009), bronzeCoil, B.chest, { rigid: true });
+  m.add(ellipsoid([0, 1.360, 0.172], [0.048, 0.048, 0.024]), plasmaCyan, B.chest, { rigid: true });
+  for (let i = 0; i < 4; i++) {
+    const ang = Math.PI * 0.25 + i * Math.PI * 0.5;
+    const cx = Math.cos(ang) * 0.056;
+    const cy = 1.360 + Math.sin(ang) * 0.056;
+    m.add(
+      at(frameE([cx, cy, 0.184], 0, 0, ang), rbox([0, 0, 0], [0.022, 0.0095, 0.013], 0.003)),
+      obsidianPlate, B.chest, { rigid: true },
+    );
+  }
+
+  // HUNCHED REAR ARMORED TRAP-COWL (frames skull dramatically from behind/sides while leaving front neck pistons visible!).
+  const trapCowl = cut(
+    blend(
+      0.022,
+      frustum([0, 1.48, -0.028], [0, 1.655, -0.062], 0.220, 0.162, 0.018),
+      ellipsoid([0, 1.56, -0.088], [0.198, 0.095, 0.082]),
+    ),
+    blend(
+      0.015,
+      cyl([0, 1.42, 0.020], [0, 1.84, 0.020], 0.106, 0.006),
+      rbox([0, 1.62, 0.125], [0.22, 0.19, 0.15], 0.014),
+    ),
+    0.008,
+  );
+  m.add(trapCowl, gunPlate, B.chest, { rigid: true });
+  // Low armored front clavicle rim (low enough so the gleaming chrome hydraulic neck pistons are clearly visible!).
+  const lowCollar = cut(
+    frustum(sk.p(B.neck, 0, -0.075, -0.004), sk.p(B.neck, 0, -0.010, 0.010), 0.168, 0.128, 0.012),
+    cyl(sk.p(B.neck, 0, -0.14, 0.01), sk.p(B.neck, 0, 0.14, 0.01), 0.088, 0.004),
+  );
+  m.add(lowCollar, obsidianPlate, B.chest, { rigid: true });
+  for (const s of BOTH) {
+    // Sculpted beveled trap air-intake hoods flanking neck.
+    m.add(
+      at(frameE([s * 0.148, 1.555, 0.005], -0.14, s * 0.22, -s * 0.26), ellipsoid([0, 0, 0], [0.062, 0.052, 0.084])),
+      gunPlate, B.chest, { rigid: true },
+    );
+    // Heavy ribbed bronze thermal pipes arching over traps into the dorsal turbines!
+    const pipe = spline([
+      [s * 0.104, 1.485, 0.118], [s * 0.138, 1.610, 0.025], [s * 0.142, 1.610, -0.095], [s * 0.116, 1.515, -0.185],
+    ], 16);
+    m.add(tube(pipe, 0.014, { ribs: 22, ribDepth: 0.0018 }), bronzeCoil, B.chest, { rigid: true });
+  }
+
+  // Heavy contoured armored pelvis girdle, beveled codpiece & flared outer hip tassets!
   const pelvis = blend(
     0.018,
-    frustum([0, 0.88, 0.0], [0, 1.02, 0.0], 0.078, 0.136, 0.016),
-    ellipsoid([0, 0.97, 0.0], [0.142, 0.056, 0.106]),
+    frustum([0, 0.87, 0.0], [0, 1.025, 0.0], 0.092, 0.166, 0.020),
+    ellipsoid([0, 0.985, 0.0], [0.178, 0.058, 0.128]),
   );
-  m.add(pelvis, titanium, B.hips, { rigid: true });
-  m.add(rbox([0, 0.985, 0.102], [0.042, 0.024, 0.016], 0.005), gunmetal, B.hips, { rigid: true });
+  m.add(pelvis, obsidianPlate, B.hips, { rigid: true });
+  m.add(at(frameE([0, 0.925, 0.118], 0.20), frustum([0, -0.068, 0], [0, 0.062, 0], 0.036, 0.064, 0.014)), gunPlate, B.hips, { rigid: true });
+  m.add(rbox([0, 1.005, 0.130], [0.064, 0.026, 0.022], 0.007), bronzeCoil, B.hips, { rigid: true });
   for (const s of BOTH) {
-    m.add(sphere(sk.pos[sk.legBones(s).thigh]!, 0.058), gunmetal, B.hips, { rigid: true });
+    m.add(sphere(sk.pos[sk.legBones(s).thigh]!, 0.072), darkIron, B.hips, { rigid: true });
+    // Sculpted flared outer hip tasset plate.
+    m.add(
+      at(frameE([s * 0.182, 0.945, 0.0], 0, 0, s * 0.26), ellipsoid([0, 0, 0], [0.028, 0.092, 0.098])),
+      oliveArmor, B.hips, { rigid: true },
+    );
+    m.add(hexBolt([s * 0.202, 0.972, 0.048], [s, 0, 0.25], 0.0075, 0.007), chrome, B.hips, { rigid: true });
   }
 
-  // --- DORSAL TWIN-LOBE HEATSINK / REACTOR BACKPACK + SEGMENTED SPINE ---
+  // --- 2. BRUTAL DORSAL REACTOR PACK, COPPER HEAT-SINKS & SHOULDER EXHAUST STACKS ---
   for (let i = 0; i < 6; i++) {
-    const yy = 1.01 + i * 0.078;
+    const yy = 1.00 + i * 0.076;
     m.add(
-      at(frameE([0, yy, -0.108 - (i > 2 ? 0.025 : 0)], -0.18), rbox([0, 0, 0], [0.026, 0.024, 0.032], 0.008)),
-      i % 2 === 0 ? titanium : tiDark,
+      at(frameE([0, yy, -0.130 - (i > 2 ? 0.026 : 0)], -0.22), rbox([0, 0, 0], [0.034, 0.028, 0.038], 0.009)),
+      i % 2 === 0 ? gunPlate : obsidianPlate,
       i < 2 ? B.spine : B.chest,
       { rigid: true },
     );
   }
   for (const s of BOTH) {
-    // Swept angled twin dorsal nacelles (NOT a box!).
     const nac = at(
-      frameE([s * 0.084, 1.345, -0.168], -0.10, s * 0.14, -s * 0.08),
-      blend(0.014, capsule([0, -0.11, 0], [0, 0.11, 0], 0.048), rbox([0, 0.02, 0.01], [0.042, 0.115, 0.042], 0.014)),
+      frameE([s * 0.118, 1.38, -0.212], -0.06, -s * 0.14, s * 0.08),
+      blend(0.018, rbox([0, 0, 0], [0.058, 0.168, 0.068], 0.022), ellipsoid([0, 0.02, 0], [0.064, 0.172, 0.072])),
     );
-    m.add(nac, titanium, B.chest, { rigid: true });
-    // Copper horizontal heatsink fins & glowing cyan vertical coolant tube.
-    for (let f = 0; f < 4; f++) {
-      m.add(
-        rbox([s * 0.084, 1.26 + f * 0.048, -0.214], [0.032, 0.008, 0.012], 0.003),
-        copper, B.chest, { rigid: true },
-      );
+    m.add(nac, gunPlate, B.chest, { rigid: true });
+    for (let f = 0; f < 6; f++) {
+      const fy = 1.245 + f * 0.052;
+      m.add(rbox([s * 0.148, fy, -0.258], [0.036, 0.011, 0.030], 0.003), bronzeCoil, B.chest, { rigid: true });
     }
-    m.add(capsule([s * 0.042, 1.24, -0.186], [s * 0.042, 1.44, -0.186], 0.0095), cyanGlow, B.chest, { rigid: true });
-    // Braided lower power cable looping from nacelle into lower waist.
+    m.add(capsule([s * 0.060, 1.25, -0.232], [s * 0.060, 1.48, -0.232], 0.011), plasmaCyan, B.chest, { rigid: true });
+    // Tall angled dorsal exhaust stack rising above shoulders with glowing hot amber throat!
+    const stBase: V3 = [s * 0.140, 1.52, -0.210];
+    const stTop: V3 = [s * 0.172, 1.745, -0.238];
+    m.add(frustum(stBase, stTop, 0.040, 0.032, 0.006), obsidianPlate, B.chest, { rigid: true });
+    m.add(cyl(mix(stBase, stTop, 0.72), stTop, 0.038, 0.005), darkIron, B.chest, { rigid: true });
+    m.paint(cyl(mix(stBase, stTop, 0.24), mix(stBase, stTop, 0.44), 0.044, 0.001), hazBand, 0.0015);
+    m.add(cyl(mix(stBase, stTop, 0.90), add(stTop, [s * 0.003, 0.008, -0.002]), 0.023, 0.002), ventAmber, B.chest, { rigid: true });
     hosePath(m, [
-      [s * 0.088, 1.21, -0.175], [s * 0.135, 1.12, -0.135], [s * 0.125, 1.03, -0.06], [s * 0.095, 0.99, -0.03],
-    ], B.spine, { r: 0.010 });
+      [s * 0.125, 1.21, -0.218], [s * 0.185, 1.11, -0.165], [s * 0.175, 1.02, -0.075], [s * 0.135, 0.98, -0.03],
+    ], B.spine, { r: 0.013 });
+    hosePath(m, [
+      [s * 0.068, 1.56, -0.155], [s * 0.064, 1.66, -0.135], P(s * 0.046, 0.095, -0.085),
+    ], B.head, { r: 0.011 });
   }
 
-  // --- HEAD: REAL GAUNT HUMAN LEFT FACE + ASYMMETRIC MILLED TITANIUM RIGHT CRANIUM & BIONIC EYE ---
-  // Neck core (human tendons on left +X, twin chrome hydraulic pistons on right/back -X).
-  m.add(cyl(sk.p(B.neck, 0.012, -0.03, 0), sk.p(B.head, 0.012, 0.02, 0), 0.048, 0.006), paleSkin, B.neck);
-  m.add(cyl(sk.p(B.neck, -0.034, -0.04, 0.018), sk.p(B.head, -0.034, 0.02, 0.018), 0.013, 0.002), chrome, B.neck, { rigid: true });
-  m.add(cyl(sk.p(B.neck, -0.028, -0.04, -0.032), sk.p(B.head, -0.028, 0.03, -0.032), 0.014, 0.002), gunmetal, B.neck, { rigid: true });
+  // --- 3. TERRIFYING SCULPTED ADAM-SMASHER / TERMINATOR SKULL-HEAD ---
+  // Thick heavily augmented neck with clearly visible exposed gleaming chrome hydraulic pistons!
+  m.add(cyl(sk.p(B.neck, 0, -0.04, -0.006), sk.p(B.head, 0, 0.02, -0.006), 0.056, 0.008), synthMuscle, B.neck);
+  for (const s of BOTH) {
+    m.add(cyl(sk.p(B.neck, s * 0.052, -0.05, 0.034), sk.p(B.head, s * 0.044, 0.022, 0.028), 0.014, 0.002), chrome, B.neck, { rigid: true });
+    m.add(cyl(sk.p(B.neck, s * 0.024, -0.05, 0.048), sk.p(B.head, s * 0.020, 0.015, 0.044), 0.0095, 0.002), bronzeCoil, B.neck, { rigid: true });
+    m.add(cyl(sk.p(B.neck, s * 0.046, -0.04, -0.034), sk.p(B.head, s * 0.040, 0.035, -0.030), 0.015, 0.002), darkIron, B.neck, { rigid: true });
+  }
 
-  // Full sculpted gaunt human head underneath.
-  humanHead(m, sk, paleSkin, { gaunt: 0.65, eyeMat: tiredEye });
-  // Subtle shadowed orbital bruise + mouth crease & faint surgical scar on exposed human left face (+X).
-  m.paint(ellipsoid(P(0.036, 0.088, 0.096), [0.026, 0.018, 0.022]), { albedo: [0.34, 0.30, 0.34], rough: 0.62, detail: DETAIL_SKIN }, 0.008);
-  m.cut(capsule(P(-0.004, 0.022, 0.097), P(0.028, 0.020, 0.090), 0.0042), { k: 0.002 });
-  m.paint(capsule(P(-0.004, 0.022, 0.099), P(0.028, 0.020, 0.092), 0.0055), { albedo: [0.34, 0.25, 0.25], rough: 0.64, detail: DETAIL_SKIN }, 0.002);
-  m.paint(capsule(P(0.012, 0.072, 0.098), P(0.044, 0.036, 0.088), 0.0038), { albedo: [0.40, 0.26, 0.26], rough: 0.62, detail: DETAIL_SKIN }, 0.002);
+  // Hardened scarred human upper face underneath (only fierce glaring left eye, nose bridge & scarred cheek exposed!).
+  humanHead(m, sk, scarSkin, { gaunt: 0.45, eyeMat: darkSocket });
+  m.paint(ellipsoid(P(0.036, 0.088, 0.098), [0.028, 0.020, 0.024]), { albedo: [0.22, 0.15, 0.17], rough: 0.65, detail: DETAIL_SKIN }, 0.006);
+  m.add(sphere(P(0.036, 0.088, 0.095), 0.0095), opticRed, B.head, { rigid: true });
+  m.paint(capsule(P(0.016, 0.082, 0.102), P(0.056, 0.040, 0.084), 0.005), { albedo: [0.36, 0.13, 0.13], rough: 0.62, detail: DETAIL_SKIN }, 0.002);
 
-  // Asymmetric titanium cranial housing covering crown, occiput/back, and sweeping over the RIGHT face (-X).
+  // SLEEK DOMED ARMORED CRANIAL SHELL (natural menacing skull curve — NOT a boxy Lego brick forehead!).
   const craniumFull = blend(
-    0.016,
-    ellipsoid(P(0, 0.114, -0.010), [0.096, 0.104, 0.112]),
-    ellipsoid(P(-0.026, 0.056, 0.026), [0.072, 0.084, 0.084]),
+    0.018,
+    ellipsoid(P(0, 0.114, -0.008), [0.102, 0.106, 0.118]),
+    ellipsoid(P(-0.034, 0.068, 0.026), [0.072, 0.078, 0.084]),
   );
-  // Keep LEFT front face (+X, z > 0.01, y < 0.135) exposed as gaunt human flesh!
   const faceReveal = at(
-    frameE(P(0.052, 0.045, 0.098), 0, -0.18, 0.16),
-    rbox([0, 0, 0], [0.076, 0.094, 0.095], 0.014),
+    frameE(P(0.048, 0.068, 0.098), 0, -0.18, 0.12),
+    rbox([0, 0, 0], [0.072, 0.056, 0.092], 0.010),
   );
-  const cranialShell = cut(craniumFull, faceReveal, 0.006);
-  m.add(cranialShell, titanium, B.head, { rigid: true });
-  // Dark anodized occiput ridge & surgical seam bolts down forehead/nose bridge.
-  m.add(rbox(P(0, 0.18, -0.042), [0.016, 0.038, 0.088], 0.006), tiDark, B.head, { rigid: true });
-  const seamPts: V3[] = [
-    P(0.008, 0.148, 0.094), P(-0.002, 0.122, 0.104), P(-0.008, 0.092, 0.106),
-    P(-0.014, 0.056, 0.100), P(-0.020, 0.022, 0.092),
-  ];
-  for (const bp of seamPts) m.add(sphere(bp, 0.0055), chrome, B.head, { rigid: true });
-  // Recessed glowing cyan telemetry bar cleanly positioned high on right forehead plate.
-  m.add(rbox(P(-0.042, 0.156, 0.084), [0.024, 0.0055, 0.012], 0.002), cyanGlow, B.head, { rigid: true });
-  // Stepped cylindrical RIGHT-EYE bionic optical lens (-X side)!
-  m.add(cyl(P(-0.038, 0.090, 0.076), P(-0.038, 0.090, 0.122), 0.027, 0.004), gunmetal, B.head, { rigid: true });
-  m.add(torus(P(-0.038, 0.090, 0.121), [0, 0, 1], 0.023, 0.0055), copper, B.head, { rigid: true });
-  m.add(ellipsoid(P(-0.038, 0.090, 0.120), [0.019, 0.019, 0.009]), cyanGlow, B.head, { rigid: true });
-  // Mechanical right jaw vent + right ear transceiver drum.
-  m.add(rbox(P(-0.052, 0.024, 0.072), [0.020, 0.016, 0.016], 0.004), gunmetal, B.head, { rigid: true });
-  m.add(cyl(P(-0.086, 0.084, -0.006), P(-0.114, 0.084, -0.006), 0.030, 0.006), tiDark, B.head, { rigid: true });
-  m.add(cyl(P(-0.112, 0.084, -0.006), P(-0.120, 0.084, -0.006), 0.012, 0.003), copper, B.head, { rigid: true });
+  const cranialShell = cut(craniumFull, faceReveal, 0.004);
+  m.add(cranialShell, gunPlate, B.head, { rigid: true });
 
-  // --- ARMS: ARTICULATED SERVO SHOULDERS, BIONIC LEFT ARM + SHIELD EMITTER, RIGHT INTEGRATED BURST CANNON ---
+  // AGGRESSIVE V-ANGLED PREDATOR BROW VISOR slanting fiercely down toward nose bridge!
+  for (const s of BOTH) {
+    m.add(
+      at(frameE(P(s * 0.044, 0.116, 0.086), 0.14, s * 0.22, -s * 0.24), rbox([0, 0, 0], [0.056, 0.017, 0.044], 0.006)),
+      obsidianPlate, B.head, { rigid: true },
+    );
+  }
+  // Swept cranial armor fin + surgical chrome graft bolts down nose/cheek seam.
+  m.add(at(frameE(P(0, 0.194, -0.026), -0.14), rbox([0, 0, 0], [0.018, 0.034, 0.096], 0.007)), obsidianPlate, B.head, { rigid: true });
+  const seamPts: V3[] = [
+    P(0.006, 0.112, 0.106), P(-0.002, 0.088, 0.110), P(-0.006, 0.060, 0.106),
+    P(0.076, 0.098, 0.062), P(0.078, 0.064, 0.064), P(0.066, 0.036, 0.078),
+  ];
+  for (const bp of seamPts) m.add(sphere(bp, 0.0065), chrome, B.head, { rigid: true });
+
+  // BLAZING CRIMSON-RED RIGHT-EYE TERMINATOR OPTIC (-X side) + secondary outer rangefinder!
+  m.add(cyl(P(-0.040, 0.088, 0.074), P(-0.040, 0.088, 0.126), 0.028, 0.004), darkIron, B.head, { rigid: true });
+  m.add(torus(P(-0.040, 0.088, 0.125), [0, 0, 1], 0.023, 0.005), bronzeCoil, B.head, { rigid: true });
+  m.add(ellipsoid(P(-0.040, 0.088, 0.125), [0.019, 0.018, 0.010]), opticRed, B.head, { rigid: true });
+  m.add(cyl(P(-0.072, 0.082, 0.068), P(-0.072, 0.082, 0.108), 0.012, 0.002), darkIron, B.head, { rigid: true });
+  m.add(sphere(P(-0.072, 0.082, 0.109), 0.0075), opticRed, B.head, { rigid: true });
+  // Sharp recessed forehead red telemetry bar cleanly curved on dome.
+  m.add(rbox(P(-0.038, 0.155, 0.088), [0.028, 0.0055, 0.014], 0.0015), opticRed, B.head, { rigid: true });
+
+  // TAPERED V-MANDIBLE STEEL BREATHER MASK + PROUD GLEAMING CHROME SKULL-GRILLE TEETH!
+  const jawGuard = blend(
+    0.012,
+    at(frameE(P(0, 0.012, 0.066), 0.22), frustum([0, -0.040, 0], [0, 0.032, 0], 0.044, 0.074, 0.012)),
+    at(frameE(P(0, -0.004, 0.084), 0.26), ellipsoid([0, 0, 0], [0.056, 0.034, 0.038])),
+  );
+  m.add(jawGuard, obsidianPlate, B.head, { rigid: true });
+  // 5 proud gleaming vertical chrome respirator grille bars (clearly visible across jaw!).
+  for (let i = -2; i <= 2; i++) {
+    const gx = i * 0.0135;
+    const gz = 0.122 - Math.abs(i) * 0.005;
+    m.add(capsule(P(gx, -0.018, gz - 0.006), P(gx, 0.026, gz + 0.002), 0.0048), chrome, B.head, { rigid: true });
+  }
+  for (const s of BOTH) {
+    m.add(cyl(P(s * 0.066, 0.016, 0.062), P(s * 0.092, 0.046, 0.006), 0.014, 0.003), gunPlate, B.head, { rigid: true });
+    m.add(
+      at(frameE(P(s * 0.104, 0.092, -0.014), -0.22, -s * 0.15, 0), rbox([0, 0, 0], [0.024, 0.046, 0.054], 0.010)),
+      obsidianPlate, B.head, { rigid: true },
+    );
+    m.add(cyl(P(s * 0.116, 0.092, -0.014), P(s * 0.128, 0.092, -0.014), 0.016, 0.003), bronzeCoil, B.head, { rigid: true });
+    m.add(cone(P(s * 0.104, 0.126, -0.022), P(s * 0.134, 0.240, -0.088), 0.011, 0.004), darkIron, B.head, { rigid: true });
+  }
+
+  // --- 4. MASSIVE SCULPTED PAULDRONS, BUFF ARMS, CRUSHER FIST & HEAVY TWIN-BARREL CANNON ---
   for (const s of BOTH) {
     const { upper, fore } = sk.armBones(s);
     const sh = sk.pos[upper]!;
     const el = sk.pos[fore]!;
-    // Rotary servo shoulder drum + swept rounded titanium pauldron.
-    m.add(sphere(sh, 0.056), gunmetal, upper, { rigid: true });
-    m.add(cyl(add(sh, [-s * 0.02, 0, 0]), add(sh, [s * 0.05, 0, 0]), 0.044, 0.006), copper, upper, { rigid: true });
-    const shPlate = at(
-      frameE(add(sh, [s * 0.036, 0.028, 0]), 0, 0, -s * 0.34),
-      cut(ellipsoid([0, 0, 0], [0.072, 0.076, 0.082]), ellipsoid([0, -0.024, 0], [0.058, 0.068, 0.068])),
+    m.add(sphere(sh, 0.078), darkIron, upper, { rigid: true });
+    m.add(cyl(add(sh, [-s * 0.03, 0, 0]), add(sh, [s * 0.075, 0, 0]), 0.058, 0.007), bronzeCoil, upper, { rigid: true });
+
+    // SWEPT DOMED-ANGULAR 2-TIER HEAVY PAULDRONS (Space Marine / Adam Smasher curved war-armor!).
+    const pTop = at(
+      frameE(add(sh, [s * 0.058, 0.048, 0]), 0, 0, -s * 0.36),
+      cut(
+        blend(
+          0.020,
+          ellipsoid([0, 0.006, 0], [0.116, 0.096, 0.122]),
+          rbox([s * 0.016, 0.068, 0], [0.036, 0.032, 0.094], 0.012),
+        ),
+        ellipsoid([0, -0.048, 0], [0.092, 0.082, 0.096]),
+        0.006,
+      ),
     );
-    m.add(shPlate, titanium, upper, { rigid: true });
-    // Tapered mechanical upper arm (dark ribbed muscle core + outer titanium bicep shell + inner actuator rod).
-    m.add(cone(sh, el, 0.044, 0.036), synthMuscle, upper);
+    m.add(pTop, gunPlate, upper, { rigid: true });
+    const pLow = at(
+      frameE(add(sh, [s * 0.086, -0.018, 0]), 0, 0, -s * 0.22),
+      cut(ellipsoid([0, 0, 0], [0.088, 0.062, 0.106]), ellipsoid([-s * 0.026, 0, 0], [0.072, 0.066, 0.088])),
+    );
+    m.add(pLow, obsidianPlate, upper, { rigid: true });
+    if (s === 1) {
+      m.paint(rbox(add(sh, [0.145, 0.022, 0]), [0.08, 0.030, 0.19], 0.001), hazBand, 0.0015);
+    } else {
+      m.paint(rbox(add(sh, [-0.145, 0.022, 0]), [0.08, 0.028, 0.19], 0.001), oliveArmor, 0.0015);
+    }
+    for (const bz of [-0.072, 0, 0.072]) {
+      m.add(hexBolt(add(sh, [s * 0.132, 0.068, bz]), [s, 0.5, 0], 0.0085, 0.008), chrome, upper, { rigid: true });
+    }
+
+    // Sculpted muscular armored bicep + twin exposed hydraulic lift pistons!
+    m.add(cone(sh, el, 0.068, 0.054), synthMuscle, upper);
     const armAxis = norm(sub(el, sh));
     const uMid = mix(sh, el, 0.50);
     m.add(
-      at(frameY(add(uMid, [s * 0.012, 0, 0.004]), scale(armAxis, -1)), frustum([0, -0.095, 0], [0, 0.095, 0], 0.044, 0.052, 0.010)),
-      titanium, upper, { rigid: true },
+      at(frameY(add(uMid, [s * 0.020, 0, 0.004]), scale(armAxis, -1)), ellipsoid([0, 0, 0], [0.074, 0.118, 0.072])),
+      gunPlate, upper, { rigid: true },
     );
-    m.add(cyl(add(mix(sh, el, 0.18), [-s * 0.032, 0, -0.012]), add(mix(sh, el, 0.84), [-s * 0.028, 0, -0.010]), 0.010, 0.002), chrome, upper, { rigid: true });
-    // Exposed elbow hinge drum with copper cap.
-    m.add(cyl(add(el, [-0.042, 0, 0]), add(el, [0.042, 0, 0]), 0.034, 0.006), gunmetal, fore, { rigid: true });
-    m.add(cyl(add(el, [-0.046, 0, 0]), add(el, [0.046, 0, 0]), 0.015, 0.003), copper, fore, { rigid: true });
+    m.add(cyl(add(mix(sh, el, 0.16), [-s * 0.046, 0, 0.026]), add(mix(sh, el, 0.84), [-s * 0.040, 0, 0.022]), 0.013, 0.002), chrome, upper, { rigid: true });
+    m.add(cyl(add(mix(sh, el, 0.18), [-s * 0.044, 0, -0.028]), add(mix(sh, el, 0.84), [-s * 0.038, 0, -0.024]), 0.012, 0.002), bronzeCoil, upper, { rigid: true });
+    m.add(cyl(add(el, [-0.056, 0, 0]), add(el, [0.056, 0, 0]), 0.046, 0.007), darkIron, fore, { rigid: true });
+    m.add(cyl(add(el, [-0.062, 0, 0]), add(el, [0.062, 0, 0]), 0.022, 0.004), bronzeCoil, fore, { rigid: true });
+    m.add(ellipsoid(add(el, [s * 0.012, 0.014, -0.046]), [0.042, 0.042, 0.032]), obsidianPlate, fore, { rigid: true });
   }
 
-  // LEFT forearm (+X): sleek titanium bionic bracer + articulated metallic 5-finger hand + hexagonal pulse-shield emitter cuff!
+  // LEFT ARM (+X): SCULPTED HEAVY GAUNTLET + CRUSHER KNUCKLE FIST + HEXAGONAL PULSE-SHIELD BUCKLER!
   {
     const el = sk.pos[B.foreArmL]!;
     const wr = sk.pos[B.handL]!;
     const fAxis = norm(sub(wr, el));
-    m.add(cone(el, wr, 0.036, 0.028), synthMuscle, B.foreArmL);
+    m.add(cone(el, wr, 0.052, 0.040), synthMuscle, B.foreArmL);
     m.add(
-      at(frameY(mix(el, wr, 0.48), scale(fAxis, -1)), frustum([0, -0.105, 0], [0, 0.105, 0], 0.036, 0.047, 0.010)),
-      titanium, B.foreArmL, { rigid: true },
+      at(frameY(mix(el, wr, 0.48), scale(fAxis, -1)), frustum([0, -0.118, 0], [0, 0.118, 0], 0.050, 0.068, 0.014)),
+      gunPlate, B.foreArmL, { rigid: true },
     );
-    // Low-profile hexagonal pulse-shield emitter buckler on outer left forearm (+X).
-    const emC = add(mix(el, wr, 0.52), [0.044, 0, 0.008]);
-    m.add(hexBolt(emC, [1, 0, 0.15], 0.068, 0.022), tiDark, B.foreArmL, { rigid: true });
-    m.add(torus(add(emC, [0.012, 0, 0.002]), [1, 0, 0.15], 0.042, 0.008), copper, B.foreArmL, { rigid: true });
-    m.add(cyl(add(emC, [0.006, 0, 0.001]), add(emC, [0.019, 0, 0.003]), 0.032, 0.003), cyanGlow, B.foreArmL, { rigid: true });
-    // Articulated bionic hand.
-    hand(m, sk, 1, 'grip', tiDark);
+    const emC = add(mix(el, wr, 0.50), [0.062, 0, 0.010]);
+    m.add(hexBolt(emC, [1, 0, 0.14], 0.092, 0.030), obsidianPlate, B.foreArmL, { rigid: true });
+    m.add(hexBolt(add(emC, [0.010, 0, 0.001]), [1, 0, 0.14], 0.072, 0.022), oliveArmor, B.foreArmL, { rigid: true });
+    m.add(torus(add(emC, [0.020, 0, 0.003]), [1, 0, 0.14], 0.052, 0.010), bronzeCoil, B.foreArmL, { rigid: true });
+    m.add(cyl(add(emC, [0.012, 0, 0.002]), add(emC, [0.027, 0, 0.004]), 0.038, 0.003), plasmaCyan, B.foreArmL, { rigid: true });
+    hand(m, sk, 1, 'grip', obsidianPlate);
+    m.add(rbox(add(wr, [0.018, -0.055, 0.028]), [0.044, 0.048, 0.046], 0.016), gunPlate, B.handL, { rigid: true });
+    for (let k = 0; k < 4; k++) {
+      m.add(sphere(add(wr, [0.042, -0.088, -0.006 + k * 0.022]), 0.0105), chrome, B.handL, { rigid: true });
+    }
   }
 
-  // RIGHT forearm (-X): integrated cylindrical titanium & copper burst cannon aligned straight along the forearm bone!
+  // RIGHT ARM (-X): HEAVY INTEGRATED TWIN-BARREL 25mm PLASMA-AUTOCANNON!
   {
     const el = sk.pos[B.foreArmR]!;
     const wr = sk.pos[B.handR]!;
     const fAxis = norm(sub(wr, el));
-    const muzzleEnd = add(wr, scale(fAxis, 0.165));
-    const breech = add(el, scale(fAxis, 0.035));
-    const jacketEnd = add(wr, scale(fAxis, 0.06));
-    // Shrouded titanium cannon receiver replacing the hand/wrist cleanly.
-    m.add(frustum(breech, jacketEnd, 0.058, 0.048, 0.012), titanium, B.foreArmR, { rigid: true });
-    // Ventilated dark gunmetal inner barrel extending to fluted muzzle brake.
-    m.add(cyl(jacketEnd, muzzleEnd, 0.030, 0.005), gunmetal, B.foreArmR, { rigid: true });
-    m.add(cyl(add(muzzleEnd, scale(fAxis, -0.042)), muzzleEnd, 0.039, 0.006), tiDark, B.foreArmR, { rigid: true });
-    // 3 brushed copper induction cooling coils wrapped around barrel shroud.
-    for (const t of [0.34, 0.56, 0.78]) {
+    const breech = add(el, scale(fAxis, 0.015));
+    const jacketEnd = add(wr, scale(fAxis, 0.090));
+    const muzzleEnd = add(wr, scale(fAxis, 0.240));
+    const recMid = mix(breech, jacketEnd, 0.5);
+
+    // Tapered faceted-cylindrical gunmetal shroud swallowing the forearm.
+    m.add(
+      blend(
+        0.014,
+        frustum(breech, jacketEnd, 0.084, 0.068, 0.016),
+        at(frameY(recMid, scale(fAxis, -1)), rbox([0, 0, 0.014], [0.070, 0.162, 0.072], 0.022)),
+      ),
+      gunPlate, B.foreArmR, { rigid: true },
+    );
+    m.add(
+      at(frameY(add(mix(breech, jacketEnd, 0.34), [-0.068, 0, -0.022]), scale(fAxis, -1)), cyl([0, -0.054, 0], [0, 0.054, 0], 0.046, 0.008)),
+      oliveArmor, B.foreArmR, { rigid: true },
+    );
+    m.paint(at(frameY(mix(breech, jacketEnd, 0.84), scale(fAxis, -1)), cyl([0, -0.018, 0], [0, 0.018, 0], 0.088, 0.002)), hazBand, 0.0015);
+
+    // 3 proud scorched-bronze electromagnetic induction accelerator coils!
+    for (const t of [0.28, 0.50, 0.72]) {
       const cp = mix(breech, jacketEnd, t);
-      m.add(torus(cp, fAxis, 0.052 - t * 0.006, 0.009), copper, B.foreArmR, { rigid: true });
+      m.add(torus(cp, fAxis, 0.082 - t * 0.012, 0.0125), bronzeCoil, B.foreArmR, { rigid: true });
     }
-    // Glowing cyan dorsal charge rail & glowing muzzle aperture.
-    const railA = add(mix(breech, jacketEnd, 0.16), [0, 0, 0.052]);
-    const railB = add(mix(breech, jacketEnd, 0.92), [0, 0, 0.046]);
-    m.add(capsule(railA, railB, 0.009), cyanGlow, B.foreArmR, { rigid: true });
-    m.add(cyl(add(muzzleEnd, scale(fAxis, -0.008)), add(muzzleEnd, scale(fAxis, 0.006)), 0.020, 0.002), cyanGlow, B.foreArmR, { rigid: true });
-    // Underside braided power cable spanning the elbow.
+    // Tightly clustered twin heavy barrels + solid chamfered muzzle brake!
+    const loStart = add(jacketEnd, [0, 0, -0.012]);
+    const loEnd = add(muzzleEnd, [0, 0, -0.012]);
+    const hiStart = add(jacketEnd, [0, 0, 0.028]);
+    const hiEnd = add(muzzleEnd, scale(fAxis, -0.018));
+    m.add(cyl(loStart, loEnd, 0.032, 0.005), darkIron, B.foreArmR, { rigid: true });
+    m.add(cyl(hiStart, add(hiEnd, [0, 0, 0.028]), 0.021, 0.004), darkIron, B.foreArmR, { rigid: true });
+    m.add(
+      cyl(add(muzzleEnd, scale(fAxis, -0.052)), add(muzzleEnd, scale(fAxis, -0.004)), 0.048, 0.008),
+      obsidianPlate, B.foreArmR, { rigid: true },
+    );
+    for (const rx of [-0.072, 0.072]) {
+      m.add(
+        capsule(add(mix(breech, jacketEnd, 0.18), [rx, 0, 0.022]), add(mix(breech, jacketEnd, 0.90), [rx, 0, 0.018]), 0.010),
+        plasmaCyan, B.foreArmR, { rigid: true },
+      );
+    }
+    m.add(cyl(add(loEnd, scale(fAxis, -0.008)), add(loEnd, scale(fAxis, 0.008)), 0.024, 0.002), plasmaCyan, B.foreArmR, { rigid: true });
     hosePath(m, [
-      add(mix(sk.pos[B.upperArmR]!, el, 0.72), [-0.03, 0, -0.035]),
-      add(el, [-0.045, -0.01, -0.052]),
-      add(mix(el, wr, 0.34), [-0.04, 0, -0.042]),
-    ], B.foreArmR, { r: 0.0095 });
+      add(mix(sk.pos[B.upperArmR]!, el, 0.62), [-0.052, 0, -0.048]),
+      add(el, [-0.072, -0.012, -0.072]),
+      add(mix(el, wr, 0.32), [-0.062, 0, -0.058]),
+    ], B.foreArmR, { r: 0.013 });
+    hosePath(m, [
+      add(mix(sk.pos[B.upperArmR]!, el, 0.72), [-0.022, 0, -0.058]),
+      add(el, [-0.036, -0.018, -0.082]),
+      add(mix(el, wr, 0.24), [-0.032, 0, -0.064]),
+    ], B.foreArmR, { r: 0.011 });
   }
 
-  // --- LEGS: ARMORED THIGHS, ROTARY KNEE DRUMS, SHIN FAIRINGS + DUAL CALF HYDRAULICS + SPLIT-TOE BOOTS ---
+  // --- 5. SCULPTED BUFF POWERED WAR-LEGS, KNEE HOUSINGS & RECOIL-SPUR BOOTS ---
   for (const s of BOTH) {
     const { thigh, shin, foot } = sk.legBones(s);
     const hip = sk.pos[thigh]!;
@@ -739,44 +919,52 @@ export function otItem9(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, So
     const an = sk.pos[foot]!;
     const x = an[0];
 
-    // Dark ribbed hamstring core + curved sculpted titanium thigh armor plates.
-    m.add(cone(hip, kn, 0.068, 0.048), synthMuscle, thigh);
+    // Powerful tapered muscular armored thighs (NOT boxy fence posts!).
+    m.add(cone(hip, kn, 0.088, 0.064), synthMuscle, thigh);
     const tPlate = blend(
-      0.014,
-      frustum(mix(hip, kn, 0.10), mix(hip, kn, 0.86), 0.072, 0.058, 0.012),
-      ellipsoid(add(mix(hip, kn, 0.45), [s * 0.024, 0, 0.024]), [0.062, 0.148, 0.064]),
+      0.018,
+      frustum(add(mix(hip, kn, 0.08), [s * 0.014, 0, 0.014]), add(mix(hip, kn, 0.88), [s * 0.010, 0, 0.016]), 0.074, 0.098, 0.018),
+      at(frameY(add(mix(hip, kn, 0.42), [s * 0.018, 0, 0.028]), sub(hip, kn)), ellipsoid([0, 0, 0], [0.088, 0.178, 0.084])),
+      ellipsoid(add(mix(hip, kn, 0.38), [s * 0.062, 0, -0.004]), [0.044, 0.148, 0.066]),
     );
-    m.add(cut(tPlate, rbox(add(mix(hip, kn, 0.48), [0, 0, -0.088]), [0.14, 0.34, 0.05], 0.008)), titanium, thigh, { rigid: true });
-    // Cyan outer-thigh capacitor stripe (matches runtime light strips).
-    m.add(capsule(add(mix(hip, kn, 0.22), [s * 0.074, 0, 0.012]), add(mix(hip, kn, 0.74), [s * 0.064, 0, 0.012]), 0.0075), cyanGlow, thigh, { rigid: true });
+    m.add(tPlate, gunPlate, thigh, { rigid: true });
+    // Sleek sculpted olive-drab front quad armor plate + gleaming chrome outer femoral piston!
+    m.add(
+      at(frameY(add(mix(hip, kn, 0.46), [s * 0.010, 0, 0.078]), sub(hip, kn)), ellipsoid([0, 0, 0], [0.048, 0.132, 0.032])),
+      oliveArmor, thigh, { rigid: true },
+    );
+    m.add(cyl(add(hip, [s * 0.098, -0.04, 0.015]), add(kn, [s * 0.082, 0.05, 0.012]), 0.013, 0.002), chrome, thigh, { rigid: true });
+    m.add(capsule(add(mix(hip, kn, 0.22), [s * 0.092, 0, -0.018]), add(mix(hip, kn, 0.74), [s * 0.082, 0, -0.016]), 0.0085), plasmaCyan, thigh, { rigid: true });
 
-    // Articulated rotary knee drum + beveled titanium kneecap.
-    m.add(cyl(add(kn, [-0.052, 0, 0]), add(kn, [0.052, 0, 0]), 0.042, 0.007), gunmetal, shin, { rigid: true });
-    m.add(cyl(add(kn, [-0.057, 0, 0]), add(kn, [0.057, 0, 0]), 0.019, 0.004), copper, shin, { rigid: true });
-    m.add(rbox(add(kn, [0, 0.012, 0.052]), [0.036, 0.048, 0.020], 0.010), titanium, shin, { rigid: true });
+    // Chunky sculpted rotary knee guard + bronze caps + hex bolt!
+    m.add(cyl(add(kn, [-0.072, 0, 0]), add(kn, [0.072, 0, 0]), 0.052, 0.007), darkIron, shin, { rigid: true });
+    m.add(cyl(add(kn, [-0.078, 0, 0]), add(kn, [0.078, 0, 0]), 0.024, 0.004), bronzeCoil, shin, { rigid: true });
+    m.add(
+      at(frameE(add(kn, [0, 0.012, 0.066]), -0.18), ellipsoid([0, 0, 0], [0.064, 0.072, 0.048])),
+      obsidianPlate, shin, { rigid: true },
+    );
+    m.add(hexBolt(add(kn, [0, 0.016, 0.110]), [0, 0, 1], 0.010, 0.008), chrome, shin, { rigid: true });
 
-    // Forward-swept titanium shin fairing + DUAL angled chrome hydraulic calf pistons!
-    m.add(cone(kn, an, 0.044, 0.034), gunmetal, shin);
+    // Wide sculpted forward-swept heavy armored greave + oversized twin chrome calf hydraulics!
+    m.add(cone(kn, an, 0.058, 0.046), darkIron, shin);
     const greave = blend(
-      0.012,
-      frustum(add(mix(kn, an, 0.12), [0, 0, 0.022]), add(mix(kn, an, 0.88), [0, 0, 0.016]), 0.044, 0.054, 0.010),
-      rbox(add(mix(kn, an, 0.45), [0, 0, 0.036]), [0.038, 0.14, 0.028], 0.012),
+      0.016,
+      frustum(add(mix(kn, an, 0.10), [0, 0, 0.028]), add(mix(kn, an, 0.88), [0, 0, 0.022]), 0.062, 0.080, 0.016),
+      ellipsoid(add(mix(kn, an, 0.44), [0, 0, 0.048]), [0.058, 0.172, 0.048]),
     );
-    m.add(greave, titanium, shin, { rigid: true });
-    for (const dx of [-0.022, 0.022]) {
-      m.add(cyl(add(mix(kn, an, 0.08), [dx, 0, -0.042]), add(mix(kn, an, 0.56), [dx * 0.85, 0, -0.050]), 0.013, 0.002), tiDark, shin, { rigid: true });
-      m.add(cyl(add(mix(kn, an, 0.44), [dx * 0.85, 0, -0.050]), add(an, [dx * 0.75, 0.02, -0.044]), 0.0085, 0.001), chrome, shin, { rigid: true });
+    m.add(greave, gunPlate, shin, { rigid: true });
+    for (const dx of [-0.032, 0.032]) {
+      m.add(cyl(add(mix(kn, an, 0.08), [dx, 0, -0.054]), add(mix(kn, an, 0.56), [dx * 0.88, 0, -0.068]), 0.018, 0.003), obsidianPlate, shin, { rigid: true });
+      m.add(cyl(add(mix(kn, an, 0.44), [dx * 0.88, 0, -0.068]), add(an, [dx * 0.78, 0.02, -0.058]), 0.012, 0.002), chrome, shin, { rigid: true });
     }
 
-    // Grounded split-toe mechanical servo boot + heel stabilizer spur.
-    m.add(cyl([x - 0.044, 0.062, 0], [x + 0.044, 0.062, 0], 0.034, 0.006), gunmetal, foot, { rigid: true });
-    m.add(rbox([x, 0.036, 0.022], [0.050, 0.032, 0.072], 0.010), titanium, foot, { rigid: true });
-    // Split armored toes (inner + outer toe prongs over rubber sole).
-    m.add(rbox([x - 0.024, 0.026, 0.122], [0.020, 0.024, 0.056], 0.008), titanium, foot, { rigid: true });
-    m.add(rbox([x + 0.024, 0.026, 0.122], [0.020, 0.024, 0.056], 0.008), titanium, foot, { rigid: true });
-    m.add(rbox([x, 0.012, 0.045], [0.054, 0.012, 0.125], 0.004), rubber, foot, { rigid: true });
-    // Rear heel spur pad.
-    m.add(rbox([x, 0.026, -0.068], [0.032, 0.024, 0.038], 0.008), tiDark, foot, { rigid: true });
+    // Wide heavy stompy split-claw mechanical war-boot + bolted rear heel recoil-spur!
+    m.add(cyl([x - 0.062, 0.072, 0], [x + 0.062, 0.072, 0], 0.044, 0.007), darkIron, foot, { rigid: true });
+    m.add(rbox([x, 0.044, 0.026], [0.068, 0.040, 0.088], 0.014), gunPlate, foot, { rigid: true });
+    m.add(at(frameE([x - 0.036, 0.032, 0.145], 0, -0.10, 0), rbox([0, 0, 0], [0.028, 0.030, 0.068], 0.010)), obsidianPlate, foot, { rigid: true });
+    m.add(at(frameE([x + 0.036, 0.032, 0.145], 0, 0.10, 0), rbox([0, 0, 0], [0.028, 0.030, 0.068], 0.010)), obsidianPlate, foot, { rigid: true });
+    m.add(rbox([x, 0.014, 0.052], [0.074, 0.015, 0.148], 0.005), rubber, foot, { rigid: true });
+    m.add(rbox([x, 0.032, -0.086], [0.044, 0.030, 0.050], 0.010), obsidianPlate, foot, { rigid: true });
   }
 
   return standardSockets(sk);

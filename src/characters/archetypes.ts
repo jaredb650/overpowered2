@@ -89,7 +89,7 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
   },
   // Endless Humans: Overtime — custom SDF unit & boss archetypes (tools/bake/archetypes/overtime.ts).
   { ...def('ot_officer', 'Morale Officer', h(1.01, 0.96, 1.0), 0xd4a946, 13000, 'pistol', 0.22, [{ model: 'pistol', socket: 'handR' }]), onRequest: true },
-  { ...def('ot_item9', 'Item 9', h(1.12, 0.88, 1.08), 0x4ae8ff, 15000, 'pistol', 0.55), stumps: 'machine', onRequest: true },
+  { ...def('ot_item9', 'Item 9', h(1.22, 1.38, 1.12), 0xff3818, 16000, 'heavy', 0.78), stumps: 'machine', onRequest: true },
   { ...def('ot_linked', 'Linked Pair', h(1.02, 0.96, 1.02), 0x2af0ff, 13500, 'rifle', 0.26, [{ model: 'smg', socket: 'handR' }]), onRequest: true },
   { ...def('ot_rook', 'Warrant Officer Rook', h(0.99, 0.88, 1.0), 0xf5a623, 12500, 'rifle', 0.20, [{ model: 'smg', socket: 'handR' }]), onRequest: true },
   { ...def('ot_provost_coat', 'The Provost Marshal', h(1.10, 1.06, 1.04), 0x76c4ff, 15000, 'pistol', 0.45), onRequest: true },
