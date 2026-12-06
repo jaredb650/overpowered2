@@ -18,6 +18,12 @@ function spatter(core: FxCore, position: THREE.Vector3, amount: number): void {
   if (d < POINT_BLANK) core.lens?.splatter(amount * (1 - d / POINT_BLANK));
 }
 
+/** Per-strand tone shift around `base`: bigger drops skew darker toward venous, finer drops a touch brighter. */
+function strandTone(base: number, half: number): number {
+  const sizeBias = clamp((0.01 - half) * 7, -0.1, 0.1);
+  return clamp(base + sizeBias + rand(-0.05, 0.05), 0, 1);
+}
+
 /**
  * A fan of strands leaving one point. Speed varies along the axis and little across it, which is what
  * keeps it a jet: base speed against sideways jitter stays near the first game's 5:1. Strands leave a
@@ -26,14 +32,16 @@ function spatter(core: FxCore, position: THREE.Vector3, amount: number): void {
 function stream(
   core: FxCore, x: number, y: number, z: number, dx: number, dy: number, dz: number, count: number,
   speed: number, jitter: number, half: number, trail: number, drag: number, delay: number, stains: number,
+  baseTone: number = BLOOD_TONE.arterial,
 ): void {
   const b = core.blood;
   for (let i = 0; i < count; i++) {
     const v = speed * rand(0.72, 1.12);
     // Every other one breaks off as a stretched drop, which keeps a burst from reading as a fan of needles.
     const drop = (i & 1) === 1;
-    const w = half * rand(0.6, 1.3) * (drop ? 1.2 : 1);
+    const w = half * rand(0.55, 1.35) * (drop ? 1.2 : 1);
     const wait = delay + i * 0.014;
+    b.setTone(strandTone(baseTone, w));
     const l = b.add(
       x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter, jitter), dz * v + rand(-jitter, jitter),
       w, trail * rand(0.8, 1.2) * (drop ? 0.3 : 1.15), drag * rand(0.8, 1.3), wait,
@@ -42,12 +50,24 @@ function stream(
   }
 }
 
-/** A few fat drops that barely leave the wound. They are what falls last and lands closest. */
+/** A few fat venous drops that barely leave the wound. They are what falls last and lands closest. */
 function drops(
   core: FxCore, x: number, y: number, z: number, dx: number, dy: number, dz: number, count: number,
   speed: number, delay: number,
 ): void {
-  stream(core, x, y, z, dx, dy, dz, count, speed, speed * 0.3, 0.02, 0.022, 0.55, delay, count);
+  const b = core.blood;
+  const jitter = speed * 0.3;
+  for (let i = 0; i < count; i++) {
+    const v = speed * rand(0.72, 1.12);
+    const w = rand(0.018, 0.026);
+    const wait = delay + i * 0.016;
+    b.setTone(strandTone(BLOOD_TONE.venous, w));
+    const l = b.add(
+      x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter, jitter), dz * v + rand(-jitter, jitter),
+      w, rand(0.022, 0.036), rand(0.45, 0.72), wait,
+    );
+    core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+  }
 }
 
 /**
@@ -62,25 +82,82 @@ export function bloodJet(core: FxCore, position: THREE.Vector3, dir: THREE.Vecto
   const beats = intensity < 0.75 ? 2 : 3;
   for (let beat = 0; beat < beats; beat++) {
     const v = 8.5 * pressure * (1 - beat * 0.3);
-    stream(core, x, y, z, dir.x, dir.y, dir.z, beat === 0 ? 4 : 3, v, v / 5.5, 0.014, 0.15, 1.5, beat * 0.13, 2);
+    stream(core, x, y, z, dir.x, dir.y, dir.z, beat === 0 ? 4 : 3, v, v / 5.5, 0.014, 0.15, 1.5, beat * 0.13, 2, BLOOD_TONE.arterial);
   }
   b.setTone(BLOOD_TONE.venous);
   drops(core, x, y, z, dir.x, dir.y, dir.z, 2, 2.8 * pressure, beats * 0.13);
+  b.setTone(BLOOD_TONE.arterial);
   b.mist(x, y, z, dir.x * 6, dir.y * 6, dir.z * 6, 0.15 * pressure, 0.26, 7, 0.6);
 }
 
 /**
- * A bullet going in. Most of it leaves with the bullet, but the player stands on the side the bullet came
- * from, so a finer back-spatter is what reads. No chips, no flash: a wound does not light up.
+ * A bullet going in: darker venous bleeding with real size spread across 8 strands + 1 mist (9 records total,
+ * same as before): 1-2 fat slow drops that land close, 1-2 medium strands, and 5 fine specks (62.5%) that whip
+ * further out and thin out on the cheap fine path. No chips, no flash: a wound does not light up.
  */
 export function bloodHit(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, intensity = 1): void {
   const { x, y, z } = position;
   const p = Math.sqrt(clamp(intensity, 0.25, 3));
-  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), core.wallAlong(x, y, z, dir.x, dir.y, dir.z), BLOOD_TONE.wound);
-  stream(core, x, y, z, dir.x, dir.y, dir.z, 3, 6.5 * p, 1.2, 0.012, 0.09, 2.2, 0, 2);
-  stream(core, x, y, z, dir.x * -0.7, 0.75 - dir.y * 0.7, dir.z * -0.7, 3, 4.6 * p, 1.1, 0.0095, 0.08, 1.8, 0, 3);
-  drops(core, x, y, z, dir.x, dir.y, dir.z, 2, 2.4 * p, 0.03);
-  b.mist(x, y, z, -dir.x * 2.0, 0.45 - dir.y * 2.0, -dir.z * 2.0, 0.18 * p, 0.32, 6.5, 0.68);
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), core.wallAlong(x, y, z, dir.x, dir.y, dir.z), BLOOD_TONE.venous);
+
+  // 1-2 fat drops (slower, land close, nearly black-red).
+  const fatCount = Math.random() < 0.45 ? 2 : 1;
+  for (let i = 0; i < fatCount; i++) {
+    const back = i === 1 ? -0.55 : 0.65;
+    const v = rand(1.9, 3.0) * p;
+    const w = rand(0.021, 0.027);
+    const wait = 0.012 + i * 0.018;
+    b.setTone(strandTone(BLOOD_TONE.venous, w));
+    const l = b.add(
+      x, y, z,
+      dir.x * back * v + rand(-0.85, 0.85),
+      (0.35 + dir.y * back) * v + rand(0.15, 0.85),
+      dir.z * back * v + rand(-0.85, 0.85),
+      w, rand(0.024, 0.042), rand(0.45, 0.72), wait,
+    );
+    core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+  }
+
+  // 1-2 medium strands (one forward, second back-spatter toward shooter).
+  const medCount = 3 - fatCount;
+  for (let i = 0; i < medCount; i++) {
+    const back = i === 0 ? 1 : -0.7;
+    const v = rand(4.2, 6.2) * p;
+    const w = rand(0.0085, 0.0135);
+    const wait = i * 0.012;
+    b.setTone(strandTone(0.14, w));
+    const l = b.add(
+      x, y, z,
+      dir.x * back * v + rand(-1.15, 1.15),
+      (i === 0 ? dir.y : 0.55 - dir.y * 0.7) * v + rand(-0.8, 1.0),
+      dir.z * back * v + rand(-1.15, 1.15),
+      w, rand(0.065, 0.115), rand(1.3, 1.95), wait,
+    );
+    core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+  }
+
+  // 5 fine specks (62.5% of strands): faster, wider spread, higher drag so they fly further and thin out cheaply.
+  for (let i = 0; i < 5; i++) {
+    const isBack = i >= 2;
+    const v = rand(6.2, 9.6) * p * (isBack ? 0.82 : 1);
+    const w = rand(0.0017, 0.0024);
+    const wait = i * 0.007;
+    const bx = isBack ? -dir.x * 0.72 : dir.x;
+    const by = isBack ? 0.65 - dir.y * 0.65 : dir.y + 0.18;
+    const bz = isBack ? -dir.z * 0.72 : dir.z;
+    b.setTone(strandTone(0.20, w));
+    const l = b.add(
+      x, y, z,
+      bx * v + rand(-2.1, 2.1),
+      by * v + rand(-1.2, 1.7),
+      bz * v + rand(-2.1, 2.1),
+      w, rand(0.007, 0.015), rand(2.3, 3.6), wait,
+    );
+    if (i < 2) core.stains.book(core.bloodNow + wait + l.time, l, w * STAIN_SCALE);
+  }
+
+  b.setTone(BLOOD_TONE.wound);
+  b.mist(x, y, z, -dir.x * 2.0, 0.45 - dir.y * 2.0, -dir.z * 2.0, 0.18 * p, 0.32, 6.5, 0.62);
 }
 
 /**
@@ -91,6 +168,7 @@ export function bloodHit(core: FxCore, position: THREE.Vector3, dir: THREE.Vecto
 function burstStreaks(
   core: FxCore, x: number, y: number, z: number, dx: number, dy: number, dz: number,
   count: number, speed: number, spread: number, half: number, drag: number, lifeMin = 0.12, lifeMax = 0.22, lead = 0.012,
+  baseTone: number = BLOOD_TONE.arterial,
 ): void {
   const b = core.blood;
   for (let i = 0; i < count; i++) {
@@ -99,9 +177,11 @@ function burstStreaks(
     const vy = dy * v + rand(-spread * 0.55, spread * 0.88);
     const vz = dz * v + rand(-spread, spread);
     const dtLead = lead * rand(0.5, 1.2);
+    const w = half * rand(0.70, 1.25);
+    b.setTone(strandTone(baseTone, w));
     b.add(
       x + vx * dtLead, y + vy * dtLead, z + vz * dtLead, vx, vy, vz,
-      half * rand(0.70, 1.25), rand(0.032, 0.058), drag * rand(0.85, 1.25), i * 0.001, rand(lifeMin, lifeMax),
+      w, rand(0.032, 0.058), drag * rand(0.85, 1.25), i * 0.001, rand(lifeMin, lifeMax),
     );
   }
 }
@@ -296,7 +376,7 @@ export function bloodPuff(
     // Shotgun blasts tear out a broad multi-lobe liquid splash crown, wide exit splatter cone, and billowing mist.
     if (scale >= 0.9) {
       for (let i = 0; i < 2; i++) {
-        b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.venous);
+        b.setTone(i === 0 ? BLOOD_TONE.wound : BLOOD_TONE.venous);
         b.splash(
           x + rand(-0.16, 0.16), y + rand(-0.12, 0.16), z + rand(-0.16, 0.16),
           -dir.x * (v * 0.95) + rand(-1.6, 1.6), 0.45 + rand(-0.4, 0.9), -dir.z * (v * 0.95) + rand(-1.6, 1.6),
@@ -308,17 +388,17 @@ export function bloodPuff(
           half * rand(1.05, 1.44), life * rand(1.35, 1.75), 3.6, mistOpacity * 0.86, 0.014 * (i + 1),
         );
       }
-      b.setTone(BLOOD_TONE.arterial);
+      b.setTone(BLOOD_TONE.wound);
       b.mist(position.x + dir.x * 0.26, position.y, position.z + dir.z * 0.26, dir.x * 10.2 + rand(-1.6, 1.6), 0.55 + dir.y * 5.0, dir.z * 10.2 + rand(-1.6, 1.6), half * 0.58, 0.36, 4.5, 0.88, 0.005);
-      burstStreaks(core, x, y, z, dir.x * 0.55, 0.32 + dir.y * 0.2, dir.z * 0.55, 11, 13.5, 6.8, 0.0056 * clamp(mult, 0.5, 1.5), 7.2, 0.12, 0.20, 0.012);
+      burstStreaks(core, x, y, z, dir.x * 0.55, 0.32 + dir.y * 0.2, dir.z * 0.55, 11, 13.5, 6.8, 0.0056 * clamp(mult, 0.5, 1.5), 7.2, 0.12, 0.20, 0.012, BLOOD_TONE.wound);
     }
     return;
   }
 
   // Standard / heavy bullet hit: frame-0 kinetic needles + directional teardrop splatter cone + exit bloom on heavier rounds.
-  b.setTone(BLOOD_TONE.arterial);
   const streakCount = w >= 0.5 ? 8 : 5;
-  burstStreaks(core, position.x, position.y, position.z, dir.x * 0.65, 0.32 + dir.y * 0.30, dir.z * 0.65, streakCount, 11.5 + 4.0 * w, 4.8 + 2.8 * w, (0.0046 + 0.0018 * w) * clamp(mult, 0.5, 1.5), 7.6, 0.11, 0.19, 0.012);
+  burstStreaks(core, position.x, position.y, position.z, dir.x * 0.65, 0.32 + dir.y * 0.30, dir.z * 0.65, streakCount, 11.5 + 4.0 * w, 4.8 + 2.8 * w, (0.0046 + 0.0018 * w) * clamp(mult, 0.5, 1.5), 7.6, 0.11, 0.19, 0.012, BLOOD_TONE.wound);
+  b.setTone(BLOOD_TONE.wound);
   b.mist(position.x + dir.x * 0.18, position.y + dir.y * 0.18, position.z + dir.z * 0.18, dir.x * (7.2 + 3.2 * w), 0.35 + dir.y * 4.5, dir.z * (7.2 + 3.2 * w), half * 0.54, 0.28 + 0.12 * w, 4.8, 0.86, 0.004);
   if (w >= 0.45) {
     // Heavy / rifle rounds punch a directional liquid splash + billowing mist + wide teardrop spray cone out the far side.
@@ -328,7 +408,7 @@ export function bloodPuff(
     b.splash(ex, ey, ez, dir.x * (v * 2.3), dir.y * (v * 2.3) + 0.45, dir.z * (v * 2.3), half * 1.24, life * 0.85, 4.4, 0.94, 0.008);
     b.setTone(BLOOD_TONE.venous);
     b.puff(ex, ey, ez, dir.x * (v * 1.7), dir.y * (v * 1.7) + 0.45, dir.z * (v * 1.7), half * 1.38, life * 1.48, 3.4, mistOpacity * 0.90, 0.014);
-    b.setTone(BLOOD_TONE.arterial);
+    b.setTone(BLOOD_TONE.wound);
     b.mist(ex + dir.x * 0.18, ey + dir.y * 0.18, ez + dir.z * 0.18, dir.x * 11.2, dir.y * 11.2 + 0.45, dir.z * 11.2, half * 0.62, 0.36, 4.2, 0.90, 0.006);
   }
 }
@@ -411,7 +491,8 @@ export function bloodSpray(core: FxCore, position: THREE.Vector3, dir: THREE.Vec
     for (let i = 0; i < SPRAY_RADIAL; i++) {
       _v.set(rand(-1, 1), rand(-0.35, 0.8), rand(-1, 1)).normalize().addScaledVector(dir, 0.8).normalize();
       const b = core.blood.begin(core.bloodNow, floor, core.wallAlong(x, y, z, _v.x, _v.y, _v.z), BLOOD_TONE.arterial);
-      sprayFan(core, x, y, z, _v.x, _v.y, _v.z, 0.7 + w * 0.3, 3, 0.35 + 0.35 * w, i * 0.01);
+      sprayFan(core, x, y, z, _v.x, _v.y, _v.z, 0.7 + w * 0.3, 3, 0.35 + 0.35 * w, i * 0.01, BLOOD_TONE.arterial);
+      b.setTone(BLOOD_TONE.arterial);
       if (i < 2) b.mist(x, y, z, _v.x * 5, _v.y * 5, _v.z * 5, 0.2, 0.35, 7, 0.5);
     }
     return;
@@ -423,7 +504,7 @@ export function bloodSpray(core: FxCore, position: THREE.Vector3, dir: THREE.Vec
     b.mist(x, y, z, dir.x * rand(3, 5) + rand(-0.5, 0.5), dir.y * 4 + rand(-0.3, 0.6), dir.z * rand(3, 5) + rand(-0.5, 0.5),
       0.09 + 0.1 * w, rand(0.25, 0.4), 6, 0.55, i * 0.02);
   }
-  sprayFan(core, x, y, z, dir.x, dir.y, dir.z, w, 2 + Math.round(w * 8), sprayMark(w), 0);
+  sprayFan(core, x, y, z, dir.x, dir.y, dir.z, w, 2 + Math.round(w * 8), sprayMark(w), 0, BLOOD_TONE.wound);
 }
 
 /** Where the bulk of a spray lands, as the quad edge of its biggest mark (the blot fills about a third): a hand's width for a light round, half a metre of blot for the heaviest. */
@@ -440,19 +521,24 @@ export const SPRAY_RADIAL = 6;
 /** One fat strand straight down the line that leaves the big mark, and a fan round it that widens with weight. */
 function sprayFan(
   core: FxCore, x: number, y: number, z: number, dx: number, dy: number, dz: number, w: number, count: number, mark: number, delay: number,
+  baseTone: number = BLOOD_TONE.wound,
 ): void {
   const b = core.blood;
   const speed = 9 + 8 * w;
-  const l = b.add(x, y, z, dx * speed, dy * speed + 0.4, dz * speed, 0.006 + 0.01 * w, 0.06, 0.5, delay);
+  const leadHalf = 0.01 + 0.012 * w;
+  b.setTone(strandTone(baseTone, leadHalf));
+  const l = b.add(x, y, z, dx * speed, dy * speed + 0.4, dz * speed, leadHalf, 0.06, 0.5, delay);
   core.stains.book(core.bloodNow + delay + l.time, l, mark);
   const jitter = 1 + 2.6 * w;
   for (let i = 0; i < count; i++) {
-    const v = speed * rand(0.55, 1);
-    const half = (0.005 + 0.008 * w) * rand(0.6, 1.3);
+    const fine = i >= Math.ceil(count * 0.4);
+    const v = speed * rand(fine ? 0.7 : 0.5, fine ? 1.15 : 0.95);
+    const half = fine ? rand(0.0018, 0.0032) : (0.006 + 0.009 * w) * rand(0.75, 1.3);
     const wait = delay + i * 0.008;
+    b.setTone(strandTone(baseTone, half));
     const s = b.add(
       x, y, z, dx * v + rand(-jitter, jitter), dy * v + rand(-jitter * 0.6, jitter), dz * v + rand(-jitter, jitter),
-      half, 0.07 * rand(0.6, 1.2), rand(0.8, 1.5), wait,
+      half, (fine ? 0.038 : 0.075) * rand(0.6, 1.2), rand(fine ? 1.6 : 0.75, fine ? 2.6 : 1.35), wait,
     );
     core.stains.book(core.bloodNow + wait + s.time, s, half * STAIN_SCALE);
   }
@@ -464,8 +550,8 @@ function sprayFan(
  */
 export function bloodDrip(core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3 | undefined, size = 1): void {
   const { x, y, z } = position;
-  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, BLOOD_TONE.venous);
   const half = DRIP_HALF * clamp(size, 0.3, 3) * rand(0.75, 1.25);
+  const b = core.blood.begin(core.bloodNow, core.floorAt(x, y, z), null, strandTone(BLOOD_TONE.venous, half));
   const l = b.add(x, y, z, velocity?.x ?? 0, (velocity?.y ?? 0) - 0.2, velocity?.z ?? 0, half, 0.035, 0.3);
   core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * DRIP_STAIN);
 }

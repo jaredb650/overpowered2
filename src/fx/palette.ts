@@ -51,12 +51,12 @@ export const SPARK = {
  * oxygenated and brighter, venous nearly black.
  */
 export const BLOOD = {
-  venous: { r: 0.06, g: 0.0014, b: 0.002 },
+  venous: { r: 0.052, g: 0.0011, b: 0.0018 },
   arterial: { r: 0.2, g: 0.0042, b: 0.0052 },
 };
 
 /** Where a burst sits between the two. */
-export const BLOOD_TONE = { venous: 0.1, wound: 0.55, arterial: 1 };
+export const BLOOD_TONE = { venous: 0.06, wound: 0.22, arterial: 1 };
 
 /** Flat layers of a fireball, coolest outside. Only the heart and the core may clip to white. */
 export const FIRE = {
