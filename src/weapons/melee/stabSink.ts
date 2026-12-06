@@ -7,6 +7,8 @@
  * back) can be matched by changing three numbers in this one place. The flurry's last stab and the cleave in the floor keep
  * Melee's SINK.
  */
+import * as THREE from 'three';
+import type { CharacterInstance, CorpseHit, Ctx } from '../../core/contracts';
 import { clamp } from '../../core/math';
 
 export const STAB_SINK = {
@@ -29,6 +31,14 @@ export const STAB_SINK = {
   volume: { hit: 0.55, kill: 0.75 },
   /** Blood the blade comes out with (Rig.spatter, blade): on top of what every blow of a blade leaves. */
   blade: { hit: 0.3, kill: 0.55 },
+  /**
+   * A stab that kills keeps the body on the blade until the pull-out (owner, 2026-12-05), then it comes off with the pull:
+   * `cap` seconds at most however the move goes; let go plainly (no pull) once the held part is `slip` metres from where the
+   * blade has it (the player was thrown, or the body caught on something); the pull-out sends it `back` m/s toward the player,
+   * flat, and `down` m/s down; while held the part moves at most `speed` m/s to keep its place, and the rest of the body takes
+   * `share` of that and hangs with `float` of its weight taken off.
+   */
+  held: { cap: 0.5, slip: 0.9, back: 2.4, down: 0.6, speed: 14, share: 0.55, float: 0.35 },
 } as const;
 
 /**
@@ -49,4 +59,169 @@ export function stabSinkDepth(depth: number, at: number, share: number): number 
 /** The share of the move at which the blade starts out of a body it met at share `at`: where the pull-out's blood goes. */
 export function stabPullAt(at: number): number {
   return Math.max(STAB_SINK.hold, at + STAB_SINK.enter);
+}
+
+/** The share of the move the viewmodel is at now, and on the next frame (extrapolated from the last step, drag included). */
+export function nextShare(p: number, prev: number, dt: number, prevDt: number): number {
+  if (!(prevDt > 0) || prev > p) return p;
+  return p + (p - prev) * Math.min(2, dt / prevDt);
+}
+
+const _target = new THREE.Vector3();
+
+/**
+ * The pull-out on a body, on every screen: blood out of the wound at `at` back along the blade (`back`), and the wet tear
+ * of the blade coming out, from the wound. Bigger from a body it killed.
+ */
+export function pullFx(ctx: Ctx, at: THREE.Vector3, back: THREE.Vector3, killed: boolean): void {
+  const S = STAB_SINK;
+  ctx.fx.bloodJet(at, back, killed ? S.spurt.kill : S.spurt.hit);
+  ctx.fx.bloodHit(at, back, killed ? 0.9 : 0.6);
+  ctx.audio.play(S.sound, { position: at, volume: killed ? S.volume.kill : S.volume.hit, pitchJitter: 0.05 });
+}
+
+/**
+ * A body a stab killed, kept on the blade (STAB_SINK.held): one part of it, the chest on the swinger's screen and the part
+ * the blade's line meets on a teammate's, is held where the blade went in, along the line from the swinger's eye, until the
+ * pull-out throws it off toward them (`release`), or `cap` runs out, or it slips (`slip`), or the hold is dropped (`drop`:
+ * the swinger died, switched or the move was cut short). Gore does the carrying (GoreSystem.carry); this only says where.
+ *
+ * On a teammate's screen there is no enemy to name, only where the wound is and the line the blade took (`watch`): the hold
+ * takes the first dead body along that line on that screen, once there is one (the host's word of the kill may come later).
+ */
+export class StabHold {
+  /** Held or waiting for its body. */
+  on = false;
+  /** The part is in hand (carry answered at least once). */
+  held = false;
+  /** Seconds the hold has left. */
+  left = 0;
+  /** What happened last, for tests and probes: 'pull', 'cap', 'slip', 'drop', 'gone' or ''. */
+  ended = '';
+  private char: CharacterInstance | null = null;
+  private readonly hit: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
+  private watching = false;
+  /** Where the wound is, and the blade's line (the watch: where to look for the body). */
+  private readonly wound = new THREE.Vector3();
+  private readonly line = new THREE.Vector3();
+  /** The held part's place: `dist` along the eye's line plus `side`, fixed when first held. */
+  private anchored = false;
+  private dist = 0;
+  private readonly side = new THREE.Vector3();
+  private readonly eye = new THREE.Vector3();
+  private readonly fwd = new THREE.Vector3();
+  /** The pull-out's speed, set for the one call that lets go. */
+  private letGo = false;
+  private readonly away = new THREE.Vector3();
+  private gap = 0;
+
+  constructor(private readonly ctx: Ctx) {}
+
+  /** The swinger's screen: holds `char` (dead now, or as soon as gore has its body). */
+  start(char: CharacterInstance): void {
+    this.reset();
+    this.char = char;
+    this.on = true;
+    this.left = STAB_SINK.held.cap;
+  }
+
+  /** A teammate's screen: holds the first dead body on the line `line` through `wound`. */
+  watch(wound: THREE.Vector3, line: THREE.Vector3): void {
+    this.reset();
+    this.watching = true;
+    this.wound.copy(wound);
+    this.line.copy(line).normalize();
+    this.on = true;
+    this.left = STAB_SINK.held.cap;
+  }
+
+  /** One frame of the hold, the swinger's eye at `eye` looking `fwd`. */
+  tick(dt: number, eye: THREE.Vector3, fwd: THREE.Vector3): void {
+    if (!this.on) return;
+    this.left -= dt;
+    if (this.left <= 0) return this.end('cap');
+    this.eye.copy(eye);
+    this.fwd.copy(fwd);
+    if (this.watching && !this.hit.handle && !this.adopt()) return;
+    const H = STAB_SINK.held;
+    const at = this.carry(H.share, H.float);
+    if (!at) {
+      // Gore has no body yet (the kill is on its way), or has none any more (burnt away, sunk, vaporized).
+      if (this.held) this.end('gone');
+      return;
+    }
+    this.held = true;
+    if (this.gap > H.slip) this.end('slip');
+  }
+
+  /** The pull-out: off the blade toward `back` (the way the blade came out), and falling. */
+  release(back: THREE.Vector3): void {
+    if (!this.on) return;
+    if (this.held || (this.watching && this.hit.handle)) {
+      const H = STAB_SINK.held;
+      this.away.set(back.x, 0, back.z);
+      if (this.away.lengthSq() < 1e-6) this.away.set(-this.fwd.x, 0, -this.fwd.z);
+      this.away.normalize().multiplyScalar(H.back);
+      this.away.y = -H.down;
+      this.letGo = true;
+      this.carry(1, 0);
+      this.letGo = false;
+    }
+    this.end('pull');
+  }
+
+  /** Let go where it is: nothing thrown. */
+  drop(): void {
+    if (this.on) this.end('drop');
+  }
+
+  private end(why: string): void {
+    this.ended = why;
+    this.reset();
+  }
+
+  private reset(): void {
+    this.on = this.held = this.anchored = this.watching = this.letGo = false;
+    this.char = null;
+    this.hit.handle = null;
+    this.left = 0;
+  }
+
+  /** A teammate's screen: the dead body the blade's line meets here, if there is one yet. */
+  private adopt(): boolean {
+    const g = this.ctx.gore;
+    const from = _target.copy(this.wound).addScaledVector(this.line, -1.2);
+    const hit = g.raycastCorpses?.(from, this.line, 2.4);
+    if (!hit || hit.bone < 0) return false;
+    this.hit.handle = hit.handle;
+    this.hit.bone = hit.bone;
+    this.hit.region = hit.region;
+    this.hit.point.copy(hit.point);
+    this.hit.distance = hit.distance;
+    return true;
+  }
+
+  private carry(share: number, float: number): THREE.Vector3 | null {
+    const g = this.ctx.gore;
+    if (!g.carry) return null;
+    const target = this.watching ? (this.hit.handle ? this.hit : null) : this.char;
+    return target ? g.carry(target, this.pull, share, float) : null;
+  }
+
+  private readonly pull = (p: THREE.Vector3, v: THREE.Vector3): void => {
+    if (this.letGo) {
+      v.copy(this.away);
+      return;
+    }
+    if (!this.anchored) {
+      // Where it is as it is first held is where the blade has it: that far along the line, that far off it.
+      this.anchored = true;
+      this.dist = Math.max(0.4, _target.subVectors(p, this.eye).dot(this.fwd));
+      this.side.copy(_target).addScaledVector(this.fwd, -this.dist);
+    }
+    _target.copy(this.eye).addScaledVector(this.fwd, this.dist).add(this.side);
+    this.gap = p.distanceTo(_target);
+    const dt = Math.max(1e-3, this.ctx.time.dt);
+    v.subVectors(_target, p).divideScalar(dt).clampLength(0, STAB_SINK.held.speed);
+  };
 }

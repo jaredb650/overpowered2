@@ -27,6 +27,7 @@ import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
 import { deflectFx } from './melee/show';
+import { StabHold, pullFx } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -386,7 +387,7 @@ export const WATCHED = {
   /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
   get spall(): number { return AUGER_WATCHED.spall; },
   augerWaves: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, guards: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, stabHolds: 0, pulls: 0, stabHeld: 0, guards: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -424,6 +425,8 @@ export class Watcher {
   /** Their Bellows: its pulses, its beam, and this screen's copy of what it carries. */
   private bellows: Bellows | null = null;
   private harpoon: Harpoon | null = null;
+  /** Their stab's kill held on their blade until their pull-out (melee/stabSink.ts). */
+  private stabHold: StabHold | null = null;
   /** What their pose last said they were doing, to tell a start from more of the same. */
   private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false, guard: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
@@ -842,6 +845,17 @@ export class Watcher {
         this.muzzleAt.copy(e.a);
         if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
         break;
+      case 'hold':
+        // Their stab killed a man: the body on this screen stays on their blade until the pull-out (melee/stabSink.ts).
+        WATCHED.stabHolds++;
+        (this.stabHold ??= new StabHold(this.ctx)).watch(e.a, e.b);
+        break;
+      case 'pull':
+        // Their blade came out of a body: the blood out of the wound back along it, the tear, and the body off the blade.
+        WATCHED.pulls++;
+        pullFx(this.ctx, e.a, e.b, e.y > 0);
+        this.stabHold?.release(e.b);
+        break;
     }
   }
 
@@ -1062,6 +1076,11 @@ export class Watcher {
       const s = this.shooter;
       this.bellows.follow(this.ctx.time.dt, s.eye, s.forward, s.muzzle(this.muzzleAt));
     }
+    if (this.stabHold?.on) {
+      const s = this.shooter;
+      this.stabHold.tick(this.ctx.time.dt, s.eye, s.forward);
+      if (this.stabHold.held) WATCHED.stabHeld++;
+    }
     if (this.harpoon && (this.harpoon.active || this.harpoon.embeddedCount > 0)) {
       const s = this.shooter;
       this.harpoon.update(this.ctx.time.dt, false, false, s.muzzle(this.muzzleAt), s.eye, s.forward);
@@ -1089,6 +1108,7 @@ export class Watcher {
     this.puppet?.dispose();
     this.puppet = null;
     this.harpoon?.dispose();
+    this.stabHold?.drop();
     this.harpoon = null;
     this.bellows?.dispose();
     this.bellows = null;

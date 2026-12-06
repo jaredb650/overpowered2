@@ -37,7 +37,7 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist',
+    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
     'bulletHalves']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
@@ -309,7 +309,7 @@ const aimed = (what, more) => function (s, w, ok) {
 /**
  * `fire`: { hold: ms } the trigger held; { kata: ms } Gun Kata set off; { pump: every, ms } pressed over and over; { charge: true } held to a full Lance
  * charge and let go; { tap: ms }. `action`: the button (default fire). `shotAt`: ms after the trigger goes down that the
- * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane.
+ * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane (`dummyAt` metres out, 7 unset; `frail`: on 1 health).
  */
 const CASES = [
   { id: 'lance-rail', weapon: 'lance', dummies: 3, fire: { tap: 60 }, settle: 1300, shotAt: 100,
@@ -648,6 +648,19 @@ const CASES = [
       ok(w.watched.swings >= 1, 'the stab arrives', w.watched);
       alike(s, w, ok, { same: ['ring'], ends: ['ring'], sounds: ['katana_stab'], tol: 0.05 });
     } },
+  // A stab that kills (melee/stabSink.ts StabHold): one frail body 2.6 m out. The shooter holds it on the blade until the
+  // pull-out; every watcher is told (`hold`), holds the same dead body on their blade's line, and at the pull-out (`pull`)
+  // sees the blood jet out of the wound and hears the tear from it, and the body comes off the blade.
+  { id: 'sword-stab-kill', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
+    expect(s, w, ok) {
+      ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the stab killed the body', s.enemies);
+      ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'exec_knife_rip') === 1, 'the shooter\'s pull-out: the jet and the tear', { fx: s.log.fx, sounds: s.log.sounds });
+      ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
+      ok(w.watched.stabHeld >= 1, `the watcher held the dead body on the blade (${w.watched.stabHeld} frames)`, w.watched);
+      ok(w.watched.pulls === 1, `the pull-out arrived (${w.watched.pulls})`, w.watched);
+      ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
+      ok(n(w.log.sounds, 'exec_knife_rip') === 1, 'and hears the tear once, from the wound', w.log.sounds);
+    } },
   // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
   // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut
   // the sparks and the shot's two halves where it was cut, and hear it there.
@@ -967,9 +980,11 @@ export default async function (host, { sleep, outDir }) {
             const { ctx } = window.__op2; const V = ctx.player.position.constructor;
             for (let i = 0; i < count; i++) {
               const e = ctx.enemies.spawn('husk', new V(...pts[i]));
-              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough === true) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              // `frail`: one blow kills it (a stab kill's case).
+              if (e && tough === 'frail') e.health = 1;
             }
-          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P(7 + i * 2.5, 0)), c.tough === true]);
+          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)), c.tough === true ? true : c.frail ? 'frail' : false]);
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
         }

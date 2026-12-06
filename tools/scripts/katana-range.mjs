@@ -9,6 +9,8 @@
 //
 // KAT=chain  hold fire through three slashes at three troopers, then a right click (after three slashes that is the tornado)
 // KAT=stab   one right click at a trooper 3 m off
+// KAT=stabkill  the same, the trooper on 1 health: the stab kills him, his body stays on the blade until the pull-out
+//            (melee/stabSink.ts StabHold). `window.__stabLog` has, per frame: blade hidden, chest height and distance, hold on
 // KAT=guard  hold right click (a stab, then the guard); six shots are blocked; let go, hold again, one shot is parried
 // KAT=air    hold fire with nobody there
 const KAT = process.env.KAT ?? 'chain';
@@ -34,7 +36,7 @@ export default async function katana(page, h) {
       lab.spawner.place('trooper', at(2.6, 1.0), 'off');
       lab.spawner.place('trooper', at(2.6, -1.0), 'off');
       lab.spawner.place('trooper', at(3.6, 0.1), 'off');
-    } else if (KAT === 'stab') {
+    } else if (KAT === 'stab' || KAT === 'stabkill') {
       lab.spawner.place('trooper', at(3.2, 0), 'off');
     }
     window.__aim = () => {
@@ -65,12 +67,26 @@ export default async function katana(page, h) {
       chain: [[6, key('fire', true)], [58, key('fire', false)], [100, key('aim', true)], [103, key('aim', false)]],
       air: [[6, key('fire', true)], [58, key('fire', false)]],
       stab: [[6, key('aim', true)], [9, key('aim', false)]],
+      stabkill: [[6, key('aim', true)], [9, key('aim', false)]],
       guard: [
         [6, key('aim', true)],
         [50, shot(0.6)], [57, shot(-0.4)], [64, shot(0.2)], [71, shot(-0.7)], [78, shot(0.5)], [85, shot(-0.2)],
         [100, key('aim', false)], [108, key('aim', true)], [128, shot(0.3)], [146, key('aim', false)],
       ],
     }[KAT];
+    if (KAT === 'stabkill') {
+      for (const e of ctx.enemies.alive) e.health = 1;
+      const log = (window.__stabLog = []);
+      const vm = ctx.viewmodel;
+      const c = new P.position.constructor();
+      const e0 = ctx.enemies.alive[0];
+      const frame = () => {
+        const has = e0 && ctx.gore.centerOf?.(e0.char, c);
+        log.push({ t: ctx.time.elapsed, sink: vm.a?.sink ?? 0, p: vm.a?.swingP ?? 0, alive: e0?.alive, y: has ? c.y : null, d: has ? c.distanceTo(P.eye) : null });
+        if (log.length < 400) requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    }
     let f = 0;
     const tick = () => {
       f++;
