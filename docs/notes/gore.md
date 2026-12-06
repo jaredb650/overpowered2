@@ -1040,7 +1040,7 @@ test passes unchanged).
 | Option | Fields | What it does |
 |---|---|---|
 | `hinge` | `true`, or `{ at?: Vector3; angle?: number; spin?: number }` | The cut stops at its low end and he comes apart as **three** pieces: the base (hips and legs) and two tops, held to the base there, that fold out from the cut. `at`: the low end of the cut, a world point (default: his trunk's line at the kill point's height, kept between his spine bone and chest bone, moved onto the plane). `angle`: how far each top may fold out, radians (default 2.0, 0.2 to 2.6). `spin`: each top's outward turn as it lets go, rad/s (default 0.9, 0 to 5; the hinge's motor sets the pace after that). `more` is not used with it. `hold` works as before (the pieces are held still, then let go together). |
-| `reveal` | `true` | The cut torn open: the skin's lip along both cut edges turned out 2.2 cm (fading over 6 cm back), his ribs cut through as rows of bone discs on both cut faces, a fountain out of the opened belly, the stomach and liver falling out either side and a lung out of the chest, five lumps of meat along the cut, a loop of gut sagging out of the belly over his thighs (a strand from the top with his head hung to the floor as a pole, and was dropped). Each top bleeds from its cut face as any cut piece does (`stumpSpray`); a spurt rope on a top was tried and whipped round with it as long red bars. Works on a plain katana slice too (without `hinge`: the lowest piece is the "belly"). |
+| `reveal` | `true` | The cut torn open: the skin's lip along both cut edges turned out 2.2 cm (fading over 6 cm back), his ribs cut through (his real insides; rows of bone discs on a body with none, below), a fountain out of the opened belly, the stomach and liver falling out either side and a lung out of the chest, five lumps of meat along the cut, a loop of gut sagging out of the belly over his thighs (a strand from the top with his head hung to the floor as a pole, and was dropped). Each top bleeds from its cut face as any cut piece does (`stumpSpray`); a spurt rope on a top was tried and whipped round with it as long red bars. Works on a plain katana slice too (without `hinge`: the lowest piece is the "belly"). |
 
 The kill's own point and normal are the cut's plane, as for any slice. For the plane the owner described (navel up and out
 through a trapezius), the normal is square to the navel-to-shoulder line and holds his front-to-back line:
@@ -1103,6 +1103,33 @@ to 22). Prepared with `precut`: 14.1, 14.2 and 15.6 ms on the kill's frame (plac
 arm bodies, the spills), against 7.5 to 10.6 ms for a plain one-plane katana slice from its precut in the same runs. The
 four stages then land on the four frames from the precut on: 15 to 50 ms each, so the precut is a hitch of its own on
 those frames (a plain precut plane is about 4 ms a frame).
+
+**With the real insides** (merge of the katana real-insides slice, branch `katana-exec-insides`, 2026-12-06). A peel now cuts
+his posed skeleton and organs (`Character.bakeInteriorPose`, `cutInterior`) as a plain katana slice does, so both cut faces
+show real ribs, spine, lungs and bowel instead of flat caps and the `ribCrossings()` discs (those stay only for a body with
+no insides: TestDummy, `?sliceinsides=0`). `PeelBuild` (`peelBuild.ts`) has six stages after the bake, one a frame from a
+precut: [0] the waist, closed (a plane cannot re-cut an open face, and the tops are cut again); [1] the same waist again with
+`CavityOptions`, only its lower side kept: the base's opened belly; [2] his insides baked (on the kill's plane, his arms'
+bones left out by skin weight, `withoutBones`: the arms hang loose and bend, and an inside that did not bend would poke
+through) and cut at the waist for the base, the rest (whole triangles above the waist) kept for the tops; [3] the kill's
+plane through the top with `CavityOptions`; [4] his insides cut on it (world plane, the pieces' world origins), the pieces and
+their insides joined (`mergeSides` keeps the lining group, `mergeInteriors` the skull's groups), the lip turned out (outer
+shell only); [5] the arms. Without insides (machine, energy blade, TestDummy) [1] and [2] are skipped and [4] runs with [3]:
+three frames, as before. **A real body's diagonal never closes one outline** (its gear and shoulder break it into open
+chains: the Trooper's gives a dozen; it was so before the merge, and the faces were open holes), so a top with insides is
+lined as a cavity anyway (`lineCavity`: the BackSide wet lining over its skin), and the faces read as an opened chest.
+**One set of organs:** a revealed kill throws its stomach, liver and one lung (`revealCut`) and plans none of the slice's own
+spill (`planSliceSpill`, `Gore.spillSlice` never fire for it); those three are left out of his insides
+(`revealedOrgans`). The belly's gut loop stays on the base and is hung coiled (`HangOptions { coiled, payOut: 0.26,
+spillDir, spillSpeed: PeelTuning.gutSpill, inwardDir }`), so it unspools out of the opened belly. **No ragdoll fight:** the
+pieces are spawned with no `ragPrep`, and a piece with `h.peel` is never scheduled or handed to a `Rag` (`update`), even one
+given a `ragPrep`. Tests: `src/gore/peelInsides.test.ts` (a real husk). Cost (Trooper, sandbox `peel&precut=1`, shared
+machine, 4 runs): the kill frame 10.9 to 21.3 ms with insides against 9.0 to 18.5 without; the precut's stages 7 to 26 ms each.
+
+**A katana execution's one-plane cut** (`cutKatana`, `sliceOpts` with `hold`/`part`, the rising split and the spin cut) has his
+insides too (`katanaInsides`, `CutJob.insides`): the plane cut with `CavityOptions`, his insides cut on it, the halves lined,
+and the slice's spill fired when they part; no rag handoff, so the scene's hold and parting stand as tuned. Revealed: no
+spill of its own, as the peel. Several planes (`more`) stay flat. The beheading (`api.sever('head')`) makes no slice.
 
 **Still wrong:** the precut's stages are 15 to 50 ms frames of their own before the kill (the waist and the split are each a
 whole cut of a body; they could be split finer, by triangles a frame). A loose arm has no shoulder limits and can swing

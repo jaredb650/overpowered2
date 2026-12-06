@@ -57,6 +57,8 @@ export const PeelTuning = {
   ribs: { step: 0.026, radius: 0.0065, side: 0.95, front: 0.72, below: 0.13, above: 0.21 },
   /** The fountain out of the opened belly: seconds, power. */
   fountain: { seconds: 2.4, power: 1.0 },
+  /** How fast the belly's gut loop pays out of the opened belly as it unspools, m/s (`HangOptions.spillSpeed`). */
+  gutSpill: 0.4,
 };
 
 const TOP_REGIONS: ReadonlySet<GoreRegion> = new Set<GoreRegion>(['head', 'chest', 'armL', 'forearmL', 'armR', 'forearmR', 'handL', 'handR']);
@@ -160,6 +162,9 @@ export function mergeSides(parts: readonly CutSide[]): CutSide {
   out.setIndex(new THREE.BufferAttribute(index, 1));
   out.addGroup(0, skinIdx, 0);
   out.addGroup(skinIdx, capIdx, 1);
+  // An open cavity's BackSide lining (cutMesh's third group) is drawn over the skin's triangles: over all of them here.
+  const cavity = parts.some(s => s.hasCavity === true);
+  if (cavity) out.addGroup(0, skinIdx, 2);
 
   const pos = out.getAttribute('position').array as Float32Array;
   const min = new THREE.Vector3(Infinity, Infinity, Infinity);
@@ -183,8 +188,23 @@ export function mergeSides(parts: readonly CutSide[]): CutSide {
   for (const s of parts) s.geometry.dispose();
   return {
     geometry: out, origin: first.origin.clone(), capCenter: first.capCenter.clone(), capNormal: first.capNormal.clone(),
-    hull, min, max, capArea: first.capArea,
+    hull, min, max, capArea: first.capArea, hasCavity: cavity,
   };
+}
+
+/**
+ * The open cavity's wet BackSide lining (cutMesh's third group) over a piece's skin, when its cut left the trunk open
+ * without tracing a closed outline (a real body's gear and shoulder break a diagonal's outline into scraps, and an open
+ * face is then left open with no rim): the inside of the skin is drawn as the cavity's wall, not see-through, round his
+ * real insides. A piece with a lining already is left as it is.
+ */
+export function lineCavity(side: CutSide): void {
+  if (side.hasCavity) return;
+  const g = side.geometry;
+  const skin = g.groups[0]?.count ?? g.getIndex()?.count ?? 0;
+  if (skin <= 0) return;
+  g.addGroup(0, skin, 2);
+  side.hasCavity = true;
 }
 
 /**
@@ -335,6 +355,8 @@ const _w = new THREE.Vector3();
 const _v = new THREE.Vector3();
 const _l = new THREE.Vector3();
 const _rot = new THREE.Quaternion();
+const _in = new THREE.Vector3();
+const _sd = new THREE.Vector3();
 
 /**
  * The cut burst open, once its pieces exist: a fountain out of the opened belly (each top bleeds from its cut
@@ -413,7 +435,14 @@ export function revealCut(deps: RevealDeps, char: CharacterInstance, pieces: Rev
     const front = _l.dot(_w.setFromMatrixColumn(char.root.matrixWorld, 2)) < 0 ? -1 : 1;
     _w.copy(c).addScaledVector(out, 0.12 * scale).addScaledVector(_l, front * 0.04 * scale);
     _v.copy(c).addScaledVector(out, -0.1 * scale).addScaledVector(_l, front * 0.05 * scale);
-    ropes.hang(base.mesh, _w, base.mesh, scale * 0.7, _v);
+    // Coiled inside the opened belly and paid out over 0.26 s (the slice's own gut, `HangOptions`): it unspools out of
+    // the belly forwards and down over his thighs, not drawn there whole. The base is still unturned: its frame is the
+    // world's, so its cut face's normal is the way into it.
+    _in.copy(base.side.capNormal).negate().normalize();
+    _sd.copy(_l).multiplyScalar(front).addScaledVector(base.side.capNormal, 0.45).addScaledVector(up, -0.2).normalize();
+    ropes.hang(base.mesh, _w, base.mesh, scale * 0.7, _v, {
+      coiled: true, payOut: 0.26, spillDir: _sd, spillSpeed: PeelTuning.gutSpill, inwardDir: _in,
+    });
   }
   return calls;
 }

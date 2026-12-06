@@ -7,8 +7,9 @@
 import * as THREE from 'three';
 import type { CharacterInstance } from '../core/contracts';
 import { HumanoidBone } from '../characters/rig';
-import { cutMesh, weldTable, type BoneCrossing, type CutResult, type CutSide } from './cut';
-import { flareCut, mergeSides, peelSideOf, regionNear, ribCrossings } from './peel';
+import { Organ } from '../characters/anatomy/build';
+import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions, type CutResult, type CutSide } from './cut';
+import { flareCut, lineCavity, mergeSides, peelSideOf, regionNear, ribCrossings } from './peel';
 
 const ARM_L: ReadonlySet<string> = new Set(['armL', 'forearmL', 'handL']);
 const ARM_R: ReadonlySet<string> = new Set(['armR', 'forearmR', 'handR']);
@@ -91,6 +92,28 @@ export interface PeelParts {
   readonly b: CutSide;
   readonly limbsA: LimbRest[];
   readonly limbsB: LimbRest[];
+  /** Each piece's real insides, in its own frame (`PeelBuild.insides`); null with none. */
+  readonly baseInt: THREE.BufferGeometry | null;
+  readonly aInt: THREE.BufferGeometry | null;
+  readonly bInt: THREE.BufferGeometry | null;
+}
+
+/**
+ * Real insides for a peel (the katana slice's posed skeleton and organs, `Character.bakeInteriorPose` + `cutInterior`):
+ * the open-cavity options for his pose (`buildCavityOptions` in sliced.ts), and which organs are not drawn inside him
+ * because the reveal throws them out (`revealCut`: the stomach, the liver, a lung), so there is one set of organs.
+ */
+export interface PeelInsides {
+  readonly cavity: CavityOptions;
+  readonly headCenter?: THREE.Vector3;
+  readonly headRadius?: number;
+  readonly skipOrgans: number;
+}
+
+/** The organs a revealed peel throws out (`revealCut`), as `bakeInteriorPose`'s `skipOrgans` bits. */
+export function revealedOrgans(organsGone: number): number {
+  const lung = (organsGone & (1 << Organ.lungL)) === 0 ? Organ.lungL : Organ.lungR;
+  return (1 << Organ.stomach) | (1 << Organ.liver) | (1 << lung);
 }
 
 /** What the slice lends a build: the bones a plane crosses, the rig's weld table, every bone's world matrix. */
@@ -126,23 +149,43 @@ function capsuleOf(char: CharacterInstance, bone: number): Capsule | null {
 /**
  * The peel's cut, a stage a step: the bake is made as it is built (his pose then), then the waist, the top's split, the
  * arms. `finished` once all are done or it failed; `parts` then holds what it made, taken by the slice (`take`).
+ *
+ * With `insides` (the katana slice's real insides) there are two more stages and both cut faces show his real ribs,
+ * spine and organs, cut through: the base's waist is cut again as an open cavity (the opened belly, his bowel and pelvis
+ * inside it) with his posed insides cut on that plane; the tops keep a closed waist (a plane cannot re-cut an open
+ * face), and the kill's plane opens each top's chest and belly as a cavity with his insides cut on it. His arms' bones
+ * are left out of the insides: the arms hang loose and bend (`deformLimb`), and an inside that did not bend with them
+ * would poke through. Stages: [0] waist, [1] the base's open waist, [2] his insides baked and cut at the waist, [3] the
+ * split, [4] the insides cut on the kill's plane and the pieces joined, [5] the arms.
  */
 export class PeelBuild {
   stage = 0;
   failed = false;
   born = 0;
-  /** Milliseconds each stage took, for checks: the bake, the waist, the split, the arms. */
-  readonly ms: number[] = [0, 0, 0, 0];
+  /** Milliseconds each stage took, for checks: the bake, then each stage in turn (`STAGES`). */
+  readonly ms: number[] = [0, 0, 0, 0, 0, 0, 0];
   private geometry: THREE.BufferGeometry | null;
   private weld: Int32Array | null;
   private waist: CutResult | null = null;
+  /** The base's side of the waist, cut open (`insides`): replaces `waist.below`. */
+  private openBelow: CutSide[] | null = null;
+  private openBelowInt: (THREE.BufferGeometry | null)[] | null = null;
+  /** His insides above the waist (world, whole triangles only), for the kill's plane. */
+  private insideTop: THREE.BufferGeometry | null = null;
+  private topCut: CutResult | null = null;
   private base: CutSide | null = null;
+  private baseInt: THREE.BufferGeometry | null = null;
   private a: CutSide | null = null;
   private b: CutSide | null = null;
+  private aInt: THREE.BufferGeometry | null = null;
+  private bInt: THREE.BufferGeometry | null = null;
   private leftOnA = false;
   private rightOnA = false;
   private limbsA: LimbRest[] = [];
   private limbsB: LimbRest[] = [];
+
+  /** Every stage after the bake. */
+  static readonly STAGES = 6;
 
   constructor(
     readonly char: CharacterInstance,
@@ -157,6 +200,8 @@ export class PeelBuild {
     readonly pose: Float32Array,
     readonly epoch: number,
     private readonly deps: PeelDeps,
+    /** His real insides in the cut faces (not on a machine, nor with the energy blade); null: flat faces as before. */
+    readonly insides: PeelInsides | null = null,
   ) {
     const t = performance.now();
     this.geometry = char.bakePose();
@@ -165,7 +210,7 @@ export class PeelBuild {
   }
 
   get finished(): boolean {
-    return this.failed || this.stage >= 3;
+    return this.failed || this.stage >= PeelBuild.STAGES;
   }
 
   step(): void {
@@ -178,70 +223,182 @@ export class PeelBuild {
       return;
     }
     const t = performance.now();
-    if (this.stage === 0) this.cutWaist();
-    else if (this.stage === 1) this.splitTop();
-    else this.weighArms();
-    this.ms[this.stage + 1] = performance.now() - t;
+    const at = this.stage;
+    switch (at) {
+      case 0: this.cutWaist(); break;
+      case 1: this.openWaist(); break;
+      case 2: this.insidesAtWaist(); break;
+      case 3: this.splitTop(); break;
+      case 4: this.joinTops(); break;
+      default: this.weighArms();
+    }
+    this.ms[at + 1] = performance.now() - t;
     this.stage++;
+    // Without insides there is nothing to do at the open waist or the insides, and the join is a moment's work: the
+    // build is three frames, as it was (waist, split and join, arms).
+    if (!this.insides && !this.failed) {
+      if (this.stage === 1) this.stage = 3;
+      else if (this.stage === 4) {
+        const j = performance.now();
+        this.joinTops();
+        this.ms[5] = performance.now() - j;
+        this.stage = 5;
+      }
+    }
   }
 
-  /** His waist across, through the hinge: the base comes off. */
+  /**
+   * The bones a plane crosses, as bone discs on its cut. With real insides, only those of his limbs (his insides draw his
+   * trunk's own bones, cut).
+   */
+  private crossingsOf(point: THREE.Vector3, normal: THREE.Vector3): BoneCrossing[] {
+    if (this.machine) return [];
+    const all = this.deps.crossings(this.char, point, normal);
+    if (!this.insides) return all;
+    return all.filter(c => LIMB_REGIONS.has(regionNear(this.char, _p.set(c.x, c.y, c.z))));
+  }
+
+  /** His waist across, through the hinge: the base comes off. Closed, so the kill's plane can cut the top again. */
   private cutWaist(): void {
     const { centre, up } = this.frame;
     const geometry = this.geometry!;
     this.waist = cutMesh(geometry, centre, up, this.machine ? [] : this.deps.crossings(this.char, centre, up), this.weld, 32);
+    if (!this.insides) {
+      geometry.dispose();
+      this.geometry = null;
+    }
+    if (this.waist.above.length === 0 || this.waist.below.length === 0) this.failed = true;
+  }
+
+  /** With insides: the same waist again, its trunk left open (the base's opened belly); only its lower side is kept. */
+  private openWaist(): void {
+    if (!this.insides) return;
+    const { centre, up } = this.frame;
+    const geometry = this.geometry!;
+    const open = cutMesh(geometry, centre, up, this.crossingsOf(centre, up), this.weld, 32, this.insides.cavity);
     geometry.dispose();
     this.geometry = null;
-    if (this.waist.above.length === 0 || this.waist.below.length === 0) this.failed = true;
+    for (const sd of open.above) sd.geometry.dispose();
+    // The same plane through the same body: the same pieces, so the flat cut's sorting holds for these. If not, flat.
+    if (open.below.length !== this.waist!.below.length) {
+      for (const sd of open.below) sd.geometry.dispose();
+      return;
+    }
+    this.openBelow = open.below;
+  }
+
+  /** With insides: his posed insides baked (arms left out), cut at the waist for the base, the rest kept for the tops. */
+  private insidesAtWaist(): void {
+    const ins = this.insides;
+    if (!ins || !this.char.bakeInteriorPose) return;
+    const { centre, up, n } = this.frame;
+    const raw = this.char.bakeInteriorPose({ skipOrgans: this.reveal ? ins.skipOrgans : 0, planePoint: centre, planeNormal: n, keepSkinning: true });
+    if (!raw) return;
+    const inside = withoutBones(raw, ARM_BONE_SET, null);
+    raw.dispose();
+    if (!inside) return;
+    if (this.openBelow) {
+      const cut = cutInterior(inside, centre, up, { above: [], below: this.openBelow, loops: 0 }, { headCenter: ins.headCenter, headRadius: ins.headRadius });
+      this.openBelowInt = cut.below;
+    }
+    // Whole triangles above the waist only: none pokes out of a top's closed waist face.
+    this.insideTop = withoutBones(inside, null, { point: centre, normal: up });
+    inside.dispose();
   }
 
   /**
    * A forearm or hand hanging below the waist goes back with the top, a leg (and the gear on it) stays with the base. Then
-   * the kill's plane through the top alone, with the bones it crosses above his waist and, revealed, his ribs; it runs on
-   * past him, so an arm held out in front is cut by it too, and an arm's pieces go whole with the top that has its shoulder.
+   * the kill's plane through the top alone, with the bones it crosses above his waist and, revealed, his ribs (as discs,
+   * when he has no real insides); it runs on past him, so an arm held out in front is cut by it too, and an arm's pieces
+   * go whole with the top that has its shoulder.
    */
   private splitTop(): void {
     const { char } = this;
     const { centre, up, n } = this.frame;
     const waist = this.waist!;
     this.waist = null;
+    const below = this.openBelow ?? waist.below;
+    if (this.openBelow) for (const sd of waist.below) sd.geometry.dispose();
+    this.openBelow = null;
     const topParts: CutSide[] = [];
     const baseParts: CutSide[] = [];
-    for (const [list, above] of [[waist.above, true], [waist.below, false]] as const) {
+    const baseInts: (THREE.BufferGeometry | null)[] = [];
+    for (const [list, above] of [[waist.above, true], [below, false]] as const) {
       list.forEach((sd, i) => {
         const where = i === 0 ? (above ? 'top' : 'base') : peelSideOf(regionNear(char, _p.copy(sd.origin)), above);
         (where === 'top' ? topParts : baseParts).push(sd);
+        const int = above ? null : this.openBelowInt?.[i] ?? null;
+        if (where === 'base') baseInts.push(int);
+        else int?.dispose();
       });
     }
+    this.openBelowInt = null;
+    this.baseInt = mergeInteriors(baseParts, baseInts);
     const top = mergeSides(topParts);
     this.base = mergeSides(baseParts);
-    const crossing: BoneCrossing[] = this.machine ? [] : this.deps.crossings(char, centre, n).filter(c => (c.x - centre.x) * up.x + (c.y - centre.y) * up.y + (c.z - centre.z) * up.z > 0.005);
-    if (this.reveal && !this.machine) ribCrossings(char, centre, n, crossing);
-    const local = crossing.map(c => ({ x: c.x - top.origin.x, y: c.y - top.origin.y, z: c.z - top.origin.z, radius: c.radius }));
-    const split = cutMesh(top.geometry, _p.copy(centre).sub(top.origin), n, local, weldTable(top.geometry), 32);
+    const ins = this.insides;
+    const crossing: BoneCrossing[] = this.crossingsOf(centre, n).filter(c => (c.x - centre.x) * up.x + (c.y - centre.y) * up.y + (c.z - centre.z) * up.z > 0.005);
+    if (this.reveal && !this.machine && !this.insideTop) ribCrossings(char, centre, n, crossing);
+    const o = top.origin;
+    const local = crossing.map(c => ({ x: c.x - o.x, y: c.y - o.y, z: c.z - o.z, radius: c.radius }));
+    // Cut in the top's own frame: the cavity's tests are in the world, so they are moved with it.
+    const cavity: CavityOptions | undefined = this.insideTop && ins ? {
+      ...ins.cavity,
+      headCenter: ins.cavity.headCenter?.clone().sub(o),
+      shouldOpen: ins.cavity.shouldOpen ? (area, c) => ins.cavity.shouldOpen!(area, _c.copy(c).add(o)) : undefined,
+    } : undefined;
+    const split = cutMesh(top.geometry, _p.copy(centre).sub(o), n, local, weldTable(top.geometry), 32, cavity);
     top.geometry.dispose();
     if (split.above.length === 0 || split.below.length === 0 || split.loops === 0) {
       for (const sd of [...split.above, ...split.below]) sd.geometry.dispose();
       this.failed = true;
       return;
     }
-    for (const sd of [...split.above, ...split.below]) sd.origin.add(top.origin);
+    for (const sd of [...split.above, ...split.below]) sd.origin.add(o);
+    this.topCut = split;
+  }
+
+  /** His insides cut on the kill's plane, given to the pieces; the pieces joined into the two tops, the lip turned out. */
+  private joinTops(): void {
+    const split = this.topCut!;
+    this.topCut = null;
+    const { char } = this;
+    const { centre, n } = this.frame;
+    let intAbove: (THREE.BufferGeometry | null)[] = split.above.map(() => null);
+    let intBelow: (THREE.BufferGeometry | null)[] = split.below.map(() => null);
+    if (this.insideTop && this.insides) {
+      // World positions and world plane, against the pieces' world origins: each comes out in its piece's own frame.
+      const cut = cutInterior(this.insideTop, centre, n, split, { headCenter: this.insides.headCenter, headRadius: this.insides.headRadius });
+      intAbove = cut.above;
+      intBelow = cut.below;
+      this.insideTop.dispose();
+      this.insideTop = null;
+    }
     const onA = (bone: number): boolean => _p.setFromMatrixPosition(char.bones[bone]!.matrixWorld).sub(centre).dot(n) > 0;
     this.leftOnA = onA(HumanoidBone.upperArmL);
     this.rightOnA = onA(HumanoidBone.upperArmR);
     const partsA: CutSide[] = [split.above[0]!];
     const partsB: CutSide[] = [split.below[0]!];
-    for (const [list, above] of [[split.above, true], [split.below, false]] as const) {
+    const intsA: (THREE.BufferGeometry | null)[] = [intAbove[0] ?? null];
+    const intsB: (THREE.BufferGeometry | null)[] = [intBelow[0] ?? null];
+    for (const [list, ints, above] of [[split.above, intAbove, true], [split.below, intBelow, false]] as const) {
       list.forEach((sd, i) => {
         if (i === 0) return;
         const region = regionNear(char, sd.origin);
         const side = ARM_L.has(region) ? this.leftOnA : ARM_R.has(region) ? this.rightOnA : above;
         (side ? partsA : partsB).push(sd);
+        (side ? intsA : intsB).push(ints[i] ?? null);
       });
     }
+    this.aInt = mergeInteriors(partsA, intsA);
+    this.bInt = mergeInteriors(partsB, intsB);
     this.a = mergeSides(partsA);
     this.b = mergeSides(partsB);
+    // His insides show through each top's opened face: its skin is lined as a cavity's wall, outline or none.
+    if (this.aInt) lineCavity(this.a);
+    if (this.bInt) lineCavity(this.b);
     // Torn open: the skin's lip along both edges turned out (the energy blade's too: its burn starts at the cut face).
+    // The outer shell only: his insides are not turned out with it.
     if (this.reveal && !this.machine) {
       flareCut(this.a);
       flareCut(this.b);
@@ -261,8 +418,12 @@ export class PeelBuild {
   /** What it made, once finished and not failed; the build lets go of it. */
   take(): PeelParts | null {
     if (this.failed || !this.finished || !this.base || !this.a || !this.b) return null;
-    const parts = { base: this.base, a: this.a, b: this.b, limbsA: this.limbsA, limbsB: this.limbsB };
+    const parts = {
+      base: this.base, a: this.a, b: this.b, limbsA: this.limbsA, limbsB: this.limbsB,
+      baseInt: this.baseInt, aInt: this.aInt, bInt: this.bInt,
+    };
     this.base = this.a = this.b = null;
+    this.baseInt = this.aInt = this.bInt = null;
     return parts;
   }
 
@@ -271,11 +432,140 @@ export class PeelBuild {
     this.geometry = null;
     if (this.waist) for (const sd of [...this.waist.above, ...this.waist.below]) sd.geometry.dispose();
     this.waist = null;
+    if (this.openBelow) for (const sd of this.openBelow) sd.geometry.dispose();
+    this.openBelow = null;
+    if (this.openBelowInt) for (const g of this.openBelowInt) g?.dispose();
+    this.openBelowInt = null;
+    this.insideTop?.dispose();
+    this.insideTop = null;
+    if (this.topCut) for (const sd of [...this.topCut.above, ...this.topCut.below]) sd.geometry.dispose();
+    this.topCut = null;
     this.base?.geometry.dispose();
     this.a?.geometry.dispose();
     this.b?.geometry.dispose();
     this.base = this.a = this.b = null;
+    this.baseInt?.dispose();
+    this.aInt?.dispose();
+    this.bInt?.dispose();
+    this.baseInt = this.aInt = this.bInt = null;
   }
+}
+
+/** Regions whose bones a peel with real insides still shows as bone discs on its cut: his limbs. */
+const LIMB_REGIONS: ReadonlySet<string> = new Set(['armL', 'forearmL', 'handL', 'armR', 'forearmR', 'handR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR']);
+/** His arms' bones: left out of a peel's insides (the arms hang loose and bend). */
+const ARM_BONE_SET: ReadonlySet<number> = new Set([...ARM_BONES[0], ...ARM_BONES[1]]);
+const _c = new THREE.Vector3();
+
+/**
+ * A baked insides geometry (world, `aPart`, optionally skinned) without the triangles that mostly ride `bones` (by skin
+ * weight, half or more), and with `keepAbove` only whole triangles on the plane's + side. Skin attributes dropped. Null
+ * when nothing is left.
+ */
+export function withoutBones(
+  g: THREE.BufferGeometry, bones: ReadonlySet<number> | null, keepAbove: { point: THREE.Vector3; normal: THREE.Vector3 } | null,
+): THREE.BufferGeometry | null {
+  const pos = g.getAttribute('position').array as Float32Array;
+  const si = g.getAttribute('skinIndex')?.array as ArrayLike<number> | undefined;
+  const sw = g.getAttribute('skinWeight')?.array as ArrayLike<number> | undefined;
+  const idx = g.getIndex()!.array as ArrayLike<number>;
+  const count = g.getAttribute('position').count;
+  const drop = new Uint8Array(count);
+  if (bones && si && sw) {
+    for (let i = 0; i < count; i++) {
+      let w = 0, total = 0;
+      for (let j = 0; j < 4; j++) {
+        const x = sw[i * 4 + j]!;
+        total += x;
+        if (bones.has(si[i * 4 + j]!)) w += x;
+      }
+      if (total > 0 && w * 2 >= total) drop[i] = 1;
+    }
+  }
+  if (keepAbove) {
+    const { point: p, normal: m } = keepAbove;
+    const off = m.x * p.x + m.y * p.y + m.z * p.z;
+    for (let i = 0; i < count; i++) if (pos[i * 3]! * m.x + pos[i * 3 + 1]! * m.y + pos[i * 3 + 2]! * m.z - off <= 0) drop[i] = 1;
+  }
+  const keep: number[] = [];
+  for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t]!, b = idx[t + 1]!, c = idx[t + 2]!;
+    if (drop[a] || drop[b] || drop[c]) continue;
+    keep.push(a, b, c);
+  }
+  if (keep.length === 0) return null;
+  const out = new THREE.BufferGeometry();
+  for (const name of Object.keys(g.attributes)) {
+    if (name === 'skinIndex' || name === 'skinWeight') continue;
+    out.setAttribute(name, g.getAttribute(name));
+  }
+  out.setIndex(count <= 65535 ? new THREE.BufferAttribute(Uint16Array.from(keep), 1) : new THREE.BufferAttribute(Uint32Array.from(keep), 1));
+  // The attributes are shared with `g` until it is disposed: copy them, so either can go first.
+  for (const name of Object.keys(out.attributes)) out.setAttribute(name, out.getAttribute(name).clone());
+  return out;
+}
+
+/**
+ * The insides of pieces about to be joined (`mergeSides`, which keeps the first piece's origin), as one geometry in that
+ * frame: each moved by its piece's origin, the skull's three groups kept (the bone's own, its front, its BackSide lining).
+ * The geometries given are disposed. Null when none has any.
+ */
+export function mergeInteriors(parts: readonly CutSide[], ints: readonly (THREE.BufferGeometry | null)[]): THREE.BufferGeometry | null {
+  const live: { g: THREE.BufferGeometry; dx: number; dy: number; dz: number }[] = [];
+  const o = parts[0]!.origin;
+  ints.forEach((g, i) => {
+    if (!g) return;
+    const s = parts[i]!.origin;
+    live.push({ g, dx: s.x - o.x, dy: s.y - o.y, dz: s.z - o.z });
+  });
+  if (live.length === 0) return null;
+  if (live.length === 1 && live[0]!.dx === 0 && live[0]!.dy === 0 && live[0]!.dz === 0) return live[0]!.g;
+  const names = ['position', 'normal', 'color', 'uv'].filter(nm => live.every(l => l.g.getAttribute(nm)));
+  let verts = 0;
+  for (const l of live) verts += l.g.getAttribute('position').count;
+  const out = new THREE.BufferGeometry();
+  for (const name of names) {
+    const size = live[0]!.g.getAttribute(name).itemSize;
+    const arr = new Float32Array(verts * size);
+    let at = 0;
+    for (const l of live) {
+      const src = l.g.getAttribute(name).array as Float32Array;
+      const n = l.g.getAttribute('position').count * size;
+      if (name === 'position') {
+        for (let i = 0; i < n; i += 3) {
+          arr[at + i] = src[i]! + l.dx;
+          arr[at + i + 1] = src[i + 1]! + l.dy;
+          arr[at + i + 2] = src[i + 2]! + l.dz;
+        }
+      } else arr.set(src.subarray(0, n), at);
+      at += n;
+    }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, size));
+  }
+  // The skull's triangles (groups 1 and 2, one range) go after the rest, as `cutInterior` lays them out.
+  const plain: number[] = [];
+  const skull: number[] = [];
+  let base = 0;
+  for (const l of live) {
+    const idx = l.g.getIndex()!.array as ArrayLike<number>;
+    const total = l.g.getIndex()!.count;
+    const sg = l.g.userData.hasSkullLining ? l.g.groups.find(gr => gr.materialIndex === 1) : undefined;
+    const from = sg ? sg.start : total;
+    for (let i = 0; i < total; i++) (i < from ? plain : skull).push(idx[i]! + base);
+    base += l.g.getAttribute('position').count;
+    l.g.dispose();
+  }
+  const index = verts <= 65535 ? new Uint16Array(plain.length + skull.length) : new Uint32Array(plain.length + skull.length);
+  index.set(plain, 0);
+  index.set(skull, plain.length);
+  out.setIndex(new THREE.BufferAttribute(index, 1));
+  if (skull.length > 0) {
+    if (plain.length > 0) out.addGroup(0, plain.length, 0);
+    out.addGroup(plain.length, skull.length, 1);
+    out.addGroup(plain.length, skull.length, 2);
+    out.userData.hasSkullLining = true;
+  }
+  return out;
 }
 
 /**

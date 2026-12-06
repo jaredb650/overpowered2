@@ -517,8 +517,12 @@ describe('the follow-up: heavy fold, faces to the camera, loose arms, prepared a
     const job = (gore.sliced as unknown as { peelJobs: PeelBuild[] }).peelJobs[0]!;
     expect(job.stage).toBe(0);
     step(1);
-    expect(job.stage).toBe(1);
-    step(2);
+    // Past the waist (with no real insides, straight on to the split: TestDummy has none).
+    expect(job.stage).toBeGreaterThan(0);
+    expect(job.finished).toBe(false);
+    step(1);
+    expect(job.finished).toBe(false);
+    step(1);
     expect(job.finished).toBe(true);
   });
 
