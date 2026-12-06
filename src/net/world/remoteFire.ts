@@ -710,6 +710,8 @@ export class RemoteFire implements WorldModule {
       || !finite(event.x, 0, KICK_PUNT_MAX) || !finite(event.y, 0, KICK_RANGE_MAX) || !validVec(event.b))) return;
     // A hard kick's burst: a throw speed no kick passes, along a way.
     if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
+    // A flurry stab into a held body: a blade's line, and no more damage than a stab can do.
+    if (event.k === 'stab' && (!finite(event.x, 0, STAB_DAMAGE_MAX) || !validVec(event.b))) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -763,9 +765,11 @@ function validReload(event: ReloadEvent): boolean {
 }
 
 /** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
-const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull'];
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull', 'stab'];
 /** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
 const KICK_BURST_SPEED_MAX = 40;
+/** The most a flurry stab into a held body says it did (`stab`): a flurry stab is 41 at Blood Thirst's 1, under the 6x cap 250. */
+const STAB_DAMAGE_MAX = 1000;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */
 const KICK_PUNT_MAX = Math.ceil(Math.max(...Object.values(KICK_RULES.corpse.throws).map(r => r![0])) * KICK_RULES.corpse.impulsePer * KICK_RULES.speedScale.max * 1.1);
 /** A kick's punt reaches the move's reach + `rangeAdd`: the longest is under 5 m. */

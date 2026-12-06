@@ -28,7 +28,7 @@ import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
 import { KICK_RULES } from './melee/kickData';
 import { deflectFx } from './melee/show';
-import { FLURRY_SINK, StabHold, pullFx } from './melee/stabSink';
+import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -388,7 +388,7 @@ export const WATCHED = {
   /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
   get spall(): number { return AUGER_WATCHED.spall; },
   augerWaves: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, stabHolds: 0, pulls: 0, stabHeld: 0, guards: 0,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, stabHolds: 0, pulls: 0, stabHeld: 0, corpseStabs: 0, guards: 0,
   /** Friends' kicks heard (`melee:fx` kind `kick`), and the dead bodies and limbs those kicks threw on this screen. */
   kicks: 0, kickPunts: 0, kickBursts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
@@ -430,6 +430,20 @@ export class Watcher {
   private harpoon: Harpoon | null = null;
   /** Their stab's kill held on their blade until their pull-out (melee/stabSink.ts). */
   private stabHold: StabHold | null = null;
+  /** Their flurry's stabs into the body they hold that came before this screen's hold found it (`stab`), at most six. */
+  private readonly stabsWaiting = Array.from({ length: 6 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), x: 0, y: 0 }));
+  private stabsWaitingN = 0;
+
+  /** The stabs that waited go into the held body (or, `any`, wherever their line finds a body). */
+  private stabsIn(any: boolean): void {
+    const body = this.stabHold?.heldBody ?? null;
+    if (!body && !any) return;
+    for (let i = 0; i < this.stabsWaitingN; i++) {
+      const s = this.stabsWaiting[i]!;
+      if (stabCorpseAt(this.ctx, s.a, s.b, s.x, Math.round(s.y), body ?? undefined)) WATCHED.corpseStabs++;
+    }
+    this.stabsWaitingN = 0;
+  }
   /** What their pose last said they were doing, to tell a start from more of the same. */
   private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false, guard: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
@@ -903,8 +917,23 @@ export class Watcher {
         // Their blade came out of a body: the blood out of the wound back along it, the tear, and the body off the blade.
         WATCHED.pulls++;
         pullFx(this.ctx, e.a, e.b, e.y > 0);
+        // Stabs still waiting for the body go in now, wherever it is found.
+        this.stabsIn(true);
         this.stabHold?.release(e.b);
         break;
+      case 'stab': {
+        // Their flurry stabbed the body on their blade again: the same hit on this screen's copy, the same hole. Before this
+        // screen's hold has found the body (their word of the kill can come after the stab's, two hops away), it waits.
+        const s = this.stabsWaiting[this.stabsWaitingN];
+        if (this.stabHold?.seeking && s) {
+          s.a.copy(e.a);
+          s.b.copy(e.b);
+          s.x = e.x;
+          s.y = e.y;
+          this.stabsWaitingN++;
+        } else if (stabCorpseAt(this.ctx, e.a, e.b, e.x, Math.round(e.y), this.stabHold?.heldBody)) WATCHED.corpseStabs++;
+        break;
+      }
     }
   }
 
@@ -1129,7 +1158,10 @@ export class Watcher {
       const s = this.shooter;
       this.stabHold.tick(this.ctx.time.dt, s.eye, s.forward);
       if (this.stabHold.held) WATCHED.stabHeld++;
+      if (this.stabHold.heldBody && !this.stabHold.seeking) this.stabsIn(false);
     }
+    // The hold ended without finding the body: what waited goes in where it can be found.
+    if (this.stabsWaitingN > 0 && !this.stabHold?.on) this.stabsIn(true);
     if (this.harpoon && (this.harpoon.active || this.harpoon.embeddedCount > 0)) {
       const s = this.shooter;
       this.harpoon.update(this.ctx.time.dt, false, false, s.muzzle(this.muzzleAt), s.eye, s.forward);
@@ -1158,6 +1190,7 @@ export class Watcher {
     this.puppet = null;
     this.harpoon?.dispose();
     this.stabHold?.drop();
+    this.stabsWaitingN = 0;
     this.harpoon = null;
     this.bellows?.dispose();
     this.bellows = null;

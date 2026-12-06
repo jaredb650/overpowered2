@@ -490,7 +490,9 @@ export interface CharacterInstance {
    */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
   /** `depth` over 1 (to 2): a steeper wall, open nearly to its edge. `ragged` 0 clean to 1 torn (0.6 if left out). */
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
+  /** Closes the openings `boreThrough` was given `tag` for (the oldest of a body's stab holes, gore/stabHole.ts). */
+  closeOpenings?(tag: number): boolean;
   openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
@@ -535,7 +537,7 @@ export interface SeveredLimb {
   wound(hit: WoundHit): void;
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;

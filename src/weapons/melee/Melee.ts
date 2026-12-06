@@ -13,11 +13,12 @@
  *  - Everything runs on player time, so swings stay full speed in SLOWMO.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
+import { CG, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
 import { toldKill, type EnemyInstance, type FireNote, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
-import type { GoreRegion } from '../../characters/rig';
+import { HumanoidBone as HB, type GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
 import { rigInfo } from '../../gore/rigInfo';
+import { FLURRY_SPREAD } from '../../gore/stabHole';
 import { MOVE } from '../../player/tuning';
 import type { Combat, GuardResult, StrikeOptions } from '../Combat';
 import { SWORD, WEAPONS } from '../data';
@@ -26,7 +27,7 @@ import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
-import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabPullAt, stabSinkDepth } from './stabSink';
+import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
@@ -214,6 +215,14 @@ export class Melee {
   private readonly vC = new THREE.Vector3();
   private readonly vD = new THREE.Vector3();
   private readonly push = new THREE.Vector3();
+  /** The flurry's aim at each stab's own place on him (FLURRY_SPREAD). */
+  private readonly flA = new THREE.Vector3();
+  private readonly flB = new THREE.Vector3();
+  private readonly flC = new THREE.Vector3();
+  private readonly flD = new THREE.Vector3();
+  private readonly flE = new THREE.Vector3();
+  private readonly flHit: CapsuleHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest' };
+  private readonly flCorpse: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private readonly neck = new THREE.Vector3();
   private readonly neckNormal = new THREE.Vector3();
   /** The energy blade's hum while it is out, and whether it is pitched up for a swing. */
@@ -876,6 +885,14 @@ export class Melee {
     const f = this.fl;
     const last = j === KATANA.flurryStabs - 1;
     const at = this.vA.copy(c.player.eye).addScaledVector(c.player.forward, f.dist);
+    // Into the body at this stab's own place on it (FLURRY_SPREAD): its own hole, on every screen (`melee:fx` `stab`).
+    const hit = f.vaporize ? null : this.heldAim(j, f.dist);
+    if (hit) {
+      at.copy(hit.point);
+      const amount = WEAPONS.sword.damage * KATANA.moves.flurry.swing.mult * this.meleeMult();
+      this.show.stab(hit.point, this.flD, amount, hit.bone);
+      stabCorpse(c, hit, this.flD, amount, c.player.eye);
+    }
     const id = f.vaporize ? null : last ? 'katana_stab_in_out_kill' : 'katana_flurry_hit_kill';
     if (id) {
       c.audio.play(id, { position: at, pitchJitter: 0.04 });
@@ -890,6 +907,28 @@ export class Melee {
       f.depth = FLURRY_SINK.kill;
       this.driveSink();
     }
+  }
+
+  /**
+   * The flurry's stab `j` at the body it holds, `dist` metres down the crosshair: its place on the front of the dead man's
+   * trunk (trunkAim), on the body gore has for him (met down the crosshair or down the line to that place), its line left
+   * in `flD`. Null when neither line meets a dead body.
+   */
+  private heldAim(j: number, dist: number): CorpseHit | null {
+    const c = this.ctx;
+    const e = this.fl.enemy;
+    if (!e || !this.trunkAim(e.char, j, this.flHit)) return null;
+    const body = c.gore.raycastCorpses?.(c.player.eye, this.flD, dist + 0.8) ?? c.gore.raycastCorpses?.(c.player.eye, c.player.forward, dist + 0.8);
+    if (!body) return null;
+    const h = this.flCorpse;
+    h.handle = body.handle;
+    h.point.copy(this.flHit.point);
+    h.normal.copy(this.flHit.normal);
+    h.distance = this.flHit.distance;
+    h.bone = this.flHit.bone;
+    h.region = this.flHit.region;
+    h.surface = undefined;
+    return h;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1450,6 +1489,8 @@ export class Melee {
         }
       }
     }
+    // The flurry's stabs each go in at their own place on him (FLURRY_SPREAD), so each pokes its own hole.
+    if (!hit && this.special === 'flurry' && this.katana) hit = this.flurryAim(e);
     hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5);
     // The katana's thrust goes down the crosshair: where the ray to the swing's contact missed him (it can pass beside a
     // narrow waist), the crosshair's own line finds what the blade went into (the stab's hole needs its bone, gore/stabHole.ts).
@@ -1487,10 +1528,9 @@ export class Melee {
       o.slicePlaneNormal = this.neckNormal;
       point.copy(this.neck);
     }
-    // The push goes along the blade, so a sideways cut throws the body sideways. The flurry's last on a man it lets go: back
-    // toward the player, level.
+    // The push goes along the blade, so a sideways cut throws the body sideways. It is also the line a stab's hole is bored
+    // along (gore/stabHole.ts), so the flurry's last lets a living man go along it too.
     const push = this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
-    if (release) push.set(-dir.x, 0, -dir.z).normalize();
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
     this.hitCount++;
     if (this.katana) this.contactShake(toldKill(res));
@@ -1581,6 +1621,47 @@ export class Melee {
     const k = cleave ? H.kick.cleave : killed ? H.kick.kill : H.kick.hit;
     const [sx, sy] = this.swing.sweep;
     this.ctx.camera.kick(-k * (0.5 + 0.5 * Math.abs(sy)), -k * sx, 0);
+  }
+
+  /**
+   * The flurry's stab at living `e`: this stab's place on the front of his trunk (FLURRY_SPREAD, trunkAim), the blade going
+   * in there through whatever is in front of it (his rifle arm across his chest took two of six, and a line to the place
+   * meets his curved front higher or lower than the place, two places ran to 5 cm apart). Null for a body with no humanoid
+   * trunk (a machine, a hound): its line is the swing's.
+   */
+  private flurryAim(e: EnemyInstance): ReturnType<Ctx['gore']['raycastCharacter']> {
+    return this.trunkAim(e.char, this.jab, this.flHit) ? this.flHit : null;
+  }
+
+  /**
+   * Stab `j`'s place on the front of `char`'s trunk (FLURRY_SPREAD round his chest bone, square to the line from the eye):
+   * its point, bone (chest, spine or hips by its height), region and normal in `out`, the line from the eye to it in `flD`.
+   * False for a body with no humanoid trunk.
+   */
+  private trunkAim(char: CharacterInstance, j: number, out: CapsuleHit): boolean {
+    const rig = char.rig.bones;
+    if (rig[HB.chest]?.name !== 'chest' || rig[HB.spine]?.name !== 'spine') return false;
+    const eye = this.ctx.player.eye;
+    const centre = this.flE.setFromMatrixPosition(char.bones[HB.chest]!.matrixWorld);
+    const chestY = centre.y;
+    const spineY = this.flA.setFromMatrixPosition(char.bones[HB.spine]!.matrixWorld).y;
+    const [x, y] = FLURRY_SPREAD[Math.min(Math.max(j, 0), FLURRY_SPREAD.length - 1)]!;
+    const fwd = this.flA.subVectors(centre, eye).normalize();
+    const right = this.flB.crossVectors(fwd, UP);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = this.flC.crossVectors(right, fwd).normalize();
+    centre.addScaledVector(right, x).addScaledVector(up, y);
+    const bone = centre.y >= chestY ? HB.chest : centre.y >= spineY ? HB.spine : HB.hips;
+    const line = this.flD.subVectors(centre, eye);
+    out.distance = line.length() - (rig[bone]!.hit?.radius ?? 0.15) * 0.95;
+    line.normalize();
+    out.point.copy(eye).addScaledVector(line, out.distance);
+    out.normal.copy(line).negate();
+    out.bone = bone;
+    out.region = rig[bone]!.region;
+    out.surface = undefined;
+    return true;
   }
 
   /** The katana's sound on a body: a dry sear for the energy blade, the cut through on a kill, the steel's bite on a hit. */

@@ -684,6 +684,18 @@ const CASES = [
       ok(w.watched.pulls >= 1, `the flurry's pull-out arrived (${w.watched.pulls})`, w.watched);
       ok(w.watched.kickBursts === 0, 'no kick burst', w.watched);
       ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+      // Every stab its own hole (two openings each), the ones into the held body too (`stab`): the same on every screen.
+      const holes = page => page.gore.bodies.reduce((m, b) => Math.max(m, b.openings), 0);
+      ok(holes(s) >= 10, `the shooter's body has a hole a stab (${holes(s)} openings)`, s.gore);
+      ok(holes(w) === holes(s), `the watcher's body has the same (${holes(w)} and ${holes(s)})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.watched.corpseStabs >= 1, `the stabs into the held body arrived (${w.watched.corpseStabs})`, w.watched);
+    } },
+  // The flurry on a man it does not kill: six stabs, six holes in six places (FLURRY_SPREAD), on every screen.
+  { id: 'sword-flurry-holes', weapon: 'sword', dummies: 1, dummyAt: 2.0, tough: true, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1400, shotAt: 1150,
+    expect(s, w, ok) {
+      const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
+      ok(opened(s) >= 12, `the shooter's man has six holes (${opened(s)} openings, two a hole)`, { enemies: s.enemies, hits: s.hitBones });
+      ok(opened(w) === opened(s), `the watcher's has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
     } },
   // The stab's hole (gore/stabHole.ts): a stab into a body that lives bores a slot through his trunk on every screen, from the
   // hit each screen already gets (its source, bone, point and line).
@@ -1082,7 +1094,9 @@ export default async function (host, { sleep, outDir }) {
           }, [c.dummies, c.tough === true && !c.dummyAt ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6))
             : c.deadAt ? Array.from({ length: c.dummies }, (_, i) => P(c.deadAt + i * 0.6, 0)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)),
             c.hp ?? (c.tough === true ? true : c.frail ? 'frail' : false), c.plates ?? null]);
-          for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
+          // Exactly these: a man the last case left standing (`tough`) can still be on a guest's screen a moment after the host
+          // took him away, and the shooter would aim at his chest (`sword-flurry-holes` then `sword-stab-hole`).
+          for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length === count, c.dummies);
           // A guest's copy wears its plates once the host's state says so (net/world/replicas.ts).
           if (c.plates) for (const page of party.guests) await until(page, () => window.__op2.ctx.enemies.alive.some(e => e.plates.some(p => p.hp > 0)));
           // `deadAt`: the bodies are shot dead by the host, and every screen has its own dead body there before the case.

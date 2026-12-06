@@ -73,6 +73,14 @@ export class MeleeShow {
   }
 
   /**
+   * One of the flurry's stabs into the dead body it holds, at `at` along `dir`, for `damage`, into trunk bone `bone`: the
+   * others' copy of that body takes the same hit there, so it has the same stab hole (melee/stabSink.ts `stabCorpseAt`). The swinger's own was gore's.
+   */
+  stab(at: THREE.Vector3, dir: THREE.Vector3, damage: number, bone: number): void {
+    this.tell('stab', at, dir, null, damage, bone, '');
+  }
+
+  /**
    * A sound of the swing that the swinger hears in their own head: the others hear it from the swinger, or from `at` when
    * it is given (the flying slash striking a body far off; `y` = 1 tells them so).
    */

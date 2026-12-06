@@ -199,9 +199,12 @@ export interface FireNote {
 export interface MeleeFx {
   /**
    * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
-   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go. `stab`:
+   * one of the flurry's stabs into the dead body it holds (`a` where it went in, `b` the blade's line, `x` its damage, `y` the
+   * trunk bone): the
+   * body there takes the same hit, its own stab hole.
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;

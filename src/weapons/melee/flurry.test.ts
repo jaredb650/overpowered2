@@ -147,7 +147,7 @@ describe('the flurry\'s sound', () => {
 });
 
 describe('no push-back during the flurry', () => {
-  it('stabs 1 to 5 push nothing; the last lets a living man go toward the player, level', () => {
+  it('stabs 1 to 5 push nothing; the last lets a living man go along the blade, the line its hole is bored on', () => {
     const d = ahead(1.2);
     flurry(d, 1e9);
     const stabs = d.hits.filter(h => h.source === 'sword_flurry');
@@ -155,9 +155,8 @@ describe('no push-back during the flurry', () => {
     for (const h of stabs.slice(0, -1)) expect(h.force).toBeLessThan(0.01);
     const last = stabs.at(-1)!;
     expect(last.force).toBe(FLURRY_SINK.release);
-    // Toward the player, who looks down -z.
-    expect(last.dir.z).toBeGreaterThan(0.99);
-    expect(last.dir.y).toBe(0);
+    // Away from the player (who looks down -z), along the blade like every stab: turned round, it bored his hole into the air.
+    expect(last.dir.z).toBeLessThan(-0.5);
   });
 
   it('a last stab that kills pushes nothing either: the pull-out throws the body', () => {
@@ -317,6 +316,59 @@ describe('the crosshair off him', () => {
       expect(told.sinks.filter(x => x.m > 0)).toHaveLength(0);
     } finally {
       r.ctx.gore = gore;
+    }
+  });
+});
+
+describe('every stab pokes its own hole (owner, 2026-12-06: "I noticed only 1 hole spawned")', () => {
+  const apart = (pts: THREE.Vector3[]) => {
+    let least = Infinity;
+    for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) least = Math.min(least, pts[i]!.distanceTo(pts[j]!));
+    return least;
+  };
+
+  it('the six stabs go into a living man at six places, at least 6 cm apart, each hit with its own point and line', () => {
+    const d = ahead(1.2);
+    flurry(d, 1e9);
+    const stabs = d.hits.filter(h => h.source === 'sword_flurry');
+    expect(stabs).toHaveLength(N);
+    expect(apart(stabs.map(h => h.point))).toBeGreaterThan(0.055);
+    // Every one a trunk hit along the blade, away from the player: the line its hole is bored along.
+    for (const h of stabs) expect(h.dir.z).toBeLessThan(-0.5);
+  });
+
+  it('a body killed on stab 2 takes stabs 3 to 6 on the blade as hits on the dead, each its own place, told to teammates', () => {
+    const corpse: { point: THREE.Vector3; dir: THREE.Vector3; source: string; severMult?: number; force: number }[] = [];
+    const told: THREE.Vector3[] = [];
+    carry = (_t, pull) => { const p = new THREE.Vector3(0, 1.3, -1.6); pull(p, new THREE.Vector3()); return p; };
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? (o: THREE.Vector3, dir: THREE.Vector3) => ({ distance: 1.6, point: o.clone().addScaledVector(dir, 1.6), normal: dir.clone().negate(), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'damageCorpse'
+          ? (_h: unknown, dmg: { point: THREE.Vector3; dir: THREE.Vector3; source: string; severMult?: number; force: number }) => { corpse.push({ ...dmg, point: dmg.point.clone(), dir: dmg.dir.clone() }); }
+          : Reflect.get(t, k)),
+    }) as Ctx['gore'];
+    const off = r.ctx.events.on('melee:fx', (e: MeleeFx) => { if (e.kind === 'stab') told.push(e.a.clone()); });
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    try {
+      const d = ahead(1.2);
+      flurry(d, 75 * KATANA.moves.flurry.swing.mult * 1.5, () => { told.length = 0; corpse.length = 0; });
+      expect(d.alive).toBe(false);
+      expect(d.hits.filter(h => h.source === 'sword_flurry')).toHaveLength(2);
+      expect(corpse).toHaveLength(N - 2);
+      expect(told).toHaveLength(N - 2);
+      for (const c of corpse) {
+        expect(c.source).toBe('sword_flurry');
+        // Nothing cut off the held body, and no push off the blade.
+        expect(c.severMult).toBe(0);
+        expect(c.force).toBeLessThan(0.01);
+      }
+      expect(apart(corpse.map(c => c.point))).toBeGreaterThan(0.055);
+    } finally {
+      r.ctx.gore = gore;
+      (r.ctx as unknown as { coop?: unknown }).coop = undefined;
+      off();
     }
   });
 });

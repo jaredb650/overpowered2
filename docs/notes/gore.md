@@ -1158,7 +1158,14 @@ is skipped. A guest playing its own sure kill ahead of the host bursts its own c
 them gone. Matrix row `sword-armor-break`.
 
 **The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
-(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
+(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), or since 2026-12-06 an arm or a
+leg (`isStabBone`: owner, "Make sure you're poking holes in the forearm. I noticed it was doing slash damage onto the forearms
+and not holes"; a stab there had fallen through to the plain slash gash), living or killing:
+
+- On a limb the hole is the limb's size (`stabScale`: its hit radius over 9 cm, at least 0.4 of the trunk's): a Trooper's
+  forearm 3.3 by 1.7 cm, his upper arm 4.1 by 2.1. Its far end is where the blade leaves that limb, not the trunk behind it
+  (`Gore.limbExit`). It counts toward the same eight a body. Measured (Test Range, one stab at a standing Trooper's forearm,
+  and at his thigh, 1.2 m): 2 openings, 2 wounds (the slot and its exit), no gash, each.
 
 - The skin and what he wears are opened in a slot along the blade's edge (the world's up, square to the blade): a puncture
   (`WoundKind.hole`) where it went in, 6 cm tall and 3 cm wide (`STAB_HOLE.slot`), and an exit (`WoundKind.exit`) where the
@@ -1166,14 +1173,33 @@ them gone. Matrix row `sword-armor-break`.
   ends pointed. Not gashes: a gash keeps the meat under it (it is a cut), which closed both ends of the tunnel.
 - Between them two bores side by side (`Character.boreThrough`, a 1.5 cm radius each, 1.5 cm either side of the middle, a
   clean edge `ragged` 0.15 where a round's is 0.6), so from in front along the blade the wall behind him shows through.
-- A flurry's stabs within 4.5 cm of a hole already there open no new one (`StabBook`), two holes a body at most: each takes
-  two of the body's 12 openings and two of its 32 wounds.
+- Every stab pokes its own hole (owner, 2026-12-06: "Every stab needs to poke a hole. I noticed only 1 hole spawned"). Only
+  one landing within 1.2 cm of a hole already there (the very same slot) opens no new one (`StabBook`, `STAB_HOLE.same`; it
+  was 4.5 cm, and two holes a body at most, so a flurry with no push-back, all six stabs on one spot, drew one). A body keeps
+  eight (`STAB_HOLE.perBody`); a ninth closes the oldest's two bores (each hole's bores carry its number, `boreThrough`'s
+  `tag`, `OpenBook.removeTag`, `Character.closeOpenings`). Each takes two of the body's openings, 24 since then (`MAX_OPENS`,
+  was 12; the shaders loop only to a body's own count), and two of its 32 wounds.
+- The flurry's six go into six places on his trunk (`FLURRY_SPREAD`): a loose cluster over the lower chest and the belly round
+  his chest bone, right and left by turns, at least 7.2 cm apart square to the eye (7.0 cm measured on his body, the spine's
+  frame, from 1.2 m), placed on the front of the trunk whatever is in front of it (`Melee.trunkAim`: a Trooper's rifle arm
+  across his chest took two of six), on the bone at its height. Stabs into the body held on the blade after a kill are hits
+  on the dead (`Gore.damageCorpse`, which now bores a stab hole too: `stabSink.ts` `stabCorpse`, no push, nothing cut off),
+  told to the teammates (`melee:fx` `stab`, with the bone) so their copy of the body takes the same hole: into the body their
+  hold has on the blade (`StabHold.heldBody`, the last it held once the hold lets go), a stab that comes before it has found
+  that body waiting for it (`Watcher.stabsWaiting`, two hops from a guest the kill's word can come after the stab's). Measured on the
+  Test Range (a Trooper at 1.2 m, `stabHole` timed): six holes, 12 openings, on a man who lives and on one killed on stab 2;
+  0.3 to 1.8 ms each after the first, frames no worse than 30 ms. The first of a whole session cost 4.7 to 6.3 ms: its first
+  bleed's soak paint built the soak's ragged-edge table (65,536 texels of noise) then. It is built as the game loads now
+  (`BloodSurfacePool`'s constructor): the first paint 3.1 to 0.8-1.2 ms, the first hole 2.3 to 4.2 ms; the rest is the
+  browser running the bleed and paint code for the first time, once a session. A second man's first hole costs 0.6 to 1.2 ms.
 - Both ends bleed from their lower point (`bleedWound` tier 2, 16 s, the soak 0.4 of a plain wound's so the streaks show more
   than a stain), and on a kill the pull-out (`stabSink.ts` `pullFx`) adds a gush out of the hole and five drops off its lip.
 - The stab's own splat is smaller (Melee: `bloodHit` 0.45 at the entry, the spray from 30 cm out along the blade). When the
   ray to the swing's contact misses a narrow waist, the crosshair's own line finds the bone.
-- Co-op: drawn from the hit each screen already gets (source, bone, point, line). Matrix row `sword-stab-hole`: 2 openings
-  on every screen, host and guest firing.
+- Co-op: drawn from the hit each screen already gets (source, bone, point, line), a limb's as a trunk's. Matrix rows
+  `sword-stab-hole` (2 openings on every screen, host and guest firing), `sword-flurry-holes` (12 on a man who lives) and
+  `sword-flurry-hold` (the held body's holes too): 368 checks, none failed. The matrix's guests now wait for exactly the case's
+  bodies before the shooter aims (a man a case left standing could still be on a guest's screen, and was aimed at).
 
 **The gash along the blade** (`gore/bladeGash.ts`, `bladeLine`, `WoundPlanner.katanaGash`, `Gore.gashBleed`;
 `bladeGash.test.ts`). A katana edge hit that carries its swing's plane (every slash and combo move but the stabs) leaves one

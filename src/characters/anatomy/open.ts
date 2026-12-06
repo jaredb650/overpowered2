@@ -11,8 +11,12 @@
 
 /** Three texels each: the centre and how far it reaches; half its length along its line, and its radius; depth, char and a code. */
 export const OPEN_TEXELS = 3;
-/** Openings a body can carry: a band on each of eight limb segments, and four more for bores and burn points. */
-export const MAX_OPENS = 12;
+/**
+ * Openings a body can carry: a band on each of eight limb segments, and more for bores and burn points. 24 since
+ * 2026-12-06 (was 12): a katana stab hole is two bores (gore/stabHole.ts) and a body keeps eight of them, a flurry's six
+ * among them. The shaders loop only to the count a body has, so a body with few pays for few.
+ */
+export const MAX_OPENS = 24;
 /**
  * One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1), z which burnt face the
  * body has (`BurntFace`), w the height of its neck in the bind pose (where the face begins, for that choice).
@@ -83,6 +87,8 @@ export interface OpenSpec {
   ragged: number;
   /** `WoundRegion` bits: the parts of the body it may touch. */
   regions: number;
+  /** Whose it is, so it can be closed again by name (`OpenBook.removeTag`): a stab hole's number. 0 for none. */
+  tag?: number;
 }
 
 export const newOpenSpec = (): OpenSpec => ({ shape: OpenShape.patch, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, radius: 0.05, depth: OpenDepth.toMuscle, char: 0, ragged: 0.7, regions: 31 });
@@ -207,7 +213,8 @@ export class OpenBook {
     d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
     // Over 1 (to `DEPTH_MOST`) a bore's wall is steeper: it reaches "right through" nearer its edge (`op2OpenDepth` caps what it gives at 1).
     d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape === OpenShape.bore ? DEPTH_MOST : 1);
-    d[o + 9] = 0;
+    // The tag: never read by the shaders.
+    d[o + 9] = w.tag ?? 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
     d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;
   }
@@ -244,7 +251,7 @@ export class OpenBook {
     const next: OpenSpec = {
       shape: w.shape, cx: d[o]!, cy: d[o + 1]!, cz: d[o + 2]!, hx: d[o + 4]!, hy: d[o + 5]!, hz: d[o + 6]!,
       radius: Math.max(d[o + 7]!, w.radius), depth: Math.max(d[o + 8]!, w.depth), char: Math.max(d[o + 10]!, w.char),
-      ragged: ragged / RAGGED_SCALE, regions: (code & 31) | w.regions,
+      ragged: ragged / RAGGED_SCALE, regions: (code & 31) | w.regions, tag: d[o + 9]!,
     };
     if (w.shape === OpenShape.band) {
       const half = Math.hypot(next.hx, next.hy, next.hz);
@@ -269,6 +276,22 @@ export class OpenBook {
       if (s < size) { size = s; small = i; }
     }
     return small;
+  }
+
+  /** Closes every opening tagged `tag` (not 0). Answers how many went. */
+  removeTag(tag: number): number {
+    if (tag === 0) return 0;
+    let gone = 0;
+    for (let i = this.count - 1; i >= 0; i--) {
+      if (this.data[this.at(i) + 9] !== tag) continue;
+      this.remove(i);
+      gone++;
+    }
+    if (gone > 0) {
+      this.data[this.base] = this.count;
+      this.onChange();
+    }
+    return gone;
   }
 
   /** Last into the gap: shaders loop to `count`, so the slots have to stay packed. */

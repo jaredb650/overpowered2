@@ -8,9 +8,10 @@
  * Melee's SINK.
  */
 import * as THREE from 'three';
-import type { CharacterInstance, CorpseHit, Ctx } from '../../core/contracts';
+import type { CharacterInstance, CorpseHit, Ctx, DamageInfo } from '../../core/contracts';
 import { clamp, rand } from '../../core/math';
-import { STAB_HOLE } from '../../gore/stabHole';
+import { STAB_HOLE, isStabBone, isTrunkBone } from '../../gore/stabHole';
+import { HumanoidBone as H } from '../../characters/rig';
 import { FLURRY_STABS } from '../viewmodels/models/swordClip';
 
 export const STAB_SINK = {
@@ -57,8 +58,10 @@ export const STAB_SINK = {
  * Stabs 1 to 5 push nothing (`force`: a strike's force of 0 is read as the type's default, so the least that is not 0): the
  * man stays where the first stab met him and all six land at the same distance. A body a stab killed stays carried on the
  * blade (StabHold) up to `cap` seconds, the whole move, until the last stab's pull-out throws it off as the stab's does. A
- * living man is let go by the last stab with a push of `release` newton-seconds toward the player (the way the blade comes
- * out): about the held body's 2.4 m/s on a Trooper (70 health; enemies/damage.ts, 1.35 m/s per newton-second per health).
+ * living man is let go by the last stab with a push of `release` newton-seconds along the blade, as every stab pushes:
+ * about 0.8 m/s on a Trooper (70 health; enemies/damage.ts, 1.35 m/s per newton-second per health), 0.1 m. Not toward the
+ * player: a hit's push is also the line its stab hole is bored along (gore/stabHole.ts), and turned round it bored the
+ * hole out into the air in front of him.
  */
 export const FLURRY_SINK = { hit: 0.2, kill: 0.24, force: 1e-3, release: 40, cap: 0.75 } as const;
 
@@ -136,6 +139,56 @@ export function pullFx(ctx: Ctx, at: THREE.Vector3, back: THREE.Vector3, killed:
   }
 }
 
+const _from = new THREE.Vector3();
+const _held: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
+const _corpseStab: DamageInfo = {
+  amount: 0, type: 'slash', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: FLURRY_SINK.force, source: 'sword_flurry', severMult: 0,
+};
+
+/**
+ * A flurry stab into a dead body at `hit` along `dir`, for `amount`: gore's hit on the dead (its own stab hole, its bleed),
+ * no push and nothing cut off. `from`: the swinger's eye, when known.
+ */
+export function stabCorpse(ctx: Ctx, hit: CorpseHit, dir: THREE.Vector3, amount: number, from?: THREE.Vector3): void {
+  const d = _corpseStab;
+  d.amount = amount;
+  d.point.copy(hit.point);
+  d.dir.copy(dir);
+  d.bone = undefined;
+  d.region = undefined;
+  d.surface = undefined;
+  d.from = from;
+  ctx.gore.damageCorpse(hit, d);
+}
+
+/**
+ * A teammate's flurry stab into the body they hold (`melee:fx` `stab`): the dead body this screen has where it went in, `at`
+ * along `dir`, takes the same hit there, in trunk bone `bone` (whatever of it the line meets first, an arm across it, the
+ * blade went on into the trunk). False when this screen has no body there.
+ */
+export function stabCorpseAt(ctx: Ctx, at: THREE.Vector3, dir: THREE.Vector3, amount: number, bone: number, held?: unknown): boolean {
+  // The body this screen holds on their blade, when it has one (StabHold): that one, where their blade went in.
+  if (held && isTrunkBone(bone)) {
+    const h = _held;
+    h.handle = held;
+    h.bone = bone;
+    h.region = bone === H.chest ? 'chest' : 'abdomen';
+    h.point.copy(at);
+    h.normal.copy(dir).negate();
+    stabCorpse(ctx, h, dir, amount);
+    return true;
+  }
+  const from = _from.copy(at).addScaledVector(dir, -0.4);
+  const hit = ctx.gore.raycastCorpses?.(from, dir, 0.8);
+  if (!hit) return false;
+  if (isStabBone(bone) && hit.bone >= 0) {
+    hit.bone = bone;
+    hit.point.copy(at);
+  }
+  stabCorpse(ctx, hit, dir, amount);
+  return true;
+}
+
 const _gush = new THREE.Vector3();
 const _drop = new THREE.Vector3();
 const _lip = new THREE.Vector3();
@@ -161,6 +214,8 @@ export class StabHold {
   private char: CharacterInstance | null = null;
   private readonly hit: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private watching = false;
+  /** The body this screen last held on their blade (`heldBody`). */
+  private lastBody: unknown = null;
   /** Where the wound is, and the blade's line (the watch: where to look for the body). */
   private readonly wound = new THREE.Vector3();
   private readonly line = new THREE.Vector3();
@@ -185,9 +240,23 @@ export class StabHold {
     this.left = cap;
   }
 
+  /**
+   * A teammate's screen: the body it holds on their blade, gore's handle for it, once it has found it; after the hold has let
+   * go (slipped, its time up), the body it last held, until the next `watch`: their flurry's later stabs go into that one.
+   */
+  get heldBody(): unknown {
+    return this.on && this.watching && this.hit.handle ? this.hit.handle : this.lastBody;
+  }
+
+  /** Whether this screen is waiting to find their body (held, nothing found yet, none before). */
+  get seeking(): boolean {
+    return this.on && this.watching && !this.hit.handle && !this.lastBody;
+  }
+
   /** A teammate's screen: holds the first dead body on the line `line` through `wound`, `cap` seconds at most. */
   watch(wound: THREE.Vector3, line: THREE.Vector3, cap: number = STAB_SINK.held.cap): void {
     this.reset();
+    this.lastBody = null;
     this.watching = true;
     this.wound.copy(wound);
     this.line.copy(line).normalize();
@@ -237,6 +306,7 @@ export class StabHold {
 
   private end(why: string): void {
     this.ended = why;
+    if (this.watching && this.hit.handle) this.lastBody = this.hit.handle;
     this.reset();
   }
 
