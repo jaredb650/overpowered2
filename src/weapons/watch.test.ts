@@ -642,7 +642,8 @@ describe('a friend\'s shots, drawn here', () => {
       expect(WATCHED.pulls - pulls).toBe(1);
       // The jet back along the blade, and on a kill the gush out of the hole it leaves (stabHole.ts STAB_HOLE.gush).
       expect(calls.bloodJet).toBe(2);
-      expect(r.record.sounds).toContain('katana_stab_rip');
+      // The tear was heard with the swinger's chop at the contact (melee `sound`: `katana_stab_in_out`), not again here.
+      expect(r.record.sounds).not.toContain('katana_stab_rip');
       expect(carried.at(-1)!.share).toBe(1);
       expect(carried.at(-1)!.v.z).toBeGreaterThan(0);
       const n = carried.length;

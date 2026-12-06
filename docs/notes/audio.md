@@ -72,7 +72,7 @@ are kept untouched. Pass 3 replaced every katana moment (hits, kills, slice-in-t
 armor/machine/wall/cleave impacts, draw, guard raise, stab pull-out `katana_stab_rip`, energy sear/ignite, combo shing, and
 execution cues) with self-contained layered mixes carrying their own chest thump, concrete/steel weight, and wet tails,
 dropping the Pass-2 `katana_body_thump` and `katana_steel_mass` stacks so low-end weight is never doubled. The beheading is the
-owner's own sound since 2026-12-06 ("none of the beheadings feel like a beheading"): `katana_behead_owner.mp3`, one take. Every underlying pack
+owner's own sound since 2026-12-06 ("none of the beheadings feel like a beheading"): `katana_behead_owner_2.mp3` (`beheadKatana.mp3`, their second pick the same day), one take. The stab is the owner's own three takes since 2026-12-06 (`katana_stab_owner_1..3.mp3`), played alone. Every underlying pack
 is matched by the bank at load, so its `level` is how loud it lands on the game's meter (`mixLoud` in the audio report,
 `analyze.ts` `loudness`); `katana_whoosh_low` keeps its explicit `volumeOverride` so `loudness()`'s 90 Hz high-pass does not
 over-boost it into the limiter. Kills (`0.28`) and slice-in-two (`0.31`) sit above plain flesh hits (`0.23`), and parries
@@ -82,8 +82,10 @@ Cosh keep the `sword_*` sounds they borrow; `blade_dash` stays the Furrow bayone
 How a blow is layered: the swing's whoosh in the swinger's head (primary air cut + `katana_whoosh_low` air displacement), started
 early enough that its loudest moment (`SOUND_PEAK` in `Melee.ts`, measured from the takes) falls on the frame the blow lands (the
 row's `impact`); then, at the body, one self-contained contact sound: `katana_flesh_hit` on a non-fatal hit, `katana_slice_kill`
-on a plain kill, `katana_slice_half` when a body is cut in two (`gore/index.ts`), `katana_stab_rip` on the stab pull-out
-(`melee/stabSink.ts`, host and teammates), or `katana_energy_sear` for the energy blade; a limb or a head the edge takes plays
+on a plain kill, `katana_slice_half` when a body is cut in two (`gore/index.ts`), `katana_stab_in_out` on a stab (the stab and
+each of the flurry's six: the owner's chop `katana_stab_hit`, then the pull-out `katana_stab_rip` 0.18 s after it starts),
+`katana_stab_in_out_kill` on a stab kill, `katana_stab_out` (the rip alone) after a stab that beheads, or `katana_energy_sear`
+for the energy blade; a limb or a head the edge takes plays
 `katana_sever` or `katana_behead` in place of `limb_rip` (`audio/reactions.ts`); a slicing kill whose cut goes across the neck
 plays `katana_behead` in place of `katana_slice_half` (`gore/index.ts` `cutsHeadOff`). The katana never strikes the head region
 (`heads: false`), so its beheadings are always that kind of cut: in practice the flat third swing aimed at the neck; swings 1
@@ -95,7 +97,7 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_whoosh_low` | 3 takes (Pass 2) | 0.075 (vol 0.25) | Low-end air-displacement whoomp layer stacked under katana swings, stab, dash, and combo moves |
 | `katana_swing_light` | stack (`katana_swing_light_air` 4 takes + `katana_whoosh_low` 0.65 @ 1.08) | 0.092 | Swings 1 (pitch 1.02) and 2 (0.97) |
 | `katana_swing_heavy` | stack (`katana_swing_heavy_air` 3 takes + `katana_whoosh_low` 1.15 @ 0.86) | 0.125 | Swing 3, the heaviest flat cut |
-| `katana_stab` | stack (`katana_stab_air` 3 takes + `katana_whoosh_low` 0.72 @ 1.24) | 0.08 | The stab; each of the flurry's six, pitched 1.00 to 1.30 |
+| `katana_stab` | stack of `katana_stab_air` alone: the owner's 3 takes (`katana_stab_owner_1..3.mp3`, 2026-12-06, 0.24 to 0.39 s, nothing trimmed); no `katana_whoosh_low` under it since then, so the owner's take is what is heard | 0.115 | The stab; each of the flurry's six, pitched 1.00 to 1.30. 0.115, not the old 0.08: without the whoosh the owner's takes measured 2.3 dB under the old stab at 0.08. At 0.115 they measure -24.1 to -26.2 LUFS (max momentary, one stab, solo, no room bed) against the old stab's -23.6 and a light swing's -22.0; the shortest take (0.24 s) reads lowest on a 400 ms meter. Peaks -6 to -7.5 dBFS against the old stab's -12.1: the owner's takes are sharper |
 | `katana_cleave` | stack (`katana_cleave_air` 1 take `katana_cleave_swing_1` + `katana_whoosh_low` 1.20 @ 0.80) | 0.115 | The cleave's overhead swing |
 | `katana_cleave_land` | 2 takes (Pass 3) | 0.29 | The cleave splitting the concrete floor, in 3D |
 | `katana_tornado` | stack (`katana_tornado_air` 1 take + `katana_whoosh_low` 1.05 @ 0.88) | 0.125 | The tornado's turn |
@@ -107,8 +109,12 @@ miss (`SWORD.chain[2].extra`, no longer played) are gone.
 | `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
 | `katana_slice_spray` | 1 take, the owner's own (`katana_slice_spray_1.mp3`, 2026-12-06, 2.01 s, mono 44.1 kHz 96 kbit/s, dead silence trimmed), pitch jitter 0.07 | 0.30 | Pressurized arterial blood spray hiss fired once per held sliced body right before the pieces slide apart (`gore/sliced.ts` Beat 2); skipped on machines, energy-blade vaporize, and sooted corpses |
 | `katana_sever` | 3 takes (Pass 3) | 0.27 | A limb taken by the katana's edge |
-| `katana_behead` | 1 take, the owner's own (`katana_behead_owner.mp3`, 2026-12-06, 1.85 s, nothing trimmed), pitch jitter 0.04 | 0.45 | A head taken by the katana's edge: a slicing kill whose cut goes across the neck (`gore/index.ts` `cutsHeadOff`: head on one side, base of the neck and hips on the other, the cut within 60 degrees of square to the neck), heard in place of `katana_slice_half`; also a head severed outright (`severSound.ts`). 0.45 because the generated kills carry about 13 dB more low thump than this file at the same meter level: measured in the game at -12.1 LUFS beside a kill's -12.0, 7.5 LU over its swing |
-| `katana_stab_rip` | 2 takes (Pass 3) | 0.36 | The blade pulled back out of a body (`melee/stabSink.ts`, played at 0.55 on hit, 0.75 on kill) |
+| `katana_behead` | 1 take, the owner's own (`katana_behead_owner_2.mp3`, `beheadKatana.mp3`, 2026-12-06, 2.06 s with about 0.12 s before it starts, nothing trimmed), pitch jitter 0.04 | 0.41 | A head taken by the katana's edge: a slicing kill whose cut goes across the neck (`gore/index.ts` `cutsHeadOff`: head on one side, base of the neck and hips on the other, the cut within 60 degrees of square to the neck), heard in place of `katana_slice_half`; also a head severed outright (`severSound.ts`). Levelled to where the owner's first pick sat (that file at 0.45: -12.1 LUFS in game beside a kill's -12.0): at 0.41 this one measures -12.1 to -12.3 LUFS (max momentary, solo, no room bed), 2.5 LU over `katana_slice_half` (-14.6) |
+| `katana_stab_rip` | 2 takes (Pass 3) | 0.36 | The blade pulled back out of a body, heard right after the stab's chop (the stacks below), at 0.55 on a hit and 0.75 on a kill. Until 2026-12-06 it played at the pull-out (`melee/stabSink.ts`, 0.33 s into the stab); it no longer does |
+| `katana_stab_hit` | 5 takes, the owner's own (`katana_stab_hit_owner_1..5.mp3`: `heavy_beefy_chop_through_flesh` 1 to 4 and `chop_flesh` 1, 2026-12-06; 0.27, 0.30, 0.44, 0.62 and 0.51 s; main hit peaks at 70, 100, 125, 185 and 110 ms and falls under a quarter of its peak by 180, 165, 215, 230 and 175 ms; nothing trimmed), no-repeat pick | 0.23 | A katana stab landing in a body, `katana_flesh_hit`'s level: the bank matches each pack to its level on the game's meter, so the chop lands where a slash's bite does |
+| `katana_stab_in_out` | stack (`katana_stab_hit` 1.0, then `katana_stab_rip` 0.55 delayed `STAB_RIP_GAP` = 0.18 s) | - | A katana stab on a body that lives (the stab, each of the flurry's six; owner, 2026-12-06: "we don't stick them anymore, but we want to represent that feeling with the retraction of the blade"). 0.18 s: past the main hit of four of the five takes, inside the owner's "immediately afterwards". One id, so teammates hear the same pair (`melee:fx` `sound`, each flurry stab's first contact). Measured in the game (Test Range, `KAT=stabhit tools/scripts/katana-clip.mjs`, max momentary with the room bed): a stab -10.8 and -11.5 LUFS against a slash's swing and bite -10.7, a stab kill -9.8, the flurry's six -9.5. The audio report puts `katana_stab_hit` at 0.23, `katana_flesh_hit`'s, and the rip as played (0.36 x 0.55) 1.3 dB under the chop. In the flurry (six pairs in 0.62 s) the 4th to 6th rips steal the oldest rip voices (`maxVoices` 4) |
+| `katana_stab_in_out_kill` | stack (`katana_stab_hit` 1.2, then `katana_stab_rip` 0.75 delayed 0.18 s) | - | A stab that kills: the chop 1.2 louder (a kill's 0.28 over a hit's 0.23), the rip as loud as the kill's pull-out was |
+| `katana_stab_out` | stack (`katana_stab_rip` 0.75 delayed 0.18 s) | - | A stab that beheads (a stab to the head: gore plays `katana_behead` as it parts), the pull-out after it |
 | `katana_energy_sear` | 2 takes (Pass 3) | 0.25 | The energy blade on a body, hit or kill (sci-fi sear with chest thump) |
 | `katana_hit_armor` | 3 takes (Pass 3) | 0.24 | The blade on an armour plate (hard impact + ring + mass) |
 | `katana_hit_machine` | 3 takes (Pass 3) | 0.21 | The blade on a drone's or a skitter's heavy metal hull |
@@ -134,7 +140,8 @@ reactor bed off with `KAT_NOBED`; loudest 50 ms, full band): a hit lands 6 to 13
 is out), are not the game: wait for `bank.stats.loadMs` and pass `--no-click`, as `katana-clip.mjs` does.
 
 Other players hear a teammate's katana: the swing's sound from them (`FireNote.swing`), the first contact of each swing from
-them (`melee:fx` `sound`), the stab pull-out (`melee:fx` `pull` -> `katana_stab_rip`), a deflect's sound at the cut point with its
+them (`melee:fx` `sound`; each of the flurry's stabs is its own first contact, so a stab's `katana_stab_in_out` pair is heard
+there too), the stab pull-out's blood (`melee:fx` `pull`, silent since 2026-12-06: its tear came with the chop), a deflect's sound at the cut point with its
 sparks and halves (`melee:fx` `deflect`), the guard's raise when their guard flag comes up (`DOING.guard`), and the energy
 blade's swing and hum (`weapons/watch.ts`).
 
@@ -229,7 +236,7 @@ A layer must be one sound (a sample or synth): `layer()` skips a stack, group or
 cut at 0.24 s is heard for 0.15 s.
 
 **The katana execution stand-ins** (`katana_tap` to `katana_energy_off`, 2026-12-05) are levelled so each one's peak sits within
-2 dB of `katana_stab`'s (-13.15 dBFS before the mixer), on every take of every pack in it: rendered offline from the game's own
+2 dB of `katana_stab`'s (-13.15 dBFS before the mixer; that was the generated stab before 2026-12-06, and the owner's stab that replaced it peaks a few dB higher), on every take of every pack in it: rendered offline from the game's own
 loaded buffers and `levelOf` gains, as `Voice.begin` plays them (the audio report does not render stacks). Measured peaks against
 `katana_stab`, loudest take / quietest take: tap -0.2/-1.5, thumb +0.1/-1.1, clang -0.2/-0.3, flick -0.6/-0.6, sheath -0.3/-0.3,
 click -0.5/-1.2, throat -0.2/-2.0, energy off -0.4/-1.3 dB. `katana_sheath` and `katana_click` are stand-ins the owner agreed to

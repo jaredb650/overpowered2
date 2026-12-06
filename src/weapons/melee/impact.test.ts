@@ -163,7 +163,7 @@ describe('the blade hidden in a body', () => {
     expect(STAB_SINK.kill).toBeLessThan(0.86 - 0.1);
   });
 
-  it('the pull-out: blood out of the wound back along the blade, the wet tear, the blade bloodier, once', () => {
+  it('the pull-out: blood out of the wound back along the blade, the blade bloodier, once; its tear came with the chop at the contact', () => {
     const jets: [THREE.Vector3, THREE.Vector3][] = [];
     const heard: string[] = [];
     const coated: number[] = [];
@@ -182,9 +182,11 @@ describe('the blade hidden in a body', () => {
       let pulledAt = -1;
       for (let i = 0; i < 0.5 * FPS; i++) {
         r.run(1 / FPS, FPS);
-        if (pulledAt < 0 && heard.includes(STAB_SINK.sound)) pulledAt = r.ctx.time.elapsed - start;
+        if (pulledAt < 0 && jets.length > 0) pulledAt = r.ctx.time.elapsed - start;
       }
-      expect(heard.filter(id => id === STAB_SINK.sound)).toHaveLength(1);
+      // The chop and the rip after it, once, as one sound at the contact; never the rip alone at the pull-out.
+      expect(heard.filter(id => id === 'katana_stab_in_out')).toHaveLength(1);
+      expect(heard).not.toContain('katana_stab_rip');
       // At the hold's end of the move, not at the contact.
       expect(pulledAt).toBeGreaterThanOrEqual(STAB_SINK.hold * KATANA.stab.seconds);
       expect(pulledAt).toBeLessThan(STAB_SINK.hold * KATANA.stab.seconds + 3 / FPS);
@@ -209,7 +211,8 @@ describe('the blade hidden in a body', () => {
       untilStruck(d.hits, 'aim');
       r.run(0.5, FPS);
       expect(Math.max(...told.sinks)).toBeGreaterThanOrEqual(STAB_SINK.hit - 1e-6);
-      expect(heard).not.toContain(STAB_SINK.sound);
+      expect(heard).toContain('katana_energy_sear');
+      expect(heard.filter(id => id.startsWith('katana_stab_in_out') || id === 'katana_stab_rip')).toHaveLength(0);
     } finally {
       audio.play = play;
       r.weapons.fitMod('swordEnergy', false);
@@ -273,10 +276,11 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
     // Toward the player (who looks down -z), and falling.
     expect(thrown[0]!.v.z).toBeGreaterThan(1);
     expect(thrown[0]!.v.y).toBeLessThan(0);
-    // On the frame the blade comes out: the tear is heard then.
-    const tear = heard.find(h => h.id === STAB_SINK.sound)!;
-    expect(tear).toBeDefined();
-    expect(thrown[0]!.t).toBeCloseTo(tear.t, 9);
+    // The kill's chop and rip were heard at the contact, once, before the throw; nothing more at the pull-out.
+    const pair = heard.filter(h => h.id === 'katana_stab_in_out_kill');
+    expect(pair).toHaveLength(1);
+    expect(pair[0]!.t).toBeLessThan(thrown[0]!.t);
+    expect(heard.map(h => h.id)).not.toContain('katana_stab_rip');
     // Until then it stayed where the blade had it.
     expect(Math.max(...calls.slice(1, -1).map(c => c.v.length()))).toBeLessThan(0.5);
   });
@@ -296,7 +300,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
       untilStruck(d.hits, 'aim');
       r.run(0.5, FPS);
       expect(calls).toHaveLength(0);
-      expect(heard.map(h => h.id)).not.toContain(STAB_SINK.sound);
+      expect(heard.map(h => h.id).filter(id => id.startsWith('katana_stab_in_out') || id === 'katana_stab_rip')).toHaveLength(0);
     } finally {
       r.weapons.fitMod('swordEnergy', false);
     }
@@ -341,25 +345,24 @@ describe('the stab\'s blade goes in and out with the hands, not the clock', () =
       a.swingP = 0;
       seconds = s;
     };
-    const heard: string[] = [];
-    const audio = r.ctx.audio as unknown as Record<string, unknown>;
-    const play = audio.play;
-    audio.play = (id: string) => { heard.push(id); };
+    let jets = 0;
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'bloodJet' ? () => { jets++; } : Reflect.get(t, k)) });
     try {
       const d = r.enemies.add(0, -(2.6 + 0.35));
       r.input.simulate('aim', true);
-      /** What the hands showed on each frame (the rig runs after the weapons), and whether the tear came on it. */
+      /** What the hands showed on each frame (the rig runs after the weapons), and whether the pull-out's jet came on it. */
       const drawn: { p: number; tear: boolean }[] = [];
       let dragged = 0;
       for (let i = 0; i < 0.6 * FPS; i++) {
-        const before = heard.length;
+        const before = jets;
         r.run(1 / FPS, FPS);
         if (i === 0) r.input.simulate('aim', false);
         // The rig: half speed for 0.1 s once the blade is in, as a drag (the hands fall 50 ms behind the clock).
         const drag = told.contacts.length > 0 && dragged < 0.1 * FPS;
         if (drag) dragged++;
         if (a.swing) a.swingP += (drag ? 0.5 : 1) / (seconds * FPS);
-        drawn.push({ p: a.swingP, tear: heard.slice(before).includes(STAB_SINK.sound) });
+        drawn.push({ p: a.swingP, tear: jets > before });
       }
       expect(d.hits.length).toBe(1);
       const at = drawn.findIndex(f => f.tear);
@@ -371,7 +374,7 @@ describe('the stab\'s blade goes in and out with the hands, not the clock', () =
     } finally {
       vm.swing = swing;
       delete vm.a;
-      audio.play = play;
+      r.ctx.fx = fx;
     }
   });
 });

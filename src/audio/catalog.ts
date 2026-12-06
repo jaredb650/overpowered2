@@ -1221,6 +1221,8 @@ function katana(
     files: list.map(f => `katana/${f}.mp3`),
   };
 }
+/** Seconds from the start of a katana stab's chop (`katana_stab_hit`) to its pull-out (`katana_stab_rip`): past the chop's main hit. */
+export const STAB_RIP_GAP = 0.18;
 const takesOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name}_${i + 1}`);
 
 /** A swing heard in the swinger's head: never thinned by a crowd of hits. */
@@ -1246,7 +1248,9 @@ const katanaSamples: SoundDef[] = [
   // `katana_swing_light_1..4` level-matched to 0.04 dB spread (mean loud48 0.1749; was 5.9 dB spread in Pass 1).
   katana('katana_swing_light_air', takesOf('katana_swing_light', 4), 0.092, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_swing_heavy_air', takesOf('katana_swing_heavy', 3), 0.125, 'sword_sweep', 'player', KATANA_SWING),
-  katana('katana_stab_air', takesOf('katana_stab', 3), 0.08, 'sword_sweep', 'player', KATANA_SWING),
+  // The owner's own stab (2026-12-06, `stab1..3.mp3`: mono, 160 kbit/s, nothing cut), heard alone in `katana_stab` (no
+  // `katana_whoosh_low` under it). 0.115: -24.1 to -26.2 LUFS in the game against the old stab's -23.6 and a swing's -22.0.
+  katana('katana_stab_air', takesOf('katana_stab_owner', 3), 0.115, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_cleave_air', ['katana_cleave_swing_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_tornado_air', ['katana_tornado_1'], 0.125, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_wave_air', ['katana_wave_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
@@ -1262,11 +1266,15 @@ const katanaSamples: SoundDef[] = [
   // leading/trailing dead silence trimmed): fired as a pre-separation telegraph right before held slice pieces slide apart.
   katana('katana_slice_spray', ['katana_slice_spray_1'], 0.30, 'blood_spurt', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2, pitchJitter: 0.07 }),
   katana('katana_sever', takesOf('katana_sever', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, perFrame: 2 }),
-  // The owner's own beheading (2026-12-06, supplied file: mono, 160 kbit/s, nothing cut or filtered), one take with pitch
-  // variety. 0.45, not 0.28: the meter here rates it like the generated kills, but they carry about 13 dB more thump under
-  // 200 Hz, so at 0.30 it landed 3.3 LU under a kill in the game; at 0.45 it measures -12.1 LUFS beside a kill's -12.0.
-  katana('katana_behead', ['katana_behead_owner'], 0.45, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
+  // The owner's own beheading (2026-12-06, their second pick `beheadKatana.mp3`: mono, 4 dB down so the mono mix stays under
+  // full scale, 160 kbit/s, nothing cut or filtered), one take with pitch variety. 0.41 puts it where their first pick sat at
+  // 0.45 (-12.1 LUFS in the game beside a kill's -12.0): it measures -12.1 to -12.3, 2.5 LU over `katana_slice_half`.
+  katana('katana_behead', ['katana_behead_owner_2'], 0.41, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
   katana('katana_stab_rip', takesOf('katana_stab_rip', 2), 0.36, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
+  // The owner's stab landing (2026-12-06, `heavy_beefy_chop_through_flesh` 1 to 4 and `chop_flesh` 1: mono, 160 kbit/s, nothing
+  // cut), played by `katana_stab_in_out` with the pull-out after it. 0.23, `katana_flesh_hit`'s level: the bank matches each pack to
+  // its level on the game's meter, so the chop lands where a slash's bite does.
+  katana('katana_stab_hit', takesOf('katana_stab_hit_owner', 5), 0.23, 'flesh_slice', 'gore', KATANA_BODY),
   katana('katana_energy_sear', takesOf('katana_energy_sear', 2), 0.25, 'flesh_slice', 'gore', KATANA_BODY),
   // On something hard: plate, machine hull, concrete wall (Pass 3: mass + grit baked in; Melee plays wall at 0.7).
   katana('katana_hit_armor', takesOf('katana_hit_armor', 3), 0.24, 'impact_armor', 'impact', KATANA_HARD),
@@ -1401,9 +1409,25 @@ const stacks: SoundDef[] = [
     { id: 'katana_swing_heavy_air', volume: 1 },
     { id: 'katana_whoosh_low', volume: 1.15, pitch: 0.86 },
   ]),
+  // A katana stab landing on a body (owner, 2026-12-06: "play one of these sounds, and then immediately afterwards the pulling the
+  // sword out of someone sound"): the owner's chop, then the blade's pull-out `STAB_RIP_GAP` s after it starts, once the chop's
+  // main hit is over (the five takes peak 70 to 185 ms in and fall under a quarter of their peak 165 to 230 ms in). One id, so a
+  // teammate hears the same pair. On a kill the chop is 1.2 louder (a kill's 0.28 over a hit's 0.23) and the rip 0.75, not 0.55,
+  // as the pull-out was before. A stab that beheads is heard from gore (the beheading), with only the rip after it.
+  stack('katana_stab_in_out', [
+    { id: 'katana_stab_hit', volume: 1 },
+    { id: 'katana_stab_rip', volume: 0.55, delay: STAB_RIP_GAP },
+  ]),
+  stack('katana_stab_in_out_kill', [
+    { id: 'katana_stab_hit', volume: 1.2 },
+    { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  stack('katana_stab_out', [
+    { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  // The owner's stab alone, as they asked (2026-12-06): the whoosh layer the other swings keep is not under it.
   stack('katana_stab', [
     { id: 'katana_stab_air', volume: 1 },
-    { id: 'katana_whoosh_low', volume: 0.72, pitch: 1.24, duration: 0.28 },
   ]),
   stack('katana_cleave', [
     { id: 'katana_cleave_air', volume: 1 },
