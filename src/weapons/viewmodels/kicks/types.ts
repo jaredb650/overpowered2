@@ -96,6 +96,8 @@ export interface LawSpec {
    * (0.08). The owner's flying knee (dip, drive up, then follow the man up after the hit) has its own.
    */
   readonly camPitch?: number;
+  /** Law 1 is read on this leg when the chamber the player sees is not the striking leg's; default `leg`. */
+  readonly chamberLeg?: 'L' | 'R';
 }
 
 export interface KickDef {

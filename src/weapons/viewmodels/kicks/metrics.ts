@@ -222,9 +222,11 @@ export function measure(move: KickMove): KickMetrics {
   const SH = knee ? H[KNEE]! : H[ANKLE]!;
 
   // Law 1.
+  const ci = (law.chamberLeg ?? law.leg) === 'L' ? 0 : 1;
+  const C = missRun.pts[ci]!;
   const fold = knee ? NaN : v(M[HIP]!, iCh, _a).distanceTo(v(M[ANKLE]!, iCh, _b));
-  const kneeRise = v(M[KNEE]!, iCh, _a).y - v(M[KNEE]!, 0, _b).y;
-  const kneeSeen = inPicture(v(M[KNEE]!, iCh, _a), 1, LAW_LIMITS.kneeMargin);
+  const kneeRise = v(C[KNEE]!, iCh, _a).y - v(C[KNEE]!, 0, _b).y;
+  const kneeSeen = inPicture(v(C[KNEE]!, iCh, _a), 1, LAW_LIMITS.kneeMargin);
 
   // Law 2: the run of slow steps round the chamber's end.
   let h0 = iCh;
