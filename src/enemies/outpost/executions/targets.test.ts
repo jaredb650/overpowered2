@@ -85,11 +85,11 @@ describe('who can be executed (A4, spec section 2)', () => {
       expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
     });
   }
-  it('never a riot man, shield or no shield; Brutes allow executions except rear takedowns and boneSpear (owner)', () => {
+  it('never a riot man, shield or no shield; Brutes allow executions + takedownBrute, excluding takedownStab/Slit and boneSpear (owner)', () => {
     expect(NEVER.has('riot')).toBe(true);
     expect(NEVER.has('brute')).toBe(false);
     expect(NEVER_TAKEDOWN.has('riot')).toBe(true);
-    expect(NEVER_TAKEDOWN.has('brute')).toBe(true);
+    expect(NEVER_TAKEDOWN.has('brute')).toBe(false);
     expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBeNull();
     expect(execState(man({ id: 'riot', dazed: true }))).toBeNull();
     expect(execState(man({ id: 'brute', mortal: true }))).toBe('mortal');
@@ -97,7 +97,7 @@ describe('who can be executed (A4, spec section 2)', () => {
     expect(execState(man({ id: 'brute', surrendered: true, fate: 'surrender' }))).toBe('surrendered');
     expect(execState(man({ id: 'brute', floored: true }))).toBe('floor');
     expect(execState(man({ id: 'brute', goreDown: true, healthFrac: 0.5 }))).toBe('downed');
-    expect(canTakedown(man({ id: 'brute' }))).toBe(false);
+    expect(canTakedown(man({ id: 'brute' }))).toBe(true);
     expect(canTakedown(man({ id: 'riot' }))).toBe(false);
     expect(canTakedown(man({ id: 'trooper' }))).toBe(true);
 
@@ -123,8 +123,11 @@ describe('who can be executed (A4, spec section 2)', () => {
     }
     const excluded = ['boneSpear', 'takedownStab', 'takedownSlit'];
     for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
+    expect(bruteAllowed.has('takedownBrute')).toBe(true);
     expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
-    // All three excluded scenes remain allowed on a Trooper.
+    // Brute back-facing pool is strictly takedownBrute (even with katana in hand).
+    expect(allowedScenes(SCENES, base({ type: 'brute', body: 'back', state: 'takedown', weapon: 'sword' })).map(s => s.id)).toEqual(['takedownBrute']);
+    // Trooper keeps boneSpear + standard takedowns and never gets takedownBrute.
     expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'stand', state: 'mortal' })).some(s => s.id === 'boneSpear')).toBe(true);
     expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'back', state: 'takedown' })).map(s => s.id).sort()).toEqual(['takedownSlit', 'takedownStab']);
   });

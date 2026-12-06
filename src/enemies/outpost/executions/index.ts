@@ -2222,6 +2222,8 @@ function regionOf(p: VictimPoint): GoreRegion {
     case 'shoulderR': return 'armR';
     case 'forearmL': case 'wristL': return 'forearmL';
     case 'forearmR': case 'wristR': return 'forearmR';
+    case 'kneeL': return 'shinL';
+    case 'kneeR': return 'shinR';
     default: return 'chest';
   }
 }

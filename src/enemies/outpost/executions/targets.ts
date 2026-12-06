@@ -57,8 +57,8 @@ export interface ManFacts {
 /** Never targets, whatever their state (section 7): riot men with or without the shield (owner). */
 export const NEVER: ReadonlySet<EnemyId> = new Set<EnemyId>(['riot']);
 
-/** Excluded from rear knife takedowns (`takedownStab`, `takedownSlit`): riot men and Brutes (backplate clipping, owner 2026-12-06). */
-export const NEVER_TAKEDOWN: ReadonlySet<EnemyId> = new Set<EnemyId>(['riot', 'brute']);
+/** Excluded from rear knife takedowns: riot men (Brutes use their dedicated `takedownBrute` scene). */
+export const NEVER_TAKEDOWN: ReadonlySet<EnemyId> = new Set<EnemyId>(['riot']);
 
 /** Maximum health fraction for a physics-downed/rising enemy to count as hurt enough for a stomp finisher. */
 export const DOWNED_HURT_HP = 0.60;
@@ -141,7 +141,7 @@ export const TAKEDOWN_RUN_SPEED = 2.7;
 /**
  * True when a standing soldier can be taken down from behind: any eligible fighting, patrolling, unaware, retreating,
  * fleeing, or standing execution-eligible (`mortal`/`hurt`/`panic`) soldier. Excludes bosses, machines, scripted NPCs,
- * riot/brute, voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
+ * riot men, voice-box recruits, pinned/carried/burning/headless/airborne/executing/cuffed/collared/released,
  * pinned fake-surrenderers, and non-standing states (surrendered/cowering/floor/downed/rising).
  */
 export function canTakedown(m: ManFacts): boolean {

@@ -23,7 +23,7 @@ export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' 
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear'
   // Rear knife takedowns: offered from behind with any weapon in hand.
-  | 'takedownStab' | 'takedownSlit';
+  | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
@@ -33,21 +33,23 @@ export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'boneSpear',
-  'takedownStab', 'takedownSlit',
+  'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
 /** The katana's eight, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 15);
 /** The rear knife takedowns, in the registry's order. */
-export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit'];
+export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
-  id === 'takedownStab' || id === 'takedownSlit';
+  id === 'takedownStab' || id === 'takedownSlit' || id === 'takedownBrute';
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
 export type VictimPoint = 'crown' | 'head' | 'chin' | 'collar' | 'sternum' | 'belly' | 'hips' | 'back'
   | 'shoulderL' | 'shoulderR' | 'forearmL' | 'forearmR' | 'wristL' | 'wristR'
   // The katana's: the chest bone itself; the back and front of the neck; the sides of the belly; midway between his hands.
-  | 'core' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun';
+  | 'core' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun'
+  // Back of the knees (`takedownBrute` hamstring slash).
+  | 'kneeL' | 'kneeR';
 
 /** `view`: metres in view space (x right, y up, -z ahead), fixed to the screen.
  *  `on`: a point on him plus an offset in his body axes (x his left, y up, z his front), found again every frame. */
@@ -636,6 +638,9 @@ export const VICTIM_POINTS: Readonly<Record<VictimPoint, PointDef>> = {
   flankL: { bone: HB.spine, off: [0.15 / H, 0.06 / H, 0.02 / H] },
   flankR: { bone: HB.spine, off: [-0.15 / H, 0.06 / H, 0.02 / H] },
   gun: { bone: HB.handL, to: HB.handR, off: [0, 0, 0] },
+  // Back of the knees (`takedownBrute` hamstring slash).
+  kneeL: { bone: HB.shinL, off: [0, 0, -0.06 / H] },
+  kneeR: { bone: HB.shinR, off: [0, 0, -0.06 / H] },
 };
 
 /**
