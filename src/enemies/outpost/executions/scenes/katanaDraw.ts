@@ -1,8 +1,8 @@
 /**
  * Execution `katanaDraw`, the quiet draw (docs/proposals/katana-executions.md section 7.2). The sword starts in its sheath at
  * the left hip. The thumb pushes the guard out; the player dashes 2.9 m past him on his right side, drawing as they go, and
- * one rising cut goes through him while he is still on the screen. The player stops behind him, the sword out to the right,
- * and holds still, looking away. The blood is flicked off (scenes/katanaShake.ts). The look comes back over the right shoulder
+ * one rising cut goes through him while he is still on the screen. The player stops past him, the sword out where he was,
+ * and holds still, looking away. The blood is flicked off (scenes/katanaShake.ts). The look comes back over the left shoulder
  * while the blade goes home: its back slides across the left hand to the mouth, the point drops in, it is pushed home, click.
  * Then he splits on a slant and the halves come apart. He is alive, standing and locked from the cut to the click.
  * 2.05 s, `stand` only, the katana only.
@@ -33,11 +33,14 @@
  *   (facing straight ahead, the plane would be at the player's knees beside him).
  * - **The dash speeds up into the cut and bursts past after it** (`STEPS`, a `smooth` scene): 0.30 m by 0.45, so he is on
  *   the screen when the cut lands, through it without a check, the other 2.60 m by 0.50 and a dead stop. A straight line,
- *   2.90 m long, passing 0.62 m from his chest on the player's right: the player dashes past his right side.
- * - **The look turns down the line as the dash starts** (`DASH_YAW`, 0.38 to 0.44): he is right of the middle as the player
- *   closes, and the blade rises from low in the middle out to the right into him.
- * - **The right hand holds the hilt turned (`gripRturn`) from the end of the draw through the shake** and plain before and
- *   after; it changes hold only under the screen (`turnAt`).
+ *   2.90 m long, passing 0.62 m from his chest to the player's RIGHT (`SIDE`): he is on the player's left as they pass.
+ * - **The cut strikes on the sheath side.** The blade leaves the mouth at the left hip pointing back, left and down, already
+ *   in the slice plane, and swings forward and up through him early in its arc, the hands carried from right of the middle
+ *   to the middle and up: one rising cut, the edge leading. The cut on him is the same as before (the same plane, the same
+ *   rising way, the same split); only where the player is changed.
+ * - **The look turns down the line as the dash starts** (`DASH_YAW`, to the right, 0.38 to 0.44): he is left of the middle
+ *   as the player closes. It comes back over the left shoulder, the short way.
+ * - **The right hand holds the hilt the plain way round from first to last** (`PLAIN`).
  * - **The cut line is drawn once, on his back, at 1.15** (gore draws only the side that faces the camera, and the line
  *   drips): what the look comes back to. He does not bleed until the split.
  * - **No slow motion, no hit-stop.**
@@ -81,7 +84,7 @@ export const TURNED_BY = CLEAR + 1 / 60;
 export const HIT = 0.45;
 /** The flash across him: the last frame he is still in front of the player. */
 export const FLASH = 0.44;
-/** The cut is over: stopped dead, out to the right. */
+/** The cut is over: stopped dead, the blade still pointing where he stood. */
 export const STOP = 0.48;
 /** The dash is over. */
 export const ARRIVE = 0.5;
@@ -127,11 +130,16 @@ export const DASH_ANGLE = Math.asin(DASH_SIDE / STAND);
 export const CUT_ALONG = 0.3;
 const DC = Math.cos(DASH_ANGLE);
 const DS = Math.sin(DASH_ANGLE);
+/**
+ * Which way the line goes: +1, to the player's right (owner, 2026-12-06: "I wanted you to dash to the right side"). The
+ * player runs past on the right of him as they face him; he is on the player's left as they pass.
+ */
+export const SIDE = 1;
 export const STEPS: readonly StepKey[] = [
   { t: DASH, fwd: 0, right: 0, hold: true },
   // Speeding up into the cut and through it without a check (the scene is `smooth`), the burst past him, a dead stop.
-  { t: HIT, fwd: CUT_ALONG * DC, right: -CUT_ALONG * DS },
-  { t: ARRIVE, fwd: DASH_LEN * DC, right: -DASH_LEN * DS, hold: 'dead' },
+  { t: HIT, fwd: CUT_ALONG * DC, right: SIDE * CUT_ALONG * DS },
+  { t: ARRIVE, fwd: DASH_LEN * DC, right: SIDE * DASH_LEN * DS, hold: 'dead' },
 ];
 /** How far he stands back after his flinch (his key's `pull`). */
 export const FLINCH = 0.05;
@@ -139,7 +147,7 @@ export const FLINCH = 0.05;
  * Radians he turns (his front to the screen's left, toward the line) to face where the player's eye will be at the cut.
  * The core turns his root by exactly this; the slice plane holds his front, so the plane faces the player at the cut.
  */
-export const FACE = -Math.atan2(CUT_ALONG * DS, STAND + FLINCH - CUT_ALONG * DC);
+export const FACE = SIDE * Math.atan2(CUT_ALONG * DS, STAND + FLINCH - CUT_ALONG * DC);
 
 // ---------------------------------------------------------------------------------------------
 // The planes (his body axes: x his left, y up, z his front)
@@ -173,24 +181,12 @@ export const CLEAR_DRAWN = TIP_ALONG + 0.012;
 /** Metres the thumb pushes the guard out. */
 export const THUMB_PUSH = 0.02;
 /** The right hand the plain way round on the hilt (`gripR`) from first to last: every edge here faces up, away or across. */
+/**
+ * The right hand holds the hilt the plain way round (`gripR`) from the first frame to the last: with the cut on the sheath
+ * side every pose of the draw, the cut, the shake and the sheathing keeps that wrist at 31 degrees or less, so it never turns
+ * over on the hilt.
+ */
 export const PLAIN: KatanaTurn = { R: false };
-/**
- * The right hand turned half a turn on the hilt (`gripRturn`) for the end of the draw, the cut and the stop: the edge
- * faces forward and down as the blade leaves the mouth, and the plain hold bends that wrist 150 degrees and more there.
- * It turns over at `TURN_FROM` and back at `SHAKE_AT`, both times under the bottom of the screen.
- */
-export const TURNED: KatanaTurn = { R: true };
-export const TURN_FROM = 0.42;
-/**
- * Back to plain for the sheathing, as the right hand dips under the screen on its way to the left hand: where both holds
- * bend the wrist least (45 degrees either side of it, measured at 125 frames a second).
- */
-export const TURN_BACK = 1.13;
-export const turnAt = (t: number): KatanaTurn => (t >= TURN_FROM && t < TURN_BACK ? TURNED : PLAIN);
-/** Metres the guard dips on its way from the shake's stop to the left hand (under the screen at `TURN_BACK`). */
-export const DIP = 0.12;
-const DIP_X = 0.1;
-const DIP_Z = 0;
 
 // ---------------------------------------------------------------------------------------------
 // Line frames: the sheath (where a seated guard sits, the way into it, its edge side), view space
@@ -286,14 +282,14 @@ export interface PlaneKey { a: number; b: number; th: number }
  * sheath it has just left) pointing left and down in the plane (`CLEAR_TH`): the arms spread wide, the sheath's mouth at the
  * left hip, the blade across the screen on the slant. The cut swings on from there.
  */
-export const CLEAR_TH = rad(-100);
-export const CLEAR_A = 0.3;
-export const CLEAR_B = -0.25;
+export const CLEAR_TH = rad(-80);
+export const CLEAR_A = 0.45;
+export const CLEAR_B = 0;
 /** The blade's angle as the cutting part goes through his chest, and at the stop. */
-export const HIT_TH = rad(8);
-export const STOP_TH = rad(48);
+export const HIT_TH = rad(-35);
+export const STOP_TH = rad(-15);
 /** The stop: metres the guard travels on from the hit (along L, along U). */
-export const STOP_ON: readonly [number, number] = [0.02, 0.14];
+export const STOP_ON: readonly [number, number] = [0, 0.12];
 
 /** The foot of the eye on the plane, and plane coordinates (the eye is the origin of view space). */
 const _O = new THREE.Vector3();
@@ -662,29 +658,24 @@ function posesAt(api: SceneApi, t: number): void {
     return;
   }
   if (t < LIFT) {
-    shakePose(_pose, t - SHAKE_AT, _stopPose, true);
+    shakePose(_pose, t - SHAKE_AT, _stopPose, false);
     return;
   }
   // 6. THE SHEATHING: from where the shake stopped, the sheath from its rest.
   if (!laidFrom) {
-    shakePose(_shakeEnd, SHAKE.drip, _stopPose, true);
+    shakePose(_shakeEnd, SHAKE.drip, _stopPose, false);
     restLine(_restAt, 0.62, _c);
     laidFrom = true;
   }
   notoLine(_line, t, _restAt);
   if (t < LAID) {
-    // Carried from the shake's stop onto the left hand, where the slide is already under way (no check at `LAID`), dipping
-    // under the screen on the way (gently in and out).
+    // Carried from the shake's stop onto the left hand, where the slide is already under way (no check at `LAID`).
     // The slide on the sheath where it is going (`NOTO`, drawn along its line), not where the left hand has it yet: the blade
     // is laid on the sheath's place as the hand brings it there.
     copyLine(_cl, NOTO).p.addScaledVector(NOTO.d, smoothAt(MOUTH_KEYS, t, keyV));
     notoPose(_laid, t, _cl, api.energy ? BEAM_GONE : HOME);
     const u = seg(t, LIFT, LAID);
     blendPose(_pose, _shakeEnd, _laid, inOut(u));
-    const k = 0.5 - 0.5 * Math.cos(2 * Math.PI * u);
-    _pose.guard.y -= DIP * k;
-    _pose.guard.x += DIP_X * k;
-    _pose.guard.z += DIP_Z * k;
     return;
   }
   notoPose(_pose, t, _line, api.energy ? BEAM_GONE : HOME);
@@ -710,7 +701,7 @@ function frame(api: SceneApi, t: number): void {
   // The plane at the cut is read until the cut is over; after that the blade is held in the player's frame.
   if (t <= HIT) contactFrame(api, scene, t, _c);
   posesAt(api, t);
-  api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', turnAt(t));
+  api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', PLAIN);
   leftOnMouth(api, _line);
   if (api.energy) {
     // No sheath: the beam is off until the draw, snaps on as the hilt leaves the left hand, and shortens back into the
@@ -760,7 +751,7 @@ function cue(api: SceneApi, name: string): void {
     case CALL.dash:
       // The dash: streaks along the way the player goes.
       here(api, 'blade_dash');
-      _w.copy(_fwdW).multiplyScalar(DC).addScaledVector(_rightW, -DS);
+      _w.copy(_fwdW).multiplyScalar(DC).addScaledVector(_rightW, SIDE * DS);
       ctx.fx.dashStreaks(ctx.player.eye, _w);
       break;
     case CALL.shing:
@@ -911,11 +902,11 @@ const cues: readonly Cue[] = [
 ];
 
 /**
- * Radians the look turns left as the dash starts, so it looks straight down the line (`DASH_ANGLE`): he is then on the
- * right of the screen as the player closes, and the blade sweeps out to the right into him. (Kept on the spot he stood
- * on, the look was 26 degrees off the line: he sat nearly in the middle at the cut and the blade came back left into him.)
+ * Radians the look turns as the dash starts, toward the line (to the right: negative yaw), 0.8 of the line's angle, so it
+ * looks nearly straight down the dash: he is on the left of the screen as the player closes and the blade rises through
+ * him on the sheath side.
  */
-export const DASH_YAW = DASH_ANGLE * 0.8;
+export const DASH_YAW = -SIDE * DASH_ANGLE * 0.8;
 /** The look has turned down the line, just before the cut (its turn is in the prediction of where he will be). */
 export const TURNED_TO_LINE = 0.44;
 
@@ -931,7 +922,7 @@ const camera: readonly CamKey[] = [
   { t: ARRIVE, drop: 0.1, yaw: DASH_YAW, pitch: -0.03, free: 1, hold: true },
   { t: 0.62, drop: 0.04, yaw: DASH_YAW, pitch: 0, free: 1, hold: true },
   { t: LIFT, drop: 0.04, yaw: DASH_YAW, pitch: 0, free: 1, hold: true },
-  // The look comes back over the right shoulder, the short way, and is on him by 1.40.
+  // The look comes back over the left shoulder, the short way, and is on him by 1.40.
   { t: LOOKED, drop: 0, yaw: 0, pitch: 0, free: 0, hold: true },
 ];
 

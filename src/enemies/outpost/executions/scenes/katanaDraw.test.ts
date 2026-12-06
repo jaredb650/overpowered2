@@ -25,8 +25,8 @@ import { bodyDir, cameraAt, checkScene, smoothAt, stepLegSmooth, stepsAt, type T
 import draw, {
   ARRIVE, BREATH, CALL_SOUNDS, CLEAR, DASH, DASH_LEN, DASH_SIDE, DRAW, FACE, FLASH, HIP, HIT, HOME, KILL, LAID, LENGTH, LIFT,
   LOWERED, MONO_ALONG, MONO_EDGE, NOTO, PART, POINT_IN, SHAKE_AT, SHING, SLANT, SLICE, STAND, STEPS, STOP, THUMB, TIP_ALONG,
-  TURNED_BY, TURN_BACK, DROP_AT, SHORT, GUARD_KEYS, GUARD_KEYS_ENERGY, LIFT_KEYS, MOUTH_KEYS, OPEN_KEYS, DASH_YAW, DASH_ANGLE, TURNED_TO_LINE, TURN_FROM, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
-  turnAt,
+  TURNED_BY, DROP_AT, SHORT, GUARD_KEYS, GUARD_KEYS_ENERGY, LIFT_KEYS, MOUTH_KEYS, OPEN_KEYS, DASH_YAW, DASH_ANGLE, TURNED_TO_LINE, WEB_LIFT, contact, cutPose, inPlane, notoLine, notoPose, onLine, line, planeAxes, through,
+  PLAIN, SIDE,
 } from './katanaDraw';
 import { SHAKE, SHAKE_CALL, SHAKE_SOUNDS } from './katanaShake';
 
@@ -98,7 +98,7 @@ describe('the quiet draw: its numbers', () => {
     expect(SLANT).toBeGreaterThanOrEqual(30);
   });
 
-  it('the dash: 2.90 m on one straight line past his right side, at least 0.55 m from his chest, ending 1 m and more past him (9.4)', () => {
+  it('the dash: 2.90 m on one straight line to the player\'s right (past his left side), at least 0.55 m from his chest, ending 1 m and more past him (9.4)', () => {
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     stepsAt(draw, DASH, a);
     stepsAt(draw, ARRIVE, b);
@@ -117,7 +117,9 @@ describe('the quiet draw: its numbers', () => {
     }
     expect(nearest).toBeGreaterThanOrEqual(0.55);
     expect(nearest).toBeCloseTo(DASH_SIDE, 1);
-    expect(b.z).toBeLessThan(0);
+    // To the right: he is on the player's left as they pass.
+    expect(SIDE).toBe(1);
+    expect(b.z).toBeGreaterThan(0);
     expect(b.x - STAND).toBeGreaterThanOrEqual(1);
     // Speeding up into the cut: under a third of the way by 0.45, the rest by 0.50 and a dead stop.
     stepsAt(draw, HIT, a);
@@ -125,8 +127,9 @@ describe('the quiet draw: its numbers', () => {
   });
 
   it('he turns to face where the player will be at the cut, then never turns again; his root is still for the last 0.10 s', () => {
-    expect(FACE).toBeLessThan(0);
-    expect(deg(FACE)).toBeGreaterThan(-30);
+    // Toward the player's line, which is on his left: his front turns to the screen's right.
+    expect(FACE).toBeGreaterThan(0);
+    expect(deg(FACE)).toBeLessThan(30);
     for (const k of draw.victim) {
       expect(k.shape.flare ?? 0).toBe(0);
       expect(k.shape.x ?? 0).toBeLessThanOrEqual(0.16);
@@ -321,7 +324,7 @@ describe('the quiet draw on the real arms (arm check, swing travel, the sheath)'
       lo = Math.min(lo, a);
       hi = Math.max(hi, a);
     }
-    expect(turn).toBeGreaterThan(90);
+    expect(turn).toBeGreaterThan(45);
     expect((hi - lo) / turn).toBeLessThan(0.3);
   });
 
@@ -332,16 +335,9 @@ describe('the quiet draw on the real arms (arm check, swing travel, the sheath)'
     expect(rows.some(r => r.capSeen)).toBe(false);
   });
 
-  it('the right hand turns over on the hilt only under the screen, twice', () => {
-    expect(turnAt(TURN_FROM - 0.001).R).toBe(false);
-    expect(turnAt(TURN_FROM).R).toBe(true);
-    expect(turnAt(TURN_BACK - 0.001).R).toBe(true);
-    expect(turnAt(TURN_BACK).R).toBe(false);
-    // The first frame in the new hold is under the screen (the frame before it holds the old way, as it was).
-    for (const t of [TURN_FROM, TURN_BACK]) {
-      const r = report.rows.find(x => x.t >= t - 1e-9)!;
-      expect(Math.abs(r.R.y) > 1 || Math.abs(r.R.x) > 1, `at ${t}`).toBe(true);
-    }
+  it('the right hand holds the hilt the plain way from first to last, never over 32 degrees', () => {
+    expect(PLAIN).toEqual({ R: false });
+    expect(report.worst.R.wrist).toBeLessThanOrEqual(32);
   });
 
   it('the draw is seen: the guard on the screen while the blade comes out of the mouth', () => {
@@ -422,9 +418,9 @@ describe('the quiet draw: smooth, no stop-motion', () => {
     for (let t = THUMB; t <= DASH; t += 0.005) expect(cameraAt(draw, t, b).distanceTo(a)).toBeLessThan(1e-9);
   });
 
-  it('the look turns down the dash line as the dash starts (he is on the right as the player closes), and back to him by 1.40', () => {
+  it('the look turns right, down the dash line, as the dash starts (he is on the left as the player closes), and back to him by 1.40', () => {
     const c = new THREE.Vector3();
-    expect(DASH_YAW).toBeGreaterThan(0.6 * DASH_ANGLE);
+    expect(-DASH_YAW).toBeGreaterThan(0.6 * DASH_ANGLE);
     expect(cameraAt(draw, DASH, c).x).toBe(0);
     expect(cameraAt(draw, TURNED_TO_LINE, c).x).toBeCloseTo(DASH_YAW, 9);
     expect(cameraAt(draw, HIT, c).x).toBeCloseTo(DASH_YAW, 9);
@@ -605,12 +601,28 @@ describe('the quiet draw on the real Outpost', () => {
       expect(g.start(s)).toBe(true);
       expect(g.x.metrics.id).toBe('katanaDraw');
       const feet: { t: number; p: THREE.Vector3 }[] = [];
+      let side: { cross: number; heading: number; lateral: number } | null = null;
+      const run = () => (g.x as unknown as { run: { e: { position: THREE.Vector3 } } | null }).run;
       for (let i = 0; i < Math.round((LENGTH + 0.5) * 60); i++) {
         g.player.takeDamage({ amount: 10 });
+        const before = g.player.position.clone();
         g.frame();
         feet.push({ t: g.now(), p: g.player.position.clone() });
+        if (!side && g.now() >= HIT - 1e-6 && run()) {
+          // At the cut: where he is from the player, against the way the player faces and the way the player is moving.
+          const him = run()!.e.position.clone().sub(g.player.position).setY(0);
+          const f = g.player.forward.clone().setY(0).normalize();
+          const move = g.player.position.clone().sub(before).setY(0).normalize();
+          side = { cross: f.z * him.x - f.x * him.z, heading: move.z * him.x - move.x * him.z, lateral: him.dot(new THREE.Vector3(-f.z, 0, f.x)) };
+        }
         expect(g.ctx.time.scale).toBe(scale);
       }
+      // He is on the player's LEFT at the cut (the owner's side): left of the way the player faces and of the way the
+      // player is running, half a metre and more.
+      expect(side, 'no frame at the cut').not.toBeNull();
+      expect(side!.cross).toBeGreaterThan(0);
+      expect(side!.heading).toBeGreaterThan(0);
+      expect(side!.lateral).toBeLessThan(-0.3);
       expect(hurt).toBe(0);
       expect(kills).toHaveLength(1);
       expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
