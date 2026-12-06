@@ -1017,6 +1017,67 @@ to try.
 **Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
 hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).
 
+### The banana peel: a cut that stops and folds open (`sliceOpts.hinge`, `reveal`, 2026-12-06)
+
+For the katana execution that ends with one cut from his navel up through his shoulder (branch `katana/peel`). Code:
+`src/gore/peel.ts` (pure pieces and the spills), `SliceField.cutPeel` in `sliced.ts`, `Gore.reveal` in `gore/index.ts`.
+Tests: `src/gore/peel.test.ts`. **Single player only**, as the rest of the katana slice: nothing is sent, no slow motion.
+A slice with neither option is the slice as it was (no new line runs: the spin is only set by a peel, and every katana
+test passes unchanged).
+
+**For the scene builders: the options.** On `DamageInfo.sliceOpts` (`contracts.ts`), beside `hold`, `part`, `slide`:
+
+| Option | Fields | What it does |
+|---|---|---|
+| `hinge` | `true`, or `{ at?: Vector3; angle?: number; spin?: number }` | The cut stops at its low end and he comes apart as **three** pieces: the base (hips and legs) and two tops, held to the base there, that fold out from the cut. `at`: the low end of the cut, a world point (default: his trunk's line at the kill point's height, kept between his spine bone and chest bone, moved onto the plane). `angle`: how far each top may fold out, radians (default 2.0, 0.2 to 2.6). `spin`: each top's outward turn as it lets go, rad/s (default 2.4, 0 to 5). `more` is not used with it. `hold` works as before (the pieces are held still, then let go together). |
+| `reveal` | `true` | The cut torn open: the skin's lip along both cut edges turned out 2.2 cm (fading over 6 cm back), his ribs cut through as rows of bone discs on both cut faces, a fountain out of the opened belly, the stomach and liver falling out either side and a lung out of the chest, five lumps of meat along the cut, a loop of gut sagging out of the belly over his thighs and a strand hanging from the top that keeps his head. Each top bleeds from its cut face as any cut piece does (`stumpSpray`); a spurt rope on a top was tried and whipped round with it as long red bars. Works on a plain katana slice too (without `hinge`: the lowest piece is the "belly"). |
+
+The kill's own point and normal are the cut's plane, as for any slice. For the plane the owner described (navel up and out
+through a trapezius), the normal is square to the navel-to-shoulder line and holds his front-to-back line:
+`normal = (trap - navel).normalize().cross(forward)`. **Which half keeps what:** a plane from his navel to his *right*
+trapezius passes between his neck and his right shoulder, so his head goes with his *left* arm and his right arm with the
+other top. For the head and his right arm on one half, end the cut at his *left* trapezius (`trap=L` in the sandbox).
+
+**From a scene:** `KillSpec` (`enemies/outpost/executions/scene.ts`) has `hinge?: true | { at?: VictimPoint; angle?;
+spin? }` and `reveal?: boolean`; `kill()` turns `at` into a world point on him and passes both on in `sliceOpts`.
+
+**Why three pieces.** A plane is endless: one from his navel to his shoulder goes on down through a leg, which splits him
+lengthwise to the floor. So a peel is two cuts of his baked body: across his waist through the hinge (square to his trunk:
+hips to neck), which takes off the base, then the kill's plane through the rest only. A forearm or hand hanging below the
+waist is put back on the top it belongs to, and leg gear stays on the base, by the region of the nearest bone's hit capsule
+(`regionNear`, `peelSideOf`); the parts of each are joined into one piece (`mergeSides`). The kill's plane runs on past
+him too, so an arm held out in front (a rifle's grip) is cut by it: an arm's pieces go whole with the top that has its
+shoulder, so neither top shows a stump at the elbow.
+
+**The hinge.** Each top is held to the base by one Rapier revolute joint, about the line the two planes meet on, at a
+point out from the hinge's centre towards that top's side: half way to the top's middle, at least 2 cm, at most 0.9 of his
+spine's hit radius. Out from the centre, the inner edges part first and the cut opens like a book. At the outer edge of
+the waist (the first try) the top with his head, whose middle is near his spine, had its weight inside its pivot and was
+held shut by it until the whole of him went over. Limits: 0.12 rad closed past where it was cut to `angle` open. **Rapier does not read limits off a
+revolute `JointData`**: they are set on the joint (`setLimits`); outward is positive about the axis used. Each top lets go
+turning out at `spin` and moving with that turn about its pivot (so the joint has nothing to correct), the base with 0.3 of
+the blade's level direction; the two tops touch the world and loose pieces but not each other (they meet along the cut).
+
+**Caps and clean-up.** One hinge a body (a body is sliced once); 4 hinges alive at once (`PeelTuning.maxHinges`), the
+oldest letting its pieces go free. The joints leave the world before either piece's body does (`freeze`, which every
+removal, sinking, the cap and `clear` go through), so no handle is left dangling; a peel's pieces are frozen together once
+all lie calm (or at the 7 s limit). Its guts hang from the pieces and go with them. The piece cap is the halves' as always.
+
+**The energy blade** (`vaporize`): no blood, no organs, no guts. Sparks along the cut and both ways out of it, embers, a
+flash; the pieces' own burn (`sear`) glows from the cut faces, and they burn away as any energy-cut piece, the hinge with
+them. A body burnt through: embers only. A machine: sparks, no ribs, no turned lip.
+
+**Cost.** The peel is cut fresh in the kill's frame (two cuts of the whole baked body: 52 ms on a Trooper on the RTX 4090
+machine, against 15 to 18 for a fresh four-plane cut); `precut` cannot prepare it. Everything else is done once.
+
+**Still wrong** (after three passes on the look): the strand hung from the top that keeps his head hangs straight to the
+floor as a long pale pole in front of him; the turned lip and the rib discs barely show from the front while the tops
+open (the opening faces sideways); the waist cut glows as a level line with the energy blade, where the owner's cut is the
+diagonal alone; the tops are rigid, so his arms do not swing loose ("then he ragdolls" is the base going over with them).
+
+**Pictures:** `/?sandbox=gore&scenario=peel&arch=trooper&hold=1` cuts one man at frame 20 (`trap=L`, `energy=1`, `hinge=0`,
+`reveal=0` change it); take a sheet with `__gore.sheet([...], 4)`.
+
 ## Co-op: every screen makes its own (2026-11-18)
 
 The host sends its damage decisions. Each screen runs the effects on its own copy of the body

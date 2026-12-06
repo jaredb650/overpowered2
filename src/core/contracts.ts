@@ -107,8 +107,18 @@ export interface DamageInfo {
    * A katana execution's slice (gore/sliced.ts, single player only, never sent): up to 3 `more` planes, each cutting every
    * piece the ones before made; `hold` seconds the pieces hang together (0.14 to 0.6, default 0.14); `part` m/s apart across
    * the cut (default 0.55) and `slide` m/s along it (default 1.9). Left out, a slice is exactly the plain one.
+   * `hinge` (gore/peel.ts, the banana peel): the cut stops at its low end (`at`, a world point; default his trunk's line at
+   * the kill point's height, kept in his belly) and he comes apart as three pieces: his hips and legs, and two tops that
+   * stay joined to them there and fold out from the cut, up to `angle` radians (default 2.0, at most 2.6), turned out at
+   * `spin` rad/s as they let go (default 2.4, at most 5). `more` is not used with it. `reveal`: the cut torn open (the
+   * skin's lip turned out along both edges, his ribs cut through on the cut faces, organs and guts out of the opening, a
+   * fountain); with `vaporize`, sparks and a burnt glow and nothing that bleeds.
    */
-  sliceOpts?: { more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number };
+  sliceOpts?: {
+    more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number;
+    hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
+    reveal?: boolean;
+  };
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */

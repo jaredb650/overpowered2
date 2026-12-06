@@ -105,6 +105,13 @@ export interface KillSpec {
   hold?: number;
   part?: number;
   slide?: number;
+  /**
+   * The banana peel (gore/peel.ts): the cut stops at its low end (`at` on him; default his trunk's line at the kill point's
+   * height) and he comes apart as his hips and legs and two tops that fold out from it, up to `angle` radians, turned out
+   * at `spin` rad/s. Not with `more`. `reveal`: the cut torn open (turned lip, ribs, organs, guts, a fountain).
+   */
+  hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
+  reveal?: boolean;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
