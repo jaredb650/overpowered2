@@ -55,7 +55,12 @@ describe('a hit on the wire', () => {
     // The world's own sources keep their numbers: the new ones come after 'coop'.
     const coop = packHit(round({ source: 'coop' }))[9] as number;
     expect(packHit(round({ source: 'kickDash' }))[9]).toBe(coop + 1);
+    expect(packHit(round({ source: 'wallSplat' }))[9]).toBe(coop + 7);
     expect(packHit(round({ source: 'bodyBowl' }))[9]).toBe(coop + 8);
+    // wallSplat encodes impact speed in tenths of m/s inside `force` (e.g. 43 m/s -> 430).
+    const splat = unpackHit(JSON.parse(JSON.stringify(packHit(round({ type: 'crush', source: 'wallSplat', force: 430 })))))!;
+    expect(splat.source).toBe('wallSplat');
+    expect(splat.force).toBeCloseTo(430, 5);
   });
 
   it('is small: a hit and what the host found of it are under 100 bytes of JSON, a tenth of the old event', () => {

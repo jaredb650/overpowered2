@@ -9,7 +9,7 @@ import { HumanoidBone as B } from '../characters/rig';
 import { isDart, type CharacterInstance, type Ctx, type DamageInfo, type SurfaceImpact, type WoundHit } from '../core/contracts';
 import { clamp, lerp, rand } from '../core/math';
 import { raySkin } from './surface';
-import { edgeOf, STAB_HOLE, stabHoles } from './stabHole';
+import { alignStabFrame, snapStabToSkin, stabConfigOf, stabScale, type StabConfig } from './stabHole';
 import { bladeGashes, bladeLine, GASH, newGashLine } from './bladeGash';
 import { isKatanaSource } from '../audio/severSound';
 import { CAVITY, CavitationTuning, cavityGirth, cavityOf, cavitySize, mergePellets, PELLET_CAVITY, PELLET_SWELLS, pelletWeight, type CavityHold, type PelletHit, type PelletSwell } from './cavitation';
@@ -224,6 +224,15 @@ export class WoundPlanner {
   gashed = false;
   /** Whether the last hit opened a heavy wound (crater, large exit, gash, fracture, or merged small-arms crater). */
   openedHeavy = false;
+  /** Exit wound placed by the last bullet hit, so Gore can attach a pouring emitter to the far side too. */
+  exitPlaced = false;
+  exitBone = -1;
+  readonly exitPoint = new THREE.Vector3();
+  exitRadius = 0;
+  /** Bone and contact point struck by the last explosive blast (which has no bone on DamageInfo). */
+  blastPlaced = false;
+  blastBone = -1;
+  readonly blastPoint = new THREE.Vector3();
 
   constructor(
     private readonly ctx: Ctx,
@@ -254,8 +263,8 @@ export class WoundPlanner {
     _hit.depth = depth;
     _hit.ragged = ragged;
     // A gash that level 0 turned into paint is only a mark.
-    // A stab's puncture and exit are drawn long too (stabSlot).
-    _hit.along = length > 0 && (kind === WoundKind.gash || kind === WoundKind.hole || kind === WoundKind.exit) ? _along : undefined;
+    // A stab's puncture, exit, and energy-blade sear are drawn long too (stabSlot).
+    _hit.along = length > 0 && (kind === WoundKind.gash || kind === WoundKind.hole || kind === WoundKind.exit || kind === WoundKind.sear) ? _along : undefined;
     _hit.length = length;
     _hit.maxRadius = maxRadius;
     on.wound(_hit);
@@ -264,6 +273,7 @@ export class WoundPlanner {
     if (
       kind === WoundKind.crater
       || kind === WoundKind.gash
+      || kind === WoundKind.sear
       || (kind === WoundKind.exit && radius >= 0.025)
       || on.lastWoundPromoted === true
     ) {
@@ -336,7 +346,12 @@ export class WoundPlanner {
     } else if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
     // Inward from the far side, so the slot starts at the skin it comes out of.
     _n.copy(dir).negate();
-    this.cut(on, WoundKind.exit, bone, _q, _n, exit * size, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
+    const exitR = exit * size;
+    this.cut(on, WoundKind.exit, bone, _q, _n, exitR, bite.depth * 0.7, bite.ragged, 0, undefined, exitSurface);
+    this.exitPlaced = true;
+    this.exitBone = bone;
+    this.exitPoint.copy(_q);
+    this.exitRadius = exitR;
     if (!machine) this.ctx.fx.bloodHit(_q, dir, exit > 0.05 ? 1.2 : 0.7);
   }
 
@@ -352,18 +367,26 @@ export class WoundPlanner {
   }
 
   /**
-   * The katana's stab (gore/stabHole.ts): a clean slot, taller than wide, along the blade's edge where it went in, and the same
-   * where its point came out of the far side of him, found along the blade's line. A puncture and an exit drawn long, so their
-   * sides are straight and their ends pointed, and the skin, what he wears and the meat under them are cut away.
+   * A blade stab (gore/stabHole.ts): a clean slot along the blade's edge where it went in, sized to the blade
+   * (`katana` 3×6 cm or `knife` 1.5×3 cm), and where its point came out of the far side when `cfg.through` is set.
+   * For energy-blade stabs (`cfg.energy`), cuts a dry burnt glowing `WoundKind.sear` slot instead of a bleeding hole.
    */
-  private stabSlot(on: Flesh, info: RigInfo, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number): void {
-    const S = STAB_HOLE.slot;
-    edgeOf(dir, _along);
-    this.cut(on, WoundKind.hole, bone, point, dir, S.radius * size, S.depth, 0.08, S.half * size);
-    if (!this.exitOf(info, on.bones, bone, point, dir, _q)) return;
-    _n.copy(dir).negate();
-    edgeOf(dir, _along);
-    this.cut(on, WoundKind.exit, bone, _q, _n, STAB_HOLE.exit.radius * size, S.depth, 0.15, STAB_HOLE.exit.half * size);
+  private stabSlot(
+    char: CharacterInstance, info: RigInfo, bone: number, point: THREE.Vector3, dir: THREE.Vector3, size: number, cfg: StabConfig,
+  ): void {
+    const spec = cfg.spec;
+    const S = spec.slot;
+    if (cfg.snap) snapStabToSkin(char, bone, point, dir, 0.025 * size, _p, _n);
+    else { _p.copy(point); _n.copy(dir); }
+    alignStabFrame(_n, cfg.edge, _dir, _along);
+    const entryKind = cfg.energy ? WoundKind.sear : WoundKind.hole;
+    this.cut(char, entryKind, bone, _p, _dir, S.radius * size, S.depth, 0.08, S.half * size);
+    if (!cfg.through) return;
+    if (!this.exitOf(info, char.bones, bone, _p, _dir, _q)) return;
+    _n.copy(_dir).negate();
+    alignStabFrame(_dir, cfg.edge, _a, _along);
+    const exitKind = cfg.energy ? WoundKind.sear : WoundKind.exit;
+    this.cut(char, exitKind, bone, _q, _n, spec.exit.radius * size, S.depth, 0.15, spec.exit.half * size);
   }
 
   /**
@@ -416,7 +439,12 @@ export class WoundPlanner {
     const s = clamp(severity, 0, 1);
     const radius = lerp(0.045, 0.185, s) * size;
     _along.copy(d.dir);
-    if (s > 0.16) this.cut(char, WoundKind.crater, bone, _p, _along, radius, lerp(0.045, 0.15, s), 1);
+    if (s > 0.16) {
+      this.cut(char, WoundKind.crater, bone, _p, _along, radius, lerp(0.045, 0.15, s), 1);
+      this.blastPlaced = true;
+      this.blastBone = bone;
+      this.blastPoint.copy(_p);
+    }
     if (!machine) this.cut(char, WoundKind.burn, bone, _p, _along, radius * 1.8 + 0.04, 0.05, 1);
     const pieces = Math.round(lerp(3, 9, s));
     for (let i = 0; i < pieces; i++) {
@@ -492,6 +520,11 @@ export class WoundPlanner {
     this.broke = false;
     this.openedHeavy = false;
     this.gashed = false;
+    this.exitPlaced = false;
+    this.exitBone = -1;
+    this.exitRadius = 0;
+    this.blastPlaced = false;
+    this.blastBone = -1;
     const info = rigInfo(char.rig);
     const size = (char.rig.height / 1.85) ** 0.7;
     const machine = this.isMachine(char);
@@ -511,10 +544,13 @@ export class WoundPlanner {
     if (bone < 0) return;
     char.bones[bone]!.updateWorldMatrix(true, false);
     if (d.type === 'slash') {
-      // A katana's stab in the trunk is a hole through him (gore/stabHole.ts), not a cut on the skin.
-      // A katana's stab in the trunk: its skin and what he wears are cut where it goes in and where it comes out (`stabSlot`),
-      // so the bore between them (gore's `stabHole`) shows daylight; the bore alone opens what is inside, not the skin.
-      if (!machine && stabHoles({ type: d.type, source: d.source, vaporize: d.vaporize, bone })) this.stabSlot(char, info, bone, point, d.dir, size);
+      // A stab wound (gore/stabHole.ts): katana thrusts in the trunk or limbs (scaled to limb size), or explicit execution
+      // stabs (knife or katana, trunk/neck/head, steel or energy). Cuts entry (and exit if `through`) slots sized to the blade.
+      const stabCfg = !machine ? stabConfigOf({ type: d.type, source: d.source, vaporize: d.vaporize, bone, stab: d.stab }) : null;
+      if (stabCfg) {
+        const stabSize = stabCfg.explicit ? size : size * stabScale(bone, char.rig.bones[bone]?.hit?.radius);
+        this.stabSlot(char, info, bone, point, d.dir, stabSize, stabCfg);
+      }
       // The katana's cut along its blade's line, the whole way across what it met (bladeGash.ts); the energy blade's is its
       // glowing seam (gore's `wound`), no cut.
       else if (!machine && bladeGashes(d)) {

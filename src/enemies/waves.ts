@@ -98,6 +98,13 @@ function capped(r: RosterEntry, counts: Map<EnemyId, number>, growth: number): b
   return r.cap !== undefined && (counts.get(r.id) ?? 0) >= r.cap * growth;
 }
 
+/** Enemies alive that still count for a wave: all of them but a man only waiting to fall (`Enemy.doomed`). */
+export function standing(alive: readonly { readonly doomed?: boolean }[]): number {
+  let n = 0;
+  for (let i = 0; i < alive.length; i++) if (!alive[i]!.doomed) n++;
+  return n;
+}
+
 export class Waves implements WaveSystem {
   wave = 0;
   phase: WavePhase = 'intermission';
@@ -290,7 +297,8 @@ export class Waves implements WaveSystem {
   private checkClear(): void {
     const { manager, ctx } = this;
     if (this.queueCursor < this.queue.length || this.bossIds.length > 0) return;
-    if (manager.alive.length > 0 || manager.bossDying || this.holdsClear()) return;
+    // A man given his death blow and only waiting to fall (`Enemy.doomed`) does not hold the wave open.
+    if (standing(manager.alive) > 0 || manager.bossDying || this.holdsClear()) return;
     const bonus = 500 + 150 * this.wave;
     ctx.audio.play('wave_clear');
     ctx.world.objects.setReactorState('stable');

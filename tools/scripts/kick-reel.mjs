@@ -7,7 +7,7 @@
 //   REEL=1 node <main checkout>/tools/clip.mjs --port <yours> --url "/?map=range" --script tools/scripts/kick-reel.mjs \
 //     --seconds 1 --w 1440 --h 900 --dpr 2 --timeout 900 --out tools/out/review/kicks-final/reel-1.mp4
 //
-// REEL = 1 (ground), 2 (air), 3 (wall and parkour), 4 (bodies, kills and the burst), live (the flying side kick on a live
+// REEL = 1 (ground), 2 (air), 3 (wall and parkour), 4 (bodies, kills and the burst), kgKnee / kgWall / kgDive / kgSide / kgDash (kill gore, 2026-12-06), live (the flying side kick on a live
 // trooper, 2026-12-06). REEL_ONLY=<name,...> plays some scenes of
 // the chapter. --seconds 1 makes the clip exactly as long as the chapter (clip.mjs records until `during` returns).
 // `during` returns, per scene, when it started (seconds into the chapter), its hits, kills and burst count.
@@ -139,6 +139,77 @@ const OWN = {
   killKnee: async (h, pg) => air(h, pg, 'back', 2.6, -0.1, 0, 20),
   /** A dive kick that kills. */
   killDive: async (h, pg) => air(h, pg, null, 4.5, -0.1, 0, 20),
+  /** A flying side kick that kills (kill gore, 2026-12-06). */
+  killSide: async (h, pg) => air(h, pg, 'forward', 8, -0.08, 0, 20),
+  /** A flying knee that kills a trooper 3.8 m off the room's east wall, facing it: the body flies into the wall and bursts. */
+  killKneeWall: async (h, pg) => {
+    await pg.ev(() => {
+      const kp = window.kp;
+      const r = window.__op2.ctx.physics.raycast(new kp.V(20, 1, 0), new kp.V(1, 0, 0), 30);
+      const wall = r ? r.distance + 20 : 31;
+      kp.wallX = wall;
+      const e = kp.man(wall - 3.8, 0);
+      e.health = 20;
+      window.pg.put(wall - 6.4, 0, -0.1, -Math.PI / 2);
+    });
+    await h.sleep(3000);
+    await pg.ev(() => {
+      window.kp.mark();
+      const P = window.__op2.ctx.player;
+      P.launch(new P.velocity.constructor(0, 6.5, 0));
+    });
+    await h.sleep(160);
+    await pg.sim('back', true);
+    await pg.tap('melee');
+    await h.sleep(250);
+    await pg.sim('back', false);
+  },
+  /**
+   * The free launches, side by side (2026-12-06): from the same spot and the same standing jump, F at the top of it, first with
+   * no keys (the dive kick's lurch), then with W (the flying side kick's burst and brake). Each one's press-to-landing
+   * distance and fastest flat speed go in `window.reel.launches` and on the caption.
+   */
+  freeLaunch: async (h, pg) => {
+    const one = async (key, label) => {
+      await pg.ev(() => { pg.put(0, 14, -0.05); });
+      await h.sleep(700);
+      await pg.ev(l => {
+        const { ctx } = window.__op2;
+        const P = ctx.player;
+        window.kp.mark();
+        P.launch(new P.velocity.constructor(0, 9.5, 0));
+        const R = window.reel;
+        R.launch = { label: l, z0: null, peak: 0, t0: 0, done: false };
+        const watch = () => {
+          const L = R.launch;
+          if (!L || L.done) return;
+          if (L.z0 !== null) {
+            L.peak = Math.max(L.peak, Math.hypot(P.velocity.x, P.velocity.z));
+            if (P.grounded) {
+              L.done = true;
+              L.metres = +(L.z0 - P.position.z).toFixed(2);
+              L.seconds = +(ctx.time.elapsed - L.t0).toFixed(3);
+              L.peak = +L.peak.toFixed(1);
+              (R.launches ??= []).push({ label: L.label, metres: L.metres, seconds: L.seconds, peak: L.peak });
+              document.getElementById('reel-cap').textContent = R.launches.map(x => `${x.label}: ${x.metres} m`).join('   ·   ');
+              return;
+            }
+          }
+          requestAnimationFrame(watch);
+        };
+        requestAnimationFrame(watch);
+      }, label);
+      // The top of the jump (9.5 m/s up at 32 m/s²: 0.30 s).
+      await h.sleep(290);
+      await pg.ev(() => { const P = window.__op2.ctx.player; const L = window.reel.launch; L.z0 = P.position.z; L.t0 = window.__op2.ctx.time.elapsed; });
+      if (key) await pg.sim(key, true);
+      await pg.tap('melee');
+      await h.sleep(900);
+      if (key) await pg.sim(key, false);
+    };
+    await one(null, 'Dive kick');
+    await one('forward', 'Flying side kick');
+  },
 };
 
 /** An air kick: a trooper `far` ahead (and `side` right), a jump (6.5 m/s up), then the key and F 0.16 s later. */
@@ -241,6 +312,31 @@ const CHAPTERS = {
   feet: { name: 'Feet kicked out from under him', scenes: [
     ['sweepFeet', 'Leg sweep (crouch + D + F): his feet go out, he falls where he stood'],
     ['ledgeFeet', 'Ledge kick hooking him at the lip: feet out, off the edge'],
+  ] },
+  // Kill gore (owner, 2026-12-06): a flying kick that kills tears the man apart; the flying knee launches comically hard.
+  kgKnee: { name: 'Flying knee kills, open floor', scenes: [
+    ['killKnee', 'Flying knee kill: launched at 43 m/s, chest punched through', 400, 'chest'],
+    ['killKnee', 'Flying knee kill: head bursts', 400, 'head'],
+    ['killKnee', 'Flying knee kill: limbs torn off', 400, 'limbs'],
+    ['killKnee', 'Flying knee kill: a limb and the chest', 400, 'mix'],
+  ] },
+  kgWall: { name: 'Flying knee kills into a wall', scenes: [
+    ['killKneeWall', 'Flying knee kill into the wall: the wall gibs him'],
+    ['killKneeWall', 'Flying knee kill into the wall (again)', 400, 'limbs'],
+  ] },
+  kgDive: { name: 'Dive kick kills', scenes: [
+    ['killDive', 'Dive kick kill: head bursts', 400, 'head'],
+    ['killDive', 'Dive kick kill: chest punched through', 400, 'chest'],
+  ] },
+  kgSide: { name: 'Flying side kick: kills and the free launch', scenes: [
+    ['killSide', 'Flying side kick kill: limbs torn off', 400, 'limbs'],
+    ['killSide', 'Flying side kick kill: the roll'],
+    ['freeLaunch', 'Free launch from the top of a jump: dive kick, then side kick'],
+  ] },
+  kgDash: { name: 'Dash and boost kick kills', scenes: [
+    ['dash', 'Dash kick kill: limbs torn off', 1, 'limbs'],
+    ['dash', 'Dash kick kill: head bursts', 1, 'head'],
+    ['boost', 'Boost kick kill (Jump Jet): the roll', 1],
   ] },
   live: { name: 'Flying side kick on a live trooper', scenes: [
     ['side', 'Flying side kick: a live trooper (400 health), open floor'],
@@ -364,12 +460,13 @@ export async function during(page, h) {
   await page.evaluate(([j, k]) => { if (j) window.reelJump = j; if (k) window.reelKick = k; }, [process.env.REEL_JUMP, process.env.REEL_KICK]);
   const t0 = Date.now();
   const out = [];
-  for (const [key, title, hp = 400] of C.scenes) {
+  for (const [key, title, hp = 400, gore = ''] of C.scenes) {
     if (only.length && !only.includes(key)) continue;
     const scene = sceneOf(chapter, key);
     if (!scene) throw new Error(`no scene ${key}`);
     const at = (Date.now() - t0) / 1000;
-    await page.evaluate(([c, t, n]) => { window.kpHealth = n; window.reel.begin(c, t); }, [`${chapter} · ${C.name}`, title, hp]);
+    // A row's fourth entry makes a flying kick's kill tear him that way (the lab's `flags.kickGore`; empty: the roll).
+    await page.evaluate(([c, t, n, g]) => { window.kpHealth = n; window.__lab.flags.kickGore = g; window.reel.begin(c, t); }, [`${chapter} · ${C.name}`, title, hp, gore]);
     let error = null;
     try {
       await scene(hh, pg);
@@ -382,6 +479,9 @@ export async function during(page, h) {
     const got = await page.evaluate(() => ({
       hits: window.kp.hits.map(x => `${x.man}:${x.source}:${x.amount}`), kills: window.kp.kills.map(x => `${x.man}:${x.source}`),
       bursts: window.reel.bursts, sounds: window.reel.sounds, moves: [...new Set(window.kp.log.map(r => r.kick).filter(Boolean))],
+      // The kill gore the damage model found (kickGore.ts packed: kind 1 limbs, 2 head, 3 chest, 4 mix; limbs from bit 3).
+      kickGore: window.__op2.ctx.enemies.model?.foundKill?.kickGore ?? 0, gibs: window.__op2.ctx.enemies.model?.kickKills?.stats.gibs ?? 0,
+      launches: window.reel.launches ?? undefined,
     }));
     await page.evaluate(() => window.reel.end());
     out.push({ key, title, at: +at.toFixed(2), ...got, ...(error ? { error } : {}) });

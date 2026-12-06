@@ -124,6 +124,24 @@ export interface DamageInfo {
     more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number;
     hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
     reveal?: boolean;
+    /**
+     * A many-plane cut (`more`) held as the katana multi-slash holds its pieces (gore/sliced.ts `HeldSlice`): a seam on every
+     * line, the lines spraying one after another `step` s apart (highest first, the slice spray and its hiss), starting
+     * `lead` s before the pieces part at `hold`, then the multi-slash's parting with his real insides. `lines`: drawn and
+     * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
+     */
+    spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+  };
+  /**
+   * An explicit stab wound (gore/stabHole.ts): blade size (`katana` 3×6 cm or `knife` 1.5×3 cm), whether it bores
+   * all the way through (`through`), optional world-space slot long-axis (`edge`), and optional nearest-skin snap (`snap`)
+   * for joints such as the neck/collar notch.
+   */
+  stab?: {
+    blade: 'katana' | 'knife';
+    through?: boolean;
+    edge?: THREE.Vector3;
+    snap?: boolean;
   };
 }
 
@@ -512,7 +530,9 @@ export interface CharacterInstance {
    */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
   /** `depth` over 1 (to 2): a steeper wall, open nearly to its edge. `ragged` 0 clean to 1 torn (0.6 if left out). */
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
+  /** Closes the openings `boreThrough` was given `tag` for (the oldest of a body's stab holes, gore/stabHole.ts). */
+  closeOpenings?(tag: number): boolean;
   openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
@@ -542,6 +562,8 @@ export interface CharacterInstance {
     skipBrain?: boolean;
     planePoint?: THREE.Vector3;
     planeNormal?: THREE.Vector3;
+    /** Several cut planes (a many-plane katana execution cut): a bone is culled only when every plane culls it. */
+    planes?: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[];
     keepSkinning?: boolean;
   }): THREE.BufferGeometry | null;
   /** Returns the instance to its pool, restored to pristine state. */
@@ -557,7 +579,7 @@ export interface SeveredLimb {
   wound(hit: WoundHit): void;
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;
@@ -701,8 +723,10 @@ export interface GoreSystem extends GameSystem {
   /**
    * A cut throat: a wide flat fan of blood out of the front of his neck along `dir` in `beats` (3) beats over 0.6 s reaching
    * `reach` (1.2) m, an arterial rope for 2.5 s, a sheet on a wall, drops on the floor. `vaporize`: sparks and embers, no blood.
+   * `pulse`: no fan. A heartbeat instead (gore/katana.ts `KatanaGoreTuning.pulse`): one or two jets and the rope pumped on
+   * each beat, each weaker, following his neck, and the blood pouring down his front (the katana disarm's man on his knees).
    */
-  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void;
   /** The blood shake: a line of drops `length` m along `dir` on the floor under `from`, six drops in the air; `scorch` a mark that fades in 2 s, with sparks. */
   flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
   /**
@@ -758,7 +782,7 @@ export interface GoreSystem extends GameSystem {
    * Throws a whole body as one, at the speed `impulse` (newton-seconds) gives its mass: a character gore has (dead, or down
    * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
    */
-  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
+  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number, max?: number): boolean;
   /**
    * Holds a loose piece (a corpse hit, e.g. `SeverResult.limb`) by its bone at the world point `at` this frame: the bone is
    * driven there and the rest of the piece comes with it, gravity off. `at` null lets go, every part at `velocity` (m/s).
@@ -830,7 +854,20 @@ export interface GoreSystem extends GameSystem {
   queryHeldSlices?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[];
   /** Adds a follow-up cut plane onto a held sliced body (returns true when accepted and split). */
   addSliceCut?(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean;
+  /**
+   * Stages a body's live armour plates / worn helmets ahead of the next `slice(char, ...)` call: crossed plates stay seated
+   * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
+   */
+  queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
   clear(): void;
+}
+
+/** One live plate or worn helmet staged for `GoreSystem.queueSlicePlates`. */
+export interface SlicePlate {
+  readonly mesh: THREE.Mesh;
+  readonly bone: number;
+  readonly burst: boolean;
+  readonly onBurst?: (clone: THREE.Mesh) => void;
 }
 
 export interface HeldSliceTarget {

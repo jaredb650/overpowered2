@@ -44,7 +44,7 @@ import { KATANA } from '../../../../weapons/viewmodels/models/sword';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { ExecScene, HandKey, KatanaTurn, KillSpec, SceneApi, StepKey } from '../scene';
 import {
-  OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS,
+  OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, SWING_PEAK,
   shakeCue, shakeCues, swingCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft, shakeLength, shakeRightOut, shakeTurn,
   type ShakeHold,
 } from './katanaShake';
@@ -84,6 +84,16 @@ export const LENGTH = shakeLength(SHAKE_START);       // 2.10
 /** Victim yaw (rad) over the glide: strictly side-on facing screen left (-X), neck pointing straight left. */
 export const VICTIM_YAW = -Math.PI / 2;
 
+/**
+ * Seconds the overhead chop's downward whoosh peaks before `KILL` (1.255 s): ahead of `katana_behead_full` so the
+ * heavy downward swoosh is heard cleanly as the blade drops onto his neck, not buried under the kill sound.
+ */
+export const SWING_LEAD = 0.05;
+export const SWING_VOLUME = 1.6;
+/** Bright heavy air rush over `katana_swing_heavy`, pitched slightly down for downward weight (peaks ~0.05 s in). */
+export const SWING_AIR = { id: 'katana_cleave_air', peak: SWING_PEAK.katana_cleave, pitch: 0.85, volume: 2.6 } as const;
+/** Deep air-displacement underlayer pitched down (raw peak ~0.06 s -> ~0.085 s at 0.72 pitch, aligned with `KILL - SWING_LEAD`). */
+export const SWING_LOW = { id: 'katana_whoosh_low', peak: 0.085, pitch: 0.72, volume: 2.8 } as const;
 /**
  * The kill's sound (audio/catalog.ts, owner 2026-12-06): the owner's own beheading (`katana_behead`) with the beheading's
  * built layers under it 5 dB down (`katana_behead_layers`), as one stack, heard over everything else at the kill.
@@ -1087,8 +1097,11 @@ const scene: ExecScene = {
     { t: 0.62, sound: 'ragdoll_bump', at: 'sternum', pitch: 1.15, volume: 0.75 },
     { t: 0.85, sound: 'gear_rustle', at: 'nape', volume: 0.5 },
     { t: 0.88, sound: 'katana_guard_raise', at: 'nape' },
-    // The overhead chop's swing (the katana's cleave), peaking as the blade goes through his neck at KILL.
-    ...swingCues(KILL, 'katana_cleave', { at: 'nape', volume: 0.7 }),
+    // The overhead chop's heavy downward whoosh, peaking `SWING_LEAD` (0.05 s) before the chop lands at `KILL`,
+    // so the big swoosh as the blade drops is heard cleanly ahead of `katana_behead_full`.
+    ...swingCues(KILL - SWING_LEAD, 'katana_swing_heavy', { volume: SWING_VOLUME }),
+    { t: +(KILL - SWING_LEAD - SWING_LOW.peak).toFixed(3), sound: SWING_LOW.id, pitch: SWING_LOW.pitch, volume: SWING_LOW.volume },
+    { t: +(KILL - SWING_LEAD - SWING_AIR.peak).toFixed(3), sound: SWING_AIR.id, pitch: SWING_AIR.pitch, volume: SWING_AIR.volume },
     // `sever` runs before `kill` on the kill frame: the head off, the beheading sound, the blood (energy: sparks).
     { t: KILL, call: 'sever' },
     { t: KILL, kick: [-0.05, 0] },

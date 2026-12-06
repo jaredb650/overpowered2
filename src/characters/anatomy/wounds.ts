@@ -30,6 +30,8 @@ export const WoundKind = {
   graze: 5,
   /** Machines: the plating is punched in. Nothing to see behind it, so nothing is removed. */
   dent: 6,
+  /** Energy blade: charred and glowing, nothing bleeds. */
+  sear: 7,
 } as const;
 export type WoundKindId = (typeof WoundKind)[keyof typeof WoundKind];
 
@@ -152,7 +154,10 @@ export class WoundBook {
 
   private recount(): void {
     let open = 0;
-    for (let i = 0; i < this.count; i++) if (cuts(this.kind(i)) || this.kind(i) === WoundKind.gash) open++;
+    for (let i = 0; i < this.count; i++) {
+      const k = this.kind(i);
+      if (cuts(k) || k === WoundKind.gash || k === WoundKind.sear) open++;
+    }
     this.open = open;
     this.onCount(this.count);
   }
@@ -170,7 +175,7 @@ export class WoundBook {
   /** Whether wound `i` takes `kind` into itself. */
   private accepts(i: number, kind: number): boolean {
     const mine = this.kind(i);
-    if (kind === WoundKind.gash || mine === WoundKind.gash) return false;
+    if (kind === WoundKind.gash || mine === WoundKind.gash || kind === WoundKind.sear || mine === WoundKind.sear) return false;
     if (cuts(kind)) return cuts(mine);
     return kind === mine;
   }

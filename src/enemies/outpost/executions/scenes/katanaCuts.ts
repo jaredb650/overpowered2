@@ -1,15 +1,19 @@
 /**
  * Execution `katanaCuts`, the thousand cuts (docs/proposals/katana-executions.md section 7.5).
  * Six one-handed zig-zag cuts in under half a second, each leaving an afterimage streak and a thin cut line on him;
- * then a still pause with the sword held high while he breathes and trembles with the lines on him; then a shudder and
- * he comes apart along the real cut planes (A, B, C, D standing; A, B, C kneeling; E is a line only), followed by the
- * blood shake (scenes/katanaShake.ts). 1.85 s, for `stand` and `kneel`.
+ * then a still pause with the sword held high while he breathes and trembles with the lines on him; then a shudder, he
+ * is cut along the real planes (A, B, C, D standing; A, B, C kneeling; E is a line only) and held together as the katana
+ * multi-slash holds its pieces: every line sprays blood in turn, highest first, with the slice spray's hiss, and then
+ * the pieces slide apart off each other with his insides showing (gore's `HeldSlice`, `KillSpec.spray`). The energy
+ * blade's lines glow and throw sparks with a sizzle, and its pieces burn away. Then the blood shake
+ * (scenes/katanaShake.ts). 2.07 s, for `stand` and `kneel`.
  *
  * Four parts in the order they play:
  *   1. THE WIND-UP   (0.18 to 0.36)  one-handed rise over the right shoulder, then still (0.32 to 0.36)
  *   2. THE SIX CUTS  (0.36 to 0.81)  six 0.05 s plane arcs with 0.03 s edge turns between them; Cut 6 stops dead
- *   3. THE PAUSE     (0.81 to 1.22)  blade held still in the world; precut at 0.86; shudder at 1.08; kill at 1.14
- *   4. THE SHAKE     (1.22 to 1.85)  katanaShake.ts, given the pause pose
+ *   3. THE PAUSE     (0.81 to 1.44)  blade held still in the world; precut at 0.86; shudder at 0.93; cut and held at
+ *                                     1.00; the lines spray 1.02 to 1.22, 0.05 s apart; the pieces part at 1.32
+ *   4. THE SHAKE     (1.44 to 2.07)  katanaShake.ts, given the pause pose
  */
 import * as THREE from 'three';
 import { inOut, seg } from '../../../../weapons/viewmodels/curves';
@@ -42,13 +46,21 @@ export const STOP = BURST_START + 5 * CUT_STEP + CUT_LEN; // 0.81
 /** Ribbon off and gore precut prepared while he stands with the lines on him. */
 export const PRECUT_AT = 0.86;
 /** First shudder near the end of the pause. */
-export const SHUDDER_AT = 1.08;
-/** The kill: he comes apart along the real planes. */
-export const KILL = 1.14;
-/** Blood shake starts after the pieces begin sliding apart. */
-export const SHAKE_AT = 1.22;
-export const DRAW = 1.68;
-export const LENGTH = 1.85;
+export const SHUDDER_AT = 0.93;
+/** The kill: he is cut along the real planes and held together (`KILL_HOLD`) while the lines spray. */
+export const KILL = 1.0;
+/** Seconds the pieces hang together after the kill, and how long before the parting the first line sprays. */
+export const KILL_HOLD = 0.32;
+export const SPRAY_LEAD = 0.3;
+/** Seconds between one line's spray and the next (highest first: E, A and C, B, D). */
+export const SPRAY_STEP = 0.05;
+/** The first line sprays; the pieces slide apart. */
+export const SPRAY_AT = +(KILL + KILL_HOLD - SPRAY_LEAD).toFixed(3); // 1.02
+export const PART_AT = +(KILL + KILL_HOLD).toFixed(3); // 1.32
+/** Blood shake once the parting has read (its sweep crosses the screen, so it waits 0.12 s for the pieces to slide). */
+export const SHAKE_AT = 1.44;
+export const DRAW = 1.9;
+export const LENGTH = 2.07;
 
 // ---------------------------------------------------------------------------------------------
 // The five planes (his body axes: x his left / screen right, y up, z his front)
@@ -68,9 +80,14 @@ export const PLANE_D: SlicePlane = { at: 'hips', off: [0, -0.22, 0], normal: [0,
 export const PLANES_STAND: readonly SlicePlane[] = [PLANE_A, PLANE_C, PLANE_B, PLANE_D];
 export const PLANES_KNEEL: readonly SlicePlane[] = [PLANE_A, PLANE_C, PLANE_B];
 
-/** Kill specs: standing splits on A, C, B, D; kneeling splits on A, C, B. */
-// `hold`: gore's own went to 0.22 s (dev's multi-slash); this scene was timed on 0.14 (`SHAKE_AT`), so it keeps it.
-const KILL_BASE = { type: 'slash', region: 'chest', at: 'sternum', dir: [0, -0.3, -1] as V3, force: 10, over: 100, slice: PLANE_A, hold: 0.14 } as const;
+/**
+ * Kill specs: standing splits on A, C, B, D; kneeling splits on A, C, B. Held `KILL_HOLD` s as the multi-slash holds its
+ * pieces, every line (E too, which is not cut) spraying in turn from `SPRAY_LEAD` s before they part.
+ */
+const KILL_BASE = {
+  type: 'slash', region: 'chest', at: 'sternum', dir: [0, -0.3, -1] as V3, force: 10, over: 100, slice: PLANE_A, hold: KILL_HOLD,
+  spray: { lead: SPRAY_LEAD, step: SPRAY_STEP, lines: [PLANE_E] },
+} as const;
 export const KILL_STAND: KillSpec = { ...KILL_BASE, more: [PLANE_C, PLANE_B, PLANE_D] };
 export const KILL_KNEEL: KillSpec = { ...KILL_BASE, more: [PLANE_C, PLANE_B] };
 
@@ -166,7 +183,7 @@ const ARC_PAD_OUT = 0.014;
  * - `a` metres forward along the plane from the foot of the eye,
  * - `b` metres up-right along Plane A's cut line `(0.6, 0.8, 0)` on his body,
  * - `th` angle of the blade from forward toward up-right (rad).
- * Keeps guard and tip 32–37 cm cleanly in front of the eye at both wind-up (0.32–0.36) and pause (0.81–1.22),
+ * Keeps guard and tip 32–37 cm cleanly in front of the eye at both wind-up (0.32–0.36) and pause (0.81–1.44),
  * with 0° blade roll, ~6° edge lead, >0.34 m arm sweep, and <28% wrist share.
  */
 interface PlaneATune {
@@ -483,7 +500,7 @@ function frame(api: SceneApi, t: number): void {
       return;
     }
 
-    // 3. THE PAUSE (0.81 to 1.22): capture Cut 6's exact stop pose and hold dead still while he breathes and splits.
+    // 3. THE PAUSE (0.81 to 1.44): capture Cut 6's exact stop pose and hold dead still while he breathes and splits.
     evalCutArc(api, 5, 1, _stopPose);
     stopped = true;
   }
@@ -500,6 +517,8 @@ const CALL = {
   drip1: 'cuts:drip1',
   drip2: 'cuts:drip2',
   kill: 'cuts:kill',
+  spray: 'cuts:spray',
+  part: 'cuts:part',
 } as const;
 const HIT_CALLS = [CALL.hit0, CALL.hit1, CALL.hit2, CALL.hit3, CALL.hit4, CALL.hit5] as const;
 
@@ -553,21 +572,29 @@ function cue(api: SceneApi, name: string): void {
     case CALL.hit5: playCutHit(api, CUT_SPECS[5]!); break;
     case CALL.precut:
       api.katana.trail(false);
-      api.precut(api.body === 'kneel' ? PLANES_KNEEL : PLANES_STAND);
+      // Worked out with his insides, as the held kill asks for it.
+      api.precut(api.body === 'kneel' ? PLANES_KNEEL : PLANES_STAND, { spray: true });
       break;
     case CALL.drip1:
     case CALL.drip2:
       if (!energy) ctx.audio.play('blood_drip', { position: api.point('sternum', _c) });
       break;
     case CALL.kill:
-      api.killNow(api.body === 'kneel' ? KILL_KNEEL : KILL_STAND);
+      // Cut and held still: gore sprays each line (blood and its hiss, or the energy blade's sparks) and parts them.
       api.point('sternum', _c);
+      api.killNow(api.body === 'kneel' ? KILL_KNEEL : KILL_STAND);
+      break;
+    case CALL.spray:
+      // The energy blade's lines sizzle as they spark (the blood's hiss is gore's own).
+      if (energy) ctx.audio.play('katana_energy_sear', { position: _c, pitch: 0.85, volume: 0.45 });
+      break;
+    case CALL.part:
       if (energy) {
         api.bodyDir([0, 0.2, 1], _d).normalize();
         ctx.fx.sparks(_c, _d, 16, SPARK);
         ctx.audio.play('katana_energy_sear', { position: _c, pitch: 1.2, volume: 0.4 });
       } else {
-        // He comes apart along every cut at once: the katana's slice kill.
+        // He slides apart along every line: the katana's slice kill.
         ctx.audio.play('katana_slice_kill', { position: _c, volume: 0.8 });
       }
       break;
@@ -612,7 +639,7 @@ const left: readonly HandKey[] = [
   { t: SHAKE_AT + 0.12, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open, ease: 'inOut' },
 ];
 
-const cues: readonly Cue[] = [
+const cues: readonly Cue[] = ([
   { t: 0.05, say: 'victim' },
   { t: 0.22, sound: 'gear_rustle' },
   ...[
@@ -627,12 +654,15 @@ const cues: readonly Cue[] = [
     ]),
   ].sort((a, b) => a.t - b.t),
   { t: PRECUT_AT, call: CALL.precut },
-  { t: 0.95, call: CALL.drip1 },
-  { t: 1.05, call: CALL.drip2 },
-  { t: KILL, shake: 0.2 },
+  { t: 0.89, call: CALL.drip1 },
+  { t: 0.96, call: CALL.drip2 },
+  { t: KILL, shake: 0.08 },
   { t: KILL, call: CALL.kill },
+  { t: SPRAY_AT, call: CALL.spray },
+  { t: PART_AT, shake: 0.2 },
+  { t: PART_AT, call: CALL.part },
   ...shakeCues(SHAKE_AT),
-];
+] as Cue[]).sort((a, b) => a.t - b.t);
 
 /**
  * Recovery turns between cuts + the blood shake's wind-up turn.
@@ -652,8 +682,8 @@ const turns: readonly { from: number; to: number }[] = [
  * Victim posture track:
  * - Never frozen while alive (every trunk bone moves >= 2 mm/frame with no dead streak > 0.15 s).
  * - Never overwrites `drop` (so kneeling stays kneeling!). Uses `sway` and `shift` plus `bend`, `roll`, `head`.
- * - During the pause (0.84 to 1.14), subtle breathing + slight tremble keeps him alive while staying inside
- *   gore's 2 cm `poseSlack` so the 0.86 precut is reused at 1.14.
+ * - During the pause (0.84 to 1.00), subtle breathing + slight tremble keeps him alive while staying inside
+ *   gore's 2 cm `poseSlack` so the 0.86 precut is reused at 1.00.
  */
 const victim: ExecScene['victim'] = [
   // Opening & wind-up: afraid, shifting weight slightly as the sword rises over the shoulder.
@@ -668,15 +698,13 @@ const victim: ExecScene['victim'] = [
   { t: 0.63, shape: { ...HANDS_HALF, sway: -0.008, shift: 0.01, bend: -0.05, roll: -0.08, head: -0.1, tremble: 0 }, rate: 30 },
   { t: 0.71, shape: { ...HANDS_LOW, sway: 0.008, shift: 0.0, bend: 0.05, roll: 0.08, head: 0.12, tremble: 0 }, rate: 30 },
   { t: 0.79, shape: { ...HANDS_LOW, sway: -0.006, shift: 0.008, bend: -0.04, roll: -0.07, head: -0.08, tremble: 0 }, rate: 30 },
-  // Pause (0.82 to 1.14): settles cleanly before 0.86 precut, breathes & trembles slightly, shudders at 1.08,
-  // and settles back within gore's 2 cm poseSlack by 1.14 so the precut is reused.
+  // Pause (0.82 to 1.00): settles cleanly before 0.86 precut, breathes & trembles slightly, shudders at 0.93,
+  // and settles back within gore's 2 cm poseSlack by 1.00 so the precut is reused.
   { t: 0.82, shape: { ...HANDS_LOW, sway: 0.0, shift: 0.004, bend: 0.01, roll: 0.0, head: 0.04, tremble: 0.25 }, rate: 60 },
-  { t: 0.89, shape: { ...HANDS_LOW, sway: 0.005, shift: 0.009, bend: 0.018, roll: -0.01, head: 0.055, tremble: 0.25 }, rate: 28 },
-  { t: 0.96, shape: { ...HANDS_LOW, sway: -0.005, shift: -0.001, bend: 0.002, roll: 0.01, head: 0.025, tremble: 0.25 }, rate: 28 },
-  { t: 1.03, shape: { ...HANDS_LOW, sway: 0.005, shift: 0.009, bend: 0.018, roll: -0.01, head: 0.055, tremble: 0.25 }, rate: 28 },
-  // 1.08: the shudder right before he comes apart, returning to the 0.86 pause pose by 1.14.
+  { t: 0.88, shape: { ...HANDS_LOW, sway: 0.005, shift: 0.009, bend: 0.018, roll: -0.01, head: 0.055, tremble: 0.25 }, rate: 28 },
+  // 0.93: the shudder right before he is cut, returning to the 0.86 pause pose by 1.00.
   { t: SHUDDER_AT, shape: { ...HANDS_LOW, sway: -0.004, shift: -0.001, bend: 0.022, roll: 0.012, head: 0.065, tremble: 0.45 }, rate: 32 },
-  { t: 1.12, shape: { ...HANDS_LOW, sway: 0.0, shift: 0.004, bend: 0.01, roll: 0.0, head: 0.04, tremble: 0.25 }, rate: 60 },
+  { t: 0.97, shape: { ...HANDS_LOW, sway: 0.0, shift: 0.004, bend: 0.01, roll: 0.0, head: 0.04, tremble: 0.25 }, rate: 60 },
 ];
 
 const scene: ExecScene = {

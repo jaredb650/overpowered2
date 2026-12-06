@@ -163,11 +163,11 @@ function toBind(a: ArchetypeData, bone: THREE.Bone, boneIndex: number, point: TH
  * Opens the skin of a body (gore overhaul 2, stage 1; anatomy/open.ts): what the three calls on a body and on a loose
  * limb share. Nothing on a machine, on anything that is not a humanoid, or with the layer switched off (`?underskin=0`).
  */
-function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number): boolean {
+function placeOpening(a: ArchetypeData, book: OpenBook, bone: THREE.Bone | undefined, boneIndex: number, shape: number, point: THREE.Vector3, dir: THREE.Vector3 | null, size: number, depth: number, char: number, ragged: number, tag = 0): boolean {
   if (!bone || !a.interior || a.def.rig !== 'humanoid' || !DevFlags.underSkin) return false;
   toBind(a, bone, boneIndex, point);
   const o = openSpec;
-  o.depth = depth; o.char = char; o.ragged = ragged;
+  o.depth = depth; o.char = char; o.ragged = ragged; o.tag = tag;
   const end = SEGMENT_END[boneIndex];
   if (shape === OpenShape.band && end !== undefined && a.flesh) {
     // A band right round the limb: its middle on the bone's own line, nearest the point, kept off the joints at each
@@ -249,7 +249,7 @@ function placeWound(a: ArchetypeData, book: SurfaceWoundBook, bone: THREE.Bone, 
     v.copy(hit.point).applyMatrix4(m).add(a.bindPositions[boneIndex]!);
     n.copy(hit.dir).transformDirection(m);
   }
-  spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze ? WoundKind.dent : hit.kind) as WoundKindId;
+  spec.kind = (!a.interior && hit.kind !== WoundKind.burn && hit.kind !== WoundKind.graze && hit.kind !== WoundKind.sear ? WoundKind.dent : hit.kind) as WoundKindId;
   spec.nx = n.x; spec.ny = n.y; spec.nz = n.z;
   spec.radius = hit.radius;
   spec.depth = hit.depth;
@@ -654,13 +654,14 @@ function bakeSkin(s: FarSkin, out: FarBuffers, vertex: number, index: number, ma
     let hole = 0;
     for (let q = 0; q < wounds; q++) {
       const o = w0 + q * WOUND_TEXELS * 4;
+      const wKind = Math.floor(d[o + 11]!) & 7;
       const r = d[o + 7]!;
       const dx = x - d[o]!, dy = y - d[o + 1]!, dz = z - d[o + 2]!;
       // Below the wound counts for more: blood runs down.
       const dist = Math.hypot(dx, dy > 0 ? dy : dy * 0.55, dz);
       // The skin shader's own reach for a stain (`STAIN_RADII`, `STAIN_MARGIN`), and it runs further on a wetter body.
       const reach = (r * STAIN_RADII + STAIN_MARGIN) * (1 + wet * 0.5);
-      if (dist < reach) stain = Math.max(stain, 1 - dist / reach);
+      if (wKind !== WoundKind.sear && wKind !== WoundKind.burn && wKind !== WoundKind.dent && dist < reach) stain = Math.max(stain, 1 - dist / reach);
       if (dist < r) hole = Math.max(hole, 1 - dist / r);
     }
     let mapBlood = 0;
@@ -1178,10 +1179,15 @@ export class Character implements CharacterInstance {
    * over 1 (to 2) makes the wall steeper, so the hole is open nearly to its edge. `ragged` 0 a clean edge to 1 torn (a
    * round's is 0.6): a scripted tunnel (gore/breaks.ts) asks for a clean, steep one.
    */
-  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6): boolean {
+  boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6, tag = 0): boolean {
     if (this.hidden[boneIndex]) return false;
-    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner.
-    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged));
+    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner. `tag`: whose it is, to close it by.
+    return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged, tag));
+  }
+
+  /** Closes the openings tagged `tag` (a stab hole's two bores, gore/stabHole.ts): the skin is whole there again. */
+  closeOpenings(tag: number): boolean {
+    return this.opened(this.opens.removeTag(tag) > 0);
   }
 
   /**
@@ -1989,6 +1995,11 @@ export class Character implements CharacterInstance {
     skipBrain?: boolean;
     planePoint?: THREE.Vector3;
     planeNormal?: THREE.Vector3;
+    /**
+     * Several cut planes (a katana execution's many-plane cut, gore/sliced.ts): a bone is culled only when every plane
+     * would cull it on its own. Takes the place of `planePoint`/`planeNormal`.
+     */
+    planes?: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[];
     keepSkinning?: boolean;
   }): THREE.BufferGeometry | null {
     if (this.a.def.rig !== 'humanoid' || !this.a.interior) return null;
@@ -2020,15 +2031,21 @@ export class Character implements CharacterInstance {
     // - faraway sealed cavities: neck/head culled on lower cuts (> 0.38*scale); hips/spine/chest culled on head/shin cuts (> 0.55*scale)
     const culledBone = new Uint8Array(rigLen);
     const extremityBone = new Uint8Array(rigLen);
-    const hasPlane = !!(opts?.planePoint && opts?.planeNormal);
+    const planeList = opts?.planes && opts.planes.length > 0
+      ? opts.planes
+      : opts?.planePoint && opts?.planeNormal ? [{ point: opts.planePoint, normal: opts.planeNormal }] : [];
     let pnx = 0, pny = 1, pnz = 0, pOff = 0, slabReach = Infinity;
-    if (hasPlane) {
+    // Many planes: a bone stays unless every plane culls it (`allCulled` counts the planes that did).
+    const allCulled = planeList.length > 1 ? new Uint8Array(rigLen) : null;
+    for (let pi = 0; pi < planeList.length; pi++) {
+      if (allCulled) culledBone.fill(0);
+      const plane = planeList[pi]!;
       const scale = this.rig.height / 1.85;
-      const pLen = opts!.planeNormal!.length();
-      pnx = pLen > 1e-6 ? opts!.planeNormal!.x / pLen : 0;
-      pny = pLen > 1e-6 ? opts!.planeNormal!.y / pLen : 1;
-      pnz = pLen > 1e-6 ? opts!.planeNormal!.z / pLen : 0;
-      pOff = pnx * opts!.planePoint!.x + pny * opts!.planePoint!.y + pnz * opts!.planePoint!.z;
+      const pLen = plane.normal.length();
+      pnx = pLen > 1e-6 ? plane.normal.x / pLen : 0;
+      pny = pLen > 1e-6 ? plane.normal.y / pLen : 1;
+      pnz = pLen > 1e-6 ? plane.normal.z / pLen : 0;
+      pOff = pnx * plane.point.x + pny * plane.point.y + pnz * plane.point.z;
       slabReach = 0.24 * scale;
       const extReach = 0.18 * scale;
       const extHit = 0.02 * scale;
@@ -2077,7 +2094,9 @@ export class Character implements CharacterInstance {
           if (b < rigLen) culledBone[b] = 1;
         }
       }
+      if (allCulled) for (let b = 0; b < rigLen; b++) allCulled[b]! += culledBone[b]!;
     }
+    if (allCulled) for (let b = 0; b < rigLen; b++) culledBone[b] = allCulled[b] === planeList.length ? 1 : 0;
 
     const table = interiorSliceTable(srcGeo);
     if (!table || table.index.length === 0) return null;
@@ -2244,15 +2263,26 @@ export class Character implements CharacterInstance {
       col[d3 + 2] = b > 1 ? 1 : b;
     }
 
-    if (hasPlane) {
+    if (planeList.length > 0) {
       let filtered = 0;
       for (let i = 0; i < write; i += 3) {
         const a = keep[i]!, b = keep[i + 1]!, c = keep[i + 2]!;
         const a3 = a * 3, b3 = b * 3, c3 = c * 3;
-        const da = Math.abs(pos[a3]! * pnx + pos[a3 + 1]! * pny + pos[a3 + 2]! * pnz - pOff);
-        const db = Math.abs(pos[b3]! * pnx + pos[b3 + 1]! * pny + pos[b3 + 2]! * pnz - pOff);
-        const dc = Math.abs(pos[c3]! * pnx + pos[c3 + 1]! * pny + pos[c3 + 2]! * pnz - pOff);
-        if (da <= slabReach || db <= slabReach || dc <= slabReach) {
+        // Near any of the planes (one plane: the plane worked out above).
+        let near = false;
+        for (let pi = 0; pi < planeList.length && !near; pi++) {
+          if (planeList.length > 1) {
+            const pl = planeList[pi]!;
+            const len = pl.normal.length() || 1;
+            pnx = pl.normal.x / len; pny = pl.normal.y / len; pnz = pl.normal.z / len;
+            pOff = pnx * pl.point.x + pny * pl.point.y + pnz * pl.point.z;
+          }
+          const da = Math.abs(pos[a3]! * pnx + pos[a3 + 1]! * pny + pos[a3 + 2]! * pnz - pOff);
+          const db = Math.abs(pos[b3]! * pnx + pos[b3 + 1]! * pny + pos[b3 + 2]! * pnz - pOff);
+          const dc = Math.abs(pos[c3]! * pnx + pos[c3 + 1]! * pny + pos[c3 + 2]! * pnz - pOff);
+          near = da <= slabReach || db <= slabReach || dc <= slabReach;
+        }
+        if (near) {
           keep[filtered++] = a;
           keep[filtered++] = b;
           keep[filtered++] = c;

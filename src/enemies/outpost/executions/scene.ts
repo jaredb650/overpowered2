@@ -112,7 +112,20 @@ export type Cue =
   | { t: number; sound: string; at?: VictimPoint; volume?: number; pitch?: number }   // catalog id, played at him
   | { t: number; shake: number } | { t: number; kick: readonly [number, number] } | { t: number; fov: readonly [number, number] }
   | { t: number; blood: VictimPoint; amount: number; dir?: V3 }                       // fx only
-  | { t: number; mark: VictimPoint; severity: number; type: DamageType }              // gore.wound: a mark, never a hit
+  | {
+      t: number;
+      mark: VictimPoint;
+      severity: number;
+      type: DamageType;
+      /** Optional exact entry anchor (victim point + bone-axis offset) instead of `mark`. */
+      entry?: { at: VictimPoint; off?: V3 };
+      /** Optional explicit bone index for the wound (e.g. `HB.neck` or `HB.head`). */
+      bone?: number;
+      /** Optional inward blade direction in victim body axes. */
+      dir?: V3;
+      /** Optional stab hole options (knife or katana slot, entry-only or through, optional edge axis in victim body axes). */
+      stab?: { blade: 'katana' | 'knife'; through?: boolean; edge?: V3; snap?: boolean };
+    }                                                                                 // gore.wound: a mark, never a hit
   | { t: number; say: 'victim' | 'witness' }                                          // executions/voice.ts
   | { t: number; call: string };                                                      // hooks.cue(api, name)
 
@@ -137,6 +150,12 @@ export interface KillSpec {
    */
   hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
   reveal?: boolean;
+  /**
+   * With `more`: the pieces held as the katana multi-slash holds them (`DamageInfo.sliceOpts.spray`): a seam on every line,
+   * the lines spraying `step` s apart from `lead` s before they part at `hold`, highest first, with the slice spray's hiss;
+   * `lines` are drawn and spray but are not cut. Precut it with `api.precut(planes, { spray: true })`.
+   */
+  spray?: { lead?: number; step?: number; lines?: readonly SlicePlane[] };
   /**
    * He drops at once as a ragdoll seizing this way (`DamageInfo.deathSeize`, gore/seize.ts), never dying on his feet: the
    * katana disarm's cut throat.
@@ -190,7 +209,11 @@ export interface ExecScene {
   length: number;         // seconds the player is held, at most 1.6 (2.1 with `blade`)
   fov?: number;           // degrees, both cameras, for the scene (default 70; 60 to 80)
   killAt: number;         // one kill, at this time (or fatal moment when `ragdollAt` is later)
-  /** Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. */
+  /**
+   * Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. It may
+   * be after `length`, in the scene's `tail`: the player is free and he is still the scene's, alive on his posture keys,
+   * `doomed` (a wave does not wait on him), until the handoff kills him (the katana disarm's man on his knees).
+   */
   ragdollAt?: number;
   drawAt: number;         // the gun starts back up (length - 0.15)
   framing: Partial<Record<Body, Framing>>;
@@ -273,15 +296,22 @@ export interface SceneApi {
    * The cut worked out ahead, while he is still drawn whole. E3. For a peel, pass the kill's `hinge` and `reveal` too (the
    * same as its `KillSpec`), and only the kill's own plane.
    */
-  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void;
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean }): void;
   /** A long opening from one point to another, guts out, the body in one piece. E3. */
   tear(from: VictimPoint, to: VictimPoint): void;
-  /** A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. */
-  throatSpray(dir: V3): void;
+  /**
+   * A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. `pulse`: no fan, a heartbeat instead (one
+   * or two jets and the rope on each beat, weakening) and the blood pouring down his front: a man left bleeding out.
+   */
+  throatSpray(dir: V3, opts?: { pulse?: boolean }): void;
   /** The blood shake's line: from the blade's point, the way it was moving on the last frame, laid on the floor. E3. */
   flick(length: number): void;
   /** His gun leaves his hands, thrown along `dir` (his body axes) at `speed` m/s. */
   dropGun(dir: V3, speed: number): void;
+  /** Immediately bursts every armour plate or worn helmet the world-space blade line `from -> to` crosses, now. */
+  burstPlatesAlong?(from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3): number;
+  /** Bursts any armour plate still worn on him that the stab ray through `point` along `dir` (world) crosses. */
+  burstStabPlates?(point: THREE.Vector3, dir: THREE.Vector3): number;
 }
 
 /** The katana in the scene's hands (piece E2's hand layer, through the core). */
@@ -741,7 +771,8 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
   if (s.ragdollAt !== undefined) {
     if (s.ragdollAt < s.killAt - 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} before killAt ${s.killAt}`);
-    if (s.ragdollAt > s.length + (s.kill ? 0 : (s.tail ?? 0)) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene`);
+    // Inside the scene, or in its tail (the player free, the man still the scene's until the handoff kills him).
+    if (s.ragdollAt > s.length + (s.tail ?? 0) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene and its tail`);
   }
   // One kill the scene can reach: its own `kill` at `killAt`, or, with `kill: null`, a hook that can deal it (`frame` or
   // `cue`, through `api.killNow` or `api.explode`) and a time in the scene or its tail to deal it in. `killed` runs after a

@@ -1896,6 +1896,16 @@ export class Outpost {
     this.manager.model.kill(e, d, d.region ?? 'chest', null);
   }
 
+  /** Immediately bursts every armour plate / helmet on `e` crossed by the blade segment `from -> to`. */
+  burstPlatesAlong(e: Enemy, from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3, vaporize = false): number {
+    return this.manager.model.burstPlatesAlong(e, from, to, dir, vaporize);
+  }
+
+  /** Bursts any armour plate crossed by an execution stab ray (`armourStab`), using the plate burst (`platesCut`). */
+  burstStabPlates(e: Enemy, point: THREE.Vector3, dir: THREE.Vector3, d: DamageInfo): number {
+    return this.manager.model.stabArmour(e, point, dir, d);
+  }
+
   /** Nothing left to fight with. The next morale tick takes him out of the squad. */
   breakNerve(s: Soldier): void {
     s.morale = Math.min(s.morale, 0);

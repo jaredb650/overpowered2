@@ -185,6 +185,11 @@ export function wallKickDir(dx: number, dz: number, n: THREE.Vector3, out: THREE
   return out;
 }
 
+/** The dive kick's free lurch for a forward speed (m/s): your speed + `lurchAdd`, at least `lurchSpeed`. */
+export function diveLurch(fwdVel: number): number {
+  return Math.max(fwdVel + DIVE_KICK.lurchAdd, DIVE_KICK.lurchSpeed);
+}
+
 export class Kick {
   /** The flight tracker (`kickFlight.ts`, plan 3.11, 3.12): watches the bodies a kick threw for wall splats and bowling. */
   readonly flight: KickFlight;
@@ -215,6 +220,8 @@ export class Kick {
   private magnetTarget: EnemyInstance | null = null;
   /** The flying side kick or the boost kick is driving the player: gravity is held off while the leg is out. */
   private driving = false;
+  /** The flying side kick's free launch brakes toward this flat speed after its burst (m/s); 0 for none (a homing launch). */
+  private sideCruise = 0;
   /** The flat way the kick goes when it is not the view's (wall, slide, dash, vault, ledge, boost). */
   private readonly aimDir = new THREE.Vector3();
   /** Wall kick: the wall's normal, out of it. Nothing behind the wall's plane is struck. */
@@ -621,6 +628,17 @@ export class Kick {
       if (p.grounded || p.wallRunning) this.driving = false;
       else p.velocity.y += MOVE.gravity * FLYING_SIDE_KICK.gravityHold * dt;
     }
+    // Its free launch: the burst, then the hard brake toward `sideCruise` (owner, 2026-12-06: it went too far).
+    if (this.mode === 'flyingSideKick' && this.driving && this.sideCruise > 0 && !this.bounced && this.timer >= FLYING_SIDE_KICK.burstEnd) {
+      const p = this.ctx.player;
+      const s = Math.hypot(p.velocity.x, p.velocity.z);
+      if (p.grounded || p.wallRunning || s <= this.sideCruise) this.sideCruise = 0;
+      else {
+        const k = (this.sideCruise + (s - this.sideCruise) * Math.exp(-FLYING_SIDE_KICK.brake * dt)) / s;
+        p.velocity.x *= k;
+        p.velocity.z *= k;
+      }
+    }
 
     if (this.mode === 'boostKick' && this.driving && !this.bounced) this.driveBoost();
     // The dash kick never runs into the man it homes on before the boot lands (owner, 2026-12-05: it zipped through him).
@@ -948,7 +966,7 @@ export class Kick {
     } else if (!this.airKickUsed) {
       // No enemy in magnet range: aggressive forward lurch usable as a skill-based 3rd air dash!
       this.airKickUsed = true;
-      const surge = Math.max(fwdVel + 8.5, DIVE_KICK.lurchSpeed);
+      const surge = diveLurch(fwdVel);
       const vy = Math.max(p.velocity.y * 0.45, DIVE_KICK.lurchLift);
       this.setAirVelocity(flat.x * surge, vy, flat.z * surge);
     }
@@ -966,6 +984,7 @@ export class Kick {
 
     const target = this.findMagnetTarget(K.magnetReach, K.magnetMinDot, flat);
     this.aimLegs(target);
+    this.sideCruise = 0;
     if (target) {
       this.magnetTarget = target;
       this.driving = true;
@@ -976,6 +995,7 @@ export class Kick {
       this.driving = true;
       const surge = clamp(fwdVel + K.lurchAdd, K.lurchSpeed, Math.max(K.lurchCap, fwdVel));
       this.setAirVelocity(flat.x * surge, K.lurchLift, flat.z * surge);
+      this.sideCruise = Math.max(diveLurch(fwdVel) * K.cruise, fwdVel);
     }
     return 'flyingSideKick';
   }

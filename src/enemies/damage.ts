@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
-import { DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome } from '../core/contracts';
+import { CG, DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type RayHit, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
@@ -29,8 +29,9 @@ import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoI
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
-import { armourCut, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
-import { isKatanaSource, severSound } from '../audio/severSound';
+import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, armourStab, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
+import { peelFrame } from '../gore/peelBuild';
+import { isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -59,6 +60,11 @@ import { WallHolds } from './wallHold';
 import { rigInfo } from '../gore/rigInfo';
 import { inTheAir } from '../weapons/melee/kickFlight';
 import { isKickKill } from '../weapons/melee/kickKill';
+import {
+  kickGoreRoll, limbsOf, packKickGore, packKickWire, rollKickGore, rollSplatGore, splatSpeedOfForce, tearsOnKill,
+  unpackKickGore, unpackSplatFromWire, type KickGore, type KickSplatGore,
+} from '../weapons/melee/kickGore';
+import { applyWallSplatDamage, KickKills, paintWallSplatter, readSplatBodyState } from './kickKills';
 import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
 import type { KickMove } from '../core/gameplay';
 
@@ -209,6 +215,12 @@ const _kneeDir = new THREE.Vector3();
 /** Where a kicked man's dying grunt comes from (his head). */
 const _gruntAt = new THREE.Vector3();
 const _kickThrow = new THREE.Vector3();
+/** Scratch for a flying kick's kill (`kickGoreDeath`). */
+const _kgDir = new THREE.Vector3();
+const _kgVel = new THREE.Vector3();
+const _kgLimbV = new THREE.Vector3();
+const _kgLimbs: GoreRegion[] = [];
+const _kgHit: DamageInfo = { amount: 0, type: 'melee', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: '', bone: 0, region: 'chest' };
 /**
  * The Bellows' two hits (weapons/bellows.ts, numbers in `BELLOWS`): its shockwave, or a body it threw landing on another,
  * which throws a body whole; and its draw, which takes a living body off its feet limp, to be carried.
@@ -553,10 +565,17 @@ const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const _ripVel = new THREE.Vector3();
+const _splatFrom = new THREE.Vector3();
+const _splatDir = new THREE.Vector3();
+const _splatWall = new THREE.Vector3();
+const _splatNorm = new THREE.Vector3();
+const _splatRay: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _route = newCutRoute();
 /** One scratch piece a plate for `armourCut`, filled from the plate's mesh as it sits (`DamageModel.cutArmour`). */
 const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
 const _piecesOn: (ArmourPiece | null)[] = [];
+const _lineDir = new THREE.Vector3();
+const _negDir = new THREE.Vector3();
 const _guestBones: number[] = [];
 const _cutBones: number[] = [];
 
@@ -771,6 +790,8 @@ export interface KillFacts {
   heavyHead: boolean;
   /** The host's rolled headshot outcome ('hole' | 'partial' | 'burst' | 'off'), synced so guests never diverge. */
   headOutcome?: HeadOutcome;
+  /** What a flying kick's kill tore off him (weapons/melee/kickGore.ts `packKickGore`): 0 or left out, none. */
+  kickGore?: number;
   /**
    * This machine's own guess at a death it plays ahead of the host's word (`guessKill`), not the host's finding. A guess
    * routes a katana's killing cut itself (`routeKatana`); the host's word has its cuts already as `sever` events.
@@ -840,9 +861,12 @@ export class DamageModel {
 
   /** Men kicked into a wall and stuck there (plan 3.12): ticked by `EnemyManager.update`, on every screen. */
   readonly walls: WallHolds;
+  /** Bodies a flying kick killed, in flight: their blood trail, and the wall that gibs them (kickKills.ts). Every screen. */
+  readonly kickKills: KickKills;
 
   constructor(private readonly w: AiWorld, private readonly m: EnemyManager) {
     this.walls = new WallHolds(w.ctx);
+    this.kickKills = new KickKills(w.ctx);
   }
 
   /**
@@ -1263,6 +1287,7 @@ export class DamageModel {
       ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
+    out.kickGore = this.kickGoreOf(e, d);
     out.guess = true;
     if (d.torso === undefined && !e.def.machine) {
       const opens = DevFlags.torsoRules
@@ -1565,6 +1590,38 @@ export class DamageModel {
   }
 
   /**
+   * Bursts any armour plate still worn on `e` whose bounding box is pierced by a stab ray along `dir` through `point`
+   * (`armourStab`), reusing the same `platesCut` / `shootOff` burst as a katana cut. Returns the bitmask of burst plates.
+   */
+  stabArmour(e: Enemy, point: THREE.Vector3, dir: THREE.Vector3, d: DamageInfo): number {
+    const plates = e.plates;
+    if (plates.length === 0) return 0;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    if (!any) return 0;
+    const mask = armourStab(_piecesOn, point, dir);
+    if (mask === 0) return 0;
+    this.platesCut(e, mask, d);
+    return mask;
+  }
+
+  /**
    * Co-op guest: the plates the host's katana kill cut through (`enemy:armourCut`), broken here the same way ahead of the
    * host's cuts and death. Plates this machine already took off (its own guess at the kill) are left.
    */
@@ -1585,6 +1642,131 @@ export class DamageModel {
     } finally {
       this.facts = true;
     }
+  }
+
+  /** Populates `_piecesOn` with each live plate/helmet currently mounted on its bone; returns true if any are on. */
+  private collectLivePlates(e: Enemy): boolean {
+    const plates = e.plates;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    return any;
+  }
+
+  /**
+   * Katana execution slice kill: stages every live plate and worn helmet for `GoreSystem.slice` so crossed pieces stay
+   * visibly seated through the hold and burst at parting (or peel rip), while uncrossed pieces stay on their owning half
+   * instead of vanishing when `char.release()` runs. Single-player only; fight katana co-op (`cutArmour`) is untouched.
+   */
+  private stageExecutionPlates(e: Enemy, d: DamageInfo): void {
+    const gore = this.w.ctx.gore;
+    if (e.plates.length === 0 || !d.slicePlaneNormal || !gore.queueSlicePlates) return;
+    if (!this.collectLivePlates(e)) return;
+
+    const planes: { point: THREE.Vector3; normal: THREE.Vector3 }[] = [{ point: d.point, normal: d.slicePlaneNormal }];
+    if (d.sliceOpts?.more) {
+      for (let i = 0; i < d.sliceOpts.more.length; i++) planes.push(d.sliceOpts.more[i]!);
+    }
+    let above: { point: THREE.Vector3; normal: THREE.Vector3 } | undefined;
+    if (d.sliceOpts?.hinge) {
+      const at = typeof d.sliceOpts.hinge === 'object' ? (d.sliceOpts.hinge.at ?? null) : null;
+      const pf = peelFrame(e.char, d.point, d.slicePlaneNormal, at);
+      if (pf) above = { point: pf.centre, normal: pf.up };
+    }
+
+    const mask = armourCutPlanes(_piecesOn, planes, ARMOUR_CUT.inset, above);
+    const burstDir = d.dir.clone();
+    const vaporize = Boolean(d.vaporize);
+    const staged: SlicePlate[] = [];
+    for (let i = 0; i < e.plates.length; i++) {
+      if (!_piecesOn[i]) continue;
+      const p = e.plates[i]!;
+      const burst = (mask & (1 << i)) !== 0;
+      if (burst) {
+        if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+        p.hp = 0;
+        const spec = p.spec;
+        const worn = p.worn;
+        staged.push({
+          mesh: p.mesh,
+          bone: p.spec.bone,
+          burst: true,
+          onBurst: clone => this.burstPlateClone(spec, worn, clone, burstDir, vaporize),
+        });
+      } else {
+        staged.push({ mesh: p.mesh, bone: p.spec.bone, burst: false });
+      }
+    }
+    if (staged.length > 0) gore.queueSlicePlates(e.char, staged);
+  }
+
+  /** Runs a plate/helmet shatter burst off `mesh` (either a live plate mesh or a slice clone). */
+  private burstPlateClone(spec: Plate['spec'], worn: boolean | undefined, mesh: THREE.Mesh, dir: THREE.Vector3, vaporize: boolean): void {
+    const { ctx } = this.w;
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (bb && !bb.isEmpty()) bb.getCenter(_v).applyMatrix4(mesh.matrixWorld);
+    else mesh.getWorldPosition(_v);
+
+    _n.copy(dir);
+    if (_n.lengthSq() < 1e-6) _n.set(0, 1, 0);
+    else _n.normalize();
+
+    this.m.debris.launch({ spec, hp: 0, mesh, worn }, _n, 1);
+    if (vaporize) {
+      ctx.fx.sparks(_v, _n, 24, 0x9fe0ff);
+      ctx.fx.sparks(_v, _negDir.copy(_n).negate(), 14, 0xffa050);
+      ctx.fx.embers(_v, 10, 0.35);
+      ctx.fx.ring(_v, _n, 0x9fe0ff, 1.2);
+      ctx.render.lights?.flash(_v, 0x9fe0ff, 3.5, 4.5, 0.18);
+    } else {
+      ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
+      ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
+    }
+    ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
+  }
+
+  /**
+   * Immediately bursts every live armour plate or worn helmet on `e` crossed by the world-space blade segment `from -> to`
+   * (for non-slice executions such as `katanaStab`). Returns the number of plates burst.
+   */
+  burstPlatesAlong(e: Enemy, from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3, vaporize = false): number {
+    if (e.plates.length === 0 || !this.collectLivePlates(e)) return 0;
+    const mask = armourCutLine(_piecesOn, from, to);
+    if (mask === 0) return 0;
+    if (dir && dir.lengthSq() >= 1e-6) _lineDir.copy(dir).normalize();
+    else {
+      _lineDir.subVectors(to, from);
+      if (_lineDir.lengthSq() < 1e-6) _lineDir.set(0, 1, 0);
+      else _lineDir.normalize();
+    }
+    let broken = 0;
+    for (let i = 0; i < e.plates.length; i++) {
+      if ((mask & (1 << i)) === 0) continue;
+      const p = e.plates[i]!;
+      if (p.hp <= 0 || !p.mesh.visible) continue;
+      if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+      p.hp = 0;
+      this.burstPlateClone(p.spec, p.worn, p.mesh, _lineDir, vaporize);
+      broken++;
+    }
+    return broken;
   }
 
   /** One routed cut: the normal sever where the kill is decided; on a guest's own guess the same cut, unannounced. */
@@ -1963,9 +2145,22 @@ export class DamageModel {
     found.shatter = shatter;
     found.heavyHead = heavyHead;
     found.headOutcome = undefined;
+    // A flying kick's kill tears him apart (kickGore.ts): the host's roll, or the same roll from his uid.
+    const kickGore = told && told.guess !== true ? unpackKickGore(told.kickGore) : !d.slicePlaneNormal && !shatter ? this.kickGoreRolled(e, d) : null;
+    // A lethal wall splat never full-gibs: it leaves a big speed-scaled wall splatter plus speed-scaled extra damage (kickGore.ts / kickKills.ts).
+    let splatGore: KickSplatGore | null = null;
+    let splatSpeed = 0;
+    if (d.source === SPLAT_SOURCE && DevFlags.gibbing && !e.def.machine && !e.isBoss && !e.boss && !d.slicePlaneNormal && !shatter) {
+      this.probeSplatWall(e, d, _splatWall, _splatNorm);
+      splatSpeed = splatSpeedOfForce(d.force);
+      splatGore = told && told.guess !== true
+        ? (unpackSplatFromWire(told.kickGore) ?? { head: false, limbs: 0, split: false })
+        : rollSplatGore(splatSpeed, readSplatBodyState(e.char, ctx.gore, _splatWall, _splatNorm, true, e.limbHp), kickGoreRoll(e.uid ^ 0x51a7));
+    }
+    found.kickGore = packKickWire(kickGore, splatGore);
     // The hit that is killing it, if a hit is (`run` wounds before the death is picked): the other screens wound for it too.
     found.wound = res ? this.found.amount : 0;
-    const blownUp = e.tankBlown || blast?.outcome === 'gib' || bursts(d);
+    const blownUp = e.tankBlown || blast?.outcome === 'gib' || (d.source !== SPLAT_SOURCE && bursts(d));
     let gibbed = false;
     let sliced = false;
 
@@ -2005,7 +2200,12 @@ export class DamageModel {
       ctx.gore.gib(e.char, e.center, force, d);
     } else if (d.slicePlaneNormal) {
       sliced = true;
+      if (isKatanaExecution(d.source)) this.stageExecutionPlates(e, d);
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
+    } else if (kickGore && !e.def.machine) {
+      this.kickGoreDeath(e, d, force, kickGore, body ? SUDDEN_TWITCH : undefined);
+    } else if (splatGore && !e.def.machine) {
+      this.wallSplatDeath(e, d, splatSpeed, _splatWall, _splatNorm, splatGore, body ? SUDDEN_TWITCH : undefined);
     } else if (headshot && !e.def.machine && ((d.type === 'melee' && !isStompSource(d.source)) || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
@@ -2101,9 +2301,9 @@ export class DamageModel {
       explosionId: d.explosionId ?? null,
     };
     // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
-    if (isKickKill(d.source) && !headshot && !gibbed && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
+    if (isKickKill(d.source) && !headshot && !gibbed && kickGore?.kind !== 'head' && !splatGore?.head && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    else if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
+    else if (!headshot && !splatGore?.head && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
     if (facts) ctx.events.emit('enemy:killed', ev);
@@ -2122,6 +2322,143 @@ export class DamageModel {
     if (head) head.getWorldPosition(_gruntAt);
     else _gruntAt.copy(e.center);
     this.w.ctx.audio.play('kick_kill_grunt', { position: _gruntAt, volume: 1, pitch: 1 + (e.def.voice.pitch - 1) * 0.5 });
+  }
+
+  /** The roll of a flying kick's kill on this man (kickGore.ts), or null: drawn from his uid, so every screen rolls the same. */
+  private kickGoreRolled(e: Enemy, d: DamageInfo): KickGore | null {
+    if (!DevFlags.gibbing || !tearsOnKill(d.source) || e.def.machine || e.isBoss || e.boss) return null;
+    return rollKickGore(d.source, kickGoreRoll(e.uid), DevFlags.kickGore);
+  }
+
+  /** The packed roll, for a guest's own guess at a death (`guessKill`). */
+  private kickGoreOf(e: Enemy, d: DamageInfo): number {
+    return packKickGore(this.kickGoreRolled(e, d));
+  }
+
+  /**
+   * Finds the wall plane for a lethal `wallSplat` hit along `d.dir` from the body (same probe as `WallHolds.start`),
+   * falling back to `d.point` and `-d.dir` when no wall collider is in reach (e.g. unit tests or a guest replica slightly offset).
+   */
+  private probeSplatWall(e: Enemy, d: DamageInfo, wallPoint: THREE.Vector3, wallNormal: THREE.Vector3): void {
+    const { gore, physics } = this.w.ctx;
+    if (!gore.centerOf?.(e.char, _splatFrom)) _splatFrom.copy(d.point);
+    _splatDir.set(d.dir.x, 0, d.dir.z);
+    if (physics?.raycastInto && _splatDir.lengthSq() > 1e-6) {
+      _splatDir.normalize();
+      _splatFrom.addScaledVector(_splatDir, -0.3);
+      if (physics.raycastInto(_splatFrom, _splatDir, KICK_RULES.splat.probe + 0.3, CG.World, _splatRay)
+        && Math.abs(_splatRay.normal.y) < KICK_RULES.splat.wallNormalY) {
+        wallPoint.copy(_splatRay.point);
+        wallNormal.copy(_splatRay.normal);
+        return;
+      }
+    }
+    wallPoint.copy(d.point);
+    wallNormal.copy(d.dir).negate();
+    if (wallNormal.lengthSq() > 1e-6) wallNormal.normalize();
+    else wallNormal.set(0, 0, 1);
+  }
+
+  /**
+   * A lethal wall splat (`wallSplat`): never full-gibs. Paints the big speed-scaled blood splatter and spray burst on the wall,
+   * drops the body into a ragdoll at the wall (force 0 so it does not push through), and applies the rolled speed-scaled extra
+   * damage (head burst, 1–2 limbs knocked off bouncing back off the wall, or a waist split at high speed).
+   */
+  private wallSplatDeath(
+    e: Enemy,
+    d: DamageInfo,
+    speed: number,
+    wallPoint: THREE.Vector3,
+    wallNormal: THREE.Vector3,
+    splat: KickSplatGore,
+    twitch: number | undefined,
+  ): void {
+    const { ctx } = this.w;
+    e.blood = 1;
+    e.char.setBloodiness(1);
+    paintWallSplatter(ctx, wallPoint, wallNormal, speed);
+    this.ragdoll(e, d, 0, twitch);
+    applyWallSplatDamage(ctx, e.char, wallPoint, wallNormal, speed, splat, {
+      severAt: e.def.severAt,
+      limbHp: e.limbHp,
+      onHeadBurst: () => this.throwHelmet(e, d),
+    });
+    this.updateMaim(e);
+  }
+
+  /**
+   * A flying kick's kill (kickGore.ts, owner 2026-12-06): a thick blood puff at the boot, then the outcome. The chest is
+   * punched through before he is thrown (gore `blowOut`, as a big round's kill does); the throw is the kick's own
+   * (`ragdoll`); the head bursts and the limbs come off after it, the limbs flung on along the throw so they fly with him.
+   * Then his body is watched in flight for its blood trail and wall splat (`KickKills`). Every screen runs it
+   * from the kill, with the host's roll.
+   */
+  private kickGoreDeath(e: Enemy, d: DamageInfo, force: number, gore: KickGore, twitch: number | undefined): void {
+    const { ctx } = this.w;
+    const g = ctx.gore;
+    _kgDir.copy(d.dir);
+    if (_kgDir.lengthSq() < 1e-6) _kgDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    _kgDir.normalize();
+    // The puff at the boot: thicker than any kick's hit, out along the kick (the boot is a metre from the eye: a cloud on the
+    // contact itself filled the view red for a second and hid the body).
+    _v.copy(d.point).addScaledVector(_kgDir, 0.35);
+    ctx.fx.bloodPuff?.(_v, _kgDir, 1, 1.1, 'blowout');
+    ctx.fx.bloodHit(_v, _kgDir, 1.6);
+    e.blood = 1;
+    e.char.setBloodiness(1);
+    ctx.audio.play('gib_squelch', { position: d.point, volume: 0.75, pitchJitter: 0.1 });
+
+    const chest = gore.kind === 'chest' || gore.kind === 'mix';
+    if (chest && g.blowOut && !e.char.severed.has('abdomen')) {
+      // Through him along the kick, front to back: in at the front of his chest.
+      const hit = _kgHit;
+      hit.amount = d.amount;
+      hit.type = d.type;
+      hit.source = d.source;
+      hit.force = force;
+      hit.bone = B.chest;
+      hit.region = 'chest';
+      hit.torso = undefined;
+      hit.dir.set(_kgDir.x, Math.min(0, _kgDir.y) * 0.3, _kgDir.z).normalize();
+      const bone = e.char.bones[B.chest];
+      if (bone) {
+        bone.updateWorldMatrix(true, false);
+        hit.point.setFromMatrixPosition(bone.matrixWorld).addScaledVector(hit.dir, -0.16 * (e.char.rig.height / 1.85));
+      } else hit.point.copy(d.point);
+      this.platesOff(e, hit.dir, 0.9);
+      g.blowOut(e.char, hit);
+    }
+
+    // The speed he leaves at, which the pieces keep: the throw `ragdoll` gives him (read before gore has him), held to its cap.
+    const cap = this.kickThrowOf(e, d, _kgVel, true);
+    if (cap > 0 && _kgVel.lengthSq() > cap * cap) _kgVel.setLength(cap);
+    else if (cap <= 0) _kgVel.copy(_kgDir).multiplyScalar(12);
+    this.ragdoll(e, d, force, twitch);
+
+    if (gore.kind === 'head' && !e.char.severed.has('head')) {
+      this.throwHelmet(e, d);
+      g.headshot(e.char, d, undefined, 'burst');
+    }
+    if (gore.limbs !== 0) {
+      for (const region of limbsOf(gore.limbs, _kgLimbs)) {
+        if (!e.limbHp.has(region) || e.char.severed.has(region)) continue;
+        const cut = g.sever(e.char, e.def.severAt?.[region] ?? region, d, _kgVel);
+        if (!cut) continue;
+        for (const r of cut.regions) e.limbHp.delete(r);
+        ctx.audio.play('limb_sever', { position: cut.stump, pitchJitter: 0.08 });
+        ctx.fx.bloodJet(cut.stump, _kgDir, 1);
+        // Flung on with him, a little faster and spread out, so it reads as torn off by the kick.
+        if (cut.limb && g.holdPart) {
+          _kgLimbV.copy(_kgVel).multiplyScalar(1.05 + Math.random() * 0.15);
+          _kgLimbV.x += (Math.random() - 0.5) * 5;
+          _kgLimbV.y += 1.5 + Math.random() * 2.5;
+          _kgLimbV.z += (Math.random() - 0.5) * 5;
+          g.holdPart(cut.limb, null, _kgLimbV);
+        }
+      }
+    }
+    this.updateMaim(e);
+    this.kickKills.watch(e.char, e.uid, e.def.severAt);
   }
 
   /** What the ring left of a body it killed. The ragdoll takes whatever comes after this. */
@@ -3104,7 +3441,8 @@ export class DamageModel {
     _kickDir.copy(d.dir);
     if (_kickDir.lengthSq() > 1e-6) _kickDir.normalize();
     this.hitWhileDown(e, d, d.bone ?? B.chest, 0, 0, _kickDir);
-    gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.1);
+    // Up to the kick's own cap where it is over gore's usual 30 (the flying knee's 45).
+    gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.1, Math.max(30, juggleCap(src)));
     gore.aloft?.(e.char, KICK_RULES.juggle.aloft);
     this.found.level = 'thrown';
     return true;

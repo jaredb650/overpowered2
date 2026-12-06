@@ -276,7 +276,7 @@ export const KATANA = {
     flurry: {
       name: 'FLURRY',
       swing: {
-        move: 'flurry', seconds: 0.55, mult: 0.55, sweep: [0, 1], reach: 3.0, arc: 0.45, width: 0.3, thrust: true, force: 45, fling: 160,
+        move: 'flurry', seconds: 0.55, mult: 0.55, sweep: [0, 1], reach: 3.0, arc: 0.45, width: 0.3, thrust: true, force: 45,
         shake: 0.012, hitStop: 0.022, killStop: 0.06, kick: [-0.004, 0, 0], fov: -1.5, sound: 'katana_stab',
       },
     },

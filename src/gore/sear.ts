@@ -89,3 +89,9 @@ export function sear(
   const materials = lining ? [searing(skin, u), searing(cap, u), searing(lining, u)] : [searing(skin, u), searing(cap, u)];
   return { materials, k: u.uSear, plane: u.uSearPlane.value };
 }
+
+/** A burning copy of `base` sharing `k` with a burning half, with no cut seam of its own (for uncrossed plates/helmets). */
+export function searWith(base: THREE.Material, k: { value: number }): THREE.Material {
+  return searing(base, { uSear: k, uSearPlane: { value: new THREE.Vector4(0, 1, 0, -50) } });
+}
+

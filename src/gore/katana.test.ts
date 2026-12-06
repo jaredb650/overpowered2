@@ -12,7 +12,7 @@ import { tearsWaist } from '../enemies/blast';
 import { Physics } from '../physics/Physics';
 import { makeCtx } from '../sandbox/harness';
 import { createGoreSystem, type Gore } from './index';
-import { beatStrength, KatanaGoreTuning, landing, launchSpeed, planeSegments, tearPlan, newTearPlan } from './katana';
+import { beatStrength, KatanaGoreTuning, landing, launchSpeed, planeSegments, pulseAt, pulseStrength, tearPlan, newTearPlan } from './katana';
 import { acrossOf, KatanaSlice, SliceTuning, type Half } from './sliced';
 import { TestDummy } from './testDummy';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -503,6 +503,61 @@ describe('G7: the throat spray', () => {
     gore.throatSpray!(c, v(0, 0.1, 1));
     expect(gore.katana.lastBeat.held).toBe(true);
     expect(gore.katana.lastBeat.strength).toBeCloseTo(KatanaGoreTuning.throat.clutch * beatStrength(0), 6);
+  });
+
+  it('pulse (the disarm\'s man on his knees): a squirt on each heartbeat, one or two jets and the rope, weaker each beat, no fan', () => {
+    const c = spawn(0, 0, 0);
+    const P = KatanaGoreTuning.pulse;
+    // The heartbeats: at least three, each weaker, each gap a little longer (the heart slowing).
+    expect(P.strength.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < P.strength.length; i++) {
+      expect(pulseStrength(i)).toBeLessThan(pulseStrength(i - 1));
+      if (i > 1) expect(pulseAt(i) - pulseAt(i - 1)).toBeGreaterThan(pulseAt(i - 1) - pulseAt(i - 2));
+    }
+    expect(pulseStrength(P.strength.length)).toBe(0);
+    const pulses: number[] = [];
+    const pulse = gore.spurts.pulse.bind(gore.spurts);
+    gore.spurts.pulse = (id: number, power: number) => { pulses.push(power); pulse(id, power); };
+    const beats: { t: number; strength: number; jets: number; drops: number }[] = [];
+    const t0 = ctx.time.elapsed;
+    const jets0 = bloodCalls.filter(k => k === 'fx.bloodJet').length;
+    const record = () => {
+      const b = gore.katana.lastBeat;
+      if (beats.length === 0 || beats[beats.length - 1]!.strength !== b.strength) {
+        beats.push({ t: ctx.time.elapsed - t0, strength: b.strength, jets: b.jets, drops: b.velocities.length });
+      }
+    };
+    const wounds0 = bloodCalls.filter(k => k === 'surfaceBlood.bleedWound').length;
+    gore.throatSpray!(c, v(0, 0.2, 1).normalize(), { pulse: true });
+    record();
+    // The rope at once, and three streams of blood down his front (the throat and either side of it on his chest).
+    expect(gore.spurts.pumping).toBe(1);
+    expect(bloodCalls.filter(k => k === 'surfaceBlood.bleedWound').length - wounds0).toBe(3);
+    for (let f = 0; f < Math.ceil((pulseAt(P.strength.length - 1) + 0.1) * 60); f++) {
+      step(1);
+      record();
+    }
+    expect(beats).toHaveLength(P.strength.length);
+    for (let i = 0; i < beats.length; i++) {
+      expect(beats[i]!.t).toBeCloseTo(pulseAt(i), 1);
+      // One or two jets: never the fan's five, and no fx streaks (the jets are streams of drops).
+      expect(beats[i]!.jets).toBeGreaterThanOrEqual(1);
+      expect(beats[i]!.jets).toBeLessThanOrEqual(2);
+      if (i > 0) {
+        expect(beats[i]!.strength).toBeLessThan(beats[i - 1]!.strength);
+        expect(beats[i]!.drops).toBeLessThanOrEqual(beats[i - 1]!.drops);
+      }
+    }
+    expect(bloodCalls.filter(k => k === 'fx.bloodJet').length - jets0).toBe(0);
+    expect(bloodCalls).not.toContain('blood.bigRay');
+    expect(bloodCalls).not.toContain('fx.bloodMist');
+    // The rope pushed on every later beat, weaker each time; the streams down his front fed on each.
+    expect(pulses).toHaveLength(P.strength.length - 1);
+    for (let i = 1; i < pulses.length; i++) expect(pulses[i]!).toBeLessThan(pulses[i - 1]!);
+    expect(bloodCalls.filter(k => k === 'surfaceBlood.bleedWound').length - wounds0).toBe(3 * P.strength.length);
+    // The rope runs out about when he falls.
+    step(Math.ceil((P.rope - (ctx.time.elapsed - t0)) * 60) + 3);
+    expect(gore.spurts.pumping).toBe(0);
   });
 
   it('the launch speed puts a drop where it is asked', () => {

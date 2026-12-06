@@ -67,7 +67,7 @@ export type FireEvent = {
   u?: number; d?: number;
 };
 /** Something a swing drew in the air (core/gameplay.ts MeleeFx), as its vectors and numbers. */
-export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; slot?: number };
+export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; u?: number; slot?: number };
 /**
  * Something that lasts ended (`weapon:loop`). `at` and `n`: where a giant ball went off, and the wall's normal there. `proj`:
  * the sender's own projectile `i` went off at `at` (or, a stake, stopped in a body there), so its copies end there. `whine`:
@@ -197,6 +197,7 @@ export class RemoteFire implements WorldModule {
       t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
       ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' || e.kind === 'deflect' ? { l: e.look } : {}),
+      ...(e.kind === 'stab' && e.uid ? { u: Math.round(e.uid) } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -710,6 +711,8 @@ export class RemoteFire implements WorldModule {
       || !finite(event.x, 0, KICK_PUNT_MAX) || !finite(event.y, 0, KICK_RANGE_MAX) || !validVec(event.b))) return;
     // A hard kick's burst: a throw speed no kick passes, along a way.
     if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
+    // A flurry stab into a held body: a blade's line, and no more damage than a stab can do.
+    if (event.k === 'stab' && (!finite(event.x, 0, STAB_DAMAGE_MAX) || !validVec(event.b))) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -722,6 +725,7 @@ export class RemoteFire implements WorldModule {
     e.x = finite(event.x, 0, 0xffffff) ? event.x : 0;
     e.y = finite(event.y, 0, 100) ? event.y : 0;
     e.look = typeof event.l === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
+    e.uid = event.k === 'stab' && finite(event.u, 1, 0xffffffff) ? Math.round(event.u) : undefined;
     this.drawn.mfx++;
     remote.watcher.meleeFx(e);
   }
@@ -763,9 +767,11 @@ function validReload(event: ReloadEvent): boolean {
 }
 
 /** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
-const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull'];
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull', 'stab'];
 /** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
 const KICK_BURST_SPEED_MAX = 40;
+/** The most a flurry stab into a held body says it did (`stab`): a flurry stab is 41 at Blood Thirst's 1, under the 6x cap 250. */
+const STAB_DAMAGE_MAX = 1000;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */
 const KICK_PUNT_MAX = Math.ceil(Math.max(...Object.values(KICK_RULES.corpse.throws).map(r => r![0])) * KICK_RULES.corpse.impulsePer * KICK_RULES.speedScale.max * 1.1);
 /** A kick's punt reaches the move's reach + `rangeAdd`: the longest is under 5 m. */

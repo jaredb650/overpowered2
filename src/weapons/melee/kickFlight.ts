@@ -21,6 +21,8 @@ import { CG, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, 
 import { toldKill, type EnemyInstance, type KickMove } from '../../core/gameplay';
 import { KICK_RULES } from './kickData';
 import { WALL_FLOAT, WALL_LIFT_GAIN, WALL_LIFT_MAX, WALL_LIFT_MIN } from '../../enemies/wallHold';
+import { splatsOnWall } from '../../enemies/kickKills';
+import { SPLAT_FORCE_PER_SPEED } from './kickGore';
 
 const BOWL = KICK_RULES.bowl;
 const SPLAT = KICK_RULES.splat;
@@ -324,13 +326,15 @@ export class KickFlight {
     if (into < SPLAT.minSpeed) return false;
     f.splatted = true;
     const e = f.self;
+    let paintBlood = true;
     if (e && e.alive) {
-      // The living: a hit, and the damage model holds him to the wall on every screen from it.
+      // The living: a hit, and the damage model holds him to the wall on every screen from it (or splats him if lethal).
+      // `force` carries the impact speed into the wall (tenths of m/s) so every screen scales the splatter and extra damage alike.
       const info = this.info;
       info.source = 'wallSplat';
       info.type = 'crush';
       info.amount = splatDamage(into);
-      info.force = SPLAT.force;
+      info.force = Math.max(1, Math.round(into * SPLAT_FORCE_PER_SPEED));
       info.point.copy(f.prev);
       info.dir.copy(ray.normal).negate();
       info.bone = 2;
@@ -338,9 +342,16 @@ export class KickFlight {
       const result = ctx.enemies?.applyDamage(e, info);
       const killed = result !== undefined && result !== null && toldKill(result);
       // The kicker's: a body their kick threw killed him (kickKill.ts), heard and marked red as the kick's own kill.
-      if (killed) confirmKickKill(ctx);
+      if (killed) {
+        confirmKickKill(ctx);
+        paintBlood = false;
+      }
       ctx.hud?.hitMarker?.(killed ? 'kill' : 'body');
       this.stats.splats++;
+    } else if (splatsOnWall(f.char)) {
+      // A flying kick's kill: KickKills paints the big wall splatter and deals speed-scaled extra damage (never a full gib). Not held.
+      this.stats.corpseSplats++;
+      paintBlood = false;
     } else {
       // The dead: held here, on this screen alone.
       f.hold = SPLAT.hold;
@@ -349,18 +360,20 @@ export class KickFlight {
       f.holdAt.y = f.prev.y + CHEST_OVER_HIPS;
       this.stats.corpseSplats++;
     }
-    this.shown(ray, dir);
+    this.shown(ray, dir, paintBlood);
     return true;
   }
 
   /** Blood on the wall, the thud, a shake and the callout. */
-  private shown(ray: RayHit, dir: THREE.Vector3): void {
+  private shown(ray: RayHit, dir: THREE.Vector3, paintBlood = true): void {
     const { ctx } = this;
     const at = ray.point;
-    ctx.fx?.bloodHit?.(at, dir, 1.6);
+    if (paintBlood) {
+      ctx.fx?.bloodHit?.(at, dir, 1.6);
+      ctx.render?.decals?.add('blood', at, ray.normal, 1.1, Math.random() * Math.PI * 2);
+      ctx.audio?.play('stomp_impact', { position: at, pitch: 0.8, pitchJitter: 0.04 });
+    }
     ctx.fx?.impact?.(at, ray.normal, ray.surface, 1.2);
-    ctx.render?.decals?.add('blood', at, ray.normal, 1.1, Math.random() * Math.PI * 2);
-    ctx.audio?.play('stomp_impact', { position: at, pitch: 0.8, pitchJitter: 0.04 });
     ctx.audio?.play('kick_impact', { position: at, pitchJitter: 0.05 });
     const eye = ctx.player?.eye;
     if (eye) {

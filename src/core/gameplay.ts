@@ -199,15 +199,18 @@ export interface FireNote {
 export interface MeleeFx {
   /**
    * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
-   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go. `stab`:
+   * a flurry stab into the dead body it holds, or a secondary arm/torso crossing hole on a living enemy when `uid` is set
+   * (`a` where it went in, `b` the blade's line, `x` its damage, `y` the bone, `uid` enemy uid for living).
    */
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull';
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
   x: number;
   y: number;
   look: string;
+  uid?: number;
 }
 
 /**
@@ -1379,6 +1382,8 @@ declare module './contracts' {
      * it so every screen bursts the same plates.
      */
     'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
+    /** A kick-killed corpse splatted on a wall (enemies/kickKills.ts): host-authoritative splatter + packed splat outcome. */
+    'kick:splat': { uid: number; point: THREE.Vector3; normal: THREE.Vector3; speed: number; splat: number };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };

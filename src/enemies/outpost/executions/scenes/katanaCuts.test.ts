@@ -35,9 +35,9 @@ import {
   type Body, type KatanaGrip, type KatanaTurn, type KillSpec, type PropId, type SceneApi, type SlicePlane, type V3, type VictimPoint,
 } from '../scene';
 import cuts, {
-  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_SWING, CUT_LEN, CUT_SPECS, CUT_STEP, DRAW, HOLD, KILL, KILL_KNEEL, KILL_STAND,
-  LENGTH, PLANE_A, PLANE_B, PLANE_C, PLANE_D, PLANE_E, PLANES_KNEEL, PLANES_STAND, PRECUT_AT, SHAKE_AT, SHOW,
-  SHUDDER_AT, STOP, TURN_PLAIN, TURN_TURNED, WIND_END, WIND_START,
+  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_SWING, CUT_LEN, CUT_SPECS, CUT_STEP, DRAW, HOLD, KILL, KILL_HOLD, KILL_KNEEL, KILL_STAND,
+  LENGTH, PART_AT, PLANE_A, PLANE_B, PLANE_C, PLANE_D, PLANE_E, PLANES_KNEEL, PLANES_STAND, PRECUT_AT, SHAKE_AT, SHOW,
+  SHUDDER_AT, SPRAY_AT, SPRAY_LEAD, SPRAY_STEP, STOP, TURN_PLAIN, TURN_TURNED, WIND_END, WIND_START,
 } from './katanaCuts';
 import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
@@ -238,7 +238,8 @@ function runKinematics(body: Body, type: EnemyId = 'trooper') {
     return { guardTravel, tipTravel, bladeAngle, wristAngle, wristShare, netBladeDeg, netWristDeg, netWristShare };
   });
 
-  // Pause stillness: longest contiguous window inside [STOP, KILL] with tip speed < 0.05 m/s.
+  // Pause stillness: longest contiguous window inside [STOP, SHAKE_AT] with tip speed < 0.05 m/s (the blade stays still
+  // through the kill and the lines' spray).
   let pauseStill = 0;
   let pauseMaxSpeed = 0;
   let cur = 0;
@@ -251,7 +252,7 @@ function runKinematics(body: Body, type: EnemyId = 'trooper') {
       holdMaxGuardZ = Math.max(holdMaxGuardZ, b.guardV.z);
       holdMaxTipZ = Math.max(holdMaxTipZ, b.tipV.z);
     }
-    if (a.t < STOP + 1e-4 || b.t > KILL - 1e-4) continue;
+    if (a.t < STOP + 1e-4 || b.t > SHAKE_AT - 1e-4) continue;
     const spd = b.tipW.distanceTo(a.tipW) / (b.t - a.t);
     pauseMaxSpeed = Math.max(pauseMaxSpeed, spd);
     if (spd < 0.05) {
@@ -293,11 +294,21 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
     expect(CUT_HIT_OFF).toBe(0.03);
     expect(STOP).toBeCloseTo(0.81, 9);
     expect(PRECUT_AT).toBe(0.86);
-    expect(SHUDDER_AT).toBe(1.08);
-    expect(KILL).toBe(1.14);
-    expect(SHAKE_AT).toBe(1.22);
-    expect(DRAW).toBe(1.68);
-    expect(LENGTH).toBe(1.85);
+    expect(SHUDDER_AT).toBe(0.93);
+    expect(KILL).toBe(1);
+    // Held together 0.32 s; the lines spray from 1.02, one every 0.05 s (5 standing: 1.02 to 1.22), the pieces part at 1.32.
+    expect(KILL_HOLD).toBe(0.32);
+    expect(SPRAY_AT).toBeCloseTo(1.02, 9);
+    expect(PART_AT).toBeCloseTo(1.32, 9);
+    expect(SPRAY_LEAD).toBeGreaterThanOrEqual(0.2);
+    expect(SPRAY_LEAD).toBeLessThanOrEqual(0.4);
+    expect(SPRAY_AT + 4 * SPRAY_STEP).toBeLessThan(PART_AT - 0.05);
+    // The shake waits for the parting to read: its sweep crosses the screen.
+    expect(SHAKE_AT).toBeGreaterThanOrEqual(PART_AT + 0.1);
+    expect(SHAKE_AT).toBe(1.44);
+    expect(DRAW).toBe(1.9);
+    expect(LENGTH).toBe(2.07);
+    expect(LENGTH).toBeLessThanOrEqual(2.1);
     expect(cuts.killAt).toBe(KILL);
     expect(cuts.drawAt).toBe(DRAW);
     expect(cuts.length).toBe(LENGTH);
@@ -342,6 +353,11 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
     expect(PLANES_KNEEL).not.toContain(PLANE_E);
     expect(KILL_STAND.more).not.toContain(PLANE_E);
     expect(KILL_KNEEL.more).not.toContain(PLANE_E);
+    // Held as the multi-slash holds its pieces: E sprays as a line with the cut planes, but is not cut.
+    for (const k of [KILL_STAND, KILL_KNEEL]) {
+      expect(k.hold).toBe(KILL_HOLD);
+      expect(k.spray).toEqual({ lead: SPRAY_LEAD, step: SPRAY_STEP, lines: [PLANE_E] });
+    }
 
     // Every real split plane has a cutLine drawn on the exact same SlicePlane reference.
     const standLines = CUT_SPECS.filter(c => c.line).map(c => c.plane);
@@ -393,7 +409,7 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
 
 describe('katanaCuts: victimStill and precut pose tolerance', () => {
   for (const body of ['stand', 'kneel'] as const) {
-    it(`${body}: no trunk bone motionless (< 2 mm/frame) for > 0.15 s while alive, and precut pose at 0.86 is within 2 cm at 1.14`, () => {
+    it(`${body}: no trunk bone motionless (< 2 mm/frame) for > 0.15 s while alive, and precut pose at 0.86 is within 2 cm at 1.00`, () => {
       const { char, anim } = makeCharacter('trooper');
       const dt = 1 / 60;
       const base = postureShape(body === 'kneel' ? 'kneel' : 'stand');
@@ -452,7 +468,7 @@ describe('katanaCuts: victimStill and precut pose tolerance', () => {
 
       const worstStill = Math.max(...maxStill);
       expect(worstStill, `${body} trunk still streaks: ${maxStill.map(x => x.toFixed(3)).join(', ')}`).toBeLessThanOrEqual(0.15);
-      expect(movedAtKill, `${body} poseMoved from 0.86 precut to 1.14 kill`).toBeLessThanOrEqual(KatanaSlice.poseSlack);
+      expect(movedAtKill, `${body} poseMoved from 0.86 precut to 1.00 kill`).toBeLessThanOrEqual(KatanaSlice.poseSlack);
     });
   }
 });
@@ -534,7 +550,7 @@ function game(energy: boolean) {
     recoil: vi.fn(),
   };
   const slices: { point: THREE.Vector3; normal: THREE.Vector3; d: DamageInfo }[] = [];
-  const precuts: { count: number; normals: THREE.Vector3[] }[] = [];
+  const precuts: { count: number; normals: THREE.Vector3[]; spray: boolean }[] = [];
   const cutLines: { point: THREE.Vector3; normal: THREE.Vector3 }[] = [];
   const gore = {
     update: vi.fn(), clear: vi.fn(), reset: vi.fn(),
@@ -546,8 +562,8 @@ function game(energy: boolean) {
     slice: vi.fn((_c: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, d: DamageInfo) => {
       slices.push({ point: point.clone(), normal: normal.clone(), d });
     }),
-    precut: vi.fn((_c: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]) => {
-      precuts.push({ count: planes.length, normals: planes.map(p => p.normal.clone()) });
+    precut: vi.fn((_c: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: DamageInfo['sliceOpts']) => {
+      precuts.push({ count: planes.length, normals: planes.map(p => p.normal.clone()), spray: opts?.spray !== undefined });
       note(`gore.precut(${planes.length})`);
     }),
     cutLine: vi.fn((_c: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3) => {
@@ -710,7 +726,7 @@ describe('katanaCuts on the real Outpost', () => {
   for (const surrendered of [false, true]) {
     for (const energy of [false, true]) {
       const who = `${surrendered ? 'kneeling' : 'standing'}, ${energy ? 'energy blade' : 'steel'}`;
-      it(`${who}: six cuts with rising swing pitches, precut at 0.86, single multi-plane kill at 1.14, blood shake, free at 1.85`, () => {
+      it(`${who}: six cuts with rising swing pitches, precut at 0.86, one held many-plane kill at 1.00 spraying its lines, parting at 1.32, blood shake, free at 2.07`, () => {
         const g = game(energy);
         const s = g.man(surrendered);
         g.run(0.3);
@@ -740,12 +756,21 @@ describe('katanaCuts on the real Outpost', () => {
         expect(d.region).toBe('chest');
         expect(d.vaporize === true).toBe(energy);
 
-        // Precut at 0.86 and multi-plane kill at 1.14: 4 planes standing, 3 kneeling.
+        // Precut at 0.86 and multi-plane kill at 1.00: 4 planes standing, 3 kneeling, worked out and held for the spray.
         const wantPlanes = surrendered ? 3 : 4;
         expect(g.precuts).toHaveLength(1);
         expect(g.precuts[0]!.count).toBe(wantPlanes);
+        expect(g.precuts[0]!.spray).toBe(true);
         expect(g.slices).toHaveLength(1);
-        expect((g.slices[0]!.d.sliceOpts?.more ?? []).length).toBe(wantPlanes - 1);
+        const opts = g.slices[0]!.d.sliceOpts!;
+        expect((opts.more ?? []).length).toBe(wantPlanes - 1);
+        expect(opts.hold).toBe(KILL_HOLD);
+        expect(opts.spray?.lead).toBe(SPRAY_LEAD);
+        expect(opts.spray?.step).toBe(SPRAY_STEP);
+        // E, the collar line, goes to gore as a line that sprays and is not cut: level, through his collar.
+        expect(opts.spray?.lines).toHaveLength(1);
+        expect(Math.abs(opts.spray!.lines![0]!.normal.y)).toBeGreaterThan(0.99);
+        expect(opts.spray!.lines![0]!.point.y).toBeGreaterThan(g.slices[0]!.point.y);
         // Cut lines: 5 on stand (A, B, E, C, D), 4 on kneel (A, B, E, C).
         expect(g.cutLines).toHaveLength(surrendered ? 4 : 5);
 
@@ -757,7 +782,10 @@ describe('katanaCuts on the real Outpost', () => {
 
         // Steel vs energy sounds and FX.
         if (energy) {
-          expect(g.log.filter(l => l.what === 'katana_energy_sear').length).toBeGreaterThanOrEqual(7);
+          expect(g.log.filter(l => l.what === 'katana_energy_sear').length).toBeGreaterThanOrEqual(8);
+          // The lines' sizzle as they spark, and the parting's.
+          expect(g.log.some(l => l.what === 'katana_energy_sear' && Math.abs(l.t - SPRAY_AT) < 0.02)).toBe(true);
+          expect(g.log.some(l => l.what === 'katana_energy_sear' && Math.abs(l.t - PART_AT) < 0.02)).toBe(true);
           expect(g.log.filter(l => l.what === 'katana_energy_swing' && l.t < SHAKE_AT)).toHaveLength(6);
           expect(g.log.filter(l => l.what === 'fx.sparks').length).toBeGreaterThanOrEqual(7);
           expect(g.log.some(l => ['katana_flesh_hit', 'blood_drip', 'katana_slice_kill', 'katana_exec_blood_shake'].includes(l.what) || l.what === 'fx.bloodHit')).toBe(false);
@@ -768,6 +796,8 @@ describe('katanaCuts on the real Outpost', () => {
           expect(g.log.filter(l => l.what === 'fx.bloodHit' && l.t < KILL)).toHaveLength(6);
           expect(g.log.filter(l => l.what === 'blood_drip').length).toBeGreaterThanOrEqual(3); // 2 pause drips + shake drip
           expect(g.log.filter(l => l.what === 'katana_slice_kill')).toHaveLength(1);
+          // Heard as the pieces part, after the lines' spray, not as he is cut.
+          expect(g.log.find(l => l.what === 'katana_slice_kill')!.t).toBeGreaterThanOrEqual(PART_AT - 1e-6);
           expect(g.log.some(l => l.what === 'katana_exec_blood_shake')).toBe(true);
           expect(g.log.some(l => l.what === 'fx.sparks')).toBe(false);
         }

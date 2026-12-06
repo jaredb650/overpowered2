@@ -396,7 +396,12 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
   `stick` 14 ms, then `slerpPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
   drives 0.15 m deeper by 490 ms (`driveTo`) with a 6 mm shudder, and pulls back by `_stab.peak - a.sink` as the game
-  withdraws a buried blade so the steel in view never grows while the hands stand still.
+  withdraws a buried blade so the steel in view never grows while the hands stand still. Its timings are exported as
+  `FLURRY_STABS` (each stab's `out` share, `thrust`, `stick`, `back`) for the game's sink: since 2026-12-06 each of stabs
+  1 to 5 that meets a man hides 0.2 m of blade (0.24 m in one it killed or holds; `FLURRY_SINK` in `melee/stabSink.ts`,
+  `flurrySinkDepth`), in over the last half of the thrust, held through the 14 ms stick, out as the hands cross back
+  0.22 m to the next; stab 6 keeps `SINK` (0.3, a kill 0.45) and its pull-out at 0.9. Measured on the Test Range: five
+  short sinks to 0.2 each out to 0 before the next, then 0.3.
 - Hard contact (`a.contactKind === 'hard'`) adds a 2 cm damped shudder over 100 ms on top of the rig's drag. The blade
   shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
 - **Measured, not judged by eye alone.** `swordCut.test.ts` holds the rules as numbers on the clip itself: hand travel,

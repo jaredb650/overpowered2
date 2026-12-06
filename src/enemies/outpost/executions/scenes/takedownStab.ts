@@ -18,6 +18,7 @@
  *              out of shot before `drawAt = 1.15`; gun returns by 1.30 s as camera eases back to normal height/level.
  */
 import * as THREE from 'three';
+import { HumanoidBone as HB } from '../../../../characters/rig';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { inCubic, inOut, inQuad, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import type { Model } from '../../../../weapons/viewmodels/kit/model';
@@ -471,7 +472,13 @@ const scene: ExecScene = {
     { t: KILL, sound: 'exec_takedown_stab', at: 'collar', volume: 1.0 },
     { t: KILL, sound: 'bone_crack', at: 'collar', volume: 0.48, pitch: 1.08 },
     { t: KILL, sound: 'blood_spray_short', at: 'collar', volume: 0.55 },
-    { t: KILL, mark: 'collar', severity: 0.75, type: 'slash' },
+    {
+      t: KILL, mark: 'collar', severity: 0.9, type: 'slash',
+      entry: { at: 'core', off: STAB_OFF },
+      bone: HB.neck,
+      dir: [0, -0.97, 0.24],
+      stab: { blade: 'knife', through: false, edge: [1, 0, 0], snap: true },
+    },
     { t: KILL, blood: 'shoulderR', amount: 1.25, dir: [-0.45, 0.82, 0.35] },
     { t: KILL, kick: [-0.045, 0.012] },
     { t: KILL, fov: [-3.2, 0.15] },
@@ -481,7 +488,6 @@ const scene: ExecScene = {
     // 0.58: quarter twist — wet twist + bleed gush + choking gurgle.
     { t: TWIST_MID - 0.01, sound: 'exec_knife_twist', at: 'collar', volume: 0.95 },
     { t: TWIST_MID, blood: 'shoulderR', amount: 0.85, dir: [-0.55, 0.62, 0.55] },
-    { t: TWIST_MID, mark: 'collar', severity: 0.9, type: 'slash' },
     { t: TWIST_MID, shake: 0.14 },
     { t: TWIST_MID + 0.01, sound: 'exec_bleed_gush', at: 'collar', volume: 0.78 },
     { t: TWIST_MID + 0.02, sound: 'exec_takedown_gurgle', at: 'head', volume: 0.92 },

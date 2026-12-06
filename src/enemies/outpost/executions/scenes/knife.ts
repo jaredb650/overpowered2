@@ -14,6 +14,7 @@
  *     `Model`, zero per-frame allocation, restored cleanly in `begin` and `end`).
  */
 import * as THREE from 'three';
+import { HumanoidBone as HB } from '../../../../characters/rig';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { inCubic, inOut, inQuad, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import { palmOf, wristFrame } from '../../../../weapons/viewmodels/execution';
@@ -469,14 +470,19 @@ const scene: ExecScene = {
     { t: THRUST, sound: 'vox_choke', at: 'head', volume: 0.25 },
     { t: THRUST, blood: 'chin', amount: 1.4, dir: [-0.82, 0.38, -0.42] },
     { t: THRUST, blood: 'collar', amount: 1.1, dir: [0.82, 0.25, -0.45] },
-    { t: THRUST, mark: 'collar', severity: 0.7, type: 'slash' },
+    {
+      t: THRUST, mark: 'collar', severity: 0.9, type: 'slash',
+      entry: { at: 'chin', off: STAB_OFF },
+      bone: HB.neck,
+      dir: [0, 0.48, -0.88],
+      stab: { blade: 'knife', through: false, snap: true },
+    },
     { t: THRUST, fov: [-4.5, 0.2] },
     { t: THRUST, kick: [-0.065, 0.015] },
     { t: THRUST, shake: 0.38 },
     // Buried wrench beat.
     { t: WRENCH, sound: 'exec_knife_twist', at: 'chin', volume: 0.95 },
     { t: WRENCH, blood: 'chin', amount: 0.85, dir: [-0.75, 0.12, -0.55] },
-    { t: WRENCH, mark: 'collar', severity: 0.9, type: 'slash' },
     { t: WRENCH, shake: 0.14 },
     // Violent Far Cry rip-out: brutal knife rip + arterial bleed gush + spray + sharp kick + secondary blood eruption.
     { t: HOLD_END + 0.02, sound: 'exec_knife_rip', at: 'chin', volume: 1.0 },

@@ -944,6 +944,25 @@ hold, each pushed `push` 0.4 to 0.9 m/s straight out from his spine, level (a pi
 the floor), and nothing else: he comes apart, he does not burst. At the first plane the plain slice's blood; at each next
 one a smaller spit (`bloodJet` 0.3 and five drops); sparks for a machine or the energy blade.
 
+**Held as the multi-slash holds** (`sliceOpts.spray`, 2026-12-06, the thousand cuts). A many-plane cut with `spray` is not let
+go as above: its pieces become one `HeldSlice`, the katana multi-slash's three beats (below, "Katana multi-slash grace window"),
+so an execution gets the same spray and parting a fight gets. `SliceField.holdKatana`: the pieces pinned for `hold`; a seam on
+every plane (its line on his skin as he stood, kept by the precut's first step: `CutJob.segments`) and on every line in
+`spray.lines`, which are drawn and spray but are not cut (`HeldCutRecord.lineOnly`: no parting along them); the lines spray
+one after another `spray.step` s apart (`HeldSlice.sprayStep`, highest first), from `spray.lead` s before the parting,
+`katana_slice_spray` once with the first; at the parting the multi-slash's separation (line-only cuts left out), its spills
+(planned per plane by the precut, one region once, `CutJob.spills`) and stumps. An execution's held slice is `closed` (no
+slash adds a cut or lengthens it), sprays no second pulse as it parts, and gives a spurting stump to its four biggest pieces
+only (`HeldSlice.stumps`). No ragdoll handoff: the precut bakes without skinning, so the pieces stay rigid.
+**His insides through every plane:** the precut asked with `spray` bakes his insides once (`bakeInteriorPose({ planes })`: a
+bone is culled only when every plane would cull it, and a triangle is kept near any plane) and cuts each piece and its insides
+together on each next plane (`splitInsides`, as `addSliceCut` does). **Cost** (Node, a trooper, the thousand cuts' four
+planes from a finished precut, median of 5): the kill's call 0.8 ms as the old let-go, 2.0 ms held
+(`katanaCutsSpray.test.ts`). In the browser (executions sandbox, stand, dpr 2, RTX 4090 machine, 8 runs each, the old cut
+made in the same build by taking `spray` off the kill and the precut): `gore.slice` 5.0 ms old, 5.3 ms held (medians of 3);
+the whole kill frame about 10 ms old, about 14 ms held (medians, noisy: 9 to 26 ms), the rest being the first draw of the
+pieces' insides. The precut's frames in the pause peak at 19 to 33 ms either way. Without `spray` a many-plane cut is as before (no insides, the let-go above).
+
 **The cut line** (`Gore.cutLine(char, point, normal, glow)`). His body is baked as he stands; every triangle the plane
 crosses that faces the camera (its vertex normals towards `render.camera`, `facing` 0.05) gives a segment, and each segment a
 ribbon 8 mm across (`line.width`) lying on its triangle 3 mm off the skin, across the plane. The segments ride the bone they
@@ -984,6 +1003,20 @@ hands' bones rather than by `clutchWound`, so the order the scene calls them in 
 touched. The wound soaks and runs down his front (`bleedWound` tier 3, without a second rope). `vaporize` (the energy
 blade; the plan's contract had no flag for it, so `opts.vaporize` was added): sparks and embers on the same beats, a light
 on the first and a burn mark, no blood at all (no smoke: `fx.smoke` at this size drew a grey box round his head). A body burnt through puffs ash.
+
+**The pulse** (`throatSpray(char, dir, { pulse: true })`, 2026-12-06, the katana disarm's man left bleeding out on his knees;
+owner: "squirts of blood with the heart rate, not a fan of spray"). No fan, no mist, no wall sheet, no `fx.bloodJet`
+streaks. A heartbeat instead (`KatanaGoreTuning.pulse`): beats at `pulseAt(i)` (0, 0.56, 1.18, 1.85 s: `period 0.56`, each
+gap `slow` 10 % longer), strengths `1, 0.7, 0.45, 0.28` (`pulseStrength`; 0 past the table). On each beat one squirt (two on
+the first `twoJets` 2, the second `0.22 rad` off to alternate sides at `second 0.55` of the drops): a tight stream of drops
+along one line (`drops 14` at full, `stray 0.03 rad`, speeds spread 0.55 to 1 of the beat's so they string out along the
+arc), the first beat reaching `reach 0.9 m`, along the wound's line turned with his neck bone (he staggers and kneels). The
+rope starts on the first beat (`rope 2.4 s`, to about his death; power `1.15`) and each later beat pushes it
+(`SpurtField.pulse(id, power)`: its beat starts over at that power, so the ribbon pumps in step with the squirts). The blood
+pours down his front (`Gore.pour`): three tier 3 `bleedWound` streams, the throat and two on his chest `apart 0.05 m`
+either side and `below 0.07 m` under it (`KatanaGoreTuning.pour`, `soak 0.6`, `soakMost 0.09`: streaks more than a stain),
+fed again on each later beat (`KatanaGore.onPulse`) so fresh runs start with each squirt; they run on the vest's front plate
+as its blood film. `lastBeat.jets` counts a beat's jets for checks. Test: `katana.test.ts`, "pulse".
 
 **A cauterized cut** (`Gore.sever` with `damage.vaporize`, the energy blade; branch `katana/engine-fix`). Treated as a body
 burnt through is: dry, so no arterial rope from the stump (`SpurtField`), no stump spray, no blood trail on the piece, no
@@ -1325,22 +1358,60 @@ is skipped. A guest playing its own sure kill ahead of the host bursts its own c
 them gone. Matrix row `sword-armor-break`.
 
 **The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
-(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
+(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), or since 2026-12-06 an arm or a
+leg (`isStabBone`: owner, "Make sure you're poking holes in the forearm. I noticed it was doing slash damage onto the forearms
+and not holes"; a stab there had fallen through to the plain slash gash), living or killing:
 
+- On a limb the hole is the limb's size (`stabScale`: its hit radius over 9 cm, at least 0.4 of the trunk's): a Trooper's
+  forearm 3.3 by 1.7 cm, his upper arm 4.1 by 2.1. Its far end is where the blade leaves that limb, not the trunk behind it
+  (`Gore.limbExit`). It counts toward the same twelve a body. Measured (Test Range, one stab at a standing Trooper's forearm,
+  and at his thigh, 1.2 m): 2 openings, 2 wounds (the slot and its exit), no gash, each.
+
+- **Through both (arm into torso, 2026-12-06, branch `katana-flurry-arm`).** When a flurry stab's line (`flD`, from the eye to
+  its `trunkAim` spot) crosses an arm (`upperArmL/R`, `foreArmL/R`, skipping severed bones; `stabArmCrossing` in `stabHole.ts`)
+  before reaching the torso, the blade goes through both: it bores an arm-sized hole at that crossing along the same line plus
+  the torso hole behind it, on living enemies (`Melee.strike`) and held corpses (`Melee.heldStab`). A single stab (`sword_stab`)
+  that hits an arm checks the line onward for the torso (`stabTrunkBehind`, within `STAB_THROUGH_REACH` 0.75 m) and bores both
+  there too. Both holes bleed normally. Katana thrust `push` follows the blade's own line (`flD` / `forward` / `ray`), so both
+  holes share one straight axis.
 - The skin and what he wears are opened in a slot along the blade's edge (the world's up, square to the blade): a puncture
   (`WoundKind.hole`) where it went in, 6 cm tall and 3 cm wide (`STAB_HOLE.slot`), and an exit (`WoundKind.exit`) where the
   blade's line leaves his hit capsule, 6.8 by 3.6 cm (`STAB_HOLE.exit`), both drawn long so their sides are straight and their
   ends pointed. Not gashes: a gash keeps the meat under it (it is a cut), which closed both ends of the tunnel.
 - Between them two bores side by side (`Character.boreThrough`, a 1.5 cm radius each, 1.5 cm either side of the middle, a
   clean edge `ragged` 0.15 where a round's is 0.6), so from in front along the blade the wall behind him shows through.
-- A flurry's stabs within 4.5 cm of a hole already there open no new one (`StabBook`), two holes a body at most: each takes
-  two of the body's 12 openings and two of its 32 wounds.
+- Every stab pokes its own hole (owner, 2026-12-06: "Every stab needs to poke a hole. I noticed only 1 hole spawned"). Only
+  one landing within 1.2 cm of a hole already there (the very same slot) opens no new one (`StabBook`, `STAB_HOLE.same`; it
+  was 4.5 cm, and two holes a body at most, so a flurry with no push-back, all six stabs on one spot, drew one). A body keeps
+  twelve (`STAB_HOLE.perBody`, raised from 8 so a flurry crossing an arm into the torso fits all 12 holes); a 13th closes the
+  oldest's two bores (each hole's bores carry its number, `boreThrough`'s `tag`, `OpenBook.removeTag`, `Character.closeOpenings`).
+  Each takes two of the body's openings, 32 since then (`MAX_OPENS`, was 24 — leaves 8 openings headroom for other wounds, bone
+  texture rows 401/1024; the shaders loop only to a body's own count), and two of its 32 wounds.
+- The flurry's six go into six places on his trunk (`FLURRY_SPREAD`): a loose cluster over the lower chest and the belly round
+  his chest bone, right and left by turns, at least 7.2 cm apart square to the eye (7.0 cm measured on his body, the spine's
+  frame, from 1.2 m), placed on the front of the trunk whatever is in front of it (`Melee.trunkAim`), on the bone at its height,
+  with any arm crossing bored along the same line (`stabArmCrossing`). Stabs into the body held on the blade after a kill are
+  hits on the dead (`Gore.damageCorpse`, which bores a stab hole too: `stabSink.ts` `stabCorpse`, no push, nothing cut off),
+  told to the teammates (`melee:fx` `stab`, with the bone and optional living `uid` on wire `u`) so their copy of the body takes
+  the same holes: `stabLivingAt` on a living `uid`, or into the body their hold has on the blade (`StabHold.heldBody`, the last
+  it held once the hold lets go), with `stabCorpseAt` searching `ADOPT_DROP` when a secondary stab arrives after a kill and
+  before `hold`, and a stab that comes while seeking waiting in `Watcher.stabsWaiting` (capacity 12, raised from 6). Measured on
+  the Test Range (Trooper at 1.3 m, arm facing player `yaw = 1.15`, `stabHole` timed): 5 of 6 stabs crossed the right arm,
+  making 4 distinct arm holes (2 upper arm, 2 forearm; the 5th re-bled an existing forearm slot within 1.2 cm) and 6 torso holes
+  (10 holes, 20 openings). Cost across 11 `stabHole` calls in 0.6 s: 0.2–2.7 ms/hole (median 0.4 ms; 0.3–5.2 ms, median 0.5 ms
+  while recording screencast), 0.2–3.1 ms/frame (median 0.7 ms; 0.4–6.1 ms, median 1.1 ms while recording; 0.4–1.3 ms/frame
+  after the session's first hole; worst flurry frame dt 28.6 ms non-recording / 47.5 ms while recording, median 16.5 ms). The
+  first hole of a session previously cost 4.7–6.3 ms because the soak's ragged-edge table (65,536 texels of noise) was built
+  then; it is built in `BloodSurfacePool`'s constructor now.
 - Both ends bleed from their lower point (`bleedWound` tier 2, 16 s, the soak 0.4 of a plain wound's so the streaks show more
   than a stain), and on a kill the pull-out (`stabSink.ts` `pullFx`) adds a gush out of the hole and five drops off its lip.
 - The stab's own splat is smaller (Melee: `bloodHit` 0.45 at the entry, the spray from 30 cm out along the blade). When the
   ray to the swing's contact misses a narrow waist, the crosshair's own line finds the bone.
-- Co-op: drawn from the hit each screen already gets (source, bone, point, line). Matrix row `sword-stab-hole`: 2 openings
-  on every screen, host and guest firing.
+- Co-op: the primary hit is drawn from the hit each screen already gets (source, bone, point, line), and any secondary
+  through-both hole (arm crossing on a flurry, or torso behind an arm on a single stab) is sent as `melee:fx` `stab` carrying
+  the enemy `uid` (`u` on wire). Matrix rows `sword-stab-hole`, `sword-flurry-holes` and `sword-flurry-hold` (host and guest):
+  all 14 sword rows × both sides, 368/368 checks passed. The matrix's guests wait for exactly the case's bodies before the
+  shooter aims (a man a case left standing could still be on a guest's screen, and was aimed at).
 
 **The gash along the blade** (`gore/bladeGash.ts`, `bladeLine`, `WoundPlanner.katanaGash`, `Gore.gashBleed`;
 `bladeGash.test.ts`). A katana edge hit that carries its swing's plane (every slash and combo move but the stabs) leaves one
@@ -1472,6 +1543,25 @@ trooper Sparta-kicked from 3.3 m off the east wall took one `wallSplat` of 31.7 
 hold point for 1.0 s, then lay at the wall's foot. A side kick into a file of three 4 m behind struck all three (41.5, 39.1, 37.9)
 and knocked them down. A dead trooper punted with the plan's numbers (80 N s a m/s, far end 0.7) went 1.96 m for the Sparta and
 4.94 m for the side kick; at 100 and 1.0 (asked of the kick's numbers, K1) 5.0 to 5.8 m and 11.6 to 11.8 m.
+
+### Flying kick kills and the wall splat (2026-12-06)
+
+A flying kick's kill tears the body (`weapons/melee/kickGore.ts`; numbers in docs/notes/weapons.md, "Flying kick kills tear
+him apart"): reused paths only, `blowOut` (chest punched through along the kick), `headshot(..., 'burst')` on the body just
+thrown, `sever` with the throw as its velocity and then `holdPart(limb, null, v)` to set the piece flying with him. Then
+`enemies/kickKills.ts` watches the body 1.6 s on every screen for its blood trail (`fx.gibTrail` 0.55 every 0.06 s; at 1.3
+every 0.03 s it stacked into a red cloud over a body flying straight away from the eye). On the first wall it meets at 7 m/s
+or more into it — and on any lethal `wallSplat` (`enemies/damage.ts` `wallSplatDeath`) — the body **never full-gibs** (no
+organ/chunk/giblet burst at any speed). Instead it paints a large speed-scaled blood splatter on the wall (`wallSplatterSize`:
+~1.0 m at 10 m/s to ~2.5 m at 40+ m/s via `decals.big` `sheet` + `burst`, `decals.run`, and a short `bloodSpray`/`bloodHit`/
+`bloodPuff` rebound off the wall) and deals speed-scaled extra damage to whatever the body still has (`rollSplatGore`, reusing
+`gore.headshot(..., 'burst')` and `gore.sever` + `holdPart` with rebound velocity away from the wall): under 12 m/s splatter
+only; 12–28 m/s one extra wound (45 % head burst if intact, else 1 remaining limb preferring the wall-side limb); 28+ m/s head
+burst if intact plus 1–2 remaining limbs, or 15 % whole-body waist split (`sever(..., 'abdomen', ...)` with `burstHeadEarly`
+guard in `gore/index.ts`) instead of limbs. Non-lethal wall splats on live men are unchanged. Co-op: host is authoritative
+(lethal `wallSplat` carries the outcome in `kill.kg`; in-flight kick-killed bodies send `ksplat`). Rapier CCD goes on for
+every part of a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 43 m/s would otherwise pass a
+wall in a step. `fling` takes an optional cap (default `flingMax` 30).
 
 ## Torso breaks, organs, guts and spurts
 
