@@ -227,23 +227,45 @@ export class KatanaParry {
   }
 
   /**
-   * Handles a left click while the katana guard is held.
-   * Always plays the viewmodel snap-cut animation. Opens a new parry window and sweeps incoming projectiles within
-   * `KATANA_PARRY.parryLookahead` unless on whiff cooldown or already inside an unfulfilled window.
-   * Returns true if a parry window was opened.
+   * Handles a left click while the katana guard (right click) is held (with the katana drawn).
+   * Priority rule:
+   * 1. Run immediate projectile lookahead (`KATANA_PARRY.parryLookahead`, 0.25 s) first; if at least one incoming
+   *    shot is parried, keep the 0.2 s parry window open for follow-up shots and skip Instinct execution.
+   * 2. Otherwise, if an Instinct execution target is highlighted (`ctx.weapons.instinctExec?.hasTarget`), trigger
+   *    the Instinct homing execution immediately without opening a parry window.
+   * 3. Otherwise, snap the guard blade and open the 0.2 s parry window as usual (whiff -> 0.4 s cooldown).
+   * Returns true if a parry window is open after handling the click.
    */
   tryClick(ctx: Ctx, runner: ParryLookaheadRunner, energy: boolean): boolean {
+    const canOpen = this.cooldownLeft <= 0 && !(this.windowLeft > 0 && this.parriedInWindow === 0);
+
+    if (canOpen) {
+      const prevParried = this.parriedInWindow;
+      this.parriedInWindow = 0;
+      this.feedbackPending = true;
+      const parried = runner.parryLookahead(KATANA_PARRY.parryLookahead, energy);
+      if (parried > 0) {
+        this.windowLeft = KATANA_PARRY.parryWindow * (energy ? ENERGY.parry : 1);
+        return true;
+      }
+      this.parriedInWindow = prevParried;
+      this.feedbackPending = false;
+    }
+
+    const instinct = ctx.weapons.instinctExec;
+    if (instinct?.hasTarget && instinct.trigger()) {
+      this.dropGuard();
+      return false;
+    }
+
     if (ctx.viewmodel.deflect) ctx.viewmodel.deflect(0, -CUT.below, -CUT.ahead, true);
     else ctx.viewmodel.swing('block', 0.16);
 
-    if (this.cooldownLeft > 0) return false;
-    // Do not let mashing extend an active window that has not parried anything yet.
-    if (this.windowLeft > 0 && this.parriedInWindow === 0) return false;
+    if (!canOpen) return false;
 
     this.windowLeft = KATANA_PARRY.parryWindow * (energy ? ENERGY.parry : 1);
     this.parriedInWindow = 0;
     this.feedbackPending = true;
-    runner.parryLookahead(KATANA_PARRY.parryLookahead, energy);
     return true;
   }
 

@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ShotSpec } from '../../core/gameplay';
+import type { InstinctExec, ShotSpec } from '../../core/gameplay';
 import { SeededRandom } from '../../core/math';
 import { SWORD } from '../data';
 import { makeRange, type Range } from '../testkit';
@@ -79,10 +79,12 @@ describe('katana click-in-guard parry', () => {
 
     r.weapons.give('sword');
     r.weapons.switchTo('sword');
+    r.weapons.katanaSheath.state = 'drawn';
     r.run(0.5);
   });
 
   afterEach(() => {
+    r.weapons.instinctExec = null;
     restoreRandom?.();
     restoreRandom = null;
     vi.restoreAllMocks();
@@ -413,5 +415,200 @@ describe('katana click-in-guard parry', () => {
     expect(maxP).toBeLessThanOrEqual(KATANA_PARRY.pitchMax);
     expect(minP).toBeLessThan(0.85);
     expect(maxP).toBeGreaterThan(1.35);
+  });
+
+  it('priority rule: incoming projectile within 0.25 s lookahead parries first and suppresses highlighted Instinct execution', () => {
+    restoreRandom = seedMathRandom(901);
+    let instinctTriggered = 0;
+    const instinct: InstinctExec = {
+      active: true,
+      hasTarget: true,
+      homing: false,
+      trigger: () => {
+        instinctTriggered++;
+        return true;
+      },
+    };
+    r.weapons.instinctExec = instinct;
+    raiseGuardOnly();
+
+    const shooter = r.enemies.add(0, -16, 1e5);
+    const from = shooter.center.clone();
+    const dir = r.player.eye.clone().sub(from).normalize();
+    // Spawn rocket ~4.8 m out at 32 m/s (ETA 0.15 s <= 0.25 s lookahead).
+    r.combat.spawnProjectile({
+      origin: r.player.eye.clone().addScaledVector(dir, -4.8),
+      velocity: dir.clone().multiplyScalar(32),
+      kind: 'rocket',
+      team: 'enemy',
+      damage: 50,
+      source: 'enemy_rocket',
+      shooter,
+      explosion: { radius: 4.5, damage: 50, kind: 'enemy' },
+    });
+
+    clearCounters();
+    tapParryClick();
+
+    // Lookahead parried the rocket -> parry wins, Instinct execution is NOT triggered.
+    expect(instinctTriggered).toBe(0);
+    expect(r.weapons.parrying).toBe(true);
+    expect(r.combat.projectiles.active.filter(p => p.team === 'player' && p.source === 'sword_parry').length).toBe(1);
+    expect(soundCalls.filter(s => s.id === KATANA_PARRY.sound).length).toBe(1);
+
+    // Follow-up shot arriving inside the remaining 0.2 s parry window is also parried cleanly.
+    r.combat.fireRay(new THREE.Vector3(0, 1.0, -16), new THREE.Vector3(0, 0, 1), {
+      damage: 18, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy', shooter,
+    });
+    expect(shooter.hits.filter(h => h.source === 'sword_parry').length).toBe(1);
+  });
+
+  it('priority rule: with no projectile in 0.25 s lookahead, highlighted Instinct target executes immediately without opening parry or whiff cooldown', () => {
+    restoreRandom = seedMathRandom(902);
+    let instinctTriggered = 0;
+    let hasTarget = true;
+    r.weapons.instinctExec = {
+      get active() { return true; },
+      get hasTarget() { return hasTarget; },
+      get homing() { return false; },
+      trigger: () => {
+        instinctTriggered++;
+        return true;
+      },
+    };
+    raiseGuardOnly();
+
+    // Spawn a rocket TOO FAR for the 0.25 s lookahead (~16 m out at 32 m/s => ETA 0.50 s > 0.25 s).
+    const shooter = r.enemies.add(0, -24, 1e5);
+    const from = shooter.center.clone();
+    const dir = r.player.eye.clone().sub(from).normalize();
+    r.combat.spawnProjectile({
+      origin: r.player.eye.clone().addScaledVector(dir, -16),
+      velocity: dir.clone().multiplyScalar(32),
+      kind: 'rocket',
+      team: 'enemy',
+      damage: 45,
+      source: 'enemy_rocket',
+      shooter,
+      explosion: { radius: 4, damage: 45, kind: 'enemy' },
+    });
+
+    clearCounters();
+    tapParryClick();
+
+    // Lookahead parried 0 -> Instinct target executes now; parry window NOT opened, no snap deflect, no parry sound.
+    expect(instinctTriggered).toBe(1);
+    expect(r.weapons.parrying).toBe(false);
+    expect(deflectCalls).toBe(0);
+    expect(soundCalls.filter(s => s.id === KATANA_PARRY.sound).length).toBe(0);
+
+    // No whiff cooldown was incurred: once Instinct has no target, an immediate follow-up click opens parry right away.
+    hasTarget = false;
+    r.run(0.05);
+    tapParryClick();
+    expect(r.weapons.parrying).toBe(true);
+  });
+
+  it('priority rule: with no lookahead shot and no highlighted Instinct target, keeps the 0.2 s parry window open (and whiffs to 0.4 s cooldown)', () => {
+    restoreRandom = seedMathRandom(903);
+    let instinctTriggered = 0;
+    r.weapons.instinctExec = {
+      active: true,
+      hasTarget: false,
+      homing: false,
+      trigger: () => {
+        instinctTriggered++;
+        return true;
+      },
+    };
+    raiseGuardOnly();
+
+    // 1. Click with nothing in lookahead and no Instinct target -> opens 0.2 s parry window and parries a shot arriving in it.
+    const shooter = r.enemies.add(0, -16, 1e5);
+    clearCounters();
+    tapParryClick();
+    expect(instinctTriggered).toBe(0);
+    expect(r.weapons.parrying).toBe(true);
+    expect(deflectCalls).toBe(1);
+
+    r.combat.fireRay(new THREE.Vector3(0, 1.0, -16), new THREE.Vector3(0, 0, 1), {
+      damage: 16, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy', shooter,
+    });
+    expect(shooter.hits.filter(h => h.source === 'sword_parry').length).toBe(1);
+
+    // 2. After window closes, clicking again with nothing arriving whiffs into 0.4 s cooldown.
+    r.run(KATANA_PARRY.parryWindow + 0.12);
+    expect(r.weapons.parrying).toBe(false);
+    tapParryClick();
+    expect(r.weapons.parrying).toBe(true);
+    r.run(KATANA_PARRY.parryWindow + 0.02);
+    expect(r.weapons.parrying).toBe(false);
+
+    // Locked out during 0.4 s whiff cooldown.
+    r.run(0.15);
+    tapParryClick();
+    expect(r.weapons.parrying).toBe(false);
+  });
+
+  it('sheathed katana: first click draws instead of guarding/parrying, and parry only works once drawn', () => {
+    restoreRandom = seedMathRandom(904);
+    // Re-equip the katana fresh so it starts sheathed (katana-iai rule).
+    r.weapons.switchTo('smg');
+    r.run(0.3);
+    r.weapons.switchTo('sword');
+    r.run(0.5);
+
+    expect(r.weapons.katanaDrawn).toBe(false);
+    expect(r.weapons.katanaSheath.state).toBe('sheathed');
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.parrying).toBe(false);
+    expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('none');
+
+    // Lookahead must not parry while sheathed.
+    const shooter = r.enemies.add(0, -15, 1e5);
+    const from = shooter.center.clone();
+    const dir = r.player.eye.clone().sub(from).normalize();
+    r.combat.spawnProjectile({
+      origin: r.player.eye.clone().addScaledVector(dir, -4.5),
+      velocity: dir.clone().multiplyScalar(32),
+      kind: 'rocket',
+      team: 'enemy',
+      damage: 40,
+      source: 'enemy_rocket',
+      shooter,
+      explosion: { radius: 4, damage: 40, kind: 'enemy' },
+    });
+    expect(r.combat.parryLookahead(KATANA_PARRY.parryLookahead, false)).toBe(0);
+    r.combat.projectiles.clear();
+
+    // First click while sheathed draws the katana (does not enter guard or parry).
+    r.input.simulate('fire', true);
+    r.run(1 / 60);
+    r.input.simulate('fire', false);
+    expect(r.weapons.katanaSheath.state).toBe('drawing');
+    expect(r.weapons.katanaDrawn).toBe(false);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.parrying).toBe(false);
+
+    // Holding RMB + tapping LMB during the draw slash still does not guard or parry.
+    r.input.simulate('aim', true);
+    r.input.simulate('fire', true);
+    r.run(0.05);
+    r.input.simulate('fire', false);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.parrying).toBe(false);
+
+    // Once the draw slash finishes (0.28 s), the katana is drawn and holding RMB raises guard, then LMB parries.
+    r.run(0.35);
+    expect(r.weapons.katanaDrawn).toBe(true);
+    expect(r.weapons.guarding).toBe(true);
+    expect(r.weapons.parrying).toBe(false);
+
+    tapParryClick();
+    expect(r.weapons.parrying).toBe(true);
+    r.combat.fireRay(new THREE.Vector3(0, 1.0, -15), new THREE.Vector3(0, 0, 1), {
+      damage: 20, source: 'enemy_rifle', team: 'enemy', tracer: 'enemy', shooter,
+    });
+    expect(shooter.hits.filter(h => h.source === 'sword_parry').length).toBe(1);
   });
 });

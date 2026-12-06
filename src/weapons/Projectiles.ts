@@ -1327,7 +1327,7 @@ export class Projectiles {
   parryLookahead(seconds: number, energy: boolean): number {
     const c = this.ctx;
     const player = c.player;
-    if (seconds <= 0 || !player.alive || c.weapons?.current !== 'sword') return 0;
+    if (seconds <= 0 || !player.alive || c.weapons?.current !== 'sword' || c.weapons.katanaDrawn === false) return 0;
     if (player.parked && player.interceptor !== null) return 0;
 
     const list = this.lookaheadList;

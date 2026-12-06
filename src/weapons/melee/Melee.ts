@@ -425,9 +425,9 @@ export class Melee {
     return this.state === 'guard' && this.isKatanaDrawn;
   }
 
-  /** A click-in-guard parry window is open. */
+  /** A click-in-guard parry window is open (only when katana is drawn). */
   get parrying(): boolean {
-    return this.state === 'guard' && this.parry.active;
+    return this.state === 'guard' && this.isKatanaDrawn && this.parry.active;
   }
 
   /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
@@ -435,7 +435,7 @@ export class Melee {
     return this.parry.consumeFeedback();
   }
 
-  /** Left click while guarding: opens the parry window and immediately sweeps lookahead projectiles. */
+  /** Left click while guarding: runs lookahead parry -> Instinct execution -> open parry window. */
   private tryParryClick(): boolean {
     return this.parry.tryClick(this.ctx, this.combat, this.energy);
   }
@@ -1936,7 +1936,7 @@ export class Melee {
    * tapping left click while holding the guard opens a parry window (`this.parry.active`). The katana's alone.
    */
   guard(incoming: THREE.Vector3): GuardResult {
-    if (this.state !== 'guard') return 'none';
+    if (this.state !== 'guard' || !this.isKatanaDrawn) return 'none';
     if (!guardCovers(incoming, this.ctx.player.forward, this.energy)) return 'none';
     // The blade's snap cut, its sparks, the halves and the sound are Combat.deflected's, at the cut point.
     return this.parry.active ? 'parry' : 'block';
@@ -1982,6 +1982,7 @@ export class Melee {
 
       case 'startFlick':
         if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
@@ -2004,6 +2005,7 @@ export class Melee {
 
       case 'startSheath':
         if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
