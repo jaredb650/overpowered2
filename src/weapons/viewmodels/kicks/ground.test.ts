@@ -176,4 +176,48 @@ describe('ground family kicks', () => {
     expect(backAtHit.R.ankle.y).toBeLessThan(sparta.R.ankle.y - 0.08);
     expect(backShove.R.ankle.z).toBeLessThan(backAtHit.R.ankle.z - 0.06);
   });
+
+  it('legSweepR/L shoots out >= 1.2 m from hips and sweeps flat across the whole bottom of the screen', () => {
+    const pulled = new THREE.Vector3();
+    const kn = new THREE.Vector3();
+    let maxHipDist = 0;
+    let minHipDistInSweep = Infinity;
+    let minNdcX = Infinity;
+    let maxNdcX = -Infinity;
+    for (let i = 0; i <= 48; i++) {
+      const t = 0.14 + (i / 48) * (0.26 - 0.14);
+      const out = sample('legSweepR', t, -1);
+      const d = out.L.hip.distanceTo(out.L.ankle);
+      maxHipDist = Math.max(maxHipDist, d);
+      minHipDistInSweep = Math.min(minHipDistInSweep, d);
+      const depth = -out.L.ankle.z;
+      const ndcX = out.L.ankle.x / (0.887 * depth);
+      const ndcY = out.L.ankle.y / (0.554 * depth);
+      minNdcX = Math.min(minNdcX, ndcX);
+      maxNdcX = Math.max(maxNdcX, ndcX);
+      // Foot lies low in the lower half of the screen, never above horizon or below bottom edge.
+      expect(ndcY).toBeLessThan(-0.35);
+      expect(ndcY).toBeGreaterThan(-0.85);
+      // Pulled thigh root stays cleanly below the bottom edge of the screen; knee + shin visible in lower half.
+      kneeOf(out.L.hip, out.L.ankle, out.L.pole, kn);
+      pulled.copy(out.L.hip);
+      const v = new THREE.Vector3().subVectors(out.L.ankle, pulled);
+      const reach = (0.44 + 0.43) * 0.985;
+      if (v.length() > reach) pulled.addScaledVector(v, 1 - reach / v.length());
+      expect(pulled.y).toBeLessThan(-0.554 * (-pulled.z) - 0.10);
+      expect(kn.y / (0.554 * (-kn.z))).toBeGreaterThan(-0.98);
+    }
+    const screenFrac = (maxNdcX - minNdcX) / 2;
+    const carryOut = sample('legSweepR', 0.32, -1);
+    const carryNdcX = carryOut.L.ankle.x / (0.887 * (-carryOut.L.ankle.z));
+    if (process.env.KICK_GROUND_PRINT) {
+      console.log(`legSweepR metrics: minHipDist=${minHipDistInSweep.toFixed(3)}m maxHipDist=${maxHipDist.toFixed(3)}m sweepNdcX=[${minNdcX.toFixed(3)}, ${maxNdcX.toFixed(3)}] screenFrac=${screenFrac.toFixed(3)} carryNdcX=${carryNdcX.toFixed(3)}`);
+    }
+    expect(minHipDistInSweep).toBeGreaterThanOrEqual(1.2);
+    expect(minNdcX).toBeLessThan(-0.75);
+    expect(maxNdcX).toBeGreaterThan(0.85);
+    expect(screenFrac).toBeGreaterThanOrEqual(0.80);
+    // Slides off the lower-right corner by 0.32 s.
+    expect(carryNdcX).toBeGreaterThan(1.2);
+  });
 });

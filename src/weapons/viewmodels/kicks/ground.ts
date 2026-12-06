@@ -122,20 +122,25 @@ export const POSES = {
     toeUp: [0, 0.70, -0.70],
     toeHeel: [0, 0.85, 0.52],
   },
-  /** Leg sweep (7.7): low flat wide arc at y = -0.35; written for L (right leg, +X -> -X). */
+  /** Leg sweep (7.7 + owner follow-up): low tight fold -> full-length (>1.2 m) floor shoot-out -> wide flat sweep across whole bottom -> off lower corner; written for L (right leg, +X -> -X). */
   legSweep: {
-    hipCh: [0.15, -0.44, -0.16],
-    hipImp: [0.04, -0.44, -0.16],
-    hipEnd: [-0.08, -0.46, -0.10],
-    ch: [0.38, -0.35, -0.22],
-    mid: [0.54, -0.35, -0.90],
-    imp: [0.00, -0.35, -1.02],
-    end: [-0.56, -0.35, -0.74],
+    hipCh: [0.12, -0.48, -0.22],
+    hipSweep: [0.22, -0.56, 0.08],
+    ch: [0.00, -0.31, -0.24],
+    shootMid: [0.36, -0.31, -0.76],
+    arcCenterZ: 0.04,
+    arcRadius: 1.46,
+    floorY: -0.31,
+    thetaStart: 0.62,
+    thetaSweep0: 0.58,
+    thetaSweep1: -0.68,
+    thetaCarry: -1.12,
+    stowMid: [-0.72, -0.86, -0.22],
     stow: [-0.22, -0.90, 0.10],
-    poleCh: [0.26, 0.62, -0.75],
-    poleMid: [0.65, 0.75, 0.10],
-    poleImp: [0.92, 0.30, 0.25],
-    poleEnd: [-0.45, 0.75, -0.35],
+    poleCh: [0.57, 0.37, -0.73],
+    poleSweep: [0.0, 1.0, 0.0],
+    toeCh: [0.10, 0.72, -0.68],
+    toeShoot: [0.0, 1.0, 0.0],
   },
   /** Hop over a stunned or kneeling man (7.8): right boot plants on shoulder, pushes off, both knees tuck, open for landing. */
   hop: {
@@ -415,15 +420,13 @@ function placeHipAtDist(baseHip: THREE.Vector3, ankle: THREE.Vector3, wantDist: 
 }
 
 /**
- * Shared level-arc swing animation for `roundhouseL/R` (7.4) and `legSweepL/R` (7.7).
+ * Level-arc swing animation for `roundhouseL/R` (7.4).
  * `dir = -1` kicks right-to-left with the right leg (`L` moves); `dir = +1` mirrors X identically with the left leg (`R` moves).
  */
-function swingAnim(move: 'roundhouseL' | 'roundhouseR' | 'legSweepL' | 'legSweepR', dir: 1 | -1): KickAnim {
-  const isSweep = move === 'legSweepL' || move === 'legSweepR';
-  const P = isSweep ? POSES.legSweep : POSES.roundhouse;
+function swingAnim(move: 'roundhouseL' | 'roundhouseR', dir: 1 | -1): KickAnim {
+  const P = POSES.roundhouse;
   const R = POSES.rest;
   const s = -dir; // +1 for L (right leg, +X -> -X), -1 for R (left leg, -X -> +X)
-  const aimScale = isSweep ? 0.5 : 1;
 
   const evalArc = (arcU: number, aimY: number, out: THREE.Vector3): THREE.Vector3 => {
     // 0..1 is chamber -> mid -> impact; 1..2 is impact -> follow-through end, staying on the exact same plane.
@@ -450,11 +453,10 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR' | 'legSweepL' | 'legSweep
     const holdEnd = ch + 0.012;
     const imp = Math.max(T.impactAt - 0.0025, holdEnd + 0.025);
     const followEnd = imp + 0.115;
-    const stowBy = isSweep ? Math.min(f.duration, imp + 0.27) : f.duration;
     const dur = f.duration;
     const t = f.t;
     const hT = hitClock(f, imp);
-    const aimY = f.aim * aimScale;
+    const aimY = f.aim;
 
     const strike = dir > 0 ? out.L : out.R;
     const other = dir > 0 ? out.R : out.L;
@@ -515,7 +517,7 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR' | 'legSweepL' | 'legSweep
       lerp3(P.hipImp, P.hipEnd, ft, _h); _h.x *= s;
       lerp3(P.poleImp, P.poleEnd, ft, _pole); _pole.x *= s;
     } else {
-      const e = smooth((t - followEnd) / Math.max(0.04, stowBy - followEnd));
+      const e = smooth((t - followEnd) / Math.max(0.04, dur - followEnd));
       _a.set(
         mix(P.end[0]!, P.stow[0]!, e) * s,
         mix(P.end[1]! + aimY, P.stow[1]!, e),
@@ -542,8 +544,147 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR' | 'legSweepL' | 'legSweep
     }
 
     setLeg(strike, _h, _a, _pole, _toe);
-    const dipUp = isSweep ? Math.min(dur - 0.08, 0.30) : Math.min(dur - 0.08, 0.22);
+    const dipUp = Math.min(dur - 0.08, 0.22);
     out.dip = dipAt(t, 0.016, dipUp, dur);
+  };
+}
+
+/**
+ * Low full-extension floor leg sweep (`legSweepL` / `legSweepR`, 7.7 + owner follow-up):
+ *   0.00..0.07  Drop & tight fold under body, gun lowers.
+ *   0.07..0.09  Crisp chamber hold.
+ *   0.09..0.14  Fast shoot-out to full length (>1.4 m from hips), low and flat along the floor on the far side.
+ *   0.14..0.26  Wide flat sweep across the entire bottom of the screen at full length, sole skimming the floor.
+ *   0.26..0.32  Carries on past center and slides completely off the far lower corner.
+ *   0.32..dur   Recovers cleanly below the picture back under the body while the gun returns.
+ */
+function legSweepAnim(move: 'legSweepL' | 'legSweepR', dir: 1 | -1): KickAnim {
+  const P = POSES.legSweep;
+  const R = POSES.rest;
+  const s = -dir; // +1 for L (right leg, +X -> -X), -1 for R (left leg, -X -> +X)
+  const arc0: readonly [number, number, number] = [
+    P.arcRadius * Math.sin(P.thetaStart),
+    P.floorY,
+    P.arcCenterZ - P.arcRadius * Math.cos(P.thetaStart),
+  ];
+  const arcCarry: readonly [number, number, number] = [
+    P.arcRadius * Math.sin(P.thetaCarry),
+    P.floorY,
+    P.arcCenterZ - P.arcRadius * Math.cos(P.thetaCarry),
+  ];
+  const chFold = Math.hypot(P.ch[0]! - P.hipCh[0]!, P.ch[1]! - P.hipCh[1]!, P.ch[2]! - P.hipCh[2]!);
+
+  const arcAt = (theta: number, aimY: number, out: THREE.Vector3): THREE.Vector3 =>
+    out.set(s * P.arcRadius * Math.sin(theta), P.floorY + aimY, P.arcCenterZ - P.arcRadius * Math.cos(theta));
+
+  const arcTangent = (theta: number, out: THREE.Vector3): THREE.Vector3 =>
+    out.set(-s * Math.cos(theta), 0, -Math.sin(theta)).normalize();
+
+  return (f: KickFrame, out: KickOut): void => {
+    const T = timesOf(move);
+    const ch = T.chamberEnd;           // 0.07
+    const holdEnd = ch + 0.016;        // ~0.086 (0.07..0.09 hold)
+    const shootEnd = Math.max(T.impactAt + 0.008, holdEnd + 0.032); // 0.118
+    const sweepStart = 0.140;
+    const sweepEnd = 0.260;
+    const carryEnd = 0.320;
+    const imp = Math.max(T.impactAt, 0.110);
+    const dur = Math.max(f.duration, carryEnd + 0.08);
+    const t = f.t;
+    const hT = hitClock(f, imp);
+    const aimY = f.aim * 0.5;
+
+    const strike = dir > 0 ? out.L : out.R;
+    const other = dir > 0 ? out.R : out.L;
+    other.visible = false;
+
+    // Evaluates the un-loaded floor trajectory (0.09..0.32) for any time `ts` in [holdEnd, carryEnd].
+    const evalFloor = (ts: number, posOut: THREE.Vector3, velOut: THREE.Vector3): number => {
+      if (ts < shootEnd) {
+        const lin = clamp01((ts - holdEnd) / (shootEnd - holdEnd));
+        const w = Math.pow(lin, 1.45);
+        swingPoint(P.ch, P.shootMid, arc0, w, s, aimY * w, posOut);
+        swingPoint(P.ch, P.shootMid, arc0, Math.max(0, w - 0.015), s, aimY * Math.max(0, w - 0.015), _prev);
+        swingPoint(P.ch, P.shootMid, arc0, Math.min(1, w + 0.015), s, aimY * Math.min(1, w + 0.015), _next);
+        velOut.subVectors(_next, _prev);
+        if (velOut.lengthSq() > 1e-10) velOut.normalize();
+        else velOut.set(s * 0.6, 0, -0.8);
+        return lin; // 0..1 during shoot-out
+      }
+      let theta: number;
+      if (ts < sweepStart) {
+        const k = (ts - shootEnd) / (sweepStart - shootEnd);
+        theta = mix(P.thetaStart, P.thetaSweep0, k);
+      } else if (ts < sweepEnd) {
+        const k = (ts - sweepStart) / (sweepEnd - sweepStart);
+        const e = mix(k, smooth(k), 0.35);
+        theta = mix(P.thetaSweep0, P.thetaSweep1, e);
+      } else {
+        const k = clamp01((ts - sweepEnd) / (carryEnd - sweepEnd));
+        const e = 0.5 * k + 0.5 * easeOut3(k);
+        theta = mix(P.thetaSweep1, P.thetaCarry, e);
+      }
+      arcAt(theta, aimY, posOut);
+      arcTangent(theta, velOut);
+      return 1; // fully extended
+    };
+
+    if (t < ch) {
+      const e = easeOut3(t / ch);
+      lerp3(R.ankle, P.ch, e, _a); _a.x *= s;
+      lerp3(R.hip, P.hipCh, e, _h); _h.x *= s;
+      lerp3(R.pole, P.poleCh, e, _pole); _pole.x *= s;
+      lerp3(R.toe, P.toeCh, e, _toe); _toe.x *= s;
+    } else if (t < holdEnd) {
+      _a.set(P.ch[0]! * s, P.ch[1]!, P.ch[2]!);
+      _h.set(P.hipCh[0]! * s, P.hipCh[1]!, P.hipCh[2]!);
+      _pole.set(P.poleCh[0]! * s, P.poleCh[1]!, P.poleCh[2]!);
+      _toe.set(P.toeCh[0]! * s, P.toeCh[1]!, P.toeCh[2]!);
+    } else if (t < carryEnd) {
+      // On a hit, drive back 0.062 m along the strike vector over 0.024 s, then smoothly rejoin the full sweep arc.
+      let tEff = t;
+      let loadBack = 0;
+      if (hT >= 0 && hT < 0.080) {
+        const hitAnchor = Math.max(holdEnd, t - hT - 0.0018);
+        if (hT < 0.024) {
+          tEff = hitAnchor;
+          loadBack = 0.062 * Math.sin((hT / 0.024) * Math.PI * 0.5);
+        } else {
+          const k = smooth((hT - 0.024) / 0.056);
+          tEff = mix(hitAnchor, t, k);
+          loadBack = 0.062 * (1 - k);
+        }
+      }
+      const shootFrac = evalFloor(tEff, _a, _vel);
+      if (loadBack > 0) _a.addScaledVector(_vel, -loadBack);
+
+      // Hip stays tucked low under the camera (`hipSweep`) so foot-to-hip reach exceeds 1.4 m while pulled thigh root stays off-screen.
+      lerp3(P.hipCh, P.hipSweep, smooth(shootFrac), _h); _h.x *= s;
+      if (tEff < shootEnd) {
+        const wantDist = mix(chFold, LEG_REACH, clamp01(Math.pow(shootFrac / 0.92, 0.90)));
+        placeHipAtDist(_h, _a, wantDist, _h);
+      }
+      lerp3(P.poleCh, P.poleSweep, smooth(shootFrac * 1.15), _pole); _pole.x *= s;
+
+      // Boot orientation: sole/blade aligns with travel during shoot-out, then lays flat along the shin sweeping across the floor.
+      kneeOf(_h, _a, _pole, _knee);
+      _d.subVectors(_a, _knee).normalize();
+      const proj = _d.dot(_vel);
+      _tmp.copy(_d).addScaledVector(_vel, -Math.max(0.18, proj));
+      _tmp.y += 0.12 * (1 - smooth((tEff - shootEnd) / 0.020));
+      if (_tmp.lengthSq() < 1e-6) _tmp.set(0, 1, 0);
+      _toe.copy(_tmp).normalize();
+    } else {
+      // Recover below the picture back under the body.
+      const e = smooth((t - carryEnd) / Math.max(0.04, dur - carryEnd));
+      swingPoint(arcCarry, P.stowMid, P.stow, e, s, aimY * (1 - e), _a);
+      lerp3(P.hipSweep, R.hip, e, _h); _h.x *= s;
+      lerp3(P.poleSweep, R.pole, e, _pole); _pole.x *= s;
+      _toe.set(-0.2 * s, 0.55, -0.80);
+    }
+
+    setLeg(strike, _h, _a, _pole, _toe);
+    out.dip = dipAt(t, 0.020, carryEnd, dur);
   };
 }
 
@@ -829,9 +970,10 @@ const sweepCues = (dir: 1 | -1): Cue[] => {
   const s = -dir;
   const ch = timesOf('legSweepL').chamberEnd;
   return [
-    { at: 0, sound: ['kick_swing', 1, 0.95, 0.05], cam: [-0.026, -s * 0.020, 0] },
-    { at: ch + 0.01, cam: [-0.022, s * 0.090, -s * 0.060], fov: [4.0, 0.14], sound: ['slide_start', 0.5, 1.2] },
-    { at: 'hit', cam: [0.030, 0, 0], shake: LEG_SWEEP.shake, sound: ['kick_hit', 1, 0.9] },
+    { at: 0, sound: ['kick_swing', 1, 0.95, 0.05], cam: [-0.060, -s * 0.015, s * 0.030] },
+    { at: ch + 0.01, cam: [-0.020, s * 0.095, -s * 0.090], fov: [4.5, 0.18], sound: ['slide_start', 0.5, 1.2] },
+    { at: 0.16, cam: [0, s * 0.070, -s * 0.040] },
+    { at: 'hit', cam: [0, 0, -s * 0.020], shake: LEG_SWEEP.shake, sound: ['kick_hit', 1, 0.9] },
   ];
 };
 
@@ -859,8 +1001,8 @@ export const DEFS: KickDefs<GroundMove> = {
     { at: timesOf('slideTackle').chamberEnd + 0.01, cam: [0.032, 0.020, -0.050], fov: [4.8, 0.16] },
     { at: 'hit', cam: [0.030, 0, 0.020], shake: SLIDE_TACKLE.shake, sound: ['kick_hit', 1, 0.92] },
   ], { kind: 'thrust', leg: 'R', face: 'heel' }, 'body'),
-  legSweepL: def(swingAnim('legSweepL', -1), sweepCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
-  legSweepR: def(swingAnim('legSweepR', 1), sweepCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
+  legSweepL: def(legSweepAnim('legSweepL', -1), sweepCues(-1), { kind: 'swing', leg: 'R', face: 'blade' }),
+  legSweepR: def(legSweepAnim('legSweepR', 1), sweepCues(1), { kind: 'swing', leg: 'L', face: 'blade' }),
   hopOver: def(hopAnim, [
     { at: 0, cam: [0.018, 0, 0], fov: [3.0, 0.30], sound: ['kick_swing', 0.8, 1.15] },
     { at: timesOf('hopOver').impactAt, cam: [-0.018, 0, 0], sound: ['kick_hit', 0.75, 1.1] },
