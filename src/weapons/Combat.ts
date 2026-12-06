@@ -132,6 +132,8 @@ export interface StrikeOptions {
   charge: ShapedCharge | undefined;
   /** An armour-piercing round: neither plates nor a carried shield stop it. */
   pierces: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (DamageInfo.shieldMode). */
+  shieldMode: import('../enemies/shieldRules').ShieldMode | undefined;
   /** Its kill is vaporized. */
   vaporize: boolean;
   /** The gun's ammo mod, AP or HP (DamageInfo.load). */
@@ -211,7 +213,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -333,6 +335,7 @@ export class Combat implements CombatSystem {
     d.blastKind = undefined;
     d.pierces = undefined;
     d.armorPiercing = undefined;
+    d.shieldMode = undefined;
     d.vaporize = undefined;
     d.load = undefined;
     d.armour = undefined;
@@ -407,6 +410,7 @@ export class Combat implements CombatSystem {
     o.blastKind = undefined;
     o.charge = undefined;
     o.pierces = false;
+    o.shieldMode = undefined;
     o.vaporize = false;
     o.load = undefined;
     o.armour = undefined;
@@ -441,6 +445,7 @@ export class Combat implements CombatSystem {
     d.throwTag = o.throwTag;
     d.reach = o.reach;
     d.blastKind = o.blastKind;
+    d.shieldMode = o.shieldMode;
     d.vaporize = o.vaporize || undefined;
     d.load = o.load;
     d.armour = o.armour;
@@ -758,6 +763,7 @@ export class Combat implements CombatSystem {
         o.killStop = spec.killStop ?? 0;
         o.gib = spec.gib ?? false;
         o.pierces = spec.armorPiercing ?? false;
+        o.shieldMode = spec.shieldMode;
         o.load = spec.load;
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
@@ -1062,6 +1068,7 @@ export class Combat implements CombatSystem {
     o.killStop = spec.killStop ?? 0;
     o.gib = spec.gib ?? false;
     o.pierces = spec.armorPiercing ?? false;
+    o.shieldMode = spec.shieldMode;
     o.load = spec.load;
     o.armour = spec.armour;
     this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', spec.damage, o);
@@ -1092,6 +1099,7 @@ export class Combat implements CombatSystem {
       o.headshotMult = spec.headshotMult ?? 2;
       o.gib = spec.gib ?? false;
       o.pierces = spec.armorPiercing ?? false;
+      o.shieldMode = spec.shieldMode;
       o.load = spec.load;
       o.armour = spec.armour;
       this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
