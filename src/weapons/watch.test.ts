@@ -580,7 +580,8 @@ describe('a friend\'s shots, drawn here', () => {
     const note = { ...plainNote({ to: v(0, 0, 0) } as FireNote, 'swing'), swing: { sound: 'sword_swing', pitch: 1.1, heavy: false, energy: true } };
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), note);
     expect(body.gestures).toEqual(['swing']);
-    expect(r.record.sounds).toEqual(['sword_swing', 'lance_plasma']);
+    // The energy blade's own swing, the steel's cut of the air low under it.
+    expect(r.record.sounds).toEqual(['katana_energy_swing', 'sword_swing']);
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), { ...note, swing: { sound: 'not_a_sound', pitch: 1, heavy: true, energy: false } });
     expect(body.gestures).toEqual(['swing', 'heavy']);
     expect(r.record.sounds).toHaveLength(2);
@@ -607,6 +608,30 @@ describe('a friend\'s shots, drawn here', () => {
     r.run(0.5);
     expect(told).toHaveBeenCalled();
     expect(notes.at(-1)!.note.kind).toBe('swing');
+  });
+
+  it('a katana guard: the blade held up while it is up, its raise heard once, and each shot it cuts drawn and heard at the cut', () => {
+    const calls = count(r);
+    const guards: number[] = [];
+    const body = { ...friend(), guard: (seconds: number) => { guards.push(seconds); } };
+    const watcher = new Watcher(r.ctx, body);
+    watcher.hold('sword', []);
+    const was = WATCHED.guards;
+    const up = { stim: false, laser: false, charge: false, ball: false, guard: true };
+    watcher.doing(up, 1 / 20);
+    watcher.doing(up, 1 / 20);
+    expect(guards.length).toBe(2);
+    expect(WATCHED.guards - was).toBe(1);
+    expect(r.record.sounds.filter(id => id === 'katana_guard_raise')).toHaveLength(1);
+    watcher.doing({ ...up, guard: false }, 1 / 20);
+    expect(guards.length).toBe(2);
+    const deflects = WATCHED.deflects;
+    const cut = { kind: 'deflect' as const, a: v(0.1, 1.5, -0.6), b: v(0, 0, 1), c: v(0, 0, 0), x: 1, y: 0, look: 'katana_deflect_parry' };
+    watcher.meleeFx(cut);
+    expect(WATCHED.deflects - deflects).toBe(1);
+    expect(calls.sparks).toBe(1);
+    expect(calls.bulletHalves).toBe(1);
+    expect(r.record.sounds).toContain('katana_deflect_parry');
   });
 
   it.each([

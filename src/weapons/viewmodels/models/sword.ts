@@ -3,8 +3,8 @@
  * cross-section with crisp facets, a fuller, a temper line in the shader, ray-skin hilt under real diamond wrap.
  * The blade lies along -Z with the edge on -Y, and the origin is the middle of the hilt.
  *
- * Timings are the first game's (docs/original/04, section 8). The arcs are not: each move runs along the direction
- * melee/Melee.ts cuts in, so what the blade does, the crescent it draws and the plane it slices on all agree.
+ * The model and `swordDef` live here. The moves are in swordClip.ts, the guard and the block reaction in swordGuard.ts, and
+ * the swing trail, the deflect fans and the glints in swordSmear.ts.
  *
  * The energy blade (weapons/mods.ts `swordEnergy`) is part `energy`, in place of the steel sword (`steel`): an emitter hilt on
  * the tsuka's line, so the hands hold it as they hold the katana, and a curved blade of light in part `beam`, a white core and
@@ -17,10 +17,12 @@ import { F } from '../kit/finishes';
 import { Kind, type Finish, type Mesher } from '../kit/mesher';
 import { circle, type V2 } from '../kit/shapes';
 import { rivet } from '../kit/details';
-import { clamp, damp, lerp } from '../../../core/math';
-import { inCubic, inOut, outBack, outCubic, outQuad, seg } from '../curves';
+import { clamp, lerp } from '../../../core/math';
+import { outCubic } from '../curves';
 import type { Anim, ViewDef } from '../def';
 import { HANDS } from '../poses';
+import { clip, resetClip, REST } from './swordClip';
+import { ENERGY_TRAIL, STEEL_TRAIL, SwordSmear } from './swordSmear';
 
 const GUARD_Z = -0.112;
 const BLADE_LEN = 0.86;
@@ -292,95 +294,6 @@ function beamHalo(): THREE.Mesh {
   return mesh;
 }
 
-/** Seconds a point of the swing trail lasts, and the most it holds. */
-const TRAIL = { life: 0.11, max: 18, color: [0.18, 0.7, 2.0] } as const;
-const _tw = new THREE.Vector3();
-
-/**
- * The light a swing leaves: a ribbon between where the beam's root and tip have been over the last `TRAIL.life` seconds, in
- * the eye's frame, so it hangs where the blade passed in view. Sampled as it is drawn, from the beam's own place that frame.
- * Kept beside the model, not in it, so the shop's studio clone of the model does not carry it. It ages on the viewmodel's
- * clock (`clock.t`, set each frame), so a pause holds it where it is.
- */
-function bladeTrail(beam: THREE.Object3D, clock: { t: number }): THREE.Mesh {
-  const n = TRAIL.max;
-  const pos = new Float32Array(n * 2 * 3);
-  const fade = new Float32Array(n * 2);
-  const idx: number[] = [];
-  for (let i = 0; i < n - 1; i++) {
-    const a = i * 2;
-    idx.push(a, a + 1, a + 3, a, a + 3, a + 2);
-  }
-  const g = new THREE.BufferGeometry();
-  const pAttr = new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage);
-  const fAttr = new THREE.BufferAttribute(fade, 1).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute('position', pAttr);
-  g.setAttribute('aFade', fAttr);
-  g.setIndex(idx);
-  g.setDrawRange(0, 0);
-  const mat = new THREE.ShaderMaterial({
-    uniforms: { uColor: { value: new THREE.Vector3(...TRAIL.color) } },
-    vertexShader: /* glsl */ `
-      attribute float aFade;
-      varying float vFade;
-      void main() {
-        vFade = aFade;
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-      }`,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      varying float vFade;
-      void main() { gl_FragColor = vec4(uColor * vFade * vFade, 1.0); }`,
-    blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const mesh = new THREE.Mesh(g, mat);
-  mesh.name = 'bladeTrail';
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 4;
-  mesh.matrixAutoUpdate = false;
-  mesh.matrixWorldAutoUpdate = false;
-  // Points kept in the camera's frame, newest first: root, tip, and when.
-  const root: THREE.Vector3[] = [];
-  const tip: THREE.Vector3[] = [];
-  const when: number[] = [];
-  const shown = (): boolean => {
-    for (let o: THREE.Object3D | null = beam; o; o = o.parent) if (!o.visible) return false;
-    return true;
-  };
-  mesh.onBeforeRender = (_r, _s, camera) => {
-    const now = clock.t;
-    mesh.matrixWorld.copy(camera.matrixWorld);
-    // Drawn twice a frame (a shadow or a second pass) is still one sample.
-    if (shown() && (when.length === 0 || now - when[0]! > 0.004 || now < when[0]!)) {
-      const r = (root.length >= n ? root.pop()! : new THREE.Vector3());
-      const t = (tip.length >= n ? tip.pop()! : new THREE.Vector3());
-      if (when.length >= n) when.pop();
-      r.set(0, beamY(0.12), -0.12).applyMatrix4(beam.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-      t.set(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97).applyMatrix4(beam.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
-      root.unshift(r);
-      tip.unshift(t);
-      when.unshift(now);
-    }
-    let count = 0;
-    for (let i = 0; i < when.length; i++) {
-      const age = (now - when[i]!) / TRAIL.life;
-      if (age >= 1 || age < 0 || !shown()) break;
-      // A blade at rest leaves nothing: only a point the tip has moved well away from shows.
-      _tw.subVectors(tip[i]!, tip[0]!);
-      const k = (1 - age) * Math.min(1, _tw.length() / 0.12) * (i === 0 ? 0 : 1);
-      root[i]!.toArray(pos, i * 6);
-      tip[i]!.toArray(pos, i * 6 + 3);
-      fade[i * 2] = k * 0.15;
-      fade[i * 2 + 1] = k;
-      count = i + 1;
-    }
-    g.setDrawRange(0, Math.max(0, count - 1) * 6);
-    pAttr.needsUpdate = true;
-    fAttr.needsUpdate = true;
-  };
-  return mesh;
-}
-
 function buildSword(kit: Kit): Model {
   const m = kit.mesher();
   m.part('steel', [0, 0, 0], () => {
@@ -403,65 +316,18 @@ function buildSword(kit: Kit): Model {
   return model;
 }
 
-/** Pose of the sword in view space: position, then Euler X, Y, Z. */
-type Pose = readonly [number, number, number, number, number, number];
-
-const REST: Pose = [0.2, -0.205, -0.43, 0.88, 0.14, -0.72];
-const COCK: Pose = [0.3, -0.13, -0.4, 0.5, -0.5, -0.95];
-const PARRY: Pose = [0.08, -0.14, -0.44, 0.72, 0.42, -1.25];
-
-/**
- * Each arc: where it starts, the pose at its midpoint, where it ends. The blade has to stay on screen for the whole
- * cut, so the hilt stays near the bottom edge and it is the blade that crosses the view.
- */
-const ARCS: Record<'light1' | 'light2' | 'light3', readonly [Pose, Pose, Pose]> = {
-  // Down and a little left, from over the right shoulder. Sweep (-0.3, -1).
-  light1: [[0.25, 0.04, -0.45, 1.35, -0.25, -0.1], [0.1, -0.1, -0.56, 0.42, 0.2, -0.3], [-0.06, -0.27, -0.48, -0.45, 1.0, -0.5]],
-  // Rising to the right, edge leading, picked up where the first cut ended. Sweep (0.8, 0.6).
-  light2: [[-0.08, -0.27, -0.48, -0.4, 0.9, 2.2], [0.1, -0.16, -0.56, 0.55, 0.05, 2.2], [0.3, -0.03, -0.46, 0.95, -0.85, 2.2]],
-  // Flat, right to left, the widest of the three. The blade leans up so it crosses the screen as a long line. Sweep (-1, 0.06).
-  light3: [[0.34, -0.12, -0.42, 0.36, -1.2, -1.57], [0.04, -0.18, -0.58, 0.5, 0, -1.57], [-0.26, -0.18, -0.46, 0.36, 1.2, -1.57]],
-};
-
-/** The tornado: one flat sweep that leaves the screen on the left, then the blade comes round again from the right. */
-const SPIN: readonly [Pose, Pose, Pose] = [[0.38, -0.12, -0.36, 0.3, -1.45, -1.57], [0.02, -0.18, -0.62, 0.42, 0.1, -1.57], [-0.42, -0.22, -0.38, 0.3, 1.9, -1.57]];
-/** The cleave: over the head, then straight down into the floor. */
-const CLEAVE_TOP: Pose = [0.12, 0.2, -0.32, 2.0, -0.1, -0.1];
-const CLEAVE_END: Pose = [0.1, -0.11, -0.42, -0.6, 0.15, -0.35];
-/** The stab: drawn back at the hip, then out from low right, the point crossing the crosshair, so the blade's length shows. */
-const STAB: readonly [Pose, Pose, Pose] = [[0.22, -0.25, -0.28, 0.1, 0.22, -0.3], [0.17, -0.21, -0.5, 0.2, 0.3, -0.2], [0.15, -0.2, -0.6, 0.22, 0.34, -0.15]];
-/** Cleave and stab land at these shares of their moves, as their rows in KATANA say. */
-const CLEAVE_HIT = 0.36;
-const WAVE_HIT = 0.12;
-
-const cur = new Float64Array(6);
-const from = new Float64Array(6);
-const _hold = { move: null as Anim['swing'], p: 0 };
-
-function set(out: Float64Array, a: Pose): void {
-  for (let i = 0; i < 6; i++) out[i] = a[i]!;
-}
-
-function mix(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
-  for (let i = 0; i < 6; i++) out[i] = a[i]! + (b[i]! - a[i]!) * t;
-}
-
-/** The quadratic through all three poses, so the middle one is a pose the blade actually reaches. */
-function arc(out: Float64Array, c: readonly [Pose, Pose, Pose], t: number): void {
-  const u = 1 - t;
-  for (let i = 0; i < 6; i++) {
-    const mid = 2 * c[1][i]! - (c[0][i]! + c[2][i]!) / 2;
-    out[i] = u * u * c[0][i]! + 2 * u * t * mid + t * t * c[2][i]!;
-  }
-}
-
 /** The energy blade alive in hand: it ignites out of the emitter on the draw, flickers, and burns brighter through a swing. */
-function energize(model: Model, trail: THREE.Mesh, clock: { t: number }, a: Anim): void {
-  if (!trail.parent && model.root.parent) model.root.parent.add(trail);
+function energize(model: Model, smear: SwordSmear, clock: { t: number }, a: Anim): void {
+  if (!smear.group.parent && model.root.parent) model.root.parent.add(smear.group);
   clock.t = a.time;
-  if (!a.mods?.has('swordEnergy')) return;
+  if (!a.mods?.has('swordEnergy')) {
+    smear.follow(STEEL_TRAIL);
+    return;
+  }
+  smear.follow(ENERGY_TRAIL);
   const beam = model.parts.beam!;
-  beam.scale.z = Math.max(0.02, outCubic(clamp(a.draw)));
+  // A beam sunk into a body (a.sink) is shortened by the same length.
+  beam.scale.z = Math.max(0.02, outCubic(clamp(a.draw)) * clamp(1 - a.sink / BEAM_LEN));
   const t = a.time;
   const swinging = a.swing && a.swing !== 'windup' && a.swingP < 1 ? 1 : 0;
   const f = (1 + 0.05 * Math.sin(t * 61) + 0.035 * Math.sin(t * 147 + 1.3) + (Math.random() - 0.5) * 0.05) * (1 + 0.2 * swinging + 0.5 * a.bladeHeat);
@@ -471,97 +337,16 @@ function energize(model: Model, trail: THREE.Mesh, clock: { t: number }, a: Anim
   if (halo) (halo.material as THREE.ShaderMaterial).uniforms.uPower!.value = f;
 }
 
-function clip(a: Anim): void {
-  const move = a.swing;
-  // A new move starts from wherever the blade is, so a chain flows instead of popping back to guard.
-  if (move !== _hold.move || a.swingP < _hold.p) {
-    from.set(cur);
-    _hold.move = move;
-  }
-  _hold.p = a.swingP;
-  const p = a.swingP;
-  // Past 1 the move is recovering, over the rig's recover time.
-  const back = move && move !== 'windup' && p > 1 ? clamp((p - 1) / (a.recover / a.swingSeconds)) : 0;
-  let heat = 0;
-
-  if (move === 'light1' || move === 'light2' || move === 'light3') {
-    // Fastest at the start: the hit lands on the frame of the click, so the blade cannot be seen winding up.
-    arc(cur, ARCS[move], outQuad(Math.min(p, 1)));
-    if (p < 0.14) mix(cur, from, cur, inOut(p / 0.14));
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else if (move === 'windup') {
-    // The guard: across the body while the button is held, and home again when it is let go.
-    if (a.charge > 0) mix(cur, from, COCK, outCubic(clamp(p * 1.6)));
-    else mix(cur, cur, REST, 1 - Math.exp(-16 * a.dt));
-  } else if (move === 'stab') {
-    arc(cur, STAB, outQuad(clamp(p * 2.4)));
-    if (p < 0.1) mix(cur, from, cur, inOut(p / 0.1));
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else if (move === 'flurry') {
-    // Six stabs, each a little off the last one's line. The last stays out.
-    const n = 6;
-    const j = Math.min(n - 1, Math.floor(p * n));
-    const f = j === n - 1 ? Math.min(1, (p * n - j) / 0.4) : (p * n) % 1;
-    const k = f < 0.4 ? outQuad(f / 0.4) : 1 - inOut((f - 0.4) / 0.6);
-    mix(cur, STAB[0], STAB[2], k);
-    cur[0] = cur[0]! + Math.sin(j * 12.9898) * 0.05;
-    cur[1] = cur[1]! + Math.sin(j * 78.233) * 0.035;
-    if (p < 0.06) mix(cur, from, cur, inOut(p / 0.06));
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else if (move === 'spin') {
-    if (p < 0.5) arc(cur, SPIN, inOut(p / 0.5));
-    else arc(cur, SPIN, Math.min(0.5, ((p - 0.5) / 0.35) * 0.5));
-    if (p < 0.08) mix(cur, from, cur, outCubic(p / 0.08));
-    heat = 0.5 * (1 - seg(p, 0.5, 1));
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else if (move === 'wave') {
-    // A short gather while the blade fills with light, then the flat cut that throws it.
-    if (p < WAVE_HIT) mix(cur, from, ARCS.light3[0], outCubic(p / WAVE_HIT));
-    else arc(cur, ARCS.light3, outQuad(seg(p, WAVE_HIT, 1)));
-    heat = p < WAVE_HIT ? p / WAVE_HIT : 1 - seg(p, WAVE_HIT, 0.7);
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else if (move === 'cleave') {
-    // Up over the head, down to land exactly on the blow, then the blade stays driven into the floor.
-    if (p < 0.22) mix(cur, from, CLEAVE_TOP, outCubic(p / 0.22));
-    else mix(cur, CLEAVE_TOP, CLEAVE_END, inCubic(seg(p, 0.22, CLEAVE_HIT)));
-    const shudder = p > CLEAVE_HIT ? (1 - seg(p, CLEAVE_HIT, 1)) * 0.012 : 0;
-    cur[1] = cur[1]! + Math.sin(a.time * 90) * shudder;
-    cur[3] = cur[3]! + Math.sin(a.time * 77) * shudder;
-    heat = seg(p, 0.05, CLEAVE_HIT);
-    if (back > 0) mix(cur, cur, REST, inOut(back));
-  } else {
-    set(cur, REST);
-  }
-
-  // A blocked shot rides on top of whatever the guard is doing: snap across the body, ring, and settle.
-  if (a.parry >= 0) {
-    const k = outBack(seg(a.parry, 0, 0.3)) * (1 - seg(a.parry, 0.45, 1));
-    for (let i = 0; i < 6; i++) cur[i] = cur[i]! + (PARRY[i]! - cur[i]!) * k * 0.85;
-    cur[3] = cur[3]! + Math.sin(a.parry * 40) * 0.02 * (1 - a.parry);
-  }
-
-  a.bladeHeat = Math.max(heat, damp(a.bladeHeat, 0, 2.6, a.dt));
-
-  if (a.draw < 1) {
-    // Out of the scabbard: the blade rolls over into guard.
-    const k = 1 - outCubic(a.draw);
-    cur[5] = cur[5]! - k * 1.6;
-    cur[0] = cur[0]! + k * 0.09;
-  }
-
-  a.gunP.x += cur[0]! - REST[0];
-  a.gunP.y += cur[1]! - REST[1];
-  a.gunP.z += cur[2]! - REST[2];
-  a.gunR.x += cur[3]! - REST[3];
-  a.gunR.y += cur[4]! - REST[4];
-  a.gunR.z += cur[5]! - REST[5];
-}
-
 export function swordDef(kit: Kit): ViewDef {
-  set(cur, REST);
+  resetClip();
   const model = buildSword(kit);
   const clock = { t: 0 };
-  const trail = bladeTrail(model.parts.beam!, clock);
+  const smear = new SwordSmear([
+    // The energy blade's beam first: shown, it is the one in hand.
+    { obj: model.parts.beam!, root: new THREE.Vector3(0, beamY(0.12), -0.12), tip: new THREE.Vector3(0, beamY(BEAM_LEN * 0.97), -BEAM_LEN * 0.97) },
+    // The steel blade: 10 cm out from the guard to the tip, along the middle of the blade.
+    { obj: model.parts.steel!, root: new THREE.Vector3(0, sori(0.1), GUARD_Z - 0.008 - 0.1), tip: new THREE.Vector3(0, sori(BLADE_LEN * 0.97), GUARD_Z - 0.008 - BLADE_LEN * 0.97) },
+  ], clock);
   return {
     id: 'sword',
     model,
@@ -571,9 +356,13 @@ export function swordDef(kit: Kit): ViewDef {
     right: { socket: 'gripR', pose: HANDS.hilt },
     left: { socket: 'gripL', pose: HANDS.hilt },
     mods: { swordEnergy: { part: 'energy', hides: 'steel' } },
+    bladeTip: GUARD_Z - 0.008 - BLADE_LEN,
+    // After a contact (Rig.contact) the swing slows to this share of its speed for this many ms, then catches up and ends on
+    // time. The plan's first numbers (docs/proposals/katana-animation.md, section 2); the swings job tunes them.
+    drag: { flesh: [0.33, 40], kill: [0.33, 55], hard: [0.25, 70] },
     animate: a => {
       clip(a);
-      energize(model, trail, clock, a);
+      energize(model, smear, clock, a);
     },
   };
 }

@@ -460,7 +460,7 @@ export const MODS: Readonly<Record<ModId, ModDef>> = {
   smgTape: { id: 'smgTape', weapon: 'smg', name: 'Mag tape', slot: 'loader', patch: {}, adjust: d => ({ reloadTime: d.reloadTime * 0.7 }) },
   // A full stock with a cheek rest: the held-breath zoom (adsZoom.ts) holds 60% longer (3.5 to 5.6 s) and cools 30% sooner (2.5 to 1.75 s).
   // The katana's: a blade of light on an emitter hilt (melee/data.ts ENERGY). Melee.ts reads it off the fitted set; the row is the katana's.
-  swordEnergy: { id: 'swordEnergy', weapon: 'sword', name: 'Energy blade', patch: {} },
+  swordEnergy: { id: 'swordEnergy', weapon: 'sword', name: 'Energy blade', patch: { drawSound: 'katana_energy_ignite' } },
   smgStock: { id: 'smgStock', weapon: 'smg', name: 'Stock', patch: { breath: { hold: ADS_ZOOM.hold * 1.6, cooldown: ADS_ZOOM.cooldown * 0.7 } } },
   rivetMag: { id: 'rivetMag', weapon: 'rivet', name: 'Extended magazine', slot: 'mag', patch: { magSize: 22 } },
   // Rivet's new mods (mirroring the Ultramag's): suppressor, compensator, reflex sight, laser module.
