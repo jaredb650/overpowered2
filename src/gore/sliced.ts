@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type SliceFxKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type SliceFxKind, type SlicePlate } from '../core/contracts';
 import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
@@ -13,7 +13,7 @@ import { cutInterior, cutMesh, weldTable, type BoneCrossing, type CavityOptions,
 import { planeSegments, ribbon } from './katana';
 import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
-import { sear, type Sear } from './sear';
+import { sear, searWith, type Sear } from './sear';
 import { TrailTuning, type GibTrail, type Ribbon } from './trail';
 import { burnTint, FireTuning, type BurningPiece } from './fire';
 import { cookable } from './cooked';
@@ -432,6 +432,10 @@ export class Half implements BurningPiece {
   /** A peel's top: the point it turns about (world, as cut), and its loose arms. */
   readonly pivot = new THREE.Vector3();
   limbs: Limb[] | null = null;
+  /** Uncrossed armour plates / worn helmets riding this piece (cloned before `char.release()`). */
+  plates: AttachedPlate[] | null = null;
+  /** Crossed armour plates / worn helmets held seated until `releaseAt`, then burst at parting. */
+  plateBursts: PendingPlateBurst[] | null = null;
   /** Stake pins attached to this half so waking a frozen pinned half restores its joints. */
   readonly pins: { local: THREE.Vector3; anchor: THREE.Vector3; bone?: number }[] = [];
   constructor(readonly mesh: THREE.Mesh, readonly side: CutSide) {}
@@ -494,6 +498,24 @@ export class Limb {
     readonly cu: THREE.Vector3,
     readonly cf: THREE.Vector3,
   ) {}
+}
+
+/** An uncrossed plate/helmet cloned onto a `Half` (tracks peel limp arms and ragdoll bone handoff). */
+interface PlateLimbBind {
+  readonly body: RAPIER.RigidBody;
+  readonly localPos: THREE.Vector3;
+  readonly localQuat: THREE.Quaternion;
+  readonly localScale: THREE.Vector3;
+}
+interface AttachedPlate {
+  readonly mesh: THREE.Mesh;
+  readonly bone: number;
+  readonly searMats: THREE.Material[] | null;
+  limbBind: PlateLimbBind | null;
+}
+interface PendingPlateBurst {
+  readonly mesh: THREE.Mesh;
+  readonly fire?: (clone: THREE.Mesh) => void;
 }
 
 const _topPose = { t: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -2650,6 +2672,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
       const body = h.body!;
       h.releaseAt = 0;
+      this.firePlateBursts(h);
       if (h.still) {
         h.still = false;
         body.setBodyType(R.RigidBodyType.Dynamic, true);
@@ -3488,6 +3511,20 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     pos.needsUpdate = true;
     if (nor) nor.needsUpdate = true;
     if (quat) quat.needsUpdate = true;
+    if (h.plates) {
+      h.mesh.updateMatrixWorld(true);
+      _mBoneInv.copy(h.mesh.matrixWorld).invert();
+      for (const ap of h.plates) {
+        const b = ap.limbBind;
+        if (!b) continue;
+        const p = this.poseOf(b.body, _upperPose);
+        _sScale.set(1, 1, 1);
+        _mHalf.compose(p.t, p.q, _sScale);
+        _mDelta.compose(b.localPos, b.localQuat, b.localScale);
+        _mHalf.multiply(_mDelta).premultiply(_mBoneInv);
+        _mHalf.decompose(ap.mesh.position, ap.mesh.quaternion, ap.mesh.scale);
+      }
+    }
   }
 
   /** A body's pose into `out`, read in place (no allocation). */
@@ -3718,6 +3755,23 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       _mBoneInv.copy(anchorObj.matrixWorld).invert();
       _v.applyMatrix4(_mBoneInv);
       h.emitter = this.ctx.fx.attachEmitter(anchorObj, 'stumpSpray', _v.clone(), 3.2) ?? null;
+    }
+
+    // Carry uncrossed armour plates / worn helmets onto the live ragdoll bones before retiring `h.mesh`.
+    if (h.plates) {
+      h.mesh.updateMatrixWorld(true);
+      for (const ap of h.plates) {
+        const target = (ap.bone >= 0 && ap.bone < ragBones.length && prep.mask[ap.bone])
+          ? ragBones[ap.bone]!
+          : anchorObj;
+        target.updateWorldMatrix(true, false);
+        _mHalf.copy(ap.mesh.matrixWorld);
+        _mBoneInv.copy(target.matrixWorld).invert().multiply(_mHalf);
+        ap.mesh.removeFromParent();
+        _mBoneInv.decompose(ap.mesh.position, ap.mesh.quaternion, ap.mesh.scale);
+        target.add(ap.mesh);
+        ap.limbBind = null;
+      }
     }
 
     // Retire the Phase 1/2 rigid body and InstancedMesh wrapper (geometries are now owned by outerSkin / intSkin). A peel's
@@ -4086,6 +4140,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (!body) continue;
       if (h.releaseAt > 0 && now >= h.releaseAt) {
         h.releaseAt = 0;
+        this.firePlateBursts(h);
         if (h.still) {
           h.still = false;
           body.setBodyType(this.ctx.physics.R.RigidBodyType.Dynamic, true);
@@ -4162,7 +4217,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
     h.sear!.k.value = k;
     // Its shadow would stay whole while it burns: none once it starts to go.
-    if (k > 0.2) h.mesh.castShadow = false;
+    if (k > 0.2) {
+      h.mesh.castShadow = false;
+      if (h.plates) for (const ap of h.plates) ap.mesh.castShadow = false;
+    }
     const body = h.body;
     if (!h.lifted && k >= v.lift && body && h.releaseAt === 0) {
       h.lifted = true;
@@ -4240,6 +4298,17 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       h.interior.geometry.dispose();
       h.interior = null;
     }
+    if (h.plateBursts) {
+      for (const b of h.plateBursts) b.mesh.removeFromParent();
+      h.plateBursts = null;
+    }
+    if (h.plates) {
+      for (const ap of h.plates) {
+        ap.mesh.removeFromParent();
+        if (ap.searMats) for (const m of ap.searMats) m.dispose();
+      }
+      h.plates = null;
+    }
     if (h.mesh.parent) {
       h.mesh.removeFromParent();
       // An instanced mesh of one owns two GPU buffers (its matrix and its colour) that only its own dispose frees: left
@@ -4248,6 +4317,124 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
     if (h.sear) for (const m of h.sear.materials) m.dispose();
     if (!h.shared) h.side.geometry.dispose();
+  }
+
+  /**
+   * Attaches live armour plates and worn helmets staged ahead of a slice (`GoreSystem.queueSlicePlates`), before
+   * `char.release()` recycles the enemy's meshes:
+   * - Crossed plates (`burst: true`) stay visibly seated on the held body until the earliest `releaseAt` (parting),
+   *   then fire `onBurst(clone)` on that exact frame (or immediately when there is no hold).
+   * - Uncrossed plates (`burst: false`) stay mounted on their owning piece (nearest vertices), tracking energy-blade
+   *   sear dissolve, peel loose arms, and Phase 3 ragdoll bone handoff so they never vanish.
+   */
+  attachPlates(halves: readonly Half[], plates: readonly SlicePlate[]): void {
+    if (halves.length === 0 || plates.length === 0) return;
+    let burstHost: Half | null = null;
+    for (let i = 0; i < halves.length; i++) {
+      const h = halves[i]!;
+      if (h.releaseAt > 0 && (!burstHost || h.releaseAt < burstHost.releaseAt)) burstHost = h;
+    }
+    for (let pi = 0; pi < plates.length; pi++) {
+      const sp = plates[pi]!;
+      sp.mesh.updateWorldMatrix(true, false);
+      if (!sp.mesh.geometry.boundingBox) sp.mesh.geometry.computeBoundingBox();
+      const bb = sp.mesh.geometry.boundingBox;
+      if (bb && !bb.isEmpty()) bb.getCenter(_v).applyMatrix4(sp.mesh.matrixWorld);
+      else _v.setFromMatrixPosition(sp.mesh.matrixWorld);
+
+      let owner: Half = halves[0]!;
+      if (sp.burst && burstHost) {
+        owner = burstHost;
+      } else {
+        let bestD2 = Infinity;
+        for (let hi = 0; hi < halves.length; hi++) {
+          const h = halves[hi]!;
+          const pos = h.side.geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
+          if (!pos || pos.count === 0) continue;
+          const lx = _v.x - h.side.origin.x;
+          const ly = _v.y - h.side.origin.y;
+          const lz = _v.z - h.side.origin.z;
+          const stride = Math.max(1, Math.floor(pos.count / 300));
+          for (let k = 0; k < pos.count; k += stride) {
+            const dx = pos.getX(k) - lx;
+            const dy = pos.getY(k) - ly;
+            const dz = pos.getZ(k) - lz;
+            const d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < bestD2) {
+              bestD2 = d2;
+              owner = h;
+            }
+          }
+        }
+      }
+
+      const clone = sp.mesh.clone();
+      // Original plate/prop meshes live off layer 0 for propBatcher; restore layer 0 so the main camera draws the clone.
+      clone.layers.set(0);
+      clone.visible = true;
+      clone.castShadow = true;
+      owner.mesh.updateMatrixWorld(true);
+      _mBoneInv.copy(owner.mesh.matrixWorld).invert().multiply(sp.mesh.matrixWorld);
+      _mBoneInv.decompose(clone.position, clone.quaternion, clone.scale);
+      owner.mesh.add(clone);
+      clone.updateMatrixWorld(true);
+
+      if (sp.burst) {
+        if (burstHost) {
+          (burstHost.plateBursts ??= []).push({ mesh: clone, fire: sp.onBurst });
+        } else {
+          sp.onBurst?.(clone);
+          clone.removeFromParent();
+        }
+        continue;
+      }
+
+      let searMats: THREE.Material[] | null = null;
+      if (owner.sear) {
+        if (Array.isArray(clone.material)) {
+          searMats = clone.material.map(m => searWith(m, owner.sear!.k));
+          clone.material = searMats;
+        } else if (clone.material) {
+          const mat = searWith(clone.material, owner.sear.k);
+          clone.material = mat;
+          searMats = [mat];
+        }
+      }
+
+      let limbBind: PlateLimbBind | null = null;
+      if (owner.limbs) {
+        const left = sp.bone === HB.upperArmL || sp.bone === HB.foreArmL || sp.bone === HB.handL;
+        const right = sp.bone === HB.upperArmR || sp.bone === HB.foreArmR || sp.bone === HB.handR;
+        if (left || right) {
+          const limb = owner.limbs.find(l => l.rest.side === (left ? 0 : 1));
+          if (limb) {
+            const upper = sp.bone === HB.upperArmL || sp.bone === HB.upperArmR;
+            const localPos = new THREE.Vector3();
+            const localQuat = new THREE.Quaternion();
+            const localScale = new THREE.Vector3();
+            sp.mesh.matrixWorld.decompose(localPos, localQuat, localScale);
+            localPos.sub(upper ? limb.cu : limb.cf);
+            limbBind = { body: upper ? limb.upper : limb.fore, localPos, localQuat, localScale };
+          }
+        }
+      }
+
+      (owner.plates ??= []).push({ mesh: clone, bone: sp.bone, searMats, limbBind });
+    }
+  }
+
+  /** Fires all deferred plate/helmet bursts queued on `h` at the moment the pieces part. */
+  private firePlateBursts(h: Half): void {
+    if (!h.plateBursts) return;
+    const bursts = h.plateBursts;
+    h.plateBursts = null;
+    h.mesh.updateMatrixWorld(true);
+    for (let i = 0; i < bursts.length; i++) {
+      const b = bursts[i]!;
+      b.mesh.updateMatrixWorld(true);
+      b.fire?.(b.mesh);
+      b.mesh.removeFromParent();
+    }
   }
 
   /** Ray against each half's local bounding box (or live ragdoll bone spheres once handed off to `Rag`). */

@@ -9,7 +9,7 @@
  */
 import * as THREE from 'three';
 import { DroneBone, HumanoidBone as B, type GoreRegion } from '../characters/rig';
-import { DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome } from '../core/contracts';
+import { DEFAULT_FORCE, HEAD_VOLLEY, isDart, type AmmoLoad, type DamageInfo, type DamageType, type HeadOutcome, type SlicePlate } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { ArmourOutcome, DamageResult, KillEvent } from '../core/gameplay';
 import { chance, clamp, lerp, pick, rand, smoothstep } from '../core/math';
@@ -29,8 +29,9 @@ import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoI
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
 import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
-import { armourCut, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
-import { isKatanaSource, severSound } from '../audio/severSound';
+import { ARMOUR_CUT, armourCut, armourCutLine, armourCutPlanes, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
+import { peelFrame } from '../gore/peelBuild';
+import { isKatanaExecution, isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
 import { bladeSoak } from '../gore/bladeGash';
@@ -557,6 +558,8 @@ const _route = newCutRoute();
 /** One scratch piece a plate for `armourCut`, filled from the plate's mesh as it sits (`DamageModel.cutArmour`). */
 const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
 const _piecesOn: (ArmourPiece | null)[] = [];
+const _lineDir = new THREE.Vector3();
+const _negDir = new THREE.Vector3();
 const _guestBones: number[] = [];
 const _cutBones: number[] = [];
 
@@ -1587,6 +1590,131 @@ export class DamageModel {
     }
   }
 
+  /** Populates `_piecesOn` with each live plate/helmet currently mounted on its bone; returns true if any are on. */
+  private collectLivePlates(e: Enemy): boolean {
+    const plates = e.plates;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    return any;
+  }
+
+  /**
+   * Katana execution slice kill: stages every live plate and worn helmet for `GoreSystem.slice` so crossed pieces stay
+   * visibly seated through the hold and burst at parting (or peel rip), while uncrossed pieces stay on their owning half
+   * instead of vanishing when `char.release()` runs. Single-player only; fight katana co-op (`cutArmour`) is untouched.
+   */
+  private stageExecutionPlates(e: Enemy, d: DamageInfo): void {
+    const gore = this.w.ctx.gore;
+    if (e.plates.length === 0 || !d.slicePlaneNormal || !gore.queueSlicePlates) return;
+    if (!this.collectLivePlates(e)) return;
+
+    const planes: { point: THREE.Vector3; normal: THREE.Vector3 }[] = [{ point: d.point, normal: d.slicePlaneNormal }];
+    if (d.sliceOpts?.more) {
+      for (let i = 0; i < d.sliceOpts.more.length; i++) planes.push(d.sliceOpts.more[i]!);
+    }
+    let above: { point: THREE.Vector3; normal: THREE.Vector3 } | undefined;
+    if (d.sliceOpts?.hinge) {
+      const at = typeof d.sliceOpts.hinge === 'object' ? (d.sliceOpts.hinge.at ?? null) : null;
+      const pf = peelFrame(e.char, d.point, d.slicePlaneNormal, at);
+      if (pf) above = { point: pf.centre, normal: pf.up };
+    }
+
+    const mask = armourCutPlanes(_piecesOn, planes, ARMOUR_CUT.inset, above);
+    const burstDir = d.dir.clone();
+    const vaporize = Boolean(d.vaporize);
+    const staged: SlicePlate[] = [];
+    for (let i = 0; i < e.plates.length; i++) {
+      if (!_piecesOn[i]) continue;
+      const p = e.plates[i]!;
+      const burst = (mask & (1 << i)) !== 0;
+      if (burst) {
+        if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+        p.hp = 0;
+        const spec = p.spec;
+        const worn = p.worn;
+        staged.push({
+          mesh: p.mesh,
+          bone: p.spec.bone,
+          burst: true,
+          onBurst: clone => this.burstPlateClone(spec, worn, clone, burstDir, vaporize),
+        });
+      } else {
+        staged.push({ mesh: p.mesh, bone: p.spec.bone, burst: false });
+      }
+    }
+    if (staged.length > 0) gore.queueSlicePlates(e.char, staged);
+  }
+
+  /** Runs a plate/helmet shatter burst off `mesh` (either a live plate mesh or a slice clone). */
+  private burstPlateClone(spec: Plate['spec'], worn: boolean | undefined, mesh: THREE.Mesh, dir: THREE.Vector3, vaporize: boolean): void {
+    const { ctx } = this.w;
+    mesh.updateWorldMatrix(true, false);
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (bb && !bb.isEmpty()) bb.getCenter(_v).applyMatrix4(mesh.matrixWorld);
+    else mesh.getWorldPosition(_v);
+
+    _n.copy(dir);
+    if (_n.lengthSq() < 1e-6) _n.set(0, 1, 0);
+    else _n.normalize();
+
+    this.m.debris.launch({ spec, hp: 0, mesh, worn }, _n, 1);
+    if (vaporize) {
+      ctx.fx.sparks(_v, _n, 24, 0x9fe0ff);
+      ctx.fx.sparks(_v, _negDir.copy(_n).negate(), 14, 0xffa050);
+      ctx.fx.embers(_v, 10, 0.35);
+      ctx.fx.ring(_v, _n, 0x9fe0ff, 1.2);
+      ctx.render.lights?.flash(_v, 0x9fe0ff, 3.5, 4.5, 0.18);
+    } else {
+      ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
+      ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
+    }
+    ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
+  }
+
+  /**
+   * Immediately bursts every live armour plate or worn helmet on `e` crossed by the world-space blade segment `from -> to`
+   * (for non-slice executions such as `katanaStab`). Returns the number of plates burst.
+   */
+  burstPlatesAlong(e: Enemy, from: THREE.Vector3, to: THREE.Vector3, dir?: THREE.Vector3, vaporize = false): number {
+    if (e.plates.length === 0 || !this.collectLivePlates(e)) return 0;
+    const mask = armourCutLine(_piecesOn, from, to);
+    if (mask === 0) return 0;
+    if (dir && dir.lengthSq() >= 1e-6) _lineDir.copy(dir).normalize();
+    else {
+      _lineDir.subVectors(to, from);
+      if (_lineDir.lengthSq() < 1e-6) _lineDir.set(0, 1, 0);
+      else _lineDir.normalize();
+    }
+    let broken = 0;
+    for (let i = 0; i < e.plates.length; i++) {
+      if ((mask & (1 << i)) === 0) continue;
+      const p = e.plates[i]!;
+      if (p.hp <= 0 || !p.mesh.visible) continue;
+      if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+      p.hp = 0;
+      this.burstPlateClone(p.spec, p.worn, p.mesh, _lineDir, vaporize);
+      broken++;
+    }
+    return broken;
+  }
+
   /** One routed cut: the normal sever where the kill is decided; on a guest's own guess the same cut, unannounced. */
   private cutFor(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult | null): void {
     if (e.char.severed.has(region)) return;
@@ -2005,6 +2133,7 @@ export class DamageModel {
       ctx.gore.gib(e.char, e.center, force, d);
     } else if (d.slicePlaneNormal) {
       sliced = true;
+      if (isKatanaExecution(d.source)) this.stageExecutionPlates(e, d);
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
     } else if (headshot && !e.def.machine && ((d.type === 'melee' && !isStompSource(d.source)) || isBlunt(d.load))) {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge

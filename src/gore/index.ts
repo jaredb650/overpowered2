@@ -11,7 +11,7 @@ import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
   HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
-  type RadialBand, type SurfaceKind,
+  type RadialBand, type SlicePlate, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { isLimbRound, limbCut } from './limbDamage';
@@ -621,6 +621,8 @@ export class Gore implements GoreSystem {
   readonly sliced: SliceField;
   /** Staggered cavity-origin slice spills scheduled in world simulation time (never `setTimeout`). */
   private pendingSliceSpills: { at: number; run: () => void }[] = [];
+  /** Live plates/helmets staged for the next `slice(char, ...)` call so crossed plates burst at parting and uncrossed ones stay on. */
+  private readonly pendingSlicePlates = new Map<CharacterInstance, readonly SlicePlate[]>();
   /** Guts: loose strands from a gib, and strands hanging from opened bellies (rope.ts). */
   readonly ropes: RopeField;
   /** Arterial jets out of necks and stumps (spurt.ts). */
@@ -4315,7 +4317,14 @@ export class Gore implements GoreSystem {
   // Slicing
   // -------------------------------------------------------------------------------------------
 
+  queueSlicePlates(char: CharacterInstance, plates: readonly SlicePlate[]): void {
+    if (plates.length > 0) this.pendingSlicePlates.set(char, plates);
+    else this.pendingSlicePlates.delete(char);
+  }
+
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void {
+    const queuedPlates = this.pendingSlicePlates.get(char);
+    if (queuedPlates) this.pendingSlicePlates.delete(char);
     const body = this.owned.get(char);
     const machine = isMachine(char);
     // A body with char on it is cut into halves as burnt, and one cut while it burns is two burning halves: the fire
@@ -4326,6 +4335,8 @@ export class Gore implements GoreSystem {
     // Read before the cut gives the body back: does this cut take the head off at the neck?
     const beheads = !machine && isKatanaSource(damage.source) && !damage.vaporize && this.cutsHeadOff(char, point, normal);
     const halves = this.sliced.cut(char, point, normal, damage, burn, machine);
+    // Attach staged armour plates / worn helmets BEFORE `char.release()` recycles the enemy's meshes.
+    if (queuedPlates && halves.length > 0) this.sliced.attachPlates(halves, queuedPlates);
     if (burn > 0 && !machine) for (const half of halves) this.fire.pieceOf(char, half, 0.6);
     this.fire.forget(char);
     this.surfaceBlood.forget(char);
@@ -5682,6 +5693,7 @@ export class Gore implements GoreSystem {
     this.bodies = [];
     this.owned.clear();
     this.back.clear();
+    this.pendingSlicePlates.clear();
     this.over = false;
     this.fire.clear();
     this.farLimbs.clear();

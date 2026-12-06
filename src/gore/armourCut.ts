@@ -106,3 +106,118 @@ export function matchPlates(mask: number, bones: readonly number[], guestBones: 
   }
   return out;
 }
+
+const _invM = new THREE.Matrix4();
+const _p0 = new THREE.Vector3();
+const _p1 = new THREE.Vector3();
+const _bMin = new THREE.Vector3();
+const _bMax = new THREE.Vector3();
+const _ab = new THREE.Vector3();
+
+/** Whether any part of the box `box` placed by `m` (trimmed by `inset`) lies on the positive side of the plane through `point` with unit normal `n`. */
+function boxAbove(box: THREE.Box3, m: THREE.Matrix4, point: THREE.Vector3, n: THREE.Vector3, inset: number): boolean {
+  box.getCenter(_c).applyMatrix4(m);
+  box.getSize(_h).multiplyScalar(0.5 * (1 - inset));
+  m.extractBasis(_ax, _ay, _az);
+  const reach = Math.abs(n.dot(_ax)) * _h.x + Math.abs(n.dot(_ay)) * _h.y + Math.abs(n.dot(_az)) * _h.z;
+  const off = (_c.x - point.x) * n.x + (_c.y - point.y) * n.y + (_c.z - point.z) * n.z;
+  return off + reach > 0;
+}
+
+/**
+ * Execution cuts (1 plane, multi-plane thousand cuts, or peel): bit mask of pieces crossed by ANY plane in `planes`.
+ * When `above` is given (a peel's waist hinge), pieces wholly below that plane are skipped so the upward rip only bursts
+ * plates it actually reaches.
+ */
+export function armourCutPlanes(
+  pieces: readonly (ArmourPiece | null)[],
+  planes: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[],
+  inset: number = ARMOUR_CUT.inset,
+  above?: { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 },
+): number {
+  if (planes.length === 0) return 0;
+  let hasAbove = false;
+  if (above && above.normal.lengthSq() >= 1e-12) {
+    _ab.copy(above.normal).normalize();
+    hasAbove = true;
+  }
+  let mask = 0;
+  const count = Math.min(pieces.length, ARMOUR_CUT.max);
+  for (let i = 0; i < count; i++) {
+    const piece = pieces[i];
+    if (!piece || piece.box.isEmpty()) continue;
+    if (hasAbove && !boxAbove(piece.box, piece.matrixWorld, above!.point, _ab, inset)) continue;
+    for (let p = 0; p < planes.length; p++) {
+      const pl = planes[p]!;
+      if (pl.normal.lengthSq() < 1e-12) continue;
+      _n.copy(pl.normal).normalize();
+      if (boxCrossed(piece.box, piece.matrixWorld, pl.point, _n, inset)) {
+        mask |= 1 << i;
+        break;
+      }
+    }
+  }
+  return mask;
+}
+
+/** Whether the world-space segment `from -> to` intersects `box` placed by `m`, trimmed by `inset`. */
+export function boxCrossedBySegment(
+  box: THREE.Box3,
+  m: THREE.Matrix4,
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  inset: number = ARMOUR_CUT.inset,
+): boolean {
+  if (box.isEmpty() || Math.abs(m.determinant()) < 1e-12) return false;
+  _invM.copy(m).invert();
+  _p0.copy(from).applyMatrix4(_invM);
+  _p1.copy(to).applyMatrix4(_invM);
+  box.getCenter(_c);
+  box.getSize(_h).multiplyScalar(0.5 * (1 - inset));
+  _bMin.copy(_c).sub(_h);
+  _bMax.copy(_c).add(_h);
+
+  let tMin = 0;
+  let tMax = 1;
+  const axes = ['x', 'y', 'z'] as const;
+  for (let a = 0; a < 3; a++) {
+    const k = axes[a]!;
+    const o = _p0[k];
+    const d = _p1[k] - o;
+    const lo = _bMin[k];
+    const hi = _bMax[k];
+    if (Math.abs(d) < 1e-12) {
+      if (o < lo || o > hi) return false;
+    } else {
+      let t0 = (lo - o) / d;
+      let t1 = (hi - o) / d;
+      if (t0 > t1) {
+        const tmp = t0;
+        t0 = t1;
+        t1 = tmp;
+      }
+      if (t0 > tMin) tMin = t0;
+      if (t1 < tMax) tMax = t1;
+      if (tMin > tMax) return false;
+    }
+  }
+  return tMax >= 0 && tMin <= 1;
+}
+
+/** Bit mask of pieces crossed by the world-space blade segment `from -> to` (e.g. a stab or thrust). */
+export function armourCutLine(
+  pieces: readonly (ArmourPiece | null)[],
+  from: THREE.Vector3,
+  to: THREE.Vector3,
+  inset: number = ARMOUR_CUT.inset,
+): number {
+  let mask = 0;
+  const count = Math.min(pieces.length, ARMOUR_CUT.max);
+  for (let i = 0; i < count; i++) {
+    const piece = pieces[i];
+    if (!piece) continue;
+    if (boxCrossedBySegment(piece.box, piece.matrixWorld, from, to, inset)) mask |= 1 << i;
+  }
+  return mask;
+}
+
