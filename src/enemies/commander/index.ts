@@ -592,7 +592,7 @@ export class Commander {
     _a.y += 0.5;
     _b.set(rand(-4, 4), 42, rand(-4, 4));
     ctx.combat.spawnProjectile({
-      origin: _a, velocity: _b, kind: 'rocket', team: 'enemy', damage: 0, source: 'manpads', gravity: 0, lifetime: 1.6, trail: 'smoke',
+      origin: _a, velocity: _b, kind: 'rocket', team: 'enemy', damage: 0, source: 'manpads', gravity: 0, lifetime: 1.6, trail: 'smoke', shooter: u.s.e,
     });
     ctx.audio.play('enemy_rocket_fire', { position: _a, volume: 1 });
     // A teammate's (co-op): their own game brings it down, told by the host.

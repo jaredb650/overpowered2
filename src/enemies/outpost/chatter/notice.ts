@@ -722,7 +722,7 @@ export class Noticing {
     this.lossSquad[this.lossHead] = dead.squad;
     this.lossAt[this.lossHead] = now;
     this.lossHead = (this.lossHead + 1) % this.lossAt.length;
-    if (source === 'sword_deflect') this.parried(o, dead);
+    if (source === 'sword_parry' || source === 'sword_deflect') this.parried(o, dead);
     // Suppressed fire: a man drops and his squad has not seen where from.
     if (now - this.suppressedAt < 0.35 && !isMelee(source) && !this.known.has('suppressed') && !dead.squad.members.some(m => m !== dead && m.sees)) {
       const a = this.near(o, dead.e.position, 25, 'notice', false, dead);
@@ -807,7 +807,7 @@ export class Noticing {
     if (!o || !this.host) return;
     const s = soldierOf(enemy);
     if (!s || !s.e.alive) return;
-    if (source === 'sword_deflect' && !killed) {
+    if ((source === 'sword_parry' || source === 'sword_deflect') && !killed) {
       if (!this.known.has('parry') && this.talk.can(s, 'notice')) this.event(o, 'parry', s);
       return;
     }

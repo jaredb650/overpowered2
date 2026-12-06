@@ -325,6 +325,7 @@ export class KickFlight {
     const into = -(dir.x * ray.normal.x + dir.z * ray.normal.z) * flat;
     if (into < SPLAT.minSpeed) return false;
     f.splatted = true;
+    if (f.char) ctx.fx?.kneeTrailStop?.(f.char);
     const e = f.self;
     let paintBlood = true;
     if (e && e.alive) {

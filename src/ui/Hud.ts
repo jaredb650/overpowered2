@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx, GameState } from '../core/contracts';
-import type { HudSystem, PickupKind, SeatPanel } from '../core/gameplay';
+import type { HudSystem, InstinctHudState, PickupKind, SeatPanel } from '../core/gameplay';
 import { cheatsOn, onCheats } from '../core/cheats';
 import { IS_DEMO } from './demo';
 import { div, span } from './dom';
@@ -42,6 +42,7 @@ import { NowPlaying } from './hud/nowplaying';
 import { Callout } from './hud/callout';
 import { HoldRing } from './hud/holdRing';
 import { GrenadeWarn } from './hud/grenadeWarn';
+import { InstinctHud } from './hud/instinctHud';
 import { Screens, type ScreenName } from './screens/Screens';
 import { Flythrough } from './screens/flythrough';
 import { MenuBackdrop } from './backdrop/MenuBackdrop';
@@ -125,6 +126,7 @@ export class Hud implements HudSystem {
   private worldLayer: WorldLayer;
   private bubbles: Bubbles;
   private grenadeWarn: GrenadeWarn;
+  private instinctHud: InstinctHud;
   private voices: ChatterVoices;
   /** This profile's heard chatter rows (null without storage). */
   private readonly heardRows = heardRows();
@@ -191,6 +193,7 @@ export class Hud implements HudSystem {
     this.worldLayer = new WorldLayer(ctx);
     this.bubbles = new Bubbles(ctx);
     this.grenadeWarn = new GrenadeWarn(ctx);
+    this.instinctHud = new InstinctHud(ctx);
     this.voices = new ChatterVoices(ctx, this.settings);
     this.stragglers = new Stragglers(this.worldLayer);
     this.vitals = new Vitals(ctx);
@@ -262,6 +265,7 @@ export class Hud implements HudSystem {
 
     this.hud = div('hud',
       this.lowFrame.el,
+      this.instinctHud.el,
       this.worldLayer.el,
       this.tagHud.el,
       this.bubbles.el,
@@ -360,6 +364,7 @@ export class Hud implements HudSystem {
 
   private onResize = (): void => {
     this.worldLayer.measure();
+    this.instinctHud.measure();
     this.tagHud.measure();
     this.minimap.measure();
     this.compass.measure();
@@ -505,6 +510,7 @@ export class Hud implements HudSystem {
     this.tagHud.reset();
     this.crosshair.reset();
     this.worldLayer.reset();
+    this.instinctHud.reset();
     this.boss.reset();
     this.bannerLanes.reset();
     this.minimap.reset();
@@ -982,6 +988,7 @@ export class Hud implements HudSystem {
       dt,
     );
     this.worldLayer.update(dt);
+    this.instinctHud.update(dt);
     this.tagHud.update();
     this.compass.update();
     this.bubbles.update(dt);
@@ -1086,5 +1093,9 @@ export class Hud implements HudSystem {
 
   showScreen(screen: ScreenName): void {
     this.screens.show(screen);
+  }
+
+  setInstinct(state: InstinctHudState | null): void {
+    this.instinctHud.setState(state);
   }
 }

@@ -493,6 +493,7 @@ export class KickKills {
     severAt?: Partial<Record<GoreRegion, GoreRegion>>,
   ): void {
     splatted.set(char, epochOf(char));
+    this.ctx.fx?.kneeTrailStop?.(char);
     const size = paintWallSplatter(this.ctx, wall, normal, speed);
     applyWallSplatDamage(this.ctx, char, wall, normal, speed, outcome, { severAt });
     this.stats.splats++;

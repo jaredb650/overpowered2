@@ -127,7 +127,7 @@ export class EnemyChopper extends Vehicle {
     this.marks = marks;
     this.phaseLeft = rand(CHOPPER.breakOff[0], CHOPPER.breakOff[1]);
     this.rocketsIn = rand(CHOPPER.rockets.every[0], CHOPPER.rockets.every[1]);
-    this.mount = new Mount(sys.ctx, CHOPPER.gun, rig.gun, 'gunship_gun', 'gunship_gun', 1);
+    this.mount = new Mount(sys.ctx, CHOPPER.gun, rig.gun, 'gunship_gun', 'gunship_gun', 1, this);
     this.engines = new EngineSound(sys.ctx, CHOPPER_ENGINE);
     rig.tail.visible = true;
     rig.frame.setRotor(MAIN_ROTOR, true);
@@ -350,6 +350,7 @@ export class EnemyChopper extends Vehicle {
     ROCKET.explosion!.kind = allied ? 'rocket' : 'enemy';
     ROCKET.explosion!.selfDamage = allied ? 0 : undefined;
     ROCKET.explosion!.playerPush = allied ? 0 : undefined;
+    ROCKET.shooter = allied ? null : this;
     combat.spawnProjectile(ROCKET);
     const travel = _pos.distanceTo(_p) / Math.max(1, rockets.speed);
     if (!allied) this.sys.scheduleFriendlyBlast(_p, rockets.radius, rockets.damage, travel, 'gunship_rocket');

@@ -10,7 +10,7 @@ import { ACTIVE } from '../contracts/select';
 import { survivalLoadout } from '../contracts/loadouts';
 import { CG, type CharacterInstance, type Ctx, type ExplosionKind, type LoopHandle, type RayHit, type SurfaceKind } from '../core/contracts';
 import type {
-  AmmoState, EnemyInstance, FireKind, FireNote, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
+  AmmoState, EnemyInstance, FireKind, FireNote, InstinctExec, KataResult, LoadoutOptions, MissileTarget, ModId, OicwView, PaintView, ProjectileSpec, ProjectileTrail, RocketAirburstView, ShotResult, ShotSpec, SmartAimView,
   WeaponId, WeaponModifiers, WeaponSystem,
 } from '../core/gameplay';
 import type { MeleeHold } from '../core/gameplay';
@@ -136,6 +136,8 @@ export class Weapons implements WeaponSystem, Guard {
   private preRestrictWeapon: WeaponId | null = null;
   /** Executions' hold on the melee key (enemies/outpost/executions): set by that system. Null: F kicks on the press. */
   meleeHold: MeleeHold | null = null;
+  /** Executions' katana Instinct trigger (enemies/outpost/executions): set by that system in single-player. */
+  instinctExec: InstinctExec | null = null;
   /** Seconds the melee key has been held on an execution target, or -1 when no such hold is under way. */
   private meleeHeldT = -1;
   get kickingIn(): boolean {
@@ -557,6 +559,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.drawLeft = 0;
     this.dropped.reset();
     this.ctx.viewmodel.equip?.(this.current, 0.01);
+    if (this.current === 'sword') this.sword.onKatanaEquipped();
   }
 
   // -------------------------------------------------------------------------------------------
@@ -627,6 +630,27 @@ export class Weapons implements WeaponSystem, Guard {
 
   get guarding(): boolean {
     return this.bladeOut && this.sword.guarding;
+  }
+
+  get parrying(): boolean {
+    return this.bladeOut && this.sword.parrying;
+  }
+
+  get dashSlashing(): boolean {
+    return this.current === 'sword' && this.sword.dashSlashing;
+  }
+
+  get instinctHoming(): boolean {
+    return this.instinctExec?.homing === true;
+  }
+
+  get katanaDrawn(): boolean {
+    return this.current === 'sword' && this.sword.isKatanaDrawn;
+  }
+
+  /** Katana Iaido sheath state machine (read by window.__op2.katanaIai for dev/test inspection). */
+  get katanaSheath() {
+    return this.sword.sheath;
   }
 
   /** The Autoraffica's smart aim: on, its circle and its lock. The HUD and the viewmodel read it. */
@@ -1017,6 +1041,7 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.viewmodel.holster?.(0.01);
     } else {
       this.ctx.viewmodel.equip?.(this.current, 0.01);
+      if (this.current === 'sword') this.sword.onKatanaEquipped();
     }
   }
 
@@ -1248,6 +1273,10 @@ export class Weapons implements WeaponSystem, Guard {
       }
     }
     return 'none';
+  }
+
+  consumeParryFeedback(): boolean {
+    return this.bladeOut && this.sword.consumeParryFeedback();
   }
 
   /** Stops every continuous thing. Called on death, pause and holster, so nothing keeps roaring in a menu. */
@@ -1596,6 +1625,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.flushBoltPending();
     if (from === 'mgl') this.detonateStickies('mgl', true);
     if (from === 'gaff' && this.harpoon.ropeOut) this.harpoon.cut();
+    if (from === 'sword') this.sword.onKatanaUnequipped();
     this.aimOn = false;
     this.aimSuppress = false;
     this.aimT = 0;
@@ -1629,14 +1659,37 @@ export class Weapons implements WeaponSystem, Guard {
     this.lastWeapon = from;
     if (WEAPONS[from].mode !== 'melee') this.lastGun = from;
     this.ctx.viewmodel.setCharge(0);
-    this.beginDraw(id);
+    this.beginDraw(id, true);
     this.ctx.events.emit('weapon:switched', { from, to: id });
     if (this.ammoEmpty(id)) this.autoReload = TUNING.autoReloadDelay;
   }
 
-  private beginDraw(id: WeaponId): void {
+  private beginDraw(id: WeaponId, fromSwitch = false): void {
     const def = this.slots[id].def;
     this.searRedraw(id);
+    if (id === 'sword') {
+      if (fromSwitch) {
+        this.drawLeft = 0.04;
+        this.ctx.viewmodel.equip(id, 0.04);
+        this.sword.onKatanaEquipped();
+        this.ctx.audio.play('gear_rustle');
+        return;
+      }
+      this.sword.equip(id);
+      if (!this.sword.isKatanaDrawn) {
+        this.drawLeft = 0.04;
+        this.ctx.viewmodel.equip(id, 0.04);
+        this.sword.syncIaidoView();
+        this.ctx.audio.play('gear_rustle');
+        return;
+      }
+      // Returning from an execution with the blade already drawn: snap straight back into guard + Instinct if RMB is held.
+      const heldAim = this.ctx.input.isDown('aim');
+      const drawDur = heldAim ? 0.02 : def.drawTime * 0.5;
+      this.drawLeft = drawDur;
+      this.ctx.viewmodel.equip(id, heldAim ? 0.08 : drawDur);
+      return;
+    }
     this.drawLeft = def.drawTime;
     if (def.mode === 'melee') this.sword.equip(id);
     this.ctx.viewmodel.equip(id, def.drawTime);

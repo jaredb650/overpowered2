@@ -209,7 +209,7 @@ function setLine(out: Line, p: readonly number[], d: readonly number[], up: read
 const _qa = new THREE.Quaternion();
 const _qb = new THREE.Quaternion();
 /** Between two line frames, `u` of the way: the place on a straight line, the turn on the shortest way. */
-function blendLine(out: Line, a: Line, b: Line, u: number): Line {
+export function blendLine(out: Line, a: Line, b: Line, u: number): Line {
   out.p.lerpVectors(a.p, b.p, u);
   guardFrame(a.d, a.e, _qa);
   guardFrame(b.d, b.e, _qb);
@@ -218,7 +218,7 @@ function blendLine(out: Line, a: Line, b: Line, u: number): Line {
   out.e.set(0, -1, 0).applyQuaternion(_qa);
   return out;
 }
-const copyLine = (out: Line, a: Line): Line => (out.p.copy(a.p), out.d.copy(a.d), out.e.copy(a.e), out);
+export const copyLine = (out: Line, a: Line): Line => (out.p.copy(a.p), out.d.copy(a.d), out.e.copy(a.e), out);
 
 /**
  * At the left hip, edge up: the mouth low on the left of the screen, the sheath running back and down past the left edge
@@ -591,11 +591,15 @@ const _I = new THREE.Matrix4();
 const _one = new THREE.Vector3(1, 1, 1);
 const _sc = new THREE.Vector3();
 let mouthFromLine: THREE.Matrix4 | null = null;
-function leftOnMouth(api: SceneApi, l: Line): void {
+/** Places a left hand target onto the sheath's mouth socket from its line frame `l`. */
+export function placeLeftOnMouth(
+  sheathModel: { readonly sockets?: { readonly line?: THREE.Object3D; readonly mouth?: THREE.Object3D } } | undefined,
+  handL: { readonly position: THREE.Vector3; readonly quaternion: THREE.Quaternion },
+  l: Line,
+): void {
   if (!mouthFromLine) {
-    const model = api.prop('sheath') as ReturnType<SceneApi['prop']> | undefined;
-    const ln = model?.sockets?.line;
-    const mo = model?.sockets?.mouth;
+    const ln = sheathModel?.sockets?.line;
+    const mo = sheathModel?.sockets?.mouth;
     if (!ln || !mo) return;
     ln.updateMatrix();
     mo.updateMatrix();
@@ -604,8 +608,11 @@ function leftOnMouth(api: SceneApi, l: Line): void {
   }
   guardFrame(l.d, l.e, _lq);
   _M.compose(l.p, _lq, _one).multiply(_I.copy(mouthFromLine));
-  const h = api.hand('L');
-  _M.decompose(h.position, h.quaternion, _sc);
+  _M.decompose(handL.position, handL.quaternion, _sc);
+}
+
+function leftOnMouth(api: SceneApi, l: Line): void {
+  placeLeftOnMouth(api.prop('sheath') as ReturnType<SceneApi['prop']> | undefined, api.hand('L'), l);
 }
 
 const _c = contact();
@@ -686,7 +693,7 @@ const copyPose = (out: BladePose, a: BladePose): void => {
   out.dir.copy(a.dir);
   out.edge.copy(a.edge);
 };
-function blendPose(out: BladePose, a: BladePose, b: BladePose, u: number, turn = u): void {
+export function blendPose(out: BladePose, a: BladePose, b: BladePose, u: number, turn = u): void {
   out.guard.lerpVectors(a.guard, b.guard, u);
   guardFrame(a.dir, a.edge, _qa);
   guardFrame(b.dir, b.edge, _qb);

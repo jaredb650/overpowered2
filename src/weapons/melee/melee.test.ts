@@ -26,6 +26,7 @@ function hold(id: WeaponId): void {
   r.player.velocity.set(0, 0, 0);
   r.weapons.give(id);
   r.weapons.switchTo(id);
+  if (id === 'sword') r.weapons.katanaSheath.state = 'drawn';
   r.run(0.5);
 }
 
@@ -277,11 +278,17 @@ describe('katana reach', () => {
     expect(combo('tttt')).toEqual([]);
   });
 
-  it('right click held past the stab is the guard: a parry as it comes up, a block after', () => {
+  it('right click held past the stab is the guard: ordinary block until left click opens the parry window', () => {
     r.input.simulate('aim', true);
     walk(0.5);
+    expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('block');
+    r.input.simulate('fire', true);
+    walk(0.02);
+    r.input.simulate('fire', false);
+    expect(r.weapons.guarding).toBe(true);
     expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('parry');
-    walk(0.4);
+    walk(0.3);
+    expect(r.weapons.guarding).toBe(true);
     expect(r.weapons.guard(new THREE.Vector3(0, 0, 1))).toBe('block');
     r.input.simulate('aim', false);
     walk(0.05);

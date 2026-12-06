@@ -1098,6 +1098,24 @@ export interface FxSystem extends GameSystem {
   phosSpeck?(position: THREE.Vector3, size: number, heat: number, life: number): void;
   phosSpit?(position: THREE.Vector3, out: THREE.Vector3, count: number, floor?: number): void;
   phosSmoke?(position: THREE.Vector3, size: number): void;
+  /** Flying-knee flight trail (vapor contrail, faint sonic rings, smoke wisps) following `char` on world time. */
+  kneeTrail?(char: CharacterInstance): void;
+  /** Stops emission on `char`'s flying-knee trail (e.g. on wall splat); already-drawn vapor fades naturally. */
+  kneeTrailStop?(char: CharacterInstance): void;
+  /** Debug/test counters for the flying-knee flight trail. */
+  kneeTrailStats?(): {
+    activeSlots: number;
+    emittingSlots: number;
+    totalStarted: number;
+    totalStopped: number;
+    totalRings: number;
+    totalSmoke: number;
+    visibleLength: number;
+    peakSpeed: number;
+    lastFlightAge: number;
+    lastRings: number;
+    lastStopReason: string;
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
