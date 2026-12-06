@@ -108,6 +108,8 @@ const TRAILS: readonly ProjectileTrail[] = ['none', 'smoke', 'big', 'hellfire', 
  * launches and landings together ran it out, and copies went untold where they ended). `end` is a round's landing: one for
  * each launch and more, so the word that ends a copy is the last thing ever dropped.
  */
+/** What a swing may draw on other screens (MeleeFx `kind`). */
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'deflect', 'hold', 'pull'];
 const PER_SECOND = { round: 80, end: 240, loop: 30, mfx: 60, reload: 10 } as const;
 /** The tracers a perk gives a gun's rounds (progression/data.ts TRACER_ORDER), by number on the wire. Add at the end only. */
 export const PERK_TRACERS: readonly TracerKind[] = ['hellfire', 'bloodthirst', 'berserk'];
@@ -193,7 +195,7 @@ export class RemoteFire implements WorldModule {
     w.listen('melee:fx', e => this.send({
       t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
-      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' ? { l: e.look } : {}),
+      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'deflect' ? { l: e.look } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -701,7 +703,7 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawMelee(event: MeleeFxEvent): void {
-    if (!validVec(event.a) || !['slash', 'ring', 'streaks', 'slam', 'sound'].includes(event.k)) return;
+    if (!validVec(event.a) || !MELEE_FX.includes(event.k)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -727,6 +729,7 @@ export class RemoteFire implements WorldModule {
     if (ROCKET_LASER.sight && WEAPONS[w.current].laser === true) flags |= DOING.laser;
     if (w.current === 'lance' && w.charge > 0) flags |= DOING.charge | (LANCE_LOOK.ball ? DOING.ball : 0);
     if (w.shield?.active) flags |= DOING.shield;
+    if (w.guarding) flags |= DOING.guard;
     return flags;
   }
 

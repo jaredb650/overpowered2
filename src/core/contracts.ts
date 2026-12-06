@@ -897,6 +897,11 @@ export interface FxSystem extends GameSystem {
   /** Ground slam shockwave. `impact` is about 0..1. */
   slam(position: THREE.Vector3, impact: number): void;
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void;
+  /**
+   * A shot cut by the katana's guard at `position`: its two glowing halves fly on along `dir` (the way the shot was going),
+   * 15 degrees apart, past the player, and fade (fx/recipes/halves.ts). They hurt nothing and leave no marks.
+   */
+  bulletHalves?(position: THREE.Vector3, dir: THREE.Vector3, parry?: boolean): void;
   jumpPad(position: THREE.Vector3, normal: THREE.Vector3, color?: THREE.ColorRepresentation): void;
   pickupSparkle(position: THREE.Vector3, color?: THREE.ColorRepresentation): void;
   spawnIn(position: THREE.Vector3, color?: THREE.ColorRepresentation, height?: number): void;

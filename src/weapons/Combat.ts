@@ -29,6 +29,8 @@ import { spotterReset, spotterUpdate } from './quiverSpotter';
 import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 import type { DecoyTarget } from '../core/targets';
+import { cutPoint, toView } from './melee/deflect';
+import { MeleeShow } from './melee/show';
 
 const MAX_RANGE = 800;
 /** Walls passed plus bounces. A sabot through a row of sheet metal is what needs the room. */
@@ -220,6 +222,11 @@ export class Combat implements CombatSystem {
   private readonly vE = new THREE.Vector3();
   private readonly vRemote = new THREE.Vector3();
   private readonly vF = new THREE.Vector3();
+  /** The katana guard's cut point for the shot being deflected (melee/deflect.ts), and it in view space. */
+  private readonly cutAt = new THREE.Vector3();
+  private readonly cutView = new THREE.Vector3();
+  /** The guard's sparks and halves, told to the other players in co-op as the swings' effects are. */
+  private show!: MeleeShow;
   private readonly blastCenter = new THREE.Vector3();
   private readonly playPosition = { position: undefined as THREE.Vector3 | undefined, volume: 1, pitch: 1, pitchJitter: 0 };
 
@@ -261,6 +268,7 @@ export class Combat implements CombatSystem {
 
   init(ctx: Ctx): void {
     this.ctx = ctx;
+    this.show = new MeleeShow(ctx);
     this.projectiles.init();
     this.flames.init();
     ctx.events.on('world:explosion', e => {
@@ -1216,11 +1224,14 @@ export class Combat implements CombatSystem {
         st.end.copy(st.origin).addScaledVector(st.dir, limit * hit.s);
         r.hitEnemy = true;
         const guard = inVehicle ? 'none' : this.guard(st.dir, spec.damage, { armorPiercing: spec.armorPiercing });
-        if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
         if (guard !== 'none') {
+          // The katana's guard cuts the shot in front of the eyes: its tracer ends there, not at the body.
+          const cut = this.guardCut(st.end, st.dir, this.cutAt);
+          if (spec.tracer) c.fx.tracer(st.from, cut ?? st.end, spec.tracer);
           this.deflected(st.end, st.dir, spec.damage, guard);
           return;
         }
+        if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
         player.takeDamage({ amount: spec.damage, from: st.origin, type: 'bullet', source: spec.source });
         return;
       }
@@ -1301,8 +1312,19 @@ export class Combat implements CombatSystem {
    */
   deflected(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: GuardResult): void {
     const c = this.ctx;
-    this.play('sword_deflect', undefined, 1, 0.08);
-    c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
+    const cut = this.guardCut(point, incoming, this.cutAt);
+    if (cut) {
+      // The katana: the shot is cut in front of the eyes (melee/deflect.ts). Sparks and the two halves there, its sound,
+      // and the blade's snap cut aimed at it.
+      point = cut;
+      this.show.deflect(cut, incoming, guard === 'parry');
+      const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+      if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, guard === 'parry');
+      else c.viewmodel.swing('block', 0.16);
+    } else {
+      this.play('sword_deflect', undefined, 1, 0.08);
+      c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
+    }
     if (guard !== 'parry') {
       this.feel.shake(0.01);
       return;
@@ -1319,6 +1341,16 @@ export class Combat implements CombatSystem {
       force: 40,
       headshotMult: 2,
     });
+  }
+
+  /**
+   * Where the katana's guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
+   * took it was not the katana (the riot shield stops a shot where it is).
+   */
+  private guardCut(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
+    const c = this.ctx;
+    if (c.weapons?.current !== 'sword') return null;
+    return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 
   enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void {

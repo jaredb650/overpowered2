@@ -37,7 +37,8 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
+    'bulletHalves']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -165,6 +166,45 @@ const switchAndFire = weapon => {
   ctx.input.simulate('fire', true);
 };
 
+/**
+ * Enemy shots at the player from 14 m ahead, `times` ms from now, a little left and right in turn and aimed at the chest: for
+ * the katana's guard to cut (the same shots as tools/scripts/katana-range.mjs).
+ */
+const incomingShots = times => {
+  const { ctx } = window.__op2;
+  const P = ctx.player;
+  times.forEach((t, i) => setTimeout(() => {
+    const from = P.eye.clone().addScaledVector(P.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = P.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
+/**
+ * The same shots, fired on the host's own page by its enemy code (Combat.fireRay, team 'enemy') at the shooter as the host
+ * has them: so they go the real way, the host's enemyRay to every screen's tracer and, for a guest, the `hurt` its own
+ * guard cuts. `slot`: the shooter's.
+ */
+const incomingNet = ([times, slot]) => {
+  const { ctx } = window.__op2;
+  const at = () => {
+    if (ctx.coop.lobby.me.slot === slot) return { eye: ctx.player.eye, forward: ctx.player.forward };
+    const r = [...ctx.coop.remotes.values()].find(r => r.player.slot === slot);
+    return r ? { eye: r.eye, forward: r.forward } : null;
+  };
+  times.forEach((t, i) => setTimeout(() => {
+    const them = at();
+    if (!them) return;
+    const from = them.eye.clone().addScaledVector(them.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = them.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
 const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
 /** Presses `action` for a frame or two every `every` ms until stopped: a semi-auto fired over and over. */
 const pump = ([action, every]) => {
@@ -269,7 +309,7 @@ const aimed = (what, more) => function (s, w, ok) {
 /**
  * `fire`: { hold: ms } the trigger held; { kata: ms } Gun Kata set off; { pump: every, ms } pressed over and over; { charge: true } held to a full Lance
  * charge and let go; { tap: ms }. `action`: the button (default fire). `shotAt`: ms after the trigger goes down that the
- * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane.
+ * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane (`dummyAt` metres out, 7 unset; `frail`: on 1 health).
  */
 const CASES = [
   { id: 'lance-rail', weapon: 'lance', dummies: 3, fire: { tap: 60 }, settle: 1300, shotAt: 100,
@@ -597,16 +637,68 @@ const CASES = [
   { id: 'sword', weapon: 'sword', fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings === s.sent.fire && w.watched.swings >= 2, `every swing arrived (${s.sent.fire} and ${w.watched.swings})`, w.watched);
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-energy', weapon: 'sword', mods: ['swordEnergy'], fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing', 'lance_plasma'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_energy_swing', 'katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-stab', weapon: 'sword', action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings >= 1, 'the stab arrives', w.watched);
-      alike(s, w, ok, { same: ['ring'], ends: ['ring'], tol: 0.05 });
+      alike(s, w, ok, { same: ['ring'], ends: ['ring'], sounds: ['katana_stab'], tol: 0.05 });
+    } },
+  // A stab that kills (melee/stabSink.ts StabHold): one frail body 2.6 m out. The shooter holds it on the blade until the
+  // pull-out; every watcher is told (`hold`), holds the same dead body on their blade's line, and at the pull-out (`pull`)
+  // sees the blood jet out of the wound and hears the tear from it, and the body comes off the blade.
+  { id: 'sword-stab-kill', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
+    expect(s, w, ok) {
+      ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the stab killed the body', s.enemies);
+      ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'katana_stab_rip') === 1, 'the shooter\'s pull-out: the jet and the tear', { fx: s.log.fx, sounds: s.log.sounds });
+      ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
+      ok(w.watched.stabHeld >= 1, `the watcher held the dead body on the blade (${w.watched.stabHeld} frames)`, w.watched);
+      ok(w.watched.pulls === 1, `the pull-out arrived (${w.watched.pulls})`, w.watched);
+      ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
+      ok(n(w.log.sounds, 'katana_stab_rip') === 1, 'and hears the tear once, from the wound', w.log.sounds);
+    } },
+  // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
+  // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut
+  // the sparks and the shot's two halves where it was cut, and hear it there.
+  { id: 'sword-guard', weapon: 'sword', action: 'aim', fire: { hold: 1700 }, incoming: [450, 600, 750, 900, 1050], settle: 700, shotAt: 760,
+    expect(s, w, ok) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the shots (${cuts} of 5)`, s.log.fx);
+      ok(w.watched.guards >= 1, 'their guard came up on this screen', w.watched);
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
+      // The halves and the sparks are drawn together (melee/show.ts deflectFx); sparks are not compared, as the parry's
+      // returned shot and the lane's walls throw their own.
+      alike(s, w, ok, { same: ['bulletHalves'], ends: ['bulletHalves'], tol: 0.05 });
+      ok(n(w.log.fx, 'sparks') >= cuts, `sparks at every cut (${n(w.log.fx, 'sparks')} for ${cuts})`, w.log.fx);
+      const heard = id => n(w.log.sounds, id);
+      ok(heard('katana_deflect_block') + heard('katana_deflect_parry') === cuts, `each cut heard at the cut (${heard('katana_deflect_block')} blocks, ${heard('katana_deflect_parry')} parries)`, w.log.sounds);
+      ok(heard('katana_guard_raise') >= 1, 'the guard\'s raise heard from them', w.log.sounds);
+    } },
+  // The guard under real enemy fire: the host's enemy code fires at the shooter, so each shot goes the real way to every
+  // screen (the host's enemyRay, the `ray` every guest draws, the `hurt` a guest's own guard cuts). Every screen's tracer of
+  // a cut shot ends at the cut, where the shooter's sparks and halves are, never in the body behind it.
+  { id: 'sword-guard-net', weapon: 'sword', action: 'aim', fire: { hold: 1900 }, incomingNet: [500, 650, 800, 950, 1100], settle: 700, shotAt: 860,
+    expect(s, w, ok, info) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the host's shots (${cuts} of 5)`, s.log.fx);
+      const eye = info.eye;
+      const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const halves = s.log.points.bulletHalves ?? [];
+      const nearest = p => Math.min(...halves.map(h => d(h, p)));
+      // The body: from the feet to the eye.
+      const inBody = p => { const t = Math.max(0, Math.min(1, (p[1] - (eye[1] - 1.62)) / 1.62)); return Math.hypot(p[0] - eye[0], p[2] - eye[2]) < 0.3 && t > 0 && t < 1; };
+      const atShooter = log => (log.points.tracer ?? []).filter(p => d(p, eye) < 1.3);
+      const mine = atShooter(s.log);
+      ok(mine.length >= cuts && mine.every(p => nearest(p) < 0.03), `the shooter's own tracers end at its cuts (${mine.length}, worst ${Math.max(0, ...mine.map(nearest)).toFixed(3)} m)`, mine);
+      const theirs = atShooter(w.log);
+      ok(theirs.length >= cuts, `every cut shot drawn here ends at the shooter (${theirs.length} for ${cuts})`, w.log.points.tracer);
+      ok(theirs.every(p => nearest(p) < 0.12), `each ends at the cut, not the body (worst ${Math.max(0, ...theirs.map(nearest)).toFixed(3)} m from a cut)`, { theirs, halves });
+      ok(![...mine, ...theirs].some(inBody), 'no tracer ends inside the shooter\'s body', { mine, theirs });
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
     } },
   { id: 'judge', weapon: 'judge', fire: { pump: 550, ms: 1300 }, settle: 700, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'rivet', weapon: 'rivet', fire: { pump: 180, ms: 900 }, settle: 700, shotAt: 200, expect: gun() },
@@ -888,9 +980,11 @@ export default async function (host, { sleep, outDir }) {
             const { ctx } = window.__op2; const V = ctx.player.position.constructor;
             for (let i = 0; i < count; i++) {
               const e = ctx.enemies.spawn('husk', new V(...pts[i]));
-              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough === true) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              // `frail`: one blow kills it (a stab kill's case).
+              if (e && tough === 'frail') e.health = 1;
             }
-          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P(7 + i * 2.5, 0)), c.tough === true]);
+          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)), c.tough === true ? true : c.frail ? 'frail' : false]);
           for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
         }
@@ -974,6 +1068,11 @@ export default async function (host, { sleep, outDir }) {
         } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
         else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
         else await shooter.evaluate(hold, [action, true]);
+        if (c.incoming) await shooter.evaluate(incomingShots, c.incoming);
+        if (c.incomingNet) {
+          info.eye = await shooter.evaluate(() => window.__op2.ctx.player.eye.toArray());
+          await host.evaluate(incomingNet, [c.incomingNet, await shooter.evaluate(() => window.__op2.ctx.coop.lobby.me.slot)]);
+        }
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
         if (fire.afterSwitch) {
           await pair();

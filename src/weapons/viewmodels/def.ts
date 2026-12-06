@@ -7,6 +7,21 @@ import type { ModId, SwordMove } from '../../core/gameplay';
 
 export type Tuple3 = readonly [number, number, number];
 
+/** What a blade met: a body, a body it killed, or something hard (plate, a machine, a wall). */
+export type BladeContact = 'flesh' | 'kill' | 'hard';
+
+/** The last shot a guard deflected (Rig.deflect). */
+export interface Deflect {
+  /** Goes up by one on every deflected shot: a clip compares it with the last it saw. 0 before the first. */
+  n: number;
+  /** The cut point in view space, metres: x right, y up, -z ahead. */
+  x: number;
+  y: number;
+  z: number;
+  /** A parry (a block in the guard's first moments) rather than a plain block. */
+  parry: boolean;
+}
+
 export interface RecoilSpec {
   /** Peak travel toward the shooter, meters. */
   back: number;
@@ -58,6 +73,16 @@ export interface ViewDef {
   mods?: Partial<Record<ModId, ModLook>>;
   /** A part (flip-up irons) shown only while none of `mods` that brings a sight is fitted. */
   irons?: string;
+  /**
+   * A blade's drag when it meets something (Rig.contact): for each kind of contact, the share of normal speed the move slows
+   * to and for how many milliseconds; the move then catches up so it still ends on time. Unset: a contact changes nothing.
+   */
+  drag?: Partial<Record<BladeContact, readonly [number, number]>>;
+  /**
+   * A blade lying along -Z in the model: the z of its tip, in the model's frame. With it the rig hides `Anim.sink` metres of
+   * blade back from the tip (kit/materials.ts, the polished-blade branch). Unset: nothing is hidden.
+   */
+  bladeTip?: number;
   /** Optional multi-mod pose hook run after `dressModel` / `dressMods` (e.g. Tacker stock extended vs retracted & foregrip fold). */
   dress?: (root: THREE.Object3D, mods: ReadonlySet<ModId> | null | undefined) => void;
 }
@@ -226,6 +251,16 @@ export class Anim {
   parrySeconds = 0.16;
   /** 0..1 glow on the sword, separate from gun heat. */
   bladeHeat = 0;
+  /** Share of the move before its blow lands, 0 to 1 (Rig.swing's `impact`). 0: on the click. */
+  impact = 0;
+  /** Seconds since the blade met something in this move (Rig.contact), or -1. */
+  contact = -1;
+  /** What it met. Meaningful while `contact` >= 0. */
+  contactKind: BladeContact = 'flesh';
+  /** The last deflected shot (Rig.deflect). */
+  readonly deflect: Deflect = { n: 0, x: 0, y: 0, z: -0.6, parry: false };
+  /** Metres of blade hidden, back from the tip (Rig.setSink): the part inside a body or the floor. 0 hides nothing. */
+  sink = 0;
   /** Additive transform around the model origin, written by the clip. */
   readonly gunP = new THREE.Vector3();
   readonly gunR = new THREE.Vector3();

@@ -617,6 +617,10 @@ export class Weapons implements WeaponSystem, Guard {
     return this.sword.step;
   }
 
+  get guarding(): boolean {
+    return this.bladeOut && this.sword.guarding;
+  }
+
   /** The Autoraffica's smart aim: on, its circle and its lock. The HUD and the viewmodel read it. */
   get smartAim(): SmartAimView {
     return this.smart;

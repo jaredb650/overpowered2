@@ -68,17 +68,20 @@ describe('melee modifiers (Frenzy, Abattoir)', () => {
     hold('sword');
     const a = r.enemies.add(0, -2.1);
     click();
+    r.run(0.1); // the katana's blow lands when the blade arrives, not on the click
     const plain = a.hits[0]!.amount;
     hold('sword');
     r.weapons.modifiers.meleeDamage = 1.4;
     const b = r.enemies.add(0, -2.1);
     click();
+    r.run(0.1); // the katana's blow lands when the blade arrives, not on the click
     expect(b.hits[0]!.amount).toBeCloseTo(plain * 1.4, 3);
     hold('sword');
     r.weapons.modifiers.damage = 5;
     r.weapons.modifiers.meleeDamage = 1.4;
     const c = r.enemies.add(0, -2.1);
     click();
+    r.run(0.1); // the katana's blow lands when the blade arrives, not on the click
     expect(c.hits[0]!.amount).toBeCloseTo(plain * 6, 3);
   });
 

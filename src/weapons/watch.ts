@@ -26,6 +26,8 @@ import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
+import { deflectFx } from './melee/show';
+import { StabHold, pullFx } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -80,7 +82,11 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   furrow: { kind: 'rounds', sees: 'the round and its wake, through bodies and cover; a bayonet stab or charge as a swing on their body with its sound, and the charge\'s dash streaks' },
   auger: { kind: 'rounds', sees: 'the fat amber tracer through up to two bodies or 1.2 m of cover, the side-blast flash, the heavy impact where it stops, and a cone of fragment tracers out of every body and wall it leaves; the cannon case; men beside its line stagger (the host\'s)' },
   autocannon: { kind: 'projectile', sees: 'the shell in flight with its rings; a flak shell bursts in the air with its ring, sparks and fragment tracers' },
-  sword: { kind: 'melee', sees: 'the swing on their body and the slash at their blade; the energy blade glows and zaps' },
+  sword: {
+    kind: 'melee',
+    sees: 'the swing on their body and the slash at their blade, heard as they hear it; the guard held up before their face; each '
+      + 'shot it cuts: sparks, the two halves and the ring of steel at the cut; the energy blade glows and hums',
+  },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   crowbar: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   shovel: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -333,6 +339,8 @@ export interface Shooter extends LanceHolder {
   /** Their muzzle in the world: the gun in the right hand, or the one in the left (akimbo). */
   muzzle(out: THREE.Vector3, left?: boolean): THREE.Vector3;
   gesture(kind: Gesture): void;
+  /** Their katana's guard is up: the blade held before the face for `seconds` more. Optional for stand-in bodies. */
+  guard?(seconds: number): void;
   /** Which of the friends they are, 1 to 3: their own strand of the napalm hose, their own light. */
   readonly seat: number;
 }
@@ -347,6 +355,8 @@ export interface Doing {
   charge: boolean;
   ball: boolean;
   shield?: boolean;
+  /** The katana's guard is up (pose.ts DOING.guard). */
+  guard?: boolean;
 }
 
 /** A friend's perks are not known here, and their look is the shooter's own to send: every round is filled plain. */
@@ -377,7 +387,7 @@ export const WATCHED = {
   /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
   get spall(): number { return AUGER_WATCHED.spall; },
   augerWaves: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, stabHolds: 0, pulls: 0, stabHeld: 0, guards: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -415,8 +425,10 @@ export class Watcher {
   /** Their Bellows: its pulses, its beam, and this screen's copy of what it carries. */
   private bellows: Bellows | null = null;
   private harpoon: Harpoon | null = null;
+  /** Their stab's kill held on their blade until their pull-out (melee/stabSink.ts). */
+  private stabHold: StabHold | null = null;
   /** What their pose last said they were doing, to tell a start from more of the same. */
-  private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false };
+  private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false, guard: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
   torch: THREE.SpotLight | null = null;
   /** A hand-cycled gun's shell, still in the chamber: seconds until the pump throws it, and its kind. */
@@ -789,8 +801,11 @@ export class Watcher {
     s.muzzle(this.muzzleAt);
     s.gesture(told?.heavy ? 'heavy' : 'swing');
     if (!told) return;
-    if (told.sound && lookup(told.sound)) this.say(told.sound, 1, told.pitch, 0, 0.05);
-    if (told.energy) this.say('lance_plasma', 0.35, 1.35, 0, 0.08);
+    // The energy blade's swing is its own sound, with the steel's cut of the air low under it (Melee.beginSwing).
+    if (told.energy) {
+      this.say('katana_energy_swing', 1, 1, 0, 0.06);
+      if (told.sound && lookup(told.sound)) this.say(told.sound, 0.3, told.pitch * 0.85, 0, 0.05);
+    } else if (told.sound && lookup(told.sound)) this.say(told.sound, 1, told.pitch, 0, 0.05);
   }
 
   /** Something their swing drew in the air (MeleeFx): the same crescent, ring, streaks or slam, where their game drew it. */
@@ -818,8 +833,28 @@ export class Watcher {
         break;
       case 'sound':
         if (!lookup(e.look)) return;
-        this.shooter.muzzle(this.muzzleAt);
+        // From the swinger, or from where it struck when they say so (the flying slash, melee/show.ts `sound`).
+        if (e.y > 0) this.muzzleAt.copy(e.a);
+        else this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
+        break;
+      case 'deflect':
+        // Their guard cut a shot: the sparks, the halves and the ring of steel where it was cut, in front of them.
+        WATCHED.deflects++;
+        deflectFx(this.ctx, e.a, e.b, e.x > 0);
+        this.muzzleAt.copy(e.a);
+        if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
+        break;
+      case 'hold':
+        // Their stab killed a man: the body on this screen stays on their blade until the pull-out (melee/stabSink.ts).
+        WATCHED.stabHolds++;
+        (this.stabHold ??= new StabHold(this.ctx)).watch(e.a, e.b);
+        break;
+      case 'pull':
+        // Their blade came out of a body: the blood out of the wound back along it, the tear, and the body off the blade.
+        WATCHED.pulls++;
+        pullFx(this.ctx, e.a, e.b, e.y > 0);
+        this.stabHold?.release(e.b);
         break;
     }
   }
@@ -893,10 +928,20 @@ export class Watcher {
       this.hum?.stop(0.06);
       this.hum = null;
     }
+    if (now.guard) {
+      // Held a little past the next pose, so one late pose does not drop the blade.
+      s.guard?.(0.2);
+      if (!was.guard) {
+        WATCHED.guards++;
+        s.muzzle(this.muzzleAt);
+        this.say('katana_guard_raise', REPORT, 1, 0, 0.04);
+      }
+    }
     was.stim = now.stim;
     was.laser = now.laser;
     was.charge = now.charge;
     was.ball = now.ball;
+    was.guard = now.guard === true;
     this.light();
     this.blade(dt);
   }
@@ -946,7 +991,7 @@ export class Watcher {
     this.bladeHum?.stop(0.15);
     this.bladeHum = null;
     const was = this.was;
-    was.stim = was.laser = was.charge = was.ball = false;
+    was.stim = was.laser = was.charge = was.ball = was.guard = false;
   }
 
   /** True while their weapon light is lit, their Kiln pours, and their laser is up: for tests and the proofs. */
@@ -1031,6 +1076,11 @@ export class Watcher {
       const s = this.shooter;
       this.bellows.follow(this.ctx.time.dt, s.eye, s.forward, s.muzzle(this.muzzleAt));
     }
+    if (this.stabHold?.on) {
+      const s = this.shooter;
+      this.stabHold.tick(this.ctx.time.dt, s.eye, s.forward);
+      if (this.stabHold.held) WATCHED.stabHeld++;
+    }
     if (this.harpoon && (this.harpoon.active || this.harpoon.embeddedCount > 0)) {
       const s = this.shooter;
       this.harpoon.update(this.ctx.time.dt, false, false, s.muzzle(this.muzzleAt), s.eye, s.forward);
@@ -1058,6 +1108,7 @@ export class Watcher {
     this.puppet?.dispose();
     this.puppet = null;
     this.harpoon?.dispose();
+    this.stabHold?.drop();
     this.harpoon = null;
     this.bellows?.dispose();
     this.bellows = null;

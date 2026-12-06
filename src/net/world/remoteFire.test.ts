@@ -347,6 +347,25 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect(got.look).toBe('heavy');
   });
 
+  it('a stab\'s hold and its pull-out reach the watcher with the wound, the line and whether it killed', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('melee:fx', { kind: 'hold', a: v(1, 1.3, -2), b: v(0, 0, -1), c: v(0, 0, 0), x: 0, y: 0, look: '' });
+    host.emit('melee:fx', { kind: 'pull', a: v(1, 1.3, -2), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+    expect(host.sent).toHaveLength(2);
+    // The watcher's event object is reused: each is read as it arrives.
+    const got: { kind: string; a: number[]; b: number[]; y: number }[] = [];
+    for (const event of host.sent) {
+      expect(JSON.stringify(event).length).toBeLessThan(80);
+      guest.hear(event);
+      const e = guest.watcher.meleeFx.mock.calls.at(-1)![0] as MeleeFx;
+      got.push({ kind: e.kind, a: e.a.toArray(), b: e.b.toArray(), y: e.y });
+    }
+    expect(got).toEqual([
+      { kind: 'hold', a: [1, 1.3, -2], b: [0, 0, -1], y: 0 },
+      { kind: 'pull', a: [1, 1.3, -2], b: [0, 0, 1], y: 1 },
+    ]);
+  });
+
   it('the kit goes out when the gun or its mods change, and reaches a body built after it', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.weapons.current = 'smg';
