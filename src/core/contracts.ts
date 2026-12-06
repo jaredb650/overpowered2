@@ -307,6 +307,12 @@ export interface RenderSystem extends GameSystem {
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
   /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
   setViewOccluder?(root: THREE.Object3D | null): void;
+  /**
+   * Compiles, off the frame, the shaders an execution's view-occluder pass will draw `root` with (once per root), so the
+   * scene's first frame with the hands up does not stall on them. Executions call it when a man is focused and as a scene
+   * starts.
+   */
+  warmViewOccluder?(root: THREE.Object3D): void;
   drawCalls(): number;
   triangles(): number;
 }

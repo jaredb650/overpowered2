@@ -1130,7 +1130,14 @@ precut away if anything of him moves 2 cm before the kill:
   now 5.9 to 6.2 ms from the precut (kneel 6.1); spin 19 ms fresh, now 2.6 to 3.9. The whole kill frame (render, blood, the
   new pieces drawn) 66 ms then 32 ms for the rise, 41 then 23 ms for the spin. The halves still hold, then part, with their
   insides (`Half.interior`) and the spill planned.
-- Still seen: a 55 to 62 ms frame about 0.2 s into both scenes (the katana first shown), not from the cut.
+- The 55 to 85 ms frame about 0.2 s into both scenes (the first frame with the hands up) was not the katana: it was the
+  view-occluder pass (`Renderer.drawViewOccluderDepth`) drawing the victim for the first time, through a camera on
+  `OCCLUDER_LAYER` alone and so with no lights: three new programs for his materials plus the depth-fix pass, linked on the
+  spot. `Renderer.warmViewOccluder(root)` now compiles those in the background (`compileAsync`) once per man, called when
+  the system focuses him and as a scene starts: that frame is now 35 to 43 ms (real clock, RTX 4090, three runs each). The
+  rest is the programs' first use (three's `onFirstUse` calls `getProgramInfoLog`, a sync with the GPU process, 6 + 11 ms):
+  with `renderer.debug.checkShaderErrors = false` as well the frame is gone (worst frame then the kill), but that flag is
+  game-wide and turns off shader error logging, so it is left for the owner to decide.
 
 **Which scenes are smooth** (2026-12-06; `smooth.test.ts` checks it): every katana scene but the disarm (being rebuilt):
 the quiet draw, the stab, the beheading, the gut and rip, the thousand cuts, the rising split and the spin cut. What each

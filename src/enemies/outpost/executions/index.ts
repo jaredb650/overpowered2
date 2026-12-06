@@ -715,6 +715,8 @@ export class Executions {
       this.place(best, bestState);
       this.focus = best;
       this.focusState = bestState;
+      // His shaders as the scene's occluder pass draws them, compiled before F (Renderer.warmViewOccluder).
+      this.w.ctx.render.warmViewOccluder?.(best.e.char.root);
     }
   }
 
@@ -993,6 +995,7 @@ export class Executions {
     // The carried path's floor, once: the same heights placement tested the capsule at (place.ts `carryPath`).
     if (scene.steps && scene.steps.length > 0) carryPath(ctx.physics, run.spot, run.spotYaw, scene.steps, run.pathY, run.pathLegs);
     run.api = new Api(this, run);
+    ctx.render.warmViewOccluder?.(run.char.root);
     this.run = run;
     this.last = run;
     // The metrics of this scene.
