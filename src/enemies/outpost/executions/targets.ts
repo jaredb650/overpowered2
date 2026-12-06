@@ -5,6 +5,7 @@
  */
 import type { EnemyId } from '../../../core/gameplay';
 import type { PlayerMoveState } from '../../../core/contracts';
+import { KICK, KICK_DEFAULT_RADIUS, inSpartaKickHitbox } from '../../../weapons/melee/kickData';
 import type { Body, ExecState } from './scene';
 
 /** What is true of one man, gathered by index.ts `manFacts`. */
@@ -74,7 +75,7 @@ export function isCompromisedForDowned(m: ManFacts): boolean {
   if ((m.stagger ?? 0) > DOWNED_STAGGER_MIN) return true;
   if (m.injured === true || m.mortal || m.limbLost === true || m.crawlingProne || m.floored) return true;
   if (m.morale === 'panicked' || m.morale === 'broken') return true;
-  if ((m.surrendered && m.fate === 'surrender') || m.corner === 'cower') return true;
+  if (m.fate === 'surrender' || m.corner === 'cower') return true;
   return false;
 }
 
@@ -89,7 +90,8 @@ export function execState(m: ManFacts): ExecState | null {
   if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return null;
   // A fake surrenderer with the pin out is a live grenade, not a prisoner. Fumbling for it, he can still be taken.
   if (m.fake === 'pinned') return null;
-  if (m.surrendered && m.fate === 'surrender') return 'surrendered';
+  // Include soldiers whose fate just flipped to `'surrender'` before `surrender.enter()` runs `onSurrender()`.
+  if (m.fate === 'surrender') return 'surrendered';
   if (m.corner === 'cower') return 'cower';
   // A physics ragdoll or rising man stays in `downed` (never snapped into scripted posture),
   // and MUST be hurt, dazed, or compromised — never a 100%-HP unhurt Sparta-kick freebie.
@@ -113,17 +115,15 @@ export const BODY_OF: Readonly<Record<ExecState, Body>> = {
   takedown: 'back',
 };
 
-/** Reach (section 1, spec section 2): flat metres feet to feet; panicked men at closer range. */
-export const REACH_FLAT = 2.8;
-export const REACH_PANIC = 2.2;
-/** 3D look-at cone around player.forward (~44 degrees half-angle): forgiving when aiming at the target, rejects underfoot foes when looking level/up. */
+/** Base Sparta kick forward reach from player eye (plus target kick body radius); shared with `Kick.ts`. */
+export const REACH_FLAT = KICK.reach;
+export const REACH_PANIC = KICK.reach;
+/** Prisoner `[E]` interaction prompt reach (m), shared with `prisoners.ts` so `· [F] Execute` covers the full capture prompt. */
+export const PRISONER_REACH = 3.1;
+/** 3D look-at cone around player.forward (~44 degrees half-angle) used by rear stealth takedowns. */
 export const REACH_COS = 0.72;
-/** Most height between the player's feet and his. */
-export const REACH_RISE = 0.85;
-/** For low grounded targets (`floor`/`downed` well below eye level), player must look downward (`forward.y <= -0.10`), never level or up. */
-export const GROUND_MAX_FORWARD_Y = -0.10;
-/** Aim point below player eye by more than this counts as low on the floor. */
-const GROUND_LOW_REL_Y = -0.75;
+/** Most vertical offset between player eye and target contact point (matches `KICK.verticalReach`). */
+export const REACH_RISE = KICK.verticalReach;
 
 /** Rear knife takedown thresholds: back cone (>= 125 deg from victim forward), range, height, and fleeing prediction. */
 export const TAKEDOWN_ANGLE_DEG = 125;
@@ -145,7 +145,7 @@ export function canTakedown(m: ManFacts): boolean {
   if (!m.alive || m.isBoss || m.machine || m.scriptedNpc || m.pinned || m.carried || m.burning || m.nonHostile) return false;
   if (NEVER.has(m.id) || !m.headOn || m.cuffed || m.collared || m.released || m.executing || m.airborne) return false;
   if (m.fake === 'pinned') return false;
-  if ((m.surrendered && m.fate === 'surrender') || m.corner === 'cower') return false;
+  if (m.fate === 'surrender' || m.corner === 'cower') return false;
   if (m.goreDown || m.rising || m.floored || m.crawlingProne) return false;
   return true;
 }
@@ -217,28 +217,24 @@ export function inTakedownReach(
 }
 
 /**
- * In reach of the player: `dx, dz` flat from the player's feet to his (or head for grounded targets), `dy` his feet over the
- * player's, `cos` of the 3D angle between the look and the line from the eye to his body/head. When `forwardY` and `aimRelY`
- * are passed, low grounded targets (`floor` / `downed`) also require pitching downward (`forwardY <= GROUND_MAX_FORWARD_Y`).
- * The line of sight is the caller's (a ray).
+ * In reach of the player: for normal executions, matches the basic Sparta kick hitbox so any executable target that
+ * pressing `F` would kick is prompted and executed instead (`dx, dy, dz` from `player.eye` to the kick contact point,
+ * `flatDot` horizontal dot with flat view forward, `radius` from `kickBodyRadius`). Surrendered prisoners also cover
+ * the full `PRISONER_REACH` (3.1 m) so the `[E]` prompt never appears without `· [F] Execute`. For `takedown`, keeps
+ * the tighter rear takedown reach/height/3D cone. Line of sight is the caller's (a ray).
  */
 export function inReach(
   state: ExecState,
   dx: number,
   dy: number,
   dz: number,
-  cos: number,
-  forwardY?: number,
-  aimRelY?: number,
+  flatDot: number,
+  radius: number = KICK_DEFAULT_RADIUS,
 ): boolean {
-  const flat = Math.hypot(dx, dz);
-  const maxFlat = state === 'takedown' ? TAKEDOWN_REACH : state === 'panic' ? REACH_PANIC : REACH_FLAT;
-  const maxRise = state === 'takedown' ? TAKEDOWN_RISE : REACH_RISE;
-  if (flat > maxFlat || Math.abs(dy) > maxRise || cos < REACH_COS) return false;
-  if ((state === 'floor' || state === 'downed') && forwardY !== undefined && aimRelY !== undefined) {
-    if (aimRelY < GROUND_LOW_REL_Y && forwardY > GROUND_MAX_FORWARD_Y) return false;
+  if (state === 'takedown') {
+    return Math.hypot(dx, dz) <= TAKEDOWN_REACH && Math.abs(dy) <= TAKEDOWN_RISE && flatDot >= REACH_COS;
   }
-  return true;
+  return inSpartaKickHitbox(dx, dy, dz, flatDot, radius, state === 'surrendered' ? PRISONER_REACH : 0);
 }
 
 /** What is true of the player, gathered by index.ts. */
