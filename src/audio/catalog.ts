@@ -1200,7 +1200,10 @@ const katanaSamples: SoundDef[] = [
   katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_slice_half', takesOf('katana_slice_half', 3), 0.31, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
   katana('katana_sever', takesOf('katana_sever', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, perFrame: 2 }),
-  katana('katana_behead', takesOf('katana_behead', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
+  // The owner's own beheading (2026-12-06, supplied file: mono, 160 kbit/s, nothing cut or filtered), one take with pitch
+  // variety. 0.45, not 0.28: the meter here rates it like the generated kills, but they carry about 13 dB more thump under
+  // 200 Hz, so at 0.30 it landed 3.3 LU under a kill in the game; at 0.45 it measures -12.1 LUFS beside a kill's -12.0.
+  katana('katana_behead', ['katana_behead_owner'], 0.45, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
   katana('katana_stab_rip', takesOf('katana_stab_rip', 2), 0.36, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
   katana('katana_energy_sear', takesOf('katana_energy_sear', 2), 0.25, 'flesh_slice', 'gore', KATANA_BODY),
   // On something hard: plate, machine hull, concrete wall (Pass 3: mass + grit baked in; Melee plays wall at 0.7).

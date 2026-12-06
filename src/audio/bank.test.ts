@@ -39,7 +39,7 @@ describe('SoundBank: a sample asked for before it loaded', () => {
     b.want(sounds.get('katana_flesh_hit')!);
     await settle();
     // The ids in the order their first file was fetched, after the ones already in flight.
-    const owner = new Map(sampleDefs().flatMap(d => (d.files ?? [d.file!]).map(f => [`/audio/sfx/${f}`, d.id] as const)));
+    const owner = new Map<string, string>(sampleDefs().flatMap(d => (d.files ?? [d.file!]).map(f => [`/audio/sfx/${f}`, d.id] as [string, string])));
     const started = [...new Set(fetched.map(u => owner.get(u)!))].slice(inFlight);
     const katana = sampleDefs().filter(d => d.id.startsWith('katana_')).map(d => d.id);
     expect(katana.length).toBeGreaterThan(25);
