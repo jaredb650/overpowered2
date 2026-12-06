@@ -1134,6 +1134,17 @@ const execSamples: SoundDef[] = [
   execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
   execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
   execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+
+  // Behind-the-back knife takedown layers (2026-12-05, ElevenLabs v2, mono 44.1 kHz 160 kbit/s, original starts preserved untouched):
+  // muffled struggle grunt behind hand, sharp startled gasp, wet throat slit, heavy shoulder stab + collarbone tick, wet blade pull-out, dying throat gurgle.
+  // loud48: grunt 0.3047/0.3047 (rms 0.1350/0.1170), gasp 0.2566/0.2566 (rms 0.0976/0.1091), slit 0.2859/0.2858 (rms 0.0802/0.0707),
+  // stab 0.2709/0.2674 (rms 0.0618/0.1419), pull 0.2720/0.2665 (rms 0.0588/0.0839), gurgle 0.2858/0.2854 (rms 0.1038/0.1338).
+  execPack('exec_takedown_grunt', ['exec_takedown_grunt_1.mp3', 'exec_takedown_grunt_2.mp3'], 0.42, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_gasp', ['exec_takedown_gasp_1.mp3', 'exec_takedown_gasp_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_slit', ['exec_takedown_slit_1.mp3', 'exec_takedown_slit_2.mp3'], 0.46, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.16, 0.22] }),
+  execPack('exec_takedown_stab', ['exec_takedown_stab_1.mp3', 'exec_takedown_stab_2.mp3'], 0.48, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.18, 0.22] }),
+  execPack('exec_takedown_pull', ['exec_takedown_pull_1.mp3', 'exec_takedown_pull_2.mp3'], 0.42, 'gib_squelch', { priority: 8, pitchJitter: 0.04, send: 0.1 }),
+  execPack('exec_takedown_gurgle', ['exec_takedown_gurgle_1.mp3', 'exec_takedown_gurgle_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.04, send: 0.08 }),
 ];
 
 function group(id: string, members: readonly string[]): SoundDef {
@@ -1204,6 +1215,23 @@ const stacks: SoundDef[] = [
     { id: 'sword_swing', pitch: 1.1, delay: 0.05, volume: 0.7 },
   ]),
   stack('katana_shing', [{ id: 'sword_deflect', pitch: 0.75, volume: 0.45 }]),
+  // The katana executions (docs/proposals/katana-executions.md, E4): stand-ins stacked from sounds already here until real
+  // recordings come. A layer must be one sound, never a stack or group, so `katana_shing` is written out as `sword_deflect`.
+  stack('katana_tap', [{ id: 'gear_rustle', pitch: 1.6, duration: 0.13, volume: 0.92 }, { id: 'sword_deflect', pitch: 1.05, duration: 0.084, volume: 0.124 }]),
+  stack('katana_thumb', [{ id: 'sword_deflect', pitch: 1.35, duration: 0.081, volume: 0.5 }]),
+  stack('katana_clang', [{ id: 'impact_metal', volume: 0.43 }, { id: 'sword_hit1', pitch: 1.15, volume: 0.43 }]),
+  stack('katana_flick', [{ id: 'sword_swing', pitch: 1.8, duration: 0.216, volume: 0.7 }, { id: 'blood_splatter', delay: 0.1, volume: 0.2 }]),
+  // A layer's `duration` is in the recording's own time (Voice.begin), so each cut here is the heard length x pitch. The
+  // windup only swells late, so the sheath's slide is taken from its rising end (0.38 to 0.62 s of it).
+  stack('katana_sheath', [{ id: 'sword_windup', pitch: 1.6, offset: 0.38, duration: 0.24, volume: 0.9 }]),
+  stack('katana_click', [{ id: 'sword_deflect', pitch: 1.65, duration: 0.083, volume: 0.32 }, { id: 'gear_rustle', pitch: 2, duration: 0.1, volume: 0.6 }]),
+  stack('katana_throat', [
+    { id: 'blood_spray_long', volume: 0.28 },
+    { id: 'blood_spray_jet', volume: 0.28 },
+    { id: 'exec_bleed_gush', volume: 0.17 },
+    { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
+  ]),
+  stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),

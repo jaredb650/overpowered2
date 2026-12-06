@@ -1,6 +1,7 @@
 /**
  * The two-hand layer for executions (enemies/outpost/executions): while a scene runs it owns BOTH first-person arms, with the
- * gun holstered, and the props a scene puts in them (a second Ultramag, a second Shiv, a second frag).
+ * gun holstered, and the props a scene puts in them (a second Ultramag, a second Shiv, a second frag, a second Tachi and its
+ * sheath).
  *
  * Why its own layer: `Rig.solveArms` hides both arms whenever the gun is hidden, and the gun is down for the whole scene. So
  * the rig skips its own arm solve while this layer owns them (`owns`), and this layer solves them late, in the renderer's
@@ -9,6 +10,11 @@
  * Targets are palm centres with the way the palm faces and the fingers point, as `Model.grasp` authors a grip; `setHand`
  * turns that into the wrist frame `Arm.solve` wants. A prop is rigid in its hand at its own grip socket: it never moves
  * apart from the hand. docs/notes/executions.md, "The two-hand layer".
+ *
+ * The katana (prop `katana`, models/sword.ts `katanaProp`) hangs from any of its sockets (`gripR`, or `gripRrev` for the
+ * reverse grip), can be cut short (`clipBlade`), bloodied (`bladeBlood`), traced (`trail`), and lit (`setKatana`, `beam`).
+ * `placeProp` puts a prop where a scene wants one of its sockets and moves its hand with it; `gripTarget` gives the other
+ * hand's place on it. katanaKit.ts is the maths on top. docs/notes/viewmodels.md, "The execution katana".
  */
 import * as THREE from 'three';
 import type { Arm } from './arms';
@@ -17,16 +23,22 @@ import type { Kit } from './kit/kit';
 import type { Model } from './kit/model';
 import { buildGrenade } from './models/devices';
 import { knifeDef } from './models/knife';
+import { buildSheath } from './models/saya';
+import { katanaProp, type KatanaProp } from './models/sword';
 import { ultramagDef } from './models/ultramag';
 import type { ViewDef } from './def';
 
 export type ExecSide = 'L' | 'R';
-export type ExecPropId = 'pistol' | 'knife' | 'grenade';
+export type ExecPropId = 'pistol' | 'knife' | 'grenade' | 'katana' | 'sheath';
 
-/** A prop and the inverse of its grip socket in the model's own space, so the model can be hung from the hand. */
+/** A prop, every socket of it in the model's own space and the inverse of each, so the model can hang from any of them. */
 interface Prop {
   readonly model: Model;
-  readonly gripInv: THREE.Matrix4;
+  readonly sockets: ReadonlyMap<string, THREE.Matrix4>;
+  readonly inverse: ReadonlyMap<string, THREE.Matrix4>;
+  /** The socket it hangs from in its hand now, and that socket's inverse. */
+  socket: string;
+  gripInv: THREE.Matrix4;
   /** Its mod parts (suppressor, magwell, light...): kept hidden, a prop is always the bare gun. */
   readonly modParts: readonly THREE.Object3D[];
   hand: ExecSide;
@@ -56,6 +68,8 @@ const _w = new THREE.Matrix4();
 const _s = new THREE.Vector3();
 const _one = new THREE.Vector3(1, 1, 1);
 const _sh = new THREE.Vector3();
+const _g = new THREE.Matrix4();
+const _tq = new THREE.Quaternion();
 
 /** Every mod part of a gun (its own part and any it shows with it), hidden; returned so they can be hidden again. */
 function bare(def: ViewDef): THREE.Object3D[] {
@@ -76,13 +90,27 @@ function bare(def: ViewDef): THREE.Object3D[] {
   return out;
 }
 
-function gripInverse(model: Model, socket: string): THREE.Matrix4 {
+/** A prop hanging from `socket` in hand `hand`: every socket's place in the model, read once at load. */
+function makeProp(model: Model, socket: string, modParts: readonly THREE.Object3D[], hand: ExecSide = 'R'): Prop {
   model.root.position.set(0, 0, 0);
   model.root.quaternion.identity();
   model.root.updateMatrixWorld(true);
-  const s = model.sockets[socket];
-  if (!s) throw new Error(`execution prop: no socket ${socket}`);
-  return s.matrixWorld.clone().invert();
+  const sockets = new Map<string, THREE.Matrix4>();
+  const inverse = new Map<string, THREE.Matrix4>();
+  for (const name in model.sockets) {
+    const m = model.sockets[name]!.matrixWorld.clone();
+    sockets.set(name, m);
+    inverse.set(name, m.clone().invert());
+  }
+  const gripInv = inverse.get(socket);
+  if (!gripInv) throw new Error(`execution prop: no socket ${socket}`);
+  return { model, sockets, inverse, socket, gripInv, modParts, hand, shown: false };
+}
+
+function socketOf(p: Prop, name: string, table: ReadonlyMap<string, THREE.Matrix4>): THREE.Matrix4 {
+  const m = table.get(name);
+  if (!m) throw new Error(`execution prop: no socket ${name}`);
+  return m;
 }
 
 /**
@@ -118,6 +146,10 @@ export class ExecHands {
   /** Where each arm's cut upper end was put by the last solve (the shoulder slides toward a far hand): view space. */
   readonly endR = new THREE.Vector3();
   readonly endL = new THREE.Vector3();
+  /** The katana's blade controls (clip, blood, beam, ribbon, energy). */
+  readonly katana: KatanaProp;
+  /** Seconds on the clock the katana's ribbon ages by: `solve(now)` sets it, or it steps 1/60 a solve without one. */
+  private now = 0;
 
   constructor(
     kit: Kit,
@@ -132,17 +164,22 @@ export class ExecHands {
     const pistol = ultramagDef(kit);
     const knife = knifeDef(kit);
     const grenade = buildGrenade(kit);
+    this.katana = katanaProp(kit);
     this.props = {
-      pistol: { model: pistol.model, gripInv: gripInverse(pistol.model, 'gripR'), modParts: bare(pistol), hand: 'R', shown: false },
-      knife: { model: knife.model, gripInv: gripInverse(knife.model, 'gripR'), modParts: bare(knife), hand: 'R', shown: false },
-      grenade: { model: grenade, gripInv: gripInverse(grenade, 'hold'), modParts: [], hand: 'R', shown: false },
+      pistol: makeProp(pistol.model, 'gripR', bare(pistol)),
+      knife: makeProp(knife.model, 'gripR', bare(knife)),
+      grenade: makeProp(grenade, 'hold', []),
+      katana: makeProp(this.katana.model, 'gripR', []),
+      sheath: makeProp(buildSheath(kit), 'mouth', [], 'L'),
     };
-    this.propList = [this.props.pistol, this.props.knife, this.props.grenade];
+    this.propList = [this.props.pistol, this.props.knife, this.props.grenade, this.props.katana, this.props.sheath];
     for (const p of this.propList) {
       p.model.root.visible = false;
       p.model.root.matrixAutoUpdate = true;
       this.root.add(p.model.root);
     }
+    // The ribbon is drawn in the eye's frame from wherever the blade has been: beside the props, never inside one.
+    this.root.add(this.katana.trail);
   }
 
   /** One of the two arms, for measuring (the wrist bend). */
@@ -155,11 +192,87 @@ export class ExecHands {
     return this.props[id].model;
   }
 
-  /** Puts a prop in a hand, or takes it away. */
-  setProp(id: ExecPropId, hand: ExecSide, show: boolean): void {
+  /**
+   * Puts a prop in a hand, or takes it away. `socket` is the one it hangs from in that hand (default: as it was; at load
+   * `gripR` for the guns and the katana, `hold` for the frag, `mouth` for the sheath).
+   */
+  setProp(id: ExecPropId, hand: ExecSide, show: boolean, socket?: string): void {
     const p = this.props[id];
     p.hand = hand;
     p.shown = show;
+    if (socket !== undefined && socket !== p.socket) {
+      p.gripInv = socketOf(p, socket, p.inverse);
+      p.socket = socket;
+    }
+  }
+
+  /**
+   * Solves one arm from its hand's target as it stands and gives how far its wrist bends, degrees: the worse of extension and
+   * deviation, the forearm's line read in the hand's frame (as executions/index.ts `wristBend` measures it). A trial for a
+   * pose (katanaKit.ts `poseKatana` tries a hilt both ways round); `solve` does the frame's real one after.
+   */
+  trialBend(side: ExecSide): number {
+    const r = side === 'R';
+    const arm = r ? this.armR : this.armL;
+    this.solveSide(r ? this.R : this.L, arm, r ? this.shoulderR : this.shoulderL, r ? this.poleR : this.poleL, r ? this.endR : this.endL);
+    const fore = arm.bones[1]!;
+    const hand = arm.bones[3]!;
+    _v.subVectors(hand.position, fore.position).normalize().applyQuaternion(_tq.copy(hand.quaternion).invert());
+    return THREE.MathUtils.radToDeg(Math.max(Math.abs(Math.atan2(-_v.y, -_v.z)), Math.abs(Math.atan2(-_v.x, -_v.z))));
+  }
+
+  /** The socket a prop hangs from now. */
+  propSocket(id: ExecPropId): string {
+    return this.props[id].socket;
+  }
+
+  /**
+   * The frame of a prop's socket this frame, view space, from its hand's target as it stands (not the last solve): the
+   * wrist frame for a hand put on that socket (the left hand of a two-handed grip on `gripL`), or where the guard, the
+   * point or the sheath's line are.
+   */
+  gripTarget(id: ExecPropId, socket: string, outP: THREE.Vector3, outQ: THREE.Quaternion): void {
+    const p = this.props[id];
+    const h = p.hand === 'R' ? this.R : this.L;
+    _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv).multiply(socketOf(p, socket, p.sockets));
+    _w.decompose(outP, outQ, _s);
+  }
+
+  /**
+   * Moves a prop's hand so the prop's `socket` lands on this frame (view space): the prop stays rigid in the hand at the
+   * socket it hangs from. The katana is placed by its `guard`.
+   */
+  placeProp(id: ExecPropId, socket: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    const p = this.props[id];
+    const h = p.hand === 'R' ? this.R : this.L;
+    // Hand = socket's frame x inverse(socket in the model) x the hung-from socket in the model.
+    _g.compose(position, quaternion, _one).multiply(socketOf(p, socket, p.inverse)).multiply(socketOf(p, p.socket, p.sockets));
+    _g.decompose(h.position, h.quaternion, _s);
+  }
+
+  /** Steel or the energy blade (which draws no blood and has no sheath). */
+  setKatana(o: { energy: boolean }): void {
+    this.katana.setEnergy(o.energy);
+  }
+
+  /** The katana drawn only `metres` from its guard, steel or beam (a stab going in); null draws it whole. */
+  clipBlade(metres: number | null): void {
+    this.katana.clip(metres);
+  }
+
+  /** The afterimage ribbon on the katana, pale for steel, cyan for the energy blade; `life` seconds a point lasts. */
+  trail(on: boolean, life?: number): void {
+    this.katana.trailOn(on, life);
+  }
+
+  /** 0..1 blood on the last third of the steel blade; 0 cleans it (the shake). */
+  bladeBlood(amount: number): void {
+    this.katana.blood(amount);
+  }
+
+  /** The energy blade's length 0..1: it snaps off and on; 0 hides its light. */
+  beam(amount: number): void {
+    this.katana.beam(amount);
   }
 
   propShown(id: ExecPropId): boolean {
@@ -184,6 +297,11 @@ export class ExecHands {
       p.model.resetParts();
       for (const m of p.modParts) m.visible = false;
     }
+    // Each scene starts with the knife and katana on their default right-hand grips, and the sheath in the left.
+    this.katana.reset();
+    this.setProp('knife', 'R', false, 'gripR');
+    this.setProp('katana', 'R', false, 'gripR');
+    this.setProp('sheath', 'L', false, 'mouth');
     if (!on) {
       this.armR.mesh.visible = false;
       this.armL.mesh.visible = false;
@@ -192,10 +310,12 @@ export class ExecHands {
 
   /**
    * Solves both arms and hangs the props, from this frame's targets. Run late (render `beforeDraw`), after the victim is
-   * posed. Returns nothing; `endR`/`endL` hold where each sleeve's cut end went.
+   * posed. Returns nothing; `endR`/`endL` hold where each sleeve's cut end went. `now` is the player's clock in seconds
+   * (`ctx.time.playerElapsed`), which the katana's ribbon ages by.
    */
-  solve(): void {
+  solve(now?: number): void {
     if (!this.owns) return;
+    this.now = now ?? this.now + 1 / 60;
     this.solveSide(this.R, this.armR, this.shoulderR, this.poleR, this.endR);
     this.solveSide(this.L, this.armL, this.shoulderL, this.poleL, this.endL);
     for (const p of this.propList) {
@@ -207,6 +327,8 @@ export class ExecHands {
       _w.compose(h.position, h.quaternion, _one).multiply(p.gripInv);
       _w.decompose(p.model.root.position, p.model.root.quaternion, _s);
     }
+    const k = this.props.katana;
+    if (k.model.root.visible) this.katana.update(this.now);
   }
 
   private solveSide(h: ExecHandTarget, arm: Arm, shoulder: THREE.Vector3, pole: THREE.Vector3, end: THREE.Vector3): void {

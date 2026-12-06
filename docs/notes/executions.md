@@ -1,6 +1,6 @@
 # Executions (as built)
 
-Hold F on a broken or helpless Outpost soldier: the gun goes down and the player kills him by hand in a short first-person
+Tap F at a broken or helpless Outpost soldier: the gun goes down and the player kills him by hand in a short first-person
 scene. Plan and contract: `docs/proposals/executions-build.md`; spec: `docs/proposals/executions.md`. This note is what stage A
 (the core) really built, with its numbers. Each later stage adds its own section at the end.
 
@@ -13,13 +13,13 @@ Single player only. No slow motion, no hit-stop. Head stomps and kicks are uncha
 | File | What |
 |---|---|
 | `src/enemies/outpost/executions/index.ts` | `Executions`, owned by `Outpost` beside `Prisoners` and updated right after it. Focus, prompt, hold, the scene's run, the kill, the reward, aborts, `metrics()` |
-| `executions/hold.ts` | Tap and hold timing (pure): `holdStep`, `ringFill` |
 | `executions/targets.ts` | Who is a target and from where (pure): `execState`, `inReach`, `playerMay`, `BODY_OF`, `NEVER` |
 | `executions/place.ts` | The stand spot (and sliding him toward open space) and the grenade's kick lane, on a small `PlaceWorld` |
 | `executions/pick.ts` | Which scene: weights, the weapon in hand, no three running, placeholders weigh 0 |
 | `executions/reward.ts` | 10 + 10 sure, 40 split by need (pure) |
 | `executions/scene.ts` | The contract types (build plan 4.2), eases, key spans, the table of points on him, limits (`REACH`, framing ranges), `checkScene` |
-| `executions/registry.ts`, `placeholder.ts`, `scenes/*.ts` | The six scene files; each starts as `export default placeholder('<id>')` |
+| `executions/registry.ts`, `placeholder.ts`, `scenes/*.ts` | The scene files (seven, then the katana's eight); each starts as `export default placeholder('<id>')` |
+| `executions/cutMetrics.ts` | The katana's per-cut numbers from its history (pure): `edgeLead`, `windup`, `cutTip`, `stop`, `planeErr` (see "Katana") |
 | `executions/voice.ts` | Today's voiced lines (stage D replaces its insides) |
 | `src/weapons/viewmodels/execution.ts` | The two-hand layer (`ExecHands`) and the three props |
 | `src/sandbox/executions.ts`, `tools/scripts/exec-sheet.mjs`, `exec-still.mjs`, `exec-measure.mjs`, `executions-live.mjs` | The test page and the picture and proof scripts |
@@ -40,19 +40,19 @@ scene runs) and `enemies/outpost/chatter/outcomes.ts` (no outcome roll for a man
 
 ### The key
 
-`Weapons.frame`: with no target the kick starts on the press, the same frame as before. With one (`meleeHold.offer()`), the press
-starts a hold (`hold.ts`): released under 0.20 s it kicks on the release; released 0.20 to 0.45 s nothing happens; held to 0.45 s
-`meleeHold.begin()` starts the scene. The ring is `(held - 0.12) / 0.33` through `hud.hold`, nothing under 0.12 s, and full (1) on
-the frame the hold completes. A cooked grenade in the hand: no hold is offered, and a grenade cooking ends a hold. The Hydraulic
-Arm's melee grab is skipped while a target is offered or a hold runs; its interact grab is untouched.
+**Every execution is a tap of F** (owner, 2026-12-05; there is no hold, no ring and no "hold" in a prompt).
+`Weapons.meleePress()` is the one place F is decided: if the executions system offers a man (`meleeHold.offer()`), the press
+starts his scene at once (`meleeHold.begin()`); else the bayonet, if fitted; else the kick, on the press, the same frame as
+before. A cooked grenade in the hand: nothing is offered. The Hydraulic Arm's melee grab is skipped while a target is offered;
+its interact grab is untouched. (Stage A's tap-and-hold timing, `hold.ts`, was dead code after the switch to tap F and was
+deleted with its test; the names `MeleeHold`, `holdOn` and `holdState` are names only.)
 
-**One hold, one man.** The press calls `meleeHold.press()`: the hold is for the man in focus at that moment and never moves to
-another. Every frame of the hold he is checked whole (`Executions.check(s, state, true)`): the player free, he still in that state
-and offered, in reach and in the cone, his chest in clear sight, and a place to stand found again. If any fails, the offer goes,
-the hold ends with no kick, and the prompt goes with it. Between holds the man in focus gets the same check without the stand spot
-every frame, the stand spot included (the full look over every man runs every 0.1 s), so turning away, stepping out of reach or
-a blocked spot drops him at once. One answer a frame, cached; the rays write into one reused result (`raycastInto`), so the
-check makes nothing. The grenade's kick lane (a sweep) is worked out only by the look and at the start. The prompt marker is placed again whenever the man changes, even with the same text.
+**One man.** The man in focus is checked whole every frame (`Executions.check(s, state, true)`): the player free, he still in that
+state and offered, in reach and in the cone, his chest in clear sight, and a place to stand found again (the full look over every
+man runs every 0.1 s), so turning away, stepping out of reach or a blocked spot drops him at once, prompt and all. One answer a
+frame, cached; the rays write into one reused result (`raycastInto`), so the check makes nothing. The grenade's kick lane (a
+sweep) is worked out only by the look and at the start. The prompt marker is placed again whenever the man changes, even with
+the same text.
 
 **The weapon takes no input** from that press to the scene's release (`meleeHold.locked()`): no switch, grenade, cook, fire,
 reload, sticky or satchel detonation (RMB), or aiming down the sights. A draw under way goes on. Normal input comes back at
@@ -81,8 +81,9 @@ within 75 degrees of straight away from the player, else straight away; no lane,
 
 ### The prompt
 
-`Hold [F] to execute` in `#ff6a3a` (`hud.follow` at his centre). On a kneeling prisoner `Prisoners.prompt` joins it onto its own
-line: `Tap [E] to question · Hold [E] to capture · Hold [F] to execute`, in the prisoner prompt's colour, and no second label.
+`[F] Execute` in `#ff6a3a` (`hud.follow` at his centre; the key's own label if rebound). On a kneeling prisoner
+`Prisoners.prompt` joins it onto its own line: `Tap [E] to question · Hold [E] to capture · [F] Execute`, in the prisoner prompt's
+colour, and no second label.
 
 ### A scene's run
 
@@ -779,3 +780,288 @@ Known, and outside the Stage E scene files (`NEED:` items for a core follow-up):
 - **Headless WebGL frame times:** Both scenes allocate zero objects in `hooks.frame`; the `+0.79 ms` (`floorPistol`) and `+1.11 ms`
   (`floorKnife`) average delta above `idleMs` under headless software WebGL reflects head-burst gore / stab blood FX and worst
   frames stay under 25 ms (`24.7 ms` / `18.5 ms`).
+
+## Katana
+
+With the katana (`sword`) in hand, tap F plays a katana kill: the stab and twist on a man lying where he fell, one of seven full
+scenes on a man on his feet or knees, each ending in a blood shake. Plan: `docs/proposals/katana-executions.md`. Single player
+only; no slow motion, no hit-stop, no time scaling; tap F only. This section is piece E1 (the core); each scene builder adds its
+own part at the end of it.
+
+### The core (piece E1)
+
+**Files.** `executions/scene.ts` (the new types and limits), `pick.ts` (weapon sets), `place.ts` (the steps' room check),
+`index.ts` (the run), `cutMetrics.ts` (the per-cut numbers), `placeholder.ts` and `registry.ts` (the eight new ids),
+`scenes/katana*.ts` (eight placeholders) and `scenes/katanaShake.ts` (empty until the template builder writes the blood shake),
+`outpost/dropped.ts` (`fling`: a dropped gun thrown), `src/sandbox/executions.ts`.
+
+**Ids.** `katanaStab`, `katanaDraw`, `katanaBehead`, `katanaSkewer`, `katanaCuts`, `katanaRise`, `katanaDisarm`, `katanaSpin`
+(`KATANA_IDS`; also the damage source `execute_<id>`). Each scene file starts as `export default placeholder('<id>')`: the
+stand-in punch with the katana scene's own fields (`weapons: ['sword']`, `blade`, the bodies of plan section 3, the behead's
+and disarm's weights, the disarm's `armed` condition, the stab's `ground: { anchor: 'core' }`, the draw's 2.9 m dash and
+let-go look), so the room check and the carry run before the real scenes exist.
+
+**Weapon sets** (`ExecScene.weapons`, `pick.ts`). A scene with `weapons` is allowed only with one of them in hand. When the weapon
+in hand owns at least one scene that can be played on this man (allowed and placed), only such scenes are drawn from: with the
+katana out the stomp, pistol, knife, grenade and head rip never play; with any other weapon no katana scene plays; when no katana
+scene fits (no room for the draw, no gun to knock away) the ordinary set plays, so F never does nothing. Among a weapon's own
+scenes the last one played weighs 0 while another can be drawn, the one before it 0.3; one scene allowed (the stab) repeats.
+`bodyOffered` counts only scenes the weapon in hand may use. The lab can still force any kind that is allowed.
+
+**Blade limits** (`ExecScene.blade`). Standing distance 0.50 to 1.50 m, kneeling 0.45 to 1.30, floor and downed 0.45 to 0.90
+(`FRAMING_RANGE_BLADE`; drops as before); length up to `MAX_LENGTH_BLADE` = 2.1 s (owner, 2026-12-05). Other scenes keep 1.6 s.
+
+**A slice kill** (`KillSpec.slice`, a plane through a point on him: `at`, `off`, `normal` in his body axes, of length 1). The kill
+sets `DamageInfo.slicePlaneNormal` (world) and the point; `more` (up to 3 planes), `hold`, `part` and `slide` go into
+`DamageInfo.sliceOpts` for gore (piece E3). The damage model's own sword path cuts him (`gore.slice`), so the death is counted,
+rewarded and voiced once. With the energy blade fitted every katana kill (a scene whose `weapons` hold `sword`) carries
+`vaporize`.
+
+**The player moves** (`ExecScene.steps`: keys of metres forward and right of the stand spot, facing him there). The path is
+straight legs, spot to key 0 to key 1 and on (fwd and right blend with the same ease). `place.ts` `carryPath` samples every
+leg every 0.10 m (`PATH_STEP`) and at each sample finds the **carry's floor**: the highest floor under the middle and four points
+0.405 m round it (0.9 of the player's radius), so the player rides over a step's edge instead of through it. The scene is placed
+only where, at every sample, that floor is found, is within 0.35 m of the spot's and of the sample before, and the player's full
+capsule (0.45 m, 1.8 m) standing on it touches nothing. The core carries the player on the same heights (`carryPoint`: the glide,
+then the steps, the profile written once at the start; `legAt`, `pathHeight`), so what was tested is what is played. Only
+statics count, so the man never blocks it. A spot whose path fails is skipped and the next angle round him tried. Only overlap
+tests and rays that write into one result: no sweeps, nothing made. `StepMemo` keeps each answer for a spot (to 1 cm, the yaw to
+0.01 rad, the same steps) until the core moves its epoch on, every 0.5 s, so a focused man whose draw does not fit costs the test
+once, not every frame. **An abort mid-carry** (anything that frees the player early) puts the player back on the last carried spot
+where the capsule was clear (`Run.lastClear`, tested each carried frame) if the capsule touches something where they are.
+
+**The look lets go** (`CamKey.free`, 0..1). At 1 the look keeps the direction it had while `free` was last 0 and no longer aims
+at him (the player may move under it); back at 0 it turns to him again, the short way. The way round is picked when a blend
+starts (the first frame `free` is between 0 and 1) and then followed frame to frame (`Run.freeDelta`), so if his bearing crosses
+the one straight behind mid-turn the look carries on round the same side instead of flipping (the first version snapped up to
+165 degrees in one frame there). The free track runs after the kill too: a `free: 0` key after the kill turns the look back to
+where he was when he died (the point on him at the kill, from where the player is now, when the scene carries the player; the
+kill's own angles when it does not, as before). Keys without `free` read 0, so every older scene looks exactly as before. **When any scene ends** the player's yaw is put back within half a turn of where it
+started (the spin cut adds a full turn): the same direction, so nothing on screen moves (`metrics().lookAfter` watches 0.5 s).
+
+**A man lying where he fell** (`ExecScene.ground: { anchor }`) replaced the three tests of `id === 'stomp'` in `index.ts`: the
+stand spot is found round the floor projection of that point on him without sliding him, his body is left where it is, and a
+live ragdoll thrown out of reach before the kill calls the scene off with no kill (`groundContactValid`, at the anchor). `scenes/stomp.ts`
+has `ground: { anchor: 'head' }` (owner-approved one-field edit; `placeholder('stomp')` carries it too); the stomp plays exactly
+as before (its tests unchanged).
+
+**His gun.** `ExecScene.keepsGun` skips the drop at the start; `api.dropGun(dir, speed)` drops it thrown (`Outpost.dropWeapon`,
+then `DroppedWeapons.fling` on that drop: the speed along `dir` in his body axes and a hard tumble). `PickFacts.armed` (he still
+holds his long gun, `weapon === 'primary'`) and `PickFacts.energy` (the energy blade fitted, katana in hand).
+
+**Points on him.** `core` (the chest bone itself), `nape` (neck bone, 4 cm up, 6 cm back), `throat` (neck bone, 2 cm up, 6 cm
+forward), `flankL`, `flankR` (spine bone, 15 cm to his left or right, 6 cm up), `gun` (midway between his hands); in shares of his
+height as the others. Damage regions: `core`, `nape`, `throat`, `gun` are `chest` (a mark on the neck must not go through the head
+rules); `flankL`, `flankR` are `abdomen`. `api.topOf(p)`: the point on his drawn surface straight above the point's bone, from an
+ellipsoid of his body round each bone (`BODY_HALF` in `scene.ts`: start values for a 1.85 m Trooper, to be checked against the
+stab's stills).
+
+**Two hands on one prop.** A hand key anchored `{ grip: 'katana', socket: 'gripL' }` puts that hand on the prop's socket every
+frame, after the prop's own hand is placed and the scene's frame hook has run (`gripHands`, through E2's `gripTarget`), blended
+with the key before or after it. `PropKey.socket` picks the socket the prop hangs from (`gripR`, or `gripRrev`).
+
+**The scene's helpers** (`SceneApi`; each a no-op while its engine piece is missing). `api.energy`; `api.katana.pose(guard, dir,
+edge, grip)` (view space, E2's `poseKatana`), `poseOn` (world), `clip`, `trail` (0.18 s steel, 0.24 s energy), `blood` (never
+with the energy blade), `beam`, `tip`; `api.topOf`, `api.bodyDir`; `api.crescent(plane, start, arc, radius, kind)` (`fx.slash`
+on him); E3's `api.cutLine` (a glowing seam with the energy blade), `api.precut`, `api.tear(from, to)`, `api.throatSpray(dir)`,
+`api.flick(length)` (from the blade's point dropped to the floor, along the way the point moved on the last frame, flat; kind
+`scorch` with the energy blade); `api.dropGun`. E2's `katanaKit.ts` is found through an eager `import.meta.glob` of its path, so
+this piece builds without it and picks it up once E2 is merged.
+
+**The hand layer's clock.** `ExecHands.solve` is called with `ctx.time.playerElapsed` (piece E2's `solve(now?)` ages the
+afterimage ribbon by the player's clock; the stage A layer ignores it).
+
+**Not in plan section 5, added:** `CutWindow.thrust` (a point-first window: see K5 below); `ExecScene.turns` (windows where a table asks the blade to turn about its length: the stab's
+twist, the disarm's wrist turn), so `bladeRoll` leaves them out and `bladeTurn` measures them; `KATANA_IDS`, `CutWindow`,
+`KatanaApi`, `maxLength`, `FRAMING_RANGE_BLADE`, `MAX_MORE`. **Different from section 5:** `PickFacts.energy` and `armed` are
+optional (the older scenes' test files build `PickFacts` without them and are not edited); the core always sets both.
+
+**`checkScene` learned:** `steps` in time order; `cuts` inside the scene and in order, each ending after it starts; `turns`
+inside the scene; every slice normal of length 1; at most 3 `more`, and none without a `slice`; `ground` only on lying bodies;
+a blade scene's length and distances by the blade's limits.
+
+### The katana's numbers (`metrics()`)
+
+Measured each drawn frame while the katana prop is shown (one history row: the point, the cutting part `mono`, the edge `-Y`,
+a flat `+X`, the blade's line `-Z`, all world), and worked out per cut in `readMetrics` (`cutMetrics.ts`), in the windows of
+`ExecScene.cuts`:
+
+| Name | What |
+|---|---|
+| `bladeRoll` / `bladeTurn` | degrees of twist about the blade's length, added up, outside / inside the scene's `turns` (each frame split by how much of it lies inside) |
+| `edgeLead` / `leads[]` | worst degrees (over all cuts / per cut) between what should lead and the way the cutting part moves: the edge for a cut, a flat face (either side) for `flat`, the point (the blade's line, guard to point) for `thrust`; frames under 0.5 m/s left out |
+| `windup[]` | per cut: metres the point moved away from where the cut ends, from the end of the cut before; seconds still (under 0.3 m/s) just before it |
+| `cutTip[]` | per cut: seconds of the arc (the run of frames over 1 m/s round the fastest, to the frame) and metres the point travelled |
+| `stop[]` | per cut: seconds from its end to the point under 0.2 m/s, and seconds it then stayed there |
+| `gripErrL` | worst cm between the left palm and its socket on the hilt while both of the left hand's keys are grips on the katana |
+| `planeErr` | at a slice: degrees between the slice plane and the plane the blade swept in the last cut that starts by then; cm from the plane to the cutting part where it passed nearest his point |
+| `flick` | at `api.flick`: the snap's seconds (the last run over 2 m/s), the line's metres, metres from the player's feet to its start |
+| `stepErr` | worst cm between where the steps put the player and where the player is, as each frame is drawn |
+| `lookAfter` | degrees the look turned in the 0.5 s after the scene ended |
+
+`windup`, `cutTip`, `stop` and `edgeLead` are to the frame: at 60 fps an arc of 0.08 s that straddles a frame at each end reads up
+to 0.10 s.
+
+### Finish-line rows as built (changes to the plan's section 9.3)
+
+- **K5, the edge leads (reworded):** 15 degrees or less in every `cuts` window between the edge and the cutting part's travel; in
+  a window marked `flat`, a flat face and the travel; **in a window marked `thrust`, the blade's line (guard to point) and the
+  travel: the point leads.** A point-first thrust measured as a cut reads 90 degrees by geometry (the edge is square to travel
+  along the blade), so the stab's plunge and the skewer's run-through mark their windows `thrust: true`. `thrust` and `flat`
+  never together (`checkScene`).
+- **K9, wrists (katana scenes):** wrist bend **25 degrees or less at a held pose, 50 at the ends of a big cut** (decided
+  2026-12-05 from piece E2's measurement: no two-handed 100 degree cut keeps both wrists under 25 with the current arm solver,
+  best 46; the player's own resting katana hold is 34). Other scenes keep 25 held, 40 on any frame. The cut end of a sleeve is
+  still never on screen.
+
+### The test page
+
+`/?sandbox=executions` takes `exec=` with the eight ids, and: `weapon=<id>` (the weapon in hand: `sword` puts the katana there),
+`energy=1` (fits `swordEnergy`), `armed=1` (a standing or panicked man keeps his gun; with the katana and no `armed=1` he drops it
+when put in his state). With a blade scene the side camera stands 3.4 m out, not 2.4. `state=floor` and `state=downed` work with
+`katanaStab`.
+
+
+### The rising split and the blood shake (`scenes/katanaRise.ts`, `scenes/katanaShake.ts`): the template
+
+One two-handed cut, upward, from his left hip to his right shoulder; the halves hang together for gore's 0.14 s and fall away
+from each other; the blade stops dead and the scene ends with the blood shake. 1.50 s, `stand` and `kneel`, the katana only.
+`katanaRise.ts` is written to be copied: four named parts in the order they play (`windUp`, `cut`, the stop, the shake).
+Tests: `scenes/katanaRise.test.ts` (35), `scenes/katanaShake.test.ts` (15).
+
+**Times.** Shown 0.18 · low guard 0.27 · top of the wind-up 0.40 · still to 0.46 · the cut 0.46 to 0.55 (hip 0.50, kill
+0.52) · halves let go 0.66 · the blade held still in the world to 0.67 · shake 0.85 · prop hidden 1.27 · draw 1.35 · free 1.50.
+
+**How it is made.**
+
+- **One plane, read from him every frame.** `readPlane` takes a point and directions in his body axes into the world,
+  `viewFrame` into view space, and the blade is placed by plane coordinates (`PlaneKey`: `a` metres forward, `b` metres up and
+  to the left of the foot of the eye on the plane, `th` the blade's angle). From the kill on the plane stays where he stood.
+- **The contacts are worked back from him, not keyed** (`contactKeys`): at 0.50 the guard is put where the cutting part
+  (`mono`) is on his hip point; at 0.52 where the blade's line crosses the plane's point on him. The guard keeps going forward
+  between the two (`fwd`): pulled back along the blade there, the edge stopped leading (28 degrees). `through` runs each
+  coordinate smoothly through the four keys, from rest, arriving still moving.
+- **`bladeArc` places the blade** with one turn of angles, so the edge it gives is always the one a rising cut leads with.
+- **The swing plane is the slice plane turned 6 degrees about his own cut line** (`SWING_TILT`), toward the eye. The slice
+  plane passes 17 to 25 cm from the eye (through the player's right hip and left shoulder), which put the hands under the
+  screen for the whole wind-up. The gore cuts on the table's plane; the line the blade draws on him is the same line.
+- **Grips locked** (`TURN = { R: false, L: true }`): the right hand the plain way round, the left on `gripLturn`. The left
+  hand takes the hilt between 0.26 and 0.34, under the screen (grip keys); before that the hilt is close against the body,
+  where a second hand bends 40 to 70 degrees.
+- **The stop is held in the world until 0.67** (numbers along his front, his cut line and the normal), so the kill's shake
+  and kick move the look and not the blade; after that it rides with the look (held in the world while the look came level
+  it read as 5.2 degrees of roll).
+- **A blade inside him is cut off at his skin** (`clipAt`, `api.katana.clip`) from 0.46 to 0.55.
+
+**Different from the plan's table (7.6), and why.**
+
+| The table | Built | Why |
+|---|---|---|
+| swing in the slice plane | 6 degrees off it (limit 8) | the hands would be under the screen all wind-up |
+| wind-up guard at the bottom right corner | bottom, a little right of the middle | in a plane through his middle the hands lie on the screen's diagonal through its middle |
+| ease `in` over the whole arc | from rest, then near-even: about 20 rad/s | hip at 0.50 and chest at 0.52 fix the speed in him (18 m/s); a pure ease-in from a blade pointing down and back cannot reach both |
+| `flesh_slice`, the blood, `blood_spray_jet` as cues | call cues | the energy blade plays sparks and `lance_plasma` in their place |
+
+**The blood shake** (`katanaShake.ts`). A scene gives `shakeFrame(api, t, S, from, hold)` the start time, the pose its last
+cut stopped in (view space) and how the hilt was held (`ShakeHold`: `R` turned or not, `L` if the left hand was on it), and
+adds `shakeCues(S)`, `shakeHide(S)`, `shakeRightOut(S)`, `shakeLeft(S, turned)`, `shakeTurn(S)`, `shakeDrawAt(S)`,
+`shakeLength(S)`; its `hooks.cue` hands names to `shakeCue`. Carry to the wind-up 0.08 s (the blade turns over: the scene's
+`turns` window), still 0.02, snap 0.067 (four frames at 60), still to 0.27, lowered and hidden by 0.42. The right hand stays
+the way round the scene had it; a left hand leaves from where it was on the hilt, not from the turning blade.
+**Different from 7.0:** a **flat leads the flick**, not the edge (with either grip the edge-led flick bends the wrist 87 to
+170 degrees; a quarter turn keeps it under 31); the wind-up is 65 degrees above level, not 45 (the wrist); the blade ends 22
+degrees below level and 15 left of ahead, lying across the bottom of the screen, not 35 below and 30 right (that pointed it
+straight away from the eye: only the hilt's end showed).
+
+**Measured** (`exec-measure.mjs`, Trooper, the final pass):
+
+| Row | Stand | Kneel |
+|---|---|---|
+| K1 length, kill, kills | 1.50, 0.52, 1 | 1.50, 0.52, 1 |
+| K2 stand error, framing | 0.00 m, 0.02 deg | 0.00 m, 0.02 deg |
+| K3 wind-up: away, still | 0.59 m, 0.048 s | 0.63 m, 0.048 s |
+| K4 arc: seconds, point | 0.096 s, 3.15 m | 0.096 s, 2.97 m |
+| K5 edge lead | 14.3 deg | 13.4 deg |
+| K6 stop: within, then still | 0.010 s, 0.096 s | 0.010 s, 0.096 s |
+| K7 roll outside turns | 4.2 deg | 4.2 deg |
+| K9 wrists L / R, sleeve end | 28.1 / 30.3, never | 34.5 / 33.8, never |
+| K10 nearest, fov ratio, look after | 1.04 m, 1.000, 0 | 0.86 m, 1.000, 0 |
+| K13 plane: degrees, cm | 6.0, 0.9 | 6.0, 1.3 |
+| K15 flick: snap, line, from the feet | 0.048 s, 1.2 m, 1.17 m | 0.048 s, 1.2 m, 1.08 m |
+| K16 player damage, clock scale | 0, 1 throughout | 0, 1 throughout |
+| 9.4 eye sinks / rises | 0.10 / 0.15 m | 0.10 / 0.15 m |
+| 9.4 halves 0.5 s after they let go | 1.43 m apart, opposite sides | 1.12 m apart, opposite sides |
+
+K18: Warden 28.0 / 30.3 deg, lead 14.2, wind-up 0.54 m; Sniper 26.2 / 30.3, 14.3, 0.58 m; a 0.3 m step 27.5 / 30.3, 14.2,
+0.56 m; kneeling Warden 25.0 / 30.3, 13.4. K19 with `wall=1`: neither through. K20 energy blade: wrists and lead the same,
+sparks and a wave flash, no blood call or wet sound, the halves burn away, the beam snaps off 0.27 s into the shake.
+
+**Not passed or not judged.**
+
+- **K8 `gripErrL` reads 6.76 cm, and is a fault of the measurement:** it compares the left palm with the socket's origin
+  (the wrist), which is the palm-to-wrist offset for a hand exactly on its grip. The scene test has the palm within 1 mm.
+  `NEED: executions/index.ts measureKatana: compare with palmOf(the socket's frame).`
+- **K12 `muzzleGap` reads 20 cm:** the contact is sampled on the first frame at or after 0.50, 12 ms late at 18 m/s. In the
+  scene test the cutting part is within 5 mm of his hip at t = 0.50 and the blade's line within 1 mm of his chest at 0.52.
+- **K14 by `diff.mjs`: 41.8 % of pixels**, because the kill frame's flash recolours the whole frame. By eye his pose is the
+  same in both stills. A body-only comparison needs the effects off.
+- **K17 frame time, on a busy machine** (load 17, other agents' browsers): stand 7.50 ms against 6.05 idle (+1.45), worst
+  frame 63.7 ms; kneel +3.0, worst 63.5. To be measured again on a quiet machine; if the worst frame is the slice,
+  `api.precut([SLICE])` at the top of the wind-up is the thing to try.
+- **Side-camera stills never start a scene on the frozen clock:** with `cam=side` the test page says `ready` while the player
+  is still in the air. `NEED: src/sandbox/executions.ts: with cam=side, ready must also wait for p.state === 'ground'.`
+- The wind-up shows the hilt and both fists low in the middle of the screen with the blade down and back out of view; the
+  left forearm is large in the lower left. The blade is seen nearly edge-on through the cut (the swing plane passes 5 to 14
+  cm from the eye): the ribbon and the flash carry the read.
+
+### How to place hands and arms (the method that worked)
+
+For a builder who has never seen the arm solver. The owner liked how the rising split's arms move with the cut; this is how
+they were made, in the order to do it.
+
+**What you are working with.** A hand is placed by where its palm is and which way it faces; the arm is then *solved*: a
+shoulder that sits 0.62 m under the eye (so no sleeve end shows), an elbow, and a forearm that is turned part of the way
+onto the hand's own line. What is left over is the wrist's bend. A hand on a hilt has its long axis (wrist to knuckles) square
+to the hilt, toward the edge on `gripR`, toward the back of the blade on `gripL`. Because the shoulders are so low, a forearm
+always comes **up** into a hand that is on the screen. So a hand is comfortable only when its long axis points up, forward or
+across, and breaks (100 to 180 degrees) when it must point down or back at the player. Almost every bad arm is that.
+
+1. **Measure before you key.** `node tools/arm-check.mjs <scene> [body]` (about 5 s, no browser) plays your scene file
+   through the real hands and prints: every place a limit is passed (wrists over 25 degrees held, 40 on any frame, 50 at
+   the ends of a big katana cut; a sleeve's cut end on the screen; a palm out of reach; an edge or point that does not lead;
+   a blade that rolls), each cut's numbers, and both hands and the prop at every key time (bend, on or off the screen, where).
+   It works on any `scenes/*.ts`, the knife and pistol scenes too. Run it on the first rough pose, before any picture: a
+   picture costs two minutes and cannot tell 30 degrees from 60. Change one number, run it again. For a search (which roll,
+   which wind-up angle) call `armCheck()` from a scratch test in a loop and print the worst wrist per try; delete the
+   scratch test after. *katanaRise:* the wind-up angle was scanned from 62 to 120 degrees below level; 100 gave a right
+   wrist of 29, 120 gave 53, so it is 100.
+2. **Place the blade and the hands from points on him, not from screen spots.** Read a point and directions from his body
+   each frame (`victimPoint`, `api.bodyDir`), turn them into view space (`api.toView`), and work the pose back from them:
+   "the cutting part is on his hip, so the guard is 0.668 m back along the blade from it". Then a taller man, a step or a
+   kneeling man moves the hands with him and the contact stays exact. Keep only the ends of a move (the wind-up, the stop) as
+   body-attached numbers, and check those on a Warden and a 0.3 m step: a pose that is fine on a Trooper can sit against the
+   camera on a taller man. *katanaRise:* the low guard broke the right wrist (120 degrees) on a Warden until it was moved
+   10 cm forward, where it had been cramped against the body.
+3. **Pick each hand's way round with `turn`, and lock it for the whole move.** `api.katana.pose(guard, dir, edge, grip,
+   turn)`. A hand can hold the hilt the plain way (`gripR`, `gripL`) or turned half a turn about it (`gripRturn`,
+   `gripLturn`). The rule: the right hand plain for an edge that faces up, left or away, turned for an edge that faces down;
+   the left hand the other way about. Left out, `pose` picks the straighter wrist every frame, and a hand can flip over on
+   the hilt in one frame as the blade swings past side-on. So decide once per move (the arm check tells you which is
+   straighter at both ends), pass it on every frame of the move, and give the shake the same (`ShakeHold`). Change it only
+   between moves, where a hand is off the screen or off the hilt. *katanaRise:* `{ R: false, L: true }` from the first
+   frame to the shake: the sword is upside down, which `gripL` holds at 150 degrees and `gripLturn` at 23.
+4. **If no way round works, turn the blade, not the hand.** The blood shake's flick goes down and to the right with the
+   edge leading in the plan. Plain, that bends the right wrist 170 degrees at the stop; turned, 87 at the wind-up. Rolled a
+   quarter turn about its own length (a flat leading) it stays under 31 the whole way, and at 0.067 s nobody can see which
+   side leads. A roll is only allowed where the blade is not cutting: never inside a `cuts` window, and a turn between
+   moves goes in the scene's `turns`.
+5. **When the solver twists an arm** (a forearm through the hand, a hand folded back, a sleeve end on the screen), in this
+   order: (a) run the arm check and find the frame; (b) look at which way the hand's long axis points there: if down or
+   back, try the other way round (`turn`); (c) move the hand 5 to 10 cm forward or toward its own shoulder's side (a hand
+   close against the body or across the middle is cramped); (d) lower or raise the end of the move a little (a hand above
+   the eye and far out pulls the shoulder up into view); (e) roll the blade if the move is not a cut; (f) let that hand
+   join later or leave earlier, off the screen (the rising split's left hand takes the hilt at 0.34, under the screen).
+   Never fix it by turning the hand about the hilt mid-move, and never by keying the palm by hand: the grip stops being a grip.
+6. **Then the pictures**, for what numbers cannot say: what the camera sees. A pose with straight wrists can still point the
+   hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
+   arm check again after every such move.

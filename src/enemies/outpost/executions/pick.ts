@@ -6,6 +6,12 @@
  *   x3; a club: the head rip x2; a launcher: the grenade x2); each of the last two picked x0.15, and never the same three running.
  *   A body is offered only when some registered scene lists it. When any real scene is allowed, placeholders weigh 0, so the
  *   owner only ever sees finished scenes. The lab can force one kind.
+ *
+ * Weapon sets (katana plan section 3): a scene with `weapons` is offered only with one of them in hand. When the weapon in
+ * hand owns at least one scene that can be played on this man, only such scenes are drawn from (with the katana out, the
+ * stomp, pistol, knife, grenade and head rip never play); with none that fits, the ordinary set plays, so F never does
+ * nothing. Among a weapon's own scenes the last one played weighs 0 whenever another can be drawn, and the one before it
+ * 0.3 (with one scene allowed it repeats, as the stomp does).
  */
 import type { WeaponId } from '../../../core/gameplay';
 import type { Body, ExecId, ExecScene, PickFacts } from './scene';
@@ -19,10 +25,16 @@ export const WEAPON_BIAS: Readonly<Partial<Record<ExecId, { weapons: readonly We
 };
 /** Each of the last two picks is this much less likely. */
 export const REPEAT = 0.15;
+/** A weapon's own scenes: the last one weighs this (none, while another can be drawn), the one before it this. */
+export const OWN_LAST = 0;
+export const OWN_BEFORE = 0.3;
 
-/** Some registered scene can be played on this body. */
-export function bodyOffered(scenes: readonly ExecScene[], body: Body): boolean {
-  for (const s of scenes) if (s.bodies.includes(body)) return true;
+/** The scene belongs to a weapon set, and `weapon` is in it. */
+export const ownedBy = (s: ExecScene, weapon: WeaponId): boolean => s.weapons !== undefined && s.weapons.includes(weapon);
+
+/** Some registered scene can be played on this body (with `weapon`, by a scene that weapon may use). */
+export function bodyOffered(scenes: readonly ExecScene[], body: Body, weapon?: WeaponId): boolean {
+  for (const s of scenes) if (s.bodies.includes(body) && (weapon === undefined || !s.weapons || s.weapons.includes(weapon))) return true;
   return false;
 }
 
@@ -31,6 +43,8 @@ export function allowedScenes(scenes: readonly ExecScene[], f: PickFacts, out: E
   out.length = 0;
   for (const s of scenes) {
     if (!s.bodies.includes(f.body)) continue;
+    // A weapon's own scene, with another weapon in hand: never.
+    if (s.weapons && !s.weapons.includes(f.weapon)) continue;
     if (s.allowed && !s.allowed(f)) continue;
     out.push(s);
   }
@@ -58,29 +72,46 @@ export function pickScene(
     const forced = allowed.find(s => s.id === force);
     if (forced) return forced;
   }
+  // The weapon's own set, when it has any scene here: only those are drawn from.
+  let own = false;
+  for (const s of allowed) if (ownedBy(s, f.weapon)) own = true;
+  const pool = POOL;
+  pool.length = 0;
+  for (const s of allowed) if (!own || ownedBy(s, f.weapon)) pool.push(s);
   let anyReal = false;
-  for (const s of allowed) if (!s.placeholder) anyReal = true;
+  for (const s of pool) if (!s.placeholder) anyReal = true;
   const last = recent[recent.length - 1];
   const before = recent[recent.length - 2];
   let total = 0;
   const w = WEIGHTS;
-  w.length = allowed.length;
-  for (let i = 0; i < allowed.length; i++) {
-    const s = allowed[i]!;
+  w.length = pool.length;
+  const takedownPool = f.body === 'back' || pool.some(s => s.takedown === true);
+  for (let i = 0; i < pool.length; i++) {
+    const s = pool[i]!;
     let x = baseWeight(s, f, anyReal);
-    if (s.id === last) x *= REPEAT;
-    if (s.id === before) x *= REPEAT;
-    // Never three running: two already in a row rules the third out, if anything else can be played.
-    if (last !== undefined && last === before && s.id === last && allowed.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x = 0;
+    if (own) {
+      // A weapon's own: never the last one again while another can be drawn; the one before it less likely.
+      if (s.id === last && pool.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x *= OWN_LAST;
+      if (s.id === before) x *= OWN_BEFORE;
+    } else if (takedownPool) {
+      // Rear takedowns alternate strictly: never the same one twice in a row while another can be drawn.
+      if (s.id === last && pool.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x = 0;
+    } else {
+      if (s.id === last) x *= REPEAT;
+      if (s.id === before) x *= REPEAT;
+      // Never three running: two already in a row rules the third out, if anything else can be played.
+      if (last !== undefined && last === before && s.id === last && pool.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x = 0;
+    }
     w[i] = x;
     total += x;
   }
-  if (total <= 0) return allowed[0]!;
+  if (total <= 0) return pool[0]!;
   let r = roll * total;
-  for (let i = 0; i < allowed.length; i++) {
+  for (let i = 0; i < pool.length; i++) {
     r -= w[i]!;
-    if (r < 0) return allowed[i]!;
+    if (r < 0) return pool[i]!;
   }
-  return allowed[allowed.length - 1]!;
+  return pool[pool.length - 1]!;
 }
 const WEIGHTS: number[] = [];
+const POOL: ExecScene[] = [];

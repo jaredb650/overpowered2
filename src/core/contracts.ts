@@ -103,6 +103,12 @@ export interface DamageInfo {
   claim?: number;
   /** True when the round penetrated wall or cover geometry before striking the target. */
   throughWall?: boolean;
+  /**
+   * A katana execution's slice (gore/sliced.ts, single player only, never sent): up to 3 `more` planes, each cutting every
+   * piece the ones before made; `hold` seconds the pieces hang together (0.14 to 0.6, default 0.14); `part` m/s apart across
+   * the cut (default 0.55) and `slide` m/s along it (default 1.9). Left out, a slice is exactly the plain one.
+   */
+  sliceOpts?: { more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number };
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
@@ -282,6 +288,8 @@ export interface RenderSystem extends GameSystem {
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
+  /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
+  setViewOccluder?(root: THREE.Object3D | null): void;
   drawCalls(): number;
   triangles(): number;
 }
@@ -638,6 +646,24 @@ export interface GoreSystem extends GameSystem {
   footfall?(char: CharacterInstance, x: number, y: number, z: number, strength: number): void;
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void;
+  /**
+   * Katana executions (gore/katana.ts, single player only). `precut`: works the slice on these planes out over the next
+   * frames, one plane a frame, from his pose now, so the kill's slice only places the pieces (a pose moved 2 cm or more
+   * since, or other planes, cut afresh). The first plane is the kill's own (`point`, `slicePlaneNormal`), the rest its
+   * `sliceOpts.more`.
+   */
+  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]): void;
+  /** A thin cut line where the plane meets his skin on the side facing the camera, with three slow drips; `glow` an orange seam, no blood. He is not hurt. */
+  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
+  /** One long opening in his belly from `from` to `to`, guts out of it and pieces thrown the way `damage.dir` goes. The body stays whole. */
+  tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
+  /**
+   * A cut throat: a wide flat fan of blood out of the front of his neck along `dir` in `beats` (3) beats over 0.6 s reaching
+   * `reach` (1.2) m, an arterial rope for 2.5 s, a sheet on a wall, drops on the floor. `vaporize`: sparks and embers, no blood.
+   */
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void;
+  /** The blood shake: a line of drops `length` m along `dir` on the floor under `from`, six drops in the air; `scorch` a mark that fades in 2 s, with sparks. */
+  flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
   /**
    * The signature head kill. Takes ownership of the character, like ragdoll, and the body goes limp on this frame.
    * `outcome` (`HeadOutcome`) is what happens to the head; left out it is a blast's: a burst at 40 or more, else off whole.

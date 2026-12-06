@@ -513,6 +513,7 @@ function game() {
     const at = new THREE.Vector3(0, 0, 4);
     const squad = o.muster(1, at.clone());
     const s = o.soldierOf(o.enlistInto(squad, 'trooper', at.clone())!)!;
+    s.e.yaw = 0;
     if (surrendered) {
       s.squad.leave(s);
       s.fate = 'surrender';

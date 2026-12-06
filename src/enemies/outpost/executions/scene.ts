@@ -7,7 +7,7 @@
  * victim, the framing ranges and the reach limit the scenes are checked against.
  */
 import * as THREE from 'three';
-import type { CharacterInstance, CorpseHit, Ctx, DamageType } from '../../../core/contracts';
+import type { CharacterInstance, CorpseHit, Ctx, DamageType, SlashKind } from '../../../core/contracts';
 import type { GoreRegion } from '../../../characters/rig';
 import type { EnemyId, EnemyInstance, WeaponId } from '../../../core/gameplay';
 import type { PostureShape } from '../../../characters/animation/postures';
@@ -16,22 +16,41 @@ import { clamp } from '../../../core/math';
 import { inOut, inQuad, outBack, outQuad } from '../../../weapons/viewmodels/curves';
 import type { Model } from '../../../weapons/viewmodels/kit/model';
 
-export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp';
-export type Body = 'stand' | 'kneel' | 'floor' | 'downed';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising
+export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
+  // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
+  | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
+  // Rear knife takedowns: offered from behind with any weapon in hand.
+  | 'takedownStab' | 'takedownSlit';
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
 /** Every execution id, in the registry's order. */
-export const EXEC_IDS: readonly ExecId[] = ['pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp'];
+export const EXEC_IDS: readonly ExecId[] = [
+  'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
+  'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
+  'takedownStab', 'takedownSlit',
+];
+/** The katana's eight, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 15);
+/** The rear knife takedowns, in the registry's order. */
+export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit'];
+export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
+  id === 'takedownStab' || id === 'takedownSlit';
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
 export type VictimPoint = 'crown' | 'head' | 'chin' | 'collar' | 'sternum' | 'belly' | 'hips' | 'back'
-  | 'shoulderL' | 'shoulderR' | 'forearmL' | 'forearmR' | 'wristL' | 'wristR';
+  | 'shoulderL' | 'shoulderR' | 'forearmL' | 'forearmR' | 'wristL' | 'wristR'
+  // The katana's: the chest bone itself; the back and front of the neck; the sides of the belly; midway between his hands.
+  | 'core' | 'nape' | 'throat' | 'flankL' | 'flankR' | 'gun';
 
 /** `view`: metres in view space (x right, y up, -z ahead), fixed to the screen.
  *  `on`: a point on him plus an offset in his body axes (x his left, y up, z his front), found again every frame. */
-export type Anchor = { view: V3 } | { on: VictimPoint; off?: V3 };
+export type Anchor = { view: V3 } | { on: VictimPoint; off?: V3 }
+  /** `grip`: this hand on the prop's other socket (`gripL`, `pommelL`), every frame, after the prop's own hand is placed and
+   *  the scene's frame hook has run. Its key's `palm` and `fingers` are not used (the socket gives the frame). */
+  | { grip: PropId; socket: string };
 
 export interface HandKey {
   t: number;              // seconds from the scene's start
@@ -42,12 +61,30 @@ export interface HandKey {
   trigger?: number;       // 0..1 index finger pull
   ease?: Ease;            // how the hand gets here from the key before (default 'inOut')
 }
-export type PropId = 'pistol' | 'knife' | 'grenade';       // Ultramag, Shiv, frag: second copies built by A at load
-export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean }  // rigid in that hand at its grip socket
+export type PropId = 'pistol' | 'knife' | 'grenade'        // Ultramag, Shiv, frag: second copies built by A at load
+  | 'katana' | 'sheath';                                   // a second Tachi and its scabbard (piece E2)
+/** Rigid in that hand at its grip socket; `socket` picks which (`gripR`, or `gripRrev` for the katana's reverse grip). */
+export interface PropKey { t: number; prop: PropId; hand: 'L' | 'R'; show: boolean; socket?: string }
+/** How the katana is held (section 6.2 of the katana plan). */
+export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
+/** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
+export type KatanaTurn = { R?: boolean; L?: boolean };
 
-export interface Framing { dist: number; aim: VictimPoint; drop: number }  // feet-to-feet metres; the camera looks at `aim`;
-                                                                           // `drop`: metres the eye is lowered (a lean, a knee)
-export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; ease?: Ease }  // offsets from the framing
+export interface Framing {
+  dist: number;
+  aim: VictimPoint;
+  drop: number;
+  /** Optional lateral offset in metres along player's right (victim's right when behind him, i.e. -X in victim body axes). */
+  side?: number;
+}  // feet-to-feet metres; the camera looks at `aim`; `drop`: metres the eye is lowered (a lean, a knee)
+/** Offsets from the framing. `free` 0..1: how much of "aim at him" is let go. At 1 the look keeps the direction it had when
+ *  it was let go and no longer follows him (the player may move under it); back at 0 it turns to him again, the short way. */
+export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease }
+/** The player's body moving in a scene: metres forward (toward him at the start) and right of the stand spot. */
+export interface StepKey { t: number; fwd: number; right: number; ease?: Ease }
+
+/** A plane through a point on him, in his body axes (x his left, y up, z his front). `normal` is of length 1. */
+export interface SlicePlane { at: VictimPoint; off?: V3; normal: V3 }
 
 export interface VictimKey {
   t: number;
@@ -73,10 +110,17 @@ export interface KillSpec {
   over: number;           // damage = his health + over
   gib?: boolean;
   fling?: { speed: number; dir: V3; up: number };   // metres a second; A turns it into gore.fling's newton-seconds by his mass
+  /** The kill cuts him in two on this plane (`DamageInfo.slicePlaneNormal` and the point). */
+  slice?: SlicePlane;
+  /** Up to 3 more planes (the thousand cuts), and seconds hung together, m/s apart, m/s along the cut (piece E3). */
+  more?: readonly SlicePlane[];
+  hold?: number;
+  part?: number;
+  slide?: number;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
-export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed';
+export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed' | 'takedown';
 export interface PickFacts {
   readonly body: Body;
   readonly state: ExecState;
@@ -90,15 +134,39 @@ export interface PickFacts {
   /** What the player has in hand. */
   readonly weapon: WeaponId;
   readonly type: EnemyId;
+  /** The katana's energy blade (`swordEnergy`) is fitted. Optional only so the older scenes' test facts still build; the
+   *  core always sets it. */
+  readonly energy?: boolean;
+  /** He still holds his long gun (the disarm needs one to knock away). Optional as `energy`; the core always sets it. */
+  readonly armed?: boolean;
+}
+
+/** A window of a scene where the blade cuts, for the measurements (`metrics()`: edgeLead, windup, cutTip, stop, planeErr). */
+export interface CutWindow {
+  from: number;
+  to: number;
+  /** Flat side first on purpose (the bat on the rifle). */
+  flat?: boolean;
+  /** Point first: a thrust (the stab's plunge, the skewer's run-through). The point, not the edge, must lead: the travel
+   *  within 15 degrees of the blade's line, guard to point (`metrics().edgeLead` measures that here). */
+  thrust?: boolean;
+  /** Metres the point must travel, where less than 1.0 (a thrust, a tip cut). */
+  tip?: number;
+  /** Starts from the end of the cut before: no wind-up is measured. */
+  noWind?: boolean;
+  /** Runs straight into the next move: no stop is measured. */
+  noStop?: boolean;
 }
 
 export interface ExecScene {
   id: ExecId;
   placeholder?: boolean;
   bodies: readonly Body[];
-  length: number;         // seconds the player is held, at most 1.6
+  length: number;         // seconds the player is held, at most 1.6 (2.1 with `blade`)
   fov?: number;           // degrees, both cameras, for the scene (default 70; 60 to 80)
-  killAt: number;         // one kill, at this time
+  killAt: number;         // one kill, at this time (or fatal moment when `ragdollAt` is later)
+  /** Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. */
+  ragdollAt?: number;
   drawAt: number;         // the gun starts back up (length - 0.15)
   framing: Partial<Record<Body, Framing>>;
   allowed?(f: PickFacts): boolean;     // head whole, the arm still on, a clear kick lane
@@ -110,6 +178,23 @@ export interface ExecScene {
    *  prop's `socket`, default 'muzzle', to the point on him at `t`). The pistol's muzzle under his jaw, the knife's tip. */
   contact?: { t: number; at: VictimPoint; off?: V3; prop?: PropId; socket?: string };
   tail?: number;                       // seconds `hooks.frame` keeps running after the player is free (the grenade's fuse)
+  /** Offered only with one of these in hand, and then only such scenes are drawn from (pick.ts). */
+  weapons?: readonly WeaponId[];
+  /** The wider distances of FRAMING_RANGE_BLADE and up to MAX_LENGTH_BLADE. */
+  blade?: boolean;
+  /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
+  takedown?: boolean;
+  /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
+  steps?: readonly StepKey[];
+  /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
+  ground?: { anchor: VictimPoint };
+  /** His gun is not dropped at the start (`api.dropGun` throws it later). */
+  keepsGun?: boolean;
+  /** When the blade cuts, for the measurements. */
+  cuts?: readonly CutWindow[];
+  /** Windows where the table asks the blade to turn about its own length (the stab's twist): `bladeRoll` leaves them out,
+   *  `bladeTurn` measures them. */
+  turns?: readonly { from: number; to: number }[];
   hooks?: {
     begin?(api: SceneApi): void;
     frame?(api: SceneApi, t: number, dt: number): void;   // after the tracks are sampled, before the arms are solved
@@ -137,6 +222,51 @@ export interface SceneApi {
   reward?(): void;
   /** Optional: cut whatever the victim is saying right now (e.g. neck snap before decapitation). */
   silence?(): void;
+
+  // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
+  /** The energy blade is fitted. */
+  readonly energy: boolean;
+  readonly katana: KatanaApi;
+  /** The point on his drawn surface straight above the point's bone (a lying man's chest top), world. */
+  topOf(p: VictimPoint, out: THREE.Vector3): THREE.Vector3;
+  /** His body axes (from his root's yaw) to the world. */
+  bodyDir(d: V3, out: THREE.Vector3): THREE.Vector3;
+  /** A crescent flash on him (`fx.slash`): centred on the plane's point, in the plane, from `start` (his body axes). */
+  crescent(plane: SlicePlane, start: V3, arc: number, radius: number, kind: SlashKind): void;
+  /** A thin cut line where the plane meets his skin (a glowing seam with the energy blade). He is not hurt. E3. */
+  cutLine(plane: SlicePlane): void;
+  /** The cut worked out ahead, while he is still drawn whole. E3. */
+  precut(planes: readonly SlicePlane[]): void;
+  /** A long opening from one point to another, guts out, the body in one piece. E3. */
+  tear(from: VictimPoint, to: VictimPoint): void;
+  /** A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. */
+  throatSpray(dir: V3): void;
+  /** The blood shake's line: from the blade's point, the way it was moving on the last frame, laid on the floor. E3. */
+  flick(length: number): void;
+  /** His gun leaves his hands, thrown along `dir` (his body axes) at `speed` m/s. */
+  dropGun(dir: V3, speed: number): void;
+}
+
+/** The katana in the scene's hands (piece E2's hand layer, through the core). */
+export interface KatanaApi {
+  /**
+   * The right hand placed so the guard is at `guard`, the blade along `dir`, the edge facing `edge`: view space. In `one`
+   * and `two` each hand takes the hilt whichever way round keeps its wrist straight (katanaKit.ts `poseKatana`); `turn`
+   * fixes that for a hand (true: turned half a turn about the hilt, `gripRturn`/`gripLturn`) so it cannot flip mid-move.
+   */
+  pose(guard: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
+  /** The same, from world space (a stab placed on a body lying anywhere). */
+  poseOn(at: THREE.Vector3, dir: THREE.Vector3, edge: THREE.Vector3, grip: KatanaGrip, turn?: KatanaTurn): void;
+  /** The blade drawn only this far from the guard; null draws it whole. */
+  clip(metres: number | null): void;
+  /** The afterimage ribbon. */
+  trail(on: boolean): void;
+  /** 0..1 blood on the blade; 0 clears it. */
+  blood(amount: number): void;
+  /** The energy blade's length 0..1. */
+  beam(amount: number): void;
+  /** The point, world. */
+  tip(out: THREE.Vector3): THREE.Vector3;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -145,6 +275,10 @@ export interface SceneApi {
 
 /** The longest a player is held. */
 export const MAX_LENGTH = 1.6;
+/** The longest a katana (`blade`) scene holds the player (owner, 2026-12-05). */
+export const MAX_LENGTH_BLADE = 2.1;
+/** The longest a scene may run: its own limit. */
+export const maxLength = (s: Pick<ExecScene, 'blade'>): number => (s.blade ? MAX_LENGTH_BLADE : MAX_LENGTH);
 /** Default field of view of a scene, and the range a scene may pick in. */
 export const SCENE_FOV = 70;
 export const FOV_RANGE: readonly [number, number] = [60, 80];
@@ -154,7 +288,18 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
   kneel: { dist: [0.45, 0.55], drop: [0, 0.4] },
   floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
   downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
+  back: { dist: [0.35, 0.9], drop: [0, 0.25] },
 };
+/** The katana's wider distances (a blade reaches further than a fist or a muzzle); the drops as above. */
+export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]; drop: readonly [number, number] }> = {
+  stand: { dist: [0.5, 1.5], drop: FRAMING_RANGE.stand.drop },
+  kneel: { dist: [0.45, 1.3], drop: FRAMING_RANGE.kneel.drop },
+  floor: { dist: [0.45, 0.9], drop: FRAMING_RANGE.floor.drop },
+  downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
+  back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },
+};
+/** Most extra slice planes a kill may carry. */
+export const MAX_MORE = 3;
 /**
  * The furthest a palm may be keyed from the eye (metres) while its hand is in the lower half of the screen, before the
  * sleeve's cut upper end slides onto the screen (`Arm.solve` slides the shoulder toward a far target). Measured over the
@@ -165,6 +310,8 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
 export const REACH = 0.69;
 /** The glide into place, and the hold on his root before the kill so the ragdoll starts from a still body. */
 export const GLIDE = 0.2;
+/** Snappier glide for rear takedowns: closes 2 m cleanly before the grab lands. */
+export const GLIDE_TAKEDOWN = 0.18;
 export const ROOT_STILL = 0.1;
 
 // ---------------------------------------------------------------------------------------------
@@ -218,6 +365,40 @@ export function sampleCamera(keys: readonly CamKey[], t: number, out: THREE.Vect
 }
 const _span: Span = { a: -1, b: -1, u: 0 };
 
+/** How much of "aim at him" is let go at `t` (0..1): 0 before the first key and with no keys that set it. */
+export function sampleFree(keys: readonly CamKey[], t: number, s: Span = _span): number {
+  span(keys, t, s);
+  if (s.a < 0) return 0;
+  const a = keys[s.a]!.free ?? 0, b = keys[s.b]!.free ?? 0;
+  return clamp(a + (b - a) * s.u);
+}
+
+/**
+ * The player's step at `t`, into `out`: x metres forward, z metres right of the stand spot, eased in from the spot to the
+ * first key; y the floor under it, from `ys` (the floor under each key) and `y0` (the spot's), when given.
+ */
+export function sampleSteps(
+  keys: readonly StepKey[] | undefined, t: number, out: THREE.Vector3, ys?: readonly number[], y0 = 0, s: Span = _span,
+): THREE.Vector3 {
+  if (!keys || keys.length === 0) return out.set(0, y0, 0);
+  const f = keys[0]!;
+  if (t <= f.t) {
+    // Eased in from the stand spot to the first key, as his own first posture key is.
+    const w = f.t > 0 ? ease(f.ease, t / f.t) : 1;
+    return out.set(f.fwd * w, y0 + ((ys?.[0] ?? y0) - y0) * w, f.right * w);
+  }
+  span(keys, t, s);
+  const a = keys[s.a]!, b = keys[s.b]!;
+  const ya = ys?.[s.a] ?? y0, yb = ys?.[s.b] ?? y0;
+  return out.set(a.fwd + (b.fwd - a.fwd) * s.u, ya + (yb - ya) * s.u, a.right + (b.right - a.right) * s.u);
+}
+
+/** The player's flat forward and right at a yaw (the player's convention: forward is -Z at 0), into `fwd` and `right`. */
+export function playerAxes(yaw: number, fwd: THREE.Vector3, right: THREE.Vector3): void {
+  fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+  right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Points on him
 // ---------------------------------------------------------------------------------------------
@@ -244,7 +425,29 @@ export const VICTIM_POINTS: Readonly<Record<VictimPoint, PointDef>> = {
   forearmR: { bone: HB.foreArmR, to: HB.handR, off: [0, 0, 0] },
   wristL: { bone: HB.handL, off: [0, 0, 0] },
   wristR: { bone: HB.handR, off: [0, 0, 0] },
+  // The katana's. The neck bone is at 1.53 m, about 11 cm across; the belly's sides 15 cm out from the spine.
+  core: { bone: HB.chest, off: [0, 0, 0] },
+  nape: { bone: HB.neck, off: [0, 0.04 / H, -0.06 / H] },
+  throat: { bone: HB.neck, off: [0, 0.02 / H, 0.06 / H] },
+  flankL: { bone: HB.spine, off: [0.15 / H, 0.06 / H, 0.02 / H] },
+  flankR: { bone: HB.spine, off: [-0.15 / H, 0.06 / H, 0.02 / H] },
+  gun: { bone: HB.handL, to: HB.handR, off: [0, 0, 0] },
 };
+
+/**
+ * His body round each bone, as an ellipsoid of half-sizes in shares of his height (x across, y along the bone, z front to
+ * back), for `topOf`: the point on his drawn surface straight above a bone wherever he lies. Start values for a 1.85 m
+ * Trooper (chest 34 by 24 cm, belly 30 by 22, hips 34 by 24, neck 12, head 20 by 22), not measured off the baked mesh: the
+ * stab's builder checks the top of a lying man's chest in its stills and tunes them here through the main agent.
+ */
+const BODY_HALF: Readonly<Partial<Record<number, V3>>> = {
+  [HB.chest]: [0.17 / H, 0.2 / H, 0.12 / H],
+  [HB.spine]: [0.15 / H, 0.16 / H, 0.11 / H],
+  [HB.hips]: [0.17 / H, 0.12 / H, 0.12 / H],
+  [HB.neck]: [0.06 / H, 0.08 / H, 0.06 / H],
+  [HB.head]: [0.1 / H, 0.12 / H, 0.11 / H],
+};
+const LIMB_HALF: V3 = [0.05 / H, 0.12 / H, 0.05 / H];
 
 const _m = new THREE.Matrix4();
 const _p = new THREE.Vector3();
@@ -274,6 +477,38 @@ export function victimPoint(char: CharacterInstance, p: VictimPoint, off: V3 | u
   return out.add(_o.applyQuaternion(_q));
 }
 
+const _ro = new THREE.Vector3();
+const _rd = new THREE.Vector3();
+const _qi = new THREE.Quaternion();
+/**
+ * The point on his drawn surface straight above `p`'s bone, world, into `out`: a ray up from the point (its offset included)
+ * leaves the ellipsoid of the bone's body (BODY_HALF) where it comes out. A point already outside it is its own top.
+ */
+export function topOf(char: CharacterInstance, p: VictimPoint, out: THREE.Vector3): THREE.Vector3 {
+  victimPoint(char, p, undefined, out);
+  const def = VICTIM_POINTS[p];
+  const bone = char.bones[def.bone];
+  if (!bone) return out;
+  // `victimPoint` left the bone's world frame in _p, _q, _s.
+  const half = BODY_HALF[def.bone] ?? LIMB_HALF;
+  const h = char.rig.height;
+  const ax = half[0] * h, ay = half[1] * h, az = half[2] * h;
+  _qi.copy(_q).invert();
+  _ro.subVectors(out, _p).applyQuaternion(_qi);
+  _rd.set(0, 1, 0).applyQuaternion(_qi);
+  // |(o + t d) / a|^2 = 1, in the ellipsoid's own scaled axes.
+  const ox = _ro.x / ax, oy = _ro.y / ay, oz = _ro.z / az;
+  const dx = _rd.x / ax, dy = _rd.y / ay, dz = _rd.z / az;
+  const A = dx * dx + dy * dy + dz * dz;
+  const B = 2 * (ox * dx + oy * dy + oz * dz);
+  const C = ox * ox + oy * oy + oz * oz - 1;
+  const disc = B * B - 4 * A * C;
+  if (disc < 0 || A < 1e-12) return out;
+  const t = (-B + Math.sqrt(disc)) / (2 * A);
+  if (t > 0) out.y += t;
+  return out;
+}
+
 /** A direction in his body axes (from his root's yaw only) turned into the world, written to `out`. */
 export function bodyDir(yaw: number, d: V3, out: THREE.Vector3): THREE.Vector3 {
   const c = Math.cos(yaw), s = Math.sin(yaw);
@@ -298,9 +533,35 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   ordered('props', s.props);
   ordered('victim', s.victim);
   ordered('cues', s.cues);
-  if (!(s.length > 0 && s.length <= MAX_LENGTH + 1e-6)) out.push(`${s.id}: length ${s.length} not in (0, ${MAX_LENGTH}]`);
+  if (s.steps) ordered('steps', s.steps);
+  const max = maxLength(s);
+  if (!(s.length > 0 && s.length <= max + 1e-6)) out.push(`${s.id}: length ${s.length} not in (0, ${max}]`);
+  // The katana's fields.
+  for (const c of s.cuts ?? []) {
+    if (c.thrust && c.flat) out.push(`${s.id}: cut ${c.from}..${c.to} is both a thrust and flat`);
+    if (!(c.from < c.to)) out.push(`${s.id}: cut ${c.from}..${c.to} ends before it starts`);
+    if (c.from < 0 || c.to > s.length + 1e-6) out.push(`${s.id}: cut ${c.from}..${c.to} outside the scene`);
+  }
+  for (let i = 1; i < (s.cuts?.length ?? 0); i++) if (s.cuts![i]!.from < s.cuts![i - 1]!.from) out.push(`${s.id}: cuts out of time order at ${i}`);
+  for (const w of s.turns ?? []) if (!(w.from < w.to) || w.from < 0 || w.to > s.length + 1e-6) out.push(`${s.id}: turn ${w.from}..${w.to} not inside the scene`);
+  const planes = (k: KillSpec | null) => {
+    if (!k) return;
+    const all = k.slice ? [k.slice, ...(k.more ?? [])] : (k.more ?? []);
+    if (k.more && !k.slice) out.push(`${s.id}: more planes with no slice`);
+    if ((k.more?.length ?? 0) > MAX_MORE) out.push(`${s.id}: ${k.more!.length} more planes, at most ${MAX_MORE}`);
+    for (const pl of all) {
+      const n = Math.hypot(pl.normal[0], pl.normal[1], pl.normal[2]);
+      if (Math.abs(n - 1) > 1e-3) out.push(`${s.id}: slice normal [${pl.normal.join(', ')}] is ${n.toFixed(3)} long, not 1`);
+    }
+  };
+  planes(s.kill);
+  if (s.ground && !s.bodies.every(b => b === 'floor' || b === 'downed')) out.push(`${s.id}: ground on a body that is not lying down`);
   if (!(s.drawAt < s.length)) out.push(`${s.id}: drawAt ${s.drawAt} not before length ${s.length}`);
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
+  if (s.ragdollAt !== undefined) {
+    if (s.ragdollAt < s.killAt - 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} before killAt ${s.killAt}`);
+    if (s.ragdollAt > s.length + (s.kill ? 0 : (s.tail ?? 0)) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene`);
+  }
   // One kill the scene can reach: its own `kill` at `killAt`, or, with `kill: null`, a hook that can deal it (`frame` or
   // `cue`, through `api.killNow` or `api.explode`) and a time in the scene or its tail to deal it in. `killed` runs after a
   // kill and deals none.
@@ -317,7 +578,7 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   for (const b of s.bodies) {
     const f = s.framing[b];
     if (!f) { out.push(`${s.id}: body ${b} has no framing`); continue; }
-    const r = FRAMING_RANGE[b];
+    const r = (s.blade ? FRAMING_RANGE_BLADE : FRAMING_RANGE)[b];
     if (f.dist < r.dist[0] - 1e-6 || f.dist > r.dist[1] + 1e-6) out.push(`${s.id}: ${b} dist ${f.dist} outside ${r.dist.join('..')}`);
     if (f.drop < r.drop[0] - 1e-6 || f.drop > r.drop[1] + 1e-6) out.push(`${s.id}: ${b} drop ${f.drop} outside ${r.drop.join('..')}`);
   }

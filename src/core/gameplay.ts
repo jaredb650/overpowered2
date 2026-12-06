@@ -1338,7 +1338,7 @@ declare module './contracts' {
     /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
     'execution:start': { enemy: EnemyInstance; kind: string };
     /** The scene's one kill: what the reward gave. */
-    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number };
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number; takedown?: boolean };
     /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
     'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
     /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */
