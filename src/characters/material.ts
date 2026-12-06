@@ -108,13 +108,17 @@ if (vOpenNear > 0.0) transformed += op2SkinPinch(position, vRegion, aMat.g, 0.0)
   #ifdef OP2_ATLAS
   vAtlasUv = uv;
   #endif
+  vec4 op2Q = dot(aSkinQuat, aSkinQuat) > 0.5 ? aSkinQuat : vec4(0.0, 0.0, 0.0, 1.0);
+  mat3 op2QM = mat3(
+    vec3(1.0 - 2.0 * (op2Q.y * op2Q.y + op2Q.z * op2Q.z), 2.0 * (op2Q.x * op2Q.y + op2Q.z * op2Q.w), 2.0 * (op2Q.x * op2Q.z - op2Q.y * op2Q.w)),
+    vec3(2.0 * (op2Q.x * op2Q.y - op2Q.z * op2Q.w), 1.0 - 2.0 * (op2Q.x * op2Q.x + op2Q.z * op2Q.z), 2.0 * (op2Q.y * op2Q.z + op2Q.x * op2Q.w)),
+    vec3(2.0 * (op2Q.x * op2Q.z + op2Q.y * op2Q.w), 2.0 * (op2Q.y * op2Q.z - op2Q.x * op2Q.w), 1.0 - 2.0 * (op2Q.x * op2Q.x + op2Q.y * op2Q.y))
+  );
   #ifdef USE_SKINNING
-  vSk0 = skinMatrix[0].xyz; vSk1 = skinMatrix[1].xyz; vSk2 = skinMatrix[2].xyz;
+  mat3 op2SM = mat3(skinMatrix[0].xyz, skinMatrix[1].xyz, skinMatrix[2].xyz) * op2QM;
+  vSk0 = op2SM[0]; vSk1 = op2SM[1]; vSk2 = op2SM[2];
   #else
-  vec4 q = aSkinQuat;
-  vSk0 = vec3(1.0 - 2.0 * (q.y * q.y + q.z * q.z), 2.0 * (q.x * q.y + q.z * q.w), 2.0 * (q.x * q.z - q.y * q.w));
-  vSk1 = vec3(2.0 * (q.x * q.y - q.z * q.w), 1.0 - 2.0 * (q.x * q.x + q.z * q.z), 2.0 * (q.y * q.z + q.x * q.w));
-  vSk2 = vec3(2.0 * (q.x * q.z + q.y * q.w), 2.0 * (q.y * q.z - q.x * q.w), 1.0 - 2.0 * (q.x * q.x + q.y * q.y));
+  vSk0 = op2QM[0]; vSk1 = op2QM[1]; vSk2 = op2QM[2];
   #endif
   #ifdef USE_INSTANCING
   mat3 op2Inst = mat3(instanceMatrix);

@@ -34,7 +34,7 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { epochOf, SliceField } from './sliced';
+import { epochOf, SliceField, type SliceSpillEvent } from './sliced';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
 import { SpurtField } from './spurt';
@@ -609,6 +609,8 @@ export class Gore implements GoreSystem {
   readonly tracks: Tracks;
   readonly chunks: ChunkField;
   readonly sliced: SliceField;
+  /** Staggered cavity-origin slice spills scheduled in world simulation time (never `setTimeout`). */
+  private pendingSliceSpills: { at: number; run: () => void }[] = [];
   /** Guts: loose strands from a gib, and strands hanging from opened bellies (rope.ts). */
   readonly ropes: RopeField;
   /** Arterial jets out of necks and stumps (spurt.ts). */
@@ -724,6 +726,9 @@ export class Gore implements GoreSystem {
       },
     });
     this.sliced.inView = (at, radius) => this.mess.sees(at, radius);
+    this.sliced.onDrop = owner => this.ropes.drop(owner);
+    this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => this.ropes.reanchor(oldOwner, newTarget, newOwner);
+    this.sliced.onSpill = event => this.spillSlice(event);
     this.fire = new FireField(ctx, char => {
       const b = this.owned.get(char);
       return b !== undefined && !b.down && b.vapor < 0;
@@ -817,6 +822,7 @@ export class Gore implements GoreSystem {
       }
     }
     if (hasBakedLimbs) this.farLimbSweep = now;
+    this.pendingSliceSpills.length = 0;
     this.chunks.dismiss();
     this.sliced.dismiss();
     this.ropes.clear();
@@ -2324,6 +2330,7 @@ export class Gore implements GoreSystem {
       limb.rag.preStep(dt);
       limb.crawler?.step(dt);
     }
+    this.sliced.preStep(dt);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -4249,6 +4256,238 @@ export class Gore implements GoreSystem {
     char.release();
   }
 
+  /**
+   * Fires once when a sliced body finishes its 0.14 s pause and begins to slide apart: coils hanging gut ropes inside
+   * the open cavity halves so they smoothly pay out as the halves separate, and schedules staggered cavity-origin
+   * spills (loose gut strands, anatomically positioned abdominal/thoracic organs, and brain halves) in world time.
+   */
+  private spillSlice(e: SliceSpillEvent): void {
+    const { plan, upper, lower, scale, headRadius, burn, seed } = e;
+    const rnd = mulberry32((seed * 97 + 13) | 0);
+    const now = this.ctx.time.elapsed;
+
+    const slideDir = e.slide.clone();
+    if (slideDir.lengthSq() < 1e-6) slideDir.set(1, 0, 0);
+    else slideDir.normalize();
+    const charRight = e.charRight.clone();
+    if (charRight.lengthSq() < 1e-6) charRight.set(1, 0, 0);
+    else charRight.normalize();
+    const charForward = e.charForward.clone();
+    if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1);
+    else charForward.normalize();
+    const cutNorm = e.normal.clone();
+    if (cutNorm.lengthSq() < 1e-6) cutNorm.set(0, 1, 0);
+    else cutNorm.normalize();
+    const t2 = new THREE.Vector3().crossVectors(cutNorm, slideDir);
+    if (t2.lengthSq() < 1e-6) t2.copy(charForward);
+    else t2.normalize();
+
+    const cavityOf = (half: SliceSpillEvent['upper'], outPos: THREE.Vector3, outNorm: THREE.Vector3): boolean => {
+      if (half.ragRoot && half.ragRoot.parent && half.ragBones && half.anchorBone >= 0) {
+        const bone = half.ragBones[half.anchorBone];
+        if (!bone) return false;
+        bone.updateWorldMatrix(true, false);
+        outPos.setFromMatrixPosition(bone.matrixWorld);
+        outNorm.copy(half.side.capNormal).applyQuaternion(bone.getWorldQuaternion(_q)).normalize();
+        return true;
+      }
+      if (!half.mesh.parent) return false;
+      outPos.copy(half.side.capCenter).applyQuaternion(half.mesh.quaternion).add(half.mesh.position);
+      outNorm.copy(half.side.capNormal).applyQuaternion(half.mesh.quaternion).normalize();
+      return true;
+    };
+
+    // 1. Coiled hanging gut ropes anchored recessed inside the open cavity halves (+0.00 s, paying out over 0.26 s).
+    for (let i = 0; i < plan.hangRopes; i++) {
+      // Alternate upper & lower halves (for 3 ropes: upper, lower, upper; for 2: upper, lower).
+      const isUpperHalf = i % 2 === 0;
+      const half = isUpperHalf ? upper : lower;
+      if (!half.mesh.parent) continue;
+      half.mesh.updateWorldMatrix(true, false);
+      const sideSign = i === 0 ? -0.85 : i === 1 ? 0.2 : 0.85;
+      const lat = sideSign * 0.038 * scale;
+      const fwd = (0.008 + (rnd() - 0.5) * 0.018) * scale;
+      // Anchor recessed inside the open belly cavity (-capNormal points deeper into the cavity).
+      _q.copy(half.mesh.quaternion).conjugate();
+      _v5.copy(charRight).multiplyScalar(lat).addScaledVector(charForward, fwd).applyQuaternion(_q);
+      _v5.add(half.side.capCenter).addScaledVector(half.side.capNormal, -0.025 * scale);
+      // Inward direction points deeper into the cavity; spillDir eases out & slightly downward across the parting gap.
+      const inwardDir = _v3.copy(half.side.capNormal).applyQuaternion(half.mesh.quaternion).negate().normalize();
+      const spillDir = _v4.copy(slideDir).multiplyScalar(isUpperHalf ? 0.55 : -0.35)
+        .addScaledVector(charForward, 0.55)
+        .addScaledVector(charRight, sideSign * 0.22)
+        .addScaledVector(_up, -0.35);
+      if (spillDir.lengthSq() < 1e-6) spillDir.copy(charForward);
+      else spillDir.normalize();
+      this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.18), undefined, {
+        coiled: true,
+        spillDir,
+        spillSpeed: 0.35 + rnd() * 0.2,
+        payOut: 0.26,
+        inwardDir,
+      });
+    }
+
+    // 2. Staggered loose gut strands paying out from recessed inside the opening (+0.02..0.07 s).
+    for (let i = 0; i < plan.spillRopes; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const delay = 0.02 + i * 0.045;
+      const lat = sign * (0.018 + rnd() * 0.022) * scale;
+      const fwd = (0.005 + rnd() * 0.015) * scale;
+      const speed = 0.34 + rnd() * 0.42;
+      const vy = -0.08 + rnd() * 0.14;
+      const ropeScale = scale * (0.82 + rnd() * 0.18);
+      const ropeSeed = seed * 31 + i * 11 + 3;
+      const host = i % 2 === 0 ? lower : upper;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(host, _v, _v2)) return;
+          // Recessed inside the open gut cavity behind the cut plane.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.018 * scale)
+            .addScaledVector(charRight, lat)
+            .addScaledVector(charForward, fwd);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.55)
+            .addScaledVector(charForward, 0.55)
+            .addScaledVector(charRight, sign * 0.28);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          this.ropes.spill(p, vel, ropeScale, ropeSeed, {
+            coilRadius: 0.022 * scale,
+            payOut: 0.24,
+          });
+        },
+      });
+    }
+
+    // 3. Staggered abdominal & thoracic organs emerging from their anatomical cavity seats (+0.03..0.12 s).
+    let lungIdx = 0;
+    for (let i = 0; i < plan.organs.length; i++) {
+      const organ = plan.organs[i]!;
+      const delay = 0.03 + i * 0.045;
+      let anatRight = 0;
+      let anatFwd = 0.015 * scale;
+      let host: SliceSpillEvent['upper'] = lower;
+      if (organ === 'liver') {
+        anatRight = -0.055 * scale;
+        anatFwd = 0.02 * scale;
+        host = plan.region === 'waist' ? lower : upper;
+      } else if (organ === 'stomach') {
+        anatRight = 0.05 * scale;
+        anatFwd = 0.015 * scale;
+        host = lower;
+      } else if (organ === 'heart') {
+        anatRight = 0.025 * scale;
+        anatFwd = 0.045 * scale;
+        host = upper;
+      } else {
+        // lung
+        const side = lungIdx++ % 2 === 0 ? -1 : 1;
+        anatRight = side * 0.06 * scale;
+        anatFwd = 0.01 * scale;
+        host = upper;
+      }
+      const lateralSign = anatRight >= 0 ? 1 : -1;
+      const speed = 0.30 + rnd() * 0.48;
+      const vy = -0.08 + rnd() * 0.18;
+      const spin = 2.2 + rnd() * 1.8;
+      const rx = rnd() * 6.28, ry = rnd() * 6.28, rz = rnd() * 6.28;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(host, _v, _v2)) return;
+          // Start recessed inside the anatomical cavity seat, not floating in front of the skin.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.018 * scale)
+            .addScaledVector(charRight, anatRight)
+            .addScaledVector(charForward, anatFwd);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.55)
+            .addScaledVector(charForward, 0.5)
+            .addScaledVector(charRight, lateralSign * 0.35);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          _q.setFromEuler(new THREE.Euler(rx, ry, rz));
+          this.chunks.char = burn;
+          this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+
+    // 4. Staggered brain halves + small meat scraps spilling over the open cranium rim (+0.03..0.11 s).
+    for (let i = 0; i < plan.brains; i++) {
+      const sign = i % 2 === 0 ? -1 : 1;
+      const delay = 0.03 + i * 0.055;
+      const speed = 0.36 + rnd() * 0.36;
+      const vy = 0.04 + rnd() * 0.09;
+      const spin = 2.2 + rnd() * 1.8;
+      const yaw = i === 0 ? 0.2 : Math.PI + 0.2;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(lower, _v, _v2)) return;
+          // Recessed inside the lower skull bowl so the brain tumbles over the bloody cranium rim.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.014 * scale)
+            .addScaledVector(charRight, sign * 0.024 * scale)
+            .addScaledVector(charForward, 0.008 * scale);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.62)
+            .addScaledVector(charRight, sign * 0.38)
+            .addScaledVector(charForward, 0.28);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          _q.setFromAxisAngle(_up, yaw);
+          this.chunks.char = burn;
+          this.chunks.spawn('brain', p.x, p.y, p.z, vel.x, vel.y, vel.z, headRadius * 0.56, _q, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+    for (let i = 0; i < plan.meatScraps; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const delay = 0.04 + i * 0.04;
+      const speed = 0.4 + rnd() * 0.38;
+      const vy = 0.02 + rnd() * 0.12;
+      const sz = (0.018 + rnd() * 0.014) * scale;
+      const spin = 3 + rnd() * 3;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(lower, _v, _v2)) return;
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.008 * scale)
+            .addScaledVector(charRight, sign * 0.026 * scale);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.6)
+            .addScaledVector(charRight, sign * 0.35)
+            .addScaledVector(charForward, 0.25);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          this.chunks.char = burn;
+          this.chunks.spawn('meat', p.x, p.y, p.z, vel.x, vel.y, vel.z, sz, undefined, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+  }
+
+  private tickPendingSliceSpills(): void {
+    const q = this.pendingSliceSpills;
+    if (q.length === 0) return;
+    const now = this.ctx.time.elapsed;
+    let w = 0;
+    for (let i = 0; i < q.length; i++) {
+      const item = q[i]!;
+      if (now >= item.at) item.run();
+      else q[w++] = item;
+    }
+    q.length = w;
+  }
+
   // -------------------------------------------------------------------------------------------
   // Katana executions (katana.ts, sliced.ts). Single player only: nothing here is sent.
   // -------------------------------------------------------------------------------------------
@@ -5058,6 +5297,7 @@ export class Gore implements GoreSystem {
     this.chunks.update(dt);
     this.sliced.update(dt);
     this.katana.update();
+    this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
     this.spurts.update(dt);
@@ -5329,6 +5569,7 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.clear();
     this.blood.clear();
     this.tracks.clear();
+    this.pendingSliceSpills.length = 0;
     this.chunks.clear();
     this.sliced.clear();
     this.katana.clear();
