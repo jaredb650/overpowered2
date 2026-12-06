@@ -1071,67 +1071,84 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
    hilt at the eye (the shake's first end pose) or put a forearm across the man. Fix those by moving the pose, and run the
    arm check again after every such move.
 
-### Skewer and lift (`scenes/katanaSkewer.ts`)
+### Gut and rip (`scenes/katanaSkewer.ts`)
 
-Two-handed belly thrust, dip under him, heavy lift 0.28 m off his feet on the blade, beat aloft, slight coil left, then rip
-sideways out through his left flank (screen right) so he drops in one intact piece with his belly torn open; ends with the
-shared blood shake (`scenes/katanaShake.ts`). 1.95 s, `stand` only, katana only (`weapons: ['sword']`). Damage source
-`execute_katanaSkewer`. Tests: `scenes/katanaSkewer.test.ts` (17).
+Replaces skewer-and-lift under the same scene id (`katanaSkewer`) so no core files change. Load a two-handed belly stab hard to
+the right hip, thrust up-left into his belly button (blade clipped at his skin), beat with a small tremor, twist ~135 degrees
+counter-clockwise from edge-right to edge-up-left while sawing across his lower stomach (~25 cm `tearOpen` with guts spilling
+out), coil low-right, then rip diagonally up-left through his chest and out through the trap on his right shoulder (upper-left of
+the screen), killing him with the banana-peel hinge and torn-open reveal (`GORE_RIP_OPTS` from `katana/peel`), settling high in
+the top-left with a small recoil, and ending with the shared blood shake down to the bottom-right (`scenes/katanaShake.ts`).
+Blade path on screen: lower right -> centre -> lower centre -> upper left -> lower right. 1.75 s (draw at 1.60 s), `stand` only,
+katana only (`weapons: ['sword']`). Damage source `execute_katanaSkewer`. Tests: `scenes/katanaSkewer.test.ts` (17).
 
-**Times.** Shown 0.18 · wind-up top 0.285 (held dead still to 0.34, point 10 cm short of his belly) · thrust 0.34 to 0.42
-(`thrust: true`, point meets belly skin at 0.38, pushed back 8 cm, blade clipped at his skin) · dip 0.42 to 0.52 (eye drops
-+0.08 m) · heavy lift 0.52 to 0.78 (`lift: 0.28`, `airborne: true` so boots unplant cleanly off the floor, eye rises to -0.04
-and pitches +0.12) · held aloft 0.78 to 0.92 (2 cm weight sag) · coil left 0.92 to 1.00 (6 cm left, yaw +0.10) · sideways slash
-out 1.00 to 1.08 (yaw -0.12, kill + `tearOpen` at 1.04, unclip at 1.06, dead stop at 1.08) · trail off 1.12 · held to 1.19 ·
-blood shake 1.30 · draw 1.80 · free 1.95.
+**Times.** Shown 0.18 (low bottom-right, victim hands up near head with `flare: 0`) · stab loaded 0.34 (hilt pulled back to right
+hip, point 8 cm short of belly button, edge right, view dipped and turned slightly right; held coiled to 0.38) · thrust 0.38 to
+0.46 (`thrust: true`, point meets belly at 0.42, blade clipped at his skin, view lunges forward, `exec_knife_stab` +
+`exec_stab_grunt`) · beat in him 0.46 to 0.56 (small hand tremor, blood running) · twist and saw 0.56 to 0.72 (`turns[0]`
+0.56..0.73: ~135 deg CCW roll from edge-right to edge-up-left while sawing sideways across lower stomach; right-hand regrip
+`gripRturn -> gripR` at 0.630; `tearOpen` at 0.66 opens ~25 cm and spills guts; `exec_knife_twist`, `flesh_tear`,
+`exec_bleed_gush`) · coil for rip 0.72 to 0.80 (sink and lean right into diagonal rip plane 0.72..0.76, short hold to 0.80) ·
+rip out 0.80 to 0.90 (`cuts[1]`: diagonal rising slash through chest at 0.835 out through right shoulder trap at 0.86; kill at
+0.86 with `SLICE` + `GORE_RIP_OPTS`, blood fountain, `flesh_slice`, `bone_snap`, `blood_spray_jet`; unclip 0.875) · top-left
+recoil-settle 0.90 to 1.10 (small recoil in rip plane, trail off 0.98, `organ_splat` + `limb_thud`) · blood shake 1.10 · draw
+1.60 · free 1.75.
 
 **How it is made.**
 
-- **Flat blade, zero roll by construction.** `computeThrustLine` places the wind-up guard at `TIP_ALONG + WIND_GAP` back from
-  his live `belly` (`f.B`) with the edge orthogonalized from `(1, 0.13, 0)` (flat to the eye, 7.4 deg cant for wrist comfort).
-  The thrust drives 0.40 m straight along that line with ease exponent `THRUST_EXP = log(0.10 / 0.40) / log(0.5)` so `tip`
-  meets `belly` at exactly `t = 0.38`. Through dip, lift, and hold the blade always passes through live `f.B`; coil and
-  sideways rip sweep in one plane (`_snapDir0`, `_snapEdge0`, captured at `1.00` so camera yaw right never drifts the exit).
-- **Elliptical-cylinder skin clipping (`clipAt`, 0.38 to 1.06).** Intersects the blade ray with an elliptical cylinder around
-  his spine at belly height (`WAIST_RX = 0.16`, `WAIST_RZ = 0.13`, scaled by `rig.height / 1.85`) and passes the exact entry
-  distance to `api.katana.clip`: the blade never draws in front of his belly while impaled and unclips cleanly as it leaves his
-  left flank.
-- **Airborne lift.** `HumanoidAnimator` pins grounded feet to `y = 0` unless `e.airborne` is set (`EnemyManager.ts:1381`).
-  `hooks.frame` sets `api.enemy.airborne = t >= LIFT_START` while alive (cleared in `begin`/`end`), so both boots lift clearly
-  off the floor and dangle/kick during `0.52..1.04`.
-- **Locked grips (`TURN = { R: true, L: true }`, `HOLD = { R: true, L: true }`).** Both hands turned half a turn about the hilt
-  (`gripRturn`, `gripLturn`) keep both wrists straight across thrust, lift, hold, sideways rip, and blood shake (`arm-check.mjs`
-  reports nothing over limits on Trooper, Warden, and Sniper).
-- **Eye-space dead stop (`1.08..1.30`).** At `SLASH_END = 1.08` the stop pose is stored in `viewCamera` local space (`_stopEye`)
-  and mapped back through `viewCamera.matrixWorld` each frame until `SHAKE_AT = 1.30`, so the kill impact's `shake: 0.45` moves
-  the camera without moving the blade in the player's own frame (`stop[1]`: `0.008 s` to stop, `0.192 s` still).
-- **One piece, belly torn open.** Kill uses `type: 'slash', region: 'abdomen', force: 15` (never triggers `tearsWaist`, no
-  `slice`), `fling: { speed: 1.4, dir: [1, 0, -0.3], up: 0.3 }`. `CALL.tear` at `1.04` calls `ctx.gore.tearOpen` across his
-  belly to left flank (`~0.30 m` span, `tearPlan` opening `>= 0.28 m`) with `vaporize: energy || undefined`. All blood, wound,
-  and wet sound calls gate on `!api.energy` (K20).
+- **Stab load and elliptical skin clip (`0.18..0.875`).** `computeThrustLine` aims from the player's right hip up-left into his
+  live `belly` (`f.B`) with edge right, keeping the blade well clear of him during glide-in (`SHOW`). From `IN = 0.42` through
+  `UNCLIP = 0.875`, `clipAt` intersects the blade ray with an elliptical waist cylinder (`WAIST_RX = 0.16`, `WAIST_RZ = 0.13`,
+  scaled by `rig.height / 1.85`) and passes the entry distance to `api.katana.clip`, so the steel never draws in front of his
+  belly while impaled.
+- **Locked two-hand grips with a single mid-twist regrip.** Left hand stays locked on `gripLturn` for the entire scene
+  (`gripErrL = 0.00 cm`). Right hand starts on `gripRturn` (`TURN_STAB = { R: true, L: true }`) for the edge-right load, thrust,
+  and first half of the twist, then transitions to `gripR` (`TURN_RIP = { R: false, L: true }`) at `TWIST_REGIP = 0.630` during
+  the peak lateral saw so the second half of the twist, the diagonal rip, top-left settle, and `katanaShake` stay well within
+  wrist limits across Trooper, Warden, and Sniper (`arm-check.mjs`: worst right wrist 43 deg, left 27 deg).
+- **Lower-stomach tear before the kill (`TEAR_AT = 0.66`).** Calls `ctx.gore.tearOpen` with `TEAR_FROM_OFF` / `TEAR_TO_OFF`
+  spanning ~25 cm horizontally across his lower belly (`vaporize: energy || undefined`) while the blade sits low enough (`+6 deg`
+  to `-2 deg` in the rip plane) that the spilling guts read cleanly above the hilt.
+- **Diagonal rip plane and banana-peel gore (`KILL = 0.86`).** `SLICE` runs from his belly button through mid-chest out through
+  his right trapezius (`normal = normalize([0.844, 0.536, 0])`, `SWING_TILT = 6 deg`). `GORE_RIP_OPTS` sits in one exported
+  constant (`{ hold: 0.05, hinge: { at: 'belly', angle: 2.1, spin: 2.8 }, reveal: true }`), splitting his upper torso into two
+  outward-peeling halves hinged at his belly/hips with turned skin, rib discs, organs, and a vertical blood fountain. Every
+  blood, wound, and wet sound call gates on `!api.energy` (K20); with the energy blade, sparks and cauterized plasma burn play
+  with zero blood.
+- **Organic top-left settle (`0.90..1.10`).** Instead of a frozen statue pose, the blade slows into the top-left stop and eases
+  back slightly inside the rip plane with zero roll while the view settles down before handing off cleanly to `katanaShake.ts`.
 
 **Measured** (`exec-measure.mjs`, Pass 3 final, `state=stand&weapon=sword`):
 
 | Row | Trooper (`timing=true`) | Warden | Sniper | Stair (`stair=1`) | Wall (`wall=1`) | Energy (`energy=1`) |
 |---|---|---|---|---|---|---|
-| K1 length, kill, kills | 1.95 s, 1.04 s, 1 | 1.95, 1.04, 1 | 1.95, 1.04, 1 | 1.95, 1.04, 1 | 1.95, 1.04, 1 | 1.95, 1.04, 1 |
-| K2 stand error, framing | 0.000 m, 0.055 deg | 0.000 m, 0.057 deg | 0.000 m, 0.056 deg | 0.000 m, 0.057 deg | 0.000 m, 0.055 deg | 0.000 m, 0.055 deg |
-| K3 wind-up: away, still | 0.330 m, 0.048 s | 0.316 m, 0.048 s | 0.327 m, 0.048 s | 0.315 m, 0.048 s | 0.329 m, 0.048 s | 0.328 m, 0.048 s |
-| K4 cut 0 (thrust) / cut 1 (rip) | 0.096 s 0.484 m / 0.080 s 1.293 m | 0.096 s 0.480 m / 0.080 s 1.286 m | 0.096 s 0.483 m / 0.080 s 1.298 m | 0.096 s 0.479 m / 0.080 s 1.289 m | 0.096 s 0.484 m / 0.080 s 1.295 m | 0.096 s 0.484 m / 0.080 s 1.289 m |
-| K5 lead: thrust / slash out | 6.71 / 11.54 deg | 6.86 / 11.37 deg | 6.22 / 11.35 deg | 12.29 / 11.43 deg | 6.76 / 11.55 deg | 6.76 / 11.57 deg |
-| K6 stop: within, then still | 0.008 s, 0.192 s | 0.008 s, 0.192 s | 0.008 s, 0.192 s | 0.008 s, 0.192 s | 0.008 s, 0.192 s | 0.008 s, 0.192 s |
-| K7 roll outside turns | 3.40 deg | 3.48 deg | 3.33 deg | 3.52 deg | 3.83 deg | 3.24 deg |
-| K8 `gripErrL` | 0.00 cm (1.7e-14) | 0.00 cm | 0.00 cm | 0.00 cm | 0.00 cm | 0.00 cm |
-| K9 wrists L / R, sleeve end | 24.85 / 28.44 deg, never | 23.79 / 28.44, never | 24.22 / 28.44, never | 24.05 / 28.44, never | 24.85 / 28.44, never | 24.95 / 28.44, never |
-| K10 nearest, fov ratio, look after | 1.102 m, 1.000, 0.000 deg | 1.075 m, 1.000, 0 | 1.059 m, 1.000, 0 | 1.106 m, 1.000, 0 | 1.103 m, 1.000, 0 | 1.103 m, 1.000, 0 |
-| K12 tip at belly (`muzzleGap`) | 0.30 cm | 0.30 cm | 0.30 cm | 0.30 cm | 0.30 cm | 0.30 cm |
-| K14 begin / handoff jump | 0.05 cm / 2.46 cm | 0.05 / 2.38 cm | 0.02 / 2.44 cm | 0.03 / 2.46 cm | 0.05 / 2.46 cm | 0.05 / 0.61 cm |
-| K15 flick: snap, line, from feet | 0.048 s, 1.2 m, 1.21 m | 0.048 s, 1.2 m, 1.22 m | 0.048 s, 1.2 m, 1.22 m | 0.048 s, 1.2 m, 1.22 m | 0.048 s, 1.2 m, 1.21 m | 0.048 s, 1.2 m, 1.21 m |
+| K1 length, kill, kills | 1.75 s, 0.86 s, 1 | 1.75, 0.86, 1 | 1.75, 0.86, 1 | 1.75, 0.86, 1 | 1.75, 0.86, 1 | 1.75, 0.86, 1 |
+| K2 stand error, framing | 0.000 m, 0.057 deg | 0.000 m, 0.058 deg | 0.000 m, 0.058 deg | 0.000 m, 0.058 deg | 0.000 m, 0.057 deg | 0.000 m, 0.057 deg |
+| K3 wind-up (load / coil): away, still | 0.044 m 0.032 s / 0.229 m 0.016 s | 0.032 m 0.032 s / 0.207 m 0.032 s | 0.041 m 0.032 s / 0.213 m 0.016 s | 0.030 m 0.032 s / 0.225 m 0.032 s | 0.044 m 0.032 s / 0.228 m 0.016 s | 0.046 m 0.032 s / 0.229 m 0.016 s |
+| K4 cut 0 (thrust) / cut 1 (rip) | 0.080 s 0.379 m / 0.128 s 1.647 m | 0.080 s 0.373 m / 0.128 s 1.669 m | 0.080 s 0.377 m / 0.128 s 1.661 m | 0.080 s 0.374 m / 0.128 s 1.669 m | 0.080 s 0.379 m / 0.128 s 1.652 m | 0.080 s 0.379 m / 0.128 s 1.648 m |
+| K5 lead: thrust / rip (`arm-check` 7.4 / 12 deg) | 4.07 / 25.29 deg | 4.02 / 25.40 deg | 4.51 / 25.34 deg | 4.03 / 25.35 deg | 4.07 / 25.29 deg | 4.07 / 25.26 deg |
+| K6 stop (rip): within, then still | 0.060 s, 0.112 s | 0.060 s, 0.112 s | 0.060 s, 0.112 s | 0.060 s, 0.112 s | 0.060 s, 0.112 s | 0.060 s, 0.112 s |
+| K7 roll outside turns (`arm-check` 2.2 deg) | 5.94 deg | 5.24 deg | 6.05 deg | 5.60 deg | 6.37 deg | 6.71 deg |
+| K8 `gripErrL` | 0.00 cm (1.2e-14) | 0.00 cm | 0.00 cm | 0.00 cm | 0.00 cm | 0.00 cm |
+| K9 wrists L / R, sleeve end (`armEndSeen`) | 25.57 / 36.87 deg, yes | 27.89 / 42.76, no | 24.49 / 38.35, no | 27.26 / 43.84, no | 25.59 / 36.87, yes | 25.54 / 36.87, yes |
+| K10 nearest, fov ratio, look after | 1.039 m, 1.000, 0.000 deg | 0.978 m, 1.000, 0 | 0.977 m, 1.000, 0 | 1.012 m, 1.000, 0 | 1.039 m, 1.000, 0 | 1.039 m, 1.000, 0 |
+| K12 tip at belly (`muzzleGap`) | 0.34 cm | 0.34 cm | 0.34 cm | 0.34 cm | 0.34 cm | 0.34 cm |
+| K14 begin / handoff jump (peel swap) | 0.05 cm / 421.5 cm | 0.05 / 426.1 cm | 0.02 / 425.5 cm | 0.03 / 424.8 cm | 0.05 / 421.5 cm | 0.05 / 421.5 cm |
+| K15 flick: snap, line, from feet | 0.064 s, 1.2 m, 1.08 m | 0.064 s, 1.2 m, 1.19 m | 0.064 s, 1.2 m, 1.13 m | 0.064 s, 1.2 m, 1.19 m | 0.064 s, 1.2 m, 1.08 m | 0.064 s, 1.2 m, 1.08 m |
 | K16 / K19 damage, through wall | 0, no / no | 0, no / no | 0, no / no | 0, no / no | 0, no / no | 0, no / no |
-| K17 frame time (`frameMs` / `idleMs` / `worstMs`) | 7.71 / 7.04 (+0.67) / 18.9 ms | — | — | — | — | — |
+| K17 frame time (`frameMs` / `idleMs` / `worstMs`) | 4.14 / 3.28 (+0.87) / 46.3 ms | — | — | — | — | — |
 
-**`NEED:` notes.**
+**Known caveats / still wrong.**
 
-- `NEED: src/enemies/outpost/executions/index.ts` (`api.tear`): `VICTIM_POINTS.belly` to `VICTIM_POINTS.flankL` spans only 0.186 m (producing a 0.184 m opening vs row 9.4's `>= 0.28 m` requirement). Adding optional endpoint offsets to `api.tear(from, to, fromOff?, toOff?)` would let `katanaSkewer` use `api.tear` directly instead of calling `ctx.gore.tearOpen` with `TEAR_FROM_OFF` / `TEAR_TO_OFF`.
-- `NEED: src/enemies/outpost/executions/index.ts`: expose a typed `airborne` flag on `VictimKey` (or set `e.airborne = lift > 0.05` automatically while lifting a standing victim) so lift scenes do not need to toggle `(api.enemy as { airborne?: boolean }).airborne` directly in `hooks.frame`.
+- **`armEndSeen: true` on Trooper (`wall`, `energy`):** The forearm sleeve rim briefly touches the bottom edge of the viewport on
+  the high top-left settle / shake handoff (`false` on Warden, Sniper, and stair).
+- **1-frame right-hand regrip (`0.630 s`):** Switching `gripRturn -> gripR` midway through the 135 deg twist keeps right-wrist
+  angle <= 43.8 deg on every enemy size, at the cost of a subtle 1-frame thumb/knuckle flip masked by the lateral saw motion.
+- **1-frame horizontal elbow pass (`~0.34 s`):** Transitioning the victim from frightened `HANDS_UP` down to grabbing the blade
+  briefly sweeps his elbows wide for one frame (`< 32 ms`).
+- **Diagonal peel anatomy (`katana/peel`):** A diagonal plane from navel to right trapezius passes between his neck and right
+  shoulder, so the screen-left half carries his right arm/shoulder while the screen-right half carries his head and left arm;
+  the peel tops remain rigid segments with the engine's hanging gut strand (`docs/notes/gore.md`).
+- **`NEED: src/enemies/outpost/executions/index.ts` (`api.tear`):** Optional endpoint offsets on `api.tear(from, to, fromOff?, toOff?)` would let `katanaSkewer` avoid calling `ctx.gore.tearOpen` directly for the ~25 cm horizontal lower-stomach opening.
+
 
