@@ -503,9 +503,16 @@ export interface CharacterInstance {
    */
   spawnSevered(boneIndex: number): SeveredLimb;
   /** CPU-skinned copy of the current pose in world space, for plane slicing. Caller owns the geometry. */
-  bakePose(bind?: boolean): THREE.BufferGeometry;
+  bakePose(bind?: boolean, keepSkinning?: boolean): THREE.BufferGeometry;
   /** CPU-skinned copy of internal anatomy (skeleton, organs, bowel, teeth) in world space for slice clipping. */
-  bakeInteriorPose?(opts?: { far?: boolean; skipOrgans?: number; skipBrain?: boolean }): THREE.BufferGeometry | null;
+  bakeInteriorPose?(opts?: {
+    far?: boolean;
+    skipOrgans?: number;
+    skipBrain?: boolean;
+    planePoint?: THREE.Vector3;
+    planeNormal?: THREE.Vector3;
+    keepSkinning?: boolean;
+  }): THREE.BufferGeometry | null;
   /** Returns the instance to its pool, restored to pristine state. */
   release(): void;
 }

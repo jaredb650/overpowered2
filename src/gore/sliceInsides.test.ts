@@ -404,15 +404,15 @@ describe('katana slice internals (Step 1)', () => {
     const prevInsides = SliceTuning.insides;
     SliceTuning.insides = true;
 
-    // Warm weld caches on one sacrificial cut first so measurements reflect steady-state combat slices.
+    // Warm weld caches and V8 JIT on 3 sacrificial cuts first so measurements reflect steady-state combat slices.
     camera.position.set(0, 1.5, 4);
-    const warmC = spawnHusk(0, 0);
-    gore.sliced.cut(warmC, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
-    warmC.root.removeFromParent();
-    gore.sliced.clear();
-
-    // Advance frame to start a clean benchmark frame.
-    ctx.time.tick(1 / 60);
+    for (let w = 0; w < 3; w++) {
+      const warmC = spawnHusk(0, 0);
+      gore.sliced.cut(warmC, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+      warmC.root.removeFromParent();
+      gore.sliced.clear();
+      ctx.time.tick(1 / 60);
+    }
 
     // 1) Measure single FULL cut (distance 4 m <= 14 m).
     camera.position.set(0, 1.5, 4);
@@ -473,11 +473,243 @@ describe('katana slice internals (Step 1)', () => {
       + `flat=${flatTotalMs.toFixed(2)}ms | 5-kill-flurry=${flurryTotalMs.toFixed(2)}ms (${flurryLods.join(',')})`,
     );
 
-    // Budget assertion: single full cut stays within generous CI headroom while reporting exact ms.
-    expect(fullTotalMs).toBeLessThan(25);
+    // Budget assertion: single full cut stays well within budget while reporting exact ms.
+    expect(fullTotalMs).toBeLessThan(20);
 
     for (const ch of flurryChars) ch.root.removeFromParent();
     gore.sliced.clear();
     SliceTuning.insides = prevInsides;
   });
 });
+
+describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
+  it('renders sliced skull interior with 3 material groups and dark wet bloody-red BackSide lining', () => {
+    gore.clear();
+    camera.position.set(0, 1.65, 2.2);
+    const c = spawnHusk();
+    const headPos = new THREE.Vector3().setFromMatrixPosition(c.bones[B.head]!.matrixWorld);
+    const pt = headPos.clone().add(new THREE.Vector3(0, 0.04, 0));
+    const n = new THREE.Vector3(0.2, 1, 0.12).normalize();
+    const halves = gore.sliced.cut(c, pt, n, makeDamage(pt));
+
+    const skullHalves = halves.filter(h => h.interior?.geometry.userData.hasSkullLining === true);
+    expect(skullHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of skullHalves) {
+      const geo = h.interior!.geometry;
+      expect(geo.groups.length).toBeGreaterThanOrEqual(2);
+      expect(geo.groups.some(g => g.materialIndex === 1)).toBe(true);
+      expect(geo.groups.some(g => g.materialIndex === 2)).toBe(true);
+      const mats = h.interior!.material as THREE.Material[];
+      expect(Array.isArray(mats)).toBe(true);
+      expect(mats.length).toBe(3);
+      const inner = mats[2]! as THREE.MeshPhysicalMaterial;
+      expect(inner.side).toBe(THREE.BackSide);
+      expect(inner.roughness).toBeLessThanOrEqual(0.3);
+      expect(inner.clearcoat).toBeGreaterThanOrEqual(0.85);
+      // Dark bloody red (red channel dominates, not bright white).
+      expect(inner.color.r).toBeGreaterThan(inner.color.g * 3);
+      expect(inner.color.r).toBeLessThan(0.35);
+    }
+
+    c.root.removeFromParent();
+    gore.clear();
+  });
+
+  it('culls uncut hand/foot extremity bones and far limb bones from bakeInteriorPose while keeping cut hands intact', () => {
+    const c = spawnHusk();
+    const fullUnculled = c.bakeInteriorPose({ keepSkinning: true })!;
+    expect(fullUnculled).not.toBeNull();
+    const unculledTris = fullUnculled.getIndex()!.count / 3;
+
+    const extBones = new Set<number>([B.handL, B.handR, B.footL, B.footR]);
+    const checkNoExtremities = (geo: THREE.BufferGeometry) => {
+      const si = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
+      const sw = geo.getAttribute('skinWeight') as THREE.BufferAttribute;
+      for (let i = 0; i < si.count; i++) {
+        for (let k = 0; k < 4; k++) {
+          const w = sw.array[i * 4 + k] as number;
+          if (w === 0) continue;
+          const b = si.array[i * 4 + k] as number;
+          expect(extBones.has(b)).toBe(false);
+        }
+      }
+    };
+
+    // Chest, head, and neck cuts never bake uncut hand/foot bones.
+    for (const y of [1.32, 1.55, 1.73]) {
+      const culled = c.bakeInteriorPose({
+        planePoint: new THREE.Vector3(0, y, 0),
+        planeNormal: new THREE.Vector3(0, 1, 0),
+        keepSkinning: true,
+      })!;
+      expect(culled).not.toBeNull();
+      expect(culled.getIndex()!.count / 3).toBeLessThan(unculledTris);
+      checkNoExtremities(culled);
+      culled.dispose();
+    }
+
+    // A cut passing directly through handL preserves handL vertices.
+    const handPos = new THREE.Vector3().setFromMatrixPosition(c.bones[B.handL]!.matrixWorld);
+    const handCut = c.bakeInteriorPose({
+      planePoint: handPos,
+      planeNormal: new THREE.Vector3(0, 1, 0),
+      keepSkinning: true,
+    })!;
+    expect(handCut).not.toBeNull();
+    const hSi = handCut.getAttribute('skinIndex') as THREE.BufferAttribute;
+    const hSw = handCut.getAttribute('skinWeight') as THREE.BufferAttribute;
+    let foundHandL = false;
+    for (let i = 0; i < hSi.count; i++) {
+      for (let k = 0; k < 4; k++) {
+        if ((hSw.array[i * 4 + k] as number) > 0 && (hSi.array[i * 4 + k] as number) === B.handL) {
+          foundHandL = true;
+          break;
+        }
+      }
+      if (foundHandL) break;
+    }
+    expect(foundHandL).toBe(true);
+
+    handCut.dispose();
+    fullUnculled.dispose();
+    c.root.removeFromParent();
+  });
+
+  it('coils hanging gut ropes inside the cavity, smoothly pays them out, and staggers organ/strand spawns in world time', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const spawnSpy = vi.spyOn(gore.chunks, 'spawn');
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
+    expect(halves.length).toBeGreaterThanOrEqual(2);
+
+    // During hold (0..0.14 s): zero organs spawned, zero hanging ropes.
+    stepSeconds(0.10);
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // Right across releaseAt (0.14 s -> 0.15 s): hanging ropes attach COILED with short initial segment,
+    // while organs (+0.03..0.075 s) have NOT blinked into existence on frame 0 yet!
+    stepSeconds(0.05);
+    const owner0 = halves.find(h => gore.ropes.hangingFrom(h.mesh) > 0);
+    expect(owner0).toBeDefined();
+    const segStart = gore.ropes.segmentOf(owner0!.mesh);
+    expect(segStart).toBeGreaterThan(0);
+    expect(segStart).toBeLessThan(0.03);
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // Advance 0.16 s (past staggered +0.03..0.075 s organ spawns, still paying out): organs spawn with gentle low/downward vy.
+    stepSeconds(0.16);
+    expect(spawnSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of spawnSpy.mock.calls) {
+      const vy = call[5] as number;
+      expect(vy).toBeLessThanOrEqual(0.2);
+      expect(vy).toBeGreaterThanOrEqual(-0.2);
+    }
+
+    // Advance 0.25 s more: payOut completes (segment grew >= 3.5x its coiled start length) and ropes survived ragdoll reanchor!
+    stepSeconds(0.25);
+    const activeOwner = owner0!.ragRoot ?? owner0!.mesh;
+    const segEnd = gore.ropes.segmentOf(activeOwner);
+    expect(segEnd).toBeGreaterThan(segStart * 3.5);
+
+    spawnSpy.mockRestore();
+    c.root.removeFromParent();
+    gore.clear();
+  });
+
+  it('hands off multi-bone sliced halves to live Rag after 0.14s hold + 0.16s slide, bends joints, locks cut loops, and cleans up cleanly', () => {
+    gore.clear();
+    const prevRag = SliceTuning.ragdoll;
+    SliceTuning.ragdoll = true;
+    camera.position.set(0, 1.5, 3.5);
+    const bodiesBefore = physics.world.bodies.len();
+
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
+    expect(halves.length).toBeGreaterThanOrEqual(2);
+
+    // Phase 1 (0..0.14 s) & Phase 2 (0.14..0.30 s): still rigid bodies, no Rag yet.
+    stepSeconds(0.22);
+    expect(halves.every(h => h.rag === null)).toBe(true);
+
+    // Phase 3 (> 0.30 s): both multi-bone waist halves hand off to live multi-bone Rag!
+    stepSeconds(0.14);
+    const ragged = halves.filter(h => h.rag !== null);
+    expect(ragged.length).toBeGreaterThanOrEqual(2);
+    for (const h of ragged) {
+      expect(h.rag!.parts.length).toBeGreaterThanOrEqual(2);
+      expect(h.body).toBeNull();
+      expect(h.skinMesh).not.toBeNull();
+      expect(h.interiorSkin).not.toBeNull();
+      expect(h.skeleton).not.toBeNull();
+
+      // Zero-tear cut-loop lock: every vertex in cutLoopVertices has 100% weight on a single bone.
+      const cutLoop = h.side.cutLoopVertices;
+      expect(cutLoop).toBeDefined();
+      const sw = h.skinMesh!.geometry.getAttribute('skinWeight') as THREE.BufferAttribute;
+      for (let i = 0; i < cutLoop!.length; i++) {
+        if (!cutLoop![i]) continue;
+        expect(sw.array[i * 4]).toBe(255);
+        expect(sw.array[i * 4 + 1]).toBe(0);
+        expect(sw.array[i * 4 + 2]).toBe(0);
+        expect(sw.array[i * 4 + 3]).toBe(0);
+      }
+    }
+
+    // Hanging gut ropes were re-anchored onto ragRoot (all 3 preserved).
+    const reanchoredRopes = ragged.reduce((acc, h) => acc + gore.ropes.hangingFrom(h.ragRoot!), 0);
+    expect(reanchoredRopes).toBe(3);
+
+    // Record initial local bone quaternions right after handoff, then simulate 0.8 s and verify real joint articulation!
+    const initQuats = ragged.map(h => h.ragBones!.map(b => b.quaternion.clone()));
+    stepSeconds(0.8);
+    let maxJointBendRad = 0;
+    for (let hi = 0; hi < ragged.length; hi++) {
+      const h = ragged[hi]!;
+      const bones = h.ragBones!;
+      for (const part of h.rag!.parts) {
+        if (part.bone === h.rag!.parts[0]!.bone) continue; // skip chain root
+        const q0 = initQuats[hi]![part.bone]!;
+        const q1 = bones[part.bone]!.quaternion;
+        const dot = Math.min(1, Math.abs(q0.dot(q1)));
+        const angle = 2 * Math.acos(dot);
+        if (angle > maxJointBendRad) maxJointBendRad = angle;
+      }
+    }
+    const maxDeg = (maxJointBendRad * 180) / Math.PI;
+    console.log(`[sliceInsides ragdoll] maxJointBend=${maxDeg.toFixed(1)}deg across ${ragged.length} halves`);
+    expect(maxJointBendRad).toBeGreaterThan(0.2);
+
+    // Head cut: single-bone skullcap stays rigid, multi-bone body hands off to Rag.
+    const cHead = spawnHusk(1.6, 0);
+    const headPos = new THREE.Vector3().setFromMatrixPosition(cHead.bones[B.head]!.matrixWorld);
+    const headPt = headPos.clone().add(new THREE.Vector3(0, 0.04, 0));
+    const headHalves = gore.sliced.cut(cHead, headPt, new THREE.Vector3(0.2, 1, 0.12).normalize(), makeDamage(headPt));
+    stepSeconds(0.36);
+    expect(headHalves.some(h => h.rag === null)).toBe(true);
+    expect(headHalves.some(h => h.rag !== null && h.rag.parts.length >= 2)).toBe(true);
+
+    // Disabling SliceTuning.ragdoll (?slicerag=0) keeps all halves rigid.
+    SliceTuning.ragdoll = false;
+    const cNoRag = spawnHusk(-1.6, 0);
+    const ptNoRag = new THREE.Vector3(-1.6, 1.03, 0);
+    const noRagHalves = gore.sliced.cut(cNoRag, ptNoRag, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(ptNoRag));
+    stepSeconds(0.4);
+    expect(noRagHalves.every(h => h.rag === null)).toBe(true);
+    SliceTuning.ragdoll = prevRag;
+
+    // Cleanup disposes every Skeleton + Rag + Rapier body with zero leaks.
+    const skelSpies = ragged.map(h => vi.spyOn(h.skeleton!, 'dispose'));
+    gore.clear();
+    for (const s of skelSpies) expect(s).toHaveBeenCalledTimes(1);
+    expect(gore.sliced.count).toBe(0);
+    expect(physics.world.bodies.len()).toBe(bodiesBefore);
+
+    c.root.removeFromParent();
+    cHead.root.removeFromParent();
+    cNoRag.root.removeFromParent();
+  });
+});
+
