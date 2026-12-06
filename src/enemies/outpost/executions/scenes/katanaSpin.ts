@@ -38,6 +38,19 @@ export const TURN_START = 0.36;
 export const CUT_START = 0.62;
 export const CRESCENT_AT = 0.68;
 export const CUT_END = 0.74;
+/**
+ * He stops trembling once the spin has turned the look off him (he leaves the screen about 0.455), so he is still for the
+ * precut: gore reuses it only if nothing of him has moved 2 cm since.
+ */
+export const FREEZE = 0.46;
+/** How much he trembles once frozen: a shiver, never a dummy (gore's 2 cm allows it). */
+export const FROZEN_TREMBLE = 0.3;
+/**
+ * Gore works his cut out ahead (`api.precut`), with him still and behind the player (the look turned about 180 degrees), over the
+ * frames before the kill, so the kill frame only lets the halves go. It used to be called at `COIL_END` and never taken:
+ * he trembled 5 cm off that pose by the kill.
+ */
+export const PRECUT_AT = 0.55;
 /** Hold the stopped blade in world space until the look begins easing level (`killAt + 0.15`), then ride with the look. */
 export const HELD = KILL + 0.15; // 0.85
 export const TRAIL_END = 0.86;
@@ -288,16 +301,18 @@ const katanaSpin: ExecScene = {
     { t: 0.06, shape: { ...HANDS_UP, bend: -0.04, head: -0.10, tremble: 1.8 }, rate: 14 },
     { t: COIL_START, shape: { ...HANDS_UP, bend: -0.04, head: -0.14, tremble: 1.8 }, rate: 16 },
     { t: TURN_START, shape: { ...HANDS_UP, bend: -0.04, head: -0.25, tremble: 2.2 }, rate: 12 },
-    { t: KILL - 0.10, shape: { ...HANDS_UP, bend: -0.04, head: -0.25, tremble: 1.0 }, rate: 9 },
+    // Frozen with fear while the look is off him, still enough for the precut (a shiver only) through the kill.
+    { t: FREEZE, shape: { ...HANDS_UP, bend: -0.04, head: -0.25, tremble: FROZEN_TREMBLE }, rate: 24 },
+    { t: KILL - 0.10, shape: { ...HANDS_UP, bend: -0.04, head: -0.25, tremble: FROZEN_TREMBLE }, rate: 24 },
   ],
   cues: [
     { t: 0.05, say: 'victim' },
     { t: 0.22, sound: 'gear_rustle', volume: 0.7 },
-    { t: COIL_END, call: 'precut' },
     { t: TURN_START, call: 'trailOn' },
     { t: 0.40, sound: 'katana_tornado' },
     { t: 0.40, call: SHAKE_CALL.energySwing },
     { t: 0.40, fov: [4, 0.30] },
+    { t: PRECUT_AT, call: 'precut' },
     // The waist cut's swing, peaking as the blade goes through him at KILL.
     ...swingCues(KILL, 'katana_swing_heavy'),
     { t: CRESCENT_AT, call: 'crescent' },

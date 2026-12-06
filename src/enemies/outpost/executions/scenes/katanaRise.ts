@@ -61,6 +61,16 @@ export const READY = 0.27;
 export const WIND = 0.4;
 /** The cut starts. */
 export const CUT = 0.46;
+/**
+ * Gore works his cut out ahead (`api.precut`): at the top of the wind-up, with him gone still, 8 frames before the kill, so
+ * the kill frame only lets the halves go. He holds still from here (gore reuses the precut only if nothing of him has
+ * moved 2 cm since).
+ */
+export const PRECUT_AT = 0.44;
+/** He stops trembling: frozen with fear as the blade goes back (`PRECUT_AT` needs him still to the kill). */
+export const FREEZE = 0.34;
+/** How much he trembles once frozen: a shiver, never a dummy (gore's 2 cm allows it). */
+export const FROZEN_TREMBLE = 0.3;
 /** The cutting part enters at his left hip. */
 export const HIP = 0.5;
 /** The blade crosses the middle of his chest: the kill. */
@@ -457,7 +467,9 @@ function frame(api: SceneApi, t: number): void {
 
 /** The energy blade's sparks. */
 const SPARK = 0x8fe6ff;
-const CALL = { trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff' } as const;
+const CALL = {
+  precut: 'rise:precut', trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff',
+} as const;
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_spray_jet', 'katana_energy_sear'];
 /** The way the blade goes through him, his body axes: up, to his right, a little back. */
@@ -469,6 +481,10 @@ function cue(api: SceneApi, name: string): void {
   if (shakeCue(api, name)) return;
   const { ctx, energy } = api;
   switch (name) {
+    case CALL.precut:
+      // The kill's own plane, as the kill will ask for it: the kill frame then takes the cut ready made.
+      api.precut([SLICE]);
+      break;
     case CALL.trailOn:
       api.katana.trail(true);
       break;
@@ -543,6 +559,7 @@ const cues: readonly Cue[] = [
   { t: 0.26, sound: 'gear_rustle' },
   // The rising cut's swing, peaking as the blade goes through him at KILL.
   ...swingCues(KILL, 'katana_swing_heavy'),
+  { t: PRECUT_AT, call: CALL.precut },
   { t: CUT, call: CALL.trailOn },
   { t: 0.51, call: CALL.crescent },
   { t: KILL, shake: 0.35 },
@@ -588,7 +605,9 @@ const scene: ExecScene = {
     { t: 0.06, shape: { ...HANDS_UP, bend: -0.04, head: -0.1, tremble: 1.8 }, rate: 14 },
     // Leaning back from the blade as it goes down and back.
     { t: 0.2, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: 1.8 }, rate: 16 },
-    { t: WIND, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: 2.2 }, rate: 16, pull: -0.04 },
+    // Then frozen with fear as the blade goes back: still enough for the precut (a shiver only) through the kill.
+    { t: FREEZE, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: FROZEN_TREMBLE }, rate: 24, pull: -0.03 },
+    { t: WIND, shape: { ...HANDS_UP, bend: -0.1, head: -0.2, tremble: FROZEN_TREMBLE }, rate: 24, pull: -0.04 },
   ],
   cues,
   kill: {

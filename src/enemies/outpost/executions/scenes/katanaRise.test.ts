@@ -23,9 +23,11 @@ import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { REACH, bodyDir, checkScene, sampleCamera, type Body, type SceneApi, type V3 } from '../scene';
+import { precutDrift } from '../precutCheck';
+import { KatanaSlice } from '../../../../gore/sliced';
 import rise, {
   CALL_SOUNDS, CUT, DRAW, HELD, HIP, HIP_DOWN, HIP_OFF, HOLD, KILL, LEFT_FROM, LEFT_ON, LENGTH, LINE, MONO_ALONG, MONO_EDGE, PART,
-  PASS_MAX, PASS_MIN, READY, SHAKE_AT, SHOW, SKIN, SLICE, STOP, SWING_NORMAL, SWING_TILT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, WIND,
+  PASS_MAX, PASS_MIN, READY, SHAKE_AT, SHOW, SKIN, SLICE, STOP, SWING_NORMAL, SWING_TILT, TIP_ALONG, TRAIL_OFF, TUNE, TURN, WIND, FREEZE, FROZEN_TREMBLE, PRECUT_AT,
   clipAt, riseFrame, risePose, through, type PlaneKey,
 } from './katanaRise';
 import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
@@ -160,22 +162,43 @@ describe('the rising split: its numbers', () => {
     expect(rise.cues.find(c => 'kick' in c)).toEqual({ t: KILL, kick: [0.04, 0.02] });
   });
 
-  it('his pose: flare 0 on every key, fists up beside his head, afraid, leaning back; still for the last 0.10 s (K11)', () => {
+  it('his pose: flare 0 on every key, fists up beside his head, afraid, leaning back; frozen for the precut; still for the last 0.10 s (K11)', () => {
     for (const k of rise.victim) {
       expect(k.shape.flare).toBe(0);
       expect(k.shape.hands).toBe(1);
       expect(k.shape.x!).toBeLessThanOrEqual(0.16);
-      // Never a dummy standing dead still.
-      expect(k.shape.tremble!).toBeGreaterThanOrEqual(1);
+      // Never a dummy standing dead still: trembling, and once frozen with fear, still shivering.
+      expect(k.shape.tremble!).toBeGreaterThanOrEqual(k.t >= FREEZE ? FROZEN_TREMBLE : 1);
       expect(k.shape.tremble!).toBeLessThanOrEqual(2.5);
       expect(k.t).toBeLessThanOrEqual(KILL - 0.1);
     }
+    // Afraid and trembling until he freezes as the blade goes back, before the precut.
+    expect(rise.victim.filter(k => k.t < FREEZE).every(k => k.shape.tremble! >= 1.8)).toBe(true);
+    expect(FREEZE).toBeLessThan(PRECUT_AT);
+    expect(FROZEN_TREMBLE).toBeGreaterThan(0);
     const last = rise.victim[rise.victim.length - 1]!;
     expect(last.t).toBe(WIND);
     expect(last.pull).toBe(-0.04);
     expect(last.shape.bend).toBe(-0.1);
     expect(last.shape.head).toBe(-0.2);
-    expect(last.shape.tremble).toBe(2.2);
+    expect(last.shape.tremble).toBe(FROZEN_TREMBLE);
+  });
+
+  it('prepares the cut ahead: precut on the kill\'s own plane at the top of the wind-up, 4 frames and more before the kill', () => {
+    const at = rise.cues.filter(c => 'call' in c && c.call === 'rise:precut').map(c => c.t);
+    expect(at).toEqual([PRECUT_AT]);
+    expect(PRECUT_AT).toBeGreaterThanOrEqual(WIND);
+    expect(KILL - PRECUT_AT).toBeGreaterThanOrEqual(4 / 60);
+    for (let i = 1; i < rise.cues.length; i++) expect(rise.cues[i]!.t).toBeGreaterThanOrEqual(rise.cues[i - 1]!.t);
+  });
+
+  it('he stays within gore\'s 2 cm of the precut pose to the kill, so the kill frame takes it (stand and kneel, Trooper and Brute)', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      for (const type of ['trooper', 'brute'] as const) {
+        const moved = precutDrift(rise, body, PRECUT_AT, KILL, type);
+        expect(moved, `${body} ${type}: ${(moved * 100).toFixed(2)} cm`).toBeLessThanOrEqual(KatanaSlice.poseSlack * 0.75);
+      }
+    }
   });
 
   it('the eye sinks 0.09 m and more in the wind-up and rises 0.14 m and more through the cut; level again by the shake (9.4, K2, K10)', () => {

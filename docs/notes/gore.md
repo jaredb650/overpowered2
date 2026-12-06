@@ -925,6 +925,16 @@ goes after 6 s or when his body leaves the scene. **For the scene builders:** a 
 and the kill throws the work away, so `precut` goes after the last move (the plan's thousand cuts calls it at 0.86 s, before
 the shudder at 1.08: measure the shudder, or call it again after).
 
+**Spread over frames** (2026-12-06). A precut is never stepped on the frame it is made (that frame has the bake), and a
+one-plane cut with his real insides is two steps: his body (`cutMesh`), then his insides baked and cut to match
+(`cutInterior`; `CutJob.outer` holds the body's cut between them). So the bake, the body's cut and the insides' land on three
+frames; a slice that finishes the job at once runs both steps in the same call, as before. On the RTX 4090 machine (rise and
+spin cut, stand, one run each): the precut's own frame 33 ms (its call about 17 ms, of which about 7 ms is the rig's weld
+table on the first cut of a rig, kept after), the body's cut 12 to 17 ms, the insides 9 to 15 ms. Tests:
+`sliceInsides.test.ts`, "a one-plane precut with his insides is three frames". The scene tests check a precut will be taken
+with `executions/precutCheck.ts` (`precutDrift`: how far the man moves from the precut to the kill on the scene's own
+posture keys).
+
 **The hold and the parting** (`sliceOpts.hold`, `part`, `slide`). `hold` is 0.14 s (the plain one) to `holdMax` 0.6. A hold
 longer than the plain one is held still: the pieces are kinematic bodies with no gravity and no speed until they let go, then
 turn dynamic (`Half.still`; a plain hold keeps its 0.12 of gravity as before). `part` (default 0.55 m/s, across the cut) and

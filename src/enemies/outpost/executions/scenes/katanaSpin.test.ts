@@ -17,11 +17,13 @@ import { isSound } from '../index';
 import { SCENES } from '../registry';
 import { armCheck } from '../armCheck';
 import { checkScene, type Cue, type SceneApi } from '../scene';
+import { precutDrift } from '../precutCheck';
+import { KatanaSlice } from '../../../../gore/sliced';
 import { ExecHands } from '../../../../weapons/viewmodels/execution';
 import katanaSpin, {
   CALL_SOUNDS, COIL_ALPHA, COIL_END, COIL_START, CRESCENT_AT, CUT_END, CUT_START, DRAW, END_ALPHA, EXTEND_END,
   EXTEND_START, HELD, HOLD_SECS, KILL, KILL_ALPHA, LENGTH, PROP_HIDE, PROP_SHOW, SHAKE, SHAKE_CALL, SHAKE_SOUNDS,
-  SHAKE_START, SLICE_PLANE, TRAIL_ALPHA, TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha,
+  SHAKE_START, SLICE_PLANE, TRAIL_ALPHA, FREEZE, FROZEN_TREMBLE, PRECUT_AT, TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha,
   camYawOffset,
 } from './katanaSpin';
 import { SWING_PEAK } from './katanaShake';
@@ -68,6 +70,25 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
     expect(katanaSpin.kill?.slice).toEqual(SLICE_PLANE);
     expect(katanaSpin.kill?.hold).toBeCloseTo(HOLD_SECS, 6);
     expect(HOLD_SECS).toBeCloseTo(0.30, 6);
+  });
+
+  it('prepares the cut ahead while the look is off him, and he stays within gore\'s 2 cm of that pose to the kill (stand and kneel, Trooper and Brute)', () => {
+    const at = katanaSpin.cues.filter(c => 'call' in c && c.call === 'precut').map(c => c.t);
+    expect(at).toEqual([PRECUT_AT]);
+    expect(FREEZE).toBeLessThan(PRECUT_AT);
+    expect(KILL - PRECUT_AT).toBeGreaterThanOrEqual(4 / 60);
+    // The look is turned more than 90 degrees off him when he freezes and when the cut is prepared.
+    expect(Math.abs(camYawOffset(FREEZE + 0.02))).toBeGreaterThan(Math.PI / 4);
+    expect(Math.abs(camYawOffset(PRECUT_AT))).toBeGreaterThan(Math.PI / 2);
+    for (let i = 1; i < katanaSpin.cues.length; i++) expect(katanaSpin.cues[i]!.t).toBeGreaterThanOrEqual(katanaSpin.cues[i - 1]!.t);
+    for (const body of ['stand', 'kneel'] as const) {
+      for (const type of ['trooper', 'brute'] as const) {
+        const moved = precutDrift(katanaSpin, body, PRECUT_AT, KILL, type);
+        expect(moved, `${body} ${type}: ${(moved * 100).toFixed(2)} cm`).toBeLessThanOrEqual(KatanaSlice.poseSlack * 0.75);
+      }
+    }
+    // Trembling while he can see it coming; a shiver once frozen, never a dummy.
+    for (const k of katanaSpin.victim) expect(k.shape.tremble ?? 0).toBeGreaterThanOrEqual(k.t >= FREEZE ? FROZEN_TREMBLE : 1);
   });
 
   it('keeps victim elbows tucked (flare 0 on every key) and uses only catalog sounds', () => {

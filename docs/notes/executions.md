@@ -1115,6 +1115,23 @@ frame). To switch a scene on: add `smooth: true`, and mark each still beat and s
 `executions/smooth.test.ts` (7); a scene can hold itself to it with a check that no key that is not a `hold` is a stop (see
 `katanaDraw.test.ts`, "no key that is not a hold is a stop").
 
+**Precut on every katana cut that parts him** (2026-12-06). The rising split and the spin cut prepare their cut ahead like the
+thousand cuts and the gut and rip (`api.precut` on the kill's own plane), and the man goes still for it, since gore throws a
+precut away if anything of him moves 2 cm before the kill:
+
+- **Rising split:** `PRECUT_AT` 0.44, at the top of the wind-up while the blade is still (8 frames before the kill). He freezes
+  with fear as the blade goes back (`FREEZE` 0.34: tremble 2.2 to `FROZEN_TREMBLE` 0.3, rate 24), so he moves 0.5 to 0.75 cm
+  from the precut to the kill (Trooper, Brute, Warden, standing and kneeling; `precutDrift`).
+- **Spin cut:** `PRECUT_AT` 0.55, with the look turned about 180 degrees off him; he freezes at 0.46 (the look leaves him at
+  about 0.455) and is back on the screen at about 0.645 shivering, not trembling. It used to call `precut` at `COIL_END`
+  (0.32) and never take it: he trembled 2.9 to 4.1 cm off that pose by the kill (5.2 cm measured in the browser). Now 0.8 to
+  1.4 cm.
+- **Kill frame** (gore's slice call on the kill frame, real clock, the RTX 4090 machine, one run each): rise 43.8 ms fresh,
+  now 5.9 to 6.2 ms from the precut (kneel 6.1); spin 19 ms fresh, now 2.6 to 3.9. The whole kill frame (render, blood, the
+  new pieces drawn) 66 ms then 32 ms for the rise, 41 then 23 ms for the spin. The halves still hold, then part, with their
+  insides (`Half.interior`) and the spill planned.
+- Still seen: a 55 to 62 ms frame about 0.2 s into both scenes (the katana first shown), not from the cut.
+
 **Which scenes are smooth** (2026-12-06; `smooth.test.ts` checks it): every katana scene but the disarm (being rebuilt):
 the quiet draw, the stab, the beheading, the gut and rip, the thousand cuts, the rising split and the spin cut. What each
 needed beyond the flag:

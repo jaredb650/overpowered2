@@ -226,6 +226,11 @@ class CutJob {
   insides: { plan: SliceSpillPlan; skipOrgans: number; skipBrain: boolean; cavity: ReturnType<typeof buildCavityOptions> } | null = null;
   intAbove: (THREE.BufferGeometry | null)[] | null = null;
   intBelow: (THREE.BufferGeometry | null)[] | null = null;
+  /**
+   * A cut with his insides is two steps on the first plane: his body (`cutMesh`), then his insides baked and cut to match
+   * (`cutInterior`), so a precut spreads them over two frames. The body's cut waits here between them.
+   */
+  outer: CutResult | null = null;
   constructor(
     readonly char: CharacterInstance,
     readonly planes: CutPlane[],
@@ -250,6 +255,8 @@ class CutJob {
     for (const p of this.pieces) p.geometry.dispose();
     this.pieces = [];
     this.first = null;
+    for (const s of [...(this.outer?.above ?? []), ...(this.outer?.below ?? [])]) s.geometry.dispose();
+    this.outer = null;
     for (const g of this.intAbove ?? []) g?.dispose();
     for (const g of this.intBelow ?? []) g?.dispose();
     this.intAbove = this.intBelow = null;
@@ -2019,7 +2026,9 @@ export class SliceField {
         this.jobs.splice(i, 1);
         continue;
       }
-      if (!job.finished) this.stepJob(job);
+      // Not on the frame it was made: that frame has his body's bake (`newJob`); so a precut spreads over the bake, his body's
+      // cut and his insides' on three frames.
+      if (!job.finished && now > job.born) this.stepJob(job);
     }
     for (let i = this.peelJobs.length - 1; i >= 0; i--) {
       const job = this.peelJobs[i]!;
@@ -2074,6 +2083,23 @@ export class SliceField {
   /** One plane of a job: the first cuts the baked body, each next one every piece so far. */
   private stepJob(job: CutJob): void {
     const plane = job.planes[job.done]!;
+    if (job.done === 0 && job.outer) {
+      // The second step of a cut with his insides: his posed insides cut on the same plane, each half's in its own frame.
+      const result = job.outer;
+      const ins = job.insides!;
+      job.outer = null;
+      const interior = job.char.bakeInteriorPose!({ skipOrgans: ins.skipOrgans, skipBrain: ins.skipBrain, planePoint: plane.point, planeNormal: plane.normal });
+      if (interior) {
+        const cut = cutInterior(interior, plane.point, plane.normal, result, { headCenter: ins.cavity.headCenter, headRadius: ins.cavity.headRadius });
+        job.intAbove = cut.above;
+        job.intBelow = cut.below;
+        interior.dispose();
+      }
+      job.done = 1;
+      job.first = result;
+      job.pieces = [...result.above, ...result.below];
+      return;
+    }
     if (job.done === 0) {
       const geometry = job.geometry!;
       const ins = job.insides;
@@ -2086,24 +2112,21 @@ export class SliceField {
         hips.y += job.char.rig.height * 0.1;
         (plane.point as THREE.Vector3).copy(hips);
         result = cutMesh(geometry, hips, plane.normal, job.machine ? [] : this.crossings(job.char, hips, plane.normal), job.weld);
-      } else if (ins) {
-        // His posed insides cut on the same plane, each half's in its own frame.
-        const interior = job.char.bakeInteriorPose!({ skipOrgans: ins.skipOrgans, skipBrain: ins.skipBrain, planePoint: plane.point, planeNormal: plane.normal });
-        if (interior) {
-          const cut = cutInterior(interior, plane.point, plane.normal, result, { headCenter: ins.cavity.headCenter, headRadius: ins.cavity.headRadius });
-          job.intAbove = cut.above;
-          job.intBelow = cut.below;
-          interior.dispose();
-        }
       }
       geometry.dispose();
       job.geometry = null;
-      job.done = 1;
       if (result.above.length === 0 || result.below.length === 0) {
+        job.done = 1;
         for (const s of [...result.above, ...result.below]) s.geometry.dispose();
         job.failed = true;
         return;
       }
+      if (job.insides) {
+        // His insides on the next step (the same frame when the slice finishes the job at once).
+        job.outer = result;
+        return;
+      }
+      job.done = 1;
       job.first = result;
       job.pieces = [...result.above, ...result.below];
       return;
