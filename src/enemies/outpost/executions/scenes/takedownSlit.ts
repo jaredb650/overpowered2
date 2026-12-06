@@ -88,7 +88,7 @@ const deg = (d: number): number => (d * Math.PI) / 180;
  * so twist about the blade (`gunRoll`) stays near 0°.
  */
 const PLANE_TILT = deg(-4);
-const SIDE_ROLL = deg(-118);
+const SIDE_ROLL = deg(-130);
 const _base = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), PLANE_TILT);
 const _side = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), SIDE_ROLL);
 const _ry = new THREE.Quaternion();
@@ -129,7 +129,7 @@ const YAW_MID = deg(81);
 const YAW_FOLLOW = deg(68);
 const YAW_DROP = deg(60);
 
-const LOW_R: V3 = [0.34, -0.72, -0.30];
+const LOW_R: V3 = [0.34, -0.56, -0.34];
 const READY_R: V3 = [0.34, -0.26, -0.30];
 const AROUND_R: V3 = [0.38, 0.00, -0.44];
 const PLACE_R: V3 = [0.22, 0.01, -0.50];

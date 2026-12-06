@@ -153,8 +153,8 @@ const PITCH_WIND = deg(-22);
 const PITCH_PLUNGE = deg(-26);
 const PITCH_PULL = deg(-20);
 
-const LOW_R: V3 = [0.28, -0.72, -0.30];
-const HIP_R: V3 = [0.26, -0.32, -0.30];
+const LOW_R: V3 = [0.28, -0.56, -0.36];
+const HIP_R: V3 = [0.28, -0.28, -0.36];
 const RISE_R: V3 = [0.24, -0.04, -0.33];
 const WIND_R: V3 = [0.16, 0.08, -0.38];
 const PLUNGE_R: V3 = [0.14, -0.10, -0.42];
