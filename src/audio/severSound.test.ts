@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isKatanaSource, severSound } from './severSound';
+import { isKatanaExecution, isKatanaSource, severSound } from './severSound';
 
 describe('the sound of a limb coming off, the same on every screen', () => {
   it('the katana chops a limb and beheads at the neck, with any of its moves', () => {
@@ -25,5 +25,12 @@ describe('the sound of a limb coming off, the same on every screen', () => {
     expect(isKatanaSource('sword_wave')).toBe(true);
     expect(isKatanaSource('sword_deflect')).toBe(false);
     expect(isKatanaSource('swordfish')).toBe(false);
+  });
+
+  it('knows a katana execution, whose scene plays its own cut', () => {
+    expect(isKatanaExecution('execute_katanaRise')).toBe(true);
+    expect(isKatanaExecution('execute_katanaBehead')).toBe(true);
+    expect(isKatanaExecution('execute_knife')).toBe(false);
+    expect(isKatanaExecution('sword')).toBe(false);
   });
 });

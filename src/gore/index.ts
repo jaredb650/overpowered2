@@ -64,7 +64,7 @@ import { bonesFor, type BoneThrow } from './bonekit';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import type { CutPlane } from './sliced';
-import { isKatanaSource } from '../audio/severSound';
+import { isKatanaExecution, isKatanaSource } from '../audio/severSound';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -4167,7 +4167,8 @@ export class Gore implements GoreSystem {
       // The katana's own cut through (Melee leaves a slicing kill's sound to this, so every screen hears it as the body
       // parts); its energy blade's is the hiss below. Anything else that slices keeps the old blade sound.
       const katana = isKatanaSource(damage.source);
-      if (!katana) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+      // A katana execution plays its own cut (its scene, the katana's set): nothing here over it.
+      if (!katana && !isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
       // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
       else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: 0.04 });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
