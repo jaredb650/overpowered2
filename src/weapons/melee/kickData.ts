@@ -2,9 +2,9 @@
  * Every kick's numbers, in one place (kicks-and-parkour plan, docs/proposals/kick-parkour.md, 4.2). Numbers only: no
  * three.js and no imports from the game, so the animation files, the measurements and the tests can all read them.
  *
- * Today's moves (`KICK` to `BACK_KICK`) keep today's `duration`, `impactAt` and `liveEnd`; `chamberEnd` (the moment the
- * wind-up is complete, plan 3.15) is new on every block. K1 moves today's hits to land after it. The new moves' blocks
- * (`DASH_KICK` to `SPRING_OFF`) carry the plan's numbers (3.5 to 3.9, 3.14) and are not played by the game yet.
+ * Every move's times are the plan's table (3.15): `chamberEnd` is the moment the wind-up is complete, and the hit lands
+ * 0.03 to 0.05 s after it (C1), so a kick has a knee-up the eye can see. The new moves' blocks (`DASH_KICK` to
+ * `SPRING_OFF`) carry the plan's numbers (3.5 to 3.9, 3.14).
  *
  * `Kick.ts` re-exports all of it, so older imports from `melee/Kick` keep working.
  */
@@ -12,13 +12,13 @@ import type { KickMove } from '../../core/gameplay';
 
 export const KICK = {
   /** Total kick animation duration (seconds) — swift, snapping Sparta thrust. */
-  duration: 0.28,
-  /** Seconds after press when the boot first connects. */
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.32,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.05,
-  impactAt: 0.04,
+  /** Seconds after press when the boot first connects. */
+  impactAt: 0.09,
   /** Seconds after press when the active strike window closes. */
-  liveEnd: 0.14,
+  liveEnd: 0.17,
   /** Brief recovery gap after the kick finishes before another can begin. */
   cooldown: 0.07,
   /** Forward clearing reach from the player's eye (meters, plus target body radius). */
@@ -49,7 +49,7 @@ export const STOMP = {
   /** Total stomp animation duration (seconds) — clearly readable hoist, slam, and skull crush-grind. */
   duration: 0.42,
   /** Seconds into the animation when the heel slams down onto the skull right inside the lower-center frame. */
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.10,
   impactAt: 0.14,
   /** Recovery gap after a stomp finishes. */
@@ -81,11 +81,11 @@ export const STOMP = {
 } as const;
 
 export const DIVE_KICK = {
-  duration: 0.42,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.44,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.05,
-  impactAt: 0.03,
-  liveEnd: 0.32,
+  impactAt: 0.08,
+  liveEnd: 0.34,
   cooldown: 0.08,
   /** Max homing magnet acquisition range in front/below (meters). */
   magnetReach: 7.2,
@@ -99,8 +99,6 @@ export const DIVE_KICK = {
   lurchLift: 2.8,
   /** Upward bounce velocity off an enemy's chest on dive-kick impact (m/s). */
   bounceUp: 7.6,
-  /** Backward rebound velocity off an enemy's chest on dive-kick impact (m/s). */
-  bounceBack: 5.4,
   reach: 2.85,
   minDot: 0.2,
   damage: 65,
@@ -113,10 +111,10 @@ export const DIVE_KICK = {
 /** Airborne + W: one-legged flying side kick that launches the player far and flat. */
 export const FLYING_SIDE_KICK = {
   duration: 0.48,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.06,
-  impactAt: 0.06,
-  liveEnd: 0.36,
+  impactAt: 0.10,
+  liveEnd: 0.38,
   cooldown: 0.1,
   /** Homing reach (longer than the dive kick's 7.2 m) and cone (narrower than its 0.48 dot, about 52 degrees each side). */
   magnetReach: 9.5,
@@ -132,9 +130,8 @@ export const FLYING_SIDE_KICK = {
   /** Seconds from the press that gravity is mostly held off while the leg is out, and the share of gravity taken off. */
   holdEnd: 0.34,
   gravityHold: 0.85,
-  /** Rebound off the enemy on contact (m/s). */
+  /** Up speed off the enemy on contact (m/s); the flat speed is kept (C7). */
   bounceUp: 5.2,
-  bounceBack: 3.0,
   reach: 3.1,
   minDot: 0.3,
   damage: 85,
@@ -147,10 +144,10 @@ export const FLYING_SIDE_KICK = {
 /** Airborne + S: close-range flying knee that throws the enemy straight up. */
 export const FLYING_KNEE = {
   duration: 0.38,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.04,
-  impactAt: 0.05,
-  liveEnd: 0.24,
+  impactAt: 0.08,
+  liveEnd: 0.26,
   cooldown: 0.08,
   /** Short homing onto a close target. */
   magnetReach: 4.2,
@@ -176,17 +173,15 @@ export const FLYING_KNEE = {
 /** Sliding + F: one leg driven straight forward along the slide into their shins and body. */
 export const SLIDE_TACKLE = {
   duration: 0.36,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.04,
-  impactAt: 0.06,
+  impactAt: 0.08,
   liveEnd: 0.26,
   cooldown: 0.08,
   /** Forward speed added along the slide (m/s), at least `minSpeed`, at most `surgeCap` (or what you had + 2). */
   surge: 3.2,
   minSpeed: 12.5,
   surgeCap: 19,
-  /** Share of the slide's speed kept when the boot meets a body, so he is thrown on ahead of you and not slid under. */
-  hitKeep: 0.55,
   reach: 2.9,
   minDot: 0.3,
   damage: 50,
@@ -198,11 +193,11 @@ export const SLIDE_TACKLE = {
 
 /** Grounded + crouched + A/D: low spinning sweep toward the strafe side that takes the legs out. */
 export const LEG_SWEEP = {
-  duration: 0.42,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.44,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.07,
-  impactAt: 0.08,
-  liveEnd: 0.26,
+  impactAt: 0.11,
+  liveEnd: 0.28,
   cooldown: 0.1,
   /** A small shift toward the strafe side as the body spins low (m/s). */
   stepSide: 2.2,
@@ -217,11 +212,11 @@ export const LEG_SWEEP = {
 } as const;
 
 export const ROUNDHOUSE = {
-  duration: 0.30,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.34,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.07,
-  impactAt: 0.05,
-  liveEnd: 0.16,
+  impactAt: 0.11,
+  liveEnd: 0.19,
   cooldown: 0.07,
   stepSide: 4.2,
   stepFwd: 2.0,
@@ -235,11 +230,11 @@ export const ROUNDHOUSE = {
 } as const;
 
 export const TORNADO = {
-  duration: 0.44,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.46,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.09,
-  impactAt: 0.07,
-  liveEnd: 0.28,
+  impactAt: 0.12,
+  liveEnd: 0.30,
   cooldown: 0.10,
   /** Aerial hang/lift on launch (m/s). */
   lift: 4.4,
@@ -258,12 +253,12 @@ export const TORNADO = {
 
 /** On a wall (run, climb, cling) + F: spring off the wall, homing onto someone on its open side. */
 export const WALL_KICK = {
-  duration: 0.46,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.48,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.06,
-  impactAt: 0.05,
+  impactAt: 0.09,
   /** Live long enough to arrive: a man at the edge of `magnetReach` is in strike reach by about 0.25 s at `magnetSpeed`. */
-  liveEnd: 0.38,
+  liveEnd: 0.40,
   cooldown: 0.08,
   /** Homing reach from the body, and the least a target must stand out from the wall's plane (m): never through the wall. */
   magnetReach: 8,
@@ -279,7 +274,6 @@ export const WALL_KICK = {
   /** The view turns to the kick when it is more than this far off the look (radians): always off a climb or cling. */
   faceTurn: 1.0,
   bounceUp: 6.8,
-  bounceBack: 4.5,
   reach: 3.0,
   minDot: 0.1,
   damage: 65,
@@ -290,13 +284,13 @@ export const WALL_KICK = {
 } as const;
 
 export const BACK_KICK = {
-  duration: 0.28,
-  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). P0 adds it; K1 moves `impactAt` after it. */
+  duration: 0.32,
+  /** The wind-up is complete: the leg holds a frame, then fires (plan 3.15). */
   chamberEnd: 0.05,
-  impactAt: 0.04,
-  liveEnd: 0.14,
+  impactAt: 0.09,
+  liveEnd: 0.17,
   cooldown: 0.07,
-  pushBack: 5.5,
+  /** A hit throws you backward at max(this, the speed the dash kick keeps) (C21, 3.2). It no longer pushes on the press. */
   hitPushBack: 8.5,
   reach: 2.65,
   damage: 40,
@@ -587,7 +581,7 @@ export const KICK_RULES = {
    * `roundFlat` + `roundUp` (`roundSide` of it sideways). Thrown bodies are capped at `cap` and held aloft `aloft` s.
    */
   juggle: {
-    airborneRise: 0.35, homeExtra: 2, homeScore: -3, heightTolerance: 3.0,
+    airborneRise: 0.35, standHips: 1.0, homeExtra: 2, homeScore: -3, heightTolerance: 3.0,
     airDamage: 1.5, airForce: 1.3, airFlat: 16, airUp: 3.0,
     launchDamage: 1.75, launchForce: 1.5, spartaFlat: 18, spartaUp: 3.0, roundFlat: 16, roundUp: 4.0, roundSide: 0.82,
     cap: 20, aloft: 1.2, sweepPop: 7.0, sweepSide: 3.8,
@@ -668,4 +662,73 @@ const TIMES: Readonly<Record<KickMove, KickTimes>> = {
  */
 export function timesOf(move: KickMove): KickTimes {
   return TIMES[move];
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Where the leg reaches (owner playtest, 2026-12-05): a kick lands only where the striking foot is
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * The leg's contact rule for the homing kicks (dive, side, knee, wall, dash, boost: `LEG_CONTACT_MOVES`). The leg is a
+ * segment from the hip (`hipDrop` under the eye) out along the kick's line for the move's `LEG_REACH`; the line is the
+ * kick's flat way tilted toward his aim point by at most `maxPitch` radians (`boostPitch` for the boost, which drives down
+ * the look). He is struck only when that segment comes within his body's radius + `margin` of his body: a vertical
+ * segment from `bodyLow` to `bodyHigh` over his feet standing, or `airHalf` either side of his hips in the air. Passing over
+ * a man's head never hits him. The homing aims the hip at his chest (or hips) and stops `arrive` x the leg's reach short,
+ * beside him, coming down at up to `maxDrop` m/s.
+ */
+export const KICK_CONTACT = {
+  hipDrop: 0.7,
+  margin: 0.15,
+  maxPitch: 30 * Math.PI / 180,
+  boostPitch: 70 * Math.PI / 180,
+  bodyLow: 0.2,
+  bodyHigh: 1.5,
+  airHalf: 0.3,
+  arrive: 0.85,
+  maxDrop: 12,
+} as const;
+
+/**
+ * Each move's leg reach (m): from the hip point (the eye lowered `KICK_CONTACT.hipDrop`, in view space straight under the
+ * eye) to the striking point (the sole, the heel, the blade, the instep, or the knee pad for a knee) at full extension,
+ * which the leg is at at `impactAt`. **The animation must reach exactly this far** (the leg is thigh 0.44 + shin 0.43 +
+ * boot, so a straight leg is about 1.0). For the homing kicks the hit distance is this plus `KICK_CONTACT.margin` (0.15)
+ * plus his body radius (0.28 to 0.75, 0.4 for a trooper): the side kick strikes a trooper whose middle is 1.55 m from the
+ * hip point along its line, and never further. The ground kicks still strike within their `reach` from the eye (their
+ * bodies step or lunge in); their leg must reach the number here all the same.
+ */
+export const LEG_REACH: Readonly<Record<KickMove, number>> = {
+  kick: 1.0,
+  backKick: 1.0,
+  groundKnee: 0.55,
+  roundhouseL: 1.0,
+  roundhouseR: 1.0,
+  stomp: 0.9,
+  slideTackle: 1.0,
+  legSweepL: 1.0,
+  legSweepR: 1.0,
+  hopOver: 0,
+  diveKick: 1.0,
+  flyingSideKick: 1.0,
+  flyingKnee: 0.55,
+  tornadoL: 1.0,
+  tornadoR: 1.0,
+  boostKick: 1.0,
+  springOff: 0,
+  wallKickL: 1.0,
+  wallKickR: 1.0,
+  dashKick: 1.0,
+  vaultKick: 1.0,
+  ledgeKick: 1.0,
+};
+
+/** The homing kicks, struck by the leg's contact rule (`KICK_CONTACT`) and not by a reach from the eye. */
+export const LEG_CONTACT_MOVES: readonly KickMove[] = [
+  'diveKick', 'flyingSideKick', 'flyingKnee', 'wallKickL', 'wallKickR', 'dashKick', 'boostKick',
+];
+
+/** A move's leg reach (m, from the hip point at full extension), beside `timesOf` for the animators. */
+export function reachOf(move: KickMove): number {
+  return LEG_REACH[move];
 }

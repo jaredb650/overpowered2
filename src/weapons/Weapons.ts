@@ -1405,6 +1405,11 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateDrySwap(dt);
 
     if (this.kicker.active) {
+      // After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse (Kick.canStart says when).
+      if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {
+        this.startKick();
+        return;
+      }
       this.kicker.update(dt);
       this.endContinuous();
       return;
