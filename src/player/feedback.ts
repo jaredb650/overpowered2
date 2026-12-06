@@ -168,7 +168,9 @@ export class MovementFeedback {
   private jet(dt: number): void {
     const p = this.player;
     const { audio, camera, fx } = this.ctx;
-    if (!p.jetting) {
+    // The boost kick's drive burns the jet at full whatever Space says (Kick.ts, Player.jetBoost).
+    const boost = p.boosting;
+    if (!p.jetting && !boost) {
       if (this.jetLoop) {
         this.jetLoop.stop(0.18);
         this.jetLoop = null;
@@ -184,19 +186,24 @@ export class MovementFeedback {
       camera.fovPunch(1.5, 0.25);
       this.jetPuffT = 0;
     }
-    // A dry tank coughs: the pitch sags over the last half second of fuel.
-    this.jetLoop.setPitch(1.3 - 0.25 * (1 - clamp(p.jetFuel / 0.5)), 0.05);
-    camera.addTrauma(0.05);
+    // A dry tank coughs: the pitch sags over the last half second of fuel. The boost roars higher, and shakes harder.
+    this.jetLoop.setPitch(boost ? 1.55 : 1.3 - 0.25 * (1 - clamp(p.jetFuel / 0.5)), 0.05);
+    camera.addTrauma(boost ? 0.14 : 0.05);
     this.jetPuffT -= dt;
     if (this.jetPuffT > 0) return;
-    this.jetPuffT = 1 / JET_PUFFS;
+    this.jetPuffT = 1 / (boost ? JET_PUFFS * 2 : JET_PUFFS);
     const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
-    // Down, a touch back: long enough to show past the feet when the view looks down.
-    this.jetDir.set(s * 0.12, -1, c * 0.12).normalize();
+    // Down, a touch back: long enough to show past the feet when the view looks down. The boost blows straight back
+    // against the drive.
+    if (boost) {
+      const vl = p.velocity.length();
+      if (vl > 1) this.jetDir.copy(p.velocity).multiplyScalar(-1 / vl);
+      else this.jetDir.set(s, -0.3, c).normalize();
+    } else this.jetDir.set(s * 0.12, -1, c * 0.12).normalize();
     for (let k = -1; k <= 1; k += 2) {
       const n = JET_NOZZLE;
       this.jetAt.set(p.position.x + s * n.back + c * n.side * k, p.position.y + n.up, p.position.z + c * n.back - s * n.side * k);
-      fx.jet?.(this.jetAt, this.jetDir, 2);
+      fx.jet?.(this.jetAt, this.jetDir, boost ? 3 : 2);
     }
   }
 

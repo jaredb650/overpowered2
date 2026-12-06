@@ -16,6 +16,7 @@ import { kitMesh, moveKitImpact } from '../../gore/surface';
 import type { DamageResult, EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import type { GoreRegion } from '../../characters/rig';
 import type { Enemy } from '../../enemies/Enemy';
+import { HOP_SOURCE, hopSpares } from '../../enemies/damage';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { EXPLOSIONS, bossHit } from '../../weapons/data';
 import { claimClass, limitsOf, type RejectReason } from '../authority';
@@ -332,6 +333,9 @@ export class Claims implements WorldModule {
       this.placeSurface(enemy, damage, value.local, value.surface);
     }
     damage.amount = bossHit(enemy.isBoss, damage.amount);
+    // The hop's plant on a man out of the fight does nothing at all (damage.ts `hopSpares`), so no hit goes out for it: the
+    // guest is told so at once, and stops counting what it guessed the plant would take off him.
+    if (damage.source === HOP_SOURCE && hopSpares(enemy)) { this.nack(from, value, 'spared'); return; }
     this.targeting.targetPlayer = this.targeting.players().find(player => player.id === from)?.player ?? ctx.player;
     this.lastHitter.set(enemy.uid, from);
     this.current = from;

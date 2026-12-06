@@ -15,7 +15,7 @@
  * The wire is src/net/world/remoteFire.ts; the friend's body is src/net/remote.ts (`Shooter`).
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
 import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
@@ -26,6 +26,7 @@ import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
 import { ENERGY } from './melee/data';
+import { KICK_RULES } from './melee/kickData';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
@@ -377,7 +378,9 @@ export const WATCHED = {
   /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
   get spall(): number { return AUGER_WATCHED.spall; },
   augerWaves: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0,
+  /** Friends' kicks heard (`melee:fx` kind `kick`), and the dead bodies and limbs those kicks threw on this screen. */
+  kicks: 0, kickPunts: 0, kickBursts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -429,6 +432,10 @@ export class Watcher {
   private readonly speed = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx, private readonly shooter: Shooter) {}
+
+  /** On the host: the bodies its own kick tracker follows, which a friend's kick leaves alone (see `kick`). */
+  private readonly spareKicked = (char: CharacterInstance, handle: unknown): boolean =>
+    this.ctx.weapons?.kickWatches?.(char, handle) === true;
 
   private get combat(): Combat {
     return this.ctx.combat as Combat;
@@ -636,6 +643,41 @@ export class Watcher {
   }
 
   /** A sound of theirs, from their muzzle: placed and faded by distance as any sound in the world. */
+  /**
+   * A friend's kick at its hit (kicks-and-parkour 3.10, `melee:fx` kind `kick`): this screen's own dead bodies and loose
+   * limbs in front of their boot are punted with the kicker's numbers (`a` where from, `b` which way, `x` the impulse, `y`
+   * the reach, `look` the move, whose row gives the lift). The swing is heard from their body, and the thud when something
+   * here was thrown. Dead things only: nothing alive is touched, and no flight is watched (a dead body's wall hold and
+   * the bowling are the kicker's screen's). On the host, a body its own kick tracker is following is left alone: that
+   * tracker bowls men with what it watches, and only the host's own throw may move it (a guest's punt replayed here would
+   * bowl men with no claim of the guest's).
+   */
+  private kick(e: MeleeFx): void {
+    const R = KICK_RULES.corpse;
+    const row = R.throws[e.look as keyof typeof R.throws];
+    if (!row) return;
+    WATCHED.kicks++;
+    const spare = this.ctx.coop?.hosting ? this.spareKicked : undefined;
+    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1], undefined, spare) ?? 0;
+    WATCHED.kickPunts += thrown;
+    this.shooter.muzzle(this.muzzleAt);
+    this.say('kick_swing', 1, 1, 0, 0.05);
+    if (thrown > 0) {
+      this.say('kick_hit', R.soundVolume, 1, 0, 0.04);
+      this.say('impact_flesh', R.soundVolume, 1, 0, 0.06);
+    }
+  }
+
+  /**
+   * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
+   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). Drawing only: the man's hit is the
+   * host's.
+   */
+  private kickBurst(e: MeleeFx): void {
+    WATCHED.kickBursts++;
+    this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+  }
+
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
@@ -820,6 +862,12 @@ export class Watcher {
         if (!lookup(e.look)) return;
         this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
+        break;
+      case 'kick':
+        this.kick(e);
+        break;
+      case 'kickBurst':
+        this.kickBurst(e);
         break;
     }
   }

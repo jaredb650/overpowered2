@@ -124,6 +124,17 @@ export const MOVE = {
   jetRefill: 3,
   jetGroundDelay: 0.5,
   jetGroundRefill: 1.2,
+  /** The boost kick's drive (weapons/melee/kickData.ts `BOOST_KICK.driveEnd`): seconds the jet drives the body, gravity off. */
+  jetBoostDrive: 0.3,
+
+  // A landed kick (kicks-and-parkour plan 3.3, 3.4; numbers in weapons/melee/kickData.ts `KICK_RULES`)
+  /** Seconds after a kick lands that a jump press springs off the body. */
+  enemyBounceWindow: 0.25,
+  /** The spring: up, the least flat speed, what it adds on top of the speed you have, and its cap. */
+  enemyBounceUp: 10.5,
+  enemyBounceFlatMin: 12.5,
+  enemyBounceFlatAdd: 2,
+  enemyBounceCap: 30,
 
   // Slide
   slideEntrySpeed: 9,

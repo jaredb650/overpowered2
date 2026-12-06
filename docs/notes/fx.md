@@ -466,6 +466,17 @@ average, 16.8 worst, either build.
 
 
 
+## The hard kick's impact burst (2026-12-06)
+
+`recipes/kickBurst.ts`, `fx.kickBurst(point, dir, speed)`: a really hard kick landing on a man (which kicks:
+`weapons/melee/kickBurst.ts`; docs/notes/weapons.md, "Kick kills and the hard-kick burst"). All cold grey and white, no blood:
+a pale pop at the contact (0.2 s), 9 knots of dust blown on along the throw in a narrow cone and braked hard (9 m/s, 0.55 s), a
+ring of air square to the throw on the `waves` ring (radius 0.75 m at 18 m/s, eased out in 0.12 s, band 0.14, alpha 0.55), and
+8 bits of grit on along the throw falling to the floor. Sized by the throw speed: `speed / 18` clamped 0.7 to 1.5, on the dust,
+the ring's radius and the grit's count and speed. At most 20 records a burst (`KICK_BURST_RECORDS`), 4 bursts a frame and 8
+alive (`KICK_BURST_PER_FRAME`, `KICK_BURST_CAP`, a burst lives 0.8 s); past either it draws nothing. Nothing allocated per call.
+Tests: `recipes/kickBurst.test.ts`.
+
 ## The Mattock slug's world impact (2026-12-04)
 
 The slug stopped by a wall, cover or the floor is its own small artillery-style burst (owner: "a micro artillery hit that kicks

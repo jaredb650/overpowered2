@@ -329,6 +329,25 @@ describe('a guest is shown a hit the host decided', () => {
     expect(b.char.anim.flinch).toHaveBeenCalled();
   });
 
+  it('a kick, a bowled body and a wall splat floor the copy only when the host\'s man went down (its floor may have been full)', () => {
+    const kickHit = (source: string, amount: number, force: number): DamageInfo => ({
+      amount, type: source === 'bodyBowl' ? 'crush' : 'melee', point: new THREE.Vector3(0, 1.1, -5.8), dir: new THREE.Vector3(0, 0.2, -1).normalize(),
+      force, source, region: 'chest', bone: B.chest, severMult: 0,
+    });
+    for (const source of ['bodyBowl', 'kick', 'legSweep', 'wallSplat']) {
+      // The host staggered him (its knockdown pool was full): this screen has room, and still keeps him up.
+      const up = world();
+      const a = up.spawn('trooper');
+      up.manager.showDamage(a, kickHit(source, 5, 600), told({ amount: 5, level: 'flinch' }), null);
+      expect(up.gore.knockdown, `${source} told flinch`).not.toHaveBeenCalled();
+      // The host floored him: so does this screen.
+      const down = world();
+      const b = down.spawn('trooper');
+      down.manager.showDamage(b, kickHit(source, 5, 600), told({ amount: 5, level: 'thrown', strength: 0.85 }), null);
+      expect(down.gore.knockdown, `${source} told thrown`).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('shows a stopped round as stopped, and shoots the plate off when the host broke it', () => {
     const { manager, gore, sounds, spawn } = world();
     const e = spawn('brute');

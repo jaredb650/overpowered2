@@ -12,6 +12,8 @@
  *   crosses 20 times a second.
  * - `held`: the gun in hand and the mods fitted to it, sent when either changes, so a suppressed shot sounds suppressed there.
  * - `mfx`: something a melee swing drew in the air (a slash, a ring, dash streaks, a slam), drawn there in the same place.
+ *   Kind `kick` is a kick's boot (kicks-and-parkour 3.10): where from, which way, the impulse, the reach and the move, so
+ *   each screen punts its own dead bodies with the same numbers and hears the kick from the kicker.
  * - `reload`: a reload starts, with the variant and duration the shooter is playing.
  *
  * A stim, the rocket's laser up and a Lance charge ride in the player's pose as bits (`doing`, pose.ts DOING).
@@ -35,6 +37,7 @@ import { isEnemyTarget, quiverSpecial, type QuiverRound } from '../../weapons/qu
 import { decodeQuiverWire, encodeQuiverWire } from '../../weapons/quiverRounds';
 import { SPOT_ENEMY, SPOT_VEHICLE, spotterMarkUid } from '../../weapons/quiverSpotter';
 import { STIM } from '../../progression/data';
+import { KICK_RULES } from '../../weapons/melee/kickData';
 import { DOING } from '../pose';
 import type { RemotePlayer } from '../remote';
 import type { WorldContext, WorldModule } from './context';
@@ -193,7 +196,7 @@ export class RemoteFire implements WorldModule {
     w.listen('melee:fx', e => this.send({
       t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
-      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' ? { l: e.look } : {}),
+      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' ? { l: e.look } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -701,7 +704,12 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawMelee(event: MeleeFxEvent): void {
-    if (!validVec(event.a) || !['slash', 'ring', 'streaks', 'slam', 'sound'].includes(event.k)) return;
+    if (!validVec(event.a) || !MELEE_FX.includes(event.k)) return;
+    // A kick's boot: a move that kicks the dead, at no more than the hardest punt any kick can make, a kick's reach away.
+    if (event.k === 'kick' && (typeof event.l !== 'string' || !Object.hasOwn(KICK_RULES.corpse.throws, event.l)
+      || !finite(event.x, 0, KICK_PUNT_MAX) || !finite(event.y, 0, KICK_RANGE_MAX) || !validVec(event.b))) return;
+    // A hard kick's burst: a throw speed no kick passes, along a way.
+    if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -713,7 +721,7 @@ export class RemoteFire implements WorldModule {
     else e.c.set(1, 0, 0);
     e.x = finite(event.x, 0, 0xffffff) ? event.x : 0;
     e.y = finite(event.y, 0, 100) ? event.y : 0;
-    e.look = typeof event.l === 'string' && /^[a-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
+    e.look = typeof event.l === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
     this.drawn.mfx++;
     remote.watcher.meleeFx(e);
   }
@@ -752,6 +760,15 @@ function validReload(event: ReloadEvent): boolean {
     && (event.n === undefined || (finite(event.n, 1, 16) && Number.isInteger(event.n)))
     && (event.l === undefined || (event.l === 1 && (event.weapon === 'gimlet' || event.weapon === 'bodkin')));
 }
+
+/** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst'];
+/** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
+const KICK_BURST_SPEED_MAX = 40;
+/** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */
+const KICK_PUNT_MAX = Math.ceil(Math.max(...Object.values(KICK_RULES.corpse.throws).map(r => r![0])) * KICK_RULES.corpse.impulsePer * KICK_RULES.speedScale.max * 1.1);
+/** A kick's punt reaches the move's reach + `rangeAdd`: the longest is under 5 m. */
+const KICK_RANGE_MAX = 6;
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
 export const REMOTE_FIRE_WIRE: import('../pressure').WireClasses<WeaponEvent | KataEvent> = { fire: 'cosmetic', mfx: 'cosmetic', loop: 'fact', round: 'cosmetic', held: 'fact', reload: 'cosmetic', kata: 'fact' };

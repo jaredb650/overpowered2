@@ -615,6 +615,13 @@ export interface RagdollOptions {
   impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** Linear velocity the character already had. */
   velocity?: THREE.Vector3;
+  /**
+   * Whole-body speed (m/s) a blow throws it at, on top of everything else: given to a fresh ragdoll and to a body that was
+   * already on physics (a living ragdoll on its muscles). The flying side kick and flying knee throw what they kill with it.
+   */
+  throw?: THREE.Vector3;
+  /** Fastest `throw` may put the whole body (m/s). Left out, `RagTuning.maxBlastSpeed` (10). */
+  maxThrow?: number;
 }
 
 /** Active sliding ragdoll summary for continuous scrape loop audio. Reused across frames. */
@@ -736,11 +743,22 @@ export interface GoreSystem extends GameSystem {
    */
   holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
   /**
+   * His feet kicked out from under him, on a body just knocked down (gore/index.ts `sweepFeet`): both shins and feet driven
+   * along `dir` at `speed` m/s, the thighs at `thigh` of it, the chest and head `counter` m/s the other way and down. `out`
+   * gets each part's impulse by bone. False when gore has no ragdoll of him. Optional so a stand-in need not have it.
+   */
+  sweepFeet?(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter?: number, thigh?: number, out?: Map<number, THREE.Vector3>): boolean;
+  /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
-   * far end. The living are thrown by the hit that reaches them. Returns how many it threw.
+   * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the
+   * whole bodies it threw (at most 8). `spare`, when given, is asked of each whole body (its character and its handle) and a
+   * body it answers true for is left alone.
    */
-  punt?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number, lift?: number): number;
+  punt?(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number,
+    lift?: number, out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
+  ): number;
   /**
    * Vaporized: the body goes limp, floats up off the floor turning slowly, glows and burns away to ash, then is gone. Takes
    * ownership like `ragdoll`. Past its cap the body is ash on the spot. Optional so a stand-in need not have it.
@@ -840,6 +858,12 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /**
+   * A really hard kick landing on a man (fx/recipes/kickBurst.ts): a pop, a puff of cold dust blown on along `dir`, a ring of air
+   * square to it and a few bits of grit at `position`, sized by the throw `speed` (m/s). False when its caps drew nothing.
+   * Optional so a stand-in need not have it.
+   */
+  kickBurst?(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */
@@ -1132,6 +1156,17 @@ export interface CameraRig extends GameSystem {
   kick(pitch: number, yaw: number, roll?: number): void;
   /** Temporary FOV offset in degrees. */
   fovPunch(degrees: number, seconds: number): void;
+  /**
+   * The camera's height moved `metres` (+ up, - down) and back over `seconds`: there in the first quarter, eased back over
+   * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  lift?(metres: number, seconds: number): void;
+  /**
+   * The view turned `pitch` and `yaw` radians (+ up, + left) and back over `seconds`, in the same shape as `lift`: a held
+   * turn that follows a move (the leg sweep's swing with the boot), where `kick` snaps back within a tenth of a second.
+   * View only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  turn?(pitch: number, yaw: number, seconds: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**
@@ -1230,6 +1265,17 @@ export interface PlayerSystem extends GameSystem {
   readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */
   push(velocity: THREE.Vector3): void;
+  /**
+   * The wall the body is on (a wall run, a climb or a cling): its unit normal, out of the wall and flat, into `out`. False on
+   * no wall. Optional so stand-in players need not carry it.
+   */
+  wallOut?(out: THREE.Vector3): boolean;
+  /**
+   * Off the wall with a kick (weapons/melee/Kick.ts): lets go as a wall jump does (that wall is spent until landing), sets the
+   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over `turnSeconds` (default the wall jump's
+   * turn), mouse on top.
+   */
+  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void;
   /** Horizontal speed in m/s. */
   readonly speed: number;
   readonly state: PlayerMoveState;
@@ -1238,6 +1284,36 @@ export interface PlayerSystem extends GameSystem {
   readonly mantling: boolean;
   /** Going over cover. Optional so stand-in players need not carry it. */
   readonly vaulting?: boolean;
+  /** 0 to 1 through a mantle; optional so stand-in players need not carry it. */
+  readonly mantleProgress?: number;
+  /** The top of the ledge being mantled (world y). */
+  readonly mantleTopY?: number;
+  /** 0 to 1 through a vault. */
+  readonly vaultProgress?: number;
+  /** On a wall, climbing it. */
+  readonly climbing?: boolean;
+  /** On a wall, clinging to it. */
+  readonly clinging?: boolean;
+  /** The Jump Jet implant is fitted. */
+  readonly jumpJet?: boolean;
+  /** Jet fuel left, seconds. */
+  readonly jetFuel?: number;
+  /**
+   * Kicks-and-parkour plan (docs/proposals/kick-parkour.md): a landed kick gives back a dash charge, the double jump, a third
+   * of the jet's fuel, the spent wall and the slide boost.
+   */
+  refillMoves?(): void;
+  /** A kick just landed: a jump in the next 0.25 s springs off the body. */
+  kickContact?(): void;
+  /**
+   * A dash-like lunge along (`dirX`, `dirZ`) at `speed` for `seconds`, spending no charge and sending no `player:dashed`.
+   * `exit` is the flat speed left when it ends (a dash's own when not given).
+   */
+  kickLunge?(dirX: number, dirZ: number, speed: number, seconds: number, exit?: number): void;
+  /** A scripted arc over a man whose centre is `over`, clearing `topY`. False when there is no room. */
+  hopOver?(over: THREE.Vector3, topY: number): boolean;
+  /** Burns `seconds` of jet fuel at once for the boost kick. False when there is under 0.5 s. */
+  jetBoost?(seconds: number): boolean;
   /** The first-person body layer. Absent on stand-in players, and consumers then add nothing. */
   readonly moveAnim?: MovePose;
   /** 0 to 2, fractional while recharging. */
@@ -1522,8 +1598,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

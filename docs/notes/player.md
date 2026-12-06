@@ -35,6 +35,19 @@ import { createPlayer, createCameraRig, MOVE, VIEW, FEEDBACK } from '../player';
 - `holdToHop`: off by default. On, holding Space hops on every landing. No menu writes it yet: see Known limitations.
 - Settings that reach the weapons (`ui/settings.ts`, saved with the rest): *Aim down sights* Toggle (default, for a trackpad) or Hold writes `Weapons.aimHold`; *Aim sensitivity* (0.3 to 1.5, default 0.8) writes `Weapons.aimSensitivity`, which `CameraRig.setAim` multiplies into `lookScale` while aimed. Aimed, the player walks (`TUNING.ads.speed`, 5 m/s), so a wall run has to be taken before aiming; aimed on one keeps its speed (docs/notes/weapons.md).
 
+**Kick hooks** (kicks-and-parkour, called by `weapons/melee/Kick.ts`; numbers in `tuning.ts`):
+- `refillMoves()`: +1 dash charge (half a tank on the long dash), the double jump, a third of the jet, `jetBurnT` 0, the
+  spent wall and the slide boost back.
+- `kickContact()`: for `enemyBounceWindow` (0.25 s; paused through a vault or a mantle) a jump press springs off the body
+  (`enemyJump`): `enemyBounceUp` 10.5 up, along the keys (or the way you go) at min(30, max(speed, 12.5) + 2), the double
+  jump kept, `player:jumped { enemy: true }`. It comes before every other jump in `handleJump`.
+- `kickLunge(dirX, dirZ, speed, seconds, exit?)`: a lunge on the dash's own state (no charge, no `player:dashed`); `exit`
+  is the flat speed it leaves (`lungeExit`). `seconds` 0 or less ends a running dash or lunge at once at `exit`.
+- `hopOver(over, topY)`: the vault's scripted path over a man and down 1.6 m past him, at max(speed, 13), feet
+  clamp(topY - feet, 1.2, 1.75) up; emits `player:vault`. False with no room.
+- `jetBoost(seconds)`: burns that much jet (false under 0.5 s or without the jet) and starts `jetBoostDrive` (0.3 s): gravity
+  off, no jet burn, no soft cap; `boosting` is true and `feedback.ts` runs the flame at full.
+
 **CameraRig** (`CameraRig`). Only this writes `render.camera`, `render.viewCamera` and `audio.setListener`.
 
 - `addTrauma(0..1)`: trauma takes the max of current and new. Amplitude is trauma squared, 0.09 rad of pitch at 1. The

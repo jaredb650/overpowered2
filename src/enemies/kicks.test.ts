@@ -1,0 +1,559 @@
+/**
+ * The man who is kicked (kicks-and-parkour plan, docs/proposals/kick-parkour.md, K2): the throw by force ratio (3.1), the
+ * hop's plant (3.8), the floor kick (3.10), the body-bowl knockdown (3.11), the wall hold (3.12), the juggle (3.13), the
+ * ground knee and the launch after it (3.14), the kill throw, and `hoppable`. Through the real damage model and enemy manager,
+ * with a stub gore that records what it is asked to do.
+ */
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import { archetypeById, rigFor } from '../characters/archetypes';
+import { HumanoidBone as B } from '../characters/rig';
+import type { CharacterInstance, Ctx, DamageInfo, RayHit } from '../core/contracts';
+import type { EnemyId } from '../core/gameplay';
+import { rigInfo } from '../gore/rigInfo';
+import { makeCtx } from '../sandbox/harness';
+import { DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, KICK, KICK_RULES, VAULT_KICK, kickSpeedScale } from '../weapons/melee/kickData';
+import { EnemyManager } from './EnemyManager';
+import type { Enemy } from './Enemy';
+import { enlist, Soldier } from './outpost/soldier';
+
+function character(id: EnemyId): CharacterInstance {
+  const rig = rigFor(archetypeById(id));
+  const root = new THREE.Group();
+  new THREE.Scene().add(root);
+  const bones = rig.bones.map(() => new THREE.Bone());
+  rig.bones.forEach((def, i) => (def.parent >= 0 ? bones[def.parent]! : root).add(bones[i]!));
+  const anim = { flinch: vi.fn(), stumble: vi.fn(), play: vi.fn(), daze: vi.fn(), guard: vi.fn(), holdWound: vi.fn(), setHurt: vi.fn(), getUp: vi.fn(), setLocomotion: vi.fn(), update: vi.fn() };
+  return { archetype: id, rig, root, bones, severed: new Set(), anim, hitFlash: vi.fn(), setBloodiness: vi.fn(), isFractured: () => false,
+    attachProp: (bone: number, prop: THREE.Object3D) => bones[bone]!.add(prop), release: vi.fn(), setLod: vi.fn() } as unknown as CharacterInstance;
+}
+
+interface Down { landed: boolean; groundY: number; hips: THREE.Vector3; standing?: boolean }
+
+/** A wall at z = `wallZ` facing +z, for the wall hold's ray. */
+function world(wallZ: number | null = null) {
+  const knocks: { velocity: THREE.Vector3; maxThrow: number | undefined; impulse: THREE.Vector3 | null }[] = [];
+  const flings: { char: CharacterInstance; velocity: THREE.Vector3; keep: number }[] = [];
+  const downs = new Map<CharacterInstance, Down>();
+  const ragdolls: { throw?: THREE.Vector3; maxThrow?: number }[] = [];
+  const carries: number[] = [];
+  const alofts: number[] = [];
+  const sounds: { id: string; at: THREE.Vector3 | null }[] = [];
+  const feet: { dir: THREE.Vector3; speed: number; counter: number }[] = [];
+  const gore = {
+    sweepFeet: vi.fn((_c: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0) => { feet.push({ dir: dir.clone(), speed, counter }); return true; }),
+    wound: vi.fn(() => false), headPellets: vi.fn(() => 1), sever: vi.fn(() => null),
+    downed: vi.fn((c: CharacterInstance) => {
+      const d = downs.get(c);
+      return d ? { center: d.hips, standing: d.standing === true, led: false, strength: 0, gap: 0, landed: d.landed, groundY: d.groundY } : null;
+    }),
+    centerOf: vi.fn((c: CharacterInstance, out: THREE.Vector3) => {
+      const d = downs.get(c);
+      if (!d) return false;
+      out.copy(d.hips);
+      return true;
+    }),
+    knockdown: vi.fn((c: CharacterInstance, o: { velocity?: THREE.Vector3; maxThrow?: number; impulses?: { impulse: THREE.Vector3 }[] }) => {
+      knocks.push({ velocity: o.velocity ? o.velocity.clone() : new THREE.Vector3(), maxThrow: o.maxThrow, impulse: o.impulses?.[0]?.impulse.clone() ?? null });
+      if (!downs.has(c)) downs.set(c, { landed: false, groundY: 0, hips: new THREE.Vector3(0, 1, -2) });
+      return true;
+    }),
+    fling: vi.fn((c: CharacterInstance, impulse: THREE.Vector3, keep = 0) => {
+      flings.push({ char: c, velocity: impulse.clone().divideScalar(rigInfo(c.rig).mass), keep });
+      return true;
+    }),
+    aloft: vi.fn((_c: CharacterInstance, lie: number) => alofts.push(lie)),
+    carry: vi.fn((c: CharacterInstance, pull: (p: THREE.Vector3, v: THREE.Vector3) => void) => {
+      const d = downs.get(c);
+      if (!d) return null;
+      const v = new THREE.Vector3();
+      pull(d.hips, v);
+      carries.push(v.z);
+      return d.hips;
+    }),
+    handedBack: vi.fn(() => null), rouse: vi.fn(),
+    ragdoll: vi.fn((_c: CharacterInstance, o: { throw?: THREE.Vector3; maxThrow?: number }) => {
+      ragdolls.push({ throw: o.throw?.clone(), maxThrow: o.maxThrow });
+    }),
+    collapse: vi.fn(), headshot: vi.fn(), gib: vi.fn(), slice: vi.fn(), blowOut: vi.fn(), vaporize: vi.fn(), owns: () => false,
+  };
+  const physics = {
+    raycastInto: (origin: THREE.Vector3, dir: THREE.Vector3, max: number, _mask: number, out: RayHit): boolean => {
+      if (wallZ === null || dir.z >= -1e-3) return false;
+      const t = (wallZ - origin.z) / dir.z;
+      if (t < 0 || t > max) return false;
+      out.point.copy(origin).addScaledVector(dir, t);
+      out.normal.set(0, 0, 1);
+      out.distance = t;
+      return true;
+    },
+  };
+  const player = { position: new THREE.Vector3(0, 0, 0), eye: new THREE.Vector3(0, 1.6, 0), velocity: new THREE.Vector3(), forward: new THREE.Vector3(0, 0, -1),
+    grounded: true, alive: true, sliding: false, wallRunning: false, speed: 0 };
+  const ctx = makeCtx({
+    gore: gore as unknown as Ctx['gore'], player: player as unknown as Ctx['player'], physics: physics as unknown as Ctx['physics'],
+    characters: { spawn: (id: EnemyId) => character(id) } as unknown as Ctx['characters'],
+    audio: {
+      play: (id: string, o?: { position?: THREE.Vector3 }) => { sounds.push({ id, at: o?.position?.clone() ?? null }); }, playOneOf: () => {}, startLoop: () => null,
+    } as unknown as Ctx['audio'],
+  });
+  (ctx as { progression: unknown }).progression = { isActive: () => false };
+  const manager = new EnemyManager(ctx);
+  const spawn = (id: EnemyId = 'trooper', z = -2): Enemy => {
+    const e = manager.spawn(id, new THREE.Vector3(0, 0, z))!;
+    e.dist = Math.abs(z);
+    e.inView = true;
+    return e;
+  };
+  /** Puts a living man on gore's floor: down, hips `rise` metres over standing (1.0 over the floor), landed or not. */
+  const down = (e: Enemy, rise: number, landed: boolean): void => {
+    e.downed = true;
+    downs.set(e.char, { landed, groundY: 0, hips: new THREE.Vector3(e.position.x, 1 + rise, e.position.z) });
+  };
+  /** Gore has him on his muscles but still on his feet (a stumble): `downed` answers, `standing` true. */
+  const stumble = (e: Enemy): void => {
+    downs.set(e.char, { landed: false, groundY: 0, hips: new THREE.Vector3(e.position.x, 1, e.position.z), standing: true });
+  };
+  return { ctx, manager, gore, knocks, flings, ragdolls, carries, alofts, spawn, down, stumble, sounds, feet };
+}
+
+const hit = (source: string, dir: THREE.Vector3, force: number, amount = 10, extra: Partial<DamageInfo> = {}): DamageInfo => ({
+  amount, type: 'melee', point: new THREE.Vector3(0, 1.1, -2), dir: dir.clone().normalize(), force, source, region: 'chest', bone: B.chest, severMult: 0, ...extra,
+});
+const flat = (v: THREE.Vector3): number => Math.hypot(v.x, v.z);
+
+describe('plan 3.1: a kick throws by its force over its base force', () => {
+  it('a Sparta kick carrying 1.75 times its force throws a trooper 1.75 times as far out, at a cap of 18', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -2.5), hit('kick', new THREE.Vector3(0, 0, -1), KICK.force * 1.75));
+    expect(w.knocks).toHaveLength(2);
+    const [slow, fast] = w.knocks;
+    expect(flat(fast!.velocity) / flat(slow!.velocity)).toBeCloseTo(1.75, 2);
+    expect(fast!.velocity.y).toBeCloseTo(slow!.velocity.y, 5);
+    expect(slow!.maxThrow).toBeCloseTo(14, 5);
+    expect(fast!.maxThrow).toBeCloseTo(18, 5);
+  });
+
+  it('the ratio is clamped: a weaker force throws as the base, a stronger one no more than 1.75', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('kick', new THREE.Vector3(0, 0, -1), 50));
+    w.manager.applyDamage(w.spawn('trooper', -2.5), hit('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -3), hit('kick', new THREE.Vector3(0, 0, -1), KICK.force * 5));
+    expect(flat(w.knocks[0]!.velocity)).toBeCloseTo(flat(w.knocks[1]!.velocity), 5);
+    expect(flat(w.knocks[2]!.velocity) / flat(w.knocks[1]!.velocity)).toBeCloseTo(1.75, 2);
+  });
+});
+
+describe('plan 3.14: the ground knee and the launch after it', () => {
+  it('kickKnee on a standing trooper launches him 8.0 to 8.8 up with under 1.5 flat', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
+    const v = w.knocks[0]!.velocity;
+    expect(v.y).toBeGreaterThanOrEqual(8.0);
+    expect(v.y).toBeLessThanOrEqual(8.8);
+    expect(flat(v)).toBeLessThan(1.5);
+  });
+
+  it('a Sparta kick on a man in the air flings him 18 m/s or more flat, and holds him aloft 1.2 s', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 0.8, false);
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), KICK.force * KICK_RULES.juggle.launchForce));
+    expect(w.flings).toHaveLength(1);
+    expect(flat(w.flings[0]!.velocity)).toBeGreaterThanOrEqual(18 - 1e-6);
+    expect(w.flings[0]!.velocity.y).toBeCloseTo(KICK_RULES.juggle.spartaUp, 5);
+    expect(w.alofts).toContain(KICK_RULES.juggle.aloft);
+  });
+
+  it('a roundhouse on a man in the air flings him 16 m/s or more flat, 80 % or more of it sideways', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 0.8, false);
+    // The hit's direction as `Kick` gives it: 82 % sideways the way the kick went, 18 % along the look (-z).
+    w.manager.applyDamage(e, hit('roundhouse', new THREE.Vector3(0.82, 0, -0.18), 230 * KICK_RULES.juggle.launchForce));
+    const v = w.flings[0]!.velocity;
+    expect(flat(v)).toBeGreaterThanOrEqual(16 - 1e-6);
+    expect(Math.abs(v.x) / flat(v)).toBeGreaterThanOrEqual(0.8);
+  });
+
+  it('a knee on a man in the air pops him up again; the cap holds a launch at full speed to 20', () => {
+    const w = world();
+    const a = w.spawn();
+    w.down(a, 0.6, false);
+    w.manager.applyDamage(a, hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
+    expect(w.flings[0]!.velocity.y).toBeCloseTo(8.4, 1);
+    const b = w.spawn('trooper', -3);
+    w.down(b, 0.8, false);
+    w.manager.applyDamage(b, hit('kick', new THREE.Vector3(0, 0, -1), KICK.force * 1.75 * KICK_RULES.juggle.launchForce));
+    expect(w.flings[1]!.velocity.length()).toBeLessThanOrEqual(KICK_RULES.juggle.cap + 1e-6);
+  });
+});
+
+describe('plan 3.13: the juggle', () => {
+  it('a side kick on a man in the air (not landed, hips 0.35 m or more over standing) flings him 16 m/s or more flat', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 1.0, false);
+    w.manager.applyDamage(e, hit('sideKick', new THREE.Vector3(0, 0, -1), 380 * KICK_RULES.juggle.airForce));
+    expect(w.flings).toHaveLength(1);
+    expect(flat(w.flings[0]!.velocity)).toBeGreaterThanOrEqual(16 - 1e-6);
+  });
+
+  it('the same hit on a man who has landed is no juggle: at most the floor kick, well under 16', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, -0.7, true);
+    w.manager.applyDamage(e, hit('sideKick', new THREE.Vector3(0, 0, -1), 380));
+    for (const f of w.flings) expect(flat(f.velocity)).toBeLessThan(16);
+  });
+
+  it('a man only 0.2 m over standing height is not in the air', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 0.2, false);
+    w.manager.applyDamage(e, hit('diveKick', new THREE.Vector3(0, 0, -1), 300));
+    expect(w.flings).toHaveLength(0);
+  });
+
+  it('the sweep no longer pops a standing man: he drifts along the kick and gore kicks his feet out (owner, 2026-12-06)', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('legSweep', new THREE.Vector3(1, 0, 0), 220));
+    const k = w.knocks[0]!;
+    expect(k.velocity.y).toBeLessThanOrEqual(FEET_OUT.sweep.lift + 1e-6);
+    expect(k.velocity.x).toBeCloseTo(FEET_OUT.sweep.drift, 5);
+    expect(w.feet).toHaveLength(1);
+    expect(w.feet[0]!.dir.x).toBeCloseTo(1, 5);
+    expect(w.feet[0]!.speed).toBeCloseTo(FEET_OUT.sweep.feet, 5);
+  });
+
+  it('the ledge kick hooking him at the lip kicks his feet out over it, no pop; pushing him further in is a throw as before', () => {
+    const w = world();
+    const back = new THREE.Vector3(0.3, 0, 1).normalize();
+    w.manager.applyDamage(w.spawn(), hit('kickLedge', back, 230, 10, { region: 'shinL', bone: B.shinL }));
+    const hook = w.knocks[0]!;
+    expect(hook.velocity.y).toBeLessThanOrEqual(FEET_OUT.hook.lift + 1e-6);
+    expect(Math.hypot(hook.velocity.x, hook.velocity.z)).toBeCloseTo(FEET_OUT.hook.drift, 4);
+    expect(w.feet).toHaveLength(1);
+    expect(w.feet[0]!.dir.z).toBeGreaterThan(0.9);
+    // Struck at the chest further in: the push throw, no feet.
+    w.manager.applyDamage(w.spawn('trooper', -3), hit('kickLedge', new THREE.Vector3(0, 0, -1), 230));
+    expect(w.feet).toHaveLength(1);
+    expect(-w.knocks[1]!.velocity.z).toBeGreaterThan(5);
+  });
+});
+
+describe('plan 3.10: a living man lying on the floor slides off along the kick', () => {
+  it('a Sparta kick on a landed man flings him at the floor table x 0.7 (6.3 m/s), lifted 0.22', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, -0.7, true);
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    expect(w.flings).toHaveLength(1);
+    const v = w.flings[0]!.velocity;
+    expect(v.length()).toBeCloseTo(9 * 0.7, 3);
+    expect(v.y / flat(v)).toBeCloseTo(0.22, 3);
+    expect(w.flings[0]!.keep).toBeCloseTo(0.2, 5);
+  });
+
+  it('a man down but still falling (not landed, not high) takes only the push on his body', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 0.1, false);
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), KICK.force));
+    expect(w.flings).toHaveLength(0);
+  });
+});
+
+describe('the kill throw: every kick throws what it kills whole', () => {
+  it('a killing Sparta kick hands gore a whole-body throw along the kick, capped at 14', () => {
+    const w = world();
+    const e = w.spawn();
+    e.health = 1;
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), KICK.force, 500));
+    const r = w.ragdolls.find(o => o.throw);
+    expect(r).toBeDefined();
+    expect(r!.throw!.z).toBeLessThan(-7);
+    expect(r!.maxThrow).toBeCloseTo(14, 5);
+  });
+
+  it('a killing juggle throws the corpse as the juggle would have', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 1.0, false);
+    e.health = 1;
+    w.manager.applyDamage(e, hit('diveKick', new THREE.Vector3(0, 0, -1), 300, 500));
+    const r = w.ragdolls.find(o => o.throw);
+    expect(r).toBeDefined();
+    expect(flat(r!.throw!)).toBeGreaterThanOrEqual(16 - 1e-6);
+  });
+});
+
+describe('plan 3.8: the hop\'s plant (kickHop)', () => {
+  it('on a hostile staggered man: 20 damage, at least 0.9 s more stagger, shoved back the way the player came, no knockdown', () => {
+    const w = world();
+    const e = w.spawn();
+    const health = e.health;
+    w.manager.applyDamage(e, hit('kickHop', new THREE.Vector3(0, 0, -1), 0, 20));
+    expect(e.health).toBeCloseTo(health - 20, 3);
+    expect(e.stagger).toBeGreaterThanOrEqual(0.9);
+    expect(e.push.z).toBeGreaterThan(0);
+    expect(w.knocks).toHaveLength(0);
+    expect(e.downed).toBe(false);
+  });
+
+  it('on a surrendered, cowering or cuffed man: nothing at all (health, fate, cuffs)', () => {
+    const w = world();
+    for (const set of [(s: Soldier) => { s.surrendered = true; s.fate = 'surrender'; }, (s: Soldier) => { s.corner = 'cower'; }, (s: Soldier) => { s.cuffed = true; }]) {
+      const e = w.spawn();
+      const s = new Soldier();
+      set(s);
+      enlist(e, s);
+      const before = { health: e.health, fate: s.fate, cuffed: s.cuffed, surrendered: s.surrendered, stagger: e.stagger };
+      const res = w.manager.applyDamage(e, hit('kickHop', new THREE.Vector3(0, 0, -1), 0, 20));
+      expect(res.dealt).toBe(0);
+      expect({ health: e.health, fate: s.fate, cuffed: s.cuffed, surrendered: s.surrendered, stagger: e.stagger }).toEqual(before);
+    }
+  });
+});
+
+describe('plan 3.11: a body bowled into a man knocks him down', () => {
+  it('a bodyBowl hit is a real knockdown along the flight at 0.6 of the body\'s speed (from the force)', () => {
+    const w = world();
+    const e = w.spawn();
+    // A body at 12 m/s: force 400 + 40 x 5 = 600.
+    w.manager.applyDamage(e, hit('bodyBowl', new THREE.Vector3(0, 0.25, -1), 600, 35, { type: 'crush' }));
+    expect(e.downed).toBe(true);
+    expect(w.knocks).toHaveLength(1);
+    expect(flat(w.knocks[0]!.velocity)).toBeCloseTo(12 * KICK_RULES.bowl.knock, 1);
+    expect(w.knocks[0]!.velocity.z).toBeLessThan(0);
+  });
+
+  it('a machine takes the damage and is not knocked down', () => {
+    const w = world();
+    const e = w.spawn('drone');
+    const health = e.health;
+    w.manager.applyDamage(e, hit('bodyBowl', new THREE.Vector3(0, 0.25, -1), 600, 5, { type: 'crush' }));
+    expect(e.health).toBeLessThan(health);
+    expect(w.knocks).toHaveLength(0);
+  });
+});
+
+describe('plan 3.12: a man splatted on a wall is held there', () => {
+  it('a wallSplat hit finds the wall, carries him each tick for 1.0 s, then lets him lie 0.9 s', () => {
+    const w = world(-3);
+    const e = w.spawn('trooper', -2.5);
+    w.down(e, 0, false);
+    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 10, { type: 'crush' }));
+    const walls = w.manager.model.walls;
+    expect(walls.holding(e)).toBe(true);
+    expect(walls.pointOf(e)!.z).toBeCloseTo(-3 + KICK_RULES.splat.standoff, 5);
+    const dt = 1 / 60;
+    let ticks = 0;
+    while (walls.holding(e) && ticks < 200) {
+      walls.tick(dt);
+      ticks++;
+    }
+    // About a second of carrying, every tick held, then the lie.
+    expect(w.carries.length).toBeGreaterThanOrEqual(58);
+    expect(w.carries.length).toBeLessThanOrEqual(61);
+    expect(w.alofts[w.alofts.length - 1]).toBeCloseTo(KICK_RULES.splat.lie, 5);
+    expect(w.alofts.filter(l => l === KICK_RULES.splat.hold).length).toBe(w.carries.length);
+  });
+
+  it('no wall along the hit on this screen: no stick', () => {
+    const w = world(null);
+    const e = w.spawn();
+    w.down(e, 0, false);
+    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 10, { type: 'crush' }));
+    expect(w.manager.model.walls.holding(e)).toBe(false);
+  });
+
+  it('a man killed while stuck is let go at once, with no lie', () => {
+    const w = world(-3);
+    const e = w.spawn('trooper', -2.5);
+    w.down(e, 0, false);
+    w.manager.applyDamage(e, hit('wallSplat', new THREE.Vector3(0, 0, -1), 120, 10, { type: 'crush' }));
+    w.manager.model.walls.tick(1 / 60);
+    e.alive = false;
+    const before = w.alofts.length;
+    w.manager.model.walls.tick(1 / 60);
+    expect(w.manager.model.walls.holding(e)).toBe(false);
+    expect(w.alofts.length).toBe(before);
+  });
+});
+
+describe('hoppable (plan 3.8)', () => {
+  it('a staggered or kneeling man is; a healthy, lying, burning or held one is not', () => {
+    const w = world();
+    const e = w.spawn();
+    expect(w.manager.hoppable(e)).toBe(false);
+    e.stagger = 0.5;
+    expect(w.manager.hoppable(e)).toBe(true);
+    e.stagger = 0.2;
+    expect(w.manager.hoppable(e)).toBe(false);
+    e.shieldBroken = 1;
+    expect(w.manager.hoppable(e)).toBe(true);
+    e.burning = 2;
+    expect(w.manager.hoppable(e)).toBe(false);
+    e.burning = 0;
+    e.carried = true;
+    expect(w.manager.hoppable(e)).toBe(false);
+    e.carried = false;
+    e.downed = true;
+    expect(w.manager.hoppable(e)).toBe(false);
+    e.downed = false;
+    e.shieldBroken = 0;
+    const s = new Soldier();
+    s.surrendered = true;
+    enlist(e, s);
+    expect(w.manager.hoppable(e)).toBe(true);
+    s.executing = 'neck';
+    expect(w.manager.hoppable(e)).toBe(false);
+    expect(w.manager.hoppable(w.spawn('drone'))).toBe(false);
+  });
+});
+
+describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
+  /** The flying knee's strike way from Kick.ts: flat along the kick with `lift` up. */
+  const kneeDir = new THREE.Vector3(0, FLYING_KNEE.lift, -1);
+  /** The speed gore will throw at: the launch held to its cap. */
+  const thrown = (k: { velocity: THREE.Vector3; maxThrow: number | undefined }): number => Math.min(k.velocity.length(), k.maxThrow ?? Infinity);
+
+  it('on a standing trooper: about 24 m/s (23.5 to 28), mostly flat along the kick, the strongest throw of any kick (above the side kick)', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('flyingKnee', kneeDir, FLYING_KNEE.force));
+    w.manager.applyDamage(w.spawn('trooper', -2.5), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -3), hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
+    const [knee, side, ground] = w.knocks as [typeof w.knocks[0], typeof w.knocks[0], typeof w.knocks[0]];
+    // 23.8 m/s: on the Test Range a live trooper flies 23.8 m along the open floor (air-kicks.mjs, AIRKICK_MEASURE).
+    expect(thrown(knee)).toBeGreaterThanOrEqual(23.5);
+    expect(thrown(knee)).toBeLessThanOrEqual(28 + 1e-6);
+    expect(knee.maxThrow).toBe(FLYING_KNEE.throwCap);
+    // Backward along the kick (-z here), with a little lift.
+    expect(-knee.velocity.z).toBeGreaterThan(5 * knee.velocity.y);
+    expect(knee.velocity.y).toBeGreaterThan(0.5);
+    expect(knee.velocity.y).toBeLessThan(3);
+    // The blow on his chest is mostly flat too.
+    expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
+    // Further than the side kick (the old strongest flat throw), by 1.4 times or more (half again until the side kick was raised
+    // to wreck a live man, owner 2026-12-06).
+    expect(thrown(knee)).toBeGreaterThan(1.4 * thrown(side));
+    // The ground knee is unchanged: it still pops him up (the combo set-up).
+    expect(ground.velocity.y).toBeGreaterThan(2 * flat(ground.velocity));
+  });
+
+  it('a killing flying knee throws the corpse the same: flat, about 24 m/s, under its own cap', () => {
+    const w = world();
+    const e = w.spawn();
+    e.health = 1;
+    w.manager.applyDamage(e, hit('flyingKnee', kneeDir, FLYING_KNEE.force, 500));
+    const r = w.ragdolls.find(o => o.throw)!;
+    expect(r).toBeDefined();
+    expect(r.maxThrow).toBe(FLYING_KNEE.throwCap);
+    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeGreaterThanOrEqual(23.5);
+    expect(flat(r.throw!)).toBeGreaterThan(5 * r.throw!.y);
+  });
+
+  it('a body on the floor is thrown by its row of the dead-body table: 24 m/s, lifted 0.12', () => {
+    expect(KICK_RULES.corpse.throws.flyingKnee).toEqual([24, 0.12]);
+    const w = world();
+    const e = w.spawn();
+    w.down(e, -0.7, true);
+    e.health = 1;
+    w.manager.applyDamage(e, hit('flyingKnee', kneeDir, FLYING_KNEE.force, 500));
+    const r = w.ragdolls.find(o => o.throw)!;
+    expect(r.throw!.length()).toBeCloseTo(24, 1);
+    expect(flat(r.throw!)).toBeGreaterThan(5 * r.throw!.y);
+  });
+
+  it('the juggle still applies: on a man in the air it flings him flat, harder than the juggle\'s 20 cap, at most its own', () => {
+    const w = world();
+    const e = w.spawn();
+    w.down(e, 1.0, false);
+    w.manager.applyDamage(e, hit('flyingKnee', kneeDir, FLYING_KNEE.force * KICK_RULES.juggle.airForce));
+    expect(w.flings).toHaveLength(1);
+    const v = w.flings[0]!.velocity;
+    expect(flat(v)).toBeGreaterThan(KICK_RULES.juggle.cap);
+    expect(v.length()).toBeLessThanOrEqual(FLYING_KNEE.throwCap + 1e-6);
+    expect(-v.z).toBeGreaterThan(5 * v.y);
+  });
+});
+
+describe('the dash and vault kicks throw him clear (owner, 2026-12-05: the player ran or landed through him)', () => {
+  const thrown = (k: { velocity: THREE.Vector3; maxThrow: number | undefined }): number => Math.min(k.velocity.length(), k.maxThrow ?? Infinity);
+
+  it('the dash kick throws a trooper at its own cap 26, faster than the 24 the player may keep', () => {
+    const w = world();
+    // The dash kick's force carries its speed scale (it counts at least 26 m/s).
+    w.manager.applyDamage(w.spawn(), hit('kickDash', new THREE.Vector3(0, 0, -1), DASH_KICK.force * kickSpeedScale(26)));
+    const k = w.knocks[0]!;
+    expect(k.maxThrow).toBe(DASH_KICK.throwCap);
+    expect(thrown(k)).toBeCloseTo(26, 5);
+    expect(thrown(k)).toBeGreaterThan(DASH_KICK.keepMax + 1);
+    expect(-k.velocity.z).toBeGreaterThan(5 * k.velocity.y);
+  });
+
+  it('the vault kick throws a trooper about 22.5 m/s flat, above the side kick\'s 17, under its own cap 24', () => {
+    const w = world();
+    w.manager.applyDamage(w.spawn(), hit('kickVault', new THREE.Vector3(0, 0, -1), VAULT_KICK.force));
+    w.manager.applyDamage(w.spawn('trooper', -2.5), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
+    const [vault, side] = w.knocks as [typeof w.knocks[0], typeof w.knocks[0]];
+    expect(vault.maxThrow).toBe(VAULT_KICK.throwCap);
+    expect(thrown(vault)).toBeGreaterThanOrEqual(22);
+    expect(thrown(vault)).toBeGreaterThan(thrown(side) * 1.3);
+    expect(-vault.velocity.z).toBeGreaterThan(5 * vault.velocity.y);
+  });
+
+  it('a kill on a man stumbling on his feet (gore has him, standing) is thrown as a standing man, not by the floor table', () => {
+    const w = world();
+    const e = w.spawn();
+    w.stumble(e);
+    e.health = 1;
+    w.manager.applyDamage(e, hit('kickVault', new THREE.Vector3(0, 0, -1), VAULT_KICK.force, 500));
+    const r = w.ragdolls.find(o => o.throw)!;
+    expect(r.maxThrow).toBe(VAULT_KICK.throwCap);
+    expect(r.throw!.length()).toBeGreaterThanOrEqual(22);
+  });
+});
+
+describe('a kick kill: the dying man grunts the owner\'s kick grunt from his head, in place of his dying line (owner, 2026-12-06)', () => {
+  const ids = (w: ReturnType<typeof world>) => w.sounds.map(s => s.id);
+  it.each(['kick', 'sideKick', 'flyingKnee', 'tornado', 'bodyBowl', 'wallSplat', 'kickHop'])('%s', source => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit(source, new THREE.Vector3(0, 0, -1), 300, 1e5));
+    expect(e.alive).toBe(false);
+    const grunts = w.sounds.filter(s => s.id === 'kick_kill_grunt');
+    expect(grunts, source).toHaveLength(1);
+    expect(ids(w), source).not.toContain('vox_dying_human');
+    // From his head bone.
+    const head = e.char.bones[B.head]!.getWorldPosition(new THREE.Vector3());
+    expect(grunts[0]!.at, source).not.toBeNull();
+    expect(grunts[0]!.at!.distanceTo(head)).toBeLessThan(1e-6);
+  });
+
+  it('a round that kills him: his own dying line, no kick grunt', () => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit('smg', new THREE.Vector3(0, 0, -1), 20, 1e5, { type: 'bullet' }));
+    expect(e.alive).toBe(false);
+    expect(ids(w)).toContain('vox_dying_human');
+    expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+
+  it('a kick that leaves him alive: no grunt of a dying man', () => {
+    const w = world();
+    const e = w.spawn();
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), 300, 5));
+    expect(e.alive).toBe(true);
+    expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+
+  it('a husk kicked dead keeps its own dying sound', () => {
+    const w = world();
+    const e = w.spawn('husk');
+    w.manager.applyDamage(e, hit('kick', new THREE.Vector3(0, 0, -1), 300, 1e5));
+    expect(ids(w)).not.toContain('kick_kill_grunt');
+  });
+});

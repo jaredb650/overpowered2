@@ -434,6 +434,8 @@ class FarBody {
 /** What a character on the floor is waiting to do. */
 /** The rig's chest bone (HumanoidBone.chest), where a line takes hold. */
 const CHEST = 2;
+/** Most whole bodies `punt` reports in its `out`. */
+const PUNT_OUT_MAX = 8;
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
 const _flingV = new THREE.Vector3();
@@ -990,11 +992,13 @@ export class Gore implements GoreSystem {
           for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse);
         }
         this.strike(existing.rag, options, MuscleTuning.corpseImpact);
+        if (options?.throw) existing.rag.shove(_v.copy(options.throw).multiplyScalar(existing.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
       }
       return;
     }
     const body = this.adopt(char);
     this.startRag(body, options);
+    if (options?.throw && body.rag) body.rag.shove(_v.copy(options.throw).multiplyScalar(body.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
   }
 
   collapse(char: CharacterInstance, options?: CollapseOptions): void {
@@ -1256,7 +1260,7 @@ export class Gore implements GoreSystem {
     // knockdown starts at would be.
     if (options.velocity) {
       _v.copy(options.velocity).sub(drive.drift);
-      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), RagTuning.maxBlastSpeed);
+      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
     }
     muscle.endStand(options.topple === undefined && !options.impulses ? 'thrown' : 'momentum');
     muscle.startReflex(reflex);
@@ -1484,6 +1488,38 @@ export class Gore implements GoreSystem {
   }
 
   /** Where a body gore has is: its hips, written to `out`. A character (dead, or down and alive) or a corpse hit. False if gore has no such body. */
+  /**
+   * His feet kicked out from under him (owner, 2026-12-06: the leg sweep and the ledge kick's hook): on a body gore has just
+   * knocked down, both shins and feet are driven along `dir` (flat) at `speed` m/s and the thighs at `thigh` of it, and his
+   * chest, neck and head go `counter` m/s the other way and a little down, so he pivots over his feet and lands on his back
+   * or side where he stood (a man the kick killed too, on the ragdoll his death made). Each part takes its mass times the
+   * change, so a heavier man is moved the same. `out`, when given, receives each part's impulse by bone (the tests read both
+   * feet). False when gore has no ragdoll of him.
+   */
+  sweepFeet(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0, thigh = 0.5, out?: Map<number, THREE.Vector3>): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || rag.parts.length === 0) return false;
+    _v.set(dir.x, 0, dir.z);
+    if (_v.lengthSq() < 1e-8) return false;
+    _v.normalize();
+    const B = HumanoidBone;
+    for (const part of rag.parts) {
+      const b = part.bone;
+      let k = 0;
+      let down = 0;
+      if (b === B.shinL || b === B.shinR || b === B.footL || b === B.footR) k = speed;
+      else if (b === B.thighL || b === B.thighR) k = speed * thigh;
+      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter; down = counter * 0.5; }
+      if (k === 0 && down === 0) continue;
+      _v2.copy(_v).multiplyScalar(k * part.mass);
+      _v2.y -= down * part.mass;
+      part.body.applyImpulse(_v2, true);
+      out?.set(b, _v2.clone());
+    }
+    return true;
+  }
+
   centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
     const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
     const rag = body?.rag;
@@ -1624,9 +1660,17 @@ export class Gore implements GoreSystem {
    * A directed blast: every dead body and loose limb inside the cone (`cosHalf` about `dir` from `origin`, out to `range`,
    * and anything within `near` metres whichever way it lies) is woken and thrown away from `origin`, with the most at the
    * muzzle and `edge` of it at the far end. The living are not touched: they are thrown by the hit that reaches them
-   * (enemies/damage.ts). Returns how many chains it threw.
+   * (enemies/damage.ts). Returns how many chains it threw. `out`, when given, receives the whole bodies it threw, at most
+   * `PUNT_OUT_MAX`, from its start; the entries after the last have `handle` null (a kick's flight tracker watches them,
+   * weapons/melee/kickFlight.ts). Its entries are reused and it is never shrunk, so a caller that keeps one array allocates
+   * nothing once it has grown. `spare` leaves alone each whole body it answers true for (a friend's kick on the host spares
+   * the bodies the host's own kick tracker is following).
    */
-  punt(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28): number {
+  punt(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28,
+    out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
+  ): number {
+    let whole = 0;
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few, as a blast has them.
     for (let n = 0; n < 4 && this.farBodies.length > 0; n++) {
       let close: FarBody | null = null;
@@ -1645,9 +1689,24 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
       if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
+      if (spare?.(b.char, b)) continue;
       const d = this.inCone(b.rag.center, origin, dir, range, cosHalf, near);
-      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) thrown++;
+      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) {
+        thrown++;
+        if (out && whole < PUNT_OUT_MAX) {
+          const hit = out[whole] ?? (out[whole] = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: CHEST, region: 'chest' });
+          hit.distance = d;
+          hit.point.copy(b.rag.center);
+          hit.normal.copy(dir).negate();
+          hit.handle = b;
+          hit.bone = CHEST;
+          hit.region = 'chest';
+          whole++;
+        }
+      }
     }
+    // Past the last body thrown this time, the entries say so (`handle` null): the array is never shrunk, so it stays allocated.
+    if (out) for (let i = whole; i < out.length; i++) out[i]!.handle = null;
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i]!;
       if (l.sinking >= 0) continue;
