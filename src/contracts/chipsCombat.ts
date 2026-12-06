@@ -355,6 +355,9 @@ export class DreadChip {
         if (soldier.state === 'broken' || (massDefection && soldier.morale <= 25)) {
           soldier.state = 'broken';
           soldier.fate = massDefection ? 'surrender' : 'flee';
+          const ai = e as { thinkAt?: number; behaviourUntil?: number };
+          ai.thinkAt = 0;
+          ai.behaviourUntil = 0;
         }
       } else {
         // Non-outpost enemies receive a clear panic stagger.

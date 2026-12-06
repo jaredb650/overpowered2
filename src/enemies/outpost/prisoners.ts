@@ -18,6 +18,7 @@ import type { AiWorld } from '../aiWorld';
 import { finishAttack } from '../brain';
 import { Airlift } from './airlift';
 import { gesture, holdFill } from './capture';
+import { PRISONER_REACH } from './executions/targets';
 import type { Outpost } from './index';
 import { FEAR } from './morale';
 import { pose, type Soldier } from './soldier';
@@ -52,7 +53,7 @@ const SAFE_LOOK_AGAIN = 15;
 const PRISONER_SECONDS = 45;
 
 /** Metres he can be reached from, and the cone he has to be in. */
-const REACH = 3.1;
+const REACH = PRISONER_REACH;
 const REACH_COS = 0.55;
 /** Seconds of holding the key on the man held by the collar that cuff him. Only with `HOSTAGES`. */
 const CUFF_SECONDS = 0.6;
@@ -608,7 +609,9 @@ export class Prisoners {
 
   /** The surrendered prisoner whose `E` prompt carries the joined `[F] Execute` line right now, or null. */
   promptTarget(): Soldier | null {
-    return this.mine ? null : this.nearest();
+    if (this.mine) return null;
+    if (this.o.prisoners <= 0 && this.others.size === 0) return null;
+    return this.nearest();
   }
 
   private nearest(): Soldier | null {

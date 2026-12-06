@@ -679,15 +679,27 @@ describe('E2: Unified Tap-F executes prompted floor target immediately; level ga
     expect(t.kicks).toEqual([]);
   });
 
-  it('tapping F while looking straight ahead above a floored man runs Sparta kick and never hijacks into stomp (E2)', () => {
+  it('tapping F while looking straight ahead inside the Sparta kick hitbox executes a floored man instead of kicking; turning away Sparta-kicks (E2)', () => {
     const t = setupFloorTarget(false);
+    expect(t.x.focused).not.toBeNull();
+    expect(t.x.hold.offer()).toBe(true);
+    r.input.simulate('melee', true);
+    t.frame();
+    r.input.simulate('melee', false);
+    t.frame();
+    expect(t.begin).toHaveBeenCalledTimes(1);
+    expect(t.kicks).toEqual([]);
+
+    // Outside the Sparta kick horizontal cone: F falls through cleanly to a Sparta kick.
+    r.player.forward.set(0, 0, 1);
+    t.frame();
     expect(t.x.focused).toBeNull();
     expect(t.x.hold.offer()).toBe(false);
     r.input.simulate('melee', true);
     t.frame();
     r.input.simulate('melee', false);
     t.frame();
-    expect(t.begin).not.toHaveBeenCalled();
+    expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual(['kick']);
   });
 });

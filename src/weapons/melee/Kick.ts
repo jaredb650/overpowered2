@@ -44,7 +44,7 @@ export * from './kickData';
 import {
   BACK_KICK, BOOST_KICK, DASH_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK, KICK_CONTACT,
   KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, SPRING_OFF,
-  STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickSpeedScale,
+  STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin, kickSpeedScale,
 } from './kickData';
 import { arcCross, bootArcOf, type BootArc } from './kickArc';
 
@@ -1789,8 +1789,7 @@ export class Kick {
   }
 
   private radiusOf(e: EnemyInstance): number {
-    const r = (e as unknown as EnemyExtras).def?.radius;
-    return r !== undefined ? clamp(r * 0.9, 0.28, 0.75) : 0.4;
+    return kickBodyRadius((e as unknown as EnemyExtras).def?.radius);
   }
 
   private boneIndex(e: EnemyInstance, name: string, fallback: number): number {
@@ -2049,7 +2048,7 @@ export class Kick {
       if (move === 'vaultKick') {
         // He is crouched behind the cover being crossed: sight is tested to his head, and not at all up close.
         if (horiz > VAULT_KICK.noSightInside && this.blocked(eye, this.combat.headOf(e, this.toTarget), 0.2)) continue;
-      } else if (this.blocked(eye, this.contact, Math.max(0.25, radius))) continue;
+      } else if (this.blocked(eye, this.contact, kickLosMargin(radius))) continue;
 
       this.struck.push(e);
 

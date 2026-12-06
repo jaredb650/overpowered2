@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { BODY_OF, NEVER, execState, inReach, playerMay, type ManFacts } from './targets';
+import { BODY_OF, NEVER, PRISONER_REACH, canTakedown, execState, inReach, playerMay, type ManFacts } from './targets';
+import { KICK, kickBodyRadius } from '../../../weapons/melee/kickData';
 
 const man = (o: Partial<ManFacts> = {}): ManFacts => ({
   alive: true, id: 'trooper', isBoss: false, machine: false, scriptedNpc: false, pinned: false, carried: false, burning: false,
@@ -8,8 +9,10 @@ const man = (o: Partial<ManFacts> = {}): ManFacts => ({
 });
 
 describe('who can be executed (A4, spec section 2)', () => {
-  it('a surrendered man on his knees: kneeling', () => {
+  it('a surrendered man on his knees: kneeling (including transition before onSurrender runs)', () => {
     expect(execState(man({ surrendered: true, fate: 'surrender' }))).toBe('surrendered');
+    expect(execState(man({ surrendered: false, fate: 'surrender' }))).toBe('surrendered');
+    expect(canTakedown(man({ surrendered: false, fate: 'surrender' }))).toBe(false);
     expect(BODY_OF.surrendered).toBe('kneel');
   });
   it('a cowering man counts as kneeling', () => {
@@ -91,26 +94,38 @@ describe('who can be executed (A4, spec section 2)', () => {
   });
 });
 
-describe('reach (A3, forgiving 3D look-at cone)', () => {
-  it('2.8 m flat, 3D cone at cos 0.72 (~44 deg), at most 0.85 m of height', () => {
-    expect(inReach('mortal', 0, 0, 2.8, 1)).toBe(true);
-    expect(inReach('mortal', 0, 0, 2.81, 1)).toBe(false);
-    expect(inReach('hurt', 0, 0, 2.75, 0.72)).toBe(true);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.72)).toBe(true);
-    expect(inReach('mortal', 1.2, 0, 1.2, 0.71)).toBe(false);
-    expect(inReach('mortal', 0, 0.85, 1, 1)).toBe(true);
-    expect(inReach('mortal', 0, 0.86, 1, 1)).toBe(false);
+describe('reach (A3, matches basic Sparta kick hitbox)', () => {
+  it('uses KICK.reach + kickBodyRadius, horizontal KICK.minDot (0.35), and KICK.verticalReach (1.85 m)', () => {
+    const trooperR = kickBodyRadius(0.45);
+    expect(trooperR).toBeCloseTo(0.405, 6);
+    expect(inReach('mortal', 0, 0, KICK.reach + 0.4, 1)).toBe(true);
+    expect(inReach('mortal', 0, 0, KICK.reach + 0.41, 1)).toBe(false);
+    expect(inReach('hurt', 0, 0, KICK.reach + trooperR, KICK.minDot, trooperR)).toBe(true);
+    expect(inReach('hurt', 0, 0, KICK.reach + trooperR + 0.01, 1, trooperR)).toBe(false);
+    expect(inReach('mortal', 0, 0, 2.2, KICK.minDot)).toBe(true);
+    expect(inReach('mortal', 0, 0, 2.2, KICK.minDot - 0.01)).toBe(false);
+    expect(inReach('mortal', 0, KICK.verticalReach, 1, 1)).toBe(true);
+    expect(inReach('mortal', 0, KICK.verticalReach + 0.01, 1, 1)).toBe(false);
   });
-  it('grounded targets (floor / downed) require looking downward — never triggered while looking straight ahead or up', () => {
-    expect(inReach('downed', 0, 0, 2.2, 0.75, -0.4, -1.35)).toBe(true);
-    expect(inReach('downed', 0, 0, 1.8, 0.9, 0.0, -1.35)).toBe(false);
-    expect(inReach('downed', 0, 0, 1.8, 0.9, 0.3, -1.35)).toBe(false);
-    expect(inReach('floor', 0, 0, 2.5, 0.74, -0.45, -1.3)).toBe(true);
-    expect(inReach('floor', 0, 0, 2.0, 0.88, 0.0, -1.3)).toBe(false);
+  it('expands horizontal cone to KICK.pointBlankDot (-0.05) inside KICK.pointBlank + radius', () => {
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.4, KICK.pointBlankDot)).toBe(true);
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.4, KICK.pointBlankDot - 0.01)).toBe(false);
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.45, 0.2)).toBe(false);
   });
-  it('panicked men at 2.2 m reach', () => {
-    expect(inReach('panic', 0, 0, 2.2, 1)).toBe(true);
-    expect(inReach('panic', 0, 0, 2.25, 1)).toBe(false);
+  it('covers grounded targets (floor / downed) across full Sparta kick vertical reach without a downward-pitch gate', () => {
+    expect(inReach('downed', 0, -1.17, 2.2, KICK.minDot)).toBe(true);
+    expect(inReach('downed', 0, -1.85, 1.8, 1)).toBe(true);
+    expect(inReach('downed', 0, -1.86, 1.8, 1)).toBe(false);
+    expect(inReach('floor', 0, -1.17, 2.95, 0.5)).toBe(true);
+    expect(inReach('floor', 0, -1.17, 2.2, 0.34)).toBe(false);
+  });
+  it('panicked men share full Sparta kick reach, and surrendered covers full PRISONER_REACH (3.1 m)', () => {
+    expect(inReach('panic', 0, 0, KICK.reach + 0.4, 1)).toBe(true);
+    expect(inReach('panic', 0, 0, KICK.reach + 0.41, 1)).toBe(false);
+    const sniperR = kickBodyRadius(0.42);
+    expect(KICK.reach + sniperR).toBeLessThan(PRISONER_REACH);
+    expect(inReach('surrendered', 0, -0.42, PRISONER_REACH, KICK.minDot, sniperR)).toBe(true);
+    expect(inReach('surrendered', 0, -0.42, PRISONER_REACH + 0.02, 1, sniperR)).toBe(false);
   });
 });
 
