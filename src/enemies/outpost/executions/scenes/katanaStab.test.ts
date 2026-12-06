@@ -315,7 +315,7 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('blood:0');
     expect(f.calls).toContain('blood:1');
     expect(f.calls).toContain('sound:katana_slice_kill');
-    expect(f.calls).toContain('sound:katana_exec_stab_twist');
+    expect(f.calls).toContain('sound:katana_twist_full');
     expect(f.calls).toContain('sound:flesh_slosh');
     expect(f.calls).toContain('sound:blood_spray_short');
     expect(f.calls).toContain('sound:katana_stab_rip');
@@ -339,7 +339,7 @@ describe('katanaStab: hooks for steel vs energy blade (K20)', () => {
     expect(f.calls).toContain('flick:1');
     const forbidden = [
       'gore.wound:false:katana:true', 'fx.bloodHit', 'fx.bloodJet', 'fx.bloodDrip',
-      'sound:katana_slice_kill', 'sound:katana_exec_stab_twist', 'sound:flesh_slosh',
+      'sound:katana_slice_kill', 'sound:katana_twist_full', 'sound:flesh_slosh',
       'sound:blood_spray_short', 'sound:katana_stab_rip', 'sound:katana_exec_blood_shake',
     ];
     for (const bad of forbidden) expect(f.calls, bad).not.toContain(bad);

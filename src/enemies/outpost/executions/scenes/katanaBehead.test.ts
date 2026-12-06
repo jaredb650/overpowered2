@@ -33,7 +33,7 @@ import { SWING_PEAK, shakePose, shakeTurn } from './katanaShake';
 import katanaBehead, {
   BEHEAD_SOUND, DRAW, DROP_END, DROP_START, GRAB_CLAMP, GRAB_START, HOOK_SOUNDS, JOIN_HILT, KILL, KILL_SPEC, LENGTH,
   PIN_END, PROP_OFF, PROP_ON, RAISE_END, SETTLE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START,
-  SHAKE_WIND, SHOVE_LAND, SHOVE_START, STEP_DONE, VICTIM_YAW, katanaBeheadMetrics,
+  SHAKE_WIND, SHOVE_LAND, SHOVE_START, STEP_DONE, SWING_AIR, SWING_LEAD, SWING_LOW, VICTIM_YAW, katanaBeheadMetrics,
 } from './katanaBehead';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -119,9 +119,21 @@ describe('katanaBehead v2: contract, timings, weights and posture rules', () => 
     expect(katanaBehead.cues.some(c => 'sound' in c && c.sound === 'ragdoll_bump' && c.t >= 0.55 && c.t <= 0.68)).toBe(true);
     // Raise, swing, kill, spray, and shared blood shake.
     expect(has(JOIN_HILT, c => 'sound' in c && c.sound === 'katana_guard_raise')).toBe(true);
-    // The overhead chop's swing (the katana's cleave) peaks as the blade goes through his neck, the energy swing beside it.
-    expect(has(KILL - SWING_PEAK.katana_cleave, c => 'sound' in c && c.sound === 'katana_cleave')).toBe(true);
-    expect(has(KILL - SWING_PEAK.katana_cleave, c => 'call' in c && c.call === SHAKE_CALL.energySwing)).toBe(true);
+    // The overhead chop's heavy downward whoosh (`katana_swing_heavy` + `SWING_AIR` + `SWING_LOW`) peaks 0.04 to 0.07 s before KILL.
+    expect(SWING_LEAD).toBeGreaterThanOrEqual(0.04);
+    expect(SWING_LEAD).toBeLessThanOrEqual(0.07);
+    const heavy = katanaBehead.cues.find(c => 'sound' in c && c.sound === 'katana_swing_heavy');
+    const air = katanaBehead.cues.find(c => 'sound' in c && c.sound === SWING_AIR.id);
+    const low = katanaBehead.cues.find(c => 'sound' in c && c.sound === SWING_LOW.id);
+    expect(heavy).toBeDefined();
+    expect(air).toBeDefined();
+    expect(low).toBeDefined();
+    for (const [cueObj, peak] of [[heavy!, SWING_PEAK.katana_swing_heavy], [air!, SWING_AIR.peak], [low!, SWING_LOW.peak]] as const) {
+      const lead = KILL - (cueObj.t + peak);
+      expect(lead).toBeGreaterThanOrEqual(0.04 - 1e-6);
+      expect(lead).toBeLessThanOrEqual(0.07 + 1e-6);
+    }
+    expect(has(heavy!.t, c => 'call' in c && c.call === SHAKE_CALL.energySwing)).toBe(true);
     // The owner's beheading over the built layers, as one stack (owner, 2026-12-06).
     expect(BEHEAD_SOUND).toBe('katana_behead_full');
     expect(has(KILL, c => 'call' in c && c.call === 'sever')).toBe(true);
@@ -709,14 +721,22 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
       expect(g.props).toContain('katana:R:true');
       expect(g.props).toContain('katana:R:false');
 
-      // The beheading sound, once, on the kill frame; no other sound with it but the chop's swing, which peaks on it.
+      // The beheading sound, once, on the kill frame; no other sound starts within 0.05 s of it (the downward whoosh peaks ahead of KILL).
       const behead = g.log.filter(l => l.what === BEHEAD_SOUND);
       expect(behead.length).toBe(1);
       expect(Math.abs(behead[0]!.t - KILL)).toBeLessThanOrEqual(1 / 60 + 1e-6);
-      expect(g.log.filter(l => !l.what.startsWith('camera.') && l.what !== BEHEAD_SOUND && l.what !== 'katana_cleave' && Math.abs(l.t - behead[0]!.t) < 0.05)).toEqual([]);
-      const swing = g.log.find(l => l.what === 'katana_cleave');
-      expect(swing!.t).toBeGreaterThanOrEqual(KILL - SWING_PEAK.katana_cleave - 1e-6);
-      expect(swing!.t).toBeLessThan(KILL - SWING_PEAK.katana_cleave + 1 / 60 + 1e-6);
+      expect(g.log.filter(l => !l.what.startsWith('camera.') && l.what !== BEHEAD_SOUND && Math.abs(l.t - behead[0]!.t) < 0.05)).toEqual([]);
+      for (const [id, peak] of [
+        ['katana_swing_heavy', SWING_PEAK.katana_swing_heavy],
+        [SWING_AIR.id, SWING_AIR.peak],
+        [SWING_LOW.id, SWING_LOW.peak],
+      ] as const) {
+        const expectedT = +(KILL - SWING_LEAD - peak).toFixed(3);
+        const rec = g.log.find(l => l.what === id);
+        expect(rec, id).toBeDefined();
+        expect(rec!.t, id).toBeGreaterThanOrEqual(expectedT - 1e-6);
+        expect(rec!.t, id).toBeLessThan(expectedT + 1 / 60 + 1e-6);
+      }
 
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);

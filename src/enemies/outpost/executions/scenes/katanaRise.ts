@@ -470,8 +470,13 @@ const SPARK = 0x8fe6ff;
 const CALL = {
   precut: 'rise:precut', trailOn: 'rise:trailOn', crescent: 'rise:crescent', slice: 'rise:slice', part: 'rise:part', trailOff: 'rise:trailOff',
 } as const;
+/**
+ * The kill's sound (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the owner's beheading
+ * with the slice-in-two inside it (`katana_split_full`, audio/catalog.ts), the loudest thing as the blade goes through him.
+ */
+export const SPLIT_SOUND = 'katana_split_full';
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
-export const CALL_SOUNDS: readonly string[] = ['katana_slice_half', 'blood_spray_jet', 'katana_energy_sear'];
+export const CALL_SOUNDS: readonly string[] = [SPLIT_SOUND, 'blood_spray_jet', 'katana_energy_sear'];
 /** The way the blade goes through him, his body axes: up, to his right, a little back. */
 const CUT_DIR: V3 = [-0.5, 0.8, -0.3];
 const _c = new THREE.Vector3();
@@ -504,8 +509,8 @@ function cue(api: SceneApi, name: string): void {
         ctx.audio.play('katana_energy_sear', { position: _c });
       } else {
         ctx.fx.bloodHit(_c, _d, 2);
-        // He comes apart in two: the katana's slice-in-two.
-        ctx.audio.play('katana_slice_half', { position: _c });
+        // He comes apart in two: the big split (the beheading's weight over the katana's slice-in-two, one stack).
+        ctx.audio.play(SPLIT_SOUND, { position: _c });
       }
       break;
     case CALL.part:
