@@ -7,7 +7,10 @@
 //
 // KAT as tools/scripts/katana-range.mjs, plus hits (the chain at troopers that do not die) crowd (twelve troopers), armor (a Brute's plates), machine (a Skitter), wall (two
 // swings at the floor) and behead (one cut at a trooper's neck, KAT_PITCH to aim): chain (three slashes at three troopers, then the tornado), stab (one stab at a trooper
-// 3 m off), stabkill (the same, the trooper on 1 health), guard (six blocks, then a parry). The `during` result has the log:
+// 3 m off), stabkill (the same, the trooper on 1 health), guard (six blocks, then a parry), reel (about 11 s: the chain held
+// through three groups of troopers, turning to each, then a beheading with swing 3, the flat cut, at neck height), combos
+// (cleave, tornado, flying slash and flurry one after another, each on its own troopers, a quick look round between them,
+// --seconds 14). The `during` result has the log:
 // `sounds` (one row a request, `t` in ms since the first input, `ac` the audio clock), `inputs`, and the engine's counters.
 const KAT = process.env.KAT ?? 'chain';
 /** KAT_NOBED=1 silences the room's ambience bed (`amb_*`), to measure the katana's own sounds alone. */
@@ -80,7 +83,24 @@ export default async function setup(page, h) {
       lab.spawner.place('skitter', at(1.9, 0), 'off');
     } else if (KAT === 'stab' || KAT === 'stabkill') {
       lab.spawner.place('trooper', at(3.2, 0), 'off');
+    } else if (KAT === 'reel') {
+      // Three groups, ahead, to the left and to the right: [ahead, side, health] in the frame of the way the group is faced.
+      // Tough men (300) lose limbs before they fall; men on 1 health are cut in two.
+      const groups = [
+        [0, [[2.2, 0, 300], [2.5, 0.9, 1], [2.5, -0.9, 300], [3.4, 0.2, 1]]],
+        [Math.PI / 2, [[2.2, 0.2, 1], [2.4, -0.9, 300], [2.6, 1.0, 300], [3.3, -0.1, 1]]],
+        [-Math.PI / 2, [[2.2, -0.2, 300], [2.4, 0.9, 1], [2.6, -1.0, 1], [3.3, 0.3, 300]]],
+      ];
+      window.__reelHealth = [];
+      for (const [yaw, men] of groups) {
+        const f = [-Math.sin(yaw), -Math.cos(yaw)], r = [Math.cos(yaw), -Math.sin(yaw)];
+        for (const [ahead, side, hp] of men) {
+          lab.spawner.place('trooper', new V(f[0] * ahead + r[0] * side, 0, f[1] * ahead + r[1] * side), 'off');
+          window.__reelHealth.push(hp);
+        }
+      }
     }
+    window.__reelPitch = Number(PITCH || -0.01);
     window.__aim = () => {
       P.teleport(new V(0, 0.1, 0), 0);
       P.velocity.set(0, 0, 0);
@@ -168,6 +188,111 @@ export async function during(page) {
       ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
     };
     const key = (a, on) => () => input.simulate(a, on);
+    if (KAT === 'reel' || KAT === 'combos') {
+      const lab = window.__lab;
+      const V = P.position.constructor;
+      const a = ctx.viewmodel.a;
+      const kills = [];
+      const severs = [];
+      const offKill = ctx.events.on?.('enemy:killed', k => kills.push({ t: Math.round(performance.now() - t0), sliced: !!k.sliced, source: k.damage?.source }));
+      const offSever = ctx.events.on?.('enemy:severed', s => severs.push({ t: Math.round(performance.now() - t0), region: s.region, cut: s.cut ?? null }));
+      const finish = () => setTimeout(() => {
+        offKill?.();
+        offSever?.();
+        input.simulate('fire', false);
+        input.simulate('aim', false);
+        done({ inputs, kills, severs, sounds: window.__sndLog, counts: { ...ctx.audio.counts }, meters: { pre: ctx.audio.mixer.peakPre, post: ctx.audio.mixer.peakPost }, liveAtStart, cuts: window.__cuts });
+      }, 1500);
+      const note = what => inputs.push({ i: what, t: Math.round(performance.now() - t0), frame: ctx.time.frame });
+      // One step a frame; each step returns true when it is done.
+      const wait = n => () => --n <= 0;
+      const turn = (to, frames = 16) => {
+        let k = 0, from = null;
+        return () => {
+          if (from === null) { from = P.yaw; note(`turn ${to.toFixed(2)}`); }
+          k++;
+          const u = Math.min(1, k / frames);
+          const e = u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
+          P.yaw = from + (to - from) * e;
+          P.velocity.set(0, 0, 0);
+          return u >= 1;
+        };
+      };
+      const press = (b, on) => () => { input.simulate(b, on); note(`${b} ${on ? 'down' : 'up'}`); return true; };
+      const run = fn => () => { fn(); return true; };
+      const until = test => () => test();
+      const at = (ahead, side) => {
+        const f = [-Math.sin(P.yaw), -Math.cos(P.yaw)], r = [Math.cos(P.yaw), -Math.sin(P.yaw)];
+        return new V(P.position.x + f[0] * ahead + r[0] * side, 0, P.position.z + f[1] * ahead + r[1] * side);
+      };
+      // A combo by its inputs, as katana-range.mjs: [the move that must be under way (null: start), button, which start of it].
+      const combo = list => {
+        let i = 0, held = null, since = 0, starts = 0, last = null, lastP = 0;
+        return () => {
+          if (a.swing && (a.swing !== last || a.swingP < lastP - 0.2)) starts = a.swing === last ? starts + 1 : 1;
+          last = a.swing; lastP = a.swingP;
+          if (held && ctx.time.elapsed - since > 0.04) { input.simulate(held, false); held = null; }
+          if (!held && i < list.length) {
+            const [need, button, nth] = list[i];
+            const ok = need === null || (a.swing === need && a.swingP > 0.35 && a.swingP < 0.95 && (!nth || starts >= nth));
+            if (ok) { input.simulate(button, true); held = button; since = ctx.time.elapsed; note(`${button} for ${need ?? 'start'}`); i++; }
+          }
+          return i >= list.length && !held;
+        };
+      };
+      const idle = () => !a.swing;
+      let steps;
+      if (KAT === 'reel') {
+        const health = window.__reelHealth ?? [];
+        ctx.enemies.alive.forEach((e, i) => { e.health = health[i] ?? e.health; });
+        steps = [
+          wait(6), press('fire', true), wait(100), press('fire', false), until(idle), wait(8),
+          turn(Math.PI / 2), wait(4), press('fire', true), wait(100), press('fire', false), until(idle), wait(8),
+          turn(-Math.PI / 2, 22), wait(4), press('fire', true), wait(100), press('fire', false), until(idle), wait(8),
+          // The beheading: behind, swings 1 and 2 cut the air; a man on 1 health steps in for swing 3, the flat cut, at his neck.
+          turn(-Math.PI, 16), run(() => { P.pitch = Number(window.__reelPitch ?? 0.05); }), wait(6), press('fire', true),
+          // Swing 2 still cuts past the middle of its move: he steps in as swing 3 winds up, 80 ms before its blow.
+          until(() => a.swing === 'light3'),
+          run(() => { const m = lab.spawner.place('trooper', at(2.0, 0), 'off'); if (m) m.health = 1; else for (const e of ctx.enemies.alive) if (e.position.distanceTo(P.position) < 2.4) e.health = 1; note('behead target'); }),
+          until(() => a.swing === 'light3' && a.swingP > 0.3), press('fire', false), until(idle), wait(30),
+        ];
+      } else {
+        // While looking aside: the last move's bodies go, and the player is put back on the range's origin (a cleave or a
+        // stab in a chain dashes at its man).
+        const fresh = () => {
+          ctx.enemies.reset();
+          lab.spawner.clearBodies();
+          const yaw = P.yaw;
+          P.teleport(new V(0, 0.1, 0), yaw);
+          P.yaw = yaw;
+          P.velocity.set(0, 0, 0);
+        };
+        // Tough through the opening inputs (so the move itself does the killing), on 1 health as the combo move starts.
+        const place = list => run(() => {
+          for (const [ah, sd] of list) { const m = lab.spawner.place('trooper', at(ah, sd), 'off'); if (m) m.health = 600; }
+          note(`placed ${list.length}`);
+        });
+        const soften = run(() => { for (const e of ctx.enemies.alive) e.health = Math.min(e.health, 1); note('soften'); });
+        const combo1 = list => [combo(list), soften];
+        const look = to => [turn(to - Math.PI / 2, 8), run(fresh), turn(to, 8)];
+        steps = [
+          place([[2.3, 0], [2.5, 0.9], [3.4, -0.2]]), wait(20), ...combo1([[null, 'fire'], ['light1', 'fire'], ['light2', 'aim']]), until(idle), wait(45),
+          ...look(Math.PI), place([[2.3, 0], [2.4, 1.1], [2.4, -1.1], [0.2, 2.3], [0.2, -2.3], [-2.2, 0.4], [3.4, 0.2]]), wait(20),
+          ...combo1([[null, 'fire'], ['light1', 'fire'], ['light2', 'fire'], ['light3', 'aim']]), until(idle), wait(45),
+          ...look(2 * Math.PI), place([[2.6, 0], [6, 0.5], [6.5, -0.7], [10, 0.2], [14, -0.4]]), wait(20),
+          ...combo1([[null, 'aim'], ['stab', 'aim', 1], ['stab', 'fire', 2]]), until(idle), wait(50),
+          ...look(3 * Math.PI), place([[2.3, 0], [3.3, 0.1]]), wait(20),
+          ...combo1([[null, 'fire'], ['light1', 'aim'], ['stab', 'aim', 1]]), until(idle), wait(40),
+        ];
+      }
+      const tick = () => {
+        while (steps.length && steps[0]()) steps.shift();
+        if (steps.length) requestAnimationFrame(tick);
+        else finish();
+      };
+      requestAnimationFrame(tick);
+      return;
+    }
     const plan = {
       chain: [[6, key('fire', true)], [58, key('fire', false)], [100, key('aim', true)], [103, key('aim', false)]],
       crowd: [[6, key('fire', true)], [100, key('fire', false)], [104, key('aim', true)], [107, key('aim', false)]],
