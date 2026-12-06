@@ -28,7 +28,11 @@ const LEVELS: readonly ReactionLevel[] = ['flinch', 'stagger', 'fall', 'felled',
 /** Index 0 is "none". Order is the wire's: add at the end. */
 const BLASTS: readonly (BlastOutcome | null)[] = [null, 'gib', 'waist', 'head', 'limbs', 'armLeg', 'arm', 'burn', 'flesh', 'limb', 'scorch', 'thrown', 'dazed', 'parts', 'sparks'];
 /** Sources both ends know by number: every gun, every enemy, and the world's own. Anything else goes as its name. */
-const SOURCES: readonly string[] = [...Object.keys(WEAPONS), ...ENEMY_IDS, 'bleed', 'burn', 'hazard', 'trample', 'fell', 'crash', 'grenade', 'coop'];
+const SOURCES: readonly string[] = [
+  ...Object.keys(WEAPONS), ...ENEMY_IDS, 'bleed', 'burn', 'hazard', 'trample', 'fell', 'crash', 'grenade', 'coop',
+  // Kicks and parkour (docs/proposals/kick-parkour.md 4.1): the new kicks, the hop's plant, a body in a wall, a body bowling.
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl',
+];
 
 const BIT = { gib: 1, pierces: 2, armorPiercing: 4, vaporize: 8, spill: 16, torso: 32 /* two bits */, slice: 128 } as const;
 

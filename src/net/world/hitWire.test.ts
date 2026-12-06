@@ -46,6 +46,18 @@ describe('a hit on the wire', () => {
     expect(bare.region).toBeUndefined();
   });
 
+  it('knows the kicks-and-parkour sources by number, after every older one (they were appended at the end)', () => {
+    for (const source of ['kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee', 'kickHop', 'wallSplat', 'bodyBowl']) {
+      const wire = packHit(round({ type: 'melee', source }));
+      expect(typeof wire[9], source).toBe('number');
+      expect(unpackHit(JSON.parse(JSON.stringify(wire)))!.source).toBe(source);
+    }
+    // The world's own sources keep their numbers: the new ones come after 'coop'.
+    const coop = packHit(round({ source: 'coop' }))[9] as number;
+    expect(packHit(round({ source: 'kickDash' }))[9]).toBe(coop + 1);
+    expect(packHit(round({ source: 'bodyBowl' }))[9]).toBe(coop + 8);
+  });
+
   it('is small: a hit and what the host found of it are under 100 bytes of JSON, a tenth of the old event', () => {
     const facts: HitFacts = { ...newFacts(), amount: 26.4, level: 'stagger', strength: 0.42 };
     const hitfx = { t: 'hitfx', u: 431, by: 1, h: 1234, a: 0, f: packFacts(facts), d: packHit(round()) };

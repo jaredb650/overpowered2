@@ -1252,12 +1252,29 @@ rest), draws them and passes them on with the sender's slot.
 | `loop` | The beam ends, the giant ball goes off (`at`, `n`), the Kiln stops, or the sender's own explosive round `i` went off at `at` (`k: 'proj'`) | `k` | 30 to 70 |
 | `held` | At a weapon switch, on a periodic kit check, and before firing or reloading if the fitted kit changed. It shares the shot's ordered lane. The host repeats everyone's to a guest who arrives later | `weapon`, `mods` | 40 to 90 |
 | `reload` | When a reload starts. The watcher plays the gesture and uses the fitted gun's cues, timed as fractions of the actual duration | `weapon`, `d` (seconds), `e` (1 for empty, 0 for tactical), optional `n` (shell count) or `l` (attached launcher) | ~50 |
-| `mfx` | A swing draws in the air: a slash, a ring, dash streaks, a cleave's slam, a sound heard from the swinger | world-space vectors and two numbers | 60 to 110 |
+| `mfx` | A swing draws in the air: a slash, a ring, dash streaks, a cleave's slam, a sound heard from the swinger; a kick's boot (`k: 'kick'`) | world-space vectors and two numbers (a kick: `a` where from, `b` which way, `x` the punt's impulse, `y` its reach, `l` the move) | 60 to 110 |
 
 **Pellets come from a seed.** In co-op a scatter gun draws its spread from `SeededRandom` (`src/core/math.ts`) seeded per pull, and
 sends the count, the cone it used (choke and ADS included) and the seed; the watcher draws the same directions with the same
 generator. Single player still uses `Math.random` and is untouched. One round off the aim (the Trommel's wobble) is sent as its own
 direction, and a locked shot (smart aim, a fanned shot, Gun Kata) as the direction to the head.
+
+**Kicks on other screens (kicks and parkour, 2026-12-05; `docs/proposals/kick-parkour.md` 4.5 and 4.7).** What a kick does to the
+living needs nothing new on the wire: the hit carries its source (`kickDash`, `kickVault`, `kickLedge`, `kickBoost`, `kickKnee`,
+`kickHop`, `wallSplat`, `bodyBowl`, the eight appended at the end of `hitWire.ts` `SOURCES`) and its force, and every screen's
+`damage.ts` throws, pops, juggles, launches and holds to a wall its own copy from that. A guest's new kicks are claims of class
+`body`, `wallSplat` and `bodyBowl` of class `other`; `authority.ts` passes them unchanged. The flight tracker (`kickFlight.ts`:
+bowling and the splat) runs on the kicker's screen only; its hits are the kicker's claims like any other. A dead body held to a
+wall is the kicker's screen only. Two things travel: at the boot's hit time the kicker's `MeleeShow.kick` sends one `mfx` of kind
+`kick` (where from, which way, the punt's impulse and reach, the move), and each friend's `Watcher.kick` punts **its own** dead
+bodies and loose limbs with the same numbers (`gore.punt`, the move's lift from `KICK_RULES.corpse.throws`; nothing alive is
+touched, no flight is watched) and hears `kick_swing` from the friend, with `kick_hit` and `impact_flesh` when something was
+thrown there. `remoteFire.ts` drops a kick whose move kicks no dead, whose impulse is above the hardest any kick makes, whose
+reach is over 6 m, or with no direction. A friend's kicking leg is not drawn (C17). Proofs: `coop-fx-matrix.mjs` case `kick`
+(`FX_ONLY=kick`, about 3 min), and `coop-kicks.mjs` (about 4 min): a guest, then the host, does a dash kick, a wall splat, a bowl,
+a juggle and the ground knee into a Sparta kick in a Crucible match, read from both screens. Known (2026-12-05): in that proof
+the host's own standing splat fails after the guest's whole round has run in the same match (its body stops about 0.9 m short of
+the wall) while it passes run alone; the guest's splat holds 0.98 to 1.0 s on both screens every time.
 
 **The Bellows on other screens (2026-12-02).** `REMOTE_FX.autoclave` is kind `bellows`: the watcher keeps a `Bellows` of the
 friend's own, built `cosmetic` (`src/weapons/bellows.ts`), which hurts nothing and takes nothing off its feet.
