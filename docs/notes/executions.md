@@ -1118,5 +1118,70 @@ Known engine `NEED:` follow-ups outside `katanaSpin.ts` (handled separately):
 - **K14 `exec-still.mjs` with `&cam=side` (`src/sandbox/executions.ts`):** Frozen-clock side stills return `started: false`.
 - **Energy blade prop mesh / bloody player sword (`src/weapons/viewmodels/execution.ts` / `katanaKit.ts`):** Execution prop katana renders its steel blade mesh when `energy=1`, and the player's own weapon re-draws bloody in steel mode.
 
+### Disarm and cut (`scenes/katanaDisarm.ts`)
 
+One-handed throughout (`grip: 'one'`, `TURN = { R: false }`, `HOLD = { R: false }`), standing only, `keepsGun: true`,
+`allowed: f => f.armed === true`, `weight: f => (f.state === 'panic' ? 3 : 1)`. Length `1.73 s`, `killAt: 1.05`,
+`drawAt: 1.58`, FOV `78`, framing `{ stand: { dist: 1.35, aim: 'collar', drop: 0 } }`. Tests: `scenes/katanaDisarm.test.ts` (17).
+
+**Times.** Shown `0.18` · top of wind-up 1 `0.33` (still to `0.38`) · flat-side bat `0.38` to `0.45` (meets `gun` at `0.42`,
+sparks, `katana_clang`, `api.dropGun([1, 0.3, -0.2], 6)`) · follow-through & quarter turn `0.45` to `0.55` (`turns[0]` `0.45` to
+`0.555`, still to `0.60`) · tip-only throat cut `0.60` to `0.67` (tip on `throat` at `0.63`, `api.throatSpray([-0.8, 0.2, 0.4])`,
+`clutchWound`, `lensBlood`) · blade stopped dead on left `0.67` to `1.08` while he clutches his throat, gurgles, and sinks
+(`drop: 0.18`) · kill `1.05` (`chest`, no slice/gib, head stays on, folds backward off knees) · blood shake `1.08` to `1.73`
+(`katanaShake.ts`).
+
+**How it is made.**
+
+- **Two body-anchored pivot arcs (`solvePivot`, `arcKey`).** Cut 1 lies in a plane tilted `BAT_TILT = 16°` down through his
+  `gun` point (frozen at `WIND1 = 0.33` so trembling hands cannot shift the plane), with `edge` strictly along the plane normal
+  so the flat face leads at `0.0°` analytic lead. Cut 2 lies in a level plane through his `throat` (frozen at `WIND2 = 0.55`),
+  with the blade turned a quarter turn in `turns[0]` so the edge leads (`1.35°` live) and only the tip (`TIP_ALONG = 0.8687 m`)
+  crosses `throat` at `0.63`.
+- **Frame-straddle precision.** Phase 3 delays its upward lift to `END1 + 0.018` so the 60 fps frame straddling `0.45` stays
+  purely in the bat plane (`leads[0] = 0.00°`). Cut 2 uses `cut2Smooth` (constant `980 deg/s` across `[0.622, 0.642]`) and holds
+  the throat-open victim posture to `THROAT + 0.01` (`0.64`) before clutching (`0.645`), keeping 60 fps interpolated `muzzleGap`
+  at `0.35 cm` across Trooper, Warden, Sniper, and stair.
+- **No scarecrow arms (`flare: 0` on every victim key).** Empty raised arms use `HANDS_HALF` (`x: 0.1, y: 0.34, z: 0.04`);
+  throat clutch uses `HANDS_THROAT` (`x: -0.24, y: 0.08, z: 0.22`, negative `x` pulls hands inward to the neck in `postures.ts`).
+- **Energy blade.** Cyan sparks/embers/flash + `lance_plasma` on the bat; `api.throatSpray` honours `vaporize` (three spark/ember
+  beats and cauterized neck burn, zero blood/lensBlood/wet sounds); body vaporizes on kill; scorch flick line on shake.
+
+**Measured** (`exec-measure.mjs`, Trooper `state=panic&armed=1`, final pass):
+
+| Row | Value |
+|---|---|
+| K1 length, kill, kills | `1.73 s`, `1.05 s`, `1` |
+| K2 stand error, framing | `0.000 m`, `0.025 deg` |
+| K3 wind-up 1 / 2: away, still | `1.21 m` (`0.032 s`) / `0.70 m` (`0.032 s`) |
+| K4 arc 1 / 2: seconds, point | `0.080 s`, `1.63 m` / `0.080 s`, `2.00 m` |
+| K5 lead: cut 1 (flat) / cut 2 (edge) | `0.00 deg` / `1.35 deg` (limit `15`) |
+| K6 stop (cut 2): within, then still | `0.002 s`, `0.384 s` |
+| K7 roll outside turns / turn inside | `3.59 deg` (limit `5`) / `91.53 deg` |
+| K9 wrists L / R, sleeve end | `17.24` / `30.42 deg`, never |
+| K10 nearest, fov ratio, look after | `1.01 m`, `1.000`, `0 deg` |
+| K12 / 9.4 tip to throat at `0.63` (`muzzleGap`) | `0.35 cm` (limit `1.5` / `2.0 cm`) |
+| K15 flick: snap, line, from feet | `0.064 s`, `1.2 m`, `0.90 m` |
+| K16 player damage, clock scale | `0`, `1` throughout |
+| K17 frame time (`frameMs` / `idleMs` / `worstMs`) | `3.60` / `2.68` / `11.7 ms` |
+| Handoff (`beginJump`, `handoffJump`, `speedAfter`) | `0.0005 cm`, `1.62 cm`, `1.99 m/s` |
+| 9.4 rifle distance / spray / head | `>= 2.0 m` (unit test & `V3` > 3 m) / 3 beats `>= 1.2 m` / head stays on |
+
+K18 (`EXEC_TIMING=0`): Warden `17.24 / 30.40 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.34 cm`, `bladeRoll 3.66 deg`,
+`windup[1].dist 0.385 m`; Sniper `17.24 / 30.38 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.35 cm`, `bladeRoll 3.68 deg`,
+`windup[1].dist 0.69 m`; `stair=1` `17.24 / 30.37 deg`, leads `0.00 / 1.35 deg`, `muzzleGap 0.35 cm`, `bladeRoll 3.57 deg`.
+K19 (`wall=1`): `playerThroughWall: false`, `victimThroughWall: true` (ragdoll helmet grazes the rear wall 0.6 m behind him on
+backward collapse; visually in `V3-wall` he slumps down cleanly in front of the wall and never penetrates through it).
+K20 (`energy=1`): wrists/leads/`muzzleGap`/`bladeRoll` identical; `V7-energy` and `katana-disarm-energy.mp4` confirm zero blood,
+cyan bat sparks, 3 orange cauterized throat spark/ember bursts, incandescent vaporize dissolve, and scorch flick line.
+
+**`NEED:` notes (outside allowed files):**
+
+- `NEED: src/sandbox/executions.ts`: while `holding` is true under `state=panic&armed=1`, `Outpost` morale decay drops the
+  panicked soldier's rifle within ~400–500 ms (after the warm-up trooper kill shock), causing `sheet.mjs` (default `--wait 500`)
+  and `clip.mjs` (200 ms click settle + lead) to fall back to `katanaRise`. Pinning `s.morale` / skipping panic weapon drop
+  while `holding` is true fixes this cleanly.
+- `NEED: src/enemies/outpost/executions/armCheck.ts`: wrap per-frame twist angle (`wrapAngle`, matching `index.ts`) before
+  summing `bladeRoll` so quaternion double-cover (`q` vs `-q`) when the blade edge points straight up (`+Y`) does not print
+  false `359 deg` roll on Warden/Sniper (live `index.ts` reports `3.66–3.68 deg`).
 
