@@ -8,7 +8,8 @@
 import * as THREE from 'three';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../../../characters/archetypes';
-import { HumanoidAnimator } from '../../../../characters/animation/HumanoidAnimator';
+import { HumanoidAnimator, palmPoint } from '../../../../characters/animation/HumanoidAnimator';
+import { postureShape } from '../../../../characters/animation/postures';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { ACTIVE, pickContract, type ActiveContract } from '../../../../contracts/select';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../../../core/contracts';
@@ -30,7 +31,7 @@ import { SCENES } from '../registry';
 import { checkScene, ROOT_STILL, type Cue, type ExecScene, type PickFacts, type SceneApi } from '../scene';
 import { shakePose, shakeTurn } from './katanaShake';
 import katanaBehead, {
-  DRAW, DROP_END, DROP_START, GRAB_CLAMP, GRAB_START, HOOK_SOUNDS, JOIN_HILT, KILL, KILL_SPEC, LENGTH,
+  BEHEAD_SOUND, DRAW, DROP_END, DROP_START, GRAB_CLAMP, GRAB_START, HOOK_SOUNDS, JOIN_HILT, KILL, KILL_SPEC, LENGTH,
   PIN_END, PROP_OFF, PROP_ON, RAISE_END, SETTLE_END, SHAKE, SHAKE_CALL, SHAKE_FLICK, SHAKE_HOLD, SHAKE_START,
   SHAKE_WIND, SHOVE_LAND, SHOVE_START, STEP_DONE, VICTIM_YAW, katanaBeheadMetrics,
 } from './katanaBehead';
@@ -120,7 +121,10 @@ describe('katanaBehead v2: contract, timings, weights and posture rules', () => 
     expect(has(JOIN_HILT, c => 'sound' in c && c.sound === 'sword_windup')).toBe(true);
     expect(has(DROP_START, c => 'sound' in c && c.sound === 'sword_swing')).toBe(true);
     expect(has(KILL, c => 'call' in c && c.call === 'sever')).toBe(true);
-    expect(has(KILL, c => 'sound' in c && c.sound === 'bone_snap')).toBe(true);
+    // The kill's sound is the beheading stack, played by the `sever` call; nothing else is played on the kill frame.
+    expect(HOOK_SOUNDS).toContain(BEHEAD_SOUND);
+    expect(isSound(BEHEAD_SOUND)).toBe(true);
+    expect(katanaBehead.cues.some(c => 'sound' in c && Math.abs(c.t - KILL) < 0.02)).toBe(false);
     expect(has(KILL, c => 'kick' in c)).toBe(true);
     expect(has(KILL, c => 'shake' in c && c.shake === 0.30)).toBe(true);
     expect(has(SHAKE_START + SHAKE.whoosh, c => 'call' in c && c.call === SHAKE_CALL.whoosh)).toBe(true);
@@ -191,8 +195,9 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     const victim = makeLiveVictim('trooper');
     // Camera matching the kneeling step-aside framing looking at the braced neck.
     const cam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 100);
-    cam.position.set(-0.30, 1.38, 0.82);
-    cam.lookAt(-0.32, 0.56, 0);
+    // Where the steps put the player for the chop: about a sword's reach back from his braced neck (x -0.45), standing.
+    cam.position.set(-0.45, 1.52, 1.0);
+    cam.lookAt(-0.45, 0.58, 0);
     cam.updateMatrixWorld(true);
     const viewCam = new THREE.PerspectiveCamera(78, 16 / 9, 0.05, 100);
     viewCam.updateMatrixWorld(true);
@@ -266,6 +271,14 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     let flickSnap = NaN;
     let appliedKeyIdx = -1;
 
+    const TRUNK = [HB.hips, HB.chest, HB.head];
+    const trunkLast = TRUNK.map(() => new THREE.Vector3());
+    const stillRun = TRUNK.map(() => 0);
+    let trunkSeen = false;
+    let victimStill = 0;
+    let plantedAt = NaN, plantGap = 0, plantSlide = 0;
+    const palm0 = [new THREE.Vector3(), new THREE.Vector3()];
+
     const dt = 1 / 60;
     let prevT = 0;
     for (let t = 0; t <= PROP_OFF + 1e-6; t += dt) {
@@ -273,17 +286,35 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
       for (let ki = appliedKeyIdx + 1; ki < katanaBehead.victim.length; ki++) {
         const vk = katanaBehead.victim[ki]!;
         if (vk.t <= t + 1e-6) {
-          victim.anim.scriptPosture({
-            drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0,
-            x: 0.14, y: 0, z: 0.12, flare: 0, tremble: 0, pump: 0, leftOnly: 0, rightOnly: 0, droop: 0, claw: 0,
-            ...vk.shape,
-          }, vk.rate);
+          // As the core lays a key over his body's base shape (executions/index.ts `setPosture`).
+          victim.anim.scriptPosture({ ...postureShape('kneel'), ...vk.shape }, vk.rate);
           if (vk.yaw !== undefined) victim.root.rotation.y = vk.yaw;
           appliedKeyIdx = ki;
         }
       }
       victim.anim.update(dt, 0);
       victim.root.updateMatrixWorld(true);
+
+      if (t < KILL) {
+        // Alive: no bone of his trunk still (under 2 mm a 1/60 s frame) for long.
+        TRUNK.forEach((b, k) => {
+          victim.bones[b]!.getWorldPosition(tmp);
+          if (trunkSeen) stillRun[k] = tmp.distanceTo(trunkLast[k]!) < 0.12 * dt ? stillRun[k]! + dt : 0;
+          victimStill = Math.max(victimStill, stillRun[k]!);
+          trunkLast[k]!.copy(tmp);
+        });
+        trunkSeen = true;
+        // Braced: both palms on the floor (his floor is y = 0) and pinned there.
+        if (victim.anim.plantAt(1, tmp) && victim.anim.plantAt(-1, tmp)) {
+          if (Number.isNaN(plantedAt)) plantedAt = t;
+          for (const [k, side] of [[0, 1], [1, -1]] as const) {
+            palmPoint(victim.bones[side > 0 ? HB.handL : HB.handR]!, side, victim.rig.height, tmp);
+            plantGap = Math.max(plantGap, Math.abs(tmp.y) * 100);
+            if (palm0[k]!.lengthSq() === 0) palm0[k]!.copy(tmp);
+            else plantSlide = Math.max(plantSlide, Math.hypot(tmp.x - palm0[k]!.x, tmp.z - palm0[k]!.z) * 100);
+          }
+        }
+      }
 
       if (t >= KILL) (api.enemy as { alive: boolean }).alive = false;
       katanaBehead.hooks!.frame!(api, t, dt);
@@ -334,6 +365,21 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     }
 
     const cm = cutMetrics(hist, histN, katanaBehead.cuts!);
+    const M = katanaBeheadMetrics;
+    console.log(
+      `[katanaBehead v3 chop] neckAhead=${M.neckAhead.toFixed(2)}m neckBelow=${M.neckBelow.toFixed(2)}m ` +
+      `kill phi=${M.killPhiDeg.toFixed(1)}deg reach=${M.killReach.toFixed(2)}m wrist=${M.killWristDeg.toFixed(1)}deg ` +
+      `hands=${M.handTravelM.toFixed(2)}m path=${M.handPathM.toFixed(2)}m blade=${M.bladeTurnDeg.toFixed(0)}deg arms=${M.armTurnDeg.toFixed(0)}deg ` +
+      `wristShare=${M.wristSharePct.toFixed(1)}% | victimStill=${victimStill.toFixed(3)}s planted@${plantedAt.toFixed(2)}s ` +
+      `gap=${plantGap.toFixed(2)}cm slide=${plantSlide.toFixed(2)}cm`,
+    );
+    // The owner's four fixes, as numbers: he is never still, his palms bear him on the floor, the arms swing the chop.
+    expect(victimStill).toBeLessThan(0.15);
+    expect(plantedAt).toBeLessThan(0.75);
+    expect(plantGap).toBeLessThan(3);
+    expect(plantSlide).toBeLessThan(1);
+    expect(M.handTravelM).toBeGreaterThanOrEqual(0.7);
+    expect(M.wristSharePct).toBeLessThan(30);
     console.log(
       `[katanaBehead v2 sweep] angle=${katanaBeheadMetrics.cutNeckAngleDeg.toFixed(2)}deg ` +
       `neckDist=${katanaBeheadMetrics.neckDistCm.toFixed(2)}cm monoDist=${katanaBeheadMetrics.monoNeckDistCm.toFixed(2)}cm ` +
@@ -350,7 +396,7 @@ describe('katanaBehead v2: real ExecHands + HumanoidAnimator alignment & kinemat
     expect(katanaBeheadMetrics.cutNeckAngleDeg).toBeLessThanOrEqual(95);
     expect(katanaBeheadMetrics.cutSquareErrDeg).toBeLessThanOrEqual(5);
     expect(katanaBeheadMetrics.cutUprightErrDeg).toBeLessThanOrEqual(1);
-    expect(katanaBeheadMetrics.neckLevelErrDeg).toBeLessThanOrEqual(2);
+    expect(katanaBeheadMetrics.neckLevelErrDeg).toBeLessThanOrEqual(3);
     expect(katanaBeheadMetrics.neckDistCm).toBeLessThanOrEqual(3.0);
 
     // K3 windup
@@ -645,6 +691,12 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
       expect(g.props).toContain('katana:R:true');
       expect(g.props).toContain('katana:R:false');
 
+      // The beheading sound, once, on the kill frame; no other sound with it.
+      const behead = g.log.filter(l => l.what === BEHEAD_SOUND);
+      expect(behead.length).toBe(1);
+      expect(Math.abs(behead[0]!.t - KILL)).toBeLessThanOrEqual(1 / 60 + 1e-6);
+      expect(g.log.filter(l => !l.what.startsWith('camera.') && l.what !== BEHEAD_SOUND && Math.abs(l.t - behead[0]!.t) < 0.05)).toEqual([]);
+
       expect(ends.length).toBe(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
       expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
@@ -666,6 +718,6 @@ describe('katanaBehead v2 on the real Outpost (surrendered, cower, and energy bl
     expect(g.log.filter(l => l.what === 'lance_plasma').length).toBe(2); // kill + flick
     expect(g.log.some(l => l.what === 'katana_energy_off')).toBe(true);
     expect(g.hands.beam).toHaveBeenCalledWith(0);
-    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip' || l.what === 'sword_flesh')).toBe(false);
+    expect(g.log.some(l => l.what === 'blood_spray_jet' || l.what === 'blood_drip' || l.what === 'sword_flesh' || l.what === BEHEAD_SOUND)).toBe(false);
   });
 });

@@ -902,6 +902,8 @@ turn. What the blade does to him (`edgeLead`, the metres the point swept, `plane
 | `flick` | at `api.flick`: the snap's seconds (the last run over 2 m/s), the line's metres, metres from the player's feet to its start |
 | `stepErr` | worst cm between where the steps put the player and where the player is, as each frame is drawn |
 | `lookAfter` | degrees the look turned in the 0.5 s after the scene ended |
+| `victimStill` | seconds of the longest stretch any bone of his trunk (head, chest, hips) stood still (under 0.12 m/s: 2 mm in a 1/60 s frame) while he was alive; over 0.15 s reads as a frozen man |
+| `handsPlanted` | while his palms are planted (posture `fours`, the animator's `plantAt`), alive: worst cm from either palm to the floor under it (a ray down), and worst cm a palm slid from where it landed; null if they never were |
 
 `windup`, `cutTip`, `stop` and `edgeLead` are to the frame: at 60 fps an arc of 0.08 s that straddles a frame at each end reads up
 to 0.10 s.
@@ -1031,6 +1033,8 @@ always comes **up** into a hand that is on the screen. So a hand is comfortable 
 across, and breaks (100 to 180 degrees) when it must point down or back at the player. Almost every bad arm is that.
 
 1. **Measure before you key.** `node tools/arm-check.mjs <scene> [body]` (about 5 s, no browser) plays your scene file
+   (with its `steps`; and, for a scene that puts him on his hands with `fours`, his own posture keys through the real
+   animator instead of the rest-pose stand-in: `armCheck`'s `posed`)
    through the real hands and prints: every place a limit is passed (wrists over 25 degrees held, 40 on any frame, 50 at
    the ends of a big katana cut; a sleeve's cut end on the screen; a palm out of reach; an edge or point that does not lead;
    a blade that rolls), each cut's numbers, and both hands and the prop at every key time (bend, on or off the screen, where).
@@ -1077,89 +1081,64 @@ across, and breaks (100 to 180 degrees) when it must point down or back at the p
 
 ### `katanaBehead` (`scenes/katanaBehead.ts`)
 
-Kneeling beheading (v2 redesign), played on both surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`,
-weight 2) via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`,
-`killAt: 1.255 s`, `drawAt: 1.95 s`, `fov: 78`, framing `{ dist: 0.80, aim: 'nape', drop: 0.14 }`,
-`cuts: [{ from: 1.20, to: 1.276 }]`, `turns: [{ from: 1.434, to: 1.55 }]`. No measuring taps.
+Kneeling beheading (v3, 2026-12-06), on surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`, weight 2)
+via `bodies: ['kneel']`, `blade: true`, `weapons: ['sword']`, `allowed: f => f.headWhole`. Length `2.10 s`, `killAt: 1.255 s`,
+`drawAt: 1.95 s`, `fov: 78`, framing `{ dist: 0.80, aim: 'nape', drop: 0.14 }`, `cuts: [{ from: 1.20, to: 1.276 }]`. The design
+is the owner's (v2): step in, grab the back of his head, shove him down onto his hands, pin, release, slow two-handed raise,
+hold, one straight chop square across his level neck, head off at the joint, settle, blood shake. v3 fixed what the owner saw.
 
-**How it is made:**
-- **Step-in & low forward carry (`0.00–0.20 s`).** Over the `0.00..0.20 s` glide he turns strictly side-on (`VICTIM_YAW =
-  -Math.PI / 2`, facing screen left) and looks up shaking (`POSE_KNEEL_LOOK`, `flare: 0`). The katana appears at `0.18 s`
-  in the player's **right hand only**, held genuinely low at the right hip (`LOW_GUARD = (0.44, -0.46, -0.26)`, `LOW_DIR =
-  (0.08, -0.90, 0.43)`) locked in normal forward grip `TURN_ONE_FWD = { R: false }` (edge down, tip down & back — never
-  reverse grip).
-- **The grab (`0.20–0.40 s`).** The player's left hand (`HAND_CLAMP`, thumb opposed, fingers spread over the helmet crown)
-  reaches smoothly to live `HB.head` crown/occiput (`0.20..0.36 s`) with `wristFrame`; he flinches (`POSE_GRAB_REACT`) and
-  reaches both hands up toward the player's wrist (`vox_pain` at `0.26 s`, `gear_rustle` at `0.24 s`).
-- **The shove & braced push-up pose (`0.40–0.65 s`).** From `0.40..0.64 s`, the left hand drives his head down and forward
-  while the player leans/dips into the shove (`steps`: `fwd: +0.06, right: -0.24, y: -0.09`, camera dips with `pitch: -0.10,
-  roll: -0.025`). He pitches forward onto his hands (`POSE_BRACED_PIN`: `drop: 0.16, shift: -0.02, bend: 1.32, hands: 1,
-  z: 0.94, flare: 0`), catching himself on palms flat on the floor with straight braced arms (top of a push-up from the
-  knees), back roughly level. `refineVictimPose` zeroes out `HumanoidAnimator`'s `gazeLift` counter-pitch on `HB.neck` so
-  his neck sticks out strictly level horizontally sideways across the screen (`neckLevelErrDeg = 0.00°`) with his head
-  hanging slightly (`vox_pain` at `0.44 s`, `body_impact_heavy` floor slap at `0.62 s`).
-- **The pin & step aside (`0.65–0.85 s`).** The left hand holds his head down until `0.74 s` (he trembles and his braced
-  arms shake), then releases cleanly toward the hilt-join pose (`0.74..0.88 s`) as the player steps slightly aside/back to
-  stand square to his neck (`fwd: -0.08, right: -0.34`, view rises back up). He stays down in `POSE_BRACED_BREATHE` with
-  visible shoulder/chest breathing (`refineVictimPose` chest pitch wave) rather than freezing still.
-- **Two-handed slow overhead raise & hold (`0.85–1.20 s`).** The left hand joins the right on the hilt at `0.88 s`
-  (`JOIN_GUARD` -> `MID_GUARD` -> overhead `cutStartAngle`, `0.88..1.10 s`, edge leading, player straightens up) locked in
-  `TURN_HIGH = { R: false, L: true }`, then holds dead still at the top for `0.10 s` (`1.10..1.20 s`).
-- **Square-to-neck straight downward drop (`1.20–1.28 s`).** Just before `DROP_START`, `lockDropPlane` locks the vertical
-  swing plane normal `cutNormalW` directly from his posed horizontal neck axis (`HB.head - HB.neck` projected flat), and
-  places pendulum pivot `cutPivotV` inside that plane at `DROP_RADIUS = 0.19` so `bladeArc` sweeps straight down square to
-  his neck (`cutNeckAngleDeg = 90.00°`, `cutUprightErrDeg = 0.00°`, `cutSquareErrDeg = 0.00°`) with `TURN_HIGH` held for
-  the top `5%` of the drop before switching cleanly through the lower arc. At `KILL = 1.255 s`, the blade crosses `HB.neck`
-  within `0.02–0.06 cm` (`<= 3 cm` target).
-- **Decapitation, collapse & weighted follow-through (`1.255–1.45 s`).** At `1.255 s`, `api.sever('head')` detaches at the
-  neck joint (no slice plane), releasing the head forward-down (`0.92 m/s`, `headRestDist` `0.73–1.43 m` flat ground,
-  `1.94 m` down stairs); `KILL_SPEC` collapses his braced arms flat onto his front (`bodyOnFront: true` on all 7 variants)
-  with neck spurt, `api.katana.blood(1)`, and `sword_flesh` + `bone_snap` + `blood_spray_jet`. From `1.274..1.45 s`, the
-  view dips slightly with the chop and the stopped blade completes a short damped follow-through settle/recoil in the cut
-  plane (`stop: 0.020 s / 0.128 s`, world-anchored in `TURN_LOW`) rather than a dead freeze.
-- **Blood shake (`S = 1.45 s`).** Imports `shakeFrame`, `shakeCues`, `shakeCue`, `shakeLeft`, `shakeRightOut`, `shakeHide`,
-  and `shakeTurn` from `./katanaShake` with `POST_CUT_HOLD = { R: true, L: false }`, returning the weapon at `drawAt: 1.95 s`.
-- **Energy blade (`&energy=1`).** Kill fires `20` cyan sparks + `lance_plasma` with no blood spray or blade blood; shake
-  casts a `scorch` flick line, sparks, `lance_plasma`, and `katana.beam(0)` + `katana_energy_off`.
+**The man (no bone hacks in the scene).** His keys carry the `braced` posture's numbers (`postures.ts`, see
+`docs/notes/characters.md`, "On hands and knees"): `fours` plants his palms flat on the floor under his shoulders and pins
+them, the back bends with the shove, the neck is carried level and the head hangs; `breath` and `quake` keep every bone of
+his trunk moving while he is down; `turn` turns his head up to the player before the grab. Keys: look (`quake 0.8`, `breath
+0.8`, `turn 0.5`), grab (`quake 1.3`), pin from 0.42 (`braced` + `quake 1.7`, rate 16: palms land at 0.65), let go at 0.74
+(`quake 1.2`, `breath 1.5`). v2's `refineVictimPose` (overriding `HB.neck`, `HB.head` and faking the breath) is gone.
 
-**Measured (v2 Pass 3, `metrics()` + `__katanaBeheadMetrics`, Trooper unless named):**
+**The chop (`CHOP`, `chopKey`, `chopWorld`).** One plane fixed in the world, square to his neck (level normal along the neck
+axis, read live until the top of the raise). Plane coordinates are metres forward of the eye and up. The hands swing round
+the player's own shoulders (`SHOULDER`: 4 cm back and 26 cm under the eye, so they ride the player's body as it drops into
+the chop) on three keys of arm angle, arm length and the blade's angle to the arms:
+- top (`topPhi` 82 deg, `topReach` 0.46 m, the blade 3 deg behind the arms): hands above the head, out of the top of the screen;
+- kill: worked back from his neck every frame (`neckInPlane`, `chopKeys`): the arms as long as puts the blade straight on from
+  them (`killReach` 0.6 m at most, `minReach` 0.38 for a nearer neck), the cutting part (`mono`) on the neck joint;
+- end (`endDrop` 20 deg further down, 6 cm shorter, `endSnap` 14 deg of wrist): hands at belt height.
+`through3` runs each from rest at the top, fastest through the kill, still moving at the stop. The blade turns because the
+arms swing it: wrist share about 11 %. Holds: `TURN` (right plain, left turned) for the raise, hold and top of the chop; the
+left hand changes to plain at 0.4 of the chop and the right to turned at 0.5 (`TURN_LOW`), both while the hands are still
+above the screen (they come into view at about 0.55); `TURN_LOW` holds through the stop and the shake.
+- Raise 0.88 to 1.10 (a curve from `JOIN_GUARD` up past the face, `MID_GUARD`, to the top); hold 1.10 to 1.20.
+- The player steps back to `CHOP_SPOT` (`fwd -0.30, right -0.36`) by 1.06: a sword's reach from his neck (1.0 to 1.1 m ahead,
+  0.9 to 1.0 m below the eye). The body follows the arms down a beat after they start (camera and step keys from 1.22,
+  eased in and out to 1.276) and stays down to the shake.
+- The stop is held in the hands (view space), with a 1.2 deg follow-through and 0.35 deg back, about a point on the blade's
+  own line an arm's length behind the hands. The core times the stop in the player's frame.
 
-| Metric | `kneel` | `cower` | `warden` | `sniper` | `stair=1` | `wall=1` | `energy=1` |
-|---|---|---|---|---|---|---|---|
-| `length` / `killAt` / `kills` | `2.10 s / 1.255 s / 1` | same | same | same | same | same | same |
-| `standError` / `framingError` | `0.001 m / 0.01°` | `0.001 m / 0.01°` | `0.001 m / 0.01°` | `0.001 m / 0.01°` | `0.001 m / 0.01°` | `0.001 m / 0.01°` | `0.001 m / 0.01°` |
-| `cutNeckAngleDeg` (`90° ± 5°`) | `90.00°` | `90.00°` | `90.00°` | `90.00°` | `90.00°` | `90.00°` | `90.00°` |
-| `neckDistCm` at `KILL` (`<= 3 cm`) | `0.02 cm` | `0.02 cm` | `0.06 cm` | `0.04 cm` | `0.04 cm` | `0.02 cm` | `0.02 cm` |
-| `neckLevelErrDeg` / `cutUprightErrDeg` | `0.00° / 0.00°` | `0.00° / 0.00°` | `0.00° / 0.00°` | `0.00° / 0.00°` | `0.00° / 0.00°` | `0.00° / 0.00°` | `0.00° / 0.00°` |
-| `windup` (dist / still) | `1.87 m / 0.096 s` | `1.86 m / 0.096 s` | `1.83 m / 0.096 s` | `1.85 m / 0.096 s` | `2.14 m / 0.096 s` | `1.87 m / 0.096 s` | `1.87 m / 0.096 s` |
-| `cutTip` (secs / metres) | `0.096 s / 2.99 m` | `0.096 s / 2.99 m` | `0.096 s / 3.00 m` | `0.096 s / 2.99 m` | `0.096 s / 2.99 m` | `0.096 s / 2.99 m` | `0.096 s / 2.99 m` |
-| `edgeLead` | `10.46°` | `10.46°` | `9.55°` | `10.25°` | `9.30°` | `10.46°` | `10.46°` |
-| `stop` (secs / still) | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` | `0.020 s / 0.128 s` |
-| `bladeRoll` (outside `turns`) | `3.70°` | `3.53°` | `3.73°` | `3.73°` | `3.50°` | `3.64°` | `3.63°` |
-| `wristL` / `wristR` | `45.7° / 32.3°` | `45.7° / 32.3°` | `42.3° / 32.4°` | `43.1° / 31.7°` | `45.4° / 32.7°` | `45.7° / 32.3°` | `45.7° / 32.3°` |
-| `camNearest` / `fovRatio` / `armEndSeen` | `0.469 m / 1.00 / no` | `0.469 m / 1.00 / no` | `0.312 m / 1.00 / no` | `0.418 m / 1.00 / no` | `0.469 m / 1.00 / no` | `0.469 m / 1.00 / no` | `0.469 m / 1.00 / no` |
-| `flick` (snap / len / fromFeet) | `0.064 s / 1.2 m / 0.77 m` | `0.064 s / 1.2 m / 0.77 m` | `0.064 s / 1.2 m / 0.98 m` | `0.064 s / 1.2 m / 0.83 m` | `0.064 s / 1.2 m / 1.02 m` | `0.064 s / 1.2 m / 0.77 m` | `0.064 s / 1.2 m / 0.77 m` |
-| `speedAfter` / `handoffJump`* | `1.92 m/s / 8.62 cm` | `1.93 m/s / 8.62 cm` | `1.70 m/s / 10.26 cm` | `1.26 m/s / 9.45 cm` | `5.25 m/s / 8.74 cm` | `1.17 m/s / 8.62 cm` | `1.34 m/s / 9.21 cm` |
-| `headRestDist` (from knees) / `bodyOnFront` | `1.38 m / yes` | `1.38 m / yes` | `0.74 m / yes` | `1.08 m / yes` | `1.94 m / yes` | `1.43 m / yes` | `0.73 m / yes` |
-| `victimThroughWall`† / `playerThroughWall` | `yes† / no` | `yes† / no` | `no / no` | `no / no` | `yes† / no` | `no / no` | `no / no` |
-| `playerDamage` / `lookAfter` / `stepErr` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` | `0 / 0 / 0` |
+**The kill.** `api.sever('head')`, the head released forward and down, `KILL_SPEC` drops the body onto its front, and one
+sound: `katana_behead` (audio/catalog.ts; wet chop, neck crunch, head-off pop, gush, jet), counted in `beheadSounds`. Energy
+blade: sparks and `lance_plasma`, no blood, no beheading stack.
 
-`arm-check` reports `Nothing over the limits.` on `kneel` (worst wrist R `32°` / L `38°`, `edgeLead 7.8°`, prop turns `0.1°`),
-`cower` (worst wrist R `40°` / L `45°`, `edgeLead 6.1°`, prop turns `0.3°`), `warden`, and `stair`.
+**Measured (2026-12-06, the executions page, `__exec.metrics()` + `__katanaBeheadMetrics`):**
 
-*Notes:*
-- `*` `handoffJump` reads `~8.6–10.3 cm` because `api.sever('head')` collapses the victim's `HB.head` bone (watched by
-  `Executions.measure`) on the kill frame.
-- `†` `victimThroughWall` reports `true` on Trooper `kneel`/`cower`/`stair` (`false` on `warden`, `sniper`, `wall=1`,
-  `energy=1`) because `Executions.measure` sphere-casts an 8 cm radius around `TRUNK` bones against `CG.World` (including the
-  floor) while he is pitched low in the braced push-up-from-knees pose; `playerThroughWall` is `false` on all 7 variants.
-- `muzzleGap` in `Executions.measure` reads `~48–57 cm` because `Executions.measure` samples `contact.t = 1.255` on the
-  discrete 16 ms tick *after* `KILL` (`1.264 s`, after the fast downward blade has already passed through his neck), while
-  exact `KILL`-time `neckDistCm` is `0.02–0.06 cm` (`monoNeckDistCm` `10.3 cm` on Trooper).
-- `headRestDist` is `0.73–1.08 m` on `warden`/`sniper`/`energy`, `1.38–1.43 m` on flat Trooper `kneel`/`cower`/`wall`
-  (slightly over the target `0.4–1.2 m` roll range), and `1.94 m` rolling downhill on `stair=1`.
-- `NEED:` `HumanoidAnimator` applies `gazeLift` counter-pitch to `HB.neck` and does not expose a native braced-on-hands
-  posture or breathing channel, so `katanaBehead.ts` overrides `HB.neck`/`HB.head` and chest breathing in `refineVictimPose`
-  (saving and restoring pre-override bone quaternions on abort).
+| | kneel | cower | warden | stair=1 | wall=1 | energy=1 |
+|---|---|---|---|---|---|---|
+| `victimStill` (core, s) | 0.016 | 0.016 | 0.016 | 0.016 | 0.016 | 0.016 |
+| `handsPlanted` gap / slide (cm) | 1.5 / 0.11 | 1.5 / 0.11 | 1.6 / 0.12 | 0.2 / 0.02 | 1.5 / 0.11 | 0.6 / 0.05 |
+| `handTravelM` / path (m) | 1.09 / 1.37 | 1.09 / 1.37 | 1.02 / 1.28 | 0.95 / 1.15 | 1.09 / 1.37 | 1.09 / 1.37 |
+| `wristSharePct` | 11.1 | 11.1 | 11.5 | 12.0 | 11.1 | 11.1 |
+| `cutNeckAngleDeg` / `neckLevelErrDeg` | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 | 90.0 / 0.0 |
+| `neckDistCm` (blade line) / `monoNeckDistCm` | 1.34 / 1.8 | 1.34 / 1.8 | 1.31 / 0.0 | 1.31 / 0.0 | 1.34 / 1.8 | 1.34 / 1.8 |
+| `edgeLead` / `bladeRoll` (deg) | 3.9 / 2.6 | 3.9 / 2.6 | 4.1 / 2.3 | 3.1 / 2.6 | 3.9 / 2.6 | 3.9 / 2.6 |
+| `wristL` / `wristR` (deg) | 35.9 / 30.0 | 35.9 / 30.0 | 43.6 / 33.6 | 39.4 / 29.5 | 35.9 / 30.0 | 35.9 / 30.0 |
+| `stop` (s to stop / s still) | 0.02 / 0* | 0.02 / 0* | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 | 0.02 / 0.128 |
+| `beheadSounds` / `bodyOnFront` | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 1 / yes | 0 / yes |
 
+`neckDistCm` is from the blade's centre line; the cutting part sits 1.3 cm toward the edge from it.
+`*` On kneel and cower the core's stop reads still 0 s: the kill's camera shake turns the arms' camera 0.5 to 0.9 mrad a
+frame, and with the blade's point 1.47 m out that alone reaches the 0.2 m/s "stopped" line. In the hands the blade is still
+from 1.296 to 1.44 s (a probe of the point in the hands' space: under 0.1 m/s). The unit sweep reads 0.024 s / 0.133 s.
 
+The arm check (`node tools/arm-check.mjs katanaBehead kneel`) plays this scene's steps and, because his keys put him on his
+hands, his posture through the real animator (`armCheck`'s `posed`): nothing over the limits on a Trooper, a Warden and a
+0.3 m step (worst wrists 31 to 44 deg, edge within 5 deg). The scene test (`katanaBehead.test.ts`) holds `victimStill < 0.15
+s`, palms within 3 cm of the floor sliding under 1 cm, hands travelling at least 0.7 m in the chop, the wrist share under
+30 %, the beheading sound once on the kill frame with nothing else, and the alignment numbers.

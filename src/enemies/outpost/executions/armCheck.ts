@@ -21,6 +21,8 @@
  */
 import * as THREE from 'three';
 import { archetypeById, rigFor } from '../../../characters/archetypes';
+import { HumanoidAnimator } from '../../../characters/animation/HumanoidAnimator';
+import { postureShape } from '../../../characters/animation/postures';
 import type { CharacterInstance } from '../../../core/contracts';
 import type { EnemyId } from '../../../core/gameplay';
 import { HumanoidBone as HB } from '../../../characters/rig';
@@ -32,7 +34,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, span, topOf, victimPoint,
+  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, inWindows, sampleCamera, sampleSteps, span, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -226,7 +228,9 @@ const v3 = (a: V3, out: THREE.Vector3): THREE.Vector3 => out.set(a[0], a[1], a[2
  * Plays `scene` on `body` through the real hands and reports. `dt` is the step (1/120 s); `type` the stand-in's
  * archetype. Nothing of the game is changed and nothing is drawn.
  */
-export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie } = {}): ArmReport {
+export function armCheck(
+  scene: ExecScene, body: Body = scene.bodies[0] ?? 'stand', opts: { dt?: number; type?: EnemyId; lie?: Lie; posed?: boolean } = {},
+): ArmReport {
   const dt = opts.dt ?? 1 / 120;
   const hands = realHands();
   const notes: string[] = [];
@@ -235,6 +239,16 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
   const stage = stageStandIn(body, framing.dist, { type: opts.type, lie: opts.lie, anchor: scene.ground?.anchor ?? null });
   const char = stage.char;
   const enemy = { alive: true, yaw: stage.yaw, position: char.root.position };
+  // `posed`: the stand-in plays the scene's own posture keys through the real animator, as the core plays them on him,
+  // instead of standing at his rest pose (sunk to kneeling height for `kneel`). On by default for a scene that puts him
+  // down on his hands (`fours`): a man on all fours is a different shape, and his neck and points are not where the rest
+  // pose has them.
+  const posed = !stage.ragdoll && stage.lie === null
+    && (opts.posed ?? scene.victim.some(k => (k.shape.fours ?? 0) > 0));
+  const anim = posed ? new HumanoidAnimator(char.bones, char.rig, archetypeById(opts.type ?? 'trooper'), char.root, new Set(), () => false) : null;
+  if (anim) stage.pos.y = 0;
+  let postureKey = -2;
+  const _st = new THREE.Vector3();
   const fov = scene.fov ?? SCENE_FOV;
   const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2));
   const camera = new THREE.PerspectiveCamera(fov, ASPECT);
@@ -375,11 +389,25 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
       char.root.rotation.set(0, stage.yaw + yaw, 0);
       enemy.yaw = stage.yaw + yaw;
       char.root.updateMatrixWorld(true);
+      if (anim) {
+        // As the core: his body's base shape with the key in force laid over it, set when the key changes.
+        let ki = -1;
+        for (let j = 0; j < scene.victim.length; j++) if (scene.victim[j]!.t <= t) ki = j;
+        if (ki !== postureKey) {
+          postureKey = ki;
+          const key = ki >= 0 ? scene.victim[ki]! : null;
+          anim.scriptPosture({ ...postureShape(body === 'kneel' ? 'kneel' : 'stand'), ...key?.shape }, key?.rate);
+        }
+        anim.update(t > prev ? t - Math.max(prev, 0) : dt, 0);
+        char.root.updateMatrixWorld(true);
+      }
     }
     // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until the kill.
     const k = smoothstep(0, GLIDE, t);
     sampleCamera(scene.camera, t, cam);
-    eye.set(0, EYE - (framing.drop + cam.z) * k, 0);
+    // The player carried by the scene's steps (metres toward him, and to the right), as the core's carry.
+    sampleSteps(scene.steps, t, _st);
+    eye.set(_st.z, EYE - (framing.drop + cam.z) * k, -_st.x);
     if (!killed) {
       victimPoint(char, framing.aim, undefined, _a).sub(eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);
@@ -522,6 +550,7 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
   const keys = [...times].filter(t => t <= end).sort((a, b) => a - b).map(t => rows[Math.min(rows.length - 1, Math.round(t / dt))]!);
   const pose = stage.lie === null
     ? (body === 'kneel' ? `on his knees, ${framing.dist} m off` : `standing, ${framing.dist} m off`)
+      + (posed ? ', posed by the scene\'s own keys through the animator' : '')
     : `lying ${LIE_TEXT[stage.lie]}, ${stage.laid
       ? `where he fell: across the view, head to the right, the floor under his ${scene.ground?.anchor ?? 'head'} ${framing.dist} m off`
       : `where the core puts a floored man: ${framing.dist} m off, head toward the player, then the scene's keys`}`;

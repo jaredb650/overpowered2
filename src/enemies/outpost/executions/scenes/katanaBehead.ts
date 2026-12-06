@@ -1,39 +1,45 @@
 /**
- * Execution `katanaBehead` v2:
- * Kneeling beheading — plays on both surrendered prisoners (`surrendered`, weight 3) and cowering men (`cower`, weight 2)
- * on `bodies: ['kneel']`.
+ * Execution `katanaBehead` v3: the kneeling beheading. Plays on surrendered prisoners (`surrendered`, weight 3) and
+ * cowering men (`cower`, weight 2) on `bodies: ['kneel']`.
  *
- * Timeline (~2.10 s, katana in right hand only low at the side in a normal forward grip until the raise; no taps):
+ * Timeline (2.10 s, the katana low in the right hand in a normal grip until the raise; no taps, no slow motion):
  *
- *   0.00–0.20  Step in beside him (kneeling, side-on, facing screen left). He looks up at the player, shaking.
- *   0.20–0.40  THE GRAB: player's left hand clamps on the back of his head, fingers spread over the helmet crown.
- *              He flinches; both his hands come up to grab at the player's wrist.
- *   0.40–0.65  THE SHOVE: left hand drives his head down and forward, player's weight leaning and dipping into it.
- *              He pitches forward and catches himself on his hands (palms flat on floor, arms braced straight, push-up
- *              from the knees). Back roughly level, neck sticking out strictly level sideways across screen, head hanging
- *              slightly. Grunt + hands slapping the floor.
- *   0.65–0.85  THE PIN: player holds his head pressed down for a beat (he trembles, braced arms shake), then lets go
- *              and steps slightly aside/back to stand square to his neck; view rises back up. He stays down, breathing
- *              hard (visible shoulder rise and fall).
- *   0.85–1.20  THE RAISE: left hand joins right on the hilt (two-handed). Both hands lift the sword slowly overhead with
- *              the blade edge leading as the player straightens up. Hold at top 0.10 s, still.
- *   1.20–1.28  THE DROP: one straight downward chop in the vertical plane square (90°) to his level neck axis.
- *              Kill at 1.25: `api.sever('head')` detaches at the neck joint; head drops forward-down and rolls 0.4–1.2 m;
- *              braced arms give and body collapses flat onto its front; neck spurt + `api.katana.blood(1)`.
- *   1.28–1.45  FOLLOW-THROUGH: player's weight dips slightly with the chop; blade stops low past where his neck was,
- *              then settles with a small recoil rather than a dead freeze.
- *   1.45–2.10  THE SHAKE: shared blood shake (`scenes/katanaShake.ts`), then weapon returns (`drawAt: 1.95`).
+ *   0.00–0.20  Step in beside him (kneeling, side-on, facing screen left). He looks up and round at the player, shaking.
+ *   0.20–0.40  THE GRAB: the player's left hand clamps the back of his head. He flinches, hands up at the player's wrist.
+ *   0.40–0.65  THE SHOVE: the hand drives his head down; he goes down onto his hands and knees (postures.ts `braced`
+ *              numbers: the back bent with the shove, palms planted flat and pinned on the floor, arms bearing him,
+ *              neck level, head hanging). Grunt, hands slapping the floor.
+ *   0.65–0.85  THE PIN: held down a beat, shaking hard; then let go. He stays down, breathing hard and trembling: every part
+ *              of his trunk keeps moving (the animator's `breath` and `quake`), never a frozen pose.
+ *   0.74–1.10  The player steps back to a sword's reach from his neck; THE RAISE: the left hand joins the right on the hilt
+ *              and both lift the sword slowly overhead, out of the top of the screen.
+ *   1.10–1.20  THE HOLD, overhead.
+ *   1.20–1.274 THE CHOP: one straight cut down in the plane square to his level neck. The arms swing it: the hands travel
+ *              from above the player's head, past his neck, to belt height (`handTravelM`, >= 0.7 m), arms extending, the
+ *              wrists firm with a snap at the end (`wristSharePct` < 30), the player's body dropping into it.
+ *              Kill at 1.255: `api.sever('head')` at the neck joint; the head drops and rolls, the body collapses.
+ *              The beheading sound (`katana_behead`: wet chop, neck crunch, head-off pop, then the blood).
+ *   1.274–1.45 The blade stops low, settles with a small follow-through.
+ *   1.45–2.10  THE SHAKE: the shared blood shake (`scenes/katanaShake.ts`), the weapon back at `drawAt: 1.95`.
  *
- * Zero per-frame allocations in hooks; `flare: 0` on every victim key; no slow motion or hit-stop.
+ * How the chop is made: everything is in one plane fixed in the world, square to his neck (read from his live neck bone up
+ * to the hold), in plane coordinates (`a` metres forward of the eye, `b` metres up). The hands go round the player's own
+ * shoulders (`SHOULDER`, under the eye, so they move with the player's body as it drops) on keys of arm angle `phi`, arm
+ * length `reach` and the blade's angle to the arms `wrist`; the kill key is worked back from his neck so the cutting part
+ * (socket `mono`) is on the neck joint at the kill. The guard path is driven, not the blade angle: the blade turns because
+ * the arms swing it.
+ *
+ * Zero per-frame allocations in the hooks; `flare: 0` on every victim key.
  */
 import * as THREE from 'three';
 import type { PostureShape } from '../../../../characters/animation/postures';
+import { postureShape } from '../../../../characters/animation/postures';
 import { HumanoidBone as HB } from '../../../../characters/rig';
 import { clamp } from '../../../../core/math';
 import { packPose } from '../../../../weapons/viewmodels/arms';
 import { inOut, outQuad, seg } from '../../../../weapons/viewmodels/curves';
 import { wristFrame } from '../../../../weapons/viewmodels/execution';
-import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { KATANA } from '../../../../weapons/viewmodels/models/sword';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import type { ExecScene, HandKey, KatanaTurn, KillSpec, SceneApi, StepKey } from '../scene';
@@ -60,10 +66,10 @@ export const JOIN_HILT = 0.88;
 export const RAISE_END = 1.10;
 export const DROP_START = 1.20;
 export const KILL = 1.255;
-/** Instant the fast downward arc reaches its bottom stop (inside `1.20..1.276`). */
+/** The chop reaches its stop (inside `1.20..1.276`). */
 export const DROP_SNAP = 1.274;
 export const DROP_END = 1.276;
-/** Small follow-through settle/recoil finishes braking here, then settles gently until `SHAKE_START`. */
+/** The follow-through's dip is over here; it settles until `SHAKE_START`. */
 export const SETTLE_END = 1.300;
 export const TRAIL_OFF = 1.32;
 export const SHAKE_START = 1.45;
@@ -78,15 +84,37 @@ export const LENGTH = shakeLength(SHAKE_START);       // 2.10
 /** Victim yaw (rad) over the glide: strictly side-on facing screen left (-X), neck pointing straight left. */
 export const VICTIM_YAW = -Math.PI / 2;
 
+/** The kill's sound: the signature beheading stack (audio/catalog.ts), heard over everything else at the kill. */
+export const BEHEAD_SOUND = 'katana_behead';
 /** Audio ids played through `hooks.cue` (checked against catalog in `katanaBehead.test.ts`). */
-export const HOOK_SOUNDS: readonly string[] = ['sword_flesh', 'blood_spray_jet', 'lance_plasma', ...SHAKE_SOUNDS];
+export const HOOK_SOUNDS: readonly string[] = [BEHEAD_SOUND, 'lance_plasma', ...SHAKE_SOUNDS];
 
 // ---------------------------------------------------------------------------------------------
-// Poses & constants
+// The victim (postures.ts: `braced` gives the hands-and-knees numbers, `fours`, `breath`, `quake`, `turn`)
 // ---------------------------------------------------------------------------------------------
 
 const deg = (d: number): number => (d * Math.PI) / 180;
 const SPARK_COLOR = 0x8fe6ff;
+const BRACED = postureShape('braced');
+
+/** 0.04–0.30: kneeling, hands low before his thighs, head up and turned to the player (on his left), shaking, panting. */
+const POSE_KNEEL_LOOK: Partial<PostureShape> = {
+  drop: 0.25, shift: 0.01, bend: 0.10, head: -0.22, kneel: 1, turn: 0.5,
+  hands: 1, x: 0.08, y: -0.42, z: 0.18, flare: 0, tremble: 1.8, quake: 0.8, breath: 0.8,
+};
+/** 0.30–0.42: the hand clamps his head: he flinches and both hands shoot up at the player's wrist. */
+const POSE_GRAB_REACT: Partial<PostureShape> = {
+  drop: 0.26, shift: 0.01, bend: 0.22, head: 0.12, kneel: 1, turn: 0.2,
+  hands: 1, x: 0.02, y: 0.54, z: 0.04, flare: 0, tremble: 2.6, quake: 1.3, breath: 1,
+};
+/** 0.42–0.74: shoved down onto his hands and knees and held there, shaking hard under the pin. */
+const POSE_BRACED_PIN: Partial<PostureShape> = {
+  ...BRACED, hands: 1, x: 0.04, y: -0.6, z: 0.4, flare: 0, quake: 1.7, breath: 1.1, tremble: 1, turn: 0,
+};
+/** 0.74–kill: let go, he stays down on his hands, gasping and trembling. */
+const POSE_BRACED_BREATHE: Partial<PostureShape> = {
+  ...BRACED, hands: 1, x: 0.04, y: -0.6, z: 0.4, flare: 0, quake: 1.2, breath: 1.5, tremble: 0.8, turn: 0,
+};
 
 /** Left hand clamping the back of his head: thumb opposed, fingers spread wide and curved over the helmet crown. */
 const HAND_CLAMP = packPose({
@@ -97,71 +125,80 @@ const HAND_CLAMP = packPose({
   pinky: [0.46, 0.52, 0.34, -0.24],
 });
 
-/** Victim poses (`flare: 0` strictly enforced on every key — never scarecrow arms). */
-/** 0.00–0.20: Kneeling side-on, arms low/tucked in front of thighs, shaking, looking up at player. */
-const POSE_KNEEL_LOOK: Partial<PostureShape> = {
-  drop: 0.25, shift: 0.01, bend: 0.10, head: -0.22, kneel: 1,
-  hands: 1, x: 0.08, y: -0.42, z: 0.18, flare: 0, tremble: 1.8,
-};
-/** 0.20–0.40: Flinches as left hand clamps his head; both hands shoot up to grab at the player's wrist. */
-const POSE_GRAB_REACT: Partial<PostureShape> = {
-  drop: 0.26, shift: 0.01, bend: 0.22, head: 0.12, kneel: 1,
-  hands: 1, x: 0.02, y: 0.54, z: 0.04, flare: 0, tremble: 2.6,
-};
-/**
- * 0.40–0.74: Shoved forward and braced on his hands (top of a push-up from the knees):
- * hips at kneeling height (`drop: 0.16`), back ~level (`bend: 1.32`), arms braced straight down to palms on the floor,
- * shaking hard under the pin (keeps all trunk bones well above the floor plane so ragdoll collapses cleanly onto front).
- */
-const POSE_BRACED_PIN: Partial<PostureShape> = {
-  drop: 0.16, shift: -0.02, bend: 1.32, head: 0.22, kneel: 1,
-  hands: 1, x: 0.04, y: 0.08, z: 0.94, flare: 0, tremble: 2.8,
-};
-/** 0.74–1.25: Stays down in the braced pose after release, trembling and breathing hard. */
-const POSE_BRACED_BREATHE: Partial<PostureShape> = {
-  drop: 0.16, shift: -0.02, bend: 1.32, head: 0.22, kneel: 1,
-  hands: 1, x: 0.04, y: 0.08, z: 0.94, flare: 0, tremble: 1.5,
-};
+// ---------------------------------------------------------------------------------------------
+// The player's hands on the hilt
+// ---------------------------------------------------------------------------------------------
 
 /**
  * Locked hilt holds per move:
- * - `TURN_ONE_FWD`: normal forward grip (`gripR`, thumb at guard, fingers toward edge) — never reverse grip!
- * - `TURN_HIGH`: overhead raise & hold (`gripR` + `gripLturn`).
- * - `TURN_LOW`: post-cut low stop (`gripRturn` + `gripL`, matching `POST_CUT_HOLD` for `shakeFrame`).
+ * - `TURN_ONE_FWD`: normal forward grip (`gripR`), the right hand alone, low at the side.
+ * - `TURN`: the raise, the hold and the top of the chop: the right the plain way (`gripR`), the left turned (`gripLturn`),
+ *   as katanaRise holds it (the arm check: wrists 15 to 22 degrees overhead; the low way round bends them past 100 there).
+ * - `TURN_LOW`: the bottom of the chop, the stop and the shake (`gripRturn` + `gripL`, matching `POST_CUT_HOLD`). Each hand
+ *   changes over above the screen, at `CHOP.switchL` and `CHOP.switchR` (`TURN_MID` between).
  */
 const TURN_ONE_FWD: KatanaTurn = { R: false };
-const TURN_HIGH: KatanaTurn = { R: false, L: true };
+const TURN: KatanaTurn = { R: false, L: true };
+const TURN_MID: KatanaTurn = { R: false, L: false };
 const TURN_LOW: KatanaTurn = { R: true, L: false };
 const POST_CUT_HOLD: ShakeHold = { R: true, L: false };
 
-/**
- * Low-side one-handed hold (0.18..0.85, view space):
- * Held genuinely low at the right hip/side in normal forward grip `gripR` (`TURN_ONE_FWD`: edge down, tip pointing
- * down and back, straight ~18° wrist, same right-hand grip as overhead so the hand never flips on the hilt).
- */
+/** Low-side one-handed hold (0.18..0.85, view space): low at the right hip, edge down, tip down and back. */
 const LOW_GUARD = new THREE.Vector3(0.44, -0.46, -0.26);
 const LOW_DIR = new THREE.Vector3(0.08, -0.90, 0.43).normalize();
 const LOW_EDGE = new THREE.Vector3(-0.86, -0.25, -0.44).normalize();
 LOW_EDGE.addScaledVector(LOW_DIR, -LOW_EDGE.dot(LOW_DIR)).normalize();
 
-/** Waypoint where left hand joins right on the hilt (0.88) as the blade sweeps forward-and-up edge-leading. */
+/** Where the left hand joins the right on the hilt (0.88), the blade sweeping forward and up. */
 const JOIN_GUARD = new THREE.Vector3(0.16, -0.22, -0.42);
 const JOIN_DIR = new THREE.Vector3(0.32, -0.40, -0.86).normalize();
 const JOIN_EDGE = new THREE.Vector3(-0.74, 0.44, -0.50).normalize();
 JOIN_EDGE.addScaledVector(JOIN_DIR, -JOIN_EDGE.dot(JOIN_DIR)).normalize();
 
-/** Mid-raise waypoint (1.00): blade sweeping forward-up-right into overhead with the edge leading up-and-left. */
-const MID_GUARD = new THREE.Vector3(0.10, 0.02, -0.44);
-const MID_DIR = new THREE.Vector3(0.40, 0.38, -0.84).normalize();
-const MID_EDGE = new THREE.Vector3(-0.62, 0.78, -0.04).normalize();
+/** Mid-raise (view space): the hands up past the face, the blade rising (picked by the arm check: worst raise wrist 31 to 41). */
+const MID_GUARD = new THREE.Vector3(0.12, 0.10, -0.46);
+const MID_DIR = new THREE.Vector3(0.30, 0.40, -0.86).normalize();
+const MID_EDGE = new THREE.Vector3(-0.62, 0.70, 0.30).normalize();
 MID_EDGE.addScaledVector(MID_DIR, -MID_EDGE.dot(MID_DIR)).normalize();
 
-/** Nominal swing-plane pivot & radius for the downward drop (`DROP_RADIUS + monoLen ≈ 0.70 m` puts `mono` right on `neckV`). */
-const DROP_PIVOT_Y = 0.01;
-const DROP_PIVOT_Z = -0.32;
-const DROP_RADIUS = 0.19;
+// ---------------------------------------------------------------------------------------------
+// The chop, in the plane square to his neck
+// ---------------------------------------------------------------------------------------------
 
-/** Default `mono` offset from `guard` in guard-socket axes (overwritten from live model sockets in `begin`). */
+/**
+ * The player's shoulders in plane coordinates from the eye (metres forward, metres up): the centre the arms swing about.
+ * The hands are placed from it, so they ride with the player's body (the camera's drop and dip) through the chop.
+ */
+export const SHOULDER = { a: -0.04, b: -0.26 } as const;
+
+/** A key of the chop: the arm's angle up from level (rad), its length shoulder to hands (m), the blade's angle to it (rad). */
+export interface ChopKey { phi: number; reach: number; wrist: number }
+
+/**
+ * The chop's keys. The top: the arms straight up over the head, hands out of the top of the screen, the blade cocked a
+ * little behind the arms. The kill: worked back from his neck (`killKey`) with the arms out at `KILL_REACH`. The end: the
+ * arms on down to belt height, a little longer, and the wrists' snap.
+ */
+export const CHOP = {
+  topPhi: deg(82),
+  topReach: 0.46,
+  topCock: deg(3),
+  killReach: 0.6,
+  minReach: 0.38,
+  endDrop: deg(20),
+  endReach: -0.06,
+  endSnap: deg(14),
+  /**
+   * Where in the chop (its progress, 0..1) each hand changes from the raise's way round on the hilt to the low one: both
+   * while the hands are still above the top of the screen (they come into view at about 0.55). The edge turns from facing
+   * away to facing down through the chop, and no one way round holds both ends: the right hand plain is 24 degrees bent at
+   * 0.45 and 73 at 0.65, turned 68 and 30 (the arm check); the left turned 27 at 0.34 and 60 at 0.45, plain 76 and 36.
+   */
+  switchL: 0.4,
+  switchR: 0.5,
+};
+
+/** The cutting part (socket `mono`) from the guard: metres along the blade and toward the edge (read from the model). */
 const DEFAULT_MONO_IN_GUARD = (() => {
   const sm = KATANA.bladeLen - 0.2;
   const dy = 0.03 * sm * sm;
@@ -169,29 +206,44 @@ const DEFAULT_MONO_IN_GUARD = (() => {
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(-KATANA.chordTilt, 0, 0));
   return new THREE.Vector3(0, dy, dz).applyQuaternion(q);
 })();
-
 const TIP_LEN = KATANA.bladeLen + Math.abs(KATANA.rootZ - KATANA.guardZ);
 
-/** Diagnostic measurements of the last run (read by tests and sandbox verification; zero allocations). */
+/** Diagnostic measurements of the last run (read by tests and the sandbox; zero allocations). */
 export const katanaBeheadMetrics = {
-  /** Angle (deg) between the blade's swing plane at contact and his neck axis (neck->head); must be 90° ± 5°. */
+  /** Angle (deg) between the blade's swing plane and his neck axis (neck->head); must be 90° ± 5°. */
   cutNeckAngleDeg: NaN,
   /** Angle (deg) between the cut plane normal and horizontal (0 = perfectly upright). */
   cutUprightErrDeg: NaN,
-  /** Angle (deg) between the cut plane normal and his neck axis (0 = perfectly 90° square across neck). */
+  /** Angle (deg) between the cut plane normal and his neck axis (0 = square across the neck). */
   cutSquareErrDeg: NaN,
-  /** Minimum distance (cm) from the blade line (guard..tip) to the neck joint (`HB.neck`) at `KILL`; must be <= 3 cm. */
+  /** Least distance (cm) from the blade line (guard..tip) to the neck joint (`HB.neck`) at `KILL`; must be <= 3 cm. */
   neckDistCm: NaN,
-  /** Distance (cm) from the cutting point (`mono`) to the neck joint (`HB.neck`) at `KILL`. */
+  /** Distance (cm) from the cutting point (`mono`) to the neck joint at `KILL`. */
   monoNeckDistCm: NaN,
-  /** Pitch (deg) of his posed neck axis from horizontal just before `DROP_START` (0 = perfectly level). */
+  /** Pitch (deg) of his neck axis from level at the hold (0 = level). */
   neckLevelErrDeg: NaN,
+  /** Metres from the eye to his neck along the floor in the plane, and down, at the hold (the player's reach to him). */
+  neckAhead: NaN,
+  neckBelow: NaN,
+  /** The chop: metres the hands (the guard) travel from the hold to the stop, straight and along their path (world). */
+  handTravelM: NaN,
+  handPathM: NaN,
+  /** Degrees the blade turns in the chop, the arms' share of it, and the share (%) the wrists add on top of the arms. */
+  bladeTurnDeg: NaN,
+  armTurnDeg: NaN,
+  wristSharePct: NaN,
+  /** The arm angle, arm length and blade-to-arm angle at the kill (deg, m, deg): what the neck's place made of it. */
+  killPhiDeg: NaN,
+  killReach: NaN,
+  killWristDeg: NaN,
   /** Speed (m/s) the severed head left at on the kill frame. */
   headLeaveSpeed: NaN,
   /** Horizontal metres the severed head rests from his knees at the end of the scene. */
   headRestDist: NaN,
   /** Whether the headless torso ended pitched onto its front (chest forward/down). */
   bodyOnFront: false,
+  /** How many times the kill's beheading sound was played this run. */
+  beheadSounds: 0,
 };
 if (typeof globalThis !== 'undefined') {
   (globalThis as { __katanaBeheadMetrics?: typeof katanaBeheadMetrics }).__katanaBeheadMetrics = katanaBeheadMetrics;
@@ -202,57 +254,58 @@ if (typeof globalThis !== 'undefined') {
 // ---------------------------------------------------------------------------------------------
 
 const state = {
+  /** The cutting part's offset from the guard: metres along the blade (`monoRho`) at `monoTurn` radians toward the edge. */
   monoInGuard: DEFAULT_MONO_IN_GUARD.clone(),
-  /** Live neck joint (`HB.neck`) and neck axis (`head - neck`) in world & view space. */
+  monoRho: 0.668,
+  monoTurn: 0.02,
+  /** His neck joint and neck axis (world), read live until the plane is locked at the hold. */
   neckW: new THREE.Vector3(0, 0.58, 0),
-  neckV: new THREE.Vector3(0, -0.1, -0.88),
   neckAxisW: new THREE.Vector3(-1, 0, 0),
-  hasNeck: false,
-  /** Vertical swing plane normal in world and view space (locked from his posed neck before `DROP_START`). */
-  cutNormalW: new THREE.Vector3(1, 0, 0),
-  cutNormalV: new THREE.Vector3(1, 0, 0),
-  /** Pendulum pivot inside the swing plane (view space) so `bladeArc` sweeps purely edge-leading through `neckV`. */
-  cutPivotV: new THREE.Vector3(0.02, DROP_PIVOT_Y, DROP_PIVOT_Z),
-  /** Snapshot of camera pitch (rad), drop arc angles, and exact progress `u` where blade crosses `neckV` at `KILL`. */
-  cutCamPitch: -0.35,
-  cutStartAngle: deg(116),
-  cutEndAngle: deg(-46),
-  cutUKill: 0.76,
-  /** World-space stop pose captured at `DROP_SNAP` (plus small follow-through settle in the cut plane). */
+  /** The chop's plane in the world: its normal (level, square to the neck), and `fwd` (level, in it, away from the eye). */
+  normalW: new THREE.Vector3(1, 0, 0),
+  fwdW: new THREE.Vector3(0, 0, -1),
+  locked: false,
+  /** The kill key, worked back from the neck. */
+  kill: { phi: 0, reach: CHOP.killReach, wrist: 0 } as ChopKey,
+  top: { phi: CHOP.topPhi, reach: CHOP.topReach, wrist: 0 } as ChopKey,
+  end: { phi: 0, reach: CHOP.killReach, wrist: 0 } as ChopKey,
+  /** The neck in plane coordinates at the lock (from the eye's foot on the plane). */
+  neckA: 0.9,
+  neckB: -0.75,
+  /** The chop's travel, measured from the live frames. */
+  travelFrom: new THREE.Vector3(),
+  travelLast: new THREE.Vector3(),
+  travelOn: false,
+  travelDone: false,
+  /** The stop, held in the hands (view space, despite the names): the pose the chop ended in, the point and axis it dips about. */
+  stopAxisV: new THREE.Vector3(1, 0, 0),
   stopPivotW: new THREE.Vector3(),
   stopGuardW: new THREE.Vector3(),
   stopDirW: new THREE.Vector3(),
   stopEdgeW: new THREE.Vector3(),
   hasStopWorld: false,
-  /** Post-cut view-space blade pose handed into `shakeFrame` at `SHAKE_START`. */
+  /** The post-cut view-space blade pose handed into `shakeFrame` at `SHAKE_START`. */
   postCut: bladePose(),
   hasPostCut: false,
-  /** Victim knee spot (world) recorded at kill for measuring head roll distance. */
+  /** His knees (world) at the kill, for the head's roll distance. */
   kneesW: new THREE.Vector3(),
   hasKnees: false,
-  /** Saved pre-override neck/head/spine quaternions for clean restore on abort. */
-  savedBones: false,
-  preSpineQ: new THREE.Quaternion(),
-  preChestQ: new THREE.Quaternion(),
-  preNeckQ: new THREE.Quaternion(),
-  preHeadQ: new THREE.Quaternion(),
   trailActive: false,
 };
 
 const _bp = bladePose();
+const _bw = bladePose();
 const _v0 = new THREE.Vector3();
 const _v1 = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _v3 = new THREE.Vector3();
-const _upV = new THREE.Vector3();
+const _eye = new THREE.Vector3();
+const _O = new THREE.Vector3();
 const _guard = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _edge = new THREE.Vector3();
-const _monoOff = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _at = new THREE.Vector3();
-const _neckW = new THREE.Vector3();
-const _headW = new THREE.Vector3();
 const _crownW = new THREE.Vector3();
 const _crownV = new THREE.Vector3();
 const _palmV = new THREE.Vector3();
@@ -261,26 +314,18 @@ const _q0 = new THREE.Quaternion();
 const _q1 = new THREE.Quaternion();
 const _q2 = new THREE.Quaternion();
 const _q3 = new THREE.Quaternion();
-const _e0 = new THREE.Euler(0, 0, 0, 'YXZ');
 const _m0 = new THREE.Matrix4();
 const _m1 = new THREE.Matrix4();
-const _vAxisX = new THREE.Vector3(1, 0, 0);
-const _vAxisY = new THREE.Vector3(0, 1, 0);
+const _UP = new THREE.Vector3(0, 1, 0);
 const _leftPos = new THREE.Vector3();
 const _leftQuat = new THREE.Quaternion();
 const _gripPos = new THREE.Vector3();
 const _gripQuat = new THREE.Quaternion();
+const _key: ChopKey = { phi: 0, reach: 0, wrist: 0 };
 
 // ---------------------------------------------------------------------------------------------
 // Helpers (zero allocation)
 // ---------------------------------------------------------------------------------------------
-
-function worldUpView(api: SceneApi, out: THREE.Vector3): THREE.Vector3 {
-  const { camera, viewCamera } = api.ctx.render;
-  if (!camera || !viewCamera) return out.set(0, 1, 0);
-  out.set(0, 1, 0).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld);
-  return out.lengthSq() > 1e-8 ? out.normalize() : out.set(0, 1, 0);
-}
 
 function viewPointToWorld(api: SceneApi, v: THREE.Vector3, out: THREE.Vector3): boolean {
   const { camera, viewCamera } = api.ctx.render;
@@ -289,272 +334,259 @@ function viewPointToWorld(api: SceneApi, v: THREE.Vector3, out: THREE.Vector3): 
   return true;
 }
 
-function viewDirToWorld(api: SceneApi, d: THREE.Vector3, out: THREE.Vector3): boolean {
+function worldDirToView(api: SceneApi, d: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
   const { camera, viewCamera } = api.ctx.render;
-  if (!camera || !viewCamera) return false;
-  out.copy(d).transformDirection(viewCamera.matrixWorldInverse).transformDirection(camera.matrixWorld).normalize();
-  return true;
+  if (!camera || !viewCamera) return out.copy(d);
+  return out.copy(d).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld).normalize();
 }
 
-function worldDirToView(api: SceneApi, d: THREE.Vector3, out: THREE.Vector3): boolean {
-  const { camera, viewCamera } = api.ctx.render;
-  if (!camera || !viewCamera) return false;
-  out.copy(d).transformDirection(camera.matrixWorldInverse).transformDirection(viewCamera.matrixWorld).normalize();
-  return true;
+/** The eye (the world camera), world. */
+function eyeOf(api: SceneApi, out: THREE.Vector3): THREE.Vector3 {
+  const cam = api.ctx.render.camera;
+  if (!cam) return out.set(0, 1.6, 0);
+  return out.setFromMatrixPosition(cam.matrixWorld);
 }
 
-function cameraPitchRad(upV: THREE.Vector3): number {
-  return -Math.atan2(upV.z, upV.y);
-}
-
-/**
- * Refines the live victim's neck, head, and breathing while alive:
- * - 0.00–0.32: turns his head toward the player and lifts it slightly so he looks up at the player, shaking.
- * - 0.40–1.25: removes `HumanoidAnimator`'s `gazeLift` counter-pitch on `HB.neck` so his neck sticks out strictly
- *   level (horizontal, pointing straight sideways across the screen), lets his head hang slightly below level, and adds
- *   visible breathing heave on the spine/chest after the pin (`0.70..1.25`) so he is never frozen.
- */
-function refineVictimPose(api: SceneApi, t: number): void {
-  if (!api.enemy.alive) return;
-  const bones = api.char.bones;
-  const spine = bones?.[HB.spine];
-  const chest = bones?.[HB.chest];
-  const neck = bones?.[HB.neck];
-  const head = bones?.[HB.head];
-  if (!neck || !head) return;
-
-  // Save animator's pre-override pose on the first live frame each update (for clean restore on abort).
-  if (spine) state.preSpineQ.copy(spine.quaternion);
-  if (chest) state.preChestQ.copy(chest.quaternion);
-  state.preNeckQ.copy(neck.quaternion);
-  state.preHeadQ.copy(head.quaternion);
-  state.savedBones = true;
-
-  // 1. Breathing heave while down in the braced pose (0.64..1.25): visible chest/shoulder rise and fall.
-  const breatheW = inOut(seg(t, SHOVE_LAND, PIN_END));
-  if (breatheW > 0.001 && spine && chest) {
-    // Panicked rapid breathing (~1.8 Hz) + subtle nervous shudder.
-    const breath = Math.sin((t - SHOVE_LAND) * Math.PI * 3.6) * 0.032 * breatheW;
-    _q0.setFromAxisAngle(_vAxisX, breath * 0.45);
-    spine.quaternion.multiply(_q0);
-    _q0.setFromAxisAngle(_vAxisX, breath * 0.55);
-    chest.quaternion.multiply(_q0);
-    spine.updateMatrix();
-    chest.updateMatrix();
-  }
-
-  // Update parent world matrices so we read the exact chest world orientation.
-  api.char.root.updateMatrixWorld(true);
-
-  // 2. 0.00–0.32: Look up at the player (his left side faces the player, so +Y head yaw turns his face to us).
-  const lookW = (1 - inOut(seg(t, GRAB_START + 0.04, GRAB_CLAMP - 0.02))) * inOut(seg(t, 0.02, 0.14));
-  if (lookW > 0.001) {
-    const shiver = Math.sin(t * 29) * 0.025 * lookW;
-    _q0.setFromEuler(_e0.set(-0.18 * lookW + shiver * 0.5, 0.42 * lookW + shiver, 0, 'YXZ'));
-    neck.quaternion.multiply(_q0);
-    _q1.setFromEuler(_e0.set(-0.16 * lookW, 0.50 * lookW - shiver, -0.06 * lookW, 'YXZ'));
-    head.quaternion.multiply(_q1);
-    neck.updateMatrix();
-    head.updateMatrix();
-    neck.updateMatrixWorld(true);
-    return;
-  }
-
-  // 3. 0.40–1.25: Shove into braced pose -> hold neck strictly level (horizontal along body +Z) and head hanging slightly.
-  const levelW = inOut(seg(t, SHOVE_START, SHOVE_LAND));
-  if (levelW > 0.001 && chest) {
-    // Compute the desired world quaternion for `HB.neck` so its local `neck -> head` offset `(0, 0.09, 0.01)` lies
-    // strictly horizontal along his body forward (`+Z` in his root frame, rotated by `root.rotation.y`).
-    const headOff = api.char.rig?.bones?.[HB.head]?.offset ?? [0, 0.09, 0.01];
-    const baseTilt = Math.atan2(headOff[2], Math.max(1e-4, headOff[1]));
-    const targetPitch = Math.PI / 2 - baseTilt; // Makes world (head - neck) have y === 0 exactly!
-    const pinTremble = t < PIN_END ? Math.sin(t * 37) * 0.012 * inOut(seg(t, SHOVE_LAND - 0.05, SHOVE_LAND)) : 0;
-
-    // Desired world rotation of `neck`: root yaw + forward pitch `targetPitch` (plus tiny tremble while pinned).
-    api.char.root.getWorldQuaternion(_q2);
-    _q0.setFromAxisAngle(_vAxisX, targetPitch + pinTremble);
-    _q2.multiply(_q0);
-
-    // Convert desired world rotation into `neck`'s local frame under `chest`.
-    chest.getWorldQuaternion(_q1).invert().multiply(_q2);
-    neck.quaternion.slerp(_q1, levelW);
-    neck.updateMatrix();
-
-    // Head hangs slightly down (~18° below horizontal) with subtle breathing nod so it reads as exhausted, not dead.
-    const hangNod = 0.30 + (breatheW > 0 ? Math.sin((t - SHOVE_LAND) * Math.PI * 3.6 - 0.6) * 0.03 * breatheW : 0);
-    _q3.setFromAxisAngle(_vAxisX, hangNod);
-    head.quaternion.slerp(_q3, levelW);
-    head.updateMatrix();
-    neck.updateMatrixWorld(true);
-  }
-}
-
-/** Restores pre-override bone rotations if aborted while still alive. */
-function restoreVictimBones(api: SceneApi): void {
-  if (!state.savedBones) return;
-  const bones = api.char.bones;
-  if (bones?.[HB.spine]) { bones[HB.spine]!.quaternion.copy(state.preSpineQ); bones[HB.spine]!.updateMatrix(); }
-  if (bones?.[HB.chest]) { bones[HB.chest]!.quaternion.copy(state.preChestQ); bones[HB.chest]!.updateMatrix(); }
-  if (bones?.[HB.neck]) { bones[HB.neck]!.quaternion.copy(state.preNeckQ); bones[HB.neck]!.updateMatrix(); }
-  if (bones?.[HB.head]) { bones[HB.head]!.quaternion.copy(state.preHeadQ); bones[HB.head]!.updateMatrix(); }
-  bones?.[HB.spine]?.updateMatrixWorld(true);
-  state.savedBones = false;
-}
-
-/** Reads the live neck joint (`HB.neck`) and neck axis (`HB.neck -> HB.head`) in world and view space. */
-function readNeck(api: SceneApi): boolean {
+/** Reads the live neck joint (`HB.neck`) and neck axis (`HB.neck -> HB.head`), world. */
+function readNeck(api: SceneApi): void {
   const neck = api.char.bones?.[HB.neck];
   const head = api.char.bones?.[HB.head];
   if (neck && head) {
     neck.updateWorldMatrix(true, false);
     head.updateWorldMatrix(true, false);
-    _neckW.setFromMatrixPosition(neck.matrixWorld);
-    _headW.setFromMatrixPosition(head.matrixWorld);
-    _v0.subVectors(_headW, _neckW);
+    state.neckW.setFromMatrixPosition(neck.matrixWorld);
+    _v0.setFromMatrixPosition(head.matrixWorld).sub(state.neckW);
     if (_v0.lengthSq() > 1e-8) {
-      state.neckW.copy(_neckW);
       state.neckAxisW.copy(_v0).normalize();
-      api.toView(_neckW, state.neckV);
-      state.hasNeck = true;
-      return true;
+      return;
     }
   }
-  // Fallback for minimal mock tests without a full bone array.
   api.point('nape', state.neckW);
   api.bodyDir([0, 0, 1], state.neckAxisW).normalize();
-  api.toView(state.neckW, state.neckV);
-  state.hasNeck = true;
-  return true;
-}
-
-/** Uniform-velocity progress (0..1) along the downward chop (`DROP_START..DROP_SNAP`). */
-function dropProgress(t: number): number {
-  return seg(t, DROP_START, DROP_SNAP);
 }
 
 /**
- * Evaluates the downward chop (`DROP_START..DROP_SNAP`) via a pure pendulum `bladeArc` around `state.cutPivotV`
- * inside the vertical plane square to his neck. Because every point on the blade moves on a concentric circle
- * around `cutPivotV`, discrete 60 Hz `edgeLead` stays ~1° across the entire arc.
+ * The plane square to his neck, from the neck as last read: level normal along the neck, `fwd` level in it and away from
+ * the eye. Then the neck in plane coordinates, and the chop's keys worked back from it.
  */
-function evalDrop(u: number, out: BladePose): void {
-  bladeArc(out, state.cutPivotV, state.cutNormalV, DROP_RADIUS, state.cutStartAngle, state.cutEndAngle, u);
+function placePlane(api: SceneApi): void {
+  state.normalW.set(state.neckAxisW.x, 0, state.neckAxisW.z);
+  if (state.normalW.lengthSq() < 1e-6) state.normalW.set(1, 0, 0);
+  state.normalW.normalize();
+  state.fwdW.crossVectors(_UP, state.normalW).normalize();
+  eyeOf(api, _eye);
+  if (_v0.subVectors(state.neckW, _eye).dot(state.fwdW) < 0) state.fwdW.negate();
+  neckInPlane(api);
 }
 
 /**
- * Locks the vertical swing plane square to his posed neck axis and places `state.cutPivotV` inside that plane
- * so the circular `bladeArc` passes right through `state.neckV` at `t = KILL` (`neckDistCm ≈ 0 cm`, `edgeLead ≈ 1°`).
+ * The neck in plane coordinates from this frame's eye, and the chop's keys worked back from it. Called every frame of the
+ * chop: the player's body drops into it (the camera's keys), and the hands go with the shoulders, so the kill key is
+ * re-solved from where the shoulders are now and the cutting part still meets the neck joint at the kill.
  */
-function lockDropPlane(api: SceneApi): void {
-  worldUpView(api, _upV);
-  state.cutCamPitch = cameraPitchRad(_upV);
+function neckInPlane(api: SceneApi): void {
+  foot(eyeOf(api, _eye), _O);
+  _v0.subVectors(state.neckW, _O);
+  state.neckA = _v0.dot(state.fwdW);
+  state.neckB = _v0.y;
+  chopKeys();
+}
 
-  // Horizontal projection of `-neckAxisW` gives a strictly vertical chop plane square to his horizontal neck.
-  // Since our posed neck is level (`neckAxisW.y ≈ 0`), `cutNormalW` equals `-neckAxisW` within < 1°.
-  state.cutNormalW.set(-state.neckAxisW.x, 0, -state.neckAxisW.z);
-  if (state.cutNormalW.lengthSq() < 1e-6) state.cutNormalW.set(1, 0, 0);
-  else state.cutNormalW.normalize();
+/** The foot of the eye on the plane: where plane coordinates are counted from. */
+function foot(eye: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+  _v3.subVectors(eye, state.neckW);
+  return out.copy(eye).addScaledVector(state.normalW, -_v3.dot(state.normalW));
+}
 
-  // Orient `cutNormalV` to have positive X in view space so `bladeArc` swings top -> front -> bottom.
-  if (!worldDirToView(api, state.cutNormalW, state.cutNormalV)) state.cutNormalV.set(1, 0, 0);
-  if (state.cutNormalV.x < 0) {
-    state.cutNormalV.negate();
-    state.cutNormalW.negate();
+/**
+ * The kill key: the arms out (`CHOP.killReach`, less for a nearer neck), the blade at whatever angle puts the cutting part on the neck joint (two
+ * circles: the hands' about the shoulder, the cutting part's about the hands), the hands on the far, upper meeting point.
+ * The top and the end follow from it.
+ */
+function chopKeys(): void {
+  const dx = state.neckA - SHOULDER.a, dy = state.neckB - SHOULDER.b;
+  const D = Math.max(1e-3, Math.hypot(dx, dy));
+  const rho = state.monoRho;
+  // The arms as long as puts the blade straight on from them into his neck (a neck nearer than usual, on a step up, has
+  // the arms bend in rather than the wrists), between `minReach` and `killReach`.
+  const R = clamp(D - rho, CHOP.minReach, CHOP.killReach);
+  const ux = dx / D, uy = dy / D;
+  let hx: number, hy: number;
+  if (D >= R + rho) {
+    // Out of reach: arms and blade in one line toward him (the blade still meets him, a little short).
+    hx = ux * R;
+    hy = uy * R;
+  } else {
+    const along = (R * R - rho * rho + D * D) / (2 * D);
+    const off = Math.sqrt(Math.max(0, R * R - along * along));
+    // The meeting point on the far-and-up side (the arms out in front, not folded under).
+    hx = ux * along - uy * off;
+    hy = uy * along + ux * off;
   }
-
-  const uKill = dropProgress(KILL);
-  state.cutUKill = uKill;
-
-  // Constrain the pendulum pivot onto the vertical plane `dot(p - neckV, cutNormalV) = 0` at ~`DROP_RADIUS + monoLen`
-  // behind `neckV`, so the cutting point (`mono`) lands right on `neckV` at `KILL` while wrists stay comfortable.
-  const nx = Math.abs(state.cutNormalV.x) > 0.2 ? state.cutNormalV.x : 1;
-  const monoReach = DROP_RADIUS + state.monoInGuard.length();
-  const py = clamp(DROP_PIVOT_Y + (state.neckV.y + 0.14) * 0.3, -0.04, 0.06);
-  const dy = state.neckV.y - py;
-  const wantDz = Math.sqrt(Math.max(0.09, monoReach * monoReach - dy * dy));
-  const pz = clamp(state.neckV.z + wantDz, -0.38, -0.22);
-  const px = clamp(
-    state.neckV.x - ((py - state.neckV.y) * state.cutNormalV.y + (pz - state.neckV.z) * state.cutNormalV.z) / nx,
-    -0.12, 0.14,
-  );
-  state.cutPivotV.set(px, py, pz);
-
-  // Plane basis `(e1, e2)` matching `bladeArc`: `e1` forward, `e2` up in the swing plane.
-  _v1.set(0, 1, 0).cross(state.cutNormalV);
-  if (_v1.lengthSq() < 1e-8) _v1.set(0, 0, -1).cross(state.cutNormalV);
-  _v1.normalize();
-  _v2.crossVectors(state.cutNormalV, _v1);
-
-  // Exact angle from `cutPivotV` to `neckV`: `bladeArc` at `uKill` points directly through `neckV` (0 cm!).
-  _v0.subVectors(state.neckV, state.cutPivotV);
-  const aKill = clamp(Math.atan2(_v0.dot(_v2), _v0.dot(_v1)), deg(-22), deg(16));
-  const ratio = (1 - uKill) / Math.max(0.1, uKill);
-  state.cutStartAngle = clamp(aKill + deg(116), deg(108), deg(124));
-  state.cutEndAngle = aKill - (state.cutStartAngle - aKill) * ratio;
+  const phi = Math.atan2(hy, hx);
+  const theta = Math.atan2(dy - hy, dx - hx) + state.monoTurn;
+  state.kill.phi = phi;
+  state.kill.reach = Math.hypot(hx, hy);
+  state.kill.wrist = theta - phi;
+  state.top.phi = CHOP.topPhi;
+  state.top.reach = CHOP.topReach;
+  state.top.wrist = state.kill.wrist + CHOP.topCock;
+  state.end.phi = phi - CHOP.endDrop;
+  state.end.reach = state.kill.reach + CHOP.endReach;
+  state.end.wrist = state.kill.wrist - CHOP.endSnap;
 }
 
-/** Records the alignment numbers (angle between swing plane and neck axis, and distance to neck joint at KILL). */
-function recordCutAlignment(api: SceneApi, pose: BladePose): void {
-  // Angle between blade swing plane (normal `cutNormalW`) and neck axis (`neckAxisW`):
-  // A plane meets a line at `asin(|N · L|)` (90° when N is parallel to L).
-  const dot = clamp(Math.abs(state.cutNormalW.dot(state.neckAxisW)), 0, 1);
+/** The chop's progress 0..1 at `t` (0 at the hold, 1 at the stop), and the share of it at the kill. */
+const dropU = (t: number): number => seg(t, DROP_START, DROP_SNAP);
+const U_KILL = (KILL - DROP_START) / (DROP_SNAP - DROP_START);
+
+/**
+ * One value through three keys at u = 0, `U_KILL` and 1: from rest at the top, fastest through the kill, still moving at the
+ * stop (the stop is dead). Never overshoots a key (as katanaRise's `through`).
+ */
+export function through3(u: number, v0: number, v1: number, v2: number): number {
+  if (u <= 0) return v0;
+  if (u >= 1) return v2;
+  const h1 = U_KILL, h2 = 1 - U_KILL;
+  const d0 = (v1 - v0) / h1, d1 = (v2 - v1) / h2;
+  const m1 = d0 * d1 > 0 ? (2 * d0 * d1) / (d0 + d1) : 0;
+  if (u < U_KILL) {
+    // From rest, eased in: the first part on a warped clock so the blade leaves the hold gently.
+    const w = (u / h1) ** 1.6;
+    return hermite(w, h1, v0, v1, 0, m1 / 1.6);
+  }
+  return hermite((u - U_KILL) / h2, h2, v1, v2, m1, d1);
+}
+function hermite(u: number, h: number, p0: number, p1: number, m0: number, m1: number): number {
+  const u2 = u * u, u3 = u2 * u;
+  return (2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * h * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * h * m1;
+}
+
+/** The chop's key at `u` into `out`. */
+export function chopKey(u: number, out: ChopKey): ChopKey {
+  const { top, kill, end } = state;
+  out.phi = through3(u, top.phi, kill.phi, end.phi);
+  out.reach = through3(u, top.reach, kill.reach, end.reach);
+  out.wrist = through3(u, top.wrist, kill.wrist, end.wrist);
+  return out;
+}
+
+/**
+ * The blade for a chop key, in the world, from this frame's eye (the shoulder hangs under it): the guard at the hands, the
+ * blade at `phi + wrist` in the plane, the edge on the side it cuts down with.
+ */
+function chopWorld(api: SceneApi, k: ChopKey, out: BladePose): BladePose {
+  foot(eyeOf(api, _eye), _O);
+  const ha = SHOULDER.a + k.reach * Math.cos(k.phi);
+  const hb = SHOULDER.b + k.reach * Math.sin(k.phi);
+  out.guard.copy(_O).addScaledVector(state.fwdW, ha).addScaledVector(_UP, hb);
+  const th = k.phi + k.wrist;
+  const c = Math.cos(th), s = Math.sin(th);
+  out.dir.copy(state.fwdW).multiplyScalar(c).addScaledVector(_UP, s);
+  out.edge.copy(state.fwdW).multiplyScalar(s).addScaledVector(_UP, -c);
+  return out;
+}
+
+/** The same, in view space (what `api.katana.pose` takes). */
+function chopView(api: SceneApi, k: ChopKey, out: BladePose): BladePose {
+  chopWorld(api, k, _bw);
+  api.toView(_bw.guard, out.guard);
+  worldDirToView(api, _bw.dir, out.dir);
+  worldDirToView(api, _bw.edge, out.edge);
+  return out;
+}
+
+/**
+ * The arms' and the wrists' shares of the blade's turn through the chop, worked from the keys: the blade turns by the arm
+ * angle plus the wrist angle, so the wrists' share is what the wrist angle changes over what the blade turns.
+ */
+function chopShares(): void {
+  const N = 120;
+  let blade = 0, arm = 0, wrist = 0;
+  chopKey(0, _key);
+  let pPhi = _key.phi, pWrist = _key.wrist;
+  for (let i = 1; i <= N; i++) {
+    chopKey(i / N, _key);
+    arm += Math.abs(_key.phi - pPhi);
+    wrist += Math.abs(_key.wrist - pWrist);
+    blade += Math.abs(_key.phi + _key.wrist - pPhi - pWrist);
+    pPhi = _key.phi;
+    pWrist = _key.wrist;
+  }
+  katanaBeheadMetrics.bladeTurnDeg = THREE.MathUtils.radToDeg(blade);
+  katanaBeheadMetrics.armTurnDeg = THREE.MathUtils.radToDeg(arm);
+  katanaBeheadMetrics.wristSharePct = blade > 1e-6 ? (wrist / blade) * 100 : 0;
+  katanaBeheadMetrics.killPhiDeg = THREE.MathUtils.radToDeg(state.kill.phi);
+  katanaBeheadMetrics.killReach = state.kill.reach;
+  katanaBeheadMetrics.killWristDeg = THREE.MathUtils.radToDeg(state.kill.wrist);
+}
+
+/** The alignment numbers at the kill: the plane against his neck, and the blade's line and cutting part against its joint. */
+function recordCutAlignment(api: SceneApi): void {
+  const dot = clamp(Math.abs(state.normalW.dot(state.neckAxisW)), 0, 1);
   katanaBeheadMetrics.cutNeckAngleDeg = THREE.MathUtils.radToDeg(Math.asin(dot));
   katanaBeheadMetrics.cutSquareErrDeg = Math.abs(90 - katanaBeheadMetrics.cutNeckAngleDeg);
-  katanaBeheadMetrics.cutUprightErrDeg = THREE.MathUtils.radToDeg(Math.abs(Math.asin(clamp(state.cutNormalW.y, -1, 1))));
+  katanaBeheadMetrics.cutUprightErrDeg = THREE.MathUtils.radToDeg(Math.abs(Math.asin(clamp(state.normalW.y, -1, 1))));
   katanaBeheadMetrics.neckLevelErrDeg = THREE.MathUtils.radToDeg(Math.abs(Math.asin(clamp(state.neckAxisW.y, -1, 1))));
+  chopWorld(api, chopKey(U_KILL, _key), _bw);
+  guardFrame(_bw.dir, _bw.edge, _q0);
+  _v0.copy(state.monoInGuard).applyQuaternion(_q0).add(_bw.guard);
+  katanaBeheadMetrics.monoNeckDistCm = _v0.distanceTo(state.neckW) * 100;
+  _v0.subVectors(state.neckW, _bw.guard);
+  const s = clamp(_v0.dot(_bw.dir), 0, TIP_LEN);
+  _v1.copy(_bw.guard).addScaledVector(_bw.dir, s);
+  katanaBeheadMetrics.neckDistCm = _v1.distanceTo(state.neckW) * 100;
+}
 
-  // Distance from the blade segment (`guard` -> `tip`) and `mono` to the neck joint (`state.neckV`) in view space.
-  guardFrame(pose.dir, pose.edge, _q0);
-  _monoOff.copy(state.monoInGuard).applyQuaternion(_q0).add(pose.guard);
-  katanaBeheadMetrics.monoNeckDistCm = _monoOff.distanceTo(state.neckV) * 100;
-
-  // Closest point on blade segment `[guard, guard + dir * TIP_LEN]` to `state.neckV`.
-  _v0.subVectors(state.neckV, pose.guard);
-  const s = clamp(_v0.dot(pose.dir), 0, TIP_LEN);
-  _v1.copy(pose.guard).addScaledVector(pose.dir, s);
-  katanaBeheadMetrics.neckDistCm = _v1.distanceTo(state.neckV) * 100;
+/** The hands' travel through the chop, from the live frames (world), so the player's own drop counts. */
+function trackTravel(t: number, guardW: THREE.Vector3): void {
+  if (state.travelDone) return;
+  if (t < DROP_START) {
+    state.travelFrom.copy(guardW);
+    state.travelLast.copy(guardW);
+    state.travelOn = true;
+    katanaBeheadMetrics.handPathM = 0;
+    return;
+  }
+  if (!state.travelOn) return;
+  katanaBeheadMetrics.handPathM += guardW.distanceTo(state.travelLast);
+  state.travelLast.copy(guardW);
+  if (t >= DROP_SNAP) {
+    katanaBeheadMetrics.handTravelM = guardW.distanceTo(state.travelFrom);
+    state.travelDone = true;
+  }
 }
 
 /**
- * Places the player's left hand on the back of his head during the grab (0.20..0.40), shove (0.40..0.64),
- * pin (0.64..0.74), and release toward the katana hilt (0.74..0.88).
+ * The player's left hand on the back of his head through the grab (0.20..0.40), shove (0.40..0.64) and pin
+ * (0.64..0.74), then off toward the katana hilt (0.74..0.88).
  */
 function poseLeftGrab(api: SceneApi, t: number): void {
   const L = api.hand('L');
   const head = api.char.bones?.[HB.head];
   if (head) {
     head.updateWorldMatrix(true, false);
-    // Point on the back-upper curve of his helmet crown (head bone local: slightly up & back).
     _v0.set(0.02, 0.14, -0.07);
     _crownW.copy(_v0).applyMatrix4(head.matrixWorld);
   } else {
     api.point('crown', _crownW);
   }
   api.toView(_crownW, _crownV);
-
-  // Clamp grab anchor inside comfortable reach so a sleeve cut end never enters view even on a tall Warden
-  // or an unframed stand-in `armCheck cower` camera where `framing.cower` falls back to sternum.
+  // Inside comfortable reach, so a sleeve's cut end never shows even on a tall Warden or the arm check's stand-in.
   if (_crownV.x > 0.02) _crownV.x = 0.02;
   if (_crownV.y > 0.14) _crownV.y = 0.14;
   const dist = _crownV.length();
   const maxReach = 0.63;
   if (dist > maxReach) _crownV.multiplyScalar(maxReach / dist);
 
-  // Comfortable wrist orientation for clamping the back/top of his helmet from our left side:
-  // palm faces down-and-slightly-left onto the helmet back; fingers spread forward-and-slightly-left over the crown.
   const shoveU = inOut(seg(t, SHOVE_START, SHOVE_LAND));
   _palmV.set(-0.22 - 0.08 * shoveU, -0.92 + 0.08 * shoveU, -0.32 + 0.14 * shoveU).normalize();
   _fingV.set(-0.28 - 0.10 * shoveU, 0.24 - 0.20 * shoveU, -0.93).normalize();
-  // Keep fingers strictly orthogonal to palm.
   _fingV.addScaledVector(_palmV, -_fingV.dot(_palmV)).normalize();
-
-  // Compute clamped target wrist frame (`_leftPos`, `_leftQuat`).
   wristFrame(_crownV, _palmV, _fingV, _leftPos, _leftQuat);
 
   if (t < GRAB_CLAMP) {
-    // 0.18..0.36: Arc up and over from low-left wait onto the back of his head with a smooth lead-in.
     const u = inOut(seg(t, PROP_ON, GRAB_CLAMP));
-    // Slight upward arc mid-reach so the hand comes OVER the helmet rather than clipping through his shoulder.
     const arcY = Math.sin(u * Math.PI) * 0.10;
     _v1.set(OUT_L[0], OUT_L[1], OUT_L[2]);
     _v2.set(0.3, 0.2, -0.9).normalize();
@@ -564,15 +596,14 @@ function poseLeftGrab(api: SceneApi, t: number): void {
     L.position.y += arcY;
     L.quaternion.slerpQuaternions(_gripQuat, _leftQuat, u);
   } else if (t <= PIN_END) {
-    // 0.36..0.74: Clamped firmly on the back of his head through flinch, shove, and pin (with tiny tremble on pin).
+    // Clamped on the back of his head through the flinch, the shove and the pin; it shakes with him while he is pinned.
     const trem = t > SHOVE_LAND ? Math.sin(t * 37) * 0.004 : 0;
     L.position.copy(_leftPos);
     L.position.x += trem;
     L.position.y += trem * 0.7;
     L.quaternion.copy(_leftQuat);
   } else {
-    // 0.74..0.88: Release off the helmet, pull back/down toward the player's body (keeping the sleeve cut end
-    // off-screen), and meet the katana's left grip (`gripLturn`) cleanly at `JOIN_HILT`.
+    // Off the helmet, back and down toward the player (the sleeve's end off the screen), onto `gripLturn` at `JOIN_HILT`.
     const u = inOut(seg(t, PIN_END, JOIN_HILT));
     const pullBackZ = Math.sin(u * Math.PI) * 0.12;
     const dropY = -Math.sin(u * Math.PI) * 0.08;
@@ -630,15 +661,15 @@ const right: readonly HandKey[] = [
 // ---------------------------------------------------------------------------------------------
 
 function begin(api: SceneApi): void {
-  state.hasNeck = false;
+  state.locked = false;
   state.hasStopWorld = false;
   state.hasPostCut = false;
   state.hasKnees = false;
-  state.savedBones = false;
   state.trailActive = false;
-  state.cutPivotV.set(0.02, DROP_PIVOT_Y, DROP_PIVOT_Z);
+  state.travelOn = false;
+  state.travelDone = false;
 
-  // Measure exact `mono` offset in `guard` socket frame from the live katana prop when available.
+  // The cutting part's place on the live katana, when there is one.
   state.monoInGuard.copy(DEFAULT_MONO_IN_GUARD);
   try {
     const model = api.prop('katana');
@@ -650,56 +681,63 @@ function begin(api: SceneApi): void {
       state.monoInGuard.setFromMatrixPosition(_m0);
     }
   } catch {
-    // Minimal test mock falls back to `DEFAULT_MONO_IN_GUARD`.
+    // A minimal test mock: the default.
   }
+  // In the guard's frame the blade runs down -Z and the edge faces -Y (`guardFrame`).
+  const along = -state.monoInGuard.z, toEdge = -state.monoInGuard.y;
+  state.monoRho = Math.hypot(along, toEdge);
+  state.monoTurn = Math.atan2(toEdge, along);
 
-  katanaBeheadMetrics.cutNeckAngleDeg = NaN;
-  katanaBeheadMetrics.cutUprightErrDeg = NaN;
-  katanaBeheadMetrics.cutSquareErrDeg = NaN;
-  katanaBeheadMetrics.neckDistCm = NaN;
-  katanaBeheadMetrics.monoNeckDistCm = NaN;
-  katanaBeheadMetrics.neckLevelErrDeg = NaN;
-  katanaBeheadMetrics.headLeaveSpeed = NaN;
-  katanaBeheadMetrics.headRestDist = NaN;
-  katanaBeheadMetrics.bodyOnFront = false;
+  const m = katanaBeheadMetrics;
+  m.cutNeckAngleDeg = NaN;
+  m.cutUprightErrDeg = NaN;
+  m.cutSquareErrDeg = NaN;
+  m.neckDistCm = NaN;
+  m.monoNeckDistCm = NaN;
+  m.neckLevelErrDeg = NaN;
+  m.neckAhead = NaN;
+  m.neckBelow = NaN;
+  m.handTravelM = NaN;
+  m.handPathM = NaN;
+  m.bladeTurnDeg = NaN;
+  m.armTurnDeg = NaN;
+  m.wristSharePct = NaN;
+  m.killPhiDeg = NaN;
+  m.killReach = NaN;
+  m.killWristDeg = NaN;
+  m.headLeaveSpeed = NaN;
+  m.headRestDist = NaN;
+  m.bodyOnFront = false;
+  m.beheadSounds = 0;
 }
 
 function frame(api: SceneApi, t: number): void {
-  // 1. Refine victim's live pose (look up -> strictly level neck + hanging head + breathing) before reading points.
-  refineVictimPose(api, t);
+  // His neck, live, until the plane is locked at the top of the raise.
+  if (!state.locked && api.enemy.alive) readNeck(api);
 
-  // Keep tracking live neck joint & neck axis up to the top of the overhead hold.
-  if (t < DROP_START && api.enemy.alive) readNeck(api);
-
-  // Afterimage ribbon during the drop (`1.20..1.32`).
+  // Afterimage ribbon during the chop.
   const wantTrail = t >= DROP_START && t <= TRAIL_OFF;
   if (wantTrail !== state.trailActive) {
     api.katana.trail(wantTrail);
     state.trailActive = wantTrail;
   }
 
-  // Before prop appears or after it hides, leave hands to keys and update end diagnostics.
   if (t < PROP_ON || t > PROP_OFF + 1e-6) {
     updateEndDiagnostics(api, t);
     return;
   }
 
-  worldUpView(api, _upV);
-
   if (t < JOIN_HILT) {
-    // 0.18..0.88: Right hand ONLY holds the katana low at the right side in normal forward grip (edge down, tip down & back).
-    // Gentle body-driven shift during the shove and step-aside so the sword feels weighted, never frozen.
+    // The right hand alone, low at the right side, normal grip; it shifts with the player's weight in the shove.
     const shoveW = inOut(seg(t, SHOVE_START, SHOVE_LAND)) * (1 - inOut(seg(t, PIN_END, STEP_DONE)));
     const bringIn = inOut(seg(t, PIN_END + 0.04, JOIN_HILT));
     const entryU = outQuad(seg(t, PROP_ON, PROP_ON + 0.10));
-
     _guard.set(
       LOW_GUARD.x + 0.02 * shoveW,
       LOW_GUARD.y - 0.02 * shoveW - 0.08 * (1 - entryU),
       LOW_GUARD.z + 0.02 * shoveW,
     );
     _guard.lerp(JOIN_GUARD, bringIn);
-
     if (bringIn > 1e-4) {
       guardFrame(LOW_DIR, LOW_EDGE, _q0);
       guardFrame(JOIN_DIR, JOIN_EDGE, _q1);
@@ -710,16 +748,13 @@ function frame(api: SceneApi, t: number): void {
       _dir.copy(LOW_DIR);
       _edge.copy(LOW_EDGE);
     }
-
     api.katana.pose(_guard, _dir, _edge, 'one', TURN_ONE_FWD);
     poseLeftGrab(api, t);
   } else if (t < RAISE_END) {
-    // 0.88..1.10: Slow two-handed overhead raise, edge leading, player straightening up.
-    lockDropPlane(api);
-    evalDrop(0, _bp);
-
+    // The slow two-handed raise, overhead: a curve from the join, up past the face, to the chop's top key.
+    placePlane(api);
+    chopView(api, chopKey(0, _key), _bp);
     const u = inOut(seg(t, JOIN_HILT, RAISE_END));
-    // Smooth quadratic Bézier through `MID_GUARD` (`midCtrl = 2*MID - 0.5*(JOIN + TOP)`).
     const om = 1 - u;
     const cx = 2 * MID_GUARD.x - 0.5 * (JOIN_GUARD.x + _bp.guard.x);
     const cy = 2 * MID_GUARD.y - 0.5 * (JOIN_GUARD.y + _bp.guard.y);
@@ -729,9 +764,6 @@ function frame(api: SceneApi, t: number): void {
       om * om * JOIN_GUARD.y + 2 * om * u * cy + u * u * _bp.guard.y,
       om * om * JOIN_GUARD.z + 2 * om * u * cz + u * u * _bp.guard.z,
     );
-
-    // De Casteljau spherical Bézier `JOIN -> MID -> TOP` so orientation sweeps smoothly forward-up-right
-    // into overhead with the edge leading and zero sudden bend at `u = 0.5`.
     guardFrame(JOIN_DIR, JOIN_EDGE, _q0);
     guardFrame(MID_DIR, MID_EDGE, _q1);
     guardFrame(_bp.dir, _bp.edge, _q2);
@@ -740,77 +772,64 @@ function frame(api: SceneApi, t: number): void {
     _q3.slerp(_q1, u);
     _dir.set(0, 0, -1).applyQuaternion(_q3).normalize();
     _edge.set(0, -1, 0).applyQuaternion(_q3).normalize();
-
-    api.katana.pose(_guard, _dir, _edge, 'two', TURN_HIGH);
-  } else if (t < DROP_START) {
-    // 1.10..1.20: Hold still at the top for 0.10 s, locked in `TURN_HIGH`.
-    if (t < RAISE_END + 0.02) lockDropPlane(api);
-    evalDrop(0, _bp);
-    api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', TURN_HIGH);
+    api.katana.pose(_guard, _dir, _edge, 'two', TURN);
   } else if (t < DROP_SNAP) {
-    // 1.20..DROP_SNAP: One straight downward chop square to his level neck (`bladeArc`).
-    // Lock `TURN_HIGH` through the upper swing and switch to `TURN_LOW` only once the blade sweeps past horizontal,
-    // preventing `poseKatana` from flipping the left arm backward at `u = 0`.
-    const u = dropProgress(t);
-    evalDrop(u, _bp);
-    api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', u < 0.05 ? TURN_HIGH : undefined);
-    // Sample exact alignment right at `KILL` (or first frame past `KILL`).
-    if (t >= KILL - 0.008 && Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) {
-      const uKill = dropProgress(KILL);
-      evalDrop(uKill, _bp);
-      recordCutAlignment(api, _bp);
-      evalDrop(u, _bp);
+    // The hold, then the chop: the plane is locked from his neck at the top of the raise.
+    if (!state.locked) {
+      placePlane(api);
+      state.locked = true;
+      katanaBeheadMetrics.neckAhead = state.neckA;
+      katanaBeheadMetrics.neckBelow = -state.neckB;
+      chopShares();
     }
+    neckInPlane(api);
+    const u = dropU(t);
+    chopKey(u, _key);
+    chopView(api, _key, _bp);
+    api.katana.pose(_bp.guard, _bp.dir, _bp.edge, 'two', u >= CHOP.switchR ? TURN_LOW : u >= CHOP.switchL ? TURN_MID : TURN);
+    trackTravel(t, _bw.guard);
+    if (t >= KILL - 0.008 && Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) recordCutAlignment(api);
   } else if (t < SHAKE_START) {
-    // DROP_SNAP..1.45: Follow-through & small recoil settle (never a dead robotic freeze), anchored in world space
-    // so camera kick/shake at KILL doesn't jitter the blade.
-    evalDrop(1, _bp);
+    // The stop: held in the hands (view space: the kill's kick and shake move the player and the blade together, and the
+    // core times the stop in the player's own frame), with a small follow-through dip and a settle back.
     if (!state.hasStopWorld) {
-      if (Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) {
-        const uKill = dropProgress(KILL);
-        evalDrop(uKill, _bp);
-        recordCutAlignment(api, _bp);
-        evalDrop(1, _bp);
+      if (!state.locked) {
+        placePlane(api);
+        state.locked = true;
+        chopShares();
       }
-      const ok = viewPointToWorld(api, state.cutPivotV, state.stopPivotW)
-        && viewPointToWorld(api, _bp.guard, state.stopGuardW)
-        && viewDirToWorld(api, _bp.dir, state.stopDirW)
-        && viewDirToWorld(api, _bp.edge, state.stopEdgeW);
-      state.hasStopWorld = ok;
+      if (Number.isNaN(katanaBeheadMetrics.cutNeckAngleDeg)) recordCutAlignment(api);
+      neckInPlane(api);
+      chopWorld(api, chopKey(1, _key), _bw);
+      trackTravel(DROP_SNAP, _bw.guard);
+      foot(eyeOf(api, _eye), _O);
+      // The dip turns about a point on the blade's own line an arm's length behind the hands: every point of the blade
+      // moves square to it, edge first, and the hands follow through with it.
+      _v0.copy(_bw.guard).addScaledVector(_bw.dir, -_key.reach);
+      api.toView(_v0, state.stopPivotW);
+      api.toView(_bw.guard, state.stopGuardW);
+      worldDirToView(api, _bw.dir, state.stopDirW);
+      worldDirToView(api, _bw.edge, state.stopEdgeW);
+      // The plane's own axis (forward x up), in view space: a positive turn about it lifts the blade.
+      _v3.crossVectors(state.fwdW, _UP).normalize();
+      worldDirToView(api, _v3, state.stopAxisV);
+      state.hasStopWorld = true;
     }
-
-    // Follow-through weight & gentle recoil purely on the same pendulum circle (edge-leading on any straddling frame):
-    // 1) `DROP_SNAP..SETTLE_END`: monotonic ease-out follow-through dip (1.8° further along the chop arc).
-    // 2) `SETTLE_END..1.43`: gentle upward spring-back/settle (0.9° back up, tip speed ~0.09 m/s < 0.20 m/s STOPPED)
-    //    so the blade settles visibly with weight instead of dead-freezing, while staying still for K6 (>= 0.12 s).
     const brakeU = outQuad(seg(t, DROP_SNAP, SETTLE_END));
     const settleU = inOut(seg(t, SETTLE_END, SHAKE_START - 0.02));
-    const dipAng = -deg(1.8) * brakeU + deg(0.9) * settleU;
-
-    if (state.hasStopWorld && api.ctx.viewmodel.toView) {
-      _q0.setFromAxisAngle(state.cutNormalW, dipAng);
-      _v0.subVectors(state.stopGuardW, state.stopPivotW).applyQuaternion(_q0).add(state.stopPivotW);
-      _v1.copy(state.stopDirW).applyQuaternion(_q0).normalize();
-      _v2.copy(state.stopEdgeW).applyQuaternion(_q0).normalize();
-      api.katana.poseOn(_v0, _v1, _v2, 'two', TURN_LOW);
-      api.toView(_v0, state.postCut.guard);
-      worldDirToView(api, _v1, state.postCut.dir);
-      worldDirToView(api, _v2, state.postCut.edge);
-    } else {
-      _q0.setFromAxisAngle(state.cutNormalV, dipAng);
-      _guard.subVectors(_bp.guard, state.cutPivotV).applyQuaternion(_q0).add(state.cutPivotV);
-      _dir.copy(_bp.dir).applyQuaternion(_q0).normalize();
-      _edge.copy(_bp.edge).applyQuaternion(_q0).normalize();
-      api.katana.pose(_guard, _dir, _edge, 'two', TURN_LOW);
-      state.postCut.guard.copy(_guard);
-      state.postCut.dir.copy(_dir);
-      state.postCut.edge.copy(_edge);
-    }
+    // On down the way it cut, then a little of it back.
+    const dipAng = -deg(1.2) * brakeU + deg(0.35) * settleU;
+    _q0.setFromAxisAngle(state.stopAxisV, dipAng);
+    const pc = state.postCut;
+    pc.guard.subVectors(state.stopGuardW, state.stopPivotW).applyQuaternion(_q0).add(state.stopPivotW);
+    pc.dir.copy(state.stopDirW).applyQuaternion(_q0).normalize();
+    pc.edge.copy(state.stopEdgeW).applyQuaternion(_q0).normalize();
+    api.katana.pose(pc.guard, pc.dir, pc.edge, 'two', TURN_LOW);
     state.hasPostCut = true;
   } else {
-    // 1.45..1.87: Shared blood shake (`scenes/katanaShake.ts`).
+    // The shared blood shake (`scenes/katanaShake.ts`).
     if (!state.hasPostCut) {
-      evalDrop(1, state.postCut);
+      chopView(api, chopKey(1, _key), state.postCut);
       state.hasPostCut = true;
     }
     shakeFrame(api, t, SHAKE_START, state.postCut, POST_CUT_HOLD);
@@ -819,7 +838,7 @@ function frame(api: SceneApi, t: number): void {
   updateEndDiagnostics(api, t);
 }
 
-/** Records the midpoint of his knees in world space (falling back to `hips` in minimal mocks). */
+/** The middle of his knees, world (his hips in a minimal mock). */
 function recordKnees(api: SceneApi, out: THREE.Vector3): void {
   const shinL = api.char.bones[HB.shinL];
   const shinR = api.char.bones[HB.shinR];
@@ -834,7 +853,7 @@ function recordKnees(api: SceneApi, out: THREE.Vector3): void {
   api.point('hips', out);
 }
 
-/** Tracks severed head rest distance from his knees and torso slump orientation near the end of the scene. */
+/** The severed head's resting distance from his knees, and whether the body ended on its front. */
 function updateEndDiagnostics(api: SceneApi, t: number): void {
   if (t < KILL + 0.1 || !state.hasKnees) return;
   const loose = api.limb?.handle as { piece?: { bones?: readonly THREE.Bone[] } } | undefined;
@@ -853,50 +872,38 @@ function updateEndDiagnostics(api: SceneApi, t: number): void {
   }
 }
 
-/** Handles decapitation sever + forward-down roll velocity, steel/energy cut audio/FX, and blood shake cues. */
+/** The kill: the head off at the neck joint and on its way, the sound, the blood (or the energy blade's sparks); the shake. */
 function cue(api: SceneApi, name: string): void {
   if (shakeCue(api, name)) return;
   const { ctx } = api;
+  if (name !== 'sever') return;
+  recordKnees(api, state.kneesW);
+  state.hasKnees = true;
 
-  if (name === 'sever') {
-    recordKnees(api, state.kneesW);
-    state.hasKnees = true;
+  api.sever('head');
+  // The head drops forward and down off the end of his level neck and rolls.
+  api.bodyDir([0.14, 0, 0.99], _vel).setY(0);
+  if (_vel.lengthSq() > 1e-8) _vel.normalize();
+  _vel.multiplyScalar(0.42);
+  _vel.y = -0.82;
+  katanaBeheadMetrics.headLeaveSpeed = _vel.length();
+  api.holdLimb(null, _vel);
 
-    api.sever('head');
-    // Head drops forward and down off the end of his level neck and rolls ~0.4–1.2 m.
-    api.bodyDir([0.14, 0, 0.99], _vel).setY(0);
-    if (_vel.lengthSq() > 1e-8) _vel.normalize();
-    _vel.multiplyScalar(0.42);
-    _vel.y = -0.82;
-    katanaBeheadMetrics.headLeaveSpeed = _vel.length();
-    api.holdLimb(null, _vel);
-
-    api.point('nape', _at);
-    api.bodyDir([0, 0.55, 0.84], _v0).normalize();
-    if (api.energy) {
-      ctx.fx.sparks(_at, _v0, 20, SPARK_COLOR);
-      ctx.audio.play('lance_plasma', { position: _at, pitch: 1.35, volume: 0.45 });
-    } else {
-      ctx.fx.bloodHit(_at, _v0, 2.0);
-      ctx.audio.play('sword_flesh', { position: _at });
-      api.katana.blood(1);
-    }
-    return;
-  }
-
-  if (name === 'sprayJet') {
-    if (api.energy) return;
-    api.point('nape', _at);
-    ctx.audio.play('blood_spray_jet', { position: _at });
+  api.point('nape', _at);
+  api.bodyDir([0, 0.55, 0.84], _v0).normalize();
+  if (api.energy) {
+    ctx.fx.sparks(_at, _v0, 20, SPARK_COLOR);
+    ctx.audio.play('lance_plasma', { position: _at, pitch: 1.35, volume: 0.45 });
+  } else {
+    ctx.fx.bloodHit(_at, _v0, 2.0);
+    // The beheading: wet chop, neck crunch, head-off pop, then the blood (one stack, the loudest thing at the kill).
+    ctx.audio.play(BEHEAD_SOUND, { position: _at });
+    katanaBeheadMetrics.beheadSounds++;
+    api.katana.blood(1);
   }
 }
 
-function abort(api: SceneApi): void {
-  if (api.enemy.alive) restoreVictimBones(api);
-}
-
-function end(api: SceneApi, aborted: boolean): void {
-  if (aborted && api.enemy.alive) restoreVictimBones(api);
+function end(api: SceneApi): void {
   if (state.trailActive) {
     api.katana.trail(false);
     state.trailActive = false;
@@ -920,18 +927,21 @@ export const KILL_SPEC: KillSpec = {
 };
 
 // ---------------------------------------------------------------------------------------------
-// Player steps (weight into the shove, step aside to stand square to his braced neck)
+// Player steps: weight into the shove, then back and aside to a sword's reach, square to his neck
 // ---------------------------------------------------------------------------------------------
+
+/** Where the player stands for the chop (metres forward and right of the stand spot): a sword's reach from his neck. */
+export const CHOP_SPOT = { fwd: -0.30, right: -0.36 } as const;
 
 const steps: readonly StepKey[] = [
   { t: 0.20, fwd: 0, right: 0 },
   { t: GRAB_CLAMP, fwd: 0.10, right: -0.04, ease: 'inOut' },
   { t: SHOVE_LAND, fwd: 0.14, right: -0.18, ease: 'inOut' },
   { t: PIN_END, fwd: 0.14, right: -0.18 },
-  { t: JOIN_HILT, fwd: -0.08, right: -0.34, ease: 'inOut' },
-  { t: DROP_START, fwd: -0.08, right: -0.34 },
-  { t: DROP_END, fwd: -0.04, right: -0.34, ease: 'in' },
-  { t: SHAKE_START, fwd: -0.06, right: -0.34, ease: 'out' },
+  { t: RAISE_END - 0.04, fwd: CHOP_SPOT.fwd, right: CHOP_SPOT.right, ease: 'inOut' },
+  { t: DROP_START + 0.02, fwd: CHOP_SPOT.fwd, right: CHOP_SPOT.right },
+  { t: DROP_END, fwd: CHOP_SPOT.fwd + 0.05, right: CHOP_SPOT.right, ease: 'inOut' },
+  { t: SHAKE_START, fwd: CHOP_SPOT.fwd + 0.05, right: CHOP_SPOT.right },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -954,23 +964,24 @@ const scene: ExecScene = {
   allowed: f => f.headWhole,
   weight: f => (f.state === 'surrendered' ? 3 : 2),
   cuts: [{ from: DROP_START, to: DROP_END }],
-  // Two planned blade turns outside cuts: lifting from low-side forward hold into overhead chop plane,
-  // and `shakeTurn(SHAKE_START)` with a 1-frame still margin before `SHAKE_START`.
+  // The blade turns about its length on the way up (both hands come above the screen) and on the shake's wind-up.
   turns: [
     { from: PIN_END + 0.03, to: RAISE_END + 0.01 },
     { from: shakeTurn(SHAKE_START).from - 0.016, to: SHAKE_HOLD },
   ],
+  // The body: a dip into the shove, up straight for the raise and the hold, then down into the chop.
   camera: [
     { t: 0.20, yaw: 0, pitch: 0, drop: 0 },
     { t: GRAB_CLAMP, yaw: 0, pitch: 0.02, drop: 0.06, ease: 'inOut' },
     { t: SHOVE_LAND, yaw: 0, pitch: -0.08, drop: 0.36, ease: 'inOut' },
     { t: PIN_END, yaw: 0, pitch: -0.08, drop: 0.36 },
     { t: JOIN_HILT, yaw: 0, pitch: 0.02, drop: 0.10, ease: 'inOut' },
-    { t: RAISE_END, yaw: 0, pitch: 0.04, drop: -0.08, ease: 'inOut' },
-    { t: DROP_START, yaw: 0, pitch: 0.04, drop: -0.08 },
-    { t: DROP_END, yaw: 0, pitch: -0.08, drop: 0.12, ease: 'in' },
-    { t: SETTLE_END + 0.04, yaw: 0, pitch: -0.04, drop: 0.06, ease: 'out' },
-    { t: SHAKE_START, yaw: 0, pitch: -0.04, drop: 0.06 },
+    { t: RAISE_END, yaw: 0, pitch: 0.06, drop: -0.08, ease: 'inOut' },
+    // The body follows the arms down a beat after they start (the blade leads its own first frames), and lands with the stop.
+    { t: DROP_START + 0.02, yaw: 0, pitch: 0.06, drop: -0.08 },
+    // Down into the chop and held there to the shake: the stop is still in the player's own frame (the core times it there).
+    { t: DROP_END, yaw: 0, pitch: -0.10, drop: 0.16, ease: 'inOut' },
+    { t: SHAKE_START, yaw: 0, pitch: -0.10, drop: 0.16 },
     { t: PROP_OFF, yaw: 0, pitch: 0, drop: 0, ease: 'inOut' },
   ],
   left,
@@ -983,7 +994,7 @@ const scene: ExecScene = {
     { t: 0.04, shape: POSE_KNEEL_LOOK, rate: 14, yaw: VICTIM_YAW * 0.15 },
     { t: 0.20, shape: POSE_KNEEL_LOOK, rate: 14, yaw: VICTIM_YAW },
     { t: 0.30, shape: POSE_GRAB_REACT, rate: 22, yaw: VICTIM_YAW },
-    { t: 0.42, shape: POSE_BRACED_PIN, rate: 12, yaw: VICTIM_YAW },
+    { t: 0.42, shape: POSE_BRACED_PIN, rate: 16, yaw: VICTIM_YAW },
     { t: PIN_END, shape: POSE_BRACED_BREATHE, rate: 10, yaw: VICTIM_YAW },
   ],
   cues: [
@@ -995,19 +1006,17 @@ const scene: ExecScene = {
     { t: 0.62, sound: 'ragdoll_bump', at: 'sternum', pitch: 1.15, volume: 0.75 },
     { t: 0.85, sound: 'gear_rustle', at: 'nape', volume: 0.5 },
     { t: 0.88, sound: 'sword_windup', at: 'nape', pitch: 0.85 },
-    { t: DROP_START, sound: 'sword_swing', at: 'nape', pitch: 0.8 },
-    // `sever` runs before `kill` on the KILL frame (steel: sword_flesh + bloodHit + blood(1); energy: sparks + lance_plasma).
+    { t: DROP_START, sound: 'sword_swing', at: 'nape', pitch: 0.8, volume: 0.7 },
+    // `sever` runs before `kill` on the kill frame: the head off, the beheading sound, the blood (energy: sparks).
     { t: KILL, call: 'sever' },
-    { t: KILL, sound: 'bone_snap', at: 'nape', volume: 0.6 },
     { t: KILL, kick: [-0.05, 0] },
     { t: KILL, shake: 0.30 },
-    { t: 1.28, call: 'sprayJet' },
     ...shakeCues(SHAKE_START),
   ],
   kill: KILL_SPEC,
-  // Cutting part (`mono`) passing through his neck at `KILL`.
+  // The cutting part (`mono`) through his neck at `KILL`.
   contact: { t: KILL, at: 'nape', prop: 'katana', socket: 'mono' },
-  hooks: { begin, frame, cue, abort, end },
+  hooks: { begin, frame, cue, end },
 };
 
 export default scene;
