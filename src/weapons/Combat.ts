@@ -146,6 +146,8 @@ export interface StrikeOptions {
   bossDamage: number | undefined;
   /** True when the round penetrated wall or cover geometry before striking this body. */
   throughWall: boolean;
+  /** Optional slice options (e.g. delayed split hold for katana Dash Slash). */
+  sliceOpts: DamageInfo['sliceOpts'] | undefined;
 }
 
 interface QueuedBlast {
@@ -215,7 +217,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false, sliceOpts: undefined,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -366,6 +368,7 @@ export class Combat implements CombatSystem {
     d.claim = undefined;
     d.ragdollTorque = undefined;
     d.throughWall = undefined;
+    d.sliceOpts = undefined;
     return d;
   }
 
@@ -437,6 +440,7 @@ export class Combat implements CombatSystem {
     o.armour = undefined;
     o.bossDamage = undefined;
     o.throughWall = false;
+    o.sliceOpts = undefined;
     return o;
   }
 
@@ -471,6 +475,7 @@ export class Combat implements CombatSystem {
     d.load = o.load;
     d.armour = o.armour;
     d.throughWall = o.throughWall || undefined;
+    d.sliceOpts = o.sliceOpts;
     if (o.charge && enemy.armor > 0) {
       d.amount *= o.charge.direct;
       d.pierces = true;

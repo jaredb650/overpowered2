@@ -22,6 +22,7 @@ import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
 import { ExecHands } from './execution';
+import { applyKatanaIaido, type KatanaIaidoView } from './katanaIaido';
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
@@ -313,6 +314,8 @@ export class Rig implements ViewmodelRig {
   private readonly handCoats: readonly [BloodCoat, BloodCoat] = [new BloodCoat(), new BloodCoat()];
   /** Player time since the rig was made: what the blood dries by. */
   private bloodClock = 0;
+  /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
+  private iaidoView: KatanaIaidoView | null = null;
 
   private lastMag = -1;
   private lastReserve = -1;
@@ -452,6 +455,7 @@ export class Rig implements ViewmodelRig {
     this.lookCache.clear();
     this.offhand.reset();
     this.legs.cancelKick();
+    this.setKatanaIaido(null);
     this.lastYaw = this.ctx.player.yaw;
     this.lastPitch = this.ctx.player.pitch;
   }
@@ -461,6 +465,7 @@ export class Rig implements ViewmodelRig {
   equip(id: WeaponId, seconds: number): void {
     const def = this.defs[id];
     if (!def) return;
+    if (id !== 'sword') this.setKatanaIaido(null);
     const same = this.def === def;
     if (this.def && !same) this.def.model.root.visible = false;
     // A new gun's twin comes up from below with its draw: after a quick melee's blade too, which has none and takes the hand.
@@ -509,6 +514,7 @@ export class Rig implements ViewmodelRig {
   }
 
   holster(seconds: number): void {
+    this.setKatanaIaido(null);
     this.holstered = true;
     this.holsterRate = 1 / Math.max(seconds, 0.02);
     this.a.reload = -1;
@@ -824,8 +830,9 @@ export class Rig implements ViewmodelRig {
     _bd.normalize();
     const def = this.def;
     // In a katana execution the blade in the hands is the scene's own (ExecHands' prop, with its own blood, shaken clean at
-    // the end); the player's sword is put away under it and comes back as it went.
-    if (def && !(def.id === 'sword' && this.execHands?.owns)) {
+    // the end); the player's sword is put away under it and comes back as it went. During Iaido draw/dash slash, blood STILL
+    // lands on the player's sword BloodCoat so the blade stays bloody afterward.
+    if (def && !(def.id === 'sword' && this.execHands?.owns && !this.execHands.iaidoActive)) {
       let coat = this.coats.get(def.id);
       if (!coat) this.coats.set(def.id, coat = new BloodCoat());
       def.model.root.getWorldQuaternion(_bq).invert();
@@ -847,6 +854,23 @@ export class Rig implements ViewmodelRig {
       _be.copy(_bd).applyQuaternion(_bq);
       this.handCoats[i]!.add(_be.x, _be.y, _be.z, share, now, T.evenShare, Math.random);
     }
+  }
+
+  /** Current blood coverage (0..1) on a weapon's BloodCoat. */
+  weaponBlood(id: WeaponId): number {
+    const coat = this.coats.get(id);
+    return coat ? coat.most(this.bloodClock) : 0;
+  }
+
+  /** Clears a weapon's BloodCoat (used by the katana blood flick). */
+  clearWeaponBlood(id: WeaponId): void {
+    this.coats.get(id)?.clear();
+  }
+
+  /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) through ExecHands; null hands back to the sword rig. */
+  setKatanaIaido(view: KatanaIaidoView | null): void {
+    this.iaidoView = view;
+    this.execHands?.ownIaido(view !== null);
   }
 
   /** Every gun and both gloves clean: a new run. */
@@ -942,8 +966,12 @@ export class Rig implements ViewmodelRig {
 
     this.offhand.update(dt);
     this.solveArms(def, dl, akimboOn, dt);
+    if (this.execHands?.iaidoActive && this.iaidoView && def.id === 'sword' && !this.holstered) {
+      applyKatanaIaido(this.execHands, this.iaidoView);
+      this.execHands.solve(this.ctx.time.playerElapsed);
+    }
     if (akReload >= 0) a.reload = akReload;
-    this.legs.update(this.gun.visible ? this.move : null, this.ctx.player.pitch, dt);
+    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, dt);
     this.updateLooks(dt);
     this.updateBlood(dt);
     this.updateMoon(dt);
@@ -1321,7 +1349,7 @@ export class Rig implements ViewmodelRig {
     this.gunRot.copy(r);
     _gunEuler.set(r.x, r.y, r.z);
     this.gun.quaternion.setFromEuler(_gunEuler);
-    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9;
+    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9 && !this.execHands?.iaidoActive;
   }
 
   private composeLeftGun(def: ViewDef, b: Anim): void {

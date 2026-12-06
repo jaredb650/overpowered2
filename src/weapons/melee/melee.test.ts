@@ -26,6 +26,7 @@ function hold(id: WeaponId): void {
   r.player.velocity.set(0, 0, 0);
   r.weapons.give(id);
   r.weapons.switchTo(id);
+  if (id === 'sword') r.weapons.katanaSheath.state = 'drawn';
   r.run(0.5);
 }
 

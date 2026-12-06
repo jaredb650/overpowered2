@@ -431,7 +431,19 @@ export async function startGame(params: URLSearchParams): Promise<void> {
   const canvas = document.getElementById('game') as HTMLCanvasElement;
   const ctx = await createCtx(canvas, report);
   const game = new Game(ctx);
-  (window as unknown as { __op2: unknown }).__op2 = { ctx, game, stats: () => game.stats(), ...(game.proof ? { proof: game.proof } : {}) };
+  const katanaIai = {
+    get sheath() {
+      return (ctx.weapons as { katanaSheath?: { state: string; bloody: boolean; idleCleanTime: number; autoSheathSeconds: number; timer: number } }).katanaSheath ?? null;
+    },
+    setAutoSheathSeconds(seconds: number) {
+      const sh = this.sheath;
+      if (sh) sh.autoSheathSeconds = seconds;
+    },
+    get instinct() {
+      return ctx.weapons.instinctExec ?? null;
+    },
+  };
+  (window as unknown as { __op2: unknown }).__op2 = { ctx, game, katanaIai, stats: () => game.stats(), ...(game.proof ? { proof: game.proof } : {}) };
   await game.init(report);
   game.run();
   // The lab loads where dev tools are on, and on any page once Settings > Enable cheats has been unlocked (core/cheats.ts).
