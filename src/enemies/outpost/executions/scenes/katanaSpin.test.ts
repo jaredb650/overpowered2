@@ -15,12 +15,13 @@ import type { Outpost } from '../../index';
 import type { Executions } from '../index';
 import { isSound } from '../index';
 import { SCENES } from '../registry';
+import { armCheck } from '../armCheck';
 import { checkScene, type Cue, type SceneApi } from '../scene';
 import { ExecHands } from '../../../../weapons/viewmodels/execution';
 import katanaSpin, {
-  CALL_SOUNDS, COIL_ALPHA, COIL_END, COIL_START, CRESCENT_AT, CUT_END, CUT_START, DRAW, END_ALPHA, HOLD_SECS, KILL,
-  KILL_ALPHA, LENGTH, PROP_HIDE, PROP_SHOW, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, SHAKE_START, SLICE_PLANE, TRAIL_END,
-  TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha, camYawOffset,
+  CALL_SOUNDS, COIL_ALPHA, COIL_END, COIL_START, CRESCENT_AT, CUT_END, CUT_START, DRAW, END_ALPHA, HELD, HOLD_SECS, KILL,
+  KILL_ALPHA, LENGTH, PROP_HIDE, PROP_SHOW, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, SHAKE_START, SLICE_PLANE, TRAIL_ALPHA,
+  TRAIL_END, TURN_RAD, TURN_SECS, TURN_START, YAW_COIL, YAW_END, bladeAlpha, camYawOffset,
 } from './katanaSpin';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
@@ -78,7 +79,7 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
 
   it('sweeps bladeAlpha cleanly through the cut and stops dead at CUT_END', () => {
     expect(bladeAlpha(COIL_END)).toBeCloseTo(COIL_ALPHA, 6);
-    expect(bladeAlpha(CUT_START)).toBeCloseTo(COIL_ALPHA, 6);
+    expect(bladeAlpha(CUT_START)).toBeCloseTo(TRAIL_ALPHA, 6);
     expect(bladeAlpha(KILL)).toBeCloseTo(KILL_ALPHA, 6);
     expect(bladeAlpha(CUT_END)).toBeCloseTo(END_ALPHA, 6);
     expect(bladeAlpha(SHAKE_START)).toBeCloseTo(END_ALPHA, 6);
@@ -87,6 +88,14 @@ describe('katanaSpin: contract, timings, and 9.4 numbers', () => {
       const a = bladeAlpha(t);
       expect(a).toBeGreaterThanOrEqual(prev - 1e-9);
       prev = a;
+    }
+  });
+
+  it('passes armCheck with nothing over limits on stand and kneel', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      const report = armCheck(katanaSpin, body);
+      expect(report.over).toEqual([]);
+      expect(report.roll).toBeLessThanOrEqual(5);
     }
   });
 });
@@ -175,11 +184,15 @@ describe('katanaSpin: blade plane, real arm-solver wrists, and blood shake geome
       }
       expect(f.poses.length).toBeGreaterThan(30);
       for (const p of f.poses) {
-        expect(p.space).toBe('world');
         expect(p.grip).toBe('two');
-        // Strictly horizontal in world space (0 deg << 8 deg limit).
-        expect(deg(Math.asin(Math.min(1, Math.abs(p.dir.y))))).toBeLessThan(0.1);
-        expect(deg(Math.asin(Math.min(1, Math.abs(p.edge.y))))).toBeLessThan(0.1);
+        if (p.t <= HELD) {
+          expect(p.space).toBe('world');
+          // Strictly horizontal in world space (0 deg << 8 deg limit).
+          expect(deg(Math.asin(Math.min(1, Math.abs(p.dir.y))))).toBeLessThan(0.1);
+          expect(deg(Math.asin(Math.min(1, Math.abs(p.edge.y))))).toBeLessThan(0.1);
+        } else {
+          expect(p.space).toBe('view');
+        }
         expect(Math.abs(p.dir.dot(p.edge))).toBeLessThan(1e-5);
       }
     }

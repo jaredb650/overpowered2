@@ -4,206 +4,33 @@
  * A full left turn (6.58 rad in 0.36 s) with the blade coiled level at the right hip and trailing behind the body; as he
  * comes back into view from the left, both hands whip the blade horizontally through his waist on the level slice plane
  * (`hold: 0.30`), stopping dead to the left while the two halves hang still for 0.30 s before the top slides off to screen
- * left, then ends in the one-handed blood shake (section 7.0).
+ * left, then ends in the shared one-handed blood shake (`katanaShake.ts`, section 7.0).
  *
  * Bodies: `stand`, `kneel`. Weapon: `sword` (`blade: true`). Damage source: `execute_katanaSpin`.
  */
 import * as THREE from 'three';
 import { clamp } from '../../../../core/math';
-import { inOut, inQuad, outQuad, seg } from '../../../../weapons/viewmodels/curves';
-import { bladeArc, bladePose, guardFrame, type BladePose } from '../../../../weapons/viewmodels/katanaKit';
+import { inOut, inQuad, outQuad } from '../../../../weapons/viewmodels/curves';
+import { bladeArc, bladePose } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import {
   victimPoint,
-  type Cue, type ExecScene, type HandKey, type SceneApi, type SlicePlane, type V3,
+  type Cue, type ExecScene, type HandKey, type KatanaTurn, type SceneApi, type SlicePlane, type V3,
 } from '../scene';
+import {
+  OUT_L, OUT_R, SHAKE, SHAKE_CALL, SHAKE_SOUNDS, shakeCue, shakeCues, shakeDrawAt, shakeFrame, shakeHide, shakeLeft,
+  shakeLength, shakeRightOut, shakeTurn, type ShakeHold,
+} from './katanaShake';
 
-// ---------------------------------------------------------------------------------------------
-// Blood shake (matches `katana/rise:src/enemies/outpost/executions/scenes/katanaShake.ts` 951618692
-// verbatim; drop-in import swap once `katana/rise` merges)
-// ---------------------------------------------------------------------------------------------
-
-const rad = (d: number): number => (d * Math.PI) / 180;
-
-export const SHAKE = {
-  wind: 0.08,
-  snap: 0.10,
-  snapSecs: 4 / 60,
-  whoosh: 0.15,
-  cast: 0.17,
-  drip: 0.22,
-  lower: 0.27,
-  hide: 0.42,
-  draw: 0.50,
-  length: 0.65,
-  leftOut: 0.10,
-  line: 1.2,
-} as const;
-
-export interface ShakeHold {
-  R?: boolean;
-  L?: boolean;
-}
-
-const OUT_R: V3 = [0.24, -0.5, -0.3];
-const OUT_L: V3 = [-0.24, -0.5, -0.3];
-const WAIT_L = { palm: [0.3, 0.2, -0.9] as V3, fingers: [0.2, 0.9, -0.3] as V3 };
-const WAIT_R = { palm: [-0.3, 0.2, -0.9] as V3, fingers: [-0.2, 0.9, -0.3] as V3 };
-
-const WIND_GUARD = new THREE.Vector3(-0.06, 0.02, -0.4);
-const WIND_DIR = new THREE.Vector3(
-  -Math.cos(rad(65)) * Math.cos(rad(40)),
-  Math.sin(rad(65)),
-  -Math.cos(rad(65)) * Math.sin(rad(40)),
-);
-const END_GUARD = new THREE.Vector3(0.24, -0.2, -0.4);
-const END_DIR = new THREE.Vector3(
-  -Math.cos(rad(22)) * Math.sin(rad(15)),
-  -Math.sin(rad(22)),
-  -Math.cos(rad(22)) * Math.cos(rad(15)),
-);
-const LOW_GUARD = new THREE.Vector3(OUT_R[0], OUT_R[1] - 0.14, OUT_R[2]);
-const ROLL = rad(90);
-
-const SNAP_NORMAL = new THREE.Vector3().crossVectors(WIND_DIR, END_DIR).normalize();
-const [SNAP_A0, SNAP_A1] = (() => {
-  const e1 = new THREE.Vector3(0, 1, 0).cross(SNAP_NORMAL).normalize();
-  const e2 = new THREE.Vector3().crossVectors(SNAP_NORMAL, e1);
-  const a0 = Math.atan2(WIND_DIR.dot(e2), WIND_DIR.dot(e1));
-  let a1 = Math.atan2(END_DIR.dot(e2), END_DIR.dot(e1));
-  if (a1 < a0) a1 += Math.PI * 2;
-  return [a0, a1] as const;
-})();
-
-const _spivot = new THREE.Vector3();
-const _sqa = new THREE.Quaternion();
-const _sqb = new THREE.Quaternion();
-
-function snapPose(out: BladePose, u: number, turned: boolean): BladePose {
-  bladeArc(out, _spivot.lerpVectors(WIND_GUARD, END_GUARD, u), SNAP_NORMAL, 0, SNAP_A0, SNAP_A1, u);
-  out.edge.applyAxisAngle(out.dir, turned ? -ROLL : ROLL);
-  return out;
-}
-
-const WIND_EDGE = snapPose(bladePose(), 0, false).edge.clone();
-const WIND_EDGE_TURNED = snapPose(bladePose(), 0, true).edge.clone();
-
-function shakePose(out: BladePose, s: number, from: BladePose, turned: boolean): BladePose {
-  if (s <= 0) {
-    out.guard.copy(from.guard);
-    out.dir.copy(from.dir);
-    out.edge.copy(from.edge);
-    return out;
-  }
-  if (s < SHAKE.wind) {
-    const u = inOut(s / SHAKE.wind);
-    out.guard.lerpVectors(from.guard, WIND_GUARD, u);
-    guardFrame(from.dir, from.edge, _sqa);
-    guardFrame(WIND_DIR, turned ? WIND_EDGE_TURNED : WIND_EDGE, _sqb);
-    _sqa.slerp(_sqb, u);
-    out.dir.set(0, 0, -1).applyQuaternion(_sqa);
-    out.edge.set(0, -1, 0).applyQuaternion(_sqa);
-    return out;
-  }
-  if (s < SHAKE.snap) return snapPose(out, 0, turned);
-  if (s < SHAKE.snap + SHAKE.snapSecs) return snapPose(out, inQuad((s - SHAKE.snap) / SHAKE.snapSecs), turned);
-  snapPose(out, 1, turned);
-  if (s > SHAKE.lower) out.guard.lerp(LOW_GUARD, inQuad(seg(s, SHAKE.lower, SHAKE.hide)));
-  return out;
-}
-
-export const SHAKE_CALL = { whoosh: 'shake:whoosh', cast: 'shake:cast', drip: 'shake:drip', off: 'shake:off' } as const;
-export const SHAKE_SOUNDS: readonly string[] = ['gear_rustle', 'katana_flick', 'sword_swing', 'lance_plasma', 'blood_drip', 'katana_energy_off'];
-
-function shakeCues(S: number): Cue[] {
-  return [
-    { t: S, sound: 'gear_rustle', volume: 0.3 },
-    { t: S + SHAKE.whoosh, call: SHAKE_CALL.whoosh },
-    { t: S + SHAKE.cast, kick: [0.008, 0.006] },
-    { t: S + SHAKE.cast, shake: 0.04 },
-    { t: S + SHAKE.cast, call: SHAKE_CALL.cast },
-    { t: S + SHAKE.drip, call: SHAKE_CALL.drip },
-    { t: S + SHAKE.lower, call: SHAKE_CALL.off },
-  ];
-}
-
-const shakeTurn = (S: number): { from: number; to: number } => ({ from: S, to: S + SHAKE.wind + 0.005 });
-
-const _spose = bladePose();
-const _stip = new THREE.Vector3();
-const _sdown = new THREE.Vector3(0, -1, 0);
-const SPARK = 0x8fe6ff;
-
-/**
- * Per-frame step for the blood shake (matches `katanaShake.ts` `shakeFrame` verbatim, plus smooth left-hand release from
- * the snapshot hilt pose `leftFromP/Q` while `katana/grips` is not yet merged on `katana/base`).
- */
-export function stepBloodShake(
-  api: SceneApi,
-  t: number,
-  S: number,
-  from: BladePose,
-  hold: ShakeHold = { R: false, L: false },
-  leftFromP?: THREE.Vector3,
-  leftFromQ?: THREE.Quaternion,
-): boolean {
-  if (t < S) return false;
-  if (t >= S + SHAKE.hide) return true;
-  const s = t - S;
-  const turned = hold.R === true;
-  const on = hold.L === undefined ? 0 : 1 - inOut(seg(s, 0, SHAKE.leftOut));
-  shakePose(_spose, s, from, turned);
-  api.katana.pose(_spose.guard, _spose.dir, _spose.edge, 'one');
-  if (on > 0 && leftFromP && leftFromQ) {
-    const l = api.hand('L');
-    l.position.lerp(leftFromP, on);
-    l.quaternion.slerp(leftFromQ, on);
-  }
-  return true;
-}
-
-function cueBloodShake(api: SceneApi, name: string): boolean {
-  const { ctx, katana, energy } = api;
-  switch (name) {
-    case SHAKE_CALL.whoosh:
-      katana.tip(_stip);
-      if (energy) {
-        ctx.audio.play('sword_swing', { position: _stip, pitch: 1.8, volume: 0.7 });
-        ctx.audio.play('lance_plasma', { position: _stip, pitch: 1.6, volume: 0.25 });
-      } else {
-        ctx.audio.play('katana_flick', { position: _stip });
-      }
-      return true;
-    case SHAKE_CALL.cast:
-      api.flick(SHAKE.line);
-      if (energy) ctx.fx.sparks(katana.tip(_stip), _sdown, 10, SPARK);
-      katana.blood(0);
-      return true;
-    case SHAKE_CALL.drip:
-      if (!energy) {
-        katana.tip(_stip);
-        ctx.fx.bloodHit(_stip, _sdown, 0.2);
-        ctx.audio.play('blood_drip', { position: _stip, volume: 0.5 });
-      }
-      return true;
-    case SHAKE_CALL.off:
-      if (energy) {
-        katana.beam(0);
-        ctx.audio.play('katana_energy_off', { position: katana.tip(_stip) });
-      }
-      return true;
-    default:
-      return false;
-  }
-}
+export { SHAKE, SHAKE_CALL, SHAKE_SOUNDS };
 
 // ---------------------------------------------------------------------------------------------
 // Timings & constants (section 7.8 + 7.0)
 // ---------------------------------------------------------------------------------------------
 
 export const SHAKE_START = 1.00;
-export const LENGTH = SHAKE_START + SHAKE.length; // 1.65
-export const DRAW = SHAKE_START + SHAKE.draw;     // 1.50
+export const LENGTH = shakeLength(SHAKE_START); // 1.65
+export const DRAW = shakeDrawAt(SHAKE_START);   // 1.50
 export const KILL = 0.70;
 export const COIL_START = 0.20;
 export const COIL_END = 0.34;
@@ -211,9 +38,14 @@ export const TURN_START = 0.38;
 export const CUT_START = 0.64;
 export const CRESCENT_AT = 0.69;
 export const CUT_END = 0.74;
+/** Hold the stopped blade in world space until the look begins easing level (`killAt + 0.15`), then ride with the look. */
+export const HELD = KILL + 0.15; // 0.85
 export const TRAIL_END = 0.86;
 export const PROP_SHOW = 0.18;
 export const PROP_HIDE = SHAKE_START + SHAKE.hide; // 1.42
+/** Left hand rises from under the screen onto `gripL` while the hilt is still low. */
+const LEFT_FROM = 0.22;
+const LEFT_ON = 0.28;
 
 /** Full spin yaw schedule (rad): winds right -0.30, then spins left 6.583 rad to +2π over 0.36 s. */
 export const YAW_COIL = -0.30;
@@ -225,17 +57,32 @@ export const TURN_SECS = CUT_END - TURN_START; // 0.36 s
 export const SLICE_PLANE: SlicePlane = { at: 'belly', off: [0, -0.03, -0.12], normal: [0, 1, 0] };
 export const HOLD_SECS = 0.30;
 
+/**
+ * Locked grips for the whole cut and shake: both hands the plain way round (`gripR` / `gripL`), so neither hand ever
+ * flips on the hilt mid-swing and the right hand stays plain into the blood shake.
+ */
+export const TURN: KatanaTurn = { R: false, L: false };
+export const HOLD: ShakeHold = { R: false, L: false };
+const TURN_RIGHT: KatanaTurn = { R: false };
+
 /** Blade arc angles relative to unshaken camera forward (+ = left/CCW about world +Y). */
-export const COIL_ALPHA = -0.47; // -26.9 deg: coiled at right hip, visibly trailing on right edge, wristL < 50 deg
+export const COIL_ALPHA = -0.05; // -2.9 deg: comfortable held coil (both wrists <= 25 deg across all enemy heights)
+export const TRAIL_ALPHA = -0.40; // -22.9 deg: blade trails behind the fast body spin before whipping into the cut
 export const KILL_ALPHA = 0.32;  // +18.4 deg left of screen center (= dead straight at him at yaw 5.96 rad)
-export const END_ALPHA = 0.77;   // +44.1 deg: pointing left and forward, stopped dead, wristR < 45 deg
+export const END_ALPHA = 0.74;   // +42.4 deg: pointing left and forward, stopped dead
 
 /** Cutting part (`mono`) distance from guard along the blade (m), and guard swing radius (m). */
 const MONO_DIST = 0.66;
-const ARC_RADIUS = 0.24;
+const ARC_RADIUS = 0.22;
 
 /** Victim posture: fists up beside his head, elbows back and down (`flare` 0: never the scarecrow arms). */
 const HANDS_UP = { hands: 1, x: 0.14, y: 0.44, z: 0.06, flare: 0 } as const;
+
+const WAIT_L = { palm: [0.3, 0.2, -0.9] as V3, fingers: [0.2, 0.9, -0.3] as V3 };
+const WAIT_R = { palm: [-0.3, 0.2, -0.9] as V3, fingers: [-0.2, 0.9, -0.3] as V3 };
+
+/** Energy blade spark color. */
+const SPARK = 0x8fe6ff;
 
 // ---------------------------------------------------------------------------------------------
 // Spin cut math & per-run state (zero per-frame allocation)
@@ -247,6 +94,7 @@ const ARC_EY = new THREE.Vector3(0, 0, -1);
 
 const _slicePt = new THREE.Vector3();
 const _fwdW = new THREE.Vector3();
+const _rightW = new THREE.Vector3();
 const _pivotW = new THREE.Vector3();
 const _bp = bladePose();
 const _guardV = new THREE.Vector3();
@@ -264,17 +112,12 @@ const state = {
   eyeZ: 0,
   baseYaw: 0,
   hasAnchor: false,
-  hasCoilView: false,
-  coilDirV: new THREE.Vector3(1, 0, 0),
-  coilEdgeV: new THREE.Vector3(0, 0, -1),
   hasBeat: false,
   beat: {
     guard: new THREE.Vector3(-0.24, -0.22, -0.44),
     dir: new THREE.Vector3(-0.81, 0, -0.58).normalize(),
     edge: new THREE.Vector3(-0.58, 0, 0.81).normalize(),
   },
-  beatLP: new THREE.Vector3(-0.24, -0.22, -0.35),
-  beatLQ: new THREE.Quaternion(),
 };
 
 /** Deterministic camera yaw offset matching `katanaSpin.camera`, immune to camera shake jitter. */
@@ -290,11 +133,15 @@ export function camYawOffset(t: number): number {
 
 /** Blade swing angle relative to camera forward (+ = left/CCW about world +Y) at time `t`. */
 export function bladeAlpha(t: number): number {
-  if (t <= CUT_START) return COIL_ALPHA;
+  if (t <= 0.55) return COIL_ALPHA;
+  if (t < CUT_START) {
+    // Trail the blade back slightly in the final 90 ms of the spin so the cut whips through a full arc.
+    return COIL_ALPHA + (TRAIL_ALPHA - COIL_ALPHA) * inOut(clamp((t - 0.55) / (CUT_START - 0.55)));
+  }
   if (t < KILL) {
     const u = clamp((t - CUT_START) / (KILL - CUT_START));
     // Smooth acceleration into the target (`u^1.5` matches exit slope cleanly while entering his waist by 0.69).
-    return COIL_ALPHA + (KILL_ALPHA - COIL_ALPHA) * (u * Math.sqrt(u));
+    return TRAIL_ALPHA + (KILL_ALPHA - TRAIL_ALPHA) * (u * Math.sqrt(u));
   }
   if (t < CUT_END) {
     const u = clamp((t - KILL) / (CUT_END - KILL));
@@ -330,11 +177,18 @@ function trackSlice(api: SceneApi, lockAnchor: boolean): void {
 function horizontalPose(t: number, alpha: number): void {
   const yaw = state.baseYaw + camYawOffset(t);
   _fwdW.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+  _rightW.set(Math.cos(yaw), 0, -Math.sin(yaw));
 
-  // Place the guard circle so `mono` (0.66 m past the guard) passes right through his waist center.
-  const dGuard = clamp(state.sliceDist - MONO_DIST, ARC_RADIUS, 0.40);
+  // Place the guard circle so `mono` (0.66 m past the guard) passes through his waist center while keeping both wrists
+  // straight in the held coil (slightly left of center keeps the left forearm uncramped against the torso).
+  const dGuard = clamp(state.sliceDist - MONO_DIST, ARC_RADIUS, 0.38);
   const dPivot = Math.max(0, dGuard - ARC_RADIUS);
-  _pivotW.set(state.eyeX + _fwdW.x * dPivot, state.sliceY, state.eyeZ + _fwdW.z * dPivot);
+  const sideBias = -0.07;
+  _pivotW.set(
+    state.eyeX + _fwdW.x * dPivot + _rightW.x * sideBias,
+    state.sliceY,
+    state.eyeZ + _fwdW.z * dPivot + _rightW.z * sideBias,
+  );
 
   // `bladeArc` with normal = WORLD_UP uses e1 = (+1, 0, 0), e2 = (0, 0, -1); increasing angle sweeps CCW (+edge).
   const baseA = Math.atan2(_fwdW.dot(ARC_EY), _fwdW.dot(ARC_EX));
@@ -348,20 +202,14 @@ function horizontalPose(t: number, alpha: number): void {
 
 const RIGHT_KEYS: readonly HandKey[] = [
   { t: 0, at: { view: OUT_R }, ...WAIT_R, pose: HANDS.hilt },
-  { t: PROP_HIDE, at: { view: OUT_R }, ...WAIT_R, pose: HANDS.hilt },
+  shakeRightOut(SHAKE_START),
 ];
 
-/**
- * Left hand keys wait under the screen so `Executions.gripHands` (which runs after `hooks.frame` on `katana/base`) does
- * not overwrite `hooks.frame`'s `gripLturn` placement with raw `gripL`. Once `katana/grips` + `katana/rise` merge, replace
- * with `...shakeLeft(SHAKE_START, USE_LEFT_TURN)`.
- */
 const LEFT_KEYS: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.relaxed },
-  { t: PROP_SHOW, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
-  { t: SHAKE_START, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt, ease: 'snap' },
-  { t: SHAKE_START + 0.05, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open },
-  { t: SHAKE_START + SHAKE.leftOut, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.open },
+  { t: LEFT_FROM, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
+  { t: LEFT_ON, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt, ease: 'inOut' },
+  ...shakeLeft(SHAKE_START, false),
 ];
 
 /** Every sound this file's call cues can play, for the contract test (each a catalog id). */
@@ -382,7 +230,7 @@ const katanaSpin: ExecScene = {
   drawAt: DRAW,
   framing: {
     stand: { dist: 1.05, aim: 'belly', drop: 0 },
-    kneel: { dist: 0.90, aim: 'belly', drop: 0.30 },
+    kneel: { dist: 1.00, aim: 'belly', drop: 0.40 },
   },
   cuts: [{ from: CUT_START, to: CUT_END }],
   // Recovery wrist turn between the horizontal cut follow-through and the diagonal blood-shake wind-up (Law 8).
@@ -405,7 +253,7 @@ const katanaSpin: ExecScene = {
   right: RIGHT_KEYS,
   props: [
     { t: PROP_SHOW, prop: 'katana', hand: 'R', show: true, socket: 'gripR' },
-    { t: PROP_HIDE, prop: 'katana', hand: 'R', show: false },
+    shakeHide(SHAKE_START),
   ],
   victim: [
     { t: 0.06, shape: { ...HANDS_UP, bend: -0.04, head: -0.10, tremble: 1.8 }, rate: 14 },
@@ -416,6 +264,7 @@ const katanaSpin: ExecScene = {
   cues: [
     { t: 0.05, say: 'victim' },
     { t: 0.22, sound: 'gear_rustle', volume: 0.7 },
+    { t: COIL_END, call: 'precut' },
     { t: TURN_START, call: 'trailOn' },
     { t: 0.40, sound: 'katana_tornado' },
     { t: 0.40, fov: [4, 0.30] },
@@ -442,7 +291,6 @@ const katanaSpin: ExecScene = {
   hooks: {
     begin(api) {
       state.hasAnchor = false;
-      state.hasCoilView = false;
       state.hasBeat = false;
       trackSlice(api, true);
       api.katana.clip(null);
@@ -454,58 +302,55 @@ const katanaSpin: ExecScene = {
       // Lock the unshaken stand-spot anchor as soon as the 0.20 s glide finishes; track waist height until KILL.
       if (t < KILL && api.enemy.alive) trackSlice(api, t <= COIL_START + 0.02);
 
-      if (t < COIL_END) {
-        // Rise smoothly from off-screen low-right into the horizontal right-hip coil without rolling the blade.
-        horizontalPose(t, COIL_ALPHA);
-        api.toView(_bp.guard, _guardV);
-        if (!state.hasCoilView || t >= COIL_START) {
-          worldDirToView(api, _bp.dir, state.coilDirV);
-          worldDirToView(api, _bp.edge, state.coilEdgeV);
-          state.hasCoilView = true;
+      // Shared blood shake (1.00..1.42), one-handed (scenes/katanaShake.ts).
+      if (t >= SHAKE_START) {
+        if (!state.hasBeat) {
+          horizontalPose(CUT_END, END_ALPHA);
+          api.toView(_bp.guard, state.beat.guard);
+          worldDirToView(api, _bp.dir, state.beat.dir);
+          worldDirToView(api, _bp.edge, state.beat.edge);
+          state.hasBeat = true;
         }
-        const u = outQuad(clamp((t - PROP_SHOW) / (COIL_END - PROP_SHOW)));
-        _curGuardV.lerpVectors(_drawGuardV, _guardV, u);
-        api.katana.pose(_curGuardV, state.coilDirV, state.coilEdgeV, 'two');
+        shakeFrame(api, t, SHAKE_START, state.beat, HOLD);
         return;
       }
 
-      if (t < SHAKE_START) {
-        // Coil hold (0.34..0.38), spin trail (0.38..0.64), horizontal cut (0.64..0.74), dead-stop beat (0.74..1.00).
-        horizontalPose(t, bladeAlpha(t));
-        api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'two');
+      if (t < COIL_END) {
+        // Rise smoothly from off-screen low-right into the horizontal right-hip coil, staying world-level (zero roll).
+        horizontalPose(t, COIL_ALPHA);
         api.toView(_bp.guard, _guardV);
         worldDirToView(api, _bp.dir, _dirV);
         worldDirToView(api, _bp.edge, _edgeV);
-        // Snapshot the beat's exact view-space pose & left wrist so the blood shake takes over seamlessly at SHAKE_START.
-        if (t >= CUT_END) {
-          state.beat.guard.copy(_guardV);
-          state.beat.dir.copy(_dirV);
-          state.beat.edge.copy(_edgeV);
-          const L = api.hand('L');
-          state.beatLP.copy(L.position);
-          state.beatLQ.copy(L.quaternion);
-          state.hasBeat = true;
-        }
+        const u = outQuad(clamp((t - PROP_SHOW) / (COIL_END - PROP_SHOW)));
+        _curGuardV.lerpVectors(_drawGuardV, _guardV, u);
+        if (t < LEFT_ON) api.katana.pose(_curGuardV, _dirV, _edgeV, 'one', TURN_RIGHT);
+        else api.katana.pose(_curGuardV, _dirV, _edgeV, 'two', TURN);
         return;
       }
 
-      // Blood shake (1.00..1.42), one-handed (matches `katanaShake.ts`).
-      if (!state.hasBeat) {
-        horizontalPose(CUT_END, END_ALPHA);
+      // After `HELD` (`killAt + 0.15`), the look starts easing level: hold the stopped blade in view space so leveling
+      // does not counter-roll the view-space blade (same rule as `katanaRise.ts`).
+      if (t > HELD && state.hasBeat) {
+        api.katana.pose(state.beat.guard, state.beat.dir, state.beat.edge, 'two', TURN);
+        return;
+      }
+
+      // Coil hold (0.34..0.38), spin trail (0.38..0.64), horizontal cut (0.64..0.74), world-held stop (0.74..0.85).
+      horizontalPose(t, bladeAlpha(t));
+      api.katana.poseOn(_bp.guard, _bp.dir, _bp.edge, 'two', TURN);
+      // Snapshot the beat's exact view-space pose up through `HELD` so the late beat and shake take over seamlessly.
+      if (t >= CUT_END) {
         api.toView(_bp.guard, state.beat.guard);
         worldDirToView(api, _bp.dir, state.beat.dir);
         worldDirToView(api, _bp.edge, state.beat.edge);
-        api.katana.pose(state.beat.guard, state.beat.dir, state.beat.edge, 'two');
-        const L = api.hand('L');
-        state.beatLP.copy(L.position);
-        state.beatLQ.copy(L.quaternion);
         state.hasBeat = true;
       }
-      stepBloodShake(api, t, SHAKE_START, state.beat, { R: false, L: false }, state.beatLP, state.beatLQ);
     },
     cue(api, name) {
-      if (cueBloodShake(api, name)) return;
-      if (name === 'trailOn') {
+      if (shakeCue(api, name)) return;
+      if (name === 'precut') {
+        api.precut([SLICE_PLANE]);
+      } else if (name === 'trailOn') {
         api.katana.trail(true);
       } else if (name === 'trailOff') {
         api.katana.trail(false);
