@@ -11,7 +11,10 @@
 // KAT=stab   one right click at a trooper 3 m off
 // KAT=guard  hold right click (a stab, then the guard); six shots are blocked; let go, hold again, one shot is parried
 // KAT=air    hold fire with nobody there
+// KAT_LOG=1 prints the sword's pose on every frame as "[kat] pose ..." console errors (they come out in the sheet's
+// `errors`); tools/scripts/katana-measure.mjs turns the sheet's JSON into the finish-line numbers.
 const KAT = process.env.KAT ?? 'chain';
+const LOG = process.env.KAT_LOG === '1';
 
 export default async function katana(page, h) {
   for (let i = 0; i < 240; i++) {
@@ -48,6 +51,22 @@ export default async function katana(page, h) {
   await h.sleep(900);
   await page.evaluate(() => window.__aim());
   await h.sleep(50);
+  if (LOG) await page.evaluate(async () => {
+    const { ctx } = window.__op2;
+    const r = ctx.viewmodel;
+    const a = r.a;
+    const clipMod = await import('/src/weapons/viewmodels/models/swordClip.ts');
+    for (const [m, b] of Object.entries(clipMod.KATANA_BEATS)) console.error(`[kat] beats ${m} ${[b.load, b.hit, b.stop, b.settle, b.set].map(x => x.toFixed(4)).join(' ')} n ${clipMod.KATANA_CUTS[m].n.map(x => x.toFixed(4)).join(' ')}`);
+    console.error(`[kat] stab ${JSON.stringify(clipMod.STAB)}`);
+    const t0 = ctx.time.elapsed;
+    const update = r.update.bind(r);
+    const f = x => x.toFixed(5);
+    r.update = (...args) => {
+      update(...args);
+      const g = r.gun;
+      console.error(`[kat] pose ${(ctx.time.elapsed - t0).toFixed(4)} ${a.swing ?? '-'} ${f(a.swingP)} ${f(clipMod.clipTime.t)} ${a.contact >= 0 ? f(a.contact) : -1} ${f(a.sink)} ${f(g.position.x)} ${f(g.position.y)} ${f(g.position.z)} ${f(g.quaternion.x)} ${f(g.quaternion.y)} ${f(g.quaternion.z)} ${f(g.quaternion.w)}`);
+    };
+  });
   await page.evaluate(KAT => {
     const { ctx } = window.__op2;
     const input = ctx.input;

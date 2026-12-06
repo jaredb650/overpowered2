@@ -13,7 +13,12 @@
 //   stream     raise, ten deflects 100 ms apart at cut points spread over the screen (about 1.6 s: --frames 100)
 //   energy     the chain with the energy blade fitted
 //   sink       the blade at rest with 30 cm hidden from 0.2 to 0.6 s (KAT_SINK=metres; --frames 48); KAT_ENERGY=1 for the beam
+// KAT_BURY=hit|kill (with KAT=stab): hides the blade as the game does when the stab meets a body (melee/stabSink.ts: 0.6 m
+//   on a hit, 0.7 m on a kill, in from the contact, held, ripped out), driven by the swing's progress, so the hands and the
+//   steel that shows can be judged together on the test page.
 // KAT_IMPACT=0 plays every move with its hit on the click (today's timing). Otherwise each move gets the plan's hit share.
+// KAT_LOG=1 also prints the sword's pose on every frame ("[kat] pose ..."), and tools/scripts/katana-measure.mjs turns a
+// sheet's JSON with those lines into the finish-line numbers (hand travel, edge lead, speed, the contact picture).
 // KAT_LOG=1 prints each move's end and each deflect's count as "[kat] ..." console errors, so they show in the sheet's
 // `errors` list (the only page output a sheet reports after its frames). Otherwise the page logs nothing; the trigger returns the scene's schedule, and `window.__kat` holds what the hooks saw
 // (`deflects`: a.deflect.n after each deflect, `ends`: seconds at which each move's time ran out).
@@ -23,6 +28,7 @@ const IMPACT = process.env.KAT_IMPACT;
 const SINK = Number(process.env.KAT_SINK ?? 0.3);
 const LOG = process.env.KAT_LOG === '1';
 const ENERGY = KAT === 'energy' || process.env.KAT_ENERGY === '1';
+const BURY = process.env.KAT_BURY ? { hit: 0.6, kill: 0.7 }[process.env.KAT_BURY] ?? 0 : 0;
 
 /** Move lengths at normal speed (seconds) and the plan's hit share of each (section 3, "Contact times"). */
 const MOVES = {
@@ -78,8 +84,14 @@ function schedule() {
 
 export default async function katanaSheets(page) {
   const q = schedule();
-  return page.evaluate(({ q, energy, log }) => {
+  return page.evaluate(async ({ q, energy, log, bury }) => {
     const v = window.__vm;
+    // The clip's own module (the page's copy), for its time inside a move and the cuts' planes and beats.
+    const clipMod = log ? await import('/src/weapons/viewmodels/models/swordClip.ts') : null;
+    if (clipMod?.KATANA_BEATS) {
+      for (const [m, b] of Object.entries(clipMod.KATANA_BEATS)) console.error(`[kat] beats ${m} ${[b.load, b.hit, b.stop, b.settle, b.set].map(x => x.toFixed(4)).join(' ')} n ${clipMod.KATANA_CUTS[m].n.map(x => x.toFixed(4)).join(' ')}`);
+      if (clipMod.STAB) console.error(`[kat] stab ${JSON.stringify(clipMod.STAB)}`);
+    }
     const r = v.rig;
     const a = r.a;
     if (energy) v.fakeWeapons.fitted = new Set(['swordEnergy']);
@@ -108,13 +120,29 @@ export default async function katanaSheets(page) {
       }
       const before = a.swing && a.swing !== 'windup' && a.swingP < 1 ? a.swing : null;
       update();
+      if (bury && a.swing === 'stab') {
+        // melee/stabSink.ts, stabSinkDepth, by the swing's progress: in over 0.08 of the move from the contact (fast, slowing),
+        // held to 0.73, out by 0.9 (slow, yanked, settling).
+        const at = a.impact, s = a.swingP;
+        if (a.contact < 0 || s < at || s > 1) r.setSink(0);
+        else {
+          const going = Math.min(1, (s - at) / 0.08);
+          const left = s <= 0.73 ? 1 : Math.max(0, 1 - (s - 0.73) / (0.9 - 0.73));
+          r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
+        }
+      }
       // When the move's own time ran out (swingP reached 1), with or without drag on the way.
       if (before && a.swing === before && a.swingP >= 1) {
         kat.ends.push([before, +(v.ctx.time.elapsed - t0).toFixed(3)]);
         if (log) console.error(`[kat] ${before} ended at ${(v.ctx.time.elapsed - t0).toFixed(3)} s`);
       }
+      if (log) {
+        const g = r.gun;
+        const f = x => x.toFixed(5);
+        console.error(`[kat] pose ${(v.ctx.time.elapsed - t0).toFixed(4)} ${a.swing ?? '-'} ${f(a.swingP)} ${f(clipMod?.clipTime?.t ?? -1)} ${a.contact >= 0 ? f(a.contact) : -1} ${f(a.sink)} ${f(g.position.x)} ${f(g.position.y)} ${f(g.position.z)} ${f(g.quaternion.x)} ${f(g.quaternion.y)} ${f(g.quaternion.z)} ${f(g.quaternion.w)}`);
+      }
       if (log && a.contact >= 0 && a.contact < 0.1) console.error(`[kat] t=${(v.ctx.time.elapsed - t0).toFixed(3)} contact ${a.contactKind} +${(a.contact * 1000).toFixed(0)} ms swingP=${a.swingP.toFixed(3)}`);
     };
     return { scene: q.map(e => e.slice()), energy };
-  }, { q, energy: ENERGY, log: LOG });
+  }, { q, energy: ENERGY, log: LOG, bury: BURY });
 }

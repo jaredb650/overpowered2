@@ -27,8 +27,12 @@ export interface SmearLook {
 
 /** The energy blade's trail, as it always was. */
 export const ENERGY_TRAIL: SmearLook = { color: [0.18, 0.7, 2.0], life: 0.11, width: 1, bright: 1 };
-/** The steel blade's ribbon: warm white, 70 ms life, gated by tip speed (> 6 m/s) and active cut phase. */
-export const STEEL_TRAIL: SmearLook = { color: [1.6, 1.5, 1.3], life: 0.07, width: 1, bright: 0, minSpeed: 6 };
+/**
+ * The steel blade's ribbon: warm white, 50 ms life, gated by tip speed (> 6 m/s) and active cut phase. It hangs off the
+ * outer half of the blade only: the cuts carry the whole sword across the screen, and a ribbon as wide as the blade filled
+ * the view with white.
+ */
+export const STEEL_TRAIL: SmearLook = { color: [1.6, 1.5, 1.3], life: 0.05, width: 0.5, bright: 0, minSpeed: 6 };
 
 /** Turns the steel blade's smear on during fast cutting strokes and off during load, hold, set and rest. */
 export function setSteelSmear(bright: number): void {
