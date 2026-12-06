@@ -29,9 +29,9 @@ import { SCENES } from '../registry';
 import { REACH, bodyDir, checkScene, sampleCamera, victimPoint, type SceneApi, type V3 } from '../scene';
 import gutRip, {
   BELLY_PLANE_OFF, CALL_SOUNDS, CHEST, COIL_HOLD, DRAW, GORE_RIP_OPTS, HOLD, IN, KILL, LEFT_FROM, LEFT_ON, LENGTH,
-  LINE, MONO_ALONG, PARAMS, RIP_END, RIP_START, SHAKE_AT, SHOW, SLICE, STAND_DIST, SWING_NORMAL, TEAR_AT,
-  TEAR_FROM_OFF, TEAR_TO_OFF, THRUST, THRUST_END, THRUST_PULL, TIP_ALONG, TRAIL_OFF, TRAP_OFF, TURN_RIP, TURN_STAB,
-  TWIST_END, TWIST_REGIP, TWIST_START, UNCLIP, WIND, WIND_GAP, clipAt, gutRipFrame, gutRipPose,
+  LINE, MONO_ALONG, PARAMS, PRE_CUT, REGIP_FROM, REGIP_TO, RIP_END, RIP_START, SHAKE_AT, SHOW, SLICE, STAND_DIST,
+  SWING_NORMAL, TEAR_AT, TEAR_FROM_OFF, TEAR_TO_OFF, THRUST, THRUST_END, THRUST_PULL, TIP_ALONG, TRAIL_OFF, TRAP_OFF,
+  TURN_RIP, TURN_STAB, TWIST_END, TWIST_REGIP, TWIST_START, UNCLIP, WIND, WIND_GAP, clipAt, gutRipFrame, gutRipPose,
 } from './katanaSkewer';
 import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
 
@@ -62,7 +62,7 @@ describe('gut and rip: its numbers', () => {
     expect(checkScene(gutRip, sounds)).toEqual([]);
   });
 
-  it('times match the approved gut-and-rip beat sheet and shake hand-off', () => {
+  it('times match the approved gut-and-rip beat sheet, staged precut, and shake hand-off', () => {
     expect(SHOW).toBe(0.18);
     expect(WIND).toBe(0.34);
     expect(THRUST).toBe(0.38);
@@ -73,6 +73,11 @@ describe('gut and rip: its numbers', () => {
     expect(TWIST_START).toBe(0.56);
     expect(TEAR_AT).toBe(0.66);
     expect(TWIST_END).toBe(0.72);
+    expect(PRE_CUT).toBe(TWIST_END);
+    expect(KILL - PRE_CUT).toBeGreaterThanOrEqual(4 / 60);
+    expect(REGIP_FROM).toBeGreaterThan(TWIST_START);
+    expect(REGIP_TO).toBeLessThan(TWIST_END);
+    expect(REGIP_TO - REGIP_FROM).toBeGreaterThanOrEqual(3 / 60);
     expect(COIL_HOLD).toBe(0.76);
     expect(RIP_START).toBe(0.80);
     expect(CHEST).toBe(0.835);
@@ -100,7 +105,7 @@ describe('gut and rip: its numbers', () => {
     expect(gutRip.turns![1]!.to).toBeLessThan(SHAKE_AT + SHAKE.snap);
   });
 
-  it('diagonal slice kill from belly button up-left through right shoulder trap with banana-peel hinge & reveal, plus ~25 cm lower-stomach tearOpen', () => {
+  it('diagonal slice kill from belly button up-left through right shoulder trap with banana-peel hinge (default slow fold) & reveal, plus ~25 cm lower-stomach tearOpen', () => {
     const k = gutRip.kill!;
     expect(k.type).toBe('slash');
     expect(k.region).toBe('chest');
@@ -108,6 +113,8 @@ describe('gut and rip: its numbers', () => {
     expect(k.slice).toEqual(SLICE);
     expect(k.hold).toBe(GORE_RIP_OPTS.hold);
     expect(k.hinge).toEqual(GORE_RIP_OPTS.hinge);
+    // Uses the peel engine's slower default spin (0.9 + motor), not the old fast spin: 2.8.
+    expect((GORE_RIP_OPTS.hinge as { spin?: number }).spin).toBeUndefined();
     expect(k.reveal).toBe(true);
     // LINE goes up (+Y) and to his right / screen-left (-X).
     expect(LINE[0]).toBeLessThan(-0.4);
@@ -147,19 +154,23 @@ describe('gut and rip: its numbers', () => {
     expect(gutRip.contact).toEqual({ t: IN, at: 'belly', prop: 'katana', socket: 'tip' });
   });
 
-  it('his pose: flare 0 on every key, doubles over at IN, screams at TEAR_AT, root still for last 0.10 s (K11)', () => {
+  it('his pose: flare 0 on every key, smooth lowering without flare, doubles over at IN, settles before PRE_CUT (K11)', () => {
     for (const k of gutRip.victim) {
       expect(k.shape.flare).toBe(0);
       expect(k.shape.hands).toBe(1);
       expect(k.shape.x!).toBeLessThanOrEqual(0.16);
-      expect(k.t).toBeLessThanOrEqual(KILL - 0.10 + 1e-9);
+      expect(k.t).toBeLessThanOrEqual(PRE_CUT);
     }
     const atIn = gutRip.victim.find(k => k.t === IN)!;
     expect(atIn.pull).toBe(THRUST_PULL);
     expect(atIn.shape.bend).toBeGreaterThanOrEqual(0.25);
     const atTear = gutRip.victim.find(k => k.t === TEAR_AT)!;
     expect(atTear.shape.head).toBeLessThan(0);
-    expect(atTear.shape.claw).toBeGreaterThanOrEqual(0.5);
+    // Settled before PRE_CUT so staged peel precut passes every pose check.
+    const last = gutRip.victim[gutRip.victim.length - 1]!;
+    expect(last.t).toBeLessThan(PRE_CUT);
+    expect(last.shape.claw ?? 0).toBe(0);
+    expect(last.shape.tremble ?? 0).toBeLessThanOrEqual(0.25);
   });
 
   it('camera coils down-right for stab load, lunges into thrust, coils right for rip, rises up-left with rip, returns level at shake', () => {
@@ -464,6 +475,9 @@ function fakeApi(energy = false) {
     hand: (side: 'L' | 'R') => (side === 'R' ? R : L),
     prop: () => ({ sockets }),
     tear: (a: string, b: string) => calls.push(`tear:${a}:${b}`),
+    precut: (planes: readonly unknown[], peel?: { hinge?: unknown; reveal?: boolean }) => {
+      calls.push(`precut:${planes.length}:${peel?.reveal === true}:${Boolean(peel?.hinge)}`);
+    },
     crescent: (_s: unknown, _d: unknown, _r: number, _w: number, style: string) => calls.push(`crescent:${style}`),
     flick: (m: number) => calls.push(`flick:${m}`),
     katana: {
@@ -503,11 +517,11 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toEqual(['clip:null', 'trail:false']);
   });
 
-  it('steel hooks emit blood, wound, tearOpen (vaporize=false), heavy crescent, wet sounds, and bloody blade', () => {
+  it('steel hooks emit blood, wound, tearOpen (vaporize=false), staged precut, heavy crescent, wet sounds, and bloody blade', () => {
     const f = fakeApi(false);
     gutRip.hooks!.begin!(f.api);
     f.calls.length = 0;
-    for (const name of ['gutrip:impale', 'gutrip:drip', 'gutrip:twist', 'gutrip:tear', 'gutrip:trailOn', 'gutrip:crescent', 'gutrip:rip', 'gutrip:trailOff', 'gutrip:land']) {
+    for (const name of ['gutrip:impale', 'gutrip:drip', 'gutrip:twist', 'gutrip:tear', 'gutrip:precut', 'gutrip:trailOn', 'gutrip:crescent', 'gutrip:rip', 'gutrip:trailOff', 'gutrip:land']) {
       gutRip.hooks!.cue!(f.api, name);
     }
     gutRip.hooks!.killed!(f.api);
@@ -516,6 +530,7 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toContain('bloodDrip');
     expect(f.calls).toContain('bloodJet:1.4');
     expect(f.calls).toContain('bloodJet:2.2');
+    expect(f.calls).toContain('precut:1:true:true');
     expect(f.calls).toContain('crescent:heavy');
     expect(f.calls.some(c => c.startsWith('tearOpen:') && c.endsWith(':false'))).toBe(true);
     expect(f.calls).toContain('sound:exec_knife_stab');
@@ -527,17 +542,18 @@ describe('gut and rip: the hooks', () => {
     expect(f.calls).toContain('blood:1');
   });
 
-  it('energy blade hooks emit sparks, wave crescent, plasma, and cauterized tearOpen with zero blood or wet audio (K20)', () => {
+  it('energy blade hooks emit sparks, staged precut, wave crescent, plasma, and cauterized tearOpen with zero blood or wet audio (K20)', () => {
     const f = fakeApi(true);
     gutRip.hooks!.begin!(f.api);
     f.calls.length = 0;
-    for (const name of ['gutrip:impale', 'gutrip:drip', 'gutrip:twist', 'gutrip:tear', 'gutrip:trailOn', 'gutrip:crescent', 'gutrip:rip', 'gutrip:trailOff', 'gutrip:land']) {
+    for (const name of ['gutrip:impale', 'gutrip:drip', 'gutrip:twist', 'gutrip:tear', 'gutrip:precut', 'gutrip:trailOn', 'gutrip:crescent', 'gutrip:rip', 'gutrip:trailOff', 'gutrip:land']) {
       gutRip.hooks!.cue!(f.api, name);
     }
     gutRip.hooks!.killed!(f.api);
     for (const name of [SHAKE_CALL.whoosh, SHAKE_CALL.cast, SHAKE_CALL.drip, SHAKE_CALL.off]) {
       gutRip.hooks!.cue!(f.api, name);
     }
+    expect(f.calls).toContain('precut:1:true:true');
     expect(f.calls).toContain('sparks:16');
     expect(f.calls).toContain('sparks:18');
     expect(f.calls).toContain('sparks:26');

@@ -50,6 +50,8 @@ export const TWIST_START = 0.56;
 export const TEAR_AT = 0.66;
 /** Twist (~135 deg CCW to edge-up-left) and saw finish; blade now lies in the diagonal rip plane. */
 export const TWIST_END = 0.72;
+/** Staged banana-peel precut begins at the top of the rip coil (~8 frames before `KILL = 0.86`). */
+export const PRE_CUT = TWIST_END;
 /** Coil for the rip settles (short coiled hold until `RIP_START`). */
 export const COIL_HOLD = 0.76;
 /** Big diagonal rip slash begins (bottom-middle -> top-left, edge leading). */
@@ -76,8 +78,7 @@ export const LENGTH = shakeLength(SHAKE_AT);
 /**
  * Diagonal slice plane from his belly button up through his chest and out through the trap on his right shoulder
  * (upper-left of the screen). In his body axes (+X his left / screen right, +Y up, +Z front):
- * normal = normalize([2, 1, 0]) = [0.8944, 0.4472, 0]; line = [-0.4472, 0.8944, 0].
- * At belly height (y = 1.07): x ≈ +0.03 m; mid-chest (y = 1.24): x = -0.055 m; right trap (y = 1.48): x ≈ -0.175 m.
+ * normal = normalize([0.844, 0.536, 0]); line = [-0.536, 0.844, 0] / len.
  */
 const NORMAL_LEN = Math.hypot(0.844, 0.536);
 export const SLICE: SlicePlane = {
@@ -111,12 +112,13 @@ export const BELLY_PLANE_OFF: V3 = [
 ];
 
 /**
- * Gore options for the diagonal rip kill at `KILL`: banana-peel hinge at his belly/hips plus torn-open `reveal`
- * (turned skin lip, rib discs, spilling organs/guts, blood fountain; cauterized sparks with energy blade).
+ * Gore options for the diagonal rip kill at `KILL`: banana-peel hinge at his belly/hips (default spin 0.9 with motor
+ * folding the halves open over ~0.9 s, limp ragdoll arms) plus torn-open `reveal` (turned skin lip, rib discs,
+ * spilling organs/guts, blood fountain; only the diagonal cut glows with the energy blade).
  */
 export const GORE_RIP_OPTS = {
   hold: 0.05,
-  hinge: { at: 'belly' as const, angle: 2.1, spin: 2.8 },
+  hinge: { at: 'belly' as const, angle: 2.1 },
   reveal: true,
 } as const;
 
@@ -140,16 +142,19 @@ export const PASS_MAX = 0.80;
 
 /**
  * Locked grip turns per move:
- * - Stab & first half of the 135 deg twist (edge right -> up-right): `TURN_STAB` (`gripRturn`, `gripLturn`).
- * - Second half of twist, diagonal rip, settle, and blood shake (edge up -> up-left): `TURN_RIP` (`gripR`, `gripLturn`).
- * Left hand stays locked on `gripLturn` for the entire scene (`gripErrL = 0`).
+ * - Stab & start of twist (edge right -> up-right): `TURN_STAB` (`gripRturn`, `gripLturn`).
+ * - End of twist, diagonal rip, settle, and blood shake (edge up -> up-left): `TURN_RIP` (`gripR`, `gripLturn`).
+ * Left hand stays locked on `gripLturn` for the entire scene (`gripErrL = 0`). During `REGIP_FROM..REGIP_TO` (~4 frames
+ * at peak lateral saw), the left hand carries the blade while the right hand smoothly rolls 180 deg around the hilt.
  */
 export const TURN_STAB: KatanaTurn = { R: true, L: true };
 export const TURN_RIP: KatanaTurn = { R: false, L: true };
 export const HOLD: ShakeHold = { R: false, L: true };
 const TURN_STAB_RIGHT: KatanaTurn = { R: true };
-/** Midpoint of the 135 deg twist where the right hand transitions from `gripRturn` to `gripR` during peak lateral saw. */
+/** Midpoint fallback time (used by the stand-in `armCheck` without `execHands`) and smooth 4-frame regrip window. */
 export const TWIST_REGIP = 0.630;
+export const REGIP_FROM = 0.595;
+export const REGIP_TO = 0.665;
 
 /** Left hand joins the hilt low in the bottom-right while loading the stab. */
 export const LEFT_FROM = 0.18;
@@ -265,11 +270,11 @@ export const PARAMS = {
   chestTh: rad(10),
   killTh: rad(20),
   ripFwd: 0.015,
-  ripStopOn: [-0.10, 0.50] as readonly [number, number],
-  ripStopTh: rad(50),
+  ripStopOn: [-0.17, 0.41] as readonly [number, number],
+  ripStopTh: rad(48),
   /** Small organic recoil/settle in the rip plane after 0.90 (never a dead freeze, stays slow & roll-free). */
-  settleB: -0.012,
-  settleTh: rad(-1.8),
+  settleB: -0.018,
+  settleTh: rad(-2.0),
 } as const;
 
 /** Ease-in exponent so `u(0.5) = WIND_GAP / thrustTravel`: point meets his belly skin at exactly t = IN (0.42). */
@@ -516,7 +521,57 @@ const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
 const _tearA = new THREE.Vector3();
 const _tearB = new THREE.Vector3();
+const _qGuard = new THREE.Quaternion();
+const _pTurn = new THREE.Vector3();
+const _qTurn = new THREE.Quaternion();
+const _pPlain = new THREE.Vector3();
+const _qPlain = new THREE.Quaternion();
+const _qTurnInv = new THREE.Quaternion();
+const _qDelta = new THREE.Quaternion();
+const _qRot = new THREE.Quaternion();
+const _hiltAxis = new THREE.Vector3();
+const _hiltMid = new THREE.Vector3();
+const _hiltOff = new THREE.Vector3();
 let stopped = false;
+
+interface RegripHands {
+  R: { shown: boolean; position: THREE.Vector3; quaternion: THREE.Quaternion; pose: Float32Array };
+  L: { shown: boolean; position: THREE.Vector3; quaternion: THREE.Quaternion; pose: Float32Array };
+  setProp(id: 'katana', hand: 'L' | 'R', show: boolean, socket?: string): void;
+  placeProp(id: 'katana', socket: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void;
+  gripTarget(id: 'katana', socket: string, outP: THREE.Vector3, outQ: THREE.Quaternion): void;
+}
+
+/**
+ * Smoothly rolls the right hand 180 deg around the hilt axis (`gripRturn` -> `gripR`) over `REGIP_FROM..REGIP_TO`
+ * (~4 frames at peak lateral saw) while the left hand carries the blade rigidly on `gripLturn` (`gripErrL = 0`).
+ * Fingers briefly relax mid-roll and close back onto `HANDS.hilt`, eliminating any 1-frame knuckle flip.
+ */
+function blendRegrip(hands: RegripHands, pose: BladePose, u: number): void {
+  guardFrame(pose.dir, pose.edge, _qGuard);
+  hands.setProp('katana', 'L', true, 'gripLturn');
+  hands.placeProp('katana', 'guard', pose.guard, _qGuard);
+  hands.L.shown = true;
+  hands.L.pose.set(HANDS.hilt);
+  hands.gripTarget('katana', 'gripRturn', _pTurn, _qTurn);
+  hands.gripTarget('katana', 'gripR', _pPlain, _qPlain);
+  // Exact shared hilt axis between `gripRturn` and `gripR` (180 deg apart), signed along `pose.dir` for the straight-wrist arc.
+  _qDelta.copy(_qPlain).multiply(_qTurnInv.copy(_qTurn).invert());
+  _hiltAxis.set(_qDelta.x, _qDelta.y, _qDelta.z);
+  if (_hiltAxis.lengthSq() > 1e-8) _hiltAxis.normalize();
+  else _hiltAxis.copy(pose.dir);
+  if (_hiltAxis.dot(pose.dir) < 0) _hiltAxis.negate();
+  _qRot.setFromAxisAngle(_hiltAxis, Math.PI * u);
+  hands.R.shown = true;
+  _hiltMid.addVectors(_pTurn, _pPlain).multiplyScalar(0.5);
+  _hiltOff.subVectors(_pTurn, _hiltMid).applyQuaternion(_qRot);
+  hands.R.position.addVectors(_hiltMid, _hiltOff);
+  hands.R.quaternion.copy(_qRot).multiply(_qTurn);
+  const open = 0.45 * Math.sin(Math.PI * u);
+  for (let i = 0; i < hands.R.pose.length; i++) {
+    hands.R.pose[i] = HANDS.hilt[i]! * (1 - open) + HANDS.relaxed[i]! * open;
+  }
+}
 
 function begin(api: SceneApi): void {
   frameRead = false;
@@ -566,9 +621,20 @@ function frame(api: SceneApi, t: number): void {
       stopped = true;
     }
     api.katana.clip(t >= IN && t < UNCLIP ? clipAt(_pose, _f) : null);
-    if (t < LEFT_ON) api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', TURN_STAB_RIGHT);
-    else if (t < TWIST_REGIP) api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'two', TURN_STAB);
-    else api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'two', TURN_RIP);
+    if (t < LEFT_ON) {
+      api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'one', TURN_STAB_RIGHT);
+    } else if (t < REGIP_FROM) {
+      api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'two', TURN_STAB);
+    } else if (t < REGIP_TO) {
+      const execHands = api.ctx?.viewmodel?.execHands as unknown as RegripHands | undefined;
+      if (execHands && execHands.R === (api.hand('R') as unknown)) {
+        blendRegrip(execHands, _pose, inOut(seg(t, REGIP_FROM, REGIP_TO)));
+      } else {
+        api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'two', t < TWIST_REGIP ? TURN_STAB : TURN_RIP);
+      }
+    } else {
+      api.katana.pose(_pose.guard, _pose.dir, _pose.edge, 'two', TURN_RIP);
+    }
     return;
   }
   // 4c. Settle high in the top-left (0.90..1.10) with small organic recoil in eye space (zero roll as camera eases level).
@@ -594,6 +660,7 @@ const CALL = {
   drip: 'gutrip:drip',
   twist: 'gutrip:twist',
   tear: 'gutrip:tear',
+  precut: 'gutrip:precut',
   trailOn: 'gutrip:trailOn',
   crescent: 'gutrip:crescent',
   rip: 'gutrip:rip',
@@ -680,6 +747,10 @@ function cue(api: SceneApi, name: string): void {
       }
       break;
     }
+    case CALL.precut:
+      // Stage the banana peel across the frames before KILL (0.86) so the kill frame stays cheap.
+      api.precut([SLICE], { hinge: GORE_RIP_OPTS.hinge, reveal: GORE_RIP_OPTS.reveal });
+      break;
     case CALL.trailOn:
       api.katana.trail(true);
       break;
@@ -730,10 +801,14 @@ function end(api: SceneApi): void {
 // The scene
 // ---------------------------------------------------------------------------------------------
 
-/** Fists up beside his head, elbows back and down (`flare` 0: never scarecrow arms). */
-const HANDS_UP = { hands: 1, x: 0.14, y: 0.44, z: 0.06, flare: 0 } as const;
+/** Frightened defensive hands raised in front of his upper chest/chin, elbows tucked down and in (`flare` 0: never scarecrow arms). */
+const HANDS_UP = { hands: 1, x: -0.10, y: 0.00, z: 0.44, flare: 0 } as const;
+/** Flinches back as the stab loads; hands pull defensively inward with elbows tight against his ribs. */
+const HANDS_FLINCH = { hands: 1, x: -0.12, y: -0.06, z: 0.38, flare: 0 } as const;
+/** Smooth mid-lowering guard toward his abdomen (`y <= 0` keeps IK pole strictly below shoulder height, zero elbow flare). */
+const HANDS_GUARD = { hands: 1, x: -0.08, y: -0.16, z: 0.34, flare: 0 } as const;
 /** Both hands clutching his belly/the blade, elbows tucked (`flare` 0). */
-const HANDS_BELLY = { hands: 1, x: 0.03, y: -0.28, z: 0.28, flare: 0 } as const;
+const HANDS_BELLY = { hands: 1, x: -0.04, y: -0.28, z: 0.30, flare: 0 } as const;
 
 const WAIT_L = { palm: [0.3, 0.2, -0.9], fingers: [0.2, 0.9, -0.3] } as const;
 const WAIT_R = { palm: [-0.3, 0.2, -0.9], fingers: [-0.2, 0.9, -0.3] } as const;
@@ -762,6 +837,7 @@ const cues: readonly Cue[] = [
   { t: 0.58, sound: 'vox_scream', pitch: 1.05, volume: 0.85 },
   { t: TEAR_AT, shake: 0.18 },
   { t: TEAR_AT, call: CALL.tear },
+  { t: PRE_CUT, call: CALL.precut },
   { t: 0.74, sound: 'gear_rustle', volume: 0.6 },
   { t: RIP_START, sound: 'sword_swing', pitch: 0.78 },
   { t: RIP_START, call: CALL.trailOn },
@@ -807,19 +883,18 @@ const scene: ExecScene = {
   right,
   props: [{ t: SHOW, prop: 'katana', hand: 'R', show: true, socket: 'gripRturn' }, shakeHide(SHAKE_AT)],
   victim: [
-    // Frightened, hands up near his head (flare 0: never scarecrow arms).
-    { t: 0.06, shape: { ...HANDS_UP, bend: -0.04, head: -0.10, tremble: 1.8 }, rate: 16 },
-    // Flinches back as the player loads the stab.
-    { t: 0.26, shape: { ...HANDS_UP, bend: -0.10, head: -0.18, tremble: 2.0 }, rate: 14, pull: -0.02 },
-    { t: THRUST, shape: { ...HANDS_UP, bend: -0.10, head: -0.18, tremble: 2.2 }, rate: 14, pull: -0.02 },
+    // Frightened, hands raised defensively in front of chest/chin (t=0.01 avoids a FLAT drop before 0.06; flare 0).
+    { t: 0.01, shape: { ...HANDS_UP, bend: -0.08, head: -0.14, tremble: 1.8 }, rate: 14 },
+    // Flinches back as the player loads the stab; hands draw inward/down with elbows tucked at his ribs.
+    { t: 0.24, shape: { ...HANDS_FLINCH, bend: -0.12, head: -0.18, tremble: 2.0 }, rate: 12, pull: -0.02 },
+    { t: 0.35, shape: { ...HANDS_GUARD, bend: 0.02, head: 0.00, tremble: 1.8 }, rate: 14, pull: -0.02 },
     // Doubles over the blade; hands grab at it.
-    { t: IN, shape: { ...HANDS_BELLY, bend: 0.30, head: 0.22, tremble: 1.4 }, rate: 24, pull: THRUST_PULL },
-    // Shaking with the blade buried in him.
-    { t: TWIST_START, shape: { ...HANDS_BELLY, bend: 0.32, head: 0.24, tremble: 2.8 }, rate: 14, pull: THRUST_PULL },
-    // Screams as the blade twists and tears open his lower stomach.
-    { t: TEAR_AT, shape: { ...HANDS_BELLY, bend: 0.36, head: -0.18, claw: 0.8, tremble: 3.0 }, rate: 20, pull: THRUST_PULL },
-    // Sagging, still upright (root still for the last 0.10 s before KILL = 0.86).
-    { t: 0.75, shape: { ...HANDS_BELLY, bend: 0.24, head: 0.26, claw: 0.5, tremble: 2.2 }, rate: 12, pull: THRUST_PULL },
+    { t: IN, shape: { ...HANDS_BELLY, bend: 0.30, head: 0.22, tremble: 1.4 }, rate: 18, pull: THRUST_PULL },
+    // Shaking with the blade buried in him, then screaming as the blade twists and tears open his stomach.
+    { t: TWIST_START, shape: { ...HANDS_BELLY, bend: 0.32, head: -0.12, claw: 0.5, tremble: 2.4 }, rate: 18, pull: THRUST_PULL },
+    // Screams on tear, then settles into a stunned sag before PRE_CUT (0.72) so every staged precut check matches his pose.
+    { t: TEAR_AT, shape: { ...HANDS_BELLY, bend: 0.28, head: -0.06, claw: 0, tremble: 0.2 }, rate: 36, pull: THRUST_PULL },
+    { t: 0.69, shape: { ...HANDS_BELLY, bend: 0.26, head: 0.08, claw: 0, tremble: 0.15 }, rate: 48, pull: THRUST_PULL },
   ],
   cues,
   kill: {
