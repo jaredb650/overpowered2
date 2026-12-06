@@ -253,7 +253,7 @@ export const KATANA = {
       name: 'CLEAVE',
       swing: {
         move: 'cleave', seconds: 0.5, impact: 0.36, mult: 2.6, sweep: [0, -1], reach: 2.8, arc: 1.7, width: 0.4, force: 170,
-        shake: 0.06, hitStop: 0.08, killStop: 0.13, kick: [-0.05, 0, 0.004], fov: -3, sound: 'katana_cleave',
+        shake: 0.06, hitStop: 0.08, killStop: 0.13, lean: [0.012, 0, 0], kick: [-0.05, 0, 0.004], fov: -3, sound: 'katana_cleave',
       },
     },
     // Three slashes, then a stab: a full turn, everything around.
@@ -268,7 +268,7 @@ export const KATANA = {
     wave: {
       name: 'FLYING SLASH',
       swing: {
-        move: 'wave', seconds: 0.42, impact: 0.12, mult: 1.2, sweep: [-1, 0.06], reach: 2.2, arc: 2.5, width: 0.5,
+        move: 'wave', seconds: 0.42, impact: 0.4, mult: 1.2, sweep: [-1, 0.06], reach: 2.2, arc: 2.5, width: 0.5,
         shake: 0.03, hitStop: 0.04, killStop: 0.07, kick: [-0.012, -0.035, 0.02], fov: 2.5, sound: 'katana_wave',
       },
     },

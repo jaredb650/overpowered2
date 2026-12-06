@@ -41,7 +41,7 @@ const MOVES = {
   stab: [0.4, 80 / 400],
   cleave: [0.5, 0.36],
   spin: [0.5, 60 / 500],
-  wave: [0.42, 50 / 420],
+  wave: [0.42, 0.4],
   flurry: [0.55, 0],
 };
 
@@ -59,6 +59,14 @@ function schedule() {
     move(0.1, 'light1');
     move(0.35, 'light2');
     move(0.65, 'light3');
+  } else if (KAT === 'combo-cleave') {
+    move(0.1, 'light1'); move(0.35, 'light2'); move(0.65, 'cleave');
+  } else if (KAT === 'combo-spin') {
+    move(0.1, 'light1'); move(0.35, 'light2'); move(0.65, 'light3'); move(1.0, 'spin');
+  } else if (KAT === 'combo-wave') {
+    move(0.1, 'stab'); move(0.36, 'stab'); move(0.62, 'wave');
+  } else if (KAT === 'combo-flurry') {
+    move(0.1, 'light1'); move(0.35, 'stab'); move(0.61, 'flurry');
   } else if (MOVES[KAT]) {
     move(0.1, KAT);
   } else if (KAT === 'guard') {

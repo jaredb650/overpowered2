@@ -373,11 +373,10 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   shown one frame behind the rig until its blow lands, exactly at its contact pose on the frame `a.contact` starts (the
   single-player hit-stop then freezes that picture), and gives the time back over 120 ms after the rig's drag. A blade
   that meets a body late in the cut (a lunge arriving) is left where it is.
-- **Cleave, flying slash, tornado** are on the solver too: the cleave is a cut in a near-vertical plane from a pivot at
-  the brow (hands down from the top of the screen, wrists throwing the blade over; it stops in the floor; the one cut
-  whose blade may stand up); the flying slash is swing 3's cut after a short gather; the tornado is swing 3's lever
-  carried the whole way round (`SPIN_TURN`, `spinPose`), the blade level and trailing the hands with its edge leading all
-  the way, twice across the front, let go and whipped through as the turn stops.
+- **Cleave, flying slash, tornado** are on the solver too (rebuilt 2026-12-05, plan `docs/proposals/katana-combo-moves.md`):
+  - **Cleave** (`CLEAVE_CUT`, `SWINGS.cleave`, 500 ms): upright cutting plane (`side [0,1,0]`, `off [0.3,0,0]`, `aim 1.25`, `pivot [-0.25,-0.05]`, `hilt [[0.56,0.022],[0.59,-0.14],[0.60,-0.175]]`, `blade [60,-18,-22]`). `hilt[0]` sits at `0.022` (lowered four 2 % steps from `0.07` so the open left-sleeve cuff exits cleanly off the bottom edge at HIGH). Beats: HIGH by 80 ms (`cock 0.16`), creeps back 2° (`creepBack`) to 128 ms (`load 0.256`), slams to PLANTED at 180 ms (`hit 0.36`, `stop 0.38`, `settle 0.41`), shudders (`0.014`, fading out 0.56–0.64) while held stuck, then pulls straight back 0.12 m along `-blade` with no turn from 0.8 to 1.0 (400–500 ms) so the floor's wet ring holds still on screen. Click adds a 0.7° upward `lean` (`[0.012,0,0]`).
+  - **Tornado** (`SPIN_TURN`, `SPIN_RAISED`, `SPIN_RAISED_OVER`, `spinPose`, 500 ms): swing 3's lever carried twice round (720°), three level front crossings at 60, 160 and 260 ms (`SPIN_LAST = 260`, `SPIN_LAST_STOP = 308`; blow still at 60 ms, `impact 0.12`), blade trailing the hands with its edge leading and let go to whip through only after the third pass (260–308 ms). From 308 to 380 ms `slerpPose` (`outCubic`) stands the blade up about the edge's axis to `SPIN_RAISED` (`[-0.185,-0.219,-0.58,1.328,0.307,-2.208]`, flat to the eye on the left), overshoots 3° to `SPIN_RAISED_OVER` and settles 380–420 ms, held to 500 ms. Steel smear runs on the three front crossings (34–90, 137–190, 237–308 ms).
+  - **Flying slash** (`WAVE_CUT`, `SWINGS.wave`, 420 ms): swing 3's plane (`side [1,0,0]`, `off [0,-0.23,0]`, `aim 1.65`, `pivot [-0.4,0]`, `hilt [[0.59,-0.18],[0.70,0.33],[0.68,0.39]]`, `blade [76,56,42]`). Hit share moved from 0.12 (50 ms) to `0.4` (168 ms): gathers low right by 40 ms (`cock 40/420`), creeps back 1.6° (`creepBack`) to 120 ms (`load 120/420`) while blade heat rises 0→1, snaps across to RELEASE at 168 ms, brakes at HELD (`42°`, `stop 200/420`, `settle 230/420`) instead of whipping through, with a 1 cm shudder (200–280 ms) as heat falls 1→0.2 by 250 ms and 0 by 420 ms.
 - **The stab** is a thrust, not a cut: the hilt only moves along one line (`STAB_HILT` to `STAB_AIM`), which ends on the
   crosshair. The move is 0.4 s (katana-all, 2026-12-05: 0.26 s could not hold a killed body on the blade long enough to
   read). It is drawn back 0.6 m down the line by 34 ms (owner, 2026-12-05: twice the first build's 0.3, "pull it back
@@ -388,15 +387,21 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
   ahead of the eye, the arms thrown straight out (0.65 m at the air, where it drives on 15 cm, holds, and draws back on
   the clock: `in`, `hold`, `out`). The rig's arms were already at their full length there (its shoulders slide to keep
   them so); the longer thrust is what brings the straight forearms into view. While buried the hilt is levered 3.6 cm
-  about the wound (the wrench: the blade turns in him, never about its length). The flurry's six stabs are thrusts on
-  lines of their own round the crosshair.
+  about the wound (the wrench: the blade turns in him, never about its length).
+- **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
+  stab 1 reaches "out" at 32 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
+  `stick` 14 ms, then `slerpPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
+  drives 0.14 m deeper by 490 ms (`driveTo`) with a 6 mm shudder, and pulls back by `_stab.peak - a.sink` as the game
+  withdraws a buried blade so the steel in view never grows while the hands stand still.
 - Hard contact (`a.contactKind === 'hard'`) adds a 2 cm damped shudder over 100 ms on top of the rig's drag. The blade
   shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
 - **Measured, not judged by eye alone.** `swordCut.test.ts` holds the rules as numbers on the clip itself: hand travel,
   the flat never leading, in plane, no roll, the edge within 25 degrees of straight at the target wound up and turning
   under 15 to contact, the blade 30 to 70 degrees off the line of sight as it lands, 40 % of the screen's width long,
   level on the flat cut (under 15 degrees on screen, under 20 all through the strike) and 25 to 60 on the other two,
-  speeds, the bite, the stab's line and its hands against a buried length on any clock. `KAT_LOG=1` on either proof
+  speeds, the bite, the stab's line and its hands against a buried length on any clock, plus all four combo moves (cleave
+  HIGH/PLANTED/pull-out, tornado 3 passes + RAISED edge-axis stand-up, wave GATHER/RELEASE/HELD/no whip-through, flurry
+  6 tips/sides/travel/sink pull-out). `KAT_LOG=1` on either proof
   script prints the sword's pose each frame and `node tools/scripts/katana-measure.mjs <sheet>.json` turns that into the
   same numbers from the page or the game. `KAT=poses KAT_POSES=<file.json>` on `katana-sheets.mjs` shows given poses as
   stills (the clip's `clipProbe`), for judging a pose before it is in a move.
@@ -404,7 +409,7 @@ hands that stood still ("twisting his wrists from the middle") and let the flat 
 **Sword files and hooks** (katana makeover; plan `docs/proposals/katana-animation.md`, hook names fixed in
 `docs/proposals/katana-animation-neon-briefs.md`, "The hooks"). `models/sword.ts` holds the model and `swordDef`;
 `swordCut.ts` the cut solver; `swordClip.ts` every move (rest, the three cuts, stab, flurry, spin, wave, cleave, the
-draw) and `KATANA_POSES` (`rest`, `guard`, and `load`/`contact`/`end` for each cut, stab, spin, wave and cleave, worked out
+draw) and `KATANA_POSES` (`rest`, `guard`, and `load`/`contact`/`end` for each cut, stab, spin (plus `raised`), wave and cleave, worked out
 from the arcs: execution scenes start from these, they do not copy them); `swordGuard.ts` the centred guard stance (`windup`, `COCK`, seven whole-arm guard positions) and the anime deflect/parry reaction (`a.deflect`, legacy `a.parry` fallback, `PARRY`);
 `swordSmear.ts` the trail behind the blade (`follow(look)`: the energy blade's blue trail unchanged, `ENERGY_TRAIL`; the
 steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, off the outer half of the blade only and 50 ms long
@@ -425,7 +430,7 @@ root and tip as last drawn). The hooks, each a no-op until something calls it:
   the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
   `uSink`, always off. Reset to 0 on equip.
 - `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
-  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `tornado` 0.12), `lean` during the load, and `kick` on the cut.
+  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `cleave` 0.36, `tornado` 0.12, `wave` 0.4), `lean` during the load (including `cleave` `[0.012, 0, 0]`), and `kick` on the cut.
   `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
 
 **Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK` (`HOME`), a centred
@@ -456,10 +461,10 @@ every buffer before three.js uploads it: a fan shows on the frame of the snap. T
 raises the guard 0.4 s after the press (was 0.26 s).
 
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
-cleave|spin|wave|flurry|guard|stream|energy|sink`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
+cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
 as the game does, `KAT_LOG=1` prints ends, contacts, deflect counts and the sword's pose each frame in the sheet's
-`errors`), `tools/scripts/katana-range.mjs` (the Test Range, `KAT=chain|stab|guard|air`, `KAT_LOG=1`) and
-`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's numbers). Header comments give the commands.
+`errors`), `tools/scripts/katana-range.mjs` (the Test Range, `KAT=chain|stab|guard|air|cleave|tornado|wave|flurry`, `KAT_LOG=1`) and
+`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's and combo moves' numbers). Header comments give the commands.
 
 The sword missing for one frame in a test-page sheet is the capture, not the game: the frame moves from run to run under
 the frozen, seeded clock (about one chain sheet in four, run several at once), and a log inside the page showed the sword

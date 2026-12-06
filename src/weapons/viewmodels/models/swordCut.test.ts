@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Anim } from '../def';
-import { clip, clipPose, KATANA_BEATS, KATANA_CUTS, KATANA_POSES, resetClip, STAB } from './swordClip';
+import { clip, clipPose, KATANA_BEATS, KATANA_CUTS, KATANA_POSES, resetClip, spinAngle, STAB } from './swordClip';
 import { cutPose, cutThrough, solveCut } from './swordCut';
 
 const W = 1440;
@@ -18,7 +18,7 @@ const HZ = 960;
 const DEG = 180 / Math.PI;
 
 /** Seconds and hit share of each move, as the game plays them (weapons/data.ts SWORD.chain, melee/data.ts KATANA). */
-const MOVES = { light1: [0.25, 0.28], light2: [0.3, 0.23], light3: [0.35, 0.29], wave: [0.42, 0.12], cleave: [0.5, 0.36] } as const;
+const MOVES = { light1: [0.25, 0.28], light2: [0.3, 0.23], light3: [0.35, 0.29], wave: [0.42, 0.4], cleave: [0.5, 0.36] } as const;
 type Move = keyof typeof MOVES;
 
 interface Frame { t: number; h: THREE.Vector3; q: THREE.Quaternion; b: THREE.Vector3; e: THREE.Vector3 }
@@ -334,3 +334,204 @@ describe('the stab', () => {
     }
   });
 });
+
+function pct(v: THREE.Vector3): readonly [number, number] {
+  const p = screen(v);
+  return [(p.x / W) * 100, (p.y / H) * 100];
+}
+
+function expectPct(got: readonly [number, number], want: readonly [number, number], tol: number): void {
+  expect(Math.abs(got[0] - want[0])).toBeLessThanOrEqual(tol);
+  expect(Math.abs(got[1] - want[1])).toBeLessThanOrEqual(tol);
+}
+
+describe('the cleave', () => {
+  it('hits HIGH and PLANTED within 2 %, stays in its plane with no roll, and pulls straight back 0.12 m', () => {
+    const fr = play('cleave', 'light2');
+    const msAt = (ms: number) => fr[Math.round((ms / 1000) * HZ) + 1]!;
+    const high = msAt(80);
+    const load = msAt(128);
+    const planted = msAt(180);
+    // Kept HIGH lowered four 2% steps from (84, 38) to (84, 46) to remove the open left sleeve cuff from the bottom edge.
+    expectPct(pct(high.h), [84, 46], 2);
+    expectPct(pct(high.h.clone().addScaledVector(high.b, 0.112)), [86, 26], 2);
+    expectPct(pct(planted.h), [80, 73], 2);
+    expect(pct(planted.h)[1] - pct(load.h)[1]).toBeGreaterThanOrEqual(30);
+    const pGuard = screen(planted.h.clone().addScaledVector(planted.b, 0.112));
+    const pTip = screen(planted.h.clone().addScaledVector(planted.b, 0.98));
+    expectPct([(pTip.x / W) * 100, (pTip.y / H) * 100], [47, 89], 2);
+    expect(pGuard.distanceTo(pTip) / H).toBeGreaterThan(0.38);
+
+    // In its plane within 0.01 deg and roll under 1 deg from 128 to 190 ms.
+    const n = new THREE.Vector3(...KATANA_CUTS.cleave.n);
+    const i0 = Math.round(0.128 * HZ) + 2;
+    const i1 = Math.round(0.19 * HZ);
+    let twist = 0;
+    for (let i = i0; i < i1; i++) {
+      const f = fr[i]!;
+      const g = fr[i + 1]!;
+      expect(Math.abs(Math.asin(f.b.dot(n))) * DEG).toBeLessThan(0.01);
+      const rel = g.q.clone().multiply(f.q.clone().invert());
+      if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w);
+      twist += 2 * Math.atan2(new THREE.Vector3(rel.x, rel.y, rel.z).dot(f.b), rel.w) * DEG;
+    }
+    expect(Math.abs(twist)).toBeLessThan(1);
+
+    // Pull-out (400 to 500 ms): blade direction unchanged (< 0.1 deg), hilt moves 0.12 m straight back along blade.
+    const pull0 = fr[Math.round(0.4 * HZ)]!;
+    const pull1 = fr[fr.length - 1]!;
+    for (let i = Math.round(0.4 * HZ); i < fr.length; i++) {
+      expect(fr[i]!.b.angleTo(pull0.b) * DEG).toBeLessThan(0.1);
+    }
+    expect(pull1.h.distanceTo(pull0.h)).toBeCloseTo(0.12, 3);
+    expect(pull1.h.clone().sub(pull0.h).normalize().dot(pull0.b)).toBeCloseTo(-1, 4);
+  });
+});
+
+describe('the tornado', () => {
+  function playSpin(): Frame[] {
+    resetClip();
+    const a = new Anim();
+    a.dt = 1 / HZ;
+    a.swing = 'light3';
+    a.swingSeconds = 0.35;
+    a.impact = 0.29;
+    for (let i = 0; i / HZ <= 0.35; i++) step(a, i / HZ / 0.35);
+    a.swing = 'spin';
+    a.swingSeconds = 0.5;
+    a.impact = 0.12;
+    const out: Frame[] = [];
+    for (let i = 0; i / HZ <= 0.5 + 1e-9; i++) {
+      step(a, i / HZ / 0.5);
+      out.push(frame(i / HZ));
+    }
+    return out;
+  }
+
+  it('hits 0, 360 and 720 degrees at 60, 160 and 260 ms, reaches RAISED by 380 ms, and stands up about its edge', () => {
+    expect(spinAngle(60) * DEG).toBeCloseTo(0, 3);
+    expect(spinAngle(160) * DEG).toBeCloseTo(360, 3);
+    expect(spinAngle(260) * DEG).toBeCloseTo(720, 3);
+
+    const fr = playSpin();
+    const raised = fr[Math.round(0.38 * HZ)]!;
+    const want = KATANA_POSES.spin.raised;
+    expect(raised.h.distanceTo(new THREE.Vector3(want[0], want[1], want[2]))).toBeLessThan(1e-3);
+    const qWant = new THREE.Quaternion().setFromEuler(new THREE.Euler(want[3], want[4], want[5], 'XYZ'));
+    expect(raised.q.angleTo(qWant) * DEG).toBeLessThan(0.5);
+
+    // Rotation axis from the cut's end (308 ms) to RAISED is within 5 degrees of the end pose's edge.
+    const end = fr[Math.round(0.308 * HZ)]!;
+    const rel = qWant.clone().multiply(end.q.clone().invert());
+    if (rel.w < 0) rel.set(-rel.x, -rel.y, -rel.z, -rel.w);
+    const axis = new THREE.Vector3(rel.x, rel.y, rel.z).normalize();
+    const offEdge = Math.min(axis.angleTo(end.e) * DEG, axis.angleTo(end.e.clone().negate()) * DEG);
+    expect(offEdge).toBeLessThan(5);
+
+    // Held still from 420 to 500 ms.
+    for (let i = Math.round(0.42 * HZ); i < fr.length - 1; i++) expect(speed(fr, i)).toBeLessThan(0.5);
+  });
+});
+
+describe('the flying slash', () => {
+  it('hits GATHER, RELEASE and HELD within 2 %, stays still in its holds, stays level, and never whips through', () => {
+    const fr = play('wave');
+    const msAt = (ms: number) => fr[Math.round((ms / 1000) * HZ) + 1]!;
+    const gather = msAt(40);
+    const release = msAt(168);
+    const held = msAt(230);
+
+    expectPct(pct(gather.h), [68, 76], 2);
+    expectPct(pct(gather.h.clone().addScaledVector(gather.b, 0.112)), [78, 74], 2);
+    expectPct(pct(release.h), [22, 68], 2);
+    expectPct(pct(release.h.clone().addScaledVector(release.b, 0.112)), [31, 66], 2);
+    expectPct(pct(release.h.clone().addScaledVector(release.b, 0.98)), [71, 54], 2);
+    expectPct(pct(held.h), [18, 69], 2);
+    expectPct(pct(held.h.clone().addScaledVector(held.b, 0.112)), [27, 65], 2);
+    expectPct(pct(held.h.clone().addScaledVector(held.b, 0.98)), [61, 52], 2);
+
+    // Still from 60 to 120 ms and from 240 to 420 ms: under 0.5 deg a frame.
+    for (let i = Math.round(0.06 * HZ); i < Math.round(0.12 * HZ); i++) expect(speed(fr, i)).toBeLessThan(0.5);
+    for (let i = Math.round(0.24 * HZ); i < fr.length - 1; i++) expect(speed(fr, i)).toBeLessThan(0.5);
+
+    // Tilt on screen under 15 deg from 40 to 420 ms; blade never passes 30 deg off the line to the target.
+    const toTarget = new THREE.Vector3(0, 0.24, -1.65).normalize();
+    for (let i = Math.round(0.04 * HZ) + 2; i < fr.length; i++) {
+      const f = fr[i]!;
+      const g = screen(f.h.clone().addScaledVector(f.b, 0.112));
+      const t = screen(f.h.clone().addScaledVector(f.b, 0.98));
+      const tilt = Math.atan2(Math.abs(t.y - g.y), Math.abs(t.x - g.x)) * DEG;
+      expect(tilt).toBeLessThan(15);
+      expect(f.b.angleTo(toTarget) * DEG).toBeGreaterThan(30);
+    }
+  });
+});
+
+describe('the flurry', () => {
+  function playFlurry(sinkAt?: (p: number) => number): Frame[] {
+    resetClip();
+    const a = new Anim();
+    a.dt = 1 / HZ;
+    a.swing = 'stab';
+    a.swingSeconds = 0.26;
+    a.impact = STAB.hit;
+    for (let i = 0; i / HZ <= 0.26; i++) step(a, i / HZ / 0.26);
+    a.swing = 'flurry';
+    a.swingSeconds = 0.55;
+    a.impact = 0;
+    const out: Frame[] = [];
+    for (let i = 0; i / HZ <= 0.55 + 1e-9; i++) {
+      const p = i / HZ / 0.55;
+      a.sink = sinkAt ? sinkAt(p) : 0;
+      step(a, p);
+      out.push(frame(i / HZ));
+    }
+    return out;
+  }
+
+  it('lands six alternating stabs within 1 % of their table points with over 250 px hilt travel between stabs', () => {
+    const fr = playFlurry();
+    const want: readonly (readonly [number, number, number, number])[] = [
+      [25, 52, 53, 1],
+      [92, 47, 48, -1],
+      [183, 53, 47, 1],
+      [275, 48, 53, -1],
+      [367, 51, 46, 1],
+      [458, 50, 50, 1],
+    ];
+    for (let k = 0; k < want.length; k++) {
+      const [ms, tx, ty, side] = want[k]!;
+      const f = fr[Math.round((ms / 1000) * HZ)]!;
+      expectPct(pct(f.h.clone().addScaledVector(f.b, 0.98)), [tx, ty], 1);
+      const hx = pct(f.h)[0];
+      if (side > 0) expect(hx).toBeGreaterThan(50);
+      else expect(hx).toBeLessThan(50);
+      if (k > 0) {
+        const prevMs = want[k - 1]![0];
+        const iStart = Math.round(((prevMs + 16) / 1000) * HZ);
+        const iOut = Math.round((ms / 1000) * HZ);
+        let travel = 0;
+        for (let i = iStart; i < iOut; i++) travel += screen(fr[i]!.h).distanceTo(screen(fr[i + 1]!.h));
+        expect(travel).toBeGreaterThan(250);
+        const fBack = fr[Math.round(((ms - 30) / 1000) * HZ)]!;
+        expect(screen(f.h).distanceTo(screen(fBack.h))).toBeGreaterThan(300);
+      }
+    }
+    // Last stab drives to (58, 63) by 490 ms.
+    const drive = fr[Math.round(0.49 * HZ)]!;
+    expectPct(pct(drive.h), [58, 63], 2);
+  });
+
+  it('pulls the hilt back in step with a falling sink on the last stab', () => {
+    const depth = (p: number) => (p < 458 / 550 ? 0 : p < 0.9 ? 0.3 : 0.3 * (1 - (p - 0.9) / 0.1));
+    const fr = playFlurry(depth);
+    const held = fr[Math.round(0.495 * HZ)]!;
+    const end = fr[fr.length - 1]!;
+    // Visible end stays pinned while hands pull back 0.3 m.
+    const vis0 = held.h.clone().addScaledVector(held.b, 0.98 - 0.3);
+    const vis1 = end.h.clone().addScaledVector(end.b, 0.98);
+    expect(vis1.distanceTo(vis0)).toBeLessThan(0.02);
+    expect(end.h.distanceTo(held.h)).toBeGreaterThan(0.28);
+  });
+});
+
