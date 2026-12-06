@@ -10,7 +10,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
-  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
+  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
   type RadialBand, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
@@ -4313,6 +4313,21 @@ export class Gore implements GoreSystem {
     }
     if (body) this.dropBody(body);
     char.release();
+  }
+
+  /** Extends nearby pre-spray held slices while the player is actively swinging or queuing a katana follow-up. */
+  extendHeldSlices(origin: THREE.Vector3, radius: number): void {
+    this.sliced.extendHeldSlices(origin, radius);
+  }
+
+  /** Returns held, pre-spray sliced bodies within `[origin, range]` and inside the attack cone (`dot >= minDot`). */
+  queryHeldSlices(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[] {
+    return this.sliced.queryHeldSlices(origin, dir, range, minDot);
+  }
+
+  /** Stacks an additional katana cut onto a held, pre-spray sliced body (local visual split, zero co-op traffic). */
+  addSliceCut(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean {
+    return this.sliced.addSliceCut(handle, point, normal, damage);
   }
 
   /**

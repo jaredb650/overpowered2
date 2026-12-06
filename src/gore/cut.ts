@@ -562,10 +562,11 @@ export function cutMesh(
   const aboveCap = buildCap(above, list, outers, holesOf, cap, crossings, -1, skinAbove, cavity);
   const belowCap = buildCap(below, list, outers, holesOf, cap, crossings, 1, skinBelow, cavity);
   const buildLining = cavity !== undefined && cavity.buildLining !== false;
+  const hadLining = buildLining && geometry.groups.some(gr => gr.materialIndex === 2);
 
   return {
-    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining),
-    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining),
+    above: pieces(above, list, aboveCap, weld, count, maxPieces, buildLining, hadLining),
+    below: pieces(below, list, belowCap, weld, count, maxPieces, buildLining, hadLining),
     loops: outers.length,
   };
 }
@@ -938,7 +939,7 @@ function find(parent: Int32Array, i: number): number {
 /** Splits a side into its connected pieces, largest first. */
 function pieces(
   side: Side, list: readonly Attr[], cap: CapInfo, weld: Int32Array | null, sourceCount: number, maxPieces: number,
-  buildLining = false,
+  buildLining = false, hadLining = false,
 ): CutSide[] {
   const n = side.vertexCount;
   if (n === 0 || side.indexCount === 0) return [];
@@ -984,19 +985,19 @@ function pieces(
   for (let i = 0; i < n; i++) if (sizes[i]! > 0) roots.push(i);
   roots.sort((a, b) => sizes[b]! - sizes[a]!);
   const kept = roots.filter((r, i) => i === 0 || (i < maxPieces && sizes[r]! >= MIN_PIECE_TRIANGLES));
-  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining)];
+  if (kept.length === 1) return [finish(side, list, cap, null, 0, rootOf, buildLining, hadLining)];
   // Slivers too small to bother with ride along with the largest piece.
   const slot = new Uint8Array(n);
   kept.forEach((r, i) => {
     slot[r] = i;
   });
-  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining));
+  return kept.map((_, i) => finish(side, list, cap, slot, i, rootOf, buildLining, hadLining));
 }
 
 /** Builds one piece. `slot` is null when the whole side is one piece. */
 function finish(
   side: Side, list: readonly Attr[], cap: CapInfo, slot: Uint8Array | null, which: number, rootOf: Int32Array,
-  buildLining = false,
+  buildLining = false, hadLining = false,
 ): CutSide {
   const posIndex = list.findIndex(a => a.name === 'position');
   const src = side.index;
@@ -1007,6 +1008,7 @@ function finish(
   let vertexCount = 0;
   let skinCount = 0;
   let capCount = 0;
+  let oldCapCount = 0;
   const local = slot ? new Int32Array(side.vertexCount).fill(-1) : null;
   const order = slot ? new Int32Array(side.vertexCount) : null;
   const use = (v: number): number => {
@@ -1035,7 +1037,10 @@ function finish(
       index[write++] = use(src[t + 1]!);
       index[write++] = use(src[t + 2]!);
       if (bucket === 0) skinCount += 3;
-      else capCount += 3;
+      else {
+        capCount += 3;
+        if (bucket === 1) oldCapCount += 3;
+      }
     }
   }
   if (!local) vertexCount = side.vertexCount;
@@ -1203,8 +1208,8 @@ function finish(
   g.addGroup(0, skinCount, 0);
   g.addGroup(skinCount, capCount, 1);
 
-  let hasCavity = false;
-  if (cap.openNodes.length > 0) {
+  let hasCavity = hadLining && (oldCapCount > 0 || capCount === 0);
+  if (!hasCavity && cap.openNodes.length > 0) {
     if (!slot) {
       hasCavity = true;
     } else {
@@ -1286,6 +1291,7 @@ class IntSide {
   pos: Float32Array;
   nor: Float32Array;
   col: Float32Array;
+  part: Uint8Array;
   si: Uint8Array | null;
   sw: Uint8Array | null;
   index: Uint32Array;
@@ -1299,6 +1305,7 @@ class IntSide {
     this.pos = new Float32Array(vertexCap * 3);
     this.nor = new Float32Array(vertexCap * 3);
     this.col = new Float32Array(vertexCap * 3);
+    this.part = new Uint8Array(vertexCap);
     this.si = keepSkin ? new Uint8Array(vertexCap * 4) : null;
     this.sw = keepSkin ? new Uint8Array(vertexCap * 4) : null;
     this.index = new Uint32Array(indexCap);
@@ -1320,6 +1327,9 @@ class IntSide {
     const nc = new Float32Array(nextCap * 3);
     nc.set(this.col);
     this.col = nc;
+    const npart = new Uint8Array(nextCap);
+    npart.set(this.part);
+    this.part = npart;
     if (this.si && this.sw) {
       const nsi = new Uint8Array(nextCap * 4);
       nsi.set(this.si);
@@ -1343,7 +1353,7 @@ class IntSide {
   }
 
   vertex(
-    i: number, srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array,
+    i: number, srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array, srcPart: Uint8Array,
     srcSi: Uint8Array | null, srcSw: Uint8Array | null,
   ): number {
     const m = this.remap[i]!;
@@ -1362,6 +1372,7 @@ class IntSide {
     this.col[o3] = srcCol[s3]!;
     this.col[o3 + 1] = srcCol[s3 + 1]!;
     this.col[o3 + 2] = srcCol[s3 + 2]!;
+    this.part[o] = srcPart[i]!;
     if (this.si && this.sw && srcSi && srcSw) {
       const s4 = i * 4;
       const o4 = o * 4;
@@ -1373,7 +1384,7 @@ class IntSide {
 
   edgeVertex(
     a: number, b: number, t: number, count: number,
-    srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array,
+    srcPos: Float32Array, srcNor: Float32Array, srcCol: Float32Array, srcPart: Uint8Array,
     srcSi: Uint8Array | null, srcSw: Uint8Array | null,
   ): number {
     const key = a < b ? a * count + b : b * count + a;
@@ -1398,6 +1409,7 @@ class IntSide {
     this.col[o3] = srcCol[a3]! + (srcCol[b3]! - srcCol[a3]!) * t;
     this.col[o3 + 1] = srcCol[a3 + 1]! + (srcCol[b3 + 1]! - srcCol[a3 + 1]!) * t;
     this.col[o3 + 2] = srcCol[a3 + 2]! + (srcCol[b3 + 2]! - srcCol[a3 + 2]!) * t;
+    this.part[o] = srcPart[a]!;
     if (this.si && this.sw && srcSi && srcSw) {
       blendSkinWeights(this.si, this.sw, o * 4, srcSi, srcSw, a * 4, b * 4, t);
     }
@@ -1406,7 +1418,7 @@ class IntSide {
 
   addCapVertex(
     px: number, py: number, pz: number, nx: number, ny: number, nz: number,
-    r: number, g: number, b: number, bone = 0,
+    r: number, g: number, b: number, bone = 0, part = 0,
   ): number {
     this.ensureVerts(1);
     const o = this.vertexCount++;
@@ -1420,6 +1432,7 @@ class IntSide {
     this.col[o3] = r;
     this.col[o3 + 1] = g;
     this.col[o3 + 2] = b;
+    this.part[o] = part;
     if (this.si && this.sw) {
       const o4 = o * 4;
       this.si[o4] = bone; this.si[o4 + 1] = 0; this.si[o4 + 2] = 0; this.si[o4 + 3] = 0;
@@ -1624,13 +1637,13 @@ export function cutInterior(
     const loneAbove = dl > 0;
     const near = loneAbove ? above : below;
     const far = loneAbove ? below : above;
-    const n1 = near.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const n2 = near.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const f1 = far.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const f2 = far.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcSi, srcSw);
-    near.tri(near.vertex(lone, srcPos, srcNor, srcCol, srcSi, srcSw), n1, n2, isCranium);
-    const va = far.vertex(o1, srcPos, srcNor, srcCol, srcSi, srcSw);
-    const vb = far.vertex(o2, srcPos, srcNor, srcCol, srcSi, srcSw);
+    const n1 = near.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const n2 = near.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const f1 = far.edgeVertex(lone, o1, t1, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const f2 = far.edgeVertex(lone, o2, t2, count, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    near.tri(near.vertex(lone, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw), n1, n2, isCranium);
+    const va = far.vertex(o1, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
+    const vb = far.vertex(o2, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw);
     far.tri(f1, va, vb, isCranium);
     far.tri(f1, vb, f2, isCranium);
 
@@ -1686,9 +1699,9 @@ export function cutInterior(
     if (sa === sb && sb === sc) {
       const side = sa ? above : below;
       side.tri(
-        side.vertex(a, srcPos, srcNor, srcCol, srcSi, srcSw),
-        side.vertex(b, srcPos, srcNor, srcCol, srcSi, srcSw),
-        side.vertex(c, srcPos, srcNor, srcCol, srcSi, srcSw),
+        side.vertex(a, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
+        side.vertex(b, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
+        side.vertex(c, srcPos, srcNor, srcCol, srcPart, srcSi, srcSw),
         isCranium,
       );
     } else if (sa === sb) {
@@ -1788,13 +1801,14 @@ function buildInteriorCaps(
   const fz = plane.nz * facing;
   let emitted = 0;
   let curBone = 0;
+  let curPart = 0;
 
   const add = (x: number, y: number, r: number, g: number, b: number, lift: number): number =>
     side.addCapVertex(
       plane.px + plane.ux * x + plane.vx * y + fx * lift,
       plane.py + plane.uy * x + plane.vy * y + fy * lift,
       plane.pz + plane.uz * x + plane.vz * y + fz * lift,
-      fx, fy, fz, r, g, b, curBone,
+      fx, fy, fz, r, g, b, curBone, curPart,
     );
 
   const face = (a: number, b: number, c: number): void => {
@@ -1847,6 +1861,7 @@ function buildInteriorCaps(
   for (const outer of outers) {
     const { x, y, part } = outer;
     curBone = outer.bone;
+    curPart = part;
     const n = x.length;
     if (n < 3) continue;
     let cx = 0, cy = 0;
@@ -1984,6 +1999,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     const pos = new Float32Array(n * 3);
     const nor = side.nor.subarray(0, n * 3).slice();
     const col = side.col.subarray(0, n * 3).slice();
+    const partArr = side.part.subarray(0, n).slice();
     const uv = new Float32Array(n * 2);
     for (let i = 0, o3 = 0, o2 = 0; i < n; i++, o3 += 3, o2 += 2) {
       const lx = side.pos[o3]! - ox;
@@ -1999,6 +2015,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aPart', new THREE.BufferAttribute(partArr, 1));
     g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
     if (side.si && side.sw) {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(side.si.subarray(0, n * 4).slice(), 4));
@@ -2116,6 +2133,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     const pArr = new Float32Array(vn * 3);
     const nArr = new Float32Array(vn * 3);
     const cArr = new Float32Array(vn * 3);
+    const partArr = new Uint8Array(vn);
     const uArr = new Float32Array(vn * 2);
     const siArr = side.si && side.sw ? new Uint8Array(vn * 4) : null;
     const swArr = side.si && side.sw ? new Uint8Array(vn * 4) : null;
@@ -2135,6 +2153,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
       cArr[d3] = side.col[s3]!;
       cArr[d3 + 1] = side.col[s3 + 1]!;
       cArr[d3 + 2] = side.col[s3 + 2]!;
+      partArr[j] = side.part[sv]!;
       uArr[j * 2] = (lx + lz) * 4;
       uArr[j * 2 + 1] = ly * 4;
       if (siArr && swArr && side.si && side.sw) {
@@ -2148,6 +2167,7 @@ function assignInteriorToSides(side: IntSide, outerSides: readonly CutSide[]): (
     g.setAttribute('position', new THREE.BufferAttribute(pArr, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nArr, 3));
     g.setAttribute('color', new THREE.BufferAttribute(cArr, 3));
+    g.setAttribute('aPart', new THREE.BufferAttribute(partArr, 1));
     g.setAttribute('uv', new THREE.BufferAttribute(uArr, 2));
     if (siArr && swArr) {
       g.setAttribute('skinIndex', new THREE.BufferAttribute(siArr, 4));
