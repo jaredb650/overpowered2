@@ -866,6 +866,10 @@ export interface GoreSystem extends GameSystem {
    * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
    */
   queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
+  /** Execution `faceDent` punch: knocks off headgear, swaps in the prebuilt caved-in face, pops left eyeball gib, returns dangling right eye mesh. */
+  dentFace?(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null;
+  /** Execution `faceDent` knee burst: replaces head with custom kneeStump, launches skull/brain/eye pieces up and back, pours blood. */
+  kneeBurstHead?(char: CharacterInstance, dir: THREE.Vector3, danglingEye?: THREE.Object3D | null): boolean;
   clear(): void;
 }
 

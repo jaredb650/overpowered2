@@ -588,6 +588,10 @@ export interface ViewmodelRig extends GameSystem {
   readonly execHands?: ExecHands;
   /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
   toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
+  /** Poses the first-person right leg as a knee strike landing its kneecap at `kneecapView` (view space). */
+  poseExecKnee?(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3): void;
+  /** Releases any execution leg override and hides the first-person leg rig. */
+  clearExecLeg?(): void;
 }
 
 export interface ShotSpec {

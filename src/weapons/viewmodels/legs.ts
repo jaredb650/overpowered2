@@ -159,6 +159,7 @@ export class Legs {
   private dip = 0;
   private readonly frame: KickFrame = { t: 0, u: 0, duration: 0, hitT: -1, time: 0, variant: 0, aim: 0 };
   private readonly out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
+  private execOverride = false;
 
   constructor(kit: Kit) {
     this.root.name = 'legs';
@@ -176,8 +177,52 @@ export class Legs {
     this.root.visible = false;
   }
 
+  /**
+   * Poses the right leg as a knee strike in view space: thigh near level, shin tucked down, kneecap pad leading
+   * straight onto `kneecapView`. Writes the resulting exact kneecap-front position (view space) into `outKneecapView`.
+   */
+  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3): void {
+    this.execOverride = true;
+    this.root.visible = true;
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    setLegVisible(this.legs[0]!, false);
+    setLegVisible(this.legs[1]!, true);
+    // The knee pad sits +0.052 m along shin +Y (which faces forward -Z) and -0.02 m along shin -Z (down).
+    // Offset knee joint back by +0.052 m in +Z so the front face of the kneecap lands squarely on `kneecapView`.
+    const kx = kneecapView.x;
+    const ky = kneecapView.y + 0.014;
+    const kz = kneecapView.z + 0.052;
+    // Thigh angled up from bottom-right (length ≈ THIGH = 0.44): hip stays well below the camera near-plane at contact.
+    _h.set(kx + 0.17, ky - 0.27, kz + 0.31);
+    // Shin hanging down and tucked slightly back (length ≈ SHIN = 0.43).
+    _a.set(kx + 0.04, ky - 0.42, kz + 0.085);
+    // Pole straight forward (-Z) and slightly up so kneecap (+Y of shin) leads cleanly into the face.
+    _pole.set(0.06, 0.24, -0.969);
+    _toe.set(0.02, -0.82, 0.572);
+    this.place(this.legs[1]!, _h, _a, _pole, _toe);
+    // Rigidly align the solved leg so the leading face of the kneecap pad lands squarely on `kneecapView`.
+    const leg = this.legs[1]!;
+    _k.set(0, 0.052, -0.02).applyQuaternion(leg.shin.quaternion).add(leg.shin.position);
+    _d.subVectors(kneecapView, _k);
+    leg.thigh.position.add(_d);
+    leg.shin.position.add(_d);
+    leg.boot.position.add(_d);
+    if (outKneecapView) {
+      outKneecapView.set(0, 0.052, -0.02).applyQuaternion(leg.shin.quaternion).add(leg.shin.position);
+    }
+  }
+
+  /** Releases any execution leg override and hides the legs rig. */
+  clearExecLeg(): void {
+    if (!this.execOverride) return;
+    this.execOverride = false;
+    this.root.visible = false;
+  }
+
   /** Starts a first-person leg strike animation over `seconds`; `variant` picks the shape of a move that has more than one. */
   kick(move: KickMove, seconds: number, variant = 0): void {
+    this.execOverride = false;
     this.kickMove = move;
     this.kickTime = 0;
     this.kickDuration = Math.max(seconds, 0.12);
@@ -200,6 +245,7 @@ export class Legs {
 
   /** Cancels any kick/stomp animation in progress (e.g. holster or reset). */
   cancelKick(): void {
+    this.execOverride = false;
     this.kickMove = null;
     this.kickTime = 0;
     this.kickDuration = 0;
@@ -216,6 +262,10 @@ export class Legs {
   }
 
   update(pose: MovePose | null, pitch: number, dt: number): void {
+    if (this.execOverride) {
+      this.root.visible = true;
+      return;
+    }
     if (this.kickMove) {
       this.kickTime += dt;
       if (this.kickTime >= this.kickDuration) {

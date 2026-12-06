@@ -58,8 +58,8 @@ import { leavesCapsules, MESS, messBudget, MessField } from './mess';
 import { resetLoad, stepLoad } from './load';
 import { FarBatch, FarTuning, type CorpseSnapshot, type FarBakeable, type FarSource } from './far';
 import {
-  buildStump, fitFor, STUMP_KINDS, stumpFarGeometry, stumpGeometry, stumpMaterial,
-  type PartialStumpKind, type StumpPatch,
+  buildFaceDent, buildKneeStump, buildStump, eyeballGibAsset, fitFor, leftEyeSocket, STUMP_KINDS,
+  stumpFarGeometry, stumpGeometry, stumpMaterial, type PartialStumpKind, type StumpPatch,
 } from './stumps';
 import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
@@ -3651,6 +3651,165 @@ export class Gore implements GoreSystem {
     this.blood.spray(at, _v3, 8, 6, 0.4, 0.1);
     char.setBloodiness(0.3);
     return kind;
+  }
+
+  /** Registers the `stumps/head.ts` eyeball gib once on ChunkField so popped eyes fly and bounce under Rapier. */
+  private ensureEyeballGib(): void {
+    const asset = eyeballGibAsset();
+    this.chunks.register('part:eyeball', asset.geometry, asset.material, asset.half, 24);
+  }
+
+  /**
+   * Execution `faceDent` punch: knocks off headgear/visors, swaps in the prebuilt caved-in face head with its
+   * separate swinging right eye, pops the left eye out whole as a physics gib toward the player, bursts sprays/mist
+   * toward the camera, and starts continuous surface bleeding down his face, chin, and front.
+   */
+  dentFace(
+    char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[],
+  ): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null {
+    if (isMachine(char) || char.severed.has('head')) return null;
+    const info = rigInfo(char.rig);
+    const neck = HumanoidBone.neck;
+    const headBone = info.children[neck]?.[0] ?? neck;
+    const head = char.bones[headBone];
+    if (!head) return null;
+    const { fx } = this.ctx;
+    char.root.updateMatrixWorld(true);
+    this.breaks.knockHeadgear(char, dir, also);
+
+    const fit = this.fitForChar(char);
+    const already = char.hasStandIn?.(headBone) === true;
+    const { head: mesh, danglingEye } = buildFaceDent(fit, this.stumpPatch());
+    char.fold?.(neck);
+    char.standIn?.(headBone, mesh, already);
+    const owned = this.owned.get(char);
+    if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
+
+    // Popped left eye (+X): free physics gib using the `eyeball` model from `stumps/head.ts`, thrown toward the player to bounce on the floor.
+    this.ensureEyeballGib();
+    head.updateWorldMatrix(true, false);
+    const eyeWorld = leftEyeSocket(fit, _v).multiplyScalar(fit.scale).applyMatrix4(head.matrixWorld);
+    const toward = _v2.copy(dir).negate().normalize();
+    // Forward toward the player, angled slightly down and across so it visibly clears the fist and bounces on the floor.
+    _v3.copy(toward).multiplyScalar(2.35);
+    _v3.y -= 0.55;
+    _v3.x += (toward.z >= 0 ? 1 : -1) * 0.25;
+    head.getWorldQuaternion(_q);
+    this.chunks.spawn('part:eyeball', eyeWorld.x, eyeWorld.y, eyeWorld.z, _v3.x, _v3.y, _v3.z, fit.scale, _q, 18);
+
+    // Blood burst from his face toward the camera: 3 short sprays and a mist.
+    const faceAt = _v4.set(0, 0.09 * fit.scale, 0.08 * fit.scale).applyMatrix4(head.matrixWorld);
+    fx.bloodHit(faceAt, toward, 1.55);
+    fx.bloodSpray?.(faceAt, toward, 1.25);
+    _v5.copy(toward).addScaledVector(_up, 0.28).normalize();
+    fx.bloodSpray?.(faceAt, _v5, 0.95);
+    _v5.copy(toward).addScaledVector(_up, -0.22).normalize();
+    fx.bloodSpray?.(faceAt, _v5, 0.9);
+    fx.bloodMist(faceAt, 0.44, 'headshot');
+    fx.boneFlecks?.(faceAt, toward, 9);
+    this.blood.spray(faceAt, toward, 10, 4.2, 0.5, 0.12);
+    this.blood.stainBelow(faceAt, 0.75);
+
+    // Continuous Overgrowth-style pouring down his face, chin, and front without stopping.
+    if (!this.fire.sooted(char)) {
+      this.surfaceBlood.bleedWound(char, {
+        bone: headBone, point: faceAt, normal: toward, tier: 2, zone: 'faceDent', duration: 24, soak: 0.92, soakMost: 1, withSpurt: false,
+      });
+      const chest = char.bones[HumanoidBone.chest];
+      if (chest) {
+        const frontAt = _v5.set(0, 0.08 * fit.scale, 0.12 * fit.scale).applyMatrix4(chest.matrixWorld);
+        this.surfaceBlood.bleedWound(char, {
+          bone: HumanoidBone.chest, point: frontAt, normal: toward, tier: 2, zone: 'faceDentFront', duration: 24, soak: 0.88, soakMost: 1, withSpurt: false,
+        });
+      }
+    }
+    this.bleed(char, faceAt, toward, 8, 5, 0.45);
+    char.setBloodiness(Math.max((char as { bloodiness?: number }).bloodiness ?? 0, 0.55));
+    return { head: mesh, danglingEye, eyeGibs: 1 };
+  }
+
+  /**
+   * Execution `faceDent` knee impact: explodes the head into the custom `kneeStump` (lower jaw + back/base of skull +
+   * brain + tongue), launches skull/brain chunks and both eye pieces up and back away from the knee, and pours blood
+   * continuously from the stump.
+   */
+  kneeBurstHead(char: CharacterInstance, dir: THREE.Vector3, danglingEye?: THREE.Object3D | null): boolean {
+    if (isMachine(char) || char.severed.has('head')) return false;
+    const info = rigInfo(char.rig);
+    const neck = HumanoidBone.neck;
+    const headBone = info.children[neck]?.[0] ?? neck;
+    const head = char.bones[headBone];
+    if (!head) return false;
+    const { fx } = this.ctx;
+    char.root.updateMatrixWorld(true);
+    head.updateWorldMatrix(true, false);
+
+    const fit = this.fitForChar(char);
+    const r = char.rig.bones[headBone]?.hit?.radius ?? 0.1;
+    const at = _v4.set(0, 0.1 * fit.scale, 0.02 * fit.scale).applyMatrix4(head.matrixWorld);
+    const eyePos = _v5.copy(at);
+    if (danglingEye) {
+      danglingEye.updateWorldMatrix(true, false);
+      eyePos.setFromMatrixPosition(danglingEye.matrixWorld);
+      danglingEye.removeFromParent();
+    }
+
+    // Mount the custom kneeStump on the head bone and lock it to the ragdoll if active.
+    const stump = buildKneeStump(fit, this.stumpPatch());
+    char.fold?.(neck);
+    char.standIn?.(headBone, stump, true);
+    const owned = this.owned.get(char);
+    if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
+
+    // Direction away from the knee: up and back over the victim's shoulders.
+    const upBack = _v3.copy(dir).normalize();
+    if (upBack.y < 0.45) {
+      upBack.y = 0.62;
+      upBack.normalize();
+    }
+
+    // Launch both eye pieces + skull and brain chunks up and back away from the knee.
+    this.ensureEyeballGib();
+    for (let i = 0; i < 2; i++) {
+      const origin = i === 0 ? eyePos : at;
+      scatter(upBack, 3.6, 2.2, 4.2, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn('part:eyeball', origin.x, origin.y, origin.z, _v.x, _v.y, _v.z, fit.scale, _q, 20);
+    }
+    const burstPieces: readonly (readonly ['cranium' | 'brain' | 'meat', number])[] = [
+      ['cranium', 1.05], ['cranium', 0.92], ['cranium', 0.85], ['cranium', 0.78],
+      ['brain', 1.0], ['brain', 0.88], ['brain', 0.76],
+      ['meat', 0.44], ['meat', 0.38], ['meat', 0.34], ['meat', 0.3],
+    ];
+    for (const [kind, size] of burstPieces) {
+      scatter(upBack, 4.2, 2.6, 5.4, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 16);
+    }
+
+    // Big blood burst + mist + bone flecks + floor/wall splatter.
+    fx.headBurst(at, upBack);
+    fx.bloodHit(at, upBack, 2.4);
+    fx.bloodSpray?.(at, upBack, 1.6);
+    fx.bloodMist(at, 0.54, 'headburst');
+    fx.boneFlecks?.(at, upBack, 14);
+    this.blood.fan(at, upBack, 1.8);
+    this.blood.splatterAlong(at, upBack, 6, 8, 0.65);
+    this.blood.spray(at, upBack, 14, 7.5, 0.38, 0.13);
+
+    // Arterial stump spurt + continuous surfaceBlood pour from the open cranial stump.
+    head.getWorldQuaternion(_q2).invert();
+    this.spurts.start(head, head.worldToLocal(_v.copy(at)), _v2.copy(upBack).applyQuaternion(_q2), char.root, 3.2, 0.95);
+    if (!this.fire.sooted(char)) {
+      this.surfaceBlood.bleedWound(char, {
+        bone: headBone, point: at, normal: upBack, tier: 3, zone: 'kneeStump', duration: 22, soak: 1, soakMost: 1, withSpurt: false,
+      });
+    }
+    this.bleed(char, at, upBack, 10, 6.5, 0.55);
+    char.setBloodiness(Math.max((char as { bloodiness?: number }).bloodiness ?? 0, 0.85));
+    return true;
   }
 
   // -------------------------------------------------------------------------------------------
