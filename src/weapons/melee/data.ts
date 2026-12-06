@@ -56,6 +56,8 @@ export interface MeleeSwing {
   killStop: number;
   /** Camera kick, pitch, yaw, roll. */
   kick: readonly [number, number, number];
+  /** Camera lean during the load (the wind-up before `impact`): pitch, yaw, roll, radians. Unset: none. */
+  lean?: readonly [number, number, number];
   fov: number;
   /** The swing's own sound and pitch, on a hit or a miss. */
   sound: string;
@@ -122,7 +124,7 @@ const katana: MeleeDef = {
   chain: SWORD.chain.map((s, i) => ({
     ...SWORD_FEEL,
     move: s.move, seconds: s.seconds, mult: s.mult, sweep: s.sweep, shake: s.shake, hitStop: s.hitStop, killStop: s.killStop,
-    kick: s.kick, fov: s.fov,
+    kick: s.kick, fov: s.fov, impact: s.impact, lean: s.lean,
     // A blade of 0.86 m on an arm's length, and a step: 2.8 to 3 m to the front of a body, the long flat third the most.
     reach: [2.0, 2.1, 2.2][i]!, arc: [2.0, 2.1, 2.5][i]!, width: 0.5,
   })),
