@@ -20,7 +20,7 @@ import {
   type SlicePlane, type V3,
 } from '../scene';
 import {
-  OUT_L, OUT_R, shakeCue, shakeCues, shakeFrame, shakeHide, shakeRightOut, shakeTurn, type ShakeHold,
+  OUT_L, OUT_R, SHAKE_CALL, SWING_PEAK, shakeCue, shakeCues, shakeFrame, shakeHide, shakeRightOut, shakeTurn, type ShakeHold,
 } from './katanaShake';
 
 // ---------------------------------------------------------------------------------------------
@@ -504,8 +504,16 @@ const HIT_CALLS = [CALL.hit0, CALL.hit1, CALL.hit2, CALL.hit3, CALL.hit4, CALL.h
 
 /** Every sound call cues can play (contract test checks each against the audio catalog). */
 export const CALL_SOUNDS: readonly string[] = [
-  'sword_swing', 'flesh_slice', 'blood_drip', 'gib_squelch', 'lance_plasma',
+  'katana_flesh_hit', 'blood_drip', 'katana_slice_kill', 'katana_energy_sear',
 ];
+
+/** The katana's own light swing, one per cut, at the cut's rising pitch. */
+export const CUT_SWING = 'katana_swing_light';
+/**
+ * When a cut's swing starts: early by the swing's time to its loudest moment (`SWING_PEAK`, shorter when pitched up),
+ * so each one peaks on its cut's hit, as `swingCues` times the other scenes' swings.
+ */
+export const cutSwingAt = (spec: CutSpec): number => +(spec.hit - SWING_PEAK[CUT_SWING] / spec.pitch).toFixed(3);
 
 const _c = new THREE.Vector3();
 const _d = new THREE.Vector3();
@@ -518,13 +526,13 @@ function playCutHit(api: SceneApi, spec: CutSpec): void {
   if (spec.line && (!spec.lineStandOnly || api.body !== 'kneel')) {
     api.cutLine(spec.plane);
   }
-  ctx.audio.play('sword_swing', { position: _c, volume: 0.7, pitch: spec.pitch });
+  // The swing itself is a cue that peaks on this hit (`cutSwingAt`); here the blade meets him.
   if (energy) {
     ctx.fx.sparks(_c, _d, 6, SPARK);
-    ctx.audio.play('lance_plasma', { position: _c, pitch: 1.35, volume: 0.3 });
+    ctx.audio.play('katana_energy_sear', { position: _c, pitch: 1.35, volume: 0.3 });
   } else {
     ctx.fx.bloodHit(_c, _d, 0.3);
-    ctx.audio.play('flesh_slice', { position: _c, volume: 0.45 });
+    ctx.audio.play('katana_flesh_hit', { position: _c, volume: 0.45, pitch: spec.pitch });
     if (spec.bloodAmount !== undefined) api.katana.blood(spec.bloodAmount);
   }
 }
@@ -556,9 +564,10 @@ function cue(api: SceneApi, name: string): void {
       if (energy) {
         api.bodyDir([0, 0.2, 1], _d).normalize();
         ctx.fx.sparks(_c, _d, 16, SPARK);
-        ctx.audio.play('lance_plasma', { position: _c, pitch: 1.2, volume: 0.4 });
+        ctx.audio.play('katana_energy_sear', { position: _c, pitch: 1.2, volume: 0.4 });
       } else {
-        ctx.audio.play('gib_squelch', { position: _c, volume: 0.8 });
+        // He comes apart along every cut at once: the katana's slice kill.
+        ctx.audio.play('katana_slice_kill', { position: _c, volume: 0.8 });
       }
       break;
   }
@@ -605,12 +614,17 @@ const left: readonly HandKey[] = [
 const cues: readonly Cue[] = [
   { t: 0.05, say: 'victim' },
   { t: 0.22, sound: 'gear_rustle' },
-  { t: BURST_START, call: CALL.trailOn },
-  ...CUT_SPECS.flatMap((c, i): Cue[] => [
-    { t: c.hit, shake: 0.05 },
-    { t: c.hit, kick: [0, c.kickYaw] },
-    { t: c.hit, call: HIT_CALLS[i]! },
-  ]),
+  ...[
+    { t: BURST_START, call: CALL.trailOn },
+    ...CUT_SPECS.flatMap((c, i): Cue[] => [
+      // The katana's light swing at the cut's rising pitch, peaking on the hit, and the energy blade's swing over it.
+      { t: cutSwingAt(c), sound: CUT_SWING, pitch: c.pitch, volume: 0.7 },
+      { t: cutSwingAt(c), call: SHAKE_CALL.energySwing },
+      { t: c.hit, shake: 0.05 },
+      { t: c.hit, kick: [0, c.kickYaw] },
+      { t: c.hit, call: HIT_CALLS[i]! },
+    ]),
+  ].sort((a, b) => a.t - b.t),
   { t: PRECUT_AT, call: CALL.precut },
   { t: 0.95, call: CALL.drip1 },
   { t: 1.05, call: CALL.drip2 },

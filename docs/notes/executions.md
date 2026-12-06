@@ -1633,11 +1633,14 @@ The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layer
   `swingCues(hit, id)` in `katanaShake.ts` starts it `SWING_PEAK[id]` early (Melee.ts `SOUND_PEAK`: light 0.09 s, heavy
   0.095, stab 0.03, cleave 0.05, tornado 0.09), and adds a `SHAKE_CALL.energySwing` call on the same time that plays
   `katana_energy_swing` over it when the energy blade is fitted (`shakeCue`). Rise and spin: `katana_swing_heavy` on KILL;
-  spin's spin itself `katana_tornado` (0.40, with the energy call); disarm: `katana_swing_light` on BAT and on THROAT;
+  spin's spin itself `katana_tornado` (0.40, with the energy call); thousand cuts: `katana_swing_light` on each of the six
+  cuts at the cut's rising pitch (1.15 to 1.55; `cutSwingAt` starts it `0.09 / pitch` early, since a pitched-up swing peaks
+  sooner), each with the energy call; disarm: `katana_swing_light` on BAT and on THROAT;
   gut and rip: `katana_stab` on IN, `katana_swing_heavy` on KILL; stab: `katana_stab` on ENTER; beheading: `katana_cleave`
   on KILL (0.7, at the nape). The raise before a big cut (rise 0.24, beheading 0.88) is `katana_guard_raise`.
-- **Blade into a body:** `katana_flesh_hit` (gut-and-rip's thrust, disarm's throat cut). **A killing hit:** `katana_slice_kill`
-  (the stab's plunge, as the game hears its own killing stab). **A body in two:** `katana_slice_half` (rise, spin, the
+- **Blade into a body:** `katana_flesh_hit` (gut-and-rip's thrust, disarm's throat cut, each of the thousand cuts at its
+  pitch). **A killing hit:** `katana_slice_kill` (the stab's plunge, as the game hears its own killing stab; the thousand cuts'
+  coming apart at 1.14). **A body in two:** `katana_slice_half` (rise, spin, the
   gut-and-rip's peel at KILL). **The twist:** `katana_exec_stab_twist` (stab, gut and rip). **Blade pulled out:**
   `katana_stab_rip` (stab's RIP). **Blood shake:** `katana_exec_blood_shake` (`katanaShake.ts` and the stab's own flick).
 - **Disarm's bat** on the rifle: `katana_deflect_block` (steel on steel; `katana_hit_armor` carries a body's thump).
@@ -1682,8 +1685,10 @@ drips at 0.95 & 1.05, shudder at 1.08, kill at 1.14) · shake 1.22 · prop hidde
 - **Never frozen, still within precut tolerance.** Victim posture keys (`flare: 0`, never overwriting `drop`) keep every trunk
   bone moving (`victimStill` max `0.067 s <= 0.15 s`) with hit jolts on the six cuts, subtle breathing/tremble in the pause, and
   a shudder at 1.08 that settles back to `0.66 cm` (`stand`) / `0.62 cm` (`kneel`) of the 0.86 precut pose by 1.14 (`<= 2 cm`).
-- **Energy blade.** Draws glowing seams on every cut line, plays `lance_plasma` + cyan sparks instead of `flesh_slice` / blood
-  drips / `gib_squelch`, leaves zero blood on the blade or world, and burns the pieces away cleanly.
+- **Sounds** (the katana's own set, 2026-12-06): a `katana_swing_light` per cut at its rising pitch, peaking on the hit
+  (`cutSwingAt`), `katana_flesh_hit` on each hit, `katana_slice_kill` at the kill.
+- **Energy blade.** Draws glowing seams on every cut line, plays `katana_energy_sear` + cyan sparks (and `katana_energy_swing`
+  over each swing) instead of `katana_flesh_hit` / blood drips / `katana_slice_kill`, leaves zero blood on the blade or world, and burns the pieces away cleanly.
 
 **Measured** (`exec-measure.mjs` + scene test, Trooper, Pass 3 final):
 

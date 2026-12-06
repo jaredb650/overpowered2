@@ -35,11 +35,11 @@ import {
   type Body, type KatanaGrip, type KatanaTurn, type KillSpec, type PropId, type SceneApi, type SlicePlane, type V3, type VictimPoint,
 } from '../scene';
 import cuts, {
-  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_LEN, CUT_SPECS, CUT_STEP, DRAW, HOLD, KILL, KILL_KNEEL, KILL_STAND,
+  BURST_START, CALL_SOUNDS, CUT_HIT_OFF, CUT_SWING, CUT_LEN, CUT_SPECS, CUT_STEP, DRAW, HOLD, KILL, KILL_KNEEL, KILL_STAND,
   LENGTH, PLANE_A, PLANE_B, PLANE_C, PLANE_D, PLANE_E, PLANES_KNEEL, PLANES_STAND, PRECUT_AT, SHAKE_AT, SHOW,
   SHUDDER_AT, STOP, TURN_PLAIN, TURN_TURNED, WIND_END, WIND_START,
 } from './katanaCuts';
-import { SHAKE, SHAKE_CALL, shakeDrawAt, shakeLength } from './katanaShake';
+import { SHAKE, SHAKE_CALL, SWING_PEAK, shakeDrawAt, shakeLength } from './katanaShake';
 
 const sounds = { has: isSound } as unknown as ReadonlySet<string>;
 const deg = THREE.MathUtils.radToDeg;
@@ -356,10 +356,23 @@ describe('katanaCuts: contract, timing, planes and sounds', () => {
     expect(CUT_SPECS[5]!.line).toBe(false);
   });
 
-  it('sounds: all catalog ids, rising sword_swing pitches on the six cuts, kill and shake cues present', () => {
+  it('sounds: all catalog ids, the katana\'s own set, rising swing pitches peaking on each cut, kill and shake cues present', () => {
     for (const c of cuts.cues) if ('sound' in c) expect(isSound(c.sound), c.sound).toBe(true);
     for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
+    // Only the katana's own sounds (and blood/foley): none of the old general ones.
+    const old = ['sword_swing', 'flesh_slice', 'gib_squelch', 'lance_plasma'];
+    for (const id of [...CALL_SOUNDS, ...cuts.cues.flatMap(c => ('sound' in c ? [c.sound] : []))]) expect(old, id).not.toContain(id);
     expect(CUT_SPECS.map(c => c.pitch)).toEqual([1.15, 1.22, 1.3, 1.38, 1.46, 1.55]);
+    // One katana light swing per cut, at its pitch, starting early by the swing's (pitched) time to its peak.
+    const swingCuesList = cuts.cues.filter((c): c is Extract<typeof c, { sound: string }> => 'sound' in c && c.sound === CUT_SWING);
+    expect(swingCuesList.map(c => c.pitch)).toEqual(CUT_SPECS.map(c => c.pitch));
+    for (const [i, c] of swingCuesList.entries()) {
+      const spec = CUT_SPECS[i]!;
+      expect(c.t).toBeCloseTo(spec.hit - SWING_PEAK.katana_swing_light / spec.pitch, 3);
+      expect(c.t).toBeLessThan(spec.hit);
+    }
+    // Cues stay in time order.
+    for (let i = 1; i < cuts.cues.length; i++) expect(cuts.cues[i]!.t).toBeGreaterThanOrEqual(cuts.cues[i - 1]!.t);
     // Strictly rising pitches.
     for (let i = 1; i < CUT_SPECS.length; i++) {
       expect(CUT_SPECS[i]!.pitch).toBeGreaterThan(CUT_SPECS[i - 1]!.pitch);
@@ -736,22 +749,25 @@ describe('katanaCuts on the real Outpost', () => {
         // Cut lines: 5 on stand (A, B, E, C, D), 4 on kneel (A, B, E, C).
         expect(g.cutLines).toHaveLength(surrendered ? 4 : 5);
 
-        // All 6 sword_swing sounds play during the burst with rising pitch (energy shake plays an extra swing after SHAKE_AT).
-        const swings = g.log.filter(l => l.what === 'sword_swing' && l.t < SHAKE_AT);
+        // All 6 katana light swings play during the burst with rising pitch.
+        const swings = g.log.filter(l => l.what === 'katana_swing_light' && l.t < SHAKE_AT);
         expect(swings).toHaveLength(6);
         expect(swings.map(x => x.pitch)).toEqual([1.15, 1.22, 1.3, 1.38, 1.46, 1.55]);
+        expect(g.log.some(l => ['sword_swing', 'flesh_slice', 'gib_squelch', 'lance_plasma'].includes(l.what))).toBe(false);
 
         // Steel vs energy sounds and FX.
         if (energy) {
-          expect(g.log.filter(l => l.what === 'lance_plasma').length).toBeGreaterThanOrEqual(7);
+          expect(g.log.filter(l => l.what === 'katana_energy_sear').length).toBeGreaterThanOrEqual(7);
+          expect(g.log.filter(l => l.what === 'katana_energy_swing' && l.t < SHAKE_AT)).toHaveLength(6);
           expect(g.log.filter(l => l.what === 'fx.sparks').length).toBeGreaterThanOrEqual(7);
-          expect(g.log.some(l => ['flesh_slice', 'blood_drip', 'gib_squelch', 'katana_exec_blood_shake'].includes(l.what) || l.what === 'fx.bloodHit')).toBe(false);
+          expect(g.log.some(l => ['katana_flesh_hit', 'blood_drip', 'katana_slice_kill', 'katana_exec_blood_shake'].includes(l.what) || l.what === 'fx.bloodHit')).toBe(false);
           expect(g.katanaLog).not.toContain('blood:1');
         } else {
-          expect(g.log.filter(l => l.what === 'flesh_slice')).toHaveLength(6);
+          expect(g.log.filter(l => l.what === 'katana_flesh_hit')).toHaveLength(6);
+          expect(g.log.some(l => l.what.startsWith('katana_energy'))).toBe(false);
           expect(g.log.filter(l => l.what === 'fx.bloodHit' && l.t < KILL)).toHaveLength(6);
           expect(g.log.filter(l => l.what === 'blood_drip').length).toBeGreaterThanOrEqual(3); // 2 pause drips + shake drip
-          expect(g.log.some(l => l.what === 'gib_squelch')).toBe(true);
+          expect(g.log.filter(l => l.what === 'katana_slice_kill')).toHaveLength(1);
           expect(g.log.some(l => l.what === 'katana_exec_blood_shake')).toBe(true);
           expect(g.log.some(l => l.what === 'fx.sparks')).toBe(false);
         }
