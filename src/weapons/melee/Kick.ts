@@ -362,6 +362,15 @@ export class Kick {
     return (this.mode === null && this.cooldownLeft <= 0) || this.followReady();
   }
 
+  /** Invoked when a single-player flying knee lands and starts its slow-mo beat. */
+  onFlyingKneeContact: ((enemy: EnemyInstance, strikeDir: THREE.Vector3, thrownSpeed: number) => void) | null = null;
+
+  /** Connects release/abort listeners to the flying-knee slow-mo beat (used by Knee Flurry). */
+  setKneeBeatHooks(onRelease: () => void, onAbort: () => void): void {
+    this.kneeBeat.onRelease = onRelease;
+    this.kneeBeat.onAbort = onAbort;
+  }
+
   /** Aborts any active flying-knee slow-mo beat (e.g. cutscene start / weapon holster). */
   abortKneeBeat(): void {
     this.kneeBeat.abort();
@@ -2157,7 +2166,10 @@ export class Kick {
       const flyingKnee = move === 'flyingKnee';
       if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
         c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
-        this.kneeBeat.onContact();
+        if (this.kneeBeat.onContact()) {
+          const thrown = kickThrowSpeed(spec.source, force);
+          this.onFlyingKneeContact?.(e, this.strikeDir, thrown);
+        }
       }
       if (!res.blocked || res.armour === 'broken') {
         const thrown = kickThrowSpeed(spec.source, force);

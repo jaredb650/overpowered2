@@ -316,6 +316,8 @@ export class Rig implements ViewmodelRig {
   private bloodClock = 0;
   /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
   private iaidoView: KatanaIaidoView | null = null;
+  /** Accelerated clock for katana ExecHands during Knee Flurry (realDt * FLURRY_SPEED). */
+  private flurryClock = 0;
 
   private lastMag = -1;
   private lastReserve = -1;
@@ -646,6 +648,10 @@ export class Rig implements ViewmodelRig {
     this.legs.setAim(metres);
   }
 
+  cancelKick(): void {
+    this.legs.cancelKick();
+  }
+
   setCharge(amount: number): void {
     this.a.charge = clamp(amount);
   }
@@ -895,7 +901,11 @@ export class Rig implements ViewmodelRig {
   update(): void {
     const def = this.def;
     if (!def) return;
-    const dt = this.ctx.time.playerDt;
+    const playerDt = this.ctx.time.playerDt;
+    const flurryDt = def.id === 'sword' ? this.ctx.weapons.kneeFlurryDt : undefined;
+    const dt = flurryDt ?? playerDt;
+    if (flurryDt !== undefined) this.flurryClock += flurryDt;
+    else this.flurryClock = this.ctx.time.playerElapsed;
     const a = this.a;
     a.dt = dt;
     a.time += dt;
@@ -968,10 +978,10 @@ export class Rig implements ViewmodelRig {
     this.solveArms(def, dl, akimboOn, dt);
     if (this.execHands?.iaidoActive && this.iaidoView && def.id === 'sword' && !this.holstered) {
       applyKatanaIaido(this.execHands, this.iaidoView);
-      this.execHands.solve(this.ctx.time.playerElapsed);
+      this.execHands.solve(flurryDt !== undefined ? this.flurryClock : this.ctx.time.playerElapsed);
     }
     if (akReload >= 0) a.reload = akReload;
-    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, dt);
+    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, playerDt);
     this.updateLooks(dt);
     this.updateBlood(dt);
     this.updateMoon(dt);

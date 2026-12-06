@@ -35,6 +35,11 @@ export class KneeBeat {
   private undoReleaseAt = Number.NaN;
   private undoFallbackLeft = 0;
 
+  /** Invoked immediately after the slow-mo beat releases naturally and snaps time back to 1x. */
+  onRelease: (() => void) | null = null;
+  /** Invoked when the beat is aborted (death, cutscene, holster, co-op, or reset). */
+  onAbort: (() => void) | null = null;
+
   constructor(private readonly ctx: Ctx) {
     const events = ctx.events as Ctx['events'] | undefined;
     events?.on('player:died', () => this.abort());
@@ -146,6 +151,7 @@ export class KneeBeat {
     this.elapsed = 0;
     this.phase = 'idle';
     this.cooldown = KNEE_COOLDOWN_S;
+    this.onRelease?.();
   }
 
   /** Immediately snaps time back and stops `knee_slowmo_undo` (death, cutscene, state leave). */
@@ -161,6 +167,7 @@ export class KneeBeat {
     this.elapsed = 0;
     this.undoReleaseAt = Number.NaN;
     this.undoFallbackLeft = 0;
+    this.onAbort?.();
   }
 
   /** Full reset between runs/tests. */

@@ -135,6 +135,11 @@ export interface DamageInfo {
     spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
   };
   /**
+   * Knee Flurry katana slice: held externally until the flying-knee slow-mo beat ends, with raised cut cap
+   * and carried flight velocity + outward cut push on release (single player only).
+   */
+  flurrySlice?: FlurrySliceOptions;
+  /**
    * An explicit stab wound (gore/stabHole.ts): blade size (`katana` 3×6 cm or `knife` 1.5×3 cm), whether it bores
    * all the way through (`through`), optional world-space slot long-axis (`edge`), and optional nearest-skin snap (`snap`)
    * for joints such as the neck/collar notch.
@@ -145,6 +150,16 @@ export interface DamageInfo {
     edge?: THREE.Vector3;
     snap?: boolean;
   };
+}
+
+/** Tuning payload for a Knee Flurry held slice (`weapons/melee/kneeFlurry.ts`). */
+export interface FlurrySliceOptions {
+  /** Raised stacked cut cap for this held body (default 10). */
+  maxCuts: number;
+  /** Flight velocity carried from the flying knee, applied to every separated piece on release. */
+  carryVelocity: THREE.Vector3;
+  /** Min/max outward push speed (m/s) along cut planes added on top of `carryVelocity` at release. */
+  pushRange?: readonly [number, number];
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
@@ -785,6 +800,8 @@ export interface GoreSystem extends GameSystem {
   aloft?(char: CharacterInstance, lie: number): void;
   /** Where a body gore has is (its hips), written to `out`: a character, dead or down, or a corpse hit. False if there is none. */
   centerOf?(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean;
+  /** Mass-weighted linear velocity of a ragdoll body gore owns, written to `out`. False if none or inactive. */
+  velocityOf?(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean;
   /**
    * Throws a whole body as one, at the speed `impulse` (newton-seconds) gives its mass: a character gore has (dead, or down
    * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
@@ -861,6 +878,12 @@ export interface GoreSystem extends GameSystem {
   queryHeldSlices?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[];
   /** Adds a follow-up cut plane onto a held sliced body (returns true when accepted and split). */
   addSliceCut?(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean;
+  /** Releases an externally held slice immediately, firing its multi-cut spray and parting all pieces at once. */
+  releaseHeldSlice?(handle: unknown): boolean;
+  /** Returns the handle of the most recently created HeldSlice, or null if none. */
+  lastHeldSlice?(): unknown;
+  /** Returns the number of cut planes currently stacked on `handle`, or 0 if released/unknown. */
+  heldSliceCuts?(handle: unknown): number;
   /**
    * Stages a body's live armour plates / worn helmets ahead of the next `slice(char, ...)` call: crossed plates stay seated
    * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.

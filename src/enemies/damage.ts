@@ -583,7 +583,7 @@ const _cutBones: number[] = [];
 
 /** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
 function routesKatana(e: Enemy, d: DamageInfo): boolean {
-  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !e.def.machine && !e.boss
+  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !d.flurrySlice && !e.def.machine && !e.boss
     && routesCuts(e.char.rig);
 }
 /** Whether a katana cut's plane touches the plate where it sits (no rim trimmed off: any touch is a meeting). */
@@ -2405,7 +2405,7 @@ export class DamageModel {
       ctx.gore.gib(e.char, e.center, force, d);
     } else if (d.slicePlaneNormal) {
       sliced = true;
-      if (isKatanaExecution(d.source)) this.stageExecutionPlates(e, d);
+      if (isKatanaExecution(d.source) || d.flurrySlice) this.stageExecutionPlates(e, d);
       ctx.gore.slice(e.char, d.point, d.slicePlaneNormal, d);
     } else if (kickGore && !e.def.machine) {
       this.kickGoreDeath(e, d, force, kickGore, body ? SUDDEN_TWITCH : undefined);

@@ -149,6 +149,8 @@ export interface StrikeOptions {
   throughWall: boolean;
   /** Optional slice options (e.g. delayed split hold for katana Dash Slash). */
   sliceOpts: DamageInfo['sliceOpts'] | undefined;
+  /** Optional Knee Flurry held-slice payload (raised cut cap, external release, carried velocity). */
+  flurrySlice: DamageInfo['flurrySlice'] | undefined;
 }
 
 interface QueuedBlast {
@@ -220,7 +222,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false, sliceOpts: undefined,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false, sliceOpts: undefined, flurrySlice: undefined,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -374,6 +376,7 @@ export class Combat implements CombatSystem {
     d.ragdollTorque = undefined;
     d.throughWall = undefined;
     d.sliceOpts = undefined;
+    d.flurrySlice = undefined;
     return d;
   }
 
@@ -446,6 +449,7 @@ export class Combat implements CombatSystem {
     o.bossDamage = undefined;
     o.throughWall = false;
     o.sliceOpts = undefined;
+    o.flurrySlice = undefined;
     return o;
   }
 
@@ -481,6 +485,7 @@ export class Combat implements CombatSystem {
     d.armour = o.armour;
     d.throughWall = o.throughWall || undefined;
     d.sliceOpts = o.sliceOpts;
+    d.flurrySlice = o.flurrySlice;
     if (o.charge && enemy.armor > 0) {
       d.amount *= o.charge.direct;
       d.pierces = true;

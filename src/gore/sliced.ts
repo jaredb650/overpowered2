@@ -136,6 +136,14 @@ class HeldSlice {
   postSprayAt = 0;
   postSprayFired = false;
   released = false;
+  /** Externally held until `releaseHeld(handle)` is called (Knee Flurry). Ignores world-time spray/release timers. */
+  externalHold = false;
+  /** Maximum stacked cut planes for this held body (defaults to `SliceTuning.maxStackedCuts`; raised for Knee Flurry). */
+  maxCuts = SliceTuning.maxStackedCuts;
+  /** Flight velocity carried from the flying knee, added to every piece on release. */
+  carryVelocity: THREE.Vector3 | null = null;
+  /** Min/max outward push speed (m/s) along cuts added on top of `carryVelocity` at release. */
+  pushRange: readonly [number, number] | null = null;
   bleedGroup: SliceBloodGroup | null = null;
   constructor(
     readonly id: number,
@@ -1939,6 +1947,7 @@ const _bRight = new THREE.Vector3();
 export class SliceField {
   private halves: Half[] = [];
   private held: HeldSlice[] = [];
+  private lastHeld: HeldSlice | null = null;
   private heldSerial = 1;
   private capMaterial: THREE.Material | null = null;
   private cavityWallMaterial: THREE.Material | null = null;
@@ -2448,8 +2457,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // A katana execution's cut: many planes, a hold and a parting of its own. A plain slice never comes here.
     if (damage.sliceOpts) return this.cutKatana(char, point, normal, damage, damage.sliceOpts, burn, machine);
     const { fx } = this.ctx;
+    const flurry = damage.flurrySlice;
     const made = this.halves.length;
-    const wantRag = SliceTuning.ragdoll && !machine && !damage.vaporize && burn === 0 && char.rig.bones.length >= 2 && this.ragCount < SliceTuning.maxRagHalves;
+    const wantRag = !flurry && SliceTuning.ragdoll && !machine && !damage.vaporize && burn === 0 && char.rig.bones.length >= 2 && this.ragCount < SliceTuning.maxRagHalves;
     // Always bake skinIndex/skinWeight on organic slices so cutMesh can enforce BodyGroup separation & barriers
     // even when rigid (`!wantRag`), without writing skinning attributes onto the output geometry.
     const geometry = char.bakePose(false, wantRag || !machine);
@@ -2556,7 +2566,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const skin = bleedGroup?.sliceSkin ?? baseSkin;
     const baseSeed = this.spillSerial;
     const heldParting: Parting = {
-      hold: SliceTuning.holdSeconds,
+      hold: flurry ? 1e6 : SliceTuning.holdSeconds,
       part: SliceTuning.partSpeed,
       slide: SliceTuning.slideSpeed,
       pin: true,
@@ -2607,8 +2617,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
 
     const now = this.ctx.time.elapsed;
     const fxKind = sliceFxKindOf(machine, damage.vaporize, burn);
-    const releaseAt = now + SliceTuning.holdSeconds;
-    const sprayAt = Math.max(now, releaseAt - SliceTuning.sprayLeadSeconds);
+    const releaseAt = flurry ? Infinity : now + SliceTuning.holdSeconds;
+    const sprayAt = flurry ? Infinity : Math.max(now, releaseAt - SliceTuning.sprayLeadSeconds);
     let nextOrgansGone = organsGone;
     const held = new HeldSlice(
       this.heldSerial++,
@@ -2633,6 +2643,13 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       releaseAt,
       sprayAt,
     );
+    if (flurry) {
+      held.externalHold = true;
+      held.maxCuts = flurry.maxCuts;
+      held.carryVelocity = flurry.carryVelocity.clone();
+      held.pushRange = flurry.pushRange ?? [0.5, 1.5];
+      held.stumps = 4;
+    }
     held.bleedGroup = bleedGroup;
     for (const h of pieces) held.halves.push(h);
 
@@ -2662,6 +2679,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       region,
     });
     this.held.push(held);
+    this.lastHeld = held;
 
     fx.sliceLinePuff?.(segments, damage.dir, n, fxKind);
     const at = _o.copy(cutPoint);
@@ -2669,7 +2687,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       fx.sparks(at, n, 12, 0xffd080);
       fx.sparks(at, _d.copy(n).negate(), 12, 0xffd080);
       if (damage.vaporize) this.ctx.render.lights?.flash(at, 0xffa860, 4, 5, 0.25);
-      this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85 });
+      this.ctx.audio?.play('impact_armor', { position: at, volume: 0.9, pitch: 0.85, pitchJitter: flurry ? 0 : undefined, unaffectedByTime: flurry ? true : undefined });
     } else if (burn >= FireTuning.sootFrom && !damage.vaporize) {
       fx.embers(at, 4, 0.3);
     } else if (damage.vaporize) {
@@ -2734,7 +2752,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const now = this.ctx.time.elapsed;
     for (let i = 0; i < this.held.length; i++) {
       const held = this.held[i]!;
-      if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
+      if (held.externalHold || held.closed || held.released || held.sprayFired || held.cuts.length >= held.maxCuts) continue;
       if (held.cuts.length > 1) continue;
       const reach = radius + held.radius;
       if (origin.distanceToSquared(held.center) > reach * reach) continue;
@@ -2756,8 +2774,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const out: (HeldSliceTarget & { dist: number })[] = [];
     for (let i = 0; i < this.held.length; i++) {
       const held = this.held[i]!;
-      if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts) continue;
-      if (now >= held.sprayAt || held.halves.length === 0) continue;
+      if (held.closed || held.released || held.sprayFired || held.cuts.length >= held.maxCuts) continue;
+      if ((!held.externalHold && now >= held.sprayAt) || held.halves.length === 0) continue;
       _v.copy(held.center).sub(origin);
       const dist = _v.length();
       if (dist > range + held.radius) continue;
@@ -2769,7 +2787,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         center: held.center.clone(),
         radius: held.radius,
         cuts: held.cuts.length,
-        maxCuts: SliceTuning.maxStackedCuts,
+        maxCuts: held.maxCuts,
         dist,
       });
     }
@@ -2780,14 +2798,14 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   /**
    * Stacks an additional katana slash onto a held, pre-spray sliced body: incrementally splits crossed pieces,
    * preserves interior anatomy + cavity linings + skinning, fires Beat 1 cut-line puff + seam ribbon, deduplicates
-   * spills, and resets the follow-up grace window (or triggers immediate Beat 2 spray when `maxStackedCuts` is hit).
+   * spills, and resets the follow-up grace window (or triggers immediate Beat 2 spray when `maxCuts` is hit).
    */
   addSliceCut(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean {
     if (!(handle instanceof HeldSlice)) return false;
     if (this.held.indexOf(handle) < 0) return false;
     const held = handle;
     const now = this.ctx.time.elapsed;
-    if (held.closed || held.released || held.sprayFired || held.cuts.length >= SliceTuning.maxStackedCuts || now >= held.sprayAt) {
+    if (held.closed || held.released || held.sprayFired || held.cuts.length >= held.maxCuts || (!held.externalHold && now >= held.sprayAt)) {
       return false;
     }
 
@@ -2796,7 +2814,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     n.normalize();
 
     // Degenerate near-duplicate plane guard.
-    const minOffset = SliceTuning.minPlaneOffset * held.scale;
+    const minOffset = SliceTuning.minPlaneOffset * (held.externalHold ? 0.6 : 1) * held.scale;
     for (let i = 0; i < held.cuts.length; i++) {
       const prev = held.cuts[i]!;
       const cos = Math.abs(n.dot(prev.normal));
@@ -2822,7 +2840,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const slideDir = computeSlideDir(n, damage.dir, new THREE.Vector3());
     const order = candidates.slice().sort((a, b) => boxVolume(b.side) - boxVolume(a.side));
     const heldParting: Parting = {
-      hold: Math.max(0.05, held.releaseAt - now),
+      hold: held.externalHold ? 1e6 : Math.max(0.05, held.releaseAt - now),
       part: SliceTuning.partSpeed,
       slide: SliceTuning.slideSpeed,
       pin: true,
@@ -2835,10 +2853,26 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const localHead = new THREE.Vector3();
     const worldProbe = new THREE.Vector3();
 
-    const maxHeldPieces = Math.max(KatanaSlice.maxPieces, 14);
+    let maxHeldPieces = Math.max(KatanaSlice.maxPieces, 14);
+    if (held.externalHold) {
+      let otherLive = 0;
+      for (let i = 0; i < this.halves.length; i++) {
+        const hh = this.halves[i]!;
+        if (hh.sinking < 0 && hh.vapor < 0 && held.halves.indexOf(hh) < 0) otherLive++;
+      }
+      maxHeldPieces = Math.min(SliceTuning.maxHalves, Math.max(0, SliceTuning.hardCap - otherLive));
+      if (totalPieces >= maxHeldPieces) return false;
+    }
+    const maxSplitsThisCut = held.externalHold
+      ? (totalPieces >= 16 ? 1 : totalPieces >= 8 ? 2 : 3)
+      : order.length;
+
     for (let ci = 0; ci < order.length; ci++) {
+      if (splitCount >= maxSplitsThisCut) break;
       const h = order[ci]!;
-      const most = totalPieces + 3 <= maxHeldPieces ? 2 : totalPieces + 1 <= maxHeldPieces ? 1 : 0;
+      const most = (held.externalHold && totalPieces >= 4)
+        ? (totalPieces + 1 <= maxHeldPieces ? 1 : 0)
+        : (totalPieces + 3 <= maxHeldPieces ? 2 : totalPieces + 1 <= maxHeldPieces ? 1 : 0);
       if (most === 0) continue;
 
       const ox = h.side.origin.x, oy = h.side.origin.y, oz = h.side.origin.z;
@@ -2999,7 +3033,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     if (held.machine) {
       fx.sparks(at, n, 8, 0xffd080);
       fx.sparks(at, _d.copy(n).negate(), 8, 0xffd080);
-      this.ctx.audio?.play('impact_armor', { position: at, volume: 0.65, pitch: 0.9 });
+      this.ctx.audio?.play('impact_armor', { position: at, volume: 0.65, pitch: 0.9, pitchJitter: held.externalHold ? 0 : undefined, unaffectedByTime: held.externalHold ? true : undefined });
     } else if (held.fxKind === 'sooted') {
       fx.embers(at, 3, 0.25);
     } else if (held.vaporize) {
@@ -3013,19 +3047,47 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
 
     // Update grace window or trigger immediate Beat 2 spray when stack cap / max hold ceiling is reached.
-    if (held.cuts.length >= SliceTuning.maxStackedCuts || now + SliceTuning.multiSprayLeadSeconds >= held.born + SliceTuning.maxHoldSeconds) {
-      held.sprayAt = now;
-      held.releaseAt = now + SliceTuning.multiSprayLeadSeconds;
+    if (!held.externalHold) {
+      if (held.cuts.length >= held.maxCuts || now + SliceTuning.multiSprayLeadSeconds >= held.born + SliceTuning.maxHoldSeconds) {
+        held.sprayAt = now;
+        held.releaseAt = now + SliceTuning.multiSprayLeadSeconds;
+      } else {
+        held.releaseAt = Math.min(held.born + SliceTuning.maxHoldSeconds, now + SliceTuning.followupGraceSeconds);
+        held.sprayAt = Math.max(now + 0.02, held.releaseAt - SliceTuning.multiSprayLeadSeconds);
+      }
+      for (const h of held.halves) {
+        h.releaseAt = held.releaseAt;
+        h.markSplit(held.releaseAt);
+      }
     } else {
-      held.releaseAt = Math.min(held.born + SliceTuning.maxHoldSeconds, now + SliceTuning.followupGraceSeconds);
-      held.sprayAt = Math.max(now + 0.02, held.releaseAt - SliceTuning.multiSprayLeadSeconds);
-    }
-    for (const h of held.halves) {
-      h.releaseAt = held.releaseAt;
-      h.markSplit(held.releaseAt);
+      for (const h of held.halves) {
+        h.releaseAt = 1e6;
+        h.markSplit(1e9);
+      }
     }
     this.enforce();
     return true;
+  }
+
+  /** Immediately fires multi-cut spray and releases an externally held sliced body (Knee Flurry). */
+  releaseHeld(handle: unknown): boolean {
+    if (!(handle instanceof HeldSlice)) return false;
+    if (this.held.indexOf(handle) < 0) return false;
+    if (handle.released) return false;
+    const now = this.ctx.time.elapsed;
+    if (!handle.sprayFired) this.fireHeldSpray(handle, now, true);
+    this.releaseHeldSlice(handle, now);
+    return true;
+  }
+
+  /** Returns the handle of the most recently created unreleased held slice, if any. */
+  lastHeldSlice(): unknown | null {
+    return this.lastHeld && !this.lastHeld.released && this.held.includes(this.lastHeld) ? this.lastHeld : null;
+  }
+
+  /** Returns the number of stacked cut planes on a held slice handle (0 if invalid). */
+  heldSliceCuts(handle: unknown): number {
+    return handle instanceof HeldSlice ? handle.cuts.length : 0;
   }
 
   /**
@@ -3061,8 +3123,35 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       return;
     }
 
-    // Multi-slash (>= 2 cuts): compute coordinated distinct per-piece separation velocities across all cut planes.
-    if (held.cuts.length >= 2) {
+    if (held.carryVelocity) {
+      // Knee Flurry release: every piece keeps the flying-knee flight velocity plus a small outward push along its cut (0.5..1.5 m/s).
+      const [pushLo, pushHi] = held.pushRange ?? [0.5, 1.5];
+      const radial = new THREE.Vector3();
+      for (let i = 0; i < live.length; i++) {
+        const h = live[i]!;
+        const v = h.slide.set(0, 0, 0);
+        for (let ci = 0; ci < held.cuts.length; ci++) {
+          const c = held.cuts[ci]!;
+          if (c.lineOnly) continue;
+          const signed = (h.side.origin.x - c.point.x) * c.normal.x
+            + (h.side.origin.y - c.point.y) * c.normal.y
+            + (h.side.origin.z - c.point.z) * c.normal.z;
+          const sign = signed >= 0 ? 1 : -1;
+          const w = 1 / (1 + Math.abs(signed) * 2.5);
+          v.addScaledVector(c.normal, sign * (0.65 + 0.55 * w));
+        }
+        pushOut(radial, h.side.origin, held.center, 0.45);
+        v.add(radial);
+        const len = v.length();
+        const pushSpeed = pushLo + ((i * 0.61803398875) % 1) * (pushHi - pushLo);
+        if (len > 1e-4) v.multiplyScalar(pushSpeed / len);
+        else v.copy(radial).normalize().multiplyScalar(pushSpeed);
+        v.add(held.carryVelocity);
+        const s = (i & 1) ? 1 : -1;
+        h.spin.set(s * (1.2 + (i % 3) * 0.5), -s * (0.9 + (i % 4) * 0.4), s * (1.0 + (i % 2) * 0.6));
+      }
+    } else if (held.cuts.length >= 2) {
+      // Multi-slash (>= 2 cuts): compute coordinated distinct per-piece separation velocities across all cut planes.
       const radial = new THREE.Vector3();
       for (let i = 0; i < live.length; i++) {
         const h = live[i]!;
@@ -3142,6 +3231,13 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (h.still) {
         h.still = false;
         body.setBodyType(R.RigidBodyType.Dynamic, true);
+      }
+      if (held.carryVelocity) {
+        // Flush sibling pieces must not violently collide with each other at frame 0 and cancel their knee flight velocity.
+        body.collider(0)?.setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib));
+        body.enableCcd(true);
+        h.ccd = true;
+        body.setAngvel(h.spin, true);
       }
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
@@ -4796,10 +4892,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         this.held.splice(i, 1);
         continue;
       }
-      if (!held.sprayFired && now >= held.sprayAt) {
+      if (!held.externalHold && !held.sprayFired && now >= held.sprayAt) {
         this.fireHeldSpray(held, now);
       }
-      if (!held.released && now >= held.releaseAt) {
+      if (!held.externalHold && !held.released && now >= held.releaseAt) {
         if (!held.sprayFired) this.fireHeldSpray(held, now, true);
         this.releaseHeldSlice(held, now);
       }
@@ -5400,6 +5496,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
   clear(): void {
     for (const held of this.held) this.disposeHeldSeams(held);
     this.held.length = 0;
+    this.lastHeld = null;
     for (const h of this.halves) this.remove(h);
     this.halves = [];
     this.nextEnforce = 0;

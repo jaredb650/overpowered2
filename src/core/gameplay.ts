@@ -335,6 +335,8 @@ export interface WeaponSystem extends GameSystem {
   readonly instinctHoming?: boolean;
   /** True when the katana is drawn out of its sheath (normal katana controls and Instinct active). */
   readonly katanaDrawn?: boolean;
+  /** Active Knee Flurry sword/viewmodel timestep (realDt * FLURRY_SPEED), or undefined when not in Knee Flurry. */
+  readonly kneeFlurryDt?: number;
   /** Katana Instinct execution hook set by Executions (single-player only). */
   instinctExec?: InstinctExec | null;
   readonly current: WeaponId;
@@ -612,6 +614,8 @@ export interface ViewmodelRig extends GameSystem {
   clearWeaponBlood?(id: WeaponId): void;
   /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) on ExecHands; null returns control to the normal sword rig. */
   setKatanaIaido?(view: import('../weapons/viewmodels/katanaIaido').KatanaIaidoView | null): void;
+  /** Immediately drops any active first-person leg kick animation (e.g. Knee Flurry transition). Optional for stand-in rigs. */
+  cancelKick?(): void;
 }
 
 export interface ShotSpec {

@@ -36,6 +36,7 @@ import { isMelee } from './melee/data';
 import { TrommelRounds } from './trommelSound';
 import { spindownOffset, spinupOffset } from '../audio/minigun';
 import { Kick } from './melee/Kick';
+import { KneeFlurry } from './melee/kneeFlurry';
 import { Bayonet } from './bayonet';
 import { Melee } from './melee/Melee';
 import { LANCE_ON, Lance } from './lance';
@@ -115,6 +116,8 @@ export class Weapons implements WeaponSystem, Guard {
   private readonly sword: Melee;
   /** First-person Sparta kick and crawling-enemy head stomp (F / melee key). */
   private readonly kicker: Kick;
+  /** Single-player katana Knee Flurry follow-up during the flying-knee slow-mo beat (kneeFlurry.ts). */
+  readonly kneeFlurry: KneeFlurry;
   /** The Furrow's bayonet (bayonet.ts): with `furrowBayonet` fitted, F on that gun is its stab and its charge, never the kick. */
   private readonly bayonet: Bayonet;
   /** Slot 7's gun: tap for a plasma ball, hold for a beam. `?lance=old` leaves it idle and `updateCharge` fires instead. */
@@ -142,6 +145,10 @@ export class Weapons implements WeaponSystem, Guard {
   private meleeHeldT = -1;
   get kickingIn(): boolean {
     return this.kicker.kickingIn;
+  }
+
+  get kneeFlurryDt(): number | undefined {
+    return this.kneeFlurry.swordDt();
   }
 
   kickWatches(char: CharacterInstance | null, handle: unknown): boolean {
@@ -404,6 +411,13 @@ export class Weapons implements WeaponSystem, Guard {
     this.slots = slots;
     this.sword = new Melee(ctx, this.combat, this.modifiers);
     this.kicker = new Kick(ctx, this.combat, this.modifiers);
+    this.kneeFlurry = new KneeFlurry(ctx);
+    this.sword.kneeFlurry = this.kneeFlurry;
+    this.kicker.onFlyingKneeContact = (enemy, dir, spd) => this.kneeFlurry.onKneeContact(enemy, dir, spd, this.owned.has('sword'));
+    this.kicker.setKneeBeatHooks(
+      () => this.kneeFlurry.onBeatRelease(),
+      () => this.abortKneeFlurry(),
+    );
     this.bayonet = new Bayonet(ctx, this.combat, this.modifiers, {
       fitted: () => this.current === 'furrow' && this.fitted.has('furrowBayonet'),
       longBarrel: () => this.fitted.has('furrowLong'),
@@ -469,6 +483,8 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.cooking) this.throwGrenade(this.cookLeft, 0);
       this.detonateStickies('mgl', true);
       this.detonateStickies('satchel', true);
+      this.kicker.abortKneeBeat();
+      this.abortKneeFlurry();
       this.stopEverything();
     });
     events.on('game:state', e => {
@@ -477,6 +493,8 @@ export class Weapons implements WeaponSystem, Guard {
         this.endContinuous();
         this.clearScope(false);
       } else if (e.to !== 'playing') {
+        this.kicker.abortKneeBeat();
+        this.abortKneeFlurry();
         this.stopEverything();
       }
     });
@@ -496,6 +514,7 @@ export class Weapons implements WeaponSystem, Guard {
   }
 
   reset(): void {
+    this.kneeFlurry.reset();
     this.combat.projectiles.clearStickies();
     this.aimSuppress = false;
     this.riotShield.reset();
@@ -529,6 +548,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.meleeHeldT = -1;
     this.sword.reset();
     this.kicker.reset();
+    this.kneeFlurry.reset();
     this.bayonet.reset();
     this.lance.reset();
     this.bellows.reset();
@@ -1238,6 +1258,8 @@ export class Weapons implements WeaponSystem, Guard {
       this.ctx.viewmodel?.cancelGrenade?.();
     }
     this.lance.cancel();
+    this.kicker.abortKneeBeat();
+    this.abortKneeFlurry();
     this.stopEverything();
   }
 
@@ -1376,8 +1398,12 @@ export class Weapons implements WeaponSystem, Guard {
     this.smart.akimbo = this.smart.on && this.slots[this.current].def.akimbo === true;
     if (smartSpec) this.smart.cone = smartSpec.cone;
     if (!this.smart.on) this.smart.drop();
-    this.sword.tick(dt);
     this.kicker.tick(dt);
+    if (c.player.parked === true && (this.kneeFlurry.active || this.kneeFlurry.prompting)) {
+      this.kicker.abortKneeBeat();
+    }
+    this.kneeFlurry.update(c.time.realDt, id => this.returnFromKneeFlurry(id));
+    this.sword.tick(this.kneeFlurry.swordDt() ?? dt);
     this.bayonet.tick(dt);
     const heldDef = this.slots[this.current].def;
     const rumbleSpec = this.searAuto(heldDef) ? heldDef.sear!.rumble : heldDef.rumble;
@@ -1437,11 +1463,19 @@ export class Weapons implements WeaponSystem, Guard {
     // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
     // fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHold?.locked?.() === true) {
+      if (this.kneeFlurry.active || this.kneeFlurry.prompting) this.kicker.abortKneeBeat();
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
       return;
     }
-    this.readSwitch();
-    if (this._allowedSlot === null) this.updateGrenade(dt);
+
+    // Pressing F during the flying-knee slow-mo prompt window triggers Knee Flurry before Kick consumes the key.
+    let flurryTriggered = false;
+    if (this._allowedSlot === null && c.input.pressed('melee') && this.kneeFlurry.prompting) {
+      flurryTriggered = this.triggerKneeFlurry();
+    }
+
+    if (!this.kneeFlurry.active) this.readSwitch();
+    if (this._allowedSlot === null && !this.kneeFlurry.active) this.updateGrenade(dt);
     this.updateZoom();
     this.updateLaser();
     this.updateDrySwap(dt);
@@ -1471,15 +1505,17 @@ export class Weapons implements WeaponSystem, Guard {
       if (this.drawLeft > 0) return;
     }
 
-    if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
+    if (!flurryTriggered && !this.kneeFlurry.active && this._allowedSlot === null && c.input.pressed('melee')
+      && this.kicker.canStart && this.bayonet.canStart && !this.sword.committed) {
       this.meleePress();
       return;
     }
 
     if (this.bladeOut) {
+      const swordDt = this.kneeFlurry.swordDt() ?? dt;
       // A loadout or a reset can put a blade in hand without a draw: the swings are always the ones of the weapon held.
       this.sword.equip(this.current);
-      this.sword.update(dt);
+      this.sword.update(swordDt);
       return;
     }
     const alt = this.slots[this.current].def.altAmmo;
@@ -1491,6 +1527,73 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateReload(dt);
     this.updateGun(dt);
     this.applyHandling(dt);
+  }
+
+  private abortKneeFlurry(): void {
+    this.kneeFlurry.abort(id => {
+      if (this.ctx.player.alive === false || !this.owned.has(id)) return;
+      if (this.holstered) {
+        this.current = id;
+        this.ctx.viewmodel.equip(id, 0);
+      } else {
+        this.switchTo(id);
+      }
+    });
+  }
+
+  private returnFromKneeFlurry(id: WeaponId): void {
+    if (this.holstered || this.ctx.player.alive === false || !this.owned.has(id)) return;
+    this.switchTo(id);
+  }
+
+  private triggerKneeFlurry(): boolean {
+    if (!this.kneeFlurry.tryTrigger(this.current, this.owned.has('sword'))) return false;
+    const from = this.current;
+    this.flushBoltPending();
+    if (from === 'mgl') this.detonateStickies('mgl', true);
+    if (from === 'gaff' && this.harpoon.ropeOut) this.harpoon.cut();
+    if (from === 'sword') this.sword.onKatanaUnequipped();
+    this.aimOn = false;
+    this.aimSuppress = false;
+    this.aimT = 0;
+    this.kataQueue.length = 0;
+    this.stopPaint();
+    this.endContinuous();
+    this.clearScope(false);
+    this.cancelReload();
+    this.kicker.cancel();
+    this.ctx.viewmodel.cancelKick?.();
+    this.bayonet.cancel();
+    this.chargeLevel = 0;
+    this.chargeFull = false;
+    this.spin = 0;
+    this.spinning = false;
+    this.rumble = 0;
+    this.bloom = SPRIG.sear.cone.start;
+    this.bloomSince = 0;
+    this.handling.reset();
+    this.mattockFire?.reset();
+    this.pressBuffer = 0;
+    this.autoReload = -1;
+    this.drySwap = -1;
+    this.burstLeft = 0;
+    this.resetHyper();
+    this.resetRocketAirburst();
+    this.rHeld = -1;
+    this.glUp = false;
+    this.drawLeft = 0;
+    this.pendingSwitch = null;
+    this.current = 'sword';
+    this.slotLast.set(WEAPONS.sword.slot, 'sword');
+    if (from !== 'sword') {
+      this.lastWeapon = from;
+      if (WEAPONS[from].mode !== 'melee') this.lastGun = from;
+    }
+    this.ctx.viewmodel.setCharge(0);
+    this.ctx.viewmodel.equip('sword', 0);
+    this.sword.startKneeFlurryDraw();
+    if (from !== 'sword') this.ctx.events.emit('weapon:switched', { from, to: 'sword' });
+    return true;
   }
 
   private syncAkimbo(): void {
@@ -1616,6 +1719,7 @@ export class Weapons implements WeaponSystem, Guard {
   switchTo(id: WeaponId): void {
     if (id === this.current || !this.owned.has(id)) return;
     if (this._allowedSlot !== null && WEAPONS[id].slot !== this._allowedSlot) return;
+    if (this.kneeFlurry.phase === 'returning') this.kneeFlurry.reset();
     // The blast is already swung. Taking it away now is the first game's slam sound with no slam.
     if (this.sword.committed) {
       this.pendingSwitch = id;

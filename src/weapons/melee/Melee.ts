@@ -38,6 +38,7 @@ import {
   dashSlashDamage, dashSlashHoldDelay, findDashSlashTargets, type DashSlashCandidate,
 } from './katanaDashSlash';
 import type { KatanaIaidoView } from '../viewmodels/katanaIaido';
+import { KneeFlurryTuning, type KneeFlurry } from './kneeFlurry';
 
 type State = 'idle' | 'swing' | 'guard';
 /** What the katana's swing in progress is, past a plain slash. */
@@ -250,6 +251,9 @@ export class Melee {
 
   /** Katana Iaido sheath state machine (sheathed / draw / dash-slash / drawn / flick / noto). */
   readonly sheath = new KatanaSheath();
+  /** Knee Flurry controller attached by Weapons (single-player flying-knee katana follow-up). */
+  kneeFlurry: KneeFlurry | null = null;
+  private readonly cutPtScratch = new THREE.Vector3();
   private readonly sheathEvents: SheathEvent[] = [];
   private readonly iaidoView: KatanaIaidoView = {
     state: 'sheathed', timer: 0, energy: false, bloody: false, sheathFromFlick: false, bobTime: 0, bloodAmount: 0,
@@ -265,6 +269,24 @@ export class Melee {
   constructor(private readonly ctx: Ctx, private readonly combat: Combat, private readonly modifiers: WeaponModifiers) {
     this.show = new MeleeShow(ctx);
     this.hold = new StabHold(ctx);
+  }
+
+  private get flurryOn(): boolean {
+    return this.id === 'sword' && this.kneeFlurry?.active === true;
+  }
+
+  /** Immediately equips the katana and fires its sheath draw slash for Knee Flurry (zero holster/draw delay). */
+  startKneeFlurryDraw(): void {
+    this.cancel();
+    this.id = 'sword';
+    this.def = MELEE.sword;
+    this.next = 0;
+    this.dashActive = false;
+    this.dashLeft = 0;
+    this.dashStruck.clear();
+    const events = this.sheath.forceDrawSlash(this.sheathEvents);
+    for (let i = 0; i < events.length; i++) this.handleSheathEvent(events[i]!);
+    this.syncIaidoView();
   }
 
   /** The weapon whose swings these are. */
@@ -489,7 +511,10 @@ export class Melee {
       }
       if (this.dashActive) this.tickDashSlash(dt);
       this.syncIaidoView();
-      if (this.sheath.ownsViewmodel) return;
+      if (this.sheath.ownsViewmodel) {
+        if (this.flurryOn && firePressed) this.fireBuffer = SWORD.buffer;
+        return;
+      }
     }
 
     // A press during a swing is held until the swing ends: a queued attack never expires, as in the first game. Outside
@@ -844,7 +869,12 @@ export class Melee {
     this.jab = 0;
     this.beginSwing(m.swing, lock);
     this.ctx.hud.callout?.(m.name);
-    this.ctx.audio.play('katana_shing', { pitchJitter: 0.03 });
+    const flurry = this.flurryOn;
+    this.ctx.audio.play('katana_shing', {
+      pitch: flurry ? 1 : undefined,
+      pitchJitter: flurry ? 0 : 0.03,
+      unaffectedByTime: flurry || undefined,
+    });
     this.show.sound('katana_shing');
   }
 
@@ -873,19 +903,22 @@ export class Melee {
       this.planeNormal.copy(UP);
     } else this.setPlane(swing.sweep[0], swing.sweep[1]);
     const impact = swing.impact ?? 0;
+    const flurry = this.flurryOn;
     c.viewmodel.swing(swing.move, seconds, impact);
     // The katana's swing is heard to peak as its blade arrives (SOUND_PEAK). Its swing 3 no longer adds a clank on a miss.
-    const delay = this.katana ? Math.max(0, seconds * impact - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
-    const pitch = swing.pitch ?? 1;
+    const impactReal = flurry ? (seconds * impact) / Math.max(KneeFlurryTuning.speed, 0.1) : seconds * impact;
+    const delay = this.katana ? Math.max(0, impactReal - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
+    const pitch = flurry ? 1 : (swing.pitch ?? 1);
+    const jitter = flurry ? 0 : 0.05;
     if (energy) {
       // Light has no edge to whistle: the energy blade's swing is its own sound, the steel's cut of the air low under it.
-      c.audio.play('katana_energy_swing', { pitchJitter: 0.06, delay });
-      c.audio.play(swing.sound, { pitch: pitch * 0.85, volume: 0.3, pitchJitter: 0.05, delay });
-    } else c.audio.play(swing.sound, { pitch, pitchJitter: 0.05, delay });
+      c.audio.play('katana_energy_swing', { pitch: flurry ? 1 : undefined, pitchJitter: flurry ? 0 : 0.06, delay, unaffectedByTime: flurry || undefined });
+      c.audio.play(swing.sound, { pitch: flurry ? 1 : pitch * 0.85, volume: 0.3, pitchJitter: jitter, delay, unaffectedByTime: flurry || undefined });
+    } else c.audio.play(swing.sound, { pitch, pitchJitter: jitter, delay, unaffectedByTime: flurry || undefined });
     // A lean against the cut while it loads; the kick and the punch come as the blow lands (landSwing).
     if (swing.lean && impact > 0) c.camera.kick(swing.lean[0], swing.lean[1], swing.lean[2]);
 
-    this.approach(swing, lock);
+    if (!flurry) this.approach(swing, lock);
     this.impactAt = seconds * impact;
     this.landed = false;
     this.landSwing();
@@ -1481,14 +1514,15 @@ export class Melee {
       this.ctx.hud.hitMarker('armor');
       this.ctx.hud.callout?.('GRENADE DEFLECTED');
     }
+    const flurry = this.flurryOn;
     if (this.hitCount === n) {
-      if (heldHits > 0) this.combat.feel.stop(0.028, true);
+      if (heldHits > 0 && !flurry) this.combat.feel.stop(0.028, true);
       return;
     }
     const kills = this.killCount - k;
     const extra = this.hitCount - n - 1;
     const stop = (kills > 0 ? swing.killStop : swing.hitStop) + extra * STOP_PER_EXTRA;
-    this.combat.feel.stop(Math.min(stop, STOP_MAX), true);
+    if (!flurry) this.combat.feel.stop(Math.min(stop, STOP_MAX), true);
     // Only on contact, and only once per swing: this restraint is what makes the heavy attacks land.
     if (n === 0) this.combat.feel.shake(swing.shake);
     this.ctx.hud.hitMarker(kills > 0 ? 'kill' : 'body');
@@ -1498,10 +1532,12 @@ export class Melee {
   private scanHeldSlices(damage: number, source: string): number {
     const c = this.ctx;
     if (!c.gore.queryHeldSlices || !c.gore.addSliceCut) return 0;
+    const flurry = this.flurryOn;
     const eye = c.player.eye;
     const fwd = c.player.forward;
     const minDot = this.special === 'tornado' ? -1 : Math.max(-0.2, Math.cos(Math.min(Math.PI, this.swing.arc * 0.65)));
-    const targets = c.gore.queryHeldSlices(eye, fwd, this.swing.reach + 0.35, minDot) ?? [];
+    const reach = flurry ? Math.max(this.swing.reach + 0.35, 3.8) : this.swing.reach + 0.35;
+    const targets = c.gore.queryHeldSlices(eye, fwd, reach, minDot) ?? [];
     let hits = 0;
     const energy = this.energy;
     const force = this.swing.force ?? WEAPONS[this.id].force;
@@ -1510,22 +1546,47 @@ export class Melee {
       if (this.struckHeld.includes(t.handle)) continue;
       if (this.blocked(eye, t.center, t.radius * 0.6)) continue;
       const dist = eye.distanceTo(t.center);
-      const aimY = clamp(eye.y + fwd.y * dist, t.center.y - t.radius * 0.72, t.center.y + t.radius * 0.72);
-      const cutPt = new THREE.Vector3(t.center.x, aimY, t.center.z);
+      const cutPt = this.cutPtScratch;
+      if (flurry) {
+        cutPt.copy(eye).addScaledVector(fwd, dist).sub(t.center);
+        const maxOff = t.radius * 0.72;
+        if (cutPt.lengthSq() > maxOff * maxOff) cutPt.setLength(maxOff);
+        cutPt.add(t.center);
+      } else {
+        const aimY = clamp(eye.y + fwd.y * dist, t.center.y - t.radius * 0.72, t.center.y + t.radius * 0.72);
+        cutPt.set(t.center.x, aimY, t.center.z);
+      }
       const info: DamageInfo = {
         amount: damage,
         type: 'slash',
-        point: cutPt,
+        point: cutPt.clone(),
         dir: this.sweepDir.clone(),
         force,
         source,
         vaporize: energy || undefined,
         slicePlaneNormal: this.planeNormal.clone(),
       };
-      if (!c.gore.addSliceCut(t.handle, cutPt, this.planeNormal, info)) continue;
+      let added = c.gore.addSliceCut(t.handle, cutPt, this.planeNormal, info);
+      if (!added && flurry && t.cuts < t.maxCuts) {
+        // Repeated swings in the 3-hit chain share sweep angles; tilt the plane around the view ray and shift
+        // slightly across the torso so every swing that crosses him carves a fresh cut line (caps still enforced inside).
+        const angle = (((t.cuts * 41) % 130) - 65) * (Math.PI / 180);
+        const altNormal = this.vD.copy(this.planeNormal).applyAxisAngle(fwd, angle).normalize();
+        const shift = ((t.cuts % 2 === 0 ? 1 : -1) * (0.06 + (t.cuts % 3) * 0.045));
+        cutPt.copy(t.center).addScaledVector(altNormal, clamp(shift, -t.radius * 0.6, t.radius * 0.6));
+        info.point.copy(cutPt);
+        info.slicePlaneNormal?.copy(altNormal);
+        added = c.gore.addSliceCut(t.handle, cutPt, altNormal, info);
+      }
+      if (!added) continue;
       this.struckHeld.push(t.handle);
       hits++;
-      c.audio.play(this.contactSound(energy, true), { position: cutPt, pitchJitter: 0.05 });
+      c.audio.play(this.contactSound(energy, true), {
+        position: cutPt,
+        pitch: flurry ? 1 : undefined,
+        pitchJitter: flurry ? 0 : 0.05,
+        unaffectedByTime: flurry || undefined,
+      });
       this.contactShake(false);
       this.meet('kill');
       if (!energy) c.viewmodel.spatter?.(cutPt, 0.5, false);
@@ -1911,7 +1972,7 @@ export class Melee {
 
   /** A swing that finds no body but does find a wall within its reach leaves a mark and bites back. */
   private wallHit(): void {
-    if (this.hitCount > 0) return;
+    if (this.hitCount > 0 || this.struckHeld.length > 0) return;
     const c = this.ctx;
     const eye = c.player.eye;
     const d = this.def;
@@ -1924,7 +1985,14 @@ export class Melee {
     c.render.decals.add(d.wallDecal, wall.point, wall.normal, size, Math.atan2(this.sweepDir.y, this.sweepDir.x));
     c.fx.sparks(wall.point, wall.normal, d.sparks, 0xfff2cc);
     // The katana's wall bite is levelled in the catalogue to land over its swing; the other blades' borrowed impacts keep 0.7.
-    c.audio.play(d.wall, { position: wall.point, volume: this.katana ? 1 : 0.7, pitchJitter: 0.08 });
+    const flurry = this.flurryOn;
+    c.audio.play(d.wall, {
+      position: wall.point,
+      volume: this.katana ? 1 : 0.7,
+      pitch: flurry ? 1 : undefined,
+      pitchJitter: flurry ? 0 : 0.08,
+      unaffectedByTime: flurry || undefined,
+    });
     this.meet('hard');
     if (this.katana) this.show.sound(d.wall, 1);
     c.camera.kick(0.006 * (row.damage / 75 + 0.5), 0, 0);
@@ -1965,11 +2033,24 @@ export class Melee {
     const c = this.ctx;
     const energy = this.energy;
     switch (ev) {
-      case 'startDrawSlash':
-        c.audio.play('katana_thumb', { pitchJitter: 0.03 });
-        c.audio.play(energy ? 'katana_energy_ignite' : 'katana_exec_draw_quiet', { pitchJitter: 0.04 });
-        if (!energy) c.audio.play('katana_shing', { delay: 0.04, pitchJitter: 0.03 });
+      case 'startDrawSlash': {
+        const flurry = this.flurryOn;
+        c.audio.play('katana_thumb', { pitch: flurry ? 1 : undefined, pitchJitter: flurry ? 0 : 0.03, unaffectedByTime: flurry || undefined });
+        c.audio.play(energy ? 'katana_energy_ignite' : 'katana_exec_draw_quiet', {
+          pitch: flurry ? 1 : undefined,
+          pitchJitter: flurry ? 0 : 0.04,
+          unaffectedByTime: flurry || undefined,
+        });
+        if (!energy) {
+          c.audio.play('katana_shing', {
+            delay: flurry ? 0.04 / Math.max(KneeFlurryTuning.speed, 0.1) : 0.04,
+            pitch: flurry ? 1 : undefined,
+            pitchJitter: flurry ? 0 : 0.03,
+            unaffectedByTime: flurry || undefined,
+          });
+        }
         break;
+      }
 
       case 'drawSlashImpact':
         this.executeDrawSlashCut();
@@ -2041,6 +2122,17 @@ export class Melee {
     this.combo = 'L';
     // Rising slanted draw cut on katanaDraw's 36 deg slant, low left to high right like the blade (and the Dash Slash).
     this.setPlane(IAI_SWEEP_X, IAI_SWEEP_Y);
+    if (this.flurryOn && this.kneeFlurry?.onDrawSlashImpact(this.combat, this.energy, this.planeNormal, this.sweepDir)) {
+      c.audio.play(this.energy ? 'katana_energy_swing' : 'katana_swing_light', {
+        pitch: 1,
+        pitchJitter: 0,
+        unaffectedByTime: true,
+      });
+      c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
+      this.crescent(LIGHT_ARC, 2.2, 2.6, LIGHT_TILT, 'light');
+      this.emitFired();
+      return;
+    }
     if (this.energy) {
       c.audio.play('katana_energy_swing', { pitchJitter: 0.05 });
     } else {

@@ -137,6 +137,17 @@ export class KatanaSheath {
     return this.state !== 'drawn';
   }
 
+  /** Immediately enters the in-place draw slash (`drawing`) from any sheath state without dash-upgrade (Knee Flurry). */
+  forceDrawSlash(out: SheathEvent[] = []): SheathEvent[] {
+    out.length = 0;
+    this.dashBufferedAt = -Infinity;
+    this.clickBufferedAt = -Infinity;
+    this.sheathFromFlick = false;
+    this.enterDrawSlash(out);
+    this.canUpgradeDrawToDash = false;
+    return out;
+  }
+
   /**
    * Advances the sheath state machine by `input.dt` and writes any events triggered this frame into `out`
    * (zero-allocation when caller passes a reusable array).

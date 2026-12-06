@@ -1564,6 +1564,25 @@ export class Gore implements GoreSystem {
     return true;
   }
 
+  velocityOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
+    const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
+    const rag = body?.rag;
+    if (!rag || !rag.active || rag.parts.length === 0) return false;
+    let vx = 0, vy = 0, vz = 0, total = 0;
+    for (let i = 0; i < rag.parts.length; i++) {
+      const p = rag.parts[i]!;
+      const m = p.body.mass() || 1;
+      p.body.linvel(_tugV);
+      vx += _tugV.x * m;
+      vy += _tugV.y * m;
+      vz += _tugV.z * m;
+      total += m;
+    }
+    if (total <= 0) return false;
+    out.set(vx / total, vy / total, vz / total);
+    return true;
+  }
+
   /**
    * One frame of carrying a body by one bone (the Bellows): a corpse or a loose limb by the bone the hit named, a character
    * gore has (dead, or down and alive) by its chest. `pull` gets that bone's position and velocity and changes the velocity,
@@ -4512,15 +4531,17 @@ export class Gore implements GoreSystem {
       // The katana's own cut through (Melee leaves a slicing kill's sound to this, so every screen hears it as the body
       // parts); its energy blade's is the hiss below. Anything else that slices keeps the old blade sound.
       const katana = isKatanaSource(damage.source);
+      const exempt = damage.flurrySlice ? true : undefined;
+      const jitter = damage.flurrySlice ? 0 : 0.04;
       // A katana execution plays its own cut (its scene, the katana's set): no blade sound here over it.
       if (!katana) {
-        if (!isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+        if (!isKatanaExecution(damage.source)) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       }
       // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
-      else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: 0.04 });
+      else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: jitter, unaffectedByTime: exempt });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
-      if (damage.vaporize) this.ctx.audio.play('lance_vaporize', { position: point, pitchJitter: 0.08 });
-      else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: 0.8 });
+      if (damage.vaporize) this.ctx.audio.play('lance_vaporize', { position: point, pitchJitter: damage.flurrySlice ? 0 : 0.08, unaffectedByTime: exempt });
+      else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: 0.8, pitchJitter: damage.flurrySlice ? 0 : undefined, unaffectedByTime: exempt });
     }
     if (body) this.dropBody(body);
     char.release();
@@ -4539,6 +4560,21 @@ export class Gore implements GoreSystem {
   /** Stacks an additional katana cut onto a held, pre-spray sliced body (local visual split, zero co-op traffic). */
   addSliceCut(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean {
     return this.sliced.addSliceCut(handle, point, normal, damage);
+  }
+
+  /** Immediately releases an externally held sliced body (Knee Flurry beat end or abort). */
+  releaseHeldSlice(handle: unknown): boolean {
+    return this.sliced.releaseHeld(handle);
+  }
+
+  /** Returns the handle of the most recently created unreleased held slice, if any. */
+  lastHeldSlice(): unknown | null {
+    return this.sliced.lastHeldSlice();
+  }
+
+  /** Returns the number of stacked cut planes currently on a held slice handle (0 if invalid). */
+  heldSliceCuts(handle: unknown): number {
+    return this.sliced.heldSliceCuts(handle);
   }
 
   /**
