@@ -1560,7 +1560,7 @@ only; 12–28 m/s one extra wound (45 % head burst if intact, else 1 remaining l
 burst if intact plus 1–2 remaining limbs, or 15 % whole-body waist split (`sever(..., 'abdomen', ...)` with `burstHeadEarly`
 guard in `gore/index.ts`) instead of limbs. Non-lethal wall splats on live men are unchanged. Co-op: host is authoritative
 (lethal `wallSplat` carries the outcome in `kill.kg`; in-flight kick-killed bodies send `ksplat`). Rapier CCD goes on for
-every part of a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 43 m/s would otherwise pass a
+every part of a chain thrown at 18 m/s or more (`Rag.sweep`, off under 9 m/s): the flying knee's 60 m/s would otherwise pass a
 wall in a step. `fling` takes an optional cap (default `flingMax` 30).
 
 ## Torso breaks, organs, guts and spurts

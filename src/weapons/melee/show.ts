@@ -97,10 +97,15 @@ export class MeleeShow {
     this.tell('kick', origin, dir, null, impulse, range, move);
   }
 
-  /** A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it (fx/recipes/kickBurst.ts). */
-  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number): void {
+  /**
+   * A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it
+   * (fx/recipes/kickBurst.ts). When `boom` is true (flying knee), also layers the `kneeBoom` shockwave on every screen
+   * (`y = 1` on the wire) and plays positional `knee_land` on remote peers.
+   */
+  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number, boom = false): void {
     this.ctx.fx.kickBurst?.(point, dir, speed);
-    this.tell('kickBurst', point, dir, null, speed, 0, 'light');
+    if (boom) this.ctx.fx.kneeBoom?.(point);
+    this.tell('kickBurst', point, dir, null, speed, boom ? 1 : 0, 'light');
   }
 
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string, uid?: number): void {

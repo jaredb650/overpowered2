@@ -190,11 +190,18 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   wall): `< 12 m/s` splatter only; `12–28 m/s` one extra wound (45 % head burst if head intact, else 1 limb preferring the wall
   side); `>= 28 m/s` head burst if intact plus 1–2 limbs, or 15 % waist split (`abdomen` sever) instead of limbs. `KickFlight`
   no longer holds such a body to the wall (`splatsOnWall`); non-lethal wall splats on live men are unchanged.
-- **The flying knee** throws a trooper at **43.4 m/s** (was 23.8): `FLYING_KNEE.throw` 31 away (was 17), 1.6 up (was 1.0), cap
-  `throwCap` 45 (was 28), 1.67 times the next hardest (the dash kick's 26). In the air the same (gore's `fling` takes a cap
-  of its own now; the juggle passes the knee's 45 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32
-  (was 24). **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under `CCD_OFF` 9): Rapier CCD on every part of a chain
-  shoved or flung that fast, so a body at 43 m/s meets the wall instead of passing through it.
+- **The flying knee** throws a trooper at **60.3 m/s** (was 43.4, earlier 23.8): `FLYING_KNEE.throw` 43 away (was 31), 2.2 up
+  (was 1.6), cap `throwCap` 62 (was 45), 2.3 times the next hardest (the dash kick's 26). In the air the same (gore's `fling`
+  passes `throwCap` 62 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32. **Hit-stop** raised to
+  0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10). **Impact boom:** every
+  flying-knee hit (kill or not) layers the `kneeBoom` refracting pressure shockwave (`fx/recipes/explosions.ts`, 0 → 4.5 m
+  across in 0.12 s ease-out, fading by 0.25 s, plus 2 floor dust rings within 1.2 m of the floor) on top of `kickBurst`,
+  plays `knee_land` (plus `knee_land_kill` on lethal hits) layered over `kick_hit` and `hit_punch`, and pulses local screen
+  exposure +40% with a cool-white tint (20 ms rise, 30 ms hold, 90 ms fade; skipped when `reduceFlashes` is on). In co-op,
+  `melee:fx` `kickBurst` carries `y = 1` (with `KICK_BURST_SPEED_MAX` raised to 80) so teammates see `kneeBoom` and hear
+  positional `knee_land` without the local screen flash. **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under
+  `CCD_OFF` 9): Rapier CCD on every part of a chain shoved or flung that fast, so a body at 60 m/s meets the wall and splats
+  instead of passing through it.
 - **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):
   the press puts you at clamp(fwd + 14, 34, max(42, fwd)) m/s (was clamp(fwd + 10, 23, 30): 1.48 times), held for 0.05 s, then
   eased at 30/s toward the dive kick's lurch for the same run-up (`diveLurch`: max(fwd + 8.5, 16.5)) x `cruise` 1.0, never under

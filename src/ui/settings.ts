@@ -16,6 +16,7 @@ import { SliceTuning } from '../gore/sliced';
 import { WoundTuning } from '../gore/wounds';
 import { clamp } from '../core/math';
 import { QUALITY, SETTINGS_KEY } from '../render/quality';
+import { FlashSetting } from '../render/post/PostState';
 import { HIT_TEXT_LEVELS, HitText } from '../progression/data';
 import { VehicleVision } from '../vehicles/vision';
 import { TUNING } from '../weapons/data';
@@ -85,6 +86,8 @@ export interface Settings {
   voices: number;
   /** Incoming gunfire suppression blur, camera jolt and audio ducking. */
   suppression: boolean;
+  /** Accessibility: skips full-screen brightness flashes such as the flying knee's exposure pulse. */
+  reduceFlashes: boolean;
   /** Master HUD toggle: off hides all gameplay HUD elements (leaving sniper scope overlays usable). */
   hud: boolean;
   /** Crosshair, hit markers and mode callouts. */
@@ -121,7 +124,7 @@ export const DEFAULTS: Readonly<Settings> = {
   bloodPuffHeadshot: BLOOD_PUFF_DEFAULT, bloodPuffHeadburst: BLOOD_PUFF_DEFAULT, bloodPuffLimb: BLOOD_PUFF_DEFAULT,
   bloodPuffBlowout: BLOOD_PUFF_DEFAULT, bloodPuffGib: BLOOD_PUFF_DEFAULT,
   holdToHop: false, aimHold: false, aimSensitivity: TUNING.ads.sensitivity, hitText: 0, chatter: CHATTER_BUBBLES, voices: 1,
-  suppression: true, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
+  suppression: true, reduceFlashes: false, hud: true, hudCrosshair: true, hudVitals: true, hudWeapons: true, hudMinimap: true, hudScore: true, hudFeeds: true, hudMarkers: true,
   vehicleVision: true, bodies: PHYSICAL_BODY_DEFAULT, cavitation: 10,
 };
 
@@ -363,6 +366,7 @@ export function applySettings(ctx: Ctx, s: Settings): void {
   HitText.level = s.hitText;
   SuppressionSetting.enabled = s.suppression;
   if (!s.suppression) ctx.render?.post?.setSuppression?.(0);
+  FlashSetting.reduced = s.reduceFlashes;
   VehicleVision.enabled = s.vehicleVision;
   // A `?cavitation=` in the address (0 turns it off) wins over the slider for the session.
   CavitationTuning.strength = DevFlags.cavitationInUrl ? DevFlags.cavitation : CAVITATION_LOCKED ? 10 : clamp(s.cavitation, ...CAVITATION_RANGE);

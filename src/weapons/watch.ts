@@ -696,12 +696,24 @@ export class Watcher {
 
   /**
    * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
-   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). Drawing only: the man's hit is the
-   * host's.
+   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). When `y >= 1` (flying knee),
+   * also draws the `kneeBoom` shockwave at `a` and plays `knee_land` positionally there (never flashes this player's screen).
    */
   private kickBurst(e: MeleeFx): void {
     WATCHED.kickBursts++;
     this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+    if (e.y >= 1) {
+      this.ctx.fx.kneeBoom?.(e.a);
+      const o = this.heard;
+      o.position = e.a;
+      o.volume = 1;
+      o.pitch = 1;
+      o.pitchJitter = 0.03;
+      o.delay = undefined;
+      o.offset = undefined;
+      this.ctx.audio.play('knee_land', o);
+      WATCHED.sounds++;
+    }
   }
 
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {

@@ -1753,7 +1753,7 @@ export class Kick {
         s.killStop = FLYING_SIDE_KICK.killStop;
         s.shake = FLYING_SIDE_KICK.shake;
         break;
-      case 'groundKnee': set(GROUND_KNEE, 'KNEE'); s.vTol = 2.1; s.hitStop = FLYING_KNEE.hitStop; s.killStop = FLYING_KNEE.killStop; break;
+      case 'groundKnee': set(GROUND_KNEE, 'KNEE'); s.vTol = 2.1; break;
       default: set(KICK, null);
     }
     return s;
@@ -2142,9 +2142,13 @@ export class Kick {
       // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
       this.flight.watch(e, move);
       // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
+      // The flying knee layers the `kneeBoom` shockwave on top of it (`boom = true`) on every hit (kill or not).
+      const flyingKnee = move === 'flyingKnee';
       if (!res.blocked || res.armour === 'broken') {
         const thrown = kickThrowSpeed(spec.source, force);
-        if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown);
+        if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, flyingKnee);
+      } else if (flyingKnee) {
+        c.fx.kneeBoom?.(this.contact);
       }
 
       // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
@@ -2177,6 +2181,10 @@ export class Kick {
         } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
         c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
       }
+      if (flyingKnee) {
+        c.audio.play('knee_land', { position: this.contact, volume: 1, pitchJitter: 0.03 });
+        if (res.killed) c.audio.play('knee_land_kill', { position: this.contact, volume: 1, pitchJitter: 0.03 });
+      }
     }
 
     if (!this.grenadePunted) {
@@ -2199,6 +2207,8 @@ export class Kick {
     if (prevHits === 0) {
       this.cue(move, 'hit');
       c.viewmodel.kickHit?.(1);
+      // Local kicker only: brief cool-white brightness pulse (+40% exposure: 20 ms rise, 30 ms hold, 90 ms fade).
+      if (move === 'flyingKnee') c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
       const call = this.juggleCall ?? spec.callout;
       if (!brokeShield && call) c.hud.callout?.(call);
     }

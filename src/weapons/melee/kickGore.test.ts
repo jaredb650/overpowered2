@@ -228,10 +228,10 @@ describe('the kick gore on the co-op wire', () => {
 });
 
 describe('the flying knee throws comically hard (owner, 2026-12-06)', () => {
-  it('a trooper leaves at 40 to 45 m/s, 1.6 times or more any other kick at any speed', () => {
+  it('a trooper leaves at 58 to 62 m/s (60 ± 2 m/s), 1.6 times or more any other kick at any speed', () => {
     const knee = kickThrowSpeed('flyingKnee', KICK_BASE_FORCE.flyingKnee!);
-    expect(knee).toBeGreaterThanOrEqual(40);
-    expect(knee).toBeLessThanOrEqual(45);
+    expect(knee).toBeGreaterThanOrEqual(58);
+    expect(knee).toBeLessThanOrEqual(62);
     for (const [source, base] of Object.entries(KICK_BASE_FORCE)) {
       if (source === 'flyingKnee') continue;
       const most = kickThrowSpeed(source, base * KICK_RULES.speedScale.max);

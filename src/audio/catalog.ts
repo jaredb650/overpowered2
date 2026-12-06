@@ -1373,6 +1373,18 @@ const stacks: SoundDef[] = [
     { id: 'stomp_crunch', volume: 0.76, delay: 0.01 },
     { id: 'stomp_splat', volume: 0.75, delay: 0.02 },
   ]),
+  // Flying knee boom slots (owner recordings to drop in later: replace each line with `shot('knee_land', 'knee_land.mp3', ...)`).
+  // Backed by heavy low-end impact layers until the custom files land; layered over `kick_hit` and `hit_punch`.
+  stack('knee_land', [
+    { id: 'stomp_impact', volume: 0.9, pitch: 0.85 },
+    { id: 'stomp_sub', volume: 1.15, pitch: 0.88 },
+    { id: 'kick_impact', volume: 0.7, pitch: 0.78 },
+  ]),
+  // Lethal flying-knee accent slot (played alongside `knee_land` on a kill; slight delay avoids `perFrame: 1` voice drop).
+  stack('knee_land_kill', [
+    { id: 'stomp_sub', volume: 1.1, pitch: 0.78, delay: 0.025 },
+    { id: 'kick_impact', volume: 0.75, pitch: 0.7, delay: 0.025 },
+  ]),
   // The katana executions (docs/proposals/katana-executions.md, E4): stand-ins stacked from sounds already here until real
   // recordings come. A layer must be one sound, never a stack or group, so `katana_shing` is written out as `sword_deflect`.
   stack('katana_tap', [{ id: 'gear_rustle', pitch: 1.6, duration: 0.13, volume: 0.92 }, { id: 'sword_deflect', pitch: 1.05, duration: 0.084, volume: 0.124 }]),
@@ -1554,7 +1566,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

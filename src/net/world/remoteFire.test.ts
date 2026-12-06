@@ -381,6 +381,18 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect(guest.watcher.meleeFx).toHaveBeenCalledTimes(1);
   });
 
+  it('a flying knee\'s 60 m/s burst round-trips with its boom flag (y = 1) intact', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('melee:fx', { kind: 'kickBurst', a: v(1.1, 1.15, -2.2), b: v(0, 0.12, -0.99), c: v(0, 0, 0), x: 60.3, y: 1, look: 'light' });
+    expect(host.sent[0]).toMatchObject({ t: 'mfx', k: 'kickBurst', x: 60.3, y: 1 });
+    guest.hear(host.sent[0]!);
+    const got = guest.watcher.meleeFx.mock.calls[0]![0] as MeleeFx;
+    expect(got.kind).toBe('kickBurst');
+    expect(got.a.toArray()).toEqual([1.1, 1.15, -2.2]);
+    expect(got.x).toBe(60.3);
+    expect(got.y).toBe(1);
+  });
+
   it('a guest\'s kick reaches the host\'s watcher and is passed on to the other guests', () => {
     const host = side(true, 0), guest = side(false, 1);
     guest.emit('melee:fx', { kind: 'kick', a: v(0.5, 0.9, 0.5), b: v(1, 0, 0), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' });

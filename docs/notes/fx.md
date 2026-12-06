@@ -313,6 +313,7 @@ blasts have one is `SHOCK_WALLS`:
 | `thermoRocket` (the Rocket's thermobaric round) | 46 m/s | 1.75 radii | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
 | `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 95 m/s | 1.9 radii | yes where the blast goes through `Combat.explode`; the fireball is as it was |
 | `howitzer` (every 105 mm shell) | 120 m/s | 1.5 radii, at half strength | no: drawn only, the 105's damage and throw are of the frame it lands |
+| `kneeBoom` (`KNEE_BOOM`, every flying-knee hit) | ease-out (`addEaseOut`, 0 → 2.25 m radius / 4.5 m across in 0.12 s, fades out by 0.25 s) | 2.25 m radius, refraction 1.2, warmth 0.2, crisp thin cold-white rim | no: visual only; adds 2 floor dust rings when contact is within 1.2 m of the floor; layered over `kickBurst` |
 
 **The 105 as artillery (`howitzer`).** It was a rolling orange fireball with lingering flames. It is a shell landing now: the
 white core flash, a fireball 0.3 of the radius that is gone in a fifth of a second, few hot chips, then the ground thrown up

@@ -206,6 +206,11 @@ export interface PostFx {
   setGrade(name: GradeName, blendSeconds?: number): void;
   /** Additive full-screen flash that decays over `seconds`. */
   flash(color: THREE.ColorRepresentation, intensity: number, seconds: number): void;
+  /**
+   * Timed brightness pulse: rises to `1 + peak` exposure over `rise` s, holds for `hold` s, fades over `fade` s.
+   * Optional subtle additive `tint` (at `tintStrength` peak). Skipped when the reduce-flashes setting is on.
+   */
+  exposurePulse?(peak: number, rise: number, hold: number, fade: number, tint?: THREE.ColorRepresentation, tintStrength?: number): void;
   /** Short chromatic aberration pulse. */
   chromatic(amount: number, seconds: number): void;
   /** Short radial zoom blur pulse centred on the screen. */
@@ -942,6 +947,12 @@ export interface FxSystem extends GameSystem {
    * Optional so a stand-in need not have it.
    */
   kickBurst?(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean;
+  /**
+   * Flying-knee shockwave (fx/recipes/explosions.ts `KNEE_BOOM`): a violently expanding wall of refracting air
+   * (0 to ~4.5 m across in 0.12 s, fading out by 0.25 s) centred on the contact point, plus 2 floor dust rings when
+   * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
+   */
+  kneeBoom?(position: THREE.Vector3): void;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */

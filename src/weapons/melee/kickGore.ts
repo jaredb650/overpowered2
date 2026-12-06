@@ -63,7 +63,7 @@ export const SPLAT_HIGH_TWO_LIMBS = 0.5;
 export const SPLAT_SIZE_MIN = 0.85;
 export const SPLAT_SIZE_AT_10 = 1.0;
 export const SPLAT_SIZE_AT_40 = 2.5;
-/** Wall splat `DamageInfo.force` carries impact speed in tenths of m/s (120 = 12 m/s, 430 = 43 m/s). */
+/** Wall splat `DamageInfo.force` carries impact speed in tenths of m/s (120 = 12 m/s, 600 = 60 m/s). */
 export const SPLAT_FORCE_PER_SPEED = 10;
 
 /** What a flying kick's kill does to the body. */
