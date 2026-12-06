@@ -39,6 +39,8 @@ export const STAB_HOLE = {
   bleed: 16,
   /** The soak round each end's bleed, as a share of a plain wound's: the streaks running down are the blood, not a stain. */
   soak: 0.4,
+  /** The farthest that soak reaches past the hole's lower end, metres, however much he has bled (as `GASH.soakMost`). */
+  soakMost: 0.02,
   /** The pull-out on a kill: a gush out of the hole, back and down, and drops off its lower lip. */
   gush: { jet: 0.75, drops: 5 },
 } as const;

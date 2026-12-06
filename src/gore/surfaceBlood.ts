@@ -209,6 +209,12 @@ export interface BleedWoundOptions {
    * running from it more than a stain round it (the katana's stab hole and gash).
    */
   soak?: number;
+  /**
+   * The farthest its soak may ever reach from the wound, metres (0 or absent: no limit of its own). A body that has bled a
+   * lot does not spread it further, and the stain stays this tight however many wounds land near it: the katana's gash and
+   * stab hole (owner, 2026-12-06: a broad soak over his chest hid the cuts). A plain wound landing on it lifts the limit.
+   */
+  soakMost?: number;
 }
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
@@ -235,6 +241,8 @@ interface BleedEmitter {
   zone: string;
   soakRadius: number;
   maxRadius: number;
+  /** `BleedWoundOptions.soakMost`: the soak never spreads past this (0: no limit of its own). */
+  soakMost: number;
   growPerSec: number;
   collarAmount: number;
   fresh: number;
@@ -298,7 +306,7 @@ interface SurfaceDroplet {
 function makeEmitter(): BleedEmitter {
   return {
     active: false, bone: 0, tri: -1, bx: 0, by: 0, bz: 0,
-    tier: 1, zone: '', soakRadius: 0, maxRadius: 0, growPerSec: 0,
+    tier: 1, zone: '', soakRadius: 0, maxRadius: 0, soakMost: 0, growPerSec: 0,
     collarAmount: 0, fresh: 0, started: 0, ends: 0, nextDrop: 0, nextSoak: 0, collarDone: false,
     held: false, spurtId: -1, baseSpurtPower: 0, paintedR: 0, pgx: 0, pgy: -1, pgz: 0,
   };
@@ -315,6 +323,7 @@ function resetEmitter(em: BleedEmitter): void {
   em.zone = '';
   em.soakRadius = 0;
   em.maxRadius = 0;
+  em.soakMost = 0;
   em.growPerSec = 0;
   em.collarAmount = 0;
   em.fresh = 0;
@@ -520,12 +529,14 @@ export class SurfaceBloodField {
 
     // Reuse an existing emitter on the same zone or within 5 cm on the same bone (prevents stacking duplicate ropes).
     let em: BleedEmitter | null = null;
+    let sameWound = false;
     for (const e of track.emitters) {
       if (!e.active) continue;
       const sameZone = opts.zone !== undefined && e.zone === opts.zone && opts.zone !== '';
       const nearSameBone = e.bone === opts.bone && Math.hypot(e.bx - bx, e.by - by, e.bz - bz) < 0.065;
       if (sameZone || nearSameBone) {
         em = e;
+        sameWound = sameZone;
         break;
       }
     }
@@ -566,23 +577,34 @@ export class SurfaceBloodField {
     em.bz = bz;
     em.tier = keepTier;
     const dur = opts.duration ?? rand(effSpec.duration[0], effSpec.duration[1]);
+    const soak = opts.soak ?? 1;
+    const most = opts.soakMost ?? 0;
     if (wasActive) {
       if (opts.zone) em.zone = opts.zone;
-      em.soakRadius = Math.max(em.soakRadius, effSpec.initRadius);
-      em.maxRadius = Math.max(em.maxRadius, effSpec.maxRadius);
+      // A wound landing on one already bleeding keeps its own soak share (a gash's lip on an earlier gash stays a gash's).
+      em.soakRadius = Math.max(em.soakRadius, effSpec.initRadius * soak);
+      em.maxRadius = Math.max(em.maxRadius, effSpec.maxRadius * soak);
+      // Tight only while every wound on it asked to be: a round into a gash's stain soaks as a round's. The same wound
+      // bleeding again (its zone: a soldier going mortal from a katana cut) keeps its limit.
+      if (most > 0) em.soakMost = em.soakMost > 0 ? Math.max(em.soakMost, most) : 0;
+      else if (!sameWound) em.soakMost = 0;
       em.growPerSec = Math.max(em.growPerSec, effSpec.growPerSec);
       em.collarAmount = Math.max(em.collarAmount, effSpec.collarAmount);
       em.fresh = Math.max(em.fresh, effSpec.fresh);
       em.ends = Math.max(em.ends, now + dur);
     } else {
       em.zone = opts.zone ?? '';
-      const soak = opts.soak ?? 1;
       em.soakRadius = effSpec.initRadius * soak;
       em.maxRadius = effSpec.maxRadius * soak;
+      em.soakMost = most;
       em.growPerSec = effSpec.growPerSec;
       em.collarAmount = effSpec.collarAmount;
       em.fresh = effSpec.fresh;
       em.ends = now + dur;
+    }
+    if (em.soakMost > 0) {
+      em.soakRadius = Math.min(em.soakRadius, em.soakMost);
+      em.maxRadius = Math.min(em.maxRadius, em.soakMost);
     }
     em.started = now;
     em.nextDrop = now + 0.04;
@@ -1019,7 +1041,8 @@ export class SurfaceBloodField {
       const every = t.near ? T.soakEvery : T.farSoakEvery;
       em.nextSoak = now + every;
       // A body that has bled a lot spreads every soak on it further: shot up badly enough, they meet and drench him.
-      const maxR = Math.min(T.maxSoakRadius, em.maxRadius * (1 + 1.6 * t.bled));
+      // A tight soak (a katana's gash or stab hole: `soakMost`) is not spread by it.
+      const maxR = Math.min(T.maxSoakRadius, em.soakMost > 0 ? em.maxRadius : em.maxRadius * (1 + 1.6 * t.bled));
       if (em.soakRadius < maxR) {
         const rate = em.growPerSec * (1 + t.bled) * (em.held ? 0.55 : 1) * (1 - life * 0.5) * (t.dead ? 0.8 : 1);
         em.soakRadius = Math.min(maxR, em.soakRadius + rate * every);
@@ -1095,7 +1118,9 @@ export class SurfaceBloodField {
     _soak.amount = em.collarAmount * (1 - life * 0.2);
     _soak.fresh = em.fresh * (1 - life * 0.35);
     _soak.gx = gx; _soak.gy = gy; _soak.gz = gz;
-    _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch : SurfaceBloodTuning.farSoakStretch) * (em.tier === 1 ? 0.75 : 1);
+    // A tight soak reaches only half as much further downhill near by: the streaks running from it are the rest.
+    _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch * (em.soakMost > 0 ? 0.5 : 1) : SurfaceBloodTuning.farSoakStretch)
+      * (em.tier === 1 ? 0.75 : 1);
     pool.paintSoak(t.layer, t.mesh, em.tri, em.bx, em.by, em.bz, _soak, this.nearbyBonesFor(char, em.bone));
   }
 

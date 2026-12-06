@@ -294,6 +294,38 @@ describe('blood from the wounds: the soak', () => {
     expect(many).toBeGreaterThan(one * 2.5);
     expect(many).toBeGreaterThan(front * 0.5);
   });
+
+  it('a katana wound (soakMost) stays a tight stain at the cut however much he has bled; a round landing on it soaks as a round', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const spots = [[0, 1.55], [0.15, 1.45], [-0.15, 1.45], [0, 1.3], [0.18, 1.2], [-0.18, 1.2], [0.08, 1.05], [-0.08, 1.05]];
+    const run = (tight: boolean) => {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      for (let i = 0; i < 16; i++) {
+        const [x, y] = spots[i % spots.length]!;
+        h.field.bleedWound(c, { bone: 0, point: onFront(x!, y!), tier: 2, withSpurt: false, ...(tight ? { soak: 0.45, soakMost: 0.016 } : {}) });
+        h.run(0.5);
+      }
+      h.run(20);
+      return { pool, h, c, cover: frontCover(pool, c.layer - 1, 0.3).n };
+    };
+    const plain = run(false), katana = run(true);
+    // The same 16 wounds: the plain ones drench his front, the katana's leave about a third of it, most of that the streaks
+    // (measured 7,158 texels against 23,083).
+    expect(katana.cover).toBeLessThan(plain.cover * 0.4);
+    // Across from a cut (streaks run down, not sideways), 4 cm off it is clean, though the body has bled as much as it can.
+    const layer = katana.c.layer - 1;
+    expect(coverAt(katana.pool, layer, 0, 1.55)).toBeGreaterThan(0.3);
+    expect(coverAt(katana.pool, layer, 0.045, 1.55)).toBeLessThan(0.05);
+    expect(coverAt(katana.pool, layer, -0.045, 1.55)).toBeLessThan(0.05);
+    expect(coverAt(plain.pool, plain.c.layer - 1, 0.045, 1.55)).toBeGreaterThan(0.1);
+    // A round into the cut's stain: the limit is lifted and it spreads as any round's.
+    katana.h.field.bleedWound(katana.c, { bone: 0, point: onFront(0, 1.55), tier: 2, withSpurt: false });
+    katana.h.run(20);
+    expect(coverAt(katana.pool, layer, 0.045, 1.55)).toBeGreaterThan(0.1);
+  });
 });
 
 describe('blood from the wounds: the streaks', () => {

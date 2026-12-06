@@ -40,7 +40,24 @@ export const GASH = {
   lips: 4,
   /** The soak round each of those, as a share of a plain wound's: the streaks are the blood, not a round stain. */
   soak: 0.45,
+  /**
+   * The farthest that soak reaches past the lip it bleeds from, metres, however much he has bled (`BleedWoundOptions.soakMost`):
+   * a tight stain at the cut, never a coat over his chest (owner, 2026-12-06).
+   */
+  soakMost: 0.016,
 } as const;
+
+/** The soak a katana's wound bleeds with, wherever its bleed is started: tight at the cut (`GASH.soakMost`). */
+const BLADE_SOAK = { soak: GASH.soak, soakMost: GASH.soakMost } as const;
+
+/**
+ * For any bleed a katana hit starts (its gash's lips, a hit that found no gash, the damage model's heavy bleed, a soldier's
+ * wound record): the soak share and limit to pass to `bleedWound`, or undefined for every other weapon (owner, 2026-12-06:
+ * a katana leaves cuts and thin streaks, not a coat of blood over his chest).
+ */
+export function bladeSoak(source: string): { readonly soak: number; readonly soakMost: number } | undefined {
+  return isKatanaSource(source) ? BLADE_SOAK : undefined;
+}
 
 /** A hit the gash is drawn for: a katana's edge (not its thrust) with the plane its swing cut on. */
 export function bladeGashes(d: Pick<DamageInfo, 'type' | 'source' | 'slicePlaneNormal'>): boolean {

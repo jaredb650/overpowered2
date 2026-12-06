@@ -32,6 +32,7 @@ import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRou
 import { isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
+import { bladeSoak } from '../gore/bladeGash';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
@@ -1132,9 +1133,12 @@ export class DamageModel {
       const arterial = d.bone === B.neck
         || (heavyWound && e.health / e.maxHealth < 0.25 && (d.bone === B.chest || d.bone === B.thighL || d.bone === B.thighR));
       if (arterial || heavyWound || e.darts > 0 || e.bleed > 0) {
+        const tight = bladeSoak(d.source);
         this.w.ctx.gore.bleedWound?.(e.char, d.bone, d.point, arterial ? 3 : 2, {
           normal: _v.copy(d.dir).negate(),
           spurtPower: arterial ? 0.68 : undefined,
+          soak: tight?.soak,
+          soakMost: tight?.soakMost,
         });
       }
     }

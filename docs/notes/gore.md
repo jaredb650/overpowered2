@@ -1077,7 +1077,30 @@ across the chest is its own), past 9 cm deeper than the struck point (the body t
 is measured square to the blade's line), 2.2 to 2.5 cm open in the middle by severity (`GASH.radius`), 4.5 to 7 cm deep,
 narrowing to a point at each end; its lips are pale and a little raised (`material.ts`, any gash). It bleeds from its lower
 lip, a bleed every 10 cm of it (at most 4), each soaking 0.45 of a plain wound's, the middle one tier 2 on a cut over 25 cm
-or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`). The energy blade's: the glowing
+or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`).
+
+**No coat of blood from the katana** (owner, 2026-12-06: after a few swings a living trooper's chest, belly and collar were
+one red pattern with white scratchy streaks, and the cuts could not be seen under it). Two things made it, both gone for
+every katana move (`isKatanaSource`: `sword`, `sword_stab`, `sword_flurry`, the combos; the energy blade is the same
+sources), and nothing else changed for guns, blasts or fire:
+- **The wear.** The scratchy pattern was the wear you can see (`docs/notes/characters.md`, "Wear you can see"): a blade's
+  `cut` kind, long slanting tears to red muscle with white fibres, on the trunk up to 0.7 of the way through. `wearScaleOf`
+  is 0 for the katana now (trunk, limbs and head); other blades (the Shiv) still wear.
+- **The soak.** Every bleed a katana hit starts soaks only tightly round itself: `bladeSoak(source)` (`bladeGash.ts`) gives
+  the gash's soak share (0.45) and `soakMost` 1.6 cm (`GASH.soakMost`; the stab hole's ends 2 cm, `STAB_HOLE.soakMost`), the
+  farthest the soak ever reaches from the bleed (`BleedWoundOptions.soakMost`, `surfaceBlood.ts`). The body having bled a
+  lot no longer spreads it (`maxRadius x (1 + 1.6 bled)` is skipped), and it reaches half as far downhill as a plain soak
+  near by; the streaks are the rest. That covers the gash's lip bleeds, the stab hole's two ends, a katana hit that found no
+  gash, the damage model's heavy bleed at the struck point once a man is under 35% health or already bleeding
+  (`damage.ts`, the one that made the coat: tier 2 or 3 at full soak every swing) and an outpost soldier's wound record
+  (`enemies/wounds`). A bleed landing on one already there keeps its own share; the limit stays while every wound on it
+  asked for one, or the same wound (its zone) bleeds again, as when a soldier goes mortal; a round landing on a katana's
+  stain lifts it and soaks as a round's.
+- Measured (`tools/scripts/katana-soak.mjs`, the Test Range, a trooper kept alive through the swings, 1.5 m off, frozen
+  clock): 4 swings before, wear 0.7 on the chest and a red coat over the left half of it; after, wear 0 and the cuts with
+  thin streaks under them. Tests: `surfaceBlood.test.ts` (16 tight wounds cover about a third of what 16 plain ones do, most of it streaks;
+  4 cm across from a cut stays clean; a round on it spreads), `enemies/wear.test.ts` (no wear from any katana move; the heavy
+  bleed is tight under the katana, full under a shotgun). The energy blade's: the glowing
 seam (`KatanaGore.cutLine` with `glow`) along the plane, no blood. Crossing swings make crossing cuts. Co-op: the plane is in
 every slash's hit on the wire; matrix row `sword-gash`: one gash on every screen.
 
