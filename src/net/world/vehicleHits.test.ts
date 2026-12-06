@@ -60,8 +60,13 @@ describe('a guest\'s rounds on the host\'s vehicles', () => {
     const top = g.physics.raycast(new THREE.Vector3(50, 20, 0), down, 40)!;
     expect(g.hits.shot(top.collider, top.point, 600, 'sabot')).toBe(true);
     expect(TANK.parts.some(part => part.id === g.vehicleHit.mock.calls[0]![1])).toBe(true);
-    // Armour stops a plain bullet and lets a Sabot dart through: the guess the marker shows.
+    // Armour stops a plain bullet and lets Sabot / AUGER rounds through, while AUGER spall bounces.
     expect(g.hitMarker).toHaveBeenLastCalledWith('armorThrough');
+    g.hits.shot(top.collider, top.point, 650, 'auger');
+    expect(g.hitMarker).toHaveBeenLastCalledWith('armorThrough');
+    expect(g.vehicleHit.mock.calls.at(-1)![4]).toBe('auger');
+    g.hits.shot(top.collider, top.point, 30, 'auger_spall');
+    expect(g.hitMarker).toHaveBeenLastCalledWith('armor');
     g.hits.shot(top.collider, top.point, 60, 'smg');
     expect(g.hitMarker).toHaveBeenLastCalledWith('armor');
     // A rocket landing on it is a direct hit of its kind.

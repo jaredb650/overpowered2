@@ -857,7 +857,9 @@ export class Combat implements CombatSystem {
       }
       if (!watching) c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point);
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
-      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, spec.source) === true;
+      // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour like shrapnel.
+      const vehicleSource = spec.type === 'pellet' && spec.source === 'auger' ? 'auger_spall' : spec.source;
+      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource) === true;
       left -= wall.distance;
       flown += wall.distance;
 
