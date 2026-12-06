@@ -680,6 +680,15 @@ Proof (git-ignored, `tools/out/ragpile/`): `before-knockdown.png` / `after-knock
 RP_REGION=<chest|head> RP_MEN=<n> node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script
 tools/scripts/ragpile.mjs --out <file>` (header for the rest; `RP_REAL=1` for a big map on real time).
 
+### Held on a blade (2026-12-05)
+
+A katana stab that kills keeps the body on the blade until the pull-out (`StabHold`, `src/weapons/melee/stabSink.ts`). It uses
+`carry` (the Bellows' carry) every frame rather than a stake (`pin`): a stake is a joint to the world, fixed for good and slow
+to place (it drags the bone in over up to 0.3 s), while the blade's hold moves with the player's eye, ends on a given frame, and
+must throw the body off when it ends; `carry` gives that for one call a frame, wakes a frozen body, keeps it a character
+(`holdUntil`), and turns a body dying on its feet limp in the hand. On the swinger's screen it holds the chest; on a
+teammate's the part the blade's line meets (`raycastCorpses`). See `docs/notes/weapons.md`, the katana's stab.
+
 ### The ragdoll budget
 
 `GoreTuning.maxRagdolls` (14) chains simulate at once; past it the budget freezes one. It used to freeze the oldest plain
@@ -1082,6 +1091,133 @@ into the floor (up to ~15 cm). `BreakGore` now keeps the threaded forearm and he
 - Tests: `breaks.test.ts` (15, +4 real-ragdoll face-down / back-down / sideways floor-clearance & collider-detachment tests)
   and `boneSpear.test.ts` (23, +2 real-physics standing and kneeling 4 s settling tests verifying every bone, forearm, hand,
   and bone spike stay `>= -1 cm`).
+## Katana cuts: the neck, the joints, the stab hole, the gash along the blade (2026-12-06)
+
+Branch `katana-cuts`. Four owner requests. Switches: `?stabhole=0` (`DevFlags.stabHole`) and `?bladegash=0`
+(`DevFlags.bladeGash`) put back the stab's and the slash's wounds of before. The routing and the shake have no switch.
+
+**Where a killing cut goes** (`gore/cutRoute.ts`, `routeCut`, pure, `cutRoute.test.ts`; applied in `DamageModel.kill`,
+`enemies/damage.ts`, `routeKatana`). A katana kill that carries a slice plane (any `sword*` source, type `slash`, not the
+energy blade, not an execution's `sliceOpts`, not a machine or a boss, on the 17-bone humanoid rig) is routed before the slice:
+
+| Rule | Numbers (metres on a 1.85 m body, scaled by height) |
+|---|---|
+| The plane crosses the line hips, spine, chest, neck, head, top of the head inside the neck band: **the head comes off** (`sever(head)`, `katana_behead`, the head flies whole) and he dies as a body, not as a head shot | from 6 cm under the neck joint to 8 cm over it (`CUT_ROUTE.neckBelow`, `neckAbove`) |
+| A beheading takes no shoulder: a level swipe that clips the tops of the shoulders (4.5 cm under the neck joint) is the neck's | |
+| The plane crosses a limb within the margin of one of its joints (shoulder, elbow, wrist, hip, knee, ankle; along the bone, from where it crosses): **that limb comes off there** by the normal cut (`DamageModel.sever`: torn stump, blood, `katana_sever`), the joint nearest the body if two are near | 8 cm (`CUT_ROUTE.joint`) |
+| Whatever is left for the plane (the trunk under the neck band, the head over it, the collarbone or pelvis away from the joint, a limb crossed far from its joints on a part that stays on) is **today's slice**; a plane that crosses nothing is a slice too | |
+
+So the elbow and the belly in one cut is both: the forearm by the normal cut, then the slice, and the slice never makes a
+second forearm (`SliceField.crossings` and the bake already leave out what is off). Measured on the Test Range (real swings,
+`KAT=joints`): a gunner's right hand at the wrist with the trunk sliced; a trooper's left forearm and right hand across the
+belly with the trunk sliced; both shins at the knees, no slice; a husk's right arm at the shoulder, no slice; a husk's two
+forearms at the elbows with the belly sliced. Flat swipes at neck height (`KAT=neck`) behead three troopers in three swings.
+
+**Co-op.** The host routes: its cuts go out as `sever` events ahead of the `kill`, and a kill with nothing left to slice
+clears `slicePlaneNormal`, so the kill's wire carries no slice bit. A guest shown the host's kill does not route again
+(`KillFacts.guess` is unset there). A guest playing its own sure kill ahead of the host (`foretell`) routes on its own copy
+(`cutFor` cuts without telling anyone; the host's later `sever` events find the body gone). Matrix rows `sword-neck`
+(level cut through the neck from the shooter's own strike) and `sword-combined` (level at the elbows across the belly): the
+same parts off and the trunk sliced on every screen, host and guest firing.
+
+**Armour the cut goes through bursts** (owner, 2026-12-06, branch `katana-armor-break`; `gore/armourCut.ts`, `armourCut`,
+pure, `armourCut.test.ts`; applied in `DamageModel.routeKatana` / `cutArmour`, `enemies/damage.ts`). On the same katana kills
+as the routing above (the chain, the cleave, the tornado, the flying slash's far hits; the stabs and the flurry carry no plane;
+not the energy blade, whose kill is not routed), right after `routeCut` and before any cut is made:
+
+- Each plate still on him (`Enemy.plates`: vest, back plate, belly plate, sleeves, thigh plates, the helmet, his own worn helmet
+  prop) is its mesh's geometry box where the mesh sits now. The plane crosses it when the box straddles the plane with 15 % of
+  each half-size trimmed off (`ARMOUR_CUT.inset`), so a plane that only grazes the rim leaves it.
+- Only what the cut takes counts: when the route slices, every plate the plane crosses; a beheading or a limb taken with no
+  slice, only plates on the head or on the limbs that come off. So a neck cut under the helmet leaves it on the head that
+  flies (the worn helmet's box starts 1 cm above the top of the neck band, 3.3 cm with the trim), and a level neck swipe that
+  clips a shoulder plate leaves the shoulder and its plate.
+- Each crossed plate breaks by the plates' own break (`shootOff`: sparks, ring, `armor_plate_off`, `PlateDebris.launch`), always
+  shattering into its shards (chance 1) and thrown along the blade's push (`d.dir`) rather than back up a round's line. His
+  `armor` drops by what the plate had. Breaking first means a severed head or limb carries no copy of a plate that went
+  (`SeveredPart.pose` clones only props still on their bone).
+- **The blow meets only a plate its plane touches.** Before this, a katana blow met plates by region like a round
+  (`plateFor`): the helmet covers the region `head`, and the neck's bone is in that region, so the neck cut (which `Melee`
+  aims 3 cm up the neck, square to the neck-to-head line) wore the helmet and broke it before the kill. That is what the last
+  agent saw as katana cuts "knocking the plate off". Now, on the same routed katana hits (killing or not), the plate `plateFor`
+  picks is passed over when the cut's plane does not touch its box (`bladeMeets`, no rim trimmed off), so the neck cut goes in
+  under the helmet (the worn helmet's box starts 5 cm above that cut: `armourCut.test.ts`). A plate the blow did meet and
+  break on the way is spent and is not broken twice.
+
+Measured on the Test Range (`KAT=plates tools/scripts/katana-clip.mjs`, troopers in the rifleman's carrier and helmet, 2.2 m
+off): a flat cut through the carrier (cut at 1.27 m) bursts it and leaves the helmet; a flat cut across the belly (1.0 m, under
+the carrier's bottom edge at 1.10 m) leaves it on; a flat neck cut beheads him and the head flies with its helmet on (no
+plate sound); a flat cut through the helmet (1.66 m) bursts the helmet only; swing 1's steep cut bursts the carrier, and the
+helmet too when it lands through the head. One `armor_plate_off` a plate broken.
+
+Co-op: the host decides. `enemy:armourCut` (the mask, bit i for plate i, and each plate's bone) goes out as `plates`, a
+`fact`, ahead of the cut's `sever` events and the `kill`; a guest bursts the same plates on its copy
+(`DamageModel.armourCutShown`). A guest's copy of an outpost soldier wears only his helmet (`net/world/replicas.ts` fits
+`[HELMET]` whatever his kit), so the guest matches by bone (`matchPlates`): the helmet is found, the carrier it does not wear
+is skipped. A guest playing its own sure kill ahead of the host bursts its own copy's plates; the host's `plates` then finds
+them gone. Matrix row `sword-armor-break`.
+
+**The stab hole** (`gore/stabHole.ts`, `Gore.stabHole`, `WoundPlanner.stabSlot`; `stabHole.test.ts`). A katana thrust
+(`sword_stab`, the flurry's `sword_flurry`) that lands on a trunk bone (hips, spine, chest), living or killing:
+
+- The skin and what he wears are opened in a slot along the blade's edge (the world's up, square to the blade): a puncture
+  (`WoundKind.hole`) where it went in, 6 cm tall and 3 cm wide (`STAB_HOLE.slot`), and an exit (`WoundKind.exit`) where the
+  blade's line leaves his hit capsule, 6.8 by 3.6 cm (`STAB_HOLE.exit`), both drawn long so their sides are straight and their
+  ends pointed. Not gashes: a gash keeps the meat under it (it is a cut), which closed both ends of the tunnel.
+- Between them two bores side by side (`Character.boreThrough`, a 1.5 cm radius each, 1.5 cm either side of the middle, a
+  clean edge `ragged` 0.15 where a round's is 0.6), so from in front along the blade the wall behind him shows through.
+- A flurry's stabs within 4.5 cm of a hole already there open no new one (`StabBook`), two holes a body at most: each takes
+  two of the body's 12 openings and two of its 32 wounds.
+- Both ends bleed from their lower point (`bleedWound` tier 2, 16 s, the soak 0.4 of a plain wound's so the streaks show more
+  than a stain), and on a kill the pull-out (`stabSink.ts` `pullFx`) adds a gush out of the hole and five drops off its lip.
+- The stab's own splat is smaller (Melee: `bloodHit` 0.45 at the entry, the spray from 30 cm out along the blade). When the
+  ray to the swing's contact misses a narrow waist, the crosshair's own line finds the bone.
+- Co-op: drawn from the hit each screen already gets (source, bone, point, line). Matrix row `sword-stab-hole`: 2 openings
+  on every screen, host and guest firing.
+
+**The gash along the blade** (`gore/bladeGash.ts`, `bladeLine`, `WoundPlanner.katanaGash`, `Gore.gashBleed`;
+`bladeGash.test.ts`). A katana edge hit that carries its swing's plane (every slash and combo move but the stabs) leaves one
+gash where that plane crosses the skin facing the blade: from the struck point a ray along the blade's view (projected into
+the plane) every 1.5 cm each way along the line, stopping where the body ends, where the surface jumps more than 6 cm (an arm
+across the chest is its own), past 9 cm deeper than the struck point (the body turned away), on another limb, or at 22.5 cm
+(45 cm end to end); at least 7 cm long. One `WoundKind.gash` in the wound list on that chord (the slot follows the curve: it
+is measured square to the blade's line), 2.2 to 2.5 cm open in the middle by severity (`GASH.radius`), 4.5 to 7 cm deep,
+narrowing to a point at each end; its lips are pale and a little raised (`material.ts`, any gash). It bleeds from its lower
+lip, a bleed every 10 cm of it (at most 4), each soaking 0.45 of a plain wound's, the middle one tier 2 on a cut over 25 cm
+or of 60 damage and up. A katana gash wets nothing else of the body (`BloodField.onHit`).
+
+**No coat of blood from the katana** (owner, 2026-12-06: after a few swings a living trooper's chest, belly and collar were
+one red pattern with white scratchy streaks, and the cuts could not be seen under it). Two things made it, both gone for
+every katana move (`isKatanaSource`: `sword`, `sword_stab`, `sword_flurry`, the combos; the energy blade is the same
+sources), and nothing else changed for guns, blasts or fire:
+- **The wear.** The scratchy pattern was the wear you can see (`docs/notes/characters.md`, "Wear you can see"): a blade's
+  `cut` kind, long slanting tears to red muscle with white fibres, on the trunk up to 0.7 of the way through. `wearScaleOf`
+  is 0 for the katana now (trunk, limbs and head); other blades (the Shiv) still wear.
+- **The soak.** Every bleed a katana hit starts soaks only tightly round itself: `bladeSoak(source)` (`bladeGash.ts`) gives
+  the gash's soak share (0.45) and `soakMost` 1.6 cm (`GASH.soakMost`; the stab hole's ends 2 cm, `STAB_HOLE.soakMost`), the
+  farthest the soak ever reaches from the bleed (`BleedWoundOptions.soakMost`, `surfaceBlood.ts`). The body having bled a
+  lot no longer spreads it (`maxRadius x (1 + 1.6 bled)` is skipped), and it reaches half as far downhill as a plain soak
+  near by; the streaks are the rest. That covers the gash's lip bleeds, the stab hole's two ends, a katana hit that found no
+  gash, the damage model's heavy bleed at the struck point once a man is under 35% health or already bleeding
+  (`damage.ts`, the one that made the coat: tier 2 or 3 at full soak every swing) and an outpost soldier's wound record
+  (`enemies/wounds`). A bleed landing on one already there keeps its own share; the limit stays while every wound on it
+  asked for one, or the same wound (its zone) bleeds again, as when a soldier goes mortal; a round landing on a katana's
+  stain lifts it and soaks as a round's.
+- Measured (`tools/scripts/katana-soak.mjs`, the Test Range, a trooper kept alive through the swings, 1.5 m off, frozen
+  clock): 4 swings before, wear 0.7 on the chest and a red coat over the left half of it; after, wear 0 and the cuts with
+  thin streaks under them. Tests: `surfaceBlood.test.ts` (16 tight wounds cover about a third of what 16 plain ones do, most of it streaks;
+  4 cm across from a cut stays clean; a round on it spreads), `enemies/wear.test.ts` (no wear from any katana move; the heavy
+  bleed is tight under the katana, full under a shotgun). The energy blade's: the glowing
+seam (`KatanaGore.cutLine` with `glow`) along the plane, no blood. Crossing swings make crossing cuts. Co-op: the plane is in
+every slash's hit on the wire; matrix row `sword-gash`: one gash on every screen.
+
+**Cost** (Trooper, `/?sandbox=gore`, this machine): a stab 0.6 ms median, 6 ms on a body's first wound (setting up its
+blood map, as before: 0.7 and 6.9 ms with `?stabhole=0`); a gash 0.5 ms median, 1.1 ms worst (the old fixed cut 0.1 and 0.4);
+a routed kill one pass over 22 points and 4 limbs. Nothing runs per frame; the bleeds are the surface blood's own budget.
+
+**Not built:** the parallax-occlusion decal the brief named as a fallback where the carve cannot give depth. The carve draws
+on every body near enough to see a 2 cm cut; the far level of detail (60 m and more) and the far corpse batch draw no wounds
+at all, as before. The katana does not strike corpses (it never has), so "hits on corpses" get no gash.
 
 ## Co-op: every screen makes its own (2026-11-18)
 
@@ -1126,8 +1262,11 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
   `Rag.throwScale`. A round's push (`Rag.shove`) tops out at 5 m/s and a blast's at 10: this is a launch. A stumbling body leaves
   its feet, a living one's reflexes are told it is in the air, and the limbs get the kick a blast's throw gives them. The
   landing is read as any other (`Rag.pushed` is only set on the frame of the throw), so the landing sounds fire.
-- `punt(origin, dir, range, cosHalf, impulse, near, edge, lift)`: `fling` for every dead body and loose limb in a cone, the
-  nearest few baked bodies stood up first, as `blast` does. The living (down or not) are left to the hit that reaches them.
+- `punt(origin, dir, range, cosHalf, impulse, near, edge, lift, out?)`: `fling` for every dead body and loose limb in a cone,
+  the nearest few baked bodies stood up first, as `blast` does. The living (down or not) are left to the hit that reaches them.
+  `out` (kicks-and-parkour plan, K2) receives the whole dead bodies it threw as corpse hits (handle, chest bone), at most 8,
+  from its start; entries past the last have `handle` null, and the array is never shrunk, so a caller that keeps one allocates
+  nothing once it has grown. A kick hands them to its flight tracker (`weapons/melee/kickFlight.ts`).
 - `aloft(char, lie)`: a body down and alive that is held off the floor: its reflex is put back to its fall whenever it thinks it
   has landed, so it does not gather itself to get up in the hand, and `lie` is how long it lies once it does land.
 - `centerOf(target, out)`: where a body gore has is.
@@ -1137,6 +1276,35 @@ The rest are additive, in `contracts.ts`. `PhysicsSystem`: `preStep`, `radialLis
 `enemies/damage.ts` reads two hits of the Bellows' by source and type (`isPunt`, `isSeize`): `punt` (a man is knocked down and
 flung, a kill's corpse is flung, a downed body is flung as it lies, what cannot fall is shoved) and `seize` (a liftable man goes
 down limp with `Knock.lie` 30 s, to be carried).
+
+### Bodies a kick throws (kicks-and-parkour plan, K2, 2026-12-05)
+
+`weapons/melee/kickFlight.ts` (`KickFlight`, owned by `Kick`, 8 slots) watches every body a kick threw for 1.6 s: a man it hit
+(`watch`) and each dead body its boot punted (`watchCorpse`). Its velocity is the change of `centerOf` a frame, smoothed (0.45
+of each frame's into the running value), because physics takes one, two or no sub-steps in a frame and a body flying at 8 m/s
+read 13, 6, 6, 12 frame by frame.
+
+- **Bowling:** moving 7 m/s or more, it strikes each living man within 1.15 m (and 1.3 m of its height) once, at most 4 a throw:
+  `bodyBowl`, type `crush`, `min(55, 25 + 2 (speed - 7))` damage, force `min(750, 400 + 40 (speed - 7))`.
+- **Wall splat:** a ray from last frame's hips along the motion, the step + 0.95 m long, meets a wall (normal y under 0.35) with
+  the body going 7 m/s or more into it, within 6 m of flight: once a throw, never for the knees, the sweep or the hop. The plan
+  had 0.55 m: a man thrown backward goes head first, and on the range his shoulders met the wall with his hips 0.7 to 0.8 m off
+  it, so no Sparta kick ever splatted. A living man takes `wallSplat` (`min(70, 30 + 2.5 (speed - 7))`, force 120, along the
+  wall's inward normal) and the damage model holds him (`enemies/wallHold.ts`, on every screen). A dead body is held by the
+  tracker on this screen alone, the same way. Shown: `fx.bloodHit` 1.6 and `fx.impact` 1.2 at the wall, a `blood` decal on it,
+  `stomp_impact` (pitch 0.8) and `kick_impact`, 0.25 camera trauma falling to nothing at 12 m, the callout `WALL SPLAT`.
+- **The hold** (`WallHolds`, `KickFlight.holdDead`): `carry` by the chest, share 0.6, 60 % of gravity off (the plan said all of
+  it; then his legs, still turning from the throw, floated over his head and he hung upside down), sprung to 0.22 m off the wall
+  at his hips' height + 0.3 (spring 95, damping 11) with the Bellows' lift building against the sag (70 per metre per second,
+  -12 to 40). `aloft(char, 1.0)` each frame, `aloft(char, 0.9)` at the end: he slides down and lies. Dead or released, let go.
+- `inTheAir(gore, char)` is the one "in the air" test `Kick` and the damage model share: gore has him down, not landed, not on
+  his feet, hips 0.35 m or more over standing height (1.0 m over `groundY`).
+
+Measured on the Test Range (`tools/scripts/kick-bodies.mjs`, direct `applyDamage` hits before `Kick` uses the tracker): a
+trooper Sparta-kicked from 3.3 m off the east wall took one `wallSplat` of 31.7 (7.7 m/s in), his chest 0.02 to 0.4 m from the
+hold point for 1.0 s, then lay at the wall's foot. A side kick into a file of three 4 m behind struck all three (41.5, 39.1, 37.9)
+and knocked them down. A dead trooper punted with the plan's numbers (80 N s a m/s, far end 0.7) went 1.96 m for the Sparta and
+4.94 m for the side kick; at 100 and 1.0 (asked of the kick's numbers, K1) 5.0 to 5.8 m and 11.6 to 11.8 m.
 
 ## Torso breaks, organs, guts and spurts
 
@@ -1661,6 +1829,45 @@ bleed on; many wounds drench; streaks run straight down a standing body as thin 
 lip drips and the streak carries on below, and did not with `?bloodflow=0`; only the nearest bodies walk streaks) and
 `src/characters/anatomy/bloodSurface.test.ts`. Pictures: `tools/scripts/blood-rethink.mjs` (cases `stand walk floor
 soaked husk ten`; the header has the commands).
+
+### Blood on the kit over the body (2026-12-06)
+
+The owner: the streaks never showed on a Trooper's vest; they seemed to run under it and come out on his legs. Measured with
+`tools/scripts/blood-on-gear.mjs` (a living Trooper on the Test Range, one SMG round at the top of the chest or three katana
+cuts at the collar; `GEAR_PLATE=1` gives him the rifleman's front plate and helmet from `enemies/wounds/armour.ts`):
+
+- **The Outpost rifleman's front plate is its own mesh** (`armour.ts` `CARRIER`, fitted by `EnemyManager.fitPlates`), with no
+  share of the body's blood map. Everything the soak and the streaks painted under it was hidden: one SMG round, 12 s on,
+  7 of 7 streaks ran under the plate, 6 of them came out below it on to the belt and legs, 0 showed on it.
+- **The baked vest** (`soldiers.ts` `cuirass`, what a Test Range Trooper wears) is part of the one baked surface, so the
+  streaks do run over it, mostly down the sternum seam and the shoulder straps (SMG: 4 of 7 chest streaks cross the vest's
+  face; katana: 9 of 19). But blood on it was drawn as a tint of the paint (the paint times (0.3, 0.05, 0.05)), glossy and
+  darker than the plate, so it mirrored the cold sky and read as the plate's own blue.
+
+What it does now:
+
+- **Plates carry blood** (`gore/gearBlood.ts`). A slab plate is fitted with `userData.bloodGear` (its width, height, depth).
+  A tracked body finds such plates on its bones (`findGear`, at most 2), and every soak repaint and every streak step under a
+  plate's face (`toGear`: inside its width and height, in front of his back) is painted on the plate too, in its own 64 x 64
+  map in the plate's x, y (about 5 mm a texel on the 34 x 30 cm carrier): the soak with the same downhill reach, the streak
+  1.15 times its body width. A streak that runs past the plate's bottom edge drops a drip off the edge (`ends.gearDrips`, no
+  random draw) and goes on down the body below, as before. The plate wears a copy of its material that draws the map as a
+  wet, glossy dark red film on the paint (0.1 thin to 0.052 thick red, roughness 0.3 to 0.12, metal off). Up to 12 plates
+  hold blood at once (`GEAR_SLOTS`; each its own material, so its own batch in `PropBatcher`); a plate past that stays clean.
+  The slot and the plate's own material go back when the body's blood is dropped, and `fitPlates` puts the plain material
+  back on a pooled plate. One SMG round, 12 s on: 7 of 7 streaks now run on the plate's face, 6 drip off its bottom edge and go
+  on down; about 460 of the map's 4096 texels have blood.
+- **Hard kit on the body** (painted metal and rubber: the baked vest, pauldrons, buckles; `characters/material.ts`,
+  `OP2_BLOOD_FLOW`): blood lies on it as a film of the same dark red (0.1) instead of a tint of the paint, a thin soak covers it
+  to 0.96 instead of 0.85, its wet roughness is 0.2 where thin, and it gets a little more of the warm fill (0.16 thin) so it does
+  not just mirror the sky. Cloth still soaks it in darker; dark cloth (webbing, straps, the belt) keeps a floor of 0.085 red.
+- Not done: the helmet (a worn prop, `HELMET.worn`) and the Brute's and Juggernaut's sleeve plates take no blood; the katana's
+  cuts spend and knock off the front plate, so they fall back to the baked vest. Cost not re-measured (one map upload of 8 KB
+  per plate that changed, a few rectangle stamps per streak step under a plate). Co-op: nothing new on the wire; each screen
+  paints its own plates from the wounds it already gets.
+
+Test: `surfaceBlood.test.ts`, "blood on a plate worn over the body" (a streak set off above a plate runs down its face, drips
+off its bottom edge and carries on down the body below; the plate gets its own material back).
 
 ## Fire rules (gore overhaul, 2026-12-02)
 
@@ -3218,3 +3425,26 @@ The mess (2026-11-19):
   never in 13 isolated runs. On hard limits they always do.
 - Rapier's JS API allocates a little inside some calls. Gore passes target objects everywhere it can, but spawning a chain
   allocates descriptors. That happens per event, never per frame.
+
+### Katana slice internals (Step 1)
+
+When a humanoid with internal anatomy (`a.interior` / `a.interiorFar`) is sliced (`Gore.slice` / `SliceField.cut`), the cut keeps the razor-clean planar slice line and 0.14 s hold (`SliceTuning.holdSeconds`) while opening large cavities to reveal the real posed skeleton, organs, coiled bowel, skull, jaw, teeth and brain:
+
+- **Open cavities vs solid limbs (`cutMesh` cavity mode):** Trunk loops (`>= 0.012 m²`, verified by bone-proximity so thick thighs stay solid) and cranium loops (`>= 0.0065 m²` above the jaw line) emit a flat dermal/fat collar ring (`0.012 m`) plus an inward bevel lip (`0.008 m` inset, `-0.012 m` deep) and leave the interior open. A `THREE.BackSide` wet dark-crimson lining (`#240405`, roughness `0.26`, clearcoat `0.85`, `polygonOffset`, `cookable`) shares the clipped outer skin triangles via material group 2 so no sky leaks through at oblique angles. Small loops (limbs, neck) keep solid wet-meat flat caps.
+- **Posed internal anatomy clip (`Character.bakeInteriorPose` + `cutInterior`):** Skins live interior triangles (skipping `Part.muscle`, dormant `Part.shard`, hidden/severed bones, already-taken organs in `char.organsGone`, and organs/brain scheduled to spill), clips them on the exact same plane, and closes every traced interior loop with per-part cross-section caps (ivory bone + red marrow lifted `+0.0015 m` above limb caps, hollow cranium rim with diploë so the brain cavity stays open, darker wet organ hues, bowel lumen ring, tooth enamel). Attached as a child `InstancedMesh` on `Half.interior` that tracks burn via `Half.setBurn` and disposes cleanly in `SliceField.remove` / `clear`.
+- **Delayed spill on separation (`releaseAt`):** Nothing spills during the 0.14 s hold. Once `releaseAt` elapses in `SliceField.update`, `onSpill` fires once per cut by anatomical region (`classifySliceRegion` / `planSliceSpill`):
+  - **Waist / abdomen:** 3 hanging gut ropes (`ropes.hang`) anchored to upper/lower open cavities, 2 loose gut strands (`ropes.spill`), and 1–2 abdominal organs (`stomach`, `liver`).
+  - **Chest:** 1–2 thoracic organs (`heart`, `lung`).
+  - **Diagonal torso:** up to 3 organs + 2 hanging gut ropes + 1 loose gut strand.
+  - **Head (above jaw):** 2 `'brain'` chunks + 2 small `'meat'` scraps (`skipBrain: true` prevents duplicating the brain inside the cap).
+  - **Neck / limbs:** zero spill.
+  - **Special cases:** `machine`, `damage.vaporize` (molten `sear` cap), and charred bodies (`burn >= FireTuning.sootFrom`) skip wet spill. `SliceField.onDrop` drops hanging ropes when a half begins sinking or is removed.
+- **LOD & budget tiers (`SliceTuning.lod`):** Camera distance `<= 14 m`, `<= 2` full slices/frame, `<= 12` active interior halves → `full` (`a.interior`); `14..26 m` or `3..4`/frame or `13..16` active → `far` (`a.interiorFar`); beyond that → fast `flat` cap with `crossings()`.
+- **Toggle & sandbox:** `?sliceinsides=0` (or `?underskin=0`) reverts to flat caps for before/after diffs. `/?sandbox=gore&scenario=sliceclose&cut=waist|chest|diagonal|head|neck|vapor|motion` provides close-up proof views.
+
+### Katana slice internals — Step 2 & polish
+
+- **Bloody-red hollow cranium lining:** Clipped cranium `Part.bone` triangles emit a 3rd material group (`BackSide` wet bloody-red meningeal lining `#42080a`, emissive `#180203`, roughness `0.22`, clearcoat `0.95`, `polygonOffset`, `cookable`) inside the open skull bowl while keeping the outer skull table + cut cortical rim crisp pale ivory with its dark-red diploë border.
+- **Extremity & cavity-slab culling (`Character.bakeInteriorPose`):** Cached per-archetype interior tables (`WeakMap`) and reusable scratch arrays skip `handL/R` and `footL/R` bones unless the cut plane actually passes through the hand/foot, cull uncut limb shafts / sealed far cavities, and trim interior geometry beyond `0.24 × scale` from the cut plane. Eliminates finger/toe and bent-ragdoll back-bone poke-through while cutting `full` slice time from ~14.8 ms down to ~5.6 ms (`~6.9k` triangles).
+- **Cavity-origin coiled spilling (`RopeField.hang` / `spill` + `Gore.pendingSliceSpills`):** Hanging gut loops spawn coiled at the open cavity interior (`payOut` eases rest length from `0.16×` to `1.0×` over `0.26 s` as the halves separate), loose strands coil tightly inside the gap (`coilRadius`), and abdominal/thoracic organs and brain chunks emerge staggered over world time (`0.04 s`–`0.22 s` after release) along the outward gap direction instead of blinking out in front of the body.
+- **Live multi-bone `Rag` ragdoll handoff (`SliceField` + `material.ts`):** After the `0.14 s` katana hold and `0.16 s` crisp planar slide (`SliceTuning.slideSeconds`), organic multi-bone halves (`>= 2` ragdoll bodies, within `maxRagHalves = 12`) hand off seamlessly to real `Rag` physics with `THREE.SkinnedMesh` (`skinIndex`/`skinWeight` preserved through `bakePose`, `cutMesh`, and `cutInterior`, with `mat3(skinMatrix) * op2QM` normal composition in `material.ts`). Cut-loop vertices are locked to the nearest non-crossed bone so the cut rim never tears or stretches, hanging ropes re-anchor cleanly onto the new skinned `Rag` body (`onReanchor` → `RopeField.reanchor`), and upright standing lower halves receive a gentle knee-buckle nudge so legs collapse naturally instead of freezing upright. `?slicerag=0` reverts to rigid halves for A/B comparison.

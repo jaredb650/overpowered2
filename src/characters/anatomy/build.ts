@@ -29,7 +29,7 @@ export const Part = { muscle: 1, bone: 2, organ: 3, gut: 4, shard: 5, tooth: 6 }
  * code as a broken joint's does for a shard, and the body's own texels say which have gone (`Character.takeOrgan`), so a
  * lung lying on the floor is not also still in the chest it came from. 0 is an organ that never leaves (the brain, an eye).
  */
-export const Organ = { lungL: 1, lungR: 2, heart: 3, liver: 4, stomach: 5 } as const;
+export const Organ = { lungL: 1, lungR: 2, heart: 3, liver: 4, stomach: 5, brain: 6 } as const;
 export type OrganName = keyof typeof Organ;
 
 /** Inside the skin, measured at the widest gear, with room left for what is on top of the ribs. */
@@ -815,7 +815,7 @@ function addSkull(g: Builder, pos: ArrayLike<number>, owner: Uint8Array, head: V
   const neckR = 0.055 * s;
   sleeve(g, neck, add(head, [0, 0.06 * s, 0]), neckR, 0.02 * s, B.neck, (t, a) => 0.86 + 0.14 * Math.sin(t * Math.PI) + 0.08 * (facing(a, 0.9, 2) + facing(a, -0.9, 2)), [1, 0, 0], 0.5, false);
   // The brain, which a head blown partly open shows (docs/proposals/partial-head-wounds.md).
-  g.blob([0, C[1] + 0.024 * s, zc - 0.014 * s], [W * 0.86, 0.068 * s, D * 0.84], g.n(8, 6), g.n(12, 8), bind, Part.organ, BRAIN, 0.07, rnd, 0.25);
+  g.blob([0, C[1] + 0.024 * s, zc - 0.014 * s], [W * 0.86, 0.068 * s, D * 0.84], g.n(8, 6), g.n(12, 8), bind, Part.organ + Organ.brain * 8, BRAIN, 0.07, rnd, 0.25);
 }
 
 /**

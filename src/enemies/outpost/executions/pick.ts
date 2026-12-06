@@ -85,6 +85,7 @@ export function pickScene(
   let total = 0;
   const w = WEIGHTS;
   w.length = pool.length;
+  const takedownPool = f.body === 'back' || pool.some(s => s.takedown === true);
   for (let i = 0; i < pool.length; i++) {
     const s = pool[i]!;
     let x = baseWeight(s, f, anyReal);
@@ -92,6 +93,9 @@ export function pickScene(
       // A weapon's own: never the last one again while another can be drawn; the one before it less likely.
       if (s.id === last && pool.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x *= OWN_LAST;
       if (s.id === before) x *= OWN_BEFORE;
+    } else if (takedownPool) {
+      // Rear takedowns alternate strictly: never the same one twice in a row while another can be drawn.
+      if (s.id === last && pool.some(o => o.id !== last && baseWeight(o, f, anyReal) > 0)) x = 0;
     } else {
       if (s.id === last) x *= REPEAT;
       if (s.id === before) x *= REPEAT;

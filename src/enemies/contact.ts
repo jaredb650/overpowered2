@@ -151,6 +151,9 @@ function holdOff(e: Enemy, w: AiWorld, nx: number, nz: number, gap: number, step
 export function updateContact(e: Enemy, w: AiWorld): void {
   const p = w.player;
   if (!p.alive || e.airborne || e.pinned || e.carried) return;
+  // A vault or a hop over a stunned man (kicks-and-parkour 3.8) is a scripted path over him: nothing bumps or bowls it,
+  // or the dash into the hop would knock down the man it is about to plant on.
+  if (w.ctx.player.vaulting === true) return;
   const dx = p.position.x - e.position.x;
   const dz = p.position.z - e.position.z;
   const solid = e.def.mass >= SOLID_MASS;
@@ -188,6 +191,8 @@ export function updateContact(e: Enemy, w: AiWorld): void {
   }
 
   if (speed < SHOVE_SPEED || w.now < e.lastBumpAt + SHOVE_COOLDOWN || e.isBoss) return;
+  // A kick flying in whose boot has not landed: the boot throws him, not the body ahead of it (Kick.ts `kickingIn`).
+  if (w.ctx.weapons?.kickingIn === true) return;
   e.lastBumpAt = w.now;
   // Thrown along the run and out to the side it was already on, so the path clears ahead of the player.
   const shove = speed * SHOVE_FORCE * (1 - e.def.mass * 0.7);

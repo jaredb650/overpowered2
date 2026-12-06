@@ -18,6 +18,7 @@ import { RULES } from '../enemies/outpost/chatter/lines';
 import { TUNING } from '../weapons/data';
 import type { CommsLine } from '../enemies/outpost/events';
 import { eventOf, batchOf } from './world/pack';
+import { cutFrom, cutPoint } from '../weapons/melee/deflect';
 
 class Relay {
   readonly rooms: Room[] = [];
@@ -109,7 +110,7 @@ function pair(beginGuest = true) {
   hw.begin(); if (beginGuest) gw.begin();
   // The guest's world says it is up (`worldsync`) and the host settles its seat and catches it up, before the test begins.
   relay.flush();
-  return { relay, host, guest, hw, gw, hostLobby, guestLobby, hostRoom: hr, guestRoom: gr };
+  return { relay, host, guest, hw, gw, hostLobby, guestLobby, hostRoom: hr, guestRoom: gr, remote };
 }
 
 describe('host-authoritative world over the mocked lobby transport', () => {
@@ -590,6 +591,68 @@ describe('host-authoritative world over the mocked lobby transport', () => {
     expect(game.hw.stats.snapshotPackets).toBe(0);
     game.hw.update(); game.relay.flush();
     expect(game.hw.stats.snapshotPackets).toBeGreaterThan(0);
+    game.hw.dispose(); game.gw.dispose();
+  });
+});
+
+describe('a shot a katana guard cuts ends at the cut on every screen', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }));
+  afterEach(() => vi.useRealTimers());
+  const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+  /** Where the guest drew the last tracer to. */
+  const drawnTo = (ctx: Ctx) => (ctx.fx.tracer as ReturnType<typeof vi.fn>).mock.lastCall?.[1] as THREE.Vector3 | undefined;
+
+  it('a guarding teammate: the host ends the shot at the cut point their own screen will cut it at, and sends that', () => {
+    const game = pair();
+    // The guest stands at z = -5 on the host's screen, facing the shooter 5 m further on, the katana's guard up.
+    const remote = game.remote as unknown as { eye: THREE.Vector3; forward: THREE.Vector3; guardUp: boolean; watcher: Record<string, unknown> };
+    Object.assign(remote, { eye: V(0, 1.6, -5), forward: V(0, 0, -1), guardUp: true });
+    Object.assign(remote.watcher, { holding: 'sword', has: () => false });
+    const from = V(0, 1, -10);
+    const hit = game.hw.enemyRay(from, V(0, 1, 2), 10, 'trooper');
+    const cut = cutFrom(from, remote.eye, remote.forward, new THREE.Vector3());
+    expect(hit!.distanceTo(cut)).toBeLessThan(1e-6);
+    // Well in front of the body, not in it.
+    expect(cut.z).toBeLessThan(-5.4);
+    game.relay.flush();
+    expect(drawnTo(game.guest.ctx)!.distanceTo(cut)).toBeLessThan(0.01);
+    // Guard down: the shot runs to the body as before.
+    remote.guardUp = false;
+    const body = game.hw.enemyRay(from, V(0, 1, 2), 10, 'trooper');
+    expect(body!.z).toBeCloseTo(-5, 1);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it('the host guarding: the shot it sends ends at its own cut point, as its own tracer does', () => {
+    const game = pair();
+    const ctx = game.host.ctx as unknown as { weapons: Record<string, unknown>; player: { forward: THREE.Vector3; eye: THREE.Vector3 } };
+    Object.assign(ctx.weapons, { current: 'sword', guarding: true, fitted: new Set() });
+    ctx.player.forward.set(0, 0, 1);
+    // From behind the host's back as the guest stands (z = -5), so only the host is on the line.
+    const from = V(0, 1.3, 10), to = V(0, 1.3, -2);
+    expect(game.hw.enemyRay(from, to, 10, 'trooper')).toBeNull();
+    game.relay.flush();
+    const cut = cutPoint(from, to.clone().sub(from).normalize(), ctx.player.eye, ctx.player.forward, new THREE.Vector3());
+    expect(cut.z).toBeGreaterThan(0.4);
+    expect(drawnTo(game.guest.ctx)!.distanceTo(cut)).toBeLessThan(0.01);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it('a guest whose guard takes a shot the host sent at its body draws it to its own cut point', () => {
+    const game = pair();
+    const g = game.guest.ctx as unknown as { weapons: Record<string, unknown>; player: { position: THREE.Vector3; eye: THREE.Vector3; forward: THREE.Vector3 } };
+    Object.assign(g.weapons, { current: 'sword', guarding: true, fitted: new Set() });
+    g.player.position.set(0, 0, -5); g.player.eye.set(0, 1.6, -5); g.player.forward.set(0, 0, -1);
+    const from = V(0, 1, -10);
+    game.hw.enemyRay(from, V(0, 1, 2), 10, 'trooper');
+    game.relay.flush();
+    const cut = cutFrom(from, g.player.eye, g.player.forward, new THREE.Vector3());
+    expect(drawnTo(game.guest.ctx)!.distanceTo(cut)).toBeLessThan(1e-6);
+    // Facing away, the guard does not take it: the shot runs on to the body.
+    g.player.forward.set(0, 0, 1);
+    game.hw.enemyRay(from, V(0, 1, 2), 10, 'trooper');
+    game.relay.flush();
+    expect(drawnTo(game.guest.ctx)!.z).toBeCloseTo(-5, 1);
     game.hw.dispose(); game.gw.dispose();
   });
 });

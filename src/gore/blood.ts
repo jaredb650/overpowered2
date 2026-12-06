@@ -6,6 +6,7 @@
  * Every raycast comes out of one per-frame budget. When a big fight runs out of rays, droplets simply fly
  * a little further between checks and the queue waits, so the cost per frame stays flat.
  */
+import { bladeGashes } from './bladeGash';
 import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
@@ -604,9 +605,10 @@ export class BloodField {
     const hasMap = (char.bloodMapLayer ?? 0) > 0;
     // A shredder (wounds.ts `SHREDS`) wets the body by a fixed share a round, so a spray soaks it.
     const shred = shredOf(d.source);
-    const wetAdd = (hasMap
+    // A katana's gash bleeds from its own lips (bladeGash.ts): no wetting of the whole body for it.
+    const wetAdd = bladeGashes(d) ? 0 : ((hasMap
       ? (again ? 0 : d.type === 'explosive' ? 0.3 : d.type === 'pellet' ? 0.08 : isSmallArm(d) ? 0 : s * 0.08)
-      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0);
+      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0));
     if (wetAdd > 0) {
       const wet = Math.min(1, (this.wet.get(char) ?? 0) + wetAdd);
       this.wet.set(char, wet);

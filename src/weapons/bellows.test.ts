@@ -610,6 +610,25 @@ describe('gore\'s side of it, on real ragdolls', () => {
     expect(at(beside).distanceTo(was[2]!)).toBeLessThan(0.3);
   });
 
+  it('leaves alone a body `spare` names (a friend\'s kick on the host spares what its own kick tracker follows)', () => {
+    const kept = corpse(0, -4);
+    const other = corpse(0.6, -3.5);
+    frames(120);
+    const at = (c: TestDummy) => chainOf(c).center.clone();
+    const was = [kept, other].map(at);
+    const asked: unknown[] = [];
+    const spare = (char: unknown, handle: unknown): boolean => {
+      asked.push(handle);
+      return char === kept;
+    };
+    const thrown = gore.punt(EYE, AHEAD, BELLOWS.range, BELLOWS.coneCos, WEAPONS.autoclave.force, BELLOWS.near, BELLOWS.edgeForce, BELLOWS.lift, undefined, spare);
+    expect(asked.length).toBeGreaterThanOrEqual(2);
+    expect(thrown).toBe(1);
+    frames(120);
+    expect(at(kept).distanceTo(was[0]!)).toBeLessThan(0.3);
+    expect(was[1]!.z - at(other).z).toBeGreaterThan(2);
+  });
+
   it('carries a corpse by the bone it was taken by to a point in the air, and holds it there', () => {
     const c = corpse(0, -4);
     frames(120);

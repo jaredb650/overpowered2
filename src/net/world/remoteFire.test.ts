@@ -347,6 +347,68 @@ describe('projectiles, loops, swings in the air and kits on the wire', () => {
     expect(got.look).toBe('heavy');
   });
 
+  it('a kick\'s boot goes out with its move, and the watcher is handed the same numbers; a bad one is dropped', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    const fx: MeleeFx = { kind: 'kick', a: v(1.25, 0.9, -2), b: v(0, 0, -1), c: v(0, 0, 0), x: 2205, y: 3.5, look: 'flyingSideKick' };
+    host.emit('melee:fx', fx);
+    expect(host.sent[0]).toEqual({ t: 'mfx', k: 'kick', a: [1.25, 0.9, -2], b: [0, 0, -1], x: 2205, y: 3.5, l: 'flyingSideKick', slot: 0 });
+    expect(JSON.stringify(host.sent[0]).length).toBeLessThan(110);
+    guest.hear(host.sent[0]!);
+    const got = guest.watcher.meleeFx.mock.calls[0]![0] as MeleeFx;
+    expect(got.kind).toBe('kick');
+    expect(got.a.toArray()).toEqual([1.25, 0.9, -2]);
+    expect(got.b.toArray()).toEqual([0, 0, -1]);
+    expect([got.x, got.y, got.look]).toEqual([2205, 3.5, 'flyingSideKick']);
+    // Not a move that kicks the dead, a punt harder than any kick, a reach no kick has, no direction: never drawn.
+    const bad: Record<string, unknown>[] = [
+      { l: 'stomp' }, { l: 'nonsense' }, { l: undefined }, { x: 1e6 }, { y: 40 }, { b: undefined },
+    ];
+    for (const over of bad) guest.hear({ ...(host.sent[0] as object), ...over } as WorldEvent);
+    expect(guest.watcher.meleeFx).toHaveBeenCalledTimes(1);
+  });
+
+  it('a hard kick\'s burst goes out with its contact, way and throw speed; a speed no kick throws, or no way, is dropped', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('melee:fx', { kind: 'kickBurst', a: v(0.5, 1.2, -1.4), b: v(0, 0, -1), c: v(0, 0, 0), x: 23.8, y: 0, look: 'light' });
+    expect(host.sent[0]).toMatchObject({ t: 'mfx', k: 'kickBurst', a: [0.5, 1.2, -1.4], b: [0, 0, -1], x: 23.8 });
+    guest.hear(host.sent[0]!);
+    const got = guest.watcher.meleeFx.mock.calls[0]![0] as MeleeFx;
+    expect(got.kind).toBe('kickBurst');
+    expect(got.a.toArray()).toEqual([0.5, 1.2, -1.4]);
+    expect(got.b.toArray()).toEqual([0, 0, -1]);
+    expect(got.x).toBe(23.8);
+    for (const over of [{ x: 500 }, { b: undefined }]) guest.hear({ ...(host.sent[0] as object), ...over } as WorldEvent);
+    expect(guest.watcher.meleeFx).toHaveBeenCalledTimes(1);
+  });
+
+  it('a guest\'s kick reaches the host\'s watcher and is passed on to the other guests', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    guest.emit('melee:fx', { kind: 'kick', a: v(0.5, 0.9, 0.5), b: v(1, 0, 0), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' });
+    host.hear(guest.sent[0]!);
+    expect(host.watcher.meleeFx).toHaveBeenCalledTimes(1);
+    expect((host.watcher.meleeFx.mock.calls[0]![0] as MeleeFx).look).toBe('kick');
+    expect(host.relayed).toHaveLength(1);
+  });
+
+  it('a stab\'s hold and its pull-out reach the watcher with the wound, the line and whether it killed', () => {
+    const host = side(true, 0), guest = side(false, 1);
+    host.emit('melee:fx', { kind: 'hold', a: v(1, 1.3, -2), b: v(0, 0, -1), c: v(0, 0, 0), x: 0, y: 0, look: '' });
+    host.emit('melee:fx', { kind: 'pull', a: v(1, 1.3, -2), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+    expect(host.sent).toHaveLength(2);
+    // The watcher's event object is reused: each is read as it arrives.
+    const got: { kind: string; a: number[]; b: number[]; y: number }[] = [];
+    for (const event of host.sent) {
+      expect(JSON.stringify(event).length).toBeLessThan(80);
+      guest.hear(event);
+      const e = guest.watcher.meleeFx.mock.calls.at(-1)![0] as MeleeFx;
+      got.push({ kind: e.kind, a: e.a.toArray(), b: e.b.toArray(), y: e.y });
+    }
+    expect(got).toEqual([
+      { kind: 'hold', a: [1, 1.3, -2], b: [0, 0, -1], y: 0 },
+      { kind: 'pull', a: [1, 1.3, -2], b: [0, 0, 1], y: 1 },
+    ]);
+  });
+
   it('the kit goes out when the gun or its mods change, and reaches a body built after it', () => {
     const host = side(true, 0), guest = side(false, 1);
     host.weapons.current = 'smg';

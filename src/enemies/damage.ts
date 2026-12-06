@@ -28,8 +28,12 @@ import { blowsOut } from '../gore/torso';
 import { isTrunkRound, opensTorsoOnItsOwn, takesTorsoOpen } from '../gore/torsoImpact';
 import { isLimbRound, limbCut } from '../gore/limbDamage';
 import { STUMP_FITS } from '../gore/stumps';
+import { newCutRoute, routeCut, routesCuts, type CutRoute } from '../gore/cutRoute';
+import { armourCut, boxCrossed, matchPlates, type ArmourPiece } from '../gore/armourCut';
+import { isKatanaSource, severSound } from '../audio/severSound';
 import { markKitImpact } from '../gore/surface';
 import { isSmallArm, shredOf, wearScaleOf } from '../gore/wounds';
+import { bladeSoak } from '../gore/bladeGash';
 import { HOSE, hoseOf, hoseShove } from '../weapons/hose';
 import { SLUG, isBlunt, isSlugHit, slugThrow } from '../weapons/mattock';
 import { AUGER, augerThrow, isAugerHit } from '../weapons/auger';
@@ -41,7 +45,7 @@ import { wearKindOf } from '../characters/anatomy/wear';
 import { AMMO, BELLOWS, bellowsLifts, SLOT8_OLD, WEAPONS, type ArmourClass } from '../weapons/data';
 import type { WeaponId } from '../core/gameplay';
 import { say } from './attacks';
-import { burnHuman } from './burnt';
+import { burnHuman, burnMuted } from './burnt';
 import { finishAttack } from './brain';
 import { chooseReaction, mustFall, profileOf, reactionSeed, shakenBy, SPOIL, type ReactionLevel, type ReactionProfile } from './reactions';
 import { dropOff } from './roles';
@@ -50,6 +54,13 @@ import { DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
 import { FIRE_CONTACT, FLAME_SOURCES, slowBurns } from './slowBurn';
+import { soldierOf } from './outpost/soldier';
+import { WallHolds } from './wallHold';
+import { rigInfo } from '../gore/rigInfo';
+import { inTheAir } from '../weapons/melee/kickFlight';
+import { isKickKill } from '../weapons/melee/kickKill';
+import { BOOST_KICK, DASH_KICK, FEET_OUT, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK_BASE_FORCE, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, VAULT_KICK } from '../weapons/melee/kickData';
+import type { KickMove } from '../core/gameplay';
 
 /** Metres per second of knockback on the living, per newton-second per point of health, and the most one hit gives. */
 const SHOVE_GAIN = 1.35;
@@ -59,17 +70,145 @@ const STAGGER_MIN = 0.45;
 const STAGGER_MAX = 1.05;
 /** Seconds a Riot cop's shield stays kicked wide open after a front kick breaks his stance. */
 const SHIELD_BREAK_SECONDS = 2.4;
-/** Every melee kick move source (standard Sparta, dive kick, slide sweep, roundhouse, tornado, wall-run kick). */
+/**
+ * Every melee kick move source (standard Sparta, dive kick, flying side kick, flying knee, slide tackle, crouched leg sweep,
+ * roundhouse, tornado, wall kick; and the kicks-and-parkour plan's dash, vault, ledge, boost kicks and ground knee). The
+ * hop's plant (`kickHop`) is not one: it throws nobody and has its own branch (`hop`).
+ */
 const KICK_SOURCES: ReadonlySet<string> = new Set([
-  'kick', 'diveKick', 'slideKick', 'roundhouse', 'tornado', 'wallKick',
+  'kick', 'diveKick', 'sideKick', 'flyingKnee', 'slideTackle', 'legSweep', 'roundhouse', 'tornado', 'wallKick',
+  'kickDash', 'kickVault', 'kickLedge', 'kickBoost', 'kickKnee',
 ]);
-const kickScale = (source: string): number => (
-  source === 'tornado' ? 1.52
-    : source === 'diveKick' ? 1.48
-      : source === 'wallKick' ? 1.35
-        : source === 'roundhouse' ? 1.18
-          : 1
-);
+/** The hop's plant (plan 3.8), a body meeting a wall (3.12) and a flying body meeting a man (3.11). */
+export const HOP_SOURCE = 'kickHop';
+const SPLAT_SOURCE = 'wallSplat';
+const BOWL_SOURCE = 'bodyBowl';
+/** True for every kick move's damage source. */
+export const isKickSource = (source: string): boolean => KICK_SOURCES.has(source);
+/** How much harder than a standing Sparta kick (1) each kick throws and staggers. */
+const KICK_SCALE: Readonly<Record<string, number>> = {
+  sideKick: 1.75, tornado: 1.52, diveKick: 1.48, flyingKnee: 1.4, wallKick: 1.35, slideTackle: 1.25, roundhouse: 1.18,
+  kickDash: DASH_KICK.kickScale, kickVault: VAULT_KICK.kickScale, kickBoost: BOOST_KICK.kickScale, kickKnee: GROUND_KNEE.kickScale,
+};
+const kickScale = (source: string): number => KICK_SCALE[source] ?? 1;
+/**
+ * How a kick throws a standing man, per unit of weight (`spartaKick`): metres per second away along the strike, up, and the
+ * topple. The flying side kick throws flat and far; the flying knee blasts him backward, flat and furthest of all (owner,
+ * 2026-12-05; the ground knee still pops him up); the slide tackle forward and up a little; the wall kick hard along the
+ * kick off the wall.
+ */
+const KICK_THROW: Readonly<Record<string, { away: number; up: number; topple: number }>> = {
+  sideKick: FLYING_SIDE_KICK.throw,
+  flyingKnee: FLYING_KNEE.throw,
+  // C24: the tackle no longer slows the slide on a hit, so he is thrown on ahead harder (was 9.4 away, 3.0 up).
+  slideTackle: { away: 12.0, up: 3.6, topple: 1.6 },
+  wallKick: { away: 8.2, up: 2.6, topple: 3.0 },
+  kickDash: DASH_KICK.throw,
+  kickVault: VAULT_KICK.throw,
+  kickBoost: BOOST_KICK.throw,
+  kickKnee: GROUND_KNEE.throw,
+  // Pushed off the ledge's top (1.4 to 2.6 m in): the Sparta throw, harder. Hooked at the lip: `LEDGE_HOOK`.
+  kickLedge: { away: LEDGE_KICK.pushThrow.away * LEDGE_KICK.pushScale, up: LEDGE_KICK.pushThrow.up * LEDGE_KICK.pushScale, topple: 2.8 * LEDGE_KICK.pushScale },
+};
+const KICK_THROW_DEFAULT = { away: 7.6, up: 2.3, topple: 2.8 };
+/**
+ * The ledge kick on a man at the lip (plan 3.7, `kickLedge` struck at his shin): back over the edge past the player. `Kick`
+ * puts the whole flat way in the hit's direction (against the mantle, and the side away from the player's centre); the
+ * throw is along it at the flat length of `hook.back` and `hook.side`, and `hook.up` up.
+ */
+const LEDGE_HOOK = { away: Math.hypot(LEDGE_KICK.hook.back, LEDGE_KICK.hook.side), up: LEDGE_KICK.hook.up, topple: 2.2 };
+/** How a kick throws a man off his feet: its own row, the ledge kick's hook at the lip, or the Sparta kick's. */
+/** The kicks that sweep a man's feet out from under him (`FEET_OUT`): the leg sweep, and the ledge kick hooking him at the lip. */
+function feetOutOf(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): (typeof FEET_OUT)[keyof typeof FEET_OUT] | null {
+  if (d.source === 'legSweep') return FEET_OUT.sweep;
+  if (d.source === 'kickLedge' && (d.region === 'shinL' || d.bone === B.shinL)) return FEET_OUT.hook;
+  return null;
+}
+function standingThrow(d: Pick<DamageInfo, 'source' | 'region' | 'bone'>): { away: number; up: number; topple: number } {
+  if (d.source === 'kickLedge' && (d.region === 'shinL' || d.bone === B.shinL)) return LEDGE_HOOK;
+  return KICK_THROW[d.source] ?? KICK_THROW_DEFAULT;
+}
+/** The leg sweep's throw of a man on his feet (plan 3.13: up 3.4 to 7.0, so it pops him for a juggle). */
+/** Kicks with a cap of their own (plan 3.9, 3.13 C24). */
+const KICK_THROW_CAP: Readonly<Record<string, number>> = {
+  kickBoost: BOOST_KICK.throwCap, slideTackle: KICK_RULES.juggle.cap, flyingKnee: FLYING_KNEE.throwCap, sideKick: FLYING_SIDE_KICK.throwCap,
+  kickDash: DASH_KICK.throwCap, kickVault: VAULT_KICK.throwCap,
+};
+/**
+ * The throw follows the force (plan 3.1), so it is the same on every screen: the kick's force over its base force, 1 to 1.75.
+ * `extra` is a multiplier the force carries on top of the speed scale (the juggle's x1.3, the launch's x1.5), taken off.
+ */
+function forceRatio(d: Pick<DamageInfo, 'source' | 'force'>, extra = 1): number {
+  const base = KICK_BASE_FORCE[d.source];
+  if (!base || !(d.force > 0)) return 1;
+  return clamp(d.force / (base * extra), 1, KICK_RULES.speedScale.max);
+}
+/**
+ * How fast a kick may throw a whole body at force ratio `k` (plan 3.1): 14 at a stand (above a blast's 10, at the Mattock
+ * slug's point-blank 13.5 to 15), 18 at full speed. Every kick has it now; before, only the four with a throw of their own did
+ * and the rest were held to a blast's 10.
+ */
+function throwCap(source: string, k: number): number {
+  const own = KICK_THROW_CAP[source];
+  if (own !== undefined) return own;
+  const c = KICK_RULES.throwCap;
+  return c.base + (c.add * (k - 1)) / (KICK_RULES.speedScale.max - 1);
+}
+/**
+ * How fast a kick of this source and force throws a standing man of no extra weight (a trooper), m/s: the throw `spartaKick`
+ * (or the leg sweep's) gives him, held to the kick's cap. The impact burst is sized by it (fx/recipes/kickBurst.ts), and a
+ * kick that throws above 18 gets one whatever its move (weapons/melee/kickBurst.ts).
+ */
+export function kickThrowSpeed(source: string, force: number): number {
+  const k = forceRatio({ source, force });
+  // The sweep drifts him, no more: his feet go out from under him (`FEET_OUT`).
+  const feet = feetOutOf({ source, region: 'chest', bone: B.chest });
+  if (feet) return Math.hypot(feet.drift, feet.lift);
+  const t = standingThrow({ source, region: 'chest', bone: B.chest });
+  const w = kickScale(source);
+  return Math.min(throwCap(source, k), Math.hypot(t.away * w * k, t.up * w));
+}
+/** A move for each kick source, for the dead-body table (`KICK_RULES.corpse.throws`): the first move with that source. */
+const MOVE_OF_SOURCE = new Map<string, KickMove>();
+for (const [move, source] of Object.entries(KICK_SOURCE_OF) as [KickMove, string][]) {
+  if (source && !MOVE_OF_SOURCE.has(source)) MOVE_OF_SOURCE.set(source, move);
+}
+/** Speed (m/s) and lift a kick throws a body on the floor with (plan 3.10), or null for a kick that throws no body. */
+function floorThrow(source: string): readonly [number, number] | null {
+  const move = MOVE_OF_SOURCE.get(source);
+  return (move && KICK_RULES.corpse.throws[move]) ?? null;
+}
+/** Kicks that send a man in the air across the room (plan 3.13). The ground knee pops him again instead. */
+const JUGGLE_SOURCES: ReadonlySet<string> = new Set([
+  'kick', 'roundhouse', 'tornado', 'diveKick', 'sideKick', 'wallKick', 'kickDash', 'kickVault', 'kickBoost', 'flyingKnee',
+]);
+/** Grounded kicks whose hit on a man in the air is the launch of owner item 14 (plan 3.14), not a juggle. */
+const LAUNCH_SOURCES: ReadonlySet<string> = new Set(['kick', 'roundhouse']);
+/** The ground knee pops a man up (the combo set-up). The flying knee blasts him backward instead (owner, 2026-12-05). */
+const POP_SOURCES: ReadonlySet<string> = new Set(['kickKnee']);
+/** The juggle's cap (plan 3.13), or a kick's own when it throws harder: the flying knee's blast. */
+const juggleCap = (source: string): number => (source === 'flyingKnee' ? FLYING_KNEE.throwCap : KICK_RULES.juggle.cap);
+/** A body thrown by a bowl hit (plan 3.11): its speed, from the hit's force, so every screen has the same. */
+function bowlSpeedOf(force: number): number {
+  const b = KICK_RULES.bowl;
+  return b.minSpeed + Math.max(0, force - b.forceBase) / b.forcePer;
+}
+/**
+ * The hop's plant (plan 3.8, C4) does nothing at all to a man out of the fight: surrendered, on his knees cowering, cuffed or
+ * held by the collar, or not hostile.
+ */
+export function hopSpares(e: Enemy): boolean {
+  if (e.nonHostile || e.carried) return true;
+  const s = soldierOf(e);
+  return s !== undefined && (s.surrendered || s.fate === 'surrender' || s.corner === 'cower' || s.cuffed || s.collared);
+}
+const _juggle = new THREE.Vector3();
+/** The flying knee's chest impulse goes this much along the strike and the rest straight up. */
+const KNEE_IMPULSE_AWAY = 0.3;
+const _kneeDir = new THREE.Vector3();
+/** Where a kicked man's dying grunt comes from (his head). */
+const _gruntAt = new THREE.Vector3();
+const _kickThrow = new THREE.Vector3();
 /**
  * The Bellows' two hits (weapons/bellows.ts, numbers in `BELLOWS`): its shockwave, or a body it threw landing on another,
  * which throws a body whole; and its draw, which takes a living body off its feet limp, to be carried.
@@ -134,6 +273,8 @@ const RISE_PUSHED = 0.27;
 
 /** How a knockdown goes over, where the default from its direction and strength will not do. */
 interface Knock {
+  /** Fastest the launch may throw the whole body (m/s). Left out, `RagTuning.maxBlastSpeed`. */
+  maxThrow?: number;
   /** m/s on the upper body. Left out, along the hit by its strength. Null, none: it drops from the pose it is in. */
   topple?: THREE.Vector3 | null;
   /** How hard the limbs are thrown, along the knockdown's direction. Left out, by its strength. */
@@ -412,6 +553,26 @@ const _kickLaunch = new THREE.Vector3();
 const _kickTopple = new THREE.Vector3();
 const _fall = new THREE.Vector3();
 const _ripVel = new THREE.Vector3();
+const _route = newCutRoute();
+/** One scratch piece a plate for `armourCut`, filled from the plate's mesh as it sits (`DamageModel.cutArmour`). */
+const _pieces: ({ bone: number; matrixWorld: THREE.Matrix4; box: THREE.Box3 } | null)[] = [];
+const _piecesOn: (ArmourPiece | null)[] = [];
+const _guestBones: number[] = [];
+const _cutBones: number[] = [];
+
+/** A katana kill that carries a slice plane, on a man (cutRoute.ts): routed. The energy blade's cut still burns him in two. */
+function routesKatana(e: Enemy, d: DamageInfo): boolean {
+  return d.type === 'slash' && isKatanaSource(d.source) && !d.vaporize && !d.sliceOpts && !e.def.machine && !e.boss
+    && routesCuts(e.char.rig);
+}
+/** Whether a katana cut's plane touches the plate where it sits (no rim trimmed off: any touch is a meeting). */
+const _meet = new THREE.Vector3();
+function bladeMeets(plate: Plate, d: DamageInfo): boolean {
+  const mesh = plate.mesh;
+  if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+  mesh.updateWorldMatrix(true, false);
+  return boxCrossed(mesh.geometry.boundingBox!, mesh.matrixWorld, d.point, _meet.copy(d.slicePlaneNormal!).normalize(), 0);
+}
 const UP = new THREE.Vector3(0, 1, 0);
 /**
  * Dedicated knockdown timing profile used ONLY when TIAMAT's horizontal minigun melee swipe (`ally_tiamat_melee`)
@@ -440,6 +601,7 @@ function knockAs(topple: THREE.Vector3 | null | undefined, impact: number | unde
   _knock.react = undefined;
   _knock.led = false;
   _knock.posture = undefined;
+  _knock.maxThrow = undefined;
   return _knock;
 }
 
@@ -609,6 +771,11 @@ export interface KillFacts {
   heavyHead: boolean;
   /** The host's rolled headshot outcome ('hole' | 'partial' | 'burst' | 'off'), synced so guests never diverge. */
   headOutcome?: HeadOutcome;
+  /**
+   * This machine's own guess at a death it plays ahead of the host's word (`guessKill`), not the host's finding. A guess
+   * routes a katana's killing cut itself (`routeKatana`); the host's word has its cuts already as `sever` events.
+   */
+  guess?: boolean;
 }
 
 /** A level that puts the body on the floor. */
@@ -671,7 +838,12 @@ export class DamageModel {
    */
   shooter: THREE.Vector3 | null = null;
 
-  constructor(private readonly w: AiWorld, private readonly m: EnemyManager) {}
+  /** Men kicked into a wall and stuck there (plan 3.12): ticked by `EnemyManager.update`, on every screen. */
+  readonly walls: WallHolds;
+
+  constructor(private readonly w: AiWorld, private readonly m: EnemyManager) {
+    this.walls = new WallHolds(w.ctx);
+  }
 
   /**
    * What this body's wounds leave each limb (`LimbStrength`), for gore: a man's from his wounds (`Injuries.strength`), anything
@@ -766,6 +938,8 @@ export class DamageModel {
   private run(e: Enemy, d: DamageInfo): DamageResult {
     const res = this.result();
     if (!e.alive) return res;
+    // The hop's plant on a man out of the fight: nothing at all, not his health, his fate or his cuffs (plan 3.8, C4).
+    if (d.source === HOP_SOURCE && hopSpares(e)) return res;
     markKitImpact(this.w.ctx.render?.decals, e.char.bones, e.char.rig, d.bone, d.surface, d);
     if (e.damageFilter && !e.damageFilter(d)) return res;
     const facts = this.facts;
@@ -833,7 +1007,9 @@ export class DamageModel {
     // A round that goes through armour takes the armour with it: the Sabot's dart deletes the piece it passes, a shaped
     // charge on the body strips every plate he wears (only the one it hit on a boss, so one rocket cannot skip his phases).
     if (reaches && d.pierces && (told ? told.armour === 'broken' : e.armor > 0)) this.tearOff(e, region, d, res);
-    const plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    let plate = !reaches || d.pierces ? null : told ? e.plates[told.plate] ?? null : area ? this.blastPlate(e) : this.plateFor(e, region, d);
+    // A katana's edge meets only a plate its cut's plane touches (gore/armourCut.ts): the neck cut goes in under the helmet.
+    if (plate && !told && d.slicePlaneNormal && routesKatana(e, d) && !bladeMeets(plate, d)) plate = null;
     if (plate) {
       const shred = d.source === 'piledriver' ? PILEDRIVER_SHRED : 1;
       // What the plate loses, and what of the round gets past it.
@@ -973,9 +1149,12 @@ export class DamageModel {
       const arterial = d.bone === B.neck
         || (heavyWound && e.health / e.maxHealth < 0.25 && (d.bone === B.chest || d.bone === B.thighL || d.bone === B.thighR));
       if (arterial || heavyWound || e.darts > 0 || e.bleed > 0) {
+        const tight = bladeSoak(d.source);
         this.w.ctx.gore.bleedWound?.(e.char, d.bone, d.point, arterial ? 3 : 2, {
           normal: _v.copy(d.dir).negate(),
           spurtPower: arterial ? 0.68 : undefined,
+          soak: tight?.soak,
+          soakMost: tight?.soakMost,
         });
       }
     }
@@ -1084,6 +1263,7 @@ export class DamageModel {
       ? (isStompSource(d.source) ? 'burst' : headOutcome(d.amount, out.heavyHead, e.def.id))
       : undefined;
     out.wound = 0;
+    out.guess = true;
     if (d.torso === undefined && !e.def.machine) {
       const opens = DevFlags.torsoRules
         ? !e.char.torsoTrauma?.opened && isTrunkRound(d, d.region) && opensTorsoOnItsOwn(d, d.amount)
@@ -1324,6 +1504,107 @@ export class DamageModel {
   }
 
   /**
+   * A katana kill's cut, routed (`routeCut`): the head or limbs it takes come off by the normal cut, each told as its own
+   * (`sever`: the sound, the co-op event). A guest playing its own guess of the death cuts here without telling anyone; the
+   * host's own cuts reach it as `sever` events, too late for a body already dead on this screen. Returns the route.
+   */
+  private routeKatana(e: Enemy, d: DamageInfo, res: DamageResult | null): CutRoute {
+    const route = routeCut(e.char.rig, e.char.bones, d.point, d.slicePlaneNormal!, e.char.severed, _route);
+    // The armour the blade goes through bursts first, so a head or a limb leaves bare where the cut took its plate.
+    this.cutArmour(e, d, route);
+    if (route.decap) this.cutFor(e, 'head', d, res);
+    for (const region of route.amputations) this.cutFor(e, region, d, res);
+    return route;
+  }
+
+  /**
+   * The plates a katana kill's cut goes through (`armourCut`) break by the plates' own break (`shootOff`): sparks, ring, the
+   * plate-off sound, and the plate always bursts into its shards, thrown along the blade. Where the kill is decided the
+   * mask is told (`enemy:armourCut`: the host sends it to the guests ahead of its cuts); a guest's own guess breaks its own.
+   */
+  private cutArmour(e: Enemy, d: DamageInfo, route: CutRoute): void {
+    const plates = e.plates;
+    if (plates.length === 0) return;
+    _piecesOn.length = 0;
+    let any = false;
+    for (let i = 0; i < plates.length; i++) {
+      const p = plates[i]!;
+      const mesh = p.mesh;
+      if (p.hp <= 0 || !mesh.visible || mesh.parent !== e.char.bones[p.spec.bone]) {
+        _piecesOn.push(null);
+        continue;
+      }
+      const piece = _pieces[i] ??= { bone: 0, matrixWorld: new THREE.Matrix4(), box: new THREE.Box3() };
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      mesh.updateWorldMatrix(true, false);
+      piece.bone = p.spec.bone;
+      piece.matrixWorld.copy(mesh.matrixWorld);
+      piece.box.copy(mesh.geometry.boundingBox!);
+      _piecesOn.push(piece);
+      any = true;
+    }
+    if (!any) return;
+    const mask = armourCut(e.char.rig, _piecesOn, d.point, d.slicePlaneNormal!, route);
+    if (mask === 0) return;
+    if (this.facts) {
+      _cutBones.length = 0;
+      for (let i = 0; i < plates.length; i++) if (mask & 1 << i) _cutBones.push(plates[i]!.spec.bone);
+    }
+    this.platesCut(e, mask, d);
+    if (this.facts) this.w.ctx.events.emit('enemy:armourCut', { enemy: e, plates: mask, bones: _cutBones, damage: d });
+  }
+
+  /** Breaks the plates in `mask` that are still on him, as a cut through them does. */
+  private platesCut(e: Enemy, mask: number, d: DamageInfo): void {
+    for (let i = 0; i < e.plates.length; i++) {
+      const p = e.plates[i]!;
+      if ((mask & 1 << i) === 0 || p.hp <= 0 || !p.mesh.visible) continue;
+      if (this.facts) e.armor = Math.max(0, e.armor - p.hp);
+      this.shootOff(e, p, d, 1, d.dir);
+    }
+  }
+
+  /**
+   * Co-op guest: the plates the host's katana kill cut through (`enemy:armourCut`), broken here the same way ahead of the
+   * host's cuts and death. Plates this machine already took off (its own guess at the kill) are left.
+   */
+  armourCutShown(e: Enemy, mask: number, bones: readonly number[], d: DamageInfo): void {
+    // This copy's list may not be the host's (a soldier's copy wears only his helmet): matched by bone.
+    _guestBones.length = 0;
+    let on = 0;
+    for (let i = 0; i < e.plates.length; i++) {
+      const p = e.plates[i]!;
+      _guestBones.push(p.spec.bone);
+      if (p.hp > 0 && p.mesh.visible) on |= 1 << i;
+    }
+    const mine = matchPlates(mask, bones, _guestBones, on);
+    if (mine === 0) return;
+    this.facts = false;
+    try {
+      this.platesCut(e, mine, d);
+    } finally {
+      this.facts = true;
+    }
+  }
+
+  /** One routed cut: the normal sever where the kill is decided; on a guest's own guess the same cut, unannounced. */
+  private cutFor(e: Enemy, region: GoreRegion, d: DamageInfo, res: DamageResult | null): void {
+    if (e.char.severed.has(region)) return;
+    if (!this.dying) {
+      this.sever(e, region, d, res);
+      return;
+    }
+    const { ctx } = this.w;
+    const cut = ctx.gore.sever(e.char, e.def.severAt?.[region] ?? region, d, deathVelocity(e, _dying, this.w.now));
+    if (!cut) return;
+    ctx.audio.play('limb_sever', { position: cut.stump, pitchJitter: 0.08 });
+    const id = severSound(region, d);
+    if (id) ctx.audio.play(id, { position: d.point });
+    for (const r of cut.regions) e.limbHp.delete(r);
+    this.updateMaim(e);
+  }
+
+  /**
    * Co-op guest: a cut the host decided, made through the same path as the host's: the limb, its sound, the scream, and
    * what is left of the body read again (`updateMaim`: a body without legs crawls). `region` is where the cut was made.
    * `mine`: the local player's shot took it, so it is their `enemy:severed` (score, the run report, the sound).
@@ -1496,13 +1777,16 @@ export class DamageModel {
     return null;
   }
 
-  private shootOff(e: Enemy, plate: Plate, d: DamageInfo): void {
+  /** A plate broken off him. `shatter` the chance it bursts (else from the round), `dir` the way it goes (else back up the round). */
+  private shootOff(e: Enemy, plate: Plate, d: DamageInfo, shatter?: number, dir?: THREE.Vector3): void {
     const { ctx } = this.w;
     const overkill = Math.max(0, -plate.hp);
-    const shatterChance = plateShatterChance(d, plate.spec.hp * e.maxHealth, overkill);
+    const shatterChance = shatter ?? plateShatterChance(d, plate.spec.hp * e.maxHealth, overkill);
     plate.hp = 0;
     plate.mesh.getWorldPosition(_v);
-    this.m.debris.launch(plate, _n.copy(d.dir).negate(), shatterChance);
+    if (dir) _n.copy(dir);
+    else _n.copy(d.dir).negate();
+    this.m.debris.launch(plate, _n, shatterChance);
     ctx.fx.sparks(_v, _n, 18, 0xffe0a0);
     ctx.fx.ring(_v, _n, 0xffd0a0, 1.1);
     ctx.audio.play('armor_plate_off', { position: _v, pitchJitter: 0.08 });
@@ -1563,7 +1847,8 @@ export class DamageModel {
       res.blocked = true;
       res.armour = 'broken';
       this.found.armour = 'broken';
-      const heavy = d.source === 'diveKick' || d.source === 'tornado' || d.source === 'wallKick' || isPunt(d);
+      const heavy = d.source === 'diveKick' || d.source === 'sideKick' || d.source === 'tornado' || d.source === 'wallKick'
+        || d.source === 'kickDash' || d.source === 'kickVault' || d.source === 'kickBoost' || isPunt(d);
       const openFor = heavy ? SHIELD_BREAK_SECONDS + 0.45 : SHIELD_BREAK_SECONDS;
       const hLen = Math.hypot(d.dir.x, d.dir.z);
       if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -1654,6 +1939,17 @@ export class DamageModel {
 
     // The blast is the host's: a guest hears of it as an explosion.
     if (facts && e.def.tank && !e.tankBlown && chance(e.def.tank.onDeath)) this.blowTank(e, d);
+
+    // The katana's killing cut (gore/cutRoute.ts): the neck beheads, a joint takes its limb off, and only what is left is
+    // sliced. Decided where the kill is (alone, the host, or a guest's own guess); the host's word to a guest already has
+    // its cuts as `sever` events ahead of it, and no plane if nothing was left to slice.
+    if (d.slicePlaneNormal && (facts || told?.guess === true) && routesKatana(e, d)) {
+      if (!this.routeKatana(e, d, res).slice) {
+        d.slicePlaneNormal = undefined;
+        // Taken at the neck, it dies as a body: never the head shot's death on a head that has gone.
+        if (region === 'head') region = 'chest';
+      }
+    }
 
     const force = d.force || DEFAULT_FORCE[d.type];
     const wounds = this.m.outpost?.wounds ?? null;
@@ -1801,13 +2097,28 @@ export class DamageModel {
       distance: e.position.distanceTo(player.position),
       explosionId: d.explosionId ?? null,
     };
+    // A kick's kill (weapons/melee/kickKill.ts): the owner's grunt from his head, in place of his dying line (one voice a man).
+    if (isKickKill(d.source) && !headshot && !gibbed && e.def.voice.die === 'vox_dying_human' && !e.machine) this.kickGrunt(e);
     // A man who went mortal or down on an earlier frame has had his dying line (audio's `sayDying`): one voice per man.
-    if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
+    else if (!headshot && !((body?.dyingFrom ?? Infinity) < this.w.now)) say(e, this.w, e.def.voice.die, 0.7);
     this.dying = false;
     // A guest's own kills are told to its own game by the co-op world, once it knows whose they were (net/world/hits.ts).
     if (facts) ctx.events.emit('enemy:killed', ev);
     if (e.dyingKind === 'none') this.m.retire(e);
     else this.m.holdForDeath(e);
+  }
+
+  /**
+   * The dying grunt of a man a kick killed (`kick_kill_grunt`, one of the owner's two takes), from his head, at his kind's
+   * pitch bent half as far as the pain grunts bend it. Only a man with a human voice who is not burning (a burning man's voice
+   * is the burn voices'); every other kind keeps its own dying sound.
+   */
+  private kickGrunt(e: Enemy): void {
+    if (burnMuted(e)) return;
+    const head = e.char.bones[B.head];
+    if (head) head.getWorldPosition(_gruntAt);
+    else _gruntAt.copy(e.center);
+    this.w.ctx.audio.play('kick_kill_grunt', { position: _gruntAt, volume: 1, pitch: 1 + (e.def.voice.pitch - 1) * 0.5 });
   }
 
   /** What the ring left of a body it killed. The ragdoll takes whatever comes after this. */
@@ -1889,7 +2200,9 @@ export class DamageModel {
       const bone = d.bone ?? REGION_BONE[d.region ?? 'chest'] ?? 0;
       _v.copy(d.dir).multiplyScalar(force);
       const lift = KICK_SOURCES.has(d.source)
-        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'slideKick' ? 0.34 : 0.24)
+        ? (d.source === 'diveKick' || d.source === 'tornado' ? 0.30 : d.source === 'legSweep' ? 0.34
+          : d.source === 'sideKick' || d.source === 'kickBoost' ? 0.12 : d.source === 'kickDash' ? 0.15
+            : d.source === 'kickKnee' ? 0.1 : d.source === 'flyingKnee' ? FLYING_KNEE.lift : 0.24)
         : d.ragdollTorque ? 0.28 : 0.15;
       _v.y += force * lift;
       this.m.ragdollOptions.impulses![0]!.bone = bone;
@@ -1901,10 +2214,24 @@ export class DamageModel {
       this.m.ragdollOptions.impulses![0]!.torque = undefined;
     }
     deathVelocity(e, this.m.ragdollOptions.velocity!, this.w.now);
+    // Every kick throws what it kills whole, as it throws the living (`spartaKick`, `kickedDown`): the owner's "we should be
+    // able to kick dead ragdolls", plan 3.10. A kill in the air is thrown as the juggle would have thrown him.
+    const cap = d && KICK_SOURCES.has(d.source) && !e.def.machine && !e.isBoss ? this.kickThrowOf(e, d, _kickThrow, true) : 0;
+    if (cap > 0) {
+      this.m.ragdollOptions.throw = _kickThrow;
+      this.m.ragdollOptions.maxThrow = cap;
+    } else this.m.ragdollOptions.throw = this.m.ragdollOptions.maxThrow = undefined;
     this.m.ragdollOptions.twitch = twitch;
     this.m.ragdollOptions.limp = limp;
     this.m.ragdollOptions.seize = seize;
     ctx.gore.ragdoll(e.char, this.m.ragdollOptions);
+    // Killed by the sweep or the hook: his feet go out from under him as a living man's would (`feetOut`).
+    const feet = cap > 0 && d ? feetOutOf(d) : null;
+    if (feet && _kickThrow.lengthSq() > 0) {
+      const w = clamp(1 - e.def.mass * 0.45, 0.5, 1);
+      _kickDir.set(_kickThrow.x, 0, _kickThrow.z);
+      if (_kickDir.lengthSq() > 1e-8) ctx.gore.sweepFeet?.(e.char, _kickDir.normalize(), feet.feet * w * forceRatio(d!), feet.counter * w, feet.thigh);
+    }
   }
 
   /** Non-lethal hits always answer, on the same frame. This is the first game's biggest missing feel. */
@@ -1945,18 +2272,34 @@ export class DamageModel {
       else this.punt(e, d, profile, pushForce, amount);
       return;
     }
+    if (d.source === HOP_SOURCE) {
+      this.hop(e, d);
+      return;
+    }
+    if (d.source === BOWL_SOURCE) {
+      this.bowled(e, d, profile, amount);
+      return;
+    }
+    if (d.source === SPLAT_SOURCE) {
+      this.splatted(e, d, profile);
+      return;
+    }
     if (KICK_SOURCES.has(d.source)) {
       const scale = kickScale(d.source);
       if (e.downed) {
+        // In the air: the juggle or the launch (plan 3.13, 3.14), the whole body thrown.
+        if (this.juggled(e, d)) return;
         _kickDir.copy(d.dir);
         _kickDir.y = Math.max(_kickDir.y, 0.28);
         if (_kickDir.lengthSq() > 1e-6) _kickDir.normalize();
         this.hitWhileDown(e, d, bone, pushForce * 1.35 * Math.min(scale, 1.3), frac, _kickDir);
+        // On the floor: he slides and rolls off along the kick (plan 3.10), where he used to take one weak push.
+        this.kickedOnFloor(e, d);
         return;
       }
       if (profile) {
         if (e.pinned) dropOff(e);
-        if (d.source === 'slideKick') this.legSweep(e, d, profile);
+        if (d.source === 'legSweep') this.legSweep(e, d, profile);
         else this.spartaKick(e, d, profile, scale);
         return;
       }
@@ -2574,6 +2917,12 @@ export class DamageModel {
    * with upward lift, chest lever-arm torque, and zero stumble delay so kicking a crowd opens real space.
    */
   private spartaKick(e: Enemy, d: DamageInfo, profile: ReactionProfile, scale: number): void {
+    // The ledge kick hooking him at the lip: his feet go out from under him over it (`FEET_OUT.hook`), no pop.
+    const feet = feetOutOf(d);
+    if (feet) {
+      this.feetOut(e, d, profile, feet);
+      return;
+    }
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     if (hLen > 1e-4) {
       _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -2583,11 +2932,19 @@ export class DamageModel {
     const weight = clamp(1 - e.def.mass * 0.55, 0.42, 1) * scale;
     const held = e.frozen > 0 || e.entrance !== 'none';
     const strength = clamp(0.85 * weight, 0.45, 1);
-    const launched = KNOCK_PASS && !held && (() => {
-      _kickLaunch.set(_kickDir.x * 7.6 * weight, 2.3 * weight, _kickDir.z * 7.6 * weight);
-      _kickTopple.copy(_kickDir).multiplyScalar(2.8 * weight);
+    const throwOf = standingThrow(d);
+    // Speed = damage (plan 3.1): the throw away and the topple grow with the kick's force over its base, and so does the cap.
+    const k = forceRatio(d);
+    const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
+      _kickLaunch.set(_kickDir.x * throwOf.away * weight * k, throwOf.up * weight, _kickDir.z * throwOf.away * weight * k);
+      _kickTopple.copy(_kickDir).multiplyScalar(throwOf.topple * weight * k);
       const how = knockAs(_kickTopple, 0.9 * weight, false, d.point, undefined, undefined, undefined, 115 * weight, _kickLaunch);
-      return this.knockDown(e, _kickDir, strength, B.chest, profile, false, how);
+      how.maxThrow = throwCap(d.source, k);
+      // The knees' blow on the chest goes up with the body: `knockDown` takes only the flat part for the fall's way.
+      const dir = POP_SOURCES.has(d.source)
+        ? _kneeDir.copy(_kickDir).multiplyScalar(KNEE_IMPULSE_AWAY).setY(1).normalize()
+        : _kickDir;
+      return this.knockDown(e, dir, strength, B.chest, profile, false, how);
     })();
     if (launched) {
       const found = this.found;
@@ -2615,6 +2972,16 @@ export class DamageModel {
    * their upper body backward so they flip onto their back right at your feet (prime Head Stomp setup).
    */
   private legSweep(e: Enemy, d: DamageInfo, profile: ReactionProfile): void {
+    this.feetOut(e, d, profile, FEET_OUT.sweep);
+  }
+
+  /**
+   * His feet kicked out from under him (`FEET_OUT`; the leg sweep, the ledge kick's hook): knocked down with no pop, the
+   * upper body tipped back against the kick, then gore drives both feet along it (`sweepFeet`). All of it from the hit's
+   * source and way, so every screen's gore does the same with what the hit carries. A man gore has no room for, or one held,
+   * staggers along the kick instead.
+   */
+  private feetOut(e: Enemy, d: DamageInfo, profile: ReactionProfile, F: (typeof FEET_OUT)[keyof typeof FEET_OUT]): void {
     const hLen = Math.hypot(d.dir.x, d.dir.z);
     if (hLen > 1e-4) {
       _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
@@ -2624,14 +2991,17 @@ export class DamageModel {
     const weight = clamp(1 - e.def.mass * 0.45, 0.5, 1);
     const held = e.frozen > 0 || e.entrance !== 'none';
     const strength = clamp(0.9 * weight, 0.55, 1);
-    const launched = KNOCK_PASS && !held && (() => {
-      _kickLaunch.set(_kickDir.x * 3.8 * weight, 3.4 * weight, _kickDir.z * 3.8 * weight);
-      // Negative topple tips the shoulders backward while the thigh impulse whips the legs forward under them.
-      _kickTopple.copy(_kickDir).multiplyScalar(-3.2 * weight);
-      const how = knockAs(_kickTopple, 1.05 * weight, false, d.point, undefined, undefined, undefined, 130 * weight, _kickLaunch);
-      return this.knockDown(e, _kickDir, strength, B.thighL, profile, false, how);
+    const k = forceRatio(d);
+    const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
+      _kickLaunch.set(_kickDir.x * F.drift, F.lift, _kickDir.z * F.drift);
+      // The shoulders go back against the kick while the feet go out with it: he pivots over his feet.
+      _kickTopple.copy(_kickDir).multiplyScalar(-F.topple * weight);
+      const how = knockAs(_kickTopple, 0.6 * weight, false, d.point, undefined, undefined, undefined, 0, _kickLaunch);
+      how.maxThrow = throwCap(d.source, k);
+      return this.knockDown(e, _kickDir, strength, B.shinL, profile, false, how);
     })();
     if (launched) {
+      this.w.ctx.gore.sweepFeet?.(e.char, _kickDir, F.feet * weight * k, F.counter * weight, F.thigh);
       const found = this.found;
       found.level = 'felled';
       found.strength = strength;
@@ -2646,9 +3016,178 @@ export class DamageModel {
     e.push.x += _kickDir.x * shove;
     e.push.z += _kickDir.z * shove;
     unmoved(e, this.w.now, _kickDir.x * shove, _kickDir.z * shove);
-    e.char.anim.flinch(B.thighL, _kickDir, 1, d.point);
-    this.stagger(e, STAGGER_MAX, _kickDir, 1, B.thighL, profile.reel * 1.8);
+    e.char.anim.flinch(B.shinL, _kickDir, 1, d.point);
+    this.stagger(e, STAGGER_MAX, _kickDir, 1, B.shinL, profile.reel * 1.8);
     if (profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
+   * The whole-body speed a kick throws this man at, written to `out` (plan 3.1, 3.10, 3.13, 3.14), and the cap on it; 0 for
+   * none. In the air: the juggle, the launch, or a knee's pop. On the floor (gore has him down): the floor table, at
+   * `corpse.downedShare` of it for a living man, all of it for one this kick kills. On his feet: the kick's own throw.
+   */
+  private kickThrowOf(e: Enemy, d: DamageInfo, out: THREE.Vector3, killing: boolean): number {
+    const gore = this.w.ctx.gore;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    const hx = hLen > 1e-4 ? d.dir.x / hLen : -Math.sin(e.yaw);
+    const hz = hLen > 1e-4 ? d.dir.z / hLen : -Math.cos(e.yaw);
+    // A man stumbling on his feet (gore has him, still standing) is thrown as a man on his feet, not by the floor table:
+    // a vault kick's kill on a trooper caught mid-stumble slid 11 m/s instead of 22 (2026-12-05).
+    const down = gore.downed(e.char);
+    if (down && !down.standing) {
+      if (inTheAir(gore, e.char)) {
+        const cap = this.airThrow(d, hx, hz, out);
+        if (cap > 0) return cap;
+      }
+      const t = floorThrow(d.source);
+      if (!t) return 0;
+      const speed = t[0] * (killing ? 1 : KICK_RULES.corpse.downedShare) * forceRatio(d);
+      out.set(hx, t[1], hz).normalize().multiplyScalar(speed);
+      return speed + 0.01;
+    }
+    // The sweep and the hook: only the drift; his feet go out from under him on top (`sweepFeet`, in `die`).
+    const feet = feetOutOf(d);
+    if (feet) {
+      out.set(hx * feet.drift, feet.lift, hz * feet.drift);
+      return throwCap(d.source, forceRatio(d));
+    }
+    const throwOf = standingThrow(d);
+    const w = clamp(1 - e.def.mass * 0.55, 0.42, 1) * kickScale(d.source);
+    const k = forceRatio(d);
+    out.set(hx * throwOf.away * w * k, throwOf.up * w, hz * throwOf.away * w * k);
+    return throwCap(d.source, k);
+  }
+
+  /**
+   * A kick on a man in the air (plan 3.13, 3.14), written to `out` as a whole-body speed; returns its cap, or 0 for a kick
+   * that does not throw a man in the air. A knee pops him again; a grounded Sparta kick or roundhouse launches him (x the
+   * force ratio with the launch's x1.5 taken off); any other throwing kick juggles him at `juggle.airFlat` or its own throw.
+   */
+  private airThrow(d: DamageInfo, hx: number, hz: number, out: THREE.Vector3): number {
+    const J = KICK_RULES.juggle;
+    const src = d.source;
+    if (POP_SOURCES.has(src)) {
+      const t = KICK_THROW[src]!;
+      const s = kickScale(src);
+      out.set(hx * t.away * s, t.up * s, hz * t.away * s);
+      return J.cap;
+    }
+    let flat: number;
+    let up: number;
+    if (LAUNCH_SOURCES.has(src)) {
+      flat = (src === 'kick' ? J.spartaFlat : J.roundFlat) * forceRatio(d, J.launchForce);
+      up = src === 'kick' ? J.spartaUp : J.roundUp;
+    } else if (JUGGLE_SOURCES.has(src)) {
+      flat = Math.max(J.airFlat, (KICK_THROW[src] ?? KICK_THROW_DEFAULT).away * kickScale(src)) * forceRatio(d, J.airForce);
+      up = J.airUp;
+    } else return 0;
+    out.set(hx * flat, up, hz * flat);
+    const cap = juggleCap(src);
+    if (out.lengthSq() > cap * cap) out.setLength(cap);
+    return cap;
+  }
+
+  /** A man gore has down and in the air, kicked: thrown whole across the room, or popped again (plan 3.13). */
+  private juggled(e: Enemy, d: DamageInfo): boolean {
+    const gore = this.w.ctx.gore;
+    const src = d.source;
+    if (!JUGGLE_SOURCES.has(src) && !POP_SOURCES.has(src)) return false;
+    if (!gore.fling || !inTheAir(gore, e.char)) return false;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    const hx = hLen > 1e-4 ? d.dir.x / hLen : -Math.sin(e.yaw);
+    const hz = hLen > 1e-4 ? d.dir.z / hLen : -Math.cos(e.yaw);
+    if (this.airThrow(d, hx, hz, _juggle) <= 0) return false;
+    // The blow lands on the body as any hit on a man down does (its wound, its cost, its cry), then the whole of him goes.
+    _kickDir.copy(d.dir);
+    if (_kickDir.lengthSq() > 1e-6) _kickDir.normalize();
+    this.hitWhileDown(e, d, d.bone ?? B.chest, 0, 0, _kickDir);
+    gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.1);
+    gore.aloft?.(e.char, KICK_RULES.juggle.aloft);
+    this.found.level = 'thrown';
+    return true;
+  }
+
+  /** A man lying on the floor, kicked: he slides and rolls off along the kick, 2 to 4 m (plan 3.10). */
+  private kickedOnFloor(e: Enemy, d: DamageInfo): void {
+    const gore = this.w.ctx.gore;
+    if (!gore.fling || gore.downed(e.char)?.landed !== true) return;
+    if (this.kickThrowOf(e, d, _juggle, false) <= 0) return;
+    gore.fling(e.char, _juggle.multiplyScalar(rigInfo(e.char.rig).mass), 0.2);
+  }
+
+  /**
+   * The hop's plant on a hostile man (plan 3.8): bent forward along the player's way over him, shoved back the way the player
+   * came, and kept stunned. He stays on his feet or his knees. A man out of the fight never gets here (`hopSpares`).
+   */
+  private hop(e: Enemy, d: DamageInfo): void {
+    if (e.downed) return;
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    if (!e.def.machine) e.char.anim.flinch(B.chest, _kickDir, 1, d.point);
+    if (e.rising > 0 || e.physical) e.stagger = Math.max(e.stagger, HOP_OVER.stagger);
+    else {
+      const shove = HOP_OVER.shove;
+      e.push.x -= _kickDir.x * shove;
+      e.push.z -= _kickDir.z * shove;
+      unmoved(e, this.w.now, -_kickDir.x * shove, -_kickDir.z * shove);
+      this.stagger(e, Math.max(e.stagger, HOP_OVER.stagger));
+    }
+    this.cryOut(e);
+  }
+
+  /**
+   * A body a kick threw met this man (plan 3.11): a real knockdown along its flight, at `bowl.knock` of its speed, which the
+   * hit's force carries so every screen throws him the same. Bosses and machines take the damage and stay up.
+   */
+  private bowled(e: Enemy, d: DamageInfo, profile: ReactionProfile | null, amount: number): void {
+    if (e.pinned) dropOff(e);
+    if (!profile) {
+      e.poise += amount;
+      if (e.poise >= e.def.poise * e.maxHealth) {
+        e.poise = 0;
+        this.stagger(e, 0.65);
+      }
+      return;
+    }
+    if (!this.toldStands() && this.knockFlat(e, d.dir, bowlSpeedOf(d.force) * KICK_RULES.bowl.knock)) {
+      this.found.level = 'thrown';
+      this.found.strength = 0.85;
+      if (profile.pain > 0) this.cryOut(e);
+      return;
+    }
+    // No room on the floor, held, or mid-entrance: a hard stagger along the flight.
+    const hLen = Math.hypot(d.dir.x, d.dir.z);
+    if (hLen > 1e-4) _kickDir.set(d.dir.x / hLen, 0, d.dir.z / hLen);
+    else _kickDir.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    this.stagger(e, STAGGER_MAX, _kickDir, 1, B.chest, profile.reel * 2);
+    if (profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
+   * A man kicked into a wall (plan 3.12): on every screen, from the hit alone, this screen's copy of him is stuck to the wall
+   * it finds along the hit's direction (`WallHolds`), for `splat.hold` seconds. A copy still on its feet goes over first.
+   * Bosses and machines take the damage only.
+   */
+  private splatted(e: Enemy, d: DamageInfo, profile: ReactionProfile | null): void {
+    if (!profile) return;
+    if (e.pinned) dropOff(e);
+    if (!e.downed && !this.toldStands()) this.knockFlat(e, d.dir, 3);
+    if (e.downed) {
+      this.walls.start(e, d.dir);
+      // Told to every screen: he is on the wall, off his feet (a guest's copy goes over only when the host's did).
+      this.found.level = 'thrown';
+      this.found.strength = 0.85;
+    }
+    if (profile.pain > 0) this.cryOut(e);
+  }
+
+  /**
+   * A co-op guest showing the host's hit: the host's man stayed on his feet (its floor was full, or he was held), so this
+   * copy does too, whatever room this screen has. False on the host and in single player.
+   */
+  private toldStands(): boolean {
+    return this.told !== null && !floors(this.told.level);
   }
 
   /** False if gore has no room for another body on the floor. */
@@ -2710,6 +3249,7 @@ export class DamageModel {
     o.strength = this.strengthOf(e);
     o.roll = how?.roll;
     o.posture = how?.posture;
+    o.maxThrow = how?.maxThrow;
     const wounds = m.outpost?.wounds ?? null;
     const floored = wounds?.bodyOf(e)?.floored ?? false;
     // Before gore has the body: what it hands back at the end depends on this.

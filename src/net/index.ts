@@ -4,7 +4,7 @@ import { tabBusy } from '../core/oneTab';
 import { isPageNavigationAllowed } from '../input';
 import { Lobby, type ChatLine, type Match } from './lobby';
 import { errorText } from './lobbyText';
-import { POSE_MS, type Move } from './pose';
+import { DOING, POSE_MS, type Move } from './pose';
 import { AKIMBO_TAG, PROPS, RemotePlayer, friendTorches } from './remote';
 import { clearSession, deployMatch, deploying, forgetRoom, resumedRoom, whileLoading } from './session';
 import { SessionHud } from './sessionHud';
@@ -42,6 +42,8 @@ export class CoopSession implements GameSystem {
   private begun = false;
   private closed = false;
   private nextPose = 0;
+  /** The `DOING` bits of the last pose sent. */
+  private sentFlags = 0;
   private seq = 0;
   private hidden = false;
   private readonly torches: ReturnType<typeof friendTorches>;
@@ -352,8 +354,15 @@ export class CoopSession implements GameSystem {
     this.cpuMs += (spent - this.cpuMs) * 0.05;
     metrics.spend('coop.update', spent);
     if (this.world && this.hud) this.hud.update(this.world.team.roster(), now);
-    if (now < this.nextPose || !this.lobby.match) return;
-    this.nextPose = now >= this.nextPose + POSE_MS ? now + POSE_MS : this.nextPose + POSE_MS; // Never catch up by bursting a backlog after a stalled/background tab.
+    if (!this.lobby.match) return;
+    const flags = this.world?.doing() ?? 0;
+    // The katana's guard going up is sent the frame it happens, not on the next tick: the host draws the shots it cuts
+    // from it (remote.ts `guardUp`). Once a raise, so it never bursts.
+    const raised = (flags & DOING.guard) !== 0 && (this.sentFlags & DOING.guard) === 0;
+    if (now < this.nextPose && !raised) return;
+    this.sentFlags = flags;
+    // Never catch up by bursting a backlog after a stalled/background tab. A raise sent early keeps the tick where it was.
+    if (now >= this.nextPose) this.nextPose = now >= this.nextPose + POSE_MS ? now + POSE_MS : this.nextPose + POSE_MS;
     const p = this.ctx.player as Ctx['player'] & { downed?: boolean; mantling?: boolean; vaulting?: boolean; jetting?: boolean };
     const team = this.world?.team;
     const move: Move = p.downed ? 'downed' : team?.reviving ? 'revive'
@@ -374,7 +383,7 @@ export class CoopSession implements GameSystem {
         // `-ak`: two of it in hand (the akimbo mod), drawn so on the others' screens (remote.ts).
         weapon,
         // What they are doing with the gun besides firing it: a reload, a stim, the laser up, a charge (pose.ts DOING).
-        flags: this.world?.doing() ?? 0,
+        flags,
       });
     } catch (error) {
       console.warn('[coop] Dropped invalid local pose', error);

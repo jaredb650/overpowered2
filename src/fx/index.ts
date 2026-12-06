@@ -21,11 +21,13 @@ import { burst as cannonBurst } from './recipes/cannon';
 import { embers, explosion } from './recipes/explosions';
 import { impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
+import { kickBurst } from './recipes/kickBurst';
 import { augerImpact } from './recipes/augerImpact';
 import * as misc from './recipes/misc';
 import { listen } from './recipes/movement';
 import { heatSlug, isHeatSlug } from './recipes/heatSlug';
 import { muzzleFlash, tracer } from './recipes/muzzle';
+import { bulletHalves } from './recipes/halves';
 import { dragonBreath } from './recipes/dragon';
 import { hose, napalm, napalmSplash } from './recipes/napalm';
 import { kilnHose, kilnPatch, kilnSplash } from './recipes/kilnFuel';
@@ -102,6 +104,10 @@ class Fx implements FxSystem {
 
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
     impact(this.core, position, normal, surface, scale);
+  }
+
+  kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
+    return kickBurst(this.core, position, dir, speed);
   }
 
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {
@@ -280,6 +286,10 @@ class Fx implements FxSystem {
 
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void {
     misc.dashStreaks(this.core, position, dir);
+  }
+
+  bulletHalves(position: THREE.Vector3, dir: THREE.Vector3, parry = false): void {
+    bulletHalves(this.core, position, dir, parry);
   }
 
   jumpPad(position: THREE.Vector3, normal: THREE.Vector3, color?: THREE.ColorRepresentation): void {

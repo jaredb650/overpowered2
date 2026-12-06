@@ -34,7 +34,7 @@ import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
 import { HUMAN_MASS, markSevered, markSubtree, MAX_BONES, rigInfo, type RigInfo } from './rigInfo';
-import { SliceField } from './sliced';
+import { epochOf, SliceField, type SliceSpillEvent } from './sliced';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
 import { SpurtField } from './spurt';
@@ -44,6 +44,8 @@ import { GibTrail, TrailTuning, type Ribbon } from './trail';
 import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeAt, placePiece, planGib, seedOf, spillsGuts, TorsoTuning, triangleSet, TRUNK_EXITS, type GibPlan, type TorsoKit, type TorsoPiece } from './torso';
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
+import { edgeOf, STAB_HOLE, StabBook, stabHoles } from './stabHole';
+import { bladeGashes, bladeSoak, GASH } from './bladeGash';
 import { addCavityWeight, boreOf, boresBone, CAVITY, cavityStep, frameCrosses, HeldOpenings, hitWeight, STRIP, stripHalf, widensStrip } from './openings';
 import { CavitationTuning, headBurstCavity, headBurstSwell, type HeadSwell } from './cavitation';
 import { rankInsides } from '../characters/insideCap';
@@ -64,6 +66,7 @@ import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
 import type { CutPlane } from './sliced';
+import { isKatanaSource } from '../audio/severSound';
 
 /** `?headpartial=0` bursts every partial head wound, for comparison. */
 const HEAD_PARTIAL_ENABLED = !(typeof location !== 'undefined' && new URLSearchParams(location.search).get('headpartial') === '0');
@@ -435,6 +438,8 @@ class FarBody {
 /** What a character on the floor is waiting to do. */
 /** The rig's chest bone (HumanoidBone.chest), where a line takes hold. */
 const CHEST = 2;
+/** Most whole bodies `punt` reports in its `out`. */
+const PUNT_OUT_MAX = 8;
 const _tugAt = new THREE.Vector3();
 const _flingPush = new THREE.Vector3();
 const _flingV = new THREE.Vector3();
@@ -556,6 +561,11 @@ const _tear = newTearPlan();
 /** Stage 2b's openings (`openFromHit`, `tearStrip`, `worsenTrunk`): kept apart from the scratch above. */
 const _ov = new THREE.Vector3();
 const _ov2 = new THREE.Vector3();
+const _stabEdge = new THREE.Vector3();
+const _stabAt = new THREE.Vector3();
+const _stabBack = new THREE.Vector3();
+const _stabExit = new THREE.Vector3();
+const _stabOut = new THREE.Vector3();
 /** Scratch for the bone kit's throws (gore overhaul 2c). */
 const _bv = new THREE.Vector3();
 const _bv2 = new THREE.Vector3();
@@ -602,6 +612,8 @@ export class Gore implements GoreSystem {
   readonly tracks: Tracks;
   readonly chunks: ChunkField;
   readonly sliced: SliceField;
+  /** Staggered cavity-origin slice spills scheduled in world simulation time (never `setTimeout`). */
+  private pendingSliceSpills: { at: number; run: () => void }[] = [];
   /** Guts: loose strands from a gib, and strands hanging from opened bellies (rope.ts). */
   readonly ropes: RopeField;
   /** Arterial jets out of necks and stumps (spurt.ts). */
@@ -720,6 +732,9 @@ export class Gore implements GoreSystem {
       },
     });
     this.sliced.inView = (at, radius) => this.mess.sees(at, radius);
+    this.sliced.onDrop = owner => this.ropes.drop(owner);
+    this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => this.ropes.reanchor(oldOwner, newTarget, newOwner);
+    this.sliced.onSpill = event => this.spillSlice(event);
     this.fire = new FireField(ctx, char => {
       const b = this.owned.get(char);
       return b !== undefined && !b.down && b.vapor < 0;
@@ -739,7 +754,7 @@ export class Gore implements GoreSystem {
     bone: number,
     point: THREE.Vector3,
     tier: BloodTier,
-    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number },
+    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void {
     if (isMachine(char) || this.fire.sooted(char)) return;
     this.surfaceBlood.bleedWound(char, {
@@ -750,6 +765,8 @@ export class Gore implements GoreSystem {
       zone: opts?.zone,
       duration: opts?.duration,
       spurtPower: opts?.spurtPower,
+      soak: opts?.soak,
+      soakMost: opts?.soakMost,
     });
   }
 
@@ -813,6 +830,7 @@ export class Gore implements GoreSystem {
       }
     }
     if (hasBakedLimbs) this.farLimbSweep = now;
+    this.pendingSliceSpills.length = 0;
     this.chunks.dismiss();
     this.sliced.dismiss();
     this.ropes.clear();
@@ -988,11 +1006,13 @@ export class Gore implements GoreSystem {
           for (const i of options.impulses) this.push(existing.rag, i.bone, i.point, i.impulse);
         }
         this.strike(existing.rag, options, MuscleTuning.corpseImpact);
+        if (options?.throw) existing.rag.shove(_v.copy(options.throw).multiplyScalar(existing.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
       }
       return;
     }
     const body = this.adopt(char);
     this.startRag(body, options);
+    if (options?.throw && body.rag) body.rag.shove(_v.copy(options.throw).multiplyScalar(body.rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
   }
 
   collapse(char: CharacterInstance, options?: CollapseOptions): void {
@@ -1254,7 +1274,7 @@ export class Gore implements GoreSystem {
     // knockdown starts at would be.
     if (options.velocity) {
       _v.copy(options.velocity).sub(drive.drift);
-      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), RagTuning.maxBlastSpeed);
+      if (_v.lengthSq() > 1) rag.shove(_v.multiplyScalar(rag.info.mass), options.maxThrow ?? RagTuning.maxBlastSpeed);
     }
     muscle.endStand(options.topple === undefined && !options.impulses ? 'thrown' : 'momentum');
     muscle.startReflex(reflex);
@@ -1482,6 +1502,38 @@ export class Gore implements GoreSystem {
   }
 
   /** Where a body gore has is: its hips, written to `out`. A character (dead, or down and alive) or a corpse hit. False if gore has no such body. */
+  /**
+   * His feet kicked out from under him (owner, 2026-12-06: the leg sweep and the ledge kick's hook): on a body gore has just
+   * knocked down, both shins and feet are driven along `dir` (flat) at `speed` m/s and the thighs at `thigh` of it, and his
+   * chest, neck and head go `counter` m/s the other way and a little down, so he pivots over his feet and lands on his back
+   * or side where he stood (a man the kick killed too, on the ragdoll his death made). Each part takes its mass times the
+   * change, so a heavier man is moved the same. `out`, when given, receives each part's impulse by bone (the tests read both
+   * feet). False when gore has no ragdoll of him.
+   */
+  sweepFeet(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter = 0, thigh = 0.5, out?: Map<number, THREE.Vector3>): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || rag.parts.length === 0) return false;
+    _v.set(dir.x, 0, dir.z);
+    if (_v.lengthSq() < 1e-8) return false;
+    _v.normalize();
+    const B = HumanoidBone;
+    for (const part of rag.parts) {
+      const b = part.bone;
+      let k = 0;
+      let down = 0;
+      if (b === B.shinL || b === B.shinR || b === B.footL || b === B.footR) k = speed;
+      else if (b === B.thighL || b === B.thighR) k = speed * thigh;
+      else if (b === B.chest || b === B.neck || b === B.head) { k = -counter; down = counter * 0.5; }
+      if (k === 0 && down === 0) continue;
+      _v2.copy(_v).multiplyScalar(k * part.mass);
+      _v2.y -= down * part.mass;
+      part.body.applyImpulse(_v2, true);
+      out?.set(b, _v2.clone());
+    }
+    return true;
+  }
+
   centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
     const body = 'handle' in target ? this.handled(target.handle) : this.owned.get(target) ?? null;
     const rag = body?.rag;
@@ -1622,9 +1674,17 @@ export class Gore implements GoreSystem {
    * A directed blast: every dead body and loose limb inside the cone (`cosHalf` about `dir` from `origin`, out to `range`,
    * and anything within `near` metres whichever way it lies) is woken and thrown away from `origin`, with the most at the
    * muzzle and `edge` of it at the far end. The living are not touched: they are thrown by the hit that reaches them
-   * (enemies/damage.ts). Returns how many chains it threw.
+   * (enemies/damage.ts). Returns how many chains it threw. `out`, when given, receives the whole bodies it threw, at most
+   * `PUNT_OUT_MAX`, from its start; the entries after the last have `handle` null (a kick's flight tracker watches them,
+   * weapons/melee/kickFlight.ts). Its entries are reused and it is never shrunk, so a caller that keeps one array allocates
+   * nothing once it has grown. `spare` leaves alone each whole body it answers true for (a friend's kick on the host spares
+   * the bodies the host's own kick tracker is following).
    */
-  punt(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28): number {
+  punt(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near = 0, edge = 0.4, lift = 0.28,
+    out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
+  ): number {
+    let whole = 0;
     // The baked bodies it reaches are stood up to be thrown with the rest, the nearest few, as a blast has them.
     for (let n = 0; n < 4 && this.farBodies.length > 0; n++) {
       let close: FarBody | null = null;
@@ -1643,9 +1703,24 @@ export class Gore implements GoreSystem {
     for (let i = 0; i < this.bodies.length; i++) {
       const b = this.bodies[i]!;
       if (b.sinking >= 0 || b.down || b.vapor >= 0 || !b.rag) continue;
+      if (spare?.(b.char, b)) continue;
       const d = this.inCone(b.rag.center, origin, dir, range, cosHalf, near);
-      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) thrown++;
+      if (d >= 0 && this.throwChain(b, this.puntImpulse(b.rag.center, origin, dir, d, range, impulse, edge, lift), 0.15)) {
+        thrown++;
+        if (out && whole < PUNT_OUT_MAX) {
+          const hit = out[whole] ?? (out[whole] = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: CHEST, region: 'chest' });
+          hit.distance = d;
+          hit.point.copy(b.rag.center);
+          hit.normal.copy(dir).negate();
+          hit.handle = b;
+          hit.bone = CHEST;
+          hit.region = 'chest';
+          whole++;
+        }
+      }
     }
+    // Past the last body thrown this time, the entries say so (`handle` null): the array is never shrunk, so it stays allocated.
+    if (out) for (let i = whole; i < out.length; i++) out[i]!.handle = null;
     for (let i = 0; i < this.limbs.length; i++) {
       const l = this.limbs[i]!;
       if (l.sinking >= 0) continue;
@@ -2320,6 +2395,7 @@ export class Gore implements GoreSystem {
       limb.rag.preStep(dt);
       limb.crawler?.step(dt);
     }
+    this.sliced.preStep(dt);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -2750,22 +2826,103 @@ export class Gore implements GoreSystem {
       this.surfaceBlood.stopBleeding(char);
       if (damage.type !== 'fire' && damage.type !== 'shock' && damage.type !== 'true') this.ashPuff(damage.point, 1, this.fire.heatOf(char));
     } else {
+      // A katana's stab in the trunk bleeds from where it went in and where it came out (stabHole), not as a cut.
+      const stab = stabHoles(damage) && this.stabHole(char, damage, opts?.holdOpen === true);
+      // A katana's gash bleeds from its lower lip, along it (bladeGash.ts); the energy blade's is a glowing seam that bleeds
+      // nothing (`cutLine`, as an execution's glowing cut line).
+      const gash = !stab && bladeGashes(damage) && this.gashBleed(char, damage);
       if (
-        !opts?.skipSurfaceBleed
+        !stab && !gash && !opts?.skipSurfaceBleed
         && damage.bone !== undefined && damage.bone >= 0
         && (damage.type === 'bullet' || damage.type === 'pellet' || damage.type === 'slash' || damage.type === 'melee' || damage.type === 'explosive')
       ) {
         const tier: BloodTier = woundBloodTier(damage, this.wounds.openedHeavy || char.lastWoundPromoted === true);
+        // A katana hit that drew no gash (none found on the skin) still stains only tightly round where it struck.
+        const tight = bladeSoak(damage.source);
         this.surfaceBlood.bleedWound(char, {
           bone: damage.bone,
           point: damage.point,
           normal: _v.copy(damage.dir).negate(),
           tier,
+          soak: tight?.soak,
+          soakMost: tight?.soakMost,
         });
       }
       this.blood.onHit(char, damage, severity);
     }
     return broke;
+  }
+
+  /**
+   * The katana's gash, bleeding (bladeGash.ts): a bleed on its lower lip every `GASH.lipEvery` along it, each soaking only a
+   * little round itself so what shows is the streaks running down from the cut; the middle one heavier on a long or deep cut.
+   * The energy blade's cut: the glowing seam along the plane, sparks, no blood. True when it took the hit's bleeding.
+   */
+  private gashBleed(char: CharacterInstance, damage: DamageInfo): boolean {
+    if (damage.vaporize) {
+      if (damage.slicePlaneNormal) this.katana.cutLine(char, damage.point, damage.slicePlaneNormal, true, true);
+      return true;
+    }
+    const w = this.wounds;
+    if (!w.gashed) return false;
+    const line = w.gashLine;
+    const scale = char.rig.height / 1.85;
+    const heavy = line.half * 2 > 0.25 * scale || damage.amount >= 60;
+    _v.copy(damage.dir).negate();
+    for (let i = 0; i < line.lipCount; i++) {
+      const middle = i === line.lipCount >> 1;
+      _ov.set(line.lips[i * 3]!, line.lips[i * 3 + 1]!, line.lips[i * 3 + 2]!);
+      this.surfaceBlood.bleedWound(char, { bone: line.lipBones[i]!, point: _ov, normal: _v, tier: heavy && middle ? 2 : 1, soak: GASH.soak, soakMost: GASH.soakMost });
+    }
+    return true;
+  }
+
+  /** The stab holes each body has (stabHole.ts `StabBook`), so a flurry's stabs into one spot are one hole. */
+  private readonly stabBooks = new WeakMap<CharacterInstance, StabBook>();
+
+  /**
+   * A katana stab in a man's trunk (stabHole.ts): a slot bored through him along the blade's line, two bores side by side
+   * along its edge, then the entry and the exit bleed and run down him. A stab into a hole already there only bleeds it
+   * again. True when it drew it (the caller then leaves out the plain bleed); false for a machine, a body burnt past the soot
+   * line, or a struck bone it cannot find. The hole needs the layer under the skin (`?openwounds`, `?underskin`); without it
+   * the stab still bleeds this way.
+   */
+  stabHole(char: CharacterInstance, damage: DamageInfo, hold = false): boolean {
+    const bone = damage.bone!;
+    const b = char.bones[bone];
+    if (!b || isMachine(char) || this.fire.sooted(char)) return false;
+    const scale = char.rig.height / 1.85;
+    b.updateWorldMatrix(true, false);
+    const local = b.worldToLocal(_stabAt.copy(damage.point));
+    let book = this.stabBooks.get(char);
+    if (!book) this.stabBooks.set(char, book = new StabBook());
+    const epoch = epochOf(char);
+    if (book.epoch !== epoch) book.reset(epoch);
+    const dir = damage.dir;
+    // Where it came out: the body's far side along the blade, found from behind him.
+    const reach = 0.8 * scale;
+    _stabBack.copy(dir).negate();
+    const from = _stabOut.copy(damage.point).addScaledVector(dir, reach);
+    const exit = this.raycastCharacter(char, from, _stabBack, reach - 0.02);
+    const exitBone = exit && exit.bone >= 0 ? exit.bone : bone;
+    if (exit) _stabExit.copy(exit.point);
+    else _stabExit.copy(damage.point).addScaledVector(dir, 0.28 * scale);
+    // A co-op guest's own guess on a man in plate (`hold`) bleeds but bores nothing: a plate may have stopped it.
+    if (!hold && book.near(bone, local.x, local.y, local.z, scale) < 0 && book.add(bone, local.x, local.y, local.z)
+      && DevFlags.openWounds && DevFlags.underSkin && WoundTuning.level > 0) {
+      const edge = edgeOf(dir, _stabEdge);
+      const burn = this.burnOf(char);
+      for (const side of [-1, 1]) {
+        _stabAt.copy(damage.point).addScaledVector(edge, side * STAB_HOLE.offset * scale);
+        char.boreThrough?.(bone, _stabAt, dir, STAB_HOLE.radius * scale, burn, undefined, STAB_HOLE.ragged);
+      }
+    }
+    // Both ends bleed from their lower point, and run down him in streaks more than they soak round.
+    const H = STAB_HOLE;
+    const low = edgeOf(dir, _stabEdge).multiplyScalar(-H.slot.half * scale);
+    this.surfaceBlood.bleedWound(char, { bone, point: _stabAt.copy(damage.point).add(low), normal: _stabBack, tier: 2, duration: H.bleed, soak: H.soak, soakMost: H.soakMost });
+    this.surfaceBlood.bleedWound(char, { bone: exitBone, point: _stabExit.add(low), normal: dir, tier: 2, duration: H.bleed, soak: H.soak, soakMost: H.soakMost });
+    return true;
   }
 
   /**
@@ -3078,6 +3235,30 @@ export class Gore implements GoreSystem {
   }
 
   /** The middle of the head, a little above the head bone. */
+  /**
+   * Whether a cut along this plane takes the head off: across the neck (within 60 degrees of square to the line from the base
+   * of the neck to the head), the head on one side, the base of the neck and the hips on the other. A cut lower down leaves
+   * the head with the neck (a body cut in two), and one along a body lying flat runs down the neck, not across it.
+   */
+  private cutsHeadOff(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3): boolean {
+    const info = rigInfo(char.rig);
+    const neck = info.severBone.get('head');
+    if (neck === undefined || char.severed.has('head')) return false;
+    char.root.updateMatrixWorld(true);
+    // The middle of the head, out along the neck (not straight up: the body may be lying down).
+    const headBone = info.children[neck]![0] ?? neck;
+    const base = _v5.setFromMatrixPosition(char.bones[neck]!.matrixWorld).clone();
+    const skull = _v4.setFromMatrixPosition(char.bones[headBone]!.matrixWorld);
+    const along = skull.clone().sub(base);
+    if (along.lengthSq() < 1e-6) return false;
+    along.normalize();
+    const head = skull.addScaledVector(along, (char.rig.bones[headBone]!.hit?.radius ?? 0.1) * 0.8).clone();
+    if (Math.abs(along.dot(normal)) < 0.5 * normal.length()) return false;
+    const side = (p: THREE.Vector3) => _v4.copy(p).sub(point).dot(normal) > 0;
+    const neckSide = side(base);
+    return side(head) !== neckSide && side(_v5.setFromMatrixPosition(char.bones[0]!.matrixWorld)) === neckSide;
+  }
+
   private headAt(char: CharacterInstance, neck: number): THREE.Vector3 {
     const info = rigInfo(char.rig);
     char.root.updateMatrixWorld(true);
@@ -4122,6 +4303,8 @@ export class Gore implements GoreSystem {
     const burn = damage.vaporize ? 0 : this.burnOf(char);
     // A head swelling to burst bursts now, before the body it is on is cut up and given back.
     this.burstHeadEarly(char);
+    // Read before the cut gives the body back: does this cut take the head off at the neck?
+    const beheads = !machine && isKatanaSource(damage.source) && !damage.vaporize && this.cutsHeadOff(char, point, normal);
     const halves = this.sliced.cut(char, point, normal, damage, burn, machine);
     if (burn > 0 && !machine) for (const half of halves) this.fire.pieceOf(char, half, 0.6);
     this.fire.forget(char);
@@ -4129,13 +4312,250 @@ export class Gore implements GoreSystem {
     // His cut lines go with him: the pieces have the cut faces now.
     this.katana.forget(char);
     if (!machine) {
-      this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+      // The katana's own cut through (Melee leaves a slicing kill's sound to this, so every screen hears it as the body
+      // parts); its energy blade's is the hiss below. Anything else that slices keeps the old blade sound.
+      const katana = isKatanaSource(damage.source);
+      if (!katana) this.ctx.audio.play('sword_flesh', { position: point, pitchJitter: 0.04 });
+      // A cut through the neck is a beheading, and is heard as one (the owner's sound, `katana_behead`), not as a body in two.
+      else if (!damage.vaporize) this.ctx.audio.play(beheads ? 'katana_behead' : 'katana_slice_half', { position: point, pitchJitter: 0.04 });
       // A cauterized cut does not spill: its halves hiss as they burn away. Nor does a body burnt through.
       if (damage.vaporize) this.ctx.audio.play('lance_vaporize', { position: point, pitchJitter: 0.08 });
       else if (burn < FireTuning.sootFrom) this.ctx.audio.play('blood_spill', { position: point, volume: 0.8 });
     }
     if (body) this.dropBody(body);
     char.release();
+  }
+
+  /**
+   * Fires once when a sliced body finishes its 0.14 s pause and begins to slide apart: coils hanging gut ropes inside
+   * the open cavity halves so they smoothly pay out as the halves separate, and schedules staggered cavity-origin
+   * spills (loose gut strands, anatomically positioned abdominal/thoracic organs, and brain halves) in world time.
+   */
+  private spillSlice(e: SliceSpillEvent): void {
+    const { plan, upper, lower, scale, headRadius, burn, seed } = e;
+    const rnd = mulberry32((seed * 97 + 13) | 0);
+    const now = this.ctx.time.elapsed;
+
+    const slideDir = e.slide.clone();
+    if (slideDir.lengthSq() < 1e-6) slideDir.set(1, 0, 0);
+    else slideDir.normalize();
+    const charRight = e.charRight.clone();
+    if (charRight.lengthSq() < 1e-6) charRight.set(1, 0, 0);
+    else charRight.normalize();
+    const charForward = e.charForward.clone();
+    if (charForward.lengthSq() < 1e-6) charForward.set(0, 0, 1);
+    else charForward.normalize();
+    const cutNorm = e.normal.clone();
+    if (cutNorm.lengthSq() < 1e-6) cutNorm.set(0, 1, 0);
+    else cutNorm.normalize();
+    const t2 = new THREE.Vector3().crossVectors(cutNorm, slideDir);
+    if (t2.lengthSq() < 1e-6) t2.copy(charForward);
+    else t2.normalize();
+
+    const cavityOf = (half: SliceSpillEvent['upper'], outPos: THREE.Vector3, outNorm: THREE.Vector3): boolean => {
+      if (half.ragRoot && half.ragRoot.parent && half.ragBones && half.anchorBone >= 0) {
+        const bone = half.ragBones[half.anchorBone];
+        if (!bone) return false;
+        bone.updateWorldMatrix(true, false);
+        outPos.setFromMatrixPosition(bone.matrixWorld);
+        outNorm.copy(half.side.capNormal).applyQuaternion(bone.getWorldQuaternion(_q)).normalize();
+        return true;
+      }
+      if (!half.mesh.parent) return false;
+      outPos.copy(half.side.capCenter).applyQuaternion(half.mesh.quaternion).add(half.mesh.position);
+      outNorm.copy(half.side.capNormal).applyQuaternion(half.mesh.quaternion).normalize();
+      return true;
+    };
+
+    // 1. Coiled hanging gut ropes anchored recessed inside the open cavity halves (+0.00 s, paying out over 0.26 s).
+    for (let i = 0; i < plan.hangRopes; i++) {
+      // Alternate upper & lower halves (for 3 ropes: upper, lower, upper; for 2: upper, lower).
+      const isUpperHalf = i % 2 === 0;
+      const half = isUpperHalf ? upper : lower;
+      if (!half.mesh.parent) continue;
+      half.mesh.updateWorldMatrix(true, false);
+      const sideSign = i === 0 ? -0.85 : i === 1 ? 0.2 : 0.85;
+      const lat = sideSign * 0.038 * scale;
+      const fwd = (0.008 + (rnd() - 0.5) * 0.018) * scale;
+      // Anchor recessed inside the open belly cavity (-capNormal points deeper into the cavity).
+      _q.copy(half.mesh.quaternion).conjugate();
+      _v5.copy(charRight).multiplyScalar(lat).addScaledVector(charForward, fwd).applyQuaternion(_q);
+      _v5.add(half.side.capCenter).addScaledVector(half.side.capNormal, -0.025 * scale);
+      // Inward direction points deeper into the cavity; spillDir eases out & slightly downward across the parting gap.
+      const inwardDir = _v3.copy(half.side.capNormal).applyQuaternion(half.mesh.quaternion).negate().normalize();
+      const spillDir = _v4.copy(slideDir).multiplyScalar(isUpperHalf ? 0.55 : -0.35)
+        .addScaledVector(charForward, 0.55)
+        .addScaledVector(charRight, sideSign * 0.22)
+        .addScaledVector(_up, -0.35);
+      if (spillDir.lengthSq() < 1e-6) spillDir.copy(charForward);
+      else spillDir.normalize();
+      this.ropes.hang(half.mesh, _v5, half.mesh, scale * (0.58 + rnd() * 0.18), undefined, {
+        coiled: true,
+        spillDir,
+        spillSpeed: 0.35 + rnd() * 0.2,
+        payOut: 0.26,
+        inwardDir,
+      });
+    }
+
+    // 2. Staggered loose gut strands paying out from recessed inside the opening (+0.02..0.07 s).
+    for (let i = 0; i < plan.spillRopes; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const delay = 0.02 + i * 0.045;
+      const lat = sign * (0.018 + rnd() * 0.022) * scale;
+      const fwd = (0.005 + rnd() * 0.015) * scale;
+      const speed = 0.34 + rnd() * 0.42;
+      const vy = -0.08 + rnd() * 0.14;
+      const ropeScale = scale * (0.82 + rnd() * 0.18);
+      const ropeSeed = seed * 31 + i * 11 + 3;
+      const host = i % 2 === 0 ? lower : upper;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(host, _v, _v2)) return;
+          // Recessed inside the open gut cavity behind the cut plane.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.018 * scale)
+            .addScaledVector(charRight, lat)
+            .addScaledVector(charForward, fwd);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.55)
+            .addScaledVector(charForward, 0.55)
+            .addScaledVector(charRight, sign * 0.28);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          this.ropes.spill(p, vel, ropeScale, ropeSeed, {
+            coilRadius: 0.022 * scale,
+            payOut: 0.24,
+          });
+        },
+      });
+    }
+
+    // 3. Staggered abdominal & thoracic organs emerging from their anatomical cavity seats (+0.03..0.12 s).
+    let lungIdx = 0;
+    for (let i = 0; i < plan.organs.length; i++) {
+      const organ = plan.organs[i]!;
+      const delay = 0.03 + i * 0.045;
+      let anatRight = 0;
+      let anatFwd = 0.015 * scale;
+      let host: SliceSpillEvent['upper'] = lower;
+      if (organ === 'liver') {
+        anatRight = -0.055 * scale;
+        anatFwd = 0.02 * scale;
+        host = plan.region === 'waist' ? lower : upper;
+      } else if (organ === 'stomach') {
+        anatRight = 0.05 * scale;
+        anatFwd = 0.015 * scale;
+        host = lower;
+      } else if (organ === 'heart') {
+        anatRight = 0.025 * scale;
+        anatFwd = 0.045 * scale;
+        host = upper;
+      } else {
+        // lung
+        const side = lungIdx++ % 2 === 0 ? -1 : 1;
+        anatRight = side * 0.06 * scale;
+        anatFwd = 0.01 * scale;
+        host = upper;
+      }
+      const lateralSign = anatRight >= 0 ? 1 : -1;
+      const speed = 0.30 + rnd() * 0.48;
+      const vy = -0.08 + rnd() * 0.18;
+      const spin = 2.2 + rnd() * 1.8;
+      const rx = rnd() * 6.28, ry = rnd() * 6.28, rz = rnd() * 6.28;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(host, _v, _v2)) return;
+          // Start recessed inside the anatomical cavity seat, not floating in front of the skin.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.018 * scale)
+            .addScaledVector(charRight, anatRight)
+            .addScaledVector(charForward, anatFwd);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.55)
+            .addScaledVector(charForward, 0.5)
+            .addScaledVector(charRight, lateralSign * 0.35);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          _q.setFromEuler(new THREE.Euler(rx, ry, rz));
+          this.chunks.char = burn;
+          this.chunks.spawn(organ, p.x, p.y, p.z, vel.x, vel.y, vel.z, ORGAN_SIZE[organ] * scale, _q, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+
+    // 4. Staggered brain halves + small meat scraps spilling over the open cranium rim (+0.03..0.11 s).
+    for (let i = 0; i < plan.brains; i++) {
+      const sign = i % 2 === 0 ? -1 : 1;
+      const delay = 0.03 + i * 0.055;
+      const speed = 0.36 + rnd() * 0.36;
+      const vy = 0.04 + rnd() * 0.09;
+      const spin = 2.2 + rnd() * 1.8;
+      const yaw = i === 0 ? 0.2 : Math.PI + 0.2;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(lower, _v, _v2)) return;
+          // Recessed inside the lower skull bowl so the brain tumbles over the bloody cranium rim.
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.014 * scale)
+            .addScaledVector(charRight, sign * 0.024 * scale)
+            .addScaledVector(charForward, 0.008 * scale);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.62)
+            .addScaledVector(charRight, sign * 0.38)
+            .addScaledVector(charForward, 0.28);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          _q.setFromAxisAngle(_up, yaw);
+          this.chunks.char = burn;
+          this.chunks.spawn('brain', p.x, p.y, p.z, vel.x, vel.y, vel.z, headRadius * 0.56, _q, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+    for (let i = 0; i < plan.meatScraps; i++) {
+      const sign = i % 2 === 0 ? 1 : -1;
+      const delay = 0.04 + i * 0.04;
+      const speed = 0.4 + rnd() * 0.38;
+      const vy = 0.02 + rnd() * 0.12;
+      const sz = (0.018 + rnd() * 0.014) * scale;
+      const spin = 3 + rnd() * 3;
+      this.pendingSliceSpills.push({
+        at: now + delay,
+        run: () => {
+          if (!cavityOf(lower, _v, _v2)) return;
+          const p = _v4.copy(_v)
+            .addScaledVector(_v2, -0.008 * scale)
+            .addScaledVector(charRight, sign * 0.026 * scale);
+          const vel = _v5.copy(slideDir).multiplyScalar(0.6)
+            .addScaledVector(charRight, sign * 0.35)
+            .addScaledVector(charForward, 0.25);
+          if (vel.lengthSq() < 1e-6) vel.copy(t2);
+          vel.normalize().multiplyScalar(speed);
+          vel.y = vy;
+          this.chunks.char = burn;
+          this.chunks.spawn('meat', p.x, p.y, p.z, vel.x, vel.y, vel.z, sz, undefined, spin);
+          this.chunks.char = 0;
+        },
+      });
+    }
+  }
+
+  private tickPendingSliceSpills(): void {
+    const q = this.pendingSliceSpills;
+    if (q.length === 0) return;
+    const now = this.ctx.time.elapsed;
+    let w = 0;
+    for (let i = 0; i < q.length; i++) {
+      const item = q[i]!;
+      if (now >= item.at) item.run();
+      else q[w++] = item;
+    }
+    q.length = w;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -4949,6 +5369,7 @@ export class Gore implements GoreSystem {
     this.katana.update();
     // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
     this.breaks.update(dt);
+    this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
     this.spurts.update(dt);
@@ -5220,6 +5641,7 @@ export class Gore implements GoreSystem {
     this.surfaceBlood.clear();
     this.blood.clear();
     this.tracks.clear();
+    this.pendingSliceSpills.length = 0;
     this.chunks.clear();
     this.sliced.clear();
     this.katana.clear();

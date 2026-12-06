@@ -806,7 +806,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.14,
     interval: 0.25, damage: 75, severMult: 3.5, force: 60,
     muzzle: 'smg', tracer: 'bullet',
-    sounds: [], reloadFoley: [], drawSound: 'weapon_draw_blade',
+    sounds: [], reloadFoley: [], drawSound: 'katana_draw',
     recoil: 0, kick: 0, shake: 0.01,
   },
   // Key 5's family. Swings, reach and what each does to a body are MELEE in melee/data.ts; these rows are what every weapon
@@ -1621,6 +1621,10 @@ export interface SwingDef {
   hitStop: number;
   killStop: number;
   kick: readonly [number, number, number];
+  /** Share of the swing before the blow lands (MeleeSwing.impact). Unset: on the click. */
+  impact?: number;
+  /** Camera lean during the load, pitch, yaw, roll, radians (MeleeSwing.lean). Unset: none. */
+  lean?: readonly [number, number, number];
   /** Extra layered sound on the swing itself, on a hit or not. */
   extra: string | null;
   /** Extra forward reach bought by the longer swings. */
@@ -1638,9 +1642,9 @@ export const SWORD = {
   /** Fraction of the swing during which anything crossing the arc still gets cut. */
   liveFraction: 0.65,
   chain: [
-    { move: 'light1', seconds: 0.25, mult: 1, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, kick: [-0.012, 0, 0.006], extra: null, fov: 0 },
-    { move: 'light2', seconds: 0.3, mult: 1.25, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, kick: [0.01, 0.012, -0.012], extra: null, fov: 0.6 },
-    { move: 'light3', seconds: 0.35, mult: 1.5, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, kick: [-0.006, -0.03, 0.02], extra: 'sword_hit2', fov: 1.6 },
+    { move: 'light1', seconds: 0.25, impact: 0.28, mult: 1, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, lean: [0.0052, -0.0052, -0.0052], kick: [-0.0157, 0.0087, 0.0087], extra: null, fov: 0 },
+    { move: 'light2', seconds: 0.3, impact: 0.23, mult: 1.25, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, lean: [-0.0052, 0.0052, 0.0052], kick: [0.0122, -0.014, -0.0105], extra: null, fov: 0.6 },
+    { move: 'light3', seconds: 0.35, impact: 0.29, mult: 1.5, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, lean: [0, -0.0105, -0.0087], kick: [-0.0035, 0.0314, 0.0209], extra: 'sword_hit2', fov: 1.6 },
   ] as readonly SwingDef[],
   lunge: {
     /** Targets out to here pull the player in. */

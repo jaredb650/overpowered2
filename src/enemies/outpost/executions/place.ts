@@ -170,6 +170,51 @@ function trySpots(
   return false;
 }
 
+/** Angles tried within the rear cone around directly behind the victim (radians). */
+export const REAR_SPOT_ANGLES: readonly number[] = [0, 15, -15, 30, -30, 45, -45].map(d => (d * Math.PI) / 180);
+
+/**
+ * Finds a rear takedown spot behind the victim's `victimYaw` at `dist` metres behind and `side` metres to the player's
+ * right (victim's right). Never slides the victim (`out.victim.copy(victim)`). Checks floor height within STEP,
+ * player capsule clearance, waist-high glide clearance from `player`, eye-to-upper-back LOS, and optional `steps`.
+ */
+export function findRearSpot(
+  world: PlaceWorld,
+  victim: THREE.Vector3,
+  victimYaw: number,
+  player: THREE.Vector3,
+  dist: number,
+  side: number,
+  out: Placement,
+  steps?: readonly StepKey[],
+  stepTest: StepTest = clearPath,
+): boolean {
+  const base = victimYaw + Math.PI;
+  for (const off of REAR_SPOT_ANGLES) {
+    const a = base + off;
+    const x = victim.x + Math.sin(a) * dist + Math.cos(a) * side;
+    const z = victim.z + Math.cos(a) * dist - Math.sin(a) * side;
+    const y = floorAt(world, x, Math.max(victim.y, player.y), z);
+    if (!Number.isFinite(y) || Math.abs(y - victim.y) > STEP) continue;
+    out.spot.set(x, y, z);
+    if (blocked(world, out.spot, PLAYER_RADIUS, PLAYER_HEIGHT)) continue;
+    // Waist-high glide path from where the player is to the rear spot.
+    _from.set(player.x, player.y + 0.9, player.z);
+    _to.set(x, y + 0.9, z);
+    if (!clear(world, _from, _to)) continue;
+    // Clear sightline from spot eye height to the victim's upper back.
+    _from.set(x, y + 1.6, z);
+    _to.set(victim.x, victim.y + 1.35, victim.z);
+    if (!clear(world, _from, _to)) continue;
+    const yaw = Math.atan2(-(victim.x - x), -(victim.z - z));
+    if (steps && steps.length > 0 && !stepTest(world, out.spot, yaw, steps)) continue;
+    out.victim.copy(victim);
+    out.yaw = yaw;
+    return true;
+  }
+  return false;
+}
+
 const _sf = new THREE.Vector3();
 const _sr = new THREE.Vector3();
 const _pa = new THREE.Vector3();

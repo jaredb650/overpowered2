@@ -548,3 +548,48 @@ reworded to "Great. Taking turns to die." and made at once. The two `{squad}` ro
 | All | 52 (235.1 KiB) | -18.01 | -18.09 | +0.08 dB |
 
 `--check-plan` after rebuilding `public/audio/chatter/manifest.json`: 23,580 planned, 23,578 on disk (only the same two old never-passed clips missing), 0 extra files. `--audit-levels` on `ch.garrison.exec`: 52 measured, 0 off-level. Manifest total: 23,939 clips.
+
+## Pain grunts (2026-12-05)
+
+Short wordless pain sounds in the four soldier voices (`trooper1` to `trooper4` = `t2` to `t5`): 80 clips, five per kind per voice, in
+`public/audio/sfx/pain/` (how the game plays them: `docs/notes/audio.md`, "Soldier pain grunts"). An experiment: Breeze is a speech
+model, and the question was whether it would make an effort sound or read the text out. It makes the sound, when directed.
+
+**Generating.** `POST /v1/audio/speech` with `voice_id`, `text` = an interjection, `seed`, and **`max_new_tokens=25`** (frames, 12.5 a
+second: 2 s at most). Without that cap a text like "Ugh!" often ran on to the 60 s default (breaths, noises, made-up speech), which made a
+take take a minute. Three passes, 1,654 takes (528, 684, 442), all four voices:
+
+- Texts. Grunt: `Ugh!`, `Hngh!`, `Nngh.`, `Urgh.`, `Mmph!`, `Uhh!`, `UGH!`, `Nnngh!`, `Hnnf!`, `Uugh!`, `Hrrgh!`, `Ngh!`. Yelp: `Agh!`,
+  `AGH!`, `Aah!`, `Gah!`, `Argh!`, `Aaagh!`, `AH!`, `AAGH!`, `Gahh!`, `Aghh!`, `(gasp) Agh!`. Oof: `Oof!`, `Ooff.`, `Hoof!`, `Uff!`,
+  `Oomph!`, `OOF!`, `Hoof-`, `Ooof!`, `Hff!`. Cut: `Ngh-`, `Ah-!`, `Gk-`, `Uh-`, `Hngh—`, `Agh-`, `Ugh-`, `(gasp) Ah-`, `Hnn-`.
+- Delivery. Each text plain (no `instruction`, `cfg_scale` 1.0) and with two directions at `cfg_scale` 2.2 to 2.8, e.g. *"A soldier
+  grazed by a bullet: one short wordless grunt of pain through clenched teeth, no words."* (2.5), *"A soldier shot hard cries out once,
+  a short sharp yelp of pain, loud and raw. Not a word, just a cry."* (2.2), *"A soldier hit in the chest, the wind knocked out of him:
+  one short breathy oof. Not a word, just air forced out."* (2.2), *"A man hit by a heavy round, a short loud agonised cry of shock and
+  pain, strained voice."* (2.8). Pass 3 repeated the best text and direction pairs with new seeds, more of them for `trooper1` and
+  `trooper3`, whose pools were thinnest.
+
+**What worked.** Measured, nobody has listened yet. faster-whisper large-v3 heard nearly every take as an interjection ("Ah", "Oh",
+"Ugh", "Gah!", "Oof"), never as spelled letters, except `Gk-` (heard "GK": dropped). The difference between a read word and an effort
+sound is in the pitch and the roughness: Praat's median pitch against the man's own speaking pitch (the median over 40 of his chatter
+clips: `trooper1` 264 Hz, `trooper2` 209, `trooper3` 236, `trooper4` 165) and harmonics-to-noise. Plain takes sat at his speaking pitch
+(-3.5 to +0.4 semitones, median by kind, passes 1 and 2) and clean (HNR 7 to 10 dB): an interjection said. Directed takes sat 4 to 7 semitones up and
+rough (HNR 3 to 6 dB): a strained cry. Of the 80 kept, 73 are directed. About half of all takes ran over the length limit, so it takes many
+seeds.
+
+**Judging a take** (scripts in `tools/out/pain-grunts/work/` on the dev machine, git-ignored: `gen.py`, `stt.py`, `judge.py`,
+`praat.py`, `select.py`, `postcheck.py`, `reel.py`, `meter.py`). Kept only: one burst (no silence over 0.12 s inside), its sound 0.12
+to 0.65 s (yelp 0.15 to 0.7, cut 0.08 to 0.45), at most 2 clipped samples, whisper hearing interjections only (or its usual
+"Thank you for watching" on a sound with no words in it, scored down), pitch 1.5 to 18 semitones over his speaking pitch (yelp 2.5,
+oof 0), HNR at most 10 dB. Then ranked by pitch rise (capped: more than an octave up scores down, it turns into a squeal), roughness,
+burst (loudest 50 ms over the whole) and length near the kind's ideal (grunt and oof 0.32 s, yelp 0.42, cut 0.25), at most one take of a
+text per pack while there is choice, a take in one pack only. 18 of the 20 cut-off cries are the first 0.2 to 0.28 s of a yelp or grunt
+take, stopped while it is loud with a 12 ms fade, since few takes of the cut texts were short enough.
+
+**Encoding.** Trim to 12 ms before the sound and 60 ms after (none after a cut), 3 ms fade in (the attack kept), 30 ms fade out (12 ms on a
+cut), gain to -15.0 dB on the game's meter (`loudness` in `analyze.ts`, the mean in dB of its loudest 50 and 250 ms: the measure and level
+of the owner's seven grunts), `alimiter`, mono 24 kHz 32 kbps MP3, re-measured and corrected. Then each MP3 read back by whisper: three
+cut takes heard as "Yeah", "No!" and "Bye." were replaced; all 80 now read as interjections.
+
+**For the owner:** the listening reels are `tools/out/review/pain-grunts/` in the main checkout (`reel-t2-veteran.mp3` and the other
+three voices, `reel-all-four.mp3`, `index.md` with the start time of every take).

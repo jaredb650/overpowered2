@@ -19,9 +19,11 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
-  // Bare hands, three blows (owner, 2026-12-05): last in the list, so the first seven and the katana's eight keep their places.
-  | 'boneSpear';
-export type Body = 'stand' | 'kneel' | 'floor' | 'downed';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising
+  // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
+  | 'boneSpear'
+  // Rear knife takedowns: offered from behind with any weapon in hand.
+  | 'takedownStab' | 'takedownSlit';
+export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
 export type V3 = readonly [number, number, number];
 export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // viewmodels/curves.ts
 
@@ -30,9 +32,14 @@ export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
   'boneSpear',
+  'takedownStab', 'takedownSlit',
 ];
 /** The katana's eight, in the registry's order. */
 export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 15);
+/** The rear knife takedowns, in the registry's order. */
+export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit'];
+export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
+  id === 'takedownStab' || id === 'takedownSlit';
 
 /** A named point on the victim. The table below maps each to a bone and an offset in shares of body height, so one scene fits
  *  every soldier size. */
@@ -66,8 +73,13 @@ export type KatanaGrip = 'two' | 'one' | 'reverse' | 'reversePommel';
 /** Which way round each hand holds the hilt (katanaKit.ts `KatanaTurn`); a hand left out is picked. */
 export type KatanaTurn = { R?: boolean; L?: boolean };
 
-export interface Framing { dist: number; aim: VictimPoint; drop: number }  // feet-to-feet metres; the camera looks at `aim`;
-                                                                           // `drop`: metres the eye is lowered (a lean, a knee)
+export interface Framing {
+  dist: number;
+  aim: VictimPoint;
+  drop: number;
+  /** Optional lateral offset in metres along player's right (victim's right when behind him, i.e. -X in victim body axes). */
+  side?: number;
+}  // feet-to-feet metres; the camera looks at `aim`; `drop`: metres the eye is lowered (a lean, a knee)
 /** Offsets from the framing. `free` 0..1: how much of "aim at him" is let go. At 1 the look keeps the direction it had when
  *  it was let go and no longer follows him (the player may move under it); back at 0 it turns to him again, the short way. */
 export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease }
@@ -111,7 +123,7 @@ export interface KillSpec {
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
-export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed';
+export type ExecState = 'surrendered' | 'cower' | 'mortal' | 'hurt' | 'panic' | 'floor' | 'downed' | 'takedown';
 export interface PickFacts {
   readonly body: Body;
   readonly state: ExecState;
@@ -155,7 +167,9 @@ export interface ExecScene {
   bodies: readonly Body[];
   length: number;         // seconds the player is held, at most 1.6 (2.1 with `blade`)
   fov?: number;           // degrees, both cameras, for the scene (default 70; 60 to 80)
-  killAt: number;         // one kill, at this time
+  killAt: number;         // one kill, at this time (or fatal moment when `ragdollAt` is later)
+  /** Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. */
+  ragdollAt?: number;
   drawAt: number;         // the gun starts back up (length - 0.15)
   framing: Partial<Record<Body, Framing>>;
   allowed?(f: PickFacts): boolean;     // head whole, the arm still on, a clear kick lane
@@ -173,6 +187,8 @@ export interface ExecScene {
   blade?: boolean;
   /** A bare-hand scene of several blows: up to MAX_LENGTH_LONG (the bone spear's three). */
   long?: boolean;
+  /** Rear knife takedown: player glides behind victim without turning or sliding him; uses GLIDE_TAKEDOWN and stealth rules. */
+  takedown?: boolean;
   /** The player's body moves along these keys; every key must be free (place.ts) or the scene is not offered. */
   steps?: readonly StepKey[];
   /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
@@ -279,6 +295,7 @@ export const FRAMING_RANGE: Record<Body, { dist: readonly [number, number]; drop
   kneel: { dist: [0.45, 0.55], drop: [0, 0.4] },
   floor: { dist: [0.45, 0.65], drop: [0, 0.9] },
   downed: { dist: [0.45, 0.65], drop: [0, 0.25] },
+  back: { dist: [0.35, 0.9], drop: [0, 0.25] },
 };
 /** The katana's wider distances (a blade reaches further than a fist or a muzzle); the drops as above. */
 export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]; drop: readonly [number, number] }> = {
@@ -286,6 +303,7 @@ export const FRAMING_RANGE_BLADE: Record<Body, { dist: readonly [number, number]
   kneel: { dist: [0.45, 1.3], drop: FRAMING_RANGE.kneel.drop },
   floor: { dist: [0.45, 0.9], drop: FRAMING_RANGE.floor.drop },
   downed: { dist: [0.45, 0.9], drop: FRAMING_RANGE.downed.drop },
+  back: { dist: [0.35, 0.9], drop: FRAMING_RANGE.back.drop },
 };
 /** Most extra slice planes a kill may carry. */
 export const MAX_MORE = 3;
@@ -299,6 +317,8 @@ export const MAX_MORE = 3;
 export const REACH = 0.69;
 /** The glide into place, and the hold on his root before the kill so the ragdoll starts from a still body. */
 export const GLIDE = 0.2;
+/** Snappier glide for rear takedowns: closes 2 m cleanly before the grab lands. */
+export const GLIDE_TAKEDOWN = 0.18;
 export const ROOT_STILL = 0.1;
 
 // ---------------------------------------------------------------------------------------------
@@ -545,6 +565,10 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   if (s.ground && !s.bodies.every(b => b === 'floor' || b === 'downed')) out.push(`${s.id}: ground on a body that is not lying down`);
   if (!(s.drawAt < s.length)) out.push(`${s.id}: drawAt ${s.drawAt} not before length ${s.length}`);
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
+  if (s.ragdollAt !== undefined) {
+    if (s.ragdollAt < s.killAt - 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} before killAt ${s.killAt}`);
+    if (s.ragdollAt > s.length + (s.kill ? 0 : (s.tail ?? 0)) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene`);
+  }
   // One kill the scene can reach: its own `kill` at `killAt`, or, with `kill: null`, a hook that can deal it (`frame` or
   // `cue`, through `api.killNow` or `api.explode`) and a time in the scene or its tail to deal it in. `killed` runs after a
   // kill and deals none.

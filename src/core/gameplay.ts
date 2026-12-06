@@ -191,11 +191,17 @@ export interface FireNote {
 /**
  * Something a melee swing drew in the air, for the other players' screens in co-op (weapons/melee/show.ts): a slash (`a`
  * centre, `b` normal, `c` start direction, `x` arc, `y` radius, `look` its SlashKind), a ring (`a` at, `b` facing, `x`
- * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), or a sound heard from the swinger
- * (`look` its id, `x` its pitch).
+ * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), a sound heard from the swinger
+ * (`look` its id, `x` its pitch), the katana's guard cutting a shot (`a` the cut point, `b` the way the shot came, `x` 1 for a
+ * parry, `look` the sound), or a kick that threw the dead (`kick`: `a` origin, `b` direction, `x` impulse, `y` range,
+ * `look` the KickMove; kicks-and-parkour plan, K3).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound';
+  /**
+   * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go.
+   */
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'hold' | 'pull';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
@@ -285,6 +291,17 @@ export interface MeleeHold {
 }
 
 export interface WeaponSystem extends GameSystem {
+  /**
+   * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
+   * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
+   * own throw (its wall splats and bowling) stays the only one. Unset on a stand-in weapon system.
+   */
+  kickWatches?(char: CharacterInstance | null, handle: unknown): boolean;
+  /**
+   * A kick is flying in and its boot has not landed yet (weapons/melee/Kick.ts `kickingIn`): the player's body-check leaves the
+   * men alone meanwhile, so the boot, not the body, throws the man it meets. Unset on a stand-in weapon system.
+   */
+  readonly kickingIn?: boolean;
   /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
   meleeHold?: MeleeHold | null;
   /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
@@ -297,6 +314,8 @@ export interface WeaponSystem extends GameSystem {
   readonly spread: number;
   /** Which of the three chain swings comes next. */
   readonly swordStep: number;
+  /** The katana's guard is up (right click held past the stab). Optional so stand-in weapon systems need not carry it. */
+  readonly guarding?: boolean;
   readonly current: WeaponId;
   readonly owned: ReadonlySet<WeaponId>;
   readonly reloading: boolean;
@@ -464,14 +483,32 @@ export type KickMove =
   | 'kick'
   | 'stomp'
   | 'diveKick'
-  | 'slideKick'
+  | 'flyingSideKick'
+  | 'flyingKnee'
+  | 'slideTackle'
+  | 'legSweepL'
+  | 'legSweepR'
   | 'roundhouseL'
   | 'roundhouseR'
   | 'tornadoL'
   | 'tornadoR'
   | 'wallKickL'
   | 'wallKickR'
-  | 'backKick';
+  | 'backKick'
+  /** Kicks-and-parkour plan (docs/proposals/kick-parkour.md 4.1): a lunge kick out of a forward dash. */
+  | 'dashKick'
+  /** A kick over the cover being vaulted. */
+  | 'vaultKick'
+  /** A kick at a man on the ledge being mantled. */
+  | 'ledgeKick'
+  /** In the air on the Jump Jet with Space held: a side kick driven down the look. */
+  | 'boostKick'
+  /** Over a stunned or kneeling man (a step, not a strike). */
+  | 'hopOver'
+  /** On the ground with S: a knee that pops him up. */
+  | 'groundKnee'
+  /** Animation only: the spring off a body after a landed kick. */
+  | 'springOff';
 
 /** Reload metadata passed to the viewmodel (empty vs tactical reload, plus tubular-magazine shell timings). */
 export interface ReloadMeta {
@@ -501,9 +538,33 @@ export interface ViewmodelRig extends GameSystem {
   cancelReload?(fadeSeconds?: number): void;
   /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
   cancelGrenade?(): void;
-  swing(move: SwordMove, seconds: number): void;
-  /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
-  kick?(move: KickMove, seconds: number): void;
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. */
+  swing(move: SwordMove, seconds: number, impact?: number): void;
+  /** The blade met a body, a body it killed, or something hard, once a swing: the move drags. Optional for stand-in rigs. */
+  contact?(kind: 'flesh' | 'kill' | 'hard'): void;
+  /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */
+  deflect?(x: number, y: number, z: number, parry: boolean): void;
+  /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
+  setSink?(metres: number): void;
+  /**
+   * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
+   * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.
+   */
+  readonly a?: { readonly swing: SwordMove | null; readonly swingP: number };
+  /**
+   * Blood thrown at the player from `from` (world): `amount` 0..1 of it on the weapon in the hands and a share on the gloves.
+   * `blade`: the weapon was in the body, so it is wet along its length. Optional for stand-in rigs.
+   */
+  spatter?(from: THREE.Vector3, amount: number, blade?: boolean): void;
+  /**
+   * Plays a first-person kick or head stomp animation with the player's leg over `seconds`. `variant` picks the shape of a
+   * move that has more than one (viewmodels/kicks/types.ts `KickFrame.variant`). Optional for stand-in rigs.
+   */
+  kick?(move: KickMove, seconds: number, variant?: number): void;
+  /** The kick in progress has landed, `strength` 1 a normal hit: the leg takes the load. Optional for stand-in rigs. */
+  kickHit?(strength: number): void;
+  /** How far above (+) or below (-) the usual line the kick's target is at full reach, metres. Optional for stand-in rigs. */
+  kickAim?(metres: number): void;
   /** 0..1 charge or spin level, for the Lance and Buzzsaw. */
   setCharge(amount: number): void;
   setAkimbo(on: boolean): void;
@@ -1062,6 +1123,8 @@ export interface EnemySystem extends GameSystem {
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;
+  /** A stunned or kneeling man the player can hop over (kicks-and-parkour plan 3.8). Optional so a stand-in need not have it. */
+  hoppable?(e: EnemyInstance): boolean;
 }
 
 export type WavePhase = 'intermission' | 'spawning' | 'clearing' | 'boss';
@@ -1310,6 +1373,12 @@ declare module './contracts' {
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
+    /**
+     * A katana kill's cut went through these plates (bit i: `Enemy.plates[i]`) and broke them (gore/armourCut.ts), where the
+     * kill was decided; `bones` the bone of each, lowest bit first. Emitted ahead of the cut's own `enemy:severed`; co-op sends
+     * it so every screen bursts the same plates.
+     */
+    'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };
@@ -1338,7 +1407,7 @@ declare module './contracts' {
     /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
     'execution:start': { enemy: EnemyInstance; kind: string };
     /** The scene's one kill: what the reward gave. */
-    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number };
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number; takedown?: boolean };
     /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
     'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
     /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */

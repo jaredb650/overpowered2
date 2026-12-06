@@ -134,6 +134,11 @@ words from the owner's approved script (`docs/proposals/burn-lines-script.md`), 
 voices `trooper1` and `trooper2`, which were cloned from the owner's own trooper chatter (above). Written for the game; no
 third-party recording. Level -16 LUFS screamed, -20 LUFS quiet, mono MP3 24 kHz 32 kbps (`docs/notes/voices.md`, "Burn lines").
 
+**Soldier pain grunts** (2026-12-05): `public/audio/sfx/pain/`, 80 clips, short wordless pain sounds (grunt, oof, yelp, cut-off cry) in
+the four soldier chatter voices, generated locally with Breeze TTS 2 in the saved voices `trooper1` to `trooper4` (above), from
+interjection texts such as "Ugh!" and "Agh!". No third-party recording. Levelled by the game's own loudness meter, mono MP3 24 kHz 32 kbps
+(`docs/notes/voices.md`, "Pain grunts"). Files: `pain_grunt_t2_1.mp3`, `pain_grunt_t2_2.mp3`, `pain_grunt_t2_3.mp3`, `pain_grunt_t2_4.mp3`, `pain_grunt_t2_5.mp3`, `pain_grunt_t3_1.mp3`, `pain_grunt_t3_2.mp3`, `pain_grunt_t3_3.mp3`, `pain_grunt_t3_4.mp3`, `pain_grunt_t3_5.mp3`, `pain_grunt_t4_1.mp3`, `pain_grunt_t4_2.mp3`, `pain_grunt_t4_3.mp3`, `pain_grunt_t4_4.mp3`, `pain_grunt_t4_5.mp3`, `pain_grunt_t5_1.mp3`, `pain_grunt_t5_2.mp3`, `pain_grunt_t5_3.mp3`, `pain_grunt_t5_4.mp3`, `pain_grunt_t5_5.mp3`, `pain_oof_t2_1.mp3`, `pain_oof_t2_2.mp3`, `pain_oof_t2_3.mp3`, `pain_oof_t2_4.mp3`, `pain_oof_t2_5.mp3`, `pain_oof_t3_1.mp3`, `pain_oof_t3_2.mp3`, `pain_oof_t3_3.mp3`, `pain_oof_t3_4.mp3`, `pain_oof_t3_5.mp3`, `pain_oof_t4_1.mp3`, `pain_oof_t4_2.mp3`, `pain_oof_t4_3.mp3`, `pain_oof_t4_4.mp3`, `pain_oof_t4_5.mp3`, `pain_oof_t5_1.mp3`, `pain_oof_t5_2.mp3`, `pain_oof_t5_3.mp3`, `pain_oof_t5_4.mp3`, `pain_oof_t5_5.mp3`, `pain_yelp_t2_1.mp3`, `pain_yelp_t2_2.mp3`, `pain_yelp_t2_3.mp3`, `pain_yelp_t2_4.mp3`, `pain_yelp_t2_5.mp3`, `pain_yelp_t3_1.mp3`, `pain_yelp_t3_2.mp3`, `pain_yelp_t3_3.mp3`, `pain_yelp_t3_4.mp3`, `pain_yelp_t3_5.mp3`, `pain_yelp_t4_1.mp3`, `pain_yelp_t4_2.mp3`, `pain_yelp_t4_3.mp3`, `pain_yelp_t4_4.mp3`, `pain_yelp_t4_5.mp3`, `pain_yelp_t5_1.mp3`, `pain_yelp_t5_2.mp3`, `pain_yelp_t5_3.mp3`, `pain_yelp_t5_4.mp3`, `pain_yelp_t5_5.mp3`, `pain_cut_t2_1.mp3`, `pain_cut_t2_2.mp3`, `pain_cut_t2_3.mp3`, `pain_cut_t2_4.mp3`, `pain_cut_t2_5.mp3`, `pain_cut_t3_1.mp3`, `pain_cut_t3_2.mp3`, `pain_cut_t3_3.mp3`, `pain_cut_t3_4.mp3`, `pain_cut_t3_5.mp3`, `pain_cut_t4_1.mp3`, `pain_cut_t4_2.mp3`, `pain_cut_t4_3.mp3`, `pain_cut_t4_4.mp3`, `pain_cut_t4_5.mp3`, `pain_cut_t5_1.mp3`, `pain_cut_t5_2.mp3`, `pain_cut_t5_3.mp3`, `pain_cut_t5_4.mp3`, `pain_cut_t5_5.mp3`.
+
 ## Licences
 
 | Source | Licence | Terms | Read at |
@@ -280,6 +285,8 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `sheet_metal_destroyed_3.mp3` | sheet_metal_destroyed__4_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_1.mp3` | metal_plate_destroyed__1_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
 | `metal_plate_destroyed_2.mp3` | metal_plate_destroyed__3_.mp3 | Supplied by the owner | Not recorded; publishing approved by the owner |
+| `kick_kill.mp3` | kickKill.mp3 (2026-12-06), mixed down to mono, levelled, start kept | The owner's own | The owner's own sound |
+| `kick_kill_grunt_1.mp3`, `kick_kill_grunt_2.mp3` | kickKill Grunt.mp3, kickKill Grunt2.mp3 (2026-12-06), mixed down to mono, levelled, start kept | The owner's own | The owner's own sound |
 
 ## Burn sounds (owner-supplied, 2026-12-02)
 
@@ -433,7 +440,11 @@ The twenty-eight close-up execution foley files in `public/audio/sfx/exec/` (`ex
 `exec_head_rip_2.mp3`, `exec_bleed_gush_1.mp3`, `exec_bleed_gush_2.mp3`, `exec_skull_puncture_1.mp3`,
 `exec_skull_puncture_2.mp3`, `exec_stab_grunt_1.mp3`, `exec_stab_grunt_2.mp3`, `exec_stab_grunt_3.mp3`, `stomp_snap_1.mp3`, `stomp_snap_2.mp3`) were generated on
 2026-12-05 via the owner's ElevenLabs Sound Generation v2 API account, onset-trimmed (`<= 8 ms`), tail-faded, peak-normalised,
-mixed to mono, and encoded at 44.1 kHz 160 kbit/s MP3.
+mixed to mono, and encoded at 44.1 kHz 160 kbit/s MP3. Twelve additional behind-the-back knife takedown files
+(`exec_takedown_grunt_1..2.mp3`, `exec_takedown_gasp_1..2.mp3`, `exec_takedown_slit_1..2.mp3`, `exec_takedown_stab_1..2.mp3`,
+`exec_takedown_pull_1..2.mp3`, `exec_takedown_gurgle_1..2.mp3`) were generated the same day via the owner's ElevenLabs Sound
+Generation v2 account, levelled to match the existing pack with original starts preserved untouched, 20 ms tail fade-out, mixed
+to mono, and encoded at 44.1 kHz 160 kbit/s MP3.
 
 | File | Source | Licence |
 |---|---|---|
@@ -465,3 +476,84 @@ Supplied by the owner on 2026-12-06, made by the owner in Ableton, for the bone 
 | `exec_spear_ram_impact.mp3` | armSpearedThruHeadImpactLayer.mp3 | Made and supplied by the owner | The owner's own; publishing approved by the owner |
 | `exec_spear_face_burst.mp3` | faceExplosionLayer.mp3 | Made and supplied by the owner | The owner's own; publishing approved by the owner |
 | `exec_spear_gurgle.mp3` | bloodyGurgle.mp3 | Made and supplied by the owner | The owner's own; publishing approved by the owner |
+| `exec_takedown_grunt_1.mp3`, `exec_takedown_grunt_2.mp3`, `exec_takedown_gasp_1.mp3`, `exec_takedown_gasp_2.mp3`, `exec_takedown_slit_1.mp3`, `exec_takedown_slit_2.mp3` | Owner's ElevenLabs Sound Generation v2 account (2026-12-05; starts preserved untouched, 20 ms tail fade, levelled mono 44.1 kHz 160 kbit/s MP3) | Generated by the owner; no third-party recording |
+| `exec_takedown_stab_1.mp3`, `exec_takedown_stab_2.mp3`, `exec_takedown_pull_1.mp3`, `exec_takedown_pull_2.mp3`, `exec_takedown_gurgle_1.mp3`, `exec_takedown_gurgle_2.mp3` | Owner's ElevenLabs Sound Generation v2 account (2026-12-05; starts preserved untouched, 20 ms tail fade, levelled mono 44.1 kHz 160 kbit/s MP3) | Generated by the owner; no third-party recording |
+
+## Katana audio
+
+The 71 katana sound files in `public/audio/sfx/katana/` were generated on 2026-12-05 via the owner's ElevenLabs Sound
+Generation account (Pass 1/2 swings + Pass 3 reference-styled layered moment overhaul, `docs/proposals/katana-sound.md`): mono
+44.1 kHz 160 kbit/s MP3, nothing cut from the start, level-matched within multi-take packs. `katana_energy_hum.mp3` is the hum
+take with its last 150 ms crossfaded into its head, so it loops. No third-party reference recordings are shipped.
+
+| File | Source | Licence |
+|---|---|---|
+| `katana_behead_owner.mp3` | The owner's own sound, supplied 2026-12-06 for every katana beheading (replaced the three Pass 3 `katana_behead` takes); mixed to mono and encoded at 44.1 kHz 160 kbit/s, nothing trimmed, filtered or faded | The owner's own |
+| `katana_cleave_land_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_cleave_land_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_cleave_swing_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_dash_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_deflect_block_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_deflect_block_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_deflect_block_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_deflect_block_4.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_deflect_parry_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_deflect_parry_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_draw_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_draw_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_energy_hum.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_energy_ignite_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_energy_sear_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_energy_sear_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_energy_swing_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_energy_swing_2.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_exec_blood_shake_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_exec_blood_shake_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_exec_draw_quiet_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_exec_draw_quiet_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_exec_stab_twist_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_exec_stab_twist_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_flesh_hit_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_flesh_hit_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_flesh_hit_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_flesh_hit_4.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_guard_raise_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_guard_raise_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_armor_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_armor_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_armor_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_machine_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_machine_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_machine_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_wall_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_wall_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_hit_wall_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_sever_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_sever_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_sever_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_sheath_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_sheath_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_shing_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_half_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_half_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_half_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_kill_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_kill_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_slice_kill_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_stab_1.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_stab_2.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_stab_3.mp3` | Owner's ElevenLabs Sound Generation account | Generated by the owner; no third-party recording |
+| `katana_stab_rip_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_stab_rip_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 3) | Generated by the owner; no third-party recording |
+| `katana_swing_heavy_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_heavy_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_heavy_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_light_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_light_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_light_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_swing_light_4.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_tornado_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_wave_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_whoosh_low_1.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_whoosh_low_2.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |
+| `katana_whoosh_low_3.mp3` | Owner's ElevenLabs Sound Generation account (Pass 2) | Generated by the owner; no third-party recording |

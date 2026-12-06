@@ -8,7 +8,7 @@ import { BONE_TEXTURE_SIZE, HEAD_GEAR_ABOVE_NECK, BURN_PLAIN, BURN_POINT_GAP, BU
 import { DevFlags } from '../core/devflags';
 import type { BloodSurfacePool, WalkMesh } from './anatomy/bloodSurface';
 import { WearBook, WearKind, type WearKindId } from './anatomy/wear';
-import { Organ } from './anatomy/build';
+import { Organ, Part } from './anatomy/build';
 import { BAND_SIDE, type BurntFaceId, MAX_OPENS, newOpenSpec, OPEN_HEAD_TEXELS, OPEN_TEXELS, OpenBook, OpenDepth, OpenShape } from './anatomy/open';
 import { FracturePose, type FractureStyle } from './anatomy/fracture';
 import { clearDecalAnchor } from '../render/Decals';
@@ -468,6 +468,45 @@ interface FarSkin {
 }
 
 const NOTHING_BAKED = { verts: 0, indices: 0, burn: 0 } as const;
+
+interface InteriorSliceTable {
+  verts: Uint32Array;
+  index: Uint32Array;
+}
+const interiorTables = new WeakMap<THREE.BufferGeometry, InteriorSliceTable>();
+let intLive = new Uint8Array(0);
+let intSlot = new Int32Array(0);
+let intKeep = new Uint32Array(0);
+
+function interiorSliceTable(srcGeo: THREE.BufferGeometry): InteriorSliceTable | null {
+  let table = interiorTables.get(srcGeo);
+  if (table) return table;
+  const tintAttr = srcGeo.getAttribute('aTint') as THREE.BufferAttribute | undefined;
+  const idxAttr = srcGeo.getIndex();
+  if (!tintAttr || !idxAttr) return null;
+  const tint = tintAttr.array as Uint8Array;
+  const n = tintAttr.count;
+  const map = new Int32Array(n).fill(-1);
+  const vertsList: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const part = tint[i * 4 + 3]! & 7;
+    if (part === Part.muscle || part === Part.shard) continue;
+    map[i] = vertsList.length;
+    vertsList.push(i);
+  }
+  const srcIdx = idxAttr.array;
+  const idxLen = idxAttr.count;
+  const tris: number[] = [];
+  for (let i = 0; i < idxLen; i += 3) {
+    const a = map[srcIdx[i]!]!;
+    const b = map[srcIdx[i + 1]!]!;
+    const c = map[srcIdx[i + 2]!]!;
+    if (a >= 0 && b >= 0 && c >= 0) tris.push(a, b, c);
+  }
+  table = { verts: Uint32Array.from(vertsList), index: Uint32Array.from(tris) };
+  interiorTables.set(srcGeo, table);
+  return table;
+}
 
 /**
  * A skinned body or piece as it lies, at its coarsest level of detail, written into the far batch's arrays (gore/far.ts):
@@ -1141,6 +1180,7 @@ export class Character implements CharacterInstance {
    */
   boreThrough(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char = 0, depth: number = OpenDepth.through, ragged = 0.6): boolean {
     if (this.hidden[boneIndex]) return false;
+    // `ragged`: 0.6 a round's torn edge; a blade's (gore/stabHole.ts) is cleaner.
     return this.opened(placeOpening(this.a, this.opens, this.bones[boneIndex], boneIndex, OpenShape.bore, worldPoint, worldDir, radius, depth, char, ragged));
   }
 
@@ -1851,7 +1891,7 @@ export class Character implements CharacterInstance {
     return { verts: skin.verts + hung.verts, indices: skin.indices + hung.indices };
   }
 
-  bakePose(bind = false): THREE.BufferGeometry {
+  bakePose(bind = false, keepSkinning = false): THREE.BufferGeometry {
     this.root.updateMatrixWorld(true);
     this.skeleton.update();
     const model = this.a.model;
@@ -1906,6 +1946,24 @@ export class Character implements CharacterInstance {
     out.setAttribute('aMat', new THREE.BufferAttribute((A.aMat.array as Uint8Array).slice(), 4, true));
     out.setAttribute('aSkinQuat', new THREE.BufferAttribute(quat, 4));
     if (A.uv) out.setAttribute('uv', new THREE.BufferAttribute((A.uv.array as Uint16Array).slice(), 2, true));
+    if (keepSkinning) {
+      const rigLen = this.bones.length;
+      const outSi = new Uint8Array(n * 4);
+      const outSw = new Uint8Array(n * 4);
+      const skelMeta = model.meta.skeleton;
+      for (let i = 0; i < n; i++) {
+        const o = i * 4;
+        for (let k = 0; k < 4; k++) {
+          let b = si[o + k]!;
+          const w = sw[o + k]!;
+          while (b >= rigLen && skelMeta[b] && skelMeta[b]!.parent >= 0) b = skelMeta[b]!.parent;
+          outSi[o + k] = b < rigLen ? b : 0;
+          outSw[o + k] = w;
+        }
+      }
+      out.setAttribute('skinIndex', new THREE.BufferAttribute(outSi, 4, false));
+      out.setAttribute('skinWeight', new THREE.BufferAttribute(outSw, 4, true));
+    }
     const keep: number[] = [];
     const take = (idx: ArrayLike<number>) => {
       for (let i = 0; i < idx.length; i += 3) {
@@ -1916,6 +1974,311 @@ export class Character implements CharacterInstance {
     take(model.indices);
     if (this.activeCaps.size && model.capIndices) take(model.capIndices);
     out.setIndex(keep);
+    return out;
+  }
+
+  /**
+   * CPU-skinned copy of the internal anatomy (bones, organs, coiled bowel, skull, jaw, teeth, brain) in world space
+   * for katana plane slicing. Skips outer muscle sleeves, dormant fracture shards, hidden/folded bones, already-taken
+   * organs, any organs or brain about to spill out on separation, and uncut hand/foot/far-limb bones outside cavity
+   * sightline (preventing finger/toe bone poke-through on intact gloves/boots and speeding up cuts).
+   */
+  bakeInteriorPose(opts?: {
+    far?: boolean;
+    skipOrgans?: number;
+    skipBrain?: boolean;
+    planePoint?: THREE.Vector3;
+    planeNormal?: THREE.Vector3;
+    keepSkinning?: boolean;
+  }): THREE.BufferGeometry | null {
+    if (this.a.def.rig !== 'humanoid' || !this.a.interior) return null;
+    const srcGeo = opts?.far && this.a.interiorFar ? this.a.interiorFar : this.a.interior;
+    const posAttr = srcGeo.getAttribute('position') as THREE.BufferAttribute | undefined;
+    const nrmAttr = srcGeo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+    const siAttr = srcGeo.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+    const swAttr = srcGeo.getAttribute('skinWeight') as THREE.BufferAttribute | undefined;
+    const tintAttr = srcGeo.getAttribute('aTint') as THREE.BufferAttribute | undefined;
+    const idxAttr = srcGeo.getIndex();
+    if (!posAttr || !nrmAttr || !siAttr || !swAttr || !tintAttr || !idxAttr) return null;
+
+    this.root.updateMatrixWorld(true);
+    this.skeleton.update();
+
+    const n = posAttr.count;
+    const src = posAttr.array as Float32Array;
+    const nrm = nrmAttr.array as Int8Array;
+    const si = siAttr.array as Uint8Array;
+    const sw = swAttr.array as Uint8Array;
+    const tint = tintAttr.array as Uint8Array;
+    const bm = this.skeleton.boneMatrices as Float32Array;
+    const rigLen = this.bones.length;
+    const skipMask = this.organsGone | (opts?.skipOrgans ?? 0) | (opts?.skipBrain ? (1 << Organ.brain) : 0);
+
+    // Per-bone extremity & cavity-sightline culling when a cut plane is provided:
+    // - handL/R, footL/R: excluded unless the cut plane actually passes through the hand/foot (<= 0.02*scale & |d0| <= 0.18*scale)
+    // - uncut limb shafts: excluded outside sightline (foreArm/shin > 0.25*scale, upperArm/thigh > 0.35*scale)
+    // - faraway sealed cavities: neck/head culled on lower cuts (> 0.38*scale); hips/spine/chest culled on head/shin cuts (> 0.55*scale)
+    const culledBone = new Uint8Array(rigLen);
+    const extremityBone = new Uint8Array(rigLen);
+    const hasPlane = !!(opts?.planePoint && opts?.planeNormal);
+    let pnx = 0, pny = 1, pnz = 0, pOff = 0, slabReach = Infinity;
+    if (hasPlane) {
+      const scale = this.rig.height / 1.85;
+      const pLen = opts!.planeNormal!.length();
+      pnx = pLen > 1e-6 ? opts!.planeNormal!.x / pLen : 0;
+      pny = pLen > 1e-6 ? opts!.planeNormal!.y / pLen : 1;
+      pnz = pLen > 1e-6 ? opts!.planeNormal!.z / pLen : 0;
+      pOff = pnx * opts!.planePoint!.x + pny * opts!.planePoint!.y + pnz * opts!.planePoint!.z;
+      slabReach = 0.24 * scale;
+      const extReach = 0.18 * scale;
+      const extHit = 0.02 * scale;
+      const boneSegDist = (b: number): { d0: number; segDist: number } => {
+        const mw = this.bones[b]!.matrixWorld;
+        const me = mw.elements;
+        const d0 = me[12]! * pnx + me[13]! * pny + me[14]! * pnz - pOff;
+        let segDist = Math.abs(d0);
+        const hit = this.rig.bones[b]?.hit;
+        if (hit) {
+          v.set(hit.to[0], hit.to[1], hit.to[2]).applyMatrix4(mw);
+          const d1 = v.x * pnx + v.y * pny + v.z * pnz - pOff;
+          segDist = (d0 > 0) !== (d1 > 0) ? 0 : Math.min(Math.abs(d0), Math.abs(d1));
+        }
+        return { d0, segDist };
+      };
+      for (const b of [H.handL, H.handR, H.footL, H.footR]) {
+        if (b >= rigLen) continue;
+        extremityBone[b] = 1;
+        const { d0, segDist } = boneSegDist(b);
+        if (Math.abs(d0) > extReach || segDist > extHit) culledBone[b] = 1;
+      }
+      for (const b of [H.foreArmL, H.foreArmR, H.shinL, H.shinR]) {
+        if (b >= rigLen) continue;
+        if (boneSegDist(b).segDist > 0.25 * scale) culledBone[b] = 1;
+      }
+      for (const b of [H.upperArmL, H.upperArmR, H.thighL, H.thighR]) {
+        if (b >= rigLen) continue;
+        if (boneSegDist(b).segDist > 0.35 * scale) culledBone[b] = 1;
+      }
+      for (const b of [H.neck, H.head]) {
+        if (b >= rigLen) continue;
+        if (boneSegDist(b).segDist > 0.38 * scale) culledBone[b] = 1;
+      }
+      for (const b of [H.hips, H.spine, H.chest]) {
+        if (b >= rigLen) continue;
+        if (boneSegDist(b).segDist > 0.55 * scale) culledBone[b] = 1;
+      }
+      // On a pure cranial cut (plane crosses head while neck base & chest remain sealed below it), cull the sealed
+      // trunk, neck & arm bones so top ribs / sternum / lungs never poke through an intact armored collar.
+      const headSeg = H.head < rigLen ? boneSegDist(H.head) : null;
+      const neckSeg = H.neck < rigLen ? boneSegDist(H.neck) : null;
+      const chestSeg = H.chest < rigLen ? boneSegDist(H.chest) : null;
+      if (headSeg && neckSeg && chestSeg && headSeg.segDist <= 0.02 * scale && Math.abs(neckSeg.d0) > 0.08 * scale && chestSeg.segDist > 0.15 * scale) {
+        for (const b of [H.hips, H.spine, H.chest, H.neck, H.upperArmL, H.upperArmR, H.foreArmL, H.foreArmR]) {
+          if (b < rigLen) culledBone[b] = 1;
+        }
+      }
+    }
+
+    const table = interiorSliceTable(srcGeo);
+    if (!table || table.index.length === 0) return null;
+
+    // Pass 1: mark live vertices & remap only surviving triangles into compact [0..liveCount) arrays.
+    const tVerts = table.verts;
+    const tIdx = table.index;
+    const tn = tVerts.length;
+    if (intLive.length < tn) intLive = new Uint8Array(tn);
+    if (intSlot.length < tn) intSlot = new Int32Array(tn);
+    const live = intLive;
+    const slot = intSlot;
+    for (let k = 0; k < tn; k++) {
+      live[k] = 0;
+      slot[k] = -1;
+      const i = tVerts[k]!;
+      const t4 = i * 4;
+      const code = tint[t4 + 3]!;
+      const part = code & 7;
+      const sub = code >> 3;
+      if (part === Part.organ && sub > 0 && ((skipMask >> sub) & 1) === 1) continue;
+
+      let collapsed = 0;
+      let culledW = 0;
+      let extCulledW = 0;
+      for (let j = 0; j < 4; j++) {
+        const w8 = sw[t4 + j]!;
+        if (w8 === 0) continue;
+        const b = si[t4 + j]!;
+        const w = w8 / 255;
+        if (this.hidden[b] || (b < rigLen && this.skeleton.boneInverses[b] !== this.a.bindInverses[b])) collapsed += w;
+        if (b < rigLen && culledBone[b] === 1) {
+          culledW += w;
+          if (extremityBone[b] === 1) extCulledW += w;
+        }
+      }
+      if (collapsed >= 0.5 || culledW >= 0.5 || extCulledW > 0.25) continue;
+      live[k] = 1;
+    }
+
+    const idxLen = tIdx.length;
+    if (intKeep.length < idxLen) intKeep = new Uint32Array(idxLen);
+    const keep = intKeep;
+    let write = 0;
+    let liveCount = 0;
+    for (let i = 0; i < idxLen; i += 3) {
+      const a = tIdx[i]!, b = tIdx[i + 1]!, c = tIdx[i + 2]!;
+      if (!live[a] || !live[b] || !live[c]) continue;
+      let sa = slot[a]!;
+      if (sa < 0) slot[a] = sa = liveCount++;
+      let sb = slot[b]!;
+      if (sb < 0) slot[b] = sb = liveCount++;
+      let sc = slot[c]!;
+      if (sc < 0) slot[c] = sc = liveCount++;
+      keep[write++] = sa;
+      keep[write++] = sb;
+      keep[write++] = sc;
+    }
+    if (write === 0 || liveCount === 0) return null;
+
+    // Pass 2: transform only the compact surviving vertices.
+    const pos = new Float32Array(liveCount * 3);
+    const nor = new Float32Array(liveCount * 3);
+    const col = new Float32Array(liveCount * 3);
+    const parts = new Uint8Array(liveCount);
+    const keepSkin = opts?.keepSkinning === true;
+    const outSi = keepSkin ? new Uint8Array(liveCount * 4) : null;
+    const outSw = keepSkin ? new Uint8Array(liveCount * 4) : null;
+    const e = farE;
+
+    for (let k = 0; k < tn; k++) {
+      const dst = slot[k]!;
+      if (dst < 0) continue;
+      const i = tVerts[k]!;
+      const t4 = i * 4;
+      const code = tint[t4 + 3]!;
+      const part = code & 7;
+      const sub = code >> 3;
+      parts[dst] = part;
+
+      const d3 = dst * 3;
+      const i3 = i * 3;
+      const x = src[i3]!, y = src[i3 + 1]!, z = src[i3 + 2]!;
+      const nx = nrm[t4]! / 127, ny = nrm[t4 + 1]! / 127, nz = nrm[t4 + 2]! / 127;
+
+      const w1 = sw[t4 + 1]!, w2 = sw[t4 + 2]!, w3 = sw[t4 + 3]!;
+      let ox: number, oy: number, oz: number;
+      if (w1 === 0 && w2 === 0 && w3 === 0) {
+        // Fast path for single-bone interior vertices (bones, teeth, most organs/guts).
+        const b = si[t4]!;
+        const o = b * 16;
+        const m0 = bm[o]!, m1 = bm[o + 1]!, m2 = bm[o + 2]!;
+        const m4 = bm[o + 4]!, m5 = bm[o + 5]!, m6 = bm[o + 6]!;
+        const m8 = bm[o + 8]!, m9 = bm[o + 9]!, m10 = bm[o + 10]!;
+        pos[d3] = m0 * x + m4 * y + m8 * z + bm[o + 12]!;
+        pos[d3 + 1] = m1 * x + m5 * y + m9 * z + bm[o + 13]!;
+        pos[d3 + 2] = m2 * x + m6 * y + m10 * z + bm[o + 14]!;
+        ox = m0 * nx + m4 * ny + m8 * nz;
+        oy = m1 * nx + m5 * ny + m9 * nz;
+        oz = m2 * nx + m6 * ny + m10 * nz;
+        if (outSi && outSw) {
+          const d4 = dst * 4;
+          outSi[d4] = b < rigLen ? b : 0;
+          outSw[d4] = 255;
+        }
+      } else {
+        e.fill(0);
+        const d4 = dst * 4;
+        for (let j = 0; j < 4; j++) {
+          const w8 = sw[t4 + j]!;
+          if (w8 === 0) continue;
+          const b = si[t4 + j]!;
+          const w = w8 / 255;
+          const o = b * 16;
+          e[0] += bm[o]! * w; e[1] += bm[o + 1]! * w; e[2] += bm[o + 2]! * w;
+          e[3] += bm[o + 4]! * w; e[4] += bm[o + 5]! * w; e[5] += bm[o + 6]! * w;
+          e[6] += bm[o + 8]! * w; e[7] += bm[o + 9]! * w; e[8] += bm[o + 10]! * w;
+          e[9] += bm[o + 12]! * w; e[10] += bm[o + 13]! * w; e[11] += bm[o + 14]! * w;
+          if (outSi && outSw) {
+            outSi[d4 + j] = b < rigLen ? b : 0;
+            outSw[d4 + j] = w8;
+          }
+        }
+        pos[d3] = e[0]! * x + e[3]! * y + e[6]! * z + e[9]!;
+        pos[d3 + 1] = e[1]! * x + e[4]! * y + e[7]! * z + e[10]!;
+        pos[d3 + 2] = e[2]! * x + e[5]! * y + e[8]! * z + e[11]!;
+        ox = e[0]! * nx + e[3]! * ny + e[6]! * nz;
+        oy = e[1]! * nx + e[4]! * ny + e[7]! * nz;
+        oz = e[2]! * nx + e[5]! * ny + e[8]! * nz;
+      }
+
+      const invL = 1 / (Math.hypot(ox, oy, oz) || 1);
+      nor[d3] = ox * invL;
+      nor[d3 + 1] = oy * invL;
+      nor[d3 + 2] = oz * invL;
+
+      // Lift linear RGB per tissue so bone ivory, teeth, organs, coiled bowel and brain separate crisply against the dark cavity wall.
+      let r = tint[t4]! / 255;
+      let g = tint[t4 + 1]! / 255;
+      let b = tint[t4 + 2]! / 255;
+      if (part === Part.bone) {
+        r *= 1.18; g *= 1.15; b *= 1.10;
+      } else if (part === Part.tooth) {
+        r *= 1.18; g *= 1.16; b *= 1.12;
+      } else if (part === Part.gut) {
+        r *= 1.42; g *= 1.48; b *= 1.50;
+      } else if (part === Part.organ) {
+        if (sub === Organ.brain) {
+          r *= 1.40; g *= 1.55; b *= 1.58;
+        } else if (sub === Organ.liver) {
+          r *= 2.15; g *= 2.05; b *= 1.95;
+        } else if (sub === Organ.heart) {
+          r *= 1.90; g *= 1.85; b *= 1.85;
+        } else if (sub === Organ.lungL || sub === Organ.lungR) {
+          r *= 1.55; g *= 1.55; b *= 1.65;
+        } else if (sub === Organ.stomach) {
+          r *= 1.50; g *= 1.55; b *= 1.60;
+        } else {
+          r *= 1.15; g *= 1.15; b *= 1.15;
+        }
+      }
+      col[d3] = r > 1 ? 1 : r;
+      col[d3 + 1] = g > 1 ? 1 : g;
+      col[d3 + 2] = b > 1 ? 1 : b;
+    }
+
+    if (hasPlane) {
+      let filtered = 0;
+      for (let i = 0; i < write; i += 3) {
+        const a = keep[i]!, b = keep[i + 1]!, c = keep[i + 2]!;
+        const a3 = a * 3, b3 = b * 3, c3 = c * 3;
+        const da = Math.abs(pos[a3]! * pnx + pos[a3 + 1]! * pny + pos[a3 + 2]! * pnz - pOff);
+        const db = Math.abs(pos[b3]! * pnx + pos[b3 + 1]! * pny + pos[b3 + 2]! * pnz - pOff);
+        const dc = Math.abs(pos[c3]! * pnx + pos[c3 + 1]! * pny + pos[c3 + 2]! * pnz - pOff);
+        if (da <= slabReach || db <= slabReach || dc <= slabReach) {
+          keep[filtered++] = a;
+          keep[filtered++] = b;
+          keep[filtered++] = c;
+        }
+      }
+      write = filtered;
+      if (write === 0) return null;
+    }
+
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    out.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    out.setAttribute('aPart', new THREE.BufferAttribute(parts, 1));
+    if (outSi && outSw) {
+      out.setAttribute('skinIndex', new THREE.BufferAttribute(outSi, 4, false));
+      out.setAttribute('skinWeight', new THREE.BufferAttribute(outSw, 4, true));
+    }
+    if (liveCount <= 65535) {
+      const small = new Uint16Array(write);
+      for (let i = 0; i < write; i++) small[i] = keep[i]!;
+      out.setIndex(new THREE.BufferAttribute(small, 1));
+    } else {
+      out.setIndex(new THREE.BufferAttribute(keep.slice(0, write), 1));
+    }
+    out.userData.sourceGeometry = srcGeo;
     return out;
   }
 

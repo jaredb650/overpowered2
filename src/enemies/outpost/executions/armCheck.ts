@@ -28,7 +28,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, REACH, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, span, topOf, victimPoint,
+  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, sampleCamera, span, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -269,12 +269,18 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
   const palms: { R: THREE.Vector3; L: THREE.Vector3 }[] = [];
   const screen = (p: THREE.Vector3): [number, number, number] => [+(p.x / (-p.z * tan * ASPECT)).toFixed(3), +(p.y / (-p.z * tan)).toFixed(3), +(-p.z).toFixed(3)];
   const end = scene.length;
+  const baseYaw = body === 'back' ? Math.PI : 0;
+  const sideX = -(framing.side ?? 0);
+  const glide = scene.takedown ? GLIDE_TAKEDOWN : GLIDE;
+  const splitRagdoll = scene.ragdollAt !== undefined && scene.ragdollAt > scene.killAt;
+  const stillAt = splitRagdoll ? scene.ragdollAt! : scene.killAt;
   let killed = false;
+  let ragdolled = false;
   let prev = -1;
   for (let i = 0; ; i++) {
     const t = Math.min(i * dt, end);
-    // Him: at `dist`, facing the player; the keys' pull, lift and turn, still for the last 0.10 s before the kill.
-    const tv = scene.killAt - ROOT_STILL <= t && t <= scene.killAt ? scene.killAt - ROOT_STILL : t;
+    // Him: at `dist`, facing the player (or away for `back`), with `framing.side`, pull/lift/turn, still for the last ROOT_STILL before ragdoll handoff.
+    const tv = stillAt - ROOT_STILL <= t && t <= stillAt ? stillAt - ROOT_STILL : t;
     let pull = 0, lift = 0, yaw = 0;
     if (scene.victim.length > 0) {
       const first = scene.victim[0]!;
@@ -291,17 +297,18 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
         yaw = (a.yaw ?? 0) + ((b.yaw ?? 0) - (a.yaw ?? 0)) * u;
       }
     }
-    if (!killed) {
-      char.root.position.set(0, (body === 'kneel' ? -KNEEL_DROP : 0) + lift, -framing.dist + pull);
-      char.root.rotation.set(0, yaw, 0);
-      enemy.yaw = yaw;
+    if (!ragdolled) {
+      const fwdZ = Math.cos(baseYaw);
+      char.root.position.set(sideX, (body === 'kneel' ? -KNEEL_DROP : 0) + lift, -framing.dist + fwdZ * pull);
+      char.root.rotation.set(0, baseYaw + yaw, 0);
+      enemy.yaw = baseYaw + yaw;
       char.root.updateMatrixWorld(true);
     }
-    // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until the kill.
-    const k = smoothstep(0, GLIDE, t);
+    // The look: the eye lowered by the framing and the keys, aimed at the framing's point on him until ragdoll handoff.
+    const k = smoothstep(0, glide, t);
     sampleCamera(scene.camera, t, cam);
     eye.set(0, EYE - (framing.drop + cam.z) * k, 0);
-    if (!killed) {
+    if (!ragdolled) {
       victimPoint(char, framing.aim, undefined, _a).sub(eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);
       aim.pitch = Math.atan2(_a.y, Math.hypot(_a.x, _a.z));
@@ -315,8 +322,15 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     for (const c of scene.cues) if ('call' in c && c.t > prev && c.t <= t) hook('cue', () => scene.hooks?.cue?.(api, c.call));
     if (!killed && t >= scene.killAt) {
       killed = true;
-      enemy.alive = false;
+      if (!splitRagdoll) {
+        ragdolled = true;
+        enemy.alive = false;
+      }
       hook('killed', () => scene.hooks?.killed?.(api));
+    }
+    if (splitRagdoll && !ragdolled && t >= stillAt) {
+      ragdolled = true;
+      enemy.alive = false;
     }
     handSide(scene.right, 'R', t);
     handSide(scene.left, 'L', t);
@@ -439,6 +453,7 @@ export function armCheck(scene: ExecScene, body: Body = scene.bodies[0] ?? 'stan
     times.add(c.to);
   }
   times.add(scene.killAt);
+  if (scene.ragdollAt !== undefined) times.add(scene.ragdollAt);
   times.add(scene.drawAt);
   const keys = [...times].filter(t => t <= end).sort((a, b) => a - b).map(t => rows[Math.min(rows.length - 1, Math.round(t / dt))]!);
   return { scene: scene.id, body, rows, keys, cuts, worst, roll: +roll.toFixed(1), over, notes };

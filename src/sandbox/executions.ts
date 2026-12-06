@@ -35,6 +35,7 @@ import type { Waves } from '../enemies/waves';
 import type { Outpost } from '../enemies/outpost';
 import { pose, type Soldier } from '../enemies/outpost/soldier';
 import type { ExecId } from '../enemies/outpost/executions/scene';
+import { SCENES } from '../enemies/outpost/executions/registry';
 import { HumanoidBone as HB } from '../characters/rig';
 import type { PostureName } from '../characters/animation/postures';
 
@@ -46,7 +47,7 @@ const SETTLE_FRAMES = 150;
 /** Frames his brain stays off and the player is held in place, before both are let settle. */
 const HOLD_FRAMES = 30;
 
-type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed';
+type State = 'stand' | 'kneel' | 'cower' | 'panic' | 'floor' | 'downed' | 'back' | 'flee';
 
 export default async function executions(params: URLSearchParams): Promise<void> {
   // Endless Humans' rules (Outpost soldiers) on the Test Range's floor. The contract is read at load, so it is set first.
@@ -62,6 +63,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
   waves.reset();
   const o = enemies.outpost as Outpost;
   const x = o.executions;
+  // Every scene file, the katana's too, whatever KATANA_EXECUTIONS says: this page is where they are built and checked.
+  x.scenes = SCENES;
 
   const kind = (params.get('exec') ?? 'pistol') as ExecId;
   let state = (params.get('state') ?? 'stand') as State;
@@ -86,7 +89,13 @@ export default async function executions(params: URLSearchParams): Promise<void>
 
   const p = ctx.player;
   p.maxHealth = p.health = 1e6;
-  const playerAt = state === 'panic' ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5) : PLAYER_AT;
+  const playerAt = state === 'panic'
+    ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.5)
+    : state === 'back'
+      ? new THREE.Vector3(0, 0, VICTIM_AT.z + 1.6)
+      : state === 'flee'
+        ? new THREE.Vector3(0, 0, VICTIM_AT.z + 2.0)
+        : PLAYER_AT;
   const phys = params.get('phys') === '1';
   // The HUD's text fades in on real time, which a frozen clock does not stop: hidden unless asked for (or woken, below).
   const ui = document.getElementById('ui');
@@ -205,11 +214,11 @@ export default async function executions(params: URLSearchParams): Promise<void>
     e.dummy = true;
     e.mode = 'hold';
     e.position.copy(victimAt);
-    e.velocity.set(0, 0, 0);
-    e.yaw = 0;
+    e.velocity.set(0, 0, state === 'flee' ? -6 : 0);
+    e.yaw = state === 'back' || state === 'flee' ? Math.PI : 0;
     e.attack = null;
-    // A prisoner or a cowering man is on his knees, as in the game once he has given up.
-    if (state === 'kneel' || state === 'cower') pose(e, POSTURE[state]);
+    // A prisoner, cowering, or fleeing man holds his state's posture as in the game.
+    if (state === 'kneel' || state === 'cower' || state === 'flee') pose(e, POSTURE[state]);
     // Friends hold still too, facing him, so every picture is the same.
     for (const f of friends) {
       f.e.scriptedNpc = true;
@@ -224,7 +233,9 @@ export default async function executions(params: URLSearchParams): Promise<void>
     }
   };
 
-  const POSTURE: Record<State, PostureName> = { stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand' };
+  const POSTURE: Record<State, PostureName> = {
+    stand: 'stand', kneel: 'kneel', cower: 'cower', panic: 'stand', floor: 'downed', downed: 'stand', back: 'stand', flee: 'flee',
+  };
   const putInState = (st: State): void => {
     state = st;
     const b = s.injuries;
@@ -255,13 +266,24 @@ export default async function executions(params: URLSearchParams): Promise<void>
       b.floored = true;
     } else if (st === 'downed') {
       knockedDown = false;
+    } else if (st === 'back') {
+      b.condition = 'healthy';
+      e.yaw = Math.PI;
+    } else if (st === 'flee') {
+      own.leave(s);
+      s.fate = 'flee';
+      s.morale = 0;
+      s.state = 'broken';
+      o.dropWeapon(s, false);
+      e.yaw = Math.PI;
+      e.velocity.set(0, 0, -6);
     }
     pose(e, POSTURE[st]);
   };
   putInState(state);
 
   // Side camera: the victim and the room, the first-person arms not drawn.
-  const midpoint = new THREE.Vector3().addVectors(PLAYER_AT, VICTIM_AT).multiplyScalar(0.5);
+  const midpoint = new THREE.Vector3().addVectors(playerAt, VICTIM_AT).multiplyScalar(0.5);
   const seatPos = new THREE.Vector3(midpoint.x + (blade ? 3.4 : 2.4), 1.3, midpoint.z);
   if (side) {
     const look = new THREE.Vector3(midpoint.x, 1.0, midpoint.z).sub(seatPos);
@@ -327,6 +349,8 @@ export default async function executions(params: URLSearchParams): Promise<void>
       holding = false;
       e.scriptedNpc = false;
       e.dummy = false;
+      if (state === 'back' || state === 'flee') e.yaw = Math.PI;
+      if (state === 'flee') e.velocity.set(0, 0, -6);
       if (side && state !== 'downed') {
         // The spot check and the reach ask for the player's own view: a seat keeps the camera, not the player.
         p.yaw = 0;
