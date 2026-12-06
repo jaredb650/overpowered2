@@ -6,7 +6,8 @@
  */
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AllyInstance, MissileTarget, ShotSpec } from '../../core/gameplay';
+import type { Ally } from '../../allies';
+import type { MissileTarget, ShotSpec, VehicleTargets } from '../../core/gameplay';
 import { SeededRandom } from '../../core/math';
 import { SWORD } from '../data';
 import { makeRange, type Range } from '../testkit';
@@ -14,8 +15,8 @@ import { KATANA_RICOCHET } from './data';
 import { pickRicochetTarget, randomAwayDirection, resolveRicochetDirection, tankShellReturnDirection } from './ricochet';
 
 function seedMathRandom(seed: number): () => void {
-  const rng = new SeededRandom(seed);
-  const spy = vi.spyOn(Math, 'random').mockImplementation(() => rng.next());
+  const next = new SeededRandom().seed(seed);
+  const spy = vi.spyOn(Math, 'random').mockImplementation(next);
   return () => spy.mockRestore();
 }
 
@@ -102,15 +103,8 @@ describe('katana guard ricochet & explosive deflection', () => {
     const out = new THREE.Vector3();
 
     // Place a live ally directly in front of the player at 8 m.
-    const ally: AllyInstance = {
-      uid: 77,
-      kind: 'marine',
-      position: new THREE.Vector3(0, 0, -8),
+    const ally: Pick<Ally, 'alive' | 'center'> = {
       center: new THREE.Vector3(0, 1.0, -8),
-      velocity: new THREE.Vector3(),
-      yaw: 0,
-      health: 100,
-      maxHealth: 100,
       alive: true,
     };
     r.ctx.allies = { allies: [ally] } as unknown as typeof r.ctx.allies;
@@ -280,8 +274,8 @@ describe('katana guard ricochet & explosive deflection', () => {
       paintRadius: 3.5,
     };
     const directHits: Array<{ damage: number; kind: string; source: string }> = [];
-    r.ctx.enemies.vehicles = {
-      direct: (collider: unknown, _point: THREE.Vector3, damage: number, kind: string, source: string) => {
+    (r.ctx.enemies as { vehicles?: VehicleTargets | null }).vehicles = {
+      direct: (collider, _point, damage, kind, source) => {
         if (collider === tankCollider) {
           directHits.push({ damage, kind, source });
           return true;
@@ -289,8 +283,10 @@ describe('katana guard ricochet & explosive deflection', () => {
         return false;
       },
       shot: () => false,
-      blast: () => {},
-    } as unknown as typeof r.ctx.enemies.vehicles;
+      blast: () => 0,
+      chopperAt: () => false,
+      setFriendly: () => {},
+    };
 
     // Verify tankShellReturnDirection math directly.
     const aimOut = new THREE.Vector3();
