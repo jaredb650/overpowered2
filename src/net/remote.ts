@@ -72,8 +72,13 @@ export class RemotePlayer implements Shooter {
   private readonly doing: Doing = { stim: false, laser: false, charge: false, ball: false, shield: false, guard: false };
   /** True while this teammate currently has their riot shield actively raised. */
   get shieldActive(): boolean { return this.doing.shield === true; }
-  /** True while their katana's guard is up (the pose's guard bit). */
-  get guardUp(): boolean { return this.doing.guard === true; }
+  /**
+   * True while their katana's guard is up: the guard bit of the newest pose heard, not of the one drawn now (which plays
+   * 100 ms behind, `INTERPOLATION_MS`). The host decides from it whether a shot at them ends at their cut, and their own
+   * screen, which decides the block, is already that far ahead: a shot in the first moments after the raise was drawn
+   * into the body on every other screen (co-op matrix `sword-guard-net`).
+   */
+  get guardUp(): boolean { return ((this.buffer.latest()?.pose.flags ?? 0) & DOING.guard) !== 0; }
   private removeTag: () => void;
   private material: THREE.Material;
   private original: THREE.Material | THREE.Material[];
