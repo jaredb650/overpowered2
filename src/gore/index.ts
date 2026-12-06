@@ -64,6 +64,7 @@ import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, l
 import { bonesFor, type BoneThrow } from './bonekit';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
+import { BreakGore } from './breaks';
 import type { CutPlane } from './sliced';
 import { isKatanaSource } from '../audio/severSound';
 
@@ -619,6 +620,8 @@ export class Gore implements GoreSystem {
   readonly spurts: SpurtField;
   /** The katana executions' cut lines, throat sprays and blood-shake lines (katana.ts). Single player only. */
   readonly katana: KatanaGore;
+  /** Breaks dealt by hand in a scripted scene (breaks.ts): a limp arm, a bone end out of an elbow, a tunnel through a head. */
+  readonly breaks: BreakGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
   readonly surfaceBlood: SurfaceBloodField;
   /** The blood a flying piece trails (trail.ts): one budget for trunk pieces, limbs and loose pieces. */
@@ -684,6 +687,7 @@ export class Gore implements GoreSystem {
     this.spurts = new SpurtField(ctx, this.blood, this.trail);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
+    this.breaks = new BreakGore(ctx, this.blood, this.chunks);
     const gore = this;
     this.far = new FarBatch(ctx);
     this.farLimbs = new FarBatch(ctx, FarTuning.limb.slots, FarTuning.limb, 'gore.farLimbs');
@@ -4165,6 +4169,7 @@ export class Gore implements GoreSystem {
   releaseChar(char: CharacterInstance): void {
     // The katana's: his cut lines, throat spray and precut go with him, never to the next man the pool spawns in him.
     this.katana.forget(char);
+    this.breaks.forget(char);
     this.sliced.dropJob(char);
     this.dropHeadGoing(char);
     this.stopStumpsFor(char.root);
@@ -5377,6 +5382,8 @@ export class Gore implements GoreSystem {
     this.chunks.update(dt);
     this.sliced.update(dt);
     this.katana.update();
+    // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
+    this.breaks.update(dt);
     this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
@@ -5653,6 +5660,7 @@ export class Gore implements GoreSystem {
     this.chunks.clear();
     this.sliced.clear();
     this.katana.clear();
+    this.breaks.clear();
     this.ropes.clear();
     this.trail.clear();
     this.spurts.clear();

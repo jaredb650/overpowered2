@@ -1021,6 +1021,76 @@ to try.
 **Pictures:** a sandbox scenario's `__gore.sheet()` waits on `stage.frame`, which only counts up in a scenario with a `frame`
 hook: on `idle` it never ends. Take sheets on `scenario=slice` (its own cuts are at x -2.2 to 2.2, frames 20 to 100).
 
+## Breaks dealt by hand: a limp arm, a bone end out of an elbow, a tunnel through a head (2026-12-05)
+
+`src/gore/breaks.ts` (`BreakGore`, owned by `Gore` as `gore.breaks`) and `src/gore/limpArm.ts` (`LimpArm`), built for the
+bone spear execution (`docs/notes/executions.md`, "The bone spear") as pieces any later scene can call. Tests:
+`breaks.test.ts` (11), `limpArm.test.ts` (13). **Single player only**: nothing is sent and nothing in co-op calls them. No
+sounds: the scene's cues carry them. In `gore/index.ts` it is six lines: the field and its construction, `breaks.update(dt)`
+after the katana's (so after every ragdoll has posed its body), `breaks.forget(char)` in `releaseChar`, `breaks.clear()`.
+
+| Call | What |
+|---|---|
+| `breaks.arm(char, 'L' \| 'R')` | His arm taken over from the pose it is in: a `LimpArm`, one of four (a fifth taken at once gives the oldest back). The caller poses it each frame (`grip`, `update`) after his animation, and gives it back with `breaks.drop(arm)` |
+| `breaks.compound(char, side, dir)` | The elbow broken open: `char.fracture(forearm, 'hyper')` (his ragdoll's elbow then has no limit), a jagged bone end on the forearm bone pointing away from the hand (13 cm at 1.85 m, until the body is reset), the skin torn to the bone round it (`openPatch`, 4.2 cm), a splinter, two lumps, flecks and blood along `dir`. Returns the bone end's length |
+| `breaks.tunnel(char, from, dir, radius?, also?)` | A tunnel through his head from a point on his face: `Character.boreThrough` with a clean edge and a steep wall (below). What he wears on his head (`shedHeadgear`, and `also`: plates the caller knows are fitted there) is hidden and a copy of each flies the way the blow went and comes to rest (four at most, gone after 14 s). Skull, brain, flecks, a fan, a sheet behind and a spray out of the far side; a little back out of his face; both ends drip. The head is not burst and not cut off |
+| `breaks.thread(char, arm, from, dir, depth, mouth = true)` | His forearm stays in that tunnel: the elbow `depth` in from his face, the wrist out in front, the upper arm drawn to the mouth of the hole (`mouth` false: to the elbow where it is, inside his head. The broken end of an upper arm shows its bone where the skin is torn, and at the mouth that bone stands in front of his face). Kept in his head bone's frame and laid again every frame, alive or as a ragdoll, until his head or that arm comes off or the body is reused |
+| `breaks.lay(arm)` | Lays a threaded arm in its hole again now: for a man still posed by his animation, whose head moves after gore's own frame (a scene that holds him up on it calls this as each frame is drawn) |
+
+**The arm** (`LimpArm`): three points, the shoulder (where his body has it that frame), the elbow and the wrist, found each
+frame, then the two bones laid along them. `grip(wrist, elbow?, via?)` says what holds it; `breakShaft(jolt?)` and
+`breakElbow(hyper, jolt?)` what is broken; `back` which way the point of the elbow faces (the scene turns the arm over with
+it); `maxStretch` caps how long a broken upper arm is drawn (1.9 of its length unless a scene sets it lower; `asked` is what
+the pose wanted, and past the cap the skin at the elbow takes up the rest); `settle()` leaves a pose of whole lengths in the
+bones' own turns for a ragdoll to start from, and `settle(true)` the arm straight down at his side (for one drawn somewhere a
+ragdoll's own arm could not start from: through his own head). `damping` and `slackMax` are the arm's own (the tuning's 7 a second and 1.1 when
+taken): a scene that wants the break seen turns the first down and the second up, and `jolt(v)` shoves the elbow (a flop).
+
+| Held | Broken | The elbow |
+|---|---|---|
+| wrist | nothing | worked out from the two lengths, bent toward `pole`; past its reach, straight |
+| wrist | the upper arm | a weight on the forearm: gravity 19, damping 7 a second; the upper arm 0.8 to 1.1 of its length when nothing forces it, drawn 0.55 to 1.9 with the wrist held, thinner as it stretches (to 0.74 across) |
+| wrist | the elbow too | as above, and at least `hyper` the wrong way: on the side away from `back` |
+| nothing | either | elbow and wrist hang from the shoulder and swing, kept out of his trunk (a capsule, 15 cm) |
+| wrist and elbow | | exactly on that line (a spear) |
+| and `via` | | the upper arm reaches for `via`, and the skin at the elbow stretches between the two (an arm jammed through something narrow) |
+
+A stretch along a bone is not a position, turn and scale, so the upper arm's and the forearm's matrices are written directly
+and `matrixAutoUpdate` is off on those two bones while the arm is taken. It is back on at `release()`, which `breaks` calls
+when the body's epoch changes or it leaves the scene (checked every frame), from `Gore.releaseChar`, and at `clear`.
+
+**The tunnel and the bore.** A head shot in play still bursts a head, and `boresBone` still keeps a round's bore off the head
+and neck: only this scripted call bores one. `boreThrough` took two changes (`characters/Character.ts`, `anatomy/open.ts`,
+`anatomy/glsl.ts`), neither of which moves any bore a round makes:
+
+- `ragged` is its last argument (0 clean to 1 torn; a round's 0.6 if left out). The tunnel asks for 0.22.
+- A bore's depth may be over 1, to `DEPTH_MOST` 2 (`OpenBook.write`; a patch's and a band's still stop at 1). The shader
+  caps what it gives at 1, so a depth over 1 only makes the wall steeper: at 1 a 6.5 cm bore is open right through only in
+  its middle 4 cm, at 1.8 nearly to its edge. Measured on a Trooper: the wall behind him shows through a hole in his head.
+- Radius 6.5 cm at 1.85 m: 13 cm across in a head 20 cm wide.
+
+**The helmet is a prop** and a bore cuts skin, not props: bored with the helmet on, the face opened red and nothing showed
+through. So the tunnel knocks the headgear off first.
+
+**Threaded forearm floor collision (2026-12-06).** `breaks.thread` used to place the forearm strictly in `head.matrixWorld`
+local space with no world collision, so a ragdoll ending face-down or on its side drove the hand, forearm, or bone spike
+into the floor (up to ~15 cm). `BreakGore` now keeps the threaded forearm and head physically above `CG.World`:
+
+- Attaches a real `CG.Ragdoll -> CG.World` Rapier capsule collider directly onto the ragdoll's `head` body (`syncCollider`,
+  detached on `drop`/`forget`/`clear`), spanning from the hand tip (`frontExt`) through the skull to the compound bone-spike
+  tip (`backExt`, radius `foreArm` collider radius, `0.02 kg`, friction `0.6`, restitution `0.05`) so the forearm supports
+  and deflects the head on floors and walls.
+- Enables Rapier CCD (`enableCcd(true)`) on the `head`, `upperArm`, and `foreArm` ragdoll bodies so fast ram velocities
+  cannot tunnel through the floor.
+- Runs a `CG.World` raycast floor-clearance pass (`clearFloor`, `preserveForeLength`) in `pose()` across wrist, elbow, via,
+  hand hit-capsule tip, and bone-spike tip as a belt-and-suspenders guard, sliding along the tunnel line first and lifting
+  residual penetration while preserving exact `arm.foreLength`.
+- `boneSpear.ts` restores a top-heavy backward fall right after `api.killNow(KILL_SPEC)` (head/chest/spine back with
+  backward pitch `angvel`, legs held under him) so standing and kneeling bodies land naturally on their back or side with
+  the forearm-through-face legible.
+- Tests: `breaks.test.ts` (15, +4 real-ragdoll face-down / back-down / sideways floor-clearance & collider-detachment tests)
+  and `boneSpear.test.ts` (23, +2 real-physics standing and kneeling 4 s settling tests verifying every bone, forearm, hand,
+  and bone spike stay `>= -1 cm`).
 ## Katana cuts: the neck, the joints, the stab hole, the gash along the blade (2026-12-06)
 
 Branch `katana-cuts`. Four owner requests. Switches: `?stabhole=0` (`DevFlags.stabHole`) and `?bladegash=0`

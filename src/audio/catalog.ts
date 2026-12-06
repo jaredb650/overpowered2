@@ -1110,6 +1110,13 @@ function execPack(
   };
 }
 
+/** One of the owner's bone spear layers: `exec/<id>.mp3`, a gore close-up at `level` as played, `loud` the file's own. */
+function spear(id: string, level: number, loud: number, over: Partial<MixProfile> = {}): SoundDef {
+  return shot(id, `exec/${id}.mp3`, 'gore', level, loud, {
+    priority: 9, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 10, far: 85, send: 0.1, pitchJitter: 0, ...over, critical: false,
+  });
+}
+
 const execSamples: SoundDef[] = [
   // Knife executions (knife.ts under-chin + floorKnife.ts base-of-skull). `knife_flesh` stays untouched for normal melee swings.
   // loud48: stab 0.3167/0.3444 (rms 0.1504/0.1877), twist 0.3393/0.3367 (rms 0.1210/0.1344), rip 0.3857/0.3671 (rms 0.1627/0.1190).
@@ -1151,6 +1158,30 @@ const execSamples: SoundDef[] = [
   execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
   execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
   execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  // The bone spear execution (scenes/boneSpear.ts, 2026-12-05; tools/audio/bone-spear-sfx.py: five candidates each, two kept,
+  // the start of each take untouched). Mean / peak dBFS: chop_break -18.1/-1.4 and -18.3/0.0 (0.84 and 0.29 s: a low body
+  // thud; a short crack), elbow_snap -17.7/0.0 and -19.7/0.0 (0.71 and 0.52 s), skull_through -15.4/0.0 and -20.9/0.0 (1.23 s).
+  // Levels beside the knife stab's 0.48 and the head rip's 0.52: the two breaks a step under the ram, which is the kill.
+  execPack('exec_chop_break', ['exec_chop_break_1.mp3', 'exec_chop_break_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_elbow_snap', ['exec_elbow_snap_1.mp3', 'exec_elbow_snap_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_skull_through', ['exec_skull_through_1.mp3', 'exec_skull_through_2.mp3'], 0.54, 'head_pop', { priority: 9, pitchJitter: 0.03, duck: [0.2, 0.26] }),
+  // The owner's own layers for the bone spear (2026-12-06, exported from Ableton: `armSpearSFX`, `wooshBeforeFaceStab`), on
+  // top of the sounds above. Mono 44.1 kHz 160 kbit/s, the start of each file untouched (the elbow scream alone is faded out
+  // at 0.55-0.64 s of its 3 s, so it stops as the ram goes through his face). Set like `shot`: `level` is its loudness as
+  // played (analyze.ts `loudness`, the encoded file at 48 kHz), `loud` the file's own. The grab is lifted 15 dB.
+  spear('exec_spear_grab', 0.11, 0.0188),
+  spear('exec_spear_pull', 0.2, 0.2117),
+  spear('exec_spear_chop1_woosh', 0.24, 0.0462),
+  spear('exec_spear_chop1_impact', 0.24, 0.0871),
+  spear('exec_spear_upper_break', 0.55, 0.0849),
+  spear('exec_spear_upper_scream', 0.4, 0.3262),
+  spear('exec_spear_chop2_woosh', 0.22, 0.1194),
+  spear('exec_spear_elbow_break', 0.4, 0.0658),
+  spear('exec_spear_elbow_scream', 0.36, 0.1161),
+  spear('exec_spear_face_woosh', 0.26, 0.0777),
+  spear('exec_spear_ram_impact', 0.42, 0.2042, { duck: [0.2, 0.26] }),
+  spear('exec_spear_face_burst', 0.4, 0.4294),
+  spear('exec_spear_gurgle', 0.26, 0.283),
 
   // Behind-the-back knife takedown layers (2026-12-05, ElevenLabs v2, mono 44.1 kHz 160 kbit/s, original starts preserved untouched):
   // muffled struggle grunt behind hand, sharp startled gasp, wet throat slit, heavy shoulder stab + collarbone tick, wet blade pull-out, dying throat gurgle.
