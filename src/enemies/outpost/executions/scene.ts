@@ -209,7 +209,11 @@ export interface ExecScene {
   length: number;         // seconds the player is held, at most 1.6 (2.1 with `blade`)
   fov?: number;           // degrees, both cameras, for the scene (default 70; 60 to 80)
   killAt: number;         // one kill, at this time (or fatal moment when `ragdollAt` is later)
-  /** Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. */
+  /**
+   * Optional time >= killAt when the ragdoll handoff (`kill()`) fires so the victim can stay held up until dropped. It may
+   * be after `length`, in the scene's `tail`: the player is free and he is still the scene's, alive on his posture keys,
+   * `doomed` (a wave does not wait on him), until the handoff kills him (the katana disarm's man on his knees).
+   */
   ragdollAt?: number;
   drawAt: number;         // the gun starts back up (length - 0.15)
   framing: Partial<Record<Body, Framing>>;
@@ -295,8 +299,11 @@ export interface SceneApi {
   precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean }): void;
   /** A long opening from one point to another, guts out, the body in one piece. E3. */
   tear(from: VictimPoint, to: VictimPoint): void;
-  /** A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. */
-  throatSpray(dir: V3): void;
+  /**
+   * A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. `pulse`: no fan, a heartbeat instead (one
+   * or two jets and the rope on each beat, weakening) and the blood pouring down his front: a man left bleeding out.
+   */
+  throatSpray(dir: V3, opts?: { pulse?: boolean }): void;
   /** The blood shake's line: from the blade's point, the way it was moving on the last frame, laid on the floor. E3. */
   flick(length: number): void;
   /** His gun leaves his hands, thrown along `dir` (his body axes) at `speed` m/s. */
@@ -764,7 +771,8 @@ export function checkScene(s: ExecScene, sounds: ReadonlySet<string>): string[] 
   if (!(s.killAt >= 0 && s.killAt <= s.length + (s.tail ?? 0))) out.push(`${s.id}: killAt ${s.killAt} outside the scene`);
   if (s.ragdollAt !== undefined) {
     if (s.ragdollAt < s.killAt - 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} before killAt ${s.killAt}`);
-    if (s.ragdollAt > s.length + (s.kill ? 0 : (s.tail ?? 0)) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene`);
+    // Inside the scene, or in its tail (the player free, the man still the scene's until the handoff kills him).
+    if (s.ragdollAt > s.length + (s.tail ?? 0) + 1e-6) out.push(`${s.id}: ragdollAt ${s.ragdollAt} outside the scene and its tail`);
   }
   // One kill the scene can reach: its own `kill` at `killAt`, or, with `kill: null`, a hook that can deal it (`frame` or
   // `cue`, through `api.killNow` or `api.explode`) and a time in the scene or its tail to deal it in. `killed` runs after a

@@ -564,6 +564,9 @@ function boxSize(h: Half): number {
 }
 const _kOut = new THREE.Vector3();
 const _kAt = new THREE.Vector3();
+const _kSide = new THREE.Vector3();
+const _kPt = new THREE.Vector3();
+const _kDown = new THREE.Vector3();
 const _tear = newTearPlan();
 /** Stage 2b's openings (`openFromHit`, `tearStrip`, `worsenTrunk`): kept apart from the scratch above. */
 const _ov = new THREE.Vector3();
@@ -698,6 +701,7 @@ export class Gore implements GoreSystem {
     this.spurts = new SpurtField(ctx, this.blood, this.trail);
     this.surfaceBlood = new SurfaceBloodField(ctx, this.blood, this.spurts);
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
+    this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
     const gore = this;
     this.far = new FarBatch(ctx);
@@ -4873,7 +4877,7 @@ export class Gore implements GoreSystem {
   }
 
   /** A cut throat's spray along `dir` (katana.ts), and the wound soaking his front. A body burnt through puffs ash. */
-  throatSpray(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean }): void {
+  throatSpray(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void {
     if (isMachine(char)) return;
     const t = KatanaGoreTuning.throat;
     const vaporize = opts?.vaporize === true;
@@ -4882,14 +4886,39 @@ export class Gore implements GoreSystem {
       this.ashPuff(at, 2);
       return;
     }
-    this.katana.throatSpray(char, dir, opts?.beats ?? t.beats, opts?.reach ?? t.reach, vaporize);
+    const pulse = opts?.pulse === true && !vaporize;
+    this.katana.throatSpray(char, dir, opts?.beats ?? t.beats, opts?.reach ?? t.reach, vaporize, pulse);
     if (vaporize) {
       char.wound({ kind: WoundKind.burn, bone: HumanoidBone.neck, point: at, dir: _kOut.copy(dir).negate(), radius: 0.035, depth: 0.02, ragged: 0.5 });
       return;
     }
     // The wound soaks down his front and runs; the rope is the spray's own (katana.ts), so none here.
-    this.surfaceBlood.bleedWound(char, { bone: HumanoidBone.neck, point: at, tier: 3, normal: dir, duration: 8, withSpurt: false, zone: 'throat' });
+    if (pulse) this.pour(char);
+    else this.surfaceBlood.bleedWound(char, { bone: HumanoidBone.neck, point: at, tier: 3, normal: dir, duration: 8, withSpurt: false, zone: 'throat' });
     char.setBloodiness(0.3);
+  }
+
+  /**
+   * A man left bleeding out on his knees (the katana disarm's pulse): the blood pours down his front. The cut throat bleeds,
+   * and two more streams start just under it, either side, on his chest (own emitters: a wound within 6.5 cm on one bone is
+   * one). Again on each heartbeat (`KatanaGore.onPulse`): each call on a bleeding wound starts fresh runs down him.
+   */
+  private pour(char: CharacterInstance): void {
+    if (!char.root.parent) return;
+    const g = KatanaGoreTuning.pour;
+    const at = this.katana.throatOf(char, _kAt);
+    const chest = char.bones[HumanoidBone.chest]!;
+    chest.updateWorldMatrix(true, false);
+    _kOut.set(0, 0, 1).transformDirection(chest.matrixWorld);
+    this.surfaceBlood.bleedWound(char, { bone: HumanoidBone.neck, point: at.clone(), tier: 3, normal: _kOut, duration: 8, withSpurt: false, zone: 'throat' });
+    const side = _kSide.set(1, 0, 0).transformDirection(chest.matrixWorld);
+    for (const k of [-1, 1]) {
+      _kPt.copy(at).addScaledVector(side, k * g.apart).addScaledVector(_kDown.set(0, -1, 0), g.below).addScaledVector(_kOut, g.out);
+      this.surfaceBlood.bleedWound(char, {
+        bone: HumanoidBone.chest, point: _kPt.clone(), tier: 3, normal: _kOut, duration: 8, withSpurt: false,
+        zone: k < 0 ? 'throatR' : 'throatL', soak: g.soak, soakMost: g.soakMost,
+      });
+    }
   }
 
   /** The blood shake's line on the floor (katana.ts); `scorch` for the energy blade. */

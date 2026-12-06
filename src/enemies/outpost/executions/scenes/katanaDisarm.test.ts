@@ -30,8 +30,9 @@ import { checkScene, sampleCamera, victimPoint, type PickFacts, type V3 } from '
 import { bladePose, poseKatana } from '../../../../weapons/viewmodels/katanaKit';
 import { HANDS } from '../../../../weapons/viewmodels/poses';
 import disarm, {
-  ARTERY, BAT, BAT_DIR, BEAT, BRIGHT, CALL_SOUNDS, CLANG_LEAD, CUT1, CUT2, DEATH_SEIZE, DRAW, END1, END2, GUN_DIR, GUN_SPEED, H, HIT_DIR,
-  HIT_DROPS, HOLD, KILL, KILL_FORCE, LENGTH, MONO_ALONG, MONO_EDGE, MUSIC_BACK, MUSIC_DUCK, NECK_LEAD, NECK_PLANE, PUSH, SETTLE,
+  ARTERY, BAT, BAT_DIR, BLEED, BLEED_SOUNDS, BRIGHT, CALL_SOUNDS, CLANG_LEAD, CUT1, CUT2, DEATH_SEIZE, DRAW, END1, END2, GUN_DIR, GUN_SPEED, H, HIT_DIR,
+  ENERGY_KILL, ENERGY_SPRAY_DIR, FALL_SEIZE, HIT_DROPS, HIT_JET, HOLD, KILL, KILL_FORCE, KNEES, KNEES_GIVE, LENGTH, MONO_ALONG, MONO_EDGE,
+  MUSIC_BACK, MUSIC_DUCK, NECK_LEAD, NECK_PLANE, RAGDOLL, SETTLE, STAGGER, STEP_BACK, TAIL,
   SETTLE_AFTER, SHAKE_AT, SHOW, SPRAY_DIR, SWING_LEAD, THROAT, THROAT_TILT, THROW, TIP_ALONG, TOP, TRAIL_LIFE, TRAIL_OFF,
   TUNE, TURN, TURN_WINDOW, WIND2, CUT_GUARD_Y, CUT_TILT_MAX, CUT_TILT_MIN, batTh, coilMix, cutTilt, disarmFrame, disarmPose, lastTilt,
   neckPlane, settlePose, throatTh,
@@ -106,16 +107,30 @@ describe('katanaDisarm: its numbers', () => {
     expect(THROAT).toBe(0.74);
     expect(END2).toBe(0.8);
     expect(ARTERY).toBe(0.84);
-    // A short beat with his throat open, then the artery takes him: dead on its frame, never dying on his feet.
+    // A short beat with his throat open, then the artery: the fatal blow on its frame (the reward), the death later.
     expect(KILL).toBe(ARTERY);
     expect(KILL - THROAT).toBeCloseTo(0.1, 9);
+    // The player's lock is what it was (owner, 2026-12-06: only what he does changes): the shake, the draw, the release.
     // The swings a third of a second apart: a one-two, with time to see the rifle go.
     expect(THROAT - BAT).toBeCloseTo(0.3, 9);
     expect(SHAKE_AT).toBe(1.36);
     expect(DRAW).toBeCloseTo(1.86, 9);
     expect(LENGTH).toBeCloseTo(2.01, 9);
     expect(disarm.killAt).toBe(KILL);
-    expect(disarm.ragdollAt).toBeUndefined();
+    // He falls a second after the player is let go, in the scene's tail.
+    expect(BLEED).toBe(1);
+    expect(RAGDOLL).toBeCloseTo(LENGTH + BLEED, 9);
+    expect(disarm.ragdollAt).toBe(RAGDOLL);
+    expect(disarm.tail).toBe(TAIL);
+    expect(LENGTH + TAIL).toBeGreaterThan(RAGDOLL);
+    expect(LENGTH + TAIL - RAGDOLL).toBeLessThanOrEqual(0.15);
+    // The stagger, then the knees, all before the release.
+    expect(KNEES_GIVE).toBeGreaterThan(ARTERY + 0.3);
+    expect(KNEES).toBeGreaterThan(KNEES_GIVE);
+    expect(KNEES).toBeLessThan(LENGTH - 0.3);
+    expect(STEP_BACK).toBeGreaterThanOrEqual(0.25);
+    expect(STEP_BACK).toBeLessThanOrEqual(0.6);
+    expect(STAGGER).toBeGreaterThan(0);
     expect(disarm.drawAt).toBe(shakeDrawAt(SHAKE_AT));
     expect(disarm.length).toBe(shakeLength(SHAKE_AT));
     expect(disarm.length).toBeLessThanOrEqual(2.1);
@@ -139,6 +154,17 @@ describe('katanaDisarm: its numbers', () => {
     expect(k.at).toBe('collar');
     expect(k.slice).toBeUndefined();
     expect(k.gib).toBeUndefined();
+    // The fall: limp, a nudge forward (his front, toward the player) and to his left, no throw, twitching once down.
+    expect(k.fling).toBeUndefined();
+    expect(k.force).toBe(KILL_FORCE);
+    expect(KILL_FORCE).toBeLessThanOrEqual(10);
+    expect(k.dir[2]).toBeGreaterThan(0);
+    expect(k.seize).toBe(FALL_SEIZE);
+    expect(FALL_SEIZE.skipTonic).toBe(true);
+    // The energy blade keeps its ending: straight back, thrown, seizing, on the artery's frame.
+    expect(ENERGY_KILL.dir).toEqual([0, 0, -1]);
+    expect(ENERGY_KILL.fling).toEqual({ speed: THROW.speed, dir: [0, 0, -1], up: THROW.up });
+    expect(ENERGY_KILL.seize).toBe(DEATH_SEIZE);
     expect(disarm.contact).toEqual({ t: THROAT, at: 'throat', prop: 'katana', socket: 'tip' });
     expect(disarm.cues.some(c => 'fov' in c)).toBe(false);
   });
@@ -206,22 +232,39 @@ describe('katanaDisarm: its numbers', () => {
     // Short enough not to lie over him as a veil at the cut (the core's own is 0.18 s).
     expect(TRAIL_LIFE).toBeLessThanOrEqual(0.1);
     expect(call(SHAKE_CALL.cast)).toBeCloseTo(SHAKE_AT + SHAKE.cast, 9);
+    // His sounds from the artery to the fall: each a call (silent for the energy blade's dead man), in time order, a squirt
+    // on each heartbeat weaker each time, the knees' thud as they land, choking and gurgling on his knees.
+    const bleed = disarm.cues.filter(c => 'call' in c && c.call.startsWith('disarm:bleed:'));
+    expect(bleed).toHaveLength(BLEED_SOUNDS.length);
+    for (const b of BLEED_SOUNDS) expect(isSound(b.id), b.id).toBe(true);
+    for (let i = 1; i < BLEED_SOUNDS.length; i++) expect(BLEED_SOUNDS[i]!.t).toBeGreaterThanOrEqual(BLEED_SOUNDS[i - 1]!.t);
+    const squirts = BLEED_SOUNDS.filter(b => b.id === 'blood_spritz');
+    expect(squirts.length).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < squirts.length; i++) expect(squirts[i]!.volume).toBeLessThan(squirts[i - 1]!.volume);
+    for (const q of squirts) expect(q.volume).toBeLessThanOrEqual(0.7);
+    expect(BLEED_SOUNDS.some(b => b.id === 'ragdoll_impact_soft' && Math.abs(b.t - KNEES) <= 0.05)).toBe(true);
+    const throat = BLEED_SOUNDS.filter(b => /choke|gurgle|gasp/.test(b.id));
+    expect(throat.filter(b => b.t >= KNEES).length).toBeGreaterThanOrEqual(2);
+    for (const b of BLEED_SOUNDS) {
+      expect(b.t).toBeGreaterThanOrEqual(ARTERY);
+      expect(b.t).toBeLessThan(RAGDOLL);
+    }
     // The music is held down from the first frame until after the kill.
     expect(MUSIC_DUCK).toBeGreaterThanOrEqual(0.5);
     expect(MUSIC_BACK).toBeGreaterThan(0);
   });
 
-  it('victim keys: holds the rifle to the bat, then empty hands; square to the player again before the cut; no clutch, no sinking', () => {
+  it('victim keys: holds the rifle to the bat, then empty hands; square again before the cut; staggers back, then kneels into the tail', () => {
     for (const k of disarm.victim) {
       expect(k.shape.flare).toBe(0);
-      // He is a ragdoll from the kill: no posture key after it.
-      expect(k.t).toBeLessThan(KILL);
+      // His keys run on into the tail, to his fall: none after it.
+      expect(k.t).toBeLessThan(RAGDOLL);
       expect(k.shape.claw ?? 0).toBe(0);
-      expect(k.shape.drop ?? 0).toBe(0);
       // Never toward the player, and never turned.
       expect(k.pull ?? 0).toBeLessThanOrEqual(0);
       expect(k.yaw ?? 0).toBe(0);
     }
+    for (let i = 1; i < disarm.victim.length; i++) expect(disarm.victim[i]!.pull ?? 0).toBeLessThanOrEqual(disarm.victim[i - 1]!.pull ?? 0);
     const before = disarm.victim.filter(k => k.t < BAT);
     expect(before.length).toBeGreaterThan(0);
     for (const k of before) {
@@ -233,19 +276,38 @@ describe('katanaDisarm: its numbers', () => {
     const after = disarm.victim.filter(k => k.t >= BAT);
     expect(after.length).toBeGreaterThanOrEqual(3);
     for (const k of after) expect(k.shape.hands).toBe(1);
-    // Rocked the blade's way by the bat, then upright again well before the cut: the throw takes him straight back.
+    // Rocked the blade's way by the bat, then upright again well before the cut.
     expect(after[0]!.shape.roll!).not.toBe(0);
-    const square = disarm.victim.filter(k => k.t >= THROAT - 0.2);
+    const square = disarm.victim.filter(k => k.t >= THROAT - 0.2 && k.t <= THROAT);
     expect(square.length).toBeGreaterThanOrEqual(2);
     expect(square[0]!.t).toBeLessThanOrEqual(THROAT - 0.15);
     for (const k of square) expect(k.shape.roll).toBe(0);
-    // His root stands still from the back of the coil to the kill (the cut is aimed at where his throat was then).
-    const held = disarm.victim.filter(k => k.t >= WIND2 - 0.1);
+    // His root stands still from the back of the coil to the artery (the cut is aimed at where his throat was then).
+    const held = disarm.victim.filter(k => k.t >= WIND2 - 0.1 && k.t <= ARTERY);
     for (const k of held) expect(k.pull).toBe(held[0]!.pull);
     // The cut throws his head back.
-    const last = disarm.victim[disarm.victim.length - 1]!;
-    expect(last.t).toBeGreaterThan(THROAT);
-    expect(last.shape.head!).toBeLessThan(square[0]!.shape.head!);
+    const cut = disarm.victim.find(k => k.t > THROAT && k.t < ARTERY)!;
+    expect(cut.shape.head!).toBeLessThan(square[0]!.shape.head!);
+    // On his feet to the knees: no kneel before `KNEES_GIVE`.
+    for (const k of disarm.victim.filter(v => v.t < KNEES_GIVE)) {
+      expect(k.shape.kneel ?? 0).toBe(0);
+      expect(k.shape.drop ?? 0).toBe(0);
+    }
+    // The stagger: `STEP_BACK` from the artery to the knees.
+    const art = disarm.victim.find(k => k.t === ARTERY)!;
+    const knees = disarm.victim.find(k => k.t === KNEES_GIVE)!;
+    expect((art.pull ?? 0) - (knees.pull ?? 0)).toBeCloseTo(STEP_BACK, 9);
+    // On his knees from there to the fall, alive (breathing, shaking), hands down out of the way of his chest.
+    const kneeling = disarm.victim.filter(k => k.t >= KNEES_GIVE);
+    expect(kneeling.length).toBeGreaterThanOrEqual(3);
+    expect(kneeling[kneeling.length - 1]!.t).toBeGreaterThan(LENGTH);
+    for (const k of kneeling) {
+      expect(k.shape.kneel).toBe(1);
+      expect(k.shape.drop!).toBeGreaterThanOrEqual(0.2);
+      expect(k.shape.y!).toBeLessThan(-0.5);
+      expect(k.shape.breath!).toBeGreaterThan(0);
+      expect(k.pull).toBe(knees.pull);
+    }
   });
 
   it('camera: zero at the glide\'s end, goes with each swing, tips down with him after the kill, level again at the end', () => {
@@ -255,8 +317,9 @@ describe('katanaDisarm: its numbers', () => {
     expect(sampleCamera(disarm.camera, WIND2, c).x).toBeLessThan(0);
     expect(sampleCamera(disarm.camera, END2, c).x).toBeGreaterThan(0);
     expect(sampleCamera(disarm.camera, KILL, c).y).toBe(0);
-    expect(sampleCamera(disarm.camera, KILL + 0.4, c).y).toBeLessThanOrEqual(-0.08);
-    expect(sampleCamera(disarm.camera, SHAKE_AT, c).y).toBeLessThanOrEqual(-0.08);
+    // A little under his collar (which the look follows while he lives) as he goes to his knees: his chest in the picture.
+    expect(sampleCamera(disarm.camera, KILL + 0.4, c).y).toBeLessThanOrEqual(-0.03);
+    expect(sampleCamera(disarm.camera, SHAKE_AT, c).y).toBeLessThanOrEqual(-0.03);
     expect(sampleCamera(disarm.camera, LENGTH, c).length()).toBe(0);
     // Small turns only: nothing over 3 degrees to a side, 8 down.
     for (const k of disarm.camera) {
@@ -290,7 +353,10 @@ describe('katanaDisarm: its numbers', () => {
     expect(GUN_SPEED).toBeGreaterThanOrEqual(6);
     expect(new THREE.Vector3(...BAT_DIR).normalize().x).toBeGreaterThan(0.9);
     expect(new THREE.Vector3(...HIT_DIR).normalize().x).toBeLessThan(-0.9);
-    expect(deg(new THREE.Vector3(...SPRAY_DIR).angleTo(new THREE.Vector3(0, 0, 1)))).toBeLessThan(10);
+    expect(deg(new THREE.Vector3(...SPRAY_DIR).angleTo(new THREE.Vector3(0, 0, 1)))).toBeLessThan(15);
+    expect(new THREE.Vector3(...SPRAY_DIR).y).toBeGreaterThan(0);
+    expect(deg(new THREE.Vector3(...ENERGY_SPRAY_DIR).angleTo(new THREE.Vector3(0, 0, 1)))).toBeLessThan(10);
+    expect(HIT_JET).toBeLessThan(0.5);
     // The gash lies in the cut's own plane: through his throat, level across, tilted as the blade climbs to it.
     expect(NECK_PLANE.at).toBe('throat');
     const n = new THREE.Vector3(...NECK_PLANE.normal);
@@ -620,7 +686,7 @@ function character(id: EnemyId): CharacterInstance {
 }
 
 function game(energy: boolean) {
-  const sprays: { dir: THREE.Vector3; opts: { vaporize?: boolean }; t: number; eye: THREE.Vector3; throat: THREE.Vector3 }[] = [];
+  const sprays: { dir: THREE.Vector3; opts: { vaporize?: boolean; pulse?: boolean }; t: number; eye: THREE.Vector3; throat: THREE.Vector3 }[] = [];
   const severs: { region: string; t: number; vaporize: boolean }[] = [];
   const ragdolls: { t: number; seize: unknown; limp?: boolean; impulse?: THREE.Vector3 }[] = [];
   const flung: THREE.Vector3[] = [];
@@ -638,7 +704,7 @@ function game(energy: boolean) {
     // The callers pass shared scratch vectors: what each call threw is copied as it was.
     fling: vi.fn((_c: unknown, imp: THREE.Vector3) => { flung.push(imp.clone()); return true; }), giveBack: vi.fn(() => true),
     flickLine: vi.fn(), clutchWound: vi.fn(), cutLine: vi.fn(),
-    throatSpray: vi.fn((c: CharacterInstance, dir: THREE.Vector3, opts: { vaporize?: boolean }) => {
+    throatSpray: vi.fn((c: CharacterInstance, dir: THREE.Vector3, opts: { vaporize?: boolean; pulse?: boolean }) => {
       sprays.push({ dir: dir.clone(), opts: { ...opts }, t: ctx.time.playerElapsed - started, eye: player.eye.clone(), throat: victimPoint(c, 'throat', undefined, new THREE.Vector3()) });
     }),
   };
@@ -757,7 +823,7 @@ function game(energy: boolean) {
     started = ctx.time.playerElapsed;
     return x.startOn(s, 'katanaDisarm');
   };
-  return { ctx, o, x, player, hands, katana, log, sprays, severs, jets, ducks, ragdolls, flung, gore, frame, run, man, start, now: () => ctx.time.playerElapsed - started };
+  return { ctx, o, x, manager, player, hands, katana, log, sprays, severs, jets, ducks, ragdolls, flung, gore, frame, run, man, start, now: () => ctx.time.playerElapsed - started };
 }
 
 describe('katanaDisarm on the real Outpost', () => {
@@ -771,7 +837,7 @@ describe('katanaDisarm on the real Outpost', () => {
   });
 
   for (const energy of [false, true]) {
-    it(`${energy ? 'energy blade' : 'steel'}: rifle knocked away at 0.44 with his hands on, gash and spurt at 0.74, artery and kill at 0.84, thrown straight back`, () => {
+    it(`${energy ? 'energy blade: rifle knocked away at 0.44, seam at 0.74, artery and kill at 0.84, burnt away' : 'steel: rifle knocked away at 0.44, gash at 0.74, artery at 0.84, kneeling past the release, falls limp a second after it'}`, () => {
       const g = game(energy);
       const s = g.man();
       const startPos = s.e.position.clone();
@@ -793,8 +859,23 @@ describe('katanaDisarm on the real Outpost', () => {
       let aliveAtCut: boolean | null = null;
       let aliveBefore: boolean | null = null;
       let aliveAfter: boolean | null = null;
-      for (let i = 0; i < Math.round((LENGTH + 0.5) * 60); i++) {
-        g.player.takeDamage({ amount: 10 });
+      // Steel: what he is from the artery to his fall (the player free from `LENGTH`).
+      const at: Record<string, { alive: boolean; kneel: number; executing: boolean; fighting: boolean; doomed: boolean; standing: number; parked: boolean; again: boolean; hurtBy: boolean } | null> = {
+        release: null, half: null, late: null,
+      };
+      const kneelOf = () => {
+        const calls = (s.e.char.anim as unknown as { scriptPosture: { mock: { calls: [{ kneel?: number }][] } } }).scriptPosture.mock.calls;
+        return calls.length ? (calls[calls.length - 1]![0].kneel ?? 0) : 0;
+      };
+      const look = () => ({
+        alive: s.e.alive, kneel: kneelOf(), executing: s.executing !== null, fighting: s.fighting, doomed: (s.e as unknown as { doomed: boolean }).doomed,
+        standing: g.manager.standing, parked: g.player.parked,
+        // Nothing else can take him: another execution, a round of the player's.
+        again: g.x.startOn(s, 'katanaDisarm'),
+        hurtBy: s.e.damageFilter ? s.e.damageFilter({ amount: 10, type: 'bullet', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 1, source: 'rifle' } as DamageInfo) : true,
+      });
+      for (let i = 0; i < Math.round((RAGDOLL + 0.7) * 60); i++) {
+        if (g.player.parked) g.player.takeDamage({ amount: 10 });
         g.frame();
         const t = g.now();
         if (weaponBefore === null && t >= BAT - 0.02) weaponBefore = s.weapon;
@@ -802,16 +883,38 @@ describe('katanaDisarm on the real Outpost', () => {
         if (aliveAtCut === null && t >= THROAT + 0.03) aliveAtCut = s.e.alive;
         if (aliveBefore === null && t >= KILL - 0.02) aliveBefore = s.e.alive;
         if (aliveAfter === null && t >= KILL + 0.02) aliveAfter = s.e.alive;
+        if (at.release === null && t >= LENGTH + 0.02) at.release = look();
+        if (at.half === null && t >= LENGTH + 0.5) at.half = look();
+        if (at.late === null && t >= LENGTH + 1.5) at.late = look();
         expect(g.ctx.time.scale).toBe(scale);
       }
 
       expect(hurt).toBe(0);
       expect(weaponBefore).toBe('primary');
       expect(weaponAfter).toBe('none');
-      // Alive through the cut and the beat after it, dead on the artery's frame.
+      // Alive through the cut and the beat after it. The energy blade kills him on the artery's frame; steel leaves him
+      // alive on his knees past the player's release, and he falls a second after it.
       expect(aliveAtCut).toBe(true);
       expect(aliveBefore).toBe(true);
-      expect(aliveAfter).toBe(false);
+      expect(aliveAfter).toBe(energy ? false : true);
+      if (!energy) {
+        for (const [name, l] of [['release', at.release], ['release + 0.5 s', at.half]] as const) {
+          expect(l, name).not.toBeNull();
+          expect(l!.parked, `${name}: the player is free`).toBe(false);
+          expect(l!.alive, `${name}: alive`).toBe(true);
+          expect(l!.kneel, `${name}: on his knees`).toBe(1);
+          expect(l!.executing, `${name}: still the scene's`).toBe(true);
+          expect(l!.fighting, `${name}: out of the fight`).toBe(false);
+          expect(l!.doomed, `${name}: doomed`).toBe(true);
+          expect(l!.standing, `${name}: the wave does not wait on him`).toBe(0);
+          expect(l!.again, `${name}: cannot be executed again`).toBe(false);
+          expect(l!.hurtBy, `${name}: a round does nothing`).toBe(false);
+          expect(s.e.scriptedNpc).toBe(true);
+          expect(s.e.attack ?? null).toBeNull();
+        }
+        expect(at.late!.alive, 'dead by release + 1.5 s').toBe(false);
+        expect(at.late!.executing).toBe(false);
+      }
 
       // His hands stay on: nothing is cut off him, before the kill or by it.
       expect(g.severs).toEqual([]);
@@ -828,47 +931,50 @@ describe('katanaDisarm on the real Outpost', () => {
       expect(g.ducks[0]!.seconds).toBeCloseTo(KILL + MUSIC_BACK, 9);
       expect(g.ducks[0]!.t).toBeLessThan(0.05);
 
-      // The artery once, on the kill's frame, straight at the camera (within 20 degrees of the line from his throat to the eye).
+      // The artery once, on its frame, at the camera (within 20 degrees of the line from his throat to the eye): steel's a
+      // heartbeat (`pulse`), the energy blade's its sparks as before.
       expect(g.sprays).toHaveLength(1);
       const sp = g.sprays[0]!;
       expect(sp.opts.vaporize).toBe(energy);
+      expect(sp.opts.pulse === true).toBe(!energy);
       expect(sp.t).toBeGreaterThanOrEqual(ARTERY - 1e-6);
       expect(sp.t).toBeLessThan(ARTERY + 1 / 60 + 1e-6);
       const toEye = sp.eye.clone().sub(sp.throat).normalize();
       expect(deg(sp.dir.angleTo(toEye)), 'artery off the camera line').toBeLessThanOrEqual(20);
 
-      // The kill on the artery's frame: chest region, no slice, head stays on; straight to a seizing ragdoll (never dying on
-      // his feet), pushed back at his collar and thrown straight back, then shoved on each later beat of the artery.
+      // The kill, once, the player's (the execution's source): chest region, no slice, head stays on. The energy blade's on the
+      // artery's frame as it always was; steel's a second after the release, a limp fall forward that twitches once down.
       expect(kills).toHaveLength(1);
-      expect(kills[0]!.t).toBeGreaterThanOrEqual(KILL - 1e-6);
-      expect(kills[0]!.t).toBeLessThan(KILL + 1 / 60 + 1e-6);
+      const killAt = energy ? KILL : RAGDOLL;
+      expect(kills[0]!.t).toBeGreaterThanOrEqual(killAt - 1e-6);
+      expect(kills[0]!.t).toBeLessThan(killAt + 1 / 60 + 1e-6);
       expect(kills[0]!.k.damage.source).toBe('execute_katanaDisarm');
       expect(kills[0]!.k.damage.region).toBe('chest');
       expect(kills[0]!.k.damage.vaporize === true).toBe(energy);
       expect(g.gore.slice).not.toHaveBeenCalled();
-      expect(kills[0]!.k.damage.deathSeize).toBe(DEATH_SEIZE);
+      expect(kills[0]!.k.damage.deathSeize).toBe(energy ? DEATH_SEIZE : FALL_SEIZE);
+      // The reward once, at the artery (the fatal blow), not at the fall.
+      const feed = (g.ctx.hud as unknown as { feed: { mock: { calls: [string][] } } }).feed.mock.calls.filter(c => c[0].startsWith('EXECUTED'));
+      expect(feed).toHaveLength(1);
       if (!energy) {
         expect(g.ragdolls).toHaveLength(1);
         expect(g.ragdolls[0]!.t).toBeCloseTo(kills[0]!.t, 6);
-        expect(g.ragdolls[0]!.seize).toBe(DEATH_SEIZE);
+        expect(g.ragdolls[0]!.seize).toBe(FALL_SEIZE);
         expect(g.ragdolls[0]!.limp).toBe(true);
-        // Back, away from the player (who looks down -Z: back for him is -Z), nothing to a side.
-        expect(g.ragdolls[0]!.impulse!.z).toBeLessThan(-KILL_FORCE * 0.9);
-        expect(Math.abs(g.ragdolls[0]!.impulse!.x)).toBeLessThan(KILL_FORCE * 0.02);
-        // The core's throw at the kill (the scene's speed and lift by his mass, straight back), then one shove a later beat.
-        expect(g.flung).toHaveLength(1 + PUSH.length);
-        const mass = rigInfo(s.e.char.rig).mass;
-        expect(g.flung[0]!.z).toBeCloseTo(-THROW.speed * mass, 3);
-        expect(g.flung[0]!.y).toBeCloseTo(THROW.up * mass, 3);
-        expect(Math.abs(g.flung[0]!.x)).toBeLessThan(THROW.speed * mass * 0.02);
-        for (let i = 0; i < PUSH.length; i++) {
-          expect(g.flung[1 + i]!.z).toBeCloseTo(-PUSH[i]! * mass, 3);
-          expect(Math.abs(g.flung[1 + i]!.x)).toBeLessThan(1e-6 + PUSH[i]! * mass * 0.02);
-        }
-        expect(BEAT).toBeGreaterThan(0);
+        // A nudge toward the player (his front: +Z here) and to his left, small: no throw.
+        expect(g.ragdolls[0]!.impulse!.z).toBeGreaterThan(0);
+        expect(g.ragdolls[0]!.impulse!.length()).toBeLessThanOrEqual(KILL_FORCE * 1.2);
+        expect(g.flung).toHaveLength(0);
+        // He staggered (the animator's catch steps) on the artery's frame, straight back.
+        const stumble = (s.e.char.anim as unknown as { stumble: { mock: { calls: [THREE.Vector3, number, number][] } } }).stumble.mock.calls;
+        expect(stumble.length).toBeGreaterThanOrEqual(1);
+        expect(stumble[stumble.length - 1]![1]).toBe(STAGGER);
+        // His sounds: every one he makes from the artery to the fall, while he lives.
+        for (const b of BLEED_SOUNDS) expect(g.log.some(l => l.what === b.id && Math.abs(l.t - b.t) < 1 / 60 + 1e-6), b.id).toBe(true);
       } else {
-        // The energy blade burns him away where he stands: nothing shoved after.
+        // The energy blade burns him away where he stands: the throw at the kill, nothing after, and none of steel's sounds.
         expect(g.flung.length).toBeLessThanOrEqual(1);
+        expect(g.log.some(l => l.what === 'exec_takedown_gurgle' || l.what === 'ragdoll_impact_soft')).toBe(false);
       }
 
       // The swings: the heavy one before the bat, the light one before the cut, each peaking `SWING_LEAD` ahead of its hit,
@@ -910,7 +1016,9 @@ describe('katanaDisarm on the real Outpost', () => {
         expect(Math.abs(d.slicePlaneNormal!.x)).toBeLessThan(1e-6);
         // The hit spurt at the throat cut: every jet and drop goes to the screen's left (within 45 degrees of it).
         const atThroat = g.jets.filter(j => Math.abs(j.t - THROAT) < frameOf);
-        expect(atThroat.length).toBe(2 + HIT_DROPS);
+        expect(atThroat.length).toBe(1 + HIT_DROPS);
+        // A soft jet and no spray burst at the cut.
+        expect(atThroat.filter(j => j.what === 'bloodSpray')).toHaveLength(0);
         for (const j of atThroat) expect(j.dir.clone().normalize().dot(right), j.what).toBeLessThan(-Math.SQRT1_2);
         expect(g.katana.indexOf('blood:1')).toBeGreaterThan(-1);
         expect(g.katana.indexOf('blood:0')).toBeGreaterThan(g.katana.indexOf('blood:1'));
@@ -919,8 +1027,8 @@ describe('katanaDisarm on the real Outpost', () => {
         expect(near('katana_flesh_hit', THROAT - NECK_LEAD)).toBe(true);
         expect(near('katana_stab_rip', THROAT - NECK_LEAD)).toBe(true);
         expect(near('katana_throat', THROAT)).toBe(true);
-        // The blade in his neck has its own tenth of a second: the kill's sounds come on the artery's frame, after it.
-        expect(times('katana_flesh_hit')[0]!).toBeLessThan(kills[0]!.t - 0.05);
+        // The blade in his neck has its own tenth of a second before the artery.
+        expect(times('katana_flesh_hit')[0]!).toBeLessThan(ARTERY - 0.05);
         // The cut throat's sounds go before the spurt's jet on that frame (the jet would take its `blood_spray_jet` layer).
         const iThroat = g.log.findIndex(l => l.what === 'katana_throat');
         const iJet = g.log.findIndex(l => l.what.startsWith('fx.bloodJet') && Math.abs(l.t - THROAT) < frameOf);
@@ -935,6 +1043,8 @@ describe('katanaDisarm on the real Outpost', () => {
 
       expect(ends).toHaveLength(1);
       expect(ends[0]!).toBeGreaterThanOrEqual(LENGTH - 1e-6);
+      // The player's lock is exactly as long as it was: let go on the scene's own `LENGTH` (2.01 s), whatever he does after.
+      expect(ends[0]!).toBeLessThan(LENGTH + 1 / 60 + 1e-6);
       expect(g.player.parked).toBe(false);
       expect(g.hands.owns).toBe(false);
       void startPos;

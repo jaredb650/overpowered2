@@ -1004,6 +1004,20 @@ touched. The wound soaks and runs down his front (`bleedWound` tier 3, without a
 blade; the plan's contract had no flag for it, so `opts.vaporize` was added): sparks and embers on the same beats, a light
 on the first and a burn mark, no blood at all (no smoke: `fx.smoke` at this size drew a grey box round his head). A body burnt through puffs ash.
 
+**The pulse** (`throatSpray(char, dir, { pulse: true })`, 2026-12-06, the katana disarm's man left bleeding out on his knees;
+owner: "squirts of blood with the heart rate, not a fan of spray"). No fan, no mist, no wall sheet, no `fx.bloodJet`
+streaks. A heartbeat instead (`KatanaGoreTuning.pulse`): beats at `pulseAt(i)` (0, 0.56, 1.18, 1.85 s: `period 0.56`, each
+gap `slow` 10 % longer), strengths `1, 0.7, 0.45, 0.28` (`pulseStrength`; 0 past the table). On each beat one squirt (two on
+the first `twoJets` 2, the second `0.22 rad` off to alternate sides at `second 0.55` of the drops): a tight stream of drops
+along one line (`drops 14` at full, `stray 0.03 rad`, speeds spread 0.55 to 1 of the beat's so they string out along the
+arc), the first beat reaching `reach 0.9 m`, along the wound's line turned with his neck bone (he staggers and kneels). The
+rope starts on the first beat (`rope 2.4 s`, to about his death; power `1.15`) and each later beat pushes it
+(`SpurtField.pulse(id, power)`: its beat starts over at that power, so the ribbon pumps in step with the squirts). The blood
+pours down his front (`Gore.pour`): three tier 3 `bleedWound` streams, the throat and two on his chest `apart 0.05 m`
+either side and `below 0.07 m` under it (`KatanaGoreTuning.pour`, `soak 0.6`, `soakMost 0.09`: streaks more than a stain),
+fed again on each later beat (`KatanaGore.onPulse`) so fresh runs start with each squirt; they run on the vest's front plate
+as its blood film. `lastBeat.jets` counts a beat's jets for checks. Test: `katana.test.ts`, "pulse".
+
 **A cauterized cut** (`Gore.sever` with `damage.vaporize`, the energy blade; branch `katana/engine-fix`). Treated as a body
 burnt through is: dry, so no arterial rope from the stump (`SpurtField`), no stump spray, no blood trail on the piece, no
 guts, an ash puff in place of the blood hit; and sparks (8, 0xffb060) and 3 embers at the stump. The executions core's

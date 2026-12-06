@@ -40,7 +40,7 @@ import type { OvertimeBossHud } from '../ui/state';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
-import { MAX_ALIVE } from './waves';
+import { MAX_ALIVE, standing } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
 import { registerImpactPlate } from '../gore/surface';
 import { HELMET } from './wounds/armour';
@@ -183,11 +183,16 @@ export class EnemyManager implements EnemySystem {
    * director sets them, at the start of a run, and every reset puts them back, so Endless Humans and the Campaign never see them.
    */
   readonly tuning = { health: 1, damage: 1, helmetsFrom: 0 };
+  /** Enemies alive that still count for a wave: all of them but a man only waiting to fall (`Enemy.doomed`). */
+  get standing(): number {
+    return standing(this.alive);
+  }
+
   get remaining(): number {
     // Co-op guest: the men still to come are in the host's queue, not this page's. What the host counts beyond the enemies
     // alive (its queue, less its prisoners) is added to the copies alive here, so the HUD's count is the host's.
     if (this.hostMore !== null) return Math.max(0, this.alive.length + this.hostMore);
-    return this.alive.length + this.queued - (this.outpost?.prisoners ?? 0);
+    return this.standing + this.queued - (this.outpost?.prisoners ?? 0);
   }
 
   readonly debris: PlateDebris;

@@ -67,6 +67,36 @@ export const KatanaGoreTuning = {
     /** Sprays running at once. */
     max: 4,
   },
+  /**
+   * A cut throat that keeps pumping (`throatSpray`'s `pulse`, the katana disarm since 2026-12-06): no fan. One or two jets
+   * and a few drops along them on each heartbeat, and the arterial rope pushed on the same beat, each beat weaker than the
+   * one before as he bleeds out (owner: "squirts of blood with the heart rate, not a fan of spray").
+   */
+  pulse: {
+    /** Each heartbeat's strength, the first on the call. */
+    strength: [1, 0.7, 0.45, 0.28] as readonly number[],
+    /** Seconds from the first beat to the second, and the share each next gap is longer by (the heart slowing). */
+    period: 0.56,
+    slow: 0.1,
+    /** The jets: radians either way off the wound's line (about the world's up). The second only on the first `twoJets` beats. */
+    jets: [0, 0.22] as readonly number[],
+    twoJets: 2,
+    /** The second jet's share of the first's drops (and a little less speed). */
+    second: 0.55,
+    /** Drops in the first jet's stream on a full beat, radians they stray off its line, and metres the first beat reaches. */
+    drops: 14,
+    stray: 0.03,
+    reach: 0.9,
+    /** The rope: seconds it runs (to about his death), and its push on a full beat. */
+    rope: 2.4,
+    ropePower: 1.15,
+  },
+  /**
+   * With the pulse, the blood pours down his front (gore/index.ts `throatSpray`): two more tier 3 streams on his chest, this
+   * far either side of the throat and under it (metres), a little out from his chest's line; their soak's share and limit
+   * (streaks running from them more than a stain round them).
+   */
+  pour: { apart: 0.05, below: 0.07, out: 0.02, soak: 0.6, soakMost: 0.09 },
   flick: {
     /** Drops thrown off the point into the air. */
     airDrops: 6,
@@ -214,6 +244,19 @@ export function landing(speed: number, height: number, elevation: number, g = -B
   return vh * t;
 }
 
+/** The pulse's heartbeat `beat`: its strength (0 past the table: the heart has stopped). */
+export function pulseStrength(beat: number): number {
+  return KatanaGoreTuning.pulse.strength[beat] ?? 0;
+}
+
+/** Seconds after the call that the pulse's heartbeat `beat` comes: `period`, each next gap `slow` longer. */
+export function pulseAt(beat: number): number {
+  const p = KatanaGoreTuning.pulse;
+  let t = 0;
+  for (let i = 0; i < beat; i++) t += p.period * (1 + p.slow * i);
+  return t;
+}
+
 /** A beat's strength: the table's, then 0.7 of the one before. */
 export function beatStrength(beat: number): number {
   const s = KatanaGoreTuning.throat.strength;
@@ -304,6 +347,10 @@ interface Spray {
   /** The arterial rope's SpurtField id, 0 if none. */
   spurt: number;
   held: boolean;
+  /** The heartbeat kind (`KatanaGoreTuning.pulse`): jets and the rope on each beat, no fan. */
+  pulse: boolean;
+  /** The pulse's line in the neck bone's frame, so each beat's jets go where his throat now faces. */
+  readonly local: THREE.Vector3;
 }
 
 interface Scorch {
@@ -323,7 +370,9 @@ export class KatanaGore {
   private glowMaterial: THREE.Material | null = null;
   private readonly segs: number[] = [];
   /** Drops thrown by the last throat beat, for checks: their velocities and where they left from. */
-  readonly lastBeat = { origin: new THREE.Vector3(), velocities: [] as THREE.Vector3[], held: false, strength: 0 };
+  readonly lastBeat = { origin: new THREE.Vector3(), velocities: [] as THREE.Vector3[], held: false, strength: 0, jets: 0 };
+  /** Each later heartbeat of a pulsing throat, for the blood down his front (gore/index.ts `pour`). */
+  onPulse: ((char: CharacterInstance) => void) | null = null;
 
   constructor(private readonly ctx: Ctx, private readonly blood: BloodField, private readonly spurts: SpurtField) {}
 
@@ -469,14 +518,21 @@ export class KatanaGore {
    * A cut throat's spray along `dir`: `beats` beats `period` apart, each weaker, the first reaching `reach` metres out;
    * the arterial rope with it. `vaporize`: sparks and embers on the same beats, and no blood at all.
    */
-  throatSpray(char: CharacterInstance, dir: THREE.Vector3, beats: number, reach: number, vaporize: boolean): void {
+  throatSpray(char: CharacterInstance, dir: THREE.Vector3, beats: number, reach: number, vaporize: boolean, pulse = false): void {
     const t = KatanaGoreTuning.throat;
     this.forgetSprays(char);
     while (this.sprays.length >= t.max) this.stopSpray(0);
     const spray: Spray = {
       char, epoch: epochOf(char), dir: dir.clone().normalize(), started: this.ctx.time.elapsed, beats: Math.max(1, Math.round(beats)), reach,
-      next: 0, vaporize, spurt: 0, held: false,
+      next: 0, vaporize, spurt: 0, held: false, pulse: pulse && !vaporize, local: new THREE.Vector3(),
     };
+    if (spray.pulse) {
+      spray.beats = KatanaGoreTuning.pulse.strength.length;
+      // The line in the neck's own frame: each beat turns it with his neck (he staggers back and goes to his knees).
+      const neck = char.bones[B.neck]!;
+      neck.updateWorldMatrix(true, false);
+      spray.local.copy(spray.dir).applyQuaternion(neck.getWorldQuaternion(_q).invert()).normalize();
+    }
     this.sprays.push(spray);
     this.beat(spray);
   }
@@ -504,6 +560,10 @@ export class KatanaGore {
   }
 
   private beat(s: Spray): void {
+    if (s.pulse) {
+      this.pulseBeat(s);
+      return;
+    }
     const t = KatanaGoreTuning.throat;
     const { fx } = this.ctx;
     const i = s.next++;
@@ -543,6 +603,7 @@ export class KatanaGore {
     }
     const jets = held ? t.fingers : [-0.8, -0.4, 0, 0.4, 0.8];
     for (const j of jets) fx.bloodJet(at, fanDrop(s.dir, held ? j : j * t.fanHalf, 0, 1, _v3), 0.55 * strength);
+    beat.jets = jets.length;
     fx.bloodSpray?.(at, s.dir, 0.7 * strength);
     if (i === 0) {
       fx.bloodMist(at, 0.3, 'headburst');
@@ -559,6 +620,54 @@ export class KatanaGore {
       s.spurt = this.spurts.start(neck, offset, _v3.copy(s.dir).applyQuaternion(_q), char.root, t.rope, t.ropePower * (held ? t.clutch : 1), 0.3);
     } else if (s.spurt > 0) {
       this.spurts.setPower(s.spurt, t.ropePower * (held ? t.clutch : 1));
+    }
+  }
+
+  /**
+   * One heartbeat of a pulsing cut throat: one jet (two on the first beats) out of the front of his neck the way it faces
+   * now, a few drops along them, and the rope pushed on the same beat. No fan, no mist, no sheet.
+   */
+  private pulseBeat(s: Spray): void {
+    const p = KatanaGoreTuning.pulse;
+    const i = s.next++;
+    const char = s.char;
+    char.root.updateMatrixWorld(true);
+    const at = this.throatOf(char, _v);
+    const neck = char.bones[B.neck]!;
+    s.dir.copy(s.local).applyQuaternion(neck.getWorldQuaternion(_q)).normalize();
+    const strength = pulseStrength(i);
+    const beat = this.lastBeat;
+    beat.origin.copy(at);
+    beat.held = false;
+    beat.strength = strength;
+    beat.velocities.length = 0;
+    beat.jets = 0;
+    if (strength <= 0) return;
+    const jets = i < p.twoJets ? p.jets.length : 1;
+    const floor = this.floorUnder(at);
+    const elevation = Math.atan2(s.dir.y, Math.hypot(s.dir.x, s.dir.z));
+    const speed = launchSpeed(p.reach, at.y - floor, elevation) * Math.sqrt(strength);
+    // Each jet a squirt: a tight stream of drops along one line at the beat's own speed (a spread of speeds strings them out
+    // along the arc), not the fast streaks of `fx.bloodJet`. The second jet off to alternate sides beat to beat.
+    for (let j = 0; j < jets; j++) {
+      const angle = p.jets[j]! * (i % 2 === 0 ? 1 : -1);
+      const share = j === 0 ? 1 : p.second;
+      const drops = Math.max(3, Math.round(p.drops * share * Math.sqrt(strength)));
+      for (let k = 0; k < drops; k++) {
+        const v = fanDrop(s.dir, angle + rand(-p.stray, p.stray), rand(-p.stray, p.stray), speed * share ** 0.25 * (0.55 + (0.45 * (k + 1)) / drops), new THREE.Vector3());
+        beat.velocities.push(v);
+        this.blood.droplet(at.x, at.y, at.z, v.x, v.y, v.z, rand(0.035, 0.06) * (0.6 + 0.4 * strength));
+      }
+      beat.jets++;
+    }
+    if (i === 0) {
+      // The rope: the artery on the neck's own bone, pushed on each beat after this one (`SpurtField.pulse`).
+      neck.getWorldQuaternion(_q).invert();
+      const offset = neck.worldToLocal(_v2.copy(at));
+      s.spurt = this.spurts.start(neck, offset, _v3.copy(s.dir).applyQuaternion(_q), char.root, p.rope, p.ropePower * strength, 0.15);
+    } else {
+      if (s.spurt > 0) this.spurts.pulse(s.spurt, p.ropePower * strength);
+      this.onPulse?.(char);
     }
   }
 
@@ -654,6 +763,11 @@ export class KatanaGore {
       const s = this.sprays[i]!;
       if (!s.char.root.parent || epochOf(s.char) !== s.epoch) {
         this.stopSpray(i);
+        continue;
+      }
+      if (s.pulse) {
+        while (s.next < s.beats && now >= s.started + pulseAt(s.next)) this.beat(s);
+        if (s.next >= s.beats && now >= s.started + t.pulse.rope) this.sprays.splice(i, 1);
         continue;
       }
       while (s.next < s.beats && now >= s.started + s.next * t.throat.period) this.beat(s);

@@ -286,6 +286,11 @@ export class Enemy implements EnemyInstance {
   /** Set after the killing blow while the body plays out a death: a drone's crash, a boss's last act. */
   dying = 0;
   dyingKind: 'none' | 'crash' | 'boss' = 'none';
+  /**
+   * Given his death blow and only waiting to fall (an execution's man left bleeding out on his knees past the player's
+   * release, `ExecScene.ragdollAt` in its tail): still alive, but a wave does not wait on him.
+   */
+  doomed = false;
   /** Distance tier for animation and think rates. */
   lod = 0;
   /**
@@ -396,6 +401,7 @@ export class Enemy implements EnemyInstance {
     this.shieldBroken = 0;
     this.dying = 0;
     this.dyingKind = 'none';
+    this.doomed = false;
     this.lod = 0;
     this.quarry = null;
     this.boss = null;

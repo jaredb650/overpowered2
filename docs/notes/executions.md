@@ -1346,16 +1346,33 @@ Known engine `NEED:` follow-ups outside `katanaSpin.ts` (handled separately):
 - **K14 `exec-still.mjs` with `&cam=side` (`src/sandbox/executions.ts`):** Frozen-clock side stills return `started: false`.
 - **Energy blade prop mesh / bloody player sword (`src/weapons/viewmodels/execution.ts` / `katanaKit.ts`):** Execution prop katana renders its steel blade mesh when `energy=1`, and the player's own weapon re-draws bloody in steel mode.
 
+### A death in the tail (`ragdollAt` after `length`)
+
+Since 2026-12-06 (the disarm's kneel) a scene's split ragdoll (`ragdollAt > killAt`) may fall in its `tail`, after the
+player is let go: `checkScene` takes `ragdollAt` up to `length + tail` with or without the scene's own kill. The fatal
+blow at `killAt` (`Executions.fatal`: his voice cut, the reward, `Enemy.doomed`) is as before; at `length` the player is
+free and the run goes on the tail list alive; `stepTail` keeps laying his posture keys (`setPosture`; his root stays where
+the scene left it), fires the cues and the frame hook, and deals the kill at `ragdollAt` (`KillSpec`, through the damage
+model: score, credit, `execution:kill`). Until then he is still the scene's (`executing`, `scriptedNpc`, `pinned`, the
+damage filter; `execState` refuses him), and `doomed`: `EnemyManager.standing` and the waves' `standing()` leave him out, so
+a wave clears without waiting on him and the HUD's "left" does not count him (`src/enemies/doomed.test.ts`). An abort, the
+player's death, a shop or a full tail list kills him at once, as any tail. A scene hook that runs in the tail must leave
+the hands alone (the disarm's `live` guard): they are the player's again, or a newer scene's.
+
 ### Disarm and cut (`scenes/katanaDisarm.ts`)
 
 The owner's original design, rebuilt 2026-12-06 (branch `katana/disarm-fable`): the flat of the blade knocks the rifle out of
-his hands (his hands stay on), a throat cut opens a gash with one spurt to the screen's left, then the artery blows at the
-camera and throws him straight back onto his back, a ragdoll, twitching. The hands-cut version of the same day
+his hands (his hands stay on), a throat cut opens a gash with one spurt to the screen's left, then the artery squirts with
+his heart and he staggers back, drops to his knees and bleeds out there, still kneeling when the player is let go, and falls
+limp a second later. The ending until 2026-12-06 (the artery threw him straight back as a ragdoll a tenth of a second after
+the cut) is the energy blade's only now. The hands-cut version of the same day
 (`katana/disarm2`) and the first bat version (he clutched his throat and sank) are both replaced. One-handed throughout
 (`grip: 'one'`, the plain grip `gripR` from the first frame through the shake), standing only, `keepsGun: true`,
-`allowed: f => f.armed === true`, `weight: f => (f.state === 'panic' ? 3 : 1)`. Length `2.01 s`, `killAt: 0.84`,
-`drawAt: 1.86`, FOV `78`, framing `{ stand: { dist: 1.35, aim: 'collar', drop: 0 } }`. Tests: `scenes/katanaDisarm.test.ts`
-(25) and `scenes/katanaDisarm.fall.test.ts` (4, real physics).
+`allowed: f => f.armed === true`, `weight: f => (f.state === 'panic' ? 3 : 1)`. Length `2.01 s` (the player's lock, as
+before), `killAt: 0.84` (the fatal blow: reward, voice cut), `ragdollAt: RAGDOLL 3.01` (his death, `BLEED 1.0 s` after the
+release), `tail: TAIL 1.1`, `drawAt: 1.86`, FOV `78`, framing `{ stand: { dist: 1.35, aim: 'collar', drop: 0 } }`. Tests:
+`scenes/katanaDisarm.test.ts` (25) and `scenes/katanaDisarm.fall.test.ts` (4, real physics). Single player only, as every
+execution: nothing here is sent or shown in co-op.
 
 **Times.** Shown `0.18` · the rise up and across to the left, top `0.34` (no hold: the blade is already turning back at
 `260 deg/s` and the hand going right at `1.7 m/s` there) · the backhand, flat first, edge up; the flat on his rifle (`gun`) at
@@ -1363,10 +1380,14 @@ camera and throws him straight back onto his back, a ragdoll, twitching. The han
 knocked away (`api.dropGun([1, 0.3, -0.2], 7.5)`), his arms thrown up empty · the coil `0.51` to `0.66`: the follow-through
 carried on round to the right while the blade turns a quarter turn to edge first (`turns[0]`), the hand pulling back 8 cm
 toward the shoulder · the forehand throat cut, tip only, `0.66` to `0.80` (`cuts[1]` from `0.72`), the point on `throat` at
-`THROAT = 0.74`: the gash, one spurt left, `katana_flesh_hit` + `katana_stab_rip` + `katana_throat` · stopped dead low on the
-left at `0.80` · a tenth of a second with his head thrown back · `ARTERY = KILL = 0.84`: `api.throatSpray([0, 0.06, 1])`
-straight at the camera and the kill on the same frame · the watch to `1.36` (he lands at about `1.34`; the artery's later
-beats at `1.04` and `1.24`) · blood shake `1.36` to `2.01` (`katanaShake.ts`).
+`THROAT = 0.74`: the gash, one soft spurt left (`HIT_JET 0.35`, `HIT_DROPS 5`, no spray burst), `katana_flesh_hit` +
+`katana_stab_rip` + `katana_throat` · stopped dead low on the left at `0.80` · a tenth of a second with his head thrown back ·
+`ARTERY = KILL = 0.84`: the first squirt (`api.throatSpray([0, 0.2, 1], { pulse: true })`), the fatal blow, and the stagger
+(`anim.stumble` straight back, `STAGGER 0.75`; his root eased back `STEP_BACK 0.42 m` to `KNEES_GIVE 1.30`) · his knees give
+at `1.30` and are on the floor at `KNEES 1.50` (the thud) · on his knees, swaying, choking, the squirts weaker each beat
+(`0.84`, `1.40`, `2.02`, `2.69`), the blood pouring down his front · blood shake `1.36` to `2.01` (`katanaShake.ts`) · the
+player let go at `2.01`, he still kneeling · `RAGDOLL = 3.01`: limp (`FALL_SEIZE`: `headshot`, `skipTonic`, `0.75`), nudged
+forward and to his left (`dir [0.35, 0, 1]`, `KILL_FORCE 6`), he falls where his weight takes him and twitches.
 
 **How it is made.**
 
@@ -1398,15 +1419,28 @@ beats at `1.04` and `1.24`) · blood shake `1.36` to `2.01` (`katanaShake.ts`).
 - **Him.** Shaking in his trunk too while he waits (`quake`, `breath`: a man with only trembling hands read as frozen,
   `victimStill` 0.40 s). The bat rocks him the blade's way (`roll -0.1`) and he is upright and square to the player again
   by `0.58` (`roll 0` on every key from there: the owner's note that the hit tilted him and the ragdoll then went off to a
-  side). His root stands still from `0.58` to the kill. On the cut his head goes back and his arms start to fall. No
-  clutch, no sinking to his knees: from standing to a ragdoll.
-- **The throw.** `KillSpec.seize` (`DEATH_SEIZE`, `spine`), the kill's push `KILL_FORCE 30` straight back at his collar,
-  the core's fling `THROW` (`3.0 m/s` straight back, `1.3` up, every part of him), and a shove on each later beat of the
-  artery (`PUSH` 0.3, 0.15 m/s). Real physics (`katanaDisarm.fall.test.ts`): on his back 0.48 to 0.85 s after the kill,
-  1.26 to 1.46 m back, 0.03 to 0.06 m to a side, lying 2 to 8 degrees off straight back, on Trooper, Warden and Sniper. In
-  the game he ends 2.9 to 3.3 m from the eye, in the middle of the picture; the look tips down 0.12 rad over 0.4 s after
-  the kill to keep him there and is level again as the katana comes back up. The energy blade's kill burns him away
-  standing, as every energy katana kill: he does not fall.
+  side). His root stands still from `0.58` to the artery. On the cut his head goes back and his arms start to fall.
+- **The stagger and the knees** (owner, 2026-12-06: "active ragdoll" style, a living body keeping its balance, then the
+  knees give; not a limp ragdoll). He stays on his animation: his root is eased back `STEP_BACK` from the artery to
+  `KNEES_GIVE` and the animator, which reads its speed off the root, takes catch steps under him, faster and leaning hard
+  for the `anim.stumble` given on the artery's frame; his arms are out for balance (`HANDS_REEL`). Then the kneel row's own
+  numbers (`KNELT`: `drop 0.25`, `kneel 1`) with his hands hanging at his thighs (`HANDS_KNEEL`, nothing in front of his
+  chest), his head going down and his breath and shaking fading on keys at `1.62`, `2.2`, `2.7`. Probe on the test page:
+  hips `0.88 m` up through the stagger, `0.45 m` on his knees from `1.5`, `1.82 m` from the player's feet.
+- **Past the release** (the core's tail, see "A death in the tail" below): the player is free at `2.01` exactly as
+  before; he is the scene's until his fall (`executing`, `scriptedNpc`, out of the fight, the damage filter, no
+  execution can take him) and `doomed` from the artery, so a wave does not wait on him. The fall (`katanaDisarm.fall.test.ts`,
+  real physics, from the kneel): head on the floor within 1.2 s, within 0.9 m of his knees, forward or to a side, twitching,
+  on Trooper, Warden and Sniper. In a real Endless Humans match (Kill House): alive, doomed and kneeling at the release and
+  0.5 s after it, dead 1.00 s after it (`execute_katanaDisarm`, the usual kill score), face down by 1.5 s.
+- **The blood.** Steel only: `throatSpray`'s `pulse` (gore notes, "The cut throat"): on each heartbeat one squirt (two
+  on the first two beats), each a stream of drops, and the rope pumped on the same beat, strengths `1, 0.7, 0.45, 0.28`,
+  following his neck as he moves; three tier 3 streams pour down his front (the throat and either side under it, fed
+  again on each beat), over the vest's front plate as its blood film. The look follows his collar while he lives and sits
+  `0.05 rad` under it as he kneels, so his chest stays in the picture. No fan, no mist, no wall sheet.
+- **The energy blade** keeps the old ending (`ENERGY_KILL`, killed by the artery cue through `api.killNow`): sparks and
+  embers at the camera (`ENERGY_SPRAY_DIR`), the kill's push `30` straight back, the throw `THROW` (`3.0 m/s`, `1.3` up),
+  `DEATH_SEIZE`, burnt away where he stands. None of steel's stagger, kneel or bleed-out sounds.
 - **The left hand** stays out of the picture (it sat open and still in the corner for the whole scene).
 - **Sounds.** Each swing is heard ahead of its hit, not under it: `swingCues` alone puts a swing's loudest moment on the hit
   (where the game's own swings have it), and here the clang and the blade in his neck land there, so the stacks start
@@ -1425,6 +1459,9 @@ beats at `1.04` and `1.24`) · blood shake `1.36` to `2.01` (`katanaShake.ts`).
   limiter: under 1 dB until the bat in every take, 0 to 4 dB between the bat and the cut depending on the take, worst 3.5 to
   5.4 dB on the neck and the kill, over 3 dB on 4 to 22 % of the scene's frames.
   The bed alone peaks at 0 dBFS (40 and 60 Hz), which is most of that.
+  From the artery, steel only (`BLEED_SOUNDS`, each a `disarm:bleed:<i>` call that is silent once he is dead):
+  `blood_spritz` on each heartbeat at `0.7, 0.5, 0.35, 0.22`, `exec_takedown_gasp` as he staggers, `ragdoll_impact_soft`
+  x1.4 and `gear_rustle` as his knees land, `exec_takedown_gurgle` at `1.62` and `2.82`, `vox_choke` at `2.3`.
 
 **Measured** (`__exec.metrics()` on the frozen clock, as `tools/scripts/exec-measure.mjs` reads it, `warm=0`; Trooper / Warden / Sniper):
 
