@@ -944,6 +944,25 @@ hold, each pushed `push` 0.4 to 0.9 m/s straight out from his spine, level (a pi
 the floor), and nothing else: he comes apart, he does not burst. At the first plane the plain slice's blood; at each next
 one a smaller spit (`bloodJet` 0.3 and five drops); sparks for a machine or the energy blade.
 
+**Held as the multi-slash holds** (`sliceOpts.spray`, 2026-12-06, the thousand cuts). A many-plane cut with `spray` is not let
+go as above: its pieces become one `HeldSlice`, the katana multi-slash's three beats (below, "Katana multi-slash grace window"),
+so an execution gets the same spray and parting a fight gets. `SliceField.holdKatana`: the pieces pinned for `hold`; a seam on
+every plane (its line on his skin as he stood, kept by the precut's first step: `CutJob.segments`) and on every line in
+`spray.lines`, which are drawn and spray but are not cut (`HeldCutRecord.lineOnly`: no parting along them); the lines spray
+one after another `spray.step` s apart (`HeldSlice.sprayStep`, highest first), from `spray.lead` s before the parting,
+`katana_slice_spray` once with the first; at the parting the multi-slash's separation (line-only cuts left out), its spills
+(planned per plane by the precut, one region once, `CutJob.spills`) and stumps. An execution's held slice is `closed` (no
+slash adds a cut or lengthens it), sprays no second pulse as it parts, and gives a spurting stump to its four biggest pieces
+only (`HeldSlice.stumps`). No ragdoll handoff: the precut bakes without skinning, so the pieces stay rigid.
+**His insides through every plane:** the precut asked with `spray` bakes his insides once (`bakeInteriorPose({ planes })`: a
+bone is culled only when every plane would cull it, and a triangle is kept near any plane) and cuts each piece and its insides
+together on each next plane (`splitInsides`, as `addSliceCut` does). **Cost** (Node, a trooper, the thousand cuts' four
+planes from a finished precut, median of 5): the kill's call 0.8 ms as the old let-go, 2.0 ms held
+(`katanaCutsSpray.test.ts`). In the browser (executions sandbox, stand, dpr 2, RTX 4090 machine, 8 runs each, the old cut
+made in the same build by taking `spray` off the kill and the precut): `gore.slice` 5.0 ms old, 5.3 ms held (medians of 3);
+the whole kill frame about 10 ms old, about 14 ms held (medians, noisy: 9 to 26 ms), the rest being the first draw of the
+pieces' insides. The precut's frames in the pause peak at 19 to 33 ms either way. Without `spray` a many-plane cut is as before (no insides, the let-go above).
+
 **The cut line** (`Gore.cutLine(char, point, normal, glow)`). His body is baked as he stands; every triangle the plane
 crosses that faces the camera (its vertex normals towards `render.camera`, `facing` 0.05) gives a segment, and each segment a
 ribbon 8 mm across (`line.width`) lying on its triangle 3 mm off the skin, across the plane. The segments ride the bone they

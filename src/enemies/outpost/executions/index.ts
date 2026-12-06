@@ -1349,7 +1349,7 @@ export class Executions {
       this.slicePoint.copy(d.point);
       this.sliceNormal.copy(_n);
       this.sliceAt = run.t;
-      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal) {
+      if (spec.more || spec.hold !== undefined || spec.part !== undefined || spec.slide !== undefined || spec.hinge || spec.reveal || spec.spray) {
         const opts: SliceOpts = {};
         if (spec.more) opts.more = spec.more.map(pl => {
           const point = new THREE.Vector3();
@@ -1365,6 +1365,17 @@ export class Executions {
           opts.hinge = { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined };
         }
         if (spec.reveal) opts.reveal = true;
+        if (spec.spray) {
+          opts.spray = {
+            lead: spec.spray.lead, step: spec.spray.step,
+            lines: spec.spray.lines?.map(pl => {
+              const point = new THREE.Vector3();
+              const normal = new THREE.Vector3();
+              this.planeOf(run, pl, point, normal);
+              return { point, normal };
+            }),
+          };
+        }
         (d as DamageWithSlice).sliceOpts = opts;
       }
     }
@@ -2295,7 +2306,7 @@ class Api implements SceneApi {
     this.x.planeOf(run, plane, _ap, _an);
     gore.cutLine(run.char, _ap.clone(), _an.clone(), run.energy);
   }
-  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void {
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean }): void {
     const run = this.r;
     const gore = this.x.w.ctx.gore as MaybeGore;
     if (!gore.precut) return;
@@ -2304,6 +2315,9 @@ class Api implements SceneApi {
     if (peel?.hinge) {
       const h = peel.hinge === true ? {} : peel.hinge;
       opts = { hinge: { angle: h.angle, spin: h.spin, at: h.at ? victimPoint(run.char, h.at, undefined, new THREE.Vector3()) : undefined }, reveal: peel.reveal };
+    } else if (peel?.spray) {
+      // A held many-plane cut (`KillSpec.spray`): worked out with his insides, as the kill will ask for it.
+      opts = { spray: {} };
     }
     // Once a scene: gore keeps the list while it works the cut out over the next frames.
     const world = planes.map(pl => {

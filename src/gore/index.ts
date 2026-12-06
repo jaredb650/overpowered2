@@ -746,6 +746,7 @@ export class Gore implements GoreSystem {
     this.sliced.onDrop = owner => this.ropes.drop(owner);
     this.sliced.onReanchor = (oldOwner, newTarget, newOwner) => this.ropes.reanchor(oldOwner, newTarget, newOwner);
     this.sliced.onSpill = event => this.spillSlice(event);
+    this.sliced.onRemove = half => this.surfaceBlood.forgetSliceHalf(half);
     this.fire = new FireField(ctx, char => {
       const b = this.owned.get(char);
       return b !== undefined && !b.down && b.vapor < 0;
@@ -4484,7 +4485,11 @@ export class Gore implements GoreSystem {
     if (queuedPlates && halves.length > 0) this.sliced.attachPlates(halves, queuedPlates);
     if (burn > 0 && !machine) for (const half of halves) this.fire.pieceOf(char, half, 0.6);
     this.fire.forget(char);
-    this.surfaceBlood.forget(char);
+    if (!machine && !damage.vaporize && burn < FireTuning.sootFrom && halves.length > 0) {
+      this.surfaceBlood.handoffToSlice(char, halves);
+    } else {
+      this.surfaceBlood.forget(char);
+    }
     // His cut lines go with him: the pieces have the cut faces now.
     this.katana.forget(char);
     // A katana cut torn open (gore/peel.ts): what spills out of it, from the pieces it left.

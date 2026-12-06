@@ -923,16 +923,57 @@ ${OPENS ? 'vec3 sFlat = vec3(0.0, 0.0, 1.0);' : ''}
 #endif
 #if defined(USE_COLOR) && !defined(OP2_SKINNED) && !defined(OP2_CHARRED)
 {
-  // A rigid piece of a burnt body (a slab, a part of a limb, a blade's half, a piece of a burst trunk): it is drawn as
-  // an instance, and its instance colour says how burnt it is (gore/fire.ts, burnTint: white is not at all). It burns
-  // as the body did, through the same noise, cold: a piece has no texels to keep an ember in.
+  // A rigid piece of a body (a slab, a part of a limb, a blade's half, a piece of a burst trunk): it is drawn as
+  // an instance, and its instance colour says how burnt it is (gore/fire.ts, burnTint: r = 1 - burn * 0.94, g = time,
+  // b = 1-based tBloodMap layer or 0). It burns as the body did, and a sliced half renders the same Overgrowth UV blood
+  // streaks and stains as a live or ragdolled body.
+  float grain = macro.r * 0.6 + macro.a * 0.4;
   float burn = clamp((1.0 - vColor.r) / 0.94, 0.0, 1.0);
   if (burn > 0.02) {
-    float grain = macro.r * 0.6 + macro.a * 0.4;
     float n = grain * 0.7 + micro.b * 0.3;
     float heat = 0.0;
     ${BURN_SURFACE}
   }
+  #ifdef OP2_BLOOD_MAP
+  if (vColor.b > 0.5) {
+    vec2 bm = texture(tBloodMap, vec3(vAtlasUv, floor(vColor.b) - 1.0)).rg;
+    float bCov = bm.r;
+    if (bCov > 0.01) {
+      float bFresh = bm.g;
+      float edgeNoise = (grain - 0.5) * 0.22 + (micro.g - 0.5) * 0.14;
+      float soak = smoothstep(0.02, 0.42, bCov + edgeNoise * (1.0 - bCov));
+      float thick = smoothstep(0.32, 0.85, bCov + edgeNoise * 0.35);
+      float damp = soak * (1.0 - sCoal * 0.75);
+      #ifdef OP2_BLOOD_FLOW
+      float hard = vDetailW.z + vDetailW.w;
+      vec3 absorbed = sAlb * vec3(0.3, 0.05, 0.05) + vec3(0.05, 0.0015, 0.002);
+      absorbed.r = max(absorbed.r, 0.085);
+      absorbed = mix(absorbed, vec3(0.1, 0.0032, 0.004), hard);
+      vec3 pooled = mix(vec3(0.115, 0.0035, 0.0045), vec3(0.052, 0.0015, 0.002), thick);
+      vec3 arterial = vec3(0.15, 0.005, 0.006);
+      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.6), thick);
+      damp = max(damp, hard * smoothstep(0.02, 0.2, bCov) * (1.0 - sCoal * 0.75));
+      sAlb = mix(sAlb, stainCol, damp * mix(mix(0.85, 0.96, hard), 0.98, thick));
+      float wetRough = mix(mix(0.32, 0.2, hard), mix(0.13, 0.08, bFresh), thick);
+      #else
+      vec3 absorbed = sAlb * vec3(0.45, 0.10, 0.10) + vec3(0.085, 0.004, 0.005);
+      vec3 pooled = mix(vec3(0.20, 0.007, 0.008), vec3(0.105, 0.003, 0.004), thick);
+      vec3 arterial = vec3(0.32, 0.012, 0.013);
+      vec3 stainCol = mix(absorbed, mix(pooled, arterial, bFresh * 0.68), thick);
+      sAlb = mix(sAlb, stainCol, damp * mix(0.80, 0.97, thick));
+      float wetRough = mix(0.32, mix(0.13, 0.08, bFresh), thick);
+      #endif
+      sRough = mix(sRough, wetRough, damp);
+      sMetal *= 1.0 - damp * 0.88;
+      sH *= 1.0 - thick * 0.82;
+      #ifdef OP2_BLOOD_FLOW
+      sBare = max(sBare, damp * mix(mix(0.08, 0.16, hard), 0.2, thick) * (1.0 - sCoal));
+      #else
+      sBare = max(sBare, damp * mix(0.34, 0.78, thick) * (1.0 - sCoal));
+      #endif
+    }
+  }
+  #endif
 }
 #endif
 #ifdef OP2_WOUNDS

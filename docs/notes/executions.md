@@ -1708,7 +1708,7 @@ The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layer
   on KILL (0.7, at the nape). The raise before a big cut (rise 0.24, beheading 0.88) is `katana_guard_raise`.
 - **Blade into a body:** `katana_flesh_hit` (gut-and-rip's thrust, disarm's throat cut, each of the thousand cuts at its
   pitch). **A killing hit:** `katana_slice_kill` (the stab's plunge, as the game hears its own killing stab; the thousand cuts'
-  coming apart at 1.14). **A body in two:** `katana_slice_half` (rise, spin, the
+  coming apart at 1.32, after its lines' spray). **A body in two:** `katana_slice_half` (rise, spin, the
   gut-and-rip's peel at KILL). **The twist:** `katana_exec_stab_twist` (stab, gut and rip). **Blade pulled out:**
   `katana_stab_rip` (stab's RIP). **Blood shake:** `katana_exec_blood_shake` (`katanaShake.ts` and the stab's own flick).
 - **Disarm's bat** on the rifle: `katana_deflect_block` (steel on steel; `katana_hit_armor` carries a body's thump).
@@ -1726,13 +1726,25 @@ The scenes' non-katana layers (screams, choke, grunt, bone, blood and gore layer
 ### The thousand cuts (`scenes/katanaCuts.ts`)
 
 Six one-handed cuts in 0.48 s in a zig-zag across the victim, each leaving a trail ribbon and a thin red line (glowing cyan/amber
-seam on the energy blade), followed by a 0.30 s pause while he breathes and trembles before coming apart along the cut lines into
-about nine pieces that slide and tumble off each other (none faster than 2.5 m/s), then the blood shake from `katanaShake.ts`.
-1.85 s, `stand` and `kneel`, the katana only. Tests: `scenes/katanaCuts.test.ts` (16).
+seam on the energy blade), a short pause while he breathes and trembles, then the anime finish (owner's ask, 2026-12-06): he is
+cut along the lines and held together, each line sprays blood along its length in turn with the slice spray's hiss, and then
+the pieces slide apart off each other with his real insides showing (gore's multi-slash held slice, `KillSpec.spray`, below),
+then the blood shake from `katanaShake.ts`. 2.07 s, `stand` and `kneel`, the katana only. Tests: `scenes/katanaCuts.test.ts`
+(16) and `scenes/katanaCutsSpray.test.ts` (4, the real gore on a real trooper with the scene's own planes and times).
 
 **Times.** Shown 0.18 · wind-up 0.20 to 0.32 · still to 0.36 · six cuts every 0.08 s (`0.36–0.41`, `0.44–0.49`, `0.52–0.57`,
-`0.60–0.65`, `0.68–0.73`, `0.76–0.81`) with 0.03 s recovery turns between them · pause 0.81 to 1.22 (`precut` at 0.86, blood
-drips at 0.95 & 1.05, shudder at 1.08, kill at 1.14) · shake 1.22 · prop hidden 1.64 · draw 1.68 · free 1.85.
+`0.60–0.65`, `0.68–0.73`, `0.76–0.81`) with 0.03 s recovery turns between them · pause 0.81 to 1.00 (`precut` at 0.86, blood
+drips at 0.89 & 0.96, shudder at 0.93) · kill 1.00: cut and held (`KILL_HOLD` 0.32) · the lines spray 1.02 to 1.22, one every
+0.05 s (`SPRAY_STEP`), highest first: E, A and C, B, D (four kneeling) · the pieces part at 1.32 (`katana_slice_kill`) · shake
+1.44 (after the parting has read: its sweep crosses the screen and hid the parting at 1.26) · draw 1.90 · free 2.07.
+
+**The spray and the parting** (`KILL_STAND`/`KILL_KNEEL`: `hold: 0.32`, `spray: { lead: 0.30, step: 0.05, lines: [PLANE_E] }`).
+The precut at 0.86 asks for it (`api.precut(planes, { spray: true })`), so gore works it out with his insides through every
+plane. At the kill the scene's `cutLine`s go and gore's own seams take their place (one per cut plane and one for E, which
+sprays but is not cut). Gore sprays each line (`fx.sliceSeamSpray` and drops) and plays `katana_slice_spray` once, with the
+first; the pieces then part with the multi-slash's separation and spills, and only the four biggest get a spurting stump
+(ten at a metre hid the pieces). The energy blade: the seams glow, each line throws sparks and embers instead of blood, the
+scene plays `katana_energy_sear` as they start (1.02) and again with sparks as they part (1.32), and the pieces burn away.
 
 **How it is made.**
 
@@ -1749,12 +1761,14 @@ drips at 0.95 & 1.05, shudder at 1.08, kill at 1.14) · shake 1.22 · prop hidde
   `21.9–29.6 %` (`< 30 %`) of blade angle change.
 - **Lines match pieces.** `PLANE_A` (`/` sternum), `PLANE_B` (belly), `PLANE_C` (`\` sternum), and `PLANE_D` (thighs, standing
   only) are both drawn with `api.katana.cutLine` and passed to `api.precut` at 0.86 and `api.killNow` (`slice: PLANE_A`, `more:
-  [PLANE_C, PLANE_B, PLANE_D]` standing / `[PLANE_C, PLANE_B]` kneeling) at 1.14; `PLANE_E` (collar) is a `cutLine` only.
+  [PLANE_C, PLANE_B, PLANE_D]` standing / `[PLANE_C, PLANE_B]` kneeling) at 1.00; `PLANE_E` (collar) is a `cutLine` and a
+  spraying line (`spray.lines`), never a cut.
 - **Never frozen, still within precut tolerance.** Victim posture keys (`flare: 0`, never overwriting `drop`) keep every trunk
   bone moving (`victimStill` max `0.067 s <= 0.15 s`) with hit jolts on the six cuts, subtle breathing/tremble in the pause, and
-  a shudder at 1.08 that settles back to `0.66 cm` (`stand`) / `0.62 cm` (`kneel`) of the 0.86 precut pose by 1.14 (`<= 2 cm`).
+  a shudder at 0.93 that settles back within 2 cm of the 0.86 precut pose by the kill at 1.00.
 - **Sounds** (the katana's own set, 2026-12-06): a `katana_swing_light` per cut at its rising pitch, peaking on the hit
-  (`cutSwingAt`), `katana_flesh_hit` on each hit, `katana_slice_kill` at the kill.
+  (`cutSwingAt`), `katana_flesh_hit` on each hit, gore's `katana_slice_spray` hiss as the lines spray (1.02),
+  `katana_slice_kill` as the pieces part (1.32).
 - **Energy blade.** Draws glowing seams on every cut line, plays `katana_energy_sear` + cyan sparks (and `katana_energy_swing`
   over each swing) instead of `katana_flesh_hit` / blood drips / `katana_slice_kill`, leaves zero blood on the blade or world, and burns the pieces away cleanly.
 

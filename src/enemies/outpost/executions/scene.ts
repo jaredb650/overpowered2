@@ -151,6 +151,12 @@ export interface KillSpec {
   hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
   reveal?: boolean;
   /**
+   * With `more`: the pieces held as the katana multi-slash holds them (`DamageInfo.sliceOpts.spray`): a seam on every line,
+   * the lines spraying `step` s apart from `lead` s before they part at `hold`, highest first, with the slice spray's hiss;
+   * `lines` are drawn and spray but are not cut. Precut it with `api.precut(planes, { spray: true })`.
+   */
+  spray?: { lead?: number; step?: number; lines?: readonly SlicePlane[] };
+  /**
    * He drops at once as a ragdoll seizing this way (`DamageInfo.deathSeize`, gore/seize.ts), never dying on his feet: the
    * katana disarm's cut throat.
    */
@@ -286,7 +292,7 @@ export interface SceneApi {
    * The cut worked out ahead, while he is still drawn whole. E3. For a peel, pass the kill's `hinge` and `reveal` too (the
    * same as its `KillSpec`), and only the kill's own plane.
    */
-  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean }): void;
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean }): void;
   /** A long opening from one point to another, guts out, the body in one piece. E3. */
   tear(from: VictimPoint, to: VictimPoint): void;
   /** A wide pulsing fan from the front of his neck along `dir` (his body axes). E3. */
