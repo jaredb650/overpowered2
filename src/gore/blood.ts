@@ -378,6 +378,11 @@ export class BloodField {
   }
 
   /** Remembers that the floor is wet `r` metres round a point, for `wetFor` seconds. */
+  /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
+  addWetSpot(x: number, y: number, z: number, r: number): void {
+    this.wetSpot(x, y, z, r);
+  }
+
   private wetSpot(x: number, y: number, z: number, r: number): void {
     const w = this.wetSpots[this.wetSpotAt]!;
     this.wetSpotAt = (this.wetSpotAt + 1) % BloodTuning.maxWet;

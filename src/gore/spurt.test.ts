@@ -19,6 +19,12 @@ interface StrokeCall {
 
 function makeHarness(opts?: {
   raycast?: (o: THREE.Vector3, d: THREE.Vector3, max: number, mask: number, out: RayHit) => boolean;
+  isPouring?: (root: THREE.Object3D) => boolean;
+  tail2?: {
+    readonly points: number;
+    append(chain: Float32Array, count: number): number;
+    feedFloorAt?(point: THREE.Vector3, normal: THREE.Vector3, volume: number, joinRadius?: number): boolean;
+  } | null;
 }) {
   let elapsed = 0;
   const hoseFrames: { chain: Float32Array; count: number }[] = [];
@@ -82,9 +88,10 @@ function makeHarness(opts?: {
       pools.push({ at: point.clone(), size, seconds });
     },
     droplet() {},
+    isPouring: opts?.isPouring,
   } as unknown as BloodField;
 
-  const spurt = new SpurtField(ctx, blood);
+  const spurt = new SpurtField(ctx, blood, null, opts?.tail2 ?? null);
   const root = new THREE.Group();
   new THREE.Scene().add(root);
   const bone = new THREE.Object3D();
@@ -298,6 +305,44 @@ describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
     for (let i = 0; i < 65; i++) h.step(1 / 60); // ~1.08 s
     expect(h.pools.length).toBeGreaterThanOrEqual(1);
     expect(h.spurt.poolsStarted).toBe(h.pools.length);
+  });
+
+  it('routes low lying pouring-body floor landings and linger pools into smooth pour pools while keeping standing & wall arcs intact', () => {
+    const floorFeeds: { x: number; z: number; vol: number; join: number }[] = [];
+    const h = makeHarness({
+      isPouring: () => true,
+      tail2: {
+        points: 0,
+        append: (_chain, count) => count,
+        feedFloorAt: (pt, _n, vol, join = 0.24) => {
+          floorFeeds.push({ x: pt.x, z: pt.z, vol, join });
+          return true;
+        },
+      },
+    });
+    // Lying body (wound bone 18 cm off the floor) shooting slightly out & down near the body.
+    h.bone.position.set(0, 0.18, 0);
+    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(0.45, -0.89, 0), h.root, 1.5, 0.85, 0);
+    for (let i = 0; i < 70; i++) h.step(1 / 60);
+    expect(floorFeeds.length).toBeGreaterThanOrEqual(2);
+    expect(h.strokes.length).toBe(0);
+    expect(h.pools.length).toBe(0);
+
+    // Standing body (1.35 m high) sweeping out to the floor still lays arterial arc strokes.
+    const standFeeds: number[] = [];
+    const hStand = makeHarness({
+      isPouring: () => true,
+      tail2: {
+        points: 0,
+        append: (_chain, count) => count,
+        feedFloorAt: (_pt, _n, vol) => { standFeeds.push(vol); return true; },
+      },
+    });
+    hStand.bone.position.set(0, 1.35, 0);
+    hStand.spurt.start(hStand.bone, new THREE.Vector3(), new THREE.Vector3(0.92, 0.38, 0).normalize(), hStand.root, 1.2, 1.15, 0.08);
+    for (let i = 0; i < 90; i++) hStand.step(1 / 60);
+    expect(hStand.strokes.length).toBeGreaterThan(0);
+    expect(standFeeds.length).toBe(0);
   });
 });
 

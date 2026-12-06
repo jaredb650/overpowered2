@@ -239,5 +239,23 @@ describe('the decal sheet baked again at another size (a quality change)', () =>
     // Nothing on the floor moved: a decal is a cell's number, not its pixels.
     expect(d.live('blood')).toBe(1);
   });
+
+  it('compiles tuned solid glossy pour-pool shader terms without affecting non-pour decals', () => {
+    type Hook = (shader: { uniforms: Record<string, { value: unknown }>; vertexShader: string; fragmentShader: string }) => void;
+    let hook: Hook | null = null;
+    const catching = { apply: (m: THREE.MeshStandardMaterial, h: Hook) => { hook = h; return m; } } as unknown as MaterialPatcher;
+    const first = { albedo: new THREE.Texture(), surface: new THREE.Texture(), dispose() {} };
+    new Decals(catching, first);
+    const shader = {
+      uniforms: {} as Record<string, { value: unknown }>,
+      vertexShader: '#include <common>\n#include <begin_vertex>',
+      fragmentShader: '#include <common>\n#include <map_fragment>\n#include <roughnessmap_fragment>\n#include <normal_fragment_maps>\n#include <lights_fragment_end>',
+    };
+    hook!(shader);
+    expect(shader.fragmentShader).toContain('opPourEdge');
+    expect(shader.fragmentShader).toContain('opPourSheen');
+    expect(shader.fragmentShader).toContain('opPourSpec');
+  });
 });
+
 

@@ -304,6 +304,9 @@ export class PourField {
   poolsCreated = 0;
   poolJoins = 0;
 
+  /** Optional callback to register cohesive pour pools as wet floor spots (footprints & body soaking). */
+  onWetSpot: ((x: number, y: number, z: number, radius: number) => void) | null = null;
+
   constructor(private readonly ctx: Ctx) {}
 
   private nextRand(): number {
@@ -740,6 +743,28 @@ export class PourField {
   }
 
   /**
+   * Feeds a smooth cohesive floor pool directly at a known floor hit (`normal.y > 0.55`), joining any nearby
+   * pour pool without spawning spiky splat/soak decals. Zero allocations and zero raycasts.
+   */
+  feedFloorAt(point: THREE.Vector3, normal: THREE.Vector3, volume: number, joinRadius = PourTuning.poolJoinRadius): boolean {
+    if (!(volume > 0) || normal.y <= 0.55) return false;
+    this.depositToPool(point.x, point.y, point.z, normal.x, normal.y, normal.z, volume, this.ctx.time.elapsed, false, joinRadius);
+    return true;
+  }
+
+  /**
+   * Projects downward from `point` onto the floor below a resting pouring body and feeds a smooth cohesive pool
+   * instead of stacking legacy spiky soak/bloodPool splats.
+   */
+  feedFloor(point: THREE.Vector3, volume: number, joinRadius = 0.24): boolean {
+    if (!(volume > 0)) return false;
+    if (!this.ctx.physics.raycastInto(_v.set(point.x, point.y + 0.25, point.z), _down, 1.6, CG.World, _hit)) return false;
+    if (_hit.normal.y <= 0.55) return false;
+    this.depositToPool(_hit.point.x, _hit.point.y, _hit.point.z, _hit.normal.x, _hit.normal.y, _hit.normal.z, volume, this.ctx.time.elapsed, false, joinRadius);
+    return true;
+  }
+
+  /**
    * Deposits blood volume into an existing pool within `PourTuning.poolJoinRadius` (~10 cm),
    * or starts a new ~3 cm cohesive pool at `(x, y, z)`, updating its single decal slot in-place.
    */
@@ -753,8 +778,8 @@ export class PourField {
     volume: number,
     now: number,
     isStream: boolean,
+    minJoinRadius = PourTuning.poolJoinRadius,
   ): void {
-    const T = PourTuning;
     let pool: PourPool | null = null;
     let bestD2 = Infinity;
 
@@ -764,7 +789,7 @@ export class PourField {
       if (Math.abs(p.y - y) > 0.15) continue;
       const dx = p.x - x, dz = p.z - z;
       const d2 = dx * dx + dz * dz;
-      const joinR = Math.max(T.poolJoinRadius, p.diameter * 0.55 + 0.03);
+      const joinR = Math.max(minJoinRadius, p.diameter * 0.55 + 0.03);
       if (d2 <= joinR * joinR && d2 < bestD2) {
         bestD2 = d2;
         pool = p;
@@ -789,6 +814,7 @@ export class PourField {
           pool.decalHandle = decals.placePool(_v.set(pool.x, pool.y, pool.z), _n.set(pool.nx, pool.ny, pool.nz), pool.diameter, pool.rotation);
           pool.drawnDiameter = pool.diameter;
         }
+        if (needResize) this.onWetSpot?.(pool.x, pool.y, pool.z, Math.max(0.12, pool.diameter * 0.5));
       }
       return;
     }
@@ -831,6 +857,7 @@ export class PourField {
       decals.add('bloodPool', _v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter / 0.7, slot.rotation);
       slot.drawnDiameter = slot.diameter;
     }
+    this.onWetSpot?.(x, y, z, Math.max(0.12, slot.diameter * 0.5));
   }
 
   /**

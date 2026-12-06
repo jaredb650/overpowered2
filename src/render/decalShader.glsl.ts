@@ -250,8 +250,16 @@ if (opKind > 5.5) {
       vec2 tanDir = vec2(-radDir.y, radDir.x);
       vec2 outN = normalize(radDir - tanDir * (dWobble / max(opR, 0.15)));
       float lipScale = clamp(min(vOpSize.x, vOpSize.y) * 5.0, 0.55, 1.0);
-      opTilt = outN * pow(opLip, 1.45) * 0.50 * lipScale;
+      opTilt = outN * pow(opLip, 1.45) * 0.48 * lipScale;
     }
+    // Subtle convex surface-tension dome + gentle organic wave across the pool so angled light and sky
+    // sweep a broad mirror-like sheen across the liquid surface instead of collapsing to one pinpoint speck.
+    float dome = smoothstep(0.06, 0.94, opR / max(edgeR, 0.1)) * (1.0 - opLip) * 0.088;
+    vec2 gentleWave = vec2(
+      sin(opFromC.x * 3.1 + opFromC.y * 2.2 + s0) * 0.022,
+      cos(opFromC.x * 2.4 - opFromC.y * 3.3 + s0 * 1.3) * 0.022
+    ) * (1.0 - opLip);
+    opTilt += (radDir * dome + gentleWave) * cover;
     if (opAge < 0.62) {
       // Brief expanding circular surface ripple on drop landing + constant small liquid disturbance where a stream strikes.
       float ringR = 0.04 + opAge * 1.15;
@@ -261,7 +269,9 @@ if (opKind > 5.5) {
       float streamSlope = sin(opR * 44.0 - opWorldTime * 22.0) * streamEnv * 0.26;
       opTilt += radDir * (ringSlope + streamSlope) * cover;
     }
-    float alpha = cover * mix(0.92, 0.996, smoothstep(0.04, 0.38, opThick));
+    // Thin translucent wet edge across outer ~10% of radius, transitioning to a solid near-opaque pool interior.
+    float opPourEdge = smoothstep(0.0, 0.10, depthNorm);
+    float alpha = cover * mix(0.45, 0.998, opPourEdge);
     opA = vec4(1.0, 1.0, 1.0, alpha);
   } else {
     vec2 q = opP * 2.0 - 1.0;
@@ -326,8 +336,10 @@ if (opBlood) {
   // bright where it is thin, glossy, with a lip that stands up. Dry: flat and matt, dark at the rim, a paler middle
   // that cracks.
   opDry = smoothstep(0.3, 1.0, opAge / (5.0 + 85.0 * opThick * opThick));
-  vec3 pourMid = mix(vec3(0.095, 0.0016, 0.0024), vec3(0.024, 0.0004, 0.0010), smoothstep(0.22, 0.85, opThick));
-  vec3 pourRim = vec3(0.28, 0.005, 0.007);
+  // Deep dark blood red: darker toward the thick centre (~0.10, 0.004, 0.006), slightly brighter near the edge (~0.20, 0.010, 0.012),
+  // with a thin brighter crimson meniscus rim via lipOf; never washed out to pink or salmon.
+  vec3 pourMid = mix(vec3(0.20, 0.010, 0.012), vec3(0.095, 0.0038, 0.0055), smoothstep(0.56, 0.94, opThick));
+  vec3 pourRim = vec3(0.25, 0.011, 0.013);
   vec3 wetC = opIsPourPool
     ? mix(pourMid, pourRim, smoothstep(0.15, 0.85, opLip))
     : mix(OP_THIN, OP_THICK, smoothstep(0.08, 0.8, opThick));
@@ -336,7 +348,7 @@ if (opBlood) {
   opTint = mix(wetC, dryC, opDry);
   opTilt *= 1.0 - 0.85 * opDry;
   opRough = opIsPourPool
-    ? mix(mix(0.06, 0.018, smoothstep(0.12, 0.55, opThick)), 0.82, opDry)
+    ? mix(mix(0.16, 0.115, smoothstep(0.08, 0.50, opThick)), 0.82, opDry)
     : mix(mix(0.34, 0.1, smoothstep(0.1, 0.7, opThick)), 0.82, opDry);
 }
 diffuseColor = vec4(opBlood ? vec3(1.0) : opA.rgb, opA.a);
@@ -354,21 +366,26 @@ if (opBlood) {
   reflectedLight.directDiffuse = vec3(0.0);
   // Under a hard light blood goes a deeper red, not pink: its brightness levels off.
   reflectedLight.indirectDiffuse = opTint * (opLight * 2.0 / (1.0 + opLight * 0.9));
-  // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not
-  // the sheen, while cohesive liquid pour pools hold a crisp mirror-like surface reflection when wet and dry matte.
-  reflectedLight.indirectSpecular *= opIsPourPool
-    ? mix(0.45, 1.85, (1.0 - opDry) * (1.0 - opLip * 0.35))
-    : 0.4;
   // Under a weapon light the floor under a stain is many times white, and the fifth of it that thin blood lets through
   // was enough to wash the stain to pink, and a dried one nearly away (the fit pass's night check). Blood is a filter
   // over what it lies on, not a veil: the harder the light, the less of the floor comes through unreddened. Where there
   // is blood at all, that is; the mist round a stain stays mist.
   float opHard = opLight * 1.6 / (1.0 + opLight * 1.6);
   diffuseColor.a += (1.0 - diffuseColor.a) * smoothstep(0.5, 0.78, diffuseColor.a) * opHard;
-  // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
-  reflectedLight.directSpecular /= 1.0 + opLight * (opIsPourPool ? 0.25 : 0.7);
   if (opIsPourPool) {
-    reflectedLight.directSpecular *= mix(2.1, 3.4, opLip * (1.0 - opDry));
+    // Wet cohesive pour pool: deep dark crimson body with a clear, broad mirror-like glossy sheen and
+    // directional sky/light reflection across angled surfaces, soft-capped below bloom, drying matte with opDry.
+    float opPourWet = 1.0 - opDry;
+    float opNV = saturate(dot(geometryNormal, geometryViewDir));
+    float opPourSheen = pow(1.0 - opNV, 2.0);
+    reflectedLight.indirectSpecular *= mix(0.28, mix(0.32, 2.3, smoothstep(0.03, 0.30, opPourSheen)), opPourWet);
+    vec3 opPourSpec = reflectedLight.directSpecular * mix(1.0, mix(2.6, 3.6, max(opLip, opPourSheen * 0.8)), opPourWet);
+    reflectedLight.directSpecular = opPourSpec / (1.0 + max(opPourSpec - vec3(0.45), vec3(0.0)) * 1.15 + opLight * 0.20);
+  } else {
+    // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not the sheen.
+    reflectedLight.indirectSpecular *= 0.4;
+    // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
+    reflectedLight.directSpecular /= 1.0 + opLight * 0.7;
   }
 }
 `;

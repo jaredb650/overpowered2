@@ -532,5 +532,30 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     surface.bleedWound(farMan, { bone: HumanoidBone.chest, point: new THREE.Vector3(0, hipY + 0.30, 45 + 0.16), tier: 2, duration: 20 });
     expect(surface.isRunningFor(farMan.root)).toBe(false);
   });
+
+  it('routes resting-body floor stains via feedFloor / feedFloorAt into smooth merged pools and reports wet spots', () => {
+    const h = makeHarness();
+    const wetSpots: { x: number; y: number; z: number; r: number }[] = [];
+    h.pour.onWetSpot = (x, y, z, r) => wetSpots.push({ x, y, z, r });
+
+    // Direct floor feed places one smooth pour pool and notifies onWetSpot for footprints.
+    expect(h.pour.feedFloor(new THREE.Vector3(1.0, 0.25, 2.0), 2.5)).toBe(true);
+    expect(h.placePoolCalls).toBe(1);
+    expect(h.pour.poolCount).toBe(1);
+    expect(wetSpots.length).toBe(1);
+    const firstDia = h.pour.inspectPools()[0]!.diameter;
+
+    // A nearby low-body spurt/soak landing within the wider resting-body joinRadius (0.34 m) merges into the same pool.
+    expect(h.pour.feedFloorAt(new THREE.Vector3(1.26, 0, 2.04), new THREE.Vector3(0, 1, 0), 1.4, 0.34)).toBe(true);
+    expect(h.placePoolCalls).toBe(1);
+    expect(h.updatePoolCalls).toBeGreaterThanOrEqual(1);
+    expect(h.pour.poolCount).toBe(1);
+    expect(h.pour.inspectPools()[0]!.diameter).toBeGreaterThan(firstDia);
+
+    // Wall / steep normals are rejected so vertical bullet splatter stays on decals.
+    expect(h.pour.feedFloorAt(new THREE.Vector3(1.0, 0.5, 2.0), new THREE.Vector3(1, 0, 0), 1.0, 0.34)).toBe(false);
+    expect(h.placePoolCalls).toBe(1);
+  });
 });
+
 
