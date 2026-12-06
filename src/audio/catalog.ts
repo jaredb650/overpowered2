@@ -36,6 +36,8 @@ export interface SoundDef extends MixProfile {
   file?: string;
   /** Sample variants behind one id, measured and matched to the mix at load as synth variants are. */
   files?: readonly string[];
+  /** Keep the start of the decoded sample untouched (no load-time silence trim, e.g. timed sweep-ins). */
+  keepStart?: boolean;
   /** Played instead if the samples are missing or have not landed. */
   fallback?: string;
   recipe?: Recipe;
@@ -1511,6 +1513,32 @@ function synth(recipe: Recipe): SoundDef {
   return { ...MIX[recipe.mix], ...recipe.over, id: recipe.id, kind: 'synth', loop: recipe.loop, recipe };
 }
 
+/**
+ * Flying-knee slow-mo beat sounds (owner, 2026-12-06: `firstHit.wav`, `slowmoUndo.wav`; docs/notes/audio.md, "Flying knee beat").
+ * Mono 44.1 kHz 160 kbit/s MP3s, starts untouched (`keepStart: true`) so the sweep-in and attack onset stay exact.
+ * `UNDO_TRANSIENT_S` is the sample-resolution onset of the hard attack in `slowmoUndo.wav` / `knee_slowmo_undo.mp3`
+ * (sample 15483 at 44.1 kHz = 0.351088 s; peak at 0.40–0.50 s). Both are levelled by `analyze.ts` `loudness` against
+ * `kick_kill` (0.85) so they sit loud and on top at 0.90 without clipping (file peaks -1.69 / -1.64 dBFS).
+ */
+export const UNDO_TRANSIENT_S = 15483 / 44100;
+export const KNEE_BEAT_LEVEL = { hit: 0.9, undo: 0.9 } as const;
+export const KNEE_BEAT_LOUD = { hit: 0.4622, undo: 0.3093 } as const;
+
+const kneeBeatSamples: SoundDef[] = [
+  {
+    ...shot('knee_first_hit', 'knee_first_hit.mp3', 'reward', KNEE_BEAT_LEVEL.hit, KNEE_BEAT_LOUD.hit, {
+      critical: true, exempt: true, maxVoices: 2, perFrame: 1, priority: 10, pitchJitter: 0, near: 14, far: 110, send: 0.03, duck: [0.35, 1.5],
+    }),
+    keepStart: true,
+  },
+  {
+    ...shot('knee_slowmo_undo', 'knee_slowmo_undo.mp3', 'reward', KNEE_BEAT_LEVEL.undo, KNEE_BEAT_LOUD.undo, {
+      critical: true, exempt: true, maxVoices: 2, perFrame: 1, priority: 10, pitchJitter: 0, near: 14, far: 110, send: 0.03, duck: [0.3, 0.8],
+    }),
+    keepStart: true,
+  },
+];
+
 /** The first game's keys and the string-built forms, so `impact_${surface}` style calls just work. */
 const aliases: Record<string, string> = {
   shoot: 'smg_fire', shotgun: 'shotgun_fire', rocket: 'rocket_fire', reload: 'smg_reload',
@@ -1534,13 +1562,14 @@ const aliases: Record<string, string> = {
   pickup_magnet: 'powerup_magnet', pickup_regen: 'powerup_regen', pickup_frostNova: 'powerup_frostNova',
   pickup_timeWarp: 'powerup_timeWarp',
   knife_hit: 'stealth_takedown',
+  knee_land: 'knee_first_hit',
 };
 
 const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1554,7 +1583,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

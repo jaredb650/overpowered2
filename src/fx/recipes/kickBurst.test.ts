@@ -5,15 +5,26 @@ import { FxCore } from '../core';
 import {
   KICK_BURST, KICK_BURST_CAP, KICK_BURST_LIFE, KICK_BURST_PER_FRAME, KICK_BURST_RECORDS, kickBurst, kickBurstScale, makeKickBurstBudget,
 } from './kickBurst';
+import { KNEE_BOOM, kneeBoom } from './explosions';
 
 let clock = 10;
 
-function makeCore(): { core: FxCore; time: { elapsed: number } } {
+function makeCore(floorY?: number): { core: FxCore; time: { elapsed: number } } {
   clock += 100;
   const time = { elapsed: clock, playerElapsed: clock, paused: false, realDt: 1 / 60, slowmo: 1, dt: 1 / 60 };
   const ctx = {
     time,
-    physics: { raycastInto: () => false },
+    physics: {
+      raycastInto: (_origin: THREE.Vector3, _dir: THREE.Vector3, maxDist: number, _mask: number, out: { point: THREE.Vector3; normal: THREE.Vector3; distance: number }) => {
+        if (floorY === undefined) return false;
+        const d = _origin.y - floorY;
+        if (d < 0 || d > maxDist) return false;
+        out.point.set(_origin.x, floorY, _origin.z);
+        out.normal.set(0, 1, 0);
+        out.distance = d;
+        return true;
+      },
+    },
     render: { scene: new THREE.Scene(), viewScene: new THREE.Scene(), materials: { patch: () => {} }, decals: { add: () => {} } },
   } as unknown as Ctx;
   return { core: new FxCore(ctx), time };
@@ -31,6 +42,7 @@ const counts = (core: FxCore) => {
   return {
     smoke: live(core.smoke.ring as unknown as Ring, now),
     waves: live(core.waves.ring as unknown as Ring, now),
+    walls: live(core.walls.ring as unknown as Ring, now),
     chips: chipRings(core).reduce((n, r) => n + live(r, now), 0),
   };
 };
@@ -96,5 +108,58 @@ describe('the hard kick\'s impact burst', () => {
     }
     const after = [core.smoke.ring.data, core.waves.ring.data, ...chipRings(core).map(r => r.data)];
     after.forEach((d, i) => expect(d).toBe(before[i]));
+  });
+});
+
+describe('the flying knee\'s shockwave (kneeBoom)', () => {
+  it('emits one ease-out shockwall on realWalls (4.5 m across in 0.12 s real time, fades out by 0.25 s, refraction 1.2, warmth 0.2)', () => {
+    const { core } = makeCore(0);
+    const pt = new THREE.Vector3(1.5, 1.0, -3.0);
+    kneeBoom(core, pt);
+    expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
+    expect(counts(core).walls).toBe(0);
+    const d = core.realWalls.ring.data;
+    expect(d[0]).toBeCloseTo(1.5, 5);
+    expect(d[1]).toBeCloseTo(1.0, 5);
+    expect(d[2]).toBeCloseTo(-3.0, 5);
+    // Negative speed encodes ease-out expand time (-0.12 s); reach is 2.25 m radius (4.5 m diameter).
+    expect(d[4]).toBeCloseTo(-KNEE_BOOM.expand, 5);
+    expect(d[5]).toBeCloseTo(KNEE_BOOM.reach, 5);
+    expect(d[5]! * 2).toBe(4.5);
+    expect(d[7]).toBeCloseTo(KNEE_BOOM.refraction, 5);
+    expect(d[10]).toBeCloseTo(KNEE_BOOM.life, 5);
+    expect(d[11]).toBeCloseTo(KNEE_BOOM.warmth, 5);
+    // Within 1.2 m of floor (1.0 m above floor 0): 2 floor dust rings (14 + 20 = 34 puffs).
+    expect(counts(core).smoke).toBe(34);
+  });
+
+  it('skips floor dust rings when the contact point is more than 1.2 m above the floor', () => {
+    const { core } = makeCore(0);
+    kneeBoom(core, new THREE.Vector3(0, 1.8, -2));
+    expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
+    expect(counts(core).smoke).toBe(0);
+  });
+
+  it('runs on real time (realNow) even when world slow-mo is 0.01x', () => {
+    const { core } = makeCore(0);
+    const t = core.ctx.time as unknown as { slowmo: number; scale: number; realDt: number; elapsed: number };
+    t.slowmo = 0.01;
+    t.scale = 0.01;
+    t.realDt = 1 / 60;
+    kneeBoom(core, new THREE.Vector3(0, 1, -2));
+    kickBurst(core, new THREE.Vector3(0, 1, -2), FWD, 60, makeKickBurstBudget());
+    expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
+    expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+    expect(counts(core).waves).toBe(0);
+    // Advance 0.30 s real time (18 frames) while world time barely moves (0.003 s): shockwall & air ring finish on real time.
+    for (let i = 0; i < 18; i++) {
+      t.elapsed += t.realDt * t.slowmo;
+      core.realNow += t.realDt;
+      core.realWalls.sync(core.realNow);
+      core.realWaves.sync(core.realNow);
+    }
+    expect(core.realNow).toBeCloseTo(0.3, 4);
+    expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(0);
+    expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(0);
   });
 });

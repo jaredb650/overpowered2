@@ -53,6 +53,7 @@ export const WORDS = new Words([
   'furrow',
   'auger', 'sprig',
   'ksplat', 'kg',
+  'shieldBreak', 'shieldPin', 'shieldMode',
 ]);
 
 /** Every world event as a packed tree. An event the tree cannot carry exactly as JSON would (none today) goes as JSON. */

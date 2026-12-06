@@ -32,7 +32,7 @@ const HOST_STEP_BUDGET = 0.5;
  * death whose last act never came cannot leave the world slow for good. Co-op's board has the same cap for a boss
  * (net/world/slow.ts `SLOW.bossDeath.cap`).
  */
-export const SCALE_CAPS: Readonly<Record<string, number>> = { bossDeath: 9, 'hud-death': 9 };
+export const SCALE_CAPS: Readonly<Record<string, number>> = { bossDeath: 9, 'hud-death': 9, kneeSlow: 3 };
 
 interface ScaleRequest {
   scale: number;
@@ -41,6 +41,8 @@ interface ScaleRequest {
   cap: number;
   fadeIn: number;
   fadeOut: number;
+  /** Also scales `playerDt` (flying-knee slow-mo beat, so the player hangs in the air with the world while mouse look stays live). */
+  slowPlayer: boolean;
   /** 0..1 blend toward `scale`. */
   weight: number;
   releasing: boolean;
@@ -84,10 +86,10 @@ export class GameTime {
   }
 
   /** Requests a world time scale under a named key. The strongest active request wins. */
-  pushScale(id: string, scale: number, fadeIn = 0.12, fadeOut = 0.25): void {
+  pushScale(id: string, scale: number, fadeIn = 0.12, fadeOut = 0.25, slowPlayer = false): void {
     if (this.scaleLock) return;
     if (this.gate) return this.gate.push(id, scale, fadeIn, fadeOut);
-    this.share(id, scale, fadeIn, fadeOut);
+    this.share(id, scale, fadeIn, fadeOut, slowPlayer);
   }
 
   popScale(id: string): void {
@@ -96,23 +98,54 @@ export class GameTime {
   }
 
   /** The request itself, past the gate. Co-op's clock calls it with what the host granted. */
-  share(id: string, scale: number, fadeIn: number, fadeOut: number): void {
+  share(id: string, scale: number, fadeIn: number, fadeOut: number, slowPlayer = false): void {
     const existing = this.requests.get(id);
     if (existing) {
       existing.scale = scale;
       existing.fadeIn = fadeIn;
       existing.fadeOut = fadeOut;
+      existing.slowPlayer = slowPlayer;
       // Asked again (another boss dies): its cap counts from now.
       existing.age = 0;
       existing.releasing = false;
+      if (fadeIn <= 0) {
+        existing.weight = 1;
+        this.applyScales();
+      }
       return;
     }
-    this.requests.set(id, { scale, fadeIn, fadeOut, weight: 0, releasing: false, age: 0, cap: SCALE_CAPS[id] ?? Infinity });
+    const weight = fadeIn <= 0 ? 1 : 0;
+    this.requests.set(id, { scale, fadeIn, fadeOut, slowPlayer, weight, releasing: false, age: 0, cap: SCALE_CAPS[id] ?? Infinity });
+    if (fadeIn <= 0) this.applyScales();
   }
 
   unshare(id: string): void {
     const r = this.requests.get(id);
-    if (r) r.releasing = true;
+    if (!r) return;
+    if (r.fadeOut <= 0) {
+      this.requests.delete(id);
+      this.applyScales();
+      return;
+    }
+    r.releasing = true;
+  }
+
+  /** Recomputes `slowmo`, `scale`, `dt`, and `playerDt` mid-frame for zero-fade snaps so physics/gore react on the same frame. */
+  private applyScales(): void {
+    let slow = 1;
+    let playerSlow = 1;
+    for (const r of this.requests.values()) {
+      const s = 1 + (r.scale - 1) * r.weight;
+      slow = Math.min(slow, s);
+      if (r.slowPlayer) playerSlow = Math.min(playerSlow, s);
+    }
+    this.slowmo = slow;
+    const stop = this.hitStopLeft > 0 ? this.hitStopScale : 1;
+    this.scale = slow * stop;
+    if (!this.paused) {
+      this.dt = this.realDt * this.scale;
+      this.playerDt = this.realDt * playerSlow * stop;
+    }
   }
 
   /**
@@ -155,6 +188,7 @@ export class GameTime {
     // the others are, not ten clamped frames later. Single player blends on the clamped step, as it always has.
     const blend = this.gate ? Math.min(Math.max(rawSeconds, 0), 1) : real;
     let slow = 1;
+    let playerSlow = 1;
     for (const [id, r] of this.requests) {
       if (r.releasing) {
         r.weight -= r.fadeOut > 0 ? blend / r.fadeOut : 1;
@@ -167,7 +201,9 @@ export class GameTime {
         r.age += Math.min(Math.max(rawSeconds, 0), 0.25);
         if (r.age >= r.cap) r.releasing = true;
       }
-      slow = Math.min(slow, 1 + (r.scale - 1) * r.weight);
+      const s = 1 + (r.scale - 1) * r.weight;
+      slow = Math.min(slow, s);
+      if (r.slowPlayer) playerSlow = Math.min(playerSlow, s);
     }
     this.slowmo = slow;
 
@@ -180,7 +216,7 @@ export class GameTime {
 
     this.scale = slow * stop;
     this.dt = real * this.scale;
-    this.playerDt = real * stop;
+    this.playerDt = real * playerSlow * stop;
     this.elapsed += this.dt;
     this.playerElapsed += this.playerDt;
   }

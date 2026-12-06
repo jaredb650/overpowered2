@@ -54,13 +54,15 @@ describe('the katana executions switch', () => {
     }
     expect(picks(scenes, facts('downed', 'sword'))).toEqual(new Set(['stomp']));
     expect([...picks(scenes, facts('surrendered', 'sword'))].some(id => id === 'knife' || id === 'pistol' || id === 'headRip')).toBe(true);
-    expect(picks(scenes, facts('takedown', 'sword'))).toEqual(new Set(TAKEDOWN_IDS));
+    expect(picks(scenes, facts('takedown', 'sword'))).toEqual(new Set(['takedownStab', 'takedownSlit']));
+    expect(picks(scenes, { ...facts('takedown', 'sword'), type: 'brute' })).toEqual(new Set(['takedownBrute']));
   });
 
   it('off, the takedowns stay on with any weapon', () => {
     const scenes = scenesInPlay(false);
     for (const weapon of ['sword', 'knife', 'smg', 'ultramag', 'rocket', 'crowbar'] as WeaponId[]) {
-      expect(picks(scenes, facts('takedown', weapon)), weapon).toEqual(new Set(TAKEDOWN_IDS));
+      expect(picks(scenes, facts('takedown', weapon)), weapon).toEqual(new Set(['takedownStab', 'takedownSlit']));
+      expect(picks(scenes, { ...facts('takedown', weapon), type: 'brute' }), weapon).toEqual(new Set(['takedownBrute']));
     }
   });
 
@@ -72,7 +74,8 @@ describe('the katana executions switch', () => {
       expect(got.size, state).toBeGreaterThan(0);
       for (const id of got) expect(KATANA_IDS, `${state}: ${id}`).toContain(id);
     }
-    expect(picks(scenes, facts('takedown', 'sword'))).toEqual(new Set(TAKEDOWN_IDS));
+    expect(picks(scenes, facts('takedown', 'sword'))).toEqual(new Set(['takedownStab', 'takedownSlit']));
+    expect(picks(scenes, { ...facts('takedown', 'sword'), type: 'brute' })).toEqual(new Set(['takedownBrute']));
     // Any other weapon never sees a katana scene, on or off.
     for (const state of STATES) for (const id of picks(scenes, facts(state, 'smg'))) expect(id.startsWith('katana')).toBe(false);
   });

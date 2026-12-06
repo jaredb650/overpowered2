@@ -8,8 +8,12 @@ import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKin
 import { toldKill, type DamageResult, type EnemyInstance, type ExplosionSpec, type MissileTarget, type ProjectileSpec, type ProjectileTrail, type ShotSpec, type Team } from '../core/gameplay';
 import { clamp, rand } from '../core/math';
 import type { GoreRegion } from '../characters/rig';
-import type { Combat } from './Combat';
+import type { Combat, GuardResult } from './Combat';
 import { EXPLOSIONS, SHAPED_CHARGE, SURFACE_SOUND, TUNING } from './data';
+import { KATANA_RICOCHET } from './melee/data';
+import { cutPoint, guardCovers } from './melee/deflect';
+import { resolveRicochetDirection, tankShellReturnDirection } from './melee/ricochet';
+import { deflectFx } from './melee/show';
 import { closestSegmentPoints } from './geometry';
 import { damageKept, loadBudget, makeBudget, passBody, passWall, wallExit, type Budget } from './penetration';
 import { retarget, turnToward, weave } from './swarm';
@@ -31,6 +35,7 @@ import { isGuest } from '../core/coop';
 import { ArcStormPool } from './lanceArcStorm';
 import { ImplosionPool } from './lanceImplosion';
 import { LANCE_MODS, type LanceComboVariant } from './lanceMods';
+import { shieldBlocksAngleAndRegion } from '../enemies/shieldRules';
 
 const MAX_PROJECTILES = 256;
 /** Seconds a planted charge that lost its hold has to land again before it goes off where it is. */
@@ -129,6 +134,10 @@ export interface Projectile {
   stuckNormal: THREE.Vector3;
   /** Milkor MGL sticky bomb: adheres to world geometry or enemies and awaits remote/swap detonation. */
   sticky: boolean;
+  /** Enemy this sticky charge is planted on (satchel/MGL), its uid, and whether it landed on an active frontal shield. */
+  stuckEnemy: EnemyInstance | null;
+  stuckEnemyUid: number;
+  stuckOnShield: boolean;
   /** A vehicle charge whose remote detonation is resolved on the host. */
   vehicleSticky: boolean;
   popPending: boolean;
@@ -236,6 +245,12 @@ export interface Projectile {
   tripEnd: THREE.Vector3;
   tripDir: THREE.Vector3;
   tripLen: number;
+  /** Who fired this projectile (e.g. enemy tank for `tank_cannon`), so katana deflection sends tank shells back at them. */
+  shooter: MissileTarget | null;
+  /** Where this projectile was spawned from (fallback return point if shooter is unavailable). */
+  spawnOrigin: THREE.Vector3;
+  /** Co-op host: lobby id of remote player who deflected this projectile, so damage and kills credit to them. */
+  creditOwner: string | null;
 }
 
 function createProjectile(): Projectile {
@@ -245,7 +260,8 @@ function createProjectile(): Projectile {
     trail: 'none', ringClock: 0, smokeClock: 0, lastTrail: new THREE.Vector3(),
     visualOffset: new THREE.Vector3(), visualHold: 0, whizzed: false, resting: false, spin: 0,
     gib: false, severMult: 1, force: 0, headshotMult: 2, killStop: 0,
-    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false, beeps: 0, blink: 0,
+    stuckBone: null, hold: new Hold(), stuckLocal: new THREE.Vector3(), stuckAxis: new THREE.Vector3(), stuckNormal: new THREE.Vector3(), sticky: false,
+    stuckEnemy: null, stuckEnemyUid: 0, stuckOnShield: false, beeps: 0, blink: 0,
     vehicleSticky: false, popPending: false,
     explosive: false, blastRadius: 0, blastDamage: 0, blastKind: 'rocket', blastInstakill: false,
     blastSelf: undefined, blastPush: undefined, pinned: false, lastHit: -1,
@@ -257,6 +273,7 @@ function createProjectile(): Projectile {
     lanceMod: null, arcClock: 0, prevPosition: new THREE.Vector3(), noCombo: false,
     tandem: false, tandemFired: false, bunker: false, bunkerBreached: false,
     tripwire: false, tripArmed: false, tripEnd: new THREE.Vector3(), tripDir: new THREE.Vector3(), tripLen: 0,
+    shooter: null, spawnOrigin: new THREE.Vector3(), creditOwner: null,
     helix: null, helixData: { phase: 0, reach: 0, radius: 0, pitch: 0, startRadius: 0, convergence: 0 }, helixTravel: 0, helixRight: new THREE.Vector3(), helixUp: new THREE.Vector3(), helixOffset: new THREE.Vector3(),
   };
 }
@@ -310,6 +327,23 @@ export class Projectiles {
     scale: undefined as number | undefined, shake: undefined as number | undefined,
     cosmetic: undefined as boolean | undefined, mirrored: undefined as boolean | undefined, throwTag: undefined as number | undefined,
     worldObject: undefined as boolean | undefined,
+  };
+  private readonly deflectCut = new THREE.Vector3();
+  private readonly deflectDir = new THREE.Vector3();
+  private readonly deflectVel = new THREE.Vector3();
+  private readonly remoteDeflectCut = new THREE.Vector3();
+  private readonly remoteDeflectFwd = new THREE.Vector3();
+  private readonly deflectBlast: ExplosionSpec = {
+    radius: 0, damage: 0, kind: 'rocket', source: 'sword_ricochet', team: 'player', selfDamage: 0,
+  };
+  private readonly deflectSpec: ProjectileSpec = {
+    origin: this.deflectCut,
+    velocity: this.deflectVel,
+    kind: 'rocket',
+    team: 'player',
+    damage: 0,
+    source: 'sword_ricochet',
+    explosion: this.deflectBlast,
   };
 
   readonly wp: WpCloud;
@@ -473,12 +507,18 @@ export class Projectiles {
     p.laser = spec.laser ?? ROCKET_LASER;
     p.tag = spec.tag ?? 0;
     p.sticky = spec.sticky ?? false;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.vehicleSticky = false;
     p.popPending = false;
     // Lance ball mods only ever apply to Lance plasma balls (defense in depth against shared-spec leaks).
     p.lanceMod = p.kind === 'plasma' && p.source === 'lance' ? (spec.lanceMod ?? null) : null;
     p.arcClock = 0;
     p.prevPosition.copy(spec.origin);
+    p.spawnOrigin.copy(spec.origin);
+    p.shooter = spec.shooter ?? null;
+    p.creditOwner = spec.creditOwner ?? null;
     p.noCombo = spec.noCombo === true;
     p.airburstDist = spec.airburstDist ?? 0;
     p.traveled = 0;
@@ -523,7 +563,12 @@ export class Projectiles {
     p.netId = 0;
     // A pooled missile must not keep a dead enemy reachable.
     p.target = null;
+    p.shooter = null;
+    p.creditOwner = null;
     p.stuckBone = null;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.hold.clear();
     p.sticky = false;
     p.throughWall = false;
@@ -620,7 +665,10 @@ export class Projectiles {
       p.live = false;
       return;
     }
-    if (p.explosive) this.explode(p, undefined);
+    if (p.explosive) {
+      if (p.sticky) this.shatterStuckShield(p);
+      this.explode(p, undefined);
+    }
     p.live = false;
   }
 
@@ -1032,11 +1080,18 @@ export class Projectiles {
     o.killStop = p.killStop;
     o.charge = p.explosive && !p.sticky ? SHAPED_CHARGE[p.blastKind] : undefined;
     o.pierces = p.armorPiercing;
+    if (p.kind === 'plasma') o.shieldMode = 'lanceTap';
+    else if (p.explosive && !p.sticky && p.kind !== 'stake') o.shieldMode = 'directBlast';
     // Tandem precursor just stripped the target's plates/shield: preserve the shaped-charge direct multiplier on the main warhead.
     const chargeMult = forceCharge && o.charge ? o.charge.direct : 1;
     o.bossDamage = p.bossDamage !== undefined ? p.bossDamage * chargeMult : undefined;
     o.throughWall = p.throughWall;
-    return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
+    const owner = p.creditOwner;
+    const world = owner ? this.ctx.coop?.world : null;
+    if (!world) return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface);
+    const prev = world.creditAs(owner);
+    try { return combat.strike(enemy, point, normal, dir, bone, region, p.damage * chargeMult, o, surface); }
+    finally { world.creditAs(prev); }
   }
 
   private hitEnemy(
@@ -1066,7 +1121,8 @@ export class Projectiles {
       return;
     }
     if (p.sticky) {
-      this.stickCharge(p, point, normal, enemy, bone);
+      const onShield = res.blocked && (enemy as { shield?: boolean }).shield === true;
+      this.stickCharge(p, point, normal, enemy, bone, null, onShield);
       return;
     }
     if (p.explosive) this.explode(p, undefined);
@@ -1210,7 +1266,14 @@ export class Projectiles {
     const remoteHit = c.coop?.world?.enemyRay(p.position, end, p.explosive ? 0 : p.damage, p.source, false);
     if (remoteHit) {
       p.position.copy(remoteHit);
-      if (p.explosive) this.explode(p, undefined);
+      const rg = p.explosive ? c.coop?.world?.lastRemoteGuard : null;
+      if (rg && rg.hit) {
+        this.remoteDeflectCut.copy(rg.cut);
+        this.remoteDeflectFwd.copy(rg.forward);
+        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, rg.id);
+      } else if (p.explosive) {
+        this.explode(p, undefined);
+      }
       p.live = false;
       return true;
     }
@@ -1228,7 +1291,11 @@ export class Projectiles {
       }
       const guard = inVehicle ? 'none' : this.combat.guard(dir, p.damage, { armorPiercing: p.armorPiercing, explosive: p.explosive });
       if (guard !== 'none') {
-        this.combat.deflected(p.position, dir, p.damage, guard);
+        if (p.explosive && c.weapons?.current === 'sword') {
+          this.deflectExplosive(p, dir, guard);
+        } else {
+          this.combat.deflected(p.position, dir, p.damage, guard);
+        }
         p.live = false;
         return true;
       }
@@ -1245,6 +1312,186 @@ export class Projectiles {
       c.audio.play('bullet_whizz', { position: this.w.copy(p.position).lerp(end, hit.s), volume: 0.8, pitchJitter: 0.1 });
     }
     return false;
+  }
+
+  private static isTankShell(p: Projectile): boolean {
+    return p.source === 'tank_cannon' || (p.kind === 'shell' && p.shooter !== null);
+  }
+
+  private static deflectBlastKind(p: Projectile): ExplosionKind {
+    if (p.blastKind !== 'enemy') return p.blastKind;
+    if (p.kind === 'shell') return 'shell';
+    if (p.kind === 'grenade') return 'grenade';
+    return 'rocket';
+  }
+
+  /** Local katana guard deflection of an incoming explosive projectile or tank shell. Always deflects as a live player projectile. */
+  private deflectExplosive(p: Projectile, incomingDir: THREE.Vector3, guard: GuardResult): void {
+    const cut = this.combat.katanaDeflectVisual(p.position, incomingDir, guard, true, this.deflectCut);
+    if (!cut) return;
+    this.spawnDeflectedExplosive(p, cut, this.ctx.player.forward, guard === 'parry', null);
+  }
+
+  /** Host-authoritative katana guard deflection for a remote co-op guest holding katana guard. */
+  private deflectExplosiveRemote(
+    p: Projectile,
+    incomingDir: THREE.Vector3,
+    cut: THREE.Vector3,
+    forward: THREE.Vector3,
+    ownerId: string,
+  ): void {
+    const c = this.ctx;
+    deflectFx(c, cut, incomingDir, false, false);
+    c.audio.play('sword_deflect', { position: cut, volume: 0.85, pitchJitter: 0.08 });
+    c.audio.play(KATANA_RICOCHET.ricochetSound, { position: cut, volume: KATANA_RICOCHET.ricochetVolume, pitchJitter: 0.12 });
+    c.coop?.world?.enemySound(KATANA_RICOCHET.ricochetSound, cut);
+    this.deflectCut.copy(cut);
+    this.spawnDeflectedExplosive(p, this.deflectCut, forward, false, ownerId);
+  }
+
+  private spawnDeflectedExplosive(
+    p: Projectile,
+    origin: THREE.Vector3,
+    forward: THREE.Vector3,
+    isParry: boolean,
+    creditOwner: string | null,
+  ): void {
+    const tank = Projectiles.isTankShell(p);
+    let returnTarget: MissileTarget | null = null;
+    let aimedTarget: EnemyInstance | null = null;
+    if (tank) {
+      tankShellReturnDirection(origin, p.shooter, p.spawnOrigin, forward, this.deflectDir);
+      if (p.shooter && p.shooter.alive) returnTarget = p.shooter;
+    } else if (isParry) {
+      this.deflectDir.copy(forward).normalize();
+    } else {
+      const outcome = resolveRicochetDirection(this.ctx, origin, forward, this.deflectDir);
+      aimedTarget = outcome.target;
+    }
+
+    const speed = Math.max(p.velocity.length(), KATANA_RICOCHET.minExplosiveSpeed);
+    this.deflectVel.copy(this.deflectDir).multiplyScalar(speed);
+    if (!tank && p.gravity > 0) {
+      if (aimedTarget) {
+        const dist = origin.distanceTo(aimedTarget.center);
+        const flight = dist / Math.max(1, speed);
+        this.deflectVel.y += Math.min(0.5 * p.gravity * flight, speed * 0.65);
+      } else if (p.kind === 'grenade' && this.deflectVel.y < 2.5) {
+        this.deflectVel.y = 2.5;
+      }
+    }
+
+    // Step slightly clear of the player's capsule along the launch direction unless blocked by a nearby wall.
+    if (!this.solidAhead(origin, this.deflectDir, 0.25)) {
+      origin.addScaledVector(this.deflectDir, 0.18);
+    }
+
+    const src = isParry ? 'sword_deflect' : 'sword_ricochet';
+    const blast = this.deflectBlast;
+    blast.radius = p.blastRadius;
+    blast.damage = p.blastDamage;
+    blast.kind = Projectiles.deflectBlastKind(p);
+    blast.source = src;
+    blast.team = 'player';
+    blast.instakill = p.blastInstakill;
+    blast.selfDamage = 0;
+    blast.playerPush = p.blastPush;
+    blast.scale = p.blastScale;
+    blast.shake = p.blastShake;
+    blast.mirrored = undefined;
+    blast.throwTag = undefined;
+
+    const spec = this.deflectSpec;
+    spec.origin = origin;
+    spec.velocity = this.deflectVel;
+    spec.kind = p.kind;
+    spec.team = 'player';
+    spec.damage = Math.max(p.damage, KATANA_RICOCHET.minDamage);
+    spec.bossDamage = p.bossDamage;
+    spec.source = src;
+    spec.gravity = p.gravity;
+    const fuse = p.kind === 'grenade' || p.fuse > 0 ? Math.max(p.fuse, KATANA_RICOCHET.minDeflectFuse) : undefined;
+    spec.fuse = fuse;
+    spec.lifetime = Math.max(p.life, KATANA_RICOCHET.minDeflectLife, fuse !== undefined ? fuse + 1 : 0);
+    spec.homing = 0;
+    spec.trail = p.trail;
+    spec.size = p.size;
+    spec.tracer = 'heavy';
+    spec.gib = p.gib;
+    spec.severMult = p.severMult;
+    spec.force = Math.max(p.force, KATANA_RICOCHET.force);
+    spec.headshotMult = p.headshotMult;
+    spec.killStop = p.killStop;
+    spec.armorPiercing = p.armorPiercing || tank;
+    spec.target = returnTarget;
+    spec.turnRate = returnTarget ? KATANA_RICOCHET.tankReturnTurnRate : 0;
+    spec.steerDelay = 0;
+    spec.weave = 0;
+    spec.accel = 0;
+    spec.topSpeed = 0;
+    spec.wired = false;
+    spec.flak = false;
+    spec.sticky = false;
+    spec.wp = false;
+    spec.cluster = false;
+    spec.thermo = false;
+    spec.tandem = false;
+    spec.bunker = false;
+    spec.tripwire = false;
+    spec.aerialCluster = false;
+    spec.thermobaric = false;
+    spec.bomb = false;
+    spec.napalm = false;
+    spec.chute = false;
+    spec.airburstDist = undefined;
+    spec.quiver = undefined;
+    spec.helix = undefined;
+    spec.lanceMod = undefined;
+    spec.visualFrom = undefined;
+    spec.cosmetic = false;
+    spec.ghost = false;
+    spec.tag = 0;
+    spec.shooter = null;
+    spec.creditOwner = creditOwner;
+    spec.explosion = blast;
+    this.combat.spawnProjectile(spec);
+  }
+
+  /** Checks whether a thrown enemy grenade flying along `dir` over `len` hits a katana-guarding local or remote player. */
+  private deflectGrenadeStep(p: Projectile, dir: THREE.Vector3, len: number): boolean {
+    const c = this.ctx;
+    const end = this.end.copy(p.position).addScaledVector(dir, len);
+    const hitR = PLAYER_RADIUS + GRENADE_RADIUS;
+    const hitR2 = hitR * hitR;
+
+    // Co-op host: check guarding remote teammates first.
+    const remotes = c.coop?.hosting ? c.coop.remotes : undefined;
+    if (remotes && remotes.size > 0) {
+      for (const [id, remote] of remotes) {
+        if (!remote.guardUp || remote.watcher.holding !== 'sword') continue;
+        const pos = remote.char.root.position;
+        const hit = closestSegmentPoints(p.position, end, pos, remote.eye);
+        if (hit.dist2 >= hitR2) continue;
+        if (!guardCovers(dir, remote.forward, remote.watcher.has('swordEnergy'))) continue;
+        p.position.lerp(end, hit.s);
+        cutPoint(p.position, dir, remote.eye, remote.forward, this.remoteDeflectCut);
+        this.remoteDeflectFwd.copy(remote.forward);
+        this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, id);
+        p.live = false;
+        return true;
+      }
+    }
+
+    const player = c.player;
+    if (!player.alive || c.weapons?.current !== 'sword' || (player.parked && player.interceptor !== null)) return false;
+    const hit = closestSegmentPoints(p.position, end, player.position, player.eye);
+    if (hit.dist2 >= hitR2) return false;
+    const guard = this.combat.guard(dir, p.blastDamage || p.damage, { armorPiercing: p.armorPiercing, explosive: true });
+    if (guard === 'none') return false;
+    p.position.lerp(end, hit.s);
+    this.deflectExplosive(p, dir, guard);
+    p.live = false;
+    return true;
   }
 
   private hitWorld(p: Projectile, wall: RayHit): void {
@@ -1292,7 +1539,17 @@ export class Projectiles {
         if (p.explosive) {
           if (p.tandem && !p.tandemFired) this.tandemPrecursor(p, wall.point, this.dir, null);
           const src = p.tandem ? 'rocket_tandem' : p.source;
-          if (p.team === 'player' && !p.cosmetic) c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, src);
+          if (p.team === 'player' && !p.cosmetic) {
+            const owner = p.creditOwner;
+            const world = owner ? c.coop?.world : null;
+            if (world) {
+              const prev = world.creditAs(owner);
+              try { c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, src); }
+              finally { world.creditAs(prev); }
+            } else {
+              c.enemies.vehicles?.direct(wall.collider, wall.point, p.damage, p.blastKind, src);
+            }
+          }
           this.explode(p, wall.normal);
         }
     }
@@ -1352,6 +1609,7 @@ export class Projectiles {
     o.force = 4;
     o.pierces = true;
     o.quiet = true;
+    o.shieldMode = 'directBlast';
     if (direct && direct.alive) {
       this.combat.strike(direct, center, back, dir, undefined, 'chest', t.precursorDamage, o);
     }
@@ -1368,6 +1626,7 @@ export class Projectiles {
       o2.force = 4;
       o2.pierces = true;
       o2.quiet = true;
+      o2.reach = Math.max(0.01, dist / t.precursorRadius);
       this.combat.strike(e, e.center, back, to, undefined, 'chest', t.precursorDamage, o2);
     }
     this.tripTargets.length = 0;
@@ -1581,7 +1840,7 @@ export class Projectiles {
    */
   private stickCharge(
     p: Projectile, point: THREE.Vector3, normal: THREE.Vector3, enemy: EnemyInstance | null, bone: number | undefined,
-    collider: RAPIER.Collider | null = null,
+    collider: RAPIER.Collider | null = null, onShield = false,
   ): void {
     const c = this.ctx;
     p.resting = true;
@@ -1597,6 +1856,9 @@ export class Projectiles {
     p.velocity.copy(out).multiplyScalar(0.01);
     p.stuckNormal.copy(enemy ? this.v.set(0, 0, 0) : out);
     p.stuckBone = null;
+    p.stuckEnemy = enemy;
+    p.stuckEnemyUid = enemy ? enemy.uid : 0;
+    p.stuckOnShield = onShield;
     const h = p.hold;
     h.clear();
     if (enemy) {
@@ -1710,6 +1972,9 @@ export class Projectiles {
     p.velocity.copy(p.hold.velocity);
     p.hold.clear();
     p.hold.dropped = true;
+    p.stuckEnemy = null;
+    p.stuckEnemyUid = 0;
+    p.stuckOnShield = false;
     p.stuckNormal.set(0, 0, 0);
     p.life = DROP_LIFE;
     p.lastHit = -1;
@@ -1868,7 +2133,34 @@ export class Projectiles {
       if (p.team === 'player') {
         const hit = c.enemies.raycast(p.position, dir, len);
         if (hit) {
-          // A frag to the face goes off there and then: bouncing off a target feels like a bug.
+          const shielded = hit.enemy as EnemyInstance & { shield?: boolean; shieldBroken?: number; downed?: boolean };
+          if (
+            shielded.shield
+            && !(shielded.shieldBroken && shielded.shieldBroken > 0)
+            && !shielded.downed
+            && shieldBlocksAngleAndRegion(hit.enemy.yaw, dir.x, dir.y, dir.z, hit.region)
+          ) {
+            // Thrown grenades bounce off active frontal riot shields like off a wall and keep their normal fuse running.
+            const travel = Math.max(0, hit.distance - GRENADE_RADIUS);
+            p.position.addScaledVector(dir, travel);
+            left -= travel / speed;
+            const n = this.w.set(Math.sin(hit.enemy.yaw), 0.1, Math.cos(hit.enemy.yaw)).normalize();
+            // Step clear along the shield outward normal so the next bounce iteration cannot re-hit the same capsule.
+            p.position.addScaledVector(n, GRENADE_RADIUS * 0.6);
+            const into = p.velocity.dot(n);
+            if (into < 0) {
+              p.velocity.addScaledVector(n, -into);
+              p.velocity.multiplyScalar(TUNING.grenade.friction);
+              p.velocity.addScaledVector(n, -into * TUNING.grenade.restitution);
+            } else {
+              p.velocity.addScaledVector(n, 2.5);
+            }
+            c.audio.play('riot_shield_hit', { position: p.position, volume: 0.78, pitch: 1.08, pitchJitter: 0.08 });
+            if (-into > 1.2) c.audio.play('grenade_bounce', { position: p.position, volume: clamp(-into / 10, 0.3, 1), pitchJitter: 0.08 });
+            c.fx.sparks?.(hit.point, n, 8, 0xffe0a0);
+            continue;
+          }
+          // A frag to the bare body goes off there and then: bouncing off a target feels like a bug.
           p.position.copy(hit.point);
           this.explode(p, undefined);
           p.live = false;
@@ -1877,6 +2169,7 @@ export class Projectiles {
       }
       // A Bulwark wall stops a thrown enemy grenade from its front: it goes off on the face, the wall pays for it.
       if (p.team === 'enemy' && this.shieldStop(p, dir, len)) return;
+      if (p.team === 'enemy' && !p.cosmetic && p.explosive && this.deflectGrenadeStep(p, dir, len)) return;
       const hasInto = typeof c.physics.raycastInto === 'function';
       const wall = hasInto
         ? (c.physics.raycastInto(p.position, dir, reach, CG.World, this.wallHit) ? this.wallHit : null)
@@ -2114,6 +2407,14 @@ export class Projectiles {
       return;
     }
 
+    const owner = p.creditOwner;
+    const world = owner ? this.ctx.coop?.world : null;
+    if (world) {
+      const prev = world.creditAs(owner);
+      try { this.combat.explode(at, b); }
+      finally { world.creditAs(prev); }
+      return;
+    }
     this.combat.explode(at, b);
   }
 
@@ -2512,11 +2813,26 @@ export class Projectiles {
       if (p.vehicleSticky && p.resting) this.ride(p, 0);
       // Mark dead before exploding so re-entrant chain blasts cannot detonate this sticky twice.
       p.live = false;
+      this.shatterStuckShield(p);
       this.explode(p, p.stuckNormal.lengthSq() > 0 ? p.stuckNormal : undefined);
       const at = this.live.indexOf(p);
       if (at >= 0) this.retire(at);
     }
     return count;
+  }
+
+  /** Shatters an enemy's active riot shield when a satchel or sticky MGL charge sitting on it detonates. */
+  private shatterStuckShield(p: Projectile): void {
+    if (p.cosmetic || p.ghost || p.kind === 'plasma' || !p.stuckOnShield) return;
+    const e = p.stuckEnemy;
+    if (!e || !e.alive || e.uid !== p.stuckEnemyUid) return;
+    if (!(e as { shield?: boolean }).shield) return;
+    const into = this.w.set(-Math.sin(e.yaw), 0, -Math.cos(e.yaw));
+    const o = this.combat.strikeOptions('explosive', p.source);
+    o.shieldMode = 'directBlast';
+    o.quiet = true;
+    o.force = 0;
+    this.combat.strike(e, p.position, UP, into, undefined, 'chest', 0.01, o);
   }
 
   /** Silently removes sticky bombs (and planted tripwires on full reset) without detonating or dealing damage. */

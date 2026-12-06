@@ -171,7 +171,7 @@ export class SoundBank {
 
   private storeSample(def: SoundDef, decoded: readonly AudioBuffer[]): void {
     const sound = this.sounds.get(def.id)!;
-    const buffers = def.loop
+    const buffers = def.loop || def.keepStart
       ? [...decoded]
       : decoded.map(b => {
           const trimmed = trimSilence(b);

@@ -970,4 +970,146 @@ describe('katana slice anatomical cavities & separation barriers (Range Trooper)
     c1.root.removeFromParent();
     cm.root.removeFromParent();
   });
+
+  it('stamps anatomical vertebrae on both halves for chest, waist, neck (posterior to airways), moderate & steep diagonals, and skips limbs, grazes, and machines', () => {
+    const c = spawnTrooper(0, 0);
+    // Lift arms outward slightly so pure torso slices cleanly match combat framing.
+    c.bones[B.upperArmL]!.rotation.set(0.05, 0, 0.42);
+    c.bones[B.upperArmR]!.rotation.set(0.05, 0, -0.42);
+    c.root.updateMatrixWorld(true);
+
+    const hips = bonePos(c, B.hips);
+    const spine = bonePos(c, B.spine);
+    const chest = bonePos(c, B.chest);
+    const neck = bonePos(c, B.neck);
+    const head = bonePos(c, B.head);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const inspectCapPalette = (side: { geometry: THREE.BufferGeometry; origin: THREE.Vector3 }) => {
+      const capGroup = side.geometry.groups.find(g => g.materialIndex === 1);
+      const col = side.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+      const idx = side.geometry.getIndex();
+      let ivory = 0, darkCanal = 0, marrow = 0, disc = 0;
+      if (!capGroup || !col || !idx) return { ivory, darkCanal, marrow, disc };
+      const seen = new Set<number>();
+      for (let i = capGroup.start; i < capGroup.start + capGroup.count; i++) {
+        const vi = idx.getX(i);
+        if (seen.has(vi)) continue;
+        seen.add(vi);
+        const r = col.getX(vi), g = col.getY(vi), b = col.getZ(vi);
+        // Warm ivory cortical bone / creamy spinal cord (capMeatMask == 0).
+        if (r > 0.78 && g > 0.70 && b > 0.48 && (r - Math.max(g, b)) <= 0.145) ivory++;
+        // Deep dark recessed vertebral foramen / spinal canal.
+        else if (r < 0.04 && g < 0.015 && b < 0.015) darkCanal++;
+        // Warm dusty ochre trabecular marrow (capMeatMask == 0, cutBleedable protected b >= 0.14).
+        else if (r > 0.30 && r < 0.65 && g > 0.20 && b >= 0.14 && (r - Math.max(g, b)) <= 0.145 && r > b + 0.12) marrow++;
+        // Cool pale blue-white intervertebral fibrocartilage discs.
+        else if (b > 0.58 && b > r + 0.06 && g > 0.50) disc++;
+      }
+      return { ivory, darkCanal, marrow, disc };
+    };
+
+    // 1) Horizontal chest (thoracic axial butterfly on BOTH above and below trunk halves).
+    const chestPt = new THREE.Vector3(0, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), 0);
+    const rChest = cutTrooperDirect(c, chestPt, up);
+    const chestAboveV = rChest.above.filter(s => s.hasVertebra);
+    const chestBelowV = rChest.below.filter(s => s.hasVertebra);
+    expect(chestAboveV.length).toBe(1);
+    expect(chestBelowV.length).toBe(1);
+    expect(chestBelowV[0]!.vertebraRegion).toBe('thoracic');
+    expect(chestBelowV[0]!.vertebraMode).toBe('axial');
+    expect(chestBelowV[0]!.vertebraTris).toBeGreaterThanOrEqual(180);
+    const cPal = inspectCapPalette(chestBelowV[0]!);
+    expect(cPal.ivory).toBeGreaterThan(20);
+    expect(cPal.darkCanal).toBeGreaterThan(8);
+    expect(cPal.marrow).toBeGreaterThan(10);
+
+    // 2) Horizontal waist (lumbar axial butterfly on BOTH halves).
+    const waistPt = new THREE.Vector3(0, THREE.MathUtils.lerp(hips.y, spine.y, 0.50), 0);
+    const rWaist = cutTrooperDirect(c, waistPt, up);
+    expect(rWaist.above.filter(s => s.hasVertebra).length).toBe(1);
+    expect(rWaist.below.filter(s => s.hasVertebra).length).toBe(1);
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraRegion).toBe('lumbar');
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraMode).toBe('axial');
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraTris).toBeGreaterThanOrEqual(200);
+
+    // 3) Horizontal neck (cervical axial butterfly strictly posterior to trachea + esophagus lumens, zero overlap).
+    const neckPt = new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.36), 0);
+    const neckCav = buildCavityOptions(c).cavity;
+    const rNeck = cutTrooperDirect(c, neckPt, up);
+    const neckBelow = rNeck.below.find(s => s.hasVertebra)!;
+    expect(neckBelow).toBeDefined();
+    expect(rNeck.above.some(s => s.hasVertebra)).toBe(true);
+    expect(neckBelow.vertebraRegion).toBe('cervical');
+    expect(neckBelow.vertebraMode).toBe('axial');
+    // Esophagus is the posterior-most airway; cervical ivory vertices (z < esophagus back edge) must not enter airway disks.
+    const pos = neckBelow.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const col = neckBelow.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const ox = neckBelow.origin.x, oz = neckBelow.origin.z;
+    const esoph = neckCav.airways![1]!;
+    let cervicalIvoryCount = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      if (r > 0.80 && g > 0.72 && b < 0.62 && b > 0.48) {
+        const wz = pos.getZ(i) + oz;
+        const wx = pos.getX(i) + ox;
+        if (Math.abs(wx - esoph.center.x) < 0.04) {
+          cervicalIvoryCount++;
+          expect(wz).toBeLessThan(esoph.center.z - esoph.rz);
+        }
+      }
+    }
+    expect(cervicalIvoryCount).toBeGreaterThan(20);
+
+    // 4) Moderate ~45° diagonal torso cut -> axial-oblique butterfly.
+    const diagPt = new THREE.Vector3(0, THREE.MathUtils.lerp(spine.y, chest.y, 0.35), 0);
+    const rDiag45 = cutTrooperDirect(c, diagPt, new THREE.Vector3(0.62, 0.77, 0.10));
+    expect(rDiag45.above.some(s => s.hasVertebra && s.vertebraMode === 'axial')).toBe(true);
+    expect(rDiag45.below.some(s => s.hasVertebra && s.vertebraMode === 'axial')).toBe(true);
+
+    // 5) Steep shoulder-to-hip diagonal (|n·tangent| < 0.42) -> longitudinal stacked bodies + cool blue-white discs + cord!
+    const rDiagSteep = cutTrooperDirect(c, diagPt, new THREE.Vector3(0.92, 0.34, 0.06));
+    const steepBelow = rDiagSteep.below.find(s => s.hasVertebra)!;
+    expect(steepBelow).toBeDefined();
+    expect(rDiagSteep.above.some(s => s.hasVertebra && s.vertebraMode === 'longitudinal')).toBe(true);
+    expect(steepBelow.vertebraMode).toBe('longitudinal');
+    const sPal = inspectCapPalette(steepBelow);
+    expect(sPal.ivory).toBeGreaterThan(16);
+    expect(sPal.disc).toBeGreaterThan(12);
+    expect(sPal.darkCanal).toBeGreaterThan(6);
+
+    // 6) Pure limb cut (thigh) & grazing front-pec vertical cut miss the spine -> hasVertebra === false.
+    const rThigh = cutTrooperDirect(c, new THREE.Vector3(0, hips.y - 0.18, 0), up);
+    expect([...rThigh.above, ...rThigh.below].every(s => !s.hasVertebra)).toBe(true);
+    const rFrontGraze = cutTrooperDirect(c, new THREE.Vector3(0, chestPt.y, 0.115), new THREE.Vector3(0, 0, 1));
+    expect([...rFrontGraze.above, ...rFrontGraze.below].every(s => !s.hasVertebra)).toBe(true);
+
+    // 7) Exact translation invariance at (12, 0, -7) for both axial & steep longitudinal cuts.
+    const cShift = spawnTrooper(12, -7);
+    cShift.bones[B.upperArmL]!.rotation.set(0.05, 0, 0.42);
+    cShift.bones[B.upperArmR]!.rotation.set(0.05, 0, -0.42);
+    cShift.root.updateMatrixWorld(true);
+    const rChestShift = cutTrooperDirect(cShift, chestPt.clone().add(new THREE.Vector3(12, 0, -7)), up);
+    expect(rChestShift.below.find(s => s.hasVertebra)!.vertebraTris).toBe(chestBelowV[0]!.vertebraTris);
+    const rSteepShift = cutTrooperDirect(cShift, diagPt.clone().add(new THREE.Vector3(12, 0, -7)), new THREE.Vector3(0.92, 0.34, 0.06));
+    const steepShiftBelow = rSteepShift.below.find(s => s.hasVertebra)!;
+    expect(steepShiftBelow.vertebraMode).toBe('longitudinal');
+    expect(steepShiftBelow.vertebraRegion).toBe(steepBelow.vertebraRegion);
+    expect(steepShiftBelow.capArea).toBeCloseTo(steepBelow.capArea, 3);
+    // Float32 world-space skin baking at (12, -7) can shift a boundary quad by ~1 ULP (<= 4 tris); exact equality is covered in cut.test.ts.
+    expect(Math.abs((steepShiftBelow.vertebraTris ?? 0) - (steepBelow.vertebraTris ?? 0))).toBeLessThanOrEqual(4);
+
+    // 8) Machine cut never receives organic vertebrae.
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cm = spawnTrooper(-4, 0);
+    const pm = new THREE.Vector3(-4, chestPt.y, 0);
+    const machHalves = gore.sliced.cut(cm, pm, up, makeDamage(pm), 0, true);
+    expect(machHalves.every(h => !h.side.hasVertebra && (h.side.vertebraTris ?? 0) === 0)).toBe(true);
+
+    gore.clear();
+    c.root.removeFromParent();
+    cShift.root.removeFromParent();
+    cm.root.removeFromParent();
+  });
 });

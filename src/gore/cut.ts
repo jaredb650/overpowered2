@@ -82,6 +82,27 @@ export interface AirwayLumen {
   readonly ringKind: 'cartilage' | 'mucosa';
 }
 
+export type SpineRegion = 'sacral' | 'lumbar' | 'thoracic' | 'cervical';
+
+/** Posed node along a character's anatomical vertebral column. */
+export interface SpineNode {
+  readonly pos: THREE.Vector3;
+  /** Unit anatomical right (+X) axis. */
+  readonly right: THREE.Vector3;
+  /** Unit anatomical anterior / forward (+Z) axis (body faces +forward, spinous process points -forward). */
+  readonly forward: THREE.Vector3;
+  /** Unit anatomical up (+Y) tangent along the spine. */
+  readonly up: THREE.Vector3;
+  readonly region: SpineRegion;
+}
+
+/** Posed human vertebral column spline for stamping crisp anatomical vertebra cross-sections onto cut caps. */
+export interface SpineCrossSectionSpec {
+  readonly nodes: readonly SpineNode[];
+  /** Character height scale relative to 1.85 m (`rig.height / 1.85`). */
+  readonly scale: number;
+}
+
 /**
  * Shoulder joint reference used to emit an armpit/axilla clothing/skin divider across continuous merged
  * arm+trunk loops strictly *below* the glenohumeral shoulder joint (keeping true deltoid joint cuts continuous meat).
@@ -134,11 +155,13 @@ export interface CavityOptions {
   interiorGeoLocal?: boolean;
   /** Optional neck trachea/esophagus airway lumens stamped onto solid trunk/neck cut caps. */
   airways?: readonly AirwayLumen[];
+  /** Optional posed vertebral column spline for stamping butterfly vertebrae (axial/oblique) or stacked discs + cord (steep diagonal cuts). */
+  spine?: SpineCrossSectionSpec;
   /** Optional shoulder-joint landmarks for separating continuous armpit-crease arm lobes below the shoulder joint. */
   armpits?: ArmpitInfo;
   /** Optional custom bone-index -> `BodyGroupId` table (defaults to `HumanoidBone` 0..16 mapping). */
   boneGroups?: ArrayLike<number>;
-  /** Optional offset subtracted from world-space `volumes`, `airways`, `armpits` (and `interiorGeo` if not `interiorGeoLocal`) when cutting a shifted piece. */
+  /** Optional offset subtracted from world-space `volumes`, `airways`, `spine`, `armpits` (and `interiorGeo` if not `interiorGeoLocal`) when cutting a shifted piece. */
   frameOffset?: THREE.Vector3;
 }
 
@@ -165,6 +188,14 @@ export interface CutSide {
   cavityArea?: number;
   /** True when at least one limb-vs-torso or inter-limb skin/clothing separation barrier was emitted on this piece. */
   hasBarrier?: boolean;
+  /** True when an anatomical vertebra or longitudinal spinal column cross-section was stamped onto this piece's cut face. */
+  hasVertebra?: boolean;
+  /** Primary anatomical spine region of the stamped vertebra cross-section, when `hasVertebra` is true. */
+  vertebraRegion?: SpineRegion;
+  /** Cross-section mode emitted on this piece (`'axial'` butterfly vertebra or `'longitudinal'` stacked discs + cord). */
+  vertebraMode?: 'axial' | 'longitudinal';
+  /** Number of triangles emitted by vertebra cross-section stamp(s) on this piece. */
+  vertebraTris?: number;
   /** Per-vertex flag (1 = cut-edge skin vertex or cap/collar/bevel vertex), present when cutMesh runs with keepSkinning. */
   cutLoopVertices?: Uint8Array;
 }
@@ -208,6 +239,21 @@ const BARRIER_FALLBACK = new THREE.Color(0.11, 0.14, 0.19);
 const AIRWAY_CARTILAGE = new THREE.Color(0.76, 0.68, 0.62);
 const AIRWAY_MUCOSA = new THREE.Color(0.42, 0.12, 0.13);
 const AIRWAY_LUMEN = new THREE.Color(0.022, 0.004, 0.005);
+// Vertebra cross-section linear colors — all satisfy (r - max(g, b)) <= 0.14 so op2-cut-cap leaves
+// bone/marrow/discs/cord crisp (zero meat shader warp) and b >= 0.14 on light tissues so cutBleedable keeps them readable ivory.
+const VERT_HALO = new THREE.Color(0.065, 0.004, 0.005);
+const VERT_CORTICAL = new THREE.Color(0.88, 0.79, 0.56);
+const VERT_CORTICAL_IN = new THREE.Color(0.82, 0.74, 0.52);
+const VERT_TRABECULAR = new THREE.Color(0.54, 0.41, 0.27);
+const VERT_TRABECULAR_CORE = new THREE.Color(0.37, 0.24, 0.16);
+const VERT_VEIN = new THREE.Color(0.24, 0.13, 0.09);
+const VERT_CANAL_RIM = new THREE.Color(0.055, 0.007, 0.009);
+const VERT_CANAL = new THREE.Color(0.014, 0.002, 0.003);
+const VERT_CORD_RIM = new THREE.Color(0.74, 0.68, 0.54);
+const VERT_CORD = new THREE.Color(0.90, 0.83, 0.65);
+const VERT_GREY = new THREE.Color(0.56, 0.46, 0.39);
+const VERT_DISC = new THREE.Color(0.68, 0.74, 0.82);
+const VERT_DISC_CORE = new THREE.Color(0.48, 0.55, 0.64);
 const BONE = new THREE.Color(0.98, 0.93, 0.82);
 const MARROW = new THREE.Color(0.45, 0.06, 0.05);
 const INT_BONE_CORTICAL = new THREE.Color(0.86, 0.78, 0.62);
@@ -876,6 +922,7 @@ export function cutMesh(
   for (const ch of openChains) capVertices += ch.x.length * 4;
   if (cavity?.volumes) capVertices += cavity.volumes.length * 160;
   if (cavity?.airways) capVertices += cavity.airways.length * 64;
+  if (cavity?.spine) capVertices += 320;
   const srcColor = oldCap < Infinity ? (geometry.getAttribute('color')?.array as THREE.TypedArray | undefined) ?? null : null;
   above.gather(list, capVertices, srcColor);
   below.gather(list, capVertices, srcColor);
@@ -2312,6 +2359,13 @@ function computeAnatomicalHoles(
   return result;
 }
 
+interface VertebraEntry {
+  node: number;
+  region: SpineRegion;
+  mode: 'axial' | 'longitudinal';
+  tris: number;
+}
+
 interface CapInfo {
   /** First cap index. Everything before it is skin. */
   start: number;
@@ -2324,8 +2378,559 @@ interface CapInfo {
   cavityEntries: { node: number; area: number }[];
   /** Skin vertex indices belonging to loops with an emitted skin/clothing separation barrier. */
   barrierNodes: number[];
+  /** Emitted vertebra cross-section records tied to trunk/neck skin vertices. */
+  vertebraEntries: VertebraEntry[];
   /** Unwrapped float UVs for newly emitted cap vertices when the source UV attribute is normalized (packed Uint16). */
   rawUV: Float32Array | null;
+}
+
+interface VertebraTemplate {
+  readonly region: SpineRegion;
+  readonly outX: Float64Array;
+  readonly outZ: Float64Array;
+  readonly haloX: Float64Array;
+  readonly haloZ: Float64Array;
+  readonly outTris: readonly [number, number, number][];
+  readonly bodyFrontZ: number;
+  readonly spinousPivotZ: number;
+  readonly marrowX: Float64Array;
+  readonly marrowZ: Float64Array;
+  readonly marrowCx: number;
+  readonly marrowCz: number;
+  readonly veinZ: number;
+  readonly veinR: number;
+  readonly tpMarrow: readonly [number, number, number, number, number][]; // [x0, z0, x1, z1, halfW] on right side (+x, mirrored)
+  readonly laminaMarrow: readonly [number, number, number, number, number][];
+  readonly spinousMarrow: readonly [number, number, number, number] | null; // [zFront, zBack, hwFront, hwBack]
+  readonly canalCz: number;
+  readonly canalOuterX: Float64Array;
+  readonly canalOuterZ: Float64Array;
+  readonly canalX: Float64Array;
+  readonly canalZ: Float64Array;
+  readonly cordCz: number;
+  readonly cordRx: number;
+  readonly cordRz: number;
+  readonly foramen: readonly [number, number, number] | null; // cervical transverse foramen [x, z, r] (mirrored)
+  readonly bodyHalfAP: number;
+  readonly bodyHalfW: number;
+  readonly canalAP: number;
+  readonly spinousReach: number;
+}
+
+function mirrorVertebraRight(right: readonly (readonly [number, number])[]): { xs: Float64Array; zs: Float64Array } {
+  const m = right.length;
+  const n = m * 2 - 2;
+  const xs = new Float64Array(n);
+  const zs = new Float64Array(n);
+  for (let i = 0; i < m; i++) {
+    xs[i] = right[i]![0];
+    zs[i] = right[i]![1];
+  }
+  for (let i = 1; i < m - 1; i++) {
+    const src = right[m - 1 - i]!;
+    xs[m - 1 + i] = -src[0];
+    zs[m - 1 + i] = src[1];
+  }
+  return { xs, zs };
+}
+
+function buildHaloLoop(xs: Float64Array, zs: Float64Array, pad: number): { hx: Float64Array; hz: Float64Array } {
+  const n = xs.length;
+  const hx = new Float64Array(n);
+  const hz = new Float64Array(n);
+  // Signed area tells whether loop runs CCW (+1) or CW (-1) in (x, z).
+  let area = 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    area += xs[i]! * zs[j]! - xs[j]! * zs[i]!;
+  }
+  const sgn = area >= 0 ? 1 : -1;
+  for (let i = 0; i < n; i++) {
+    const a = (i + n - 1) % n;
+    const b = (i + 1) % n;
+    let e1x = xs[i]! - xs[a]!, e1z = zs[i]! - zs[a]!;
+    let e2x = xs[b]! - xs[i]!, e2z = zs[b]! - zs[i]!;
+    const l1 = Math.hypot(e1x, e1z) || 1;
+    const l2 = Math.hypot(e2x, e2z) || 1;
+    e1x /= l1; e1z /= l1;
+    e2x /= l2; e2z /= l2;
+    // Outward right-hand normal for CCW is (ez, -ex).
+    const n1x = e1z * sgn, n1z = -e1x * sgn;
+    const n2x = e2z * sgn, n2z = -e2x * sgn;
+    let bx = n1x + n2x, bz = n1z + n2z;
+    const bl = Math.hypot(bx, bz);
+    if (bl < 1e-4) {
+      bx = n1x; bz = n1z;
+    } else {
+      bx /= bl; bz /= bl;
+    }
+    const denom = Math.max(0.55, bx * n1x + bz * n1z);
+    const step = Math.min(pad * 1.45, pad / denom);
+    hx[i] = xs[i]! + bx * step;
+    hz[i] = zs[i]! + bz * step;
+  }
+  return { hx, hz };
+}
+
+function buildCanalLoop(
+  shape: 'round' | 'triangle' | 'sacral',
+  cz: number,
+  rx: number,
+  rz: number,
+  pad = 0,
+  segs = 16,
+): { xs: Float64Array; zs: Float64Array } {
+  const xs = new Float64Array(segs);
+  const zs = new Float64Array(segs);
+  const arx = rx + pad;
+  const arz = rz + pad;
+  for (let i = 0; i < segs; i++) {
+    const a = (i / segs) * Math.PI * 2;
+    const ca = Math.cos(a);
+    const sa = Math.sin(a); // +1 anterior (+z), -1 posterior (-z)
+    let x = ca * arx;
+    let z = sa * arz;
+    if (shape === 'triangle') {
+      // Wide gently flat anterior wall facing vertebral body, smoothly rounded posterior apex.
+      const back = sa < 0 ? -sa : 0;
+      x *= 1.0 + 0.14 * Math.max(0, sa) - 0.50 * back * back;
+      z = sa > 0 ? Math.pow(sa, 0.78) * arz * 0.84 : -Math.pow(-sa, 0.92) * arz * 1.12;
+    } else if (shape === 'sacral') {
+      // Compact crescent-triangle sacral canal.
+      const back = sa < 0 ? -sa : 0;
+      x *= 1.0 - 0.42 * back * back;
+      z = sa > 0 ? sa * arz * 0.78 : sa * arz * 1.15;
+    }
+    xs[i] = x;
+    zs[i] = cz + z;
+  }
+  return { xs, zs };
+}
+
+function makeVertebraTemplate(
+  region: SpineRegion,
+  rightOutline: readonly (readonly [number, number])[],
+  rightMarrow: readonly (readonly [number, number])[],
+  cfg: {
+    marrowCz: number;
+    veinZ: number;
+    veinR: number;
+    spinousPivotZ: number;
+    tpMarrow: readonly [number, number, number, number, number][];
+    laminaMarrow: readonly [number, number, number, number, number][];
+    spinousMarrow: readonly [number, number, number, number] | null;
+    canalShape: 'round' | 'triangle' | 'sacral';
+    canalCz: number;
+    canalRx: number;
+    canalRz: number;
+    cordCz: number;
+    cordRx: number;
+    cordRz: number;
+    foramen: readonly [number, number, number] | null;
+    bodyHalfAP: number;
+    bodyHalfW: number;
+    canalAP: number;
+    spinousReach: number;
+  },
+): VertebraTemplate {
+  const { xs: outX, zs: outZ } = mirrorVertebraRight(rightOutline);
+  const { hx: haloX, hz: haloZ } = buildHaloLoop(outX, outZ, 0.0016);
+  const contour: THREE.Vector2[] = [];
+  for (let i = 0; i < outX.length; i++) contour.push(new THREE.Vector2(outX[i]!, outZ[i]!));
+  const rawTris = THREE.ShapeUtils.triangulateShape(contour, []);
+  const outTris: [number, number, number][] = rawTris.map(t => [t[0]!, t[1]!, t[2]!]);
+  const { xs: marrowX, zs: marrowZ } = mirrorVertebraRight(rightMarrow);
+  const canal = buildCanalLoop(cfg.canalShape, cfg.canalCz, cfg.canalRx, cfg.canalRz, 0, 16);
+  const canalOuter = buildCanalLoop(cfg.canalShape, cfg.canalCz, cfg.canalRx, cfg.canalRz, 0.0022, 16);
+  return {
+    region,
+    outX,
+    outZ,
+    haloX,
+    haloZ,
+    outTris,
+    bodyFrontZ: rightOutline[0]![1],
+    spinousPivotZ: cfg.spinousPivotZ,
+    marrowX,
+    marrowZ,
+    marrowCx: 0,
+    marrowCz: cfg.marrowCz,
+    veinZ: cfg.veinZ,
+    veinR: cfg.veinR,
+    tpMarrow: cfg.tpMarrow,
+    laminaMarrow: cfg.laminaMarrow,
+    spinousMarrow: cfg.spinousMarrow,
+    canalCz: cfg.canalCz,
+    canalOuterX: canalOuter.xs,
+    canalOuterZ: canalOuter.zs,
+    canalX: canal.xs,
+    canalZ: canal.zs,
+    cordCz: cfg.cordCz,
+    cordRx: cfg.cordRx,
+    cordRz: cfg.cordRz,
+    foramen: cfg.foramen,
+    bodyHalfAP: cfg.bodyHalfAP,
+    bodyHalfW: cfg.bodyHalfW,
+    canalAP: cfg.canalAP,
+    spinousReach: cfg.spinousReach,
+  };
+}
+
+const VERTEBRA_TEMPLATES: Record<SpineRegion, VertebraTemplate> = {
+  // Lumbar (waist / belly): chunky wide kidney body (~44x32 mm), broad horizontal transverse processes (±38 mm),
+  // triangular spinal canal (~16 mm), thick boxy posterior spinous process (~35 mm past canal center).
+  lumbar: makeVertebraTemplate(
+    'lumbar',
+    [
+      [0.0000, 0.0158],
+      [0.0092, 0.0154],
+      [0.0172, 0.0124],
+      [0.0222, 0.0062],
+      [0.0225, -0.0014],
+      [0.0196, -0.0086],
+      [0.0152, -0.0128],
+      [0.0138, -0.0158], // pedicle notch
+      [0.0215, -0.0168],
+      [0.0318, -0.0172],
+      [0.0372, -0.0186],
+      [0.0385, -0.0214], // transverse tip
+      [0.0366, -0.0244],
+      [0.0296, -0.0254],
+      [0.0194, -0.0248],
+      [0.0168, -0.0286], // articular shoulder
+      [0.0126, -0.0318],
+      [0.0070, -0.0346], // spinous root
+      [0.0064, -0.0434],
+      [0.0068, -0.0522], // thick boxy paddle
+      [0.0046, -0.0554],
+      [0.0000, -0.0562],
+    ],
+    [
+      [0.0000, 0.0118],
+      [0.0078, 0.0114],
+      [0.0144, 0.0088],
+      [0.0184, 0.0038],
+      [0.0184, -0.0022],
+      [0.0156, -0.0078],
+      [0.0102, -0.0106],
+      [0.0048, -0.0102],
+      [0.0000, -0.0094], // kidney posterior concavity facing canal
+    ],
+    {
+      marrowCz: 0.0012,
+      veinZ: -0.0052,
+      veinR: 0.0022,
+      spinousPivotZ: -0.034,
+      tpMarrow: [[0.0172, -0.0208, 0.0338, -0.0213, 0.0019]],
+      laminaMarrow: [[0.0136, -0.0252, 0.0084, -0.0308, 0.0014]],
+      spinousMarrow: [-0.0358, -0.0512, 0.0029, 0.0030],
+      canalShape: 'triangle',
+      canalCz: -0.0215,
+      canalRx: 0.0086,
+      canalRz: 0.0072,
+      cordCz: -0.0208,
+      cordRx: 0.0045,
+      cordRz: 0.0035,
+      foramen: null,
+      bodyHalfAP: 0.0155,
+      bodyHalfW: 0.022,
+      canalAP: 0.0145,
+      spinousReach: 0.026,
+    },
+  ),
+
+  // Thoracic (mid / upper chest): heart-shaped body (~36x29 mm), round spinal canal (~15 mm),
+  // swept-back clubbed transverse processes (±33 mm), longer tapered posterior spinous process (~36 mm past canal center).
+  thoracic: makeVertebraTemplate(
+    'thoracic',
+    [
+      [0.0000, 0.0156], // heart keel
+      [0.0072, 0.0138],
+      [0.0140, 0.0090],
+      [0.0182, 0.0020],
+      [0.0178, -0.0052],
+      [0.0148, -0.0106],
+      [0.0122, -0.0132],
+      [0.0118, -0.0164], // pedicle waist
+      [0.0186, -0.0184],
+      [0.0274, -0.0224],
+      [0.0324, -0.0252],
+      [0.0335, -0.0286], // swept-back clubbed tip
+      [0.0306, -0.0316],
+      [0.0246, -0.0308],
+      [0.0160, -0.0268],
+      [0.0136, -0.0298],
+      [0.0098, -0.0324],
+      [0.0056, -0.0346], // spinous root
+      [0.0047, -0.0440],
+      [0.0038, -0.0532],
+      [0.0026, -0.0568],
+      [0.0000, -0.0578],
+    ],
+    [
+      [0.0000, 0.0114],
+      [0.0058, 0.0098],
+      [0.0114, 0.0058],
+      [0.0144, 0.0006],
+      [0.0138, -0.0052],
+      [0.0106, -0.0094],
+      [0.0056, -0.0102],
+      [0.0000, -0.0096],
+    ],
+    {
+      marrowCz: 0.0008,
+      veinZ: -0.0050,
+      veinR: 0.0019,
+      spinousPivotZ: -0.034,
+      tpMarrow: [[0.0164, -0.0222, 0.0296, -0.0282, 0.0017]],
+      laminaMarrow: [[0.0122, -0.0260, 0.0074, -0.0310, 0.0012]],
+      spinousMarrow: [-0.0358, -0.0522, 0.0023, 0.0014],
+      canalShape: 'round',
+      canalCz: -0.0212,
+      canalRx: 0.0076,
+      canalRz: 0.0073,
+      cordCz: -0.0208,
+      cordRx: 0.0042,
+      cordRz: 0.0034,
+      foramen: null,
+      bodyHalfAP: 0.0140,
+      bodyHalfW: 0.018,
+      canalAP: 0.0140,
+      spinousReach: 0.025,
+    },
+  ),
+
+  // Cervical (neck): compact oval body (~28x20 mm), wide triangular canal (~15 mm), short transverse processes
+  // (±25 mm) with vertebral-artery transverse foramina, stubby bifid posterior spinous process (~22 mm past canal).
+  cervical: makeVertebraTemplate(
+    'cervical',
+    [
+      [0.0000, 0.0102],
+      [0.0068, 0.0098],
+      [0.0122, 0.0072],
+      [0.0144, 0.0018],
+      [0.0140, -0.0040],
+      [0.0124, -0.0074],
+      [0.0176, -0.0066],
+      [0.0234, -0.0082],
+      [0.0252, -0.0112], // short lateral wing
+      [0.0230, -0.0148],
+      [0.0166, -0.0162],
+      [0.0126, -0.0178],
+      [0.0116, -0.0218],
+      [0.0086, -0.0248],
+      [0.0054, -0.0268],
+      [0.0054, -0.0332],
+      [0.0058, -0.0372],
+      [0.0038, -0.0386], // bifid right fork
+      [0.0018, -0.0374],
+      [0.0000, -0.0350], // bifid midline notch
+    ],
+    [
+      [0.0000, 0.0072],
+      [0.0054, 0.0068],
+      [0.0098, 0.0044],
+      [0.0112, 0.0008],
+      [0.0106, -0.0036],
+      [0.0074, -0.0064],
+      [0.0000, -0.0068],
+    ],
+    {
+      marrowCz: 0.0004,
+      veinZ: -0.0034,
+      veinR: 0.0014,
+      spinousPivotZ: -0.0265,
+      tpMarrow: [],
+      laminaMarrow: [],
+      spinousMarrow: [-0.0278, -0.0342, 0.0021, 0.0016],
+      canalShape: 'triangle',
+      canalCz: -0.0162,
+      canalRx: 0.0080,
+      canalRz: 0.0063,
+      cordCz: -0.0156,
+      cordRx: 0.0047,
+      cordRz: 0.0033,
+      foramen: [0.0178, -0.0113, 0.0020],
+      bodyHalfAP: 0.0105,
+      bodyHalfW: 0.014,
+      canalAP: 0.0130,
+      spinousReach: 0.016,
+    },
+  ),
+
+  // Sacral (low pelvic slice): fused broad wedge body + sweeping lateral alae wings + compact sacral canal.
+  sacral: makeVertebraTemplate(
+    'sacral',
+    [
+      [0.0000, 0.0135],
+      [0.0122, 0.0128],
+      [0.0240, 0.0094],
+      [0.0358, 0.0038],
+      [0.0435, -0.0036],
+      [0.0428, -0.0120],
+      [0.0344, -0.0174],
+      [0.0220, -0.0206],
+      [0.0118, -0.0246],
+      [0.0058, -0.0282],
+      [0.0044, -0.0344],
+      [0.0000, -0.0356],
+    ],
+    [
+      [0.0000, 0.0096],
+      [0.0108, 0.0088],
+      [0.0204, 0.0054],
+      [0.0235, -0.0012],
+      [0.0185, -0.0076],
+      [0.0098, -0.0102],
+      [0.0000, -0.0098],
+    ],
+    {
+      marrowCz: 0.0002,
+      veinZ: -0.0048,
+      veinR: 0.0020,
+      spinousPivotZ: -0.027,
+      tpMarrow: [[0.0248, -0.0045, 0.0384, -0.0088, 0.0034]],
+      laminaMarrow: [],
+      spinousMarrow: null,
+      canalShape: 'sacral',
+      canalCz: -0.0172,
+      canalRx: 0.0068,
+      canalRz: 0.0044,
+      cordCz: -0.0168,
+      cordRx: 0.0029,
+      cordRz: 0.0019,
+      foramen: null,
+      bodyHalfAP: 0.0135,
+      bodyHalfW: 0.024,
+      canalAP: 0.0100,
+      spinousReach: 0.014,
+    },
+  ),
+};
+
+interface SpineHitSample {
+  wx: number; wy: number; wz: number;
+  rx: number; ry: number; rz: number;
+  fx: number; fy: number; fz: number;
+  ux: number; uy: number; uz: number;
+  region: SpineRegion;
+  arcS: number;
+  dist: number;
+}
+
+/** Shortest 3D distance and lateral offset of `pt` relative to a posed `SpineCrossSectionSpec` polyline. */
+function spinePolylineProximity(
+  pt: THREE.Vector3,
+  spine: SpineCrossSectionSpec,
+  frameOffset?: THREE.Vector3,
+): { distSq: number; latAbs: number; apDist: number } {
+  const nodes = spine.nodes;
+  const n = nodes.length;
+  if (n < 2) return { distSq: Infinity, latAbs: Infinity, apDist: Infinity };
+  const ofx = frameOffset ? frameOffset.x : 0;
+  const ofy = frameOffset ? frameOffset.y : 0;
+  const ofz = frameOffset ? frameOffset.z : 0;
+  let bestD2 = Infinity;
+  let bestLat = Infinity;
+  let bestAp = Infinity;
+  for (let i = 0; i + 1 < n; i++) {
+    const a = nodes[i]!;
+    const b = nodes[i + 1]!;
+    const ax = a.pos.x - ofx, ay = a.pos.y - ofy, az = a.pos.z - ofz;
+    const abx = (b.pos.x - ofx) - ax;
+    const aby = (b.pos.y - ofy) - ay;
+    const abz = (b.pos.z - ofz) - az;
+    const len2 = abx * abx + aby * aby + abz * abz;
+    const px = pt.x - ax, py = pt.y - ay, pz = pt.z - az;
+    const t = len2 > 1e-8 ? Math.max(0, Math.min(1, (px * abx + py * aby + pz * abz) / len2)) : 0;
+    const dx = px - abx * t;
+    const dy = py - aby * t;
+    const dz = pz - abz * t;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < bestD2) {
+      bestD2 = d2;
+      const rx = a.right.x + (b.right.x - a.right.x) * t;
+      const ry = a.right.y + (b.right.y - a.right.y) * t;
+      const rz = a.right.z + (b.right.z - a.right.z) * t;
+      const rl = Math.hypot(rx, ry, rz) || 1;
+      const fx2 = a.forward.x + (b.forward.x - a.forward.x) * t;
+      const fy2 = a.forward.y + (b.forward.y - a.forward.y) * t;
+      const fz2 = a.forward.z + (b.forward.z - a.forward.z) * t;
+      const fl = Math.hypot(fx2, fy2, fz2) || 1;
+      bestLat = Math.abs((dx * rx + dy * ry + dz * rz) / rl);
+      bestAp = Math.abs((dx * fx2 + dy * fy2 + dz * fz2) / fl);
+    }
+  }
+  return { distSq: bestD2, latAbs: bestLat, apDist: bestAp };
+}
+
+/** Refines a spine/plane crossing toward the nearest midline `interiorGeo` spine `Part.bone` vertex cluster. */
+function snapSpineHitToInterior(
+  hit: SpineHitSample,
+  plane: Plane,
+  cavity: CavityOptions,
+  scale: number,
+): void {
+  const ig = cavity.interiorGeo;
+  if (!ig) return;
+  const pAttr = ig.getAttribute('position') as THREE.BufferAttribute | undefined;
+  const partAttr = ig.getAttribute('aPart') as THREE.BufferAttribute | undefined;
+  if (!pAttr || !partAttr) return;
+  const pa = pAttr.array as Float32Array;
+  const pta = partAttr.array as Uint8Array;
+  const siAttr = ig.getAttribute('skinIndex') as THREE.BufferAttribute | undefined;
+  const sia = siAttr ? (siAttr.array as ArrayLike<number>) : null;
+  const shiftInt = !cavity.interiorGeoLocal && cavity.frameOffset !== undefined;
+  const sx = shiftInt ? cavity.frameOffset!.x : 0;
+  const sy = shiftInt ? cavity.frameOffset!.y : 0;
+  const sz = shiftInt ? cavity.frameOffset!.z : 0;
+  const pOff = plane.nx * plane.px + plane.ny * plane.py + plane.nz * plane.pz;
+  const maxLat = 0.028 * scale;
+  const maxAp = 0.068 * scale;
+  const maxPlaneD = 0.022 * scale;
+  const allowHeadBone = hit.region === 'cervical';
+  const cnt = pAttr.count;
+  let wSum = 0;
+  let latSum = 0;
+  let apSum = 0;
+  let hits = 0;
+  for (let i = 0, o = 0; i < cnt; i++, o += 3) {
+    if (pta[i]! !== Part.bone) continue;
+    if (sia) {
+      const b = sia[i * 4]!;
+      if (b > (allowHeadBone ? 4 : 3)) continue;
+    }
+    const wx = pa[o]! - sx;
+    const wy = pa[o + 1]! - sy;
+    const wz = pa[o + 2]! - sz;
+    const dp = Math.abs(wx * plane.nx + wy * plane.ny + wz * plane.nz - pOff);
+    if (dp > maxPlaneD) continue;
+    const dx = wx - hit.wx;
+    const dy = wy - hit.wy;
+    const dz = wz - hit.wz;
+    const lat = dx * hit.rx + dy * hit.ry + dz * hit.rz;
+    if (Math.abs(lat) > maxLat) continue;
+    const ap = dx * hit.fx + dy * hit.fy + dz * hit.fz;
+    if (Math.abs(ap) > maxAp) continue;
+    // Slight preference for anterior/body vertices over the tiny posterior spinous nub of addSpine().
+    const w = 1 / (0.004 + dp);
+    latSum += lat * w;
+    apSum += ap * w;
+    wSum += w;
+    hits++;
+  }
+  if (hits >= 3 && wSum > 0) {
+    const dLat = Math.max(-0.016 * scale, Math.min(0.016 * scale, latSum / wSum));
+    const dAp = Math.max(-0.055 * scale, Math.min(0.055 * scale, apSum / wSum));
+    const nx = hit.wx + hit.rx * dLat + hit.fx * dAp;
+    const ny = hit.wy + hit.ry * dLat + hit.fy * dAp;
+    const nz = hit.wz + hit.rz * dLat + hit.fz * dAp;
+    // Re-project straight onto the cut plane along plane normal so it sits strictly on the plane.
+    const rem = nx * plane.nx + ny * plane.ny + nz * plane.nz - pOff;
+    hit.wx = nx - plane.nx * rem;
+    hit.wy = ny - plane.ny * rem;
+    hit.wz = nz - plane.nz * rem;
+  }
 }
 
 const _loopCenter = new THREE.Vector3();
@@ -2455,6 +3060,7 @@ function buildCap(
   const openNodes: number[] = [];
   const cavityEntries: { node: number; area: number }[] = [];
   const barrierNodes: number[] = [];
+  const vertebraEntries: VertebraEntry[] = [];
   const openLoops = new Set<Loop>();
 
   const firstSkinOf = (loop: Loop): number => {
@@ -3496,6 +4102,7 @@ function buildCap(
     }
   }
 
+  const stampedAirways: { u: number; v: number; r: number }[] = [];
   // Stamp small dark wet oval airway lumens (trachea w/ pale cartilage ring + flattened esophagus) onto solid neck caps.
   if (cavity?.airways && cavity.airways.length > 0) {
     const ofx = cavity.frameOffset ? cavity.frameOffset.x : 0;
@@ -3569,6 +4176,878 @@ function buildCap(
         face(vWall[i]!, vInner[j]!, vInner[i]!);
         face(centerV, vInner[i]!, vInner[j]!);
       }
+      stampedAirways.push({ u: au, v: av, r: aw.rz * stretch * 1.22 });
+    }
+  }
+
+  // Stamp crisp anatomical vertebra cross-sections (axial/oblique butterfly OR steep longitudinal stacked discs + cord).
+  const stampedVertebraCenters: { u: number; v: number; r: number }[] = [];
+  if (cavity?.spine && cavity.spine.nodes.length >= 2) {
+    const sp = cavity.spine;
+    const nodes = sp.nodes;
+    const scale = Math.max(0.4, sp.scale);
+    const ofx = cavity.frameOffset ? cavity.frameOffset.x : 0;
+    const ofy = cavity.frameOffset ? cavity.frameOffset.y : 0;
+    const ofz = cavity.frameOffset ? cavity.frameOffset.z : 0;
+    const pOff = plane.nx * plane.px + plane.ny * plane.py + plane.nz * plane.pz;
+    const SKIN_MARGIN = 0.004;
+
+    const tieSub = (vIdx: number): void => {
+      if (capBoneRef >= 0 && vIdx >= 0) ties.push(vIdx, capBoneRef);
+    };
+    const polyDistToEdge = (xs: Float64Array, ys: Float64Array, qx: number, qy: number): number => {
+      const n = xs.length;
+      let best = Infinity;
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        const ax = xs[i]!, ay = ys[i]!;
+        const abx = xs[j]! - ax, aby = ys[j]! - ay;
+        const l2 = abx * abx + aby * aby;
+        const t = l2 > 1e-12 ? Math.max(0, Math.min(1, ((qx - ax) * abx + (qy - ay) * aby) / l2)) : 0;
+        const d2 = (qx - (ax + abx * t)) ** 2 + (qy - (ay + aby * t)) ** 2;
+        if (d2 < best) best = d2;
+      }
+      return Math.sqrt(best);
+    };
+    const findHostLoop = (u: number, v: number, allowHead: boolean): Loop | null => {
+      let host: Loop | null = null;
+      for (const o of outers) {
+        if (hasGroups && o.group !== BodyGroup.trunk && !(allowHead && o.group === BodyGroup.head)) continue;
+        if (!contains(o, u, v)) continue;
+        if (!host || o.area < host.area) host = o;
+      }
+      return host;
+    };
+    const lerpNode = (i: number, t: number, arcS: number): SpineHitSample => {
+      const a = nodes[i]!;
+      const b = nodes[i + 1]!;
+      const wx = (a.pos.x - ofx) + ((b.pos.x - ofx) - (a.pos.x - ofx)) * t;
+      const wy = (a.pos.y - ofy) + ((b.pos.y - ofy) - (a.pos.y - ofy)) * t;
+      const wz = (a.pos.z - ofz) + ((b.pos.z - ofz) - (a.pos.z - ofz)) * t;
+      let ux2 = a.up.x + (b.up.x - a.up.x) * t;
+      let uy2 = a.up.y + (b.up.y - a.up.y) * t;
+      let uz2 = a.up.z + (b.up.z - a.up.z) * t;
+      const ul = Math.hypot(ux2, uy2, uz2) || 1;
+      ux2 /= ul; uy2 /= ul; uz2 /= ul;
+      let fx2 = a.forward.x + (b.forward.x - a.forward.x) * t;
+      let fy2 = a.forward.y + (b.forward.y - a.forward.y) * t;
+      let fz2 = a.forward.z + (b.forward.z - a.forward.z) * t;
+      const fDotU = fx2 * ux2 + fy2 * uy2 + fz2 * uz2;
+      fx2 -= ux2 * fDotU; fy2 -= uy2 * fDotU; fz2 -= uz2 * fDotU;
+      const fl = Math.hypot(fx2, fy2, fz2) || 1;
+      fx2 /= fl; fy2 /= fl; fz2 /= fl;
+      // Right = up x forward (matches boneAxes in sliced.ts where +X = left/right orthogonal to Y and Z).
+      let rx2 = a.right.x + (b.right.x - a.right.x) * t;
+      let ry2 = a.right.y + (b.right.y - a.right.y) * t;
+      let rz2 = a.right.z + (b.right.z - a.right.z) * t;
+      const rDotU = rx2 * ux2 + ry2 * uy2 + rz2 * uz2;
+      rx2 -= ux2 * rDotU; ry2 -= uy2 * rDotU; rz2 -= uz2 * rDotU;
+      const rDotF = rx2 * fx2 + ry2 * fy2 + rz2 * fz2;
+      rx2 -= fx2 * rDotF; ry2 -= fy2 * rDotF; rz2 -= fz2 * rDotF;
+      const rl = Math.hypot(rx2, ry2, rz2);
+      if (rl < 1e-4) {
+        rx2 = uy2 * fz2 - uz2 * fy2;
+        ry2 = uz2 * fx2 - ux2 * fz2;
+        rz2 = ux2 * fy2 - uy2 * fx2;
+      } else {
+        rx2 /= rl; ry2 /= rl; rz2 /= rl;
+      }
+      const dist = wx * plane.nx + wy * plane.ny + wz * plane.nz - pOff;
+      return {
+        wx, wy, wz,
+        rx: rx2, ry: ry2, rz: rz2,
+        fx: fx2, fy: fy2, fz: fz2,
+        ux: ux2, uy: uy2, uz: uz2,
+        region: t < 0.5 ? a.region : b.region,
+        arcS,
+        dist,
+      };
+    };
+
+    // Build cumulative arc length & signed plane distance per node (anchored at nodes[0] for translation invariance).
+    const nNodes = nodes.length;
+    const nodeArc = new Float64Array(nNodes);
+    const nodeDist = new Float64Array(nNodes);
+    for (let i = 0; i < nNodes; i++) {
+      const p = nodes[i]!.pos;
+      const px = p.x - ofx, py = p.y - ofy, pz = p.z - ofz;
+      nodeDist[i] = px * plane.nx + py * plane.ny + pz * plane.nz - pOff;
+      if (i > 0) {
+        const q = nodes[i - 1]!.pos;
+        nodeArc[i] = nodeArc[i - 1]! + Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+      }
+    }
+
+    // Collect exact polyline crossings with the cut plane.
+    const hits: SpineHitSample[] = [];
+    for (let i = 0; i + 1 < nNodes; i++) {
+      const da = nodeDist[i]!;
+      const db = nodeDist[i + 1]!;
+      if ((da > 0 && db > 0) || (da < 0 && db < 0)) continue;
+      const denom = da - db;
+      const t = Math.abs(denom) > 1e-9 ? da / denom : 0.5;
+      if (t < 0 || t > 1) continue;
+      const segLen = nodeArc[i + 1]! - nodeArc[i]!;
+      const sample = lerpNode(i, t, nodeArc[i]! + segLen * t);
+      sample.dist = 0;
+      if (hits.length > 0 && Math.abs(sample.arcS - hits[hits.length - 1]!.arcS) < 0.015 * scale) continue;
+      hits.push(sample);
+    }
+
+    // Check whether the cut runs steeply along the spine (|n · tangent| < 0.42) — including grazing sagittal/oblique splits.
+    const LONG_DOT_THRESH = 0.42;
+    const LONG_NEAR_DIST = 0.036 * scale;
+    let isLongitudinal = false;
+    if (hits.length > 0) {
+      const midHit = hits[Math.floor(hits.length / 2)]!;
+      const absDot = Math.abs(midHit.ux * plane.nx + midHit.uy * plane.ny + midHit.uz * plane.nz);
+      if (absDot < LONG_DOT_THRESH) isLongitudinal = true;
+    } else {
+      // Plane may run almost parallel right alongside the spine without changing sign.
+      for (let i = 0; i + 1 < nNodes; i++) {
+        const minD = Math.min(Math.abs(nodeDist[i]!), Math.abs(nodeDist[i + 1]!));
+        if (minD > LONG_NEAR_DIST * 0.85) continue;
+        const s = lerpNode(i, 0.5, 0.5 * (nodeArc[i]! + nodeArc[i + 1]!));
+        if (Math.abs(s.ux * plane.nx + s.uy * plane.ny + s.uz * plane.nz) < LONG_DOT_THRESH) {
+          isLongitudinal = true;
+          break;
+        }
+      }
+    }
+
+    const emitLozenge = (
+      mapPt: (lx: number, lz: number) => [number, number],
+      x0: number, z0: number, x1: number, z1: number, hw0: number, hw1: number,
+      edgeCol: THREE.Color, coreCol: THREE.Color, lift: number,
+    ): void => {
+      const dx = x1 - x0, dz = z1 - z0;
+      const l = Math.hypot(dx, dz) || 1;
+      const tx = dx / l, tz = dz / l;
+      const nx2 = -tz, nz2 = tx;
+      const [cu, cv] = mapPt((x0 + x1) * 0.5, (z0 + z1) * 0.5);
+      const cV = add(cu, cv, coreCol, lift);
+      tieSub(cV);
+      const pts: [number, number][] = [
+        [x0 - tx * hw0 * 0.7, z0 - tz * hw0 * 0.7],
+        [x0 + nx2 * hw0, z0 + nz2 * hw0],
+        [x1 + nx2 * hw1, z1 + nz2 * hw1],
+        [x1 + tx * hw1 * 0.7, z1 + tz * hw1 * 0.7],
+        [x1 - nx2 * hw1, z1 - nz2 * hw1],
+        [x0 - nx2 * hw0, z0 - nz2 * hw0],
+      ];
+      const first = side.vertexCount;
+      for (let k = 0; k < pts.length; k++) {
+        const [pu, pv] = mapPt(pts[k]![0], pts[k]![1]);
+        add(pu, pv, edgeCol, lift);
+      }
+      for (let k = 0; k < pts.length; k++) {
+        face(cV, first + k, first + ((k + 1) % pts.length));
+      }
+    };
+
+    const emitDisc = (
+      mapPt: (lx: number, lz: number) => [number, number],
+      cx: number, cz: number, rx: number, rz: number, segs: number,
+      edgeCol: THREE.Color, coreCol: THREE.Color, lift: number,
+    ): void => {
+      const [cu, cv] = mapPt(cx, cz);
+      const cV = add(cu, cv, coreCol, lift);
+      tieSub(cV);
+      const first = side.vertexCount;
+      for (let i = 0; i < segs; i++) {
+        const a = (i / segs) * Math.PI * 2;
+        const [pu, pv] = mapPt(cx + Math.cos(a) * rx, cz + Math.sin(a) * rz);
+        add(pu, pv, edgeCol, lift);
+      }
+      for (let i = 0; i < segs; i++) {
+        face(cV, first + i, first + ((i + 1) % segs));
+      }
+    };
+
+    if (isLongitudinal) {
+      // --- 2. Steep Diagonal / Longitudinal Spinal Column Cross-Section ---
+      // Alternating ivory-rimmed barrel vertebral bodies (warm trabecular interior) + crisp pale blue-white
+      // intervertebral discs + continuous dark spinal canal strip + pale cream spinal cord band + posterior spinous tips.
+      const totalArc = nodeArc[nNodes - 1]!;
+      const sampleAtArc = (s: number): SpineHitSample => {
+        const sc = Math.max(0, Math.min(totalArc, s));
+        let seg = 0;
+        while (seg + 2 < nNodes && nodeArc[seg + 1]! < sc) seg++;
+        const len = Math.max(1e-6, nodeArc[seg + 1]! - nodeArc[seg]!);
+        return lerpNode(seg, Math.max(0, Math.min(1, (sc - nodeArc[seg]!) / len)), sc);
+      };
+
+      // Find contiguous arc-length range where |dist| <= LONG_NEAR_DIST.
+      const step = 0.008 * scale;
+      let runStart = -1;
+      const runs: [number, number][] = [];
+      for (let s = 0; s <= totalArc + 1e-6; s += step) {
+        const sm = sampleAtArc(s);
+        const inside = Math.abs(sm.dist) <= LONG_NEAR_DIST;
+        if (inside && runStart < 0) runStart = s;
+        else if (!inside && runStart >= 0) {
+          if (s - runStart >= 0.028 * scale) runs.push([runStart, s - step]);
+          runStart = -1;
+        }
+      }
+      if (runStart >= 0 && totalArc - runStart >= 0.028 * scale) runs.push([runStart, totalArc]);
+
+      for (const [s0, s1] of runs) {
+        const sMid = 0.5 * (s0 + s1);
+        const mid = sampleAtArc(sMid);
+        // Project mid onto plane and optionally refine AP position against posed interiorGeo spine shaft.
+        const midProj: SpineHitSample = {
+          ...mid,
+          wx: mid.wx - plane.nx * mid.dist,
+          wy: mid.wy - plane.ny * mid.dist,
+          wz: mid.wz - plane.nz * mid.dist,
+          dist: 0,
+        };
+        const beforeApX = midProj.wx, beforeApY = midProj.wy, beforeApZ = midProj.wz;
+        snapSpineHitToInterior(midProj, plane, cavity, scale);
+        const apShift = (midProj.wx - beforeApX) * mid.fx + (midProj.wy - beforeApY) * mid.fy + (midProj.wz - beforeApZ) * mid.fz;
+
+        const projUV = (sm: SpineHitSample): [number, number] => {
+          const px = sm.wx + sm.fx * apShift - plane.nx * sm.dist - plane.px;
+          const py = sm.wy + sm.fy * apShift - plane.ny * sm.dist - plane.py;
+          const pz = sm.wz + sm.fz * apShift - plane.nz * sm.dist - plane.pz;
+          return [px * plane.ux + py * plane.uy + pz * plane.uz, px * plane.vx + py * plane.vy + pz * plane.vz];
+        };
+
+        // Pick dominant host loop covering this spinal chord.
+        const [mu, mv] = projUV(mid);
+        let host = findHostLoop(mu, mv, mid.region === 'cervical');
+        if (!host) {
+          for (let t = 0.15; t <= 0.85; t += 0.14) {
+            const sm = sampleAtArc(s0 + (s1 - s0) * t);
+            const [tu, tv] = projUV(sm);
+            host = findHostLoop(tu, tv, sm.region === 'cervical');
+            if (host) break;
+          }
+        }
+        if (!host) continue;
+
+        // Compute in-plane tangent `along` and anterior/transverse axis `trans`.
+        let au = mid.ux * plane.ux + mid.uy * plane.uy + mid.uz * plane.uz;
+        let av = mid.ux * plane.vx + mid.uy * plane.vy + mid.uz * plane.vz;
+        const al = Math.hypot(au, av);
+        if (al < 0.25) continue;
+        au /= al; av /= al;
+        let fu = mid.fx * plane.ux + mid.fy * plane.uy + mid.fz * plane.uz;
+        let fv = mid.fx * plane.vx + mid.fy * plane.vy + mid.fz * plane.vz;
+        const fAlong = fu * au + fv * av;
+        fu -= au * fAlong; fv -= av * fAlong;
+        const fl = Math.hypot(fu, fv);
+        const sagittal = fl >= 0.35;
+        let tu = 0, tv = 0;
+        if (sagittal) {
+          tu = fu / fl; tv = fv / fl;
+        } else {
+          // Coronal longitudinal cut: expand across anatomical right/left.
+          tu = -av; tv = au;
+        }
+
+        const cHoles = anatomicalHoles?.get(host);
+        capBoneRef = firstSkinOf(host);
+        const baseLift = (loopLift.get(host) ?? 0) + 0.0029;
+        const triStart = side.indexCount;
+        const insideSafe = (u: number, v: number, margin = SKIN_MARGIN): boolean =>
+          contains(host!, u, v) && nearestOnLoop(host!, u, v).dist >= margin;
+        const clampOffset = (bu: number, bv: number, dirU: number, dirV: number, want: number, margin = SKIN_MARGIN): number => {
+          const tx = bu + dirU * want;
+          const ty = bv + dirV * want;
+          if (insideSafe(tx, ty, margin)) return want;
+          let lo = 0, hi = want;
+          for (let k = 0; k < 6; k++) {
+            const m = 0.5 * (lo + hi);
+            if (insideSafe(bu + dirU * m, bv + dirV * m, margin)) lo = m;
+            else hi = m;
+          }
+          return lo;
+        };
+        const emitQuad = (
+          p0u: number, p0v: number, p1u: number, p1v: number,
+          p2u: number, p2v: number, p3u: number, p3v: number,
+          c0: THREE.Color, c1: THREE.Color, c2: THREE.Color, c3: THREE.Color,
+          lift: number,
+        ): boolean => {
+          if (
+            !insideSafe(p0u, p0v, SKIN_MARGIN) || !insideSafe(p1u, p1v, SKIN_MARGIN)
+            || !insideSafe(p2u, p2v, SKIN_MARGIN) || !insideSafe(p3u, p3v, SKIN_MARGIN)
+          ) return false;
+          const v0 = add(p0u, p0v, c0, lift);
+          const v1 = add(p1u, p1v, c1, lift);
+          const v2 = add(p2u, p2v, c2, lift);
+          const v3 = add(p3u, p3v, c3, lift);
+          tieSub(v0);
+          face(v0, v1, v2);
+          face(v0, v2, v3);
+          return true;
+        };
+
+        // Arc-length anchored vertebral pitch (33 mm = ~25 mm barrel vertebral body + ~8 mm intervertebral disc).
+        const pitch = 0.033 * scale;
+        const bodyFrac = 0.74;
+        const firstIdx = Math.floor(s0 / pitch);
+        const lastIdx = Math.ceil(s1 / pitch);
+        let emittedBodies = 0;
+
+        for (let idx = firstIdx; idx <= lastIdx; idx++) {
+          const bs0 = Math.max(s0, idx * pitch);
+          const bs1 = Math.min(s1, (idx + bodyFrac) * pitch);
+          const ds0 = Math.max(s0, (idx + bodyFrac) * pitch);
+          const ds1 = Math.min(s1, (idx + 1) * pitch);
+
+          if (bs1 - bs0 >= 0.008 * scale) {
+            const smA = sampleAtArc(bs0);
+            const smM = sampleAtArc(0.5 * (bs0 + bs1));
+            const smB = sampleAtArc(bs1);
+            const [buA, bvA] = projUV(smA);
+            const [buM, bvM] = projUV(smM);
+            const [buB, bvB] = projUV(smB);
+            if (!insideSafe(buM, bvM, SKIN_MARGIN + 0.002)) continue;
+            // Skip segments stranded far out inside the empty anterior cavity.
+            if (cHoles && cHoles.some(h => polyContains(h.x, h.y, buM, bvM) && polyDistToEdge(h.x, h.y, buM, bvM) > 0.026 * scale)) {
+              continue;
+            }
+            const tpl = VERTEBRA_TEMPLATES[smM.region];
+            const distFrac = Math.max(0, 1 - (Math.abs(smM.dist) / LONG_NEAR_DIST) ** 2);
+            const taper = 0.62 + 0.38 * Math.sqrt(distFrac);
+            const halfT = (sagittal ? tpl.bodyHalfAP : tpl.bodyHalfW) * scale * taper;
+            const posT = clampOffset(buM, bvM, tu, tv, halfT, SKIN_MARGIN + 0.001);
+            const negT = clampOffset(buM, bvM, -tu, -tv, halfT, SKIN_MARGIN + 0.001);
+            if (posT + negT < 0.012 * scale) continue;
+
+            // Barrel hourglass shape: slightly narrower at mid-body waist than flared endplates.
+            const waistPos = posT * 0.91;
+            const waistNeg = negT * 0.91;
+            const bDirU = buB - buA, bDirV = bvB - bvA;
+            const bLen = Math.hypot(bDirU, bDirV) || 1;
+            const bAu = bDirU / bLen, bAv = bDirV / bLen;
+
+            // Subtle dark periosteal halo behind vertebral body.
+            const hp = 0.0014 * scale;
+            emitQuad(
+              buA - bAu * hp + tu * (posT + hp), bvA - bAv * hp + tv * (posT + hp),
+              buB + bAu * hp + tu * (posT + hp), bvB + bAv * hp + tv * (posT + hp),
+              buB + bAu * hp - tu * (negT + hp), bvB + bAv * hp - tv * (negT + hp),
+              buA - bAu * hp - tu * (negT + hp), bvA - bAv * hp - tv * (negT + hp),
+              VERT_HALO, VERT_HALO, VERT_HALO, VERT_HALO,
+              baseLift - 0.00014,
+            );
+
+            // Bright ivory cortical bone barrel (2 quads capturing flared endplates + gentle hourglass waist).
+            const ok1 = emitQuad(
+              buA + tu * posT, bvA + tv * posT,
+              buM + tu * waistPos, bvM + tv * waistPos,
+              buM - tu * waistNeg, bvM - tv * waistNeg,
+              buA - tu * negT, bvA - tv * negT,
+              VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL,
+              baseLift,
+            );
+            const ok2 = emitQuad(
+              buM + tu * waistPos, bvM + tv * waistPos,
+              buB + tu * posT, bvB + tv * posT,
+              buB - tu * negT, bvB - tv * negT,
+              buM - tu * waistNeg, bvM - tv * waistNeg,
+              VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL,
+              baseLift,
+            );
+            if (ok1 || ok2) {
+              emittedBodies++;
+              // Warm spongy cancellous trabecular marrow core inset by crisp ~2.8 mm ivory cortex.
+              const rim = Math.min(0.0029 * scale, (posT + negT) * 0.24, bLen * 0.24);
+              const mPos = Math.max(0, waistPos - rim);
+              const mNeg = Math.max(0, waistNeg - rim);
+              if (bLen > rim * 2.4 && mPos + mNeg > 0.004 * scale) {
+                const muA = buA + bAu * rim, mvA = bvA + bAv * rim;
+                const muB = buB - bAu * rim, mvB = bvB - bAv * rim;
+                const mcU = 0.5 * (muA + muB) + tu * (0.5 * (mPos - mNeg));
+                const mcV = 0.5 * (mvA + mvB) + tv * (0.5 * (mPos - mNeg));
+                if (
+                  insideSafe(muA + tu * mPos, mvA + tv * mPos) && insideSafe(muB + tu * mPos, mvB + tv * mPos)
+                  && insideSafe(muB - tu * mNeg, mvB - tv * mNeg) && insideSafe(muA - tu * mNeg, mvA - tv * mNeg)
+                ) {
+                  const cV = add(mcU, mcV, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+                  tieSub(cV);
+                  const r0 = add(muA + tu * mPos, mvA + tv * mPos, VERT_TRABECULAR, baseLift + 0.00018);
+                  const r1 = add(muB + tu * mPos, mvB + tv * mPos, VERT_TRABECULAR, baseLift + 0.00018);
+                  const r2 = add(muB - tu * mNeg, mvB - tv * mNeg, VERT_TRABECULAR, baseLift + 0.00018);
+                  const r3 = add(muA - tu * mNeg, mvA - tv * mNeg, VERT_TRABECULAR, baseLift + 0.00018);
+                  face(cV, r0, r1);
+                  face(cV, r1, r2);
+                  face(cV, r2, r3);
+                  face(cV, r3, r0);
+                }
+              }
+
+              // Sagittal oblique: staggered posterior ivory spinous process tip behind spinal canal!
+              if (sagittal && taper > 0.62) {
+                const canalW = tpl.canalAP * scale * (0.78 + 0.22 * taper);
+                const spStart = negT + canalW + 0.0012 * scale;
+                const rU = buM - tu * spStart, rV = bvM - tv * spStart;
+                const wantLen = tpl.spinousReach * scale * taper;
+                const slope = smM.region === 'thoracic' ? 0.34 : 0.16;
+                const sRawU = -tu - bAu * slope;
+                const sRawV = -tv - bAv * slope;
+                const sRawL = Math.hypot(sRawU, sRawV) || 1;
+                const sdu = sRawU / sRawL, sdv = sRawV / sRawL;
+                const spu = -sdv, spv = sdu;
+                const hwRoot = 0.0044 * scale;
+                const hwTip = (smM.region === 'lumbar' ? 0.0046 : 0.0029) * scale;
+                const marginTip = SKIN_MARGIN + hwTip + 0.0005;
+                const lenFit = insideSafe(rU, rV, SKIN_MARGIN + 0.001)
+                  ? clampOffset(rU, rV, sdu, sdv, wantLen, marginTip)
+                  : 0;
+                if (lenFit >= 0.0048 * scale) {
+                  const tU = rU + sdu * lenFit, tV = rV + sdv * lenFit;
+                  emitQuad(
+                    rU + spu * hwRoot, rV + spv * hwRoot,
+                    tU + spu * hwTip, tV + spv * hwTip,
+                    tU - spu * hwTip, tV - spv * hwTip,
+                    rU - spu * hwRoot, rV - spv * hwRoot,
+                    VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL, VERT_CORTICAL,
+                    baseLift + 0.00005,
+                  );
+                  // Warm trabecular streak inside spinous blade.
+                  const inStart = 0.0018 * scale;
+                  const inEnd = lenFit - 0.0020 * scale;
+                  if (inEnd - inStart >= 0.0028 * scale) {
+                    const mrU = rU + sdu * inStart, mrV = rV + sdv * inStart;
+                    const mtU = rU + sdu * inEnd, mtV = rV + sdv * inEnd;
+                    emitQuad(
+                      mrU + spu * (hwRoot * 0.44), mrV + spv * (hwRoot * 0.44),
+                      mtU + spu * (hwTip * 0.42), mtV + spv * (hwTip * 0.42),
+                      mtU - spu * (hwTip * 0.42), mtV - spv * (hwTip * 0.42),
+                      mrU - spu * (hwRoot * 0.44), mrV - spv * (hwRoot * 0.44),
+                      VERT_TRABECULAR, VERT_TRABECULAR_CORE, VERT_TRABECULAR_CORE, VERT_TRABECULAR,
+                      baseLift + 0.00020,
+                    );
+                  }
+                }
+              }
+            }
+          }
+
+          // Intervertebral disc (crisp cool pale blue-white fibrocartilage annulus + nucleus pulposus center).
+          if (ds1 - ds0 >= 0.0032 * scale) {
+            const smA = sampleAtArc(ds0);
+            const smM = sampleAtArc(0.5 * (ds0 + ds1));
+            const smB = sampleAtArc(ds1);
+            const [duA, dvA] = projUV(smA);
+            const [duM, dvM] = projUV(smM);
+            const [duB, dvB] = projUV(smB);
+            if (!insideSafe(duM, dvM, SKIN_MARGIN + 0.002)) continue;
+            const tpl = VERTEBRA_TEMPLATES[smM.region];
+            const distFrac = Math.max(0, 1 - (Math.abs(smM.dist) / LONG_NEAR_DIST) ** 2);
+            const taper = 0.62 + 0.38 * Math.sqrt(distFrac);
+            const halfT = (sagittal ? tpl.bodyHalfAP : tpl.bodyHalfW) * scale * taper * 0.96;
+            const posT = clampOffset(duM, dvM, tu, tv, halfT, SKIN_MARGIN + 0.001);
+            const negT = clampOffset(duM, dvM, -tu, -tv, halfT, SKIN_MARGIN + 0.001);
+            if (posT + negT < 0.010 * scale) continue;
+            if (
+              emitQuad(
+                duA + tu * posT, dvA + tv * posT,
+                duB + tu * posT, dvB + tv * posT,
+                duB - tu * negT, dvB - tv * negT,
+                duA - tu * negT, dvA - tv * negT,
+                VERT_DISC, VERT_DISC, VERT_DISC, VERT_DISC,
+                baseLift + 0.00010,
+              )
+            ) {
+              // Subtle nucleus pulposus inner oval.
+              const npPos = posT * 0.50;
+              const npNeg = negT * 0.50;
+              const dU = duB - duA, dV = dvB - dvA;
+              const aU = duA + dU * 0.22, aV = dvA + dV * 0.22;
+              const bU = duB - dU * 0.22, bV = dvB - dV * 0.22;
+              emitQuad(
+                aU + tu * npPos, aV + tv * npPos,
+                bU + tu * npPos, bV + tv * npPos,
+                bU - tu * npNeg, bV - tv * npNeg,
+                aU - tu * npNeg, aV - tv * npNeg,
+                VERT_DISC_CORE, VERT_DISC_CORE, VERT_DISC_CORE, VERT_DISC_CORE,
+                baseLift + 0.00022,
+              );
+            }
+          }
+        }
+
+        // Continuous dark spinal canal strip + pale cream spinal cord band running behind the stacked bodies (sagittal oblique).
+        if (sagittal && emittedBodies > 0) {
+          const stripStep = 0.016 * scale;
+          const nSegs = Math.max(2, Math.ceil((s1 - s0) / stripStep));
+          for (let k = 0; k < nSegs; k++) {
+            const sa = s0 + ((s1 - s0) * k) / nSegs;
+            const sb = s0 + ((s1 - s0) * (k + 1)) / nSegs;
+            const smA = sampleAtArc(sa);
+            const smB = sampleAtArc(sb);
+            const [uA, vA] = projUV(smA);
+            const [uB, vB] = projUV(smB);
+            const tplA = VERTEBRA_TEMPLATES[smA.region];
+            const tplB = VERTEBRA_TEMPLATES[smB.region];
+            const tapA = 0.62 + 0.38 * Math.sqrt(Math.max(0, 1 - (Math.abs(smA.dist) / LONG_NEAR_DIST) ** 2));
+            const tapB = 0.62 + 0.38 * Math.sqrt(Math.max(0, 1 - (Math.abs(smB.dist) / LONG_NEAR_DIST) ** 2));
+            const c0A = tplA.bodyHalfAP * scale * tapA;
+            const c1A = c0A + tplA.canalAP * scale * (0.78 + 0.22 * tapA);
+            const c0B = tplB.bodyHalfAP * scale * tapB;
+            const c1B = c0B + tplB.canalAP * scale * (0.78 + 0.22 * tapB);
+            const p0A = clampOffset(uA, vA, -tu, -tv, c0A, SKIN_MARGIN + 0.002);
+            const p1A = clampOffset(uA, vA, -tu, -tv, c1A, SKIN_MARGIN + 0.002);
+            const p0B = clampOffset(uB, vB, -tu, -tv, c0B, SKIN_MARGIN + 0.002);
+            const p1B = clampOffset(uB, vB, -tu, -tv, c1B, SKIN_MARGIN + 0.002);
+            if (p1A - p0A < 0.006 * scale || p1B - p0B < 0.006 * scale) continue;
+
+            // Posterior ivory lamina wall edging the dark canal.
+            const lamW = 0.0024 * scale;
+            emitQuad(
+              uA - tu * p1A, vA - tv * p1A,
+              uB - tu * p1B, vB - tv * p1B,
+              uB - tu * (p1B + lamW), vB - tv * (p1B + lamW),
+              uA - tu * (p1A + lamW), vA - tv * (p1A + lamW),
+              VERT_CORTICAL_IN, VERT_CORTICAL_IN, VERT_CORTICAL_IN, VERT_CORTICAL_IN,
+              baseLift + 0.00014,
+            );
+            // Dark bloody-maroon spinal canal epidural band.
+            if (
+              emitQuad(
+                uA - tu * p0A, vA - tv * p0A,
+                uB - tu * p0B, vB - tv * p0B,
+                uB - tu * p1B, vB - tv * p1B,
+                uA - tu * p1A, vA - tv * p1A,
+                VERT_CANAL, VERT_CANAL, VERT_CANAL, VERT_CANAL,
+                baseLift + 0.00024,
+              )
+            ) {
+              // Continuous crisp pale cream-white spinal cord ribbon centered inside the dark canal.
+              const mA = 0.5 * (p0A + p1A);
+              const mB = 0.5 * (p0B + p1B);
+              const cwA = Math.min((p1A - p0A) * 0.27, 0.0036 * scale);
+              const cwB = Math.min((p1B - p0B) * 0.27, 0.0036 * scale);
+              emitQuad(
+                uA - tu * (mA - cwA * 1.18), vA - tv * (mA - cwA * 1.18),
+                uB - tu * (mB - cwB * 1.18), vB - tv * (mB - cwB * 1.18),
+                uB - tu * (mB + cwB * 1.18), vB - tv * (mB + cwB * 1.18),
+                uA - tu * (mA + cwA * 1.18), vA - tv * (mA + cwA * 1.18),
+                VERT_CORD_RIM, VERT_CORD_RIM, VERT_CORD_RIM, VERT_CORD_RIM,
+                baseLift + 0.00034,
+              );
+              emitQuad(
+                uA - tu * (mA - cwA * 0.86), vA - tv * (mA - cwA * 0.86),
+                uB - tu * (mB - cwB * 0.86), vB - tv * (mB - cwB * 0.86),
+                uB - tu * (mB + cwB * 0.86), vB - tv * (mB + cwB * 0.86),
+                uA - tu * (mA + cwA * 0.86), vA - tv * (mA + cwA * 0.86),
+                VERT_CORD, VERT_CORD, VERT_CORD, VERT_CORD,
+                baseLift + 0.00042,
+              );
+              // Faint pinkish-grey central spinal canal / grey-matter core line.
+              emitQuad(
+                uA - tu * (mA - cwA * 0.24), vA - tv * (mA - cwA * 0.24),
+                uB - tu * (mB - cwB * 0.24), vB - tv * (mB - cwB * 0.24),
+                uB - tu * (mB + cwB * 0.24), vB - tv * (mB + cwB * 0.24),
+                uA - tu * (mA + cwA * 0.24), vA - tv * (mA + cwA * 0.24),
+                VERT_GREY, VERT_GREY, VERT_GREY, VERT_GREY,
+                baseLift + 0.00049,
+              );
+            }
+          }
+        }
+
+        const emittedTris = (side.indexCount - triStart) / 3;
+        if (emittedTris > 0 && capBoneRef >= 0) {
+          vertebraEntries.push({ node: capBoneRef, region: mid.region, mode: 'longitudinal', tris: emittedTris });
+          stampedVertebraCenters.push({ u: mu, v: mv, r: Math.max(0.06 * scale, 0.5 * (s1 - s0)) });
+        }
+      }
+    } else if (hits.length > 0) {
+      // --- 1. Axial / Moderate-Oblique Iconic Butterfly Human Vertebra Cross-Section ---
+      for (const hit of hits) {
+        snapSpineHitToInterior(hit, plane, cavity, scale);
+        const rwX = hit.wx - plane.px;
+        const rwY = hit.wy - plane.py;
+        const rwZ = hit.wz - plane.pz;
+        let su = rwX * plane.ux + rwY * plane.uy + rwZ * plane.uz;
+        let sv = rwX * plane.vx + rwY * plane.vy + rwZ * plane.vz;
+
+        const host = findHostLoop(su, sv, hit.region === 'cervical');
+        if (!host) continue;
+
+        // Exact oblique cylinder-to-plane projection clamped to avoid extreme elongation near |n · tangent| = 0.42.
+        const tDotN = hit.ux * plane.nx + hit.uy * plane.ny + hit.uz * plane.nz;
+        const clampedTDotN = (tDotN >= 0 ? 1 : -1) * Math.max(Math.abs(tDotN), 0.48);
+        const rDotN = hit.rx * plane.nx + hit.ry * plane.ny + hit.rz * plane.nz;
+        const fDotN = hit.fx * plane.nx + hit.fy * plane.ny + hit.fz * plane.nz;
+
+        const sR = -rDotN / clampedTDotN;
+        const sF = -fDotN / clampedTDotN;
+        let rxu = (hit.rx + hit.ux * sR) * plane.ux + (hit.ry + hit.uy * sR) * plane.uy + (hit.rz + hit.uz * sR) * plane.uz;
+        let rxv = (hit.rx + hit.ux * sR) * plane.vx + (hit.ry + hit.uy * sR) * plane.vy + (hit.rz + hit.uz * sR) * plane.vz;
+        let fzu = (hit.fx + hit.ux * sF) * plane.ux + (hit.fy + hit.uy * sF) * plane.uy + (hit.fz + hit.uz * sF) * plane.uz;
+        let fzv = (hit.fx + hit.ux * sF) * plane.vx + (hit.fy + hit.uy * sF) * plane.vy + (hit.fz + hit.uz * sF) * plane.vz;
+
+        const rLen = Math.hypot(rxu, rxv);
+        const fLen = Math.hypot(fzu, fzv);
+        if (rLen < 1e-4 || fLen < 1e-4) continue;
+        // Cap obliquity stretch to <= 1.65x so diagonal ~45° slices keep unmistakable butterfly proportions.
+        const maxStretch = 1.65;
+        if (rLen > maxStretch) { const k = maxStretch / rLen; rxu *= k; rxv *= k; }
+        if (fLen > maxStretch) { const k = maxStretch / fLen; fzu *= k; fzv *= k; }
+
+        const fUnitU = fzu / Math.hypot(fzu, fzv);
+        const fUnitV = fzv / Math.hypot(fzu, fzv);
+        const tpl = VERTEBRA_TEMPLATES[hit.region];
+
+        // Reject if floating out in the empty center of an open cavity; allow hugging/slightly bulging into posterior cavity rim!
+        const cHoles = anatomicalHoles?.get(host);
+        if (openLoops.has(host) && !useAnatomical) continue;
+        if (cHoles && cHoles.length > 0) {
+          let blocked = false;
+          for (const h of cHoles) {
+            if (polyContains(h.x, h.y, su, sv)) {
+              const dEdge = polyDistToEdge(h.x, h.y, su, sv);
+              if (dEdge > 0.024 * scale) {
+                blocked = true;
+                break;
+              }
+              // Gently nudge posteriorly so neural arch, canal, and spinous process anchor solidly on back meat.
+              const nudge = Math.min(0.014 * scale, dEdge + 0.003 * scale);
+              const tu = su - fUnitU * nudge;
+              const tv = sv - fUnitV * nudge;
+              if (contains(host, tu, tv) && nearestOnLoop(host, tu, tv).dist >= 0.018 * scale) {
+                su = tu;
+                sv = tv;
+              }
+            }
+          }
+          if (blocked) continue;
+        }
+
+        // Enforce strict zero overlap with trachea/esophagus airway lumens on cervical neck cuts.
+        let minAnteriorMarginZ = Infinity;
+        if (stampedAirways.length > 0) {
+          const awGap = 0.0035 * scale;
+          for (const aw of stampedAirways) {
+            const du = aw.u - su;
+            const dv = aw.v - sv;
+            const ahead = du * fUnitU + dv * fUnitV;
+            const lat = Math.abs(-du * fUnitV + dv * fUnitU);
+            if (lat < 0.028 * scale && ahead > -0.012 * scale) {
+              const allowedFront = ahead - aw.r - awGap;
+              if (allowedFront < minAnteriorMarginZ) minAnteriorMarginZ = allowedFront;
+            }
+          }
+          const wantFront = tpl.bodyFrontZ * scale * Math.hypot(fzu, fzv);
+          if (minAnteriorMarginZ < wantFront) {
+            const pushBack = Math.min(0.020 * scale, wantFront - minAnteriorMarginZ);
+            const tu = su - fUnitU * pushBack;
+            const tv = sv - fUnitV * pushBack;
+            if (contains(host, tu, tv) && nearestOnLoop(host, tu, tv).dist >= SKIN_MARGIN + 0.012 * scale) {
+              su = tu;
+              sv = tv;
+              minAnteriorMarginZ += pushBack;
+            }
+          }
+        }
+
+        // Fit strictly inside outer torso/neck skin boundary with >= 4 mm margin:
+        // 1) Gently nudge anterior if only the posterior spinous tip crowds back skin (respecting esophagus clearance).
+        // 2) Gently shorten only spinous projection down to 0.58 before uniformly scaling the butterfly.
+        let spinousScale = 1.0;
+        let fitScale = 1.0;
+        const evalLocal = (lx: number, lz: number, u0: number, v0: number, fSc: number, sSc: number): [number, number] => {
+          const zAdj = lz < tpl.spinousPivotZ ? tpl.spinousPivotZ + (lz - tpl.spinousPivotZ) * sSc : lz;
+          const sx = lx * scale * fSc;
+          const sz = zAdj * scale * fSc;
+          return [u0 + rxu * sx + fzu * sz, v0 + rxv * sx + fzv * sz];
+        };
+        const fitsAll = (u0: number, v0: number, fSc: number, sSc: number): boolean => {
+          const ox = tpl.outX, oz = tpl.outZ;
+          for (let i = 0; i < ox.length; i++) {
+            const [pu, pv] = evalLocal(ox[i]!, oz[i]!, u0, v0, fSc, sSc);
+            if (!contains(host, pu, pv) || nearestOnLoop(host, pu, pv).dist < SKIN_MARGIN) return false;
+          }
+          if (Number.isFinite(minAnteriorMarginZ)) {
+            const shift = (u0 - su) * fUnitU + (v0 - sv) * fUnitV;
+            const frontReach = tpl.bodyFrontZ * scale * fSc * Math.hypot(fzu, fzv) + shift;
+            if (frontReach > minAnteriorMarginZ + 0.0005) return false;
+          }
+          return true;
+        };
+
+        if (!fitsAll(su, sv, 1.0, 1.0)) {
+          // Prefer keeping full vertebral body scale: try subtle anterior nudge (up to 16 mm, clear of airways)
+          // combined with progressive spinous shortening before ever shrinking the butterfly uniformly.
+          const maxShift = Math.min(0.016 * scale, Math.max(0, minAnteriorMarginZ - tpl.bodyFrontZ * scale * Math.hypot(fzu, fzv)));
+          const shifts = maxShift > 1e-4 ? [0, 0.35 * maxShift, 0.70 * maxShift, maxShift] : [0];
+          let fitted = false;
+          for (const sSc of [1.0, 0.88, 0.74, 0.60]) {
+            for (const sh of shifts) {
+              if (sSc === 1.0 && sh === 0) continue;
+              if (fitsAll(su + fUnitU * sh, sv + fUnitV * sh, 1.0, sSc)) {
+                su += fUnitU * sh;
+                sv += fUnitV * sh;
+                spinousScale = sSc;
+                fitted = true;
+                break;
+              }
+            }
+            if (fitted) break;
+          }
+          if (!fitted) {
+            // Apply best anterior nudge first so uniform scale stays as close to 1.0 as possible.
+            spinousScale = 0.64;
+            let bestSh = 0;
+            let bestSc = 0;
+            for (const sh of shifts) {
+              let lo = 0.42, hi = 1.0;
+              for (let k = 0; k < 7; k++) {
+                const m = 0.5 * (lo + hi);
+                if (fitsAll(su + fUnitU * sh, sv + fUnitV * sh, m, spinousScale)) lo = m;
+                else hi = m;
+              }
+              if (lo > bestSc && fitsAll(su + fUnitU * sh, sv + fUnitV * sh, lo, spinousScale)) {
+                bestSc = lo;
+                bestSh = sh;
+              }
+            }
+            if (bestSc < 0.42) {
+              // Very narrow grazing loop — skip rather than poking through skin.
+              continue;
+            }
+            su += fUnitU * bestSh;
+            sv += fUnitV * bestSh;
+            fitScale = bestSc;
+          }
+        }
+
+        const mapPt = (lx: number, lz: number): [number, number] => evalLocal(lx, lz, su, sv, fitScale, spinousScale);
+        capBoneRef = firstSkinOf(host);
+        const baseLift = (loopLift.get(host) ?? 0) + 0.0029;
+        const triStart = side.indexCount;
+
+        // Layer 1: subtle dark periosteal contact shadow halo right around bone perimeter so bright ivory pops off red meat.
+        const nOut = tpl.outX.length;
+        const haloFit = fitsAll(su, sv, fitScale * 1.04, spinousScale);
+        if (haloFit) {
+          const hOutStart = side.vertexCount;
+          for (let i = 0; i < nOut; i++) {
+            const [pu, pv] = mapPt(tpl.haloX[i]!, tpl.haloZ[i]!);
+            add(pu, pv, VERT_HALO, baseLift - 0.00014);
+          }
+          const hInStart = side.vertexCount;
+          for (let i = 0; i < nOut; i++) {
+            const [pu, pv] = mapPt(tpl.outX[i]!, tpl.outZ[i]!);
+            add(pu, pv, VERT_HALO, baseLift - 0.00010);
+          }
+          tieSub(hOutStart);
+          for (let i = 0; i < nOut; i++) {
+            const j = (i + 1) % nOut;
+            face(hOutStart + i, hOutStart + j, hInStart + j);
+            face(hOutStart + i, hInStart + j, hInStart + i);
+          }
+        }
+
+        // Layer 2: full bright ivory cortical bone butterfly silhouette (pre-triangulated once at load).
+        const cortStart = side.vertexCount;
+        for (let i = 0; i < nOut; i++) {
+          const [pu, pv] = mapPt(tpl.outX[i]!, tpl.outZ[i]!);
+          add(pu, pv, VERT_CORTICAL, baseLift);
+        }
+        tieSub(cortStart);
+        for (let t = 0; t < tpl.outTris.length; t++) {
+          const tri = tpl.outTris[t]!;
+          face(cortStart + tri[0], cortStart + tri[1], cortStart + tri[2]);
+        }
+
+        // Layer 3: warm dusty pinkish-ochre cancellous trabecular bone marrow inside body, TPs, laminae, and spinous blade.
+        const [mcu, mcv] = mapPt(tpl.marrowCx, tpl.marrowCz);
+        const mCenterV = add(mcu, mcv, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+        tieSub(mCenterV);
+        const mN = tpl.marrowX.length;
+        const mRingStart = side.vertexCount;
+        for (let i = 0; i < mN; i++) {
+          const [pu, pv] = mapPt(tpl.marrowX[i]!, tpl.marrowZ[i]!);
+          add(pu, pv, VERT_TRABECULAR, baseLift + 0.00018);
+        }
+        for (let i = 0; i < mN; i++) {
+          face(mCenterV, mRingStart + i, mRingStart + ((i + 1) % mN));
+        }
+        // Tiny basivertebral vein nutrient canal dot in posterior vertebral body marrow.
+        emitDisc(mapPt, 0, tpl.veinZ, tpl.veinR * 1.15, tpl.veinR * 0.78, 8, VERT_TRABECULAR_CORE, VERT_VEIN, baseLift + 0.00024);
+
+        for (const [x0, z0, x1, z1, hw] of tpl.tpMarrow) {
+          emitLozenge(mapPt, x0, z0, x1, z1, hw, hw * 0.78, VERT_TRABECULAR, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+          emitLozenge(mapPt, -x0, z0, -x1, z1, hw, hw * 0.78, VERT_TRABECULAR, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+        }
+        for (const [x0, z0, x1, z1, hw] of tpl.laminaMarrow) {
+          emitLozenge(mapPt, x0, z0, x1, z1, hw, hw * 0.9, VERT_TRABECULAR, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+          emitLozenge(mapPt, -x0, z0, -x1, z1, hw, hw * 0.9, VERT_TRABECULAR, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+        }
+        if (tpl.spinousMarrow) {
+          const [zf, zb, hwf, hwb] = tpl.spinousMarrow;
+          emitLozenge(mapPt, 0, zf, 0, zb, hwf, hwb, VERT_TRABECULAR, VERT_TRABECULAR_CORE, baseLift + 0.00018);
+        }
+
+        // Optional cervical transverse foramina (left & right vertebral artery holes!).
+        if (tpl.foramen) {
+          const [fx0, fz0, fr] = tpl.foramen;
+          for (const sgn of [1, -1]) {
+            emitDisc(mapPt, sgn * fx0, fz0, fr * 1.32, fr * 1.24, 10, VERT_CORTICAL_IN, VERT_CORTICAL_IN, baseLift + 0.00022);
+            emitDisc(mapPt, sgn * fx0, fz0, fr, fr * 0.92, 10, VERT_CANAL_RIM, VERT_CANAL, baseLift + 0.00030);
+          }
+        }
+
+        // Layer 4: vertebral foramen (spinal canal) — crisp inner cortical ivory ring + inward-beveled dark epidural space.
+        const cSegs = tpl.canalX.length;
+        const [ccu, ccv] = mapPt(0, tpl.canalCz);
+        const cOutRing = side.vertexCount;
+        for (let i = 0; i < cSegs; i++) {
+          const [pu, pv] = mapPt(tpl.canalOuterX[i]!, tpl.canalOuterZ[i]!);
+          add(pu, pv, VERT_CORTICAL_IN, baseLift + 0.00025);
+        }
+        const cLipRing = side.vertexCount;
+        for (let i = 0; i < cSegs; i++) {
+          const [pu, pv] = mapPt(tpl.canalX[i]!, tpl.canalZ[i]!);
+          const dx = ccu - pu, dy = ccv - pv;
+          const dl = Math.hypot(dx, dy) || 1;
+          const ix = plane.ux * (dx / dl) + plane.vx * (dy / dl);
+          const iy = plane.uy * (dx / dl) + plane.vy * (dy / dl);
+          const iz = plane.uz * (dx / dl) + plane.vz * (dy / dl);
+          add(pu, pv, VERT_CANAL_RIM, baseLift + 0.00030, fx * 0.55 + ix * 0.83, fy * 0.55 + iy * 0.83, fz * 0.55 + iz * 0.83);
+        }
+        const cDeepRing = side.vertexCount;
+        for (let i = 0; i < cSegs; i++) {
+          const [pu, pv] = mapPt(tpl.canalX[i]! * 0.82, tpl.canalCz + (tpl.canalZ[i]! - tpl.canalCz) * 0.82);
+          add(pu, pv, VERT_CANAL, baseLift + 0.00034);
+        }
+        const cMidV = add(ccu, ccv, VERT_CANAL, baseLift + 0.00034);
+        tieSub(cOutRing);
+        for (let i = 0; i < cSegs; i++) {
+          const j = (i + 1) % cSegs;
+          face(cOutRing + i, cOutRing + j, cLipRing + j);
+          face(cOutRing + i, cLipRing + j, cLipRing + i);
+          face(cLipRing + i, cLipRing + j, cDeepRing + j);
+          face(cLipRing + i, cDeepRing + j, cDeepRing + i);
+          face(cMidV, cDeepRing + i, cDeepRing + j);
+        }
+
+        // Layer 5: crisp pale cream-white oval spinal cord + iconic pinkish-grey central butterfly grey-matter H!
+        emitDisc(mapPt, 0, tpl.cordCz, tpl.cordRx * 1.12, tpl.cordRz * 1.12, 14, VERT_CORD_RIM, VERT_CORD_RIM, baseLift + 0.00044);
+        emitDisc(mapPt, 0, tpl.cordCz, tpl.cordRx, tpl.cordRz, 14, VERT_CORD, VERT_CORD, baseLift + 0.00050);
+        // Central butterfly grey matter (broader anterior/ventral horns, tapered splayed posterior/dorsal horns, thin commissure).
+        const gx = tpl.cordRx * 0.44;
+        const gz = tpl.cordRz * 0.56;
+        const ghw = tpl.cordRx * 0.25;
+        emitLozenge(mapPt, gx * 0.92, tpl.cordCz + gz * 0.90, gx * 1.12, tpl.cordCz - gz, ghw, ghw * 0.52, VERT_GREY, VERT_GREY, baseLift + 0.00057);
+        emitLozenge(mapPt, -gx * 0.92, tpl.cordCz + gz * 0.90, -gx * 1.12, tpl.cordCz - gz, ghw, ghw * 0.52, VERT_GREY, VERT_GREY, baseLift + 0.00057);
+        emitLozenge(mapPt, -gx * 0.85, tpl.cordCz - gz * 0.06, gx * 0.85, tpl.cordCz - gz * 0.06, tpl.cordRz * 0.14, tpl.cordRz * 0.14, VERT_GREY, VERT_GREY, baseLift + 0.00057);
+
+        const emittedTris = (side.indexCount - triStart) / 3;
+        if (emittedTris > 0 && capBoneRef >= 0) {
+          vertebraEntries.push({ node: capBoneRef, region: hit.region, mode: 'axial', tris: emittedTris });
+          stampedVertebraCenters.push({ u: su, v: sv, r: 0.048 * scale * fitScale });
+        }
+      }
     }
   }
 
@@ -3578,6 +5057,8 @@ function buildCap(
     const dz = c.z - plane.pz;
     const x = dx * plane.ux + dy * plane.uy + dz * plane.uz;
     const y = dx * plane.vx + dy * plane.vy + dz * plane.vz;
+    // Do not stamp a generic round bone disc directly on top of a detailed anatomical vertebra stamp.
+    if (stampedVertebraCenters.some(sv => (x - sv.u) ** 2 + (y - sv.v) ** 2 <= sv.r * sv.r)) continue;
     let host: Loop | null = null;
     for (let o = 0; o < outers.length; o++) {
       if (contains(outers[o]!, x, y)) {
@@ -3612,7 +5093,7 @@ function buildCap(
     }
   }
 
-  return { start, nx: fx, ny: fy, nz: fz, ties, openNodes, cavityEntries, barrierNodes, rawUV };
+  return { start, nx: fx, ny: fy, nz: fz, ties, openNodes, cavityEntries, barrierNodes, vertebraEntries, rawUV };
 }
 
 function find(parent: Int32Array, i: number): number {
@@ -3928,6 +5409,23 @@ function finish(
       break;
     }
   }
+  let hasVertebra = false;
+  let vertebraRegion: SpineRegion | undefined;
+  let vertebraMode: 'axial' | 'longitudinal' | undefined;
+  let vertebraTris = 0;
+  let bestVertTris = -1;
+  for (let i = 0; i < cap.vertebraEntries.length; i++) {
+    const entry = cap.vertebraEntries[i]!;
+    if (!slot || slot[rootOf[entry.node]!] === which) {
+      hasVertebra = true;
+      vertebraTris += entry.tris;
+      if (entry.tris > bestVertTris) {
+        bestVertTris = entry.tris;
+        vertebraRegion = entry.region;
+        vertebraMode = entry.mode;
+      }
+    }
+  }
   if (hasCavity) g.userData.hasCavity = true;
   const hasLining = buildLining && skinCount > 0 && (hasCavity || alwaysLining || hadLining);
   if (hasLining) {
@@ -3969,6 +5467,10 @@ function finish(
     hasLining,
     cavityArea,
     hasBarrier,
+    hasVertebra,
+    vertebraRegion,
+    vertebraMode,
+    vertebraTris,
     cutLoopVertices,
   };
 }
@@ -3977,6 +5479,10 @@ export interface CutInteriorOptions {
   /** World-space center and radius of the cranium so skull cuts remain hollow shells instead of solid discs. */
   headCenter?: THREE.Vector3;
   headRadius?: number;
+  /** Optional posed spine spline so plain interior spine tube caps tuck slightly below the stamped vertebra cross-section. */
+  spine?: SpineCrossSectionSpec;
+  /** Optional offset subtracted from world-space `spine` when cutting a piece-local interior geometry. */
+  frameOffset?: THREE.Vector3;
 }
 
 export interface CutInteriorResult {
@@ -4631,12 +6137,27 @@ function buildInteriorCaps(
       }
 
       // Solid bone cross-section: ivory cortical rim + dark-red marrow core, sitting proud of solid limb caps.
+      // When an anatomical vertebra stamp is active on the outer cap, recess plain spine-tube caps 1.4 mm
+      // behind the 0.0 solid meat cap so they stay watertight inside open cavities without ever peeking out
+      // around the butterfly vertebra or beside the longitudinal stacked-disc column.
+      let boneLift = lift;
+      let isSpineTube = false;
+      if (options?.spine && outer.bone <= 4 && outer.area < 0.025) {
+        const sc = options.spine.scale;
+        const prox = spinePolylineProximity(_loopCenter, options.spine, options.frameOffset);
+        if (prox.distSq <= (0.062 * sc) * (0.062 * sc) && prox.latAbs <= 0.036 * sc) {
+          boneLift = -0.0014;
+          isSpineTube = true;
+        }
+      }
+      const rimCol = isSpineTube ? VERT_CORTICAL_IN : INT_BONE_CORTICAL;
+      const coreCol = isSpineTube ? VERT_TRABECULAR : INT_BONE_MARROW;
       const inset = Math.min(minRadius * 0.35, outer.area < 0.0008 ? 0.005 : 0.008);
       const inner = insetLoopSafe(outer, cx, cy, inset);
       const outerV = side.vertexCount;
-      for (let i = 0; i < n; i++) add(x[i]!, y[i]!, INT_BONE_CORTICAL.r, INT_BONE_CORTICAL.g, INT_BONE_CORTICAL.b, lift);
+      for (let i = 0; i < n; i++) add(x[i]!, y[i]!, rimCol.r, rimCol.g, rimCol.b, boneLift);
       const innerV = side.vertexCount;
-      for (let i = 0; i < n; i++) add(inner.xs[i]!, inner.ys[i]!, INT_BONE_MARROW.r, INT_BONE_MARROW.g, INT_BONE_MARROW.b, lift);
+      for (let i = 0; i < n; i++) add(inner.xs[i]!, inner.ys[i]!, coreCol.r, coreCol.g, coreCol.b, boneLift);
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
         face(outerV + i, outerV + j, innerV + j);

@@ -5,6 +5,9 @@ import { GRADES, cloneGrade, lerpGrade, type Grade } from './grades';
 export const MAX_DAMAGE_MARKS = 6;
 const MAX_FLASHES = 4;
 
+/** Accessibility switch: skips screen-wide brightness pulses (e.g. the flying knee's exposure flash) when true. */
+export const FlashSetting = { reduced: false };
+
 interface Pulse {
   amount: number;
   left: number;
@@ -17,6 +20,17 @@ function pulseValue(p: Pulse): number {
   if (p.left <= 0) return 0;
   const t = p.left / p.total;
   return p.amount * t * t;
+}
+
+/** Envelope 0..1 for a brightness pulse: linear rise over `rise`, hold at 1 for `hold`, smooth fade over `fade`. */
+export function exposurePulseEnvelope(elapsed: number, rise: number, hold: number, fade: number): number {
+  if (elapsed <= 0) return 0;
+  if (rise > 0 && elapsed < rise) return elapsed / rise;
+  if (elapsed < rise + hold) return 1;
+  const intoFade = elapsed - rise - hold;
+  if (fade <= 0 || intoFade >= fade) return 0;
+  const u = 1 - intoFade / fade;
+  return u * Math.sqrt(u);
 }
 
 /**
@@ -34,6 +48,10 @@ export class PostState implements PostFx {
   private readonly radial = newPulse();
   private readonly flashes = Array.from({ length: MAX_FLASHES }, () => ({ color: new THREE.Color(), intensity: 0, left: 0, total: 1 }));
   private flashCursor = 0;
+  private readonly expPulse = {
+    active: false, elapsed: 0, peak: 0, rise: 0.02, hold: 0.03, fade: 0.09,
+    tint: new THREE.Color(0xd8ecff), tintStrength: 0,
+  };
 
   speed = 0;
   lowHealth = 0;
@@ -43,6 +61,8 @@ export class PostState implements PostFx {
   private damageCursor = 0;
 
   readonly flashColor = new THREE.Color(0, 0, 0);
+  /** Added exposure share for this frame (`Composite` multiplies exposure by `1 + exposureAdd`). */
+  exposureAdd = 0;
   chromaNow = 0;
   radialNow = 0;
 
@@ -66,6 +86,22 @@ export class PostState implements PostFx {
     f.color.set(color);
     f.intensity = intensity;
     f.left = f.total = Math.max(seconds, 1e-3);
+  }
+
+  exposurePulse(
+    peak: number, rise: number, hold: number, fade: number,
+    tint: THREE.ColorRepresentation = 0xd8ecff, tintStrength = 0,
+  ): void {
+    if (FlashSetting.reduced || peak <= 0) return;
+    const p = this.expPulse;
+    p.active = true;
+    p.elapsed = 0;
+    p.peak = peak;
+    p.rise = Math.max(rise, 0);
+    p.hold = Math.max(hold, 0);
+    p.fade = Math.max(fade, 1e-3);
+    p.tint.set(tint);
+    p.tintStrength = Math.max(tintStrength, 0);
   }
 
   chromatic(amount: number, seconds: number): void {
@@ -120,6 +156,30 @@ export class PostState implements PostFx {
       this.flashColor.g += f.color.g * k;
       this.flashColor.b += f.color.b * k;
     }
+
+    const ep = this.expPulse;
+    if (FlashSetting.reduced) {
+      ep.active = false;
+      this.exposureAdd = 0;
+    } else if (ep.active) {
+      ep.elapsed += realDt;
+      const e = exposurePulseEnvelope(ep.elapsed, ep.rise, ep.hold, ep.fade);
+      if (ep.elapsed >= ep.rise + ep.hold + ep.fade) {
+        ep.active = false;
+        this.exposureAdd = 0;
+      } else {
+        this.exposureAdd = ep.peak * e;
+        if (ep.tintStrength > 0 && e > 0) {
+          const tk = ep.tintStrength * e;
+          this.flashColor.r += ep.tint.r * tk;
+          this.flashColor.g += ep.tint.g * tk;
+          this.flashColor.b += ep.tint.b * tk;
+        }
+      }
+    } else {
+      this.exposureAdd = 0;
+    }
+
     const fade = Math.exp(-realDt * 3.2);
     for (const d of this.damage) d.y = d.y < 0.01 ? 0 : d.y * fade;
   }

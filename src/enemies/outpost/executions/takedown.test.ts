@@ -233,8 +233,8 @@ function setupWorld(opts: { wallTest?: (o: THREE.Vector3, d: THREE.Vector3, max:
 }
 
 describe('1. takedown eligibility & single-player gating', () => {
-  it('accepts all standing non-excluded Outpost roles in fighting, patrolling, fleeing, mortal, hurt, and panic states', () => {
-    for (const id of ['trooper', 'gunner', 'rocketeer', 'sniper', 'warden'] as EnemyId[]) {
+  it('accepts all standing non-excluded Outpost roles (including brute and riot) in fighting, patrolling, fleeing, mortal, hurt, and panic states', () => {
+    for (const id of ['trooper', 'gunner', 'brute', 'rocketeer', 'sniper', 'riot', 'warden'] as EnemyId[]) {
       expect(canTakedown(baseMan({ id }))).toBe(true);
     }
     expect(canTakedown(baseMan({ fate: 'flee', morale: 'broken' }))).toBe(true);
@@ -244,9 +244,9 @@ describe('1. takedown eligibility & single-player gating', () => {
     expect(canTakedown(baseMan({ attacking: true }))).toBe(true);
   });
 
-  it('rejects riot, brute, boss, machine, scriptedNpc, recruits, burning, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
+  it('rejects boss, machine, scriptedNpc, recruits, burning, pinned, carried, headless, airborne, surrendered, cowering, floored, and downed', () => {
     const bad: Partial<ManFacts>[] = [
-      { alive: false }, { id: 'riot' }, { id: 'brute' }, { isBoss: true }, { machine: true },
+      { alive: false }, { isBoss: true }, { machine: true },
       { scriptedNpc: true }, { nonHostile: true }, { burning: true }, { pinned: true },
       { carried: true }, { headOn: false }, { airborne: true }, { cuffed: true }, { collared: true },
       { released: true }, { executing: true }, { fake: 'pinned' },
@@ -412,12 +412,13 @@ describe('4. priority rules & prompt / tap-F trigger', () => {
 });
 
 describe('5. scene contract, katana override & strict alternation (pick.ts)', () => {
-  it('separates KATANA_IDS (8) and TAKEDOWN_IDS (2), and validates ragdollAt in checkScene', () => {
+  it('separates KATANA_IDS (8) and TAKEDOWN_IDS (3), and validates ragdollAt in checkScene', () => {
     expect(KATANA_IDS).toHaveLength(8);
     expect(KATANA_IDS).not.toContain('takedownStab');
     expect(KATANA_IDS).not.toContain('takedownSlit');
-    expect(TAKEDOWN_IDS).toEqual(['takedownStab', 'takedownSlit']);
-    expect(EXEC_IDS.slice(-2)).toEqual(['takedownStab', 'takedownSlit']);
+    expect(KATANA_IDS).not.toContain('takedownBrute');
+    expect(TAKEDOWN_IDS).toEqual(['takedownStab', 'takedownSlit', 'takedownBrute']);
+    expect(EXEC_IDS.slice(-3)).toEqual(['takedownStab', 'takedownSlit', 'takedownBrute']);
     expect(BODY_OF.takedown).toBe('back');
 
     const sounds = { has: () => true } as unknown as ReadonlySet<string>;

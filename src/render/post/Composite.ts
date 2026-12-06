@@ -330,7 +330,7 @@ export class Composite {
       if (a.y > 0 || b.y > 0) dmgActive = 1;
     }
     u.uDamageActive!.value = dmgActive;
-    u.uExposure!.value = this.exposure * g.exposure;
+    u.uExposure!.value = this.exposure * g.exposure * (1 + state.exposureAdd);
     u.uContrast!.value = g.contrast;
     u.uSaturation!.value = g.saturation;
     (u.uLift!.value as THREE.Vector3).fromArray(g.lift);

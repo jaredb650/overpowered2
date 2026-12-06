@@ -194,7 +194,8 @@ export class RemoteFire implements WorldModule {
       else if (!event.on) this.send({ t: 'loop', k: event.kind, ...(event.kind === 'giant' ? { at: point(event.at), ...(event.normal ? { n: point(event.normal) } : {}) } : {}) });
     });
     w.listen('melee:fx', e => this.send({
-      t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
+      t: 'mfx', k: e.kind, a: point(e.a),
+      ...(e.kind === 'slam' || e.kind === 'sound' ? {} : e.kind === 'ricochet' ? { b: point(e.b) } : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
       ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' || e.kind === 'deflect' ? { l: e.look } : {}),
       ...(e.kind === 'stab' && e.uid ? { u: Math.round(e.uid) } : {}),
@@ -298,9 +299,11 @@ export class RemoteFire implements WorldModule {
    * explosive round goes by between screens (0: none), which `landed` quotes when it goes off.
    */
   projectile(spec: ProjectileSpec): number {
-    if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready || !this.w.ctx.player.alive) return 0;
-    // A gun's round or a thrown grenade. A call-in's rounds are the call-in's to show (callins.ts).
-    if (spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect';
+    if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready) return 0;
+    if (!this.w.ctx.player.alive && !(this.w.hosting && deflected)) return 0;
+    // A gun's round, a thrown grenade, or a katana-deflected explosive. A call-in's rounds are the call-in's to show (callins.ts).
+    if (!deflected && spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
     const event: ProjEvent = { t: 'round', k: spec.kind, src: spec.source, o: point(spec.origin), v: point(spec.velocity) };
     let tag = 0;
     const qvSpecial = quiverSpecial(spec.quiver);
@@ -639,7 +642,7 @@ export class RemoteFire implements WorldModule {
   private drawProjectile(event: ProjEvent): void {
     const kind = event.k as ProjectileSpec['kind'];
     if (!PROJECTILES.includes(kind) || !validVec(event.o) || !validVec(event.v) || typeof event.src !== 'string') return;
-    if (event.src !== 'grenade' && !Object.hasOwn(WEAPONS, event.src)) return;
+    if (event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && !Object.hasOwn(WEAPONS, event.src)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const spec = this.spec;
@@ -713,6 +716,8 @@ export class RemoteFire implements WorldModule {
     if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
     // A flurry stab into a held body: a blade's line, and no more damage than a stab can do.
     if (event.k === 'stab' && (!finite(event.x, 0, STAB_DAMAGE_MAX) || !validVec(event.b))) return;
+    // A katana ricochet/parry tracer: world end point required.
+    if (event.k === 'ricochet' && !validVec(event.b)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -767,9 +772,9 @@ function validReload(event: ReloadEvent): boolean {
 }
 
 /** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
-const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'hold', 'pull', 'stab'];
-/** The fastest a kick throws a man (the flying knee's cap, 28), with room: a burst's size. */
-const KICK_BURST_SPEED_MAX = 40;
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'ricochet', 'hold', 'pull', 'stab'];
+/** The fastest a kick throws a man (the flying knee's cap, 62), with room: a burst's size. */
+const KICK_BURST_SPEED_MAX = 80;
 /** The most a flurry stab into a held body says it did (`stab`): a flurry stab is 41 at Blood Thirst's 1, under the 6x cap 250. */
 const STAB_DAMAGE_MAX = 1000;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */

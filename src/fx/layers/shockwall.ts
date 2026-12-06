@@ -29,6 +29,7 @@ varying vec3 vDir;
 varying vec4 vK;
 varying vec3 vH;
 varying float vViewZ;
+varying float vBoom;
 ${COMMON_VERT}
 
 void main() {
@@ -39,7 +40,20 @@ void main() {
     return;
   }
   float k = age / life;
-  float r = aF.y + aS.x * age;
+  float r;
+  float boom = 0.0;
+  if (aS.x >= 0.0) {
+    r = aF.y + aS.x * age;
+  } else {
+    // Ease-out expansion (flying knee boom): fastest at the start, reaching full size by -aS.x s, then drifting gently as it fades.
+    boom = 1.0;
+    float expandTime = max(-aS.x, 0.01);
+    float u = clamp(age / expandTime, 0.0, 1.0);
+    float inv = 1.0 - u;
+    float ease = 1.0 - inv * inv * inv;
+    float drift = max(0.0, (age - expandTime) / max(life - expandTime, 0.01)) * 0.08;
+    r = aF.y + (aS.y - aF.y) * (ease + drift);
+  }
   // A shell that trails another starts behind the centre: nothing to draw until it has come through.
   if (r <= 0.02) {
     gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
@@ -59,6 +73,7 @@ void main() {
   // Height above the floor in wave radii, the radius, and a seed so no two walls streak alike.
   vH = vec3((world.y - aF.x) / max(r, 0.001), r, seed);
   vViewZ = view.z;
+  vBoom = boom;
   gl_Position = projectionMatrix * view;
 }
 `;
@@ -74,6 +89,7 @@ varying vec3 vDir;
 varying vec4 vK;
 varying vec3 vH;
 varying float vViewZ;
+varying float vBoom;
 ${SOFT_FRAG}
 
 float swHash(vec3 p) { return fract(sin(dot(p, vec3(17.1, 113.7, 53.3))) * 43758.5453); }
@@ -111,9 +127,11 @@ void main() {
   float fade = smoothstep(0.0, 0.03, k) * left * sqrt(left);
   // The bending outlives the haze a little: the air is still squeezed after the mist has gone.
   float fadeB = smoothstep(0.0, 0.03, k) * pow(left, 1.3);
+  // Thin bright rim for the ease-out knee boom so the expanding shell reads sharply against any room.
+  float rim = vBoom * smoothstep(0.92, 0.996, f);
   float vapour = clamp(
-    (limb * (0.06 + 0.46 * mist) + edge * (0.16 + 0.24 * mist) + skirt * 0.14 * mist) * fade * vK.y,
-    0.0, 0.5
+    (limb * (0.06 + 0.46 * mist) + edge * (0.16 + 0.24 * mist) + skirt * 0.14 * mist + rim * 0.56) * fade * vK.y,
+    0.0, mix(0.5, 0.8, vBoom)
   );
   float bend = smoothstep(0.25, 0.97, f) * (0.75 + 0.5 * mist) * fadeB * vK.z;
   float m = max(vapour, min(bend * 4.0, 1.0)) * softFade(vViewZ, 0.8);
@@ -123,6 +141,8 @@ void main() {
   vec3 cold = vec3(0.86, 0.9, 0.95);
   vec3 lit = vec3(0.95, 0.88, 0.8);
   vec3 col = mix(cold, lit, vK.w * left * left * left * 0.6);
+  // Crisp cold-white sheen right on the knee boom's leading rim.
+  col = mix(col, vec3(0.95, 0.98, 1.02), rim * 0.72);
 
   vec3 scene = col;
   float through = 0.0;
@@ -226,6 +246,31 @@ export class ShockWallLayer {
     d[o + 8] = floorY;
     d[o + 9] = start;
     d[o + 10] = life;
+    d[o + 11] = warmth;
+  }
+
+  /**
+   * A violent ease-out wall (flying knee boom): blasts from `start` m to `reach` m radius in `expand` s (fastest at the
+   * start), then fades out by `life` s with a crisp thin bright rim. Encoded by a negative `aS.x` (`-expand`).
+   */
+  addEaseOut(
+    x: number, y: number, z: number, birth: number, expand: number, life: number, reach: number, floorY: number,
+    opacity = 1, refraction = 1.2, start = 0, warmth = 0.2,
+  ): void {
+    const d = this.ring.data;
+    const span = Math.max(0.01, life);
+    const o = this.ring.alloc(birth + span);
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = z;
+    d[o + 3] = birth;
+    d[o + 4] = -Math.max(0.01, expand);
+    d[o + 5] = reach;
+    d[o + 6] = opacity;
+    d[o + 7] = refraction;
+    d[o + 8] = floorY;
+    d[o + 9] = start;
+    d[o + 10] = span;
     d[o + 11] = warmth;
   }
 

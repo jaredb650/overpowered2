@@ -7,10 +7,11 @@ import { archetypeById, unitRigFor, type ArchetypeDef } from '../../src/characte
 import type { Socket } from '../../src/characters/format';
 import { Model, type Mat } from './model';
 import {
-  blend, capsule, cone, cut, cyl, ellipsoid, fbm, frustum, hexBolt, rbox, rows, sphere, spline, torus, tube,
+  at, blend, capsule, cone, cut, cyl, ellipsoid, fbm, frameE, frustum, hexBolt, inter, rbox, rows, sphere, spline, torus, tube,
   type V3,
 } from './sdf';
 import { brute, gunner, gunnerHelmet, riotHelmet, rocketeerHelmet, trooper, trooperHelmet } from './archetypes/soldiers';
+import { mpHelmet } from './archetypes/overtime';
 import { husk } from './archetypes/creatures';
 import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
 import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
@@ -196,6 +197,164 @@ const shieldOf = (face: Mat, band?: Mat): PropDef => ({
 });
 const riotShield = shieldOf(paintedMetal(0x20262e, 0.5, 1));
 const militiaShield = shieldOf(scrapPaint(0x2b5cc4, 0.5), { albedo: hexc(0xe0b82c), rough: 0.6, metal: 0.1, detail: 2, wear: 0.6 });
+
+/**
+ * Curved Roman-scutum MP ballistic shield: cylindrical wrap-around arc, thick solid wall with generous
+ * rear hand/forearm clearance (grip at [0,0,-0.018], inner wall at z = +0.090 at centerline so fingers
+ * never poke through), raised bolted dark-steel perimeter rim, recessed curved ballistic glass viewport
+ * with vertical guard bars, subtle central spine & bolted boss/umbo plate, and crisp curved white MP band.
+ */
+const mpShield: PropDef = {
+  tris: 3400,
+  atlas: 512,
+  voxelScale: 0.85,
+  build(m) {
+    const CZ = -0.350;
+    const R_OUT = 0.470;
+    const R_IN = 0.440;
+    const arcZ = (x: number, r = R_OUT) => CZ + Math.sqrt(Math.max(0.01, r * r - x * x));
+    const face: Mat = {
+      albedo: hexc(0x1f252e), rough: 0.44, metal: 0.24, detail: 2, wear: 0.35,
+      paint: (x, y, z, o) => {
+        const n = fbm(x * 10, y * 10, z * 10, 2);
+        const f = 0.92 + n * 0.16;
+        o.r *= f; o.g *= f; o.b *= f;
+      },
+    };
+    const rimMat = darkSteel;
+    const boltMat = steel;
+    const whiteBand: Mat = {
+      albedo: hexc(0xedf2f8), rough: 0.36, metal: 0.08, detail: 2, wear: 0.18,
+      paint: (x, y, z, o) => {
+        const f = 0.95 + fbm(x * 12, y * 12, z * 12, 2) * 0.10;
+        o.r *= f; o.g *= f; o.b *= f;
+      },
+    };
+    const stencilDark: Mat = { albedo: hexc(0x141920), rough: 0.45, metal: 0.12, detail: 2 };
+    const visorGlass: Mat = { albedo: [0.025, 0.038, 0.055], rough: 0.06, metal: 0.72, detail: 2 };
+    const padLeather = leather(0x16181d);
+    const iceEdge = glow(hexc(0x76c4ff), 0.45);
+
+    // Cylindrical hollow shell wrapped gracefully around +Z (30 mm solid wall).
+    const hollow = cut(
+      cyl([0, -0.72, CZ], [0, 0.76, CZ], R_OUT, 0.008),
+      cyl([0, -0.76, CZ], [0, 0.80, CZ], R_IN, 0.004),
+    );
+    // Scutum silhouette: 0.60 m wide x 1.14 m tall, gracefully arched Roman crown & smooth rounded-arch base (no corner-step notch!).
+    const bodyMask = inter(
+      rbox([0, 0.03, 0.02], [0.300, 0.565, 0.30], 0.052),
+      ellipsoid([0, 0.02, 0.02], [0.45, 0.68, 0.44]),
+    );
+    const baseShield = inter(hollow, bodyMask, 0.008);
+    // Carve recessed ballistic viewport pocket on front face (y = +0.34).
+    const vpCut = rbox([0, 0.335, 0.115], [0.140, 0.048, 0.052], 0.012);
+    m.add(cut(baseShield, vpCut, 0.004), face, 0);
+
+    // Raised curved dark-steel perimeter armor rim (bumper frame following exact cylinder arc).
+    const rimShell = cut(
+      cyl([0, -0.72, CZ], [0, 0.76, CZ], R_OUT + 0.011, 0.006),
+      cyl([0, -0.76, CZ], [0, 0.80, CZ], R_IN - 0.006, 0.004),
+    );
+    const innerHole = inter(
+      rbox([0, 0.03, 0.02], [0.270, 0.534, 0.36], 0.040),
+      ellipsoid([0, 0.02, 0.02], [0.42, 0.648, 0.48]),
+    );
+    const rim = cut(inter(rimShell, bodyMask, 0.006), innerHole, 0.004);
+    m.add(rim, rimMat, 0);
+
+    // Curved armored glass viewport + bolted steel surround bezel + 2 vertical protective guard bars.
+    const glassArc = inter(
+      cut(cyl([0, 0.25, CZ], [0, 0.42, CZ], R_OUT - 0.007, 0.002), cyl([0, 0.24, CZ], [0, 0.43, CZ], R_IN + 0.003, 0.002)),
+      rbox([0, 0.335, 0.08], [0.145, 0.050, 0.14], 0.010),
+    );
+    m.add(glassArc, visorGlass, 0);
+    // Subtle slim LED slit along lower viewport edge (tactical inspection bar).
+    m.paint(rbox([0, 0.296, 0.115], [0.11, 0.005, 0.04], 0.001), iceEdge, 0.001);
+    const bezelArc = cut(
+      inter(
+        cut(cyl([0, 0.22, CZ], [0, 0.45, CZ], R_OUT + 0.013, 0.004), cyl([0, 0.21, CZ], [0, 0.46, CZ], R_OUT - 0.012, 0.002)),
+        rbox([0, 0.335, 0.08], [0.168, 0.070, 0.16], 0.014),
+      ),
+      rbox([0, 0.335, 0.10], [0.132, 0.039, 0.16], 0.008),
+      0.002,
+    );
+    m.add(bezelArc, rimMat, 0);
+    // Two vertical protective viewport guard bars following arc depth.
+    for (const gx of [-0.052, 0.052]) {
+      const gz = arcZ(gx, R_OUT + 0.008);
+      m.add(capsule([gx, 0.292, gz], [gx, 0.378, gz], 0.0065), rimMat, 0);
+    }
+
+    // Subtle Roman scutum central vertical spine rib + low-profile bolted umbo/boss strike plate!
+    m.add(capsule([0, -0.46, arcZ(0, R_OUT + 0.004)], [0, 0.24, arcZ(0, R_OUT + 0.004)], 0.016), rimMat, 0);
+    m.add(ellipsoid([0, 0.02, arcZ(0, R_OUT + 0.002)], [0.068, 0.092, 0.024]), rimMat, 0);
+    for (const [bx, by] of [[-0.044, 0.062], [0.044, 0.062], [-0.044, -0.022], [0.044, -0.022]] as const) {
+      const bz = arcZ(bx, R_OUT + 0.012);
+      m.add(hexBolt([bx, by, bz], [bx / R_OUT, 0, (bz - CZ) / R_OUT], 0.0075, 0.008), boltMat, 0);
+    }
+
+    // Two curved horizontal reinforcing ribs below the viewport.
+    for (const ry of [-0.21, 0.18]) {
+      const ribPts = spline([-0.24, -0.14, 0, 0.14, 0.24].map(rx => [rx, ry, arcZ(rx, R_OUT + 0.005)] as V3), 16);
+      m.add(tube(ribPts, 0.0095), rimMat, 0);
+    }
+
+    // Perimeter hex bolts hugging the exact curved surface.
+    for (const by of [-0.40, -0.18, 0.04, 0.26, 0.46]) {
+      for (const sx of [-1, 1]) {
+        const bx = sx * 0.285;
+        const bz = arcZ(bx, R_OUT + 0.011);
+        m.add(hexBolt([bx, by, bz], [bx / R_OUT, 0, (bz - CZ) / R_OUT], 0.008, 0.007), boltMat, 0);
+      }
+    }
+    for (const bx of [-0.18, -0.09, 0.09, 0.18]) {
+      for (const by of [-0.505, 0.545]) {
+        const bz = arcZ(bx, R_OUT + 0.011);
+        m.add(hexBolt([bx, by, bz], [bx / R_OUT, 0, (bz - CZ) / R_OUT], 0.008, 0.007), boltMat, 0);
+      }
+    }
+
+    // Crisp curved bright-white painted MP upper band + lower stripe + clean geometric 'MP' glyph!
+    m.paint(rbox([0, 0.485, 0.04], [0.270, 0.056, 0.24], 0.002), whiteBand, 0.002);
+    m.paint(rbox([0, -0.37, 0.04], [0.270, 0.026, 0.24], 0.002), whiteBand, 0.002);
+    // In right-handed coords (+Y up, shield front facing +Z), viewer looking at front sees -X on LEFT and +X on RIGHT.
+    const zBand = 0.105;
+    // 'M' on viewer's LEFT (around x = -0.050)
+    m.paint(rbox([-0.080, 0.485, zBand], [0.008, 0.036, 0.10], 0.001), stencilDark, 0.001);
+    m.paint(rbox([-0.020, 0.485, zBand], [0.008, 0.036, 0.10], 0.001), stencilDark, 0.001);
+    m.paint(at(frameE([-0.065, 0.494, zBand], 0, 0, 0.52), rbox([0, 0, 0], [0.007, 0.028, 0.10], 0.001)), stencilDark, 0.001);
+    m.paint(at(frameE([-0.035, 0.494, zBand], 0, 0, -0.52), rbox([0, 0, 0], [0.007, 0.028, 0.10], 0.001)), stencilDark, 0.001);
+    // 'P' on viewer's RIGHT (around x = +0.050, vertical stem at +0.026, loop extending to +0.074)
+    m.paint(rbox([0.026, 0.485, zBand], [0.008, 0.036, 0.10], 0.001), stencilDark, 0.001);
+    m.paint(rbox([0.052, 0.513, zBand], [0.028, 0.008, 0.10], 0.001), stencilDark, 0.001);
+    m.paint(rbox([0.052, 0.485, zBand], [0.028, 0.008, 0.10], 0.001), stencilDark, 0.001);
+    m.paint(rbox([0.074, 0.499, zBand], [0.008, 0.021, 0.10], 0.001), stencilDark, 0.001);
+
+    // Back-side ergonomics (9+ cm clear behind inner arc at z = +0.090): vertical handle at [0,0,-0.018],
+    // angled steel standoff brackets, curved padded leather forearm cradle & inner stiffening cross-bars.
+    m.add(capsule([0, -0.088, -0.018], [0, 0.088, -0.018], 0.016), grip, 0);
+    m.add(capsule([0, 0.090, -0.018], [0, 0.125, arcZ(0, R_IN + 0.006)], 0.013), gun, 0);
+    m.add(capsule([0, -0.090, -0.018], [0, -0.125, arcZ(0, R_IN + 0.006)], 0.013), gun, 0);
+    // Padded leather knuckle guard pad on inner wall behind grip.
+    m.add(rbox([0, 0, arcZ(0, R_IN - 0.008)], [0.056, 0.115, 0.014], 0.006), padLeather, 0);
+    // Curved forearm brace pad & cuff strap slightly outward along -X/lower.
+    m.add(rbox([-0.145, -0.02, arcZ(-0.145, R_IN - 0.012)], [0.044, 0.115, 0.018], 0.008), padLeather, 0);
+    const strapLoop = spline([
+      [-0.145, 0.075, arcZ(-0.145, R_IN - 0.006)],
+      [-0.145, 0.055, arcZ(-0.145, R_IN - 0.068)],
+      [-0.145, -0.095, arcZ(-0.145, R_IN - 0.068)],
+      [-0.145, -0.115, arcZ(-0.145, R_IN - 0.006)],
+    ], 14);
+    m.add(tube(strapLoop, 0.010), rubber, 0);
+    // Two inner horizontal steel stiffening struts visible in Back 3/4 view.
+    for (const iy of [-0.30, 0.16]) {
+      const strutPts = spline([-0.23, -0.12, 0, 0.12, 0.23].map(ix => [ix, iy, arcZ(ix, R_IN - 0.006)] as V3), 14);
+      m.add(tube(strutPts, 0.009), rimMat, 0);
+    }
+
+    return {};
+  },
+};
 
 const blade: PropDef = {
   tris: 1400,
@@ -427,12 +586,13 @@ const titanHoistShackle: PropDef = {
 };
 
 export const PROPS: Record<string, PropDef> = {
-  smg, pistol, shotgun, minigun, launcher, sniperRifle, riotShield, militiaShield, blade, flamer, wardenStaff, fuelTank, twinTanks, rocketPack, pressMic,
+  smg, pistol, shotgun, minigun, launcher, sniperRifle, riotShield, militiaShield, mpShield, blade, flamer, wardenStaff, fuelTank, twinTanks, rocketPack, pressMic,
   butcherHook, bloaterCyst, titanStumpCables, titanHoistShackle,
   trooperHelmet: wornOnHead('trooper', trooperHelmet),
   gunnerHelmet: wornOnHead('gunner', gunnerHelmet),
   rocketeerHelmet: wornOnHead('rocketeer', rocketeerHelmet),
   riotHelmet: wornOnHead('riot', riotHelmet),
+  mpHelmet: wornOnHead('ot_mp', mpHelmet),
   trooperHeadPartialSide: partialHead('trooper', trooper, sideBlown),
   trooperHeadPartialTop: partialHead('trooper', trooper, topBlown),
   gunnerHeadPartialSide: partialHead('gunner', gunner, sideBlown),

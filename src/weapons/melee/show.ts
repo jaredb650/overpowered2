@@ -9,10 +9,10 @@ import type { MeleeFx } from '../../core/gameplay';
 
 const _back = new THREE.Vector3();
 
-/** The sparks of a guard's cut, back toward where the shot came from, and its two halves flying on (fx/recipes/halves.ts). */
-export function deflectFx(ctx: Ctx, at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+/** The sparks of a guard's cut, back toward where the shot came from, and optionally its two halves flying on (fx/recipes/halves.ts). */
+export function deflectFx(ctx: Ctx, at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean, halves = true): void {
   ctx.fx.sparks(at, _back.copy(incoming).negate(), parry ? 24 : 10, 0xfff2cc);
-  ctx.fx.bulletHalves?.(at, incoming, parry);
+  if (halves) ctx.fx.bulletHalves?.(at, incoming, parry);
 }
 
 export class MeleeShow {
@@ -43,16 +43,21 @@ export class MeleeShow {
   }
 
   /**
-   * The katana's guard cut a shot at `at` (melee/deflect.ts), the shot going `incoming`: sparks and the shot's two halves
-   * there, and the block's or the parry's ring of steel. The swinger hears it in their own head; the others hear it from
-   * the cut point, with the same sparks and halves (weapons/watch.ts).
+   * The katana's guard cut a shot at `at` (melee/deflect.ts), the shot going `incoming`: sparks and (when sliced rather
+   * than ricocheted) the shot's two halves there, and the block's or the parry's ring of steel. The swinger hears it in
+   * their own head; the others hear it from the cut point, with the same sparks/halves (weapons/watch.ts).
    */
-  deflect(at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean): void {
+  deflect(at: THREE.Vector3, incoming: THREE.Vector3, parry: boolean, ricochet = false): void {
     const { audio } = this.ctx;
     const sound = parry ? 'katana_deflect_parry' : 'katana_deflect_block';
-    deflectFx(this.ctx, at, incoming, parry);
+    deflectFx(this.ctx, at, incoming, parry, !ricochet);
     audio.play(sound, { pitchJitter: 0.05 });
-    this.tell('deflect', at, incoming, null, parry ? 1 : 0, 0, sound);
+    this.tell('deflect', at, incoming, null, parry ? 1 : 0, ricochet ? 1 : 0, sound);
+  }
+
+  /** Tells co-op teammates about a ricochet or parry tracer leaving the cut point `from` to `to`. */
+  ricochet(from: THREE.Vector3, to: THREE.Vector3): void {
+    this.tell('ricochet', from, to, null, 0, 0, '');
   }
 
   /**
@@ -97,10 +102,15 @@ export class MeleeShow {
     this.tell('kick', origin, dir, null, impulse, range, move);
   }
 
-  /** A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it (fx/recipes/kickBurst.ts). */
-  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number): void {
+  /**
+   * A hard kick's impact burst at `point` along `dir`, its man thrown at `speed` m/s: every screen draws it
+   * (fx/recipes/kickBurst.ts). When `boom` is true (flying knee), also layers the `kneeBoom` shockwave on every screen
+   * (`y = 1` on the wire) and plays positional `knee_land` on remote peers.
+   */
+  kickBurst(point: THREE.Vector3, dir: THREE.Vector3, speed: number, boom = false): void {
     this.ctx.fx.kickBurst?.(point, dir, speed);
-    this.tell('kickBurst', point, dir, null, speed, 0, 'light');
+    if (boom) this.ctx.fx.kneeBoom?.(point);
+    this.tell('kickBurst', point, dir, null, speed, boom ? 1 : 0, 'light');
   }
 
   private tell(kind: MeleeFx['kind'], a: THREE.Vector3, b: THREE.Vector3 | null, c: THREE.Vector3 | null, x: number, y: number, look: string, uid?: number): void {

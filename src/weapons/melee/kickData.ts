@@ -148,7 +148,7 @@ export const FLYING_SIDE_KICK = {
    * How it throws a standing man, per unit of his weight (enemies/damage.ts `spartaKick`; the kick's scale 1.75 on top): flat
    * and far, 9.4 away (was 8.8) and 1.5 up, so a trooper leaves at about 16.7 m/s (was held to the kicks' 14 from a stand),
    * under its own cap `throwCap`. Owner, 2026-12-06: the side kick must wreck a man; a live trooper flies 10 m or more even
-   * when he bowls over a file of three on the way. The flying knee is the strongest throw by far (43.4, 2.6 times this).
+   * when he bowls over a file of three on the way. The flying knee is the strongest throw by far (60.3, 3.6 times this).
    */
   throw: { away: 9.4, up: 1.5, topple: 3.4 },
   throwCap: 18,
@@ -163,11 +163,11 @@ export const FLYING_SIDE_KICK = {
 
 /**
  * Airborne + S: close-range flying knee that blasts the man BACKWARD (owner, 2026-12-05; it used to throw him straight up).
- * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "the flying knee should launch the
- * hardest, like you should launch comically hard"): mostly flat along the kick with a little lift, 43.4 m/s on a trooper
- * (`throw` 31 x his weight x the kick's scale 1.4, up to its own cap `throwCap` 45 with speed; it was 17 and 28, 23.8 m/s),
- * 1.67 times the next hardest (the dash kick's 26). Gore sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall
- * and splats, and gibs if the knee killed him. The ground knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
+ * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "60 meters per second"): mostly flat
+ * along the kick with a little lift, 60.3 m/s on a trooper (`throw` 43 away / 2.2 up x his weight x the kick's scale 1.4, up
+ * to its own cap `throwCap` 62 with speed; it was 31 and 45, 43.4 m/s), 2.3 times the next hardest (the dash kick's 26). Gore
+ * sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall and splats, and gibs if the knee killed him. The ground
+ * knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
  */
 export const FLYING_KNEE = {
   /**
@@ -199,13 +199,13 @@ export const FLYING_KNEE = {
   /** Strike direction: along the kick, flat, with this much up (damage.ts throws him along it). */
   lift: 0.12,
   /** The throw of a man on his feet (`damage.ts` `KICK_THROW`): m/s away and up per unit of weight, and the topple. */
-  throw: { away: 31, up: 1.6, topple: 2.4 } as KickThrow,
+  throw: { away: 43, up: 2.2, topple: 2.4 } as KickThrow,
   /** Its own cap on the whole-body throw (m/s), far above every other kick's 14 to 26 and the juggle's 20. */
-  throwCap: 45,
+  throwCap: 62,
   damage: 65,
   force: 300,
-  hitStop: 0.08,
-  killStop: 0.1,
+  hitStop: 0.12,
+  killStop: 0.16,
   shake: 0.5,
 } as const;
 
@@ -566,6 +566,8 @@ export const GROUND_KNEE = {
   away: 0.3,
   damage: 50,
   force: 260,
+  hitStop: 0.08,
+  killStop: 0.1,
   kickScale: 1.4,
   throw: { away: 0.6, up: 6.0, topple: 0.6 } as KickThrow,
   heavy: false,

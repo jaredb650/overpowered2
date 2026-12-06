@@ -557,25 +557,113 @@ function addCage(g: Builder, slices: readonly Slice[], y0: number, y1: number, c
   );
 }
 
+const SPINE_RIM_RGB: Rgb = [0.84, 0.76, 0.54];
+const SPINE_DISC_RGB: Rgb = [0.32, 0.36, 0.42];
+
 function addSpine(g: Builder, hips: V3, chest: V3, neck: V3, head: V3, slices: readonly Slice[], y0: number, y1: number, scale: number): void {
-  const path: V3[] = [];
-  const steps = g.n(26, 14);
   const bottom = hips[1] - 0.04 * scale;
   const top = head[1] + 0.02 * scale;
-  for (let i = 0; i <= steps; i++) {
-    const y = mix(bottom, top, i / steps);
+  const span = Math.max(top - bottom, 1e-3);
+  const posAt = (t: number): V3 => {
+    const y = mix(bottom, top, t);
     const s = sliceAt(slices, y0, y1, Math.min(y, neck[1]));
     const z = y > neck[1] ? mix(neck[2], head[2], (y - neck[1]) / Math.max(top - neck[1], 1e-3)) - 0.03 * scale : spineZ(s);
-    path.push([0, y, z]);
-  }
-  const vertebrae = (t: number) => (0.5 + 0.5 * Math.cos(t * Math.PI * 2 * 13)) * 0.006 * scale;
+    return [0, y, z];
+  };
   const bind = (t: number): Bind => {
     const y = mix(bottom, top, t);
     if (y < hips[1] + 0.1 * scale) return [B.hips, B.spine, 0.3];
     if (y < chest[1]) return [B.spine, B.chest, Math.max(0, (y - chest[1]) / (0.08 * scale) + 1) * 0.5];
     return y < neck[1] ? [B.chest, B.chest, 0] : [B.neck, B.head, 0.4];
   };
-  g.tube(path, (t, i) => (i === 0 || i === steps ? 0 : 0.016 * scale + vertebrae(t)), g.n(7, 5), bind, Part.bone, BONE_RGB, 1, [0, 0, 1]);
+
+  // Distinct stacked vertebrae: flared bright ivory endplate rims, slightly concave hourglass body waist,
+  // subtle anterior ridge, short posterior spinous nub, and recessed cool-grey intervertebral disc grooves.
+  // LOD 0: 12 segments * 4 rings + 2 end caps = 50 rings, 8 sides -> 784 tris (+420 tris vs legacy 364).
+  // LOD 1: 7 segments * 3 rings + 2 end caps = 23 rings, 5 sides -> 220 tris (+80 tris vs legacy 140).
+  const isFull = g.detail >= 1;
+  const segs = isFull ? 12 : 7;
+  const sides = isFull ? 8 : 5;
+  const sub = isFull ? [0.0, 0.17, 0.50, 0.83] : [0.0, 0.25, 0.75];
+  const ts: number[] = [0];
+  const kind: number[] = [-1]; // -1 = cap, 0 = disc trough, 1 = endplate rim, 2 = body waist
+  for (let v = 0; v < segs; v++) {
+    for (let k = 0; k < sub.length; k++) {
+      const t = (v + sub[k]!) / segs;
+      if (t <= 0.002 || t >= 0.998) continue;
+      ts.push(t);
+      kind.push(k === 0 ? 0 : (isFull && k === 2 ? 2 : 1));
+    }
+  }
+  ts.push(1);
+  kind.push(-1);
+
+  const path = ts.map(posAt);
+  const ringKind = (t: number): number => {
+    // ts is tiny and monotonically increasing; direct nearest lookup keeps Builder.loft contract intact.
+    let best = 0;
+    let bestD = Infinity;
+    for (let i = 0; i < ts.length; i++) {
+      const d = Math.abs(ts[i]! - t);
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    return kind[best]!;
+  };
+
+  // Regional barrel sizing (lumbar widest -> thoracic medium -> cervical compact).
+  const bodyR = (t: number): number => {
+    const y = mix(bottom, top, t);
+    const uNeck = clamp01((y - chest[1]) / Math.max(neck[1] - chest[1], 1e-3));
+    const uChest = clamp01((y - hips[1]) / Math.max(chest[1] - hips[1], 1e-3));
+    const r = y < chest[1] ? mix(0.0205, 0.0185, uChest) : y < neck[1] ? mix(0.0185, 0.0142, uNeck) : 0.0135;
+    return r * scale;
+  };
+  const endFade = (t: number): number => Math.min(1, Math.min(t, 1 - t) * (span / (0.022 * scale)));
+
+  g.loft(
+    path,
+    (t, a) => {
+      if (t <= 0 || t >= 1) return 0;
+      const k = ringKind(t);
+      const base = bodyR(t) * endFade(t);
+      // Kidney/barrel cross-section: slightly wider laterally (sin²a), subtle anterior median ridge (a=0).
+      const sinA = Math.sin(a);
+      const wide = 1 + 0.22 * sinA * sinA;
+      const antRidge = 1 + 0.07 * facing(a, 0, 3);
+      if (k === 0) {
+        // Recessed intervertebral disc groove.
+        return base * 0.72 * (1 + 0.14 * sinA * sinA);
+      }
+      if (k === 1) {
+        // Flared vertebral endplate rim + subtle lateral ridge.
+        return base * 1.14 * wide * antRidge;
+      }
+      // Mid-body subtle hourglass waist + short posterior spinous nub (a = PI).
+      const spinousNub = 1 + 0.52 * facing(a, Math.PI, 4);
+      return base * 0.96 * wide * antRidge * spinousNub;
+    },
+    sides,
+    bind,
+    Part.bone,
+    BONE_RGB,
+    {
+      ts,
+      front: [0, 0, 1],
+      side: [1, 0, 0],
+      tint: (t, a) => {
+        const k = ringKind(t);
+        if (k === 0) return SPINE_DISC_RGB;
+        if (k === 1) return SPINE_RIM_RGB;
+        // Slight warm shading in the concave waist and bright highlight along anterior ridge/spinous nub.
+        const hi = 0.06 * facing(a, 0, 2) + 0.08 * facing(a, Math.PI, 4);
+        return [
+          Math.min(1, BONE_RGB[0] + hi),
+          Math.min(1, BONE_RGB[1] + hi),
+          Math.min(1, BONE_RGB[2] + hi * 0.8),
+        ];
+      },
+    },
+  );
 }
 
 function addPelvis(g: Builder, hips: V3, s: Slice, rnd: () => number, scale: number): void {

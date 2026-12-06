@@ -25,7 +25,7 @@ import { FRIEND_EVERY } from './Flames';
 import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
-import { ENERGY } from './melee/data';
+import { ENERGY, KATANA_RICOCHET } from './melee/data';
 import { KICK_RULES } from './melee/kickData';
 import { deflectFx } from './melee/show';
 import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt, stabLivingAt } from './melee/stabSink';
@@ -696,12 +696,24 @@ export class Watcher {
 
   /**
    * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
-   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). Drawing only: the man's hit is the
-   * host's.
+   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). When `y >= 1` (flying knee),
+   * also draws the `kneeBoom` shockwave at `a` and plays `knee_land` positionally there (never flashes this player's screen).
    */
   private kickBurst(e: MeleeFx): void {
     WATCHED.kickBursts++;
     this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+    if (e.y >= 1) {
+      this.ctx.fx.kneeBoom?.(e.a);
+      const o = this.heard;
+      o.position = e.a;
+      o.volume = 1;
+      o.pitch = 1;
+      o.pitchJitter = 0.03;
+      o.delay = undefined;
+      o.offset = undefined;
+      this.ctx.audio.play('knee_land', o);
+      WATCHED.sounds++;
+    }
   }
 
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
@@ -779,12 +791,13 @@ export class Watcher {
   launch(spec: ProjectileSpec): void {
     const s = this.shooter;
     const thrown = spec.source === 'grenade';
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect';
     // Their own number for it, under their seat, so no two friends' rounds share one.
     spec.tag = spec.tag ? (s.seat << 16) | spec.tag : 0;
     spec.cosmetic = true;
     spec.team = 'player';
-    // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand.
-    spec.visualFrom = thrown ? undefined : s.muzzle(this.muzzleAt);
+    // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand; a deflected explosive leaves the cut.
+    spec.visualFrom = thrown || deflected ? undefined : s.muzzle(this.muzzleAt);
     spec.laser = spec.wired ? this.laser : undefined;
     if (thrown) {
       s.muzzle(this.muzzleAt);
@@ -901,11 +914,16 @@ export class Watcher {
         this.kickBurst(e);
         break;
       case 'deflect':
-        // Their guard cut a shot: the sparks, the halves and the ring of steel where it was cut, in front of them.
+        // Their guard cut a shot: sparks, optional halves (omitted on ricochet/explosive deflection), and the ring of steel.
         WATCHED.deflects++;
-        deflectFx(this.ctx, e.a, e.b, e.x > 0);
+        deflectFx(this.ctx, e.a, e.b, e.x > 0, e.y === 0);
         this.muzzleAt.copy(e.a);
         if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
+        if (e.y > 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
+        break;
+      case 'ricochet':
+        // Their katana guard bounced or parried a round: draw the heavy tracer from the cut point to its impact point.
+        fx.tracer(e.a, e.b, 'heavy');
         break;
       case 'hold':
         // Their stab killed a man: the body on this screen stays on their blade until the pull-out (melee/stabSink.ts).

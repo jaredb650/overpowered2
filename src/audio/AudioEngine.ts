@@ -6,7 +6,7 @@
  */
 import * as THREE from 'three';
 import type {
-  AudioSystem, Ctx, FireBedKind, LoopHandle, LoopOptions, MusicState, PlayOptions, SoundLayer,
+  AudioPlayHandle, AudioSystem, Ctx, FireBedKind, LoopHandle, LoopOptions, MusicState, PlayOptions, SoundLayer,
 } from '../core/contracts';
 import { clamp, damp, rand } from '../core/math';
 import { arbitrate } from './allocator';
@@ -434,6 +434,26 @@ export class AudioEngine implements AudioSystem {
 
   fireBed(kind: FireBedKind, key: object, position: THREE.Vector3, level: number): void {
     this.fireBeds.report(kind, key, position.x, position.y, position.z, level);
+  }
+
+  playTracked(id: string, options: PlayOptions = NO_OPTIONS): AudioPlayHandle | null {
+    const ac = this.ac;
+    if (!ac || ac.state !== 'running') return null;
+    const sound = this.find(id);
+    if (!sound) return null;
+    if (!sound.buffers && sound.def.fallback) {
+      this.bank?.want(sound);
+      return this.playTracked(sound.def.fallback, options);
+    }
+    const base = ac.currentTime > 0 ? ac.currentTime : 1e-6;
+    const voice = this.startVoice(sound, options, NO_LAYER, base);
+    if (!voice) return null;
+    const startedAt = base + (options.delay ?? 0);
+    const handle = new VoiceHandle(voice, sound.def.volume * sound.trim, 0.02);
+    return {
+      startedAt,
+      stop: (fade = 0.02) => handle.stop(fade),
+    };
   }
 
   startLoop(id: string, options: LoopOptions = NO_OPTIONS): LoopHandle {

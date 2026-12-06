@@ -94,7 +94,7 @@ export function throwShare(torque: number): number {
 }
 
 /**
- * A chain thrown at this speed or more (m/s) gets swept collision on every part, so a body flying at a flying knee's 43 m/s
+ * A chain thrown at this speed or more (m/s) gets swept collision on every part, so a body flying at a flying knee's 60 m/s
  * (2026-12-06) meets the wall instead of passing through it in one physics step; off again once it slows under `CCD_OFF`.
  */
 export const CCD_ON = 18;

@@ -106,7 +106,7 @@ export interface WeakZone {
   part?: PartId;
   /** The turret's pivot (`TURRET_RING` in models.ts): the box turns with the turret about it. */
   about?: Point;
-  /** Least share of full health one hit takes: a shaped charge's direct hit (rocket, shell), and a Sabot dart. */
+  /** Least share of full health one hit takes: a shaped charge's direct hit (rocket, shell), and an anti-armour round (Sabot, AUGER). */
   charge: number;
   sabot: number;
 }
@@ -417,10 +417,16 @@ export const SKIN_BULLETS: Readonly<Record<string, number>> = { door_gun: 0.22, 
 /** The AA sentry's twin 20 mm on armoured aircraft (chopper); never touches armoured ground vehicles (tanks). */
 export const SENTRY_ON_AIR = 0.5;
 /**
- * The Sabot's dart is the one bullet that goes through armour, anywhere on it, but only for a share of its 600: about 17 to
- * kill a tank on the hull and 11 to bring a helicopter down, 4 for a track. Weak points that do more are a later stage.
+ * The Sabot's dart goes through armour anywhere on it, for a share of its 600: 17 to kill a tank on the hull and 11 to bring
+ * an attack helicopter down, 4 for a track (weak points take more via `WeakZone.sabot`).
  */
 export const SABOT_ON_ARMOUR = 0.1;
+/**
+ * The AUGER's 20 mm anti-tank round goes through armour anywhere on it, for a share of its vehicle hit (650 base, 800 Tungsten):
+ * 8 base (7 Tungsten) to kill a tank on the hull, 2 for a track, 5 (4 Tungsten) on the engine; 5 (4 Tungsten) on an attack
+ * helicopter's body, 3 on the cockpit, 2 on the tail, and weak points via `WeakZone.sabot`. Exit spall (`'auger_spall'`) bounces.
+ */
+export const AUGER_ON_ARMOUR = 0.2;
 /** Parts of a chopper that SKIN_BULLETS can reach. */
 export const SKIN_PARTS: ReadonlySet<PartId> = new Set<PartId>(['tail', 'rotor', 'cockpit']);
 /** Tracks are broken at this share of the top speed: one side gone is a stop, and an engine fire is this. */

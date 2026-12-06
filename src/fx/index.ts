@@ -19,7 +19,7 @@ import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, b
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
-import { embers, explosion } from './recipes/explosions';
+import { embers, explosion, kneeBoom } from './recipes/explosions';
 import { impact } from './recipes/impacts';
 import { slugImpact } from './recipes/slugImpact';
 import { kickBurst } from './recipes/kickBurst';
@@ -109,6 +109,10 @@ class Fx implements FxSystem {
 
   kickBurst(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean {
     return kickBurst(this.core, position, dir, speed);
+  }
+
+  kneeBoom(position: THREE.Vector3): void {
+    kneeBoom(this.core, position);
   }
 
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void {

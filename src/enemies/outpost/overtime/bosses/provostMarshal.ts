@@ -17,6 +17,7 @@
  * centralized 3.0 s fairness lock (`takeGap`), real run-record voice lines, and co-op slow-motion notice support.
  */
 import * as THREE from 'three';
+import { swapEnemyArchetype } from '../models';
 import { HumanoidBone as B, type GoreRegion } from '../../../../characters/rig';
 import { CG, type CharacterInstance, type Ctx, type DamageInfo, type LoopHandle, type PlayerSystem, type RayHit } from '../../../../core/contracts';
 import { DEV_TOOLS } from '../../../../core/devflags';
@@ -606,6 +607,40 @@ function buildMpDetailShield(m: ModelMaterials): THREE.Group {
   return group;
 }
 
+/** Compact sleek forearm cuff line-launcher fitted tightly around the baked `ot_provost_*` left sleeve. */
+function buildBakedLineLauncher(m: ModelMaterials): { group: THREE.Group; remnant: THREE.Group; muzzle: THREE.Object3D } {
+  const b = new ModelBuilder();
+  b.cyl(0.068, 0.062, 0.026, 14, LEATHER_BLACK, { at: [0, -0.072, 0] });
+  b.cyl(0.060, 0.056, 0.026, 14, LEATHER_BLACK, { at: [0, -0.172, 0] });
+  b.cyl(0.024, 0.022, 0.175, 12, STEEL_DARK, { at: [0.068, -0.128, 0.014] });
+  b.cyl(0.016, 0.015, 0.165, 10, STEEL_LIGHT, { at: [0.062, -0.128, 0.036] });
+  b.cyl(0.028, 0.028, 0.030, 12, STEEL_DARK, { at: [0.096, -0.105, -0.002], rot: [0, 0, Math.PI / 2] });
+  b.cyl(0.022, 0.022, 0.034, 12, BRASS_SPOOL, { at: [0.096, -0.105, -0.002], rot: [0, 0, Math.PI / 2] });
+  b.cyl(0.009, 0.007, 0.044, 8, CHROME, { at: [0.060, -0.232, 0.026] });
+  b.cyl(0.009, 0.007, 0.044, 8, CHROME, { at: [0.078, -0.232, 0.010] });
+  b.glow(new THREE.SphereGeometry(0.008, 8, 6), 0x4ae8ff, 2.2, { at: [0.072, -0.068, 0.034] });
+  // Align forearm cuff launcher straight along the outward-tilted `foreArmL -> handL` bone vector.
+  const forearmAxis = new THREE.Vector3(0.0832, -0.26, 0.02).normalize();
+  const forearmQuat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, -1, 0), forearmAxis);
+  const group = m.group(b, m.nearby);
+  group.name = 'provost_line_launcher';
+  group.quaternion.copy(forearmQuat);
+  const muzzle = new THREE.Object3D();
+  muzzle.name = 'provost_launcher_muzzle';
+  muzzle.position.set(0.068, -0.245, 0.018);
+  group.add(muzzle);
+
+  const r = new ModelBuilder();
+  r.cyl(0.066, 0.060, 0.022, 12, LEATHER_BLACK, { at: [0, -0.072, 0] });
+  r.cyl(0.058, 0.054, 0.022, 12, LEATHER_BLACK, { at: [0, -0.172, 0] });
+  r.cyl(0.014, 0.012, 0.11, 8, 0x181a1e, { at: [0.062, -0.125, 0.014] });
+  const remnant = m.group(r, m.nearby);
+  remnant.name = 'provost_launcher_broken';
+  remnant.quaternion.copy(forearmQuat);
+  remnant.visible = false;
+  return { group, remnant, muzzle };
+}
+
 /** Strips default trooper weapon/helmet props before dressing with Provost or MP Detail kit. */
 function hideBaseTrooperWeaponAndHelmet(char: CharacterInstance): void {
   const dc = char as DressableChar;
@@ -631,6 +666,72 @@ export function dressProvostChar(char: CharacterInstance, ctx?: Ctx | null): Pro
   if (existing) return existing;
 
   const m = materialsFor(ctx);
+
+  // Baked SDF Provost Marshal (`ot_provost_coat` / `ot_provost_tunic`): full sculpted greatcoat or dark duty tunic,
+  // white Sam Browne, white MP helmet & tall jackboots are already baked in at 1.96 m (`scale: 1.10`).
+  // Attach only the live crackling shock baton (`handR`) and sleek breakable forearm line-launcher (`foreArmL`).
+  if (char.archetype === 'ot_provost_coat' || char.archetype === 'ot_provost_tunic') {
+    const isCoatOff = char.archetype === 'ot_provost_tunic';
+    char.root.scale.setScalar(1);
+    const { group: batonGroup, arc: batonArc, arcMats: batonArcMats } = buildShockBaton(m);
+    const { group: launcherGroup, remnant: launcherRemnant, muzzle: launcherMuzzle } = buildBakedLineLauncher(m);
+    char.attachProp(B.handR, batonGroup, true);
+    char.attachProp(B.foreArmL, launcherGroup, true);
+    char.attachProp(B.foreArmL, launcherRemnant, true);
+
+    const anim = char.anim as unknown as GrippingAnim | undefined;
+    const changedStance = Boolean(anim?.setStance);
+    const prevGrip = anim?.grip ?? null;
+    anim?.setGrip?.(null);
+    anim?.setStance?.(isCoatOff ? 'staff' : 'blades');
+
+    const dummy = () => new THREE.Group();
+    const greatcoatTorso = dummy();
+    greatcoatTorso.visible = !isCoatOff;
+    const dummyVisor = new THREE.Mesh(
+      new THREE.BufferGeometry(),
+      new THREE.MeshStandardMaterial({ color: VISOR_TINT, transparent: true, opacity: 0.42 }),
+    );
+    const rig: ProvostVisualRig = {
+      helmet: dummy(),
+      visor: dummyVisor,
+      underTunic: dummy(),
+      underBelt: dummy(),
+      greatcoatTorso,
+      greatcoatSkirtPelvis: dummy(),
+      greatcoatSkirtL: dummy(),
+      greatcoatSkirtR: dummy(),
+      greatcoatSleeveUpperL: dummy(),
+      greatcoatSleeveUpperR: dummy(),
+      greatcoatSleeveForeL: dummy(),
+      greatcoatSleeveForeR: dummy(),
+      batonGroup,
+      batonArc,
+      batonArcMats,
+      launcherGroup,
+      launcherRemnant,
+      launcherMuzzle,
+      coatOff: isCoatOff,
+      launcherBroken: false,
+      crackleLevel: 0.25,
+    };
+    provostRigs.set(char, rig);
+
+    const dc = char as DressableChar;
+    const prevRelease = dc.releaseHook ?? null;
+    dc.releaseHook = inst => {
+      provostRigs.delete(inst);
+      if (changedStance) {
+        anim?.setStance?.('pistol');
+        anim?.setGrip?.(prevGrip as { socketPos: THREE.Vector3; socketRot: THREE.Quaternion; foregrip: THREE.Vector3 | null } | null);
+      }
+      (inst as DressableChar).releaseHook = prevRelease;
+      prevRelease?.(inst);
+    };
+
+    setProvostCrackle(rig, isCoatOff ? 0.42 : 0.22);
+    return rig;
+  }
   hideBaseTrooperWeaponAndHelmet(char);
 
   // Set exact 1.95 m human silhouette scale (pool-restored via releaseHook below)
@@ -737,6 +838,20 @@ export function dressProvostChar(char: CharacterInstance, ctx?: Ctx | null): Pro
   return rig;
 }
 
+/** Swaps a Provost Marshal `Enemy` between baked `ot_provost_coat` and `ot_provost_tunic` (when loaded) and dresses it. */
+export function syncProvostBody(e: Enemy, ctx: Ctx | null | undefined, coatOff: boolean): ProvostVisualRig {
+  const prevRig = provostRigs.get(e.char);
+  const prevBroken = prevRig?.launcherBroken ?? false;
+  const prevCrackle = prevRig?.crackleLevel ?? (coatOff ? 0.42 : 0.22);
+  const target = coatOff ? 'ot_provost_tunic' : 'ot_provost_coat';
+  const swapped = swapEnemyArchetype(e, ctx, target, { clearPlates: true });
+  const rig = dressProvostChar(e.char, ctx);
+  if (!swapped || rig.coatOff !== coatOff) setProvostCoatOff(e.char, coatOff);
+  if (prevBroken) setProvostLauncherBroken(e.char, true);
+  setProvostCrackle(rig, prevCrackle);
+  return rig;
+}
+
 /** Toggles the Provost Marshal's long grey greatcoat off (SENTENCE) or on (CAUTION/ARREST). */
 export function setProvostCoatOff(char: CharacterInstance, coatOff: boolean): void {
   const rig = provostRigs.get(char);
@@ -777,6 +892,7 @@ export function setProvostCrackle(rig: ProvostVisualRig, level: number, phase = 
 
 /** Dresses an MP Detail trooper (white MP helmet + clear visor + white MP brassard + upright white-banded MP shield). */
 export function dressMpDetailChar(char: CharacterInstance, ctx?: Ctx | null): void {
+  if (char.archetype === 'ot_mp') return;
   if (mpDetailDressed.has(char)) return;
   mpDetailDressed.add(char);
   const m = materialsFor(ctx);
@@ -2024,7 +2140,7 @@ function createProvostController(
         if (beforeSeg === 0 && brain.segmentIndex === 1) {
           w.ctx.hud.callout?.('SEGMENT 2 · ARREST');
         } else if (brain.segmentIndex === 2) {
-          setProvostCoatOff(e.char, true);
+          syncProvostBody(e, w.ctx, true);
           e.def = { ...e.def, speed: PROVOST_SENTENCE_SPEED };
           w.ctx.fx.smoke(e.center, COAT_GREY, 2.2, 0.85);
           w.ctx.hud.callout?.('SEGMENT 3 · SENTENCE');
@@ -2301,7 +2417,7 @@ export class ProvostMarshalManager {
     e.scriptedNpc = true; // Driven directly by ProvostMarshalManager so zero legacy Juggernaut/Titan/Trooper attacks fire!
     e.dummy = !aiOn;
 
-    dressProvostChar(e.char, this.ctx);
+    syncProvostBody(e, this.ctx, false);
     this.boss = e;
     this.prevBossDeath = false;
     this.ctx.audio.play('boss_intro', { position: at });
@@ -2317,6 +2433,7 @@ export class ProvostMarshalManager {
         if (mp) {
           mp.dummy = !aiOn;
           if (!aiOn) mp.behaviours = [];
+          swapEnemyArchetype(mp, this.ctx, 'ot_mp', { rebindHelmetProp: 'mpHelmet' });
           dressMpDetailChar(mp.char, this.ctx);
           this.detail.push(mp);
         }
@@ -2346,13 +2463,13 @@ export class ProvostMarshalManager {
         if (idx === 1 && this.brain.drones.length === 0) this.brain.spawnArrestDrones();
         if (idx === 2) {
           this.brain.coatOff = true;
-          setProvostCoatOff(this.boss.char, true);
+          syncProvostBody(this.boss, this.ctx, true);
         }
       }
     }
     if (typeof opts.coatOff === 'boolean') {
       this.brain.coatOff = opts.coatOff;
-      setProvostCoatOff(this.boss.char, opts.coatOff);
+      syncProvostBody(this.boss, this.ctx, opts.coatOff);
     }
     if (typeof opts.launcherBroken === 'boolean') {
       this.brain.launcherBroken = opts.launcherBroken;
@@ -2553,7 +2670,7 @@ export class ProvostMarshalManager {
     boss.bossSegments = brain.hudSegments();
     const rig = provostRigs.get(boss.char);
     if (rig) {
-      if (rig.coatOff !== brain.coatOff) setProvostCoatOff(boss.char, brain.coatOff);
+      if (rig.coatOff !== brain.coatOff) syncProvostBody(boss, this.ctx, brain.coatOff);
       if (rig.launcherBroken !== brain.launcherBroken) setProvostLauncherBroken(boss.char, brain.launcherBroken);
     }
 

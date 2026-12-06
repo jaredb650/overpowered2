@@ -8,7 +8,7 @@ import type { BakedSet } from './materials/TextureBaker';
 import { DynamicLightPool } from './DynamicLightPool';
 import { Decals } from './Decals';
 import { CRATER_ATLAS } from './craterAtlas';
-import { Sky } from './Sky';
+import { Sky, type Atmosphere } from './Sky';
 import { MoonShadows, type ShadowPassKind } from './MoonShadows';
 import { PostState } from './post/PostState';
 import { Bloom } from './post/Bloom';
@@ -322,8 +322,18 @@ export class Renderer implements RenderSystem {
   }
 
   /** Switches sky dome, directional sun/moon, PMREM reflections, baked sky irradiance, and fog haze. */
-  setAtmosphere(preset: 'night' | 'dawn' | 'overcast'): void {
-    if (preset === 'overcast') {
+  setAtmosphere(preset: Atmosphere): void {
+    if (preset === 'day') {
+      this.moon.color.setRGB(1.0, 0.965, 0.91);
+      this.moon.intensity = 3.5;
+      // High south-east sun: lights the Office plaza and storefront directly, pours through skylights and sends the west tower shadow off-map.
+      this.engine.opMoonDir.value.set(0.42, 0.72, 0.55).normalize();
+      this.volume.skyZenith = [0.30, 0.44, 0.66];
+      this.volume.skyHorizon = [0.64, 0.72, 0.82];
+      this.fog.density = 0.0016;
+      this.fog.bakedGain = 0.65;
+      this.fog.moonGain = 0.9;
+    } else if (preset === 'overcast') {
       this.moon.color.setRGB(0.84, 0.88, 0.93);
       this.moon.intensity = 2.45;
       this.engine.opMoonDir.value.set(0.32, 0.72, -0.61).normalize();

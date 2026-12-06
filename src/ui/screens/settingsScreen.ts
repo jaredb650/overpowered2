@@ -253,6 +253,7 @@ export class SettingsScreen implements Screen {
     const puffBlowout = new Stepper('Torso blowouts', BLOOD_PUFF_LABELS, () => s.bloodPuffBlowout, v => { s.bloodPuffBlowout = v; }, tick);
     const puffGib = new Stepper('Full-body gibs', BLOOD_PUFF_LABELS, () => s.bloodPuffGib, v => { s.bloodPuffGib = v; }, tick);
     const suppression = new Stepper('Suppression effects', ['Off', 'On'], () => (s.suppression ? 1 : 0), v => { s.suppression = v === 1; }, tick);
+    const reduceFlashes = new Stepper('Reduce screen flashes', ['Off', 'On'], () => (s.reduceFlashes ? 1 : 0), v => { s.reduceFlashes = v === 1; }, tick);
     const hitText = new Stepper('Hit text', HIT_TEXT_LEVELS, () => s.hitText, v => { s.hitText = v; }, tick);
     const chatter = new Stepper('Enemy chatter', CHATTER_LEVELS, () => s.chatter, v => { s.chatter = v; }, tick);
     const voices = new Slider('Enemy voices', 0, 1, 0.05, () => s.voices, v => { s.voices = v; }, pct, tick);
@@ -267,7 +268,7 @@ export class SettingsScreen implements Screen {
     const vehicleVision = new Stepper('Vehicle enemy vision', ['Off', 'On'], () => (s.vehicleVision ? 1 : 0), v => { s.vehicleVision = v === 1; }, tick);
     const reports = new Stepper('Anonymous error reports', ['Off', 'On'], () => reporter.enabled() ? 1 : 0, v => reporter.setEnabled(v === 1), () => {});
     this.cheatRow = new CheatRow(text => this.note.set(text), id => this.ctx.audio.play?.(id));
-    const general = [sensitivity, fov, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, hitText, chatter];
+    const general = [sensitivity, fov, invert, hop, aimMode, aimSens, master, sfx, music, voices, quality, bodies, suppression, reduceFlashes, hitText, chatter];
     // Cavitation slider hidden, locked at 10x (owner, 2026-12-03); re-add `cavitation` here and in the panel to bring it back.
     const goreRows = [gore, mess, puffAll, puffBullet, puffShotgun, puffHeadshot, puffHeadburst, puffLimb, puffBlowout, puffGib];
     const hudRows = [hudAll, hudCrosshair, hudVitals, hudWeapons, hudMinimap, hudScore, hudFeeds, hudMarkers, vehicleVision];
@@ -281,7 +282,7 @@ export class SettingsScreen implements Screen {
         el: div('gd-panel', div('set-list',
           span('gd-h', 'Controls and view'), sensitivity.el, fov.el, invert.el, hop.el, aimMode.el, aimSens.el,
           span('gd-h', 'Audio'), master.el, sfx.el, music.el, voices.el,
-          span('gd-h', 'Video'), quality.el, bodies.el, suppression.el, hitText.el, chatter.el,
+          span('gd-h', 'Video'), quality.el, bodies.el, suppression.el, reduceFlashes.el, hitText.el, chatter.el,
           span('gd-h', 'Cheats'), this.cheatRow.el,
         )),
         rows: [...general, this.cheatRow],

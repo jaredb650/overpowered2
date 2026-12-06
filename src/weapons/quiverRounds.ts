@@ -1857,6 +1857,15 @@ export function onQuiverEnemyHit(
   if (!qs.active) return false;
   const r = qs.round;
 
+  // Direct hit from any modded Quiver rocket warhead shatters an active frontal riot shield before the warhead fires.
+  if (!p.cosmetic && enemy.alive && r.warhead !== WARHEAD.fuse && (enemy as { shield?: boolean }).shield) {
+    const so = combat.strikeOptions('explosive', p.source);
+    so.shieldMode = 'directBlast';
+    so.quiet = true;
+    so.force = 0;
+    combat.strike(enemy, point, normal, dir, bone, region, 0.01, so);
+  }
+
   if (r.helix === HELIX_END.braid) {
     detonateBraid(ctx, combat, p, dir, undefined);
     p.live = false;
@@ -1982,6 +1991,7 @@ function lodgeFuseOnEnemy(
     o.severMult = F.severMult;
     o.headshotMult = 1.5;
     o.killStop = 0.025;
+    o.shieldMode = 'directBlast';
     const punchDmg = Math.max(p.damage, 125 * scale);
     combat.strike(enemy, point, normal, dir, bone, region, punchDmg, o);
     // If a non-boss normal enemy survived the punch, knock them into a ragdoll so the burning motor still flings them!

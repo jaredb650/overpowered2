@@ -10,6 +10,8 @@ export interface FxUniforms {
   uTime: { value: number };
   uTimePlayer: { value: number };
   uTimeBlood: { value: number };
+  /** Real wall-clock seconds (unscaled by slow-mo or hit-stop, paused when game is paused). */
+  uTimeReal: { value: number };
   uRes: { value: THREE.Vector2 };
   uPixelWorld: { value: number };
   uFogDensity: { value: number };
@@ -25,6 +27,7 @@ export function makeUniforms(): FxUniforms {
     uTime: { value: 0 },
     uTimePlayer: { value: 0 },
     uTimeBlood: { value: 0 },
+    uTimeReal: { value: 0 },
     uRes: { value: new THREE.Vector2(1280, 720) },
     uPixelWorld: { value: 0.002 },
     uFogDensity: { value: 0.0045 },

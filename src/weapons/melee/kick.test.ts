@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { archetypeById, rigFor } from '../../characters/archetypes';
 import { HumanoidBone as B, type GoreRegion } from '../../characters/rig';
 import type { CharacterInstance, Ctx, DamageInfo } from '../../core/contracts';
-import type { EnemyId, KickMove, WeaponId } from '../../core/gameplay';
+import type { EnemyId, KickMove, MeleeFx, WeaponId } from '../../core/gameplay';
 import { EnemyManager } from '../../enemies/EnemyManager';
 import { makeCtx } from '../../sandbox/harness';
 import { makeRange, type Dummy, type Range } from '../testkit';
@@ -2326,8 +2326,8 @@ describe('Cues timed from the hit, the camera lift, and the spring-off\'s timed 
     r.input.simulate('melee', false);
     r.input.simulate('back', false);
     let hitAt = -1;
-    for (let i = 0; i < 40; i++) {
-      r.player.position.addScaledVector(r.player.velocity, 1 / 60);
+    for (let i = 0; i < 140; i++) {
+      r.player.position.addScaledVector(r.player.velocity, r.ctx.time.playerDt);
       r.player.eye.set(r.player.position.x, r.player.position.y + 1.6, r.player.position.z);
       step();
       if (hitAt < 0 && target && target.hits.length > 0) hitAt = clock.t;
@@ -2481,5 +2481,110 @@ describe('Sweeping kicks strike each man when the boot reaches him (owner playte
     expect(tl).toBeLessThanOrEqual(ta);
     expect(tr).toBeGreaterThan(ta);
     expect(tw).toBe(-1);
+  });
+});
+
+describe('flying knee boom: shockwave, flash, hit-stop, sound, co-op flag', () => {
+  it('emits one kneeBoom at contact, plays knee_first_hit, pulses exposure, and sends y = 1 in co-op without slow-mo', () => {
+    for (const lethal of [false, true]) {
+      const f = fresh();
+      air(0);
+      const man = r.enemies.add(0, -1.6, lethal ? 10 : 1e6);
+      const booms: THREE.Vector3[] = [];
+      const pulses: unknown[][] = [];
+      const sounds: string[] = [];
+      const mfx: MeleeFx[] = [];
+      const realFx = r.ctx.fx;
+      const realRender = r.ctx.render;
+      const realAudio = r.ctx.audio;
+      const postProxy = new Proxy(realRender.post, {
+        get: (t, k) => (k === 'exposurePulse' ? (...a: unknown[]) => { pulses.push(a); } : Reflect.get(t, k)),
+      });
+      r.ctx.fx = new Proxy(realFx, {
+        get: (t, k) => (k === 'kneeBoom' ? (p: THREE.Vector3) => { booms.push(p.clone()); } : Reflect.get(t, k)),
+      });
+      r.ctx.render = new Proxy(realRender, {
+        get: (t, k) => (k === 'post' ? postProxy : Reflect.get(t, k)),
+      });
+      r.ctx.audio = new Proxy(realAudio, {
+        get: (t, k) => (k === 'play' ? (id: string) => { sounds.push(id); } : Reflect.get(t, k)),
+      });
+      const realCoop = r.ctx.coop;
+      (r.ctx as { coop?: unknown }).coop = { hosting: true };
+      const off = r.ctx.events.on('melee:fx', (e: MeleeFx) => { if (e.kind === 'kickBurst') mfx.push({ ...e, a: e.a.clone(), b: e.b.clone(), c: e.c.clone() }); });
+      pressWith(['back']);
+      expect(f.moves[0]).toBe('flyingKnee');
+      flyUntil(0.6, () => man.hits.length > 0, false);
+      off();
+      (r.ctx as { coop?: unknown }).coop = realCoop;
+      r.ctx.fx = realFx;
+      r.ctx.render = realRender;
+      r.ctx.audio = realAudio;
+
+      expect(man.hits.length).toBe(1);
+      expect(booms).toHaveLength(1);
+      expect(booms[0]!.distanceTo(man.hits[0]!.point)).toBeLessThan(1e-6);
+      expect(pulses).toHaveLength(1);
+      expect(pulses[0]!.slice(0, 4)).toEqual([0.4, 0.02, 0.03, 0.09]);
+      expect(sounds).toContain('knee_first_hit');
+      expect(sounds).toContain('knee_slowmo_undo');
+      expect(sounds).toContain('kick_hit');
+      expect(r.ctx.time.scale).toBe(1);
+      expect(mfx).toHaveLength(1);
+      expect(mfx[0]!.y).toBe(1);
+      expect(mfx[0]!.x).toBeGreaterThanOrEqual(58);
+    }
+  });
+
+  it('no other kick emits kneeBoom, knee_first_hit, or exposurePulse', () => {
+    const cases: { move: KickMove; ground: boolean; keys: ('forward' | 'back' | 'left' | 'right' | 'jump')[]; ahead: number }[] = [
+      { move: 'kick', ground: true, keys: [], ahead: 1.8 },
+      { move: 'groundKnee', ground: true, keys: ['back'], ahead: 1.6 },
+      { move: 'roundhouseL', ground: true, keys: ['left'], ahead: 1.7 },
+      { move: 'flyingSideKick', ground: false, keys: ['forward'], ahead: 2.0 },
+      { move: 'diveKick', ground: false, keys: [], ahead: 1.9 },
+    ];
+    for (const c of cases) {
+      const f = fresh();
+      if (!c.ground) air(0);
+      const man = r.enemies.add(0, -c.ahead, 1e6);
+      const booms: THREE.Vector3[] = [];
+      const pulses: unknown[][] = [];
+      const sounds: string[] = [];
+      const realFx = r.ctx.fx;
+      const realRender = r.ctx.render;
+      const realAudio = r.ctx.audio;
+      const postProxy = new Proxy(realRender.post, {
+        get: (t, k) => (k === 'exposurePulse' ? (...a: unknown[]) => { pulses.push(a); } : Reflect.get(t, k)),
+      });
+      r.ctx.fx = new Proxy(realFx, {
+        get: (t, k) => (k === 'kneeBoom' ? (p: THREE.Vector3) => { booms.push(p.clone()); } : Reflect.get(t, k)),
+      });
+      r.ctx.render = new Proxy(realRender, {
+        get: (t, k) => (k === 'post' ? postProxy : Reflect.get(t, k)),
+      });
+      r.ctx.audio = new Proxy(realAudio, {
+        get: (t, k) => (k === 'play' ? (id: string) => { sounds.push(id); } : Reflect.get(t, k)),
+      });
+      pressWith([...c.keys]);
+      expect(f.moves[0], c.move).toBe(c.move);
+      if (c.ground) r.run(0.4);
+      else flyUntil(0.6, () => man.hits.length > 0, false);
+      r.ctx.fx = realFx;
+      r.ctx.render = realRender;
+      r.ctx.audio = realAudio;
+
+      expect(man.hits.length, c.move).toBeGreaterThan(0);
+      expect(booms, c.move).toHaveLength(0);
+      expect(pulses, c.move).toHaveLength(0);
+      expect(sounds.filter(id => id.startsWith('knee_')), c.move).toHaveLength(0);
+    }
+  });
+
+  it('raises flying knee hit-stop to 0.12 s / 0.16 s while keeping ground knee at 0.08 s / 0.10 s', () => {
+    expect(FLYING_KNEE.hitStop).toBe(0.12);
+    expect(FLYING_KNEE.killStop).toBe(0.16);
+    expect(GROUND_KNEE.hitStop).toBe(0.08);
+    expect(GROUND_KNEE.killStop).toBe(0.1);
   });
 });

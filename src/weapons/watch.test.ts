@@ -947,6 +947,44 @@ describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind ki
     expect(man.hits).toHaveLength(0);
   });
 
+  it('draws a friend\'s flying-knee shockwave and plays positional knee_land when y = 1, without flashing the local screen', async () => {
+    const r = await makeRange();
+    const bursts: unknown[][] = [];
+    const booms: THREE.Vector3[] = [];
+    const sounds: { id: string; position?: THREE.Vector3 }[] = [];
+    const flashes: unknown[][] = [];
+    const realFx = r.ctx.fx;
+    const realAudio = r.ctx.audio;
+    const realRender = r.ctx.render;
+    const postProxy = new Proxy(realRender.post, {
+      get: (t, k) => ((k === 'exposurePulse' || k === 'flash') ? (...a: unknown[]) => { flashes.push([k, ...a]); } : Reflect.get(t, k)),
+    });
+    r.ctx.fx = new Proxy(realFx, {
+      get: (t, k) => (
+        k === 'kickBurst' ? (...a: unknown[]) => { bursts.push(a); return true; }
+          : k === 'kneeBoom' ? (p: THREE.Vector3) => { booms.push(p.clone()); }
+            : Reflect.get(t, k)
+      ),
+    });
+    r.ctx.audio = new Proxy(realAudio, {
+      get: (t, k) => (k === 'play' ? (id: string, o?: { position?: THREE.Vector3 }) => { sounds.push({ id, position: o?.position?.clone() }); } : Reflect.get(t, k)),
+    });
+    r.ctx.render = new Proxy(realRender, {
+      get: (t, k) => (k === 'post' ? postProxy : Reflect.get(t, k)),
+    });
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a: v(1, 1.15, -2.5), b: v(0, 0.12, -0.99), c: v(0, 0, 0), x: 60.3, y: 1, look: 'light' });
+    r.ctx.fx = realFx;
+    r.ctx.audio = realAudio;
+    r.ctx.render = realRender;
+    expect(bursts).toHaveLength(1);
+    expect(booms).toHaveLength(1);
+    expect(booms[0]!.toArray()).toEqual([1, 1.15, -2.5]);
+    const kneeSfx = sounds.filter(s => s.id === 'knee_land');
+    expect(kneeSfx).toHaveLength(1);
+    expect(kneeSfx[0]!.position?.toArray()).toEqual([1, 1.15, -2.5]);
+    expect(flashes).toHaveLength(0);
+  });
+
   it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
     const r = await makeRange();
     const punts: unknown[][] = [];
