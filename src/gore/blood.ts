@@ -106,6 +106,8 @@ interface Bleeder {
   lx: number;
   lz: number;
   far: boolean;
+  /** Flechette darts always keep legacy drips even when a body is pouring. */
+  dart: boolean;
 }
 
 /** Blood somewhere it can only fall from: a ceiling, the lip of a ledge. Drips until it has run out. */
@@ -207,8 +209,10 @@ export class BloodField {
   private budgetReset = false;
   raysUsed = 0;
   private readonly bleeders: Bleeder[] = Array.from({ length: BloodTuning.maxBleeders }, () => ({
-    target: null, owner: null, local: new THREE.Vector3(), until: 0, next: 0, every: 1, start: 0, lx: 0, lz: 0, far: true,
+    target: null, owner: null, local: new THREE.Vector3(), until: 0, next: 0, every: 1, start: 0, lx: 0, lz: 0, far: true, dart: false,
   }));
+  /** Returns true when SurfaceBloodField/PourField is actively running pour streaks for `owner` this frame. */
+  isPouring: ((owner: THREE.Object3D) => boolean) | null = null;
   private readonly drippers: Dripper[] = Array.from({ length: BloodTuning.maxDrippers }, () => ({ x: 0, y: 0, z: 0, start: 0, until: -1, next: 0, every: 1 }));
   private dripperAt = 0;
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
@@ -374,6 +378,11 @@ export class BloodField {
   }
 
   /** Remembers that the floor is wet `r` metres round a point, for `wetFor` seconds. */
+  /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
+  addWetSpot(x: number, y: number, z: number, r: number): void {
+    this.wetSpot(x, y, z, r);
+  }
+
   private wetSpot(x: number, y: number, z: number, r: number): void {
     const w = this.wetSpots[this.wetSpotAt]!;
     this.wetSpotAt = (this.wetSpotAt + 1) % BloodTuning.maxWet;
@@ -598,7 +607,7 @@ export class BloodField {
    * the body moves, falls and lies. `every` is the seconds between drops at first; the wound slows as it clots. It
    * stops by itself when `owner` (the body's root) leaves the scene. Capped at `maxBleeders`, oldest first.
    */
-  bleed(target: THREE.Object3D, point: THREE.Vector3, seconds: number, every = 0.4, owner: THREE.Object3D | null = null): void {
+  bleed(target: THREE.Object3D, point: THREE.Vector3, seconds: number, every = 0.4, owner: THREE.Object3D | null = null, dart = false): void {
     const b = this.bleeders[this.bleederAt]!;
     this.bleederAt = (this.bleederAt + 1) % BloodTuning.maxBleeders;
     target.updateWorldMatrix(true, false);
@@ -611,6 +620,7 @@ export class BloodField {
     b.every = every;
     b.next = now + every * (0.3 + Math.random() * 0.7);
     b.far = true;
+    b.dart = dart;
   }
 
   /** Wounds dripping now. For checks. */
@@ -679,11 +689,10 @@ export class BloodField {
       }
     }
     if (bone < 0) return;
-    // Bodies with a live surface blood map under bloodFlow pour via SurfaceBloodField -> PourField instead of flat coin drips.
-    if (hasMap && DevFlags.bloodFlow && !dart) return;
     const target = char.bones[bone];
-    // A bigger wound drips faster and for longer.
-    if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root);
+    // A bigger wound drips faster and for longer. Legacy stationary drips are skipped per-frame in `updateBleeders`
+    // only while `SurfaceBloodField`/`PourField` is actively running pour streaks for this body.
+    if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root, dart);
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
@@ -829,6 +838,13 @@ export class BloodField {
         continue;
       }
       _at.copy(b.local).applyMatrix4(b.target.matrixWorld);
+      const pouring = !b.dart && b.owner !== null && this.isPouring?.(b.owner) === true;
+      if (pouring && b.far) {
+        // Seed stride origin so a walking wounded man still leaves a `trailFrom` drip trail while pouring handles stationary drips.
+        b.lx = _at.x;
+        b.lz = _at.z;
+        b.far = false;
+      }
       // A wounded man who walks leaves a trail: once his wound is a stride from where it last dripped, a line of drops
       // is laid along the way he came, whatever its timer says.
       const mx = _at.x - b.lx, mz = _at.z - b.lz;
@@ -843,6 +859,7 @@ export class BloodField {
         b.next = now + b.every;
         continue;
       }
+      if (pouring) continue;
       if (now < b.next) continue;
       // Clotting: drops come slower as the wound ages, and smaller.
       const age = (now - b.start) / Math.max(b.until - b.start, 0.01);

@@ -1,12 +1,24 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BloodSurfacePool, buildWalkMesh } from '../characters/anatomy/bloodSurface';
+import type { LoadedModel } from '../characters/model';
+import { HumanoidBone, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, RayHit } from '../core/contracts';
+import { DevFlags } from '../core/devflags';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
 import { Decals } from '../render/Decals';
 import type { MaterialPatcher } from '../render/materials/patch';
 import type { BakedSet } from '../render/materials/TextureBaker';
 import { makeCtx } from '../sandbox/harness';
+import type { BloodField } from './blood';
 import { poolDiameterForVolume, PourField, PourTuning } from './pour';
+import type { SpurtField } from './spurt';
+import { SurfaceBloodField } from './surfaceBlood';
+
+const flowWas = DevFlags.bloodFlow;
+afterEach(() => {
+  DevFlags.bloodFlow = flowWas;
+});
 
 interface PoolRecord {
   handle: number;
@@ -195,7 +207,7 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     expect(h.placePoolCalls).toBe(1);
   });
 
-  it('transitions to a continuous 3-6 mm stream above flow threshold, breaks up below 0.6 m, and falls back to drips', () => {
+  it('transitions to a continuous 3-6 mm stream: unbroken at high flow, breaks into beads at low flow, then falls back to drips', () => {
     const h = makeHarness();
     const { char, bone } = makeFakeChar(h.scene, 0, 1.0, 2);
 
@@ -210,37 +222,55 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     expect(streaming.streamWidth).toBeGreaterThanOrEqual(0.003);
     expect(streaming.streamWidth).toBeLessThanOrEqual(0.006);
 
-    // Let stream reach the floor (1.0 m > 0.6 m breakup threshold) and check BLOOD_HOSE append output.
+    // High flow: continuous unbroken stream all the way down a 1.0 m drop (0 breakup drops).
     for (let i = 0; i < 4; i++) {
       h.pour.feed(char, bone, 0, 0, 0, 0, 0.4, 2);
       h.advance(0.2);
     }
     const chain = new Float32Array(256 * BLOOD_STRIDE);
-    const pts = h.pour.append(chain, 0);
-    // Continuous stream (STREAM_SEGMENTS + 1 = 9) + lower breakup drops (pairs of 2 points each).
-    expect(pts).toBeGreaterThan(10);
-    let streamPts = 0;
-    let breakupDropPts = 0;
-    for (let i = 0; i < pts; i++) {
+    const highPts = h.pour.append(chain, 0);
+    let highStreamPts = 0;
+    let highBreakupPts = 0;
+    let minStreamY = Infinity;
+    for (let i = 0; i < highPts; i++) {
+      const y = chain[i * BLOOD_STRIDE + 1]!;
       const age = chain[i * BLOOD_STRIDE + 3]!;
       const push = chain[i * BLOOD_STRIDE + 6]!;
       expect(push).toBeLessThan(0); // negative push encodes physical diameter in metres
-      if (age === -1) streamPts++;
-      if (age === -2) breakupDropPts++;
+      if (age === -1) {
+        highStreamPts++;
+        minStreamY = Math.min(minStreamY, y);
+      }
+      if (age === -2) highBreakupPts++;
     }
-    expect(streamPts).toBeGreaterThanOrEqual(5);
-    expect(breakupDropPts).toBeGreaterThanOrEqual(4);
+    expect(highStreamPts).toBeGreaterThanOrEqual(8);
+    expect(highBreakupPts).toBe(0);
+    expect(minStreamY).toBeLessThan(0.08);
 
-    // Stop feeding: flow decays and stream drops back to drips before retiring.
+    // Let flow decay toward low-flow stream (still streaming, not yet drips): lower part breaks into falling beads.
+    let sawLowFlowBreakup = false;
     let sawDripFallback = false;
-    for (let i = 0; i < 240; i++) {
+    for (let i = 0; i < 260; i++) {
       h.step(1 / 60);
       const lip = h.pour.inspectLips()[0];
-      if (lip && lip.mode === 'drip') {
+      if (!lip) break;
+      if (lip.mode === 'stream' && !sawLowFlowBreakup) {
+        const pts = h.pour.append(chain, 0);
+        let streamPts = 0;
+        let breakupDropPts = 0;
+        for (let k = 0; k < pts; k++) {
+          const age = chain[k * BLOOD_STRIDE + 3]!;
+          if (age === -1) streamPts++;
+          if (age === -2) breakupDropPts++;
+        }
+        if (streamPts >= 5 && breakupDropPts >= 4) sawLowFlowBreakup = true;
+      }
+      if (lip.mode === 'drip') {
         sawDripFallback = true;
         break;
       }
     }
+    expect(sawLowFlowBreakup).toBe(true);
     expect(sawDripFallback).toBe(true);
   });
 
@@ -360,4 +390,172 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     expect(decals.live('blood')).toBe(0);
     expect(decals.updatePool(handle, 0.25, 20.0)).toBe(false);
   });
+
+  it('standing man pours from hip/belt hem (>= 0.6 m), hanging hand pours off fingertips, lying body pours off side edge, and far body is not running', () => {
+    DevFlags.bloodFlow = true;
+    const rig = humanoidRig('test_trooper');
+    // Build bind positions from rig bone offsets.
+    const bindPositions: THREE.Vector3[] = [];
+    for (let i = 0; i < rig.bones.length; i++) {
+      const def = rig.bones[i]!;
+      const p = new THREE.Vector3(def.offset[0], def.offset[1], def.offset[2]);
+      if (def.parent >= 0) p.add(bindPositions[def.parent]!);
+      bindPositions.push(p);
+    }
+    const hipY = bindPositions[HumanoidBone.hips]!.y;
+    const handPos = bindPositions[HumanoidBone.handL]!;
+
+    // Build a simple closed cylindrical torso (chest/spine/hips) + hanging hand cylinder.
+    const pos: number[] = [];
+    const uv: number[] = [];
+    const skinIdx: number[] = [];
+    const skinW: number[] = [];
+    const idx: number[] = [];
+    const addCyl = (cx: number, cz: number, yTop: number, yBot: number, rad: number, segs: number, rows: number, boneForY: (y: number) => number, u0: number, u1: number) => {
+      const base = pos.length / 3;
+      for (let r = 0; r <= rows; r++) {
+        const t = r / rows;
+        const y = yTop + (yBot - yTop) * t;
+        const b = boneForY(y);
+        for (let s = 0; s <= segs; s++) {
+          const a = (s / segs) * Math.PI * 2;
+          pos.push(cx + Math.cos(a) * rad, y, cz + Math.sin(a) * rad);
+          uv.push(u0 + (s / segs) * (u1 - u0), 0.05 + t * 0.9);
+          skinIdx.push(b, 0, 0, 0);
+          skinW.push(255, 0, 0, 0);
+        }
+      }
+      const stride = segs + 1;
+      for (let r = 0; r < rows; r++) {
+        for (let s = 0; s < segs; s++) {
+          const a = base + r * stride + s;
+          const b = a + 1;
+          const c = a + stride;
+          const d = c + 1;
+          idx.push(a, b, c, b, d, c);
+        }
+      }
+    };
+    addCyl(0, 0, hipY + 0.45, hipY - 0.12, 0.16, 16, 12, y => (y > hipY + 0.22 ? HumanoidBone.chest : y > hipY + 0.08 ? HumanoidBone.spine : HumanoidBone.hips), 0.05, 0.55);
+    addCyl(handPos.x, handPos.z, handPos.y + 0.01, handPos.y - 0.11, 0.035, 10, 4, () => HumanoidBone.handL, 0.6, 0.95);
+
+    const geom = new THREE.BufferGeometry();
+    geom.setIndex(idx);
+    const model = {
+      attributes: {
+        position: new THREE.BufferAttribute(new Float32Array(pos), 3),
+        normal: new THREE.BufferAttribute(new Float32Array(pos.length), 3),
+        uv: new THREE.BufferAttribute(new Float32Array(uv), 2),
+        skinIndex: new THREE.BufferAttribute(new Uint8Array(skinIdx), 4),
+        skinWeight: new THREE.BufferAttribute(new Uint8Array(skinW), 4),
+      },
+      lods: [geom, geom],
+      meta: { rigBoneCount: rig.bones.length },
+    } as unknown as LoadedModel;
+    const walkMesh = buildWalkMesh(model);
+    const bloodPool = new BloodSurfacePool();
+
+    const makeHumanoid = (scene: THREE.Scene, x: number, y: number, z: number, lying = false) => {
+      const root = new THREE.Group();
+      root.position.set(x, y, z);
+      if (lying) root.rotation.x = -Math.PI / 2;
+      scene.add(root);
+      const bones: THREE.Bone[] = [];
+      for (let i = 0; i < rig.bones.length; i++) {
+        const def = rig.bones[i]!;
+        const b = new THREE.Bone();
+        b.position.set(def.offset[0], def.offset[1], def.offset[2]);
+        if (def.parent >= 0) bones[def.parent]!.add(b);
+        else root.add(b);
+        bones.push(b);
+      }
+      root.updateMatrixWorld(true);
+      return {
+        root,
+        bones,
+        rig,
+        bloodMapLayer: 1,
+        setBloodMapLayer() {},
+        setBloodiness() {},
+        a: { interior: true, walkMesh, bindPositions, bloodPool },
+      } as unknown as CharacterInstance;
+    };
+
+    const h = makeHarness({ playerPos: new THREE.Vector3(0, 1.6, 0) });
+    const bloodStub = { drip() {}, droplet() {} } as unknown as BloodField;
+    const spurtStub = { start: () => 0, stop() {}, pulse() {} } as unknown as SpurtField;
+    const surface = new SurfaceBloodField(h.ctx, bloodStub, spurtStub, bloodPool, h.pour);
+
+    // 1. Standing man wounded on the chest at z = 3 m: pours at >= 0.6 m (hip/belt hem), dropHeight >= 0.5 m.
+    const standing = makeHumanoid(h.scene, 0, 0, 3);
+    const chestHit = new THREE.Vector3(0, hipY + 0.30, 3 + 0.16);
+    surface.bleedWound(standing, { bone: HumanoidBone.chest, point: chestHit, tier: 2, duration: 20 });
+    expect(surface.isRunningFor(standing.root)).toBe(true);
+    for (let i = 0; i < 180; i++) {
+      h.step(1 / 60);
+      surface.update(1 / 60);
+    }
+    const standingLips = h.pour.inspectLips();
+    expect(standingLips.length).toBeGreaterThanOrEqual(1);
+    expect(standingLips.some(l => l.y >= 0.6 && l.dropHeight >= 0.5)).toBe(true);
+    expect(h.pour.isPouringFor(standing.root)).toBe(true);
+
+    // 2. Hanging hand wounded: pours directly off the hand/fingertips (>= 0.6 m).
+    h.pour.clear();
+    surface.clear();
+    const handMan = makeHumanoid(h.scene, 0, 0, 3);
+    const handHit = new THREE.Vector3(handPos.x, handPos.y - 0.01, 3 + handPos.z + 0.035);
+    surface.bleedWound(handMan, { bone: HumanoidBone.handL, point: handHit, tier: 2, duration: 20 });
+    for (let i = 0; i < 120; i++) {
+      h.step(1 / 60);
+      surface.update(1 / 60);
+    }
+    const handLips = h.pour.inspectLips();
+    expect(handLips.length).toBeGreaterThanOrEqual(1);
+    expect(handLips.some(l => l.y >= 0.6)).toBe(true);
+
+    // 3. Lying body wounded on the side of the torso: pours off lowest side edge into a floor pool.
+    h.pour.clear();
+    surface.clear();
+    const lying = makeHumanoid(h.scene, 0, 0.18, 3, true);
+    const sideWorld = new THREE.Vector3(0.15, hipY + 0.25, 0.05).sub(bindPositions[HumanoidBone.chest]!).applyMatrix4(lying.bones[HumanoidBone.chest]!.matrixWorld);
+    surface.bleedWound(lying, { bone: HumanoidBone.chest, point: sideWorld, tier: 2, duration: 20 });
+    for (let i = 0; i < 180; i++) {
+      h.step(1 / 60);
+      surface.update(1 / 60);
+    }
+    expect(h.pour.inspectLips().length).toBeGreaterThanOrEqual(1);
+    expect(h.pour.poolCount).toBeGreaterThanOrEqual(1);
+
+    // 4. Far body (> 32 m away) is outside near set -> isRunningFor returns false.
+    const farMan = makeHumanoid(h.scene, 0, 0, 45);
+    surface.bleedWound(farMan, { bone: HumanoidBone.chest, point: new THREE.Vector3(0, hipY + 0.30, 45 + 0.16), tier: 2, duration: 20 });
+    expect(surface.isRunningFor(farMan.root)).toBe(false);
+  });
+
+  it('routes resting-body floor stains via feedFloor / feedFloorAt into smooth merged pools and reports wet spots', () => {
+    const h = makeHarness();
+    const wetSpots: { x: number; y: number; z: number; r: number }[] = [];
+    h.pour.onWetSpot = (x, y, z, r) => wetSpots.push({ x, y, z, r });
+
+    // Direct floor feed places one smooth pour pool and notifies onWetSpot for footprints.
+    expect(h.pour.feedFloor(new THREE.Vector3(1.0, 0.25, 2.0), 2.5)).toBe(true);
+    expect(h.placePoolCalls).toBe(1);
+    expect(h.pour.poolCount).toBe(1);
+    expect(wetSpots.length).toBe(1);
+    const firstDia = h.pour.inspectPools()[0]!.diameter;
+
+    // A nearby low-body spurt/soak landing within the wider resting-body joinRadius (0.34 m) merges into the same pool.
+    expect(h.pour.feedFloorAt(new THREE.Vector3(1.26, 0, 2.04), new THREE.Vector3(0, 1, 0), 1.4, 0.34)).toBe(true);
+    expect(h.placePoolCalls).toBe(1);
+    expect(h.updatePoolCalls).toBeGreaterThanOrEqual(1);
+    expect(h.pour.poolCount).toBe(1);
+    expect(h.pour.inspectPools()[0]!.diameter).toBeGreaterThan(firstDia);
+
+    // Wall / steep normals are rejected so vertical bullet splatter stays on decals.
+    expect(h.pour.feedFloorAt(new THREE.Vector3(1.0, 0.5, 2.0), new THREE.Vector3(1, 0, 0), 1.0, 0.34)).toBe(false);
+    expect(h.placePoolCalls).toBe(1);
+  });
 });
+
+

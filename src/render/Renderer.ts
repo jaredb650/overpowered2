@@ -533,9 +533,12 @@ export class Renderer implements RenderSystem {
     this.gtao.resize(w, h);
     this.fogPass.resize(w, h);
     this.ssr.resize(w, h);
-    // copyTextureToTexture finds framebuffers through the target that owns each depth texture.
+    // copyTextureToTexture finds framebuffers through the target that owns each depth texture, and aliased
+    // color-only targets must be set up up front so their first bind cannot lazily re-allocate the shared texture.
     this.renderer.initRenderTarget(this.sceneTarget);
     this.renderer.initRenderTarget(this.hdrTarget);
+    this.renderer.initRenderTarget(this.hdrColorOnly);
+    this.renderer.initRenderTarget(this.decalTarget);
     this.renderer.initRenderTarget(this.depthCopy);
     this.applyResolution();
   }
