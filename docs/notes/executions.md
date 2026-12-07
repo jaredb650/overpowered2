@@ -2011,3 +2011,61 @@ Branch `katana-iai`. Single-player only (`playerMay` gate, disabled in co-op/PvP
 - **Factored `katanaDraw.ts` helpers:** `blendLine`, `copyLine`, `placeLeftOnMouth` and `blendPose` are exported from `scenes/katanaDraw.ts` and reused directly by `viewmodels/katanaIaido.ts` alongside `scenes/katanaShake.ts` so live sheath, draw slash, blood flick and sheathing share the exact execution geometry and motion curves.
 - **Tests:** `executions/instinct.test.ts` (3).
 
+## Bare-hand knife-hand through the chest + front kick (`spearHand`)
+
+Branch `exec/spear-hand-3`. Bare-hand front execution (`bodies: ['stand', 'kneel']`, `weapons: 'any'`, excludes Brutes, Wardens and Snipers), `length: 2.40 s`, `killAt: 0.44 s`, `ragdollAt: 1.80 s`, `drawAt: 2.18 s`, `fov: 70`, `smooth: true`, framing `stand` (`dist: 0.62`, `aim: 'sternum'`, `drop: 0`) and `kneel` (`dist: 0.62`, `aim: 'sternum'`, `drop: 0.25`).
+
+### Files
+
+| File | What |
+|---|---|
+| `src/enemies/outpost/executions/scenes/spearHand.ts` | Scene, 12-moment key tables (victim, camera, steps, left/right hands), right-hand thrust/impale/retract and right-leg front-kick frame hooks, `KICK_KILL` directed cone burst, `clearExecLeg` in `hooks.end`/`abort`, `spearHandMetrics` |
+| `src/enemies/outpost/executions/scenes/spearHand.test.ts` | Contract, key-table geometry, `LEG_POSES`, `armCheck` (`stand`/`kneel`), `warden`/`sniper` exclusion, live Outpost + Gore + leg solver simulation and mid-kick abort test |
+| `src/weapons/viewmodels/legs.ts`, `rig.ts`, `src/core/gameplay.ts` | Execution leg override door (`poseExecLeg`, `clearExecLeg`, `SOLE`, `execOverride`) letting a scene pose the first-person right kick leg through the existing two-bone IK rig while keeping every ordinary kick untouched |
+| `src/gore/gibCone.ts`, `src/gore/gibCone.test.ts`, `src/gore/index.ts` | Directed one-way gib cone (`GIB_CONES.execute_spearHand`, `coneThrow`, `coneLog`) so a front-kick gib throws every trunk piece, limb, rib, organ, slab, meat lump and gut away from the player in a tight forward cone without changing any blast burst |
+| `src/gore/chestHole.ts`, `src/gore/chestHole.test.ts` | Dual-bore chest tunnel (`radius: 0.085`, `depth: 1.5`, `clearLobeRadius * 2 = 0.13175 m`), rear blood spurts, front/back pouring streams, live `queryRay` bore LOS check |
+| `src/characters/anatomy/open.ts`, `open.test.ts`, `interior.ts`, `Character.ts`, `contracts.ts` | Per-body `cleanBores(on)` switch (`+0.25` in `OP2_OPEN.x`) discarding interior muscle strands past bone depth on marked bodies only |
+| `src/enemies/outpost/executions/armCheck.ts`, `tools/scripts/exec-measure.mjs` | Supports `posed` pre-set kneeling posture; exposes `spearHandMetrics` in live measurements (`tools/scripts/spear-hand-look.mjs` removed) |
+
+### Motion, kick and gore
+
+- **Beats:** grab right shoulder (180 ms) → pull to feet / knife-hand load (340–380 ms) → straight 60 ms knife-hand thrust to sternum (440 ms, `contact`: dual chest bore, plate burst, rear blood spurts, kill; 0–560 ms untouched from round 2) → 120 ms impalement & chest-to-chest haul-in with camera `free: 1` and 20 cm left step (560–780 ms, `deep` + `coat`, bloody right hand sticking past his back) → straight rip-out on the entry line (780–896 ms), left-hand chest push-off (896–960 ms) while stepping back 85 cm (`z = -1.20` at 1400 ms) → dazed stagger backwards with open chest hole centred on screen (960–1700 ms, alternating two-foot stagger, fingertip drips 920–1700 ms) → quiet coil (1400–1620 ms) → step-in (+35 cm) and high right-knee chamber (1620–1710 ms) → snapping 90 ms straight front kick (`1800 ms`, `kick`: sole squarely on the chest hole, camera punch, `KICK_KILL` directed cone burst via `Gore.gib` with `source: 'execute_spearHand'`, zero ragdoll left standing) → 12 cm follow-through (`1850 ms`) and smooth leg return (`2020 ms`) / camera settle (`2400 ms`).
+
+### Measured (`exec-measure.mjs`, `EXEC_TIMING=0`, Trooper, 1440×900)
+
+| Check | Limit | Stand | Kneel |
+|---|---|---|---|
+| 1. `victimStill` | `< 0.15 s` | 0.032 s | 0.016 s |
+| 2a / 2b / 2c. Thrust travel / dev / screen height | `>= 0.26 m` / `<= 3°` / `>= 20%` | 0.306 m / 0.00° / 29.78% | 0.269 m / 0.00° / 32.73% |
+| 2d. Depth at DEEP (tip past sternum / palm past back) | `0.53±0.02 m` / `>= 0.09 m` | 0.530 m / 0.109 m | 0.530 m / 0.109 m |
+| 3 / 4a. Wrist share / wrist roll | `<= 30%` / `<= 5°` | 6.59% / 0.00° | 11.71% / 0.00° |
+| 4b. Wrist bend `wristL` / `wristR` | `<= 40°` | 24.7° / 27.1° | 24.6° / 27.1° |
+| 5a / 5b. Contact err / `contactErrL` | `<= 4 cm` / `<= 2 cm` | 1.39 cm / 1.57 cm | 1.41 cm / 1.48 cm |
+| 6a / 6b / 6c. Chest dist / head in cam / `camNearest` | `<= 0.32 m` / `>= 0.20 R, <= 0.15 ahead` / `>= 0.22 m` | 0.297 m / 0.400 R, 0.033 ahead / 0.309 m | 0.250 m / 0.287 R, -0.086 ahead / 0.249 m |
+| 6d / 6e. Deep palm (600–780 ms) / `deepHandHidden` | X 55–88, Y 58–82 / `false` | X 62.6–72.7, Y 61.8–67.5 / false | X 75.5–87.6, Y 63.4–74.4 / false |
+| 7a / 7b. Hold depth err / `PULL - DEEP` | `<= 0.01 m` / `0.22 s` | 0.000 m / 0.22 s | 0.000 m / 0.22 s |
+| 7c / 7d / 7e. Rip rose & out / let-go dist / eye-sternum 1000 | `false`, `<= 0.936 s` / `>= 0.20 m` growing / `>= 0.75 m` | false, 0.896 s / 0.316→0.388 m / 0.888 m | false, 0.896 s / 0.258→0.329 m / 0.823 m |
+| 8. Weight (`maxHipsRiseM` / unsupported / maxHop / maxAnkle) | `<= 2 cm` (`<= 3 cm` kneel) / `0` / `<= 0.06 s` / `<= 0.20 m` | +1.33 cm / 0 / 0.032 s / 0.148 m | +1.87 cm / 0 / 0.032 s / 0.148 m |
+| 8b. Stagger steps (960–1500 ms) / feet travel | both feet lift / `>= 0.30 m` | both / 0.656 m | both / 0.656 m |
+| 9a / 9b. `pull >= 0` / yaw at 1700–1800 ms | `>= 0` / `0` | min 0.00 / 0, 0 | min 0.00 / 0, 0 |
+| 10a. Cam rate / accel 440–780 ms | `<= 60°/s` / `<= 3000°/s²` | 35.8°/s / 1823°/s² | 35.8°/s / 1823°/s² |
+| 10b. Cam rate / accel 780–1000 ms | `<= 260°/s` / `<= 8000°/s²` | 167.1°/s / 4613°/s² | 226.2°/s / 4773°/s² |
+| 10c. Cam rate / accel 1000–1800 ms | `<= 170°/s` / `<= 4500°/s²` | 113.5°/s / 2600°/s² | 126.4°/s / 2792°/s² |
+| 10d. Cam rate / accel 1800–2400 ms | `<= 80°/s` / `<= 3000°/s²` | 43.1°/s / 944°/s² | 45.7°/s / 970°/s² |
+| 11a / 11b / 11c. Look-down 1000 / 1100 / settle 2360 | `<= 26°` / `<= 20°` / `<= 3°` | 21.4° / 16.5° / 0.39° | 23.3° / 17.9° / 0.41° |
+| 11d / 11e. Daze sternum (1000–1800) / min eye height | X 47–53, Y 47–55 / `>= 1.45 m` | X 48.8–50.0, Y 49.7–52.9 / 1.490 m | X 48.8–50.1, Y 49.6–52.9 / 1.490 m |
+| 12a / 12b / 12c. Step back / coil move / step in | `>= 0.80 m` / `< 0.01 m` / `>= 0.30 m` | 0.850 m / 0.000 m / 0.349 m | 0.850 m / 0.000 m / 0.349 m |
+| 12d / 12e / 12f. Chamber knee rise & thigh / screen / bend | `>= 0.20 m`, `>= 25°` / X 58–70, Y 66–80 / `70–95°` | 0.291 m, 41.3° / (63.7, 73.3) / 81.6° | 0.285 m, 40.3° / (63.7, 73.3) / 81.6° |
+| 12g / 12h. Kick sole travel & dev / monotonic & last speed | `>= 0.45 m`, `<= 3°` / rising, `>= 6 m/s` | 0.545 m, 1.07° / rising, 7.95 m/s | 0.511 m, 1.16° / rising, 7.46 m/s |
+| 12i / 12j / 12k. Contact knee / sole err / sternum screen | `>= 155°` / `<= 4 cm` / X 47–53, Y 49–57 | 160.1° / 0.0002 cm / (49.9, 52.9) | 160.1° / 0.0002 cm / (49.9, 52.9) |
+| 12l / 12m. Follow-through past K1 / sole level & across | `0.12±0.01 m`, no pull-back / `<= 20°`, `<= 20°` | 0.120 m, false / 14.0°, 10.0° | 0.120 m, false / 13.1°, 10.3° |
+| 12n / 12o / 12p. Contact knee screen / hip off bottom / roll | X 50–60, Y 62–78 / `>= 102%` / `<= 25°` | (55.0, 70.7) / 104.5% / 8.6° | (55.7, 72.9) / 114.5% / 8.6° |
+| 13 / 16. `armEndSeen` / hole dia, bleeding, plates | `false` / `>= 0.13 m`, both, `>= 1` | false / 0.132 m, both, 1 | false / 0.132 m, both, 1 |
+| 14a–14f. Cone pieces / limbs / slowest & widest / err / empty / trunk | `>= 30` / `5` / `>= 4 m/s`, `<= 0.70 rad` / `<= 3°` / `true` / `6` | 37 / 5 / 6.04 m/s, 0.518 rad / 0.00° / true / 6 | 37 / 5 / 6.20 m/s, 0.518 rad / 0.00° / true / 6 |
+
+- **Other types & states (6c, 6e, 8, 12i, 12j, 14a–14c):** `cower` (`camNearest` 0.249 m, hidden false, rise +1.87 cm, unsupported 0, maxHop 0.032 s, maxAnkle 0.148 m, knee 160.1°, soleErr 0.0002 cm, 37 pieces / 5 limbs / slowest 5.48 m/s / widest 0.592 rad) and `panic` (`0.309 m`, false, +1.33 cm, 0, 0.032 s, 0.148 m, 160.1°, 0.0002 cm, 37 / 5 / 5.61 m/s / 0.518 rad) pass. `warden` (`scale 1.18`, `maxHop960_1800S = 0.208 s > 0.06 s`) and `sniper` (`scale 1.10`, `unsupportedFrames340_960 = 1 > 0`) fail Check 8 and are excluded in `spearHand.allowed` alongside Brutes.
+- **Wall check (`wall=1`):** `started: true`, `victimThroughWall: false`, `playerThroughWall: false` (the sandbox rear wall at `z = 6.6` leaves 0.33 m clearance behind the player's capsule at peak `-1.20 m` step-back from framing `z = 4.62`; victim stays at `pull >= 0` in front of his rear wall at `z = 3.4`; gib cone blasts cleanly into the wall).
+- **Arm check (`tools/arm-check.mjs`):** 0 violations on both `stand` (worst wrist R 27° / L 25°) and `kneel` (worst wrist R 27° / L 26°); 0 sleeve ends on screen.
+
+
+

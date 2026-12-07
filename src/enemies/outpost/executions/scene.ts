@@ -21,7 +21,7 @@ export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' 
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
-  | 'boneSpear'
+  | 'boneSpear' | 'spearHand'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
@@ -32,7 +32,7 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'boneSpear',
+  'boneSpear', 'spearHand',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
 /** The katana's eight, in the registry's order. */

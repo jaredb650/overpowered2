@@ -1190,6 +1190,11 @@ export class Character implements CharacterInstance {
     return this.opened(this.opens.removeTag(tag) > 0);
   }
 
+  /** Clears muscle strands across open bores past bone depth on this body only (anatomy/open.ts, interior.ts). */
+  cleanBores(on: boolean): void {
+    this.opens.clean = on;
+  }
+
   /**
    * Opens a patch of skin: a ball of the body `radius` metres round a world point on the skin, to `depth` (an
    * `OpenDepth`: to the muscle, to the bone, or through). A call whose point lies inside a patch already there grows that

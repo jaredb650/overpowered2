@@ -540,6 +540,8 @@ export interface CharacterInstance {
   boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
   /** Closes the openings `boreThrough` was given `tag` for (the oldest of a body's stab holes, gore/stabHole.ts). */
   closeOpenings?(tag: number): boolean;
+  /** Clears muscle strands across open bores past bone depth on this body only (anatomy/open.ts). */
+  cleanBores?(on: boolean): void;
   openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;

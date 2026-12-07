@@ -1690,6 +1690,8 @@ feet: every trunk piece, limb and loose piece still in the air at 0.6 s (two tru
 none at 0.8 s), trunk pieces down between 0.9 and 1.2 s, the middle piece 4.5 m from the blast and the furthest 8 m.
 `?gibthrow=0` or the dev panel's "Gibs thrown out of the blast" puts the old launch back.
 
+**A burst thrown one way (`gibCone.ts`).** A kill whose `damage.source` appears in `GIB_CONES` (currently `execute_spearHand`) replaces the all-round `GibThrow` launch with a directed cone along the blow's floor heading (`coneThrow`). Each piece blends `cone.along` (0.85) of the blow's direction with `1 - cone.along` straight out from the trunk's middle, fans by at most `cone.fan` (0.42 rad) either way, flies out fast and low (`speed` per `ConeClass`: 6–9 m/s out and 2–4 m/s up for trunk pieces, up to 6–13 m/s out for meat, with `lift` 3 m/s per metre of height above or below the trunk's middle), and spins limbs at `cone.spin` (6–14 rad/s); blood clouds, jets and loose guts follow the same heading lifted by `cone.rise` (0.35). `Gore.gib` records the burst in `coneLog` (`pieces`, `limbs`, `trunk`, `slowest`, `widest`, `flat`) and takes the `source` string that already crosses the co-op wire, while `GibThrow`, `planGib`, `TorsoTuning` and every blast burst remain unchanged.
+
 **The blood a piece trails (`trail.ts`).** A ribbon behind every trunk piece, limb (a gib's and one shot off a living man),
 organ and slab while it flies faster than 2.2 m/s in its first 1.3 s: a chain of 7 globs left in its path every 0.05 s that
 keep 0.3 of its speed and fall, drawn as one wet rope from the piece back along where it has been by the arterial spurts'
