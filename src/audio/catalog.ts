@@ -1526,7 +1526,7 @@ function synth(recipe: Recipe): SoundDef {
  */
 export const UNDO_TRANSIENT_S = 15483 / 44100;
 export const KNEE_BEAT_LEVEL = { hit: 0.9, undo: 0.9, blink: 0.85 } as const;
-export const KNEE_BEAT_LOUD = { hit: 0.4622, undo: 0.3093, blink: 0.0876 } as const;
+export const KNEE_BEAT_LOUD = { hit: 0.4622, undo: 0.3093, blink: 0.0877 } as const;
 
 const kneeBeatSamples: SoundDef[] = [
   {
@@ -1541,9 +1541,9 @@ const kneeBeatSamples: SoundDef[] = [
     }),
     keepStart: true,
   },
-  // Knee Flurry blink sound (owner, 2026-12-07: `ninja_teleport.mp3`; 2.69 s, mono 44.1 kHz 160 kbit/s, peak -12.4 dBFS,
-  // loudness 0.0876). `keepStart: true` preserves the ~0.34 s swell-in; level 0.85 sits right beside `knee_first_hit` (0.90)
-  // without sitting louder than the hits.
+  // Knee Flurry blink sound (owner, 2026-12-07: `ninja_teleport.mp3`; trimmed 0.66 s from the original with 5 ms fade-in,
+  // 2.38 s, mono 44.1 kHz 160 kbit/s, peak -12.3 dBFS at 0.10 s, loudness 0.0877). `keepStart: true` preserves the already-
+  // trimmed start; level 0.85 sits right beside `knee_first_hit` (0.90) without sitting louder than the hits.
   {
     ...shot('ninja_teleport', 'ninja_teleport.mp3', 'reward', KNEE_BEAT_LEVEL.blink, KNEE_BEAT_LOUD.blink, {
       critical: true, exempt: true, maxVoices: 2, perFrame: 1, priority: 10, pitchJitter: 0, near: 14, far: 110, send: 0.03,
