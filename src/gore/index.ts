@@ -44,6 +44,7 @@ import { SurfaceBloodField } from './surfaceBlood';
 import type { BloodTier } from '../characters/anatomy/bloodSurface';
 import { GibTrail, TrailTuning, type Ribbon } from './trail';
 import { blowsOut, buildKit, buildLimb, buildWreck, KIT_LIMBS, kitPieces, placeAt, placePiece, planGib, seedOf, spillsGuts, TorsoTuning, triangleSet, TRUNK_EXITS, type GibPlan, type TorsoKit, type TorsoPiece } from './torso';
+import { coneThrow, gibConeOf, resetConeLog, type GibCone } from './gibCone';
 import { SlabTuning } from './slabs';
 import { takesTorsoOpen } from './torsoImpact';
 import { alignStabFrame, isTrunkBone, snapStabToSkin, StabBook, stabConfigOf, stabHoles, stabScale } from './stabHole';
@@ -3703,7 +3704,10 @@ export class Gore implements GoreSystem {
     flat.normalize();
     this.gibMid.copy(hips).lerp(chest, 0.5);
     this.gibPower = clamp(Math.sqrt(push / GibThrow.force), GibThrow.power[0], GibThrow.power[1]) * DevFlags.force;
-    if (thrownOut()) blastDir.set(flat.x, 0.6, flat.z).normalize();
+    // A kill that throws its burst one way (gibCone.ts): the knife-hand execution's kick.
+    const cone = this.gibCone = thrownOut() && !machine ? gibConeOf(damage?.source) : null;
+    if (cone) resetConeLog();
+    if (thrownOut()) blastDir.set(flat.x, cone ? cone.rise : 0.6, flat.z).normalize();
 
     // Speed comes from impulse over a body's mass, with a floor so a gib never looks like a stumble.
     const t = GoreTuning;
@@ -3752,7 +3756,7 @@ export class Gore implements GoreSystem {
       }
       for (const part of limb.rag.parts) {
         part.body.setLinvel(_v2, true);
-        randomUnit(_v3).multiplyScalar(rand(8, 18));
+        randomUnit(_v3).multiplyScalar(cone ? rand(cone.spin[0], cone.spin[1]) : rand(8, 18));
         part.body.setAngvel(_v3, true);
       }
       limb.rag.muscle?.kick(_v2, 1);
@@ -3763,7 +3767,7 @@ export class Gore implements GoreSystem {
     } else {
       for (const region of GIB_REGIONS) {
         const lower = GIB_LOWER[region];
-        const inTwo = lower !== undefined && spare > 0 && Math.random() < 0.35;
+        const inTwo = !cone && lower !== undefined && spare > 0 && Math.random() < 0.35;
         if (inTwo) spare--;
         for (const use of inTwo ? [lower, region] : [region]) {
           const bone = info.severBone.get(use);
@@ -3783,6 +3787,8 @@ export class Gore implements GoreSystem {
         this.gibsThisFrame = 0;
       }
       const full = this.gibsThisFrame++ < TorsoTuning.fullPerFrame;
+      // Thrown one way, the trunk always cracks: a waist tear would leave two halves, not a burst.
+      if (cone && killing && killing.torso === undefined) killing.torso = 'crack';
       const plan = planGib(killing ?? damage, push, full);
       // Told, so a co-op guest replaying this kill breaks the trunk the same way.
       if (killing) killing.torso = plan.mode;
@@ -3813,18 +3819,22 @@ export class Gore implements GoreSystem {
     if (body) this.dropBody(body);
     char.release();
     this.enforceBudget();
+    this.gibCone = null;
   }
 
   /** The gib being thrown: the blast's heading along the floor, the trunk's middle, and how hard (`GibThrow`). */
   private readonly gibFlat = new THREE.Vector3(1, 0, 0);
   private readonly gibMid = new THREE.Vector3();
   private gibPower = 1;
+  /** Set while a kill that throws one way is being burst (gibCone.ts); null for every other gib. */
+  private gibCone: GibCone | null = null;
 
   /**
    * The velocity one piece of the body being burst leaves at (`GibThrow`), into `out`: along the floor it heads out from
    * the trunk's middle and on with the blast, turned by up to `fan` either way, and it goes up hard.
    */
   private throwOf(kind: ThrowClass, at: THREE.Vector3, out: THREE.Vector3, rnd: () => number = Math.random, fan = GibThrow.fan): THREE.Vector3 {
+    if (this.gibCone) return coneThrow(this.gibCone, kind, at, this.gibMid, this.gibFlat, rnd, out);
     const t = GibThrow;
     const [across, up] = t[kind];
     const flat = this.gibFlat;
