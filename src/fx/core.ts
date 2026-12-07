@@ -116,6 +116,8 @@ export class FxCore {
   private readonly events: Tinkle[] = [];
   private eventHead = 0;
   private booked = 0;
+  private nextImpactTag = 1;
+  private activeImpactTag = 0;
 
   constructor(readonly ctx: Ctx) {
     const { scene, viewScene, materials } = ctx.render;
@@ -363,6 +365,42 @@ export class FxCore {
     this.stains.run(this.bloodNow, this.ctx.render.decals);
   }
 
+  /** Starts tagging newly allocated impact particles (blood, smoke, puffs, streaks, chips) for surgical despawn. */
+  beginImpactCapture(): number {
+    const tag = this.nextImpactTag++;
+    if (this.nextImpactTag >= 0x7fffffff) this.nextImpactTag = 1;
+    this.activeImpactTag = tag;
+    this.setImpactTag(tag);
+    return tag;
+  }
+
+  /** Stops tagging new allocations for `tag`. Always pair with `beginImpactCapture` (e.g. in `finally`). */
+  endImpactCapture(tag: number): void {
+    if (this.activeImpactTag !== tag) return;
+    this.activeImpactTag = 0;
+    this.setImpactTag(0);
+  }
+
+  /** Immediately kills every particle tagged with `tag`, leaving decals/stains and untagged scene FX untouched. */
+  despawnImpactCapture(tag: number): number {
+    if (tag <= 0) return 0;
+    let killed = 0;
+    killed += this.blood.ring.killTag(tag);
+    killed += this.smoke.ring.killTag(tag);
+    killed += this.puffs.ring.killTag(tag);
+    killed += this.streaks.ring.killTag(tag);
+    for (const k in this.chips.rings) killed += this.chips.rings[k as ChipShape].killTag(tag);
+    return killed;
+  }
+
+  private setImpactTag(tag: number): void {
+    this.blood.ring.setAllocTag(tag);
+    this.smoke.ring.setAllocTag(tag);
+    this.puffs.ring.setAllocTag(tag);
+    this.streaks.ring.setAllocTag(tag);
+    for (const k in this.chips.rings) this.chips.rings[k as ChipShape].setAllocTag(tag);
+  }
+
   /** Live particle count. Scans the rings, so debug use only. */
   countParticles(): number {
     const now = this.now;
@@ -373,6 +411,7 @@ export class FxCore {
   }
 
   clear(): void {
+    this.activeImpactTag = 0;
     this.chips.clear();
     this.blood.ring.clear();
     this.stains.clear();

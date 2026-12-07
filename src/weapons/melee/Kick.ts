@@ -363,7 +363,7 @@ export class Kick {
   }
 
   /** Invoked when a single-player flying knee lands and starts its slow-mo beat. */
-  onFlyingKneeContact: ((enemy: EnemyInstance, strikeDir: THREE.Vector3, thrownSpeed: number) => void) | null = null;
+  onFlyingKneeContact: ((enemy: EnemyInstance, strikeDir: THREE.Vector3, thrownSpeed: number, impactFxTag?: number) => void) | null = null;
 
   /** Connects release/abort listeners to the flying-knee slow-mo beat (used by Knee Flurry). */
   setKneeBeatHooks(onRelease: () => void, onAbort: () => void): void {
@@ -2160,58 +2160,63 @@ export class Kick {
       o.quiet = true;
 
       const hitBone = this.boneIndex(e, spec.boneName, spec.fallbackBone);
-      const res = this.combat.strike(e, this.contact, this.normal, this.strikeDir, hitBone, spec.region, damage, o);
-      this.hitCount++;
-      if (res.killed) this.killCount++;
-      // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
-      this.flight.watch(e, move);
-      // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
-      // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
-      // while the world freezes at 0.01x on this very frame.
       const flyingKnee = move === 'flyingKnee';
-      if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
-        c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
-        if (this.kneeBeat.onContact()) {
-          const thrown = kickThrowSpeed(spec.source, force);
-          this.onFlyingKneeContact?.(e, this.strikeDir, thrown);
+      const kneeFxTag = flyingKnee && prevHits === 0 && this.hitCount === 0 ? (c.fx.beginImpactCapture?.() ?? 0) : 0;
+      try {
+        const res = this.combat.strike(e, this.contact, this.normal, this.strikeDir, hitBone, spec.region, damage, o);
+        this.hitCount++;
+        if (res.killed) this.killCount++;
+        // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
+        this.flight.watch(e, move);
+        // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
+        // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
+        // while the world freezes at 0.01x on this very frame.
+        if (flyingKnee && prevHits === 0 && this.hitCount === 1) {
+          c.render.post.exposurePulse?.(0.4, 0.02, 0.03, 0.09, 0xd8ecff, 0.05);
+          if (this.kneeBeat.onContact()) {
+            const thrown = kickThrowSpeed(spec.source, force);
+            this.onFlyingKneeContact?.(e, this.strikeDir, thrown, kneeFxTag);
+          }
         }
-      }
-      if (!res.blocked || res.armour === 'broken') {
-        const thrown = kickThrowSpeed(spec.source, force);
-        if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, flyingKnee);
-      } else if (flyingKnee) {
-        c.fx.kneeBoom?.(this.contact);
-      }
+        if (!res.blocked || res.armour === 'broken') {
+          const thrown = kickThrowSpeed(spec.source, force);
+          if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, flyingKnee);
+        } else if (flyingKnee) {
+          c.fx.kneeBoom?.(this.contact);
+        }
 
-      // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
-      if (!this.bounced) this.onFirstEnemyContact(move, flat);
-      // A landed kick (it damaged him): the moves come back and a jump springs off him.
-      if (!res.blocked || res.armour === 'broken' || res.dealt > 0) {
-        this.landedOnce(true);
-        if (move === 'groundKnee' && this.kneeSince > GROUND_KNEE.earlyUntil) this.kneeSince = 0;
-      }
+        // Movement payoff on first enemy contact: the speed is kept, with each air kick's own up-bounce.
+        if (!this.bounced) this.onFirstEnemyContact(move, flat);
+        // A landed kick (it damaged him): the moves come back and a jump springs off him.
+        if (!res.blocked || res.armour === 'broken' || res.dealt > 0) {
+          this.landedOnce(true);
+          if (move === 'groundKnee' && this.kneeSince > GROUND_KNEE.earlyUntil) this.kneeSince = 0;
+        }
 
-      if (e.machine) {
-        c.fx.sparks(this.contact, this.normal, 12, 0xfff2cc);
-        c.audio.play('kick_hit', { volume: 0.92, pitch: 0.96, pitchJitter: 0.04 });
-        c.audio.play('machine_clang', { position: this.contact, volume: 0.85, pitch: 0.88, pitchJitter: 0.06 });
-      } else if (res.blocked && res.armour === 'broken') {
-        brokeShield = true;
-        c.audio.play('kick_hit', { volume: 1.05, pitch: 0.88, pitchJitter: 0.04 });
-        c.hud.callout?.('SHIELD BROKEN');
-      } else if (res.blocked) {
-        c.audio.play('kick_hit', { volume: 0.96, pitch: 0.94, pitchJitter: 0.04 });
-      } else {
-        const big = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR'
-          || move === 'boostKick' || move === 'dashKick' || move === 'vaultKick';
-        const pitch = move === 'diveKick' || move === 'vaultKick' ? 0.86 : move === 'flyingSideKick' || move === 'boostKick' ? 0.8
-          : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
-        c.audio.play('kick_hit', { volume: big ? 1.15 : 1, pitch, pitchJitter: 0.04 });
-        // A low body thump under the kick: the side kick's heavier, the knee's a short punch into the ribs.
-        if (move === 'flyingSideKick' || move === 'boostKick') {
-          c.audio.play('stomp_impact', { position: this.contact, volume: move === 'boostKick' ? 0.7 : 0.5, pitch: 0.9, pitchJitter: 0.04 });
-        } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
-        c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
+        if (e.machine) {
+          c.fx.sparks(this.contact, this.normal, 12, 0xfff2cc);
+          c.audio.play('kick_hit', { volume: 0.92, pitch: 0.96, pitchJitter: 0.04 });
+          c.audio.play('machine_clang', { position: this.contact, volume: 0.85, pitch: 0.88, pitchJitter: 0.06 });
+        } else if (res.blocked && res.armour === 'broken') {
+          brokeShield = true;
+          c.audio.play('kick_hit', { volume: 1.05, pitch: 0.88, pitchJitter: 0.04 });
+          c.hud.callout?.('SHIELD BROKEN');
+        } else if (res.blocked) {
+          c.audio.play('kick_hit', { volume: 0.96, pitch: 0.94, pitchJitter: 0.04 });
+        } else {
+          const big = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR'
+            || move === 'boostKick' || move === 'dashKick' || move === 'vaultKick';
+          const pitch = move === 'diveKick' || move === 'vaultKick' ? 0.86 : move === 'flyingSideKick' || move === 'boostKick' ? 0.8
+            : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
+          c.audio.play('kick_hit', { volume: big ? 1.15 : 1, pitch, pitchJitter: 0.04 });
+          // A low body thump under the kick: the side kick's heavier, the knee's a short punch into the ribs.
+          if (move === 'flyingSideKick' || move === 'boostKick') {
+            c.audio.play('stomp_impact', { position: this.contact, volume: move === 'boostKick' ? 0.7 : 0.5, pitch: 0.9, pitchJitter: 0.04 });
+          } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
+          c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
+        }
+      } finally {
+        if (kneeFxTag) c.fx.endImpactCapture?.(kneeFxTag);
       }
     }
 

@@ -6,7 +6,9 @@ import type { AudioSystem, Ctx, DamageInfo, GoreSystem, HeldSliceTarget, PlayOpt
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
 import { EmitterPool, FLURRY_TRAIL_MAX_BEATS, FLURRY_TRAIL_SPACING } from '../../fx/emitters';
 import { FlurryStainBudget, KNEE_FLURRY_RIBBON_BANDS, KNEE_FLURRY_STAIN_BANDS } from '../../fx/flurryStains';
-import type { FxCore } from '../../fx/core';
+import { FxCore } from '../../fx/core';
+import { bloodHit, bloodPuff } from '../../fx/recipes/blood';
+import { kickBurst, makeKickBurstBudget } from '../../fx/recipes/kickBurst';
 import { BloodField } from '../../gore/blood';
 import { createGoreSystem } from '../../gore/index';
 import { RopeField } from '../../gore/rope';
@@ -1522,6 +1524,177 @@ describe('Katana Knee Flurry', () => {
     expect(maxBounceY).toBeLessThanOrEqual(1.5);
     expect(maxSkidHoriz).toBeGreaterThan(60);
     gore.clear();
+  });
+
+  it('despawns only the knee-contact blood/dust particles on F press while preserving unrelated FX, floor stains, and the no-F path', () => {
+    const makeFxCore = () => {
+      const decals: string[] = [];
+      const time = { elapsed: 10, playerElapsed: 10, paused: false, realDt: 1 / 60, slowmo: 0.01, dt: 1 / 6000, scale: 0.01 };
+      const fxCtx = {
+        time,
+        physics: {
+          raycastInto: (
+            origin: THREE.Vector3,
+            _dir: THREE.Vector3,
+            maxDist: number,
+            _mask: number,
+            out: { point: THREE.Vector3; normal: THREE.Vector3; distance: number },
+          ) => {
+            if (origin.y < 0 || origin.y > maxDist) return false;
+            out.point.set(origin.x, 0, origin.z);
+            out.normal.set(0, 1, 0);
+            out.distance = origin.y;
+            return true;
+          },
+        },
+        render: {
+          scene: new THREE.Scene(),
+          viewScene: new THREE.Scene(),
+          camera: new THREE.PerspectiveCamera(),
+          renderer: { domElement: { width: 1280, height: 720 }, info: { programs: [] } },
+          materials: { patch: () => {} },
+          decals: {
+            add: (kind: string) => { decals.push(kind); },
+            splat: () => { decals.push('blood'); },
+            clear: () => {},
+          },
+        },
+      } as unknown as Ctx;
+      const core = new FxCore(fxCtx);
+      return { core, time, decals };
+    };
+
+    // 1. F-press path: knee-contact particles vanish immediately; unrelated particles + floor stains + post-F particles survive.
+    {
+      const { core, decals } = makeFxCore();
+      const h = makeHarness({ startWeapon: 'smg' });
+      const fx = h.ctx.fx as unknown as {
+        beginImpactCapture?: () => number;
+        endImpactCapture?: (t: number) => void;
+        despawnImpactCapture?: (t: number) => number;
+      };
+      fx.beginImpactCapture = () => core.beginImpactCapture();
+      fx.endImpactCapture = t => core.endImpactCapture(t);
+      fx.despawnImpactCapture = t => core.despawnImpactCapture(t);
+
+      // Unrelated blood puff & dust elsewhere in the scene BEFORE the knee hits.
+      const unrelatedPos = new THREE.Vector3(6, 1.2, -5);
+      const dir = new THREE.Vector3(0, 0.05, -1).normalize();
+      bloodPuff(core, unrelatedPos, dir, 0.8, 1.0, 'blowout');
+      const budget = makeKickBurstBudget();
+      kickBurst(core, unrelatedPos, dir, 22, budget);
+      core.syncFrame();
+
+      const unrelatedBloodNow = core.blood.ring.countLive(core.bloodNow);
+      const unrelatedBloodTotal = core.blood.ring.highCount;
+      const unrelatedSmokeNow = core.smoke.ring.countLive(core.now);
+      const unrelatedSmokeTotal = core.smoke.ring.highCount;
+      const unrelatedChipsNow = core.chips.countLive(core.now);
+      expect(unrelatedBloodNow).toBeGreaterThan(0);
+      expect(unrelatedSmokeNow).toBeGreaterThan(0);
+      expect(unrelatedChipsNow).toBeGreaterThan(0);
+
+      // Knee contact bracket: emits knee blowout puff, bloodHit (books floor stains), and kickBurst dust/chips.
+      const kneePos = new THREE.Vector3(0, 1.25, -2.5);
+      const tag = core.beginImpactCapture();
+      bloodPuff(core, kneePos, dir, 1, 1.1, 'blowout');
+      bloodHit(core, kneePos, dir, 1.6);
+      kickBurst(core, kneePos, dir, 150, budget);
+      core.endImpactCapture(tag);
+      core.syncFrame();
+
+      expect(core.blood.ring.countLive(core.bloodNow)).toBeGreaterThan(unrelatedBloodNow);
+      expect(core.smoke.ring.countLive(core.now)).toBeGreaterThan(unrelatedSmokeNow);
+      expect(core.chips.countLive(core.now)).toBeGreaterThan(unrelatedChipsNow);
+
+      const e = makeEnemy(true);
+      h.enemiesList.push(e);
+      const kicker = (h.weapons as unknown as {
+        kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number, tag?: number) => void };
+      }).kicker;
+      kicker.kneeBeat.onContact();
+      kicker.onFlyingKneeContact?.(e, dir, 150, tag);
+
+      // Press F -> blink + surgical despawn of ONLY the knee contact's tagged particles.
+      h.press('melee');
+      h.step(1 / 60);
+      core.syncFrame();
+
+      expect(h.weapons.kneeFlurry.active).toBe(true);
+      expect(core.blood.ring.countLive(core.bloodNow)).toBe(unrelatedBloodNow);
+      expect(core.smoke.ring.countLive(core.now)).toBe(unrelatedSmokeNow);
+      expect(core.chips.countLive(core.now)).toBe(unrelatedChipsNow);
+
+      // Even after advancing past staggered future birth times, zero knee-contact particles reappear.
+      const bloodCheckTime = core.bloodNow + 0.08;
+      const smokeCheckTime = core.now + 0.08;
+      // Count slots above the unrelated prefix that would be alive at the staggered future time.
+      let kneeBloodLater = 0;
+      for (let i = unrelatedBloodTotal; i < core.blood.ring.highCount; i++) {
+        const o = i * core.blood.ring.stride;
+        const age = bloodCheckTime - core.blood.ring.data[o + core.blood.ring.birthAt]!;
+        if (age >= 0 && age < core.blood.ring.data[o + core.blood.ring.lifeAt]!) kneeBloodLater++;
+      }
+      let kneeSmokeLater = 0;
+      for (let i = unrelatedSmokeTotal; i < core.smoke.ring.highCount; i++) {
+        const o = i * core.smoke.ring.stride;
+        const age = smokeCheckTime - core.smoke.ring.data[o + core.smoke.ring.birthAt]!;
+        if (age >= 0 && age < core.smoke.ring.data[o + core.smoke.ring.lifeAt]!) kneeSmokeLater++;
+      }
+      expect(kneeBloodLater).toBe(0);
+      expect(kneeSmokeLater).toBe(0);
+
+      // Floor stains booked during the knee contact are preserved and stamp decals when their drops land.
+      core.bloodNow += 2.0;
+      core.runStains();
+      expect(decals.length).toBeGreaterThan(0);
+
+      // Post-F flurry blood spawned after despawn is untagged and survives untouched.
+      const beforeSlashBlood = core.blood.ring.countLive(core.bloodNow);
+      bloodHit(core, kneePos, dir, 1.2);
+      core.syncFrame();
+      expect(core.blood.ring.countLive(core.bloodNow)).toBeGreaterThan(beforeSlashBlood);
+    }
+
+    // 2. No-F path: letting the knee beat expire without pressing F leaves all knee-contact particles intact.
+    {
+      const { core } = makeFxCore();
+      const h = makeHarness({ startWeapon: 'smg' });
+      let despawnCalls = 0;
+      const fx = h.ctx.fx as unknown as { despawnImpactCapture?: (t: number) => number };
+      fx.despawnImpactCapture = t => {
+        despawnCalls++;
+        return core.despawnImpactCapture(t);
+      };
+
+      const kneePos = new THREE.Vector3(0, 1.25, -2.5);
+      const dir = new THREE.Vector3(0, 0.05, -1).normalize();
+      const tag = core.beginImpactCapture();
+      bloodPuff(core, kneePos, dir, 1, 1.1, 'blowout');
+      kickBurst(core, kneePos, dir, 150, makeKickBurstBudget());
+      core.endImpactCapture(tag);
+      core.syncFrame();
+
+      const bloodCount = core.blood.ring.countLive(core.bloodNow);
+      const smokeCount = core.smoke.ring.countLive(core.now);
+      expect(bloodCount).toBeGreaterThan(0);
+      expect(smokeCount).toBeGreaterThan(0);
+
+      const e = makeEnemy(true);
+      h.enemiesList.push(e);
+      const kicker = (h.weapons as unknown as {
+        kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number, tag?: number) => void };
+      }).kicker;
+      kicker.kneeBeat.onContact();
+      kicker.onFlyingKneeContact?.(e, dir, 150, tag);
+
+      // Let the prompt expire without pressing F.
+      for (let i = 0; i < 60; i++) h.step(1 / 60);
+      expect(h.weapons.kneeFlurry.phase).toBe('idle');
+      expect(despawnCalls).toBe(0);
+      expect(core.blood.ring.countLive(core.bloodNow)).toBe(bloodCount);
+      expect(core.smoke.ring.countLive(core.now)).toBe(smokeCount);
+    }
   });
 });
 

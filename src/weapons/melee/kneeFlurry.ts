@@ -296,6 +296,7 @@ export class KneeFlurry {
   private _heldHandle: unknown | null = null;
   private _returnWeapon: WeaponId | null = null;
   private _lastBlink: KneeFlurryBlinkRecord | null = null;
+  private kneeImpactFxTag = 0;
   private drawCutDone = false;
   private drawEnergy = false;
   private drawMachine = false;
@@ -373,7 +374,13 @@ export class KneeFlurry {
    * Called on flying-knee contact with an enemy (right after `kneeBeat.onContact()` succeeds).
    * Shows the execution prompt immediately on this frame when single-player and `'sword'` is owned.
    */
-  onKneeContact(enemy: EnemyInstance, strikeDir: THREE.Vector3, thrownSpeed: number, ownsSword: boolean): boolean {
+  onKneeContact(
+    enemy: EnemyInstance,
+    strikeDir: THREE.Vector3,
+    thrownSpeed: number,
+    ownsSword: boolean,
+    impactFxTag = 0,
+  ): boolean {
     const c = this.ctx;
     if (this._phase !== 'idle') return false;
     if (c.coop || c.time.gate) return false;
@@ -386,6 +393,7 @@ export class KneeFlurry {
     this._heldHandle = null;
     this._returnWeapon = null;
     this._lastBlink = null;
+    this.kneeImpactFxTag = impactFxTag;
     this.drawCutDone = false;
     this.promptElapsed = 0;
     this.returnLeft = 0;
@@ -408,8 +416,9 @@ export class KneeFlurry {
 
   /**
    * Attempts to trigger Knee Flurry when F (`melee`) is pressed during the prompt window.
-   * Blinks the player to a safe spot in front of the target's chest on the approach side, facing him,
-   * and returns `true` (caller should restart the 1.5 s slow-mo beat, equip `'sword'`, and fire `startKneeFlurryDraw`).
+   * Despawns only the frozen knee-contact particle cloud so the slashes read clearly, blinks the player to a safe
+   * spot in front of the target's chest on the approach side, facing him, and returns `true` (caller should restart
+   * the 1.5 s slow-mo beat, equip `'sword'`, and fire `startKneeFlurryDraw`).
    */
   tryTrigger(currentWeapon: WeaponId, ownsSword: boolean): boolean {
     const c = this.ctx;
@@ -426,6 +435,13 @@ export class KneeFlurry {
     // Re-sample live ragdoll velocity right before blinking/slicing so pre-F speed is exact.
     if (c.gore.velocityOf?.(this._target.char, this.vSample) && this.vSample.lengthSq() >= MIN_CAPTURED_SPEED * MIN_CAPTURED_SPEED) {
       this.capturedVel.copy(this.vSample);
+    }
+
+    // Clear only the frozen knee-contact blood/dust cloud on the same frame as the blink so slashes read cleanly;
+    // floor decals/stains and unrelated scene FX remain intact.
+    if (this.kneeImpactFxTag > 0) {
+      c.fx.despawnImpactCapture?.(this.kneeImpactFxTag);
+      this.kneeImpactFxTag = 0;
     }
 
     this.clearPrompt();
@@ -554,6 +570,7 @@ export class KneeFlurry {
       this.clearPrompt();
       this._phase = 'idle';
       this._target = null;
+      this.kneeImpactFxTag = 0;
       this.promptElapsed = 0;
       return;
     }
@@ -562,6 +579,7 @@ export class KneeFlurry {
       this.releaseHeldTarget();
       this.fireReleasePuff(totalCuts);
       this._target = null;
+      this.kneeImpactFxTag = 0;
       if (this._returnWeapon !== null) {
         this._phase = 'returning';
         this.returnLeft = KNEE_FLURRY_RETURN_DELAY_S;
@@ -616,6 +634,7 @@ export class KneeFlurry {
     this.returnLeft = 0;
     this._target = null;
     this._returnWeapon = null;
+    this.kneeImpactFxTag = 0;
     this.drawCutDone = false;
     this.drawEnergy = false;
     this.drawMachine = false;
@@ -634,6 +653,7 @@ export class KneeFlurry {
     this._target = null;
     this._returnWeapon = null;
     this._lastBlink = null;
+    this.kneeImpactFxTag = 0;
     this.drawCutDone = false;
     this.drawEnergy = false;
     this.drawMachine = false;
@@ -756,6 +776,7 @@ export class KneeFlurry {
     this.clearPrompt();
     this._phase = 'idle';
     this._target = null;
+    this.kneeImpactFxTag = 0;
     this.promptElapsed = 0;
   }
 

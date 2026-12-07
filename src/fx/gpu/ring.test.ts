@@ -102,4 +102,58 @@ describe('InstanceRing', () => {
     // Slot 0 received slot 3 (x=40), slot 1 kept x=20.
     expect([r.data[0], r.data[8]].sort((a, b) => a! - b!)).toEqual([20, 40]);
   });
+
+  it('kills only tagged records (including future-born staggered slots) while leaving untagged records alive', () => {
+    const r = make(8);
+    spawn(r, 0, 10); // untagged before
+    r.setAllocTag(7);
+    spawn(r, 0, 10); // tagged, already born
+    spawn(r, 5, 10); // tagged, staggered future birth
+    r.setAllocTag(0);
+    spawn(r, 0, 10); // untagged after
+    r.sync(0.5);
+    expect(r.geometry.instanceCount).toBe(4);
+    expect(r.countLive(0.5)).toBe(3);
+
+    expect(r.killTag(7)).toBe(2);
+    r.sync(0.5);
+    expect(r.active).toBe(true);
+    expect(r.countLive(0.5)).toBe(2);
+    // Even after advancing past the staggered birth time, the killed future-born slot stays dead.
+    expect(r.countLive(6)).toBe(2);
+  });
+
+  it('hides the ring when killTag clears every remaining record and preserves tags across order-independent compaction', () => {
+    const r = new InstanceRing(new THREE.BufferGeometry(), 8, ['aP', 'aV'], true);
+    r.object = new THREE.Mesh(r.geometry);
+    r.object.visible = false;
+
+    spawn(r, 0, 1); // dies before compaction
+    r.setAllocTag(3);
+    spawn(r, 0, 10); // tagged, will be swap-compacted into slot 0
+    r.setAllocTag(0);
+    spawn(r, 0, 10); // untagged, survives
+
+    r.sync(2); // slot 0 dies -> slot 2 moves to slot 0, slot 1 stays tagged
+    expect(r.countLive(2)).toBe(2);
+
+    expect(r.killTag(3)).toBe(1);
+    r.sync(2);
+    expect(r.active).toBe(true);
+    expect(r.countLive(2)).toBe(1);
+    expect(r.geometry.instanceCount).toBe(1);
+
+    // Killing every record in an all-tagged ring hides it even before lastDeath expires.
+    const r2 = make(4);
+    r2.setAllocTag(9);
+    spawn(r2, 0, 10);
+    spawn(r2, 1, 10);
+    r2.setAllocTag(0);
+    r2.sync(0.5);
+    expect(r2.active).toBe(true);
+    expect(r2.killTag(9)).toBe(2);
+    r2.sync(0.5);
+    expect(r2.active).toBe(false);
+    expect(r2.geometry.instanceCount).toBe(0);
+  });
 });

@@ -1044,6 +1044,12 @@ export interface FxSystem extends GameSystem {
   flurryPieceLand?(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean;
   /** Floor decal stamped when a falling Knee Flurry blood ribbon glob reaches the floor under the shared cap. */
   flurryRibbonStain?(position: THREE.Vector3, velocity: THREE.Vector3, ribbonId?: number): boolean;
+  /** Starts tagging newly allocated impact particles (blood, smoke, puffs, streaks, chips) for surgical despawn. */
+  beginImpactCapture?(): number;
+  /** Stops tagging new allocations for `tag`. Always pair with `beginImpactCapture` (e.g. in `finally`). */
+  endImpactCapture?(tag: number): void;
+  /** Immediately despawns every particle tagged by `tag`, leaving decals/stains and untagged scene FX untouched. */
+  despawnImpactCapture?(tag: number): number;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;

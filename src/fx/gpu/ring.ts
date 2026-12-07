@@ -26,6 +26,10 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
   private lastDeath = -Infinity;
   private pendingStart = 0;
   private pendingCount = 0;
+  private tags: Uint32Array | null = null;
+  private allocTag = 0;
+  private dirtyMin: number;
+  private dirtyMax = -1;
 
   constructor(
     base: THREE.BufferGeometry,
@@ -38,6 +42,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.deaths = new Float64Array(cap);
     this.deaths.fill(-Infinity);
     this.orderIndependent = orderIndependent;
+    this.dirtyMin = cap;
     this.buffer = new THREE.InstancedInterleavedBuffer(this.data, this.stride, 1);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
 
@@ -51,12 +56,40 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.geometry = g;
   }
 
+  /** Tags subsequent allocations with `tag` (0 = untagged) so one burst can be surgically despawned later. */
+  setAllocTag(tag: number): void {
+    this.allocTag = tag;
+    if (tag !== 0 && !this.tags) this.tags = new Uint32Array(this.cap);
+  }
+
+  /** Immediately kills every record in this ring tagged with `tag` (including future-born staggered records). */
+  killTag(tag: number): number {
+    if (tag === 0 || !this.tags || this.high === 0) return 0;
+    const tags = this.tags;
+    const deaths = this.deaths;
+    const data = this.data;
+    const s = this.stride;
+    const lifeAt = this.lifeAt;
+    let killed = 0;
+    for (let i = 0; i < this.high; i++) {
+      if (tags[i] !== tag) continue;
+      tags[i] = 0;
+      deaths[i] = -Infinity;
+      data[i * s + lifeAt] = 0;
+      if (i < this.dirtyMin) this.dirtyMin = i;
+      if (i > this.dirtyMax) this.dirtyMax = i;
+      killed++;
+    }
+    return killed;
+  }
+
   /** Reserves the next record and returns its float offset. `death` is on the ring's own clock. */
   alloc(death: number): number {
     const slot = this.head;
     this.head = slot + 1 === this.cap ? 0 : slot + 1;
     if (slot >= this.high) this.high = slot + 1;
     this.deaths[slot] = death;
+    if (this.tags) this.tags[slot] = this.allocTag;
     if (death > this.lastDeath) this.lastDeath = death;
     if (this.pendingCount === 0) this.pendingStart = slot;
     this.pendingCount++;
@@ -69,6 +102,12 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     const b = this.buffer;
     const s = this.stride;
     const deaths = this.deaths;
+    const tags = this.tags;
+    const dirtyMin = this.dirtyMin;
+    const dirtyMax = this.dirtyMax;
+    this.dirtyMin = this.cap;
+    this.dirtyMax = -1;
+    const hasDirty = dirtyMax >= dirtyMin;
 
     // Trim trailing dead slots for every ring (preserves draw order for order-dependent layers).
     let high = this.high;
@@ -87,6 +126,10 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
             data.copyWithin(i * s, last * s, (last + 1) * s);
             deaths[i] = deaths[last]!;
             deaths[last] = -Infinity;
+            if (tags) {
+              tags[i] = tags[last]!;
+              tags[last] = 0;
+            }
             if (i < compactMin) compactMin = i;
             if (i > compactMax) compactMax = i;
           }
@@ -105,13 +148,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
 
     if (high === 0) {
       this.pendingCount = 0;
-      if (this.object.visible && now >= this.lastDeath) {
-        this.object.visible = false;
-        this.geometry.instanceCount = 0;
-        this.head = 0;
-        this.lastDeath = -Infinity;
-        b.clearUpdateRanges();
-      } else if (n > 0) {
+      if ((this.object.visible && now >= this.lastDeath) || n > 0 || hasDirty) {
         this.object.visible = false;
         this.geometry.instanceCount = 0;
         this.head = 0;
@@ -122,7 +159,7 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     }
 
     const hasCompact = compactMax >= compactMin;
-    if (n > 0 || hasCompact) {
+    if (n > 0 || hasCompact || hasDirty) {
       b.clearUpdateRanges();
       if (n >= this.cap) {
         b.addUpdateRange(0, high * s);
@@ -139,6 +176,10 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
         }
         if (hasCompact) {
           b.addUpdateRange(compactMin * s, (compactMax - compactMin + 1) * s);
+        }
+        if (hasDirty && dirtyMin < high) {
+          const dEnd = Math.min(dirtyMax, high - 1);
+          b.addUpdateRange(dirtyMin * s, (dEnd - dirtyMin + 1) * s);
         }
       }
       b.needsUpdate = true;
@@ -167,7 +208,11 @@ export class InstanceRing<O extends THREE.Mesh | THREE.LineSegments = THREE.Mesh
     this.high = 0;
     this.pendingCount = 0;
     this.lastDeath = -Infinity;
+    this.allocTag = 0;
+    this.dirtyMin = this.cap;
+    this.dirtyMax = -1;
     this.deaths.fill(-Infinity);
+    this.tags?.fill(0);
     this.buffer.clearUpdateRanges();
   }
 

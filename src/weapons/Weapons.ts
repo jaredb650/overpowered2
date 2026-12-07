@@ -413,7 +413,7 @@ export class Weapons implements WeaponSystem, Guard {
     this.kicker = new Kick(ctx, this.combat, this.modifiers);
     this.kneeFlurry = new KneeFlurry(ctx);
     this.sword.kneeFlurry = this.kneeFlurry;
-    this.kicker.onFlyingKneeContact = (enemy, dir, spd) => this.kneeFlurry.onKneeContact(enemy, dir, spd, this.owned.has('sword'));
+    this.kicker.onFlyingKneeContact = (enemy, dir, spd, tag) => this.kneeFlurry.onKneeContact(enemy, dir, spd, this.owned.has('sword'), tag);
     this.kicker.setKneeBeatHooks(
       () => this.kneeFlurry.onBeatRelease(),
       () => this.abortKneeFlurry(),

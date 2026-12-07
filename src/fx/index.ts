@@ -453,6 +453,18 @@ class Fx implements FxSystem {
     return this.kneeTrails.stats();
   }
 
+  beginImpactCapture(): number {
+    return this.core.beginImpactCapture();
+  }
+
+  endImpactCapture(tag: number): void {
+    this.core.endImpactCapture(tag);
+  }
+
+  despawnImpactCapture(tag: number): number {
+    return this.core.despawnImpactCapture(tag);
+  }
+
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */
   stats(): { particles: number; emitters: number } {
     return { particles: this.core.countParticles(), emitters: this.emitters.count };
