@@ -151,7 +151,8 @@ describe('the flying knee\'s shockwave (kneeBoom)', () => {
     expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(1);
     expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
     expect(counts(core).waves).toBe(0);
-    // Advance 0.30 s real time (18 frames) while world time barely moves (0.003 s): shockwall & air ring finish on real time.
+    // Advance 0.30 s real time (18 frames) while world time barely moves (0.003 s):
+    // shockwall finishes at 0.25 s, while the flying-knee air ring holds through the slow-mo beat.
     for (let i = 0; i < 18; i++) {
       t.elapsed += t.realDt * t.slowmo;
       core.realNow += t.realDt;
@@ -160,6 +161,99 @@ describe('the flying knee\'s shockwave (kneeBoom)', () => {
     }
     expect(core.realNow).toBeCloseTo(0.3, 4);
     expect(live(core.realWalls.ring as unknown as Ring, core.realNow)).toBe(0);
+    expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+
+    // Still alive 0.80 s real time after contact (F prompt window).
+    for (let i = 0; i < 30; i++) {
+      t.elapsed += t.realDt * t.slowmo;
+      core.realNow += t.realDt;
+      core.realWaves.sync(core.realNow);
+    }
+    expect(core.realNow).toBeCloseTo(0.8, 4);
+    expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+
+    // Without F, fades out on its own by 1.5 s real time.
+    for (let i = 0; i < 45; i++) {
+      t.elapsed += t.realDt * t.slowmo;
+      core.realNow += t.realDt;
+      core.realWaves.sync(core.realNow);
+    }
+    expect(core.realNow).toBeCloseTo(1.55, 4);
     expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(0);
+    expect(core.realWaves.ring.active).toBe(false);
+  });
+
+  it('holds the flying-knee shock ring through 0.8 s, fades it within 0.35 s after F, and keeps normal kicks at 0.12 s', () => {
+    // 1. Flying-knee slow-mo path: 0.35 s ease-out expand, 1.5 s total hold, survives despawnImpactCapture, fades out in 0.3 s on F.
+    {
+      const { core } = makeCore(0);
+      const t = core.ctx.time as unknown as { slowmo: number; scale: number; realDt: number; elapsed: number };
+      t.slowmo = 0.01;
+      t.scale = 0.01;
+      t.realDt = 1 / 60;
+
+      const tag = core.beginImpactCapture();
+      kickBurst(core, AT, FWD, 150, makeKickBurstBudget());
+      core.endImpactCapture(tag);
+      core.realWaves.sync(core.realNow);
+
+      const d = core.realWaves.ring.data;
+      expect(d[7]).toBeCloseTo(KICK_BURST.slowRingLife, 5); // 1.5 s total life
+      expect(d[11]).toBeGreaterThanOrEqual(KICK_BURST.ringAlpha);
+      expect(d[11]).toBeLessThanOrEqual(0.7);
+      expect(d[12]).toBeCloseTo(KICK_BURST.ringRadius * KICK_BURST.maxScale, 5); // same final radius
+      expect(d[13]).toBeCloseTo(KICK_BURST.ringBand, 5); // same band 0.14
+      expect(d[14]).toBeCloseTo(-KICK_BURST.slowRingExpand, 5); // -0.35 s held ease-out expand
+
+      // Advance 0.45 s real time (past expand, while F prompt is up): ring is alive at full size.
+      for (let i = 0; i < 27; i++) {
+        t.elapsed += t.realDt * t.slowmo;
+        core.realNow += t.realDt;
+        core.realWaves.sync(core.realNow);
+      }
+      expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+
+      // Press F: Round-8 despawn kills smoke/chips immediately, but leaves the shock ring alive for fadeImpactRings (0.3 s).
+      core.despawnImpactCapture(tag);
+      expect(counts(core).smoke).toBe(0);
+      expect(counts(core).chips).toBe(0);
+      expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+
+      const faded = core.fadeImpactRings(tag, KICK_BURST.slowRingBlinkFade);
+      expect(faded).toBe(1);
+      core.realWaves.sync(core.realNow);
+
+      // Still visible briefly on arrival (0.10 s after F).
+      for (let i = 0; i < 6; i++) {
+        core.realNow += t.realDt;
+        core.realWaves.sync(core.realNow);
+      }
+      expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(1);
+
+      // Gone within 0.35 s of F (at +0.317 s total after F).
+      for (let i = 0; i < 13; i++) {
+        core.realNow += t.realDt;
+        core.realWaves.sync(core.realNow);
+      }
+      expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(0);
+      expect(core.realWaves.ring.active).toBe(false);
+    }
+
+    // 2. Normal kicks (scale === 1): unchanged 0.12 s air ring on core.waves.
+    {
+      const { core, time } = makeCore(0);
+      (core.ctx.time as unknown as { scale: number }).scale = 1;
+      kickBurst(core, AT, FWD, 24, makeKickBurstBudget());
+      expect(live(core.waves.ring as unknown as Ring, core.now)).toBe(1);
+      expect(live(core.realWaves.ring as unknown as Ring, core.realNow)).toBe(0);
+      const d = core.waves.ring.data;
+      expect(d[7]).toBeCloseTo(0.12, 5);
+      expect(d[11]).toBeCloseTo(KICK_BURST.ringAlpha, 5);
+      expect(d[14]).toBeCloseTo(1, 5);
+
+      time.elapsed += 0.13;
+      core.waves.sync(core.now);
+      expect(live(core.waves.ring as unknown as Ring, core.now)).toBe(0);
+    }
   });
 });

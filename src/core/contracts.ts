@@ -1050,6 +1050,8 @@ export interface FxSystem extends GameSystem {
   endImpactCapture?(tag: number): void;
   /** Immediately despawns every particle tagged by `tag`, leaving decals/stains and untagged scene FX untouched. */
   despawnImpactCapture?(tag: number): number;
+  /** Smoothly fades out live impact shock rings tagged by `tag` over `fadeDuration` seconds of real time. */
+  fadeImpactRings?(tag: number, fadeDuration: number): number;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;

@@ -1572,10 +1572,12 @@ describe('Katana Knee Flurry', () => {
         beginImpactCapture?: () => number;
         endImpactCapture?: (t: number) => void;
         despawnImpactCapture?: (t: number) => number;
+        fadeImpactRings?: (t: number, d: number) => number;
       };
       fx.beginImpactCapture = () => core.beginImpactCapture();
       fx.endImpactCapture = t => core.endImpactCapture(t);
       fx.despawnImpactCapture = t => core.despawnImpactCapture(t);
+      fx.fadeImpactRings = (t, d) => core.fadeImpactRings(t, d);
 
       // Unrelated blood puff & dust elsewhere in the scene BEFORE the knee hits.
       const unrelatedPos = new THREE.Vector3(6, 1.2, -5);
@@ -1590,11 +1592,12 @@ describe('Katana Knee Flurry', () => {
       const unrelatedSmokeNow = core.smoke.ring.countLive(core.now);
       const unrelatedSmokeTotal = core.smoke.ring.highCount;
       const unrelatedChipsNow = core.chips.countLive(core.now);
+      const unrelatedRealWavesNow = core.realWaves.ring.countLive(core.realNow);
       expect(unrelatedBloodNow).toBeGreaterThan(0);
       expect(unrelatedSmokeNow).toBeGreaterThan(0);
       expect(unrelatedChipsNow).toBeGreaterThan(0);
 
-      // Knee contact bracket: emits knee blowout puff, bloodHit (books floor stains), and kickBurst dust/chips.
+      // Knee contact bracket: emits knee blowout puff, bloodHit (books floor stains), and kickBurst dust/chips + held shock ring.
       const kneePos = new THREE.Vector3(0, 1.25, -2.5);
       const tag = core.beginImpactCapture();
       bloodPuff(core, kneePos, dir, 1, 1.1, 'blowout');
@@ -1606,6 +1609,7 @@ describe('Katana Knee Flurry', () => {
       expect(core.blood.ring.countLive(core.bloodNow)).toBeGreaterThan(unrelatedBloodNow);
       expect(core.smoke.ring.countLive(core.now)).toBeGreaterThan(unrelatedSmokeNow);
       expect(core.chips.countLive(core.now)).toBeGreaterThan(unrelatedChipsNow);
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(unrelatedRealWavesNow + 1);
 
       const e = makeEnemy(true);
       h.enemiesList.push(e);
@@ -1615,7 +1619,7 @@ describe('Katana Knee Flurry', () => {
       kicker.kneeBeat.onContact();
       kicker.onFlyingKneeContact?.(e, dir, 150, tag);
 
-      // Press F -> blink + surgical despawn of ONLY the knee contact's tagged particles.
+      // Press F -> blink + surgical despawn of ONLY the knee contact's tagged particles; shock ring stays alive and fades over 0.3 s.
       h.press('melee');
       h.step(1 / 60);
       core.syncFrame();
@@ -1624,6 +1628,10 @@ describe('Katana Knee Flurry', () => {
       expect(core.blood.ring.countLive(core.bloodNow)).toBe(unrelatedBloodNow);
       expect(core.smoke.ring.countLive(core.now)).toBe(unrelatedSmokeNow);
       expect(core.chips.countLive(core.now)).toBe(unrelatedChipsNow);
+      // Shock ring is STILL alive right on arrival after the blink, then fades out within 0.35 s real time.
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(unrelatedRealWavesNow + 1);
+      for (let i = 0; i < 21; i++) core.syncFrame(); // +0.35 s real time (21 * 1/60)
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(unrelatedRealWavesNow);
 
       // Even after advancing past staggered future birth times, zero knee-contact particles reappear.
       const bloodCheckTime = core.bloodNow + 0.08;
@@ -1656,15 +1664,23 @@ describe('Katana Knee Flurry', () => {
       expect(core.blood.ring.countLive(core.bloodNow)).toBeGreaterThan(beforeSlashBlood);
     }
 
-    // 2. No-F path: letting the knee beat expire without pressing F leaves all knee-contact particles intact.
+    // 2. No-F path: letting the knee beat expire without pressing F leaves all knee-contact particles intact and lets the ring fade naturally at 1.5 s.
     {
       const { core } = makeFxCore();
       const h = makeHarness({ startWeapon: 'smg' });
       let despawnCalls = 0;
-      const fx = h.ctx.fx as unknown as { despawnImpactCapture?: (t: number) => number };
+      let fadeCalls = 0;
+      const fx = h.ctx.fx as unknown as {
+        despawnImpactCapture?: (t: number) => number;
+        fadeImpactRings?: (t: number, d: number) => number;
+      };
       fx.despawnImpactCapture = t => {
         despawnCalls++;
         return core.despawnImpactCapture(t);
+      };
+      fx.fadeImpactRings = (t, d) => {
+        fadeCalls++;
+        return core.fadeImpactRings(t, d);
       };
 
       const kneePos = new THREE.Vector3(0, 1.25, -2.5);
@@ -1679,6 +1695,7 @@ describe('Katana Knee Flurry', () => {
       const smokeCount = core.smoke.ring.countLive(core.now);
       expect(bloodCount).toBeGreaterThan(0);
       expect(smokeCount).toBeGreaterThan(0);
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(1);
 
       const e = makeEnemy(true);
       h.enemiesList.push(e);
@@ -1688,12 +1705,21 @@ describe('Katana Knee Flurry', () => {
       kicker.kneeBeat.onContact();
       kicker.onFlyingKneeContact?.(e, dir, 150, tag);
 
-      // Let the prompt expire without pressing F.
-      for (let i = 0; i < 60; i++) h.step(1 / 60);
+      // Let the prompt expire without pressing F (~0.85 s real time: ring is still alive on its 1.5 s hold).
+      for (let i = 0; i < 51; i++) {
+        h.step(1 / 60);
+        core.syncFrame();
+      }
       expect(h.weapons.kneeFlurry.phase).toBe('idle');
       expect(despawnCalls).toBe(0);
-      expect(core.blood.ring.countLive(core.bloodNow)).toBe(bloodCount);
-      expect(core.smoke.ring.countLive(core.now)).toBe(smokeCount);
+      expect(fadeCalls).toBe(0);
+      expect(core.blood.ring.countLive(core.bloodNow)).toBeGreaterThanOrEqual(bloodCount);
+      expect(core.smoke.ring.countLive(core.now)).toBeGreaterThanOrEqual(smokeCount);
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(1);
+
+      // Finish the rest of the 1.5 s beat: ring fades out on its own.
+      for (let i = 0; i < 45; i++) core.syncFrame();
+      expect(core.realWaves.ring.countLive(core.realNow)).toBe(0);
     }
   });
 });

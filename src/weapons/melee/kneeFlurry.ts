@@ -23,6 +23,7 @@ import { HumanoidBone } from '../../characters/rig';
 import { CG, type Ctx, type DamageInfo, type FlurrySliceOptions, type PhysicsSystem, type WorldSystem } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
 import { clamp, lerp } from '../../core/math';
+import { KICK_BURST } from '../../fx/recipes/kickBurst';
 import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { IAI_SWEEP_X, IAI_SWEEP_Y } from './katanaDashSlash';
@@ -438,9 +439,11 @@ export class KneeFlurry {
     }
 
     // Clear only the frozen knee-contact blood/dust cloud on the same frame as the blink so slashes read cleanly;
-    // floor decals/stains and unrelated scene FX remain intact.
+    // the flying-knee shock ring stays alive on arrival and fades smoothly over 0.3 s real time, while floor
+    // decals/stains and unrelated scene FX remain intact.
     if (this.kneeImpactFxTag > 0) {
       c.fx.despawnImpactCapture?.(this.kneeImpactFxTag);
+      c.fx.fadeImpactRings?.(this.kneeImpactFxTag, KICK_BURST.slowRingBlinkFade);
       this.kneeImpactFxTag = 0;
     }
 

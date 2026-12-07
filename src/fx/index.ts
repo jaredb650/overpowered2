@@ -465,6 +465,10 @@ class Fx implements FxSystem {
     return this.core.despawnImpactCapture(tag);
   }
 
+  fadeImpactRings(tag: number, fadeDuration: number): number {
+    return this.core.fadeImpactRings(tag, fadeDuration);
+  }
+
   /** Debug counters for sandboxes and the debug overlay. Scans the rings: not for per-frame use. */
   stats(): { particles: number; emitters: number } {
     return { particles: this.core.countParticles(), emitters: this.emitters.count };

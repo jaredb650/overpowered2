@@ -9,7 +9,9 @@ import { ORDER, type FxUniforms, type Rgb } from './shared';
  *
  *   aP  centre xyz, birth    aN  normal xyz, life
  *   aC  HDR colour rgb, alpha
- *   aS  final radius, band (fraction of radius), curve (0 original accelerating, 1 ease-out), white tint
+ *   aS  final radius, band (fraction of radius), curve (0 original accelerating, 1 ease-out;
+ *       when aS.z < 0 and aS.w >= 0: held-ring mode where -aS.z is ease-out expand time in seconds, then holds at full
+ *       radius and fades smoothly over the rest of life), white tint
  *       (when aS.w < 0: soft sonic mode where -aS.w is start radius fraction, smooth quadratic fade, Gaussian band)
  */
 const ATTRS = ['aP', 'aN', 'aC', 'aS'] as const;
@@ -36,9 +38,17 @@ void main() {
   float inv = 1.0 - k;
   float ease = 1.0 - inv * inv * inv;
   bool soft = aS.w < 0.0;
+  bool held = !soft && aS.z < 0.0;
+  float expand = held ? -aS.z : 0.0;
+  float effExpand = expand <= 0.001 ? 0.0 : expand;
+  float ge = held ? (effExpand <= 0.0 ? 1.0 : clamp(age / effExpand, 0.0, 1.0)) : k;
+  float invE = 1.0 - ge;
+  float easeHeld = 1.0 - invE * invE * invE;
   float r = soft
     ? aS.x * mix(-aS.w, 1.0, ease)
-    : aS.x * mix(accel, ease, aS.z);
+    : held
+      ? aS.x * easeHeld
+      : aS.x * mix(accel, ease, aS.z);
 
   vec3 n = aN.xyz;
   vec3 ref = abs(n.y) > 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
@@ -58,6 +68,12 @@ void main() {
     // Faint sonic pulse: smooth quadratic fade, no whiten/bloom spike.
     float fade = inv * inv;
     vColor = aC.rgb * aC.a * fade;
+  } else if (held) {
+    // Expands at full strength over effExpand, then holds at full radius while fading smoothly over the remaining life.
+    float hk = clamp((age - effExpand) / max(life - effExpand, 0.001), 0.0, 1.0);
+    float fade = 1.0 - hk * hk * (3.0 - 2.0 * hk);
+    vec3 c = mix(aC.rgb, vec3(max(aC.r, max(aC.g, aC.b))), ge * aS.w);
+    vColor = c * aC.a * fade;
   } else {
     // Holds full strength for 80% of life, then pops off, as the original did.
     float fade = clamp((1.0 - k) / 0.2, 0.0, 1.0);
@@ -149,6 +165,71 @@ export class RingLayer {
     d[o + 13] = band;
     d[o + 14] = curve;
     d[o + 15] = whiten;
+  }
+
+  /**
+   * Shortens every live ring tagged with `tag` so it fades smoothly to 0 over `fadeDuration` seconds from `now`,
+   * preserving its current radius and brightness with no pop. Never prolongs a ring past its current death time.
+   */
+  fadeTag(tag: number, now: number, fadeDuration: number): number {
+    if (tag <= 0) return 0;
+    const dur = Math.max(fadeDuration, 0.001);
+    const d = this.ring.data;
+    const deaths = this.ring.deaths;
+    return this.ring.forEachTag(tag, (slot, o) => {
+      const death = deaths[slot]!;
+      if (death <= now) return false;
+      const birth = d[o + 3]!;
+      const life = d[o + 7]!;
+      if (life <= 0) return false;
+      const age = Math.max(0, now - birth);
+      const fadeLife = Math.min(dur, death - now);
+      if (fadeLife <= 0) return false;
+
+      const radius = d[o + 12]!;
+      const alpha = d[o + 11]!;
+      const curve = d[o + 14]!;
+      const whiten = d[o + 15]!;
+      let curR = radius;
+      let curFade = 1;
+      let curWhiten = whiten;
+
+      if (whiten < 0) {
+        const k = Math.min(age / life, 1);
+        const inv = 1 - k;
+        const ease = 1 - inv * inv * inv;
+        curR = radius * (-whiten + (1 + whiten) * ease);
+        curFade = inv * inv;
+        curWhiten = 0;
+      } else if (curve < 0) {
+        const expand = -curve;
+        const effExpand = expand <= 0.001 ? 0 : expand;
+        const ge = effExpand <= 0 ? 1 : Math.min(age / effExpand, 1);
+        const invE = 1 - ge;
+        curR = Math.max(radius * (1 - invE * invE * invE), radius * 0.35);
+        const holdLife = Math.max(life - effExpand, 0.001);
+        const hk = Math.min(Math.max((age - effExpand) / holdLife, 0), 1);
+        curFade = 1 - hk * hk * (3 - 2 * hk);
+        curWhiten = ge * whiten;
+      } else {
+        const k = Math.min(age / life, 1);
+        const accel = Math.pow(1 + k * 25, 1.5) / 132.6;
+        const inv = 1 - k;
+        const ease = 1 - inv * inv * inv;
+        curR = radius * (accel + (ease - accel) * curve);
+        curFade = Math.min(Math.max((1 - k) / 0.2, 0), 1);
+        curWhiten = k * whiten;
+      }
+
+      d[o + 3] = now;
+      d[o + 7] = fadeLife;
+      d[o + 11] = alpha * curFade;
+      d[o + 12] = curR;
+      d[o + 14] = -0.0005;
+      d[o + 15] = curWhiten;
+      deaths[slot] = now + fadeLife;
+      return true;
+    });
   }
 
   sync(now: number): void {

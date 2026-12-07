@@ -37,6 +37,11 @@ export const KICK_BURST = {
   ringLife: 0.12,
   ringBand: 0.14,
   ringAlpha: 0.55,
+  /** Flying-knee slow-mo air ring (real time): ease-out expand (s), total held life (s), alpha, and post-F blink fade (s). */
+  slowRingExpand: 0.35,
+  slowRingLife: 1.5,
+  slowRingAlpha: 0.65,
+  slowRingBlinkFade: 0.3,
   /** Dust knots in the puff, their speed (m/s, at scale 1) and life (s). */
   dust: 9,
   dustSpeed: 9,
@@ -126,15 +131,24 @@ export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3
     s.begin(DUST[i % 3]!, 0.34 / (0.5 + grow * 0.5), b + i * 0.006, KICK_BURST.dustLife * rand(0.75, 1.25), end * 0.3, end, 7, 0.15, 0.55, SmokeMode.Lit);
     s.add(x, y, z, (dx + _t.x * ca + _b.x * sa) * v, (dy + _t.y * ca + _b.y * sa) * v, (dz + _t.z * ca + _b.z * sa) * v, rand(-1.2, 1.2));
   }
-  // The ring of air: a thin disc square to the kick, eased out to its radius in 0.12 s.
-  // Under extreme slow-mo (0.01x flying-knee beat), run the shock ring on real time so it blasts out instead of
-  // hanging across the camera for the entire 1.5 s hold.
+  // The ring of air: a thin disc square to the kick, eased out to its radius in 0.12 s on normal kicks.
+  // Under extreme slow-mo (0.01x flying-knee beat), run the shock ring on real time: ease out to full radius
+  // over 0.35 s, then hold and fade smoothly across the 1.5 s beat so it frames the F prompt (and fades out
+  // over 0.3 s on F blink via `fadeImpactRings`).
   const realRing = core.ctx.time.scale <= 0.1;
-  (realRing ? core.realWaves : core.waves).add(
-    x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.ringAlpha,
-    realRing ? core.realNow : now, KICK_BURST.ringLife,
-    KICK_BURST.ringRadius * k, KICK_BURST.ringBand, 1, 0.3,
-  );
+  if (realRing) {
+    core.realWaves.add(
+      x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.slowRingAlpha,
+      core.realNow, KICK_BURST.slowRingLife,
+      KICK_BURST.ringRadius * k, KICK_BURST.ringBand, -KICK_BURST.slowRingExpand, 0.3,
+    );
+  } else {
+    core.waves.add(
+      x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.ringAlpha,
+      now, KICK_BURST.ringLife,
+      KICK_BURST.ringRadius * k, KICK_BURST.ringBand, 1, 0.3,
+    );
+  }
   // Grit: a few bits thrown on along the kick, falling to the floor.
   const grit = Math.ceil(KICK_BURST.grit * k);
   const floor = core.floorAt(x, y, z);

@@ -381,7 +381,7 @@ export class FxCore {
     this.setImpactTag(0);
   }
 
-  /** Immediately kills every particle tagged with `tag`, leaving decals/stains and untagged scene FX untouched. */
+  /** Immediately kills every particle tagged with `tag`, leaving decals/stains, real-time shock rings, and untagged FX untouched. */
   despawnImpactCapture(tag: number): number {
     if (tag <= 0) return 0;
     let killed = 0;
@@ -393,11 +393,18 @@ export class FxCore {
     return killed;
   }
 
+  /** Smoothly fades out real-time impact shock rings tagged with `tag` over `fadeDuration` seconds. */
+  fadeImpactRings(tag: number, fadeDuration: number): number {
+    if (tag <= 0) return 0;
+    return this.realWaves.fadeTag(tag, this.realNow, fadeDuration);
+  }
+
   private setImpactTag(tag: number): void {
     this.blood.ring.setAllocTag(tag);
     this.smoke.ring.setAllocTag(tag);
     this.puffs.ring.setAllocTag(tag);
     this.streaks.ring.setAllocTag(tag);
+    this.realWaves.ring.setAllocTag(tag);
     for (const k in this.chips.rings) this.chips.rings[k as ChipShape].setAllocTag(tag);
   }
 
