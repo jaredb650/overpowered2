@@ -1616,6 +1616,7 @@ export class Gore implements GoreSystem {
         part.body.setLinvel(part.v, true);
       }
     }
+    if (_tugV.lengthSq() >= CCD_ON * CCD_ON) rag.sweep(true);
     rag.pushed = true;
     rag.invalidateVelocity();
     return _tugAt;

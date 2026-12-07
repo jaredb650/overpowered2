@@ -2,19 +2,26 @@ import * as THREE from 'three';
 import { rand } from '../../core/math';
 import type { CharacterInstance, SeveredLimb } from '../../core/contracts';
 import type { FxCore } from '../core';
-import { OUTPUT_FRAG } from '../gpu/glsl';
-import type { HoseStyle } from '../layers/hose';
 import { hot } from '../layers/shared';
 import { SmokeMode } from '../layers/smoke';
+import { SUPERSONIC } from './supersonic';
 
 /**
- * Flying-knee flight trail (vapor contrail + subtle sonic shock rings + tiny grey smoke wisps).
+ * Flying-knee supersonic body trail (long-barrel `scoutLong` bolt + torn air wake + `ShimmerLayer.tube` air bending,
+ * plus subtle sonic shock rings and tiny grey smoke wisps).
  *
  * Driven per frame on world time (`ctx.time.dt`) for every body launched by a flying knee, lethal or not, on
  * every screen (host, solo, and co-op guests). Holds silently while the 1% flying-knee slow-mo freeze is active
  * (`time.scale <= holdScale`), begins emitting on release (or immediately on contact in co-op where there is no
- * slow-mo), and stops emitting when body speed falls below 10 m/s, on wall splat, or after 1.5 s of flight,
- * whichever happens first; already-drawn vapor fades naturally.
+ * slow-mo), and stops emitting when body speed falls below 10 m/s, on first hard impact, or after 1.5 s of flight,
+ * whichever happens first; already-emitted torn wake, shimmer, rings, and smoke fade naturally on the GPU.
+ *
+ * Reuses the exact `SUPERSONIC.scoutLong` layers (`LineLayer.bolt`, `VaporLayer.add`, `ShimmerLayer.tube`) scaled up
+ * for a ~0.3–0.5 m human body at 150 m/s:
+ * - Bright flickering bolt + hot nose riding ON his pelvis/torso every frame, tracing his actual curved path.
+ * - Chained torn air wake (`VaporLayer`) trailing behind along the curved path: brief warm heat chase right behind
+ *   the body, cooling into cold grey torn vapour that widens, wanders in waves, rises, breaks up, and clears tail-to-head.
+ * - Air-bending `ShimmerLayer.tube` along the same curved chords.
  *
  * Pooled with a hard cap of 8 simultaneous trails and zero hot-path allocations.
  */
@@ -24,7 +31,8 @@ const CHEST_BONE = 2;
 
 export const KNEE_TRAIL = {
   slots: 8,
-  pointsPerSlot: 96,
+  /** Path history ring-buffer capacity per slot for curved-path bolt sampling and visible length tracking. */
+  pointsPerSlot: 192,
   /** World time scale at or below which we are in the 1% slow-mo hold (do not emit). */
   holdScale: 0.05,
   /** Real-time safety timeout for a waiting slot if slow-mo never releases (s). */
@@ -35,20 +43,45 @@ export const KNEE_TRAIL = {
   maxFlight: 1.5,
   /** Grace window before a zero-displacement substep frame can stop emission (s). */
   substepGrace: 0.05,
-  /** Vapor point lifetime (s) — inside 0.6–0.9 s spec. */
-  vaporLife: 0.85,
-  /** Vapor ribbon width right behind the body (m) — inside 0.25–0.4 m spec. */
-  vaporWidthStart: 0.36,
-  /** Vapor ribbon width as a point finishes fading (m) — widens/softens slightly. */
-  vaporWidthEnd: 0.56,
-  /** Minimum world spacing between newly pushed vapor vertices (m). */
+  /** Torn air wake lifetime per point (s) — slightly longer than `scoutLong` (0.55 s) for a 150 m/s human body. */
+  vaporLinger: 0.72,
+  /** Fresh wake half-width (m) — blooms ~3x as it ages and breaks up (~0.3–0.5 m body read). */
+  vaporWidth: 0.18,
+  /** Cross-track wave wander at full age (m) — gentle organic curling drift matching `scoutLong` without corkscrewing. */
+  vaporWander: 0.13,
+  /** Torn air wake base opacity (scaled from `scoutLong`'s 0.45). */
+  vaporAlpha: 0.50,
+  /** Minimum world chord length (m) before flushing a chained vapor + shimmer segment along the curved path. */
+  segmentStep: 1.5,
+  /** Maximum elapsed world time (s) before flushing a pending vapor + shimmer chord. */
+  segmentMaxDt: 0.05,
+  /** Minimum world spacing between recorded curved-path samples (m). */
   minPointDist: 0.18,
-  /** Subdivide a single high-speed frame step above this length (m) to keep Catmull-Rom smooth. */
-  maxStepPerPoint: 0.85,
+  /** Body-riding bright bolt half-width at the head (m) -> ~0.32 m across tapering smoothly down the tail. */
+  boltWidth: 0.16,
+  /** Bolt tail length per m/s of body speed (~16.5 m at 150 m/s, shortening cleanly as the body slows). */
+  boltLengthPerSpeed: 0.11,
+  boltLengthMin: 2.5,
+  boltLengthMax: 18.0,
+  boltMinPx: 1.4,
+  /** Hot nose riding right on his torso/pelvis (m half-width -> ~0.46 m across). */
+  noseWidth: 0.23,
+  noseLengthPerSpeed: 0.018,
+  noseLengthMin: 0.8,
+  noseLengthMax: 2.8,
+  noseMinPx: 2.0,
+  /** Air-bending shimmer tube radius (m) along the path (~0.48 m sleeve wrapping the body wake). */
+  shimmerRadius: 0.24,
+  /** Air-bending shimmer linger per point (s). */
+  shimmerLinger: 0.38,
+  /** Air-bending shimmer refraction strength (scaled inversely with radius so metres = r * strength stays subtle like scoutLong). */
+  shimmerStrength: 0.20,
   /** Minimum smoothed speed to spawn subtle sonic shock rings (m/s). */
   ringMinSpeed: 30,
-  /** Travel distance between sonic shock rings (m) — inside 3–4 m spec. */
+  /** Minimum travel distance between sonic shock rings at low supersonic speeds (m). */
   ringEvery: 3.5,
+  /** Target world-time interval between sonic rings (s) so the max 5 spread across the flight at 150 m/s (~16.5 m apart). */
+  ringTimeStep: 0.11,
   /** Maximum sonic shock rings per flight. */
   ringMax: 5,
   /** Sonic ring diameter at birth (m). */
@@ -61,8 +94,8 @@ export const KNEE_TRAIL = {
   ringPeakOpacity: 0.28,
   /** Travel distance between tiny smoke wisps (m) — ~3 per metre. */
   smokeEvery: 0.34,
-  /** Cap smoke wisps spawned per frame per slot so a large dt spike never floods the ring. */
-  smokeMaxPerFrame: 5,
+  /** Cap smoke wisps spawned per frame per slot (2.5 m / 0.34 = 7.4 wisps/frame at 150 m/s, 60 Hz). */
+  smokeMaxPerFrame: 10,
   /** Smoke wisp peak opacity (<= 0.25 spec). */
   smokePeakOpacity: 0.22,
   smokeOpacityMin: 0.17,
@@ -76,90 +109,20 @@ export const KNEE_TRAIL = {
   smokeSize1Max: 0.125,
 } as const;
 
+/** Distance (m) between consecutive sonic rings at `speed` (m/s): spreads the max 5 across the flight instead of bunching. */
+export function kneeRingSpacing(speed: number): number {
+  return Math.max(KNEE_TRAIL.ringEvery, speed * KNEE_TRAIL.ringTimeStep);
+}
+
 const VEL_SMOOTH = 0.5;
 const RING_COLOR = hot(0xc6dcf0, 0.50);
 const SMOKE_COLOR = hot(0x7c8b9c, 0.42);
+/** Warm chase glow behind the body-riding bolt, scaled from `scoutLong`'s needle-thin `heat` so a 0.3–0.5 m body wake cools fast into torn grey air. */
+const VAPOR_HEAT = hot(0xffe8c8, 0.55);
 const RING_START_FRAC = KNEE_TRAIL.ringStartDiameter / KNEE_TRAIL.ringEndDiameter;
 const RING_END_RADIUS = KNEE_TRAIL.ringEndDiameter * 0.5;
-
-const VAPOR_FRAG = /* glsl */ `
-uniform float uTime;
-uniform vec3 uFogColor;
-uniform vec3 uCore;
-uniform vec3 uSheath;
-uniform float uLife;
-varying vec4 vS;
-varying float vFog;
-
-float kvHash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123); }
-float kvNoise(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  float a = kvHash21(i);
-  float b = kvHash21(i + vec2(1.0, 0.0));
-  float c = kvHash21(i + vec2(0.0, 1.0));
-  float d = kvHash21(i + vec2(1.0, 1.0));
-  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-
-void main() {
-  float x = abs(vS.x);
-  float k = clamp(vS.z / uLife, 0.0, 1.0);
-  if (k >= 1.0) discard;
-
-  // Multi-scale contrail turbulence locked to metres-along-path (vS.y), curling slowly in air.
-  float n1 = kvNoise(vec2(vS.y * 0.55, vS.x * 1.45 + uTime * 0.18));
-  float n2 = kvNoise(vec2(vS.y * 1.65 - uTime * 0.42, vS.x * 3.4 - uTime * 0.24));
-  float n3 = kvNoise(vec2(vS.y * 3.6 + uTime * 0.22, vS.x * 5.2 + 1.7));
-  float n = n1 * 0.52 + n2 * 0.33 + n3 * 0.15;
-
-  // Wispy outer envelope widens and softens as it ages; edge ripples organically like condensed air.
-  float edge = mix(0.84, 0.98, k) + (n - 0.5) * mix(0.32, 0.48, k);
-  float feather = mix(0.38, 0.70, k);
-  float sheath = 1.0 - smoothstep(max(edge - feather, 0.04), edge, x);
-  if (sheath <= 0.004) discard;
-
-  // Condensation core narrows/tapers with age and carries subtle internal wisps so it never reads as a solid rod.
-  float coreW = mix(0.50, 0.16, k);
-  float core = (1.0 - smoothstep(0.0, coreW, x + (0.5 - n) * 0.22)) * (0.78 + 0.34 * n);
-  core = clamp(core, 0.0, 1.0);
-
-  // Soften launch origin over the first 0.18 m so the tail never starts with a square edge.
-  float originFade = smoothstep(0.0, 0.18, vS.y);
-  // Hold clear readability through the first ~40% of its 0.85 s life, then dissipate smoothly.
-  float lifeFade = (1.0 - smoothstep(0.06, 1.0, k)) * (1.0 - k * 0.22);
-  float a = sheath * mix(0.42, 0.86, core) * lifeFade * originFade;
-  // Break gently into curling wisps as it dissipates.
-  a *= mix(0.88 + 0.20 * n, smoothstep(0.18, 0.64, n + 0.30 * (1.0 - k)), smoothstep(0.32, 1.0, k));
-  if (a <= 0.004) discard;
-
-  // Cold off-white condensation core framed by cool pale slate-blue outer mist: readable on dark floor & light wall.
-  vec3 col = mix(uSheath, uCore, smoothstep(0.06, 0.88, core));
-  // Strictly cold and below visible bloom -> zero glow/bloom.
-  col = min(mix(col, uFogColor, vFog * 0.65), vec3(0.68));
-  gl_FragColor = vec4(col * a, a);
-  ${OUTPUT_FRAG}
-}
-`;
-
-/** Metres across by age: 0.36 m at the body, widening gently to 0.58 m as it softens and fades. */
-export function kneeVaporWidth(age: number): number {
-  const k = Math.min(Math.max(age / KNEE_TRAIL.vaporLife, 0), 1);
-  return KNEE_TRAIL.vaporWidthStart + (KNEE_TRAIL.vaporWidthEnd - KNEE_TRAIL.vaporWidthStart) * k ** 0.75;
-}
-
-export const KNEE_VAPOR_HOSE: HoseStyle = {
-  name: 'fx.kneeVapor',
-  fragment: VAPOR_FRAG,
-  uniforms: {
-    uCore: { value: new THREE.Vector3(0.58, 0.63, 0.68) },
-    uSheath: { value: new THREE.Vector3(0.14, 0.20, 0.28) },
-    uLife: { value: KNEE_TRAIL.vaporLife },
-  },
-  width: kneeVaporWidth,
-  points: KNEE_TRAIL.slots * KNEE_TRAIL.pointsPerSlot,
-};
+/** One-frame bolt hold epsilon (1 ms): float32-safe for hour-long sessions, visible on pause, expired on the very next world tick (even in 4x slow-mo). */
+const BOLT_FRAME_EPS = 1e-3;
 
 export type KneeTrailStopReason = 'none' | 'speed' | 'splat' | 'timeout' | 'lost';
 
@@ -168,9 +131,12 @@ export interface KneeTrailStats {
   emittingSlots: number;
   totalStarted: number;
   totalStopped: number;
+  totalBolts: number;
+  totalVaporSegments: number;
+  totalShimmerTubes: number;
   totalRings: number;
   totalSmoke: number;
-  /** Visible arc length (m) of the most recent active vapor trail (points with age < 92% of vaporLife). */
+  /** Visible arc length (m) of the most recent active wake (points with age < 92% of vaporLinger). */
   visibleLength: number;
   /** Peak smoothed speed (m/s) seen on the most recent trail. */
   peakSpeed: number;
@@ -192,12 +158,18 @@ interface TrailSlot {
   flightAge: number;
   flown: number;
   peakSpeed: number;
-  ringAccum: number;
+  ringPhase: number;
   rings: number;
   smokeAccum: number;
   hasPrev: boolean;
   hasVel: boolean;
   stopReason: KneeTrailStopReason;
+  seed: number;
+  segBirth: number;
+  segS: number;
+  segIndex: number;
+  hasSeg: boolean;
+  readonly segStart: THREE.Vector3;
   readonly prev: THREE.Vector3;
   readonly vel: THREE.Vector3;
   readonly px: Float32Array;
@@ -219,12 +191,18 @@ function makeSlot(): TrailSlot {
     flightAge: 0,
     flown: 0,
     peakSpeed: 0,
-    ringAccum: 0,
+    ringPhase: 0,
     rings: 0,
     smokeAccum: 0,
     hasPrev: false,
     hasVel: false,
     stopReason: 'none',
+    seed: 0,
+    segBirth: 0,
+    segS: 0,
+    segIndex: 0,
+    hasSeg: false,
+    segStart: new THREE.Vector3(),
     prev: new THREE.Vector3(),
     vel: new THREE.Vector3(),
     px: new Float32Array(cap),
@@ -239,18 +217,20 @@ function makeSlot(): TrailSlot {
 
 const _here = new THREE.Vector3();
 const _step = new THREE.Vector3();
-const _eye = new THREE.Vector3();
+const _boltTail = new THREE.Vector3();
+const _noseTail = new THREE.Vector3();
 
 export class KneeTrailPool {
   private readonly slots: TrailSlot[];
-  private readonly chain: Float32Array;
   private lastSlot: TrailSlot | null = null;
-  private drew = false;
   private readonly statsOut: KneeTrailStats = {
     activeSlots: 0,
     emittingSlots: 0,
     totalStarted: 0,
     totalStopped: 0,
+    totalBolts: 0,
+    totalVaporSegments: 0,
+    totalShimmerTubes: 0,
     totalRings: 0,
     totalSmoke: 0,
     visibleLength: 0,
@@ -262,7 +242,6 @@ export class KneeTrailPool {
 
   constructor(private readonly core: FxCore) {
     this.slots = Array.from({ length: KNEE_TRAIL.slots }, makeSlot);
-    this.chain = new Float32Array(KNEE_TRAIL.slots * KNEE_TRAIL.pointsPerSlot * 6);
   }
 
   /** Registers a body just struck by a flying knee. Waits silently through any 1% slow-mo hold. */
@@ -278,13 +257,18 @@ export class KneeTrailPool {
     slot.flightAge = 0;
     slot.flown = 0;
     slot.peakSpeed = 0;
-    // Offset first ring ~1.6 m downrange so it reads cleanly past the contact kickBurst ring.
-    slot.ringAccum = KNEE_TRAIL.ringEvery * 0.55;
+    // Offset first ring 0.45 spacings downrange (~7.4 m at 150 m/s) so it reads cleanly past the contact kickBurst ring.
+    slot.ringPhase = 0.55;
     slot.rings = 0;
     slot.smokeAccum = 0;
     slot.hasPrev = false;
     slot.hasVel = false;
     slot.stopReason = 'none';
+    slot.seed = Math.random() * 100;
+    slot.segBirth = this.core.now;
+    slot.segS = 0;
+    slot.segIndex = 0;
+    slot.hasSeg = false;
     slot.tail = 0;
     slot.count = 0;
     if (this.readPos(slot, _here)) {
@@ -295,7 +279,7 @@ export class KneeTrailPool {
     this.statsOut.totalStarted++;
   }
 
-  /** Stops emission for `char` (e.g. on wall splat); already-drawn trail fades naturally. */
+  /** Stops emission for `char` (e.g. on wall/ground impact); already-emitted torn wake fades naturally on the GPU. */
   stop(char: CharacterInstance): void {
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
@@ -307,6 +291,7 @@ export class KneeTrailPool {
         s.stopReason = 'splat';
         this.statsOut.totalStopped++;
       } else if (s.state === 'emitting') {
+        this.flushWakeChord(s, s.prev, this.core.now, true);
         s.state = 'fading';
         s.stopReason = 'splat';
         this.statsOut.totalStopped++;
@@ -330,22 +315,18 @@ export class KneeTrailPool {
       s.state = 'free';
       s.char = null;
       s.limb = null;
+      s.hasSeg = false;
       s.count = 0;
       s.tail = 0;
     }
     this.lastSlot = null;
-    if (this.drew) {
-      this.core.vaporHose.clear();
-      this.drew = false;
-    }
   }
 
-  /** Advances all slots on world time (`ctx.time.dt`) and rebuilds the pooled vapor ribbon. */
+  /** Advances all slots on world time (`ctx.time.dt`) and emits `scoutLong` bolt + torn wake + shimmer + rings + smoke. */
   update(): void {
     const ctx = this.core.ctx;
     const { dt, realDt, scale, paused } = ctx.time;
     const held = scale <= KNEE_TRAIL.holdScale;
-    let totalPts = 0;
 
     for (let i = 0; i < this.slots.length; i++) {
       const s = this.slots[i]!;
@@ -367,20 +348,6 @@ export class KneeTrailPool {
           }
         }
       }
-
-      if (s.state !== 'free' && s.count >= 2) {
-        totalPts = this.packSlot(s, totalPts);
-      }
-    }
-
-    if (totalPts > 0) {
-      const m = ctx.render.camera.matrixWorld.elements;
-      _eye.set(m[12]!, m[13]!, m[14]!);
-      this.core.vaporHose.draw(this.chain, totalPts, _eye);
-      this.drew = true;
-    } else if (this.drew) {
-      this.core.vaporHose.draw(this.chain, 0, _eye);
-      this.drew = false;
     }
   }
 
@@ -443,14 +410,21 @@ export class KneeTrailPool {
     if (!s.hasPrev) {
       s.prev.copy(_here);
       s.hasPrev = true;
+      s.segStart.copy(_here);
+      s.segBirth = this.core.now;
+      s.hasSeg = true;
       return;
     }
+    s.segStart.copy(s.prev);
+    s.segBirth = Math.max(0, this.core.now - dt);
+    s.hasSeg = true;
     if (dt > 0) this.advanceEmitting(s, dt, _here);
   }
 
   private tickEmitting(s: TrailSlot, dt: number): void {
     this.ageAndPrune(s, dt);
     if (!this.readPos(s, _here)) {
+      this.flushWakeChord(s, s.prev, this.core.now, true);
       s.state = 'fading';
       s.stopReason = 'lost';
       return;
@@ -484,11 +458,13 @@ export class KneeTrailPool {
 
     // Stop rules: speed < 10 m/s or flight time >= 1.5 s.
     if (s.flightAge >= KNEE_TRAIL.maxFlight) {
+      this.flushWakeChord(s, here, this.core.now, true);
       s.state = 'fading';
       s.stopReason = 'timeout';
       return;
     }
     if (s.hasVel && speed < KNEE_TRAIL.stopSpeed) {
+      this.flushWakeChord(s, here, this.core.now, true);
       s.state = 'fading';
       s.stopReason = 'speed';
       return;
@@ -497,14 +473,99 @@ export class KneeTrailPool {
     if (stepLen > 1e-5) {
       const startFlown = s.flown;
       s.flown += stepLen;
-      this.appendVaporPoints(s, s.prev, here, stepLen, startFlown, dt);
+      this.recordPathPoint(s, s.prev, here, stepLen, startFlown, dt);
+      this.emitBodyBolt(s, here, speed);
+      this.flushWakeChord(s, here, this.core.now, false);
       this.emitShockRings(s, s.prev, here, stepLen, speed);
       this.emitSmokeWisps(s, s.prev, here, stepLen);
     }
     s.prev.copy(here);
   }
 
-  private appendVaporPoints(
+  /**
+   * Emits the `scoutLong` bright flickering bolt + hot nose riding directly ON his body (pelvis/torso),
+   * tracing backward along his actual curved path. Lives for this frame only (`BOLT_FRAME_EPS`) so consecutive
+   * frames never stack into a solid bar while remaining frozen cleanly on pause.
+   */
+  private emitBodyBolt(s: TrailSlot, here: THREE.Vector3, speed: number): void {
+    if (s.flown < 0.15 || s.count < 2) return;
+    const f = SUPERSONIC.scoutLong;
+    const now = this.core.now;
+    const spd = Math.max(speed, 10);
+
+    const boltLen = Math.min(
+      s.flown,
+      Math.max(KNEE_TRAIL.boltLengthMin, Math.min(KNEE_TRAIL.boltLengthMax, spd * KNEE_TRAIL.boltLengthPerSpeed)),
+    );
+    if (this.sampleBack(s, boltLen, _boltTail)) {
+      const dist = _boltTail.distanceTo(here);
+      if (dist > 0.05) {
+        const travel = dist / spd;
+        this.core.lines.bolt(
+          _boltTail, here, f.bolt.color, KNEE_TRAIL.boltWidth, now - travel,
+          spd, dist, f.bolt.core, KNEE_TRAIL.boltMinPx, travel + BOLT_FRAME_EPS,
+        );
+        this.statsOut.totalBolts++;
+      }
+    }
+
+    const noseLen = Math.min(
+      s.flown,
+      Math.max(KNEE_TRAIL.noseLengthMin, Math.min(KNEE_TRAIL.noseLengthMax, spd * KNEE_TRAIL.noseLengthPerSpeed)),
+    );
+    if (this.sampleBack(s, noseLen, _noseTail)) {
+      const dist = _noseTail.distanceTo(here);
+      if (dist > 0.05) {
+        const travel = dist / spd;
+        this.core.lines.bolt(
+          _noseTail, here, f.nose.color, KNEE_TRAIL.noseWidth, now - travel,
+          spd, dist, f.nose.core, KNEE_TRAIL.noseMinPx, travel + BOLT_FRAME_EPS,
+        );
+      }
+    }
+  }
+
+  /**
+   * Emits chained `VaporLayer` torn air wake + `ShimmerLayer.tube` refraction chords along the actual curved body path.
+   * Uses `sOffset = s.segS + 0.001` so `VaporLayer` keeps wave/noise continuity across chords with zero segment seams.
+   */
+  private flushWakeChord(s: TrailSlot, to: THREE.Vector3, now: number, force: boolean): void {
+    if (!s.hasSeg) {
+      s.segStart.copy(to);
+      s.segBirth = now;
+      s.hasSeg = true;
+      return;
+    }
+    const segDist = s.segStart.distanceTo(to);
+    const segDt = now - s.segBirth;
+    if (!force && segDist < KNEE_TRAIL.segmentStep && segDt < KNEE_TRAIL.segmentMaxDt) return;
+    if (segDist < 0.2) return;
+
+    const f = SUPERSONIC.scoutLong;
+    const segSpeed = Math.max(segDist / Math.max(segDt, 1e-4), 1);
+    const birth = Math.max(0, s.segBirth);
+    this.core.vapor.add(
+      s.segStart, to, birth, segSpeed, KNEE_TRAIL.vaporLinger,
+      f.vapor.color, KNEE_TRAIL.vaporAlpha, KNEE_TRAIL.vaporWidth, KNEE_TRAIL.vaporWander,
+      VAPOR_HEAT, s.seed, s.segS + 0.001,
+    );
+    this.statsOut.totalVaporSegments++;
+
+    this.core.shimmer.tube(
+      s.segStart.x, s.segStart.y, s.segStart.z,
+      to.x, to.y, to.z,
+      KNEE_TRAIL.shimmerRadius, birth, segSpeed, KNEE_TRAIL.shimmerLinger,
+      KNEE_TRAIL.shimmerStrength, s.segIndex === 0 ? 0 : 1,
+    );
+    this.statsOut.totalShimmerTubes++;
+
+    s.segStart.copy(to);
+    s.segBirth = now;
+    s.segS += segDist;
+    s.segIndex++;
+  }
+
+  private recordPathPoint(
     s: TrailSlot,
     from: THREE.Vector3,
     to: THREE.Vector3,
@@ -515,21 +576,6 @@ export class KneeTrailPool {
     if (s.count === 0) {
       this.pushPoint(s, from.x, from.y, from.z, Math.min(dt, 0.05), startFlown);
     }
-    if (stepLen > KNEE_TRAIL.maxStepPerPoint) {
-      const segs = Math.min(4, Math.ceil(stepLen / KNEE_TRAIL.maxStepPerPoint));
-      for (let k = 1; k <= segs; k++) {
-        const t = k / segs;
-        this.pushPoint(
-          s,
-          from.x + (to.x - from.x) * t,
-          from.y + (to.y - from.y) * t,
-          from.z + (to.z - from.z) * t,
-          dt * (1 - t),
-          startFlown + stepLen * t,
-        );
-      }
-      return;
-    }
     const lastIdx = (s.tail + s.count - 1) % KNEE_TRAIL.pointsPerSlot;
     const dx = to.x - s.px[lastIdx]!;
     const dy = to.y - s.py[lastIdx]!;
@@ -537,13 +583,37 @@ export class KneeTrailPool {
     if (dx * dx + dy * dy + dz * dz >= KNEE_TRAIL.minPointDist * KNEE_TRAIL.minPointDist || s.count < 2) {
       this.pushPoint(s, to.x, to.y, to.z, 0, startFlown + stepLen);
     } else {
-      // Keep the leading tip glued to the torso on high-Hz frames without spending extra ring slots.
       s.px[lastIdx] = to.x;
       s.py[lastIdx] = to.y;
       s.pz[lastIdx] = to.z;
       s.pAge[lastIdx] = 0;
       s.pDist[lastIdx] = startFlown + stepLen;
     }
+  }
+
+  /** Samples the recorded curved body path `distBack` metres behind the latest point into `out`. */
+  private sampleBack(s: TrailSlot, distBack: number, out: THREE.Vector3): boolean {
+    if (s.count < 2) return false;
+    const cap = KNEE_TRAIL.pointsPerSlot;
+    const headIdx = (s.tail + s.count - 1) % cap;
+    const targetDist = s.pDist[headIdx]! - distBack;
+    for (let k = s.count - 1; k >= 1; k--) {
+      const b = (s.tail + k) % cap;
+      const a = (s.tail + k - 1) % cap;
+      const da = s.pDist[a]!;
+      const db = s.pDist[b]!;
+      if (da <= targetDist || k === 1) {
+        const span = db - da;
+        const t = span > 1e-5 ? Math.min(1, Math.max(0, (targetDist - da) / span)) : 0;
+        out.set(
+          s.px[a]! + (s.px[b]! - s.px[a]!) * t,
+          s.py[a]! + (s.py[b]! - s.py[a]!) * t,
+          s.pz[a]! + (s.pz[b]! - s.pz[a]!) * t,
+        );
+        return true;
+      }
+    }
+    return false;
   }
 
   private emitShockRings(
@@ -554,17 +624,17 @@ export class KneeTrailPool {
     speed: number,
   ): void {
     if (speed <= KNEE_TRAIL.ringMinSpeed || s.rings >= KNEE_TRAIL.ringMax) return;
-    const prevAccum = s.ringAccum;
-    s.ringAccum += stepLen;
+    const spacing = kneeRingSpacing(speed);
+    s.ringPhase += stepLen / spacing;
     const nx = (to.x - from.x) / stepLen;
     const ny = (to.y - from.y) / stepLen;
     const nz = (to.z - from.z) / stepLen;
     const now = this.core.now;
 
-    while (s.ringAccum >= KNEE_TRAIL.ringEvery && s.rings < KNEE_TRAIL.ringMax) {
-      s.ringAccum -= KNEE_TRAIL.ringEvery;
-      const distIntoStep = Math.max(0, stepLen - s.ringAccum);
-      const t = stepLen > 1e-5 ? Math.min(1, Math.max(0, (distIntoStep + (prevAccum < 0 ? 0 : 0)) / stepLen)) : 1;
+    while (s.ringPhase >= 1 && s.rings < KNEE_TRAIL.ringMax) {
+      s.ringPhase -= 1;
+      const distBack = s.ringPhase * spacing;
+      const t = stepLen > 1e-5 ? Math.min(1, Math.max(0, 1 - distBack / stepLen)) : 1;
       const rx = from.x + (to.x - from.x) * t;
       const ry = from.y + (to.y - from.y) * t;
       const rz = from.z + (to.z - from.z) * t;
@@ -636,41 +706,21 @@ export class KneeTrailPool {
       const idx = (s.tail + k) % cap;
       s.pAge[idx]! += dt;
     }
-    // Keep one anchor past vaporLife while the next point is still alive so the fading tail never pops abruptly.
     while (s.count > 1) {
       const nextIdx = (s.tail + 1) % cap;
-      if (s.pAge[nextIdx]! < KNEE_TRAIL.vaporLife) break;
+      if (s.pAge[nextIdx]! < KNEE_TRAIL.vaporLinger) break;
       s.tail = nextIdx;
       s.count--;
     }
-    if (s.count === 1 && s.pAge[s.tail]! >= KNEE_TRAIL.vaporLife) {
+    if (s.count === 1 && s.pAge[s.tail]! >= KNEE_TRAIL.vaporLinger) {
       s.count = 0;
     }
-  }
-
-  /** Packs one slot newest-first into `this.chain` (6 floats/point: x, y, z, age, dist, breakFlag). */
-  private packSlot(s: TrailSlot, offsetPts: number): number {
-    const cap = KNEE_TRAIL.pointsPerSlot;
-    const chain = this.chain;
-    let outPts = offsetPts;
-    for (let k = s.count - 1; k >= 0; k--) {
-      const idx = (s.tail + k) % cap;
-      const o = outPts * 6;
-      chain[o] = s.px[idx]!;
-      chain[o + 1] = s.py[idx]!;
-      chain[o + 2] = s.pz[idx]!;
-      chain[o + 3] = s.pAge[idx]!;
-      chain[o + 4] = s.pDist[idx]!;
-      chain[o + 5] = k === s.count - 1 ? 1 : 0;
-      outPts++;
-    }
-    return outPts;
   }
 
   private measureVisibleLength(s: TrailSlot): number {
     if (s.state === 'free' || s.count < 2) return 0;
     const cap = KNEE_TRAIL.pointsPerSlot;
-    const visAge = KNEE_TRAIL.vaporLife * 0.92;
+    const visAge = KNEE_TRAIL.vaporLinger * 0.92;
     let len = 0;
     for (let k = 1; k < s.count; k++) {
       const a = (s.tail + k - 1) % cap;

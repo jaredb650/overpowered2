@@ -18,7 +18,6 @@ import { SlashLayer } from './layers/slashes';
 import { SmokeLayer } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
 import { VaporLayer } from './layers/vapor';
-import { KNEE_VAPOR_HOSE } from './recipes/kneeTrail';
 import { StainQueue } from './stains';
 
 /**
@@ -81,8 +80,6 @@ export class FxCore {
   readonly hose: HoseLayer;
   /** Gore's arterial spurts: the same rope in blood, every strand of them in one chain. */
   readonly bloodHose: HoseLayer;
-  /** Flying-knee cold vapor contrails: pooled camera-facing ribbons rebuilt on world time. */
-  readonly vaporHose: HoseLayer;
 
   /** Colours the layers use on every shock or ring, kept here so recipes do not build one. */
   readonly shockColor = hot(0xdfeeff, 0.22);
@@ -142,8 +139,6 @@ export class FxCore {
     this.realWalls = new ShockWallLayer(scene, { ...u, uTime: u.uTimeReal }, 6);
     this.hose = new HoseLayer(scene, u);
     this.bloodHose = new HoseLayer(scene, { ...u, uTime: u.uTimeBlood }, BLOOD_HOSE, materials);
-    this.vaporHose = new HoseLayer(scene, u, KNEE_VAPOR_HOSE);
-    this.vaporHose.mesh.renderOrder = ORDER.rings - 1;
 
     // A stubbed render has a proxy here. Only a real scene can hold objects.
     const hasView = viewScene instanceof THREE.Scene;
@@ -262,7 +257,6 @@ export class FxCore {
     this.realWalls.ring.warm();
     this.hose.warm();
     this.bloodHose.warm();
-    this.vaporHose.warm();
     this.lens?.warm();
     // A decal of no size: there is nothing to see, but the pass and its program run.
     this.ctx.render.decals.add('blood', this.probe.set(0, -1e4, 0), this.down, 0);
@@ -320,7 +314,6 @@ export class FxCore {
     this.realWalls.sync(this.realNow);
     this.hose.sync();
     this.bloodHose.sync();
-    this.vaporHose.sync();
     const pn = u.uTimePlayer.value;
     this.muzzle.sync(pn);
     this.muzzleView?.sync(pn);
@@ -384,7 +377,6 @@ export class FxCore {
     this.realWalls.ring.clear();
     this.hose.clear();
     this.bloodHose.clear();
-    this.vaporHose.clear();
     this.lens?.clear();
     for (const e of this.events) e.live = false;
     this.booked = 0;

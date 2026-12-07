@@ -182,10 +182,10 @@ export class LineLayer {
   /** A tracer whose light is in its head (see the header): brightness falls off down the tail, a round nose, a flicker. */
   bolt(
     from: THREE.Vector3, to: THREE.Vector3, color: Rgb, width: number, birth: number,
-    speed: number, length: number, coreGain: number, minPx = 1.3,
+    speed: number, length: number, coreGain: number, minPx = 1.3, life?: number,
   ): void {
     const dist = from.distanceTo(to);
-    this.write(from, to, color, width, birth, (dist + length) / speed, speed, length, coreGain, -Math.max(minPx, 0.01));
+    this.write(from, to, color, width, birth, life ?? (dist + length) / speed, speed, length, coreGain, -Math.max(minPx, 0.01));
   }
 
   beam(

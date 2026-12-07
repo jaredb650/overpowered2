@@ -26,7 +26,9 @@ interface Harness {
   setPos(char: CharacterInstance, x: number, y: number, z: number): void;
   removeBody(char: CharacterInstance): void;
   step(dt: number, scale?: number, realDt?: number): void;
-  draws: Array<{ count: number; lastX: number; lastY: number; lastZ: number }>;
+  bolts: Array<{ from: THREE.Vector3; to: THREE.Vector3; width: number; birth: number; speed: number; length: number; core: number; life?: number }>;
+  vapors: Array<{ from: THREE.Vector3; to: THREE.Vector3; birth: number; speed: number; linger: number; width: number; wander: number; alpha: number; sOffset: number }>;
+  tubes: Array<{ fx: number; fy: number; fz: number; tx: number; ty: number; tz: number; radius: number; linger: number; strength: number; open: number }>;
   waves: Array<{ x: number; y: number; z: number; alpha: number; radius: number; whiten: number }>;
   hoops: Array<{ x: number; y: number; z: number; radius: number }>;
   smokes: Array<{ x: number; y: number; z: number; alpha: number; life: number; s0: number; s1: number }>;
@@ -35,7 +37,9 @@ interface Harness {
 
 function makeHarness(): Harness {
   const positions = new Map<CharacterInstance, THREE.Vector3>();
-  const draws: Harness['draws'] = [];
+  const bolts: Harness['bolts'] = [];
+  const vapors: Harness['vapors'] = [];
+  const tubes: Harness['tubes'] = [];
   const waves: Harness['waves'] = [];
   const hoops: Harness['hoops'] = [];
   const smokes: Harness['smokes'] = [];
@@ -69,16 +73,21 @@ function makeHarness(): Harness {
     ctx: { time, gore, render: { camera } },
     get now() { return time.elapsed; },
     get birth() { return time.elapsed - 1 / 60; },
-    vaporHose: {
-      draw(chain: Float32Array, count: number) {
-        draws.push({
-          count,
-          lastX: count > 0 ? chain[0]! : 0,
-          lastY: count > 0 ? chain[1]! : 0,
-          lastZ: count > 0 ? chain[2]! : 0,
-        });
+    lines: {
+      bolt(
+        from: THREE.Vector3, to: THREE.Vector3, _color: unknown, width: number,
+        birth: number, speed: number, length: number, coreGain: number, _minPx?: number, life?: number,
+      ) {
+        bolts.push({ from: from.clone(), to: to.clone(), width, birth, speed, length, core: coreGain, life });
       },
-      clear: vi.fn(),
+    },
+    vapor: {
+      add(
+        from: THREE.Vector3, to: THREE.Vector3, birth: number, speed: number, linger: number,
+        _color: unknown, alpha: number, width: number, wander: number, _heat: unknown, _seed: number, sOffset = 0,
+      ) {
+        vapors.push({ from: from.clone(), to: to.clone(), birth, speed, linger, width, wander, alpha, sOffset });
+      },
     },
     waves: {
       add(
@@ -91,6 +100,12 @@ function makeHarness(): Harness {
       },
     },
     shimmer: {
+      tube(
+        fx: number, fy: number, fz: number, tx: number, ty: number, tz: number,
+        radius: number, _birth: number, _speed: number, linger: number, strength: number, open = 0,
+      ) {
+        tubes.push({ fx, fy, fz, tx, ty, tz, radius, linger, strength, open });
+      },
       hoop(x: number, y: number, z: number, _nx: number, _ny: number, _nz: number, radius: number) {
         hoops.push({ x, y, z, radius });
       },
@@ -129,12 +144,16 @@ function makeHarness(): Harness {
       time.frame++;
       pool.update();
     },
-    draws,
+    bolts,
+    vapors,
+    tubes,
     waves,
     hoops,
     smokes,
     clearCalls() {
-      draws.length = 0;
+      bolts.length = 0;
+      vapors.length = 0;
+      tubes.length = 0;
       waves.length = 0;
       hoops.length = 0;
       smokes.length = 0;
@@ -142,8 +161,8 @@ function makeHarness(): Harness {
   };
 }
 
-describe('KneeTrailPool emitter rules', () => {
-  it('emits nothing during the 1% slow-mo hold, then emits immediately on release', () => {
+describe('KneeTrailPool emitter rules (scoutLong body tracer)', () => {
+  it('emits nothing during the 1% slow-mo hold, then emits scoutLong bolt + torn wake + shimmer + rings + smoke on release', () => {
     const h = makeHarness();
     const body = fakeChar();
     h.setPos(body, 0, 1.0, 5.4);
@@ -154,24 +173,44 @@ describe('KneeTrailPool emitter rules', () => {
       h.setPos(body, 0, 1.0, 5.4 - i * 0.0005);
       h.step(0.01 / 60, 0.01, 1 / 60);
     }
-    expect(h.draws).toHaveLength(0);
+    expect(h.bolts).toHaveLength(0);
+    expect(h.vapors).toHaveLength(0);
+    expect(h.tubes).toHaveLength(0);
     expect(h.waves).toHaveLength(0);
     expect(h.hoops).toHaveLength(0);
     expect(h.smokes).toHaveLength(0);
     expect(h.pool.stats().emittingSlots).toBe(0);
     expect(h.pool.stats().visibleLength).toBe(0);
 
-    // Release slow-mo: body rockets at 60 m/s along -Z.
+    // Release slow-mo: body rockets along a gentle parabolic arc at 60 m/s along -Z.
     const dt = 1 / 60;
     let z = 5.4;
+    let y = 1.0;
+    let vy = 4.5;
     for (let i = 0; i < 18; i++) {
       z -= 60 * dt;
-      h.setPos(body, 0, 1.0, z);
+      vy -= 9.8 * dt;
+      y += vy * dt;
+      h.setPos(body, 0, y, z);
       h.step(dt, 1.0, dt);
     }
     const st = h.pool.stats();
     expect(st.emittingSlots).toBe(1);
-    expect(h.draws.length).toBeGreaterThan(0);
+    expect(h.bolts.length).toBeGreaterThan(0);
+    expect(h.vapors.length).toBeGreaterThan(0);
+    expect(h.tubes.length).toBe(h.vapors.length);
+    // First shimmer tube pinches at origin (open=0), subsequent chained chords stay open (open=1).
+    expect(h.tubes[0]!.open).toBe(0);
+    if (h.tubes.length > 1) expect(h.tubes[1]!.open).toBe(1);
+    // Vapor chords carry strictly increasing positive sOffset so waves/tearing continue seamlessly.
+    for (let i = 0; i < h.vapors.length; i++) {
+      expect(h.vapors[i]!.sOffset).toBeGreaterThan(0);
+      if (i > 0) expect(h.vapors[i]!.sOffset).toBeGreaterThan(h.vapors[i - 1]!.sOffset);
+    }
+    // Latest bolt head rides directly ON the body's current curved position.
+    const lastBolt = h.bolts[h.bolts.length - 1]!;
+    expect(lastBolt.to.y).toBeCloseTo(y, 2);
+    expect(lastBolt.to.z).toBeCloseTo(z, 2);
     expect(st.visibleLength).toBeGreaterThan(15);
     expect(h.waves.length).toBeGreaterThan(0);
     expect(h.hoops.length).toBe(h.waves.length);
@@ -211,23 +250,26 @@ describe('KneeTrailPool emitter rules', () => {
     const stopped = h.pool.stats();
     expect(stopped.emittingSlots).toBe(0);
     expect(stopped.lastStopReason).toBe('speed');
-    // Already-drawn vapor stays alive while fading naturally.
+    // Already-emitted wake stays active while fading naturally.
     expect(stopped.activeSlots).toBe(1);
     expect(stopped.visibleLength).toBeGreaterThan(0);
 
+    const boltsAfterStop = h.bolts.length;
+    const vaporAfterStop = h.vapors.length;
     const smokeAfterStop = h.smokes.length;
     const ringsAfterStop = h.waves.length;
-    // Advance past vaporLife: no new smoke/rings, trail fades out and releases slot.
+    // Advance past vaporLinger: no new emission, slot releases cleanly.
     for (let i = 0; i < 70; i++) {
       h.step(dt, 1.0);
     }
+    expect(h.bolts.length).toBe(boltsAfterStop);
+    expect(h.vapors.length).toBe(vaporAfterStop);
     expect(h.smokes.length).toBe(smokeAfterStop);
     expect(h.waves.length).toBe(ringsAfterStop);
     expect(h.pool.stats().activeSlots).toBe(0);
-    expect(h.draws[h.draws.length - 1]!.count).toBe(0);
   });
 
-  it('stops emitting immediately on wall splat while existing vapor fades naturally', () => {
+  it('stops emitting immediately on wall/ground impact while existing torn wake fades naturally', () => {
     const h = makeHarness();
     const body = fakeChar();
     const dt = 1 / 60;
@@ -248,6 +290,8 @@ describe('KneeTrailPool emitter rules', () => {
     expect(st.activeSlots).toBe(1);
     expect(st.lastStopReason).toBe('splat');
 
+    const boltsBefore = h.bolts.length;
+    const vaporsBefore = h.vapors.length;
     const ringsBefore = h.waves.length;
     const smokeBefore = h.smokes.length;
     // Even if body moves afterwards, no more emission occurs.
@@ -256,6 +300,8 @@ describe('KneeTrailPool emitter rules', () => {
       h.setPos(body, 0, 1.0, z);
       h.step(dt, 1.0);
     }
+    expect(h.bolts.length).toBe(boltsBefore);
+    expect(h.vapors.length).toBe(vaporsBefore);
     expect(h.waves.length).toBe(ringsBefore);
     expect(h.smokes.length).toBe(smokeBefore);
     expect(h.pool.stats().visibleLength).toBeGreaterThan(0);
@@ -300,6 +346,8 @@ describe('KneeTrailPool emitter rules', () => {
     expect(h.pool.stats().emittingSlots).toBe(1);
     expect(h.waves).toHaveLength(0);
     expect(h.hoops).toHaveLength(0);
+    expect(h.bolts.length).toBeGreaterThan(0);
+    expect(h.vapors.length).toBeGreaterThan(0);
     expect(h.smokes.length).toBeGreaterThan(0);
     expect(h.pool.stats().visibleLength).toBeGreaterThan(10);
   });
@@ -318,7 +366,6 @@ describe('KneeTrailPool emitter rules', () => {
     }
     expect(h.pool.stats().activeSlots).toBeLessThanOrEqual(KNEE_TRAIL.slots);
     expect(h.pool.stats().emittingSlots).toBeLessThanOrEqual(KNEE_TRAIL.slots);
-    expect(h.draws[h.draws.length - 1]!.count).toBeLessThanOrEqual(KNEE_TRAIL.slots * KNEE_TRAIL.pointsPerSlot);
   });
 
   it('follows the severed upper torso on mid-flight waist split and ignores non-torso limb severs', () => {
@@ -340,7 +387,7 @@ describe('KneeTrailPool emitter rules', () => {
     h.pool.onLimb(body, { root: armRoot } as unknown as SeveredLimb, armMask);
     h.setPos(body, 0, 1.0, -2.0);
     h.step(dt, 1.0);
-    expect(h.draws[h.draws.length - 1]!.lastZ).toBeCloseTo(-2.0, 2);
+    expect(h.bolts[h.bolts.length - 1]!.to.z).toBeCloseTo(-2.0, 2);
 
     // Waist split (mask[B.chest] === 1): must switch to severed torso limb.
     const torsoScene = new THREE.Scene();
@@ -352,8 +399,8 @@ describe('KneeTrailPool emitter rules', () => {
     h.pool.onLimb(body, { root: torsoRoot } as unknown as SeveredLimb, torsoMask);
     h.setPos(body, 0, 1.0, -2.5); // pelvis moves separately
     h.step(dt, 1.0);
-    expect(h.draws[h.draws.length - 1]!.lastX).toBeCloseTo(0.5, 2);
-    expect(h.draws[h.draws.length - 1]!.lastZ).toBeCloseTo(-3.2, 2);
+    expect(h.bolts[h.bolts.length - 1]!.to.x).toBeCloseTo(0.5, 2);
+    expect(h.bolts[h.bolts.length - 1]!.to.z).toBeCloseTo(-3.2, 2);
   });
 });
 
