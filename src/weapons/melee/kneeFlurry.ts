@@ -67,8 +67,8 @@ export const KNEE_FLURRY_BLINK_STREAK_S = 0.12;
 /** Small FOV punch (degrees) and duration (s) applied on the Knee Flurry blink (no camera roll). */
 export const KNEE_FLURRY_BLINK_FOV_PUNCH = 5.5;
 export const KNEE_FLURRY_BLINK_FOV_S = 0.18;
-/** Existing catalog sound ID for the slow-mo-exempt blink whoosh. */
-export const KNEE_FLURRY_BLINK_SOUND = 'katana_dash' as const;
+/** Catalog sound ID for the slow-mo-exempt Knee Flurry blink teleport. */
+export const KNEE_FLURRY_BLINK_SOUND = 'ninja_teleport' as const;
 export {
   KNEE_FLURRY_DROP_STAIN_RATE,
   KNEE_FLURRY_STAIN_CAP,

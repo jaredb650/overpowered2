@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
+import { KNEE_BEAT_LEVEL, lookup } from '../../audio/catalog';
 import { humanoidRig } from '../../characters/rig';
 import type { AudioSystem, Ctx, DamageInfo, GoreSystem, HeldSliceTarget, PlayOptions } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
@@ -935,9 +936,16 @@ describe('Katana Knee Flurry', () => {
     expect(h.blinkStreaks[0]!.from.distanceTo(oldEye)).toBeLessThan(1e-4);
     expect(h.blinkStreaks[0]!.to.distanceTo(h.player.eye)).toBeLessThan(1e-4);
     expect(h.blinkStreaks[0]!.duration).toBeCloseTo(KNEE_FLURRY_BLINK_STREAK_S, 5);
+    expect(KNEE_FLURRY_BLINK_SOUND).toBe('ninja_teleport');
+    const blinkDef = lookup(KNEE_FLURRY_BLINK_SOUND);
+    expect(blinkDef?.file).toBe('ninja_teleport.mp3');
+    expect(blinkDef?.exempt).toBe(true);
+    expect(blinkDef?.keepStart).toBe(true);
+    expect(KNEE_BEAT_LEVEL.blink).toBeLessThanOrEqual(KNEE_BEAT_LEVEL.hit);
     const whoosh = h.plays.find(p => p.id === KNEE_FLURRY_BLINK_SOUND);
     expect(whoosh).toBeDefined();
     expect(whoosh!.options.unaffectedByTime).toBe(true);
+    expect(whoosh!.options.position).toBeUndefined();
   });
 
   it('never puts the player inside a wall right behind the ideal spot, rotating 30° toward the approach side first, then nearest free, then staying put', () => {

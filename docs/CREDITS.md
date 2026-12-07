@@ -289,6 +289,7 @@ Approved and supplied by the owner from their own library. On 2026-11-07 the own
 | `kick_kill_grunt_1.mp3`, `kick_kill_grunt_2.mp3` | kickKill Grunt.mp3, kickKill Grunt2.mp3 (2026-12-06), mixed down to mono, levelled, start kept | The owner's own | The owner's own sound |
 | `knee_first_hit.mp3` | firstHit.wav (2026-12-06), mixed down to mono 44.1 kHz 160 kbit/s, levelled below clipping, start kept | The owner's own | The owner's own sound |
 | `knee_slowmo_undo.mp3` | slowmoUndo.wav (2026-12-06), mixed down to mono 44.1 kHz 160 kbit/s, levelled below clipping, start kept | The owner's own | The owner's own sound |
+| `ninja_teleport.mp3` | ninja_teleport.mp3 (2026-12-07), owner-supplied mono 44.1 kHz 160 kbit/s MP3 (2.69 s), start kept untouched (`keepStart: true`), levelled by the game's loudness meter (`KNEE_BEAT_LEVEL.blink = 0.85`) | The owner's own | The owner's own sound |
 
 ## Burn sounds (owner-supplied, 2026-12-02)
 
