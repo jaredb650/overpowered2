@@ -1037,7 +1037,7 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
 `impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
-`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 23 moves are in `DONE` with 0
 breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
 
 - **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
@@ -1045,6 +1045,14 @@ breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job 
   shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
   skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
   (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
+- **Light ground kicks** (`lightKick`, `lightSideL`, `lightSideR`; `kicks/ground.ts`, `LIGHT_KICK` / `LIGHT_SIDE` in
+  `melee/kickData.ts`): the faster, shorter-commitment jab counterparts to the Sparta kick and roundhouse (not yet wired in
+  `Kick.ts`). `lightKick` (225 ms, `impactAt` 74 ms, `lightKickAnim`) chambers low right, snaps sole-first to belly height at
+  low centre (0.95 m forward, knee below the picture), stops dead on a miss or bounces 0.05 m back and settles 0.02 m short on
+  a hit, then recoils straight back. `lightSideL` / `lightSideR` (250 ms, `impactAt` 83 ms, `lightSwingAnim`, mirrored to under
+  1 mm) cut instep-first along a plane tilted 28 degrees down from the strike side through hip height and exit off the bottom
+  edge by 113 ms on a miss. All three use reduced camera cues, FOV punch, shake and higher-pitched quieter `kick_swing` /
+  `kick_hit` cues under the standard law-8 caps and pass all nine laws.
 - **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
   and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.

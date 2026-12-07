@@ -42,6 +42,7 @@ import type { KickFrame, KickOut, LegPose } from './types';
 
 const REWORKED: readonly GroundMove[] = [
   'groundKnee', 'kick', 'backKick', 'roundhouseL', 'roundhouseR', 'slideTackle', 'legSweepL', 'legSweepR', 'hopOver',
+  'lightKick', 'lightSideL', 'lightSideR',
 ];
 
 const newPose = (): LegPose => ({
@@ -90,6 +91,7 @@ describe('ground family kicks', () => {
   it.each([
     ['roundhouseL', 'roundhouseR'],
     ['legSweepL', 'legSweepR'],
+    ['lightSideL', 'lightSideR'],
   ] as const)('%s and %s are mirror images to 1 mm (legs, knees, toes, dip and cues)', (left, right) => {
     const TL = timesOf(left);
     const TR = timesOf(right);
@@ -166,6 +168,14 @@ describe('ground family kicks', () => {
     const r0 = sample('roundhouseL', timesOf('roundhouseL').impactAt, -1, 0);
     const rHi = sample('roundhouseL', timesOf('roundhouseL').impactAt, -1, 0.28);
     expect(rHi.R.ankle.y - r0.R.ankle.y).toBeCloseTo(0.28, 3);
+
+    const lk0 = sample('lightKick', timesOf('lightKick').impactAt, -1, 0);
+    const lkHi = sample('lightKick', timesOf('lightKick').impactAt, -1, 0.2);
+    expect(lkHi.R.ankle.y - lk0.R.ankle.y).toBeCloseTo(0.2, 3);
+
+    const ls0 = sample('lightSideL', timesOf('lightSideL').impactAt, -1, 0);
+    const lsHi = sample('lightSideL', timesOf('lightSideL').impactAt, -1, 0.2);
+    expect(lsHi.R.ankle.y - ls0.R.ankle.y).toBeCloseTo(0.2, 3);
   });
 
   it('backKick is lower than Sparta kick and shoves further out after hit load', () => {
@@ -219,5 +229,56 @@ describe('ground family kicks', () => {
     expect(screenFrac).toBeGreaterThanOrEqual(0.80);
     // Slides off the lower-right corner by 0.32 s.
     expect(carryNdcX).toBeGreaterThan(1.2);
+  });
+
+  it('the light kicks are lighter than the heavy ones', () => {
+    const lkT = timesOf('lightKick');
+    const kT = timesOf('kick');
+    const lsT = timesOf('lightSideL');
+    const rhT = timesOf('roundhouseL');
+
+    expect(lkT.duration).toBeLessThanOrEqual(kT.duration - 0.09);
+    expect(lsT.duration).toBeLessThanOrEqual(rhT.duration - 0.09);
+    expect(lkT.impactAt).toBeLessThan(kT.impactAt);
+    expect(lsT.impactAt).toBeLessThan(rhT.impactAt);
+
+    const lkImp = sample('lightKick', lkT.impactAt, -1);
+    const kImp = sample('kick', kT.impactAt, -1);
+    expect(lkImp.R.ankle.y).toBeLessThanOrEqual(kImp.R.ankle.y - 0.18);
+    expect(lkImp.R.ankle.z).toBeGreaterThanOrEqual(kImp.R.ankle.z + 0.06);
+
+    const lsImp = sample('lightSideL', lsT.impactAt, -1);
+    const rhImp = sample('roundhouseL', rhT.impactAt, -1);
+    expect(lsImp.R.ankle.y).toBeLessThanOrEqual(rhImp.R.ankle.y - 0.15);
+
+    for (let i = 0; i <= 48; i++) {
+      const t = (i / 48) * lkT.duration;
+      const out = sample('lightKick', t, -1);
+      expect(out.R.ankle.z).toBeGreaterThanOrEqual(-0.955);
+    }
+
+    const lsAfterStart = lsT.impactAt + 0.035;
+    for (let i = 0; i <= 48; i++) {
+      const t = lsAfterStart + (i / 48) * (lsT.duration - lsAfterStart);
+      const out = sample('lightSideL', t, -1);
+      expect(out.R.ankle.y).toBeLessThan(-0.554 * (-out.R.ankle.z));
+    }
+    const rhAfter = sample('roundhouseL', rhT.impactAt + 0.035, -1);
+    expect(rhAfter.R.ankle.y).toBeGreaterThan(-0.554 * (-rhAfter.R.ankle.z));
+    expect(rhAfter.R.ankle.y).toBeLessThan(0.554 * (-rhAfter.R.ankle.z));
+    expect(Math.abs(rhAfter.R.ankle.x)).toBeLessThan(0.887 * (-rhAfter.R.ankle.z));
+
+    const lkM = measure('lightKick');
+    const kM = measure('kick');
+    expect(lkM.camPitch).toBeLessThanOrEqual(0.45 * kM.camPitch);
+    expect(lkM.camRoll).toBeLessThanOrEqual(0.45 * kM.camRoll);
+    expect(lkM.fovSum).toBeLessThanOrEqual(0.45 * kM.fovSum);
+    expect(lkM.extendPath).toBeLessThan(kM.extendPath - 0.15);
+
+    const lsM = measure('lightSideL');
+    const rhM = measure('roundhouseL');
+    expect(lsM.camYaw).toBeLessThanOrEqual(0.45 * rhM.camYaw);
+    expect(lsM.camRoll).toBeLessThanOrEqual(0.45 * rhM.camRoll);
+    expect(lsM.fovSum).toBeLessThanOrEqual(0.45 * rhM.fovSum);
   });
 });

@@ -502,6 +502,9 @@ export type SwordMove = 'light1' | 'light2' | 'light3' | 'windup' | 'block' | 'h
 /** First-person leg strikes triggered on F, selected dynamically from movement state and directional input. */
 export type KickMove =
   | 'kick'
+  | 'lightKick'
+  | 'lightSideL'
+  | 'lightSideR'
   | 'stomp'
   | 'diveKick'
   | 'flyingSideKick'
