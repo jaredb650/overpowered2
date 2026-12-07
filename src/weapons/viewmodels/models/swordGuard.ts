@@ -34,6 +34,9 @@ export const COCK: Pose = [0.109, -0.476, -1.21, 1.69, 0.406, -1.02];
 /** Reference parry end pose (hilt at (-0.34, -0.36, -0.98), tip aimed into crosshair, both shoulder caps off-screen). */
 export const PARRY: Pose = [-0.34, -0.36, -0.98, 0.437, -0.381, 0.72];
 
+/** Quick-tap parry check pose (parryWhiff): HOME guard angle, nearer and lower, flat to the eye covering crosshair's left. */
+export const CHECK: Pose = [0.10, -0.42, -1.05, 1.66, 0.43, -1.02];
+
 /**
  * The seven whole-arm guard positions. Both hands stay locked to `gripR`/`gripL` on the hilt; moving the hilt drives
  * the full arm IK into distinct high, hanging, low, left, right, cross, and home guards.
@@ -100,12 +103,18 @@ const SWIPE_TOTAL_S = SWIPE_DUR_S + SWIPE_HOLD_S + SWIPE_RETURN_S;
 const PARRY_HOLD_S = 0.12;
 const PARRY_TOTAL_S = 0.28;
 
+/** Quick-tap parry whiff timing (shares of 220 ms): 0..50 up to CHECK, 50..110 dead still (glint at 50 & 66), 110..220 return. */
+const WHIFF_UP = 50 / 220;
+const WHIFF_GLINT2 = 66 / 220;
+const WHIFF_HOLD = 110 / 220;
+
 /** 40 Hz blade ring at 1 degree amplitude, dying away during hold. */
 const RING_OMEGA = 40 * Math.PI * 2;
 const RING_AMP = 1.0 * DEG2RAD;
 
 /** Deflect fan looks (exact spec colours and lifetimes). */
 const BLOCK_FAN: SmearLook = { color: [1.8, 1.8, 1.7], life: 0.09, width: 0.96, bright: 1.0 };
+const WHIFF_FAN: SmearLook = { color: [1.8, 1.8, 1.7], life: 0.09, width: 0.96, bright: 0.5 };
 const SWIPE_FAN: SmearLook = { color: [2.0, 2.0, 1.9], life: 0.09, width: 1.0, bright: 1.15 };
 const PARRY_FAN_TAIL: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 0.45 };
 const PARRY_FAN_MID: SmearLook = { color: [2.4, 2.2, 1.8], life: 0.14, width: 1.0, bright: 0.85 };
@@ -174,6 +183,10 @@ const releaseFrom = new Float64Array(6);
 const renderedPose = new Float64Array(COCK);
 let hasRendered = false;
 
+let whiffP = -1;
+let whiffFanDone = false;
+let whiffGlint = 0;
+
 let lastDeflectN = 0;
 let lastParry = -1;
 let deflectSeq = 0;
@@ -196,12 +209,20 @@ export function getActiveGuardId(): GuardId {
   return currentGuard;
 }
 
+/** Returns whether the Instinct guard (`windup`) is currently holding (false during `parryWhiff`). */
+export function isGuardHolding(): boolean {
+  return holding;
+}
+
 function resetState(a: Anim): void {
   holding = false;
   lastRaiseP = 0;
   glintStage = 0;
   releaseT = RELEASE_S;
   hasRendered = false;
+  whiffP = -1;
+  whiffFanDone = false;
+  whiffGlint = 0;
   lastDeflectN = a.deflect.n;
   lastParry = a.parry;
   deflectSeq = 0;
@@ -246,6 +267,17 @@ function emitGlint(smear: SwordSmear, now: number, at: THREE.Vector3, size: numb
   smearClock.t = now - leadS;
   smear.glint(at, size, ms);
   smearClock.t = now;
+}
+
+/** Emits a crisp traveling glint along the blade at `stage` (0..1 fraction from guard to tip). Used by load and whiff. */
+export function bladeGlintRun(a: Anim, pose: ArrayLike<number>, stage: number): void {
+  syncModelAndClock(a);
+  const smear = getSmear(a);
+  if (!smear) return;
+  const f = clamp(stage);
+  const size = 0.11 + 0.02 * f;
+  const ms = f >= 0.9 ? 55 : 48;
+  emitGlint(smear, a.time, bladePointAt(pose, f, _glintPt), size, ms, 0.008);
 }
 
 function mixLinear(out: Float64Array, a: ArrayLike<number>, b: ArrayLike<number>, t: number): void {
@@ -513,12 +545,58 @@ function emitJumpFan(
   }
 }
 
+/**
+ * Quick-tap RMB parry whiff (`parryWhiff`, 220 ms): 0..50 ms `from` -> `CHECK` (out-cubic, one dim white fan on frame 0),
+ * 50..110 ms dead still at `CHECK` (glint at 50 ms & 66 ms), 110..220 ms `CHECK` -> `rest` (inOut). Never sets `a.charge`
+ * or `holding` so it cannot be mistaken for the Instinct guard.
+ */
+export function whiffClip(a: Anim, cur: Float64Array, from: Float64Array, rest: Pose): void {
+  syncModelAndClock(a);
+  if (whiffP < 0 || a.swingP < whiffP - 1e-6) {
+    whiffFanDone = false;
+    whiffGlint = 0;
+  }
+  whiffP = a.swingP;
+  const p = clamp(a.swingP);
+
+  if (!whiffFanDone) {
+    whiffFanDone = true;
+    const smear = getSmear(a);
+    if (smear) {
+      poseToBlade(from, _rootA, _tipA);
+      poseToBlade(CHECK, _rootB, _tipB);
+      emitJumpFan(smear, from, CHECK, _rootA, _tipA, _rootB, _tipB, WHIFF_FAN);
+    }
+  }
+
+  if (p < WHIFF_UP) {
+    mixPose(cur, from, CHECK, outCubic(p / WHIFF_UP));
+  } else if (p < WHIFF_HOLD) {
+    for (let i = 0; i < 6; i++) cur[i] = CHECK[i]!;
+    if (!deflectActive) {
+      if (whiffGlint < 1) {
+        bladeGlintRun(a, cur, 0.50);
+        whiffGlint = 1;
+      }
+      if (whiffGlint < 2 && p >= WHIFF_GLINT2) {
+        bladeGlintRun(a, cur, 0.95);
+        whiffGlint = 2;
+      }
+    }
+  } else {
+    mixPose(cur, CHECK, rest, inOut((p - WHIFF_HOLD) / (1 - WHIFF_HOLD)));
+  }
+}
+
 /** Triggers a one-frame whole-arm guard snap (or parry / 3rd-block swipe) and emits its fan (and parry glint). */
 function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: boolean): void {
   const smear = getSmear(a);
+  // A second shot parried while the first parry reaction is still playing: the hilt is already at PARRY, so take
+  // the whole-arm guard block path with gold PARRY_FAN_EDGE and star glint (Section 4.5).
+  const chainedParry = parry && deflectActive && deflectParry;
   deflectSeq++;
   deflectActive = true;
-  deflectParry = parry;
+  deflectParry = parry && !chainedParry;
   deflectSwipe = false;
   swipeFanEmitted = false;
   deflectT = 0;
@@ -533,7 +611,7 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
     havePrev = true;
   }
 
-  if (parry) {
+  if (deflectParry) {
     // Parry: 150-degree golden-white arc starting from whatever position the arms are currently in,
     // ending with the hilt punched forward-left (both shoulder caps off-screen) and the blade aimed into the crosshair.
     _prevHilt.set(prevPose[0]!, prevPose[1]!, prevPose[2]!);
@@ -590,11 +668,12 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
   poseToBlade(deflectPose, _rootB, _tipB);
 
   if (smear) {
-    emitJumpFan(smear, prevPose, deflectPose, _rootA, _tipA, _rootB, _tipB, BLOCK_FAN);
+    emitJumpFan(smear, prevPose, deflectPose, _rootA, _tipA, _rootB, _tipB, chainedParry ? PARRY_FAN_EDGE : BLOCK_FAN);
+    if (chainedParry) emitGlint(smear, a.time, _cutP, 0.30, 135, 0.016);
   }
 
   // Every third block adds a fast 1-2 frame edge-leading swipe from the new guard position through the cut point.
-  if (deflectSeq % 3 === 0) {
+  if (!chainedParry && deflectSeq % 3 === 0) {
     deflectSwipe = true;
     swipeCutP.copy(_cutP);
     buildSwipeEndPose(swipeEndPose, deflectPose, GUARD_META[nextGuard]);
@@ -608,6 +687,7 @@ function triggerDeflect(a: Anim, px: number, py: number, pz: number, parry: bool
  */
 export function blockOverlay(a: Anim, cur: Float64Array): void {
   syncModelAndClock(a);
+  if (a.swing !== 'parryWhiff') whiffP = -1;
 
   const d = a.deflect;
   const newDeflect = d.n !== lastDeflectN;
@@ -626,8 +706,8 @@ export function blockOverlay(a: Anim, cur: Float64Array): void {
     if (deflectActive) deflectT += a.dt;
   }
 
-  // A left-click swing or other move cancels any lingering deflect return.
-  if (a.swing !== 'windup' && !newDeflect && !legacyBlock) {
+  // An attack playing cancels any lingering deflect return; rest (`null`), Instinct guard (`windup`), and `parryWhiff` keep it.
+  if (a.swing !== null && a.swing !== 'windup' && a.swing !== 'parryWhiff' && !newDeflect && !legacyBlock) {
     deflectActive = false;
     currentGuard = 'home';
   }

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../../core/math';
 import { DevFlags } from '../../core/devflags';
 import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../../core/contracts';
-import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
+import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordLoad, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
 import { inQuad, outBack, outCubic } from './curves';
 import { Anim, HandCtl, ironsUp, movedSight, type BladeContact, type ModLook, type Tuple3, type ViewDef } from './def';
@@ -426,6 +426,7 @@ export class Rig implements ViewmodelRig {
     this.a.charge = 0;
     this.a.spinRate = 0;
     this.a.swing = null;
+    this.a.load = null;
     this.a2.sinceFire = 99;
     this.a2.heat = 0;
     this.holstered = false;
@@ -487,6 +488,7 @@ export class Rig implements ViewmodelRig {
     a.reloadFromEmpty = false;
     a.sinceCycle = 99;
     a.swing = null;
+    a.load = null;
     a.parry = -1;
     a.bladeHeat = 0;
     a.contact = -1;
@@ -521,6 +523,7 @@ export class Rig implements ViewmodelRig {
     this.a.reloadShells = 0;
     this.a.reloadFromEmpty = false;
     this.a.swing = null;
+    this.a.load = null;
     this.legs.cancelKick();
   }
 
@@ -594,9 +597,30 @@ export class Rig implements ViewmodelRig {
       return;
     }
     a.swing = move;
+    a.load = null;
     a.swingP = 0;
     a.swingSeconds = Math.max(seconds, 0.05);
     a.impact = clamp(impact);
+    a.contact = -1;
+    this.swingClock = 0;
+    this.swingLag = 0;
+    this.dragLeft = 0;
+  }
+
+  /** Holds the katana in the load stance of a heavy (`dir`), or lets go of it (`null`: back to rest). */
+  load(dir: SwordLoad | null): void {
+    const a = this.a;
+    if (dir === null) {
+      if (a.swing === 'load') a.swing = null;
+      a.load = null;
+      return;
+    }
+    if (a.swing === 'load' && a.load === dir) return;
+    a.swing = 'load';
+    a.load = dir;
+    a.swingSeconds = 1;
+    a.swingP = 0;
+    a.impact = 0;
     a.contact = -1;
     this.swingClock = 0;
     this.swingLag = 0;
@@ -612,7 +636,7 @@ export class Rig implements ViewmodelRig {
     a.contact = 0;
     a.contactKind = kind;
     const drag = this.def?.drag?.[kind];
-    if (!drag || !a.swing || a.swing === 'windup' || this.swingClock >= 1) return;
+    if (!drag || !a.swing || a.swing === 'windup' || a.swing === 'load' || this.swingClock >= 1) return;
     this.dragShare = clamp(drag[0]);
     this.dragLeft = Math.max(0, drag[1]) / 1000;
   }
@@ -635,6 +659,7 @@ export class Rig implements ViewmodelRig {
 
   kick(move: KickMove, seconds: number, variant?: number): void {
     this.a.swing = null;
+    this.a.load = null;
     this.legs.kick(move, seconds, variant);
   }
 
@@ -1144,7 +1169,7 @@ export class Rig implements ViewmodelRig {
       }
       a.swingP = this.swingClock - this.swingLag;
       if (a.contact >= 0) a.contact += dt;
-      if (a.swing !== 'windup' && this.swingClock >= 1 + a.recover / a.swingSeconds) a.swing = null;
+      if (a.swing !== 'windup' && a.swing !== 'load' && this.swingClock >= 1 + a.recover / a.swingSeconds) a.swing = null;
     }
     if (a.parry >= 0) {
       a.parry += dt / a.parrySeconds;
