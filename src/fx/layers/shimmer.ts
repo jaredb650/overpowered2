@@ -105,9 +105,23 @@ void main() {
 
   if (kind > 2.5) {
     // A ring across a round's path, or a pulse facing the eye. The quad is its final size; the front grows inside it.
+    // When kind == 3 and aQ.w < 0, held-hoop mode eases out over -aQ.w s, holds full size, and smoothstep-fades across life.
     vec4 view;
     vec2 su = vec2(1.0, 0.0);
     vec2 sv = vec2(0.0, 1.0);
+    bool held = kind < 3.5 && aQ.w < 0.0;
+    float pX = k;
+    float wY = 0.0;
+    if (held) {
+      float expand = -aQ.w;
+      float effExpand = expand <= 0.001 ? 0.0 : expand;
+      float ge = effExpand <= 0.0 ? 1.0 : clamp(age / effExpand, 0.0, 1.0);
+      float invE = 1.0 - ge;
+      float growHeld = 1.0 - invE * invE * invE;
+      float hk = clamp((age - effExpand) / max(life - effExpand, 0.001), 0.0, 1.0);
+      pX = 1.0 - hk * hk * (3.0 - 2.0 * hk);
+      wY = max(growHeld, 1e-4);
+    }
     if (kind < 3.5) {
       vec3 nrm = aQ.xyz;
       vec3 toCam = normalize(cameraPosition - aP.xyz);
@@ -129,9 +143,9 @@ void main() {
     vViewZ = view.z;
     gl_Position = projectionMatrix * view;
     vUv = position.xy;
-    vP = vec4(k, aS.z, kind, seed);
+    vP = vec4(pX, aS.z, kind, seed);
     vQ = vec4(su, sv);
-    vW = vec2(aS.x, 0.0);
+    vW = vec2(aS.x, wY);
     return;
   }
 
@@ -210,22 +224,36 @@ void main() {
       glint = (ripple * 0.55 + x * 0.35) * mask * vP.y;
       mask = smoothstep(0.0, 0.25, mask);
     } else {
-      float grow = 1.0 - (1.0 - k) * (1.0 - k);
+      bool held = vW.y > 0.0;
+      float grow = held ? vW.y : (1.0 - (1.0 - k) * (1.0 - k));
+      float fade = held ? k : (1.0 - k);
       float rr = r / max(grow, 1e-3);
-      float band = (1.0 - smoothstep(0.0, 0.2, abs(rr - 0.84))) * step(rr, 1.06);
-      mask = band * (1.0 - k);
+      float halfW = held ? 0.16 : 0.2;
+      float band = (1.0 - smoothstep(0.0, halfW, abs(rr - 0.84))) * step(rr, held ? 1.0 : 1.06);
+      mask = band * fade;
       vec2 dir = vQ.xy * vUv.x + vQ.zw * vUv.y;
       way = dir / max(length(dir), 1e-4);
-      metres = vW.x * grow * 0.55 * vP.y * mask;
-      glint = (rr - 0.84) * 3.0 * mask * vP.y;
+      if (held) {
+        // Liquid shock-ring lens: smooth radial ripple + gentle living shimmer so floor & walls visibly warp like water.
+        float theta = atan(vUv.y, vUv.x);
+        float ripple = 1.0 + 0.16 * sin(theta * 9.0 + uClock * 4.5 + vP.w) + 0.09 * sin(theta * 17.0 - uClock * 6.5);
+        float wave = sin((rr - 0.84) / halfW * 3.14159);
+        metres = vW.x * grow * (0.76 * mask + 0.32 * wave * fade * band) * vP.y * ripple;
+        glint = ((rr - 0.84) / halfW * 0.72 + 0.14 * (ripple - 1.0)) * mask * vP.y;
+      } else {
+        metres = vW.x * grow * 0.55 * vP.y * mask;
+        glint = (rr - 0.84) * 3.0 * mask * vP.y;
+      }
     }
     // Too near the eye it would fill the screen.
     mask *= smoothstep(0.2, 0.6, depth);
+    float maxOff = vW.y > 0.0 ? 0.056 : 0.03;
     float share = metres / (uPixelWorld * depth * uRes.y);
-    off = way * clamp(share, -0.03, 0.03) * vec2(uRes.y / uRes.x, 1.0) * uGrabEdge;
+    off = way * clamp(share, -maxOff, maxOff) * vec2(uRes.y / uRes.x, 1.0) * uGrabEdge;
   }
   if (mask <= 0.003) discard;
-  float m = min(mask * 4.0, 1.0) * softFade(vViewZ, soft);
+  float edgeMask = vW.y > 0.0 ? smoothstep(0.0, 0.36, mask) : min(mask * 4.0, 1.0);
+  float m = edgeMask * softFade(vViewZ, soft);
   vec2 uv = gl_FragCoord.xy / uGrabRes;
   vec2 sampleUv = clamp(uv + off, vec2(0.001), uGrabEdge);
   vec3 col = texture2D(uGrab, sampleUv).rgb * (1.0 + glint * 0.12);
@@ -247,7 +275,7 @@ export class ShimmerLayer {
   /** The render call the frame was last copied in, so the two meshes share one copy. */
   private grabbedIn = -1;
 
-  constructor(scene: THREE.Scene, private readonly uniforms: FxUniforms, cap = 24, wakeCap = WAKE_CAP) {
+  constructor(scene: THREE.Scene, private readonly uniforms: FxUniforms, cap = 24, wakeCap = WAKE_CAP, name = 'fx.shimmer') {
     this.ring = new InstanceRing(quad(), cap, ATTRS);
     this.ring.lifeAt = 5;
     this.wake = new InstanceRing(quad(), wakeCap, ATTRS);
@@ -271,8 +299,8 @@ export class ShimmerLayer {
       blendSrc: THREE.OneFactor,
       blendDst: THREE.OneMinusSrcAlphaFactor,
     });
-    this.ring.object = this.mesh(scene, this.ring, 'fx.shimmer');
-    this.wake.object = this.mesh(scene, this.wake, 'fx.shimmerWake');
+    this.ring.object = this.mesh(scene, this.ring, name);
+    this.wake.object = this.mesh(scene, this.wake, `${name}Wake`);
   }
 
   private mesh(scene: THREE.Scene, ring: InstanceRing, name: string): THREE.Mesh {
@@ -371,6 +399,80 @@ export class ShimmerLayer {
     d[o + 9] = ny;
     d[o + 10] = nz;
     d[o + 11] = 0;
+  }
+
+  /**
+   * A held ring of bent air that eases out to `radius` over `expand` s, holds full size, and smoothstep-fades across `life`.
+   */
+  heldHoop(
+    x: number, y: number, z: number, nx: number, ny: number, nz: number,
+    radius: number, birth: number, life: number, expand: number, strength: number,
+  ): void {
+    const d = this.wake.data;
+    const o = this.wake.alloc(birth + life);
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = z;
+    d[o + 3] = birth;
+    d[o + 4] = radius;
+    d[o + 5] = life;
+    d[o + 6] = strength;
+    d[o + 7] = SHIMMER_KIND.ring;
+    d[o + 8] = nx;
+    d[o + 9] = ny;
+    d[o + 10] = nz;
+    d[o + 11] = -Math.max(expand, 0.001);
+  }
+
+  /**
+   * Shortens every live wake hoop tagged with `tag` so it fades smoothly to 0 over `fadeDuration` s from `now`,
+   * preserving its current expanded radius and refraction strength with no pop. Never prolongs past current death.
+   */
+  fadeTag(tag: number, now: number, fadeDuration: number): number {
+    if (tag <= 0) return 0;
+    const dur = Math.max(fadeDuration, 0.001);
+    const d = this.wake.data;
+    const deaths = this.wake.deaths;
+    return this.wake.forEachTag(tag, (slot, o) => {
+      const death = deaths[slot]!;
+      if (death <= now) return false;
+      const kind = d[o + 7]!;
+      if (kind < 2.5 || kind >= 3.5) return false;
+      const birth = d[o + 3]!;
+      const life = d[o + 5]!;
+      if (life <= 0) return false;
+      const age = Math.max(0, now - birth);
+      const fadeLife = Math.min(dur, death - now);
+      if (fadeLife <= 0) return false;
+
+      const radius = d[o + 4]!;
+      const strength = d[o + 6]!;
+      const enc = d[o + 11]!;
+      let curGrow = 1;
+      let curFade = 1;
+      if (enc < 0) {
+        const expand = -enc;
+        const effExpand = expand <= 0.001 ? 0 : expand;
+        const ge = effExpand <= 0 ? 1 : Math.min(age / effExpand, 1);
+        const invE = 1 - ge;
+        curGrow = Math.max(1 - invE * invE * invE, 0.35);
+        const holdLife = Math.max(life - effExpand, 0.001);
+        const hk = Math.min(Math.max((age - effExpand) / holdLife, 0), 1);
+        curFade = 1 - hk * hk * (3 - 2 * hk);
+      } else {
+        const k = Math.min(age / life, 1);
+        curGrow = Math.max(1 - (1 - k) * (1 - k), 0.35);
+        curFade = 1 - k;
+      }
+
+      d[o + 3] = now;
+      d[o + 4] = radius * curGrow;
+      d[o + 5] = fadeLife;
+      d[o + 6] = strength * curFade;
+      d[o + 11] = -0.0005;
+      deaths[slot] = now + fadeLife;
+      return true;
+    });
   }
 
   /** The same ring facing the eye: a thump where a round lands. */

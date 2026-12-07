@@ -37,10 +37,12 @@ export const KICK_BURST = {
   ringLife: 0.12,
   ringBand: 0.14,
   ringAlpha: 0.55,
-  /** Flying-knee slow-mo air ring (real time): ease-out expand (s), total held life (s), alpha, and post-F blink fade (s). */
+  /** Flying-knee slow-mo air ring (real time): ease-out expand (s), total held life (s), hairline band/alpha, refraction strength, and post-F blink fade (s). */
   slowRingExpand: 0.35,
   slowRingLife: 1.5,
-  slowRingAlpha: 0.65,
+  slowRingBand: 0.02,
+  slowRingAlpha: 0.08,
+  slowRingRefract: 0.85,
   slowRingBlinkFade: 0.3,
   /** Dust knots in the puff, their speed (m/s, at scale 1) and life (s). */
   dust: 9,
@@ -62,6 +64,7 @@ export const KICK_BURST_RECORDS = 1 + KICK_BURST.dust + 1 + Math.ceil(KICK_BURST
 const POP = hot(0xe8edf2, 1);
 const DUST = [hot(0x9aa3ad, 0.95), hot(0xb9c1ca, 0.95), hot(0xd6dde4, 0.95)] as const;
 const RING = hot(0xe4eef8, 1.5);
+const SLOW_RING = hot(0xdce8f4, 1);
 const GRIT = hot(0x8e979f, 0.85);
 
 /** The burst's books: this frame's count and when each live burst was born (`KICK_BURST_CAP` slots). */
@@ -132,21 +135,29 @@ export function kickBurst(core: FxCore, point: THREE.Vector3, dir: THREE.Vector3
     s.add(x, y, z, (dx + _t.x * ca + _b.x * sa) * v, (dy + _t.y * ca + _b.y * sa) * v, (dz + _t.z * ca + _b.z * sa) * v, rand(-1.2, 1.2));
   }
   // The ring of air: a thin disc square to the kick, eased out to its radius in 0.12 s on normal kicks.
-  // Under extreme slow-mo (0.01x flying-knee beat), run the shock ring on real time: ease out to full radius
-  // over 0.35 s, then hold and fade smoothly across the 1.5 s beat so it frames the F prompt (and fades out
-  // over 0.3 s on F blink via `fadeImpactRings`).
+  // Under extreme slow-mo (0.01x flying-knee beat), run a real-time water-like refraction hoop paired with a
+  // faint hairline edge ring: eases out over 0.35 s, holds and fades across 1.5 s (or over 0.3 s on F blink).
   const realRing = core.ctx.time.scale <= 0.1;
+  const rx = x + dx * 0.1;
+  const ry = y + dy * 0.1;
+  const rz = z + dz * 0.1;
+  const ringR = KICK_BURST.ringRadius * k;
   if (realRing) {
+    // Peak refraction band in ShimmerLayer sits at rr = 0.84, so radius / 0.84 aligns its crest with ringR.
+    core.realShimmer.heldHoop(
+      rx, ry, rz, dx, dy, dz, ringR / 0.84,
+      core.realNow, KICK_BURST.slowRingLife, KICK_BURST.slowRingExpand, KICK_BURST.slowRingRefract,
+    );
     core.realWaves.add(
-      x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.slowRingAlpha,
+      rx, ry, rz, dx, dy, dz, SLOW_RING, KICK_BURST.slowRingAlpha,
       core.realNow, KICK_BURST.slowRingLife,
-      KICK_BURST.ringRadius * k, KICK_BURST.ringBand, -KICK_BURST.slowRingExpand, 0.3,
+      ringR, KICK_BURST.slowRingBand, -KICK_BURST.slowRingExpand, 0.3,
     );
   } else {
     core.waves.add(
-      x + dx * 0.1, y + dy * 0.1, z + dz * 0.1, dx, dy, dz, RING, KICK_BURST.ringAlpha,
+      rx, ry, rz, dx, dy, dz, RING, KICK_BURST.ringAlpha,
       now, KICK_BURST.ringLife,
-      KICK_BURST.ringRadius * k, KICK_BURST.ringBand, 1, 0.3,
+      ringR, KICK_BURST.ringBand, 1, 0.3,
     );
   }
   // Grit: a few bits thrown on along the kick, falling to the floor.

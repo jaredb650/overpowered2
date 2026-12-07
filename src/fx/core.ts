@@ -80,6 +80,8 @@ export class FxCore {
   /** Active Knee Flurry shared floor-stain budget across path streaks, airborne drops, and piece landings. */
   flurryStains: FlurryStainBudget | null = null;
   readonly shimmer: ShimmerLayer;
+  /** Real-time screen-space refraction (flying-knee slow-mo impact hoop on wall time while world is at 0.01x). */
+  readonly realShimmer: ShimmerLayer;
   /** The travelling walls of pressure waves (a thermobaric rocket, a fuel-air bomb). */
   readonly walls: ShockWallLayer;
   /** Real-time shockwave walls (flying knee boom): expand on wall time even while world time is frozen at 0.01x. */
@@ -146,6 +148,7 @@ export class FxCore {
     this.slashes = new SlashLayer(scene, u);
     this.realSlashes = new SlashLayer(scene, { ...u, uTime: u.uTimeReal }, 24);
     this.shimmer = new ShimmerLayer(scene, u);
+    this.realShimmer = new ShimmerLayer(scene, { ...u, uTime: u.uTimeReal }, 4, 8, 'fx.realShimmer');
     this.walls = new ShockWallLayer(scene, u);
     this.realWalls = new ShockWallLayer(scene, { ...u, uTime: u.uTimeReal }, 6);
     this.hose = new HoseLayer(scene, u);
@@ -234,6 +237,7 @@ export class FxCore {
     u.uDepthRes.value.set(image.width, image.height);
     this.smoke.enableSoftDepth();
     this.shimmer.enableSoftDepth();
+    this.realShimmer.enableSoftDepth();
     this.walls.enableSoftDepth();
     this.realWalls.enableSoftDepth();
     this.warm();
@@ -266,6 +270,7 @@ export class FxCore {
     this.slashes.ring.warm();
     this.realSlashes.ring.warm();
     this.shimmer.warm();
+    this.realShimmer.warm();
     this.walls.ring.warm();
     this.realWalls.ring.warm();
     this.hose.warm();
@@ -304,6 +309,7 @@ export class FxCore {
       u.uDepthRes.value.set(image.width, image.height);
       this.smoke.enableSoftDepth();
       this.shimmer.enableSoftDepth();
+      this.realShimmer.enableSoftDepth();
       this.walls.enableSoftDepth();
       this.realWalls.enableSoftDepth();
     }
@@ -325,6 +331,7 @@ export class FxCore {
     this.slashes.sync(now);
     this.realSlashes.sync(this.realNow);
     this.shimmer.sync(now, cam);
+    this.realShimmer.sync(this.realNow, cam);
     this.walls.sync(now);
     this.realWalls.sync(this.realNow);
     this.hose.sync();
@@ -393,10 +400,13 @@ export class FxCore {
     return killed;
   }
 
-  /** Smoothly fades out real-time impact shock rings tagged with `tag` over `fadeDuration` seconds. */
+  /** Smoothly fades out real-time impact shock rings and refraction hoops tagged with `tag` over `fadeDuration` seconds. */
   fadeImpactRings(tag: number, fadeDuration: number): number {
     if (tag <= 0) return 0;
-    return this.realWaves.fadeTag(tag, this.realNow, fadeDuration);
+    return (
+      this.realWaves.fadeTag(tag, this.realNow, fadeDuration) +
+      this.realShimmer.fadeTag(tag, this.realNow, fadeDuration)
+    );
   }
 
   private setImpactTag(tag: number): void {
@@ -405,6 +415,7 @@ export class FxCore {
     this.puffs.ring.setAllocTag(tag);
     this.streaks.ring.setAllocTag(tag);
     this.realWaves.ring.setAllocTag(tag);
+    this.realShimmer.wake.setAllocTag(tag);
     for (const k in this.chips.rings) this.chips.rings[k as ChipShape].setAllocTag(tag);
   }
 
@@ -442,6 +453,7 @@ export class FxCore {
     this.slashes.ring.clear();
     this.realSlashes.ring.clear();
     this.shimmer.clear();
+    this.realShimmer.clear();
     this.walls.ring.clear();
     this.realWalls.ring.clear();
     this.hose.clear();
