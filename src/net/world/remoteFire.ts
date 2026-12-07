@@ -26,6 +26,7 @@ import type { ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, Projec
 import type { TracerKind } from '../../core/contracts';
 import { SeededRandom, randomInCone, randomInConeExact } from '../../core/math';
 import { TUNING, WEAPONS } from '../../weapons/data';
+import { THROWBACK } from '../../weapons/throwback';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
 import { ROCKET_LASER } from '../../weapons/laser';
@@ -300,10 +301,11 @@ export class RemoteFire implements WorldModule {
    */
   projectile(spec: ProjectileSpec): number {
     const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect' || spec.source === 'sword_parry';
+    const returnedFlash = spec.kind === 'grenade' && spec.source === THROWBACK.flashSource;
     if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready) return 0;
-    if (!this.w.ctx.player.alive && !(this.w.hosting && deflected)) return 0;
+    if (!this.w.ctx.player.alive && !(this.w.hosting && (deflected || returnedFlash))) return 0;
     // A gun's round, a thrown grenade, or a katana-deflected explosive. A call-in's rounds are the call-in's to show (callins.ts).
-    if (!deflected && spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
+    if (!deflected && !returnedFlash && spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
     const event: ProjEvent = { t: 'round', k: spec.kind, src: spec.source, o: point(spec.origin), v: point(spec.velocity) };
     let tag = 0;
     const qvSpecial = quiverSpecial(spec.quiver);
@@ -642,7 +644,8 @@ export class RemoteFire implements WorldModule {
   private drawProjectile(event: ProjEvent): void {
     const kind = event.k as ProjectileSpec['kind'];
     if (!PROJECTILES.includes(kind) || !validVec(event.o) || !validVec(event.v) || typeof event.src !== 'string') return;
-    if (event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && event.src !== 'sword_parry' && !Object.hasOwn(WEAPONS, event.src)) return;
+    const returnedFlash = kind === 'grenade' && event.src === THROWBACK.flashSource;
+    if (!returnedFlash && event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && event.src !== 'sword_parry' && !Object.hasOwn(WEAPONS, event.src)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const spec = this.spec;

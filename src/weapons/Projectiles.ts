@@ -356,6 +356,16 @@ export class Projectiles {
   private readonly deflectBlast: ExplosionSpec = {
     radius: 0, damage: 0, kind: 'rocket', source: 'sword_ricochet', team: 'player', selfDamage: 0,
   };
+  private readonly returnedFlashSpec: ProjectileSpec = {
+    origin: new THREE.Vector3(),
+    velocity: new THREE.Vector3(),
+    kind: 'grenade',
+    team: 'player',
+    damage: 0,
+    source: THROWBACK.flashSource,
+    tracer: 'heavy',
+    explosion: { radius: 0, damage: 0, kind: 'grenade' },
+  };
   private readonly deflectSpec: ProjectileSpec = {
     origin: this.deflectCut,
     velocity: this.deflectVel,
@@ -1354,7 +1364,7 @@ export class Projectiles {
 
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.team !== 'enemy' || p.cosmetic || p.resting) continue;
+      if (!p.live || p.team !== 'enemy' || p.resting || (p.cosmetic && !this.canReturnFlashCopy(p))) continue;
       const horizon = Math.min(seconds, p.life > 0 ? p.life : seconds);
       if (horizon <= 0) continue;
 
@@ -1400,9 +1410,11 @@ export class Projectiles {
       } else {
         this.combat.deflected(p.position, this.lookDir, p.damage, 'parry', p.shooter, p.spawnOrigin);
       }
-      const idx = this.live.indexOf(p);
-      if (idx >= 0) this.retire(idx);
-      else p.live = false;
+      if (!p.thrownBack) {
+        const idx = this.live.indexOf(p);
+        if (idx >= 0) this.retire(idx);
+        else p.live = false;
+      }
       parried++;
     }
 
@@ -1460,6 +1472,7 @@ export class Projectiles {
     isParry: boolean,
     creditOwner: string | null,
   ): void {
+    const flash = p.kind === 'grenade' && isFlashSource(p.source);
     const tank = Projectiles.isTankShell(p);
     let returnTarget: MissileTarget | null = null;
     let aimedTarget: EnemyInstance | null = null;
@@ -1471,6 +1484,8 @@ export class Projectiles {
     } else if (tank) {
       tankShellReturnDirection(origin, p.shooter, p.spawnOrigin, forward, this.deflectDir);
       if (p.shooter && p.shooter.alive) returnTarget = p.shooter;
+    } else if (flash) {
+      this.deflectDir.copy(forward);
     } else {
       const outcome = resolveRicochetDirection(this.ctx, origin, forward, this.deflectDir);
       aimedTarget = outcome.target;
@@ -1492,6 +1507,18 @@ export class Projectiles {
     // Step slightly clear of the player's capsule along the launch direction unless blocked by a nearby wall.
     if (!this.solidAhead(origin, this.deflectDir, 0.25)) {
       origin.addScaledVector(this.deflectDir, 0.18);
+    }
+
+    // Flashbangs keep the original grenade, including its thrower and host ID. The blade changes its flight like a kick.
+    if (flash) {
+      this.convertToPlayerGrenade(p, 1, 'slice');
+      p.position.copy(origin);
+      p.velocity.copy(this.deflectVel);
+      p.gravity = homingParry ? 0 : p.gravity;
+      p.target = returnTarget;
+      p.turnRate = homingParry ? KATANA_PARRY.homingTurnRate : 0;
+      this.showReturnedFlash(p);
+      return;
     }
 
     const src = isParry ? 'sword_parry' : 'sword_ricochet';
@@ -1585,7 +1612,7 @@ export class Projectiles {
         cutPoint(p.position, dir, remote.eye, remote.forward, this.remoteDeflectCut);
         this.remoteDeflectFwd.copy(remote.forward);
         this.deflectExplosiveRemote(p, dir, this.remoteDeflectCut, this.remoteDeflectFwd, id, remote.parrying === true);
-        p.live = false;
+        if (!p.thrownBack) p.live = false;
         return true;
       }
     }
@@ -1598,7 +1625,7 @@ export class Projectiles {
     if (guard === 'none') return false;
     p.position.lerp(end, hit.s);
     this.deflectExplosive(p, dir, guard);
-    p.live = false;
+    if (!p.thrownBack) p.live = false;
     return true;
   }
 
@@ -2288,7 +2315,7 @@ export class Projectiles {
       }
       // A Bulwark wall stops a thrown enemy grenade from its front: it goes off on the face, the wall pays for it.
       if (p.team === 'enemy' && this.shieldStop(p, dir, len)) return;
-      if (p.team === 'enemy' && !p.cosmetic && p.explosive && this.deflectGrenadeStep(p, dir, len)) return;
+      if (p.team === 'enemy' && p.explosive && (!p.cosmetic || this.canReturnFlashCopy(p)) && this.deflectGrenadeStep(p, dir, len)) return;
       const hasInto = typeof c.physics.raycastInto === 'function';
       const wall = hasInto
         ? (c.physics.raycastInto(p.position, dir, reach, CG.World, this.wallHit) ? this.wallHit : null)
@@ -2469,6 +2496,23 @@ export class Projectiles {
       this.combat.napalmBurst(p.position, p.velocity, `${p.source}_napalm`, Math.max(12, p.blastRadius), p.cosmetic);
       if (p.cosmetic) return;
     }
+    // Lift the centre off the surface, or every line-of-sight ray starts inside the wall it hit.
+    const at = this.v.copy(p.position);
+    if (normal) at.addScaledVector(normal, 0.15);
+    // The actual position of the grenade is the source of the flash. A guest's accepted return asks the host to bang it.
+    if (isFlashSource(p.source)) {
+      if (isGuest(this.ctx)) {
+        if (p.returnedNet) this.ctx.coop?.world?.flashReturned(p.returnedNet, at);
+      } else {
+        const bang = this.bang;
+        bang.position.copy(at);
+        bang.by = p.thrower;
+        bang.returned = p.thrownBack;
+        this.ctx.events.emit('flashbang:bang', bang);
+      }
+      return;
+    }
+
     const b = this.blastSpec;
     b.radius = p.blastRadius;
     b.damage = p.blastDamage;
@@ -2486,25 +2530,6 @@ export class Projectiles {
     b.throwTag = p.team === 'enemy' && p.blastTag > 0 ? p.blastTag : undefined;
     b.normal = normal;
     b.worldObject = undefined;
-    // Lift the centre off the surface, or every line-of-sight ray starts inside the wall it hit.
-    const at = this.v.copy(p.position);
-    if (normal) at.addScaledVector(normal, 0.15);
-    // A flashbang's light goes off here and now, wherever it got to: kicked, thrown back, batted or shot down (owner, 2026-12-04:
-    // the bang used to be booked at the throw's aim point, so a returned flash still went off at the player's feet).
-    // Host-only: on a co-op guest the only flash that goes off here is one this player sent back, and the host was asked to
-    // bang it for every screen (`flashReturned`, granted only for a return the host said was this player's).
-    if (isFlashSource(p.source)) {
-      if (isGuest(this.ctx)) {
-        if (p.returnedNet) this.ctx.coop?.world?.flashReturned(p.returnedNet, at);
-      } else {
-        const bang = this.bang;
-        bang.position.copy(at);
-        bang.by = p.thrower;
-        bang.returned = p.thrownBack;
-        this.ctx.events.emit('flashbang:bang', bang);
-      }
-    }
-
     if (p.thermobaric || p.blastKind === 'thermobaric') {
       const c = this.ctx;
       const radius = p.blastRadius;
@@ -2775,12 +2800,13 @@ export class Projectiles {
    * Co-op host: a guest sent enemy grenade `netId` back on their screen (`projret`). Theirs flies on from there; the real one
    * here leaves quietly (its copies with it), and the return is told as the host's own would be.
    */
-  returnedByGuest(netId: number, how: GrenadeReturn): boolean {
+  returnedByGuest(netId: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null {
     const p = this.byNetId(netId);
     // Gone already (it went off, a shot set it off), or sent back first by another player: not theirs.
-    if (!p || !p.live || p.cosmetic || p.kind !== 'grenade' || p.team !== 'enemy') return false;
-    announceReturn(this.ctx, how, p.thrower, isFlashSource(p.source), p.position);
-    return this.consumeProjectile(p);
+    if (!p || !p.live || p.cosmetic || p.kind !== 'grenade' || p.team !== 'enemy') return null;
+    const result = { flash: isFlashSource(p.source), thrower: p.thrower };
+    announceReturn(this.ctx, how, result.thrower, result.flash, p.position);
+    return this.consumeProjectile(p) ? result : null;
   }
 
   /**
@@ -2793,7 +2819,8 @@ export class Projectiles {
       const p = this.live[i]!;
       if (!p.live || !p.awaiting || p.returnedNet !== netId) continue;
       p.awaiting = false;
-      if (!ok) p.live = false;
+      if (ok) this.showReturnedFlash(p);
+      else p.live = false;
     }
   }
 
@@ -3113,13 +3140,32 @@ export class Projectiles {
     return count;
   }
 
+  private canReturnFlashCopy(p: Projectile): boolean {
+    return p.kind === 'grenade' && p.netId > 0 && isFlashSource(p.source);
+  }
+
+  /** Co-op: fly the same harmless copy of an approved return on the other screens. */
+  private showReturnedFlash(p: Projectile): void {
+    const world = this.ctx.coop?.world;
+    if (!world || p.awaiting || p.source !== THROWBACK.flashSource || p.fuse <= 0) return;
+    const spec = this.returnedFlashSpec;
+    spec.origin.copy(p.position);
+    spec.velocity.copy(p.velocity);
+    spec.gravity = -p.gravity;
+    spec.fuse = p.fuse;
+    spec.lifetime = p.life;
+    spec.target = p.target;
+    spec.turnRate = p.turnRate;
+    p.tag = world.launched(spec);
+  }
+
   /**
-   * Converts a caught or batted enemy grenade into a live player-owned projectile with safe fuse & lethal player-scale blast,
+   * Converts a caught or batted enemy grenade into a live player projectile with a safe fuse,
    * and says so (`grenade:returned`). A co-op guest's copy: the host is told it was sent back (`projret`), and the host's real
    * one leaves its world quietly and says so there; this player's own goes on from here.
    */
   private convertToPlayerGrenade(p: Projectile, damageMult: number, how: GrenadeReturn): boolean {
-    const flash = p.source === 'flashbang';
+    const flash = isFlashSource(p.source);
     if (p.cosmetic && p.netId) {
       // A co-op guest's copy: the host is asked, and until it answers this one cannot go off (`returnVerdict`).
       this.ctx.coop?.world?.projectileReturned(p.netId, how);
@@ -3127,7 +3173,11 @@ export class Projectiles {
       p.awaiting = true;
       p.awaitLeft = RETURN_WAIT;
       p.netId = 0;
-    } else if (p.team === 'enemy') {
+    } else {
+      if (flash && p.netId) {
+        this.ctx.coop?.world?.projectileGone(p.netId);
+        p.netId = 0;
+      }
       announceReturn(this.ctx, how, p.thrower, flash, p.position);
     }
     p.cosmetic = false;
@@ -3139,19 +3189,13 @@ export class Projectiles {
     p.life = p.fuse + 1;
     p.source = flash ? THROWBACK.flashSource : THROWBACK.fragSource;
     p.explosive = true;
-    if (flash) {
-      // Returned flashbang becomes a concussive shock burst that staggers & hurts nearby enemies.
-      p.blastRadius = 7.5;
-      p.blastDamage = 95 * damageMult;
-      p.blastKind = 'grenade';
-      p.blastScale = 0.7;
-    } else {
+    if (!flash) {
       p.blastRadius = Math.max(p.blastRadius, TUNING.grenade.radius);
       p.blastDamage = Math.max(p.blastDamage, TUNING.grenade.damage) * damageMult;
       p.blastKind = 'grenade';
       p.blastScale = 1.1;
+      p.blastSelf = 0.25;
     }
-    p.blastSelf = 0.25;
     this.visuals.tint(p, 'heavy');
     return flash;
   }
@@ -3198,6 +3242,7 @@ export class Projectiles {
     best.velocity.y += THROWBACK.throwUp;
     best.velocity.addScaledVector(playerVel, TUNING.grenade.inherit);
     best.gravity = Math.abs(TUNING.grenade.gravity);
+    this.showReturnedFlash(best);
 
     return { flash, fuse: best.fuse, distance: bestDist };
   }
@@ -3246,6 +3291,7 @@ export class Projectiles {
     best.velocity.copy(forward).multiplyScalar(speed);
     best.velocity.y += THROWBACK.batUp;
     best.gravity = Math.abs(TUNING.grenade.gravity);
+    this.showReturnedFlash(best);
     return this.end;
   }
 
@@ -3274,6 +3320,7 @@ export class Projectiles {
       p.velocity.copy(dir).multiplyScalar(speed);
       p.velocity.y = 7.5;
       p.gravity = Math.abs(TUNING.grenade.gravity);
+      this.showReturnedFlash(p);
       punted++;
     }
     return punted;

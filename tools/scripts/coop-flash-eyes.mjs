@@ -1,6 +1,5 @@
 // Co-op: a flashbang on a guest, judged by the guest's own eyes, with and without Glare Shutters; and a guest throwing back
-// the copy of an enemy flashbang (the host lets the real one go, tells `grenade:returned`, and the bang goes off down the throw,
-// not at the guest's feet).
+// or parrying an enemy flashbang. The host accepts an in-time return and flashes once at the returned projectile's burst.
 //
 //   node tools/shot.mjs --port <yours> --w 960 --h 540 --wait 500 --timeout 400 --script tools/scripts/coop-flash-eyes.mjs \
 //     --out tools/out/flash-eyes/coop.png
@@ -96,7 +95,68 @@ export default async function (host, { sleep, outDir }) {
     check(out.caught?.flash === true, 'the guest caught the copy of the flashbang', out.caught);
     check(out.after.returned.length === 1 && out.after.returned[0].how === 'throw' && out.after.returned[0].kind === 'flash', 'the host tells grenade:returned (throw, flash) once', out.after);
     check(out.after.bangs.length === 1 && fromGuest[0] > 6, 'one bang, banged by the host where the guest\'s throw went off, not at the guest\'s feet', out.after);
-    check(out.guestEyes.localBang === null && out.guestEyes.hostBangsDrawn === 1, 'the guest fires no bang of its own and is judged by the host\'s one', out.guestEyes);
+    check(out.guestEyes.localBang === null && out.guestEyes.hostBangsDrawn === 1, 'the guest sees the host’s one bang', out.guestEyes);
+
+    await host.evaluate(() => {
+      const { ctx } = window.__op2;
+      window.__returned.length = 0;
+      window.__bangs.length = 0;
+      window.__parryBangs0 = ctx.coop.world.enemyFire.seen.guestBangs;
+    });
+    await guest.evaluate(() => {
+      const { ctx } = window.__op2;
+      window.__ownBang = null;
+      window.__seen0 = ctx.coop.world.warnings.seen.bangs;
+      window.__parryRequests = [];
+      const world = ctx.coop.world;
+      const send = world.projectileReturned.bind(world);
+      world.projectileReturned = (id, how) => { window.__parryRequests.push(how); send(id, how); };
+      ctx.weapons.give('sword');
+      ctx.weapons.switchTo('sword');
+    });
+    await sleep(700);
+    await guest.evaluate(() => window.__op2.ctx.input.simulate('aim', true));
+    await guest.waitForFunction(() => window.__op2.ctx.weapons.guarding, null, { timeout: 10000 });
+    const eyeParry = await guest.evaluate(() => window.__op2.ctx.player.eye.toArray());
+    await host.evaluate(eye => {
+      const { ctx } = window.__op2;
+      const V = ctx.player.position.constructor;
+      ctx.combat.spawnProjectile({ origin: new V(eye[0] + 3.1, eye[1] - 0.35, eye[2]), velocity: new V(-12, 0, 0), kind: 'grenade',
+        team: 'enemy', damage: 0, source: 'flashbang', fuse: 1.4, lifetime: 2.4, thrower: 42,
+        explosion: { radius: 0.5, damage: 0, kind: 'grenade' } });
+    }, eyeParry);
+    await guest.evaluate(() => new Promise(done => {
+      const { ctx } = window.__op2;
+      const t0 = performance.now();
+      const tick = () => {
+        if (ctx.combat.projectiles.active.some(p => p.live && p.cosmetic && p.source === 'flashbang')) {
+          ctx.input.simulate('fire', true);
+          requestAnimationFrame(() => requestAnimationFrame(() => ctx.input.simulate('fire', false)));
+          done();
+          return;
+        }
+        if (performance.now() - t0 > 3000) { done(); return; }
+        requestAnimationFrame(tick);
+      };
+      tick();
+    }));
+    await sleep(2600);
+    out.parry = {
+      host: await host.evaluate(() => ({
+        returns: window.__returned, bangs: window.__bangs, acceptedBangs: window.__op2.ctx.coop.world.enemyFire.seen.guestBangs - window.__parryBangs0,
+      })),
+      guest: await guest.evaluate(() => {
+        const { ctx } = window.__op2;
+        ctx.input.simulate('aim', false);
+        return { requests: window.__parryRequests, localBang: window.__ownBang, hostBangsDrawn: ctx.coop.world.warnings.seen.bangs - window.__seen0 };
+      }),
+    };
+    check(out.parry.guest.requests.join(',') === 'slice', 'guest parry asks the host to return the flash through projret', out.parry);
+    check(out.parry.host.returns.length === 1 && out.parry.host.returns[0].how === 'slice' && out.parry.host.returns[0].kind === 'flash',
+      'host accepts one katana return and keeps it a flashbang', out.parry);
+    check(out.parry.host.acceptedBangs === 1 && out.parry.host.bangs.length === 1 && out.parry.host.bangs[0][0] - eyeParry[0] > 6
+      && out.parry.guest.hostBangsDrawn === 1 && out.parry.guest.localBang === null,
+    'one accepted katana flash goes off downrange on both screens', out.parry);
 
     // Late: the guest's link is slow (700 ms), the host's flash has a short fuse. The guest sends its copy back, but the host's
     // goes off first: one bang (the host's, where its grenade was), the guest's return refused, its grenade gone without a bang.

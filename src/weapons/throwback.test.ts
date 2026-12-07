@@ -1,7 +1,13 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import type { Ctx } from '../core/contracts';
+import type { GrenadeReturn } from '../core/gameplay';
+import type { AiWorld } from '../enemies/aiWorld';
+import { Outpost } from '../enemies/outpost';
+import type { Soldier } from '../enemies/outpost/soldier';
 import { Combat } from './Combat';
+import { SWORD } from './data';
+import { makeRange } from './testkit';
 import { THROWBACK, isThrowbackSource, safeThrowbackFuse, throwbackPriority, type IncomingGrenade } from './throwback';
 
 function makeThrowbackCtx() {
@@ -227,38 +233,6 @@ describe('Grenade Throwback & Deflection', () => {
     expect(combat.listIncomingGrenades(eye, THROWBACK.warnRange, threats)).toBe(0);
   });
 
-  it('converts returned enemy flashbangs into concussive player blasts that trigger Return to Sender', () => {
-    const { ctx, combat, callout, award, aliveEnemy } = makeThrowbackCtx();
-    // Place enemy right along the thrown flashbang's landing zone (within 7.5 m blast radius).
-    aliveEnemy.position.set(0, 0, -24);
-    aliveEnemy.center.set(0, 1, -24);
-
-    combat.spawnProjectile({
-      origin: new THREE.Vector3(0, 1.2, -2.5),
-      velocity: new THREE.Vector3(0, 0, 0),
-      kind: 'grenade',
-      team: 'enemy',
-      damage: 0,
-      source: 'flashbang',
-      fuse: 0.3,
-    });
-
-    const res = combat.throwBackGrenade(new THREE.Vector3(0, 1.65, 0), new THREE.Vector3(0, 0, -1), new THREE.Vector3(), 1);
-    expect(res).not.toBeNull();
-    expect(res!.flash).toBe(true);
-    expect(res!.fuse).toBeGreaterThanOrEqual(THROWBACK.minFuse);
-
-    // Advance until fuse detonates and verify player-team explosion triggers RETURN TO SENDER!
-    for (let i = 0; i < 15; i++) combat.update();
-    const expCalls = (ctx.fx.explosion as ReturnType<typeof vi.fn>).mock.calls;
-    expect(expCalls.length).toBe(1);
-    const detAt = expCalls[0]![0] as THREE.Vector3;
-    expect(detAt.y).toBeLessThan(3);
-    expect(detAt.z).toBeLessThan(-12);
-    expect(callout).toHaveBeenCalledWith('RETURN TO SENDER');
-    expect(award).toHaveBeenCalledWith(THROWBACK.bonusScore, 'RETURN TO SENDER', expect.any(THREE.Vector3));
-  });
-
   it('baseball-bats live enemy grenades with melee swings and punts multiple grenades with Frame stomp', () => {
     const { combat } = makeThrowbackCtx();
 
@@ -329,6 +303,77 @@ function emitted(ctx: Ctx, name: string): Record<string, unknown>[] {
 function enemyGrenade(combat: Combat, source: 'flashbang' | 'frag', at: THREE.Vector3, fuse = 0.6, thrower = 42): void {
   combat.spawnProjectile({ origin: at, velocity: new THREE.Vector3(), kind: 'grenade', team: 'enemy', damage: 0, source, fuse, thrower });
 }
+
+describe('Returning a flashbang through player input', () => {
+  it.each([
+    ['kick', 'kick'],
+    ['throw back', 'throw'],
+    ['katana guard', 'slice'],
+    ['katana parry', 'slice'],
+  ] as const)('%s flashes and dazes a soldier where the projectile goes off', async (action, how) => {
+    const r = await makeRange();
+    r.player.eye.y = 1.65;
+    if (action.startsWith('katana')) {
+      r.weapons.give('sword');
+      r.weapons.switchTo('sword');
+      r.run(0.5);
+      r.input.simulate('aim', true);
+      r.run(0.35 + SWORD.windup.parryWindow + 0.15);
+      expect(r.weapons.guarding).toBe(true);
+    }
+    const lights = vi.fn();
+    r.ctx.render = { lights: { flash: lights }, post: { chromatic() {} } } as unknown as Ctx['render'];
+    const w = { ctx: r.ctx, now: 1, director: { clearLine: () => true } } as unknown as AiWorld;
+    const playerFlash = vi.fn(() => false);
+    const soldier = (uid: number, x: number, z: number) => ({
+      e: { uid, position: new THREE.Vector3(x, 0, z), yaw: -Math.PI / 2 },
+      fighting: true,
+      injuries: { concussedUntil: 0 },
+    });
+    const nearPlayer = soldier(42, 1, -1);
+    const downrange = soldier(7, 2, -20);
+    const outpost: Outpost = Object.assign(Object.create(Outpost.prototype), {
+      w, soldiers: [nearPlayer, downrange], dazed: 0, clearLine: () => true, suppression: { flash: playerFlash },
+    });
+    r.ctx.events.on('flashbang:bang', bang => outpost.bang(bang.position, nearPlayer as unknown as Soldier, bang.returned));
+
+    const returns: unknown[] = [];
+    const bangs: { position: THREE.Vector3; returned: boolean; by: number }[] = [];
+    r.ctx.events.on('grenade:returned', result => returns.push(result));
+    r.ctx.events.on('flashbang:bang', bang => bangs.push({ ...bang, position: bang.position.clone() }));
+    const katana = how === 'slice';
+    const grenadeAt = new THREE.Vector3(0, katana ? 1 : 0.3, -2);
+    r.combat.spawnProjectile({
+      origin: grenadeAt, velocity: new THREE.Vector3(0, 0, katana ? 16 : 0),
+      kind: 'grenade', team: 'enemy', damage: 0, source: 'flashbang', fuse: 0.75, thrower: 42,
+      explosion: { radius: 0.5, damage: 0, kind: 'grenade' },
+    });
+    if (action === 'kick') r.tap('melee');
+    if (action === 'throw back') r.tap('grenade');
+    if (action === 'katana parry') r.tap('fire');
+    r.run(0.45);
+
+    expect(returns).toEqual([expect.objectContaining({ how, kind: 'flash', thrower: 42 })]);
+    const p = r.combat.projectiles.active.find(p => p.source === THROWBACK.flashSource)!;
+    expect(p).toBeDefined();
+    expect(p.position.z).toBeLessThan(-4);
+    expect(bangs).toHaveLength(0);
+    while (p.fuse > 1 / 60 && p.live) r.run(1 / 60);
+    const landing = p.position.clone();
+    expect(landing.z).toBeLessThan(-12);
+    expect(landing.distanceTo(grenadeAt)).toBeGreaterThan(10);
+    downrange.e.position.copy(landing).add(new THREE.Vector3(2, -landing.y, 0));
+    r.run(1);
+
+    expect(bangs).toEqual([{ position: landing, returned: true, by: 42 }]);
+    expect(lights).toHaveBeenCalledExactlyOnceWith(landing, 0xffffff, 18, 12, 0.25);
+    expect(downrange.injuries.concussedUntil - w.now).toBeGreaterThan(4);
+    expect(nearPlayer.injuries.concussedUntil).toBe(0);
+    expect(playerFlash).not.toHaveBeenCalled();
+    expect(r.player.damage).toHaveLength(0);
+    expect(r.record.explosions).toBe(0);
+  });
+});
 
 describe('A flashbang goes off where the grenade does (owner, 2026-12-04)', () => {
   it('thrown back, its bang is far down the throw, and the return is told as `throw` with its thrower', () => {
@@ -494,9 +539,9 @@ describe('Co-op: a guest sending an enemy grenade back', () => {
       const copy = liveGrenade(side.combat);
       copy.cosmetic = true;
       copy.netId = 9;
-      const asked: { id: number; how: string }[] = [];
+      const asked: { id: number; how: GrenadeReturn }[] = [];
       const world = {
-        projectileReturned: (id: number, how: string) => asked.push({ id, how }),
+        projectileReturned: (id: number, how: GrenadeReturn) => asked.push({ id, how }),
         flashReturned: (id: number, at: THREE.Vector3) => told.push({ from: g, id, at: at.clone() }),
         projectileShot: vi.fn(), projectileGone: vi.fn(), landed: vi.fn(), launched: () => 0, projectile: () => 0, blast: vi.fn(),
       };
@@ -507,7 +552,7 @@ describe('Co-op: a guest sending an enemy grenade back', () => {
     const deliver = (g: number) => {
       const side = sides[g]!;
       const ask = side.asked.shift()!;
-      side.combat.returnVerdict(ask.id, host.combat.returnProjectile(ask.id, ask.how as 'throw'));
+      side.combat.returnVerdict(ask.id, host.combat.returnProjectile(ask.id, ask.how) !== null);
     };
     return { host, sides, told, deliver };
   }

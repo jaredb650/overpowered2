@@ -88,7 +88,7 @@ export class EnemyFire {
   /** Guest: what has been drawn, for the browser proofs. */
   readonly seen = { projectiles: 0, rays: 0, flashes: 0, sounds: 0, gone: 0, guestBangs: 0 };
   /** Host: enemy grenades a guest sent back and was given, by number, until their flash is told (`gbang`). */
-  private readonly granted = new Map<number, string>();
+  private readonly granted = new Map<number, { from: string; thrower: number }>();
   private depth = 0;
   private shots: WireShot[] | null = null;
   private readonly gathered: WireShot[] = [];
@@ -129,10 +129,10 @@ export class EnemyFire {
     });
     w.router.host('projret', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how)) return;
-      const ok = !w.life(from).down
-        && (w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): boolean }).returnProjectile?.(value.id, value.how) === true;
-      if (ok) this.grant(value.id, from);
-      this.w.send({ t: 'projok', id: value.id, ok: ok ? 1 : 0 }, from);
+      const combat = w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null };
+      const result = w.life(from).down ? null : combat.returnProjectile?.(value.id, value.how);
+      if (result?.flash) this.grant(value.id, from, result.thrower);
+      this.w.send({ t: 'projok', id: value.id, ok: result ? 1 : 0 }, from);
     });
     w.router.guest('projok', value => {
       if (!finite(value.id, 1, 0xffffffff)) return;
@@ -140,10 +140,12 @@ export class EnemyFire {
     });
     w.router.host('gbang', (value, from) => {
       // Only a flash the host gave this guest, and only once: one grenade, one bang.
-      if (!finite(value.id, 1, 0xffffffff) || !validVec(value.at) || this.granted.get(value.id) !== from) return;
+      if (!finite(value.id, 1, 0xffffffff) || !validVec(value.at)) return;
+      const grant = this.granted.get(value.id);
+      if (!grant || grant.from !== from) return;
       this.granted.delete(value.id);
       this.seen.guestBangs++;
-      w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: 0, returned: true });
+      w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: grant.thrower, returned: true });
     });
     w.router.guest('efx', value => this.fxIn(value));
   }
@@ -332,8 +334,8 @@ export class EnemyFire {
   }
 
   /** Host: grenade `id` is guest `from`'s now (`projret` honoured); kept until its flash is told (`gbang`), the newest 32. */
-  private grant(id: number, from: string): void {
-    this.granted.set(id, from);
+  private grant(id: number, from: string, thrower: number): void {
+    this.granted.set(id, { from, thrower });
     if (this.granted.size > 32) this.granted.delete(this.granted.keys().next().value!);
   }
 

@@ -1,12 +1,11 @@
-// What an enemy flashbang does to the player in each of six cases: a real soldier throws a real flashbang at the player's feet,
-// and the player faces it, turns away, stands behind a wall, kicks it, throws it back or runs. Logs where and when it went off,
-// how far that was from the player's eyes, and the white-out it gave (strength 0..1 and seconds).
+// A soldier throws a live flashbang. Measure player blindness and the actual burst position, including when the player returns it.
+// The return cases press melee or grenade, or hold the katana guard, with a soldier downrange.
 //
-//   FLASH_CASES=face,away,cover,kick,throw,run node tools/shot.mjs --port 5299 --url "/?contract=outpost&autostart=1&dev=1" \
+//   FLASH_CASES=face,away,cover,kick,throw,katana,run node tools/shot.mjs --port 5299 --url "/?contract=outpost&autostart=1&dev=1" \
 //     --script tools/scripts/flash-eyes.mjs --out tools/out/flash-eyes/probe.png --wait 500 --timeout 170
 //
 // FLASH_SHUTTERS=1 fits the eye-protection hardware first. FLASH_SHOTS=1 photographs each case at its worst.
-const cases = (process.env.FLASH_CASES ?? 'face,away,cover,kick,throw,run').split(',');
+const cases = (process.env.FLASH_CASES ?? 'face,away,cover,kick,throw,katana,run').split(',');
 const shutters = process.env.FLASH_SHUTTERS === '1';
 const photos = process.env.FLASH_SHOTS === '1';
 
@@ -19,6 +18,10 @@ export default async function probe(page, h) {
   const setup = await page.evaluate(async shutters => {
     const { ctx } = window.__op2;
     const o = ctx.enemies.outpost;
+    const updateEnemy = ctx.enemies.updateEnemy.bind(ctx.enemies);
+    ctx.enemies.updateEnemy = (enemy, dt) => {
+      if (enemy !== window.__defender) updateEnemy(enemy, dt);
+    };
     window.__ctx = ctx;
     window.__o = o;
     ctx.player.maxHealth = ctx.player.health = 1e5;
@@ -36,12 +39,14 @@ export default async function probe(page, h) {
       window.__log.push({ kind: 'white', at: at.toArray().map(n => +n.toFixed(2)), d: +p.eye.distanceTo(at).toFixed(2), t: +ctx.time.elapsed.toFixed(2), hit, strength: +(sup.last ? sup.last.strength : sup.blind).toFixed(3), seconds: +(sup.last ? sup.last.seconds : sup.blindSeconds ?? 0).toFixed(2), dazed: o.dazed ?? null });
       return hit;
     };
-    // Where the grenade itself went off.
-    const explode = ctx.combat.explode.bind(ctx.combat);
-    ctx.combat.explode = (at, spec) => {
-      if (/flash/.test(spec.source)) window.__log.push({ kind: 'grenade', source: spec.source, at: at.toArray().map(n => +n.toFixed(2)), d: +ctx.player.eye.distanceTo(at).toFixed(2), t: +ctx.time.elapsed.toFixed(2) });
-      return explode(at, spec);
-    };
+    ctx.events.on('flashbang:bang', b => {
+      const defender = o.soldiers.find(s => s.e === window.__defender);
+      window.__log.push({
+        kind: 'bang', at: b.position.toArray().map(n => +n.toFixed(2)), returned: b.returned,
+        d: +ctx.player.eye.distanceTo(b.position).toFixed(2), t: +ctx.time.elapsed.toFixed(2),
+        daze: defender ? +(defender.injuries.concussedUntil - o.w.now).toFixed(2) : null,
+      });
+    });
     // The contract with chatter: what a return says (absent before this branch).
     ctx.events.on('grenade:returned', r => window.__log.push({ kind: 'returned', how: r.how, thrower: r.thrower, grenade: r.kind, pos: r.pos.toArray().map(n => +n.toFixed(2)) }));
     let fitted = false;
@@ -68,7 +73,7 @@ export default async function probe(page, h) {
     return at.toArray();
   }, { x, z, yaw });
 
-  const throwAtPlayer = (ahead = 1.2, from = [10, 0]) => page.evaluate(({ ahead, from }) => {
+  const throwAtPlayer = (ahead = 1.2, from = [10, 0], guard = false) => page.evaluate(({ ahead, from, guard }) => {
     const { ctx } = window.__op2;
     const o = window.__o;
     const p = ctx.player;
@@ -87,7 +92,7 @@ export default async function probe(page, h) {
     s.throwAt.copy(p.position);
     s.throwAt.x += -Math.sin(p.yaw) * ahead;
     s.throwAt.z += -Math.cos(p.yaw) * ahead;
-    s.throwAt.y = p.position.y + 0.1;
+    s.throwAt.y = guard ? p.eye.y - 0.5 : p.position.y + 0.1;
     s.sees = false;
     window.__log.length = 0;
     window.__thrownAt = ctx.time.elapsed;
@@ -96,7 +101,20 @@ export default async function probe(page, h) {
     window.__from = e.position.clone();
     ctx.enemies.withdraw?.(e);
     return { soldier: at.toArray().map(n => +n.toFixed(1)), target: s.throwAt.toArray().map(n => +n.toFixed(2)) };
-  }, { ahead, from });
+  }, { ahead, from, guard });
+
+  const addDefender = () => page.evaluate(() => {
+    const { ctx } = window.__op2;
+    const o = ctx.enemies.outpost;
+    const at = ctx.player.position.clone();
+    at.x += 10;
+    ctx.world.nav.nearest(at, 2, at);
+    o.formSquad(1, at);
+    const e = ctx.enemies.spawn('trooper', at);
+    e.yaw = -Math.PI / 2;
+    e.char.root.rotation.y = e.yaw;
+    window.__defender = e;
+  });
 
   // Waits until the live enemy grenade is within `reach` of the eye and (if asked) on the floor, then runs `act` in the page.
   const whenNear = (reach, act) => page.evaluate(({ reach, act }) => new Promise(done => {
@@ -108,27 +126,10 @@ export default async function probe(page, h) {
       if (n > 0 && pool[0].distance <= reach && pool[0].position.y < ctx.player.eye.y) {
         const before = pool[0].position.toArray().map(v => +v.toFixed(2));
         const fuse = +pool[0].fuse.toFixed(2);
-        let result = null;
-        const p = ctx.player;
-        if (act === 'kick') {
-          // A kick's own reach and speed (weapons/melee/Kick.ts: batGrenade with KICK.grenadeReach 3.4 m, 38 m/s).
-          const to = pool[0].position.clone().sub(p.eye).normalize();
-          p.yaw = Math.atan2(-to.x, -to.z);
-          p.pitch = Math.asin(Math.max(-1, Math.min(1, to.y)));
-          const fwd = p.forward.clone();
-          // The kick goes back toward the thrower, the player looking a little down at it (a kick goes down the view).
-          const back = window.__from.clone().sub(p.position).setY(0).normalize();
-          fwd.copy(back); fwd.y = -0.25; fwd.normalize();
-          result = !!ctx.combat.batGrenade(p.eye, fwd, 3.4, undefined, undefined, 'kick');
-          if (result) ctx.events.emit('player:punt', { position: pool[0].position.clone() });
-        } else if (act === 'throw') {
-          const back = window.__from.clone().sub(p.position).setY(0).normalize();
-          p.yaw = Math.atan2(-back.x, -back.z);
-          p.pitch = 0.12;
-          result = ctx.combat.throwBackGrenade(p.eye, p.forward, p.velocity, 1);
-        }
-        const alive = ctx.enemies.alive.map(e => +e.position.distanceTo(p.position).toFixed(1));
-        done({ act, at: before, fuse, result, alive, ms: Math.round(performance.now() - t0) });
+        const action = act === 'kick' ? 'melee' : 'grenade';
+        ctx.input.simulate(action, true);
+        requestAnimationFrame(() => requestAnimationFrame(() => ctx.input.simulate(action, false)));
+        done({ act, at: before, fuse, ms: Math.round(performance.now() - t0) });
         return;
       }
       if (performance.now() - t0 > 4000) { done({ act, missed: true }); return; }
@@ -142,13 +143,14 @@ export default async function probe(page, h) {
     return page.evaluate(() => {
       const log = window.__log.slice();
       const white = log.find(x => x.kind === 'white');
-      const grenade = log.find(x => x.kind === 'grenade');
+      const bang = log.find(x => x.kind === 'bang');
       return {
         blinded: white ? white.hit : false,
         strength: white?.hit ? white.strength : 0,
         seconds: white?.hit ? white.seconds : 0,
-        bangAt: white?.at, bangDist: white?.d, bangT: white ? +(white.t - window.__thrownAt).toFixed(2) : null,
-        grenadeAt: grenade?.at, grenadeDist: grenade?.d, grenadeT: grenade ? +(grenade.t - window.__thrownAt).toFixed(2) : null,
+        bangAt: bang?.at, bangDist: bang?.d, bangT: bang ? +(bang.t - window.__thrownAt).toFixed(2) : null,
+        bangs: log.filter(x => x.kind === 'bang').length,
+        defenderDaze: bang?.daze,
         returned: log.filter(x => x.kind === 'returned').map(x => `${x.how}/${x.grenade}/${x.thrower ? 'uid' : 'null'}`).join(',') || null,
         dazed: white?.dazed ?? null,
         log,
@@ -159,6 +161,8 @@ export default async function probe(page, h) {
   const reset = () => page.evaluate(() => {
     const { ctx } = window.__op2;
     const sup = window.__o.suppression;
+    ctx.input.simulate('aim', false);
+    window.__defender = null;
     sup.reset();
     ctx.render.post.flash?.(0xffffff, 0, 0.01);
     for (const e of [...ctx.enemies.alive]) ctx.enemies.withdraw?.(e);
@@ -262,10 +266,26 @@ export default async function probe(page, h) {
         if (g) { g.position.copy(s.throwAt); g.position.y += 0.3; g.velocity.set(0, 0, 0); }
         return { soldier: at.toArray().map(n => +n.toFixed(1)), target: s.throwAt.toArray().map(n => +n.toFixed(2)), moved: !!g };
       }, { wall });
-    } else if (c === 'kick' || c === 'throw') {
+    } else if (['kick', 'throw', 'katana'].includes(c)) {
       await place(SPOT[0], SPOT[1], FACE);
-      r.thrown = await throwAtPlayer(1.2);
-      r.act = await whenNear(c === 'kick' ? 2.6 : 3.6, c);
+      if (c === 'katana') {
+        await page.evaluate(() => {
+          const { ctx } = window.__op2;
+          ctx.player.pitch = 0;
+          ctx.weapons.give('sword');
+          ctx.weapons.switchTo('sword');
+        });
+        await h.sleep(600);
+        await page.evaluate(() => window.__op2.ctx.input.simulate('aim', true));
+        await page.waitForFunction(() => window.__op2.ctx.weapons.guarding, null, { timeout: 5000 });
+      }
+      r.thrown = await throwAtPlayer(c === 'katana' ? 0 : 1.2, [10, 0], c === 'katana');
+      await addDefender();
+      if (c !== 'katana') r.act = await whenNear(c === 'kick' ? 2.6 : 3.6, c);
+      if (photos) {
+        await page.waitForFunction(() => window.__log.some(e => e.kind === 'bang'), null, { timeout: 6000 });
+        await h.shot(`${c}-flash`);
+      }
     } else if (c === 'squad') {
       // Three men 10 m off; one throws; the player throws it back at them. How many are dazed, and for how long.
       await place(SPOT[0], SPOT[1], FACE);
@@ -326,6 +346,11 @@ export default async function probe(page, h) {
     out.cases[c] = r;
   }
   // The table: one line a case.
-  out.table = Object.entries(out.cases).map(([c, r]) => `${c.padEnd(6)} blinded=${r.blinded ? 'yes' : 'no '} strength=${(r.strength ?? 0).toFixed(2)} seconds=${(r.seconds ?? 0).toFixed(2)} bang ${r.bangDist ?? '-'} m from eyes at t=${r.bangT ?? '-'} s; grenade went off ${r.grenadeDist ?? '-'} m away at t=${r.grenadeT ?? '-'} s${r.returned ? ` [event ${r.returned}]` : ''}`);
+  out.table = Object.entries(out.cases).map(([c, r]) => `${c.padEnd(6)} blinded=${r.blinded ? 'yes' : 'no '} strength=${(r.strength ?? 0).toFixed(2)} seconds=${(r.seconds ?? 0).toFixed(2)} bang ${r.bangDist ?? '-'} m from eyes at t=${r.bangT ?? '-'} s; soldier daze ${r.defenderDaze ?? '-'} s${r.returned ? ` [event ${r.returned}]` : ''}`);
+  out.passed = ['kick', 'throw', 'katana'].every((name, i) => {
+    const r = out.cases[name];
+    return !r || (r.bangs === 1 && r.bangDist > 6 && r.defenderDaze > 0 && !r.blinded
+      && r.returned?.startsWith(`${['kick', 'throw', 'slice'][i]}/flash/`));
+  });
   return out;
 }

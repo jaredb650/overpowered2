@@ -1492,8 +1492,8 @@ export class Combat implements CombatSystem {
     if (p && !p.cosmetic) this.projectiles.detonate(p);
   }
 
-  /** Co-op host: a guest sent enemy grenade `netId` back on their screen (net/world/enemyFire.ts `projret`). True: it is theirs. */
-  returnProjectile(netId: number, how: GrenadeReturn): boolean {
+  /** Co-op host: a guest sent enemy grenade `netId` back on their screen (net/world/enemyFire.ts `projret`). Null when refused. */
+  returnProjectile(netId: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null {
     return this.projectiles.returnedByGuest(netId, how);
   }
 

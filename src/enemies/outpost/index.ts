@@ -2218,10 +2218,8 @@ export class Outpost {
 
   /**
    * A flashbang went off at `at`, this frame, wherever it had got to (Projectiles.explode emits `flashbang:bang`): a soldier's
-   * own, or one a player kicked, threw back, batted or shot. Every pair of eyes is judged by the same rules (suppression.ts
-   * `flashStrength`: a wall, distance, which way they look): the player's here, each guest's on their own screen (`bang`
-   * with no delay), and the men's here, as a daze (`injuries.concussedUntil`). On a co-op guest it is that player's own
-   * returned flash: only their own eyes are judged here; the men are the host's.
+   * own, or one a player kicked, threw back, batted or shot. Each soldier's daze depends on distance, facing and cover.
+   * An enemy flash can also blind players, with each co-op guest judging the host's broadcast against their own view.
    */
   bang(at: THREE.Vector3, by: Soldier | null, returned: boolean): void {
     const { ctx } = this.w;
@@ -2230,7 +2228,7 @@ export class Outpost {
     ctx.render.lights.flash(at, 0xffffff, 18, 12, 0.25);
     if (!this.guest()) {
       // Co-op host: it goes off on every screen now, and each player's own eyes decide how blind they go.
-      ctx.coop?.world?.warnings.bang(at, 0);
+      ctx.coop?.world?.warnings.bang(at, 0, returned);
       let first: Soldier | null = null;
       for (const s of this.soldiers) {
         if (!s.fighting) continue;
@@ -2244,6 +2242,6 @@ export class Outpost {
       if (first && !returned) this.comms.talk.flashed(by, first);
     }
     // Co-op: the opening is the blinded player's. The host's own eyes here; a guest says when it was theirs (`told`, 'blind').
-    if (this.suppression.flash(at) && !this.guest()) this.seizeOpening('opening', BLIND_OPENING, { blind: true }, this.own());
+    if (!returned && this.suppression.flash(at) && !this.guest()) this.seizeOpening('opening', BLIND_OPENING, { blind: true }, this.own());
   }
 }

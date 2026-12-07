@@ -145,10 +145,10 @@ A machine gun fires 34-round bursts and swings at 1.15 rad/s, so it walks across
 
 **Flashbang** (reworked 2026-12-04, owner: "if you kick a grenade, or throw a flashbang back, I still get flashed"). The bang
 goes off **where and when the grenade itself explodes**: `Projectiles.explode` emits `flashbang:bang` for a `flashbang` or a
-returned `throwback_flash`, and `OutpostSystem.bang` does the rest. It used to be booked at the throw's aim point when it left
+returned `throwback_flash`, and `Outpost.bang` draws the light and judges eyes. It used to be booked at the throw's aim point when it left
 the soldier's hand (`lob` called `flashbang(_target, fuse)`), so a kicked or thrown-back flash still went off at the player's
 feet on the original fuse. `flashbang(at, fuse, by)` is kept for scripts and probes only.
-Every pair of eyes is judged by the same rules (`suppression.ts`, `flashStrength`): a wall in the way stops it; distance is
+An enemy flash can blind players and daze soldiers. A returned flash only dazes the soldiers. Both use the same rules (`suppression.ts`, `flashStrength`): a wall in the way stops it; distance is
 full to 2 m (`BLIND_NEAR`) and gone at 13 m (`BLIND_RANGE`) on a smoothstep (0.79 at 5 m, 0.17 at 10 m, 0.02 at 12 m);
 where the eyes look scales it by `0.1 + 0.9 * ((cos + 1) / 2)^2`: all of it dead ahead, a third side on, a tenth with the back
 turned (`BACK_TURNED`, was 0.42). Under 0.03 (`FLASH_FLOOR`) it is only heard. Seconds of white are `0.4 + 5.1 * strength`
@@ -169,10 +169,9 @@ Measured (`tools/scripts/flash-eyes.mjs`, a real soldier's throw 10 m off, landi
 The men are judged by exactly the player's rules from their heads (1.6 m up) and their facing (`soldierDaze`): the same strength
 curve, the same floor (`FLASH_FLOOR` 0.03) and the same seconds (`flashSeconds`), as a daze (`injuries.concussedUntil`): up to
 5.5 s full in the face, about 0.9 s with his back to a bang 3 m off (the player's brief haze), nothing where the player would only
-hear it. A flash thrown back into a squad 10 m off dazed all three men for 3 to 4.6 s in the first build (measured before this
-rule went from a 3 s, 0.12-floor scale to the player's; the 95-damage concussive blast of a returned flash comes on top).
-Every thrown or dropped enemy grenade carries its thrower (`ProjectileSpec.thrower`), the one a man drops as he falls or flees too. His own men dazed by his own flash still give "Who threw
-that?" (not when it was thrown back). Being blinded gives the squads an opening, as before.
+hear it. A flash thrown back into a squad can daze the whole group without dealing blast damage.
+Every thrown or dropped enemy grenade carries its thrower (`ProjectileSpec.thrower`). Soldiers dazed by one of their own
+can say "Who threw that?" An enemy flash that blinds a player gives the squads an opening.
 
 ## Fire
 

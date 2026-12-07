@@ -1914,26 +1914,28 @@ Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/model
 - **Reload foley (`data.ts`):** empty reload (1.35 s) retimed to the MP5 lock-back / mag swap / HK slap (`harrow_mag_out` 0.25, `harrow_mag_in` 0.64, `harrow_rack_bolt` 0.81); tactical reload (1.053 s) stays a clean mag swap (`harrow_mag_out` 0.08, `harrow_mag_in` 0.60).
 - **Tests & co-op:** `src/weapons/harrow2.test.ts`, `src/lab/mods.test.ts`, and co-op FX cases (`harrow-short`, `harrow-long`, `harrow-can`, `harrow-bolt`, and since 2026-12-03 `harrow-short-can`, `harrow-sd`, `harrow-switch-sd`) in `tools/scripts/coop-fx-matrix.mjs`.
 
-## Enemy grenades sent back, and where a flash goes off (2026-12-04)
+## Enemy grenades sent back, and where a flash goes off (2026-12-04, updated 2026-12-07)
 
-A live enemy grenade can be sent back four ways (`src/weapons/throwback.ts`, `Projectiles.ts`): grabbed and thrown ([G],
-`throwBackGrenade`), kicked (`Kick.ts` -> `batGrenade(..., 'kick')`, 3.4 m reach, 38 m/s; the Distraint Frame's punt counts as a
-kick), batted by any melee swing (`Melee.ts` -> `batGrenade`, `'slice'`), or shot in mid-air (`Projectiles.detonate`: it goes off
-where it is). Each fires one **`grenade:returned`** `{ how: 'throw' | 'kick' | 'slice' | 'shot', thrower: <enemy uid> | null,
-kind: 'frag' | 'flash', pos }` (`announceReturn`; `pos` is a fresh vector), alone and on the co-op host only (on a guest it does
-nothing): a guest's return reaches the host as `projret` (throw, kick, slice) or `projhit` (shot), and the host fires it
-(`docs/notes/coop.md`, "Projectiles"). The thrower is the enemy's `ProjectileSpec.thrower` (set by `lob` and `dropGrenade` in
-`outpost/weapons.ts`). Before this only the
-kick had an event, `player:punt { position }`, which still fires. The chatter job reads `grenade:returned`.
+[G] grabs a live enemy grenade in reach and throws it (`throwBackGrenade`). A kick bats it at 38 m/s
+(`Kick.ts`, 3.4 m reach), and a Frame punt counts as a kick. A melee swing bats it with `batGrenade`.
+A flash caught by the katana's guard or parry keeps its original grenade and thrower. The guard sends
+it along the player's aim, and a parry uses the sword's return targeting. A grenade shot in mid-air goes
+off where it is.
 
-A flashbang's light goes off where the grenade itself explodes: `Projectiles.explode` emits **`flashbang:bang`** `{ position, by,
-returned }` (payload reused: copy it; host-only, a guest's goes through the host as `gbang`) for `flashbang` and `throwback_flash`;
-`returned` is true for a flash kicked, thrown, batted or shot down, and the Outpost judges every pair of eyes there
-(`docs/notes/outpost.md`, "Flashbang"). A kicked or thrown-back flash 12 m away no longer blinds the player who sent it.
-Tests: `src/weapons/throwback.test.ts` (where it goes off after a kick, a blade, a Frame punt and a cook-off; one bang each),
-`src/enemies/outpost/flash.test.ts`, `src/enemies/outpost/lob.test.ts` (no bang booked at the aim point; the thrower on throws
-and drops), `src/net/world/pack.test.ts` (new wire words appended). Probe: `tools/scripts/flash-eyes.mjs`
-(`FLASH_CASES`, `FLASH_SHUTTERS=1`, `FLASH_SHOTS=1`); the flash over time: `tools/scripts/flash-sheet.mjs` under `tools/sheet.mjs`.
+`grenade:returned` reports `{ how, thrower, kind, pos }` once on the host or in solo play.
+`how` is `throw`, `kick`, `slice` (a melee swing or katana guard or parry), or `shot`.
+`thrower` is the enemy uid or null, `kind` is `frag` or `flash`, and `pos` is a fresh vector from the return.
+The guest asks for the return with `projret` (or `projhit` for a shot). The old `player:punt` event still fires
+on a kick.
+
+`Projectiles.explode` emits `flashbang:bang` with `{ position, by, returned }` at the grenade's burst point.
+Copy the reused position if keeping it. A returned flash gives a white world light and dazes enemies
+in view of it. Players keep their vision and the flash deals zero blast damage. The guest's accepted
+flash goes through the host as `gbang`. See "Flashbang" in `outpost.md` and "Projectiles" in `coop.md`.
+
+`src/weapons/throwback.test.ts` tests the return through the kick, throw, guard and parry controls.
+`tools/scripts/flash-eyes.mjs` has `kick,throw,katana` cases and can capture each burst with `FLASH_SHOTS=1`.
+The flash over time uses `tools/scripts/flash-sheet.mjs` under `tools/sheet.mjs`.
 
 ## The Furrow: the heavy bolt rifle (2026-12-04)
 

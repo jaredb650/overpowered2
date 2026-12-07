@@ -30,7 +30,7 @@ export type WarningEvent =
   /** A shell lands at `at`, `d` seconds from host time `ht`. */
   | { t: 'strike'; at: Vec; d: number; ht: number }
   /** A flashbang goes off at `at`, `d` seconds from host time `ht`. */
-  | { t: 'bang'; at: Vec; d: number; ht: number };
+  | { t: 'bang'; at: Vec; d: number; ht: number; returned?: 1 };
 
 const LASER_MS = 100;
 /** A laser the host stopped telling us about is let go after this long. */
@@ -42,7 +42,7 @@ const pack = (v: THREE.Vector3): Vec => [round(v.x), round(v.y), round(v.z)];
 const finite = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
 
 interface GuestLaser { handle: number; from: THREE.Vector3; to: THREE.Vector3; fromGoal: THREE.Vector3; toGoal: THREE.Vector3; at: number }
-interface Timed { at: number; kind: 'strike' | 'bang'; position: THREE.Vector3 }
+interface Timed { at: number; kind: 'strike' | 'bang'; position: THREE.Vector3; returned: boolean }
 
 export class Warnings implements WorldModule {
   /** Guest: a bang blinded this player. world.ts points it at the note the host's men hear (crowd.ts). */
@@ -84,7 +84,7 @@ export class Warnings implements WorldModule {
       shockFx(w.ctx, at, value.r, value.snd, Math.hypot(p.x - at.x, p.z - at.z));
     });
     w.router.guest('strike', (value, _from, now) => this.later('strike', value.at, value.d, value.ht, now));
-    w.router.guest('bang', (value, _from, now) => this.later('bang', value.at, value.d, value.ht, now));
+    w.router.guest('bang', (value, _from, now) => this.later('bang', value.at, value.d, value.ht, now, value.returned === 1));
   }
 
   private get telegraphs(): Telegraphs | undefined { return this.w.manager.aiWorld?.telegraphs; }
@@ -142,10 +142,10 @@ export class Warnings implements WorldModule {
 
   /**
    * Host: a flashbang goes off at `at` in `fuse` seconds (0: now, where the grenade itself went off; OutpostSystem.bang).
-   * Each player's own eyes decide how blind they go.
+   * Each player judges an enemy flash against their own view. A returned flash only dazes enemies.
    */
-  bang(at: THREE.Vector3, fuse: number): void {
-    if (this.sending) this.w.send({ t: 'bang', at: pack(at), d: round(fuse), ht: hostStamp() });
+  bang(at: THREE.Vector3, fuse: number, returned = false): void {
+    if (this.sending) this.w.send({ t: 'bang', at: pack(at), d: round(fuse), ht: hostStamp(), ...(returned ? { returned: 1 } : {}) });
   }
 
   private spend(): boolean {
@@ -180,10 +180,10 @@ export class Warnings implements WorldModule {
     laser.at = now;
   }
 
-  private later(kind: Timed['kind'], at: Vec, delay: number, stamp: number, now: number): void {
+  private later(kind: Timed['kind'], at: Vec, delay: number, stamp: number, now: number, returned = false): void {
     if (!validVec(at) || !finite(delay, 0, 30) || this.timed.length >= 32) return;
     const left = delay - this.clock.late(stamp, now);
-    this.timed.push({ at: this.w.ctx.time.elapsed + Math.max(0, left), kind, position: new THREE.Vector3(...at) });
+    this.timed.push({ at: this.w.ctx.time.elapsed + Math.max(0, left), kind, position: new THREE.Vector3(...at), returned });
   }
 
   update(now: number): void {
@@ -214,7 +214,7 @@ export class Warnings implements WorldModule {
         ctx.audio.play('grenade_explode', { position: timed.position, pitch: 1.6, volume: 0.8 });
         ctx.render.lights.flash(timed.position, 0xffffff, 18, 12, 0.25);
         // Judged at the host's own blast point, as the host judges its own eyes (OutpostSystem.bang): no lift here.
-        if (this.w.manager.outpost?.suppression.flash(timed.position)) this.onBlinded();
+        if (!timed.returned && this.w.manager.outpost?.suppression.flash(timed.position)) this.onBlinded();
       }
     }
   }

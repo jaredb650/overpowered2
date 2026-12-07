@@ -346,6 +346,20 @@ describe('grenades sent back', () => {
     expect(comms.talk.returns.stats.heard).toBe(before);
   });
 
+  it('a kicked flash uses grenade or flash chatter even if its thrower is gone', () => {
+    const roll = vi.spyOn(Math, 'random').mockReturnValue(0.1);
+    const { heard, rescuer, comms, run } = squadOf();
+    try {
+      expect(comms.talk.returns.returned({ how: 'kick', thrower: null, kind: 'flash', pos: rescuer.e.position })).toBe(true);
+      run(4);
+      const back = heard.find(l => l.kind === 'grenadeBack');
+      expect(back).toBeDefined();
+      expect(back!.text).not.toMatch(/\bfrag\b/i);
+    } finally {
+      roll.mockRestore();
+    }
+  });
+
   it('"With a sword." only when the player who cut it holds a sword', () => {
     for (const held of ['sword', 'shovel']) {
       const roll = vi.spyOn(Math, 'random').mockReturnValue(0.1);

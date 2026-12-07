@@ -36,6 +36,7 @@ import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
 import { AUGER } from './auger';
 import { AUGER_WATCHED, augerWave } from './augerFire';
+import { THROWBACK } from './throwback';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
@@ -797,7 +798,7 @@ export class Watcher {
     spec.cosmetic = true;
     spec.team = 'player';
     // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand; a deflected explosive leaves the cut.
-    spec.visualFrom = thrown || deflected ? undefined : s.muzzle(this.muzzleAt);
+    spec.visualFrom = thrown || deflected || spec.source === THROWBACK.flashSource ? undefined : s.muzzle(this.muzzleAt);
     spec.laser = spec.wired ? this.laser : undefined;
     if (thrown) {
       s.muzzle(this.muzzleAt);
