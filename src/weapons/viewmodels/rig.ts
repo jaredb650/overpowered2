@@ -11,7 +11,7 @@ import { CG, type Ctx, type DamageInfo, type MovePose, type RayHit } from '../..
 import type { CallInId, EnemyInstance, KickMove, KillEvent, ModId, PerkId, PowerupId, ReloadMeta, SwordMove, ViewmodelRig, WeaponId } from '../../core/gameplay';
 import { Arm } from './arms';
 import { inQuad, outBack, outCubic } from './curves';
-import { Anim, HandCtl, ironsUp, movedSight, type ModLook, type Tuple3, type ViewDef } from './def';
+import { Anim, HandCtl, ironsUp, movedSight, type BladeContact, type ModLook, type Tuple3, type ViewDef } from './def';
 import { Kit } from './kit/kit';
 import { VmMaterials } from './kit/materials';
 import { BloodCoat, clearByte, closeness, killBlood, reachByte, VmBloodTuning } from './blood';
@@ -21,6 +21,8 @@ import { LamBeams, ROCKET_LAM_RANGE, type LaserCast } from './lam';
 import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
+import { ExecHands } from './execution';
+import { applyKatanaIaido, type KatanaIaidoView } from './katanaIaido';
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
@@ -30,8 +32,8 @@ import { Spring, Spring3 } from './spring';
  * than the reach most poses ask for, and a true shoulder would slide the whole limb up past the eye as a huge sleeve.
  * From down here an arm always enters from a bottom corner of the screen.
  */
-const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
-const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
+export const SHOULDER_R = new THREE.Vector3(0.42, -0.62, -0.02);
+export const SHOULDER_L = new THREE.Vector3(-0.44, -0.62, -0.02);
 const POLE_R = new THREE.Vector3(0.75, -0.7, 0.1);
 const POLE_L = new THREE.Vector3(-0.55, -0.85, 0.1);
 
@@ -182,8 +184,18 @@ export class Rig implements ViewmodelRig {
   private held = 0;
   private defs: Record<string, ViewDef> = {};
   private def: ViewDef | null = null;
+  /**
+   * A blade's drag after a contact (`contact`): the move's own clock runs on (`swingClock`, what ends it), and `a.swingP`
+   * trails it by `swingLag`, which grows at `dragShare` speed for `dragLeft` seconds and then shrinks to nothing by the end.
+   */
+  private swingClock = 0;
+  private swingLag = 0;
+  private dragLeft = 0;
+  private dragShare = 1;
   private defLeft: ViewDef | null = null;
   private offhand!: Offhand;
+  /** Executions' two-hand layer (execution.ts): owns both arms, gun down, while a scene runs. */
+  execHands!: ExecHands;
   mats!: VmMaterials;
   private readonly anchors: Record<string, THREE.Object3D> = {};
 
@@ -302,6 +314,8 @@ export class Rig implements ViewmodelRig {
   private readonly handCoats: readonly [BloodCoat, BloodCoat] = [new BloodCoat(), new BloodCoat()];
   /** Player time since the rig was made: what the blood dries by. */
   private bloodClock = 0;
+  /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
+  private iaidoView: KatanaIaidoView | null = null;
 
   private lastMag = -1;
   private lastReserve = -1;
@@ -334,6 +348,8 @@ export class Rig implements ViewmodelRig {
     this.armR = new Arm(kit, 1);
     this.armL = new Arm(kit, -1);
     this.root.add(this.armR.mesh, this.armL.mesh);
+    this.execHands = new ExecHands(kit, this.armR, this.armL, SHOULDER_R, SHOULDER_L, POLE_R, POLE_L);
+    this.root.add(this.execHands.root);
 
     this.anchor('pouchL', [-0.3, -0.62, -0.1], [0.4, 0.2, Math.PI]);
     this.anchor('pouchR', [0.34, -0.62, -0.1], [0.4, -0.2, -Math.PI / 2]);
@@ -439,6 +455,7 @@ export class Rig implements ViewmodelRig {
     this.lookCache.clear();
     this.offhand.reset();
     this.legs.cancelKick();
+    this.setKatanaIaido(null);
     this.lastYaw = this.ctx.player.yaw;
     this.lastPitch = this.ctx.player.pitch;
   }
@@ -448,6 +465,7 @@ export class Rig implements ViewmodelRig {
   equip(id: WeaponId, seconds: number): void {
     const def = this.defs[id];
     if (!def) return;
+    if (id !== 'sword') this.setKatanaIaido(null);
     const same = this.def === def;
     if (this.def && !same) this.def.model.root.visible = false;
     // A new gun's twin comes up from below with its draw: after a quick melee's blade too, which has none and takes the hand.
@@ -471,6 +489,10 @@ export class Rig implements ViewmodelRig {
     a.swing = null;
     a.parry = -1;
     a.bladeHeat = 0;
+    a.contact = -1;
+    a.sink = 0;
+    this.swingLag = 0;
+    this.dragLeft = 0;
     a.spinRate = 0;
     this.holstered = false;
     this.holsterRate = 0;
@@ -492,6 +514,7 @@ export class Rig implements ViewmodelRig {
   }
 
   holster(seconds: number): void {
+    this.setKatanaIaido(null);
     this.holstered = true;
     this.holsterRate = 1 / Math.max(seconds, 0.02);
     this.a.reload = -1;
@@ -561,7 +584,8 @@ export class Rig implements ViewmodelRig {
     this.reloadLeft = 0;
   }
 
-  swing(move: SwordMove, seconds: number): void {
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands (`Anim.impact`), 0 on the click. */
+  swing(move: SwordMove, seconds: number, impact = 0): void {
     const a = this.a;
     if (move === 'block') {
       // A parry lands on top of the guard, so it plays as an overlay and the held pose survives it.
@@ -572,11 +596,62 @@ export class Rig implements ViewmodelRig {
     a.swing = move;
     a.swingP = 0;
     a.swingSeconds = Math.max(seconds, 0.05);
+    a.impact = clamp(impact);
+    a.contact = -1;
+    this.swingClock = 0;
+    this.swingLag = 0;
+    this.dragLeft = 0;
   }
 
-  kick(move: KickMove, seconds: number): void {
+  /**
+   * The blade met something in this move: `a.contact` counts from now, and the move drags for the weapon's `drag` numbers
+   * (none set: no drag), then catches up so it ends on time. Animation only: no time is slowed anywhere.
+   */
+  contact(kind: BladeContact): void {
+    const a = this.a;
+    a.contact = 0;
+    a.contactKind = kind;
+    const drag = this.def?.drag?.[kind];
+    if (!drag || !a.swing || a.swing === 'windup' || this.swingClock >= 1) return;
+    this.dragShare = clamp(drag[0]);
+    this.dragLeft = Math.max(0, drag[1]) / 1000;
+  }
+
+  /** A guard deflected a shot at the cut point (`x`, `y`, `z` in view space, metres). Plays the block reaction as `swing('block')` does. */
+  deflect(x: number, y: number, z: number, parry: boolean): void {
+    const d = this.a.deflect;
+    d.n++;
+    d.x = x;
+    d.y = y;
+    d.z = z;
+    d.parry = parry;
+    this.swing('block', 0.16);
+  }
+
+  /** Hides `metres` of blade back from its tip (`Anim.sink`): the part inside a body or the floor. 0 shows it all. */
+  setSink(metres: number): void {
+    this.a.sink = Math.max(0, metres);
+  }
+
+  kick(move: KickMove, seconds: number, variant?: number): void {
     this.a.swing = null;
-    this.legs.kick(move, seconds);
+    this.legs.kick(move, seconds, variant);
+  }
+
+  kickHit(strength: number): void {
+    this.legs.hit(strength);
+  }
+
+  kickAim(metres: number): void {
+    this.legs.setAim(metres);
+  }
+
+  poseExecLeg(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }): void {
+    this.legs.poseExecLeg(side, hip, sole, pole, toe, out);
+  }
+
+  clearExecLeg(): void {
+    this.legs.clearExecLeg();
   }
 
   setCharge(amount: number): void {
@@ -600,6 +675,11 @@ export class Rig implements ViewmodelRig {
 
   setAim(weight: number): void {
     this.aimW = clamp(weight);
+  }
+
+  cancelGrenade(): void {
+    this.offhand.cancelGrenade();
+    this.lastGrenades = this.ctx.weapons.grenades;
   }
 
   muzzle(out: THREE.Vector3, left = false, barrel = 0): THREE.Vector3 {
@@ -665,6 +745,19 @@ export class Rig implements ViewmodelRig {
     );
     _b.applyQuaternion(_q.setFromEuler(_eu));
     return out.copy(_b).add(p.eye).add(camera.position).sub(this.eyeAtUpdate);
+  }
+
+  /**
+   * The inverse of `toWorld`, from the cameras as they stand (call it late, in render `beforeDraw`, where they are final):
+   * a world point to the view-space point drawn on the same pixel at the same depth. Exact at any pair of FOVs.
+   */
+  toView(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 {
+    const { camera, viewCamera } = this.ctx.render;
+    out.copy(world).applyMatrix4(camera.matrixWorldInverse);
+    const k = Math.tan((camera.fov * Math.PI) / 360) / Math.tan((viewCamera.fov * Math.PI) / 360);
+    out.x /= k;
+    out.y /= k;
+    return out.applyMatrix4(viewCamera.matrixWorld);
   }
 
   // --- Events ------------------------------------------------------------------------------------
@@ -744,7 +837,10 @@ export class Rig implements ViewmodelRig {
     _bd.y += T.rain;
     _bd.normalize();
     const def = this.def;
-    if (def) {
+    // In a katana execution the blade in the hands is the scene's own (ExecHands' prop, with its own blood, shaken clean at
+    // the end); the player's sword is put away under it and comes back as it went. During Iaido draw/dash slash, blood STILL
+    // lands on the player's sword BloodCoat so the blade stays bloody afterward.
+    if (def && !(def.id === 'sword' && this.execHands?.owns && !this.execHands.iaidoActive)) {
       let coat = this.coats.get(def.id);
       if (!coat) this.coats.set(def.id, coat = new BloodCoat());
       def.model.root.getWorldQuaternion(_bq).invert();
@@ -766,6 +862,23 @@ export class Rig implements ViewmodelRig {
       _be.copy(_bd).applyQuaternion(_bq);
       this.handCoats[i]!.add(_be.x, _be.y, _be.z, share, now, T.evenShare, Math.random);
     }
+  }
+
+  /** Current blood coverage (0..1) on a weapon's BloodCoat. */
+  weaponBlood(id: WeaponId): number {
+    const coat = this.coats.get(id);
+    return coat ? coat.most(this.bloodClock) : 0;
+  }
+
+  /** Clears a weapon's BloodCoat (used by the katana blood flick). */
+  clearWeaponBlood(id: WeaponId): void {
+    this.coats.get(id)?.clear();
+  }
+
+  /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) through ExecHands; null hands back to the sword rig. */
+  setKatanaIaido(view: KatanaIaidoView | null): void {
+    this.iaidoView = view;
+    this.execHands?.ownIaido(view !== null);
   }
 
   /** Every gun and both gloves clean: a new run. */
@@ -810,6 +923,7 @@ export class Rig implements ViewmodelRig {
     a.mods = this.ctx.weapons.fitted ?? null;
     this.readAmmo(def);
     a.alt = this.ctx.weapons.launcherUp === true;
+    a.frenzy = this.ctx.weapons.searLevel ?? 0;
     a.aim = this.aimW;
     this.readSmart(a, dt);
     def.animate(a);
@@ -860,8 +974,12 @@ export class Rig implements ViewmodelRig {
 
     this.offhand.update(dt);
     this.solveArms(def, dl, akimboOn, dt);
+    if (this.execHands?.iaidoActive && this.iaidoView && def.id === 'sword' && !this.holstered) {
+      applyKatanaIaido(this.execHands, this.iaidoView);
+      this.execHands.solve(this.ctx.time.playerElapsed);
+    }
     if (akReload >= 0) a.reload = akReload;
-    this.legs.update(this.gun.visible ? this.move : null, this.ctx.player.pitch, dt);
+    this.legs.update((this.gun.visible || this.execHands?.iaidoActive) ? this.move : null, this.ctx.player.pitch, dt);
     this.updateLooks(dt);
     this.updateBlood(dt);
     this.updateMoon(dt);
@@ -1018,8 +1136,23 @@ export class Rig implements ViewmodelRig {
       }
     }
     if (a.swing) {
-      a.swingP += dt / a.swingSeconds;
-      if (a.swing !== 'windup' && a.swingP >= 1 + a.recover / a.swingSeconds) a.swing = null;
+      // The move's own clock always runs at speed, so drag never makes a move end late.
+      const step = dt / a.swingSeconds;
+      const was = this.swingClock;
+      this.swingClock += step;
+      if (this.swingClock >= 1) {
+        this.dragLeft = 0;
+        this.swingLag = 0;
+      } else if (this.dragLeft > 0) {
+        const t = Math.min(dt, this.dragLeft);
+        this.dragLeft -= t;
+        this.swingLag += (t / a.swingSeconds) * (1 - this.dragShare);
+      } else if (this.swingLag > 0) {
+        this.swingLag = was < 1 && this.swingClock < 1 ? this.swingLag * (1 - this.swingClock) / (1 - was) : 0;
+      }
+      a.swingP = this.swingClock - this.swingLag;
+      if (a.contact >= 0) a.contact += dt;
+      if (a.swing !== 'windup' && this.swingClock >= 1 + a.recover / a.swingSeconds) a.swing = null;
     }
     if (a.parry >= 0) {
       a.parry += dt / a.parrySeconds;
@@ -1224,7 +1357,7 @@ export class Rig implements ViewmodelRig {
     this.gunRot.copy(r);
     _gunEuler.set(r.x, r.y, r.z);
     this.gun.quaternion.setFromEuler(_gunEuler);
-    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9;
+    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9 && !this.execHands?.iaidoActive;
   }
 
   private composeLeftGun(def: ViewDef, b: Anim): void {
@@ -1313,6 +1446,8 @@ export class Rig implements ViewmodelRig {
   }
 
   private solveArms(def: ViewDef, defLeft: ViewDef | null, akimbo: boolean, dt: number): void {
+    // An execution owns both arms and solves them itself, late (execution.ts).
+    if (this.execHands.owns) return;
     const a = this.a;
     const shown = this.gun.visible;
     const off = this.offhand;
@@ -1441,6 +1576,9 @@ export class Rig implements ViewmodelRig {
     this.frost = damp(this.frost, this.frostLeft > 0 ? 1 : 0, this.frostLeft > 0 ? 7 : 0.9, dt);
     u.uFrost.value = this.frost;
     u.uGunHeat.value = Math.max(this.a.heat, this.a.bladeHeat);
+    // The blade's cut-off (Anim.sink), as the z in the model below which the blade is not drawn. Far away: nothing hidden.
+    const tip = this.def?.bladeTip;
+    u.uSink.value = tip !== undefined && this.a.sink > 0 ? tip + this.a.sink : -1e4;
     this.maskScope();
     this.pollDevices();
   }
@@ -1470,6 +1608,9 @@ export class Rig implements ViewmodelRig {
     const { weapons, progression, input } = this.ctx;
     const g = weapons.grenades;
     if (this.lastGrenades >= 0 && g < this.lastGrenades) this.offhand.cook();
+    else if (this.offhand.cooking && this.lastGrenades >= 0 && g > this.lastGrenades && !weapons.grenadeCooking) {
+      this.offhand.cancelGrenade();
+    }
     this.lastGrenades = g;
     if (this.offhand.cooking && !input.isDown('grenade')) this.offhand.release();
     const t = progression.targeting;

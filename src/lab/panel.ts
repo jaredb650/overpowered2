@@ -1,4 +1,7 @@
 /** The dev panel: plain DOM on top of the game, in the HUD's colours. It holds no state of its own. */
+import { DevFlags } from '../core/devflags';
+import { EXEC_LAB } from '../enemies/outpost/executions';
+import { EXEC_IDS, type ExecId } from '../enemies/outpost/executions/scene';
 import { MISSIONS } from '../campaign/missions';
 import type { VehicleKind } from '../campaign/types';
 import { CONTRACTS, type ContractId } from '../contracts/data';
@@ -16,6 +19,7 @@ import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
 import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
 import type { AiMode, LabSettings } from './settings';
+import { setNextEmplacementKind } from './spawn';
 import { LabTip, TIP_CSS } from './tip';
 import { CHIP_FIT_TIP, COMBO_TIP, FIT_TIP, IMPLANT_FIT_TIP, MK_TIP, PHYSICAL_TIP, SPEED_TIP, callInTip, chipTip, vehicleTip, enemyTip, fixedTip, implantTip, missionBeatTip, modTip, perkTip, weaponTip } from './tips';
 
@@ -85,10 +89,30 @@ ${TIP_CSS}`;
 export interface PanelActions {
   changed(): void;
   spawn(count: number): void;
+  /** Spawns a Linked Pair (two paired troopers sharing one nerve link) at the crosshair. */
+  linkedPair(): void;
   vehicle(kind: VehicleKind): void;
+  /** Drops a main battle tank by parachute (Stage 7A) onto the map's tank pad (or crosshair on Test Range). */
+  tankDrop(): void;
   driveable(id: import('../vehicles/drive').DriveVehicleId): void;
   /** Deploys (or redeploys) the autonomous TIAMAT boss ally at the crosshair on any map. */
   tiamat(): void;
+  /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
+  optic(): void;
+  /** Spawns an Overtime Flame Trooper at the crosshair. */
+  flameTrooper(): void;
+  /** Spawns an Overtime Morale Officer at the crosshair. */
+  moraleOfficer(): void;
+  /** Places an Overtime two-man Weapons Team (Gunner + Loader) at the crosshair. */
+  weaponsTeam(): void;
+  /** Spawns an Overtime Air Liaison observer at the crosshair. */
+  airLiaison(): void;
+  /** Spawns Item 9, the Overtime cyborg (Stage 3F), at the crosshair. */
+  item9(): void;
+  /** Spawns an Overtime Captured Frame boss (Warrant Officer Rook) at the crosshair. */
+  capturedFrame(): void;
+  /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair. */
+  provostMarshal(): void;
   /** A mounted gun at the crosshair, or the next level for the one already there. */
   emplacement(): void;
   /** A destructible wall segment across the crosshair. */
@@ -197,6 +221,25 @@ export class LabPanel {
     return b;
   }
 
+  /** Executions (enemies/outpost/executions): off, picked as in play, or every one forced to one kind. */
+  private executionsRow(parent: HTMLElement): void {
+    const row = el('label', 'lab-check');
+    row.dataset.label = 'Executions';
+    const pick = el('select');
+    for (const [value, text] of [['on', 'on'], ['off', 'off'], ...EXEC_IDS.map(id => [id, id] as const)] as const) {
+      const o = el('option', '', text);
+      o.value = value;
+      pick.appendChild(o);
+    }
+    pick.value = !DevFlags.executions ? 'off' : EXEC_LAB.force ?? 'on';
+    pick.addEventListener('change', () => {
+      DevFlags.executions = pick.value !== 'off';
+      EXEC_LAB.force = pick.value === 'on' || pick.value === 'off' ? null : (pick.value as ExecId);
+    });
+    row.append('Executions ', pick);
+    parent.appendChild(row);
+  }
+
   private check(parent: HTMLElement, label: string, key: 'god' | 'arsenal' | 'reserves' | 'overlay' | 'gibbing' | 'explosiveDeaths' | 'progression' | 'muscles' | 'messPush' | 'messRest' | 'messFar' | 'gibThrow' | 'vmBlood' | 'fire' | 'wear' | 'dryFlesh' | 'oneStep' | 'bigBlood' | 'hitBlood' | 'bloodMap' | ReactSwitch): void {
     const row = el('label', 'lab-check');
     row.dataset.label = label;
@@ -266,6 +309,7 @@ export class LabPanel {
     if (this.vehicles) {
       const vehicles = el('div', 'lab-row');
       for (const kind of VEHICLE_ORDER) this.button(vehicles, kind.toUpperCase(), () => this.on.vehicle(kind));
+      this.button(vehicles, 'TANK DROP', () => this.on.tankDrop(), 'Drops a main battle tank by parachute under three shootable canopies.');
       this.el.appendChild(vehicles);
     }
     const driveRow1 = el('div', 'lab-row');
@@ -278,14 +322,40 @@ export class LabPanel {
     }
     const allyRow = el('div', 'lab-row');
     this.button(allyRow, 'Spawn TIAMAT', () => this.on.tiamat());
-    this.el.append(driveRow1, driveRow2, allyRow);
+    this.button(allyRow, 'Flame Trooper', () => this.on.flameTrooper());
+    this.button(allyRow, 'Morale Officer', () => this.on.moraleOfficer());
+    this.button(allyRow, 'Air Liaison', () => this.on.airLiaison());
+    this.button(allyRow, 'Spawn Optic', () => this.on.optic());
+    this.button(allyRow, 'Linked Pair', () => this.on.linkedPair());
+    this.button(allyRow, 'Spawn Weapons Team', () => this.on.weaponsTeam());
+    this.button(allyRow, 'Item 9', () => this.on.item9());
+    const bossRow = el('div', 'lab-row');
+    this.button(bossRow, 'Captured Frame', () => this.on.capturedFrame());
+    this.button(bossRow, 'Provost Marshal', () => this.on.provostMarshal());
+    this.el.append(driveRow1, driveRow2, allyRow, bossRow);
+    const empRow = el('div', 'lab-row');
+    this.button(empRow, 'Mounted gun', () => {
+      setNextEmplacementKind('mg');
+      this.on.emplacement();
+    });
+    this.button(empRow, 'Mortar', () => {
+      setNextEmplacementKind('mortar');
+      this.on.emplacement();
+    }, 'Place an 81 mm mortar (40–350 m ballistic arc, landing ring, 8 m blast). Press E to man.');
+    this.button(empRow, 'AA gun', () => {
+      setNextEmplacementKind('aa');
+      this.on.emplacement();
+    }, 'Place a twin 30 mm anti-aircraft cannon (6 rps, proximity airburst, lead markers). Press E to man.');
+    this.button(empRow, 'GL mount', () => {
+      setNextEmplacementKind('gl');
+      this.on.emplacement();
+    }, 'Place a belt-fed 40 mm automatic grenade launcher (5 rps, 48-rd belt, 4 s can swap). Press E to man.');
     const clear = el('div', 'lab-row');
-    this.button(clear, 'Mounted gun', () => this.on.emplacement());
     this.button(clear, 'Wall segment', () => this.on.wall());
     this.button(clear, 'Kill all', () => this.on.killAll());
     this.button(clear, 'Break nerve', () => this.on.breakNerve());
     this.button(clear, 'Clear bodies', () => this.on.clearBodies());
-    this.el.append(grid, modes, go, size, clear);
+    this.el.append(grid, modes, go, size, empRow, clear);
   }
 
   private playerSection(): void {
@@ -431,6 +501,7 @@ export class LabPanel {
 
   private bodySection(): void {
     this.el.append(el('h2', '', 'BODIES'));
+    this.executionsRow(this.el);
     this.check(this.el, 'Gibbing', 'gibbing');
     this.check(this.el, 'Explosive deaths', 'explosiveDeaths');
     this.check(this.el, 'Combos and perks', 'progression');

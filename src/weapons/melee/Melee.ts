@@ -3,8 +3,8 @@
  * MELEE for the weapon in hand. What a swing touches is sweep.ts: the slab the blade passes through, out to its reach,
  * with a world ray from the eye to every body it finds, so nothing behind cover is struck.
  *
- * Light swings land on the frame of the click, as in the first game, and stay live for `liveFraction` of the swing, so a
- * body the player runs onto is still struck. A body just past reach is stepped into, a short pull of `step` meters. Only
+ * A swing's blow lands `impact` of the way into it (the katana's when its blade arrives, the first game's on the frame of
+ * the click with 0), and stays live for `liveFraction` of the swing, so a body the player runs onto is still struck. A body just past reach is stepped into, a short pull of `step` meters. Only
  * the katana dashes: out of a run at someone ahead (KATANA.dash), and on a stab in a chain at someone just past its slashes
  * (KATANA.lock). Its right click is a stab, held it is the guard, and chains of slashes and stabs spell its combo moves
  * (combo.ts): the cleave, the tornado, the flying slash and the flurry.
@@ -13,11 +13,12 @@
  *  - Everything runs on player time, so swings stay full speed in SLOWMO.
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
+import { CG, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
 import { toldKill, type EnemyInstance, type FireNote, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
-import type { GoreRegion } from '../../characters/rig';
+import { HumanoidBone as HB, type GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
 import { rigInfo } from '../../gore/rigInfo';
+import { FLURRY_SPREAD, STAB_THROUGH_REACH, isArmStabBone, stabArmCrossing, stabTrunkBehind } from '../../gore/stabHole';
 import { MOVE } from '../../player/tuning';
 import type { Combat, GuardResult, StrikeOptions } from '../Combat';
 import { SWORD, WEAPONS } from '../data';
@@ -25,9 +26,18 @@ import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
 import { MeleeShow } from './show';
+import { guardCovers } from './deflect';
+import { KatanaParry } from './parry';
+import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, stabCorpse, stabLivingAt, stabPullAt, stabSinkDepth } from './stabSink';
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
+import { KatanaSheath, type SheathEvent } from './katanaSheath';
+import {
+  DASH_SLASH_EXIT, DASH_SLASH_RADIUS, DASH_SLASH_SPEED, DASH_SLASH_TIME, IAI_SWEEP_X, IAI_SWEEP_Y,
+  dashSlashDamage, dashSlashHoldDelay, findDashSlashTargets, type DashSlashCandidate,
+} from './katanaDashSlash';
+import type { KatanaIaidoView } from '../viewmodels/katanaIaido';
 
 type State = 'idle' | 'swing' | 'guard';
 /** What the katana's swing in progress is, past a plain slash. */
@@ -72,6 +82,33 @@ const FLING_RADIUS = 1.8;
  */
 const SIDE_BLOW = [0.55, 0.3] as const;
 
+/**
+ * Seconds into each katana swing sound where it is loudest (the takes in public/audio/sfx/katana, measured), so the sound is
+ * started early enough to peak as the blow lands. A sound loudest later than the blow starts on the click: its start is never cut.
+ */
+const SOUND_PEAK: Readonly<Record<string, number>> = {
+  katana_swing_light: 0.09, katana_swing_heavy: 0.095, katana_stab: 0.03, katana_cleave: 0.05, katana_tornado: 0.09, katana_wave: 0.08,
+};
+
+/**
+ * The blade hidden inside what it went into (docs/proposals/katana-animation.md, section 2), on the slow moves only: metres
+ * of blade in a body the flurry's last stab hit (`hit`), killed (`kill`), or in the floor under a cleave (`floor`); seconds it
+ * takes to go in (`rise`); and the share of each move where the pull-out begins, the blade coming back out by the move's end
+ * (`pull`). The stab's own deep thrust is STAB_SINK (stabSink.ts).
+ */
+export const SINK = { hit: 0.3, kill: 0.45, floor: 0.12, rise: 0.03, pull: { flurry: 0.9, cleave: 0.8 } } as const;
+
+/**
+ * Metres of blade hidden `t` seconds into a move that went in `depth` metres at `at`: in over SINK.rise, held, then out from
+ * `pull` to `end`. 0 before it went in.
+ */
+export function sinkDepth(depth: number, at: number, t: number, pull: number, end: number): number {
+  if (depth <= 0 || t < at) return 0;
+  const going = Math.min(1, (t - at) / SINK.rise);
+  const out = t <= pull ? 1 : end > pull ? Math.max(0, 1 - (t - pull) / (end - pull)) : 0;
+  return depth * going * out;
+}
+
 /** `?blade=old`: the katana's reach before it was measured. A cone from the eye, and anything this close is in the arc. */
 const OLD_POINT_BLANK = 1.7;
 const OLD_BODY_RADIUS = 0.35;
@@ -112,6 +149,8 @@ export class Melee {
     on: false, travelled: 0, drawn: 0,
     pos: new THREE.Vector3(), dir: new THREE.Vector3(), across: new THREE.Vector3(), normal: new THREE.Vector3(),
     struck: [] as EnemyInstance[],
+    /** Its first sound on a body has been told to the teammates (one a flight, as a swing's is). */
+    told: false,
   };
   private readonly tip = new THREE.Vector3();
 
@@ -128,8 +167,44 @@ export class Melee {
   private landed = false;
   /** This swing stepped or dashed: it stays live for all of its length, so the body it carried the player to is struck. */
   private pulled = false;
+  /** The blade has met something in this swing: the viewmodel was told once (Rig.contact). */
+  private touched = false;
+  /** The flurry's stab whose sound the teammates were last told (each stab's first contact is). */
+  private toldJab = -1;
+  /**
+   * The blade inside a body or the floor in this move (SINK): how deep, since when, from when it comes out. A stab's runs by
+   * STAB_SINK (`stab`), with the body it went into, the wound (`point`, and `offset` from the body's feet while it lives),
+   * how it went in, and whether it has been pulled out yet.
+   */
+  private readonly sunk = {
+    depth: 0, at: 0, pull: 0, stab: false, out: false, killed: false, vaporize: false,
+    enemy: null as EnemyInstance | null, point: new THREE.Vector3(), offset: new THREE.Vector3(),
+  };
+  /** What the viewmodel was last told of it (Rig.setSink). */
+  private sinkShown = 0;
+  /**
+   * The share of the move the hands are at on screen this frame (`share`): the viewmodel's own progress, drag after a contact
+   * included, so the stab's blade goes in and comes out with the hands and not with the clock. Its last value and step.
+   */
+  private p = 0;
+  private lastP = 0;
+  private lastDt = 0;
+  /** A stab's kill held on the blade until the pull-out (STAB_SINK.held), and which stab it is (a guest's late word). */
+  private readonly hold: StabHold;
+  private stabs = 0;
+  /**
+   * The flurry's blade in a man (FLURRY_SINK): it went into him (`stuck`), the stab whose short sink is drawn now (`jab`, -1
+   * none) and how deep, the man or the body it holds, the wound (`point`, and `offset` from his feet while he lives) and how far
+   * from the eye, whether it killed him, and whether the last stab has pulled it out. `heard`: the last stab's pull-out was heard.
+   * `seen`: the crosshair's line met him, so the blade may be drawn sunk in him.
+   */
+  private readonly fl = {
+    stuck: false, jab: -1, depth: 0, killed: false, vaporize: false, out: false, heard: false, seen: false, dist: 0,
+    enemy: null as EnemyInstance | null, point: new THREE.Vector3(), offset: new THREE.Vector3(),
+  };
 
   private readonly struck: EnemyInstance[] = [];
+  private readonly struckHeld: unknown[] = [];
   private readonly list: EnemyInstance[] = [];
   private hitCount = 0;
   private killCount = 0;
@@ -147,6 +222,16 @@ export class Melee {
   private readonly vC = new THREE.Vector3();
   private readonly vD = new THREE.Vector3();
   private readonly push = new THREE.Vector3();
+  /** The flurry's aim at each stab's own place on him (FLURRY_SPREAD). */
+  private readonly flA = new THREE.Vector3();
+  private readonly flB = new THREE.Vector3();
+  private readonly flC = new THREE.Vector3();
+  private readonly flD = new THREE.Vector3();
+  private readonly flE = new THREE.Vector3();
+  private readonly flHit: CapsuleHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest' };
+  private readonly flPair: CapsuleHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bone: -1, region: 'chest' };
+  private readonly flCorpse: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
+  private readonly flArmCorpse: CorpseHit = { distance: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), handle: null, bone: -1, region: 'chest' };
   private readonly neck = new THREE.Vector3();
   private readonly neckNormal = new THREE.Vector3();
   /** The energy blade's hum while it is out, and whether it is pitched up for a swing. */
@@ -155,14 +240,31 @@ export class Melee {
 
   /** The swing's crescents, rings and streaks, drawn here and told to the other players in co-op (show.ts). */
   private readonly show: MeleeShow;
+  /** Click-in-guard parry window & anti-mash cooldown state (parry.ts). */
+  private readonly parry = new KatanaParry();
   /** Co-op: what each swing's `weapon:fired` adds for the other players' screens. */
   private readonly note: FireNote = {
     kind: 'swing', left: false, barrel: 0, rays: 0, cone: 0, seed: 0, alt: false, aimed: false, to: new THREE.Vector3(),
     swing: { sound: '', pitch: 1, heavy: false, energy: false },
   };
 
+  /** Katana Iaido sheath state machine (sheathed / draw / dash-slash / drawn / flick / noto). */
+  readonly sheath = new KatanaSheath();
+  private readonly sheathEvents: SheathEvent[] = [];
+  private readonly iaidoView: KatanaIaidoView = {
+    state: 'sheathed', timer: 0, energy: false, bloody: false, sheathFromFlick: false, bobTime: 0, bloodAmount: 0,
+  };
+  private dashActive = false;
+  private dashLeft = 0;
+  private readonly dashPrev = new THREE.Vector3();
+  private readonly dashDir = new THREE.Vector3();
+  private readonly dashNormal = new THREE.Vector3();
+  private readonly dashStruck = new Set<EnemyInstance>();
+  private readonly dashCandidates: DashSlashCandidate<EnemyInstance>[] = [];
+
   constructor(private readonly ctx: Ctx, private readonly combat: Combat, private readonly modifiers: WeaponModifiers) {
     this.show = new MeleeShow(ctx);
+    this.hold = new StabHold(ctx);
   }
 
   /** The weapon whose swings these are. */
@@ -170,13 +272,48 @@ export class Melee {
     return this.id;
   }
 
+  /** True while a katana Dash Slash is underway. */
+  get dashSlashing(): boolean {
+    return this.dashActive || (this.katana && this.sheath.state === 'dashSlashing');
+  }
+
+  /** True when the katana is drawn out of its sheath (or holding another melee weapon). */
+  get isKatanaDrawn(): boolean {
+    return !this.katana || this.sheath.isDrawn;
+  }
+
+  /** Called when switching onto the katana: starts sheathed at the left hip. */
+  onKatanaEquipped(): void {
+    this.id = 'sword';
+    this.def = MELEE.sword;
+    this.next = 0;
+    this.dashActive = false;
+    this.dashLeft = 0;
+    this.dashStruck.clear();
+    this.sheath.onEquip();
+    if (!this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
+      this.sheath.bloody = true;
+    }
+    this.syncIaidoView();
+  }
+
+  /** Called when switching away from the katana: releases Iaido viewmodel ownership. */
+  onKatanaUnequipped(): void {
+    this.dashActive = false;
+    this.dashLeft = 0;
+    this.dashStruck.clear();
+    this.ctx.viewmodel.setKatanaIaido?.(null);
+  }
+
   /** Takes up a weapon of key 5. Anything else is ignored, so a caller can pass whatever was drawn. */
   equip(id: WeaponId): void {
     if (!isMelee(id) || id === this.id) return;
     this.cancel();
+    if (this.id === 'sword') this.onKatanaUnequipped();
     this.id = id;
     this.def = MELEE[id];
     this.next = 0;
+    if (id === 'sword') this.onKatanaEquipped();
   }
 
   /** The cleave has been swung and not landed. Switching now would drop it. */
@@ -210,6 +347,9 @@ export class Melee {
 
   cancel(): void {
     if (this.state === 'guard') this.ctx.viewmodel.setCharge(0);
+    this.parry.dropGuard();
+    this.hold.drop();
+    this.unsink();
     this.state = 'idle';
     this.timer = 0;
     this.fireBuffer = this.aimBuffer = 0;
@@ -218,10 +358,24 @@ export class Melee {
     this.special = null;
     this.lungeTarget = null;
     this.aimAt = null;
+    this.dashActive = false;
+    this.dashLeft = 0;
+    this.dashStruck.clear();
+    // Settle transient Iaido transitions without re-sheathing a drawn blade (so execution chaining stays drawn).
+    if (this.sheath.state === 'drawing' || this.sheath.state === 'dashSlashing' || this.sheath.state === 'flicking') {
+      this.sheath.state = 'drawn';
+      this.sheath.timer = 0;
+    } else if (this.sheath.state === 'sheathing') {
+      this.sheath.state = 'sheathed';
+      this.sheath.timer = 0.2;
+    }
+    this.ctx.viewmodel.setKatanaIaido?.(null);
   }
 
   reset(): void {
     this.cancel();
+    this.sheath.reset();
+    this.parry.reset();
     this.hum?.stop(0.1);
     this.hum = null;
     this.wave.on = false;
@@ -232,15 +386,17 @@ export class Melee {
   /** Runs every frame for the clock and the pull, whether or not a blade is out. */
   tick(dt: number): void {
     this.clock += dt;
+    this.parry.update(dt);
     this.holdLunge(dt);
+    this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
     this.humTick();
   }
 
-  /** The energy blade hums while it is in hand, a little higher through a swing. */
+  /** The energy blade hums while it is in hand and drawn, a little higher through a swing. */
   private humTick(): void {
     const H = ENERGY.hum;
-    const out = this.energy && this.ctx.weapons.current === 'sword';
+    const out = this.energy && this.ctx.weapons.current === 'sword' && this.sheath.state !== 'sheathed';
     if (!out) {
       if (this.hum) this.hum.stop(0.15);
       this.hum = null;
@@ -250,7 +406,7 @@ export class Melee {
       this.hum = this.ctx.audio.startLoop?.(H.id, { volume: H.volume, pitch: H.rest, fadeIn: 0.25 }) ?? null;
       this.humUp = false;
     }
-    const up = this.state === 'swing';
+    const up = this.state === 'swing' || this.dashActive;
     if (up === this.humUp || !this.hum) return;
     this.humUp = up;
     this.hum.setPitch(up ? H.swing : H.rest, up ? 0.04 : 0.25);
@@ -263,15 +419,44 @@ export class Melee {
     return t < this.length * this.def.liveFraction || this.lungeTarget !== null || (this.pulled && this.timer < this.length);
   }
 
+  /** The guard is up: right click held past the stab (only when katana is drawn). */
+  get guarding(): boolean {
+    return this.state === 'guard' && this.isKatanaDrawn;
+  }
+
+  /** A click-in-guard parry window is open (only when katana is drawn). */
+  get parrying(): boolean {
+    return this.state === 'guard' && this.isKatanaDrawn && this.parry.active;
+  }
+
+  /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
+  consumeParryFeedback(): boolean {
+    return this.parry.consumeFeedback();
+  }
+
+  /** Left click while guarding: runs lookahead parry -> Instinct execution -> open parry window. */
+  private tryParryClick(): boolean {
+    return this.parry.tryClick(this.ctx, this.combat, this.energy);
+  }
+
   /** The blow lands at `impact` into the swing (the frame of the click for most), and cuts for as long as it is live. */
   private landSwing(): void {
     if (this.timer < this.impactAt) return;
     const first = !this.landed;
     this.landed = true;
-    if (first) this.landFx();
+    if (first) {
+      // The camera reacts as the blow lands, not on the click: the swing's kick, and its punch of the view.
+      const c = this.ctx;
+      const swing = this.swing;
+      if (swing.fov) c.camera.fovPunch(swing.fov, 0.14);
+      c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
+      this.landFx();
+    }
     // The flurry strikes once a stab, at each stab (jabs), not for as long as it is live.
     if (this.special === 'flurry' ? first : this.live()) this.swingScan();
     if (first) this.wallHit();
+    // The cleave that cut nobody met the floor (cleaveFx): through a man, it met him first.
+    if (first && this.special === 'cleave' && this.sunk.depth > 0) this.meet('hard');
   }
 
   private get katana(): boolean {
@@ -280,12 +465,38 @@ export class Melee {
 
   update(dt: number): void {
     const input = this.ctx.input;
+    const firePressed = input.pressed('fire');
+    const aimPressed = input.pressed('aim');
+
+    if (this.katana) {
+      if (this.sheath.state !== 'flicking' && !this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
+        this.sheath.bloody = true;
+      }
+      const events = this.sheath.step(
+        {
+          dt,
+          clickPressed: firePressed || aimPressed,
+          dashPressed: input.pressed('dash'),
+          reloadPressed: input.pressed('reload'),
+          busy: this.state !== 'idle',
+          energy: this.energy,
+          committed: this.committed,
+        },
+        this.sheathEvents,
+      );
+      for (let i = 0; i < events.length; i++) {
+        this.handleSheathEvent(events[i]!);
+      }
+      if (this.dashActive) this.tickDashSlash(dt);
+      this.syncIaidoView();
+      if (this.sheath.ownsViewmodel) return;
+    }
+
     // A press during a swing is held until the swing ends: a queued attack never expires, as in the first game. Outside
     // a swing it has a short life, so a stray click does not fire a second later.
     const decay = this.state === 'swing' ? 0 : dt;
-    const clicked = input.pressed('fire');
-    this.fireBuffer = clicked ? SWORD.buffer : Math.max(0, this.fireBuffer - decay);
-    this.aimBuffer = input.pressed('aim') ? SWORD.buffer : Math.max(0, this.aimBuffer - decay);
+    this.fireBuffer = firePressed ? SWORD.buffer : Math.max(0, this.fireBuffer - decay);
+    this.aimBuffer = aimPressed ? SWORD.buffer : Math.max(0, this.aimBuffer - decay);
     const fireDown = input.isDown('fire');
     const aimDown = input.isDown('aim');
     const heavy = this.def.heavy;
@@ -303,10 +514,17 @@ export class Melee {
 
       case 'swing':
         this.timer += dt;
+        this.p = this.share(dt);
         if (this.special === 'flurry') this.jabs();
         this.landSwing();
+        this.driveSink();
         if (this.timer >= this.length) {
           this.special = null;
+          // The hands are back however the drag went: a stab still in a body comes out now.
+          if (this.sunk.stab && !this.sunk.out) this.pullOut();
+          if (this.fl.stuck && !this.fl.out) this.flurryPull();
+          this.hold.drop();
+          this.unsink();
           if (this.katana && this.aimBuffer > 0) this.startStab();
           else if (this.fireBuffer > 0 || fireDown) this.startLight();
           else if (heavy && (this.aimBuffer > 0 || aimDown)) this.startHeavy(heavy);
@@ -316,12 +534,21 @@ export class Melee {
 
       case 'guard':
         this.timer += dt;
-        if (!aimDown || this.fireBuffer > 0) {
+        if (!aimDown) {
+          this.parry.dropGuard();
           this.ctx.viewmodel.setCharge(0);
           this.state = 'idle';
           if (this.fireBuffer > 0) this.startLight();
+        } else if (this.fireBuffer > 0) {
+          this.fireBuffer = 0;
+          this.tryParryClick();
         }
         break;
+    }
+
+    // Active katana combo/queueing extends nearby freshly killed held slices so follow-up slashes connect cleanly.
+    if (this.katana && (fireDown || this.fireBuffer > 0 || (this.state === 'swing' && !this.swing.thrust && !this.landed))) {
+      this.ctx.gore.extendHeldSlices?.(this.ctx.player.eye, this.swing.reach + 1.4);
     }
   }
 
@@ -330,14 +557,202 @@ export class Melee {
   // -------------------------------------------------------------------------------------------
 
   private beginAttack(state: State, seconds: number): void {
+    if (state !== 'guard') this.parry.dropGuard();
+    this.hold.drop();
     this.state = state;
     this.timer = 0;
+    this.p = this.lastP = this.lastDt = 0;
     this.length = seconds;
     this.struck.length = 0;
+    this.struckHeld.length = 0;
     this.hitCount = this.killCount = 0;
     this.fireBuffer = this.aimBuffer = 0;
     this.pulled = false;
     this.aimAt = null;
+    this.touched = false;
+    this.toldJab = -1;
+    this.unsink();
+  }
+
+  /** The blade met something: the viewmodel drags it, once a swing (Rig.contact). */
+  private meet(kind: 'flesh' | 'kill' | 'hard'): void {
+    if (this.touched) return;
+    this.touched = true;
+    this.ctx.viewmodel.contact?.(kind);
+  }
+
+  /** The blade went `depth` metres into something now; it comes out from `pull` of the move on. */
+  private sink(depth: number, pull: number): void {
+    const s = this.sunk;
+    if (depth <= s.depth && s.depth > 0) return;
+    s.depth = depth;
+    s.at = this.timer;
+    s.pull = this.length * pull;
+    s.stab = false;
+    this.driveSink();
+  }
+
+  /**
+   * The share of the move the viewmodel will draw this frame: its own progress (Anim.swingP, which a contact's drag holds
+   * back), stepped on by its last step since the rig runs after the weapons. The clock's share when the rig is not playing
+   * this move (a stand-in rig, or none).
+   */
+  private share(dt: number): number {
+    const a = this.ctx.viewmodel.a;
+    const clock = this.timer / Math.max(this.length, 1e-6);
+    if (!a || a.swing !== this.swing.move) {
+      this.lastDt = 0;
+      return clock;
+    }
+    const next = nextShare(a.swingP, this.lastP, dt, this.lastDt);
+    this.lastP = a.swingP;
+    this.lastDt = dt;
+    return clamp(next, 0, 1);
+  }
+
+  /** The stab went into `e` at `point`: most of the blade in it, then pulled out (STAB_SINK). */
+  private sinkStab(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
+    const s = this.sunk;
+    const depth = killed ? STAB_SINK.kill : STAB_SINK.hit;
+    if (s.stab && depth <= s.depth) return;
+    s.depth = depth;
+    s.at = this.p;
+    s.stab = true;
+    s.out = false;
+    s.killed = killed;
+    s.vaporize = vaporize;
+    s.enemy = e;
+    s.point.copy(point);
+    s.offset.subVectors(point, e.position);
+    this.holdOn(e, killed, vaporize);
+    this.driveSink();
+  }
+
+  /**
+   * A stab that killed keeps the body on the blade until the pull-out (STAB_SINK.held). The host's word is the kill: alone or
+   * hosting, the strike's answer; a guest's body is held when the host's kill comes, if the blade is still in it then. The
+   * energy blade's kill leaves no body.
+   */
+  private holdOn(e: EnemyInstance, killed: boolean, vaporize: boolean): void {
+    if (vaporize || !this.ctx.gore.carry) return;
+    const c = this.ctx;
+    const stab = ++this.stabs;
+    const flurry = this.special === 'flurry';
+    if (isGuest(c)) {
+      c.coop!.world.whenKilled(e, body => {
+        if (stab !== this.stabs || !this.bladeIn(e, flurry)) return;
+        this.holdStart(body);
+      });
+      return;
+    }
+    if (killed && !e.alive) this.holdStart(e);
+  }
+
+  /** The blade is still in `e`: the stab's, or the flurry's (which holds him through all six stabs). */
+  private bladeIn(e: EnemyInstance, flurry: boolean): boolean {
+    if (flurry) {
+      const f = this.fl;
+      return this.special === 'flurry' && f.enemy === e && !f.out && !f.vaporize;
+    }
+    const s = this.sunk;
+    return !s.out && s.enemy === e && !s.vaporize;
+  }
+
+  private holdStart(e: EnemyInstance): void {
+    const flurry = this.special === 'flurry';
+    // The flurry holds him for the rest of the move, to its last stab's pull-out; the stab STAB_SINK.held.cap.
+    const cap = flurry ? clamp(this.length - this.timer + 0.15, 0.2, FLURRY_SINK.cap) : STAB_SINK.held.cap;
+    this.hold.start(e.char, cap);
+    if (flurry) this.fl.killed = true;
+    else this.sunk.killed = true;
+    // The teammates hold the same body on this blade: where the wound is, the line it went in along, and for how long. The
+    // flurry's may strike him off the crosshair, its wound then at the edge of the swing and not on him: its teammates look
+    // for the body along the line from the eye through his chest instead, which always meets it.
+    if (flurry) this.show.held(e.center, this.vC.subVectors(e.center, this.ctx.player.eye).normalize(), cap);
+    else this.show.held(this.sunk.point, this.ctx.player.forward, cap);
+  }
+
+  /** The held body keeps its place on the blade, and is let go when the player can no longer hold it. */
+  private tickHold(dt: number): void {
+    if (!this.hold.on) return;
+    const c = this.ctx;
+    if (c.player.alive === false || this.state !== 'swing' || (this.special !== 'stab' && this.special !== 'flurry')) {
+      this.hold.drop();
+      return;
+    }
+    this.hold.tick(dt, c.player.eye, c.player.forward);
+  }
+
+  private driveSink(): void {
+    const s = this.sunk;
+    const f = this.fl;
+    const flurry = this.special === 'flurry';
+    // The flurry's last stab pulls the blade out of the man it holds at its SINK.pull share.
+    if (flurry && f.stuck && !f.out && this.jab === KATANA.flurryStabs - 1 && this.timer >= this.length * SINK.pull.flurry) this.flurryPull();
+    if (s.depth <= 0 && !(flurry && f.jab >= 0)) return;
+    if (s.stab && !s.out && this.p >= stabPullAt(s.at)) this.pullOut();
+    let m = s.depth <= 0 ? 0 : s.stab ? stabSinkDepth(s.depth, s.at, this.p) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    // Stabs 1 to 5 of the flurry: each its own short sink, in and out with the hands.
+    if (flurry && f.jab >= 0) m = Math.max(m, flurrySinkDepth(f.depth, f.jab, this.p));
+    if (Math.abs(m - this.sinkShown) < 1e-4) return;
+    this.sinkShown = m;
+    this.ctx.viewmodel.setSink?.(m);
+  }
+
+  /**
+   * The stab's blade starts out of the body: blood out of the wound back along the blade (seen by the teammates there too),
+   * and the blade comes out bloodier. Its tear was heard at the contact, right after the chop (`katana_stab_in_out`). The energy blade's wound is cauterized: nothing.
+   */
+  private pullOut(): void {
+    const s = this.sunk;
+    s.out = true;
+    const c = this.ctx;
+    const back = this.vB.copy(c.player.forward).negate();
+    // The body comes off the blade with it, toward the player (STAB_SINK.held).
+    this.hold.release(back);
+    if (s.vaporize) return;
+    const S = STAB_SINK;
+    const e = s.enemy;
+    // A living man's wound moves with him; a body is where the blade left it.
+    const at = e && e.alive ? this.vA.copy(e.position).add(s.offset) : this.vA.copy(s.point);
+    pullFx(c, at, back, s.killed);
+    // The teammates see the same jet (watch.ts `pull`).
+    this.show.pull(at, back, s.killed);
+    c.viewmodel.spatter?.(at, s.killed ? S.blade.kill : S.blade.hit, true);
+  }
+
+  /**
+   * The flurry's last stab comes out of the man it held (FLURRY_SINK): a body it killed comes off the blade with the pull, as
+   * the stab's does (StabHold.release), blood out of the wound back along the blade on every screen, the blade bloodier. Its
+   * sound was the last stab's (`katana_stab_in_out`: the chop, then the pull-out after it).
+   */
+  private flurryPull(): void {
+    const f = this.fl;
+    f.out = true;
+    const c = this.ctx;
+    const back = this.vB.copy(c.player.forward).negate();
+    this.hold.release(back);
+    if (f.vaporize) return;
+    const e = f.enemy;
+    const at = e && e.alive ? this.vA.copy(e.position).add(f.offset) : this.vA.copy(f.point);
+    pullFx(c, at, back, f.killed);
+    this.show.pull(at, back, f.killed);
+    c.viewmodel.spatter?.(at, f.killed ? STAB_SINK.blade.kill : STAB_SINK.blade.hit, true);
+  }
+
+  private unsink(): void {
+    const s = this.sunk;
+    s.stab = false;
+    s.enemy = null;
+    const f = this.fl;
+    f.stuck = f.killed = f.vaporize = f.out = f.heard = f.seen = false;
+    f.jab = -1;
+    f.depth = 0;
+    f.enemy = null;
+    this.sunk.depth = 0;
+    if (this.sinkShown === 0) return;
+    this.sinkShown = 0;
+    this.ctx.viewmodel.setSink?.(0);
   }
 
   /** Builds the swing plane from the view. `sx`, `sy` is the blade's direction across the screen. */
@@ -457,19 +872,21 @@ export class Melee {
       this.setPlane(swing.sweep[0], swing.sweep[1], f.normalize());
       this.planeNormal.copy(UP);
     } else this.setPlane(swing.sweep[0], swing.sweep[1]);
-    c.viewmodel.swing(swing.move, seconds);
-    c.audio.play(swing.sound, { pitch: (swing.pitch ?? 1) * (energy ? 1.12 : 1), pitchJitter: 0.05 });
-    // Light has no edge to whistle: the energy blade's swing is a zap over the cut of the air.
-    if (energy) c.audio.play('lance_plasma', { pitch: 1.35, volume: 0.35, pitchJitter: 0.08 });
-    if (this.katana && this.special === null) {
-      const extra = SWORD.chain[this.swingIndex]?.extra;
-      if (extra) c.audio.play(extra);
-    }
-    if (swing.fov) c.camera.fovPunch(swing.fov, 0.14);
-    c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
+    const impact = swing.impact ?? 0;
+    c.viewmodel.swing(swing.move, seconds, impact);
+    // The katana's swing is heard to peak as its blade arrives (SOUND_PEAK). Its swing 3 no longer adds a clank on a miss.
+    const delay = this.katana ? Math.max(0, seconds * impact - (SOUND_PEAK[swing.sound] ?? 0)) : 0;
+    const pitch = swing.pitch ?? 1;
+    if (energy) {
+      // Light has no edge to whistle: the energy blade's swing is its own sound, the steel's cut of the air low under it.
+      c.audio.play('katana_energy_swing', { pitchJitter: 0.06, delay });
+      c.audio.play(swing.sound, { pitch: pitch * 0.85, volume: 0.3, pitchJitter: 0.05, delay });
+    } else c.audio.play(swing.sound, { pitch, pitchJitter: 0.05, delay });
+    // A lean against the cut while it loads; the kick and the punch come as the blow lands (landSwing).
+    if (swing.lean && impact > 0) c.camera.kick(swing.lean[0], swing.lean[1], swing.lean[2]);
 
     this.approach(swing, lock);
-    this.impactAt = seconds * (swing.impact ?? 0);
+    this.impactAt = seconds * impact;
     this.landed = false;
     this.landSwing();
     this.emitFired();
@@ -480,6 +897,7 @@ export class Melee {
     this.beginAttack('guard', 0);
     this.ctx.viewmodel.swing('windup', 0.3);
     this.ctx.viewmodel.setCharge(1);
+    this.ctx.audio.play('katana_guard_raise', { pitchJitter: 0.04 });
   }
 
   /** What the blade draws as its blow lands: the crescent, the stab's thrust, each move's own. */
@@ -496,6 +914,7 @@ export class Melee {
         break;
       case 'stab':
       case 'flurry':
+        // The stab's full ring and speed lines; each of the flurry's six, the last too, a small ring.
         this.stabFx(this.special === 'stab' ? 1 : 0.6);
         break;
       case 'cleave':
@@ -546,6 +965,8 @@ export class Melee {
     const floor = c.physics.raycast(from, this.vC.set(0, -1, 0), 4, CG.World);
     if (!floor) return;
     this.show.slam(floor.point, 0.65, flat);
+    // The blade stands in the floor: its end hidden in it until the pull-out.
+    this.sink(SINK.floor, SINK.pull.cleave);
     c.render.decals.add('slash', floor.point, floor.normal, 2.2, Math.atan2(flat.x, flat.z));
     c.fx.sparks(floor.point, floor.normal, 22, 0xfff2cc);
     c.audio.play('katana_cleave_land', { position: floor.point, pitchJitter: 0.05 });
@@ -563,8 +984,85 @@ export class Melee {
     const c = this.ctx;
     c.audio.play('katana_stab', { pitch: 1 + j * 0.06, pitchJitter: 0.04, volume: 0.8 });
     c.camera.kick(-0.004, rand(-0.006, 0.006), rand(-0.006, 0.006));
-    this.stabFx(j === n - 1 ? 1 : 0.6);
+    this.stabFx(0.6);
+    // A body an earlier stab killed is on the blade still: this stab goes into it (it cannot be struck, it is dead).
+    const f = this.fl;
+    const holding = this.hold.on && f.enemy !== null && !f.enemy.alive;
     this.swingScan();
+    if (holding) this.heldStab(j);
+    // The last stab met nothing, but the blade was in him: its pull-out is heard all the same.
+    if (j === n - 1 && f.stuck && !f.heard && !f.vaporize) {
+      f.heard = true;
+      c.audio.play('katana_stab_out', { pitchJitter: 0.04 });
+      this.show.sound('katana_stab_out');
+    }
+  }
+
+  /**
+   * One of the flurry's stabs into the body it holds: the chop (on the last, with the pull-out after it), a little blood at
+   * the wound, the blade's short sink. Heard by the teammates as the stabs into the living are.
+   */
+  private heldStab(j: number): void {
+    const c = this.ctx;
+    const f = this.fl;
+    const last = j === KATANA.flurryStabs - 1;
+    const at = this.vA.copy(c.player.eye).addScaledVector(c.player.forward, f.dist);
+    // Into the body at this stab's own place on it (FLURRY_SPREAD): its own hole, on every screen (`melee:fx` `stab`).
+    const hit = f.vaporize ? null : this.heldAim(j, f.dist);
+    if (hit) {
+      at.copy(hit.point);
+      const amount = WEAPONS.sword.damage * KATANA.moves.flurry.swing.mult * this.meleeMult();
+      if (f.enemy && stabArmCrossing(f.enemy.char, c.player.eye, this.flD, hit.distance, this.flPair)) {
+        const arm = this.flArmCorpse;
+        arm.handle = hit.handle;
+        arm.distance = this.flPair.distance;
+        arm.point.copy(this.flPair.point);
+        arm.normal.copy(this.flPair.normal);
+        arm.bone = this.flPair.bone;
+        arm.region = this.flPair.region;
+        arm.surface = undefined;
+        this.show.stab(arm.point, this.flD, amount, arm.bone);
+        stabCorpse(c, arm, this.flD, amount, c.player.eye);
+      }
+      this.show.stab(hit.point, this.flD, amount, hit.bone);
+      stabCorpse(c, hit, this.flD, amount, c.player.eye);
+    }
+    const id = f.vaporize ? null : last ? 'katana_stab_in_out_kill' : 'katana_flurry_hit_kill';
+    if (id) {
+      c.audio.play(id, { position: at, pitchJitter: 0.04 });
+      this.show.sound(id);
+      if (last) f.heard = true;
+    }
+    c.fx.bloodHit(at, this.vB.copy(c.player.forward).negate(), 0.4);
+    if (!f.seen) return;
+    if (last) this.sink(SINK.kill, SINK.pull.flurry);
+    else {
+      f.jab = j;
+      f.depth = FLURRY_SINK.kill;
+      this.driveSink();
+    }
+  }
+
+  /**
+   * The flurry's stab `j` at the body it holds, `dist` metres down the crosshair: its place on the front of the dead man's
+   * trunk (trunkAim), on the body gore has for him (met down the crosshair or down the line to that place), its line left
+   * in `flD`. Null when neither line meets a dead body.
+   */
+  private heldAim(j: number, dist: number): CorpseHit | null {
+    const c = this.ctx;
+    const e = this.fl.enemy;
+    if (!e || !this.trunkAim(e.char, j, this.flHit)) return null;
+    const body = c.gore.raycastCorpses?.(c.player.eye, this.flD, dist + 0.8) ?? c.gore.raycastCorpses?.(c.player.eye, c.player.forward, dist + 0.8);
+    if (!body) return null;
+    const h = this.flCorpse;
+    h.handle = body.handle;
+    h.point.copy(this.flHit.point);
+    h.normal.copy(this.flHit.normal);
+    h.distance = this.flHit.distance;
+    h.bone = this.flHit.bone;
+    h.region = this.flHit.region;
+    h.surface = undefined;
+    return h;
   }
 
   // -------------------------------------------------------------------------------------------
@@ -578,6 +1076,7 @@ export class Melee {
     w.travelled = 0;
     w.drawn = WAVE_DRAW;
     w.struck.length = 0;
+    w.told = false;
     // It lies on the plane of the cut that threw it, so it slices on that plane too.
     w.dir.copy(player.forward);
     w.across.copy(this.sweepDir);
@@ -650,10 +1149,17 @@ export class Melee {
     const d = this.def;
     if (res.blocked || e.machine) {
       c.fx.sparks(at, this.vD, d.sparks + 8, 0xfff2cc);
-      c.audio.play(res.blocked ? d.armourSound : d.machine, { position: at, pitchJitter: 0.08 });
+      const id = res.blocked ? d.armourSound : d.machine;
+      c.audio.play(id, { position: at, pitchJitter: 0.08 });
+      this.tellWave(id, at);
     } else {
-      c.audio.play(d.flesh, { position: at, pitchJitter: 0.04 });
-      c.audio.play('flesh_slice', { position: at });
+      // A kill that parts the body is heard from gore on every screen; anything else is heard here, and by the teammates
+      // where it struck (the flight's first, as a swing's first is in strikeOne), however far past melee reach that is.
+      if (!(toldKill(res) && slice && !o.vaporize)) {
+        const id = this.contactSound(o.vaporize === true, toldKill(res));
+        c.audio.play(id, { position: at, pitchJitter: 0.04 });
+        this.tellWave(id, at);
+      }
       if (o.vaporize) this.sear(at, dir);
       else {
         c.fx.bloodHit(at, dir, toldKill(res) ? 1.6 : 1.1);
@@ -662,6 +1168,13 @@ export class Melee {
     }
     c.hud.hitMarker(toldKill(res) ? 'kill' : 'body');
     this.combat.feel.stop(toldKill(res) ? 0.045 : 0.025, true);
+  }
+
+  /** The flying slash's first sound on a body, told to the teammates, who hear it at `at`. */
+  private tellWave(id: string, at: THREE.Vector3): void {
+    if (this.wave.told) return;
+    this.wave.told = true;
+    this.show.sound(id, 1, at);
   }
 
   /** The flying slash meets a wall: it goes off there, and cuts the wall. */
@@ -691,8 +1204,8 @@ export class Melee {
       this.pull(lock, L.speed * (e ? ENERGY.pull.speed : 1), L.seconds * (e ? ENERGY.pull.seconds : 1), L.stop + this.radiusOf(lock), e ? MOVE.runSpeed : Infinity);
       const c = this.ctx;
       c.camera.fovPunch(L.fov, 0.18);
-      c.audio.play('blade_dash', { pitchJitter: 0.04 });
-      this.show.sound('blade_dash');
+      c.audio.play('katana_dash', { pitchJitter: 0.04 });
+      this.show.sound('katana_dash');
       this.show.dashStreaks(c.player.eye, c.player.forward);
       return;
     }
@@ -807,8 +1320,8 @@ export class Melee {
     const e = this.energy;
     this.pull(best, D.speed * (e ? ENERGY.pull.speed : 1), D.seconds * (e ? ENERGY.pull.seconds : 1), stop, e ? MOVE.runSpeed : Infinity);
     c.camera.fovPunch(D.fov, 0.18);
-    c.audio.play('blade_dash', { pitchJitter: 0.04 });
-    this.show.sound('blade_dash');
+    c.audio.play('katana_dash', { pitchJitter: 0.04 });
+    this.show.sound('katana_dash');
     return true;
   }
 
@@ -943,10 +1456,20 @@ export class Melee {
     const k = this.killCount;
     const source = this.special ? `sword_${this.special}` : this.id;
     const damage = row.damage * swing.mult * this.meleeMult();
+    const canMultiSlash = this.katana && !swing.thrust && this.special !== 'flurry' && this.special !== 'stab';
+    const heldHits = canMultiSlash ? this.scanHeldSlices(damage, source) : 0;
     if (this.id === 'sword' && BLADE_OLD) this.scanCone(SWORD.reach, SWORD.halfArc, damage, source, row.force);
     else {
       this.fillShape(swing, swing.reach);
       this.scan(damage, source);
+    }
+    // Prevent the same killing swing from immediately re-cutting a body it just killed on remaining live frames.
+    if (canMultiSlash && this.killCount > k && this.ctx.gore.queryHeldSlices) {
+      const fresh = this.ctx.gore.queryHeldSlices(this.ctx.player.eye, this.ctx.player.forward, swing.reach + 2, -1) ?? [];
+      for (let i = 0; i < fresh.length; i++) {
+        const h = fresh[i]!;
+        if (h.cuts === 1 && !this.struckHeld.includes(h.handle)) this.struckHeld.push(h.handle);
+      }
     }
     // Baseball-bat any live grenade in the swing arc back down the crosshair.
     const batted = this.combat.batGrenade?.(this.ctx.player.eye, this.ctx.player.forward, Math.max(3.6, swing.reach + 1.4));
@@ -958,7 +1481,10 @@ export class Melee {
       this.ctx.hud.hitMarker('armor');
       this.ctx.hud.callout?.('GRENADE DEFLECTED');
     }
-    if (this.hitCount === n) return;
+    if (this.hitCount === n) {
+      if (heldHits > 0) this.combat.feel.stop(0.028, true);
+      return;
+    }
     const kills = this.killCount - k;
     const extra = this.hitCount - n - 1;
     const stop = (kills > 0 ? swing.killStop : swing.hitStop) + extra * STOP_PER_EXTRA;
@@ -966,6 +1492,45 @@ export class Melee {
     // Only on contact, and only once per swing: this restraint is what makes the heavy attacks land.
     if (n === 0) this.combat.feel.shake(swing.shake);
     this.ctx.hud.hitMarker(kills > 0 ? 'kill' : 'body');
+  }
+
+  /** Local follow-up katana slashes against held pre-spray sliced bodies (no combat.strike, zero co-op wire traffic). */
+  private scanHeldSlices(damage: number, source: string): number {
+    const c = this.ctx;
+    if (!c.gore.queryHeldSlices || !c.gore.addSliceCut) return 0;
+    const eye = c.player.eye;
+    const fwd = c.player.forward;
+    const minDot = this.special === 'tornado' ? -1 : Math.max(-0.2, Math.cos(Math.min(Math.PI, this.swing.arc * 0.65)));
+    const targets = c.gore.queryHeldSlices(eye, fwd, this.swing.reach + 0.35, minDot) ?? [];
+    let hits = 0;
+    const energy = this.energy;
+    const force = this.swing.force ?? WEAPONS[this.id].force;
+    for (let i = 0; i < targets.length; i++) {
+      const t = targets[i]!;
+      if (this.struckHeld.includes(t.handle)) continue;
+      if (this.blocked(eye, t.center, t.radius * 0.6)) continue;
+      const dist = eye.distanceTo(t.center);
+      const aimY = clamp(eye.y + fwd.y * dist, t.center.y - t.radius * 0.72, t.center.y + t.radius * 0.72);
+      const cutPt = new THREE.Vector3(t.center.x, aimY, t.center.z);
+      const info: DamageInfo = {
+        amount: damage,
+        type: 'slash',
+        point: cutPt,
+        dir: this.sweepDir.clone(),
+        force,
+        source,
+        vaporize: energy || undefined,
+        slicePlaneNormal: this.planeNormal.clone(),
+      };
+      if (!c.gore.addSliceCut(t.handle, cutPt, this.planeNormal, info)) continue;
+      this.struckHeld.push(t.handle);
+      hits++;
+      c.audio.play(this.contactSound(energy, true), { position: cutPt, pitchJitter: 0.05 });
+      this.contactShake(false);
+      this.meet('kill');
+      if (!energy) c.viewmodel.spatter?.(cutPt, 0.5, false);
+    }
+    return hits;
   }
 
   /** Every body the current shape touches and the eye can see, struck once a swing. */
@@ -1058,7 +1623,20 @@ export class Melee {
         }
       }
     }
+    // The flurry's stabs each go in at their own place on him (FLURRY_SPREAD), so each pokes its own hole.
+    let flurryHit = false;
+    let crosshairHit = false;
+    if (!hit && this.special === 'flurry' && this.katana) {
+      hit = this.flurryAim(e);
+      flurryHit = hit !== null;
+    }
     hit ??= c.gore.raycastCharacter(e.char, eye, ray, eye.distanceTo(near) + 1.5);
+    // The katana's thrust goes down the crosshair: where the ray to the swing's contact missed him (it can pass beside a
+    // narrow waist), the crosshair's own line finds what the blade went into (the stab's hole needs its bone, gore/stabHole.ts).
+    if (!hit && swing.thrust && this.katana) {
+      hit = c.gore.raycastCharacter(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+      crosshairHit = hit !== null;
+    }
     let region: GoreRegion | undefined = hit?.region;
     let bone = hit?.bone;
     // The cleave goes through the man, not the arm in its way.
@@ -1072,6 +1650,12 @@ export class Melee {
     const point = hit ? hit.point : near;
     const o = this.combat.strikeOptions(type, source);
     o.force = force ?? swing.force ?? row.force;
+    // The flurry holds him on the blade (FLURRY_SINK): stabs 1 to 5 push nothing, and the last lets a man it does not kill go
+    // toward the player, the way the blade comes out. A kill is held and thrown off by the pull-out (flurryPull).
+    const flurry = this.special === 'flurry' && this.katana;
+    const lastJab = flurry && this.jab === KATANA.flurryStabs - 1;
+    const release = lastJab && e.health > amount;
+    if (flurry) o.force = release ? FLURRY_SINK.release : FLURRY_SINK.force;
     o.headshotMult = row.headshotMult;
     const sever = swing.sever ?? row.severMult;
     // A blow takes nothing off, Butcher or not: a club breaks what it lands on. A blade under Butcher takes everything.
@@ -1086,23 +1670,37 @@ export class Melee {
       o.slicePlaneNormal = this.neckNormal;
       point.copy(this.neck);
     }
-    // The push goes along the blade, so a sideways cut throws the body sideways.
-    const push = this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
+    // The push goes along the blade, so a sideways cut throws the body sideways. For katana thrusts it follows the blade's
+    // own line (`flD` for a flurry aim, `forward` for a crosshair fallback, else `ray`), so when a stab crosses an arm into
+    // the torso both holes are bored along the exact same line.
+    const push = swing.thrust && this.katana
+      ? this.push.copy(flurryHit && this.flD.dot(dir) > 0.5 ? this.flD : crosshairHit ? c.player.forward : ray)
+      : this.push.copy(this.sweepDir).multiplyScalar(0.7).add(dir).normalize();
+    // Through both: a flurry stab whose line crosses an arm before reaching the torso bores the arm too; a single stab that
+    // meets an arm with the torso behind it along its line bores the torso too. Tested on the pre-hit pose.
+    let pairHit = false;
+    if (this.katana && swing.thrust && !o.vaporize && !e.machine) {
+      if (flurryHit) pairHit = stabArmCrossing(e.char, eye, this.flD, this.flHit.distance, this.flPair);
+      else if (this.special === 'stab' && isArmStabBone(bone)) pairHit = stabTrunkBehind(e.char, point, push, STAB_THROUGH_REACH, this.flPair);
+    }
     const res = this.combat.strike(e, point, this.vD.copy(dir).negate(), push, bone, region, amount, o);
     this.hitCount++;
+    if (this.katana) this.contactShake(toldKill(res));
 
     if (res.blocked) {
       c.fx.sparks(point, this.vD, d.sparks + 8, 0xfff2cc);
       c.audio.play(d.armourSound, { position: point, pitchJitter: 0.08 });
+      this.meet('hard');
+      if (this.katana) this.show.sound(d.armourSound);
       return;
     }
     if (res.killed) {
       this.killCount++;
       if (o.slicePlaneNormal) this.slicesLeft--;
-      // The flurry throws only on its last stab.
-      if (swing.fling && (this.special !== 'flurry' || this.jab === KATANA.flurryStabs - 1)) this.fling(e, push, swing.fling);
+      // The flurry has no fling: its kill is held on the blade and comes off with the last stab's pull-out (flurryPull).
+      if (swing.fling) this.fling(e, push, swing.fling);
     } else if (res.killSoon) this.killCount++;
-    if (!res.killed && swing.fling && isGuest(c) && (this.special !== 'flurry' || this.jab === KATANA.flurryStabs - 1)) {
+    if (!res.killed && swing.fling && isGuest(c)) {
       // A co-op guest's enemy dies on the host's word: the body is thrown when that comes, if it comes soon.
       const way = push.clone();
       const strength = swing.fling;
@@ -1112,16 +1710,57 @@ export class Melee {
     if (e.machine) {
       c.fx.sparks(point, this.vD, d.sparks, 0xfff2cc);
       c.audio.play(d.machine, { position: point, pitchJitter: 0.06 });
+      this.meet('hard');
+      if (this.katana) this.show.sound(d.machine);
       return;
     }
-    // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
-    c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
+    const killed = toldKill(res);
+    const first = !this.touched;
+    this.meet(killed ? 'kill' : 'flesh');
+    if (this.katana) {
+      this.sheath.markBloody(o.vaporize === true);
+      // The katana: a steel bite on a hit, a cut through on a kill, a dry sear for the energy blade. Its teammates hear the
+      // first of a swing from it (the hit sounds are this screen's own). A kill that cuts the body in two is heard from gore
+      // as it parts (gore/index.ts `slice`), on every screen.
+      // A stab is the owner's chop and the pull-out after it (catalog `katana_stab_in_out`): the blade no longer stays in the
+      // body, so its coming out is heard here. The flurry's stabs 1 to 5 are the chop alone (`katana_flurry_hit`), and its last
+      // the chop and the one pull-out (owner, 2026-12-06): six pairs 0.09 s apart ran together into one smear. Each of the
+      // flurry's stabs is told to the teammates, not only the swing's first.
+      const stab = swing.thrust === true;
+      const chopOnly = flurry && !lastJab;
+      const sliced = killed && o.slicePlaneNormal && !o.vaporize;
+      const id = sliced ? (stab && !chopOnly ? 'katana_stab_out' : null) : this.contactSound(o.vaporize === true, killed, stab, chopOnly);
+      if (id) {
+        c.audio.play(id, { position: point, pitchJitter: 0.04 });
+        if (first || (flurry && this.toldJab !== this.jab)) this.show.sound(id);
+        this.toldJab = this.jab;
+        if (lastJab && stab) this.fl.heard = true;
+      }
+      this.sinkInto(e, near, point, killed, o.vaporize === true);
+      if (pairHit) {
+        const pairDir = flurryHit ? this.flD : push;
+        stabLivingAt(c, e.char, this.flPair.point, pairDir, amount, this.flPair.bone, flurry ? 'sword_flurry' : 'sword_stab', eye);
+        this.show.stab(this.flPair.point, pairDir, amount, this.flPair.bone, e.uid);
+      }
+    } else {
+      // The first game's stack for a blade: a blade, a blade and a body, every one of them on every enemy touched.
+      c.audio.play(d.flesh, { position: point, pitchJitter: 0.04 });
+      if (type === 'slash' && res.killed) c.audio.play('flesh_slice', { position: point });
+    }
     if (type === 'slash') {
-      if (this.id === 'sword' || res.killed) c.audio.play('flesh_slice', { position: point });
       if (o.vaporize) this.sear(point, push);
       else {
-        c.fx.bloodHit(point, push, res.killed ? 1.6 : 1.1);
-        if (res.killed && d.slices) c.fx.bloodJet(point, push, 1);
+        if (swing.thrust && this.katana) {
+          // The katana's stab: a small spit where it went in, and the blood it drives out of his back with it. The wound
+          // itself is the hole gore bores along the blade and bleeds (gore/stabHole.ts), not a splat.
+          c.fx.bloodHit(point, push, 0.45);
+          c.fx.bloodSpray?.(this.vA.copy(point).addScaledVector(dir, 0.3), dir, res.killed ? 1.1 : 0.75);
+        } else {
+          c.fx.bloodHit(point, push, res.killed ? 1.6 : 1.1);
+          if (res.killed && d.slices) c.fx.bloodJet(point, push, 1);
+          // Blood thrown along the cut, the way the blade was going: across for a slash, on through for a thrust.
+          c.fx.bloodSpray?.(point, swing.thrust ? dir : this.sweepDir, res.killed ? 1.1 : 0.7);
+        }
       }
       // Run through: the point comes out of his back.
       if (this.special === 'stab' && res.killed) c.fx.ring(this.vA.copy(point).addScaledVector(dir, 0.35), dir, STAB_GLOW, 0.4);
@@ -1129,6 +1768,107 @@ export class Melee {
       // A blow: little blood, a lot of weight. The bone, if one goes, is gore's sound.
       c.fx.bloodHit(point, push, res.killed ? 0.8 : 0.45);
       if (region === 'head') c.audio.play('head_thud', { position: point, pitchJitter: 0.06 });
+    }
+  }
+
+  /** The blade met a body (KATANA.hitShake): a little shake and a jolt against the swing, more on a kill and the cleave. */
+  private contactShake(killed: boolean): void {
+    const H = KATANA.hitShake;
+    const cleave = this.special === 'cleave';
+    this.combat.feel.shake(cleave ? H.cleave : killed ? H.kill : H.hit);
+    const k = cleave ? H.kick.cleave : killed ? H.kick.kill : H.kick.hit;
+    const [sx, sy] = this.swing.sweep;
+    this.ctx.camera.kick(-k * (0.5 + 0.5 * Math.abs(sy)), -k * sx, 0);
+  }
+
+  /**
+   * The flurry's stab at living `e`: this stab's place on the front of his trunk (FLURRY_SPREAD, trunkAim), the blade going
+   * in there through whatever is in front of it (his rifle arm across his chest took two of six, and a line to the place
+   * meets his curved front higher or lower than the place, two places ran to 5 cm apart). Null for a body with no humanoid
+   * trunk (a machine, a hound): its line is the swing's.
+   */
+  private flurryAim(e: EnemyInstance): ReturnType<Ctx['gore']['raycastCharacter']> {
+    return this.trunkAim(e.char, this.jab, this.flHit) ? this.flHit : null;
+  }
+
+  /**
+   * Stab `j`'s place on the front of `char`'s trunk (FLURRY_SPREAD round his chest bone, square to the line from the eye):
+   * its point, bone (chest, spine or hips by its height), region and normal in `out`, the line from the eye to it in `flD`.
+   * False for a body with no humanoid trunk.
+   */
+  private trunkAim(char: CharacterInstance, j: number, out: CapsuleHit): boolean {
+    const rig = char.rig.bones;
+    if (rig[HB.chest]?.name !== 'chest' || rig[HB.spine]?.name !== 'spine') return false;
+    const eye = this.ctx.player.eye;
+    const centre = this.flE.setFromMatrixPosition(char.bones[HB.chest]!.matrixWorld);
+    const chestY = centre.y;
+    const spineY = this.flA.setFromMatrixPosition(char.bones[HB.spine]!.matrixWorld).y;
+    const [x, y] = FLURRY_SPREAD[Math.min(Math.max(j, 0), FLURRY_SPREAD.length - 1)]!;
+    const fwd = this.flA.subVectors(centre, eye).normalize();
+    const right = this.flB.crossVectors(fwd, UP);
+    if (right.lengthSq() < 1e-6) right.set(1, 0, 0);
+    right.normalize();
+    const up = this.flC.crossVectors(right, fwd).normalize();
+    centre.addScaledVector(right, x).addScaledVector(up, y);
+    const bone = centre.y >= chestY ? HB.chest : centre.y >= spineY ? HB.spine : HB.hips;
+    const line = this.flD.subVectors(centre, eye);
+    out.distance = line.length() - (rig[bone]!.hit?.radius ?? 0.15) * 0.95;
+    line.normalize();
+    out.point.copy(eye).addScaledVector(line, out.distance);
+    out.normal.copy(line).negate();
+    out.bone = bone;
+    out.region = rig[bone]!.region;
+    out.surface = undefined;
+    return true;
+  }
+
+  /** The katana's sound on a body: a dry sear for the energy blade, the cut through on a kill, the steel's bite on a hit. */
+  private contactSound(vaporize: boolean, killed: boolean, stab = false, chopOnly = false): string {
+    if (!this.katana) return this.def.flesh;
+    if (vaporize) return 'katana_energy_sear';
+    if (stab && chopOnly) return killed ? 'katana_flurry_hit_kill' : 'katana_flurry_hit';
+    if (stab) return killed ? 'katana_stab_in_out_kill' : 'katana_stab_in_out';
+    return killed ? 'katana_slice_kill' : this.def.flesh;
+  }
+
+  /**
+   * A stab, or one of the flurry's, gone into a body: the end of the blade is hidden in it (SINK). Only when the blade's line
+   * on screen, the crosshair, meets that body: a stab locked on to a man off to the side would look cut off in mid-air.
+   */
+  private sinkInto(e: EnemyInstance, near: THREE.Vector3, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
+    if (this.special !== 'stab' && this.special !== 'flurry') return;
+    const c = this.ctx;
+    const eye = c.player.eye;
+    const seen = !!c.gore.raycastCharacter?.(e.char, eye, c.player.forward, eye.distanceTo(near) + 1.5);
+    // The stab runs most of the blade in and pulls it out (stabSink.ts); the flurry's stabs each a short way (flurryIn). The
+    // flurry holds him and pulls out of him whether or not the crosshair meets him: only its sink needs that.
+    if (this.special === 'flurry') this.flurryIn(e, point, killed, vaporize, seen);
+    else if (seen) this.sinkStab(e, point, killed, vaporize);
+  }
+
+  /**
+   * One of the flurry's stabs went into `e` (FLURRY_SINK): he is the man on the blade now, a body it kills is held on it
+   * (holdOn) to the last stab's pull-out, and when the crosshair's line meets him (`seen`) stabs 1 to 5 sink the blade a short
+   * way and the last keeps SINK's.
+   */
+  private flurryIn(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean, seen: boolean): void {
+    const f = this.fl;
+    if (f.enemy !== e) f.killed = false;
+    f.stuck = true;
+    f.enemy = e;
+    f.vaporize = vaporize;
+    f.point.copy(point);
+    f.offset.subVectors(point, e.position);
+    f.dist = Math.max(0.4, point.distanceTo(this.ctx.player.eye));
+    if (!this.hold.on) this.holdOn(e, killed, vaporize);
+    const dead = killed || f.killed;
+    f.seen = seen;
+    if (!seen) f.jab = -1;
+    else if (this.jab === KATANA.flurryStabs - 1) this.sink(dead ? SINK.kill : SINK.hit, SINK.pull.flurry);
+    else {
+      f.jab = this.jab;
+      f.depth = dead ? FLURRY_SINK.kill : FLURRY_SINK.hit;
+      this.driveSink();
     }
   }
 
@@ -1183,21 +1923,272 @@ export class Melee {
     const size = d.wallDecal === 'slash' ? rand(0.9, 1.3) * (this.id === 'knife' ? 0.5 : 1) : rand(0.35, 0.5);
     c.render.decals.add(d.wallDecal, wall.point, wall.normal, size, Math.atan2(this.sweepDir.y, this.sweepDir.x));
     c.fx.sparks(wall.point, wall.normal, d.sparks, 0xfff2cc);
-    c.audio.play(d.wall, { position: wall.point, volume: 0.7, pitchJitter: 0.08 });
+    // The katana's wall bite is levelled in the catalogue to land over its swing; the other blades' borrowed impacts keep 0.7.
+    c.audio.play(d.wall, { position: wall.point, volume: this.katana ? 1 : 0.7, pitchJitter: 0.08 });
+    this.meet('hard');
+    if (this.katana) this.show.sound(d.wall, 1);
     c.camera.kick(0.006 * (row.damage / 75 + 0.5), 0, 0);
   }
 
   /**
-   * Blocks a shot arriving from the front while the guard is up. The first moments of a press parry it back; after that
-   * the blade just stops it. The katana's alone.
+   * Blocks a shot arriving from the front while the guard is up. Raising the guard is always an ordinary block;
+   * tapping left click while holding the guard opens a parry window (`this.parry.active`). The katana's alone.
    */
   guard(incoming: THREE.Vector3): GuardResult {
-    if (this.state !== 'guard') return 'none';
-    const w = SWORD.windup;
+    if (this.state !== 'guard' || !this.isKatanaDrawn) return 'none';
+    if (!guardCovers(incoming, this.ctx.player.forward, this.energy)) return 'none';
+    // The blade's snap cut, its sparks, the halves and the sound are Combat.deflected's, at the cut point.
+    return this.parry.active ? 'parry' : 'block';
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Katana Iaido: sheath, draw slash, blood flick, auto-sheath & Dash Slash
+  // -------------------------------------------------------------------------------------------
+
+  syncIaidoView(): void {
+    if (!this.katana || !this.sheath.ownsViewmodel) {
+      this.ctx.viewmodel.setKatanaIaido?.(null);
+      return;
+    }
+    const v = this.iaidoView;
+    v.state = this.sheath.state;
+    v.timer = this.sheath.timer;
+    v.energy = this.energy;
+    v.bloody = this.sheath.bloody;
+    v.sheathFromFlick = this.sheath.sheathFromFlick;
+    v.bobTime = this.clock;
+    v.bloodAmount = this.ctx.viewmodel.weaponBlood?.('sword') ?? 0;
+    this.ctx.viewmodel.setKatanaIaido?.(v);
+  }
+
+  private handleSheathEvent(ev: SheathEvent): void {
+    const c = this.ctx;
     const energy = this.energy;
-    if (-incoming.dot(this.ctx.player.forward) < (energy ? ENERGY.cone : w.cone)) return 'none';
-    const parry = this.timer <= w.parryWindow * (energy ? ENERGY.parry : 1);
-    this.ctx.viewmodel.swing('block', 0.16);
-    return parry ? 'parry' : 'block';
+    switch (ev) {
+      case 'startDrawSlash':
+        c.audio.play('katana_thumb', { pitchJitter: 0.03 });
+        c.audio.play(energy ? 'katana_energy_ignite' : 'katana_exec_draw_quiet', { pitchJitter: 0.04 });
+        if (!energy) c.audio.play('katana_shing', { delay: 0.04, pitchJitter: 0.03 });
+        break;
+
+      case 'drawSlashImpact':
+        this.executeDrawSlashCut();
+        break;
+
+      case 'startDashSlash':
+        this.beginDashSlash();
+        break;
+
+      case 'startFlick':
+        if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.parry.dropGuard();
+        this.state = 'idle';
+        this.timer = 0;
+        this.fireBuffer = this.aimBuffer = 0;
+        c.audio.play('gear_rustle', { pitchJitter: 0.04 });
+        break;
+
+      case 'flickWhoosh':
+        c.audio.play(energy ? 'katana_energy_swing' : 'katana_exec_blood_shake', { pitchJitter: 0.04 });
+        break;
+
+      case 'flickClean':
+        c.viewmodel.clearWeaponBlood?.('sword');
+        c.camera.kick(0.014, -0.012, 0.015);
+        this.castFlickDrops();
+        break;
+
+      case 'flickDrip':
+        if (!energy) c.audio.play('blood_drip', { pitchJitter: 0.06 });
+        break;
+
+      case 'startSheath':
+        if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.parry.dropGuard();
+        this.state = 'idle';
+        this.timer = 0;
+        this.fireBuffer = this.aimBuffer = 0;
+        break;
+
+      case 'sheathSlide':
+        c.audio.play(energy ? 'katana_energy_off' : 'katana_sheath', { pitchJitter: 0.03 });
+        break;
+
+      case 'sheathClick':
+        if (!energy) c.audio.play('katana_click', { pitchJitter: 0.02 });
+        break;
+
+      case 'interruptToAttack':
+        c.viewmodel.setKatanaIaido?.(null);
+        break;
+    }
+  }
+
+  /** Real in-place draw cut: hits whoever is in front like a normal slash, slanted on katanaDraw's rising cut plane. */
+  private executeDrawSlashCut(): void {
+    const c = this.ctx;
+    const swing = MELEE.sword.chain[0]!;
+    this.swing = swing;
+    this.swingIndex = 0;
+    this.special = null;
+    this.struck.length = 0;
+    this.struckHeld.length = 0;
+    this.hitCount = this.killCount = 0;
+    this.touched = false;
+    this.toldJab = -1;
+    this.lastAttackAt = this.clock;
+    this.next = 1;
+    this.combo = 'L';
+    // Rising slanted draw cut on katanaDraw's 36 deg slant, low left to high right like the blade (and the Dash Slash).
+    this.setPlane(IAI_SWEEP_X, IAI_SWEEP_Y);
+    if (this.energy) {
+      c.audio.play('katana_energy_swing', { pitchJitter: 0.05 });
+    } else {
+      c.audio.play('katana_swing_light', { pitch: 1.06, pitchJitter: 0.04 });
+    }
+    c.camera.kick(swing.kick[0], swing.kick[1], swing.kick[2]);
+    this.crescent(LIGHT_ARC, 2.2, 2.6, LIGHT_TILT, 'light');
+    this.swingScan();
+    this.wallHit();
+    this.emitFired();
+  }
+
+  /** Starts the sheath-only Dash Slash: ~2x normal dash via kickLunge, sweeping 1.2 m along the path with delayed split. */
+  private beginDashSlash(): void {
+    const c = this.ctx;
+    const p = c.player;
+    const flat = this.dashDir.set(p.forward.x, 0, p.forward.z);
+    if (flat.lengthSq() < 1e-6) flat.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    flat.normalize();
+
+    this.dashActive = true;
+    this.dashLeft = DASH_SLASH_TIME;
+    this.dashPrev.copy(p.position);
+    this.dashStruck.clear();
+    this.lastAttackAt = this.clock;
+    this.next = 1;
+    this.combo = 'L';
+
+    // Slanted 36 deg rising slice plane in world space (matching katanaDraw).
+    const right = this.vA.set(-flat.z, 0, flat.x);
+    this.dashNormal.copy(right).multiplyScalar(IAI_SWEEP_Y).addScaledVector(UP, -IAI_SWEEP_X).normalize();
+    this.sweepDir.copy(right).multiplyScalar(IAI_SWEEP_X).addScaledVector(UP, IAI_SWEEP_Y).normalize();
+    this.planeNormal.copy(this.dashNormal);
+
+    p.kickLunge?.(flat.x, flat.z, DASH_SLASH_SPEED, DASH_SLASH_TIME, DASH_SLASH_EXIT);
+    c.camera.fovPunch(9, 0.22);
+    c.camera.kick(-0.015, 0.02, -0.025);
+
+    const energy = this.energy;
+    c.audio.play(energy ? 'katana_energy_ignite' : 'katana_exec_draw_quiet', { pitchJitter: 0.03 });
+    if (!energy) c.audio.play('katana_shing', { pitchJitter: 0.03 });
+    c.audio.play('katana_dash', { pitch: 1.05, pitchJitter: 0.03 });
+    c.audio.play(energy ? 'katana_energy_swing' : 'katana_swing_heavy', { pitch: 1.12, delay: 0.03 });
+    this.show.sound('katana_dash');
+    this.show.dashStreaks(p.eye, flat);
+    this.crescent(2.3, 2.3, 2.8, LIGHT_TILT, 'heavy');
+    this.emitFired();
+  }
+
+  /** Sweeps the horizontal segment travelled this frame during Dash Slash and cuts everyone within 1.2 m. */
+  private tickDashSlash(dt: number): void {
+    const c = this.ctx;
+    const p = c.player;
+    this.dashLeft = Math.max(0, this.dashLeft - dt);
+
+    const segLen = this.dashPrev.distanceTo(p.position);
+    const mid = this.vA.copy(this.dashPrev).lerp(p.position, 0.5);
+    const n = Math.min(c.enemies.query(mid, segLen * 0.5 + DASH_SLASH_RADIUS + 2.5, this.list) || 0, MAX_LIST);
+    this.dashCandidates.length = 0;
+    for (let i = 0; i < n; i++) {
+      const e = this.list[i]!;
+      this.dashCandidates.push({ item: e, position: e.position, alive: e.alive });
+    }
+    const hits = findDashSlashTargets(this.dashPrev, p.position, this.dashCandidates, this.dashStruck, DASH_SLASH_RADIUS);
+    for (let i = 0; i < hits.length; i++) {
+      const e = hits[i]!.item;
+      this.dashStruck.add(e);
+      this.dashCutEnemy(e);
+    }
+
+    this.dashPrev.copy(p.position);
+    if (this.dashLeft <= 0) {
+      this.dashActive = false;
+    }
+  }
+
+  /** Applies one Dash Slash cut through Combat.strike (co-op safe, bossHit rules, synchronized delayed split). */
+  private dashCutEnemy(e: EnemyInstance): void {
+    const c = this.ctx;
+    const row = WEAPONS.sword;
+    const d = this.def;
+    const at = this.contact.copy(e.center);
+    const dir = this.dashDir;
+    const push = this.push.copy(this.sweepDir).multiplyScalar(0.55).addScaledVector(dir, 0.45).normalize();
+    const normal = this.vD.copy(dir).negate();
+
+    const dmg = dashSlashDamage(e.isBoss, e.armor, row.damage, this.meleeMult());
+    const o = this.combat.strikeOptions('slash', 'sword_dash_slash');
+    o.force = row.force * 0.5;
+    o.headshotMult = row.headshotMult;
+    o.severMult = this.modifiers.alwaysSever ? 1000 : row.canSever ? row.severMult : 0;
+    o.charge = d.armour;
+    o.bossDamage = dmg.bossDamage;
+    o.killStop = 0; // Delayed split: no slow-mo, no hit-stop.
+    o.quiet = true;
+    this.burn(o);
+    o.slicePlaneNormal = this.dashNormal;
+    o.sliceOpts = {
+      hold: dashSlashHoldDelay(this.dashLeft),
+      part: 0.7,
+      slide: 1.8,
+    };
+
+    const res = this.combat.strike(e, at, normal, push, undefined, 'chest', dmg.amount, o);
+
+    if (res.blocked || e.machine) {
+      c.fx.sparks(at, normal, d.sparks + 8, 0xfff2cc);
+      const id = res.blocked ? d.armourSound : d.machine;
+      c.audio.play(id, { position: at, pitchJitter: 0.08 });
+      this.show.sound(id, 1, at);
+      c.hud.hitMarker('armor');
+      return;
+    }
+
+    const killed = toldKill(res);
+    this.sheath.markBloody(o.vaporize === true);
+    if (!o.vaporize) {
+      c.viewmodel.spatter?.(at, 0.75, true);
+      c.fx.bloodHit(at, push, killed ? 1.4 : 1.0);
+    } else {
+      this.sear(at, push);
+    }
+    const id = this.contactSound(o.vaporize === true, killed);
+    c.audio.play(id, { position: at, pitchJitter: 0.04 });
+    this.show.sound(id, 1, at);
+    c.hud.hitMarker(killed ? 'kill' : 'body');
+  }
+
+  /** Casts a line of blood drops on the floor/wall ahead when flicking the bloody blade clean (matching katanaShake.ts). */
+  private castFlickDrops(): void {
+    if (this.energy) return;
+    const c = this.ctx;
+    const p = c.player;
+    const flat = this.vA.set(p.forward.x, 0, p.forward.z);
+    if (flat.lengthSq() < 1e-6) flat.set(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
+    flat.normalize();
+    const right = this.vB.set(-flat.z, 0, flat.x);
+    // Short line of 4 blood drops cast forward-right along the flick snap.
+    for (let i = 0; i < 4; i++) {
+      const dist = 0.8 + i * 0.35;
+      const side = -0.15 + i * 0.14;
+      const from = this.vC.copy(p.eye).addScaledVector(flat, dist).addScaledVector(right, side);
+      const hit = c.physics.raycast(from, this.vD.set(0, -1, 0), 4, CG.World);
+      if (hit) {
+        c.render.decals.add('blood', hit.point, hit.normal, rand(0.12, 0.24), rand(0, Math.PI * 2));
+      }
+    }
+    const sprayAt = this.vC.copy(p.eye).addScaledVector(flat, 0.75).addScaledVector(right, 0.15).addScaledVector(UP, -0.2);
+    c.fx.bloodHit(sprayAt, this.vD.copy(flat).addScaledVector(right, 0.5).normalize(), 0.45);
   }
 }

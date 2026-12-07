@@ -1,17 +1,36 @@
 /** Puts test bodies in the world and takes them away. Dev only, so it reaches into the concrete enemy classes. */
 import * as THREE from 'three';
 import type { VehicleKind } from '../campaign/types';
+import { ACTIVE } from '../contracts/select';
 import { CG, type Ctx } from '../core/contracts';
 import type { EnemyId } from '../core/gameplay';
 import type { Behaviour } from '../enemies/brain';
 import { ENEMIES } from '../enemies/data';
 import type { Enemy } from '../enemies/Enemy';
 import type { EnemyManager } from '../enemies/EnemyManager';
+import { marksFor } from '../enemies/outpost/overtime/marks';
+import { TankDropSystem, type TankDropSnapshot } from '../enemies/outpost/overtime/tankDrop';
+import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTrooper';
 import { VEHICLES } from '../enemies/vehicles';
+import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
+import { soldierOf } from '../enemies/outpost/soldier';
+import { dressOptic } from '../enemies/outpost/overtime/troops/optic';
+import { dressWeaponsTeamMember } from '../enemies/outpost/overtime/troops/weaponsTeam';
+import { equipAirLiaison } from '../enemies/outpost/overtime/troops/airLiaison';
+import { getStandaloneFrameController, type CapturedFrame } from '../enemies/outpost/overtime/bosses/capturedFrame';
+import { ProvostMarshalManager } from '../enemies/outpost/overtime/bosses/provostMarshal';
 import type { AiMode } from './settings';
+import type { EmplacementKind } from '../vehicles/emplacement';
+
+let queuedEmplacementKind: EmplacementKind = 'mg';
+
+/** Sets which emplacement kind the next `LabSpawner.emplacement()` call places (resets to `'mg'` after use). */
+export function setNextEmplacementKind(kind: EmplacementKind): void {
+  queuedEmplacementKind = kind;
+}
 
 const REACH = 40;
 /** Where a spawn goes when the crosshair is on open sky. */
@@ -63,11 +82,13 @@ const _flat = new THREE.Vector3();
 
 export class LabSpawner {
   private readonly enemies: EnemyManager;
+  private standaloneDrops: TankDropSystem | null = null;
 
   constructor(private readonly ctx: Ctx) {
     this.enemies = ctx.enemies as unknown as EnemyManager;
     // The list has the Tallow zombies, whose models only the Crucible loads at boot. Any other map gets them now.
     void this.enemies.preloadTallow?.();
+    void this.enemies.preloadOvertime?.();
   }
 
   /** Writes where the crosshair lands on the floor, kept clear of walls and of the player, into `out`. */
@@ -108,6 +129,53 @@ export class LabSpawner {
       if (this.place(id, _p, ai)) placed++;
     }
     return placed;
+  }
+
+  /** Spawns an Overtime Flame Trooper at the crosshair (built on a `trooper` body). */
+  flameTrooper(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    return equipFlameTrooper(e, this.ctx, ai);
+  }
+
+  /** Spawns an Overtime Air Liaison observer at the crosshair (built on a `trooper` body). */
+  airLiaison(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ?? this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    return equipAirLiaison(e, this.ctx, ai);
+  }
+
+  /**
+   * Spawns a Linked Pair (Stage 3D): two matching troopers side-by-side at the crosshair (or `at`) linked via
+   * `EnemyManager.linkedPairs`, with their steel ear plates and synchronized pulsing neck light strips.
+   */
+  linkedPair(ai: AiMode, at?: THREE.Vector3): [Enemy, Enemy] | null {
+    const { player, world } = this.ctx;
+    const radius = ENEMIES.trooper.radius;
+    if (at) _at.copy(at);
+    else this.aimPoint(radius, _at);
+    _right.set(-player.forward.z, 0, player.forward.x);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    else _right.normalize();
+    const halfGap = 0.62;
+    const positions: THREE.Vector3[] = [];
+    for (const side of [-1, 1] as const) {
+      const p = _at.clone().addScaledVector(_right, side * halfGap);
+      const ground = world.nav.groundHeight(p.x, p.y + 1.5, p.z);
+      if (!Number.isNaN(ground)) p.y = ground;
+      positions.push(p);
+    }
+    const a = this.place('trooper', positions[0]!, ai);
+    const b = this.place('trooper', positions[1]!, ai);
+    if (!a || !b) {
+      if (a) this.enemies.withdraw(a);
+      if (b) this.enemies.withdraw(b);
+      return null;
+    }
+    this.enemies.linkedPairs.linkEnemies(a, b);
+    return [a, b];
   }
 
   /**
@@ -253,6 +321,40 @@ export class LabSpawner {
     });
   }
 
+  /** Returns the active Overtime TankDropSystem if Overtime is running, or a standalone lab instance. */
+  tankDropSystem(): TankDropSystem | null {
+    if (!this.enemies.vehicles) return null;
+    const waves = this.ctx.waves as unknown as { overtime?: boolean; overtimeLoop?: { tankDrops: TankDropSystem } };
+    if (waves?.overtime && waves.overtimeLoop?.tankDrops) return waves.overtimeLoop.tankDrops;
+    this.standaloneDrops ??= new TankDropSystem(this.ctx, this.enemies, null, marksFor(ACTIVE.map));
+    return this.standaloneDrops;
+  }
+
+  /**
+   * Triggers a Stage 7A Tank Drop by Parachute. On Kill House / The Office, uses `marksFor(map).pads[padIndex ?? 0]`.
+   * On Test Range (no map pads), drops onto the ground under the crosshair facing the player.
+   */
+  tankDrop(padIndex?: number): TankDropSnapshot | null {
+    const sys = this.tankDropSystem();
+    if (!sys) return null;
+    const marks = marksFor(ACTIVE.map);
+    if (marks && marks.pads.length > 0) {
+      const idx = Math.max(0, Math.min(padIndex ?? 0, marks.pads.length - 1));
+      return sys.triggerDrop({ padIndex: idx });
+    }
+    const { player } = this.ctx;
+    this.aimPoint(4.5, _at);
+    const yaw = Math.atan2(_at.x - player.position.x, _at.z - player.position.z);
+    return sys.triggerDrop({
+      pad: { id: 'range-drop', level: 'ground', x: _at.x, y: _at.y, z: _at.z, yaw, label: 'TEST RANGE' },
+    });
+  }
+
+  /** Advances the standalone lab TankDropSystem (only when Overtime isn't already ticking its own). */
+  updateTankDrops(dt: number): void {
+    this.standaloneDrops?.update(dt);
+  }
+
   /** Spawns a player-driveable vehicle right under the crosshair facing away from the player. */
   driveable(id: import('../vehicles/drive').DriveVehicleId): void {
     const { player, progression } = this.ctx;
@@ -272,17 +374,144 @@ export class LabSpawner {
     tiamat.deploy(_at.clone(), yaw);
   }
 
-  /** A mounted gun on the floor under the crosshair, facing away from the player. Pressed again on the same gun, it goes up a level. */
-  emplacement(): void {
+  /** Places an Overtime Optic spotter at the crosshair (or `at`), dressed and enlisted when Outpost is active. */
+  optic(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', pos, ai);
+    if (!e) return null;
+    const outpost = this.enemies.outpost;
+    const s = outpost ? soldierOf(e) : null;
+    if (outpost && s) {
+      outpost.optic.enlist(s);
+    } else {
+      dressOptic(e, this.ctx);
+    }
+    return e;
+  }
+
+  /** Spawns an Overtime Morale Officer at the crosshair (dresses him on Test Range, and enlists his aura/speeches in Outpost). */
+  moraleOfficer(ai: AiMode): Enemy | null {
+    this.aimPoint(ENEMIES.trooper.radius, _at);
+    const e = this.place('trooper', _at, ai);
+    if (!e) return null;
+    const outpost = this.enemies.outpost;
+    if (outpost) {
+      const s = outpost.soldierOf(e);
+      if (s) outpost.moraleOfficers.enlist(s);
+      else dressMoraleOfficer(e, this.ctx);
+    } else {
+      dressMoraleOfficer(e, this.ctx);
+    }
+    return e;
+  }
+
+  /** Places an Overtime two-man Weapons Team (Gunner + Loader) at the crosshair (or `at`). */
+  weaponsTeam(ai: AiMode, at?: THREE.Vector3): [Enemy, Enemy] | null {
+    const { player, world } = this.ctx;
+    const base = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    _right.set(-player.forward.z, 0, player.forward.x);
+    if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+    else _right.normalize();
+
+    const gPos = base.clone().addScaledVector(_right, -0.7);
+    const lPos = base.clone().addScaledVector(_right, 0.7);
+    const gGround = world.nav.groundHeight(gPos.x, gPos.y + 1.5, gPos.z);
+    if (!Number.isNaN(gGround)) gPos.y = gGround;
+    const lGround = world.nav.groundHeight(lPos.x, lPos.y + 1.5, lPos.z);
+    if (!Number.isNaN(lGround)) lPos.y = lGround;
+
+    const gunner = this.place('trooper', gPos, ai);
+    const loader = this.place('trooper', lPos, ai);
+    if (!gunner || !loader) return null;
+
+    const outpost = this.enemies.outpost;
+    const gs = outpost ? soldierOf(gunner) : null;
+    const ls = outpost ? soldierOf(loader) : null;
+    if (outpost && gs && ls && ai === 'on') {
+      outpost.weaponsTeam.enlist(gs);
+      outpost.weaponsTeam.enlist(ls);
+    } else {
+      dressWeaponsTeamMember(gunner, 'gunner', this.ctx, true);
+      dressWeaponsTeamMember(loader, 'loader', this.ctx, true);
+    }
+    return [gunner, loader];
+  }
+
+  /** Spawns Item 9, the Overtime cyborg (Stage 3F), at the crosshair (or `at`). */
+  item9(ai: AiMode, at?: THREE.Vector3): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(0.45, _at);
+    const e = this.enemies.item9.spawn(pos, 'gate', { allowMultiple: true });
+    if (!e) return null;
+    const { player } = this.ctx;
+    e.yaw = Math.atan2(player.position.x - pos.x, player.position.z - pos.z);
+    if (ai === 'on') return e;
+    e.attacks = [];
+    e.barkAt = Infinity;
+    if (ai === 'patrol') {
+      _right.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
+      routes.set(e, {
+        a: pos.clone().addScaledVector(_right, PATROL_HALF),
+        b: pos.clone().addScaledVector(_right, -PATROL_HALF),
+      });
+      e.behaviours = PATROLLING;
+      return e;
+    }
+    e.behaviours = NO_BEHAVIOURS;
+    e.mode = 'hold';
+    e.face = 'lock';
+    e.dummy = true;
+    return e;
+  }
+
+  /** Spawns an Overtime Captured Frame boss (Warrant Officer Rook) at the crosshair (or `at`). */
+  capturedFrame(ai: AiMode, at?: THREE.Vector3, ordinal = 1): CapturedFrame {
+    const { player } = this.ctx;
+    const pos = at ? _at.copy(at) : this.aimPoint(3.5, _at);
+    // StandIn faces -Z at yaw 0: yaw pointing toward the player is atan2(pos.x - player.x, pos.z - player.z).
+    const yaw = Math.atan2(pos.x - player.position.x, pos.z - player.position.z);
+    const ctrl = getStandaloneFrameController(this.ctx, this.enemies);
+    return ctrl.spawnLab({ x: pos.x, y: pos.y, z: pos.z }, yaw, ordinal, ai === 'on');
+  }
+
+  private provostMgr: ProvostMarshalManager | null = null;
+
+  /** Spawns Overtime Boss 2: The Provost Marshal (+ MP shield detail) at the crosshair (or `at`). */
+  provostMarshal(ai: AiMode, at?: THREE.Vector3, withDetail = true): Enemy | null {
+    const pos = at ? _at.copy(at) : this.aimPoint(ENEMIES.trooper.radius, _at);
+    const outpost = this.enemies.outpost as unknown as { overtime?: { provost?: ProvostMarshalManager } } | null;
+    if (outpost?.overtime?.provost) {
+      return outpost.overtime.provost.spawnAt(pos, 1, withDetail, ai === 'on');
+    }
+    if (!this.provostMgr) {
+      this.provostMgr = new ProvostMarshalManager(this.ctx, this.enemies.outpost, this.enemies);
+    }
+    return this.provostMgr.spawnAt(pos, 1, withDetail, ai === 'on');
+  }
+
+  /** Ticks standalone Test Range bosses (when Outpost OvertimeLoop is not running). */
+  update(dt: number): void {
+    if (this.provostMgr && !this.enemies.outpost) {
+      this.provostMgr.update(dt);
+    }
+  }
+
+  /** An emplacement on the floor under the crosshair, facing away from the player. Pressed again on an MG, it goes up a level. */
+  emplacement(kind?: EmplacementKind): void {
+    const chosen = kind ?? queuedEmplacementKind;
+    queuedEmplacementKind = 'mg';
     const { player, progression } = this.ctx;
     const guns = (progression as unknown as { callInsManager: CallInManager }).callInsManager.emplacements;
     this.aimPoint(1.2, _at);
-    const near = guns.all.find(e => e.spec.pos.distanceTo(_at) < 1.5);
-    if (near) {
-      near.upgrade(near.levelNumber % 3 + 1);
+    if (chosen === 'mg') {
+      const near = guns.all.find(e => e.kind === 'mg' && e.spec.pos.distanceTo(_at) < 1.5);
+      if (near) {
+        near.upgrade(near.levelNumber % 3 + 1);
+        return;
+      }
+      guns.place({ kind: 'mg', pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z), arc: 1 });
       return;
     }
-    guns.place({ pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z), arc: 1 });
+    guns.place({ kind: chosen, pos: _at.clone(), yaw: Math.atan2(-player.forward.x, -player.forward.z) });
   }
 
   /** A wall segment across the crosshair, its face to the player. Blasts wear it like any on the map. */

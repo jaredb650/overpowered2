@@ -7,9 +7,9 @@
  * to the body, chamfered, ribbed and bolted, in the suit's own paint. The mesh is built once per spec and shared.
  */
 import * as THREE from 'three';
-import type { GoreRegion } from '../characters/rig';
+import { HumanoidBone as B, type GoreRegion } from '../characters/rig';
 import { rand, TAU } from '../core/math';
-import type { Ctx } from '../core/contracts';
+import type { CharacterInstance, Ctx } from '../core/contracts';
 
 export interface PlatePaint {
   body: number;
@@ -310,6 +310,13 @@ interface PatchBounds {
   cutTop: boolean;
 }
 
+function seamVLow(u: number): number {
+  return -0.36 + 0.11 * Math.sin(u * 4.7 + 0.6) + 0.06 * Math.cos(u * 8.9 - 0.5);
+}
+function seamVHigh(u: number): number {
+  return 0.34 + 0.11 * Math.sin(u * 4.3 - 0.8) + 0.06 * Math.cos(u * 8.3 + 0.7);
+}
+
 function platePatches(count: number, wide: boolean): PatchBounds[] {
   const neg = () => -1;
   const pos = () => 1;
@@ -330,6 +337,16 @@ function platePatches(count: number, wide: boolean): PatchBounds[] {
       { uMin: neg, uMax: seamU, vMin: seamV, vMax: pos, cutLeft: false, cutRight: true, cutBottom: true, cutTop: false },
       { uMin: seamU, uMax: pos, vMin: seamV, vMax: pos, cutLeft: true, cutRight: false, cutBottom: true, cutTop: false },
       { uMin: neg, uMax: pos, vMin: neg, vMax: seamV, cutLeft: false, cutRight: false, cutBottom: false, cutTop: true },
+    ];
+  }
+  if (count >= 6) {
+    return [
+      { uMin: neg, uMax: seamU, vMin: seamVHigh, vMax: pos, cutLeft: false, cutRight: true, cutBottom: true, cutTop: false },
+      { uMin: seamU, uMax: pos, vMin: seamVHigh, vMax: pos, cutLeft: true, cutRight: false, cutBottom: true, cutTop: false },
+      { uMin: neg, uMax: seamU, vMin: seamVLow, vMax: seamVHigh, cutLeft: false, cutRight: true, cutBottom: true, cutTop: true },
+      { uMin: seamU, uMax: pos, vMin: seamVLow, vMax: seamVHigh, cutLeft: true, cutRight: false, cutBottom: true, cutTop: true },
+      { uMin: neg, uMax: seamU, vMin: neg, vMax: seamVLow, cutLeft: false, cutRight: true, cutBottom: false, cutTop: true },
+      { uMin: seamU, uMax: pos, vMin: neg, vMax: seamVLow, cutLeft: true, cutRight: false, cutBottom: false, cutTop: true },
     ];
   }
   return [
@@ -430,10 +447,10 @@ function buildPlateShards(spec: PlateSpec, count: number): ShardVariant[] {
   return variants;
 }
 
-/** Cached jagged shard variants per PlateSpec and piece count (2–3 for helmets, 2–4 for armor plates). */
+/** Cached jagged shard variants per PlateSpec and piece count (2–3 for helmets, 2–6 for armor plates / riot shields). */
 export function plateShards(spec: PlateSpec, count: number): readonly ShardVariant[] {
   const helmet = isHelmetPlate(spec);
-  const clamped = helmet ? Math.max(2, Math.min(3, Math.round(count))) : Math.max(2, Math.min(4, Math.round(count)));
+  const clamped = helmet ? Math.max(2, Math.min(3, Math.round(count))) : Math.max(2, Math.min(6, Math.round(count)));
   let byCount = shardCache.get(spec);
   if (!byCount) {
     byCount = new Map();
@@ -621,6 +638,77 @@ export class PlateDebris {
     }
   }
 
+  /**
+   * Shatters a carried riot shield into 6 jagged curved shards exploding outward from the shield prop's world pose,
+   * hiding the left-hand shield prop and clearing the animator's shield socket cleanly.
+   */
+  shatterShield(
+    char: CharacterInstance,
+    militia: boolean,
+    fallbackPos: THREE.Vector3,
+    fallbackYaw: number,
+    dir: THREE.Vector3,
+  ): THREE.Vector3 {
+    const prop = hideShieldProp(char);
+    if (prop) {
+      prop.updateWorldMatrix(true, false);
+      prop.getWorldPosition(this.pos);
+      prop.getWorldQuaternion(this.quat);
+      prop.getWorldScale(this.scale);
+    } else {
+      this.pos.copy(fallbackPos);
+      this.pos.x += Math.sin(fallbackYaw) * 0.42;
+      this.pos.z += Math.cos(fallbackYaw) * 0.42;
+      this.quat.setFromAxisAngle(_UP, fallbackYaw);
+      this.scale.set(1, 1, 1);
+    }
+
+    if (!this.ctx.render?.scene) return this.pos;
+
+    const spec = militia ? MILITIA_SHIELD_SPEC : RIOT_SHIELD_SPEC;
+    const shards = plateShards(spec, 6);
+    const mat = plateMaterial(this.ctx);
+    const sx = this.scale.x || 1;
+    const sy = this.scale.y || 1;
+    const sz = this.scale.z || 1;
+
+    for (let i = 0; i < shards.length; i++) {
+      const variant = shards[i]!;
+      const shardMesh = this.acquireShard(variant.geometry, mat);
+
+      this.offset.copy(variant.offset);
+      this.offset.x *= sx;
+      this.offset.y *= sy;
+      this.offset.z *= sz;
+      this.offset.applyQuaternion(this.quat);
+
+      shardMesh.position.copy(this.pos).add(this.offset);
+      shardMesh.quaternion.copy(this.quat);
+      shardMesh.scale.set(sx, sy, sz);
+      shardMesh.visible = true;
+      this.ctx.render.scene.add(shardMesh);
+
+      this.outDir.copy(variant.dir).applyQuaternion(this.quat).normalize();
+      const carry = rand(3.5, 7.2);
+      const burst = rand(3.8, 7.0);
+      this.spawnFlying(
+        shardMesh,
+        true,
+        sx,
+        sy,
+        sz,
+        dir.x * carry + this.outDir.x * burst + rand(-1.5, 1.5),
+        Math.max(dir.y * 4, 0) + this.outDir.y * 3.2 + rand(3.8, 8.6),
+        dir.z * carry + this.outDir.z * burst + rand(-1.5, 1.5),
+        rand(6, 17) * (Math.random() < 0.5 ? 1 : -1),
+        rand(6, 17) * (Math.random() < 0.5 ? 1 : -1),
+        rand(5, 15) * (Math.random() < 0.5 ? 1 : -1),
+        rand(1.05, 1.65),
+      );
+    }
+    return this.pos;
+  }
+
   private acquireShard(geometry: THREE.BufferGeometry, mat: THREE.Material): THREE.Mesh {
     const recycled = this.shardPool.pop();
     if (recycled) {
@@ -738,3 +826,118 @@ export class PlateDebris {
     if (f.pooled && this.shardPool.length < MAX_FLYING) this.shardPool.push(f.mesh);
   }
 }
+
+const _UP = new THREE.Vector3(0, 1, 0);
+
+/** Curved dark-steel Bailiff / Outpost riot shield spec for shattering shards (matches tools/bake/props.ts riotShield). */
+const RIOT_SHIELD_SPEC: PlateSpec = {
+  regions: ['chest'],
+  bone: B.handL,
+  hp: 1,
+  shape: 'slab',
+  size: [0.58, 1.12, 0.08],
+  offset: [0, 0, 0],
+  paint: { body: 0x20262e, rib: 0x2e3642, edge: 0x161b22, bolt: 0x6c7684, stripe: 0x2a6cff },
+};
+
+/** Curved cobalt-blue Militia riot shield spec for shattering shards (matches tools/bake/props.ts militiaShield). */
+const MILITIA_SHIELD_SPEC: PlateSpec = {
+  regions: ['chest'],
+  bone: B.handL,
+  hp: 1,
+  shape: 'slab',
+  size: [0.58, 1.12, 0.08],
+  offset: [0, 0, 0],
+  paint: { body: 0x2b5cc4, rib: 0x3a6ed8, edge: 0x1c2840, bolt: 0x8a95a8, stripe: 0xe0b82c },
+};
+
+interface CarriedProp {
+  bone: number;
+  object: THREE.Object3D;
+}
+interface PropHolder {
+  props?: readonly CarriedProp[];
+}
+interface ShieldAnim {
+  setShield?(rot: THREE.Quaternion | null): void;
+}
+
+/**
+ * Hides any carried left-hand riot shield prop on `char` (covers Mesh props on Riot/Outpost soldiers
+ * and Group shields on boss troopers) and clears the animator's shield socket. Returns the first hidden prop.
+ */
+export function hideShieldProp(char: CharacterInstance): THREE.Object3D | null {
+  let found: THREE.Object3D | null = null;
+  const props = (char as unknown as PropHolder).props;
+  if (props) {
+    for (let i = 0; i < props.length; i++) {
+      const p = props[i]!;
+      if (p.bone !== B.handL) continue;
+      if (p.object.visible && !found) found = p.object;
+      p.object.visible = false;
+    }
+  }
+  (char.anim as unknown as ShieldAnim)?.setShield?.(null);
+  return found;
+}
+
+let pinCollarGeo: THREE.TorusGeometry | null = null;
+let pinCollarMat: THREE.MeshStandardMaterial | null = null;
+let fallbackShieldMat: THREE.MeshStandardMaterial | null = null;
+
+/**
+ * Pins the carried riot shield + embedded Gaff harpoon spear directly onto `B.chest` (`untilReset = true`),
+ * so it rides the ragdoll cleanly through flight, wall-pinning, and ground rest, and clears on Character.reset().
+ */
+export function attachPinnedShield(
+  char: CharacterInstance,
+  spearGeo: THREE.BufferGeometry,
+  spearMat: THREE.Material,
+  militia: boolean,
+): THREE.Group {
+  const original = hideShieldProp(char);
+  const group = new THREE.Group();
+  group.name = 'gaff_pinned_shield';
+  // Seated snugly across the front of the chest (+Z), slightly canted from the impact.
+  group.position.set(0, -0.02, 0.22);
+  group.rotation.set(0.06, -0.06, 0.04);
+
+  if (original) {
+    const clone = original.clone(true);
+    clone.position.set(0, 0, 0);
+    clone.rotation.set(0, 0, 0);
+    clone.scale.copy(original.scale);
+    clone.visible = true;
+    clone.traverse(o => {
+      o.visible = true;
+      // Baked props registered with PropBatcher are moved to layer 2; the clone is not registered,
+      // so restore layer 0 and drop the batching flag so Three.js draws it directly.
+      o.layers.set(0);
+      if (o.userData?.autoBatch) delete o.userData.autoBatch;
+    });
+    group.add(clone);
+  } else {
+    fallbackShieldMat ??= new THREE.MeshStandardMaterial({
+      vertexColors: true, flatShading: true, metalness: 0.5, roughness: 0.45, side: THREE.DoubleSide,
+    });
+    const fallback = new THREE.Mesh(plateGeometry(militia ? MILITIA_SHIELD_SPEC : RIOT_SHIELD_SPEC), fallbackShieldMat);
+    group.add(fallback);
+  }
+
+  // Barbed harpoon spear skewered straight through the shield face (+Z -> -Z into chest and out the back).
+  const spear = new THREE.Mesh(spearGeo, spearMat);
+  spear.rotation.x = -Math.PI / 2;
+  spear.position.set(0, 0.06, -0.20);
+  group.add(spear);
+
+  // Dark metallic puncture ring on the outer shield face where the shaft punched through.
+  pinCollarGeo ??= new THREE.TorusGeometry(0.036, 0.011, 6, 12);
+  pinCollarMat ??= new THREE.MeshStandardMaterial({ color: 0x16191e, metalness: 0.7, roughness: 0.4 });
+  const collar = new THREE.Mesh(pinCollarGeo, pinCollarMat);
+  collar.position.set(0, 0.06, 0.10);
+  group.add(collar);
+
+  char.attachProp(B.chest, group, true);
+  return group;
+}
+

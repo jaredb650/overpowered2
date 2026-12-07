@@ -1,7 +1,10 @@
 /** Running into a body: how hard the hit is, and whether it goes down. The rest of contact is the lab's (`lab-contact.mjs`). */
-import { describe, expect, it } from 'vitest';
+import * as THREE from 'three';
+import { describe, expect, it, vi } from 'vitest';
+import type { AiWorld } from './aiWorld';
+import type { Enemy } from './Enemy';
 import { ENEMIES } from './data';
-import { CHECK_MIN, checkStrength } from './contact';
+import { CHECK_MIN, checkStrength, updateContact } from './contact';
 
 const mass = (id: keyof typeof ENEMIES) => ENEMIES[id].mass;
 
@@ -43,5 +46,37 @@ describe('body check', () => {
       expect(s).toBeLessThanOrEqual(1);
       last = s;
     }
+  });
+});
+
+describe('a kick flying in (owner, 2026-12-06: the body reached the man before the boot and floored him at 3.5 m/s)', () => {
+  /** A trooper 0.5 m ahead of a player flying at him at 22 m/s, in the air (a flying side kick's homing). */
+  const scene = (kickingIn: boolean) => {
+    const bodyCheck = vi.fn(() => true);
+    const e = {
+      airborne: false, pinned: false, carried: false, isBoss: false, lastBumpAt: -10, maim: { legs: 2 },
+      position: new THREE.Vector3(0, 0, -0.5), center: new THREE.Vector3(0, 1, -0.5), push: new THREE.Vector3(),
+      def: ENEMIES.trooper, char: { rig: { height: 1.8 }, anim: { flinch: vi.fn() } },
+    } as unknown as Enemy;
+    const p = { alive: true, position: new THREE.Vector3(0, 0.2, 0), velocity: new THREE.Vector3(0, 0, -22), speed: 22, grounded: false, nudgeAt: 0 };
+    const w = {
+      player: p, now: 5, enemies: { model: { bodyCheck }, stagger: vi.fn() },
+      ctx: {
+        player: { vaulting: false, sliding: false, state: 'air', push: vi.fn() }, time: { playerDt: 1 / 60 },
+        weapons: { kickingIn }, audio: { play: vi.fn() }, camera: { addTrauma: vi.fn() },
+      },
+    } as unknown as AiWorld;
+    updateContact(e, w);
+    return { bodyCheck, e };
+  };
+
+  it('leaves the man to the boot: no shove, no body check, until the kick has landed', () => {
+    const during = scene(true);
+    expect(during.bodyCheck).not.toHaveBeenCalled();
+    expect(during.e.push.length()).toBe(0);
+    // With no kick on (or once its boot has landed), the same run floors him as it always did.
+    const after = scene(false);
+    expect(after.bodyCheck).toHaveBeenCalledTimes(1);
+    expect(after.e.push.length()).toBeGreaterThan(0);
   });
 });

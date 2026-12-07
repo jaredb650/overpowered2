@@ -23,19 +23,26 @@ import type { AiWorld } from '../../aiWorld';
 import type { Outpost } from '../index';
 import { soldierOf, type Soldier } from '../soldier';
 import type { CommsKind } from '../events';
-import type { KillEvent } from '../../../core/gameplay';
+import type { EnemyInstance, KillEvent } from '../../../core/gameplay';
 import { isGuest } from '../../../core/coop';
 import { snapDead } from '../comms';
 import { PATIENCE, netListener } from './notice';
 import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { RULES } from './lines';
-import { SPEAK_RATE } from './rules';
-import { CALLIN_FACT, DEATH_FLAGS, deathFlags, type DeathFacts } from './kit';
+import { EXEC_WITNESS, SPEAK_RATE } from './rules';
+import { BLADE_SOURCES, CALLIN_FACT, DEATH_FLAGS, deathFlags, type DeathFacts } from './kit';
+/** Seconds within which a second blade death in one squad makes the men ask what he is. */
+export const NINJA_SQUAD = 8;
 import { CAST } from './personality';
 
 /** Metres within which a man sees a friend die, and how far a call-in is seen from. */
 export const GRIEF_RANGE = 25;
+/** Execution witness rules (stage D, finish line D2): within 14 m, 0.4 to 1.2 s after the kill, at most once every 20 s. */
+export const EXEC_WITNESS_RANGE = 14;
+export const EXEC_WITNESS_DELAY_MIN = 0.4;
+export const EXEC_WITNESS_DELAY_MAX = 1.2;
+export const EXEC_WITNESS_GAP = 20;
 const CALLIN_RANGE = 90;
 /** A body this close behind a friend, from where the player stood, flew past him. */
 const FLEW_PAST = 3.5;
@@ -63,7 +70,14 @@ const _eye = new THREE.Vector3();
 const _seen = new THREE.Vector3();
 
 export class Witness {
-  private readonly facts: DeathFacts = { beheaded: false, blownApart: false, vaporised: false, boiled: false, harpooned: false, pinned: false, kicked: false, stomped: false, blunt: false };
+  private readonly facts: DeathFacts = {
+    beheaded: false, blownApart: false, vaporised: false, boiled: false, harpooned: false, pinned: false, kicked: false, stomped: false, blunt: false,
+    halved: false, burned: false, bladed: false, ninja: false,
+  };
+  /** The last few blade deaths, by squad: a second one in a squad within `NINJA_SQUAD` s is "What is he, a ninja?". */
+  private readonly bladeSquad: unknown[] = new Array<unknown>(8).fill(null);
+  private readonly bladeAt = new Float64Array(8).fill(-Infinity);
+  private bladeHead = 0;
   private readonly flags: Record<string, boolean> = {};
   /** The last call-in and when: Outpost.spike leaves out its generic fear line for one that has its own. */
   private callinAt = -99;
@@ -91,6 +105,9 @@ export class Witness {
   private readonly chargePos = new THREE.Vector3();
   private barrelAt = -99;
   private readonly barrelPos = new THREE.Vector3();
+  /** Stage D execution witness cooldown and per-kill dedup so a witness line replaces manDown/deathSeen and never fires twice. */
+  private execWitnessAt = -99;
+  private execClaimedUid = -1;
 
   constructor(private readonly talk: Conversations, private readonly w: AiWorld) {
     const ev = w.ctx.events;
@@ -121,10 +138,17 @@ export class Witness {
       if (p.truthful) this.prisoner('talked', p.enemy, 35, 'prisonerAnswer');
     });
     ev.on('enemy:executed', x => this.prisoner('executed', x.kill.enemy, 40, 'prisonerAnswer'));
+    ev.on('execution:kill', x => {
+      const s = soldierOf(x.enemy);
+      if (s) this.execution(s, x.kind);
+    });
     ev.on('stim:inject', () => this.stim((this.w.ctx.player as { position?: THREE.Vector3 } | undefined)?.position ?? this.w.player.position));
   }
 
   reset(): void {
+    this.bladeSquad.fill(null);
+    this.bladeAt.fill(-Infinity);
+    this.bladeHead = 0;
     this.callinAt = -99;
     this.callinId = '';
     this.nukeSaid = this.tiamatSeen = false;
@@ -138,7 +162,8 @@ export class Witness {
     this.stuckGag = false;
     this.gag.c = this.gag.e = this.gag.char = null;
     this.gag.uid = -1;
-    this.chargeAt = this.barrelAt = -99;
+    this.chargeAt = this.barrelAt = this.execWitnessAt = -99;
+    this.execClaimedUid = -1;
   }
 
   private get host(): boolean {
@@ -157,14 +182,76 @@ export class Witness {
    * A friend killed in front of `voice`'s squad. True when a man who saw it said how he died, so the plain "Man down" is left
    * out; false to say it as before.
    */
+  /**
+   * One witness within 14 m reacts 0.4 to 1.2 s after a non-surrendered execution, at most once every 20 s.
+   * Takes the place of manDown/deathSeen (never both); a surrendered man keeps the existing prisonerSeen conversation.
+   */
+  execution(victim: Soldier, _id: string): boolean {
+    const o = this.talk.o;
+    if (!o || !this.host || victim.surrendered) return false;
+    const uid = victim.e.uid;
+    if (this.execClaimedUid === uid) return true;
+    if (this.now - this.execWitnessAt < EXEC_WITNESS_GAP) return false;
+    const at = victim.e.position;
+    const w = this.nearestExecWitness(o, at, victim);
+    if (!w) return false;
+    this.execClaimedUid = uid;
+    this.execWitnessAt = this.now;
+    const spot = at.clone();
+    const dead = snapDead(victim, w);
+    const delay = EXEC_WITNESS_DELAY_MIN + Math.random() * (EXEC_WITNESS_DELAY_MAX - EXEC_WITNESS_DELAY_MIN);
+    this.talk.comms.after(delay, () => {
+      const speaker = w.e.alive && w.fighting && this.talk.can(w, EXEC_WITNESS) ? w : this.nearestExecWitness(o, spot, victim);
+      if (!speaker) return;
+      this.talk.comms.say(EXEC_WITNESS, speaker, dead, { personal: Math.random() < 0.35, noQueue: true });
+    });
+    return true;
+  }
+
+  private nearestExecWitness(o: Outpost, at: THREE.Vector3, not: Soldier): Soldier | null {
+    let best: Soldier | null = null;
+    let near = EXEC_WITNESS_RANGE * EXEC_WITNESS_RANGE;
+    for (const s of o.soldiers) {
+      if (s === not || !s.fighting || !s.e.alive) continue;
+      const d = s.e.position.distanceToSquared(at);
+      if (d <= near && this.talk.can(s, EXEC_WITNESS) && this.saw(s, at)) {
+        near = d;
+        best = s;
+      }
+    }
+    return best;
+  }
+
   grief(k: KillEvent, dead: Soldier | null, voice: Soldier): boolean {
     const o = this.talk.o;
     if (!o || !this.host || !dead) return false;
+    const src = k.damage?.source ?? '';
+    if (src.startsWith('execute_')) {
+      const execs = (o as { executions?: { isVictim?: (e: EnemyInstance) => boolean; hasPendingExecWitness?: () => boolean } }).executions;
+      if (!execs?.isVictim || execs.isVictim(dead.e)) {
+        if (this.execClaimedUid === dead.e.uid || this.execution(dead, src.slice(8))) return true;
+      } else if (
+        (this.now - this.execWitnessAt >= EXEC_WITNESS_GAP && execs.hasPendingExecWitness?.()) ||
+        (this.now - this.execWitnessAt >= 0 && this.now - this.execWitnessAt <= EXEC_WITNESS_DELAY_MAX)
+      ) {
+        return true;
+      }
+    }
     const char = (dead.e as { char?: { severed?: { has?: (r: string) => boolean } } }).char;
     const headOff = char?.severed?.has?.('head') === true;
     if (!deathFlags(k, headOff, this.facts)) return false;
     let method = '';
     for (const f of DEATH_FLAGS) if (this.facts[f]) method = f;
+    // A squad cut down by the blade, one after another: said in the squad, not only on the net after a run (notice.ts 'ninja').
+    if (BLADE_SOURCES.has(k.damage?.source ?? '')) {
+      const now = this.now;
+      let again = false;
+      for (let i = 0; i < this.bladeAt.length; i++) if (this.bladeSquad[i] === dead.squad && now - this.bladeAt[i]! < NINJA_SQUAD) again = true;
+      this.bladeSquad[this.bladeHead] = dead.squad;
+      this.bladeAt[this.bladeHead] = now;
+      this.bladeHead = (this.bladeHead + 1) % this.bladeAt.length;
+      if (again) method = 'ninja';
+    }
     const at = dead.e.position;
     // The man the body flew past, and the man his blood landed on, say that instead.
     const p = (this.w.ctx.player as { position?: THREE.Vector3 } | undefined)?.position ?? this.w.player.position;
@@ -440,7 +527,9 @@ export class Witness {
     const until = this.talk.comms.say('hazardWarn', s, null, { flags, noQueue: hazard === 'stuckBomb' });
     if (until < 0) return false;
     this.warnedAt.set(hazard, now);
-    if (hazard !== 'stuckBomb' && Math.random() < HAZARD_JOKE) {
+    // Nobody jokes about fire on the ground while a man with a flamethrower is out there (fireFear.ts, owner 2026-12-04).
+    const hoseOut = (hazard === 'napalm' || hazard === 'fire') && (this.talk.o?.hoses?.n ?? 0) > 0;
+    if (hazard !== 'stuckBomb' && !hoseOut && Math.random() < HAZARD_JOKE) {
       const a = this.talk.mate(s, 'hazardJoke', SHOUT_RANGE, CAST.ask);
       if (a) this.joke(a, hazard, false, s, until);
     }

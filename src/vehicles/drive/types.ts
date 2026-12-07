@@ -145,6 +145,8 @@ export interface VehicleSeatSpec {
   readonly mountGun?: VehicleMountGun;
   /** True when the passenger keeps their actual hand-held player weapons active (Quad / Moto rear seat!). */
   readonly passengerWeapons?: boolean;
+  /** Optional weapon slot (e.g. `6` for pistols: Judge/Rivet/Ultramag/Autoraffica/Tacker/SPRIG) usable by this seat in 1P view. */
+  readonly fpWeaponSlot?: number;
   /** First-person eye offset in vehicle local space (+Z = nose, +Y = up). */
   readonly fpEye: readonly [number, number, number];
   /** Third-person camera pivot offset in vehicle local space. */

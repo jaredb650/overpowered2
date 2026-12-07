@@ -8,6 +8,7 @@ import type { Action, Ctx } from '../core/contracts';
 import type { MissileTarget, SeatPanel } from '../core/gameplay';
 import { Flag, Label, Meter, Num, Shown, div, markup, span } from '../ui/dom';
 import type { DriveVehicleId, HudViewMode } from './drive/types';
+import { getMountHud, type EmplacementKind } from './emplacements/types';
 import type { GunnerSeat, SeatRig } from './seat';
 import { EnemyBracketPool, MAX_ENEMY_BRACKETS, VehicleVision } from './vision';
 import './gunner.css';
@@ -315,9 +316,13 @@ export class GunnerHud implements SeatPanel {
   private readonly hot: Flag;
   private readonly inverted: Flag;
   private readonly visionOff: Flag;
+  private readonly mortarBox: Shown;
+  private readonly mortarRange: Label;
+  private readonly mortarTof: Label;
   private width = 1;
   private height = 1;
   private tone: GunnerTone | null = null;
+  private mountKind: EmplacementKind | null = null;
   private vMode: HudViewMode | null = null;
   private baseHint = '';
   private lastHintBase = '';
@@ -425,6 +430,14 @@ export class GunnerHud implements SeatPanel {
       div('gn-veh-meta', vehSeatEl, vehSpecialEl, vehManeuverEl, vehCamEl, vehVisionEl),
     );
 
+    const mortarRangeVal = span('gn-mortar-val');
+    const mortarTofVal = span('gn-mortar-val');
+    const mortarEl = div('gn-mortar',
+      span('gn-mortar-key', 'RANGE'), mortarRangeVal,
+      span('gn-mortar-sep', '//'),
+      span('gn-mortar-key', 'TOF'), mortarTofVal,
+    );
+
     this.el = div('gn',
       this.cockpitEl,
       div('gn-corner gn-tl'), div('gn-corner gn-tr'), div('gn-corner gn-bl'), div('gn-corner gn-br'),
@@ -432,6 +445,7 @@ export class GunnerHud implements SeatPanel {
       jetEl,
       this.reticleHost,
       spin,
+      mortarEl,
       chargeEl,
       mslWarnEl,
       div('gn-top', label, div('gn-time', div('gn-tbar', timeFill), seconds), hull, legs),
@@ -470,6 +484,9 @@ export class GunnerHud implements SeatPanel {
     this.hot = new Flag(this.el, 'hot');
     this.inverted = new Flag(this.el, 'inverted');
     this.visionOff = new Flag(this.el, 'vision-off');
+    this.mortarBox = new Shown(mortarEl, 'flex');
+    this.mortarRange = new Label(mortarRangeVal);
+    this.mortarTof = new Label(mortarTofVal);
     this.legsShown = new Shown(legs, 'block');
     this.fHullBox = new Shown(hullEl, 'flex');
     this.fHullHp = new Num(fHullHp);
@@ -517,6 +534,7 @@ export class GunnerHud implements SeatPanel {
     this.lockShown = new Shown(this.lockEl, 'block');
     this.lockLabel = new Label(lockLbl);
 
+    this.mortarBox.set(false);
     this.fHullBox.set(false);
     this.hullWarnShown.set(false);
     this.bootShown.set(false);
@@ -583,13 +601,25 @@ export class GunnerHud implements SeatPanel {
 
   open(seat: GunnerSeat): void {
     const { plan } = seat;
-    if (this.tone !== plan.tone) {
-      if (this.tone) this.el.classList.remove(`tone-${this.tone}`);
+    const mh = getMountHud(seat);
+    const nextMount: EmplacementKind | null = plan.tone === 'mount' ? (mh?.kind ?? 'mg') : null;
+    if (this.tone !== plan.tone || this.mountKind !== nextMount) {
+      if (this.tone && this.tone !== plan.tone) this.el.classList.remove(`tone-${this.tone}`);
       this.tone = plan.tone;
+      this.mountKind = nextMount;
       this.el.classList.add(`tone-${plan.tone}`);
+      if (nextMount) this.el.setAttribute('data-mount', nextMount);
+      else this.el.removeAttribute('data-mount');
       this.vMode = null;
       this.el.removeAttribute('data-vmode');
-      this.reticleHost.replaceChildren(markup(RETICLES[plan.tone]));
+      const retSvg = nextMount === 'mortar'
+        ? VEHICLE_RETICLES.mortar
+        : nextMount === 'aa'
+          ? VEHICLE_RETICLES.aa
+          : nextMount === 'gl'
+            ? VEHICLE_RETICLES.emplacement
+            : RETICLES[plan.tone];
+      this.reticleHost.replaceChildren(markup(retSvg));
     }
     this.label.set(plan.label);
     const out = seat.noWayOut ? '' : ` // ${this.key('interact')} ${plan.tone === 'mount' ? 'LEAVE' : plan.tone === 'frame' || plan.tone === 'vehicle' ? 'EXIT' : 'HAND TO AI'}`;
@@ -611,7 +641,7 @@ export class GunnerHud implements SeatPanel {
     this.visionKeyQueued = false;
     this.refreshHint(seat, VehicleVision.enabled && this.rig.enemyVision !== false);
     this.el.style.setProperty('--gn-hot', plan.enemyColor);
-    this.spinShown.set(plan.tone !== 'thermal' && plan.tone !== 'gunship');
+    this.spinShown.set(plan.tone !== 'thermal' && plan.tone !== 'gunship' && !(mh?.hideHeat));
   }
 
   update(): void {
@@ -665,7 +695,35 @@ export class GunnerHud implements SeatPanel {
     if (Number.isFinite(seat.legs)) this.legs.style.transform = `translateX(${(-seat.legs / plan.arcHalf) * 8}rem)`;
     this.updateHull(seat);
     this.updateVehicle(seat);
+    this.updateMount(seat);
     this.markTargets(seat.marks);
+  }
+
+  private updateMount(seat: GunnerSeat): void {
+    const mh = getMountHud(seat);
+    if (seat.plan.tone !== 'mount' || !mh) {
+      this.mortarBox.set(false);
+      return;
+    }
+    this.spinShown.set(!mh.hideHeat);
+    if (mh.kind === 'mortar' && Number.isFinite(mh.mortarRangeM)) {
+      this.mortarBox.set(true);
+      this.mortarRange.set(`${Math.round(mh.mortarRangeM)} M`);
+      this.mortarTof.set(`${mh.mortarTofS.toFixed(1)} S`);
+    } else {
+      this.mortarBox.set(false);
+    }
+    if (mh.leadPips.length > 0) {
+      const camera = this.ctx.render.camera;
+      let usedLeads = 0;
+      for (let i = 0; i < mh.leadPips.length && usedLeads < MAX_LEADS; i++) {
+        const lp = mh.leadPips[i]!;
+        _p.set(lp[0], lp[1], lp[2]).project(camera);
+        if (_p.z > 1 || Math.abs(_p.x) > 1.05 || Math.abs(_p.y) > 1.05) continue;
+        this.leads[usedLeads++]!.place((_p.x * 0.5 + 0.5) * this.width, (0.5 - _p.y * 0.5) * this.height);
+      }
+      for (let i = usedLeads; i < MAX_LEADS; i++) this.leads[i]!.hide();
+    }
   }
 
   private updateVehicle(seat: GunnerSeat): void {

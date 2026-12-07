@@ -185,6 +185,31 @@ circles). One man alight for five seconds takes a steady man (100) to shaken, tw
 who dies burning or by fire costs those near him `FEAR.burnedAlive` (9) on top of the usual 10, and adds 3 to that kill's
 Dread. `Outpost.watchingBurn`, called from `tickMorale`. Host only, like all morale.
 
+**Fear of the flamethrower** (`fireFear.ts`, owner 2026-12-04: "they should be like terrified of you if you have a flamethrower ...
+or more determined to kill you"). No system of its own: numbers fed into morale, the squad's fall-back and the surrender judge.
+Each morale tick the players holding the Kiln are listed (`Hoses`: the host from `ctx.weapons`, each guest from its watcher's
+`held` word, thermite from `kilnThermite`), and a fighting man after one of them within `sightRange` 30 m has `fireLevel` 1 (2 with
+thermite) while he sees him (`sees`) or his squad did in the last 3 s.
+- **Sight.** Seeing the hose costs `seen` 2.4 morale a second, `close` 5 inside its reach (13 m), times 1.6 with thermite, times the
+  rank's `fear`. The sight alone stops at `fireFloor`: 24 (thermite 14), and never lower than one point above the morale at
+  which this Dread breaks a man (`brokenBar`: 12 + 0.3 x Dread, so 43 at full Dread), so it never breaks him: breaking takes what always broke men,
+  watching them burn and die. Watching a man burn with thermite on him (`burnRate` above 1) is 1.6 times `burnFear`.
+- **Distance.** A frightened man (not determined) will not go inside `KEEP` 14 m of the hose: `Outpost.order` stops an order his
+  squad gives while it plans its own drills (`squadPlanning`, set around `OutpostSquad.think`) at that line (`keepOut`, the point
+  pushed out along the line from the hose, snapped to the navmesh; the cover spot dropped). Never an objective: an alarm run and
+  anything else stealth drives, a Commander's post, a mission's order, a directed squad, or anything in stealth mode is carried out
+  (a frightened guard still reaches the panel; `Soldier.squadOrder` marks which orders fear may change). A man inside the line
+  with no order, or on one his own squad or fear gave him, backs out to the line (every 1.5 s at most).
+- **Breaking.** His squad falls back sooner: `fallBack` 12 is added to both of `shouldFallBack`'s morale bars. Facing the hose is a
+  sixth sign for the surrender judge (`Prisoners.signs`) and adds 0.12 to his willingness (0.22 with thermite).
+- **Resolve.** Leaders and the Veteran personality are determined (`isDetermined`): they take `grit` 0.3 of the sight fear and are
+  not held back from the hose. A determined leader facing it within 26 m orders "Kill him now!" (`killHimNow`, a 0.12 chance each
+  tick, once per squad every 22 s): an opening and the rush drill priced at nothing (`OutpostSquad.fireRush`, `obey('rush', 6)`).
+  The determined men run in to the rush's 9 m (3.2 m for shotguns and shields); the frightened ones stop at the line and the rush
+  keeps its cover fire going. `squad:fireRush` is raised for the probe.
+- Not changed: the flamethrower's damage, its burn, its reach. No human trooper carries a flamethrower (the Burner is the
+  Crucible's).
+
 ## Rank
 
 A squad has a grade from `rollGrade(level)`, its leader sits a step above, and belts and long rifles are never conscripts. It shows as `Pvt`, `Cpl`, `Sgt`, `Lt` on the feed. An elite wears a visor. `RANKS` sets aim, lead, sight, fear, toughness, what pins him, how long his gun stays up, surrender, rearming, talking, cook time and how long he holds fire on a hostage.

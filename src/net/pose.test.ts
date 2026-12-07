@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodePose, encodePose, MOVES, PoseBuffer, type Pose } from './pose';
+import { decodePose, DOING, encodePose, MOVES, PoseBuffer, type Pose } from './pose';
 const pose = (seq = 1, x = 0): Pose => ({ seq, position: [x, 1, 2], velocity: [3, -4, 5], yaw: 0.5, pitch: -0.25, move: 'walk', weapon: 'pistol' });
 
 describe('pose wire format', () => {
@@ -14,6 +14,20 @@ describe('pose wire format', () => {
       offset.set(new Uint8Array(bytes), 7);
       expect(decodePose(offset.subarray(7, 7 + bytes.byteLength))).toEqual({ slot, pose: p });
     }
+  });
+  it('carries the katana guard and parry bits, alone and beside the others', () => {
+    expect(DOING.guard).toBe(64);
+    expect(DOING.parry).toBe(128);
+    // New bits on the end: none of the older ones moved.
+    expect(Object.values(DOING).filter(b => b !== DOING.guard && b !== DOING.parry).every(b => b < DOING.guard)).toBe(true);
+    for (const flags of [DOING.guard, DOING.guard | DOING.parry, DOING.guard | DOING.stim | DOING.shield]) {
+      const p = { ...pose(), weapon: 'sword', flags };
+      const back = decodePose(encodePose(p, 2))!;
+      expect(back.pose.flags).toBe(flags);
+      expect((back.pose.flags! & DOING.guard) !== 0).toBe(true);
+    }
+    expect(decodePose(encodePose({ ...pose(), weapon: 'sword', flags: DOING.stim }, 1))!.pose.flags! & DOING.guard).toBe(0);
+    expect(decodePose(encodePose({ ...pose(), weapon: 'sword', flags: DOING.guard }, 1))!.pose.flags! & DOING.parry).toBe(0);
   });
   it('drops malformed, truncated, wrong version, impossible and non-finite packets', () => {
     for (const data of [null, {}, 'pose', new ArrayBuffer(40), new ArrayBuffer(100)]) expect(decodePose(data)).toBeNull();

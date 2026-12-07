@@ -218,8 +218,11 @@
 .go-none { color: var(--dim); }
 
 .nt-lock, .nt-rules { margin-top: 0.5rem; padding: 0.3rem 0.6rem 0.22rem; background: rgba(157, 176, 189, 0.14); color: var(--amber); font-size: 1rem; font-weight: 600; }
-/* The Crucible's rules button sits under its notice, with the notice's text edge. */
-.mm-brief > .mi-small { margin-top: 0.5rem; padding-left: 1.4rem; }
+/* Action buttons (Crucible rules, Office lighting toggle) sit in a row under the notice, aligned to its text edge. */
+.mm-brief-actions { display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; margin-top: 0.5rem; }
+.mm-brief-actions > .mi-small { padding-left: 1.4rem; }
+.mm-brief-actions .mi-small.is-day .mm-val { color: var(--amber); }
+.mm-brief-actions .mi-small.focus .mm-val { color: #000; }
 
 /* --- Crucible rules: the settings sheet, with two columns of compact rows so the whole set fits at 16:9 --- */
 .scr-rules .gd-panel { max-width: 88rem; }
@@ -427,3 +430,5 @@
 .fl-key-k { padding: 0.1rem 0.42rem; background: rgba(157, 176, 189, 0.15); border: 0.0625rem solid rgba(157, 176, 189, 0.32);
   color: var(--ink); font-weight: 700; letter-spacing: 0.04em; }
 .fl-key-v { color: var(--steel); }
+
+/* Endless Humans Overtime's Notice of Extension (screens/overtime.ts) has its own rules: ui/commander/overtime.css. */

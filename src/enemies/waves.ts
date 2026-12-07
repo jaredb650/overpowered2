@@ -98,6 +98,13 @@ function capped(r: RosterEntry, counts: Map<EnemyId, number>, growth: number): b
   return r.cap !== undefined && (counts.get(r.id) ?? 0) >= r.cap * growth;
 }
 
+/** Enemies alive that still count for a wave: all of them but a man only waiting to fall (`Enemy.doomed`). */
+export function standing(alive: readonly { readonly doomed?: boolean }[]): number {
+  let n = 0;
+  for (let i = 0; i < alive.length; i++) if (!alive[i]!.doomed) n++;
+  return n;
+}
+
 export class Waves implements WaveSystem {
   wave = 0;
   phase: WavePhase = 'intermission';
@@ -196,15 +203,42 @@ export class Waves implements WaveSystem {
     if (whole > 0 && whole <= TICK_SECONDS && this.wave >= this.rules.startWave) this.ctx.audio.play('wave_tick');
   }
 
+  // --- Hooks for The Sandbox's Wave Control (enemies/provingWaves.ts). Every other mode plays these defaults. ---------
+
+  /** The squads of `wave`, in the order they arrive. */
+  protected composeFor(wave: number): EnemyId[][] {
+    return composeWave(wave, this.rules, this.roster);
+  }
+
+  /** The bosses `wave` brings, in the order they land. */
+  protected bossesOn(wave: number): EnemyId[] {
+    return bossesFor(wave, this.rules);
+  }
+
+  /** Puts one squad on the map. */
+  protected spawnSquad(squad: readonly EnemyId[]): void {
+    this.manager.spawner.spawnPack(squad);
+  }
+
+  /** Something besides the enemies on foot that the wave must lose before it clears. */
+  protected holdsClear(): boolean {
+    return false;
+  }
+
+  /** A new type leading its first wave is named on the feed. */
+  protected announcesDebuts(): boolean {
+    return true;
+  }
+
   private begin(wave: number): void {
     const { ctx, manager } = this;
     this.wave = wave;
     manager.setWave(wave);
-    this.queue = composeWave(wave, this.rules, this.roster);
+    this.queue = this.composeFor(wave);
     this.queueCursor = 0;
     this.spawnClock = 0.4;
     // Popped from the end: Juggernauts land in turn, and a Titan, whose death clears the field, comes alone.
-    const plan = bossesFor(wave, this.rules);
+    const plan = this.bossesOn(wave);
     const boss = plan.length > 0;
     this.lastWaveBoss = boss;
     this.bossIds.length = 0;
@@ -221,7 +255,7 @@ export class Waves implements WaveSystem {
     // The types that come in on this wave, each with its debut squad at the front of the queue. A boss wave with no escort has
     // no squad to name. The one leading is always named; one beside it too (a Tallow type sharing an older type's wave), but
     // never the husk or the trooper, which are simply the game when the rules move another type onto wave 1.
-    const debuts = debutsOn(this.roster, wave);
+    const debuts = this.announcesDebuts() ? debutsOn(this.roster, wave) : [];
     for (let i = 0; i < debuts.length; i++) {
       const d = debuts[i]!;
       if (this.queue[i]?.[0] !== d.id) break;
@@ -254,7 +288,7 @@ export class Waves implements WaveSystem {
     // Held back at the cap: the rest of the wave queues until kills make room. An empty field always takes the next squad.
     const alive = manager.alive.length;
     if (alive > 0 && alive + squad.length > this.rules.maxAlive) return;
-    manager.spawner.spawnPack(squad);
+    this.spawnSquad(squad);
     manager.queued -= squad.length;
     this.queueCursor++;
     this.spawnClock = (squad.length * clamp(0.55 - this.wave * 0.012, 0.22, 0.55)) / (this.rules.feedPct / 100);
@@ -263,7 +297,8 @@ export class Waves implements WaveSystem {
   private checkClear(): void {
     const { manager, ctx } = this;
     if (this.queueCursor < this.queue.length || this.bossIds.length > 0) return;
-    if (manager.alive.length > 0 || manager.bossDying) return;
+    // A man given his death blow and only waiting to fall (`Enemy.doomed`) does not hold the wave open.
+    if (standing(manager.alive) > 0 || manager.bossDying || this.holdsClear()) return;
     const bonus = 500 + 150 * this.wave;
     ctx.audio.play('wave_clear');
     ctx.world.objects.setReactorState('stable');

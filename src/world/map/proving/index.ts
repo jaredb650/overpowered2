@@ -11,6 +11,7 @@
  */
 import * as THREE from 'three';
 import type { SpawnPoint } from '../../../core/contracts';
+import { FACE } from '../../kit/geo';
 import type { Kit } from '../../kit/kit';
 import { placeNeonSign } from '../../kit/neonSign';
 import { groundPatch, LAYER, layGround, road, subtractRects } from '../faultline/parts';
@@ -202,6 +203,35 @@ function stageRoadsAndInfrastructure(k: Kit, spec: MapSpec): void {
       glowRadius: 34,
     });
   }
+
+  // 7. Flush color-coded emissive zone corner brackets so all 8 zones read cleanly from 150-250 m night altitude (0 extra draw calls)
+  const g = k.geo;
+  const ZONE_BEACON: Readonly<Record<string, readonly ['emissiveCyan' | 'emissiveOrange' | 'emissiveWhite' | 'emissiveMagenta' | 'emissiveRed', readonly [number, number, number]]>> = {
+    hub: ['emissiveCyan', [0.30, 0.94, 1.0]],
+    bombing_range: ['emissiveOrange', [1.0, 0.68, 0.24]],
+    airfield: ['emissiveCyan', [0.42, 0.78, 1.0]],
+    helipad: ['emissiveCyan', [0.36, 0.86, 1.0]],
+    observation_bunker: ['emissiveCyan', [0.52, 0.88, 1.0]],
+    driving_course: ['emissiveWhite', [0.24, 1.0, 0.54]],
+    parkour: ['emissiveMagenta', [0.80, 0.42, 1.0]],
+    shooting_range: ['emissiveRed', [1.0, 0.28, 0.26]],
+  };
+  const arm = 7.5;
+  const thick = 0.65;
+  for (const z of PROVING_ZONES) {
+    const style = ZONE_BEACON[z.id];
+    if (!style) continue;
+    const [mat, rgb] = style;
+    const r = z.rect;
+    g.use(mat).tint(rgb[0], rgb[1], rgb[2]);
+    for (const [cx, sx] of [[r.x0 + 1.2, 1], [r.x1 - 1.2, -1]] as const) {
+      for (const [cz, sz] of [[r.z0 + 1.2, 1], [r.z1 - 1.2, -1]] as const) {
+        g.box(cx + sx * (arm / 2), LAYER.mark + 0.012, cz, arm / 2, 0.004, thick / 2, FACE.py);
+        g.box(cx, LAYER.mark + 0.012, cz + sz * (arm / 2), thick / 2, 0.004, arm / 2, FACE.py);
+      }
+    }
+  }
+  g.tint(1);
 
   void spec;
 }

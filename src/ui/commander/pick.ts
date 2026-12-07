@@ -19,10 +19,15 @@ export interface Spoken {
   clip: string | null;
 }
 
+/** Who a page in the box is from: anyone in the lines, plus Theatre Command (Overtime's lines, `overtimeLines.ts`). */
+export type BoxSpeaker = Speaker | 'theatre';
+
 export interface Page {
-  speaker: Speaker;
+  speaker: BoxSpeaker;
   tone: Tone;
   parts: Spoken[];
+  /** Printed under the words and never spoken: Theatre Command's authorisation stamp. */
+  stamp?: string;
 }
 
 interface Filled {

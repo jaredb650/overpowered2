@@ -8,7 +8,7 @@ what the game is; `docs/notes/<area>.md` documents each system as built.
 OVERPOWERED 2: OVERDRIVE is a fast browser FPS, a ground-up sequel to the owner's first game. Momentum movement (dash, slide, wall
 run, bunny hop), dismemberment and real ragdolls, escalating streaks and call-ins (airstrike, Warthog, AC-130, nuke), a shop
 ("Procurement") with weapons, mods, implants and brain chips. Modes are "contracts" (`src/contracts/data.ts`): campaign missions
-(The Outpost, Foreclosure), The Crucible (zombies, truly endless), Endless Humans (id `outpost`, ends at round 10), Outpost
+(The Outpost, Foreclosure), The Crucible (zombies, truly endless), Endless Humans (id `outpost`: the Commander dies on round 10, then optional endless Overtime), Outpost
 Defense, and Retraining (the tutorial; first launch goes there). Co-op for up to 4 over WebRTC. Everything is procedural: no
 third-party art. A deadpan bureaucratic voice ("Galactic Council / Office of Societal Compliance") runs through the UI copy.
 
@@ -82,9 +82,25 @@ https://jaredb650.github.io/overpowered2/ (GitHub Pages, `.github/workflows/page
 - **Bullet weapons have no spread** (owner's design; bullets go where the crosshair is). Never add spread or use it as a balance lever.
 - **Shotguns are the exception: they keep pellet spread** (pump, Thresher, Deuce, any pellet gun). Never zero, flatten or "fix"
   shotgun spread, and never touch a shotgun spread value unless asked. The Thresher's slightly tightened spread stays.
-- **Endless Humans is not endless: it ends at round 10** (`FINAL_WAVE = 10`, `src/enemies/commander/adaptations.ts`). Every unlock
-  there must land by the break after wave 9: `lockWave()` in `src/contracts/shop/data.ts` maps a ware's wave to
-  `min(FINAL_WAVE - 1, ceil(wave / 2))` for contract `outpost`. Crucible ("Crucible mode" in UI) is truly endless with slower unlocks.
+- **One more exception, by the owner's order (2026-12-04): the SPRIG with its Auto Sear mod, in full auto only.** Its
+  rounds land inside a circle drawn on the crosshair that opens as it fires (`src/weapons/sprig.ts`). Semi mode and the
+  SPRIG without the sear are dead accurate. It is a deliberate meme upgrade: never remove the cone, never tighten it to
+  nothing, and never copy it to another gun or mod.
+- **Endless Humans has two parts.** Rounds 1 to 10 are the Commander's: he comes down himself on round 10
+  (`FINAL_WAVE = 10`, `src/enemies/commander/adaptations.ts`) and killing him fulfils the contract. The player is then
+  offered **Overtime** once (accept, or clock out with the win). From round 11 General Whitcombe of Theatre Command runs
+  the humans and the mode is truly endless (`src/enemies/outpost/overtime/`, `docs/notes/overtime.md`); **after accepting,
+  death is the only way out.** **Every unlock must still land by the break after wave 9:** `lockWave()` in
+  `src/contracts/shop/data.ts` maps a ware's wave to `min(FINAL_WAVE - 1, ceil(wave / 2))` for contract `outpost`, nothing
+  may be locked behind an Overtime round, and call-ins are never sold. **Overtime never makes men tougher or better shots:**
+  it gets harder by numbers, training, tactics, new troop types, ways in and the sky, and nobody arrives out of thin air
+  (gate, rope or parachute). **Whitcombe uses no traps or tricks and never jokes;** the Commander's gadgets all retire with
+  him. **In Overtime the radio never lies:** an order the player overhears always happens. Crucible ("Crucible mode" in UI)
+  is truly endless with slower unlocks.
+- **Overtime's two bosses are people:** a pilot in a captured Distraint Frame (W.O. Rook, round 18 and every twelfth
+  after), and the Provost Marshal (round 24 and every twelfth after), who arrests the player with cuffs and a snatch drone.
+  Neither may be rebuilt from the Juggernaut, the Titan or TIAMAT. Item 9, the cyborg, is not a boss: a chance each wave
+  from round 15, no health bar, no slow motion.
 - **Prisoner capture stays as designed:** 0.4 s hold to capture, released by a second tap. Prompt: "Tap [E] to question · Hold [E]
   to capture" with a fill ring. Questioning reveals nearby enemies. Capture pays about 300 in Endless Humans.
 - Player text says **"brain chip"**, never just "chip". Brain chips (key T): Sonar, Thermal, Focus, Gun Kata (`src/contracts/chips.ts`).
@@ -157,7 +173,7 @@ No allocation in hot paths; pool everything with hard caps. Frame order and budg
 | `src/player/` | Movement (dash, slide, wall run, climb, vault, jump jet), camera rig, `tuning.ts` | `docs/notes/player.md` |
 | `src/input/` | Bindings, input | `docs/notes/player.md` |
 | `src/weapons/` | `data.ts` (TUNING, `bossHit`), `Weapons.ts`, `mods.ts`, one file per special (lance, kata, flak, helix, raufoss, smartaim...), `melee/`, `viewmodels/` (`models/<gun>.ts`, `kit/model.ts`, `poses.ts`, `rig.ts`) | `docs/notes/weapons.md`, `docs/notes/viewmodels.md`, `docs/proposals/weapons-update.md` |
-| `src/enemies/` | Enemy data, AI, damage, armour, waves, bosses; `outpost/` human soldiers (squads, cover, morale, capture, prisoners); `commander/` the villain director (`FINAL_WAVE`); `vehicles/` | `docs/notes/enemies.md`, `outpost.md`, `commander.md`, `vehicles.md` |
+| `src/enemies/` | Enemy data, AI, damage, armour, waves, bosses; `outpost/` human soldiers (squads, cover, morale, capture, prisoners); `outpost/overtime/` (rounds 11 on: the wave loop, the troop table, the bosses, strikes, the tank drop); `outpost/platoon/` (the platoon leader); `commander/` the villain director (`FINAL_WAVE`); `vehicles/` | `docs/notes/enemies.md`, `outpost.md`, `overtime.md`, `commander.md`, `vehicles.md` |
 | `src/characters/` | SDF-baked models, rig, animation, anatomy, implants on the body | `docs/notes/characters.md` |
 | `src/gore/` | Ragdolls (Rapier), severing, slicing, gibs, blood, wounds, muscles | `docs/notes/gore.md`, `wounds.md`, `docs/proposals/gore-ragdoll-proposals.md` |
 | `src/fx/` | GPU particles, layers, recipes, stains | `docs/notes/fx.md` |
@@ -188,7 +204,7 @@ game tells the player. One game tab per browser (`claimTab`).
 
 **Cheats:** open with the password `imalittlecheater` (`src/core/cheats.ts`; case, spaces and apostrophes ignored).
 
-**Adding a weapon mod / weapon / brain chip / implant** — every one needs all of:
+**Adding a weapon mod / weapon / brain chip / implant** — for a full new weapon (spec, multi-agent split, viewmodel + motion sheets, co-op parity, autonomous ElevenLabs + Earshot SFX, and live `clip.mjs` check), follow `.claude/skills/build-weapon/SKILL.md`. Every one needs all of:
 1. A shop row in `src/contracts/shop/data.ts` (price, wave lock, a deadpan catalogue line in the existing voice). Check the lock
    via `lockWave`: it must unlock **before round 10 in Endless Humans** (incl. the Office variant). Crucible may be slower.
 2. A cheat-panel (lab) row (`src/lab/mods.ts`, `src/lab/implants.ts`, or the matching panel list).
@@ -199,6 +215,10 @@ game tells the player. One game tab per browser (`claimTab`).
    (`src/weapons/watch.ts`; `tsc` refuses without them), and anything it draws that is not a ray through `Combat.fireRay` or a
    projectile through `Combat.spawnProjectile` needs a `FireNote` kind and a `Watcher` branch. Add a case to
    `tools/scripts/coop-fx-matrix.mjs` and look at its screenshot pair. See `docs/notes/coop.md`, "Weapons on other screens".
+
+**Adding a human troop type:** a sheet in the troop table (`src/enemies/outpost/overtime/`), a lab spawn button, a Vitest
+test, its look on the body, its three layers of talk (his own lines, the squads' lines about him, exchanges with Whitcombe
+or the platoon leader; rows appended to `chatter/lines.json`), a co-op proof row, and its section in `docs/notes/overtime.md`.
 
 **Model quality bar (any geometry):** real form, never boxes. Bevelled 2D profiles (house mesher or `THREE.Shape` +
 `ExtrudeGeometry` with bevel), chamfers, cut-outs, 2–3 contrasting materials, glow only as thin inset lines. No real logos.

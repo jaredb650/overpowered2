@@ -26,21 +26,43 @@ import { ROOMS, LV } from '../../../world/map/office/plan';
 import type { Conversations } from './conversations';
 import { SHOUT_RANGE } from './conversations';
 import { CALLIN_FACT, countWord, type Subject } from './kit';
-import { CAST } from './personality';
+import { CAST, personalityOf } from './personality';
 import { netListener } from './notice';
-import { rowsFor } from './rules';
+import { rowsFor, score, TIER_OF, type ChatterFacts } from './rules';
+import type { CommsKind } from '../events';
 import { ALLOW, BIT, conditionOf, type SpeakerCondition } from './condition';
 import type { Convo } from './conversations';
 import { FACTION } from './names';
 import { RULES } from './lines';
+import { FIRST_OT_ROUND } from '../overtime/plan';
+import { hasRow } from '../overtime/netVoice';
 
 /** Seconds a briefing waits for the wave's first squad to have men inside, before it is dropped. */
 const BRIEF_WAIT = 20;
 /** Men of the first squad in before the briefing starts (or `BRIEF_SOON` s after the squad formed, whoever is there). */
 const BRIEF_MEN = 2;
 const BRIEF_SOON = 6;
+/** Seconds the briefing's opening report waits for the radio net. */
+const OPENER_PATIENCE = 12;
 /** Men lost last wave that count as many. */
 export const LOST_MANY = 12;
+/**
+ * What a later wave's briefing builds on (owner, 2026-12-04: "Every round they're like 'last shift didn't clock in' ... If they do
+ * repeat it they should say something different, like we're avenging the last wave"). Each is a fact of the moment with rows of
+ * its own; the briefing takes the one used least this match that still has a line nobody has said (`fresh`), so no briefing
+ * is said twice in a match and the picker never runs dry (when every line has been said, the one said longest ago).
+ *
+ *   lostMany   the last wave was wiped out                    lostFew   it lost men ({count})
+ *   avenge     it lost `AVENGE` or more: this one is for them  streak    the last `STREAK` waves all lost men ("third shift running")
+ *   tally      `TALLY` or more dead this match                 again     wave 3 on: "they keep sending us"
+ *   late       wave `LATE` on: dread                           clean     the last wave lost nobody
+ */
+export const ANGLES = ['lostMany', 'lostFew', 'avenge', 'streak', 'tally', 'again', 'late', 'clean'] as const;
+export type Angle = (typeof ANGLES)[number];
+export const AVENGE = 4;
+export const STREAK = 2;
+export const TALLY = 20;
+export const LATE = 7;
 /** Seconds between Office remarks, how often the player's room is looked up, and how far a man sees him in it. */
 const OFFICE_GAP = 45;
 const OFFICE_SCAN = 1.5;
@@ -101,6 +123,13 @@ export class Arrivals {
   private officeAt = -99;
   private officeScanAt = 0;
   private readonly roomsSaid = new Set<string>();
+  /** Men lost in each wave so far (the briefing's streak and tally), and how often each angle has opened a briefing. */
+  private readonly history: number[] = [];
+  private readonly angleUses = new Map<string, number>();
+  /** The angle of each briefing this match, for the probe and the tests. */
+  readonly angles: string[] = [];
+  /** Overtime: troops whose rumour has been said in a briefing this run. */
+  private readonly rumoured = new Set<string>();
   /** The Office remark waiting for its opener, and its room: the room and the gap are spent once the opener is said. */
   private officeTalk: Convo | null = null;
   private officeSerial = 0;
@@ -139,6 +168,10 @@ export class Arrivals {
     this.officeAt = -99;
     this.officeScanAt = 0;
     this.roomsSaid.clear();
+    this.history.length = 0;
+    this.angleUses.clear();
+    this.angles.length = 0;
+    this.rumoured.clear();
     this.officeTalk = null;
     this.stats.briefings = this.stats.finals = this.stats.office = 0;
   }
@@ -201,6 +234,8 @@ export class Arrivals {
     if (!this.host) return;
     const o = this.talk.o;
     if (!this.kept) this.keep();
+    // What the wave before this one cost, for the streak and the tally (not before the first wave).
+    if (wave > 1) this.history.push(this.last.lost);
     this.kept = false;
     this.counting = true;
     this.wave = wave;
@@ -256,16 +291,16 @@ export class Arrivals {
   /** The report, a question, an answer, and one more thing when there is one. True when it opened (or never will). */
   brief(o: Outpost, q: OutpostSquad): boolean {
     const wave = this.briefWave;
+    // Overtime (overtime/netTalk.ts flags): round 11 has its own briefing, the handover heard from below.
+    const ot = o.overtimeNet?.flags() ?? null;
+    if (ot?.overtime && wave === FIRST_OT_ROUND) return this.overtimeBrief(o, q, wave);
     const a = (q.radioman?.fighting ? q.radioman : null) ?? (q.leader?.fighting ? q.leader : null) ?? q.members.find(m => m.fighting) ?? null;
     if (!a || !this.talk.can(a, 'waveBrief')) return false;
     const final = Arrivals.isFinal(wave);
     const flags = this.flags;
     for (const f in flags) delete flags[f];
-    if (final) flags.final = true;
-    else if (wave <= 1) flags.first = true;
-    // "Nobody came back" only when nobody did: many dead and the rest of them neither taken nor still about.
-    else if (this.last.lost >= LOST_MANY && this.last.wiped) flags.lostMany = true;
-    else if (this.last.lost > 0) flags.lostFew = true;
+    const angle = final ? 'final' : wave <= 1 ? 'first' : this.angle(wave, a);
+    if (angle) flags[angle] = true;
     if (this.onOffice) flags.office = true;
     const brief: Record<string, boolean> = { ...flags };
     // A squadmate asks; with nobody else in yet, another squad's operator on the net.
@@ -278,10 +313,24 @@ export class Arrivals {
     // Each line only while this is still the wave it is about and the squad has no contact.
     c.apt = () => this.wave === wave && !this.contact(q, this.w.now);
     // The report is a call of its own on the net: it waits for the air like any (the answers follow it).
-    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: 6, turn: true });
+    // Never the same briefing twice in a match: only lines not said yet, while there are any (rules.ts `fresh`).
+    // It waits for the radio net like any call; at a wave's start the net is busy, and 6 s lost a briefing in about one wave of
+    // ten in the browser (tools/scripts/chatter-briefs.mjs), so it waits up to `OPENER_PATIENCE`.
+    c.step('a', 'waveBrief', { essential: true, flags: () => brief, patience: OPENER_PATIENCE, turn: true, fresh: true });
+    // The question and the answer too, and here strictly: with no line left that this man has not said this match, the part
+    // is left out rather than said again (the opener's angle is chosen so it always has one, `freshOpener`).
     if (b) {
-      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6 });
-      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6 });
+      c.step('b', 'waveBriefAsk', { personal: true, flags: () => brief, patience: 6, fresh: true, pick: cv => (this.freshFor('waveBriefAsk', brief, cv.b) ? 'waveBriefAsk' : null) });
+      if (c.c) c.step('c', 'waveBriefAnswer', { personal: true, flags: () => brief, patience: 6, fresh: true, pick: cv => (this.freshFor('waveBriefAnswer', brief, cv.c) ? 'waveBriefAnswer' : null) });
+    }
+    const label = angle ?? 'plain';
+    this.angleUses.set(label, (this.angleUses.get(label) ?? 0) + 1);
+    this.angles.push(label);
+    // Overtime from round 12: the one more thing is a troop's rumour, or "they keep sending us".
+    if (ot?.overtime && this.overtimeMore(o, q, c, a, ot)) {
+      this.stats.briefings++;
+      this.talk.advance(c, this.w.now);
+      return true;
     }
     const more = this.moreFact(o);
     if (more) {
@@ -289,16 +338,173 @@ export class Arrivals {
       // Said only when he has a row for it in his condition (the deadpan ones are a Fine man's), else left out.
       const by = a;
       const uid = a.e.uid;
+      // The one more thing as well: only a line for that fact nobody has said this match (Kiln kills every wave used to say
+      // "Flamethrower. Spread out." every wave).
       c.step('a', 'waveBriefMore', {
         flags: () => extra,
         patience: 6,
-        pick: () => (by.e.uid === uid && hasMore(more, conditionOf(by, this.w.now)) ? 'waveBriefMore' : null),
+        fresh: true,
+        pick: () => (by.e.uid === uid && hasMore(more, conditionOf(by, this.w.now)) && this.freshFor('waveBriefMore', extra, by, more) ? 'waveBriefMore' : null),
       });
     }
     this.stats.briefings++;
     if (final) this.stats.finals++;
     this.talk.advance(c, this.w.now);
     return true;
+  }
+
+  /**
+   * Round 11 in Overtime: one of the script's four takes, by who opens it (the Veteran has two, the Stickler and the Wiseguy one
+   * each), the Rookie's question, the opener's own answer, and one more thing. One a run: a later round never has it again.
+   */
+  private overtimeBrief(o: Outpost, q: OutpostSquad, wave: number): boolean {
+    const takes = (s: Soldier): number[] => {
+      const p = personalityOf(s.voice);
+      return p === 'veteran' ? [1, 4] : p === 'stickler' ? [2] : p === 'wiseguy' ? [3] : [];
+    };
+    const fit = (m: Soldier): boolean => m.fighting && takes(m).length > 0 && this.talk.can(m, 'otBrief');
+    const a = (q.radioman && fit(q.radioman) ? q.radioman : null) ?? (q.leader && fit(q.leader) ? q.leader : null) ?? q.members.find(fit) ?? null;
+    if (!a) return false;
+    const pick = takes(a);
+    const take = pick[Math.floor(Math.random() * pick.length)]!;
+    const flags: Record<string, boolean> = { overtime: true, [`otTake${take}`]: true };
+    // The Rookie asks: one in the squad, else one on the net.
+    const rookie = (m: Soldier): boolean => m !== a && m.fighting && personalityOf(m.voice) === 'rookie' && this.talk.can(m, 'otBriefAsk');
+    const b = q.members.find(rookie) ?? o.soldiers.find(rookie) ?? null;
+    const c = this.talk.open('brief', a, b, 'radio');
+    if (!c) return false;
+    c.c = a;
+    c.apt = () => this.wave === wave && !this.contact(q, this.w.now);
+    c.step('a', 'otBrief', { essential: true, flags: () => flags, patience: OPENER_PATIENCE, turn: true });
+    if (b) {
+      c.step('b', 'otBriefAsk', { flags: () => flags, patience: 6 });
+      c.step('c', 'otBriefAnswer', { flags: () => flags, patience: 6 });
+    }
+    const more = { overtime: true };
+    // He has just answered his own report's question: the one more thing after a breath (the same voice may go on only after a pause).
+    c.step('a', 'otBriefMore', { flags: () => more, patience: 6, fresh: true, pause: 0.6 });
+    this.angles.push('overtime');
+    this.stats.briefings++;
+    this.talk.advance(c, this.w.now);
+    return true;
+  }
+
+  /**
+   * Overtime's one more thing (rounds 12 on): a troop in this round that has had no rumour yet; else from round 13, half the time,
+   * "they keep sending us". A question gets its own answer from a man whose personality has it (the row's `follow`).
+   */
+  private overtimeMore(o: Outpost, q: OutpostSquad, c: Convo, a: Soldier, ot: Readonly<Record<string, boolean>>): boolean {
+    let concept: CommsKind | null = null;
+    let flags: Record<string, boolean> = {};
+    for (const t of ['moraleOfficer', 'optic', 'airLiaison', 'flameTrooper', 'weaponsTeam', 'linkedPair', 'item9']) {
+      if (!ot[t] || this.rumoured.has(t)) continue;
+      concept = 'otTroopRumour';
+      flags = { [t]: true, rumour: true };
+      this.rumoured.add(t);
+      break;
+    }
+    if (!concept && ot.overtimeLate && Math.random() < 0.5) {
+      concept = 'otSending';
+      flags = { overtimeLate: true };
+    }
+    if (!concept) return false;
+    const said = concept;
+    const answer: CommsKind = said === 'otTroopRumour' ? 'otTroopRumourAnswer' : 'otSendingAnswer';
+    // "They keep sending us" is said aloud to the men beside him, not on the net; a rumour goes on the net with the briefing.
+    const channel = said === 'otSending' ? 'shout' : 'radio';
+    c.step('a', said, { flags: () => flags, patience: 6, fresh: true, channel, pick: () => (hasRow(said, flags, a) ? said : null) });
+    let follow: Record<string, boolean> = {};
+    c.step('c', answer, {
+      flags: () => follow,
+      patience: 6,
+      channel,
+      pick: cv => {
+        const row = RULES[o.comms.lastRow];
+        if (!row?.follow || row.concept !== said) return null;
+        follow = { [row.follow]: true };
+        const by = (m: Soldier): boolean => m !== cv.a && m !== cv.b && m.fighting && hasRow(answer, follow, m);
+        const who = q.members.find(by) ?? o.soldiers.find(by) ?? null;
+        if (!who) return null;
+        cv.c = who;
+        return answer;
+      },
+    });
+    return true;
+  }
+
+  /** The facts a later wave's briefing may build on, from the match so far (`ANGLES`). */
+  facts(wave: number): Record<Angle, boolean> {
+    const h = this.history;
+    const lost = this.last.lost;
+    // "Nobody came back" only when nobody did: many dead and the rest of them neither taken nor still about.
+    const lostMany = lost >= LOST_MANY && this.last.wiped;
+    let streak = h.length >= STREAK;
+    for (let i = h.length - STREAK; streak && i < h.length; i++) if (h[i]! <= 0) streak = false;
+    let total = 0;
+    for (const n of h) total += n;
+    return {
+      lostMany,
+      lostFew: lost > 0 && !lostMany,
+      avenge: lost >= AVENGE,
+      streak,
+      tally: total >= TALLY,
+      again: wave >= 3,
+      late: wave >= LATE,
+      clean: lost === 0,
+    };
+  }
+
+  /**
+   * The angle of this wave's briefing: of the facts that hold, the one used least this match that still has an opening line
+   * nobody has said for this speaker on this map (the list's order breaks ties: what happened last wave first). None left: the
+   * plain briefing (null).
+   */
+  private angle(wave: number, by: Soldier): string | null {
+    const facts = this.facts(wave);
+    let best: string | null = null;
+    let uses = Infinity;
+    for (const angle of ANGLES) {
+      if (!facts[angle] || !this.freshOpener(angle, by)) continue;
+      const n = this.angleUses.get(angle) ?? 0;
+      if (n < uses) {
+        uses = n;
+        best = angle;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * A line of `concept` nobody has said this match that this man may say with these facts (his tier, condition, personality, the
+   * radio), with `need` among its criteria when given. The briefing's parts are said only when one exists.
+   */
+  freshFor(concept: CommsKind, flags: Record<string, boolean>, s: Soldier | null, need?: string): boolean {
+    if (!s) return false;
+    const said = this.talk.comms.memory?.said;
+    const facts: ChatterFacts = {
+      faction: FACTION, tier: TIER_OF[s.state ?? 'steady'], role: s.role ?? null, flags, cond: conditionOf(s, this.w.now),
+      personality: personalityOf(s.voice), channel: 'radio',
+    };
+    for (const i of rowsFor(concept, FACTION)) {
+      if ((need && !RULES[i]!.criteria[need]) || (said && said[i]! > 0)) continue;
+      if (score(RULES[i]!, facts) >= 0) return true;
+    }
+    return false;
+  }
+
+  /** An opening line for this angle on this map that nobody has said this match and this man may say. */
+  private freshOpener(angle: string, by: Soldier): boolean {
+    const said = this.talk.comms.memory?.said;
+    const p = personalityOf(by.voice);
+    const cond = conditionOf(by, this.w.now);
+    for (const i of rowsFor('waveBrief', FACTION)) {
+      const r = RULES[i]!;
+      if (r.retired || !r.criteria[angle] || (r.criteria.office === true) !== this.onOffice) continue;
+      if (r.personality && r.personality !== p) continue;
+      if ((ALLOW[i]! & BIT[cond]) === 0 || (said && said[i]! > 0)) continue;
+      return true;
+    }
+    return false;
   }
 
   /**

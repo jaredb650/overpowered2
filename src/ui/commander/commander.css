@@ -32,6 +32,8 @@
 .cmd-name { font: 1.7rem/1 var(--display); color: var(--accent); text-transform: uppercase; letter-spacing: 0.02em; }
 .cmd-tag { font-size: 0.82rem; color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; }
 .cmd-text { margin: 0; flex: 1 1 auto; font-size: 1.28rem; font-weight: 500; line-height: 1.34; color: var(--ink); white-space: pre-line; user-select: none; }
+.cmd-stamp { display: none; margin-top: 0.4rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent, var(--dim)); opacity: 0.85; user-select: none; }
+.cmd-stamp:not(:empty) { display: block; }
 .cmd-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 0.5rem; font-size: 0.82rem; color: var(--dim); }
 .cmd-pips { display: flex; gap: 0.3rem; }
 .cmd-pip { width: 1.3rem; height: 0.26rem; background: var(--dim); }
@@ -108,6 +110,19 @@
 .cmd-box.clone_haywire .cmd-text { color: #dce8cf; font-weight: 500; }
 .cmd-box.clone_haywire.cracked .cmd-name { animation: cmd-twitch 1.5s steps(1) infinite; }
 
+/*
+ * Theatre Command: General Whitcombe, from Overtime on. The Commander's box is loud and comes apart; this one is a clean steel
+ * plate with an engraved name and it never twitches. His mood moves the accent only, from cold steel to the room's red.
+ */
+.cmd-box.theatre { --accent: #9fc3d8; background: #0d141a; box-shadow: 0 0 0 0.09rem #000, inset 0 0.09rem 0 rgba(159, 195, 216, 0.18), 0.32rem 0.32rem 0 #000; }
+.cmd-box.theatre .cmd-name { color: #0b1116; background: linear-gradient(#d9e2e8, #a7b6c0); padding: 0.14rem 0.6rem 0.04rem; letter-spacing: 0.08em; }
+.cmd-box.theatre .cmd-tag { color: #8ea6b6; letter-spacing: 0.16em; }
+.cmd-box.theatre .cmd-text { color: #e4edf2; font-weight: 400; letter-spacing: 0.01em; }
+.cmd-box.theatre.engaged { --accent: #7fb8de; }
+.cmd-box.theatre.committed { --accent: #e0b04a; }
+.cmd-box.theatre.total { --accent: #d2473c; background: #140d10; }
+.cmd-box.theatre.total .cmd-name { background: linear-gradient(#eadcdc, #b9a3a3); }
+
 /* What the box does as the Commander comes apart. */
 .cmd-box.commander.rattled .cmd-text { color: #f5e6c8; }
 .cmd-box.commander.cracked { --accent: var(--blood); }
@@ -136,3 +151,5 @@
 .cmd-chip.jammed { --c: var(--cold); }
 .cmd-chip.uplink { --c: var(--amber); }
 .cmd-chip.aaLock { --c: var(--hot); animation: op-blink 0.18s steps(1) infinite; }
+.cmd-chip.strike { --c: #ff2a1a; color: #fff; text-shadow: 0 0.08rem 0 #000; animation: op-blink 0.24s steps(1) infinite; }
+.cmd-chip.overtime { --c: #d9e2e8; }

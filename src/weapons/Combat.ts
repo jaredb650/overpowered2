@@ -8,7 +8,7 @@ import { isBlunt } from './mattock';
 import { shredOf } from '../gore/wounds';
 import { CG, isDart, type AmmoLoad, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type ExplosionKind, type ExplosionOptions, type SurfaceKind } from '../core/contracts';
 import type {
-  CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec, ShotResult, ShotSpec, StruckList,
+  CombatSystem, DamageResult, EnemyInstance, ExplosionSpec, MissileTarget, ProjectileSpec, ShotResult, ShotSpec, StruckList,
 } from '../core/gameplay';
 import { toldKill, type GrenadeReturn } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
@@ -20,13 +20,20 @@ import { Feel } from './Feel';
 import { Flames } from './Flames';
 import { Needles } from './needles';
 import { closestOnSegment, closestSegmentPoints } from './geometry';
-import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, type Budget } from './penetration';
+import { damageKept, loadBudget, makeBudget, passBody, passWall, perWall, wallExit, type Budget } from './penetration';
+import { Spall } from './augerFire';
+import { AUGER } from './auger';
 import { PressureWaves, waveReach, type WaveTally } from './pressure';
 import { Projectiles } from './Projectiles';
 import { spotterReset, spotterUpdate } from './quiverSpotter';
 import { THROWBACK, isThrowbackSource, type IncomingGrenade, type ThrowbackResult } from './throwback';
 import { CAPS, IMPLANTS_ON } from '../progression/implants';
 import type { DecoyTarget } from '../core/targets';
+import { cutPoint, toView } from './melee/deflect';
+import { KATANA_PARRY, KATANA_RICOCHET } from './melee/data';
+import { resolveParryBulletAim } from './melee/parry';
+import { resolveRicochetDirection, rollBlockRicochet } from './melee/ricochet';
+import { MeleeShow } from './melee/show';
 
 const MAX_RANGE = 800;
 /** Walls passed plus bounces. A sabot through a row of sheet metal is what needs the room. */
@@ -128,6 +135,8 @@ export interface StrikeOptions {
   charge: ShapedCharge | undefined;
   /** An armour-piercing round: neither plates nor a carried shield stop it. */
   pierces: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (DamageInfo.shieldMode). */
+  shieldMode: import('../enemies/shieldRules').ShieldMode | undefined;
   /** Its kill is vaporized. */
   vaporize: boolean;
   /** The gun's ammo mod, AP or HP (DamageInfo.load). */
@@ -136,6 +145,10 @@ export interface StrikeOptions {
   armour: 'light' | 'medium' | 'heavy' | undefined;
   /** Damage override on bosses (e.g. Autocannon longer barrel, Bodkin tungsten darts). */
   bossDamage: number | undefined;
+  /** True when the round penetrated wall or cover geometry before striking this body. */
+  throughWall: boolean;
+  /** Optional slice options (e.g. delayed split hold for katana Dash Slash). */
+  sliceOpts: DamageInfo['sliceOpts'] | undefined;
 }
 
 interface QueuedBlast {
@@ -161,6 +174,8 @@ export interface GuardOptions {
 /** Implemented by WeaponSystem. Combat asks before an enemy shot lands. */
 export interface Guard {
   guard(incoming: THREE.Vector3, damage?: number, opts?: GuardOptions): GuardResult;
+  /** Returns true on the first shot parried by a click so parry feel/sound fire once per click. */
+  consumeParryFeedback?(): boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -172,6 +187,8 @@ export class Combat implements CombatSystem {
   readonly flames: Flames;
   /** Small cannon rounds going off where they land: `ShotSpec.burst`. Never a blast. See burst.ts. */
   readonly bursts: Bursts;
+  /** The AUGER's fragment cones, thrown out of every body and wall its round leaves (augerFire.ts). */
+  readonly spall: Spall;
   /** Flechettes standing in the walls they stopped in, for a moment. */
   readonly needles: Needles;
   /** Blasts whose wall of air travels (a thermobaric rocket, a fuel-air bomb): pressure.ts. */
@@ -203,7 +220,7 @@ export class Combat implements CombatSystem {
 
   private readonly opts: StrikeOptions = {
     type: 'bullet', source: '', force: 0, ragdollTorque: undefined, severMult: 1, headshotMult: 2, gib: false,
-    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined,
+    slicePlaneNormal: undefined, explosionId: undefined, throwTag: undefined, killStop: 0, quiet: false, reach: undefined, blastKind: undefined, charge: undefined, pierces: false, shieldMode: undefined, vaporize: false, load: undefined, armour: undefined, bossDamage: undefined, throughWall: false, sliceOpts: undefined,
   };
 
   // Scratch. Each is used within one function and never held across a call that could re-enter it.
@@ -214,6 +231,32 @@ export class Combat implements CombatSystem {
   private readonly vE = new THREE.Vector3();
   private readonly vRemote = new THREE.Vector3();
   private readonly vF = new THREE.Vector3();
+  /** The katana guard's cut point for the shot being deflected (melee/deflect.ts), and it in view space. */
+  private readonly cutAt = new THREE.Vector3();
+  private readonly cutView = new THREE.Vector3();
+  private readonly ricochetDir = new THREE.Vector3();
+  private readonly parryDir = new THREE.Vector3();
+  private readonly resolveHead = (enemy: EnemyInstance, out: THREE.Vector3): THREE.Vector3 => this.headOf(enemy, out);
+  private readonly ricochetShot: ShotSpec = {
+    damage: KATANA_RICOCHET.minDamage,
+    source: 'sword_ricochet',
+    team: 'player',
+    tracer: 'heavy',
+    tracerFrom: this.cutAt,
+    force: KATANA_RICOCHET.force,
+    headshotMult: KATANA_RICOCHET.headshotMult,
+  };
+  private readonly parryShot: ShotSpec = {
+    damage: KATANA_PARRY.minDamage * SWORD.windup.parryDamage,
+    source: 'sword_parry',
+    team: 'player',
+    tracer: 'heavy',
+    tracerFrom: this.cutAt,
+    force: KATANA_PARRY.force,
+    headshotMult: KATANA_PARRY.headshotMult,
+  };
+  /** The guard's sparks and halves, told to the other players in co-op as the swings' effects are. */
+  private show!: MeleeShow;
   private readonly blastCenter = new THREE.Vector3();
   private readonly playPosition = { position: undefined as THREE.Vector3 | undefined, volume: 1, pitch: 1, pitchJitter: 0 };
 
@@ -223,6 +266,7 @@ export class Combat implements CombatSystem {
     this.projectiles = new Projectiles(ctx, this);
     this.flames = new Flames(ctx, this);
     this.bursts = new Bursts(ctx, this);
+    this.spall = new Spall(ctx, this);
     this.needles = new Needles(ctx);
     this.waves = new PressureWaves(ctx, this.feel, (e, center, spec, id, tally, front) => this.blastOne(e, center, spec, id, tally, front));
     for (let i = 0; i < DAMAGE_RING; i++) {
@@ -254,6 +298,7 @@ export class Combat implements CombatSystem {
 
   init(ctx: Ctx): void {
     this.ctx = ctx;
+    this.show = new MeleeShow(ctx);
     this.projectiles.init();
     this.flames.init();
     ctx.events.on('world:explosion', e => {
@@ -262,6 +307,9 @@ export class Combat implements CombatSystem {
       blast.radius = e.radius;
       blast.damage = e.damage;
       blast.source = e.source;
+      const execBlast = e.source.startsWith('execute_');
+      blast.selfDamage = execBlast ? 0 : undefined;
+      blast.playerPush = execBlast ? 0 : undefined;
       this.explode(e.position, blast);
     });
     ctx.events.on('enemy:killed', e => {
@@ -286,6 +334,7 @@ export class Combat implements CombatSystem {
     this.projectiles.clear();
     this.flames.clear();
     this.bursts.reset();
+    this.spall.reset();
     this.needles.clear();
     spotterReset();
     this.feel.reset();
@@ -314,6 +363,7 @@ export class Combat implements CombatSystem {
     d.blastKind = undefined;
     d.pierces = undefined;
     d.armorPiercing = undefined;
+    d.shieldMode = undefined;
     d.vaporize = undefined;
     d.load = undefined;
     d.armour = undefined;
@@ -322,6 +372,8 @@ export class Combat implements CombatSystem {
     d.from = undefined;
     d.claim = undefined;
     d.ragdollTorque = undefined;
+    d.throughWall = undefined;
+    d.sliceOpts = undefined;
     return d;
   }
 
@@ -387,10 +439,13 @@ export class Combat implements CombatSystem {
     o.blastKind = undefined;
     o.charge = undefined;
     o.pierces = false;
+    o.shieldMode = undefined;
     o.vaporize = false;
     o.load = undefined;
     o.armour = undefined;
     o.bossDamage = undefined;
+    o.throughWall = false;
+    o.sliceOpts = undefined;
     return o;
   }
 
@@ -420,9 +475,12 @@ export class Combat implements CombatSystem {
     d.throwTag = o.throwTag;
     d.reach = o.reach;
     d.blastKind = o.blastKind;
+    d.shieldMode = o.shieldMode;
     d.vaporize = o.vaporize || undefined;
     d.load = o.load;
     d.armour = o.armour;
+    d.throughWall = o.throughWall || undefined;
+    d.sliceOpts = o.sliceOpts;
     if (o.charge && enemy.armor > 0) {
       d.amount *= o.charge.direct;
       d.pierces = true;
@@ -601,7 +659,13 @@ export class Combat implements CombatSystem {
     r.worldSurface = 'concrete';
     try {
       if (spec.team === 'enemy') this.enemyRay(st, spec);
-      else this.playerRay(st, spec);
+      else if (spec.spall) {
+        // The AUGER's fragments: noted while the round is traced, thrown once it is done, one slot down the ray stack so this
+        // round's result is not overwritten (augerFire.ts `Spall`).
+        this.spall.begin();
+        this.playerRay(st, spec);
+        this.spall.flush(spec);
+      } else this.playerRay(st, spec);
     } finally {
       this.rayDepth = depth;
     }
@@ -668,9 +732,11 @@ export class Combat implements CombatSystem {
     // with a real blast of its own (Hellfire Rounds) has that instead.
     const burst = BURST_ON && !spec.blastRadius ? spec.burst : undefined;
     let burstFirst = burst !== undefined;
+    let throughWall = spec.throughWall === true;
 
+    const worldMask = spec.source === 'sentry' ? CG.World | CG.Air : CG.World;
     for (let segment = 0; segment < MAX_SEGMENTS; segment++) {
-      const wall = c.physics.raycast(st.origin, st.dir, left, CG.World);
+      const wall = c.physics.raycast(st.origin, st.dir, left, worldMask);
       const limit = wall ? wall.distance : left;
       // Bodies this round could still go through: the free ones, plus what its budget buys.
       let through = pierce;
@@ -728,9 +794,11 @@ export class Combat implements CombatSystem {
         o.killStop = spec.killStop ?? 0;
         o.gib = spec.gib ?? false;
         o.pierces = spec.armorPiercing ?? false;
+        o.shieldMode = spec.shieldMode;
         o.load = spec.load;
         o.armour = spec.armour;
         o.bossDamage = spec.bossDamage;
+        o.throughWall = throughWall;
         const splits = cleave > 0 && h.region !== 'head';
         // Vertical, through the line of the shot, so the two halves fall away either side of it.
         if (splits) o.slicePlaneNormal = this.vE.crossVectors(st.dir, UP).normalize();
@@ -768,6 +836,7 @@ export class Combat implements CombatSystem {
         const struck = res.killed || h.enemy.alive;
         if (passBody(budget, blocked)) {
           this.exitBody(h.point, st.dir, blocked || h.enemy.machine);
+          if (spec.spall) this.spall.note(spec.spall, 'body', h.point, st.dir, h.enemy);
           // Hellfire Rounds go off on every body the round struck, not only the one that stops it: a round that goes
           // through its target would otherwise burst on whatever is behind, or on nothing.
           if (spec.blastRadius && struck) this.bulletBlast(h.point, h.normal, dealt, spec);
@@ -812,7 +881,8 @@ export class Combat implements CombatSystem {
       if (spec.impactFx === 'slug') {
         c.fx.slugImpact(wall.point, wall.normal, wall.surface);
         this.play(SURFACE_SOUND[wall.surface], wall.point, 0.9, 0.06);
-      } else this.impact(wall.point, wall.normal, wall.surface, scale);
+      } else if (spec.impactFx !== 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
+      // The AUGER's is drawn below, once it is known whether the wall stops the round (`augerStop`) or it goes on through.
       if (isDart(spec.load)) this.needles.stick(wall.point, st.dir);
       else if (spec.load === 'api') {
         c.fx.sparks(wall.point, wall.normal, 5, 0xff5a1e);
@@ -824,18 +894,24 @@ export class Combat implements CombatSystem {
       }
       if (!watching) c.world.objects?.damageExplosive(wall.collider, atWall, spec.source, wall.point);
       const vehicleDmg = spec.bossDamage ? spec.bossDamage * damageKept(budget) : atWall;
-      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, spec.source) === true;
+      // AUGER exit/wall spall fragments keep source 'auger' on enemies, but bounce off tank/chopper armour like shrapnel.
+      const vehicleSource = spec.type === 'pellet' && spec.source === 'auger' ? 'auger_spall' : spec.source;
+      const vehicle = !watching && c.enemies.vehicles?.shot(wall.collider, wall.point, vehicleDmg, vehicleSource) === true;
       left -= wall.distance;
       flown += wall.distance;
 
       // A vehicle is not cover to shoot through: its parts take the round and that is the end of it. The per-wall rule
       // is older than that and keeps what it did.
       if (budget.left > 0 && (!vehicle || perWall(budget)) && passWall(c.physics, budget, wall, st.dir, st.exit, st.exitNormal)) {
+        throughWall = true;
         const thickness = st.exit.distanceTo(wall.point);
         if (spec.struck) spec.struck.walls++;
         if (burst && burstFirst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
         burstFirst = false;
+        // Through: the ordinary entry mark at the round's size; its burst is only where the world stops it.
+        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
         this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        if (spec.spall) this.spall.note(spec.spall, 'wall', st.exit, st.dir, null);
         left -= thickness;
         flown += thickness;
         st.from.copy(st.exit);
@@ -845,6 +921,7 @@ export class Combat implements CombatSystem {
       }
 
       if (bounces > 0 && left > 1) {
+        if (spec.impactFx === 'auger') this.impact(wall.point, wall.normal, wall.surface, scale);
         bounces--;
         damage *= 0.8;
         this.reflect(st, wall.normal);
@@ -855,10 +932,30 @@ export class Combat implements CombatSystem {
         continue;
       }
 
+      if (spec.impactFx === 'auger') this.augerStop(wall.point, wall.normal, wall.surface);
       if (spec.blastRadius) this.bulletBlast(wall.point, wall.normal, atWall, spec);
       else if (burst) this.bursts.at(wall.point, wall.normal, burst, spec.source, null);
+      // A Scab round stopped by a wall: its far face bursts off if the wall is thin enough (raufoss.ts probes it the same way).
+      const scab = spec.spall?.scab ?? 0;
+      if (scab > 0 && wallExit(c.physics, wall.point, st.dir, scab, st.exit, st.exitNormal) >= 0) {
+        this.exitWall(st.exit, st.dir, st.exitNormal, wall.surface, scale);
+        this.spall.note(spec.spall!, 'wall', st.exit, st.dir, null);
+      }
       return;
     }
+  }
+
+  /**
+   * The AUGER's 20 mm shot stopped by the world (fx/recipes/augerImpact.ts): its own burst, the surface's sound low, a
+   * cannon's crack under it, and a shake for whoever is near (burst.ts `Bursts.at`'s rule, stronger). Only where it stops.
+   */
+  private augerStop(point: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void {
+    const c = this.ctx;
+    c.fx.augerImpact(point, normal, surface);
+    this.play(SURFACE_SOUND[surface], point, 0.9, 0.06, 0.75);
+    this.play('cannon_burst', point, 0.6, 0.05, 0.6);
+    const close = 1 - Math.min(1, point.distanceTo(c.player.eye) / AUGER.impactShake.reach);
+    if (close > 0) this.feel.shake(AUGER.impactShake.shake * close * close);
   }
 
   /**
@@ -1002,6 +1099,7 @@ export class Combat implements CombatSystem {
     o.killStop = spec.killStop ?? 0;
     o.gib = spec.gib ?? false;
     o.pierces = spec.armorPiercing ?? false;
+    o.shieldMode = spec.shieldMode;
     o.load = spec.load;
     o.armour = spec.armour;
     this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', spec.damage, o);
@@ -1032,6 +1130,7 @@ export class Combat implements CombatSystem {
       o.headshotMult = spec.headshotMult ?? 2;
       o.gib = spec.gib ?? false;
       o.pierces = spec.armorPiercing ?? false;
+      o.shieldMode = spec.shieldMode;
       o.load = spec.load;
       o.armour = spec.armour;
       this.strike(target, head, this.vA.copy(dir).negate(), dir, this.boneIndex(target, 'head'), 'head', dealt, o);
@@ -1166,11 +1265,14 @@ export class Combat implements CombatSystem {
         st.end.copy(st.origin).addScaledVector(st.dir, limit * hit.s);
         r.hitEnemy = true;
         const guard = inVehicle ? 'none' : this.guard(st.dir, spec.damage, { armorPiercing: spec.armorPiercing });
-        if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
         if (guard !== 'none') {
-          this.deflected(st.end, st.dir, spec.damage, guard);
+          // The katana's guard cuts the shot in front of the eyes: its tracer ends there, not at the body.
+          const cut = this.guardCut(st.end, st.dir, this.cutAt);
+          if (spec.tracer) c.fx.tracer(st.from, cut ?? st.end, spec.tracer);
+          this.deflected(st.end, st.dir, spec.damage, guard, spec.shooter, st.origin);
           return;
         }
+        if (spec.tracer) c.fx.tracer(st.from, st.end, spec.tracer);
         player.takeDamage({ amount: spec.damage, from: st.origin, type: 'bullet', source: spec.source });
         return;
       }
@@ -1245,12 +1347,91 @@ export class Combat implements CombatSystem {
     return g.guard?.(incoming, damage, opts) ?? 'none';
   }
 
+  /** Sweeps incoming enemy projectiles that would reach the player within `seconds` and parries them immediately. */
+  parryLookahead(seconds: number, energy: boolean): number {
+    return this.projectiles.parryLookahead(seconds, energy);
+  }
+
   /**
-   * A blocked shot stops dead with sparks. A parried one goes back along the crosshair, so good
-   * timing plus good aim sends it into whoever you are looking at.
+   * Computes the katana guard's cut point for an incoming attack (`out`), plays the guard's FX, viewmodel snap,
+   * sound and camera feel, and returns `out` (or `null` when the guard was not the katana, e.g. riot shield).
+   * On a parry, feel (hit-stop, shake, chromatic flash, big sparks, and pitched perfect-parry sound) fires once
+   * per click even when several shots are parried at once.
    */
-  deflected(point: THREE.Vector3, incoming: THREE.Vector3, damage: number, guard: GuardResult): void {
+  katanaDeflectVisual(
+    point: THREE.Vector3,
+    incoming: THREE.Vector3,
+    guard: GuardResult,
+    ricochet: boolean,
+    out: THREE.Vector3,
+  ): THREE.Vector3 | null {
     const c = this.ctx;
+    const cut = this.guardCut(point, incoming, out);
+    if (!cut) return null;
+    const isParry = guard === 'parry';
+    if (isParry) {
+      const g = c.weapons as unknown as Partial<Guard>;
+      const first = g.consumeParryFeedback ? g.consumeParryFeedback() : true;
+      if (first) {
+        this.show.deflect(cut, incoming, true, true);
+        const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+        if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, true);
+        else c.viewmodel.swing('block', 0.16);
+        const pitch = rand(KATANA_PARRY.pitchMin, KATANA_PARRY.pitchMax);
+        c.audio.play(KATANA_PARRY.sound, { pitch, pitchJitter: 0 });
+        this.show.sound(KATANA_PARRY.sound, pitch, cut);
+        this.feel.shake(0.03);
+        this.feel.stop(HIT_STOP.parry, true);
+        c.render.post.chromatic(0.25, 0.12);
+      }
+      return cut;
+    }
+    this.show.deflect(cut, incoming, false, ricochet);
+    const v = toView(cut, c.player.eye, c.player.forward, this.cutView);
+    if (c.viewmodel.deflect) c.viewmodel.deflect(v.x, v.y, v.z, false);
+    else c.viewmodel.swing('block', 0.16);
+    if (ricochet) this.play(KATANA_RICOCHET.ricochetSound, cut, KATANA_RICOCHET.ricochetVolume, 0.12);
+    this.feel.shake(0.01);
+    return cut;
+  }
+
+  /**
+   * Katana guard: an active click-in-guard parry sends every shot straight back at the shooter that fired it
+   * (`sword_parry`), falling back to the nearest live enemy in front within 40 m or the crosshair. An ordinary block
+   * rolls 50/50 between slicing the bullet in half (sparks + halves, stops dead) and ricocheting it either at a live
+   * enemy in sight or off in a random direction away from the player (`sword_ricochet`). Riot shield blocks stop dead.
+   */
+  deflected(
+    point: THREE.Vector3,
+    incoming: THREE.Vector3,
+    damage: number,
+    guard: GuardResult,
+    shooter?: MissileTarget | null,
+    fromOrigin?: THREE.Vector3 | null,
+  ): void {
+    const c = this.ctx;
+    if (c.weapons?.current === 'sword') {
+      const isParry = guard === 'parry';
+      const ricochet = !isParry && rollBlockRicochet();
+      const cut = this.katanaDeflectVisual(point, incoming, guard, ricochet, this.cutAt)!;
+      if (isParry) {
+        resolveParryBulletAim(c, cut, c.player.forward, shooter, fromOrigin, this.resolveHead, this.parryDir);
+        this.parryShot.damage = Math.max(damage, KATANA_PARRY.minDamage) * SWORD.windup.parryDamage;
+        this.parryShot.tracerFrom = cut;
+        const r = this.fireRay(cut, this.parryDir, this.parryShot);
+        this.show.ricochet(cut, r.end);
+        return;
+      }
+      if (!ricochet) return;
+      resolveRicochetDirection(c, cut, c.player.forward, this.ricochetDir);
+      this.ricochetShot.damage = Math.max(damage, KATANA_RICOCHET.minDamage);
+      this.ricochetShot.tracerFrom = cut;
+      const r = this.fireRay(cut, this.ricochetDir, this.ricochetShot);
+      this.show.ricochet(cut, r.end);
+      return;
+    }
+
+    // Riot shield (or non-katana guard): untouched.
     this.play('sword_deflect', undefined, 1, 0.08);
     c.fx.sparks(point, this.vA.copy(incoming).negate(), guard === 'parry' ? 24 : 10, 0xfff2cc);
     if (guard !== 'parry') {
@@ -1260,15 +1441,19 @@ export class Combat implements CombatSystem {
     this.feel.shake(0.03);
     this.feel.stop(HIT_STOP.parry, true);
     c.render.post.chromatic(0.25, 0.12);
-    this.fireRay(c.player.eye, c.player.forward, {
-      damage: Math.max(damage, 15) * SWORD.windup.parryDamage,
-      source: 'sword_deflect',
-      team: 'player',
-      tracer: 'heavy',
-      tracerFrom: point,
-      force: 40,
-      headshotMult: 2,
-    });
+    this.parryShot.damage = Math.max(damage, KATANA_PARRY.minDamage) * SWORD.windup.parryDamage;
+    this.parryShot.tracerFrom = point;
+    this.fireRay(c.player.eye, c.player.forward, this.parryShot);
+  }
+
+  /**
+   * Where the katana's guard cuts a shot on the line through `point` going `incoming`, written to `out`: null when what
+   * took it was not the katana (the riot shield stops a shot where it is).
+   */
+  private guardCut(point: THREE.Vector3, incoming: THREE.Vector3, out: THREE.Vector3): THREE.Vector3 | null {
+    const c = this.ctx;
+    if (c.weapons?.current !== 'sword') return null;
+    return cutPoint(point, incoming, c.player.eye, c.player.forward, out);
   }
 
   enemyMuzzle(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void {

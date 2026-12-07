@@ -7,6 +7,7 @@ import { BloodSurfacePool, BLOOD_MAP_SIZE, buildWalkMesh, findNearestTri, type W
 import type { LoadedModel } from '../characters/model';
 import type { CharacterInstance, Ctx } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
+import { noop } from '../core/stubs';
 import type { BloodField } from './blood';
 import type { SpurtField } from './spurt';
 import { SurfaceBloodField, SurfaceBloodTuning } from './surfaceBlood';
@@ -294,6 +295,38 @@ describe('blood from the wounds: the soak', () => {
     expect(many).toBeGreaterThan(one * 2.5);
     expect(many).toBeGreaterThan(front * 0.5);
   });
+
+  it('a katana wound (soakMost) stays a tight stain at the cut however much he has bled; a round landing on it soaks as a round', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const spots = [[0, 1.55], [0.15, 1.45], [-0.15, 1.45], [0, 1.3], [0.18, 1.2], [-0.18, 1.2], [0.08, 1.05], [-0.08, 1.05]];
+    const run = (tight: boolean) => {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      const c = makeChar(mesh, pool);
+      for (let i = 0; i < 16; i++) {
+        const [x, y] = spots[i % spots.length]!;
+        h.field.bleedWound(c, { bone: 0, point: onFront(x!, y!), tier: 2, withSpurt: false, ...(tight ? { soak: 0.45, soakMost: 0.016 } : {}) });
+        h.run(0.5);
+      }
+      h.run(20);
+      return { pool, h, c, cover: frontCover(pool, c.layer - 1, 0.3).n };
+    };
+    const plain = run(false), katana = run(true);
+    // The same 16 wounds: the plain ones drench his front, the katana's leave about a third of it, most of that the streaks
+    // (measured 7,158 texels against 23,083).
+    expect(katana.cover).toBeLessThan(plain.cover * 0.4);
+    // Across from a cut (streaks run down, not sideways), 4 cm off it is clean, though the body has bled as much as it can.
+    const layer = katana.c.layer - 1;
+    expect(coverAt(katana.pool, layer, 0, 1.55)).toBeGreaterThan(0.3);
+    expect(coverAt(katana.pool, layer, 0.045, 1.55)).toBeLessThan(0.05);
+    expect(coverAt(katana.pool, layer, -0.045, 1.55)).toBeLessThan(0.05);
+    expect(coverAt(plain.pool, plain.c.layer - 1, 0.045, 1.55)).toBeGreaterThan(0.1);
+    // A round into the cut's stain: the limit is lifted and it spreads as any round's.
+    katana.h.field.bleedWound(katana.c, { bone: 0, point: onFront(0, 1.55), tier: 2, withSpurt: false });
+    katana.h.run(20);
+    expect(coverAt(katana.pool, layer, 0.045, 1.55)).toBeGreaterThan(0.1);
+  });
 });
 
 describe('blood from the wounds: the streaks', () => {
@@ -392,5 +425,81 @@ describe('blood from the wounds: the streaks', () => {
     let streak = 0;
     for (let x = -0.29; x <= 0.29; x += 0.005) streak = Math.max(streak, coverAt(pool, far.layer - 1, x, 1.15));
     expect(streak).toBeLessThan(0.05);
+  });
+
+  it('a chest wound streak grows down the body over time, covering at least 10 cm within 1.5 s (and still walks with a noop player stub)', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const woundY = 1.6;
+    const measure = (stubPlayer: boolean) => {
+      const pool = new BloodSurfacePool();
+      const h = harness(pool);
+      if (stubPlayer) {
+        // Sandboxes stub `ctx.player` with a Proxy whose `.position.x` is not a number; near-ranking must not yield NaN.
+        (h.field as unknown as { ctx: { player: unknown } }).ctx.player = noop('player');
+      }
+      const c = makeChar(mesh, pool);
+      // Tight soak so the measured downward reach below the wound comes from walking streaks, not the collar alone.
+      h.field.bleedWound(c, { bone: 0, point: onFront(0, woundY), tier: 2, withSpurt: false, soak: 0.4, soakMost: 0.02 });
+      const layer = c.layer - 1;
+      const reachAt = (): number => {
+        const cov = frontCover(pool, layer, 0.15);
+        return Number.isFinite(cov.lowY) ? Math.max(0, woundY - cov.lowY) : 0;
+      };
+      h.run(0.2);
+      const r02 = reachAt();
+      h.run(0.6);
+      const r08 = reachAt();
+      h.run(0.7);
+      const r15 = reachAt();
+      return { r02, r08, r15, spawned: h.field.dropletsSpawned };
+    };
+    for (const stubPlayer of [false, true]) {
+      const res = measure(stubPlayer);
+      expect(res.spawned).toBeGreaterThan(0);
+      expect(res.r08).toBeGreaterThan(res.r02);
+      expect(res.r15).toBeGreaterThan(res.r08);
+      expect(res.r15).toBeGreaterThanOrEqual(0.1);
+    }
+  });
+});
+
+describe('blood on a plate worn over the body (gearBlood)', () => {
+  it('a streak started on the chest above the plate runs over the plate’s face, drips off its bottom edge and goes on below', () => {
+    DevFlags.bloodFlow = true;
+    const mesh = buildWalkMesh(makeModel(false))!;
+    const pool = new BloodSurfacePool();
+    const h = harness(pool);
+    const c = makeChar(mesh, pool);
+    // A front plate as EnemyManager.fitPlates hangs one: on the bone, standing off the front, y 1.25..1.55 on the body.
+    const plain = new THREE.MeshStandardMaterial();
+    const plate = new THREE.Mesh(new THREE.BufferGeometry(), plain);
+    plate.position.set(0, 0.2, 0.2);
+    plate.userData.bloodGear = { w: 0.34, h: 0.3, depth: 0.05 };
+    c.bones[0]!.add(plate);
+    h.field.bleedWound(c, { bone: 0, point: onFront(0, 1.62), tier: 2, withSpurt: false });
+    h.run(10);
+    const slot = h.field.gear.slots.find(s => s.owner === plate);
+    expect(slot).toBeDefined();
+    // The plate wears the blood material now, and blood runs down its face from top to bottom, in the wound's column.
+    expect(plate.material).toBe(slot!.material);
+    const column = (y: number): number => {
+      let best = 0;
+      for (let x = -0.08; x <= 0.08; x += 0.004) best = Math.max(best, h.field.gear.coverageAt(slot!, x, y));
+      return best;
+    };
+    expect(column(0.12)).toBeGreaterThan(0.15);
+    expect(column(0)).toBeGreaterThan(0.15);
+    expect(column(-0.13)).toBeGreaterThan(0.15);
+    // Nothing far off to the side of the plate.
+    expect(h.field.gear.coverageAt(slot!, 0.16, 0)).toBeLessThan(0.05);
+    // Drops fall off its bottom edge, and the streaks carry on down the body below the plate.
+    expect(h.field.ends.gearDrips).toBeGreaterThan(0);
+    let below = 0;
+    for (let x = -0.1; x <= 0.1; x += 0.005) below = Math.max(below, coverAt(pool, c.layer - 1, x, 1.15));
+    expect(below).toBeGreaterThan(0.15);
+    // The body's blood dropped (he is gone): the plate gets its own material back.
+    h.field.clear();
+    expect(plate.material).toBe(plain);
   });
 });

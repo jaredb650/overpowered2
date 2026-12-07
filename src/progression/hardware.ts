@@ -21,6 +21,7 @@ import type { ImplantId, MakerId } from './implants';
 import { activeMakerSets } from './synergies';
 import { aboveFloor } from './callins/shared';
 import type { Stims } from './stims';
+import { bladeNotShot } from '../weapons/bayonet';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -29,7 +30,9 @@ const UP = new THREE.Vector3(0, 1, 0);
  * times 0.4 and seconds times 0.5: a bang dead ahead at 3 m goes from 0.96 for 5.3 s to 0.38 for 1.2 s.
  */
 export const GLARE_SHUTTERS = { strength: 0.4, seconds: 0.5 } as const;
-const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideKick|diveKick|roundhouse|tornado|backKick|wallKick)/;
+const MELEE_SRC = /^(sword|knife|crowbar|shovel|baton|kick|stomp|slideTackle|legSweep|diveKick|sideKick|flyingKnee|roundhouse|tornado|backKick|wallKick)/;
+/** True for the player's own swings and kicks (what the Hydraulic Arm flings). */
+export const isMeleeSource = (source: string): boolean => MELEE_SRC.test(source);
 
 /** Passive multipliers contributed by fitted Hardware + Off-Label + Maker Sets, consumed by PerkRunner. */
 export interface HardwareModifiers {
@@ -215,7 +218,7 @@ export class HardwareRuntime {
     events.on('player:landed', e => this.onLanded(e.impact));
     events.on('player:slam', e => this.onSlam(e.impact, e.position));
     events.on('player:dashed', () => { this.dashHit.clear(); });
-    events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir));
+    events.on('weapon:fired', e => this.onWeaponFired(e.weapon, e.dir, bladeNotShot(e)));
     events.on('player:damaged', e => this.onPlayerDamaged(e.amount));
     events.on('enemy:hit', e => this.onEnemyHit(e.enemy, e.damage));
     events.on('enemy:severed', e => this.onEnemySevered(e.enemy));
@@ -375,7 +378,11 @@ export class HardwareRuntime {
 
     // Hydraulic Arm: grab & hurl nearby severed limbs on melee/interact + step hurled projectiles
     if (this.fitted.has('hydraulicArm') && p.alive && !p.parked) {
-      const wantGrab = this.ctx.input?.pressed?.('melee') || this.ctx.input?.pressed?.('interact');
+      // An execution target in focus takes the melee key (enemies/outpost/executions): the interact grab is untouched.
+      const w = this.ctx.weapons;
+      const meleePressed = this.ctx.input?.pressed?.('melee') === true;
+      const meleeFree = meleePressed && !((w?.meleeHeld ?? -1) >= 0 || (w?.meleeHold?.offer() ?? false));
+      const wantGrab = meleeFree || this.ctx.input?.pressed?.('interact');
       if (wantGrab) this.tryHurlNearbyLimb(now);
     }
     this.stepHurledLimbs(dt);
@@ -476,7 +483,8 @@ export class HardwareRuntime {
 
   // --- Recoil Thrusters & Cloak Weave fire break -----------------------------------------------
 
-  private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3): void {
+  /** `blade`: a bayonet's stab or charge, which breaks the cloak as any swing does but is no shot to recoil from. */
+  private onWeaponFired(weapon: WeaponId, dir: THREE.Vector3, blade = false): void {
     if (this.fitted.has('cloakWeave')) {
       this.cloakBreakT = 1.5;
       this.stillT = 0;
@@ -487,7 +495,7 @@ export class HardwareRuntime {
     const p = this.ctx.player as ExtendedPlayer;
     if (!p.alive || p.parked || p.grounded) return;
     const def = WEAPONS[weapon];
-    if (!def || MELEE_SRC.test(weapon)) return;
+    if (!def || blade || MELEE_SRC.test(weapon)) return;
     const pellets = def.pellets ?? 1;
     const impulse = clamp((def.damage * pellets) / 28, 2.5, 11.5);
     // Apply backwards recoil impulse directly along -dir

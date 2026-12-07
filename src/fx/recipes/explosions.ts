@@ -455,6 +455,28 @@ export const SHOCK_WALLS: Readonly<Partial<Record<ExplosionRecipeKind, WallSpec>
   howitzer: { speed: 120, reach: 1.5, start: 0.1, opacity: 0.5, refraction: 0.8, warmth: 0.3, dustRings: 3 },
 };
 
+/**
+ * The flying knee's pressure shockwave (`kneeBoom`): violently expands from 0 to ~4.5 m across (radius 2.25 m) in 0.12 s
+ * on an ease-out curve, then fades out by 0.25 s. Strong air refraction, thin bright cold-white rim with a hint of warmth.
+ * When the contact is within 1.2 m of the floor, 2 dust rings race outward along the floor. Visual only.
+ */
+export const KNEE_BOOM = {
+  preset: 'kneeBoom',
+  /** Radius at full expansion (m): 2.25 m radius = 4.5 m across. */
+  reach: 2.25,
+  start: 0,
+  /** Time (s) to blast from 0 to `reach` on an ease-out curve. */
+  expand: 0.12,
+  /** Total life (s) until completely faded out. */
+  life: 0.25,
+  opacity: 1.05,
+  refraction: 1.2,
+  warmth: 0.2,
+  /** Contact height above floor (m) within which floor dust rings fire. */
+  floorMax: 1.2,
+  dustRings: 2,
+} as const;
+
 export function hasExplosionRecipe(kind: string): kind is ExplosionRecipeKind {
   return kind in RECIPES;
 }
@@ -610,6 +632,41 @@ function shockWall(core: FxCore, x: number, y: number, z: number, R: number, flo
       const k = rand(0.6, 1.25);
       s.begin(WALL_DUST, 0.11 * fade * w.opacity, birth, rand(0.4, 0.8), size * 0.5 * k, size * 1.45 * k, 3.4, 0.4, 0.55, SmokeMode.Lit);
       s.add(x + c * r, floor + size * 0.45 * k, z + d * r, c * out, rand(0.2, 0.9), d * out, rand(-1, 1));
+    }
+  }
+}
+
+/**
+ * The flying knee's shockwave (`KNEE_BOOM`): one ease-out refracting pressure wall centred on the contact point
+ * (0 to ~4.5 m across in 0.12 s, fading out by 0.25 s) plus 2 dust rings racing out along the floor when the hit is
+ * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
+ */
+export function kneeBoom(core: FxCore, position: THREE.Vector3): void {
+  const { x, y, z } = position;
+  const floor = core.floorAt(x, y, z);
+  const K = KNEE_BOOM;
+  // Real-time clock: the shockwave blasts out violently over 0.12 s even while world time is snapped to 0.01x.
+  const bReal = core.realNow - 0.006;
+  core.realWalls.addEaseOut(x, y, z, bReal, K.expand, K.life, K.reach, floor, K.opacity, K.refraction, K.start, K.warmth);
+  const b = core.now - 0.006;
+  const above = y - floor;
+  if (floor <= -1e5 || above > K.floorMax || above < -0.3) return;
+  const s = core.smoke;
+  for (let j = 0; j < K.dustRings; j++) {
+    const r = j === 0 ? K.reach * 0.32 : K.reach * 0.64;
+    const delay = j === 0 ? 0.008 : 0.036;
+    const n = 14 + j * 6;
+    const fade = 1 - 0.28 * j;
+    const size = 0.36 + 0.14 * j;
+    const out = (13.0 - 3.0 * j) * fade;
+    const turn = rand(0, 6.2832);
+    for (let i = 0; i < n; i++) {
+      const a = turn + (i / n) * 6.2832 + rand(-0.18, 0.18);
+      const c = Math.cos(a);
+      const d = Math.sin(a);
+      const k = rand(0.65, 1.25);
+      s.begin(WALL_DUST, 0.28 * fade, b + delay, rand(0.32, 0.56), size * 0.5 * k, size * 1.6 * k, 4.2, 0.35, 0.55, SmokeMode.Lit);
+      s.add(x + c * r, floor + size * 0.42 * k, z + d * r, c * out, rand(0.2, 0.75), d * out, rand(-1.2, 1.2));
     }
   }
 }

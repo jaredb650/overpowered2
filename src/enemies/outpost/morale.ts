@@ -12,12 +12,37 @@ const BROKEN_AT = 12;
 /** How far full Dread lifts every bar. */
 const DREAD_LIFT = 0.3;
 
+/** The morale at or under which this Dread breaks a man (`moraleState`). */
+export const brokenBar = (dread: number): number => BROKEN_AT + dread * DREAD_LIFT;
+/** The morale at or under which this Dread shakes a man (`moraleState`). */
+export const shakenBar = (dread: number): number => SHAKEN_AT + dread * DREAD_LIFT;
+
 export function moraleState(morale: number, dread: number): MoraleState {
   const lift = dread * DREAD_LIFT;
   if (morale <= BROKEN_AT + lift) return 'broken';
   if (morale <= PANICKED_AT + lift) return 'panicked';
   if (morale <= SHAKEN_AT + lift) return 'shaken';
   return 'steady';
+}
+
+/**
+ * Morale state when a living Morale Officer may be standing inside his 14 m aura. While protected, a man never enters
+ * `'broken'` (capped at `'panicked'`). When `officerNear` is false (rounds 1–10 or outside his aura), identical to `moraleState`.
+ */
+export function effectiveMoraleState(morale: number, dread: number, officerNear: boolean): MoraleState {
+  const state = moraleState(morale, dread);
+  return officerNear && state === 'broken' ? 'panicked' : state;
+}
+
+/** Extra shock taken by a man who was leaning on a Morale Officer when the officer dies or is captured. */
+export const OFFICER_COLLAPSE_SHOCK = 15;
+
+/**
+ * Morale immediately after the Morale Officer a man was leaning on falls or is captured: guarantees `shaken` or worse,
+ * and tips already-shaken or panicked men further down so held-back men fold at once.
+ */
+export function officerCollapseMorale(morale: number, dread: number): number {
+  return Math.min(morale - OFFICER_COLLAPSE_SHOCK, shakenBar(dread) - 1);
 }
 
 /** Morale lost, by cause. */
@@ -106,11 +131,13 @@ export interface KillBrutality {
   severed: number;
   /** He died burning or by fire. */
   burned?: boolean;
+  /** Executed by hand (enemies/outpost/executions): +5 on top of what the gore adds. */
+  executed?: boolean;
 }
 
 /** What a kill adds, before the spree multiplier. */
 export function killDread(k: KillBrutality): number {
-  return 2.5 + (k.gibbed ? 4 : 0) + (k.sliced ? 3 : 0) + (k.headshot ? 1.5 : 0) + Math.min(k.severed, 3) * 1.5 + (k.burned ? 3 : 0);
+  return 2.5 + (k.gibbed ? 4 : 0) + (k.sliced ? 3 : 0) + (k.headshot ? 1.5 : 0) + Math.min(k.severed, 3) * 1.5 + (k.burned ? 3 : 0) + (k.executed ? 5 : 0);
 }
 
 /** Spikes by perk and call-in id. Section 14.3 names Berserk and Hellfire as the two that make men run. */

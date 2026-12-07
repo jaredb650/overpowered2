@@ -141,11 +141,11 @@ const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a =>
  * piece as it burns a body (characters/material.ts, "a rigid piece of a burnt body"). `vary` breaks a heap of them up.
  * `born` is the world time the piece was made.
  */
-export function burnTint(out: THREE.Color, burn: number, vary = 0, born = 0): THREE.Color {
+export function burnTint(out: THREE.Color, burn: number, vary = 0, born = 0, bloodLayer = 0): THREE.Color {
   const k = clamp(burn) * (vary > 0 ? 1 - vary * Math.random() : 1);
-  // Only the red is a colour. The green is the world time the piece was made, for the flesh that dries (cooked.ts): an
-  // instance's colour is three floats, and nothing that draws these pieces multiplies by the other two.
-  return out.setRGB(1 - k * 0.94, born, 1);
+  // Only the red is a colour. Green is world time (`born`/`splitAt`, cooked.ts & cutBleed.ts), and blue is an optional
+  // 1-based `tBloodMap` layer for sliced halves (0 = clean, characters/material.ts).
+  return out.setRGB(1 - k * 0.94, born, bloodLayer);
 }
 
 /**
@@ -449,7 +449,7 @@ export class FireField {
   private drawUpBoxer(f: Fire, now: number, dt: number): boolean {
     const rag = this.ragOf(f.body!);
     if (!rag?.active) return false;
-    if (rag.muscle?.collapse) return true;
+    if (rag.muscle?.collapse || rag.muscle?.seizing) return true;
     const t = FireTuning;
     const pose = t.curlPose;
     const b = t.boxer;

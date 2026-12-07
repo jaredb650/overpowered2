@@ -12,6 +12,8 @@
  *   crosses 20 times a second.
  * - `held`: the gun in hand and the mods fitted to it, sent when either changes, so a suppressed shot sounds suppressed there.
  * - `mfx`: something a melee swing drew in the air (a slash, a ring, dash streaks, a slam), drawn there in the same place.
+ *   Kind `kick` is a kick's boot (kicks-and-parkour 3.10): where from, which way, the impulse, the reach and the move, so
+ *   each screen punts its own dead bodies with the same numbers and hears the kick from the kicker.
  * - `reload`: a reload starts, with the variant and duration the shooter is playing.
  *
  * A stim, the rocket's laser up and a Lance charge ride in the player's pose as bits (`doing`, pose.ts DOING).
@@ -22,7 +24,7 @@
 import * as THREE from 'three';
 import type { ExplosionSpec, FireKind, FireNote, MeleeFx, ProjectileSpec, ProjectileTrail, WeaponId } from '../../core/gameplay';
 import type { TracerKind } from '../../core/contracts';
-import { SeededRandom, randomInCone } from '../../core/math';
+import { SeededRandom, randomInCone, randomInConeExact } from '../../core/math';
 import { TUNING, WEAPONS } from '../../weapons/data';
 import { LANCE_LOOK } from '../../weapons/lance';
 import { LANCE_BALL_WIRE } from '../../weapons/lanceMods';
@@ -35,6 +37,7 @@ import { isEnemyTarget, quiverSpecial, type QuiverRound } from '../../weapons/qu
 import { decodeQuiverWire, encodeQuiverWire } from '../../weapons/quiverRounds';
 import { SPOT_ENEMY, SPOT_VEHICLE, spotterMarkUid } from '../../weapons/quiverSpotter';
 import { STIM } from '../../progression/data';
+import { KICK_RULES } from '../../weapons/melee/kickData';
 import { DOING } from '../pose';
 import type { RemotePlayer } from '../remote';
 import type { WorldContext, WorldModule } from './context';
@@ -48,6 +51,7 @@ export const MAX_RAYS = 512;
  * `slot` is stamped by the host. `k`: what the shot is when not the gun's ordinary round (FireKind). `f`: bit 1 the left
  * hand's gun, bit 2 the gun's second kind of round, the rest the barrel. `n`: hitscan rounds (unset: one; 0: none, the round
  * flies as a `proj`). `c` and `s`: the half-angle of their cone and the seed their spread was drawn from, for more than one.
+ * The SPRIG's full-auto round sends `c` alone: its direction is already drawn, the cone only says it was full auto.
  */
 export type FireEvent = {
   t: 'fire'; weapon: string; origin: Vec; dir: Vec; slot?: number;
@@ -63,7 +67,7 @@ export type FireEvent = {
   u?: number; d?: number;
 };
 /** Something a swing drew in the air (core/gameplay.ts MeleeFx), as its vectors and numbers. */
-export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; slot?: number };
+export type MeleeFxEvent = { t: 'mfx'; k: MeleeFx['kind']; a: Vec; b?: Vec; c?: Vec; x?: number; y?: number; l?: string; u?: number; slot?: number };
 /**
  * Something that lasts ended (`weapon:loop`). `at` and `n`: where a giant ball went off, and the wall's normal there. `proj`:
  * the sender's own projectile `i` went off at `at` (or, a stake, stopped in a body there), so its copies end there. `whine`:
@@ -190,9 +194,11 @@ export class RemoteFire implements WorldModule {
       else if (!event.on) this.send({ t: 'loop', k: event.kind, ...(event.kind === 'giant' ? { at: point(event.at), ...(event.normal ? { n: point(event.normal) } : {}) } : {}) });
     });
     w.listen('melee:fx', e => this.send({
-      t: 'mfx', k: e.kind, a: point(e.a), ...(e.kind === 'slam' || e.kind === 'sound' ? {} : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
+      t: 'mfx', k: e.kind, a: point(e.a),
+      ...(e.kind === 'slam' || e.kind === 'sound' ? {} : e.kind === 'ricochet' ? { b: point(e.b) } : { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec }),
       ...(e.kind === 'slash' ? { c: [unit(e.c.x), unit(e.c.y), unit(e.c.z)] as Vec } : e.kind === 'slam' ? { b: [unit(e.b.x), unit(e.b.y), unit(e.b.z)] as Vec } : {}),
-      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' ? { l: e.look } : {}),
+      ...(e.x ? { x: mm(e.x) } : {}), ...(e.y ? { y: mm(e.y) } : {}), ...(e.kind === 'slash' || e.kind === 'sound' || e.kind === 'kick' || e.kind === 'deflect' ? { l: e.look } : {}),
+      ...(e.kind === 'stab' && e.uid ? { u: Math.round(e.uid) } : {}),
     }));
     w.listen('stim:inject', () => { this.stimUntil = performance.now() + STIM.seconds * 1000; });
     // A guest's Gun Kata: the host lets its burst through the fire-rate check (authority.ts `kata`).
@@ -256,9 +262,18 @@ export class RemoteFire implements WorldModule {
       if (note.aimed) way = this.dir.subVectors(note.to, origin).normalize();
       else if (note.rays === 1 && note.cone > 0 && note.seed !== 0) {
         // One round off the aim (a rotary cannon's wobble): its own direction says it all, in no more bytes.
-        way = randomInCone(dir, note.cone, this.dir, this.rng.seed(note.seed));
+        // The SPRIG's full-auto round is drawn the way Weapons.ts drew it: exactly inside its cone.
+        way = weapon === 'sprig'
+          ? randomInConeExact(dir, note.cone, this.dir, this.rng.seed(note.seed))
+          : randomInCone(dir, note.cone, this.dir, this.rng.seed(note.seed));
+        // The SPRIG's Auto Sear: the cone too (no seed: the direction is already drawn), so the others know the round was full
+        // auto's and show its flash and report (watch.ts). Only this gun has a cone on a single round it says so for.
+        if (weapon === 'sprig') event.c = unit(note.cone);
       } else if (note.rays > 1 && note.cone > 0) {
         event.c = unit(note.cone);
+        event.s = note.seed;
+      } else if (note.seed !== 0) {
+        // A round with no cone that still draws from a seed: the AUGER's fragments (weapons/augerFire.ts), the same on every screen.
         event.s = note.seed;
       }
       if (note.rays !== 1 && note.kind === 'gun') event.n = note.rays;
@@ -284,9 +299,11 @@ export class RemoteFire implements WorldModule {
    * explosive round goes by between screens (0: none), which `landed` quotes when it goes off.
    */
   projectile(spec: ProjectileSpec): number {
-    if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready || !this.w.ctx.player.alive) return 0;
-    // A gun's round or a thrown grenade. A call-in's rounds are the call-in's to show (callins.ts).
-    if (spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect' || spec.source === 'sword_parry';
+    if (spec.team !== 'player' || spec.cosmetic || spec.kind === 'flame' || !this.w.ready) return 0;
+    if (!this.w.ctx.player.alive && !(this.w.hosting && deflected)) return 0;
+    // A gun's round, a thrown grenade, or a katana-deflected explosive. A call-in's rounds are the call-in's to show (callins.ts).
+    if (!deflected && spec.source !== 'grenade' && !Object.hasOwn(WEAPONS, spec.source)) return 0;
     const event: ProjEvent = { t: 'round', k: spec.kind, src: spec.source, o: point(spec.origin), v: point(spec.velocity) };
     let tag = 0;
     const qvSpecial = quiverSpecial(spec.quiver);
@@ -625,7 +642,7 @@ export class RemoteFire implements WorldModule {
   private drawProjectile(event: ProjEvent): void {
     const kind = event.k as ProjectileSpec['kind'];
     if (!PROJECTILES.includes(kind) || !validVec(event.o) || !validVec(event.v) || typeof event.src !== 'string') return;
-    if (event.src !== 'grenade' && !Object.hasOwn(WEAPONS, event.src)) return;
+    if (event.src !== 'grenade' && event.src !== 'sword_ricochet' && event.src !== 'sword_deflect' && event.src !== 'sword_parry' && !Object.hasOwn(WEAPONS, event.src)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const spec = this.spec;
@@ -691,7 +708,16 @@ export class RemoteFire implements WorldModule {
   }
 
   private drawMelee(event: MeleeFxEvent): void {
-    if (!validVec(event.a) || !['slash', 'ring', 'streaks', 'slam', 'sound'].includes(event.k)) return;
+    if (!validVec(event.a) || !MELEE_FX.includes(event.k)) return;
+    // A kick's boot: a move that kicks the dead, at no more than the hardest punt any kick can make, a kick's reach away.
+    if (event.k === 'kick' && (typeof event.l !== 'string' || !Object.hasOwn(KICK_RULES.corpse.throws, event.l)
+      || !finite(event.x, 0, KICK_PUNT_MAX) || !finite(event.y, 0, KICK_RANGE_MAX) || !validVec(event.b))) return;
+    // A hard kick's burst: a throw speed no kick passes, along a way.
+    if (event.k === 'kickBurst' && (!finite(event.x, 0, KICK_BURST_SPEED_MAX) || !validVec(event.b))) return;
+    // A flurry stab into a held body: a blade's line, and no more damage than a stab can do.
+    if (event.k === 'stab' && (!finite(event.x, 0, STAB_DAMAGE_MAX) || !validVec(event.b))) return;
+    // A katana ricochet/parry tracer: world end point required.
+    if (event.k === 'ricochet' && !validVec(event.b)) return;
     const remote = this.remote(event.slot);
     if (!remote) return;
     const e = this.mfx;
@@ -703,7 +729,8 @@ export class RemoteFire implements WorldModule {
     else e.c.set(1, 0, 0);
     e.x = finite(event.x, 0, 0xffffff) ? event.x : 0;
     e.y = finite(event.y, 0, 100) ? event.y : 0;
-    e.look = typeof event.l === 'string' && /^[a-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
+    e.look = typeof event.l === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(event.l) ? event.l : '';
+    e.uid = event.k === 'stab' && finite(event.u, 1, 0xffffffff) ? Math.round(event.u) : undefined;
     this.drawn.mfx++;
     remote.watcher.meleeFx(e);
   }
@@ -717,6 +744,8 @@ export class RemoteFire implements WorldModule {
     if (ROCKET_LASER.sight && WEAPONS[w.current].laser === true) flags |= DOING.laser;
     if (w.current === 'lance' && w.charge > 0) flags |= DOING.charge | (LANCE_LOOK.ball ? DOING.ball : 0);
     if (w.shield?.active) flags |= DOING.shield;
+    if (w.guarding) flags |= DOING.guard;
+    if (w.parrying) flags |= DOING.parry;
     return flags;
   }
 
@@ -742,6 +771,17 @@ function validReload(event: ReloadEvent): boolean {
     && (event.n === undefined || (finite(event.n, 1, 16) && Number.isInteger(event.n)))
     && (event.l === undefined || (event.l === 1 && (event.weapon === 'gimlet' || event.weapon === 'bodkin')));
 }
+
+/** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
+const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'ricochet', 'hold', 'pull', 'stab'];
+/** The fastest a kick throws a man (the flying knee's cap, 152), with room: a burst's size. */
+const KICK_BURST_SPEED_MAX = 200;
+/** The most a flurry stab into a held body says it did (`stab`): a flurry stab is 41 at Blood Thirst's 1, under the 6x cap 250. */
+const STAB_DAMAGE_MAX = 1000;
+/** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */
+const KICK_PUNT_MAX = Math.ceil(Math.max(...Object.values(KICK_RULES.corpse.throws).map(r => r![0])) * KICK_RULES.corpse.impulsePer * KICK_RULES.speedScale.max * 1.1);
+/** A kick's punt reaches the move's reach + `rangeAdd`: the longest is under 5 m. */
+const KICK_RANGE_MAX = 6;
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
 export const REMOTE_FIRE_WIRE: import('../pressure').WireClasses<WeaponEvent | KataEvent> = { fire: 'cosmetic', mfx: 'cosmetic', loop: 'fact', round: 'cosmetic', held: 'fact', reload: 'cosmetic', kata: 'fact' };

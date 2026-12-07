@@ -22,6 +22,8 @@ import type { Reflex, ReflexLift } from './reflex';
 import { StandTuning, type Stand } from './stand';
 import { HUMAN_HEIGHT } from './rigInfo';
 import type { DynamicBalancer } from './balancer';
+import { canSeizeRig, SeizeState, type KoPosture, type SeizeOptions } from './seize';
+export type { KoPosture, SeizeKind, KoPostureKind, SeizeOptions } from './seize';
 
 /**
  * What a body's wounds leave each limb to work with, 0..1, Euphoria's strength per limb. 1 is whole. A limb's joints are driven
@@ -54,6 +56,8 @@ export interface CollapseOptions {
 
 /** Knocked off its feet and alive. Everything here is about how it lands and how long it stays there. */
 export interface KnockdownOptions {
+  /** Fastest `velocity` may throw the whole body (m/s). Left out, `RagTuning.maxBlastSpeed` (10). */
+  maxThrow?: number;
   /** World-space impulses, as on a ragdoll. A blast needs none: `Physics.radialImpulse` finds the body by itself. */
   impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** What the character was already moving at. */
@@ -75,6 +79,11 @@ export interface KnockdownOptions {
    * hangs slack for a moment, the arms go slack with no brace and no guard, and it goes over like a sack, alive.
    */
   knockout?: boolean;
+  /**
+   * Optional neurological posture held through the fall and early floor lie (fencing response, decorticate,
+   * decerebrate, spinal arch, or shock lock; see `seize.ts`). Ignored when `?seize=0`.
+   */
+  posture?: KoPosture;
   /**
    * Losing its balance, not knocked off its feet: the body goes onto its muscles on this frame and follows the stumble its
    * animator was just given, with a hold under the hips that fades over `seconds`. It goes over when its weight gets past its
@@ -130,6 +139,10 @@ export interface DownedBody {
   readonly strength: number;
   /** Metres between the hips and where the animation has them. */
   readonly gap: number;
+  /** True once a knocked-down ragdoll has actually landed on the floor (false while falling or thrown mid-air). */
+  readonly landed?: boolean;
+  /** World floor Y directly beneath the knocked-down ragdoll (from Reflex ground probe). */
+  readonly groundY?: number;
 }
 
 // Added the way core/gameplay.ts adds to the contracts, so the shared file stays out of this system's changes.
@@ -142,6 +155,8 @@ declare module '../core/contracts' {
      * a lethal headshot and takes `GoreTuning.headshotTwitch`, which is 0.
      */
     twitch?: number;
+    /** Neurological tonic-clonic seize/twitch curve for fatal non-decapitating/partial headshots, spine or shock kills. */
+    seize?: SeizeOptions;
     /** False runs this one body on hard limits, for comparison. Defaults to `MuscleTuning.enabled`. */
     muscles?: boolean;
     /** Every muscle gone on this frame: no tone arrives and nothing eases the fall. A lethal headshot. */
@@ -896,6 +911,8 @@ export class MuscleState {
   collapse: CollapseDrive | null = null;
   /** Alive and off its feet. See `reflex.ts`. */
   reflex: Reflex | null = null;
+  /** Dead neurological tonic-clonic seize/twitch state. See `seize.ts`. */
+  seize: SeizeState | null = null;
   private readonly jolts = Array.from({ length: MAX_JOLTS }, () => new Jolt());
   private joltAt = 0;
   /** Seconds until the last pulse ends. */
@@ -958,14 +975,19 @@ export class MuscleState {
     return lerp(1, part.mass / this.meanMass, MuscleTuning.blastEvenness);
   }
 
+  /** True while a dead corpse is actively holding a tonic lock or running clonic shudders. */
+  get seizing(): boolean {
+    return this.seize !== null && this.seize.driving;
+  }
+
   /** True while the body must not count as settled. */
   get busy(): boolean {
-    return this.collapse !== null || this.reflex !== null || this.twitch > 0 || this.jolting > 0 || this.weightless;
+    return this.collapse !== null || this.reflex !== null || this.seize !== null || this.twitch > 0 || this.jolting > 0 || this.weightless;
   }
 
   /** True while muscles are moving the body themselves, so a sleeping one has to wake for them. */
   get driving(): boolean {
-    return this.collapse !== null || this.reflex !== null || this.burstLeft > 0 || this.jolting > 0 || this.weightless;
+    return this.collapse !== null || this.reflex !== null || this.seizing || this.burstLeft > 0 || this.jolting > 0 || this.weightless;
   }
 
   /**
@@ -1023,6 +1045,7 @@ export class MuscleState {
       }
     }
     this.reflex?.bind();
+    this.seize?.rebind();
     // The chain changed (a limb cut): its parts are numbered anew, so the animation's places for them are read afresh.
     if (this.collapse) this.collapse.aimed = false;
 
@@ -1269,6 +1292,8 @@ export class MuscleState {
       else this.ball(c, p, m, q, rel, ligament * free, tone * free, dt);
     }
     if (drive?.aimed && drive.firm > 0 && !drive.balancer) this.holdParts(drive, dt);
+    if (this.seize) this.seize.step(rag, dt);
+    else if (this.reflex?.seize) this.reflex.seize.step(rag, dt);
     if (this.twitch > 0) this.stepTwitch(dt);
     if (this.jolting > 0) this.stepJolts(dt);
     if (drive) {
@@ -1485,7 +1510,7 @@ export class MuscleState {
     if (!this.weightless || this.limp < t.toneHold) this.limp += dt;
     const fade = smoothstep(0, t.toneRise, this.limp) * (1 - smoothstep(t.toneHold, t.toneHold + t.toneFade, this.limp));
     this.tone = rag.slack ? 0 : fade;
-    if (fade <= 0) return;
+    if (fade <= 0 || this.seizing) return;
     const k = 1 - Math.exp(-t.mergedRate * fade * dt);
     for (let i = 0; i < this.merged.length; i++) {
       const j = this.merged[i]!;
@@ -1498,6 +1523,8 @@ export class MuscleState {
     this.limp = Infinity;
     this.tone = 0;
     this.twitch = 0;
+    this.seize?.abort(this.rag);
+    this.seize = null;
     // A fresh chain: wherever the corpse lay is where it starts, even past a limit.
     this.hold = 0;
     this.ligament = 1;
@@ -1509,6 +1536,7 @@ export class MuscleState {
     this.collapse = null;
     this.reflex = null;
     this.twitch = 0;
+    this.seize = null;
     this.jolting = 0;
     for (const j of this.jolts) j.left = 0;
   }
@@ -1967,6 +1995,10 @@ export class MuscleState {
   giveUp(): void {
     if (this.collapse) this.endCollapse();
     this.twitch = 0;
+    if (this.seize) {
+      this.seize.abort(this.rag);
+      this.seize = null;
+    }
   }
 
   /** A body down and alive stops being one. What it was doing with its limbs ends here. */
@@ -2649,8 +2681,25 @@ export class MuscleState {
   }
 
   // -------------------------------------------------------------------------------------------
-  // Twitching
+  // Neurological seizing & twitching
   // -------------------------------------------------------------------------------------------
+
+  /** Starts a post-mortem tonic-clonic seize/twitch curve on a dead humanoid ragdoll. */
+  startSeize(options: SeizeOptions): boolean {
+    if (!DevFlags.seize || !canSeizeRig(this.rag.info)) return false;
+    this.seize?.abort(this.rag);
+    this.twitch = 0;
+    this.seize = new SeizeState(options, false, this.rng);
+    return true;
+  }
+
+  /** Once per frame (after `Rag.measure`), advances dead-corpse seize posture & merged-bone shudder. */
+  sampleSeize(dt: number): void {
+    const s = this.seize;
+    if (!s || this.collapse || this.reflex) return;
+    s.sample(this.rag, dt);
+    if (!s.active) this.seize = null;
+  }
 
   /** Starts the twitching of a body that died too fast for its nerves to find out. */
   startTwitch(strength: number): void {

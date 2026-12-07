@@ -7,6 +7,7 @@ import type { Mission } from '../../campaign/types';
 import { wrapAngle } from '../../core/math';
 import { FlightPath, type FlightMark } from '../../vehicles/flight';
 import { TUNING, WEAPONS } from '../../weapons/data';
+import { moddedDef } from '../../weapons/mods';
 import { bulletDamage, directDamage, splashDamage, THERMITE_SEAR_GAP } from './armour';
 import { CHOPPER, HUMVEE, SOFT_FIRE_AT, TANK, TRUCK, type GroundDef, type PartDef, type VehicleDef } from './data';
 import { Driver, type RoutePoint } from './drive';
@@ -40,6 +41,86 @@ describe('armour', () => {
     // A track is a pool of its own, and a few darts break it.
     const track = part(TANK, 'trackLeft');
     expect(Math.ceil(track.pool / bulletDamage(TANK, track, SABOT, 'sabot'))).toBeLessThanOrEqual(5);
+  });
+
+  it('the AUGER 20 mm anti-tank round pierces tank and attack helicopter armour, while its spall fragments bounce', () => {
+    const AUGER = WEAPONS.auger.bossDamage!;
+    const TUNGSTEN = moddedDef('auger', new Set(['augerTungsten'])).bossDamage!;
+    const shots = (def: VehicleDef, id: string, dmg = AUGER): number =>
+      Math.ceil(def.health / bulletDamage(def, part(def, id), dmg, 'auger'));
+    for (const p of TANK.parts) {
+      expect(bulletDamage(TANK, p, AUGER, 'auger')).toBeGreaterThan(0);
+      expect(bulletDamage(TANK, p, 30, 'auger_spall')).toBe(0);
+    }
+    for (const p of CHOPPER.parts) {
+      expect(bulletDamage(CHOPPER, p, AUGER, 'auger')).toBeGreaterThan(0);
+      expect(bulletDamage(CHOPPER, p, 30, 'auger_spall')).toBe(0);
+    }
+    // Tank (1000 HP): 8 base / 7 Tungsten on hull, 5 / 4 on engine, 2 on a track.
+    expect(shots(TANK, 'hull')).toBe(8);
+    expect(shots(TANK, 'hull', TUNGSTEN)).toBe(7);
+    expect(shots(TANK, 'engine')).toBe(5);
+    expect(shots(TANK, 'engine', TUNGSTEN)).toBe(4);
+    expect(Math.ceil(part(TANK, 'trackLeft').pool / bulletDamage(TANK, part(TANK, 'trackLeft'), AUGER, 'auger'))).toBe(2);
+    // Attack helicopter (620 HP): 5 base / 4 Tungsten on body, 3 on cockpit, 2 on tail, 4 on rotor.
+    expect(shots(CHOPPER, 'body')).toBe(5);
+    expect(shots(CHOPPER, 'body', TUNGSTEN)).toBe(4);
+    expect(shots(CHOPPER, 'cockpit')).toBe(3);
+    expect(Math.ceil(part(CHOPPER, 'tail').pool / bulletDamage(CHOPPER, part(CHOPPER, 'tail'), AUGER, 'auger'))).toBe(2);
+    expect(Math.ceil(part(CHOPPER, 'rotor').pool / bulletDamage(CHOPPER, part(CHOPPER, 'rotor'), AUGER, 'auger'))).toBe(4);
+    // Soft-skins still take spall fragments.
+    expect(bulletDamage(HUMVEE, part(HUMVEE, 'cab'), 30, 'auger_spall')).toBeGreaterThan(0);
+  });
+
+  it('VehicleSystem.shot gives the AUGER weak-point hits and piercing markers on tanks and choppers, never on spall', () => {
+    const hitMarker = vi.fn(), play = vi.fn(), callout = vi.fn();
+    const makeSys = (def: VehicleDef, partId: string) => {
+      const take = vi.fn();
+      const v = {
+        alive: true, def, position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), turretYaw: 0,
+        take,
+        weakAt(ps: PartState, pt: THREE.Vector3) {
+          return Vehicle.prototype.weakAt.call(this as unknown as Vehicle, ps, pt);
+        },
+      };
+      const ps = { def: part(def, partId), owner: v } as unknown as PartState;
+      const collider = { handle: 42 } as unknown as import('@dimforge/rapier3d-compat').Collider;
+      const sys = Object.assign(Object.create(VehicleSystem.prototype) as VehicleSystem, {
+        ctx: { time: { elapsed: 1 }, coop: null, hud: { hitMarker }, audio: { play } },
+        colliders: new Map([[42, ps]]),
+        extras: [],
+        callout,
+      });
+      return { sys, collider, take };
+    };
+    const AUGER = WEAPONS.auger.bossDamage!;
+
+    // Plain tank hull shot: 130 dmg, armorThrough marker, sabot_on_vehicle sound.
+    const hull = makeSys(TANK, 'hull');
+    expect(hull.sys.shot(hull.collider, new THREE.Vector3(0, 1.3, 2), AUGER, 'auger')).toBe(true);
+    expect(hull.take.mock.calls[0]![0]).toBeCloseTo(130, 5);
+    expect(hitMarker).toHaveBeenLastCalledWith('armorThrough');
+    expect(play).toHaveBeenCalledWith('sabot_on_vehicle', expect.any(Object));
+
+    // Tank roof hatch weak point: 500 dmg (2 hits to kill), armorBroken marker, THROUGH THE HATCH callout.
+    const roof = makeSys(TANK, 'turret');
+    expect(roof.sys.shot(roof.collider, new THREE.Vector3(0, 3.01, -0.3), AUGER, 'auger')).toBe(true);
+    expect(roof.take.mock.calls[0]![0]).toBeCloseTo(500, 5);
+    expect(hitMarker).toHaveBeenLastCalledWith('armorBroken');
+    expect(callout).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), 'THROUGH THE HATCH');
+
+    // Attack helicopter pilot weak point: 620 dmg (1-shot), PILOT DOWN callout.
+    const pilot = makeSys(CHOPPER, 'cockpit');
+    expect(pilot.sys.shot(pilot.collider, new THREE.Vector3(0.2, 0.35, 4.6), AUGER, 'auger')).toBe(true);
+    expect(pilot.take.mock.calls[0]![0]).toBeCloseTo(CHOPPER.health, 5);
+    expect(callout).toHaveBeenLastCalledWith(expect.any(THREE.Vector3), 'PILOT DOWN');
+
+    // Spall fragment on pilot glass bounces for 0 and never triggers weak point.
+    play.mockClear();
+    expect(pilot.sys.shot(pilot.collider, new THREE.Vector3(0.2, 0.35, 4.6), 30, 'auger_spall')).toBe(true);
+    expect(pilot.take.mock.calls[1]![0]).toBe(0);
+    expect(hitMarker).toHaveBeenLastCalledWith('armor');
+    expect(play).not.toHaveBeenCalledWith('vehicle_weak_point');
   });
 
   it('finds weak points by where a round lands, and the turret ones turn with the turret', () => {

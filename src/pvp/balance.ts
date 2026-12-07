@@ -166,6 +166,8 @@ export const PVP_WEAPON_STATS: Readonly<Record<PvpWeaponStatId, PvpWeaponStats>>
   // 7 / 3 at 571 a minute: 0.63 s / 0.21 s. The finisher.
   rivet: gun({ damage: 22, rpm: 571, headshotMult: 2.5, ...fall(25, 55, 0.5), magSize: 15, reserveAmmo: 60 }),
   // 11 / 5 at 1,250 a minute: 0.48 s / 0.19 s. Hallway hose that drops off past 18 m.
+  // 3 / 2 at 600 a minute (a pull each): 0.2 s / 0.1 s. A plain service pistol; the Auto Sear is not offered in PvP.
+  sprig: gun({ damage: 24, rpm: 600, headshotMult: 2.5, ...fall(28, 60, 0.5), magSize: 17, reserveAmmo: 68 }),
   tacker: gun({ damage: 14, rpm: 1250, headshotMult: 2.2, ...fall(18, 42, 0.38), magSize: 30, reserveAmmo: 120 }),
   // Two to the body (0.42 s), one to the head inside 18 m. Six shots and a slow hammer.
   judge: gun({ damage: 76, rpm: 143, headshotMult: 2, ...fall(18, 45, 0.5), magSize: 6, reserveAmmo: 24, vehicleMult: 0.15 }),
@@ -194,6 +196,8 @@ export const PVP_WEAPON_STATS: Readonly<Record<PvpWeaponStatId, PvpWeaponStats>>
   // The harpoon: one shot, one kill, and the line that boards a vehicle.
   // The Mattock (docs/proposals/mattock.md): a tier-1 pickup, four fat shells, a slow pump, a door's width of reach.
   mattock: row({ damage: 24, rpm: 63, headshotMult: 1.4, pelletCount: 8, ...fall(6, 20, 0.25), magSize: 4, pvpPickupAmmo: 8, vehicleMult: 0.15 }),
+  // The AUGER (docs/proposals/auger.md): a tier-1 pickup like the Awl, a heavier round at a slower rate, no fragments in PvP.
+  auger: row({ damage: 110, rpm: 85, headshotMult: 2.5, limbMult: 0.9, magSize: 5, pvpPickupAmmo: 10, vehicleMult: 0.5 }),
   gaff: row({ damage: 200, rpm: 120, headshotMult: 2.5, projectileSpeed: 120, magSize: 1, pvpPickupAmmo: 5, armorPiercing: true, vehicleMult: 1.5 }),
 
   // ---- Tier 2 pads: 75 s ----
@@ -512,7 +516,7 @@ export interface PvpPickupTierDef {
   ammoCrateRefill: false;
 }
 
-const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock'] as const satisfies readonly PvpTier1WeaponId[];
+const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock', 'auger'] as const satisfies readonly PvpTier1WeaponId[];
 const TIER_2 = ['rocket', 'quiver', 'piledriver', 'buzzsaw', 'autoclave'] as const satisfies readonly PvpTier2WeaponId[];
 const TIER_3 = ['sabot', 'autocannon', 'lance', 'howitzer', 'metalstorm'] as const satisfies readonly PvpTier3WeaponId[];
 

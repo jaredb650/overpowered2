@@ -11,7 +11,7 @@ import { weapons } from './synth/recipes/weapons';
 import { bodies, impacts } from './synth/recipes/impacts';
 import { player } from './synth/recipes/player';
 import { enemyGear, voices } from './synth/recipes/enemies';
-import { callIns, perks, pickups, powerups, progress, ui } from './synth/recipes/rewards';
+import { callIns, perks, pickups, powerups, progress, proving, ui } from './synth/recipes/rewards';
 import { vehicles } from './synth/recipes/vehicles';
 import { world } from './synth/recipes/world';
 import { stealth } from './synth/recipes/stealth';
@@ -36,6 +36,8 @@ export interface SoundDef extends MixProfile {
   file?: string;
   /** Sample variants behind one id, measured and matched to the mix at load as synth variants are. */
   files?: readonly string[];
+  /** Keep the start of the decoded sample untouched (no load-time silence trim, e.g. timed sweep-ins). */
+  keepStart?: boolean;
   /** Played instead if the samples are missing or have not landed. */
   fallback?: string;
   recipe?: Recipe;
@@ -201,6 +203,47 @@ function takes(id: string, count: number, mix: MixClass, level: number, fallback
  * in the low mids. The world sounds sit with the guns for the big events, and the ragdoll's knocks well under them.
  */
 const VOICE_LINE: Partial<MixProfile> = { priority: 4, maxVoices: 3, perFrame: 2 };
+/** The kinds of a soldier's pain grunt (audio/hitGrunts.ts): a light hit, a blast or blow, a big hit, a hit that cut his line. */
+export const PAIN_KINDS = ['grunt', 'oof', 'yelp', 'cut'] as const;
+/** The four ground soldier voices (chatter/voices.ts `VOICES` 0..3, the same order); each has a pack of every kind. */
+export const PAIN_VOICES = ['t2', 't3', 't4', 't5'] as const;
+/** Takes in each pack. */
+export const PAIN_TAKES = 5;
+/**
+ * Catalogue level of each kind: a yelp is a shout. Level with the player's own SMG shot (0.28) and a little over, because a
+ * grunt is heard over that gunfire or not at all (2026-12-05: at 0.19, played at 0.7 and gone by 6 m, it sat 11 dB under the SMG at
+ * 10 m and 17 dB under at 20 m, and the owner could not hear it; docs/notes/audio.md, "Soldier pain grunts").
+ */
+export const PAIN_LEVEL = { grunt: 0.3, oof: 0.3, yelp: 0.34, cut: 0.32 } as const;
+/**
+ * Full level to 15 m (a fight's near half), then falling to 0.47 at 30 m and gone at 80 m, past the grunt's own 55 m cut
+ * (hitGrunts.ts `GRUNT_RANGE`). Priority 6, the big voices' band, so the impacts, gore and enemy guns of the same burst (4 to 5)
+ * cannot take its voice in a full mix.
+ */
+export const PAIN_NEAR = 15;
+/**
+ * The owner's kick kill sounds (weapons/melee/kickKill.ts), levelled by the game's own meter (analyze.ts `loudness`, the loudest
+ * 50 ms) against the kick's foley as the game plays it: `kick_impact` reads 0.71 at play volume 1 (`impact_flesh` under it). The
+ * kicker's kill confirm sits at 0.85, about 1.5 dB over the impact it lands on, so it is heard through it; the dying man's grunt
+ * at 0.40, over a pain yelp (0.23) and under the impact's crack, which it follows by its own 0.1 s lead-in. `KICK_KILL_LOUD` is
+ * each file's own reading (the grunt's the mean of its two takes, 0.261 and 0.285). The files keep their start as the owner made it.
+ */
+export const KICK_KILL_LEVEL = { confirm: 0.85, grunt: 0.4 } as const;
+export const KICK_KILL_LOUD = { confirm: 0.1977, grunt: 0.2728 } as const;
+export const PAIN_FAR = 80;
+export const PAIN_PRIORITY = 6;
+/**
+ * One voice's pack of one kind: `pain_<kind>_<voice>`, files `sfx/pain/pain_<kind>_<voice>_<n>.mp3`. If they fail to load, the synth
+ * `vox_pain` the men had before stands in.
+ */
+function painPack(kind: (typeof PAIN_KINDS)[number], voice: (typeof PAIN_VOICES)[number]): SoundDef {
+  const files = Array.from({ length: PAIN_TAKES }, (_, i) => `pain/pain_${kind}_${voice}_${i + 1}.mp3`);
+  return {
+    ...MIX.voice, ...VOICE_LINE, priority: PAIN_PRIORITY, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: PAIN_NEAR, far: PAIN_FAR,
+    pitchJitter: 0.03,
+    critical: false, volume: PAIN_LEVEL[kind] / 0.3, id: `pain_${kind}_${voice}`, kind: 'sample', loop: false, fallback: 'vox_pain', files,
+  };
+}
 /**
  * A ragdoll landing (docs/notes/audio.md, "Loose ragdoll sound system"). Its own family, so gunfire and the gore of a
  * fight can neither thin it out nor take its voices, and long enough ranges that a body slammed down 50 m away is still
@@ -227,6 +270,9 @@ const woundSamples: SoundDef[] = [
   // The soldiers' pain grunts (audio/hitGrunts.ts): the owner's male_shout_pain 1, 3, 4, grunt_pain 2, 3, 4 and grunt_from_hit 4,
   // trimmed and levelled alike by the bank's own measure (docs/notes/audio.md, "Soldier pain grunts"). Under the dying line (0.22).
   takes('vox_hit_human', 7, 'voice', 0.2, 'vox_pain', { ...VOICE_LINE, maxVoices: 4, family: 'hitGrunt', familyMax: 4, near: 6, far: 60, pitchJitter: 0.04 }),
+  // Each soldier voice's own pain grunts (audio/hitGrunts.ts), made with Breeze TTS 2 in his chatter voice (docs/notes/voices.md,
+  // "Pain grunts"), levelled by the game's meter to the owner's takes. One family with them.
+  ...PAIN_KINDS.flatMap(kind => PAIN_VOICES.map(v => painPack(kind, v))),
   takes('limb_rip', 2, 'gore', 0.2, 'limb_sever', { priority: 5, maxVoices: 3 }),
   takes('blood_spray', 2, 'gore', 0.12, 'blood_spurt', { priority: 4, maxVoices: 2, perFrame: 1, near: 4, far: 40 }),
   shot('gib_rain', 'gore2/gib_rain.mp3', 'gore', 0.16, 0.075, { priority: 4, maxVoices: 2, perFrame: 1, near: 8, far: 80, pitchJitter: 0.06 }),
@@ -770,6 +816,20 @@ const gunShots: SoundDef[] = [
   shot('tacker_mag_insert', 'guns/tacker_mag_insert.mp3', 'foley', 0.126 * (0.198 / 0.2597), 0.198),
   shot('tacker_mag_in', 'guns/tacker_mag_in.mp3', 'foley', 0.126, 0.2597),
   shot('pistol_shot', 'guns/pistol_shot.mp3', 'gun', 0.27, 0.145),
+  // The SPRIG's own (the owner's, 2026-12-04, glockShotNew.wav / glockSuppressed.mp3): at the Rivet's place on the ladder (0.27),
+  // and through its can at 0.14. Full auto (the Auto Sear, weapons/sprig.ts) plays `sprig_shot_auto`, the same recording at the
+  // same gain cut to its first 0.18 s (at volume 0.8), so four voices at 20 a second never pile tails up. docs/notes/audio.md,
+  // "The SPRIG's sounds".
+  shot('sprig_shot', 'guns/sprig_shot.mp3', 'gun', 0.27, 0.3233),
+  shot('sprig_shot_auto', 'guns/sprig_shot_auto.mp3', 'gun', 0.27, 0.3233),
+  shot('sprig_suppressed_shot', 'guns/sprig_suppressed_shot.mp3', 'gun', 0.14, 0.3641, { send: 0.08 }),
+  // Its reload (the owner's glockMagOut / glockMagIn / glockRackingSlide): where the Ultramag's foley it replaces plays (0.125, the
+  // rack at its slide drop's 0.13). The mag in is cut in two at its gap, the click at the well and the slide and seat, which keep the
+  // recording's balance (one gain).
+  shot('sprig_mag_out', 'guns/sprig_mag_out.mp3', 'foley', 0.125, 0.1065),
+  shot('sprig_mag_insert', 'guns/sprig_mag_insert.mp3', 'foley', 0.125 * (0.1342 / 0.1644), 0.1342),
+  shot('sprig_mag_in', 'guns/sprig_mag_in.mp3', 'foley', 0.125, 0.1644),
+  shot('sprig_slide_rack', 'guns/sprig_slide_rack.mp3', 'foley', 0.13, 0.2725),
   shot('harrow_shot', 'guns/harrow_shot.mp3', 'gun', 0.33, 0.381, { send: 0.2 }),
   // Harrow 2.0 (the owner's, 2026-12-03): the new shot at the old one's place on the ladder; through its can 4.6 dB under
   // it (the Ultramag's can, the widest gap of the other guns, is 3.9 dB), with less room.
@@ -805,6 +865,18 @@ const gunShots: SoundDef[] = [
   // The .50 Cal Awl through its can (the owner's, re-recorded 2026-12-03): deep suppressed .50 BMG thump. Mono 160 kbit/s from its
   // right channel (a mid mix cancels 2-3 dB of its highs). Loudness 0.275; 0.6 plays it as before, 2-3 dB under the bare .50.
   shot('awl50_suppressed_shot', 'guns/awl50_suppressed_shot.mp3', 'gun', 0.6, 0.275, { send: 0.1 }),
+  // The Furrow (2026-12-04): shot from the owner's `furrowShot.wav` (right channel -> mono 160 kbit/s, trimmed at 2.35 s,
+  // loudness 0.277), plus nine ElevenLabs Sound Generation handling/reload/bayonet foley samples vetted via Earshot.
+  shot('furrow_shot', 'guns/furrow_shot.mp3', 'gun', 0.42, 0.277, { send: 0.28 }),
+  shot('furrow_bolt_open', 'guns/furrow_bolt_open.mp3', 'foley', 0.13, 0.222),
+  shot('furrow_bolt_close', 'guns/furrow_bolt_close.mp3', 'foley', 0.13, 0.2335),
+  shot('furrow_clip_seat', 'guns/furrow_clip_seat.mp3', 'foley', 0.125, 0.1827),
+  shot('furrow_clip_strip', 'guns/furrow_clip_strip.mp3', 'foley', 0.13, 0.2007),
+  shot('furrow_clip_ping', 'guns/furrow_clip_ping.mp3', 'foley', 0.105, 0.1145),
+  shot('furrow_round_in', 'guns/furrow_round_in.mp3', 'foley', 0.12, 0.1582, { pitchJitter: 0.05 }),
+  shot('furrow_draw', 'guns/furrow_draw.mp3', 'foley', 0.125, 0.2148),
+  shot('furrow_bayonet_ready', 'guns/furrow_bayonet_ready.mp3', 'foley', 0.12, 0.1809),
+  shot('furrow_bayonet_stab', 'guns/furrow_bayonet_stab.mp3', 'player', 0.16, 0.226),
   shot('auto_shotgun_shot', 'guns/auto_shotgun_shot.mp3', 'gun', 0.37, 0.259, { send: 0.18 }),
   shot('pump_shotgun_shot', 'guns/pump_shotgun_shot.mp3', 'gun', 0.41, 0.3, { send: 0.2 }),
   // The Breacher pump shotgun through its oversized 12-gauge suppressor (owner, 2026-11-23): beefy low-end thump under bare pump.
@@ -832,6 +904,13 @@ const gunShots: SoundDef[] = [
   shot('ultramag_hyper_shot', 'guns/ultramag_hyper_shot.mp3', 'gunHeavy', 0.46, 0.3695, { send: 0.36, duck: [0.28, 0.4] }),
   // The Sabot (owner, 2026-11-16): anti-materiel rail-slug report standing right beside the autocannon and .50 Awl.
   shot('sabot_shot', 'guns/sabot_shot.mp3', 'gunHeavy', 0.44, 0.219, { send: 0.32 }),
+  // The AUGER, the 20 mm anti-tank rifle (owner's Preview 3 combo, ElevenLabs Sound Generation, 2026-12-05): mono 44.1 kHz
+  // 160 kbit/s MP3s. Flagship crack + booming tail (`auger_shot`, dur 1.731 s, loud 0.3002), followed by the heavy industrial
+  // steel bolt ka-chunk (`auger_action`, 170 ms, dur 0.352 s, loud 0.3244) and the ringing 20 mm hollow brass shell ejection
+  // (`auger_shell_eject`, 250 ms, dur 1.200 s, loud 0.2872).
+  shot('auger_shot', 'guns/auger_shot.mp3', 'gunHeavy', 0.46, 0.3002, { send: 0.34, duck: [0.28, 0.4] }),
+  shot('auger_action', 'guns/auger_action.mp3', 'foley', 0.25, 0.3244, { priority: 6, near: 6, far: 50, send: 0.12, pitchJitter: 0.03 }),
+  shot('auger_shell_eject', 'guns/auger_shell_eject.mp3', 'foley', 0.175, 0.2872, { priority: 5, near: 5, far: 40, send: 0.14, pitchJitter: 0.04 }),
   shot('autocannon_blast', 'guns/autocannon_blast.mp3', 'gun', 0.43, 0.26, { send: 0.22 }),
   // The autocannon's own shot since 2026-12-03 (the owner's autocannonNewShot.wav): a long, clipped cannon blast. Same place on the
   // ladder as autocannon_blast (0.43), so its loudest moment lands as loud. autocannon_blast stays for the thermobaric rocket.
@@ -852,6 +931,14 @@ const gunShots: SoundDef[] = [
   // Sparta kick & head stomp (owner, 2026-11-27/29): front_kick__1_.mp3, kick_to_the_chest_impact_punch__2_.mp3, head_stomp_exploding_head__3_.mp3.
   shot('kick_swing', 'kick_swing.mp3', 'player', 0.16, 0.1517, { maxVoices: 2, pitchJitter: 0.05 }),
   shot('kick_impact', 'kick_impact.mp3', 'gore', 0.52, 0.3061, { critical: true, family: undefined, familyMax: undefined, maxVoices: 3, perFrame: 1, priority: 8, pitchJitter: 0.04, near: 8, far: 70, send: 0.12, duck: [0.18, 0.2] }),
+  // Kick kills (owner, 2026-12-06: kickKill.mp3, kickKill Grunt.mp3, kickKill Grunt2.mp3; docs/notes/audio.md, "Kick kills").
+  { ...shot('kick_kill', 'kick_kill.mp3', 'reward', KICK_KILL_LEVEL.confirm, KICK_KILL_LOUD.confirm, { critical: true, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0 }), fallback: 'hit_marker_kill' },
+  {
+    ...MIX.voice, ...VOICE_LINE, priority: PAIN_PRIORITY, maxVoices: 3, family: 'hitGrunt', familyMax: 4, near: PAIN_NEAR, far: PAIN_FAR,
+    pitchJitter: 0.03, critical: false, volume: KICK_KILL_LEVEL.grunt / KICK_KILL_LOUD.grunt, id: 'kick_kill_grunt', kind: 'sample', loop: false,
+    // Two takes, each listed twice: a pack has at least three entries, and this keeps the two at even odds.
+    fallback: 'vox_pain', files: ['kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3', 'kick_kill_grunt_1.mp3', 'kick_kill_grunt_2.mp3'],
+  },
   shot('stomp_impact', 'stomp_impact.mp3', 'gore', 0.56, 0.2800, { critical: true, family: undefined, familyMax: undefined, maxVoices: 2, perFrame: 1, priority: 9, pitchJitter: 0.03, near: 10, far: 85, send: 0.14, duck: [0.25, 0.35] }),
   // A Raufoss round bursting, up to eight a second from the Piledriver: three voices, one start a frame, oldest out.
   shot('raufoss_detonation', 'guns/raufoss_detonation.mp3', 'blastSmall', 0.1, 0.133, { maxVoices: 3, perFrame: 1 }),
@@ -992,6 +1079,237 @@ const packs: SoundDef[] = [
   pack('blood_spill', 3, 'blood_spurt', 0.4, { maxVoices: 2, priority: 4 }),
 ];
 
+/**
+ * Execution close-up foley (sfx/exec, 2026-12-05, owner's ElevenLabs Sound Generation v2 account, mono 44.1 kHz 160 kbit/s,
+ * onset-trimmed <= 8 ms). 2-take packs repeat take 1 to satisfy the 3-entry sample-pack invariant (like `takes` and `ragdollPack`).
+ * `critical: false` is required on packs by audio.test.ts; high priority (8..9) and no shared `family` keep execution cues clear.
+ */
+function execPack(
+  id: string, files: readonly string[], level: number, fallback: string, over: Partial<MixProfile> = {}, volumeOverride?: number,
+): SoundDef {
+  const list = files.length < 3
+    ? Array.from({ length: 3 }, (_, i) => `exec/${files[i % files.length]!}`)
+    : files.map(f => `exec/${f}`);
+  return {
+    ...MIX.gore,
+    priority: 8,
+    maxVoices: 2,
+    perFrame: 1,
+    family: undefined,
+    familyMax: undefined,
+    near: 10,
+    far: 85,
+    send: 0.1,
+    pitchJitter: 0.04,
+    ...over,
+    critical: false,
+    volume: volumeOverride ?? level / 0.3,
+    id,
+    kind: 'sample',
+    loop: false,
+    fallback,
+    files: list,
+  };
+}
+
+/** One of the owner's bone spear layers: `exec/<id>.mp3`, a gore close-up at `level` as played, `loud` the file's own. */
+function spear(id: string, level: number, loud: number, over: Partial<MixProfile> = {}): SoundDef {
+  return shot(id, `exec/${id}.mp3`, 'gore', level, loud, {
+    priority: 9, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 10, far: 85, send: 0.1, pitchJitter: 0, ...over, critical: false,
+  });
+}
+
+const execSamples: SoundDef[] = [
+  // Knife executions (knife.ts under-chin + floorKnife.ts base-of-skull). `knife_flesh` stays untouched for normal melee swings.
+  // loud48: stab 0.3167/0.3444 (rms 0.1504/0.1877), twist 0.3393/0.3367 (rms 0.1210/0.1344), rip 0.3857/0.3671 (rms 0.1627/0.1190).
+  execPack('exec_knife_stab', ['exec_knife_stab_1.mp3', 'exec_knife_stab_2.mp3'], 0.48, 'limb_sever', { priority: 9, duck: [0.18, 0.22] }),
+  execPack('exec_knife_twist', ['exec_knife_twist_1.mp3', 'exec_knife_twist_2.mp3'], 0.34, 'gib_squelch', { priority: 8 }),
+  execPack('exec_knife_rip', ['exec_knife_rip_1.mp3', 'exec_knife_rip_2.mp3'], 0.46, 'limb_sever', { priority: 9, duck: [0.14, 0.18] }),
+
+  // Head stomp layers stacked onto `stomp_hit` alongside the owner's `stomp_impact.mp3` anchor (loud 0.2800, level 0.56, net 2.0).
+  // `stomp_sub` carries 97-99% energy below 120 Hz, which analyze.ts `loudness()` high-passes at 90 Hz (loud48 0.0952/0.0954 ->
+  // trimFor clamped at 2.5); volumeOverride 0.52 sets net sample gain to 1.30 (0.65x `stomp_impact`) without sub blow-up.
+  // loud48: crunch 0.2340/0.2127 (rms 0.1086/0.0673), sub 0.0952/0.0954 (rms 0.1341/0.2017), splat 0.2370/0.3068 (rms 0.0846/0.1400).
+  execPack('stomp_crunch', ['stomp_crunch_1.mp3', 'stomp_crunch_2.mp3'], 0.42, 'bone_crack', { priority: 9, pitchJitter: 0.03, send: 0.12 }),
+  execPack('stomp_sub', ['stomp_sub_1.mp3', 'stomp_sub_2.mp3'], 0.40, 'body_thud', { priority: 9, pitchJitter: 0.02, send: 0.08 }, 0.52),
+  execPack('stomp_splat', ['stomp_splat_1.mp3', 'stomp_splat_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04, send: 0.12 }),
+  // `stomp_snap` (owner, 2026-12-05): the pass-1 `exec_neck_snap` takes, byte for byte, played by `stomp.ts` beside `stomp_hit` as a
+  // bright crack on top (centroid 2497/4656 Hz). loud48 0.1106/0.2579 (rms 0.0448/0.0928); pack mean (0.1106*2 + 0.2579)/3 = 0.1597
+  // -> trimFor 1.878. Level 0.16 (vol 0.533): loud take 2 plays at 0.258 and take 1 at 0.111, under the crunch's 0.30-0.33 in the
+  // stack (level 0.42 x 0.76), so the snap adds top end without outgrowing the crunch.
+  execPack('stomp_snap', ['stomp_snap_1.mp3', 'stomp_snap_2.mp3'], 0.16, 'bone_crack', { priority: 9, pitchJitter: 0.03, send: 0.1 }),
+
+  // Head rip execution (pass 2 replaced `exec_neck_snap` with deeper muffled-through-flesh breaks; 71.7/57.8% energy < 120 Hz,
+  // centroid 499/949 Hz vs pass-1 2497/4656 Hz). Pack mean loud48 (0.1764*2 + 0.1450)/3 = 0.1659 -> trimFor = 1.808;
+  // volumeOverride 1.05 sets net sample gain to 1.90 (beside `stomp_impact`'s 2.0) for heavy low-end weight without sub clipping.
+  // loud48: neck_snap 0.1764/0.1450 (rms 0.1078/0.0529), strain 0.2471 (rms 0.1166), rip 0.4581/0.4163 (rms 0.1389/0.1087),
+  // head_pop 0.1875/0.2395 (rms 0.0760/0.1142).
+  execPack('exec_neck_snap', ['exec_neck_snap_1.mp3', 'exec_neck_snap_2.mp3'], 0.36, 'bone_crack', { priority: 9, pitchJitter: 0.03 }, 1.05),
+  {
+    ...shot('exec_head_strain', 'exec/exec_head_strain_1.mp3', 'gore', 0.28, 0.2471, {
+      priority: 8, maxVoices: 2, perFrame: 1, family: undefined, familyMax: undefined, near: 8, far: 65, send: 0.08, pitchJitter: 0.04,
+    }),
+    fallback: 'gib_squelch',
+  },
+  execPack('exec_head_pop', ['exec_head_pop_1.mp3', 'exec_head_pop_2.mp3'], 0.40, 'head_pop', { priority: 9, pitchJitter: 0.04 }),
+  execPack('exec_head_rip', ['exec_head_rip_1.mp3', 'exec_head_rip_2.mp3'], 0.52, 'limb_sever', { priority: 9, duck: [0.22, 0.3] }),
+
+  // Pass-2 shared execution layers (2026-12-05): arterial bleeding, hollow skull/watermelon puncture, and close-up stab grunts.
+  // loud48: bleed_gush 0.3295/0.3590 (rms 0.0601/0.0823), skull_puncture 0.1575/0.1803 (rms 0.0642/0.0628),
+  // stab_grunt 0.3057/0.3709/0.3521 (rms 0.1832/0.2339/0.1544).
+  execPack('exec_bleed_gush', ['exec_bleed_gush_1.mp3', 'exec_bleed_gush_2.mp3'], 0.42, 'blood_spurt', { priority: 8, pitchJitter: 0.04, send: 0.12 }),
+  execPack('exec_skull_puncture', ['exec_skull_puncture_1.mp3', 'exec_skull_puncture_2.mp3'], 0.40, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_stab_grunt', ['exec_stab_grunt_1.mp3', 'exec_stab_grunt_2.mp3', 'exec_stab_grunt_3.mp3'], 0.44, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  // The bone spear execution (scenes/boneSpear.ts, 2026-12-05; tools/audio/bone-spear-sfx.py: five candidates each, two kept,
+  // the start of each take untouched). Mean / peak dBFS: chop_break -18.1/-1.4 and -18.3/0.0 (0.84 and 0.29 s: a low body
+  // thud; a short crack), elbow_snap -17.7/0.0 and -19.7/0.0 (0.71 and 0.52 s), skull_through -15.4/0.0 and -20.9/0.0 (1.23 s).
+  // Levels beside the knife stab's 0.48 and the head rip's 0.52: the two breaks a step under the ram, which is the kill.
+  execPack('exec_chop_break', ['exec_chop_break_1.mp3', 'exec_chop_break_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_elbow_snap', ['exec_elbow_snap_1.mp3', 'exec_elbow_snap_2.mp3'], 0.46, 'bone_crack', { priority: 9, pitchJitter: 0.03 }),
+  execPack('exec_skull_through', ['exec_skull_through_1.mp3', 'exec_skull_through_2.mp3'], 0.54, 'head_pop', { priority: 9, pitchJitter: 0.03, duck: [0.2, 0.26] }),
+  // The owner's own layers for the bone spear (2026-12-06, exported from Ableton: `armSpearSFX`, `wooshBeforeFaceStab`), on
+  // top of the sounds above. Mono 44.1 kHz 160 kbit/s, the start of each file untouched (the elbow scream alone is faded out
+  // at 0.55-0.64 s of its 3 s, so it stops as the ram goes through his face). Set like `shot`: `level` is its loudness as
+  // played (analyze.ts `loudness`, the encoded file at 48 kHz), `loud` the file's own. The grab is lifted 15 dB.
+  spear('exec_spear_grab', 0.11, 0.0188),
+  spear('exec_spear_pull', 0.2, 0.2117),
+  spear('exec_spear_chop1_woosh', 0.24, 0.0462),
+  spear('exec_spear_chop1_impact', 0.24, 0.0871),
+  spear('exec_spear_upper_break', 0.55, 0.0849),
+  spear('exec_spear_upper_scream', 0.4, 0.3262),
+  spear('exec_spear_chop2_woosh', 0.22, 0.1194),
+  spear('exec_spear_elbow_break', 0.4, 0.0658),
+  spear('exec_spear_elbow_scream', 0.36, 0.1161),
+  spear('exec_spear_face_woosh', 0.26, 0.0777),
+  spear('exec_spear_ram_impact', 0.42, 0.2042, { duck: [0.2, 0.26] }),
+  spear('exec_spear_face_burst', 0.4, 0.4294),
+  spear('exec_spear_gurgle', 0.26, 0.283),
+
+  // Behind-the-back knife takedown layers (2026-12-05, ElevenLabs v2, mono 44.1 kHz 160 kbit/s, original starts preserved untouched):
+  // muffled struggle grunt behind hand, sharp startled gasp, wet throat slit, heavy shoulder stab + collarbone tick, wet blade pull-out, dying throat gurgle.
+  // loud48: grunt 0.3047/0.3047 (rms 0.1350/0.1170), gasp 0.2566/0.2566 (rms 0.0976/0.1091), slit 0.2859/0.2858 (rms 0.0802/0.0707),
+  // stab 0.2709/0.2674 (rms 0.0618/0.1419), pull 0.2720/0.2665 (rms 0.0588/0.0839), gurgle 0.2858/0.2854 (rms 0.1038/0.1338).
+  execPack('exec_takedown_grunt', ['exec_takedown_grunt_1.mp3', 'exec_takedown_grunt_2.mp3'], 0.42, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_gasp', ['exec_takedown_gasp_1.mp3', 'exec_takedown_gasp_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.05, send: 0.08 }),
+  execPack('exec_takedown_slit', ['exec_takedown_slit_1.mp3', 'exec_takedown_slit_2.mp3'], 0.46, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.16, 0.22] }),
+  execPack('exec_takedown_stab', ['exec_takedown_stab_1.mp3', 'exec_takedown_stab_2.mp3'], 0.48, 'limb_sever', { priority: 9, pitchJitter: 0.04, duck: [0.18, 0.22] }),
+  execPack('exec_takedown_pull', ['exec_takedown_pull_1.mp3', 'exec_takedown_pull_2.mp3'], 0.42, 'gib_squelch', { priority: 8, pitchJitter: 0.04, send: 0.1 }),
+  execPack('exec_takedown_gurgle', ['exec_takedown_gurgle_1.mp3', 'exec_takedown_gurgle_2.mp3'], 0.38, 'vox_choke', { priority: 8, pitchJitter: 0.04, send: 0.08 }),
+];
+
+/**
+ * The katana's own sounds (sfx/katana, 2026-12-05: ElevenLabs Sound Generation; Pass 2 swings + `katana_whoosh_low` kept;
+ * Pass 3 replaced every katana moment — hits, kills, slice-in-two, severs, beheads, deflects, parries, armor/machine/wall/cleave
+ * impacts, draw, guard raise, stab pull-out, energy sear/ignite, combo shing, and execution cues — with self-contained layered
+ * mixes carrying their own chest thump and weight, dropping the Pass-2 `katana_body_thump` and `katana_steel_mass` stacks; mono
+ * 44.1 kHz 160 kbit/s, nothing cut from the start). Each id is a pack the bank measures and matches to the mix at load (`files`),
+ * so `level` is how loud it lands on the game's meter (`mixLoud`), with kills (0.28) and slice-in-two (0.31) sitting above plain
+ * hits (0.23) and parry (0.27) above block (0.20). Fewer than three takes repeat to three. The katana's swings are timed in Melee
+ * (SOUND_PEAK) to peak as its blow lands. The Shiv, Prybar, Spade and Cosh keep the `sword_*` sounds they borrow; `blade_dash`
+ * stays the Furrow bayonet's.
+ */
+function katana(
+  id: string,
+  files: readonly string[],
+  level: number,
+  fallback: string,
+  mix: MixClass,
+  over: Partial<MixProfile> = {},
+  volumeOverride?: number,
+): SoundDef {
+  const list = files.length < 3 ? Array.from({ length: 3 }, (_, i) => files[i % files.length]!) : files;
+  return {
+    ...MIX[mix], ...over, critical: false, volume: volumeOverride ?? level / 0.3, id, kind: 'sample', loop: false, fallback,
+    files: list.map(f => `katana/${f}.mp3`),
+  };
+}
+/** Seconds from the start of a katana stab's chop (`katana_stab_hit`) to its pull-out (`katana_stab_rip`): past the chop's main hit. */
+export const STAB_RIP_GAP = 0.18;
+/** Seconds of the owner's chop each of the flurry's stabs 1 to 5 plays (`katana_flurry_hit`): up to where the next one lands. */
+export const FLURRY_CHOP = 0.11;
+const takesOf = (name: string, n: number): string[] => Array.from({ length: n }, (_, i) => `${name}_${i + 1}`);
+
+/** A swing heard in the swinger's head: never thinned by a crowd of hits. */
+const KATANA_SWING: Partial<MixProfile> = { priority: 7, maxVoices: 4, perFrame: 2, pitchJitter: 0.05 };
+/** The blade on a body, heard by everyone near: 6 to 10 m full, gone by 80. A tornado or a cleave strikes several at once. */
+const KATANA_BODY: Partial<MixProfile> = { priority: 6, maxVoices: 4, perFrame: 3, family: 'gore', familyMax: 10, near: 8, far: 80, pitchJitter: 0.04 };
+/** The blade on something hard. */
+const KATANA_HARD: Partial<MixProfile> = { priority: 5, maxVoices: 4, perFrame: 2, near: 8, far: 80, pitchJitter: 0.07 };
+/** A shot cut by the guard: up to ten a second in a stream, so out of the impact family that thins a crowd of hits. */
+const KATANA_DEFLECT: Partial<MixProfile> = { priority: 7, maxVoices: 4, perFrame: 2, family: undefined, familyMax: undefined, near: 8, far: 90, pitchJitter: 0.05 };
+/** Handling: quiet and close. */
+const KATANA_HANDS: Partial<MixProfile> = { priority: 4, near: 2, far: 15 };
+
+/** The energy blade's hum, a loop: the take's last 150 ms crossfaded into its head (1.75 s). Its loudness on the meter is 0.137. */
+const KATANA_HUM = { level: 0.15, loud: 0.137 } as const;
+
+const katanaSamples: SoundDef[] = [
+  // Pass-2 low-end air-displacement layer stacked under the public swing ids in `stacks` (untouched in Pass 3).
+  // `katana_whoosh_low`: mean loud48 0.1609 -> trimFor 1.865; volumeOverride 0.25 -> net 0.47 (chesty 80-350 Hz air displacement).
+  katana('katana_whoosh_low', takesOf('katana_whoosh_low', 3), 0.075, 'sword_sweep', 'player', { ...KATANA_SWING, pitchJitter: 0.04 }, 0.25),
+
+  // Primary swing air cuts (stacked with `katana_whoosh_low` under the public swing ids in `stacks`, untouched in Pass 3).
+  // `katana_swing_light_1..4` level-matched to 0.04 dB spread (mean loud48 0.1749; was 5.9 dB spread in Pass 1).
+  katana('katana_swing_light_air', takesOf('katana_swing_light', 4), 0.092, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_swing_heavy_air', takesOf('katana_swing_heavy', 3), 0.125, 'sword_sweep', 'player', KATANA_SWING),
+  // The owner's own stab (2026-12-06, `stab1..3.mp3`: mono, 160 kbit/s, nothing cut), heard alone in `katana_stab` (no
+  // `katana_whoosh_low` under it). 0.115: -24.1 to -26.2 LUFS in the game against the old stab's -23.6 and a swing's -22.0.
+  katana('katana_stab_air', takesOf('katana_stab_owner', 3), 0.115, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_cleave_air', ['katana_cleave_swing_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_tornado_air', ['katana_tornado_1'], 0.125, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_wave_air', ['katana_wave_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
+  katana('katana_shing', ['katana_shing_1'], 0.09, 'sword_deflect', 'player', { priority: 6, pitchJitter: 0.03 }),
+  katana('katana_dash_air', ['katana_dash_1'], 0.095, 'sword_sweep', 'player', KATANA_SWING),
+  // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
+  katana('katana_cleave_land', takesOf('katana_cleave_land', 2), 0.29, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
+  // On a body (Pass 3: chest thump + meaty bite/tear + wet tail baked into each mix; kills sit above plain hits).
+  katana('katana_flesh_hit', takesOf('katana_flesh_hit', 4), 0.23, 'flesh_slice', 'gore', KATANA_BODY),
+  katana('katana_slice_kill', takesOf('katana_slice_kill', 3), 0.28, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
+  katana('katana_slice_half', takesOf('katana_slice_half', 3), 0.31, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2 }),
+  // The owner's arterial blood-spray hiss (2026-12-06, supplied file converted to mono 44.1 kHz 96 kbit/s MP3,
+  // leading/trailing dead silence trimmed): fired as a pre-separation telegraph right before held slice pieces slide apart.
+  katana('katana_slice_spray', ['katana_slice_spray_1'], 0.30, 'blood_spurt', 'gore', { ...KATANA_BODY, priority: 8, perFrame: 2, pitchJitter: 0.07 }),
+  katana('katana_sever', takesOf('katana_sever', 3), 0.27, 'limb_sever', 'gore', { ...KATANA_BODY, perFrame: 2 }),
+  // The owner's own beheading (2026-12-06, their second pick `beheadKatana.mp3`: mono, 4 dB down so the mono mix stays under
+  // full scale, 160 kbit/s, nothing cut or filtered), one take with pitch variety. 0.41 puts it where their first pick sat at
+  // 0.45 (-12.1 LUFS in the game beside a kill's -12.0): it measures -12.1 to -12.3, 2.5 LU over `katana_slice_half`.
+  katana('katana_behead', ['katana_behead_owner_2'], 0.41, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2, pitchJitter: 0.04 }),
+  katana('katana_stab_rip', takesOf('katana_stab_rip', 2), 0.36, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 7, perFrame: 2 }),
+  // The owner's stab landing (2026-12-06, `heavy_beefy_chop_through_flesh` 1 to 4 and `chop_flesh` 1: mono, 160 kbit/s, nothing
+  // cut), played by `katana_stab_in_out` with the pull-out after it. 0.23, `katana_flesh_hit`'s level: the bank matches each pack to
+  // its level on the game's meter, so the chop lands where a slash's bite does.
+  katana('katana_stab_hit', takesOf('katana_stab_hit_owner', 5), 0.23, 'flesh_slice', 'gore', KATANA_BODY),
+  katana('katana_energy_sear', takesOf('katana_energy_sear', 2), 0.25, 'flesh_slice', 'gore', KATANA_BODY),
+  // On something hard: plate, machine hull, concrete wall (Pass 3: mass + grit baked in; Melee plays wall at 0.7).
+  katana('katana_hit_armor', takesOf('katana_hit_armor', 3), 0.24, 'impact_armor', 'impact', KATANA_HARD),
+  katana('katana_hit_machine', takesOf('katana_hit_machine', 3), 0.21, 'impact_metal', 'impact', KATANA_HARD),
+  // 0.28 played at 1 (was 0.16 at 0.7, measured 2.6 LU under its own swing in the game, 2026-12-05): +8 dB, now over the swing.
+  katana('katana_hit_wall', takesOf('katana_hit_wall', 3), 0.28, 'impact_concrete', 'impact', KATANA_HARD),
+  // The guard: raised (2 takes), shot blocked (4 short takes <= 0.55 s), shot parried (2 resonant takes).
+  katana('katana_guard_raise', takesOf('katana_guard_raise', 2), 0.08, 'sword_block', 'foley', KATANA_HANDS),
+  katana('katana_deflect_block', takesOf('katana_deflect_block', 4), 0.2, 'sword_deflect', 'impact', KATANA_DEFLECT),
+  katana('katana_deflect_parry', takesOf('katana_deflect_parry', 2), 0.27, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 8 }),
+  // The owner's own perfect parry (2026-12-06, `perfectParry.wav`, 3.26 s: mono, +5.0 dB to peak 0.853 / meter loud 0.268,
+  // 44.1 kHz 160 kbit/s, nothing trimmed; `keepStart: true` skips load-time lead-in trim). Played once per successful parry
+  // click with wide random pitch (`KATANA_PARRY.pitchMin..pitchMax`, 0.6..1.6); 0.34 sits +2.0 dB over `katana_deflect_parry` (0.27).
+  { ...katana('katana_perfect_parry', ['katana_perfect_parry'], 0.34, 'sword_deflect', 'impact', { ...KATANA_DEFLECT, priority: 9, pitchJitter: 0 }), keepStart: true },
+  // Drawn: steel from the scabbard (2 takes), or the energy blade lighting (1 take).
+  katana('katana_draw', takesOf('katana_draw', 2), 0.14, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
+  katana('katana_energy_ignite', ['katana_energy_ignite_1'], 0.16, 'weapon_draw_blade', 'foley', { near: 2, far: 25 }),
+  // The energy blade's swing, the steel's cut of the air low under it (Melee.beginSwing; untouched in Pass 3).
+  katana('katana_energy_swing', takesOf('katana_energy_swing', 2), 0.09, 'lance_plasma', 'player', KATANA_SWING),
+  {
+    ...MIX.loop3d, near: 2, far: 12, volume: KATANA_HUM.level / KATANA_HUM.loud, id: 'katana_energy_hum', kind: 'sample', loop: true,
+    file: 'katana/katana_energy_hum.mp3', fallback: 'railgun_charge_loop',
+  },
+  // For the katana executions: a slow quiet draw and the sheath (not played yet), the chest stab's twist and the blood flicked off
+  // (scenes/katanaStab.ts, katanaSkewer.ts, katanaShake.ts).
+  katana('katana_exec_draw_quiet', takesOf('katana_exec_draw_quiet', 2), 0.12, 'weapon_draw_blade', 'foley', KATANA_HANDS),
+  katana('katana_exec_stab_twist', takesOf('katana_exec_stab_twist', 2), 0.24, 'limb_sever', 'gore', { ...KATANA_BODY, priority: 9, near: 10, far: 85 }),
+  katana('katana_exec_blood_shake', takesOf('katana_exec_blood_shake', 2), 0.14, 'sword_sweep', 'foley', KATANA_HANDS),
+  katana('katana_sheath', takesOf('katana_sheath', 2), 0.13, 'weapon_holster', 'foley', KATANA_HANDS),
+];
+
 function group(id: string, members: readonly string[]): SoundDef {
   return { ...MIX.impact, id, kind: 'group', loop: false, members };
 }
@@ -1002,6 +1320,22 @@ const groups: SoundDef[] = [
   group('player_footstep', ['player_footstep1', 'player_footstep2', 'player_footstep3']),
   group('sniper_crack', ['bullet_snap', 'bullet_crack']),
   group('metal_plate_destroyed', ['metal_plate_destroyed1', 'metal_plate_destroyed2']),
+];
+
+/**
+ * The beheading v3's layers under the owner's `katana_behead` (katana_behead_layers / katana_behead_full), at v3's own
+ * balance (1.6 to 2.6 over their levels) times BEHEAD_LAYER_SCALE. Measured as the bank plays them (lead silence cut, pack
+ * loudness matched by `trimFor`, loudest 50 ms on the game's meter): at v3's levels the layers were 7.0 dB over the owner's
+ * file (meter 1.007 against 0.450) and peaked 7.6 dB over it. At 0.25 (-12 dB) they sit 5.0 dB under it (0.252), the two
+ * together read 0.471 (+0.4 dB on the owner's file alone) and peak 0.6 dB over it: one hit, the owner's on top.
+ */
+const BEHEAD_LAYER_SCALE = 0.25;
+const BEHEAD_LAYERS: readonly SoundLayer[] = [
+  { id: 'sword_flesh', pitch: 0.74, volume: 2.6 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_neck_snap', delay: 0.012, volume: 2.4 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_head_pop', delay: 0.035, volume: 2.2 * BEHEAD_LAYER_SCALE },
+  { id: 'exec_bleed_gush', delay: 0.08, volume: 1.8 * BEHEAD_LAYER_SCALE },
+  { id: 'blood_spray_jet', delay: 0.17, volume: 1.6 * BEHEAD_LAYER_SCALE },
 ];
 
 function stack(id: string, layers: readonly SoundLayer[]): SoundDef {
@@ -1036,24 +1370,69 @@ const stacks: SoundDef[] = [
   stack('spade_flat', [{ id: 'hit_punch', pitch: 0.66 }, { id: 'metal_clang', pitch: 0.72, duration: 0.42, volume: 0.6 }]),
   stack('spade_wall', [{ id: 'metal_clang', pitch: 0.8, duration: 0.5, volume: 0.8 }, { id: 'impact_concrete', pitch: 0.8, volume: 0.6 }]),
   stack('baton_hit', [{ id: 'hit_punch', pitch: 1.12 }, { id: 'wet_slap', pitch: 0.85, volume: 0.35 }]),
-  // Sparta kick chest impact and head stomp execution: play the owner-provided recordings cleanly.
+  // Sparta kick chest impact and head stomp execution: keep the owner's `stomp_impact` recording as the core anchor,
+  // widened by sub concrete boot slam, hollow helmet/skull shatter (+10 ms), and wet pressurized splatter (+20 ms).
   stack('kick_hit', [{ id: 'kick_impact', volume: 1 }]),
-  stack('stomp_hit', [{ id: 'stomp_impact', volume: 1 }]),
-  // The katana's stab and combo moves: stand-ins built from its own recordings and synth layers, until real ones come.
-  stack('katana_stab', [{ id: 'sword_swing', pitch: 1.35, duration: 0.2, volume: 0.75 }, { id: 'sword_sweep', pitch: 2, duration: 0.16, volume: 0.45 }]),
-  stack('katana_cleave', [{ id: 'sword_windup', pitch: 2.2, duration: 0.2, volume: 0.5 }, { id: 'sword_swing', pitch: 0.78, delay: 0.16, duration: 0.35 }]),
-  stack('katana_cleave_land', [{ id: 'sword_slam', pitch: 1.1 }, { id: 'impact_concrete', pitch: 0.7, volume: 0.8 }]),
-  stack('katana_tornado', [
-    { id: 'sword_sweep', pitch: 0.9, duration: 0.32 },
-    { id: 'sword_sweep', pitch: 1.25, delay: 0.16, duration: 0.34, volume: 0.85 },
-    { id: 'sword_swing', pitch: 0.85, delay: 0.05, volume: 0.6 },
+  stack('stomp_hit', [
+    { id: 'stomp_impact', volume: 1 },
+    { id: 'stomp_sub', volume: 1 },
+    { id: 'stomp_crunch', volume: 0.76, delay: 0.01 },
+    { id: 'stomp_splat', volume: 0.75, delay: 0.02 },
   ]),
-  stack('katana_wave', [
-    { id: 'sword_windup', pitch: 3, duration: 0.14, volume: 0.5 },
-    { id: 'sword_sweep', pitch: 0.8, delay: 0.05, duration: 0.5 },
-    { id: 'sword_swing', pitch: 1.1, delay: 0.05, volume: 0.7 },
+  // The katana executions (docs/proposals/katana-executions.md, E4): stand-ins stacked from sounds already here until real
+  // recordings come. A layer must be one sound, never a stack or group, so `katana_shing` is written out as `sword_deflect`.
+  stack('katana_tap', [{ id: 'gear_rustle', pitch: 1.6, duration: 0.13, volume: 0.92 }, { id: 'sword_deflect', pitch: 1.05, duration: 0.084, volume: 0.124 }]),
+  stack('katana_thumb', [{ id: 'sword_deflect', pitch: 1.35, duration: 0.081, volume: 0.5 }]),
+  stack('katana_clang', [{ id: 'impact_metal', volume: 0.43 }, { id: 'sword_hit1', pitch: 1.15, volume: 0.43 }]),
+  stack('katana_flick', [{ id: 'sword_swing', pitch: 1.8, duration: 0.216, volume: 0.7 }, { id: 'blood_splatter', delay: 0.1, volume: 0.2 }]),
+  stack('katana_click', [{ id: 'sword_deflect', pitch: 1.65, duration: 0.083, volume: 0.32 }, { id: 'gear_rustle', pitch: 2, duration: 0.1, volume: 0.6 }]),
+  stack('katana_throat', [
+    { id: 'blood_spray_long', volume: 0.28 },
+    { id: 'blood_spray_jet', volume: 0.28 },
+    { id: 'exec_bleed_gush', volume: 0.17 },
+    { id: 'vox_choke', pitch: 0.9, delay: 0.12, volume: 0.28 },
   ]),
-  stack('katana_shing', [{ id: 'sword_deflect', pitch: 0.75, volume: 0.45 }]),
+  stack('katana_energy_off', [{ id: 'lance_plasma', pitch: 0.6, duration: 0.072, volume: 0.2 }]),
+  // The katana beheading (scenes/katanaBehead.ts; owner, 2026-12-06: stack both, the owner's file the louder layer).
+  // `katana_behead` is the owner's own recording (katanaSamples) and plays on every beheading. `katana_behead_layers` is
+  // the beheading v3's built stack under it: a heavy wet chop (the sword in flesh, pitched down), the neck's crunch, the
+  // head coming off, then the gush and, a beat later, the jet. `katana_behead_full` plays the two as one hit, the owner's
+  // file 5 dB over the layers on the game's meter (see BEHEAD_LAYERS).
+  stack('katana_behead_layers', BEHEAD_LAYERS),
+  stack('katana_behead_full', [{ id: 'katana_behead' }, ...BEHEAD_LAYERS]),
+  // The big killing blows of the other katana executions (owner, 2026-12-06: "a big dismemberment type sound, kind of like
+  // the beheading"). `katana_split_full`: a man cut in two by an execution (rising split, spin cut, quiet draw). The owner's
+  // beheading recording carries the weight as it does on the beheading, with the slice-in-two's own cut, the heavy wet chop
+  // and the gush under it (no neck crunch or head pop: no neck is cut). `katana_twist_full`: the stab-and-twist's twist,
+  // the twist's grind over the edge taking flesh (`katana_sever`), a deep crack of ribs, and the owner's beheading under them
+  // as the weight. Each is the loudest sound on its frame, as the beheading is on its own. Both sit 3.5 dB over the beheading's
+  // balance (the owner's file at 1.5, not 1): the kill frame's other sounds (his dying cry, the kill marker, the gore's spill)
+  // already ride the limiter there, and at the beheading's level the split lifted its moment only 1.3 to 3 dB over the old
+  // slice-in-two (measured in docs/notes/audio.md).
+  stack('katana_split_full', [
+    { id: 'katana_behead', volume: 1.5 },
+    { id: 'katana_slice_half', volume: 1.1 },
+    { id: 'sword_flesh', pitch: 0.74, volume: 0.9 },
+    { id: 'exec_bleed_gush', delay: 0.08, volume: 0.65 },
+  ]),
+  stack('katana_twist_full', [
+    { id: 'katana_exec_stab_twist', volume: 2.4 },
+    { id: 'katana_sever', volume: 1.6 },
+    { id: 'exec_neck_snap', delay: 0.03, volume: 1.2 },
+    { id: 'katana_behead', volume: 1.05 },
+  ]),
+  // The quiet draw's cut (`scenes/katanaDraw.ts` `CHOP_SOUND`; owner, 2026-12-06: "a meteor chop sound" on the first slice
+  // through him): a heavy, deep, impact-like chop on the hit frame, distinct from `katana_split_full` when he splits apart
+  // later. `stomp_sub` and pitched-down `kick_impact` anchor an immediate deep low-end thump on frame 0, `impact_metal`
+  // pitched down adds heavy steel-chop impact, `katana_sever` brings the blade bite, and pitched-down `sword_flesh` (the
+  // beheading's heavy wet chop layer) carries the meaty follow-through.
+  stack('katana_meteor_chop', [
+    { id: 'katana_sever', volume: 1.2 },
+    { id: 'sword_flesh', pitch: 0.74, volume: 0.75 },
+    { id: 'kick_impact', pitch: 0.78, duration: 0.32, volume: 0.85 },
+    { id: 'stomp_sub', volume: 1.55 },
+    { id: 'impact_metal', pitch: 0.55, duration: 0.22, volume: 0.65 },
+  ]),
   // The Lance's giant ball leaving and going off: stand-ins stacked from its own sounds and the Hellfire's blast.
   stack('lance_giant', [{ id: 'lance_thunder', pitch: 0.7, volume: 0.8 }, { id: 'lance_plasma', pitch: 0.45 }, { id: 'railgun_fire', pitch: 0.55, volume: 0.5 }]),
   stack('lance_nova', [{ id: 'hellfirerocket_explode' }, { id: 'lance_thunder', pitch: 0.6, volume: 0.9 }, { id: 'plasma_burst', pitch: 0.55 }]),
@@ -1061,6 +1440,63 @@ const stacks: SoundDef[] = [
   // hits. `machine_clang` is `metal_clang`'s sound under a hit's voices, so doors and shutters keep theirs.
   stack('machine_hit', [{ id: 'machine_clang', duration: 0.22 }]),
   stack('perk_berserk', [{ id: 'perk_berserk1' }, { id: 'perk_berserk2' }, { id: 'perk_berserk3' }]),
+  // Katana swings (Pass 2, kept untouched in Pass 3): pair every swing with low air-displacement whoomp (`katana_whoosh_low`).
+  // Moment hits, kills, deflects, and impacts carry their own baked thump/mass directly in `katanaSamples` above.
+  stack('katana_swing_light', [
+    { id: 'katana_swing_light_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 0.65, pitch: 1.08, duration: 0.34 },
+  ]),
+  stack('katana_swing_heavy', [
+    { id: 'katana_swing_heavy_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 1.15, pitch: 0.86 },
+  ]),
+  // A katana stab landing on a body (owner, 2026-12-06: "play one of these sounds, and then immediately afterwards the pulling the
+  // sword out of someone sound"): the owner's chop, then the blade's pull-out `STAB_RIP_GAP` s after it starts, once the chop's
+  // main hit is over (the five takes peak 70 to 185 ms in and fall under a quarter of their peak 165 to 230 ms in). One id, so a
+  // teammate hears the same pair. On a kill the chop is 1.2 louder (a kill's 0.28 over a hit's 0.23) and the rip 0.75, not 0.55,
+  // as the pull-out was before. A stab that beheads is heard from gore (the beheading), with only the rip after it.
+  stack('katana_stab_in_out', [
+    { id: 'katana_stab_hit', volume: 1 },
+    { id: 'katana_stab_rip', volume: 0.55, delay: STAB_RIP_GAP },
+  ]),
+  stack('katana_stab_in_out_kill', [
+    { id: 'katana_stab_hit', volume: 1.2 },
+    { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  stack('katana_stab_out', [
+    { id: 'katana_stab_rip', volume: 0.75, delay: STAB_RIP_GAP },
+  ]),
+  // The flurry's stabs 1 to 5 (owner, 2026-12-06): the owner's chop alone, no pull-out, so six stabs 0.09 s apart are heard as
+  // six (their six chop-and-rip pairs ran into one flat 0.9 s smear). Each is cut `FLURRY_CHOP` s in (the engine's 20 ms fade),
+  // as the next lands 0.115 to 0.135 s later in the game: the five takes ring 0.27 to 0.62 s, and whole, each stab after the
+  // first rose only 3 to 10 dB over the one before. The start is untouched. The last stab is `katana_stab_in_out`, whole: its
+  // chop, then the one pull-out. On a kill (or into the body held on the blade) the chop is 1.2 louder, as the stab's.
+  stack('katana_flurry_hit', [
+    { id: 'katana_stab_hit', volume: 1, duration: FLURRY_CHOP },
+  ]),
+  stack('katana_flurry_hit_kill', [
+    { id: 'katana_stab_hit', volume: 1.2, duration: FLURRY_CHOP },
+  ]),
+  // The owner's stab alone, as they asked (2026-12-06): the whoosh layer the other swings keep is not under it.
+  stack('katana_stab', [
+    { id: 'katana_stab_air', volume: 1 },
+  ]),
+  stack('katana_cleave', [
+    { id: 'katana_cleave_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 1.2, pitch: 0.8 },
+  ]),
+  stack('katana_tornado', [
+    { id: 'katana_tornado_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 1.05, pitch: 0.88 },
+  ]),
+  stack('katana_wave', [
+    { id: 'katana_wave_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 1.05, pitch: 0.9 },
+  ]),
+  stack('katana_dash', [
+    { id: 'katana_dash_air', volume: 1 },
+    { id: 'katana_whoosh_low', volume: 1.0, pitch: 0.92 },
+  ]),
 ];
 
 function distance(id: string, close: string, far: string, from: number, to: number, mix: MixClass = 'blast'): SoundDef {
@@ -1074,12 +1510,38 @@ const distances: SoundDef[] = [
 
 const recipes: Recipe[] = [
   ...weapons, ...impacts, ...bodies, ...player, ...voices, ...enemyGear, ...perks, ...callIns, ...powerups,
-  ...pickups, ...progress, ...ui, ...world, ...vehicles, ...stealth,
+  ...pickups, ...progress, ...ui, ...proving, ...world, ...vehicles, ...stealth,
 ];
 
 function synth(recipe: Recipe): SoundDef {
   return { ...MIX[recipe.mix], ...recipe.over, id: recipe.id, kind: 'synth', loop: recipe.loop, recipe };
 }
+
+/**
+ * Flying-knee slow-mo beat sounds (owner, 2026-12-06: `firstHit.wav`, `slowmoUndo.wav`; docs/notes/audio.md, "Flying knee beat").
+ * Mono 44.1 kHz 160 kbit/s MP3s, starts untouched (`keepStart: true`) so the sweep-in and attack onset stay exact.
+ * `UNDO_TRANSIENT_S` is the sample-resolution onset of the hard attack in `slowmoUndo.wav` / `knee_slowmo_undo.mp3`
+ * (sample 15483 at 44.1 kHz = 0.351088 s; peak at 0.40–0.50 s). Both are levelled by `analyze.ts` `loudness` against
+ * `kick_kill` (0.85) so they sit loud and on top at 0.90 without clipping (file peaks -1.69 / -1.64 dBFS).
+ */
+export const UNDO_TRANSIENT_S = 15483 / 44100;
+export const KNEE_BEAT_LEVEL = { hit: 0.9, undo: 0.9 } as const;
+export const KNEE_BEAT_LOUD = { hit: 0.4622, undo: 0.3093 } as const;
+
+const kneeBeatSamples: SoundDef[] = [
+  {
+    ...shot('knee_first_hit', 'knee_first_hit.mp3', 'reward', KNEE_BEAT_LEVEL.hit, KNEE_BEAT_LOUD.hit, {
+      critical: true, exempt: true, maxVoices: 2, perFrame: 1, priority: 10, pitchJitter: 0, near: 14, far: 110, send: 0.03, duck: [0.35, 1.5],
+    }),
+    keepStart: true,
+  },
+  {
+    ...shot('knee_slowmo_undo', 'knee_slowmo_undo.mp3', 'reward', KNEE_BEAT_LEVEL.undo, KNEE_BEAT_LOUD.undo, {
+      critical: true, exempt: true, maxVoices: 2, perFrame: 1, priority: 10, pitchJitter: 0, near: 14, far: 110, send: 0.03, duck: [0.3, 0.8],
+    }),
+    keepStart: true,
+  },
+];
 
 /** The first game's keys and the string-built forms, so `impact_${surface}` style calls just work. */
 const aliases: Record<string, string> = {
@@ -1104,13 +1566,14 @@ const aliases: Record<string, string> = {
   pickup_magnet: 'powerup_magnet', pickup_regen: 'powerup_regen', pickup_frostNova: 'powerup_frostNova',
   pickup_timeWarp: 'powerup_timeWarp',
   knife_hit: 'stealth_takedown',
+  knee_land: 'knee_first_hit',
 };
 
 const sampleOverrideIds = new Set([...vehicleSamples, ...gunShots].map(d => d.id));
 
 export const CATALOG: ReadonlyMap<string, SoundDef> = new Map(
   [
-    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...burnSamples, ...packs, ...groups, ...stacks, ...distances,
+    ...samples, ...armourSamples, ...woundSamples, ...bodyGoreSamples, ...ragdollSamples, ...vehicleSamples, ...destructionSamples, ...gunShots, ...kneeBeatSamples, ...burnSamples, ...packs, ...execSamples, ...katanaSamples, ...groups, ...stacks, ...distances,
     ...recipes.filter(rec => !sampleOverrideIds.has(rec.id)).map(synth),
   ].map(def => [def.id, def]),
 );
@@ -1124,7 +1587,7 @@ export function lookup(id: string): SoundDef | undefined {
 /** Render order, by what a run reaches first. Whatever matches none of these can wait for the rest. */
 const RENDER_TIERS: readonly RegExp[] = [
   // Menu, the first fight, and moving around in it.
-  /^(ui_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|stomp_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
+  /^(ui_|proving_|hit_marker|wave_|footstep_|impact_|ricochet|casing_|weapon_|reload_|dash|double_jump|wall_kick|kick_|knee_|stomp_|exec_|slide_|wallrun_|slam_|mantle|hand_plant|boot_scuff|vault_over|gear_rustle|land_hard|jump_pad$|speed_wind|amb_)/,
   // The first kills: gore, enemy voices, and what a player feels getting hurt or picking something up. `machine_clang` is
   // a drone or skitter being shot, and `metal_clang` its wreck.
   /^(limb_|bone_|gib_|torso_|blood_|head_pop|head_burst|head_thud|skull_fragments|body_|flesh_|ragdoll_|mech_ragdoll_|vox_(grunt|pain|death|husk|radio|hit)|enemy_|player_|heartbeat|low_health|armor_|heal_|pickup_|combo_|multikill|style_|grenade_|bullet_|machine_clang|metal_clang|stealth_|breaker_|camera_|shutter_|bunker_)/,

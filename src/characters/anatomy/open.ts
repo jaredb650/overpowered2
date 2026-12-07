@@ -11,8 +11,13 @@
 
 /** Three texels each: the centre and how far it reaches; half its length along its line, and its radius; depth, char and a code. */
 export const OPEN_TEXELS = 3;
-/** Openings a body can carry: a band on each of eight limb segments, and four more for bores and burn points. */
-export const MAX_OPENS = 12;
+/**
+ * Openings a body can carry: a band on each of eight limb segments, and more for bores and burn points. 32 since
+ * 2026-12-06 (was 24): a katana stab hole is two bores (gore/stabHole.ts) and a body keeps twelve of them (a flurry through
+ * an arm into the torso is up to 12 holes = 24 bores), leaving room for other openings. The shaders loop only to the count a
+ * body has, so a body with few pays for few.
+ */
+export const MAX_OPENS = 32;
 /**
  * One texel ahead of the list: x how many openings, y how far fire has opened the skin (0..1), z which burnt face the
  * body has (`BurntFace`), w the height of its neck in the bind pose (where the face begins, for that choice).
@@ -83,10 +88,14 @@ export interface OpenSpec {
   ragged: number;
   /** `WoundRegion` bits: the parts of the body it may touch. */
   regions: number;
+  /** Whose it is, so it can be closed again by name (`OpenBook.removeTag`): a stab hole's number. 0 for none. */
+  tag?: number;
 }
 
 export const newOpenSpec = (): OpenSpec => ({ shape: OpenShape.patch, cx: 0, cy: 0, cz: 0, hx: 0, hy: 0, hz: 0, radius: 0.05, depth: OpenDepth.toMuscle, char: 0, ragged: 0.7, regions: 31 });
 
+/** The most a bore's depth is kept at: past 1 it only steepens the wall (a scripted tunnel, gore/breaks.ts). */
+export const DEPTH_MOST = 2;
 /** Ragged lives in the fraction of the code, and must never round the whole number up. */
 const RAGGED_SCALE = 0.99;
 /** How far past its own size an opening's trace reaches: the bruise outside its edge, and the skin drawn in at a band's ends. */
@@ -100,6 +109,7 @@ const BAND_JOIN = 0.03;
 
 export class OpenBook {
   count = 0;
+  private _clean = false;
   /** The neck's height in the bind pose: kept in the head texel's w through a clear. Set by the body once. */
   private neckY = 0;
 
@@ -112,6 +122,18 @@ export class OpenBook {
 
   private at(i: number): number {
     return this.base + (OPEN_HEAD_TEXELS + i * OPEN_TEXELS) * 4;
+  }
+
+  /** Whether bores past bone depth discard interior muscle strands on this body only (encoded as +0.25 in head texel x). */
+  get clean(): boolean {
+    return this._clean;
+  }
+
+  set clean(on: boolean) {
+    if (this._clean === on) return;
+    this._clean = on;
+    this.data[this.base] = this.count + (on ? 0.25 : 0);
+    this.onChange();
   }
 
   shape(i: number): number {
@@ -173,7 +195,7 @@ export class OpenBook {
       i = this.count++;
       this.write(i, w);
     }
-    this.data[this.base] = this.count;
+    this.data[this.base] = this.count + (this._clean ? 0.25 : 0);
     this.onChange();
     return i;
   }
@@ -181,15 +203,19 @@ export class OpenBook {
   /** Copies another book's count across, for a limb leaving its body. The caller has already copied the texels. */
   adopt(from: OpenBook): void {
     this.count = from.count;
+    this._clean = from._clean;
   }
 
   /** The count as the texels have it, for a body stood up again from a snapshot. The caller has put the texels back. */
   load(): void {
-    this.count = Math.min(MAX_OPENS, Math.max(0, Math.round(this.data[this.base]!)));
+    const raw = this.data[this.base]!;
+    this.count = Math.min(MAX_OPENS, Math.max(0, Math.round(raw)));
+    this._clean = raw - Math.floor(raw) > 0.2;
   }
 
   clear(): void {
     this.count = 0;
+    this._clean = false;
     this.data.fill(0, this.base, this.base + (OPEN_HEAD_TEXELS + MAX_OPENS * OPEN_TEXELS) * 4);
     this.data[this.base + 3] = this.neckY;
     this.onChange();
@@ -203,8 +229,10 @@ export class OpenBook {
     // A patch's and a bore's reach also takes in what lies deep under them (`OPEN_UNDER`): it is in view through them.
     d[o] = w.cx; d[o + 1] = w.cy; d[o + 2] = w.cz; d[o + 3] = Math.hypot(half + OPEN_MARGIN, side) + OPEN_MARGIN * 0.5 + (w.shape === OpenShape.band ? 0 : OPEN_UNDER);
     d[o + 4] = w.hx; d[o + 5] = w.hy; d[o + 6] = w.hz; d[o + 7] = w.radius;
-    d[o + 8] = Math.min(Math.max(w.depth, 0), 1);
-    d[o + 9] = 0;
+    // Over 1 (to `DEPTH_MOST`) a bore's wall is steeper: it reaches "right through" nearer its edge (`op2OpenDepth` caps what it gives at 1).
+    d[o + 8] = Math.min(Math.max(w.depth, 0), w.shape === OpenShape.bore ? DEPTH_MOST : 1);
+    // The tag: never read by the shaders.
+    d[o + 9] = w.tag ?? 0;
     d[o + 10] = Math.min(Math.max(w.char, 0), 1);
     d[o + 11] = (w.regions & 31) + w.shape * 32 + Math.min(Math.max(w.ragged, 0), 1) * RAGGED_SCALE;
   }
@@ -241,7 +269,7 @@ export class OpenBook {
     const next: OpenSpec = {
       shape: w.shape, cx: d[o]!, cy: d[o + 1]!, cz: d[o + 2]!, hx: d[o + 4]!, hy: d[o + 5]!, hz: d[o + 6]!,
       radius: Math.max(d[o + 7]!, w.radius), depth: Math.max(d[o + 8]!, w.depth), char: Math.max(d[o + 10]!, w.char),
-      ragged: ragged / RAGGED_SCALE, regions: (code & 31) | w.regions,
+      ragged: ragged / RAGGED_SCALE, regions: (code & 31) | w.regions, tag: d[o + 9]!,
     };
     if (w.shape === OpenShape.band) {
       const half = Math.hypot(next.hx, next.hy, next.hz);
@@ -266,6 +294,22 @@ export class OpenBook {
       if (s < size) { size = s; small = i; }
     }
     return small;
+  }
+
+  /** Closes every opening tagged `tag` (not 0). Answers how many went. */
+  removeTag(tag: number): number {
+    if (tag === 0) return 0;
+    let gone = 0;
+    for (let i = this.count - 1; i >= 0; i--) {
+      if (this.data[this.at(i) + 9] !== tag) continue;
+      this.remove(i);
+      gone++;
+    }
+    if (gone > 0) {
+      this.data[this.base] = this.count + (this._clean ? 0.25 : 0);
+      this.onChange();
+    }
+    return gone;
   }
 
   /** Last into the gap: shaders loop to `count`, so the slots have to stay packed. */

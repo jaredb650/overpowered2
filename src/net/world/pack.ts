@@ -50,6 +50,10 @@ export const WORDS = new Words([
   'strip', 'handL', 'handR', 'footL', 'footR',
   'mattock', 'rubber', 'flash', 'tacker',
   'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
+  'furrow',
+  'auger', 'sprig',
+  'ksplat', 'kg',
+  'shieldBreak', 'shieldPin', 'shieldMode',
   // Added at the end, so no word above changes its number (2026-12-04: grenade returns, a guest's returned flash).
   'projret', 'projok', 'gbang', 'fl',
 ]);

@@ -8,7 +8,7 @@ import { BURNING, CEILING_BYTES, CHUNK_BYTES, FALL_BACK_TICKS, FAR_EVERY, FAR_EV
 import type { Targeting } from './targeting';
 
 /** One side of a match, with just what replicas.ts touches. `sent` is every chunk the host put on the lane, per guest. */
-function side(hosting: boolean) {
+function side(hosting: boolean, mode?: WorldContext['session']['match']['mode']) {
   let uid = 0;
   const alive: Enemy[] = [];
   const spawn = vi.fn((id: Enemy['id'], at: THREE.Vector3) => {
@@ -24,7 +24,7 @@ function side(hosting: boolean) {
   const behind = { on: false };
   const lobby = { players, you: hosting ? 'host' : 'guest', behind: () => behind.on };
   const w = { hosting, ready: true, onSnapshot: (_: ArrayBuffer) => {}, snapshotSent: [] as ((alive: Set<number>) => void)[], manager,
-    stats: { snapshotBytes: 0, snapshotPackets: 0 }, session: { lobby, remotes: new Map([[hosting ? 'guest' : 'host', { char: { root } }]]) },
+    stats: { snapshotBytes: 0, snapshotPackets: 0 }, session: { lobby, match: mode ? { mode } : undefined, remotes: new Map([[hosting ? 'guest' : 'host', { char: { root } }]]) },
     ctx: { waves: { wave: 3, phase: 'clearing', nextWaveIn: 0 }, time: { dt: 1 / 60 },
       gore: { sever: vi.fn((char: { severed: Set<string> }, region: string) => { char.severed.add(region); return { regions: [region] }; }) },
       player: { position: new THREE.Vector3(), eye: new THREE.Vector3(0, 1.6, 0) } },
@@ -388,7 +388,7 @@ describe('a guest\'s replicas', () => {
   });
 
   it('puts this page\'s manager on the host\'s wave before a copy is made, so the copy is built with that wave\'s numbers', () => {
-    const guest = side(false);
+    const guest = side(false, 'badlands');
     const manager = guest.manager as typeof guest.manager & { level: number; setWave(wave: number): void };
     manager.level = 1;
     const built: number[] = [];
@@ -406,6 +406,27 @@ describe('a guest\'s replicas', () => {
     first.level = 1; first.setWave = vi.fn();
     early.take(encodeChunk({ time: 1100, tick: 22, wave: 0, phase: 'intermission', enemies: [] }));
     expect(first.setWave).not.toHaveBeenCalled();
+  });
+
+  it('builds Overtime copies at round 10 stats before team catch-up arrives', () => {
+    const guest = side(false, 'outpost');
+    const manager = Object.assign(guest.manager, {
+      level: 1,
+      setWave: (wave: number) => { manager.level = wave; },
+    });
+    const built: number[] = [];
+    guest.spawn.mockImplementation(() => {
+      built.push(manager.level);
+      return null as never;
+    });
+
+    for (const [index, wave] of [9, 20, 60].entries()) {
+      const time = 1000 + index * 50;
+      at(time);
+      guest.take(encodeChunk({ time, tick: 20 + index, wave, phase: 'spawning', enemies: [frame(index + 1, 0, { id: 'trooper' })] }));
+      expect(guest.w.ctx.waves.wave).toBe(wave);
+    }
+    expect(built).toEqual([9, 10, 10]);
   });
 
   it('keeps the chunks that come while the map loads and takes them when it is up', () => {

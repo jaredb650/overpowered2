@@ -26,16 +26,23 @@ import { ENEMIES, waveScale, type Footfall } from './data';
 import { TALLOW_IDS } from './rules';
 import { LIMB_SIZE, limbPoolSize } from './limbPools';
 import { DamageModel, STRAY_TANK_DAMAGE, STRAY_TANK_RADIUS, drainDarts, type HitFacts, type KillFacts } from './damage';
+import { SHIELD_TUNING } from './shieldRules';
 import { Director } from './director';
 import { Enemy } from './Enemy';
 import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
+import { preloadOvertimeModels } from './outpost/overtime/models';
+import { LinkedPairSystem, setActiveLinkedPairSystem } from './outpost/overtime/troops/linkedPair';
+import { Item9System, setActiveItem9System } from './outpost/overtime/troops/item9';
+import { peekStandaloneFrameController } from './outpost/overtime/bosses/capturedFrame';
 import { resetAirRadio } from './outpost/chatter/airRadio';
+import { clearStandaloneOptics, updateOpticGlows } from './outpost/overtime/troops/optic';
+import type { OvertimeBossHud } from '../ui/state';
 import { Spawner } from './spawner';
 import { VehicleSystem, vehiclesActive } from './vehicles';
 import { Telegraphs } from './telegraph';
-import { MAX_ALIVE } from './waves';
+import { MAX_ALIVE, standing } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
 import { registerImpactPlate } from '../gore/surface';
 import { HELMET } from './wounds/armour';
@@ -43,12 +50,14 @@ import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
 import { AlwaysOn, type AlwaysOnHost } from './alwaysOn';
 import { DevFlags } from '../core/devflags';
+import { HOP_OVER } from '../weapons/melee/kickData';
 import { burntFaceFor, type BurntFaceId } from '../characters/anatomy/open';
 import { markBurnt } from './burnt';
 import { ROLL_AFTER, ROLL_CHANCE, ROLL_SECONDS, ROLL_SMOTHER, SLOW_CHAR_SECONDS, slowBurnBite, slowBurns, slowBurnSeconds, SURVIVOR_HEALTH, SURVIVOR_LIVES } from './slowBurn';
 import { report } from '../core/report';
 import { classifyError } from '../core/errors';
 import { ACTIVE } from '../contracts/select';
+import { bladeNotShot } from '../weapons/bayonet';
 
 /** A death's own step or last act that threw: reported once a kind, as the frame guard does, and the death carries on. */
 const deathFailures = new Set<string>();
@@ -176,11 +185,16 @@ export class EnemyManager implements EnemySystem {
    * director sets them, at the start of a run, and every reset puts them back, so Endless Humans and the Campaign never see them.
    */
   readonly tuning = { health: 1, damage: 1, helmetsFrom: 0 };
+  /** Enemies alive that still count for a wave: all of them but a man only waiting to fall (`Enemy.doomed`). */
+  get standing(): number {
+    return standing(this.alive);
+  }
+
   get remaining(): number {
     // Co-op guest: the men still to come are in the host's queue, not this page's. What the host counts beyond the enemies
     // alive (its queue, less its prisoners) is added to the copies alive here, so the HUD's count is the host's.
     if (this.hostMore !== null) return Math.max(0, this.alive.length + this.hostMore);
-    return this.alive.length + this.queued - (this.outpost?.prisoners ?? 0);
+    return this.standing + this.queued - (this.outpost?.prisoners ?? 0);
   }
 
   readonly debris: PlateDebris;
@@ -207,6 +221,10 @@ export class EnemyManager implements EnemySystem {
 
   /** The human faction's rules. Null on every other contract, which is what keeps the swarm game as it is. */
   readonly outpost: Outpost | null;
+  /** Overtime Linked Pair controller (runs in Overtime and on the Test Range). */
+  readonly linkedPairs: LinkedPairSystem;
+  /** Overtime Item 9 cyborg controller (runs in Overtime and on the Test Range). */
+  readonly item9: Item9System;
   /** Their machines. Null with no outpost, mission or range, for the same reason. */
   readonly vehicles: VehicleSystem | null;
 
@@ -283,26 +301,45 @@ export class EnemyManager implements EnemySystem {
     this.spawner = new Spawner(this.w, this);
     this.model = new DamageModel(this.w, this);
     this.outpost = outpostActive() ? new Outpost(this.w, this) : null;
+    this.linkedPairs = new LinkedPairSystem(ctx, this);
+    setActiveLinkedPairSystem(this.linkedPairs);
+    this.item9 = new Item9System(ctx, this);
+    setActiveItem9System(this.item9);
     this.vehicles = vehiclesActive(this.outpost !== null) ? new VehicleSystem(this.w) : null;
     for (let i = 0; i < MAX_STRIKES; i++) {
       this.strikes.push({ at: 0, position: new THREE.Vector3(), radius: 0, damage: 0, source: '', live: false });
     }
+    ctx.events.on('weapon:reload', e => {
+      if (e.phase === 'start' && e.weapon === 'flail') {
+        for (let i = 0; i < this.alive.length; i++) this.alive[i]!.shieldFlailCount = 0;
+      }
+    });
   }
 
   init(ctx: Ctx): Promise<void> | void {
     this.telegraphs.init();
-    ctx.events.on('weapon:fired', e => this.onShot(e.origin, e.dir, e.weapon));
+    // A bayonet's stab or charge is not a round past anyone's head (weapons/bayonet.ts).
+    ctx.events.on('weapon:fired', e => { if (!bladeNotShot(e)) this.onShot(e.origin, e.dir, e.weapon); });
     this.outpost?.init();
     this.vehicles?.init();
     // The Crucible's Tallow zombies wear on-request models, outside the cast that boot loads: boot waits for them here, on
     // every screen of a co-op match too (a guest's waves never start, but its replicas wear these bodies).
     if (ACTIVE.def.id === 'crucible') return this.preloadTallow();
+    // The Sandbox's Wave Control can send them on any wave it is asked for: they load in the background from the run's start,
+    // and boot does not wait (src/proving/waves; the terminal and every Start ask again, and the library loads each model once).
+    if (ACTIVE.def.id === 'proving_ground') void this.preloadTallow();
+    if (this.outpost || ACTIVE.def.id === 'proving_ground') void this.preloadOvertime();
   }
 
   /** Loads the Tallow zombies' models (rules.ts TALLOW_IDS). Until one is in, or if it fails, that type wears its stand-in. */
   preloadTallow(): Promise<void> {
     const ids = TALLOW_IDS.map(id => ENEMIES[id].archetype ?? id);
     return (this.ctx.characters.load?.(ids) ?? Promise.resolve()).catch(err => console.warn('[enemies] Tallow models did not load', err));
+  }
+
+  /** Preloads custom Endless Humans: Overtime SDF character models (and baked props like `mpShield` / `mpHelmet`). */
+  preloadOvertime(): Promise<void> {
+    return preloadOvertimeModels(this.ctx);
   }
 
   reset(): void {
@@ -314,6 +351,7 @@ export class EnemyManager implements EnemySystem {
     }
     this.alive.length = 0;
     this.grid.dirty = true;
+    clearStandaloneOptics();
     for (const e of this.dying) {
       e.char.release();
       this.pool.release(e);
@@ -331,11 +369,33 @@ export class EnemyManager implements EnemySystem {
     this.director.reset();
     this.telegraphs.clear();
     this.debris.clear();
+    this.model.walls.clear();
+    this.model.kickKills.clear();
     this.spawner.reset();
     this.outpost?.reset();
+    this.linkedPairs.reset();
+    this.item9.reset();
+    peekStandaloneFrameController(this)?.reset();
     resetAirRadio();
     this.vehicles?.reset();
     this.alwaysOn.reset();
+  }
+
+  /** Active Overtime boss HUD snapshot (Captured Frame hull + 6 part pips, or compact W.O. Rook bar). */
+  overtimeBossHud(): OvertimeBossHud | null {
+    const waves = this.ctx.waves as {
+      overtime?: boolean;
+      overtimeLoop?: { capturedFrames?: { hudState(): OvertimeBossHud | null } };
+    } | undefined;
+    if (waves?.overtime) {
+      const ot = waves.overtimeLoop?.capturedFrames?.hudState() ?? null;
+      if (ot) return ot;
+    }
+    const coopHud = (this.ctx.coop?.world as {
+      overtimeBosses?: { hudState(): OvertimeBossHud | null };
+    } | undefined)?.overtimeBosses?.hudState() ?? null;
+    if (coopHud) return coopHud;
+    return peekStandaloneFrameController(this)?.hudState() ?? null;
   }
 
   /** The AI's view of the game, for co-op's copies of attacks and warnings (net/world/attacks.ts, warnings.ts). */
@@ -469,6 +529,8 @@ export class EnemyManager implements EnemySystem {
         const prop = model && e.char.bones[spec.bone]!.getObjectByName(model);
         if (prop instanceof THREE.Mesh) return prop;
         const mesh = new THREE.Mesh(plateGeometry(spec), plateMaterial(this.ctx));
+        // Blood from wounds under its face is painted on it (gore/gearBlood.ts), so it does not run hidden beneath.
+        if (spec.shape === 'slab') mesh.userData.bloodGear = { w: spec.size[0], h: spec.size[1], depth: spec.size[2] };
         mesh.castShadow = true;
         this.ctx.render.registerBatchedProp?.(mesh);
         e.char.attachProp(spec.bone, mesh);
@@ -481,6 +543,10 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < specs.length; i++) {
       const spec = specs[i]!;
       const mesh = meshes[i]!;
+      // A plate may still wear the blood material from its last life (gore/gearBlood.ts gives it back when the body's
+      // blood is dropped): that is still a plate of ours, and it gets its own material back here.
+      const bloodied = (mesh.material as THREE.Material).name === 'gear-blood';
+      if (bloodied) mesh.material = plateMaterial(this.ctx);
       const worn = mesh.material !== plateMaterial(this.ctx);
       this.debris.release(mesh);
       e.char.bones[spec.bone]!.add(mesh);
@@ -559,6 +625,9 @@ export class EnemyManager implements EnemySystem {
       this.alwaysOn.update(this.alive, this.onHost, true);
       ctx.coop.world.updateGuests();
       this.updateDying(dt);
+      // Men a kick stuck to a wall: a guest holds its own copies, from the host's `wallSplat` hit (plan 3.12).
+      this.model.walls.tick(dt);
+      this.model.kickKills.tick(dt);
       this.telegraphs.update(dt);
       this.outpost?.suppression.update(dt);
       // What the villain's jammer does to this player's own sonar and minimap, from the host's word.
@@ -571,6 +640,10 @@ export class EnemyManager implements EnemySystem {
     director.beginFrame();
     director.updateSight(this.alive);
     this.outpost?.update(dt);
+    updateOpticGlows(this.ctx);
+    this.linkedPairs.update(dt);
+    this.item9.update(dt);
+    peekStandaloneFrameController(this)?.update(dt);
     // Ahead of the men, so a gunner stands on this frame's truck and not last frame's.
     this.vehicles?.update(dt);
     this.thinks = 0;
@@ -597,13 +670,16 @@ export class EnemyManager implements EnemySystem {
     for (let i = 0; i < this.alive.length; i++) list.push(this.alive[i]!);
     for (let i = 0; i < list.length; i++) {
       const e = list[i]!;
-      if (e.alive) this.updateEnemy(e, dt);
+      // An execution's man moves on the player's clock, so a world slowed by an earlier Focus does not split the two bodies.
+      if (e.alive) this.updateEnemy(e, e.scriptedNpc && soldierOf(e)?.executing ? ctx.time.playerDt : dt);
     }
     if (ctx.coop?.world) {
       ctx.coop.world.targetPlayer = null;
       this.sensePlayer();
     }
     this.updateDying(dt);
+    this.model.walls.tick(dt);
+    this.model.kickKills.tick(dt);
     this.updateStrikes();
     this.telegraphs.update(dt);
     this.debris.update(dt);
@@ -757,6 +833,8 @@ export class EnemyManager implements EnemySystem {
     e.bodyLoop?.setPosition(e.center);
     e.shock *= Math.exp(-SHOCK_FADE * dt);
     if (e.shaken > 0) e.shaken = Math.max(0, e.shaken - dt / SPOIL.seconds);
+    if (e.shieldStrain > 0) e.shieldStrain = Math.max(0, e.shieldStrain - SHIELD_TUNING.strainDrainRate * dt);
+    if (e.shieldFlailCount > 0 && w.now - e.shieldFlailAt > SHIELD_TUNING.flailMaxGapSeconds) e.shieldFlailCount = 0;
     if (e.physical) this.syncPhysical(e);
     if (e.downed) {
       this.updateDowned(e);
@@ -1509,6 +1587,23 @@ export class EnemyManager implements EnemySystem {
     }
   }
 
+  /**
+   * A stunned or kneeling man the player can hop over (kicks-and-parkour plan 3.8): alive, a man (not a boss or a machine,
+   * `hop.maxMass` or lighter), not on fire, not held, not in an execution, not lying flat (that is the stomp's), and one of:
+   * staggered with more than `hop.staggerLeft` to go, dazed, his riot shield kicked open, surrendered or cowering on his knees,
+   * cuffed, or getting up off the floor. Read on the kicker's screen, from this screen's copy.
+   */
+  hoppable(enemy: EnemyInstance): boolean {
+    const e = enemy as Enemy;
+    if (!e.alive || e.isBoss || e.def.machine || e.def.mass > HOP_OVER.maxMass) return false;
+    if (e.burning > 0 || e.carried || e.downed || e.frozen > 0 || e.entrance !== 'none' || e.dying > 0) return false;
+    const s = soldierOf(e);
+    if (s?.executing || s?.collared) return false;
+    if (e.stagger > HOP_OVER.staggerLeft || e.shieldBroken > 0 || e.rising > 0) return true;
+    if (!s) return false;
+    return s.injuries.concussedUntil > this.w.now || s.surrendered || s.fate === 'surrender' || s.corner === 'cower' || s.cuffed;
+  }
+
   /** Knocks a living man flat along `dir` at `speed` m/s (host and solo only); false for a boss, a machine or a held body. */
   knockdown(enemy: EnemyInstance, dir: THREE.Vector3, speed: number): boolean {
     const world = this.ctx.coop?.world;
@@ -1853,6 +1948,7 @@ export class EnemyManager implements EnemySystem {
       this.model.kill(e, t, 'chest', null);
     }
     this.vehicles?.killAll(source);
+    peekStandaloneFrameController(this)?.reset();
   }
 
   /** The Titan's death takes the field with it. */

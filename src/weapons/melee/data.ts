@@ -56,6 +56,8 @@ export interface MeleeSwing {
   killStop: number;
   /** Camera kick, pitch, yaw, roll. */
   kick: readonly [number, number, number];
+  /** Camera lean during the load (the wind-up before `impact`): pitch, yaw, roll, radians. Unset: none. */
+  lean?: readonly [number, number, number];
   fov: number;
   /** The swing's own sound and pitch, on a hit or a miss. */
   sound: string;
@@ -115,14 +117,22 @@ export interface DashDef {
   fov: number;
 }
 
-const SWORD_FEEL = { sound: 'sword_swing' } as const;
+/**
+ * The katana's own swing sounds (docs/proposals/katana-sound.md): its two light cuts a little apart in pitch, the third the
+ * heavy sweep. The other four of key 5 keep theirs.
+ */
+const SWORD_FEEL = [
+  { sound: 'katana_swing_light', pitch: 1.02 },
+  { sound: 'katana_swing_light', pitch: 0.97 },
+  { sound: 'katana_swing_heavy', pitch: 1 },
+] as const;
 
 /** The three swings of the katana keep their first-game timing and damage from SWORD.chain; only the reach is new. */
 const katana: MeleeDef = {
   chain: SWORD.chain.map((s, i) => ({
-    ...SWORD_FEEL,
+    ...SWORD_FEEL[i]!,
     move: s.move, seconds: s.seconds, mult: s.mult, sweep: s.sweep, shake: s.shake, hitStop: s.hitStop, killStop: s.killStop,
-    kick: s.kick, fov: s.fov,
+    kick: s.kick, fov: s.fov, impact: s.impact, lean: s.lean,
     // A blade of 0.86 m on an arm's length, and a step: 2.8 to 3 m to the front of a body, the long flat third the most.
     reach: [2.0, 2.1, 2.2][i]!, arc: [2.0, 2.1, 2.5][i]!, width: 0.5,
   })),
@@ -131,7 +141,7 @@ const katana: MeleeDef = {
   step: 0.8, stepSpeed: 9,
   pointBlank: 0.55,
   type: 'slash', heads: false, slices: true,
-  flesh: 'sword_contact', machine: 'impact_metal', armourSound: 'impact_armor', wall: 'sword_hit2', wallDecal: 'slash', sparks: 12,
+  flesh: 'katana_flesh_hit', machine: 'katana_hit_machine', armourSound: 'katana_hit_armor', wall: 'katana_hit_wall', wallDecal: 'slash', sparks: 12,
 };
 
 export const MELEE: Record<MeleeId, MeleeDef> = {
@@ -223,10 +233,14 @@ export interface KatanaMoveDef {
 /** The katana's specials: the stab on right click, its two dashes and the combo moves (inputs in combo.ts). */
 export const KATANA = {
   dash: { range: 7, from: 7, cone: 0.93, speed: 30, seconds: 0.15, fov: 5 } as DashDef,
-  /** Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. */
+  /**
+   * Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. 0.4 s so a body it kills
+   * stays on the blade a readable 0.25 s before the pull-out (STAB_SINK); the tip still arrives 80 ms after the click, and
+   * `mult` went from 1.2 at 0.26 s to 1.85 to keep the damage per second.
+   */
   stab: {
-    move: 'stab', seconds: 0.26, mult: 1.2, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
-    shake: 0.014, hitStop: 0.045, killStop: 0.08, kick: [-0.01, 0, 0], fov: -2, sound: 'katana_stab',
+    move: 'stab', seconds: 0.4, impact: 0.2, mult: 1.85, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
+    shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0.0035, -0.0044, 0], kick: [-0.0105, 0.0044, 0], fov: -2, sound: 'katana_stab',
   } as MeleeSwing,
   /**
    * A stab in a chain, at a body past the slashes' reach and inside `range` (eye to his front) in the cone: the player dashes
@@ -239,22 +253,22 @@ export const KATANA = {
       name: 'CLEAVE',
       swing: {
         move: 'cleave', seconds: 0.5, impact: 0.36, mult: 2.6, sweep: [0, -1], reach: 2.8, arc: 1.7, width: 0.4, force: 170,
-        shake: 0.06, hitStop: 0.08, killStop: 0.13, kick: [-0.05, 0, 0.004], fov: -3, sound: 'katana_cleave',
+        shake: 0.06, hitStop: 0.08, killStop: 0.13, lean: [0.012, 0, 0], kick: [-0.05, 0, 0.004], fov: -3, sound: 'katana_cleave',
       },
     },
     // Three slashes, then a stab: a full turn, everything around.
     tornado: {
       name: 'TORNADO',
       swing: {
-        move: 'spin', seconds: 0.5, mult: 1.5, sweep: [-1, 0], reach: 2.7, arc: Math.PI * 2, width: 0.75, fling: 130,
-        shake: 0.04, hitStop: 0.05, killStop: 0.09, kick: [0, -0.06, 0.035], fov: 4, sound: 'katana_tornado',
+        move: 'spin', seconds: 0.5, impact: 0.12, mult: 1.5, sweep: [-1, 0], reach: 2.7, arc: Math.PI * 2, width: 0.75, fling: 130,
+        shake: 0.04, hitStop: 0.05, killStop: 0.09, lean: [0, -0.0105, -0.0087], kick: [0, -0.06, 0.035], fov: 4, sound: 'katana_tornado',
       },
     },
     // Two stabs, then a slash: the cut leaves the blade and flies.
     wave: {
       name: 'FLYING SLASH',
       swing: {
-        move: 'wave', seconds: 0.42, impact: 0.12, mult: 1.2, sweep: [-1, 0.06], reach: 2.2, arc: 2.5, width: 0.5,
+        move: 'wave', seconds: 0.42, impact: 0.4, mult: 1.2, sweep: [-1, 0.06], reach: 2.2, arc: 2.5, width: 0.5,
         shake: 0.03, hitStop: 0.04, killStop: 0.07, kick: [-0.012, -0.035, 0.02], fov: 2.5, sound: 'katana_wave',
       },
     },
@@ -262,7 +276,7 @@ export const KATANA = {
     flurry: {
       name: 'FLURRY',
       swing: {
-        move: 'flurry', seconds: 0.55, mult: 0.55, sweep: [0, 1], reach: 3.0, arc: 0.45, width: 0.3, thrust: true, force: 45, fling: 160,
+        move: 'flurry', seconds: 0.55, mult: 0.55, sweep: [0, 1], reach: 3.0, arc: 0.45, width: 0.3, thrust: true, force: 45,
         shake: 0.012, hitStop: 0.022, killStop: 0.06, kick: [-0.004, 0, 0], fov: -1.5, sound: 'katana_stab',
       },
     },
@@ -270,11 +284,93 @@ export const KATANA = {
   /** The flurry's stabs, evenly through its swing. */
   flurryStabs: 6,
   /**
+   * The blade meeting a body (owner, 2026-12-06: "a tiny bit of screen shake every time your blade hits someone"): every
+   * contact, not only a swing's first, on the swinger's screen alone. `shake` is the first game's shake number (Feel.shake:
+   * 0.004 is about 0.002 rad either way, a third of a pistol round's 0.0062 rad kick), `kick` a jolt against the swing's way
+   * across the screen in radians (springs back). Each for a hit, a kill and the cleave. A wall, a deflected round and a
+   * teammate's screen get none of it; the swing's own `shake` on its first contact is kept.
+   */
+  hitShake: { hit: 0.004, kill: 0.008, cleave: 0.02, kick: { hit: 0.002, kill: 0.0035, cleave: 0.006 } },
+  /**
    * The flying slash: a crescent `half` meters either side of its line and `tall` thick, at `speed` out to `range`. It cuts
    * every body it crosses for `mult` of the row's damage, and bursts on the wall it meets.
    */
   wave: { speed: 34, range: 32, half: 1.7, tall: 0.6, mult: 1.6, force: 90, burst: { radius: 3.5, damage: 90 } },
 };
+
+/**
+ * The katana guard's ricochet and explosive-deflection rules (beside `SWORD.windup` in ../data.ts).
+ * Ordinary blocked bullets roll `ricochetChance` (50% ricochet, 50% sliced in half as before). A ricochet rolls
+ * `ricochetAimChance` (35% aimed straight at an eligible live enemy in sight, preferring those in front of the player;
+ * 65% random direction in the forward hemisphere away from the player and clear of allies). Explosive projectiles are
+ * always deflected as live player-team projectiles using the same roll; tank shells always return straight at the tank
+ * that fired them. Active parries (left click while guarding) are governed by `KATANA_PARRY` below.
+ */
+export const KATANA_RICOCHET = {
+  /** Share of ordinary blocked bullets that ricochet instead of being sliced in half. */
+  ricochetChance: 0.5,
+  /** Share of ricochets (and blocked non-tank explosives) sent straight at an eligible enemy rather than a random direction. */
+  ricochetAimChance: 0.35,
+  /** Maximum metres from the cut point to select a live, visible enemy for an aimed ricochet. */
+  aimRange: 40,
+  /** Floor on ricochet ray damage (otherwise inherits the incoming shot's damage). */
+  minDamage: 15,
+  /** Knockback force (N·s) applied by a ricocheted bullet ray. */
+  force: 25,
+  /** Headshot multiplier on a ricocheted bullet ray. */
+  headshotMult: 2,
+  /** Minimum dot(dir, player.forward) for a random ricochet direction so it always leaves away from the player's face. */
+  minForwardDot: 0.1,
+  /** Lateral clearance (m) kept away from live squad allies and co-op teammates when picking a random ricochet direction. */
+  allyClearance: 1.25,
+  /** Maximum sampling attempts to find a random away direction clear of allies. */
+  randomAttempts: 8,
+  /** Minimum launch speed (m/s) for a deflected explosive (e.g. a lobbed grenade) so it flies well clear of the player. */
+  minExplosiveSpeed: 18,
+  /** Minimum fuse seconds left on a deflected timed grenade so it never detonates in the player's face. */
+  minDeflectFuse: 0.85,
+  /** Minimum lifetime seconds given to a deflected explosive so it has time to reach its target or return to a tank. */
+  minDeflectLife: 3.5,
+  /** Gentle steering rate (rad/s) for a returned tank shell locked on to its live shooter tank. */
+  tankReturnTurnRate: 4,
+  /** Existing audio catalog id played softly on a guard ricochet / deflection. */
+  ricochetSound: 'ricochet',
+  /** Volume of the ricochet accent sound. */
+  ricochetVolume: 0.55,
+} as const;
+
+/**
+ * The katana's click-in-guard parry: hold right click to raise the guard (ordinary block), then tap left click with the
+ * right timing to snap-parry every shot about to hit you straight back at the enemy who fired it.
+ */
+export const KATANA_PARRY = {
+  /** Seconds after a left click in guard during which every incoming shot reaching the guard is parried. */
+  parryWindow: 0.2,
+  /** Lookahead seconds at click time: every enemy projectile in flight that would hit the player within this time is parried immediately. */
+  parryLookahead: 0.25,
+  /** Anti-mash cooldown (seconds) applied when a parry click's window ends without parrying any shot. Parrying ≥ 1 shot has no cooldown. */
+  whiffCooldown: 0.4,
+  /** Probability a parried bullet aims at the shooter's head instead of their chest (falls back between head/chest if one is blocked). */
+  parryHeadChance: 0.25,
+  /** Maximum metres from the cut point to pick a fallback live enemy in front of the player when the original shooter is dead or gone. */
+  fallbackRange: 40,
+  /** Search radius (m) around a fire origin when matching an unknown shooter (e.g. co-op guest `hurtIn` with no direct enemy reference). */
+  originMatchRadius: 3,
+  /** Floor on incoming damage before multiplying by `SWORD.windup.parryDamage` (3x). */
+  minDamage: 15,
+  /** Knockback force (N·s) applied by a parried bullet ray. */
+  force: 40,
+  /** Headshot multiplier on a parried bullet ray. */
+  headshotMult: 2,
+  /** Homing steering rate (rad/s) for a parried explosive or tank shell returning straight to its shooter. */
+  homingTurnRate: 8,
+  /** Minimum random playback pitch for the perfect-parry sound so repeated parries stay distinct. */
+  pitchMin: 0.6,
+  /** Maximum random playback pitch for the perfect-parry sound. */
+  pitchMax: 1.6,
+  /** Audio catalog id for the owner-supplied katana perfect-parry sample. */
+  sound: 'katana_perfect_parry',
+} as const;
 
 /**
  * The katana's energy blade (weapons/mods.ts `swordEnergy`): a blade of light on an emitter hilt, so nothing to swing but the
@@ -295,7 +391,7 @@ export const ENERGY = {
   cone: 0.1,
   parry: 2,
   /** The idle hum: a loop, its volume, and its pitch at rest and in a swing. */
-  hum: { id: 'railgun_charge_loop', volume: 0.1, rest: 0.32, swing: 0.5 },
+  hum: { id: 'katana_energy_hum', volume: 0.1, rest: 1, swing: 1.12 },
 } as const;
 
 /** Which of the weapon ids are swung. */

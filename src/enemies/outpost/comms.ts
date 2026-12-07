@@ -14,7 +14,7 @@ import * as THREE from 'three';
 import type { AiWorld } from '../aiWorld';
 import { shout } from '../attacks';
 import { FACTION, NAME_LIST, callName, speakerTag } from './chatter/names';
-import { ChatterMemory, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, rowsFor, type ChatterFacts, type Priority } from './chatter/rules';
+import { ChatterMemory, EXEC_VICTIM, EXEC_WITNESS, RANK, SPEAK_RATE, TIER_OF, URGENT, airtime, lineText, priorityOf, rowsFor, type ChatterFacts, type Priority } from './chatter/rules';
 import { RULES } from './chatter/lines';
 import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
@@ -46,6 +46,8 @@ const KIND_GAP: Partial<Record<CommsKind, number>> = {
   holdStill: 30, hazardWarn: 5, momentSeen: 12, bodiesSeen: 20,
   // Stage 5: the stealth ladder's search running out, a body found, the Office.
   allClear: 20, bodyFound: 3, heardThat: 6,
+  // Executions (stage D): at most one witness reaction every 20 s.
+  [EXEC_WITNESS]: 20,
 };
 const DEFAULT_KIND_GAP = 2.5;
 /**
@@ -218,6 +220,8 @@ export const CHAIN: Partial<Record<CommsKind, Answers>> = {
   dazed: { kind: 'dazedReply', chance: 0.4 },
   cleared: { kind: 'welcomeBack', chance: 0.45 },
   surrender: { kind: 'surrenderSeen', chance: 0.4 },
+  // A frightened man begging not to go near the flamethrower: the leader forces it, and he goes (chatter/fire.ts).
+  fireBeg: { kind: 'fireForce', chance: 0.4, lead: true, then: 'fireGo', thenChance: 0.5, flags: { scared: true } },
   manDown: { kind: 'deathSeenReply', chance: 0.7, prefer: CAST.flat, personal: true, then: 'griefAck', thenChance: 0.35 },
 };
 
@@ -274,6 +278,8 @@ export interface SayWith {
    * screen as he talks). One delivery, by row, so every screen hears it; never queued, so never said twice.
    */
   force?: boolean;
+  /** Only a row not said this match while one is left (rules.ts `fresh`): the wave briefing. */
+  fresh?: boolean;
 }
 
 /**
@@ -315,6 +321,7 @@ export function snapDead(dead: Soldier | DeadSnap, speaker?: Soldier | null): De
 }
 
 interface Talk {
+  kind: CommsKind;
   s: Soldier | null;
   from: number;
   until: number;
@@ -452,6 +459,11 @@ export class Comms {
     this.floor.delete(squad);
   }
 
+  /** Whether a line of this concept is already waiting in the squad queue. */
+  hasPending(kind: CommsKind): boolean {
+    return this.pending.some(p => p.kind === kind);
+  }
+
   /**
    * Whether this man could say a line of this concept now: alive, a voice, not keeping silent, and a row his condition allows
    * (chatter/condition.ts). Conversations ask before casting him; the fixed answers (`CHAIN`) pass over a man who cannot.
@@ -511,8 +523,15 @@ export class Comms {
 
   private cut(key: OutpostSquad | null, talk: Talk): void {
     this.talks.delete(key);
+    if (!talk.s) return;
     const at = Math.floor((this.w.now - talk.from) / SPEAK_RATE);
-    if (at >= talk.text.length || !talk.s) return;
+    if (at >= talk.text.length) {
+      // An execution victim's cut-off clip (e.g. "Oh fu—") can still be playing after its short text's typing time; emit comms:cut while within airtime so voices stop on the kill frame.
+      if (talk.kind === EXEC_VICTIM && this.w.now < talk.until) {
+        this.w.ctx.events.emit('comms:cut', { enemy: talk.s.e, at: talk.text.length, radio: talk.radio });
+      }
+      return;
+    }
     this.w.ctx.events.emit('comms:cut', { enemy: talk.s.e, at, radio: talk.radio });
   }
 
@@ -624,6 +643,7 @@ export class Comms {
     facts.personality = s ? personalityOf(s.voice) : null;
     facts.channel = extra?.channel;
     facts.personal = extra?.personal ?? false;
+    facts.fresh = extra?.fresh ?? false;
     // His pair, if still on his feet in the squad: the crawling man calls him by name.
     // When recorded voice clips are active for garrison troops, only nicknames exist for {dead} and {buddy}; without a nickname, fall back to the plain voiced row.
     const voicesOn = ((w.ctx.hud as { settings?: { voices?: number } } | undefined)?.settings?.voices ?? 1) > 0;
@@ -710,7 +730,7 @@ export class Comms {
     line.why = `${rule.id}  ${why.score} pts, ${why.rivals} tied  ${facts.tier}${facts.role ? ` ${facts.role}` : ''}${flags}  ${rule.priority}`;
     const until = now + airtime(line.text);
     if (rule.radio) this.noteRadio(until);
-    this.talks.set(key, { s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
+    this.talks.set(key, { kind, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: PAIN.has(kind), radio: rule.radio, light: extra?.light === true });
     setReactedInSay(true);
     try {
       w.ctx.events.emit('comms:line', line);
@@ -770,6 +790,11 @@ export class Comms {
   }
 
   /** Nothing said, and why (`refusal`, for a probe). */
+  /** The rule-table row of the last line said (Overtime's net reads its `follow`). */
+  get lastRow(): number {
+    return this.line.row ?? -1;
+  }
+
   private refuse(why: string): number {
     this.refusal = why;
     return -1;
@@ -979,7 +1004,7 @@ export class Comms {
     if (radio) this.noteRadio(until);
     if (s) {
       line.position.copy(s.e.center);
-      this.talks.set(s.squad, { s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
+      this.talks.set(s.squad, { kind: 'order', s, from: now, until, priority: 'tactical', interruptible: true, text, pain: false, radio, light: false });
     } else line.position.copy(w.player.position);
     w.ctx.events.emit('comms:line', line);
   }

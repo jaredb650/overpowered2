@@ -17,6 +17,7 @@ import type { GrenadeReturn, ProjectileSpec, ProjectileTrail } from '../../core/
 import { CATALOG } from '../../audio/catalog';
 import { closestSegmentPoints } from '../../weapons/geometry';
 import { checkTeammateShieldHit } from '../../weapons/shield';
+import { cutFrom, cutPoint, guardCovers } from '../../weapons/melee/deflect';
 import type { WorldContext } from './context';
 import type { PlayerTarget, Targeting } from './targeting';
 import { validVec, type Vec } from './wire';
@@ -68,6 +69,8 @@ const RETURNS: readonly GrenadeReturn[] = ['throw', 'kick', 'slice', 'shot'];
 export const MAX_SHOTS = 16;
 const PLAYER_RADIUS = 0.45;
 const WHIZZ_RADIUS = 3;
+/** Metres from a guest's eye inside which a shot's end may be a cut point their guard made (deflect.ts CUT: 0.6 ahead, 0.25 off, then the screen's middle). */
+const CUT_REACH = 1;
 
 const round = (n: number): number => Math.round(n * 100) / 100;
 const pack = (v: THREE.Vector3): Vec => [round(v.x), round(v.y), round(v.z)];
@@ -102,6 +105,11 @@ export class EnemyFire {
   private readonly c = new THREE.Vector3();
   private readonly shieldDir = new THREE.Vector3();
   private readonly shieldPoint = new THREE.Vector3();
+  /** A katana guard's cut point for the shot at hand, and the line it is worked out on. */
+  private readonly cutAt = new THREE.Vector3();
+  private readonly cutDir = new THREE.Vector3();
+  /** Scratch result for the last `enemyRay` call when a remote teammate's katana guard cut the shot. */
+  private readonly remoteGuard = { hit: false, parry: false, id: '', cut: new THREE.Vector3(), forward: new THREE.Vector3() };
   private readonly spec: ProjectileSpec = { origin: new THREE.Vector3(), velocity: new THREE.Vector3(), kind: 'bullet', team: 'enemy', damage: 0, source: 'coop', cosmetic: true };
   private readonly blast = { radius: 1, damage: 0, kind: 'enemy' as const };
 
@@ -146,6 +154,8 @@ export class EnemyFire {
 
   /** Host: true while an attack that guests play themselves is running its own code. */
   get scoped(): boolean { return this.depth > 0; }
+  /** Host: whether the most recent `enemyRay` call was cut by a remote teammate's katana guard (scratch; read immediately). */
+  get lastRemoteGuard(): Readonly<{ hit: boolean; parry: boolean; id: string; cut: THREE.Vector3; forward: THREE.Vector3 }> { return this.remoteGuard; }
   enter(): void { this.depth++; }
   leave(): void { if (this.depth > 0) this.depth--; }
   /** Host: from here until `take`, enemy shots are gathered instead of sent. */
@@ -166,6 +176,8 @@ export class EnemyFire {
 
   /** Host: an enemy's ray from `from` to `to`. Returns where it stopped on a remote player (or raised teammate shield), or null if it hit none. */
   enemyRay(from: THREE.Vector3, to: THREE.Vector3, damage: number, source: string, trace = true, tracer?: TracerKind, whizz?: string, armorPiercing?: boolean): THREE.Vector3 | null {
+    this.remoteGuard.hit = false;
+    this.remoteGuard.parry = false;
     if (!this.w.hosting) return null;
     const rayDir = this.shieldDir.subVectors(to, from);
     const rayLen = rayDir.length();
@@ -203,7 +215,21 @@ export class EnemyFire {
         shieldBlocked = false;
       }
     }
-    const end = shieldBlocked ? shieldPoint.clone() : target ? from.clone().lerp(to, nearest) : to;
+    let end = shieldBlocked ? shieldPoint.clone() : target ? from.clone().lerp(to, nearest) : to;
+    // A katana's guard cuts the shot in front of its holder's eyes: every screen's tracer ends there, not in the body.
+    if (target && !shieldBlocked && this.katanaCut(target, from, rayDir, end)) {
+      end = this.cutAt.clone();
+      if (target.id !== this.w.session.lobby.you) {
+        const remote = this.w.session.remotes.get(target.id);
+        if (remote) {
+          this.remoteGuard.hit = true;
+          this.remoteGuard.parry = remote.parrying;
+          this.remoteGuard.id = target.id;
+          this.remoteGuard.cut.copy(this.cutAt);
+          this.remoteGuard.forward.copy(remote.forward);
+        }
+      }
+    }
     if (trace) {
       const tr = tracer && tracer !== 'enemy' ? tracer : undefined;
       if (this.shots) {
@@ -218,6 +244,47 @@ export class EnemyFire {
     if (!target || target.id === this.w.session.lobby.you) return null;
     this.targeting.hurt(target.id, { amount: damage, from, type: 'bullet', source });
     return end;
+  }
+
+  /**
+   * Host: true, with the cut point in `cutAt`, when `target`'s katana guard takes this shot. The host's own guard is asked
+   * as Combat.enemyRay asks it (the shot's own line); a teammate's from their pose, on the line from the shooter to their
+   * eye, as their own screen cuts it (targeting.ts `hurtIn`, deflect.ts `cutFrom`). Their screen still decides the block.
+   */
+  private katanaCut(target: PlayerTarget, from: THREE.Vector3, dir: THREE.Vector3, end: THREE.Vector3): boolean {
+    const { ctx, session } = this.w;
+    if (target.id === session.lobby.you) {
+      const w = ctx.weapons;
+      const player = ctx.player;
+      if (w.current !== 'sword' || !w.guarding || (player.parked && player.interceptor !== null)) return false;
+      if (!guardCovers(dir, player.forward, w.fitted?.has('swordEnergy') === true)) return false;
+      cutPoint(end, dir, player.eye, player.forward, this.cutAt);
+      return true;
+    }
+    const remote = session.remotes.get(target.id);
+    if (!remote?.guardUp || remote.watcher.holding !== 'sword') return false;
+    this.cutDir.subVectors(remote.eye, from).normalize();
+    if (!guardCovers(this.cutDir, remote.forward, remote.watcher.has('swordEnergy'))) return false;
+    cutFrom(from, remote.eye, remote.forward, this.cutAt);
+    return true;
+  }
+
+  /**
+   * Guest: a shot the host says ends at me (at my body, or at the cut it foresaw) while my own katana's guard takes it: it
+   * ends at my own cut point, where my sparks and halves are (Combat.deflected from targeting.ts `hurtIn`). Null otherwise.
+   */
+  private ownCut(from: THREE.Vector3, to: THREE.Vector3): THREE.Vector3 | null {
+    const { ctx } = this.w;
+    const player = ctx.player;
+    const w = ctx.weapons;
+    if (!player.alive || w.current !== 'sword' || !w.guarding || (player.parked && player.interceptor !== null)) return null;
+    const eye = player.eye;
+    const atMe = to.distanceToSquared(eye) < CUT_REACH * CUT_REACH
+      || closestSegmentPoints(to, to, player.position, eye).dist2 < PLAYER_RADIUS * PLAYER_RADIUS;
+    if (!atMe) return null;
+    this.cutDir.subVectors(eye, from).normalize();
+    if (!guardCovers(this.cutDir, player.forward, w.fitted?.has('swordEnergy') === true)) return null;
+    return cutFrom(from, eye, player.forward, this.cutAt);
   }
 
   /**
@@ -356,6 +423,8 @@ export class EnemyFire {
   private drawRay(from: THREE.Vector3, to: THREE.Vector3, tracer: string | undefined, whizz: string | undefined): void {
     const { ctx } = this.w;
     this.seen.rays++;
+    // At me, and my katana's guard takes it: it ends where my guard cut it.
+    if (!this.w.hosting) to = this.ownCut(from, to) ?? to;
     ctx.fx.tracer(from, to, TRACERS.includes(tracer as TracerKind) ? tracer as TracerKind : 'enemy');
     // The crack of a round that passed close, as the host's own player hears it.
     const player = ctx.player;

@@ -450,10 +450,14 @@
 /* --- Boss --- */
 
 .boss { display: none; position: absolute; top: 5.8rem; left: 50%; width: 54rem; margin-left: -27rem; }
+.boss.compact { width: 28rem; margin-left: -14rem; }
+.boss.compact .bs-name { font-size: 1.7rem; }
+.boss.compact .bs-bar { height: 1.05rem; }
 .bs-head { display: flex; align-items: flex-end; justify-content: space-between; margin-bottom: 0.2rem; }
 .bs-name { font: 2.4rem/1 var(--display); text-transform: uppercase; text-shadow: var(--edge-big); }
 .bs-limbs { display: flex; gap: 0.25rem; }
 .bs-limb { padding: 0 0.4rem; background: var(--blood); color: #000; font-weight: 800; }
+.bs-limb.dmg { background: var(--amber); color: #000; }
 .bs-limb.gone { background: var(--plate); color: var(--dim); text-decoration: line-through; }
 .bs-bar { position: relative; height: 1.5rem; overflow: hidden; box-shadow: 0 0 0 0.09rem #000; }
 .bs-back, .bs-fill, .bs-lag, .bs-armor { position: absolute; left: 0; top: 0; bottom: 0; width: 100%; transform-origin: 0 50%; }
@@ -461,6 +465,20 @@
 .bs-lag { background: #fff; }
 .bs-fill { background: var(--blood); }
 .bs-armor { top: auto; height: 0.4rem; background: var(--cold); }
+.bs-segs { display: none; gap: 0.42rem; }
+.bs-seg { flex: 1; display: flex; flex-direction: column; gap: 0.16rem; }
+.bs-seg-label {
+  font: 800 0.78rem/1 var(--mono);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(238, 244, 247, 0.62);
+  text-shadow: var(--edge);
+}
+.bs-seg.active .bs-seg-label { color: var(--ink); }
+.bs-seg.broken .bs-seg-label { color: var(--dim); text-decoration: line-through; }
+.bs-seg-track { position: relative; height: 1.35rem; overflow: hidden; box-shadow: 0 0 0 0.09rem #000; }
+.bs-seg.active .bs-seg-track { box-shadow: 0 0 0 0.09rem #000, 0 0 0.45rem rgba(255, 80, 56, 0.45); }
+.bs-seg.broken .bs-seg-track { opacity: 0.48; }
 
 /* --- Banners --- */
 
@@ -514,6 +532,11 @@
 .xh-smart-svg * { fill: none; stroke: #fff; stroke-width: 1.6px; vector-effect: non-scaling-stroke; opacity: 0.8; }
 .xh-smart-svg .rim { stroke: #000; stroke-width: 3.4px; opacity: 0.45; }
 .xh.smart-lock .xh-smart-svg :not(.rim) { stroke: var(--blood); opacity: 1; }
+/* The SPRIG's Auto Sear: full auto's cone, thin and amber (the player's own doing is warm), 70% opaque, no ticks. */
+.xh-sear { position: absolute; pointer-events: none; }
+.xh-sear-svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.xh-sear-svg * { fill: none; stroke: var(--amber); stroke-width: 1.5px; vector-effect: non-scaling-stroke; opacity: 0.7; }
+.xh-sear-svg .rim { stroke: #000; stroke-width: 3px; opacity: 0.35; }
 .xh.smart-lock .xh-reticle .xh-svg * { fill: var(--blood); }
 .xh-twin { position: absolute; left: -11px; top: -11px; width: 22px; height: 22px; pointer-events: none; }
 .xh-twin .xh-svg path { fill: none; stroke: #fff; stroke-width: 1.8; }
@@ -632,6 +655,72 @@
 .bb-t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .bb.scream .bb-t { color: var(--amber); text-transform: uppercase; }
 .bb.radio .bb-box::before { content: 'RADIO'; display: block; margin-bottom: 0.05rem; color: var(--c); font-size: 0.6rem; font-weight: 800; letter-spacing: 0.12em; }
+/* Overtime speaker bubble styles (proposal 2.12d): Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets. */
+.bb.stock-label .bb-box {
+  font-family: var(--mono);
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  border: 0.0625rem dashed rgba(210, 220, 228, 0.55);
+  border-left: 0.25rem solid #b8c4cc;
+  background: rgba(16, 20, 24, 0.94);
+}
+.bb.stock-label .bb-box::before {
+  content: 'STORES // ITEM 9';
+  display: block;
+  margin-bottom: 0.1rem;
+  padding-bottom: 0.08rem;
+  border-bottom: 0.0625rem solid rgba(184, 196, 204, 0.28);
+  color: #b8c4cc;
+  font-size: 0.58rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
+.bb.rank .bb-box {
+  border-left: 0.25rem double var(--c);
+  box-shadow: inset 0 0 0 0.0625rem rgba(255, 255, 255, 0.08);
+}
+.bb.rank .bb-box::before {
+  content: '▲▲ PLATOON';
+  display: block;
+  margin-bottom: 0.08rem;
+  color: var(--c);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+}
+.bb.megaphone .bb-box {
+  border-left: 0.25rem solid var(--amber);
+  border-top: 0.0625rem solid rgba(255, 190, 60, 0.45);
+  border-bottom: 0.0625rem solid rgba(255, 190, 60, 0.45);
+}
+.bb.megaphone .bb-box::before {
+  content: 'MEGAPHONE';
+  display: block;
+  margin-bottom: 0.06rem;
+  color: var(--amber);
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.16em;
+}
+.bb.megaphone .bb-t {
+  color: var(--amber);
+  text-transform: uppercase;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+}
+.bb.quiet .bb-box {
+  border-left: 0.125rem dotted var(--c);
+  background: rgba(12, 16, 20, 0.78);
+  opacity: 0.88;
+}
+.bb.quiet .bb-t {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  opacity: 0.92;
+}
+.bb.floating .bb-box::after { display: none; }
 .bb-warn {
   position: absolute;
   left: 50%;

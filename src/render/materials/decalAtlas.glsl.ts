@@ -278,29 +278,33 @@ void cellCast(vec2 p, uint seed, int v, inout Blood b) {
 }
 
 void cellArc(vec2 p, uint seed, int v, inout Blood b) {
-  // An artery: the stream rises and falls with the heart, so it lands along a wave. Each beat is a heavy splash that
-  // breaks forward into spines; between beats the stream thins to a broken line of drops.
+  // An artery: a continuous undulating wet blood line that tapers smoothly to y = 0 at both ends so consecutive
+  // strokes weld seamlessly, punctuated by heavier beat splashes, forward spines, and peripheral spatter.
   float ph = v == 0 ? 0.6 : 3.4;
-  float amp = v == 0 ? 0.3 : 0.2;
-  float frq = v == 0 ? 3.3 : 4.6;
-  float slope = amp * frq * cos(p.x * frq + ph);
-  float dl = abs(p.y - amp * sin(p.x * frq + ph)) / sqrt(1.0 + slope * slope);
-  float brk = fbm(vec2(p.x * 0.5 + 0.5, 0.3), ivec2(13, 1), 3, seed);
-  wet(b, min(0.07 * (brk - 0.5) - dl + 0.008, 0.88 - abs(p.x)), 0.6, 0.05);
+  float amp = v == 0 ? 0.10 : 0.08;
+  float frq = v == 0 ? 3.2 : 4.2;
+  float endFade = smoothstep(0.90, 0.48, abs(p.x));
+  float yCurve = amp * sin(p.x * frq + ph) * endFade;
+  float slope = amp * frq * cos(p.x * frq + ph) * endFade;
+  float dl = abs(p.y - yCurve) / sqrt(1.0 + slope * slope);
+  float swell = fbm(vec2(p.x * 0.5 + 0.5, 0.3), ivec2(11, 1), 3, seed);
+  float halfW = 0.085 + 0.055 * swell;
+  wet(b, min(halfW - dl, 0.87 - abs(p.x)), 0.84, 0.05);
   int n = v == 0 ? 4 : 5;
   for (int i = 0; i < 5; i++) {
     if (i >= n) break;
     vec2 h = hash2(ivec2(i, 4), seed);
     vec2 h2 = hash2(ivec2(i, 5), seed);
-    float x = -0.72 + float(i) * (1.36 / float(n - 1)) + (h.x - 0.5) * 0.12;
-    vec2 c = vec2(x, amp * sin(x * frq + ph));
-    float r = 0.07 + 0.09 * h.y * h.y + (i == 1 ? 0.04 : 0.0);
-    vec2 q = vec2((p.x - c.x) / (1.25 + 0.4 * h2.x), p.y - c.y);
-    wet(b, bRound(q, vec2(0.0), r, 0.16, 11, 0.2, 1.0, seed + uint(i) * 3u + 9u), 1.0, 0.1);
-    wet(b, spines(p, c, 26, r * 0.9, r * (2.6 + 1.6 * h2.y), 0.02, 1.5, 0.7, BX, 0.0, 0.75, seed + uint(i) * 7u + 20u), 0.7, 0.05);
-    spatter(b, p, c, c + vec2(r * 1.6, 0.0), vec2(r * 3.6, r * 2.4), 0.0, 22, 0.55, 0.02, 2.2, BX, 0.0, 0.9, seed + uint(i) + 30u);
+    float x = -0.72 + float(i) * (1.44 / float(n - 1)) + (h.x - 0.5) * 0.10;
+    float ef = smoothstep(0.90, 0.48, abs(x));
+    vec2 c = vec2(x, amp * sin(x * frq + ph) * ef);
+    float r = 0.095 + 0.075 * h.y * h.y + (i == 1 ? 0.035 : 0.0);
+    vec2 q = vec2((p.x - c.x) / (1.3 + 0.35 * h2.x), p.y - c.y);
+    wet(b, bRound(q, vec2(0.0), r, 0.16, 11, 0.18, 1.0, seed + uint(i) * 3u + 9u), 1.0, 0.1);
+    wet(b, spines(p, c, 24, r * 0.85, r * (2.2 + 1.4 * h2.y), 0.02, 1.5, 0.65, BX, 0.0, 0.75, seed + uint(i) * 7u + 20u), 0.7, 0.05);
+    spatter(b, p, c, c + vec2(r * 1.4, 0.0), vec2(r * 3.2, r * 2.2), 0.0, 20, 0.5, 0.02, 2.2, BX, 0.0, 0.9, seed + uint(i) + 30u);
   }
-  spatter(b, p, vec2(-3.0, 0.0), vec2(0.0), vec2(0.93, amp + 0.3), 0.0, 14, 0.2, 0.03, 1.9, BX, 0.0, 0.0, seed + 6u);
+  spatter(b, p, vec2(-3.0, 0.0), vec2(0.0), vec2(0.92, amp + 0.28), 0.0, 14, 0.22, 0.028, 1.9, BX, 0.0, 0.0, seed + 6u);
 }
 
 void cellTrail(vec2 p, uint seed, int v, inout Blood b) {

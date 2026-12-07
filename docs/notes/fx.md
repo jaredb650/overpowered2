@@ -46,8 +46,9 @@ The one layer that is not a ring: `hose` (`layers/hose.ts`), the Kiln's napalm s
 
 Faceted chips stay for explosions. The 20 yellow headshot chips and their flash were removed on 2026-11-13, from Combat and from `headBurst`: a head kill is a small red mist (`bloodMist`) and the 2D `headshot_puff`. Blood left that language: on the night map, a chunky opaque red chip at 1.08 reads as confetti and glows.
 
-- **A record is a strand.** The vertex shader walks a ribbon back along the drop's own path, head at `age`, tail `trail` seconds behind, so one instance is a curved arc that gravity bends. The fragment shader rounds the head, tapers the tail and pinches it into beads. Detail comes from the shader and the stains, not from count.
-- **Lit by the scene.** `layers/blood.ts` is a patched `MeshStandardMaterial`, so it gets the light volume, moon shadow, dynamic lights and fog. Red under this map's cyan light would be black, so strands and blood decals take their brightness from the light and keep their own hue (`uLift`, and `opTint` in `Decals.ts`). Blood still goes dark in the dark and lights up in a flash. Output is capped at 0.5 because the bloom's soft knee starts at 0.55.
+- **A record is a strand.** The vertex shader walks a ribbon back along the drop's own path, head at `age`, tail `trail` seconds behind, so one instance is a curved arc that gravity bends. Detail comes from the shader and the stains, not from count.
+- **Small blood spurts overhaul (2026-12-06, `layers/blood.ts`, `recipes/blood.ts`, `palette.ts`).** Ordinary hits (`bloodHit`, `drops`, `bloodDrip`) use darker venous blood (`BLOOD.venous = { r: 0.052, g: 0.0011, b: 0.0018 }`, `BLOOD_TONE = { venous: 0.06, wound: 0.22, arterial: 1 }`) while `BLOOD.arterial` and arterial jets (`bloodJet`, headshots, limb/torso blowouts, gibs) stay brighter arterial red. Each `bloodHit` emits 8 strands + 1 mist (9 records, unchanged): 1–2 fat slow drops (`half` 21–27 mm, nearly black-red, land close), 1–2 medium strands (8.5–13.5 mm), and 5 fine specks (1.7–2.4 mm, 62.5% of strands, width ratio ≥ 8.75, short 7–15 ms trails) that whip further out on a cheap fine shader path (`half <= FINE_HALF_MAX = 0.0045`, skipping wobble, dome normal roll, and wet glint). Per-strand tone (`strandTone` + `fract(seed * 17.31)` jitter) skews fat drops darker and fine specks a touch brighter, with optical-depth edge transmission on fat drops. With zero new attributes or varyings (`vLook.w` carries `bFatness` on strands), each medium/fat strand picks one of four shapes from `fract(aF.w) * 4.0` (`strandShape`): `round` (no tail), `teardrop` (short tail), `beaded` (2–4 decaying surface-tension beads), or `satellite` (leading drop plus smaller trailing droplet). Fat drops squash and stretch ±11–15% in flight on an age/seed sine. `FRAG_LIMIT` caps only the body colour (`vec3(0.45, 0.08, 0.08)`), then adds a tight post-cap specular glint (`bGlint`, `s128 + s64`, capped at `vec3(0.64, 0.48, 0.50)`) so lit fat drops catch a tiny pale pinkish-white highlight (`G, B >= 0.25`) without bloom blowout. Tests in `src/fx/layers/blood.test.ts`; 30 hits/s GPU-synced cost at 1440x900 dpr 2: 241 draw calls (unchanged), emit 0.030 ms vs 0.057 ms before, render+GPU 7.13 ms avg / 8.9 ms p95 vs 7.92 ms avg / 14.6 ms p95 before.
+- **Lit by the scene.** `layers/blood.ts` is a patched `MeshStandardMaterial`, so it gets the light volume, moon shadow, dynamic lights and fog. Red under this map's cyan light would be black, so strands and blood decals take their brightness from the light and keep their own hue (`uLift`, and `opTint` in `Decals.ts`). Blood still goes dark in the dark and lights up in a flash. Body output is capped under 0.5 because the bloom's soft knee starts at 0.55; only the pinpoint wet glint on lit fat drops is added after the cap.
 - **Heavy, not floaty.** Linear drag, closed form, gravity -14. Fine strands stall and drop, fat drops carry. `bloodJet` is one push of the heart in a single call: pulses with later birth times, each weaker, then two fat drops. `intensity` is pressure, not count, because gore fires three `bloodJet(.., 2)` on every gib.
 - **Tight, not a burst.** Speed varies along the axis, about 5:1 against sideways jitter. Every other strand breaks off as a stretched drop, or a burst reads as a fan of needles.
 - **Landing is exact.** `BloodLayer.add` solves when a strand reaches the floor or the wall ahead (one `floorAt` and one `wallAlong` ray per burst) and `StainQueue` books a `decals.splat` for that moment, with the real velocity. What you see land is what leaves the mark. The head sticks and the rest of the strand runs into it.
@@ -161,6 +162,8 @@ fx.bloodDrip?(pos, velocity?, size?)         // one drop that lands as a small s
 fx.bloodPuff?(pos, dir, weight?, scale?)     // the impact puff of a round on flesh; see The impact puff
 fx.heatShimmer(pos, radius, seconds)
 fx.burst?.(pos, normal, scale?)              // a 20 mm round going off: see below. Optional on the contract
+fx.kneeTrail?(target)                        // flying-knee condensation trail, sonic rings and smoke wisps; see below
+fx.kneeTrailStop?(target)                    // stops new emission on wall splat; already-drawn trail fades naturally
 fx.muzzleFlash(pos, dir, kind, view?)
 ```
 
@@ -312,6 +315,7 @@ blasts have one is `SHOCK_WALLS`:
 | `thermoRocket` (the Rocket's thermobaric round) | 46 m/s | 1.75 radii | yes: `EXPLOSIONS.thermoRocket.wave`, same speed (a test holds the two together) |
 | `thermobaric` (the planes' fuel-air bomb, and every other caller of that recipe) | 95 m/s | 1.9 radii | yes where the blast goes through `Combat.explode`; the fireball is as it was |
 | `howitzer` (every 105 mm shell) | 120 m/s | 1.5 radii, at half strength | no: drawn only, the 105's damage and throw are of the frame it lands |
+| `kneeBoom` (`KNEE_BOOM`, every flying-knee hit) | ease-out (`addEaseOut`, 0 → 2.25 m radius / 4.5 m across in 0.12 s, fades out by 0.25 s) | 2.25 m radius, refraction 1.2, warmth 0.2, crisp thin cold-white rim | no: visual only; adds 2 floor dust rings when contact is within 1.2 m of the floor; layered over `kickBurst` |
 
 **The 105 as artillery (`howitzer`).** It was a rolling orange fireball with lingering flames. It is a shell landing now: the
 white core flash, a fireball 0.3 of the radius that is gone in a fifth of a second, few hot chips, then the ground thrown up
@@ -465,6 +469,69 @@ the new one is one record a shot). Frame time 16.7 ms in every case (vsync-bound
 average, 16.8 worst, either build.
 
 
+
+## The hard kick's impact burst (2026-12-06)
+
+`recipes/kickBurst.ts`, `fx.kickBurst(point, dir, speed)`: a really hard kick landing on a man (which kicks:
+`weapons/melee/kickBurst.ts`; docs/notes/weapons.md, "Kick kills and the hard-kick burst"). All cold grey and white, no blood:
+a pale pop at the contact (0.2 s), 9 knots of dust blown on along the throw in a narrow cone and braked hard (9 m/s, 0.55 s), a
+ring of air square to the throw on the `waves` ring (radius 0.75 m at 18 m/s, eased out in 0.12 s, band 0.14, alpha 0.55), and
+8 bits of grit on along the throw falling to the floor. Sized by the throw speed: `speed / 18` clamped 0.7 to 1.5, on the dust,
+the ring's radius and the grit's count and speed. At most 20 records a burst (`KICK_BURST_RECORDS`), 4 bursts a frame and 8
+alive (`KICK_BURST_PER_FRAME`, `KICK_BURST_CAP`, a burst lives 0.8 s); past either it draws nothing. Nothing allocated per call.
+Tests: `recipes/kickBurst.test.ts`.
+
+## The flying-knee flight trail (2026-12-06)
+
+`recipes/kneeTrail.ts`, `fx.kneeTrail(target)` / `fx.kneeTrailStop(target)` (plus `fx.kneeTrailStats?.()` for probes):
+a supersonic body tracer following a trooper launched at **150 m/s** by a flying knee (lethal or non-lethal;
+`enemies/damage.ts`, `enemies/kickKills.ts`, `weapons/melee/kickFlight.ts`). Reuses the long-barrel rifle round look from
+`recipes/supersonic.ts` (`SUPERSONIC.scoutLong`: bright bolt + torn air wake + `ShimmerLayer.tube` air bending) scaled up
+for a ~0.3–0.5 m human body at 150 m/s instead of a flat ribbon, with subtle shock rings and tiny grey smoke wisps.
+Pooled at 8 simultaneous slots (`KNEE_TRAIL.slots`), zero per-frame allocations:
+
+1. **Body-riding bolt + hot nose (`core.lines.bolt`, `SUPERSONIC.scoutLong.bolt` & `nose`):** drawn every frame directly ON
+   his pelvis/torso, sampling backward along his recorded curved path (`192` points/slot ring buffer, curves included). Bolt
+   half-width `0.16 m` (~`0.32 m` across, tapering down a speed-scaled tail up to `18 m`), hot nose half-width `0.23 m`
+   (~`0.46 m` across, up to `2.8 m`), flickering frame to frame with a 1 ms hold epsilon (`BOLT_FRAME_EPS = 1e-3`, via
+   optional `life` parameter on `LineLayer.bolt`) so it stays frozen on pause and never stacks across consecutive frames.
+2. **Torn air wake (`core.vapor.add`, `VaporLayer` with `VAPOR_CAP = 256`):** chained curved chords flushed every `1.5 m`
+   (`segmentStep`) or `0.05 s` (`segmentMaxDt`) and on impact/stop. Passes continuous arc length in `aH.w` (`sOffset = segS + 0.001`)
+   so `VaporLayer` feathers only at the launch origin and uses broader spatial wave frequency (`0.42x`) on chained body wakes
+   (unchained rifle wakes with `sOffset = 0` are bit-for-bit unchanged). Fresh half-width `0.18 m` (`~0.36 m` across)
+   blooming ~3x into frayed cold grey-blue wisps over `vaporLinger = 0.72 s` (`vaporWander = 0.13`, `vaporAlpha = 0.50`,
+   scaled warm chase `VAPOR_HEAT = hot(0xffe8c8, 0.55)`).
+3. **Air-bending shimmer (`core.shimmer.tube`):** refracting wake sleeve along the same curved chords (`shimmerRadius = 0.24 m`,
+   `shimmerLinger = 0.38 s`, `shimmerStrength = 0.20`, open flag `0` on chord 0 then `1`), scaled inversely with radius so
+   displacement (`r * strength ≈ 0.048 m`) bends the scene like `scoutLong` without distorting the bolt into a sawtooth.
+4. **Shock rings (`core.waves` + `core.shimmer.hoop`):** thin Gaussian translucent sonic pulses (`layers/rings.ts` soft-sonic
+   mode via negative `aS.w`) perpendicular to flight while speed > 30 m/s (`ringMinSpeed`), spaced by
+   `kneeRingSpacing(speed) = max(3.5, speed * 0.11)` (~16.5 m apart at 150 m/s so the max 5 rings spread across ~73 m / ~0.5 s).
+   Expands from 0.4 m to 1.6 m diameter in 0.20 s with peak opacity 0.28 (`≤ 0.35`), cold `hot(0xc6dcf0, 0.50)`, paired with
+   `shimmer.hoop`.
+5. **Smoke trail (`core.smoke`, `Lit`):** tiny cold grey wisps (`hot(0x7c8b9c, 0.42)`, `0.11–0.15 m` → `0.19–0.25 m` across)
+   shed every 0.34 m (~3/m, `smokeMaxPerFrame = 10` so density holds at 150 m/s), drifting and fading over `0.90–1.15 s` at
+   peak opacity 0.22 (`≤ 0.25`).
+
+**Rules & co-op:** waits while `ctx.time.scale <= 0.05` (the 1% slow-mo hold) so nothing emits before release; in co-op
+(no hold) emission begins on contact. Tracks `char.pelvis` / `char.torso` on world time (`ctx.time.dt`) and switches to the
+severed torso (`gore:limb` with chest mask) if waist-split mid-flight. Stops emitting when smoothed speed drops under 10 m/s
+(`stopSpeed`), on first hard impact (`kneeTrailStop`), or after 1.5 s (`maxFlight`), whichever first; already-emitted torn
+wake, shimmer, rings, and smoke fade naturally on the GPU. Co-op guests drive the same pool locally from existing `hit`/`kill`
+(`source === 'flyingKnee'`) and `ksplat`/`wallSplat` events with no new network messages.
+
+**First-decal black-frame fix (`src/render/Renderer.ts` `resize()`):** `decalTarget` aliases `sceneTarget.texture` and
+`hdrColorOnly` aliases `hdrTarget.texture`. Pre-initializing both in `resize()` via `initRenderTarget(...)` prevents Three.js
+r187 from lazily allocating `decalTarget` (`texImage2D(..., null)`) on the frame the first wall-splat decal appears, which
+previously wiped the rendered world colour buffer to black for 1–2 frames right as the 1% slow-mo released (`wall.mp4`
+global minimum `signalstats` YAVG improved from **32.44** pre-fix to **81.55** post-fix with zero black frames).
+
+**Measured (1440×900 dpr 2, 60 fps clips at 150 m/s):** launch speed **151.7 m/s**, distance flown **323–385 m** on Proving
+Ground runway; visible wake length **50.25 m** at 0.3 s after release (3 rings, 147 smoke wisps; peak **98.74 m** at 0.65 s,
+60 bolts / 60 vapor chords / 60 shimmer tubes, all 5 rings, 429 wisps before ground impact at 1.0 s; **60.0 fps**,
+`longestGapMs: 16.7 ms`, flight median **16.6 ms** vs pre-kick **16.6 ms**); 4 m wall scene stops cleanly at 0.02 s on wall
+splat with zero tunnelling and zero black frames (59.8 fps).
+Tests: `src/fx/recipes/kneeTrail.test.ts` and `src/weapons/melee/knee150.test.ts`.
 
 ## The Mattock slug's world impact (2026-12-04)
 

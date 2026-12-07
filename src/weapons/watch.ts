@@ -15,22 +15,27 @@
  * The wire is src/net/world/remoteFire.ts; the friend's body is src/net/remote.ts (`Shooter`).
  */
 import * as THREE from 'three';
-import { CG, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type LoopHandle, type PlayOptions, type SlashKind } from '../core/contracts';
 import type { EnemyInstance, FireKind, FireNote, MeleeFx, ModId, ProjectileSpec, ShotSpec, WeaponId, WeaponModifiers } from '../core/gameplay';
 import { lookup } from '../audio/catalog';
-import { SeededRandom, randomInSpread } from '../core/math';
+import { SeededRandom, randomInConeExact, randomInSpread } from '../core/math';
 import type { Combat } from './Combat';
 import { BELLOWS, LAUNCHER, OICW_LAUNCHER, SLOT8_OLD, TUNING, WEAPONS, shellReloadPlan, type SoundLayer, type WeaponDef } from './data';
 import { FRIEND_EVERY } from './Flames';
 import { streamOf } from './kilnMods';
 import { Lance, type LanceHolder, type LanceHost, type LanceShot } from './lance';
 import { MODS, moddedDef } from './mods';
-import { ENERGY } from './melee/data';
+import { ENERGY, KATANA_RICOCHET } from './melee/data';
+import { KICK_RULES } from './melee/kickData';
+import { deflectFx } from './melee/show';
+import { FLURRY_SINK, StabHold, pullFx, stabCorpseAt, stabLivingAt } from './melee/stabSink';
 import { Raufoss } from './raufoss';
 import { Bellows } from './bellows';
 import { Harpoon } from './harpoon';
 import { backblast, fillShot } from './shot';
 import { flashBurst, slugWave } from './mattockFire';
+import { AUGER } from './auger';
+import { AUGER_WATCHED, augerWave } from './augerFire';
 import { RoundPacer } from './trommelSound';
 import { spinupOffset } from '../audio/minigun';
 
@@ -75,8 +80,14 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   howitzer: { kind: 'projectile', sees: 'the 105 mm shell tearing through the air with supersonic vapor rings, rear venturi backblast, and a massive finisher detonation' },
   sabot: { kind: 'rounds', sees: 'the dart and its vapour wake, through walls and bodies with exit marks; Raufoss bursts and pellets when fitted' },
   awl: { kind: 'rounds', sees: 'the round and its wake, through cover' },
+  furrow: { kind: 'rounds', sees: 'the round and its wake, through bodies and cover; a bayonet stab or charge as a swing on their body with its sound, and the charge\'s dash streaks' },
+  auger: { kind: 'rounds', sees: 'the fat amber tracer through up to two bodies or 1.2 m of cover, the side-blast flash, the heavy impact where it stops, and a cone of fragment tracers out of every body and wall it leaves; the cannon case; men beside its line stagger (the host\'s)' },
   autocannon: { kind: 'projectile', sees: 'the shell in flight with its rings; a flak shell bursts in the air with its ring, sparks and fragment tracers' },
-  sword: { kind: 'melee', sees: 'the swing on their body and the slash at their blade; the energy blade glows and zaps' },
+  sword: {
+    kind: 'melee',
+    sees: 'the swing on their body and the slash at their blade, heard as they hear it; the guard held up before their face; each '
+      + 'shot it cuts: sparks, the two halves and the ring of steel at the cut; the energy blade glows and hums',
+  },
   knife: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   crowbar: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
   shovel: { kind: 'melee', sees: 'the swing on their body and the slash at their blade' },
@@ -86,6 +97,7 @@ export const REMOTE_FX: Readonly<Record<WeaponId, RemoteRow>> = {
   ultramag: { kind: 'rounds', sees: BULLET },
   autoraffica: { kind: 'rounds', sees: `${BULLET}; a smart round goes to the head it locked` },
   tacker: { kind: 'rounds', sees: `${BULLET}; its own report (tacker_shot, tacker_suppressed_shot through the can)` },
+  sprig: { kind: 'rounds', sees: `${BULLET}; with the Auto Sear in full auto, the big star flash and every round scattered inside the shooter's cone, from the same seed` },
   lance: { kind: 'lance', sees: 'the rail with its bolt and a plasma burst at each body; the charged beam (column, sheath, shell, end sparks, scorch, light, its loop heard from the gun); the ball and the giant ball in flight and going off' },
   buzzsaw: { kind: 'rounds', sees: 'every 7.62 mm round and its burst where it lands, the barrage heard from their gun' },
   piledriver: { kind: 'rounds', sees: `${BULLET}, through walls with exit craters; Raufoss bursts when loaded` },
@@ -236,6 +248,11 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   rivetLam: { look: 'rate', sees: 'the faster rate only' }, rivetComp: { look: 'rate', sees: 'the faster rate only' },
   mglTrigger: { look: 'rate', sees: 'the faster rate only' },
   awlBolt: { look: 'rate', sees: 'the faster bolt only' },
+  furrowBayonet: { look: 'blade', sees: 'their stab and their charge: the swing on their body, its sound, the dash streaks' },
+  furrowScope: { look: 'none', sees: SIGHT },
+  furrowSawn: { look: 'report', sees: 'the short barrel\'s bigger flash and louder report' },
+  furrowLong: { look: 'round', sees: 'the fast round\'s wake' },
+  furrowAp: { look: 'round', sees: AP }, furrowHp: { look: 'round', sees: AP }, furrowPlusP: { look: 'round', sees: AP },
   shotgunBolt: { look: 'rate', sees: 'the faster pump cycle only' },
   bodkinBurst5: { look: 'rate', sees: 'five darts per burst instead of three' },
   bodkinAuto: { look: 'rate', sees: 'continuous full-auto dart streams instead of bursts' },
@@ -249,6 +266,13 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   smgStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
   tackerStock: { look: 'none', sees: 'less climb, a longer held-breath zoom and a steadier hold: nothing a watcher sees' },
   tackerComp: { look: 'none', sees: 'less climb and kick: nothing a watcher sees' },
+  sprigSear: { look: 'rate', sees: 'full auto at 1,200 a minute, the big flash, and rounds scattered in the cone the shooter used (angle and seed are on the fire note)' },
+  sprigCan: { look: 'report', sees: 'the suppressed Sprig report and the small dim flash' },
+  sprigDot: { look: 'none', sees: SIGHT }, sprigMag: { look: 'none', sees: MAG }, sprigMagwell: { look: 'none', sees: MAGWELL },
+  sprigAp: { look: 'round', sees: AP }, sprigHp: { look: 'round', sees: AP }, sprigPlusP: { look: 'round', sees: AP },
+  sprigLight: { look: 'light', sees: LIGHT }, sprigAkimbo: { look: 'second gun', sees: AKIMBO }, sprigShield: { look: 'second gun', sees: SHIELD },
+  sprigComp: { look: 'none', sees: 'less climb, kick and cone growth: nothing a watcher sees' },
+  sprigLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   tackerLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
   flailStock: { look: 'none', sees: 'a longer held-breath zoom: nothing a watcher sees' },
   billhookLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
@@ -296,6 +320,11 @@ export const REMOTE_MODS: Readonly<Record<ModId, { look: ModLook; sees: string }
   mattockDot: { look: 'none', sees: SIGHT },
   mattockLight: { look: 'light', sees: LIGHT },
   mattockLam: { look: 'none', sees: 'a laser sight and faster aim: nothing a watcher sees' },
+  augerScope: { look: 'none', sees: SIGHT },
+  augerBipod: { look: 'rate', sees: 'the faster rate while they stand still' },
+  augerTungsten: { look: 'round', sees: 'the blue-white tracer, further through cover, fewer fragments at each exit' },
+  augerScab: { look: 'round', sees: 'the round stopping on cover and the wide fragment spray off the far face' },
+  augerCrank: { look: 'none', sees: 'a geared crank: the reload gesture is shorter' },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -311,6 +340,8 @@ export interface Shooter extends LanceHolder {
   /** Their muzzle in the world: the gun in the right hand, or the one in the left (akimbo). */
   muzzle(out: THREE.Vector3, left?: boolean): THREE.Vector3;
   gesture(kind: Gesture): void;
+  /** Their katana's guard is up: the blade held before the face for `seconds` more. Optional for stand-in bodies. */
+  guard?(seconds: number): void;
   /** Which of the friends they are, 1 to 3: their own strand of the napalm hose, their own light. */
   readonly seat: number;
 }
@@ -325,6 +356,8 @@ export interface Doing {
   charge: boolean;
   ball: boolean;
   shield?: boolean;
+  /** The katana's guard is up (pose.ts DOING.guard). */
+  guard?: boolean;
 }
 
 /** A friend's perks are not known here, and their look is the shooter's own to send: every round is filled plain. */
@@ -352,7 +385,12 @@ export const FRIEND_TORCH = { color: 0xfff1dc, candela: 140, decay: 1, range: 30
 /** What a watcher counted, by kind, since the page loaded: for the browser proofs (tools/scripts/coop-fx-matrix.mjs). */
 export const WATCHED = {
   shots: 0, rays: 0, slugWaves: 0, flashes: 0, casings: 0, sounds: 0, projectiles: 0, rails: 0, beams: 0, balls: 0, giants: 0, beamStops: 0, giantLands: 0,
-  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
+  /** The AUGER's: cones of fragments drawn for a friend's round (augerFire.ts counts them), and the host's crack for a guest's round. */
+  get spall(): number { return AUGER_WATCHED.spall; },
+  augerWaves: 0,
+  raufoss: 0, flashBursts: 0, hose: 0, globs: 0, punts: 0, grabs: 0, swings: 0, slashes: 0, meleeFx: 0, deflects: 0, stabHolds: 0, pulls: 0, stabHeld: 0, corpseStabs: 0, guards: 0,
+  /** Friends' kicks heard (`melee:fx` kind `kick`), and the dead bodies and limbs those kicks threw on this screen. */
+  kicks: 0, kickPunts: 0, kickBursts: 0, reloads: 0, stims: 0, lasers: 0, lights: 0, whines: 0, perkTracers: 0, last: '' as string,
 };
 
 export class Watcher {
@@ -390,8 +428,24 @@ export class Watcher {
   /** Their Bellows: its pulses, its beam, and this screen's copy of what it carries. */
   private bellows: Bellows | null = null;
   private harpoon: Harpoon | null = null;
+  /** Their stab's kill held on their blade until their pull-out (melee/stabSink.ts). */
+  private stabHold: StabHold | null = null;
+  /** Their flurry's stabs into the body they hold that came before this screen's hold found it (`stab`), at most twelve. */
+  private readonly stabsWaiting = Array.from({ length: 12 }, () => ({ a: new THREE.Vector3(), b: new THREE.Vector3(), x: 0, y: 0 }));
+  private stabsWaitingN = 0;
+
+  /** The stabs that waited go into the held body (or, `any`, wherever their line finds a body). */
+  private stabsIn(any: boolean): void {
+    const body = this.stabHold?.heldBody ?? null;
+    if (!body && !any) return;
+    for (let i = 0; i < this.stabsWaitingN; i++) {
+      const s = this.stabsWaiting[i]!;
+      if (stabCorpseAt(this.ctx, s.a, s.b, s.x, Math.round(s.y), body ?? undefined)) WATCHED.corpseStabs++;
+    }
+    this.stabsWaitingN = 0;
+  }
   /** What their pose last said they were doing, to tell a start from more of the same. */
-  private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false };
+  private readonly was: Doing = { stim: false, laser: false, charge: false, ball: false, guard: false };
   /** Their weapon light: one of the session's spotlights (net/remote.ts hands it over), dark unless their gun has one fitted. */
   torch: THREE.SpotLight | null = null;
   /** A hand-cycled gun's shell, still in the chamber: seconds until the pump throws it, and its kind. */
@@ -404,6 +458,10 @@ export class Watcher {
   private readonly speed = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx, private readonly shooter: Shooter) {}
+
+  /** On the host: the bodies its own kick tracker follows, which a friend's kick leaves alone (see `kick`). */
+  private readonly spareKicked = (char: CharacterInstance, handle: unknown): boolean =>
+    this.ctx.weapons?.kickWatches?.(char, handle) === true;
 
   private get combat(): Combat {
     return this.ctx.combat as Combat;
@@ -473,7 +531,9 @@ export class Watcher {
     }
     const kind = REMOTE_FX[weapon].kind;
     if (kind === 'melee' || kind === 'hose' || kind === 'lance' || kind === 'bellows') return;
-    this.feedback(def, note.left, note.barrel);
+    // The SPRIG's Auto Sear in full auto: the only cone on a row with `sear` is full auto's (it never rests at 0), so the
+    // note's cone says which mode they fired in.
+    this.feedback(def, note.left, note.barrel, def.sear !== undefined && note.cone > 0);
     if (weapon === 'gaff') {
       const at = s.muzzle(this.muzzleAt, note.left);
       const h = (this.harpoon ??= new Harpoon(this.ctx));
@@ -494,6 +554,8 @@ export class Watcher {
     const combat = this.combat;
     const shot = fillShot(this.shot, def, def.damage, PLAIN, this.muzzleAt);
     shot.gib = false;
+    // The AUGER's fragment cones, from the shooter's seed (Combat.fireRay throws them; drawn here, they strike nobody).
+    shot.spallSeed = note.seed;
     // A perk's tracer is the shooter's to say (their perks are not known here): Hellfire, Bloodthirst, Berserk.
     if (note.tracer) { shot.tracer = note.tracer; WATCHED.perkTracers++; }
     // A scatter of barrels together (the Deuce): each barrel past the first is heard an echo late, as the shooter hears it.
@@ -511,7 +573,12 @@ export class Watcher {
     try {
       for (let i = 0; i < note.rays; i++) {
         // The pattern's shape is the shooter's row's (the duckbill's flat fan), from the mods their kit sent.
-        const d = note.cone > 0 ? randomInSpread(dir, note.cone, def.ellipse, this.dir, random) : dir;
+        // One round with a cone and no seed came off the wire already drawn (the SPRIG's full auto): it goes where it was told.
+        const drawn = note.rays === 1 && note.seed === 0;
+        // A seeded Auto Sear round is drawn as the shooter drew it: exactly inside its cone (Weapons.ts, core/math.ts).
+        const d = note.cone > 0 && !drawn
+          ? (def.sear ? randomInConeExact(dir, note.cone, this.dir, random) : randomInSpread(dir, note.cone, def.ellipse, this.dir, random))
+          : dir;
         if (raufoss) {
           (this.raufoss ??= new Raufoss(this.ctx, combat)).fire(origin, d, shot);
           WATCHED.raufoss++;
@@ -527,6 +594,11 @@ export class Watcher {
             WATCHED.slugWaves++;
             slugWave(this.ctx, origin, res.end, d, this.found);
           }
+          // A teammate's AUGER: the crack beside its path is the host's to give (augerFire.ts `augerWave`).
+          if (def.spall && this.ctx.coop?.hosting) {
+            WATCHED.augerWaves++;
+            augerWave(this.ctx, origin, res.end, this.found);
+          }
         }
         WATCHED.rays++;
       }
@@ -536,7 +608,7 @@ export class Watcher {
   }
 
   /** The frame-of-the-shot beats a watcher gets: the flash at their muzzle, the report from it, brass, and the body's kick. */
-  private feedback(def: WeaponDef, left: boolean, barrel: number): void {
+  private feedback(def: WeaponDef, left: boolean, barrel: number, searAuto = false): void {
     const { fx } = this.ctx;
     const s = this.shooter;
     const at = s.muzzle(this.muzzleAt, left);
@@ -544,10 +616,16 @@ export class Watcher {
       const right = this.v.crossVectors(s.forward, UP).normalize();
       at.addScaledVector(right, 0.11).addScaledVector(UP, 0.05);
     }
-    fx.muzzleFlash(at, s.forward, def.muzzle);
+    const sear = searAuto ? def.sear : undefined;
+    fx.muzzleFlash(at, s.forward, sear && def.muzzle !== 'suppressed' ? sear.muzzle : def.muzzle);
     if (def.load === 'dragon') fx.dragonBreath?.(at, s.forward);
     WATCHED.flashes++;
-    this.layers(def.sounds);
+    if (sear) this.searLayers(def, sear);
+    else this.layers(def.sounds);
+    if (def.spall) {
+      this.say(AUGER.clank.id, REPORT, AUGER.clank.pitch, AUGER.clank.delay, 0.03);
+      this.say(AUGER.shellEject.id, REPORT, AUGER.shellEject.pitch, AUGER.shellEject.delay, 0.04);
+    }
     if (def.mode === 'spin') this.rattle(def);
     if (def.cycleFoley) {
       // A hand-cycled gun: the pump or the bolt is heard from them, and its shell leaves when the hand pulls it back.
@@ -573,6 +651,16 @@ export class Watcher {
     WATCHED.casings++;
   }
 
+  /** Their Auto Sear's report, as Weapons.ts plays it: the full-auto cut (unless suppressed) at the sear's volume and jitter. */
+  private searLayers(def: WeaponDef, sear: NonNullable<WeaponDef['sear']>): void {
+    const layers = def.sounds;
+    for (let i = 0; i < layers.length; i++) {
+      const l = layers[i]!;
+      const id = i === 0 && sear.sound.id && def.muzzle !== 'suppressed' ? sear.sound.id : l.id;
+      this.say(id, (l.volume ?? 1) * sear.sound.volume * REPORT, l.pitch ?? 1, 0, sear.sound.pitchJitter);
+    }
+  }
+
   private layers(layers: readonly SoundLayer[]): void {
     for (let i = 0; i < layers.length; i++) {
       const l = layers[i]!;
@@ -581,6 +669,53 @@ export class Watcher {
   }
 
   /** A sound of theirs, from their muzzle: placed and faded by distance as any sound in the world. */
+  /**
+   * A friend's kick at its hit (kicks-and-parkour 3.10, `melee:fx` kind `kick`): this screen's own dead bodies and loose
+   * limbs in front of their boot are punted with the kicker's numbers (`a` where from, `b` which way, `x` the impulse, `y`
+   * the reach, `look` the move, whose row gives the lift). The swing is heard from their body, and the thud when something
+   * here was thrown. Dead things only: nothing alive is touched, and no flight is watched (a dead body's wall hold and
+   * the bowling are the kicker's screen's). On the host, a body its own kick tracker is following is left alone: that
+   * tracker bowls men with what it watches, and only the host's own throw may move it (a guest's punt replayed here would
+   * bowl men with no claim of the guest's).
+   */
+  private kick(e: MeleeFx): void {
+    const R = KICK_RULES.corpse;
+    const row = R.throws[e.look as keyof typeof R.throws];
+    if (!row) return;
+    WATCHED.kicks++;
+    const spare = this.ctx.coop?.hosting ? this.spareKicked : undefined;
+    const thrown = this.ctx.gore.punt?.(e.a, e.b, e.y, R.cosHalf, e.x, R.near, R.edge, row[1], undefined, spare) ?? 0;
+    WATCHED.kickPunts += thrown;
+    this.shooter.muzzle(this.muzzleAt);
+    this.say('kick_swing', 1, 1, 0, 0.05);
+    if (thrown > 0) {
+      this.say('kick_hit', R.soundVolume, 1, 0, 0.04);
+      this.say('impact_flesh', R.soundVolume, 1, 0, 0.06);
+    }
+  }
+
+  /**
+   * A friend's hard kick landing on a man (`melee:fx` kind `kickBurst`): the same impact burst their screen drew, at the contact
+   * (`a`) along the throw (`b`), sized by the throw speed (`x`) (fx/recipes/kickBurst.ts). When `y >= 1` (flying knee),
+   * also draws the `kneeBoom` shockwave at `a` and plays `knee_land` positionally there (never flashes this player's screen).
+   */
+  private kickBurst(e: MeleeFx): void {
+    WATCHED.kickBursts++;
+    this.ctx.fx.kickBurst?.(e.a, e.b, e.x);
+    if (e.y >= 1) {
+      this.ctx.fx.kneeBoom?.(e.a);
+      const o = this.heard;
+      o.position = e.a;
+      o.volume = 1;
+      o.pitch = 1;
+      o.pitchJitter = 0.03;
+      o.delay = undefined;
+      o.offset = undefined;
+      this.ctx.audio.play('knee_land', o);
+      WATCHED.sounds++;
+    }
+  }
+
   private say(id: string, volume = 1, pitch = 1, delay = 0, pitchJitter = 0, offset = 0): void {
     const o = this.heard;
     o.position = this.muzzleAt;
@@ -656,12 +791,13 @@ export class Watcher {
   launch(spec: ProjectileSpec): void {
     const s = this.shooter;
     const thrown = spec.source === 'grenade';
+    const deflected = spec.source === 'sword_ricochet' || spec.source === 'sword_deflect' || spec.source === 'sword_parry';
     // Their own number for it, under their seat, so no two friends' rounds share one.
     spec.tag = spec.tag ? (s.seat << 16) | spec.tag : 0;
     spec.cosmetic = true;
     spec.team = 'player';
-    // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand.
-    spec.visualFrom = thrown ? undefined : s.muzzle(this.muzzleAt);
+    // It leaves their gun and slides onto its true line, as the shooter's own does. A grenade leaves the hand; a deflected explosive leaves the cut.
+    spec.visualFrom = thrown || deflected ? undefined : s.muzzle(this.muzzleAt);
     spec.laser = spec.wired ? this.laser : undefined;
     if (thrown) {
       s.muzzle(this.muzzleAt);
@@ -734,8 +870,11 @@ export class Watcher {
     s.muzzle(this.muzzleAt);
     s.gesture(told?.heavy ? 'heavy' : 'swing');
     if (!told) return;
-    if (told.sound && lookup(told.sound)) this.say(told.sound, 1, told.pitch, 0, 0.05);
-    if (told.energy) this.say('lance_plasma', 0.35, 1.35, 0, 0.08);
+    // The energy blade's swing is its own sound, with the steel's cut of the air low under it (Melee.beginSwing).
+    if (told.energy) {
+      this.say('katana_energy_swing', 1, 1, 0, 0.06);
+      if (told.sound && lookup(told.sound)) this.say(told.sound, 0.3, told.pitch * 0.85, 0, 0.05);
+    } else if (told.sound && lookup(told.sound)) this.say(told.sound, 1, told.pitch, 0, 0.05);
   }
 
   /** Something their swing drew in the air (MeleeFx): the same crescent, ring, streaks or slam, where their game drew it. */
@@ -763,9 +902,69 @@ export class Watcher {
         break;
       case 'sound':
         if (!lookup(e.look)) return;
-        this.shooter.muzzle(this.muzzleAt);
+        // From the swinger, or from where it struck when they say so (the flying slash, melee/show.ts `sound`).
+        if (e.y > 0) this.muzzleAt.copy(e.a);
+        else this.shooter.muzzle(this.muzzleAt);
         this.say(e.look, 1, e.x || 1, 0, 0.04);
         break;
+      case 'kick':
+        this.kick(e);
+        break;
+      case 'kickBurst':
+        this.kickBurst(e);
+        break;
+      case 'deflect':
+        // Their guard cut a shot: sparks, optional halves (omitted on ricochet/explosive deflection), and the ring of steel.
+        WATCHED.deflects++;
+        deflectFx(this.ctx, e.a, e.b, e.x > 0, e.y === 0);
+        this.muzzleAt.copy(e.a);
+        if (lookup(e.look)) this.say(e.look, 1, 1, 0, 0.05);
+        if (e.y > 0) this.say(KATANA_RICOCHET.ricochetSound, KATANA_RICOCHET.ricochetVolume, 1, 0, 0.12);
+        break;
+      case 'ricochet':
+        // Their katana guard bounced or parried a round: draw the heavy tracer from the cut point to its impact point.
+        fx.tracer(e.a, e.b, 'heavy');
+        break;
+      case 'hold':
+        // Their stab killed a man: the body on this screen stays on their blade until the pull-out (melee/stabSink.ts).
+        WATCHED.stabHolds++;
+        // `x`: seconds it may last (the flurry holds a body longer than the stab), 0 from an older build: the stab's.
+        (this.stabHold ??= new StabHold(this.ctx)).watch(e.a, e.b, e.x > 0 ? Math.min(e.x, FLURRY_SINK.cap) : undefined);
+        break;
+      case 'pull':
+        // Their blade came out of a body: the blood out of the wound back along it, the tear, and the body off the blade.
+        WATCHED.pulls++;
+        pullFx(this.ctx, e.a, e.b, e.y > 0);
+        // Stabs still waiting for the body go in now, wherever it is found.
+        this.stabsIn(true);
+        this.stabHold?.release(e.b);
+        break;
+      case 'stab': {
+        const bone = Math.round(e.y);
+        // A stab that crossed an arm on its way into the torso (or went on from an arm into the torso) on a living enemy:
+        // bore that secondary hole on the same living body here. If it already died on this screen, fall through to the corpse.
+        if (e.uid && e.uid > 0) {
+          const alive = this.ctx.enemies.alive;
+          for (let i = 0; i < alive.length; i++) {
+            const en = alive[i]!;
+            if (en.uid === e.uid && en.alive) {
+              if (stabLivingAt(this.ctx, en.char, e.a, e.b, e.x, bone)) WATCHED.corpseStabs++;
+              return;
+            }
+          }
+        }
+        // Their flurry stabbed the body on their blade again: the same hit on this screen's copy, the same hole. Before this
+        // screen's hold has found the body (their word of the kill can come after the stab's, two hops away), it waits.
+        const s = this.stabsWaiting[this.stabsWaitingN];
+        if (this.stabHold?.seeking && s) {
+          s.a.copy(e.a);
+          s.b.copy(e.b);
+          s.x = e.x;
+          s.y = e.y;
+          this.stabsWaitingN++;
+        } else if (stabCorpseAt(this.ctx, e.a, e.b, e.x, bone, this.stabHold?.heldBody)) WATCHED.corpseStabs++;
+        break;
+      }
     }
   }
 
@@ -838,10 +1037,20 @@ export class Watcher {
       this.hum?.stop(0.06);
       this.hum = null;
     }
+    if (now.guard) {
+      // Held a little past the next pose, so one late pose does not drop the blade.
+      s.guard?.(0.2);
+      if (!was.guard) {
+        WATCHED.guards++;
+        s.muzzle(this.muzzleAt);
+        this.say('katana_guard_raise', REPORT, 1, 0, 0.04);
+      }
+    }
     was.stim = now.stim;
     was.laser = now.laser;
     was.charge = now.charge;
     was.ball = now.ball;
+    was.guard = now.guard === true;
     this.light();
     this.blade(dt);
   }
@@ -891,7 +1100,7 @@ export class Watcher {
     this.bladeHum?.stop(0.15);
     this.bladeHum = null;
     const was = this.was;
-    was.stim = was.laser = was.charge = was.ball = false;
+    was.stim = was.laser = was.charge = was.ball = was.guard = false;
   }
 
   /** True while their weapon light is lit, their Kiln pours, and their laser is up: for tests and the proofs. */
@@ -976,6 +1185,14 @@ export class Watcher {
       const s = this.shooter;
       this.bellows.follow(this.ctx.time.dt, s.eye, s.forward, s.muzzle(this.muzzleAt));
     }
+    if (this.stabHold?.on) {
+      const s = this.shooter;
+      this.stabHold.tick(this.ctx.time.dt, s.eye, s.forward);
+      if (this.stabHold.held) WATCHED.stabHeld++;
+      if (this.stabHold.heldBody && !this.stabHold.seeking) this.stabsIn(false);
+    }
+    // The hold ended without finding the body: what waited goes in where it can be found.
+    if (this.stabsWaitingN > 0 && !this.stabHold?.on) this.stabsIn(true);
     if (this.harpoon && (this.harpoon.active || this.harpoon.embeddedCount > 0)) {
       const s = this.shooter;
       this.harpoon.update(this.ctx.time.dt, false, false, s.muzzle(this.muzzleAt), s.eye, s.forward);
@@ -1003,6 +1220,8 @@ export class Watcher {
     this.puppet?.dispose();
     this.puppet = null;
     this.harpoon?.dispose();
+    this.stabHold?.drop();
+    this.stabsWaitingN = 0;
     this.harpoon = null;
     this.bellows?.dispose();
     this.bellows = null;

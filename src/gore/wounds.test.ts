@@ -86,6 +86,29 @@ describe('what each weapon leaves', () => {
     expect(Math.abs(g.along!.dot(plane))).toBeLessThan(0.01);
   });
 
+  it('a katana stab through a forearm or a thigh is a slot hole and its exit, the limb\'s size, never a gash', () => {
+    for (const bone of [B.foreArmL, B.thighR, B.upperArmR]) {
+      const { body, planner } = setup();
+      planner.onBody(body, damage({ type: 'slash', source: 'sword_stab', amount: 140, bone, point: place(body, bone, 0, -0.1, 0.05) }), 0.3);
+      const kinds = body.hits.map(h => h.kind);
+      expect(kinds).toContain(WoundKind.hole);
+      expect(kinds).toContain(WoundKind.exit);
+      expect(kinds).not.toContain(WoundKind.gash);
+      expect(body.hits.every(h => h.bone === bone)).toBe(true);
+      // Smaller than the trunk's 6 cm slot: the limb's own thickness.
+      const hole = body.hits.find(h => h.kind === WoundKind.hole)!;
+      expect(hole.radius).toBeLessThan(0.015);
+    }
+    // The flurry's too, and the trunk's stays the full slot.
+    const arm = setup();
+    arm.planner.onBody(arm.body, damage({ type: 'slash', source: 'sword_flurry', bone: B.foreArmR, point: place(arm.body, B.foreArmR, 0, -0.1, 0.05) }), 0.2);
+    expect(arm.body.hits.map(h => h.kind)).not.toContain(WoundKind.gash);
+    expect(arm.body.hits.map(h => h.kind)).toContain(WoundKind.hole);
+    const chest = setup();
+    chest.planner.onBody(chest.body, damage({ type: 'slash', source: 'sword_stab', amount: 140 }), 0.3);
+    expect(chest.body.hits.find(h => h.kind === WoundKind.hole)!.radius).toBeCloseTo(0.015, 3);
+  });
+
   it('a blast opens the side that faced it, and scorches it', () => {
     const { body, planner } = setup();
     const point = place(body, B.chest, 0, 0.1, 0);

@@ -43,6 +43,7 @@ import { AllyLab } from './lab';
 import { Orders } from './orders';
 import { AllyProps } from './props';
 import { followSlot, prefersAlly, revive, takeHit } from './rules';
+import { bladeNotShot } from '../weapons/bayonet';
 
 export { ALLY_SOURCE, ALLY_TYPES, type AllyType } from './data';
 export type { Ally, AllyMount } from './ally';
@@ -204,7 +205,8 @@ export class AllySystem implements GameSystem {
 
   init(): void {
     const { events, physics } = this.ctx;
-    events.on('weapon:fired', f => this.checkFire(f.origin, f.dir));
+    // A bayonet's stab or charge is no round past an ally's head (weapons/bayonet.ts): no flinch, no CHECK FIRE.
+    events.on('weapon:fired', f => { if (!bladeNotShot(f)) this.checkFire(f.origin, f.dir); });
     // A body handed to anyone comes back with nothing of ours on it.
     events.on('enemy:spawned', e => this.props.strip(e.enemy.char));
     physics.radialListeners.add((center, radius) => this.flinchFromBlast(center, radius));

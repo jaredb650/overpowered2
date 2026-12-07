@@ -27,8 +27,10 @@ import { pintleOf, WIRE, type GroundVehicle } from '../../enemies/vehicles/groun
 import type { VehicleSystem } from '../../enemies/vehicles';
 import { MAIN_ROTOR, PINTLE_GUN, TAIL_ROTOR, TRUNNION, type GroundModel } from '../../enemies/vehicles/models';
 import { CHOPPER_ENGINE, GROUND_ENGINES } from '../../enemies/vehicles/sounds';
+import type { FastRopeHeli } from '../../enemies/vehicles/transport';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { Wreck, type Flung } from '../../enemies/vehicles/wreck';
+import { metrics } from '../metrics';
 import type { WorldContext, WorldModule } from './context';
 import { ListParts, SIDE, sendList } from './sideList';
 import { HostClock, MotionBuffer, motionSample } from './motion';
@@ -109,12 +111,47 @@ interface UtilityHeli {
   frame: Airframe<UtilityMount>;
   motion: MotionBuffer;
   crashing: boolean;
+  ropes: [THREE.Mesh, THREE.Mesh] | null;
+  ropeFloor: number;
   engine: EngineSound | null;
   fire: EmitterHandle | null;
   smokeIn: number;
 }
 
 const AIR_UTILITY: readonly string[] = ['transport', 'doorGunner'];
+
+// Overtime's guest copies hang world-vertical ropes from the transport's door, as FastRopeHeli does on the host.
+let ropeGeometry: THREE.CylinderGeometry | null = null;
+let ropeMaterial: THREE.MeshStandardMaterial | null = null;
+const ropeAnchor = new THREE.Vector3();
+const ropeOffset = new THREE.Vector3();
+
+function makeTransportRopes(scene: THREE.Scene): [THREE.Mesh, THREE.Mesh] {
+  ropeGeometry ??= new THREE.CylinderGeometry(0.035, 0.035, 1, 6, 1, true).translate(0, 0.5, 0);
+  ropeMaterial ??= new THREE.MeshStandardMaterial({ color: '#1b1a16', roughness: 0.95 });
+  const ropes: [THREE.Mesh, THREE.Mesh] = [new THREE.Mesh(ropeGeometry, ropeMaterial), new THREE.Mesh(ropeGeometry, ropeMaterial)];
+  for (const rope of ropes) {
+    rope.name = 'transport-rope';
+    rope.visible = false;
+    scene.add(rope);
+  }
+  return ropes;
+}
+
+function poseTransportRopes(air: UtilityHeli, extension: number): void {
+  if (!air.ropes) return;
+  if (extension > 0.02) air.frame.mount('door', ropeAnchor);
+  for (let i = 0; i < air.ropes.length; i++) {
+    const rope = air.ropes[i]!;
+    rope.visible = extension > 0.02;
+    if (!rope.visible) continue;
+    ropeOffset.set(0, 0, i === 0 ? 0.55 : -0.55).applyQuaternion(air.frame.root.quaternion);
+    rope.position.copy(ropeAnchor).add(ropeOffset);
+    const length = Math.max(0.5, Math.abs(rope.position.y - air.ropeFloor)) * extension;
+    rope.position.y -= length;
+    rope.scale.y = length;
+  }
+}
 
 export class Vehicles implements WorldModule {
   /** Host: an id for each vehicle; guest: the drawn copies. */
@@ -135,8 +172,8 @@ export class Vehicles implements WorldModule {
   private wreckSerial = 0;
   private readonly wrecks = new Map<number, GuestWreck>();
   private readonly extra: number[] = [];
-  /** Guest: the attack helicopter, while the host has one up. */
-  private heli: Heli | null = null;
+  /** Guest: live attack helicopters, keyed by host vehicle id (supports 2+ choppers in Overtime machine rounds). */
+  private readonly helis = new Map<number, Heli>();
   /** Guest: the host's clock from these events alone, used until the enemies' lane (many more packets) has a better one. */
   private readonly clock = new HostClock();
   private readonly sample = motionSample();
@@ -179,17 +216,25 @@ export class Vehicles implements WorldModule {
   /** Guest: each drawn vehicle with the host's id for it (vehicleHits.ts gives them hit boxes). */
   each(visit: (id: number, kind: string, root: THREE.Object3D, turret: number) => void): void {
     for (const [id, puppet] of this.puppets) visit(id, puppet.kind, puppet.model.root, puppet.model.turret?.rotation.y ?? 0);
-    if (this.heli) visit(this.heli.id, 'chopper', this.heli.rig.frame.root, 0);
+    for (const h of this.helis.values()) visit(h.id, 'chopper', h.rig.frame.root, 0);
     for (const [id, air] of this.airPuppets) visit(id, air.kind, air.frame.root, 0);
   }
   /** Guest: the host has sent no vehicle. */
-  get none(): boolean { return this.puppets.size === 0 && !this.heli && this.airPuppets.size === 0; }
+  get none(): boolean { return this.puppets.size === 0 && this.helis.size === 0 && this.airPuppets.size === 0; }
   /** Guest: count of replicated enemy utility aircraft (`transport` + `doorGunner`). */
   get utilityCount(): number { return this.airPuppets.size; }
-  /** Guest: the helicopter's copy as it stands (for the proofs). */
+  /** Guest: the primary attack helicopter's copy as it stands (for the proofs). */
   get chopper(): { id: number; at: number[]; visible: boolean; tail: boolean; flags: number } | null {
-    const h = this.heli;
+    const h = this.helis.values().next().value as Heli | undefined;
     return h ? { id: h.id, at: h.rig.frame.root.position.toArray(), visible: h.rig.frame.root.visible, tail: h.rig.tail.visible, flags: h.want[3] ?? 0 } : null;
+  }
+  /** Guest: all live replicated attack helicopters (supports Overtime 2-chopper rounds). */
+  get choppers(): { id: number; at: number[]; visible: boolean; tail: boolean; flags: number }[] {
+    const out: { id: number; at: number[]; visible: boolean; tail: boolean; flags: number }[] = [];
+    for (const h of this.helis.values()) {
+      out.push({ id: h.id, at: h.rig.frame.root.position.toArray(), visible: h.rig.frame.root.visible, tail: h.rig.tail.visible, flags: h.want[3] ?? 0 });
+    }
+    return out;
   }
   /** Guest: nearest hijackable replicated ground vehicle (`humvee`, `truck`, `tank`) within `reach`. */
   findHijackable(pos: THREE.Vector3, reach: number): HijackableVehicle | null {
@@ -243,7 +288,7 @@ export class Vehicles implements WorldModule {
     const list = active.slice(0, 16).map(v => {
       let id = this.ids.get(v);
       if (id === undefined) this.ids.set(v, id = ++this.serial);
-      const g = v as unknown as Partial<GroundVehicle> & Partial<EnemyChopper> & { phase?: string };
+      const g = v as unknown as Partial<GroundVehicle> & Partial<EnemyChopper> & { phase?: string; ropeWire?: FastRopeHeli['ropeWire'] };
       if (g.modelRoot) this.roots.set(g.modelRoot, { id, kind: v.def.kind });
       let x: number[] | undefined;
       if (g.wire) {
@@ -251,6 +296,11 @@ export class Vehicles implements WorldModule {
       } else if (AIR_UTILITY.includes(v.def.kind)) {
         const crashing = g.phase === 'crashing' || v.health <= 0;
         x = [crashing ? 1 : 0];
+        const ropes = this.w.session.match?.mode === 'outpost' && this.w.team.overtimeJoin ? g.ropeWire : undefined;
+        if (ropes) {
+          x.push(...ropes);
+          metrics.sample('overtime.ropeBytes', JSON.stringify(ropes).length - 1);
+        }
       }
       return { id, kind: v.def.kind, p: v.position.toArray() as Vec, q: v.quaternion.toArray() as [number, number, number, number],
         turret: (v as unknown as { turretYaw?: number }).turretYaw ?? 0, ...(x ? { x } : {}) };
@@ -268,11 +318,11 @@ export class Vehicles implements WorldModule {
     const fleet = (this.w.ctx.enemies.vehicles as unknown as { fleet?: { ground(kind: string): GroundModel } } | undefined)?.fleet;
     const seen = new Set<number>();
     const seenAir = new Set<number>();
-    let flying = false;
+    const seenHeli = new Set<number>();
     const bound = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n));
     for (const v of value.list.slice(0, 16)) {
       if (!v || !Number.isInteger(v.id) || this.dead.has(v.id) || !validVec(v.p) || !Array.isArray(v.q) || v.q.length !== 4 || !v.q.every(Number.isFinite)) continue;
-      if (v.kind === 'chopper') { flying = this.fly(v, t) || flying; continue; }
+      if (v.kind === 'chopper') { if (this.fly(v, t)) seenHeli.add(v.id); continue; }
       if (AIR_UTILITY.includes(v.kind)) {
         seenAir.add(v.id);
         this.flyUtility(v, t);
@@ -308,7 +358,7 @@ export class Vehicles implements WorldModule {
     }
     for (const [id, puppet] of this.puppets) if (!seen.has(id)) { this.retire(puppet, true); this.puppets.delete(id); }
     for (const [id, air] of this.airPuppets) if (!seenAir.has(id)) { this.retireUtility(air); this.airPuppets.delete(id); }
-    if (!flying && this.heli) this.land();
+    for (const id of [...this.helis.keys()]) if (!seenHeli.has(id)) this.land(id);
   }
 
   /** Guest: replicates an enemy `transport` or `doorGunner` Packmule helicopter from the host's snapshot. */
@@ -329,6 +379,8 @@ export class Vehicles implements WorldModule {
         frame,
         motion: new MotionBuffer(),
         crashing: false,
+        ropes: null,
+        ropeFloor: 0,
         engine: null,
         fire: null,
         smokeIn: 0,
@@ -337,12 +389,20 @@ export class Vehicles implements WorldModule {
       this.airPuppets.set(v.id, air);
     }
     air.crashing = Array.isArray(v.x) && (v.x[0] ?? 0) !== 0;
-    air.motion.place(t, v.p[0], v.p[1], v.p[2], 0, v.q[0], v.q[1], v.q[2], v.q[3]);
+    const extension = v.x?.[1], floor = v.x?.[2];
+    const hasRopes = air.kind === 'transport' && typeof extension === 'number' && Number.isInteger(extension) && extension >= 0 && extension <= 100
+      && typeof floor === 'number' && Number.isInteger(floor) && Math.abs(floor) <= 100_000;
+    if (hasRopes) {
+      air.ropes ??= makeTransportRopes(scene);
+      air.ropeFloor = floor * 0.01;
+    }
+    air.motion.place(t, v.p[0], v.p[1], v.p[2], air.crashing || !hasRopes ? 0 : extension * 0.01, v.q[0], v.q[1], v.q[2], v.q[3]);
   }
 
   private retireUtility(air: UtilityHeli): void {
     air.frame.hide();
     air.frame.root.removeFromParent();
+    for (const rope of air.ropes ?? []) rope.removeFromParent();
     air.engine?.stop(0.35);
     air.fire?.stop();
   }
@@ -358,6 +418,7 @@ export class Vehicles implements WorldModule {
     root.quaternion.normalize();
     air.frame.update(seconds * (air.crashing ? 0.5 : 1));
     root.updateMatrixWorld();
+    poseTransportRopes(air, air.crashing ? 0 : s.yaw);
     if (air.crashing) {
       const { fx } = this.w.ctx;
       air.fire ??= fx?.attachEmitter?.(root, 'fireTrail', _at.set(0, 1.3, -1.6), 12) ?? null;
@@ -376,18 +437,18 @@ export class Vehicles implements WorldModule {
 
   // ---- The attack helicopter ---------------------------------------------------------------------------------------
 
-  /** Guest: the host's helicopter is up. One state of it into its buffer; the airframe is this vehicle system's own. */
+  /** Guest: a host attack helicopter is up. One state of it into its buffer; rigs are pooled by VehicleSystem. */
   private fly(v: Extract<VehiclesEvent, { t: 'vehicles' }>['list'][number], t: number): boolean {
     const system = this.system as unknown as { rig?(): GunshipRig } | null;
     if (!system?.rig) return false;
-    let h = this.heli;
-    if (!h || h.id !== v.id) {
-      if (h) this.land();
+    let h = this.helis.get(v.id);
+    if (!h) {
       const rig = system.rig();
       rig.frame.root.position.fromArray(v.p);
       rig.frame.root.quaternion.fromArray(v.q).normalize();
-      h = this.heli = { id: v.id, rig, motion: new MotionBuffer(), want: [], gunYaw: 0, gunPitch: 0, kick: 0, engine: null, fire: null, smokeIn: 0 };
+      h = { id: v.id, rig, motion: new MotionBuffer(), want: [], gunYaw: 0, gunPitch: 0, kick: 0, engine: null, fire: null, smokeIn: 0 };
       h.motion.interval = SEND_MS;
+      this.helis.set(v.id, h);
     }
     h.motion.place(t, v.p[0], v.p[1], v.p[2], 0, v.q[0], v.q[1], v.q[2], v.q[3]);
     if (Array.isArray(v.x) && v.x.length === 4 && v.x.every(Number.isFinite)) {
@@ -401,15 +462,24 @@ export class Vehicles implements WorldModule {
     return true;
   }
 
-  /** Guest: the helicopter is gone from the host's list (down, or sent away): its copy is put away. Its wreck arrives as a `wreck`. */
-  private land(): void {
-    const h = this.heli;
-    if (!h) return;
-    this.heli = null;
-    h.rig.frame.hide();
-    h.rig.gun.hide();
-    h.engine?.stop(0.4);
-    h.fire?.stop();
+  /** Guest: one (or all) attack helicopters are gone from the host's list: return their rigs to the pool. */
+  private land(id?: number): void {
+    const system = this.system as unknown as { releaseRig?(rig: GunshipRig): void } | null;
+    const retireOne = (h: Heli) => {
+      if (system?.releaseRig) system.releaseRig(h.rig);
+      else { h.rig.frame.hide(); h.rig.gun.hide(); }
+      h.engine?.stop(0.4);
+      h.fire?.stop();
+    };
+    if (id !== undefined) {
+      const h = this.helis.get(id);
+      if (!h) return;
+      this.helis.delete(id);
+      retireOne(h);
+      return;
+    }
+    for (const h of this.helis.values()) retireOne(h);
+    this.helis.clear();
   }
 
   /** Guest, each frame: the helicopter where its playhead has it, rotors turning at the host's rate, as damaged as the host's. */
@@ -536,7 +606,7 @@ export class Vehicles implements WorldModule {
         if (puppet.model.turret) puppet.model.turret.rotation.y = s.yaw;
         this.work(puppet, simDt);
       }
-      if (this.heli) this.hover(this.heli, dt, simDt, hostNow, jitter);
+      for (const h of this.helis.values()) this.hover(h, dt, simDt, hostNow, jitter);
       for (const air of this.airPuppets.values()) this.hoverUtility(air, dt, simDt, hostNow, jitter);
     }
     if (this.wrecks.size > 0) {
@@ -667,7 +737,8 @@ export class Vehicles implements WorldModule {
   private heliWreck(system: VehicleSystem, value: Extract<VehiclesEvent, { t: 'wreck'; op: 'add' }>): void {
     const { ctx } = this.w;
     const withTail = value.turret === 1;
-    this.land();
+    if (value.id > 0 && this.helis.has(value.id)) this.land(value.id);
+    else if (this.helis.size === 1) this.land();
     const root = system.fleet.gunshipWreck(withTail);
     root.position.fromArray(value.p);
     root.rotation.set(value.r[0], value.r[1], value.r[2]);

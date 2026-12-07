@@ -1,0 +1,320 @@
+{
+  "troop": "linkedPair",
+  "stage": "3D",
+  "concept": "ot.linked",
+  "note": "Staged dialogue for Stage 3W Net Writer (do NOT merge into chatter/lines.json directly). Covers all three talk layers: split-sentence callouts (>=12, >=3 alternating turns + slow solo finish), squad chatter about the twins (>=8), Theatre/Whitcombe & platoon-leader net exchanges (>=4), and cut-off lines (>=1).",
+  "splitCallouts": [
+    {
+      "id": "ot.linked.split.1",
+      "segments": [
+        { "speaker": "A", "text": "He's in the" },
+        { "speaker": "B", "text": "yard, by the" },
+        { "speaker": "A", "text": "gate." }
+      ],
+      "soloFinish": "...yard... by the... gate.",
+      "direction": "flat, eerie lockstep cadence; no breath between speakers as if sharing one lung",
+      "soloDirection": "hollow, dragging each word with a long half-second gap as the dead link pulls at him"
+    },
+    {
+      "id": "ot.linked.split.2",
+      "segments": [
+        { "speaker": "A", "text": "Left side," },
+        { "speaker": "B", "text": "past the low" },
+        { "speaker": "A", "text": "wall, moving" },
+        { "speaker": "B", "text": "fast." }
+      ],
+      "soloFinish": "...past the wall... still... moving.",
+      "direction": "clipped, rapid tactical handoff across both voices",
+      "soloDirection": "slow, rasping, pausing where the other voice used to come in"
+    },
+    {
+      "id": "ot.linked.split.3",
+      "segments": [
+        { "speaker": "A", "text": "Reloading —" },
+        { "speaker": "B", "text": "cover the" },
+        { "speaker": "A", "text": "doorway now." }
+      ],
+      "soloFinish": "...cover the... doorway... nobody there.",
+      "direction": "calm, synchronized fire-team callout",
+      "soloDirection": "flat, eerie realization as he finishes the empty half of the sentence"
+    },
+    {
+      "id": "ot.linked.split.4",
+      "segments": [
+        { "speaker": "A", "text": "Sightline is" },
+        { "speaker": "B", "text": "clear, taking" },
+        { "speaker": "A", "text": "the shot." }
+      ],
+      "soloFinish": "...clear... taking... it myself.",
+      "direction": "level, clinical, identical pitch inflection across the splice",
+      "soloDirection": "strained, deliberate, heavy breathing between syllables"
+    },
+    {
+      "id": "ot.linked.split.5",
+      "segments": [
+        { "speaker": "A", "text": "He flanked" },
+        { "speaker": "B", "text": "under the" },
+        { "speaker": "A", "text": "catwalk, eyes" },
+        { "speaker": "B", "text": "low." }
+      ],
+      "soloFinish": "...under the... catwalk... eyes... low.",
+      "direction": "tight four-beat pass; each speaker picks up mid-thought",
+      "soloDirection": "slow, numb, repeating the last half with dead pauses"
+    },
+    {
+      "id": "ot.linked.split.6",
+      "segments": [
+        { "speaker": "A", "text": "Hold your" },
+        { "speaker": "B", "text": "corner — he" },
+        { "speaker": "A", "text": "baited the" },
+        { "speaker": "B", "text": "corner." }
+      ],
+      "soloFinish": "...hold your... corner... still... holding.",
+      "direction": "sharp warning split seamlessly between twins",
+      "soloDirection": "slow, haunted cadence, barely above a mutter"
+    },
+    {
+      "id": "ot.linked.split.7",
+      "segments": [
+        { "speaker": "A", "text": "Keep step," },
+        { "speaker": "B", "text": "two metres" },
+        { "speaker": "A", "text": "off the pillar." }
+      ],
+      "soloFinish": "...two metres... off the... pillar.",
+      "direction": "measured, unhurried coordination",
+      "soloDirection": "trailing off, lagging two beats behind his own words"
+    },
+    {
+      "id": "ot.linked.split.8",
+      "segments": [
+        { "speaker": "A", "text": "Crossfire" },
+        { "speaker": "B", "text": "is open on" },
+        { "speaker": "A", "text": "the stair." }
+      ],
+      "soloFinish": "...open... on the... stair.",
+      "direction": "crisp tactical rhythm, zero overlap",
+      "soloDirection": "slow, mechanical, voice thinning out"
+    },
+    {
+      "id": "ot.linked.split.9",
+      "segments": [
+        { "speaker": "A", "text": "Push left," },
+        { "speaker": "B", "text": "pin him by" },
+        { "speaker": "A", "text": "the crates." }
+      ],
+      "soloFinish": "...pin him... by the... crates.",
+      "direction": "steady advance callout, shared momentum",
+      "soloDirection": "slow, furious under the breath, dragging each word"
+    },
+    {
+      "id": "ot.linked.split.10",
+      "segments": [
+        { "speaker": "A", "text": "I hear him" },
+        { "speaker": "B", "text": "behind the" },
+        { "speaker": "A", "text": "concrete, flush" },
+        { "speaker": "B", "text": "him out." }
+      ],
+      "soloFinish": "...behind the... concrete... flush... him.",
+      "direction": "focused, conversational, uncannily seamless",
+      "soloDirection": "slow, ragged, leaning forward into a blind rush"
+    },
+    {
+      "id": "ot.linked.split.11",
+      "segments": [
+        { "speaker": "A", "text": "Stay on" },
+        { "speaker": "B", "text": "my pulse —" },
+        { "speaker": "A", "text": "break right" },
+        { "speaker": "B", "text": "on three." }
+      ],
+      "soloFinish": "...stay on... my... pulse...",
+      "direction": "quiet, synchronized count before bounding",
+      "soloDirection": "slow, broken, waiting for a pulse that isn't coming back"
+    },
+    {
+      "id": "ot.linked.split.12",
+      "segments": [
+        { "speaker": "A", "text": "No cover" },
+        { "speaker": "B", "text": "left here," },
+        { "speaker": "A", "text": "move up together." }
+      ],
+      "soloFinish": "...move up... alone.",
+      "direction": "matter-of-fact, matched tone",
+      "soloDirection": "long pause before 'alone', flat and final"
+    },
+    {
+      "id": "ot.linked.split.13",
+      "segments": [
+        { "speaker": "A", "text": "He took" },
+        { "speaker": "B", "text": "the high" },
+        { "speaker": "A", "text": "window, watch" },
+        { "speaker": "B", "text": "the glass." }
+      ],
+      "soloFinish": "...high... window... watch the... glass.",
+      "direction": "tight, crisp target handoff",
+      "soloDirection": "slow, detached, dragging through the gap"
+    },
+    {
+      "id": "ot.linked.split.14",
+      "segments": [
+        { "speaker": "A", "text": "Same breath," },
+        { "speaker": "B", "text": "same corner," },
+        { "speaker": "A", "text": "flush the lane." }
+      ],
+      "soloFinish": "...same... corner... flush the... lane.",
+      "direction": "eerie calm, perfectly matched tempo",
+      "soloDirection": "slow, breathless, pushing through neural shock"
+    }
+  ],
+  "squadAbout": [
+    {
+      "id": "ch.garrison.ot3d.linked.vet.1",
+      "concept": "otTroopNear",
+      "personality": "veteran",
+      "criteria": { "linkedPair": true, "near": true },
+      "text": "Don't split the twins. You remember what happened when we split the twins.",
+      "direction": "low, grim warning to his squadmates"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.stick.1",
+      "concept": "otTroopNear",
+      "personality": "stickler",
+      "criteria": { "linkedPair": true, "near": true },
+      "text": "Neural pair's neck strips are in phase. Keep three paces clear of their line.",
+      "direction": "clipped, strictly by-the-book, uneasy underneath"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.rook.1",
+      "concept": "otTroopNear",
+      "personality": "rookie",
+      "criteria": { "linkedPair": true, "near": true },
+      "text": "They both blinked at the exact same second. I hate standing near them.",
+      "direction": "nervous, creeped out, glancing sideways"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.wise.1",
+      "concept": "otTroopNear",
+      "personality": "wiseguy",
+      "criteria": { "linkedPair": true, "near": true },
+      "text": "Two rifles, one headache. At least they never argue over who takes point.",
+      "direction": "dry, gallows humor"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.vet.2",
+      "concept": "otTroopDown",
+      "personality": "veteran",
+      "criteria": { "linkedPair": true, "oneDead": true },
+      "text": "One twin's down! Get out of the other one's way — he's got ten seconds of crazy left!",
+      "direction": "urgent shout, warning the line to clear out"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.stick.2",
+      "concept": "otTroopDown",
+      "personality": "stickler",
+      "criteria": { "linkedPair": true, "oneDead": true },
+      "text": "Link severed! Surviving twin is red-lining — ten seconds to terminal drop!",
+      "direction": "tense, reporting telemetry on the net"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.rook.2",
+      "concept": "otTroopDown",
+      "personality": "rookie",
+      "criteria": { "linkedPair": true, "oneDead": true },
+      "text": "His neck light went red! He's not even taking cover anymore!",
+      "direction": "panicked, watching the berserk survivor charge"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.wise.2",
+      "concept": "otTroopDown",
+      "personality": "wiseguy",
+      "criteria": { "linkedPair": true, "bothDead": true },
+      "text": "Both down before the wire cooled. Cleanest disconnect I've ever seen.",
+      "direction": "impressed, dark disbelief"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.vet.3",
+      "concept": "otTroopDown",
+      "personality": "veteran",
+      "criteria": { "linkedPair": true, "bothDead": true },
+      "text": "Dropped both twins together. Didn't even give the second one time to burn out.",
+      "direction": "quiet respect, shaken"
+    },
+    {
+      "id": "ch.garrison.ot3d.linked.rook.3",
+      "concept": "otTroopRumour",
+      "personality": "rookie",
+      "criteria": { "linkedPair": true, "rumour": true },
+      "text": "If you shoot one in the shoulder, does the other one really feel the bullet?",
+      "direction": "quiet, unsettled, asking during a lull"
+    }
+  ],
+  "netExchanges": [
+    {
+      "id": "ot.linked.net.auth",
+      "context": "Authorisation on the net when the first Linked Pair enters the yard",
+      "turns": [
+        { "speaker": "gwhit", "text": "Linked detail, you are cleared for the yard. Keep the circuit closed.", "direction": "cold, administrative, General Whitcombe on Theatre radio" },
+        { "speaker": "linkedA", "text": "Circuit closed, Theatre, entering", "direction": "flat, clipped, stopping cleanly mid-phrase" },
+        { "speaker": "linkedB", "text": "the yard in step.", "direction": "immediate seamless pickup, identical tone" }
+      ]
+    },
+    {
+      "id": "ot.linked.net.status",
+      "context": "General Whitcombe checks telemetry on the neural link mid-round",
+      "turns": [
+        { "speaker": "gwhit", "text": "Linked detail, confirm phase lock. Medical is logging drift.", "direction": "dry, clinical, indifferent to the men" },
+        { "speaker": "linkedA", "text": "Zero drift, sir —", "direction": "steady, rhythmic" },
+        { "speaker": "linkedB", "text": "both pulses reading", "direction": "seamless handoff" },
+        { "speaker": "linkedA", "text": "nominal.", "direction": "exact finish" }
+      ]
+    },
+    {
+      "id": "ot.linked.net.platoon",
+      "context": "Platoon leader assigns the Linked Pair to flush a lane",
+      "turns": [
+        { "speaker": "platoonLeader", "text": "Twins, take the north pinch. Do not break line of sight with each other.", "direction": "firm, brisk, slightly uncomfortable giving them orders" },
+        { "speaker": "linkedA", "text": "Moving north,", "direction": "flat, immediate" },
+        { "speaker": "linkedB", "text": "keeping the tether", "direction": "exact same cadence" },
+        { "speaker": "linkedA", "text": "tight.", "direction": "clean snap" }
+      ]
+    },
+    {
+      "id": "ot.linked.net.disconnect",
+      "context": "Theatre reacts on the net after a Clean Disconnect drops both twins within 3 seconds",
+      "turns": [
+        { "speaker": "platoonLeader", "text": "Theatre, both linked units are flatline. Under three seconds between drops.", "direction": "tight, rattled, reporting on command channel" },
+        { "speaker": "gwhit", "text": "Noted. Clean disconnect saves the post-mortem on the survivor. Send the next section.", "direction": "icy, completely unbothered, logging a line item" }
+      ]
+    },
+    {
+      "id": "ot.linked.net.burnout",
+      "context": "General Whitcombe logs a survivor's 10-second berserk burnout",
+      "turns": [
+        { "speaker": "platoonLeader", "text": "Theatre, surviving twin just collapsed on his own at ten seconds.", "direction": "grim, reporting from the yard" },
+        { "speaker": "gwhit", "text": "Within specification. Leave the ear plates where they fall until recovery.", "direction": "matter-of-fact, already moving on" }
+      ]
+    }
+  ],
+  "cutOffLines": [
+    {
+      "id": "ot.linked.cut.1",
+      "speaker": "A",
+      "text": "He's on my angle, shift—",
+      "partnerResponse": "...shift... left...",
+      "direction": "sharp intake of breath cut dead mid-word by impact; partner finishes alone, slow and hollow"
+    },
+    {
+      "id": "ot.linked.cut.2",
+      "speaker": "B",
+      "text": "Taking fire from the—",
+      "partnerResponse": "...from the... walkway...",
+      "direction": "choked cut-off on hit; surviving twin trails through the rest of the phrase alone"
+    },
+    {
+      "id": "ot.linked.cut.3",
+      "speaker": "A",
+      "text": "Stay in step, I've got—",
+      "partnerResponse": "...nothing... got... nothing.",
+      "direction": "abrupt radio pop mid-sentence; partner drops into slow, red-lining quiet"
+    }
+  ]
+}

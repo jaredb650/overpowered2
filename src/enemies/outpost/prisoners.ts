@@ -10,6 +10,7 @@
  * again to let him go, hold E to cuff him, and the drone snatches him away (airlift.ts). The human shield (hold E to take him by the
  * collar and put him between you and his friends) is switched off by `HOSTAGES.on` for now.
  */
+import { fireGives } from './fireFear';
 import * as THREE from 'three';
 import type { PlayerDamage } from '../../core/contracts';
 import { chance, clamp } from '../../core/math';
@@ -17,6 +18,7 @@ import type { AiWorld } from '../aiWorld';
 import { finishAttack } from '../brain';
 import { Airlift } from './airlift';
 import { gesture, holdFill } from './capture';
+import { PRISONER_REACH } from './executions/targets';
 import type { Outpost } from './index';
 import { FEAR } from './morale';
 import { pose, type Soldier } from './soldier';
@@ -51,7 +53,7 @@ const SAFE_LOOK_AGAIN = 15;
 const PRISONER_SECONDS = 45;
 
 /** Metres he can be reached from, and the cone he has to be in. */
-const REACH = 3.1;
+const REACH = PRISONER_REACH;
 const REACH_COS = 0.55;
 /** Seconds of holding the key on the man held by the collar that cuff him. Only with `HOSTAGES`. */
 const CUFF_SECONDS = 0.6;
@@ -144,7 +146,7 @@ export class Prisoners {
   // Giving up
   // -------------------------------------------------------------------------------------------
 
-  /** How many of the five signs he can see from where he stands. */
+  /** How many of the signs he can see (five, and the flamethrower) from where he stands. */
   signs(s: Soldier): number {
     const { o } = this;
     const e = s.e;
@@ -157,18 +159,21 @@ export class Prisoners {
     if (o.hostile <= o.peakHostile * LOST_SHARE) n++;
     if (s.weapon !== 'primary' || (s.mag <= 0 && s.reserve <= 0)) n++;
     if (e.health < e.maxHealth * BADLY_HURT || s.injuries.condition === 'mortal') n++;
+    // Facing the flamethrower is a sign of its own (fireFear.ts): nobody wants to burn for the Council.
+    if (s.fireLevel > 0) n++;
     return n;
   }
 
   /** The odds he takes it, once he has seen enough. */
   private willingness(s: Soldier): number {
-    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1));
+    return clamp(s.rankDef.gives + Math.min(this.freed * MERCY_STEP, MERCY_MAX) * (s.rank === 'elite' ? 0 : 1) + fireGives(s.fireLevel));
   }
 
   /** A man takes stock. Runs on the morale tick. */
   judge(s: Soldier, now: number): void {
     const { o } = this;
     if (!s.fighting || now < s.judgeAt || !o.doctrine.surrender || s.squad.directed || s.state === 'steady') return;
+    if (o.moraleOfficers?.isProtected(s)) return;
     s.judgeAt = now + JUDGE_EVERY;
     if (now - s.hitAt < HIT_GRACE || this.signs(s) < s.rankDef.signs) return;
     if (chance(this.willingness(s))) o.collapse(s, 'surrender');
@@ -576,13 +581,37 @@ export class Prisoners {
       if (this.unprompt) this.clearPrompt();
       return;
     }
-    const key = `[${input.labelFor?.('interact') ?? 'E'}]`;
+    const label = input.labelFor?.('interact') ?? 'E';
+    // An execution's part on the same man, on the same line (enemies/outpost/executions).
+    const exec = s === this.mine ? null : this.o.executions?.promptPart(s) ?? null;
+    // Built again only when something in it changed, and placed again when the man did.
+    const p = this.promptKey;
+    if (this.unprompt && p.s === s && p.label === label && p.exec === exec && p.mine === (s === this.mine) && p.questioned === s.questioned
+      && p.hostages === HOSTAGES.on) return;
+    p.s = s;
+    p.label = label;
+    p.exec = exec;
+    p.mine = s === this.mine;
+    p.questioned = s.questioned;
+    p.hostages = HOSTAGES.on;
+    const key = `[${label}]`;
     const hold = `Hold ${key} to ${HOSTAGES.on ? 'grab' : 'capture'}`;
-    const text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
-    if (text === this.prompted) return;
+    let text = s === this.mine ? `${key} let go · Hold ${key} to capture` : `Tap ${key} to ${s.questioned ? 'release' : 'question'} · ${hold}`;
+    if (exec) text = `${text} · ${exec}`;
     this.clearPrompt();
     this.prompted = text;
     this.unprompt = hud.follow(s.e.center, text, PROMPT_COLOR);
+  }
+  /** What the prompt on show was built from. */
+  private readonly promptKey: { s: Soldier | null; label: string; exec: string | null; mine: boolean; questioned: boolean; hostages: boolean } = {
+    s: null, label: '', exec: null, mine: false, questioned: false, hostages: false,
+  };
+
+  /** The surrendered prisoner whose `E` prompt carries the joined `[F] Execute` line right now, or null. */
+  promptTarget(): Soldier | null {
+    if (this.mine) return null;
+    if (this.o.prisoners <= 0 && this.others.size === 0) return null;
+    return this.nearest();
   }
 
   private nearest(): Soldier | null {
@@ -590,7 +619,7 @@ export class Prisoners {
     let best: Soldier | null = null;
     let bestD = REACH;
     for (const s of this.o.soldiers) {
-      if (!s.surrendered || s.released || s.collared || s.cuffed || s.fate !== 'surrender') continue;
+      if (!s.surrendered || s.released || s.collared || s.cuffed || s.executing || s.fate !== 'surrender') continue;
       const d = s.e.position.distanceTo(p.position);
       if (d >= bestD) continue;
       _a.subVectors(s.e.center, p.eye).normalize();
@@ -648,7 +677,7 @@ export class Prisoners {
     if (o.prisoners > 0 || this.mine || this.others.size > 0) {
       for (let i = o.soldiers.length - 1; i >= 0; i--) {
         const s = o.soldiers[i]!;
-        if (s.surrendered && !s.collared && !s.cuffed && s.hitAt >= s.surrenderedAt) this.refuse(s);
+        if (s.surrendered && !s.collared && !s.cuffed && !s.executing && s.hitAt >= s.surrenderedAt) this.refuse(s);
       }
       this.focus = this.mine ? null : this.nearest();
       this.prompt(this.mine ?? this.focus);

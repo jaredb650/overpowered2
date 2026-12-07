@@ -124,6 +124,18 @@ frame), 480 marks: the decal pass under 0.1 ms a frame (90th percentile 0.1 ms),
 without (run-to-run noise). Pictures: `tools/scripts/armour-marks.mjs` (cases `trooper-plate`, `trooper-helmet`,
 `brute-plate`, `trooper-ap`, `trooper-vest`; `?armourMarks=0` names them `old`).
 
+## The katana's stab slot and blade gash (2026-12-06)
+
+Two wound-list shapes for the katana (detail and numbers in `docs/notes/gore.md`, "Katana cuts"):
+
+- **Stab slot** (`WoundPlanner.stabSlot`): a puncture and an exit drawn long along the blade's edge, 6 by 3 cm in and
+  6.8 by 3.6 cm out, ragged 0.08 and 0.15; `cut` now takes a length for a hole and an exit as well as a gash. Two wounds a
+  stab, two bores between them. `?stabhole=0` puts back the plain cut.
+- **Blade gash** (`WoundPlanner.katanaGash`): one gash on the chord where the swing's plane meets the skin facing the blade,
+  7 to 45 cm, 2.2 to 2.5 cm open, 4.5 to 7 cm deep, ragged 0.12; the old fixed 8.5 to 20 cm cut stays for every other blade
+  and where no line is found. Its lips are pale and raised (`material.ts`: the rim of any gash). `?bladegash=0` puts it back.
+- A gash never merges (as before); the long hole and exit can, like any hole.
+
 ## Temporary cavitation
 
 A fast rifle round swells the body round its path for a moment, as the temporary cavity does in ballistic gel, then lets
@@ -386,7 +398,7 @@ Position alone cannot find a heart from behind, so `zones.ts` tests the round's 
 | Inner thigh | 14% | 0.5 | 1.5 | FEMORAL. Hand on it, jets, down in about 8.7 s |
 | Hand | 0.3% | 1 | 1.3 | DISARMED. Gun drops. Half go after it, half draw |
 | Arm, shoulder | 0.6%, 1% | 0.95, 0.9 | 1.7 | ARM SHOT. `fracture(.., 'limp')`, so it really hangs |
-| Lung | 2% | 0.6 | 2.2 | LUNG SHOT. Mortal at once. Coughs blood, no sprint, no voice |
+| Lung | 2% | 0.6 | 2.2 | LUNG SHOT. Mortal at once. Coughs blood, no sprint, no voice (no speech or shout; pain grunts still sound: audio.md, "Soldier pain grunts") |
 | Heart | | | | HEART SHOT. Dead |
 | Gut | 1.2% | 0.42 | 2.4 | GUT SHOT. Posture `hunched`, screams every 4 s |
 | Carotid | 30% | | | CAROTID. Down at once, jets, no voice, gone in 3 s |

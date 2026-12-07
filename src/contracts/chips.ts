@@ -644,6 +644,8 @@ export class Chips {
       if (input.released('sonar') && !this.switched) tap = true;
     }
 
+    // A parked player (a seat, a cutscene, an execution: enemies/outpost/executions) starts no brain chip.
+    if (this.ctx.player.parked) tap = false;
     const cur = this.current;
     if (tap) {
       if (cur === null) this.ctx.audio.play('ui_error');
@@ -750,6 +752,7 @@ export class Chips {
 
   private kataKey(n: number): void {
     const { input, time } = this.ctx;
+    if (this.ctx.player.parked) return;
     if (input.pressed('sonar')) {
       this.held = 0;
       this.kataNo = this.kataWhyNot();

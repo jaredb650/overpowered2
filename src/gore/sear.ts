@@ -53,6 +53,8 @@ const FRAG = /* glsl */ `
 export interface Sear {
   readonly materials: THREE.Material[];
   readonly k: { value: number };
+  /** The plane its seam glows along, in the piece's own frame: normal xyz, offset w. */
+  readonly plane: THREE.Vector4;
 }
 
 /** A burning copy of `base`, reading `u`. */
@@ -75,8 +77,21 @@ function searing(base: THREE.Material, u: { uSear: { value: number }; uSearPlane
   return m;
 }
 
-/** The skin and the cut face of one burning half, cut on the plane through `at` (its own frame) along unit `normal`. */
-export function sear(skin: THREE.Material, cap: THREE.Material, normal: THREE.Vector3, at: THREE.Vector3): Sear {
+/** The skin, cut face, and optional BackSide lining of one burning half, cut on the plane through `at` (its own frame) along unit `normal`. */
+export function sear(
+  skin: THREE.Material,
+  cap: THREE.Material,
+  normal: THREE.Vector3,
+  at: THREE.Vector3,
+  lining?: THREE.Material,
+): Sear {
   const u = { uSear: { value: 0 }, uSearPlane: { value: new THREE.Vector4(normal.x, normal.y, normal.z, normal.dot(at)) } };
-  return { materials: [searing(skin, u), searing(cap, u)], k: u.uSear };
+  const materials = lining ? [searing(skin, u), searing(cap, u), searing(lining, u)] : [searing(skin, u), searing(cap, u)];
+  return { materials, k: u.uSear, plane: u.uSearPlane.value };
 }
+
+/** A burning copy of `base` sharing `k` with a burning half, with no cut seam of its own (for uncrossed plates/helmets). */
+export function searWith(base: THREE.Material, k: { value: number }): THREE.Material {
+  return searing(base, { uSear: k, uSearPlane: { value: new THREE.Vector4(0, 1, 0, -50) } });
+}
+

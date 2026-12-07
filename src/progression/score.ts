@@ -10,6 +10,7 @@ import { rulesCustom } from '../contracts/crucible';
 import { readHighScore, writeHighScore } from '../contracts/scores';
 import { ACTIVE } from '../contracts/select';
 import { Combo } from './counters';
+import { overtimeRate } from './overtime';
 import { GIFT_SOURCES, HEADSHOT_COLOR, MULTI_KILLS, SCORE, STYLE, STYLE_COLOR, hitText } from './data';
 
 /** Sources the map owns. A kill from any of them is environmental. */
@@ -48,6 +49,11 @@ export class ScoreKeeper {
     window.addEventListener('pagehide', () => this.persist());
   }
 
+  /** Endless Humans Overtime pays time and a half, then double time (overtime.ts). 1 anywhere else. */
+  get rate(): number {
+    return overtimeRate(ACTIVE.def.id, this.ctx.waves?.wave ?? 0);
+  }
+
   comboTier(combo: number): number {
     return tier(SCORE.comboTiers, combo);
   }
@@ -74,8 +80,8 @@ export class ScoreKeeper {
   /** A non-lethal head hit: +50 and a feed line, the same as the first game. */
   onHeadshotHit(enemy: EnemyInstance, combo: number, result: DamageResult): void {
     if (result.killed) return;
-    const pts = Math.round(SCORE.headshot * this.comboTier(combo) * this.speedTier());
-    this.add(pts, 'headshot', enemy.center);
+    const pts = Math.round(SCORE.headshot * this.comboTier(combo) * this.speedTier() * this.rate);
+    this.add(pts, 'headshot', enemy.center, true);
     this.ctx.hud.feed(`HEADSHOT! +${pts}`, HEADSHOT_COLOR);
     this.float(enemy, hitText('HEADSHOT', pts), HEADSHOT_COLOR);
   }
@@ -83,8 +89,8 @@ export class ScoreKeeper {
   /** A prisoner shot: paid on top of the kill itself, which 'enemy:killed' has already priced. */
   onExecution(enemy: EnemyInstance, combo: number): void {
     const { bonus, label } = STYLE.geneva;
-    const pts = Math.round(bonus * this.comboTier(combo) * this.speedTier());
-    this.add(pts, label, enemy.center);
+    const pts = Math.round(bonus * this.comboTier(combo) * this.speedTier() * this.rate);
+    this.add(pts, label, enemy.center, true);
     this.ctx.hud.feed(`${label} +${pts}`, STYLE_COLOR);
     this.float(enemy, hitText(label, pts), STYLE_COLOR);
   }
@@ -131,14 +137,15 @@ export class ScoreKeeper {
     this.bonus += multi.bonus;
     const { bonus, label } = this;
 
-    const mult = this.comboTier(combo) * this.speedTier();
+    const mult = this.comboTier(combo) * this.speedTier() * this.rate;
     const points = Math.round((base + bonus) * mult);
-    this.add(points, label || 'kill', e.enemy.center);
+    this.add(points, label || 'kill', e.enemy.center, true);
 
     const { audio, hud } = this.ctx;
     if (multi.label) {
       audio.play('multikill', { pitch: 1 + Math.min(multiCount, 8) * 0.06 });
-      hud.feed(`${multi.label} +${multi.bonus}`, STYLE_COLOR);
+      // At the Overtime rate, as it is paid (1 outside Overtime, so the line reads as it always has).
+      hud.feed(`${multi.label} +${Math.round(multi.bonus * this.rate)}`, STYLE_COLOR);
       this.float(e.enemy, hitText(multi.label), STYLE_COLOR);
       if (multiCount >= 5) hud.banner(multi.label, `${multiCount} KILLS`, STYLE_COLOR);
     }
@@ -159,7 +166,12 @@ export class ScoreKeeper {
     if (this.floats++ < MAX_FLOATS_PER_FRAME) this.ctx.hud.floatText(enemy.center, text, color);
   }
 
-  add(points: number, reason: string, position?: EnemyInstance['center']): void {
+  /** `rated`: the Overtime rate is already in `points`. Everything else scored (a wave's bonus, a wound) gets it here. */
+  add(points: number, reason: string, position?: EnemyInstance['center'], rated = false): void {
+    if (!rated) {
+      const rate = this.rate;
+      if (rate !== 1) points = Math.round(points * rate);
+    }
     this.score += points;
     this.ctx.events.emit('score:gain', { points, reason, position });
     // An unranked contract (like The Sandbox) or a run on custom Crucible rules never announces or writes a record.

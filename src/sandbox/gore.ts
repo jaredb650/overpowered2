@@ -36,6 +36,7 @@ import * as THREE from 'three';
 import { createRenderSystem, type Renderer } from '../render';
 import { Physics } from '../physics/Physics';
 import { createFx } from '../fx';
+import { AudioEngine } from '../audio';
 import { createCharacterLibrary } from '../characters';
 import { createGoreSystem, type Gore } from '../gore';
 import { TestDummy } from '../gore/testDummy';
@@ -196,6 +197,21 @@ function blowOut(s: Stage, c: CharacterInstance, bone: number, from: THREE.Vecto
   s.gore.wound(c, d, 1);
   s.gore.blowOut(c, d);
   s.gore.ragdoll(c, { impulses: [{ bone: a.hit.bone, point: a.hit.point.clone(), impulse: a.dir.clone().multiplyScalar(60) }] });
+}
+
+/** The peel scenario's cut: from his navel up and out through a trapezius (`trap`), holding his front-to-back line. */
+function peelCut(c: CharacterInstance, q: URLSearchParams): { navel: THREE.Vector3; normal: THREE.Vector3; along: THREE.Vector3; opts: NonNullable<DamageInfo['sliceOpts']> } {
+  c.root.updateMatrixWorld(true);
+  const at = (b: number) => new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
+  const forward = new THREE.Vector3().setFromMatrixColumn(c.root.matrixWorld, 2).setY(0).normalize();
+  const navel = at(B.spine).addScaledVector(forward, 0.12).add(v(0, 0.02, 0));
+  const trap = at(B.neck).lerp(at(q.get('trap') === 'L' ? B.upperArmL : B.upperArmR), 0.45);
+  const along = trap.clone().sub(navel).normalize();
+  const normal = new THREE.Vector3().crossVectors(along, forward).normalize();
+  const opts: NonNullable<DamageInfo['sliceOpts']> = {};
+  if (q.get('hinge') !== '0') opts.hinge = true;
+  if (q.get('reveal') !== '0') opts.reveal = true;
+  return { navel, normal, along, opts };
 }
 
 const scenarios: Record<string, Scenario> = {
@@ -458,6 +474,114 @@ const scenarios: Record<string, Scenario> = {
       if (f === 100) cut(r[2]!, v(0, 1, 0.15), 0.9, v(-1, 0, 0));
     },
   },
+  /**
+   * The banana peel (gore/peel.ts): one man cut at frame 20 from his navel up and out through his trapezius (`trap=R` his
+   * right, the default, or `L`), the plane holding his front-to-back line, with `sliceOpts.hinge` and `reveal`. `energy=1`
+   * the energy blade; `reveal=0` and `hinge=0` leave either out. `precut=1` prepares it from frame 12 with his animation
+   * held still (as an execution's pose is), and `window.__peelMs` gives what the kill frame cost.
+   */
+  peel: {
+    camera: [0.1, 1.62, 1.3, 0, 1.15, 0],
+    setup(s) {
+      s.place(0, 0);
+    },
+    frame(s, f) {
+      const q = new URLSearchParams(location.search);
+      const c = s.row[0]!;
+      if (f === 12 && q.get('precut') === '1') {
+        // Held still as an execution holds him (`live` is the library's own flag: false, he could not be given back).
+        (c as { still?: boolean }).still = true;
+        const pl = peelCut(c, q);
+        s.gore.precut(c, [{ point: pl.navel, normal: pl.normal }], pl.opts, q.get('energy') === '1');
+      }
+      if (f !== 20) return;
+      const { navel, normal, along, opts } = peelCut(c, q);
+      const t = performance.now();
+      s.gore.slice(c, navel, normal, {
+        amount: 200, type: 'slash', point: navel.clone(), dir: along.clone(), force: 15, source: 'katana', bone: B.spine,
+        slicePlaneNormal: normal, sliceOpts: opts, vaporize: q.get('energy') === '1' || undefined,
+      });
+      (window as unknown as { __peelMs: unknown }).__peelMs = {
+        sliceMs: performance.now() - t, from: s.gore.sliced.lastPeelFrom, cutMs: s.gore.sliced.lastCutMs,
+        stages: [...s.gore.sliced.lastPeelStages],
+      };
+    },
+  },
+  /** Close-up katana slice internals proof views (`?scenario=sliceclose&cut=waist|chest|diagonal|head|neck|vapor|motion`). */
+  sliceclose: {
+    camera: [0.35, 1.55, 1.45, 0.1, 0.98, 0],
+    setup(s) {
+      const cut = new URLSearchParams(location.search).get('cut') ?? 'waist';
+      if (cut === 'vapor') {
+        s.place(-0.55, 0, 0.18);
+        const charred = s.place(0.55, 0, -0.18);
+        charred.setBurn?.(0.92);
+      } else if (cut === 'motion') {
+        s.place(-0.62, 0, 0.22);
+        s.place(0.62, 0, -0.2);
+      } else {
+        s.place(0, 0, 0.22);
+      }
+    },
+    frame(s, f) {
+      const cut = new URLSearchParams(location.search).get('cut') ?? 'waist';
+      const doCut = (
+        c: CharacterInstance, p: THREE.Vector3, n: THREE.Vector3, dir: THREE.Vector3,
+        extra?: Partial<DamageInfo>,
+      ) => {
+        const nn = n.clone().normalize();
+        s.gore.slice(c, p.clone(), nn, {
+          amount: 200, type: 'slash', point: p.clone(), dir: dir.clone().normalize(), force: 0,
+          source: extra?.vaporize ? 'energyBlade' : 'sword', slicePlaneNormal: nn, ...extra,
+        });
+      };
+      const headAxis = (c: CharacterInstance) => {
+        const head = bonePos(c, B.head);
+        const neck = bonePos(c, B.neck);
+        const m = c.bones[B.head]!.matrixWorld.elements;
+        const up = v(m[4]!, m[5]!, m[6]!);
+        if (up.lengthSq() < 1e-6) up.copy(head).sub(neck);
+        up.normalize();
+        const r = c.rig.bones[B.head]?.hit?.radius ?? 0.11 * (c.rig.height / 1.85);
+        return { head, neck, up, r };
+      };
+      const cutWaist = (c: CharacterInstance, extra?: Partial<DamageInfo>) => {
+        const p = bonePos(c, B.hips).lerp(bonePos(c, B.spine), 0.35);
+        doCut(c, p, v(0.14, 1, 0.12), v(1, 0, 0.2), extra);
+      };
+      const cutHead = (c: CharacterInstance) => {
+        const { head, up, r } = headAxis(c);
+        // Across the mid-cranium above the brow/eyes so the skullcap slides off revealing hollow bone rim + brain spill.
+        const p = head.clone().addScaledVector(up, r * 0.36);
+        const n = up.clone().add(v(0.24, 0, 0.18)).normalize();
+        doCut(c, p, n, v(1, 0, 0.2));
+      };
+      if (cut === 'motion') {
+        if (f === 16) cutWaist(s.row[0]!);
+        if (f === 28) cutHead(s.row[1]!);
+        return;
+      }
+      if (f !== 16) return;
+      const c = s.row[0]!;
+      if (cut === 'waist') {
+        cutWaist(c);
+      } else if (cut === 'chest') {
+        const p = bonePos(c, B.chest).lerp(bonePos(c, B.neck), 0.28);
+        doCut(c, p, v(0.18, 1, 0.14), v(1, 0, 0.15));
+      } else if (cut === 'diagonal') {
+        const p = bonePos(c, B.spine).lerp(bonePos(c, B.chest), 0.45);
+        doCut(c, p, v(0.62, 0.78, 0.14), v(0.8, -0.5, 0.1));
+      } else if (cut === 'head') {
+        cutHead(c);
+      } else if (cut === 'neck') {
+        const p = bonePos(c, B.chest).lerp(bonePos(c, B.neck), 0.72);
+        doCut(c, p, v(0.12, 1, 0.08), v(1, 0, 0.15));
+      } else if (cut === 'vapor') {
+        cutWaist(s.row[0]!, { vaporize: true });
+        cutWaist(s.row[1]!);
+      }
+    },
+  },
   shootcorpse: {
     camera: [1.2, 1.6, 4, 0, 0.5, -3.6],
     setup(s) {
@@ -717,6 +841,53 @@ const scenarios: Record<string, Scenario> = {
       if (f === 10) s.row.forEach((c, i) => s.gore.ragdoll(c, { muscles: i === 1, twitch: i }));
     },
   },
+  /** Living KO postures (fencing, decorticate, decerebrate) and fatal seizes (headshot, spine, shock) side by side. */
+  seize: {
+    camera: [0, 2.5, 4.4, 0, 0.2, -0.5],
+    setup(s) {
+      const xs = [-4.5, -2.7, -0.9, 0.9, 2.7, 4.5];
+      for (const x of xs) s.place(x, 0.6, 0);
+    },
+    frame(s, f) {
+      if (f !== 10) return;
+      const [fence, decort, decereb, head, spine, shock] = s.row;
+      const back = v(0, 0, -1);
+      const ko = (c: CharacterInstance, kind: 'fencing' | 'decorticate' | 'decerebrate') =>
+        s.gore.knockdown(c, {
+          lie: 3.1,
+          rise: 1.2,
+          hurt: 0.7,
+          knockout: true,
+          topple: back.clone().multiplyScalar(2.4),
+          impact: { dir: back, strength: 0.28 },
+          wound: { bone: B.head, point: bonePos(c, B.head) },
+          posture: { kind, side: 1, hold: 2.3 },
+        });
+      ko(fence!, 'fencing');
+      ko(decort!, 'decorticate');
+      ko(decereb!, 'decerebrate');
+      s.gore.ragdoll(head!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'headshot', side: -1, pose: 'fencing', skipTonic: false, tonic: 1.25, clonic: 2.6 },
+      });
+      s.gore.ragdoll(spine!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'spine', side: 1, tonic: 1.2, clonic: 2.2 },
+      });
+      s.gore.ragdoll(shock!, {
+        limp: true,
+        velocity: v(0, 0, -1.6),
+        seize: { kind: 'shock', side: 1, tonic: 1.45, clonic: 1.4 },
+      });
+    },
+    overlay(_s, c, x, y, w, h) {
+      c.fillStyle = '#ffffffd0';
+      const labels = ['fencing', 'decort', 'decereb', 'headshot', 'spine', 'shock'];
+      labels.forEach((name, i) => c.fillText(name, x + w * (0.06 + i * 0.16), y + h - 8 * devicePixelRatio));
+    },
+  },
   stress: {
     camera: [0, 3.2, 7, 0, 0.5, 0],
     setup(s) {
@@ -734,6 +905,69 @@ const scenarios: Record<string, Scenario> = {
       s.gore.ragdoll(c);
     },
   },
+  /** Step 3 katana multi-slash showcase on a standing trooper: 4 stacked cuts -> Beat 2 arterial spray+hiss -> Beat 3 separation + insides + Rag. */
+  slicemulti: (() => {
+    let stageStep = 0;
+    let heldHandle: unknown = null;
+    let headPt = v(0, 1.62, 0);
+    return {
+      camera: [0.42, 1.38, 2.45, 0.0, 1.05, 0.0] as [number, number, number, number, number, number],
+      setup(s: Stage) {
+        stageStep = 0;
+        heldHandle = null;
+        const c = s.place(0, 0, 0.22);
+        c.root.updateMatrixWorld(true);
+        headPt = bonePos(c, B.head).add(v(0, -0.02, 0));
+      },
+      frame(s: Stage) {
+        const t = s.ctx.time.elapsed;
+        const c = s.row[0];
+        if (!c) return;
+        const eye = v(0, 1.35, 1.8);
+        const fwd = v(0, 0, -1);
+        const slashDmg = (pt: THREE.Vector3, dir: THREE.Vector3): DamageInfo => ({
+          amount: 200,
+          type: 'slash',
+          point: pt.clone(),
+          dir: dir.clone().normalize(),
+          force: 0,
+          source: 'sword',
+        });
+        if (stageStep === 0 && t >= 0.30) {
+          stageStep = 1;
+          const pt = v(0, 0.99, 0);
+          s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.05 });
+          s.ctx.audio.play?.('katana_slice_half', { position: pt, pitchJitter: 0.05 });
+          s.gore.slice(c, pt, v(0.10, 0.99, 0.08).normalize(), slashDmg(pt, v(1, 0.08, 0.05)));
+          s.gore.extendHeldSlices(eye, 4.0);
+          heldHandle = s.gore.queryHeldSlices(eye, fwd, 4.0)[0]?.handle ?? null;
+        } else if (stageStep === 1 && t >= 0.46) {
+          stageStep = 2;
+          const pt = v(0, 1.32, 0);
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_flesh_hit', { position: pt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, pt, v(0.56, 0.81, 0.14).normalize(), slashDmg(pt, v(0.8, -0.55, 0.1)));
+          }
+        } else if (stageStep === 2 && t >= 0.62) {
+          stageStep = 3;
+          const pt = v(0, 1.37, 0);
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_light', { position: pt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_flesh_hit', { position: pt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, pt, v(-0.58, 0.80, -0.14).normalize(), slashDmg(pt, v(-0.8, -0.55, 0.1)));
+          }
+        } else if (stageStep === 3 && t >= 0.78) {
+          stageStep = 4;
+          if (heldHandle) {
+            s.ctx.audio.play?.('katana_swing_heavy', { position: headPt, pitchJitter: 0.06 });
+            s.ctx.audio.play?.('katana_slice_kill', { position: headPt, pitchJitter: 0.06 });
+            s.gore.addSliceCut(heldHandle, headPt, v(0.18, 0.96, 0.18).normalize(), slashDmg(headPt, v(0.95, 0.15, -0.1)));
+          }
+        }
+      },
+    };
+  })(),
 };
 
 export default async function goreSandbox(params: URLSearchParams): Promise<void> {
@@ -743,6 +977,16 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const ctx = makeCtx({ render, physics });
   render.init(ctx);
   if (params.get('q')) render.setQuality(Number(params.get('q')));
+
+  let audioEngine: AudioEngine | null = null;
+  if (params.get('audio') === '1') {
+    audioEngine = new AudioEngine(ctx);
+    ctx.audio = audioEngine;
+    audioEngine.init();
+    await audioEngine.opened;
+    audioEngine.unlock();
+    await audioEngine.ready;
+  }
 
   buildRoom(render, physics);
   physics.flushQueries();
@@ -778,6 +1022,10 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
   const cam = (params.get('cam')?.split(',').map(Number) ?? scenario.camera) as [number, number, number, number, number, number];
   render.camera.position.set(cam[0], cam[1], cam[2]);
   render.camera.lookAt(cam[3], cam[4], cam[5]);
+  if (audioEngine) {
+    const fwd = v(cam[3] - cam[0], cam[4] - cam[1], cam[5] - cam[2]).normalize();
+    audioEngine.setListener(render.camera.position, fwd, v(0, 1, 0));
+  }
 
   const frameSeconds = (scenario.dt ?? 1 / 60) * Math.max(0.01, Math.min(1, Number(params.get('slow') ?? 1) || 1));
   const tick = (draw = true): void => {
@@ -786,7 +1034,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     for (const c of stage.row) {
       const live = (c as { live?: boolean }).live;
       // A body knocked down is still its owner's, but gore has its bones until it gets up.
-      if (live !== false && !gore.owns(c) && !gore.downed(c)) c.anim.update(ctx.time.dt, 0);
+      if (live !== false && !(c as { still?: boolean }).still && !gore.owns(c) && !gore.downed(c)) c.anim.update(ctx.time.dt, 0);
       (c as { tick?(dt: number): void }).tick?.(ctx.time.dt);
     }
     physics.step(ctx.time.dt);
@@ -800,6 +1048,7 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
     }
     gore.update();
     fx.update?.();
+    audioEngine?.update();
     if (draw) render.render();
   };
 
@@ -931,6 +1180,9 @@ export default async function goreSandbox(params: URLSearchParams): Promise<void
       triangles: render.triangles(),
       ...gore.stats(),
       cutMs: gore.sliced.lastCutMs,
+      interiorCutMs: gore.sliced.lastInteriorCutMs,
+      interiorLod: gore.sliced.lastInteriorLod,
+      interiorTris: gore.sliced.lastInteriorTriangles,
     }),
   };
 }

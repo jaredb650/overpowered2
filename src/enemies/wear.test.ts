@@ -12,6 +12,7 @@ import type { CharacterInstance, Ctx, DamageInfo } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import type { EnemyId } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
+import { bladeSoak, GASH } from '../gore/bladeGash';
 import { WearTuning } from './damage';
 import { EnemyManager } from './EnemyManager';
 
@@ -52,7 +53,7 @@ function world() {
     e.inView = true;
     return e;
   };
-  return { manager, spawn };
+  return { manager, spawn, gore };
 }
 
 const hit = (region: GoreRegion, amount: number, type: DamageInfo['type'] = 'bullet', extra: Partial<DamageInfo> = {}): DamageInfo => ({
@@ -124,7 +125,8 @@ describe('wear follows the pools proportionally by weapon class', () => {
   it('does not flay a limb one blow takes off whole', () => {
     const { manager, spawn } = world();
     const e = spawn('trooper');
-    manager.applyDamage(e, hit('armR', 60, 'slash', { severMult: 3 }));
+    // A blade that wears (the katana does not: below).
+    manager.applyDamage(e, hit('armR', 60, 'slash', { severMult: 3, source: 'knife' }));
     expect(e.char.severed.has('armR')).toBe(true);
     expect(body(e).wearOf('armR')).toBeCloseTo(WearTuning.step);
     expect(body(e).worn.get('armR')!.kind).toBe(WearKind.cut);
@@ -140,6 +142,22 @@ describe('wear follows the pools proportionally by weapon class', () => {
     e.health = e.maxHealth = 1e6;
     for (let i = 0; i < 40; i++) manager.applyDamage(e, hit('chest', 1e5, 'pellet', { source: 'shotgun' }));
     expect(body(e).wearOf('chest')).toBeLessThanOrEqual(WearTuning.trunkMost);
+  });
+
+  it('wears nothing under the katana, any of its moves, on trunk, limbs or head: its gashes show instead', () => {
+    const { manager, spawn } = world();
+    const e = spawn('trooper');
+    e.health = e.maxHealth = 1e6;
+    for (const source of ['sword', 'sword_stab', 'sword_flurry', 'sword_tornado', 'sword_wave']) {
+      manager.applyDamage(e, hit('chest', 400, 'slash', { source }));
+      manager.applyDamage(e, hit('abdomen', 400, 'slash', { source, bone: B.spine }));
+      manager.applyDamage(e, hit('armR', 5, 'slash', { source }));
+      manager.applyDamage(e, hit('head', 5, 'slash', { source }));
+    }
+    expect(body(e).worn.size).toBe(0);
+    // The same blows from another blade do wear.
+    manager.applyDamage(e, hit('chest', 400, 'slash', { source: 'knife' }));
+    expect(body(e).wearOf('chest')).toBeGreaterThan(0);
   });
 
   it('shows fire as no wear of its own: the char is fire\'s to draw', () => {
@@ -162,6 +180,29 @@ describe('wear follows the pools proportionally by weapon class', () => {
     pellets.health = pellets.maxHealth = 1000;
     for (let i = 0; i < 8; i++) manager.applyDamage(pellets, hit('head', 26, 'pellet', { source: 'shotgun' }));
     expect(body(pellets).wearOf('head')).toBeLessThanOrEqual(WearTuning.headStep + 1e-6);
+  });
+});
+
+describe('the katana bleeds tight (owner, 2026-12-06: no coat of blood over his chest)', () => {
+  it('the heavy bleed a badly hurt man starts at each hit is a tight stain under the katana, a full soak under a gun', () => {
+    const { manager, spawn, gore } = world();
+    const e = spawn('trooper');
+    const bleeds = (gore as unknown as { bleedWound: ReturnType<typeof vi.fn> }).bleedWound;
+    e.health = e.maxHealth * 0.3;
+    manager.applyDamage(e, hit('chest', 2, 'slash', { source: 'sword' }));
+    const katana = bleeds.mock.calls.at(-1)!;
+    expect(katana[4]).toMatchObject({ soak: GASH.soak, soakMost: GASH.soakMost });
+    e.health = e.maxHealth * 0.3;
+    manager.applyDamage(e, hit('chest', 2, 'pellet', { source: 'shotgun' }));
+    const gun = bleeds.mock.calls.at(-1)!;
+    expect(gun).not.toBe(katana);
+    expect(gun[4].soakMost).toBeUndefined();
+    expect(gun[4].soak).toBeUndefined();
+  });
+
+  it('bladeSoak names every katana move and nothing else', () => {
+    for (const s of ['sword', 'sword_stab', 'sword_flurry', 'sword_tornado', 'sword_wave']) expect(bladeSoak(s)?.soakMost).toBe(GASH.soakMost);
+    for (const s of ['knife', 'smg', 'shotgun', 'sword_deflect', 'rocket']) expect(bladeSoak(s)).toBeUndefined();
   });
 });
 

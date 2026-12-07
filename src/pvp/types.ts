@@ -47,13 +47,13 @@ export type PvpRifleId = 'smg' | 'gimlet' | 'harrow' | 'shear' | 'bodkin' | 'fla
 /** Key 2. */
 export type PvpShotgunId = 'shotgun' | 'thresher' | 'deuce' | 'billhook';
 /** Key 3. */
-export type PvpPistolId = 'rivet' | 'judge' | 'ultramag' | 'autoraffica' | 'tacker';
+export type PvpPistolId = 'rivet' | 'judge' | 'ultramag' | 'autoraffica' | 'tacker' | 'sprig';
 export type PvpStarterWeaponId = PvpRifleId | PvpShotgunId | PvpPistolId;
 /** The katana every player is issued. Not part of `PvpLoadout`: it cannot be left behind. */
 export type PvpMeleeId = 'sword';
 
 /** Tier 1, tactical power: a pad every 45 s. */
-export type PvpTier1WeaponId = 'awl' | 'mgl' | 'satchel' | 'kiln' | 'stakegun' | 'gaff' | 'mattock';
+export type PvpTier1WeaponId = 'awl' | 'mgl' | 'satchel' | 'kiln' | 'stakegun' | 'gaff' | 'mattock' | 'auger';
 /** Tier 2, heavy power: a pad every 75 s. */
 export type PvpTier2WeaponId = 'rocket' | 'quiver' | 'piledriver' | 'buzzsaw' | 'autoclave';
 /** Tier 3, the orbital drop pod: every 120 s, announced to the whole map 15 s ahead. */

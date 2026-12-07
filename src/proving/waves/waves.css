@@ -1,0 +1,17 @@
+/* The Sandbox's Wave Control pages (src/proving/waves/page.ts), on top of the terminal menu's own (ui/css/terminal.css). */
+.pw-status {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  padding: 0.7rem 0.9rem;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(157, 176, 189, 0.18);
+  border-left: 3px solid var(--pt-accent);
+}
+.pw-cell { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.pw-key { font-size: 0.66rem; letter-spacing: 0.16em; color: var(--dim); text-transform: uppercase; }
+.pw-val { font: 700 1.25rem/1.1 var(--mono); color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pw-val.live { color: var(--pt-accent); }
+.pw-step { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pw-step .pt-btn { min-width: 2.6rem; padding-left: 0.5rem; padding-right: 0.5rem; }
+.pw-num { min-width: 3.6rem; text-align: center; font: 700 1.05rem/1 var(--mono); color: #fff; }

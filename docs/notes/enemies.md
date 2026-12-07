@@ -49,13 +49,36 @@ Reads from other systems: `world.nav`, `world.objects` (`hazardAt`, `padAt`, `se
 | `brain.ts` | Utility AI. Behaviours own the legs, attacks own the hands, and they run side by side |
 | `behaviours.ts`, `roles.ts`, `attacks.ts` | The parts a row is built from. `roles.ts` is what only one enemy does |
 | `bosses.ts` | Juggernaut and Titan: phases, damage rules, deaths. Same brain, plus a `BossController` |
-| `damage.ts` | Order of a hit: ward, shield, tank, region, plate, boss filter, health, limb pool. An armour-piercing round (`DamageInfo.armorPiercing`, the Sabot's dart) is not stopped by a Riot's shield: it punches through (`sabot_shield_pierce`) and lands on the man. Every other round is, as before. A piercing round deletes the plate covering the spot it hit; a shaped charge on the body strips every plate (`armour_crunch`), or only the nearest one on a boss. The Piledriver spends plates at double (`PILEDRIVER_SHRED`). Every other round meets a plate by its class (`armourHit`, `classOf`), one rule in every mode since 2026-11-13: light (SMG, Rivet, Trommel, anything under `HEAVY_ROUND`) is stopped and wears the plate by half its damage (`LIGHT_WEAR`); medium (`armour: 'medium'` on the Harrow and the Judge) is stopped and wrecks the plate; heavy wears it by the round and half of what it would have done gets through. A shotgun's pellets are counted per blast on each plate: the first is light and glances off, the second is medium, the rest find the plate gone. Bosses and blasts keep the old soak. The Brute's plates were halved to keep the SMG's count against them. In The Crucible, Gunners and Rocketeers wear their helmet as the HELMET plate from wave `helmetsFrom` on (Custom Crucible rules, default 8, 0 never; `CRUCIBLE_HELMETS` in `EnemyManager.ts`). Troopers never do Every hit that meets armour reports `DamageResult.armour`: `stopped`, `through` or `broken`, which picks the marker and the 2D sound A head kill typed `'melee'` (key 5's clubs, the only hits on an enemy of that type) ragdolls the body limp with its head on, instead of `gore.headshot`: a club does not burst heads |
+| `damage.ts` | Order of a hit: ward, shield, tank, region, plate, boss filter, health, limb pool. Riot shields follow `src/enemies/shieldRules.ts` (see "Riot shield rules" below): stopped hits never spend `armL` or reduce HP; short-memory strain shatters the shield into shards leaving full HP and both arms intact. A piercing round deletes the plate covering the spot it hit; a shaped charge on the body strips every plate (`armour_crunch`), or only the nearest one on a boss. The Piledriver spends plates at double (`PILEDRIVER_SHRED`). Every other round meets a plate by its class (`armourHit`, `classOf`), one rule in every mode since 2026-11-13: light (SMG, Rivet, Trommel, anything under `HEAVY_ROUND`) is stopped and wears the plate by half its damage (`LIGHT_WEAR`); medium (`armour: 'medium'` on the Harrow and the Judge) is stopped and wrecks the plate; heavy wears it by the round and half of what it would have done gets through. A shotgun's pellets are counted per blast on each plate: the first is light and glances off, the second is medium, the rest find the plate gone. Bosses and blasts keep the old soak. The Brute's plates were halved to keep the SMG's count against them. In The Crucible, Gunners and Rocketeers wear their helmet as the HELMET plate from wave `helmetsFrom` on (Custom Crucible rules, default 8, 0 never; `CRUCIBLE_HELMETS` in `EnemyManager.ts`). Troopers never do Every hit that meets armour reports `DamageResult.armour`: `stopped`, `through` or `broken`, which picks the marker and the 2D sound A head kill typed `'melee'` (key 5's clubs, the only hits on an enemy of that type) ragdolls the body limp with its head on, instead of `gore.headshot`: a club does not burst heads |
+| `shieldRules.ts` | Single source of truth for riot shield rules (`SHIELD_TUNING` and `SHIELD_WEAPON_RULES` covering every `WeaponId` plus per-mod overrides) |
 | `reactions.ts` | What a hit that does not kill does to a body: flinch, stagger, fall or thrown |
 | `movement.ts` | Flow field steering, separation, ground following, jump links, pads |
 | `contact.ts` | The player running into a body |
 | `director.ts` | Attack tokens and gaps, ray budget, squads, barks |
 | `spawner.ts`, `waves.ts` | Entrances, composition tables, the queue |
-| `armor.ts`, `telegraph.ts` | Plate meshes and debris, every warning visual. A plate with `worn` (the soldiers' `HELMET`) uses the baked prop his archetype mounts on that socket as its mesh instead of a slab, so the debris throws his real helmet and leaves a bare head; `fitPlates` puts it back on his head at body scale on respawn, and a body without the prop falls back to the slab |
+| `armor.ts`, `telegraph.ts` | Plate meshes and debris (including 6-shard riot shield shatters and Gaff-pinned shields on `B.chest`), every warning visual. A plate with `worn` (the soldiers' `HELMET`) uses the baked prop his archetype mounts on that socket as its mesh instead of a slab, so the debris throws his real helmet and leaves a bare head; `fitPlates` puts it back on his head at body scale on respawn, and a body without the prop falls back to the slab |
+
+## Riot shield rules
+
+Riot shields (`src/enemies/shieldRules.ts`, `src/enemies/damage.ts`, `src/enemies/armor.ts`) are deliberate tactical obstacles, never bullet sponges:
+
+- **Zero arm/health bleed on stopped hits:** Damage stopped by an active frontal shield (`facing <= -0.35`, excluding `armR`/`forearmR`/`handR`/shins/feet) never spends the left-arm limb pool, never severs `armL`, and never reduces health. Real bare-arm hits (flanks/behind/post-shatter) still sever `armL` and drop the shield via `updateMaim`.
+- **Short-memory strain (`SHIELD_TUNING`):** Threshold `100`, linear drain `1.25 s` (`80/s`). Spread-out fire always drains back to `0`; only sustained bursts from strain-capable weapons cross the threshold.
+- **Shatter:** Bursts into 6 curved jagged shards (`PlateDebris.shatterShield`), sparks, ring, `riot_shield_break` sound, `breakShield` left-arm animation, `e.shield = false`, `e.face = 'move'`, and `shieldDown` squad chatter. The soldier keeps full health and both arms.
+- **Co-op authority:** Host resolves strain, Bodkin's 20% pierce roll (`bodkinPierceChance = 0.20`), shatter (`shieldBreak`), and Gaff chest-pinning (`shieldPin`); `HitClaim` whitelists `shieldMode` (`SHIELD_MODES`).
+
+| Class | Weapons & modes | Behaviour |
+|---|---|---|
+| **Nothing** | `smg`, `gimlet`, `harrow`, `rivet`, `shear`, `tacker`, `sprig`, `autoraffica`, plain `awl`, `furrow`, `stakegun`, `judge` (base; `mods` hook reserved for future `.500`), `metalstorm` @ 600 rpm, tap/half `lance` (`lanceTap`), Mattock rubber/flash loads, `knife`, `crowbar`, `shovel`, `baton` | Stopped, 0 strain, never breaks |
+| **Bypass** | `kiln` (flamethrower) | Ignores shield and sets him on fire as before |
+| **Pierce** | `auger`, `sabot`, `autocannon`, `awl` + `awl50`, every `*Ap` / `*Api` ammo mod (`load: 'ap' | 'api'` or `armorPiercing`) | Goes through shield into the man; shield stays intact |
+| **Pierce chance** | `bodkin` (hyper-velocity flechettes) | 0 strain; `20%` per-round chance to pierce (host-rolled); shield stays intact |
+| **Strain** | `ultramag` (`49`/shot, ~4 quick shots), `shotgun` (`11.6`/pellet, ~3 close blasts), `thresher` (`12`/pellet, ~3 close blasts), `deuce` (`6.2`/pellet, ~3 close blasts), `billhook` (`8.5`/pellet, ~3 close blasts), `billhook` + `billhookSlug` (`74`/slug, 2 quick slugs, breaking slug stopped), `mattock` (`2.4`/pellet, ~3 close blasts; flechette scaled `1/3.5`), `piledriver` (`33`/shot, 4 quick shots), `buzzsaw` / Trommel (`12`/hit, <1 s spun up), `metalstorm` fast modes (`msFast` 3.6K/60K/1M, `5.5`/hit) | Short-memory burst shatters shield; breaking round/blast is stopped |
+| **Flail streak** | `flail` | Explicit `50` uninterrupted shield hits (`flailMaxGapSeconds = 0.25`); any pause or `weapon:reload` resets count to `0` |
+| **Shatter (1 hit, stopped)** | `deuce` Quad (`quadBlast`), `mattock` Flechette + Pound (`poundFlechette`) | Shatters shield in 1 hit; blast absorbed by shield |
+| **Shatter (1 hit, pass-through)** | `mattock` + `mattockSlug`, full-charge `lance` beam/giant ball (`lanceFull`), direct `rocket` / `quiver` / `howitzer` / `mgl` / `satchel` on shield / 40mm / 20mm (`directBlast`) | Shatters shield in 1 hit and damages the man behind. Splash explosions (`reach !== undefined`, nukes, airstrikes, rocket splash) NEVER shatter or strain shields |
+| **Stance break** | Kicks, `autoclave` (Bellows), 3 `sword` swings within `1.5 s` | Slams shield open (`shieldBroken`) and staggers; zero arm damage, zero strain |
+| **Gaff pin** | `gaff` harpoon | Pierces without shattering, kills non-boss shielded soldier, pins shield + barbed harpoon spear onto `B.chest` (`gaff_pinned_shield`) riding the ragdoll |
 
 Maimed states have no special cases. They are behaviours and attacks whose score or `requires` reads `e.maim`, so a lost limb
 changes what is available on the next think.
@@ -253,6 +276,36 @@ A shot leg at 2.2 m/s or more trips a body by `profile.trip`: it keeps its speed
 Bosses and machines have no profile and stagger by `poise`, the old way. For scale, one SMG round in a Trooper's chest is about 0.66, so the second on its heels staggers it, and it dies on the third.
 
 **While `e.downed`** gore has the body. `updateDowned` copies where it is into `e.position` and `e.center`, and nothing else runs but status: it can bleed, burn and be shot. `e.airborne` is set so crowds and contact ignore it. When `gore.downed` answers null, the root is where it stands, `e.rising` counts the clip down, and `e.stagger` covers the clip and the daze after it. Knockback and crowd separation stay off while rising, because the clip is keyed to the root.
+
+**Kicks (kicks-and-parkour plan, K2, 2026-12-05).** `damage.ts` takes every kick source in `KICK_SOURCES`, now with
+`kickDash`, `kickVault`, `kickLedge`, `kickBoost`, `kickKnee` (their throws and `kickScale`s from `weapons/melee/kickData.ts`;
+the dash, vault and boost kicks are `heavy` on a riot shield). What a kick does to a man, all from the hit's source, direction,
+force and bone, so every screen does it to its own copy:
+
+- **Throw by force** (3.1): `k = clamp(force / KICK_BASE_FORCE[source], 1, 1.75)` multiplies the throw away and the topple (not
+  the lift), and the throw cap is `14 + 4 (k - 1) / 0.75` (18 at full speed; the boost kick and the slide tackle 20). Every kick
+  has that cap now; before, only the four with a throw of their own did and the rest stopped at a blast's 10, so a standing
+  tornado or dive kick goes about 11.5 where it went 10.
+- **Every kick throws what it kills whole** (`ragdoll`'s `throw`): standing, the kick's own throw; in the air, the juggle's; on
+  the floor, the dead-body table at full speed. Before, only the side kick, flying knee, slide tackle and wall kick did.
+- **In the air** (`inTheAir`, `weapons/melee/kickFlight.ts`): a knee pops him again (its own up speed); a grounded Sparta kick
+  (`kick`) or roundhouse is the launch, `fling` at 18 (16 for the roundhouse) x the force ratio with the launch's x1.5 taken off,
+  + 3 (4) up; any other throwing kick juggles him at `max(16, its own throw)` x the ratio (the juggle's x1.3 off), + 3 up. Capped
+  at 20, `aloft(1.2)`.
+- **On the floor, landed** (3.10): `fling` at the dead-body table x 0.7 x the ratio, lifted as the table says: he slides 2 to 4 m.
+- **The ground knee** pops a standing trooper 8.4 up, 0.84 flat. **The sweep** now pops him 7.0 up (was 3.4).
+- **The ledge kick** struck at his left shin (`region` `shinL`) is the hook: thrown 6.96 flat along the hit's direction
+  (`Kick` puts the way back over the lip and the side in it) and 2.5 up. Anywhere else it is the push: the Sparta throw x1.2.
+- **`kickHop`** (the hop's plant): nothing at all to a man surrendered, cowering, cuffed, collared, carried or not hostile
+  (`hopSpares`: returns before any damage). A hostile man: the damage, bent forward along the player's way, shoved 2.5 m/s back
+  the way the player came, stunned 0.9 s more, still on his feet or knees.
+- **`bodyBowl`**: `knockFlat` along the hit at 0.6 of the body's speed, which is read back from the force. Bosses and machines
+  take the damage only.
+- **`wallSplat`**: a copy still standing is knocked over against the wall first, then `walls.start` (`enemies/wallHold.ts`)
+  finds this screen's wall along the hit (a ray to 1.2 m past his hips) and holds him 1.0 s. No wall here: no stick.
+- **`EnemyManager.hoppable(e)`** (3.8): alive, not a boss or machine, mass 0.5 or less, not burning, carried, collared, frozen,
+  down, entering, dying or in an execution; and staggered over 0.25 s, his shield kicked open, getting up, concussed,
+  surrendered, cowering or cuffed.
 
 **Section 14's wound states** are in `src/enemies/wounds`, see `docs/notes/wounds.md`. Only soldiers reach them: `DamageModel.apply` asks `WoundSystem.take` whether a hit kills, and every other body dies when its health is gone, as before.
 

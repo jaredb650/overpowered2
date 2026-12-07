@@ -1,0 +1,21 @@
+## Flame Trooper (piece 3A)
+
+Files: `src/enemies/outpost/overtime/troops/flameTrooper.ts` (kit, flame attack, shield-following behaviour, rear tank burst, `ourFlamer` fact & registration), `src/enemies/outpost/overtime/troops/flameTrooper.test.ts` (unit/behaviour tests), `src/enemies/outpost/overtime/loop.ts` (side-effect import to register with `TroopLedger`), `src/lab/{panel,index,spawn,tips}.ts` (Test Range / Dev Panel spawn button), `src/sandbox/models.ts` (`&troop=flameTrooper`, `&compare=trooper`, turnaround presets), and `tools/voice/ot-3a-flamer-lines.json` (staged lines for Stage 3W; `chatter/lines.json` untouched).
+
+**Registration & seating.** `flameTrooper.ts` calls `registerTroop({ id: 'flameTrooper', enlist: enlistFlameTrooper })` and is imported by `overtime/loop.ts`. `TroopLedger` (`plan.ts` `TROOPS.flameTrooper`) enforces round 13+ seeding, never rounds 1–10, 1 per squad, cap 2 alive from round 13, and cap 3 alive from round 20.
+
+**Visual silhouette & kit.** Built on the `trooper` body (`1.85 m`) via `ModelBuilder` props attached with `untilReset = true` (cleaned up on pooled `char.reset()` while staying intact on corpses):
+- **Height:** `1.868 m` (`+0.97 %` vs plain `trooper` `1.85 m`, within the 2 % budget).
+- **Twin back tanks:** two tall thin bottles (`x = ±0.136 m, z = -0.255 m, r = 0.062 m`) rising to `1.868 m` (`+0.383 m` above the `1.485 m` shoulder line, `>= 0.15 m` requirement) so both tanks flank the hood unmistakably even from dead-front at 25 m.
+- **Coat & hood:** weathered matte slate-grey quilted fire-retardant coat (`chest`, `spine`, split `hips` skirt, domed shoulder caps + insulated sleeves covering the trooper's cyan pauldron bands) and welder's hood with a recessed dark non-emissive horizontal viewing slot.
+- **Lance & pilot light:** corrugated rubber hose curving from the right tank manifold into the underside of a long flame lance on `handR`. A small blue pilot light (`r = 0.017 m`, `0x38b2ff`, `< 0.2 %` of outline) is the sole emissive mesh on the entire character.
+
+**Combat, squad positioning & weak point.**
+- **Flame attack:** reuses `burner`'s `flamer` numbers unchanged (`range: [0.5, 10.5]` -> `10 m` reach, `damage: 5`, `duration: 2.2 s`, `windup: 0.6 s`, `cooldown: [2.4, 3.4]`, `shots: 18`, `moveMul: 0.55`). Spills brief `napalm` ground fire denial (`spillFuel`) in doorways/chokes while firing.
+- **Shield / point man cover:** `followShieldBehaviour` (score `1.6`, above `hold: 1` / `move: 1.4`, below `aid: 3`..`downed: 9`) walks in `1.8 m` behind a living `riot` shield man or point man in his squad without editing `squad.ts`, `planner.ts`, or `cover.ts`.
+- **Rear back-tank burst:** `FLAME_TROOPER_DEF.tank` (`regions: ['chest', 'abdomen'], rearOnly: true, radius: 6, damage: 140, onDeath: 0.5`). Rear hits blow the tanks, hiding the intact tank prop, igniting himself (`burning = 8`, `setBurn(1)`), spilling napalm, afflicting living enemies within `6 m` with `fire`, and calling `outpost.overtimeNet.burst`. Front hits do not burst the tanks.
+- **`ourFlamer` fact:** `activeTroopers` emits `overtime:troop` (`arrived` / `dead` / `captured`) and toggles `overtime:fact` `{ fact: 'ourFlamer', on: true | false }` on 0→1 and 1→0 transitions. `chatter/fire.ts` fear-of-fire rules are untouched.
+
+**Staged dialogue (`tools/voice/ot-3a-flamer-lines.json`).** Structured for Stage 3W without touching `chatter/lines.json`: 14 own lines (including 2 mid-sentence cut-offs) in a flat tradesman voice, 10 squad lines (positioning warnings, tank-burst reactions, room-clear remarks), and 5 Whitcombe / platoon leader exchanges.
+
+**Visual review (`tools/out/review/ot-3a/`).** Captured on port `5311` (`contact-sheet.png` plus individual PNGs: `front`, `three-left`, `side`, `back`, `above`, `closeup-gear` at DPR 2, `scale-compare`, `killhouse-9m`, `killhouse-25m`, `flame-action-1..4`). Initial review caught bright cyan pauldron bands peeking through, narrow tank spacing hidden behind the hood dead-front, a disconnected hose tip, and a tiny chin poke-through; all four were fixed and re-verified on fresh renders. Spawning in Kill House also verified live Whitcombe Authorisation Four briefing and radio net burst chatter end-to-end.

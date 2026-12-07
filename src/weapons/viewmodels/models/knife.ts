@@ -64,6 +64,8 @@ function buildKnife(kit: Kit): Model {
   const model = new Model(m, kit.mats);
   model.socket('muzzle', [0, 0, TIP_Z]);
   model.hand('gripR', [0.0135, -0.002, 0.004], [0, 0, 1], [-0.32, -0.95, 0]);
+  // Reverse grip: mirrored across the blade plane (X=0) so the blade leaves the little-finger side (+X) with cutting edge forward (-Z).
+  model.hand('gripRrev', [-0.0135, -0.002, 0.004], [0, 0, -1], [0.32, -0.95, 0]);
   return model;
 }
 

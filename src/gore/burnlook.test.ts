@@ -207,8 +207,10 @@ describe('a round into a burnt body: soft ash, not ember triangles', () => {
 describe('what a burnt body leaves on the floor', () => {
   it('a burnt corpse singes the floor round its soot, and pools no blood', () => {
     const pools = gore.blood.pool.bind(gore.blood);
+    const deathPools = gore.pours.startDeathPool.bind(gore.pours);
     let pooled = 0;
     gore.blood.pool = (...args) => { pooled++; pools(...args); };
+    gore.pours.startDeathPool = (...args) => { const ok = deathPools(...args); if (ok) pooled++; return ok; };
     const c = spawn();
     c.setBurn(0.9);
     gore.burnOn(c);
@@ -219,12 +221,15 @@ describe('what a burnt body leaves on the floor', () => {
     expect(seen.decals.filter(k => k === 'scorch').length).toBe(1);
     expect(pooled).toBe(0);
     gore.blood.pool = pools;
+    gore.pours.startDeathPool = deathPools;
   });
 
   it('a body shot dead while it burns, not yet charred, leaves soot and not a red pool', () => {
     const pools = gore.blood.pool.bind(gore.blood);
+    const deathPools = gore.pours.startDeathPool.bind(gore.pours);
     let pooled = 0;
     gore.blood.pool = (...args) => { pooled++; pools(...args); };
+    gore.pours.startDeathPool = (...args) => { const ok = deathPools(...args); if (ok) pooled++; return ok; };
     // A corpse too far off to draw up comes to rest at once, and one that burns slowly is still under the soot line then.
     const curls = FireTuning.curls;
     const burns = FireTuning.corpseBurn;
@@ -249,6 +254,7 @@ describe('what a burnt body leaves on the floor', () => {
     expect(gore.fire.sooted(old)).toBe(false);
     expect(pooled).toBe(1);
     gore.blood.pool = pools;
+    gore.pours.startDeathPool = deathPools;
     FireTuning.curls = curls;
     FireTuning.corpseBurn = burns;
   });

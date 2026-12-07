@@ -102,7 +102,7 @@ export class EnemyDoorGunner extends Vehicle {
     const { scene } = sys.ctx.render;
     this.frame = new Airframe(materials, scene, UTILITY_AIRFRAME);
     this.gun = new Gun(materials, scene, M134);
-    this.mount = new Mount(sys.ctx, DOOR_GUNNER.gun, this.gun, 'enemy_door_gun', 'gunship_gun', 1.15);
+    this.mount = new Mount(sys.ctx, DOOR_GUNNER.gun, this.gun, 'enemy_door_gun', 'gunship_gun', 1.15, this);
     this.engines = new EngineSound(sys.ctx, CHOPPER_ENGINE);
 
     const spot = ensureSpotlightAssets();

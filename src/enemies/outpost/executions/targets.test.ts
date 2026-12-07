@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+import { BODY_OF, NEVER, NEVER_TAKEDOWN, PRISONER_REACH, canTakedown, execState, inReach, playerMay, type ManFacts } from './targets';
+import { allowedScenes } from './pick';
+import { SCENES } from './registry';
+import type { PickFacts } from './scene';
+import { KICK, kickBodyRadius } from '../../../weapons/melee/kickData';
+
+const man = (o: Partial<ManFacts> = {}): ManFacts => ({
+  alive: true, id: 'trooper', isBoss: false, machine: false, scriptedNpc: false, pinned: false, carried: false, burning: false,
+  nonHostile: false, headOn: true, goreDown: false, surrendered: false, fate: 'none', released: false, cuffed: false, collared: false,
+  corner: 'none', fake: null, mortal: false, floored: false, crawlingProne: false, morale: 'steady', attacking: false, executing: false, ...o,
+});
+
+describe('who can be executed (A4, spec section 2)', () => {
+  it('a surrendered man on his knees: kneeling (including transition before onSurrender runs)', () => {
+    expect(execState(man({ surrendered: true, fate: 'surrender' }))).toBe('surrendered');
+    expect(execState(man({ surrendered: false, fate: 'surrender' }))).toBe('surrendered');
+    expect(canTakedown(man({ surrendered: false, fate: 'surrender' }))).toBe(false);
+    expect(BODY_OF.surrendered).toBe('kneel');
+  });
+  it('a cowering man counts as kneeling', () => {
+    expect(execState(man({ fate: 'flee', corner: 'cower' }))).toBe('cower');
+    expect(BODY_OF.cower).toBe('kneel');
+  });
+  it('a mortally wounded man on his feet: standing', () => {
+    expect(execState(man({ mortal: true }))).toBe('mortal');
+    expect(BODY_OF.mortal).toBe('stand');
+  });
+  it('a floored or crawling man: floor (offered only when a scene lists it)', () => {
+    expect(execState(man({ floored: true }))).toBe('floor');
+    expect(execState(man({ crawlingProne: true }))).toBe('floor');
+    expect(execState(man({ mortal: true, floored: true }))).toBe('floor');
+  });
+  it('a panicked or broken man with no attack under way', () => {
+    expect(execState(man({ morale: 'panicked' }))).toBe('panic');
+    expect(execState(man({ morale: 'broken' }))).toBe('panic');
+    expect(execState(man({ morale: 'panicked', attacking: true }))).toBeNull();
+    expect(execState(man({ morale: 'shaken' }))).toBeNull();
+  });
+  it('a steady fighting man is not a target', () => {
+    expect(execState(man())).toBeNull();
+  });
+  it('a fake surrenderer only while the pin is still in', () => {
+    expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'waiting' }))).toBe('surrendered');
+    expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'fumbling' }))).toBe('surrendered');
+    expect(execState(man({ surrendered: true, fate: 'surrender', fake: 'pinned' }))).toBeNull();
+  });
+  it('a goreDown physics ragdoll or rising man is only a downed target when ALSO hurt, dazed, or compromised (no Sparta-kick freebie)', () => {
+    // 100%-HP unhurt, non-dazed soldier just Sparta-kicked onto the floor is NOT a free instant-stomp!
+    expect(execState(man({ goreDown: true }))).toBeNull();
+    expect(execState(man({ goreDown: true, healthFrac: 1.0 }))).toBeNull();
+    expect(execState(man({ goreDown: true, healthFrac: 0.61 }))).toBeNull();
+    expect(execState(man({ goreDown: true, stagger: 0.25 }))).toBeNull();
+    expect(execState(man({ rising: true, healthFrac: 1.0 }))).toBeNull();
+
+    // Compromised downed/rising enemies ARE valid `downed` (stomp) targets:
+    expect(execState(man({ goreDown: true, healthFrac: 0.60 }))).toBe('downed');
+    expect(execState(man({ goreDown: true, dazed: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, stagger: 0.26 }))).toBe('downed');
+    expect(execState(man({ goreDown: true, injured: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, limbLost: true }))).toBe('downed');
+    expect(execState(man({ goreDown: true, morale: 'panicked' }))).toBe('downed');
+    expect(execState(man({ goreDown: true, morale: 'broken' }))).toBe('downed');
+    expect(execState(man({ goreDown: true, floored: true }))).toBe('downed');
+    expect(execState(man({ rising: true, healthFrac: 0.50 }))).toBe('downed');
+    expect(execState(man({ rising: true, dazed: true }))).toBe('downed');
+    expect(BODY_OF.downed).toBe('downed');
+  });
+  it('standing Doom-style glory-kill openings: dazed/flashed/concussed OR badly hurt (<= 40% HP)', () => {
+    expect(execState(man({ dazed: true, healthFrac: 1.0 }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.40 }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.25, attacking: true }))).toBe('hurt');
+    expect(execState(man({ healthFrac: 0.41 }))).toBeNull();
+    expect(execState(man({ healthFrac: 0.30, airborne: true }))).toBeNull();
+    expect(BODY_OF.hurt).toBe('stand');
+  });
+  const never: [string, Partial<ManFacts>][] = [
+    ['dead', { alive: false }], ['a boss', { isBoss: true }], ['a machine', { machine: true }], ['a mission NPC', { scriptedNpc: true }],
+    ['pinned', { pinned: true }], ['carried', { carried: true }], ['on fire', { burning: true }], ['a Voice Box recruit', { nonHostile: true }],
+    ['headless', { headOn: false }], ['cuffed', { cuffed: true }], ['airborne', { airborne: true }],
+    ['collared', { collared: true }], ['a released prisoner', { released: true }], ['already being executed', { executing: true }],
+  ];
+  for (const [name, o] of never) {
+    it(`never ${name}`, () => {
+      expect(execState(man({ surrendered: true, fate: 'surrender', ...o }))).toBeNull();
+      expect(execState(man({ mortal: true, ...o }))).toBeNull();
+      expect(execState(man({ dazed: true, ...o }))).toBeNull();
+      expect(execState(man({ goreDown: true, healthFrac: 0.5, ...o }))).toBeNull();
+    });
+  }
+  it('offers riot men; Brutes allow executions + takedownBrute, excluding takedownStab/Slit and boneSpear (owner)', () => {
+    expect(NEVER.has('riot')).toBe(false);
+    expect(NEVER.has('brute')).toBe(false);
+    expect(NEVER_TAKEDOWN.has('riot')).toBe(false);
+    expect(NEVER_TAKEDOWN.has('brute')).toBe(false);
+    expect(execState(man({ id: 'riot', surrendered: true, fate: 'surrender' }))).toBe('surrendered');
+    expect(execState(man({ id: 'riot', dazed: true }))).toBe('hurt');
+    expect(execState(man({ id: 'brute', mortal: true }))).toBe('mortal');
+    expect(execState(man({ id: 'brute', healthFrac: 0.3 }))).toBe('hurt');
+    expect(execState(man({ id: 'brute', surrendered: true, fate: 'surrender' }))).toBe('surrendered');
+    expect(execState(man({ id: 'brute', floored: true }))).toBe('floor');
+    expect(execState(man({ id: 'brute', goreDown: true, healthFrac: 0.5 }))).toBe('downed');
+    expect(canTakedown(man({ id: 'brute' }))).toBe(true);
+    expect(canTakedown(man({ id: 'riot' }))).toBe(true);
+    expect(canTakedown(man({ id: 'trooper' }))).toBe(true);
+
+    const base = (o: Partial<PickFacts>): PickFacts => ({
+      body: 'stand', state: 'mortal', headWhole: true, armR: true, armL: true, lane: true,
+      weapon: 'smg', type: 'brute', energy: false, armed: true, ...o,
+    });
+    const bruteAllowed = new Set<string>();
+    const combos: Partial<PickFacts>[] = [
+      { body: 'stand', state: 'mortal', weapon: 'smg' },
+      { body: 'kneel', state: 'surrendered', weapon: 'smg' },
+      { body: 'floor', state: 'floor', weapon: 'smg' },
+      { body: 'downed', state: 'downed', weapon: 'smg' },
+      { body: 'back', state: 'takedown', weapon: 'smg' },
+      { body: 'stand', state: 'mortal', weapon: 'sword' },
+      { body: 'kneel', state: 'surrendered', weapon: 'sword' },
+      { body: 'floor', state: 'floor', weapon: 'sword' },
+      { body: 'downed', state: 'downed', weapon: 'sword' },
+      { body: 'back', state: 'takedown', weapon: 'sword' },
+    ];
+    for (const c of combos) {
+      for (const s of allowedScenes(SCENES, base(c))) bruteAllowed.add(s.id);
+    }
+    const excluded = ['boneSpear', 'spearHand', 'takedownStab', 'takedownSlit'];
+    for (const id of excluded) expect(bruteAllowed.has(id)).toBe(false);
+    expect(bruteAllowed.has('takedownBrute')).toBe(true);
+    expect(bruteAllowed.size).toBe(SCENES.length - excluded.length);
+    // Brute back-facing pool is strictly takedownBrute (even with katana in hand).
+    expect(allowedScenes(SCENES, base({ type: 'brute', body: 'back', state: 'takedown', weapon: 'sword' })).map(s => s.id)).toEqual(['takedownBrute']);
+    // Trooper keeps boneSpear + standard takedowns and never gets takedownBrute.
+    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'stand', state: 'mortal' })).some(s => s.id === 'boneSpear')).toBe(true);
+    expect(allowedScenes(SCENES, base({ type: 'trooper', body: 'back', state: 'takedown' })).map(s => s.id).sort()).toEqual(['takedownSlit', 'takedownStab']);
+  });
+});
+
+describe('reach (A3, matches basic Sparta kick hitbox)', () => {
+  it('uses KICK.reach + kickBodyRadius, horizontal KICK.minDot (0.35), and KICK.verticalReach (1.85 m)', () => {
+    const trooperR = kickBodyRadius(0.45);
+    expect(trooperR).toBeCloseTo(0.405, 6);
+    expect(inReach('mortal', 0, 0, KICK.reach + 0.4, 1)).toBe(true);
+    expect(inReach('mortal', 0, 0, KICK.reach + 0.41, 1)).toBe(false);
+    expect(inReach('hurt', 0, 0, KICK.reach + trooperR, KICK.minDot, trooperR)).toBe(true);
+    expect(inReach('hurt', 0, 0, KICK.reach + trooperR + 0.01, 1, trooperR)).toBe(false);
+    expect(inReach('mortal', 0, 0, 2.2, KICK.minDot)).toBe(true);
+    expect(inReach('mortal', 0, 0, 2.2, KICK.minDot - 0.01)).toBe(false);
+    expect(inReach('mortal', 0, KICK.verticalReach, 1, 1)).toBe(true);
+    expect(inReach('mortal', 0, KICK.verticalReach + 0.01, 1, 1)).toBe(false);
+  });
+  it('expands horizontal cone to KICK.pointBlankDot (-0.05) inside KICK.pointBlank + radius', () => {
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.4, KICK.pointBlankDot)).toBe(true);
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.4, KICK.pointBlankDot - 0.01)).toBe(false);
+    expect(inReach('hurt', 0, 0, KICK.pointBlank + 0.45, 0.2)).toBe(false);
+  });
+  it('covers grounded targets (floor / downed) across full Sparta kick vertical reach without a downward-pitch gate', () => {
+    expect(inReach('downed', 0, -1.17, 2.2, KICK.minDot)).toBe(true);
+    expect(inReach('downed', 0, -1.85, 1.8, 1)).toBe(true);
+    expect(inReach('downed', 0, -1.86, 1.8, 1)).toBe(false);
+    expect(inReach('floor', 0, -1.17, 2.95, 0.5)).toBe(true);
+    expect(inReach('floor', 0, -1.17, 2.2, 0.34)).toBe(false);
+  });
+  it('panicked men share full Sparta kick reach, and surrendered covers full PRISONER_REACH (3.1 m)', () => {
+    expect(inReach('panic', 0, 0, KICK.reach + 0.4, 1)).toBe(true);
+    expect(inReach('panic', 0, 0, KICK.reach + 0.41, 1)).toBe(false);
+    const sniperR = kickBodyRadius(0.42);
+    expect(KICK.reach + sniperR).toBeLessThan(PRISONER_REACH);
+    expect(inReach('surrendered', 0, -0.42, PRISONER_REACH, KICK.minDot, sniperR)).toBe(true);
+    expect(inReach('surrendered', 0, -0.42, PRISONER_REACH + 0.02, 1, sniperR)).toBe(false);
+  });
+});
+
+describe('the player (A4, A10)', () => {
+  const p = { alive: true, state: 'ground' as const, parked: false, blocked: false };
+  it('alive, on the ground and standing, not parked, single player', () => {
+    expect(playerMay(p)).toBe(true);
+    expect(playerMay({ ...p, alive: false })).toBe(false);
+    expect(playerMay({ ...p, parked: true })).toBe(false);
+    expect(playerMay({ ...p, blocked: true })).toBe(false);
+  });
+  for (const state of ['crouch', 'air', 'slide', 'dash', 'wallrun', 'mantle', 'vault', 'slam', 'climb', 'cling', 'dead'] as const) {
+    it(`never while ${state}`, () => expect(playerMay({ ...p, state })).toBe(false));
+  }
+});

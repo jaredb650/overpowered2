@@ -298,11 +298,14 @@ describe('8. jokes are for men who are Fine', () => {
       if (r.personality === 'wiseguy' && r.joke !== false) expect(fineOnly(i), r.id).toBe(true);
       if (classOf(r.concept) === 'joke') expect(fineOnly(i), r.id).toBe(true);
     });
-    // Four from squad chatter 2, his three last words with the pistol at his head (`selfEnd`), and five of his answers said
-    // straight (talking to each other 2, 2026-12-04): "Ask me after.", "Hands on the hole.", "Breathe. Bad day.", "No jokes now.
-    // I'm here." and his last words.
+    // Four from squad chatter 2, his three last words with the pistol at his head (`selfEnd`), five of his answers said
+    // straight (talking to each other 2, 2026-12-04), and his execution witness reaction (`execWitness`, stage D).
     const straight = RULES.filter(r => r.personality === 'wiseguy' && r.joke === false).map(r => r.text);
-    expect(straight).toHaveLength(12);
+    // And 22 from the flamethrower, the sword's turn, grief by method, grenades and etiquette (2026-12-04): a wiseguy facing fire
+    // or watching a man burn is not joking ("They should not be excited to get incinerated to death").
+    // And 14 from Overtime's script (tools/voice/overtime-rows.py): under the General, at a death, or about the next round, he is not
+    // joking ("...Right. No more jokes on the net. I mean it."). Plus 1 execution witness reaction (`execWitness`).
+    expect(straight).toHaveLength(49);
   });
 
   it('"Sorry. Mostly sorry." and "Does the turret take requests?" are not said hurt; the plain answers still are', () => {

@@ -89,6 +89,7 @@ export class Arms {
   private pips: Flag[] = [];
   private shownWeapon: WeaponId | null = null;
   private stripClock = 0;
+  private lastAllowedSlot: number | null = null;
   private shownCount = -1;
 
   constructor(private readonly ctx: Ctx) {
@@ -226,6 +227,11 @@ export class Arms {
     }
 
     // Ownership and other weapons' ammo change rarely, and reading them all each frame buys nothing.
+    const allowedSlot = this.ctx.weapons?.allowedSlot ?? null;
+    if (allowedSlot !== this.lastAllowedSlot) {
+      this.lastAllowedSlot = allowedSlot;
+      this.stripClock = 0;
+    }
     this.stripClock -= dt;
     if (this.stripClock > 0) {
       const held = this.slots[SLOT_ORDER.indexOf(WEAPON_DEFS[s.weapon].slot)];
@@ -241,7 +247,7 @@ export class Arms {
       const held = slot.family.includes(s.weapon);
       slot.show(held ? s.weapon : s.member(this.ctx, slot.slot) ?? slot.member);
       slot.ownedPips(owns);
-      slot.owned.set(slot.family.some(owns));
+      slot.owned.set(slot.family.some(owns) && (allowedSlot === null || slot.slot === allowedSlot));
       slot.active.set(held);
       slot.dry.set(!s.loaded(this.ctx, slot.member));
     }

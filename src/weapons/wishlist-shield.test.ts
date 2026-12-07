@@ -51,7 +51,7 @@ afterAll(() => vi.unstubAllGlobals());
 
 describe('Wishlist Lane F — Riot shield viewmodels', () => {
   it('wires ${gun}Shield into all 4 pistols with finite geometry, glass viewport, and clear central viewing slit', () => {
-    expect([...SHIELD_GUNS]).toEqual(['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker']);
+    expect([...SHIELD_GUNS]).toEqual(['rivet', 'ultramag', 'judge', 'autoraffica', 'tacker', 'sprig']);
 
     for (const gun of SHIELD_GUNS) {
       const modId = shieldOf(gun);

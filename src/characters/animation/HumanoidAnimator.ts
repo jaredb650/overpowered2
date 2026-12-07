@@ -13,7 +13,7 @@ import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
-import { Postures, type PostureName } from './postures';
+import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
 import { HitSpring, Spring3 } from './springs';
 import { Sway, type SwayPart } from './sway';
@@ -192,6 +192,77 @@ const CLUTCH_ROLL = 0.2;
 const GUARD_RATE = 12;
 /** Radians of sway at full daze, and how fast it goes. */
 const DAZE_SWAY = 0.2;
+/**
+ * On all fours (posture `fours`), in body heights: the wrist over the palm when the palm is flat (0.027 m on a 1.83 m man),
+ * the hands this far in front of and outside the shoulders, the share of `fours` at which a hand lands and is pinned, and
+ * how far the shoulder may move from over a pinned hand before the hand steps again. Breathing lifts the hips this much.
+ */
+export const PALM_DROP = 0.015;
+const PLANT_FWD = 0.022;
+const PLANT_OUT = 0.008;
+const PLANT_LAND = 0.97;
+const PLANT_SLIP = 0.07;
+/** A floor this far (body heights) above or below his own still counts as his for a hand: a lip, a crack, a rug. */
+const STEP_OK = 0.04;
+const BREATH_LIFT = 0.003;
+/** Radians the pelvis tips forward on all fours. */
+const FOURS_PELVIS = 0.92;
+/**
+ * On all fours every body fits itself to the floor, so one posture serves a Trooper, a Warden and a long-armed Stalker:
+ * the back bends until the shoulders sit `PLANT_REACH` of an arm's length from the planted palms (elbows about 30 degrees:
+ * straight enough to bear him, bent enough to shake), and the hips settle until the knees are `KNEE_FLOOR` body heights over
+ * the floor. Both follow slowly (rates a second), under the breath, so the breathing still moves him.
+ */
+const PLANT_REACH = 0.95;
+const KNEE_FLOOR = 0.024;
+const FIT_RATE = 9;
+const SINK_RATE = 8;
+/** Fingers of a planted hand turned in toward the middle, radians. */
+const PLANT_TURN_IN = 0.22;
+
+/** Body heights from the wrist down the fingers to the middle of the palm. */
+const PALM_ALONG = 0.028;
+/** Which way a planted hand's fingers point, in body space (forward, turned in toward the middle). */
+function plantFingers(side: 1 | -1, out: THREE.Vector3): THREE.Vector3 {
+  return out.set(-side * Math.sin(PLANT_TURN_IN), 0, Math.cos(PLANT_TURN_IN));
+}
+const _palmN = new THREE.Vector3();
+const _palmF = new THREE.Vector3();
+const _palmQ = new THREE.Quaternion();
+const _fx = new THREE.Vector3();
+const _fm = new THREE.Matrix4();
+/** The rotation whose X, Y and Z land on `a`, `b` and a x b (`a` and `b` square to each other, of length 1). */
+function frameQuat(out: THREE.Quaternion, a: THREE.Vector3, b: THREE.Vector3): THREE.Quaternion {
+  _fx.crossVectors(a, b);
+  return out.setFromRotationMatrix(_fm.makeBasis(a, b, _fx));
+}
+/**
+ * A hand's frame from its bone's offset (which points down its fingers) and its side: the rotation taking the bone's axes
+ * onto (fingers, palm normal, their cross). The baked hand's palm faces -side X at rest (tools/bake/parts/body.ts).
+ */
+function palmFrame(out: THREE.Quaternion, offset: THREE.Vector3, side: 1 | -1): THREE.Quaternion {
+  _palmF.copy(offset);
+  if (_palmF.lengthSq() < 1e-10) _palmF.set(0, -1, 0);
+  _palmF.normalize();
+  _palmN.set(-side, 0, 0).addScaledVector(_palmF, side * _palmF.x).normalize();
+  return frameQuat(out, _palmF, _palmN);
+}
+/**
+ * The middle of a hand's palm, on its skin, in the world: from the wrist (the hand bone) half a palm down the fingers (the
+ * bone's own offset from the forearm points down them) and `PALM_DROP` body heights out of the palm (toward -side X, the
+ * baked hand's palm). What "palm on the floor" is measured with (executions' `handsPlanted`, braced.test.ts).
+ */
+export function palmPoint(hand: THREE.Object3D, side: 1 | -1, height: number, out: THREE.Vector3): THREE.Vector3 {
+  hand.updateWorldMatrix(true, false);
+  hand.matrixWorld.decompose(out, _palmQ, _palmF);
+  _palmF.copy(hand.position);
+  if (_palmF.lengthSq() < 1e-10) _palmF.set(0, -1, 0);
+  _palmF.normalize();
+  _palmN.set(-side, 0, 0).addScaledVector(_palmF, side * _palmF.x).normalize();
+  _palmF.applyQuaternion(_palmQ);
+  _palmN.applyQuaternion(_palmQ);
+  return out.addScaledVector(_palmF, PALM_ALONG * height).addScaledVector(_palmN, PALM_DROP * height);
+}
 
 export interface WeaponGrip {
   /** Prop-to-hand rotation from the hand socket, and its position on the hand. */
@@ -230,6 +301,16 @@ interface Hand {
   pole: THREE.Vector3;
   /** Crawling: hand planted in the movement frame. */
   planted: THREE.Vector3;
+  /**
+   * On all fours (posture `fours`): where the wrist is pinned, in body space, over the palm flat on the floor; held from the
+   * moment the hand lands (`floorOn`) so breathing and shaking move the arm over a still hand, never the hand on the floor.
+   */
+  floor: THREE.Vector3;
+  floorOn: boolean;
+  /** How far the pinned spot was moved in from under the shoulder to find floor at his own level (body space, x and z). */
+  floorShift: THREE.Vector3;
+  /** The hand's own frame at rest (down its fingers, out of its palm), inverted: what `palmDown` lays flat. */
+  palmRest: THREE.Quaternion;
   from: THREE.Vector3;
   to: THREE.Vector3;
   t: number;
@@ -515,6 +596,11 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Seconds until a hit may ask for another catch step. */
   private hitStep = 0;
   private readonly shoulderX: number;
+  /** All fours' own fit (see `PLANT_REACH`): radians of extra bend, and body heights the hips have sunk. */
+  private fourFit = 0;
+  private fourSink = 0;
+  /** The neck's own pitch, radians, that carries it level when the chest is upright: what all fours lays it down by. */
+  private readonly neckLevel: number;
 
   private readonly pelvisPos = new THREE.Vector3();
   private readonly pelvisQ = new THREE.Quaternion();
@@ -539,6 +625,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.ankleY = bindAnkle(bones);
     this.legLength = bones[H.shinL]!.position.length() + bones[H.footL]!.position.length();
     this.shoulderX = Math.max(Math.abs(bones[H.upperArmL]!.position.x), 0.05);
+    this.neckLevel = Math.PI / 2 - Math.atan2(bones[H.head]!.position.z, Math.max(1e-4, bones[H.head]!.position.y));
     const leg = (side: 1 | -1, t: number, s: number, f: number, phaseOffset: number): Foot => ({
       planted: true, pos: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), yaw: 0, fromYaw: 0, t: 1, dur: 0.3, pitch: 0,
       side, limb: new Limb(bones[t]!, bones[s]!, bones[f]!, new THREE.Vector3(0, 0, 1)), hipOffset: bones[t]!.position.clone(), phaseOffset, lastPsi: phaseOffset, ground: 0, roll: 0,
@@ -547,6 +634,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     const arm = (side: 1 | -1, u: number, f: number, h: number): Hand => ({
       limb: new Limb(bones[u]!, bones[f]!, bones[h]!, new THREE.Vector3(side * 0.3, 0, -1)), shoulderOffset: bones[u]!.position.clone(), side,
       target: new THREE.Vector3(), pole: new THREE.Vector3(), planted: new THREE.Vector3(), from: new THREE.Vector3(), to: new THREE.Vector3(), t: 1, swinging: false,
+      floor: new THREE.Vector3(), floorOn: false, floorShift: new THREE.Vector3(), palmRest: palmFrame(new THREE.Quaternion(), bones[h]!.position, side).invert(),
     });
     this.hands = [arm(1, H.upperArmL, H.foreArmL, H.handL), arm(-1, H.upperArmR, H.foreArmR, H.handR)];
     this.limbL = this.feet[0]!.limb;
@@ -568,6 +656,8 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   /** Socket rotation of a shield held in the left hand. */
   setShield(rot: THREE.Quaternion | null): void {
+    if (rot === null && this.shieldRot !== null) this.droppedShield ??= this.shieldRot;
+    else if (rot !== null) this.droppedShield = null;
     this.shieldRot = rot;
   }
 
@@ -579,7 +669,34 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (prone !== this.posture.prone) this.severedCount = -1;
   }
 
+  /** A scene's own shape (postures.ts `Postures.script`): an execution's victim. Any `setPosture` afterwards ends it. */
+  scriptPosture(shape: Readonly<PostureShape>, rate?: number, prone = false): void {
+    const was = this.posture.prone;
+    this.posture.script(shape, rate, prone);
+    if (was !== this.posture.prone) this.severedCount = -1;
+  }
+
   /** Staying on the floor. Gore reads this to know that what it hands back is not getting up. */
+  /** 0..1 how far down on his hands and knees he is (posture `fours`): his palms are planted on the floor at 1. */
+  get fours(): number {
+    return this.posture.fours;
+  }
+
+  /**
+   * Where a hand's palm is pinned on the floor (posture `fours`), in the world, into `out`; false while that hand has not
+   * landed. `side` 1 is his left hand.
+   */
+  plantAt(side: 1 | -1, out: THREE.Vector3): boolean {
+    const h = this.hands[side > 0 ? 0 : 1]!;
+    if (!h.floorOn) return false;
+    // The middle of the palm: half a palm on from the pinned wrist along the fingers, on the floor.
+    out.copy(h.floor).addScaledVector(plantFingers(side, vB), PALM_ALONG * this.L);
+    out.y -= PALM_DROP * this.L;
+    this.root.updateMatrixWorld();
+    out.applyMatrix4(this.root.matrixWorld);
+    return true;
+  }
+
   get prone(): boolean {
     return this.posture.prone;
   }
@@ -1120,6 +1237,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.poseBody();
     this.poseUpperBody(step, lod);
     this.poseLegs(lod);
+    this.sinkToKnees(step);
     // Not a body handed back on its feet with its animation still running (`resume`): it was never near the floor.
     const rising = this.clipKind !== null || (this.snapLeft > 0 && !this.snapOffset);
     if (this.clipKind) this.stepClip(step);
@@ -1506,13 +1624,19 @@ export class HumanoidAnimator implements CharacterAnimation {
     x += this.posture.sway * L + sway * dazed * 0.25 * L;
     y -= this.posture.drop * L;
     z += this.posture.shift * L;
+    // Hard breathing and shaking (postures `breath`, `quake`) reach the hips too: a man down on his knees, heaving and
+    // shaking, has no part of his trunk that holds still.
+    y += this.posture.heave * BREATH_LIFT * L + this.posture.shiver(1) * 0.1 * L - this.fourSink * L * this.posture.fours;
+    x += this.posture.shiver(0) * 0.12 * L;
+    z += this.posture.shiver(6) * 0.1 * L;
     // A hit shifts the hips over planted feet. On the floor there is nothing under them to sink into.
     const hh = this.hitHips;
     this.pelvisPos.set(x + this.pelvis.x * 0.08 * L + hh.x * L, y + this.pelvis.y * 0.05 * L + hh.y * L * (1 - this.planBlend), z + this.pelvis.z * 0.08 * L + hh.z * L);
 
     const yawP = Math.sin(ph) * lerp(0.1, 0.2, run) * mv * bounce * 0.8;
     const rollP = Math.cos(ph) * lerp(0.05, 0.03, run) * mv * bounce;
-    const pitchP = 0.035 * mv + run * 0.08 + this.leanFwd * 0.5;
+    // On all fours the pelvis tips forward with the back (the hips flex over vertical thighs), not the spine alone.
+    const pitchP = 0.035 * mv + run * 0.08 + this.leanFwd * 0.5 + this.posture.fours * FOURS_PELVIS;
     const ht = this.hitTrunk;
     qEuler(this.pelvisQ, pitchP, yawP + actYaw + ht.y * HitShape.hipsTurn, rollP + this.leanSide * 0.5 - this.buckleSide * this.buckleW * REEL.buckleRoll + sway * dazed * 0.5 + ht.z * HitShape.hipsTurn
       - Math.sign(this.limpW) * lurch * HurtShape.limpRoll);
@@ -1556,6 +1680,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     bend += this.posture.bend + this.hurtW * HurtShape.bend;
     roll += this.posture.roll;
+    // Breathing in lifts the back (on all fours, the shoulders rise over the planted hands); the shake runs up the trunk.
+    const heave = this.posture.heave;
+    bend += -heave * BREATH_BEND + this.posture.shiver(2) * 0.5 + this.fourFit * this.posture.fours;
+    roll += this.posture.shiver(3);
+    twist += this.posture.shiver(4) * 0.6;
+    headPitch += this.posture.shiver(5) * 1.4 + heave * 0.05;
+    headYaw += this.posture.turn;
     headPitch += this.hurtW * HurtShape.head;
     if (this.dazeW > 0.01) {
       // Head down and rolling, with the body a beat behind it; stay upright while shield stance is kicked wide open.
@@ -1580,10 +1711,13 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
 
     const aimW = this.grip !== null && !this.armGoneR ? 1 : 0;
-    twist += this.aimYaw * 0.6;
-    bend += -this.aimPitch * 0.3 * aimW;
-    headYaw += this.aimYaw * 0.4;
-    headPitch += -this.aimPitch * 0.6;
+    // A man down on his hands does not turn his trunk or lift his head to where he aims: on all fours it fades out (his
+    // aim still swung his shoulders 30 cm sideways in the game, off his planted palms).
+    const aimOn = 1 - this.posture.fours;
+    twist += this.aimYaw * 0.6 * aimOn;
+    bend += -this.aimPitch * 0.3 * aimW * aimOn;
+    headYaw += this.aimYaw * 0.4 * aimOn;
+    headPitch += -this.aimPitch * 0.6 * aimOn;
 
     if (st.twitch > 0) {
       const tw = noise1(this.time * 7 + this.seed) * noise1(this.time * 1.3 + this.seed * 3);
@@ -1654,9 +1788,20 @@ export class HumanoidAnimator implements CharacterAnimation {
       // Counter the torso so the eyes hold their line, then add where the character is looking.
       euler.setFromQuaternion(this.chestQ, 'YXZ');
       const gaze = st.gazeLift;
-      const counterX = -euler.x * gaze, counterY = -euler.y * 0.5, counterZ = -euler.z * 0.6;
-      qEuler(this.bones[H.neck]!.quaternion, counterX * 0.45 + hd.x * 0.4 + hh.x * 0.4, counterY * 0.4 + headYaw * 0.4 + hd.y * 0.4 + hh.y * 0.4, counterZ * 0.5 + headRoll * 0.4 + hd.z * 0.4 + hh.z * 0.4);
-      qEuler(this.bones[H.head]!.quaternion, counterX * 0.55 + headPitch + hd.x * 0.7 + hh.x * 0.6, counterY * 0.6 + headYaw * 0.6 + hd.y * 0.7 + hh.y * 0.6, counterZ * 0.5 + headRoll * 0.6 + hd.z * 0.7 + hh.z * 0.6);
+      // On all fours the neck does not lift to keep the eyes up: it carries on from the back, laid level with the floor, and
+      // the head hangs from it by the posture's `head`. The chest's pitch is read off its own up (Euler angles flip as the
+      // chest passes level, and turned the head half round for a frame).
+      const level = this.posture.fours;
+      const keepUp = 1 - level;
+      const counterX = -euler.x * gaze, counterY = -euler.y * 0.5 * keepUp, counterZ = -euler.z * 0.6 * keepUp;
+      let neckX = counterX * 0.45;
+      if (level > 0.001) {
+        vB.set(0, 1, 0).applyQuaternion(this.chestQ);
+        neckX = lerp(neckX, this.neckLevel - Math.atan2(vB.z, vB.y), level);
+      }
+      const headX = counterX * 0.55 * (1 - level);
+      qEuler(this.bones[H.neck]!.quaternion, neckX + hd.x * 0.4 + hh.x * 0.4, counterY * 0.4 + headYaw * 0.4 + hd.y * 0.4 + hh.y * 0.4, counterZ * 0.5 + headRoll * 0.4 + hd.z * 0.4 + hh.z * 0.4);
+      qEuler(this.bones[H.head]!.quaternion, headX + headPitch + hd.x * 0.7 + hh.x * 0.6, counterY * 0.6 + headYaw * 0.6 + hd.y * 0.7 + hh.y * 0.6, counterZ * 0.5 + headRoll * 0.6 + hd.z * 0.7 + hh.z * 0.6);
     }
     this.poseArms(dt, lod);
   }
@@ -1664,6 +1809,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private poseArms(dt: number, lod: number): void {
     const armed = this.grip !== null && !this.armGoneR;
     if (armed) this.computeWeapon();
+    let fitErr = 0, fitN = 0;
     for (const h of this.hands) {
       if (!h.limb) continue;
       if (this.hidden(h.side > 0 ? H.upperArmL : H.upperArmR)) continue;
@@ -1677,6 +1823,15 @@ export class HumanoidAnimator implements CharacterAnimation {
       const spring = h.side > 0 ? this.armLS : this.armRS;
       h.target.x += spring.x * 0.05 * this.L;
       h.target.z += spring.z * 0.05 * this.L;
+      const fours = this.posture.fours;
+      if (fours > 0.001) {
+        this.plant(h, shoulder, fours, lod <= 1);
+        // Fitted only to a hand that has landed: on the way down the shoulders are nowhere near it yet.
+        if (h.floorOn) {
+          fitErr += shoulder.distanceTo(h.floor) / (h.limb.l1 + h.limb.l2) - PLANT_REACH;
+          fitN++;
+        }
+      } else h.floorOn = false;
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole);
       if (armed && h.side < 0) {
         // Hand orientation: the socket on the hand must line up with the weapon.
@@ -1692,8 +1847,86 @@ export class HumanoidAnimator implements CharacterAnimation {
       } else if (lod <= 1) {
         h.limb.relaxEnd();
       }
+      if (fours > 0.001 && !armed && !(h.side > 0 && this.shieldRot)) this.palmDown(h, Math.min(1, fours / PLANT_LAND));
       this.swingArm(h);
     }
+    const fours = this.posture.fours;
+    // Faster while a pinned hand is out of reach (it would hang off the floor), slow otherwise (under the breath).
+    const err = fitN > 0 ? fitErr / fitN : 0;
+    if (fitN > 0) this.fourFit = clamp(this.fourFit + clamp(err, -0.1, 0.1) * (err > 0.03 ? FIT_RATE * 4 : FIT_RATE) * dt, -0.6, 0.6);
+    else if (fours < 0.001) this.fourFit = 0;
+  }
+
+  /** All fours: the hips settle until the knees rest on the floor (`KNEE_FLOOR`). Called after the legs are posed. */
+  private sinkToKnees(dt: number): void {
+    const fours = this.posture.fours;
+    if (fours < 0.001) {
+      this.fourSink = 0;
+      return;
+    }
+    let knee = Infinity;
+    for (const f of this.feet) if (f.limb) knee = Math.min(knee, f.limb.joint.y);
+    if (knee === Infinity) return;
+    this.fourSink = clamp(this.fourSink + (knee / this.L - KNEE_FLOOR) * SINK_RATE * dt * fours, -0.08, 0.08);
+  }
+
+  /**
+   * On all fours: the wrist's target goes to the floor under the shoulder (a little wide, a little forward), a palm's
+   * thickness up, and stays pinned there from the moment it lands, so breathing and shaking bend and shake the arm over a
+   * hand that does not move. Elbows back toward the knees. `ground`: ask the world for the floor under the hand.
+   */
+  private plant(h: Hand, shoulder: THREE.Vector3, f: number, ground: boolean): void {
+    const L = this.L;
+    vB.set(shoulder.x + h.side * PLANT_OUT * L, 0, shoulder.z + PLANT_FWD * L);
+    // A pinned hand steps again only when the posture lets go, or the shoulder has gone from over it or out of its reach.
+    if (h.floorOn && (f < 0.5 || Math.hypot(vB.x + h.floorShift.x - h.floor.x, vB.z + h.floorShift.z - h.floor.z) > PLANT_SLIP * L
+      || shoulder.distanceTo(h.floor) > (h.limb!.l1 + h.limb!.l2) * 1.01)) h.floorOn = false;
+    if (!h.floorOn) {
+      h.floorShift.set(0, 0, 0);
+      let y = 0;
+      if (ground) {
+        // The floor under the hand at his own level: at a step's edge (a drop or a rise beside him), in toward his hips
+        // until there is (a hand reaching down a step is out of reach, and floats).
+        const hipsX = this.pelvisPos.x, hipsZ = this.pelvisPos.z;
+        for (let i = 0; i <= 4; i++) {
+          const k = i * 0.2;
+          vC.set(vB.x + (hipsX - vB.x) * k, 0, vB.z + (hipsZ - vB.z) * k);
+          const g = this.floorUnder(vC);
+          if (Math.abs(g) <= STEP_OK * L) {
+            y = g;
+            h.floorShift.set(vC.x - vB.x, 0, vC.z - vB.z);
+            break;
+          }
+          // Nowhere near at his level (or a world whose floor map does not know the step he is on): under the shoulder,
+          // at his own level.
+          if (i === 4) h.floorShift.set(0, 0, 0);
+        }
+      }
+      h.floor.set(vB.x + h.floorShift.x, y + PALM_DROP * L, vB.z + h.floorShift.z);
+      if (f >= PLANT_LAND) h.floorOn = true;
+    }
+    // Fully on the floor from the moment it lands, so the last of the posture's easing cannot drag a pinned hand.
+    const w = Math.min(1, f / PLANT_LAND);
+    h.target.lerp(h.floor, w);
+    h.pole.lerp(vC.set(h.side * 0.35, -0.1, -1), w);
+  }
+
+  /** Height of the floor under a body-space point, in body space (0, his feet's floor, without a world to ask). */
+  private floorUnder(p: THREE.Vector3): number {
+    const r = this.root;
+    const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y);
+    const wx = r.position.x + p.x * c + p.z * sn, wz = r.position.z - p.x * sn + p.z * c;
+    const g = this.groundHeight(wx, r.position.y, wz) - r.position.y;
+    // A step up or down under a hand is fine; a table or a drop is not a floor to lean on.
+    return Math.abs(g) < 0.35 ? g : 0;
+  }
+
+  /** The hand turned palm down, flat, fingers forward and turned in a little, by `f` (call after the arm's solve). */
+  private palmDown(h: Hand, f: number): void {
+    // Fingers forward and in, the palm's normal straight down: the frame the hand's own rest frame is turned onto.
+    frameQuat(qB, plantFingers(h.side, vB), vC.set(0, -1, 0)).multiply(h.palmRest);
+    qC.copy(h.limb!.lowerQ).multiply(h.limb!.c.quaternion).slerp(qB, f);
+    h.limb!.setHand(qC);
   }
 
   /**
@@ -1873,7 +2106,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       return;
     }
 
-    if (side > 0 && this.shieldRot) {
+    if (side > 0 && (this.shieldRot || (this.droppedShield && this.shieldBreakW > 0.01))) {
       const sb = this.shieldBreakW;
       vB.set(
         lerp(0.17, 0.56, sb) * s,

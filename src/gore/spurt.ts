@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { CG, type Ctx, type RayHit } from '../core/contracts';
 import { clamp } from '../core/math';
+import { BLOOD_STRIDE } from '../fx/layers/hose';
 import type { BloodField } from './blood';
 
 export const SpurtTuning = {
@@ -29,14 +30,32 @@ export const SpurtTuning = {
   gap: 0.35,
   /**
    * Rays a frame, across every spurt, along the globs' paths: wherever one meets a wall, the floor or a prop, the jet
-   * stains it (`BloodField.bleedAt`), one stain a spurt per `stainEvery` seconds, so a sweeping jet paints a trail.
+   * stains it through the stroke joiner so a sweeping jet paints an unbroken line back to the body.
    */
   raysPerFrame: 20,
   stainEvery: 0.08,
+  /** Consecutive landings within this distance (m) and time (s) merge into one stretched arterial mark. */
+  joinDist: 0.5,
+  joinTime: 0.2,
+  /** Maximum jump (m) and pause (s) over which the next stroke still anchors to the previous endpoint on the same surface. */
+  anchorDist: 1.8,
+  anchorTime: 0.55,
+  /** Maximum length (m) of one joined stroke before flushing and anchoring the next segment. */
+  maxStrokeSpan: 0.58,
+  /** Minimum seconds between flushed marks per spurt (keeps rate <= 15 marks/s). */
+  markEvery: 0.072,
+  /** Landings staying within this radius (m) on the floor for `lingerTime` (s) start a growing pool. */
+  lingerDist: 0.15,
+  lingerTime: 0.4,
+  lingerPoolEvery: 1.6,
+  /** Target real blood drops shed per second per full-pressure jet, and hard global cap per frame. */
+  dropRate: 14,
+  maxDropsPerFrame: 8,
 };
 
-const STRIDE = 6;
-const G = 8;
+const STRIDE = BLOOD_STRIDE;
+/** Glob ring stride: x, y, z, vx, vy, vz, age, alive, push. */
+const G = 9;
 
 class Spurt {
   alive = false;
@@ -51,7 +70,7 @@ class Spurt {
   ends = 0;
   power = 1;
   acc = 0;
-  /** Glob ring: x y z vx vy vz age alive. */
+  /** Glob ring: x y z vx vy vz age alive push. */
   readonly globs = new Float32Array(SpurtTuning.globs * G);
   head = 0;
   fired = 0;
@@ -61,9 +80,59 @@ class Spurt {
   readonly nozzle = new THREE.Vector3();
   readonly lastNozzle = new THREE.Vector3();
   hasLast = false;
-  drops = 0;
-  nextStain = 0;
   phase = 0;
+  mistInit = false;
+  dropAcc = 0;
+  dropPick = 0;
+  // Pending joined stain stroke state (zero allocations).
+  sHas = false;
+  sCount = 0;
+  sAx = 0;
+  sAy = 0;
+  sAz = 0;
+  sBx = 0;
+  sBy = 0;
+  sBz = 0;
+  sNx = 0;
+  sNy = 1;
+  sNz = 0;
+  sVx = 0;
+  sVy = 0;
+  sVz = 0;
+  sWidth = 0;
+  sHow: 'arc' | 'trail' = 'arc';
+  sStartTime = -1;
+  sEndTime = -1;
+  lastMarkAt = -1;
+  // Continuity anchor from the last flushed stroke endpoint so sweeping lines never leave gaps.
+  aHas = false;
+  aX = 0;
+  aY = 0;
+  aZ = 0;
+  aNx = 0;
+  aNy = 1;
+  aNz = 0;
+  aTime = -1;
+  // Floor linger tracker for growing pool trigger.
+  lHas = false;
+  lX = 0;
+  lY = 0;
+  lZ = 0;
+  lSince = 0;
+  lNextPool = 0;
+
+  resetStainState(): void {
+    this.sHas = false;
+    this.sCount = 0;
+    this.sStartTime = -1;
+    this.sEndTime = -1;
+    this.lastMarkAt = -1;
+    this.aHas = false;
+    this.aTime = -1;
+    this.lHas = false;
+    this.lSince = 0;
+    this.lNextPool = 0;
+  }
 }
 
 const _a = new THREE.Vector3();
@@ -73,6 +142,13 @@ const _r = new THREE.Vector3();
 const _vel = new THREE.Vector3();
 const _q = new THREE.Quaternion();
 const _down = new THREE.Vector3(0, -1, 0);
+const _up = new THREE.Vector3(0, 1, 0);
+const _land = new THREE.Vector3();
+const _strokeA = new THREE.Vector3();
+const _strokeB = new THREE.Vector3();
+const _strokeN = new THREE.Vector3();
+const _dropPos = new THREE.Vector3();
+const _dropVel = new THREE.Vector3();
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
 /** How hard the heart is pushing at `phase` (0..1) of a beat: a strong pulse, then a smaller echo. */
@@ -97,16 +173,26 @@ export class SpurtField {
   private putPdz = 0;
   /** Stains laid so far, for checks. */
   stains = 0;
+  /** Real blood drops shed from tearing/dripping jets, for checks. */
+  shedDrops = 0;
+  /** Wound mist puffs emitted on strong beats, for checks. */
+  mists = 0;
+  /** Growing floor pools started by lingering jets, for checks. */
+  poolsStarted = 0;
+  /** Frame drop budget tracker shared across all spurts. */
+  private frameDrops = 0;
 
   /**
-   * `tail` is more rope for the same layer, drawn after the spurts' own: the ribbons flying pieces trail (trail.ts). It
-   * says how many chain points it may add, and adds them.
+   * `tail` and `tail2` are more rope for the same layer, drawn after the spurts' own: the ribbons flying pieces trail
+   * (`trail.ts`) and the hanging beads / thin streams pouring off bodies (`pour.ts`). Each says how many chain points it
+   * may add, and appends them into the shared `BLOOD_HOSE` draw call.
    */
   constructor(
     private readonly ctx: Ctx, private readonly blood: BloodField,
     private readonly tail: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
+    private readonly tail2: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
   ) {
-    this.chain = new Float32Array((SpurtTuning.max * (SpurtTuning.globs + 1) + (tail?.points ?? 0)) * STRIDE);
+    this.chain = new Float32Array((SpurtTuning.max * (SpurtTuning.globs + 1) + (tail?.points ?? 0) + (tail2?.points ?? 0)) * STRIDE);
   }
 
   /**
@@ -119,6 +205,7 @@ export class SpurtField {
     if (!s) {
       s = this.spurts[0]!;
       for (const o of this.spurts) if (o.serial < s.serial) s = o;
+      if (s.sHas) this.flushStroke(s, this.ctx.time.elapsed, true);
     }
     s.alive = true;
     s.emitting = true;
@@ -136,9 +223,11 @@ export class SpurtField {
     s.nextGround = 0;
     s.floor = -1e4;
     s.hasLast = false;
-    s.drops = 0;
-    s.nextStain = 0;
     s.phase = 0;
+    s.mistInit = false;
+    s.dropAcc = 0;
+    s.dropPick = 0;
+    s.resetStainState();
     for (let i = 0; i < SpurtTuning.globs; i++) s.globs[i * G + 7] = 0;
     return s.serial;
   }
@@ -148,6 +237,21 @@ export class SpurtField {
     if (id <= 0) return;
     for (const s of this.spurts) {
       if (s.alive && s.serial === id) {
+        s.power = Math.max(0.05, power);
+        return;
+      }
+    }
+  }
+
+  /**
+   * A heartbeat now on a running spurt: its beat starts over (the strong pulse comes this frame) at this push. A caller that
+   * keeps its own heart (the katana disarm's throat, gore/katana.ts) pumps the rope in step with its squirts this way.
+   */
+  pulse(id: number, power: number): void {
+    if (id <= 0) return;
+    for (const s of this.spurts) {
+      if (s.alive && s.serial === id) {
+        s.phase = 0;
         s.power = Math.max(0.05, power);
         return;
       }
@@ -200,7 +304,158 @@ export class SpurtField {
     return n;
   }
 
-  private putPoint(x: number, y: number, z: number, age: number, serial: number): void {
+  private tryShedDrop(
+    s: Spurt,
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    size: number,
+  ): boolean {
+    if (s.dropAcc < 1 || this.frameDrops >= SpurtTuning.maxDropsPerFrame) return false;
+    s.dropAcc -= 1;
+    this.frameDrops++;
+    this.shedDrops++;
+    _dropPos.set(x, y, z);
+    _dropVel.set(vx, vy, vz);
+    this.ctx.fx.bloodJetDrop?.(_dropPos, _dropVel, size, s.floor > -1e3 ? s.floor : undefined);
+    return true;
+  }
+
+  private flushStroke(s: Spurt, now: number, force = false): boolean {
+    if (!s.sHas) return false;
+    if (!force && s.lastMarkAt >= 0 && now - s.lastMarkAt < SpurtTuning.markEvery) return false;
+    _strokeA.set(s.sAx, s.sAy, s.sAz);
+    _strokeB.set(s.sBx, s.sBy, s.sBz);
+    _strokeN.set(s.sNx, s.sNy, s.sNz);
+    _vel.set(s.sVx, s.sVy, s.sVz);
+    this.blood.bleedStroke(_strokeA, _strokeB, _strokeN, s.sWidth, _vel, s.sHow);
+    this.stains++;
+    s.lastMarkAt = now;
+    s.aHas = true;
+    s.aX = s.sBx;
+    s.aY = s.sBy;
+    s.aZ = s.sBz;
+    s.aNx = s.sNx;
+    s.aNy = s.sNy;
+    s.aNz = s.sNz;
+    s.aTime = s.sEndTime;
+    s.sHas = false;
+    s.sCount = 0;
+    return true;
+  }
+
+  private recordLanding(
+    s: Spurt,
+    point: THREE.Vector3,
+    normal: THREE.Vector3,
+    vel: THREE.Vector3,
+    pressure: number,
+    now: number,
+  ): void {
+    const t = SpurtTuning;
+    const drive = clamp(pressure * s.power, 0.12, 1.5);
+    const width = 0.28 + 0.28 * Math.sqrt(drive);
+    const how: 'arc' = 'arc';
+
+    // Linger pool check on floors: staying within 15 cm for > 0.4 s starts a growing pool.
+    if (normal.y > 0.6) {
+      if (s.lHas && Math.hypot(point.x - s.lX, point.y - s.lY, point.z - s.lZ) <= t.lingerDist) {
+        if (now - s.lSince >= t.lingerTime && now >= s.lNextPool) {
+          this.blood.pool(point, 0.48 + 0.42 * drive, 2.8);
+          this.poolsStarted++;
+          s.lNextPool = now + t.lingerPoolEvery;
+        }
+      } else {
+        s.lHas = true;
+        s.lX = point.x;
+        s.lY = point.y;
+        s.lZ = point.z;
+        s.lSince = now;
+      }
+    } else {
+      s.lHas = false;
+    }
+
+    // Stroke joiner: consecutive landings within <= 0.5 m and <= 0.2 s on the same surface merge into one mark.
+    if (s.sHas) {
+      const sameNormal = s.sNx * normal.x + s.sNy * normal.y + s.sNz * normal.z > 0.7;
+      const distEnd = Math.hypot(point.x - s.sBx, point.y - s.sBy, point.z - s.sBz);
+      const dtEnd = now - s.sEndTime;
+      const distStart = Math.hypot(point.x - s.sAx, point.y - s.sAy, point.z - s.sAz);
+      const canMerge = sameNormal && distEnd <= t.joinDist + 1e-4 && dtEnd <= t.joinTime + 1e-4;
+      if (canMerge && distStart <= t.maxStrokeSpan) {
+        s.sBx = point.x;
+        s.sBy = point.y;
+        s.sBz = point.z;
+        s.sVx = vel.x;
+        s.sVy = vel.y;
+        s.sVz = vel.z;
+        s.sWidth = Math.max(s.sWidth, width);
+        s.sHow = how;
+        s.sEndTime = now;
+        s.sCount++;
+        if (distStart >= 0.35) this.flushStroke(s, now, false);
+        return;
+      }
+      // Cannot extend further cleanly: try to flush pending stroke if rate cap allows.
+      if (this.flushStroke(s, now, false)) {
+        // Flushed! Fall through to seed the new stroke anchored to the flushed endpoint.
+      } else if (canMerge && distStart <= 1.15) {
+        // Rate-limited while sweeping along the same surface: keep stretching so nothing drops.
+        s.sBx = point.x;
+        s.sBy = point.y;
+        s.sBz = point.z;
+        s.sVx = vel.x;
+        s.sVy = vel.y;
+        s.sVz = vel.z;
+        s.sWidth = Math.max(s.sWidth, width);
+        s.sEndTime = now;
+        s.sCount++;
+        return;
+      } else {
+        // Rate-limited on a jump: extend the active stroke to the latest landing so no gap opens.
+        s.sBx = point.x;
+        s.sBy = point.y;
+        s.sBz = point.z;
+        s.sEndTime = now;
+        s.sCount++;
+        return;
+      }
+    }
+
+    // Start a new pending stroke, anchored seamlessly to the previous flushed endpoint on the same surface.
+    const anchorOk = s.aHas
+      && s.aNx * normal.x + s.aNy * normal.y + s.aNz * normal.z > 0.7
+      && now - s.aTime <= t.anchorTime + 1e-4
+      && Math.hypot(point.x - s.aX, point.y - s.aY, point.z - s.aZ) <= t.anchorDist + 1e-4;
+    s.sHas = true;
+    s.sCount = anchorOk ? 2 : 1;
+    s.sAx = anchorOk ? s.aX : point.x;
+    s.sAy = anchorOk ? s.aY : point.y;
+    s.sAz = anchorOk ? s.aZ : point.z;
+    s.sBx = point.x;
+    s.sBy = point.y;
+    s.sBz = point.z;
+    s.sNx = normal.x;
+    s.sNy = normal.y;
+    s.sNz = normal.z;
+    s.sVx = vel.x;
+    s.sVy = vel.y;
+    s.sVz = vel.z;
+    s.sWidth = width;
+    s.sHow = how;
+    s.sStartTime = now;
+    s.sEndTime = now;
+    if (anchorOk) {
+      const span = Math.hypot(s.sBx - s.sAx, s.sBy - s.sAy, s.sBz - s.sAz);
+      if (span >= 0.35) this.flushStroke(s, now, false);
+    }
+  }
+
+  private putPoint(x: number, y: number, z: number, age: number, serial: number, push: number): boolean {
     const c = this.chain;
     const o = this.putCount * STRIDE;
     let split = false;
@@ -229,17 +484,20 @@ export class SpurtField {
     c[o + 3] = age;
     c[o + 4] = serial * 0.35;
     c[o + 5] = this.putFirst || split ? 1 : 0;
+    c[o + 6] = push;
     this.putLx = x;
     this.putLy = y;
     this.putLz = z;
     this.putFirst = false;
     this.putCount++;
+    return split;
   }
 
   update(dt: number): void {
     const now = this.ctx.time.elapsed;
     const t = SpurtTuning;
     this.putCount = 0;
+    this.frameDrops = 0;
     const c = this.chain;
     let rays = t.raysPerFrame;
     let activeLeft = 0;
@@ -260,7 +518,10 @@ export class SpurtField {
       const gone = s.owner !== null && s.owner.parent === null;
       const life = clamp((now - s.started) / Math.max(1e-3, s.ends - s.started));
       const pressure = (1 - life) ** 1.3;
+      const caliber = 0.30 + 0.70 * Math.pow(1 - life, 0.65);
       s.emitting = !gone && now < s.ends && s.target !== null;
+      let curPush = 0.44 * s.power * caliber;
+      let beatStart = false;
       if (s.emitting) {
         s.target!.updateWorldMatrix(true, false);
         s.nozzle.copy(s.offset).applyMatrix4(s.target!.matrixWorld);
@@ -278,8 +539,13 @@ export class SpurtField {
         s.lastNozzle.copy(s.nozzle);
         s.hasLast = true;
         const period = t.beat * (1 + life * t.stretch);
+        const prevPhase = s.phase;
         if (dt > 0) s.phase = (s.phase + dt / period) % 1;
-        const speed = (t.slow + (t.fast - t.slow) * pressure) * heartbeat(s.phase) * s.power;
+        beatStart = !s.mistInit || s.phase < prevPhase;
+        const beat = heartbeat(s.phase);
+        const beatPush = 0.44 + 0.56 * clamp((beat - 0.55) / 0.45, 0, 1);
+        curPush = beatPush * s.power * caliber;
+        const speed = (t.slow + (t.fast - t.slow) * pressure) * beat * s.power;
         s.acc += dt * t.rate;
         while (s.acc >= 1) {
           s.acc -= 1;
@@ -293,6 +559,7 @@ export class SpurtField {
           s.globs[g + 5] = _d.z * speed + _a.z;
           s.globs[g + 6] = 0;
           s.globs[g + 7] = 1;
+          s.globs[g + 8] = curPush;
           s.fired++;
         }
       }
@@ -300,15 +567,25 @@ export class SpurtField {
       const farSpurt = hasCam
         && ((refPt.x - camX) ** 2 + (refPt.y - camY) ** 2 + (refPt.z - camZ) ** 2 > maxRayDistSq);
       if (farSpurt) spurtRays = 0;
+      if (s.emitting && beatStart) {
+        s.mistInit = true;
+        if (!farSpurt && pressure > 0.12) {
+          this.ctx.fx.bloodJetMist?.(s.nozzle, _d, clamp(pressure * s.power, 0.2, 1.3));
+          this.mists++;
+        }
+      }
       if (now >= s.nextGround && (!farSpurt || s.floor <= -1e3)) {
         s.nextGround = now + 0.3;
         _a.copy(refPt);
         _a.y += 0.3;
         if (this.ctx.physics.raycastInto(_a, _down, 4, CG.World, _hit)) s.floor = _hit.point.y;
       }
+      if (!farSpurt && dt > 0) {
+        const dropDrive = s.emitting ? clamp(pressure * Math.min(s.power, 1.35), 0.15, 1.25) : 0.3;
+        s.dropAcc = Math.min(s.dropAcc + dt * t.dropRate * dropDrive, 4);
+      }
       // Fly, and land. Walk oldest-first so globs nearing walls or the floor are raycasted before brand-new nozzle globs.
       let any = false;
-      s.drops = 0;
       for (let k = 0; k < t.globs; k++) {
         const i = (s.head + k) % t.globs;
         const g = i * G;
@@ -319,7 +596,7 @@ export class SpurtField {
         s.globs[g + 1] = s.globs[g + 1]! + s.globs[g + 4]! * dt;
         s.globs[g + 2] = s.globs[g + 2]! + s.globs[g + 5]! * dt;
         s.globs[g + 6] = s.globs[g + 6]! + dt;
-        // Along this frame's step: what the jet hits, it stains, and that glob is spent.
+        // Along this frame's step: what the jet hits, it stains through the stroke joiner, and that glob is spent.
         if (spurtRays > 0 && rays > 0) {
           _r.set(s.globs[g]! - _o.x, s.globs[g + 1]! - _o.y, s.globs[g + 2]! - _o.z);
           const len = _r.length();
@@ -328,27 +605,55 @@ export class SpurtField {
             spurtRays--;
             if (this.ctx.physics.raycastInto(_o, _r.multiplyScalar(1 / len), len + 0.03, CG.World, _hit)) {
               s.globs[g + 7] = 0;
-              if (now >= s.nextStain) {
-                s.nextStain = now + t.stainEvery;
-                _vel.set(s.globs[g + 3]!, s.globs[g + 4]!, s.globs[g + 5]!);
-                this.blood.bleedAt(_hit.point, _hit.normal, 0.1 + 0.45 * pressure * s.power, _vel);
-                this.stains++;
-              }
+              _vel.set(s.globs[g + 3]!, s.globs[g + 4]!, s.globs[g + 5]!);
+              this.recordLanding(s, _hit.point, _hit.normal, _vel, pressure, now);
               continue;
             }
           }
         }
         if (s.globs[g + 1]! <= s.floor) {
           s.globs[g + 7] = 0;
-          // A drop of the blood field's where it lands, which stains the floor there. One a spurt a frame is plenty.
-          if (!farSpurt && s.drops++ === 0) this.blood.droplet(s.globs[g]!, s.floor + 0.05, s.globs[g + 2]!, s.globs[g + 3]! * 0.1, -0.5, s.globs[g + 5]! * 0.1, 0.05 + 0.07 * pressure * s.power);
+          const prevY = _o.y;
+          const curY = s.globs[g + 1]!;
+          const frac = prevY > s.floor && prevY > curY ? clamp((prevY - s.floor) / (prevY - curY), 0, 1) : 1;
+          _land.set(
+            _o.x + (s.globs[g]! - _o.x) * frac,
+            s.floor,
+            _o.z + (s.globs[g + 2]! - _o.z) * frac,
+          );
+          _vel.set(s.globs[g + 3]!, s.globs[g + 4]!, s.globs[g + 5]!);
+          this.recordLanding(s, _land, _up, _vel, pressure, now);
           continue;
         }
         if (s.globs[g + 6]! > t.life) {
           s.globs[g + 7] = 0;
+          if (!farSpurt) {
+            // Aged far tip tears apart into real flying drops.
+            const seed = s.serial * 13.7 + i * 3.1 + s.fired * 0.7;
+            this.tryShedDrop(
+              s,
+              s.globs[g]!,
+              s.globs[g + 1]!,
+              s.globs[g + 2]!,
+              s.globs[g + 3]! * 0.85 + Math.sin(seed) * 0.45,
+              s.globs[g + 4]! * 0.85 + Math.cos(seed * 1.3) * 0.25,
+              s.globs[g + 5]! * 0.85 + Math.cos(seed) * 0.45,
+              0.75 + 0.45 * clamp(s.globs[g + 8]!, 0.2, 1.2),
+            );
+          }
           continue;
         }
         any = true;
+      }
+      // Flush pending stain stroke when idle for joinTime, or when a multi-hit segment is ready for its next tick.
+      if (s.sHas) {
+        const idleFlush = now - s.sEndTime >= t.joinTime;
+        const span = Math.hypot(s.sBx - s.sAx, s.sBy - s.sAy, s.sBz - s.sAz);
+        const sweepReady = s.sCount >= 2 && span >= 0.16 && (s.lastMarkAt < 0 || now - s.lastMarkAt >= t.markEvery);
+        const holdReady = s.sCount >= 2 && now - s.sStartTime >= 0.18;
+        if (idleFlush || sweepReady || holdReady || (!any && !s.emitting)) {
+          this.flushStroke(s, now, !any && !s.emitting);
+        }
       }
       if (!any && !s.emitting) {
         s.alive = false;
@@ -365,7 +670,8 @@ export class SpurtField {
       this.putPdx = 0;
       this.putPdy = 0;
       this.putPdz = 0;
-      if (s.emitting) this.putPoint(s.nozzle.x, s.nozzle.y, s.nozzle.z, 0, s.fired);
+      let activeGlobs = 0;
+      if (s.emitting) this.putPoint(s.nozzle.x, s.nozzle.y, s.nozzle.z, 0, s.fired, curPush);
       for (let k = 1; k <= t.globs; k++) {
         const i = (s.head - k + t.globs) % t.globs;
         const g = i * G;
@@ -375,11 +681,58 @@ export class SpurtField {
           this.putHasDir = false;
           continue;
         }
-        this.putPoint(s.globs[g]!, s.globs[g + 1]!, s.globs[g + 2]!, s.globs[g + 6]!, s.fired - k);
+        activeGlobs++;
+        const split = this.putPoint(
+          s.globs[g]!,
+          s.globs[g + 1]!,
+          s.globs[g + 2]!,
+          s.globs[g + 6]!,
+          s.fired - k,
+          s.globs[g + 8]!,
+        );
+        if (split && !farSpurt && s.dropAcc >= 1) {
+          // Where the rope tears between pulses, shed a real flying blood drop.
+          const seed = s.serial * 7.1 + k * 2.3 + s.fired * 0.5;
+          this.tryShedDrop(
+            s,
+            s.globs[g]!,
+            s.globs[g + 1]!,
+            s.globs[g + 2]!,
+            s.globs[g + 3]! * 0.8 + Math.sin(seed) * 0.48,
+            s.globs[g + 4]! * 0.78 - 0.2,
+            s.globs[g + 5]! * 0.8 + Math.cos(seed) * 0.48,
+            0.72 + 0.45 * clamp(s.globs[g + 8]!, 0.2, 1.2),
+          );
+        }
+      }
+      // Slow underside dribble off the arching rope toward the end of each beat (or when drop budget is full).
+      if (!farSpurt && activeGlobs >= 3 && s.dropAcc >= 1 && (s.phase > 0.42 || !s.emitting || s.dropAcc >= 2.2)) {
+        const targetRank = Math.max(2, Math.floor(activeGlobs * (0.35 + ((s.dropPick++ * 0.29) % 0.55))));
+        let seen = 0;
+        for (let k = 1; k <= t.globs; k++) {
+          const i = (s.head - k + t.globs) % t.globs;
+          const g = i * G;
+          if (s.globs[g + 7] === 0) continue;
+          if (++seen >= targetRank) {
+            const seed = s.serial * 11.3 + s.dropPick * 4.7;
+            this.tryShedDrop(
+              s,
+              s.globs[g]! + Math.sin(seed) * 0.018,
+              s.globs[g + 1]! - 0.024,
+              s.globs[g + 2]! + Math.cos(seed) * 0.018,
+              s.globs[g + 3]! * 0.65 + Math.sin(seed * 1.7) * 0.28,
+              Math.min(s.globs[g + 4]! * 0.45, 0) - 0.55,
+              s.globs[g + 5]! * 0.65 + Math.cos(seed * 1.7) * 0.28,
+              0.72 + 0.42 * clamp(s.globs[g + 8]!, 0.2, 1.2),
+            );
+            break;
+          }
+        }
       }
     }
     let count = this.putCount;
     if (this.tail) count = this.tail.append(c, count);
+    if (this.tail2) count = this.tail2.append(c, count);
     if (this.warming > 0 && count === 0) {
       // A short rope far under the world, for a frame or two: the layer's program compiles now, not on the first neck
       // opened or the first body burst in a fight.
@@ -391,6 +744,7 @@ export class SpurtField {
         c[i * STRIDE + 3] = i * 0.1;
         c[i * STRIDE + 4] = i * 0.35;
         c[i * STRIDE + 5] = i === 0 ? 1 : 0;
+        c[i * STRIDE + 6] = 1;
       }
       count = 3;
     }
@@ -404,12 +758,17 @@ export class SpurtField {
       s.emitting = false;
       s.target = null;
       s.owner = null;
+      s.resetStainState();
     }
     this.serial = 0;
     this.stains = 0;
+    this.shedDrops = 0;
+    this.mists = 0;
+    this.poolsStarted = 0;
     this.warming = 0;
     this.firstSpurt = 0;
     if (this.drawn) this.ctx.fx.bloodHose?.(this.chain, 0);
     this.drawn = false;
   }
 }
+

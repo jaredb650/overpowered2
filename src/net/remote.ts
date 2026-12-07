@@ -31,10 +31,10 @@ export const AKIMBO_TAG = '-ak';
 /** Weapon id to prop. Anything new and unlisted is drawn as the SMG. */
 export function propFor(weapon: string): keyof typeof LOOKS {
   if (/^(shotgun|thresher|deuce|bodkin|billhook|mattock)/.test(weapon)) return 'shotgun';
-  if (/^(rocket|quiver|mgl|sabot|howitzer|satchel)/.test(weapon)) return 'launcher';
+  if (/^(rocket|quiver|mgl|sabot|auger|howitzer|satchel)/.test(weapon)) return 'launcher';
   if (/^(autocannon|piledriver|buzzsaw|metalstorm)/.test(weapon)) return 'minigun';
-  if (/^(judge|ultramag|tacker|awl|pistol|revolver)/.test(weapon)) return 'pistol';
-  if (/^(lance|stakegun|rivet|gaff)/.test(weapon)) return 'sniperRifle';
+  if (/^(judge|ultramag|tacker|sprig|awl|pistol|revolver)/.test(weapon)) return 'pistol';
+  if (/^(lance|stakegun|rivet|gaff|furrow)/.test(weapon)) return 'sniperRifle';
   if (/^(sword|knife|crowbar|shovel|baton|flail)/.test(weapon)) return 'blade';
   if (/^(kiln|flame|napalm|autoclave)/.test(weapon)) return 'flamer';
   return 'smg';
@@ -69,9 +69,18 @@ export class RemotePlayer implements Shooter {
   readonly velocity = new THREE.Vector3();
   /** Their weapons, as this screen shows them. */
   readonly watcher: Watcher;
-  private readonly doing: Doing = { stim: false, laser: false, charge: false, ball: false, shield: false };
+  private readonly doing: Doing = { stim: false, laser: false, charge: false, ball: false, shield: false, guard: false };
   /** True while this teammate currently has their riot shield actively raised. */
   get shieldActive(): boolean { return this.doing.shield === true; }
+  /**
+   * True while their katana's guard is up: the guard bit of the newest pose heard, not of the one drawn now (which plays
+   * 100 ms behind, `INTERPOLATION_MS`). The host decides from it whether a shot at them ends at their cut, and their own
+   * screen, which decides the block, is already that far ahead: a shot in the first moments after the raise was drawn
+   * into the body on every other screen (co-op matrix `sword-guard-net`).
+   */
+  get guardUp(): boolean { return ((this.buffer.latest()?.pose.flags ?? 0) & DOING.guard) !== 0; }
+  /** True while this teammate currently has a click-in-guard katana parry window open. */
+  get parrying(): boolean { return ((this.buffer.latest()?.pose.flags ?? 0) & DOING.parry) !== 0; }
   private removeTag: () => void;
   private material: THREE.Material;
   private original: THREE.Material | THREE.Material[];
@@ -164,6 +173,11 @@ export class RemotePlayer implements Shooter {
     return out.copy(c.root.position).setY(c.root.position.y + 1.4);
   }
 
+  /** Their katana's guard is up: both hands, and the blade in them, held up in front of the face for `seconds` more. */
+  guard(seconds: number): void {
+    this.char.anim.guard?.(seconds);
+  }
+
   /** A one-shot move on their body: the kick of a shot, a swing, a reload, a throw. */
   gesture(kind: Gesture): void {
     const anim = this.char.anim;
@@ -218,6 +232,7 @@ export class RemotePlayer implements Shooter {
     d.charge = (flags & DOING.charge) !== 0;
     d.ball = (flags & DOING.ball) !== 0;
     d.shield = (flags & DOING.shield) !== 0;
+    d.guard = (flags & DOING.guard) !== 0;
     this.watcher.doing(d, dt);
     this.watcher.update(dt);
   }

@@ -1,0 +1,1115 @@
+/**
+ * Katana slice internals overhaul tests (Step 1):
+ * - Region classification & spill plans (waist, chest, diagonal, head, neck, limb)
+ * - Already-taken & spilled organs/brain stripped from `bakeInteriorPose` (no duplication)
+ * - Delayed spill fires once at `releaseAt` (0.14 s), never before, never twice
+ * - Special cases: machine, vaporize, burnt-through (`burn >= FireTuning.sootFrom`) skip wet spill
+ * - Open cavity collar+bevel+lining for large trunk/head loops vs solid flat cap for small/limb/neck loops
+ * - Degenerate cuts, missed planes, and characters without interior (`TestDummy`) never crash
+ * - Disposal of interior meshes & geometries + dropping hanging ropes on `clear()` / `dismiss()`
+ * - LOD/budget tiers & 5-kill flurry benchmark (full / far / flat cut times + triangle counts)
+ */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import * as THREE from 'three';
+import { archetypeById, rigFor } from '../characters/archetypes';
+import { parseModel } from '../characters/model';
+import { buildInterior, measureBody, Organ, Part } from '../characters/anatomy/build';
+import { Character, type ArchetypeData } from '../characters/Character';
+import { humanoidRig, HumanoidBone as B } from '../characters/rig';
+import { Physics } from '../physics/Physics';
+import { makeCtx } from '../sandbox/harness';
+import type { Ctx, DamageInfo } from '../core/contracts';
+import { createGoreSystem, type Gore } from './index';
+import { FireTuning } from './fire';
+import { cutMesh } from './cut';
+import { buildCavityOptions, classifySliceRegion, planSliceSpill, SliceTuning, type SliceSpillEvent } from './sliced';
+import { TestDummy } from './testDummy';
+
+let physics: Physics;
+let ctx: Ctx;
+let gore: Gore;
+let huskData: ArchetypeData;
+let trooperData: ArchetypeData;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 100);
+
+function buildArchetype(id: 'husk' | 'trooper', time: { elapsed: number }): ArchetypeData {
+  const def = archetypeById(id);
+  const rig = rigFor(def);
+  const binPath = resolve(process.cwd(), `public/assets/characters/${id}.bin`);
+  const raw = readFileSync(binPath);
+  const ab = raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength);
+  const model = parseModel(ab);
+  const skel = model.meta.skeleton;
+  const bindPositions = skel.map(s => new THREE.Vector3(...s.pos));
+  const bindInverses = bindPositions.map(p => new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+  const children: number[][] = skel.map(() => []);
+  for (let i = 0; i < skel.length; i++) if (skel[i]!.parent >= 0) children[skel[i]!.parent]!.push(i);
+  const measure = measureBody(model, rig, bindPositions);
+  const interior = buildInterior(model, rig, bindPositions, 17, 1, measure);
+  const interiorFar = buildInterior(model, rig, bindPositions, 17, 0.5, measure);
+  const mat = new THREE.MeshStandardMaterial({ color: 0x888888 });
+  return {
+    id,
+    def,
+    rig,
+    model,
+    material: mat,
+    woundMaterial: mat,
+    woundDiscardMaterial: mat,
+    farMaterial: mat,
+    interior,
+    interiorFar,
+    flesh: measure.flesh,
+    interiorMaterial: null,
+    backingMaterial: null,
+    time,
+    boneCount: skel.length,
+    bindInverses,
+    bindPositions,
+    children,
+    acquireLimb() {
+      throw new Error('acquireLimb unused in slice tests');
+    },
+  };
+}
+
+function spawnHusk(x = 0, z = 0): Character {
+  const c = new Character(huskData);
+  c.reset();
+  c.root.position.set(x, 0, z);
+  scene.add(c.root);
+  c.root.updateMatrixWorld(true);
+  return c;
+}
+
+function spawnTrooper(x = 0, z = 0): Character {
+  const c = new Character(trooperData);
+  c.reset();
+  c.root.position.set(x, 0, z);
+  scene.add(c.root);
+  c.root.updateMatrixWorld(true);
+  return c;
+}
+
+function makeDamage(point: THREE.Vector3, dir = new THREE.Vector3(1, 0, 0), extra: Partial<DamageInfo> = {}): DamageInfo {
+  return {
+    amount: 200,
+    type: 'slash',
+    point: point.clone(),
+    dir: dir.clone().normalize(),
+    force: 0,
+    source: 'sword',
+    ...extra,
+  };
+}
+
+function stepSeconds(seconds: number): void {
+  const steps = Math.round(seconds * 60);
+  for (let i = 0; i < steps; i++) {
+    ctx.time.tick(1 / 60);
+    physics.step(ctx.time.dt);
+    gore.update();
+  }
+}
+
+beforeAll(async () => {
+  physics = await Physics.create();
+  camera.position.set(0, 1.5, 4);
+  camera.lookAt(0, 1, 0);
+  camera.updateMatrixWorld(true);
+  ctx = makeCtx({
+    physics,
+    render: {
+      scene,
+      camera,
+      lights: { flash() {} },
+      decals: { add() {}, splat() {}, clear() {} },
+    } as unknown as Ctx['render'],
+  });
+  huskData = buildArchetype('husk', ctx.time);
+  trooperData = buildArchetype('trooper', ctx.time);
+  gore = createGoreSystem(ctx);
+  gore.init();
+  physics.addStaticBox(new THREE.Vector3(0, -0.5, 0), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
+  physics.flushQueries();
+});
+
+describe('katana slice internals (Step 1)', () => {
+  it('classifies waist, chest, diagonal, head, neck, and limb slices and plans exact spill counts/kinds', () => {
+    const c = spawnHusk();
+    const yAt = (y: number) => new THREE.Vector3(0, y, 0);
+
+    expect(classifySliceRegion(c, yAt(1.03), new THREE.Vector3(0, 1, 0))).toBe('waist');
+    expect(classifySliceRegion(c, yAt(1.28), new THREE.Vector3(0, 1, 0))).toBe('chest');
+    expect(classifySliceRegion(c, yAt(1.15), new THREE.Vector3(0.62, 0.78, 0.1).normalize())).toBe('diagonal');
+    expect(classifySliceRegion(c, yAt(1.73), new THREE.Vector3(0, 1, 0))).toBe('head');
+    expect(classifySliceRegion(c, yAt(1.55), new THREE.Vector3(0, 1, 0))).toBe('neck');
+    expect(classifySliceRegion(c, yAt(0.65), new THREE.Vector3(0, 1, 0))).toBe('limb');
+
+    const waist = planSliceSpill('waist', 0);
+    expect(waist.hangRopes).toBe(3);
+    expect(waist.spillRopes).toBe(2);
+    expect(waist.organs).toEqual(['stomach', 'liver']);
+    expect(waist.brains).toBe(0);
+
+    const chest = planSliceSpill('chest', 0);
+    expect(chest.hangRopes).toBe(0);
+    expect(chest.spillRopes).toBe(0);
+    expect(chest.organs).toEqual(['heart', 'lung']);
+
+    const diagonal = planSliceSpill('diagonal', 0);
+    expect(diagonal.organs.length).toBeLessThanOrEqual(3);
+    expect(diagonal.organs.length).toBe(3);
+    expect(diagonal.hangRopes).toBe(2);
+    expect(diagonal.spillRopes).toBe(1);
+
+    const head = planSliceSpill('head', 0);
+    expect(head.brains).toBe(2);
+    expect(head.skipBrain).toBe(true);
+    expect(head.meatScraps).toBeGreaterThanOrEqual(1);
+    expect(head.hangRopes).toBe(0);
+    expect(head.organs).toEqual([]);
+
+    const neck = planSliceSpill('neck', 0);
+    expect(neck.organs).toEqual([]);
+    expect(neck.hangRopes).toBe(0);
+    expect(neck.spillRopes).toBe(0);
+    expect(neck.brains).toBe(0);
+
+    const limb = planSliceSpill('limb', 0);
+    expect(limb.organs).toEqual([]);
+    expect(limb.hangRopes).toBe(0);
+    expect(limb.spillRopes).toBe(0);
+    expect(limb.brains).toBe(0);
+
+    c.root.removeFromParent();
+  });
+
+  it('strips already-taken organs and spilled organs/brain from bakeInteriorPose so nothing duplicates', () => {
+    const c = spawnHusk();
+    const base = c.bakeInteriorPose()!;
+    expect(base).not.toBeNull();
+    const baseTris = base.getIndex()!.count / 3;
+    const baseParts = base.getAttribute('aPart') as THREE.BufferAttribute;
+    // Muscle sleeves and dormant shards are always excluded from slice interiors.
+    for (let i = 0; i < baseParts.count; i++) {
+      const p = baseParts.getX(i);
+      expect(p).not.toBe(Part.muscle);
+      expect(p).not.toBe(Part.shard);
+    }
+
+    // Take liver on the living character -> organsGone records it, waist spill skips liver, bakeInteriorPose drops it.
+    c.takeOrgan('liver', false);
+    expect((c.organsGone & (1 << Organ.liver)) !== 0).toBe(true);
+    const waistPlan = planSliceSpill('waist', c.organsGone);
+    expect(waistPlan.organs).toEqual(['stomach']);
+
+    const afterTake = c.bakeInteriorPose()!;
+    expect(afterTake.getIndex()!.count / 3).toBeLessThan(baseTris);
+
+    // Stripping stomach too removes even more triangles.
+    const afterSkip = c.bakeInteriorPose({ skipOrgans: waistPlan.skipOrgans })!;
+    expect(afterSkip.getIndex()!.count / 3).toBeLessThan(afterTake.getIndex()!.count / 3);
+
+    // Stripping brain removes brain triangles cleanly.
+    const noBrain = c.bakeInteriorPose({ skipBrain: true })!;
+    expect(noBrain.getIndex()!.count / 3).toBeLessThan(afterTake.getIndex()!.count / 3);
+
+    // Far LOD uses ~1/3 to ~1/2 triangles of full.
+    const farGeo = c.bakeInteriorPose({ far: true })!;
+    expect(farGeo.getIndex()!.count).toBeLessThan(base.getIndex()!.count);
+
+    base.dispose();
+    afterTake.dispose();
+    afterSkip.dispose();
+    noBrain.dispose();
+    farGeo.dispose();
+    c.root.removeFromParent();
+  });
+
+  it('fires delayed spill once at releaseAt (0.22 s), never before and never twice', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const events: SliceSpillEvent[] = [];
+    const origSpill = gore.sliced.onSpill;
+    gore.sliced.onSpill = e => {
+      events.push(e);
+      origSpill?.(e);
+    };
+
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    gore.slice(c, pt, new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(pt));
+
+    // Immediately after cut and during the 0.22 s hold: zero spills fired yet!
+    expect(events.length).toBe(0);
+    stepSeconds(0.14);
+    expect(events.length).toBe(0);
+
+    // Cross 0.22 s releaseAt -> fires ONCE, attaches hanging ropes, spawns loose strands & organs.
+    stepSeconds(0.10);
+    expect(events.length).toBe(1);
+    expect(events[0]!.plan.region).toBe('waist');
+    expect(gore.ropes.hangingFrom(events[0]!.upper.mesh) + gore.ropes.hangingFrom(events[0]!.lower.mesh)).toBe(3);
+
+    // Stepping further never fires a second time.
+    stepSeconds(0.3);
+    expect(events.length).toBe(1);
+
+    gore.sliced.onSpill = origSpill;
+  });
+
+  it('skips wet spill on machine, vaporize, and burnt-through bodies', () => {
+    const burntPlan = planSliceSpill('waist', 0, { burn: FireTuning.sootFrom });
+    expect(burntPlan.organs).toEqual([]);
+    expect(burntPlan.hangRopes).toBe(0);
+    expect(burntPlan.spillRopes).toBe(0);
+
+    const vaporPlan = planSliceSpill('waist', 0, { vaporize: true });
+    expect(vaporPlan.organs).toEqual([]);
+    expect(vaporPlan.hangRopes).toBe(0);
+
+    const machinePlan = planSliceSpill('waist', 0, { machine: true });
+    expect(machinePlan.organs).toEqual([]);
+    expect(machinePlan.hangRopes).toBe(0);
+
+    // Live vaporize slice stays flat (no interior mesh, zero spill events).
+    gore.clear();
+    const spills: SliceSpillEvent[] = [];
+    const orig = gore.sliced.onSpill;
+    gore.sliced.onSpill = e => {
+      spills.push(e);
+      orig?.(e);
+    };
+
+    const cVapor = spawnHusk(-1, 0);
+    const ptV = new THREE.Vector3(-1, 1.05, 0);
+    const vaporHalves = gore.sliced.cut(cVapor, ptV, new THREE.Vector3(0, 1, 0), makeDamage(ptV, new THREE.Vector3(1, 0, 0), { vaporize: true }), 0, false);
+    expect(vaporHalves.length).toBeGreaterThanOrEqual(2);
+    expect(vaporHalves.every(h => h.interior === null)).toBe(true);
+    expect(gore.sliced.lastInteriorLod).toBe('flat');
+
+    // Burnt-through body keeps dry look with zero spill.
+    const cBurnt = spawnHusk(1, 0);
+    const ptB = new THREE.Vector3(1, 1.05, 0);
+    const burntHalves = gore.sliced.cut(cBurnt, ptB, new THREE.Vector3(0, 1, 0), makeDamage(ptB), FireTuning.sootFrom + 0.2, false);
+    expect(burntHalves.length).toBeGreaterThanOrEqual(2);
+    expect(burntHalves.every(h => h.dry)).toBe(true);
+
+    // Machine skips interior & spill.
+    const cMach = spawnHusk(2, 0);
+    const ptM = new THREE.Vector3(2, 1.05, 0);
+    const machHalves = gore.sliced.cut(cMach, ptM, new THREE.Vector3(0, 1, 0), makeDamage(ptM), 0, true);
+    expect(machHalves.every(h => h.interior === null && h.scrap)).toBe(true);
+
+    stepSeconds(0.25);
+    expect(spills.length).toBe(0);
+
+    gore.sliced.onSpill = orig;
+    cVapor.root.removeFromParent();
+    cBurnt.root.removeFromParent();
+    cMach.root.removeFromParent();
+  });
+
+  it('opens large trunk/head cavities with collar+bevel+lining while keeping small/limb/neck loops solidly capped', () => {
+    // Large sphere (radius 0.14 -> area 0.061 m² >= 0.012) opens with 3 geometry groups (skin, collar+bevel, backside lining).
+    const trunkSphere = new THREE.SphereGeometry(0.14, 24, 16);
+    const openRes = cutMesh(trunkSphere, new THREE.Vector3(), new THREE.Vector3(0, 1, 0), [], undefined, undefined, {
+      trunkArea: 0.012,
+      buildLining: true,
+    });
+    expect(openRes.above[0]!.hasCavity).toBe(true);
+    expect(openRes.above[0]!.geometry.groups.length).toBe(3);
+    expect(openRes.above[0]!.geometry.groups[2]!.materialIndex).toBe(2);
+
+    // Small cylinder/sphere (radius 0.04 -> area 0.005 m² < 0.0065) stays solidly capped (2 groups, no cavity).
+    const limbSphere = new THREE.SphereGeometry(0.04, 16, 12);
+    const solidRes = cutMesh(limbSphere, new THREE.Vector3(), new THREE.Vector3(0, 1, 0), [], undefined, undefined, {
+      trunkArea: 0.012,
+      headArea: 0.0065,
+      buildLining: true,
+    });
+    expect(solidRes.above[0]!.hasCavity).toBe(false);
+    expect(solidRes.above[0]!.geometry.groups.length).toBe(2);
+
+    // Real character: waist opens cavity + attaches interior; neck stays solid (no cavity).
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const cWaist = spawnHusk(-1, 0);
+    const waistHalves = gore.sliced.cut(cWaist, new THREE.Vector3(-1, 1.03, 0), new THREE.Vector3(0, 1, 0), makeDamage(new THREE.Vector3(-1, 1.03, 0)));
+    expect(waistHalves.some(h => h.side.hasCavity)).toBe(true);
+    expect(waistHalves.some(h => h.interior !== null)).toBe(true);
+
+    const cNeck = spawnHusk(1, 0);
+    const neckHalves = gore.sliced.cut(cNeck, new THREE.Vector3(1, 1.55, 0), new THREE.Vector3(0, 1, 0), makeDamage(new THREE.Vector3(1, 1.55, 0)));
+    expect(neckHalves.length).toBeGreaterThanOrEqual(2);
+    expect(neckHalves.every(h => !h.side.hasCavity)).toBe(true);
+    expect(neckHalves.some(h => h.interior !== null)).toBe(true);
+
+    trunkSphere.dispose();
+    limbSphere.dispose();
+    cWaist.root.removeFromParent();
+    cNeck.root.removeFromParent();
+  });
+
+  it('handles degenerate/missed cuts and characters without interior (TestDummy) cleanly without crashing', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const dummy = new TestDummy(humanoidRig('dummy'));
+    dummy.root.position.set(0, 0, 0);
+    scene.add(dummy.root);
+    dummy.root.updateMatrixWorld(true);
+
+    const pt = new THREE.Vector3(0, 1.05, 0);
+    const dummyHalves = gore.sliced.cut(dummy, pt, new THREE.Vector3(0, 1, 0), makeDamage(pt));
+    expect(dummyHalves.length).toBeGreaterThanOrEqual(2);
+    expect(dummyHalves.every(h => h.interior === null && !h.side.hasCavity)).toBe(true);
+    expect(gore.sliced.lastInteriorLod).toBe('flat');
+
+    // Missed plane on a real husk falls back cleanly onto hips without crashing.
+    const c = spawnHusk(2, 0);
+    const farPt = new THREE.Vector3(2, 5.0, 0);
+    const fallbackHalves = gore.sliced.cut(c, farPt, new THREE.Vector3(0, 1, 0), makeDamage(farPt));
+    expect(fallbackHalves.length).toBeGreaterThanOrEqual(2);
+
+    dummy.root.removeFromParent();
+    c.root.removeFromParent();
+  });
+
+  it('disposes interior meshes and geometries and drops hanging ropes on dismiss() and clear()', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(pt));
+    const withInt = halves.filter(h => h.interior !== null);
+    expect(withInt.length).toBeGreaterThan(0);
+
+    const intDisposeSpies = withInt.map(h => vi.spyOn(h.interior!, 'dispose'));
+    const geoDisposeSpies = withInt.map(h => vi.spyOn(h.interior!.geometry, 'dispose'));
+
+    // Let releaseAt (0.22 s) trigger so hanging ropes attach.
+    stepSeconds(0.28);
+    const hangingBefore = halves.reduce((acc, h) => acc + gore.ropes.hangingFrom(h.mesh), 0);
+    expect(hangingBefore).toBe(3);
+
+    // dismiss() immediately drops all hanging ropes so none sink underground.
+    gore.sliced.dismiss();
+    const hangingAfterDismiss = halves.reduce((acc, h) => acc + gore.ropes.hangingFrom(h.mesh), 0);
+    expect(hangingAfterDismiss).toBe(0);
+
+    // clear() disposes every interior InstancedMesh and its BufferGeometry.
+    gore.sliced.clear();
+    for (const s of intDisposeSpies) expect(s).toHaveBeenCalledTimes(1);
+    for (const s of geoDisposeSpies) expect(s).toHaveBeenCalledTimes(1);
+    expect(gore.sliced.count).toBe(0);
+    expect(gore.sliced.interiorCount).toBe(0);
+    c.root.removeFromParent();
+  });
+
+  it('enforces LOD/budget tiers and stays within cut-time budget in a 5-kill flurry benchmark', () => {
+    gore.clear();
+    const prevInsides = SliceTuning.insides;
+    SliceTuning.insides = true;
+
+    // Warm weld caches and V8 JIT on 3 sacrificial cuts first so measurements reflect steady-state combat slices.
+    camera.position.set(0, 1.5, 4);
+    for (let w = 0; w < 3; w++) {
+      const warmC = spawnHusk(0, 0);
+      gore.sliced.cut(warmC, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.2, 1, 0.1).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+      warmC.root.removeFromParent();
+      gore.sliced.clear();
+      ctx.time.tick(1 / 60);
+    }
+
+    // 1) Measure single FULL cut (distance 4 m <= 14 m).
+    camera.position.set(0, 1.5, 4);
+    const cFull = spawnHusk(0, 0);
+    gore.sliced.cut(cFull, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.25, 1, 0.12).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+    const fullTotalMs = gore.sliced.lastCutMs;
+    const fullIntMs = gore.sliced.lastInteriorCutMs;
+    const fullTris = gore.sliced.lastInteriorTriangles;
+    expect(gore.sliced.lastInteriorLod).toBe('full');
+    expect(fullTris).toBeGreaterThan(200);
+    cFull.root.removeFromParent();
+
+    // 2) Measure single FAR cut (distance 18 m -> 14..26 m).
+    ctx.time.tick(1 / 60);
+    gore.sliced.clear();
+    camera.position.set(0, 1.5, 18);
+    const cFar = spawnHusk(0, 0);
+    gore.sliced.cut(cFar, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.25, 1, 0.12).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+    const farTotalMs = gore.sliced.lastCutMs;
+    const farIntMs = gore.sliced.lastInteriorCutMs;
+    const farTris = gore.sliced.lastInteriorTriangles;
+    expect(gore.sliced.lastInteriorLod).toBe('far');
+    expect(farTris).toBeGreaterThan(50);
+    expect(farTris).toBeLessThan(fullTris);
+    cFar.root.removeFromParent();
+
+    // 3) Measure single FLAT cut (distance 30 m > 26 m).
+    ctx.time.tick(1 / 60);
+    gore.sliced.clear();
+    camera.position.set(0, 1.5, 30);
+    const cFlat = spawnHusk(0, 0);
+    gore.sliced.cut(cFlat, new THREE.Vector3(0, 1.05, 0), new THREE.Vector3(0.25, 1, 0.12).normalize(), makeDamage(new THREE.Vector3(0, 1.05, 0)));
+    const flatTotalMs = gore.sliced.lastCutMs;
+    expect(gore.sliced.lastInteriorLod).toBe('flat');
+    expect(gore.sliced.lastInteriorTriangles).toBe(0);
+    cFlat.root.removeFromParent();
+
+    // 4) 5-kill flurry in ONE frame at close range (4 m): cuts 1-2 = full, cuts 3-4 = far, cut 5 = flat!
+    ctx.time.tick(1 / 60);
+    gore.sliced.clear();
+    camera.position.set(0, 1.5, 4);
+    const flurryLods: string[] = [];
+    let flurryTotalMs = 0;
+    const flurryChars: Character[] = [];
+    for (let i = 0; i < 5; i++) {
+      const ch = spawnHusk(i * 1.2 - 2.4, 0);
+      flurryChars.push(ch);
+      const pt = new THREE.Vector3(i * 1.2 - 2.4, 1.05, 0);
+      gore.sliced.cut(ch, pt, new THREE.Vector3(0.25, 1, 0.1).normalize(), makeDamage(pt));
+      flurryLods.push(gore.sliced.lastInteriorLod);
+      flurryTotalMs += gore.sliced.lastCutMs;
+    }
+    expect(flurryLods).toEqual(['full', 'full', 'far', 'far', 'flat']);
+
+    console.log(
+      `[sliceInsides bench] full=${fullTotalMs.toFixed(2)}ms (int=${fullIntMs.toFixed(2)}ms, tris=${fullTris}) | `
+      + `far=${farTotalMs.toFixed(2)}ms (int=${farIntMs.toFixed(2)}ms, tris=${farTris}) | `
+      + `flat=${flatTotalMs.toFixed(2)}ms | 5-kill-flurry=${flurryTotalMs.toFixed(2)}ms (${flurryLods.join(',')})`,
+    );
+
+    // Budget assertion: single full cut stays well within budget while reporting exact ms.
+    expect(fullTotalMs).toBeLessThan(20);
+
+    for (const ch of flurryChars) ch.root.removeFromParent();
+    gore.sliced.clear();
+    SliceTuning.insides = prevInsides;
+  });
+});
+
+describe('katana slice internals (Step 2 polish & multi-bone ragdoll)', () => {
+  it('renders sliced skull interior with 3 material groups and dark wet bloody-red BackSide lining', () => {
+    gore.clear();
+    camera.position.set(0, 1.65, 2.2);
+    const c = spawnHusk();
+    const headPos = new THREE.Vector3().setFromMatrixPosition(c.bones[B.head]!.matrixWorld);
+    const pt = headPos.clone().add(new THREE.Vector3(0, 0.04, 0));
+    const n = new THREE.Vector3(0.2, 1, 0.12).normalize();
+    const halves = gore.sliced.cut(c, pt, n, makeDamage(pt));
+
+    const skullHalves = halves.filter(h => h.interior?.geometry.userData.hasSkullLining === true);
+    expect(skullHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of skullHalves) {
+      const geo = h.interior!.geometry;
+      expect(geo.groups.length).toBeGreaterThanOrEqual(2);
+      expect(geo.groups.some(g => g.materialIndex === 1)).toBe(true);
+      expect(geo.groups.some(g => g.materialIndex === 2)).toBe(true);
+      const mats = h.interior!.material as THREE.Material[];
+      expect(Array.isArray(mats)).toBe(true);
+      expect(mats.length).toBe(3);
+      const inner = mats[2]! as THREE.MeshPhysicalMaterial;
+      expect(inner.side).toBe(THREE.BackSide);
+      expect(inner.roughness).toBeLessThanOrEqual(0.3);
+      expect(inner.clearcoat).toBeGreaterThanOrEqual(0.85);
+      // Dark bloody red (red channel dominates, not bright white).
+      expect(inner.color.r).toBeGreaterThan(inner.color.g * 3);
+      expect(inner.color.r).toBeLessThan(0.35);
+    }
+
+    c.root.removeFromParent();
+    gore.clear();
+  });
+
+  it('culls uncut hand/foot extremity bones and far limb bones from bakeInteriorPose while keeping cut hands intact', () => {
+    const c = spawnHusk();
+    const fullUnculled = c.bakeInteriorPose({ keepSkinning: true })!;
+    expect(fullUnculled).not.toBeNull();
+    const unculledTris = fullUnculled.getIndex()!.count / 3;
+
+    const extBones = new Set<number>([B.handL, B.handR, B.footL, B.footR]);
+    const checkNoExtremities = (geo: THREE.BufferGeometry) => {
+      const si = geo.getAttribute('skinIndex') as THREE.BufferAttribute;
+      const sw = geo.getAttribute('skinWeight') as THREE.BufferAttribute;
+      for (let i = 0; i < si.count; i++) {
+        for (let k = 0; k < 4; k++) {
+          const w = sw.array[i * 4 + k] as number;
+          if (w === 0) continue;
+          const b = si.array[i * 4 + k] as number;
+          expect(extBones.has(b)).toBe(false);
+        }
+      }
+    };
+
+    // Chest, head, and neck cuts never bake uncut hand/foot bones.
+    for (const y of [1.32, 1.55, 1.73]) {
+      const culled = c.bakeInteriorPose({
+        planePoint: new THREE.Vector3(0, y, 0),
+        planeNormal: new THREE.Vector3(0, 1, 0),
+        keepSkinning: true,
+      })!;
+      expect(culled).not.toBeNull();
+      expect(culled.getIndex()!.count / 3).toBeLessThan(unculledTris);
+      checkNoExtremities(culled);
+      culled.dispose();
+    }
+
+    // A cut passing directly through handL preserves handL vertices.
+    const handPos = new THREE.Vector3().setFromMatrixPosition(c.bones[B.handL]!.matrixWorld);
+    const handCut = c.bakeInteriorPose({
+      planePoint: handPos,
+      planeNormal: new THREE.Vector3(0, 1, 0),
+      keepSkinning: true,
+    })!;
+    expect(handCut).not.toBeNull();
+    const hSi = handCut.getAttribute('skinIndex') as THREE.BufferAttribute;
+    const hSw = handCut.getAttribute('skinWeight') as THREE.BufferAttribute;
+    let foundHandL = false;
+    for (let i = 0; i < hSi.count; i++) {
+      for (let k = 0; k < 4; k++) {
+        if ((hSw.array[i * 4 + k] as number) > 0 && (hSi.array[i * 4 + k] as number) === B.handL) {
+          foundHandL = true;
+          break;
+        }
+      }
+      if (foundHandL) break;
+    }
+    expect(foundHandL).toBe(true);
+
+    handCut.dispose();
+    fullUnculled.dispose();
+    c.root.removeFromParent();
+  });
+
+  it('coils hanging gut ropes inside the cavity, smoothly pays them out, and staggers organ/strand spawns in world time', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+    const spawnSpy = vi.spyOn(gore.chunks, 'spawn');
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
+    expect(halves.length).toBeGreaterThanOrEqual(2);
+
+    // During hold (0..0.22 s): zero organs spawned, zero hanging ropes.
+    stepSeconds(0.18);
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // Right across releaseAt (0.22 s -> 0.23 s): hanging ropes attach COILED with short initial segment,
+    // while organs (+0.03..0.075 s) have NOT blinked into existence on frame 0 yet!
+    stepSeconds(0.05);
+    const owner0 = halves.find(h => gore.ropes.hangingFrom(h.mesh) > 0);
+    expect(owner0).toBeDefined();
+    const segStart = gore.ropes.segmentOf(owner0!.mesh);
+    expect(segStart).toBeGreaterThan(0);
+    expect(segStart).toBeLessThan(0.03);
+    expect(spawnSpy).not.toHaveBeenCalled();
+
+    // Advance 0.16 s (past staggered +0.03..0.075 s organ spawns, still paying out): organs spawn with gentle low/downward vy.
+    stepSeconds(0.16);
+    expect(spawnSpy.mock.calls.length).toBeGreaterThanOrEqual(2);
+    for (const call of spawnSpy.mock.calls) {
+      const vy = call[5] as number;
+      expect(vy).toBeLessThanOrEqual(0.2);
+      expect(vy).toBeGreaterThanOrEqual(-0.2);
+    }
+
+    // Advance 0.25 s more: payOut completes (segment grew >= 3.5x its coiled start length) and ropes survived ragdoll reanchor!
+    stepSeconds(0.25);
+    const activeOwner = owner0!.ragRoot ?? owner0!.mesh;
+    const segEnd = gore.ropes.segmentOf(activeOwner);
+    expect(segEnd).toBeGreaterThan(segStart * 3.5);
+
+    spawnSpy.mockRestore();
+    c.root.removeFromParent();
+    gore.clear();
+  });
+
+  it('hands off multi-bone sliced halves to live Rag after 0.22s hold + 0.16s slide, bends joints, locks cut loops, and cleans up cleanly', () => {
+    gore.clear();
+    const prevRag = SliceTuning.ragdoll;
+    SliceTuning.ragdoll = true;
+    camera.position.set(0, 1.5, 3.5);
+    const bodiesBefore = physics.world.bodies.len();
+
+    const c = spawnHusk();
+    const pt = new THREE.Vector3(0, 1.03, 0);
+    const halves = gore.sliced.cut(c, pt, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(pt));
+    expect(halves.length).toBeGreaterThanOrEqual(2);
+
+    // Phase 1 (0..0.22 s) & Phase 2 (0.22..0.38 s): still rigid bodies, no Rag yet.
+    stepSeconds(0.30);
+    expect(halves.every(h => h.rag === null)).toBe(true);
+
+    // Phase 3 (> 0.38 s): both multi-bone waist halves hand off to live multi-bone Rag!
+    stepSeconds(0.14);
+    const ragged = halves.filter(h => h.rag !== null);
+    expect(ragged.length).toBeGreaterThanOrEqual(2);
+    for (const h of ragged) {
+      expect(h.rag!.parts.length).toBeGreaterThanOrEqual(2);
+      expect(h.body).toBeNull();
+      expect(h.skinMesh).not.toBeNull();
+      expect(h.interiorSkin).not.toBeNull();
+      expect(h.skeleton).not.toBeNull();
+
+      // Zero-tear cut-loop lock: every vertex in cutLoopVertices has 100% weight on a single bone.
+      const cutLoop = h.side.cutLoopVertices;
+      expect(cutLoop).toBeDefined();
+      const sw = h.skinMesh!.geometry.getAttribute('skinWeight') as THREE.BufferAttribute;
+      for (let i = 0; i < cutLoop!.length; i++) {
+        if (!cutLoop![i]) continue;
+        expect(sw.array[i * 4]).toBe(255);
+        expect(sw.array[i * 4 + 1]).toBe(0);
+        expect(sw.array[i * 4 + 2]).toBe(0);
+        expect(sw.array[i * 4 + 3]).toBe(0);
+      }
+    }
+
+    // Hanging gut ropes were re-anchored onto ragRoot (all 3 preserved).
+    const reanchoredRopes = ragged.reduce((acc, h) => acc + gore.ropes.hangingFrom(h.ragRoot!), 0);
+    expect(reanchoredRopes).toBe(3);
+
+    // Record initial local bone quaternions right after handoff, then simulate 0.8 s and verify real joint articulation!
+    const initQuats = ragged.map(h => h.ragBones!.map(b => b.quaternion.clone()));
+    stepSeconds(0.8);
+    let maxJointBendRad = 0;
+    for (let hi = 0; hi < ragged.length; hi++) {
+      const h = ragged[hi]!;
+      const bones = h.ragBones!;
+      for (const part of h.rag!.parts) {
+        if (part.bone === h.rag!.parts[0]!.bone) continue; // skip chain root
+        const q0 = initQuats[hi]![part.bone]!;
+        const q1 = bones[part.bone]!.quaternion;
+        const dot = Math.min(1, Math.abs(q0.dot(q1)));
+        const angle = 2 * Math.acos(dot);
+        if (angle > maxJointBendRad) maxJointBendRad = angle;
+      }
+    }
+    const maxDeg = (maxJointBendRad * 180) / Math.PI;
+    console.log(`[sliceInsides ragdoll] maxJointBend=${maxDeg.toFixed(1)}deg across ${ragged.length} halves`);
+    expect(maxJointBendRad).toBeGreaterThan(0.2);
+
+    // Head cut: single-bone skullcap stays rigid, multi-bone body hands off to Rag.
+    const cHead = spawnHusk(1.6, 0);
+    const headPos = new THREE.Vector3().setFromMatrixPosition(cHead.bones[B.head]!.matrixWorld);
+    const headPt = headPos.clone().add(new THREE.Vector3(0, 0.04, 0));
+    const headHalves = gore.sliced.cut(cHead, headPt, new THREE.Vector3(0.2, 1, 0.12).normalize(), makeDamage(headPt));
+    stepSeconds(0.46);
+    expect(headHalves.some(h => h.rag === null)).toBe(true);
+    expect(headHalves.some(h => h.rag !== null && h.rag.parts.length >= 2)).toBe(true);
+
+    // Disabling SliceTuning.ragdoll (?slicerag=0) keeps all halves rigid.
+    SliceTuning.ragdoll = false;
+    const cNoRag = spawnHusk(-1.6, 0);
+    const ptNoRag = new THREE.Vector3(-1.6, 1.03, 0);
+    const noRagHalves = gore.sliced.cut(cNoRag, ptNoRag, new THREE.Vector3(0.14, 1, 0.12).normalize(), makeDamage(ptNoRag));
+    stepSeconds(0.46);
+    expect(noRagHalves.every(h => h.rag === null)).toBe(true);
+    SliceTuning.ragdoll = prevRag;
+
+    // Cleanup disposes every Skeleton + Rag + Rapier body with zero leaks.
+    const skelSpies = ragged.map(h => vi.spyOn(h.skeleton!, 'dispose'));
+    gore.clear();
+    for (const s of skelSpies) expect(s).toHaveBeenCalledTimes(1);
+    expect(gore.sliced.count).toBe(0);
+    expect(physics.world.bodies.len()).toBe(bodiesBefore);
+
+    c.root.removeFromParent();
+    cHead.root.removeFromParent();
+    cNoRag.root.removeFromParent();
+  });
+
+  it('always binds BackSide cut-muscle lining (matCount=3, Group 2) on organic cuts including limbs and flat LOD, never on machines', () => {
+    gore.clear();
+    camera.position.set(0, 1.5, 4);
+
+    // 1) Organic limb cut (solid cap, no open cavity): still gets Group 2 BackSide lining so clothing insides never show.
+    const cLimb = spawnHusk(0, 0);
+    const limbPt = new THREE.Vector3(0, 0.65, 0);
+    const limbHalves = gore.sliced.cut(cLimb, limbPt, new THREE.Vector3(0, 1, 0), makeDamage(limbPt));
+    expect(limbHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of limbHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+      const liningMat = (h.mesh.material as THREE.Material[])[2]!;
+      expect(liningMat.side).toBe(THREE.BackSide);
+    }
+
+    // 2) Organic far-distance flat LOD cut: still gets Group 2 BackSide lining.
+    camera.position.set(0, 1.5, 40);
+    camera.updateMatrixWorld(true);
+    const cFlat = spawnHusk(2, 0);
+    const flatPt = new THREE.Vector3(2, 1.03, 0);
+    const flatHalves = gore.sliced.cut(cFlat, flatPt, new THREE.Vector3(0, 1, 0), makeDamage(flatPt));
+    expect(flatHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of flatHalves) {
+      expect(h.side.hasLining).toBe(true);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(3);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+    }
+
+    // 3) Machine cut: keeps 2 materials (no red meat lining).
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cMach = spawnHusk(-2, 0);
+    const machPt = new THREE.Vector3(-2, 1.03, 0);
+    const machHalves = gore.sliced.cut(cMach, machPt, new THREE.Vector3(0, 1, 0), makeDamage(machPt), 0, true);
+    expect(machHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of machHalves) {
+      expect(h.side.hasLining).toBe(false);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(2);
+      expect(h.mesh.geometry.groups.some(g => g.materialIndex === 2)).toBe(false);
+    }
+    cMach.root.removeFromParent();
+
+    gore.clear();
+    cLimb.root.removeFromParent();
+    cFlat.root.removeFromParent();
+  });
+});
+
+
+describe('katana slice internals: the precut with his insides', () => {
+  it('a one-plane precut with his insides is three frames (the bake, his body, his insides) and the kill takes it whole', () => {
+    gore.clear();
+    const prevInsides = SliceTuning.insides;
+    SliceTuning.insides = true;
+    try {
+      camera.position.set(0, 1.5, 4);
+      const c = spawnHusk(0, 0);
+      const p = new THREE.Vector3(0, 1.05, 0);
+      const n = new THREE.Vector3(0.25, 1, 0.12).normalize();
+      const bake = vi.spyOn(c, 'bakeInteriorPose');
+      gore.sliced.precut(c, [{ point: p.clone(), normal: n.clone() }]);
+      expect(gore.sliced.precuts).toBe(1);
+      expect(bake).not.toHaveBeenCalled();
+      const job = () => (gore.sliced as unknown as { jobs: { done: number; outer: unknown }[] }).jobs[0]!;
+      // The frame it is made on (its bake): no step yet.
+      gore.update();
+      expect(job().outer).toBeNull();
+      expect(job().done).toBe(0);
+      // Frame 1: his body is cut; his insides wait.
+      stepSeconds(1 / 60);
+      expect(job().outer).not.toBeNull();
+      expect(bake).not.toHaveBeenCalled();
+      // Frame 2: his insides, baked and cut to match.
+      stepSeconds(1 / 60);
+      expect(bake).toHaveBeenCalledTimes(1);
+      const halves = gore.sliced.cut(c, p, n, makeDamage(p, new THREE.Vector3(1, 0, 0), { slicePlaneNormal: n, sliceOpts: { part: 1.2, slide: 0.8 } }));
+      expect(gore.sliced.lastKatana).toBe('precut');
+      expect(bake).toHaveBeenCalledTimes(1);
+      expect(gore.sliced.precuts).toBe(0);
+      expect(halves.length).toBeGreaterThanOrEqual(2);
+
+      // The same cut made fresh on the kill frame finishes both steps at once.
+      gore.clear();
+      const d = spawnHusk(2, 0);
+      const pd = new THREE.Vector3(2, 1.05, 0);
+      const bakeD = vi.spyOn(d, 'bakeInteriorPose');
+      const fresh = gore.sliced.cut(d, pd, n, makeDamage(pd, new THREE.Vector3(1, 0, 0), { slicePlaneNormal: n, sliceOpts: { part: 1.2, slide: 0.8 } }));
+      expect(gore.sliced.lastKatana).toBe('fresh');
+      expect(bakeD).toHaveBeenCalledTimes(1);
+      expect(fresh.length).toBe(halves.length);
+      c.root.removeFromParent();
+      d.root.removeFromParent();
+    } finally {
+      SliceTuning.insides = prevInsides;
+      gore.clear();
+    }
+  });
+});
+
+describe('katana slice anatomical cavities & separation barriers (Range Trooper)', () => {
+  const bonePos = (c: Character, b: number) =>
+    new THREE.Vector3().setFromMatrixPosition(c.bones[b]!.matrixWorld);
+
+  function cutTrooperDirect(c: Character, point: THREE.Vector3, normal: THREE.Vector3, legacy = false) {
+    const outer = c.bakePose(false, true);
+    const n = normal.clone().normalize();
+    const interior = c.bakeInteriorPose({ planePoint: point, planeNormal: n }) ?? undefined;
+    const opts = legacy
+      ? { trunkArea: 0.012, headArea: 0.0065, alwaysLining: true }
+      : { ...buildCavityOptions(c).cavity, alwaysLining: true, interiorGeo: interior };
+    const r = cutMesh(outer, point, n, undefined, undefined, undefined, opts);
+    outer.dispose();
+    interior?.dispose();
+    return r;
+  }
+
+  const sumArea = (sides: { capArea: number; cavityArea?: number }[]) => ({
+    cap: sides.reduce((s, x) => s + x.capArea, 0),
+    cav: sides.reduce((s, x) => s + (x.cavityArea ?? 0), 0),
+  });
+
+  it('tightens thoracic, abdominopelvic, and cranial cavities to anatomy and fills non-cavity areas with solid meat', () => {
+    const c = spawnTrooper(0, 0);
+    const chest = bonePos(c, B.chest);
+    const spine = bonePos(c, B.spine);
+    const hips = bonePos(c, B.hips);
+    const head = bonePos(c, B.head);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    // 1) Horizontal chest (thoracic): strictly smaller cavity than footprint & higher solid cap than legacy rim-only.
+    const chestPt = new THREE.Vector3(chest.x, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), chest.z);
+    const chestAnat = cutTrooperDirect(c, chestPt, up, false);
+    const chestLeg = cutTrooperDirect(c, chestPt, up, true);
+    const cA = sumArea(chestAnat.below);
+    const cL = sumArea(chestLeg.below);
+    expect(cA.cav).toBeGreaterThan(0.015);
+    expect(cA.cav / (cA.cap + cA.cav)).toBeLessThan(0.42);
+    expect(cA.cap).toBeGreaterThan(cL.cap * 1.25);
+    expect(chestAnat.above[0]!.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+    expect(chestAnat.below[0]!.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+    for (const s of [...chestAnat.above, ...chestAnat.below]) {
+      expect(s.hasLining).toBe(true);
+      if (s.capArea > 0) expect(s.geometry.groups.some(g => g.materialIndex === 1 && g.count > 0)).toBe(true);
+      expect(s.geometry.groups.some(g => g.materialIndex === 2 && g.count > 0)).toBe(true);
+    }
+
+    // 2) Horizontal waist (abdominopelvic): anterior visceral pocket only, solid lumbar back.
+    const waistPt = new THREE.Vector3(hips.x, THREE.MathUtils.lerp(hips.y, spine.y, 0.5), hips.z);
+    const waistAnat = cutTrooperDirect(c, waistPt, up, false);
+    const waistLeg = cutTrooperDirect(c, waistPt, up, true);
+    const wA = sumArea(waistAnat.below);
+    const wL = sumArea(waistLeg.below);
+    expect(wA.cav).toBeGreaterThan(0.006);
+    expect(wA.cav / (wA.cap + wA.cav)).toBeLessThan(0.35);
+    expect(wA.cap).toBeGreaterThan(wL.cap * 1.4);
+
+    // 3) Cranial vault: sub-mm fit inside diploe, solid meat filling outer scalp/helmet gap.
+    const headPt = new THREE.Vector3(head.x, head.y + 0.085, head.z);
+    const headAnat = cutTrooperDirect(c, headPt, up, false);
+    const headLeg = cutTrooperDirect(c, headPt, up, true);
+    const hA = sumArea(headAnat.below);
+    const hL = sumArea(headLeg.below);
+    expect(hA.cav).toBeGreaterThan(0.005);
+    expect(hA.cap).toBeGreaterThan(hL.cap * 1.5);
+
+    c.root.removeFromParent();
+  });
+
+  it('keeps thighs, lower pelvis, upper shoulder, and horizontal/tilted neck cuts 100% solid (zero hollow cavity)', () => {
+    const c = spawnTrooper(0, 0);
+    const chest = bonePos(c, B.chest);
+    const neck = bonePos(c, B.neck);
+    const head = bonePos(c, B.head);
+    const hips = bonePos(c, B.hips);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const cases: { name: string; pt: THREE.Vector3; n: THREE.Vector3; minCap: number }[] = [
+      { name: 'thigh', pt: new THREE.Vector3(0, hips.y - 0.16, 0), n: up, minCap: 0.03 },
+      { name: 'lower-pelvis', pt: new THREE.Vector3(0, 0.91, 0), n: up, minCap: 0.03 },
+      { name: 'shoulder', pt: new THREE.Vector3(0, THREE.MathUtils.lerp(chest.y, neck.y, 0.78), 0), n: up, minCap: 0.06 },
+      { name: 'neck-horiz', pt: new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.45), 0), n: up, minCap: 0.02 },
+      {
+        name: 'neck-tilted',
+        pt: new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.35), 0),
+        n: new THREE.Vector3(0.08, 1, 0.22).normalize(),
+        minCap: 0.02,
+      },
+    ];
+    for (const tc of cases) {
+      const r = cutTrooperDirect(c, tc.pt, tc.n, false);
+      const below = sumArea(r.below);
+      expect(below.cav, `${tc.name} cavityArea`).toBe(0);
+      expect(r.below.every(s => !s.hasCavity), `${tc.name} hasCavity`).toBe(true);
+      expect(below.cap, `${tc.name} capArea`).toBeGreaterThan(tc.minCap);
+    }
+
+    c.root.removeFromParent();
+  });
+
+  it('emits limb-vs-torso separation barriers when arms are pressed/clipped into the torso, stays translation invariant, and skips machines', () => {
+    const c = spawnTrooper(0, 0);
+    // Pose arms flush/clipped tightly against & into the torso (matching arms_flush review pose).
+    c.bones[B.upperArmL]!.rotation.set(0.22, 0.1, -0.35);
+    c.bones[B.foreArmL]!.rotation.set(0.55, 0, -0.25);
+    c.bones[B.upperArmR]!.rotation.set(0.28, -0.15, 0.42);
+    c.bones[B.foreArmR]!.rotation.set(0.65, 0, 0.2);
+    c.root.updateMatrixWorld(true);
+
+    const chest = bonePos(c, B.chest);
+    const spine = bonePos(c, B.spine);
+    const chestPt = new THREE.Vector3(chest.x, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), chest.z);
+    const rFlush = cutTrooperDirect(c, chestPt, new THREE.Vector3(0, 1, 0), false);
+    expect([...rFlush.above, ...rFlush.below].some(s => s.hasBarrier === true)).toBe(true);
+    expect(sumArea(rFlush.below).cap).toBeGreaterThan(0.09);
+
+    // Exact translation invariance at (12, 0, -7).
+    const c0 = spawnTrooper(0, 0);
+    const c1 = spawnTrooper(12, -7);
+    const p0 = new THREE.Vector3(0, chestPt.y, 0);
+    const p1 = new THREE.Vector3(12, chestPt.y, -7);
+    const a0 = sumArea(cutTrooperDirect(c0, p0, new THREE.Vector3(0, 1, 0), false).below);
+    const a1 = sumArea(cutTrooperDirect(c1, p1, new THREE.Vector3(0, 1, 0), false).below);
+    expect(a1.cap).toBeCloseTo(a0.cap, 3);
+    expect(a1.cav).toBeCloseTo(a0.cav, 3);
+
+    // Machine cuts remain solid 2-material metal with no anatomical cavity or red lining.
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cm = spawnTrooper(-3, 0);
+    const pm = new THREE.Vector3(-3, chestPt.y, 0);
+    const machHalves = gore.sliced.cut(cm, pm, new THREE.Vector3(0, 1, 0), makeDamage(pm), 0, true);
+    expect(machHalves.length).toBeGreaterThanOrEqual(2);
+    for (const h of machHalves) {
+      expect(h.side.hasCavity).toBe(false);
+      expect(h.side.hasLining).toBe(false);
+      expect(h.side.cavityArea ?? 0).toBe(0);
+      expect(Array.isArray(h.mesh.material) && h.mesh.material.length).toBe(2);
+    }
+
+    gore.clear();
+    c.root.removeFromParent();
+    c0.root.removeFromParent();
+    c1.root.removeFromParent();
+    cm.root.removeFromParent();
+  });
+
+  it('stamps anatomical vertebrae on both halves for chest, waist, neck (posterior to airways), moderate & steep diagonals, and skips limbs, grazes, and machines', () => {
+    const c = spawnTrooper(0, 0);
+    // Lift arms outward slightly so pure torso slices cleanly match combat framing.
+    c.bones[B.upperArmL]!.rotation.set(0.05, 0, 0.42);
+    c.bones[B.upperArmR]!.rotation.set(0.05, 0, -0.42);
+    c.root.updateMatrixWorld(true);
+
+    const hips = bonePos(c, B.hips);
+    const spine = bonePos(c, B.spine);
+    const chest = bonePos(c, B.chest);
+    const neck = bonePos(c, B.neck);
+    const head = bonePos(c, B.head);
+    const up = new THREE.Vector3(0, 1, 0);
+
+    const inspectCapPalette = (side: { geometry: THREE.BufferGeometry; origin: THREE.Vector3 }) => {
+      const capGroup = side.geometry.groups.find(g => g.materialIndex === 1);
+      const col = side.geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+      const idx = side.geometry.getIndex();
+      let ivory = 0, darkCanal = 0, marrow = 0, disc = 0;
+      if (!capGroup || !col || !idx) return { ivory, darkCanal, marrow, disc };
+      const seen = new Set<number>();
+      for (let i = capGroup.start; i < capGroup.start + capGroup.count; i++) {
+        const vi = idx.getX(i);
+        if (seen.has(vi)) continue;
+        seen.add(vi);
+        const r = col.getX(vi), g = col.getY(vi), b = col.getZ(vi);
+        // Warm ivory cortical bone / creamy spinal cord (capMeatMask == 0).
+        if (r > 0.78 && g > 0.70 && b > 0.48 && (r - Math.max(g, b)) <= 0.145) ivory++;
+        // Deep dark recessed vertebral foramen / spinal canal.
+        else if (r < 0.04 && g < 0.015 && b < 0.015) darkCanal++;
+        // Warm dusty ochre trabecular marrow (capMeatMask == 0, cutBleedable protected b >= 0.14).
+        else if (r > 0.30 && r < 0.65 && g > 0.20 && b >= 0.14 && (r - Math.max(g, b)) <= 0.145 && r > b + 0.12) marrow++;
+        // Cool pale blue-white intervertebral fibrocartilage discs.
+        else if (b > 0.58 && b > r + 0.06 && g > 0.50) disc++;
+      }
+      return { ivory, darkCanal, marrow, disc };
+    };
+
+    // 1) Horizontal chest (thoracic axial butterfly on BOTH above and below trunk halves).
+    const chestPt = new THREE.Vector3(0, THREE.MathUtils.lerp(spine.y, chest.y, 0.55), 0);
+    const rChest = cutTrooperDirect(c, chestPt, up);
+    const chestAboveV = rChest.above.filter(s => s.hasVertebra);
+    const chestBelowV = rChest.below.filter(s => s.hasVertebra);
+    expect(chestAboveV.length).toBe(1);
+    expect(chestBelowV.length).toBe(1);
+    expect(chestBelowV[0]!.vertebraRegion).toBe('thoracic');
+    expect(chestBelowV[0]!.vertebraMode).toBe('axial');
+    expect(chestBelowV[0]!.vertebraTris).toBeGreaterThanOrEqual(180);
+    const cPal = inspectCapPalette(chestBelowV[0]!);
+    expect(cPal.ivory).toBeGreaterThan(20);
+    expect(cPal.darkCanal).toBeGreaterThan(8);
+    expect(cPal.marrow).toBeGreaterThan(10);
+
+    // 2) Horizontal waist (lumbar axial butterfly on BOTH halves).
+    const waistPt = new THREE.Vector3(0, THREE.MathUtils.lerp(hips.y, spine.y, 0.50), 0);
+    const rWaist = cutTrooperDirect(c, waistPt, up);
+    expect(rWaist.above.filter(s => s.hasVertebra).length).toBe(1);
+    expect(rWaist.below.filter(s => s.hasVertebra).length).toBe(1);
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraRegion).toBe('lumbar');
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraMode).toBe('axial');
+    expect(rWaist.below.find(s => s.hasVertebra)!.vertebraTris).toBeGreaterThanOrEqual(200);
+
+    // 3) Horizontal neck (cervical axial butterfly strictly posterior to trachea + esophagus lumens, zero overlap).
+    const neckPt = new THREE.Vector3(0, THREE.MathUtils.lerp(neck.y, head.y, 0.36), 0);
+    const neckCav = buildCavityOptions(c).cavity;
+    const rNeck = cutTrooperDirect(c, neckPt, up);
+    const neckBelow = rNeck.below.find(s => s.hasVertebra)!;
+    expect(neckBelow).toBeDefined();
+    expect(rNeck.above.some(s => s.hasVertebra)).toBe(true);
+    expect(neckBelow.vertebraRegion).toBe('cervical');
+    expect(neckBelow.vertebraMode).toBe('axial');
+    // Esophagus is the posterior-most airway; cervical ivory vertices (z < esophagus back edge) must not enter airway disks.
+    const pos = neckBelow.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const col = neckBelow.geometry.getAttribute('color') as THREE.BufferAttribute;
+    const ox = neckBelow.origin.x, oz = neckBelow.origin.z;
+    const esoph = neckCav.airways![1]!;
+    let cervicalIvoryCount = 0;
+    for (let i = 0; i < pos.count; i++) {
+      const r = col.getX(i), g = col.getY(i), b = col.getZ(i);
+      if (r > 0.80 && g > 0.72 && b < 0.62 && b > 0.48) {
+        const wz = pos.getZ(i) + oz;
+        const wx = pos.getX(i) + ox;
+        if (Math.abs(wx - esoph.center.x) < 0.04) {
+          cervicalIvoryCount++;
+          expect(wz).toBeLessThan(esoph.center.z - esoph.rz);
+        }
+      }
+    }
+    expect(cervicalIvoryCount).toBeGreaterThan(20);
+
+    // 4) Moderate ~45° diagonal torso cut -> axial-oblique butterfly.
+    const diagPt = new THREE.Vector3(0, THREE.MathUtils.lerp(spine.y, chest.y, 0.35), 0);
+    const rDiag45 = cutTrooperDirect(c, diagPt, new THREE.Vector3(0.62, 0.77, 0.10));
+    expect(rDiag45.above.some(s => s.hasVertebra && s.vertebraMode === 'axial')).toBe(true);
+    expect(rDiag45.below.some(s => s.hasVertebra && s.vertebraMode === 'axial')).toBe(true);
+
+    // 5) Steep shoulder-to-hip diagonal (|n·tangent| < 0.42) -> longitudinal stacked bodies + cool blue-white discs + cord!
+    const rDiagSteep = cutTrooperDirect(c, diagPt, new THREE.Vector3(0.92, 0.34, 0.06));
+    const steepBelow = rDiagSteep.below.find(s => s.hasVertebra)!;
+    expect(steepBelow).toBeDefined();
+    expect(rDiagSteep.above.some(s => s.hasVertebra && s.vertebraMode === 'longitudinal')).toBe(true);
+    expect(steepBelow.vertebraMode).toBe('longitudinal');
+    const sPal = inspectCapPalette(steepBelow);
+    expect(sPal.ivory).toBeGreaterThan(16);
+    expect(sPal.disc).toBeGreaterThan(12);
+    expect(sPal.darkCanal).toBeGreaterThan(6);
+
+    // 6) Pure limb cut (thigh) & grazing front-pec vertical cut miss the spine -> hasVertebra === false.
+    const rThigh = cutTrooperDirect(c, new THREE.Vector3(0, hips.y - 0.18, 0), up);
+    expect([...rThigh.above, ...rThigh.below].every(s => !s.hasVertebra)).toBe(true);
+    const rFrontGraze = cutTrooperDirect(c, new THREE.Vector3(0, chestPt.y, 0.115), new THREE.Vector3(0, 0, 1));
+    expect([...rFrontGraze.above, ...rFrontGraze.below].every(s => !s.hasVertebra)).toBe(true);
+
+    // 7) Exact translation invariance at (12, 0, -7) for both axial & steep longitudinal cuts.
+    const cShift = spawnTrooper(12, -7);
+    cShift.bones[B.upperArmL]!.rotation.set(0.05, 0, 0.42);
+    cShift.bones[B.upperArmR]!.rotation.set(0.05, 0, -0.42);
+    cShift.root.updateMatrixWorld(true);
+    const rChestShift = cutTrooperDirect(cShift, chestPt.clone().add(new THREE.Vector3(12, 0, -7)), up);
+    expect(rChestShift.below.find(s => s.hasVertebra)!.vertebraTris).toBe(chestBelowV[0]!.vertebraTris);
+    const rSteepShift = cutTrooperDirect(cShift, diagPt.clone().add(new THREE.Vector3(12, 0, -7)), new THREE.Vector3(0.92, 0.34, 0.06));
+    const steepShiftBelow = rSteepShift.below.find(s => s.hasVertebra)!;
+    expect(steepShiftBelow.vertebraMode).toBe('longitudinal');
+    expect(steepShiftBelow.vertebraRegion).toBe(steepBelow.vertebraRegion);
+    expect(steepShiftBelow.capArea).toBeCloseTo(steepBelow.capArea, 3);
+    // Float32 world-space skin baking at (12, -7) can shift a boundary quad by ~1 ULP (<= 4 tris); exact equality is covered in cut.test.ts.
+    expect(Math.abs((steepShiftBelow.vertebraTris ?? 0) - (steepBelow.vertebraTris ?? 0))).toBeLessThanOrEqual(4);
+
+    // 8) Machine cut never receives organic vertebrae.
+    camera.position.set(0, 1.5, 4);
+    camera.updateMatrixWorld(true);
+    const cm = spawnTrooper(-4, 0);
+    const pm = new THREE.Vector3(-4, chestPt.y, 0);
+    const machHalves = gore.sliced.cut(cm, pm, up, makeDamage(pm), 0, true);
+    expect(machHalves.every(h => !h.side.hasVertebra && (h.side.vertebraTris ?? 0) === 0)).toBe(true);
+
+    gore.clear();
+    c.root.removeFromParent();
+    cShift.root.removeFromParent();
+    cm.root.removeFromParent();
+  });
+});

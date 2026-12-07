@@ -421,6 +421,9 @@ export class BloodSurfacePool {
   private visitStamp = 1;
 
   constructor() {
+    // The soak's ragged edge (65,536 texels of noise) is made now, as the game loads, not on the first wound to bleed: there
+    // it was most of a 3 ms paint (the first katana stab hole of a session cost 5 ms against 0.5 for the rest).
+    soakEdgeTable();
     const tex = new THREE.DataArrayTexture(this.data, BLOOD_MAP_SIZE, BLOOD_MAP_SIZE, BLOOD_MAP_LAYERS);
     tex.format = THREE.RGFormat;
     tex.type = THREE.UnsignedByteType;
@@ -494,6 +497,21 @@ export class BloodSurfacePool {
     this.data.fill(0, pick * LAYER_BYTES, (pick + 1) * LAYER_BYTES);
     this.ownerLayer.set(owner, pick);
     return pick;
+  }
+
+  /** Transfers `from`'s layer to `to` without clearing its painted stains, or acquires a fresh layer if `from` had none. */
+  transfer(from: object, to: object, priority: number, now: number): number {
+    const existing = this.ownerLayer.get(from);
+    if (existing !== undefined) {
+      this.ownerLayer.delete(from);
+      const slot = this.slots[existing]!;
+      slot.owner = to;
+      slot.priority = priority;
+      slot.lastActive = now;
+      this.ownerLayer.set(to, existing);
+      return existing;
+    }
+    return this.acquire(to, priority, now);
   }
 
   /** Lowers a settled body's priority so live active bleeders can reclaim its layer first when full. */

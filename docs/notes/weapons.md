@@ -2,6 +2,352 @@
 
 `src/weapons/**` except `viewmodels/`, sandbox at `/?sandbox=range`. `createCombat(ctx)` and `createWeapons(ctx)` from `src/weapons/index.ts`.
 
+## Katana Iaido: sheath, blood flick and Dash Slash (2026-12-06)
+
+Branch `katana-iai`. Pure state and math in `src/weapons/melee/katanaSheath.ts` and `src/weapons/melee/katanaDashSlash.ts`; viewmodel driver in `src/weapons/viewmodels/katanaIaido.ts` (reusing factored sheath, draw, cut, blood flick and noto helpers from `enemies/outpost/executions/scenes/katanaDraw.ts` and `katanaShake.ts`, driven through `ExecHands.ownIaido` so executions always preempt Iaido). Wired in `melee/Melee.ts`, `Weapons.ts`, `Combat.ts` (`sliceOpts`), `enemies/contact.ts`, `viewmodels/execution.ts` and `viewmodels/rig.ts`.
+
+- **Sheathed on switch:** switching to the katana (`sword`) starts `sheathed` at the left hip in its saya (reusing `katanaDraw`'s sheath and ready pose, `gear_rustle`, short 0.04 s raise). Unholstering after an execution keeps it `drawn` so holding RMB immediately resumes guard and Instinct.
+- **In-place draw slash:** first LMB or RMB press while `sheathed` (or interrupting `sheathing`) plays the in-place draw cut (`DRAW_SLASH_DURATION` 0.28 s, impact at 0.11 s, `katana_exec_draw_quiet` + `katana_draw`), deals a normal slash hit in front through `Combat.strike` (real attack), then transitions to `drawn` where normal katana slashes, stabs, combos and guard apply.
+- **Auto-sheath vs bloody blade:** while `drawn` and clean with no attacks, hits or guard for `AUTO_SHEATH_SECONDS` (30 s; dev hook `window.__op2.katanaIai.setAutoSheathSeconds(n)`), it auto-sheathes (`sheathing` 0.52 s, `katana_sheath` on slide + click). Any flesh hit with steel (or `viewmodel.weaponBlood('sword') > 0.08`) marks the blade bloody; a bloody blade never auto-sheathes. Pressing `R` (`reload`) while `drawn` and bloody runs the blood flick (`katanaShake.ts`, 0.27 s, sprays blood drops off the blade, clears `BloodCoat` on the snap) and flows straight into `sheathing`. Pressing `R` on a clean drawn blade (or `swordEnergy`, which cauterizes and never bloodies) goes straight to `sheathing`. Clicks during `sheathing` draw again; clicks during `flicking` cancel back to `drawn` for immediate attack.
+- **Dash Slash (sheath-only):** pressing Shift (`dash`) + LMB/RMB within `DASH_SLASH_WINDOW` (0.15 s, either order or simultaneous) while `sheathed`, interrupting `sheathing`, or upgrading an early `drawing` launches a long horizontal lunge via `Player.kickLunge` (`DASH_SLASH_SPEED` 36 m/s for `DASH_SLASH_MOVE_SECONDS` 0.18 s = 6.48 m, about 2× a normal dash) with `katanaDraw`'s draw-cut motion (`DASH_SLASH_DURATION` 0.34 s) and skips player body-check (`enemies/contact.ts`). Every enemy within `DASH_SLASH_WIDTH` (1.2 m) of the swept segment (clear of walls) is hit once through `Combat.strike` (`sword_dash_slash`): normal soldiers take lethal katana slice damage (`9999`, existing dismemberment/halving); bosses and armoured men (`armor > 0` or `isBoss`) take heavy non-instakill damage (`220`, routed through `bossHit`). Every sliced soldier receives `sliceOpts: { hold: dashSlashHoldDelay(dashLeft), part: 0.7, slide: 1.8 }` (`DASH_SLASH_SPLIT_HOLD` 0.30 s after dash end) so they stand frozen briefly and split apart together with no slow motion or hit-stop. Ends `drawn` and bloody (steel). While already `drawn`, Shift + click behaves as before. Co-op routes hits through `Combat.strike` as normal melee hits.
+- **Tests:** `melee/katanaSheath.test.ts` (8), `melee/katanaDashSlash.test.ts` (4).
+
+## Kicks and parkour: the player's side (K1, 2026-12-05)
+
+Plan `docs/proposals/kick-parkour.md` (1.3, 1.4, 3.1 to 3.9, 3.14, 3.15). Code `src/weapons/melee/Kick.ts`, numbers
+`melee/kickData.ts`, player hooks in `src/player/Player.ts` (see `docs/notes/player.md`). Tests: `melee/kick.test.ts`
+(the picker row by row, the rules, every new move, the foot-contact rule) and `player/movement.test.ts`. Probe:
+`tools/scripts/kick-parkour.mjs` (`KICK=dash|vault|ledge|hop|boost|chain|knee|backdash|speed|tackle`, `KICK_MEASURE=1`
+prints the numbers, `KICK_LOG=1` adds the frame log; without `KICK_MEASURE` it is a `sheet.mjs` trigger that returns at
+the press).
+
+- **The picker** (`Kick.start`, top row wins): vault kick (vaulting, or 0.15 s after), ledge kick (mantling, or 0.2 s
+  after), wall kick, air stomp (looking steeply down at a floored man), slide tackle, then a dash (during, or 0.25 s
+  after): forward within 60 degrees is the hop over a stunned man with room, else the dash kick; backward (over 120
+  degrees off the look) on the ground is the push-off back kick. Then the boost kick (in the air, Jump Jet, Space held,
+  0.5 s of fuel), the air kicks by keys (A/D tornado, W side kick, S knee, none dive kick), the ground stomp, the crouched
+  sweep, the run-in hop (W, 9 m/s or more, a stunned man within 3.2 m), roundhouse (A/D), **ground knee (S)** and the
+  Sparta kick (W or none). S + F on the ground is the knee now; the back kick is on a backward dash.
+- **Every kick:** damage and force x `kickSpeedScale(speed at the press)` (x1 at 12.5 m/s to x1.75 at 30; the dash, back
+  and boost kicks count at least 26). On the first contact the flat speed is kept: min(30, max(speed at the press, speed
+  at contact x 0.85)) along the way the body goes, each air kick keeping its own up speed (dive 7.6, side 5.2, knee 5.6,
+  tornado 5.4, wall 6.8). The dive, side and wall kicks lost their backward rebound and the slide tackle its slowdown
+  (`hitKeep`): the tackle keeps the speed it had at the press, its own surge not kept. The dash kick keeps max(speed before
+  the dash, 18), the boost max(press speed, 22) with 4 up. A kick that damaged a live man calls `player.refillMoves()` and
+  `player.kickContact()` once (the hop refills, no spring). The dead in front of the leg are punted at the first impact
+  (`gore.punt` with the move's row of `KICK_RULES.corpse.throws`, the bodies handed to `flight.watchCorpse`), a struck man
+  is handed to `flight.watch`, and the others are told with `MeleeShow.kick` (`melee:fx` kind `kick`). A punt that struck
+  nobody alive plays `kick_hit` at 0.8 with `impact_flesh` and a little blood.
+- **The flight tracker** (K2's `KickFlight`) is attached as `kicker.flight`; it is null until K2 is merged, and the calls
+  are skipped. Merge step: `this.flight = new KickFlight(ctx)` in the `Kick` constructor.
+- **In the air** (gore has him, not landed, hips 1.35 m or more over his floor): the air kicks home on him by his hips (2 m
+  further, preferred) and strike x1.5 damage, x1.3 force, callout `JUGGLE`; a grounded Sparta kick or roundhouse x1.75,
+  x1.5, `LAUNCH`, the legs aimed up at him (`kickAim`).
+- **Ground knee:** steps in 6 m/s for 0.12 s (toward a man within 3.2 m, at most 7, stopping 1.05 m short) and ends at rest;
+  strike 0.96 up. From 0.12 to 0.45 s of game time after its hit, F is read again (`canStart`; `Weapons.update` passes the
+  press while the knee runs), into the Sparta kick or the roundhouse only.
+- **Back kick on a backward dash:** K1's call beyond the plan: the dash would carry the body 2.3 m off before the boot
+  lands at 0.09 s, past any chaser, so the kick turns the dash into a 3 m/s skid until just after the hit
+  (`BACK_KICK.skid`), then the body goes on backward at max(8.5, max(speed before the dash, 18)), hit or miss.
+- **Foot contact (owner playtest, 2026-12-05).** The homing kicks (dive, side, knee, wall, dash, boost:
+  `LEG_CONTACT_MOVES`) land only where the leg is: a segment from the hip point (eye - 0.7 m) out `LEG_REACH[move]` (1.0 m,
+  the knee 0.55) toward the target, tilted at most 30 degrees (the boost 70), must come within his radius + 0.15 m of his
+  body (a vertical segment 0.2 to 1.5 m over his feet, or his hips +-0.3 m in the air). Passing over a man's head never hits
+  him. The homing flies the hip point to his chest and stops 0.85 of the leg's reach short, beside him, coming down at up to
+  12 m/s, and never slows the body below its own speed. `reachOf(move)` / `LEG_REACH` are the animators' numbers: the leg
+  must be at exactly that reach at `impactAt`. The ground kicks still strike within their `reach` from the eye.
+- **Times** (plan 3.15): every hit lands 0.03 to 0.05 s after `chamberEnd`: the Sparta kick and back kick 0.09, roundhouse
+  0.11, sweep 0.11, dive 0.08, side kick 0.10, knee 0.08, tornado 0.12, wall kick 0.09, tackle 0.08; see `kickData.ts`.
+- **Sweeping kicks strike each man when the boot reaches him** (owner playtest, 2026-12-05: a swept man went down while
+  the boot was still in the bottom-left corner). The leg sweep, roundhouse and tornado (`ARC_MOVES`,
+  `src/weapons/melee/kickArc.ts`) no longer strike everyone in range at `impactAt`. Each has a table made once from its own
+  pose function (the one the viewmodel draws), 480 steps a second on the miss path: the striking ankle's bearing from the
+  look and its reach as a share of its furthest. The boot counts from the first step after `chamberEnd` where it is 0.6 of
+  the way out (sweep 0.108 s, roundhouse 0.090, tornado 0.092) to `liveEnd`. Each frame `Kick.update` checks the steps
+  since the last frame: a man is struck when the boot's bearing crosses his and (his distance - radius) is within the
+  move's `reach` x the reach share then. Once each. The arc says who is reached, not a cone: the right sweep covers about
+  -37 to +53 degrees (ahead at 0.198 s, 30 degrees right at 0.242 s), the right roundhouse about -45 to +33 (ahead at
+  0.11 s), the right tornado about -40 to +47. A man past the arc's end is never struck (the roundhouse used to reach 87
+  degrees). The roundhouse and tornado kick a wall where their boot crosses the look with nobody struck; the dead are still
+  punted at `impactAt`. The roundhouse pose's follow-through after a late hit now loads from where the boot is, not the
+  impact point. Co-op: a guest runs its own `Kick`, so its claims go out per man at the same moments.
+- **The leg sweep's camera:** drops 0.25 m (`camY`, lowest at 0.14 s, back by 0.56 s), tips down 0.175 rad (10 degrees) and
+  swings 0.435 rad (25 degrees) with the boot (`SWEEP_CAM` in `ground.ts`). Most of it is a held turn, a new cue field
+  `camTurn: [pitch, yaw, seconds]` (`CameraRig.turn`, the lift's shape: there in the first quarter, eased back over the rest;
+  view only): 0.095 down and 0.39 toward the sweep from 0.09 s for 0.48 s, fullest at 0.21 s as the boot crosses the middle.
+  The spring kicks (`cam`) snap back in about 0.1 s, so 25 degrees of them only jerked the view (first try, seen in the
+  video). Law 8 counts `camTurn` and has a per-move yaw cap now (`LawSpec.camYaw`, as `camPitch`); the sweep's caps are 0.18
+  pitch and 0.44 yaw, every other move keeps 0.08 and 0.18. `tools/scripts/kick-sheet.mjs` plays `camTurn` too.
+- **The dash kick never runs through him** (owner, 2026-12-05). Before the boot lands the dash closes no nearer than
+  `DASH_KICK.holdShort` 1.15 m to the man it homes on (`Kick.holdShort`: this frame's speed toward him cut to what reaches
+  that distance, the speed across kept, the lunge ended). He is thrown at its own cap `DASH_KICK.throwCap` 26 m/s (throw 16
+  away x 1.3 x the dash's speed scale, at least x1.58), and the player keeps max(speed before the dash, 18) but at most
+  `keepMax` 24, under his throw. On the Test Range (`kick-parkour.mjs`, `KICK=dash KICK_MEASURE=1`, `clear`): the player
+  is 1.51 m or more from his chest through the 0.5 s after the hit; he goes 15.8 m (alive) or 16.5 m (dead).
+- **The vault kick blasts him clear** (owner, 2026-12-05): throw 15 away x 1.5 = 22.5 m/s flat with 3 up (was 13.5 at the
+  common cap 14), its own cap `VAULT_KICK.throwCap` 24. `KICK=vaultOpen` (the range's long panel, open floor behind): he is
+  3.26 m past the landing spot when the feet touch down and 3.26 m or more away through the next 0.5 s; he goes 19.2 m.
+- **A kill on a man stumbling on his feet** (gore has him, `standing`) is thrown as a man on his feet: `kickThrowOf` used the
+  floor table for any body gore had, so a vault-kick kill on a trooper mid-stumble slid at 11 m/s instead of 22.
+- **The flying knee blasts him backward** (owner, 2026-12-05; it used to throw him straight up). Strike way flat along the
+  kick with 0.12 up (`FLYING_KNEE.lift`); throw `FLYING_KNEE.throw` (17 away, 1.0 up, topple 2.4, x the trooper's weight and
+  the knee's scale 1.4: 23.8 m/s flat, 1.4 up), its own cap `FLYING_KNEE.throwCap` 28 (every other kick 14 to 18), reached
+  with speed. On the Test Range a live trooper flies 23.8 m (`air-kicks.mjs`, `AIRKICK=knee AIRKICK_MEASURE=1
+  AIRKICK_WATCH=3`; 18 away gave 27.4 m, 1.8 up 26.1 m). A kill and a body on the floor go the same way
+  (`corpse.throws.flyingKnee` 24 m/s, lift 0.12). It is a juggle kick now, not a pop (the ground
+  knee still pops him up), thrown at up to 28 in the air. It splats on walls and bowls men over (`KickFlight`, no longer in
+  `NO_SPLAT`).
+
+## Kick kills and the hard-kick burst (2026-12-06)
+
+- **A kick kill is heard and marked** (`melee/kickKill.ts`): kicks cut nothing, so a man kicked dead looked knocked down. The
+  kicker hears the owner's `kick_kill` over the kick's own `kick_hit` on every kick kill (any move, the stomp, the hop's plant,
+  and a body their kick threw that kills by bowling or splatting a man, `KickFlight`), and sees the red kill hit marker (the
+  kill marker is `var(--blood)` for every kill; all these paths ask for `kill`). The dying man grunts one of the owner's two
+  `kick_kill_grunt` takes from his head instead of his dying line, on every screen, from the kill (enemies/damage.ts
+  `kickGrunt`); not when his head went, or for a burning man, a husk or a machine. Levels: docs/notes/audio.md, "Kick kills".
+- **The impact burst** (`melee/kickBurst.ts` picks, `fx/recipes/kickBurst.ts` draws): the flying knee, dive kick, boost kick,
+  flying side kick, dash kick and vault kick always, and any other kick whose throw is over 18 m/s (`kickThrowSpeed` in
+  enemies/damage.ts: the slide tackle at speed, 20; the dive, side, tornado and wall kicks reach 18 and no more). A cold grey
+  pop, a puff of dust blown on along the throw, a ring of air square to it (1.5 m across at 18 m/s, in 0.12 s) and a few bits
+  of grit at the contact, sized by the throw speed (x0.7 to x1.5). No blood. At most 4 a frame and 8 alive. In co-op the kicker
+  sends `melee:fx` kind `kickBurst` (contact, way, throw speed) and every screen draws the same (watch.ts `kickBurst`).
+  The kick's `melee:fx` kind `kick` goes out at impact, before an arc kick's boot has reached anyone, so the burst is its own
+  message sent from the hit.
+- **Co-op fixes** (review of K2+K3): a guest's kick replayed on the host punts no body the host's own `KickFlight` follows
+  (`gore.punt`'s `spare`, `Weapons.kickWatches`); a guest's copy of a bowled, Sparta-kicked, swept or splatted man goes down
+  only if the host's did (`toldStands`); the host answers a hop on a man out of the fight with a `spared` nack, so the guest
+  stops counting it; the flight tracker runs on world time (`ctx.time.dt`); the splat ray is skipped for a body flying slower
+  than `SPLAT.minSpeed`.
+- **A kick flying in throws the man, not the body ahead of it** (2026-12-06): flying in at 22 m/s the player's body-check
+  (`enemies/contact.ts`) touched the man a frame or two before the boot, floored him at 3.5 m/s, and the kick then met a man on
+  the floor and only pushed him: from a run-in, the side, dive and knee kicks threw a live trooper 3.4 to 4.2 m. While a kick
+  is flying in and its boot has not landed (`Kick.kickingIn`, through `Weapons.kickingIn`), the body-check neither shoves nor
+  floors anyone. The flying side kick also got its own throw (`FLYING_SIDE_KICK.throw`, 9.4 away, about 16.7 m/s on a trooper;
+  it was 8.8 and held to the kicks' 14 from a stand) and cap (`throwCap` 18): a live trooper flies 10.1 to 14.5 m and bowls a
+  file of three behind him. The flying knee stays the strongest throw (1.4 times it). `tools/scripts/live-throws.mjs` measures
+  every air kick on a live trooper.
+- **The leg sweep and the ledge hook kick his feet out** (owner, 2026-12-06; they used to pop him up, the sweep 7.0 m/s):
+  `damage.ts` `feetOut` knocks him down with no pop (a `FEET_OUT` drift along the kick, 0.8 m/s for the sweep, 3.4 for the
+  hook so he trips off the ledge, and the upper body tipped back against the kick), then gore drives both shins and feet along
+  the boot's way (`sweepFeet`: 9 m/s for the sweep, 8 for the hook, the thighs at half, the chest and head 3 and 1.2 m/s the other
+  way and down). The sweep's hit now goes across, the way the boot travels (`Kick.moveAxis`); the hook's goes back over the lip
+  and to the side. Everything comes from the hit's source, way and bone, so a guest's gore does the same from the host's hit;
+  a kill by either does the same on the death ragdoll. Measured on a real ragdoll (`gore/sweepFeet.test.ts`): his head is on the
+  floor by 0.4 s and under his hips by 0.5, he lies 0.2 m from where he stood; on the range a live trooper never rises (chest
+  down 1.04 m) and lies 0.5 m off; the hooked man goes from the 2 m block's top to the floor below, 2.2 m out. The juggle no
+  longer starts from the sweep (it starts from the ground knee).
+- **Arc kicks and a man flown past**: each frame the boot's bearing is checked against the man's bearing swept from where he
+  was from last frame's eye to where he is now (`kickArc.ts` `arcCross`'s `bearing0`), so the new tornado, whose boot sweeps
+  right as it flies you right, still meets a man it passes between two frames.
+- **The wall kick's chop camera** (`viewmodels/kicks/parkour.ts` `WALL_CAM`): one held turn of 0.26 rad with the sweep and
+  0.08 down plus a small snap, 18.6 degrees of yaw and 5.7 down in all, under the wall kick's own law-8 caps (`WALL_CAPS`, 0.14
+  pitch, 0.34 yaw).
+
+## Kick numbers and cues (kicks-and-parkour P0, 2026-12-05)
+
+The prep step of the kicks-and-parkour plan (`docs/proposals/kick-parkour.md`, 4.2). Nothing a player sees changed.
+
+- **Numbers:** every kick block (`KICK`, `STOMP`, `DIVE_KICK`, `FLYING_SIDE_KICK`, `FLYING_KNEE`, `SLIDE_TACKLE`, `LEG_SWEEP`,
+  `ROUNDHOUSE`, `TORNADO`, `WALL_KICK`, `BACK_KICK`) moved from `Kick.ts` to `src/weapons/melee/kickData.ts`, unchanged but for a
+  new `chamberEnd` (the wind-up's end, plan 3.15). `Kick.ts` re-exports them. The same file holds the new moves' blocks
+  (`DASH_KICK`, `VAULT_KICK`, `LEDGE_KICK`, `BOOST_KICK`, `HOP_OVER`, `GROUND_KNEE`, `SPRING_OFF`; nothing plays them yet),
+  `KICK_SOURCE_OF` (move to damage source), `KICK_BASE_FORCE`, `kickSpeedScale()` (x1 at 12.5 m/s to x1.75 at 30),
+  `KICK_RULES` (the numbers of calls C6 to C16) and `timesOf(move)`, which replaced `KickTiming` and the five `*_TIMING`
+  exports. Numbers only: no three.js, no game imports.
+- **Cues:** each move's camera kick, FOV punch, shake and swing sound are data, `cues` on its `KickDef` in
+  `src/weapons/viewmodels/kicks/` (`ground.ts`, `air.ts`, `parkour.ts`). `Kick.ts` is a cue player (`cue()`, `playCue()`):
+
+| `at` | When `Kick.ts` plays it |
+|---|---|
+| a number | that many seconds after the press (0: on the press) |
+| `hit` | the first hit on a live enemy; it also calls `ctx.viewmodel.kickHit?.(1)` so the leg can take the load |
+| `kill` | the first kill |
+| `miss` | the live window closed with nothing hit (the stomp: the heel found no head) |
+
+  A cue is `{ at, cam?: [pitch, yaw, roll], camJitter?, fov?: [degrees, seconds], shake?, sound?: [id, volume, pitch, jitter?] }`.
+  The numbers are the ones `Kick.ts` used inline: for example the Sparta kick is `kick_swing` (jitter 0.05), camera
+  (-0.028, 0.016, -0.024), FOV 3.2 for 0.12 s on the press, and on the hit camera (0.056, ±0.02, 0.036), FOV 5.2 (6.8 for the
+  dive, side and tornado kicks) for 0.16 s and the move's shake. The stomp's camera plunge at 0.095 s is a timed cue.
+  **Not cues** (they depend on what was struck, or are scheduled on the audio clock): each struck man's `kick_hit` and its
+  machine, shield and flesh variants with the side kick's `stomp_impact` and the knee's `hit_punch`; the wall kick's
+  `impact_concrete` push-off; a kick meeting a wall (`kickWall`); a punted grenade; the stomp's `stomp_hit` (delayed to land
+  with the heel) and its `impact_concrete` on a miss.
+- **Rig:** `ViewmodelRig.kick?(move, seconds, variant?)`, `kickHit?(strength)` and `kickAim?(metres)`; `Legs.hit()` stamps
+  `KickFrame.hitT`.
+
+## Flying kick kills tear him apart; the knee launches comically hard; the side kick bursts and brakes (2026-12-06)
+
+Owner: "the sound for killing someone with a kick is super violent, but then you see their body and it's pretty much
+untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
+
+- **Kill gore** (`melee/kickGore.ts`, used by `enemies/damage.ts` `kickGoreDeath`): a kill by a flying move (`FLYING_KILL_SOURCES`:
+  dive kick, flying side kick, flying knee, tornado, wall kick, dash kick, boost kick, vault kick) always throws a blood puff 0.35 m
+  out along the kick (`bloodPuff` 'blowout' x1.1, `bloodHit` 1.6, a `gib_squelch` at 0.75) and does one of: `limbs` (1 or 2,
+  45 % two), `head` (a full burst), `chest` (gore `blowOut` along the kick, in at the front of his chest: ribs, a lung or the
+  heart out of his back, the inside open to the spine), `mix` (one limb and the chest). Weights [limbs, head, chest, mix]:
+  35/25/25/15; the knee and the dive kick 15/35/40/10; the side kick and the boost kick 55/15/15/15. The chest goes before the
+  throw, the head and the limbs after it; a torn limb is set at 1.05 to 1.2 times his throw, 1.5 to 4 m/s up and up to 2.5 m/s
+  sideways (`holdPart`), so the pieces fly with him. Non-killing kicks and ground kicks: unchanged. He no longer grunts the kick
+  grunt when his head went.
+- **His flight & wall splat** (`enemies/kickKills.ts`, `DamageModel.kickKills`, ticked by `EnemyManager.update` on every screen;
+  toned down on `kick/splat-tone`): for 1.6 s a blood trail (a 0.55 strand every 0.06 s and a drop every other one while he flies
+  at 4 m/s or more). On the first wall he meets at 7 m/s or more into it (and on any lethal `wallSplat` via `enemies/damage.ts`
+  `wallSplatDeath`), **no full gib** is produced at any speed. Instead it paints a big speed-scaled wall splatter
+  (`wallSplatterSize`: ~1.0 m at 10 m/s to ~2.5 m at 40+ m/s via `decals.big` `sheet` + `burst` and `decals.run`) plus a short
+  blood spray off the wall (`bloodSpray`/`bloodHit`/`bloodPuff`, `stomp_impact`, `gib_squelch`) and applies speed-scaled extra
+  damage to remaining parts (`rollSplatGore`, reusing `headshot(..., 'burst')` and `sever` + `holdPart` bouncing back off the
+  wall): `< 12 m/s` splatter only; `12–28 m/s` one extra wound (45 % head burst if head intact, else 1 limb preferring the wall
+  side); `>= 28 m/s` head burst if intact plus 1–2 limbs, or 15 % waist split (`abdomen` sever) instead of limbs. `KickFlight`
+  no longer holds such a body to the wall (`splatsOnWall`); non-lethal wall splats on live men are unchanged.
+- **The flying knee** throws a trooper at **150 m/s** (measured **151.7 m/s** on the Proving Ground runway, flying **323–385 m**;
+  was 60.3, earlier 43.4 / 23.8): `FLYING_KNEE.throw` 107 away (was 43), 4.5 up (was 2.2), cap `throwCap` 152 (was 62), clamped
+  cleanly in `spartaKick` and `fling` on both standing and airborne targets. A body on the floor: `corpse.throws.flyingKnee` 32.
+  **Lethality & first hard impact in Endless Humans (rounds 1–10):** `FLYING_KNEE.damage` is **150** (was 65); a non-boss flying
+  knee shatters struck chest/body plates with full damage through (`enemies/damage.ts`), and `flyingKnee` is treated as blunt
+  trauma in `enemies/wounds/index.ts` `read()` (no random penetrating heart instakill / lung mortal timer, and fatal `flyingKnee`
+  or `wallSplat` hits kill outright instead of clamping to 5% HP `mortal`). On the **first hard contact** of a flying-knee
+  launch against ANY `CG.World` surface (**wall, ground/floor, static prop/crate, or vehicle hull**), `KickFlight` watches up to
+  `impactWatch = 3.0 s` / `splatMaxFlown = 300 m` (casting along 3D velocity plus a shallow downward ground-slam probe), deals
+  speed-scaled `kneeImpactDamage(speed, enemy)` (`clamp(30 + (speed - 7) * 1.25, 30, 215)` for regular humans; `pierces`
+  non-boss armour, `bossHit`-filtered on bosses) via `source: 'wallSplat'` (replicating to co-op guests through existing
+  `hit`/`kill` and `ksplat` events; `KickKills` also detects `>= 40 m/s` ground slams on already-dead flying corpses and adapts
+  splatter decals for flat floors), shows `'WALL SPLAT'` or `'GROUND SLAM'`, and stops the flight trail. **Brute scaling:** for
+  non-boss Brutes (`id === 'brute'`), both the flying knee (`bruteKneeShare = 0.45`, speed-scale clamped `<= 1.06`) and first
+  hard impact (`bruteImpactShare = 0.46`, full at `>= 55 m/s`) scale relative to `e.maxHealth` across all rounds 1–10 so a
+  full-health Brute barely survives both with ~9% HP left (5–15% sliver), while a Brute already below ~85–90% HP (e.g. slashed
+  twice or chipped) dies on impact. Over the full Endless Humans rounds 1–10 non-boss HP+armour table (`weapons/melee/knee150.test.ts`,
+  1,700 real `EnemyManager` + `Outpost` spawns): the knee ALONE kills **52.4%** (target 45–55%), knee PLUS first hard impact
+  kills **90.0%** (target 85–93%: 100% of trooper, gunner, sniper, rocketeer, and clean-hit riot, 86.3% of wardens), leaving
+  **10.0%** (target 7–15%, full-health Brutes on a ~9% sliver and top late-round Elite Wardens) surviving both; bosses
+  (`juggernaut`) go through `bossHit()` and keep full boss plate soak / `MAX_HIT_SHARE` so they are never instakilled. **Hit-stop** stays 0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10).
+  **Impact boom:** every flying-knee hit (kill or not) layers the `kneeBoom` refracting pressure shockwave (`fx/recipes/explosions.ts`,
+  0 → 4.5 m across in 0.12 s ease-out, fading by 0.25 s, plus 2 floor dust rings within 1.2 m of the floor) on top of `kickBurst`,
+  plays `knee_land` (plus `knee_land_kill` on lethal hits) layered over `kick_hit` and `hit_punch`, and pulses local screen
+  exposure +40% with a cool-white tint (20 ms rise, 30 ms hold, 90 ms fade; skipped when `reduceFlashes` is on). In co-op,
+  `melee:fx` `kickBurst` carries `y = 1` (with `KICK_BURST_SPEED_MAX` raised to 200 in `net/world/remoteFire.ts`) so teammates see
+  the 150 m/s launch, `kneeBoom`, and positional `knee_land` without the local screen flash. **Flight trail**
+  (`fx/recipes/kneeTrail.ts`, `fx.kneeTrail` / `fx.kneeTrailStop`; see `docs/notes/fx.md`, "The flying-knee flight trail"): rebuilt
+  around the long-barrel supersonic round look (`SUPERSONIC.scoutLong` in `fx/recipes/supersonic.ts`) scaled to a ~0.3–0.5 m
+  body at 150 m/s — body-riding flickering `LineLayer.bolt` + hot nose following his actual curved path, chained `VaporLayer`
+  torn air wake, `ShimmerLayer.tube` air bending, plus subtle speed-spaced sonic rings (`kneeRingSpacing(speed) = max(3.5, speed * 0.11)`,
+  ~16.5 m apart at 150 m/s) and tiny smoke wisps (~3/m). Waits through the 1% slow-mo hold (starts immediately in co-op), follows
+  the pelvis/torso (or severed torso on a waist split) on world time, and stops emitting under 10 m/s, on first hard impact, or
+  after 1.5 s; already-emitted wake fades naturally. Co-op guests drive it cosmetically from the existing `hit`/`kill`
+  (`source === 'flyingKnee'`) and `ksplat`/`wallSplat` events with zero new network messages. **Ragdolls sweep at speed** (`rag.ts`
+  `CCD_ON` 18 m/s, off under `CCD_OFF` 9): Rapier CCD is now enabled on every part in `Rag.create()` for fast-seeded knockdowns/limbs,
+  in `Rag.shove()`, and in `GoreSystem.carry()` on fast `holdPart` releases, so a 150 m/s body hits and wall-splats on a 0.3 m
+  thin wall without tunnelling (verified in `weapons/melee/knee150.test.ts`).
+- **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):
+  the press puts you at clamp(fwd + 14, 34, max(42, fwd)) m/s (was clamp(fwd + 10, 23, 30): 1.48 times), held for 0.05 s, then
+  eased at 30/s toward the dive kick's lurch for the same run-up (`diveLurch`: max(fwd + 8.5, 16.5)) x `cruise` 1.0, never under
+  your speed before the press. Lift 0.6 (was 0.8), gravity 85 % held off to 0.12 s (was 0.34). Measured in the game from the
+  top of a standing jump (press to landing): the dive kick 6.46 m, the side kick 8.07 m (1.25 times; its speed 34 at the press,
+  22.9 at 0.08 s, 16.5 by 0.18 s). It went about 14 m before (23 m/s for 0.61 s; 2.2 times the dive kick). Homing:
+  `magnetSpeed` 32 (was 22).
+- **Co-op:** the host is authoritative for both kill gore and wall splat outcomes. Kill gore rides on `kill` as `kg` bits 0..6
+  (`packKickGore`: kind + 1 in bits 0..2, limb mask in bits 3..6), and lethal `wallSplat` outcomes pack into `kg` bits 7..13
+  (`packKickWire` / `packSplatGore`: splat present in bit 7, head in bit 8, split in bit 9, limb mask in bits 10..13). In-flight
+  kick-killed corpse wall splats emit `kick:splat` on the host, sent as `ksplat` (`net/world/hits.ts`, `pack.ts` `WORDS`
+  appended; `hitWire.ts` `SOURCES` untouched), and guests apply the host's exact outcome via `KickKills.applyRemote`.
+- **Lab:** `?kickgore=limbs|head|chest|mix` (or `__lab.flags.kickGore`) forces the kill outcome, to look at each.
+- **Tests:** `melee/kickGore.test.ts` (kill roll/weights/wire, `wallSplatterSize` scaling, `rollSplatGore` speed bands and
+  remaining-part rules, `packSplatGore` / `packKickWire` round-trips), `enemies/kicks.test.ts` (kill gore, no gib on any wall
+  splat, `< 12` / `12–28` / `>= 28` m/s splat damage, splatter growth with speed, severed limb bounce away from wall, non-lethal
+  splat unchanged, co-op host/guest splat authority), `net/world/hitWire.test.ts` (`ksplat` + extended `kill.kg` wire tests),
+  `melee/kick.test.ts` (side kick burst/distance).
+- **Clips:** `tools/scripts/kick-reel.mjs` chapters `kgKnee`, `kgWall`, `kgDive`, `kgSide` (with the free launches side by side),
+  `kgDash`.
+
+## Air kicks: flying side kick and flying knee (2026-12-05)
+
+F in the air picks the kick by the keys held (`src/weapons/melee/Kick.ts`, `start()`); a wall (run, climb, cling), a slide and
+the look-down stomp keep their priority. Strafing (A/D) is the **Tornado** as before. **W** is the **Flying Side Kick** (`flyingSideKick`,
+source `sideKick`), **S** with no strafe the **Flying Knee** (`flyingKnee`, source `flyingKnee`), and no keys the **Dive Kick**,
+unchanged (W used to give the dive kick too). W + A/D is a side kick unless the strafe is carrying you more sideways than forward
+(the tornado's own test, `|lateral speed| > max(2, forward speed x 0.9)`); S + A/D is the tornado.
+
+| | Dive kick (unchanged) | Flying side kick | Flying knee |
+|---|---|---|---|
+| Free launch, nothing in range | forward max(fwd + 8.5, 16.5) m/s, up 2.8, full gravity | forward clamp(fwd + 10, 23, 30) m/s, up 0.8, 85 % of gravity held off for 0.34 s | hop: forward max(fwd, 6) m/s, up 3.2 |
+| Over 0.42 s from a level start (test) | 6.9 m forward, peak 0.10 m, ends 1.7 m lower | 9.6 m forward, peak 0.01 m, ends 0.36 m lower | 2.3 m forward in 0.38 s |
+| Homing | 7.2 m, dot 0.48, 17.5 m/s | 9.5 m, dot 0.62 (narrower), 22 m/s | 4.2 m, dot 0.5, 12 m/s |
+| Damage, force | 65, 300 | 85, 380 (a `heavy` kick: Riot shield stays open longer) | 65, 300 |
+| Throw, standing trooper (`kickScale` x `KICK_THROW`) | 11.2 m/s away, 3.4 up | 15.4 m/s away, 2.6 up (cap 14) | 23.8 m/s away, 1.4 up (cap 28; was 1.3 away, 10.6 up) |
+| On the Test Range (`air-kicks.mjs`) | body lands 6.8 m away | kill lands 11.4 m away, flat | blasted 23.8 m backward along the floor (was: chest rises 3.1 m) |
+| Player on hit | bounce up 7.6, back 5.4 | bounce up 5.2, back 3.0 | bounce up 5.6, keeps 0.3 of horizontal speed |
+
+**The flying knee is slowed** (owner, 2026-12-06; `docs/notes/viewmodels.md`): 0.70 s long, the left knee up by 0.18 s, the switch
+0.24 to 0.38, the hit at `impactAt` 0.38, live to 0.56, held in him to `holdEnd` 0.52. The homing still flies at 12 m/s and gets
+there first, so for the knee it glides in (`Kick.ts`, `holdShort` with the time left to the hit): its speed toward him is cut to
+what reaches striking distance (0.5 m) by 0.38 s, and it waits there until the knee lands, never flying into him. The blast,
+the burst and the kill sound play on that hit as before; `kickingIn` stays on until it.
+Then made 25 % faster (owner, same day): every time / 1.25, so 0.56 s long, the switch 0.192 to 0.304, the hit at 0.304, live
+to 0.448, held to 0.416; the glide reaches striking distance by 0.304 (it reads `impactAt`).
+
+All four air kicks share the one free lurch per airtime (`airKickUsed`); landing, a wall run, a wall kick, or any of them
+connecting gives it back. The knee's strike direction is 0.3 along the kick and 1 straight up, so the damage model throws the man
+up along it: `spartaKick` reads `KICK_THROW[source]` (away, up, topple per unit of weight) and gives the knee's chest impulse the
+same tilt. A kill by either new kick is thrown whole too (`RagdollOptions.throw`, which gore gives to a fresh ragdoll and to a
+body already on its muscles, where `velocity` did nothing: the first build's side-kick kill slid 3 m). Both throws may reach
+14 m/s (`KICK_THROW_MAX`; `KnockdownOptions.maxThrow` / `RagdollOptions.maxThrow`) where every other throw stays at the blast
+cap of 10. Sounds reuse `kick_swing` and `kick_hit`, with `stomp_impact` (side kick) or `hit_punch` (knee) under the hit.
+
+First person (`src/weapons/viewmodels/legs.ts`, `sideKickPose`, `kneePose`): the side kick chambers the right knee high, then
+drives the leg out from the lower right to the middle of the view with the toes turned left (blade of the foot first), the left
+leg glimpsed tucked at the bottom left. The knee swings the right thigh up from below so the knee rises into the lower middle of
+the view, the shin folded back under it; the leg is placed by its thigh and shin directions, not by the foot.
+
+Co-op: as the dive kick. A guest's hit goes out as a claim with its source (class `other`, as `diveKick`); the host's hit goes
+to every screen with source and full 3D direction (`hitWire.ts`), so each copy runs the same throw, the knock-up included. Kicks
+are not drawn on another player's body (nothing in `watch.ts` or `remote.ts` shows any kick), so neither new move is either.
+The new sources are listed with the kicks in `damage.ts` (`KICK_SOURCES`), `net/world/credit.ts` (`PLAYER_MADE`),
+`progression/hardware.ts` (`MELEE_SRC`, the Hydraulic Arm) and `enemies/outpost/chatter/kit.ts` (`KICK_SOURCES`). Tests:
+`src/weapons/melee/kick.test.ts`, "Air kick variations". Probe: `tools/scripts/air-kicks.mjs` (`AIRKICK=side|knee|dive`,
+`AIRKICK_MEASURE=1` for numbers).
+
+## Wall kick, leg sweep and slide tackle (2026-12-05)
+
+The picker (`Kick.start()`) now checks walls first: on a wall run, a climb or a cling, F is the **Wall Kick**; then the stomp;
+then sliding is the **Slide Tackle**; airborne as above; grounded **crouched + A/D** is the **Leg Sweep**, then the roundhouse,
+back kick and Sparta kick as before. The mantle is left alone (the gun is away and the body is going over a ledge).
+
+**Wall Kick** (`wallKickL` / `wallKickR`, source `wallKick`), one behaviour for every wall state. It replaces the old wall-run
+kick, which steered along the look and mostly kicked the wall. It homes onto the nearest live enemy within 8 m standing at least
+0.4 m out from the wall's plane (`findWallTarget`: never one behind the wall, in sight, nearer and toward the look first), at
+20 m/s with a ballistic lift, and the strike follows the kick's own way (`aimDir`), not the view; nothing behind the wall's plane
+is struck and the kick never strikes the wall itself. With nobody in reach it is a movement tool: off the wall at 13 m/s along
+(out of the wall x 0.7 + the look along the wall x 0.75, the part into the wall taken off) and 6.8 m/s up. When the way is more
+than 1 rad off the look (always off a climb or cling, where you face the wall) the view turns to it over the wall jump's
+0.22 s turn. Refreshes the air kick; on a hit, bounces 6.8 up and 4.5 back. 65 damage, force 265, kick scale 1.35, throw
+`KICK_THROW.wallKick` (8.2 away, 2.6 up: a standing trooper goes 8.7 m on open floor). Live from 0.05 to 0.38 s of 0.46 s, long
+enough to arrive from the edge of reach. Player hooks: `wallOut(out)` (the wall's normal for a run, climb or cling) and
+`kickOffWall(velocity, face?)` (leaves the wall as any launch does, so that wall is spent until landing; sets the velocity;
+turns the view) in `src/player/Player.ts`, optional on the `Player` contract. Mid-climb the hands are on the wall
+(`Weapons.occupy`), so `Weapons.update` lets F through to the kick while `player.state === 'climb'`, and `occupy(0)` (the climb
+letting go as the kick starts) no longer cancels a running kick.
+
+**Leg Sweep** (`legSweepL` / `legSweepR`, source `legSweep`, was the slide's `slideKick`): crouched, not sliding, A or D. A low
+spinning sweep toward the strafe side: shifts you 2.2 m/s that way, strikes the shins (`shinL`, `thighL`) of anything within
+2.7 m not straight behind (dot -0.35), legs thrown sideways along the spin (0.85 sideways, 0.15 ahead) through
+`DamageModel.legSweep`, which flips the body onto its back at your feet for the stomp, under a Riot shield too. 42 damage,
+force 220, live 0.08 to 0.26 s of 0.42 s.
+
+**Slide Tackle** (`slideTackle`, source `slideTackle`): sliding + F. One leg driven straight ahead along the slide; you stay in
+the slide at your speed + 3.2 m/s (at least 12.5, at most 19 or what you had + 2). Strikes the thighs and hips (0.85 m up) of
+what is ahead (dot 0.3, 2.9 m). On the first hit the slide keeps 0.55 of its speed so the body goes on ahead of you instead of
+over you: thrown by `KICK_THROW.slideTackle` (9.4 away, 3.0 up, kick scale 1.25), about 9 m on the Test Range with the slide
+3 to 5 m behind it. 50 damage, force 280, live 0.06 to 0.26 s of 0.36 s.
+
+**Timing for the animation pass.** Superseded by the kick cues below: `timesOf(move)` in `melee/kickData.ts` gives every move's
+`duration`, `chamberEnd`, `impactAt` and `liveEnd`. The legs for the wall kick, the sweep and the tackle are still part 2's
+placeholders (now in `viewmodels/kicks/`), keyed to the move's hit and live end through `phaseU`.
+
+Sources: `legSweep` and `slideTackle` replace `slideKick` in `damage.ts` (`KICK_SOURCES`, `KICK_SCALE`, `KICK_THROW`, the lift
+table, the `legSweep` branch), `net/world/credit.ts`, `progression/hardware.ts` and `enemies/outpost/chatter/kit.ts`. Co-op as
+the other kicks: the hit and its 3D direction go to every screen; no kick is drawn on another player's body. Probe:
+`tools/scripts/wall-kicks.mjs` (`KICK=wallrun|climb|cling|sweep|tackle`, `KICK_MEASURE=1`).
+
 ## Trommel mods: Ammo backpack, Overdrive motor, Spiderweb sight (2026-12-04)
 
 Three stackable mods for the Trommel (`buzzsaw`, key 8), each in its own slot so all three stack with each other and with `trommel12` (`src/core/gameplay.ts`, `src/weapons/data.ts`, `src/weapons/mods.ts`, `src/weapons/Weapons.ts`, `src/weapons/handling.ts`, `src/contracts/shop/data.ts`, `src/ui/screens/catalogue.ts`, `src/weapons/watch.ts`). `WEAPONS.buzzsaw.spread` (`0.012`) is untouched by all three.
@@ -111,7 +457,7 @@ the game to scale it by. Motion sheets: `tools/scripts/flail-feel.mjs`.
 
 ## The Awl scout
 
-Key 4's family order is Sabot, Awl, Autocannon. The scout is independently earned, not bundled with the Sabot.
+Key 4's family order is Sabot, Awl, Furrow, Autocannon (the Furrow since 2026-12-04, below). The scout is independently earned, not bundled with the Sabot.
 
 `awl`, key 4 immediately after the Sabot: a separately unlocked bolt-action scout, not an anti-materiel rifle. Five rounds,
 50 reserve (100 maximum), 180 damage, triple headshot damage (540), 0.8 m penetration, medium-class against plates rather
@@ -794,22 +1140,51 @@ What it leaves alone: a dash, a slide, a wall run, a climb, a vault and a slam, 
 - *Reaching down.* A body wholly under the slab (a Skitter at the feet, a man on the floor) is met by the same swing aimed lower, at the top of the body, by no more than `REACH_DOWN` (0.8 rad). Its reach does not grow, nothing behind or above is reached by it, and a swing at a standing man is the same with it or without it. Without it every flat swing of the five passed over a Skitter at a walking look. A body that is `downed` is `DOWNED_HEIGHT` (0.6 m) tall to a swing, not its standing height.
 - *Cover.* A world ray from the eye to the near side of the body. Anything behind a wall is safe, however close.
 - *The step.* A body past a swing's reach but inside reach plus `step` (0.6 to 0.8 m) pulls the player in at `stepSpeed`, arriving 0.3 m inside reach as the step's time runs out; the swing stays live for its whole length while it does. Held through a chain, each swing steps again: the katana held 1 s walked 1.9 m and cut three bodies at 1.5, 2.5 and 3.5 m. Nothing is pulled from further.
-- *Impact.* `impact` is the share of a swing before its blow lands, for the wind-up of a slow one (the Prybar's overhead at 0.38, the Spade's edge at 0.4). Unset is the frame of the click, as the katana's always are. The model winds up over the same share.
+- *Impact.* `impact` is the share of a swing before its blow lands, for the wind-up of a slow one (the Prybar's overhead at 0.38, the Spade's edge at 0.4). Unset is the frame of the click. The model winds up over the same share: `Melee.beginSwing` hands it to the viewmodel (`swing(move, seconds, impact)`). Since 2026-12-05 the katana's blows land as its blade arrives (the owner's call; numbers in `SWORD.chain` and `KATANA`, tuned with its animation, `docs/proposals/katana-animation.md`). The camera's `kick` and `fov` punch come when the blow lands, not on the click; a row's `lean` is a kick on the click while it loads.
 - *The katana's reach.* Each swing reaches 2.0, 2.1 and 2.2 m, and with its 0.8 m step 2.8 to 3.0 m to the front of a body. Its arcs are 115 to 143 degrees, its slab 0.5 m either side. Before this it was a 120 degree cone 5 m from the eye with anything within 1.7 m struck, behind included, and a lunge from 10 m on every swing: it cut at about 10 m standing still. `?blade=old` puts all of that back.
 - *The katana's dash* (`KATANA.dash`), its own move: a swing while moving at 7 m/s or more along the crosshair (a run is 12.5) toward a body within 7 m and 22 degrees of it pulls at 30 m/s for up to 0.15 s, with a 5 degree FOV punch and `blade_dash`, and the swing stays live until it arrives. Standing still it never fires. Measured live: peak 30 m/s, the trooper cut on arrival; the same swing standing at 6.5 m moved the player 1 cm and touched nobody.
 - *The katana's stab* (`KATANA.stab`, right click, since 2026-11-15): no charge. A thrust cone of 17 degrees straight down the crosshair out to 3.2 m from the eye, a meter past the longest slash, for 1.2 times the row's damage. It goes in and does not split: a kill comes off the blade whole and is thrown back (`fling` 70). It leaves the slashes' place in the chain alone, so slash, stab, slash is swings 1 and 2 with a stab between. From idle it never moves the player.
 - *The lock* (`KATANA.lock`): a stab in a chain (inside `comboWindow` of the last attack) at a body whose front is past every slash (2.2 m) and within 6 m, inside 26 degrees of the crosshair and in sight, dashes at him at 28 m/s for up to 0.22 s, stopping 1.1 m from his front, and the stab is aimed at his middle wherever the crosshair has drifted (`aimAt`). `blade_dash`, a 4 degree FOV punch and speed lines. The cleave and the flurry lock the same way; the tornado never does.
-- *Held right click* past the stab is the guard: the blade across the body, a parry for its first 0.24 s, a block after (`SWORD.windup`). Letting go, or a left click, drops it.
+- *Held right click* past the stab is the guard: the blade across the body, always an ordinary block while held. Tapping left click while holding right click (with the katana drawn) follows the priority rule: (1) immediate 0.25 s projectile lookahead parry first — if it parries at least one shot, parry and skip execution; (2) else if an Instinct target is highlighted, launch the Instinct homing execution immediately; (3) else snap the blade and keep the 0.2 s parry window open without dropping the guard (letting go of right click drops it; left click without the guard still swings normally; first click on a sheathed katana draws).
+- *Click-in-guard parry* (`KATANA_PARRY` in `melee/data.ts`, `melee/parry.ts`, `Melee.ts`, `Combat.deflected`, `Projectiles.parryLookahead` / `spawnDeflectedExplosive`). Replaces the old right-click-timing parry (`SWORD.windup.parryWindow` 0.24 s along the crosshair); only active with the katana drawn:
+  - **Window & lookahead**: tapping left click while guarding plays `viewmodel.deflect`, opens a `parryWindow` (`0.2` s, ×`ENERGY.parry` with the energy blade) during which every incoming shot reaching the guard is parried, and immediately sweeps enemy projectiles in flight that would reach the player within `parryLookahead` (`0.25` s) inside the guard cone with clear LOS. One click parries every shot arriving in that window at once.
+  - **Anti-mash**: a click that parries nothing puts parry on `whiffCooldown` (`0.4` s — clicks during it play the snap animation without opening a window). A click that parries at least one shot has no cooldown.
+  - **Return-to-shooter aimbot**: every parried shot flies straight back at the live `shooter` that fired it (carried on `ShotSpec.shooter` and `ProjectileSpec.shooter` across enemy fire paths; if dead or absent, falls back to the nearest live enemy in front within `fallbackRange` 40 m, else straight along the crosshair). Humanoid targets roll `parryHeadChance` (`0.25`) for a headshot (falling back between chest and head if one line is obstructed by world geometry). Returned bullets fire `Combat.fireRay` from the cut point (`team: 'player'`, `source: 'sword_parry'`, damage `max(incoming, 15)` × `SWORD.windup.parryDamage` (3), headshot ×2, heavy tracer). Returned explosives and tank shells fly back as live homing player projectiles (`homingTurnRate: 8 rad/s`, `gravity: 0` while homing, `source: 'sword_parry'`).
+  - **Feel & sound**: hit-stop (`HIT_STOP.parry`), shake (`0.03`), chromatic flash (`0.25, 0.12`), 24 big sparks + `katana_deflect_parry`, and the owner-supplied `katana_perfect_parry` sound (random pitch in `[0.6, 1.6]`, `pitchJitter: 0`) fire once per successful click (not per bullet, never on a whiff).
+- *Guard ricochets, explosives, and tank shells* (`KATANA_RICOCHET` in `melee/data.ts`, `melee/ricochet.ts`, `Combat.deflected`, `Projectiles.deflectExplosive`). Raising the guard without clicking (or after a parry window ends) is always an ordinary block:
+  - **Bullets** roll `ricochetChance` (`0.5`): half are sliced in half and stop dead as before (sparks + `bulletHalves`), and half ricochet (`source: 'sword_ricochet'`, `Combat.fireRay` from the cut point with a heavy tracer and the `ricochet` sound, damage `max(incoming, 15)`). A ricochet rolls `ricochetAimChance` (`0.35`) to snap straight at an eligible live enemy within `aimRange` (40 m) in line of sight from the cut point (preferring enemies in front of the player); otherwise (or when no enemy qualifies) it flies in a random direction in the forward hemisphere away from the player (`minForwardDot: 0.1`), avoiding allies and teammates (`allyClearance: 1.25 m`).
+  - **Explosive projectiles** (rockets, grenade-launcher rounds, thrown grenades — any `explosive` projectile) are always deflected on katana guard (never sliced), flying on as live `team: 'player'` projectiles (`selfDamage: 0`) using the same aimed-or-random roll on blocks (homing on the shooter on parry) and exploding where they land with player kill credit. Riot shield rules are untouched.
+  - **Tank shells** (`tank_cannon`, carrying their live `shooter` from `GroundVehicle.fire`) are always deflected straight back at the tank that fired them (`tankReturnTurnRate: 4 rad/s`, `blastKind: 'shell'`, armor-piercing) and hit it.
+  - **Co-op**: guest bullet ricochets and parries go through `fireRay` (`sword_ricochet` and `sword_parry` accepted as `'body'` in `authority.ts`) and sync the heavy tracer via `melee:fx` `'ricochet'` and the pitched `katana_perfect_parry` sound via `melee:fx` `'sound'`; host-side enemy explosives and tank shells deflected by a guarding guest are redirected authoritatively on the host using the guest's `guardUp` and `parry` (`DOING.parry = 128`) pose bits, broadcast as `round` events to all screens, and credited to that guest via `creditAs`.
+- *What the game tells the katana's animation* (2026-12-05, K2 of the animation makeover). Once a swing, on the first body, plate, machine or wall it meets, `viewmodel.contact('flesh' | 'kill' | 'hard')`, so the blade drags (`ViewDef.drag`); a cleave that cuts nobody meets the floor. A flesh hit with a blade throws one more spray of blood from the struck point along the cut (`sweepDir`; on through for a thrust), not for the energy blade. **The blade hidden in a body** (`SINK` in `Melee.ts`): a stab, or the flurry's last, into a body hides 0.3 m of blade (0.45 m on a kill) through `viewmodel.setSink`, in over 30 ms, held, and out from 0.73 of the move (the flurry's 0.9) to its end; only when the crosshair's ray meets that body (`gore.raycastCharacter`), so a stab locked on to a man off to the side is never cut off in mid-air. The cleave's blade stands 0.12 m in the floor until 0.8 of its move. Measured on the Test Range with the plan's hit times: blood, hit marker, contact and kick on the frame the blow lands (100 ms after the press for swing 1 at 0.28, not 17); stab 0.30 m into a living trooper, 0.45 m on a kill, 0 for a lock-on stab 1 m to the side. The cut-off's wet band is 2 cm solid, gone by 6 cm (`kit/materials.ts`; 1.5 cm read as a few pixels). **The stab is a thrust through him** (owner, 2026-12-05; `melee/stabSink.ts`, `STAB_SINK`, the one place its numbers live, as shares of the 260 ms move so the stab clip can be matched to them): a stab that connects hides 0.6 m of the 0.86 m blade (0.7 m on a kill), going in over 0.08 of the move from the contact frame (fast, slowing), held to 0.73, ripped out by 0.9. At the pull-out (0.73): blood out of the wound back along the blade (`fx.bloodJet` 0.75, a kill 1.15, plus a `bloodHit`), the wet tear `exec_knife_rip` (0.55, a kill 0.75) at the wound, told to the teammates as a `sound` row heard there (since 2026-12-06 the tear, `katana_stab_rip`, plays right after the stab's chop at the contact instead: see *Its sounds*), and more blood on the blade (`viewmodel.spatter`, blade, 0.3 or 0.55). The energy blade goes in as deep and comes out dry and silent. The flurry's last stab and the cleave keep `SINK`. The wet band still reads at the cut with 0.6 m in. **The sink follows the hands, and a kill stays on the blade** (2026-12-05, branch `katana-stab-game`). The stab's sink and its pull-out run on the viewmodel's own progress through the move (`Anim.swingP`, read through `ViewmodelRig.a`), which a contact's drag holds back, not on the clock: the weapons run before the rig, so Melee steps the last value on by its last step (`nextShare`); with no rig playing the move (tests, stand-ins) it falls back to the clock. If the move ends before the hands reach the pull-out, the pull-out happens then. A stab that kills keeps the body on the blade (`StabHold` in `stabSink.ts`, numbers in `STAB_SINK.held`): every frame `gore.carry` drives the chest to where it was when first held, that far down the swinger's line and that far off it, at up to 14 m/s, the rest of the body taking 0.55 of the change, with 0.35 of its weight taken off so it hangs. At the pull-out it is thrown off toward the player (2.4 m/s flat) and down (0.6 m/s), the whole body with it. It is let go with nothing thrown when the player dies, puts the blade away or starts another move (`Melee.cancel`, `beginAttack`), when the chest is 0.9 m from its place (the player was thrown clear), when gore loses the body, and after 0.5 s whatever happens. A guest holds the body when the host's kill reaches it (`coop.world.whenKilled`), if the blade is still in. The energy blade's kill is vaporized: nothing to hold, the pull-out dry and silent as before. Measured on the Test Range (`KAT=stabkill tools/scripts/katana-range.mjs`, a trooper on 1 health): the hips stay at 0.96 m while the blade is in, then fall to the floor in 0.6 s and come 0.45 m toward the player; 0 errors. **The stab is 0.4 s** (2026-12-05, branch `katana-all`; was 0.26 s): at 0.26 s a killed body was on the blade only 0.12 s before the pull-out, too short to read. The tip still arrives 80 ms after the click (`impact` 0.2); `STAB_SINK` goes in over 0.12 (48 ms; 0.08 of the old move sank 0.67 m in one frame), holds to 0.825 and is out by 0.935, so a kill stays on the blade 0.25 s (measured on the range: 0.255 s from the kill to the pull-out, the chest steady at 3.29 m and 0.97 m high). `mult` went from 1.2 to 1.85 to keep the stab's damage per second. Held right click raises the guard after the stab, so 0.14 s later than before.
+- *The guard's cut point* (`melee/deflect.ts`, `Combat.deflected`). A shot the katana's guard takes is cut in front of the eyes, not at the body: at the point of its path nearest a spot 0.6 m ahead of the eye and 0.1 m under it, kept within 0.25 m of that spot and inside the middle of the screen (`CUT`: 0.35 across, 0.35 up and 0.3 down per metre ahead; a shot at the chest otherwise sparked 77 % down the screen). There: the sparks (10 a block, 24 a parry), the end of the incoming tracer, the shot's two glowing halves (`fx.bulletHalves`, `fx/recipes/halves.ts`: 15 degrees either side of its line, 1.4 m in 90 ms, two pooled bolts, harmless — omitted when the bullet ricochets or an explosive is deflected), the parry or ricochet's start, and the viewmodel's snap cut (`viewmodel.deflect(x, y, z, parry)`, view space; `Melee.guard` no longer plays `block`). The parry's short freeze is as it was. The riot shield's block is untouched (it still sparks where the shot met it). Measured: seven shots cut at 48 to 51 % across, 65 % down, the tracer ending on the sparks to the millimetre.
+- *Its sounds* are the katana's own since 2026-12-05 (`docs/notes/audio.md`, "The katana"): `katana_swing_light` for swings 1 and 2, `katana_swing_heavy` for 3 (its old clank on a miss, `SWORD.chain[2].extra`, is no longer played), placed to peak as the blow lands (`SOUND_PEAK`); on a body `katana_flesh_hit`, a kill `katana_slice_kill` (from gore as a body is cut in two), the energy blade `katana_energy_sear`; plates, hulls and walls `katana_hit_armor`, `_machine`, `_wall`; the guard `katana_guard_raise`, `katana_deflect_block`, `katana_deflect_parry`, and `katana_perfect_parry` (owner-supplied, mono 160 kbps, pitched randomly across `[0.6, 1.6]` once per successful parry click); `katana_draw` (the energy blade `katana_energy_ignite`, its swing `katana_energy_swing`, its hum `katana_energy_hum`); the dash `katana_dash` (the Furrow's bayonet keeps `blade_dash`). Limbs and heads the katana's edge takes play `katana_sever` and `katana_behead` in place of `limb_rip`. A teammate watching hears the same (`audio/severSound.ts`, shared by `audio/reactions.ts` and `net/world/hits.ts`), nothing for the energy blade's cauterized cut. The Flying Slash's first sound on a body is told to the teammates and heard where it struck, however far off. **A stab on a body** (owner, 2026-12-06: "play one of these sounds, and then immediately afterwards the pulling-the-sword-out-of-someone sound; we don't stick them anymore with the stab, but we want to represent that feeling with the retraction of the blade"): the stab and each of the flurry's six play `katana_stab_in_out` at the contact in place of `katana_flesh_hit`: one of the owner's five chops (`katana_stab_hit`, level 0.23, `katana_flesh_hit`'s), then `katana_stab_rip` at 0.55 starting 0.18 s later (`STAB_RIP_GAP` in `audio/catalog.ts`; the chops' main hit is over by 165 to 230 ms). A stab kill plays `katana_stab_in_out_kill` (chop 1.2, rip 0.75) in place of `katana_slice_kill`; a stab that beheads keeps gore's `katana_behead` and adds the rip alone (`katana_stab_out`). The pull-out (`STAB_SINK`, `pullFx`) is now silent, on every screen, so the rip is never heard twice. Teammates are told each flurry stab's first contact, not only the swing's first, so they hear every pair (`Melee.toldJab`). The stab kill still holds the body on the blade until the pull-out (`StabHold`, unchanged). **The flurry: six chops, one pull-out** (owner, 2026-12-06): its six pairs 0.12 s apart ran into one flat 0.9 s smear, each pull-out on the next chop. Stabs 1 to 5 now play `katana_flurry_hit` (the chop alone, cut 0.11 s in so each starts from near silence; `_kill` on a kill and into a held body), the last `katana_stab_in_out` (`_kill`): its chop, then the one pull-out 0.18 s later. A last stab that meets nothing while the blade was in him plays the pull-out alone (`katana_stab_out`). Teammates are told each one (`melee:fx` `sound`). Measured: `docs/notes/audio.md`, `katana_flurry_hit`.
+- *The flurry holds him on the blade* (owner, 2026-12-06: "When in our regular stab you hold the body on the blade, can we do that for the flurry stabs?"; numbers in `FLURRY_SINK`, `melee/stabSink.ts`). Stabs 1 to 5 strike with no push (force 0.001: a strike's 0 is read as the type's default), so a man stays where the first stab met him and all six land at the same distance; before, each pushed him 0.2 to 0.3 m (1.8 m to 2.72 m over six on the range), and a man from 2.1 m was pushed out of the 3 m reach before the sixth. Each stab sinks the blade a short way in and out with the hands (0.2 m, 0.24 in a body; see `viewmodels.md`, the flurry). A stab that kills him starts the stab's `StabHold` for the rest of the move (up to 0.75 s, `FLURRY_SINK.cap`), the remaining stabs go into the held body (the kill's chop, a little blood at the wound, the sink), and at 0.9 of the move the last stab's pull-out (`Melee.flurryPull`) throws it off toward the player (2.4 m/s) and down (0.6 m/s) exactly as the stab kill's does, with the pull-out's blood jet, the gush and the bloodier blade. The flurry no longer has its own `fling` (it was 160, a radial throw away from the player on a kill on the last stab). A man still alive at the last stab is let go by it along the blade at 40 newton-seconds (`FLURRY_SINK.release`: about 0.8 m/s on a Trooper, 0.1 m). It went toward the player at first, but a hit's push is also the line its stab hole is bored along, and turned round it bored the hole out into the air in front of him. Measured on the Test Range (a trooper 1.6 m off, AI off): all six stabs land at 1.6 m, then he is let go 0.1 m; a trooper on normal health dies on stab 2 or 3 and is held through the rest. In co-op the hold goes over the stab's `melee:fx` `hold` (its `x` now the seconds it may last, 0 from an older build reads as the stab's 0.5, at most `FLURRY_SINK.cap`) and `pull` rows; a guest holds the body when the host's kill reaches it, if the flurry's blade is still in him. The flurry tells its hold at his chest along the line from the eye through it (a flurry stab can land off the crosshair, its wound then at the swing's edge, not on him), and every teammate's `StabHold` (the stab's too) looks for the body down that line and 0.35 and 0.7 m lower (`ADOPT_DROP`): a guest's hold arrives a round trip after the host's body began to fall. The flurry's hold, sink and pull-out work whether or not the crosshair meets him; only the drawn sink needs it. `tools/scripts/coop-fx-matrix.mjs` row `sword-flurry-hold` (slash, stab, stab at a husk on 320 health) proves the chops, the hold and the pull-out on every screen. Every flurry stab pokes its own hole in a different place on his trunk (2026-12-06, `FLURRY_SPREAD`; `docs/notes/gore.md`, the stab hole), the stabs into the held body too. Its last stab draws the small ring of the other five (0.42), no longer the stab's full ring and speed lines: that big blue ring on the sixth stab was the stab's own thrust effect (`Melee.stabFx(1)`), not the kicks' impact burst, which no katana move calls (`fx.kickBurst` is only `Kick.ts`'s; `flurry.test.ts` runs every katana move, killing and not, and sees none).
+- *What the katana's cuts do to a body* (2026-12-06, branch `katana-cuts`; `docs/notes/gore.md`, "Katana cuts"). A killing cut
+  across the neck beheads (6 cm under to 8 cm over the neck joint), one within 8 cm of a limb joint takes the limb off there,
+  and only the rest is sliced. A stab into the trunk bores a 3 by 6 cm slot through him that bleeds from both ends. A hit that
+  cuts nothing off leaves a gash along the blade's line, up to 45 cm. **Every contact shakes the camera a little**
+  (`KATANA.hitShake`, `Melee.contactShake`): shake 0.004 on a hit (about 0.002 rad either way, a third of a pistol round's
+  0.0062 rad kick), 0.008 on a kill, 0.02 on the cleave, and a jolt against the swing's way across the screen of 0.002, 0.0035
+  and 0.006 rad; plates and machines too, never a wall (its own kick stays), a deflected round or a teammate's screen. The
+  swing's own `shake` on its first contact is kept; there is no screen-shake setting to read. Measured: each of three bodies
+  in one swing now gets its 0.149 trauma and its jolt, where the second and third got nothing.
+- *A killing cut bursts the armour it goes through* (2026-12-06, branch `katana-armor-break`; `docs/notes/gore.md`, "Armour the
+  cut goes through bursts"). Every plate or helmet the kill's slice plane crosses (`gore/armourCut.ts`) breaks with the plates'
+  own break, always in shards, thrown along the blade; one it misses stays on. The blade meets only a plate its plane touches,
+  so a neck cut goes in under the helmet and the head flies off with the helmet on (before, the helmet covered the neck and
+  broke). All the katana's cutting kills (chain, cleave, tornado, flying slash); not the stabs, the flurry or the
+  energy blade. Every screen in co-op (`plates` event).
 - *Removed 2026-11-15*: the charged sweep on held right click (`SWORD.area`, `KATANA.area`) and the finisher slam on right click after swing 2 or 3 (`SWORD.finisher`, a radius 8 blast). The player's own ground slam is not the katana's and is untouched.
 
 **The katana's combo moves.** Slashes (`s`, left click) and stabs (`t`, right click) make a chain; a move fires when the chain ends with its input, the longest first, and empties the chain (`combo.ts`, `readCombo`). Slashes alone and stabs alone never spell anything, so held fire and mashed stabs stay plain swings. Each move ends the slash chain, calls its name small under the crosshair (`HudSystem.callout`, `ui/hud/callout.ts`) with `katana_shing`, and hits as `sword_<move>`, so a kill feeds the last gun like any sword kill.
 
 | Move | Input | What it does | Look |
 |---|---|---|---|
-| **CLEAVE** | slash, slash, stab | Overhead, straight down: 2.6 times the row, reach 2.8 m, a 97 degree upright slab, splits a body down the middle. Lands 0.18 s into a 0.5 s swing; a switch waits for it (`committed`). Locks and dashes like a stab | The blade over the head and driven into the floor, a white `finisher` crescent, the floor ahead split (slash decal, `fx.slam`, sparks), heavy stop and kick |
-| **TORNADO** | slash, slash, slash, stab | A full turn: everything within 2.7 m all round, whatever the look, cut across the waist, kills thrown outward. 1.5 times. Never steps or dashes | Two flat rings of blade light round the player low under the eye, a shock ring and dust at the feet, yaw and roll kick |
-| **FLYING SLASH** | stab, stab, slash | A flat cut that throws a crescent of light down the crosshair at 34 m/s, out to 32 m: every body within 1.7 m of its line and its thickness is cut on its plane (1.6 times), and it bursts on the first wall (a `finisher` explosion of radius 3.5, 90 damage, no harm to the player) | The blade glows, a blue crescent flies off and is redrawn every 0.55 m of flight, a cut and a ring on the wall it bursts on |
-| **FLURRY** | slash, stab, stab | Six stabs in 0.55 s down the crosshair to 3 m, each striking anew for 0.55 times, the last throwing the body off the blade. Locks and dashes like a stab | The blade jabbing six times off the line, a ring at each point, rising `katana_stab` |
+| **CLEAVE** | slash, slash, stab | Overhead, straight down: 2.6 times the row, reach 2.8 m, a 97 degree upright slab, splits a body down the middle. Lands 0.18 s (`impact` 0.36) into a 0.5 s swing, with a 0.7° look-up `lean` (`[0.012, 0, 0]`) on the click; a switch waits for it (`committed`). Locks and dashes like a stab | Raised high on the right by 80 ms, slammed down into the floor at 180 ms (planted blade + white `finisher` crescent, floor slash decal, `fx.slam`, sparks, heavy stop and kick), then pulled straight back 0.12 m along its own line (400–500 ms) |
+| **TORNADO** | slash, slash, slash, stab | Two full turns in 0.5 s (three front crossings at 60, 160 and 260 ms; blow lands at 60 ms, `impact` 0.12): everything within 2.7 m all round, whatever the look, cut across the waist, kills thrown outward. 1.5 times. Never steps or dashes | Flat blade carried round twice with rings of light under the eye, shock ring and dust at the feet, yaw and roll kick, stood up flat on the left (`RAISED`) by 380 ms |
+| **FLYING SLASH** | stab, stab, slash | A flat cut in 0.42 s that gathers low right and launches a crescent of light at 0.168 s (`impact` 0.4, moved from 0.12 / 50 ms on 2026-12-05) down the crosshair at 34 m/s, out to 32 m: every body within 1.7 m of its line and its thickness is cut on its plane (1.6 times), and it bursts on the first wall (a `finisher` explosion of radius 3.5, 90 damage, no harm to the player) | Blade heats to full by 120 ms, snaps across at 168 ms and brakes held on the left while a blue crescent flies off (redrawn every 0.55 m) and bursts on the first wall |
+| **FLURRY** | slash, stab, stab | Six alternating stabs in 0.55 s (`out` at 25, 92, 183, 275, 367 and 458 ms) down the crosshair to 3 m, each striking anew for 0.55 times. He is held on the blade (2026-12-06, `FLURRY_SINK`): stabs 1 to 5 push nothing, a body a stab kills is carried on the blade to the last stab's pull-out, which throws it off as the stab's does. Locks and dashes like a stab | Six rapid alternating left/right thrusts around the crosshair, a ring at each point, rising `katana_stab`, final thrust pulled straight out with sink |
 
 Numbers are `KATANA.moves`, `KATANA.wave` and `KATANA.flurryStabs` in `melee/data.ts`; inputs are `COMBOS` in `combo.ts`. `tools/scripts/katana-live.mjs` plays each move on the Test Range and freezes the world for stills (`tools/out/katana/`).
 
@@ -891,7 +1266,7 @@ their hand has its light fitted.
 | Ammo pressure | `reserve`, `maxReserve` per weapon, `TUNING.ammo` |
 | Rocket jump | `TUNING.rocket.playerPush`, `selfDamage`. `EXPLOSIONS.rocket.selfCap` |
 | Key 5's swings and reach | `MELEE[id]` in `melee/data.ts`: `chain`, `heavy`, each swing's `reach`, `arc`, `width`, `impact`, `force`, `sever`, `fling`; `step`, `pointBlank`, `bonus`, `armour` per weapon. Damage, push and draw in the `WEAPONS` row |
-| The katana's specials | `KATANA.dash`, `.stab`, `.lock`, `.moves`, `.wave`, `.flurryStabs` in `melee/data.ts`, the combo inputs `COMBOS` in `melee/combo.ts`; the guard `SWORD.windup`. Its swings' timing and damage are still `SWORD.chain`. `?blade=old` is the slashes' reach before this |
+| The katana's specials | `KATANA.dash`, `.stab`, `.lock`, `.moves`, `.wave`, `.flurryStabs`, and `KATANA_RICOCHET` (ricochet/explosive/tank-shell deflection) in `melee/data.ts`, the combo inputs `COMBOS` in `melee/combo.ts`; the guard `SWORD.windup`. Its swings' timing and damage are still `SWORD.chain`. `?blade=old` is the slashes' reach before this |
 | Blast feel | `EXPLOSIONS[kind]`: `shake`, `shakeRange`, `edgeDamage`, `impulse`, `selfCap` |
 | What a blast does to a body | `BLAST` and `OUTCOMES` in `src/enemies/blast.ts` |
 | Armour against rockets and shells | `SHAPED_CHARGE` |
@@ -1003,7 +1378,7 @@ Families and penetration, with `families-live.mjs` on the Test Range, real keys 
 | Autocannon | FOV 90 to 30, look scale 0.268, scope overlay up, brute gibbed at 22 m with one shell, all restored on unscope |
 | Lance | Full charge through a line: head kill and a body split in two, in one shot |
 | Stakegun | Body kill: hanging 1.2 m off the floor, hips 0.16 m from the wall anchor 1.4 s later. Head kill pins. A severed forearm pins |
-| Grenades | Thrown, 3 bounces, fuse, blast. Shot out of the air with the SMG |
+| Grenades | Thrown, 3 bounces, fuse, blast. Shot out of the air with the SMG. Hitting an active frontal enemy riot shield (`Projectiles.stepGrenade`) bounces off along the shield normal with sparks + `riot_shield_hit`/`grenade_bounce` and keeps its fuse running (never detonates on shield contact; bare bodies, flanks, and grenades bounced underneath still detonate/kill normally; synced identically on co-op host and guests) |
 | Sword chain | 75, 94, 113 damage. Every kill through gore.slice, on planes that follow the swing: lengthwise, diagonal, flat |
 | Sweep and finisher | 5 kills in one sweep, 3 slices then ragdolls. Finisher blast 0.20 s after the press, 120 ms stop |
 | Lunge | Standing 8.5 m from a brute: 30 m/s peak, 6.2 m covered, swing connected |
@@ -1475,6 +1850,54 @@ Futuristic full-auto cyberpunk machine pistol, id `tacker`, key 6 (`base: "judge
 - **Sounds:** reuses existing catalog ids only (no new audio files): `smg_shot` (pitch 1.28), `smg_suppressed_shot` (pitch 1.24), `reload_mag_out`, `reload_mag_in`, `gimlet_rack_bolt`.
 - **Co-op & tests:** `tacker` and `tacker-suppressed` cases in `tools/scripts/coop-fx-matrix.mjs`; unit tests in `src/weapons/tackerMods.test.ts`.
 
+## The SPRIG and its Auto Sear (2026-12-04)
+
+A faithful copy of a plain polymer service pistol (the Glock 17; never named in player text), id `sprig`, key 6 after the Tacker
+(`base: 'judge'`). Plan and every measurement: `docs/proposals/sprig.md`. The model and its clips are `viewmodels/models/sprig.ts`
+(the model builder's; `docs/notes/viewmodels.md`).
+
+- **Row** (`WEAPONS.sprig`): semi, 17 rounds (102 reserve, 204 max), `interval` 0.1, damage 34 (head x3), falloff 28 to 60 m
+  (floor 0.5), reload 1.15 s (0.9 s with a round in), draw 0.14 s, `spread` 0, no `climb`, no `rumble`. Recoil 1, kick 0.007,
+  shake 0.007, FOV punch 0.35. A Trooper (70) takes three body rounds or one to the head. Shop 700, Crucible wave 3 (Endless Humans 2).
+  Sounds: the owner's own (`sprig_*`, `docs/notes/audio.md`, "The SPRIG's sounds"); the reload foley cued so each recording's moment
+  lands on the clip's.
+- **Mods** (13): `sprigMag` (33 rounds, reload 1.25 s), `sprigCan` (`sprig_suppressed_shot`), `sprigComp` (kick x0.65; with the
+  sear its climb x0.65 and the cone's growth a round x0.8, cap unchanged), `sprigDot` (no slot), `sprigLam` (sights 30% sooner),
+  AP / HP / +P (`AMMO_GUNS`), `sprigLight`, `sprigAkimbo` (34 / 66 rounds), `sprigShield`, `sprigMagwell`, and `sprigSear`. None
+  but the sear changes the rate.
+- **The Auto Sear** (`sprigSear`, `trigger` slot, 1,600, Crucible wave 8, Endless Humans 4): patches `mode: 'auto'`,
+  `select: { hold: 0.3, modes: ['auto', 'semi'] }` and `sear: SPRIG.sear` (`src/weapons/sprig.ts`). The row's own numbers stay the
+  semi gun's; `Weapons.ts` reads every full-auto change from `def.sear` when `searAuto(def)` (sear fitted, selector on auto):
+  - rate `sear.interval` 0.05 (1,200 a minute; 2,400 akimbo) in `interval()`;
+  - **the cone**: `bloom`, one half-angle for both akimbo guns. Round n leaves inside `searConeOf(bloom)` (`core/math.ts`
+    `randomInConeExact`: off-axis angle `cone * sqrt(u)` and a roll, so no round ever leaves the circle; drawn from `note.seed` in
+    solo and co-op, and `remoteFire.ts` and the `Watcher` draw it the same way; the shotguns keep `randomInSpread`), then `bloomShot` adds `perShot` (0.058/12): 0.006 rad at rest, 0.064 at full on the 13th round (0.6 s in). After 0.1 s
+    without a round it closes at 0.25 rad/s, at rest 0.33 s after the last. Aimed x0.75 (akimbo's zoom does not count), in the air
+    x1.25. `max` was 0.06 in the plan; the range (`tools/scripts/sprig-live.mjs`, scene `hits`) put it at 0.064 so a standing
+    Trooper takes 85% of rounds at 5 m, 45% at 10 m and 19% at 20 m. **Balance the cone (`max`), never the damage.**
+  - feel x `sear.feel` (recoil 1.6, kick 1.4, shake 1.3, FOV 1.5) and `sear.rumble` (perShot 0.12, decay 3, shake 0.8, kick 0.4,
+    fov 0.6): the camera's peak offset a round 2.8 to 2.9 times the Tacker's held down. Real climb 0.0045 up and 0.003 to a side a
+    round (0.145 to 0.149 rad over 33).
+  - flash `sprigAuto` (`fx/recipes/muzzle.ts`: the Rivet's pop at 0.22 with three 0.6 petals, six sparks, light 9 / 10 m, wisp 0.04)
+    at the hip; aimed (aim at least 0.5) the Rivet's `pistol` pop, so twenty a second never blind the sights; behind the can the
+    `suppressed` flash.
+  - report `sprig_shot_auto` (the shot's first 0.18 s) at volume 0.8, pitch jitter 0.06; with the can `sprig_suppressed_shot` at the
+    same.
+  - **hold R** 0.3 s switches; the notice under the crosshair is `AUTO: UNAUTHORISED` / `SEMI: AS ISSUED`. A tap reloads on release;
+    a hold during a reload does nothing, even one begun before the auto reload started (dropped for the sear only; other `select`
+    guns unchanged). Every draw starts in full auto with its cone at rest (`searRedraw`, called from `beginDraw` so a switch and
+    the unholster after a call-in both count, and on the frame the player comes back alive), with the notice if it had been on
+    semi. Nobody else's selector is touched.
+  - getters `searCone` (the cone the next round uses, 0 unless full auto) and `searLevel` (0 to 1; the viewmodel's `Anim.frenzy`).
+- **The circle** (`ui/hud/crosshair.ts`, `searRingPx`): a thin amber ring (1.5 px, 70%, a dark rim, no ticks) sized from the
+  camera's real FOV each frame, outside the reticle so it stays up aimed. At 1440x900, hip: 2.7 px at rest, 28.8 at full; aimed
+  3.5 and 37.6. Every round lands inside it (500 of 500 on the range).
+- **PvP**: semi only (`PVP_WEAPON_STATS.sprig`: 24 damage, 600 rpm, x2.5 head, 17 rounds). The sear is never offered
+  (`PVP_BANNED_MODS` in `pvp/loadout.ts`: `modsFor` leaves it out and `validateWeaponMods` drops it).
+- Tests: `sprig.test.ts` (the row, the cone's maths, semi dead on, full auto's rate, cone, flash, sound, climb, selector, draw reset,
+  ADS / air, akimbo, the seed, and the guard that no other gun or single-mod def has `sear` or a cone), `sprigMods.test.ts`,
+  `sprigReload.test.ts`, `ui/hud/searRing.test.ts`, `net/authority.test.ts`, `weapons/watch.test.ts`, `net/world/remoteFire.test.ts`.
+
 ## Harrow 2.0 (2026-12-03)
 
 Full Spine v2 makeover of the Harrow battle rifle (`src/weapons/viewmodels/models/harrow.ts`), four new mods, concussive unsuppressed short-barrel firing feel, and MP5-style HK-slap reload timing. Base Harrow stats and all existing mods are unchanged (60 dmg, 600 rpm, 24 rd, 1.35 s empty / 1.053 s tactical reload).
@@ -1511,3 +1934,169 @@ Tests: `src/weapons/throwback.test.ts` (where it goes off after a kick, a blade,
 `src/enemies/outpost/flash.test.ts`, `src/enemies/outpost/lob.test.ts` (no bang booked at the aim point; the thrower on throws
 and drops), `src/net/world/pack.test.ts` (new wire words appended). Probe: `tools/scripts/flash-eyes.mjs`
 (`FLASH_CASES`, `FLASH_SHUTTERS=1`, `FLASH_SHOTS=1`); the flash over time: `tools/scripts/flash-sheet.mjs` under `tools/sheet.mjs`.
+
+## The Furrow: the heavy bolt rifle (2026-12-04)
+
+Plan: `docs/proposals/furrow-rifle.md`. The player sees the name in two strings only, `WEAPONS.furrow.name` (`FURROW`,
+`src/weapons/data.ts`) and `name` in `src/ui/data.ts`; the id stays `furrow` if it is renamed. Catalogue lines say "the rifle".
+
+**The gun** (`furrow` in `WEAPONS`, its row right after `awl`, so key 4 steps Sabot, Awl, Furrow, Autocannon). An old wooden
+service rifle over iron sights: 260 damage, x2 to the head (520), so a body shot kills a Trooper, Gunner, Riot or Burner at every
+wave up to 10 (the Burner is 247.8 there) where the Awl wants the head. 1.2 m penetration (three men in line), `armour: 'heavy'`
+(half gets past a plate; `src/enemies/armour.test.ts` knows it is the one AP/HP gun whose ball round is not stopped), push 95,
+sever 2.6. Bolt 0.8 s (75 a minute; cues 0.085 open, 0.255 case out, 0.44 shut: the Awl's times 1.23), draw 0.30 s, irons
+`ads` zoom 0.30 in 0.24 s, kick 0.024, shake 0.022, FOV punch 1.9, recoil 1.35, impact 1.5. Five rounds, 40 reserve (80 most).
+**No spread, no falloff** on the plain gun. The bolt-hold while aimed works for it unchanged (`shouldHoldBolt` keys on
+`cycleTime` plus `ads`). `CAVITY.furrow` 1.9, `BITES.furrow` entry 0.034, exit 0.085, limbExit 0.06, depth 0.15, ragged 0.9,
+breaks 1.1. Destruction: with the Awl in the heavy-gun set (`src/world/destructionMaterials.ts`).
+
+**The reload, two ways, picked by the game.** Empty with a full magazine (5) or more in reserve: **the strip**, the row's own
+1.9 s `reloadTime` and `reloadFoley` (bolt open 0.05, `furrow_clip_seat` 0.39, `furrow_clip_strip` 0.5, bolt shut 0.79,
+`furrow_clip_ping` 0.8). Anything else: **single rounds** through `shellReload` (0.4 s open, 0.36 s a round, 0.4 s shut, 0.3 s
+`interrupt` when fire cuts it short): one round 1.16 s, two 1.52, three 1.88, four 2.24. Three optional `shellReload` fields
+make it (`src/weapons/data.ts`): `clipWhenEmpty` (read in `Weapons.startReload`: empty, with `reserve >= magSize`, it skips
+the shells and runs the timed reload; the `weapon:reload` event then says `shells: 0`, so a watcher plays `reloadFoley` too),
+`startCues` (fractions of `start`: the bolt opened at 0.1 s) and `endCues` (fractions of `end`, only when the reload did not
+begin empty: the bolt shut 0.18 s into the last 0.4 s; from empty `rackCues` shut it). `shellReloadPlan` adds both cue lists;
+`src/weapons/watch.ts` reads the same plan. No other gun sets them, and `src/weapons/furrow.test.ts` holds every other
+shell-loaded gun's plan (Billhook, Mattock, the pump) equal to the old function for every shell count, empty and not.
+A single-round reload cut short by fire shuts the bolt on the shooter's screen (`interruptCues`, the bolt shut 0.12 s into the
+0.3 s delay; the shotguns set none and stay silent there); one begun empty racks with `rackCues` as before. Known limit, shared
+with every shell-loaded gun: other players hear the shells planned at the start, not the ones a cut-short reload seated.
+
+**Mods** (`src/weapons/mods.ts`, constants `FURROW_SCOPE`, `FURROW_SAWN`, `FURROW_LONG`; MOD_ORDER sight, rounds, barrels, bayonet):
+
+| Mod | Slot | Shop (wave; Endless Humans) | What it does |
+|---|---|---|---|
+| `furrowBayonet` Bayonet | `muzzle` | 600 (3; 2) | Nothing in the row: it gives F to the blade on this gun (`src/weapons/bayonetData.ts` `BAYONET` holds every number; the logic is `src/weapons/bayonet.ts`, "The bayonet" below) |
+| `furrowScope` Trench scope | `sight` | 650 (4; 2) | `ads` zoom 0.59 (3x), 0.30 s. Not a full-screen scope (`scope` stays unset) |
+| `furrowSawn` Cut-down | `barrel` | 700 (5; 3) | Draw 0.18 s, aim time x0.17/0.24 (0.17 s on irons), falloff full to 18 m and half from 45 m, penetration x0.5 (0.6 m), kick x1.6, shake x1.7, FOV punch x1.8, `carbineShort` flash. `excludes: ['muzzle']`: no bayonet |
+| `furrowLong` Long barrel | `barrel` | 950 (6; 3) | Damage x1.15 on whatever the rounds left (299; AP 239.2, HP 448.5, +P 358.8), penetration +0.4 m (`AWL_BARREL`; HP stays 0), `scoutLong` wake, draw and aim +0.04 s. The bayonet's +0.16 m reach is `BAYONET.longReach` |
+| `furrowAp` / `furrowHp` / `furrowPlusP` | `ammo` | 450 / 450 / 400 (3; 2) | The shared `rounds()`: AP 208 and 1.6 m, HP 390 and 0 m, +P 312 with ball rules. `furrow` is in `AMMO_GUNS` |
+
+No suppressor, light or laser (`LIGHT_GUNS`, `LAM_GUNS` untouched). The Furrow's +P is the one +P not at wave 0: it waits for the
+rifle (wave 3), like every Furrow mod; `src/weapons/plusP.test.ts` says so.
+
+**Where it is.** Procurement 1,100 credits, wave 3 (Endless Humans: after wave 2). Its own weapon cache, last in `CACHE_ORDER`.
+Outpost Defense: 1,100, primary, basic ammo, 120 a box. Not in PvP (no loadout or pickup row; `src/pvp/__tests__/balance.test.ts`
+lists it in `NOT_IN_PVP`); only the append-only wire tables carry it (`WIRE_WEAPONS`, `WORDS`). Lab: the weapon and the seven
+mods appear by themselves from `WEAPON_ORDER` and `MOD_ORDER`. HUD: its own hip crosshair (`RETICLES.furrow`, a dot in four long
+thick ticks) and icon (`src/ui/icons.ts`).
+
+**Sounds** (stand-ins until the owner's recordings, `docs/notes/audio.md`, "Layered ids"): `furrow_shot` (`awl_shot` at 0.85),
+`furrow_clip_seat`, `furrow_clip_strip`, `furrow_clip_ping`; the bolt is the Awl's `awl_bolt_open` / `awl_bolt_close`.
+
+**Model.** `src/weapons/viewmodels/models/furrow.ts` is a stand-in: the Awl's model under the Furrow's id, no mod parts (so it
+shows the Awl's scope). Piece 2 builds the real rifle.
+
+**Co-op.** `REMOTE_FX.furrow` rounds; `REMOTE_MODS` rows for all seven. Third person it is drawn as the long rifle
+(`net/remote.ts propFor`: `sniperRifle`). Matrix cases `furrow`, `furrow-long`, `furrow-reload-strip`, `furrow-reload-rounds`,
+`furrow-stab` and `furrow-charge` in `tools/scripts/coop-fx-matrix.mjs`; the bayonet's side is in `docs/notes/coop.md`
+("Weapons on other screens", the Furrow's bayonet).
+
+**Tests.** `src/weapons/furrow.test.ts`: the row, the mods' numbers and clashes, the shop lines and locks, `BAYONET`, both
+reloads in a range (sounds and ammo), the Billhook/Mattock plan guard, and a body shot and the bolt's 0.8 s.
+
+### The bayonet (`src/weapons/bayonet.ts`, 2026-12-04)
+
+With `furrowBayonet` fitted and the Furrow in hand, **F is always the bayonet**: no kick of any kind on this gun (owner's
+default, plan section 13). Every number is `BAYONET` in `bayonetData.ts`; the class is `Bayonet`, owned by `Weapons`.
+
+**The one hook.** `Weapons.meleePress()` is the only place F is decided: executions (the commented step 1, for branch
+`exec-a-core`; on this branch `meleeHold` is a field nothing sets, so it never offers), then the bayonet when
+`bayonet.fitted` (Furrow in hand with the mod), then `startKick()` exactly as before. `Weapons.quickMelee()` is "a tap was
+decided elsewhere": the stab with the bayonet, else the kick (executions' tap branch calls it). `Kick.ts` is not touched;
+on every other gun, and on the Furrow without the mod, F is today's kick (a spy test says so). `bayonet.cancel()` runs in
+`switchTo` and `stopEverything` (death, holster, pause to a menu, stims and anything that calls `occupy`), on a grenade press
+during a hold, and when the player is parked.
+
+**Tap (release before 0.35 s): the stab.** The press starts a hold; let go and the blade lands `stab.impactAt` (0.06 s)
+later. The one man nearest along the blade in a thrust cone (`swingTouches` with `thrust`, cone 0.30 rad, 2.1 m from the eye
+to his surface, +0.16 m with `furrowLong`), in sight: 150, push 120, type `slash`, source `furrow`, `severMult` 0, a head
+counted as the chest. 0.34 s and 0.08 s before the next. A man on the floor (the stomp's test, `Kick.findStompTarget`'s
+rules copied into `findFloored`) gets the downward stab instead: 1,000 to the head, as the stomp. A live grenade in
+`KICK.grenadeReach` is batted (`combat.batGrenade`). Nothing struck but a wall: sparks, `sword_hit2`, a `slash` decal.
+
+**Hold (0.35 s or more): the charge.** The rifle draws back with `viewmodel.setCharge(0..1)`, the ring fills from 0.12 s
+(`hud.hold`), and at 0.35 s `fire_select` and a 3-degree FOV punch say it is armed. No firing, aiming or reloading meanwhile
+(the frame returns while the bayonet is `busy`). Let go: `swing('heavy', 0.42)`, `katana_stab` and `blade_dash`, the dash
+streaks, and the lunge: 24 m/s for 0.22 s written to the player's velocity **every frame** (level on the ground; in the air
+along the look, at most 15 degrees up; one air lunge an airtime, back on landing or a wall run). A man within 7 m inside the
+lock cone (dot 0.9 with the look, in sight, on his feet) is steered at, at up to 28 m/s, and the lunge ends 1.2 m from his
+front (his middle plus 0.85 of his row's radius, as the katana counts a body). The blade is live from the first frame to
+0.06 s after: the first body met (2.3 m, cone 0.35) takes 600 through plates and a carried shield (`pierces`). Hit-stop 0.09
+(nothing in co-op), shake 0.5. Then the player keeps run speed (12.5 m/s along the charge). A dash pressed in the lunge ends
+it; a jump ends it at run speed. Afterwards F and the trigger wait 0.20 s after a hit, 0.30 s after a miss (in the player's
+own time: a hit-stop adds to it on the clock). A survivor (or a body over 0.6 m of radius, a boss or a machine) stops the
+lunge dead and is not carried.
+
+**Run through.** A man-sized body the charge kills rides the blade for 0.35 s (`gore.carry` on its chest, held 0.55 m past
+the muzzle by a spring, gravity taken off): callout `RUN THROUGH`, a jet of blood out of his back. On a guest the body is the
+host's word a moment later: the carry waits up to 0.25 s for it, then gives up. Then: a wall within 1.2 m ahead of his chest
+pins him (`gore.pin` by the chest, found by `raycastCorpses` as the Gaff finds its bodies; callout `PINNED`), early once he
+has ridden 0.26 s and is 0.45 m from it; otherwise he is thrown off forward and down at about 6 m/s (`gore.fling`, sized for
+the Trooper's ragdoll mass, 94 kg).
+
+**Pass 3, from the code check:** the hold is measured from the press frame to the release frame, both counted (0.35 s arms at
+60 and 100 Hz); a dry rifle's auto-swap waits while the bayonet has the hands (`ownsHands`: a hold, a blow, the lockout, a body on
+the blade); `cancel()` and a seat let go of a carried or awaited body; the struck man's number and body are kept at the blow and
+the pin takes only his own corpse (a ray into his chest, then his hips, whose handle names his body); the air lunge is held to
+15 degrees up even when locked; a jump out of it keeps its lift; a blow in the lockout never touches the player's speed; a cooking
+grenade keeps the bayonet from starting; a held right button is no aim while it works (the dash stays the dash's); every world
+ray is `raycastInto` one reused record.
+
+**A stab is not a shot.** Each stab and lunge emits `weapon:fired` (weapon `furrow`, a `swing` note) so co-op draws it and a
+guest's claim has its shot. `bladeNotShot(f)` (a swing note from a non-melee weapon) keeps it from counting as a gunshot in:
+the Outpost's noise (`onFired`), the chatter's `notice` and `quiet`, the villain's tracker and devices, `EnemyManager`'s
+near-miss pressure, the Recoil Thrusters implant (the Cloak Weave still breaks, as for any swing), the Deadeye round, the run
+report's shots (and `bladeHit` its hits), the co-op crowd count, PvP (which has no blade for a gun, so a stab sends
+nothing there), an ally's flinch and CHECK FIRE, the crosshair's bloom, the Phase brain chip (no break, no ambush round spent)
+and a mission's cue on the first shot (`campaign/watch.ts`, the Outpost's knock).
+
+**Measured in the range** (`tools/scripts/furrow-bayonet.mjs`, `FB_PROBE=1`, the game's own player): free lunge 5.38 m;
+at a Trooper 6 m off it ends 1.14 m from his front, 600 dealt, 12.5 m/s 0.1 s later; lockouts 0.20 s (hit) and 0.30 s
+(miss); a Trooper rides the blade 0.36 s (0.28 s of it within 0.8 m of the muzzle) and is thrown 1.6 to 2.3 m on at about 6 to 7 m/s;
+with a wall 1 m behind him he rides 0.2 s, is pinned, his chest stays within 0.24 m of the wall for 2 s, and the pin stops the
+player's speed along the charge (they do not run on into him); a Brute takes 600 and is not carried. Co-op: matrix cases
+`furrow-stab` and `furrow-charge` pass host and guest firing, and the guest-charge proof passes. `src/weapons/bayonet.test.ts` holds the rest.
+**Not yet:** the real model (piece 2) and its stab, lunge and downward stab clips; until it lands the stand-in does not move.
+
+## The AUGER: the 20 mm anti-tank rifle (2026-12-04)
+
+The plan and its measured numbers: `docs/proposals/auger.md`. Key 4 after the Awl (`sabot`, `awl`, `auger`, `autocannon`),
+`base: 'sabot'` (hands over when dry), bought in the shop (2600, wave 8; Endless Humans wave 4) and at the tail of `CACHE_ORDER`.
+Rules and numbers in `src/weapons/auger.ts` (pure), the code that runs them in `src/weapons/augerFire.ts`.
+
+- **Row** (`WEAPONS.auger`): semi, 0.7 s, 10 rounds, reload 2.6 s (1.87 with a round chambered), draw 0.4, iron sights (`ads`
+  zoom 0.36, 0.36 s), no spread. 450 damage (head x2), `severMult` 8, force 300, budget 1.2 m of concrete with a body costing 0.5
+  (two pass, the third stops it: 450 / 366 / 281), `armorPiercing` (the Sabot's plate rule), 650 on bosses and vehicles (`AUGER_ON_ARMOUR` = 0.2 on tanks and attack helicopters, plus weak points; spall hits vehicles as `auger_spall` and bounces off armour).
+  Muzzle `auger` (the harmonica brake's side jets, `AUGER_BRAKE_FLASH`, and a grey burst, `AUGER_BLAST`), tracer `auger`
+  (fat pale amber), `cannon` case, kick 0.055, shake 0.07, FOV punch 4.6.
+- **Fragments** (`ShotSpec.spall`, `Spall` in augerFire.ts, owned by `Combat`): at every body the round passes (from 0.35 m past
+  where it went in, 8 in 0.30 rad to 5 m) and every wall it goes through (from 5 cm past the far face, 10 in 0.55 rad to 6 m), a
+  cone of `pellet` rays of source `auger`, 30 at the mouth falling to 15 at the end of their range, force 20, head x1.5, tracer
+  `augerSpall` (thin dull orange with a faint 0.18 s path). Noted during the ray, thrown by `Combat.fireRay` after it, one ray-stack
+  slot down so the round's own result stands. A fragment stops in the first thing it meets, passes corpses, never strikes the body
+  its cone came out of (a one-entry `StruckList`), never throws a cone. Caps: 3 cones a round, 60 fragment rays a frame for
+  everyone (past it a cone is drawn but not traced, its directions still drawn so a seed stays in step). Directions from
+  `ShotSpec.spallSeed` (co-op) or `Math.random`. Each exit draws hot-metal sparks (and blood out of a body). No blast, no fire.
+- **The crack** (`augerWave`): living men (not bosses, not machines) within 1.2 m level of the path, not struck by it, stagger
+  0.6 s. Never knocked flat, no damage. The shooter alone or the host.
+- **The body**: a struck limb always comes off whole (a `damage.ts` rule for the AUGER's round only: where the joint rules would
+  strip a limb hit mid-bone, it is cut at the struck segment); exit wound `BITES.auger` (0.03 in, 0.13 out), swell `CAVITY.auger`
+  1.9, armour crater, no bore (the Tungsten core bores 5 cm). A kill by the round is thrown whole down the shot,
+  `augerThrow(force) = clamp(force x 0.038, 6, 16)` m/s, lift 0.2 (0.038 not the plan's 0.04: the round's own push adds about
+  1 m/s). Fragments never throw.
+- **The world**: where the world stops the round, `fx.augerImpact` (the slug's burst at 1.6 with 22 steel sparks, a pale ring and a
+  0.12 s light; its own caps, so it never thins a Mattock slug's), the surface's sound at pitch 0.75, `cannon_burst` (0.6, 0.6) and
+  a shake to 10 m (`Combat.augerStop`). A wall it passes gets the ordinary entry impact at `impactScale` 2.6 and `exitWall`.
+  Breakables: the Sabot's class (`HEAVY_MGS`). Heard by the soldiers as a heavy gun (`acoustics.ts`).
+- **Feel**: shove 2.2 m/s back along the level aim on the ground, 3.5 along the aim in the air, none in a move or braced
+  (`augerPush`); heavy steel bolt ka-chunk (`auger_action`) 0.17 s and ringing 20 mm brass shell ejection (`auger_shell_eject`) 0.25 s after each shot. Sounds: `docs/notes/audio.md`.
+- **Mods** (shop, lab panel from `MOD_ORDER`, `augerMods.test.ts`): Telescopic sight `augerScope` (4x, `ads` 0.69 / 0.34);
+  Bipod spades `augerBipod` (`brace`: still on the ground under 1 m/s for 0.25 s braces it: 0.5 s between shots, kick and shake
+  x0.5, punch x0.6, no shove; moving unbraces at once; the level goes to the model as its charge every frame and stays through a
+  reload); Tungsten core `augerTungsten` (2.4 m, 0.4 a body, 400 damage, 800 on bosses, force 200, half the fragments, Sabot
+  tracer, 5 cm bore); Scab rounds `augerScab` (through nothing; a wall up to 0.6 m that stops it bursts off its far face: 20 of 36
+  in 0.6 rad to 8 m; no body cone; force 380, a gib in four); Geared crank `augerCrank` (2.0 s from empty, one stroke).
+- **Co-op**: `docs/notes/coop.md`, "Weapons on other screens".

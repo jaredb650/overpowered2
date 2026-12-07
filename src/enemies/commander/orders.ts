@@ -27,6 +27,14 @@ const BY_LOSING: readonly OrderDrill[] = ['rush', 'flank'];
 const BY_PINNED: readonly OrderDrill[] = ['flank', 'frag', 'rush'];
 const BY_DEFAULT: readonly OrderDrill[] = ['baseOfFire', 'flank', 'rush'];
 
+/** Overtime: who gives the orders once the Commander is gone (overtime/netTalk.ts `OvertimeNet`). */
+export interface TheatreOrders {
+  /** General Whitcombe tells a squad to do a drill, on the net. Seconds on the air, or -1. */
+  order(squad: string, drill: OrderDrill): number;
+  /** The squad he spoke to has started: its man answers "Yes, sir." */
+  obeyed(uid: number): void;
+}
+
 export class RadioOrders {
   /** For anyone measuring whether the men do as they are told. */
   issued = 0;
@@ -35,6 +43,8 @@ export class RadioOrders {
   private squad: OutpostSquad | null = null;
   private drill: OrderDrill = 'flank';
   private givenAt = 0;
+  /** Overtime: General Whitcombe's voice for the orders, in place of the Commander's box. */
+  private theatre: TheatreOrders | null = null;
 
   constructor(private readonly c: Commander) {}
 
@@ -42,6 +52,17 @@ export class RadioOrders {
     this.issued = this.obeyed = 0;
     this.nextAt = FIRST_AFTER;
     this.squad = null;
+    this.theatre = null;
+  }
+
+  /**
+   * Overtime is accepted: his orders retired with him (overtime/retire.ts), and Theatre's take their place (the script, 4c). The
+   * same drills, chosen the same way and only said when the squad has taken them, so the radio never lies.
+   */
+  handOver(theatre: TheatreOrders): void {
+    this.theatre = theatre;
+    this.squad = null;
+    this.nextAt = this.c.w.now + FIRST_AFTER;
   }
 
   update(now: number): void {
@@ -76,8 +97,11 @@ export class RadioOrders {
     if (q.lastDrill === this.drill && q.lastDrillAt >= this.givenAt) {
       this.obeyed++;
       this.squad = null;
-      if (q.leader) this.c.o.comms.say('obey', q.leader);
-      this.c.w.ctx.events.emit('commander:obeyed', { squad: q.name, drill: this.drill, seconds: now - this.givenAt });
+      if (q.leader) {
+        if (this.theatre) this.theatre.obeyed(q.leader.e.uid);
+        else this.c.o.comms.say('obey', q.leader);
+      }
+      if (!this.theatre) this.c.w.ctx.events.emit('commander:obeyed', { squad: q.name, drill: this.drill, seconds: now - this.givenAt });
     } else if (now - this.givenAt > START_WITHIN) this.squad = null;
   }
 
@@ -112,6 +136,11 @@ export class RadioOrders {
     this.squad = q;
     this.drill = drill;
     this.givenAt = now;
+    // Theatre's order is his line on the net (`otOrder`); the `commander:*` events stay the Commander's own, which retired with him.
+    if (this.theatre) {
+      this.theatre.order(q.name, drill);
+      return;
+    }
     w.ctx.events.emit('commander:bark', { id: orderLine(drill).id, vars: { squad: q.name } });
     w.ctx.events.emit('commander:order', { squad: q.name, drill });
   }

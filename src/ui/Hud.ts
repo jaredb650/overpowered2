@@ -7,7 +7,7 @@
  */
 import * as THREE from 'three';
 import type { Ctx, GameState } from '../core/contracts';
-import type { HudSystem, PickupKind, SeatPanel } from '../core/gameplay';
+import type { HudSystem, InstinctHudState, PickupKind, SeatPanel } from '../core/gameplay';
 import { cheatsOn, onCheats } from '../core/cheats';
 import { IS_DEMO } from './demo';
 import { div, span } from './dom';
@@ -42,6 +42,7 @@ import { NowPlaying } from './hud/nowplaying';
 import { Callout } from './hud/callout';
 import { HoldRing } from './hud/holdRing';
 import { GrenadeWarn } from './hud/grenadeWarn';
+import { InstinctHud } from './hud/instinctHud';
 import { Screens, type ScreenName } from './screens/Screens';
 import { Flythrough } from './screens/flythrough';
 import { MenuBackdrop } from './backdrop/MenuBackdrop';
@@ -52,11 +53,15 @@ import { MISSION_ID } from '../campaign/select';
 import { crucibleRules, refreshRules } from '../contracts/crucible';
 import { ACTIVE } from '../contracts/select';
 import { CommanderHud } from './commander';
+import { acceptOvertime, clockOut, isOvertimeRound, deathEnding, overtimeBanner, overtimeEndedBand, overtimeEndedLine, type OvertimeLoop } from './commander/overtime';
+import type { Page } from './commander/pick';
+import type { TheatreBreak } from './commander/theatre';
 import { DefenseHud } from './hud/defense';
 import { ShopHud } from './hud/shop';
 import { SHOP_ON } from '../contracts/shop/data';
 import type { ShopId } from '../contracts/defense/data';
 import { heardRows, presentable, presented } from '../enemies/outpost/chatter/heard';
+import { bladeNotShot } from '../weapons/bayonet';
 
 /** The Sandbox (`proving_ground`): its terminals and its idle waves (src/proving, enemies/provingWaves.ts). */
 const PROVING = ACTIVE.def.id === 'proving_ground';
@@ -82,10 +87,14 @@ const REDUCED_MOTION = typeof matchMedia === 'function' ? matchMedia('(prefers-r
 const DEATH_BEAT = 1.5;
 /** Long enough to read the band. */
 const FULFILLED_BEAT = 2.6;
+/** Seconds the Overtime form ignores presses after it opens. */
+const FORM_HOLD = 0.6;
 const MISSION_BEAT = 0.5;
-/** Chrome refuses a lock for about 1.25 s after Esc, so a resume keeps asking for a little longer than that. */
+/** Chrome refuses a lock for about 1.25 s after Esc, so a gesture resume keeps asking for a little longer than that. */
 const LOCK_RETRY_FOR = 1.7;
-const LOCK_RETRY_EVERY = 0.3;
+const LOCK_RETRY_EVERY = 0.2;
+/** Ignores rapid double-tap Esc right after closing Pause so muscle memory never bounces Pause straight back open. */
+const TOUCH_ESC_DEBOUNCE_MS = 250;
 /** A burst of fire or a jump press at the moment of death must not land on Run again before the report is read. */
 const GAME_OVER_HOLD = 0.8;
 /** Radio that has stopped being professional reads warm, so a breaking squad shows on the feed before anyone counts it. */
@@ -117,6 +126,7 @@ export class Hud implements HudSystem {
   private worldLayer: WorldLayer;
   private bubbles: Bubbles;
   private grenadeWarn: GrenadeWarn;
+  private instinctHud: InstinctHud;
   private voices: ChatterVoices;
   /** This profile's heard chatter rows (null without storage). */
   private readonly heardRows = heardRows();
@@ -145,20 +155,34 @@ export class Hud implements HudSystem {
   private pickupPoints: MinimapPoint[] = [];
   private deathClock = 0;
   private contractDone = false;
+  /** Endless Humans, alone: the Commander is dead, so the contract is fulfilled whatever comes after (ui/commander/overtime.ts). */
+  private won = false;
+  /** The Overtime form is up and unanswered. */
+  private offering = false;
+  /** The round an Overtime run ended on by the contractor's death, for the end screen. 0: it did not. */
+  private overtimeEnd = 0;
+  /** Overtime was accepted on this run, or a dev jump started the run in it. */
+  private overtime = false;
   private pauseGuard = 0;
   private lockClock = 0;
   private lockRetry = 0;
   private lockAfter: 'run' | 'resume' | null = null;
+  private lockRetryOnReject = true;
+  private lockFailSeen = 0;
+  /** True while an external modal overlay (PvP loadout, field terminals) owns the cursor so lost lock never opens Pause behind it. */
+  private externalModal = false;
   /** True while the last frame saw the lock, so any way of losing it can be noticed. */
   private lockHeld = false;
   private lockEverHeld = false;
   /**
    * Esc backed out of the pause menu or a shop, but the browser will not hand the mouse back without a click or a key: the menu
    * is gone and the run waits under a one-line prompt for the next click or key, which takes the mouse back. Esc there opens
-   * the pause menu again. `touchArmed` keeps the press that got here from also answering it.
+   * the pause menu again after a short debounce. `touchArmed` keeps the press that got here from also answering it.
    */
   private touching = false;
   private touchArmed = false;
+  private touchAt = -Infinity;
+  private touchTimer: ReturnType<typeof setTimeout> | null = null;
   private readonly touchHint: HTMLElement;
 
   constructor(private readonly ctx: Ctx) {
@@ -169,6 +193,7 @@ export class Hud implements HudSystem {
     this.worldLayer = new WorldLayer(ctx);
     this.bubbles = new Bubbles(ctx);
     this.grenadeWarn = new GrenadeWarn(ctx);
+    this.instinctHud = new InstinctHud(ctx);
     this.voices = new ChatterVoices(ctx, this.settings);
     this.stragglers = new Stragglers(this.worldLayer);
     this.vitals = new Vitals(ctx);
@@ -199,7 +224,10 @@ export class Hud implements HudSystem {
     this.defense = ACTIVE.def.economy ? new DefenseHud(ctx) : null;
     this.shop = SHOP_ON ? new ShopHud(ctx) : null;
     // A mission has an ending of its own to get through after he falls.
-    if (this.commander) this.commander.onFulfilled = () => { if (!MISSION_ID) this.fulfilled(); };
+    if (this.commander) {
+      this.commander.onFulfilled = () => { if (!MISSION_ID) this.fulfilled(); };
+      this.commander.onOffer = () => this.offerOvertime();
+    }
 
     // Top-center status tags: DEMO on deployed builds, CHEATS while cheats are on (core/cheats.ts).
     const cheatTag = div('hud-tag hud-cheats', 'CHEATS');
@@ -237,6 +265,7 @@ export class Hud implements HudSystem {
 
     this.hud = div('hud',
       this.lowFrame.el,
+      this.instinctHud.el,
       this.worldLayer.el,
       this.tagHud.el,
       this.bubbles.el,
@@ -290,18 +319,41 @@ export class Hud implements HudSystem {
     this.root.append(this.touchHint);
 
     addEventListener('resize', this.onResize);
+    // Capture so the key that dismisses touchHint (e.g. Space, W, Escape) never leaks into Input on frame 1.
     addEventListener('keydown', e => {
       if (!this.touching || !this.touchArmed || e.repeat) return;
       e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.code === 'Escape') {
+        if (performance.now() - this.touchAt < TOUCH_ESC_DEBOUNCE_MS) return;
+        this.endTouch();
+        this.screens.show('pause');
+        return;
+      }
+      this.pauseGuard = 2;
+      this.ctx.input.endFrame?.();
       this.endTouch();
-      if (e.code === 'Escape') this.screens.show('pause');
-      else this.requestLock('resume');
-    });
+      this.requestLock('resume', true);
+    }, true);
     // A click, not a mousedown: by the time the run is back the button is up, so the click cannot fire too.
     addEventListener('click', () => {
       if (!this.touching || !this.touchArmed) return;
+      this.pauseGuard = 2;
+      this.ctx.input.endFrame?.();
       this.endTouch();
-      this.requestLock('resume');
+      this.requestLock('resume', true);
+    });
+    // Production safety net: if the player is in play without pointer lock (no screen, no modal, no lab panel),
+    // clicking the canvas always re-locks the pointer so the mouse can never get trapped dead.
+    const canvas = document.getElementById('game');
+    canvas?.addEventListener('mousedown', e => {
+      if (e.button !== 0 || this.touching || this.externalModal) return;
+      if (this.screens.name !== 'none' || this.ctx.input.locked) return;
+      if (this.game?.state !== 'playing') return;
+      if (document.querySelector('.lab-panel.open')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      this.ctx.input.requestLock?.();
     });
   }
 
@@ -312,6 +364,7 @@ export class Hud implements HudSystem {
 
   private onResize = (): void => {
     this.worldLayer.measure();
+    this.instinctHud.measure();
     this.tagHud.measure();
     this.minimap.measure();
     this.compass.measure();
@@ -331,7 +384,10 @@ export class Hud implements HudSystem {
     });
     events.on('player:died', () => this.onDeath());
     events.on('campaign:complete', () => this.fulfilled());
-    events.on('weapon:fired', () => this.crosshair.fired());
+    events.on('commander:fulfilled', () => { if (!MISSION_ID && !this.ctx.coop?.world) this.won = true; });
+    events.on('overtime:entered', () => { this.overtime = true; });
+    // A bayonet's stab or charge is no shot to bloom the crosshair (weapons/bayonet.ts).
+    events.on('weapon:fired', f => { if (!bladeNotShot(f)) this.crosshair.fired(); });
     events.on('weapon:unlocked', e => {
       this.arms.unlocked(e.weapon);
       this.arms.invalidate();
@@ -352,6 +408,7 @@ export class Hud implements HudSystem {
     events.on('shop:open', () => this.openDefense('procurement'));
     events.on('dogfight:modal', e => this.setDogfightModal(e.open));
     events.on('badlands:modal', e => this.setDogfightModal(e.open));
+    events.on('pvp:modal', e => this.setDogfightModal(e.open, e.resume !== false));
     events.on('badlands:customize_frame', e => this.openFrameFromTerminal(e.onDone));
     events.on('proving:modal', e => this.setTerminalModal(e.open));
     events.on('comms:line', e => {
@@ -434,6 +491,8 @@ export class Hud implements HudSystem {
     if (this.ctx.campaign?.returning) this.report.killedBy = '';
     else this.report.begin(this.state.highScore, this.state.customRules);
     this.deathClock = 0;
+    this.won = this.offering = this.overtime = false;
+    this.overtimeEnd = 0;
     this.vitals.reset(this.state);
     this.tach.reset();
     this.tally.reset();
@@ -451,6 +510,7 @@ export class Hud implements HudSystem {
     this.tagHud.reset();
     this.crosshair.reset();
     this.worldLayer.reset();
+    this.instinctHud.reset();
     this.boss.reset();
     this.bannerLanes.reset();
     this.minimap.reset();
@@ -462,6 +522,11 @@ export class Hud implements HudSystem {
   }
 
   private onWaveStart(wave: number, total: number, boss: boolean): void {
+    if (isOvertimeRound(ACTIVE.def.id, wave)) {
+      const band = overtimeBanner(wave, total);
+      this.bannerLanes.showBand(boss || band.boss ? 'boss' : 'hard', band.title, band.sub);
+      return;
+    }
     const hard = wave >= 10;
     // Co-op: the wave is the host's, and so is the boss the host's rules send (a guest's own saved rules may differ).
     const team = this.ctx.coop?.world?.team;
@@ -481,7 +546,60 @@ export class Hud implements HudSystem {
     if (this.deathClock > 0) return;
     this.deathClock = DEATH_BEAT;
     this.ctx.time.pushScale('hud-death', 0.3, 0.08, 0.2);
+    // Endless Humans: once the Commander is dead the contract is fulfilled, and a death after it (in Overtime, or before the
+    // form was answered) still keeps the win and the score.
+    const end = deathEnding(this.won, this.overtime, ACTIVE.def.id, this.ctx.waves.wave);
+    if (end.contractDone) this.contractDone = true;
+    if (end.overtimeRound > 0) {
+      const round = end.overtimeRound;
+      this.overtimeEnd = round;
+      const band = overtimeEndedBand(round);
+      this.bannerLanes.showBand('dead', band.title, band.sub);
+      this.ctx.events.emit('overtime:ended', { round, how: 'died' });
+      return;
+    }
     this.bannerLanes.showBand('dead', 'DEAD', this.report.killedBy ? `killed by ${this.killerName(this.report.killedBy)}` : '');
+  }
+
+  /**
+   * The handover has been read: the Council's form goes up over the run, which waits under it as under the shop. Alone only
+   * (overtime.ts `offersOvertime`); the co-op team keeps today's ending.
+   */
+  private offerOvertime(): void {
+    const game = this.game;
+    // A death in the last second of the handover is already on its way to the end screen, with the win on it.
+    if (this.deathClock > 0) return;
+    if (!game || (game.state !== 'playing' && game.state !== 'paused')) {
+      this.fulfilled();
+      return;
+    }
+    this.offering = true;
+    game.setState('paused');
+    this.lockAfter = null;
+    this.ctx.input.releaseLock?.();
+    this.scoreboard.setHeld(false);
+    this.screens.show('overtime');
+    // A player tapping E through the handover must not answer the form with the same finger.
+    this.screens.holdInput(FORM_HOLD);
+    this.ctx.events.emit('overtime:offered', {});
+  }
+
+  /** The form's answer. Accept: the 60 s break and then round 11. Clock out: the run ends as it did before Overtime. */
+  answerOvertime(accepted: boolean): void {
+    if (!this.offering) return;
+    this.offering = false;
+    const host = { events: this.ctx.events, waves: this.ctx.waves as unknown as OvertimeLoop };
+    if (accepted) {
+      this.overtime = true;
+      acceptOvertime(host, null);
+      if (!this.resume()) this.game?.setState('playing');
+      return;
+    }
+    clockOut(host, null);
+    // The ending runs live, as it always has: a short beat under the band, then the end screen.
+    this.screens.show('none');
+    this.game?.setState('playing');
+    this.fulfilled();
   }
 
   /** The Commander is dead and the Council has signed it off. The run ends the way a death does, with a better headline. */
@@ -511,9 +629,12 @@ export class Hud implements HudSystem {
     const game = this.game;
     if (!game) return;
     this.ctx.audio.unlock?.();
+    this.endTouch();
+    this.externalModal = false;
+    this.screens.show('none');
     // The press that chose this button must not also jump or fire on the first frame of the run.
     this.ctx.input.endFrame?.();
-    this.requestLock('run');
+    this.requestLock('run', true);
     // Before the reset, so the score, the HUD and the waves all start the run on the same rules.
     refreshRules();
     game.newRun();
@@ -523,8 +644,11 @@ export class Hud implements HudSystem {
   /** From the pause menu in a mission. The mouse comes back the way it does for a new run. */
   restartCheckpoint(): void {
     this.ctx.audio.unlock?.();
+    this.endTouch();
+    this.externalModal = false;
+    this.screens.show('none');
     this.ctx.input.endFrame?.();
-    this.requestLock('run');
+    this.requestLock('run', true);
     // Co-op: the host's alone, and the whole team goes back with it and is told (net/team.ts).
     const team = this.ctx.coop?.world?.team;
     if (team) team.restartCheckpoint();
@@ -533,21 +657,26 @@ export class Hud implements HudSystem {
   }
 
   /**
-   * From Resume. The game stays paused until the mouse is really back, unless this browser has never given it. False when
-   * the browser will not hand the mouse back without a click or a key.
+   * From Resume or Esc/Close out of a pause/shop/modal screen. Closes the menu immediately and requests pointer lock.
+   * `fromGesture` is true when triggered by a click or non-Esc key (which can wait out Chrome's ~1.25 s post-Esc cooldown),
+   * and false when triggered by Esc/non-gesture (where a browser refusal drops straight to the one-line click/key prompt).
    */
-  resume(): boolean {
+  resume(fromGesture = false): boolean {
     const game = this.game;
     if (!game || game.state !== 'paused') return false;
     this.pauseGuard = 2;
-    // Chrome does not count Esc as a gesture, and after the player's own Esc it wants one to take the mouse back, so a request
-    // from Esc can only fail. Then the menu still goes, as Esc means, and the next click or key resumes (`awaitTouch`). A lock the
-    // page let go itself (a shop opened with E) comes back without one.
-    if (this.lockEverHeld && navigator.userActivation?.isActive === false && this.ctx.input.relockFree !== true) {
+    this.externalModal = false;
+    this.ctx.input.endFrame?.();
+    // Always close the menu immediately so Esc or Resume never leaves a pause/shop screen stuck open.
+    this.screens.show('none');
+    // Chrome and Firefox do not count Esc as a gesture, and after the player's own Esc they want one to take the mouse back.
+    // A lock the page let go itself (a shop opened with E) can come back without one on Chrome; on Firefox an immediate rejection
+    // drops cleanly to `awaitTouch()` on the very next frame.
+    if (!fromGesture && this.lockEverHeld && navigator.userActivation?.isActive === false && this.ctx.input.relockFree !== true) {
       this.awaitTouch();
       return true;
     }
-    this.requestLock('resume');
+    this.requestLock('resume', fromGesture);
     return true;
   }
 
@@ -556,11 +685,21 @@ export class Hud implements HudSystem {
     this.lockAfter = null;
     this.touching = true;
     this.touchArmed = false;
+    this.touchAt = performance.now();
+    if (this.touchTimer !== null) clearTimeout(this.touchTimer);
+    this.touchTimer = setTimeout(() => {
+      this.touchTimer = null;
+      if (this.touching) this.touchArmed = true;
+    }, 0);
     this.screens.show('none');
     this.touchHint.style.display = '';
   }
 
   private endTouch(): void {
+    if (this.touchTimer !== null) {
+      clearTimeout(this.touchTimer);
+      this.touchTimer = null;
+    }
     this.touching = this.touchArmed = false;
     this.touchHint.style.display = 'none';
   }
@@ -573,25 +712,31 @@ export class Hud implements HudSystem {
     if (!game || this.deathClock > 0 || (game.state !== 'playing' && game.state !== 'paused')) return;
     game.setState('paused');
     this.lockAfter = null;
+    this.lockHeld = false;
+    this.externalModal = false;
+    this.endTouch();
     this.ctx.input.releaseLock?.();
     this.scoreboard.setHeld(false);
     if (screen === 'loadout' || screen === 'procurement') this.screens.show(screen);
     else this.screens.shop(screen);
   }
 
-  private setDogfightModal(open: boolean): void {
+  private setDogfightModal(open: boolean, shouldResume = true): void {
     const game = this.game;
     if (!game || this.deathClock > 0) return;
     if (open) {
       if (game.state !== 'playing' && game.state !== 'paused') return;
+      this.externalModal = true;
       game.setState('paused');
       this.lockAfter = null;
       this.lockHeld = false;
+      this.endTouch();
       this.ctx.input.releaseLock?.();
       this.scoreboard.setHeld(false);
       this.screens.show('none');
-    } else if (game.state === 'paused') {
-      this.resume();
+    } else {
+      this.externalModal = false;
+      if (shouldResume && game.state === 'paused') this.resume(false);
     }
   }
 
@@ -619,6 +764,8 @@ export class Hud implements HudSystem {
     game.setState('paused');
     this.lockAfter = null;
     this.lockHeld = false;
+    this.externalModal = false;
+    this.endTouch();
     this.ctx.input.releaseLock?.();
     this.scoreboard.setHeld(false);
     this.screens.showAside('frame', onDone);
@@ -626,10 +773,13 @@ export class Hud implements HudSystem {
 
   pause(): void {
     const game = this.game;
-    // The death beat is already on its way to the game over screen.
-    if (!game || game.state !== 'playing' || this.deathClock > 0) return;
+    // The death beat is already on its way to the game over screen, and external modals own the cursor themselves.
+    if (!game || game.state !== 'playing' || this.deathClock > 0 || this.externalModal) return;
     this.lockAfter = null;
+    this.lockHeld = false;
+    this.endTouch();
     game.setState('paused');
+    this.ctx.input.endFrame?.();
     this.ctx.input.releaseLock?.();
     this.scoreboard.setHeld(false);
     this.screens.show('pause');
@@ -637,6 +787,9 @@ export class Hud implements HudSystem {
 
   quitToMenu(): void {
     this.lockAfter = null;
+    this.lockHeld = false;
+    this.externalModal = false;
+    this.endTouch();
     this.voices.reset();
     this.ctx.input.releaseLock?.();
     // Co-op lands back in its lobby: the host ends the match for everyone, a guest steps out while the others play on.
@@ -653,6 +806,14 @@ export class Hud implements HudSystem {
     this.hud.append(el);
   }
 
+  commanderPages(pages: Page[], done?: () => void): void {
+    this.commander?.say(pages, done);
+  }
+
+  commanderTheatre(b: TheatreBreak): void {
+    this.commander?.theatre(b);
+  }
+
   /**
    * Co-op: the run is over and the team's board is up (net/coopHud.ts). It goes over everything, the mouse is let go for its
    * buttons, and the world stays live under it: the co-op "paused" state releases controls and never stops the clock. No solo
@@ -666,16 +827,20 @@ export class Hud implements HudSystem {
     this.ctx.time.popScale('hud-death');
     this.lockAfter = null;
     this.lockHeld = false;
+    this.externalModal = false;
+    this.endTouch();
     if (game?.state === 'playing') game.setState('paused');
     this.ctx.input.releaseLock?.();
     this.scoreboard.setHeld(false);
     this.screens.show('none');
   }
 
-  private requestLock(after: 'run' | 'resume'): void {
+  private requestLock(after: 'run' | 'resume', retry = true): void {
     this.lockAfter = after;
+    this.lockRetryOnReject = retry;
     this.lockClock = LOCK_RETRY_FOR;
     this.lockRetry = LOCK_RETRY_EVERY;
+    this.lockFailSeen = this.ctx.input.lockFailures ?? 0;
     this.ctx.input.requestLock?.();
   }
 
@@ -684,6 +849,7 @@ export class Hud implements HudSystem {
     const game = this.game;
     if (input.locked === true) {
       this.lockHeld = this.lockEverHeld = true;
+      if (this.touching) this.endTouch();
       if (this.lockAfter === 'resume') game?.setState('playing');
       this.lockAfter = null;
       // A request still in flight when the player paused lands here, and a pause screen with no cursor is a trap.
@@ -693,21 +859,32 @@ export class Hud implements HudSystem {
     if (this.lockHeld) {
       // Esc, Alt-Tab, a closed laptop: however the mouse went, the run stops.
       this.lockHeld = false;
-      this.pause();
+      if (!this.externalModal) this.pause();
     }
     if (!this.lockAfter) return;
+    const failNow = input.lockFailures ?? 0;
+    const rejected = failNow !== this.lockFailSeen;
+    if (rejected) this.lockFailSeen = failNow;
+    // When Esc/modal closed a menu and the browser refused the lock (e.g. Firefox non-gesture Esc or Chrome cooldown),
+    // show the one-line click/key prompt on the very next frame instead of freezing for 1.7 s.
+    if (rejected && this.lockAfter === 'resume' && !this.lockRetryOnReject) {
+      this.lockAfter = null;
+      if (this.lockEverHeld) this.awaitTouch();
+      else game?.setState('playing');
+      return;
+    }
     this.lockClock -= dt;
     this.lockRetry -= dt;
     if (this.lockClock <= 0) {
       const after = this.lockAfter;
       this.lockAfter = null;
-      // A browser that will not hand over the mouse at all still gets a game on the second ask.
-      if (after === 'resume' && !this.lockEverHeld) game?.setState('playing');
-      else {
+      // A browser that will not hand over the mouse at all still gets a game; clicking the canvas re-locks anytime.
+      if (!this.lockEverHeld) {
+        if (after === 'resume') game?.setState('playing');
+      } else {
         // Refused (Chrome's cooldown just after an Esc, or no gesture): wait for the next click or key rather than leave a menu up.
-        this.pause();
-        if (this.lockEverHeld) this.awaitTouch();
-        else this.screens.pauseHint('Click Resume to take the mouse back.');
+        if (after === 'run') this.pause();
+        this.awaitTouch();
       }
       return;
     }
@@ -727,6 +904,9 @@ export class Hud implements HudSystem {
     if (this.ctx.campaign?.redeploy()) return;
     if ((this.ctx.waves as { redeploy?: () => boolean } | undefined)?.redeploy?.()) return;
     this.lockAfter = null;
+    this.lockHeld = false;
+    this.externalModal = false;
+    this.endTouch();
     this.ctx.input.releaseLock?.();
     this.ctx.events.emit('run:end', { score: this.report.score, wave: this.report.wave, kills: this.report.kills });
     game?.setState('gameover');
@@ -734,7 +914,7 @@ export class Hud implements HudSystem {
     this.screens.holdInput(GAME_OVER_HOLD);
     if (this.contractDone) {
       const by = this.screens.el.querySelector('.go-by');
-      if (by) by.textContent = 'Contract fulfilled';
+      if (by) by.textContent = this.overtimeEnd > 0 ? overtimeEndedLine(this.overtimeEnd) : 'Contract fulfilled';
       this.contractDone = false;
     }
   }
@@ -787,7 +967,7 @@ export class Hud implements HudSystem {
     this.vitals.update(s, dt);
     this.arms.update(s, dt);
     this.tach.update(s, dt);
-    this.tally.update(s, dt);
+    this.tally.update(s, dt, this.overtime);
     // The Sandbox: no wave box until Wave Control starts waves (enemies/provingWaves.ts).
     if (PROVING) this.tally.showWaves((ctx.waves as { active?: boolean }).active === true);
     this.combo.update(s, dt);
@@ -808,6 +988,7 @@ export class Hud implements HudSystem {
       dt,
     );
     this.worldLayer.update(dt);
+    this.instinctHud.update(dt);
     this.tagHud.update();
     this.compass.update();
     this.bubbles.update(dt);
@@ -912,5 +1093,9 @@ export class Hud implements HudSystem {
 
   showScreen(screen: ScreenName): void {
     this.screens.show(screen);
+  }
+
+  setInstinct(state: InstinctHudState | null): void {
+    this.instinctHud.setState(state);
   }
 }

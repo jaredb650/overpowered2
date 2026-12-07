@@ -203,6 +203,13 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   howler: { scale: 1.05, neck: [0.090, 0.092], head: [0.093, 0.203, 0.101], neckColor: 0xaab7b5, headColor: 0x64686e },
   lurker: { scale: 1.15, neck: [0.060, 0.062], head: [0.086, 0.213, 0.109], neckColor: 0xe6e9df, headColor: 0xe2e5db },
   turned_bailiff: { scale: 1.04, neck: [0.070, 0.072], head: [0.104, 0.229, 0.115], neckColor: 0x7b7e7e, headColor: 0x474947 },
+  // Endless Humans: Overtime flesh humanoids (ot_item9 is `stumps: 'machine'` and sparks instead).
+  ot_officer: { scale: 1.01, neck: [0.072, 0.074], head: [0.088, 0.214, 0.106], neckColor: 0xa68066, headColor: 0x9b765c },
+  ot_linked: { scale: 1.02, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x1c222c, headColor: 0xd8dfe6, rise: 0.025 },
+  ot_rook: { scale: 0.99, neck: [0.070, 0.072], head: [0.098, 0.216, 0.114], neckColor: 0x565f52, headColor: 0x4b5347, rise: 0.015 },
+  ot_provost_coat: { scale: 1.10, neck: [0.080, 0.082], head: [0.102, 0.222, 0.116], neckColor: 0x4b5563, headColor: 0xe2e8ee, rise: 0.035 },
+  ot_provost_tunic: { scale: 1.10, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x212733, headColor: 0xe2e8ee, rise: 0.025 },
+  ot_mp: { scale: 1.06, neck: [0.084, 0.086], head: [0.098, 0.216, 0.112], neckColor: 0x28303c, headColor: 0x191e26, rise: 0.035 },
 };
 
 /** The fit for an archetype. One with no entry gets the Trooper's proportions at `scale`. */

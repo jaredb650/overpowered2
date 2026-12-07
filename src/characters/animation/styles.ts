@@ -50,4 +50,12 @@ export const STYLES: Record<string, MoveStyle> = {
   lurker: { ...base, hunch: 0.85, gazeLift: 1.2, crouch: 0.72, stance: 1.1, armsOut: 0.45, cadence: 1.3, bounce: 0.6, twitch: 0.25 },
   turned_bailiff: { ...base, hunch: 0.18, crouch: 0.93, stance: 1.02, armsOut: 0.2, cadence: 0.95, bounce: 0.85, twitch: 0.35 },
   misprint: { ...base, hunch: 0.34, crouch: 0.94, stance: 1.45, armsOut: 0.65, cadence: 0.8, bounce: 1.1, twitch: 0.25, armLift: 0.15 },
+  // Endless Humans: Overtime movement character.
+  ot_officer: { ...base, hunch: 0.03, gazeLift: 0.7, crouch: 0.985, stance: 0.96, armsOut: 0.16, cadence: 0.98, bounce: 0.65 },
+  ot_item9: { ...base, hunch: 0.14, gazeLift: 1.05, crouch: 0.94, stance: 1.28, armsOut: 0.38, cadence: 0.76, bounce: 0.62 },
+  ot_linked: { ...base, hunch: 0.10, crouch: 0.94, stance: 0.98, armsOut: 0.20, cadence: 1.06, bounce: 0.82 },
+  ot_rook: { ...base, hunch: 0.10, crouch: 0.95, stance: 0.92, armsOut: 0.18, cadence: 1.08, bounce: 0.88 },
+  ot_provost_coat: { ...base, hunch: 0.02, gazeLift: 0.6, crouch: 0.99, stance: 1.06, armsOut: 0.20, cadence: 0.88, bounce: 0.52 },
+  ot_provost_tunic: { ...base, hunch: 0.04, gazeLift: 0.7, crouch: 0.98, stance: 1.08, armsOut: 0.24, cadence: 0.96, bounce: 0.62 },
+  ot_mp: { ...base, hunch: 0.14, crouch: 0.93, stance: 1.20, armsOut: 0.28, cadence: 0.90, bounce: 0.85 },
 };

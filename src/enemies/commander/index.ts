@@ -36,6 +36,7 @@ import type { CrowdPlayer, JamState, Note } from '../outpost/crowd';
 import type { Soldier } from '../outpost/soldier';
 import { soldierOf } from '../outpost/soldier';
 import type { Door } from '../outpost/squad';
+import { ACCEPT_BREAK_SECONDS } from '../outpost/overtime/plan';
 import { ADAPTATIONS, FINAL_WAVE, phaseOf, TRICKS, type AdaptationId, type Phase, type TrickId } from './adaptations';
 import { Barricades } from './barricades';
 import { Books } from './books';
@@ -54,13 +55,14 @@ import { Smoke } from './smoke';
 import type { StyleTracker } from './tracker';
 import { Traps } from './traps';
 import { unitOf, Units } from './units';
+import { bladeNotShot } from '../../weapons/bayonet';
 
 /** Seconds between looks at the player. A habit is not a frame-rate thing. */
 const WATCH_EVERY = 0.25;
 /** Seconds the box may hold the next wave for, at the most. */
 const BRIEFING_SECONDS = 14;
-/** Long enough for his last words and the Council's receipt, and never reached. */
-const RUN_OVER = 60;
+/** After his death: long enough for his last words, the receipt and the Overtime handover, and the break an accepted Overtime starts with. */
+const RUN_OVER = ACCEPT_BREAK_SECONDS;
 /** Skipped, this is what is left of the break. */
 const AFTER_SKIP = 3;
 /** Men over the wave's strength a Commander may field. Past this, ordinary squads stay home. */
@@ -168,6 +170,8 @@ export class Commander {
     const { events } = ctx;
     this.jam.init();
     events.on('weapon:fired', f => {
+      // A bayonet's stab or charge is not a shot (weapons/bayonet.ts).
+      if (bladeNotShot(f)) return;
       this.tracker.shot(f.weapon, f.origin.x, f.origin.z);
       // A blade or a club reaches nothing, and a rocket or a Quiver missile arrives as a blast, not along the crosshair.
       if (!isMelee(f.weapon) && f.weapon !== 'rocket' && f.weapon !== 'quiver') this.devices.onShot(f.origin, f.dir);
@@ -319,8 +323,9 @@ export class Commander {
    */
   intermission(wave: number, base: number, inFight = false): number {
     if (this.disabled) return base;
-    // Nothing comes after the last wave. The box is already saying goodbye.
-    if (this.person.dead) return RUN_OVER;
+    // Nothing of his comes after the last wave. The box is saying goodbye, then offering Overtime (ui/commander/overtime.ts), and
+    // the break it runs in is the 60 s an accepted Overtime starts with. Overtime's own breaks are the ordinary ones.
+    if (this.person.dead) return wave <= FINAL_WAVE ? RUN_OVER : base;
     // Co-op: every player's round is closed, and a player who has left takes their habits along.
     const crowd = this.o.crowd?.players();
     if (crowd) this.books.keep(new Set(crowd.map(p => p.id)));
@@ -587,7 +592,7 @@ export class Commander {
     _a.y += 0.5;
     _b.set(rand(-4, 4), 42, rand(-4, 4));
     ctx.combat.spawnProjectile({
-      origin: _a, velocity: _b, kind: 'rocket', team: 'enemy', damage: 0, source: 'manpads', gravity: 0, lifetime: 1.6, trail: 'smoke',
+      origin: _a, velocity: _b, kind: 'rocket', team: 'enemy', damage: 0, source: 'manpads', gravity: 0, lifetime: 1.6, trail: 'smoke', shooter: u.s.e,
     });
     ctx.audio.play('enemy_rocket_fire', { position: _a, volume: 1 });
     // A teammate's (co-op): their own game brings it down, told by the host.

@@ -46,7 +46,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'vehicle', 'driveable', 'tiamat', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -79,9 +79,19 @@ export class Lab {
     const actions: PanelActions = {
       changed: () => this.changed(),
       spawn: n => this.spawn(n),
+      flameTrooper: () => this.spawner.flameTrooper(this.settings.ai),
+      airLiaison: () => this.spawner.airLiaison(this.settings.ai),
+      linkedPair: () => { this.linkedPair(); },
       vehicle: kind => this.spawner.vehicle(kind, this.settings.ai),
+      tankDrop: () => { this.spawner.tankDrop(); },
       driveable: id => this.spawner.driveable(id),
       tiamat: () => this.spawner.tiamat(),
+      optic: () => this.spawner.optic(this.settings.ai),
+      moraleOfficer: () => { this.spawner.moraleOfficer(this.settings.ai); },
+      weaponsTeam: () => this.spawner.weaponsTeam(this.settings.ai),
+      item9: () => { this.item9(); },
+      capturedFrame: () => { this.spawner.capturedFrame(this.settings.ai); },
+      provostMarshal: () => { this.spawner.provostMarshal(this.settings.ai); },
       emplacement: () => this.spawner.emplacement(),
       wall: () => this.spawner.wall(),
       killAll: () => this.spawner.killAll(),
@@ -168,8 +178,8 @@ export class Lab {
       }
     });
     window.addEventListener('keydown', e => this.onKey(e), true);
-    document.getElementById('game')!.addEventListener('mousedown', () => {
-      if (!this.opened && !ctx.input.locked && game.state === 'playing') ctx.input.requestLock();
+    document.getElementById('game')!.addEventListener('mousedown', e => {
+      if (e.button === 0 && !e.defaultPrevented && !this.opened && !ctx.input.locked && game.state === 'playing') ctx.input.requestLock();
     });
     requestAnimationFrame(this.frame);
   }
@@ -347,6 +357,16 @@ export class Lab {
     return this.spawner.atCrosshair(this.settings.spawn, this.settings.ai, count);
   }
 
+  /** Spawns two matching troopers linked on one nerve circuit at the crosshair (or at `at`). */
+  linkedPair(at?: THREE.Vector3) {
+    return this.spawner.linkedPair(this.settings.ai, at);
+  }
+
+  /** Spawns Item 9, the Overtime cyborg, at the crosshair (or at `at`). */
+  item9(at?: THREE.Vector3) {
+    return this.spawner.item9(this.settings.ai, at);
+  }
+
   togglePause(): void {
     this.paused = !this.paused;
     this.panel.syncTime(this.paused);
@@ -373,8 +393,12 @@ export class Lab {
       return;
     }
     if (e.code === 'Escape' && this.opened) {
-      e.stopPropagation();
-      this.setOpen(false);
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) {
+        this.setOpen(false);
+        this.ctx.input.endFrame?.();
+      }
       return;
     }
     if (this.opened && this.game.state !== 'playing') {
@@ -440,6 +464,8 @@ export class Lab {
         if (ctx.weapons.grenades < GRENADE_FLOOR) ctx.weapons.addGrenades(GRENADE_FLOOR);
       }
       holdReserves(settings, ctx.weapons);
+      this.spawner.updateTankDrops(ctx.time.dt);
+      this.spawner.update(ctx.time.dt);
     }
     if (ctx.input.locked) this.tookMouse = false;
     this.overlay.update(settings.overlay);
@@ -452,6 +478,14 @@ export class Lab {
 export function createLab(ctx: Ctx, game: Game): Lab {
   const lab = new Lab(ctx, game);
   (window as unknown as { __lab: Lab }).__lab = lab;
+  (window as unknown as { __tankDrop: unknown }).__tankDrop = {
+    trigger: (padIndex?: number) => lab.spawner.tankDrop(padIndex),
+    shootCanopy: (index: number, amount = 200, dropId?: number) =>
+      lab.spawner.tankDropSystem()?.damageCanopy(index, amount, dropId) ?? false,
+    snapshots: () => lab.spawner.tankDropSystem()?.getSnapshots() ?? [],
+    tank: (dropId?: number) => lab.spawner.tankDropSystem()?.getTank(dropId) ?? null,
+    reset: () => lab.spawner.tankDropSystem()?.reset(),
+  };
   return lab;
 }
 

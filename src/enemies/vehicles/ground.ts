@@ -45,6 +45,14 @@ export interface GroundOrder {
   maxHostile?: number;
   /** When true, dismounting/spilling/writing-off passengers decrements `manager.queued` for endless waves. */
   waveQueued?: boolean;
+  /** Keeps the vehicle planted where it landed: never drives, never shuffles, keeps `order.y` (resting on a drop pallet). */
+  stationary?: boolean;
+  /** Seconds after spawn before main gun and roof gun begin engaging (e.g. canopy cut-away delay). */
+  dormantFor?: number;
+  /** Custom minimum main-gun pitch (radians) for elevated stationary pads such as a car park roof. */
+  gunMin?: number;
+  /** Suppresses the default generic airInbound radio call when a scripted arrival exchange owns the net. */
+  silentSpawn?: boolean;
 }
 
 /** Seconds between looks at the player, and between readings of the ground. */
@@ -152,22 +160,31 @@ export class GroundVehicle extends Vehicle {
   private turretJammed = false;
   /** A round in the turret ring: the main gun no longer turns. The roof gun still does. */
   private gunLocked = false;
+  private dormantFor: number;
   private readonly smoke: EmitterHandle[] = [];
   private readonly tankSpeaker: AirSpeaker | null;
 
   constructor(sys: VehicleSystem, override readonly def: GroundDef, private readonly model: GroundModel, private readonly order: GroundOrder) {
     super(sys, def, order.tag);
-    this.tankSpeaker = def.kind === 'tank' && !order.parked ? makeAirSpeaker('tank') : null;
+    this.dormantFor = Math.max(0, order.dormantFor ?? 0);
+    this.tankSpeaker = def.kind === 'tank' && !order.parked && !order.silentSpawn ? makeAirSpeaker('tank') : null;
     this.y = order.y;
     this.drive = new Driver(def.drive);
     const first = order.route[0] ?? { x: order.x, z: order.z + 1 };
     const second = order.route.find(p => Math.hypot(p.x - order.x, p.z - order.z) > 1) ?? first;
     const heading = Math.atan2(second.x - order.x, second.z - order.z);
-    this.outward = heading;
-    this.drive.begin(order.x, order.z, order.holds ? heading + Math.PI : heading, order.route);
-    if (order.holds) {
-      this.drive.reversing = true;
-      if (!Number.isNaN(order.holdYaw)) this.drive.face(order.holdYaw);
+    if (order.stationary) {
+      const startYaw = !Number.isNaN(order.holdYaw) ? order.holdYaw : heading;
+      this.outward = startYaw;
+      this.drive.begin(order.x, order.z, startYaw, []);
+      this.drive.halt();
+    } else {
+      this.outward = heading;
+      this.drive.begin(order.x, order.z, order.holds ? heading + Math.PI : heading, order.route);
+      if (order.holds) {
+        this.drive.reversing = true;
+        if (!Number.isNaN(order.holdYaw)) this.drive.face(order.holdYaw);
+      }
     }
     this.shuffleIn = rand(SHUFFLE_EVERY[0], SHUFFLE_EVERY[1]);
     this.crew = new Crew(sys, order.crew, order.crewTag, order.maxHostile, order.waveQueued);
@@ -186,8 +203,8 @@ export class GroundVehicle extends Vehicle {
   private fitGun(): Mount {
     const { sys, def } = this;
     const gun = sys.guns.get(PINTLE_GUN);
-    const mount = new Mount(sys.ctx, def.mount, gun, `${def.kind}_gun`, 'mounted_gun', def.kind === 'tank' ? 1.1 : 1);
-    mount.snap(this.drive.yaw + Math.PI, 0);
+    const mount = new Mount(sys.ctx, def.mount, gun, `${def.kind}_gun`, 'mounted_gun', def.kind === 'tank' ? 1.1 : 1, this);
+    mount.snap(this.order.stationary ? this.drive.yaw : this.drive.yaw + Math.PI, 0);
     return mount;
   }
 
@@ -271,8 +288,71 @@ export class GroundVehicle extends Vehicle {
 
   /** True while the vehicle is intact, mobile, and not crippled by lost tracks or coasting fire. */
   get canDrive(): boolean {
-    return this.alive && !this.retired && !this.order.parked && !this.drive.coasting
+    return this.alive && !this.retired && !this.order.parked && !this.order.stationary && !this.drive.coasting
       && !this.broken('trackLeft') && !this.broken('trackRight');
+  }
+
+  /** Remaining seconds before a dropped stationary vehicle activates its weapons. */
+  get dormantLeft(): number {
+    return this.dormantFor;
+  }
+
+  /** True when the engine deck is burning (engine-fire damage or 1-canopy-shot hard landing). */
+  get isEngineOnFire(): boolean {
+    return this.engineFire;
+  }
+
+  /** Count of thrown/broken tracks (0, 1, or 2). */
+  get tracksBroken(): number {
+    return (this.broken('trackLeft') ? 1 : 0) + (this.broken('trackRight') ? 1 : 0);
+  }
+
+  getGunPitch(): number {
+    return this.gunPitch;
+  }
+
+  getTurretYaw(): number {
+    return this.turretYaw;
+  }
+
+  getMuzzle(out: THREE.Vector3): THREE.Vector3 {
+    return this.muzzle(out);
+  }
+
+  /** Ignites the engine deck (used when a parachute-dropped tank lands hard with 1 canopy shot). */
+  igniteEngine(point?: THREE.Vector3): void {
+    if (!this.alive || this.engineFire) return;
+    const at = point ?? this.position;
+    const part = this.parts.find(p => p.def.id === 'engine');
+    if (part) {
+      part.pool = 0;
+      part.broken = true;
+      this.broke(part, at);
+    } else {
+      this.engineFire = true;
+      this.drive.limit = ENGINE_FIRE_SPEED;
+    }
+  }
+
+  /** Throws a track off (used when a parachute-dropped tank lands hard with 2 canopies shot). */
+  loseTrack(side: 'left' | 'right', point?: THREE.Vector3): void {
+    if (!this.alive) return;
+    const id = side === 'left' ? 'trackLeft' : 'trackRight';
+    if (this.broken(id)) return;
+    const at = point ?? this.position;
+    const part = this.parts.find(p => p.def.id === id);
+    if (part) {
+      part.pool = 0;
+      part.broken = true;
+      this.broke(part, at);
+    }
+  }
+
+  /** Destroys this tank immediately into a burning wreck on impact (3 canopies shot). Caller owns score/feed. */
+  wreckOnImpact(point?: THREE.Vector3): void {
+    if (!this.alive) return;
+    this.health = 0;
+    this.destroy('', point ?? this.position);
   }
 
   /** Hit head-on by a charging Distraint Frame: shakes the hull and knocks the gunner off his lay. */
@@ -286,19 +366,28 @@ export class GroundVehicle extends Vehicle {
   update(dt: number): void {
     const { drive, order } = this;
     if (!this.alive) return;
+    if (this.dormantFor > 0) this.dormantFor = Math.max(0, this.dormantFor - dt);
     if (this.fireLeft >= 0) this.burn(dt);
     if (this.engineFire) this.take(ENGINE_FIRE_BLEED * dt, null, this.source, this.position);
     if (!this.alive) return;
     if (order.parked && this.placed && Math.abs(drive.speed) <= 0.01 && Math.abs(drive.pitch) <= 0.001 && Math.abs(drive.roll) <= 0.001) return;
     this.look(dt);
-    drive.sidestep(this.dodge, dt);
-    drive.update(dt, this.clear);
+    if (!order.stationary) {
+      drive.sidestep(this.dodge, dt);
+      drive.update(dt, this.clear);
+    }
     this.pose(dt);
     this.moved();
     if (order.parked) return;
-    this.ramStructures(dt);
-    if (this.def.cannon) this.mainGun(dt, this.def.cannon);
-    this.roofGun(dt);
+    if (!order.stationary) this.ramStructures(dt);
+    if (this.dormantFor <= 0) {
+      if (this.def.cannon) this.mainGun(dt, this.def.cannon);
+      this.roofGun(dt);
+    } else if (this.mount) {
+      this.pivot(_pivot);
+      this.mount.idle(dt, _pivot);
+      this.placeRider();
+    }
     this.disembark(dt);
     this.shuffle(dt);
     this.bump(dt);
@@ -337,7 +426,7 @@ export class GroundVehicle extends Vehicle {
     this.lookIn -= dt;
     if (this.lookIn > 0) return;
     this.lookIn = LOOK_EVERY;
-    if (this.order.parked) {
+    if (this.order.parked || this.dormantFor > 0) {
       this.sees = false;
       this.currentTarget = null;
       return;
@@ -365,12 +454,14 @@ export class GroundVehicle extends Vehicle {
 
   private pose(dt: number): void {
     const { drive, model, def } = this;
-    this.groundIn -= dt;
-    if (this.groundIn <= 0) {
-      this.groundIn = GROUND_EVERY;
-      const ground = this.sys.ctx.world.nav.groundHeight(drive.x, this.y + 1.2, drive.z);
-      // Anything far above the wheels is its own roof, read through a gap in the nav.
-      if (!Number.isNaN(ground) && ground < this.y + 1.5) this.y = dt > 0 ? damp(this.y, ground, 9, GROUND_EVERY) : ground;
+    if (!this.order.stationary) {
+      this.groundIn -= dt;
+      if (this.groundIn <= 0) {
+        this.groundIn = GROUND_EVERY;
+        const ground = this.sys.ctx.world.nav.groundHeight(drive.x, this.y + 1.2, drive.z);
+        // Anything far above the wheels is its own roof, read through a gap in the nav.
+        if (!Number.isNaN(ground) && ground < this.y + 1.5) this.y = dt > 0 ? damp(this.y, ground, 9, GROUND_EVERY) : ground;
+      }
     }
     model.root.position.set(drive.x, this.y, drive.z);
     model.root.rotation.set(0, drive.yaw, 0);
@@ -429,7 +520,8 @@ export class GroundVehicle extends Vehicle {
       const rate = c.traverse * (this.turretJammed ? TURRET_JAM : 1) * dt;
       this.turretYaw = wrapAngle(this.turretYaw + clamp(error, -rate, rate));
       const flat = Math.hypot(this.layAt.x - _pivot.x, this.layAt.z - _pivot.z);
-      const lift = clamp(Math.atan2(this.layAt.y - _pivot.y - TRUNNION[1], flat), GUN_MIN, GUN_MAX);
+      const gunMin = this.order.gunMin ?? GUN_MIN;
+      const lift = clamp(Math.atan2(this.layAt.y - _pivot.y - TRUNNION[1], flat), gunMin, GUN_MAX);
       this.gunPitch += clamp(lift - this.gunPitch, -c.elevate * dt, c.elevate * dt);
     } else if (this.order.holds) {
       this.turretYaw = dampAngle(this.turretYaw, wrapAngle(this.outward - drive.yaw), 0.5, dt);
@@ -515,6 +607,7 @@ export class GroundVehicle extends Vehicle {
     SHELL.explosion!.kind = allied ? 'rocket' : 'enemy';
     SHELL.explosion!.playerPush = allied ? 0 : 20;
     SHELL.explosion!.selfDamage = allied ? 0 : undefined;
+    SHELL.shooter = allied ? null : this;
     combat.spawnProjectile(SHELL);
     // Deliver shell splash to friendly ground troops and AI armor on arrival (not when it is on their side).
     const travel = _muzzle.distanceTo(this.layAt) / Math.max(1, c.speed);
@@ -584,7 +677,7 @@ export class GroundVehicle extends Vehicle {
 
   private shuffle(dt: number): void {
     const { drive, def, order } = this;
-    if (!def.cannon || order.holds || !drive.done || this.broken('trackLeft') || this.broken('trackRight')) return;
+    if (!def.cannon || order.holds || order.stationary || !drive.done || this.broken('trackLeft') || this.broken('trackRight')) return;
     if (this.stage === 'laying') return;
     this.shuffleIn -= dt;
     if (this.shuffleIn > 0) return;

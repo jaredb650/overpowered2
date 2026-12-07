@@ -29,11 +29,16 @@ import type { CharacterInstance, Ctx } from '../core/contracts';
 import { clamp, rand } from '../core/math';
 import { DevFlags } from '../core/devflags';
 import type { BloodField } from './blood';
+import { CutBleedTuning } from './cutBleed';
+import { GearBlood, type BloodGearInfo, type GearSlot } from './gearBlood';
+import type { PourField } from './pour';
 import type { SpurtField } from './spurt';
 
 export const SurfaceBloodTuning = {
   maxBodies: BLOOD_MAP_LAYERS,
   maxEmittersPerBody: 6,
+  /** Hard global cap across all bleeding bodies combined. */
+  maxEmittersTotal: 48,
   maxDroplets: 192,
   /** Maximum triangle crossings a single droplet may traverse in one frame. */
   maxCrossingsPerStep: 4,
@@ -148,12 +153,12 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.014,
     maxRadius: 0.06,
     growPerSec: 0.005,
-    dropEvery: [1.1, 1.9],
-    dropSpeed: [0.09, 0.15],
-    dropWidth: [0.75, 1.0],
-    dropVolume: [0.9, 1.2],
-    collarAmount: 0.78,
-    fresh: 0.7,
+    dropEvery: [0.70, 1.20],
+    dropSpeed: [0.14, 0.22],
+    dropWidth: [1.25, 1.65],
+    dropVolume: [0.95, 1.25],
+    collarAmount: 0.82,
+    fresh: 0.88,
     duration: [10, 16],
     spurtPower: 0,
   },
@@ -161,12 +166,12 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.022,
     maxRadius: 0.12,
     growPerSec: 0.009,
-    dropEvery: [0.45, 0.8],
-    dropSpeed: [0.11, 0.19],
-    dropWidth: [0.8, 1.15],
-    dropVolume: [1.3, 1.8],
-    collarAmount: 0.9,
-    fresh: 0.85,
+    dropEvery: [0.42, 0.72],
+    dropSpeed: [0.18, 0.28],
+    dropWidth: [1.50, 1.95],
+    dropVolume: [1.35, 1.85],
+    collarAmount: 0.92,
+    fresh: 0.94,
     duration: [18, 28],
     spurtPower: 0,
   },
@@ -174,10 +179,10 @@ const FLOW_TIERS: Record<BloodTier, TierSpec> = {
     initRadius: 0.035,
     maxRadius: 0.2,
     growPerSec: 0.02,
-    dropEvery: [0.2, 0.34],
-    dropSpeed: [0.15, 0.26],
-    dropWidth: [0.95, 1.35],
-    dropVolume: [1.6, 2.2],
+    dropEvery: [0.22, 0.36],
+    dropSpeed: [0.22, 0.34],
+    dropWidth: [1.75, 2.25],
+    dropVolume: [1.65, 2.25],
     collarAmount: 0.98,
     fresh: 1.0,
     duration: [16, 26],
@@ -204,6 +209,17 @@ export interface BleedWoundOptions {
   spurtPower?: number;
   /** Set false to suppress the 3D hose spurt even on Tier 3 (e.g. when startStump already started one). */
   withSpurt?: boolean;
+  /**
+   * The soak round a new wound, as a share of its tier's (default 1): under 1 for a wound whose blood should read as streaks
+   * running from it more than a stain round it (the katana's stab hole and gash).
+   */
+  soak?: number;
+  /**
+   * The farthest its soak may ever reach from the wound, metres (0 or absent: no limit of its own). A body that has bled a
+   * lot does not spread it further, and the stain stays this tight however many wounds land near it: the katana's gash and
+   * stab hole (owner, 2026-12-06: a broad soak over his chest hid the cuts). A plain wound landing on it lifts the limit.
+   */
+  soakMost?: number;
 }
 
 /** Structural view of `Character` internals needed by the surface walker without circular imports. */
@@ -230,6 +246,8 @@ interface BleedEmitter {
   zone: string;
   soakRadius: number;
   maxRadius: number;
+  /** `BleedWoundOptions.soakMost`: the soak never spreads past this (0: no limit of its own). */
+  soakMost: number;
   growPerSec: number;
   collarAmount: number;
   fresh: number;
@@ -267,11 +285,28 @@ interface BodyTrack {
   sentActive: number;
   sentSoak: number;
   readonly emitters: BleedEmitter[];
+  /** Separate kit over the body (a front plate with `userData.bloodGear`): blood painted under its face shows on it. */
+  readonly gear: GearRef[];
+  gearCount: number;
 }
+
+/** A piece of kit over a tracked body: its mesh on bone `bone`, its face, and its blood map once it has blood. */
+interface GearRef {
+  mesh: THREE.Mesh | null;
+  bone: number;
+  info: BloodGearInfo;
+  slot: GearSlot | null;
+  /** Bone space to the plate's own space, as it hangs now (recomputed each walk). */
+  readonly inv: THREE.Matrix4;
+}
+
+/** Most pieces of kit a body's blood paints on. */
+const MAX_GEAR = 2;
 
 interface SurfaceDroplet {
   active: boolean;
   bodyIdx: number;
+  tier: BloodTier;
   tri: number;
   prevTri: number;
   b0: number;
@@ -288,12 +323,15 @@ interface SurfaceDroplet {
   detachedDropSize: number;
   /** Age at which it last let a drop fall off a lip. */
   dripAt: number;
+  /** 1 while it runs under a plate's face (painted on the plate), else 0; and how many steps it ran on one. */
+  onGear: number;
+  gearSteps: number;
 }
 
 function makeEmitter(): BleedEmitter {
   return {
     active: false, bone: 0, tri: -1, bx: 0, by: 0, bz: 0,
-    tier: 1, zone: '', soakRadius: 0, maxRadius: 0, growPerSec: 0,
+    tier: 1, zone: '', soakRadius: 0, maxRadius: 0, soakMost: 0, growPerSec: 0,
     collarAmount: 0, fresh: 0, started: 0, ends: 0, nextDrop: 0, nextSoak: 0, collarDone: false,
     held: false, spurtId: -1, baseSpurtPower: 0, paintedR: 0, pgx: 0, pgy: -1, pgz: 0,
   };
@@ -310,6 +348,7 @@ function resetEmitter(em: BleedEmitter): void {
   em.zone = '';
   em.soakRadius = 0;
   em.maxRadius = 0;
+  em.soakMost = 0;
   em.growPerSec = 0;
   em.collarAmount = 0;
   em.fresh = 0;
@@ -333,13 +372,127 @@ function makeBody(): BodyTrack {
     layer: -1, soakLevel: 0, lastSoakAt: -10, nextDribbleAt: 0, nextSquishAt: -10, dead: false, bled: 0, near: true,
     sentLayer: -1, sentActive: -1, sentSoak: -1,
     emitters: Array.from({ length: SurfaceBloodTuning.maxEmittersPerBody }, makeEmitter),
+    gear: Array.from({ length: MAX_GEAR }, () => ({ mesh: null, bone: 0, info: { w: 0, h: 0, depth: 0 }, slot: null, inv: new THREE.Matrix4() })),
+    gearCount: 0,
   };
 }
 
 function makeDroplet(): SurfaceDroplet {
   return {
-    active: false, bodyIdx: -1, tri: -1, prevTri: -1,
+    active: false, bodyIdx: -1, tier: 1, tri: -1, prevTri: -1,
     b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.5, fresh: 1,
+    wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1, onGear: 0, gearSteps: 0,
+  };
+}
+
+/** Structural view of `Half` (`gore/sliced.ts`) for cut-edge surface blood tracking without circular imports. */
+export interface SliceHalfHost {
+  readonly mesh: THREE.Mesh;
+  readonly side: {
+    readonly geometry: THREE.BufferGeometry;
+    readonly origin: THREE.Vector3;
+    readonly min: THREE.Vector3;
+    readonly max: THREE.Vector3;
+  };
+  readonly rag: { readonly active: boolean } | null;
+  readonly ragRoot: THREE.Group | null;
+  readonly ragBones: THREE.Bone[] | null;
+  readonly splitAt: number;
+  readonly sinking: number;
+  readonly vapor: number;
+  readonly scrap: boolean;
+  readonly dry: boolean;
+  setBloodLayer(layer: number): void;
+}
+
+const MAX_SLICE_TRACKS = 8;
+const MAX_SLICE_HALVES = 10;
+const MAX_SLICE_EMITTERS = 28;
+const MAX_SLICE_BONES = 48;
+const MAX_SLICE_DROPLETS = 96;
+
+interface SliceEdgeEmitter {
+  active: boolean;
+  halfIdx: number;
+  bone: number;
+  tri: number;
+  bx: number;
+  by: number;
+  bz: number;
+  startDelay: number;
+  duration: number;
+  soaked: boolean;
+  nextDrop: number;
+}
+
+interface SliceTrack {
+  active: boolean;
+  readonly token: object;
+  mesh: WalkMesh | null;
+  bindPositions: readonly THREE.Vector3[] | null;
+  rigBones: readonly { readonly parent: number }[] | null;
+  layer: number;
+  born: number;
+  boneCount: number;
+  halfCount: number;
+  readonly halves: (SliceHalfHost | null)[];
+  readonly boneCutMat: THREE.Matrix4[];
+  readonly boneCutInv: THREE.Matrix4[];
+  readonly boneCutQuat: THREE.Quaternion[];
+  readonly emitters: SliceEdgeEmitter[];
+}
+
+interface SliceDroplet {
+  active: boolean;
+  trackIdx: number;
+  halfIdx: number;
+  tri: number;
+  prevTri: number;
+  b0: number;
+  b1: number;
+  b2: number;
+  volume: number;
+  speed: number;
+  width: number;
+  fresh: number;
+  wobble: number;
+  stuck: number;
+  age: number;
+  maxAge: number;
+  detachedDropSize: number;
+  dripAt: number;
+}
+
+function makeSliceEmitter(): SliceEdgeEmitter {
+  return {
+    active: false, halfIdx: -1, bone: 0, tri: -1, bx: 0, by: 0, bz: 0,
+    startDelay: CutBleedTuning.edgeRunDelay, duration: 5, soaked: false, nextDrop: 0,
+  };
+}
+
+function makeSliceTrack(): SliceTrack {
+  return {
+    active: false,
+    token: {},
+    mesh: null,
+    bindPositions: null,
+    rigBones: null,
+    layer: -1,
+    born: 0,
+    boneCount: 0,
+    halfCount: 0,
+    halves: Array.from({ length: MAX_SLICE_HALVES }, () => null),
+    boneCutMat: Array.from({ length: MAX_SLICE_BONES }, () => new THREE.Matrix4()),
+    boneCutInv: Array.from({ length: MAX_SLICE_BONES }, () => new THREE.Matrix4()),
+    boneCutQuat: Array.from({ length: MAX_SLICE_BONES }, () => new THREE.Quaternion()),
+    emitters: Array.from({ length: MAX_SLICE_EMITTERS }, makeSliceEmitter),
+  };
+}
+
+function makeSliceDroplet(): SliceDroplet {
+  return {
+    active: false, trackIdx: -1, halfIdx: -1, tri: -1, prevTri: -1,
+    b0: 0, b1: 0, b2: 0, volume: 0, speed: 0, width: 1.2, fresh: 1,
     wobble: 0, stuck: 0, age: 0, maxAge: 0, detachedDropSize: 1, dripAt: -1,
   };
 }
@@ -354,12 +507,31 @@ const _worldVel = new THREE.Vector3();
 const _bary = new Float32Array(3);
 const _nbary = new Float32Array(3);
 const _soak: SoakShape = { radius: 0, amount: 0, fresh: 0, gx: 0, gy: -1, gz: 0, stretch: 0 };
+const _ga = new THREE.Vector3();
+const _gb = new THREE.Vector3();
+const _gq = new THREE.Quaternion();
+const _invBoneMat = new THREE.Matrix4();
+const _dribbleOpts = { position: _worldPos, volume: 0.62, pitchJitter: 0.08 };
+const _splashOpts = { position: _worldPos, volume: 0.42, pitch: 1.15, delay: 0.18 };
+const _squishOpts = { position: _worldPos, volume: 0.48, pitchJitter: 0.12 };
+const _sv = new THREE.Vector3();
+const _sv2 = new THREE.Vector3();
+const _sv3 = new THREE.Vector3();
+const _ss = new THREE.Vector3();
+const _sq = new THREE.Quaternion();
+const _rimPicked = new Float32Array(MAX_SLICE_EMITTERS * 3);
 
 export class SurfaceBloodField {
   private readonly bodies: BodyTrack[] = Array.from({ length: SurfaceBloodTuning.maxBodies }, makeBody);
   private readonly byChar = new Map<object, number>();
   private readonly droplets: SurfaceDroplet[] = Array.from({ length: SurfaceBloodTuning.maxDroplets }, makeDroplet);
   private dropCursor = 0;
+  private readonly sliceTracks: SliceTrack[] = Array.from({ length: MAX_SLICE_TRACKS }, makeSliceTrack);
+  private readonly bySliceToken = new Map<object, number>();
+  private readonly sliceDroplets: SliceDroplet[] = Array.from({ length: MAX_SLICE_DROPLETS }, makeSliceDroplet);
+  private sliceDropCursor = 0;
+  private activeSliceTracks = 0;
+  private sliceRng = 0x51a7e9c3;
   private pool: BloodSurfacePool | null = null;
   private poolWired = false;
   private lastWoundAudioAt = -10;
@@ -370,21 +542,26 @@ export class SurfaceBloodField {
   private soaksLeft = 0;
   private rankAt = -10;
   private readonly bodyDropCount = new Int16Array(SurfaceBloodTuning.maxBodies);
+  /** Blood on separate kit over the bodies (front plates): `gearBlood.ts`. */
+  readonly gear: GearBlood;
 
   /** Counters for unit tests and diagnostics. */
   dropletsSpawned = 0;
   dropletsDetached = 0;
   spurtsStarted = 0;
+  sliceDropletsSpawned = 0;
   /** Why droplets ended (diagnostics): fell off a lip, ran off an open hem, a crease, pooled, dried up. */
-  readonly ends = { lip: 0, hem: 0, crease: 0, pooled: 0, spent: 0, lipDrips: 0, caught: 0 };
+  readonly ends = { lip: 0, hem: 0, crease: 0, pooled: 0, spent: 0, lipDrips: 0, caught: 0, gearDrips: 0 };
 
   constructor(
     private readonly ctx: Ctx,
     private readonly blood: BloodField,
     private readonly spurts: SpurtField,
     overridePool: BloodSurfacePool | null = null,
+    private readonly pours: PourField | null = null,
   ) {
     this.pool = overridePool;
+    this.gear = new GearBlood(ctx);
   }
 
   /** Lazily resolves the shared `BloodSurfacePool` from `CharacterLibraryImpl` or a character's `ArchetypeData`. */
@@ -402,8 +579,12 @@ export class SurfaceBloodField {
 
   private onLayerEvicted(owner: object): void {
     const idx = this.byChar.get(owner);
-    if (idx === undefined) return;
-    this.dropTrack(idx, false);
+    if (idx !== undefined) {
+      this.dropTrack(idx, false);
+      return;
+    }
+    const sidx = this.bySliceToken.get(owner);
+    if (sidx !== undefined) this.dropSliceTrack(sidx, false);
   }
 
   /** True if `char` is a flesh humanoid eligible for dynamic blood staining (excludes machines/drones/skitters/Titan). */
@@ -460,6 +641,7 @@ export class SurfaceBloodField {
     for (const em of t.emitters) {
       resetEmitter(em);
     }
+    this.findGear(t, host);
     this.byChar.set(char, idx);
     this.syncBloodLayer(t, 0);
     // A far body never gets a streak, not even its first.
@@ -515,12 +697,14 @@ export class SurfaceBloodField {
 
     // Reuse an existing emitter on the same zone or within 5 cm on the same bone (prevents stacking duplicate ropes).
     let em: BleedEmitter | null = null;
+    let sameWound = false;
     for (const e of track.emitters) {
       if (!e.active) continue;
       const sameZone = opts.zone !== undefined && e.zone === opts.zone && opts.zone !== '';
       const nearSameBone = e.bone === opts.bone && Math.hypot(e.bx - bx, e.by - by, e.bz - bz) < 0.065;
       if (sameZone || nearSameBone) {
         em = e;
+        sameWound = sameZone;
         break;
       }
     }
@@ -543,7 +727,13 @@ export class SurfaceBloodField {
     }
 
     const wasActive = em.active;
-    if (!wasActive) resetEmitter(em);
+    if (!wasActive) {
+      resetEmitter(em);
+      // Enforce the global emitter cap across all bodies combined before activating a fresh slot.
+      while (this.activeEmitters >= SurfaceBloodTuning.maxEmittersTotal) {
+        if (!this.evictLowestGlobalEmitter()) break;
+      }
+    }
     const upgrade = wasActive && opts.tier > em.tier;
     const keepTier = wasActive ? (Math.max(em.tier, opts.tier) as BloodTier) : opts.tier;
     const effSpec = tiers()[keepTier];
@@ -561,22 +751,34 @@ export class SurfaceBloodField {
     em.bz = bz;
     em.tier = keepTier;
     const dur = opts.duration ?? rand(effSpec.duration[0], effSpec.duration[1]);
+    const soak = opts.soak ?? 1;
+    const most = opts.soakMost ?? 0;
     if (wasActive) {
       if (opts.zone) em.zone = opts.zone;
-      em.soakRadius = Math.max(em.soakRadius, effSpec.initRadius);
-      em.maxRadius = Math.max(em.maxRadius, effSpec.maxRadius);
+      // A wound landing on one already bleeding keeps its own soak share (a gash's lip on an earlier gash stays a gash's).
+      em.soakRadius = Math.max(em.soakRadius, effSpec.initRadius * soak);
+      em.maxRadius = Math.max(em.maxRadius, effSpec.maxRadius * soak);
+      // Tight only while every wound on it asked to be: a round into a gash's stain soaks as a round's. The same wound
+      // bleeding again (its zone: a soldier going mortal from a katana cut) keeps its limit.
+      if (most > 0) em.soakMost = em.soakMost > 0 ? Math.max(em.soakMost, most) : 0;
+      else if (!sameWound) em.soakMost = 0;
       em.growPerSec = Math.max(em.growPerSec, effSpec.growPerSec);
       em.collarAmount = Math.max(em.collarAmount, effSpec.collarAmount);
       em.fresh = Math.max(em.fresh, effSpec.fresh);
       em.ends = Math.max(em.ends, now + dur);
     } else {
       em.zone = opts.zone ?? '';
-      em.soakRadius = effSpec.initRadius;
-      em.maxRadius = effSpec.maxRadius;
+      em.soakRadius = effSpec.initRadius * soak;
+      em.maxRadius = effSpec.maxRadius * soak;
+      em.soakMost = most;
       em.growPerSec = effSpec.growPerSec;
       em.collarAmount = effSpec.collarAmount;
       em.fresh = effSpec.fresh;
       em.ends = now + dur;
+    }
+    if (em.soakMost > 0) {
+      em.soakRadius = Math.min(em.soakRadius, em.soakMost);
+      em.maxRadius = Math.min(em.maxRadius, em.soakMost);
     }
     em.started = now;
     em.nextDrop = now + 0.04;
@@ -587,7 +789,7 @@ export class SurfaceBloodField {
     if (DevFlags.bloodFlow) {
       this.paintSoak(track, em, char as SurfaceCharHost, 0);
       if (track.near) {
-        const seedDrops = keepTier === 3 ? 2 : 1;
+        const seedDrops = keepTier >= 2 ? 2 : 1;
         for (let i = 0; i < seedDrops; i++) this.spawnDroplet(idx, tri, _bary, keepTier, em.fresh);
       }
     } else {
@@ -758,7 +960,7 @@ export class SurfaceBloodField {
           const listener = this.ctx.player?.position;
           if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
             track.nextSquishAt = now + rand(1.3, 2.2);
-            this.ctx.audio?.play('blood_squish', { position: _worldPos, volume: 0.48, pitchJitter: 0.12 });
+            this.ctx.audio?.play('blood_squish', _squishOpts);
           }
         }
       }
@@ -783,7 +985,15 @@ export class SurfaceBloodField {
     for (const d of this.droplets) {
       if (d.active && d.bodyIdx === idx) d.active = false;
     }
+    for (let g = 0; g < track.gearCount; g++) {
+      const ref = track.gear[g]!;
+      if (ref.slot) this.gear.release(ref.slot);
+      ref.slot = null;
+      ref.mesh = null;
+    }
+    track.gearCount = 0;
     if (char) {
+      this.pours?.forget(char);
       this.byChar.delete(char);
       char.setBloodMapLayer?.(0, 0, 0);
       if (releaseLayer) this.resolvePool(char)?.release(char);
@@ -796,6 +1006,310 @@ export class SurfaceBloodField {
     track.sentLayer = -1;
     track.sentActive = -1;
     track.sentSoak = -1;
+  }
+
+  /**
+   * Transfers a character's surface blood layer (or acquires a fresh one) to newly sliced organic halves so pre-slice
+   * stains stay intact and cut-edge blood begins running down the outside skin/clothes under gravity from ~0.4 s after
+   * the split (`CutBleedTuning.edgeRunDelay`), dripping off edges.
+   */
+  handoffToSlice(char: CharacterInstance, halves: readonly SliceHalfHost[]): boolean {
+    const resolved = this.resolveHost(char);
+    if (!resolved) {
+      this.forget(char);
+      return false;
+    }
+    let eligible = 0;
+    for (let i = 0; i < halves.length; i++) {
+      const h = halves[i]!;
+      if (!h.scrap && !h.dry && h.vapor < 0) eligible++;
+    }
+    if (eligible === 0) {
+      this.forget(char);
+      return false;
+    }
+
+    const { mesh, bind, pool } = resolved;
+    const now = this.ctx.time.elapsed;
+
+    // Pick a free slice track slot, or evict the oldest active one.
+    let trackIdx = -1;
+    let oldestIdx = 0;
+    let oldestBorn = Infinity;
+    for (let i = 0; i < this.sliceTracks.length; i++) {
+      const st = this.sliceTracks[i]!;
+      if (!st.active) {
+        trackIdx = i;
+        break;
+      }
+      if (st.born < oldestBorn) {
+        oldestBorn = st.born;
+        oldestIdx = i;
+      }
+    }
+    if (trackIdx < 0) {
+      this.dropSliceTrack(oldestIdx, true);
+      trackIdx = oldestIdx;
+    }
+
+    const track = this.sliceTracks[trackIdx]!;
+    const bodyIdx = this.byChar.get(char);
+    let layer: number;
+    if (bodyIdx !== undefined && pool.layerOf(char) >= 0) {
+      this.dropTrack(bodyIdx, false);
+      layer = pool.transfer(char, track.token, 2, now);
+    } else {
+      if (bodyIdx !== undefined) this.dropTrack(bodyIdx, true);
+      layer = pool.acquire(track.token, 2, now);
+    }
+
+    track.active = true;
+    track.mesh = mesh;
+    track.bindPositions = bind;
+    track.rigBones = char.rig.bones;
+    track.layer = layer;
+    track.born = now;
+    track.halfCount = 0;
+    for (let i = 0; i < track.halves.length; i++) track.halves[i] = null;
+    for (let i = 0; i < halves.length && track.halfCount < MAX_SLICE_HALVES; i++) {
+      const h = halves[i]!;
+      if (h.scrap || h.dry || h.vapor >= 0) continue;
+      track.halves[track.halfCount++] = h;
+      h.setBloodLayer(layer + 1);
+    }
+
+    // Snapshot slice-moment bone transforms so rigid halves compute live gravity without per-frame allocation.
+    char.root.updateMatrixWorld(true);
+    const boneCount = Math.min(char.bones.length, MAX_SLICE_BONES);
+    track.boneCount = boneCount;
+    for (let b = 0; b < boneCount; b++) {
+      const mat = char.bones[b]!.matrixWorld;
+      track.boneCutMat[b]!.copy(mat);
+      track.boneCutInv[b]!.copy(mat).invert();
+      mat.decompose(_sv, track.boneCutQuat[b]!, _ss);
+    }
+
+    for (const em of track.emitters) {
+      em.active = false;
+      em.halfIdx = -1;
+      em.soaked = false;
+    }
+    this.bySliceToken.set(track.token, trackIdx);
+    this.activeSliceTracks++;
+
+    this.seedSliceEmitters(track);
+    return true;
+  }
+
+  /**
+   * Scans Group 1 (cut face) of each sliced half for outer pale skin/fat rim vertices (`RIM_COLOR`) and snaps spaced
+   * cut-edge emitters onto the outer `WalkMesh` so gravity streaks run down from the cut edges over skin and clothes.
+   */
+  private seedSliceEmitters(track: SliceTrack): void {
+    const mesh = track.mesh;
+    const bind = track.bindPositions;
+    if (!mesh || !bind || track.halfCount === 0) return;
+
+    let emCount = 0;
+    let pickedCount = 0;
+    const minDistSq = 0.036 * 0.036;
+    const perHalfCap = Math.max(6, Math.ceil(MAX_SLICE_EMITTERS / track.halfCount));
+    const snapPad = 0.045;
+
+    for (let hi = 0; hi < track.halfCount && emCount < MAX_SLICE_EMITTERS; hi++) {
+      const h = track.halves[hi];
+      if (!h) continue;
+      const geo = h.side.geometry;
+      const pos = geo.getAttribute('position');
+      const col = geo.getAttribute('color');
+      const idxAttr = geo.getIndex();
+      if (!pos || !col) continue;
+      let group1: { start: number; count: number; materialIndex?: number } | null = null;
+      for (let g = 0; g < geo.groups.length; g++) {
+        if (geo.groups[g]!.materialIndex === 1) {
+          group1 = geo.groups[g]!;
+          break;
+        }
+      }
+      if (!group1 || group1.count <= 0) continue;
+
+      const skinIdx = geo.getAttribute('skinIndex');
+      const count = group1.count;
+      const step = Math.max(1, Math.floor(count / 420));
+      let addedForHalf = 0;
+      const origin = h.side.origin;
+      const sMin = h.side.min;
+      const sMax = h.side.max;
+
+      for (let k = 0; k < count && emCount < MAX_SLICE_EMITTERS && addedForHalf < perHalfCap; k += step) {
+        const v = idxAttr ? idxAttr.getX(group1.start + k) : group1.start + k;
+        // Match outer skin/fat rim vertices (`RIM_COLOR` ≈ 0.95, 0.72, 0.62) and exclude bone discs (0.98, 0.93, 0.82).
+        const cr = col.getX(v);
+        const cg = col.getY(v);
+        const cb = col.getZ(v);
+        if (cr < 0.84 || cg < 0.60 || cg > 0.80 || cb < 0.52 || cb > 0.70) continue;
+
+        const wx = pos.getX(v) + origin.x;
+        const wy = pos.getY(v) + origin.y;
+        const wz = pos.getZ(v) + origin.z;
+
+        let tooClose = false;
+        for (let p = 0; p < pickedCount; p++) {
+          const o = p * 3;
+          const dx = wx - _rimPicked[o]!;
+          const dy = wy - _rimPicked[o + 1]!;
+          const dz = wz - _rimPicked[o + 2]!;
+          if (dx * dx + dy * dy + dz * dz < minDistSq) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+
+        // Candidate bones: vertex skinIndex (when present) plus the three nearest rig bones at slice time.
+        let b0 = -1, b1 = -1, b2 = -1, b3 = -1;
+        if (skinIdx) {
+          const sb = skinIdx.getX(v) | 0;
+          if (sb >= 0 && sb < track.boneCount) b0 = sb;
+        }
+        let d1 = Infinity, d2 = Infinity, d3 = Infinity;
+        for (let b = 0; b < track.boneCount; b++) {
+          const me = track.boneCutMat[b]!.elements;
+          const dx = wx - me[12]!;
+          const dy = wy - me[13]!;
+          const dz = wz - me[14]!;
+          const dist2 = dx * dx + dy * dy + dz * dz;
+          if (dist2 < d1) {
+            d3 = d2; b3 = b2;
+            d2 = d1; b2 = b1;
+            d1 = dist2; b1 = b;
+          } else if (dist2 < d2) {
+            d3 = d2; b3 = b2;
+            d2 = dist2; b2 = b;
+          } else if (dist2 < d3) {
+            d3 = dist2; b3 = b;
+          }
+        }
+
+        let bestBone = -1;
+        let bestTri = -1;
+        let bestDistSq = 0.14 * 0.14;
+        let bestBx = 0, bestBy = 0, bestBz = 0;
+
+        for (let c = 0; c < 4; c++) {
+          const cand = c === 0 ? b0 : c === 1 ? b1 : c === 2 ? b2 : b3;
+          if (cand < 0 || cand >= track.boneCount) continue;
+          if (c === 1 && cand === b0) continue;
+          if (c === 2 && (cand === b0 || cand === b1)) continue;
+          if (c === 3 && (cand === b0 || cand === b1 || cand === b2)) continue;
+          const bindPos = bind[cand];
+          if (!bindPos) continue;
+          _sv2.set(wx, wy, wz).applyMatrix4(track.boneCutInv[cand]!);
+          const bx = _sv2.x + bindPos.x;
+          const by = _sv2.y + bindPos.y;
+          const bz = _sv2.z + bindPos.z;
+          const tri = findNearestTri(mesh, cand, bx, by, bz, _bary);
+          if (tri < 0) continue;
+          const tp = tri * 9;
+          const px = mesh.triPos[tp]! * _bary[0]! + mesh.triPos[tp + 3]! * _bary[1]! + mesh.triPos[tp + 6]! * _bary[2]!;
+          const py = mesh.triPos[tp + 1]! * _bary[0]! + mesh.triPos[tp + 4]! * _bary[1]! + mesh.triPos[tp + 7]! * _bary[2]!;
+          const pz = mesh.triPos[tp + 2]! * _bary[0]! + mesh.triPos[tp + 5]! * _bary[1]! + mesh.triPos[tp + 8]! * _bary[2]!;
+          // Keep the snapped triangle inside this sliced half so e.g. a lower waist half paints trousers, not chest.
+          _sv.set(px - bindPos.x, py - bindPos.y, pz - bindPos.z).applyMatrix4(track.boneCutMat[cand]!).sub(origin);
+          if (
+            _sv.x < sMin.x - snapPad || _sv.x > sMax.x + snapPad
+            || _sv.y < sMin.y - snapPad || _sv.y > sMax.y + snapPad
+            || _sv.z < sMin.z - snapPad || _sv.z > sMax.z + snapPad
+          ) continue;
+          const ddx = px - bx, ddy = py - by, ddz = pz - bz;
+          const ds = ddx * ddx + ddy * ddy + ddz * ddz;
+          if (ds < bestDistSq) {
+            bestDistSq = ds;
+            bestBone = cand;
+            bestTri = tri;
+            bestBx = px; bestBy = py; bestBz = pz;
+          }
+        }
+        if (bestTri < 0) continue;
+
+        const em = track.emitters[emCount++]!;
+        em.active = true;
+        em.halfIdx = hi;
+        em.bone = bestBone;
+        em.tri = bestTri;
+        em.bx = bestBx;
+        em.by = bestBy;
+        em.bz = bestBz;
+        em.startDelay = CutBleedTuning.edgeRunDelay + this.sliceRand(-0.02, 0.14);
+        em.duration = this.sliceRand(4.5, 7.5);
+        em.soaked = false;
+        em.nextDrop = 0;
+
+        const o = pickedCount * 3;
+        _rimPicked[o] = wx;
+        _rimPicked[o + 1] = wy;
+        _rimPicked[o + 2] = wz;
+        pickedCount++;
+        addedForHalf++;
+      }
+    }
+  }
+
+  /** Releases tracking when a sliced half is removed from the scene. */
+  forgetSliceHalf(half: SliceHalfHost): void {
+    if (this.activeSliceTracks === 0) return;
+    for (let ti = 0; ti < this.sliceTracks.length; ti++) {
+      const track = this.sliceTracks[ti]!;
+      if (!track.active) continue;
+      let found = -1;
+      let remaining = 0;
+      for (let hi = 0; hi < track.halfCount; hi++) {
+        if (track.halves[hi] === half) {
+          half.setBloodLayer(0);
+          track.halves[hi] = null;
+          found = hi;
+        } else if (track.halves[hi]) {
+          remaining++;
+        }
+      }
+      if (found < 0) continue;
+      for (const em of track.emitters) {
+        if (em.active && em.halfIdx === found) em.active = false;
+      }
+      for (const d of this.sliceDroplets) {
+        if (d.active && d.trackIdx === ti && d.halfIdx === found) d.active = false;
+      }
+      if (remaining === 0) this.dropSliceTrack(ti, true);
+      return;
+    }
+  }
+
+  private dropSliceTrack(idx: number, releaseLayer: boolean): void {
+    const track = this.sliceTracks[idx]!;
+    if (!track.active) return;
+    for (const em of track.emitters) {
+      em.active = false;
+      em.halfIdx = -1;
+      em.soaked = false;
+    }
+    for (const d of this.sliceDroplets) {
+      if (d.active && d.trackIdx === idx) d.active = false;
+    }
+    for (let hi = 0; hi < track.halfCount; hi++) {
+      const h = track.halves[hi];
+      if (h) h.setBloodLayer(0);
+      track.halves[hi] = null;
+    }
+    this.bySliceToken.delete(track.token);
+    if (releaseLayer) this.pool?.release(track.token);
+    track.active = false;
+    track.mesh = null;
+    track.bindPositions = null;
+    track.rigBones = null;
+    track.layer = -1;
+    track.halfCount = 0;
+    track.boneCount = 0;
+    this.activeSliceTracks = Math.max(0, this.activeSliceTracks - 1);
   }
 
   private spawnDroplet(bodyIdx: number, tri: number, bary: Float32Array, tier: BloodTier, fresh: number): void {
@@ -815,6 +1329,7 @@ export class SurfaceBloodField {
     const spec = tiers()[tier];
     slot.active = true;
     slot.bodyIdx = bodyIdx;
+    slot.tier = tier;
     slot.tri = tri;
     slot.prevTri = -1;
     // Slight barycentric jitter so consecutive rivulets take slightly different paths down the torso/legs.
@@ -837,6 +1352,8 @@ export class SurfaceBloodField {
       : (tier === 3 ? rand(5.5, 9.0) : tier === 2 ? rand(4.0, 7.0) : rand(2.2, 4.0));
     slot.detachedDropSize = tier === 3 ? 1.25 : tier === 2 ? 1.0 : 0.72;
     slot.dripAt = -1;
+    slot.onGear = 0;
+    slot.gearSteps = 0;
     this.dropletsSpawned++;
   }
 
@@ -930,8 +1447,8 @@ export class SurfaceBloodField {
           if (!listener || _worldPos.distanceToSquared(listener) <= 18 * 18) {
             this.lastDribbleAudioAt = now;
             t.nextDribbleAt = now + rand(4.5, 7.5);
-            const vol = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
-            this.ctx.audio?.play('blood_dribble', { position: _worldPos, volume: vol, pitchJitter: 0.08 });
+            _dribbleOpts.volume = loudest.tier === 3 ? 1 : loudest.tier === 2 ? 0.82 : 0.62;
+            this.ctx.audio?.play('blood_dribble', _dribbleOpts);
           } else {
             t.nextDribbleAt = now + 1.0;
           }
@@ -941,6 +1458,9 @@ export class SurfaceBloodField {
       const activeTier = anyActive ? this.maxActiveTier(t) / 3 : 0;
       this.syncBloodLayer(t, activeTier);
     }
+
+    // 1b. Tick sliced-half cut-edge emitters (zero cost when no cut is active).
+    if (this.activeSliceTracks > 0) this.updateSlices(now, pool);
 
     // 2. Step surface-walking droplets along live posed world gravity.
     if (stepDt > 0) {
@@ -957,12 +1477,26 @@ export class SurfaceBloodField {
             this.stepDroplet(d, step, pool);
             if (d.active) this.bodyDropCount[d.bodyIdx] = this.bodyDropCount[d.bodyIdx]! + 1;
           }
+          if (this.activeSliceTracks > 0) {
+            for (let i = 0; i < this.sliceDroplets.length; i++) {
+              const d = this.sliceDroplets[i]!;
+              if (!d.active) continue;
+              this.stepSliceDroplet(d, step, pool);
+            }
+          }
         }
       } else {
         for (let i = 0; i < this.droplets.length; i++) {
           const d = this.droplets[i]!;
           if (!d.active) continue;
           this.stepDroplet(d, stepDt, pool);
+        }
+        if (this.activeSliceTracks > 0) {
+          for (let i = 0; i < this.sliceDroplets.length; i++) {
+            const d = this.sliceDroplets[i]!;
+            if (!d.active) continue;
+            this.stepSliceDroplet(d, stepDt, pool);
+          }
         }
       }
       // 3. Gently dull bright fresh sheen once pumping stops.
@@ -971,12 +1505,17 @@ export class SurfaceBloodField {
 
     // 4. Upload only dirty layers to GPU.
     pool.flush(flow ? SurfaceBloodTuning.uploadsPerFrame : BLOOD_MAP_LAYERS);
+    this.gear.flush();
   }
 
   /** Marks the nearest few bleeding bodies within `nearRange` of the player as near: only they get walking streaks. */
   private rankNear(): void {
     const T = SurfaceBloodTuning;
-    const from = this.ctx.player?.position;
+    const p = this.ctx.player?.position;
+    const c = this.ctx.render?.camera?.position;
+    const from = (p && typeof p.x === 'number' && Number.isFinite(p.x))
+      ? p
+      : (c && typeof c.x === 'number' && Number.isFinite(c.x) ? c : null);
     for (let k = 0; k < this.bodies.length; k++) {
       const t = this.bodies[k]!;
       if (!t.active || !t.char) continue;
@@ -1013,7 +1552,8 @@ export class SurfaceBloodField {
       const every = t.near ? T.soakEvery : T.farSoakEvery;
       em.nextSoak = now + every;
       // A body that has bled a lot spreads every soak on it further: shot up badly enough, they meet and drench him.
-      const maxR = Math.min(T.maxSoakRadius, em.maxRadius * (1 + 1.6 * t.bled));
+      // A tight soak (a katana's gash or stab hole: `soakMost`) is not spread by it.
+      const maxR = Math.min(T.maxSoakRadius, em.soakMost > 0 ? em.maxRadius : em.maxRadius * (1 + 1.6 * t.bled));
       if (em.soakRadius < maxR) {
         const rate = em.growPerSec * (1 + t.bled) * (em.held ? 0.55 : 1) * (1 - life * 0.5) * (t.dead ? 0.8 : 1);
         em.soakRadius = Math.min(maxR, em.soakRadius + rate * every);
@@ -1089,8 +1629,118 @@ export class SurfaceBloodField {
     _soak.amount = em.collarAmount * (1 - life * 0.2);
     _soak.fresh = em.fresh * (1 - life * 0.35);
     _soak.gx = gx; _soak.gy = gy; _soak.gz = gz;
-    _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch : SurfaceBloodTuning.farSoakStretch) * (em.tier === 1 ? 0.75 : 1);
+    // A tight soak reaches only half as much further downhill near by: the streaks running from it are the rest.
+    _soak.stretch = (t.near ? SurfaceBloodTuning.soakStretch * (em.soakMost > 0 ? 0.5 : 1) : SurfaceBloodTuning.farSoakStretch)
+      * (em.tier === 1 ? 0.75 : 1);
     pool.paintSoak(t.layer, t.mesh, em.tri, em.bx, em.by, em.bz, _soak, this.nearbyBonesFor(char, em.bone));
+    if (t.gearCount > 0) this.gearSoak(t, char, em);
+  }
+
+  /** Finds the kit hanging on `char`'s bones that blood shows on (`userData.bloodGear`, set where the plate is fitted). */
+  private findGear(t: BodyTrack, char: SurfaceCharHost): void {
+    t.gearCount = 0;
+    const bones = char.bones;
+    for (let b = 0; b < bones.length && t.gearCount < MAX_GEAR; b++) {
+      const kids = bones[b]!.children;
+      for (let k = 0; k < kids.length && t.gearCount < MAX_GEAR; k++) {
+        const m = kids[k] as THREE.Mesh;
+        const info = m.userData?.bloodGear as BloodGearInfo | undefined;
+        if (!info || !(m as THREE.Mesh).isMesh) continue;
+        const ref = t.gear[t.gearCount++]!;
+        ref.mesh = m;
+        ref.bone = b;
+        ref.info = info;
+        ref.slot = null;
+      }
+    }
+  }
+
+  /** Bind-space point to a plate's own space (bind rotations are identity, so bone space is bind less the bone's place). */
+  private toGear(t: BodyTrack, ref: GearRef, x: number, y: number, z: number, out: THREE.Vector3): boolean {
+    const bp = t.bindPositions![ref.bone]!;
+    out.set(x - bp.x, y - bp.y, z - bp.z).applyMatrix4(ref.inv);
+    const { w, h, depth } = ref.info;
+    return Math.abs(out.x) < w / 2 && Math.abs(out.y) < h / 2 && out.z < depth + 0.03 && out.z > -0.2;
+  }
+
+  /** True if the plate can take blood now (shown, still on him, a slot to hold it), its `inv` refreshed. */
+  private gearReady(ref: GearRef): boolean {
+    const m = ref.mesh;
+    if (!m || !m.visible || !m.parent || m.parent.type !== 'Bone') return false;
+    m.updateMatrix();
+    ref.inv.copy(m.matrix).invert();
+    return true;
+  }
+
+  private gearSlot(ref: GearRef): GearSlot | null {
+    const s = this.gear.acquire(ref.mesh!, ref.info);
+    ref.slot = s;
+    return s;
+  }
+
+  /** The wound's soak where it lies under a plate's face, painted on the plate. */
+  private gearSoak(t: BodyTrack, char: SurfaceCharHost, em: BleedEmitter): void {
+    for (let g = 0; g < t.gearCount; g++) {
+      const ref = t.gear[g]!;
+      if (!this.gearReady(ref)) continue;
+      const bp = t.bindPositions![ref.bone]!;
+      _ga.set(em.bx - bp.x, em.by - bp.y, em.bz - bp.z).applyMatrix4(ref.inv);
+      const { w, h, depth } = ref.info;
+      const r = _soak.radius;
+      const reach = r * (1 + _soak.stretch);
+      // The soak's middle in front of his back and within its reach of the plate's face.
+      if (_ga.z < -0.2 || _ga.z > depth + 0.05) continue;
+      if (_ga.x < -w / 2 - reach || _ga.x > w / 2 + reach || _ga.y < -h / 2 - reach || _ga.y > h / 2 + reach) continue;
+      // World down in the plate's own space, across its face.
+      const bone = char.bones[ref.bone]!;
+      const me = bone.matrixWorld.elements;
+      _gb.set(-me[1]!, -me[5]!, -me[9]!).applyQuaternion(_gq.copy(ref.mesh!.quaternion).invert());
+      const dl = Math.hypot(_gb.x, _gb.y) || 1;
+      const slot = this.gearSlot(ref);
+      if (!slot) continue;
+      this.gear.paintSoak(slot, _ga.x, _ga.y, r, _gb.x / dl, _gb.y / dl, _soak.stretch, _soak.amount, _soak.fresh);
+    }
+  }
+
+  /**
+   * A streak's step from bind-space a to b, painted on any plate whose face it runs under. Running off a plate's bottom
+   * edge, a drop falls off the edge (the streak goes on down the body below, as it already does).
+   */
+  private gearStreak(t: BodyTrack, d: SurfaceDroplet, ax: number, ay: number, az: number, bx: number, by: number, bz: number, cov: number): void {
+    let on = 0;
+    for (let g = 0; g < t.gearCount; g++) {
+      const ref = t.gear[g]!;
+      if (!this.gearReady(ref)) continue;
+      const inA = this.toGear(t, ref, ax, ay, az, _ga);
+      const inB = this.toGear(t, ref, bx, by, bz, _gb);
+      if (inA || inB) {
+        const slot = this.gearSlot(ref);
+        if (!slot) continue;
+        // Body-map texels are 1.17 cm on a Trooper; on the plate a little wider, so a run reads from across the room.
+        this.gear.paintLine(slot, _ga.x, _ga.y, _gb.x, _gb.y, d.width * 0.0117 * 1.15, Math.max(0.45, cov), d.fresh);
+        on = 1;
+        d.gearSteps++;
+      } else if (d.onGear && _gb.y < -ref.info.h / 2 && Math.abs(_gb.x) < ref.info.w / 2) {
+        // Off the bottom edge: feed a bone-attached pour lip when bloodFlow is on, else drop directly.
+        _ga.set(_gb.x, -ref.info.h / 2, ref.info.depth * 0.5);
+        ref.mesh!.localToWorld(_ga);
+        const gearBone = t.char?.bones[ref.bone];
+        if (this.pours && DevFlags.bloodFlow && t.char && gearBone) {
+          _invBoneMat.copy(gearBone.matrixWorld).invert();
+          _v.copy(_ga).applyMatrix4(_invBoneMat);
+          this.pours.feed(t.char, gearBone, ref.bone, _v.x, _v.y, _v.z, clamp(d.volume * 0.48, 0.38, 0.68), d.tier);
+          d.active = false;
+          this.ends.gearDrips++;
+          return;
+        } else {
+          // No random draw here: the streak's own wobble sways it (a seeded run elsewhere stays the same run).
+          _worldVel.set(Math.sin(d.wobble) * 0.1, -0.5, Math.cos(d.wobble) * 0.1);
+          this.blood.drip(_ga, _worldVel, d.detachedDropSize);
+        }
+        this.ends.gearDrips++;
+      }
+    }
+    d.onGear = on;
   }
 
   private stepDroplet(d: SurfaceDroplet, dt: number, pool: BloodSurfacePool): void {
@@ -1146,10 +1796,64 @@ export class SurfaceBloodField {
       const u0 = mesh.triUv[tu]! * d.b0 + mesh.triUv[tu + 2]! * d.b1 + mesh.triUv[tu + 4]! * d.b2;
       const v0 = mesh.triUv[tu + 1]! * d.b0 + mesh.triUv[tu + 3]! * d.b1 + mesh.triUv[tu + 5]! * d.b2;
 
+      const isHumanoid = bind.length >= 17 && char.rig.bones[0]?.name === 'hips';
+      let hipUpY = -gy;
+      if (isHumanoid) {
+        const hipBone = char.bones[0];
+        if (hipBone) {
+          const he = hipBone.matrixWorld.elements;
+          const hl = Math.hypot(he[4]!, he[5]!, he[6]!) || 1;
+          hipUpY = he[5]! / hl;
+        }
+      }
+
+      // Higher pour-off edges (jacket/vest hem, belt line, hanging hands, lying body side edge):
+      // when PourField is active, stop the streak at the edge and feed a bone-attached pour lip there
+      // instead of running all the way down to the boot.
+      if (flow && this.pours && isHumanoid) {
+        const lying = Math.abs(hipUpY) < 0.50;
+        const standing = hipUpY > 0.55;
+        if (lying && nDotG >= 0.26 && d.age > 0.14) {
+          // Lying body: lowest side edge of torso or limb curves under toward the floor -> pour beside body.
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume * 0.48, 0.36, 0.68), nx * 0.014, ny * 0.014, nz * 0.014);
+          d.active = false;
+          this.ends.lip++;
+          return;
+        }
+        if ((boneIdx === 7 || boneIdx === 10) && d.age > 0.10 && (nDotG >= 0.25 || (gy < -0.45 && py <= bindPos.y - 0.045))) {
+          // Hanging hand or fingertips -> pour directly off the hand/fingers.
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume * 0.48, 0.36, 0.68), nx * 0.008, ny * 0.008, nz * 0.008);
+          d.active = false;
+          this.ends.lip++;
+          return;
+        }
+        if ((boneIdx === 6 || boneIdx === 9) && Math.abs(gy) < 0.50 && nDotG >= 0.34 && d.age > 0.14) {
+          // Horizontal forearm underside (e.g. rifle hold) -> pour off the forearm edge.
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume * 0.48, 0.36, 0.68), nx * 0.010, ny * 0.010, nz * 0.010);
+          d.active = false;
+          this.ends.lip++;
+          return;
+        }
+        if (standing && boneIdx <= 2 && gy < -0.55) {
+          const hipY = bind[0]!.y;
+          const vestOverhang = nDotG >= 0.36 && py <= hipY + 0.24 && d.age > 0.14;
+          const beltHem = py <= hipY + 0.07 && d.age > 0.16;
+          if (vestOverhang || beltHem) {
+            const hl = Math.hypot(nx, nz);
+            const ox = hl > 1e-3 ? (nx / hl) * 0.018 : nx * 0.018;
+            const oz = hl > 1e-3 ? (nz / hl) * 0.018 : nz * 0.018;
+            this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume * 0.48, 0.38, 0.68), ox, 0, oz);
+            d.active = false;
+            this.ends.lip++;
+            return;
+          }
+        }
+      }
+
       // Overhang check: surface faces strongly downward -> droplet drips off into the air!
       if (nDotG > SurfaceBloodTuning.overhangDot && d.age > 0.14) {
         if (!flow) {
-          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, clamp(d.volume, 0.25, 1));
           d.active = false;
           this.ends.lip++;
           return;
@@ -1158,7 +1862,7 @@ export class SurfaceBloodField {
         // the trickle runs round it on to the cloth below, so the streak goes on down the body.
         if (d.dripAt < 0 || d.age - d.dripAt >= SurfaceBloodTuning.lipEvery) {
           d.dripAt = d.age;
-          this.detachToWorld(bone, bindPos, px, py, pz, d);
+          this.detachToWorld(bone, boneIdx, bindPos, px, py, pz, d, track, SurfaceBloodTuning.lipDrip);
           this.ends.lipDrips++;
           d.volume -= SurfaceBloodTuning.lipDrip;
           if (d.volume <= 0.2) {
@@ -1223,16 +1927,21 @@ export class SurfaceBloodField {
       triBarycentric(mesh, tri, npx, npy, npz, _nbary);
       const inside = _nbary[0]! >= 0 && _nbary[1]! >= 0 && _nbary[2]! >= 0;
 
+      const minW = flow ? 0.74 : 1.05;
+      const taperRate = flow ? 2.8 : 0.25;
+      const paintFresh = flow ? Math.max(0.85, d.fresh) : d.fresh;
+
       if (inside) {
         const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
         const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
-        const cov = clamp(d.volume * 0.85, 0.15, 0.96);
-        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, d.fresh);
+        const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
+        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
+        if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, npx, npy, npz, cov);
         d.b0 = _nbary[0]!;
         d.b1 = _nbary[1]!;
         d.b2 = _nbary[2]!;
         d.volume -= stepDist * (flow ? 0.5 : 0.42);
-        d.width = Math.max(flow ? 0.8 : 1.05, d.width - stepDist * 0.25);
+        d.width = Math.max(minW, d.width - stepDist * taperRate);
         return;
       }
 
@@ -1247,23 +1956,37 @@ export class SurfaceBloodField {
       const endB = edgeIdx === 0 ? _nbary[2]! : edgeIdx === 1 ? _nbary[0]! : _nbary[1]!;
       const denom = startB - endB;
       const frac = denom > 1e-6 ? clamp(startB / denom, 0.01, 1) : 1;
+      const segDist = stepDist * frac;
 
-      const cpx = px + fx * stepDist * frac;
-      const cpy = py + fy * stepDist * frac;
-      const cpz = pz + fz * stepDist * frac;
+      const cpx = px + fx * segDist;
+      const cpy = py + fy * segDist;
+      const cpz = pz + fz * segDist;
       triBarycentric(mesh, tri, cpx, cpy, cpz, _nbary);
       clampBarycentric(_nbary);
 
       const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
       const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
-      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, clamp(d.volume * 0.85, 0.15, 0.96), d.fresh);
-      d.volume -= stepDist * frac * (flow ? 0.5 : 0.42);
+      const cov = clamp(d.volume * (flow ? 0.92 : 0.85), flow ? 0.22 : 0.15, 0.98);
+      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, paintFresh);
+      if (track.gearCount > 0) this.gearStreak(track, d, px, py, pz, cpx, cpy, cpz, cov);
+      d.volume -= segDist * (flow ? 0.5 : 0.42);
+      d.width = Math.max(minW, d.width - segDist * taperRate);
 
       const nextTri = mesh.triAdj[tri * 3 + edgeIdx]!;
       if (nextTri < 0) {
         // Layered armor/vest/belt hem: hop onto an underlying or lower shell along gravity before detaching into air.
         const catchTri = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, flow ? SurfaceBloodTuning.lipReach : 0.065, _nbary, this.nearbyBonesFor(char, boneIdx));
         if (catchTri >= 0 && catchTri !== d.prevTri) {
+          const catchBone = mesh.triBone[catchTri]!;
+          if (flow && this.pours && isHumanoid && hipUpY > 0.55 && boneIdx <= 2 && (catchBone === 11 || catchBone === 14)) {
+            const hl = Math.hypot(nx, nz);
+            const ox = hl > 1e-3 ? (nx / hl) * 0.018 : nx * 0.018;
+            const oz = hl > 1e-3 ? (nz / hl) * 0.018 : nz * 0.018;
+            this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume * 0.48, 0.38, 0.68), ox, 0, oz);
+            d.active = false;
+            this.ends.hem++;
+            return;
+          }
           d.prevTri = tri;
           d.tri = catchTri;
           d.b0 = _nbary[0]!;
@@ -1272,7 +1995,7 @@ export class SurfaceBloodField {
           remaining *= Math.max(0, 1 - frac);
           continue;
         }
-        this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
+        this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume * 0.48, 0.36, 0.68));
         d.active = false;
         this.ends.hem++;
         return;
@@ -1293,9 +2016,20 @@ export class SurfaceBloodField {
           }
         }
         // Valley crease: detach into a real falling blood drop.
-        this.detachToWorld(bone, bindPos, cpx, cpy, cpz, d);
+        this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume * 0.48, 0.36, 0.68));
         d.active = false;
         this.ends.crease++;
+        return;
+      }
+
+      const nextBone = mesh.triBone[nextTri]!;
+      if (flow && this.pours && isHumanoid && hipUpY > 0.55 && boneIdx <= 2 && (nextBone === 11 || nextBone === 14)) {
+        const hl = Math.hypot(nx, nz);
+        const ox = hl > 1e-3 ? (nx / hl) * 0.018 : nx * 0.018;
+        const oz = hl > 1e-3 ? (nz / hl) * 0.018 : nz * 0.018;
+        this.detachToWorld(bone, boneIdx, bindPos, cpx, cpy, cpz, d, track, clamp(d.volume * 0.48, 0.38, 0.68), ox, 0, oz);
+        d.active = false;
+        this.ends.hem++;
         return;
       }
 
@@ -1331,9 +2065,30 @@ export class SurfaceBloodField {
     return out;
   }
 
-  /** Converts a detaching surface droplet into a falling world drop that lands and stains the floor. */
-  private detachToWorld(bone: THREE.Bone, bindPos: THREE.Vector3, px: number, py: number, pz: number, d: SurfaceDroplet): void {
-    _v.set(px - bindPos.x, py - bindPos.y, pz - bindPos.z);
+  /** Converts a detaching surface droplet into a pour-lip feed (when bloodFlow is on) or a direct falling world drop. */
+  private detachToWorld(
+    bone: THREE.Bone,
+    boneIdx: number,
+    bindPos: THREE.Vector3,
+    px: number,
+    py: number,
+    pz: number,
+    d: SurfaceDroplet,
+    track: BodyTrack,
+    amount: number,
+    outX = 0,
+    outY = 0,
+    outZ = 0,
+  ): void {
+    const lx = px - bindPos.x + outX;
+    const ly = py - bindPos.y + outY;
+    const lz = pz - bindPos.z + outZ;
+    if (this.pours && DevFlags.bloodFlow && track.char) {
+      this.pours.feed(track.char, bone, boneIdx, lx, ly, lz, amount, d.tier);
+      this.dropletsDetached++;
+      return;
+    }
+    _v.set(lx, ly, lz);
     _worldPos.copy(_v).applyMatrix4(bone.matrixWorld);
     _worldVel.set(rand(-0.18, 0.18), -0.4, rand(-0.18, 0.18));
     this.blood.drip(_worldPos, _worldVel, d.detachedDropSize);
@@ -1343,9 +2098,445 @@ export class SurfaceBloodField {
       const listener = this.ctx.player?.position;
       if (!listener || _worldPos.distanceToSquared(listener) <= 14 * 14) {
         this.lastSplashAudioAt = now;
-        this.ctx.audio?.play('blood_splash', { position: _worldPos, volume: 0.42, pitch: rand(1.05, 1.25), delay: 0.18 });
+        _splashOpts.pitch = rand(1.05, 1.25);
+        this.ctx.audio?.play('blood_splash', _splashOpts);
       }
     }
+    this.dropletsDetached++;
+  }
+
+  /** Evicts the single lowest-priority active emitter across all tracked bodies (dead before living, lower tier, older). */
+  private evictLowestGlobalEmitter(): boolean {
+    let victimTrack: BodyTrack | null = null;
+    let victimEm: BleedEmitter | null = null;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i]!;
+      if (!t.active) continue;
+      for (let j = 0; j < t.emitters.length; j++) {
+        const e = t.emitters[j]!;
+        if (!e.active) continue;
+        if (!victimEm) {
+          victimTrack = t;
+          victimEm = e;
+          continue;
+        }
+        const tDead = t.dead ? 1 : 0;
+        const vDead = victimTrack!.dead ? 1 : 0;
+        if (tDead > vDead
+          || (tDead === vDead && e.tier < victimEm.tier)
+          || (tDead === vDead && e.tier === victimEm.tier && e.started < victimEm.started)) {
+          victimTrack = t;
+          victimEm = e;
+        }
+      }
+    }
+    if (!victimEm || !victimTrack) return false;
+    if (victimEm.spurtId > 0) this.spurts.stop(victimEm.spurtId);
+    resetEmitter(victimEm);
+    this.syncBloodLayer(victimTrack, this.maxActiveTier(victimTrack) / 3);
+    return true;
+  }
+
+  /** Private deterministic PRNG for slice cut-edge runs so seeded Math.random runs elsewhere stay identical. */
+  private sliceRand(lo: number, hi: number): number {
+    let x = this.sliceRng | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.sliceRng = x;
+    return lo + ((x >>> 0) / 4294967296) * (hi - lo);
+  }
+
+  /** Ticks cut-edge emitters on active sliced halves: stays clean until ~0.4 s after split, then soaks rim & spawns streaks. */
+  private updateSlices(now: number, pool: BloodSurfacePool): void {
+    for (let ti = 0; ti < this.sliceTracks.length; ti++) {
+      const track = this.sliceTracks[ti]!;
+      if (!track.active) continue;
+      if (pool.layerOf(track.token) !== track.layer) {
+        this.dropSliceTrack(ti, false);
+        continue;
+      }
+
+      let liveHalves = 0;
+      for (let hi = 0; hi < track.halfCount; hi++) {
+        const h = track.halves[hi];
+        if (!h) continue;
+        const gone = h.sinking >= 0 || h.vapor >= 0 || (!h.mesh.parent && !(h.ragRoot && h.ragRoot.parent));
+        if (gone) {
+          h.setBloodLayer(0);
+          track.halves[hi] = null;
+          for (const em of track.emitters) if (em.active && em.halfIdx === hi) em.active = false;
+          for (const d of this.sliceDroplets) if (d.active && d.trackIdx === ti && d.halfIdx === hi) d.active = false;
+        } else {
+          liveHalves++;
+        }
+      }
+      if (liveHalves === 0) {
+        this.dropSliceTrack(ti, true);
+        continue;
+      }
+
+      const mesh = track.mesh!;
+      for (let ei = 0; ei < track.emitters.length; ei++) {
+        const em = track.emitters[ei]!;
+        if (!em.active) continue;
+        const h = track.halves[em.halfIdx];
+        if (!h) {
+          em.active = false;
+          continue;
+        }
+        const age = now - h.splitAt;
+        if (age < em.startDelay) continue;
+        if (age > em.startDelay + em.duration) {
+          em.active = false;
+          continue;
+        }
+
+        if (!em.soaked) {
+          em.soaked = true;
+          if (this.sliceGravity(track, h, em.bone, _sv3)) {
+            _soak.radius = 0.036;
+            _soak.amount = 0.96;
+            _soak.fresh = 0.98;
+            _soak.gx = _sv3.x;
+            _soak.gy = _sv3.y;
+            _soak.gz = _sv3.z;
+            _soak.stretch = 1.15;
+            pool.paintSoak(track.layer, mesh, em.tri, em.bx, em.by, em.bz, _soak, this.sliceNearbyBones(track, em.bone));
+          }
+          triBarycentric(mesh, em.tri, em.bx, em.by, em.bz, _bary);
+          clampBarycentric(_bary);
+          this.spawnSliceDroplet(ti, em.halfIdx, em.tri, _bary, 0.98);
+          this.spawnSliceDroplet(ti, em.halfIdx, em.tri, _bary, 0.94);
+          em.nextDrop = now + this.sliceRand(0.18, 0.36);
+          continue;
+        }
+
+        if (now >= em.nextDrop) {
+          const life = clamp((age - em.startDelay) / Math.max(0.01, em.duration));
+          em.nextDrop = now + this.sliceRand(0.24, 0.48) * (1 + life * 1.6);
+          triBarycentric(mesh, em.tri, em.bx, em.by, em.bz, _bary);
+          clampBarycentric(_bary);
+          this.spawnSliceDroplet(ti, em.halfIdx, em.tri, _bary, 0.94 * (1 - life * 0.35));
+        }
+      }
+    }
+  }
+
+  /** Computes unit world gravity (0, -1, 0) pulled into `boneIdx`'s bind space for either a rigid or ragdolled half. */
+  private sliceGravity(track: SliceTrack, h: SliceHalfHost, boneIdx: number, out: THREE.Vector3): boolean {
+    if (boneIdx < 0 || boneIdx >= track.boneCount) return false;
+    if (h.rag?.active && h.ragBones) {
+      const rb = h.ragBones[boneIdx];
+      if (rb) {
+        const me = rb.matrixWorld.elements;
+        let gx = -me[1]!, gy = -me[5]!, gz = -me[9]!;
+        const gl = Math.hypot(gx, gy, gz);
+        if (gl < 1e-4) return false;
+        out.set(gx / gl, gy / gl, gz / gl);
+        return true;
+      }
+    }
+    _sq.copy(h.mesh.quaternion).multiply(track.boneCutQuat[boneIdx]!).invert();
+    out.set(0, -1, 0).applyQuaternion(_sq);
+    const gl = out.length();
+    if (gl < 1e-4) return false;
+    out.divideScalar(gl);
+    return true;
+  }
+
+  private sliceNearbyBones(track: SliceTrack, bone: number): readonly number[] {
+    const out = this.nearBones;
+    out.length = 0;
+    const defs = track.rigBones;
+    if (!defs) return out;
+    out.push(bone);
+    const parent = defs[bone]?.parent ?? -1;
+    if (parent >= 0) {
+      out.push(parent);
+      const grand = defs[parent]?.parent ?? -1;
+      if (grand >= 0) out.push(grand);
+      // Include sibling bones (e.g. spine -> hips -> thighL/thighR) so waist blood runs down onto the trousers below.
+      for (let i = 0; i < defs.length; i++) {
+        if (defs[i]!.parent === parent && i !== bone) out.push(i);
+      }
+    }
+    const childStart = out.length;
+    for (let i = 0; i < defs.length; i++) {
+      if (defs[i]!.parent === bone) out.push(i);
+    }
+    const childEnd = out.length;
+    for (let ci = childStart; ci < childEnd; ci++) {
+      const ch = out[ci]!;
+      for (let i = 0; i < defs.length; i++) {
+        if (defs[i]!.parent === ch) out.push(i);
+      }
+    }
+    return out;
+  }
+
+  private spawnSliceDroplet(trackIdx: number, halfIdx: number, tri: number, bary: Float32Array, fresh: number): void {
+    let slot: SliceDroplet | null = null;
+    for (let i = 0; i < this.sliceDroplets.length; i++) {
+      const k = (this.sliceDropCursor + i) % this.sliceDroplets.length;
+      if (!this.sliceDroplets[k]!.active) {
+        slot = this.sliceDroplets[k]!;
+        this.sliceDropCursor = (k + 1) % this.sliceDroplets.length;
+        break;
+      }
+    }
+    if (!slot) {
+      slot = this.sliceDroplets[this.sliceDropCursor]!;
+      this.sliceDropCursor = (this.sliceDropCursor + 1) % this.sliceDroplets.length;
+    }
+    slot.active = true;
+    slot.trackIdx = trackIdx;
+    slot.halfIdx = halfIdx;
+    slot.tri = tri;
+    slot.prevTri = -1;
+    let b0 = Math.max(0.05, bary[0]! + this.sliceRand(-0.18, 0.18));
+    let b1 = Math.max(0.05, bary[1]! + this.sliceRand(-0.18, 0.18));
+    let b2 = Math.max(0.05, bary[2]! + this.sliceRand(-0.18, 0.18));
+    const sum = b0 + b1 + b2;
+    slot.b0 = b0 / sum;
+    slot.b1 = b1 / sum;
+    slot.b2 = b2 / sum;
+    slot.volume = this.sliceRand(1.5, 2.2);
+    slot.speed = this.sliceRand(0.34, 0.52);
+    slot.width = this.sliceRand(1.75, 2.6);
+    slot.fresh = fresh;
+    slot.wobble = this.sliceRand(0, Math.PI * 2);
+    slot.stuck = 0;
+    slot.age = 0;
+    slot.maxAge = this.sliceRand(4.5, 8.0);
+    slot.detachedDropSize = this.sliceRand(0.85, 1.2);
+    slot.dripAt = -1;
+    this.sliceDropletsSpawned++;
+  }
+
+  private stepSliceDroplet(d: SliceDroplet, dt: number, pool: BloodSurfacePool): void {
+    const track = this.sliceTracks[d.trackIdx];
+    const h = track?.halves[d.halfIdx];
+    if (!track || !track.active || !h || !track.mesh || !track.bindPositions) {
+      d.active = false;
+      return;
+    }
+    d.age += dt;
+    if (d.age >= d.maxAge || d.volume <= 0.05) {
+      d.active = false;
+      this.ends.spent++;
+      return;
+    }
+    const flow = DevFlags.bloodFlow;
+    const mesh = track.mesh;
+    const bind = track.bindPositions;
+    const pad = 0.075;
+    const stepReach = 0.095;
+    const sMin = h.side.min;
+    const sMax = h.side.max;
+    let remaining = dt;
+
+    for (let hop = 0; hop < SurfaceBloodTuning.maxCrossingsPerStep && remaining > 1e-4; hop++) {
+      const tri = d.tri;
+      const boneIdx = mesh.triBone[tri]!;
+      const bindPos = bind[boneIdx];
+      if (!bindPos || !this.sliceGravity(track, h, boneIdx, _sv3)) {
+        d.active = false;
+        return;
+      }
+      const gx = _sv3.x, gy = _sv3.y, gz = _sv3.z;
+
+      const nc = tri * 3;
+      const nx = mesh.triNormal[nc]!, ny = mesh.triNormal[nc + 1]!, nz = mesh.triNormal[nc + 2]!;
+      const nDotG = nx * gx + ny * gy + nz * gz;
+
+      const tp = tri * 9;
+      const px = mesh.triPos[tp]! * d.b0 + mesh.triPos[tp + 3]! * d.b1 + mesh.triPos[tp + 6]! * d.b2;
+      const py = mesh.triPos[tp + 1]! * d.b0 + mesh.triPos[tp + 4]! * d.b1 + mesh.triPos[tp + 7]! * d.b2;
+      const pz = mesh.triPos[tp + 2]! * d.b0 + mesh.triPos[tp + 5]! * d.b1 + mesh.triPos[tp + 8]! * d.b2;
+
+      const tu = tri * 6;
+      const u0 = mesh.triUv[tu]! * d.b0 + mesh.triUv[tu + 2]! * d.b1 + mesh.triUv[tu + 4]! * d.b2;
+      const v0 = mesh.triUv[tu + 1]! * d.b0 + mesh.triUv[tu + 3]! * d.b1 + mesh.triUv[tu + 5]! * d.b2;
+
+      // Overhang check: blood hanging on a downward-facing underside drips off into the air.
+      if (nDotG > SurfaceBloodTuning.overhangDot && d.age > 0.1) {
+        if (!flow) {
+          this.detachSliceDrop(track, h, boneIdx, px, py, pz, d);
+          d.active = false;
+          this.ends.lip++;
+          return;
+        }
+        if (d.dripAt < 0 || d.age - d.dripAt >= SurfaceBloodTuning.lipEvery) {
+          d.dripAt = d.age;
+          this.detachSliceDrop(track, h, boneIdx, px, py, pz, d);
+          this.ends.lipDrips++;
+          d.volume -= SurfaceBloodTuning.lipDrip;
+          if (d.volume <= 0.2) {
+            d.active = false;
+            this.ends.lip++;
+            return;
+          }
+          const caught = findStepDownTri(mesh, tri, px, py, pz, gx, gy, gz, stepReach, _nbary, this.sliceNearbyBones(track, boneIdx));
+          if (caught >= 0 && caught !== tri) {
+            this.ends.caught++;
+            const tc = caught * 6;
+            const cu = mesh.triUv[tc]! * _nbary[0]! + mesh.triUv[tc + 2]! * _nbary[1]! + mesh.triUv[tc + 4]! * _nbary[2]!;
+            const cv = mesh.triUv[tc + 1]! * _nbary[0]! + mesh.triUv[tc + 3]! * _nbary[1]! + mesh.triUv[tc + 5]! * _nbary[2]!;
+            pool.paintStreak(track.layer, cu, cv, cu, cv, d.width * 1.25, clamp(d.volume * 0.85, 0.25, 0.95), d.fresh);
+            d.prevTri = -1;
+            d.tri = caught;
+            d.b0 = _nbary[0]!;
+            d.b1 = _nbary[1]!;
+            d.b2 = _nbary[2]!;
+            return;
+          }
+        }
+      }
+
+      let fx = gx - nx * nDotG;
+      let fy = gy - ny * nDotG;
+      let fz = gz - nz * nDotG;
+      const fl = Math.hypot(fx, fy, fz);
+
+      if (fl < SurfaceBloodTuning.flatFloor) {
+        d.stuck += remaining;
+        pool.paintStreak(track.layer, u0, v0, u0, v0, d.width * 1.25, Math.min(0.92, d.volume * 0.7), d.fresh);
+        d.volume -= remaining * 0.25;
+        if (d.stuck >= SurfaceBloodTuning.stallLife) {
+          d.active = false;
+          this.ends.pooled++;
+        }
+        return;
+      }
+
+      d.stuck = 0;
+      fx /= fl; fy /= fl; fz /= fl;
+
+      d.wobble += remaining * 7.5;
+      const sx = ny * fz - nz * fy;
+      const sy = nz * fx - nx * fz;
+      const sz = nx * fy - ny * fx;
+      const sway = Math.sin(d.wobble) * 0.14;
+      fx += sx * sway; fy += sy * sway; fz += sz * sway;
+      const fl2 = Math.hypot(fx, fy, fz) || 1;
+      fx /= fl2; fy /= fl2; fz /= fl2;
+
+      const stepDist = d.speed * (0.4 + 0.6 * fl) * remaining;
+      const npx = px + fx * stepDist;
+      const npy = py + fy * stepDist;
+      const npz = pz + fz * stepDist;
+
+      // Stay within this sliced half's cut geometry bounds; exiting the cut edge detaches a real falling drop.
+      _sv.set(npx - bindPos.x, npy - bindPos.y, npz - bindPos.z).applyMatrix4(track.boneCutMat[boneIdx]!).sub(h.side.origin);
+      if (
+        _sv.x < sMin.x - pad || _sv.x > sMax.x + pad
+        || _sv.y < sMin.y - pad || _sv.y > sMax.y + pad
+        || _sv.z < sMin.z - pad || _sv.z > sMax.z + pad
+      ) {
+        this.detachSliceDrop(track, h, boneIdx, px, py, pz, d);
+        d.active = false;
+        this.ends.hem++;
+        return;
+      }
+
+      triBarycentric(mesh, tri, npx, npy, npz, _nbary);
+      const inside = _nbary[0]! >= 0 && _nbary[1]! >= 0 && _nbary[2]! >= 0;
+      if (inside) {
+        const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
+        const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
+        const cov = clamp(d.volume * 0.85, 0.2, 0.96);
+        pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, cov, d.fresh);
+        d.b0 = _nbary[0]!;
+        d.b1 = _nbary[1]!;
+        d.b2 = _nbary[2]!;
+        d.volume -= stepDist * 0.42;
+        d.width = Math.max(0.95, d.width - stepDist * 0.2);
+        return;
+      }
+
+      let edgeIdx = 0;
+      let minB = _nbary[2]!;
+      if (_nbary[0]! < minB) { minB = _nbary[0]!; edgeIdx = 1; }
+      if (_nbary[1]! < minB) { edgeIdx = 2; }
+
+      const startB = edgeIdx === 0 ? d.b2 : edgeIdx === 1 ? d.b0 : d.b1;
+      const endB = edgeIdx === 0 ? _nbary[2]! : edgeIdx === 1 ? _nbary[0]! : _nbary[1]!;
+      const denom = startB - endB;
+      const frac = denom > 1e-6 ? clamp(startB / denom, 0.01, 1) : 1;
+
+      const cpx = px + fx * stepDist * frac;
+      const cpy = py + fy * stepDist * frac;
+      const cpz = pz + fz * stepDist * frac;
+      triBarycentric(mesh, tri, cpx, cpy, cpz, _nbary);
+      clampBarycentric(_nbary);
+
+      const u1 = mesh.triUv[tu]! * _nbary[0]! + mesh.triUv[tu + 2]! * _nbary[1]! + mesh.triUv[tu + 4]! * _nbary[2]!;
+      const v1 = mesh.triUv[tu + 1]! * _nbary[0]! + mesh.triUv[tu + 3]! * _nbary[1]! + mesh.triUv[tu + 5]! * _nbary[2]!;
+      pool.paintStreak(track.layer, u0, v0, u1, v1, d.width, clamp(d.volume * 0.85, 0.2, 0.96), d.fresh);
+      d.volume -= stepDist * frac * 0.42;
+
+      const nextTri = mesh.triAdj[tri * 3 + edgeIdx]!;
+      if (nextTri < 0) {
+        const catchTri = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, stepReach, _nbary, this.sliceNearbyBones(track, boneIdx));
+        if (catchTri >= 0 && catchTri !== d.prevTri) {
+          d.prevTri = tri;
+          d.tri = catchTri;
+          d.b0 = _nbary[0]!;
+          d.b1 = _nbary[1]!;
+          d.b2 = _nbary[2]!;
+          remaining *= Math.max(0, 1 - frac);
+          continue;
+        }
+        this.detachSliceDrop(track, h, boneIdx, cpx, cpy, cpz, d);
+        d.active = false;
+        this.ends.hem++;
+        return;
+      }
+      if (nextTri === d.prevTri) {
+        if (flow) {
+          const caught = findStepDownTri(mesh, tri, cpx, cpy, cpz, gx, gy, gz, stepReach, _nbary, this.sliceNearbyBones(track, boneIdx));
+          if (caught >= 0 && caught !== tri && caught !== nextTri) {
+            this.ends.caught++;
+            d.prevTri = tri;
+            d.tri = caught;
+            d.b0 = _nbary[0]!;
+            d.b1 = _nbary[1]!;
+            d.b2 = _nbary[2]!;
+            remaining *= Math.max(0, 1 - frac);
+            continue;
+          }
+        }
+        this.detachSliceDrop(track, h, boneIdx, cpx, cpy, cpz, d);
+        d.active = false;
+        this.ends.crease++;
+        return;
+      }
+
+      d.prevTri = tri;
+      d.tri = nextTri;
+      triBarycentric(mesh, nextTri, cpx, cpy, cpz, _nbary);
+      clampBarycentric(_nbary);
+      d.b0 = _nbary[0]!;
+      d.b1 = _nbary[1]!;
+      d.b2 = _nbary[2]!;
+      remaining *= Math.max(0, 1 - frac);
+    }
+  }
+
+  /** Detaches a slice-half surface streak into a falling world drop via the existing `BloodField` drip system. */
+  private detachSliceDrop(track: SliceTrack, h: SliceHalfHost, boneIdx: number, px: number, py: number, pz: number, d: SliceDroplet): void {
+    const bindPos = track.bindPositions?.[boneIdx];
+    if (!bindPos) return;
+    _v.set(px - bindPos.x, py - bindPos.y, pz - bindPos.z);
+    if (h.rag?.active && h.ragBones && h.ragBones[boneIdx]) {
+      _worldPos.copy(_v).applyMatrix4(h.ragBones[boneIdx]!.matrixWorld);
+    } else {
+      _worldPos.copy(_v).applyMatrix4(track.boneCutMat[boneIdx]!).sub(h.side.origin).applyQuaternion(h.mesh.quaternion).add(h.mesh.position);
+    }
+    _worldVel.set(this.sliceRand(-0.16, 0.16), -0.45, this.sliceRand(-0.16, 0.16));
+    this.blood.drip(_worldPos, _worldVel, d.detachedDropSize);
+    this.blood.droplet(_worldPos.x, _worldPos.y, _worldPos.z, _worldVel.x, _worldVel.y, _worldVel.z, 0.045 + 0.04 * d.detachedDropSize);
     this.dropletsDetached++;
   }
 
@@ -1354,10 +2545,58 @@ export class SurfaceBloodField {
     return this.byChar.size;
   }
 
+  /** Total active bleeding emitters across all tracked bodies, for diagnostics and tests. */
+  get activeEmitters(): number {
+    let n = 0;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i]!;
+      if (!t.active) continue;
+      for (let j = 0; j < t.emitters.length; j++) if (t.emitters[j]!.active) n++;
+    }
+    return n;
+  }
+
+  /** Active bleeding emitters on one character, for diagnostics and tests. */
+  activeEmittersOn(char: CharacterInstance): number {
+    const idx = this.byChar.get(char);
+    if (idx === undefined) return 0;
+    const t = this.bodies[idx]!;
+    let n = 0;
+    for (let j = 0; j < t.emitters.length; j++) if (t.emitters[j]!.active) n++;
+    return n;
+  }
+
+  /** True when `SurfaceBloodField` is actively walking streaks/pouring for `owner` this frame (within the near set). */
+  isRunningFor(owner: THREE.Object3D): boolean {
+    if (!DevFlags.bloodFlow || !this.pours) return false;
+    for (let i = 0; i < this.bodies.length; i++) {
+      const t = this.bodies[i]!;
+      if (!t.active || !t.near || !t.char || t.char.root !== owner) continue;
+      if (this.bodyDropCount[i]! > 0) return true;
+      for (let j = 0; j < t.emitters.length; j++) {
+        if (t.emitters[j]!.active) return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
   /** Active walking surface droplets count, for diagnostics and tests. */
   get activeDroplets(): number {
     let n = 0;
     for (const d of this.droplets) if (d.active) n++;
+    return n;
+  }
+
+  /** Active tracked sliced bodies count, for diagnostics and tests. */
+  get activeSlices(): number {
+    return this.activeSliceTracks;
+  }
+
+  /** Active walking surface droplets on sliced halves, for diagnostics and tests. */
+  get activeSliceDroplets(): number {
+    let n = 0;
+    for (const d of this.sliceDroplets) if (d.active) n++;
     return n;
   }
 
@@ -1368,9 +2607,18 @@ export class SurfaceBloodField {
     for (const d of this.droplets) d.active = false;
     this.byChar.clear();
     this.dropCursor = 0;
+    for (let i = 0; i < this.sliceTracks.length; i++) {
+      if (this.sliceTracks[i]!.active) this.dropSliceTrack(i, false);
+    }
+    for (const d of this.sliceDroplets) d.active = false;
+    this.bySliceToken.clear();
+    this.sliceDropCursor = 0;
+    this.activeSliceTracks = 0;
+    this.sliceRng = 0x51a7e9c3;
     this.dropletsSpawned = 0;
     this.dropletsDetached = 0;
     this.spurtsStarted = 0;
+    this.sliceDropletsSpawned = 0;
     this.lastWoundAudioAt = -10;
     this.lastSingleSprayAt = -10;
     this.lastDribbleAudioAt = -10;
@@ -1378,6 +2626,7 @@ export class SurfaceBloodField {
     this.walkAcc = 0;
     this.rankAt = -10;
     this.bodyDropCount.fill(0);
+    this.gear.clear();
     this.pool?.clear();
   }
 }

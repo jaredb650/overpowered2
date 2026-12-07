@@ -10,6 +10,8 @@ import { TUNING, WEAPONS, WEAPON_ORDER } from './data';
 import { MODS, MOD_ORDER, moddedDef } from './mods';
 import { makeRange, type Dummy, type Range } from './testkit';
 import { REMOTE_FX, REMOTE_MODS, WATCHED, Watcher, plainNote, type Shooter } from './watch';
+import { KICK_RULES } from './melee/kickData';
+import { FLURRY_SINK } from './melee/stabSink';
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const BEAM = TUNING.lance.beam;
@@ -164,6 +166,42 @@ describe('a friend\'s shots, drawn here', () => {
     expect(stick).toHaveBeenCalledTimes(darts);
   });
 
+  it('an AUGER round: the same fragment cones from the shooter\'s seed, nobody struck, and the host gives the crack', () => {
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    const man = r.enemies.add(0, -10) as Dummy;
+    draw('auger');
+    pull();
+    const shot = notes[0]!;
+    expect(shot.note.seed).not.toBe(0);
+    const frags = () => r.record.tracers.filter(t => t.kind === 'augerSpall').map(t => t.to.toArray().map(n => n.toFixed(3)).join(',')).sort();
+    const mine = frags();
+    expect(mine).toHaveLength(8);
+    const hitsBefore = man.hits.length;
+
+    r.record.tracers.length = 0;
+    r.record.sounds.length = 0;
+    const watcher = new Watcher(r.ctx, friend());
+    const cones = WATCHED.spall, waves = WATCHED.augerWaves;
+    watcher.fire('auger', shot.origin, shot.dir, shot.note);
+    expect(frags()).toEqual(mine);
+    expect(r.record.sounds).toContain('auger_shot');
+    expect(r.record.sounds).toContain('auger_action');
+    expect(r.record.sounds).toContain('auger_shell_eject');
+    expect(WATCHED.spall - cones).toBe(1);
+    expect(man.hits.length).toBe(hitsBefore);
+    // A guest's screen gives no crack.
+    expect(WATCHED.augerWaves).toBe(waves);
+
+    // The host's screen, watching a guest's round: the crack beside its path is given there.
+    (r.ctx as unknown as { coop?: unknown }).coop = { hosting: true };
+    const dazed: unknown[] = [];
+    r.enemies.afflict = ((e: unknown, kind: string) => { if (kind === 'daze') dazed.push(e); }) as typeof r.enemies.afflict;
+    const beside = r.enemies.add(0.8, -6);
+    watcher.fire('auger', shot.origin, shot.dir, shot.note);
+    expect(WATCHED.augerWaves).toBe(waves + 1);
+    expect(dazed).toContain(beside);
+  });
+
   it('a kit names a suppressor: the flash and the report are the suppressed ones', () => {
     const watcher = new Watcher(r.ctx, friend());
     const flash = vi.fn();
@@ -203,6 +241,51 @@ describe('a friend\'s shots, drawn here', () => {
     expect(shoot()).toBe('suppressed');
     watcher.hold('ultramag', ['ultramagComp']);
     expect(shoot()).toBe(WEAPONS.ultramag.muzzle);
+  });
+
+  it('the SPRIG\'s Auto Sear: full auto\'s rounds land where the shooter\'s did from the seed, with its star and report', () => {
+    (r.ctx as unknown as { coop?: unknown }).coop = {};
+    r.wall(-10, 1);
+    draw('sprig');
+    r.weapons.grantMod('sprigSear');
+    r.weapons.fitMod('sprigSear', true);
+    r.weapons.modifiers.bottomlessMag = true;
+    pull(0.7);
+    const auto = notes.slice(-5);
+    expect(auto.every(n => n.note.cone > 0 && n.note.seed !== 0)).toBe(true);
+    const mine = r.record.tracers.slice(-5).map(t => t.to.toArray().map(n => n.toFixed(3)).join(','));
+    r.record.tracers.length = 0;
+    const flash = vi.fn();
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'muzzleFlash' ? flash : Reflect.get(t, k)) });
+    const watcher = new Watcher(r.ctx, friend());
+    watcher.hold('sprig', ['sprigSear']);
+    r.record.sounds.length = 0;
+    for (const n of auto) watcher.fire('sprig', n.origin, n.dir, n.note);
+    expect(r.record.tracers.map(t => t.to.toArray().map(n => n.toFixed(3)).join(','))).toEqual(mine);
+    // Fanned, not down one line.
+    expect(new Set(mine).size).toBe(5);
+    expect(flash.mock.calls.slice(-5).every(c => c[2] === 'sprigAuto')).toBe(true);
+    expect(r.record.sounds.filter(id => id === 'sprig_shot_auto')).toHaveLength(5);
+    // Off the wire a full-auto round comes already drawn: its cone and no seed. It goes where it was told, with the star.
+    r.record.tracers.length = 0;
+    const drawnDir = v(0.03, 0, -1).normalize();
+    watcher.fire('sprig', v(0, 1, 0), drawnDir, { ...plainNote({ to: v(0, 0, 0) } as FireNote), rays: 1, cone: 0.04, seed: 0 });
+    expect(flash.mock.calls.at(-1)![2]).toBe('sprigAuto');
+    expect(r.record.tracers[0]!.to.x / -r.record.tracers[0]!.to.z).toBeCloseTo(0.03, 2);
+    // A semi round (cone 0): straight down the aim, the pistol's pop and the whole shot.
+    r.record.tracers.length = 0;
+    r.record.sounds.length = 0;
+    watcher.fire('sprig', v(0, 1, 0), v(0, 0, -1), { ...plainNote({ to: v(0, 0, 0) } as FireNote), rays: 1 });
+    expect(flash.mock.calls.at(-1)![2]).toBe('pistol');
+    expect(r.record.sounds).toContain('sprig_shot');
+    expect(r.record.tracers[0]!.to.x).toBeCloseTo(0, 6);
+    // Through the can, full auto stays the small suppressed flash and the suppressed report.
+    watcher.hold('sprig', ['sprigSear', 'sprigCan']);
+    r.record.sounds.length = 0;
+    watcher.fire('sprig', auto[0]!.origin, auto[0]!.dir, auto[0]!.note);
+    expect(flash.mock.calls.at(-1)![2]).toBe('suppressed');
+    expect(r.record.sounds).toContain('sprig_suppressed_shot');
   });
 
   it('a round that goes through cover goes through it for the watcher: entry, exit crater and the tracer beyond', () => {
@@ -499,7 +582,8 @@ describe('a friend\'s shots, drawn here', () => {
     const note = { ...plainNote({ to: v(0, 0, 0) } as FireNote, 'swing'), swing: { sound: 'sword_swing', pitch: 1.1, heavy: false, energy: true } };
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), note);
     expect(body.gestures).toEqual(['swing']);
-    expect(r.record.sounds).toEqual(['sword_swing', 'lance_plasma']);
+    // The energy blade's own swing, the steel's cut of the air low under it.
+    expect(r.record.sounds).toEqual(['katana_energy_swing', 'sword_swing']);
     watcher.fire('sword', v(0, 1, 0), v(0, 0, -1), { ...note, swing: { sound: 'not_a_sound', pitch: 1, heavy: true, energy: false } });
     expect(body.gestures).toEqual(['swing', 'heavy']);
     expect(r.record.sounds).toHaveLength(2);
@@ -526,6 +610,202 @@ describe('a friend\'s shots, drawn here', () => {
     r.run(0.5);
     expect(told).toHaveBeenCalled();
     expect(notes.at(-1)!.note.kind).toBe('swing');
+  });
+
+  it('their stab\'s kill: the dead body on their blade\'s line held on this screen, then the pull-out\'s blood and tear and the body thrown off', () => {
+    const calls = count(r);
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const chest = v(0, 1.3, -2.2);
+    const carried: { target: unknown; share: number; v: THREE.Vector3 }[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => ({ distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'carry'
+          ? (target: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void, share = 0) => {
+            const vel = new THREE.Vector3();
+            pull(chest, vel);
+            carried.push({ target, share, v: vel });
+            return chest;
+          }
+          : Reflect.get(t, k)),
+    }) as typeof gore;
+    try {
+      const holds = WATCHED.stabHolds, pulls = WATCHED.pulls, held = WATCHED.stabHeld;
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0, y: 0, look: '' });
+      watcher.update(1 / 60);
+      watcher.update(1 / 60);
+      expect(WATCHED.stabHolds - holds).toBe(1);
+      expect(WATCHED.stabHeld - held).toBe(2);
+      expect((carried[0]!.target as { handle: unknown }).handle).toBe('body');
+      watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+      expect(WATCHED.pulls - pulls).toBe(1);
+      // The jet back along the blade, and on a kill the gush out of the hole it leaves (stabHole.ts STAB_HOLE.gush).
+      expect(calls.bloodJet).toBe(2);
+      // The tear was heard with the swinger's chop at the contact (melee `sound`: `katana_stab_in_out`), not again here.
+      expect(r.record.sounds).not.toContain('katana_stab_rip');
+      expect(carried.at(-1)!.share).toBe(1);
+      expect(carried.at(-1)!.v.z).toBeGreaterThan(0);
+      const n = carried.length;
+      watcher.update(1 / 60);
+      expect(carried.length).toBe(n);
+    } finally {
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('their flurry\'s kill: held for the seconds they say (`x`), past the stab\'s 0.5 s, to their last stab\'s pull-out', () => {
+    const body = friend();
+    const watcher = new Watcher(r.ctx, body);
+    const chest = v(0, 1.3, -1.8);
+    const carried: number[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => ({ distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' })
+        : k === 'carry'
+          ? (_target: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void, share = 0) => {
+            pull(chest, new THREE.Vector3());
+            carried.push(share);
+            return chest;
+          }
+          : Reflect.get(t, k)),
+    }) as typeof gore;
+    // The hold runs on the world clock's step (watch.ts), which a watcher's update alone does not move.
+    const time = r.ctx.time as { dt: number };
+    const dt = time.dt;
+    time.dt = 1 / 60;
+    try {
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0.68, y: 0, look: '' });
+      for (let i = 0; i < 36; i++) watcher.update(1 / 60);
+      // 0.6 s in: still held (the stab's own hold would have let go at 0.5).
+      const held = carried.length;
+      expect(held).toBe(36);
+      // Their next stab into it (`stab`): the body this screen holds takes it, on their trunk bone, where they put it.
+      const stabbed: { handle: unknown; bone: number; point: THREE.Vector3; source: string }[] = [];
+      const holding = r.ctx.gore;
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'damageCorpse'
+          ? (hit: { handle: unknown; bone: number }, d: { point: THREE.Vector3; source: string }) => {
+            stabbed.push({ handle: hit.handle, bone: hit.bone, point: d.point.clone(), source: d.source });
+          }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      const was = WATCHED.corpseStabs;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.75), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 1, look: '' });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(WATCHED.corpseStabs - was).toBe(1);
+      expect(stabbed).toHaveLength(1);
+      expect(stabbed[0]!.handle).toBe('body');
+      expect(stabbed[0]!.bone).toBe(1);
+      expect(stabbed[0]!.source).toBe('sword_flurry');
+      expect(stabbed[0]!.point.distanceTo(v(0.05, 1.2, -1.75))).toBeLessThan(1e-6);
+      // An arm crossing stab on the held body goes onto the arm bone (not dropped by a trunk-only check).
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'damageCorpse'
+          ? (hit: { handle: unknown; bone: number }, d: { point: THREE.Vector3; source: string }) => {
+            stabbed.push({ handle: hit.handle, bone: hit.bone, point: d.point.clone(), source: d.source });
+          }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '' });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(stabbed).toHaveLength(2);
+      expect(stabbed[1]!.handle).toBe('body');
+      expect(stabbed[1]!.bone).toBe(6);
+      // A secondary arm/torso crossing hole on a living enemy (`uid` set) bores into that living body via `gore.wound`.
+      const living = r.enemies.add(0, -1.8);
+      const livingWounds: { bone?: number; source: string }[] = [];
+      r.ctx.gore = new Proxy(holding, {
+        get: (t, k) => (k === 'wound'
+          ? (_c: unknown, d: { bone?: number; source: string }) => { livingWounds.push({ bone: d.bone, source: d.source }); return false; }
+          : Reflect.get(t, k)),
+      }) as typeof holding;
+      try {
+        watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.6), b: v(0, -0.2, -1).normalize(), c: v(0, 0, 0), x: 41, y: 6, look: '', uid: living.uid });
+      } finally {
+        r.ctx.gore = holding;
+      }
+      expect(livingWounds).toHaveLength(1);
+      expect(livingWounds[0]!.bone).toBe(6);
+      expect(livingWounds[0]!.source).toBe('sword_flurry');
+      watcher.meleeFx({ kind: 'pull', a: chest.clone(), b: v(0, 0, 1), c: v(0, 0, 0), x: 0, y: 1, look: '' });
+      expect(carried.at(-1)).toBe(1);
+      // A teammate's word can never hold a body longer than the flurry's most.
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 60, y: 0, look: '' });
+      const from = carried.length;
+      for (let i = 0; i < 120; i++) watcher.update(1 / 60);
+      expect(carried.length - from).toBeLessThanOrEqual(Math.ceil(FLURRY_SINK.cap * 60));
+    } finally {
+      time.dt = dt;
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('their flurry\'s stab that comes before this screen has the held body waits, then goes into that body', () => {
+    const watcher = new Watcher(r.ctx, friend());
+    const chest = v(0, 1.3, -1.8);
+    let found = false;
+    const stabbed: unknown[] = [];
+    const gore = r.ctx.gore;
+    r.ctx.gore = new Proxy(gore, {
+      get: (t, k) => (k === 'raycastCorpses'
+        ? () => (found ? { distance: 1, point: chest.clone(), normal: v(0, 0, 1), handle: 'body', bone: 2, region: 'chest' } : null)
+        : k === 'carry'
+          ? (_t: unknown, pull: (p: THREE.Vector3, vel: THREE.Vector3) => void) => { pull(chest, new THREE.Vector3()); return chest; }
+          : k === 'damageCorpse' ? (hit: { handle: unknown }) => { stabbed.push(hit.handle); } : Reflect.get(t, k)),
+    }) as typeof gore;
+    const time = r.ctx.time as { dt: number };
+    const dt = time.dt;
+    time.dt = 1 / 60;
+    try {
+      watcher.meleeFx({ kind: 'hold', a: chest.clone(), b: v(0, 0, -1), c: v(0, 0, 0), x: 0.68, y: 0, look: '' });
+      watcher.update(1 / 60);
+      // The stab comes before the body is here: nothing yet.
+      watcher.meleeFx({ kind: 'stab', a: v(0.05, 1.2, -1.75), b: v(0, 0, -1), c: v(0, 0, 0), x: 41, y: 1, look: '' });
+      expect(stabbed).toHaveLength(0);
+      // The body arrives (the kill's word): the hold finds it and the waiting stab goes into it.
+      found = true;
+      watcher.update(1 / 60);
+      expect(stabbed).toEqual(['body']);
+    } finally {
+      time.dt = dt;
+      r.ctx.gore = gore;
+      watcher.dispose();
+    }
+  });
+
+  it('a katana guard: the blade held up while it is up, its raise heard once, and each shot it cuts drawn and heard at the cut', () => {
+    const calls = count(r);
+    const guards: number[] = [];
+    const body = { ...friend(), guard: (seconds: number) => { guards.push(seconds); } };
+    const watcher = new Watcher(r.ctx, body);
+    watcher.hold('sword', []);
+    const was = WATCHED.guards;
+    const up = { stim: false, laser: false, charge: false, ball: false, guard: true };
+    watcher.doing(up, 1 / 20);
+    watcher.doing(up, 1 / 20);
+    expect(guards.length).toBe(2);
+    expect(WATCHED.guards - was).toBe(1);
+    expect(r.record.sounds.filter(id => id === 'katana_guard_raise')).toHaveLength(1);
+    watcher.doing({ ...up, guard: false }, 1 / 20);
+    expect(guards.length).toBe(2);
+    const deflects = WATCHED.deflects;
+    const cut = { kind: 'deflect' as const, a: v(0.1, 1.5, -0.6), b: v(0, 0, 1), c: v(0, 0, 0), x: 1, y: 0, look: 'katana_deflect_parry' };
+    watcher.meleeFx(cut);
+    expect(WATCHED.deflects - deflects).toBe(1);
+    expect(calls.sparks).toBe(1);
+    expect(calls.bulletHalves).toBe(1);
+    expect(r.record.sounds).toContain('katana_deflect_parry');
   });
 
   it.each([
@@ -610,5 +890,121 @@ describe('a friend\'s shots, drawn here', () => {
     pull();
     expect(man.hits.length).toBeGreaterThan(0);
     expect(r.combat.watching).toBe(0);
+  });
+});
+
+describe('a friend\'s kick, drawn here (kicks-and-parkour 3.10, melee:fx kind kick)', () => {
+  it('punts this screen\'s dead with the kicker\'s numbers, is heard from their body, and touches nobody alive', async () => {
+    const r = await makeRange();
+    const man = r.enemies.add(0, -1.5) as Dummy;
+    const punts: unknown[][] = [];
+    let thrown = 1;
+    // The range's gore is a stub that takes no writes: a gore of one punt, recorded.
+    (r.ctx as unknown as { gore: unknown }).gore = { punt: (...a: unknown[]) => { punts.push(a); return thrown; } };
+    r.record.sounds.length = 0;
+    const watcher = new Watcher(r.ctx, friend());
+    const kicks = WATCHED.kicks, bodies = WATCHED.kickPunts;
+    const R = KICK_RULES.corpse;
+    const impulse = R.impulsePer * R.throws.flyingSideKick![0] * 1.4;
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: impulse, y: 3.5, look: 'flyingSideKick' });
+    expect(punts).toHaveLength(1);
+    const [origin, dir, range, cos, imp, near, edge, lift] = punts[0]!;
+    expect((origin as THREE.Vector3).toArray()).toEqual([0, 0.9, 0]);
+    expect((dir as THREE.Vector3).z).toBe(-1);
+    expect([range, cos, imp, near, edge, lift]).toEqual([3.5, R.cosHalf, impulse, R.near, R.edge, R.throws.flyingSideKick![1]]);
+    expect(r.record.sounds).toContain('kick_swing');
+    expect(r.record.sounds).toContain('kick_hit');
+    expect(WATCHED.kicks - kicks).toBe(1);
+    expect(WATCHED.kickPunts - bodies).toBe(1);
+    expect(man.hits).toHaveLength(0);
+
+    // Nothing here was thrown: the swing alone. A move that kicks no dead (the stomp, the hop): nothing at all.
+    r.record.sounds.length = 0;
+    thrown = 0;
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' });
+    expect(r.record.sounds).toContain('kick_swing');
+    expect(r.record.sounds).not.toContain('kick_hit');
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'stomp' });
+    watcher.meleeFx({ kind: 'kick', a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'hopOver' });
+    expect(punts).toHaveLength(2);
+    expect(man.hits).toHaveLength(0);
+  });
+
+  it('draws a friend\'s hard kick burst with their numbers, and touches nobody', async () => {
+    const r = await makeRange();
+    const man = r.enemies.add(0, -1.5) as Dummy;
+    const bursts: unknown[][] = [];
+    const realFx = r.ctx.fx;
+    r.ctx.fx = new Proxy(realFx, { get: (t, k) => (k === 'kickBurst' ? (...a: unknown[]) => { bursts.push(a); return true; } : Reflect.get(t, k)) });
+    const before = WATCHED.kickBursts;
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a: v(0, 1.2, -1.4), b: v(0, 0, -1), c: v(0, 0, 0), x: 23.8, y: 0, look: 'light' });
+    r.ctx.fx = realFx;
+    expect(bursts).toHaveLength(1);
+    expect((bursts[0]![0] as THREE.Vector3).toArray()).toEqual([0, 1.2, -1.4]);
+    expect((bursts[0]![1] as THREE.Vector3).z).toBe(-1);
+    expect(bursts[0]![2]).toBe(23.8);
+    expect(WATCHED.kickBursts - before).toBe(1);
+    expect(man.hits).toHaveLength(0);
+  });
+
+  it('draws a friend\'s flying-knee shockwave and plays positional knee_land when y = 1, without flashing the local screen', async () => {
+    const r = await makeRange();
+    const bursts: unknown[][] = [];
+    const booms: THREE.Vector3[] = [];
+    const sounds: { id: string; position?: THREE.Vector3 }[] = [];
+    const flashes: unknown[][] = [];
+    const realFx = r.ctx.fx;
+    const realAudio = r.ctx.audio;
+    const realRender = r.ctx.render;
+    const postProxy = new Proxy(realRender.post, {
+      get: (t, k) => ((k === 'exposurePulse' || k === 'flash') ? (...a: unknown[]) => { flashes.push([k, ...a]); } : Reflect.get(t, k)),
+    });
+    r.ctx.fx = new Proxy(realFx, {
+      get: (t, k) => (
+        k === 'kickBurst' ? (...a: unknown[]) => { bursts.push(a); return true; }
+          : k === 'kneeBoom' ? (p: THREE.Vector3) => { booms.push(p.clone()); }
+            : Reflect.get(t, k)
+      ),
+    });
+    r.ctx.audio = new Proxy(realAudio, {
+      get: (t, k) => (k === 'play' ? (id: string, o?: { position?: THREE.Vector3 }) => { sounds.push({ id, position: o?.position?.clone() }); } : Reflect.get(t, k)),
+    });
+    r.ctx.render = new Proxy(realRender, {
+      get: (t, k) => (k === 'post' ? postProxy : Reflect.get(t, k)),
+    });
+    new Watcher(r.ctx, friend()).meleeFx({ kind: 'kickBurst', a: v(1, 1.15, -2.5), b: v(0, 0.12, -0.99), c: v(0, 0, 0), x: 60.3, y: 1, look: 'light' });
+    r.ctx.fx = realFx;
+    r.ctx.audio = realAudio;
+    r.ctx.render = realRender;
+    expect(bursts).toHaveLength(1);
+    expect(booms).toHaveLength(1);
+    expect(booms[0]!.toArray()).toEqual([1, 1.15, -2.5]);
+    const kneeSfx = sounds.filter(s => s.id === 'knee_land');
+    expect(kneeSfx).toHaveLength(1);
+    expect(kneeSfx[0]!.position?.toArray()).toEqual([1, 1.15, -2.5]);
+    expect(flashes).toHaveLength(0);
+  });
+
+  it('on the host, spares the bodies its own kick tracker follows; a guest spares nothing', async () => {
+    const r = await makeRange();
+    const punts: unknown[][] = [];
+    (r.ctx as unknown as { gore: unknown }).gore = { punt: (...a: unknown[]) => { punts.push(a); return 0; } };
+    const tracked = {};
+    const asked: unknown[] = [];
+    const weapons = (r.ctx as unknown as { weapons: Record<string, unknown> }).weapons;
+    weapons.kickWatches = (_char: unknown, handle: unknown) => { asked.push(handle); return handle === tracked; };
+    const fx = { kind: 'kick' as const, a: v(0, 0.9, 0), b: v(0, 0, -1), c: v(0, 0, 0), x: 900, y: 2.6, look: 'kick' };
+    // A guest: its own screen's punt replays the kicker's in full.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: false };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    expect(punts[0]![9]).toBeUndefined();
+    // The host: the spare asks the host's own tracker.
+    (r.ctx as unknown as { coop: unknown }).coop = { hosting: true };
+    new Watcher(r.ctx, friend()).meleeFx(fx);
+    const spare = punts[1]![9] as (c: unknown, h: unknown) => boolean;
+    expect(typeof spare).toBe('function');
+    expect(spare({}, tracked)).toBe(true);
+    expect(spare({}, {})).toBe(false);
+    expect(asked).toContain(tracked);
   });
 });

@@ -70,6 +70,8 @@ export interface BankStats {
 export class SoundBank {
   private readonly jobs: (() => void)[] = [];
   private readonly renders: RenderTask[] = [];
+  /** Samples not yet fetched, in the order the decoders take them (`want` moves one forward). */
+  private readonly samples: SoundDef[] = [];
   private inFlight = 0;
   private pending = 0;
   private scheduled = false;
@@ -94,11 +96,11 @@ export class SoundBank {
     // The rooms go first: every sound after them passes through one.
     for (const room of ROOM_IDS) this.addJob(() => this.mixer.buildRoom(room));
 
-    const samples = sampleDefs();
+    const samples = this.samples;
+    samples.push(...sampleDefs());
     this.pending += samples.length;
-    let next = 0;
     const decoder = async () => {
-      while (next < samples.length) await this.decode(samples[next++]!);
+      while (samples.length > 0) await this.decode(samples.shift()!);
     };
     for (let i = 0; i < DECODE_THREADS; i++) void decoder();
 
@@ -121,9 +123,24 @@ export class SoundBank {
     this.patience = PLAY_PATIENCE_MS;
   }
 
-  /** A sound was asked for before it rendered. Its first variant goes next, the rest follow. */
+  /**
+   * A sound was asked for before it was ready. A recipe's first variant goes next, the rest follow. A sample goes to the front
+   * of the files still to fetch, its siblings (ids with the same first word: every `katana_*` when the katana is drawn) right
+   * behind it, so one weapon's sounds are in before its next blow instead of after the other 300 files.
+   */
   want(sound: Sound): void {
-    if (sound.wanted || sound.def.kind !== 'synth') return;
+    if (sound.wanted) return;
+    if (sound.def.kind === 'sample') {
+      sound.wanted = true;
+      const family = familyOf(sound.def.id);
+      const mine = this.samples.filter(d => d === sound.def);
+      const kin = this.samples.filter(d => d !== sound.def && familyOf(d.id) === family);
+      const rest = this.samples.filter(d => d !== sound.def && familyOf(d.id) !== family);
+      this.samples.length = 0;
+      this.samples.push(...mine, ...kin, ...rest);
+      return;
+    }
+    if (sound.def.kind !== 'synth') return;
     sound.wanted = true;
     const mine = this.renders.filter(task => task.sound === sound);
     const rest = this.renders.filter(task => task.sound !== sound);
@@ -154,7 +171,7 @@ export class SoundBank {
 
   private storeSample(def: SoundDef, decoded: readonly AudioBuffer[]): void {
     const sound = this.sounds.get(def.id)!;
-    const buffers = def.loop
+    const buffers = def.loop || def.keepStart
       ? [...decoded]
       : decoded.map(b => {
           const trimmed = trimSilence(b);
@@ -240,6 +257,9 @@ export class SoundBank {
     this.finished = null;
   }
 }
+
+/** The first word of an id: `katana` for `katana_flesh_hit`. */
+const familyOf = (id: string): string => id.slice(0, Math.max(0, id.indexOf('_')) || id.length);
 
 const channelsOf = (buffer: AudioBuffer) => Array.from({ length: buffer.numberOfChannels }, (_, c) => buffer.getChannelData(c));
 

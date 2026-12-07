@@ -579,3 +579,128 @@ describe('health', () => {
     expect(p.health).toBe(75);
   });
 });
+
+describe('kicks and parkour (weapons/melee/Kick.ts; docs/proposals/kick-parkour.md 3.3 to 3.9, 3.14)', () => {
+  const internals = () => game.player as unknown as { hasDoubleJump: boolean; jetFuel: number; jumpJet: boolean };
+
+  it('refillMoves gives back a dash charge, the double jump and a third of the jet', () => {
+    const p = game.player;
+    place(LANES.strafe, 0.1, 0);
+    p.jumpJet = true;
+    p.dashCharges = 0;
+    internals().hasDoubleJump = false;
+    p.jetFuel = 0.5;
+    p.refillMoves();
+    expect(p.dashCharges).toBeCloseTo(1, 5);
+    expect(internals().hasDoubleJump).toBe(true);
+    expect(p.jetFuel).toBeCloseTo(1.5, 5);
+    p.jumpJet = false;
+  });
+
+  it('a jump 0.2 s after a kick lands springs off the body (10.5 up, the double jump kept); at 0.3 s it is the double jump', () => {
+    const p = game.player;
+    for (const [wait, enemy] of [[0.2, true], [0.3, false]] as const) {
+      place(LANES.strafe, 0.1, 0);
+      game.input.simulate('jump', true);
+      frames(1);
+      game.input.simulate('jump', false);
+      frames(10);
+      expect(p.grounded).toBe(false);
+      p.kickContact();
+      frames(Math.round(wait * 60));
+      let fired: { double: boolean; enemy?: boolean } | null = null;
+      const off = game.ctx.events.on('player:jumped', e => { fired = e; });
+      game.input.simulate('jump', true);
+      frames(1);
+      game.input.simulate('jump', false);
+      off();
+      expect(fired).not.toBeNull();
+      expect(fired!.enemy === true).toBe(enemy);
+      if (enemy) {
+        expect(p.velocity.y).toBeGreaterThan(MOVE.enemyBounceUp - 0.6);
+        expect(internals().hasDoubleJump).toBe(true);
+      } else {
+        expect(fired!.double).toBe(true);
+        expect(p.velocity.y).toBeLessThan(MOVE.enemyBounceUp - 0.8);
+      }
+    }
+  });
+
+  it('kickLunge at 26 for 0.18 s covers 4.5 to 4.9 m and spends no charge', () => {
+    const p = game.player;
+    place(LANES.strafe, 0.1, 0);
+    const z0 = p.position.z;
+    const charges = p.dashCharges;
+    p.kickLunge(0, -1, 26, 0.18);
+    let dashed = 0;
+    const off = game.ctx.events.on('player:dashed', () => { dashed++; });
+    frames(Math.round(0.18 * 120), 120);
+    off();
+    const d = z0 - p.position.z;
+    expect(d).toBeGreaterThan(4.5);
+    expect(d).toBeLessThan(4.9);
+    expect(p.dashCharges).toBe(charges);
+    expect(dashed).toBe(0);
+  });
+
+  it('the ground knee step: backpedalling at run speed, kickLunge(6, 0.12, exit 0) ends 0.5 to 0.8 m ahead and at rest', () => {
+    const p = game.player;
+    place(LANES.strafe, 0.1, 0);
+    game.input.simulate('back', true);
+    frames(30);
+    game.input.simulate('back', false);
+    expect(p.velocity.z).toBeGreaterThan(MOVE.runSpeed - 0.5);
+    const z0 = p.position.z;
+    p.kickLunge(0, -1, 6, 0.12, 0);
+    frames(Math.round(0.12 * 120) + 2, 120);
+    const ahead = z0 - p.position.z;
+    expect(ahead).toBeGreaterThan(0.5);
+    expect(ahead).toBeLessThan(0.8);
+    expect(p.speed).toBeLessThan(0.3);
+  });
+
+  it('hopOver: the path goes over him and lands 1.4 to 1.8 m past him at the start speed or more', () => {
+    const p = game.player;
+    place(LANES.strafe, 0.1, 0);
+    game.input.simulate('forward', true);
+    frames(30);
+    game.input.simulate('forward', false);
+    const start = p.speed;
+    const man = new THREE.Vector3(p.position.x, p.position.y + 1.0, p.position.z - 2.5);
+    let peak = -Infinity;
+    expect(p.hopOver(man, p.position.y + 1.75)).toBe(true);
+    expect(p.vaulting).toBe(true);
+    let past = 0;
+    for (let i = 0; i < 120 && p.vaulting; i++) {
+      game.frame(1 / 120);
+      if (Math.abs(p.position.z - man.z) < 0.3) peak = Math.max(peak, p.position.y);
+      past = man.z - p.position.z;
+    }
+    expect(p.vaulting).toBe(false);
+    expect(peak).toBeGreaterThan(1.1);
+    expect(past).toBeGreaterThan(1.4);
+    expect(past).toBeLessThan(1.8 + 0.25);
+    expect(p.speed).toBeGreaterThanOrEqual(start - 0.01);
+  });
+
+  it('jetBoost burns 0.8 s of fuel and holds gravity off for the drive; under 0.5 s of fuel it refuses', () => {
+    const p = game.player;
+    place(LANES.strafe, 0.1, 0);
+    p.jumpJet = true;
+    p.jetFuel = 0.3;
+    expect(p.jetBoost(0.8)).toBe(false);
+    p.jetFuel = 2;
+    game.input.simulate('jump', true);
+    frames(1);
+    game.input.simulate('jump', false);
+    frames(8);
+    const before = p.jetFuel;
+    expect(p.jetBoost(0.8)).toBe(true);
+    expect(before - p.jetFuel).toBeCloseTo(0.8, 5);
+    p.velocity.set(0, 0, -30);
+    frames(Math.round(0.25 * 120), 120);
+    expect(p.boosting).toBe(true);
+    expect(Math.abs(p.velocity.y)).toBeLessThan(0.01);
+    p.jumpJet = false;
+  });
+});

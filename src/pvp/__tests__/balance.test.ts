@@ -17,14 +17,16 @@ import type { PvpPickupWeaponId, PvpWeaponStatId } from '../types';
 
 const RIFLES = ['smg', 'gimlet', 'harrow', 'shear', 'bodkin', 'flail'] as const;
 const SHOTGUNS = ['shotgun', 'thresher', 'deuce', 'billhook'] as const;
-const PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker'] as const;
+const PISTOLS = ['rivet', 'judge', 'ultramag', 'autoraffica', 'tacker', 'sprig'] as const;
 const STARTERS = [...RIFLES, ...SHOTGUNS, ...PISTOLS];
-const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock'];
+const TIER_1 = ['awl', 'mgl', 'satchel', 'kiln', 'stakegun', 'gaff', 'mattock', 'auger'];
 const TIER_2 = ['rocket', 'quiver', 'piledriver', 'buzzsaw', 'autoclave'];
 const TIER_3 = ['sabot', 'autocannon', 'lance', 'howitzer', 'metalstorm'];
 const PICKUPS = [...TIER_1, ...TIER_2, ...TIER_3] as PvpPickupWeaponId[];
 /** The other things on key 5. PVP issues the katana and nothing else. */
 const OTHER_MELEE = ['knife', 'crowbar', 'shovel', 'baton'];
+/** Guns of the game not in PvP yet: no loadout row, no pickup (the Furrow, docs/proposals/furrow-rifle.md section 2). */
+const NOT_IN_PVP = ['furrow'];
 const ALL_STAT_IDS = Object.keys(PVP_WEAPON_STATS) as PvpWeaponStatId[];
 
 describe('the player', () => {
@@ -61,10 +63,10 @@ describe('PVP_WEAPON_STATS', () => {
   });
 
   it('places every weapon of the game: a starter, a pickup, the katana, or a melee PVP does not issue', () => {
-    const placed = new Set<string>([...STARTERS, ...PICKUPS, 'sword', ...OTHER_MELEE]);
+    const placed = new Set<string>([...STARTERS, ...PICKUPS, 'sword', ...OTHER_MELEE, ...NOT_IN_PVP]);
     for (const id of Object.keys(WEAPONS)) expect(placed.has(id), `${id} has no place in PVP`).toBe(true);
     expect(placed.size).toBe(Object.keys(WEAPONS).length);
-    for (const id of OTHER_MELEE) expect(PVP_WEAPON_STATS).not.toHaveProperty(id);
+    for (const id of [...OTHER_MELEE, ...NOT_IN_PVP]) expect(PVP_WEAPON_STATS).not.toHaveProperty(id);
   });
 
   it('fills in every field of every row with a usable number', () => {

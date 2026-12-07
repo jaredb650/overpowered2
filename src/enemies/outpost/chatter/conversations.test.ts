@@ -192,10 +192,29 @@ describe('own goals and friendly fire', () => {
       dazed.injuries.concussedUntil = w.now + 1.5;
       comms.talk.flashed(thrower, dazed);
       run(8);
-      expect(kinds(heard)).toEqual(['whoThrew', 'blameEnemy']);
+      // ...and the man he dazed is not done with him (grenade etiquette, 2026-12-04).
+      expect(kinds(heard)).toEqual(['whoThrew', 'blameEnemy', 'throwAngry']);
       expect(heard[0]!.enemy).toBe(dazed.e);
+      expect(heard[2]!.enemy).toBe(dazed.e);
     } finally {
       roll.mockRestore();
+    }
+  });
+
+  it('or the thrower owns up ("Sorry! That was me!"), and the dazed man is angry or lets it go', () => {
+    for (const [r, want] of [[0.5, ['whoThrew', 'throwSorry', 'throwAngry']], [0.65, ['whoThrew', 'throwSorry']]] as const) {
+      const roll = vi.spyOn(Math, 'random').mockReturnValue(r);
+      try {
+        const { w, heard, rescuer: thrower, patient: dazed, comms, run } = squadOf();
+        dazed.downed = false;
+        dazed.injuries.concussedUntil = w.now + 1.5;
+        comms.talk.flashed(thrower, dazed);
+        run(8);
+        expect(kinds(heard), String(r)).toEqual(want);
+        expect(heard[1]!.enemy).toBe(thrower.e);
+      } finally {
+        roll.mockRestore();
+      }
     }
   });
 });

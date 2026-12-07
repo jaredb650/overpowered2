@@ -14,7 +14,9 @@ import type { KilnFit } from './kilnMods';
 import type { QuiverFit } from './quiverMods';
 import type { LanceFit } from './lanceMods';
 import type { RumbleSpec } from './rumble';
+import type { SearSpec } from './sprig';
 import { RELOAD, SOUND_PEAK, emptyRackCues, pumpCues } from './mattock';
+import { AUGER, type BraceSpec, type SpallSpec } from './auger';
 
 /** `paint` is the Quiver's: hold to mark targets, let go to fire the salvo at them. Its numbers are `TUNING.quiver`. */
 /** Light: stopped, wears the plate a little. Medium: stopped, breaks the plate. Heavy: wears it hard, and half gets through. */
@@ -258,6 +260,11 @@ export interface WeaponDef {
    */
   rumble?: RumbleSpec;
   /**
+   * The SPRIG's Auto Sear (mods.ts `sprigSear`, src/weapons/sprig.ts): full auto's rate, feel, climb, rumble, flash, sound and
+   * the cone. Only that mod sets it; the row itself stays the semi gun, so semi with the sear is the gun as issued.
+   */
+  sear?: SearSpec;
+  /**
    * Each round goes off where it lands: a flash, a crack and fragments inside `radius`. Not an explosion, and nothing like
    * the autocannon's: see src/weapons/burst.ts. `?burst=0` takes it out.
    */
@@ -295,8 +302,15 @@ export interface WeaponDef {
   pierce?: number;
   /** Share of its damage the round keeps past each body it pierces (ShotSpec `pierceKeep`). */
   pierceKeep?: number;
-  /** The round's own world impact where the world stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where the world stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /** A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts `SpallSpec`). */
+  spall?: SpallSpec;
+  /**
+   * The bipod's brace (the AUGER's `augerBipod`, weapons/auger.ts `BraceSpec`): standing still `settle` s braces the gun, and
+   * braced it fires at `interval` with its kick, shake and FOV punch scaled and no shove. Moving unbraces it at once.
+   */
+  brace?: BraceSpec;
   /** The Mattock's slug rules (weapons/mattock.ts `SLUG`): the pressure wave, the bowling, the push back. */
   slug?: boolean;
   /**
@@ -329,6 +343,17 @@ export interface WeaponDef {
     /** Seconds the shell sound starts before the shell seats (at 0.72 of its step), for a sound whose peak is not its start. */
     readonly shellLead?: number;
     readonly rackCues: readonly ReloadCue[];
+    /**
+     * With the magazine empty and a full magazine in reserve, skip the shells and run the row's own timed reload
+     * (`reloadTime`, `reloadFoley`): the Furrow's five-round strip. Weapons.startReload reads it.
+     */
+    readonly clipWhenEmpty?: boolean;
+    /** Sounds over the opening `start` (fractions of it): the action opened. */
+    readonly startCues?: readonly ReloadCue[];
+    /** Sounds over the closing `end` (fractions of it), played only when the reload did not begin empty. */
+    readonly endCues?: readonly ReloadCue[];
+    /** Sounds over the `interrupt` delay (fractions of it) when fire cuts a reload short that did not begin empty. */
+    readonly interruptCues?: readonly ReloadCue[];
   };
   /** Sounds after each shot, at seconds after it, for a gun that is cycled by hand between shots. */
   cycleFoley?: readonly ReloadCue[];
@@ -364,9 +389,12 @@ export function shellReloadPlan(sr: NonNullable<WeaponDef['shellReload']>, shell
   const cues: ReloadCue[] = [];
   // A shell's sound starts early so its loudest moment lands when the shell seats.
   const lead = (sr.shellLead ?? 0) / duration;
+  if (sr.startCues) for (const [frac, sound] of sr.startCues) cues.push([(sr.start * frac) / duration, sound]);
   for (let i = 0; i < shells; i++) cues.push([Math.max(0, startFrac + (i + 0.72) * stepFrac - lead), shellSound]);
   if (fromEmpty) {
     for (const [frac, sound] of sr.rackCues) cues.push([(rackBase + sr.emptyRack * frac) / duration, sound]);
+  } else if (sr.endCues) {
+    for (const [frac, sound] of sr.endCues) cues.push([(rackBase + sr.end * frac) / duration, sound]);
   }
   return { duration, startFrac, stepFrac, shellSound, cues };
 }
@@ -718,6 +746,48 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     tacticalReload: { scale: 0.72, foley: [[0.08, 'awl_mag_out'], [0.65, 'awl_mag_in']] },
     recoil: 1, kick: 0.014, shake: 0.014, fovPunch: 1.1, impactScale: 1.3,
   },
+  // The heavy bolt gun on key 4 after the Awl (docs/proposals/furrow-rifle.md section 2): an old wooden service rifle over
+  // iron sights. A body shot kills where the Awl wants the head; the round goes through three men in line and puts a man
+  // down. Five rounds from a strip when it is shot dry, single rounds through the open action otherwise.
+  furrow: {
+    ...BASE, id: 'furrow', name: 'FURROW', slot: 4, base: 'sabot', mode: 'semi',
+    magSize: 5, reserve: 40, maxReserve: 80, reloadTime: 1.9, drawTime: 0.30,
+    interval: 0.8, damage: 260, severMult: 2.6, force: 95, headshotMult: 2, armour: 'heavy',
+    penetration: 1.2, muzzle: 'rifle', tracer: 'scout', casing: 'rifle',
+    ads: { zoom: 0.3, time: 0.24 },
+    sounds: [{ id: 'furrow_shot', pitchJitter: 0.02 }],
+    cycleTime: 0.8, cycleEject: 1,
+    cycleFoley: [[0.085, 'furrow_bolt_open'], [0.255, ''], [0.44, 'furrow_bolt_close']],
+    // The strip, from empty: bolt open, strip seated, five thumbed down, bolt shut and the strip thrown clear.
+    reloadFoley: [[0.05, 'furrow_bolt_open'], [0.39, 'furrow_clip_seat'], [0.5, 'furrow_clip_strip'], [0.79, 'furrow_bolt_close'], [0.8, 'furrow_clip_ping']],
+    shellReload: {
+      start: 0.4, perShell: 0.36, end: 0.4, emptyRack: 0.4, interrupt: 0.3, shellSound: 'furrow_round_in',
+      rackCues: [[0.45, 'furrow_bolt_close']],
+      clipWhenEmpty: true, startCues: [[0.25, 'furrow_bolt_open']], endCues: [[0.45, 'furrow_bolt_close']],
+      interruptCues: [[0.4, 'furrow_bolt_close']],
+    },
+    drawSound: 'furrow_draw',
+    recoil: 1.35, kick: 0.024, shake: 0.022, fovPunch: 1.9, impactScale: 1.5,
+  },
+  // The 20 mm anti-tank rifle after the Awl (docs/proposals/auger.md): a heavy semi-automatic solid shot that passes two
+  // bodies or 1.2 m of concrete, takes off the part it strikes and throws the man whole. Bought in the shop; `base` only hands
+  // over to the Sabot when dry. No spread, ever: iron sights by default, the telescope is a mod.
+  auger: {
+    ...BASE, id: 'auger', name: 'AUGER', slot: 4, base: 'sabot', mode: 'semi',
+    magSize: 10, reserve: 30, maxReserve: 60, reloadTime: 2.6, drawTime: 0.4,
+    interval: 0.7, damage: 450, severMult: 8, force: 300, headshotMult: 2,
+    penetration: 1.2, bodyCost: 0.5, armorPiercing: true, bossDamage: 650,
+    spall: AUGER.spall, impactFx: 'auger', killStop: HEAVY_KILL_STOP, impactScale: 2.6,
+    muzzle: 'auger', tracer: 'auger', casing: 'cannon',
+    // Owner's Preview 3 combo (2026-12-05; audio/catalog.ts `auger_shot`, `auger_action`, `auger_shell_eject`).
+    sounds: [{ id: 'auger_shot', pitchJitter: 0.02 }],
+    reloadFoley: [[0.14, 'harrow2_mag_out'], [0.52, 'harrow2_mag_in'], [0.66, 'fire_select'], [0.74, 'fire_select'],
+      [0.82, 'fire_select'], [0.9, 'harrow2_bolt_slap']],
+    tacticalReload: { scale: 0.72, foley: [[0.19, 'harrow2_mag_out'], [0.72, 'harrow2_mag_in']] },
+    drawSound: 'weapon_draw_heavy',
+    ads: { zoom: 0.36, time: 0.36 },
+    recoil: 1.5, kick: 0.055, shake: 0.07, fovPunch: 4.6,
+  },
   // The upgrade on key 4: a shoulder-fired 20 mm-class cannon fed by a clip of three shells from the top. Not owned with
   // the Sabot: a weapon cache brings it (CACHE_ORDER in progression), so it has no `base`. Reserve is in whole clips,
   // doubled after the owner's play (2026-11-15). Each shell shoves the player back along the shot: TUNING.autocannon.push.
@@ -736,7 +806,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     magSize: 0, reserve: 0, maxReserve: 0, reloadTime: 0, drawTime: 0.14,
     interval: 0.25, damage: 75, severMult: 3.5, force: 60,
     muzzle: 'smg', tracer: 'bullet',
-    sounds: [], reloadFoley: [], drawSound: 'weapon_draw_blade',
+    sounds: [], reloadFoley: [], drawSound: 'katana_draw',
     recoil: 0, kick: 0, shake: 0.01,
   },
   // Key 5's family. Swings, reach and what each does to a body are MELEE in melee/data.ts; these rows are what every weapon
@@ -860,6 +930,27 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: 0.85, kick: 0.0052, shake: 0.005, fovPunch: 0.22,
     climb: { pitch: 0.0034, yaw: 0.0014 },
     ads: { zoom: 0.34, time: 0.15 },
+  },
+  // A faithful copy of a plain polymer service pistol: 17 rounds, a pull each, dead accurate, a reload you can watch. The Auto
+  // Sear mod (sprigSear) makes it full auto at 1,200 a minute inside a cone: src/weapons/sprig.ts, docs/proposals/sprig.md.
+  sprig: {
+    ...BASE, id: 'sprig', name: 'SPRIG', slot: 6, base: 'judge', mode: 'semi',
+    magSize: 17, reserve: 102, maxReserve: 204, reloadTime: 1.15, drawTime: 0.14,
+    interval: 0.1, damage: 34, canSever: false, force: 6, headshotMult: 3,
+    falloff: { from: 28, to: 60, floor: 0.5 },
+    muzzle: 'pistol', tracer: 'pistol', casing: 'pistol',
+    sounds: [{ id: 'sprig_shot', pitchJitter: 0.03 }],
+    // The owner's recordings (audio/catalog.ts), each cued so its own moment lands on the clip's (docs/proposals/sprig.md 2.6):
+    // the mag-out's release click (15 ms in) on the thumb's press at 0.03; the insert's click (20 ms in) as the magazine meets
+    // the well at 0.40; the mag-in's seat (157 ms in) at 0.50; the rack's pull (84 ms in) at 0.74 and its slam home (154 ms in)
+    // at 0.80. Tactical (0.78 of the time): release 0.035, meets the well 0.50, seats 0.63, no rack.
+    reloadFoley: [[0.017, 'sprig_mag_out'], [0.3635, 'sprig_mag_in'], [0.3826, 'sprig_mag_insert'], [0.667, 'sprig_slide_rack']],
+    tacticalReload: {
+      scale: 0.78,
+      foley: [[0.0183, 'sprig_mag_out'], [0.455, 'sprig_mag_in'], [0.4777, 'sprig_mag_insert']],
+    },
+    recoil: 1, kick: 0.007, shake: 0.007, fovPunch: 0.35,
+    ads: { zoom: 0.34, time: 0.14 },
   },
   // Hold R toggles beam and ball (tap R reloads). A tap is a rail shot or a plasma ball, a full charge a sustained beam or
   // a giant ball: TUNING.lance. The cell holds twelve: a ball takes one, a rail shot three, a giant ball four, a beam six.
@@ -1530,6 +1621,10 @@ export interface SwingDef {
   hitStop: number;
   killStop: number;
   kick: readonly [number, number, number];
+  /** Share of the swing before the blow lands (MeleeSwing.impact). Unset: on the click. */
+  impact?: number;
+  /** Camera lean during the load, pitch, yaw, roll, radians (MeleeSwing.lean). Unset: none. */
+  lean?: readonly [number, number, number];
   /** Extra layered sound on the swing itself, on a hit or not. */
   extra: string | null;
   /** Extra forward reach bought by the longer swings. */
@@ -1547,9 +1642,9 @@ export const SWORD = {
   /** Fraction of the swing during which anything crossing the arc still gets cut. */
   liveFraction: 0.65,
   chain: [
-    { move: 'light1', seconds: 0.25, mult: 1, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, kick: [-0.012, 0, 0.006], extra: null, fov: 0 },
-    { move: 'light2', seconds: 0.3, mult: 1.25, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, kick: [0.01, 0.012, -0.012], extra: null, fov: 0.6 },
-    { move: 'light3', seconds: 0.35, mult: 1.5, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, kick: [-0.006, -0.03, 0.02], extra: 'sword_hit2', fov: 1.6 },
+    { move: 'light1', seconds: 0.25, impact: 0.28, mult: 1, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, lean: [0.0052, -0.0052, -0.0052], kick: [-0.0157, 0.0087, 0.0087], extra: null, fov: 0 },
+    { move: 'light2', seconds: 0.3, impact: 0.23, mult: 1.25, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, lean: [-0.0052, 0.0052, 0.0052], kick: [0.0122, -0.014, -0.0105], extra: null, fov: 0.6 },
+    { move: 'light3', seconds: 0.35, impact: 0.29, mult: 1.5, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, lean: [0, -0.0105, -0.0087], kick: [-0.0035, 0.0314, 0.0209], extra: 'sword_hit2', fov: 1.6 },
   ] as readonly SwingDef[],
   lunge: {
     /** Targets out to here pull the player in. */

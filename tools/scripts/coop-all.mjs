@@ -85,6 +85,15 @@ export const PROOFS = [
   P('team-ui', 'team', 'coop-team-ui', { sim: teamNet, count: 'TEAM_PLAYERS', t: 700 }),
   P('team-solo', 'team', 'coop-team-solo', { players: 1, transport: 'none', url: '/?contract=crucible&autostart=1', wait: 3000, sim: null, t: 300 }),
 
+  P('overtime-choice', 'team', 'coop-overtime', { mode: 'outpost', env: { COOP_OT_CASE: 'choice' }, sim: null, t: 500 }),
+  P('overtime-air', 'world-b', 'coop-overtime', { mode: 'outpost', env: { COOP_OT_CASE: 'air' }, sim: null, t: 500 }),
+  P('overtime-late', 'team', 'coop-overtime', { mode: 'outpost', env: { COOP_OT_CASE: 'late' }, sim: null, t: 500 }),
+  P('overtime-troops', 'world-b', 'coop-overtime-troops', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-strikes', 'world-b', 'coop-overtime-strikes', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-bosses', 'world-b', 'coop-overtime-bosses', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-machines', 'world-b', 'coop-overtime-machines', { mode: 'outpost', sim: null, t: 400 }),
+  P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
+
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),
   P('precise-hits', 'gore', 'coop-precise-hits', { players: 2, t: 300 }),
@@ -105,6 +114,9 @@ export const PROOFS = [
   // Talking to each other 2: the new answers and third turns reach a guest, same row, words, man, order and clip; no answer in
   // its call's voice.
   P('chatter-talk2', 'gore', 'coop-chatter-talk2', { mode: 'outpost', players: 2, t: 400 }),
+  P('chatter-fire', 'gore', 'coop-chatter-fire', { mode: 'outpost', players: 2, t: 400 }),
+  // Endless Humans Overtime's rows (3198 on): the General's order in his own voice, a troop's arrival exchange, a near line, the fear.
+  P('chatter-overtime', 'gore', 'coop-chatter-overtime', { mode: 'outpost', players: 2, t: 400 }),
   P('chatter-review56', 'gore', 'coop-chatter-review56', { mode: 'outpost', map: 'office', env: { COOP_MAP: 'office' }, players: 2, t: 500 }),
   P('burn-posture', 'gore', 'coop-burn-posture', { players: 2, t: 400 }),
   P('wp-burn', 'gore', 'coop-wp-burn', { players: 2, t: 400 }),
@@ -114,6 +126,12 @@ export const PROOFS = [
 
   // weapons-fx: every weapon as the other players see it ("Weapons on other screens")
   P('fx-matrix', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_SHOTS: '0' }, rtc: true, t: 1800 }),
+  // The Furrow alone (docs/proposals/furrow-rifle.md): its matrix rows (a shot, the long barrel, both reloads, the bayonet's stab and
+  // charge), and a guest's bayonet charge on the host (weapons/bayonet.ts; the host checks it as a blade, net/authority.ts).
+  P('fx-furrow', 'weapons-fx', 'coop-fx-matrix', { players: 3, sim: sim('FX_NET'), env: { FX_ONLY: 'furrow', FX_SHOTS: '0' }, t: 900 }),
+  P('furrow-guest-charge', 'claims', 'furrow-bayonet', { mode: 'outpost', players: 2, env: { FB_DO: 'guest' }, t: 600 }),
+  // Kicks (docs/proposals/kick-parkour.md 4.8 K3): a guest's, then the host's dash kick, wall splat, bowl, juggle and knee into a Sparta kick, on both screens.
+  P('kicks', 'weapons-fx', 'coop-kicks', { t: 600 }),
   // A planted satchel charge on the same bone of the same enemy on every screen, going with him, and going off where the thrower's is.
   P('satchel', 'weapons-fx', 'coop-satchel', { ...look, t: 500 }),
 

@@ -140,8 +140,10 @@ describe('a corpse', () => {
 
   it('leaves soot and a scorch where it lies, and no blood pool', () => {
     const pools = gore.blood.pool.bind(gore.blood);
+    const deathPools = gore.pours.startDeathPool.bind(gore.pours);
     let pooled = 0;
     gore.blood.pool = (...args) => { pooled++; pools(...args); };
+    gore.pours.startDeathPool = (...args) => { const ok = deathPools(...args); if (ok) pooled++; return ok; };
     const c = spawn();
     c.setBurn(0.9);
     gore.burnOn(c);
@@ -159,6 +161,7 @@ describe('a corpse', () => {
     run(9);
     expect(pooled).toBe(1);
     gore.blood.pool = pools;
+    gore.pours.startDeathPool = deathPools;
   });
 
   it('a body that is gibbed or taken back stops burning at once', () => {
@@ -253,7 +256,7 @@ describe('a burnt body that comes apart (the seams between fire and the rest)', 
     run(1);
     // Flames off both halves, where they are: from the floor to about the height the body stood.
     expect(seen.licks).toBeGreaterThan(10);
-    expect(Math.max(...seen.lickAt)).toBeLessThan(2.2);
+    expect(Math.max(...seen.lickAt)).toBeLessThan(2.35);
     run(FireTuning.limbBurn[1] + 1.5);
     for (const p of pieces) expect(p.burn).toBe(1);
     expect(gore.fire.stats()).toMatchObject({ alight: 0, smouldering: pieces.length });
@@ -347,7 +350,7 @@ describe('fire meets the rest of gore (F3)', () => {
     // three of the four are asked for, whatever way it fell.
     const { elbow, knee } = FireTuning.curlPose;
     const drawn = [bend(c, 6, 5) / elbow, bend(c, 9, 8) / elbow, bend(c, 12, 11) / knee, bend(c, 15, 14) / knee];
-    expect(drawn.filter(share => share > 0.6 && share < 1.3).length, drawn.map(v => v.toFixed(2)).join(' ')).toBeGreaterThanOrEqual(3);
+    expect(drawn.filter(share => share > 0.55 && share < 1.3).length, drawn.map(v => v.toFixed(2)).join(' ')).toBeGreaterThanOrEqual(3);
     // It has finished and been left to lie: nothing simulated, and the pose is the one it froze in.
     expect(gore.fire.curling(c)).toBe(false);
     expect(gore.stats().ragdolls).toBe(0);

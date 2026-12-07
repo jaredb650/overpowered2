@@ -6,6 +6,7 @@
  * Every raycast comes out of one per-frame budget. When a big fight runs out of rays, droplets simply fly
  * a little further between checks and the queue waits, so the cost per frame stays flat.
  */
+import { bladeGashes } from './bladeGash';
 import * as THREE from 'three';
 import { hitWeight } from '../audio/reactions';
 import { HumanoidBone } from '../characters/rig';
@@ -105,6 +106,8 @@ interface Bleeder {
   lx: number;
   lz: number;
   far: boolean;
+  /** Flechette darts always keep legacy drips even when a body is pouring. */
+  dart: boolean;
 }
 
 /** Blood somewhere it can only fall from: a ceiling, the lip of a ledge. Drips until it has run out. */
@@ -206,8 +209,10 @@ export class BloodField {
   private budgetReset = false;
   raysUsed = 0;
   private readonly bleeders: Bleeder[] = Array.from({ length: BloodTuning.maxBleeders }, () => ({
-    target: null, owner: null, local: new THREE.Vector3(), until: 0, next: 0, every: 1, start: 0, lx: 0, lz: 0, far: true,
+    target: null, owner: null, local: new THREE.Vector3(), until: 0, next: 0, every: 1, start: 0, lx: 0, lz: 0, far: true, dart: false,
   }));
+  /** Returns true when SurfaceBloodField/PourField is actively running pour streaks for `owner` this frame. */
+  isPouring: ((owner: THREE.Object3D) => boolean) | null = null;
   private readonly drippers: Dripper[] = Array.from({ length: BloodTuning.maxDrippers }, () => ({ x: 0, y: 0, z: 0, start: 0, until: -1, next: 0, every: 1 }));
   private dripperAt = 0;
   private readonly wetSpots: WetSpot[] = Array.from({ length: BloodTuning.maxWet }, () => ({ x: 0, y: 0, z: 0, r: 0, until: -1 }));
@@ -373,6 +378,11 @@ export class BloodField {
   }
 
   /** Remembers that the floor is wet `r` metres round a point, for `wetFor` seconds. */
+  /** Registers a wet spot on the floor (e.g. from a cohesive pour pool) for bloody footprints and body soaking. */
+  addWetSpot(x: number, y: number, z: number, r: number): void {
+    this.wetSpot(x, y, z, r);
+  }
+
   private wetSpot(x: number, y: number, z: number, r: number): void {
     const w = this.wetSpots[this.wetSpotAt]!;
     this.wetSpotAt = (this.wetSpotAt + 1) % BloodTuning.maxWet;
@@ -554,6 +564,35 @@ export class BloodField {
     this.ctx.render.decals.splat(point, normal, 0.12 + 0.3 * Math.sqrt(amount), _splat);
   }
 
+  /**
+   * Lays one stretched arterial blood mark joining `from` to `to` on `normal` using `'arc'` or `'trail'` cells,
+   * with width driven by jet pressure. Falls back to `bleedAt` for a stationary single point.
+   */
+  bleedStroke(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    normal: THREE.Vector3,
+    width: number,
+    velocity?: THREE.Vector3,
+    how: SplatHow = 'arc',
+  ): void {
+    if (!(width > 0)) return;
+    _splat.subVectors(to, from);
+    const into = _splat.dot(normal);
+    _splat.addScaledVector(normal, -into);
+    const span = _splat.length();
+    if (span < 0.04) {
+      this.bleedAt(to, normal, Math.max(0.15, width * 1.6), velocity);
+      return;
+    }
+    _at.addVectors(from, to).multiplyScalar(0.5);
+    // `cellArc` solid ribbon runs to +-0.85/1.08 (0.787) of the quad; dividing by 0.74 overlaps consecutive strokes seamlessly.
+    const long = Math.max(span / 0.74, Math.min(width * 0.85, span + 0.14));
+    _splat.multiplyScalar(5 / span).addScaledVector(normal, -0.5);
+    this.ctx.render.decals.splat(_at, normal, long, _splat, how, width);
+    if (normal.y > 0.6 && width >= 0.22) this.wetSpot(_at.x, _at.y, _at.z, Math.max(width * 0.42, 0.16));
+  }
+
   /** One drop falling from `point`, leaving a spot where it lands. Inside a per-frame budget; false when it was skipped. */
   drip(point: THREE.Vector3, velocity?: THREE.Vector3, size = 1): boolean {
     if (this.drips >= BloodTuning.dripsPerFrame) return false;
@@ -568,7 +607,7 @@ export class BloodField {
    * the body moves, falls and lies. `every` is the seconds between drops at first; the wound slows as it clots. It
    * stops by itself when `owner` (the body's root) leaves the scene. Capped at `maxBleeders`, oldest first.
    */
-  bleed(target: THREE.Object3D, point: THREE.Vector3, seconds: number, every = 0.4, owner: THREE.Object3D | null = null): void {
+  bleed(target: THREE.Object3D, point: THREE.Vector3, seconds: number, every = 0.4, owner: THREE.Object3D | null = null, dart = false): void {
     const b = this.bleeders[this.bleederAt]!;
     this.bleederAt = (this.bleederAt + 1) % BloodTuning.maxBleeders;
     target.updateWorldMatrix(true, false);
@@ -581,6 +620,7 @@ export class BloodField {
     b.every = every;
     b.next = now + every * (0.3 + Math.random() * 0.7);
     b.far = true;
+    b.dart = dart;
   }
 
   /** Wounds dripping now. For checks. */
@@ -604,9 +644,10 @@ export class BloodField {
     const hasMap = (char.bloodMapLayer ?? 0) > 0;
     // A shredder (wounds.ts `SHREDS`) wets the body by a fixed share a round, so a spray soaks it.
     const shred = shredOf(d.source);
-    const wetAdd = (hasMap
+    // A katana's gash bleeds from its own lips (bladeGash.ts): no wetting of the whole body for it.
+    const wetAdd = bladeGashes(d) ? 0 : ((hasMap
       ? (again ? 0 : d.type === 'explosive' ? 0.3 : d.type === 'pellet' ? 0.08 : isSmallArm(d) ? 0 : s * 0.08)
-      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0);
+      : (again ? s * 0.2 : BloodTuning.wetPerHit * 0.4 + s * 0.42)) + (shred && !again ? shred.wet : 0));
     if (wetAdd > 0) {
       const wet = Math.min(1, (this.wet.get(char) ?? 0) + wetAdd);
       this.wet.set(char, wet);
@@ -649,8 +690,9 @@ export class BloodField {
     }
     if (bone < 0) return;
     const target = char.bones[bone];
-    // A bigger wound drips faster and for longer.
-    if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root);
+    // A bigger wound drips faster and for longer. Legacy stationary drips are skipped per-frame in `updateBleeders`
+    // only while `SurfaceBloodField`/`PourField` is actively running pour streaks for this body.
+    if (target) this.bleed(target, point, dart ? 3 + 3 * Math.random() : 4 + 10 * s + 3 * Math.random(), dart ? 0.45 : 0.55 - 0.35 * s, char.root, dart);
   }
 
   /** Marks the floor under a dragged body. The caller spaces these out by distance. */
@@ -796,6 +838,13 @@ export class BloodField {
         continue;
       }
       _at.copy(b.local).applyMatrix4(b.target.matrixWorld);
+      const pouring = !b.dart && b.owner !== null && this.isPouring?.(b.owner) === true;
+      if (pouring && b.far) {
+        // Seed stride origin so a walking wounded man still leaves a `trailFrom` drip trail while pouring handles stationary drips.
+        b.lx = _at.x;
+        b.lz = _at.z;
+        b.far = false;
+      }
       // A wounded man who walks leaves a trail: once his wound is a stride from where it last dripped, a line of drops
       // is laid along the way he came, whatever its timer says.
       const mx = _at.x - b.lx, mz = _at.z - b.lz;
@@ -810,6 +859,7 @@ export class BloodField {
         b.next = now + b.every;
         continue;
       }
+      if (pouring) continue;
       if (now < b.next) continue;
       // Clotting: drops come slower as the wound ages, and smaller.
       const age = (now - b.start) / Math.max(b.until - b.start, 0.01);

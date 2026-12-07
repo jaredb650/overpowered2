@@ -37,6 +37,8 @@ const NEUTRAL_MODIFIERS: PlayerModifiers = { speed: 1, jump: 1, damageTaken: 1, 
 
 export class Player implements PlayerSystem {
   readonly position = new THREE.Vector3();
+  private teleports = 0;
+  get teleportRevision(): number { return this.teleports; }
   readonly eye = new THREE.Vector3();
   readonly velocity = new THREE.Vector3();
   readonly forward = new THREE.Vector3(0, 0, -1);
@@ -193,6 +195,12 @@ export class Player implements PlayerSystem {
   private hasDoubleJump = true;
   /** The jet is lit until jump is let go or the tank runs dry. */
   private jetLit = false;
+  /** A landed kick's spring-off window (kicks-and-parkour 3.4): a jump press inside it springs off the body. */
+  private enemyBounceT = 0;
+  /** The boost kick's drive: seconds left with gravity off and the jet at full (3.9). */
+  private boostT = 0;
+  /** A kick's lunge (`kickLunge`) runs on the dash: the flat speed it leaves when it ends, -1 for a dash's own. */
+  private lungeExit = -1;
   /** Seconds since the jet last burned, for the refill's delay. */
   private jetIdleT = 0;
   /** Seconds burned since the ground: the climb fades with it, so the jet lifts once and then only holds. */
@@ -267,6 +275,8 @@ export class Player implements PlayerSystem {
   private turnTotal = 0;
   private turnDone = 0;
   private turnT = 0;
+  /** Seconds the eased turn takes: the wall jump's, or a wall kick's (done by its chamber's end). */
+  private turnLen: number = T.wallJumpTurn;
 
   // Scratch
   private readonly hit = newSweepHit();
@@ -289,8 +299,187 @@ export class Player implements PlayerSystem {
     return this.wallN;
   }
 
+  wallOut(out: THREE.Vector3): boolean {
+    if (this.wallRunning) out.copy(this.wallN);
+    else if (this.climbing || this.clinging) out.copy(this.climbN);
+    else return false;
+    out.y = 0;
+    if (out.lengthSq() < 1e-6) return false;
+    out.normalize();
+    return true;
+  }
+
+  kickOffWall(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void {
+    if (this.parked) return;
+    // Off the wall the way any launch leaves it: wall run ended, climb or cling let go (the wall spent until landing).
+    this.interruptForLaunch();
+    this.v.copy(velocity);
+    this.noWallT = T.wallKickLock;
+    this.jumpBufferT = 0;
+    if (face && face.x * face.x + face.z * face.z > 1e-6) {
+      const turn = wrapAngle(Math.atan2(-face.x, -face.z) - this.yaw);
+      if (Math.abs(turn) > 0.05) {
+        this.turnTotal = turn;
+        this.turnDone = this.turnT = 0;
+        this.turnLen = turnSeconds !== undefined && turnSeconds > 0 ? turnSeconds : T.wallJumpTurn;
+      }
+    }
+  }
+
   get dashing(): boolean {
     return this.dashT > 0;
+  }
+
+  /** The boost kick's drive is on: the jet's flame and loop run at full (feedback.ts). */
+  get boosting(): boolean {
+    return this.boostT > 0;
+  }
+
+  // --- Kicks (weapons/melee/Kick.ts; kicks-and-parkour plan 3.3 to 3.9) --------------------------------------------
+
+  /** A landed kick gives back a dash charge (half a tank on the long dash), the double jump, a third of the jet, the spent wall and the slide boost. */
+  refillMoves(): void {
+    this.dashCharges = Math.min(T.dashCharges, this.dashCharges + T.dashCharges / 2);
+    this.hasDoubleJump = true;
+    this.jetFuel = Math.min(this.jetFuelMax, this.jetFuel + this.jetFuelMax / 3);
+    this.jetBurnT = 0;
+    this.hasLastWall = false;
+    this.slideCooldownT = 0;
+  }
+
+  /** A kick just landed on a man: a jump pressed in the next `enemyBounceWindow` s springs off him. */
+  kickContact(): void {
+    this.enemyBounceT = T.enemyBounceWindow;
+  }
+
+  /**
+   * A kick's lunge, on the dash's own state: along (`dirX`, `dirZ`) at `speed` for `seconds`, no charge spent and no
+   * `player:dashed`. `exit` is the flat speed it leaves (a dash's own when not given). `seconds` 0 or less ends whatever dash
+   * or lunge is running now, leaving `exit` (or `speed`) along the direction: a kick that landed sets the speed it keeps.
+   */
+  kickLunge(dirX: number, dirZ: number, speed: number, seconds: number, exit?: number): void {
+    if (this.parked || !this.alive) return;
+    const len = Math.hypot(dirX, dirZ);
+    if (len < 1e-6) return;
+    const dx = dirX / len;
+    const dz = dirZ / len;
+    if (seconds <= 0) {
+      this.dashT = 0;
+      this.lungeExit = -1;
+      const keep = exit ?? speed;
+      this.v.x = dx * keep;
+      this.v.z = dz * keep;
+      return;
+    }
+    if (this.wallRunning) this.endWallRun();
+    if (this.sliding) this.endSlide();
+    this.dashDirX = dx;
+    this.dashDirZ = dz;
+    this.dashEntrySpeed = 0;
+    this.dashStartSpeed = Math.max(0, speed);
+    this.dashT = seconds;
+    this.dashGrounded = this.grounded;
+    this.lungeExit = exit ?? -1;
+    if (this.v.y < 0 && !this.grounded) this.v.y = 0;
+  }
+
+  /** Burns `seconds` of jet at once for the boost kick and starts its drive. False without the jet or under 0.5 s of fuel. */
+  jetBoost(seconds: number): boolean {
+    if (!this.jumpJet || this.parked || this.jetFuel < 0.5) return false;
+    this.jetFuel = Math.max(0, this.jetFuel - seconds);
+    this.jetIdleT = 0;
+    this.jetLit = false;
+    this.boostT = T.jetBoostDrive;
+    return true;
+  }
+
+  /**
+   * Over a stunned or kneeling man (3.8): the vault's scripted path from here over `over` (his centre) with the feet at
+   * `clamp(topY - feet, 1.2, 1.75)` above where they are, down onto the floor 1.6 m past him, at max(speed, 13). It emits
+   * `player:vault` so the free hand plants, and ends as a vault ends. False, with nothing changed, when there is no room.
+   */
+  hopOver(over: THREE.Vector3, topY: number): boolean {
+    if (this.parked || !this.alive || this.mantling || this.vaulting || this.climbing || this.clinging) return false;
+    let dx = over.x - this.pos.x;
+    let dz = over.z - this.pos.z;
+    const toHim = Math.hypot(dx, dz);
+    if (toHim < 0.3 || toHim > 6) return false;
+    dx /= toHim;
+    dz /= toHim;
+    const speed = Math.max(this.speed, 13 * Math.min(1, this.modifiers.speed));
+    const lift = clamp(topY - this.pos.y, 1.2, 1.75);
+    const overY = this.pos.y + lift;
+    const dist = toHim + 1.6;
+    // Room to go up, tucked, then across at that height to the landing, and floor under it.
+    this.motion.set(0, lift, 0);
+    if (this.body.sweep(this.pos, T.crouchHeight, this.motion, this.hit3)) return false;
+    const stride = speed * this.fixedDt;
+    const ticks = Math.max(2, Math.ceil(dist / stride - 1e-6));
+    const y0 = overY + 0.2;
+    const endY = this.vaultEnd(dx, dz, ticks * stride, toHim, y0, y0 - this.pos.y + T.vaultMaxDrop, overY);
+    if (Number.isNaN(endY)) return false;
+    const land = ticks * stride;
+    this.vaultFromX = this.pos.x;
+    this.vaultFromY = this.pos.y;
+    this.vaultFromZ = this.pos.z;
+    this.vaultDirX = dx;
+    this.vaultDirZ = dz;
+    this.vaultDist = land;
+    this.vaultSpeed = speed;
+    this.vaultOverY = overY;
+    this.vaultLandY = endY;
+    this.vaultUp = clamp((toHim - 0.6) / land, 0.12, 0.45);
+    this.vaultDown = clamp((toHim + 0.45) / land, 0.55, 0.9);
+    this.vaultTime = 0;
+    this.vaultDuration = ticks * this.fixedDt;
+    this.vaultEyeFrom = this.eye.y;
+    this.vaultEyeTo = endY + (this.vaultFalls ? T.eyeStand : T.vaultEyeLand);
+    const top = overY - T.vaultClear;
+    this.vaultEyeLift = Math.max(0, top + T.vaultEyeOver - (this.vaultEyeFrom + this.vaultEyeTo) / 2);
+    if (this.wallRunning) this.endWallRun();
+    this.endSlide();
+    this.dashT = 0;
+    this.lungeExit = -1;
+    this.leaveGround();
+    this.vaulting = true;
+    this.crouched = true;
+    this.height = T.crouchHeight;
+    this.jumpBufferT = this.coyoteT = this.landGraceT = this.landWeightT = 0;
+    this.jumpFresh = this.heldJump = false;
+    this.v.set(dx * speed, 0, dz * speed);
+    this.ctx.events.emit('player:vault', { height: lift, seconds: this.vaultDuration });
+    return true;
+  }
+
+  /** The spring off a body (3.4): up `enemyBounceUp`, along the keys (or the way you go), a little faster, the double jump kept. */
+  private enemyJump(): void {
+    if (this.sliding) this.endSlide();
+    if (this.wallRunning) this.endWallRun();
+    this.dashT = 0;
+    this.lungeExit = -1;
+    this.slamming = false;
+    let dx = this.wishX;
+    let dz = this.wishZ;
+    const s = this.speed;
+    if (!this.hasWish) {
+      if (s > 0.5) {
+        dx = this.v.x / s;
+        dz = this.v.z / s;
+      } else {
+        dx = -Math.sin(this.simYaw);
+        dz = -Math.cos(this.simYaw);
+      }
+    }
+    const flat = Math.min(T.enemyBounceCap, Math.max(s, T.enemyBounceFlatMin * this.modifiers.speed) + T.enemyBounceFlatAdd);
+    this.landGraceT = this.landWeightT = 0;
+    this.leaveGround();
+    this.v.set(dx * flat, T.enemyBounceUp * this.modifiers.jump, dz * flat);
+    this.enemyBounceT = 0;
+    this.jumpBufferT = 0;
+    this.jumpFresh = false;
+    this.coyoteT = 0;
+    this.noGroundT = 0.05;
+    this.ctx.events.emit('player:jumped', { double: false, enemy: true });
   }
 
   /** Horizontal speed. */
@@ -462,7 +651,7 @@ export class Player implements PlayerSystem {
   /** The eased turn after a wall jump, added to whatever the mouse does. */
   private stepTurn(dt: number): void {
     this.turnT += dt;
-    const k = clamp(this.turnT / T.wallJumpTurn);
+    const k = clamp(this.turnT / this.turnLen);
     const want = this.turnTotal * k * k * (3 - 2 * k);
     this.yaw += want - this.turnDone;
     this.turnDone = want;
@@ -541,7 +730,9 @@ export class Player implements PlayerSystem {
       if (this.sliding) this.slideForces(h);
       else this.groundForces(h);
     } else if (this.slamming) this.slamForces(h);
-    else if (this.jetting) this.jetForces(h);
+    else if (this.boostT > 0) {
+      // The boost kick's drive: Kick.ts steers the velocity; the jet holds the body up.
+    } else if (this.jetting) this.jetForces(h);
     else this.airForces(h);
 
     this.applySoftCap(h);
@@ -582,6 +773,9 @@ export class Player implements PlayerSystem {
     this.noWallT = Math.max(0, this.noWallT - h);
     this.wallCoyoteT = Math.max(0, this.wallCoyoteT - h);
     this.bounceT = Math.max(0, this.bounceT - h);
+    // A jump pressed on the way over cover or up a ledge is spent at its end: the spring-off window waits for it.
+    if (!this.vaulting && !this.mantling) this.enemyBounceT = Math.max(0, this.enemyBounceT - h);
+    this.boostT = Math.max(0, this.boostT - h);
     if (this.longDash) {
       if (this.dashT <= 0 && this.dashCharges < T.dashCharges) {
         this.dashCharges = Math.min(T.dashCharges, this.dashCharges + (h * T.dashCharges * this.dashRechargeScale) / 2.2);
@@ -621,6 +815,11 @@ export class Player implements PlayerSystem {
   // --- Jump ----------------------------------------------------------------------------------------------------
 
   private handleJump(): void {
+    // Just after a landed kick a press springs off the body, from the ground or the air, before anything else.
+    if (this.enemyBounceT > 0 && this.jumpBufferT > 0) {
+      this.enemyJump();
+      return;
+    }
     const wants = this.jumpBufferT > 0 || (this.holdToHop && this.jumpHeld);
     if (this.grounded || this.coyoteT > 0) {
       if (!wants) return;
@@ -663,7 +862,7 @@ export class Player implements PlayerSystem {
    */
   private updateJet(h: number): void {
     const free = this.alive && !this.grounded && !this.wallRunning && !this.climbing && !this.clinging && !this.mantling
-      && !this.vaulting && this.dashT <= 0 && !this.slamming && this.recoverT <= 0;
+      && !this.vaulting && this.dashT <= 0 && !this.slamming && this.recoverT <= 0 && this.boostT <= 0;
     this.jumpHeldT = this.jumpHeld && !this.grounded ? this.jumpHeldT + h : 0;
     if (!this.jumpHeld || !this.jumpJet) this.jetLit = false;
     // Held through a jump, it lights by itself. Not for hold-to-hop, where Space is held all the time.
@@ -1182,7 +1381,7 @@ export class Player implements PlayerSystem {
   private applySoftCap(h: number): void {
     const s = this.speed;
     const cap = T.softCap * this.modifiers.speed;
-    if (s <= cap || this.dashT > 0 || this.flung) return;
+    if (s <= cap || this.dashT > 0 || this.flung || this.boostT > 0) return;
     const limited = softLimit(s, cap, T.softDrag, h);
     const k = limited / s;
     this.v.x *= k;
@@ -1218,6 +1417,7 @@ export class Player implements PlayerSystem {
       this.dashStartSpeed = Math.max(22 * this.modifiers.speed, this.dashEntrySpeed + 3);
       // Max sustained burn is 0.75 s scaled by remaining fuel
       this.dashT = free ? 0.75 : 0.75 * clamp(this.dashCharges / T.dashCharges);
+      this.lungeExit = -1;
       this.dashGrounded = this.grounded;
       if (this.v.y < 0) this.v.y = 0;
       this.tmp.set(dx, 0, dz);
@@ -1263,6 +1463,7 @@ export class Player implements PlayerSystem {
     this.dashEntrySpeed = entry;
     this.dashStartSpeed = Math.max(T.dashSpeed * this.modifiers.speed, entry + T.dashMinGain);
     this.dashT = T.dashTime;
+    this.lungeExit = -1;
     this.dashGrounded = this.grounded;
     if (this.v.y < 0) this.v.y = 0;
     this.tmp.set(dx, 0, dz);
@@ -1317,9 +1518,14 @@ export class Player implements PlayerSystem {
   private endDash(keep: boolean): void {
     this.dashT = 0;
     const s = this.speed;
-    if (s < 1e-3) return;
+    if (s < 1e-3) {
+      this.lungeExit = -1;
+      return;
+    }
     const floor = this.longDash ? 16 : (keep ? T.dashKeep : T.dashExit);
-    const exit = Math.max(this.dashEntrySpeed, floor * this.modifiers.speed);
+    // A kick's lunge leaves the speed it asked for.
+    const exit = this.lungeExit >= 0 ? this.lungeExit : Math.max(this.dashEntrySpeed, floor * this.modifiers.speed);
+    this.lungeExit = -1;
     // Clipped against a wall, the exit keeps the same share of the speed that survived.
     const k = (exit * Math.min(1, s / this.dashStartSpeed)) / s;
     this.v.x *= k;
@@ -1645,6 +1851,7 @@ export class Player implements PlayerSystem {
       if (Math.abs(Math.abs(turn) - Math.PI) < 1e-3) turn = Math.PI * (fx * n.z - fz * n.x > 0 ? 1 : -1);
       this.turnTotal = turn;
       this.turnDone = this.turnT = 0;
+      this.turnLen = T.wallJumpTurn;
     }
     this.kickSide = 0;
     this.noWallT = T.wallKickLock;
@@ -2277,6 +2484,8 @@ export class Player implements PlayerSystem {
     this.endSlide();
     this.slamming = false;
     this.dashT = 0;
+    this.lungeExit = -1;
+    this.boostT = 0;
     this.flung = true;
     if (this.mantling) {
       this.mantling = false;
@@ -2290,6 +2499,7 @@ export class Player implements PlayerSystem {
 
   /** `keepMotion` (Blink): the velocity, the view pitch and the air moves (double jump, jet fuel) go through the jump unchanged. */
   teleport(position: THREE.Vector3, yaw?: number, keepMotion = false): void {
+    this.teleports++;
     const keepPitch = this.pitch;
     const hadDoubleJump = this.hasDoubleJump;
     const fuel = this.jetFuel;
@@ -2390,6 +2600,8 @@ export class Player implements PlayerSystem {
     this.lastDamageT = 0;
     this.dashCharges = T.dashCharges;
     this.slideCooldownT = 0;
+    this.enemyBounceT = this.boostT = 0;
+    this.lungeExit = -1;
     this.peakSpeed = 0;
     Object.assign(this.modifiers, NEUTRAL_MODIFIERS);
     this.crouched = false;

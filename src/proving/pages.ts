@@ -1,7 +1,7 @@
 /**
  * The Sandbox's terminal pages as built in phase 2 (docs/notes/proving-ground.md, "Terminals"): Teleport on every kiosk, Shop (#1),
  * Air Support (#2), Settings (#4), and the vehicle consoles Motor Pool (#6, with Opposition), Hangar (#7) and Helipad (#8).
- * Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10) have no page yet and show the registry's pending line.
+ * Wave Control (#3), Range (#5), Bombing Range (#9) and Parkour (#10) register their own pages.
  * Importing this file registers them.
  */
 import type { CallInId, EnemyId } from '../core/gameplay';
@@ -17,6 +17,11 @@ import { registerTerminalPage, type TerminalApi } from './registry';
 import type { SandboxActions } from './sandbox';
 import { padAt } from './teleport';
 import { vehiclesFor, type VehicleBay } from './spots';
+import './waves/page';
+import './range/pages';
+import './bombing/page';
+import './parkour/page';
+import './scenarios';
 
 type Api = TerminalApi<SandboxActions>;
 
@@ -162,6 +167,10 @@ registerTerminalPage<SandboxActions>({
       row('Clear bodies', 'Corpses, limbs, blood and debris.', [button('Clear', () => {
         void sandbox.clearBodies().then(() => api.note('Site swept.', 'ok'));
       }, 'warn')]),
+      row('Reset driving props', 'Rebuilds destructible fuel barrels and barricades on the Driving Course.', [button('Reset', () => {
+        sandbox.resetDrivingProps();
+        api.note('Driving Course props restored.', 'ok');
+      })]),
     );
   },
 });

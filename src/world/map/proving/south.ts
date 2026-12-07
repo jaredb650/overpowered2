@@ -61,12 +61,13 @@ export function buildHub(k: Kit, spec: MapSpec): void {
   // Central illuminated spawn ring at (520, 708)
   const [sx, , sz] = PROVING_PLAYER_SPAWN;
   groundRing(k, sx, sz, 9.2, 10.4, LAYER.paint, 'paintWhite', PROVING_PALETTE.paintCyan, 36);
+  groundRing(k, sx, sz, 9.5, 10.2, LAYER.mark + 0.01, 'emissiveCyan', [0.30, 0.94, 1.0], 24);
   groundRing(k, sx, sz, 4.4, 4.9, LAYER.paint, 'paintWhite', PROVING_PALETTE.paintWhite, 28);
   // Flush cyan compass ticks around spawn plaza
   g.use('emissiveCyan').tint(0.35, 0.94, 1.0);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
-    g.box(sx + Math.cos(a) * 11.4, 0.05, sz + Math.sin(a) * 11.4, 0.35, 0.05, 0.35);
+    g.box(sx + Math.cos(a) * 11.4, 0.05, sz + Math.sin(a) * 11.4, 0.45, 0.05, 0.45);
   }
   g.tint(1);
 
@@ -357,8 +358,9 @@ export function buildDrivingCourse(k: Kit, spec: MapSpec): void {
       'concrete',
       { vox: false, shadeByHeight: 0.032 },
     );
-    // Crisp green rim ring at y = 0 + white inner floor ring at y = -depth so bowl geometry reads sharply at night
+    // Crisp green rim ring at y = 0 + white inner floor ring at y = -depth + flush emerald glow ring so bowl reads from 200 m
     groundRing(k, bcx, bcz, R - 0.8, R + 0.6, LAYER.paint, 'paintWhite', PROVING_PALETTE.paintGreen, 48);
+    groundRing(k, bcx, bcz, R - 0.1, R + 0.7, LAYER.mark + 0.01, 'emissiveWhite', [0.22, 1.0, 0.54], 32);
     groundRing(k, bcx, bcz, rFlat - 0.6, rFlat, -depth + 0.04, 'paintWhite', PROVING_PALETTE.paintWhite, 32);
     k.light(bcx, 12, bcz, PROVING_PALETTE.floodGreen, 52, 50);
   }
@@ -374,6 +376,20 @@ export function buildDrivingCourse(k: Kit, spec: MapSpec): void {
   D.crushRow.hulks.forEach((h, idx) => {
     carHulk(k, h.at[0], h.at[2], h.yaw, hulkColors[idx % hulkColors.length]!);
   });
+
+  // 5b. Destructible Driving Props (10 explosive fuel barrels + 5 timber barricades + 1 test shack = 16 objects)
+  // Placed along Crush Row east flank (dx 126..134, dy 922..976) and Skidpad north rim (dx 172..248, dy 996..1002),
+  // clear of all PROVING_ENEMY_VEHICLE_SPAWNS, hulks, rolling hills, bowl, and slalom.
+  spec.barrels(wx(126), 0, wz(922), 3, 1.25);
+  spec.barrels(wx(126), 0, wz(962), 3, 1.25);
+  spec.stall(wx(134), wz(942), Math.PI / 2, 0, [0.85, 0.52, 0.22]);
+  spec.stall(wx(134), wz(976), Math.PI / 2, 0, [0.24, 0.72, 0.44]);
+  spec.barrels(wx(172), 0, wz(998), 2, 1.3);
+  spec.barrels(wx(228), 0, wz(998), 2, 1.3);
+  spec.stall(wx(186), wz(1002), 0, 0, [0.90, 0.72, 0.22]);
+  spec.stall(wx(200), wz(1002), 0, 0, [0.24, 0.78, 0.46]);
+  spec.stall(wx(214), wz(1002), 0, 0, [0.90, 0.72, 0.22]);
+  spec.shack(wx(248), wz(996), -0.25, 'planks', 0, [0.36, 0.56, 0.42]);
 
   // 6. Rolling Hills: 3 smooth rows across x 150..310, y 900..960
   {
@@ -407,6 +423,7 @@ export function buildDrivingCourse(k: Kit, spec: MapSpec): void {
     groundPatch(k, 'concrete', PROVING_PALETTE.concreteApron, L.x0, L.z0, L.x1, L.z1, LAYER.apron, 24);
     groundRing(k, lcx, lcz, 21.5, 22.3, LAYER.paint, 'paintWhite', PROVING_PALETTE.paintWhite, 36);
     groundRing(k, lcx, lcz, 10.5, 11.2, LAYER.paint, 'paintWhite', PROVING_PALETTE.paintGreen, 28);
+    groundRing(k, lcx, lcz, 21.9, 22.5, LAYER.mark + 0.01, 'emissiveWhite', [0.22, 1.0, 0.54], 24);
   }
 
   // 8. Slalom Cones at y 1086 / 1102, x 112..296
@@ -417,6 +434,26 @@ export function buildDrivingCourse(k: Kit, spec: MapSpec): void {
       slalomCone(k, cx, S.zNorth);
       slalomCone(k, cx, S.zSouth);
     }
+  }
+
+  // 8b. Aerial night readability markers on Oval outer perimeter and S/M/L ramp launch lips (flush, zero colliders)
+  {
+    const O = D.oval.rect;
+    g.use('emissiveWhite').tint(0.24, 1.0, 0.56);
+    for (let ox = O.x0 + 36; ox <= O.x1 - 36; ox += 32) {
+      g.box(ox, LAYER.mark + 0.015, O.z0 + 0.6, 4.2, 0.004, 0.45, FACE.py);
+      g.box(ox, LAYER.mark + 0.015, O.z1 - 0.6, 4.2, 0.004, 0.45, FACE.py);
+    }
+    for (let oz = O.z0 + 44; oz <= O.z1 - 44; oz += 36) {
+      g.box(O.x0 + 0.6, LAYER.mark + 0.015, oz, 0.45, 0.004, 4.2, FACE.py);
+      g.box(O.x1 - 0.6, LAYER.mark + 0.015, oz, 0.45, 0.004, 4.2, FACE.py);
+    }
+    for (const r of D.ramps) {
+      g.box(r.cx, r.height + 0.04, r.cz - r.length / 2 + 0.4, r.width / 2 - 0.4, 0.04, 0.42, FACE.py);
+    }
+    g.box(G.takeoff.x1 - 0.4, G.takeoffHeight + 0.04, (G.takeoff.z0 + G.takeoff.z1) / 2, 0.42, 0.04, (G.takeoff.z1 - G.takeoff.z0) / 2 - 0.4, FACE.py);
+    g.box(G.landing.x0 + 0.4, G.landingHeight + 0.04, (G.landing.z0 + G.landing.z1) / 2, 0.42, 0.04, (G.landing.z1 - G.landing.z0) / 2 - 0.4, FACE.py);
+    g.tint(1);
   }
 
   // 9. Motor Pool Garage
@@ -803,6 +840,15 @@ export function buildShootingRange(k: Kit, spec: MapSpec): void {
     // Painted white distance stripe spanning all 6 lanes
     g.use('paintWhite').tint(0.86, 0.90, 0.96);
     g.box(d.x, LAYER.paint, wz(1025), 0.28, 0.004, 125, FACE.py);
+    // Flush crimson aerial distance beacons along north & south range flanks for major range lines
+    if (d.metres >= 50) {
+      g.use('emissiveRed').tint(1.0, 0.28, 0.24);
+      g.box(d.x, LAYER.mark + 0.015, wz(900), 0.45, 0.004, 3.8, FACE.py);
+      g.box(d.x, LAYER.mark + 0.015, wz(1150), 0.45, 0.004, 3.8, FACE.py);
+      if (d.metres === 100 || d.metres === 200 || d.metres === 300 || d.metres === 400) {
+        g.box(d.x, LAYER.mark + 0.015, wz(1025), 0.32, 0.004, 10.0, FACE.py);
+      }
+    }
     // Standing bevelled range marker board on the north lane margin facing west toward the firing line
     const bz = wz(894);
     g.use('steelDark').tint(0.26, 0.30, 0.36);

@@ -1,5 +1,5 @@
 // Co-op: soldier pain grunts (docs/notes/audio.md, "Soldier pain grunts") on both screens. Endless Humans, two players standing
-// together. The host makes one of its soldiers speak and shoots his leg 0.3 s later: both screens must play one `vox_hit_human`
+// together. The host makes one of its soldiers speak and shoots his leg 0.3 s later: both screens must play one pain grunt (`pain_<kind>_<voice>`)
 // from him and the guest must get the cut of his line (`chatcut`). Then the guest shoots another man's leg: the guest hears one
 // grunt (not two: its own hit and the host's answer share the gap) and so does the host. Nothing new goes on the wire.
 //
@@ -16,7 +16,7 @@ async function listen() {
   const t = () => +ctx.time.realElapsed.toFixed(3);
   const play = ctx.audio.play.bind(ctx.audio);
   ctx.audio.play = (id, o) => {
-    if (id === 'vox_hit_human' || id === 'vox_pain') log.plays.push({ t: t(), id, x: o?.position ? +o.position.x.toFixed(1) : null, z: o?.position ? +o.position.z.toFixed(1) : null });
+    if (id.startsWith('pain_') || id === 'vox_hit_human' || id === 'vox_pain') log.plays.push({ t: t(), id, x: o?.position ? +o.position.x.toFixed(1) : null, z: o?.position ? +o.position.z.toFixed(1) : null });
     return play(id, o);
   };
   ctx.events.on('comms:cut', c => log.cuts.push({ t: t(), uid: c.enemy?.uid ?? 0, at: c.at }));
@@ -97,7 +97,7 @@ export default async function (host, { sleep, outDir }) {
     const at = await host.evaluate(uid => { const e = window.__op2.ctx.enemies.alive.find(x => x.uid === uid); return [e.center.x, e.center.z]; }, shot.uid);
     await sleep(2500);
     // Grunts from the man shot (a ray can pass on to a man behind him, who rightly cries out too): near where he stands.
-    const near = (log, at) => log.plays.filter(p => p.id === 'vox_hit_human' && Math.hypot(p.x - at[0], p.z - at[1]) < 2);
+    const near = (log, at) => log.plays.filter(p => (p.id.startsWith('pain_') || p.id === 'vox_hit_human') && Math.hypot(p.x - at[0], p.z - at[1]) < 2);
     const first = { host: await host.evaluate(() => window.__hg), guest: await guest.evaluate(() => window.__hg) };
     out.first = first;
     out.guestHas = await guest.evaluate(uid => ({ has: !!window.__op2.ctx.enemies.alive.find(x => x.uid === uid), uids: window.__op2.ctx.enemies.alive.map(x => x.uid), hits: window.__hg.hits.length }), shot.uid);

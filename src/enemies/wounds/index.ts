@@ -32,6 +32,7 @@ import { pose, soldierOf, type Soldier } from '../outpost/soldier';
 import { CRACK_DROP, CRACK_TIP, CRACKED } from './armour';
 import { crawlOn } from './crawl';
 import { Injuries } from './injuries';
+import { bladeSoak } from '../../gore/bladeGash';
 import { bursts, RINGING, SIDEARM_MAG, WoundTuning as T, ZONES, type Condition, type ZoneId } from './rules';
 import { Sidearms } from './sidearm';
 import { dripTrail } from './trail';
@@ -136,8 +137,8 @@ export class WoundSystem {
 
   /** Where it landed. Null for a hit with no place on the body. */
   read(e: Enemy, d: DamageInfo, region: GoreRegion): ZoneHit | null {
-    // A rubber round or a flash shell places no wound: it bruises (weapons/mattock.ts `isBlunt`).
-    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash') return null;
+    // A rubber round, flash shell, or blunt flying knee places no penetrating organ wound (no random heart instakill / lung mortal clock).
+    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash' || d.source === 'flyingKnee') return null;
     const bone = d.bone === undefined ? undefined : e.char.bones[d.bone];
     return resolveZone(bone, d.bone, region, d.point, d.dir, e.char.rig.height / 1.85, this.hit);
   }
@@ -213,7 +214,7 @@ export class WoundSystem {
     const legs = zone === 'thigh' || zone === 'innerThigh';
     const limb = legs || zone === 'hand' || zone === 'arm' || zone === 'shoulder';
     if (!limb && share >= T.overwhelming) return true;
-    if (fatal && d.slicePlaneNormal) return true;
+    if (fatal && (d.slicePlaneNormal || d.source === 'flyingKnee' || d.source === 'wallSplat')) return true;
     if (share < T.graze && !fatal) return false;
     if (b.condition === 'mortal' || b.floored) {
       if (b.piledOn(share, this.w.now)) return true;
@@ -337,10 +338,13 @@ export class WoundSystem {
     if (d.dir.lengthSq() > 1e-4) _n.copy(d.dir).negate().normalize();
     else if (object) _n.set(w.x, 0.15, w.z).normalize().transformDirection(object.matrixWorld);
     else _n.set(0, 0.2, 1).normalize();
+    const tight = bladeSoak(d.source);
     this.w.ctx.gore.bleedWound?.(e.char, bone, d.point, tier, {
       normal: _n,
       zone: `${zone}:${side}`,
       spurtPower: zone === 'carotid' ? 0.76 : zone === 'innerThigh' ? 0.62 : undefined,
+      soak: tight?.soak,
+      soakMost: tight?.soakMost,
     });
     if (before !== b.condition) this.announce(e, b.condition);
   }
@@ -592,6 +596,7 @@ export class WoundSystem {
     for (let i = list.length - 1; i >= 0; i--) {
       const s = list[i];
       if (!s || s.injuries.whole) continue;
+      if (s.executing) continue; // an execution's man: his wounds wait for the scene (enemies/outpost/executions)
       this.tick(s, s.injuries, now);
     }
   }

@@ -144,7 +144,7 @@ declare module '../core/contracts' {
      * along the travel (`cast`: a line of drops off a swung blade; `arc`: an arterial wave; `trail`: drips under a
      * walking man), which is `size` long.
      */
-    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how?: SplatHow): void;
+    splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how?: SplatHow, wide?: number): void;
     /**
      * Blood running down a wall from `position`, as wide as a stain of `size` would feed. Grows downward over a second
      * or two. Does nothing on a floor or ceiling. `splat` calls it by itself for big enough wall stains.
@@ -172,6 +172,26 @@ declare module '../core/contracts' {
     print(position: THREE.Vector3, normal: THREE.Vector3, size: number, dir: THREE.Vector3, left: boolean, fade: number): void;
     /** A smear (`bloodSmear`) with less blood in it: `thin` 0.5 is as drawn, 1 the faintest. */
     wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void;
+    /**
+     * Places one cohesive pour-off or death pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns
+     * an opaque handle for `updatePool` so the same single decal slot grows and refreshes wetness in-place without stacking.
+     * `aspect` elongates the major axis (used for body-aligned death pools); `style === 'death'` selects the multi-lobed
+     * non-rippling death pool outline.
+     */
+    placePool?(
+      position: THREE.Vector3,
+      normal: THREE.Vector3,
+      diameter: number,
+      rotation?: number,
+      aspect?: number,
+      style?: 'pour' | 'death',
+    ): number;
+    /**
+     * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
+     * Set `ripple = true` only when a drop or stream lands inside an existing pour pool; death pools never ripple.
+     * Returns false if the slot was cleared or retired by ring wrap.
+     */
+    updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
   }
 }
 
@@ -196,8 +216,11 @@ export class Decals implements DecalSystem {
   /** Per slot of the blood ring: the cell it was counted in (0: none) and the layers it added there. */
   private readonly slotCell: Float64Array;
   private readonly slotLayers: Float32Array;
+  /** Per slot of the blood ring: non-zero generation tag for active in-place growing pour pools (`placePool` / `updatePool`). */
+  private readonly poolGen = new Uint32Array(RING_CAPACITY.blood);
+  private poolGenSeq = 0;
   private readonly bloodRing: RingState;
-  /** Slots rewritten out of turn since the last upload (a soaked spot's), each sent as a range of its own. */
+  /** Slots rewritten out of turn since the last upload (a soaked spot's or growing pour pool's), each sent as a range of its own. */
   private readonly loose = new Int32Array(48);
   private looseCount = 0;
   private readonly attached = new Map<number, { object: THREE.Object3D; version: number; local: THREE.Matrix4 }>();
@@ -761,23 +784,25 @@ export class Decals implements DecalSystem {
     if (end > this.mesh.count) this.mesh.count = end;
   }
 
-  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop'): void {
+  splat(position: THREE.Vector3, normal: THREE.Vector3, size: number, velocity: THREE.Vector3, how: SplatHow = 'drop', wideOverride?: number): void {
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
     const speed = Math.hypot(velocity.x, velocity.y, velocity.z);
     const into = -(velocity.x * nx + velocity.y * ny + velocity.z * nz);
     let tx = velocity.x + nx * into, ty = velocity.y + ny * into, tz = velocity.z + nz * into;
     const skim = Math.hypot(tx, ty, tz);
-    if (how === 'drop') this.feedRun(position, normal, ny, size);
+    if (how === 'drop' || how === 'arc') this.feedRun(position, normal, ny, wideOverride ?? size);
     const pick = chooseSplat(size, skim < 0.01 ? 0 : speed, into, Math.random(), how);
+    const long = pick.long;
+    const wide = wideOverride !== undefined ? wideOverride : pick.wide;
+    const cell = pick.cell;
     if (speed < 0.01 || skim < 0.01) {
-      this.lay(this.ringOf.blood, pick.cell, Flag.Blood, position, normal, pick.long, pick.wide, Math.random() * Math.PI * 2);
+      this.lay(this.ringOf.blood, cell, Flag.Blood, position, normal, long, wide, Math.random() * Math.PI * 2);
       return;
     }
     tx /= skim;
     ty /= skim;
     tz /= skim;
-    const { long, wide, cell } = pick;
     const off = pick.lead * long;
     _at.set(position.x + tx * off, position.y + ty * off, position.z + tz * off);
     this.write(
@@ -897,6 +922,125 @@ export class Decals implements DecalSystem {
   }
 
   /**
+   * Places one cohesive pour-off or death pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns an
+   * opaque handle for `updatePool`. Written directly into the blood ring without entering soak-cell replacement slots so
+   * other drops in the same 0.5 m cell never overwrite an active growing pool.
+   */
+  placePool(
+    position: THREE.Vector3,
+    normal: THREE.Vector3,
+    diameter: number,
+    rotation = 0,
+    aspect = 1,
+    style: 'pour' | 'death' = 'pour',
+  ): number {
+    const r = this.bloodRing;
+    const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
+    const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
+    let tx: number, ty: number, tz: number;
+    if (Math.abs(ny) < 0.9) {
+      const l = 1 / Math.hypot(nz, nx);
+      tx = nz * l;
+      ty = 0;
+      tz = -nx * l;
+    } else {
+      const l = 1 / Math.hypot(ny, nz);
+      tx = 0;
+      ty = -nz * l;
+      tz = ny * l;
+    }
+    const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
+    const c = Math.cos(rotation), s = Math.sin(rotation);
+    // Pour pool average edgeR = 0.70; multi-lobed death pool average edgeR = 0.64.
+    const isDeath = style === 'death';
+    const scaleDiv = isDeath ? 0.62 : 0.70;
+    const longSize = Math.max(diameter, 0.01) / scaleDiv;
+    const wideSize = longSize / Math.max(1, aspect);
+    const cell = CELL.pool + Math.floor(Math.random() * 3);
+    const at = r.cursor;
+    const i = r.base + at;
+    if (r.live === r.limit) {
+      r.retired++;
+      this.floor.retire(i);
+      if (this.onRetire) this.onRetire(r.name, this.matrices, this.data, i);
+    } else {
+      r.live++;
+      const end = r.base + r.live;
+      if (end > this.mesh.count) this.mesh.count = end;
+    }
+    this.unsoak(at);
+    const m = this.matrices;
+    const o = i * 16;
+    m[o] = (tx * c + bx * s) * longSize;
+    m[o + 1] = (ty * c + by * s) * longSize;
+    m[o + 2] = (tz * c + bz * s) * longSize;
+    m[o + 3] = 0;
+    m[o + 4] = (-tx * s + bx * c) * wideSize;
+    m[o + 5] = (-ty * s + by * c) * wideSize;
+    m[o + 6] = (-tz * s + bz * c) * wideSize;
+    m[o + 7] = 0;
+    m[o + 8] = nx;
+    m[o + 9] = ny;
+    m[o + 10] = nz;
+    m[o + 11] = 0;
+    m[o + 12] = position.x + nx * 0.002;
+    m[o + 13] = position.y + ny * 0.002;
+    m[o + 14] = position.z + nz * 0.002;
+    m[o + 15] = 1;
+    const flips = flipsOf(cell) & Math.floor(Math.random() * 4);
+    const d = i * 4;
+    // Fractional `vOpDecal.x` encodes pool mode: 0.15 pour (no initial ripple), 0.50 pour (active ripple), 0.85 death (no ripple).
+    this.data[d] = cell + (isDeath ? 0.85 : 0.15);
+    this.data[d + 1] = this.now;
+    this.data[d + 2] = Flag.Blood + flips * 8 + Math.random() * 0.99;
+    this.data[d + 3] = lipOf(cell, wideSize);
+    if (r.dirtyStart < 0) r.dirtyStart = r.cursor;
+    r.dirtyCount = Math.min(r.dirtyCount + 1, r.limit);
+    r.cursor = (r.cursor + 1) % r.limit;
+    const gen = ((this.poolGenSeq = (this.poolGenSeq + 1) & 0x1ffff) || 1);
+    this.poolGen[at] = gen;
+    return (gen << 14) | at;
+  }
+
+  /**
+   * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
+   * Preserves the pool's aspect ratio and style; sets the active ripple flag only on pour pools when `ripple` is true.
+   * Uploads only that single slot via `loose`; returns false if the slot was cleared or retired.
+   */
+  updatePool(handle: number, diameter: number, wetTime: number, ripple = false): boolean {
+    if (handle < 0) return false;
+    const at = handle & 0x3fff;
+    const gen = handle >>> 14;
+    const r = this.bloodRing;
+    if (at >= r.live || this.poolGen[at] !== gen) return false;
+    const i = r.base + at;
+    const m = this.matrices;
+    const o = i * 16;
+    const curA = Math.hypot(m[o]!, m[o + 1]!, m[o + 2]!);
+    const curB = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!);
+    if (curA < 1e-5 || curB < 1e-5) return false;
+    const d = i * 4;
+    const prev = this.data[d]!;
+    const cell = Math.floor(prev);
+    const isDeath = (prev - cell) > 0.68;
+    const scaleDiv = isDeath ? 0.62 : 0.70;
+    const longSize = Math.max(diameter, 0.01) / scaleDiv;
+    const scale = longSize / curA;
+    m[o] = m[o]! * scale;
+    m[o + 1] = m[o + 1]! * scale;
+    m[o + 2] = m[o + 2]! * scale;
+    m[o + 4] = m[o + 4]! * scale;
+    m[o + 5] = m[o + 5]! * scale;
+    m[o + 6] = m[o + 6]! * scale;
+    this.data[d] = cell + (isDeath ? 0.85 : ripple ? 0.50 : 0.15);
+    this.data[d + 1] = wetTime;
+    this.data[d + 3] = lipOf(cell, curB * scale);
+    if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
+    else r.flush = Math.max(r.flush, r.live);
+    return true;
+  }
+
+  /**
    * Writes one instance. `a` and `b` are the quad's edges, already scaled. `w` is the wet lip's width for blood
    * (`lipOf`) or a run's length over its width. `thin`: 0.5 is the outline as drawn, less is fuller, more is thinner.
    * `flips`: 1 mirrors the cell in X, 2 in Y; -1 picks from what the cell allows.
@@ -923,6 +1067,7 @@ export class Decals implements DecalSystem {
           this.soaked++;
         }
       }
+      this.poolGen[at] = 0;
     }
     const i = r.base + at;
     if (r.name === 'mark') this.attached.delete(i);
@@ -981,6 +1126,23 @@ export class Decals implements DecalSystem {
     // Whole part: what it is and how it is mirrored. Fraction: this decal's own seed for the shader.
     this.data[d + 2] = flag + flips * 8 + Math.random() * 0.99;
     this.data[d + 3] = w;
+    // Fresh blood landing on dried stains in the same cell re-wets them so they catch light again.
+    if (spot && (flag === Flag.Blood || flag === Flag.Grow)) {
+      const px = position.x, pz = position.z;
+      for (let s = 0; s < spot.n; s++) {
+        const old = spot.slots[s]!;
+        if (old === at || old >= r.live || this.slotCell[old] !== key) continue;
+        const oi = r.base + old;
+        const od = oi * 4;
+        if (this.now - this.data[od + 1]! <= 15) continue;
+        const om = oi * 16;
+        const dx = m[om + 12]! - px, dz = m[om + 14]! - pz;
+        if (dx * dx + dz * dz > 0.25) continue;
+        this.data[od + 1] = this.now;
+        if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = oi;
+        else r.flush = Math.max(r.flush, r.live);
+      }
+    }
 
     if (reuse) {
       // Out of the run of slots the cursor is writing: sent on its own, or with the whole ring if there are too many.
@@ -1038,6 +1200,7 @@ export class Decals implements DecalSystem {
     this.anchors.clear();
     this.armourOf.fill(null);
     this.slotCell.fill(0);
+    this.poolGen.fill(0);
     this.soaked = 0;
     this.looseCount = 0;
     // The zeroed slots still have to reach the GPU, so the draw keeps its length until `update` has sent them.

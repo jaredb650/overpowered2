@@ -93,6 +93,13 @@ export function throwShare(torque: number): number {
   return Math.min(1 + (torque - 2.4) * 0.5, 2);
 }
 
+/**
+ * A chain thrown at this speed or more (m/s) gets swept collision on every part, so a body flying at a flying knee's 60 m/s
+ * (2026-12-06) meets the wall instead of passing through it in one physics step; off again once it slows under `CCD_OFF`.
+ */
+export const CCD_ON = 18;
+export const CCD_OFF = 9;
+
 export const RagTuning = {
   /**
    * The tempo of a fall: the share of world gravity a body falls under, 0.5..1. World gravity is 19, about twice the real
@@ -468,6 +475,9 @@ export class Rag {
   /** Cooldown timestamps for loose cloth/gear rustles and joint-limit snaps. */
   nextRustleAt = 0;
   nextJointCrackAt = 0;
+  /** Cooldown and remaining budget for violent wall/floor impact blood splatter (`Gore.splatImpact`). */
+  nextSlamSplatAt = -10;
+  slamSplatsLeft = 4;
   /** Peak relative joint angular velocity this step (rad/s), driving cloth rustle and gear rattle foley. */
   flopSpin = 0;
   /** Part that hit a joint swing/twist limit hard this step, if any. */
@@ -485,6 +495,8 @@ export class Rag {
   gravity = 1;
   /** Gore pushed the chain since the last `measure`, so what its momentum did then says nothing about the floor. */
   pushed = false;
+  /** Swept collision is on for every part: a throw at `CCD_ON` m/s or more (a flying knee's 43) would pass through a wall. */
+  private ccd = false;
   /** Falling at full gravity until it lands. */
   private lofted = false;
   /** Landed last frame, at full gravity: takes the dial on this one. */
@@ -597,6 +609,8 @@ export class Rag {
     this.jointSnapPart = null;
     this.jointSnapSpin = 0;
     this.slideSpeed = 0;
+    this.nextSlamSplatAt = -10;
+    this.slamSplatsLeft = 4;
 
     this.order.length = 0;
     this.partOf.fill(null);
@@ -640,6 +654,7 @@ export class Rag {
     const solverGroups = SOLVER_GROUPS;
     const collisionGroups = groups(build.membership, build.collidesWith);
 
+    let fastSeed = false;
     for (const part of this.parts) {
       const i = part.bone;
       const seed = seeds ? i * SEED_STRIDE : -1;
@@ -713,6 +728,7 @@ export class Rag {
         _vec.x = seeds[seed]! + _c.x;
         _vec.y = seeds[seed + 1]! + _c.y;
         _vec.z = seeds[seed + 2]! + _c.z;
+        if (_vec.x * _vec.x + _vec.y * _vec.y + _vec.z * _vec.z >= CCD_ON * CCD_ON) fastSeed = true;
         part.body.setLinvel(_vec, true);
         _vec.x = wx;
         _vec.y = wy;
@@ -720,6 +736,7 @@ export class Rag {
         part.body.setAngvel(_vec, true);
       }
     }
+    if (fastSeed) this.sweep(true);
 
     // Joints between each body and the nearest body above it.
     for (const part of this.parts) {
@@ -1017,10 +1034,12 @@ export class Rag {
     const t = RagTuning;
     const balancing = muscle?.collapse?.balancer != null;
     // Death toneDamping (16 1/s) is meant to make dead bodies sag smoothly; skip it while DynamicBalancer drives the rig.
-    const tone = this.slack || balancing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
-    const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (this.calm > 0 ? t.restDamping : 0);
+    const seizing = muscle?.seizing === true || muscle?.reflex?.seize?.active === true;
+    // Death toneDamping (16 1/s) and quietDamping (18 1/s) make limp corpses settle; skip them while active balance or seizing drives the rig.
+    const tone = this.slack || balancing || seizing ? 0 : t.toneDamping * Math.min(1, this.age / t.toneRise) * Math.exp(-this.age / t.toneFade);
+    const rate = t.jointDamping * Math.min(1, this.age / t.toneRise) + tone + (!seizing && this.calm > 0 ? t.restDamping : 0);
     const damp = 1 - Math.exp(-rate * dt);
-    const hush = this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
+    const hush = !seizing && this.quiet > t.quietTime ? 1 - Math.exp(-t.quietDamping * dt) : 0;
     let maxRelSpin = 0;
     for (let i = 0; i < n; i++) {
       const c = parts[i]!;
@@ -1228,9 +1247,17 @@ export class Rag {
     const room = Math.max(0, maxSpeed * throwScale * Math.max(force, 1) - first.v.dot(impulse) / length);
     const speed = Math.min(((length * force) / mass) * throwScale, room);
     for (const part of this.parts) part.body.applyImpulse(_d.copy(impulse).multiplyScalar((speed * part.mass) / length), true);
+    if (speed + first.v.dot(impulse) / length >= CCD_ON) this.sweep(true);
     this.pushed = true;
     this.velFresh = false;
     this.droveSleeping = false;
+  }
+
+  /** Swept collision (Rapier CCD) on every part, on or off: on for a fast throw, off by `measure` once it slows. */
+  sweep(on: boolean): void {
+    if (this.ccd === on) return;
+    this.ccd = on;
+    for (const part of this.parts) part.body.enableCcd(on);
   }
 
   /**
@@ -1478,6 +1505,7 @@ export class Rag {
     this.momentum = momentum;
     this.mass = mass;
     this.speed = Math.sqrt(v);
+    if (this.ccd && mass > 0 && momentum / mass < CCD_OFF) this.sweep(false);
     this.age += dt;
     // Smoothed horizontal slide speed (full-gravity equivalent) when moving along a surface rather than airborne.
     const comVx = mass > 0 ? px / mass : 0;

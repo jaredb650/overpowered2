@@ -37,7 +37,8 @@ const record = () => {
   // What ends somewhere: the point that matters is the far end.
   const ENDS = { tracer: 1, beam: 1, arc: 1 };
   for (const name of ['tracer', 'beam', 'arc', 'ring', 'sparks', 'embers', 'impact', 'muzzleFlash', 'shellCasing', 'explosion', 'burst', 'slash',
-    'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodMist']) {
+    'augerImpact', 'heatShimmer', 'smoke', 'dust', 'hose', 'napalm', 'napalmSplash', 'kilnSplash', 'kilnPatch', 'dashStreaks', 'flame', 'inhale', 'bloodHit', 'bloodJet', 'bloodMist',
+    'bulletHalves']) {
     const real = fx[name];
     if (typeof real !== 'function') continue;
     fx[name] = (...args) => {
@@ -90,13 +91,20 @@ const record = () => {
 
 const read = () => {
   const { ctx } = window.__op2;
+  if (!window.__hitBones) { window.__hitBones = []; ctx.events.on('enemy:hit', e => window.__hitBones.push([e.damage.source, e.damage.bone ?? -1])); }
   const fxw = ctx.coop.world.weaponFx;
   const remotes = [...ctx.coop.remotes.values()].map(r => ({ slot: r.player.slot, beaming: r.watcher.beaming, giant: r.watcher.giantAt?.toArray().map(n => +n.toFixed(2)) ?? null,
     holding: r.watcher.holding, held: r.watcher.held, lit: r.watcher.lit, pouring: r.watcher.pouring,
     carrying: r.watcher.carrying, carriedUid: r.watcher.carriedUid, drawing: r.watcher.drawing }));
-  return { globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
+  return { hosting: !!ctx.coop.hosting, globs: ctx.combat.flames.watched, log: JSON.parse(JSON.stringify(window.__fx.log)), sent: { ...fxw.sent }, drawn: { ...fxw.drawn }, watched: { ...fxw.watched }, remotes,
     projectiles: ctx.combat.projectiles.active.filter(p => p.cosmetic).length, own: ctx.combat.projectiles.active.filter(p => !p.cosmetic).length,
-    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, burning: e.burning })) };
+    hitBones: window.__hitBones.slice(-4),
+    enemies: ctx.enemies.alive.map(e => ({ uid: e.uid, health: e.health, maxHealth: e.maxHealth, shield: !!e.shield, burning: e.burning, openings: e.char.openings ?? 0, severed: [...e.char.severed].sort(),
+      // Gashes in its wound list (WoundKind.gash, 3): the katana's cut along the blade's line (gore/bladeGash.ts).
+      gashes: (() => { const b = e.char.book; let n = 0; for (let i = 0; i < (b?.count ?? 0); i++) if (b.kind(i) === 3) n++; return n; })() })),
+    // The gore of it (katana cuts, 2026-12-06): loose limbs and sliced pieces, and the bodies gore has, each with what is off it.
+    gore: (() => { const st = ctx.gore.stats(); return { limbs: st.limbs, halves: st.halves,
+      bodies: [...(ctx.gore.owned?.keys() ?? [])].map(c => ({ severed: [...c.severed].sort(), openings: c.openings ?? 0 })) }; })() };
 };
 
 /** Puts the player at `at` looking at `look`, standing still, invulnerable, playing. */
@@ -165,6 +173,45 @@ const switchAndFire = weapon => {
   ctx.input.simulate('fire', true);
 };
 
+/**
+ * Enemy shots at the player from 14 m ahead, `times` ms from now, a little left and right in turn and aimed at the chest: for
+ * the katana's guard to cut (the same shots as tools/scripts/katana-range.mjs).
+ */
+const incomingShots = times => {
+  const { ctx } = window.__op2;
+  const P = ctx.player;
+  times.forEach((t, i) => setTimeout(() => {
+    const from = P.eye.clone().addScaledVector(P.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = P.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
+/**
+ * The same shots, fired on the host's own page by its enemy code (Combat.fireRay, team 'enemy') at the shooter as the host
+ * has them: so they go the real way, the host's enemyRay to every screen's tracer and, for a guest, the `hurt` its own
+ * guard cuts. `slot`: the shooter's.
+ */
+const incomingNet = ([times, slot]) => {
+  const { ctx } = window.__op2;
+  const at = () => {
+    if (ctx.coop.lobby.me.slot === slot) return { eye: ctx.player.eye, forward: ctx.player.forward };
+    const r = [...ctx.coop.remotes.values()].find(r => r.player.slot === slot);
+    return r ? { eye: r.eye, forward: r.forward } : null;
+  };
+  times.forEach((t, i) => setTimeout(() => {
+    const them = at();
+    if (!them) return;
+    const from = them.eye.clone().addScaledVector(them.forward, 14);
+    from.x += i % 2 ? -0.4 : 0.5;
+    from.y += 0.2;
+    const to = them.eye.clone();
+    to.y -= 0.35;
+    ctx.combat.fireRay(from, to.sub(from).normalize(), { damage: 12, source: 'trooper', team: 'enemy', tracer: 'enemy' });
+  }, t));
+};
 const hold = ([action, on]) => { const { ctx, game } = window.__op2; if (game.state !== 'playing') game.setState('playing'); ctx.input.simulate(action, on); };
 /** Presses `action` for a frame or two every `every` ms until stopped: a semi-auto fired over and over. */
 const pump = ([action, every]) => {
@@ -214,10 +261,21 @@ const alike = (s, w, ok, { same = [], ends = [], sounds = [], decals = [], tol =
 /** A hitscan gun: every round, flash and casing, the report, and where each round ended. */
 const gun = (extra = {}) => function (s, w, ok, info) {
   ok(w.drawn.fire === s.sent.fire && s.sent.fire > 0, `every shot arrived (${s.sent.fire} sent, ${w.drawn.fire} drawn)`, { sent: s.sent, drawn: w.drawn });
-  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', 'impact', ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
+  // `noImpact`: a round that stops in the lane's bodies and never meets a wall (the AUGER's Scab rounds) draws no wall impact.
+  alike(s, w, ok, { same: ['tracer', 'muzzleFlash', ...(extra.noImpact ? [] : ['impact']), ...(extra.same ?? [])], ends: ['tracer', ...(extra.ends ?? [])], sounds: extra.sounds ?? info.sounds, decals: extra.decals ?? ['bullet'], tol: extra.tol });
   if (extra.casing !== false) alike(s, w, ok, { same: ['shellCasing'] });
   extra.more?.(s, w, ok, info);
 };
+/** The AUGER: a gun's checks, the fragment cones drawn on the watcher (none for the Scab, which stops in the first body), the host's crack. */
+const augerCase = (cones = true) => gun({
+  noImpact: !cones,
+  more(s, w, ok) {
+    if (cones) ok(w.watched.spall >= 1, 'a fragment cone is drawn on the watcher', w.watched);
+    else ok(w.watched.spall === 0, 'the Scab round stops in the body: no cone', w.watched);
+    if (w.hosting) ok(w.watched.augerWaves >= s.sent.fire, 'the host waves a guest\'s round', w.watched);
+    else ok(w.watched.augerWaves === 0, 'a guest gives no crack of its own', w.watched);
+  },
+});
 const firstShot = (flash, report) => gun({
   more(s, w, ok, info) {
     ok(s.sent.fire === 1 && info.kitInAtShot > 0, 'exactly one shot fired before the next periodic kit check', info.kitInAtShot);
@@ -258,7 +316,7 @@ const aimed = (what, more) => function (s, w, ok) {
 /**
  * `fire`: { hold: ms } the trigger held; { kata: ms } Gun Kata set off; { pump: every, ms } pressed over and over; { charge: true } held to a full Lance
  * charge and let go; { tap: ms }. `action`: the button (default fire). `shotAt`: ms after the trigger goes down that the
- * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane.
+ * screenshots are taken. `set`: switches for `arm`. `dummies`: bodies in the lane (`dummyAt` metres out, 7 unset; `frail`: on 1 health; `plates`: an armour kit they wear, `rifle`).
  */
 const CASES = [
   { id: 'lance-rail', weapon: 'lance', dummies: 3, fire: { tap: 60 }, settle: 1300, shotAt: 100,
@@ -417,6 +475,14 @@ const CASES = [
   { id: 'mattock-pound', weapon: 'mattock', mods: ['mattockPound'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-pound-build', weapon: 'mattock', mods: ['mattockLong', 'mattockPound', 'mattockFlechette'], fire: { pump: 1100, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'mattock-grease', weapon: 'mattock', mods: ['mattockGrease'], fire: { pump: 850, ms: 1800 }, settle: 1000, shotAt: 120, expect: gun({ casing: false }) },
+  // The AUGER (docs/proposals/auger.md section 4): one round a 0.7 s through two bodies in the lane, a cone of fragments out of
+  // each body it leaves (drawn on every screen from the shooter's seed), and the crack beside its path given by the host (so
+  // only a host watching a guest's round counts it). Its loads: the Tungsten core further through, the Scab rounds stopping.
+  { id: 'auger', weapon: 'auger', dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase() },
+  { id: 'auger-tungsten', weapon: 'auger', mods: ['augerTungsten'], dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase() },
+  { id: 'auger-scab', weapon: 'auger', mods: ['augerScab'], dummies: 2, fire: { pump: 800, ms: 2400 }, settle: 1200, shotAt: 120, expect: augerCase(false) },
+  // Bipod: the shooter stands still, so the faster braced rate; what is drawn is the plain round's.
+  { id: 'auger-bipod', weapon: 'auger', mods: ['augerBipod'], fire: { pump: 600, ms: 2400 }, settle: 1200, shotAt: 120, expect: gun() },
   { id: 'thresher', weapon: 'thresher', fire: { hold: 800 }, settle: 800, shotAt: 400, expect: gun() },
   { id: 'deuce', weapon: 'deuce', set: { mag: 2 }, fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'deuce-both', weapon: 'deuce', set: { mag: 2 }, action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 120, expect: gun({ casing: false, same: [] }) },
@@ -549,6 +615,25 @@ const CASES = [
       alike(s, w, ok, { same: ['burst', 'ring', 'embers'], ends: ['burst'], sounds: ['cannon_burst'], decals: ['scorch'], slack: 0.2 });
     } },
   { id: 'awl', weapon: 'awl', mods: ['awlBarrel'], fire: { tap: 80 }, settle: 1100, shotAt: 120, expect: gun({ casing: false }) },
+  // The Furrow (docs/proposals/furrow-rifle.md section 5): a shot, the long barrel's wake, and both reloads.
+  { id: 'furrow', weapon: 'furrow', fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  { id: 'furrow-long', weapon: 'furrow', mods: ['furrowLong'], fire: { tap: 80 }, settle: 1300, shotAt: 120, expect: gun({ casing: false }) },
+  // Its bayonet (weapons/bayonet.ts): a tap of the melee key is the stab, held and let go it is the charge. Each is a swing on
+  // their body with its sound; the charge also sends the dash's streaks and its sound (melee:fx), as the katana's dash does.
+  { id: 'furrow-stab', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { tap: 80 }, settle: 900, shotAt: 160,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the stab arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(n(w.log.sounds, 'katana_stab') >= 1, 'the stab is heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
+  { id: 'furrow-charge', weapon: 'furrow', mods: ['furrowBayonet'], action: 'melee', fire: { hold: 650 }, settle: 1400, shotAt: 250,
+    expect(s, w, ok) {
+      ok(s.sent.fire >= 1 && w.watched.swings === s.sent.fire, `the charge arrives as a swing (${s.sent.fire} sent, ${w.watched.swings} seen)`, { sent: s.sent, watched: w.watched });
+      ok(s.sent.mfx >= 2 && w.drawn.mfx === s.sent.mfx, `its streaks and dash sound arrived (${s.sent.mfx} sent, ${w.drawn.mfx} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(n(w.log.fx, 'dashStreaks') >= 1, 'at least one row of dash streaks', w.log.fx);
+      ok(n(w.log.sounds, 'katana_stab') >= 1 && n(w.log.sounds, 'blade_dash') >= 1, 'the thrust and the dash are heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+    } },
   { id: 'autocannon', weapon: 'autocannon', fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300, expect: launcher() },
   { id: 'autocannon-flak', weapon: 'autocannon', mods: ['autocannonFlak'], fire: { pump: 500, ms: 2200 }, settle: 2000, shotAt: 1300,
     expect: launcher({ more(s, w, ok) {
@@ -559,16 +644,152 @@ const CASES = [
   { id: 'sword', weapon: 'sword', fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings === s.sent.fire && w.watched.swings >= 2, `every swing arrived (${s.sent.fire} and ${w.watched.swings})`, w.watched);
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-energy', weapon: 'sword', mods: ['swordEnergy'], fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150,
     expect(s, w, ok) {
-      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['sword_swing', 'lance_plasma'], tol: 0.05 });
+      alike(s, w, ok, { same: ['slash'], ends: ['slash'], sounds: ['katana_energy_swing', 'katana_swing_light'], tol: 0.05 });
     } },
   { id: 'sword-stab', weapon: 'sword', action: 'aim', fire: { tap: 80 }, settle: 900, shotAt: 150,
     expect(s, w, ok) {
       ok(w.watched.swings >= 1, 'the stab arrives', w.watched);
-      alike(s, w, ok, { same: ['ring'], ends: ['ring'], tol: 0.05 });
+      alike(s, w, ok, { same: ['ring'], ends: ['ring'], sounds: ['katana_stab'], tol: 0.05 });
+    } },
+  // A stab that kills (melee/stabSink.ts StabHold): one frail body 2.6 m out. The shooter holds it on the blade until the
+  // pull-out; every watcher is told (`hold`), holds the same dead body on their blade's line, and at the pull-out (`pull`)
+  // sees the blood jet out of the wound, and the body comes off the blade. The tear is heard with the chop at the contact
+  // (`katana_stab_in_out_kill`, the swinger's melee `sound`), on both screens, once.
+  { id: 'sword-stab-kill', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.6, frail: true, fire: { tap: 80 }, settle: 1200, shotAt: 150,
+    expect(s, w, ok) {
+      ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the stab killed the body', s.enemies);
+      ok(n(s.log.fx, 'bloodJet') >= 1 && n(s.log.sounds, 'katana_stab_in_out_kill') === 1, 'the shooter\'s pull-out jet, and the chop and tear once', { fx: s.log.fx, sounds: s.log.sounds });
+      ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
+      ok(w.watched.stabHeld >= 1, `the watcher held the dead body on the blade (${w.watched.stabHeld} frames)`, w.watched);
+      ok(w.watched.pulls === 1, `the pull-out arrived (${w.watched.pulls})`, w.watched);
+      ok(n(w.log.fx, 'bloodJet') >= 1, 'the watcher sees the pull-out\'s blood jet', w.log.fx);
+      ok(n(w.log.sounds, 'katana_stab_in_out_kill') === 1, 'and hears the chop and tear once', w.log.sounds);
+    } },
+  // The flurry held on the blade (melee/stabSink.ts FLURRY_SINK): slash, stab, stab at a husk on 320 health, so the slash and
+  // the stab leave him standing and a flurry stab kills him. The flurry's stabs 1 to 5 are the chop alone, its last the chop
+  // and the one pull-out; the body is held on every screen (`hold`, with the flurry's seconds) to the last stab's `pull`. No
+  // katana move sets off the kicks' impact burst.
+  { id: 'sword-flurry-hold', weapon: 'sword', dummies: 1, dummyAt: 2.0, hp: 320, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1600, shotAt: 1150,
+    expect(s, w, ok) {
+      const chops = log => n(log.sounds, 'katana_flurry_hit') + n(log.sounds, 'katana_flurry_hit_kill');
+      ok(s.enemies.length === 0 || s.enemies.every(e => e.health <= 0), 'the flurry killed him', s.enemies);
+      ok(chops(s.log) >= 1 && chops(s.log) <= 5 && n(s.log.sounds, 'katana_stab_in_out_kill') === 1, `the shooter: ${chops(s.log)} chops, then the last stab's chop and pull-out once`, s.log.sounds);
+      ok(chops(w.log) === chops(s.log) && n(w.log.sounds, 'katana_stab_in_out_kill') === 1, `the watcher hears the same (${chops(w.log)} chops)`, w.log.sounds);
+      ok(w.watched.stabHolds === 1, `the hold arrived (${w.watched.stabHolds})`, w.watched);
+      ok(w.watched.stabHeld >= 3, `the watcher held the body on the blade (${w.watched.stabHeld} frames)`, w.watched);
+      ok(w.watched.pulls >= 1, `the flurry's pull-out arrived (${w.watched.pulls})`, w.watched);
+      ok(w.watched.kickBursts === 0, 'no kick burst', w.watched);
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+      // Every stab its own hole (two openings each), the ones into the held body too (`stab`): the same on every screen.
+      const holes = page => page.gore.bodies.reduce((m, b) => Math.max(m, b.openings), 0);
+      ok(holes(s) >= 10, `the shooter's body has a hole a stab (${holes(s)} openings)`, s.gore);
+      ok(holes(w) === holes(s), `the watcher's body has the same (${holes(w)} and ${holes(s)})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.watched.corpseStabs >= 1, `the stabs into the held body arrived (${w.watched.corpseStabs})`, w.watched);
+    } },
+  // The flurry on a man it does not kill: six stabs, six holes in six places (FLURRY_SPREAD), on every screen.
+  { id: 'sword-flurry-holes', weapon: 'sword', dummies: 1, dummyAt: 2.0, tough: true, fire: { seq: [['fire', 300], ['aim', 300], ['aim', 0]] }, settle: 1400, shotAt: 1150,
+    expect(s, w, ok) {
+      const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
+      ok(opened(s) >= 12, `the shooter's man has six holes (${opened(s)} openings, two a hole)`, { enemies: s.enemies, hits: s.hitBones });
+      ok(opened(w) === opened(s), `the watcher's has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
+    } },
+  // The stab's hole (gore/stabHole.ts): a stab into a body that lives bores a slot through his trunk on every screen, from the
+  // hit each screen already gets (its source, bone, point and line).
+  { id: 'sword-stab-hole', weapon: 'sword', action: 'aim', dummies: 1, dummyAt: 2.4, tough: true, fire: { tap: 80 }, settle: 1400, shotAt: 1300,
+    expect(s, w, ok) {
+      const opened = page => page.enemies.reduce((m, e) => Math.max(m, e.openings), 0);
+      ok(opened(s) >= 2, `the shooter's body has the hole (${opened(s)} openings)`, { enemies: s.enemies, hits: s.hitBones });
+      ok(opened(w) === opened(s), `the watcher's body has the same (${opened(w)} and ${opened(s)})`, { shooter: s.enemies, watcher: w.enemies });
+    } },
+  // A cut that kills (gore/cutRoute.ts): whatever the swing takes at the neck or a joint comes off by the host's sever events,
+  // and the slice is the host's word. Every screen ends with the same parts off and the same number of pieces.
+  { id: 'sword-cut', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, fire: { tap: 80 }, settle: 1400, shotAt: 700,
+    expect(s, w, ok) {
+      const off = page => page.gore.bodies.map(b => b.severed.join('+')).sort().join(' | ');
+      ok(s.gore.bodies.length + s.gore.halves > 0, `the shooter killed it (${s.gore.bodies.length} bodies, ${s.gore.halves} pieces)`, s.gore);
+      ok(off(w) === off(s), `the same parts off on both screens (${off(s) || 'none'} and ${off(w) || 'none'})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+      ok((w.gore.halves > 0) === (s.gore.halves > 0), `sliced on both or neither (${s.gore.halves} and ${w.gore.halves} pieces)`, { shooter: s.gore, watcher: w.gore });
+    } },
+  // A swing that cuts nothing off (gore/bladeGash.ts): a gash along the blade's line on the body, from the plane in the hit
+  // every screen gets.
+  { id: 'sword-gash', weapon: 'sword', dummies: 1, dummyAt: 2.0, tough: true, fire: { tap: 80 }, settle: 1200, shotAt: 900,
+    expect(s, w, ok) {
+      const cuts = page => page.enemies.reduce((m, e) => Math.max(m, e.gashes), 0);
+      ok(cuts(s) >= 1, `the shooter's body has the gash (${cuts(s)})`, s.enemies);
+      ok(cuts(w) === cuts(s), `the watcher's body has the same (${cuts(w)} and ${cuts(s)})`, { shooter: s.enemies, watcher: w.enemies });
+    } },
+  // The same, a level cut through the neck (`fire.neck`): the head comes off whole on every screen, nothing is sliced.
+  { id: 'sword-neck', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, fire: { neck: true, tap: 20 }, settle: 1400, shotAt: 500,
+    expect(s, w, ok) {
+      const heads = page => page.gore.bodies.filter(b => b.severed.includes('head')).length;
+      // Bodies of earlier rounds stay: counted on both screens alike.
+      ok(heads(s) >= 1, `the shooter's body lost its head (${heads(s)} headless)`, s.gore);
+      ok(heads(w) === heads(s), `so did the watcher's (${heads(w)} and ${heads(s)})`, { shooter: s.gore, watcher: w.gore });
+      ok(w.gore.limbs === s.gore.limbs, `the same loose parts (${s.gore.limbs} and ${w.gore.limbs})`, { shooter: s.gore, watcher: w.gore });
+    } },
+  // A cut that kills through armour (gore/armourCut.ts): a husk in the rifleman's plate carrier and helmet, cut down through
+  // both by the shooter's own strike (`fire.neck: 'plates'`). The host bursts each plate the plane crosses and sends which (`plates`, ahead of its cuts); every screen bursts its
+  // own copy's (a guest's copy of a plated man wears only the helmet, matched by bone): the plate-off sound and the shards.
+  { id: 'sword-armor-break', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, plates: 'rifle', fire: { neck: 'plates', tap: 20 }, settle: 1400, shotAt: 260,
+    expect(s, w, ok) {
+      const off = page => n(page.log.sounds, 'armor_plate_off');
+      ok(s.gore.bodies.length + s.gore.halves > 0, `the shooter killed it (${s.gore.bodies.length} bodies, ${s.gore.halves} pieces)`, s.gore);
+      ok(off(s) >= 1, `the shooter's plates burst (${off(s)} plate-off sounds)`, s.log.sounds);
+      ok(off(w) >= 1, `the watcher's burst too (${off(w)} plate-off sounds)`, w.log.sounds);
+      ok(n(w.log.fx, 'ring') >= 1 && n(w.log.fx, 'sparks') >= 1, 'with the break\'s ring and sparks', w.log.fx);
+    } },
+  // A level cut at the elbows, across the belly (`fire.neck: 'elbow'`): the forearms off by the host's sever events and the
+  // trunk sliced, on every screen.
+  { id: 'sword-combined', weapon: 'sword', dummies: 1, dummyAt: 2.0, frail: true, fire: { neck: 'elbow', tap: 20 }, settle: 1400, shotAt: 500,
+    expect(s, w, ok) {
+      const arms = page => page.gore.limbs;
+      ok(s.gore.halves > 0, `the shooter's trunk was sliced (${s.gore.halves} pieces)`, s.gore);
+      ok(w.gore.halves > 0, `so was the watcher's (${w.gore.halves} pieces)`, w.gore);
+      ok(arms(w) === arms(s) && arms(s) >= 1, `the same loose parts on both screens (${arms(s)} and ${arms(w)})`, { shooter: s.gore, watcher: w.gore });
+    } },
+  // The guard (docs/proposals/katana-animation.md section 4): right click held, a stab and then the guard; five shots from
+  // ahead are cut in front of the shooter's eyes. The watchers see the guard held up (the pose's guard bit), and at each cut
+  // the sparks and the shot's two halves where it was cut, and hear it there.
+  { id: 'sword-guard', weapon: 'sword', action: 'aim', fire: { hold: 1700 }, incoming: [450, 600, 750, 900, 1050], settle: 700, shotAt: 760,
+    expect(s, w, ok) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the shots (${cuts} of 5)`, s.log.fx);
+      ok(w.watched.guards >= 1, 'their guard came up on this screen', w.watched);
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
+      // The halves and the sparks are drawn together (melee/show.ts deflectFx); sparks are not compared, as the parry's
+      // returned shot and the lane's walls throw their own.
+      alike(s, w, ok, { same: ['bulletHalves'], ends: ['bulletHalves'], tol: 0.05 });
+      ok(n(w.log.fx, 'sparks') >= cuts, `sparks at every cut (${n(w.log.fx, 'sparks')} for ${cuts})`, w.log.fx);
+      const heard = id => n(w.log.sounds, id);
+      ok(heard('katana_deflect_block') + heard('katana_deflect_parry') === cuts, `each cut heard at the cut (${heard('katana_deflect_block')} blocks, ${heard('katana_deflect_parry')} parries)`, w.log.sounds);
+      ok(heard('katana_guard_raise') >= 1, 'the guard\'s raise heard from them', w.log.sounds);
+    } },
+  // The guard under real enemy fire: the host's enemy code fires at the shooter, so each shot goes the real way to every
+  // screen (the host's enemyRay, the `ray` every guest draws, the `hurt` a guest's own guard cuts). Every screen's tracer of
+  // a cut shot ends at the cut, where the shooter's sparks and halves are, never in the body behind it.
+  { id: 'sword-guard-net', weapon: 'sword', action: 'aim', fire: { hold: 1900 }, incomingNet: [500, 650, 800, 950, 1100], settle: 700, shotAt: 860,
+    expect(s, w, ok, info) {
+      const cuts = n(s.log.fx, 'bulletHalves');
+      ok(cuts >= 4, `the shooter's guard cut the host's shots (${cuts} of 5)`, s.log.fx);
+      const eye = info.eye;
+      const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+      const halves = s.log.points.bulletHalves ?? [];
+      const nearest = p => Math.min(...halves.map(h => d(h, p)));
+      // The body: from the feet to the eye.
+      const inBody = p => { const t = Math.max(0, Math.min(1, (p[1] - (eye[1] - 1.62)) / 1.62)); return Math.hypot(p[0] - eye[0], p[2] - eye[2]) < 0.3 && t > 0 && t < 1; };
+      const atShooter = log => (log.points.tracer ?? []).filter(p => d(p, eye) < 1.3);
+      const mine = atShooter(s.log);
+      ok(mine.length >= cuts && mine.every(p => nearest(p) < 0.03), `the shooter's own tracers end at its cuts (${mine.length}, worst ${Math.max(0, ...mine.map(nearest)).toFixed(3)} m)`, mine);
+      const theirs = atShooter(w.log);
+      ok(theirs.length >= cuts, `every cut shot drawn here ends at the shooter (${theirs.length} for ${cuts})`, w.log.points.tracer);
+      ok(theirs.every(p => nearest(p) < 0.12), `each ends at the cut, not the body (worst ${Math.max(0, ...theirs.map(nearest)).toFixed(3)} m from a cut)`, { theirs, halves });
+      ok(![...mine, ...theirs].some(inBody), 'no tracer ends inside the shooter\'s body', { mine, theirs });
+      ok(w.watched.deflects === cuts, `every cut arrived (${cuts} cut, ${w.watched.deflects} drawn)`, w.watched);
     } },
   { id: 'judge', weapon: 'judge', fire: { pump: 550, ms: 1300 }, settle: 700, shotAt: 120, expect: gun({ casing: false }) },
   { id: 'rivet', weapon: 'rivet', fire: { pump: 180, ms: 900 }, settle: 700, shotAt: 200, expect: gun() },
@@ -601,6 +822,22 @@ const CASES = [
     expect: gun({ sounds: ['tacker_shot', 'bodkin_shot'], same: ['needle'], more(s, w, ok) {
       ok(n(w.log.tracers, 'needle') > 0 && n(w.log.tracers, 'needle') === n(s.log.tracers, 'needle') && n(w.log.tracers, 'pistol') === 0,
         'every round is drawn with the needle tracer on the watcher', { shooter: s.log.tracers, watcher: w.log.tracers });
+    } }) },
+  // The SPRIG (docs/proposals/sprig.md, section 4): semi, a pull each, straight down the aim with the pistol pop; with the Auto Sear
+  // full auto at 1,200 a minute, every round scattered in the shooter's cone from the seed on the note, its big star and short report.
+  { id: 'sprig', weapon: 'sprig', fire: { pump: 150, ms: 1200 }, settle: 700, shotAt: 150, expect: gun({ sounds: ['sprig_shot'], more(s, w, ok) {
+    ok(n(w.log.flashes, 'pistol') === s.sent.fire && !w.log.flashes.sprigAuto, 'every semi round has the pistol pop on the watcher', w.log.flashes);
+  } }) },
+  { id: 'sprig-sear', weapon: 'sprig', mods: ['sprigSear'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_shot_auto'], more(s, w, ok) {
+      ok(s.sent.fire >= 12, 'full auto: twelve or more rounds in 0.65 s', s.sent);
+      ok(n(w.log.flashes, 'sprigAuto') === s.sent.fire, 'every round has the big star on the watcher', w.log.flashes);
+      const ends = new Set((w.log.points.tracer ?? []).map(p => p.join(',')));
+      ok(ends.size >= Math.min(s.sent.fire, 6), 'the watcher\'s tracers fan out: they do not run down one line', { distinct: ends.size, rounds: s.sent.fire });
+    } }) },
+  { id: 'sprig-sear-can', weapon: 'sprig', mods: ['sprigSear', 'sprigCan'], fire: { hold: 650 }, settle: 700, shotAt: 350,
+    expect: gun({ sounds: ['sprig_suppressed_shot'], more(s, w, ok) {
+      ok(n(w.log.flashes, 'suppressed') === s.sent.fire && !w.log.flashes.sprigAuto, 'through the can, full auto keeps the small suppressed flash', w.log.flashes);
     } }) },
   // The Trommel is heard a round at a time on every screen (weapons/trommelSound.ts): one dry round each, the wet one last.
   { id: 'trommel', weapon: 'buzzsaw', fire: { hold: 2200 }, settle: 900, shotAt: 1900,
@@ -704,6 +941,18 @@ const CASES = [
       ok(n(w.log.sounds, 'grenade_bounce') >= 1 || n(s.log.sounds, 'grenade_bounce') === 0, 'it is heard to bounce', w.log.sounds);
     } },
   // ---- fix-hits: what the first matrix left to unit tests (checklist C15) ---------------------------------------------
+  // A kick (kicks-and-parkour 3.10, melee:fx kind kick): F with a gun in hand, a husk shot dead 1.5 m ahead of the kicker on
+  // every screen. Each watcher punts its own copy of the body with the kicker's numbers and hears the kick from them; the
+  // kicking leg is not drawn on a friend (C17).
+  { id: 'kick', weapon: 'smg', action: 'melee', dummies: 1, deadAt: 1.5, fire: { tap: 60 }, settle: 1200, shotAt: 260,
+    expect(s, w, ok) {
+      ok(s.sent.mfx >= 1 && w.drawn.mfx === s.sent.mfx, `the kick arrived (${s.sent.mfx} sent, ${w.drawn.mfx} drawn)`, { sent: s.sent, drawn: w.drawn });
+      ok(w.watched.kicks === 1, `one kick heard from them (${w.watched.kicks})`, w.watched);
+      ok(w.watched.kickPunts >= 1, `the dead body on this screen was thrown (${w.watched.kickPunts})`, w.watched);
+      ok(n(w.log.sounds, 'kick_swing') >= 1 && n(w.log.sounds, 'kick_hit') >= 1, 'the swing and the thud are heard from them', w.log.sounds);
+      ok(n(w.log.fx, 'tracer') === 0 && n(w.log.fx, 'muzzleFlash') === 0, 'and it is no shot: no round, no flash', w.log.fx);
+      ok(w.enemies.length === 0, 'nothing alive was made or hurt', w.enemies);
+    } },
   { id: 'knife', weapon: 'knife', fire: { pump: 500, ms: 1400 }, settle: 700, shotAt: 150, expect: melee },
   { id: 'crowbar', weapon: 'crowbar', fire: { pump: 600, ms: 1500 }, settle: 700, shotAt: 150, expect: melee },
   { id: 'shovel', weapon: 'shovel', fire: { pump: 600, ms: 1500 }, settle: 700, shotAt: 150, expect: melee },
@@ -735,9 +984,33 @@ const CASES = [
   { id: 'reload', weapon: 'smg', set: { mag: 5 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 300, expect: reload },
   { id: 'reload-harrow-empty', weapon: 'harrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 1500, shotAt: 350, expect: reload },
   { id: 'reload-harrow-tactical', weapon: 'harrow', set: { mag: 12 }, action: 'reload', fire: { tap: 80 }, settle: 1400, shotAt: 300, expect: reload },
+  // Shot dry with a full strip in reserve: the row's own 1.9 s strip reload and its five cues.
+  { id: 'furrow-reload-strip', weapon: 'furrow', set: { mag: 0 }, action: 'reload', fire: { tap: 80 }, settle: 2400, shotAt: 400, expect: reload },
+  // Three in the magazine: two single rounds through the open action (weapons/data.ts shellReloadPlan), 1.52 s, opened and shut.
+  { id: 'furrow-reload-rounds', weapon: 'furrow', set: { mag: 3 }, action: 'reload', fire: { tap: 80 }, settle: 2000, shotAt: 400,
+    expect(s, w, ok) {
+      ok(w.watched.reloads === 1 && w.drawn.reload === 1, 'their reload is one gesture on the watcher', w.watched);
+      // 0.4 s open, 0.36 s a round, 0.4 s shut: the bolt opens at 0.1, the rounds seat at 0.4 + (i + 0.72) x 0.36, it shuts at 1.30.
+      const want = [['awl_bolt_open', 0.1], ['reload_shell_in', 0.6592], ['reload_shell_in', 1.0192], ['awl_bolt_close', 1.3]];
+      const heard = want.every(([id, at]) => w.log.soundDelays[id]?.some(d => Math.abs(d - at) < 0.002));
+      ok(heard, 'the single rounds, the bolt opened and the bolt shut are scheduled at the shooter\'s times', { want, heard: w.log.soundDelays });
+      ok(['furrow_clip_seat', 'furrow_clip_strip', 'furrow_clip_ping'].every(id => n(w.log.sounds, id) === 0), 'no strip sound leaks into a single-round reload', w.log.sounds);
+    } },
   { id: 'stim', weapon: 'smg', set: { hurt: true }, action: 'stim', fire: { tap: 80 }, settle: 1500, shotAt: 300,
     expect(s, w, ok) {
       ok(w.watched.stims >= 1 && n(w.log.sounds, 'stim_click') >= 1, 'their stim is a gesture and a click on the watcher', { watched: w.watched, sounds: w.log.sounds });
+    } },
+  // Riot shield shatter (shield-rules-v3): two rapid Billhook slugs shatter the shield with zero outer-pellet scatter
+  // onto exposed gun hand/legs; host & guests both hear riot_shield_break, see shield === false, and keep the soldier
+  // alive at full health with both arms intact.
+  { id: 'shield-shatter', weapon: 'billhook', mods: ['billhookSlug'], set: { mag: 4 },
+    dummies: 1, dummyId: 'riot', dummyAt: 4.5, fire: { seq: [['fire', 280], ['fire', 0]] }, settle: 1000, shotAt: 360,
+    expect(s, w, ok) {
+      ok(n(w.log.sounds, 'riot_shield_break') >= 1, 'the watcher hears riot_shield_break when the shield shatters', w.log.sounds);
+      ok(s.enemies.length === 1 && s.enemies[0].shield === false, 'shield is shattered on the shooter screen', s.enemies);
+      ok(w.enemies.length === 1 && w.enemies[0].shield === false, 'shield is shattered on the watcher screen', w.enemies);
+      ok(w.enemies[0]?.severed.length === 0, 'shattering the shield takes off no arm on the watcher', w.enemies);
+      ok(w.enemies[0]?.health === w.enemies[0]?.maxHealth, 'shattering the shield leaves the soldier at full health', w.enemies);
     } },
 ];
 
@@ -818,15 +1091,38 @@ export default async function (host, { sleep, outDir }) {
         await calm(host);
         for (const page of party.pages) await page.evaluate(() => window.__op2.ctx.combat.projectiles.clearStickies?.());
         if (c.dummies) {
-          await host.evaluate(([count, pts, tough]) => {
+          await host.evaluate(async ([count, pts, tough, plates, dummyId, faceAt]) => {
             const { ctx } = window.__op2; const V = ctx.player.position.constructor;
+            // `plates: 'rifle'`: each wears the rifleman's plate carrier and helmet (enemies/wounds/armour.ts).
+            const kit = plates ? (await import('/src/enemies/wounds/armour.ts')).ARMOUR[plates] : null;
             for (let i = 0; i < count; i++) {
-              const e = ctx.enemies.spawn('husk', new V(...pts[i]));
-              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              const e = ctx.enemies.spawn(dummyId, new V(...pts[i]));
+              if (e && kit) ctx.enemies.fitPlates(e, kit);
+              if (e && faceAt) e.yaw = Math.atan2(faceAt[0] - pts[i][0], faceAt[2] - pts[i][2]);
+              if (e) { e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.dummy = true; if (tough === true) { e.health = e.maxHealth = 1e6; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); } }
+              // `frail`: one blow kills it (a stab kill's case). A number: that much health, no limb comes off.
+              if (e && tough === 'frail') e.health = 1;
+              if (e && typeof tough === 'number') { e.health = e.maxHealth = tough; for (const region of e.limbHp.keys()) e.limbHp.set(region, 1e9); }
             }
-          }, [c.dummies, c.tough === true ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6)) : Array.from({ length: c.dummies }, (_, i) => P(7 + i * 2.5, 0)), c.tough === true]);
-          for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length >= count, c.dummies);
+          }, [c.dummies, c.tough === true && !c.dummyAt ? Array.from({ length: c.dummies }, (_, i) => P(8, (i - (c.dummies - 1) / 2) * 1.6))
+            : c.deadAt ? Array.from({ length: c.dummies }, (_, i) => P(c.deadAt + i * 0.6, 0)) : Array.from({ length: c.dummies }, (_, i) => P((c.dummyAt ?? 7) + i * 2.5, 0)),
+            c.hp ?? (c.tough === true ? true : c.frail ? 'frail' : false), c.plates ?? null, c.dummyId ?? 'husk', c.dummyId === 'riot' ? P(0, 0) : null]);
+          // Exactly these: a man the last case left standing (`tough`) can still be on a guest's screen a moment after the host
+          // took him away, and the shooter would aim at his chest (`sword-flurry-holes` then `sword-stab-hole`).
+          for (const page of party.guests) await until(page, count => window.__op2.ctx.enemies.alive.length === count, c.dummies);
+          // A guest's copy wears its plates once the host's state says so (net/world/replicas.ts).
+          if (c.plates) for (const page of party.guests) await until(page, () => window.__op2.ctx.enemies.alive.some(e => e.plates.some(p => p.hp > 0)));
+          // `deadAt`: the bodies are shot dead by the host, and every screen has its own dead body there before the case.
+          if (c.deadAt) {
+            await host.evaluate(() => {
+              const { ctx } = window.__op2; const V = ctx.player.position.constructor;
+              for (const e of [...ctx.enemies.alive]) ctx.enemies.applyDamage(e, { amount: 1e5, type: 'bullet', point: e.center.clone(), dir: new V(0, -0.2, 1).normalize(), force: 10, source: 'smg', region: 'chest', bone: 2 });
+            });
+            for (const page of party.pages) await until(page, () => window.__op2.ctx.enemies.alive.length === 0);
+            await sleep(1500);
+          }
           out.dummies = await host.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.center.toArray().map(n => +n.toFixed(2))));
+          if (c.plates) out.plated = await Promise.all(party.pages.map(page => page.evaluate(() => window.__op2.ctx.enemies.alive.map(e => e.plates.filter(p => p.hp > 0).length))));
         }
         await shooter.evaluate(arm, [c.weapon, c.mods ?? [], set, c.startWith]);
         await stand();
@@ -906,8 +1202,47 @@ export default async function (host, { sleep, outDir }) {
           await sleep(c.shotAt ?? 220);
           await pair();
         } else if (fire.pump) await shooter.evaluate(pump, [action, fire.pump]);
-        else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
+        else if (fire.seq) {
+          // Presses one after another, each `ms` after the last (a katana combo).
+          for (const [press, ms] of fire.seq) {
+            await shooter.evaluate(hold, [press, true]); await sleep(60);
+            await shooter.evaluate(hold, [press, false]); await sleep(ms);
+          }
+        } else if (fire.kata) out.kata = await shooter.evaluate(() => window.__op2.ctx.weapons.kata());
+        else if (fire.neck) out.neck = await shooter.evaluate(at => {
+          // A katana kill cut level through the nearest body's neck, by the shooter's own strike (a claim on a guest), so the
+          // cut's route (gore/cutRoute.ts) is known: the head off by a sever, and no slice.
+          const { ctx } = window.__op2; const V = ctx.player.position.constructor;
+          let e = null;
+          for (const x of ctx.enemies.alive) if (!e || x.center.distanceToSquared(ctx.player.eye) < e.center.distanceToSquared(ctx.player.eye)) e = x;
+          if (!e) return 'no body';
+          e.char.root.updateMatrixWorld(true);
+          // `at`: true the neck (bone 3); 'elbow' level with the left elbow (bone 6), across the belly; 'plates' below.
+          const neck = new V().setFromMatrixPosition(e.char.bones[at === 'elbow' ? 6 : 3].matrixWorld);
+          const dir = neck.clone().sub(ctx.player.eye).setY(0).normalize();
+          const o = ctx.combat.strikeOptions('slash', 'sword');
+          o.slicePlaneNormal = new V(0, 1, 0);
+          o.force = 15;
+          o.severMult = 1;
+          if (at === 'plates') {
+            // 'plates': a cut down his middle, left from right in his own frame whichever way he faces, a little off upright,
+            // so its plane crosses the plate carrier and the helmet (gore/armourCut.ts) and slices the trunk.
+            const chest = new V().setFromMatrixPosition(e.char.bones[2].matrixWorld);
+            o.slicePlaneNormal = new V(Math.cos(e.yaw), 0.05, -Math.sin(e.yaw)).normalize();
+            const r = ctx.combat.strike(e, chest, dir.clone().negate(), dir, 2, 'chest', 500, o);
+            return { killed: r.killed, severed: r.severed };
+          }
+          const res = at === 'elbow'
+            ? ctx.combat.strike(e, new V(e.center.x, neck.y, e.center.z).addScaledVector(dir, -0.12), dir.clone().negate(), dir, 1, 'abdomen', 500, o)
+            : ctx.combat.strike(e, neck.clone().addScaledVector(dir, -0.05), dir.clone().negate(), dir, 3, 'head', 500, o);
+          return { killed: res.killed, severed: res.severed };
+        }, fire.neck);
         else await shooter.evaluate(hold, [action, true]);
+        if (c.incoming) await shooter.evaluate(incomingShots, c.incoming);
+        if (c.incomingNet) {
+          info.eye = await shooter.evaluate(() => window.__op2.ctx.player.eye.toArray());
+          await host.evaluate(incomingNet, [c.incomingNet, await shooter.evaluate(() => window.__op2.ctx.coop.lobby.me.slot)]);
+        }
         const shotAt = async () => { await sleep(Math.max(0, (c.shotAt ?? 200) - (Date.now() - started))); };
         if (fire.afterSwitch) {
           await pair();
@@ -930,6 +1265,9 @@ export default async function (host, { sleep, outDir }) {
           await sleep(250);
           await Promise.all([beside, far].map(page => until(page, kind => [...window.__op2.ctx.coop.remotes.values()].some(r => kind === 'beam' ? r.watcher.beaming : !!r.watcher.giantAt), c.during, 1500)));
           mids = await Promise.all(party.pages.map(p => p.evaluate(read)));
+          await pair();
+        } else if (fire.seq) {
+          await shotAt();
           await pair();
         } else if (fire.kata) {
           await shotAt();

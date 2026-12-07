@@ -57,6 +57,10 @@ export type CommsKind =
   | 'deathSeen' | 'deathSeenReply' | 'callinSeen' | 'callinAsk' | 'callinAnswer' | 'callinRadio' | 'callinRadioReply'
   | 'hazardWarn' | 'hazardJoke' | 'hazardReply' | 'bodiesSeen' | 'stuckOnYou' | 'stuckWhat' | 'stuckAfter'
   | 'prisonerSeen' | 'prisonerAsk' | 'prisonerAnswer' | 'momentSeen' | 'momentReply'
+  // The flamethrower (chatter/fire.ts, outpost/fireFear.ts): a friend catching fire, begging not to go near, "Kill him now!".
+  | 'fireWatch' | 'fireWatchReply' | 'fireBeg' | 'fireRush' | 'fireRefuse' | 'fireForce' | 'fireGo'
+  // The sword's arc (notice.ts), grenades sent back (chatter/returns.ts), grenade etiquette (conversations.ts).
+  | 'meleeTurn' | 'meleeTurnReply' | 'grenadeBack' | 'grenadeBackReply' | 'throwSorry' | 'throwAngry'
   // Squad chatter 2, stage 5: quiet moments (chatter/quiet.ts), wave arrivals and the Office (chatter/arrivals.ts).
   | 'smallTalk' | 'smallTalkReply' | 'smallTalkMore' | 'smallTalkEnd' | 'smallTalkCut'
   | 'heardThat' | 'heardReply' | 'checkIt' | 'allClear' | 'bodyFound'
@@ -65,7 +69,26 @@ export type CommsKind =
   // Talking to each other 2 (2026-12-04): the answers a fight is made of (comms.ts CHAIN).
   | 'checkIn' | 'checkInReply' | 'pressure' | 'pressureReply' | 'steady' | 'steadyReply' | 'waitUp' | 'keepUp' | 'getBack' | 'refuseBack'
   | 'eyesOn' | 'dyingReply' | 'dyingLast' | 'fixAck' | 'backUp' | 'spareMag' | 'magThanks' | 'lostReply' | 'playerHitReply'
-  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck';
+  | 'welcomeBack' | 'dazedReply' | 'surrenderSeen' | 'griefAck'
+  // Endless Humans Overtime (overtime/netTalk.ts): the troopers' rows and General Whitcombe's own on the net (`voice: gwhit`).
+  | 'otHandover' | 'otHandoverHush' | 'otAuthOrder' | 'otAuthReply' | 'otAuthReply2' | 'otBrief' | 'otBriefAsk' | 'otBriefAnswer'
+  | 'otBriefMore' | 'otNetAsk' | 'otNetReply' | 'otNetCall' | 'otNetAnswer' | 'otNetClose' | 'otOrder' | 'otOrderAck' | 'otFear'
+  | 'otFearAnswer' | 'otSending' | 'otSendingAnswer' | 'otTroopRumour' | 'otTroopRumourAnswer' | 'otTroopNear' | 'otTroopNearAnswer'
+  | 'otTroopDown' | 'otTroopDownAnswer' | 'otTroopTaken' | 'otTroopTakenAnswer' | 'otTroopBurst' | 'otItem9Ask'
+  // Overtime 2D (Tactics on the net): platoon orders, squad acks, leader succession, and 4-voice habit calls.
+  | 'otPlatoonOrder' | 'otPlatoonAck' | 'otPlatoonLeaderDown' | 'otPlatoonSergeantUp' | 'otHabitCall'
+  // Overtime 3W–7W (Batch 1 troops, bosses, strikes, machine rounds, tank drop, and Theatre net exchanges).
+  | 'otFlamerOwn' | 'otFlamerSquad' | 'otMoraleReg' | 'otMoraleSquad' | 'otOpticCall' | 'otOpticSquad'
+  | 'otLinkedCall' | 'otLinkedSquad' | 'otGunTeamCall' | 'otGunTeamSquad' | 'otItem9Squad' | 'otTroopNet'
+  | 'otFrameBoss' | 'otFrameSquad' | 'otProvostBoss' | 'otProvostSquad' | 'otBossNet'
+  | 'otLiaisonCall' | 'otStrikeWarn' | 'otStrikeNet'
+  | 'otMachineCall' | 'otMachineNet'
+  | 'otTankDropCall' | 'otTankDropNet'
+  // Executions stage D (chatter/lines.ts, executions/voice.ts).
+  | 'execVictim' | 'execWitness';
+
+/** Speaker bubble presentation style (matches overtime/plan.ts BubbleStyle, plus explicit megaphone/quiet aliases). */
+export type CommsBubbleStyle = 'plain' | 'brackets' | 'capitals' | 'floating' | 'stockLabel' | 'rank';
 
 export interface CommsLine {
   kind: CommsKind;
@@ -94,6 +117,8 @@ export interface CommsLine {
   radio?: boolean;
   /** True for friendly Dogfight wingmen and allied aircrews so the HUD styles them in var(--friend) while preserving semantic kind. */
   ally?: boolean;
+  /** Optional speaker bubble style override (Item 9 stock label, Platoon Leader rank mark, Morale megaphone, quiet brackets). */
+  bubble?: CommsBubbleStyle;
 }
 
 declare module '../../core/contracts' {
@@ -121,6 +146,8 @@ declare module '../../core/contracts' {
     'dread:spike': { dread: number; cause: string };
     /** A squad finished a drill, well or badly. For the record of how a fight went, and for bots. */
     'squad:drill': { squad: string; drill: string; done: boolean; seconds: number };
+    /** A leader facing the flamethrower ordered the rush at it (fireFear.ts): "Kill him now!" */
+    'squad:fireRush': { squad: string; thermite: boolean };
     /** The player took a prisoner by the collar. */
     'prisoner:grabbed': { enemy: EnemyInstance };
     /**

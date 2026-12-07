@@ -103,7 +103,8 @@ their saves reload the page mid-capture. These are scripted stills, not a human 
 | `def.ts` | `ViewDef` (one per weapon), `Anim` (per-frame state a clip reads), `HandCtl` (where a hand wants to be) |
 | `arms.ts` | One skinned mesh per arm: sleeve, bracer, glove, 19 bones, two-bone IK |
 | `offhand.ts` | Left hand's own life: grenade, walkie, designator, sonar tap, stim injection |
-| `legs.ts` | First-person legs for a slide and a vault: three rigid pieces a leg, posed by a two-bone solve |
+| `legs.ts` | First-person legs: three rigid pieces a leg (meshes, `place()`), the slide and vault poses, and the kick driver (builds each kick's `KickFrame`, calls its pose, places the legs, takes the gun's `dip`) |
+| `kicks/` | Every kick's pose, cues and law spec, one file a family (kicks-and-parkour plan 4.2): `ground.ts` (Sparta, ground knee, back kick, roundhouse, slide tackle, sweep, hop, stomp), `air.ts` (dive, side kick, flying knee, tornado, boost kick, spring-off), `parkour.ts` (wall kick, dash, vault and ledge kicks). `types.ts` (`LegPose`, `KickFrame`, `KickOut`, `Cue`, `KickDef`), `solve.ts` (`kneeOf`, `hipOf`, curve helpers), `index.ts` (`KICK_DEFS`), `metrics.ts` and `laws.test.ts` (the nine laws, measured). No mesh, `Kit` or rig import in the folder |
 | `poses.ts`, `curves.ts`, `spring.ts` | Finger poses, timing curves, exact closed-form springs |
 | `kit/mesher.ts` | Procedural hard-surface builder. A part's whole surface is one buffer. Normals go through the inverse transpose, so `sheared(zPerY)` (a leaning prism with a straight Z bore) shades true |
 | `kit/materials.ts` | The one shader for every opaque surface, the decal atlas, perk looks, light band |
@@ -325,7 +326,158 @@ Third-person hands use a different bind frame: fingers continue the elbow-to-wri
 
 **Perk looks.** Emission lives in thin veins, in patches, on hard surfaces only, plus broken edge lines. Everything between keeps its albedo and wear. Do not widen `vmVein` or drop `vmVeinMask`: at full coverage the gun turns into marble. Sustained-fire heat is squared so one shot leaves a barrel dark.
 
-**Sword.** Timings are the first game's, the arcs are not. Each runs along the `sweep` in `SWORD.chain`, so blade, crescent and cut plane agree. A move starts from wherever the blade is, so a chain flows. The hilt stays near the bottom edge and the blade does the crossing, otherwise a cut disappears below the screen. The blast frame of the finisher is `p = 0.571`, and `SLAM_END` lands exactly there. The blade shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
+**Sword.** Timings are the first game's. No cut is keyed by hand: each one is an arc in a cutting plane, swung from a
+pivot, worked out by the cut solver (`models/swordCut.ts`), because two keyed versions in a row turned the sword about
+hands that stood still ("twisting his wrists from the middle") and let the flat lead.
+
+- **The solver.** A cut is `{ pivot, lever, sweep, from, to, reach, wrist }`: the hilt is `pivot + reach * lever(angle)`,
+  so the hands ride the arc and cross the screen; the blade is the lever turned on by the wrists, in the plane; the edge
+  is `normal x blade`. The only rotation is about the plane's normal: the blade cannot leave its plane or turn about its
+  own length inside a cut, and the flat can never lead. One number, the lever's angle (0 as the blow lands), gives the
+  whole pose (`cutPose`); `leverPose` takes the wrist's angle as well.
+- **Cutting planes go out through the target** (`cutThrough`, 2026-12-05; the first build tipped each plane 47 degrees
+  toward the camera, which showed the blade's flat but stood it up and wiped it across the screen with its edge to the
+  side: "how are you going to cut anyone like that?"). A plane now holds the side the cut comes from and the line from
+  beside the eye (`off`, 0.22 to 0.24 m) to the point on the line of sight where the target is cut (`aim`, 1.25 to
+  1.65 m). A cut is authored by what is seen: the hilt's place and the blade's direction wound up, as the blow lands and
+  at the end (`hilt`, `blade`, in the plane). `blade` is degrees from the line to the target toward the wind-up side:
+  above 0 the blade has yet to pass the target and its edge faces into the scene (by the sine of the angle).
+- **Why 0.23 m off the eye.** A plane through the eye is seen exactly edge on: the cut is one line through the crosshair
+  and the blade a needle seen from its back. At 0.23 m the cut is seen about 14 degrees from one side, the blade shows a
+  quarter of its flat and its back, and it passes 7 to 13 % of the screen's height from the crosshair, not over it. More
+  than that and it is upright again. This is the trade the three cuts sit on.
+- **Hands lead, blade trails, edge on the target.** The blade is carried in already set: 69 to 76 degrees off the line
+  to the target at the end of the wind-up (edge within 25 degrees of straight at the enemy), 55 to 62 as it lands (edge
+  into the scene 0.8 to 0.87), turning 14 degrees in the whole strike. So it is a drawn cut: until the blow the blade's
+  middle travels 50 to 60 degrees off the way the edge faces, the rest along its own length, never across the flat. As
+  the blow lands the wrists let go (`LET_GO`, `whip`): the blade whips through to the far side of the target over the
+  follow-through, on the clock, 50 to 70 degrees a frame at its fastest, while the hands brake. An edge within 20
+  degrees of the travel with the hands crossing the screen would be an edge facing sideways: the thing rejected.
+- **The three cuts** (`CUT1..3`, `SWINGS`): swing 1 down and to the left in a plane 28 degrees from level (at 38 the
+  blade stood 35 degrees above level at contact and read as pointing up; at 28 it is 29); swing 2 rising up and to the
+  right at 38 degrees, the blade low and reaching out, edge up; swing 3 flat right to left, the blade within 5 degrees of
+  level all the way (the plane tips 8 degrees up toward the target). Hands travel 79 / 58 / 86 % of the screen's width.
+  The pivot is 0.4 m behind the eye and the hilt 0.56 to 0.7 m ahead, so the arc is flat enough to cross the 58 degree
+  view and the gloves stay small.
+- **What cannot hold at once** (the owner's rules against each other, measured): hands low on the screen with the blade
+  reaching out means the tip is always higher on the screen than the hilt, level blade or not; an edge that faces into
+  the scene means the blade has not yet passed the target, so on swing 1 it still points forward and up (29 degrees
+  above level) as it lands and only points forward, down and left in the follow-through; and the blade turning 14
+  degrees in the strike means it is not turning fast as it lands (12 degrees a frame), it is travelling fast (26 to
+  42 m/s at its middle) and turns after.
+- **Through time** (`swingAngle`, `swingPose`): load (the same arc pulled back, reached in 10 ms from rest or already
+  there from the cut before, creeping 1.6 degrees further, still for its last 20 ms), strike (the angle left falls as
+  `1 - u^2`, fastest at contact), follow-through (the hands brake hard, 2 degrees too far and back, the blade whips
+  through), hold, set (the one place the edge turns over: a slerp to the next cut's wind-up, so held fire loops).
+- **The bite** (`bite`). Weapons update before the viewmodel, so the rig's swing clock is one frame ahead of Melee's and
+  the blow lands one or two frames after a straight-played blade has passed the crosshair. A move with a hit time is
+  shown one frame behind the rig until its blow lands, exactly at its contact pose on the frame `a.contact` starts (the
+  single-player hit-stop then freezes that picture), and gives the time back over 120 ms after the rig's drag. A blade
+  that meets a body late in the cut (a lunge arriving) is left where it is.
+- **Cleave, flying slash, tornado** are on the solver too (rebuilt 2026-12-05, plan `docs/proposals/katana-combo-moves.md`):
+  - **Cleave** (`CLEAVE_CUT`, `SWINGS.cleave`, 500 ms): upright cutting plane (`cutThrough`: `side 90`, `off 0.54`, `aim 1.2`, `pivot [0,0]`, `hilt [[0.56,0.022],[0.6,-0.14],[0.6,-0.155]]`, `blade [97,-27,-28]`). `hilt[0]` sits at `0.022` (lowered four 2 % steps from `0.07` so the open left-sleeve cuff exits cleanly off the bottom edge at HIGH). Beats: HIGH by 80 ms (`cock 0.16`), creeps back 2° (`creepBack`) to 128 ms (`load 0.256`), slams to PLANTED at 180 ms (`hit 0.36`, `stop 0.38`, `settle 0.41`), shudders (`0.014`, fading out 0.56–0.64) while held stuck, then pulls straight back 0.12 m along `-blade` with no turn from 0.8 to 1.0 (400–500 ms) so the floor's wet ring holds still on screen. Click adds a 0.7° upward `lean` (`[0.012,0,0]`).
+  - **Tornado** (`SPIN_TURN`, `SPIN_RAISED`, `SPIN_RAISED_OVER`, `spinPose`, 500 ms): swing 3's lever carried twice round (720°), three level front crossings at 60, 160 and 260 ms (`SPIN_LAST = 260`, `SPIN_LAST_STOP = 308`; blow still at 60 ms, `impact 0.12`), blade trailing the hands with its edge leading and let go to whip through only after the third pass (260–308 ms). From 308 to 380 ms `slerpPose` (`outCubic`) stands the blade up about the edge's axis to `SPIN_RAISED` (`[-0.185,-0.219,-0.58,1.328,0.307,-2.208]`, flat to the eye on the left), overshoots 3° to `SPIN_RAISED_OVER` and settles 380–420 ms, held to 500 ms. Steel smear runs on the three front crossings (34–96, 137–196, 237–308 ms).
+  - **Flying slash** (`WAVE_CUT`, `SWINGS.wave`, 420 ms): swing 3's plane (`cutThrough`: `side 0`, `off 0.24`, `aim 1.65`, `pivot [-0.4,0]` (`PIVOT`), `hilt [[0.56,0.18],[0.7,-0.35],[0.69,-0.39]]`, `blade [78,56,42]`). Hit share moved from 0.12 (50 ms) to `0.4` (168 ms): gathers low right by 40 ms (`cock 40/420`), creeps back 2° (`creepBack`, `creep 2°`, `over 1°`) to 120 ms (`load 120/420`) while blade heat rises 0→1, snaps across to RELEASE at 168 ms, brakes at HELD (`42°`, `stop 200/420`, `settle 230/420`) instead of whipping through, with a 1 cm shudder (200–280 ms) as heat falls 1→0.2 by 250 ms and 0 by 420 ms.
+- **The stab** is a thrust, not a cut: the hilt only moves along one line (`STAB_HILT` to `STAB_AIM`), which ends on the
+  crosshair. The move is 0.4 s (katana-all, 2026-12-05: 0.26 s could not hold a killed body on the blade long enough to
+  read). Its beats (`STAB`, shares of the 400 ms move): drawn back 0.6 m down the line by 34 ms (`cock` 0.085; owner,
+  2026-12-05: twice the first build's 0.3, "pull it back way further"): the hands leave the bottom right of the view and
+  only the blade shows, levelled at the crosshair. Still to 52 ms (`load` 0.13), then the lunge: the tip arrives at 80 ms
+  (`hit` 0.2, the melee row's `impact` 0.2), buried by 128 ms (`in` 0.32), held to 330 ms (`hold` 0.825), ripped out by
+  374 ms (`out` 0.935); the wrench runs 168 to 220 ms (`wrench` 0.42 to 0.55). The game's own sink (`STAB_SINK` in
+  `melee/stabSink.ts`) uses the same shares: in over 0.12 from contact, held to 0.825, out by 0.935. From there **the hands follow the steel**: the hilt drives on by the share
+  of `STAB.bury` (30 cm) that `a.sink` is of 0.6 m, and comes back by the share that has come out (46 cm in all), so
+  hands and the buried length are in step whatever clock or curve `melee/stabSink.ts` uses. Buried, the hilt is 0.8 m
+  ahead of the eye, the arms thrown straight out (0.65 m at the air, where it drives on 15 cm, holds, and draws back on
+  the clock: `in`, `hold`, `out`). The rig's arms were already at their full length there (its shoulders slide to keep
+  them so); the longer thrust is what brings the straight forearms into view. While buried the hilt is levered 3.6 cm
+  about the wound (the wrench: the blade turns in him, never about its length).
+- **The flurry** (`FLURRY_LINES`, `FLURRY`, 550 ms) is six alternating thrusts on lines of their own around the crosshair:
+  stab 1 reaches "out" at 25 ms (`from`→`outPose`), stabs 2 to 6 reach "out" at 92, 183, 275, 367 and 458 ms (`thrust` 30 ms,
+  `stick` 14 ms, then `slerpPose` to the next back pose), alternating sides (right for 1, 3, 5, 6; left for 2, 4). Stab 6
+  drives 0.15 m deeper by 490 ms (`driveTo`) with a 6 mm shudder, and pulls back by `_stab.peak - a.sink` as the game
+  withdraws a buried blade so the steel in view never grows while the hands stand still. Its timings are exported as
+  `FLURRY_STABS` (each stab's `out` share, `thrust`, `stick`, `back`) for the game's sink: since 2026-12-06 each of stabs
+  1 to 5 that meets a man hides 0.2 m of blade (0.24 m in one it killed or holds; `FLURRY_SINK` in `melee/stabSink.ts`,
+  `flurrySinkDepth`), in over the last half of the thrust, held through the 14 ms stick, out as the hands cross back
+  0.22 m to the next; stab 6 keeps `SINK` (0.3, a kill 0.45) and its pull-out at 0.9. Measured on the Test Range: five
+  short sinks to 0.2 each out to 0 before the next, then 0.3.
+- Hard contact (`a.contactKind === 'hard'`) adds a 2 cm damped shudder over 100 ms on top of the rig's drag. The blade
+  shader reads the wear tag as position across the blade, which is how the temper line follows the curve.
+- **Measured, not judged by eye alone.** `swordCut.test.ts` holds the rules as numbers on the clip itself: hand travel,
+  the flat never leading, in plane, no roll, the edge within 25 degrees of straight at the target wound up and turning
+  under 15 to contact, the blade 30 to 70 degrees off the line of sight as it lands, 40 % of the screen's width long,
+  level on the flat cut (under 15 degrees on screen, under 20 all through the strike) and 25 to 60 on the other two,
+  speeds, the bite, the stab's line and its hands against a buried length on any clock, plus all four combo moves (cleave
+  HIGH/PLANTED/pull-out, tornado 3 passes + RAISED edge-axis stand-up, wave GATHER/RELEASE/HELD/no whip-through, flurry
+  6 tips/sides/travel/sink pull-out). `KAT_LOG=1` on either proof
+  script prints the sword's pose each frame and `node tools/scripts/katana-measure.mjs <sheet>.json` turns that into the
+  same numbers from the page or the game. `KAT=poses KAT_POSES=<file.json>` on `katana-sheets.mjs` shows given poses as
+  stills (the clip's `clipProbe`), for judging a pose before it is in a move.
+
+**Sword files and hooks** (katana makeover; plan `docs/proposals/katana-animation.md`, hook names fixed in
+`docs/proposals/katana-animation-neon-briefs.md`, "The hooks"). `models/sword.ts` holds the model and `swordDef`;
+`swordCut.ts` the cut solver; `swordClip.ts` every move (rest, the three cuts, stab, flurry, spin, wave, cleave, the
+draw) and `KATANA_POSES` (`rest`, `guard`, and `load`/`contact`/`end` for each cut, stab, spin (plus `raised`), wave and cleave, worked out
+from the arcs: execution scenes start from these, they do not copy them); `swordGuard.ts` the centred guard stance (`windup`, `COCK`, seven whole-arm guard positions) and the anime deflect/parry reaction (`a.deflect`, legacy `a.parry` fallback, `PARRY`);
+`swordSmear.ts` the trail behind the blade (`follow(look)`: the energy blade's blue trail unchanged, `ENERGY_TRAIL`; the
+steel blade's warm-white ribbon `STEEL_TRAIL`, `#fff9ee`→`#c9d8e8`, off the outer half of the blade only and 50 ms long
+(the whole blade's width filled the screen once the cuts carried the sword across it), speed-gated (fading in from 5 m/s of tip
+speed) and suppressed on loads/holds/sets/idle via `setSteelSmear`, subdivided into curved arc chords and synced in `scene.onBeforeRender` so it
+never lags a frame behind the blade), deflect fans (`fan`, pool of 4), glints (`glint`, pool of 4) and `where` (the blade's
+root and tip as last drawn). The hooks, each a no-op until something calls it:
+
+- `rig.swing(move, seconds, impact = 0)` sets `a.impact`, the share of the move before the blow lands.
+- `rig.contact('flesh' | 'kill' | 'hard')` sets `a.contact` (seconds since, else -1) and `a.contactKind`, and drags
+  `a.swingP` by `ViewDef.drag[kind]` = [share of speed, ms]: the move's own clock runs on, so it still ends on time (light3
+  with a kill: ends at 0.433 s with or without). Sword: flesh [0.33, 40], kill [0.33, 55], hard [0.25, 70]. Animation only,
+  no time scaling.
+- `rig.deflect(x, y, z, parry)` bumps `a.deflect.n` and stores the cut point (view space, metres) and plays the block
+  reaction as `swing('block', 0.16)` does (still works on its own).
+- `rig.setSink(metres)` sets `a.sink`: the blade past `ViewDef.bladeTip + sink` (model z) is not drawn
+  (`uSink` in `kit/materials.ts`, polished-blade branch) with a 1.5 cm dark wet band at the cut (blood: not metal). With
+  the energy blade the `beam` part is shortened by the same length. The shop's turntable (`clean` material) has its own
+  `uSink`, always off. Reset to 0 on equip.
+- `SWORD.chain` (`src/weapons/data.ts`) and `KATANA` (`src/weapons/melee/data.ts`) carry the katana's `impact` shares
+  (`light1` 0.28, `light2` 0.23, `light3` 0.29, `stab` 0.2 of its 0.4 s, `cleave` 0.36, `tornado` 0.12, `wave` 0.4), `lean` during the load (including `cleave` `[0.012, 0, 0]`), and `kick` on the cut.
+  `Melee.ts` passes `impact` and calls the remaining hooks in the game-side job (K2).
+
+**Katana guard and deflect** (`swordGuard.ts`). Holding right click past the stab raises into `COCK` (`HOME`), a centred
+two-handed guard (`guard` ~`(53%, 78%)`, `tip` ~`(37%, 15%)`, leaning ~23 deg left of upright, flat toward the eye, passing
+~4% left of the crosshair with forearms meeting from the bottom corners) with a 3 s, ~0.5 cm tip breath. Raise takes
+140 ms (fast into a 3 deg overshoot at 100 ms, settling over 100..140 ms with a traveling mid-to-tip `smear.glint`);
+release eases back to `rest` in 160 ms (a left-click swing interrupts it cleanly). On every `a.deflect.n` increment (or a
+new legacy `a.parry >= 0`, mapped to `(0, -0.05, -0.60)`), both hands stay locked to `gripR`/`gripL` while the whole arms
+and blade snap in one frame to one of seven distinct guard positions (`GUARD_POSITIONS`: `HOME` `(53, 78)->(37, 15)`,
+`HIGH` `(55, 34)->(15, 22)` edge up, `HANGING` `(34, 44)->(66, 88)` tip down across body, `LOW` `(42, 93)->(85, 78)`,
+`LEFT` `(30, 70)->(24, 10)`, `RIGHT` `(76, 72)->(84, 12)`, `CROSS` `(36, 60)->(82, 18)`). Selection is deterministic (no
+`Math.random`), mapping cut-point region to the covering guard (high → `HIGH`/`HANGING`, left → `LEFT`/`CROSS`,
+right → `RIGHT`, anything else → any of the seven), judged against the game's cut spot and box (`CUT` in
+`melee/deflect.ts`: 0.6 m ahead, 0.1 m down; high or to the side means past 40 % of the box). There is no low region: a
+shot at the body crosses under the spot and is held at the box's floor, the same point for the chest or the legs; with
+one, real fire on the range (six shots from ahead at the chest, all cut at `(0.0, -0.18, -0.61)`) only ever went `LOW` and
+back. Now the same six give six different positions (hanging, right, left, high, low, home). Never repeating twice in a row, preferring side swaps and >= 18% hilt travel across the
+screen. Each snap emits a white `smear.fan` (`[1.8, 1.8, 1.7]`, `0.09 s`) across the jump (splitting into two fans over a
+mid-pose when the turn exceeds 125 deg), holds dead still for 90 ms with a 40 Hz / 1 deg decaying ring, and eases back to
+`HOME` via quaternion slerp by 225 ms once shots stop. Every third block adds a 2-frame (32 ms) edge-leading swipe from the
+new guard through the cut point (pure local `+X` rotation with zero axial spin, bright white swipe fan `[2.0, 2.0, 1.9]`
+and glint), holding 84 ms and returning by 250 ms. A parry (`a.deflect.parry`) starts from whichever arm position is active,
+sweeping a 150 deg golden-white crescent (`[2.4, 2.2, 1.8]`, `0.14 s`, three overlapping segments lerping the hilt from
+previous guard to `PARRY` at `(-0.34, -0.36, -0.98)` with both shoulder caps off-screen) and a large star glint at `P`,
+ending aimed into the crosshair, holding 120 ms with ring and returning by 280 ms. The guard draws its fans and glints
+through the sword's one `SwordSmear` (made in `sword.ts`, handed over by `bindGuardSmear`), whose scene hook writes
+every buffer before three.js uploads it: a fan shows on the frame of the snap. The stab is 0.4 s, so held right click
+raises the guard 0.4 s after the press (was 0.26 s).
+
+Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
+cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
+as the game does, `KAT_LOG=1` prints ends, contacts, deflect counts and the sword's pose each frame in the sheet's
+`errors`), `tools/scripts/katana-range.mjs` (the Test Range, `KAT=chain|stab|guard|air|cleave|tornado|wave|flurry`, `KAT_LOG=1`) and
+`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's and combo moves' numbers). Header comments give the commands.
+
+The sword missing for one frame in a test-page sheet is the capture, not the game: the frame moves from run to run under
+the frozen, seeded clock (about one chain sheet in four, run several at once), and a log inside the page showed the sword
+drawn exactly once on every frame, the flicker frames included. Take that sheet again.
 
 **Key 5's other four.** The Shiv (`knife.ts`), Prybar (`crowbar.ts`), Spade (`shovel.ts`) and Cosh (`baton.ts`) are one file each and share one clip, `models/melee.ts`: a move is three poses, start, middle and end, run as one curve, and a move whose row in `MELEE` has an `impact` share first winds up to its start pose over that share, so the model and the blow agree. Moves are `light1`..`light3` and `heavy` (`SwordMove`), each model reading them as its own. The arcs follow the sword's rule: the hand stays low and the head of the weapon crosses the view. A backhand keeps the hand's roll on the forehand side (Z near -1.5); rolled the other way the forearm turned into the view and the weapon pointed at the camera. The Shiv, Prybar and Cosh are one-handed (`left: null`); the Spade has the left hand on its D grip. The Cosh opens on the draw: its two outer tubes are parts (`tube1`, `tube2`) that slide out over the first half of it.
 
@@ -436,8 +588,10 @@ Stills: `tools/out/carbine/`.
 | Gun placement | `pos`, `rot` in the `ViewDef`. Sword: `REST` |
 | Bob, sway, sprint pose | `sampleMotion` and `composeGun` in `rig.ts`. Mirror changes in `composeLeftGun` |
 | What a move does to gun and hand | `ANIM` and the targets in `src/player/moveAnim.ts`. Hand targets are view space, compressed to what the 58 degree view shows at arm's length: about 23 cm tall at 42 cm out |
-| Leg poses | `LEG_POSES` in `legs.ts`, body frame, eye at the origin |
-| Sword arcs | `ARCS`, `AREA`, `SLAM_*`, `COCK`, `PARRY` in `models/sword.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
+| Leg poses | Slide and vault: `LEG_POSES` in `legs.ts`, body frame, eye at the origin. Kicks: `POSES` and the move's `anim` in `kicks/ground.ts`, `air.ts` or `parkour.ts`, view space (`space: 'body'` turns a move with the look's pitch) |
+| A kick's camera, FOV, shake and swing sound | its `cues` in the same family file; `Kick.ts` plays them (`docs/notes/weapons.md`, "Kick cues") |
+| Is a kick right? | `KICK_LAWS_PRINT=<move> npx vitest run src/weapons/viewmodels/kicks/laws.test.ts --silent=false` prints its numbers against the nine laws; a move in its file's `DONE` list must pass. Pictures: `tools/scripts/kick-sheet.mjs` |
+| Sword arcs | `CUT1..3` (each `cutThrough({ side, off, aim, pivot, hilt, blade })`), `CLEAVE_CUT` (arcs), `SWINGS` (times), `PIVOT`, `LET_GO`, `STAB`, `SPIN_TURN` in `models/swordClip.ts`; the solver in `models/swordCut.ts`; `STEEL_TRAIL` in `models/swordSmear.ts`; `COCK`, `PARRY` in `models/swordGuard.ts`. Euler X, Y, Z: at X near 1.5 the blade stands up and Y leans it across the screen |
 | Key 5's other four | `REST` and `moves` in `models/knife.ts`, `crowbar.ts`, `shovel.ts`, `baton.ts`; the clip they share is `models/melee.ts` |
 | Dark or bright gun | `FILL_*`, `MOON_FLOOR` in `rig.ts`, the two floors in `LIGHT_BAND` |
 | Flash on the gun | The `0.4` in `POINT_LIMITED`. Lower is brighter |
@@ -651,3 +805,369 @@ Complete Spine v2 rebuild of the Harrow battle rifle. Replaces the earlier 9.6k 
   - *Tuned bolt* (`harrowBolt`): gleaming fluted chrome bolt carrier (`boltTuned`) visible in the right ejection port, oversized knurled stainless left charging handle (`chargeTuned`), and stainless deflector/takedown hardware (`boltHardware`).
 - **Animations (`clip`):** Zero gun roll (`gunR.z === 0`) and zero yaw (`gunR.y === 0`) throughout draw, firing, and both reloads. Empty reload (1.35 s) runs the full MP5/G3 sequence: pinch & pull forward charging handle back, flick up into the HK lock notch (`chargePivot`), swap magazine, raise open left palm above the handle (`chargeSlapReady`), and HK slap straight down (`chargeSlapHit`) to slam the bolt home. Tactical reload (1.053 s) runs a clean brisk mag swap. Unsuppressed `harrowShort` adds a punchy straight-back/pitch concussive jolt without roll (none with the can or the SD barrel).
 - **Proof captures:** `tools/out/harrow2/` (30 dpr-2 1440×900 FP/ADS/studio/inspect stills + 4 motion sheets: `sheet-reload-empty.png`, `sheet-reload-tac.png`, `sheet-fire-base.png`, `sheet-fire-short.png`, plus `coop-fx/`).
+
+## The Furrow (`models/furrow.ts`, 2026-12-04)
+
+A long infantry bolt rifle of the world-war era, our own design, key 4. Frame as the Awl's: origin at the top of the wrist where
+the right hand closes, −Z forward, bore `BORE` 0.042 above it. Spec and finish line: `docs/proposals/furrow-rifle.md` (sections 6,
+9, 10).
+
+- **Form.** One-piece walnut stock lofted from cross-section rings (`stockRing`: oval at the wrist and butt, flat shoulders under
+  the action, a shallow finger groove each side from z −0.33 to −0.18), a walnut upper handguard arched over the barrel
+  (z −0.26 to −0.56), two blued bands (lower with its sling swivel at −0.42), a blued nose cap (−0.645 to −0.66) with a T-section
+  lug under it, a steel butt plate with a bright worn rim and a heel tang. Receiver: a turned front ring, open top between a
+  scalloped left wall and a lower right wall, the bolt riding through it, a rear bridge with a slotted clip guide (ears top at
+  y 0.0596, under the sight line), floor plate, trigger guard with its bow cut out. Lathe barrel stepped from Ø 28 to Ø 17 mm.
+  Battle-zero tangent irons: a folded horizontal leaf resting flat along its curved ramp at z −0.258..−0.231 with a central
+  slider slot, plain range ticks (no numerals), front hinge pin, and knurled range slider near the hinge; across its rear end
+  (z −0.235) sits a compact 22 mm notch head of two convex ears whose flat tops sit on the sight line (`SIGHT_H` 25 mm over the
+  bore) round a 4.0 mm U-notch (a concave notch outline's cap fills the notch, as the Mattock found). Compact front post 2.6 mm
+  at the tip (`POST_H` 26 mm) on a low sculpted ramp under a round hood at z −0.755; the cut-down's low brazed block and bright
+  bead stand to the same line. Bright bolt, handle turned well down,
+  Ø 22 mm knob at `BORE` − 29 mm; the cocking piece is dark steel so it does not flare under the eye when aimed.
+- **Finishes.** Walnut `0x85522f` (rough 0.6, `Kind.wood` grain along the stock), darker walnut in the grooves, blued steel,
+  bright brushed steel, dark steel for screws and swivels; brass only on cartridges and the scope drum; pale raw wood and bare
+  steel on the cut-down's sawn ends; cloth tape on its stub grip. No glow: the scope reticle uses a black `stadia` material.
+- **Parts.** `foreStd`, `buttStd`, `barrelStd`, `barrelTip`, `bolt` (lifts 1.05 rad, runs 108 mm), `trigger`, `strip` with
+  `rounds` inside it, `round`; mods `bayonet` (`furrowBayonet`, blade −0.775 to −1.175), `longBarrel` (`furrowLong`, hides
+  `barrelTip`, moves the bayonet −0.16), `sawn` (`furrowSawn`, hides the standard fore-end, butt and barrels), `scope` with
+  `scopeFront` (`furrowScope`, 24 mm left of the bore and 52 above, so the strip still loads; built on `acog()`'s pattern).
+  Lengths from the visible bounds: 1,110 mm plain, 1,270 long, 471 cut-down, 1,505 with the bayonet, blade 400.
+- **Aim.** `sight` the post tip `[0, BORE + POST_H, −0.755]`, `rear` the notch `[0, BORE + SIGHT_H, −0.235]`; every barrel's
+  `relief` is `EYE_Z` (0.22, cheek weld on the comb) minus its post's z: 0.975 plain, 1.135 long, 0.565 cut-down. The scope
+  has its own `sight` and `relief`. Keeping the folded tangent leaf at 25 mm over the bore (`POST_H` 26 mm) clears the clip
+  guide ears and action cleanly with the bolt handle turned down and cocking piece darkened, while `EYE_Z` 0.22 keeps the 4.0 mm
+  U-notch and hooded post large and crisp in ADS without turning the rear sight into a vertical ladder.
+- **Hands.** `gripR` round the wrist (`pullTrigger`); `gripL` is the shared `model.support` under the fore-end at z −0.32
+  (`HANDS.support`; the first build's own support pose stood the thumb straight up; forward of the rear sight so its fingers
+  stay under the notch when aimed). Cut-down: `gripLSawn` at z −0.26, `gripRSawn` on the taped stub. `boltHold` on the knob
+  (rides `bolt`, the Awl's frame). `stripHold` and `roundHold` hold the strip and a round from their left side, palm toward them
+  and fingers up and forward (`model.grasp`), so the forearm comes in from below and the brass faces the eye; `stripPush` rides
+  `rounds` down.
+- **Clip.** Position and pitch only: `gunR.y` and `gunR.z` stay 0 in every clip (tested). Bolt cycle on `boltPose` (lift
+  0.085–0.20, pull to 0.34, push 0.47–0.62, lock 0.66–0.76 s). Strip reload: bolt open by 0.14 and the hand back by 0.18; left
+  hand to the pouch 0.20–0.245 and on the strip by 0.27, carried in to seat at 0.39; rounds down 50 mm 0.44–0.60; bolt shut at
+  0.79, the empty strip knocked up and right and hidden by 0.90. Both reloads carry the rifle 10 cm toward the middle, 4.5 cm
+  down, 5 cm nearer and 0.22 rad muzzle-down (`LOAD_*`), so the eye looks down into the open action. Single rounds read
+  `reloadShells`, `reloadStart`, `reloadStep`; each round shows only once it is in the fingers and is carried nose-up so its
+  length shows. Bayonet (only with `furrowBayonet`): wind-up back 9 cm, down 3; stab peaking at `BAYONET.stab`'s 0.06 s and
+  lunge in 0.08 s, held, wrenched back (never behind rest) and home. The plan's 22 and 30 cm of travel brought the stock's end
+  into the middle of the view, so the travel is `STAB_REACH` 12 cm and `LUNGE_REACH` 16 cm (wrench 7) and the rest is
+  `THRUST_LIFT` 0.14 rad of muzzle lift on a line 3.5–4 cm right and 2–2.5 cm lower: the blade stands up into the view and the
+  stock stays at the lower right. Downward stab pitched 0.5 rad and driven 20 cm.
+- **A trap found here:** the rig calls the def's `dress` on the live model every frame after the clip. The first build's `dress`
+  hid the strip and rounds, so no reload ever showed them. `dress` now leaves the live root alone (only the shop's and dropped
+  copies hide them), and `furrow.test.ts` steps the clip the way the rig does, `dress` after `animate`.
+- **Cost.** 30,550 triangles built, 18 draws; drawn as issued 14,206 plain, 17,562 with the bayonet, 11,852 cut-down, 19,370
+  scoped, 23,518 long + scope + bayonet.
+- **Pictures.** `tools/scripts/furrow-vm.mjs` (stills S1–S23 and the contact sheet `sheet-model.png`, aimed offsets in its
+  result) on `/?sandbox=viewmodels&manual=1&engine=1&weapon=furrow`; `tools/scripts/furrow-sheets.mjs` (`FS_DO=m1..m6`,
+  `FS_MODS`) for `tools/sheet.mjs`. M1 calls `rig.cycle()` before `rig.fire()`, as `Weapons.ts` does for a bolt gun; M6 equips
+  another gun first and wants a short window (`--frames 40`), the draw being 0.30 s.
+## Auger viewmodel (`models/auger.ts`, 2026-12-04)
+
+The AUGER is a real gun copied from photographs, the 20 mm Solothurn S-18/1000 anti-tank rifle, under another name (owner:
+"model it to look exactly like the real rifle"). No markings, stamps or maker's name on it, and **no glow lines**: the real
+one has none, so this is the one gun that leaves the house style there on purpose. The only lit thing is the telescope's
+reticle, and that is unlit black. Plan and finish line: `docs/proposals/auger.md` section 6.
+
+- **Size.** 2.05 m from the brake's face to the butt pad's tip (0.93 of the real 2.2 m): muzzle at z -1.569, butt at +0.480.
+  The grip, guard and trigger are drawn at the model's origin with the grip's front 22 mm behind it, as on the other key 4
+  guns, so the right hand sits the same. Everything else is measured from the photographs' datum and drawn under one shift
+  (`Z0`, 16 mm): a point given to the rig (a socket, a sight) adds it. Change a station along the gun in datum numbers.
+- **Muzzle to butt** (datum z): a plain cylinder of a brake 11.5 cm long and 3.3 cm across with five round holes drilled clean
+  through it from flank to flank (one sees through them: the flanks are patches fitted round each hole, the top and bottom
+  turned arcs, each hole has its own wall; `brake()`), behind a collar flared forward to a 4.6 cm rim; 72.5 cm of bare barrel
+  (35 % of the gun), tapering from 4.2 cm to 2.9; the stepped mouth, a groove, a plain ring, the knurled collar, a flange and
+  a plain ring (-0.682 to -0.516); the sleeve with the bipod's clamp at -0.464 (0.54 of the length from the muzzle); an
+  octagonal front housing 8 cm tall (-0.389 to -0.150) with the latch lever on its top left; the rear box, 12.7 cm tall and
+  6.8 wide with a wide chamfer along each top edge, to +0.378, the bore 4.5 cm above its underside; a riveted strip along the
+  belly (30 on the right); the steel butt plate, the heel block with two lightening slots a side, and the black rubber pad,
+  a beak hooked back and up, hollow down its back.
+- **Right flank:** a long shallow recess with the ratchet's cover plate, the ejection window (-0.138 to +0.094) with its dust
+  cover standing open flat out from the top edge, the cocking piece in it (part `bolt`), and the crank: a round hub at
+  +0.308, a flat arm lying forward 11.9 cm, a black mushroom knob (part `crank`, bodies `crankStd` and `crankGeared`). A
+  knurled cup on the hinge pin at the box's top front corner.
+- **Left flank:** the well block standing 2.2 cm out and hanging 2.8 cm below the belly, the magazine catch and its spring
+  behind it, and the optical sight: a faceted body flush with the box's top over the magazine, the objective tube out of its
+  front with a flip-up ring on a hinge, a black-painted eyepiece cone behind (part `eyepiece`). Along its top the open
+  sights' furniture: a latch bar, the range drum, the elevation knob with a small aged-brass cap, the slide and scale, the
+  rack. **The eyepiece is hidden once the gun is aimed through the open sights** (the clip, from `a.aim` at 0.85, where the
+  rig hides a scope's tube): it sits 4 cm under the sight line a hand's width from the eye, and drawn it was a black dome
+  over the bottom of the screen. With the telescope fitted it stays (the eyecup is on it). Do not move the eye back
+  instead: at a longer `relief` the whole cone and the magazine come into the picture.
+- **Magazine** (part `mag`): a flat steel box out of the left flank, 23.5 cm along the bore, reaching 20 cm from the gun's
+  middle, ten pressed ribs across its top and underside, its outer end raked and its back edge slanted. Its inner end,
+  inside the gun until it is out, is open between two lips with two rounds showing (`r0`, `r1`: long belted brass cases).
+  Round `r0` is drawn while the magazine in view has one round, `r1` while it has two: the gun's count, or the fresh
+  magazine's once that is the one in view (`min(magSize, mag + reserve)`). Each round carries its own bullets (`tipStd`,
+  `tipTungsten`, `tipScab` on `r0`; the same names with a `1` on `r1`), so a hidden round takes its bullet with it. The
+  rounds are inside the gun while the magazine is, so a special load also shows as a thin band of its colour along the top
+  lip of the magazine's outer end, over the edge (parts `bandTungsten`, blue, and `bandScab`, yellow; main agent's ruling,
+  2026-12-04: an ammunition cue, not a marking). It reads from above in the hands and from the flank in the shop.
+- **Under it:** the trigger plate (a strip raked down from a pin under the front housing into a deep wedge), a thin stamped
+  guard, a walnut-brown composition grip grooved all round (sixteen grooves, raked back 15 degrees, 10.4 cm below the belly:
+  0.8 of the rear box's height, as the levelled right-side photograph measures; a slight flare at the heel), the monopod
+  (part `monopod`: a clevis, a screw post with a knurled sleeve, a dish foot 18.7 cm below the belly).
+- **Bipod** (part `bipod`, legs `legL` and `legR`, feet the size of a saucer on ball joints): at rest it is folded **forward**
+  under the collars with the legs together; `a.charge` (the brace, mod `augerBipod`) swings it down a quarter turn and
+  spreads the legs 0.5 rad. The spade feet are parts `spades` and `spadesR`, one under each dish. Forward, not back along
+  the body as the plan first had it: back, the legs would lie through the trigger plate and the left hand.
+- **Sights.** Open: the post in the flip-up ring (`frontPost`) seen through a thin ring leaf at the back of the rack
+  (`rearLeaf`), 28.8 cm apart on a level line 7.75 cm left of the bore and 2.5 cm over the box's top; `relief` 0.4. The
+  telescope (mod `augerScope`) is the sight body the gun always wears, fitted out: part `scope` adds a rubber eyecup over the
+  cone with the eye lens and a three-post reticle, and `scopeInner` a hood on the objective (hidden once aimed). The socket
+  `scopeEye` and the eyepiece's dark rim come from `eyepieceShade`. Fitted, `def.dress` folds the ring leaf forward, in the
+  hands and on a resting copy.
+- **Finishes** (redone 2026-12-04 after the look check: the first set read as flat violet in the game's cold light and as a
+  dark shape in the shop). The body is a neutral near-black steel (`BLUE`, 0x4b4b4f, low metalness so the studio's lights
+  land on it, the kit's `satin` kind so flat faces do not read as cast) with next to no edge wear (0.1: at more, every edge
+  drew a pale line like an outline). The polished plates carry a faint brown-plum patina (`BLUE_BRIGHT`); keep it faint, at
+  more they read as brown rectangles stuck on. Along each top chamfer the bluing is worn to grey steel (`EDGE_STEEL`, matte:
+  it is the surface most seen in first person and a bright one reads as chrome). The barrel is the glossiest part and a
+  step brighter than the body (`BARREL`); a bright ring behind the brake (`RING`); the knurled collar a light matte grey
+  (`KNURL`); small parts `WORN` and `WORN_DARK`; a dull grey phosphate on the magazine; walnut-brown composition; black
+  knobs and rubber. Brass on the rounds; aged brass (`AGED_BRASS`) on the oiler cap and the elevation knob's small cap. In
+  the shop's studio (side on, zoom 1.5) the band round the gun now averages 13.1 against the Sabot's 13.0 and the
+  Autocannon's 15.6, its brightest pixel 253 (it was 12.2 and 193).
+- **Hands.** Right on the grip (`gripR`), finger on the trigger. Left under the front housing just behind the sleeve
+  (`gripL`, the shared `model.support` frame), palm up, thumb up the left side: ahead of the magazine, which fills the left
+  flank at the grip, and between the trigger plate's tip and the bipod's lug. `magHold` is under the magazine's outer half;
+  `crankHold` is on `crankGrip`, the knob's own frame, which the clip turns back by the crank's angle so a hand on the knob
+  keeps its wrist while the arm swings; the hand takes the knob from above and outboard, as a door knob is taken, closed
+  round it (`HANDS.crank`, added for it).
+- **Shot** (0.7 s apart; `augerBarrel`, `augerBolt`, `augerHit`). Part `barrel` (the bare run, the flared collar and the
+  brake; the stepped collars stay, as a short-recoil barrel slides in its sleeve) runs 6 cm back into the collar's mouth
+  inside 0.02 s, holds to 0.08, is home by 0.26 and overshoots a touch to 0.32. The bolt runs 12 cm back and forward in the
+  window between 0.04 and 0.26 s. The gun is shoved 1.2 cm more into the shoulder with 0.012 rad of climb on top of the
+  rig's spring (back 0.2, lift 0.02, pitch 0.09, omega 24, zeta 0.5, **no roll and no yaw**), and takes the barrel's two
+  stops. Everything is home by 0.45 s. A shot barely heats the barrel (`heatPerShot` 0.04): it must not glow.
+- **Reload** (`AUGER_RELOAD`, fractions of the reload, matched to the row's sounds). *From empty, 2.6 s:* the muzzle tips up
+  0.12 rad and the gun comes a little right; the left hand takes the magazine straight out to the left and down out of view
+  (0.12 to 0.30, the sound at 0.14); a full one comes up the same way and in, seated at 0.54 with a knock (sound 0.52); the
+  left hand is back under the gun by 0.62 and the right goes to the knob; the gun is drawn 15 cm left across the body, 16 cm
+  forward and 5 cm up so the fist on the knob is in the picture; three strokes (0.64 to 0.70, 0.72 to 0.78, 0.80 to 0.86,
+  the clicks at 0.66, 0.74, 0.82), each swinging the knob 1.4 rad up and back over the hub and down again and drawing the
+  bolt a third of its run;
+  the bolt is let go at 0.88 and is home by 0.93 (the slap at 0.9); the right hand is back on the grip by 1.0. *With a round
+  chambered, 1.87 s:* the magazine only (out 0.17, in 0.74; sounds 0.19, 0.72), no crank, the right hand never leaves the
+  grip. *Geared crank (mod `augerCrank`), 2.0 s:* magazine out 0.16, in 0.68, one stroke 0.74 to 0.84 that draws the whole
+  bolt. Shoves and tips only: `gunR.y` and `gunR.z` stay 0 in all three.
+- **Draw** (0.4 s): up from low right, the muzzle last.
+- **Cost.** 45,152 triangles and 30 draws with every part built; 39,144 and 17 draws as issued; 42,716 and 24 with the
+  telescope, the spades, the tungsten rounds and the geared crank all fitted. The test caps them at 60,000 built, 40,000 and
+  22 draws as issued.
+- **Tests:** `models/auger.test.ts` (the names the gameplay code is promised, the size and layout, the budget, the shot, the
+  three reloads against the row's sounds, the rounds by the count, the eyepiece hidden when aimed, the ammunition bands).
+- **Proof scripts:** `tools/scripts/auger-shots.mjs` (the ten fixed views and their contact sheet, hand and part close-ups;
+  `AUGER_MODS` fits mods), `auger-recoil.mjs` and `auger-reload.mjs` (triggers for `tools/sheet.mjs`; `AUGER_RELOAD=empty|mag|geared`).
+  The turntable stills are read off the canvas after compiling the scene's shaders: on the sandbox's own studio page a
+  plain screenshot now and then shows a frame with whole parts missing.
+
+## The Sprig (`models/sprig.ts`, 2026-12-04)
+
+The plain service pistol on key 6: a faithful copy of the Glock 17 (third generation frame) by the owner's order, under another
+name. Shape only: no logo, no maker's name, no markings, **no glow lines** (the one gun in the arsenal without them: the only
+light on it is the sights' white paint, the reflex sight's dot, the laser and the lamp). Plan and finish line:
+`docs/proposals/sprig.md`, section 6.
+
+- **Traced, not designed.** Every outline is authored in real millimetres read off a side photograph (`mm(back, down)`: back from
+  the slide's rear face, down from its top) and built at `K` = 0.00118 m a millimetre, 1.18 of life size like the Rivet. Built:
+  0.245 muzzle to grip heel (real 202 mm, so 0.238), slide 0.220 (186 mm), 0.163 sights to floor plate (139 mm), slide 0.030
+  wide, 0.037 across the grip, barrel 0.133, sight radius 0.197, front strap raked 21.8 degrees (`RAKE` 0.4). `sprig.test.ts`
+  holds each within 3%.
+- **Slide.** A core section (`core()`) in three lengths: the nose (open at the port's end, a plate just inside it is the port's
+  front wall), the port (two open walls, no floor: the magazine's top round shows through it when the slide is back), and the rear
+  (open at the breech, the breech face is its own plate). Open ends with a plate behind them keep the top one seamless plane. The
+  flanks are plates standing `T` (1 mm) proud of the core, their top edge bevelled into the slide's chamfer; the right plate is cut
+  for the port; the **seven rear grooves are real**, the ribs between them are six short plates and the groove floor is the core.
+- **Barrel** (part `barrel`, pivot under its front): the tube, the chamber block and the steel hood that fills the port. The
+  compensator and the suppressor are its children (`comp`, `can`), and so are the three muzzle sockets, so they stay still while
+  the slide runs and tip with the barrel.
+- **Frame.** The dust cover is a channel open at the top (`dustSection`) with the rail's groove down each flank and one cross slot
+  (a shallower middle length); the recoil spring on its guide rod lies in it and shows from above when the slide is back. Behind it
+  one `side` prism of the whole outline (`frameOutline`: beavertail, back strap, heel, toe, three finger grooves) at the frame's
+  width, and a second, thicker one from the thumb rests down, which is the grip. Stipple panels, ribs across both straps, a lanyard
+  hole through both. The trigger guard is its own narrower prism with a real opening.
+- **Parts that move:** `slide`, `barrel`, `trigger` with `triggerBlade` in it (the safety blade stands proud and presses flush),
+  `slideStop`, `magRelease`, `takedown`, `mag` (`magStd` and `magExt` are the two floor plates and the extension; `magRound` the
+  round at its lips), `feedRound` (the round seen through the open port), `coverPlate` and `sear` on the slide's rear face.
+- **Mods:** `sprigMag` (`magExt`, hides `magStd`; ~115 mm satin-polymer stick tube along the grip rake with twin-column witness holes and a compact floorplate square to the tube, ~0.126 m lower than the 17-round floor), `sprigCan`, `sprigComp`
+  (`flip` 0.65), `sprigDot` (`openReflex` on the slide ahead of the rear sight, part `dot`), `sprigLam` (under the rail, clamped in
+  its grooves), `sprigLight` (the shared lamp on the dust cover's left), `sprigMagwell`, `sprigSear` (a bare steel block 12 mm proud
+  of the rear face with a selector pin and a slotted knob, **in place of** `coverPlate`), the shield (`buildRiotShield`, listed
+  first), and a thin coloured band round the floor plate for each of `sprigAp`, `sprigHp`, `sprigPlusP`.
+- **Budget:** 28,784 triangles with every part built (cap 30,000); as issued 11,412 (cap 16,000) in 14 draws (one glow layer,
+  `sights`).
+- **Hands:** `gripR` at `[0.0191, -0.064, 0.064]`, its side axis down the rake (`[0, -0.927, 0.375]`); `gripL`
+  (`pistolSupport`) at `[-0.0295, -0.058, 0.058]`, a centimetre higher than the Rivet's so the support thumb lies along the frame
+  over the trigger guard and under the slide stop; `magHold` (standard floor cup) and `magHoldExt` (lower-shaft stick grasp) on `mag`; `slideRackHold` on `slide` and its frame twin `slideRackLet` (slingshot pinch from behind the
+  slide's tail: first finger on the left grooves, thumb on the right, nothing over the top).
+- **Clip** (`clip`, `sprigSlide`, `SPRIG_VIEW`). As issued, never rolls and only yaws for the empty-reload rack staging and full-auto spasm.
+  - *Auto Sear gangsta hold* (`sprigSear` without `sprigShield`): held one-handed (`a.left.base = null`) canted 45 degrees inward (`GANGSTA_ROLL = Math.PI / 4`, mirrored `-Math.PI / 4` on the akimbo left twin so both tilt inward symmetrically), lifted slightly in hipfire and sight-compensated in ADS so both the iron front dot and `sprigDot` stay centered on the eye line. Smoothly un-cants to level during reloads while the left hand rises from and returns to `pouchL`.
+  - *Shot:* the slide is a function of `sinceFire`: full travel (0.052) by 10 ms, held to 14, home at 40. The barrel comes back
+    4 mm and tips 2 degrees as the slide leaves it; the trigger and its blade press and reset; the muzzle flips 0.06 rad by 18 ms
+    and is level by 0.14 s. Recoil spring `{ back 0.022, lift 0.008, pitch 0.11, yaw 0.012, roll 0, omega 40, zeta 0.55 }`.
+  - *Empty:* the slide stops on the lock (0.047), the slide stop up 1.8 mm, the port open with no round under it; through a draw too.
+  - *Full auto* (`Anim.frenzy` over 0, the Auto Sear's level): the return runs to 48 ms and stops 15% short until 60 ms after the
+    last round, each round's stroke 90 to 100% by a hash of `a.shots`, so the slide is a blur that never sits still. Each round
+    throws the gun somewhere new by the same hash (sideways up to 6 mm, up or down 5, back 4 to 10, pitch up to 0.07 more, yaw up
+    to 0.035 either way, all scaled by the level), the whole gun rides 2 cm up over a burst, the wrists lag the gun by a frame
+    (`HandCtl.nudge`), the support hand slips up to 4 mm and re-grips, the fingers clamp. Aimed, halved. The akimbo twin
+    (`a.right.base === null`) draws other numbers, so the two guns never move together. No `Math.random`: a clip repeats.
+  - *Reload from empty* (1.15 s), timed to the owner's recordings: release pressed 0.03, the magazine falls clear 0.07 to 0.22, the
+    left hand brings a full one up 0.22 to 0.40, it seats at 0.50; the hand sweeps behind the heel and pinches the slide's rear
+    grooves slingshot-style at 0.69 (`PINCH`), pulls the slide the last 5 mm from 0.74 to its stop at 0.764 and lets go
+    (`slideRackLet`, fingers flung open into `SPRUNG`); the slide runs 55 mm from 0.776 and **slams home at 0.80** in plain view,
+    the gun nods forward and rings twice to settle, hands home by 1.0. **The slide stop is never thumbed** (owner).
+  - *Staging* (`present`): for the magazine the gun comes up and in with the muzzle high, so the well shows; for the rack (`RACK`)
+    it stays up in front of the chest, closer, pitch +0.16 and yaw +0.62 (muzzle left, three-quarter profile, zero roll) so the
+    slide's full run reads clearly above the pinching hand at its tail.
+  - *Reload with a round in* (0.9 s): the magazine swap alone (release 0.035, in at 0.50, seated 0.63); the slide never moves.
+  - *Extended 33-round stick reload* (`sprigMag`): both reloads lift and turn the pistol slightly 3/4 left (`present`) while the left hand grips around the long stick shaft (`magHoldExt`, `EXT_MAG_GRIP`), guiding it in from further out (`0.072 m` slide-in stroke) and driving it straight up into the well.
+  - *Draw* (0.14 s): up from low on the right, held in close, punched out straight; a small settle.
+- **Checks:** `tools/scripts/sprig-shots.mjs` (the twelve fixed views on one sheet; `SPRIG_SHEET=mods` the mod views;
+  `SPRIG_SHEET=model` the model alone) and `tools/scripts/sprig-motion.mjs` (`SPRIG_SET=slide` the cycle in 4 ms steps; `rack` the empty reload's second half at 16 fixed fractions; `burst`,
+  `akimbo`, `shot`, `lock`, `reload`, `swap`, `draw` as triggers for `tools/sheet.mjs`). Both use the game's renderer
+  (`engine=1`) with the viewmodel's lights turned up for the look-checks: the sandbox's own lit studio left parts of this model
+  undrawn at some camera angles, and one page load a model view is the safe way to turn the camera.
+
+## The kicks' animations (kicks-and-parkour, 2026-12-05 and 06)
+
+Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
+`legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
+`impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
+
+- **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
+  hold, snap out and take a hit load. The leg sweep is its own `legSweepAnim`: drop and fold under the body (0 to 0.07 s), hold,
+  shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
+  skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
+  (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
+- **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
+  and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
+  quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.
+  Law 1 is read on the striking leg for it (`LawSpec.chamberLeg`); its 13 sheet checks are in `air.test.ts`.
+  **Slowed (owner, 2026-12-06: "way too fast, you can't even see it", "like a stop-motion picture").** The live knee was 0.38 s
+  long and hit at 0.08 s; each key pose got one or two frames at 60 fps, with frozen holds between (up to 38 % of the picture's
+  height in one frame, right beside a still frame), and its camera cues were `cam` kicks (6 and 10 degrees landing in one
+  frame). Now (`KNEE_TIMES`, `FLYING_KNEE`): the left knee rises from just under the picture to (35 %, 80 %) by 0.18 s, easing
+  out, and floats up 2 % to 0.24; the switch (0.24 to 0.38) sweeps the left leg down and out of the bottom while the right knee
+  drives up the last 0.22 m of its line from just under the bottom middle to (50 %, 64 %), its height easing in (`u ** 2.5`),
+  in the picture for the last 70 ms and fastest at the hit (0.38). A hit knocks it back 0.05 m over 34 ms and holds it dead to
+  0.52; a miss carries it about 3 % up the picture (an arc round the drive's start, so its reach does not grow) by 0.50. Then it
+  goes back down its line out of the bottom by 0.695; the move is 0.70 s. The drive and the drop are set by their height on the
+  picture and solved onto their 3D line (`onLineAtDown`), so their on-screen speed is what is written. The camera turns
+  instead of kicking: 5 degrees down by 0.18 (`camTurn`), 8 up by the hit. The knee's own law marks (`LawSpec.slow`): hold up
+  to 0.12 s, extension up to 0.13 s, path 0.18 m and peak speed 3.5 m/s at least, recoil within 0.22 s of the hit.
+  `kicks/smooth.ts` measures any kick frame by frame on the 1440x900 picture (`smooth.test.ts`; `KICK_SMOOTH_PRINT=1` prints all):
+  the knee's biggest frame outside its strike is 5.5 % at 60 fps and 2.3 % at 144, it moves every frame of every transition,
+  and no frame is still beside a jump. Every other kick still snaps (15 to 54 % in a frame at 60 fps): that comes from each
+  move's own hold-then-snap keys, which laws 2 and 3 ask for, not from `legs.ts`, `rig.ts` or `solve.ts` (sampled every frame).
+  **Then 25 % faster (owner, 2026-12-06: "it's twice as slow now, it should be 25% faster").** Every time above divided by
+  1.25, same poses and order: 0.56 s long, the left knee up by 0.144 and floating to the switch at 0.192, the switch 0.192 to
+  0.304 (the right knee in the picture for its last 64 ms), the hit at 0.304, live to 0.448; a hit knocked back over 27 ms and
+  held to 0.416, a miss carried on by 0.40; out of the bottom by 0.556. The camera turns are there by 0.144 and by the hit. The
+  left knee's rise now eases out as `1 - (1 - r) ** 1.5` (was a square), so it comes into the picture at 5.5 % a frame at 60 fps
+  instead of 6.7. The miss's drop moves 6.8 % a frame at 60 fps (2.8 at 144); only a drop that starts at full speed out of the
+  hold could get under 6, so it keeps its ease-in and `smooth.test.ts` allows the knee 6.85. The law marks (`LawSpec.slow`) are
+  unchanged and still pass.
+- **Wall and parkour** (Neon, `a442b9e03`): the wall kick (`wallKickL` left leg with the wall on the right, `wallKickR` its mirror
+  to under 1 mm) is a straight side kick to 1.09 m on the open side, a dead hold with the hit load, then a downward chopping
+  sweep across the screen and off the far bottom corner. Its chop's camera turns 18.6 degrees with the sweep and 5.7 down
+  (`WALL_CAM`, a held `camTurn`, under its own caps `WALL_CAPS`, 2026-12-06). Off a climb or a cling the legs stay tucked off the
+  wall until 0.13 s. The dash kick, the vault kick (both feet over y -0.30 while within 0.7 m ahead) and the ledge kick (a low
+  ankle hook at y -0.36, or a front push further in) close the family.
+- **Where each man is struck** follows the drawn boot: the leg sweep, roundhouse and tornado build a bearing table from the pose
+  function itself (`weapons/melee/kickArc.ts`, made the first time it is asked for, so a new animation changes it with nothing
+  cached), and each man is struck when the boot crosses him (docs/notes/weapons.md).
+
+The reel of every kick on the Test Range is `tools/scripts/kick-reel.mjs` (a `tools/clip.mjs` script, `REEL=1..4`, a chapter a
+run, title cards and a camera that follows the kicked man drawn by the script, not the game).
+
+## The execution katana (`execution.ts`, `katanaKit.ts`, `models/sword.ts`, `models/saya.ts`, 2026-12-05)
+
+Piece E2 of the katana executions (`docs/proposals/katana-executions.md`, sections 4 and 5). The execution scenes' hand layer
+(`ExecHands`) now holds a second Tachi (prop `katana`) and its sheath (prop `sheath`); `katanaKit.ts` is the maths a scene
+uses to place them. The player's own katana is untouched: a still and an energy-blade swing of `/?sandbox=viewmodels&weapon=sword`
+are pixel-identical before and after (0 pixels differ; the swing with `Math.random` re-seeded right before it, because every
+object three.js creates draws a random id and the new props shift the seeded sequence the beam's flicker reads).
+
+**New sockets on the Tachi** (empty transforms, on the player's model too, where nothing reads them):
+
+| Socket | What |
+|---|---|
+| `gripRrev` | `gripR` turned end for end about the palm on the same 4 cm of hilt: the little finger at the guard, the blade leaving that side of the fist |
+| `gripRturn` | `gripR` turned half a turn about the hilt's line (x and y negated): the palm on the hilt's other flat, the fingers wrapping toward the back. Holds an edge-down blade (2026-12-05, branch `katana/grips`) |
+| `gripLturn` | `gripL` turned the same way, the fingers toward the edge as `gripR`'s are. Holds an edge-up blade; seen from `gripR` it is exactly the rise scene's old `LEFT_FROM_RIGHT` |
+| `pommelL` | a left palm flat on the pommel's end (`KATANA.pommelEnd` + 3 mm), facing down the blade, fingers folding over the far side (`katanaKit.POMMEL_PALM`) |
+| `guard` | the guard's centre; -Z points straight from the guard at the point (turned 2.2 degrees up about X: `KATANA.chordTilt`), -Y is the edge |
+| `tip` | the point, same turn |
+| `mono` | the cutting part, 20 cm back from the point, along the blade's own line there |
+
+**The hand layer** (`ExecHands`): every prop now hangs from any of its sockets (`setProp(id, hand, show, socket?)`; at load
+`gripR` for the guns and the katana, `hold` for the frag, `mouth` for the sheath, and `own()` puts them back). `placeProp(id,
+socket, p, q)` moves the prop's hand so that socket lands on the frame; `gripTarget(id, socket, p, q)` gives a socket's frame
+from the hand target as it stands (the other hand's wrist frame, or the guard, or the sheath's line). `setKatana({ energy })`,
+`clipBlade(m | null)`, `trail(on, life?)`, `bladeBlood(0..1)`, `beam(0..1)` drive `katana` (`models/sword.ts` `katanaProp`).
+`solve(now?)`: `now` is the player clock (`ctx.time.playerElapsed`) the ribbon ages on; without it the ribbon steps 1/60 s a
+solve. `own()` resets the blade each scene: steel, whole, clean, lit, no ribbon; so the executions core calls `setKatana` after
+`own(true)`, or an energy blade's scene drew the steel prop (fixed on `katana/engine-fix`). **The player's own sword through a
+katana execution:** while `ExecHands.owns` and the weapon out is the sword, `Rig.spatterView` lays nothing on the sword's coat
+(the scene's kill is close and used to bloody it under the prop, so it was drawn back wet at the scene's end); the gloves still
+take their share (`execBlood.test.ts`). Other guns' executions keep the old rule.
+
+**The prop's blade** (`katanaProp`): its own copy of the gun surface (`vm-hard-exec`, the engine-patched `vm-hard` hook run
+first, then its own lines), its own glow materials and halo, so nothing reaches the player's sword or the arms.
+- *Clip:* a world-space plane uniform (`uExecClip`), square to the guard's line `clipAt` metres out, discards in all of them
+  (steel, beam core, halo). The renderer has no `localClippingEnabled`, so three.js clipping planes are not used. The mesh is
+  never edited. `clipPlane` and `keptByClip` exist for tests.
+- *Blood:* `uExecBlood` 0..1 lays dark saturated red (linear 0.30, 0.012, 0.010), roughness 0.1, over the last third of the
+  steel blade, reaching `0.34 x amount` of its length back from the point with a ragged, run-along edge and a few drops ahead
+  of it. The energy blade takes none (the owner's call: sparks and a scorch line instead, E3).
+- *Beam:* `beam(a)` scales part `beam` along its length; at 0 it is hidden. The flicker is the player's without the dice.
+- *Ribbon:* the player's `bladeTrail`, made general (an object, its root and tip points, a life, on or off): the prop's follows
+  the steel blade's centre line (pale, linear 0.55, 0.62, 0.72; 0.18 s a point) or the beam (cyan; 0.24 s), up to 48 points.
+  It is hidden outside a scene. The player's own is the same code with the same numbers (0.11 s, 18 points).
+
+**The sheath** (`models/saya.ts`, `buildSheath`): 0.90 m along a curve, an oval section 3.6 by 2.4 cm (squareness 2.4, so the
+sides read flat and bevelled), swelling to 3.92 by 2.56 cm over the 2.4 cm behind the collar to take the blade's 3.7 cm collar
+(habaki), easing back by 7 cm from the mouth. Steel collar 1.2 cm at the mouth (0.9 mm proud), steel cap 3 cm with a rounded
+end, a lacquer cord knob 14 cm from the mouth with its cord through it, twice round the sheath and two knotted tails. Three
+materials: polished black lacquer (`Kind.satin`, roughness 0.12: the default finish's pitting read as crinkled hide), dark
+brushed steel (0x5b6069), dark red cord. No glow, no mark. Its space is the seated katana's with the guard at the origin; its
+centre line is a circle of `KATANA.bow` = 16.67 m, which is the blade's own curve to within 0.02 mm. Sockets `line` (where a
+seated katana's `guard` socket sits) and `mouth` (a left hand ringed round it 5 cm in, thumb toward the mouth).
+
+**`katanaKit.ts`** (pure, no allocation per call):
+- `poseKatana(hands, guard, dir, edge, grip, turn?)`: grips `two` (left on `gripL` or `gripLturn`), `one` (right on
+  `gripR` or `gripRturn`), `reverse` (hung from `gripRrev`), `reversePommel` (left on `pommelL`). Sets the hands shown and
+  their finger poses (`HANDS.hilt`, `POMMEL_PALM`). In `one` and `two` each hand takes the hilt whichever way round bends its
+  wrist less: the arm is solved both ways (`ExecHands.trialBend(side)`, the same reading as `executions/index.ts
+  wristBend`) and the straighter kept, so a scene never places a hand on the hilt itself. The katana is placed by its guard
+  either way, so the left pick does not depend on the right. `turn` (`{ R?, L? }`, true = turned; also on
+  `api.katana.pose`/`poseOn`) fixes a hand's hold: the pick can flip mid-swing as a blade passes side-on, which turns the
+  hand half a turn about the hilt in one frame, so a scene that wants one hold for a whole move fixes it.
+- `bladeArc(out, pivot, normal, radius, a0, a1, u)`: the guard on a circle round `pivot` in the plane square to `normal`, the
+  blade pointing straight out, the edge leading the way it moves. Angle 0 is `normal x` view up (view forward if `normal` is
+  vertical), angles turn right-handed about `normal`.
+- `sheathLine(out, lineP, lineQ, drawn)`: the katana `drawn` metres out of the sheath, turned about the bow's centre, so
+  the blade slides along the sheath's own curve. 0 is seated.
+- `guardFrame(dir, edge, q)`: the frame a guard (or the sheath's `line`) wants.
+
+**Measured** (`katanaKit.test.ts`): the guard lands within 1 mm, the guard-to-point line within 0.5 degree and the edge within
+1 degree in all four grips; palms on their sockets within 2 mm (exact by construction). Wrist bend, read as
+`executions/index.ts wristBend` does, in the six still poses (`STILLS` in the test): two 20.0 / 18.9, one 0.2, reverse 1.1,
+reversePommel 14.2 / 14.0, clipped 0.2, sheathed 11.5 / 11.6 degrees. **A cut is harder:** the same sockets and `Arm.solve`
+put the player's own rest hold at 34 / 14 degrees, and a search of 30,000 100-degree two-handed arcs found none under 46
+degrees at its worst pose: `Arm.solve` gives no wrist relief when the hand's long axis points down (`MIN_RISE`), and `gripR`'s
+fingers run toward the edge. Scenes should expect 30 to 60 degree wrists at the ends of big two-handed cuts.
+**The turned holds** (`katanaKit.test.ts`, "the turned holds"): an edge-up two-handed blade bent the left wrist 161 degrees
+on `gripL` and 21.6 on `gripLturn` (right 10.2 on `gripR`); an edge-down one-handed blade bent the right wrist 170.4 on
+`gripR` and 6.8 on `gripRturn`. Over 300 random blade poses, each one- and two-handed, the worst wrist went from 180 degrees
+(plain holds) to 75 (picked), and the pick is never more than 15 degrees worse than the best of the four combinations. The
+six stills keep their numbers above (none of them flips). The player's sword still is pixel-identical with the two new
+sockets (0 of 5,184,000 pixels at dpr 2). With
+`clipBlade(x)` nothing in front of the guard is drawn further than `x` + 2 mm from it, steel or beam. A blade slid along
+`sheathLine` from seated to fully out stays inside the sheath's wall less 0.5 mm at every vertex.

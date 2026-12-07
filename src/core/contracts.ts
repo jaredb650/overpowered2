@@ -11,6 +11,7 @@ import type { EventBus } from './events';
 import type { GameTime } from './time';
 import type { GoreRegion, RigDef } from '../characters/rig';
 import type { CavityHold } from '../gore/cavitation';
+import type { SeizeOptions } from '../gore/seize';
 
 // ---------------------------------------------------------------------------------------------
 // Shared vocabulary
@@ -81,8 +82,15 @@ export interface DamageInfo {
   pierces?: boolean;
   /** An armour-piercing round, armour or none: a carried shield does not stop it either. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode/direct-hit tag for riot shield resolution (src/enemies/shieldRules.ts). */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** A kill floats up and burns away to ash (GoreSystem.vaporize): the Lance's beam and giant ball. */
   vaporize?: boolean;
+  /**
+   * A kill that drops him at once as a ragdoll seizing this way (gore/seize.ts), instead of whatever the damage model would
+   * pick (dying on his feet, a rolled seize, none): an execution's own death (the katana disarm's cut throat). Single player.
+   */
+  deathSeize?: SeizeOptions;
   /** The round's ammo mod (src/weapons/mods.ts): AP gets through plates, HP does not even try. See AMMO in src/weapons/data.ts. */
   load?: AmmoLoad;
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */
@@ -101,6 +109,42 @@ export interface DamageInfo {
   from?: THREE.Vector3;
   /** Co-op: a guest's own number for this hit, 1..65535, wrapping. The host's answer carries it back (net/world/hits.ts). */
   claim?: number;
+  /** True when the round penetrated wall or cover geometry before striking the target. */
+  throughWall?: boolean;
+  /**
+   * A katana execution's slice (gore/sliced.ts, single player only, never sent): up to 3 `more` planes, each cutting every
+   * piece the ones before made; `hold` seconds the pieces hang together (0.14 to 0.6, default 0.14); `part` m/s apart across
+   * the cut (default 0.55) and `slide` m/s along it (default 1.9). Left out, a slice is exactly the plain one.
+   * `hinge` (gore/peel.ts, the banana peel): the cut stops at its low end (`at`, a world point; default his trunk's line at
+   * the kill point's height, kept in his belly) and he comes apart as three pieces: his hips and legs, and two tops that
+   * stay joined to them there and fold out from the cut, up to `angle` radians (default 2.0, at most 2.6), turned out at
+   * `spin` rad/s as they let go (default 2.4, at most 5). `more` is not used with it. `reveal`: the cut torn open (the
+   * skin's lip turned out along both edges, his ribs cut through on the cut faces, organs and guts out of the opening, a
+   * fountain); with `vaporize`, sparks and a burnt glow and nothing that bleeds.
+   */
+  sliceOpts?: {
+    more?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[]; hold?: number; part?: number; slide?: number;
+    hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
+    reveal?: boolean;
+    /**
+     * A many-plane cut (`more`) held as the katana multi-slash holds its pieces (gore/sliced.ts `HeldSlice`): a seam on every
+     * line, the lines spraying one after another `step` s apart (highest first, the slice spray and its hiss), starting
+     * `lead` s before the pieces part at `hold`, then the multi-slash's parting with his real insides. `lines`: drawn and
+     * spraying but not cut. The precut is asked with `spray` too, so it is worked out with his insides.
+     */
+    spray?: { lead?: number; step?: number; lines?: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[] };
+  };
+  /**
+   * An explicit stab wound (gore/stabHole.ts): blade size (`katana` 3×6 cm or `knife` 1.5×3 cm), whether it bores
+   * all the way through (`through`), optional world-space slot long-axis (`edge`), and optional nearest-skin snap (`snap`)
+   * for joints such as the neck/collar notch.
+   */
+  stab?: {
+    blade: 'katana' | 'knife';
+    through?: boolean;
+    edge?: THREE.Vector3;
+    snap?: boolean;
+  };
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
@@ -162,6 +206,11 @@ export interface PostFx {
   setGrade(name: GradeName, blendSeconds?: number): void;
   /** Additive full-screen flash that decays over `seconds`. */
   flash(color: THREE.ColorRepresentation, intensity: number, seconds: number): void;
+  /**
+   * Timed brightness pulse: rises to `1 + peak` exposure over `rise` s, holds for `hold` s, fades over `fade` s.
+   * Optional subtle additive `tint` (at `tintStrength` peak). Skipped when the reduce-flashes setting is on.
+   */
+  exposurePulse?(peak: number, rise: number, hold: number, fade: number, tint?: THREE.ColorRepresentation, tintStrength?: number): void;
   /** Short chromatic aberration pulse. */
   chromatic(amount: number, seconds: number): void;
   /** Short radial zoom blur pulse centred on the screen. */
@@ -280,6 +329,14 @@ export interface RenderSystem extends GameSystem {
   /** Registers a repeated opaque prop mesh (weapon, helmet, armor plate) for automatic instanced batching. */
   registerBatchedProp?(mesh: THREE.Mesh): void;
   unregisterBatchedProp?(mesh: THREE.Mesh): void;
+  /** While set (execution scenes only), opaque meshes under `root` hide viewmodel pixels behind them. */
+  setViewOccluder?(root: THREE.Object3D | null): void;
+  /**
+   * Compiles, off the frame, the shaders an execution's view-occluder pass will draw `root` with (once per root), so the
+   * scene's first frame with the hands up does not stall on them. Executions call it when a man is focused and as a scene
+   * starts.
+   */
+  warmViewOccluder?(root: THREE.Object3D): void;
   drawCalls(): number;
   triangles(): number;
 }
@@ -479,10 +536,17 @@ export interface CharacterInstance {
    * shot, a patch torn off at a point. False, doing nothing, on what cannot be opened. Each screen opens its own bodies.
    */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  /** `depth` over 1 (to 2): a steeper wall, open nearly to its edge. `ragged` 0 clean to 1 torn (0.6 if left out). */
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
+  /** Closes the openings `boreThrough` was given `tag` for (the oldest of a body's stab holes, gore/stabHole.ts). */
+  closeOpenings?(tag: number): boolean;
+  /** Clears muscle strands across open bores past bone depth on this body only (anatomy/open.ts). */
+  cleanBores?(on: boolean): void;
   openPatch?(boneIndex: number, worldPoint: THREE.Vector3, radius: number, depth?: number, char?: number): boolean;
   /** An organ has been thrown out of this body: it is no longer drawn inside it. `left` chooses the lung. */
   takeOrgan?(organ: 'lung' | 'heart' | 'liver' | 'stomach', left?: boolean): void;
+  /** Bitmask of organs already thrown out of this body (`1 << Organ.<name>`). */
+  readonly organsGone?: number;
   /** Emissive flash on hit. */
   hitFlash(intensity: number): void;
   /** Attaches a prop (gun, shield, stump) to a bone. Falls with the bone when severed. */
@@ -499,7 +563,18 @@ export interface CharacterInstance {
    */
   spawnSevered(boneIndex: number): SeveredLimb;
   /** CPU-skinned copy of the current pose in world space, for plane slicing. Caller owns the geometry. */
-  bakePose(bind?: boolean): THREE.BufferGeometry;
+  bakePose(bind?: boolean, keepSkinning?: boolean): THREE.BufferGeometry;
+  /** CPU-skinned copy of internal anatomy (skeleton, organs, bowel, teeth) in world space for slice clipping. */
+  bakeInteriorPose?(opts?: {
+    far?: boolean;
+    skipOrgans?: number;
+    skipBrain?: boolean;
+    planePoint?: THREE.Vector3;
+    planeNormal?: THREE.Vector3;
+    /** Several cut planes (a many-plane katana execution cut): a bone is culled only when every plane culls it. */
+    planes?: readonly { readonly point: THREE.Vector3; readonly normal: THREE.Vector3 }[];
+    keepSkinning?: boolean;
+  }): THREE.BufferGeometry | null;
   /** Returns the instance to its pool, restored to pristine state. */
   release(): void;
 }
@@ -513,7 +588,7 @@ export interface SeveredLimb {
   wound(hit: WoundHit): void;
   /** As the body's (`CharacterInstance.stripLimb`, `boreThrough`): a loose limb opens too. */
   stripLimb?(boneIndex: number, worldPoint: THREE.Vector3, half: number, depth?: number, char?: number): boolean;
-  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number): boolean;
+  boreThrough?(boneIndex: number, worldPoint: THREE.Vector3, worldDir: THREE.Vector3, radius: number, char?: number, depth?: number, ragged?: number, tag?: number): boolean;
   isFractured(boneIndex: number): boolean;
   /** As the body's: a limb cut from a burning body burns on. */
   setBurn?(amount: number): void;
@@ -575,6 +650,8 @@ export interface SeverResult {
   stump: THREE.Vector3;
   /** Set by a cut through the spine: the top half, dragging itself along the floor. */
   torso?: TorsoHalf;
+  /** The loose piece this cut made, as a corpse hit (for `GoreSystem.holdPart`): an execution's torn-off arm. */
+  limb?: CorpseHit;
 }
 
 /** The top half of a character cut at the waist. Gore drives it. It claws at the player unless told otherwise. */
@@ -592,6 +669,13 @@ export interface RagdollOptions {
   impulses?: { bone: number; point: THREE.Vector3; impulse: THREE.Vector3; torque?: number }[];
   /** Linear velocity the character already had. */
   velocity?: THREE.Vector3;
+  /**
+   * Whole-body speed (m/s) a blow throws it at, on top of everything else: given to a fresh ragdoll and to a body that was
+   * already on physics (a living ragdoll on its muscles). The flying side kick and flying knee throw what they kill with it.
+   */
+  throw?: THREE.Vector3;
+  /** Fastest `throw` may put the whole body (m/s). Left out, `RagTuning.maxBlastSpeed` (10). */
+  maxThrow?: number;
 }
 
 /** Active sliding ragdoll summary for continuous scrape loop audio. Reused across frames. */
@@ -635,6 +719,26 @@ export interface GoreSystem extends GameSystem {
   /** Bisects the character along a world plane into two physics halves. Releases the instance. */
   slice(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): void;
   /**
+   * Katana executions (gore/katana.ts, single player only). `precut`: works the slice on these planes out over the next
+   * frames, one plane a frame, from his pose now, so the kill's slice only places the pieces (a pose moved 2 cm or more
+   * since, or other planes, cut afresh). The first plane is the kill's own (`point`, `slicePlaneNormal`), the rest its
+   * `sliceOpts.more`.
+   */
+  precut?(char: CharacterInstance, planes: readonly { point: THREE.Vector3; normal: THREE.Vector3 }[], opts?: DamageInfo['sliceOpts'], vaporize?: boolean): void;
+  /** A thin cut line where the plane meets his skin on the side facing the camera, with three slow drips; `glow` an orange seam, no blood. He is not hurt. */
+  cutLine?(char: CharacterInstance, point: THREE.Vector3, normal: THREE.Vector3, glow?: boolean): void;
+  /** One long opening in his belly from `from` to `to`, guts out of it and pieces thrown the way `damage.dir` goes. The body stays whole. */
+  tearOpen?(char: CharacterInstance, from: THREE.Vector3, to: THREE.Vector3, damage: DamageInfo): void;
+  /**
+   * A cut throat: a wide flat fan of blood out of the front of his neck along `dir` in `beats` (3) beats over 0.6 s reaching
+   * `reach` (1.2) m, an arterial rope for 2.5 s, a sheet on a wall, drops on the floor. `vaporize`: sparks and embers, no blood.
+   * `pulse`: no fan. A heartbeat instead (gore/katana.ts `KatanaGoreTuning.pulse`): one or two jets and the rope pumped on
+   * each beat, each weaker, following his neck, and the blood pouring down his front (the katana disarm's man on his knees).
+   */
+  throatSpray?(char: CharacterInstance, dir: THREE.Vector3, opts?: { beats?: number; reach?: number; vaporize?: boolean; pulse?: boolean }): void;
+  /** The blood shake: a line of drops `length` m along `dir` on the floor under `from`, six drops in the air; `scorch` a mark that fades in 2 s, with sparks. */
+  flickLine?(from: THREE.Vector3, dir: THREE.Vector3, length: number, kind?: 'blood' | 'scorch'): void;
+  /**
    * The signature head kill. Takes ownership of the character, like ragdoll, and the body goes limp on this frame.
    * `outcome` (`HeadOutcome`) is what happens to the head; left out it is a blast's: a burst at 40 or more, else off whole.
    * On a body gore already has (down, rising or dead) it bursts the head or leaves it.
@@ -661,6 +765,8 @@ export interface GoreSystem extends GameSystem {
    * from it (`wound`'s `holdOpen`: the body wears plates, and a plate may have stopped it) is drawn now.
    */
   openTold?(claim: number): void;
+  /** Suppresses generic ragdoll wall-slam splatter briefly after a dedicated kick wall-splat already painted the wall. */
+  markWallSplat?(char: CharacterInstance): void;
   /** A living body gore has on the floor gets up now, whatever it had left to lie (co-op: the host's copy already has). */
   rouse?(char: CharacterInstance): void;
   /** A downed body has begun to get itself up and is not yet handed back (gore/index.ts). */
@@ -687,13 +793,30 @@ export interface GoreSystem extends GameSystem {
    * Throws a whole body as one, at the speed `impulse` (newton-seconds) gives its mass: a character gore has (dead, or down
    * and alive) or a corpse hit. `keep` is the share of its own motion it keeps. False if there was nothing to throw.
    */
-  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number): boolean;
+  fling?(target: CharacterInstance | CorpseHit, impulse: THREE.Vector3, keep?: number, max?: number): boolean;
+  /**
+   * Holds a loose piece (a corpse hit, e.g. `SeverResult.limb`) by its bone at the world point `at` this frame: the bone is
+   * driven there and the rest of the piece comes with it, gravity off. `at` null lets go, every part at `velocity` (m/s).
+   * Call it every frame it is held. An execution's torn-off arm. False if there is nothing to hold.
+   */
+  holdPart?(hit: CorpseHit, at: THREE.Vector3 | null, velocity?: THREE.Vector3): boolean;
+  /**
+   * His feet kicked out from under him, on a body just knocked down (gore/index.ts `sweepFeet`): both shins and feet driven
+   * along `dir` at `speed` m/s, the thighs at `thigh` of it, the chest and head `counter` m/s the other way and down. `out`
+   * gets each part's impulse by bone. False when gore has no ragdoll of him. Optional so a stand-in need not have it.
+   */
+  sweepFeet?(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter?: number, thigh?: number, out?: Map<number, THREE.Vector3>): boolean;
   /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
-   * far end. The living are thrown by the hit that reaches them. Returns how many it threw.
+   * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the
+   * whole bodies it threw (at most 8). `spare`, when given, is asked of each whole body (its character and its handle) and a
+   * body it answers true for is left alone.
    */
-  punt?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number, lift?: number): number;
+  punt?(
+    origin: THREE.Vector3, dir: THREE.Vector3, range: number, cosHalf: number, impulse: number, near?: number, edge?: number,
+    lift?: number, out?: CorpseHit[], spare?: (char: CharacterInstance, handle: unknown) => boolean,
+  ): number;
   /**
    * Vaporized: the body goes limp, floats up off the floor turning slowly, glows and burns away to ash, then is gone. Takes
    * ownership like `ragdoll`. Past its cap the body is ash on the spot. Optional so a stand-in need not have it.
@@ -719,7 +842,8 @@ export interface GoreSystem extends GameSystem {
     bone: number,
     point: THREE.Vector3,
     tier: 1 | 2 | 3,
-    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number },
+    /** `soak` and `soakMost`: as gore/surfaceBlood.ts `BleedWoundOptions` (a katana's wound: `bladeGash.ts` `bladeSoak`). */
+    opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void;
   /** Damps arterial spurt on the clutched bone and stains the clutching hand/forearm. */
   clutchWound?(char: CharacterInstance, heldBone: number | null, handBone?: number, forearmBone?: number): void;
@@ -735,7 +859,34 @@ export interface GoreSystem extends GameSystem {
   releaseChar?(char: CharacterInstance): void;
   /** Registers a floor blood pool at (x, y, z) so footsteps, splashes and body soaking see it as wet blood. */
   poolBlood?(x: number, y: number, z: number, radius?: number): void;
+  /** Extends nearby pre-spray held katana slices during an active combo swing/input so rapid follow-up slashes connect. */
+  extendHeldSlices?(origin: THREE.Vector3, radius: number): void;
+  /** Queries currently held (pre-slide, pre-spray-committed) sliced bodies within reach/cone of a katana swing. */
+  queryHeldSlices?(origin: THREE.Vector3, dir: THREE.Vector3, range: number, minDot?: number): HeldSliceTarget[];
+  /** Adds a follow-up cut plane onto a held sliced body (returns true when accepted and split). */
+  addSliceCut?(handle: unknown, point: THREE.Vector3, normal: THREE.Vector3, damage: DamageInfo): boolean;
+  /**
+   * Stages a body's live armour plates / worn helmets ahead of the next `slice(char, ...)` call: crossed plates stay seated
+   * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
+   */
+  queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
   clear(): void;
+}
+
+/** One live plate or worn helmet staged for `GoreSystem.queueSlicePlates`. */
+export interface SlicePlate {
+  readonly mesh: THREE.Mesh;
+  readonly bone: number;
+  readonly burst: boolean;
+  readonly onBurst?: (clone: THREE.Mesh) => void;
+}
+
+export interface HeldSliceTarget {
+  readonly handle: unknown;
+  readonly center: THREE.Vector3;
+  readonly radius: number;
+  readonly cuts: number;
+  readonly maxCuts: number;
 }
 
 export interface CorpseHit {
@@ -754,10 +905,14 @@ export interface CorpseHit {
 // Effects
 // ---------------------------------------------------------------------------------------------
 
-export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound';
+export type MuzzleKind = 'smg' | 'rifle' | 'shotgun' | 'rocket' | 'autocannon' | 'plasma' | 'railgun' | 'minigun' | 'revolver' | 'flame' | 'enemy' | 'carbine' | 'carbineShort' | 'pistol' | 'sabot' | 'snipe' | 'quiver' | 'rotary' | 'hmg' | 'suppressed' | 'hypermag' | 'hypercomp' | 'mattock' | 'mattockSawn' | 'mattockLong' | 'mattockBrake' | 'mattockDuckbill' | 'mattockPound' | 'sprigAuto'
+  // The AUGER's harmonica brake: the flash thrown out of both sides.
+  | 'auger';
 export type TracerKind = 'scout' | 'bullet' | 'heavy' | 'hellfire' | 'bloodthirst' | 'berserk' | 'plasma' | 'rail' | 'enemy' | 'carbine' | 'pistol' | 'sabot' | 'snipe' | 'ap' | 'hp' | 'plusP' | 'flechette' | 'api' | 'raufoss' | 'scoutLong' | 'needle' | 'dragon' | 'heatSlug' | 'heatSlugComp' | 'heatGhost'
   // The Mattock's own, one a load (fx/recipes/muzzle.ts TRACERS): buckshot, flechettes, the slug, the rubber round, the flash shell.
-  | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash';
+  | 'mattockBuck' | 'mattockDart' | 'mattockSlug' | 'mattockRubber' | 'mattockFlash'
+  // The AUGER's (docs/proposals/auger.md): the fat pale-amber 20 mm shot and its fragments' short dull-orange streaks.
+  | 'auger' | 'augerSpall';
 export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet' | 'shell' | 'plasma' | 'plasmaBurst' | 'lanceCombo' | 'lanceComboSticky' | 'lanceComboArc' | 'lanceComboImplosion' | 'enemy' | 'barrel' | 'nuke' | 'finisher' | 'howitzer' | 'thermobaric' | 'thermoRocket' | 'acid';
 /** `jet`: the Quiver Tandem warhead's copper-white shaped-charge jet. */
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
@@ -781,6 +936,7 @@ export interface EmitterHandle {
 }
 
 export type BloodPuffKind = 'bullet' | 'headshot' | 'headburst' | 'shotgun' | 'limb' | 'blowout' | 'gib';
+export type SliceFxKind = 'blood' | 'vaporize' | 'machine' | 'sooted';
 
 export interface FxSystem extends GameSystem {
   /** Primes soft-depth defines and empty ring warm-ups during load so FX shaders compile off the main thread. */
@@ -789,8 +945,22 @@ export interface FxSystem extends GameSystem {
   muzzleFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind, view?: boolean): void;
   tracer(from: THREE.Vector3, to: THREE.Vector3, kind: TracerKind): void;
   impact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /**
+   * A really hard kick landing on a man (fx/recipes/kickBurst.ts): a pop, a puff of cold dust blown on along `dir`, a ring of air
+   * square to it and a few bits of grit at `position`, sized by the throw `speed` (m/s). False when its caps drew nothing.
+   * Optional so a stand-in need not have it.
+   */
+  kickBurst?(position: THREE.Vector3, dir: THREE.Vector3, speed: number): boolean;
+  /**
+   * Flying-knee shockwave (fx/recipes/explosions.ts `KNEE_BOOM`): a violently expanding wall of refracting air
+   * (0 to ~4.5 m across in 0.12 s, fading out by 0.25 s) centred on the contact point, plus 2 floor dust rings when
+   * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
+   */
+  kneeBoom?(position: THREE.Vector3): void;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
+  /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */
+  augerImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind): void;
   shellCasing(position: THREE.Vector3, velocity: THREE.Vector3, kind: 'pistol' | 'rifle' | 'shotgun' | 'cannon'): void;
   explosion(position: THREE.Vector3, options: ExplosionOptions): void;
   /** Wireframe shock ring, the original's signature accent. */
@@ -829,6 +999,16 @@ export interface FxSystem extends GameSystem {
    * `scale` multipliers size; `kind` chooses silhouette ('bullet', 'headshot', 'shotgun', 'blowout', 'gib').
    */
   bloodPuff?(position: THREE.Vector3, dir: THREE.Vector3, weight?: number, scale?: number, kind?: BloodPuffKind): void;
+  /**
+   * Immediate Beat 1 line-shaped puff/splatter along the exact cut chord (`segments`: 9-tuples from `planeSegments`,
+   * `ax,ay,az, bx,by,bz, nx,ny,nz`). Non-blood kinds emit plasma/metal sparks or dry ash along the line.
+   */
+  sliceLinePuff?(segments: readonly number[], tangent: THREE.Vector3, normal: THREE.Vector3, kind?: SliceFxKind): void;
+  /**
+   * Beat 2 pre-separation pressurized arterial blood spray jets + crimson mist erupting outward along a sealed cut seam
+   * right before held pieces slide apart. Non-blood kinds emit a crisp spark/ember pop instead.
+   */
+  sliceSeamSpray?(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;
@@ -855,6 +1035,11 @@ export interface FxSystem extends GameSystem {
   /** Ground slam shockwave. `impact` is about 0..1. */
   slam(position: THREE.Vector3, impact: number): void;
   dashStreaks(position: THREE.Vector3, dir: THREE.Vector3): void;
+  /**
+   * A shot cut by the katana's guard at `position`: its two glowing halves fly on along `dir` (the way the shot was going),
+   * 15 degrees apart, past the player, and fade (fx/recipes/halves.ts). They hurt nothing and leave no marks.
+   */
+  bulletHalves?(position: THREE.Vector3, dir: THREE.Vector3, parry?: boolean): void;
   jumpPad(position: THREE.Vector3, normal: THREE.Vector3, color?: THREE.ColorRepresentation): void;
   pickupSparkle(position: THREE.Vector3, color?: THREE.ColorRepresentation): void;
   spawnIn(position: THREE.Vector3, color?: THREE.ColorRepresentation, height?: number): void;
@@ -875,8 +1060,17 @@ export interface FxSystem extends GameSystem {
    * coordinate, 1 where a strand starts; see weapons/Flames). Drawn until the next call. 0 hides it.
    */
   hose?(chain: Float32Array, count: number): void;
-  /** Gore's arterial spurts this frame, as `hose`: every strand in one chain, drawn in blood until the next call. */
+  /**
+   * Gore's arterial spurts this frame, as `hose` with a 7th float per point (`push`, pulse pressure for rope width):
+   * every strand in one chain, drawn in lit arterial blood until the next call.
+   */
   bloodHose?(chain: Float32Array, count: number): void;
+  /** One bright arterial drop shed from an arterial jet (tears, aged tail, underside dribble); flies, lands and stains. */
+  bloodJetDrop?(position: THREE.Vector3, velocity: THREE.Vector3, size?: number, floor?: number): void;
+  /** One faint short arterial mist puff at a spurt wound on a strong systolic beat. */
+  bloodJetMist?(position: THREE.Vector3, dir: THREE.Vector3, strength?: number): void;
+  /** Tiny capped crown of fine droplets when a pour drop or continuous stream hits a floor pool (no stray floor stains). */
+  bloodPourSplash?(position: THREE.Vector3, isStream?: boolean): void;
   /** One frame of a burning napalm patch on `normal`. `heat` 0..1 thins it as it dies down. */
   napalm?(position: THREE.Vector3, normal: THREE.Vector3, radius: number, heat: number): void;
   /** A glob of napalm splashing on a surface. */
@@ -908,6 +1102,24 @@ export interface FxSystem extends GameSystem {
   phosSpeck?(position: THREE.Vector3, size: number, heat: number, life: number): void;
   phosSpit?(position: THREE.Vector3, out: THREE.Vector3, count: number, floor?: number): void;
   phosSmoke?(position: THREE.Vector3, size: number): void;
+  /** Flying-knee flight trail (vapor contrail, faint sonic rings, smoke wisps) following `char` on world time. */
+  kneeTrail?(char: CharacterInstance): void;
+  /** Stops emission on `char`'s flying-knee trail (e.g. on wall splat); already-drawn vapor fades naturally. */
+  kneeTrailStop?(char: CharacterInstance): void;
+  /** Debug/test counters for the flying-knee flight trail. */
+  kneeTrailStats?(): {
+    activeSlots: number;
+    emittingSlots: number;
+    totalStarted: number;
+    totalStopped: number;
+    totalRings: number;
+    totalSmoke: number;
+    visibleLength: number;
+    peakSpeed: number;
+    lastFlightAge: number;
+    lastRings: number;
+    lastStopReason: string;
+  };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -977,9 +1189,18 @@ export interface SoundLayer {
   duration?: number;
 }
 
+export interface AudioPlayHandle {
+  /** AudioContext.currentTime at which the one-shot was scheduled to start. */
+  readonly startedAt: number;
+  /** Stops the playing voice early (fades out over `fadeSeconds`). Safe to call twice. */
+  stop(fadeSeconds?: number): void;
+}
+
 export interface AudioSystem extends GameSystem {
   /** Plays a sound by its id, e.g. 'smg_fire'. Unknown ids log once and do nothing. */
   play(id: string, options?: PlayOptions): void;
+  /** Starts a one-shot and returns its scheduled audio-clock start time and a stop handle, or null if it could not start. */
+  playTracked?(id: string, options?: PlayOptions): AudioPlayHandle | null;
   /** Picks a random id from the list. */
   playOneOf(ids: readonly string[], options?: PlayOptions): void;
   setListener(position: THREE.Vector3, forward: THREE.Vector3, up: THREE.Vector3): void;
@@ -1033,6 +1254,8 @@ export interface InputSystem extends GameSystem {
   readonly locked: boolean;
   /** The lock can be asked back without a click or a key (input/index.ts). Absent: assume it cannot. */
   readonly relockFree?: boolean;
+  /** Increments whenever a pointer lock request is refused by the browser (after any unadjustedMovement fallback). */
+  readonly lockFailures?: number;
   /** Bots and tests drive the game through these. They bypass pointer lock. */
   simulate(action: Action, down: boolean): void;
   simulateLook(dx: number, dy: number): void;
@@ -1077,6 +1300,17 @@ export interface CameraRig extends GameSystem {
   kick(pitch: number, yaw: number, roll?: number): void;
   /** Temporary FOV offset in degrees. */
   fovPunch(degrees: number, seconds: number): void;
+  /**
+   * The camera's height moved `metres` (+ up, - down) and back over `seconds`: there in the first quarter, eased back over
+   * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  lift?(metres: number, seconds: number): void;
+  /**
+   * The view turned `pitch` and `yaw` radians (+ up, + left) and back over `seconds`, in the same shape as `lift`: a held
+   * turn that follows a move (the leg sweep's swing with the boot), where `kick` snaps back within a tenth of a second.
+   * View only: the aim does not move. Optional so stand-in rigs need not carry it.
+   */
+  turn?(pitch: number, yaw: number, seconds: number): void;
   /** Continuous FOV override for scopes; null restores it. */
   setZoom(fov: number | null): void;
   /**
@@ -1171,8 +1405,21 @@ export interface PlayerSystem extends GameSystem {
   launch(velocity: THREE.Vector3): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
+  /** Increments on a teleport, including relocations too short to infer from position. */
+  readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */
   push(velocity: THREE.Vector3): void;
+  /**
+   * The wall the body is on (a wall run, a climb or a cling): its unit normal, out of the wall and flat, into `out`. False on
+   * no wall. Optional so stand-in players need not carry it.
+   */
+  wallOut?(out: THREE.Vector3): boolean;
+  /**
+   * Off the wall with a kick (weapons/melee/Kick.ts): lets go as a wall jump does (that wall is spent until landing), sets the
+   * velocity to `velocity`, and when `face` is given turns the view to it (flat) over `turnSeconds` (default the wall jump's
+   * turn), mouse on top.
+   */
+  kickOffWall?(velocity: THREE.Vector3, face?: THREE.Vector3, turnSeconds?: number): void;
   /** Horizontal speed in m/s. */
   readonly speed: number;
   readonly state: PlayerMoveState;
@@ -1181,6 +1428,36 @@ export interface PlayerSystem extends GameSystem {
   readonly mantling: boolean;
   /** Going over cover. Optional so stand-in players need not carry it. */
   readonly vaulting?: boolean;
+  /** 0 to 1 through a mantle; optional so stand-in players need not carry it. */
+  readonly mantleProgress?: number;
+  /** The top of the ledge being mantled (world y). */
+  readonly mantleTopY?: number;
+  /** 0 to 1 through a vault. */
+  readonly vaultProgress?: number;
+  /** On a wall, climbing it. */
+  readonly climbing?: boolean;
+  /** On a wall, clinging to it. */
+  readonly clinging?: boolean;
+  /** The Jump Jet implant is fitted. */
+  readonly jumpJet?: boolean;
+  /** Jet fuel left, seconds. */
+  readonly jetFuel?: number;
+  /**
+   * Kicks-and-parkour plan (docs/proposals/kick-parkour.md): a landed kick gives back a dash charge, the double jump, a third
+   * of the jet's fuel, the spent wall and the slide boost.
+   */
+  refillMoves?(): void;
+  /** A kick just landed: a jump in the next 0.25 s springs off the body. */
+  kickContact?(): void;
+  /**
+   * A dash-like lunge along (`dirX`, `dirZ`) at `speed` for `seconds`, spending no charge and sending no `player:dashed`.
+   * `exit` is the flat speed left when it ends (a dash's own when not given).
+   */
+  kickLunge?(dirX: number, dirZ: number, speed: number, seconds: number, exit?: number): void;
+  /** A scripted arc over a man whose centre is `over`, clearing `topY`. False when there is no room. */
+  hopOver?(over: THREE.Vector3, topY: number): boolean;
+  /** Burns `seconds` of jet fuel at once for the boost kick. False when there is under 0.5 s. */
+  jetBoost?(seconds: number): boolean;
   /** The first-person body layer. Absent on stand-in players, and consumers then add nothing. */
   readonly moveAnim?: MovePose;
   /** 0 to 2, fractional while recharging. */
@@ -1465,8 +1742,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

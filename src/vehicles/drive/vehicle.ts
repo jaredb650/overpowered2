@@ -122,6 +122,8 @@ export class DriveableVehicle {
   private seat: GunnerSeat | null = null;
   private _seatIndex = 0;
   private thirdPerson = true;
+  /** True when the local occupant currently has player hand-held weapons active (passenger seat, or Quad/Moto driver in 1P). */
+  private handWeaponsActive = false;
   private aimYaw = 0;
   private aimPitch = -0.06;
   private turretYaw = 0;
@@ -647,14 +649,38 @@ export class DriveableVehicle {
       }
     }
 
-    // Enable player's actual hand-held weapons in Quad/Moto rear passenger seat!
-    if (spec.passengerWeapons) {
+    // Enable player's hand-held weapons in Quad/Moto rear passenger seat (full arsenal)
+    // OR in Quad/Moto driver seat while in first-person mode (restricted to slot 6 pistols).
+    if (this.occupied && spec.passengerWeapons) {
+      this.ctx.weapons?.setAllowedSlot?.(null);
+      this.handWeaponsActive = true;
       this.ctx.weapons?.setHolstered?.(false);
-    } else if (this.occupied) {
-      this.holster();
+    } else if (this.occupied && is1P && spec.fpWeaponSlot !== undefined) {
+      const canDraw = this.ctx.weapons?.setAllowedSlot
+        ? this.ctx.weapons.setAllowedSlot(spec.fpWeaponSlot)
+        : Boolean(this.ctx.weapons);
+      this.handWeaponsActive = canDraw;
+      if (canDraw) {
+        this.ctx.weapons?.setHolstered?.(false);
+      } else {
+        this.holster();
+      }
+    } else {
+      this.handWeaponsActive = false;
+      if (this.occupied) this.holster();
+      this.ctx.weapons?.setAllowedSlot?.(null);
+    }
+
+    if (this.seat) {
+      this.seat.hintText = this.buildHintText();
     }
 
     this.syncRiderModels();
+  }
+
+  /** True when the local occupant currently has player hand-held weapons active (passenger, or Quad/Moto driver in 1P). */
+  get usingHandWeapons(): boolean {
+    return this.occupied && this.handWeaponsActive;
   }
 
   private restoreVisualsOnExit(): void {
@@ -804,6 +830,8 @@ export class DriveableVehicle {
     }
     this.gunnerZoomed = false;
     this.secondarySelected = false;
+    this.handWeaponsActive = false;
+    this.ctx.weapons?.setAllowedSlot?.(null);
     if (this.reloadHold >= 0) {
       this.reloadHold = -1;
       this.ctx.hud?.hold?.(0);
@@ -963,6 +991,9 @@ export class DriveableVehicle {
       }
       if (this.inputScratch.cameraTogglePressed && this.activeSeatSpec.chaseDist > 0.5) {
         this.thirdPerson = !this.thirdPerson;
+        if (this.thirdPerson) {
+          this.aimPitch = clamp(this.aimPitch, this.activeSeatSpec.pitchMin, this.activeSeatSpec.pitchMax);
+        }
         this.applySeatVisuals();
       }
       if (this.inputScratch.maneuverTogglePressed && this.def.id === 'raptor' && this._seatIndex === 0) {
@@ -984,8 +1015,8 @@ export class DriveableVehicle {
       }
       if (this.ctx.input.pressed('melee') && this.def.seats.length > 1) {
         this.cycleOpenSeat();
-      } else if (!this.activeSeatSpec.passengerWeapons) {
-        // Only intercept 1/2/3 seat swaps when NOT using hand-held passenger weapons!
+      } else if (!this.handWeaponsActive) {
+        // Only intercept 1/2/3 seat swaps when NOT using hand-held weapons!
         if (this.ctx.input.pressed('weapon1') && this.def.seats.length >= 1) this.switchSeat(0);
         else if (this.ctx.input.pressed('weapon2') && this.def.seats.length >= 2) this.switchSeat(1);
         else if (this.ctx.input.pressed('weapon3') && this.def.seats.length >= 3) this.switchSeat(2);
@@ -1113,9 +1144,9 @@ export class DriveableVehicle {
       inp.climb -= 1;
     }
     inp.boost = input.isDown('dash');
-    // When using hand-held passenger weapons (Quad/Moto Seat 2), let Weapons.ts consume fire/aim/reload!
+    // When using hand-held weapons (Quad/Moto passenger seat, or driver in 1P), let Weapons.ts consume fire/aim/reload!
     const spec = this.activeSeatSpec;
-    const handWeps = Boolean(spec.passengerWeapons);
+    const handWeps = this.handWeaponsActive;
     inp.firePrimary = !handWeps && input.isDown('fire');
     inp.aimHeld = !handWeps && input.isDown('aim');
     inp.fireSecondary = !handWeps && !spec.aimZooms && !spec.holdRToggleSecondary && inp.aimHeld;
@@ -1137,13 +1168,16 @@ export class DriveableVehicle {
     const spec = this.activeSeatSpec;
     this.gunnerZoomed = Boolean(spec.aimZooms && this.inputScratch.aimHeld);
     const look = input.frameLook;
-    if (Math.abs(look.x) > 0.001 || Math.abs(look.y) > 0.001) {
+    const shootingHandWeapon = this.handWeaponsActive && (input.isDown('fire') || input.isDown('aim'));
+    if (Math.abs(look.x) > 0.001 || Math.abs(look.y) > 0.001 || shootingHandWeapon) {
       this.mouseIdleTimer = 0;
     } else {
       this.mouseIdleTimer += dt;
     }
     const scale = player.sensitivity * player.lookScale * (this.gunnerZoomed ? 0.55 : 1);
     const is1P = !this.thirdPerson || spec.chaseDist <= 0.5;
+    const pitchMin = this.handWeaponsActive ? Math.min(spec.pitchMin, -0.75) : spec.pitchMin;
+    const pitchMax = this.handWeaponsActive ? Math.max(spec.pitchMax, 0.95) : spec.pitchMax;
     if (is1P && this.def.id === 'raptor' && this.phys.maneuverMode) {
       // Align 1P cockpit mouse steering to the rolled 360° camera frame so pulling up/right
       // ALWAYS pulls toward the top/right of your cockpit canopy — even completely inverted!
@@ -1155,13 +1189,13 @@ export class DriveableVehicle {
       const dRight = mx * cr - my * sr;
       const dUp = mx * sr + my * cr;
       this.aimYaw = wrapAngle(this.aimYaw - dRight);
-      this.aimPitch = clamp(this.aimPitch + dUp, spec.pitchMin, spec.pitchMax);
+      this.aimPitch = clamp(this.aimPitch + dUp, pitchMin, pitchMax);
     } else {
       this.aimYaw = wrapAngle(this.aimYaw - look.x * scale);
       this.aimPitch = clamp(
         this.aimPitch - look.y * scale * (player.invertY ? -1 : 1),
-        spec.pitchMin,
-        spec.pitchMax,
+        pitchMin,
+        pitchMax,
       );
     }
 
@@ -1270,8 +1304,8 @@ export class DriveableVehicle {
             ? -this.phys.roll * 0.22
             : -this.phys.roll * 0.48;
 
-    // If passenger has hand-held weapons active (Quad/Moto Seat 2), keep player eye & forward synced to our seat!
-    if (spec.passengerWeapons) {
+    // If occupant has hand-held weapons active (Quad/Moto passenger, or driver in 1P), keep player eye & forward synced to our seat!
+    if (this.handWeaponsActive) {
       this.ctx.player.eye.copy(_eye);
       this.ctx.player.forward.copy(_aim);
       this.ctx.player.yaw = camYaw;
@@ -1760,7 +1794,7 @@ export class DriveableVehicle {
       if (sec && spec.secondary) this.tickWeaponRuntime(sec, spec.secondary, dt);
     }
 
-    if (!occupied || this.activeSeatSpec.passengerWeapons) return;
+    if (!occupied || this.handWeaponsActive) return;
 
     const spec = this.activeSeatSpec;
     const prim = this.primaryState[this._seatIndex]!;
@@ -2980,6 +3014,19 @@ export class DriveableVehicle {
         ? 'HAND WEAPONS ACTIVE // 1-9 SWITCH GUN // F DRIVER SEAT'
         : 'HAND WEAPONS ACTIVE // 1-9 SWITCH GUN // F DRIVER SEAT // E EXIT';
     }
+    if (this.handWeaponsActive && spec.fpWeaponSlot !== undefined) {
+      const parts: string[] = [
+        'WASD DRIVE',
+        'LMB FIRE',
+        'RMB AIM',
+        `${spec.fpWeaponSlot} PISTOLS`,
+        'R RELOAD',
+        'C 3P VIEW',
+      ];
+      if (this.def.seats.length > 1) parts.push('F SEAT');
+      if (!this.exitLocked) parts.push('E EXIT');
+      return parts.join(' // ');
+    }
     if (spec.holdRToggleSecondary && spec.secondary) {
       const parts: string[] = ['LMB FIRE'];
       if (spec.aimZooms) parts.push('RMB ZOOM');
@@ -3014,7 +3061,7 @@ export class DriveableVehicle {
       parts.push(`Q ${this.def.special.name}`);
     }
     if (this.def.seats.length > 1) parts.push('F SEAT');
-    if (spec.chaseDist > 0.5) parts.push('C VIEW');
+    if (spec.chaseDist > 0.5) parts.push(spec.fpWeaponSlot !== undefined ? 'C 1P PISTOL' : 'C VIEW');
     if (!this.exitLocked) parts.push('E EXIT');
     return parts.join(' // ');
   }
@@ -3070,7 +3117,7 @@ export class DriveableVehicle {
     seat.status = crewCount > 1 ? `${spec.name} · CREW ${crewCount}/${this.def.seats.length}` : spec.name;
 
     const h = this.hudScratch;
-    h.hudMode = spec.hudMode;
+    h.hudMode = this.handWeaponsActive ? 'passenger' : spec.hudMode;
     h.seatIndex = this._seatIndex;
     h.seatName = spec.name;
     h.speedKmh = this.phys.speed * 3.6;

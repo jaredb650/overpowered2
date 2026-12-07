@@ -10,10 +10,12 @@
 import type { CommsKind } from '../events';
 import type { Role } from '../doctrine';
 import type { MoraleState } from '../morale';
-import { NOTHING, RULES } from './lines';
+import { EXEC_VICTIM, EXEC_WITNESS, NOTHING, RULES } from './lines';
 import { ALLOW, BIT, type SpeakerCondition } from './condition';
 import type { Personality } from './personality';
 import type { HeardRows } from './heard';
+
+export { EXEC_VICTIM, EXEC_WITNESS };
 
 export type Faction = 'garrison' | 'holdfast' | 'bureau';
 /** 'confident' arrives with the morale outcomes. Until then nobody is in it, and the High rows cover it. */
@@ -79,6 +81,15 @@ export interface ChatterRule {
   values?: Readonly<Record<string, readonly string[]>>;
   /** False: never voiced, the line is text only (a prisoner's tell with squad, count and place has tens of thousands of forms). */
   voiced?: boolean;
+  /** Said by someone other than a trooper, in that voice only (`gwhit`: General Whitcombe on the net, overtime/netVoice.ts). */
+  voice?: string;
+  /** The flag this row's answer needs (Overtime's openers, overtime/netTalk.ts): the answer is its own, asked for with it. */
+  follow?: string;
+  /**
+   * Never said any more. lines.json is append-only (co-op sends row indexes), so a line the owner no longer wants is retired in
+   * place: the flamethrower's jokes (2026-12-04: "They should not be excited to get incinerated to death").
+   */
+  retired?: boolean;
 }
 
 export interface ChatterFacts {
@@ -98,6 +109,11 @@ export interface ChatterFacts {
    * (squad chatter 2, part C). Unset keeps stage 1 and 2 as they were: a personality row is only a filter.
    */
   personal?: boolean;
+  /**
+   * Only a row not said yet this run, while the concept has one for these facts; when every one has been said, the usual pick
+   * (the one said longest ago). Over specificity: a fresh plainer row beats a said, more specific one. The wave briefing.
+   */
+  fresh?: boolean;
 }
 
 export const TIER_OF: Record<ChatterState, Tier> = { confident: 'high', steady: 'high', shaken: 'medium', panicked: 'low', broken: 'desperate' };
@@ -115,6 +131,11 @@ export const URGENT: ReadonlySet<CommsKind> = new Set<CommsKind>([
   'deathSeen', 'hazardWarn',
   // Stage 5: a friend killed mid-sentence, and a body found.
   'smallTalkCut', 'bodyFound',
+  // The flamethrower: a friend catching fire in front of him, a frightened man refusing to go near it (said at once, or it is
+  // never said in a fight: the probe found every one dropped at the line gap); a grenade coming back.
+  'fireWatch', 'fireBeg', 'grenadeBack',
+  // Executions (stage D): a victim's cut-off words and a witness reacting right after the kill.
+  EXEC_VICTIM, EXEC_WITNESS,
 ]);
 
 /** Rows by `faction/concept`, in table order. */
@@ -169,7 +190,7 @@ RULES.forEach((r, i) => MASK.set(r, ALLOW[i]!));
 
 /** How many criteria the row has, or -1 if one fails, or the speaker's condition, personality or channel rules it out. */
 export function score(r: ChatterRule, f: ChatterFacts): number {
-  if (!r.morale_tier.includes(f.tier)) return -1;
+  if (r.retired || !r.morale_tier.includes(f.tier)) return -1;
   if (((MASK.get(r) ?? BIT.fine) & BIT[f.cond ?? 'fine']) === 0) return -1;
   if (r.personality !== null && r.personality !== undefined && r.personality !== f.personality) return -1;
   if (f.channel !== undefined && r.radio !== (f.channel === 'radio')) return -1;
@@ -212,8 +233,11 @@ export class ChatterMemory {
     const quiet = NOTHING[concept];
     if (quiet !== undefined && random() < quiet) return -1;
     const rows = rowsFor(concept, f.faction);
+    // Fresh: rows said this run are left out, as long as one that is not can be said.
+    let onlyNew = false;
+    if (f.fresh) for (const i of rows) if (!onlyNew && this.said[i] === 0 && this.open(i, now, force) && score(RULES[i]!, f) >= 0) onlyNew = true;
     let best = -1;
-    for (const i of rows) best = Math.max(best, this.open(i, now, force) ? score(RULES[i]!, f) : -1);
+    for (const i of rows) best = Math.max(best, this.open(i, now, force) && (!onlyNew || this.said[i] === 0) ? score(RULES[i]!, f) : -1);
     if (best < 0) return -1;
     // Among the rows that tie for best: one never heard on this profile, then one not said this run (weighted at random),
     // then the one said longest ago.
@@ -223,7 +247,7 @@ export class ChatterMemory {
     let oldest = -1;
     let rivals = 0;
     for (const i of rows) {
-      if (!this.open(i, now, force) || score(RULES[i]!, f) !== best) continue;
+      if (!this.open(i, now, force) || (onlyNew && this.said[i] !== 0) || score(RULES[i]!, f) !== best) continue;
       rivals++;
       if (this.said[i] === 0) {
         fresh += RULES[i]!.weight ?? 1;

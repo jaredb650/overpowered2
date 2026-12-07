@@ -98,6 +98,13 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xfff0b0, 2.2), size: 0.15, points: 6, inner: 0.3, petals: 1, petalLength: 0.32, life: FLASH * 0.8,
     light: 0xffd890, lightPower: 3, lightRadius: 6, wisp: 0.04, sparks: 0,
   },
+  // The SPRIG's Auto Sear in full auto (weapons/sprig.ts): the Rivet's pop made absurd, twenty times a second, a different
+  // star each round (the recipe's own random turn). Through the suppressor it stays the small `suppressed` flash; aimed down the
+  // sights (the muzzle a hand from the eye) it is the Rivet's `pistol` pop, so twenty a second never blind the sight picture.
+  sprigAuto: {
+    color: hot(0xfff0b0, 2.2), size: 0.22, points: 6, inner: 0.3, petals: 3, petalLength: 0.6, life: FLASH * 1.1,
+    light: 0xffd890, lightPower: 9, lightRadius: 10, wisp: 0.04, sparks: 6,
+  },
   // Quiver: one tube's ignition. Smaller than the ROCKET's and over in a blink, so four in 0.3 s read as four, not one smear.
   quiver: {
     color: hot(0xff7a20, 2), size: 0.34, points: 6, inner: 0.3, petals: 2, petalLength: 0.8, life: 0.04,
@@ -164,6 +171,12 @@ const MUZZLES: Record<MuzzleKind, MuzzleFx> = {
     color: hot(0xffa400, 2.6), size: 0.3, points: 8, inner: 0.2, petals: 1, petalLength: 2.9, life: FLASH * 1.8,
     light: 0xffa848, lightPower: 20, lightRadius: 18, wisp: 0.24, sparks: 14,
   },
+  // The AUGER's harmonica brake: a small star at the bore with a short spike down the shot, the fire thrown out of both sides
+  // through its ports (`AUGER_BRAKE_FLASH`, the Mattock brake's at 1.3 times) and a grey burst of smoke (`AUGER_BLAST`).
+  auger: {
+    color: hot(0xffb048, 2.6), size: 0.39, points: 7, inner: 0.24, petals: 1, petalLength: 0.55, life: FLASH * 1.7,
+    light: 0xffb860, lightPower: 24, lightRadius: 18, wisp: 0.32, sparks: 12,
+  },
   // Through its muzzle brake: a small star at the bore and the fire thrown sideways out of the ports (`MATTOCK_BRAKE_FLASH`).
   mattockBrake: {
     color: hot(0xff9800, 2.6), size: 0.3, points: 7, inner: 0.24, petals: 1, petalLength: 0.4, life: FLASH * 1.7,
@@ -188,6 +201,12 @@ export const HYPER_FLASH = {
  * mattock.ts `brake`), `length` long and `width` wide, thrown a little forward and up. Metres before the view-model scale.
  */
 export const MATTOCK_BRAKE_FLASH = { back: [0.012, 0.034, 0.056], half: 0.03, length: 0.62, width: 0.1, life: 0.06 } as const;
+/** The AUGER's harmonica brake: the Mattock brake's tongues at 1.3 times, out of five ports a side along a longer brake. */
+export const AUGER_BRAKE_FLASH = {
+  back: [0.016, 0.038, 0.06, 0.082, 0.104], half: 0.039, length: 0.62 * 1.3, width: 0.13, life: 0.065,
+} as const;
+/** The rest of the AUGER's flash (`mattockBlast`'s, out of the ports): a whiter second star, no ring, a grey burst of smoke. */
+export const AUGER_BLAST = { second: 0.45, ring: 0, ringLife: 0, puffs: 6, throw: 6, lightLife: 0.09 } as const;
 /**
  * The duckbill's fire: `tongues` flames out of its slot mouth, fanned evenly across `fan` radians each side of the shot in the
  * level plane, the middle ones longest (`length` m, falling to `edge` of it at the ends), `width` wide. Metres before the
@@ -216,6 +235,8 @@ export const MATTOCK_BLAST = {
   mattockPound: { second: 0.42, ring: 0.09, ringLife: 0.06, puffs: 3, throw: 14, lightLife: 0.08 },
 } as const;
 type MattockKind = keyof typeof MATTOCK_BLAST;
+/** One row of `MATTOCK_BLAST` (or `AUGER_BLAST`): what `mattockBlast` draws past the flower. */
+interface BlastFx { readonly second: number; readonly ring: number; readonly ringLife: number; readonly puffs: number; readonly throw: number; readonly lightLife: number }
 const MATTOCK_SECOND = hot(0xffe08a, 3.2);
 const MATTOCK_RING = hot(0xff6a10, 3.4);
 const MATTOCK_FIRE = hot(0xff7a18, 1.8);
@@ -336,9 +357,9 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     rings.add(px + nx * 0.035 * scale, py + ny * 0.035 * scale, pz + nz * 0.035 * scale, nx, ny, nz, HYPER_RING_OUTER, 0.85, birth, j.ringLife, j.ring * scale, 0.3, 1, 0.3);
   }
 
-  if (kind === 'mattockBrake') {
+  if (kind === 'mattockBrake' || kind === 'auger') {
     // Out of the brake's side ports, flat to either flank: the sight line over the top stays clear.
-    const j = MATTOCK_BRAKE_FLASH;
+    const j = kind === 'auger' ? AUGER_BRAKE_FLASH : MATTOCK_BRAKE_FLASH;
     const dl = Math.hypot(dx, dy, dz) || 1;
     const nx = dx / dl, ny = dy / dl, nz = dz / dl;
     const sl = Math.hypot(nx, nz);
@@ -347,9 +368,9 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     for (let i = 0; i < j.back.length; i++) {
       const back = j.back[i]!;
       // The rear port takes the gas first and throws the longest flame.
-      const k = (1.15 - i * 0.15) * scale;
+      const k = (1.15 - (i * 0.3) / Math.max(1, j.back.length - 1)) * scale;
       const cx = px - nx * back * scale, cy = py - ny * back * scale, cz = pz - nz * back * scale;
-      for (const side of [-1, 1]) {
+      for (let side = -1; side <= 1; side += 2) {
         const ox = sx * side, oz = sz * side;
         layer.petal(
           cx + ox * j.half * scale, cy, cz + oz * j.half * scale, ox + nx * 0.25, ny * 0.25 + 0.08, oz + nz * 0.25,
@@ -386,8 +407,8 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
     }
   }
 
-  const blast = (MATTOCK_BLAST as Partial<Record<MuzzleKind, (typeof MATTOCK_BLAST)[MattockKind]>>)[kind];
-  if (blast) mattockBlast(core, layer, inView, f, blast, kind === 'mattockBrake', x, y, z, px, py, pz, dx, dy, dz, birth, scale);
+  const blast: BlastFx | undefined = kind === 'auger' ? AUGER_BLAST : (MATTOCK_BLAST as Partial<Record<MuzzleKind, BlastFx>>)[kind];
+  if (blast) mattockBlast(core, layer, inView, f, blast, kind === 'mattockBrake' || kind === 'auger', x, y, z, px, py, pz, dx, dy, dz, birth, scale);
 
   r.lights.flash(position, f.light, f.lightPower, f.lightRadius, blast ? blast.lightLife : kind === 'hypermag' || kind === 'hypercomp' ? 0.07 : 0.06);
   if (kind === 'sabot' || kind === 'snipe') wakeMuzzle(core, position, dir, kind);
@@ -412,7 +433,7 @@ export function muzzleFlash(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
  * world (smoke and fire live there), `px, py, pz` where the flash layer draws it.
  */
 function mattockBlast(
-  core: FxCore, layer: FlashLayer, inView: boolean, f: MuzzleFx, b: (typeof MATTOCK_BLAST)[MattockKind], ports: boolean,
+  core: FxCore, layer: FlashLayer, inView: boolean, f: MuzzleFx, b: BlastFx, ports: boolean,
   x: number, y: number, z: number, px: number, py: number, pz: number, dx: number, dy: number, dz: number, birth: number, scale: number,
 ): void {
   layer.star(px, py, pz, MATTOCK_SECOND, f.size * b.second * scale, birth + 0.025, 0.06, 8, 0.22, 1, 0.4, 4);
@@ -499,6 +520,10 @@ export const TRACERS: Record<LineTracerKind, TracerFx> = {
   mattockRubber: { color: hot(0xb7c3cc, 1.2), width: 0.02, speed: 240, length: 4, core: 2.5, minPx: 1.1 },
   // The flash shell: a short white streak, ahead of its burst.
   mattockFlash: { color: hot(0xfff2d8, 2.6), width: 0.018, speed: 380, length: 9, core: 6, minPx: 1.2 },
+  // The AUGER's 20 mm shot: a fat pale-amber streak, near instant. Its fragments: thin, short, dull orange (hot metal, not fire),
+  // with a faint path that stays 0.18 s (`MATTOCK_TRAILS.augerSpall`) so a cone reads as a spray.
+  auger: { color: hot(0xffd9a0, 3.2), width: 0.045, speed: 9000, length: 60, core: 8, minPx: 2 },
+  augerSpall: { color: hot(0xff8a3a, 1.6), width: 0.01, speed: 300, length: 1.2, core: 3, minPx: 0.7 },
 };
 
 /**
@@ -513,6 +538,7 @@ export const MATTOCK_TRAILS: Partial<Record<LineTracerKind, { color: Rgb; width:
   mattockSlug: { color: hot(0xffb060, 0.9), width: 0.014, life: 0.3, core: 2.5, minPx: 1 },
   mattockRubber: { color: hot(0xb7c3cc, 0.35), width: 0.01, life: 0.18, core: 1.5, minPx: 0.6 },
   mattockFlash: { color: hot(0xfff2d8, 0.6), width: 0.009, life: 0.2, core: 2, minPx: 0.6 },
+  augerSpall: { color: hot(0xff9a4a, 0.5), width: 0.005, life: 0.18, core: 1.5, minPx: 0.5 },
 };
 
 export function tracer(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, kind: LineTracerKind): void {

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import type { GoreRegion } from '../characters/rig';
 import type { CharacterInstance, DamageInfo, EmitterHandle, LoopHandle, PlayerSystem } from '../core/contracts';
-import type { BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
+import type { BossSegmentState, BurnKind, EnemyId, EnemyInstance } from '../core/gameplay';
 import type { AttackDef, AttackPhase, Behaviour } from './brain';
 import type { EnemyDef } from './data';
 import type { Plate } from './armor';
@@ -282,10 +282,29 @@ export class Enemy implements EnemyInstance {
   shield = false;
   /** Seconds the riot shield stance has been kicked wide open (frontal shots bypass shield). */
   shieldBroken = 0;
+  /** Short-memory strain accumulated on the riot shield (0..SHIELD_TUNING.strainThreshold); drains linearly back to 0. */
+  shieldStrain = 0;
+  /** Explicit uninterrupted Flail LMG hit streak on the riot shield. Resets on any pause > flailMaxGapSeconds or reload. */
+  shieldFlailCount = 0;
+  /** World time of the last Flail hit on the riot shield. */
+  shieldFlailAt = -99;
+  /** Rolling history of the last 2 katana swing times on the riot shield (for 3 swings in 1.5 s stance break). */
+  shieldSwordT0 = -99;
+  shieldSwordT1 = -99;
+  /** World time and weapon source when the shield shattered on a stopped blast, so remaining pellets of that same pull don't leak onto the man. */
+  shieldShatteredAt = -99;
+  shieldShatterSource = '';
+  /** True once a Gaff harpoon has pinned the riot shield to this enemy's chest. */
+  shieldPinned = false;
 
   /** Set after the killing blow while the body plays out a death: a drone's crash, a boss's last act. */
   dying = 0;
   dyingKind: 'none' | 'crash' | 'boss' = 'none';
+  /**
+   * Given his death blow and only waiting to fall (an execution's man left bleeding out on his knees past the player's
+   * release, `ExecScene.ragdollAt` in its tail): still alive, but a wave does not wait on him.
+   */
+  doomed = false;
   /** Distance tier for animation and think rates. */
   lod = 0;
   /**
@@ -305,6 +324,8 @@ export class Enemy implements EnemyInstance {
   damageFilter: ((d: DamageInfo) => boolean) | null = null;
   /** Optional HUD display name overriding ENEMY_NAMES[id] (e.g. 'HADREK QUIST'). */
   displayName?: string;
+  /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal). */
+  bossSegments?: readonly BossSegmentState[];
 
   reset(): void {
     this.position.set(0, 0, 0);
@@ -392,8 +413,17 @@ export class Enemy implements EnemyInstance {
     this.buff = 0;
     this.shield = false;
     this.shieldBroken = 0;
+    this.shieldStrain = 0;
+    this.shieldFlailCount = 0;
+    this.shieldFlailAt = -99;
+    this.shieldSwordT0 = -99;
+    this.shieldSwordT1 = -99;
+    this.shieldShatteredAt = -99;
+    this.shieldShatterSource = '';
+    this.shieldPinned = false;
     this.dying = 0;
     this.dyingKind = 'none';
+    this.doomed = false;
     this.lod = 0;
     this.quarry = null;
     this.boss = null;
@@ -402,5 +432,6 @@ export class Enemy implements EnemyInstance {
     this.scriptedNpc = false;
     this.damageFilter = null;
     this.displayName = undefined;
+    this.bossSegments = undefined;
   }
 }

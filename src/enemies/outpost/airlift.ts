@@ -29,6 +29,9 @@ import { Capture, CLICKS, DRAG_SPEED, rope, snatchTime, type Wallet } from './ca
 import type { Outpost } from './index';
 import { pose, type Soldier } from './soldier';
 
+/** Capture payout in credits for a secured soldier: uses his custom bounty when set (e.g. Overtime's Morale Officer), else rank bounty. */
+export const captureBountyOf = (s: Pick<Soldier, 'rank' | 'bounty'>): number => s.bounty ?? BOUNTY[s.rank];
+
 /** Most drones in the air at once. A pass takes about six seconds, so this many keeps the snatch on time for anyone cuffed. */
 export const MAX_DRONES = 4;
 /**
@@ -71,7 +74,7 @@ const ARM_X = 0.92;
 const ARM_Z = 0.78;
 
 /** The Bureau's lifter. Nose along +Z, left +X, as every airframe here. About 2.9 m across the rotors: it carries a man. */
-const DRONE: AirframeSpec<'winch'> = {
+export const DRONE: AirframeSpec<'winch'> = {
   name: 'bureau-drone',
   build(b) {
     b.box(1.0, 0.24, 0.84, HULL);
@@ -635,7 +638,7 @@ export class Airlift {
     ctx.audio.play('liftdrone_snatch', { position: h.at });
     ctx.audio.play('cuff_click', { position: h.at, pitch: 0.7, volume: 1.2 });
     const wallet: Wallet | null | undefined = ctx.contracts?.wallet;
-    const paid = h.c.secure(wallet, BOUNTY[h.c.s.rank]);
+    const paid = h.c.secure(wallet, captureBountyOf(h.c.s));
     if (paid === null) return;
     if (wallet) {
       const text = hitText('BOUNTY SECURED', paid);

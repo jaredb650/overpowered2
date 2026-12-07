@@ -22,6 +22,8 @@ export const DEV_TOOLS = DEV_ASKED || (typeof location !== 'undefined' && import
 const on = (name: string): boolean => query?.get(name) !== '0';
 
 export const DevFlags = {
+  /** Off (`?executions=0`, or the lab): F near a broken or helpless soldier is only ever a kick (enemies/outpost/executions). */
+  executions: on('executions'),
   /** Off: nothing bursts into limbs and chunks, whatever killed it. */
   gibbing: true,
   /** Off: blasts and heavy shells throw and maim, and leave a body behind. */
@@ -34,6 +36,11 @@ export const DevFlags = {
   gibThrow: true,
   /** Master multiplier on every push a body takes. */
   force: 1,
+  /**
+   * A flying kick's kill always does this (weapons/melee/kickGore.ts): `limbs`, `head`, `chest` or `mix` (`?kickgore=head`, or
+   * the lab's `flags.kickGore`), to look at each. Empty: the roll.
+   */
+  kickGore: query?.get('kickgore') ?? '',
   /**
    * The gore update's hit reactions (docs/notes/gore-update.md, lane "react"), each with its URL switch, so the game can be
    * played with and without one. `flinch` (`?flinch=0`): every hit shows, in the shape and at the size of the update; off,
@@ -116,6 +123,13 @@ export const DevFlags = {
    */
   boxer: on('boxer'),
   /**
+   * Neurological posturing and seizing on ragdolls (gore/seize.ts): living KOs/concussions can lock into fencing,
+   * decorticate or decerebrate postures instead of dropping pure limp; fatal non-decapitating and partial headshots,
+   * spinal hits and shock deaths run a tonic -> clonic -> limp seize curve with merged wrist/ankle curl and grounded
+   * distal twitching. Off (`?seize=0`) restores plain limp KOs and silent headshots.
+   */
+  seize: on('seize'),
+  /**
    * White phosphorus burns as its own kind (gore overhaul 2, stage 3c; gore/phosphorus.ts, docs/notes/gore.md "White
    * phosphorus"): burning specks stuck to the body spitting white sparks, thick white smoke and a cold white light, few
    * flames; it cooks a body through in 1.5 s and cannot be put out; a man caught by it stops dead, claws at himself,
@@ -160,6 +174,15 @@ export const DevFlags = {
    * 2a's placeholder crater for a strip, no bores and no worsening.
    */
   openWounds: on('openwounds'),
+  /**
+   * The katana's stab hole (gore/stabHole.ts, 2026-12-06): a stab into a trunk carves a slot through him along the blade and
+   * bleeds from both ends. `?stabhole=0` puts back the plain cut and the blood of before.
+   */
+  stabHole: on('stabhole'),
+  /**
+   * The katana's gash along the blade's line (gore/bladeGash.ts, 2026-12-06). `?bladegash=0` puts back the short fixed cut.
+   */
+  bladeGash: on('bladegash'),
   /**
    * Gore overhaul 2, stage 2c (gore/stumps/limbs.ts; docs/notes/stumps.md, "Limb stumps"): a limb shot off leaves a torn
    * stump on the body and a torn end on the limb (ragged skin, muscle in shreds and strings, a bare or splintered bone),

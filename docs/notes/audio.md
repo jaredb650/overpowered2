@@ -49,7 +49,7 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `enemy:hit` from the player | `hit_marker`, `hit_marker_head`, or by the hit's armour outcome `armour_stopped`, `armour_through`, or a piece broken off: `armour_broken` for a helmet (a broken piece on a `head` hit, since only helmets cover the head), `plate_destroyed` for any other plate (all 2D). A broken piece is heard even on a kill and inside the marker gap. Skips fire ticks. `hit_marker_armor` is kept but no longer played |
 | `enemy:hit` from a round of the player's own guns (`bullet`, `pellet`) on a body | `hit_punch` at the hit and `hit_confirm` in 2D, weighted by the round and played at the end of the frame. A machine gets a quieter, lower `hit_punch` and no confirm, and a kill has `hit_marker_kill` in place of the confirm. See "Body hits" |
 | `enemy:wounded` from the player | The worst zone named on the frame, 2D, in place of that hit's `hit_confirm`: `wound_minor` (thigh, hand, arm, shoulder) or `wound_crippling` (femoral, gut, lung, spine, pelvis, carotid). Nothing if he died of it, since the kill is the sound. Femoral and carotid also spray (`blood_spray` at the wound) |
-| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One `vox_hit_human` grunt from his body, once per man per 0.9 s, 3 at a time; see "Soldier pain grunts". Replaces the synth `vox_pain` bark men had |
+| `enemy:pained` (the damage model's `react`, every screen) for a living human soldier a hit hurt (a round, pellet, blade, blow or blast that got through his plate) | One pain grunt in his own chatter voice from his body at the end of the frame (`pain_<kind>_<voice>`: grunt, oof, yelp, or cut if the hit cut his line), once per man per 0.55 s, the nearest 3 at a time, level with the player's own SMG to 15 m; see "Soldier pain grunts". Replaces the owner's `vox_hit_human` takes and, before them, the synth `vox_pain` bark |
 | `enemy:condition` to mortal or downed | `vox_dying_human` from the body at the end of the frame, once per man, and never for one hit in the lung or the throat (no voice left). The comms `dying` line is text only, so the two do not double |
 | `enemy:killed` from the player | `hit_marker_kill`, and `kill_body` (2D) when a round from the player's gun killed and it was neither a headshot nor a gib |
 | `enemy:severed` on flesh | `limb_rip` at the cut over the synth `limb_sever` whoever cut it plays, then the stump's `blood_spray`. `bone_snap`, `flesh_tear` and `blood_spill` were layered here before and made mud; `flesh_tear` is kept in the catalogue but no longer played |
@@ -62,6 +62,93 @@ Audio reads `ctx.player`, `ctx.time`, `ctx.world` and listens to events, so nobo
 | `game:state` | `ui_open` and `ui_close` around pause, `game_over` |
 | Every 14 to 32 s, 22 to 45 m away | `metal_groan` in the Core, Foundry and Transit, `steam_burst` in the Refinery |
 
+## The katana
+
+The katana's own sounds (2026-12-05, Pass 1 + Pass 2 swings + Pass 3 moments), generated via ElevenLabs Sound Generation
+(`docs/proposals/katana-sound.md`): `public/audio/sfx/katana/<id>_<n>.mp3`, mono 44.1 kHz 160 kbit/s, nothing cut from the start.
+Pass 2's weighty swings (`katana_swing_light`, `katana_swing_heavy`, `katana_stab`, `katana_cleave`, `katana_tornado`,
+`katana_wave`, `katana_dash`, `katana_energy_swing`, `katana_energy_hum`) and low air-displacement layer (`katana_whoosh_low`)
+are kept untouched. Pass 3 replaced every katana moment (hits, kills, slice-in-two, severs, beheads, deflects, parries,
+armor/machine/wall/cleave impacts, draw, guard raise, stab pull-out `katana_stab_rip`, energy sear/ignite, combo shing, and
+execution cues) with self-contained layered mixes carrying their own chest thump, concrete/steel weight, and wet tails,
+dropping the Pass-2 `katana_body_thump` and `katana_steel_mass` stacks so low-end weight is never doubled. The beheading is the
+owner's own sound since 2026-12-06 ("none of the beheadings feel like a beheading"): `katana_behead_owner_2.mp3` (`beheadKatana.mp3`, their second pick the same day), one take. The stab is the owner's own three takes since 2026-12-06 (`katana_stab_owner_1..3.mp3`), played alone. Every underlying pack
+is matched by the bank at load, so its `level` is how loud it lands on the game's meter (`mixLoud` in the audio report,
+`analyze.ts` `loudness`); `katana_whoosh_low` keeps its explicit `volumeOverride` so `loudness()`'s 90 Hz high-pass does not
+over-boost it into the limiter. Kills (`0.28`) and slice-in-two (`0.31`) sit above plain flesh hits (`0.23`), and parries
+(`0.27`) sit above quick guard blocks (`0.20`). A pack of one or two takes repeats them to three. The Shiv, Prybar, Spade and
+Cosh keep the `sword_*` sounds they borrow; `blade_dash` stays the Furrow bayonet's.
+
+How a blow is layered: the swing's whoosh in the swinger's head (primary air cut + `katana_whoosh_low` air displacement), started
+early enough that its loudest moment (`SOUND_PEAK` in `Melee.ts`, measured from the takes) falls on the frame the blow lands (the
+row's `impact`); then, at the body, one self-contained contact sound: `katana_flesh_hit` on a non-fatal hit, `katana_slice_kill`
+on a plain kill, `katana_slice_half` when a body is cut in two (`gore/index.ts`), `katana_stab_in_out` on a stab (the stab and
+the flurry's last: the owner's chop `katana_stab_hit`, then the pull-out `katana_stab_rip` 0.18 s after it starts),
+`katana_flurry_hit` (`_kill`) on each of the flurry's stabs 1 to 5 (the chop alone, cut 0.11 s in),
+`katana_stab_in_out_kill` on a stab kill, `katana_stab_out` (the rip alone) after a stab that beheads, or `katana_energy_sear`
+for the energy blade; a limb or a head the edge takes plays
+`katana_sever` or `katana_behead` in place of `limb_rip` (`audio/reactions.ts`); a slicing kill whose cut goes across the neck
+plays `katana_behead` in place of `katana_slice_half` (`gore/index.ts` `cutsHeadOff`). The katana never strikes the head region
+(`heads: false`), so its beheadings are always that kind of cut: in practice the flat third swing aimed at the neck; swings 1
+and 2 cut on a steep plane and split a body lengthwise. The fizzy `flesh_slice` and swing 3's clank on a
+miss (`SWORD.chain[2].extra`, no longer played) are gone.
+
+| Id | Kind / Takes | Level | When |
+|---|---|---|---|
+| `katana_whoosh_low` | 3 takes (Pass 2) | 0.075 (vol 0.25) | Low-end air-displacement whoomp layer stacked under katana swings, stab, dash, and combo moves |
+| `katana_swing_light` | stack (`katana_swing_light_air` 4 takes + `katana_whoosh_low` 0.65 @ 1.08) | 0.092 | Swings 1 (pitch 1.02) and 2 (0.97) |
+| `katana_swing_heavy` | stack (`katana_swing_heavy_air` 3 takes + `katana_whoosh_low` 1.15 @ 0.86) | 0.125 | Swing 3, the heaviest flat cut |
+| `katana_stab` | stack of `katana_stab_air` alone: the owner's 3 takes (`katana_stab_owner_1..3.mp3`, 2026-12-06, 0.24 to 0.39 s, nothing trimmed); no `katana_whoosh_low` under it since then, so the owner's take is what is heard | 0.115 | The stab; each of the flurry's six, pitched 1.00 to 1.30. 0.115, not the old 0.08: without the whoosh the owner's takes measured 2.3 dB under the old stab at 0.08. At 0.115 they measure -24.1 to -26.2 LUFS (max momentary, one stab, solo, no room bed) against the old stab's -23.6 and a light swing's -22.0; the shortest take (0.24 s) reads lowest on a 400 ms meter. Peaks -6 to -7.5 dBFS against the old stab's -12.1: the owner's takes are sharper |
+| `katana_cleave` | stack (`katana_cleave_air` 1 take `katana_cleave_swing_1` + `katana_whoosh_low` 1.20 @ 0.80) | 0.115 | The cleave's overhead swing |
+| `katana_cleave_land` | 2 takes (Pass 3) | 0.29 | The cleave splitting the concrete floor, in 3D |
+| `katana_tornado` | stack (`katana_tornado_air` 1 take + `katana_whoosh_low` 1.05 @ 0.88) | 0.125 | The tornado's turn |
+| `katana_wave` | stack (`katana_wave_air` 1 take + `katana_whoosh_low` 1.05 @ 0.90) | 0.115 | The flying slash leaving the blade |
+| `katana_shing` | 1 take (Pass 3) | 0.09 | The ringing steel accent under a combo move's name, under the move's own swing |
+| `katana_dash` | stack (`katana_dash_air` 1 take + `katana_whoosh_low` 1.00 @ 0.92) | 0.095 | The dash out of a run, and a chained stab's lock |
+| `katana_flesh_hit` | 4 takes (Pass 3) | 0.23 | The blade biting a body that lives (~0.60 s) |
+| `katana_slice_kill` | 3 takes (Pass 3) | 0.28 | A plain katana kill (stab, flurry, non-slicing kill) |
+| `katana_slice_half` | 3 takes (Pass 3) | 0.31 | A katana cutting a body in two (`gore/index.ts`, with sub-boom; a katana execution plays its own from its scene, and gore then adds no blade sound) |
+| `katana_slice_spray` | 1 take, the owner's own (`katana_slice_spray_1.mp3`, 2026-12-06, 2.01 s, mono 44.1 kHz 96 kbit/s, dead silence trimmed), pitch jitter 0.07 | 0.30 | Pressurized arterial blood spray hiss fired once per held sliced body right before the pieces slide apart (`gore/sliced.ts` Beat 2); skipped on machines, energy-blade vaporize, and sooted corpses |
+| `katana_sever` | 3 takes (Pass 3) | 0.27 | A limb taken by the katana's edge |
+| `katana_behead` | 1 take, the owner's own (`katana_behead_owner_2.mp3`, `beheadKatana.mp3`, 2026-12-06, 2.06 s with about 0.12 s before it starts, nothing trimmed), pitch jitter 0.04 | 0.41 | A head taken by the katana's edge: a slicing kill whose cut goes across the neck (`gore/index.ts` `cutsHeadOff`: head on one side, base of the neck and hips on the other, the cut within 60 degrees of square to the neck), heard in place of `katana_slice_half`; also a head severed outright (`severSound.ts`). Levelled to where the owner's first pick sat (that file at 0.45: -12.1 LUFS in game beside a kill's -12.0): at 0.41 this one measures -12.1 to -12.3 LUFS (max momentary, solo, no room bed), 2.5 LU over `katana_slice_half` (-14.6) |
+| `katana_stab_rip` | 2 takes (Pass 3) | 0.36 | The blade pulled back out of a body, heard right after the stab's chop (the stacks below), at 0.55 on a hit and 0.75 on a kill. Until 2026-12-06 it played at the pull-out (`melee/stabSink.ts`, 0.33 s into the stab); it no longer does |
+| `katana_stab_hit` | 5 takes, the owner's own (`katana_stab_hit_owner_1..5.mp3`: `heavy_beefy_chop_through_flesh` 1 to 4 and `chop_flesh` 1, 2026-12-06; 0.27, 0.30, 0.44, 0.62 and 0.51 s; main hit peaks at 70, 100, 125, 185 and 110 ms and falls under a quarter of its peak by 180, 165, 215, 230 and 175 ms; nothing trimmed), no-repeat pick | 0.23 | A katana stab landing in a body, `katana_flesh_hit`'s level: the bank matches each pack to its level on the game's meter, so the chop lands where a slash's bite does |
+| `katana_stab_in_out` | stack (`katana_stab_hit` 1.0, then `katana_stab_rip` 0.55 delayed `STAB_RIP_GAP` = 0.18 s) | - | A katana stab on a body that lives (the stab, and since 2026-12-06 the flurry's last only: stabs 1 to 5 are `katana_flurry_hit`; owner, 2026-12-06: "we don't stick them anymore, but we want to represent that feeling with the retraction of the blade"). 0.18 s: past the main hit of four of the five takes, inside the owner's "immediately afterwards". One id, so teammates hear the same pair (`melee:fx` `sound`, each flurry stab's first contact). Measured in the game (Test Range, `KAT=stabhit tools/scripts/katana-clip.mjs`, max momentary with the room bed): a stab -10.8 and -11.5 LUFS against a slash's swing and bite -10.7, a stab kill -9.8, the flurry's six -9.5. The audio report puts `katana_stab_hit` at 0.23, `katana_flesh_hit`'s, and the rip as played (0.36 x 0.55) 1.3 dB under the chop. In the flurry (six pairs in 0.62 s) the 4th to 6th rips stole the oldest rip voices (`maxVoices` 4), until the flurry got its own chops (`katana_flurry_hit`) |
+| `katana_stab_in_out_kill` | stack (`katana_stab_hit` 1.2, then `katana_stab_rip` 0.75 delayed 0.18 s) | - | A stab that kills: the chop 1.2 louder (a kill's 0.28 over a hit's 0.23), the rip as loud as the kill's pull-out was |
+| `katana_stab_out` | stack (`katana_stab_rip` 0.75 delayed 0.18 s) | - | A stab that beheads (a stab to the head: gore plays `katana_behead` as it parts), the pull-out after it; and the flurry's one pull-out when its last stab meets nothing but the blade was in him |
+| `katana_flurry_hit` | stack (`katana_stab_hit` 1.0, cut at `FLURRY_CHOP` = 0.11 s with the engine's 20 ms fade) | - | Each of the flurry's stabs 1 to 5 (owner, 2026-12-06): the owner's chop alone, no pull-out; the last stab is `katana_stab_in_out`, whole, so the flurry is six chops and one pull-out. Before, six chop-and-rip pairs 0.12 s apart measured as one flat 0.9 s smear. The cut: the five takes ring 0.27 to 0.62 s and peak 50 to 180 ms in, and whole each chop after the first rose only 3 to 10 dB over the one before (three runs); the next stab lands 0.115 to 0.135 s later in the game (the hit-stop between), so cut at 0.11 each starts from near silence. The start is untouched. Measured (Test Range, a trooper 1.6 m off, `KAT_NOBED=1`, the flurry's contact sounds alone, 5 ms slices, three runs): each chop after the first rises 16 to 46 dB over the 20 ms around its start; in the full mix (the per-stab `katana_stab` whoosh too) 7.7 to 27 dB. All six chops and the rip start (no voice stolen) |
+| `katana_flurry_hit_kill` | stack (`katana_stab_hit` 1.2, cut at 0.11 s) | - | The flurry's stab that kills, and each stab into the body held on the blade after it (1.2 as `katana_stab_in_out_kill`'s chop) |
+| `katana_energy_sear` | 2 takes (Pass 3) | 0.25 | The energy blade on a body, hit or kill (sci-fi sear with chest thump) |
+| `katana_hit_armor` | 3 takes (Pass 3) | 0.24 | The blade on an armour plate (hard impact + ring + mass) |
+| `katana_hit_machine` | 3 takes (Pass 3) | 0.21 | The blade on a drone's or a skitter's heavy metal hull |
+| `katana_hit_wall` | 3 takes (Pass 3) | 0.28 | The blade into concrete/stone within reach, played at 1 (was 0.16 at 0.7, measured 2.6 LU under its own swing; now about 5 LU over it). The other blades' wall sounds keep 0.7 |
+| `katana_guard_raise` | 2 takes (Pass 3) | 0.08 | The guard coming up (leather grip + faint steel ring; teammates hear it from the guard flag) |
+| `katana_deflect_block` | 4 takes (Pass 3) | 0.20 | A shot cut by the guard (tight ping + short ring, ≤ 0.55 s) |
+| `katana_deflect_parry` | 2 takes (Pass 3) | 0.27 | A shot parried (bigger resonant ping + longer ring, stays underneath `katana_perfect_parry`) |
+| `katana_perfect_parry` | 1 take, the owner's own (`katana_perfect_parry.mp3`, `perfectParry.wav`, 2026-12-06, 3.26 s, mono 44.1 kHz 160 kbit/s, +5.0 dB to peak 0.853 / meter loudness 0.268, `trimFor` 1.12, nothing trimmed, `keepStart: true`) | 0.34 | Played once per successful katana parry click (not per bullet, not on a whiff) with wide random pitch 0.6 to 1.6 (`KATANA_PARRY.pitchMin..pitchMax`), +2.0 dB over `katana_deflect_parry` (0.27) on the game's meter |
+| `katana_draw` | 2 takes (Pass 3) | 0.14 | The katana drawn (`WEAPONS.sword.drawSound`) |
+| `katana_energy_ignite` | 1 take (Pass 3) | 0.16 | The energy blade drawn (the `swordEnergy` mod's `drawSound`) |
+| `katana_energy_swing` | 2 takes (Pass 1) | 0.09 | Each swing of the energy blade, the steel's whoosh at 0.3 volume and pitch 0.85 under it |
+| `katana_energy_hum` | loop (Pass 1) | 0.15 | The energy blade's hum while it is out (`ENERGY.hum`, played at 0.1, pitch 1, 1.12 in a swing): the take's last 150 ms crossfaded into its head, 1.75 s, loudness 0.137 |
+| `katana_exec_draw_quiet` | 2 takes (Pass 3) | 0.12 | Not played yet: for the katana executions, a slow quiet draw |
+| `katana_exec_stab_twist` | 2 takes (Pass 3) | 0.24 | The twist in a body: the katana scenes' stab-and-twist (`katanaStab`) and gut-and-rip (`katanaSkewer`) |
+| `katana_exec_blood_shake` | 2 takes (Pass 3) | 0.14 | The blood flicked off the blade: every katana scene's blood shake (`katanaShake.ts`, `katanaStab`) |
+| `katana_sheath` | 2 takes (Pass 3) | 0.13 | Not played yet: the blade sheathed (an execution's end, or a holster) |
+
+Measured in the game (2026-12-05, `tools/scripts/katana-clip.mjs` through `tools/clip.mjs`, each layer alone with `KAT_SOLO`, the
+reactor bed off with `KAT_NOBED`; loudest 50 ms, full band): a hit lands 6 to 13 dB over its own swing (flesh hit +8, cut in two
++12 to +13, stab kill and pull-out +17, sever with flesh hits +6, armour +5 to +7, machine +7, wall +5 since its raise), and 13 to
+30 dB over it between 1 and 4 kHz, where the cut's bite is. The swing's weight sits in 80 to 1000 Hz (`katana_whoosh_low`). A
+12-trooper crowd (the mix at 29 of 40 voices) thinned no katana hit; three bodies cut on one frame play two `katana_slice_half`
+(`perFrame` 2) by design. Clips made right after the range opens, or with `tools/clip.mjs`'s own click (a swing, when the katana
+is out), are not the game: wait for `bank.stats.loadMs` and pass `--no-click`, as `katana-clip.mjs` does.
+
+Other players hear a teammate's katana: the swing's sound from them (`FireNote.swing`), the first contact of each swing from
+them (`melee:fx` `sound`; each of the flurry's stabs is its own first contact, so its five `katana_flurry_hit` chops and the last
+stab's `katana_stab_in_out` pair are heard there too), the stab pull-out's blood (`melee:fx` `pull`, silent since 2026-12-06: its tear came with the chop), a deflect's sound at the cut point with its
+sparks and halves (`melee:fx` `deflect`), the guard's raise when their guard flag comes up (`DOING.guard`), and the energy
+blade's swing and hum (`weapons/watch.ts`).
+
 ## Layered ids
 
 One call, all layers start on the same audio frame.
@@ -71,12 +158,12 @@ One call, all layers start on the same audio frame.
 | `headshot` | `enemy_headshot` + `enemy_headshot2` + `enemy_headshot3`, at the original 0.75 / 0.5625 / 0.75 ratio. See "Headshot" below |
 | `autocannon_shot` | `autocannon_fire` cut at 500 ms + `autocannon_fire2` in full, as in the first game |
 | `hellfire_rocket_blast` | `rocket_explosion` + `hellfirerocket_explode` |
-| `sword_contact` | `sword_flesh` |
+| `sword_contact` | `sword_flesh`. The katana's flesh hit until 2026-12-05 (now `katana_flesh_hit`); kept for anything still naming it |
 | `machine_hit` | `machine_clang` cut at 220 ms, before its ring. A living drone or skitter struck |
 | `perk_berserk` | `perk_berserk1` + `perk_berserk2` + `perk_berserk3` all at once, 0.4 / 0.6 / 0.4 as in the first game |
 | `thresher_fire` | `shotgun_fire` at pitch 0.86, cut at 420 ms, volume 0.9 + `thresher_punch`. The drum shotgun: the pump's voice, lower and short enough for five a second |
 | `quiver_fire` | `rocket_fire` at pitch 1.3, cut at 450 ms, volume 0.7 + `quiver_tube`. One tube of the four-barrel launcher |
-| `blade_dash` | `sword_sweep` at pitch 1.35, cut at 300 ms. The katana's dash out of a run |
+| `blade_dash` | `sword_sweep` at pitch 1.35, cut at 300 ms. The Furrow's bayonet charge (the katana's dash was this until 2026-12-05; it has `katana_dash` now) |
 | `knife_swing` | `sword_swing` at pitch 1.5, cut at 160 ms, volume 0.55. The Shiv's cut and thrust, played lower for the thrust |
 | `club_swing` | `sword_swing` at pitch 0.7, cut at 300 ms. The Prybar and the Cosh, the Cosh played at 1.1 to 1.3 |
 | `spade_swing` | `sword_sweep` at pitch 0.62, cut at 500 ms. The Spade, face and edge |
@@ -87,17 +174,82 @@ One call, all layers start on the same audio frame.
 | `spade_wall` | `metal_clang` at 0.8, cut at 500 ms + `impact_concrete` at 0.8 |
 | `baton_hit` | `hit_punch` at 1.12 + `wet_slap` at 0.85, a third volume |
 | `kick_hit` | Owner sample `kick_impact.mp3` (`kick_to_the_chest_impact_punch__2_.mp3`, loudness 0.3061, level 0.52). Sparta kick chest impact |
-| `stomp_hit` | Owner sample `stomp_impact.mp3` (`head_stomp_exploding_head__3_.mp3`, loudness 0.2800, level 0.56). Head stomp execution on a grounded opponent |
-| `katana_stab` | Stand-in. `sword_swing` at 1.35, cut at 200 ms + `sword_sweep` at 2, cut at 160 ms, under half volume. The katana's stab, and each stab of the flurry played rising |
-| `katana_cleave` | Stand-in. `sword_windup` at 2.2, cut at 200 ms, half volume + `sword_swing` at 0.78, 160 ms later. The cleave going up and coming down |
+| `knee_first_hit` | Owner sample `knee_first_hit.mp3` (`firstHit.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.637 s, peak -1.69 dBFS, loudness 0.4622, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Played 2D on flying-knee contact as world + player time snap to 0.01x (also aliased as `knee_land` for positional co-op playback via `kickBurst` `y=1`). See "Flying knee beat" |
+| `knee_slowmo_undo` | Owner sample `knee_slowmo_undo.mp3` (`slowmoUndo.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 4.421 s, peak -1.64 dBFS, loudness 0.3093, level 0.90 on `reward`, `exempt: true`, `keepStart: true`). Sweep-in starts at `1.5 - UNDO_TRANSIENT_S` (~1.149 s); hard attack onset measured at sample 15483 (`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`), where slow-mo snaps back to 1.0x. See "Flying knee beat" |
+| `stomp_hit` | Stack anchored by owner sample `stomp_impact.mp3` (loudness 0.2800, level 0.56, vol 1.0) + `stomp_sub` (vol 1.0, 0 ms) + `stomp_crunch` (vol 0.76, +10 ms) + `stomp_splat` (vol 0.75, +20 ms). Head stomp execution on a grounded opponent (+1.1..1.5 dB peak over bare `stomp_impact`) |
+| `stomp_crunch` | 2-take pack `exec/stomp_crunch_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.540/0.580 s, loud48 0.2340/0.2127, RMS 0.1086/0.0673, level 0.42, fallback `bone_crack`). Hollow skull & polycarbonate helmet shatter on concrete |
+| `stomp_sub` | 2-take pack `exec/stomp_sub_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.420/0.530 s, 97–99% energy < 120 Hz, loud48 0.0952/0.0954, RMS 0.1341/0.2017, vol 0.52 -> net 1.30, fallback `body_thud`). Heavy combat boot heel sub-bass slam on concrete |
+| `stomp_splat` | 2-take pack `exec/stomp_splat_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.460/0.470 s, loud48 0.2370/0.3068, RMS 0.0846/0.1400, level 0.40, fallback `head_pop`). Pressurized wet gore burst on concrete |
+| `stomp_snap` | 2-take pack `exec/stomp_snap_1..2.mp3` (the pass-1 `exec_neck_snap` takes, ElevenLabs v2, 2026-12-05; 0.392/0.470 s, centroid 2497/4656 Hz, loud48 0.1106/0.2579, RMS 0.0448/0.0928, level 0.16, fallback `bone_crack`). Bright cervical double snap layered on the head stomp's impact by `stomp.ts` (not in `stomp_hit`, so the Sparta kick stays as it was), under the crunch |
+| `exec_knife_stab` | 2-take pack `exec/exec_knife_stab_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.490/0.560 s, loud48 0.3167/0.3444, RMS 0.1504/0.1877, level 0.48, fallback `limb_sever`). Close-up execution knife plunge through flesh, cartilage, and bone (`knife.ts`, `floorKnife.ts`) |
+| `exec_knife_twist` | 2-take pack `exec/exec_knife_twist_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.414/0.378 s, loud48 0.3393/0.3367, RMS 0.1210/0.1344, level 0.34, fallback `gib_squelch`). Buried steel blade grinding and wrenching against bone/cartilage (`knife.ts`, `floorKnife.ts`) |
+| `exec_knife_rip` | 2-take pack `exec/exec_knife_rip_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.510/0.360 s, loud48 0.3857/0.3671, RMS 0.1627/0.1190, level 0.46, fallback `limb_sever`). Fast wet blade extraction with steel zip and pressurized arterial burst (`knife.ts`, `floorKnife.ts`) |
+| `exec_neck_snap` | 2-take pack `exec/exec_neck_snap_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.560/0.560 s, centroid 499/949 Hz, loud48 0.1764/0.1450, RMS 0.1078/0.0529, vol 1.05 -> net 1.90, fallback `bone_crack`). Deep muffled-through-flesh 180-degree cervical spine break (`headRip.ts`) |
+| `exec_head_strain` | Sample `exec/exec_head_strain_1.mp3` (ElevenLabs v2, 2026-12-05; 0.397 s, loud48 0.2471, RMS 0.1166, level 0.28, fallback `gib_squelch`). Tense wet fibrous tendon & ligament stretch right before separation (`headRip.ts`) |
+| `exec_head_pop` | 2-take pack `exec/exec_head_pop_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.400/0.500 s, centroid 1625/1786 Hz, loud48 0.1875/0.2395, RMS 0.0760/0.1142, level 0.40, fallback `head_pop`). Heavy wet organic suction pop & joint disconnect thump on decapitation (`headRip.ts`) |
+| `exec_head_rip` | 2-take pack `exec/exec_head_rip_1..2.mp3` (ElevenLabs v2, 2026-12-05; 0.680/0.900 s, loud48 0.4581/0.4163, RMS 0.1389/0.1087, level 0.52, fallback `limb_sever`). Brutal wet flesh/tendon rupture, suction pop, and arterial gush (`headRip.ts`) |
+| `exec_bleed_gush` | 2-take pack `exec/exec_bleed_gush_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 1.180/1.220 s, centroid 4714/3762 Hz, loud48 0.3295/0.3590, RMS 0.0601/0.0823, level 0.42, fallback `blood_spurt`). Heavy pressurized wet arterial blood spurt, gush, and drip tail (`knife.ts`, `floorKnife.ts`, `headRip.ts`) |
+| `exec_skull_puncture` | 2-take pack `exec/exec_skull_puncture_1..2.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.620/0.520 s, centroid 1469/2674 Hz, loud48 0.1575/0.1803, RMS 0.0642/0.0628, level 0.40, fallback `bone_crack`). Hard hollow bone/watermelon-rind puncture into wet pulp (`floorKnife.ts`) |
+| `exec_stab_grunt` | 3-take pack `exec/exec_stab_grunt_1..3.mp3` (ElevenLabs v2 pass 2, 2026-12-05; 0.530/0.510/0.480 s, centroid 1135/1015/884 Hz, loud48 0.3057/0.3709/0.3521, RMS 0.1832/0.2339/0.1544, level 0.44, fallback `vox_choke`). Short guttural male pain grunts & choked gasps on blade impact (`knife.ts`, `floorKnife.ts`) |
+| `exec_chop_break` | 2-take pack `exec/exec_chop_break_1..2.mp3` (ElevenLabs Sound Generation, 2026-12-05, `tools/audio/bone-spear-sfx.py`: five candidates, two kept; 0.836/0.287 s, mean -18.1/-18.3 dBFS, peak -1.4/0.0, level 0.46, fallback `bone_crack`). A karate chop into an upper arm: a low heavy body thud with a break in it; take 2 is the short crack (cut at 0.26 s, before a second blow in the take). The start of each take is untouched. Played with `bone_crack` and `hit_punch` under it (`boneSpear.ts`, the first chop); since 2026-12-06 at 0.25 (`bone_crack` 0.2, `hit_punch` 0.3) under the owner's `exec_spear_chop1_impact` and `exec_spear_upper_break` |
+| `exec_elbow_snap` | 2-take pack `exec/exec_elbow_snap_1..2.mp3` (ElevenLabs Sound Generation, 2026-12-05, same script; 0.705/0.522 s, mean -17.7/-19.7 dBFS, peak 0.0/0.0, level 0.46, fallback `bone_crack`). An elbow broken backwards: a crunchy double crack and wet gristle (`boneSpear.ts`, the second chop); since 2026-12-06 at 0.6 (`bone_crack` 0.45, `hit_punch` 0.5) under the owner's `exec_spear_elbow_break` |
+| `exec_skull_through` | 2-take pack `exec/exec_skull_through_1..2.mp3` (ElevenLabs Sound Generation, 2026-12-05, same script; 1.228/1.228 s, mean -15.4/-20.9 dBFS, peak 0.0/0.0, level 0.54, ducks the mix 0.2 for 0.26 s, fallback `head_pop`). A heavy wet punch through a skull: a hollow crunch with a low thud, then wet pulp. Played with `exec_skull_puncture`, `blood_spray_short` and `exec_bleed_gush` (`boneSpear.ts`, the ram); since 2026-12-06 at 0.55 (`exec_skull_puncture` 0.45, `blood_spray_short` 0.5, `exec_bleed_gush` 0.6) under the owner's `exec_spear_ram_impact` and `exec_spear_face_burst` |
+| `exec_spear_grab` | Owner sample `exec/exec_spear_grab.mp3` (`grabWrist.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.600 s, loudness 0.0188, level 0.11 (lifted 15 dB, vol 5.85)). The left hand shuts on his wrist: cued 0.05 s early so its snap lands on the grab (0.22 s) (`boneSpear.ts`) |
+| `exec_spear_pull` | Owner sample `exec/exec_spear_pull.mp3` (`pullARM.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.751 s, loudness 0.2117, level 0.20). The pull that turns him side-on: its hardest tug, 0.26 s in, lands as the pull ends (0.42 s) (`boneSpear.ts`) |
+| `exec_spear_chop1_woosh` | Owner sample `exec/exec_spear_chop1_woosh.mp3` (`handchop1` woosh.wav, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.127 s, loudness 0.0462, level 0.24). Chop 1 coming down from overhead: starts 0.07 s before the hit and is spent by it (`boneSpear.ts`) |
+| `exec_spear_chop1_impact` | Owner sample `exec/exec_spear_chop1_impact.mp3` (`chop1ImpactLayer.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.198 s, loudness 0.0871, level 0.24). Chop 1 landing (0.65 s), with `exec_spear_upper_break` (`boneSpear.ts`) |
+| `exec_spear_upper_break` | Owner sample `exec/exec_spear_upper_break.mp3` (`upperArmBreak.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.994 s, loudness 0.0849, level 0.55, the loudest layer of the chop: the owner asked for it boosted). The upper arm breaking under chop 1 (0.65 s) (`boneSpear.ts`) |
+| `exec_spear_upper_scream` | Owner sample `exec/exec_spear_upper_scream.mp3` (`upperArmScream.mp3` (`ScreamupperArmBreak.mp3` is the same file, byte for byte), 2026-12-06; mono 44.1 kHz 160 kbit/s, 1.000 s, loudness 0.3262, level 0.40). His scream after chop 1 (0.68 s), over the pulled-back `vox_scream` (`boneSpear.ts`) |
+| `exec_spear_chop2_woosh` | Owner sample `exec/exec_spear_chop2_woosh.mp3` (`chop2Woosh.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.490 s, loudness 0.1194, level 0.22). Chop 2 coming down: cued 0.1 s before the hit, its loudest part just before it (`boneSpear.ts`) |
+| `exec_spear_elbow_break` | Owner sample `exec/exec_spear_elbow_break.mp3` (`elbowBreak.wav`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 1.394 s, loudness 0.0658, level 0.40). The elbow breaking the wrong way: cued 0.03 s early so its crack lands on chop 2 (1.24 s) (`boneSpear.ts`) |
+| `exec_spear_elbow_scream` | Owner sample `exec/exec_spear_elbow_scream.mp3` (`elbowBreakScream.mp3` (3 s; faded out at 0.55-0.64 s so it stops as the ram goes through his face; the start untouched), 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.660 s, loudness 0.1161, level 0.36). His scream after chop 2 (1.27 s) (`boneSpear.ts`) |
+| `exec_spear_face_woosh` | Owner sample `exec/exec_spear_face_woosh.mp3` (`wooshBeforeFaceStab.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 0.522 s, loudness 0.0777, level 0.26). The load and the ram: starts on the load (1.60 s), loudest 1.68-1.80 s, spent just after the ram (`boneSpear.ts`) |
+| `exec_spear_ram_impact` | Owner sample `exec/exec_spear_ram_impact.mp3` (`armSpearedThruHeadImpactLayer.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 3.000 s, loudness 0.2042, level 0.42 (ducks the mix 0.2 for 0.26 s)). The arm through his face (the ram, 1.79 s), with `exec_spear_face_burst` (`boneSpear.ts`) |
+| `exec_spear_face_burst` | Owner sample `exec/exec_spear_face_burst.mp3` (`faceExplosionLayer.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 2.116 s, loudness 0.4294, level 0.40). His face bursting at the ram (1.79 s) (`boneSpear.ts`) |
+| `exec_spear_gurgle` | Owner sample `exec/exec_spear_gurgle.mp3` (`bloodyGurgle.mp3`, 2026-12-06; mono 44.1 kHz 160 kbit/s, 2.299 s, loudness 0.2830, level 0.26). The gurgle as he falls (1.89 s) (`boneSpear.ts`) |
+| `exec_takedown_grunt` | 2-take pack `exec/exec_takedown_grunt_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.840/0.880 s, centroid 1263/850 Hz, loud48 0.3047/0.3047, RMS 0.1350/0.1170, level 0.42, fallback `vox_choke`). Male grunt/scream violently muffled behind a hand clamped over his mouth (behind-the-back knife takedowns) |
+| `exec_takedown_gasp` | 2-take pack `exec/exec_takedown_gasp_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.640/0.640 s, centroid 857/489 Hz, loud48 0.2566/0.2566, RMS 0.0976/0.1091, level 0.38, fallback `vox_choke`). Sharp muffled startled male gasp cut short as head is yanked back from behind |
+| `exec_takedown_slit` | 2-take pack `exec/exec_takedown_slit_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 4406/6346 Hz, loud48 0.2859/0.2858, RMS 0.0802/0.0707, level 0.46, fallback `limb_sever`). Close-up wet throat slash across skin and cartilage with arterial slice |
+| `exec_takedown_stab` | 2-take pack `exec/exec_takedown_stab_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 2061/427 Hz, loud48 0.2709/0.2674, RMS 0.0618/0.1419, level 0.48, fallback `limb_sever`). Heavy downward combat knife plunge into shoulder muscle with wet flesh impact and dull collarbone tick |
+| `exec_takedown_pull` | 2-take pack `exec/exec_takedown_pull_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 0.800/0.800 s, centroid 5523/4793 Hz, loud48 0.2720/0.2665, RMS 0.0588/0.0839, level 0.42, fallback `gib_squelch`). Wet suction squelch and slick blade extraction out of deep flesh |
+| `exec_takedown_gurgle` | 2-take pack `exec/exec_takedown_gurgle_1..2.mp3` (ElevenLabs v2, 2026-12-05, starts untouched; 1.080/1.080 s, centroid 1132/1134 Hz, loud48 0.2858/0.2854, RMS 0.1038/0.1338, level 0.38, fallback `vox_choke`). Wet dying male throat gurgle and congested bubbling exhale |
 | `katana_cleave_land` | Stand-in. `sword_slam` at 1.1 + `impact_concrete` at 0.7. The cleave going into the floor |
-| `katana_tornado` | Stand-in. `sword_sweep` at 0.9, then at 1.25 160 ms later + `sword_swing` at 0.85. The tornado's full turn |
-| `katana_wave` | Stand-in. `sword_windup` at 3, cut at 140 ms + `sword_sweep` at 0.8 + `sword_swing` at 1.1. The flying slash leaving the blade; its burst on a wall is the `finisher` explosion's own sound |
-| `katana_shing` | Stand-in. `sword_deflect` at 0.75, under half volume. The ring under a combo move's callout |
+| `katana_tap` | Execution stand-in (2026-12-05). `gear_rustle` at 1.6, cut at 130 ms, 0.92 + `sword_deflect` at 1.05, cut at 84 ms, 0.124. The edge laid on the back of a neck: a tick and cloth, about 0.08 s heard |
+| `katana_thumb` | Execution stand-in. `sword_deflect` at 1.35, cut at 81 ms, 0.5. The guard thumbed 2 cm out of the sheath: one small click |
+| `katana_clang` | Execution stand-in. `impact_metal` 0.43 + `sword_hit1` at 1.15, 0.43. Was the disarm's flat of the blade on a rifle (now `katana_deflect_block`); no scene plays it |
+| `katana_flick` | Execution stand-in. `sword_swing` at 1.8, cut at 216 ms (0.12 s heard), 0.7 + `blood_splatter` 100 ms later, 0.2. Was the blood shake (now `katana_exec_blood_shake`); no scene plays it |
+| `katana_click` | Execution stand-in, until a real recording. `sword_deflect` at 1.65, cut at 83 ms, 0.32 + `gear_rustle` at 2, cut at 100 ms, 0.6. The guard meeting the sheath's mouth |
+| `katana_throat` | Execution stand-in. `blood_spray_long` 0.28 + `blood_spray_jet` 0.28 + `exec_bleed_gush` 0.17 + `vox_choke` at 0.9, 120 ms later, 0.28. A cut throat: a wet rush and a choke, 2.5 s |
+| `katana_energy_off` | Execution stand-in. `lance_plasma` at 0.6, cut at 72 ms (0.12 s heard), 0.2. The energy blade snapping off |
+| `katana_behead_layers` | The beheading v3's built layers, now under the owner's `katana_behead` (owner, 2026-12-06: stack both, the owner's file the louder layer). `sword_flesh` at 0.74 pitch (a heavy wet chop), `exec_neck_snap` 12 ms later (the neck's crunch), `exec_head_pop` at 35 ms (the head coming off), `exec_bleed_gush` at 80 ms, `blood_spray_jet` at 170 ms (the blood from the neck), at v3's balance (2.6, 2.4, 2.2, 1.8, 1.6) times `BEHEAD_LAYER_SCALE` 0.25 (catalog.ts): 0.65, 0.6, 0.55, 0.45, 0.4. Measured as the bank plays them (lead silence cut, pack loudness matched by `trimFor`, loudest 50 ms on the game's meter): at v3's own levels the layers were 7.0 dB over the owner's file (1.007 against 0.450) and peaked 7.6 dB over it; at 0.25 they read 0.252, 5.0 dB under it |
+| `katana_behead_full` | The katana beheading's kill (`scenes/katanaBehead.ts` `BEHEAD_SOUND`): the owner's `katana_behead` at its own level with `katana_behead_layers`' five layers under it, on one frame. Together 0.471 on the meter (+0.4 dB on the owner's file alone), peak 0.6 dB over the owner's file alone: one hit, the owner's on top |
+| `katana_split_full` | The big killing blow of the katana executions that cut a man in two (owner, 2026-12-06: "a big dismemberment type sound, kind of like the beheading"): the rising split (`katanaRise`, on the kill frame, in place of its `katana_slice_half`), the spin cut (`katanaSpin`, on the kill frame, in place of its `katana_slice_half`) and the quiet draw (`katanaDraw`, a new cue on the kill frame as he splits, 0.02 s after the click home). Steel only. The owner's `katana_behead` at 1.5 as the weight, `katana_slice_half` at 1.1, `sword_flesh` at 0.74 pitch and 0.9 (the beheading's heavy wet chop) and `exec_bleed_gush` 80 ms later at 0.65: 3.5 dB over the beheading's own balance, because the kill frame's other sounds (his dying cry, the kill marker, gore's spill) already ride the limiter and at the beheading's level the split lifted its moment only 1.3 to 3 dB over the old slice-in-two. Measured on the executions test page (`tools/scripts/exec-bigsounds-clip.mjs`, ambience off, loudest 100 ms in the 250 ms from the kill, three takes each, power mean): the rising split -9.4 dBFS, +3.1 dB over a take with no kill sound; the spin cut -9.4, +3.9; the quiet draw -9.6, +3.0 (the beheading itself: -10.3, +4.9). In every take the kill moment is the loudest 100 ms of the scene; peaks -0.5 to -0.9 dBFS, so more level only works the limiter harder |
+| `katana_twist_full` | The stab-and-twist's twist (`katanaStab`, in place of its `katana_exec_stab_twist`), steel only, same request: `katana_exec_stab_twist` at 2.4, `katana_sever` at 1.6 (the edge taking flesh), `exec_neck_snap` 30 ms later at 1.2 (a deep crack of ribs) and the owner's `katana_behead` at 1.05 as the weight. To give it room the plunge's `katana_slice_kill` 80 ms before it is pulled back to 0.5 and the spray 40 ms after it (`flesh_slosh` 0.5, `blood_spray_short` 0.6). Measured as `katana_split_full`: -7.6 dBFS, +4.3 dB over a take with no twist sound, the loudest moment of the scene |
+| `katana_meteor_chop` | The quiet draw's first slice through him (`scenes/katanaDraw.ts` `CHOP_SOUND`, on the hit frame at 0.45 s, steel only): a heavy, deep impact chop stacked from `katana_sever` (1.2), `sword_flesh` at 0.74 pitch (0.75, the beheading's heavy wet chop), `kick_impact` at 0.78 pitch cut at 320 ms (0.85), `stomp_sub` (1.55, deep low-end thump) and `impact_metal` at 0.55 pitch cut at 220 ms (0.65). Measured on the executions test page (ambience off, loudest 100 ms): -12.13 dBFS in `[0.45, 0.55]` (+6.34 dB over no chop) and -8.89 dBFS in `[0.45, 0.70]` (+9.58 dB over no chop) |
 | `lance_giant` | Stand-in. `lance_thunder` at 0.7 + `lance_plasma` at 0.45 + `railgun_fire` at 0.55, half volume. The Lance's giant ball leaving |
 | `lance_nova` | Stand-in. `hellfirerocket_explode` + `lance_thunder` at 0.6 + `plasma_burst` at 0.55, in 3D. The giant ball's plasma blast |
+| `furrow_shot` | Owner sample `guns/furrow_shot.mp3` (`furrowShot.wav`, 2026-12-04; right channel -> mono 44.1 kHz 160 kbit/s, trimmed at 2.35 s with 0.25 s fade-out, loudness 0.277, level 0.42 on `gun`, send 0.28). Heavy bolt-action rifle report; `furrowSawn` plays it at pitch 1.07, volume 1.2 |
+| `furrow_bolt_open` | Sample `guns/furrow_bolt_open.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.345 s, loudness 0.222, level 0.13 on `foley`). Bolt unlock and pull back |
+| `furrow_bolt_close` | Sample `guns/furrow_bolt_close.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.323 s, loudness 0.2335, level 0.13 on `foley`). Bolt forward push and lock down |
+| `furrow_clip_seat` | Sample `guns/furrow_clip_seat.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.140 s, loudness 0.1827, level 0.125 on `foley`). Stripper clip seated in receiver guide (0.39 of strip reload) |
+| `furrow_clip_strip` | Sample `guns/furrow_clip_strip.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.439 s, loudness 0.2007, level 0.13 on `foley`). Five brass rounds thumbed down off the stripper clip (0.50) |
+| `furrow_clip_ping` | Sample `guns/furrow_clip_ping.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.292 s, loudness 0.1145, level 0.105 on `foley`). Empty stamped-steel stripper clip flicking free as the bolt shuts (0.80) |
+| `furrow_round_in` | Sample `guns/furrow_round_in.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.094 s, loudness 0.1582, level 0.12 on `foley`, `pitchJitter` 0.05). Single brass cartridge pressed into the open action |
+| `furrow_draw` | Sample `guns/furrow_draw.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.405 s, loudness 0.2148, level 0.125 on `foley`). Heavy walnut rifle raised and settled to the shoulder |
+| `furrow_bayonet_ready` | Sample `guns/furrow_bayonet_ready.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.127 s, loudness 0.1809, level 0.12 on `foley`). Rifle stock grip shift and bayonet charge-armed latch click |
+| `furrow_bayonet_stab` | Sample `guns/furrow_bayonet_stab.mp3` (ElevenLabs Sound Generation, 2026-12-04; 0.330 s, loudness 0.226, level 0.16 on `player`). Heavy steel bayonet thrust and lunge air cut |
 
 `ctx.audio.layer([{ id, volume, pitch, offset, delay, duration }, ...], options)` builds your own stack.
+A layer must be one sound (a sample or synth): `layer()` skips a stack, group or distance id, so `katana_shing` is written out as
+`sword_deflect` inside the katana execution stacks. `duration` and `offset` are in the recording's own time, so a layer at pitch 1.6
+cut at 0.24 s is heard for 0.15 s.
+
+**The katana execution stand-ins** (`katana_tap` to `katana_energy_off`, 2026-12-05) are levelled so each one's peak sits within
+2 dB of `katana_stab`'s (-13.15 dBFS before the mixer; that was the generated stab before 2026-12-06, and the owner's stab that replaced it peaks a few dB higher), on every take of every pack in it: rendered offline from the game's own
+loaded buffers and `levelOf` gains, as `Voice.begin` plays them (the audio report does not render stacks). Measured peaks against
+`katana_stab`, loudest take / quietest take: tap -0.2/-1.5, thumb +0.1/-1.1, clang -0.2/-0.3, flick -0.6/-0.6, sheath -0.3/-0.3,
+click -0.5/-1.2, throat -0.2/-2.0, energy off -0.4/-1.3 dB. `katana_sheath` and `katana_click` are stand-ins the owner agreed to
+until real recordings come; the rest may be replaced too (docs/proposals/katana-executions.md, section 12).
 
 **Headshot.** The first game started `enemy_headshot3` at `currentTime = 1.0` to skip its leading silence. Here the load-time
 trim does that for every caller, so no one passes `offset`, and passing one would skip the sound itself. Measured from the file
@@ -436,6 +588,57 @@ Akimbo and the riot shield play the same cues over their own reload time; other 
 `reloadFoley` / `tacticalReload.foley` of the shooter's modded gun like every gun's (`watch.ts`). Test:
 `src/weapons/tackerReload.test.ts`.
 
+**The SPRIG's sounds** (2026-12-04, the owner's `glockShotNew.wav` replacing `glockShot.mp3`, plus `glockSuppressed.mp3`,
+`glockMagOut.mp3`, `glockMagIn.mp3` and `glockRackingSlide.mp3`; the SPRIG is the key-6 service pistol, docs/proposals/sprig.md).
+The shot is a 44.1 kHz 16-bit stereo WAV (1.36 s, 0 ms lead-in, peak 10.8 ms in); its left and right channels correlate 0.72 in the
+first 100 ms and summing to mono cancels treble (centroid drops from 2051 to 1499 Hz, air 0.165 to 0.110), so the left channel is
+taken mono per `docs/WEAPON.md` §6. The suppressed shot and reload clips are 44.1 kHz stereo 320 kbit/s MP3s (left and right 0.96
+to 0.99 alike, 49 to 67 ms lead-in), averaged to mono with lead-in cut to 1 ms. All encoded 160 kbit/s mono in `sfx/guns/`:
+- `sprig_shot`: left channel of `glockShotNew.wav`, +3.04 dB to -1 dBFS, 0.5 ms de-click fade-in, cosine fade 0.90 to 1.15 s (tail
+  below -61 dB by 1.1 s). Unlike the earlier dense recording, its envelope drops 15 dB by 120 ms. Meter 0.3233.
+- `sprig_shot_auto`: the same channel and gain, cut to 0.18 s (cosine fade 0.12 to 0.18 s). Full auto with the Auto Sear plays it
+  (`SPRIG.sear.sound.id`, weapons/sprig.ts) at volume 0.8 and pitch jitter 0.06. Meter 0.3233.
+- `sprig_suppressed_shot`: 0.60 s, a 100 ms fade, +4.1 dB. Meter 0.3641. The suppressor's (`sprigCan`), in both modes.
+- `sprig_mag_out`: 0.207 s, a 15 ms fade, +14.1 dB: the release click (15 ms in), a second click (32 ms), the magazine leaving
+  (81 ms) and its loudest scrape (172 ms). Meter 0.1065.
+- `sprig_mag_insert` and `sprig_mag_in`: the mag-in recording is a click, 22 ms of digital silence, then the slide in and the seat;
+  cut in two at the gap at one gain (+23.0 dB): `sprig_mag_insert` the click (0.041 s, loudest 20 ms in: the magazine meeting the
+  well), `sprig_mag_in` the slide and the seat (0.173 s from 114 ms of the file, a 1 ms fade-in; the seat 157 ms in, where the
+  recording ends, so only a 4 ms fade). Meters 0.1342 and 0.1644.
+- `sprig_slide_rack`: 0.45 s, an 80 ms fade, +11.6 dB. Inside it: the hand's grab 27 ms, **the pull starts 84 ms**, the slide at the
+  rear stop 111 ms, let go 113 ms, running forward from 127 ms, **the slam home 154 ms** (loudest 168 ms). Meter 0.2725.
+
+Levels. With the cleaner decay of `glockShotNew.wav`, both `sprig_shot` and `sprig_shot_auto` sit directly at the Rivet's ladder
+place (0.27), the can at 0.14 (one round -16.2 against the Rivet can's -15.7), and the reload at the Ultramag foley's 0.125 (rack
+0.13). Measured through the real mixer (`tools/scripts/sprig-audio-stream.mjs`, loudest 400 ms / 46 ms out of the limiter, and
+limiter mean reduction while running): one SPRIG shot sits at -18.5 dB over 400 ms / -10.3 dB over 46 ms (dead even with the
+Rivet's -18.2 / -12.1 and under the Ultramag's -11.0 / -7.4), and full auto sits 1.0 dB under the Tacker held down with almost no
+limiter pumping:
+
+| Stream | Heard (400 ms) | Peak (46 ms) | Limiter |
+|---|---|---|---|
+| Tacker held, 30 at 0.048 s | -10.5 | -9.7 | -4.6 |
+| SPRIG with the sear, 33 at 0.05 s (`sprig_shot_auto`) | -11.5 | -10.5 | -1.0 |
+| akimbo with the sear, 66 at 0.025 s | -9.7 | -8.7 | -2.3 |
+| Tacker with its can held | -10.6 | -9.7 | -2.3 |
+| SPRIG with the sear and the can, 33 | -9.0 | -7.4 | -0.9 |
+| SPRIG semi, 17 pulled at 0.1 s | -12.5 | -10.0 | -0.8 |
+| SPRIG one shot / Rivet one shot | -18.5 / -18.2 | -10.3 / -12.1 | -0.4 / -4.7 |
+
+The whole 1.1 s shot at 20 a second keeps four bodies sounding at once (the `gun` mix's four voices, oldest out) and drove the
+limiter a dead 1 to 1.3 dB harder than the Tacker; the 0.18 s cut does not, and sounds the same level, so **full auto ships
+`sprig_shot_auto`** (no borrowed sample). The 46 ms level swings 0.7 to 1.0 dB in the steady part (the Tacker's 0.24 to 0.5): the
+0.06 pitch jitter, which keeps twenty copies a second from combing. The suppressed stream stays 1.3 dB over the Tacker's can: left so.
+The reload as heard sits where the Ultramag's did (loudest 46 ms: mag out -20.2 against -18.7, the rack -18.4 against the slide
+drop's -18.3, the seat -18.3 against -18.8).
+
+Cues on the reload (`WEAPONS.sprig.reloadFoley`, fractions of 1.15 s, each placing its own moment on the clip's): `sprig_mag_out`
+0.017 (the release click on the thumb's press at 0.03), `sprig_mag_in` 0.3635 (the seat at 0.50), `sprig_mag_insert` 0.3826 (the click
+as the magazine meets the well at 0.40), `sprig_slide_rack` 0.667 (the pull at 0.74, the slam home at 0.80). The rack's pull to slam is
+70 ms in the recording and 69 ms on the clip, so both land. Tactical (`tacticalReload`, 0.78 of the time): out 0.0183 (release
+0.035), in 0.455 (seat 0.63), insert 0.4777 (meets the well 0.50), no rack. No release-button sound of its own: the mag-out
+recording starts with the click. Test: `src/weapons/sprigReload.test.ts`.
+
 **The Deuce's newer shot** (2026-11-17): `dbshotgun_shot` took the owner's `newDBShotgunSound.mp3` (2 s of 16-bit 40 kHz stereo WAV inside
 an `.mp3` name), same id and file: mixed to mono at 44.1 kHz, the first 15 ms cut (a low scrap ahead of the blast, which now starts
 within 5 ms) under a 2 ms fade-in, faded out from 0.85 s and cut at 1.2 s, peaks at -1 dB, 160 kbit/s. Loudness 0.342 (the old file's
@@ -711,6 +914,29 @@ an `.mp3` name: averaged to mono at 44.1 kHz, faded out 1.35–1.65 s, peak at -
 0.2789, on the `gun` mix at 0.20 on the ladder (`send` 0.22) — just above Gimlet's 40 mm `launcher_thump` (then 0.19) and under
 `mgl_shot` (then 0.22). Raised to 0.37 on 2026-12-02 with every other gun shot, still between them (0.35 and 0.38).
 
+**The AUGER's shot `auger_shot`, bolt action `auger_action`, and brass shell `auger_shell_eject`** (2026-12-05, owner's approved
+Preview 3 ElevenLabs Sound Generation combo in `public/audio/sfx/guns/`; replaced the 2026-12-04 `auger_shot.mp3` and the
+`harrow2_bolt_lock` clank). All three are curated mono 44.1 kHz 160 kbit/s MP3s:
+- `auger_shot` (`guns/auger_shot.mp3`, dur 1.731 s, peak 0.8539, loudness 0.3002): flagship sharp supersonic crack + deep rolling
+  20 mm anti-tank boom. Catalog: `gunHeavy`, level 0.46 over loudness 0.3002, `send` 0.34, `duck` [0.28, 0.4], `pitchJitter` 0.02
+  on the weapon row.
+- `auger_action` (`guns/auger_action.mp3`, dur 0.352 s, loudness 0.3244): heavy industrial steel bolt ka-chunk played 0.17 s after
+  each shot (`AUGER.clank`, pitch 1). Catalog: `foley`, level 0.25 over loudness 0.3244 (`priority` 6, `near` 6, `far` 50, `send`
+  0.12, `pitchJitter` 0.03) — sits ~5.5 dB under the shot so the bolt slams clearly over the boom tail.
+- `auger_shell_eject` (`guns/auger_shell_eject.mp3`, dur 1.200 s, loudness 0.2872): ringing 20 mm hollow brass shell ejection played
+  0.25 s after each shot (`AUGER.shellEject`, pitch 1). Catalog: `foley`, level 0.175 over loudness 0.2872 (`priority` 5, `near` 5,
+  `far` 40, `send` 0.14, `pitchJitter` 0.04) — sits ~8.0 dB under the shot so the brass ring sails cleanly over the tail.
+
+Heard through the real mixer (`tools/scripts/mattock-audio-peak.mjs`, loudest 400 ms / 46 ms, master 1.0): `auger_shot` -9.2 /
+-8.1 dB (limiter takes 4.7 dB, clean with no pumping), `auger_action` -21.4 / -13.0 dB (0 dB limiting), `auger_shell_eject` -20.3 /
+-15.1 dB (0 dB limiting); alongside `howitzer_shot` -8.9 / -4.8 dB (4.6 dB limiting), `autocannon_boom` -5.7 / -3.9 dB (1.1 dB
+limiting), and `sabot_shot` -16.5 / -9.5 dB (6.9 dB limiting). In the live range A/B recording (master 0.8), the AUGER combo lands
+within ~1.2 dB of `autocannon_boom` on hearing-weighted `analyze.ts` loudness (-9.9 vs -8.7 dB) with a matching peak (-0.7 vs
+-1.0 dB). Reload: `harrow2_mag_out`, `harrow2_mag_in`, three `fire_select` clicks for the crank (one with the geared crank),
+`harrow2_bolt_slap`. Draw `weapon_draw_heavy`. Where the world stops its round: the surface's impact sound at pitch 0.75 and
+`cannon_burst` at volume 0.6, pitch 0.6. Other players hear the full combo from the shooter's muzzle (`Watcher` plays `def.sounds`
+plus `auger_action` at 0.17 s and `auger_shell_eject` at 0.25 s).
+
 ## Sample packs
 
 Real recordings from free libraries. Sources, authors and licences for every file are in `docs/CREDITS.md`. One id holds all its variants, and pitch
@@ -821,6 +1047,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`
+- **The Sandbox (`proving_ground`):** `proving_teleport` (sci-fi transit whoosh/chime on teleport fade), `proving_terminal_open` (tactical terminal PA click/chime on opening a kiosk or pad menu), `proving_range_clear` (short range-clear buzzer on clearing Shooting Range targets), `proving_air_raid` (distant air-raid siren pulse when Bombing Range air defences go Live)
 
 ### World
 
@@ -926,7 +1153,11 @@ Nothing blocks the boot, and nothing has to wait for a sound.
 2. `SoundBank` (`bank.ts`) does the rest as small jobs in `requestIdleCallback`: rooms first, then 75 sample ids, then 513 recipe variants
    in `renderRank` order: every id's first variant in a tier before spares, tiers by what a run reaches first.
 3. Jobs that find no idle time run anyway after 250 ms during the boot and 60 ms after it, so loading always finishes.
-4. A sound played before it has rendered is skipped and jumps the queue. `stats().missed` counts these.
+4. A sound played before it has rendered is skipped and jumps the queue. `stats().missed` counts these. A sample asked for
+   before its file decoded (it plays its `fallback`, or nothing) goes to the front of the files still to fetch, with every sample
+   that shares its first word right behind it (`bank.ts` `want`, test `bank.test.ts`): the katana's first sound (its draw) brings
+   all 31 `katana_*` packs forward instead of leaving them after about 250 other files. Before 2026-12-05 only recipes moved, and
+   on a slow load every katana cut played the synth `limb_sever` (the clip in `tools/scripts/katana-clip.mjs`, `KAT_SLOWNET`).
 
 ## Tuning knobs
 
@@ -1484,7 +1715,67 @@ chatter (screamed burn rows -16, quiet ones -20), and is made, checked by speech
 `tools/voice/chatter-breeze.py`. How the voices were chosen and measured, and the generator's commands: `docs/notes/voices.md`, "Squad
 chatter 2". A clip that never passed the take check is not shipped, so that voice shows the row's text and nothing else.
 
-## Soldier pain grunts (chatter 2, 2026-12-02)
+## Soldier pain grunts (chatter 2, 2026-12-02; in each man's own voice since 2026-12-05)
+
+**Now (2026-12-05): each soldier grunts in his own chatter voice.** Sixteen packs, `pain_<kind>_<voice>` for the four kinds and the four
+ground soldier voices (`t2` Veteran, `t3` Stickler, `t4` Rookie, `t5` Wiseguy): `pain_grunt_t2`, `pain_grunt_t3`, `pain_grunt_t4`,
+`pain_grunt_t5`, `pain_oof_t2`, `pain_oof_t3`, `pain_oof_t4`, `pain_oof_t5`, `pain_yelp_t2`, `pain_yelp_t3`, `pain_yelp_t4`,
+`pain_yelp_t5`, `pain_cut_t2`, `pain_cut_t3`, `pain_cut_t4`, `pain_cut_t5`. Five takes each (`PAIN_TAKES`), 80 files in
+`sfx/pain/pain_<kind>_<voice>_<n>.mp3`, made with Breeze TTS 2 in the saved voices `trooper1` to `trooper4` (how: `voices.md`, "Pain
+grunts"). 0.21 to 0.72 s long (grunt 0.36 to 0.67, oof 0.31 to 0.61, yelp 0.35 to 0.72, cut 0.21 to 0.37), mono 24 kHz 32 kbps like the
+chatter, 324 KB in all. Levelled by the game's own meter (`loudness` in `analyze.ts`; the mean in dB of the loudest 50 ms and the
+loudest 250 ms, the measure the owner's takes below were levelled by) to the owner's takes: -15.0 dB on that measure (the 80 takes -15.4
+to -14.7, the owner's seven -15.0), peaks -2.1 to -7.6 dBFS.
+
+| Kind | When | Catalogue level (`PAIN_LEVEL`; 0.19 to 0.21 before 2026-12-05) |
+|---|---|---|
+| `grunt` | A light round, pellet or blade (3 in 4 of them) | 0.30 |
+| `oof` | A blast, a blow or a crush, and 1 in 4 light rounds (`LIGHT_OOF`), so a man does not make one sound only; a mute man's yelp | 0.30 |
+| `yelp` | A big hit: 30% of his health or more in one hit (`BIG_HIT`, as comms.ts), or a lost limb (not for a mute man: an `oof`) | 0.34 |
+| `cut` | The hit cut his line mid-word (`comms:cut` in the same moment): a cry that stops short, as his clip stops | 0.32 |
+
+**Catalogue.** `painPack` in `catalog.ts`: voice mix, 3 voices a pack, family `hitGrunt` (4, shared with `vox_hit_human`), priority 6
+(`PAIN_PRIORITY`, the big voices' band, over impacts 4, gore 5 and enemy guns 5), heard at full to 15 m (`PAIN_NEAR`) and gone at 80 m
+(`PAIN_FAR`), pitch jitter 3%, fallback the synth `vox_pain` if the files fail to load. Played at volume 1 (`GRUNT_VOLUME`). The bank
+levels each pack by its mean, so the level column is what the ear gets at full, on the same ladder as the guns (the player's SMG shot
+0.28, the Harrow 0.33).
+
+**Heard in a fight (fixed 2026-12-05, "I can't hear it").** Measured in Endless Humans with the AI on, the player firing the Harrow and
+the SMG at living troopers from 5 to 30 m (`tools/scripts/pain-grunts-fight.mjs`: every hit followed from the player's `enemy:hit` to
+`enemy:pained`, the grunt asked for, the voice the engine started and its level at the ear on the bank's loudness scale). Before:
+101 painful hits gave 8 grunts. Of 43 non-lethal hits that got through a plate, 8 (19%) started a grunt and 3 (7%) one within 10 dB of
+the player's shot; counted per moment (a man's first such hit after 0.9 s), 2 of 18. Three causes, in order of size:
+1. **Every chest hit is a lung** (`enemies/wounds/zones.ts`: region `chest` is zone `lung`), and a lung wound is mute, so a man went
+   silent for good at his first centre-mass hit, the hit itself included (the wound is marked before the grunt is chosen). Now a mute
+   man (lung or throat) still grunts; he only loses the shout (a yelp is an `oof`) and his speech stays gone.
+2. **Too quiet.** Level 0.19 to 0.21, played at 0.7, full only to 6 m and gone at 60 m: 11 dB under the SMG shot at 10 m, 17 dB at
+   20 m, 21 dB at 30 m. Now 0.30 to 0.34 at volume 1, full to 15 m, gone at 80 m: measured 0 to +1 dB against the shot to 10 m, -1 to
+   -3 dB at 20 m, -5 to -6 dB at 30 m.
+3. **A wound line held a man silent.** The grunt's "dying line due" test read `voiced`, which also holds men who have only said a
+   wound line (gut, artery, a lost limb) and are still fighting. It now reads `fallen` in `reactions.ts`: men gone mortal or down
+   (cleared if he is revived).
+The gap went from 0.9 to 0.55 s (`GRUNT_GAP`): at 0.9 a rifle tapped twice a second got every other round. After: of 56 non-lethal
+hits, 25 (45%) started a grunt and every one of those was within 10 dB of the shot; per moment 17 of 20. What is left: rounds within
+0.55 s of the same man's last grunt (25; a 10-round-a-second gun is meant to give about two grunts a second, not ten) and men really
+mortal, whose dying line is theirs (4). The engine refused none (no family, budget or thinning drop of a grunt in either run). The
+cap (3 at once, nearest kept) and range (55 m) are as they were.
+
+**What changed in the firing (`src/audio/hitGrunts.ts`).** Hits are gathered during the frame and played at its end (`flush`, from
+`reactions.ts` `update`, before the dying lines), so a cut of the same moment, which on the host comes after the hit's event, is known
+and the man gets the `cut` kind instead of a second grunt. Several hits on one man in one frame (a shotgun's pellets) are one grunt, of
+the biggest kind. His pack is his chatter voice (`soldierOf(e).voice`, 0 to 3); a man with no chatter voice (or a voice past the four)
+gets one by his uid (`uid % 4`), so every human still sounds like someone. The four voices no longer get a pitch tilt (the takes are
+already his); his kind's pitch is applied at half strength (`KIND_PITCH_SHARE`, a brute 0.85 instead of 0.7), since a whole 0.7 turns a real
+voice into a slowed-down tape. The cap is still 3 going at once, but when full a nearer man takes the farthest one's slot (the engine's
+family cap of 4 lets the far one's take finish or steals it), so the nearest are heard. A man gone mortal or down (this frame or before)
+gets no grunt: his dying line is his (a mute man has none, so he still grunts). Gap 0.55 s (0.9 before 2026-12-05; 0.35 s for a cut),
+range 55 m, volume 1 (0.7 before); the "no grunt" rules below hold except the throat or lung wound, which since 2026-12-05 only takes
+the shout.
+
+**The owner's takes (2026-12-02), now unused but kept in the catalogue.** One voice for every man, so they no longer match a man's
+speech; `vox_hit_human` stays listed and on disk, and pointing `painId` back at it brings them back. What follows is how they were made
+and how the grunt fired before 2026-12-05.
+
 
 The owner's seven pain grunts, `vox_hit_human` (`sfx/gore2/vox_hit_human_1` to `_7`): `male_shout_pain` 1, 3 and 4, `grunt_pain` 2, 3 and 4,
 `grunt_from_hit` 4. His WAV-inside-`.mp3` files (stereo, 40 to 44.1 kHz; copies in `tools/out/gore2/hit-grunts-src/`, the script is
@@ -1531,6 +1822,39 @@ same moment as a hit gets the shorter 0.35 s gap, so a man who has just grunted 
 grunt is driven by `enemy:pained`, which `react` emits on every screen for the host's hits, a guest's own guess and a hit shown from the host's
 findings; each screen plays the grunt from its own copy of the man, and the cut is the `chatcut` the host already sends. One gap: a guest does
 not hear of a throat or lung wound on a man it did not shoot (that zone event is the host's), so it may grunt for a mute man.
+
+## Kick kills (the owner's sounds, 2026-12-06)
+
+Kicks cut nothing and open no wounds, so a man kicked dead looked like a man knocked down, and the owner chased bodies to
+finish men already dead. A kick kill now has two sounds of the owner's own, and the red kill hit marker
+(`weapons/melee/kickKill.ts`):
+
+| Id | File | Who hears it | When |
+|---|---|---|---|
+| `kick_kill` | `kick_kill.mp3` (owner's `kickKill.mp3`) | The kicker only, flat (no position), on the `reward` mix | A kick of theirs kills a man: every kick move, the stomp, the hop's plant, and a body their kick threw that kills a man by bowling him over or splatting him (`KickFlight`). Laid over the kick's own `kick_hit`, never in its place. Never sent to anyone |
+| `kick_kill_grunt` | `kick_kill_grunt_1.mp3`, `kick_kill_grunt_2.mp3` (owner's `kickKill Grunt.mp3`, `kickKill Grunt2.mp3`), one at random | Everyone, from the dying man's head (positional, the pain grunts' ranges and family) | A kick kills a man with a human voice: the damage model plays it where it would play his dying line (`vox_dying_human`) and instead of it, on every screen, from the kill itself. Not for a man whose head went (the stomp's burst, a gib), one burning, a husk or a machine |
+
+The files: WAV inside `.mp3`, mixed down to mono at 44.1 kHz, 160 kbit/s. Nothing was trimmed: the start and lead-in are as
+the owner made them (the confirm's first sound is 10 ms in, each grunt's 0.1 s in). Gain only, set by the game's own meter
+(`analyze.ts` `loudness`, the loudest 50 ms), peaks under -1.5 dBFS (the confirm and the first grunt reached that cap first).
+Levels (`catalog.ts` `KICK_KILL_LEVEL`, `KICK_KILL_LOUD`) are against the kick's foley as the game plays it: `kick_impact`
+reads 0.71 on that meter at play volume 1. The confirm sits at 0.85, about 1.5 dB over the impact it lands on, so it is heard
+through it; the grunt at 0.40, over a pain yelp (0.23) and under the impact's crack, which it follows by its own lead-in.
+Fallbacks if a file fails to load: `hit_marker_kill` for the confirm, `vox_pain` for the grunt. Tests: `kick.test.ts` and
+`kickFlight.test.ts` (the confirm on a kill and not on a hit), `enemies/kicks.test.ts` (the grunt from the head in place of the
+dying line), `ui/hud/hitMarker.test.ts` (the kill marker is red).
+
+## Flying knee beat (the owner's sounds, 2026-12-06)
+
+When a flying knee lands (kill or not) in single player, `weapons/melee/kneeBeat.ts` snaps both world time and `playerDt` to
+0.01x immediately on contact (replacing flying-knee hit-stop), plays `knee_first_hit` in 2D (`exempt: true`, never slowed or
+pitch-shifted), and blasts the `kneeBoom` shockwave + exposure pulse on real time. At `1.5 - UNDO_TRANSIENT_S` (~1.149 s), it
+starts `knee_slowmo_undo` in 2D via `audio.playTracked` and releases slow-mo right on the hard attack onset
+(`UNDO_TRANSIENT_S = 15483 / 44100 = 0.351088 s`) timed from `AudioContext.currentTime`. Both files (`firstHit.wav`,
+`slowmoUndo.wav`) are mono 44.1 kHz 160 kbit/s MP3s with starts untouched (`keepStart: true` skips load-time silence trim),
+file peaks -1.69 / -1.64 dBFS (no clipping), levelled by `analyze.ts` `loudness` (`0.4622` / `0.3093`) to 0.90 on `reward`
+(sitting on top of `kick_kill`'s 0.85). `knee_land` aliases `knee_first_hit`, so remote co-op players hear `knee_first_hit`
+positionally via `kickBurst` (`y = 1`); in co-op there is no slow-mo from the knee.
 
 ## The Trommel (the owner's minigun recordings, 2026-12-04)
 

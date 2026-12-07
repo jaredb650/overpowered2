@@ -16,6 +16,8 @@ import { kitMesh, moveKitImpact } from '../../gore/surface';
 import type { DamageResult, EnemyInstance, ExplosionSpec } from '../../core/gameplay';
 import type { GoreRegion } from '../../characters/rig';
 import type { Enemy } from '../../enemies/Enemy';
+import { HOP_SOURCE, hopSpares } from '../../enemies/damage';
+import { resolveShieldHit, SHIELD_MODES, shieldBlocksAngleAndRegion, type ShieldMode } from '../../enemies/shieldRules';
 import type { Vehicle } from '../../enemies/vehicles/vehicle';
 import { EXPLOSIONS, bossHit } from '../../weapons/data';
 import { claimClass, limitsOf, type RejectReason } from '../authority';
@@ -106,6 +108,7 @@ export function claimedDamage(wire: unknown): DamageInfo | null {
   if (typeof w.blastKind === 'string' && Object.hasOwn(EXPLOSIONS, w.blastKind)) d.blastKind = w.blastKind as ExplosionKind;
   if (LOADS.includes(w.load as NonNullable<DamageInfo['load']>)) d.load = w.load as DamageInfo['load'];
   if (ARMOURS.includes(w.armour as NonNullable<DamageInfo['armour']>)) d.armour = w.armour as DamageInfo['armour'];
+  if (typeof w.shieldMode === 'string' && SHIELD_MODES.has(w.shieldMode as ShieldMode)) d.shieldMode = w.shieldMode as ShieldMode;
   if (within(w.explosionId, 0, 0x7fffffff) && Number.isInteger(w.explosionId)) d.explosionId = w.explosionId;
   if (within(w.claim, 1, 0xffff) && Number.isInteger(w.claim)) d.claim = w.claim;
   return d;
@@ -206,12 +209,16 @@ export class Claims implements WorldModule {
     const body = enemy as Enemy;
     const region = damage.region ?? 'chest';
     const facing = Math.sin(enemy.yaw) * damage.dir.x + Math.cos(enemy.yaw) * damage.dir.z;
-    const shield = body.shield && facing <= -0.35 && !['armR', 'forearmR', 'handR', 'shinL', 'shinR', 'footL', 'footR'].includes(region);
+    const shield = body.shield && !(body.shieldBroken > 0) && !body.downed
+      && shieldBlocksAngleAndRegion(enemy.yaw, damage.dir.x, damage.dir.y, damage.dir.z, region);
+    const shieldOutcome = shield ? resolveShieldHit(damage, null) : null;
+    const shieldBlocks = shieldOutcome !== null && shieldOutcome.kind !== 'bypass'
+      && shieldOutcome.kind !== 'pierce' && shieldOutcome.kind !== 'shatterThrough' && shieldOutcome.kind !== 'gaffPin';
     const plate = damage.surface ? body.plates[damage.surface.part] : body.plates.find(plate => plate.hp > 0 && plate.spec.regions.includes(region)
       && (!plate.spec.facing || (facing > 0) === (plate.spec.facing === 'back')));
     const flags = this.replicas.flags(enemy.uid);
     const armoured = !!plate || shield || (flags & 96) !== 0;
-    const blocked = (flags & 96) !== 0 || (shield && !damage.armorPiercing)
+    const blocked = (flags & 96) !== 0 || shieldBlocks
       || (!!plate && !damage.pierces && !damage.armorPiercing && !['ap', 'api', 'flechette'].includes(damage.load!));
     return { dealt: blocked ? 0 : damage.amount, blocked, killed: false, headshot: damage.region === 'head', severed: [], armour: armoured ? blocked ? 'stopped' : 'through' : undefined };
   }
@@ -315,7 +322,7 @@ export class Claims implements WorldModule {
       : validVec(value?.origin) ? value.origin : [0, 0, 0];
     const verdict = this.w.validator.check(from, value, now, {
       eye, target: enemy.center.toArray() as Vec, size: enemy.char.rig.height, speed: enemy.velocity.length(),
-      ping: session.lobby.pingOf(from), down: this.w.life(from).down, visible: (origin, target) => this.w.visible(origin, target),
+      ping: session.lobby.pingOf(from), down: this.w.life(from).down, downed: enemy.downed === true, visible: (origin, target) => this.w.visible(origin, target),
       // Down on the host, he is a ragdoll; on the guest he is the guest's own ragdoll, fallen its own way (gore is each
       // screen's own): the two lie metres apart by design, and the guest shot the one it can see.
       near: point => enemy.downed ? 0 : Math.min(this.nearTrail(enemy.uid, point), this.nearRoot(enemy, point)),
@@ -332,6 +339,9 @@ export class Claims implements WorldModule {
       this.placeSurface(enemy, damage, value.local, value.surface);
     }
     damage.amount = bossHit(enemy.isBoss, damage.amount);
+    // The hop's plant on a man out of the fight does nothing at all (damage.ts `hopSpares`), so no hit goes out for it: the
+    // guest is told so at once, and stops counting what it guessed the plant would take off him.
+    if (damage.source === HOP_SOURCE && hopSpares(enemy)) { this.nack(from, value, 'spared'); return; }
     this.targeting.targetPlayer = this.targeting.players().find(player => player.id === from)?.player ?? ctx.player;
     this.lastHitter.set(enemy.uid, from);
     this.current = from;

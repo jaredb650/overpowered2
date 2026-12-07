@@ -11,7 +11,9 @@ import type { GoreRegion } from '../characters/rig';
 import type { ContractDef } from '../contracts/data';
 import type { Flight } from '../vehicles/flight';
 import type { HelixSpec } from '../weapons/helix';
+import type { SpallSpec } from '../weapons/auger';
 import type { IncomingGrenade, ThrowbackResult } from '../weapons/throwback';
+import type { ExecHands } from '../weapons/viewmodels/execution';
 import type { AmmoLoad, BurnKind, CharacterInstance, DamageInfo, DamageType, ExplosionKind, GameSystem, MuzzleKind, SurfaceKind, TracerKind } from './contracts';
 
 // ---------------------------------------------------------------------------------------------
@@ -29,7 +31,7 @@ export type WeaponId =
   | 'piledriver' | 'metalstorm'
   // The double-barrel on key 2 and the heavy pistol on key 6 (docs/proposals/weapons-update.md section 8), and the machine
   // pistol with the smart aim beside it (section 14).
-  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker'
+  | 'deuce' | 'ultramag' | 'autoraffica' | 'tacker' | 'sprig'
   // The carbine on key 1, between the SMG and the Harrow (docs/proposals/weapons-update.md section 11).
   | 'gimlet' | 'awl'
   // The light machine gun on key 1, after the Harrow: a belt-fed box of 100.
@@ -46,7 +48,13 @@ export type WeaponId =
   // AN-94-inspired hyperburst assault rifle on key 1 (2-round 1,800 RPM zero-climb opener -> 600 RPM auto).
   | 'shear'
   // The giga pump shotgun (KS-23 inspired) on key 2, after the Billhook: four fat shells, a slow pump, bodies thrown hard up close.
-  | 'mattock';
+  | 'mattock'
+  // The second bolt-action rifle on key 4, after the Awl: iron sights, five rounds from a strip, a bayonet mod
+  // (docs/proposals/furrow-rifle.md).
+  | 'furrow'
+  // The 20 mm anti-tank rifle on key 4 after the Furrow (docs/proposals/auger.md): a solid shot that throws a cone of fragments
+  // out of every body and wall it leaves.
+  | 'auger';
 
 /**
  * A weapon mod (src/weapons/mods.ts): the SMG's suppressor, the Harrow's red dot and ACOG, the Sabot's Raufoss rounds, the
@@ -102,6 +110,10 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'rivetShield' | 'ultramagShield' | 'judgeShield' | 'autorafficaShield' | 'tackerShield'
   // Tacker machine pistol mods: 45-rd mag, custom suppressor, compensator, reflex sight, laser module, retracting stock, ammo.
   | 'tackerMag' | 'tackerCan' | 'tackerComp' | 'tackerDot' | 'tackerLam' | 'tackerStock' | 'tackerAp' | 'tackerHp' | 'tackerPlusP' | 'tackerNeedle'
+  // SPRIG service pistol mods (docs/proposals/sprig.md): rounds, 33-rd mag, suppressor, compensator, reflex, laser module, the
+  // Auto Sear (full auto in a cone, hold R for semi); the light, akimbo, shield and magwell come from the shared lists.
+  | 'sprigAp' | 'sprigHp' | 'sprigPlusP' | 'sprigMag' | 'sprigCan' | 'sprigComp' | 'sprigDot' | 'sprigLam' | 'sprigSear'
+  | 'sprigLight' | 'sprigAkimbo' | 'sprigShield' | 'sprigMagwell'
   // Billhook mods: reflex, laser, extended tube, slugs (light, flechette, dragon above).
   | 'billhookDot' | 'billhookLam' | 'billhookTube' | 'billhookSlug'
   // Mattock mods (docs/proposals/mattock.md): slugs, rubber bullets, dragon's breath, flechettes, flash shell,
@@ -124,7 +136,11 @@ export type ModId = 'awlAcog' | 'awlCan' | 'awlAp' | 'awlHp' | 'suppressor' | 'r
   | 'quiverCluster' | 'quiverTandem' | 'quiverFuse' | 'quiverFlechette' | 'quiverSix' | 'quiverMicro' | 'quiverSam' | 'quiverMirv'
   | 'quiverWide' | 'quiverSpotter' | 'quiverSprint' | 'quiverLoiter' | 'quiverTop' | 'quiverOvercharge' | 'quiverBraid' | 'quiverAirburst'
   // The Lance's nine mods (weapons/lanceMods.ts): scope, overcharge/quick capacitors, prism splitter, storage cell, rapid cycler, and sticky/arc/implosion balls.
-  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion';
+  | 'lanceScope' | 'lanceOvercharge' | 'lanceQuickCap' | 'lancePrism' | 'lanceStorage' | 'lanceRapid' | 'lanceSticky' | 'lanceArc' | 'lanceImplosion'
+  // The Furrow's mods (docs/proposals/furrow-rifle.md section 3): bayonet, trench scope, cut-down, long barrel, rounds.
+  | 'furrowBayonet' | 'furrowScope' | 'furrowSawn' | 'furrowLong' | 'furrowAp' | 'furrowHp' | 'furrowPlusP'
+  // The AUGER's mods (docs/proposals/auger.md section 3): telescope, bipod spades, tungsten core, scab rounds, geared crank.
+  | 'augerScope' | 'augerBipod' | 'augerTungsten' | 'augerScab' | 'augerCrank';
 
 export type Team = 'player' | 'enemy';
 
@@ -175,17 +191,26 @@ export interface FireNote {
 /**
  * Something a melee swing drew in the air, for the other players' screens in co-op (weapons/melee/show.ts): a slash (`a`
  * centre, `b` normal, `c` start direction, `x` arc, `y` radius, `look` its SlashKind), a ring (`a` at, `b` facing, `x`
- * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), or a sound heard from the swinger
- * (`look` its id, `x` its pitch).
+ * colour, `y` size), dash streaks (`a` at, `b` along), a cleave's slam (`a` at, `b` the blade's line, `x` impact), a sound heard from the swinger
+ * (`look` its id, `x` its pitch), the katana's guard cutting a shot (`a` the cut point, `b` the way the shot came, `x` 1 for a
+ * parry, `look` the sound), or a kick that threw the dead (`kick`: `a` origin, `b` direction, `x` impulse, `y` range,
+ * `look` the KickMove; kicks-and-parkour plan, K3).
  */
 export interface MeleeFx {
-  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound';
+  /**
+   * `hold`: a stab killed a body and holds it on the blade (`a` the wound, `b` the blade's line); `pull`: the blade came out
+   * of a body (`a` the wound, `b` back along the blade, `y` 1 on a kill): blood, the tear, and a held body let go. `stab`:
+   * a flurry stab into the dead body it holds, or a secondary arm/torso crossing hole on a living enemy when `uid` is set
+   * (`a` where it went in, `b` the blade's line, `x` its damage, `y` the bone, `uid` enemy uid for living).
+   */
+  kind: 'slash' | 'ring' | 'streaks' | 'slam' | 'sound' | 'kick' | 'kickBurst' | 'deflect' | 'ricochet' | 'hold' | 'pull' | 'stab';
   readonly a: THREE.Vector3;
   readonly b: THREE.Vector3;
   readonly c: THREE.Vector3;
   x: number;
   y: number;
   look: string;
+  uid?: number;
 }
 
 /**
@@ -253,13 +278,65 @@ export interface LoadoutOptions {
   exclusiveMods?: boolean;
 }
 
+/**
+ * A hold of the melee key that is not a kick (enemies/outpost/executions): set by the executions system at init. With no
+ * target in focus `offer` is false and F kicks on the press as always.
+ */
+export interface MeleeHold {
+  /** A target is in focus and an execution would start now. Read on the press and each frame of the hold. */
+  offer(): boolean;
+  /** The hold completed: take over. Returns false if no scene could start (caller falls through to normal melee). */
+  begin(): boolean | void;
+  /** The press that starts a hold: the target in focus now is the one the hold is for, until it ends. */
+  press?(): void;
+  /** True while the weapon must take no input: a scene running (fire, reload, switch, grenades, detonation, ADS). */
+  locked?(): boolean;
+}
+
+/** Katana Instinct execution hook set by Executions (single-player only). */
+export interface InstinctExec {
+  readonly active: boolean;
+  readonly hasTarget: boolean;
+  readonly homing: boolean;
+  trigger(): boolean;
+}
+
 export interface WeaponSystem extends GameSystem {
+  /**
+   * The kick flight tracker (weapons/melee/kickFlight.ts) is following this body now: a man this screen's kick threw (`char`)
+   * or a corpse it punted (`handle`, gore's own). A friend's kick replayed on the host leaves such bodies alone, so the host's
+   * own throw (its wall splats and bowling) stays the only one. Unset on a stand-in weapon system.
+   */
+  kickWatches?(char: CharacterInstance | null, handle: unknown): boolean;
+  /**
+   * A kick is flying in and its boot has not landed yet (weapons/melee/Kick.ts `kickingIn`): the player's body-check leaves the
+   * men alone meanwhile, so the boot, not the body, throws the man it meets. Unset on a stand-in weapon system.
+   */
+  readonly kickingIn?: boolean;
+  /** Executions' hold on the melee key (enemies/outpost/executions). Null or unset: F is a kick, as always. */
+  meleeHold?: MeleeHold | null;
+  /** The F hold under way, in seconds, or -1 (executions read it to keep their prompt and ring honest). */
+  readonly meleeHeld?: number;
+  /** A grenade is cooking in the hand. Unset on a stand-in weapon system. */
+  readonly grenadeCooking?: boolean;
   /** 0..1 Lance charge or Buzzsaw spin, for the HUD. */
   readonly charge: number;
   /** 0..1 how open the crosshair should sit. */
   readonly spread: number;
   /** Which of the three chain swings comes next. */
   readonly swordStep: number;
+  /** The katana's guard is up (right click held past the stab). Optional so stand-in weapon systems need not carry it. */
+  readonly guarding?: boolean;
+  /** A click-in-guard katana parry window is currently open. Optional so stand-in weapon systems need not carry it. */
+  readonly parrying?: boolean;
+  /** True while a katana Dash Slash lunge is underway (contact body-check skips player bumps). */
+  readonly dashSlashing?: boolean;
+  /** True while katana Instinct homing lunge is underway (contact body-check skips bystander slowdowns). */
+  readonly instinctHoming?: boolean;
+  /** True when the katana is drawn out of its sheath (normal katana controls and Instinct active). */
+  readonly katanaDrawn?: boolean;
+  /** Katana Instinct execution hook set by Executions (single-player only). */
+  instinctExec?: InstinctExec | null;
   readonly current: WeaponId;
   readonly owned: ReadonlySet<WeaponId>;
   readonly reloading: boolean;
@@ -280,6 +357,13 @@ export interface WeaponSystem extends GameSystem {
   switchTo(id: WeaponId): void;
   /** Hides the gun and blocks firing, for call-in targeting. */
   setHolstered(holstered: boolean): void;
+  /** Active single-slot restriction (e.g. slot 6 pistols while driving a Quad/Moto in 1P), or null when unrestricted. */
+  readonly allowedSlot?: number | null;
+  /**
+   * Restricts weapon selection to a single slot (switching into it if owned) or clears the restriction with `null`.
+   * Returns false if the player owns no weapon in the requested slot.
+   */
+  setAllowedSlot?(slot: number | null): boolean;
   /**
    * The off hand is busy for `seconds` (a stim injection): no fire, aim, reload, melee, grenade or switch, and any of
    * those under way stops. The gun stays out. Optional so stand-in weapon systems need not carry it.
@@ -301,6 +385,12 @@ export interface WeaponSystem extends GameSystem {
   readonly fittedVersion?: number;
   /** The Gimlet's or Bodkin's attached launcher is up (hold R): the shots and the reload are its. Unset on a weapon system that has none. */
   readonly launcherUp?: boolean;
+  /**
+   * The SPRIG's Auto Sear (weapons/sprig.ts): `searCone` is the cone the next round uses, radians (0 unless the sear is in full
+   * auto); `searLevel` is how open it is, 0 at rest to 1 at full (the viewmodel's `Anim.frenzy`).
+   */
+  readonly searCone?: number;
+  readonly searLevel?: number;
   /** The Bodkin's 20mm OICW smart airburst launcher rangefinder & locked distance, for the HUD. */
   readonly oicw?: OicwView;
   /** The Rocket Launcher's airburst fuze (rocketAirburst) hold-to-dial range state, for the HUD and optic. */
@@ -414,14 +504,32 @@ export type KickMove =
   | 'kick'
   | 'stomp'
   | 'diveKick'
-  | 'slideKick'
+  | 'flyingSideKick'
+  | 'flyingKnee'
+  | 'slideTackle'
+  | 'legSweepL'
+  | 'legSweepR'
   | 'roundhouseL'
   | 'roundhouseR'
   | 'tornadoL'
   | 'tornadoR'
   | 'wallKickL'
   | 'wallKickR'
-  | 'backKick';
+  | 'backKick'
+  /** Kicks-and-parkour plan (docs/proposals/kick-parkour.md 4.1): a lunge kick out of a forward dash. */
+  | 'dashKick'
+  /** A kick over the cover being vaulted. */
+  | 'vaultKick'
+  /** A kick at a man on the ledge being mantled. */
+  | 'ledgeKick'
+  /** In the air on the Jump Jet with Space held: a side kick driven down the look. */
+  | 'boostKick'
+  /** Over a stunned or kneeling man (a step, not a strike). */
+  | 'hopOver'
+  /** On the ground with S: a knee that pops him up. */
+  | 'groundKnee'
+  /** Animation only: the spring off a body after a landed kick. */
+  | 'springOff';
 
 /** Reload metadata passed to the viewmodel (empty vs tactical reload, plus tubular-magazine shell timings). */
 export interface ReloadMeta {
@@ -449,9 +557,35 @@ export interface ViewmodelRig extends GameSystem {
   reload(seconds: number, meta?: ReloadMeta): void;
   /** Cancels any active reload animation immediately (or smoothly over `fadeSeconds` on a shotgun interrupt). */
   cancelReload?(fadeSeconds?: number): void;
-  swing(move: SwordMove, seconds: number): void;
-  /** Plays a first-person kick or head stomp animation with the player's leg over `seconds`. Optional for stand-in rigs. */
-  kick?(move: KickMove, seconds: number): void;
+  /** Puts a cooked grenade back without playing the throw animation (Weapons.standDown). Optional for stand-in rigs. */
+  cancelGrenade?(): void;
+  /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. */
+  swing(move: SwordMove, seconds: number, impact?: number): void;
+  /** The blade met a body, a body it killed, or something hard, once a swing: the move drags. Optional for stand-in rigs. */
+  contact?(kind: 'flesh' | 'kill' | 'hard'): void;
+  /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */
+  deflect?(x: number, y: number, z: number, parry: boolean): void;
+  /** Hides `metres` of blade back from its tip: the part inside a body or the floor. Optional for stand-in rigs. */
+  setSink?(metres: number): void;
+  /**
+   * The animation state the clips read: the sword move playing and how far through it the hands are (`swingP`, held back by
+   * a contact's drag), so a blade's sink follows the hands (melee/stabSink.ts). Read only. Optional for stand-in rigs.
+   */
+  readonly a?: { readonly swing: SwordMove | null; readonly swingP: number };
+  /**
+   * Blood thrown at the player from `from` (world): `amount` 0..1 of it on the weapon in the hands and a share on the gloves.
+   * `blade`: the weapon was in the body, so it is wet along its length. Optional for stand-in rigs.
+   */
+  spatter?(from: THREE.Vector3, amount: number, blade?: boolean): void;
+  /**
+   * Plays a first-person kick or head stomp animation with the player's leg over `seconds`. `variant` picks the shape of a
+   * move that has more than one (viewmodels/kicks/types.ts `KickFrame.variant`). Optional for stand-in rigs.
+   */
+  kick?(move: KickMove, seconds: number, variant?: number): void;
+  /** The kick in progress has landed, `strength` 1 a normal hit: the leg takes the load. Optional for stand-in rigs. */
+  kickHit?(strength: number): void;
+  /** How far above (+) or below (-) the usual line the kick's target is at full reach, metres. Optional for stand-in rigs. */
+  kickAim?(metres: number): void;
   /** 0..1 charge or spin level, for the Lance and Buzzsaw. */
   setCharge(amount: number): void;
   setAkimbo(on: boolean): void;
@@ -468,6 +602,20 @@ export interface ViewmodelRig extends GameSystem {
   muzzle(out: THREE.Vector3, left?: boolean, barrel?: number): THREE.Vector3;
   /** Writes the ejection port in world space. */
   ejectPort(out: THREE.Vector3): THREE.Vector3;
+  /** Executions' two-hand layer (viewmodels/execution.ts). Unset on a stand-in rig, which then plays no scene. */
+  readonly execHands?: ExecHands;
+  /** A world point to the view-space point drawn on the same pixel (the inverse of the rig's `toWorld`). Call it late. */
+  toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
+  /** An execution poses one first-person leg itself (viewmodels/legs.ts `poseExecLeg`): view space, the sole's middle on `sole`. */
+  poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }): void;
+  /** Ends an execution's leg pose and hides the first-person legs. */
+  clearExecLeg?(): void;
+  /** Current blood coverage (0..1) on a weapon's BloodCoat. Optional for stand-in rigs. */
+  weaponBlood?(id: WeaponId): number;
+  /** Clears a weapon's BloodCoat (e.g. katana blood flick). Optional for stand-in rigs. */
+  clearWeaponBlood?(id: WeaponId): void;
+  /** Drives katana Iaido (sheathed / draw / dash-slash / flick / noto) on ExecHands; null returns control to the normal sword rig. */
+  setKatanaIaido?(view: import('../weapons/viewmodels/katanaIaido').KatanaIaidoView | null): void;
 }
 
 export interface ShotSpec {
@@ -478,8 +626,15 @@ export interface ShotSpec {
   tracer?: TracerKind;
   /** Passes through this many targets. */
   pierce?: number;
-  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts). */
-  impactFx?: 'slug';
+  /** The round's own world impact where a wall or the floor stops it, in place of the ordinary one (fx/recipes/slugImpact.ts, augerImpact.ts). */
+  impactFx?: 'slug' | 'auger';
+  /**
+   * A cone of fragments out of every body and wall the round leaves (the AUGER's, weapons/auger.ts). Noted during the ray and
+   * thrown by `Combat.fireRay` once it is done (weapons/augerFire.ts `Spall`).
+   */
+  spall?: SpallSpec;
+  /** The seed the fragments' directions are drawn from, so every screen draws the same cones (co-op's `note.seed`). 0: Math.random. */
+  spallSeed?: number;
   /** Share of its damage the round keeps past each body it pierces (1 or unset: all of it). The Mattock slug's. */
   pierceKeep?: number;
   force?: number;
@@ -519,6 +674,8 @@ export interface ShotSpec {
   penetrateWalls?: number;
   /** Goes through armour plates as if they were not there. */
   armorPiercing?: boolean;
+  /** Mod/fire-mode tag for riot shield resolution, carried onto every hit's DamageInfo.shieldMode. */
+  shieldMode?: import('../enemies/shieldRules').ShieldMode;
   /** The gun's ammo mod, carried onto every body it strikes (DamageInfo.load). */
   load?: AmmoLoad;
   /** The modded row's armour class, carried onto every body it strikes (DamageInfo.armour). */
@@ -545,8 +702,12 @@ export interface ShotSpec {
    * is a real explosion, and which takes its place while both are set.
    */
   burst?: BurstSpec;
+  /** True when this ray already emerged from the far side of a wall (e.g. wall-exit spall fragments). */
+  throughWall?: boolean;
   /** Damage override on bosses and vehicles (e.g. Bodkin tungsten darts). */
   bossDamage?: number;
+  /** Live shooter that fired this enemy ray, so a katana parry sends the bullet straight back at them. */
+  shooter?: MissileTarget | null;
 }
 
 /**
@@ -730,6 +891,10 @@ export interface ProjectileSpec {
   airburstDist?: number;
   /** Quiver mod payload carried by the missile (weapons/quiverMods.ts). */
   quiver?: import('../weapons/quiverMods').QuiverRound;
+  /** Live shooter that fired this projectile (e.g. a tank), so a katana guard can deflect tank shells straight back at it. */
+  shooter?: MissileTarget | null;
+  /** Co-op host only: peer id to credit when a host-spawned deflected projectile lands hits or kills. */
+  creditOwner?: string | null;
 }
 
 export interface CombatSystem extends GameSystem {
@@ -834,6 +999,18 @@ export interface EnemyInstance {
   displayName?: string;
   /** True for scripted story NPCs that manage their own HUD markers and skip normal AI ticks. */
   scriptedNpc?: boolean;
+  /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal: CAUTION / ARREST / SENTENCE). */
+  bossSegments?: readonly BossSegmentState[];
+}
+
+export interface BossSegmentState {
+  readonly label: string;
+  /** 0..1 remaining fraction inside this segment. */
+  readonly fill: number;
+  /** True for the segment currently taking damage. */
+  readonly active: boolean;
+  /** True once this segment has been broken through. */
+  readonly broken: boolean;
 }
 
 export interface EnemyRayHit {
@@ -987,6 +1164,8 @@ export interface EnemySystem extends GameSystem {
   /** Writes enemies within `radius` into `out` and returns its length. */
   query(center: THREE.Vector3, radius: number, out: EnemyInstance[]): number;
   killAll(source: string): void;
+  /** A stunned or kneeling man the player can hop over (kicks-and-parkour plan 3.8). Optional so a stand-in need not have it. */
+  hoppable?(e: EnemyInstance): boolean;
 }
 
 export type WavePhase = 'intermission' | 'spawning' | 'clearing' | 'boss';
@@ -1133,6 +1312,24 @@ export interface SeatPanel {
   update(): void;
 }
 
+export interface InstinctHudMarker {
+  /** World-space position above the executable soldier's head. */
+  readonly position: THREE.Vector3;
+  /** True when this soldier is the currently locked crosshair-nearest target inside 8 m with LOS. */
+  readonly targeted: boolean;
+}
+
+export interface InstinctHudState {
+  /** True while holding RMB with katana drawn in single-player. */
+  readonly active: boolean;
+  /** Highlighted executable soldiers within 12 m. */
+  readonly markers: readonly InstinctHudMarker[];
+  /** Number of active entries in `markers` (reused buffer). */
+  readonly count: number;
+  /** True when a target is picked (within 8 m, clear LOS, nearest crosshair). */
+  readonly hasTarget: boolean;
+}
+
 export interface HudSystem extends GameSystem {
   /** Top-centre banner, e.g. 'WAVE 5'. */
   banner(text: string, subtext?: string, color?: string): void;
@@ -1158,6 +1355,8 @@ export interface HudSystem extends GameSystem {
   seat(panel: SeatPanel | null): void;
   /** 0 clear to 1 gone: the eyes have stopped working, and a readable minimap would say otherwise. */
   dazzle?(amount: number): void;
+  /** Katana Instinct overlay state (dimming, skull markers, and bottom-center `[LMB] Execute` prompt). */
+  setInstinct?(state: InstinctHudState | null): void;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1235,6 +1434,18 @@ declare module './contracts' {
     'enemy:stripped': { enemy: EnemyInstance; damage: DamageInfo };
     /** One event a region lost. `cut` is on the first of a cut's events only: the region the cut was made at (co-op sends that one). */
     'enemy:severed': { enemy: EnemyInstance; region: GoreRegion; damage: DamageInfo; cut?: GoreRegion };
+    /**
+     * A katana kill's cut went through these plates (bit i: `Enemy.plates[i]`) and broke them (gore/armourCut.ts), where the
+     * kill was decided; `bones` the bone of each, lowest bit first. Emitted ahead of the cut's own `enemy:severed`; co-op sends
+     * it so every screen bursts the same plates.
+     */
+    'enemy:armourCut': { enemy: EnemyInstance; plates: number; bones: readonly number[]; damage: DamageInfo };
+    /** A riot shield shattered (strain, direct blast, heavy slug/choke, or full Lance): host-authoritative event synced to co-op guests. */
+    'enemy:shieldBroken': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
+    /** A Gaff harpoon impaled a riot shield and pinned shield + spear to the enemy's chest: synced to co-op guests. */
+    'enemy:shieldPinned': { enemy: EnemyInstance; dir: THREE.Vector3; point: THREE.Vector3 };
+    /** A kick-killed corpse splatted on a wall (enemies/kickKills.ts): host-authoritative splatter + packed splat outcome. */
+    'kick:splat': { uid: number; point: THREE.Vector3; normal: THREE.Vector3; speed: number; splat: number };
 
     'wave:start': { wave: number; total: number; boss: boolean };
     'wave:clear': { wave: number; bonus: number };
@@ -1272,6 +1483,15 @@ declare module './contracts' {
      * `kind`: 'frag' or 'flash'. `pos`: where it was when it was sent back (a fresh vector, safe to keep).
      */
     'grenade:returned': { how: GrenadeReturn; thrower: number | null; kind: 'frag' | 'flash'; pos: THREE.Vector3 };
+
+    /** Executions (enemies/outpost/executions): a scene began on `enemy`. Single player only. */
+    'execution:start': { enemy: EnemyInstance; kind: string };
+    /** The scene's one kill: what the reward gave. */
+    'execution:kill': { enemy: EnemyInstance; kind: string; health: number; armour: number; takedown?: boolean };
+    /** The player is free again. `aborted`: a level script, a reset or the map took it away. */
+    'execution:end': { enemy: EnemyInstance; kind: string; aborted: boolean };
+    /** A level script is about to take the player (a cutscene, a section change): a scene under way ends now, its kill counted. */
+    'execution:abort': { reason: string };
   }
 }
 

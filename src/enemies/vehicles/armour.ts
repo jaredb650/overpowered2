@@ -8,7 +8,7 @@ import type { VehicleKind } from '../../campaign/types';
 import type { ExplosionKind } from '../../core/contracts';
 import { SHAPED_CHARGE } from '../../weapons/data';
 import {
-  ARMOUR_BLAST_MOST, ARMOUR_BLAST_SHARE, COCKPIT_SHELL_SCALE, SABOT_ON_ARMOUR, SKIN_BULLETS, SKIN_PARTS, SOFT_BLAST_SCALE, SOFT_SOURCE_SCALE, SOURCE_SCALE,
+  ARMOUR_BLAST_MOST, ARMOUR_BLAST_SHARE, AUGER_ON_ARMOUR, COCKPIT_SHELL_SCALE, SABOT_ON_ARMOUR, SENTRY_ON_AIR, SKIN_BULLETS, SKIN_PARTS, SOFT_BLAST_SCALE, SOFT_SOURCE_SCALE, SOURCE_SCALE,
   type PartDef, type VehicleDef,
 } from './data';
 
@@ -25,7 +25,9 @@ export const THERMITE_SEAR_GAP = 0.2;
 export function bulletDamage(def: VehicleDef, part: PartDef, amount: number, source: string): number {
   if (!def.armoured) return amount * part.scale * (SOFT_SOURCE_SCALE[source] ?? 1);
   if (source === 'sabot') return amount * SABOT_ON_ARMOUR * part.scale;
+  if (source === 'auger') return amount * AUGER_ON_ARMOUR * part.scale;
   if (source === 'kiln_thermite') return amount * part.scale;
+  if (source === 'sentry' && def.kind === 'chopper') return amount * SENTRY_ON_AIR * part.scale;
   const skin = SKIN_BULLETS[source];
   return skin !== undefined && SKIN_PARTS.has(part.id) ? amount * skin * part.scale : 0;
 }

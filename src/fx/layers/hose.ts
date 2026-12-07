@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { MaterialLibrary } from '../../core/contracts';
 import { COMMON_VERT, OUTPUT_FRAG } from '../gpu/glsl';
-import { BLOOD, FIRE } from '../palette';
+import { FIRE } from '../palette';
 import { ORDER, type FxUniforms } from './shared';
 
 /**
@@ -11,12 +12,18 @@ import { ORDER, type FxUniforms } from './shared';
  * The texture rides on the glob serial, so the burning liquid is seen to move with the stream. A fresh stretch is a
  * narrow white-hot rope; an old one is wide, torn and red, the fire that wraps it having taken over.
  *
- *   position  world xyz        aS  across (-1..1), glob serial, age seconds, unused
+ *   position  world xyz        aS  across (-1..1), glob serial, age seconds, unused / half-width (blood)
  */
 const SUB = 3;
 /** Chain points the ribbon can take: every glob and the nozzle of the player's own stream, and of the friends' drawn here in co-op. */
 const MAX_IN = 176;
 const STRIDE = 6;
+/** Blood chain stride: x, y, z, age, serial, breakFlag, push. Keeps Kiln's 6-float format untouched. */
+export const BLOOD_STRIDE = 7;
+/** Distance from the wound over which the arterial jet tapers out from `WOUND_TAPER_MIN` to full width (m). */
+export const WOUND_TAPER_LEN = 0.03;
+/** Width fraction right at the wound opening before swelling to full jet width over `WOUND_TAPER_LEN`. */
+export const WOUND_TAPER_MIN = 0.4;
 /** `Flames` packs a glob's stream look (`0..5`, weapons/kilnMods.ts `STREAMS`) above this in the serial slot. */
 const LOOK_STEP = 4096;
 
@@ -118,79 +125,233 @@ void main() {
 `;
 
 /**
- * Blood instead of fire (gore's arterial spurts): a dark glossy rope, shaded as if round, brighter down its core, swelling
- * and pinching along its length and tearing into beads as it ages and falls. Covers what is behind it, as a liquid does.
+ * Lit arterial blood rope shaders (injected into a patched MeshStandardMaterial via MaterialLibrary.patch so the rope
+ * receives the exact same LightVolume, moon shadow, dynamic lights and transparent fog as the blood particle layer).
  */
-const BLOOD_FRAG = /* glsl */ `
-uniform float uTime;
-uniform vec3 uFogColor;
-uniform vec3 uDeep;
-uniform vec3 uBright;
+const BLOOD_VERT_PARS = /* glsl */ `
+attribute vec4 aS;
+attribute vec2 aEnd;
+attribute vec3 aSide;
 varying vec4 vS;
-varying float vFog;
+varying vec2 vEnd;
+varying vec3 vSide;
+`;
 
-float hash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123); }
-float vnoise(vec2 p) {
+const BLOOD_VERT_NORMAL = /* glsl */ `
+vec3 objectNormal = normalize(cameraPosition - position);
+`;
+
+const BLOOD_VERT_POS = /* glsl */ `
+vec3 transformed = vec3(position);
+vS = aS;
+vEnd = aEnd;
+vSide = mat3(viewMatrix) * aSide;
+`;
+
+const BLOOD_FRAG_PARS = /* glsl */ `
+uniform float uTime;
+uniform vec3 uThin;
+uniform vec3 uCore;
+uniform vec3 uBacklit;
+uniform float uLift;
+varying vec4 vS;
+varying vec2 vEnd;
+varying vec3 vSide;
+
+float bhHash21(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453123); }
+float bhNoise(vec2 p) {
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
-  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0)), c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  float a = bhHash21(i), b = bhHash21(i + vec2(1.0, 0.0)), c = bhHash21(i + vec2(0.0, 1.0)), d = bhHash21(i + vec2(1.0, 1.0));
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+`;
 
-void main() {
-  float k = clamp(vS.z / 0.55, 0.0, 1.0);
-  // The stream swells and pinches along its length, more as it ages and breaks up.
-  float swell = vnoise(vec2(vS.y * 1.1, 1.7)) * 0.6 + vnoise(vec2(vS.y * 3.3 - uTime * 2.0, 5.3)) * 0.4;
-  float radius = mix(0.62, 0.38, k) + swell * mix(0.42, 0.55, k);
-  float x = vS.x / radius;
-  float ax = abs(x);
-  float n = vnoise(vec2(vS.y * 2.7 - uTime * 4.0, vS.x * 3.5));
-  float a = 1.0 - smoothstep(0.82, 1.0, ax + (n - 0.5) * 0.25 * k);
-  // An old stretch breaks into beads along its length.
-  float bead = smoothstep(0.32, 0.55, vnoise(vec2(vS.y * 1.6, 3.1)) + 0.55 - k);
-  a *= mix(1.0, bead, k);
-  if (a <= 0.02) discard;
-  // Shaded as the round rope it stands for: a normal across it, a light from above and to the side, a tight wet
-  // highlight and a darker edge where it turns away.
-  vec3 nrm = normalize(vec3(x, 0.0, sqrt(max(0.0, 1.0 - min(ax, 1.0) * min(ax, 1.0)))));
-  vec3 light = normalize(vec3(-0.45, 0.35, 0.82));
-  float diffuse = 0.35 + 0.65 * max(0.0, dot(nrm, light));
-  float spec = pow(max(0.0, dot(reflect(-light, nrm), vec3(0.0, 0.0, 1.0))), 40.0);
-  float core = 1.0 - smoothstep(0.0, 0.5, ax);
-  vec3 col = mix(uDeep, uBright, core * core * 0.9 + n * 0.1) * diffuse;
-  col += vec3(1.0, 0.7, 0.68) * spec * 0.9 * (1.0 - k * 0.5);
-  col = mix(col, uFogColor, vFog);
-  gl_FragColor = vec4(col * a, a);
-  ${OUTPUT_FRAG}
+const BLOOD_FRAG_COVER = /* glsl */ `
+bool bhPour = vS.z < 0.0;
+float bhK = bhPour ? 0.0 : clamp(vS.z / 0.75, 0.0, 1.0);
+float bhX;
+float bhCapS = 1.0 - clamp(vEnd.x, 0.0, 1.0);
+float bhCapE = 1.0 - clamp(vEnd.y, 0.0, 1.0);
+float bhCap = max(bhCapS, bhCapE);
+float bhR2;
+float bhShape;
+float bhThick;
+vec3 bhTint;
+float bhAlpha;
+if (bhPour) {
+  // Pour stream / hanging bead / falling drop: smooth dark venous liquid cylinder or teardrop with subtle surface ripple.
+  float bhMicro = (bhNoise(vec2(vS.y * 2.2 - uTime * 3.0, 2.7)) - 0.5) * 0.07;
+  bhX = vS.x / (0.94 + bhMicro);
+  bhR2 = bhX * bhX + bhCap * bhCap;
+  float bhR = sqrt(bhR2);
+  float bhEdge = max(fwidth(bhR) * 1.15, 0.038);
+  bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
+  if (bhShape <= 0.01) discard;
+  float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
+  bhThick = clamp(bhCylZ * 1.15, 0.0, 1.0);
+  bhTint = mix(vec3(0.24, 0.005, 0.007), vec3(0.06, 0.001, 0.002), smoothstep(0.10, 0.70, bhThick));
+  bhAlpha = bhShape * mix(0.84, 0.99, smoothstep(0.05, 0.45, bhThick));
+} else {
+  // Organic liquid lumps & surface swell riding along the glob serial so the rope reads as pulsing thick blood, not a tube.
+  float bhSwell = bhNoise(vec2(vS.y * 0.90, 1.7)) * 0.55 + bhNoise(vec2(vS.y * 2.5 - uTime * 2.4, 5.3)) * 0.45;
+  float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.36, bhK);
+  float bhRad = clamp(0.64 + bhSwell * 0.36 - bhK * 0.10, 0.42, 1.0);
+  bhX = vS.x / bhRad;
+  // Semicircular rounded caps at both ends (no square cuts anywhere).
+  bhR2 = bhX * bhX + bhCap * bhCap;
+  float bhR = sqrt(bhR2) + bhWobble * (1.0 - bhCap * 0.65);
+  float bhEdge = max(fwidth(bhR) * 1.25, 0.032);
+  bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
+  // Aged far end pinches into organic liquid beads as it sheds real drops.
+  float bhBead = smoothstep(0.24, 0.54, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.60 - bhK * 0.90);
+  bhShape *= mix(1.0, bhBead, smoothstep(0.38, 0.96, bhK));
+  if (bhShape <= 0.01) discard;
+  // Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
+  float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
+  float bhWidthNorm = clamp(vS.w / 0.020, 0.28, 1.38);
+  bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.20), 0.0, 1.32);
+  bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
+  bhAlpha = bhShape * mix(0.56, 0.99, smoothstep(0.06, 0.56, bhThick));
 }
+diffuseColor = vec4(vec3(1.0), bhAlpha);
+`;
+
+const BLOOD_FRAG_NORMAL = /* glsl */ `
+{
+  vec3 bhSideN = normalize(vSide);
+  vec3 bhAlongN = normalize(cross(normal, bhSideN));
+  float bhRollX = clamp(bhX, -0.96, 0.96);
+  float bhRollY = clamp(bhCapE - bhCapS, -0.92, 0.92);
+  float bhRipScale = bhPour ? 0.08 : 1.0;
+  float bhRip1 = (bhNoise(vec2(vS.y * 4.2 - uTime * 3.8, vS.x * 2.2)) - 0.5) * bhRipScale;
+  float bhRip2 = (bhNoise(vec2(vS.y * 8.6 - uTime * 6.0, vS.x * 4.0 + 3.1)) - 0.5) * bhRipScale;
+  float bhTiltX = clamp(bhRollX * 0.92 + bhRip1 * 0.34, -0.96, 0.96);
+  float bhTiltY = clamp(bhRollY * 0.85 + bhRip2 * 0.28, -0.94, 0.94);
+  float bhZ = sqrt(max(0.04, 1.0 - min(bhTiltX * bhTiltX + bhTiltY * bhTiltY, 0.96)));
+  normal = normalize(bhSideN * bhTiltX + bhAlongN * bhTiltY + normal * bhZ);
+}
+`;
+
+const BLOOD_FRAG_LIGHT = /* glsl */ `
+#include <lights_fragment_end>
+{
+  float bhLight = dot(reflectedLight.directDiffuse + reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
+  vec3 bhBack = vec3(0.0);
+  float bhSpecGlint = 0.0;
+  #ifdef OP_SHADOW_TAPS
+  {
+    vec3 bhToEyeW = normalize(cameraPosition - opWP);
+    float bhRim = (1.0 - smoothstep(0.08, 0.74, bhThick)) * bhShape;
+    float bhBackLum = 0.0;
+    vec3 bhUvw = (opWP - opVolOrigin) * opVolInvSize;
+    vec3 bhC0 = texture(opVol0, bhUvw).rgb;
+    vec3 bhL1S = bhC0 * (2.0 / 127.0);
+    vec3 bhCr = (texture(opVol1, bhUvw).xyz * 255.0 - 127.0) * bhL1S.r;
+    vec3 bhCg = (texture(opVol2, bhUvw).xyz * 255.0 - 127.0) * bhL1S.g;
+    vec3 bhCb = (texture(opVol3, bhUvw).xyz * 255.0 - 127.0) * bhL1S.b;
+    vec3 bhC1 = bhCr * 0.2126 + bhCg * 0.7152 + bhCb * 0.0722;
+    float bhLen = length(bhC1);
+    if (bhLen > 1e-4) {
+      vec3 bhDom = bhC1 / bhLen;
+      float bhBackDot = pow(clamp(dot(bhDom, -bhToEyeW), 0.0, 1.0), 1.9);
+      float bhDomLum = max(dot(bhC1, bhDom), 0.0);
+      bhBackLum += bhBackDot * min(bhDomLum * 1.55, 1.75);
+      // Thin wet specular highlight driven by the real dominant room light direction.
+      vec3 bhDomV = normalize((viewMatrix * vec4(bhDom, 0.0)).xyz);
+      vec3 bhHalfV = normalize(bhDomV + geometryViewDir);
+      float bhExp = bhPour ? 72.0 : 42.0;
+      bhSpecGlint += pow(max(dot(normal, bhHalfV), 0.0), bhExp) * min(bhDomLum * (bhPour ? 1.85 : 1.4), bhPour ? 1.55 : 1.2);
+    }
+    #if NUM_DIR_LIGHTS > 0
+    {
+      float bhMoonBack = pow(clamp(dot(opMoonDir, -bhToEyeW), 0.0, 1.0), 2.0);
+      float bhMoonL = dot(directionalLights[0].color, vec3(0.2126, 0.7152, 0.0722)) * opMoonVis;
+      bhBackLum += bhMoonBack * bhMoonL;
+      if (bhPour) {
+        vec3 bhMoonV = normalize((viewMatrix * vec4(opMoonDir, 0.0)).xyz);
+        vec3 bhMoonHalf = normalize(bhMoonV + geometryViewDir);
+        bhSpecGlint += pow(max(dot(normal, bhMoonHalf), 0.0), 80.0) * min(bhMoonL * 2.2, 1.4);
+      }
+    }
+    #endif
+    bhBack = uBacklit * bhRim * bhBackLum * (bhPour ? 0.55 : 1.05);
+  }
+  #endif
+  reflectedLight.directDiffuse = vec3(0.0);
+  float bhLit = max(bhLight, 0.34);
+  reflectedLight.indirectDiffuse = bhTint * bhLit * (bhPour ? 1.9 : uLift) + bhBack;
+  reflectedLight.directSpecular *= vec3(1.45, 1.12, 1.08) * (bhPour ? 1.65 : (1.35 - bhK * 0.35));
+  reflectedLight.directSpecular += (bhPour ? vec3(0.55, 0.38, 0.38) : vec3(0.32, 0.16, 0.16)) * bhSpecGlint * (1.0 - bhK * 0.35);
+  reflectedLight.indirectSpecular *= bhPour ? 0.85 : 0.45;
+}
+`;
+
+const BLOOD_FRAG_LIMIT = /* glsl */ `
+gl_FragColor.rgb = min(gl_FragColor.rgb, bhPour ? vec3(0.68, 0.42, 0.42) : vec3(0.50, 0.28, 0.28));
+#include <tonemapping_fragment>
 `;
 
 /** What a hose looks like. The Kiln's is the default; `BLOOD_HOSE` is gore's. */
 export interface HoseStyle {
   name: string;
-  fragment: string;
+  fragment?: string;
   uniforms: Record<string, { value: unknown }>;
-  width(age: number): number;
+  width(age: number, param?: number): number;
   /** Chain points it can take, across every strand. */
   points: number;
+  /** Floats per chain point (default 6 for Kiln; 7 for blood with pulse push). */
+  stride?: number;
+  /** When true, uses a patched MeshStandardMaterial lit by the real room light volume and rounded tapered ends. */
+  lit?: boolean;
 }
 
-/** Metres across, by age: a thumb-thick jet out of the wound that spreads a little as it flies. */
-export function bloodHoseWidth(age: number): number {
-  return 0.06 + 0.06 * Math.min(1, age / 0.45);
+/**
+ * Metres across, by age and pulse push: linear in push (no squaring) so a full-pressure neck slug starts <= 5 cm across
+ * (<= 6.5 cm after age spread), a limb slug is ~3.5 cm, thin necks sit near 2 cm (>= 1.8x slug-to-neck ratio), and
+ * width shrinks gradually as arterial pressure falls.
+ */
+export function bloodHoseWidth(age: number, push = 1): number {
+  const p = Math.min(Math.max(push, 0), 1.4);
+  const slug = Math.max(0.008, 0.038 * p - 0.0025);
+  const spread = 1 + 0.28 * Math.min(1, age / 0.55);
+  return slug * spread;
+}
+
+/**
+ * Width multiplier along a blood strand's ends: tapers the wound opening to ~40% over the first ~3 cm and
+ * softens both detached leading ends and far tips so no cut ever reads square.
+ */
+export function bloodEndTaper(distStart: number, distEnd: number, isWoundStart: boolean): number {
+  let scale = 1;
+  if (distStart < WOUND_TAPER_LEN) {
+    const u = Math.max(0, distStart / WOUND_TAPER_LEN);
+    const s = u * u * (3 - 2 * u);
+    const minW = isWoundStart ? WOUND_TAPER_MIN : 0.48;
+    scale *= minW + (1 - minW) * s;
+  }
+  if (distEnd < 0.05) {
+    const u = Math.max(0, distEnd / 0.05);
+    const s = u * u * (3 - 2 * u);
+    scale *= 0.38 + 0.62 * s;
+  }
+  return scale;
 }
 
 export const BLOOD_HOSE: HoseStyle = {
   name: 'fx.bloodHose',
-  fragment: BLOOD_FRAG,
+  lit: true,
+  stride: BLOOD_STRIDE,
   uniforms: {
-    uDeep: { value: new THREE.Vector3(BLOOD.arterial.r * 0.35, BLOOD.arterial.g * 0.5, BLOOD.arterial.b * 0.5) },
-    uBright: { value: new THREE.Vector3(0.3, 0.008, 0.011) },
+    uThin: { value: new THREE.Vector3(0.42, 0.012, 0.012) },
+    uCore: { value: new THREE.Vector3(0.14, 0.003, 0.004) },
+    uBacklit: { value: new THREE.Vector3(0.46, 0.018, 0.014) },
+    uLift: { value: 2.4 },
   },
   width: bloodHoseWidth,
-  // Eight spurts of 31 points, and the ribbons flying pieces of a body trail (gore/trail.ts): 48 of 8.
-  points: 640,
+  // Spurts (12 * 31), gib trails (gore/trail.ts), and up to 8 pour streams/beads + falling drops (gore/pour.ts).
+  points: 840,
 };
 
 const _p = new THREE.Vector3();
@@ -220,63 +381,118 @@ export class HoseLayer {
   private readonly geometry = new THREE.BufferGeometry();
   private readonly maxIn: number;
   private readonly maxOut: number;
+  private readonly stride: number;
+  private readonly lit: boolean;
+  private readonly lineStride: number;
   private readonly pos: Float32Array;
   private readonly strip: Float32Array;
+  private readonly endBuf: Float32Array | null;
+  private readonly sideBuf: Float32Array | null;
+  private readonly arcLen: Float32Array | null;
   private readonly index: Uint16Array;
-  /** The resampled centre line, x y z age serial per point. */
+  /** The resampled centre line: x y z age serial [push]. */
   private readonly line: Float32Array;
-  private readonly width: (age: number, look?: number) => number;
+  private readonly width: (age: number, param?: number) => number;
   private count = 0;
 
-  constructor(scene: THREE.Scene, uniforms: FxUniforms, style?: HoseStyle) {
+  constructor(scene: THREE.Scene, uniforms: FxUniforms, style?: HoseStyle, materials?: MaterialLibrary) {
     const MAX_OUT = (this.maxOut = (this.maxIn = style?.points ?? MAX_IN) * SUB);
+    this.stride = style?.stride ?? STRIDE;
+    this.lit = style?.lit === true;
+    this.lineStride = this.stride >= 7 ? 6 : 5;
     this.pos = new Float32Array(MAX_OUT * 2 * 3);
     this.strip = new Float32Array(MAX_OUT * 2 * 4);
     this.index = new Uint16Array(MAX_OUT * 6);
-    this.line = new Float32Array(MAX_OUT * 5);
+    this.line = new Float32Array(MAX_OUT * this.lineStride);
     this.width = style?.width ?? hoseWidth;
     const g = this.geometry;
     g.setAttribute('position', new THREE.BufferAttribute(this.pos, 3).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('aS', new THREE.BufferAttribute(this.strip, 4).setUsage(THREE.DynamicDrawUsage));
+    if (this.lit) {
+      this.endBuf = new Float32Array(MAX_OUT * 2 * 2);
+      this.sideBuf = new Float32Array(MAX_OUT * 2 * 3);
+      this.arcLen = new Float32Array(MAX_OUT);
+      g.setAttribute('aEnd', new THREE.BufferAttribute(this.endBuf, 2).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('aSide', new THREE.BufferAttribute(this.sideBuf, 3).setUsage(THREE.DynamicDrawUsage));
+    } else {
+      this.endBuf = null;
+      this.sideBuf = null;
+      this.arcLen = null;
+    }
     g.setIndex(new THREE.BufferAttribute(this.index, 1).setUsage(THREE.DynamicDrawUsage));
     g.setDrawRange(0, 0);
-    const material = new THREE.ShaderMaterial({
-      vertexShader: VERT,
-      fragmentShader: style?.fragment ?? FRAG,
-      uniforms: style ? { ...uniforms, ...style.uniforms } : {
-        ...uniforms,
-        uRed: { value: new THREE.Vector3(FIRE.red.r, FIRE.red.g, FIRE.red.b) },
-        uOrange: { value: new THREE.Vector3(FIRE.orange.r, FIRE.orange.g, FIRE.orange.b).multiplyScalar(1.3) },
-        uAmber: { value: new THREE.Vector3(FIRE.amber.r, FIRE.amber.g, FIRE.amber.b).multiplyScalar(1.5) },
-        uYellow: { value: new THREE.Vector3(FIRE.yellow.r, FIRE.yellow.g, FIRE.yellow.b) },
-      },
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.CustomBlending,
-      blendEquation: THREE.AddEquation,
-      blendSrc: THREE.OneFactor,
-      blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
+
+    let material: THREE.Material;
+    if (this.lit) {
+      const std = new THREE.MeshStandardMaterial({
+        name: style!.name,
+        roughness: 0.14,
+        metalness: 0,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const own = style!.uniforms;
+      std.onBeforeCompile = shader => {
+        Object.assign(shader.uniforms, uniforms, own);
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', `#include <common>\n${BLOOD_VERT_PARS}`)
+          .replace('#include <beginnormal_vertex>', BLOOD_VERT_NORMAL)
+          .replace('#include <begin_vertex>', BLOOD_VERT_POS);
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <map_pars_fragment>', `#include <map_pars_fragment>\n${BLOOD_FRAG_PARS}`)
+          .replace('#include <map_fragment>', BLOOD_FRAG_COVER)
+          .replace('#include <normal_fragment_maps>', BLOOD_FRAG_NORMAL)
+          .replace('#include <lights_fragment_end>', BLOOD_FRAG_LIGHT)
+          .replace('#include <tonemapping_fragment>', BLOOD_FRAG_LIMIT);
+      };
+      material = materials?.patch(std) ?? std;
+    } else {
+      material = new THREE.ShaderMaterial({
+        vertexShader: VERT,
+        fragmentShader: style?.fragment ?? FRAG,
+        uniforms: style ? { ...uniforms, ...style.uniforms } : {
+          ...uniforms,
+          uRed: { value: new THREE.Vector3(FIRE.red.r, FIRE.red.g, FIRE.red.b) },
+          uOrange: { value: new THREE.Vector3(FIRE.orange.r, FIRE.orange.g, FIRE.orange.b).multiplyScalar(1.3) },
+          uAmber: { value: new THREE.Vector3(FIRE.amber.r, FIRE.amber.g, FIRE.amber.b).multiplyScalar(1.5) },
+          uYellow: { value: new THREE.Vector3(FIRE.yellow.r, FIRE.yellow.g, FIRE.yellow.b) },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.CustomBlending,
+        blendEquation: THREE.AddEquation,
+        blendSrc: THREE.OneFactor,
+        blendDst: THREE.OneMinusSrcAlphaFactor,
+      });
+    }
+
     const mesh = (this.mesh = new THREE.Mesh(g, material));
     mesh.frustumCulled = false;
     mesh.visible = false;
+    mesh.receiveShadow = this.lit;
     mesh.renderOrder = ORDER.hose;
     mesh.name = style?.name ?? 'fx.hose';
+    if (this.lit) {
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+    }
     scene.add(mesh);
   }
 
-  /** Rebuilds the ribbon from `chain` (see FxSystem.hose), facing `eye`. */
+  /** Rebuilds the ribbon from `chain` (see FxSystem.hose / FxSystem.bloodHose), facing `eye`. */
   draw(chain: Float32Array, count: number, eye: THREE.Vector3): void {
     const n = Math.min(count, this.maxIn);
+    const st = this.stride;
     let verts = 0;
     let tris = 0;
     let s = 0;
     while (s < n) {
       let e = s + 1;
-      while (e < n && chain[e * STRIDE + 5]! === 0) e++;
+      while (e < n && chain[e * st + 5]! === 0) e++;
       if (e - s >= 2) {
-        const look = Math.floor(chain[s * STRIDE + 4]! / LOOK_STEP);
+        const look = this.lit ? 0 : Math.floor(chain[s * st + 4]! / LOOK_STEP);
         const m = this.resample(chain, s, e);
         const r = this.ribbon(m, verts, tris, eye, look);
         verts = r[0];
@@ -297,6 +513,16 @@ export class HoseLayer {
     sa.clearUpdateRanges();
     sa.addUpdateRange(0, verts * 4);
     sa.needsUpdate = true;
+    if (this.lit) {
+      const ea = g.getAttribute('aEnd') as THREE.BufferAttribute;
+      const xa = g.getAttribute('aSide') as THREE.BufferAttribute;
+      ea.clearUpdateRanges();
+      ea.addUpdateRange(0, verts * 2);
+      ea.needsUpdate = true;
+      xa.clearUpdateRanges();
+      xa.addUpdateRange(0, verts * 3);
+      xa.needsUpdate = true;
+    }
     const ia = g.index!;
     ia.clearUpdateRanges();
     ia.addUpdateRange(0, tris * 3);
@@ -306,26 +532,33 @@ export class HoseLayer {
   /** One strand, chain points s..e-1, through Catmull-Rom into `line`. Returns its point count. */
   private resample(chain: Float32Array, s: number, e: number): number {
     const L = this.line;
+    const st = this.stride;
+    const ls = this.lineStride;
+    const hasPush = st >= 7;
     let m = 0;
-    const at = (i: number, k: number) => chain[Math.min(Math.max(i, s), e - 1) * STRIDE + k]!;
-    const ser = (i: number) => at(i, 4) % LOOK_STEP;
+    const at = (i: number, k: number) => chain[Math.min(Math.max(i, s), e - 1) * st + k]!;
+    const ser = (i: number) => (this.lit ? at(i, 4) : at(i, 4) % LOOK_STEP);
     for (let i = s; i < e - 1; i++) {
       const s0 = ser(i);
       const s1 = ser(i + 1);
+      const p0 = hasPush ? at(i, 6) : 0;
+      const p1 = hasPush ? at(i + 1, 6) : 0;
       for (let j = 0; j < SUB; j++) {
         const t = j / SUB;
-        const o = m * 5;
-        if (o + 5 > L.length) return m;
+        const o = m * ls;
+        if (o + ls > L.length) return m;
         for (let k = 0; k < 3; k++) L[o + k] = cr(at(i - 1, k), at(i, k), at(i + 1, k), at(i + 2, k), t);
         L[o + 3] = at(i, 3) + (at(i + 1, 3) - at(i, 3)) * t;
         L[o + 4] = s0 + (s1 - s0) * t;
+        if (hasPush) L[o + 5] = p0 + (p1 - p0) * t;
         m++;
       }
     }
-    const o = m * 5;
-    if (o + 5 <= L.length) {
+    const o = m * ls;
+    if (o + ls <= L.length) {
       for (let k = 0; k < 4; k++) L[o + k] = at(e - 1, k);
       L[o + 4] = ser(e - 1);
+      if (hasPush) L[o + 5] = at(e - 1, 6);
       m++;
     }
     return m;
@@ -335,16 +568,32 @@ export class HoseLayer {
 
   private ribbon(m: number, verts: number, tris: number, eye: THREE.Vector3, look: number): [number, number] {
     const L = this.line;
+    const ls = this.lineStride;
     const P = this.pos;
     const S = this.strip;
+    const E = this.endBuf;
+    const X = this.sideBuf;
+    const arc = this.arcLen;
     const I = this.index;
     const first = verts;
     const MAX_OUT = this.maxOut;
+    let totalLen = 0;
+    let isWoundStart = false;
+    if (this.lit && arc) {
+      arc[0] = 0;
+      isWoundStart = L[3]! < 0.015;
+      for (let i = 1; i < m; i++) {
+        const a = (i - 1) * ls;
+        const b = i * ls;
+        totalLen += Math.hypot(L[b]! - L[a]!, L[b + 1]! - L[a + 1]!, L[b + 2]! - L[a + 2]!);
+        arc[i] = totalLen;
+      }
+    }
     for (let i = 0; i < m && verts + 2 <= MAX_OUT * 2; i++) {
-      const o = i * 5;
+      const o = i * ls;
       _p.set(L[o]!, L[o + 1]!, L[o + 2]!);
-      const a = Math.max(0, i - 1) * 5;
-      const b = Math.min(m - 1, i + 1) * 5;
+      const a = Math.max(0, i - 1) * ls;
+      const b = Math.min(m - 1, i + 1) * ls;
       _t.set(L[b]! - L[a]!, L[b + 1]! - L[a + 1]!, L[b + 2]! - L[a + 2]!);
       _e.subVectors(eye, _p);
       _s.crossVectors(_t, _e);
@@ -352,9 +601,32 @@ export class HoseLayer {
       if (len < 1e-6) _s.set(0, 1, 0);
       else _s.multiplyScalar(1 / len);
       const age = L[o + 3]!;
-      // The open end tapers off instead of stopping square.
-      const tip = i === m - 1 ? 0.35 : 1;
-      const w = this.width(age, look) * 0.5 * tip;
+      let w: number;
+      let dStart = 1;
+      let dEnd = 1;
+      if (this.lit && arc) {
+        const distStart = arc[i]!;
+        const distEnd = totalLen - distStart;
+        const push = ls >= 6 ? L[o + 5]! : 1;
+        if (push < 0) {
+          // Pour stream / hanging bead / falling drop: exact physical diameter in metres (`-push`), no arterial taper.
+          w = -push * 0.5;
+          const camDist = _e.length();
+          w = Math.max(w, camDist * 0.00055);
+          const capR = Math.max(Math.min(w * 1.15, totalLen * 0.49), 1e-4);
+          dStart = distStart / capR;
+          dEnd = distEnd / capR;
+        } else {
+          w = this.width(age, push) * 0.5 * bloodEndTaper(distStart, distEnd, isWoundStart);
+          const capR = Math.max(Math.min(w, totalLen * 0.45), 1e-4);
+          dStart = distStart / capR;
+          dEnd = distEnd / capR;
+        }
+      } else {
+        // The open end tapers off instead of stopping square.
+        const tip = i === m - 1 ? 0.35 : 1;
+        w = this.width(age, look) * 0.5 * tip;
+      }
       for (let side = -1; side <= 1; side += 2) {
         _q.copy(_p).addScaledVector(_s, w * side);
         P[verts * 3] = _q.x;
@@ -363,7 +635,14 @@ export class HoseLayer {
         S[verts * 4] = side;
         S[verts * 4 + 1] = L[o + 4]!;
         S[verts * 4 + 2] = age;
-        S[verts * 4 + 3] = look;
+        S[verts * 4 + 3] = this.lit ? w : look;
+        if (this.lit && E && X) {
+          E[verts * 2] = dStart;
+          E[verts * 2 + 1] = dEnd;
+          X[verts * 3] = _s.x;
+          X[verts * 3 + 1] = _s.y;
+          X[verts * 3 + 2] = _s.z;
+        }
         verts++;
       }
     }

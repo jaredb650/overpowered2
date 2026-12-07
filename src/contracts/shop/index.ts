@@ -58,7 +58,7 @@ export class CrucibleShop {
   init(): void {
     const { events } = this.ctx;
     events.on('enemy:killed', e => {
-      if (paysFor(e.damage.source) && !this.ctx.coop?.world?.notMine(e.enemy)) this.earn(killPayIn(ACTIVE.def.id, e.headshot) + (e.enemy.isBoss ? BOSS_PAY : 0));
+      if (paysFor(e.damage.source) && !this.ctx.coop?.world?.notMine(e.enemy)) this.earn(killPayIn(ACTIVE.def.id, e.headshot, this.ctx.waves.wave) + (e.enemy.isBoss ? BOSS_PAY : 0));
     });
     events.on('wave:clear', e => {
       const pay = wavePayIn(ACTIVE.def.id, e.wave);

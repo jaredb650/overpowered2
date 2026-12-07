@@ -151,6 +151,32 @@ over the child cap. Props on the chain are cloned onto the limb, because a limb 
 
 None of these exist on skitters and drones, which is how gore and the enemies know not to ask.
 
+### On hands and knees: the `braced` posture (2026-12-06)
+
+`postures.ts` has a `braced` row and four numbers any scripted shape (`Postures.script`, an execution's victim keys) can
+carry. All are 0 in every other row, so nothing else changed.
+
+- `fours` (0..1): down on his hands and knees. The animator (`HumanoidAnimator.plant`) puts each wrist on the floor under
+  its shoulder (0.008 body heights wide, 0.022 forward), a palm's thickness up (`PALM_DROP` 0.015), turns the hand palm
+  down and flat, fingers forward and 0.22 rad in (`palmDown`, from the hand bone's own rest frame), elbows back. The hand
+  is pinned the moment `fours` reaches 0.97 (`floorOn`) and holds still while the trunk moves over it; it steps again only
+  if the shoulder goes 0.07 body heights from over it, or `fours` falls under 0.5. The floor comes from `groundAt` (a
+  step under the hand counts; anything 0.35 m off is ignored). On all fours the pelvis tips 0.92 rad forward with the
+  back, and the neck stops lifting the eyes: it carries on from the back, laid level with the floor (`neckLevel`, read off
+  the chest's own up: Euler angles flip as the chest passes level), and the head hangs from it by `head`.
+- Every body fits itself: the back bends until the shoulders sit 0.95 of an arm's length from the pinned palms (elbows
+  about 20 to 50 degrees), and the hips settle until the knees are 0.024 body heights over the floor (`fourFit`,
+  `fourSink`, slow integrators fitted only once the hands have landed). One posture serves a Trooper, a Warden and a
+  long-armed Stalker.
+- `breath` (1: out of breath; more is panic): the back and shoulders heave 2.1 times a second (`heave`: bend and hips).
+- `quake` (1: a hard shiver of fear): the shake in the trunk itself, hips, back, shoulders and head, on two beating rates
+  (`shiver`). A planted hand does not shake (`tremble` leaves it): its arm shakes over it.
+- `turn`: radians the head is turned to his left.
+- `anim.fours` and `anim.plantAt(side, out)` (the pinned palm, world) are public: executions measure `handsPlanted` with them.
+- `braced.test.ts` holds it on seven bodies: palms within 0.02 cm of the floor, sliding under 0.1 cm, shoulders within
+  12 cm of over the palms, elbows 20 to 56 degrees, back 78 to 87 degrees from upright, neck level within 0.1 degree,
+  knees 3.5 to 4.7 cm over the floor, the chest heaving 2 to 3 cm, and no trunk bone still for more than 0.07 s.
+
 ### Getting up
 
 `getUp.ts` is two clips, keys on a 1.85 m body: hips, spine, ankles, wrists. IK does the rest, so one clip fits every humanoid and a missing limb just is not solved. Lead side is mirrored at random.
@@ -254,7 +280,7 @@ own line, never by a noise read at the pixel: skin, flesh and far wall are at di
 | Call | What it does |
 |---|---|
 | `stripLimb(bone, worldPoint, half, depth = OpenDepth.toBone, char = 0)` | A band round the limb segment `bone` (upper arm, forearm, thigh or shin), centred as near the point as the segment allows (never within a tenth of its length of a joint) and `half` metres either side. On any other bone it is a patch of that size |
-| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through |
+| `boreThrough(bone, worldPoint, worldDir, radius, char = 0, depth = OpenDepth.through, ragged = 0.6)` | A tunnel along the round's direction, from 14 cm outside the point (stage 2b; it was 6: gear baked into the skin, a Trooper's pack, stands proud of the hit capsule) right through. `depth` over 1 (to 2) makes its wall steeper, so it is open nearly to its edge; `ragged` 0 a clean edge to 1 torn (2026-12-05, for a scripted tunnel through a head: `docs/notes/gore.md`, "Breaks dealt by hand") |
 | `openPatch(bone, worldPoint, radius, depth = OpenDepth.toMuscle, char = 0)` | A bite at a point on the skin. Call it again from inside to widen or deepen it |
 | `setBurnOpen(0..1)`, `burnOpen` | Fire's driver, above |
 | `setBurnOrigin(bone, worldPoint)` | Where the fire caught; called again (stage 3a), another place it eats in from: up to `BURN_PLAIN` (3) more, 28 cm apart, each opening on its own clock from when it caught (`burnPoints` counts them) |
@@ -425,6 +451,9 @@ severing and what a maimed enemy does are untouched (`src/enemies/wear.test.ts` 
 - **What it is not.** The skin is not removed: there is no hole to see into, and the modelled interior is not shown (that
   stays for wounds). A worn limb is as thick as a whole one. Corpses keep the wear they died with but a corpse's own limb
   health (`GoreTuning.corpseLimbHealth`) does not add to it. Titans and other machines do not wear.
+- **Not the katana** (owner, 2026-12-06): `wearScaleOf` is 0 for every katana move, so its hits wear nothing; the blade's
+  `cut` look (long slanting tears) hid its carved gashes. Other blades still wear. `docs/notes/gore.md`, "No coat of blood
+  from the katana".
 - **Switch:** `?wear=0`, or the lab's "Wear on limbs" row (`DevFlags.wear`): nothing is told to the skin.
 - **Cost.** No extra draw and no new program. 20 Troopers at 5 to 13 m, dpr 2, a GPU sync a frame, best of 8 rounds of 30
   (`tools/scripts/wear-cost.mjs`): 1.33 to 1.46 ms with one graze each and no wear, 1.27 to 1.35 ms with every region worn to

@@ -87,6 +87,8 @@ export class Soldier {
   readonly route = new Route();
   readonly dest = new THREE.Vector3();
   spot: CoverSpot | null = null;
+  /** Overtime staggered order: destination cover spot held until `depart()` starts moving, keeping current `spot` active while waiting. */
+  pendingSpot: CoverSpot | null = null;
   /** An order waiting to be walked. Orders reach men a beat apart, so a team never moves as one body. */
   hasOrder = false;
   orderAt = 0;
@@ -124,10 +126,20 @@ export class Soldier {
   reloadUntil = 0;
   /** Last round he sent, which is how the squad knows it has fire on the threat. */
   firedAt = -99;
+  /** Overtime cover discipline: bursts fired from current spot (shift after TACTICS.burstsPerSpot) and time left cover. */
+  burstsAtSpot = 0;
+  outOfCoverSince = -1;
   /** Holding fire and keeping quiet until the squad springs. */
   silent = false;
   /** When he next gets a fresh place to run to in a rush. */
   rushAt = 0;
+  /** The hose he faces this morale tick (fireFear.ts): 0 none, 1 the flamethrower, 2 with thermite. */
+  fireLevel: 0 | 1 | 2 = 0;
+  /** When he may next back away from the hose, and next beg not to go near it. */
+  fireBackAt = 0;
+  fireBegAt = -99;
+  /** His current order came from his squad's own planning (not stealth, the Commander or a mission): fear may change it. */
+  squadOrder = false;
 
   grenades = 0;
   flashes = 0;
@@ -147,6 +159,8 @@ export class Soldier {
   collared = false;
   /** In cuffs, waiting for the drone or on its line. Nothing he does is his own any more. See airlift.ts. */
   cuffed = false;
+  /** An execution is playing on him (enemies/outpost/executions): its id. His brain, wound clock and morale leave him be. */
+  executing: string | null = null;
   /** Already questioned. A man has one chance to talk. */
   questioned = false;
   /** Running (flight.ts): since when (-1 until he starts), last plan, a breather at the end of a run, a player on him since. */
@@ -209,6 +223,8 @@ export class Soldier {
   aidStage: AidStage = 'none';
   aidUntil = 0;
   aidStalls = 0;
+  /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
+  bounty: number | null = null;
 
   /** Back to a blank man for the pool. */
   clear(): void {
@@ -236,6 +252,7 @@ export class Soldier {
     this.task = 'hold';
     this.route.clear();
     this.spot = null;
+    this.pendingSpot = null;
     this.hasOrder = false;
     this.orderAt = 0;
     this.orderPriority = 0;
@@ -255,8 +272,14 @@ export class Soldier {
     this.mag = this.reserve = 0;
     this.reloadUntil = 0;
     this.firedAt = -99;
+    this.burstsAtSpot = 0;
+    this.outOfCoverSince = -1;
     this.silent = false;
     this.rushAt = 0;
+    this.fireLevel = 0;
+    this.fireBackAt = 0;
+    this.fireBegAt = -99;
+    this.squadOrder = false;
     this.grenades = this.flashes = 0;
     this.throwKind = null;
     this.throwCalled = false;
@@ -264,6 +287,7 @@ export class Soldier {
     this.surrendered = this.released = false;
     this.surrenderedAt = 0;
     this.collared = this.cuffed = false;
+    this.executing = null;
     this.questioned = this.refused = false;
     this.fledAt = this.caughtSince = -1;
     this.plannedAt = -99;
@@ -288,6 +312,7 @@ export class Soldier {
     this.reloadSince = this.spokeAt = -99;
     this.recruitAt = -1;
     this.foe = null;
+    this.bounty = null;
   }
 
   get callsign(): string {
@@ -301,7 +326,7 @@ export class Soldier {
 
   /** Still takes orders. */
   get fighting(): boolean {
-    return this.fate === 'none' && !this.downed;
+    return this.fate === 'none' && !this.downed && this.executing === null;
   }
 
   get isLeader(): boolean {

@@ -37,6 +37,21 @@ const PUFF_FAR_MOST = 1.3;
 const PUFF_MIN_PX = 9;
 /** Room around the strand for the antialiased edge. */
 const PAD = 1.4;
+/** World half-width (m) at or below which a strand uses the cheap fine-speck path (no wobble, no wet glint). */
+export const FINE_HALF_MAX = 0.0045;
+/** World half-width (m) at which fat-drop wobble and wet glint reach full strength. */
+export const FAT_HALF_FULL = 0.02;
+
+export type StrandShape = 'round' | 'teardrop' | 'beaded' | 'satellite';
+
+/** Picks one of four droplet/strand shapes deterministically from a strand's seed (`aF.w` in 0..1). */
+export function strandShape(seed: number): StrandShape {
+  const s = seed - Math.floor(seed);
+  if (s < 0.25) return 'round';
+  if (s < 0.5) return 'teardrop';
+  if (s < 0.75) return 'beaded';
+  return 'satellite';
+}
 
 const VERT_PARS = /* glsl */ `
 attribute vec4 aP;
@@ -59,7 +74,20 @@ bool bPuff = bMist && aC.z < -0.5 && aC.z > -1.5;
 bool bCloud = bPuff || bSplash;
 vec3 bGravity = vec3(0.0, aF.x, 0.0);
 float bU = position.y;
-float bTime = bMist ? min(bAge, aF.z) : clamp(bAge - bU * aC.z, 0.0, aF.z);
+float bFatness = bMist ? 0.0 : clamp((aC.y - ${FINE_HALF_MAX.toFixed(4)}) / ${(FAT_HALF_FULL - FINE_HALF_MAX).toFixed(4)}, 0.0, 1.0);
+bool bFine = !bMist && aC.y <= ${FINE_HALF_MAX.toFixed(4)};
+float bSeedFrac = fract(aF.w);
+float bShape = floor(bSeedFrac * 4.0);
+float bSub = fract(bSeedFrac * 4.0);
+float bTrail = aC.z;
+if (!bMist) {
+  if (bFine) bTrail = min(aC.z, 0.015);
+  else if (bShape < 0.5) bTrail = 0.0;
+  else if (bShape < 1.5) bTrail = clamp(aC.z * (0.30 + 0.14 * bSub), 0.012, 0.034);
+  else if (bShape < 2.5) bTrail = clamp(aC.z * (0.50 + 0.22 * bSub), 0.022, 0.062);
+  else bTrail = clamp(aC.z * (0.44 + 0.18 * bSub), 0.018, 0.052);
+}
+float bTime = bMist ? min(bAge, aF.z) : clamp(bAge - bU * bTrail, 0.0, aF.z);
 vec3 bVel;
 vec3 bPos = dragged(aP.xyz, aV.xyz, bGravity, aF.y, bTime, bVel);
 
@@ -75,6 +103,16 @@ float bFloor = uPixelWorld * bDepth * uMinPx;
 float bHalf = aC.y;
 float bK = clamp(bAge / max(aV.w, 0.001), 0.0, 1.0);
 float bOpacity = abs(aC.w);
+float bLenStretch = 1.0;
+if (!bMist) {
+  // Fat drops squash and stretch ±11-15% in flight on a short sine by age and seed; fine specks stay static.
+  float bWobble = bFatness > 0.01 ? sin(bAge * (26.0 + bSub * 14.0) + aF.w * 6.283185) * (0.11 + 0.04 * bSub) * bFatness * (1.0 - bK * 0.4) : 0.0;
+  bHalf *= 1.0 + bWobble;
+  bLenStretch = 1.0 / (1.0 + bWobble);
+  if (!bFine && bShape < 0.5 && bAge > aF.z) {
+    bHalf *= max(1.0 - (bAge - aF.z) / max(aC.z, 0.018), 0.0);
+  }
+}
 // Small bullet hits get a distance boost so they read at range; already-huge gib clouds keep true world scale.
 float bFarScale = 1.0 + clamp((bDepth - ${PUFF_FAR_FROM.toFixed(1)}) * ${PUFF_FAR_GAIN.toFixed(3)}, 0.0, ${PUFF_FAR_MOST.toFixed(2)}) * clamp(0.55 / max(aC.y, 0.2), 0.18, 1.0);
 if (bSplash) {
@@ -96,7 +134,7 @@ if (bSplash) {
 }
 // Thinner than the pixel floor it gets paler, not fatter: a far spurt stays fine instead of turning to confetti.
 float bWidth = max(bHalf, bCloud ? uPixelWorld * bDepth * ${PUFF_MIN_PX.toFixed(1)} : bFloor);
-if (!bCloud) bOpacity *= sqrt(bHalf / bWidth);
+if (!bCloud) bOpacity *= sqrt(bHalf / max(bWidth, 1e-6));
 
 vec3 objectNormal = bToEye;
 `;
@@ -136,9 +174,21 @@ if (bSplash) {
 } else if (bMist) {
   // Moderate elongation (max ~2.1x) so splatter droplets read as teardrops, never flat paint stripes.
   transformed += bAlong * (bU * 2.0 - 1.0) * bWidth * (1.05 + min(bSpeed * 0.09, 1.05));
+} else if (!bFine) {
+  // Screen-aligned flight axis keeps round drops plump head-on and gives teardrops/satellites clean separation.
+  vec3 bScreenAlong = cross(bToEye, bSide);
+  if (bShape < 0.5) {
+    transformed = bPos + bSide * (position.x * bWidth * ${PAD.toFixed(2)}) + bScreenAlong * ((1.0 - bU * 2.0) * bWidth * (1.06 + 0.24 * bSub) * bLenStretch * ${PAD.toFixed(2)});
+  } else if (bShape < 1.5) {
+    transformed += bScreenAlong * ((0.5 - bU) * bWidth * 1.45 * bLenStretch);
+  } else if (bShape < 2.5) {
+    transformed += bScreenAlong * ((0.5 - bU) * bWidth * 1.05 * bLenStretch);
+  } else {
+    transformed += bScreenAlong * ((0.5 - bU) * bWidth * 2.30 * bLenStretch);
+  }
 }
 vStrand = vec4(bCloud ? position.x : position.x * ${PAD.toFixed(2)}, bU, bSplash ? -3.0 : bPuff ? -2.0 : bMist ? -1.0 : aC.z * length(aV.xyz) / max(aC.y * 7.0, 0.01), aF.w);
-vLook = vec4(aC.x, bOpacity, bK, bShear);
+vLook = vec4(aC.x, bOpacity, bK, bMist ? bShear : bFatness);
 vSide = mat3(viewMatrix) * bSide;
 `;
 
@@ -201,6 +251,9 @@ float bHalf = 1.0;
 float bAlpha;
 float bCore = 0.0;
 float bLiquid = 0.0;
+float bDomeY = 0.0;
+float bHeadGlintMask = 0.0;
+vec3 bGlint = vec3(0.0);
 if (vStrand.z < -2.5) {
   // Sharp liquid blood splash web & tendrils: sparse, razor-crisp gnarled branching filaments with wide open
   // air gaps between whips, pinching via surface tension into scattered crisp droplets and flecks.
@@ -322,25 +375,90 @@ if (vStrand.z < -2.5) {
   bAlpha = clamp(max(drops * 0.96, wake), 0.0, 1.0) * smoothstep(0.0, 0.45, rem);
   bCore = clamp(drops * 0.78 + wake * 0.42, 0.0, 1.0);
 } else {
-  float beads = max(vStrand.z, 1.0);
-  // The head is a round cap about as long as the strand is wide.
-  float cap = sqrt(clamp(bU * beads * 1.6, 0.0, 1.0));
-  float taper = pow(max(1.0 - bU, 0.0001), 0.8);
-  // Surface tension breaks the tail into beads and leaves the head whole.
-  float x = bU * beads + bSeed * 13.0;
-  float wave = 0.5 + 0.5 * sin(x * 6.2831 + 2.4 * sin(x * 2.3 + bSeed * 6.0));
-  float pinch = mix(1.0, smoothstep(0.2, 0.62, wave), smoothstep(0.12, 0.6, bU));
-  bHalf = max(cap * taper * pinch, 0.001);
+  // Strand branch: cheap fine-speck path (vLook.w < 0.01) or 4 distinct shapes picked from seed.
+  float bFat = vLook.w;
   float edge = max(fwidth(bAcross), 0.001);
-  bAlpha = clamp((bHalf - abs(bAcross)) / edge + 0.5, 0.0, 1.0);
+  if (bFat < 0.01) {
+    // Cheap fine-speck path: simple crisp oval/streak, no trig waves, no normal roll, no wet glint.
+    float cap = sqrt(clamp(bU * 4.5, 0.0, 1.0));
+    float taper = (1.0 - bU) * (1.0 + 0.25 * bU);
+    bHalf = max(cap * taper, 0.001);
+    bAlpha = clamp((bHalf - abs(bAcross)) / edge + 0.5, 0.0, 1.0);
+  } else {
+    float bSeedFrac = fract(bSeed);
+    float bShape = floor(bSeedFrac * 4.0);
+    float bSub = fract(bSeedFrac * 4.0);
+    if (bShape < 0.5) {
+      // Shape 0: round / slightly-ovoid drop with no tail.
+      float uy = (bU * 2.0 - 1.0) * ${PAD.toFixed(2)};
+      float r = length(vec2(bAcross, uy));
+      float rEdge = max(fwidth(r), 0.001);
+      bAlpha = clamp((1.0 - r) / rEdge + 0.5, 0.0, 1.0);
+      bHalf = sqrt(max(1.0 - uy * uy, 0.02));
+      bDomeY = clamp(-uy, -1.0, 1.0);
+      bHeadGlintMask = 1.0;
+    } else if (bShape < 1.5) {
+      // Shape 1: teardrop with plump rounded head and short tapering tail.
+      float cap = sqrt(clamp(bU * 5.2, 0.0, 1.0));
+      float t = 1.0 - bU;
+      float taper = t * (0.45 + 0.55 * t);
+      bHalf = max(cap * taper, 0.001);
+      bAlpha = clamp((bHalf - abs(bAcross)) / edge + 0.5, 0.0, 1.0);
+      bDomeY = clamp(1.0 - bU * 3.8, -0.75, 1.0);
+      bHeadGlintMask = smoothstep(0.68, 0.14, bU);
+    } else if (bShape < 2.5) {
+      // Shape 2: beaded strand (2 to 4 organic surface-tension beads decaying from plump head to trailing droplets).
+      float nBeads = 2.0 + floor(bSub * 3.0);
+      float uWarp = clamp(bU + sin(bU * 6.283185 + bSub * 6.283185) * 0.045, 0.0, 0.999);
+      float phase = uWarp * nBeads;
+      float beadIdx = floor(phase);
+      float cell = fract(phase);
+      float beadCenter = 0.46 + 0.08 * sin(beadIdx * 2.7 + bSub * 6.28);
+      float beadSpan = mix(0.46, 0.34, beadIdx / max(nBeads - 1.0, 1.0));
+      float dCell = (cell - beadCenter) / beadSpan;
+      float lobe = sqrt(max(0.0, 1.0 - dCell * dCell));
+      float taper = 1.0 - bU * 0.62;
+      float neck = mix(0.11, 0.0, smoothstep(0.08, 0.62, bU)) * (1.0 - smoothstep(0.12, 0.45, vLook.z));
+      float rawH = max(lobe * taper, neck * taper);
+      bHalf = max(rawH, 0.001);
+      bAlpha = rawH > 0.002 ? clamp((rawH - abs(bAcross)) / edge + 0.5, 0.0, 1.0) : 0.0;
+      bDomeY = clamp(-dCell, -0.92, 0.92);
+      bHeadGlintMask = smoothstep(0.18, 0.68, lobe) * (1.0 - bU * 0.35);
+    } else {
+      // Shape 3: plump leading drop with a smaller trailing satellite droplet behind an open gap.
+      float mT = (bU - 0.24) / 0.24;
+      float mIn = max(0.0, 1.0 - mT * mT);
+      float mainH = sqrt(mIn) * (1.0 - 0.12 * clamp(bU / 0.48, 0.0, 1.0));
+      float satR = 0.44 + 0.20 * bSub;
+      float satPos = 0.78 + 0.06 * bSub;
+      float sT = (bU - satPos) / 0.14;
+      float sIn = max(0.0, 1.0 - sT * sT);
+      float satH = satR * sqrt(sIn);
+      float bridge = (bU > 0.45 && bU < satPos - 0.13) ? 0.055 * (1.0 - smoothstep(0.04, 0.20, vLook.z)) : 0.0;
+      float rawH = max(max(mainH, satH), bridge);
+      bAlpha = rawH > 0.002 ? clamp((rawH - abs(bAcross)) / edge + 0.5, 0.0, 1.0) : 0.0;
+      bHalf = max(rawH, 0.001);
+      bDomeY = bU < 0.55 ? clamp(-mT, -1.0, 1.0) : clamp(-sT, -1.0, 1.0);
+      bHeadGlintMask = bU < 0.55 ? smoothstep(0.05, 0.4, mIn) : 0.78 * smoothstep(0.05, 0.4, sIn);
+    }
+  }
 }
 bAlpha *= vLook.y;
 if (bAlpha < 0.008) discard;
-vec3 bTint = mix(uVenous, uArterial, vLook.x);
+float bTone = vLook.x;
+if (vStrand.z >= 0.0) {
+  bTone = clamp(bTone + (fract(bSeed * 17.31) - 0.5) * 0.08, 0.0, 1.0);
+}
+vec3 bTint = mix(uVenous, uArterial, bTone);
 // Deep glossy dark crimson liquid tendrils vs velvety dark-oxblood billowing aerosol mist — never neon cherry red.
 if (vStrand.z < -2.5) bTint *= mix(1.04, 0.42, smoothstep(0.16, 0.88, bCore));
 else if (vStrand.z < -1.5) bTint = (bTint + vec3(0.012, 0.0042, 0.0046)) * mix(uPuffEdge, uPuffCore, smoothstep(0.10, 0.88, bCore)) * mix(uPuffRim, 1.0, smoothstep(0.0, 0.22, bAlpha));
 else if (vStrand.z < 0.0) bTint *= mix(1.16, 0.50, smoothstep(0.15, 0.85, bCore));
+else if (vLook.w > 0.01) {
+  // Optical depth in liquid fat drops: thicker center is deeper black-red, thin curved edge transmits slightly richer red.
+  float bEdgeFrac = clamp(abs(bAcross) / max(bHalf, 0.001), 0.0, 1.0);
+  bTint *= mix(0.84, 1.16, bEdgeFrac * bEdgeFrac * vLook.w);
+}
 diffuseColor = vec4(vec3(1.0), bAlpha);
 `;
 
@@ -358,25 +476,49 @@ const FRAG_LIGHT = /* glsl */ `
   else if (vStrand.z < -1.5) bLight = clamp(bLight, uPuffFloor, 0.72);
   else if (vStrand.z < 0.0) bLight = clamp(bLight, uPuffFloor * 0.90, 0.74);
   else bLight = max(bLight, 0.34);
+  if (vStrand.z >= 0.0) {
+    // Tight pale pinkish-white wet specular glint on lit medium/fat drops only; fine specks (vLook.w < 0.01) get none.
+    if (vLook.w > 0.05 && bHeadGlintMask > 0.01) {
+      vec3 bKeyDir = normalize(vec3(0.32, 0.68, 0.66));
+      float bNdotH = max(dot(normal, bKeyDir), 0.0);
+      float s2 = bNdotH * bNdotH;
+      float s4 = s2 * s2;
+      float s8 = s4 * s4;
+      float s16 = s8 * s8;
+      float s32 = s16 * s16;
+      float s64 = s32 * s32;
+      float s128 = s64 * s64;
+      float sceneSpec = clamp(dot(reflectedLight.directSpecular, vec3(0.2126, 0.7152, 0.0722)), 0.0, 0.6);
+      float glintAmt = (s128 * 0.85 + s64 * 0.48 + sceneSpec * s16 * 0.55) * clamp(bLight * 1.18, 0.0, 1.30) * smoothstep(0.05, 0.70, vLook.w) * bHeadGlintMask;
+      bGlint = min(vec3(1.0, 0.78, 0.80) * glintAmt * 0.72, vec3(0.64, 0.48, 0.50));
+    }
+    reflectedLight.directSpecular = vec3(0.0);
+    reflectedLight.indirectSpecular = vec3(0.0);
+  }
   reflectedLight.directDiffuse = vec3(0.0);
   reflectedLight.indirectDiffuse = bTint * bLight * uLift;
 }
 `;
 
-/** A strand is a thin cylinder seen side on; wet liquid splash webs tilt their normal across thickness ridges. */
+/** Medium/fat drops curve their normal across both axes as a 3D liquid dome; fine specks skip it. */
 const FRAG_NORMAL = /* glsl */ `
-if (vStrand.z >= 0.0) {
-  float bRoll = clamp(bAcross / bHalf, -1.0, 1.0);
-  normal = normalize(normalize(vSide) * bRoll + normal * sqrt(1.0 - bRoll * bRoll));
+if (vStrand.z >= 0.0 && vLook.w >= 0.01) {
+  vec3 bSideN = normalize(vSide);
+  vec3 bUpN = normalize(cross(normal, bSideN));
+  float bRoll = clamp(bAcross / max(bHalf, 0.001), -0.96, 0.96);
+  float bPitch = clamp(bDomeY * 0.72, -0.85, 0.85);
+  float bZ = sqrt(max(0.04, 1.0 - min(bRoll * bRoll + bPitch * bPitch, 0.96)));
+  normal = normalize(bSideN * bRoll + bUpN * bPitch + normal * bZ);
 } else if (vStrand.z < -2.5) {
   vec2 bGrad = vec2(dFdx(bLiquid), dFdy(bLiquid));
   normal = normalize(normal + vec3(bGrad * 2.0, 0.0));
 }
 `;
 
-/** Strands and clouds stay well under the bloom knee so blood reads as realistic deep oxblood/crimson, never neon. */
+/** Body colour stays well under the bloom knee so blood reads as realistic deep oxblood/crimson; tiny wet glint is added after the cap. */
 const FRAG_LIMIT = /* glsl */ `
 gl_FragColor.rgb = min(gl_FragColor.rgb, vStrand.z < -2.5 ? vec3(0.28, 0.045, 0.048) : vStrand.z < 0.0 ? vec3(0.27, 0.075, 0.080) : vec3(0.45, 0.08, 0.08));
+gl_FragColor.rgb += bGlint;
 #include <tonemapping_fragment>
 `;
 

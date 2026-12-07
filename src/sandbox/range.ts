@@ -1177,22 +1177,31 @@ const tests: Record<string, (r: Rig) => void> = {
     run(r, 0.4, 60);
     check('switches once it has landed', r.weapons.current === 'smg', r.weapons.current);
   },
-  'sword: guard parries early and blocks late'(r) {
+  'sword: guard blocks on hold and parries on left click'(r) {
     clean(r, 'sword');
-    const shot: ShotSpec = { damage: 10, source: 'trooper', team: 'enemy' };
     const from = new THREE.Vector3(0, 1.4, -20);
     const dir = new THREE.Vector3(0, 0, 1);
     const d = r.enemies.add(0, -20);
+    const shot: ShotSpec = { damage: 10, source: 'trooper', team: 'enemy', shooter: d };
     r.player.eye.y = 1.2;
-    // The press stabs; held past the stab, it guards.
+    // The press stabs; held past the stab, it raises an ordinary block (never auto-parries).
     r.input.simulate('aim', true);
     run(r, 0.35, 60);
     r.ctx.combat.fireRay(from, dir, shot);
-    check('parry takes no damage', r.player.damage.length === 0, r.player.damage.length);
-    check('parry sends it back on the crosshair', d.hits.length === 1 && d.hits[0]!.source === 'sword_deflect', d.hits.length);
-    run(r, 0.4, 60);
+    const earlyParries = d.hits.filter(h => h.source === 'sword_parry').length;
+    check('raising guard alone blocks without parrying', r.player.damage.length === 0 && earlyParries === 0, `${r.player.damage.length}/${earlyParries}`);
+    // Left click while holding right click opens the parry window and keeps guard up.
+    r.input.simulate('fire', true);
+    run(r, 1 / 60, 60);
+    r.input.simulate('fire', false);
     r.ctx.combat.fireRay(from, dir, shot);
-    check('late guard blocks', r.player.damage.length === 0 && d.hits.length === 1, `${r.player.damage.length}/${d.hits.length}`);
+    const parries = d.hits.filter(h => h.source === 'sword_parry').length;
+    check('click-in-guard parry sends it straight back at the shooter', r.player.damage.length === 0 && parries === 1, `${r.player.damage.length}/${parries}`);
+    // After the parry window closes, guard stays up as an ordinary block.
+    run(r, 0.35, 60);
+    r.ctx.combat.fireRay(from, dir, shot);
+    const afterParries = d.hits.filter(h => h.source === 'sword_parry').length;
+    check('after window closes, guard returns to block', r.player.damage.length === 0 && afterParries === 1, `${r.player.damage.length}/${afterParries}`);
     r.input.simulate('aim', false);
     run(r, 1, 60);
     r.ctx.combat.fireRay(from, dir, shot);

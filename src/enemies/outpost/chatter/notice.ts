@@ -41,6 +41,7 @@ import { DOING } from '../../../net/pose';
 import { CAST, type Personality } from './personality';
 import type { Conversations, Convo } from './conversations';
 import { SHOUT_RANGE } from './conversations';
+import { bladeNotShot } from '../../../weapons/bayonet';
 import { BLADE_SOURCES, KICK_SOURCES, KIT_SUBJECTS, NICK, countWord, kitOf, subjectOfSource, type Subject } from './kit';
 
 /** Metres within which a man notices what the player carries. */
@@ -129,6 +130,15 @@ const byPlayer = (source: string): boolean =>
   !!source && !(source in ROLE_OF) && source !== 'frag' && source !== 'bleed' && source !== 'hazard' && !ALLY_SOURCE.test(source);
 
 const NO_FLAGS: Record<string, boolean> = {};
+/** He has already killed with it: the first sighting is fear, not a joke (the sword's arc). */
+const BLOODED: Record<string, boolean> = { blooded: true };
+/**
+ * The absurd melee (owner, 2026-12-04: "you're either confused ('we have guns?') or entertained ... and then scared when he's
+ * actually fucking you up"). Seen before it has killed anyone, it is a joke; after `TURN_KILLS` kills with it, the men who
+ * laughed say they were wrong (`meleeTurn`), once a subject a match. Kills are counted by subject (`kills`).
+ */
+const MELEE_ARC: ReadonlySet<Subject> = new Set<Subject>(['sword', 'energyBlade', 'shovel', 'crowbar', 'cosh', 'knife']);
+export const TURN_KILLS = 2;
 const HEARD: Record<string, boolean> = { heard: true };
 const FINAL: Record<string, boolean> = { final: true };
 const MORE: Record<string, boolean> = { more: true };
@@ -147,6 +157,9 @@ export class Noticing {
   private readonly firstVisible = new Map<Subject, number>();
   /** Sounds already remarked on before anyone saw the gear. */
   private readonly heard = new Set<Subject>();
+  /** Absurd melee first seen before it had killed (a joke then), and those whose joke has since turned to fear. */
+  private readonly amused = new Set<Subject>();
+  private readonly turnedOn = new Set<Subject>();
   /** Voice Box recruits already shouted about, by uid. */
   private readonly turned = new Set<number>();
   /** When each subject was last fired or used by the host. */
@@ -175,7 +188,7 @@ export class Noticing {
 
   constructor(private readonly talk: Conversations, private readonly w: AiWorld) {
     const ev = w.ctx.events;
-    ev.on('weapon:fired', f => this.fired(f.weapon, f.suppressed === true, f.origin));
+    ev.on('weapon:fired', f => { if (!bladeNotShot(f)) this.fired(f.weapon, f.suppressed === true, f.origin); });
     // A heavy gun spinning up (Weapons.ts sends the spin-up as `whine`, from where the shooter stands).
     ev.on('weapon:loop', l => {
       if (l.on && (l.kind === 'whine' || l.kind === 'spin')) this.heardSound(HEARD_SPIN[l.weapon] ?? null, l.at);
@@ -209,6 +222,8 @@ export class Noticing {
     this.firstVisible.clear();
     this.heard.clear();
     this.turned.clear();
+    this.amused.clear();
+    this.turnedOn.clear();
     this.usedAt.clear();
     for (const b of this.bodies) {
       b.live = false;
@@ -409,6 +424,8 @@ export class Noticing {
       if (this.known.has(sub)) continue;
       // The energy blade is a correction to the sword, so the sword is said first.
       if (sub === 'energyBlade' && !this.known.has('sword')) continue;
+      // Thermite is a correction to the flamethrower ("Correction: that's thermite."), so the flamethrower is said first.
+      if (sub === 'thermite' && !this.known.has('flamer')) continue;
       if (!this.firstVisible.has(sub)) this.firstVisible.set(sub, now);
       const switched = b.from !== null && sub === b.main;
       if (this.first(o, sub, a, switched)) {
@@ -433,11 +450,13 @@ export class Noticing {
     const c = this.talk.open('notice', a, ask);
     if (!c) return false;
     c.subject = sub;
-    c.step('a', switched ? 'gearSwitch' : 'notice', { essential: true, patience: PATIENCE });
+    const blood = this.blood(sub);
+    if (blood === NO_FLAGS && MELEE_ARC.has(sub)) this.amused.add(sub);
+    c.step('a', switched ? 'gearSwitch' : 'notice', { essential: true, patience: PATIENCE, flags: () => blood });
     if (ask) {
-      c.step('b', 'noticeAsk', { personal: true, patience: PATIENCE });
+      c.step('b', 'noticeAsk', { personal: true, patience: PATIENCE, flags: () => blood });
       c.c = this.talk.mate(a, 'noticeAnswer', SHOUT_RANGE, ANSWERERS, ask) ?? a;
-      c.step('c', 'noticeAnswer', { personal: true, patience: PATIENCE });
+      c.step('c', 'noticeAnswer', { personal: true, patience: PATIENCE, flags: () => blood });
       if (AFTER.has(sub)) c.step('a', 'noticeAfter', { waitFor: cv => (this.usedAt.get(sub) ?? -99) > cv.startedAt, waitMax: 8, patience: PATIENCE });
     }
     const r = q.radioman;
@@ -456,8 +475,10 @@ export class Noticing {
     c.subject = sub;
     c.slots.squad = a.squad.name;
     c.slots.to = b.squad.name;
-    c.step('a', 'radioNotice', { essential: true, patience: PATIENCE });
-    c.step('b', 'radioNoticeReply', { personal: true, patience: PATIENCE });
+    const blood = this.blood(sub);
+    if (blood === NO_FLAGS && MELEE_ARC.has(sub)) this.amused.add(sub);
+    c.step('a', 'radioNotice', { essential: true, patience: PATIENCE, flags: () => blood });
+    c.step('b', 'radioNoticeReply', { personal: true, patience: PATIENCE, flags: () => blood });
     if (sub === 'ninja') {
       c.step('a', 'radioNoticeMore', { patience: PATIENCE });
       c.step('b', 'radioNoticeReply', { personal: true, flags: () => FINAL, patience: PATIENCE });
@@ -701,7 +722,7 @@ export class Noticing {
     this.lossSquad[this.lossHead] = dead.squad;
     this.lossAt[this.lossHead] = now;
     this.lossHead = (this.lossHead + 1) % this.lossAt.length;
-    if (source === 'sword_deflect') this.parried(o, dead);
+    if (source === 'sword_parry' || source === 'sword_deflect') this.parried(o, dead);
     // Suppressed fire: a man drops and his squad has not seen where from.
     if (now - this.suppressedAt < 0.35 && !isMelee(source) && !this.known.has('suppressed') && !dead.squad.members.some(m => m !== dead && m.sees)) {
       const a = this.near(o, dead.e.position, 25, 'notice', false, dead);
@@ -724,6 +745,8 @@ export class Noticing {
     if (!sub) return;
     const n = (this.kills.get(sub) ?? 0) + 1;
     this.kills.set(sub, n);
+    // The joke turning to fear waits for a kill that is not counted aloud (the count is said at its marks).
+    if (n >= TURN_KILLS && !COUNTS.includes(n) && this.turn(o, sub, dead)) return;
     if (!this.known.has(sub) || !COUNTS.includes(n) || (this.countSaid.get(sub) ?? 0) >= n) return;
     const a = this.near(o, dead.e.position, 30, 'gearCount', false, dead);
     if (!a) return;
@@ -736,6 +759,32 @@ export class Noticing {
     c.nextAt = now + 1;
     c.step('a', 'gearCount', { essential: true, patience: PATIENCE });
     if (b) c.step('b', 'gearCountReply', { personal: true, patience: PATIENCE });
+  }
+
+  /** Kills by the weapon behind this subject (the glowing sword's kills are the sword's). */
+  private blood(sub: Subject): Record<string, boolean> {
+    return (this.kills.get(sub === 'energyBlade' ? 'sword' : sub) ?? 0) > 0 ? BLOODED : NO_FLAGS;
+  }
+
+  /**
+   * The joke is over: a man near the body, of a side that laughed at the sword (or the shovel...), says so, and a friend answers.
+   * Once a subject a match. The glowing sword's kills are the sword's: said as the glowing one when they know it glows.
+   */
+  private turn(o: Outpost, sub: Subject, dead: Soldier): boolean {
+    const said: Subject = sub === 'sword' && this.amused.has('energyBlade') ? 'energyBlade' : sub;
+    if (!this.amused.has(said) || this.turnedOn.has(said)) return false;
+    const a = this.near(o, dead.e.position, 30, 'meleeTurn', false, dead);
+    if (!a) return false;
+    const b = this.talk.mate(a, 'meleeTurnReply', SHOUT_RANGE, CAST.flat);
+    const c = this.talk.open('meleeTurn', a, b);
+    if (!c) return false;
+    this.turnedOn.add(said);
+    if (said === 'energyBlade') this.turnedOn.add('sword');
+    c.subject = said;
+    c.nextAt = this.now + 0.8;
+    c.step('a', 'meleeTurn', { essential: true, personal: true, patience: PATIENCE });
+    if (b) c.step('b', 'meleeTurnReply', { personal: true, patience: PATIENCE });
+    return true;
   }
 
   /** A squad's operator to ask the net, preferring the dead man's squad. */
@@ -758,7 +807,7 @@ export class Noticing {
     if (!o || !this.host) return;
     const s = soldierOf(enemy);
     if (!s || !s.e.alive) return;
-    if (source === 'sword_deflect' && !killed) {
+    if ((source === 'sword_parry' || source === 'sword_deflect') && !killed) {
       if (!this.known.has('parry') && this.talk.can(s, 'notice')) this.event(o, 'parry', s);
       return;
     }
