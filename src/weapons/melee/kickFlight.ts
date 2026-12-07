@@ -70,17 +70,30 @@ export const splatDamage = (speed: number): number =>
 
 /**
  * Speed-scaled first-hard-impact damage for a flying-knee launch (wall, ground, prop, or vehicle):
- * scales cleanly with impact speed up to `FLYING_KNEE.impactDamageMax` so knee + first impact kills ~90% of Endless Humans R1–10
- * while leaving ~10% of heavy enemies able to survive both; bosses still pass through `bossHit()`.
+ * scales cleanly with impact speed up to `FLYING_KNEE.impactDamageMax` so knee + first impact kills ~90% of Endless Humans R1–10.
+ * For non-boss Brutes (`id === 'brute'`), scales relative to `maxHealth` (`FLYING_KNEE.bruteImpactShare`) so a full-health Brute
+ * survives knee + impact at ~5–15% HP across every round (1–10), while an already-damaged Brute (<~85% HP) dies on impact.
+ * Bosses still pass through `bossHit()`.
  */
-export const kneeImpactDamage = (speed: number): number =>
-  Math.min(
+export const kneeImpactDamage = (
+  speed: number,
+  enemy?: Pick<EnemyInstance, 'id' | 'isBoss' | 'maxHealth'>,
+): number => {
+  if (enemy && !enemy.isBoss && enemy.id === 'brute' && enemy.maxHealth > 0) {
+    const frac = Math.min(
+      1,
+      Math.max(0, (speed - SPLAT.minSpeed) / Math.max(1, FLYING_KNEE.bruteImpactFullSpeed - SPLAT.minSpeed)),
+    );
+    return enemy.maxHealth * FLYING_KNEE.bruteImpactShare * frac;
+  }
+  return Math.min(
     FLYING_KNEE.impactDamageMax,
     Math.max(
       splatDamage(speed),
       SPLAT.damageBase + FLYING_KNEE.impactDamagePer * Math.max(0, speed - SPLAT.minSpeed),
     ),
   );
+};
 
 interface Flight {
   active: boolean;
@@ -404,7 +417,7 @@ export class KickFlight {
       const info = this.info;
       info.source = 'wallSplat';
       info.type = 'crush';
-      const rawDamage = f.knee ? kneeImpactDamage(impactSpeed) : splatDamage(impactSpeed);
+      const rawDamage = f.knee ? kneeImpactDamage(impactSpeed, e) : splatDamage(impactSpeed);
       info.amount = bossHit(e.isBoss, rawDamage);
       info.force = Math.max(1, Math.round(impactSpeed * SPLAT_FORCE_PER_SPEED));
       info.point.copy(isWall ? f.prev : ray.point);

@@ -446,7 +446,7 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
                 // First hard contact of his flight (wall splat, ground slam, prop, or vehicle) at ~95% launch speed.
                 const impactSpeed = launchSpeed * 0.95;
                 const impRes = manager.applyDamage(e, {
-                  amount: kneeImpactDamage(impactSpeed),
+                  amount: kneeImpactDamage(impactSpeed, e),
                   type: 'crush',
                   point: new THREE.Vector3(0, 1.0, -20),
                   dir: new THREE.Vector3(0, 0, -1),
@@ -488,12 +488,72 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       expect(comboRate).toBeLessThanOrEqual(0.93);
       expect(surviveRate).toBeGreaterThanOrEqual(0.07);
       expect(surviveRate).toBeLessThanOrEqual(0.15);
-      // Every trooper, gunner, sniper, rocketeer, and clean-hit riot dies to knee + first hard impact; Brutes are the main survivors.
+      // Every trooper, gunner, sniper, rocketeer, and clean-hit riot dies to knee + first hard impact; full-health Brutes barely survive.
       for (const id of ['trooper', 'gunner', 'sniper', 'rocketeer', 'riot'] as EnemyId[]) {
         const rec = byType.get(id);
         if (rec) expect(rec.comboKilled, id).toBe(rec.total);
       }
       expect(byType.get('brute')!.kneeKilled).toBe(0);
+    });
+  });
+
+  it('Brutes at rounds 1, 5, and 10: full-health Brute barely survives knee + impact (5–15% HP left), while an 80%-health Brute dies', () => {
+    withOutpostWorld(({ manager }) => {
+      const rounds = [1, 5, 10] as const;
+      const grades = ['regular', 'veteran', 'elite'] as const;
+      const spawnAt = new THREE.Vector3(0, 0, -2);
+      const kneeDir = new THREE.Vector3(0, FLYING_KNEE.lift, -1).normalize();
+      const bruteWeight = Math.min(1, Math.max(0.42, 1 - 0.8 * 0.55)) * 1.4;
+      const bruteLaunchSpeed = Math.min(
+        FLYING_KNEE.throwCap,
+        Math.hypot(FLYING_KNEE.throw.away * bruteWeight, FLYING_KNEE.throw.up * bruteWeight),
+      );
+      expect(bruteLaunchSpeed).toBeGreaterThan(75);
+
+      for (const wave of rounds) {
+        manager.setWave(wave);
+        for (const grade of grades) {
+          manager.outpost!.gradeRoll = () => grade;
+
+          // 1) Full-health Brute (with all 6 plates intact): knee + first hard impact leaves 5–15% HP (alive, barely).
+          const full = manager.spawn('brute', spawnAt)!;
+          expect(full.plates.length).toBe(6);
+          const fullMax = full.maxHealth;
+          const kneeRes = manager.applyDamage(full, {
+            amount: FLYING_KNEE.damage, type: 'melee', point: new THREE.Vector3(0, 1.35, -2),
+            dir: kneeDir, force: FLYING_KNEE.force, source: 'flyingKnee', region: 'chest', bone: B.chest,
+          });
+          expect(kneeRes.killed, `R${wave} ${grade} full knee`).toBe(false);
+          expect(full.alive, `R${wave} ${grade} full knee alive`).toBe(true);
+          const impRes = manager.applyDamage(full, {
+            amount: kneeImpactDamage(bruteLaunchSpeed * 0.95, full),
+            type: 'crush', point: new THREE.Vector3(0, 1.1, -18), dir: new THREE.Vector3(0, 0, -1),
+            force: Math.round(bruteLaunchSpeed * 9.5), source: 'wallSplat', region: 'chest', bone: B.chest, pierces: true,
+          });
+          expect(impRes.killed, `R${wave} ${grade} full impact`).toBe(false);
+          expect(full.alive, `R${wave} ${grade} full impact alive`).toBe(true);
+          const leftFrac = full.health / fullMax;
+          expect(leftFrac, `R${wave} ${grade} leftFrac=${leftFrac.toFixed(3)}`).toBeGreaterThanOrEqual(0.05);
+          expect(leftFrac, `R${wave} ${grade} leftFrac=${leftFrac.toFixed(3)}`).toBeLessThanOrEqual(0.15);
+
+          // 2) Damaged Brute at 80% HP (e.g. slashed twice or chipped): dies from flying knee + first hard impact.
+          const hurt = manager.spawn('brute', spawnAt)!;
+          hurt.health = hurt.maxHealth * 0.80;
+          manager.applyDamage(hurt, {
+            amount: FLYING_KNEE.damage, type: 'melee', point: new THREE.Vector3(0, 1.35, -2),
+            dir: kneeDir, force: FLYING_KNEE.force, source: 'flyingKnee', region: 'chest', bone: B.chest,
+          });
+          expect(hurt.alive, `R${wave} ${grade} 80% survives knee alone`).toBe(true);
+          const hurtImp = manager.applyDamage(hurt, {
+            amount: kneeImpactDamage(bruteLaunchSpeed * 0.95, hurt),
+            type: 'crush', point: new THREE.Vector3(0, 1.1, -18), dir: new THREE.Vector3(0, 0, -1),
+            force: Math.round(bruteLaunchSpeed * 9.5), source: 'wallSplat', region: 'chest', bone: B.chest, pierces: true,
+          });
+          expect(hurtImp.killed || !hurt.alive, `R${wave} ${grade} 80% dies on impact`).toBe(true);
+        }
+        (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).alive.length = 0;
+        (manager as unknown as { alive: Enemy[]; dying: Enemy[] }).dying.length = 0;
+      }
     });
   });
 
@@ -524,7 +584,7 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       expect(kneeImpactDamage(150)).toBeGreaterThan(200);
       expect(kneeImpactDamage(150)).toBeLessThanOrEqual(FLYING_KNEE.impactDamageMax);
       expect(splatDamage(40)).toBe(KICK_RULES.splat.damageMax);
-      const bossSplat = bossHit(boss.isBoss, kneeImpactDamage(150));
+      const bossSplat = bossHit(boss.isBoss, kneeImpactDamage(150, boss));
       const splatRes = manager.applyDamage(boss, {
         amount: bossSplat,
         type: 'crush',
@@ -588,7 +648,7 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       expect(flight.stats.splats).toBe(1);
       expect(trailStopped).toHaveBeenCalledWith(trooper.char);
 
-      // A heavy R10 Elite Brute (~620 HP) hitting a vehicle/prop box at 84 m/s takes speed-scaled impact damage ONCE and survives both!
+      // A full-health R10 Elite Brute (~620 HP) hitting a vehicle/prop box at 84 m/s takes relative impact damage ONCE and barely survives (5–15% HP)!
       const brute = manager.spawn('brute', new THREE.Vector3(0, 0, -2))!;
       expect(brute.maxHealth).toBeGreaterThan(600);
       manager.applyDamage(brute, {
@@ -598,6 +658,7 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
       });
       const hpAfterKnee = brute.health;
       expect(brute.alive).toBe(true);
+      expect(hpAfterKnee / brute.maxHealth).toBeCloseTo(0.55, 2);
 
       // Stub metal vehicle/prop box face at z = -15.
       pos.set(0, 1.0, -2);
@@ -619,9 +680,10 @@ describe('Endless Humans (outpost rounds 1–10) lethality, bossHit protection, 
         flight.tick(DT);
       }
       expect(brute.alive).toBe(true);
-      // Took speed-scaled impact damage exactly once (~126 HP at 84 m/s), leaving > 300 HP.
-      expect(hpAfterKnee - brute.health).toBeGreaterThan(115);
-      expect(hpAfterKnee - brute.health).toBeLessThan(145);
+      // Took relative impact damage (~45% maxHealth) exactly once, leaving ~10% HP (5–15% sliver).
+      const leftFrac = brute.health / brute.maxHealth;
+      expect(leftFrac).toBeGreaterThanOrEqual(0.05);
+      expect(leftFrac).toBeLessThanOrEqual(0.15);
       expect(flight.stats.splats).toBe(2);
     });
   });

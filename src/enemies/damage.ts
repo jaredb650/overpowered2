@@ -1021,6 +1021,12 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
+    if (!told && !e.isBoss && e.def.id === 'brute' && d.source === 'flyingKnee' && e.maxHealth > 0) {
+      // Relative to Brute's maxHealth across all rounds so full-health Brutes survive knee + first hard impact
+      // with ~5–15% HP left (~9% standing, ~6.3% dashing), while Brutes already below ~85–90% HP die on impact.
+      const scale = Math.min(1.06, Math.max(0.5, amount / FLYING_KNEE.damage));
+      amount = e.maxHealth * FLYING_KNEE.bruteKneeShare * scale;
+    }
     if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
