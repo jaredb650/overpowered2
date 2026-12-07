@@ -137,8 +137,8 @@ export class WoundSystem {
 
   /** Where it landed. Null for a hit with no place on the body. */
   read(e: Enemy, d: DamageInfo, region: GoreRegion): ZoneHit | null {
-    // A rubber round or a flash shell places no wound: it bruises (weapons/mattock.ts `isBlunt`).
-    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash') return null;
+    // A rubber round, flash shell, or blunt flying knee places no penetrating organ wound (no random heart instakill / lung mortal clock).
+    if (!PLACED.has(d.type) || d.load === 'rubber' || d.load === 'flash' || d.source === 'flyingKnee') return null;
     const bone = d.bone === undefined ? undefined : e.char.bones[d.bone];
     return resolveZone(bone, d.bone, region, d.point, d.dir, e.char.rig.height / 1.85, this.hit);
   }

@@ -214,6 +214,15 @@ export const FLYING_KNEE = {
   impactDamagePer: 1.25,
   /** Cap on flying-knee first-hard-impact damage (combined with knee `damage`, kills ~90% of Endless Humans R1–10). */
   impactDamageMax: 215,
+  /**
+   * Relative max-HP damage shares on a non-boss Brute (`id === 'brute'`) for the flying knee and its first hard impact.
+   * Holds across rounds 1–10 so a full-health Brute barely survives both with ~10% HP (5–15%), while a Brute already
+   * below ~85% HP (e.g. slashed twice or chipped) dies from knee + impact.
+   */
+  bruteKneeShare: 0.45,
+  bruteImpactShare: 0.46,
+  /** Impact speed (m/s) at which a flying-knee Brute reaches full `bruteImpactShare` (launch speed is ~84 m/s). */
+  bruteImpactFullSpeed: 55,
   force: 300,
   hitStop: 0.12,
   killStop: 0.16,

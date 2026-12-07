@@ -204,19 +204,23 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   was 60.3, earlier 43.4 / 23.8): `FLYING_KNEE.throw` 107 away (was 43), 4.5 up (was 2.2), cap `throwCap` 152 (was 62), clamped
   cleanly in `spartaKick` and `fling` on both standing and airborne targets. A body on the floor: `corpse.throws.flyingKnee` 32.
   **Lethality & first hard impact in Endless Humans (rounds 1–10):** `FLYING_KNEE.damage` is **150** (was 65); a non-boss flying
-  knee shatters struck chest/body plates with full damage through (`enemies/damage.ts`), and fatal `flyingKnee` or `wallSplat`
-  hits kill outright in `enemies/wounds/index.ts` `takePlaced()` instead of clamping to 5% HP `mortal`. On the **first hard
-  contact** of a flying-knee launch against ANY `CG.World` surface (**wall, ground/floor, static prop/crate, or vehicle hull**),
-  `KickFlight` watches up to `impactWatch = 3.0 s` / `splatMaxFlown = 300 m` (casting along 3D velocity plus a shallow downward
-  ground-slam probe), deals speed-scaled `kneeImpactDamage(speed) = clamp(30 + (speed - 7) * 1.25, 30, 215)` (`pierces` non-boss
-  armour, `bossHit`-filtered on bosses) via `source: 'wallSplat'` (replicating to co-op guests through existing `hit`/`kill` and
-  `ksplat` events; `KickKills` also detects `>= 40 m/s` ground slams on already-dead flying corpses and adapts splatter decals
-  for flat floors), shows `'WALL SPLAT'` or `'GROUND SLAM'`, and stops the flight trail. Over the full Endless Humans rounds
-  1–10 non-boss HP+armour table (`weapons/melee/knee150.test.ts`, 1,700 real `EnemyManager` + `Outpost` spawns): the knee ALONE
-  kills **52.4%** (target 45–55%), knee PLUS first hard impact kills **90.0%** (target 85–93%: 100% of trooper, gunner, sniper,
-  rocketeer, and clean-hit riot, 86.3% of wardens), leaving **10.0%** (target 7–15%, Brutes and top late-round Elite Wardens)
-  surviving both; bosses (`juggernaut`) go through `bossHit()` and keep full boss plate soak / `MAX_HIT_SHARE` so they are never
-  instakilled. **Hit-stop** stays 0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10).
+  knee shatters struck chest/body plates with full damage through (`enemies/damage.ts`), and `flyingKnee` is treated as blunt
+  trauma in `enemies/wounds/index.ts` `read()` (no random penetrating heart instakill / lung mortal timer, and fatal `flyingKnee`
+  or `wallSplat` hits kill outright instead of clamping to 5% HP `mortal`). On the **first hard contact** of a flying-knee
+  launch against ANY `CG.World` surface (**wall, ground/floor, static prop/crate, or vehicle hull**), `KickFlight` watches up to
+  `impactWatch = 3.0 s` / `splatMaxFlown = 300 m` (casting along 3D velocity plus a shallow downward ground-slam probe), deals
+  speed-scaled `kneeImpactDamage(speed, enemy)` (`clamp(30 + (speed - 7) * 1.25, 30, 215)` for regular humans; `pierces`
+  non-boss armour, `bossHit`-filtered on bosses) via `source: 'wallSplat'` (replicating to co-op guests through existing
+  `hit`/`kill` and `ksplat` events; `KickKills` also detects `>= 40 m/s` ground slams on already-dead flying corpses and adapts
+  splatter decals for flat floors), shows `'WALL SPLAT'` or `'GROUND SLAM'`, and stops the flight trail. **Brute scaling:** for
+  non-boss Brutes (`id === 'brute'`), both the flying knee (`bruteKneeShare = 0.45`, speed-scale clamped `<= 1.06`) and first
+  hard impact (`bruteImpactShare = 0.46`, full at `>= 55 m/s`) scale relative to `e.maxHealth` across all rounds 1–10 so a
+  full-health Brute barely survives both with ~9% HP left (5–15% sliver), while a Brute already below ~85–90% HP (e.g. slashed
+  twice or chipped) dies on impact. Over the full Endless Humans rounds 1–10 non-boss HP+armour table (`weapons/melee/knee150.test.ts`,
+  1,700 real `EnemyManager` + `Outpost` spawns): the knee ALONE kills **52.4%** (target 45–55%), knee PLUS first hard impact
+  kills **90.0%** (target 85–93%: 100% of trooper, gunner, sniper, rocketeer, and clean-hit riot, 86.3% of wardens), leaving
+  **10.0%** (target 7–15%, full-health Brutes on a ~9% sliver and top late-round Elite Wardens) surviving both; bosses
+  (`juggernaut`) go through `bossHit()` and keep full boss plate soak / `MAX_HIT_SHARE` so they are never instakilled. **Hit-stop** stays 0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10).
   **Impact boom:** every flying-knee hit (kill or not) layers the `kneeBoom` refracting pressure shockwave (`fx/recipes/explosions.ts`,
   0 → 4.5 m across in 0.12 s ease-out, fading by 0.25 s, plus 2 floor dust rings within 1.2 m of the floor) on top of `kickBurst`,
   plays `knee_land` (plus `knee_land_kill` on lethal hits) layered over `kick_hit` and `hit_punch`, and pulses local screen
