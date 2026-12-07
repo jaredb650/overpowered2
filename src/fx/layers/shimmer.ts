@@ -185,6 +185,7 @@ void main() {
   float soft = 0.6;
   // The wake's kinds darken and lighten the air a touch, as heat does against a bright wall. 0 for the rest.
   float glint = 0.0;
+  bool isHeldHoop = vP.z >= 2.5 && vW.y > 0.0;
   if (vP.z < 0.5) {
     mask = (1.0 - smoothstep(0.35, 1.0, r)) * min((1.0 - k) * 3.0, 1.0);
     float t = uClock + vP.w;
@@ -224,7 +225,7 @@ void main() {
       glint = (ripple * 0.55 + x * 0.35) * mask * vP.y;
       mask = smoothstep(0.0, 0.25, mask);
     } else {
-      bool held = vW.y > 0.0;
+      bool held = isHeldHoop;
       float grow = held ? vW.y : (1.0 - (1.0 - k) * (1.0 - k));
       float fade = held ? k : (1.0 - k);
       float rr = r / max(grow, 1e-3);
@@ -247,14 +248,21 @@ void main() {
     }
     // Too near the eye it would fill the screen.
     mask *= smoothstep(0.2, 0.6, depth);
-    float maxOff = vW.y > 0.0 ? 0.056 : 0.03;
+    float maxOff = isHeldHoop ? 0.056 : 0.03;
     float share = metres / (uPixelWorld * depth * uRes.y);
     off = way * clamp(share, -maxOff, maxOff) * vec2(uRes.y / uRes.x, 1.0) * uGrabEdge;
   }
   if (mask <= 0.003) discard;
-  float edgeMask = vW.y > 0.0 ? smoothstep(0.0, 0.36, mask) : min(mask * 4.0, 1.0);
+  float edgeMask = isHeldHoop ? smoothstep(0.0, 0.36, mask) : min(mask * 4.0, 1.0);
   float m = edgeMask * softFade(vViewZ, soft);
   vec2 uv = gl_FragCoord.xy / uGrabRes;
+  if (isHeldHoop) {
+    // Fade screen-space offset to 0 near frame borders so inside-the-hoop FP views never clamp and streak edge pixels.
+    vec2 screenUv = uv / max(uGrabEdge, vec2(1e-4));
+    vec2 edgeFade = smoothstep(vec2(0.0), vec2(0.09), min(screenUv, 1.0 - screenUv));
+    off *= edgeFade;
+    off = clamp(uv + off, uGrabEdge * 0.002, uGrabEdge * 0.998) - uv;
+  }
   vec2 sampleUv = clamp(uv + off, vec2(0.001), uGrabEdge);
   vec3 col = texture2D(uGrab, sampleUv).rgb * (1.0 + glint * 0.12);
   gl_FragColor = vec4(col * m, m);
