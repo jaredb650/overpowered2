@@ -529,6 +529,7 @@ export class KickKills {
     splatted.set(char, epochOf(char));
     this.ctx.fx?.kneeTrailStop?.(char);
     const size = paintWallSplatter(this.ctx, wall, normal, speed);
+    this.ctx.gore.markWallSplat?.(char);
     applyWallSplatDamage(this.ctx, char, wall, normal, speed, outcome, { severAt });
     this.stats.splats++;
     this.stats.lastSplatterSize = size;

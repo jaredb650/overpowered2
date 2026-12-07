@@ -475,6 +475,9 @@ export class Rag {
   /** Cooldown timestamps for loose cloth/gear rustles and joint-limit snaps. */
   nextRustleAt = 0;
   nextJointCrackAt = 0;
+  /** Cooldown and remaining budget for violent wall/floor impact blood splatter (`Gore.splatImpact`). */
+  nextSlamSplatAt = -10;
+  slamSplatsLeft = 4;
   /** Peak relative joint angular velocity this step (rad/s), driving cloth rustle and gear rattle foley. */
   flopSpin = 0;
   /** Part that hit a joint swing/twist limit hard this step, if any. */
@@ -606,6 +609,8 @@ export class Rag {
     this.jointSnapPart = null;
     this.jointSnapSpin = 0;
     this.slideSpeed = 0;
+    this.nextSlamSplatAt = -10;
+    this.slamSplatsLeft = 4;
 
     this.order.length = 0;
     this.partOf.fill(null);

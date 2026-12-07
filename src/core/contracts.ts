@@ -763,6 +763,8 @@ export interface GoreSystem extends GameSystem {
    * from it (`wound`'s `holdOpen`: the body wears plates, and a plate may have stopped it) is drawn now.
    */
   openTold?(claim: number): void;
+  /** Suppresses generic ragdoll wall-slam splatter briefly after a dedicated kick wall-splat already painted the wall. */
+  markWallSplat?(char: CharacterInstance): void;
   /** A living body gore has on the floor gets up now, whatever it had left to lie (co-op: the host's copy already has). */
   rouse?(char: CharacterInstance): void;
   /** A downed body has begun to get itself up and is not yet handed back (gore/index.ts). */

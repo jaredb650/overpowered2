@@ -307,7 +307,7 @@ describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
     expect(h.spurt.poolsStarted).toBe(h.pools.length);
   });
 
-  it('routes low lying pouring-body floor landings and linger pools into smooth pour pools while keeping standing & wall arcs intact', () => {
+  it('keeps floor-landing arterial spurts as directional streaks rather than routing them into round pour pools', () => {
     const floorFeeds: { x: number; z: number; vol: number; join: number }[] = [];
     const h = makeHarness({
       isPouring: () => true,
@@ -320,15 +320,17 @@ describe('SpurtField pulse slugs, drops, mist, and floor strokes', () => {
         },
       },
     });
-    // Lying body (wound bone 18 cm off the floor) shooting slightly out & down near the body.
-    h.bone.position.set(0, 0.18, 0);
-    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(0.45, -0.89, 0), h.root, 1.5, 0.85, 0);
-    for (let i = 0; i < 70; i++) h.step(1 / 60);
-    expect(floorFeeds.length).toBeGreaterThanOrEqual(2);
-    expect(h.strokes.length).toBe(0);
-    expect(h.pools.length).toBe(0);
+    // Low sweeping spurt from a wounded/lying body paints arterial streaks on the floor, never pour pool discs.
+    h.bone.position.set(0, 0.35, 0);
+    h.spurt.start(h.bone, new THREE.Vector3(), new THREE.Vector3(0.85, -0.35, 0).normalize(), h.root, 1.5, 0.95, 0.25);
+    for (let i = 0; i < 90; i++) {
+      h.bone.rotation.y = (i / 90) * 1.1;
+      h.step(1 / 60);
+    }
+    expect(h.strokes.length).toBeGreaterThan(2);
+    expect(floorFeeds.length).toBe(0);
 
-    // Standing body (1.35 m high) sweeping out to the floor still lays arterial arc strokes.
+    // Standing body (1.35 m high) sweeping out to the floor also lays arterial arc strokes.
     const standFeeds: number[] = [];
     const hStand = makeHarness({
       isPouring: () => true,

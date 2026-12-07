@@ -38,7 +38,7 @@ import { epochOf, SliceField, type Half, type SliceSpillEvent } from './sliced';
 import { revealCut } from './peel';
 import { woundBloodTier, WoundPlanner, WoundTuning } from './wounds';
 import { RopeField } from './rope';
-import { PourField } from './pour';
+import { PourField, type DeathBleedKind } from './pour';
 import { SpurtField } from './spurt';
 import { SurfaceBloodField } from './surfaceBlood';
 import type { BloodTier } from '../characters/anatomy/bloodSurface';
@@ -392,6 +392,7 @@ class DeadBody {
   smearLeft = 7;
   readonly smearAt = new THREE.Vector3();
   pooled = false;
+  bleedKind: DeathBleedKind = 'torso';
   /** World time it was vaporized, or -1. `vaporFor` is how long it takes to go. */
   vapor = -1;
   vaporFor = 0;
@@ -602,6 +603,16 @@ const _skip = new Uint8Array(MAX_BONES);
 const _up = new THREE.Vector3(0, 1, 0);
 const _down = new THREE.Vector3(0, -1, 0);
 const _ground: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+const _slamOrig = new THREE.Vector3();
+const _slamDir = new THREE.Vector3();
+const _slamHoriz = new THREE.Vector3();
+const _slamTan = new THREE.Vector3();
+const _slamAt = new THREE.Vector3();
+const _slamOff = new THREE.Vector3();
+const _slamVel = new THREE.Vector3();
+const _slamHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+const _slamFloorHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
+const bleedRank = (k: DeathBleedKind): number => (k === 'sever' ? 2 : k === 'torso' ? 1 : 0);
 
 /** Corpse hits, like capsule hits, come from a ring so a shot can hold one while testing the next. */
 const corpseRing: CorpseHit[] = Array.from({ length: 16 }, () => ({
@@ -617,6 +628,7 @@ const hideProp = (o: THREE.Object3D): void => {
 export class Gore implements GoreSystem {
   private bodies: DeadBody[] = [];
   private readonly owned = new Map<CharacterInstance, DeadBody>();
+  private readonly charBleed = new WeakMap<CharacterInstance, DeathBleedKind>();
   private limbs: LooseLimb[] = [];
   private readonly stumps: Stump[] = Array.from({ length: GoreTuning.maxStumps }, () => new Stump());
   private stumpAt = 0;
@@ -687,6 +699,7 @@ export class Gore implements GoreSystem {
   /** Baked bodies stood up on this frame for a round or a blast, and the frame. */
   private stoodFrame = -1;
   private stood = 0;
+  private slamRng = 0x51a7c0de;
   private readonly onPreStep = (dt: number): void => this.preStep(dt);
   private readonly onRadial = (center: THREE.Vector3, radius: number, strength: number, band?: RadialBand): void =>
     this.blast(center, radius, strength, band);
@@ -780,6 +793,7 @@ export class Gore implements GoreSystem {
     opts?: { normal?: THREE.Vector3; zone?: string; duration?: number; spurtPower?: number; soak?: number; soakMost?: number },
   ): void {
     if (isMachine(char) || this.fire.sooted(char)) return;
+    this.noteBleed(char, bone <= 4 ? 'torso' : 'limb');
     this.surfaceBlood.bleedWound(char, {
       bone,
       point,
@@ -791,6 +805,23 @@ export class Gore implements GoreSystem {
       soak: opts?.soak,
       soakMost: opts?.soakMost,
     });
+  }
+
+  private noteBleed(char: CharacterInstance, kind: DeathBleedKind): void {
+    const prev = this.charBleed.get(char);
+    if (!prev || bleedRank(kind) > bleedRank(prev)) {
+      this.charBleed.set(char, kind);
+    }
+    const body = this.owned.get(char);
+    if (body && bleedRank(kind) > bleedRank(body.bleedKind)) {
+      body.bleedKind = kind;
+      this.pours.upgradeDeathPool(char.root, kind);
+    }
+  }
+
+  markWallSplat(char: CharacterInstance): void {
+    const rag = this.owned.get(char)?.rag;
+    if (rag) rag.nextSlamSplatAt = this.ctx.time.elapsed + 0.35;
   }
 
   clutchWound(char: CharacterInstance, heldBone: number | null, handBone?: number, forearmBone?: number): void {
@@ -2003,6 +2034,7 @@ export class Gore implements GoreSystem {
     char.setBonesFrozen?.(false);
     const body = new DeadBody(char, rigInfo(char.rig));
     body.freshAt = this.ctx.time.elapsed;
+    body.bleedKind = char.severed.size > 0 ? 'sever' : (this.charBleed.get(char) ?? 'torso');
     markSevered(body.info, char.severed, body.skip);
     this.owned.set(char, body);
     this.bodies.push(body);
@@ -2172,26 +2204,54 @@ export class Gore implements GoreSystem {
     return (now - b.freshAt) * (b.rag?.throwScale ?? 1);
   }
 
+  /**
+   * Starts ONE smooth, irregular, body-aligned glossy death pool on the floor under a lying dead body.
+   * Aligns its long axis with hips -> chest so it pools naturally along the torso.
+   */
+  private startBodyDeathPool(b: DeadBody): boolean {
+    if (b.pooled || isMachine(b.char)) return false;
+    if (b.char.severed.size > 0) b.bleedKind = 'sever';
+    const hipsBone = b.char.bones[0];
+    const chestBone = b.char.bones[2];
+    let alongX = 0;
+    let alongZ = 0;
+    if (hipsBone && chestBone) {
+      _v2.setFromMatrixPosition(hipsBone.matrixWorld);
+      _v3.setFromMatrixPosition(chestBone.matrixWorld);
+      _v.set(
+        _v2.x * 0.45 + _v3.x * 0.55,
+        Math.min(_v2.y, _v3.y),
+        _v2.z * 0.45 + _v3.z * 0.55,
+      );
+      alongX = _v3.x - _v2.x;
+      alongZ = _v3.z - _v2.z;
+    } else if (b.rag) {
+      _v.copy(b.rag.center);
+    } else if (hipsBone) {
+      _v.setFromMatrixPosition(hipsBone.matrixWorld);
+    } else {
+      return false;
+    }
+    // Lying in blood that was there before it, it soaks it up.
+    if (this.blood.soakBody(b.char, _v)) this.surfaceBlood.soakPool(b.char, _v.y - 0.12, 0.85, 0.28);
+    if (!this.pours.startDeathPool(b.char.root, _v, alongX, alongZ, b.bleedKind)) return false;
+    b.pooled = true;
+    return true;
+  }
+
   private freezeBody(b: DeadBody): void {
     b.rag?.freeze(leavesCapsules() && b.stakes.length === 0);
     this.mess.rested(b, b.char as never);
     if (!b.pooled && !isMachine(b.char)) {
-      b.pooled = true;
       const at = b.rag ? b.rag.center : _v.setFromMatrixPosition(b.char.bones[0]!.matrixWorld);
       // A burnt body has nothing left to run out of it: soot and a scorch where it lies, not a red pool. Nor has one that
       // is alight and will be burnt by the time a pool would have spread (the charred look).
-      if (this.fire.sooted(b.char) || (DevFlags.burnLook && this.fire.flaming(b.char))) this.fire.rest(b.char, at, rand(1.2, 1.6) * b.char.rig.height / 1.85);
-      else {
-        // Lying in blood that was there before it, it soaks it up.
-        if (this.blood.soakBody(b.char, at)) this.surfaceBlood.soakPool(b.char, at.y - 0.12, 0.85, 0.28);
-        if (this.surfaceBlood.isRunningFor(b.char.root) || this.pours.isPouringFor(b.char.root)) {
-          // Blood on this resting body is feeding cohesive pour pools: grow a smooth pool under it instead of spiky splats.
-          this.pours.feedFloor(at, rand(2.2, 3.8));
-        } else {
-          // The patch it has soaked into the floor is there at once; the pool then spreads out of it.
-          this.blood.soak(at, rand(1.3, 1.8));
-          this.blood.pool(at, rand(1.2, 1.9), 4.5);
-        }
+      if (this.fire.sooted(b.char) || (DevFlags.burnLook && this.fire.flaming(b.char))) {
+        b.pooled = true;
+        this.fire.rest(b.char, at, rand(1.2, 1.6) * b.char.rig.height / 1.85);
+      } else {
+        this.startBodyDeathPool(b);
+        b.pooled = true;
       }
     }
   }
@@ -2213,6 +2273,7 @@ export class Gore implements GoreSystem {
     this.mess.forget(b);
     this.fire.forget(b.char);
     this.surfaceBlood.forget(b.char);
+    this.charBleed.delete(b.char);
     this.owned.delete(b.char);
     this.bodies.splice(at, 1);
     b.char.release();
@@ -2673,6 +2734,7 @@ export class Gore implements GoreSystem {
     // vaporizing cut (the energy blade) cauterizes as it goes: dry too, with sparks and embers where the blood would be.
     const cauterized = damage.vaporize === true;
     const dry = this.fire.sooted(char) || cauterized;
+    if (!dry && !isMachine(char)) this.noteBleed(char, 'sever');
     const limb = this.addLimb(char, piece, bone, _mask, _seeds, body?.rag?.active ? body.rag.killedInAir : undefined, dry);
     // A limb shot off is torn off (gore overhaul 2c): a torn stump on the body and a torn end on the limb, not the cap.
     const torn = region === 'head' ? null : this.tearLimb(char, piece, bone, damage);
@@ -2931,6 +2993,7 @@ export class Gore implements GoreSystem {
     const effBone = bone >= 0 ? bone : (this.wounds.blastPlaced ? this.wounds.blastBone : -1);
     const effPoint = bone >= 0 ? point : (this.wounds.blastPlaced ? this.wounds.blastPoint : point);
     if (effBone >= 0) {
+      this.noteBleed(char, effBone <= 4 ? 'torso' : 'limb');
       const graze = damage.type === 'melee' || damage.type === 'crush';
       const tier: BloodTier = graze
         ? 1
@@ -3291,6 +3354,7 @@ export class Gore implements GoreSystem {
   headshot(char: CharacterInstance, damage: DamageInfo, velocity?: THREE.Vector3, outcome?: HeadOutcome): void {
     // A head already swelling to burst (`burstHead`) is gone as far as any later round is concerned: it bursts once.
     if (this.headGoing(char)) return;
+    if (!isMachine(char) && !this.fire.sooted(char)) this.noteBleed(char, 'sever');
     this.surfaceBlood.onDeath(char);
     const info = rigInfo(char.rig);
     const neck = info.severBone.get('head');
@@ -5498,6 +5562,7 @@ export class Gore implements GoreSystem {
         b.rag?.destroy();
         this.fire.forget(b.char);
         this.surfaceBlood.forget(b.char);
+        this.charBleed.delete(b.char);
         this.mess.forget(b);
         this.owned.delete(b.char);
         this.bodies.splice(i, 1);
@@ -5508,6 +5573,7 @@ export class Gore implements GoreSystem {
         if (k >= 1) {
           this.fire.forget(b.char);
           this.surfaceBlood.forget(b.char);
+          this.charBleed.delete(b.char);
           this.mess.forget(b);
           this.owned.delete(b.char);
           this.bodies.splice(i, 1);
@@ -5594,6 +5660,13 @@ export class Gore implements GoreSystem {
         if (drive?.stand?.caught) this.handStanding(b, drive);
         else if (rag.muscle?.reflex?.ready) this.handBack(b);
         continue;
+      }
+      if (
+        !b.pooled && !isMachine(b.char)
+        && !this.fire.sooted(b.char) && !(DevFlags.burnLook && this.fire.flaming(b.char))
+        && rag.center.y <= 0.58 && rag.speed <= 0.75 && rag.age >= 0.25
+      ) {
+        this.startBodyDeathPool(b);
       }
       if (((rag.calm > t.settleTime && !rag.muscle?.seizing) || rag.age > (b.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) && !this.fire.curling(b.char)) this.freezeBody(b);
     }
@@ -5848,6 +5921,12 @@ export class Gore implements GoreSystem {
         part.lastImpactPos.copy(part.p);
         part.lastImpactAt = now;
       }
+      if (wet && material !== 'machine' && !meta.surface && rag.slamSplatsLeft > 0 && now >= rag.nextSlamSplatAt) {
+        const impact = Math.max(whole, part.dv / k);
+        if (impact >= (loose ? 3.0 : 3.4)) {
+          this.splatImpact(rag, part, impact, loose, meta.dir, now);
+        }
+      }
     }
 
     // Secondary distinct part impact on the same frame (e.g. chest + head or hand slapping a wall/floor together).
@@ -5868,6 +5947,159 @@ export class Gore implements GoreSystem {
         }
       }
     }
+  }
+
+  /** Self-contained xorshift PRNG for impact splatter jitter so global `Math.random()` stays unperturbed. */
+  private slamRand(lo: number, hi: number): number {
+    let x = this.slamRng | 0;
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    this.slamRng = x;
+    return lo + ((x >>> 0) / 4294967296) * (hi - lo);
+  }
+
+  /**
+   * Paints spiky, directional blood splatter on walls (with vertical runs + floor splash below) and hard floor slams
+   * whenever a wet ragdoll body or loose limb strikes world geometry violently. Zero hot-path allocations.
+   */
+  private splatImpact(
+    rag: Rag,
+    part: RagPart,
+    impact: number,
+    loose: boolean,
+    awayDir: THREE.Vector3 | undefined,
+    now: number,
+  ): void {
+    const decals = this.ctx.render?.decals;
+    if (!decals || (!decals.big && !decals.splat)) return;
+
+    // Reconstruct incoming velocity right before the physics step: v_before = v_after - Δv.
+    _slamVel.copy(part.v);
+    if (part.dv > 0.25 && part.dvDir.lengthSq() > 0.25) {
+      _slamVel.addScaledVector(part.dvDir, -part.dv);
+    }
+    const inSpeed = _slamVel.length();
+    if (awayDir && awayDir.lengthSq() > 0.25) {
+      _slamDir.copy(awayDir).negate().normalize();
+    } else if (inSpeed > 1) {
+      _slamDir.copy(_slamVel).divideScalar(inSpeed);
+    } else {
+      return;
+    }
+
+    const phys = this.ctx.physics;
+    _slamOrig.copy(part.p).addScaledVector(_slamDir, -0.25);
+    let hit = phys.raycastInto(_slamOrig, _slamDir, 1.35, CG.World, _slamHit);
+    if (!hit && inSpeed > 1) {
+      _slamDir.copy(_slamVel).divideScalar(inSpeed);
+      _slamOrig.copy(part.p).addScaledVector(_slamDir, -0.25);
+      hit = phys.raycastInto(_slamOrig, _slamDir, 1.35, CG.World, _slamHit);
+    }
+    if (!hit) return;
+
+    const pt = _slamHit.point;
+    const n = _slamHit.normal;
+    const isWall = Math.abs(n.y) < 0.65;
+    if (!isWall && (n.y < 0.55 || impact < (loose ? 3.8 : 4.8))) return;
+
+    rag.slamSplatsLeft--;
+    rag.nextSlamSplatAt = now + (loose ? 0.14 : 0.18);
+
+    if (isWall) {
+      const t = clamp((impact - 3.4) / 10, 0, 1);
+      const size = loose ? lerp(0.28, 0.52, t) : lerp(0.45, 0.82, t);
+      const tl = Math.hypot(n.z, n.x);
+      if (tl > 1e-4) _slamTan.set(-n.z / tl, 0, n.x / tl);
+      else _slamTan.set(1, 0, 0);
+
+      decals.big?.('sheet', _slamAt.set(pt.x, pt.y - size * 0.12, pt.z), n, size, _slamDir);
+      decals.big?.('burst', pt, n, size * 0.78, _slamDir);
+
+      // Spiky directional satellite streaks radiating out from the impact core along the wall.
+      const sats = loose ? 3 : 4 + (t > 0.45 ? 1 : 0);
+      for (let i = 0; i < sats; i++) {
+        const ang = (i / sats) * Math.PI * 2 + this.slamRand(-0.4, 0.4);
+        const rad = size * this.slamRand(0.26, 0.58);
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        _slamAt.copy(pt).addScaledVector(_slamTan, ca * rad);
+        _slamAt.y += sa * rad * 0.85;
+        _slamVel.set(
+          -n.x * 2.2 + _slamTan.x * ca * this.slamRand(4.5, 8.5),
+          -n.y * 2.2 + sa * this.slamRand(4.0, 7.5),
+          -n.z * 2.2 + _slamTan.z * ca * this.slamRand(4.5, 8.5),
+        );
+        decals.splat?.(_slamAt, n, this.slamRand(0.08, 0.18) * (loose ? 0.75 : 1), _slamVel, 'drop');
+      }
+
+      // Gravity runs dripping down the wall from the core.
+      const runs = loose ? 2 : (t > 0.4 ? 4 : 3);
+      for (let i = 0; i < runs; i++) {
+        const frac = runs > 1 ? (i / (runs - 1) - 0.5) * 2 : 0;
+        _slamAt.copy(pt).addScaledVector(_slamTan, frac * size * this.slamRand(0.18, 0.34));
+        _slamAt.y += this.slamRand(-0.08, 0.10) * size;
+        decals.run?.(_slamAt, n, size * this.slamRand(0.30, 0.48));
+      }
+
+      // Floor splash directly beneath the wall slam.
+      _slamOrig.copy(pt).addScaledVector(n, 0.18);
+      if (phys.raycastInto(_slamOrig, _down, 2.8, CG.World, _slamFloorHit) && _slamFloorHit.normal.y > 0.55) {
+        const fp = _slamFloorHit.point;
+        const fn = _slamFloorHit.normal;
+        decals.big?.('burst', fp, fn, size * 0.56, n);
+        const floorSats = loose ? 2 : 3;
+        for (let i = 0; i < floorSats; i++) {
+          const out = this.slamRand(0.12, size * 0.65);
+          const lat = this.slamRand(-size * 0.45, size * 0.45);
+          _slamAt.copy(fp).addScaledVector(n, out).addScaledVector(_slamTan, lat);
+          _slamVel.set(
+            n.x * this.slamRand(3.5, 6.5) + _slamTan.x * this.slamRand(-2, 2),
+            -2.5,
+            n.z * this.slamRand(3.5, 6.5) + _slamTan.z * this.slamRand(-2, 2),
+          );
+          decals.splat?.(_slamAt, fn, this.slamRand(0.07, 0.16), _slamVel, 'drop');
+        }
+        this.blood.addWetSpot(fp.x, fp.y, fp.z, Math.max(0.18, size * 0.35));
+      }
+
+      _slamOff.copy(pt).addScaledVector(n, 0.05);
+      this.ctx.fx.bloodSpray?.(_slamOff, n, 0.45 + t * 0.45, false);
+      this.ctx.fx.bloodHit?.(_slamOff, n, 0.9 + t * 0.8);
+      return;
+    }
+
+    // Hard floor slam: spiky burst + directional fan along travel + radiating satellite streaks.
+    const t = clamp((impact - 4.8) / 10, 0, 1);
+    const size = loose ? lerp(0.28, 0.50, t) : lerp(0.48, 0.86, t);
+    const horizSpeed = Math.hypot(_slamVel.x, _slamVel.z);
+    if (horizSpeed > 0.6) {
+      _slamHoriz.set(_slamVel.x / horizSpeed, 0, _slamVel.z / horizSpeed);
+    } else {
+      const a = this.slamRand(0, Math.PI * 2);
+      _slamHoriz.set(Math.cos(a), 0, Math.sin(a));
+    }
+    _slamTan.set(-_slamHoriz.z, 0, _slamHoriz.x);
+
+    decals.big?.('burst', pt, n, size * 0.85, _slamHoriz);
+    if (horizSpeed > 1.5) decals.big?.('fan', pt, n, size * 0.96, _slamHoriz);
+
+    const sats = loose ? 3 : 5 + (t > 0.4 ? 1 : 0);
+    for (let i = 0; i < sats; i++) {
+      const spread = horizSpeed > 1.5 ? this.slamRand(-0.95, 0.95) : (i / sats) * Math.PI * 2 + this.slamRand(-0.35, 0.35);
+      const fwd = Math.cos(spread);
+      const side = Math.sin(spread);
+      const dist = size * this.slamRand(0.28, 0.72);
+      const dx = _slamHoriz.x * fwd + _slamTan.x * side;
+      const dz = _slamHoriz.z * fwd + _slamTan.z * side;
+      _slamAt.set(pt.x + dx * dist, pt.y, pt.z + dz * dist);
+      const spd = this.slamRand(4.5, 9.0) + Math.min(horizSpeed * 0.4, 4.0);
+      _slamVel.set(dx * spd, -2.2, dz * spd);
+      decals.splat?.(_slamAt, n, this.slamRand(0.08, 0.19) * (loose ? 0.75 : 1), _slamVel, 'drop');
+    }
+
+    this.blood.addWetSpot(pt.x, pt.y, pt.z, Math.max(0.22, size * 0.45));
+    _slamOff.copy(pt).addScaledVector(n, 0.04);
+    this.ctx.fx.bloodSpray?.(_slamOff, n, 0.38 + t * 0.45, false);
   }
 
   // -------------------------------------------------------------------------------------------
@@ -5924,6 +6156,7 @@ export class Gore implements GoreSystem {
     this.headVolley.clear();
     this.stoodFrame = -1;
     this.stood = 0;
+    this.slamRng = 0x51a7c0de;
     this.lastKnock = -1;
     this.lastCorpseSpritz = -10;
     this.lastHardCorpse = -10;
