@@ -1049,10 +1049,12 @@ breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job 
   `melee/kickData.ts`): the faster, shorter-commitment jab counterparts to the Sparta kick and roundhouse (not yet wired in
   `Kick.ts`). `lightKick` (225 ms, `impactAt` 74 ms, `lightKickAnim`) chambers low right, snaps sole-first to belly height at
   low centre (0.95 m forward, knee below the picture), stops dead on a miss or bounces 0.05 m back and settles 0.02 m short on
-  a hit, then recoils straight back. `lightSideL` / `lightSideR` (250 ms, `impactAt` 83 ms, `lightSwingAnim`, mirrored to under
-  1 mm) cut instep-first along a plane tilted 28 degrees down from the strike side through hip height and exit off the bottom
-  edge by 113 ms on a miss. All three use reduced camera cues, FOV punch, shake and higher-pitched quieter `kick_swing` /
-  `kick_hit` cues under the standard law-8 caps and pass all nine laws.
+  a hit, then recoils straight back. `lightSideL` / `lightSideR` (265 ms, `impactAt` 87 ms, `lightSwingAnim`, mirrored to under
+  1 mm) are low, level round kicks on a plane rising 4.5 degrees along the boot's travel: the boot enters through the bottom
+  corner on the kicking side, whips across low centre at hip height, carries level to the far side where it stays in the
+  picture and hangs briefly, then drops straight down before the gun returns (from 215 ms). All three use reduced camera cues,
+  FOV punch, shake and higher-pitched quieter `kick_swing` / `kick_hit` cues under the standard law-8 caps and pass all nine
+  laws.
 - **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
   and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.

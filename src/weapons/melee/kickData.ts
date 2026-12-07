@@ -265,10 +265,10 @@ export const LIGHT_KICK = {
 
 /** Light low side kick (A or D + Tap F), `lightSideL` and `lightSideR`. Animation numbers only, as `LIGHT_KICK`. */
 export const LIGHT_SIDE = {
-  duration: 0.25,
+  duration: 0.265,
   chamberEnd: 0.042,
-  impactAt: 0.083,
-  liveEnd: 0.133,
+  impactAt: 0.087,
+  liveEnd: 0.137,
   cooldown: 0.04,
   shake: 0.18,
 } as const;

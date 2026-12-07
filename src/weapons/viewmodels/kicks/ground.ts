@@ -158,22 +158,24 @@ export const POSES = {
     toeSole: [0, 0.88, 0.47],
   },
   /**
-   * Light low side kick: one plane tilted 28 deg down toward the far side (y = -0.14 + 0.5377 (x - 0.32) + 0.0128 (z + 0.22)).
-   * Written for L (right leg, +X -> -X): in from the right edge at mid height, down-left through low centre, out through the
-   * bottom left. `ch`, `mid`, `imp`, `end` and `stow` all lie on that plane.
+   * Light low side kick (v2): a low round kick on one plane tilted 5.5 deg, rising 4.5 deg along the boot's travel
+   * (y = -0.25 - 0.0802 (x - 0.04) - 0.0541 (z + 0.96)). Written for L (right leg, +X -> -X): up through the bottom right
+   * corner, level across low centre at hip height, to low left, then straight down. `ch`, `mid`, `imp` and `end` lie on
+   * that plane; the ankle is never above y = -0.225 and the knee passes UNDER the shin in the whip (`poleMid` y -0.5).
    */
   lightSide: {
-    hipCh: [0.16, -0.34, -0.20],
-    hipImp: [-0.10, -0.44, -0.12],
+    hipCh: [0.13, -0.33, -0.20],
+    hipImp: [-0.14, -0.42, -0.12],
     hipEnd: [-0.16, -0.48, -0.06],
-    ch: [0.32, -0.14, -0.22],
-    mid: [0.46, -0.071, -0.70],
-    imp: [0.04, -0.30, -0.96],
-    end: [-0.34, -0.50, -0.62],
-    stow: [-0.60, -0.63, -0.10],
-    poleCh: [0.35, 0.15, -0.92],
-    poleMid: [0.95, 0.02, -0.26],
-    poleImp: [0.95, 0.15, 0.25],
+    hipStow: [-0.14, -0.62, 0.04],
+    ch: [0.40, -0.32, -0.20],
+    mid: [0.50, -0.297, -0.77],
+    imp: [0.04, -0.25, -0.96],
+    end: [-0.42, -0.225, -0.74],
+    stow: [-0.36, -0.92, -0.45],
+    poleCh: [0.30, 0.05, -0.90],
+    poleMid: [0.80, -0.50, -0.60],
+    poleImp: [0.90, 0.20, 0.40],
     poleEnd: [-0.40, 0.80, -0.40],
   },
   /** Hop over a stunned or kneeling man (7.8): right boot plants on shoulder, pushes off, both knees tuck, open for landing. */
@@ -658,10 +660,11 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR', dir: 1 | -1): KickAnim {
 }
 
 /**
- * Light low side kick (`lightSideL/R`): the roundhouse's shape on a plane tilted 28 deg down, with a 70 ms follow-through
- * that leaves through the bottom of the picture. `dir = -1` kicks right-to-left with the right leg; `+1` mirrors X.
+ * Light low side kick (`lightSideL/R`, v2): a low round kick on a plane rising 4.5 deg along its travel. Up through the
+ * bottom corner on the kicking side, level across low centre at hip height, an 85 ms carry to the far side where it stays
+ * in the picture, then straight down. `dir = -1` kicks right-to-left with the right leg; `+1` mirrors X.
  */
-const LS = { hold: 0.012, exp: 1.4, follow: 0.07, loadArc: 0.038, loadFor: 0.022 };
+const LS = { hold: 0.012, exp: 1.35, follow: 0.085, loadArc: 0.038, loadFor: 0.022 };
 function lightSwingAnim(move: 'lightSideL' | 'lightSideR', dir: 1 | -1): KickAnim {
   const P = POSES.lightSide;
   const R = POSES.rest;
@@ -749,11 +752,14 @@ function lightSwingAnim(move: 'lightSideL' | 'lightSideR', dir: 1 | -1): KickAni
       lerp3(P.hipImp, P.hipEnd, ft, _h); _h.x *= s;
       lerp3(P.poleImp, P.poleEnd, ft, _pole); _pole.x *= s;
     } else {
-      const e = smooth((t - followEnd) / Math.max(0.04, dur - followEnd));
+      // v2 stow: a slow start (the boot hangs on the plane), then straight down. Hip to `hipStow`, pole held, boot angle kept.
+      const lin = clamp01((t - followEnd) / Math.max(0.04, dur - followEnd));
+      const e = smooth(lin * lin);
       _a.set(mix(P.end[0]!, P.stow[0]!, e) * s, mix(P.end[1]! + aimY, P.stow[1]!, e), mix(P.end[2]!, P.stow[2]!, e));
-      _h.set(mix(P.hipEnd[0]!, R.hip[0]!, e) * s, mix(P.hipEnd[1]!, R.hip[1]!, e), mix(P.hipEnd[2]!, R.hip[2]!, e));
-      _pole.set(mix(P.poleEnd[0]!, R.pole[0]!, e) * s, mix(P.poleEnd[1]!, R.pole[1]!, e), mix(P.poleEnd[2]!, R.pole[2]!, e));
-      _toe.set(-0.2 * s, 0.55, -0.80);
+      _h.set(mix(P.hipEnd[0]!, P.hipStow[0]!, e) * s, mix(P.hipEnd[1]!, P.hipStow[1]!, e), mix(P.hipEnd[2]!, P.hipStow[2]!, e));
+      _pole.set(P.poleEnd[0]! * s, P.poleEnd[1]!, P.poleEnd[2]!);
+      _vel.set(-0.8 * s, 0, 0.6);
+      velSet = true;
     }
     if (velSet) {
       kneeOf(_h, _a, _pole, _knee);
@@ -761,7 +767,7 @@ function lightSwingAnim(move: 'lightSideL' | 'lightSideR', dir: 1 | -1): KickAni
       _toe.copy(_d).addScaledVector(_vel, 0.08).normalize();
     }
     setLeg(strike, _h, _a, _pole, _toe);
-    out.dip = dipAt(t, 0.016, Math.min(dur - 0.07, 0.17), dur);
+    out.dip = dipAt(t, 0.016, dur - 0.05, dur);
   };
 }
 

@@ -238,7 +238,7 @@ describe('ground family kicks', () => {
     const rhT = timesOf('roundhouseL');
 
     expect(lkT.duration).toBeLessThanOrEqual(kT.duration - 0.09);
-    expect(lsT.duration).toBeLessThanOrEqual(rhT.duration - 0.09);
+    expect(lsT.duration).toBeLessThanOrEqual(rhT.duration - 0.07);
     expect(lkT.impactAt).toBeLessThan(kT.impactAt);
     expect(lsT.impactAt).toBeLessThan(rhT.impactAt);
 
@@ -249,7 +249,7 @@ describe('ground family kicks', () => {
 
     const lsImp = sample('lightSideL', lsT.impactAt, -1);
     const rhImp = sample('roundhouseL', rhT.impactAt, -1);
-    expect(lsImp.R.ankle.y).toBeLessThanOrEqual(rhImp.R.ankle.y - 0.15);
+    expect(lsImp.R.ankle.y).toBeLessThanOrEqual(rhImp.R.ankle.y - 0.12);
 
     for (let i = 0; i <= 48; i++) {
       const t = (i / 48) * lkT.duration;
@@ -257,12 +257,33 @@ describe('ground family kicks', () => {
       expect(out.R.ankle.z).toBeGreaterThanOrEqual(-0.955);
     }
 
-    const lsAfterStart = lsT.impactAt + 0.035;
-    for (let i = 0; i <= 48; i++) {
-      const t = lsAfterStart + (i / 48) * (lsT.duration - lsAfterStart);
-      const out = sample('lightSideL', t, -1);
-      expect(out.R.ankle.y).toBeLessThan(-0.554 * (-out.R.ankle.z));
+    // v2: the light side kick is low and level. Never near the shoulder, never an axe chop.
+    const knee = new THREE.Vector3();
+    for (const hitT of [-1, 0] as const) {
+      for (let i = 0; i <= 64; i++) {
+        const t = (i / 64) * lsT.duration;
+        const out = sample('lightSideL', t, hitT < 0 ? -1 : Math.max(-1, t - lsT.impactAt));
+        expect(out.R.ankle.y).toBeLessThanOrEqual(-0.20);
+        kneeOf(out.R.hip, out.R.ankle, out.R.pole, knee);
+        expect(knee.y).toBeLessThanOrEqual(-0.15);
+        if (t >= lsT.chamberEnd && t <= lsT.impactAt + 0.08) {
+          expect(out.R.ankle.y).toBeGreaterThanOrEqual(-0.33);
+          expect(out.R.ankle.y).toBeLessThanOrEqual(-0.21);
+        }
+      }
     }
+    const down = (p: THREE.Vector3): number => 50 - (50 * p.y) / (0.554 * -p.z);
+    const across = (p: THREE.Vector3): number => 50 + (50 * p.x) / (0.887 * -p.z);
+    for (const after of [0, 0.02, 0.04, 0.06, 0.08, 0.10]) {
+      const a = sample('lightSideL', lsT.impactAt + after, -1).R.ankle;
+      expect(down(a)).toBeGreaterThanOrEqual(68);
+      expect(down(a)).toBeLessThanOrEqual(82);
+      expect(across(a)).toBeGreaterThanOrEqual(10);
+      expect(across(a)).toBeLessThanOrEqual(56);
+    }
+    expect(across(sample('lightSideL', lsT.impactAt + 0.06, -1).R.ankle)).toBeLessThan(30);
+    const lsLast = sample('lightSideL', lsT.duration, -1).R.ankle;
+    expect(lsLast.y).toBeLessThan(-0.554 * (-lsLast.z));
     const rhAfter = sample('roundhouseL', rhT.impactAt + 0.035, -1);
     expect(rhAfter.R.ankle.y).toBeGreaterThan(-0.554 * (-rhAfter.R.ankle.z));
     expect(rhAfter.R.ankle.y).toBeLessThan(0.554 * (-rhAfter.R.ankle.z));
