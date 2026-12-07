@@ -167,6 +167,7 @@ export class EmitterPool {
         case 'shellTrail': this.shell(s, realDt); break;
         case 'howitzerTrail': this.howitzer(s, realDt); break;
         case 'bloodTrail': this.bloodTrail(s, dt); break;
+        case 'flurryBloodTrail': this.flurryBloodTrail(s, dt); break;
         case 'stumpSpray': this.stump(s, dt); break;
         case 'burning': this.burning(s, dt); break;
       }
@@ -304,6 +305,86 @@ export class EmitterPool {
     const half = rand(0.006, 0.011);
     const l = b.add(_p.x, _p.y, _p.z, _vel.x * back, _vel.y * back, _vel.z * back, half, 0.04, 1.2);
     if (Math.random() < 0.4) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
+  }
+
+  /**
+   * High-speed arterial blood trail & leaking jets off Knee Flurry chunks flying at 60+ m/s:
+   * interpolates evenly along each frame's path so chunks paint crisp crimson arcs and arterial sprays
+   * hanging behind them in mid-air (pooled inside `EmitterPool`'s hard cap, <= 3 beats/frame per chunk).
+   */
+  private flurryBloodTrail(s: Slot, dt: number): void {
+    if (dt <= 0) return;
+    this.travel(dt);
+    const speed = _vel.length();
+    if (speed < 1.2) return;
+    const core = this.core;
+    s.beat -= dt;
+    if (s.beat <= 0) {
+      s.beat = 0.25;
+      s.floor = core.floorAt(_p.x, _p.y, _p.z);
+    }
+    const span = s.duration > 0 ? s.duration : 1.0;
+    const pressure = Math.max(0.25, 1 - s.age / span);
+
+    if (speed >= 8) {
+      const stepDist = speed * dt;
+      const spacing = 0.55;
+      s.acc += stepDist;
+      let emitted = 0;
+      const b = core.blood.begin(core.bloodNow, s.floor, null, BLOOD_TONE.arterial);
+      while (s.acc >= spacing && emitted < 3) {
+        s.acc -= spacing;
+        const t = stepDist > 1e-4 ? Math.min(1, Math.max(0, s.acc / stepDist)) : 0;
+        _pt.lerpVectors(_p, _prev, t);
+        // Arterial jet strand shooting off the tumbling chunk with low velocity carry so it hangs behind.
+        const keep = rand(0.08, 0.22);
+        const jet = (2.6 + 3.0 * pressure);
+        const half = rand(0.015, 0.025) * (0.75 + 0.35 * pressure);
+        b.setTone(emitted === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
+        const l = b.add(
+          _pt.x, _pt.y, _pt.z,
+          _vel.x * keep + rand(-jet, jet),
+          _vel.y * keep + rand(-jet * 0.5, jet * 0.85),
+          _vel.z * keep + rand(-jet, jet),
+          half, rand(0.11, 0.19), rand(1.1, 1.8),
+        );
+        if (Math.random() < 0.25) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
+        // Crimson mist wisp hanging in the wake on every other beat so the high-speed arc reads clearly.
+        s.acc2 += 1;
+        if (s.acc2 >= 2) {
+          s.acc2 = 0;
+          b.setTone(BLOOD_TONE.arterial);
+          b.mist(
+            _pt.x, _pt.y, _pt.z,
+            _vel.x * 0.06 + rand(-0.9, 0.9),
+            _vel.y * 0.06 + rand(-0.4, 0.9),
+            _vel.z * 0.06 + rand(-0.9, 0.9),
+            rand(0.08, 0.14) * (0.7 + 0.35 * pressure),
+            rand(0.40, 0.62),
+            3.8,
+            rand(0.62, 0.80) * pressure,
+          );
+        }
+        emitted++;
+      }
+      if (s.acc >= spacing) s.acc %= spacing;
+      return;
+    }
+
+    // Slower post-bounce tumbling: short arterial spurts until the 1 s trail window expires.
+    s.acc += dt;
+    if (s.acc < 0.07) return;
+    s.acc = 0;
+    const b = core.blood.begin(core.bloodNow, s.floor, null, BLOOD_TONE.arterial);
+    const half = rand(0.010, 0.018);
+    const l = b.add(
+      _p.x, _p.y, _p.z,
+      _vel.x * 0.2 + rand(-2.2, 2.2),
+      _vel.y * 0.2 + rand(0.2, 2.4),
+      _vel.z * 0.2 + rand(-2.2, 2.2),
+      half, 0.08, 1.3,
+    );
+    if (Math.random() < 0.35) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
   }
 
   /**

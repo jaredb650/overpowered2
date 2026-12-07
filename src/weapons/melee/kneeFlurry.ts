@@ -11,13 +11,17 @@
  *    the world and player body/camera position stay at 0.01x and mouse look stays live. Each left-click swing
  *    adds another cut plane (up to `KNEE_FLURRY_MAX_CUTS`, respecting `SliceTuning.hardCap` / `maxHalves`).
  *  - When the knee beat ends and time snaps back to 1x, the held body releases along every cut at once with
- *    multi-cut spray on every line, preserving the flying-knee flight velocity plus a 0.5..1.5 m/s outward push.
+ *    multi-cut spray on every line, preserving the full flying-knee velocity plus a 4..7 m/s outward push,
+ *    3..8 rad/s random tumble, 1..2 m/s upward pop, and ~1 s blood trails on every piece; extra cuts (> 0) also
+ *    pop a scaled crimson blood puff + wet burst audio.
  *  - 0.3 s (real time) after release, the player switches back normally to the weapon held before F.
  *  - Off in co-op (`ctx.coop || ctx.time.gate`) or without `'sword'`; aborts cleanly on death/cutscene/holster.
  */
 import * as THREE from 'three';
+import { ARCHETYPES } from '../../characters/archetypes';
 import type { Ctx, DamageInfo, FlurrySliceOptions } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
+import { clamp, lerp } from '../../core/math';
 import type { Combat } from '../Combat';
 import { IAI_SWEEP_X, IAI_SWEEP_Y } from './katanaDashSlash';
 import { sweepDirection } from './sweep';
@@ -35,19 +39,43 @@ export const KNEE_FLURRY_PROMPT_S = 0.8;
 /** Real-time delay after knee-beat release before returning to the pre-flurry weapon. */
 export const KNEE_FLURRY_RETURN_DELAY_S = 0.3;
 /** Outward push range (m/s) along cut normals added on top of the knee flight velocity at release. */
-export const KNEE_FLURRY_PUSH_MIN = 0.5;
-export const KNEE_FLURRY_PUSH_MAX = 1.5;
+export const KNEE_FLURRY_PUSH_MIN = 4.0;
+export const KNEE_FLURRY_PUSH_MAX = 7.0;
+/** Random tumble angular speed range (rad/s) applied to each released piece. */
+export const KNEE_FLURRY_TUMBLE_MIN = 3.0;
+export const KNEE_FLURRY_TUMBLE_MAX = 8.0;
+/** Extra upward pop velocity range (m/s) added to each released piece. */
+export const KNEE_FLURRY_POP_MIN = 1.0;
+export const KNEE_FLURRY_POP_MAX = 2.0;
+/** World-time duration (s) each released piece trails blood through the air. */
+export const KNEE_FLURRY_TRAIL_S = 1.0;
+/** Release blood puff scale at 1 extra cut (~1.5 m across) and at the cut cap (~2x). */
+export const KNEE_FLURRY_PUFF_SCALE_MIN = 1.0;
+export const KNEE_FLURRY_PUFF_SCALE_MAX = 2.0;
 
 const PROMPT_COLOR = '#ff6a3a';
 const MIN_CAPTURED_SPEED = 1.5;
 const FALLBACK_KNEE_SPEED = 18;
 const DRAW_SLASH_KILL_DAMAGE = 9999;
+const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
 
 /** Runtime-tunable Knee Flurry parameters (bound to the Lab cheat panel). */
 export const KneeFlurryTuning = {
   speed: FLURRY_SPEED,
   maxCuts: KNEE_FLURRY_MAX_CUTS,
 };
+
+/**
+ * Computes the release blood puff scale for `totalCuts` (1 = draw slash only -> `0`, no puff;
+ * 2 = 1 extra cut -> `1.0x`; `maxCuts` = cap -> `2.0x`).
+ */
+export function kneeFlurryPuffScale(totalCuts: number, maxCuts = KneeFlurryTuning.maxCuts): number {
+  const extraCuts = totalCuts - 1;
+  if (extraCuts <= 0) return 0;
+  const maxExtra = Math.max(1, maxCuts - 1);
+  const t = maxExtra > 1 ? clamp((extraCuts - 1) / (maxExtra - 1), 0, 1) : 1;
+  return lerp(KNEE_FLURRY_PUFF_SCALE_MIN, KNEE_FLURRY_PUFF_SCALE_MAX, t);
+}
 
 export type KneeFlurryPhase = 'idle' | 'prompt' | 'active' | 'returning';
 
@@ -59,6 +87,8 @@ export class KneeFlurry {
   private _heldHandle: unknown | null = null;
   private _returnWeapon: WeaponId | null = null;
   private drawCutDone = false;
+  private drawEnergy = false;
+  private drawMachine = false;
 
   private unprompt: (() => void) | null = null;
   private promptKey = '';
@@ -70,6 +100,7 @@ export class KneeFlurry {
   private readonly vNeg = new THREE.Vector3();
   private readonly vPush = new THREE.Vector3();
   private readonly vSample = new THREE.Vector3();
+  private readonly vPuffDir = new THREE.Vector3();
 
   constructor(private readonly ctx: Ctx) {}
 
@@ -228,7 +259,12 @@ export class KneeFlurry {
       maxCuts: KneeFlurryTuning.maxCuts,
       carryVelocity: this.capturedVel.clone(),
       pushRange: [KNEE_FLURRY_PUSH_MIN, KNEE_FLURRY_PUSH_MAX],
+      tumbleRange: [KNEE_FLURRY_TUMBLE_MIN, KNEE_FLURRY_TUMBLE_MAX],
+      popRange: [KNEE_FLURRY_POP_MIN, KNEE_FLURRY_POP_MAX],
+      trailSeconds: KNEE_FLURRY_TRAIL_S,
     };
+    this.drawEnergy = energy;
+    this.drawMachine = MACHINES.has(e.char.archetype);
 
     const wasAlive = e.alive;
     if (wasAlive) {
@@ -302,7 +338,9 @@ export class KneeFlurry {
       return;
     }
     if (this._phase === 'active') {
+      const totalCuts = this.cutsCount;
       this.releaseHeldTarget();
+      this.fireReleasePuff(totalCuts);
       this._target = null;
       if (this._returnWeapon !== null) {
         this._phase = 'returning';
@@ -359,6 +397,8 @@ export class KneeFlurry {
     this._target = null;
     this._returnWeapon = null;
     this.drawCutDone = false;
+    this.drawEnergy = false;
+    this.drawMachine = false;
     if (shouldReturn && this.ctx.player.alive !== false) {
       switchBack?.(shouldReturn);
     }
@@ -374,7 +414,43 @@ export class KneeFlurry {
     this._target = null;
     this._returnWeapon = null;
     this.drawCutDone = false;
+    this.drawEnergy = false;
+    this.drawMachine = false;
     this.capturedVel.set(0, 0, 0);
+  }
+
+  /**
+   * Fires one big crimson blood mist + droplet burst at the kneed man's centre at release when at least one
+   * extra cut was stacked past the draw slash (`totalCuts > 1`), scaling from 1x (~1.5 m across) up to 2x at cap.
+   */
+  private fireReleasePuff(totalCuts: number): void {
+    if (this.drawEnergy || this.drawMachine) return;
+    const scale = kneeFlurryPuffScale(totalCuts, KneeFlurryTuning.maxCuts);
+    if (scale <= 0) return;
+
+    const c = this.ctx;
+    const at = this.targetPos;
+    this.vPuffDir.copy(this.capturedVel);
+    if (this.vPuffDir.lengthSq() > 1e-6) this.vPuffDir.normalize();
+    else this.vPuffDir.copy(c.player.forward);
+
+    // Core ~1.5 m across at 1x scaling up to ~3 m at 2x: arterial tendril crown + radial mist + droplet spray.
+    c.fx.bloodPuff?.(at, this.vPuffDir, 1.0, scale, 'headburst');
+    c.fx.bloodMist?.(at, 1.2 * scale, 'headburst');
+    c.fx.bloodSpray?.(at, this.vPuffDir, clamp(0.45 + 0.55 * (scale - 1), 0.45, 1), true);
+
+    // Wet gore burst sound at release (time has already snapped back to 1x).
+    c.audio.play('torso_gib', {
+      position: at,
+      volume: clamp(0.75 + 0.35 * (scale - 1), 0.75, 1.1),
+      pitchJitter: 0.06,
+    });
+    c.audio.play('blood_splash', {
+      position: at,
+      volume: 0.85,
+      pitchJitter: 0.08,
+      delay: 0.04,
+    });
   }
 
   private expirePrompt(): void {

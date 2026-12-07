@@ -160,6 +160,12 @@ export interface FlurrySliceOptions {
   carryVelocity: THREE.Vector3;
   /** Min/max outward push speed (m/s) along cut planes added on top of `carryVelocity` at release. */
   pushRange?: readonly [number, number];
+  /** Min/max random tumble angular speed (rad/s) applied to each separated piece on release. */
+  tumbleRange?: readonly [number, number];
+  /** Min/max extra upward pop speed (m/s) applied to each separated piece on release. */
+  popRange?: readonly [number, number];
+  /** World-time duration (s) each released piece trails blood through the air. */
+  trailSeconds?: number;
 }
 
 /** A gun's ammo mod: armour-piercing, hollow-point or +P (ball rules, more damage). Unset is standard ball. */
@@ -937,7 +943,7 @@ export type ExplosionKind = 'rocket' | 'grenade' | 'hellfire' | 'hellfireBullet'
 export type BeamKind = 'rail' | 'lance' | 'laser' | 'sniper' | 'heal' | 'jet';
 export type SlashKind = 'light' | 'heavy' | 'sweep' | 'finisher' | 'wave';
 export type EmitterPreset =
-  | 'stumpSpray' | 'bloodTrail' | 'rocketTrail' | 'smokeTrail' | 'fireTrail' | 'sparkTrail'
+  | 'stumpSpray' | 'bloodTrail' | 'flurryBloodTrail' | 'rocketTrail' | 'smokeTrail' | 'fireTrail' | 'sparkTrail'
   | 'shellTrail' | 'howitzerTrail' | 'hellfireTrail' | 'airstrikeTrail' | 'burning';
 
 export interface ExplosionOptions {

@@ -15,18 +15,32 @@ import {
   FLURRY_SPEED_MAX,
   FLURRY_SPEED_MIN,
   KNEE_FLURRY_MAX_CUTS,
+  KNEE_FLURRY_POP_MAX,
+  KNEE_FLURRY_POP_MIN,
   KNEE_FLURRY_PROMPT_S,
+  KNEE_FLURRY_PUFF_SCALE_MAX,
+  KNEE_FLURRY_PUFF_SCALE_MIN,
   KNEE_FLURRY_PUSH_MAX,
   KNEE_FLURRY_PUSH_MIN,
   KNEE_FLURRY_RETURN_DELAY_S,
+  KNEE_FLURRY_TRAIL_S,
+  KNEE_FLURRY_TUMBLE_MAX,
+  KNEE_FLURRY_TUMBLE_MIN,
   KneeFlurry,
   KneeFlurryTuning,
+  kneeFlurryPuffScale,
 } from './kneeFlurry';
 import { Melee } from './Melee';
 
 interface PlayRec {
   id: string;
   options: PlayOptions;
+}
+
+interface PuffRec {
+  pos: THREE.Vector3;
+  scale: number;
+  kind?: string;
 }
 
 interface MockHeld {
@@ -37,6 +51,9 @@ interface MockHeld {
   maxCuts: number;
   carryVelocity?: THREE.Vector3;
   pushRange?: readonly [number, number];
+  tumbleRange?: readonly [number, number];
+  popRange?: readonly [number, number];
+  trailSeconds?: number;
   released: boolean;
 }
 
@@ -81,6 +98,9 @@ function makeHarness(opts: {
   const plays: PlayRec[] = [];
   const prompts: { text: string; color?: string; cleared: boolean }[] = [];
   const helds: MockHeld[] = [];
+  const puffs: PuffRec[] = [];
+  const mists: { pos: THREE.Vector3; radius?: number }[] = [];
+  const sprays: { pos: THREE.Vector3; count?: number }[] = [];
   let nextHandleId = 1;
   const ragVel = opts.ragVel ?? new THREE.Vector3(0, 1.4, -22);
   let cancelKickCalls = 0;
@@ -129,6 +149,9 @@ function makeHarness(opts: {
         maxCuts: damage.flurrySlice?.maxCuts ?? SliceTuning.maxStackedCuts,
         carryVelocity: damage.flurrySlice?.carryVelocity?.clone(),
         pushRange: damage.flurrySlice?.pushRange,
+        tumbleRange: damage.flurrySlice?.tumbleRange,
+        popRange: damage.flurrySlice?.popRange,
+        trailSeconds: damage.flurrySlice?.trailSeconds,
         released: false,
       };
       helds.push(mh);
@@ -205,11 +228,27 @@ function makeHarness(opts: {
     kick: () => {},
   };
 
+  const fxSpies: Record<string, unknown> = {
+    bloodPuff: (pos: THREE.Vector3, _dir: THREE.Vector3, _weight?: number, scale = 1, kind?: string) => {
+      puffs.push({ pos: pos.clone(), scale, kind });
+    },
+    bloodMist: (pos: THREE.Vector3, size?: number) => {
+      mists.push({ pos: pos.clone(), radius: size });
+    },
+    bloodSpray: (pos: THREE.Vector3, _dir: THREE.Vector3, weight?: number) => {
+      sprays.push({ pos: pos.clone(), count: weight });
+    },
+  };
+  const fx = new Proxy(fxSpies, {
+    get: (target, prop: string) => (prop in target ? target[prop] : () => {}),
+  });
+
   const enemiesList: EnemyInstance[] = [];
   const ctx = makeCtx({
     audio: audio as AudioSystem,
     hud: hud as Ctx['hud'],
     gore: gore as GoreSystem,
+    fx: fx as unknown as Ctx['fx'],
     player: player as unknown as Ctx['player'],
     input: input as unknown as Ctx['input'],
     viewmodel: viewmodel as unknown as Ctx['viewmodel'],
@@ -314,6 +353,9 @@ function makeHarness(opts: {
     plays,
     prompts,
     helds,
+    puffs,
+    mists,
+    sprays,
     enemiesList,
     step,
     press,
@@ -426,6 +468,9 @@ describe('Katana Knee Flurry', () => {
     expect(held.maxCuts).toBe(KNEE_FLURRY_MAX_CUTS);
     expect(held.carryVelocity!.distanceTo(preVel)).toBeLessThan(1e-4);
     expect(held.pushRange).toEqual([KNEE_FLURRY_PUSH_MIN, KNEE_FLURRY_PUSH_MAX]);
+    expect(held.tumbleRange).toEqual([KNEE_FLURRY_TUMBLE_MIN, KNEE_FLURRY_TUMBLE_MAX]);
+    expect(held.popRange).toEqual([KNEE_FLURRY_POP_MIN, KNEE_FLURRY_POP_MAX]);
+    expect(held.trailSeconds).toBe(KNEE_FLURRY_TRAIL_S);
 
     // Measure follow-up swing duration at 2x and stack cuts by clicking LMB repeatedly.
     h.press('fire');
@@ -576,5 +621,117 @@ describe('Katana Knee Flurry', () => {
     expect(h3.helds[0]!.released).toBe(true);
     expect(h3.weapons.kneeFlurry.phase).toBe('idle');
     expect(h3.weapons.current).toBe('smg');
+    expect(h3.puffs).toHaveLength(0);
+    expect(h3.mists).toHaveLength(0);
+    expect(h3.sprays).toHaveLength(0);
+  });
+
+  it('keeps full flying-knee carry velocity uncapped (e.g. 61 m/s) alongside 4-7 m/s spread, 3-8 rad/s tumble, 1-2 m/s pop, and 1 s blood trails', () => {
+    const fastKneeVel = new THREE.Vector3(0.4, 3.2, -61.0);
+    const h = makeHarness({ startWeapon: 'smg', ragVel: fastKneeVel });
+    const e = makeEnemy(true);
+    h.enemiesList.push(e);
+    const kicker = (h.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker.kneeBeat.onContact();
+    kicker.onFlyingKneeContact?.(e, new THREE.Vector3(0, 0.05, -1), 61.0);
+
+    h.press('melee');
+    for (let i = 0; i < 6; i++) h.step(1 / 60);
+    expect(h.helds).toHaveLength(1);
+    const held = h.helds[0]!;
+    expect(held.carryVelocity!.length()).toBeCloseTo(fastKneeVel.length(), 3);
+    expect(held.carryVelocity!.distanceTo(fastKneeVel)).toBeLessThan(1e-4);
+    expect(KNEE_FLURRY_PUSH_MIN).toBe(4.0);
+    expect(KNEE_FLURRY_PUSH_MAX).toBe(7.0);
+    expect(KNEE_FLURRY_TUMBLE_MIN).toBe(3.0);
+    expect(KNEE_FLURRY_TUMBLE_MAX).toBe(8.0);
+    expect(KNEE_FLURRY_POP_MIN).toBe(1.0);
+    expect(KNEE_FLURRY_POP_MAX).toBe(2.0);
+    expect(KNEE_FLURRY_TRAIL_S).toBe(1.0);
+  });
+
+  it('pops a scaled blood puff with wet burst audio once at release when extra cuts > 0, and never when extra cuts === 0', () => {
+    // Curve sanity: 0 for draw slash only, 1.0x at 1 extra cut (2 total), 2.0x at cap (10 total).
+    expect(kneeFlurryPuffScale(0)).toBe(0);
+    expect(kneeFlurryPuffScale(1)).toBe(0);
+    expect(kneeFlurryPuffScale(2)).toBeCloseTo(KNEE_FLURRY_PUFF_SCALE_MIN, 6);
+    expect(kneeFlurryPuffScale(KNEE_FLURRY_MAX_CUTS)).toBeCloseTo(KNEE_FLURRY_PUFF_SCALE_MAX, 6);
+    expect(kneeFlurryPuffScale(5)).toBeGreaterThan(kneeFlurryPuffScale(2));
+    expect(kneeFlurryPuffScale(5)).toBeLessThan(kneeFlurryPuffScale(KNEE_FLURRY_MAX_CUTS));
+
+    // Case A: draw slash only (0 extra cuts -> totalCuts === 1) -> NO puff and NO release gore burst sound.
+    const h0 = makeHarness({ startWeapon: 'smg' });
+    const e0 = makeEnemy(true);
+    h0.enemiesList.push(e0);
+    const kicker0 = (h0.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker0.kneeBeat.onContact();
+    kicker0.onFlyingKneeContact?.(e0, new THREE.Vector3(0, 0.1, -1), 22);
+    h0.press('melee');
+    h0.step(1 / 60);
+    let guard = 0;
+    while (h0.weapons.kneeFlurry.active && guard++ < 150) h0.step(1 / 60);
+    expect(h0.helds).toHaveLength(1);
+    expect(h0.helds[0]!.cuts).toBe(1);
+    expect(h0.helds[0]!.released).toBe(true);
+    expect(h0.puffs).toHaveLength(0);
+    expect(h0.mists).toHaveLength(0);
+    expect(h0.sprays).toHaveLength(0);
+    expect(h0.plays.some(p => p.id === 'torso_gib' || p.id === 'blood_splash')).toBe(false);
+
+    // Case B: 1 extra cut (totalCuts === 2) -> puff fires ONCE with 1.0x scale + wet burst audio.
+    const h1 = makeHarness({ startWeapon: 'smg' });
+    const e1 = makeEnemy(true);
+    h1.enemiesList.push(e1);
+    const kicker1 = (h1.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker1.kneeBeat.onContact();
+    kicker1.onFlyingKneeContact?.(e1, new THREE.Vector3(0, 0.1, -1), 22);
+    h1.press('melee');
+    h1.step(1 / 60);
+    while (h1.weapons.katanaSheath.state === 'drawing') h1.step(1 / 60);
+    h1.press('fire');
+    h1.step(1 / 60);
+    const sword1 = (h1.weapons as unknown as { sword: Melee }).sword;
+    while ((sword1 as unknown as { state: string }).state === 'swing') h1.step(1 / 60);
+    expect(h1.helds[0]!.cuts).toBe(2);
+    expect(h1.puffs).toHaveLength(0);
+
+    guard = 0;
+    while (h1.weapons.kneeFlurry.active && guard++ < 150) h1.step(1 / 60);
+    expect(h1.puffs).toHaveLength(1);
+    expect(h1.puffs[0]!.kind).toBe('headburst');
+    expect(h1.puffs[0]!.scale).toBeCloseTo(KNEE_FLURRY_PUFF_SCALE_MIN, 4);
+    expect(h1.mists).toHaveLength(1);
+    expect(h1.sprays).toHaveLength(1);
+    expect(h1.plays.filter(p => p.id === 'torso_gib')).toHaveLength(1);
+    expect(h1.plays.filter(p => p.id === 'blood_splash')).toHaveLength(1);
+
+    // Stepping further after release never double-fires the puff.
+    for (let i = 0; i < 30; i++) h1.step(1 / 60);
+    expect(h1.puffs).toHaveLength(1);
+
+    // Case C: many extra cuts -> puff fires ONCE with larger scale (> 1.0x and <= 2.0x).
+    const hMax = makeHarness({ startWeapon: 'smg' });
+    const eMax = makeEnemy(true);
+    hMax.enemiesList.push(eMax);
+    const kickerMax = (hMax.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kickerMax.kneeBeat.onContact();
+    kickerMax.onFlyingKneeContact?.(eMax, new THREE.Vector3(0, 0.1, -1), 22);
+    hMax.press('melee');
+    hMax.step(1 / 60);
+    while (hMax.weapons.katanaSheath.state === 'drawing') hMax.step(1 / 60);
+    const swordMax = (hMax.weapons as unknown as { sword: Melee }).sword;
+    for (let s = 0; s < 8; s++) {
+      if (!hMax.weapons.kneeFlurry.active) break;
+      hMax.press('fire');
+      hMax.step(1 / 60);
+      let sw = 0;
+      while ((swordMax as unknown as { state: string }).state === 'swing' && sw++ < 25) hMax.step(1 / 60);
+    }
+    guard = 0;
+    while (hMax.weapons.kneeFlurry.active && guard++ < 150) hMax.step(1 / 60);
+    expect(hMax.helds[0]!.cuts).toBeGreaterThanOrEqual(6);
+    expect(hMax.puffs).toHaveLength(1);
+    expect(hMax.puffs[0]!.scale).toBeGreaterThan(h1.puffs[0]!.scale);
+    expect(hMax.puffs[0]!.scale).toBeLessThanOrEqual(KNEE_FLURRY_PUFF_SCALE_MAX);
   });
 });

@@ -144,6 +144,12 @@ class HeldSlice {
   carryVelocity: THREE.Vector3 | null = null;
   /** Min/max outward push speed (m/s) along cuts added on top of `carryVelocity` at release. */
   pushRange: readonly [number, number] | null = null;
+  /** Min/max random tumble angular speed (rad/s) applied to each piece on release. */
+  tumbleRange: readonly [number, number] | null = null;
+  /** Min/max extra upward pop speed (m/s) applied to each piece on release. */
+  popRange: readonly [number, number] | null = null;
+  /** World-time duration (s) each released piece trails blood through the air. */
+  trailSeconds = 0;
   bleedGroup: SliceBloodGroup | null = null;
   constructor(
     readonly id: number,
@@ -444,8 +450,10 @@ export class Half implements BurningPiece {
   speed = 0;
   /** World time this half may next be heard landing. */
   nextThud = 0;
-  /** A thrown trunk piece: the ribbon of blood it trails from its torn face while it flies (trail.ts). */
+  /** A thrown trunk piece or Knee Flurry chunk: the ribbon of blood it trails while it flies (trail.ts). */
   ribbon: Ribbon | null = null;
+  /** World time until which `ribbon` keeps feeding (0 = default `born + TrailTuning.seconds`). */
+  trailUntil = 0;
   /** Burning away (a vaporizing cut): when it started, how long it takes, its materials, whether it has lifted, the next spark. */
   vapor = -1;
   vaporFor = 0;
@@ -2647,8 +2655,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       held.externalHold = true;
       held.maxCuts = flurry.maxCuts;
       held.carryVelocity = flurry.carryVelocity.clone();
-      held.pushRange = flurry.pushRange ?? [0.5, 1.5];
-      held.stumps = 4;
+      held.pushRange = flurry.pushRange ?? [4, 7];
+      held.tumbleRange = flurry.tumbleRange ?? [3, 8];
+      held.popRange = flurry.popRange ?? [1, 2];
+      held.trailSeconds = flurry.trailSeconds ?? 1.0;
+      held.stumps = Infinity;
     }
     held.bleedGroup = bleedGroup;
     for (const h of pieces) held.halves.push(h);
@@ -3124,9 +3135,12 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     }
 
     if (held.carryVelocity) {
-      // Knee Flurry release: every piece keeps the flying-knee flight velocity plus a small outward push along its cut (0.5..1.5 m/s).
-      const [pushLo, pushHi] = held.pushRange ?? [0.5, 1.5];
-      const radial = new THREE.Vector3();
+      // Knee Flurry release: every piece keeps the flying-knee velocity plus a funny outward push along its cuts
+      // (4..7 m/s), random 3D tumble (3..8 rad/s), and an extra upward pop (1..2 m/s).
+      const [pushLo, pushHi] = held.pushRange ?? [4, 7];
+      const [tumbleLo, tumbleHi] = held.tumbleRange ?? [3, 8];
+      const [popLo, popHi] = held.popRange ?? [1, 2];
+      const radial = _v2;
       for (let i = 0; i < live.length; i++) {
         const h = live[i]!;
         const v = h.slide.set(0, 0, 0);
@@ -3140,15 +3154,22 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
           const w = 1 / (1 + Math.abs(signed) * 2.5);
           v.addScaledVector(c.normal, sign * (0.65 + 0.55 * w));
         }
-        pushOut(radial, h.side.origin, held.center, 0.45);
-        v.add(radial);
-        const len = v.length();
-        const pushSpeed = pushLo + ((i * 0.61803398875) % 1) * (pushHi - pushLo);
-        if (len > 1e-4) v.multiplyScalar(pushSpeed / len);
-        else v.copy(radial).normalize().multiplyScalar(pushSpeed);
+        if (v.lengthSq() > 1e-6) v.normalize();
+        pushOut(radial, h.side.origin, held.center, 1);
+        if (radial.lengthSq() > 1e-6) radial.normalize();
+        v.multiplyScalar(0.55).addScaledVector(radial, 0.45);
+        if (v.lengthSq() > 1e-6) v.normalize();
+        else v.copy(radial);
+        const pushSpeed = rand(pushLo, pushHi);
+        v.multiplyScalar(pushSpeed);
         v.add(held.carryVelocity);
-        const s = (i & 1) ? 1 : -1;
-        h.spin.set(s * (1.2 + (i % 3) * 0.5), -s * (0.9 + (i % 4) * 0.4), s * (1.0 + (i % 2) * 0.6));
+        v.y += rand(popLo, popHi);
+
+        const tumbleSpeed = rand(tumbleLo, tumbleHi);
+        let ax = rand(-1, 1), ay = rand(-1, 1), az = rand(-1, 1);
+        let aLen = Math.hypot(ax, ay, az);
+        if (aLen < 1e-4) { ax = 1; ay = 0; az = 0; aLen = 1; }
+        h.spin.set((ax / aLen) * tumbleSpeed, (ay / aLen) * tumbleSpeed, (az / aLen) * tumbleSpeed);
       }
     } else if (held.cuts.length >= 2) {
       // Multi-slash (>= 2 cuts): compute coordinated distinct per-piece separation velocities across all cut planes.
@@ -3241,7 +3262,19 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       }
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
-      if (!h.emitter && held.fxKind === 'blood' && !h.dry && h.vapor < 0 && (!spurts || spurts.has(h))) {
+      if (held.carryVelocity && held.fxKind === 'blood' && !h.dry && h.vapor < 0) {
+        const trailSecs = held.trailSeconds > 0 ? held.trailSeconds : 1.0;
+        if (!h.emitter) {
+          h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'flurryBloodTrail', h.side.capCenter, trailSecs) ?? null;
+        }
+        if (this.trail && !h.ribbon) {
+          body.translation(h.p);
+          body.rotation(h.q);
+          h.ribbon = this.trail.open(h, true);
+          h.trailUntil = now + trailSecs;
+          this.trail.feed(h.ribbon, h, _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p), h.slide);
+        }
+      } else if (!h.emitter && held.fxKind === 'blood' && !h.dry && h.vapor < 0 && (!spurts || spurts.has(h))) {
         h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'stumpSpray', h.side.capCenter, 3.2) ?? null;
       } else if (!h.emitter && held.machine) {
         h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'sparkTrail', h.side.capCenter, 2.2) ?? null;
@@ -4569,14 +4602,18 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // Re-anchor hanging gut ropes seamlessly onto the live cavity bone.
     this.onReanchor?.(h.mesh, anchorObj, ragRoot);
 
-    // Re-attach stump blood spray onto the live cavity bone at the exact cut cap center.
+    // Re-attach stump blood spray (or Knee Flurry arterial blood trail) onto the live cavity bone at the exact cut cap center.
     if (h.emitter) {
       h.emitter.stop();
       _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p);
       anchorObj.updateWorldMatrix(true, false);
       _mBoneInv.copy(anchorObj.matrixWorld).invert();
       _v.applyMatrix4(_mBoneInv);
-      h.emitter = this.ctx.fx.attachEmitter(anchorObj, 'stumpSpray', _v.clone(), 3.2) ?? null;
+      const now = this.ctx.time.elapsed;
+      const trailRem = h.trailUntil > 0 ? h.trailUntil - now : 0;
+      const preset = trailRem > 0.05 ? 'flurryBloodTrail' : 'stumpSpray';
+      const dur = trailRem > 0.05 ? trailRem : 3.2;
+      h.emitter = this.ctx.fx.attachEmitter(anchorObj, preset, _v.clone(), dur) ?? null;
     }
 
     // Carry uncrossed armour plates / worn helmets onto the live ragdoll bones before retiring `h.mesh`.
@@ -4955,6 +4992,13 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         h.rag.measure(dt, t.calmSpeed, t.calmSpin);
         h.p.copy(h.rag.center);
         this.syncFireProxy(h);
+        if (h.ribbon && h.rag.parts.length > 0) {
+          const rv = h.rag.parts[0]!.v;
+          const limit = h.trailUntil > 0 ? h.trailUntil : h.born + TrailTuning.seconds;
+          if (rv.lengthSq() > TrailTuning.minSpeed * TrailTuning.minSpeed && now < limit) {
+            this.trail!.feed(h.ribbon, h, h.p, rv);
+          }
+        }
         if (!h.scrap && h.rag.thudVector > 0.8) {
           h.nextThud = this.impacts.land('body', h.rag.thudVector * heard, h.rag.massSpeed * heard, h.p, h.nextThud);
         }
@@ -5016,8 +5060,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (!h.scrap) h.nextThud = this.impacts.land('body', (h.speed - speed) * heard, h.speed * heard, h.p, h.nextThud);
       h.speed = speed;
       // From its torn face, which is where a piece of a trunk bleeds.
-      if (h.ribbon && speed > TrailTuning.minSpeed && now - h.born < TrailTuning.seconds) {
-        this.trail!.feed(h.ribbon, h, _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p), h.v);
+      if (h.ribbon) {
+        const limit = h.trailUntil > 0 ? h.trailUntil : h.born + TrailTuning.seconds;
+        if (speed > TrailTuning.minSpeed && now < limit) {
+          this.trail!.feed(h.ribbon, h, _v.copy(h.side.capCenter).applyQuaternion(h.q).add(h.p), h.v);
+        }
       }
       h.mesh.position.copy(h.p);
       h.mesh.quaternion.copy(h.q);

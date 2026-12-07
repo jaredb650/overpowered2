@@ -33,6 +33,17 @@ export const TrailTuning = {
   gap: 1.8,
 };
 
+export const FastTrailTuning = {
+  /** Glob drop cadence (s) for fast-moving pieces (~60 m/s): 1 glob per 60 Hz frame. */
+  every: 0.015,
+  /** Seconds each hanging blood glob stays visible in the air behind a fast piece. */
+  life: 0.65,
+  /** Low velocity carry so globs hang behind the fast piece and paint its full flight arc. */
+  keep: 0.10,
+  /** Wider segment gap guard (m) so 60+ m/s single-frame travel never breaks the ribbon. */
+  gap: 6.0,
+};
+
 /** x y z vx vy vz age alive. */
 const G = 8;
 /** One point of the blood hose's chain: x y z age serial break push. */
@@ -55,6 +66,8 @@ export class Ribbon {
   fedAt = -1;
   floor = -1e4;
   nextGround = 0;
+  /** High-speed flight mode (Knee Flurry chunks at ~60 m/s): denser globs, lower carry, wider gap guard. */
+  fast = false;
   live = false;
 }
 
@@ -73,7 +86,7 @@ export class GibTrail {
   constructor(private readonly ctx: Ctx) {}
 
   /** A ribbon for `owner`, a piece just thrown. The oldest in the world is taken when none is free. */
-  open(owner: object): Ribbon {
+  open(owner: object, fast = false): Ribbon {
     let r = this.ribbons.find(o => !o.live);
     if (!r) {
       r = this.ribbons[0]!;
@@ -82,9 +95,10 @@ export class GibTrail {
     r.owner = owner;
     r.serial = ++this.serial;
     r.live = true;
+    r.fast = fast;
     r.head = 0;
     r.fired = 0;
-    r.acc = TrailTuning.every;
+    r.acc = fast ? FastTrailTuning.every : TrailTuning.every;
     r.fedAt = -1;
     r.floor = -1e4;
     r.nextGround = 0;
@@ -135,6 +149,9 @@ export class GibTrail {
     const physics = this.ctx.physics;
     for (const r of this.ribbons) {
       if (!r.live) continue;
+      const every = r.fast ? FastTrailTuning.every : t.every;
+      const life = r.fast ? FastTrailTuning.life : t.life;
+      const keep = r.fast ? FastTrailTuning.keep : t.keep;
       const fed = r.fedAt === now;
       if (fed) {
         if (now >= r.nextGround && groundRays > 0 && physics?.raycastInto) {
@@ -144,16 +161,16 @@ export class GibTrail {
           if (physics.raycastInto(_o, _down, 12, CG.World, _hit)) r.floor = _hit.point.y;
         }
         r.acc += dt;
-        if (r.acc >= t.every) {
+        if (r.acc >= every) {
           r.acc = 0;
           const g = r.head * G;
           r.head = (r.head + 1) % t.globs;
           r.globs[g] = r.x;
           r.globs[g + 1] = Math.max(r.y, r.floor + 0.01);
           r.globs[g + 2] = r.z;
-          r.globs[g + 3] = r.vx * t.keep;
-          r.globs[g + 4] = r.vy * t.keep;
-          r.globs[g + 5] = r.vz * t.keep;
+          r.globs[g + 3] = r.vx * keep;
+          r.globs[g + 4] = r.vy * keep;
+          r.globs[g + 5] = r.vz * keep;
           r.globs[g + 6] = 0;
           r.globs[g + 7] = 1;
           r.fired++;
@@ -165,7 +182,7 @@ export class GibTrail {
         const g = i * G;
         if (r.globs[g + 7] === 0) continue;
         r.globs[g + 6] = r.globs[g + 6]! + dt;
-        if (r.globs[g + 6]! > t.life) {
+        if (r.globs[g + 6]! > life) {
           r.globs[g + 7] = 0;
           continue;
         }
@@ -196,10 +213,10 @@ export class GibTrail {
   private putLy = 0;
   private putLz = 0;
 
-  private putPoint(chain: Float32Array, room: number, x: number, y: number, z: number, age: number, serial: number): void {
+  private putPoint(chain: Float32Array, room: number, x: number, y: number, z: number, age: number, serial: number, maxGap: number): void {
     if (this.putCount >= room) return;
     const o = this.putCount * STRIDE;
-    const split = !this.putFirst && Math.hypot(x - this.putLx, y - this.putLy, z - this.putLz) > TrailTuning.gap;
+    const split = !this.putFirst && Math.hypot(x - this.putLx, y - this.putLy, z - this.putLz) > maxGap;
     chain[o] = x;
     chain[o + 1] = y;
     chain[o + 2] = z;
@@ -225,16 +242,17 @@ export class GibTrail {
     this.putCount = count;
     for (const r of this.ribbons) {
       if (!r.live) continue;
+      const maxGap = r.fast ? FastTrailTuning.gap : t.gap;
       this.putFirst = true;
       this.putLx = 0;
       this.putLy = 0;
       this.putLz = 0;
-      if (r.fedAt === now) this.putPoint(chain, room, r.x, r.y, r.z, 0, r.fired);
+      if (r.fedAt === now) this.putPoint(chain, room, r.x, r.y, r.z, 0, r.fired, maxGap);
       for (let k = 1; k <= t.globs; k++) {
         const g = ((r.head - k + t.globs) % t.globs) * G;
         // Globs go oldest first, so the first gap is the end of the rope.
         if (r.globs[g + 7] === 0) break;
-        this.putPoint(chain, room, r.globs[g]!, r.globs[g + 1]!, r.globs[g + 2]!, r.globs[g + 6]!, r.fired - k);
+        this.putPoint(chain, room, r.globs[g]!, r.globs[g + 1]!, r.globs[g + 2]!, r.globs[g + 6]!, r.fired - k, maxGap);
       }
     }
     return this.putCount;
