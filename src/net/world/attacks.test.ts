@@ -84,7 +84,7 @@ function context() {
   const telegraphs = { zone: vi.fn(), glint: vi.fn(), acquireLaser: vi.fn(() => 3), aimLaser: vi.fn(), releaseLaser: vi.fn(), setLaserStrength: vi.fn() };
   const director = { release: vi.fn(), acquire: vi.fn(() => true), offscreenWindup: 1, clearLine: vi.fn(() => true) };
   const combat = { fireRay: vi.fn(), explode: vi.fn(), spawnProjectile: vi.fn(), enemyMuzzle: vi.fn(), spawnCopy: vi.fn((_spec: ProjectileSpec, _id: number) => {}),
-    dropProjectileCopy: vi.fn(), detonateProjectile: vi.fn() };
+    dropProjectileCopy: vi.fn(), detonateProjectile: vi.fn(), returnProjectile: vi.fn((): { flash: boolean; thrower: number } | null => ({ flash: true, thrower: 42 })), returnVerdict: vi.fn() };
   const ctx = { events, player, weapons: { current: 'smg', owned: [], ammo: () => ({ mag: 0, reserve: 0 }) }, waves: { wave: 1 }, physics: { raycast: vi.fn(() => null), radialImpulse: vi.fn() },
     world: { playerSpawns: [{ position: new THREE.Vector3(4, 0, 4), yaw: 0 }] }, hud: { feed: vi.fn(), follow: vi.fn(() => () => {}), callout: vi.fn(), banner: vi.fn() },
     time: { dt: 0.016, realDt: 0.016, frame: 0, elapsed: 0 }, progression: { kills: 0, score: 0, headshots: 0, resume: vi.fn(), isActive: vi.fn(() => false) },
@@ -332,6 +332,52 @@ describe('enemy projectiles and flashes outside an attack', () => {
     game.hw.dispose(); game.gw.dispose();
   });
 
+  it('flies a flashbang\'s copy as a flashbang, and a guest sending it back asks the host to let the real one go (projret)', () => {
+    const game = pair();
+    const flash: ProjectileSpec = { origin: new THREE.Vector3(1, 2, 3), velocity: new THREE.Vector3(0, 0, 10), kind: 'grenade', team: 'enemy', damage: 0, source: 'flashbang',
+      fuse: 1.4, explosion: { radius: 0.5, damage: 0, kind: 'grenade' } };
+    // The copy's spec is reused, so it is read as each arrives.
+    const id = game.hw.projectile(flash);
+    game.relay.flush();
+    expect(game.guest.combat.spawnCopy.mock.calls[0]![0].source).toBe('flashbang');
+    game.hw.projectile({ ...flash, source: 'frag' });
+    game.relay.flush();
+    expect(game.guest.combat.spawnCopy.mock.calls[1]![0].source).toBe('coop');
+    game.gw.projectileReturned(id, 'kick'); game.relay.flush();
+    expect(game.host.combat.returnProjectile).toHaveBeenCalledWith(id, 'kick');
+    expect(game.host.combat.detonateProjectile).not.toHaveBeenCalled();
+    // The host answers that guest: theirs.
+    expect(game.guest.combat.returnVerdict).toHaveBeenCalledWith(id, true);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it('answers a late or beaten return with no, and bangs a guest\'s returned flash only if it gave it them, once', () => {
+    const game = pair();
+    const bangs: THREE.Vector3[] = [];
+    game.host.ctx.events.on('flashbang:bang', b => { bangs.push(b.position.clone()); expect(b.returned).toBe(true); expect(b.by).toBe(42); });
+    // Late: the host's own went off first (or another player sent it back first): no.
+    game.host.combat.returnProjectile.mockReturnValueOnce(null);
+    game.gw.projectileReturned(5, 'throw'); game.relay.flush();
+    expect(game.guest.combat.returnVerdict).toHaveBeenCalledWith(5, false);
+    // A flash it never gave is not banged.
+    game.gw.flashReturned(5, new THREE.Vector3(1, 1, 1)); game.relay.flush();
+    expect(bangs).toHaveLength(0);
+    // A frag can be returned but cannot create a flash.
+    game.host.combat.returnProjectile.mockReturnValueOnce({ flash: false, thrower: 17 });
+    game.gw.projectileReturned(7, 'throw'); game.relay.flush();
+    expect(game.guest.combat.returnVerdict).toHaveBeenCalledWith(7, true);
+    game.gw.flashReturned(7, new THREE.Vector3(1, 1, 1)); game.relay.flush();
+    expect(bangs).toHaveLength(0);
+    // Given: banged once, at the guest's blast point, and never again for the same grenade.
+    game.gw.projectileReturned(6, 'kick'); game.relay.flush();
+    expect(game.guest.combat.returnVerdict).toHaveBeenCalledWith(6, true);
+    game.gw.flashReturned(6, new THREE.Vector3(4, 0.5, -20)); game.relay.flush();
+    game.gw.flashReturned(6, new THREE.Vector3(4, 0.5, -20)); game.relay.flush();
+    expect(bangs).toHaveLength(1);
+    expect(bangs[0]!.toArray()).toEqual([4, 0.5, -20]);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
   it('sends a vehicle\'s flash and sound, and caps a flood', () => {
     const game = pair();
     game.hw.enemyFlash(new THREE.Vector3(1, 2, 3), new THREE.Vector3(0, 0, 1), 'autocannon');
@@ -346,6 +392,31 @@ describe('enemy projectiles and flashes outside an attack', () => {
 });
 
 describe('warnings', () => {
+  it('judges a guest\'s eyes at the host\'s exact blast point: no lift', () => {
+    const game = pair();
+    const flash = vi.fn(() => false);
+    (game.guest.manager as unknown as { outpost: unknown }).outpost = { suppression: { flash } };
+    game.hw.warnings.bang(new THREE.Vector3(3.25, 0.4, -7.5), 0);
+    game.relay.flush();
+    game.gw.update();
+    expect(flash).toHaveBeenCalledOnce();
+    expect((flash.mock.calls[0] as unknown as [THREE.Vector3])[0].toArray()).toEqual([3.25, 0.4, -7.5]);
+    game.hw.dispose(); game.gw.dispose();
+  });
+
+  it('draws a returned flash close to a guest without blinding them', () => {
+    const game = pair();
+    const flash = vi.fn(() => true);
+    (game.guest.manager as unknown as { outpost: unknown }).outpost = { suppression: { flash } };
+    const at = new THREE.Vector3(0, 1.6, -2);
+    game.hw.warnings.bang(at, 0, true);
+    game.relay.flush();
+    game.gw.update();
+    expect(game.guest.ctx.render.lights.flash).toHaveBeenCalledExactlyOnceWith(at, 0xffffff, 18, 12, 0.25);
+    expect(flash).not.toHaveBeenCalled();
+    game.hw.dispose(); game.gw.dispose();
+  });
+
   it('draws the host\'s ring on a guest with the seconds it has left, and its shell and shock', () => {
     const game = pair();
     game.hw.warnings.zone(new THREE.Vector3(1, 0, 2), 6, 1.5, 0xff3010);

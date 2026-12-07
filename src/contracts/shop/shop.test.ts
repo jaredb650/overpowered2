@@ -1,6 +1,10 @@
 /** The Crucible's shop (weapons-update plan section 10): what kills pay, what each wave lets out, and what buying hands over. */
+import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../core/contracts';
+import type { Character } from '../../characters/Character';
+import { dressBody, undressBody } from '../../characters/implants';
+import { HumanoidBone } from '../../characters/rig';
 import type { EnemyInstance, KillEvent, ModId, WavePhase, WeaponId } from '../../core/gameplay';
 import { Capture, CUFFING_SECONDS } from '../../enemies/outpost/capture';
 import type { Soldier } from '../../enemies/outpost/soldier';
@@ -9,6 +13,8 @@ import { STARTING_WEAPONS, WEAPONS, WEAPON_ORDER } from '../../weapons/data';
 import { inPlay } from '../../weapons/families';
 import { AMMO_GUNS, API_GUNS, FLECHETTE_GUNS, MODS, MOD_ORDER } from '../../weapons/mods';
 import { CONTRACTS } from '../data';
+import { ACTIVE, pickContract } from '../select';
+import { implantCheat } from '../../lab/implants';
 import { makeRange, type Range } from '../../weapons/testkit';
 import { BOUNTY, ECONOMY, killPay, wavePay } from '../defense/data';
 import { DEFAULT_BINDINGS } from '../../input/bindings';
@@ -325,6 +331,46 @@ describe('implants', () => {
     expect(implant(view({ cleared: 4, slots: 2 }), 'skyfall').why).toBeNull();
     expect(implant(view({ cleared: 4, credits: 100 }), 'hellfire').why).toBe('Need 1500 more');
     expect(implant(view({ cleared: 4, inBreak: false }), 'hellfire').why).toBe('Between waves only');
+  });
+
+  it('lists and sells Glare Shutters after round one of Endless Humans, and fits them through the lab', () => {
+    const previous = { ...ACTIVE };
+    try {
+      Object.assign(ACTIVE, pickContract('outpost', 'office'));
+      const offer = (v: ShopView) => hardwareOffers(v).find(o => o.act.kind === 'implant' && o.act.id === 'glareShutters');
+      expect(offer(view())).toMatchObject({
+        ware: { price: 900, wave: 1, lore: expect.stringContaining('annual review') },
+        locked: true,
+      });
+      expect(offer(view({ cleared: 1 }))).toMatchObject({ locked: false, why: null });
+      const act = { kind: 'implant', id: 'glareShutters' } as const;
+      breakAfter(0, 900);
+      expect(shop.buy(act)).toBe('Released after wave 1');
+      breakAfter(1, 900);
+      expect(shop.buy(act)).toBeNull();
+      expect(shop.credits).toBe(0);
+      expect(shop.loadout.fitted.has('glareShutters')).toBe(true);
+      const head = new THREE.Group();
+      const chest = new THREE.Group();
+      const body = {
+        a: { bindPositions: [] },
+        attachProp: (bone: number, part: THREE.Object3D) => (bone === HumanoidBone.head ? head : chest).add(part),
+      } as unknown as Character;
+      try {
+        dressBody(body, ['glareShutters']);
+        const shutters = head.getObjectByName('implant:glareShutters');
+        expect(shutters?.children.length).toBeGreaterThan(0);
+        expect(shutters?.visible).toBe(true);
+      } finally {
+        undressBody(body);
+      }
+      const lab = new Loadout();
+      implantCheat(lab, 'glareShutters', 'grant');
+      implantCheat(lab, 'glareShutters', 'fit');
+      expect(lab.fitted.has('glareShutters')).toBe(true);
+    } finally {
+      Object.assign(ACTIVE, previous);
+    }
   });
 
   it('sells streak slot 3 after wave 4 and slot 4 after wave 10, in order', () => {

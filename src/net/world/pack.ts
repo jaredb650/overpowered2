@@ -54,6 +54,8 @@ export const WORDS = new Words([
   'auger', 'sprig',
   'ksplat', 'kg',
   'shieldBreak', 'shieldPin', 'shieldMode',
+  // Added at the end, so no word above changes its number (2026-12-04: grenade returns, a guest's returned flash).
+  'projret', 'projok', 'gbang', 'fl',
 ]);
 
 /** Every world event as a packed tree. An event the tree cannot carry exactly as JSON would (none today) goes as JSON. */

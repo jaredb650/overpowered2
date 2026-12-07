@@ -31,19 +31,27 @@ export const PourTuning = {
   mergeRadius: 0.045,
   /** Once a body has `maxPointsPerBody` lips, streaks within this distance (m) funnel into the nearest lip. */
   bodyFunnelRadius: 0.28,
-  /** Pooled cohesive floor pools tracked for in-place growth & joining. */
-  maxPools: 24,
+  /** Pooled cohesive floor pools (pour + death pools) tracked for in-place growth & joining. */
+  maxPools: 36,
   /** Landings within this horizontal distance (m) join an existing pool. */
   poolJoinRadius: 0.10,
   /** Initial pool diameter (m) on first hit (~3 cm). */
   poolStartDiameter: 0.03,
-  /** Maximum pool diameter cap (m) (~40 cm). */
+  /** Maximum pour-pool diameter cap (m) (~40 cm). */
   poolMaxDiameter: 0.40,
+  /** Minimum existing pour-pool diameter (m) before new drops/streams may trigger a brief ripple. */
+  rippleMinDiameter: 0.10,
   /**
    * Floor area (m^2) added per unit of blood volume delivered into a pool.
    * Calibrated so a 20 s steady stream (~0.6-1.3 vol/s = 12-26 vol) reaches ~16-24 cm across (target 15-25 cm).
    */
   poolAreaPerVolume: 0.0023,
+  /** Death-pool spread parameters by wound severity (diameters in metres, durations in seconds). */
+  death: {
+    limb: { startDia: 0.05, targetMin: 0.48, targetMax: 0.54, duration: 28, power: 0.70 },
+    torso: { startDia: 0.06, targetMin: 0.82, targetMax: 0.92, duration: 29, power: 0.67 },
+    sever: { startDia: 0.10, targetMin: 1.08, targetMax: 1.20, duration: 24, power: 0.56 },
+  },
   /** Exponential flow decay time constant (s). */
   flowDecay: 1.5,
   /** Window (s) for counting recent streaks arriving at a lip (2+ within ~1 s -> stream). */
@@ -87,11 +95,18 @@ export const PourTuning = {
 const ARRIVAL_RING = 8;
 const STREAM_SEGMENTS = 9;
 const BREAKUP_DROPS = 5;
+const DRY_DROP_SEEDS = 12;
+const DRY_SEED_WINDOW = 12;
 /** Max chain points `PourField.append` may emit into `BLOOD_HOSE`: 8 lips * (10 stream + 5*2 breakup) + 32 falling drops * 2. */
 const POUR_MAX_POINTS = PourTuning.maxPoints * (STREAM_SEGMENTS + 1 + BREAKUP_DROPS * 2) + PourTuning.maxDrops * 2;
 const STRIDE = BLOOD_STRIDE;
 
 export type PourMode = 'drip' | 'stream';
+export type DeathBleedKind = 'limb' | 'torso' | 'sever';
+
+function deathKindRank(k: DeathBleedKind): number {
+  return k === 'sever' ? 2 : k === 'torso' ? 1 : 0;
+}
 
 interface PourPoint {
   active: boolean;
@@ -107,6 +122,10 @@ interface PourPoint {
   wx: number;
   wy: number;
   wz: number;
+  prevWx: number;
+  prevWz: number;
+  horizSpeed: number;
+  nextMoveDropAt: number;
   /** Cached floor hit below this lip. */
   hasFloor: boolean;
   floorX: number;
@@ -158,6 +177,16 @@ interface FallingDrop {
   serial: number;
 }
 
+interface DryDropSeed {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  volume: number;
+  hits: number;
+  at: number;
+}
+
 interface PourPool {
   active: boolean;
   x: number;
@@ -173,6 +202,17 @@ interface PourPool {
   lastFedAt: number;
   lastRippleAt: number;
   rotation: number;
+  aspect: number;
+  isDeath: boolean;
+  owner: THREE.Object3D | null;
+  deathKind: DeathBleedKind;
+  deathStartAt: number;
+  deathDuration: number;
+  deathStartDia: number;
+  deathTargetDia: number;
+  deathMaxDia: number;
+  deathPower: number;
+  wetReportedDia: number;
 }
 
 export interface PourLipSnapshot {
@@ -197,6 +237,9 @@ export interface PourPoolSnapshot {
   readonly diameter: number;
   readonly volume: number;
   readonly lastFedAt: number;
+  readonly isDeath: boolean;
+  readonly deathKind: DeathBleedKind | null;
+  readonly aspect: number;
 }
 
 function makePoint(): PourPoint {
@@ -209,6 +252,9 @@ function makePoint(): PourPoint {
     boneIdx: -1,
     lx: 0, ly: 0, lz: 0,
     wx: 0, wy: 0, wz: 0,
+    prevWx: 0, prevWz: 0,
+    horizSpeed: 0,
+    nextMoveDropAt: -10,
     hasFloor: false,
     floorX: 0, floorY: 0, floorZ: 0,
     floorNx: 0, floorNy: 1, floorNz: 0,
@@ -249,6 +295,10 @@ function makeDrop(): FallingDrop {
   };
 }
 
+function makeDrySeed(): DryDropSeed {
+  return { active: false, x: 0, y: 0, z: 0, volume: 0, hits: 0, at: -100 };
+}
+
 function makePool(): PourPool {
   return {
     active: false,
@@ -261,6 +311,17 @@ function makePool(): PourPool {
     lastFedAt: -10,
     lastRippleAt: -10,
     rotation: 0,
+    aspect: 1,
+    isDeath: false,
+    owner: null,
+    deathKind: 'torso',
+    deathStartAt: -10,
+    deathDuration: 0,
+    deathStartDia: 0.06,
+    deathTargetDia: 0.9,
+    deathMaxDia: 1.0,
+    deathPower: 0.67,
+    wetReportedDia: 0,
   };
 }
 
@@ -268,6 +329,7 @@ const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 const _down = new THREE.Vector3(0, -1, 0);
 const _n = new THREE.Vector3(0, 1, 0);
+const _dropVel = new THREE.Vector3(0, -3.5, 0);
 const _hit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _splashAudioPos = new THREE.Vector3();
 const _splashAudioOpts = { position: _splashAudioPos, volume: 0.24, pitch: 1.25, pitchJitter: 0.12 };
@@ -287,7 +349,9 @@ export class PourField {
   private readonly lips: PourPoint[] = Array.from({ length: PourTuning.maxPoints }, makePoint);
   private readonly drops: FallingDrop[] = Array.from({ length: PourTuning.maxDrops }, makeDrop);
   private readonly pools: PourPool[] = Array.from({ length: PourTuning.maxPools }, makePool);
+  private readonly drySeeds: DryDropSeed[] = Array.from({ length: DRY_DROP_SEEDS }, makeDrySeed);
   private dropCursor = 0;
+  private drySeedCursor = 0;
   private serial = 0;
   private rng = 0x2f6e2b1;
   private lastSplashAudioAt = -10;
@@ -302,7 +366,9 @@ export class PourField {
   dropsLanded = 0;
   splashesEmitted = 0;
   poolsCreated = 0;
+  deathPoolsCreated = 0;
   poolJoins = 0;
+  dryDropsDropped = 0;
 
   /** Optional callback to register cohesive pour pools as wet floor spots (footprints & body soaking). */
   onWetSpot: ((x: number, y: number, z: number, radius: number) => void) | null = null;
@@ -459,6 +525,10 @@ export class PourField {
     p.wx = wx;
     p.wy = wy;
     p.wz = wz;
+    p.prevWx = wx;
+    p.prevWz = wz;
+    p.horizSpeed = 0;
+    p.nextMoveDropAt = -10;
     p.hasFloor = false;
     p.floorX = wx;
     p.floorY = 0;
@@ -516,6 +586,10 @@ export class PourField {
       const p = this.lips[i]!;
       if (p.active && p.owner === char.root) this.retirePoint(p);
     }
+    for (let i = 0; i < this.pools.length; i++) {
+      const p = this.pools[i]!;
+      if (p.active && p.owner === char.root) p.owner = null;
+    }
   }
 
   private retirePoint(p: PourPoint): void {
@@ -528,9 +602,10 @@ export class PourField {
     p.beadDia = 0;
     p.streamStrength = 0;
     p.streamReach = 0;
+    p.horizSpeed = 0;
   }
 
-  /** Steps all active pour points, hanging beads, continuous streams, falling drops, and floor pools. */
+  /** Steps all active pour points, hanging beads, continuous streams, falling drops, and growing death pools. */
   update(dt: number): void {
     const stepDt = Math.min(Math.max(dt, 0), 0.05);
     if (stepDt <= 0) return;
@@ -550,8 +625,14 @@ export class PourField {
         continue;
       }
 
-      // Follow live animated / ragdolled bone world transform.
+      // Follow live animated / ragdolled bone world transform and track horizontal travel speed.
       this.worldOf(p.bone, p.lx, p.ly, p.lz, _v);
+      const vx = (_v.x - p.prevWx) / stepDt;
+      const vz = (_v.z - p.prevWz) / stepDt;
+      const instSpeed = Math.hypot(vx, vz);
+      p.horizSpeed = Math.max(instSpeed, p.horizSpeed * 0.65);
+      p.prevWx = _v.x;
+      p.prevWz = _v.z;
       p.wx = _v.x;
       p.wy = _v.y;
       p.wz = _v.z;
@@ -636,12 +717,29 @@ export class PourField {
         p.inFlightVolume += take;
 
         if (p.hasFloor && p.floorNy > 0.55 && (p.streamReach >= dropHeight - 0.04 || dropHeight <= T.minDropHeight)) {
+          const moving = p.horizSpeed > 0.35;
           if (p.inFlightVolume > 0) {
             const land = Math.min(p.inFlightVolume, Math.max(take, p.inFlightVolume * 8 * stepDt));
             p.inFlightVolume = Math.max(0, p.inFlightVolume - land);
-            if (land > 0) this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, land, now, true);
+            if (land > 0) {
+              if (moving) {
+                // Flying/sliding/tumbling body: paint throttled directional droplets, NEVER round polka-dot pools.
+                if (now >= p.nextMoveDropAt) {
+                  p.nextMoveDropAt = now + 0.065;
+                  const decals = this.ctx.render.decals;
+                  const size = clamp(0.065 + land * 0.3, 0.065, 0.11);
+                  _dropVel.set(vx * 0.65, -3.5, vz * 0.65);
+                  if (decals.splat) decals.splat(_v.set(p.floorX, p.floorY, p.floorZ), _n.set(p.floorNx, p.floorNy, p.floorNz), size, _dropVel, 'drop');
+                  else decals.add('blood', _v.set(p.floorX, p.floorY, p.floorZ), _n.set(p.floorNx, p.floorNy, p.floorNz), size, this.nextRand() * Math.PI * 2);
+                  _dropVel.set(0, -3.5, 0);
+                  this.dryDropsDropped++;
+                }
+              } else {
+                this.depositToPool(p.floorX, p.floorY, p.floorZ, p.floorNx, p.floorNy, p.floorNz, land, now, true);
+              }
+            }
           }
-          if (dropHeight > T.minDropHeight && now >= p.nextStreamSplashAt) {
+          if (!moving && dropHeight > T.minDropHeight && now >= p.nextStreamSplashAt) {
             p.nextStreamSplashAt = now + T.streamSplashEvery * (0.75 + 0.5 * this.nextRand());
             this.emitSplash(p.floorX, p.floorY, p.floorZ, true);
           }
@@ -679,6 +777,54 @@ export class PourField {
     }
 
     this.stepDrops(stepDt, now);
+    this.stepDeathPools(now);
+  }
+
+  private stepDeathPools(now: number): void {
+    const decals = this.ctx.render.decals;
+    for (let i = 0; i < this.pools.length; i++) {
+      const p = this.pools[i]!;
+      if (!p.active || !p.isDeath) continue;
+      const age = now - p.deathStartAt;
+      if (age < 0) continue;
+      if (age <= p.deathDuration) {
+        const frac = p.deathDuration > 0 ? clamp(age / p.deathDuration, 0, 1) : 1;
+        const target = p.deathStartDia + (p.deathTargetDia - p.deathStartDia) * Math.pow(frac, p.deathPower);
+        if (target > p.diameter) p.diameter = target;
+        p.lastFedAt = now;
+        const needResize = Math.abs(p.diameter - p.drawnDiameter) >= 0.0025;
+        const needWet = now - p.lastRippleAt >= 0.40;
+        if (needResize || needWet) {
+          p.lastRippleAt = now;
+          const updated = p.decalHandle >= 0 && decals.updatePool?.(p.decalHandle, p.diameter, now, false) === true;
+          if (updated) {
+            p.drawnDiameter = p.diameter;
+          } else if (decals.placePool) {
+            p.decalHandle = decals.placePool(
+              _v.set(p.x, p.y, p.z),
+              _n.set(p.nx, p.ny, p.nz),
+              p.diameter,
+              p.rotation,
+              p.aspect,
+              'death',
+            );
+            p.drawnDiameter = p.diameter;
+          }
+        }
+        if (p.diameter - p.wetReportedDia >= 0.04) {
+          p.wetReportedDia = p.diameter;
+          this.onWetSpot?.(p.x, p.y, p.z, Math.max(0.14, p.diameter * 0.5));
+        }
+      } else if (p.diameter < p.deathTargetDia - 0.001) {
+        // Snap cleanly to final target size once, then stop refreshing `wetTime` so the pool dries naturally.
+        p.diameter = p.deathTargetDia;
+        p.lastFedAt = now;
+        p.lastRippleAt = now;
+        const updated = p.decalHandle >= 0 && decals.updatePool?.(p.decalHandle, p.diameter, now, false) === true;
+        if (updated) p.drawnDiameter = p.diameter;
+        this.onWetSpot?.(p.x, p.y, p.z, Math.max(0.14, p.diameter * 0.5));
+      }
+    }
   }
 
   private spawnDrop(p: PourPoint, volume: number, diameter: number): void {
@@ -742,9 +888,126 @@ export class PourField {
     }
   }
 
+  /** True when `owner` already has an active death pool. */
+  hasDeathPool(owner: THREE.Object3D): boolean {
+    for (let i = 0; i < this.pools.length; i++) {
+      const p = this.pools[i]!;
+      if (p.active && p.isDeath && p.owner === owner) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Starts ONE smooth, irregular, body-aligned glossy death pool on the floor under a lying dead body.
+   * Spreads smoothly over ~25-30 s (`~30/60/93 cm` for torso wounds, smaller for limb wounds, bigger & faster for
+   * severed necks/limb stumps), then dries naturally when growth finishes. Never ripples.
+   */
+  startDeathPool(
+    owner: THREE.Object3D,
+    point: THREE.Vector3,
+    alongX: number,
+    alongZ: number,
+    kind: DeathBleedKind,
+  ): boolean {
+    if (this.hasDeathPool(owner)) {
+      this.upgradeDeathPool(owner, kind);
+      return true;
+    }
+    if (!this.ctx.physics.raycastInto(_v.set(point.x, point.y + 0.35, point.z), _down, 1.8, CG.World, _hit)) return false;
+    if (_hit.normal.y <= 0.55) return false;
+
+    const now = this.ctx.time.elapsed;
+    const x = _hit.point.x, y = _hit.point.y, z = _hit.point.z;
+    const nx = _hit.normal.x, ny = _hit.normal.y, nz = _hit.normal.z;
+    const cfg = PourTuning.death[kind];
+    const rTarget = this.nextRand();
+    const targetDia = lerp(cfg.targetMin, cfg.targetMax, rTarget);
+    const aspect = lerp(1.26, 1.44, this.nextRand());
+    // Align major axis along the lying body's torso axis (hips -> chest); for normal (0,1,0), Decals axisA = (sin(rot), 0, cos(rot)).
+    const alongLen = Math.hypot(alongX, alongZ);
+    const rot = alongLen > 1e-4 ? Math.atan2(alongX, alongZ) + (this.nextRand() - 0.5) * 0.24 : this.nextRand() * Math.PI * 2;
+
+    const slot = this.allocPoolSlot(now);
+    if (!slot) return false;
+
+    slot.active = true;
+    slot.isDeath = true;
+    slot.owner = owner;
+    slot.deathKind = kind;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.nx = nx;
+    slot.ny = ny;
+    slot.nz = nz;
+    slot.volume = 0;
+    slot.deathStartAt = now;
+    slot.deathDuration = cfg.duration;
+    slot.deathStartDia = cfg.startDia;
+    slot.deathTargetDia = targetDia;
+    slot.deathMaxDia = targetDia * 1.06;
+    slot.deathPower = cfg.power;
+    slot.diameter = cfg.startDia;
+    slot.drawnDiameter = cfg.startDia;
+    slot.wetReportedDia = 0;
+    slot.lastFedAt = now;
+    slot.lastRippleAt = now;
+    slot.rotation = rot;
+    slot.aspect = aspect;
+    this.poolsCreated++;
+    this.deathPoolsCreated++;
+
+    const decals = this.ctx.render.decals;
+    if (decals.placePool) {
+      slot.decalHandle = decals.placePool(_v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter, slot.rotation, slot.aspect, 'death');
+      slot.drawnDiameter = slot.diameter;
+    } else {
+      slot.decalHandle = -1;
+      decals.add('bloodPool', _v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter / 0.64, slot.rotation);
+      slot.drawnDiameter = slot.diameter;
+    }
+    this.onWetSpot?.(x, y, z, Math.max(0.14, slot.diameter * 0.5));
+    return true;
+  }
+
+  /** Upgrades an existing death pool's bleed severity (e.g. if a limb/head is severed after the body already started pooling). */
+  upgradeDeathPool(owner: THREE.Object3D, kind: DeathBleedKind): boolean {
+    for (let i = 0; i < this.pools.length; i++) {
+      const p = this.pools[i]!;
+      if (!p.active || !p.isDeath || p.owner !== owner) continue;
+      if (deathKindRank(kind) <= deathKindRank(p.deathKind)) return false;
+      const cfg = PourTuning.death[kind];
+      const newTarget = lerp(cfg.targetMin, cfg.targetMax, this.nextRand());
+      p.deathKind = kind;
+      p.deathTargetDia = Math.max(p.deathTargetDia, newTarget);
+      p.deathMaxDia = p.deathTargetDia * 1.06;
+      p.deathPower = cfg.power;
+      p.deathDuration = Math.max(p.deathDuration, cfg.duration);
+      return true;
+    }
+    return false;
+  }
+
+  private allocPoolSlot(now: number): PourPool | null {
+    let slot: PourPool | null = null;
+    let worstScore = Infinity;
+    for (let i = 0; i < this.pools.length; i++) {
+      const p = this.pools[i]!;
+      if (!p.active) return p;
+      // Protect actively growing death pools from eviction over older finished pools.
+      const growingDeath = p.isDeath && now - p.deathStartAt < p.deathDuration;
+      const score = p.lastFedAt + (growingDeath ? 1e6 : 0);
+      if (score < worstScore) {
+        worstScore = score;
+        slot = p;
+      }
+    }
+    return slot;
+  }
+
   /**
    * Feeds a smooth cohesive floor pool directly at a known floor hit (`normal.y > 0.55`), joining any nearby
-   * pour pool without spawning spiky splat/soak decals. Zero allocations and zero raycasts.
+   * pour or death pool. Zero allocations and zero raycasts.
    */
   feedFloorAt(point: THREE.Vector3, normal: THREE.Vector3, volume: number, joinRadius = PourTuning.poolJoinRadius): boolean {
     if (!(volume > 0) || normal.y <= 0.55) return false;
@@ -753,8 +1016,7 @@ export class PourField {
   }
 
   /**
-   * Projects downward from `point` onto the floor below a resting pouring body and feeds a smooth cohesive pool
-   * instead of stacking legacy spiky soak/bloodPool splats.
+   * Projects downward from `point` onto the floor below a resting pouring body and feeds a smooth cohesive pool.
    */
   feedFloor(point: THREE.Vector3, volume: number, joinRadius = 0.24): boolean {
     if (!(volume > 0)) return false;
@@ -765,8 +1027,10 @@ export class PourField {
   }
 
   /**
-   * Deposits blood volume into an existing pool within `PourTuning.poolJoinRadius` (~10 cm),
-   * or starts a new ~3 cm cohesive pool at `(x, y, z)`, updating its single decal slot in-place.
+   * Deposits blood volume into an existing nearby pool, or on dry floor turns lone drops into small irregular
+   * droplets (`CELL.drop`) so standalone round "target" discs never appear. Once multiple drops land in the same
+   * spot or a stream hits, creates a cohesive pour pool; ripples only trigger inside existing large pour pools
+   * (`>= 10 cm`) and never on death pools.
    */
   private depositToPool(
     x: number,
@@ -789,7 +1053,9 @@ export class PourField {
       if (Math.abs(p.y - y) > 0.15) continue;
       const dx = p.x - x, dz = p.z - z;
       const d2 = dx * dx + dz * dz;
-      const joinR = Math.max(minJoinRadius, p.diameter * 0.55 + 0.03);
+      const joinR = p.isDeath
+        ? Math.max(minJoinRadius, Math.max(0.55, p.diameter * 0.65))
+        : Math.max(minJoinRadius, p.diameter * 0.55 + 0.03);
       if (d2 <= joinR * joinR && d2 < bestD2) {
         bestD2 = d2;
         pool = p;
@@ -800,18 +1066,34 @@ export class PourField {
     if (pool) {
       this.poolJoins++;
       pool.volume += volume;
-      pool.diameter = poolDiameterForVolume(pool.volume);
       pool.lastFedAt = now;
-      // Update single decal in-place: refresh wetness + size (or recreate if slot was retired by ring wrap).
+      if (pool.isDeath) {
+        // Slow drips from the lying body merge seamlessly into its ONE death pool without rippling.
+        if (pool.deathTargetDia < pool.deathMaxDia) {
+          pool.deathTargetDia = Math.min(pool.deathMaxDia, pool.deathTargetDia + volume * 0.005);
+        }
+        if (now - pool.deathStartAt > pool.deathDuration && pool.diameter < pool.deathTargetDia) {
+          pool.diameter = Math.min(pool.deathTargetDia, pool.diameter + volume * 0.005);
+        }
+        if (now - pool.lastRippleAt >= 0.25 || Math.abs(pool.diameter - pool.drawnDiameter) >= 0.0025) {
+          pool.lastRippleAt = now;
+          const updated = pool.decalHandle >= 0 && decals.updatePool?.(pool.decalHandle, pool.diameter, now, false) === true;
+          if (updated) pool.drawnDiameter = pool.diameter;
+        }
+        return;
+      }
+      pool.diameter = poolDiameterForVolume(pool.volume);
+      // Update single decal in-place: refresh wetness + size (ripple ONLY inside an existing >= 10 cm pour pool).
       const needResize = Math.abs(pool.diameter - pool.drawnDiameter) >= 0.0015;
       const needWet = !isStream || now - pool.lastRippleAt >= 0.04;
       if (needResize || needWet) {
         pool.lastRippleAt = now;
-        const updated = pool.decalHandle >= 0 && decals.updatePool?.(pool.decalHandle, pool.diameter, now) === true;
+        const ripple = pool.diameter >= PourTuning.rippleMinDiameter;
+        const updated = pool.decalHandle >= 0 && decals.updatePool?.(pool.decalHandle, pool.diameter, now, ripple) === true;
         if (updated) {
           pool.drawnDiameter = pool.diameter;
         } else if (decals.placePool) {
-          pool.decalHandle = decals.placePool(_v.set(pool.x, pool.y, pool.z), _n.set(pool.nx, pool.ny, pool.nz), pool.diameter, pool.rotation);
+          pool.decalHandle = decals.placePool(_v.set(pool.x, pool.y, pool.z), _n.set(pool.nx, pool.ny, pool.nz), pool.diameter, pool.rotation, 1, 'pour');
           pool.drawnDiameter = pool.diameter;
         }
         if (needResize) this.onWetSpot?.(pool.x, pool.y, pool.z, Math.max(0.12, pool.diameter * 0.5));
@@ -819,23 +1101,59 @@ export class PourField {
       return;
     }
 
-    // Allocate a new cohesive pool (reuse oldest idle slot if all 24 are full).
-    let slot: PourPool | null = null;
-    let oldestAt = Infinity;
-    for (let i = 0; i < this.pools.length; i++) {
-      const p = this.pools[i]!;
-      if (!p.active) {
-        slot = p;
-        break;
+    // Lone drop or tiny stream slice on dry floor -> small irregular droplet (`CELL.drop`), NEVER a round pool disc.
+    // Promotes to a cohesive pour pool only once multiple drops land at the same spot or sustained stream volume gathers.
+    if (volume < 0.45) {
+      const seedR = Math.max(minJoinRadius, PourTuning.poolJoinRadius);
+      const seedR2 = seedR * seedR;
+      let matched: DryDropSeed | null = null;
+      let bestSeedD2 = seedR2;
+      for (let i = 0; i < this.drySeeds.length; i++) {
+        const s = this.drySeeds[i]!;
+        if (!s.active) continue;
+        if (now - s.at > DRY_SEED_WINDOW) {
+          s.active = false;
+          continue;
+        }
+        if (Math.abs(s.y - y) > 0.15) continue;
+        const dx = s.x - x, dz = s.z - z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 <= bestSeedD2) {
+          bestSeedD2 = d2;
+          matched = s;
+        }
       }
-      if (p.lastFedAt < oldestAt) {
-        oldestAt = p.lastFedAt;
-        slot = p;
+      if (!matched) {
+        const size = clamp(0.055 + volume * 0.14, 0.055, 0.11);
+        if (decals.splat) decals.splat(_v.set(x, y, z), _n.set(nx, ny, nz), size, _dropVel, 'drop');
+        else decals.add('blood', _v.set(x, y, z), _n.set(nx, ny, nz), size, this.nextRand() * Math.PI * 2);
+        const s = this.drySeeds[this.drySeedCursor]!;
+        this.drySeedCursor = (this.drySeedCursor + 1) % this.drySeeds.length;
+        s.active = true;
+        s.x = x;
+        s.y = y;
+        s.z = z;
+        s.volume = volume;
+        s.hits = 1;
+        s.at = now;
+        this.dryDropsDropped++;
+        return;
       }
+      matched.volume += volume;
+      matched.hits++;
+      matched.at = now;
+      if (matched.volume < 0.22 && (isStream || matched.hits < 2)) return;
+      volume = matched.volume;
+      matched.active = false;
     }
+
+    // Allocate a new cohesive pour pool.
+    const slot = this.allocPoolSlot(now);
     if (!slot) return;
 
     slot.active = true;
+    slot.isDeath = false;
+    slot.owner = null;
     slot.x = x;
     slot.y = y;
     slot.z = z;
@@ -847,10 +1165,12 @@ export class PourField {
     slot.lastFedAt = now;
     slot.lastRippleAt = now;
     slot.rotation = this.nextRand() * Math.PI * 2;
+    slot.aspect = 1;
+    slot.wetReportedDia = slot.diameter;
     this.poolsCreated++;
 
     if (decals.placePool) {
-      slot.decalHandle = decals.placePool(_v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter, slot.rotation);
+      slot.decalHandle = decals.placePool(_v.set(x, y, z), _n.set(nx, ny, nz), slot.diameter, slot.rotation, 1, 'pour');
       slot.drawnDiameter = slot.diameter;
     } else {
       slot.decalHandle = -1;
@@ -996,7 +1316,7 @@ export class PourField {
     return n;
   }
 
-  /** Number of active tracked cohesive floor pools. */
+  /** Number of active tracked cohesive floor pools (pour + death). */
   get poolCount(): number {
     let n = 0;
     for (let i = 0; i < this.pools.length; i++) if (this.pools[i]!.active) n++;
@@ -1040,6 +1360,9 @@ export class PourField {
         diameter: +p.diameter.toFixed(4),
         volume: +p.volume.toFixed(3),
         lastFedAt: +p.lastFedAt.toFixed(2),
+        isDeath: p.isDeath,
+        deathKind: p.isDeath ? p.deathKind : null,
+        aspect: +p.aspect.toFixed(2),
       });
     }
     return out;
@@ -1048,15 +1371,21 @@ export class PourField {
   clear(): void {
     for (let i = 0; i < this.lips.length; i++) this.retirePoint(this.lips[i]!);
     for (let i = 0; i < this.drops.length; i++) this.drops[i]!.active = false;
+    for (let i = 0; i < this.drySeeds.length; i++) this.drySeeds[i]!.active = false;
     for (let i = 0; i < this.pools.length; i++) {
       const p = this.pools[i]!;
       p.active = false;
+      p.isDeath = false;
+      p.owner = null;
       p.decalHandle = -1;
       p.volume = 0;
       p.diameter = PourTuning.poolStartDiameter;
       p.drawnDiameter = 0;
+      p.aspect = 1;
+      p.wetReportedDia = 0;
     }
     this.dropCursor = 0;
+    this.drySeedCursor = 0;
     this.serial = 0;
     this.lastSplashAudioAt = -10;
     this.feeds = 0;
@@ -1066,6 +1395,8 @@ export class PourField {
     this.dropsLanded = 0;
     this.splashesEmitted = 0;
     this.poolsCreated = 0;
+    this.deathPoolsCreated = 0;
     this.poolJoins = 0;
+    this.dryDropsDropped = 0;
   }
 }

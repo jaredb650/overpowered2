@@ -2221,7 +2221,7 @@ export class Kick {
     }
 
     if (!this.grenadePunted) {
-      const batted = this.combat.batGrenade?.(eye, p.forward, KICK.grenadeReach);
+      const batted = this.combat.batGrenade?.(eye, p.forward, KICK.grenadeReach, undefined, undefined, 'kick');
       if (batted) {
         this.grenadePunted = true;
         c.audio.play('kick_hit', { pitch: 1.18, volume: 0.95 });

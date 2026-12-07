@@ -6,7 +6,7 @@
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type * as THREE from 'three';
 import type { Ctx, DamageInfo, ExplosionKind, MuzzleKind, PlayerDamage, PlayerSystem, TracerKind } from '../core/contracts';
-import type { CallInId, DamageResult, EnemyInstance, ExplosionSpec, ProjectileSpec } from '../core/gameplay';
+import type { CallInId, DamageResult, EnemyInstance, ExplosionSpec, GrenadeReturn, ProjectileSpec } from '../core/gameplay';
 import type { Enemy } from '../enemies/Enemy';
 import type { PlayerSense } from '../enemies/aiWorld';
 import type { ClaimValidator } from './authority';
@@ -399,6 +399,10 @@ export class CoopWorld {
   projectileGone(id: number): void { this.enemyFire.gone(id); }
   /** Guest: the local player shot the copy of enemy projectile `id` out of the air. */
   projectileShot(id: number): void { this.enemyFire.shot(id); }
+  /** Guest: the local player sent the copy of enemy grenade `id` back (thrown, kicked, batted): the host lets the real one go. */
+  projectileReturned(id: number, how: GrenadeReturn): void { this.enemyFire.returned(id, how); }
+  /** Guest: the local player's returned flash `id` (the host gave it them) went off at `at`: the host bangs it for every screen. */
+  flashReturned(id: number, at: THREE.Vector3): void { this.enemyFire.flashReturned(id, at); }
   /** Host: an enemy's muzzle flash, or a sound at a place, that is not part of an attack guests play themselves. */
   enemyFlash(position: THREE.Vector3, dir: THREE.Vector3, kind: MuzzleKind): void { this.enemyFire.flash(position, dir, kind); }
   enemySound(id: string, position: THREE.Vector3, volume?: number, pitch?: number): void { this.enemyFire.sound(id, position, volume, pitch); }

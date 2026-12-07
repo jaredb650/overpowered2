@@ -121,10 +121,12 @@ export class Returns {
     if (!c) return false;
     const flags = this.flags;
     for (const k in flags) delete flags[k];
-    flags[r.how] = true;
+    const flash = r.kind === 'flash' || r.kind === 'flashbang';
+    // The kick and slice rows can call it a frag or say it was cut in half. A flash still has its own line and the general calls.
+    if (!flash || r.how === 'throw' || r.how === 'shot') flags[r.how] = true;
     if (mine) flags.mine = true;
-    if (r.kind === 'flash' || r.kind === 'flashbang') flags.flash = true;
-    if (r.how === 'slice' && this.swordNear(r.pos)) flags.sword = true;
+    if (flash) flags.flash = true;
+    if (!flash && r.how === 'slice' && this.swordNear(r.pos)) flags.sword = true;
     const said = { ...flags };
     c.step('a', 'grenadeBack', { essential: true, flags: () => said, patience: 1 });
     if (b) c.step('b', 'grenadeBackReply', { personal: true, flags: () => said, patience: 3 });

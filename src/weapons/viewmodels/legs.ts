@@ -34,6 +34,13 @@ const _a = new THREE.Vector3();
 const _pole = new THREE.Vector3();
 const _toe = new THREE.Vector3();
 const _up = new THREE.Vector3();
+const _eh = new THREE.Vector3();
+const _ea = new THREE.Vector3();
+const _ep = new THREE.Vector3();
+const _et = new THREE.Vector3();
+const _es = new THREE.Vector3();
+/** The middle of the sole's tread, in the boot's own frame (ankle at the origin, toe along -Z, sole along -Y). */
+const SOLE: readonly [number, number, number] = [0, -0.112, -0.07];
 
 /** Orients a piece whose -Z runs down the limb and whose +Y is its front. */
 function lookAlong(dir: THREE.Vector3, up: THREE.Vector3, out: THREE.Quaternion): void {
@@ -159,6 +166,7 @@ export class Legs {
   private dip = 0;
   private readonly frame: KickFrame = { t: 0, u: 0, duration: 0, hitT: -1, time: 0, variant: 0, aim: 0 };
   private readonly out: KickOut = { L: newPose(), R: newPose(), dip: 0 };
+  private execOverride = false;
 
   constructor(kit: Kit) {
     this.root.name = 'legs';
@@ -176,8 +184,50 @@ export class Legs {
     this.root.visible = false;
   }
 
+  /**
+   * An execution poses one leg itself (the other is hidden), in view space (x right, y up, -z ahead, metres from the eye):
+   * the hip, the middle of the boot's sole (`sole`), the way the knee bends (`pole`) and the way the toes point (`toe`).
+   * The leg is solved as every kick's is (hip to ankle, `kicks/solve.ts`), with the ankle found so that the middle of the
+   * sole lands on `sole`. Writes the solved joints (view space) into `out` when given: the hip as used (pulled toward the
+   * foot when the foot is out of reach), the knee, the ankle and the middle of the sole.
+   */
+  poseExecLeg(
+    side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3,
+    out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 },
+  ): void {
+    this.execOverride = true;
+    this.root.visible = true;
+    this.root.position.set(0, 0, 0);
+    this.root.rotation.set(0, 0, 0);
+    const i = side === 'L' ? 0 : 1;
+    const leg = this.legs[i]!;
+    setLegVisible(this.legs[1 - i]!, false);
+    setLegVisible(leg, true);
+    _ea.copy(sole);
+    for (let n = 0; n < 4; n++) {
+      this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
+      _es.set(SOLE[0], SOLE[1], SOLE[2]).applyQuaternion(leg.boot.quaternion).add(leg.boot.position);
+      _ea.add(_ep.subVectors(sole, _es));
+    }
+    this.place(leg, _eh.copy(hip), _ep.copy(_ea), _et.copy(pole), _es.copy(toe));
+    if (out) {
+      out.hip.copy(leg.thigh.position);
+      out.knee.copy(leg.shin.position);
+      out.ankle.copy(leg.boot.position);
+      out.sole.set(SOLE[0], SOLE[1], SOLE[2]).applyQuaternion(leg.boot.quaternion).add(leg.boot.position);
+    }
+  }
+
+  /** The execution's leg is over: the legs go back to the kicks, the slide and the vault, hidden until one of them plays. */
+  clearExecLeg(): void {
+    if (!this.execOverride) return;
+    this.execOverride = false;
+    this.root.visible = false;
+  }
+
   /** Starts a first-person leg strike animation over `seconds`; `variant` picks the shape of a move that has more than one. */
   kick(move: KickMove, seconds: number, variant = 0): void {
+    this.execOverride = false;
     this.kickMove = move;
     this.kickTime = 0;
     this.kickDuration = Math.max(seconds, 0.12);
@@ -216,6 +266,10 @@ export class Legs {
   }
 
   update(pose: MovePose | null, pitch: number, dt: number): void {
+    if (this.execOverride) {
+      this.root.visible = true;
+      return;
+    }
     if (this.kickMove) {
       this.kickTime += dt;
       if (this.kickTime >= this.kickDuration) {

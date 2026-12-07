@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { EventBus } from '../core/events';
 import { AdsZoom, ADS_ZOOM } from '../weapons/adsZoom';
 import { Stims } from './stims';
-import { HardwareRuntime } from './hardware';
+import { GLARE_SHUTTERS, HardwareRuntime } from './hardware';
 import type { ImplantId } from './implants';
 import type { Ctx, GameEvents } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
@@ -143,7 +143,19 @@ function makeHarness(enemies: EnemyInstance[] = []) {
   return { ctx, events, player, enemySystem: ctx.enemies, adsZoom, stims, hw, explosions, pressedSet };
 }
 
-describe('HardwareRuntime (Phase 4 — all 18 Hardware & Off-Label units)', () => {
+describe('HardwareRuntime (Phase 4 — all 19 Hardware & Off-Label units)', () => {
+  it('Glare Shutters scale a flashbang on the player, and come off clean', () => {
+    const { player, hw } = makeHarness();
+    const eyes = player as unknown as { flashStrengthScale?: number; flashSecondsScale?: number };
+    hw.sync(new Set<ImplantId>(['glareShutters']));
+    expect(eyes.flashStrengthScale).toBe(GLARE_SHUTTERS.strength);
+    expect(eyes.flashSecondsScale).toBe(GLARE_SHUTTERS.seconds);
+    expect(GLARE_SHUTTERS.strength).toBeLessThanOrEqual(0.5);
+    hw.sync(new Set<ImplantId>());
+    expect(eyes.flashStrengthScale).toBe(1);
+    expect(eyes.flashSecondsScale).toBe(1);
+  });
+
   it('1. Jump Jet + 5. Mag Boots + 6. Surge Thruster + 10. Steady Hand + 15. Field Medic sync cleanly', () => {
     const { player, adsZoom, stims, hw } = makeHarness();
     hw.sync(new Set<ImplantId>(['jumpJet', 'magBoots', 'longDash', 'steadyHand', 'fieldMedic']));

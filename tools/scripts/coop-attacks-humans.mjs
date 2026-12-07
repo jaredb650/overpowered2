@@ -51,7 +51,7 @@ const WEAPONS = [
   { kind: 'sniper', attack: 'snipe', d: 30, begin: [['laser'], ['snd', snd('sniper_charge')], ['laserSolid']], fire: [['tracer', e => e.kind === 'snipe'], ['flash', e => e.kind === 'snipe'], ['snd', snd('sniper_fire')]], seconds: 6 },
   { kind: 'riot', attack: 'pistol', d: 10, begin: [['glint']], fire: [['flash'], ['snd', snd('enemy_pistol')]], proj: 'bullet' },
   { kind: 'warden', attack: 'carbine', d: 10, begin: [['glint']], fire: [['flash'], ['snd', snd('enemy_pistol')]], proj: 'bullet' },
-  { kind: 'trooper', attack: 'grenade', d: 12, begin: [['clip', e => e.clip === 'throw'], ['snd', snd('grenade_pin')]], fire: [['snd', snd('grenade_throw')]], proj: 'grenade', zone: 6.5, boom: true, seconds: 7 },
+  { kind: 'trooper', attack: 'grenade', d: 12, begin: [['clip', e => e.clip === 'throw'], ['snd', snd('grenade_pin')]], fire: [['snd', snd('grenade_throw')]], proj: 'grenade', noZone: true, boom: true, seconds: 7 },
   { kind: 'trooper', attack: 'butt', d: 2, begin: [['clip', e => e.clip === 'attackHeavy']], fire: [['snd', snd('enemy_swing')]], hurt: 'melee', shove: true },
   { kind: 'riot', attack: 'bash', d: 2, begin: [['clip', e => e.clip === 'attackHeavy']], fire: [['snd', snd('enemy_swing')]], hurt: 'melee', shove: true },
 ];
@@ -144,6 +144,8 @@ export default async function (host, { sleep, outDir }) {
         for (const [k, test] of c.fire) need(has(after(fire), k, test), `shot ${k}`);
         if (c.proj) need(g.ev.filter(e => e.k === 'proj' && e.kind === c.proj).length >= (c.projCount ?? 1), `${c.projCount ?? 1} ${c.proj} bodies`);
         if (c.zone) need(has(g.ev, 'zone', e => Math.abs(e.r - c.zone) < 0.1), `ring ${c.zone} m`);
+        // A thrown frag has no ground ring since 9fc058f8 (owner, 2026-12-04: it lied once a grenade was thrown back).
+        if (c.noZone) need(!has(g.ev, 'zone', () => true), 'no ground ring');
         if (c.boom) need(has(g.ev, 'boom'), 'explosion');
         if (c.hurt) need(has(g.ev, 'hurt', e => e.type === c.hurt), `hurt (${c.hurt})`);
         if (c.shove) need(has(g.ev, 'shove'), 'thrown');

@@ -840,6 +840,7 @@ export class ChunkField {
     for (let i = this.live.length - 1; i >= 0; i--) {
       const c = this.live[i]!;
       const body = c.body!;
+      const pvx = c.v.x, pvy = c.v.y, pvz = c.v.z;
       body.translation(c.p);
       body.rotation(c.q);
       body.linvel(c.v);
@@ -856,7 +857,15 @@ export class ChunkField {
       if (organ) this.spring(c, dt);
       if (lost > t.impactSpeed && c.splats < 3 && c.kind !== 'scrap') {
         c.splats++;
-        if (!c.dry) this.blood.stainBelow(c.p, 0.14 + c.bulk * 2.2, 'blood', 0.8);
+        if (!c.dry) {
+          const splatSize = 0.15 + c.bulk * 2.4;
+          const pLen = Math.hypot(pvx, pvy, pvz);
+          if (pLen > 2.5) {
+            _o.set(pvx / pLen, pvy / pLen, pvz / pLen);
+            this.blood.splatRay(c.p, _o, 0.85, splatSize, 'blood');
+          }
+          this.blood.stainBelow(c.p, 0.14 + c.bulk * 2.2, 'blood', 0.8);
+        }
         // And what lies near shakes with it.
         this.quiver(c.p, Math.min(1, lost / 8), c);
       }

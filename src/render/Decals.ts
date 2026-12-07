@@ -173,15 +173,25 @@ declare module '../core/contracts' {
     /** A smear (`bloodSmear`) with less blood in it: `thin` 0.5 is as drawn, 1 the faintest. */
     wipe(position: THREE.Vector3, normal: THREE.Vector3, size: number, rotation: number, thin: number): void;
     /**
-     * Places one cohesive pour-off pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns an opaque
-     * handle for `updatePool` so the same single decal slot grows and refreshes wetness in-place without stacking.
+     * Places one cohesive pour-off or death pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns
+     * an opaque handle for `updatePool` so the same single decal slot grows and refreshes wetness in-place without stacking.
+     * `aspect` elongates the major axis (used for body-aligned death pools); `style === 'death'` selects the multi-lobed
+     * non-rippling death pool outline.
      */
-    placePool?(position: THREE.Vector3, normal: THREE.Vector3, diameter: number, rotation?: number): number;
+    placePool?(
+      position: THREE.Vector3,
+      normal: THREE.Vector3,
+      diameter: number,
+      rotation?: number,
+      aspect?: number,
+      style?: 'pour' | 'death',
+    ): number;
     /**
-     * Resizes an existing pour pool in-place to `diameter` metres and refreshes its wetness/ripple timestamp `wetTime`.
+     * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
+     * Set `ripple = true` only when a drop or stream lands inside an existing pour pool; death pools never ripple.
      * Returns false if the slot was cleared or retired by ring wrap.
      */
-    updatePool?(handle: number, diameter: number, wetTime: number): boolean;
+    updatePool?(handle: number, diameter: number, wetTime: number, ripple?: boolean): boolean;
   }
 }
 
@@ -912,11 +922,18 @@ export class Decals implements DecalSystem {
   }
 
   /**
-   * Places one cohesive pour-off pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns an opaque
-   * handle for `updatePool`. Written directly into the blood ring without entering soak-cell replacement slots so other
-   * drops in the same 0.5 m cell never overwrite an active growing pool.
+   * Places one cohesive pour-off or death pool (`CELL.pool`, `Flag.Blood`) of visible `diameter` metres and returns an
+   * opaque handle for `updatePool`. Written directly into the blood ring without entering soak-cell replacement slots so
+   * other drops in the same 0.5 m cell never overwrite an active growing pool.
    */
-  placePool(position: THREE.Vector3, normal: THREE.Vector3, diameter: number, rotation = 0): number {
+  placePool(
+    position: THREE.Vector3,
+    normal: THREE.Vector3,
+    diameter: number,
+    rotation = 0,
+    aspect = 1,
+    style: 'pour' | 'death' = 'pour',
+  ): number {
     const r = this.bloodRing;
     const inv = 1 / Math.hypot(normal.x, normal.y, normal.z);
     const nx = normal.x * inv, ny = normal.y * inv, nz = normal.z * inv;
@@ -934,8 +951,11 @@ export class Decals implements DecalSystem {
     }
     const bx = ny * tz - nz * ty, by = nz * tx - nx * tz, bz = nx * ty - ny * tx;
     const c = Math.cos(rotation), s = Math.sin(rotation);
-    // `cellPool` outline spans ~0.70 of the quad half-width (`SHAPES[CELL.pool].half`), so quad edge = diameter / 0.70.
-    const size = Math.max(diameter, 0.01) / 0.7;
+    // Pour pool average edgeR = 0.70; multi-lobed death pool average edgeR = 0.64.
+    const isDeath = style === 'death';
+    const scaleDiv = isDeath ? 0.62 : 0.70;
+    const longSize = Math.max(diameter, 0.01) / scaleDiv;
+    const wideSize = longSize / Math.max(1, aspect);
     const cell = CELL.pool + Math.floor(Math.random() * 3);
     const at = r.cursor;
     const i = r.base + at;
@@ -951,13 +971,13 @@ export class Decals implements DecalSystem {
     this.unsoak(at);
     const m = this.matrices;
     const o = i * 16;
-    m[o] = (tx * c + bx * s) * size;
-    m[o + 1] = (ty * c + by * s) * size;
-    m[o + 2] = (tz * c + bz * s) * size;
+    m[o] = (tx * c + bx * s) * longSize;
+    m[o + 1] = (ty * c + by * s) * longSize;
+    m[o + 2] = (tz * c + bz * s) * longSize;
     m[o + 3] = 0;
-    m[o + 4] = (-tx * s + bx * c) * size;
-    m[o + 5] = (-ty * s + by * c) * size;
-    m[o + 6] = (-tz * s + bz * c) * size;
+    m[o + 4] = (-tx * s + bx * c) * wideSize;
+    m[o + 5] = (-ty * s + by * c) * wideSize;
+    m[o + 6] = (-tz * s + bz * c) * wideSize;
     m[o + 7] = 0;
     m[o + 8] = nx;
     m[o + 9] = ny;
@@ -969,11 +989,11 @@ export class Decals implements DecalSystem {
     m[o + 15] = 1;
     const flips = flipsOf(cell) & Math.floor(Math.random() * 4);
     const d = i * 4;
-    // `thin = 0.48` gives a smooth full cohesive outline for `cellPool`.
-    this.data[d] = cell + 0.48 * 0.9;
+    // Fractional `vOpDecal.x` encodes pool mode: 0.15 pour (no initial ripple), 0.50 pour (active ripple), 0.85 death (no ripple).
+    this.data[d] = cell + (isDeath ? 0.85 : 0.15);
     this.data[d + 1] = this.now;
     this.data[d + 2] = Flag.Blood + flips * 8 + Math.random() * 0.99;
-    this.data[d + 3] = lipOf(cell, size);
+    this.data[d + 3] = lipOf(cell, wideSize);
     if (r.dirtyStart < 0) r.dirtyStart = r.cursor;
     r.dirtyCount = Math.min(r.dirtyCount + 1, r.limit);
     r.cursor = (r.cursor + 1) % r.limit;
@@ -983,10 +1003,11 @@ export class Decals implements DecalSystem {
   }
 
   /**
-   * Resizes an existing pour pool in-place to `diameter` metres and refreshes its wetness/ripple timestamp `wetTime`.
+   * Resizes an existing pool in-place to `diameter` metres and refreshes its wetness timestamp `wetTime`.
+   * Preserves the pool's aspect ratio and style; sets the active ripple flag only on pour pools when `ripple` is true.
    * Uploads only that single slot via `loose`; returns false if the slot was cleared or retired.
    */
-  updatePool(handle: number, diameter: number, wetTime: number): boolean {
+  updatePool(handle: number, diameter: number, wetTime: number, ripple = false): boolean {
     if (handle < 0) return false;
     const at = handle & 0x3fff;
     const gen = handle >>> 14;
@@ -998,19 +1019,22 @@ export class Decals implements DecalSystem {
     const curA = Math.hypot(m[o]!, m[o + 1]!, m[o + 2]!);
     const curB = Math.hypot(m[o + 4]!, m[o + 5]!, m[o + 6]!);
     if (curA < 1e-5 || curB < 1e-5) return false;
-    const size = Math.max(diameter, 0.01) / 0.7;
-    const sA = size / curA;
-    const sB = size / curB;
-    m[o] = m[o]! * sA;
-    m[o + 1] = m[o + 1]! * sA;
-    m[o + 2] = m[o + 2]! * sA;
-    m[o + 4] = m[o + 4]! * sB;
-    m[o + 5] = m[o + 5]! * sB;
-    m[o + 6] = m[o + 6]! * sB;
     const d = i * 4;
-    const cell = Math.floor(this.data[d]!);
+    const prev = this.data[d]!;
+    const cell = Math.floor(prev);
+    const isDeath = (prev - cell) > 0.68;
+    const scaleDiv = isDeath ? 0.62 : 0.70;
+    const longSize = Math.max(diameter, 0.01) / scaleDiv;
+    const scale = longSize / curA;
+    m[o] = m[o]! * scale;
+    m[o + 1] = m[o + 1]! * scale;
+    m[o + 2] = m[o + 2]! * scale;
+    m[o + 4] = m[o + 4]! * scale;
+    m[o + 5] = m[o + 5]! * scale;
+    m[o + 6] = m[o + 6]! * scale;
+    this.data[d] = cell + (isDeath ? 0.85 : ripple ? 0.50 : 0.15);
     this.data[d + 1] = wetTime;
-    this.data[d + 3] = lipOf(cell, size);
+    this.data[d + 3] = lipOf(cell, curB * scale);
     if (this.looseCount < this.loose.length) this.loose[this.looseCount++] = i;
     else r.flush = Math.max(r.flush, r.live);
     return true;

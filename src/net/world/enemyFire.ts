@@ -13,7 +13,7 @@
  */
 import * as THREE from 'three';
 import type { MuzzleKind, TracerKind } from '../../core/contracts';
-import type { ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
+import type { GrenadeReturn, ProjectileSpec, ProjectileTrail } from '../../core/gameplay';
 import { CATALOG } from '../../audio/catalog';
 import { closestSegmentPoints } from '../../weapons/geometry';
 import { checkTeammateShieldHit } from '../../weapons/shield';
@@ -35,7 +35,8 @@ const MUZZLES: readonly MuzzleKind[] = ['smg', 'rifle', 'shotgun', 'rocket', 'au
  * An enemy projectile as it left the barrel: origin, velocity, kind; `id` if it explodes (its end is told), tracer, gravity
  * (m/s², down), lifetime and fuse (s), trail, size, and `x` if it carries a blast.
  */
-export interface WireProjectile { o: Vec; v: Vec; k: WireKind; id?: number; tr?: string; g?: number; l?: number; fu?: number; tl?: string; sz?: number; x?: 1 }
+/** `fl`: a flashbang, so a guest's copy is one too (its warning, and what it becomes if the guest sends it back). */
+export interface WireProjectile { o: Vec; v: Vec; k: WireKind; id?: number; tr?: string; g?: number; l?: number; fu?: number; tl?: string; sz?: number; x?: 1; fl?: 1 }
 /** An enemy's instant shot: where it left and where it stopped, its tracer and the sound of a near miss. */
 export interface WireRay { o: Vec; e: Vec; tr?: string; wz?: string }
 export type WireShot = WireProjectile | WireRay;
@@ -49,11 +50,21 @@ export type EnemyFireEvent =
   | { t: 'projx'; id: number }
   /** Guest to host: I shot the copy of enemy projectile `id` out of the air. */
   | { t: 'projhit'; id: number }
+  /** Guest: the player sent the copy of enemy grenade `id` back (`how`): the host's real one goes quietly, and is told as returned. */
+  | { t: 'projret'; id: number; how: GrenadeReturn }
+  /**
+   * Host to that guest: whether their return of `id` is theirs (`ok` 1: the host's was still live and nobody's, and it is gone
+   * now) or not (0: it went off first, or another player sent it back first). Not theirs, their grenade goes quietly.
+   */
+  | { t: 'projok'; id: number; ok: 0 | 1 }
+  /** Guest: their returned flash `id` (granted) went off at `at`: the host bangs it once, for every screen. */
+  | { t: 'gbang'; id: number; at: Vec }
   /** Host: a flash (`mz`, along `dir`) and/or a sound (`snd`) at `at`, from something that is not an enemy's attack. */
   | { t: 'efx'; at: Vec; dir?: Vec; mz?: string; snd?: string; vol?: number; pitch?: number };
 
 /** Loose events a second, each kind: enough for a truck's gun and a tank, never a flood. */
 const PER_SECOND = 60;
+const RETURNS: readonly GrenadeReturn[] = ['throw', 'kick', 'slice', 'shot'];
 /** Shots one `fire` of an attack may carry (a shotgun's pellets). */
 export const MAX_SHOTS = 16;
 const PLAYER_RADIUS = 0.45;
@@ -75,7 +86,9 @@ export interface CopyCombat {
 
 export class EnemyFire {
   /** Guest: what has been drawn, for the browser proofs. */
-  readonly seen = { projectiles: 0, rays: 0, flashes: 0, sounds: 0, gone: 0 };
+  readonly seen = { projectiles: 0, rays: 0, flashes: 0, sounds: 0, gone: 0, guestBangs: 0 };
+  /** Host: enemy grenades a guest sent back and was given, by number, until their flash is told (`gbang`). */
+  private readonly granted = new Map<number, { from: string; thrower: number }>();
   private depth = 0;
   private shots: WireShot[] | null = null;
   private readonly gathered: WireShot[] = [];
@@ -113,6 +126,26 @@ export class EnemyFire {
     w.router.host('projhit', (value, from) => {
       if (!finite(value.id, 1, 0xffffffff) || w.life(from).down) return;
       (w.ctx.combat as unknown as { detonateProjectile?(id: number): void }).detonateProjectile?.(value.id);
+    });
+    w.router.host('projret', (value, from) => {
+      if (!finite(value.id, 1, 0xffffffff) || !RETURNS.includes(value.how)) return;
+      const combat = w.ctx.combat as unknown as { returnProjectile?(id: number, how: GrenadeReturn): { flash: boolean; thrower: number } | null };
+      const result = w.life(from).down ? null : combat.returnProjectile?.(value.id, value.how);
+      if (result?.flash) this.grant(value.id, from, result.thrower);
+      this.w.send({ t: 'projok', id: value.id, ok: result ? 1 : 0 }, from);
+    });
+    w.router.guest('projok', value => {
+      if (!finite(value.id, 1, 0xffffffff)) return;
+      (w.ctx.combat as unknown as { returnVerdict?(id: number, ok: boolean): void }).returnVerdict?.(value.id, value.ok === 1);
+    });
+    w.router.host('gbang', (value, from) => {
+      // Only a flash the host gave this guest, and only once: one grenade, one bang.
+      if (!finite(value.id, 1, 0xffffffff) || !validVec(value.at)) return;
+      const grant = this.granted.get(value.id);
+      if (!grant || grant.from !== from) return;
+      this.granted.delete(value.id);
+      this.seen.guestBangs++;
+      w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: grant.thrower, returned: true });
     });
     w.router.guest('efx', value => this.fxIn(value));
   }
@@ -273,6 +306,7 @@ export class EnemyFire {
     if (spec.trail) wire.tl = spec.trail;
     if (spec.size !== undefined && spec.size !== 1) wire.sz = round(spec.size);
     if (spec.explosion) wire.x = 1;
+    if (spec.source === 'flashbang') wire.fl = 1;
     if (this.shots) {
       if (this.shots.length < MAX_SHOTS) this.shots.push(wire);
     } else if (this.spend('proj')) this.w.send({ t: 'proj', p: wire });
@@ -287,6 +321,22 @@ export class EnemyFire {
   /** Guest: the local player shot the copy of enemy projectile `id` out of the air. */
   shot(id: number): void {
     if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'projhit', id });
+  }
+
+  /** Guest: the local player sent the copy of enemy grenade `id` back. */
+  returned(id: number, how: GrenadeReturn): void {
+    if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'projret', id, how });
+  }
+
+  /** Guest: the local player's returned flash `id`, which the host gave them, went off at `at`. */
+  flashReturned(id: number, at: THREE.Vector3): void {
+    if (!this.w.hosting && this.w.ready && id > 0) this.w.send({ t: 'gbang', id, at: pack(at) });
+  }
+
+  /** Host: grenade `id` is guest `from`'s now (`projret` honoured); kept until its flash is told (`gbang`), the newest 32. */
+  private grant(id: number, from: string, thrower: number): void {
+    this.granted.set(id, { from, thrower });
+    if (this.granted.size > 32) this.granted.delete(this.granted.keys().next().value!);
   }
 
   /** Host: a muzzle flash that is not part of an attack the guests play themselves. */
@@ -363,6 +413,7 @@ export class EnemyFire {
     spec.trail = TRAILS.includes(wire.tl as ProjectileTrail) ? wire.tl as ProjectileTrail : undefined;
     spec.size = finite(wire.sz, 0.1, 10) ? wire.sz : undefined;
     spec.explosion = wire.x ? this.blast : undefined;
+    spec.source = wire.fl ? 'flashbang' : 'coop';
     // It leaves this screen's copy of the gun and slides onto the host's line, unless the two are too far apart to be one shot.
     spec.visualFrom = muzzle && muzzle.distanceToSquared(spec.origin) < 6 * 6 ? muzzle : undefined;
     this.lastDir.copy(spec.velocity).normalize();
@@ -402,4 +453,4 @@ export class EnemyFire {
 }
 
 /** For a peer that is behind: which of this module's events may be left out (net/pressure.ts). A fact never is. */
-export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', efx: 'cosmetic' };
+export const ENEMY_FIRE_WIRE: import('../pressure').WireClasses<EnemyFireEvent> = { ray: 'cosmetic', proj: 'fact', projx: 'fact', projhit: 'fact', projret: 'fact', projok: 'fact', gbang: 'fact', efx: 'cosmetic' };

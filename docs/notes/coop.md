@@ -96,7 +96,7 @@ the names the game used before).
 | `world/hitWire.ts` | The round and the host's findings as ids and whole numbers: `packHit`/`unpackHit`, `packFacts`/`unpackFacts`, `packKill`/`unpackKill` | |
 | `world/credit.ts` | Whose kill and whose hit (`notMine`, `crediting`, `creditAs` for work put off to a later frame); rewards sent to the guest who earned them; `coop:kill` on every screen | `award` |
 | `world/remoteFire.ts` | A player's weapons on other screens: what is sent of a shot, a projectile, a swing and the gun in hand, the host's check and relay, and handing each to that friend's `Watcher` (`src/weapons/watch.ts`), which draws it. See "Weapons on other screens". Gun Kata's notice | `fire`, `round`, `loop`, `held`, `mfx`, `kata` |
-| `world/enemyFire.ts` | Host: enemy rays against remote players (`enemyRay`), every enemy projectile described once as it leaves (`projectile`), flashes and sounds of things that are not an enemy's attack, the scope and shot recorder attacks.ts uses. Guest: tracers with the near-miss crack, harmless projectile copies, removing one at the host's word, asking the host to blow up one it shot | `ray`, `proj`, `projx`, `projhit`, `efx` |
+| `world/enemyFire.ts` | Host: enemy rays against remote players (`enemyRay`), every enemy projectile described once as it leaves (`projectile`), flashes and sounds of things that are not an enemy's attack, the scope and shot recorder attacks.ts uses. Guest: tracers with the near-miss crack, harmless projectile copies, removing one at the host's word, asking the host to blow up one it shot | `ray`, `proj`, `projx`, `projhit`, `projret`, `projok`, `gbang`, `efx` |
 | `world/attacks.ts` | Enemy attacks on every screen: the host's three events per attack, and the guest running the same `AttackDef` on its copy against a world that cannot hurt. Also a line said outside an attack and a boss's phase effects | `atk`, `atkf`, `atke`, `say`, `bossfx` |
 | `world/warnings.ts` | Ground rings, falling shells, ground shocks, flashbangs, and the stars and lasers of things that are not an enemy's attack | `zone`, `strike`, `shock`, `bang`, `glint`, `laser` |
 | `world/villain.ts` | The Commander's briefing, barks, warning chips, arrival and last words raised on guests as the same game events | `cmd` |
@@ -567,7 +567,25 @@ each locked aim point) is sent as the outcome.
 the local player without hurting, and never explodes. It leaves the guest's own copy of the gun and slides onto the host's line
 (`visualFrom`). One that explodes carries a number: when the host's ends (`projx`) the copy goes too, and a guest who shoots the
 copy out of the air (`Projectiles.detonate`) sends `projhit` and the host blows the real one up. The blast is still the host's
-`boom`. A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
+`boom`. **A guest sending an enemy grenade back** (thrown, kicked, batted, or a katana deflection of a flash: `Projectiles.convertToPlayerGrenade`; 2026-12-04, one
+grenade, one blast on every screen in every order):
+- The guest sends `projret { id, how }`. Its grenade takes the new flight path but is **held** (`awaiting`): it cannot go off,
+  even if its fuse runs out, until the host answers (`RETURN_WAIT` 4 s, then it goes quietly).
+- The host answers that guest alone with `projok { id, ok }`. Yes (1) if its real grenade was still live and still the enemy's:
+  it lets it go without a blast (`Combat.returnProjectile`, the copies go with `projx`), fires `grenade:returned` with the guest's
+  `how`, and grants the grenade to that guest. No (0) if its own already went off (a slow link) or another player sent it back
+  first: the guest's goes quietly (`returnVerdict`).
+- A guest can guard or parry its copy of a flashbang. If the host resolved that katana guard first, the host's return flies
+  and the guest's request is refused. After approval, a returned flash flies on the other screens as a harmless `round` copy.
+- The host alone fires `flashbang:bang` and `grenade:returned`. A granted flash that goes off on the guest sends
+  `gbang { id, at }`. The host checks the owner and the flash grant, uses the original thrower, and broadcasts one burst.
+It used to send `projhit`, so the host blew its real grenade up at the guest's feet; with the guest's own copy also going off, a
+slow link could flash the guest twice. A
+flashbang's `proj` carries `fl: 1`, so a guest's copy is a flashbang too (`source` 'flashbang', where every copy was 'coop'): its HUD
+warning reads FLASHBANG, and sent back it becomes a returned flash, where it used to become a frag. Proof:
+`tools/scripts/coop-flash-eyes.mjs` (coop-all `flash-eyes`: a guest with and without Glare Shutters, an in-time throw and
+katana parry, and a late throw over a 700 ms link that the host refuses). Orders tested in `src/weapons/throwback.test.ts`:
+in time, late, two guests, the host's player first, the fuse running out while waiting, no answer. A projectile that no attack event carries (a tank's shell, a helicopter's rocket, a grenade a dying man dropped, the
 Commander's smoke) goes out alone as `proj`, 60 a second at most.
 
 **Dangers that test every player** (host: `CoopWorld.hostPlayers()`, the host's own first, then a stand-in per guest whose
@@ -592,7 +610,9 @@ the host's. `Commander.hurt` takes the victim as a fourth argument, for lane "wo
 **Warnings** (`src/net/world/warnings.ts`). A ground ring is always the host's word: `Telegraphs.zone` sends `zone` with the host
 time and a guest draws it with the seconds it has left. `strike` is the shell that comes down in a ring (the Titan's barrage, the
 Commander's mortars), `shock` a ground shock's ring, dust, crack and sound (`shockFx`), `bang` a flashbang: it goes off on every
-screen and each player's own eyes decide how blind they go. Stars and lasers inside an attack are that attack's own on every
+screen. The host sends `bang` with `d` 0 at the moment and place the grenade itself explodes (`Outpost.bang`).
+Each guest judges an enemy flash from that point using their own view and Glare Shutters. A returned flash carries
+`returned: 1` so both screens show the light and the host dazes the soldiers. Stars and lasers inside an attack are that attack's own on every
 screen; outside one (a tank laying its gun, a mortar spotter, a fumbling fake surrender) they are sent, a laser's two ends at 10 Hz
 and glided between.
 

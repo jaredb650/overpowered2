@@ -202,6 +202,8 @@ export const PROOFS = [
   P('fixtail-rules/humans', 'fixes', 'coop-fixtail-rules', { mode: 'outpost', env: { RULES_PART: 'humans' }, ...look, t: 600 }),
   P('fixtail-small', 'fixes', 'coop-fixtail-small', { players: 3, ...look, t: 600 }),
   P('fixtail-small/humans', 'fixes', 'coop-fixtail-small', { mode: 'outpost', players: 3, env: { SMALL_PART: 'humans' }, ...look, t: 600 }),
+  // A flashbang on a guest by their own eyes, with and without Glare Shutters; a guest sending one back (`projret`, 2026-12-04).
+  P('flash-eyes', 'fixes', 'coop-flash-eyes', { mode: 'outpost', t: 420 }),
   P('motion-vehicles', 'enemy-motion', 'coop-motion-vehicles', { mode: 'defense', t: 500 }),
   P('wire-stall', 'wire', 'coop-wire-stall', { players: 4, sim: null, w: 960, h: 540, t: 700, slow: true }),
   P('wire-heavy', 'wire', 'coop-wire-heavy', { players: 4, sim: sim('WIRE_SIM'), env: { WIRE_PROFILE: '0' }, tag: 'WIRE_TAG', w: 960, h: 540, t: 500 }),

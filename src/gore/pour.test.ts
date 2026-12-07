@@ -6,7 +6,7 @@ import { HumanoidBone, humanoidRig } from '../characters/rig';
 import type { CharacterInstance, RayHit } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
 import { BLOOD_STRIDE } from '../fx/layers/hose';
-import { Decals } from '../render/Decals';
+import { DECAL_RINGS, Decals, RING_CAPACITY } from '../render/Decals';
 import type { MaterialPatcher } from '../render/materials/patch';
 import type { BakedSet } from '../render/materials/TextureBaker';
 import { makeCtx } from '../sandbox/harness';
@@ -26,7 +26,10 @@ interface PoolRecord {
   y: number;
   z: number;
   diameter: number;
+  aspect: number;
+  style: 'pour' | 'death';
   updates: number;
+  ripples: number;
   lastTouchedAt: number;
 }
 
@@ -53,6 +56,7 @@ function makeHarness(opts?: { playerPos?: THREE.Vector3 }) {
   let placePoolCalls = 0;
   let updatePoolCalls = 0;
   const splashes: { x: number; y: number; z: number; isStream: boolean }[] = [];
+  const splats: { x: number; y: number; z: number; size: number; how?: string }[] = [];
 
   const playerPos = opts?.playerPos?.clone() ?? new THREE.Vector3(0, 1.6, 0);
 
@@ -94,20 +98,23 @@ function makeHarness(opts?: { playerPos?: THREE.Vector3 }) {
       camera: { position: playerPos },
       decals: {
         add() {},
-        splat() {},
+        splat(p: THREE.Vector3, _n: THREE.Vector3, size: number, _vel: THREE.Vector3, how?: string) {
+          splats.push({ x: p.x, y: p.y, z: p.z, size, how });
+        },
         clear() { pools.clear(); },
-        placePool(p: THREE.Vector3, _n: THREE.Vector3, diameter: number) {
+        placePool(p: THREE.Vector3, _n: THREE.Vector3, diameter: number, _rot = 0, aspect = 1, style: 'pour' | 'death' = 'pour') {
           placePoolCalls++;
           const handle = nextHandle++;
-          pools.set(handle, { handle, x: p.x, y: p.y, z: p.z, diameter, updates: 0, lastTouchedAt: elapsed });
+          pools.set(handle, { handle, x: p.x, y: p.y, z: p.z, diameter, aspect, style, updates: 0, ripples: 0, lastTouchedAt: elapsed });
           return handle;
         },
-        updatePool(handle: number, diameter: number, now: number) {
+        updatePool(handle: number, diameter: number, now: number, ripple = false) {
           const rec = pools.get(handle);
           if (!rec) return false;
           updatePoolCalls++;
           rec.diameter = diameter;
           rec.updates++;
+          if (ripple) rec.ripples++;
           rec.lastTouchedAt = now;
           return true;
         },
@@ -133,6 +140,7 @@ function makeHarness(opts?: { playerPos?: THREE.Vector3 }) {
     pour,
     pools,
     splashes,
+    splats,
     playerPos,
     get placePoolCalls() { return placePoolCalls; },
     get updatePoolCalls() { return updatePoolCalls; },
@@ -199,11 +207,18 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     expect(maxBeadBeforeRelease).toBeLessThanOrEqual(0.0082);
     expect(h.pour.beadsReleased).toBeGreaterThanOrEqual(1);
 
-    // Let the released drop fall to the floor (0.9 m takes ~0.41 s) and emit a crown splash.
+    // Let the released lone drop fall to the floor (0.9 m takes ~0.41 s): leaves an irregular droplet (never a round disc) + crown splash.
     h.advance(0.6);
     expect(h.pour.dropsLanded).toBeGreaterThanOrEqual(1);
     expect(h.splashes.length).toBeGreaterThanOrEqual(1);
     expect(h.splashes[0]!.isStream).toBe(false);
+    expect(h.splats.length).toBeGreaterThanOrEqual(1);
+    expect(h.splats[0]!.how).toBe('drop');
+    expect(h.placePoolCalls).toBe(0);
+
+    // A second drop landing in the same spot merges with the first to start one cohesive pool.
+    h.pour.feed(char, bone, 0, 0, 0, 0, 0.3, 1);
+    h.advance(1.5);
     expect(h.placePoolCalls).toBe(1);
   });
 
@@ -555,6 +570,107 @@ describe('PourField (blood pour-off & cohesive floor pool)', () => {
     // Wall / steep normals are rejected so vertical bullet splatter stays on decals.
     expect(h.pour.feedFloorAt(new THREE.Vector3(1.0, 0.5, 2.0), new THREE.Vector3(1, 0, 0), 1.0, 0.34)).toBe(false);
     expect(h.placePoolCalls).toBe(1);
+  });
+
+  it('grows ONE irregular non-rippling death pool under a lying body scaled by wound severity (limb < torso < sever) and merges slow drips', () => {
+    const runKind = (kind: 'limb' | 'torso' | 'sever') => {
+      const h = makeHarness();
+      const { char } = makeFakeChar(h.scene, 0, 0.15, 3);
+      expect(h.pour.startDeathPool(char.root, new THREE.Vector3(0, 0.15, 3), 0.7, 0.7, kind)).toBe(true);
+      expect(h.pour.hasDeathPool(char.root)).toBe(true);
+      expect(h.placePoolCalls).toBe(1);
+      const rec = h.pools.get(1)!;
+      expect(rec.style).toBe('death');
+      expect(rec.aspect).toBeGreaterThan(1.2);
+
+      h.advance(5);
+      const d5 = h.pour.inspectPools()[0]!.diameter;
+      h.advance(10);
+      const d15 = h.pour.inspectPools()[0]!.diameter;
+      // Slow drips landing nearby merge into the ONE death pool without creating extra pools or ripples.
+      h.pour.feedFloorAt(new THREE.Vector3(0.25, 0, 3.15), new THREE.Vector3(0, 1, 0), 0.2);
+      h.advance(15);
+      const d30 = h.pour.inspectPools()[0]!.diameter;
+
+      expect(h.pour.poolCount).toBe(1);
+      expect(h.placePoolCalls).toBe(1);
+      expect(rec.ripples).toBe(0);
+      return { d5, d15, d30 };
+    };
+
+    const limb = runKind('limb');
+    const torso = runKind('torso');
+    const sever = runKind('sever');
+
+    // Torso target: ~30 cm @ 5 s, ~60 cm @ 15 s, 80-100 cm @ 30 s.
+    expect(torso.d5).toBeGreaterThan(0.24);
+    expect(torso.d5).toBeLessThan(0.36);
+    expect(torso.d15).toBeGreaterThan(0.50);
+    expect(torso.d15).toBeLessThan(0.68);
+    expect(torso.d30).toBeGreaterThanOrEqual(0.80);
+    expect(torso.d30).toBeLessThanOrEqual(1.00);
+
+    // Limb wound stays smaller; severed neck/limb grows bigger and faster.
+    expect(limb.d15).toBeLessThan(torso.d15 * 0.75);
+    expect(limb.d30).toBeLessThan(torso.d30 * 0.75);
+    expect(sever.d5).toBeGreaterThan(torso.d5 * 1.3);
+    expect(sever.d15).toBeGreaterThan(torso.d15 * 1.3);
+    expect(sever.d30).toBeGreaterThan(torso.d30);
+  });
+
+  it('triggers ripples only inside existing pour pools >= 10 cm and never spawns polka-dot pools along a moving stream', () => {
+    const h = makeHarness();
+    // 1. Small pour pool (< 10 cm) does NOT ripple when fed; once >= 10 cm, subsequent feeds ripple.
+    h.pour.feedFloorAt(new THREE.Vector3(0, 0, 2), new THREE.Vector3(0, 1, 0), 0.6);
+    const rec = h.pools.get(1)!;
+    expect(rec.diameter).toBeLessThan(PourTuning.rippleMinDiameter);
+    expect(rec.ripples).toBe(0);
+
+    h.pour.feedFloorAt(new THREE.Vector3(0.02, 0, 2), new THREE.Vector3(0, 1, 0), 0.3);
+    expect(rec.diameter).toBeLessThan(PourTuning.rippleMinDiameter);
+    expect(rec.ripples).toBe(0);
+
+    // Grow past 10 cm -> ripples now fire on drops inside the existing large pool.
+    h.pour.feedFloorAt(new THREE.Vector3(0.01, 0, 2), new THREE.Vector3(0, 1, 0), 5.0);
+    expect(rec.diameter).toBeGreaterThanOrEqual(PourTuning.rippleMinDiameter);
+    expect(rec.ripples).toBeGreaterThanOrEqual(1);
+
+    // 2. Fast-moving/flying body in stream mode paints directional droplets rather than round polka-dot pools.
+    const hMove = makeHarness();
+    const { char, bone } = makeFakeChar(hMove.scene, 0, 0.4, 2);
+    hMove.pour.feed(char, bone, 0, 0, 0, 0, 0.8, 2);
+    hMove.pour.feed(char, bone, 0, 0, 0, 0, 0.8, 2);
+    for (let i = 0; i < 45; i++) {
+      char.root.position.x += 0.08; // ~4.8 m/s horizontal fling
+      char.root.updateMatrixWorld(true);
+      hMove.step(1 / 60);
+    }
+    expect(hMove.placePoolCalls).toBe(0);
+    expect(hMove.splats.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('encodes death pool style & aspect ratio in real Decals without ever setting the ripple flag', () => {
+    const patcher = { apply() {} } as unknown as MaterialPatcher;
+    const decals = new Decals(patcher, makeFakeBaked());
+    const handle = decals.placePool(new THREE.Vector3(0, 0, 2), new THREE.Vector3(0, 1, 0), 0.20, 0.4, 1.38, 'death');
+    expect(handle).toBeGreaterThanOrEqual(0);
+    let bloodBase = 0;
+    for (const r of DECAL_RINGS) {
+      if (r === 'blood') break;
+      bloodBase += RING_CAPACITY[r];
+    }
+    const attr = decals.mesh.geometry.getAttribute('aDecal') as THREE.InstancedBufferAttribute;
+    const mArr = decals.mesh.instanceMatrix.array as Float32Array;
+    // Death pools encode fract(aDecal.x) > 0.68 (~0.85) and preserve aspect > 1.3 on growth even if ripple=true is passed.
+    const frac0 = attr.getX(bloodBase) - Math.floor(attr.getX(bloodBase));
+    expect(frac0).toBeGreaterThan(0.68);
+    expect(decals.updatePool(handle, 0.85, 15.0, true)).toBe(true);
+    const frac1 = attr.getX(bloodBase) - Math.floor(attr.getX(bloodBase));
+    expect(frac1).toBeGreaterThan(0.68);
+    const base = bloodBase * 16;
+    const lenA = Math.hypot(mArr[base]!, mArr[base + 1]!, mArr[base + 2]!);
+    const lenB = Math.hypot(mArr[base + 4]!, mArr[base + 5]!, mArr[base + 6]!);
+    expect(lenA / lenB).toBeCloseTo(1.38, 1);
   });
 });
 

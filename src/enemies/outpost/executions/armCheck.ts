@@ -246,9 +246,15 @@ export function armCheck(
   // down on his hands (`fours`): a man on all fours is a different shape, and his neck and points are not where the rest
   // pose has them.
   const posed = !stage.ragdoll && stage.lie === null
-    && (opts.posed ?? scene.victim.some(k => (k.shape.fours ?? 0) > 0));
+    && (opts.posed ?? scene.victim.some(k => (k.shape.fours ?? 0) > 0 || (body === 'kneel' && k.shape.kneel === 0)));
   const anim = posed ? new HumanoidAnimator(char.bones, char.rig, archetypeById(opts.type ?? 'trooper'), char.root, new Set(), () => false) : null;
-  if (anim) stage.pos.y = 0;
+  if (anim) {
+    stage.pos.y = 0;
+    if (body === 'kneel') {
+      anim.scriptPosture(postureShape('kneel'), 100);
+      anim.update(1, 0);
+    }
+  }
   let postureKey = -2;
   const fov = scene.fov ?? SCENE_FOV;
   const tan = Math.tan(THREE.MathUtils.degToRad(fov / 2));

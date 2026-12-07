@@ -190,11 +190,7 @@ export class SpurtField {
   constructor(
     private readonly ctx: Ctx, private readonly blood: BloodField,
     private readonly tail: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
-    private readonly tail2: {
-      readonly points: number;
-      append(chain: Float32Array, count: number): number;
-      feedFloorAt?(point: THREE.Vector3, normal: THREE.Vector3, volume: number, joinRadius?: number): boolean;
-    } | null = null,
+    private readonly tail2: { readonly points: number; append(chain: Float32Array, count: number): number } | null = null,
   ) {
     this.chain = new Float32Array((SpurtTuning.max * (SpurtTuning.globs + 1) + (tail?.points ?? 0) + (tail2?.points ?? 0)) * STRIDE);
   }
@@ -308,16 +304,6 @@ export class SpurtField {
     return n;
   }
 
-  private isNearPouringFloor(s: Spurt, x: number, y: number, z: number, ny: number): boolean {
-    if (ny <= 0.6 || !this.tail2?.feedFloorAt || !s.owner || this.blood.isPouring?.(s.owner) !== true) return false;
-    const ref = s.emitting ? s.nozzle : s.lastNozzle;
-    // Floor landings right around a low/resting pouring body feed its smooth cohesive pool rather than spiky splats;
-    // wall impacts and jets arcing across the floor from a standing body keep their arterial strokes.
-    const dy = ref.y - y;
-    const horizSq = (x - ref.x) * (x - ref.x) + (z - ref.z) * (z - ref.z);
-    return dy <= 0.60 && horizSq <= 0.85 * 0.85;
-  }
-
   private tryShedDrop(
     s: Spurt,
     x: number,
@@ -329,14 +315,6 @@ export class SpurtField {
     size: number,
   ): boolean {
     if (s.dropAcc < 1 || this.frameDrops >= SpurtTuning.maxDropsPerFrame) return false;
-    // Low/lying pouring bodies pool smoothly rather than scattering spiky floor-splatter drop dots around the pool.
-    if (s.owner && this.tail2?.feedFloorAt && this.blood.isPouring?.(s.owner) === true && s.floor > -1e3) {
-      const refY = s.emitting ? s.nozzle.y : s.lastNozzle.y;
-      if (refY - s.floor <= 0.55) {
-        s.dropAcc -= 1;
-        return false;
-      }
-    }
     s.dropAcc -= 1;
     this.frameDrops++;
     this.shedDrops++;
@@ -353,11 +331,7 @@ export class SpurtField {
     _strokeB.set(s.sBx, s.sBy, s.sBz);
     _strokeN.set(s.sNx, s.sNy, s.sNz);
     _vel.set(s.sVx, s.sVy, s.sVz);
-    if (this.isNearPouringFloor(s, s.sBx, s.sBy, s.sBz, s.sNy)) {
-      this.tail2!.feedFloorAt!(_strokeB, _strokeN, clamp(s.sWidth * 0.45, 0.14, 0.42), 0.34);
-    } else {
-      this.blood.bleedStroke(_strokeA, _strokeB, _strokeN, s.sWidth, _vel, s.sHow);
-    }
+    this.blood.bleedStroke(_strokeA, _strokeB, _strokeN, s.sWidth, _vel, s.sHow);
     this.stains++;
     s.lastMarkAt = now;
     s.aHas = true;
@@ -390,11 +364,7 @@ export class SpurtField {
     if (normal.y > 0.6) {
       if (s.lHas && Math.hypot(point.x - s.lX, point.y - s.lY, point.z - s.lZ) <= t.lingerDist) {
         if (now - s.lSince >= t.lingerTime && now >= s.lNextPool) {
-          if (this.tail2?.feedFloorAt && s.owner && this.blood.isPouring?.(s.owner) === true) {
-            this.tail2.feedFloorAt(point, normal, 0.7 + 0.6 * drive, 0.34);
-          } else {
-            this.blood.pool(point, 0.48 + 0.42 * drive, 2.8);
-          }
+          this.blood.pool(point, 0.48 + 0.42 * drive, 2.8);
           this.poolsStarted++;
           s.lNextPool = now + t.lingerPoolEvery;
         }

@@ -109,7 +109,7 @@ describe('the loadout (Implants v2)', () => {
 
   it('lands every implant and slot unlock by wave 9 in Endless Humans and gives every item lore', () => {
     expect(STREAK_ORDER.length).toBe(20);
-    expect(HARDWARE_ORDER.length).toBe(18);
+    expect(HARDWARE_ORDER.length).toBe(19);
     expect(MAKER_ORDER.length).toBe(9);
     for (const id of IMPLANT_ORDER) {
       const d = IMPLANTS[id];

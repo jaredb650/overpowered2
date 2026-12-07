@@ -140,8 +140,10 @@ describe('a corpse', () => {
 
   it('leaves soot and a scorch where it lies, and no blood pool', () => {
     const pools = gore.blood.pool.bind(gore.blood);
+    const deathPools = gore.pours.startDeathPool.bind(gore.pours);
     let pooled = 0;
     gore.blood.pool = (...args) => { pooled++; pools(...args); };
+    gore.pours.startDeathPool = (...args) => { const ok = deathPools(...args); if (ok) pooled++; return ok; };
     const c = spawn();
     c.setBurn(0.9);
     gore.burnOn(c);
@@ -159,6 +161,7 @@ describe('a corpse', () => {
     run(9);
     expect(pooled).toBe(1);
     gore.blood.pool = pools;
+    gore.pours.startDeathPool = deathPools;
   });
 
   it('a body that is gibbed or taken back stops burning at once', () => {

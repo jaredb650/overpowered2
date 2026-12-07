@@ -401,13 +401,13 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
   // blast, so a death is put down to this throw and no other.
   const tag = o.comms.talk.thrown(s, _target, fuse, flash);
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: flash ? 'flashbang' : 'frag', gravity: -GRAVITY, fuse, lifetime: fuse + 1, trail: 'none', shooter: e,
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: flash ? 'flashbang' : 'frag', gravity: -GRAVITY, fuse, lifetime: fuse + 1, trail: 'none', shooter: e, thrower: e.uid,
     explosion: flash ? { radius: 0.5, damage: 0, kind: 'grenade', scale: 0.4 } : { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_throw', { position: e.center, volume: 0.7 });
   // No ground ring for a frag (owner, 2026-12-04): it outlived a grenade thrown back. The HUD grenade marker (ui/hud/grenadeWarn.ts)
-  // and the shouted call are the warning.
-  if (flash) o.flashbang(_target, fuse, s);
+  // and the shouted call are the warning. A flash's light goes off where the grenade itself does (Projectiles.explode ->
+  // `flashbang:bang` -> OutpostSystem.bang), so one kicked or thrown back goes off over there, not at the player's feet.
 }
 
 const grenade: AttackDef = {
@@ -454,7 +454,7 @@ export function dropGrenade(e: Enemy, w: AiWorld): void {
   const s = soldierOf(e);
   const tag = s ? s.squad.outpost.comms.talk.thrown(s, _muzzle, LAST_FUSE, false, true) : 0;
   w.ctx.combat.spawnProjectile({
-    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none', shooter: e,
+    origin: _muzzle, velocity: _vel, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: LAST_FUSE, lifetime: LAST_FUSE + 1, trail: 'none', shooter: e, thrower: e.uid,
     explosion: { radius: FRAG_RADIUS, damage: FRAG_DAMAGE * e.damageMul, kind: 'grenade', selfDamage: 1, throwTag: tag || undefined },
   });
   w.ctx.audio.play('grenade_pin', { position: e.center, volume: 0.8 });
