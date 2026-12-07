@@ -34,14 +34,14 @@ export const TrailTuning = {
 };
 
 export const FastTrailTuning = {
-  /** Glob drop cadence (s) for fast-moving pieces (~60 m/s): 1 glob per 60 Hz frame. */
+  /** Glob drop cadence (s) for fast-moving pieces (~150 m/s): 1 glob per 60 Hz frame. */
   every: 0.015,
   /** Seconds each hanging blood glob stays visible in the air behind a fast piece. */
   life: 0.65,
-  /** Low velocity carry so globs hang behind the fast piece and paint its full flight arc. */
-  keep: 0.10,
-  /** Wider segment gap guard (m) so 60+ m/s single-frame travel never breaks the ribbon. */
-  gap: 6.0,
+  /** Low velocity carry so globs hang behind the 150 m/s piece and paint its full flight arc. */
+  keep: 0.06,
+  /** Wider segment gap guard (m) so 150 m/s single-frame travel (2.5 m at 60 Hz, 5 m at 30 Hz) never breaks the ribbon. */
+  gap: 9.0,
 };
 
 /** x y z vx vy vz age alive. */

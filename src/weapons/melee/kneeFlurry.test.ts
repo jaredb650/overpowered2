@@ -1,16 +1,23 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it } from 'vitest';
+import { humanoidRig } from '../../characters/rig';
 import type { AudioSystem, Ctx, DamageInfo, GoreSystem, HeldSliceTarget, PlayOptions } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
+import { EmitterPool, FLURRY_TRAIL_MAX_BEATS, FLURRY_TRAIL_SPACING } from '../../fx/emitters';
+import { FlurryStainBudget, KNEE_FLURRY_STAIN_BANDS } from '../../fx/flurryStains';
+import type { FxCore } from '../../fx/core';
+import { createGoreSystem } from '../../gore/index';
 import { SliceTuning } from '../../gore/sliced';
+import { TestDummy } from '../../gore/testDummy';
+import { FastTrailTuning, GibTrail } from '../../gore/trail';
 import { applyFlags, loadSettings } from '../../lab/settings';
+import { Physics } from '../../physics/Physics';
 import { makeCtx } from '../../sandbox/harness';
 import { Combat } from '../Combat';
 import { Weapons } from '../Weapons';
 import { MELEE } from './data';
 import { DRAW_SLASH_DURATION, DRAW_SLASH_IMPACT } from './katanaSheath';
 import { KNEE_HOLD_S, KNEE_SLOW_SCALE, KneeBeat } from './kneeBeat';
-import { FlurryStainBudget } from '../../fx/flurryStains';
 import {
   FLURRY_SPEED,
   FLURRY_SPEED_MAX,
@@ -797,18 +804,19 @@ describe('Katana Knee Flurry', () => {
     expect(hMax.puffs[0]!.scale).toBeLessThanOrEqual(KNEE_FLURRY_PUFF_SCALE_MAX);
   });
 
-  it('caps a flurry at KNEE_FLURRY_STAIN_CAP (140) floor marks and spreads them across the flight path', () => {
+  it('caps a flurry at KNEE_FLURRY_STAIN_CAP (140) floor marks and spreads them across the 150 m/s flight path', () => {
     expect(KNEE_FLURRY_DROP_STAIN_RATE).toBe(0.25);
-    expect(KNEE_FLURRY_STAIN_SPACING).toBe(0.8);
+    expect(KNEE_FLURRY_STAIN_SPACING).toBe(1.2);
     expect(KNEE_FLURRY_STAIN_CAP).toBe(140);
+    expect(KNEE_FLURRY_STAIN_BANDS).toEqual([6, 13, 21, 30]);
 
     const pieces = 18;
     const budget = new FlurryStainBudget(0, 0, pieces);
     const emitters = Array.from({ length: pieces }, () => budget.registerEmitter());
 
-    // Simulate 18 pieces flying 38 m downrange, stepping every 0.8 m with heavy airborne drop emission
+    // Simulate 18 pieces flying 42 m downrange at 150 m/s, stepping every 1.2 m with heavy airborne drop emission
     // and landing splashes/pools well past the cap.
-    for (let dist = 0.5; dist <= 38; dist += KNEE_FLURRY_STAIN_SPACING) {
+    for (let dist = 0.5; dist <= 42; dist += KNEE_FLURRY_STAIN_SPACING) {
       for (let i = 0; i < pieces; i++) {
         const lateral = (i - pieces * 0.5) * 0.15;
         budget.tryBookPath(lateral, -dist, emitters[i]!);
@@ -824,7 +832,7 @@ describe('Katana Knee Flurry', () => {
     expect(budget.used).toBeLessThanOrEqual(KNEE_FLURRY_STAIN_CAP);
     expect(budget.used).toBeGreaterThanOrEqual(100);
 
-    // Marks are distributed across ALL 5 distance bands (not all consumed in the first 5 m).
+    // Marks are distributed across ALL 5 distance bands (not all consumed in the first 6 m).
     const bands = budget.bandTotals();
     expect(bands).toHaveLength(5);
     for (const count of bands) {
@@ -837,7 +845,7 @@ describe('Katana Knee Flurry', () => {
     const budget = new FlurryStainBudget(0, 0, 12);
     let booked = 0;
     // Spread 80 airborne drops across all 5 distance bands so band quotas do not throttle before the rate test.
-    const bandDistances = [2, 8, 14, 21, 30];
+    const bandDistances = [2, 9, 16, 25, 34];
     for (let i = 0; i < 80; i++) {
       const z = -bandDistances[i % bandDistances.length]!;
       if (budget.tryBookDrop(0, z)) booked++;
@@ -1043,5 +1051,218 @@ describe('Katana Knee Flurry', () => {
     applyFlags(lab);
     expect(KneeFlurryTuning.blinkDistance).toBe(2.3);
   });
+
+  it('keeps 150 m/s flurryBloodTrail and GibTrail continuous (max gap <= 1.5 m) across 60 Hz and 33 ms frames for 1 s', () => {
+    expect(FLURRY_TRAIL_SPACING).toBe(0.85);
+    expect(FLURRY_TRAIL_MAX_BEATS).toBe(4);
+    expect(FastTrailTuning.gap).toBeGreaterThanOrEqual(8.0);
+
+    const beats: THREE.Vector3[] = [];
+    const beatsPerFrame: number[] = [];
+    let frameBeats = 0;
+
+    const scene = new THREE.Scene();
+    const piece = new THREE.Object3D();
+    piece.position.set(0, 1.35, -2.0);
+    scene.add(piece);
+
+    const ctx = makeCtx({ render: { scene } as unknown as Ctx['render'] });
+    const fakeCore = {
+      ctx,
+      bloodNow: 0,
+      flurryStains: new FlurryStainBudget(0, -2.0, 10),
+      floorAt: () => 0,
+      stains: { book: () => {} },
+      blood: {
+        begin: () => ({
+          setTone: () => {},
+          add: (x: number, y: number, z: number) => {
+            beats.push(new THREE.Vector3(x, y, z));
+            frameBeats++;
+            return { time: 0.25, x, y: 0, z, vx: 0, vy: -5, vz: -15, nx: 0, ny: 1, nz: 0 };
+          },
+          mist: () => {},
+        }),
+      },
+    } as unknown as FxCore;
+
+    const pool = new EmitterPool(fakeCore);
+    pool.attach(piece, 'flurryBloodTrail', undefined, KNEE_FLURRY_TRAIL_S);
+
+    const gibTrail = new GibTrail(ctx);
+    const ribbon = gibTrail.open(piece, true);
+    const vel = new THREE.Vector3(0, 0, -150);
+
+    // Run 1.0 s of 150 m/s flight mixing normal 60 Hz frames and 33 ms dips every 5th frame.
+    let elapsed = 0;
+    let stepIdx = 0;
+    const chain = new Float32Array(128 * 7);
+    let ribbonBreaks = 0;
+    while (elapsed < 0.99) {
+      const dt = stepIdx % 5 === 3 ? 1 / 30 : 1 / 60;
+      stepIdx++;
+      elapsed += dt;
+      ctx.time.tick(dt);
+      (fakeCore as { bloodNow: number }).bloodNow = ctx.time.elapsed;
+      piece.position.addScaledVector(vel, dt);
+      frameBeats = 0;
+      pool.update();
+      beatsPerFrame.push(frameBeats);
+      gibTrail.feed(ribbon, piece, piece.position, vel);
+      gibTrail.update(dt);
+      const pts = gibTrail.append(chain, 0);
+      // Skip point 0 (head start always sets break = 1); no interior point should break the ribbon.
+      for (let pi = 1; pi < pts; pi++) {
+        if (chain[pi * 7 + 5] === 1) ribbonBreaks++;
+      }
+    }
+
+    expect(beats.length).toBeGreaterThan(100);
+    // First beat starts right after release (no 2.5 m initial priming gap).
+    expect(beats[0]!.distanceTo(new THREE.Vector3(0, 1.35, -2.0))).toBeLessThanOrEqual(1.0);
+
+    let maxGap = 0;
+    for (let i = 1; i < beats.length; i++) {
+      const d = beats[i]!.distanceTo(beats[i - 1]!);
+      if (d > maxGap) maxGap = d;
+    }
+    expect(maxGap).toBeLessThanOrEqual(1.5);
+    // Normal 60 Hz frames emit <= 3 beats/frame; slow 33 ms frames emit <= 4 beats/frame.
+    expect(Math.max(...beatsPerFrame)).toBeLessThanOrEqual(FLURRY_TRAIL_MAX_BEATS);
+    expect(ribbonBreaks).toBe(0);
+  });
+
+  it('preserves ~150 m/s carryVelocity and retires the single-body kneeTrail on draw slash', () => {
+    const preVel = new THREE.Vector3(1.2, 6.3, -149.8);
+    const stoppedChars: unknown[] = [];
+    const h = makeHarness({ startWeapon: 'smg', ragVel: preVel });
+    (h.ctx.fx as unknown as { kneeTrailStop?: (c: unknown) => void }).kneeTrailStop = c => stoppedChars.push(c);
+
+    const e = makeEnemy(true);
+    h.enemiesList.push(e);
+    const kicker = (h.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker.kneeBeat.onContact();
+    kicker.onFlyingKneeContact?.(e, new THREE.Vector3(0, 0.04, -1), 150);
+
+    h.press('melee');
+    for (let i = 0; i < 8; i++) h.step(1 / 60);
+
+    expect(h.helds).toHaveLength(1);
+    expect(h.helds[0]!.carryVelocity!.length()).toBeGreaterThanOrEqual(145);
+    expect(h.helds[0]!.carryVelocity!.length()).toBeLessThanOrEqual(155);
+    expect(stoppedChars).toContain(e.char);
+  });
+
+  it('enables Rapier CCD on all 150 m/s released flurry pieces so zero pieces tunnel through a 0.3 m thin wall', async () => {
+    const physics = await Physics.create();
+    const scene = new THREE.Scene();
+    // Floor at y = 0 and a 0.3 m thin wall at z in [-10.3, -10.0].
+    physics.addStaticBox(new THREE.Vector3(0, -0.5, -10), new THREE.Vector3(40, 0.5, 40), null, 'concrete');
+    physics.addStaticBox(new THREE.Vector3(0, 6, -10.15), new THREE.Vector3(16, 6, 0.15), null, 'concrete');
+
+    const fx = new Proxy({}, {
+      get: (_, name) => (name === 'attachEmitter' ? () => ({ stop() {}, alive: true }) : () => {}),
+    }) as Ctx['fx'];
+    const ctx = makeCtx({
+      physics,
+      fx,
+      render: {
+        scene,
+        camera: new THREE.PerspectiveCamera(),
+        lights: { flash() {} },
+        decals: { add() {}, splat() {}, clear() {} },
+      } as unknown as Ctx['render'],
+    });
+    const gore = createGoreSystem(ctx);
+    gore.init();
+    physics.flushQueries();
+    ctx.gore = gore;
+
+    const rig = humanoidRig('test');
+    const dummy = new TestDummy(rig);
+    dummy.root.position.set(0, 0, -2.0);
+    scene.add(dummy.root);
+    dummy.root.updateMatrixWorld(true);
+    ctx.time.tick(1 / 60);
+
+    const throwVel = new THREE.Vector3(0, 6.3, -149.8);
+    const throwDir = throwVel.clone().normalize();
+    const drawInfo: DamageInfo = {
+      amount: 9999,
+      type: 'slash',
+      point: new THREE.Vector3(0, 1.25, -2.0),
+      dir: new THREE.Vector3(1, 0, 0),
+      force: 0,
+      source: 'sword',
+      flurrySlice: {
+        maxCuts: KNEE_FLURRY_MAX_CUTS,
+        carryVelocity: throwVel.clone(),
+        pushRange: [KNEE_FLURRY_PUSH_MIN, KNEE_FLURRY_PUSH_MAX],
+        tumbleRange: [KNEE_FLURRY_TUMBLE_MIN, KNEE_FLURRY_TUMBLE_MAX],
+        popRange: [KNEE_FLURRY_POP_MIN, KNEE_FLURRY_POP_MAX],
+        trailSeconds: KNEE_FLURRY_TRAIL_S,
+      },
+    };
+    gore.slice(dummy, new THREE.Vector3(0, 1.25, -2.0), new THREE.Vector3(0.3, 0.95, 0).normalize(), drawInfo);
+    const handle = gore.lastHeldSlice();
+    expect(handle).not.toBeNull();
+
+    // Stack 4 additional cuts across the body so we release a real multi-piece flurry cloud.
+    const extraPlanes = [
+      { pt: new THREE.Vector3(0, 0.95, -2.0), n: new THREE.Vector3(-0.4, 0.9, 0.1).normalize() },
+      { pt: new THREE.Vector3(0, 1.45, -2.0), n: new THREE.Vector3(0.85, 0.5, 0.15).normalize() },
+      { pt: new THREE.Vector3(0, 1.15, -2.0), n: new THREE.Vector3(-0.7, 0.65, -0.3).normalize() },
+      { pt: new THREE.Vector3(0, 0.70, -2.0), n: new THREE.Vector3(0.2, 0.97, -0.1).normalize() },
+    ];
+    for (const p of extraPlanes) {
+      gore.addSliceCut(handle, p.pt, p.n, {
+        amount: 9999,
+        type: 'slash',
+        point: p.pt,
+        dir: new THREE.Vector3(1, 0, 0),
+        force: 0,
+        source: 'sword',
+      });
+    }
+
+    expect(gore.releaseHeldSlice(handle)).toBe(true);
+    const halves = (gore as unknown as {
+      sliced: { halves: { body: { isCcdEnabled(): boolean; linvel(): { x: number; y: number; z: number }; translation(): { x: number; y: number; z: number } } | null; rag: { parts: { body: { translation(): { x: number; y: number; z: number } } }[] } | null; sinking: number }[] };
+    }).sliced.halves.filter(h => h.sinking < 0);
+
+    expect(halves.length).toBeGreaterThanOrEqual(4);
+    let projSum = 0;
+    for (const half of halves) {
+      expect(half.body).not.toBeNull();
+      expect(half.body!.isCcdEnabled()).toBe(true);
+      const lv = half.body!.linvel();
+      projSum += lv.x * throwDir.x + lv.y * throwDir.y + lv.z * throwDir.z;
+    }
+    const avgProj = projSum / halves.length;
+    expect(avgProj).toBeGreaterThanOrEqual(throwVel.length() * 0.9);
+
+    // Step 1.0 s (60 frames) of real Rapier physics: zero pieces may ever cross past the thin wall (z < -10.35).
+    let minZ = Infinity;
+    for (let step = 0; step < 60; step++) {
+      ctx.time.tick(1 / 60);
+      physics.step(1 / 60);
+      gore.update();
+      for (const half of halves) {
+        if (half.body) {
+          const z = half.body.translation().z;
+          if (z < minZ) minZ = z;
+        }
+        if (half.rag) {
+          for (const part of half.rag.parts) {
+            const z = part.body.translation().z;
+            if (z < minZ) minZ = z;
+          }
+        }
+      }
+    }
+    expect(minZ).toBeGreaterThan(-10.35);
+    gore.clear();
+  });
 });
+
 

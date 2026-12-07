@@ -9,8 +9,8 @@
 /** Share of airborne drops from Knee Flurry trails and the release puff that book a floor stain (1 in 4). */
 export const KNEE_FLURRY_DROP_STAIN_RATE = 0.25;
 
-/** Metres of piece travel between path-streak floor stain bookings while a flurry trail runs. */
-export const KNEE_FLURRY_STAIN_SPACING = 0.8;
+/** Metres of piece travel between path-streak floor stain bookings while a 150 m/s flurry trail runs. */
+export const KNEE_FLURRY_STAIN_SPACING = 1.2;
 
 /** Hard cap on total floor marks booked/placed by a single Knee Flurry release. */
 export const KNEE_FLURRY_STAIN_CAP = 140;
@@ -18,8 +18,9 @@ export const KNEE_FLURRY_STAIN_CAP = 140;
 /** Size multiplier above normal single-drop `half * STAIN_SCALE` so landed flurry drops visibly read on concrete. */
 export const KNEE_FLURRY_DROP_STAIN_MULT = 2.15;
 
-/** Horizontal distance (m) edges splitting the flight path into 5 bands from the release point. */
-const BAND_EDGES = [5, 11, 18, 26] as const;
+/** Horizontal distance (m) edges splitting the 150 m/s flight path into 5 bands from the release point. */
+export const KNEE_FLURRY_STAIN_BANDS = [6, 13, 21, 30] as const;
+const BAND_EDGES = KNEE_FLURRY_STAIN_BANDS;
 const BAND_COUNT = BAND_EDGES.length + 1;
 
 const PATH_WEIGHTS = [0.10, 0.22, 0.26, 0.24, 0.18] as const;

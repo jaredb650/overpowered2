@@ -532,6 +532,9 @@ export class KneeFlurry {
       this._heldHandle = c.gore.lastHeldSlice?.() ?? null;
     }
 
+    // Retire the single-body flying-knee tracer slot now that the body has been sliced into pieces.
+    c.fx.kneeTrailStop?.(e.char);
+
     c.hud.hitMarker('kill');
     c.viewmodel.contact?.('kill');
     if (!energy) {

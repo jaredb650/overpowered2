@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { rand } from '../core/math';
-import type { EmitterHandle, EmitterPreset } from '../core/contracts';
+import { CG, type EmitterHandle, type EmitterPreset, type RayHit } from '../core/contracts';
 import type { FxCore } from './core';
 import { BLOOD_TONE, SMOKE, SPARK } from './palette';
 import { hot } from './layers/shared';
@@ -16,6 +16,11 @@ import { STAIN_SCALE } from './stains';
 
 /** Hard cap. Attaching past it recycles the oldest emitter. */
 const CAP = 64;
+
+/** Metres between airborne blood-trail beats on 150 m/s Knee Flurry pieces (2–3 beats/frame at 60 Hz, <= 1.5 m gap). */
+export const FLURRY_TRAIL_SPACING = 0.85;
+/** Max airborne blood-trail beats per frame per flurry piece (+1 over the 60 Hz 3-beat budget so 33 ms frames stay <= 1.5 m). */
+export const FLURRY_TRAIL_MAX_BEATS = 4;
 
 /** Seconds between trail beats, from the first game. */
 const TRAIL_STEP = 0.06;
@@ -79,6 +84,8 @@ const _vel = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _pt = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _wallDir = new THREE.Vector3();
+const _wallHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 const _pathLanding: Landing = { time: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, nx: 0, ny: 1, nz: 0 };
 
 function isAttachedToScene(obj: THREE.Object3D, scene?: THREE.Object3D | null): boolean {
@@ -92,6 +99,11 @@ function ensureWorldMatrix(obj: THREE.Object3D, updated: Set<THREE.Object3D>): v
   if (obj.parent) ensureWorldMatrix(obj.parent, updated);
   obj.updateWorldMatrix(false, false);
   updated.add(obj);
+}
+
+function updateChainWorldMatrix(obj: THREE.Object3D): void {
+  if (obj.parent) updateChainWorldMatrix(obj.parent);
+  obj.updateWorldMatrix(false, false);
 }
 
 export class EmitterPool {
@@ -134,13 +146,22 @@ export class EmitterPool {
     if (slot.hasDir && dir) slot.dir.copy(dir).normalize();
     slot.duration = seconds ?? 0;
     slot.age = 0;
-    slot.acc = TRAIL_STEP;
+    slot.acc = preset === 'flurryBloodTrail' ? FLURRY_TRAIL_SPACING * 0.5 : TRAIL_STEP;
     slot.acc2 = 0;
     slot.beat = 0;
     slot.pathDist = preset === 'flurryBloodTrail' ? rand(0, KNEE_FLURRY_STAIN_SPACING) : 0;
     slot.flurryBudget = preset === 'flurryBloodTrail' ? this.core.flurryStains : null;
     slot.emitterId = slot.flurryBudget ? slot.flurryBudget.registerEmitter() : 0;
-    slot.primed = false;
+    if (preset === 'flurryBloodTrail') {
+      // Prime release world position immediately so the very first 150 m/s physics step (2.5 m)
+      // emits continuous blood beats from the release point with zero initial blind gap.
+      updateChainWorldMatrix(target);
+      if (slot.hasOffset) target.localToWorld(slot.last.copy(slot.offset));
+      else target.getWorldPosition(slot.last);
+      slot.primed = true;
+    } else {
+      slot.primed = false;
+    }
     slot.parented = target.parent !== null && isAttachedToScene(target, this.core.ctx.render?.scene);
     return new Handle(slot, slot.generation);
   }
@@ -327,11 +348,11 @@ export class EmitterPool {
   }
 
   /**
-   * High-speed arterial blood trail & leaking jets off Knee Flurry chunks flying at 60+ m/s:
-   * interpolates evenly along each frame's path so chunks paint crisp crimson arcs and arterial sprays
-   * hanging behind them in mid-air (pooled inside `EmitterPool`'s hard cap, <= 3 beats/frame per chunk),
-   * while booking floor path streaks every `KNEE_FLURRY_STAIN_SPACING` (0.8 m) and 1-in-4 airborne drop
-   * stains (`KNEE_FLURRY_DROP_STAIN_RATE`) through `StainQueue` under the shared `KNEE_FLURRY_STAIN_CAP`.
+   * High-speed arterial blood trail & leaking jets off Knee Flurry chunks flying at ~150 m/s:
+   * interpolates evenly along each frame's path (`FLURRY_TRAIL_SPACING = 0.85 m`, 2–3 beats/frame at 60 Hz,
+   * capped at `FLURRY_TRAIL_MAX_BEATS = 4` with even segment spread on slow frames so no gap exceeds 1.5 m),
+   * while booking wall-safe floor path streaks every `KNEE_FLURRY_STAIN_SPACING` (1.2 m) and 1-in-4 airborne
+   * drop stains (`KNEE_FLURRY_DROP_STAIN_RATE`) through `StainQueue` under the shared `KNEE_FLURRY_STAIN_CAP`.
    */
   private flurryBloodTrail(s: Slot, dt: number): void {
     if (dt <= 0) return;
@@ -348,30 +369,47 @@ export class EmitterPool {
     const pressure = Math.max(0.25, 1 - s.age / span);
     const budget = s.flurryBudget;
     const stepDist = speed * dt;
+    const hSpeed = Math.hypot(_vel.x, _vel.z);
 
-    // 1) Path streaks: every ~0.8 m of travel while flying, book one velocity-stretched floor stain
-    //    where blood shed from this piece lands, painting fanned red lanes down the range.
+    // 1) Path streaks: every `KNEE_FLURRY_STAIN_SPACING` (1.2 m) of travel while flying, book one
+    //    velocity-stretched floor stain along the flight lane (shed speed clamped <= 18 m/s and wall-checked
+    //    so 150 m/s trajectories paint near, mid, and far lanes without projecting past walls).
     if (speed >= 4 && s.floor > -1e5) {
       s.pathDist += stepDist;
       let streakChecks = 0;
       const g = -14;
       const drag = 1.15;
+      const hasWallRay = typeof core.ctx.physics?.raycastInto === 'function';
       while (s.pathDist >= KNEE_FLURRY_STAIN_SPACING && streakChecks < 8) {
         s.pathDist -= KNEE_FLURRY_STAIN_SPACING;
         streakChecks++;
-        const t = stepDist > 1e-4 ? Math.min(1, Math.max(0, s.pathDist / stepDist)) : 0;
-        _pt.lerpVectors(_p, _prev, t);
-        const carry = rand(0.30, 0.44);
-        const vx = _vel.x * carry + rand(-0.6, 0.6);
-        const vz = _vel.z * carry + rand(-0.6, 0.6);
+        const t = stepDist > 1e-4 ? Math.min(1, Math.max(0, 1 - s.pathDist / stepDist)) : 1;
+        _pt.lerpVectors(_prev, _p, t);
+        const shedSpeed = Math.min(hSpeed * rand(0.28, 0.42), 18);
+        const hScale = hSpeed > 1e-4 ? shedSpeed / hSpeed : 0;
+        const vx = _vel.x * hScale + rand(-0.7, 0.7);
+        const vz = _vel.z * hScale + rand(-0.7, 0.7);
         const vy = Math.min(_vel.y * 0.2, -0.4) - rand(1.8, 3.2);
         const h = _pt.y - s.floor;
         const tLand = h > 0.04 ? crossing(h, vy, g, drag, 1.4) : 0.02;
         if (tLand >= 1.39) continue;
         const e = Math.exp(-drag * tLand);
         const f = (1 - e) / drag;
-        const lx = _pt.x + vx * f;
-        const lz = _pt.z + vz * f;
+        let lx = _pt.x + vx * f;
+        let lz = _pt.z + vz * f;
+        if (hSpeed >= 25 && hasWallRay) {
+          const dx = lx - _pt.x;
+          const dz = lz - _pt.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist > 0.35) {
+            _wallDir.set(dx / dist, 0, dz / dist);
+            if (core.ctx.physics.raycastInto(_pt, _wallDir, dist, CG.World, _wallHit) && _wallHit.normal.y < 0.5) {
+              const safe = Math.max(0, _wallHit.distance - 0.35);
+              lx = _pt.x + _wallDir.x * safe;
+              lz = _pt.z + _wallDir.z * safe;
+            }
+          }
+        }
         const landFloor = core.floorAt(lx, _pt.y + 0.5, lz);
         if (landFloor <= -1e5) continue;
         if (budget && !budget.tryBookPath(lx, lz, s.emitterId)) continue;
@@ -392,19 +430,29 @@ export class EmitterPool {
     }
 
     if (speed >= 8) {
-      const spacing = 0.55;
+      const spacing = FLURRY_TRAIL_SPACING;
       s.acc += stepDist;
-      let emitted = 0;
+      const rawCount = Math.floor(s.acc / spacing);
+      if (rawCount <= 0) return;
+      const clamped = rawCount > FLURRY_TRAIL_MAX_BEATS;
+      const count = clamped ? FLURRY_TRAIL_MAX_BEATS : rawCount;
       const b = core.blood.begin(core.bloodNow, s.floor, null, BLOOD_TONE.arterial);
-      while (s.acc >= spacing && emitted < 3) {
-        s.acc -= spacing;
-        const t = stepDist > 1e-4 ? Math.min(1, Math.max(0, s.acc / stepDist)) : 0;
-        _pt.lerpVectors(_p, _prev, t);
-        // Arterial jet strand shooting off the tumbling chunk with low velocity carry so it hangs behind.
-        const keep = rand(0.08, 0.22);
-        const jet = (2.6 + 3.0 * pressure);
+      const dropCarryCap = 22 / speed;
+      const mistCarry = Math.min(0.05, 6.5 / speed);
+      for (let i = 0; i < count; i++) {
+        let t: number;
+        if (clamped) {
+          t = (i + 0.5) / count;
+        } else {
+          s.acc -= spacing;
+          t = stepDist > 1e-4 ? Math.min(1, Math.max(0, 1 - s.acc / stepDist)) : 1;
+        }
+        _pt.lerpVectors(_prev, _p, t);
+        // Arterial jet strand shooting off the tumbling chunk with bounded carry so it hangs along the 150 m/s arc.
+        const keep = Math.min(rand(0.08, 0.20), dropCarryCap);
+        const jet = 2.6 + 3.0 * pressure;
         const half = rand(0.015, 0.025) * (0.75 + 0.35 * pressure);
-        b.setTone(emitted === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
+        b.setTone(i === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
         const l = b.add(
           _pt.x, _pt.y, _pt.z,
           _vel.x * keep + rand(-jet, jet),
@@ -423,18 +471,19 @@ export class EmitterPool {
           b.setTone(BLOOD_TONE.arterial);
           b.mist(
             _pt.x, _pt.y, _pt.z,
-            _vel.x * 0.06 + rand(-0.9, 0.9),
-            _vel.y * 0.06 + rand(-0.4, 0.9),
-            _vel.z * 0.06 + rand(-0.9, 0.9),
+            _vel.x * mistCarry + rand(-0.9, 0.9),
+            _vel.y * mistCarry + rand(-0.4, 0.9),
+            _vel.z * mistCarry + rand(-0.9, 0.9),
             rand(0.08, 0.14) * (0.7 + 0.35 * pressure),
             rand(0.40, 0.62),
             3.8,
             rand(0.62, 0.80) * pressure,
           );
         }
-        emitted++;
       }
-      if (s.acc >= spacing) s.acc %= spacing;
+      if (clamped) {
+        s.acc = Math.min(spacing * 0.99, stepDist / (2 * count));
+      }
       return;
     }
 

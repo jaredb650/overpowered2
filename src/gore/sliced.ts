@@ -11,7 +11,7 @@ import type { BloodField } from './blood';
 import type { ImpactEvents } from './impacts';
 import { BodyGroup, cutInterior, cutMesh, weldTable, type AirwayLumen, type ArmpitInfo, type BoneCrossing, type CavityOptions, type CavityVolume, type CutResult, type CutSide, type SpineCrossSectionSpec, type SpineNode } from './cut';
 import { planeSegments, ribbon } from './katana';
-import { Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
+import { CCD_ON, Rag, RagTuning, SEED_STRIDE, type RagSource } from './rag';
 import { rigInfo } from './rigInfo';
 import { sear, searWith, type Sear } from './sear';
 import { TrailTuning, type GibTrail, type Ribbon } from './trail';
@@ -3260,14 +3260,32 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         body.setBodyType(R.RigidBodyType.Dynamic, true);
       }
       if (held.carryVelocity) {
-        // Flush sibling pieces must not violently collide with each other at frame 0 and cancel their knee flight velocity.
-        body.collider(0)?.setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib));
+        // Rapier 3D's analytical CCD on Cuboid is rock-solid at 150 m/s whereas ConvexPolyhedron
+        // can tunnel through thin walls while spinning; replace the piece's hull with its tight AABB cuboid
+        // and exclude sibling CG.Ragdoll contacts at frame 0 so pieces carry full knee flight velocity.
+        const oldCol = body.collider(0);
+        if (oldCol) this.ctx.physics.world.removeCollider(oldCol, true);
+        const sMin = h.side.min;
+        const sMax = h.side.max;
+        const hx = Math.max((sMax.x - sMin.x) * 0.5, 0.03);
+        const hy = Math.max((sMax.y - sMin.y) * 0.5, 0.03);
+        const hz = Math.max((sMax.z - sMin.z) * 0.5, 0.03);
+        this.ctx.physics.world.createCollider(
+          R.ColliderDesc.cuboid(hx, hy, hz)
+            .setTranslation((sMin.x + sMax.x) * 0.5, (sMin.y + sMax.y) * 0.5, (sMin.z + sMax.z) * 0.5)
+            .setDensity(SliceTuning.density)
+            .setFriction(0.7)
+            .setRestitution(0.03)
+            .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib)),
+          body,
+        );
         body.enableCcd(true);
         h.ccd = true;
         body.setAngvel(h.spin, true);
       }
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
+      h.speed = h.slide.length();
       if (held.carryVelocity && held.fxKind === 'blood' && !h.dry && h.vapor < 0) {
         h.flurryPiece = true;
         h.flurryLanded = false;
@@ -5054,11 +5072,16 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         }
       }
       if (h.ragAt > 0 && now >= h.ragAt) {
-        h.ragAt = 0;
-        if (h.peel && h.peel.base !== h) h.ragPrep = null;
-        else {
-          this.handoffToRag(h);
-          continue;
+        if (h.flurryPiece && h.speed >= CCD_ON) {
+          // Keep high-speed flurry pieces on single-body Rapier CCD through wall/floor impact so
+          // newly spawned child bone capsules cannot start across a thin wall; hand off once slowed.
+        } else {
+          h.ragAt = 0;
+          if (h.peel && h.peel.base !== h) h.ragPrep = null;
+          else {
+            this.handoffToRag(h);
+            continue;
+          }
         }
       }
       body.translation(h.p);
