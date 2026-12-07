@@ -19,9 +19,11 @@
  */
 import * as THREE from 'three';
 import { ARCHETYPES } from '../../characters/archetypes';
-import type { Ctx, DamageInfo, FlurrySliceOptions } from '../../core/contracts';
+import { HumanoidBone } from '../../characters/rig';
+import { CG, type Ctx, type DamageInfo, type FlurrySliceOptions, type PhysicsSystem, type WorldSystem } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
 import { clamp, lerp } from '../../core/math';
+import { MOVE } from '../../player/tuning';
 import type { Combat } from '../Combat';
 import { IAI_SWEEP_X, IAI_SWEEP_Y } from './katanaDashSlash';
 import { sweepDirection } from './sweep';
@@ -52,6 +54,21 @@ export const KNEE_FLURRY_TRAIL_S = 1.0;
 /** Release blood puff scale at 1 extra cut (~1.5 m across) and at the cut cap (~2x). */
 export const KNEE_FLURRY_PUFF_SCALE_MIN = 1.0;
 export const KNEE_FLURRY_PUFF_SCALE_MAX = 2.0;
+/** Default horizontal blink distance (m) from the kneed man's chest on F press. */
+export const KNEE_FLURRY_BLINK_DIST = 1.7;
+/** Minimum lab slider value for `KneeFlurryTuning.blinkDistance` (m). */
+export const KNEE_FLURRY_BLINK_DIST_MIN = 1.0;
+/** Maximum lab slider value for `KneeFlurryTuning.blinkDistance` (m). */
+export const KNEE_FLURRY_BLINK_DIST_MAX = 3.0;
+/** Camera eye vertical offset (m) above the target's chest center (chest-to-neck height). */
+export const KNEE_FLURRY_BLINK_HEIGHT_OFFSET = 0.12;
+/** Real-time duration (s) of the blink streak/afterimage between the old and new spot. */
+export const KNEE_FLURRY_BLINK_STREAK_S = 0.12;
+/** Small FOV punch (degrees) and duration (s) applied on the Knee Flurry blink (no camera roll). */
+export const KNEE_FLURRY_BLINK_FOV_PUNCH = 5.5;
+export const KNEE_FLURRY_BLINK_FOV_S = 0.18;
+/** Existing catalog sound ID for the slow-mo-exempt blink whoosh. */
+export const KNEE_FLURRY_BLINK_SOUND = 'katana_dash' as const;
 export {
   KNEE_FLURRY_DROP_STAIN_RATE,
   KNEE_FLURRY_STAIN_CAP,
@@ -62,13 +79,200 @@ const PROMPT_COLOR = '#ff6a3a';
 const MIN_CAPTURED_SPEED = 1.5;
 const FALLBACK_KNEE_SPEED = 18;
 const DRAW_SLASH_KILL_DAMAGE = 9999;
+const BLINK_MIN_DIST = 0.72;
+const BLINK_FLOOR_CLEARANCE = 0.04;
+const BLINK_WALL_MARGIN = 0.12;
+const BLINK_ANGLE_STEPS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180] as const;
+const BLINK_FALLBACK_RINGS = [0.8, 0.62, 0.48] as const;
 const MACHINES = new Set(ARCHETYPES.filter(a => a.stumps === 'machine').map(a => a.id));
+
+const _down = new THREE.Vector3(0, -1, 0);
+const _chestQuat = new THREE.Quaternion();
+const _chestUp = new THREE.Vector3();
 
 /** Runtime-tunable Knee Flurry parameters (bound to the Lab cheat panel). */
 export const KneeFlurryTuning = {
   speed: FLURRY_SPEED,
   maxCuts: KNEE_FLURRY_MAX_CUTS,
+  blinkDistance: KNEE_FLURRY_BLINK_DIST,
 };
+
+export interface KneeFlurryBlinkSpot {
+  readonly feet: THREE.Vector3;
+  readonly eye: THREE.Vector3;
+  readonly eyeHeight: number;
+  readonly yaw: number;
+  readonly pitch: number;
+  readonly angleDeg: number;
+  readonly dist: number;
+}
+
+export interface KneeFlurryBlinkRecord {
+  readonly blinked: boolean;
+  readonly from: THREE.Vector3;
+  readonly to: THREE.Vector3;
+  readonly chest: THREE.Vector3;
+  readonly angleDeg: number;
+  readonly dist: number;
+}
+
+/**
+ * Finds a safe blink spot in front of `chest` on the approach side (opposite `flightVel` horizontal so the target
+ * flies away from the camera on release), facing `chest` at chest-to-neck eye height (`chest.y + heightOffset`).
+ *
+ * Search order:
+ *  1. Same distance `desiredDist`, rotating in 30° steps toward the player's approach side first.
+ *  2. If all full-distance spots are blocked, the nearest free spot to the ideal spot (wall pullbacks & closer rings).
+ *  3. If no free spot exists, returns `null` (caller plays the flurry in place).
+ */
+export function resolveKneeFlurryBlinkSpot(
+  physics: Pick<PhysicsSystem, 'raycast' | 'overlapCapsule'> | undefined,
+  world: Pick<WorldSystem, 'nav'> | undefined,
+  chest: Readonly<THREE.Vector3>,
+  flightVel: Readonly<THREE.Vector3>,
+  playerPos: Readonly<THREE.Vector3>,
+  desiredDist = KneeFlurryTuning.blinkDistance,
+  heightOffset = KNEE_FLURRY_BLINK_HEIGHT_OFFSET,
+): KneeFlurryBlinkSpot | null {
+  const dist = clamp(desiredDist, KNEE_FLURRY_BLINK_DIST_MIN, KNEE_FLURRY_BLINK_DIST_MAX);
+  // Ideal player direction from chest is opposite horizontal flight velocity so target launches away from camera.
+  let bx = -flightVel.x;
+  let bz = -flightVel.z;
+  let bLen = Math.hypot(bx, bz);
+  if (bLen < 0.25) {
+    bx = playerPos.x - chest.x;
+    bz = playerPos.z - chest.z;
+    bLen = Math.hypot(bx, bz);
+  }
+  if (bLen < 1e-4) {
+    bx = 0;
+    bz = 1;
+  } else {
+    bx /= bLen;
+    bz /= bLen;
+  }
+
+  // Rotate in 30° steps toward the lateral side the player approached from first.
+  const rightX = -bz;
+  const rightZ = bx;
+  const lat = (playerPos.x - chest.x) * rightX + (playerPos.z - chest.z) * rightZ;
+  const side = lat >= 0 ? 1 : -1;
+
+  const targetEyeY = chest.y + heightOffset;
+  const desiredFeetY = targetEyeY - MOVE.eyeStand;
+  const capsuleHalfH = MOVE.standHeight * 0.5 - MOVE.radius;
+  const hasOverlap = typeof physics?.overlapCapsule === 'function';
+  const hasRay = typeof physics?.raycast === 'function';
+
+  const probeOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const candCenter = new THREE.Vector3();
+  const idealFeet = new THREE.Vector3(chest.x + bx * dist, desiredFeetY, chest.z + bz * dist);
+
+  const testSpot = (dx: number, dz: number, r: number, angleDeg: number): KneeFlurryBlinkSpot | null => {
+    const cx = chest.x + dx * r;
+    const cz = chest.z + dz * r;
+    let floorY: number | null = null;
+    if (hasRay) {
+      probeOrigin.set(cx, chest.y + 0.5, cz);
+      const hit = physics!.raycast(probeOrigin, _down, 4.0, CG.World);
+      if (hit) floorY = hit.point.y;
+    }
+    if (floorY === null) {
+      const gh = world?.nav?.groundHeight?.(cx, chest.y + 0.5, cz);
+      if (gh !== undefined && Number.isFinite(gh) && gh <= chest.y + 0.5) floorY = gh;
+    }
+
+    const feetY = floorY !== null ? Math.max(desiredFeetY, floorY + BLINK_FLOOR_CLEARANCE) : desiredFeetY;
+    const eyeHeight = clamp(targetEyeY - feetY, MOVE.eyeCrouch, MOVE.eyeStand);
+    const eyeY = feetY + eyeHeight;
+
+    // Line-of-sight check from chest to candidate eye so we never blink to the far side of a wall.
+    if (hasRay) {
+      rayDir.set(cx - chest.x, eyeY - chest.y, cz - chest.z);
+      const losDist = rayDir.length();
+      if (losDist > 0.1) {
+        rayDir.multiplyScalar(1 / losDist);
+        const losHit = physics!.raycast(chest as THREE.Vector3, rayDir, losDist, CG.World);
+        if (losHit && losHit.distance < losDist - 0.08) return null;
+      }
+    }
+
+    // Capsule clearance check: player body must never end up inside world geometry.
+    if (hasOverlap) {
+      candCenter.set(cx, feetY + MOVE.standHeight * 0.5, cz);
+      if (physics!.overlapCapsule(candCenter, MOVE.radius, capsuleHalfH, CG.World)) return null;
+    }
+
+    // Aim straight from the blinked eye to the target's chest.
+    const lookX = chest.x - cx;
+    const lookY = chest.y - eyeY;
+    const lookZ = chest.z - cz;
+    const horiz = Math.hypot(lookX, lookZ);
+    const yaw = Math.atan2(-lookX, -lookZ);
+    const pitch = clamp(Math.atan2(lookY, Math.max(horiz, 1e-4)), -MOVE.pitchLimit, MOVE.pitchLimit);
+
+    return {
+      feet: new THREE.Vector3(cx, feetY, cz),
+      eye: new THREE.Vector3(cx, eyeY, cz),
+      eyeHeight,
+      yaw,
+      pitch,
+      angleDeg,
+      dist: r,
+    };
+  };
+
+  // Tier 1: same distance around him in 30° steps, rotating toward the approach side first.
+  for (let i = 0; i < BLINK_ANGLE_STEPS.length; i++) {
+    const rawDeg = BLINK_ANGLE_STEPS[i]!;
+    const deg = rawDeg === 0 || rawDeg === 180 ? rawDeg : rawDeg * side;
+    const rad = (deg * Math.PI) / 180;
+    const ca = Math.cos(rad);
+    const sa = Math.sin(rad);
+    const dx = bx * ca - bz * sa;
+    const dz = bx * sa + bz * ca;
+    const spot = testSpot(dx, dz, dist, deg);
+    if (spot) return spot;
+  }
+
+  // Tier 2: every full-distance spot was blocked — take the nearest free spot to the ideal spot.
+  let best: KneeFlurryBlinkSpot | null = null;
+  let bestDistSq = Infinity;
+  const consider = (spot: KneeFlurryBlinkSpot | null) => {
+    if (!spot) return;
+    const dSq = spot.feet.distanceToSquared(idealFeet);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      best = spot;
+    }
+  };
+
+  for (let i = 0; i < BLINK_ANGLE_STEPS.length; i++) {
+    const rawDeg = BLINK_ANGLE_STEPS[i]!;
+    const deg = rawDeg === 0 || rawDeg === 180 ? rawDeg : rawDeg * side;
+    const rad = (deg * Math.PI) / 180;
+    const ca = Math.cos(rad);
+    const sa = Math.sin(rad);
+    const dx = bx * ca - bz * sa;
+    const dz = bx * sa + bz * ca;
+
+    if (hasRay) {
+      rayDir.set(dx, 0, dz);
+      const wall = physics!.raycast(chest as THREE.Vector3, rayDir, dist, CG.World);
+      if (wall) {
+        const pull = wall.distance - MOVE.radius - BLINK_WALL_MARGIN;
+        if (pull >= BLINK_MIN_DIST) consider(testSpot(dx, dz, pull, deg));
+      }
+    }
+    for (let ri = 0; ri < BLINK_FALLBACK_RINGS.length; ri++) {
+      const r = Math.max(BLINK_MIN_DIST, dist * BLINK_FALLBACK_RINGS[ri]!);
+      consider(testSpot(dx, dz, r, deg));
+    }
+  }
+
+  return best;
+}
 
 /**
  * Computes the release blood puff scale for `totalCuts` (1 = draw slash only -> `0`, no puff;
@@ -91,6 +295,7 @@ export class KneeFlurry {
   private _target: EnemyInstance | null = null;
   private _heldHandle: unknown | null = null;
   private _returnWeapon: WeaponId | null = null;
+  private _lastBlink: KneeFlurryBlinkRecord | null = null;
   private drawCutDone = false;
   private drawEnergy = false;
   private drawMachine = false;
@@ -149,6 +354,11 @@ export class KneeFlurry {
     return this.capturedVel;
   }
 
+  /** Result of the most recent F-press blink (for diagnostics & tests). */
+  get lastBlink(): KneeFlurryBlinkRecord | null {
+    return this._lastBlink;
+  }
+
   /**
    * Sword/hand step in seconds for this frame while Knee Flurry is active, or `undefined` when inactive.
    * Leaves `ctx.time.playerDt` untouched so player body/camera hang stays at 0.01x.
@@ -175,6 +385,7 @@ export class KneeFlurry {
     this._target = enemy;
     this._heldHandle = null;
     this._returnWeapon = null;
+    this._lastBlink = null;
     this.drawCutDone = false;
     this.promptElapsed = 0;
     this.returnLeft = 0;
@@ -197,7 +408,8 @@ export class KneeFlurry {
 
   /**
    * Attempts to trigger Knee Flurry when F (`melee`) is pressed during the prompt window.
-   * Returns `true` when triggered (caller should instantly equip `'sword'` and fire `startKneeFlurryDraw`).
+   * Blinks the player to a safe spot in front of the target's chest on the approach side, facing him,
+   * and returns `true` (caller should restart the 1.5 s slow-mo beat, equip `'sword'`, and fire `startKneeFlurryDraw`).
    */
   tryTrigger(currentWeapon: WeaponId, ownsSword: boolean): boolean {
     const c = this.ctx;
@@ -211,7 +423,7 @@ export class KneeFlurry {
       return false;
     }
 
-    // Re-sample live ragdoll velocity right before slicing so pre-F speed is exact.
+    // Re-sample live ragdoll velocity right before blinking/slicing so pre-F speed is exact.
     if (c.gore.velocityOf?.(this._target.char, this.vSample) && this.vSample.lengthSq() >= MIN_CAPTURED_SPEED * MIN_CAPTURED_SPEED) {
       this.capturedVel.copy(this.vSample);
     }
@@ -221,6 +433,8 @@ export class KneeFlurry {
     this._phase = 'active';
     this.drawCutDone = false;
     this._heldHandle = null;
+
+    this.performBlink(this._target);
     return true;
   }
 
@@ -240,9 +454,7 @@ export class KneeFlurry {
     const e = this._target;
 
     // Locate the torso of the kneed man (alive or dead ragdoll).
-    if (!c.gore.centerOf?.(e.char, this.targetPos)) {
-      this.targetPos.copy(e.center);
-    }
+    this.sampleTargetChest(e, this.targetPos);
     const at = this.targetPos;
     const eye = c.player.eye;
 
@@ -418,10 +630,91 @@ export class KneeFlurry {
     this.returnLeft = 0;
     this._target = null;
     this._returnWeapon = null;
+    this._lastBlink = null;
     this.drawCutDone = false;
     this.drawEnergy = false;
     this.drawMachine = false;
     this.capturedVel.set(0, 0, 0);
+  }
+
+  /**
+   * Samples the target's anatomical chest center (alive or ragdolled humanoid `chest` bone + 0.10 m along bone up),
+   * falling back to `gore.centerOf` or `enemy.center` when no humanoid skeleton is present.
+   */
+  private sampleTargetChest(e: EnemyInstance, out: THREE.Vector3): THREE.Vector3 {
+    const bones = e.char?.bones;
+    const chestBone = bones && e.char.rig?.bones?.[HumanoidBone.chest]?.name === 'chest'
+      ? bones[HumanoidBone.chest]
+      : undefined;
+    if (chestBone) {
+      e.char.root?.updateMatrixWorld?.(true);
+      chestBone.getWorldPosition(out);
+      chestBone.getWorldQuaternion(_chestQuat);
+      _chestUp.set(0, 0.1, 0).applyQuaternion(_chestQuat);
+      out.add(_chestUp);
+      return out;
+    }
+    if (!this.ctx.gore.centerOf?.(e.char, out)) {
+      out.copy(e.center);
+    }
+    return out;
+  }
+
+  /**
+   * Blinks the player to a safe spot in front of `e`'s chest on the approach side, facing him at chest-to-neck height,
+   * firing the real-time blink streak, slow-mo-exempt whoosh, and small FOV punch with zero camera roll.
+   * If no safe spot exists, leaves the player where they are and plays the flurry in place.
+   */
+  private performBlink(e: EnemyInstance): void {
+    const c = this.ctx;
+    const oldEye = c.player.eye.clone();
+    this.sampleTargetChest(e, this.targetPos);
+    const spot = resolveKneeFlurryBlinkSpot(
+      c.physics,
+      c.world,
+      this.targetPos,
+      this.capturedVel,
+      c.player.position,
+      KneeFlurryTuning.blinkDistance,
+      KNEE_FLURRY_BLINK_HEIGHT_OFFSET,
+    );
+    if (!spot) {
+      this._lastBlink = {
+        blinked: false,
+        from: oldEye,
+        to: oldEye.clone(),
+        chest: this.targetPos.clone(),
+        angleDeg: 0,
+        dist: 0,
+      };
+      return;
+    }
+
+    if (typeof c.player.blinkPose === 'function') {
+      c.player.blinkPose(spot.feet, spot.yaw, spot.pitch, spot.eyeHeight);
+    } else {
+      c.player.teleport?.(spot.feet, spot.yaw);
+      c.player.position.copy(spot.feet);
+      c.player.yaw = spot.yaw;
+      c.player.pitch = spot.pitch;
+      c.player.eye.copy(spot.eye);
+      const cp = Math.cos(spot.pitch);
+      c.player.forward.set(-Math.sin(spot.yaw) * cp, Math.sin(spot.pitch), -Math.cos(spot.yaw) * cp);
+    }
+
+    c.camera.clearRoll?.();
+    c.camera.fovPunch?.(KNEE_FLURRY_BLINK_FOV_PUNCH, KNEE_FLURRY_BLINK_FOV_S);
+    c.fx.blinkStreak?.(oldEye, spot.eye, KNEE_FLURRY_BLINK_STREAK_S);
+    c.audio.play(KNEE_FLURRY_BLINK_SOUND, { unaffectedByTime: true, pitch: 1, pitchJitter: 0 });
+
+    this._lastBlink = {
+      blinked: true,
+      from: oldEye,
+      to: spot.eye.clone(),
+      chest: this.targetPos.clone(),
+      angleDeg: spot.angleDeg,
+      dist: spot.dist,
+    };
   }
 
   /**
@@ -473,9 +766,7 @@ export class KneeFlurry {
   private updatePromptPos(): void {
     const e = this._target;
     if (!e) return;
-    if (!this.ctx.gore.centerOf?.(e.char, this.promptPos)) {
-      this.promptPos.copy(e.center);
-    }
+    this.sampleTargetChest(e, this.promptPos);
     this.promptPos.y += 0.35;
   }
 

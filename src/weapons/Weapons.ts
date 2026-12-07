@@ -1548,6 +1548,7 @@ export class Weapons implements WeaponSystem, Guard {
 
   private triggerKneeFlurry(): boolean {
     if (!this.kneeFlurry.tryTrigger(this.current, this.owned.has('sword'))) return false;
+    this.kicker.restartKneeBeat();
     const from = this.current;
     this.flushBoltPending();
     if (from === 'mgl') this.detonateStickies('mgl', true);

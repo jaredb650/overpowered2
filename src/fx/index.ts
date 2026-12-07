@@ -245,6 +245,10 @@ class Fx implements FxSystem {
     flurryReleasePuff(this.core, position, dir, scale);
   }
 
+  blinkStreak(from: THREE.Vector3, to: THREE.Vector3, duration?: number): void {
+    misc.blinkStreak(this.core, from, to, duration);
+  }
+
   flurryPieceLand(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean {
     return flurryPieceLand(this.core, position, velocity, floorY);
   }

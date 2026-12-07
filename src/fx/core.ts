@@ -69,6 +69,8 @@ export class FxCore {
   readonly realWaves: RingLayer;
   readonly shock: ShockLayer;
   readonly lines: LineLayer;
+  /** Real-time luminous streaks/afterimages (e.g. Knee Flurry blink during 0.01x slow-mo). */
+  readonly realLines: LineLayer;
   /** The torn air behind a very fast round (recipes/supersonic.ts). */
   readonly vapor: VaporLayer;
   readonly arcs: ArcLayer;
@@ -139,6 +141,7 @@ export class FxCore {
     this.shock = new ShockLayer(scene, u);
     // 1,024: a Mattock blast of 140 darts draws 280 (a streak and a path a dart, recipes/muzzle.ts `trail`).
     this.lines = new LineLayer(scene, u, 1024);
+    this.realLines = new LineLayer(scene, { ...u, uTime: u.uTimeReal }, 32);
     this.vapor = new VaporLayer(scene, u);
     this.arcs = new ArcLayer(scene, u);
     this.slashes = new SlashLayer(scene, u);
@@ -260,6 +263,7 @@ export class FxCore {
     this.realWaves.ring.warm();
     this.shock.ring.warm();
     this.lines.ring.warm();
+    this.realLines.ring.warm();
     this.vapor.ring.warm();
     this.arcs.ring.warm();
     this.slashes.ring.warm();
@@ -319,6 +323,7 @@ export class FxCore {
     this.realWaves.sync(this.realNow);
     this.shock.sync(now);
     this.lines.sync(now);
+    this.realLines.sync(this.realNow);
     this.vapor.sync(now);
     this.arcs.sync(now);
     this.slashes.sync(now);
@@ -392,6 +397,7 @@ export class FxCore {
     this.realWaves.ring.clear();
     this.shock.ring.clear();
     this.lines.ring.clear();
+    this.realLines.ring.clear();
     this.vapor.ring.clear();
     this.arcs.ring.clear();
     this.slashes.ring.clear();

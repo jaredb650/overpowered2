@@ -1038,6 +1038,8 @@ export interface FxSystem extends GameSystem {
   beginFlurryStains?(origin: THREE.Vector3, pieceCount: number): void;
   /** Dense crimson hanging blood cloud (~1.5 m across at 1x) + 1-in-4 staining droplets at Knee Flurry release. */
   flurryReleasePuff?(position: THREE.Vector3, dir: THREE.Vector3, scale?: number): void;
+  /** Short real-time blink afterimage/streak from `from` to `to` (e.g. Knee Flurry blink during 0.01x slow-mo). */
+  blinkStreak?(from: THREE.Vector3, to: THREE.Vector3, duration?: number): void;
   /** First ground hit splash for a Knee Flurry piece under the shared flurry stain cap; returns true when budgeted. */
   flurryPieceLand?(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean;
 
@@ -1331,6 +1333,8 @@ export interface CameraRig extends GameSystem {
   kick(pitch: number, yaw: number, roll?: number): void;
   /** Temporary FOV offset in degrees. */
   fovPunch(degrees: number, seconds: number): void;
+  /** Immediately zeroes camera roll (slide, wall-run, kick roll, shake roll) for clean blink framing. */
+  clearRoll?(): void;
   /**
    * The camera's height moved `metres` (+ up, - down) and back over `seconds`: there in the first quarter, eased back over
    * the rest. Position only: the aim does not move. Optional so stand-in rigs need not carry it.
@@ -1436,6 +1440,8 @@ export interface PlayerSystem extends GameSystem {
   launch(velocity: THREE.Vector3): void;
   /** Places the player, clearing motion. */
   teleport(position: THREE.Vector3, yaw?: number): void;
+  /** Instant blink to `position` aimed at `(yaw, pitch)`, clearing motion/roll and setting eye height. */
+  blinkPose?(position: THREE.Vector3, yaw: number, pitch: number, eyeHeight?: number): void;
   /** Increments on a teleport, including relocations too short to infer from position. */
   readonly teleportRevision?: number;
   /** Adds velocity on all axes, for blasts that should stack with a jump rather than replace it. */

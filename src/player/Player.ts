@@ -2544,6 +2544,20 @@ export class Player implements PlayerSystem {
     }
   }
 
+  /** Instant blink to `position` aimed at `(yaw, pitch)`, clearing motion, body tilt, and standing cleanly at `eyeHeight`. */
+  blinkPose(position: THREE.Vector3, yaw: number, pitch: number, eyeHeight?: number): void {
+    this.teleport(position, yaw, false);
+    this.crouched = false;
+    this.height = T.standHeight;
+    this.eyeHeight = eyeHeight !== undefined ? clamp(eyeHeight, T.eyeCrouch, T.eyeStand) : T.eyeStand;
+    this.eye.set(position.x, position.y + this.eyeHeight, position.z);
+    this.pitch = clamp(pitch, -T.pitchLimit, T.pitchLimit);
+    const cp = Math.cos(this.pitch);
+    this.forward.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    this.airTime = 0;
+    this.moveAnim.reset();
+  }
+
   park(feet: THREE.Vector3, exposed = false): void {
     const { pitch } = this;
     this.exposed = exposed;

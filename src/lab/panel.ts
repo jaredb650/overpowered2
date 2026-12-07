@@ -18,7 +18,7 @@ import type { ImplantCheat } from './implants';
 import { CHIPS, CHIP_ORDER, CHIP_SLOTS, type ChipId } from '../contracts/chips';
 import { byLabel } from './order';
 import { AlwaysOnTuning, PHYSICAL_BODY_COUNTS } from '../enemies/alwaysOn';
-import { FLURRY_SPEED_MAX, FLURRY_SPEED_MIN } from '../weapons/melee/kneeFlurry';
+import { FLURRY_SPEED_MAX, FLURRY_SPEED_MIN, KNEE_FLURRY_BLINK_DIST_MAX, KNEE_FLURRY_BLINK_DIST_MIN } from '../weapons/melee/kneeFlurry';
 import type { AiMode, LabSettings } from './settings';
 import { setNextEmplacementKind } from './spawn';
 import { LabTip, TIP_CSS } from './tip';
@@ -181,6 +181,8 @@ export class LabPanel {
   private readonly speedSlider = el('input');
   private readonly flurrySpeedLabel = el('span');
   private readonly flurrySpeedSlider = el('input');
+  private readonly flurryBlinkLabel = el('span');
+  private readonly flurryBlinkSlider = el('input');
   private readonly speedButtons: HTMLButtonElement[] = [];
   private readonly typeButtons = new Map<EnemyId, HTMLButtonElement>();
   private readonly aiButtons = new Map<AiMode, HTMLButtonElement>();
@@ -498,6 +500,13 @@ export class LabPanel {
       this.flurrySpeedLabel.textContent = `${this.s.flurrySpeed.toFixed(1)}x`;
       this.on.changed();
     });
+    const flurryBlinkBox = el('div');
+    this.slider(flurryBlinkBox, 'Flurry blink', this.flurryBlinkSlider, this.flurryBlinkLabel, KNEE_FLURRY_BLINK_DIST_MIN, KNEE_FLURRY_BLINK_DIST_MAX, 0.1);
+    this.flurryBlinkSlider.addEventListener('input', () => {
+      this.s.flurryBlinkDist = Number(this.flurryBlinkSlider.value);
+      this.flurryBlinkLabel.textContent = `${this.s.flurryBlinkDist.toFixed(1)}m`;
+      this.on.changed();
+    });
     const stepping = el('div', 'lab-row');
     this.pauseButton.type = 'button';
     this.pauseButton.dataset.tip = fixedTip('Pause');
@@ -505,7 +514,7 @@ export class LabPanel {
     stepping.appendChild(this.pauseButton);
     this.button(stepping, 'Step 1', () => this.on.step(1));
     this.button(stepping, 'Step 10', () => this.on.step(10));
-    this.el.append(speeds, box, flurryBox, stepping);
+    this.el.append(speeds, box, flurryBox, flurryBlinkBox, stepping);
     this.syncTime(false);
   }
 
@@ -591,6 +600,8 @@ export class LabPanel {
     this.speedSlider.value = String(this.s.speed);
     this.flurrySpeedLabel.textContent = `${this.s.flurrySpeed.toFixed(1)}x`;
     this.flurrySpeedSlider.value = String(this.s.flurrySpeed);
+    this.flurryBlinkLabel.textContent = `${this.s.flurryBlinkDist.toFixed(1)}m`;
+    this.flurryBlinkSlider.value = String(this.s.flurryBlinkDist);
     this.pauseButton.textContent = paused ? 'Resume' : 'Pause';
     this.pauseButton.classList.toggle('on', paused);
     this.speedButtons.forEach((b, i) => b.classList.toggle('on', SPEEDS[i] === this.s.speed));

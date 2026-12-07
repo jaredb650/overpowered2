@@ -15,6 +15,14 @@ import {
   FLURRY_SPEED,
   FLURRY_SPEED_MAX,
   FLURRY_SPEED_MIN,
+  KNEE_FLURRY_BLINK_DIST,
+  KNEE_FLURRY_BLINK_DIST_MAX,
+  KNEE_FLURRY_BLINK_DIST_MIN,
+  KNEE_FLURRY_BLINK_FOV_PUNCH,
+  KNEE_FLURRY_BLINK_FOV_S,
+  KNEE_FLURRY_BLINK_HEIGHT_OFFSET,
+  KNEE_FLURRY_BLINK_SOUND,
+  KNEE_FLURRY_BLINK_STREAK_S,
   KNEE_FLURRY_DROP_STAIN_RATE,
   KNEE_FLURRY_MAX_CUTS,
   KNEE_FLURRY_POP_MAX,
@@ -33,7 +41,9 @@ import {
   KneeFlurry,
   KneeFlurryTuning,
   kneeFlurryPuffScale,
+  resolveKneeFlurryBlinkSpot,
 } from './kneeFlurry';
+import { MOVE } from '../../player/tuning';
 import { Melee } from './Melee';
 
 interface PlayRec {
@@ -98,15 +108,24 @@ function makeHarness(opts: {
   ragVel?: THREE.Vector3;
   ownsSword?: boolean;
   startWeapon?: WeaponId;
+  chestPos?: THREE.Vector3;
+  physics?: Partial<Ctx['physics']>;
 } = {}) {
   const plays: PlayRec[] = [];
+  const trackedPlays: { id: string; options: PlayOptions; stopped: boolean }[] = [];
   const prompts: { text: string; color?: string; cleared: boolean }[] = [];
   const helds: MockHeld[] = [];
   const puffs: PuffRec[] = [];
   const mists: { pos: THREE.Vector3; radius?: number }[] = [];
   const sprays: { pos: THREE.Vector3; count?: number }[] = [];
+  const blinkStreaks: { from: THREE.Vector3; to: THREE.Vector3; duration: number }[] = [];
+  const blinkPoses: { pos: THREE.Vector3; yaw: number; pitch: number; eyeHeight?: number }[] = [];
+  const fovPunches: { amount: number; duration?: number }[] = [];
+  let clearRollCalls = 0;
+  let audioNow = 0;
   let nextHandleId = 1;
   const ragVel = opts.ragVel ?? new THREE.Vector3(0, 1.4, -22);
+  const chestPos = opts.chestPos ?? new THREE.Vector3(0, 1.35, -2.0);
   let cancelKickCalls = 0;
   let lastEquip: { id: WeaponId; draw: number } | null = null;
 
@@ -117,10 +136,12 @@ function makeHarness(opts: {
     play: (id: string, options: PlayOptions = {}) => {
       plays.push({ id, options });
     },
-    clock: () => 0,
+    clock: () => audioNow,
     playTracked: (id: string, options: PlayOptions = {}) => {
       plays.push({ id, options });
-      return { startedAt: 0, stop: () => {} };
+      const rec = { id, options, stopped: false };
+      trackedPlays.push(rec);
+      return { startedAt: audioNow, stop: () => { rec.stopped = true; } };
     },
   };
 
@@ -136,7 +157,7 @@ function makeHarness(opts: {
 
   const gore: Partial<GoreSystem> = {
     centerOf: (_char, out) => {
-      out.set(0, 1.1, -2.0);
+      out.copy(chestPos);
       return true;
     },
     velocityOf: (_char, out) => {
@@ -208,7 +229,31 @@ function makeHarness(opts: {
     grounded: false,
     modifiers: { speed: 1 },
     kickLunge: () => {},
+    teleport: (pos: THREE.Vector3, yaw?: number) => {
+      player.position.copy(pos);
+      if (yaw !== undefined) player.yaw = yaw;
+      player.velocity.set(0, 0, 0);
+      player.eye.set(pos.x, pos.y + MOVE.eyeStand, pos.z);
+    },
+    blinkPose: (pos: THREE.Vector3, yaw: number, pitch: number, eyeHeight = MOVE.eyeStand) => {
+      blinkPoses.push({ pos: pos.clone(), yaw, pitch, eyeHeight });
+      player.position.copy(pos);
+      player.velocity.set(0, 0, 0);
+      player.yaw = yaw;
+      player.pitch = pitch;
+      player.eye.set(pos.x, pos.y + eyeHeight, pos.z);
+      const cp = Math.cos(pitch);
+      player.forward.set(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp);
+    },
   };
+
+  const cameraSpies: Record<string, unknown> = {
+    clearRoll: () => { clearRollCalls++; },
+    fovPunch: (amount: number, duration?: number) => { fovPunches.push({ amount, duration }); },
+  };
+  const camera = new Proxy(cameraSpies, {
+    get: (target, prop: string) => (prop in target ? target[prop] : () => {}),
+  });
 
   const input = {
     pressed: (action: string) => pressedSet.has(action),
@@ -245,6 +290,9 @@ function makeHarness(opts: {
     bloodSpray: (pos: THREE.Vector3, _dir: THREE.Vector3, weight?: number) => {
       sprays.push({ pos: pos.clone(), count: weight });
     },
+    blinkStreak: (from: THREE.Vector3, to: THREE.Vector3, duration = KNEE_FLURRY_BLINK_STREAK_S) => {
+      blinkStreaks.push({ from: from.clone(), to: to.clone(), duration });
+    },
   };
   const fx = new Proxy(fxSpies, {
     get: (target, prop: string) => (prop in target ? target[prop] : () => {}),
@@ -257,9 +305,10 @@ function makeHarness(opts: {
     gore: gore as GoreSystem,
     fx: fx as unknown as Ctx['fx'],
     player: player as unknown as Ctx['player'],
+    camera: camera as unknown as Ctx['camera'],
     input: input as unknown as Ctx['input'],
     viewmodel: viewmodel as unknown as Ctx['viewmodel'],
-    physics: { raycast: () => null } as unknown as Ctx['physics'],
+    physics: { raycast: () => null, overlapCapsule: () => false, ...opts.physics } as unknown as Ctx['physics'],
     enemies: {
       alive: enemiesList,
       query: (_o: THREE.Vector3, _r: number, out: EnemyInstance[]) => {
@@ -343,6 +392,7 @@ function makeHarness(opts: {
   }
 
   const step = (dt = 1 / 60) => {
+    audioNow += dt;
     ctx.time.tick(dt);
     weapons.update();
     pressedSet.clear();
@@ -358,15 +408,20 @@ function makeHarness(opts: {
     weapons,
     player,
     plays,
+    trackedPlays,
     prompts,
     helds,
     puffs,
     mists,
     sprays,
+    blinkStreaks,
+    blinkPoses,
+    fovPunches,
     enemiesList,
     step,
     press,
     downSet,
+    get clearRollCalls() { return clearRollCalls; },
     get cancelKickCalls() { return cancelKickCalls; },
     get lastEquip() { return lastEquip; },
   };
@@ -375,6 +430,7 @@ function makeHarness(opts: {
 afterEach(() => {
   KneeFlurryTuning.speed = FLURRY_SPEED;
   KneeFlurryTuning.maxCuts = KNEE_FLURRY_MAX_CUTS;
+  KneeFlurryTuning.blinkDistance = KNEE_FLURRY_BLINK_DIST;
 });
 
 describe('Katana Knee Flurry', () => {
@@ -493,8 +549,8 @@ describe('Katana Knee Flurry', () => {
     expect(firstSwingRealT).toBeLessThanOrEqual(expectedSwing * 1.15);
     expect(held.cuts).toBe(2);
 
-    // Stack 7 more swings during the remaining hold window.
-    for (let s = 0; s < 7; s++) {
+    // Stack 5 more swings during the remaining hold window (7 cuts total, still inside the exact 1.5 s beat).
+    for (let s = 0; s < 5; s++) {
       h.press('fire');
       h.step(1 / 60);
       let guard = 0;
@@ -790,4 +846,202 @@ describe('Katana Knee Flurry', () => {
     expect(booked).toBe(20);
     expect(booked / budget.dropsSeen).toBeCloseTo(KNEE_FLURRY_DROP_STAIN_RATE, 6);
   });
+
+  it('restarts the 1.5 s slow-mo hold from the F press and reschedules knee_slowmo_undo to land on the new release', () => {
+    const h = makeHarness({ startWeapon: 'smg' });
+    const e = makeEnemy(true);
+    h.enemiesList.push(e);
+    const kicker = (h.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker.kneeBeat.onContact();
+    kicker.onFlyingKneeContact?.(e, new THREE.Vector3(0, 0.1, -1), 24);
+
+    // Wait 0.50 s real time (still inside the 0.8 s prompt window) before pressing F.
+    const delaySteps = 30;
+    for (let i = 0; i < delaySteps; i++) h.step(1 / 60);
+    expect(h.weapons.kneeFlurry.prompting).toBe(true);
+
+    // Press F at t = 0.50 s after contact.
+    h.press('melee');
+    h.step(1 / 60);
+    expect(h.weapons.kneeFlurry.active).toBe(true);
+    expect(h.ctx.time.scale).toBeCloseTo(KNEE_SLOW_SCALE, 6);
+
+    // Count how many real-time seconds pass from F until release.
+    let holdFromF = 1 / 60;
+    while (h.weapons.kneeFlurry.active && holdFromF < 3.0) {
+      h.step(1 / 60);
+      holdFromF += 1 / 60;
+    }
+    expect(h.ctx.time.scale).toBe(1);
+    expect(holdFromF).toBeGreaterThanOrEqual(KNEE_HOLD_S - 0.05);
+    expect(holdFromF).toBeLessThanOrEqual(KNEE_HOLD_S + 0.05);
+
+    // knee_slowmo_undo was scheduled for the restarted beat (and not left on the old earlier beat).
+    const undos = h.trackedPlays.filter(p => p.id === 'knee_slowmo_undo');
+    expect(undos.length).toBeGreaterThanOrEqual(1);
+    expect(undos[undos.length - 1]!.stopped).toBe(false);
+  });
+
+  it('blinks from above-head knee to ~1.7 m on the approach side at chest-to-neck height with zero roll, streak, FOV punch, and exempt whoosh', () => {
+    const chest = new THREE.Vector3(0, 1.35, -4.0);
+    const flightVel = new THREE.Vector3(0, 1.0, -24.0);
+    const h = makeHarness({ startWeapon: 'smg', ragVel: flightVel, chestPos: chest });
+    const e = makeEnemy(true, new THREE.Vector3(0, 0, -4.0));
+    h.enemiesList.push(e);
+
+    // Player lands a flying knee from above the enemy's head, falling down onto him.
+    h.player.position.set(0.2, 2.7, -3.7);
+    h.player.eye.set(0.2, 4.32, -3.7);
+    h.player.velocity.set(0, -5.5, -9.0);
+    const oldEye = h.player.eye.clone();
+
+    const kicker = (h.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kicker.kneeBeat.onContact();
+    kicker.onFlyingKneeContact?.(e, new THREE.Vector3(0, -0.3, -1), 24);
+
+    h.plays.length = 0;
+    h.press('melee');
+    h.step(1 / 60);
+
+    // Blink moved player into ideal vantage in front of chest on the +Z approach side.
+    expect(h.blinkPoses).toHaveLength(1);
+    const horizDist = Math.hypot(h.player.eye.x - chest.x, h.player.eye.z - chest.z);
+    expect(horizDist).toBeCloseTo(KNEE_FLURRY_BLINK_DIST, 2);
+    expect(Math.abs(h.player.eye.y - chest.y)).toBeCloseTo(KNEE_FLURRY_BLINK_HEIGHT_OFFSET, 2);
+    expect(Math.abs(h.player.eye.y - chest.y)).toBeLessThanOrEqual(0.3);
+
+    // Camera forward aligns with flight velocity (< 60°; enemy flies away from camera at release).
+    const flightDir = flightVel.clone().normalize();
+    const angleDeg = (Math.acos(Math.min(1, Math.max(-1, h.player.forward.dot(flightDir)))) * 180) / Math.PI;
+    expect(angleDeg).toBeLessThan(15);
+
+    // Velocity zeroed so post-release fall starts normally from rest with no fall damage/slam.
+    expect(h.player.velocity.length()).toBe(0);
+
+    // Blink look: zero roll, small FOV punch, 0.12 s real-time streak from old to new eye, slow-mo-exempt whoosh.
+    expect(h.clearRollCalls).toBeGreaterThanOrEqual(1);
+    expect(h.fovPunches).toContainEqual({ amount: KNEE_FLURRY_BLINK_FOV_PUNCH, duration: KNEE_FLURRY_BLINK_FOV_S });
+    expect(h.blinkStreaks).toHaveLength(1);
+    expect(h.blinkStreaks[0]!.from.distanceTo(oldEye)).toBeLessThan(1e-4);
+    expect(h.blinkStreaks[0]!.to.distanceTo(h.player.eye)).toBeLessThan(1e-4);
+    expect(h.blinkStreaks[0]!.duration).toBeCloseTo(KNEE_FLURRY_BLINK_STREAK_S, 5);
+    const whoosh = h.plays.find(p => p.id === KNEE_FLURRY_BLINK_SOUND);
+    expect(whoosh).toBeDefined();
+    expect(whoosh!.options.unaffectedByTime).toBe(true);
+  });
+
+  it('never puts the player inside a wall right behind the ideal spot, rotating 30° toward the approach side first, then nearest free, then staying put', () => {
+    const chest = new THREE.Vector3(0, 1.35, -4.0);
+    const flightVel = new THREE.Vector3(0, 0, -24.0); // ideal blink is (0, *, -2.3)
+
+    // 1. Solid wall at z >= -2.9 (right behind the ideal spot z = -2.3, blocking 0° and ±30° at 1.7 m).
+    const wallZ = -2.9;
+    const wallPhysics = {
+      raycast: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => {
+        if (dir.y < -0.9) return { point: new THREE.Vector3(origin.x, 0, origin.z), distance: origin.y, normal: new THREE.Vector3(0, 1, 0) };
+        if (dir.z > 1e-4) {
+          const t = (wallZ - origin.z) / dir.z;
+          if (t >= 0 && t <= maxDist) {
+            return { point: origin.clone().addScaledVector(dir, t), distance: t, normal: new THREE.Vector3(0, 0, -1) };
+          }
+        }
+        return null;
+      },
+      overlapCapsule: (center: THREE.Vector3, radius: number) => center.z + radius > wallZ,
+    };
+
+    // Player approached from -X side -> should pick a safe -X rotated spot outside the wall.
+    const spotLeft = resolveKneeFlurryBlinkSpot(
+      wallPhysics as never,
+      undefined,
+      chest,
+      flightVel,
+      new THREE.Vector3(-0.8, 2.2, -3.5),
+    );
+    expect(spotLeft).not.toBeNull();
+    expect(spotLeft!.feet.z + MOVE.radius).toBeLessThanOrEqual(wallZ + 1e-4);
+    expect(wallPhysics.overlapCapsule(spotLeft!.feet, MOVE.radius)).toBe(false);
+    expect(spotLeft!.feet.x).toBeLessThan(0);
+    expect(Math.hypot(spotLeft!.feet.x - chest.x, spotLeft!.feet.z - chest.z)).toBeCloseTo(KNEE_FLURRY_BLINK_DIST, 2);
+    expect(Math.abs(spotLeft!.angleDeg) % 30).toBe(0);
+
+    // Player approached from +X side -> should pick the mirrored +X rotated spot outside the wall.
+    const spotRight = resolveKneeFlurryBlinkSpot(
+      wallPhysics as never,
+      undefined,
+      chest,
+      flightVel,
+      new THREE.Vector3(0.8, 2.2, -3.5),
+    );
+    expect(spotRight).not.toBeNull();
+    expect(spotRight!.feet.z + MOVE.radius).toBeLessThanOrEqual(wallZ + 1e-4);
+    expect(wallPhysics.overlapCapsule(spotRight!.feet, MOVE.radius)).toBe(false);
+    expect(spotRight!.feet.x).toBeGreaterThan(0);
+
+    // 2. Tight room (radius 1.45 m around chest): every full 1.7 m ring spot is inside walls,
+    //    so solver falls back to the nearest free spot to ideal (pulled in just clear of the wall).
+    const tightRoomPhysics = {
+      raycast: (origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number) => {
+        if (dir.y < -0.9) return { point: new THREE.Vector3(origin.x, 0, origin.z), distance: origin.y, normal: new THREE.Vector3(0, 1, 0) };
+        const horiz = Math.hypot(dir.x, dir.z);
+        if (horiz > 1e-4 && 1.45 <= maxDist) {
+          return { point: origin.clone().addScaledVector(dir, 1.45), distance: 1.45, normal: dir.clone().negate() };
+        }
+        return null;
+      },
+      overlapCapsule: (center: THREE.Vector3, radius: number) =>
+        Math.hypot(center.x - chest.x, center.z - chest.z) + radius > 1.45,
+    };
+    const tightSpot = resolveKneeFlurryBlinkSpot(
+      tightRoomPhysics as never,
+      undefined,
+      chest,
+      flightVel,
+      new THREE.Vector3(0, 2.0, -3.4),
+    );
+    expect(tightSpot).not.toBeNull();
+    expect(tightRoomPhysics.overlapCapsule(tightSpot!.feet, MOVE.radius)).toBe(false);
+    expect(tightSpot!.dist).toBeLessThan(KNEE_FLURRY_BLINK_DIST);
+    expect(tightSpot!.feet.z).toBeGreaterThan(chest.z); // still nearest to the ideal +Z approach spot
+
+    // 3. Completely blocked geometry: solver returns null, player stays put, and flurry still runs in place.
+    const blockedPhysics = {
+      raycast: () => null,
+      overlapCapsule: () => true,
+    };
+    const blockedH = makeHarness({ startWeapon: 'smg', ragVel: flightVel, chestPos: chest, physics: blockedPhysics as never });
+    const eBlocked = makeEnemy(true, new THREE.Vector3(0, 0, -4.0));
+    blockedH.enemiesList.push(eBlocked);
+    blockedH.player.position.set(0.3, 2.5, -3.6);
+    blockedH.player.eye.set(0.3, 4.12, -3.6);
+    const beforePos = blockedH.player.position.clone();
+    const kickerB = (blockedH.weapons as unknown as { kicker: { kneeBeat: KneeBeat; onFlyingKneeContact?: (e: EnemyInstance, d: THREE.Vector3, s: number) => void } }).kicker;
+    kickerB.kneeBeat.onContact();
+    kickerB.onFlyingKneeContact?.(eBlocked, new THREE.Vector3(0, -0.3, -1), 24);
+    blockedH.press('melee');
+    for (let i = 0; i < 6; i++) blockedH.step(1 / 60);
+    expect(blockedH.weapons.kneeFlurry.lastBlink?.blinked).toBe(false);
+    expect(blockedH.blinkPoses).toHaveLength(0);
+    expect(blockedH.player.position.distanceTo(beforePos)).toBeLessThan(1e-6);
+    expect(blockedH.weapons.kneeFlurry.active).toBe(true);
+    expect(blockedH.helds).toHaveLength(1);
+  });
+
+  it('clamps lab flurryBlinkDist to [1.0, 3.0] and applies it to KneeFlurryTuning.blinkDistance', () => {
+    const lab = loadSettings();
+    expect(lab.flurryBlinkDist).toBe(KNEE_FLURRY_BLINK_DIST);
+
+    lab.flurryBlinkDist = 0.2;
+    applyFlags(lab);
+    expect(KneeFlurryTuning.blinkDistance).toBe(KNEE_FLURRY_BLINK_DIST_MIN);
+
+    lab.flurryBlinkDist = 6.5;
+    applyFlags(lab);
+    expect(KneeFlurryTuning.blinkDistance).toBe(KNEE_FLURRY_BLINK_DIST_MAX);
+
+    lab.flurryBlinkDist = 2.3;
+    applyFlags(lab);
+    expect(KneeFlurryTuning.blinkDistance).toBe(2.3);
+  });
 });
+

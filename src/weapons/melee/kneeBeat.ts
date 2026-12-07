@@ -34,6 +34,7 @@ export class KneeBeat {
   private undoHandle: AudioPlayHandle | null = null;
   private undoReleaseAt = Number.NaN;
   private undoFallbackLeft = 0;
+  private lastAudioClock = -1;
 
   /** Invoked immediately after the slow-mo beat releases naturally and snaps time back to 1x. */
   onRelease: (() => void) | null = null;
@@ -78,10 +79,28 @@ export class KneeBeat {
     this.undoHandle = null;
     this.undoReleaseAt = Number.NaN;
     this.undoFallbackLeft = 0;
+    this.lastAudioClock = c.audio.clock?.() ?? -1;
 
     c.audio.play('knee_first_hit', { unaffectedByTime: true, pitchJitter: 0 });
     c.time.pushScale(KNEE_SLOW_ID, KNEE_SLOW_SCALE, 0, 0, true);
     return true;
+  }
+
+  /**
+   * Restarts the full 1.5 s slow-mo hold from now (called on Knee Flurry F press) and reschedules
+   * `knee_slowmo_undo` so its transient lands on the new release.
+   */
+  restartHold(): void {
+    if (this.phase === 'idle') return;
+    if (this.undoHandle) {
+      this.undoHandle.stop(0.02);
+      this.undoHandle = null;
+    }
+    this.phase = 'holding';
+    this.elapsed = 0;
+    this.undoReleaseAt = Number.NaN;
+    this.undoFallbackLeft = 0;
+    this.lastAudioClock = this.ctx.audio.clock?.() ?? -1;
   }
 
   /** Advances the beat on real wall time (`ctx.time.realDt`). Safe to call every frame even while dead/holstered. */
@@ -96,10 +115,22 @@ export class KneeBeat {
       this.abort();
       return;
     }
-    if (c.time.paused) return;
+    const audioClock = c.audio.clock?.() ?? -1;
+    if (c.time.paused) {
+      this.lastAudioClock = audioClock;
+      return;
+    }
+
+    let stepDt = realDt;
+    if (audioClock >= 0) {
+      if (this.lastAudioClock >= 0 && audioClock > this.lastAudioClock) {
+        stepDt = Math.min(audioClock - this.lastAudioClock, 0.5);
+      }
+      this.lastAudioClock = audioClock;
+    }
 
     if (this.phase === 'holding') {
-      this.elapsed += realDt;
+      this.elapsed += stepDt;
       if (this.elapsed >= KNEE_UNDO_AT_S) {
         this.startUndo(this.elapsed - KNEE_UNDO_AT_S);
       }
@@ -107,9 +138,8 @@ export class KneeBeat {
     }
 
     // Phase: 'undoing' — release right on the transient using the Web Audio clock when available.
-    const audioClock = c.audio.clock?.() ?? -1;
     const useAudio = Number.isFinite(this.undoReleaseAt) && audioClock >= 0;
-    this.undoFallbackLeft -= realDt;
+    this.undoFallbackLeft -= stepDt;
 
     if (useAudio) {
       // `audioClock` is the Web Audio render clock (slightly ahead of speaker output by outputLatency, which roughly

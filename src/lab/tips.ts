@@ -68,6 +68,8 @@ export const FIXED_TIPS: Readonly<Record<string, string>> = {
   'Step 1': 'While paused: runs the world one frame forward (key . ).',
   'Step 10': 'While paused: runs the world ten frames forward.',
   'World speed': 'How fast the world runs, from 5% to normal. You keep moving at normal speed.',
+  'Flurry speed': 'Katana and hand playback speed during Knee Flurry slow-mo.',
+  'Flurry blink': 'Horizontal blink distance (m) from the kneed man\'s chest when triggering Knee Flurry.',
   // Bodies
   'Gibbing': 'Bodies can be torn into pieces. Off: they stay whole.',
   'Explosive deaths': 'Blasts and heavy shells throw and maim bodies. Off: they just leave a body behind.',

@@ -5,7 +5,11 @@
  */
 import { DEV_ASKED, DevFlags, ON_RANGE, REACT_SWITCHES, switchedOff } from '../core/devflags';
 import { MessTuning } from '../gore/mess';
-import { FLURRY_SPEED, FLURRY_SPEED_MAX, FLURRY_SPEED_MIN, KneeFlurryTuning } from '../weapons/melee/kneeFlurry';
+import {
+  FLURRY_SPEED, FLURRY_SPEED_MAX, FLURRY_SPEED_MIN,
+  KNEE_FLURRY_BLINK_DIST, KNEE_FLURRY_BLINK_DIST_MAX, KNEE_FLURRY_BLINK_DIST_MIN,
+  KneeFlurryTuning,
+} from '../weapons/melee/kneeFlurry';
 import type { EnemyId, WeaponSystem } from '../core/gameplay';
 
 export type AiMode = 'off' | 'patrol' | 'on';
@@ -23,6 +27,8 @@ export interface LabSettings {
   speed: number;
   /** Katana Knee Flurry sword speed multiplier, 0.5 to 4. */
   flurrySpeed: number;
+  /** Katana Knee Flurry blink distance from target chest (m), 1.0 to 3.0. */
+  flurryBlinkDist: number;
   overlay: boolean;
   gibbing: boolean;
   explosiveDeaths: boolean;
@@ -64,7 +70,8 @@ const CONVENIENCES: readonly (keyof LabSettings)[] = ['spawn', 'ai', 'row'];
 
 /** Perks start off on the range because a stray Hellfire is exactly what stops a body being studied. */
 const DEFAULTS: LabSettings = {
-  spawn: 'trooper', ai: 'off', row: 5, god: ON_RANGE, arsenal: false, reserves: false, speed: 1, flurrySpeed: FLURRY_SPEED, overlay: ON_RANGE,
+  spawn: 'trooper', ai: 'off', row: 5, god: ON_RANGE, arsenal: false, reserves: false, speed: 1,
+  flurrySpeed: FLURRY_SPEED, flurryBlinkDist: KNEE_FLURRY_BLINK_DIST, overlay: ON_RANGE,
   gibbing: true, explosiveDeaths: true, progression: !ON_RANGE, muscles: true, gibThrow: true, force: 1,
   flinch: true, clutch: true, carry: true, aimspoil: true, sway: true, vmBlood: true, fire: true, wear: true, dryFlesh: true, oneStep: false, bigBlood: true, hitBlood: true,
   // `?messpush=0` and `?messrest=0` are these two, off.
@@ -124,6 +131,8 @@ export function applyFlags(s: LabSettings): void {
   MessTuning.far = s.messFar;
   const fs = Number.isFinite(s.flurrySpeed) ? s.flurrySpeed : FLURRY_SPEED;
   KneeFlurryTuning.speed = Math.min(FLURRY_SPEED_MAX, Math.max(FLURRY_SPEED_MIN, fs));
+  const bd = Number.isFinite(s.flurryBlinkDist) ? s.flurryBlinkDist : KNEE_FLURRY_BLINK_DIST;
+  KneeFlurryTuning.blinkDistance = Math.min(KNEE_FLURRY_BLINK_DIST_MAX, Math.max(KNEE_FLURRY_BLINK_DIST_MIN, bd));
 }
 
 /** Held every frame, as the arsenal is: every reserve back to its max after whatever the last reload took. */

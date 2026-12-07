@@ -309,6 +309,44 @@ export function dashStreaks(core: FxCore, position: THREE.Vector3, dir: THREE.Ve
   core.waves.add(x + dir.x * 1.4, y + dir.y * 1.4, z + dir.z * 1.4, dir.x, dir.y, dir.z, CHIP.blueWhite, 0.5, core.now, 0.12, 1.5, 0.05, 1, 0);
 }
 
+const _blinkA = new THREE.Vector3();
+const _blinkB = new THREE.Vector3();
+const _blinkDir = new THREE.Vector3();
+const _blinkRight = new THREE.Vector3();
+const _blinkUp = new THREE.Vector3();
+const _blinkCool = new THREE.Color();
+const _blinkPale = new THREE.Color();
+
+/** Short real-time afterimage streak from the old eye to the new eye on a Knee Flurry blink (~0.12 s). */
+export function blinkStreak(core: FxCore, from: THREE.Vector3, to: THREE.Vector3, duration = 0.12): void {
+  const life = Math.max(0.06, duration);
+  const now = core.realNow;
+  _blinkDir.subVectors(to, from);
+  const dist = _blinkDir.length();
+  if (dist > 1e-4) _blinkDir.multiplyScalar(1 / dist);
+  else _blinkDir.set(0, 0, -1);
+  // Build orthonormal basis around the blink vector for peripheral speed-lines framing the corridor without blocking center view.
+  if (Math.abs(_blinkDir.y) < 0.92) _blinkRight.crossVectors(_blinkDir, UP).normalize();
+  else _blinkRight.set(1, 0, 0);
+  _blinkUp.crossVectors(_blinkRight, _blinkDir).normalize();
+
+  hotInto(_blinkCool, 0xaee8ff, 0.85);
+  hotInto(_blinkPale, 0xdff6ff, 0.65);
+
+  // 10 crisp peripheral afterimage streaks fanning from the old spot out around the camera edges (center stays 100% clear).
+  for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * TAU + 0.18;
+    const r0 = rand(0.18, 0.42);
+    const r1 = rand(0.55, 0.92);
+    const ca = Math.cos(a), sa = Math.sin(a);
+    _blinkA.copy(from).addScaledVector(_blinkRight, ca * r0).addScaledVector(_blinkUp, sa * r0);
+    _blinkB.copy(to).addScaledVector(_blinkRight, ca * r1).addScaledVector(_blinkUp, sa * r1);
+    core.realLines.beam(_blinkA, _blinkB, i % 2 === 0 ? _blinkCool : _blinkPale, rand(0.004, 0.0085), now, life * rand(0.75, 1.0), 1.6, 2.2);
+  }
+  // One subtle, thin departure ripple at the old spot above the target.
+  core.realWaves.add(from.x, from.y, from.z, _blinkDir.x, _blinkDir.y, _blinkDir.z, _blinkPale, 0.28, now, life * 0.9, 0.55, 0.018, 1, 0);
+}
+
 export function jumpPad(core: FxCore, position: THREE.Vector3, normal: THREE.Vector3, color: THREE.ColorRepresentation = 0x33ddff): void {
   const { x, y, z } = position;
   hotInto(_c, color, 3.2);

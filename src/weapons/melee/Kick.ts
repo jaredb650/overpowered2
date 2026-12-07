@@ -376,6 +376,11 @@ export class Kick {
     this.kneeBeat.abort();
   }
 
+  /** Restarts the active flying-knee slow-mo hold for a full 1.5 s from the Knee Flurry F press. */
+  restartKneeBeat(): void {
+    this.kneeBeat.restartHold();
+  }
+
   /**
    * Follows the cooldown, the free air lurch, the dash (its direction and the speed before it), the vault and the mantle
    * (how fast each goes, and the time since each ended), and the flight tracker.

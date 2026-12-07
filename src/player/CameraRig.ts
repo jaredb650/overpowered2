@@ -132,6 +132,15 @@ export class CameraRigSystem implements CameraRig {
     slot.duration = seconds;
   }
 
+  /** Immediately zeroes camera roll (slide, wall-run, kick roll, shake roll) for clean blink framing. */
+  clearRoll(): void {
+    this.roll = 0;
+    this.wallRoll = 0;
+    this.kickR.x = 0;
+    this.kickR.v = 0;
+    this.shakeR = 0;
+  }
+
   lift(metres: number, seconds: number): void {
     let slot = this.lifts[0]!;
     for (const p of this.lifts) {
