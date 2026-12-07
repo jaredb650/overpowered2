@@ -774,8 +774,8 @@ function validReload(event: ReloadEvent): boolean {
 
 /** The kinds a swing or a kick may draw (core/gameplay.ts MeleeFx). */
 const MELEE_FX: readonly MeleeFx['kind'][] = ['slash', 'ring', 'streaks', 'slam', 'sound', 'kick', 'kickBurst', 'deflect', 'ricochet', 'hold', 'pull', 'stab'];
-/** The fastest a kick throws a man (the flying knee's cap, 62), with room: a burst's size. */
-const KICK_BURST_SPEED_MAX = 80;
+/** The fastest a kick throws a man (the flying knee's cap, 152), with room: a burst's size. */
+const KICK_BURST_SPEED_MAX = 200;
 /** The most a flurry stab into a held body says it did (`stab`): a flurry stab is 41 at Blood Thirst's 1, under the 6x cap 250. */
 const STAB_DAMAGE_MAX = 1000;
 /** The hardest punt a kick can make: the hardest row of 3.10 at full speed scale (17 x 100 x 1.75), with room. */

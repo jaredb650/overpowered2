@@ -1021,6 +1021,12 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
+    if (!told && !e.isBoss && e.def.id === 'brute' && d.source === 'flyingKnee' && e.maxHealth > 0) {
+      // Relative to Brute's maxHealth across all rounds so full-health Brutes survive knee + first hard impact
+      // with ~5–15% HP left (~9% standing, ~6.3% dashing), while Brutes already below ~85–90% HP die on impact.
+      const scale = Math.min(1.06, Math.max(0.5, amount / FLYING_KNEE.damage));
+      amount = e.maxHealth * FLYING_KNEE.bruteKneeShare * scale;
+    }
     if (gaffShieldKill) amount = Math.max(amount, e.health + 1);
     res.headshot = region === 'head' && !area && (isStompSource(d.source) || placed === null || (placed.zone === 'head' && !placed.glancing));
     if (told) {
@@ -1051,6 +1057,10 @@ export class DamageModel {
         const absorbed = Math.min(plate.hp / shred, amount);
         wear = absorbed * shred;
         through = (amount - absorbed) * 0.5;
+      } else if (d.source === 'flyingKnee') {
+        // A 150 m/s flying knee shatters a regular trooper's chest plate on contact and drives full force into his body.
+        wear = plate.hp;
+        through = amount;
       } else {
         // One rule in every mode, by the class of the round (docs/proposals/armour-and-headshots-plan.md, section 2).
         ({ wear, through } = armourHit(this.armourClass(plate, d), plate.hp, d.amount, amount, shred, d.load, _armourResult));
@@ -3483,10 +3493,12 @@ export class DamageModel {
     // Speed = damage (plan 3.1): the throw away and the topple grow with the kick's force over its base, and so does the cap.
     const k = forceRatio(d);
     const launched = KNOCK_PASS && !held && !this.toldStands() && (() => {
+      const cap = throwCap(d.source, k);
       _kickLaunch.set(_kickDir.x * throwOf.away * weight * k, throwOf.up * weight, _kickDir.z * throwOf.away * weight * k);
+      if (_kickLaunch.lengthSq() > cap * cap) _kickLaunch.setLength(cap);
       _kickTopple.copy(_kickDir).multiplyScalar(throwOf.topple * weight * k);
       const how = knockAs(_kickTopple, 0.9 * weight, false, d.point, undefined, undefined, undefined, 115 * weight, _kickLaunch);
-      how.maxThrow = throwCap(d.source, k);
+      how.maxThrow = cap;
       // The knees' blow on the chest goes up with the body: `knockDown` takes only the flat part for the fall's way.
       const dir = POP_SOURCES.has(d.source)
         ? _kneeDir.copy(_kickDir).multiplyScalar(KNEE_IMPULSE_AWAY).setY(1).normalize()

@@ -207,75 +207,117 @@ if (opKind > 5.5) {
   opCrack = det.r * near;
   opA = vec4(1.0, 1.0, 1.0, cover * 0.94);
 } else if (opBlood) {
-  vec2 q = opP * 2.0 - 1.0;
-  // No two stains quite match: each is pulled a little out of shape its own way.
+  float opCell = floor(vOpDecal.x);
+  bool opPourPool = opKind < 1.5 && opCell >= 26.5 && opCell < 29.5;
   float seed = opSeed * 57.0;
-  q += vec2(
-    sin(q.y * 7.0 + seed) + 0.5 * sin(q.y * 17.0 - seed * 1.7),
-    sin(q.x * 8.0 - seed * 0.7) + 0.5 * sin(q.x * 19.0 + seed * 1.3)
-  ) * 0.012;
-  opP = q * 0.5 + 0.5;
-  vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
-  vec2 uvADx = dFdx(uvA);
-  vec2 uvADy = dFdy(uvA);
   vec2 m = vOpUv * vOpSize * 5.0 + seed;
   vec2 dmx = dFdx(m);
   vec2 dmy = dFdy(m);
-  if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
-  vec4 a = textureGrad(opDecalA, uvA, uvADx, uvADy);
-  float field = a.a;
-  float aa = max(fwidth(field) * 0.75, 0.003);
   vec2 mFw = abs(dmx) + abs(dmy);
   float near = 1.0 - smoothstep(0.08, 0.3, max(mFw.x, mFw.y));
-  float opCell = floor(vOpDecal.x);
-  bool opPourPool = opKind < 1.5 && opCell >= 26.5 && opCell < 29.5;
-  float th = 0.32 + 0.4 * fract(vOpDecal.x);
-  // A pool spreads from where it started to its outline, fast and then slowly, and keeps creeping.
-  if (opKind > 2.5) th = mix(0.97, th, 1.0 - exp(-opAge * 0.55)) - min(opAge * 0.0006, 0.03);
-  if (near <= 0.0 && field + 0.5 * aa <= th && a.g * 0.42 < 0.004) discard;
-  // Detail at real size, whatever the stain's: one tile is 20 cm.
-  vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
-  // The floor's grain breaks the outline (gentler on liquid pour pools so the meniscus rim stays smooth and cohesive).
-  th += (det.g - 0.5) * (opPourPool ? 0.035 : 0.09) * near;
-  float cover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
-  float inside = field - th;
-  float lipW = vOpDecal.w;
-  opThick = max(a.r * smoothstep(0.0, lipW * 1.6, inside), 0.04) * cover;
-  // The mist round it: specks at real size, more of them where the haze is dense, a faint film far away.
-  // Pour pools form by slow gravity collection with surface tension, so they have a clean liquid rim without spray haze.
-  float haze = opPourPool ? 0.0 : a.g * (1.0 - cover);
-  float speck = near > 0.0 && !opPourPool ? smoothstep(-0.05, 0.08, det.b - (1.0 - haze * 0.92)) : 0.0;
-  float hazeA = opPourPool ? 0.0 : mix(haze * 0.42, speck * 0.85 + haze * 0.12, near);
-  float alpha = opPourPool
-    ? cover * mix(0.92, 0.995, smoothstep(0.03, 0.36, opThick))
-    : max(cover * mix(0.8, 0.985, smoothstep(0.0, 0.5, opThick)), hazeA);
-  if (alpha < 0.004) discard;
-  opThick = max(opThick, 0.1 * step(cover, 0.5));
-  opLip = cover * (1.0 - smoothstep(0.0, lipW, inside));
-  opRim = cover * (1.0 - smoothstep(0.0, min(lipW * 5.0, 0.45), inside));
-  opCrack = det.r * near;
-  if (opLip > 0.0) {
-    vec2 n2 = (textureGrad(opDecalS, uvA, uvADx, uvADy).xy * 2.0 - 1.0) / vOpSize;
-    float nl = length(n2);
-    // A small drop's lip is slight; a pool's stands up (crisp raised liquid meniscus rim).
-    float lipStrength = opPourPool ? 0.44 : 0.46;
-    float lipPow = opPourPool ? 1.65 : 1.3;
-    float lipScale = opPourPool ? clamp(min(vOpSize.x, vOpSize.y) * 5.0, 0.55, 1.0) : clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0);
-    opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, lipPow) * lipStrength * lipScale : vec2(0.0);
-  }
-  if (opPourPool && opAge < 0.62) {
-    // Brief expanding circular surface ripple on drop landing + constant small liquid disturbance where a stream strikes.
+  if (opPourPool) {
+    // Cohesive pour pool: smooth roundish organic outline (gentle low-order lobes, no star spikes),
+    // deep dark-red thick center, mirror-like wet surface, and a thin brighter raised meniscus rim (lipOf).
     vec2 opFromC = (vOpUv - 0.5) * 2.0;
     float opR = length(opFromC);
-    vec2 opRadDir = opR > 1e-3 ? opFromC / opR : vec2(0.0);
-    float ringR = 0.04 + opAge * 1.15;
-    float ringEnv = exp(-pow((opR - ringR) / 0.055, 2.0)) * (1.0 - smoothstep(0.0, 0.62, opAge)) * smoothstep(0.008, 0.04, opAge);
-    float ringSlope = sin((opR - ringR) * 54.0) * ringEnv * 0.34;
-    float streamEnv = (1.0 - smoothstep(0.04, 0.11, opAge)) * exp(-opR * opR * 15.0);
-    float streamSlope = sin(opR * 44.0 - opWorldTime * 22.0) * streamEnv * 0.28;
-    opTilt += opRadDir * (ringSlope + streamSlope) * cover;
+    float ang = atan(opFromC.y, opFromC.x);
+    float s0 = seed + opCell * 7.3;
+    float wobble = 0.036 * sin(ang * 2.0 + s0)
+                 + 0.026 * cos(ang * 3.0 - s0 * 1.37)
+                 + 0.015 * sin(ang * 4.0 + s0 * 2.13)
+                 + 0.007 * cos(ang * 5.0 - s0 * 0.71);
+    vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0, 0.5, 0.0);
+    float edgeR = 0.70 + wobble + (det.g - 0.5) * 0.014 * near;
+    float field = edgeR - opR;
+    float aa = max(fwidth(field) * 0.85, 0.003);
+    float cover = clamp(field / aa + 0.5, 0.0, 1.0);
+    if (cover < 0.004) discard;
+    // Match lipOf(CELL.pool, size) field units (gain = 1.5, span = 2.16 -> 1.62 per unit quad radius) so lipW is ~3.5 mm.
+    float inside = field * 1.62;
+    float lipW = vOpDecal.w;
+    float edgeDist = max(inside, 0.0);
+    float depthNorm = clamp(edgeDist / max(edgeR * 1.62, 0.1), 0.0, 1.0);
+    opThick = (0.06 + 0.54 * smoothstep(0.0, lipW * 2.4, edgeDist) + 0.36 * smoothstep(0.05, 0.65, depthNorm)) * cover;
+    opLip = cover * (1.0 - smoothstep(0.0, lipW, inside));
+    opRim = cover * (1.0 - smoothstep(0.0, min(lipW * 4.5, 0.42), inside));
+    opCrack = det.r * near;
+    vec2 radDir = opR > 1e-4 ? opFromC / opR : vec2(1.0, 0.0);
+    if (opLip > 0.0) {
+      float dWobble = 0.072 * cos(ang * 2.0 + s0)
+                    - 0.078 * sin(ang * 3.0 - s0 * 1.37)
+                    + 0.060 * cos(ang * 4.0 + s0 * 2.13)
+                    - 0.035 * sin(ang * 5.0 - s0 * 0.71);
+      vec2 tanDir = vec2(-radDir.y, radDir.x);
+      vec2 outN = normalize(radDir - tanDir * (dWobble / max(opR, 0.15)));
+      float lipScale = clamp(min(vOpSize.x, vOpSize.y) * 5.0, 0.55, 1.0);
+      opTilt = outN * pow(opLip, 1.45) * 0.48 * lipScale;
+    }
+    // Subtle convex surface-tension dome + gentle organic wave across the pool so angled light and sky
+    // sweep a broad mirror-like sheen across the liquid surface instead of collapsing to one pinpoint speck.
+    float dome = smoothstep(0.06, 0.94, opR / max(edgeR, 0.1)) * (1.0 - opLip) * 0.088;
+    vec2 gentleWave = vec2(
+      sin(opFromC.x * 3.1 + opFromC.y * 2.2 + s0) * 0.022,
+      cos(opFromC.x * 2.4 - opFromC.y * 3.3 + s0 * 1.3) * 0.022
+    ) * (1.0 - opLip);
+    opTilt += (radDir * dome + gentleWave) * cover;
+    if (opAge < 0.62) {
+      // Brief expanding circular surface ripple on drop landing + constant small liquid disturbance where a stream strikes.
+      float ringR = 0.04 + opAge * 1.15;
+      float ringEnv = exp(-pow((opR - ringR) / 0.055, 2.0)) * (1.0 - smoothstep(0.0, 0.62, opAge)) * smoothstep(0.008, 0.04, opAge);
+      float ringSlope = sin((opR - ringR) * 54.0) * ringEnv * 0.32;
+      float streamEnv = (1.0 - smoothstep(0.04, 0.11, opAge)) * exp(-opR * opR * 15.0);
+      float streamSlope = sin(opR * 44.0 - opWorldTime * 22.0) * streamEnv * 0.26;
+      opTilt += radDir * (ringSlope + streamSlope) * cover;
+    }
+    // Thin translucent wet edge across outer ~10% of radius, transitioning to a solid near-opaque pool interior.
+    float opPourEdge = smoothstep(0.0, 0.10, depthNorm);
+    float alpha = cover * mix(0.45, 0.998, opPourEdge);
+    opA = vec4(1.0, 1.0, 1.0, alpha);
+  } else {
+    vec2 q = opP * 2.0 - 1.0;
+    // No two stains quite match: each is pulled a little out of shape its own way.
+    q += vec2(
+      sin(q.y * 7.0 + seed) + 0.5 * sin(q.y * 17.0 - seed * 1.7),
+      sin(q.x * 8.0 - seed * 0.7) + 0.5 * sin(q.x * 19.0 + seed * 1.3)
+    ) * 0.012;
+    opP = q * 0.5 + 0.5;
+    vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
+    vec2 uvADx = dFdx(uvA);
+    vec2 uvADy = dFdy(uvA);
+    if (opP.x < 0.0 || opP.y < 0.0 || opP.x > 1.0 || opP.y > 1.0) discard;
+    vec4 a = textureGrad(opDecalA, uvA, uvADx, uvADy);
+    float field = a.a;
+    float aa = max(fwidth(field) * 0.75, 0.003);
+    float th = 0.32 + 0.4 * fract(vOpDecal.x);
+    // A pool spreads from where it started to its outline, fast and then slowly, and keeps creeping.
+    if (opKind > 2.5) th = mix(0.97, th, 1.0 - exp(-opAge * 0.55)) - min(opAge * 0.0006, 0.03);
+    if (near <= 0.0 && field + 0.5 * aa <= th && a.g * 0.42 < 0.004) discard;
+    // Detail at real size, whatever the stain's: one tile is 20 cm.
+    vec3 det = near > 0.0 ? opDetailGrad(m, dmx, dmy) : vec3(0.0);
+    // The floor's grain breaks the outline.
+    th += (det.g - 0.5) * 0.09 * near;
+    float cover = clamp((field - th) / aa + 0.5, 0.0, 1.0);
+    float inside = field - th;
+    float lipW = vOpDecal.w;
+    opThick = max(a.r * smoothstep(0.0, lipW * 1.6, inside), 0.04) * cover;
+    // The mist round it: specks at real size, more of them where the haze is dense, a faint film far away.
+    float haze = a.g * (1.0 - cover);
+    float speck = near > 0.0 ? smoothstep(-0.05, 0.08, det.b - (1.0 - haze * 0.92)) : 0.0;
+    float hazeA = mix(haze * 0.42, speck * 0.85 + haze * 0.12, near);
+    float alpha = max(cover * mix(0.8, 0.985, smoothstep(0.0, 0.5, opThick)), hazeA);
+    if (alpha < 0.004) discard;
+    opThick = max(opThick, 0.1 * step(cover, 0.5));
+    opLip = cover * (1.0 - smoothstep(0.0, lipW, inside));
+    opRim = cover * (1.0 - smoothstep(0.0, min(lipW * 5.0, 0.45), inside));
+    opCrack = det.r * near;
+    if (opLip > 0.0) {
+      vec2 n2 = (textureGrad(opDecalS, uvA, uvADx, uvADy).xy * 2.0 - 1.0) / vOpSize;
+      float nl = length(n2);
+      // A small drop's lip is slight; a pool's stands up.
+      opTilt = nl > 1e-4 ? n2 / nl * pow(opLip, 1.3) * 0.46 * clamp(min(vOpSize.x, vOpSize.y) * 2.2, 0.3, 1.0) : vec2(0.0);
+    }
+    opA = vec4(1.0, 1.0, 1.0, alpha);
   }
-  opA = vec4(1.0, 1.0, 1.0, alpha);
 } else {
   vec2 uvA = vOpRect.xy + opP * vOpRect.zw;
   vec2 uvADx = dFdx(uvA);
@@ -294,15 +336,19 @@ if (opBlood) {
   // bright where it is thin, glossy, with a lip that stands up. Dry: flat and matt, dark at the rim, a paler middle
   // that cracks.
   opDry = smoothstep(0.3, 1.0, opAge / (5.0 + 85.0 * opThick * opThick));
+  // Deep dark blood red: darker toward the thick centre (~0.10, 0.004, 0.006), slightly brighter near the edge (~0.20, 0.010, 0.012),
+  // with a thin brighter crimson meniscus rim via lipOf; never washed out to pink or salmon.
+  vec3 pourMid = mix(vec3(0.20, 0.010, 0.012), vec3(0.095, 0.0038, 0.0055), smoothstep(0.56, 0.94, opThick));
+  vec3 pourRim = vec3(0.25, 0.011, 0.013);
   vec3 wetC = opIsPourPool
-    ? mix(vec3(0.20, 0.004, 0.005), vec3(0.095, 0.002, 0.003), smoothstep(0.06, 0.52, opThick))
+    ? mix(pourMid, pourRim, smoothstep(0.15, 0.85, opLip))
     : mix(OP_THIN, OP_THICK, smoothstep(0.08, 0.8, opThick));
   vec3 dryC = mix(OP_DRY_MID, OP_DRY_RIM, max(max(opLip, opRim * 0.85), 1.0 - smoothstep(0.12, 0.5, opThick)));
   dryC *= 1.0 - 0.6 * opCrack * smoothstep(0.45, 0.8, opThick);
   opTint = mix(wetC, dryC, opDry);
   opTilt *= 1.0 - 0.85 * opDry;
   opRough = opIsPourPool
-    ? mix(mix(0.10, 0.035, smoothstep(0.06, 0.38, opThick)), 0.82, opDry)
+    ? mix(mix(0.16, 0.115, smoothstep(0.08, 0.50, opThick)), 0.82, opDry)
     : mix(mix(0.34, 0.1, smoothstep(0.1, 0.7, opThick)), 0.82, opDry);
 }
 diffuseColor = vec4(opBlood ? vec3(1.0) : opA.rgb, opA.a);
@@ -320,22 +366,26 @@ if (opBlood) {
   reflectedLight.directDiffuse = vec3(0.0);
   // Under a hard light blood goes a deeper red, not pink: its brightness levels off.
   reflectedLight.indirectDiffuse = opTint * (opLight * 2.0 / (1.0 + opLight * 0.9));
-  // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not
-  // the sheen, while cohesive liquid pour pools hold a mirror-glossy center when wet without washing crimson to grey,
-  // and keep indirect sky sheen off the grazing rim so only directional light highlights the raised meniscus.
-  reflectedLight.indirectSpecular *= opIsPourPool
-    ? mix(0.32, 0.56, (1.0 - opDry) * (1.0 - opLip * 0.70))
-    : 0.4;
   // Under a weapon light the floor under a stain is many times white, and the fifth of it that thin blood lets through
   // was enough to wash the stain to pink, and a dried one nearly away (the fit pass's night check). Blood is a filter
   // over what it lies on, not a veil: the harder the light, the less of the floor comes through unreddened. Where there
   // is blood at all, that is; the mist round a stain stays mist.
   float opHard = opLight * 1.6 / (1.0 + opLight * 1.6);
   diffuseColor.a += (1.0 - diffuseColor.a) * smoothstep(0.5, 0.78, diffuseColor.a) * opHard;
-  // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
-  reflectedLight.directSpecular /= 1.0 + opLight * (opIsPourPool ? 0.30 : 0.7);
   if (opIsPourPool) {
-    reflectedLight.directSpecular *= mix(1.35, 2.60, opLip * (1.0 - opDry));
+    // Wet cohesive pour pool: deep dark crimson body with a clear, broad mirror-like glossy sheen and
+    // directional sky/light reflection across angled surfaces, soft-capped below bloom, drying matte with opDry.
+    float opPourWet = 1.0 - opDry;
+    float opNV = saturate(dot(geometryNormal, geometryViewDir));
+    float opPourSheen = pow(1.0 - opNV, 2.0);
+    reflectedLight.indirectSpecular *= mix(0.28, mix(0.32, 2.3, smoothstep(0.03, 0.30, opPourSheen)), opPourWet);
+    vec3 opPourSpec = reflectedLight.directSpecular * mix(1.0, mix(2.6, 3.6, max(opLip, opPourSheen * 0.8)), opPourWet);
+    reflectedLight.directSpecular = opPourSpec / (1.0 + max(opPourSpec - vec3(0.45), vec3(0.0)) * 1.15 + opLight * 0.20);
+  } else {
+    // A wet floor mirrors the whole sky at a low angle and blood would go pale with it: ordinary stains keep glints, not the sheen.
+    reflectedLight.indirectSpecular *= 0.4;
+    // And every drop's raised lip faces a light held at the eye, so each was ringed in white: the glint levels off too.
+    reflectedLight.directSpecular /= 1.0 + opLight * 0.7;
   }
 }
 `;

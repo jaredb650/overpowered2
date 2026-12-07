@@ -436,29 +436,29 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
   /** The speed gore will throw at: the launch held to its cap. */
   const thrown = (k: { velocity: THREE.Vector3; maxThrow: number | undefined }): number => Math.min(k.velocity.length(), k.maxThrow ?? Infinity);
 
-  it('on a standing trooper: comically hard, about 60 m/s (58 to 62), mostly flat along the kick, the strongest throw of any kick by far', () => {
+  it('on a standing trooper: comically hard, about 150 m/s (145 to 155), mostly flat along the kick, the strongest throw of any kick by far', () => {
     const w = world();
     w.manager.applyDamage(w.spawn(), hit('flyingKnee', kneeDir, FLYING_KNEE.force));
     w.manager.applyDamage(w.spawn('trooper', -2.5), hit('sideKick', new THREE.Vector3(0, 0, -1), FLYING_SIDE_KICK.force));
     w.manager.applyDamage(w.spawn('trooper', -3), hit('kickKnee', new THREE.Vector3(0, 1, -0.3), GROUND_KNEE.force));
     const [knee, side, ground] = w.knocks as [typeof w.knocks[0], typeof w.knocks[0], typeof w.knocks[0]];
-    // 60.3 m/s (owner, 2026-12-06: "60 meters per second"; was 43.4, earlier 23.8).
-    expect(thrown(knee)).toBeGreaterThanOrEqual(58);
-    expect(thrown(knee)).toBeLessThanOrEqual(62 + 1e-6);
+    // 150 m/s (owner, 2026-12-06: "150 meters per second"; was 60.3, earlier 43.4 / 23.8).
+    expect(thrown(knee)).toBeGreaterThanOrEqual(145);
+    expect(thrown(knee)).toBeLessThanOrEqual(155 + 1e-6);
     expect(knee.maxThrow).toBe(FLYING_KNEE.throwCap);
-    // Backward along the kick (-z here), with a little lift (same small ratio as before).
-    expect(-knee.velocity.z).toBeGreaterThan(5 * knee.velocity.y);
-    expect(knee.velocity.y).toBeGreaterThan(0.5);
-    expect(knee.velocity.y).toBeLessThan(3.5);
+    // Backward along the kick (-z here), with a little lift (flat launch arc).
+    expect(-knee.velocity.z).toBeGreaterThan(15 * knee.velocity.y);
+    expect(knee.velocity.y).toBeGreaterThan(1.0);
+    expect(knee.velocity.y).toBeLessThan(10.0);
     // The blow on his chest is mostly flat too.
     expect(flat(knee.impulse!)).toBeGreaterThan(2 * Math.abs(knee.impulse!.y));
-    // Far further than the side kick: ~3.6 times.
-    expect(thrown(knee)).toBeGreaterThan(3.4 * thrown(side));
+    // Far further than the side kick: ~9 times.
+    expect(thrown(knee)).toBeGreaterThan(8 * thrown(side));
     // The ground knee is unchanged: it still pops him up (the combo set-up).
     expect(ground.velocity.y).toBeGreaterThan(2 * flat(ground.velocity));
   });
 
-  it('a killing flying knee throws the corpse the same: flat, about 60 m/s, under its own cap', () => {
+  it('a killing flying knee throws the corpse the same: flat, about 150 m/s, under its own cap', () => {
     const w = world();
     const e = w.spawn();
     e.health = 1;
@@ -466,9 +466,9 @@ describe('the flying knee blasts a man BACKWARD (owner, 2026-12-05)', () => {
     const r = w.ragdolls.find(o => o.throw)!;
     expect(r).toBeDefined();
     expect(r.maxThrow).toBe(FLYING_KNEE.throwCap);
-    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeGreaterThanOrEqual(58);
-    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeLessThanOrEqual(62 + 1e-6);
-    expect(flat(r.throw!)).toBeGreaterThan(5 * r.throw!.y);
+    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeGreaterThanOrEqual(145);
+    expect(Math.min(r.throw!.length(), r.maxThrow!)).toBeLessThanOrEqual(155 + 1e-6);
+    expect(flat(r.throw!)).toBeGreaterThan(15 * r.throw!.y);
   });
 
   it('a body on the floor is thrown by its row of the dead-body table: 32 m/s, lifted 0.12', () => {

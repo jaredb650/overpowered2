@@ -211,26 +211,44 @@ untouched. They should rip apart as they fly." Branch `kick/kill-gore`.
   wall): `< 12 m/s` splatter only; `12–28 m/s` one extra wound (45 % head burst if head intact, else 1 limb preferring the wall
   side); `>= 28 m/s` head burst if intact plus 1–2 limbs, or 15 % waist split (`abdomen` sever) instead of limbs. `KickFlight`
   no longer holds such a body to the wall (`splatsOnWall`); non-lethal wall splats on live men are unchanged.
-- **The flying knee** throws a trooper at **60.3 m/s** (was 43.4, earlier 23.8): `FLYING_KNEE.throw` 43 away (was 31), 2.2 up
-  (was 1.6), cap `throwCap` 62 (was 45), 2.3 times the next hardest (the dash kick's 26). In the air the same (gore's `fling`
-  passes `throwCap` 62 where gore's usual is 30). A body on the floor: `corpse.throws.flyingKnee` 32. **Hit-stop** raised to
-  0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10). **Impact boom:** every
-  flying-knee hit (kill or not) layers the `kneeBoom` refracting pressure shockwave (`fx/recipes/explosions.ts`, 0 → 4.5 m
-  across in 0.12 s ease-out, fading by 0.25 s, plus 2 floor dust rings within 1.2 m of the floor) on top of `kickBurst`,
+- **The flying knee** throws a trooper at **150 m/s** (measured **151.7 m/s** on the Proving Ground runway, flying **323–385 m**;
+  was 60.3, earlier 43.4 / 23.8): `FLYING_KNEE.throw` 107 away (was 43), 4.5 up (was 2.2), cap `throwCap` 152 (was 62), clamped
+  cleanly in `spartaKick` and `fling` on both standing and airborne targets. A body on the floor: `corpse.throws.flyingKnee` 32.
+  **Lethality & first hard impact in Endless Humans (rounds 1–10):** `FLYING_KNEE.damage` is **150** (was 65); a non-boss flying
+  knee shatters struck chest/body plates with full damage through (`enemies/damage.ts`), and `flyingKnee` is treated as blunt
+  trauma in `enemies/wounds/index.ts` `read()` (no random penetrating heart instakill / lung mortal timer, and fatal `flyingKnee`
+  or `wallSplat` hits kill outright instead of clamping to 5% HP `mortal`). On the **first hard contact** of a flying-knee
+  launch against ANY `CG.World` surface (**wall, ground/floor, static prop/crate, or vehicle hull**), `KickFlight` watches up to
+  `impactWatch = 3.0 s` / `splatMaxFlown = 300 m` (casting along 3D velocity plus a shallow downward ground-slam probe), deals
+  speed-scaled `kneeImpactDamage(speed, enemy)` (`clamp(30 + (speed - 7) * 1.25, 30, 215)` for regular humans; `pierces`
+  non-boss armour, `bossHit`-filtered on bosses) via `source: 'wallSplat'` (replicating to co-op guests through existing
+  `hit`/`kill` and `ksplat` events; `KickKills` also detects `>= 40 m/s` ground slams on already-dead flying corpses and adapts
+  splatter decals for flat floors), shows `'WALL SPLAT'` or `'GROUND SLAM'`, and stops the flight trail. **Brute scaling:** for
+  non-boss Brutes (`id === 'brute'`), both the flying knee (`bruteKneeShare = 0.45`, speed-scale clamped `<= 1.06`) and first
+  hard impact (`bruteImpactShare = 0.46`, full at `>= 55 m/s`) scale relative to `e.maxHealth` across all rounds 1–10 so a
+  full-health Brute barely survives both with ~9% HP left (5–15% sliver), while a Brute already below ~85–90% HP (e.g. slashed
+  twice or chipped) dies on impact. Over the full Endless Humans rounds 1–10 non-boss HP+armour table (`weapons/melee/knee150.test.ts`,
+  1,700 real `EnemyManager` + `Outpost` spawns): the knee ALONE kills **52.4%** (target 45–55%), knee PLUS first hard impact
+  kills **90.0%** (target 85–93%: 100% of trooper, gunner, sniper, rocketeer, and clean-hit riot, 86.3% of wardens), leaving
+  **10.0%** (target 7–15%, full-health Brutes on a ~9% sliver and top late-round Elite Wardens) surviving both; bosses
+  (`juggernaut`) go through `bossHit()` and keep full boss plate soak / `MAX_HIT_SHARE` so they are never instakilled. **Hit-stop** stays 0.12 s on hit and 0.16 s on kill (single player only; `GROUND_KNEE` keeps its own 0.08 / 0.10).
+  **Impact boom:** every flying-knee hit (kill or not) layers the `kneeBoom` refracting pressure shockwave (`fx/recipes/explosions.ts`,
+  0 → 4.5 m across in 0.12 s ease-out, fading by 0.25 s, plus 2 floor dust rings within 1.2 m of the floor) on top of `kickBurst`,
   plays `knee_land` (plus `knee_land_kill` on lethal hits) layered over `kick_hit` and `hit_punch`, and pulses local screen
   exposure +40% with a cool-white tint (20 ms rise, 30 ms hold, 90 ms fade; skipped when `reduceFlashes` is on). In co-op,
-  `melee:fx` `kickBurst` carries `y = 1` (with `KICK_BURST_SPEED_MAX` raised to 80) so teammates see `kneeBoom` and hear
-  positional `knee_land` without the local screen flash. **Flight trail** (`fx/recipes/kneeTrail.ts`, `fx.kneeTrail` /
-  `fx.kneeTrailStop`; see `docs/notes/fx.md`, "The flying-knee flight trail"): every flying-knee launch (lethal or not)
-  trails a cold off-white/pale-blue condensation streak (0.36 m at the body widening to 0.58 m as it softens over 0.85 s),
-  faint perpendicular sonic shock rings (peak opacity 0.28, 0.4 → 1.6 m in 0.20 s, every 3.5 m above 30 m/s, max 5) paired
-  with air refraction, and tiny low-opacity smoke wisps (peak opacity 0.22, ~0.11–0.25 m, ~1 s). Waits through the 1%
-  slow-mo hold (starts immediately in co-op where there is no hold), follows the pelvis/torso (or severed torso on a waist
-  split) on world time, and stops emitting under 10 m/s, on wall splat, or after 1.5 s; already-drawn trail fades naturally.
-  Co-op guests drive it cosmetically from the existing `hit`/`kill` (`source === 'flyingKnee'`) and `ksplat`/`wallSplat`
-  events with zero new network messages. **Ragdolls sweep at speed** (`rag.ts` `CCD_ON` 18 m/s, off under
-  `CCD_OFF` 9): Rapier CCD on every part of a chain shoved or flung that fast, so a body at 60 m/s meets the wall and splats
-  instead of passing through it.
+  `melee:fx` `kickBurst` carries `y = 1` (with `KICK_BURST_SPEED_MAX` raised to 200 in `net/world/remoteFire.ts`) so teammates see
+  the 150 m/s launch, `kneeBoom`, and positional `knee_land` without the local screen flash. **Flight trail**
+  (`fx/recipes/kneeTrail.ts`, `fx.kneeTrail` / `fx.kneeTrailStop`; see `docs/notes/fx.md`, "The flying-knee flight trail"): rebuilt
+  around the long-barrel supersonic round look (`SUPERSONIC.scoutLong` in `fx/recipes/supersonic.ts`) scaled to a ~0.3–0.5 m
+  body at 150 m/s — body-riding flickering `LineLayer.bolt` + hot nose following his actual curved path, chained `VaporLayer`
+  torn air wake, `ShimmerLayer.tube` air bending, plus subtle speed-spaced sonic rings (`kneeRingSpacing(speed) = max(3.5, speed * 0.11)`,
+  ~16.5 m apart at 150 m/s) and tiny smoke wisps (~3/m). Waits through the 1% slow-mo hold (starts immediately in co-op), follows
+  the pelvis/torso (or severed torso on a waist split) on world time, and stops emitting under 10 m/s, on first hard impact, or
+  after 1.5 s; already-emitted wake fades naturally. Co-op guests drive it cosmetically from the existing `hit`/`kill`
+  (`source === 'flyingKnee'`) and `ksplat`/`wallSplat` events with zero new network messages. **Ragdolls sweep at speed** (`rag.ts`
+  `CCD_ON` 18 m/s, off under `CCD_OFF` 9): Rapier CCD is now enabled on every part in `Rag.create()` for fast-seeded knockdowns/limbs,
+  in `Rag.shove()`, and in `GoreSystem.carry()` on fast `holdPart` releases, so a 150 m/s body hits and wall-splats on a 0.3 m
+  thin wall without tunnelling (verified in `weapons/melee/knee150.test.ts`).
 - **The flying side kick's free launch** bursts and brakes (owner: "travels too far ... it should accelerate you way harder"):
   the press puts you at clamp(fwd + 14, 34, max(42, fwd)) m/s (was clamp(fwd + 10, 23, 30): 1.48 times), held for 0.05 s, then
   eased at 30/s toward the dive kick's lurch for the same run-up (`diveLurch`: max(fwd + 8.5, 16.5)) x `cruise` 1.0, never under

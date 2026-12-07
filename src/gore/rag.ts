@@ -649,6 +649,7 @@ export class Rag {
     const solverGroups = SOLVER_GROUPS;
     const collisionGroups = groups(build.membership, build.collidesWith);
 
+    let fastSeed = false;
     for (const part of this.parts) {
       const i = part.bone;
       const seed = seeds ? i * SEED_STRIDE : -1;
@@ -722,6 +723,7 @@ export class Rag {
         _vec.x = seeds[seed]! + _c.x;
         _vec.y = seeds[seed + 1]! + _c.y;
         _vec.z = seeds[seed + 2]! + _c.z;
+        if (_vec.x * _vec.x + _vec.y * _vec.y + _vec.z * _vec.z >= CCD_ON * CCD_ON) fastSeed = true;
         part.body.setLinvel(_vec, true);
         _vec.x = wx;
         _vec.y = wy;
@@ -729,6 +731,7 @@ export class Rag {
         part.body.setAngvel(_vec, true);
       }
     }
+    if (fastSeed) this.sweep(true);
 
     // Joints between each body and the nearest body above it.
     for (const part of this.parts) {

@@ -163,11 +163,13 @@ export const FLYING_SIDE_KICK = {
 
 /**
  * Airborne + S: close-range flying knee that blasts the man BACKWARD (owner, 2026-12-05; it used to throw him straight up).
- * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "60 meters per second"): mostly flat
- * along the kick with a little lift, 60.3 m/s on a trooper (`throw` 43 away / 2.2 up x his weight x the kick's scale 1.4, up
- * to its own cap `throwCap` 62 with speed; it was 31 and 45, 43.4 m/s), 2.3 times the next hardest (the dash kick's 26). Gore
- * sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall and splats, and gibs if the knee killed him. The ground
- * knee (`GROUND_KNEE`) still pops a man up as the combo set-up.
+ * The strongest throw of any kick by a wide margin, comically hard (owner, 2026-12-06: "150 meters per second"): mostly flat
+ * along the kick with a little lift, ~150 m/s on a trooper (`throw` 107 away / 4.5 up x his weight x the kick's scale 1.4,
+ * up to its own cap `throwCap` 152 with speed; was 60.3 m/s). Tuned against Endless Humans rounds 1–10 so the knee alone kills
+ * ~50% (shattering non-boss chest plates) and the knee plus first hard impact (wall, ground, prop, or vehicle) kills ~90%,
+ * leaving ~10% of heavy late-round enemies able to survive both; bosses go through `bossHit()` and are never instakilled.
+ * Gore sweeps his body at that speed (rag.ts `CCD_ON`) so he meets a wall and splats instead of tunnelling. The ground knee
+ * (`GROUND_KNEE`) still pops a man up.
  */
 export const FLYING_KNEE = {
   /**
@@ -199,10 +201,28 @@ export const FLYING_KNEE = {
   /** Strike direction: along the kick, flat, with this much up (damage.ts throws him along it). */
   lift: 0.12,
   /** The throw of a man on his feet (`damage.ts` `KICK_THROW`): m/s away and up per unit of weight, and the topple. */
-  throw: { away: 43, up: 2.2, topple: 2.4 } as KickThrow,
+  throw: { away: 107, up: 4.5, topple: 2.4 } as KickThrow,
   /** Its own cap on the whole-body throw (m/s), far above every other kick's 14 to 26 and the juggle's 20. */
-  throwCap: 62,
-  damage: 65,
+  throwCap: 152,
+  /** Kills ~50% of non-boss Endless Humans (rounds 1–10) on the knee alone; bosses go through `bossHit()` and phase caps. */
+  damage: 150,
+  /** Maximum flight distance (m) over which a flying-knee launch can still trigger first-hard-impact damage (normal kicks: 6 m). */
+  splatMaxFlown: 300,
+  /** Flight watch duration (s) for a flying-knee launch so long open arcs still catch their first ground slam. */
+  impactWatch: 3.0,
+  /** Speed-scaled impact damage slope (HP per m/s above `KICK_RULES.splat.minSpeed`) on a flying-knee launch's first hard contact. */
+  impactDamagePer: 1.25,
+  /** Cap on flying-knee first-hard-impact damage (combined with knee `damage`, kills ~90% of Endless Humans R1–10). */
+  impactDamageMax: 215,
+  /**
+   * Relative max-HP damage shares on a non-boss Brute (`id === 'brute'`) for the flying knee and its first hard impact.
+   * Holds across rounds 1–10 so a full-health Brute barely survives both with ~10% HP (5–15%), while a Brute already
+   * below ~85% HP (e.g. slashed twice or chipped) dies from knee + impact.
+   */
+  bruteKneeShare: 0.45,
+  bruteImpactShare: 0.46,
+  /** Impact speed (m/s) at which a flying-knee Brute reaches full `bruteImpactShare` (launch speed is ~84 m/s). */
+  bruteImpactFullSpeed: 55,
   force: 300,
   hitStop: 0.12,
   killStop: 0.16,
