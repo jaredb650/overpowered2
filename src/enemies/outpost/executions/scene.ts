@@ -96,6 +96,13 @@ export interface CamKey {
    * player's own, less the framing's drop, as every scene before. After the kill it is where his aim point last was alive.
    */
   level?: number;
+  /**
+   * 0..1: how much of the framing's `drop` is given back: the player straightens up to their own height. For a scene
+   * that stands a kneeling man on his feet (the face dent's collar haul): the kneel framing leans the player down to him,
+   * and at 1 the eye is back at the player's own, so one set of keys frames a man who stood from the start and one hauled
+   * up. At 0 (the default) the framing's drop holds for the whole scene, as every scene before.
+   */
+  rise?: number;
 }
 /** The player's body moving in a scene: metres forward (toward him at the start) and right of the stand spot. */
 export interface StepKey { t: number; fwd: number; right: number; ease?: Ease; hold?: Hold }
@@ -557,6 +564,7 @@ const camPitch = (k: CamKey): number => k.pitch ?? 0;
 const camDrop = (k: CamKey): number => k.drop ?? 0;
 const camFree = (k: CamKey): number => k.free ?? 0;
 const camLevel = (k: CamKey): number => k.level ?? 0;
+const camRise = (k: CamKey): number => k.rise ?? 0;
 
 /** `sampleCamera` for a smooth scene. */
 export function sampleCameraSmooth(keys: readonly CamKey[], t: number, out: THREE.Vector3): THREE.Vector3 {
@@ -580,6 +588,15 @@ export function levelAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, 
   span(scene.camera, t, s);
   if (s.a < 0) return 0;
   const a = scene.camera[s.a]!.level ?? 0, b = scene.camera[s.b]!.level ?? 0;
+  return clamp(a + (b - a) * s.u);
+}
+
+/** How much of the framing's drop is given back (`CamKey.rise`) at `t`, 0..1, in the scene's own mode. */
+export function riseAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s: Span = _span): number {
+  if (scene.smooth) return clamp(smoothAt(scene.camera, t, camRise));
+  span(scene.camera, t, s);
+  if (s.a < 0) return 0;
+  const a = scene.camera[s.a]!.rise ?? 0, b = scene.camera[s.b]!.rise ?? 0;
   return clamp(a + (b - a) * s.u);
 }
 

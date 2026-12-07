@@ -29,7 +29,7 @@ import { markKitImpact, rayKit, raySkin } from './surface';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
-import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning } from './seize';
+import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning, type SeizeOptions } from './seize';
 import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
@@ -1556,6 +1556,52 @@ export class Gore implements GoreSystem {
       out?.set(b, _v2.clone());
     }
     return true;
+  }
+
+  /**
+   * A scripted body handed to its ragdoll mid-move (the face dent's man leaving the knee): each part takes the speed and
+   * the spin its bone had in the script (`motion`: 6 numbers a bone, world m/s then rad/s), in place of what the ragdoll
+   * was seeded with. The seed is read by stepping his animator on (`measureAnimVelocity`), which knows nothing of what a
+   * scene's hook laid over his bones: it reads the hook's whole offset as one frame's movement (up to the seed's limits,
+   * 14 m/s and 18 rad/s), not the speed the hook had him going. The speeds are his own (he is already moving so), so
+   * nothing is scaled by the fall's tempo. False when gore has no ragdoll of him.
+   */
+  handOver(char: CharacterInstance, motion: Float32Array): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || !rag.active || rag.parts.length === 0) return false;
+    for (const part of rag.parts) {
+      const o = part.bone * 6;
+      if (o + 5 >= motion.length) continue;
+      const vx = motion[o]!, vy = motion[o + 1]!, vz = motion[o + 2]!;
+      const wx = motion[o + 3]!, wy = motion[o + 4]!, wz = motion[o + 5]!;
+      if (!Number.isFinite(vx + vy + vz + wx + wy + wz)) continue;
+      // The numbers are the bone's own origin; the body is set by its centre of mass, which swings with the spin (as the
+      // ragdoll's own seeds are laid in, rag.ts `create`).
+      const com = part.body.worldCom();
+      const at = part.body.translation();
+      _v.set(wx, wy, wz);
+      _v2.set(com.x - at.x, com.y - at.y, com.z - at.z);
+      _v3.crossVectors(_v, _v2);
+      part.body.setLinvel(part.v.set(vx + _v3.x, vy + _v3.y, vz + _v3.z), true);
+      part.body.setAngvel(_v, true);
+    }
+    // In the air and on its own: no stumble to catch, nothing to brace with.
+    rag.muscle?.loseFooting('thrown');
+    rag.muscle?.dropNow();
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    body.freshAt = this.ctx.time.elapsed;
+    return true;
+  }
+
+  /** Starts a seizure on a dead man's ragdoll on purpose (an execution's man convulsing once he is down on his back). */
+  seizeBody(char: CharacterInstance, options: SeizeOptions): boolean {
+    if (isMachine(char)) return false;
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || !rag.active || !rag.muscle) return false;
+    return rag.muscle.startSeize(options);
   }
 
   centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {

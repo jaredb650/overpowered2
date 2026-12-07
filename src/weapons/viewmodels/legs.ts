@@ -190,8 +190,11 @@ export class Legs {
    * A knee in the middle of the screen at arm's length is further from the screen's bottom edge than a thigh is long, so
    * the thigh is drawn `EXEC_THIGH` times its length (it is seen end-on, where its length cannot be judged): its hip end
    * is then well under the edge wherever the knee is.
+   *
+   * `straight`: the straight knee of a clinch (the face dent's), which lands low in the picture under a head pulled down
+   * to it: the leg comes up the middle, the shin folded back under the thigh.
    */
-  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive = 1): void {
+  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive = 1, straight = false): void {
     this.execOverride = true;
     this.root.visible = true;
     this.root.position.set(0, 0, 0);
@@ -203,8 +206,17 @@ export class Legs {
     // comes in from the lower right, half turned to the camera, so its knee and the pad on it are seen from the side.
     // At full drive the knee is the point of a wide "A": the thigh up to it from the lower right, the shin down from it to
     // the lower left. That outline is what says "knee" (a tight fold seen from behind was one dark bar).
-    _d.set(-0.4 - 0.02 * s, 0.25 + 0.47 * s, -0.88 + 0.33 * s).normalize();
-    _toe.set(0.05 - 0.41 * s, -0.98 + 0.06 * s, 0.1).normalize();
+    if (straight) {
+      // A straight knee thrown from a clinch (`straight`), seen from over it: the thigh comes up the middle of the picture
+      // from under its bottom edge, a hand's width right of centre, and runs away and up to the knee; the shin is folded
+      // back under it, the heel pulled up to the buttock, so the leg is a narrow hairpin with the knee as its point and
+      // the shin going back down out of the picture beside the thigh.
+      _d.set(-0.13 - 0.03 * s, 0.34 + 0.34 * s, -0.93 + 0.22 * s).normalize();
+      _toe.set(-0.1 - 0.06 * s, -0.97, 0.2 - 0.26 * s).normalize();
+    } else {
+      _d.set(-0.4 - 0.02 * s, 0.25 + 0.47 * s, -0.88 + 0.33 * s).normalize();
+      _toe.set(0.05 - 0.41 * s, -0.98 + 0.06 * s, 0.1).normalize();
+    }
     // The knee joint a pad's depth behind the kneecap; the hip and ankle a thigh and a shin from it.
     _k.copy(kneecapView);
     _h.copy(_k).addScaledVector(_d, -THIGH);
@@ -215,7 +227,8 @@ export class Legs {
     _pole.addScaledVector(_x, -_pole.dot(_x));
     if (_pole.lengthSq() < 1e-8) _pole.set(0, 0.3, -0.95);
     // Toes pointed down and back, as a struck knee carries them.
-    _toe.set(0.03 - 0.2 * s, -0.9, 0.44);
+    if (straight) _toe.set(-0.04, -0.86, 0.5);
+    else _toe.set(0.03 - 0.2 * s, -0.9, 0.44);
     this.place(this.legs[1]!, _h, _a, _pole, _toe);
     // The shin's front faces away from the thigh. `place` gives both pieces one "up", which is right for a leg bent a
     // little; with the heel pulled up under the thigh (a fold past a right angle) it put the knee pad on the calf.

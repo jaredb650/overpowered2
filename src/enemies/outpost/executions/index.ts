@@ -53,7 +53,7 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import {
-  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
+  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
@@ -1492,10 +1492,12 @@ export class Executions {
       else run.aimPoint.copy(_b);
     }
     const lvl = levelAt(sc, t, _span);
+    // A key's `rise` gives the framing's drop back (a kneeling man stood on his feet: the player straightens up).
+    const drop = fr.drop * (1 - riseAt(sc, t, _span));
     if (lvl > 0) {
-      const own = eye.y - fr.drop * k;
+      const own = eye.y - drop * k;
       eye.y = own + (run.aimPoint.y - own) * lvl * k - _cam.z * k;
-    } else eye.y -= (fr.drop + _cam.z) * k;
+    } else eye.y -= (drop + _cam.z) * k;
     let aimYaw: number, aimPitch: number;
     if (!run.killed) {
       _b.subVectors(run.aimPoint, eye);

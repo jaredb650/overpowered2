@@ -646,8 +646,8 @@ export class Rig implements ViewmodelRig {
     this.legs.setAim(metres);
   }
 
-  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number): void {
-    this.legs.poseExecKnee(kneecapView, outKneecapView, drive);
+  poseExecKnee(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number, straight?: boolean): void {
+    this.legs.poseExecKnee(kneecapView, outKneecapView, drive, straight);
   }
 
   clearExecLeg(): void {

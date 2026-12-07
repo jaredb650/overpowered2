@@ -35,7 +35,7 @@ import { Kit } from '../../../weapons/viewmodels/kit/kit';
 import type { VmMaterials } from '../../../weapons/viewmodels/kit/materials';
 import { SHOULDER_L, SHOULDER_R } from '../../../weapons/viewmodels/rig';
 import {
-  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
+  GLIDE, GLIDE_TAKEDOWN, REACH, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepsAt, topOf, victimPoint,
   type Body, type CutWindow, type ExecScene, type HandKey, type KatanaGrip, type KatanaTurn, type PropId, type SceneApi, type Span, type V3,
   type VictimPoint,
 } from './scene';
@@ -451,8 +451,9 @@ export function armCheck(
       else aimPoint.copy(_a);
     }
     const lvl = levelAt(scene, t);
-    const own = EYE - framing.drop * k;
-    eye.set(step.z, lvl > 0 ? own + (aimPoint.y - own) * lvl * k - cam.z * k : EYE - (framing.drop + cam.z) * k, -step.x);
+    const drop = framing.drop * (1 - riseAt(scene, t));
+    const own = EYE - drop * k;
+    eye.set(step.z, lvl > 0 ? own + (aimPoint.y - own) * lvl * k - cam.z * k : EYE - (drop + cam.z) * k, -step.x);
     if (!ragdolled || (scene.steps && scene.steps.length > 0)) {
       _a.subVectors(aimPoint, eye);
       aim.yaw = Math.atan2(-_a.x, -_a.z);
