@@ -3,7 +3,7 @@ import type { DecalSystem } from '../core/contracts';
 import type { Landing } from './layers/blood';
 import type { SplatHow } from '../render/decalSheet';
 
-const CAP = 192;
+const CAP = 256;
 
 /** Decal size against a strand's half width. The blot fills about a third of its quad. */
 export const STAIN_SCALE = 22;

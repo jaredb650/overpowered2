@@ -182,6 +182,12 @@ export function slash(
 ): void {
   const f = SLASHES[kind];
   _p.crossVectors(normal, startDir).normalize();
+  // Under extreme slow-mo (0.01x Knee Flurry), run slash arcs on real wall time so each fast swing
+  // flashes and fades cleanly instead of stacking 8 additive crescents into a white glare at release.
+  if (core.ctx.time.scale <= 0.1) {
+    core.realSlashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.realNow, f.life * 0.65, f.sheet, f.wipe, f.edge);
+    return;
+  }
   core.slashes.add(centre, startDir, _p, radius, arcRadians, f.color, f.width, core.now, f.life, f.sheet, f.wipe, f.edge);
 }
 

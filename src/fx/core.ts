@@ -19,6 +19,7 @@ import { SmokeLayer } from './layers/smoke';
 import { StreakLayer } from './layers/streaks';
 import { VaporLayer } from './layers/vapor';
 import { KNEE_VAPOR_HOSE } from './recipes/kneeTrail';
+import { FlurryStainBudget } from './flurryStains';
 import { StainQueue } from './stains';
 
 /**
@@ -72,7 +73,11 @@ export class FxCore {
   readonly vapor: VaporLayer;
   readonly arcs: ArcLayer;
   readonly slashes: SlashLayer;
+  /** Real-time sword crescents during 0.01x Knee Flurry so fast swings fade cleanly instead of stacking at release. */
+  readonly realSlashes: SlashLayer;
   readonly lens: LensLayer | null;
+  /** Active Knee Flurry shared floor-stain budget across path streaks, airborne drops, and piece landings. */
+  flurryStains: FlurryStainBudget | null = null;
   readonly shimmer: ShimmerLayer;
   /** The travelling walls of pressure waves (a thermobaric rocket, a fuel-air bomb). */
   readonly walls: ShockWallLayer;
@@ -137,6 +142,7 @@ export class FxCore {
     this.vapor = new VaporLayer(scene, u);
     this.arcs = new ArcLayer(scene, u);
     this.slashes = new SlashLayer(scene, u);
+    this.realSlashes = new SlashLayer(scene, { ...u, uTime: u.uTimeReal }, 24);
     this.shimmer = new ShimmerLayer(scene, u);
     this.walls = new ShockWallLayer(scene, u);
     this.realWalls = new ShockWallLayer(scene, { ...u, uTime: u.uTimeReal }, 6);
@@ -257,6 +263,7 @@ export class FxCore {
     this.vapor.ring.warm();
     this.arcs.ring.warm();
     this.slashes.ring.warm();
+    this.realSlashes.ring.warm();
     this.shimmer.warm();
     this.walls.ring.warm();
     this.realWalls.ring.warm();
@@ -315,6 +322,7 @@ export class FxCore {
     this.vapor.sync(now);
     this.arcs.sync(now);
     this.slashes.sync(now);
+    this.realSlashes.sync(this.realNow);
     this.shimmer.sync(now, cam);
     this.walls.sync(now);
     this.realWalls.sync(this.realNow);
@@ -345,6 +353,13 @@ export class FxCore {
     }
   }
 
+  /** Starts a fresh shared floor-stain budget for one Knee Flurry release. */
+  beginFlurryStains(origin: THREE.Vector3, pieceCount: number): FlurryStainBudget {
+    const budget = new FlurryStainBudget(origin.x, origin.z, pieceCount);
+    this.flurryStains = budget;
+    return budget;
+  }
+
   /** Puts down every stain whose drop arrived this frame. */
   runStains(): void {
     this.stains.run(this.bloodNow, this.ctx.render.decals);
@@ -363,6 +378,7 @@ export class FxCore {
     this.chips.clear();
     this.blood.ring.clear();
     this.stains.clear();
+    this.flurryStains = null;
     this.streaks.ring.clear();
     this.smoke.ring.clear();
     this.puffs.ring.clear();
@@ -379,6 +395,7 @@ export class FxCore {
     this.vapor.ring.clear();
     this.arcs.ring.clear();
     this.slashes.ring.clear();
+    this.realSlashes.ring.clear();
     this.shimmer.clear();
     this.walls.ring.clear();
     this.realWalls.ring.clear();

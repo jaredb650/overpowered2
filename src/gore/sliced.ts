@@ -444,6 +444,9 @@ export class Half implements BurningPiece {
   cutFace = false;
   sinking = -1;
   pooled = false;
+  /** True for organic pieces released by a Knee Flurry so their first floor hit leaves a splash + growing pool. */
+  flurryPiece = false;
+  flurryLanded = false;
   born = 0;
   /** A trunk piece's geometry belongs to its archetype's kit, so it is never disposed with the piece. */
   shared = false;
@@ -3209,6 +3212,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     const { R } = this.ctx.physics;
     const t = SliceTuning;
     const spurts = held.stumps >= live.length ? null : new Set(live.slice().sort((a, b) => boxVolume(b.side) - boxVolume(a.side)).slice(0, held.stumps));
+    if (held.carryVelocity && held.fxKind === 'blood') {
+      this.ctx.fx.beginFlurryStains?.(held.center, live.length);
+    }
     for (let i = 0; i < live.length; i++) {
       const h = live[i]!;
       if (held.wantRag && held.totalBoneWeight && t.ragdoll && this.ragCount < t.maxRagHalves) {
@@ -3263,6 +3269,8 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
       if (held.carryVelocity && held.fxKind === 'blood' && !h.dry && h.vapor < 0) {
+        h.flurryPiece = true;
+        h.flurryLanded = false;
         const trailSecs = held.trailSeconds > 0 ? held.trailSeconds : 1.0;
         if (!h.emitter) {
           h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'flurryBloodTrail', h.side.capCenter, trailSecs) ?? null;
@@ -5002,6 +5010,10 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         if (!h.scrap && h.rag.thudVector > 0.8) {
           h.nextThud = this.impacts.land('body', h.rag.thudVector * heard, h.rag.massSpeed * heard, h.p, h.nextThud);
         }
+        if (h.flurryPiece && !h.flurryLanded && h.age >= 0.04) {
+          const rv = h.rag.parts.length > 0 ? h.rag.parts[0]!.v : h.v;
+          this.checkFlurryLanding(h, rv, h.rag.thudVector);
+        }
         h.age += dt;
         if (h.rag.calm > t.ragSettle || h.age > t.maxRagSimTime) this.freeze(h);
         continue;
@@ -5057,7 +5069,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         body.enableCcd(false);
         h.ccd = false;
       }
-      if (!h.scrap) h.nextThud = this.impacts.land('body', (h.speed - speed) * heard, h.speed * heard, h.p, h.nextThud);
+      const speedDrop = h.speed - speed;
+      if (!h.scrap) h.nextThud = this.impacts.land('body', speedDrop * heard, h.speed * heard, h.p, h.nextThud);
+      if (h.flurryPiece && !h.flurryLanded && h.releaseAt === 0 && h.age >= 0.04) {
+        this.checkFlurryLanding(h, h.v, speedDrop);
+      }
       h.speed = speed;
       // From its torn face, which is where a piece of a trunk bleeds.
       if (h.ribbon) {
@@ -5077,6 +5093,20 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (h.vapor < 0 && h.ragAt === 0 && (h.calm > t.settle || h.age > t.maxSimTime) && (!h.peel || h.age > t.maxSimTime || this.peelCalm(h.peel, t.settle))) this.freeze(h);
     }
     this.seamBleed.update(dt);
+  }
+
+  /** Fires a floor splash and growing blood pool on the first ground contact of a flying Knee Flurry piece. */
+  private checkFlurryLanding(h: Half, vel: THREE.Vector3, speedDrop: number): void {
+    const gh = this.ctx.world?.nav?.groundHeight?.(h.p.x, h.p.y + 0.25, h.p.z);
+    const floorY = gh !== undefined && Number.isFinite(gh) ? gh : 0;
+    if (h.p.y > floorY + 0.45) return;
+    if (speedDrop <= 1.5 && vel.y <= -1.0 && h.p.y > floorY + 0.26) return;
+    h.flurryLanded = true;
+    const allowed = this.ctx.fx.flurryPieceLand?.(h.p, vel, floorY) ?? true;
+    if (allowed && !h.pooled) {
+      h.pooled = true;
+      this.blood.pool(h.p, rand(1.0, 1.5), 2.2);
+    }
   }
 
   /** One frame of a half burning away (`SliceTuning.vapor`). True when it is ash, and should go. */

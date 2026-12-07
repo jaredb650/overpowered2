@@ -10,10 +10,12 @@ import { Weapons } from '../Weapons';
 import { MELEE } from './data';
 import { DRAW_SLASH_DURATION, DRAW_SLASH_IMPACT } from './katanaSheath';
 import { KNEE_HOLD_S, KNEE_SLOW_SCALE, KneeBeat } from './kneeBeat';
+import { FlurryStainBudget } from '../../fx/flurryStains';
 import {
   FLURRY_SPEED,
   FLURRY_SPEED_MAX,
   FLURRY_SPEED_MIN,
+  KNEE_FLURRY_DROP_STAIN_RATE,
   KNEE_FLURRY_MAX_CUTS,
   KNEE_FLURRY_POP_MAX,
   KNEE_FLURRY_POP_MIN,
@@ -23,6 +25,8 @@ import {
   KNEE_FLURRY_PUSH_MAX,
   KNEE_FLURRY_PUSH_MIN,
   KNEE_FLURRY_RETURN_DELAY_S,
+  KNEE_FLURRY_STAIN_CAP,
+  KNEE_FLURRY_STAIN_SPACING,
   KNEE_FLURRY_TRAIL_S,
   KNEE_FLURRY_TUMBLE_MAX,
   KNEE_FLURRY_TUMBLE_MIN,
@@ -229,6 +233,9 @@ function makeHarness(opts: {
   };
 
   const fxSpies: Record<string, unknown> = {
+    flurryReleasePuff: (pos: THREE.Vector3, _dir: THREE.Vector3, scale = 1) => {
+      puffs.push({ pos: pos.clone(), scale, kind: 'flurryRelease' });
+    },
     bloodPuff: (pos: THREE.Vector3, _dir: THREE.Vector3, _weight?: number, scale = 1, kind?: string) => {
       puffs.push({ pos: pos.clone(), scale, kind });
     },
@@ -698,10 +705,8 @@ describe('Katana Knee Flurry', () => {
     guard = 0;
     while (h1.weapons.kneeFlurry.active && guard++ < 150) h1.step(1 / 60);
     expect(h1.puffs).toHaveLength(1);
-    expect(h1.puffs[0]!.kind).toBe('headburst');
+    expect(h1.puffs[0]!.kind).toBe('flurryRelease');
     expect(h1.puffs[0]!.scale).toBeCloseTo(KNEE_FLURRY_PUFF_SCALE_MIN, 4);
-    expect(h1.mists).toHaveLength(1);
-    expect(h1.sprays).toHaveLength(1);
     expect(h1.plays.filter(p => p.id === 'torso_gib')).toHaveLength(1);
     expect(h1.plays.filter(p => p.id === 'blood_splash')).toHaveLength(1);
 
@@ -731,7 +736,58 @@ describe('Katana Knee Flurry', () => {
     while (hMax.weapons.kneeFlurry.active && guard++ < 150) hMax.step(1 / 60);
     expect(hMax.helds[0]!.cuts).toBeGreaterThanOrEqual(6);
     expect(hMax.puffs).toHaveLength(1);
+    expect(hMax.puffs[0]!.kind).toBe('flurryRelease');
     expect(hMax.puffs[0]!.scale).toBeGreaterThan(h1.puffs[0]!.scale);
     expect(hMax.puffs[0]!.scale).toBeLessThanOrEqual(KNEE_FLURRY_PUFF_SCALE_MAX);
+  });
+
+  it('caps a flurry at KNEE_FLURRY_STAIN_CAP (140) floor marks and spreads them across the flight path', () => {
+    expect(KNEE_FLURRY_DROP_STAIN_RATE).toBe(0.25);
+    expect(KNEE_FLURRY_STAIN_SPACING).toBe(0.8);
+    expect(KNEE_FLURRY_STAIN_CAP).toBe(140);
+
+    const pieces = 18;
+    const budget = new FlurryStainBudget(0, 0, pieces);
+    const emitters = Array.from({ length: pieces }, () => budget.registerEmitter());
+
+    // Simulate 18 pieces flying 38 m downrange, stepping every 0.8 m with heavy airborne drop emission
+    // and landing splashes/pools well past the cap.
+    for (let dist = 0.5; dist <= 38; dist += KNEE_FLURRY_STAIN_SPACING) {
+      for (let i = 0; i < pieces; i++) {
+        const lateral = (i - pieces * 0.5) * 0.15;
+        budget.tryBookPath(lateral, -dist, emitters[i]!);
+        budget.tryBookDrop(lateral, -dist);
+        budget.tryBookDrop(lateral, -dist);
+      }
+    }
+    for (let i = 0; i < pieces; i++) {
+      budget.tryBookLanding(2);
+    }
+
+    // Hard ceiling never exceeded, while actually filling cleanly into the 80..140 target window.
+    expect(budget.used).toBeLessThanOrEqual(KNEE_FLURRY_STAIN_CAP);
+    expect(budget.used).toBeGreaterThanOrEqual(100);
+
+    // Marks are distributed across ALL 5 distance bands (not all consumed in the first 5 m).
+    const bands = budget.bandTotals();
+    expect(bands).toHaveLength(5);
+    for (const count of bands) {
+      expect(count).toBeGreaterThanOrEqual(12);
+    }
+    expect(budget.landUsed).toBeGreaterThanOrEqual(16);
+  });
+
+  it('books airborne trail and release-puff drops at the 1-in-4 KNEE_FLURRY_DROP_STAIN_RATE', () => {
+    const budget = new FlurryStainBudget(0, 0, 12);
+    let booked = 0;
+    // Spread 80 airborne drops across all 5 distance bands so band quotas do not throttle before the rate test.
+    const bandDistances = [2, 8, 14, 21, 30];
+    for (let i = 0; i < 80; i++) {
+      const z = -bandDistances[i % bandDistances.length]!;
+      if (budget.tryBookDrop(0, z)) booked++;
+    }
+    expect(budget.dropsSeen).toBe(80);
+    expect(booked).toBe(20);
+    expect(booked / budget.dropsSeen).toBeCloseTo(KNEE_FLURRY_DROP_STAIN_RATE, 6);
   });
 });

@@ -4,6 +4,13 @@ import type { EmitterHandle, EmitterPreset } from '../core/contracts';
 import type { FxCore } from './core';
 import { BLOOD_TONE, SMOKE, SPARK } from './palette';
 import { hot } from './layers/shared';
+import { crossing, type Landing } from './layers/blood';
+import {
+  FlurryStainBudget,
+  KNEE_FLURRY_DROP_STAIN_MULT,
+  KNEE_FLURRY_DROP_STAIN_RATE,
+  KNEE_FLURRY_STAIN_SPACING,
+} from './flurryStains';
 import { burnPuff } from './recipes/misc';
 import { STAIN_SCALE } from './stains';
 
@@ -37,6 +44,12 @@ interface Slot {
   beat: number;
   /** Floor height sampled on the last heartbeat. */
   floor: number;
+  /** Accumulated travel distance (m) for Knee Flurry path-streak floor stains (`KNEE_FLURRY_STAIN_SPACING`). */
+  pathDist: number;
+  /** Shared per-flurry stain budget captured at attach time for `flurryBloodTrail`. */
+  flurryBudget: FlurryStainBudget | null;
+  /** Unique emitter id inside `flurryBudget` for per-lane fairness. */
+  emitterId: number;
   primed: boolean;
   /** False for a free-standing Object3D, which is allowed to have no parent. */
   parented: boolean;
@@ -51,6 +64,7 @@ class Handle implements EmitterHandle {
     if (this.alive) {
       this.slot.live = false;
       this.slot.target = null;
+      this.slot.flurryBudget = null;
     }
   }
 
@@ -65,6 +79,7 @@ const _vel = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _pt = new THREE.Vector3();
 const _q = new THREE.Quaternion();
+const _pathLanding: Landing = { time: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, nx: 0, ny: 1, nz: 0 };
 
 function isAttachedToScene(obj: THREE.Object3D, scene?: THREE.Object3D | null): boolean {
   let r: THREE.Object3D = obj;
@@ -90,7 +105,8 @@ export class EmitterPool {
         preset: 'smokeTrail', target: null, hasOffset: false,
         offset: new THREE.Vector3(), hasDir: false, dir: new THREE.Vector3(),
         last: new THREE.Vector3(), duration: 0, age: 0, acc: 0, acc2: 0,
-        beat: 0, floor: -1e6, primed: false, parented: false, generation: 0, live: false,
+        beat: 0, floor: -1e6, pathDist: 0, flurryBudget: null, emitterId: 0,
+        primed: false, parented: false, generation: 0, live: false,
       });
     }
   }
@@ -121,6 +137,9 @@ export class EmitterPool {
     slot.acc = TRAIL_STEP;
     slot.acc2 = 0;
     slot.beat = 0;
+    slot.pathDist = preset === 'flurryBloodTrail' ? rand(0, KNEE_FLURRY_STAIN_SPACING) : 0;
+    slot.flurryBudget = preset === 'flurryBloodTrail' ? this.core.flurryStains : null;
+    slot.emitterId = slot.flurryBudget ? slot.flurryBudget.registerEmitter() : 0;
     slot.primed = false;
     slot.parented = target.parent !== null && isAttachedToScene(target, this.core.ctx.render?.scene);
     return new Handle(slot, slot.generation);
@@ -310,7 +329,9 @@ export class EmitterPool {
   /**
    * High-speed arterial blood trail & leaking jets off Knee Flurry chunks flying at 60+ m/s:
    * interpolates evenly along each frame's path so chunks paint crisp crimson arcs and arterial sprays
-   * hanging behind them in mid-air (pooled inside `EmitterPool`'s hard cap, <= 3 beats/frame per chunk).
+   * hanging behind them in mid-air (pooled inside `EmitterPool`'s hard cap, <= 3 beats/frame per chunk),
+   * while booking floor path streaks every `KNEE_FLURRY_STAIN_SPACING` (0.8 m) and 1-in-4 airborne drop
+   * stains (`KNEE_FLURRY_DROP_STAIN_RATE`) through `StainQueue` under the shared `KNEE_FLURRY_STAIN_CAP`.
    */
   private flurryBloodTrail(s: Slot, dt: number): void {
     if (dt <= 0) return;
@@ -325,9 +346,52 @@ export class EmitterPool {
     }
     const span = s.duration > 0 ? s.duration : 1.0;
     const pressure = Math.max(0.25, 1 - s.age / span);
+    const budget = s.flurryBudget;
+    const stepDist = speed * dt;
+
+    // 1) Path streaks: every ~0.8 m of travel while flying, book one velocity-stretched floor stain
+    //    where blood shed from this piece lands, painting fanned red lanes down the range.
+    if (speed >= 4 && s.floor > -1e5) {
+      s.pathDist += stepDist;
+      let streakChecks = 0;
+      const g = -14;
+      const drag = 1.15;
+      while (s.pathDist >= KNEE_FLURRY_STAIN_SPACING && streakChecks < 8) {
+        s.pathDist -= KNEE_FLURRY_STAIN_SPACING;
+        streakChecks++;
+        const t = stepDist > 1e-4 ? Math.min(1, Math.max(0, s.pathDist / stepDist)) : 0;
+        _pt.lerpVectors(_p, _prev, t);
+        const carry = rand(0.30, 0.44);
+        const vx = _vel.x * carry + rand(-0.6, 0.6);
+        const vz = _vel.z * carry + rand(-0.6, 0.6);
+        const vy = Math.min(_vel.y * 0.2, -0.4) - rand(1.8, 3.2);
+        const h = _pt.y - s.floor;
+        const tLand = h > 0.04 ? crossing(h, vy, g, drag, 1.4) : 0.02;
+        if (tLand >= 1.39) continue;
+        const e = Math.exp(-drag * tLand);
+        const f = (1 - e) / drag;
+        const lx = _pt.x + vx * f;
+        const lz = _pt.z + vz * f;
+        const landFloor = core.floorAt(lx, _pt.y + 0.5, lz);
+        if (landFloor <= -1e5) continue;
+        if (budget && !budget.tryBookPath(lx, lz, s.emitterId)) continue;
+        _pathLanding.time = tLand;
+        _pathLanding.x = lx;
+        _pathLanding.y = landFloor;
+        _pathLanding.z = lz;
+        _pathLanding.nx = 0;
+        _pathLanding.ny = 1;
+        _pathLanding.nz = 0;
+        _pathLanding.vx = vx * e;
+        _pathLanding.vy = Math.min(-3.2, vy * e + g * f);
+        _pathLanding.vz = vz * e;
+        const streakSize = rand(0.88, 1.24) * (0.92 + 0.16 * pressure);
+        core.stains.book(core.bloodNow + tLand, _pathLanding, streakSize, 'drop');
+      }
+      if (s.pathDist >= KNEE_FLURRY_STAIN_SPACING) s.pathDist %= KNEE_FLURRY_STAIN_SPACING;
+    }
 
     if (speed >= 8) {
-      const stepDist = speed * dt;
       const spacing = 0.55;
       s.acc += stepDist;
       let emitted = 0;
@@ -348,7 +412,10 @@ export class EmitterPool {
           _vel.z * keep + rand(-jet, jet),
           half, rand(0.11, 0.19), rand(1.1, 1.8),
         );
-        if (Math.random() < 0.25) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
+        const book = budget ? budget.tryBookDrop(l.x, l.z) : Math.random() < KNEE_FLURRY_DROP_STAIN_RATE;
+        if (book && (l.nx !== 0 || l.ny !== 0 || l.nz !== 0)) {
+          core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * KNEE_FLURRY_DROP_STAIN_MULT);
+        }
         // Crimson mist wisp hanging in the wake on every other beat so the high-speed arc reads clearly.
         s.acc2 += 1;
         if (s.acc2 >= 2) {
@@ -384,7 +451,10 @@ export class EmitterPool {
       _vel.z * 0.2 + rand(-2.2, 2.2),
       half, 0.08, 1.3,
     );
-    if (Math.random() < 0.35) core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE);
+    const book = budget ? budget.tryBookDrop(l.x, l.z) : Math.random() < KNEE_FLURRY_DROP_STAIN_RATE;
+    if (book && (l.nx !== 0 || l.ny !== 0 || l.nz !== 0)) {
+      core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * KNEE_FLURRY_DROP_STAIN_MULT);
+    }
   }
 
   /**
@@ -471,6 +541,7 @@ export class EmitterPool {
     for (const s of this.slots) {
       s.live = false;
       s.target = null;
+      s.flurryBudget = null;
     }
   }
 

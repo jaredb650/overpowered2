@@ -1034,6 +1034,12 @@ export interface FxSystem extends GameSystem {
    * right before held pieces slide apart. Non-blood kinds emit a crisp spark/ember pop instead.
    */
   sliceSeamSpray?(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void;
+  /** Starts a fresh per-flurry shared floor stain budget at `origin` for `pieceCount` flying pieces. */
+  beginFlurryStains?(origin: THREE.Vector3, pieceCount: number): void;
+  /** Dense crimson hanging blood cloud (~1.5 m across at 1x) + 1-in-4 staining droplets at Knee Flurry release. */
+  flurryReleasePuff?(position: THREE.Vector3, dir: THREE.Vector3, scale?: number): void;
+  /** First ground hit splash for a Knee Flurry piece under the shared flurry stain cap; returns true when budgeted. */
+  flurryPieceLand?(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;

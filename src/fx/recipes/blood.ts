@@ -5,9 +5,12 @@ import type { FxCore } from '../core';
 import { SmokeMode } from '../layers/smoke';
 import { hot } from '../layers/shared';
 import { BLOOD_TONE, FIRE, SPARK } from '../palette';
+import { KNEE_FLURRY_DROP_STAIN_MULT, KNEE_FLURRY_DROP_STAIN_RATE } from '../flurryStains';
 import { STAIN_SCALE } from '../stains';
 
 const _v = new THREE.Vector3();
+const _landPos = new THREE.Vector3();
+const _landVel = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Inside this range a burst lands on the lens. */
@@ -821,7 +824,12 @@ export function sliceSeamSpray(
           oz * spd + rand(-0.6, 0.6),
           half, rand(0.085, 0.145), rand(1.5, 2.2), wait,
         );
-        if (j === 0) core.stains.book(core.bloodNow + wait + l.time, l, half * STAIN_SCALE);
+        if (j === 0) {
+          const fb = core.flurryStains;
+          if (!fb || fb.tryBookDrop(l.x, l.z)) {
+            core.stains.book(core.bloodNow + wait + l.time, l, half * STAIN_SCALE);
+          }
+        }
       }
       // Pressurized crimson mist cloud around the spray nozzle.
       const mSpd = rand(2.6, 4.8);
@@ -879,3 +887,124 @@ export function sliceSeamSpray(
     }
   }
 }
+
+/**
+ * Dense crimson blood cloud hanging at the Knee Flurry release point (~1.5 m across at 1x, scaling up to ~3 m
+ * at 2x) for ~0.4 s before fading, plus airborne droplets where 1 in 4 (`KNEE_FLURRY_DROP_STAIN_RATE`) books
+ * a floor stain through `StainQueue` under the shared `KNEE_FLURRY_STAIN_CAP`.
+ */
+export function flurryReleasePuff(core: FxCore, position: THREE.Vector3, dir: THREE.Vector3, scale = 1): void {
+  const s = clamp(scale, 0.5, 2.2);
+  const dx = dir.x, dy = dir.y, dz = dir.z;
+  const dLen = Math.hypot(dx, dy, dz);
+  const nx = dLen > 1e-6 ? dx / dLen : 0;
+  const ny = dLen > 1e-6 ? dy / dLen : 0;
+  const nz = dLen > 1e-6 ? dz / dLen : -1;
+
+  // Offset modestly downrange (+1.35 m) so the player's residual flying-knee forward coast does not fly
+  // straight past the cloud in 0.13 s or push it inside the blood shader's 0.35..1.10 m near-clip fade.
+  const floor = core.floorAt(position.x + nx * 1.35, position.y, position.z + nz * 1.35);
+  const cx = position.x + nx * 1.35;
+  const cy = floor > -1e5 ? Math.max(position.y, floor + 0.85) : position.y;
+  const cz = position.z + nz * 1.35;
+
+  const b = core.blood.begin(core.bloodNow, floor, null, BLOOD_TONE.arterial);
+
+  // 1) Dense billowing crimson cloud core: gentle forward drift braked hard by drag so it hangs in front
+  //    of the player for ~0.4 s+ before curling away and fading cleanly (~0.9-1.2 s total life).
+  const lobes = 9;
+  for (let i = 0; i < lobes; i++) {
+    const along = rand(-0.45, 0.85) * s;
+    const ox = rand(-0.48, 0.48) * s + nx * along;
+    const oy = rand(-0.18, 0.42) * s;
+    const oz = rand(-0.48, 0.48) * s + nz * along;
+    const drift = rand(1.1, 2.4);
+    const vx = ox * rand(0.3, 0.8) + nx * drift;
+    const vy = oy * rand(0.2, 0.6) + rand(0.12, 0.55);
+    const vz = oz * rand(0.3, 0.8) + nz * drift;
+    b.setTone(i % 3 === 0 ? BLOOD_TONE.venous : i % 2 === 0 ? BLOOD_TONE.wound : BLOOD_TONE.arterial);
+    b.puff(
+      cx + ox, cy + oy, cz + oz,
+      vx, vy, vz,
+      rand(0.60, 0.84) * s,
+      rand(0.95, 1.25),
+      rand(3.4, 4.4),
+      rand(0.84, 0.98),
+      i * 0.008,
+    );
+  }
+
+  // 2) Sharp liquid arterial splash crown bursting inside the hanging cloud.
+  for (let i = 0; i < 4; i++) {
+    _v.set(rand(-1, 1), rand(-0.15, 0.85), rand(-1, 1)).normalize();
+    const spd = rand(1.1, 2.4) * s;
+    b.setTone(i % 2 === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.wound);
+    b.splash(
+      cx + _v.x * rand(0.10, 0.30) * s,
+      cy + _v.y * rand(0.06, 0.26) * s,
+      cz + _v.z * rand(0.10, 0.30) * s,
+      _v.x * spd + nx * 1.8,
+      _v.y * spd + 0.4,
+      _v.z * spd + nz * 1.8,
+      rand(0.62, 0.88) * s,
+      rand(0.48, 0.66),
+      rand(3.8, 4.8),
+      rand(0.92, 1.0),
+      i * 0.008,
+    );
+  }
+
+  // 3) Airborne puff droplets raining onto the floor around/ahead of the release point; 1 in 4 books a stain.
+  const budget = core.flurryStains;
+  const dropCount = Math.round(24 + 8 * clamp(s - 1, 0, 1));
+  for (let i = 0; i < dropCount; i++) {
+    _v.set(rand(-1, 1), rand(-0.1, 0.9), rand(-1, 1)).normalize();
+    const spd = rand(3.5, 9.5) * (0.85 + 0.25 * s);
+    const half = rand(0.015, 0.025);
+    b.setTone(strandTone(i % 2 === 0 ? BLOOD_TONE.arterial : BLOOD_TONE.wound, half));
+    const l = b.add(
+      cx + rand(-0.28, 0.28) * s,
+      cy + rand(-0.15, 0.28) * s,
+      cz + rand(-0.28, 0.28) * s,
+      _v.x * spd + nx * rand(1.5, 4.5),
+      _v.y * spd + rand(0.4, 2.2),
+      _v.z * spd + nz * rand(1.5, 4.5),
+      half, rand(0.08, 0.14), rand(1.2, 2.0),
+      i * 0.003,
+    );
+    const book = budget ? budget.tryBookDrop(l.x, l.z) : Math.random() < KNEE_FLURRY_DROP_STAIN_RATE;
+    if (book && (l.nx !== 0 || l.ny !== 0 || l.nz !== 0)) {
+      core.stains.book(core.bloodNow + l.time, l, half * STAIN_SCALE * KNEE_FLURRY_DROP_STAIN_MULT);
+    }
+  }
+
+  spatter(core, position, 0.35 * clamp(s, 0.8, 1.4));
+}
+
+/**
+ * First ground impact of a Knee Flurry piece: lays one velocity-stretched floor splash plus a visual-only
+ * blood pop inside the shared flurry stain cap. Returns true when budgeted so the caller starts a growing pool.
+ */
+export function flurryPieceLand(
+  core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number,
+): boolean {
+  const budget = core.flurryStains;
+  if (budget && !budget.tryBookLanding(2)) return false;
+  const y = floorY !== undefined && Number.isFinite(floorY) ? floorY : core.floorAt(position.x, position.y + 0.25, position.z);
+  const py = y > -1e5 ? y : position.y;
+  _landPos.set(position.x, py, position.z);
+  _landVel.set(velocity.x * 0.35, -Math.max(4.5, Math.abs(velocity.y)), velocity.z * 0.35);
+  core.ctx.render.decals.splat(_landPos, UP, rand(0.75, 1.08), _landVel, 'drop');
+  // Visual-only impact splash burst (no extra unbudgeted floor stains beyond the landing splash + pool).
+  const b = core.blood.begin(core.bloodNow, py, null, BLOOD_TONE.arterial);
+  b.splash(position.x, py + 0.08, position.z, velocity.x * 0.12, 1.6, velocity.z * 0.12, rand(0.32, 0.48), 0.32, 4.2, 0.88, 0);
+  for (let i = 0; i < 6; i++) {
+    b.add(
+      position.x + rand(-0.1, 0.1), py + 0.06, position.z + rand(-0.1, 0.1),
+      velocity.x * 0.15 + rand(-2.8, 2.8), rand(1.6, 4.2), velocity.z * 0.15 + rand(-2.8, 2.8),
+      rand(0.010, 0.018), 0.08, 1.6,
+    );
+  }
+  return true;
+}
+

@@ -15,7 +15,10 @@ import { FxCore } from './core';
 import { EmitterPool } from './emitters';
 import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
-import { bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray } from './recipes/blood';
+import {
+  bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray,
+  flurryPieceLand, flurryReleasePuff, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
+} from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
 import { burst as cannonBurst } from './recipes/cannon';
@@ -232,6 +235,18 @@ class Fx implements FxSystem {
 
   sliceSeamSpray(segments: readonly number[], normal: THREE.Vector3, kind?: SliceFxKind, scale?: number): void {
     sliceSeamSpray(this.core, segments, normal, kind, scale);
+  }
+
+  beginFlurryStains(origin: THREE.Vector3, pieceCount: number): void {
+    this.core.beginFlurryStains(origin, pieceCount);
+  }
+
+  flurryReleasePuff(position: THREE.Vector3, dir: THREE.Vector3, scale?: number): void {
+    flurryReleasePuff(this.core, position, dir, scale);
+  }
+
+  flurryPieceLand(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean {
+    return flurryPieceLand(this.core, position, velocity, floorY);
   }
 
   headBurst(position: THREE.Vector3, dir: THREE.Vector3): void {

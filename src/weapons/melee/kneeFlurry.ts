@@ -52,6 +52,11 @@ export const KNEE_FLURRY_TRAIL_S = 1.0;
 /** Release blood puff scale at 1 extra cut (~1.5 m across) and at the cut cap (~2x). */
 export const KNEE_FLURRY_PUFF_SCALE_MIN = 1.0;
 export const KNEE_FLURRY_PUFF_SCALE_MAX = 2.0;
+export {
+  KNEE_FLURRY_DROP_STAIN_RATE,
+  KNEE_FLURRY_STAIN_CAP,
+  KNEE_FLURRY_STAIN_SPACING,
+} from '../../fx/flurryStains';
 
 const PROMPT_COLOR = '#ff6a3a';
 const MIN_CAPTURED_SPEED = 1.5;
@@ -434,10 +439,8 @@ export class KneeFlurry {
     if (this.vPuffDir.lengthSq() > 1e-6) this.vPuffDir.normalize();
     else this.vPuffDir.copy(c.player.forward);
 
-    // Core ~1.5 m across at 1x scaling up to ~3 m at 2x: arterial tendril crown + radial mist + droplet spray.
-    c.fx.bloodPuff?.(at, this.vPuffDir, 1.0, scale, 'headburst');
-    c.fx.bloodMist?.(at, 1.2 * scale, 'headburst');
-    c.fx.bloodSpray?.(at, this.vPuffDir, clamp(0.45 + 0.55 * (scale - 1), 0.45, 1), true);
+    // Dense hanging crimson cloud (~1.5 m across at 1x scaling up to ~3 m at 2x) + 1-in-4 staining droplets.
+    c.fx.flurryReleasePuff?.(at, this.vPuffDir, scale);
 
     // Wet gore burst sound at release (time has already snapped back to 1x).
     c.audio.play('torso_gib', {
