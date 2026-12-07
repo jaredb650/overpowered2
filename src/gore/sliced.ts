@@ -4,7 +4,7 @@
  */
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
-import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type SliceFxKind, type SlicePlate } from '../core/contracts';
+import { CG, type CharacterInstance, type Ctx, type DamageInfo, type EmitterHandle, type HeldSliceTarget, type RayHit, type SliceFxKind, type SlicePlate } from '../core/contracts';
 import { groups } from '../physics/Physics';
 import { rand } from '../core/math';
 import type { BloodField } from './blood';
@@ -447,6 +447,8 @@ export class Half implements BurningPiece {
   /** True for organic pieces released by a Knee Flurry so their first floor hit leaves a splash + growing pool. */
   flurryPiece = false;
   flurryLanded = false;
+  /** Previous frame's vertical velocity (m/s) for Knee Flurry flat-ground rebound damping. */
+  flurryPrevVy = 0;
   born = 0;
   /** A trunk piece's geometry belongs to its archetype's kit, so it is never disposed with the piece. */
   shared = false;
@@ -618,6 +620,10 @@ const _vec = { x: 0, y: 0, z: 0 };
 const _lv = { x: 0, y: 0, z: 0 };
 const HALF_CCD_SPEED = 4.0;
 const HALF_CCD_SPEED_SQ = HALF_CCD_SPEED * HALF_CCD_SPEED;
+/** Max upward rebound speed (m/s) for Knee Flurry pieces off flat concrete so they skid & tumble low (<= 1.5 m). */
+const FLURRY_MAX_BOUNCE_VY = 2.2;
+const _flurryDown = new THREE.Vector3(0, -1, 0);
+const _flurryHit: RayHit = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, surface: 'concrete', collider: null };
 
 const _bHips = new THREE.Vector3();
 const _bSpine = new THREE.Vector3();
@@ -3263,6 +3269,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         // Rapier 3D's analytical CCD on Cuboid is rock-solid at 150 m/s whereas ConvexPolyhedron
         // can tunnel through thin walls while spinning; replace the piece's hull with its tight AABB cuboid
         // and exclude sibling CG.Ragdoll contacts at frame 0 so pieces carry full knee flight velocity.
+        // Restitution 0 + low friction (Min combine rules) turns flat-concrete hits into low skids.
         const oldCol = body.collider(0);
         if (oldCol) this.ctx.physics.world.removeCollider(oldCol, true);
         const sMin = h.side.min;
@@ -3270,25 +3277,28 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
         const hx = Math.max((sMax.x - sMin.x) * 0.5, 0.03);
         const hy = Math.max((sMax.y - sMin.y) * 0.5, 0.03);
         const hz = Math.max((sMax.z - sMin.z) * 0.5, 0.03);
-        this.ctx.physics.world.createCollider(
-          R.ColliderDesc.cuboid(hx, hy, hz)
-            .setTranslation((sMin.x + sMax.x) * 0.5, (sMin.y + sMax.y) * 0.5, (sMin.z + sMax.z) * 0.5)
-            .setDensity(SliceTuning.density)
-            .setFriction(0.7)
-            .setRestitution(0.03)
-            .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib)),
-          body,
-        );
+        const desc = R.ColliderDesc.cuboid(hx, hy, hz)
+          .setTranslation((sMin.x + sMax.x) * 0.5, (sMin.y + sMax.y) * 0.5, (sMin.z + sMax.z) * 0.5)
+          .setDensity(SliceTuning.density)
+          .setFriction(0.18)
+          .setRestitution(0.0)
+          .setCollisionGroups(groups(CG.Ragdoll, CG.World | CG.Gib));
+        if (R.CoefficientCombineRule) {
+          desc.setRestitutionCombineRule(R.CoefficientCombineRule.Min);
+          desc.setFrictionCombineRule(R.CoefficientCombineRule.Min);
+        }
+        this.ctx.physics.world.createCollider(desc, body);
         body.enableCcd(true);
         h.ccd = true;
         body.setAngvel(h.spin, true);
+        h.flurryPiece = true;
+        h.flurryLanded = false;
+        h.flurryPrevVy = h.slide.y;
       }
       body.setGravityScale(RagTuning.gravityScale, true);
       body.setLinvel(h.slide, true);
       h.speed = h.slide.length();
       if (held.carryVelocity && held.fxKind === 'blood' && !h.dry && h.vapor < 0) {
-        h.flurryPiece = true;
-        h.flurryLanded = false;
         const trailSecs = held.trailSeconds > 0 ? held.trailSeconds : 1.0;
         if (!h.emitter) {
           h.emitter = this.ctx.fx.attachEmitter(h.mesh, 'flurryBloodTrail', h.side.capCenter, trailSecs) ?? null;
@@ -3315,6 +3325,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     // Fire deduplicated spills resolving live upper/lower pieces straddling each spilled cut plane.
     // Prefer larger, cavity/rag-eligible trunk pieces near the plane so gut ropes never attach to
     // tiny severed hand/forearm islands whose center happens to sit near the waist plane.
+    const highSpeedFlurry = held.carryVelocity !== null && held.carryVelocity.lengthSq() > 100;
     for (let si = 0; si < held.spills.length; si++) {
       const sp = held.spills[si]!;
       let upper: Half | null = null;
@@ -3342,8 +3353,11 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (!upper) upper = topHalf;
       if (!lower) lower = live.find(h => h !== upper) ?? topHalf;
       if (upper && lower && upper !== lower) {
+        // High-speed Knee Flurry pieces (~150 m/s) stretch anchored gut ropes into multi-metre straight
+        // pale rods before Verlet relaxation can settle them; keep loose chunks/guts but omit pinned ropes.
+        const plan = highSpeedFlurry && sp.plan.hangRopes > 0 ? { ...sp.plan, hangRopes: 0 } : sp.plan;
         this.onSpill?.({
-          plan: sp.plan,
+          plan,
           upper,
           lower,
           point: sp.point,
@@ -5087,6 +5101,9 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       body.translation(h.p);
       body.rotation(h.q);
       body.linvel(h.v);
+      if (h.flurryPiece && h.releaseAt === 0) {
+        this.dampFlurryFloorBounce(h, body);
+      }
       const speed = h.v.length();
       if (h.ccd && h.releaseAt === 0 && speed < HALF_CCD_SPEED) {
         body.enableCcd(false);
@@ -5097,6 +5114,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
       if (h.flurryPiece && !h.flurryLanded && h.releaseAt === 0 && h.age >= 0.04) {
         this.checkFlurryLanding(h, h.v, speedDrop);
       }
+      h.flurryPrevVy = h.v.y;
       h.speed = speed;
       // From its torn face, which is where a piece of a trunk bleeds.
       if (h.ribbon) {
@@ -5118,6 +5136,58 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     this.seamBleed.update(dt);
   }
 
+  /**
+   * Cuts flat-concrete bounce height on high-speed Knee Flurry pieces so they tumble and skid low
+   * (<= 1.5 m above flat ground) instead of vaulting 5-19 m into the air from cuboid corner-friction
+   * impulses at 150 m/s. Leaves the regular flying knee body completely untouched.
+   */
+  private dampFlurryFloorBounce(h: Half, body: RAPIER.RigidBody): void {
+    // Only act when vertical velocity jumped upward (contact impulse) or the piece is already
+    // skidding on the ground with excess upward velocity. Freefall only decreases v.y.
+    const floorImpulse = h.v.y > h.flurryPrevVy + 0.4;
+    if (!floorImpulse && !(h.flurryLanded && h.v.y > FLURRY_MAX_BOUNCE_VY)) return;
+    if (h.v.y <= 0.1) return;
+
+    const physics = this.ctx.physics;
+    let floorY = Number.NaN;
+    let isFlat = false;
+    if (physics?.raycastInto) {
+      _o.set(h.p.x, h.p.y + 0.4, h.p.z);
+      if (physics.raycastInto(_o, _flurryDown, 2.8, CG.World, _flurryHit)) {
+        floorY = _flurryHit.point.y;
+        isFlat = _flurryHit.normal.y >= 0.85;
+      }
+    }
+    if (!isFlat) {
+      const gh = this.ctx.world?.nav?.groundHeight?.(h.p.x, h.p.y + 0.4, h.p.z);
+      if (gh !== undefined && Number.isFinite(gh) && h.p.y <= gh + 1.5) {
+        floorY = gh;
+        isFlat = true;
+      }
+    }
+    if (!isFlat || !Number.isFinite(floorY)) return;
+    const heightAboveFloor = h.p.y - floorY;
+    if (heightAboveFloor > 2.2) return;
+
+    // Cap upward rebound so rise stays <= ~0.13 m (total height well under 1.5 m).
+    // If a single-step corner kick already pushed the piece above 1.0 m, zero further climb.
+    const maxVy = heightAboveFloor > 1.0
+      ? 0
+      : Math.min(FLURRY_MAX_BOUNCE_VY, Math.max(0.15, h.v.y * 0.1));
+    if (h.v.y > maxVy) {
+      h.v.y = maxVy;
+      body.setLinvel(h.v, true);
+    }
+
+    // Cap extreme corner-impact spin so tumbling stays lively without catapulting the next corner.
+    body.angvel(h.w);
+    const wSq = h.w.lengthSq();
+    if (wSq > 22 * 22) {
+      h.w.multiplyScalar(22 / Math.sqrt(wSq));
+      body.setAngvel(h.w, true);
+    }
+  }
+
   /** Fires a floor splash and growing blood pool on the first ground contact of a flying Knee Flurry piece. */
   private checkFlurryLanding(h: Half, vel: THREE.Vector3, speedDrop: number): void {
     const gh = this.ctx.world?.nav?.groundHeight?.(h.p.x, h.p.y + 0.25, h.p.z);
@@ -5125,6 +5195,7 @@ clearcoatNormal = normalize(mix(nonPerturbedNormal, normal, 0.55));
     if (h.p.y > floorY + 0.45) return;
     if (speedDrop <= 1.5 && vel.y <= -1.0 && h.p.y > floorY + 0.26) return;
     h.flurryLanded = true;
+    if (h.scrap || h.dry || h.vapor >= 0) return;
     const allowed = this.ctx.fx.flurryPieceLand?.(h.p, vel, floorY) ?? true;
     if (allowed && !h.pooled) {
       h.pooled = true;

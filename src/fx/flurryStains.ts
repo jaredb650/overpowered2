@@ -23,8 +23,13 @@ export const KNEE_FLURRY_STAIN_BANDS = [6, 13, 21, 30] as const;
 const BAND_EDGES = KNEE_FLURRY_STAIN_BANDS;
 const BAND_COUNT = BAND_EDGES.length + 1;
 
-const PATH_WEIGHTS = [0.10, 0.22, 0.26, 0.24, 0.18] as const;
-const DROP_WEIGHTS = [0.24, 0.21, 0.20, 0.19, 0.16] as const;
+const PATH_WEIGHTS = [0.16, 0.21, 0.22, 0.21, 0.20] as const;
+const DROP_WEIGHTS = [0.22, 0.21, 0.20, 0.19, 0.18] as const;
+
+/** Horizontal distance (m) edges splitting ribbon-glob landings across a full 150 m/s runway. */
+export const KNEE_FLURRY_RIBBON_BANDS = [12, 28, 50, 80, 120] as const;
+const RIBBON_BAND_COUNT = KNEE_FLURRY_RIBBON_BANDS.length + 1;
+const RIBBON_WEIGHTS = [0.10, 0.20, 0.25, 0.22, 0.14, 0.09] as const;
 
 function distribute(total: number, weights: readonly number[], out: Uint16Array): number {
   let sum = 0;
@@ -53,15 +58,20 @@ export class FlurryStainBudget {
   private readonly pathBandUsed = new Uint16Array(BAND_COUNT);
   private readonly dropBandCap = new Uint16Array(BAND_COUNT);
   private readonly dropBandUsed = new Uint16Array(BAND_COUNT);
+  private readonly ribbonBandCap = new Uint16Array(RIBBON_BAND_COUNT);
+  private readonly ribbonBandUsed = new Uint16Array(RIBBON_BAND_COUNT);
+  private readonly ribbonMainBandUsed = new Uint16Array(BAND_COUNT);
   private readonly landCap: number;
   private readonly perEmitterBandCap = new Uint16Array(BAND_COUNT);
   private readonly emitterBandUsed = new Map<number, Uint8Array>();
+  private readonly ribbonLastPos = new Map<number, [number, number]>();
 
   private nextEmitter = 1;
   private dropAccum = 0;
   private _used = 0;
   private _pathUsed = 0;
   private _dropUsed = 0;
+  private _ribbonUsed = 0;
   private _landUsed = 0;
   private _dropsSeen = 0;
 
@@ -78,11 +88,13 @@ export class FlurryStainBudget {
     this.cap = Math.max(0, Math.floor(cap));
     this.dropRate = Math.max(0, Math.min(1, dropRate));
 
-    const pathTotal = Math.floor(this.cap * 0.62);
-    const dropTotal = Math.floor(this.cap * 0.20);
+    const pathTotal = Math.floor(this.cap * 0.386);
+    const dropTotal = Math.floor(this.cap * 0.186);
+    const ribbonTotal = Math.floor(this.cap * 0.286);
     const allocatedPath = distribute(pathTotal, PATH_WEIGHTS, this.pathBandCap);
     const allocatedDrop = distribute(dropTotal, DROP_WEIGHTS, this.dropBandCap);
-    this.landCap = Math.max(0, this.cap - allocatedPath - allocatedDrop);
+    const allocatedRibbon = distribute(ribbonTotal, RIBBON_WEIGHTS, this.ribbonBandCap);
+    this.landCap = Math.max(0, this.cap - allocatedPath - allocatedDrop - allocatedRibbon);
 
     for (let b = 0; b < BAND_COUNT; b++) {
       const mul = b === 0 ? 1.0 : 1.9;
@@ -100,6 +112,10 @@ export class FlurryStainBudget {
 
   get dropUsed(): number {
     return this._dropUsed;
+  }
+
+  get ribbonUsed(): number {
+    return this._ribbonUsed;
   }
 
   get landUsed(): number {
@@ -123,6 +139,14 @@ export class FlurryStainBudget {
     return BAND_COUNT - 1;
   }
 
+  private ribbonBandFor(x: number, z: number): number {
+    const d = Math.hypot(x - this.originX, z - this.originZ);
+    for (let i = 0; i < KNEE_FLURRY_RIBBON_BANDS.length; i++) {
+      if (d < KNEE_FLURRY_RIBBON_BANDS[i]!) return i;
+    }
+    return RIBBON_BAND_COUNT - 1;
+  }
+
   /** Attempts to reserve one path-streak floor stain at `(x, z)` for `emitterId`. */
   tryBookPath(x: number, z: number, emitterId: number): boolean {
     if (this._used >= this.cap) return false;
@@ -137,6 +161,29 @@ export class FlurryStainBudget {
     per[band] = per[band]! + 1;
     this.pathBandUsed[band] = this.pathBandUsed[band]! + 1;
     this._pathUsed++;
+    this._used++;
+    return true;
+  }
+
+  /**
+   * Reserves one floor stain when a falling blood ribbon glob hits the floor at `(x, z)`.
+   * Spreads marks evenly across full-runway distance bands (`KNEE_FLURRY_RIBBON_BANDS`) with minimum
+   * per-ribbon spacing (`1.4 m`) so globs paint continuous red lanes along the entire flight path without
+   * exceeding `KNEE_FLURRY_STAIN_CAP`.
+   */
+  tryBookRibbon(x: number, z: number, ribbonId = 0): boolean {
+    if (this._used >= this.cap) return false;
+    if (ribbonId !== 0) {
+      const prev = this.ribbonLastPos.get(ribbonId);
+      if (prev && Math.hypot(x - prev[0], z - prev[1]) < 1.4) return false;
+    }
+    const rBand = this.ribbonBandFor(x, z);
+    if (this.ribbonBandUsed[rBand]! >= this.ribbonBandCap[rBand]!) return false;
+    this.ribbonBandUsed[rBand] = this.ribbonBandUsed[rBand]! + 1;
+    const mainBand = this.bandFor(x, z);
+    this.ribbonMainBandUsed[mainBand] = this.ribbonMainBandUsed[mainBand]! + 1;
+    if (ribbonId !== 0) this.ribbonLastPos.set(ribbonId, [x, z]);
+    this._ribbonUsed++;
     this._used++;
     return true;
   }
@@ -172,12 +219,17 @@ export class FlurryStainBudget {
     return true;
   }
 
-  /** Snapshot of per-band path + drop usage for diagnostics/tests. */
+  /** Snapshot of per-band path + drop + ribbon usage for diagnostics/tests. */
   bandTotals(): number[] {
     const out: number[] = [];
     for (let i = 0; i < BAND_COUNT; i++) {
-      out.push(this.pathBandUsed[i]! + this.dropBandUsed[i]!);
+      out.push(this.pathBandUsed[i]! + this.dropBandUsed[i]! + this.ribbonMainBandUsed[i]!);
     }
     return out;
+  }
+
+  /** Snapshot of per-runway-band ribbon-glob stain usage (`KNEE_FLURRY_RIBBON_BANDS`). */
+  ribbonBandTotals(): number[] {
+    return Array.from(this.ribbonBandUsed);
   }
 }

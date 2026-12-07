@@ -474,10 +474,10 @@ export class EmitterPool {
             _vel.x * mistCarry + rand(-0.9, 0.9),
             _vel.y * mistCarry + rand(-0.4, 0.9),
             _vel.z * mistCarry + rand(-0.9, 0.9),
-            rand(0.08, 0.14) * (0.7 + 0.35 * pressure),
-            rand(0.40, 0.62),
-            3.8,
-            rand(0.62, 0.80) * pressure,
+            rand(0.09, 0.16) * (0.7 + 0.35 * pressure),
+            rand(0.95, 1.45),
+            4.2,
+            rand(0.58, 0.78) * pressure,
           );
         }
       }

@@ -17,7 +17,7 @@ import { hotInto, type Rgb } from './layers/shared';
 import { CHIP, SPARK } from './palette';
 import {
   bloodDrip, bloodHit, bloodJet, bloodMist, bloodPourSplash, bloodPuff, bloodSpray,
-  flurryPieceLand, flurryReleasePuff, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
+  flurryPieceLand, flurryReleasePuff, flurryRibbonStain, gibBurst, gibTrail, headBurst, sliceLinePuff, sliceSeamSpray,
 } from './recipes/blood';
 import { bloodJetDrop, bloodJetMist } from './recipes/jetDrops';
 import { chipBurst, hellfireBurst } from './recipes/bursts';
@@ -251,6 +251,10 @@ class Fx implements FxSystem {
 
   flurryPieceLand(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean {
     return flurryPieceLand(this.core, position, velocity, floorY);
+  }
+
+  flurryRibbonStain(position: THREE.Vector3, velocity: THREE.Vector3, ribbonId?: number): boolean {
+    return flurryRibbonStain(this.core, position, velocity, ribbonId);
   }
 
   headBurst(position: THREE.Vector3, dir: THREE.Vector3): void {

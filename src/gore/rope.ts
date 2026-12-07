@@ -545,14 +545,28 @@ export class RopeField {
         const dx = pinX - r.anchorX;
         const dy = pinY - r.anchorY;
         const dz = pinZ - r.anchorZ;
-        const stillAnchor = dx * dx + dy * dy + dz * dz < 1e-4;
-        if (stillAnchor && r.floorsSeeded >= P) {
-          skipGround = true;
-        } else if (!stillAnchor) {
-          r.anchorX = pinX;
-          r.anchorY = pinY;
-          r.anchorZ = pinZ;
+        const dSq = dx * dx + dy * dy + dz * dz;
+        if (dSq > 0.75 * 0.75) {
+          // Anchor was launched at high speed (> ~45 m/s at 60 Hz): tear the gut loose instead of stretching a straight rod.
+          r.target = null;
+          r.owner = null;
+          r.looped = false;
+          r.restAt = -1;
+          r.born = now;
+          r.anchorX = NaN;
+          r.anchorY = NaN;
+          r.anchorZ = NaN;
           r.floorsSeeded = 0;
+        } else {
+          const stillAnchor = dSq < 1e-4;
+          if (stillAnchor && r.floorsSeeded >= P) {
+            skipGround = true;
+          } else if (!stillAnchor) {
+            r.anchorX = pinX;
+            r.anchorY = pinY;
+            r.anchorZ = pinZ;
+            r.floorsSeeded = 0;
+          }
         }
       }
       const camPos = (this.ctx.render?.camera as { position?: THREE.Vector3 } | undefined)?.position;

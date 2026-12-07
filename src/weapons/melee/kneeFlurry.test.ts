@@ -4,9 +4,11 @@ import { humanoidRig } from '../../characters/rig';
 import type { AudioSystem, Ctx, DamageInfo, GoreSystem, HeldSliceTarget, PlayOptions } from '../../core/contracts';
 import type { EnemyInstance, WeaponId } from '../../core/gameplay';
 import { EmitterPool, FLURRY_TRAIL_MAX_BEATS, FLURRY_TRAIL_SPACING } from '../../fx/emitters';
-import { FlurryStainBudget, KNEE_FLURRY_STAIN_BANDS } from '../../fx/flurryStains';
+import { FlurryStainBudget, KNEE_FLURRY_RIBBON_BANDS, KNEE_FLURRY_STAIN_BANDS } from '../../fx/flurryStains';
 import type { FxCore } from '../../fx/core';
+import { BloodField } from '../../gore/blood';
 import { createGoreSystem } from '../../gore/index';
+import { RopeField } from '../../gore/rope';
 import { SliceTuning } from '../../gore/sliced';
 import { TestDummy } from '../../gore/testDummy';
 import { FastTrailTuning, GibTrail } from '../../gore/trail';
@@ -1261,6 +1263,256 @@ describe('Katana Knee Flurry', () => {
       }
     }
     expect(minZ).toBeGreaterThan(-10.35);
+    gore.clear();
+  });
+
+  it('stamps budgeted floor stains across all runway bands when fast blood ribbon globs reach the floor', () => {
+    const stains: { pos: THREE.Vector3; vel: THREE.Vector3; id: number }[] = [];
+    const budget = new FlurryStainBudget(0, 0, 18);
+    const ctx = makeCtx({
+      physics: {
+        raycastInto: (origin: THREE.Vector3, _dir: THREE.Vector3, _max: number, _mask: number, out: { point: THREE.Vector3; normal: THREE.Vector3; distance: number }) => {
+          out.point.set(origin.x, 0, origin.z);
+          out.normal.set(0, 1, 0);
+          out.distance = origin.y;
+          return true;
+        },
+      } as unknown as Ctx['physics'],
+      fx: {
+        flurryRibbonStain: (pos: THREE.Vector3, vel: THREE.Vector3, ribbonId?: number) => {
+          if (!budget.tryBookRibbon(pos.x, pos.z, ribbonId ?? 0)) return false;
+          stains.push({ pos: pos.clone(), vel: vel.clone(), id: ribbonId ?? 0 });
+          return true;
+        },
+      } as unknown as Ctx['fx'],
+    });
+
+    const trail = new GibTrail(ctx);
+    const pieces = Array.from({ length: 12 }, (_, i) => ({
+      owner: { id: i },
+      pos: new THREE.Vector3((i - 5.5) * 0.15, 0.85 + (i % 3) * 0.2, 0),
+      vel: new THREE.Vector3((i - 5.5) * 0.6, -0.5, -150),
+      ribbon: null as ReturnType<GibTrail['open']> | null,
+    }));
+    for (const p of pieces) p.ribbon = trail.open(p.owner, true);
+
+    // Fly for 1.0 s (feeding ribbons down 150 m runway), then let globs finish falling for 1.8 s.
+    for (let step = 0; step < 170; step++) {
+      const dt = 1 / 60;
+      ctx.time.tick(dt);
+      if (step < 60) {
+        for (const p of pieces) {
+          p.pos.addScaledVector(p.vel, dt);
+          p.pos.y = Math.max(0.15, p.pos.y);
+          trail.feed(p.ribbon, p.owner, p.pos, p.vel);
+        }
+      }
+      trail.update(dt);
+    }
+
+    expect(stains.length).toBeGreaterThanOrEqual(25);
+    expect(budget.used).toBeLessThanOrEqual(KNEE_FLURRY_STAIN_CAP);
+    expect(budget.ribbonUsed).toBe(stains.length);
+    const rBands = budget.ribbonBandTotals();
+    expect(rBands).toHaveLength(KNEE_FLURRY_RIBBON_BANDS.length + 1);
+    for (const count of rBands) {
+      expect(count).toBeGreaterThan(0);
+    }
+  });
+
+  it('keeps fast flurry blood ribbons alive >= 1.0 s without ring overwrite and fades out by FastTrailTuning.life', () => {
+    expect(FastTrailTuning.life).toBeGreaterThanOrEqual(1.5);
+    expect(FastTrailTuning.globs).toBeGreaterThanOrEqual(32);
+
+    const ctx = makeCtx({});
+    const trail = new GibTrail(ctx);
+    const owner = {};
+    const ribbon = trail.open(owner, true);
+    const pos = new THREE.Vector3(0, 1.3, 0);
+    const vel = new THREE.Vector3(0, 0, -150);
+    const chain = new Float32Array(256 * 7);
+
+    // Feed for 0.9 s at 150 m/s, then stop feeding and step until 1.0 s after launch.
+    for (let step = 0; step < 60; step++) {
+      ctx.time.tick(1 / 60);
+      if (step < 54) {
+        pos.addScaledVector(vel, 1 / 60);
+        trail.feed(ribbon, owner, pos, vel);
+      }
+      trail.update(1 / 60);
+    }
+
+    // At t = 1.0 s, near globs from t = 0..0.1 s are still present (not overwritten) with push > 1.45.
+    const ptsAt1s = trail.append(chain, 0);
+    expect(ptsAt1s).toBeGreaterThanOrEqual(25);
+    let maxZ = -Infinity;
+    let maxAge = 0;
+    let minPush = Infinity;
+    for (let i = 0; i < ptsAt1s; i++) {
+      const z = chain[i * 7 + 2]!;
+      const age = chain[i * 7 + 3]!;
+      const push = chain[i * 7 + 6]!;
+      if (z > maxZ) maxZ = z;
+      if (age > maxAge) maxAge = age;
+      if (push < minPush) minPush = push;
+    }
+    expect(maxZ).toBeGreaterThan(-12); // near end still anchored near the launch point
+    expect(maxAge).toBeGreaterThanOrEqual(0.95);
+    expect(minPush).toBeGreaterThan(1.45);
+
+    // Stepping past FastTrailTuning.life + 1.0 s cleanly expires the ribbon.
+    for (let step = 0; step < 120; step++) {
+      ctx.time.tick(1 / 60);
+      trail.update(1 / 60);
+    }
+    expect(trail.live).toBe(0);
+  });
+
+  it('detaches hanging gut ropes on high-speed anchor jumps and strips hangRopes on 150 m/s Knee Flurry releases', () => {
+    const scene = new THREE.Scene();
+    const ctx = makeCtx({
+      render: { scene, decals: { add() {}, splat() {}, clear() {} } } as unknown as Ctx['render'],
+    });
+    const blood = new BloodField(ctx);
+    const ropes = new RopeField(ctx, blood);
+    const piece = new THREE.Object3D();
+    piece.position.set(0, 1.2, 0);
+    scene.add(piece);
+    piece.updateMatrixWorld(true);
+
+    ropes.hang(piece, new THREE.Vector3(0, 0, 0), piece, 1.0);
+    expect(ropes.hangingFrom(piece)).toBe(1);
+
+    // Normal slow movement (0.05 m/frame) stays attached.
+    ctx.time.tick(1 / 60);
+    piece.position.set(0, 1.2, -0.05);
+    piece.updateMatrixWorld(true);
+    ropes.update(1 / 60);
+    expect(ropes.hangingFrom(piece)).toBe(1);
+
+    // 150 m/s jump (~2.5 m in 1/60 s) tears the hanging rope cleanly loose instead of stretching into a rod.
+    ctx.time.tick(1 / 60);
+    piece.position.set(0, 1.2, -2.55);
+    piece.updateMatrixWorld(true);
+    ropes.update(1 / 60);
+    expect(ropes.hangingFrom(piece)).toBe(0);
+    ropes.clear();
+  });
+
+  it('cuts flat-concrete bounce height for 150 m/s flurry pieces to <= 1.5 m while keeping low tumbling skid speed and zero hanging rods', async () => {
+    const physics = await Physics.create();
+    const scene = new THREE.Scene();
+    // Long flat concrete runway at y = 0 (z in [-450, 50]).
+    physics.addStaticBox(new THREE.Vector3(0, -0.5, -200), new THREE.Vector3(40, 0.5, 250), null, 'concrete');
+
+    const fx = new Proxy({}, {
+      get: (_, name) => (name === 'attachEmitter' ? () => ({ stop() {}, alive: true }) : () => {}),
+    }) as Ctx['fx'];
+    const ctx = makeCtx({
+      physics,
+      fx,
+      render: {
+        scene,
+        camera: new THREE.PerspectiveCamera(),
+        lights: { flash() {} },
+        decals: { add() {}, splat() {}, clear() {} },
+      } as unknown as Ctx['render'],
+    });
+    const gore = createGoreSystem(ctx);
+    gore.init();
+    physics.flushQueries();
+    ctx.gore = gore;
+
+    const rig = humanoidRig('test');
+    const dummy = new TestDummy(rig);
+    dummy.root.position.set(0, 0, -2.0);
+    scene.add(dummy.root);
+    dummy.root.updateMatrixWorld(true);
+    ctx.time.tick(1 / 60);
+
+    // 150 m/s flat/slightly downward throw so pieces strike the flat concrete runway at ~140 m/s.
+    const throwVel = new THREE.Vector3(0, -2.0, -149.8);
+    const drawInfo: DamageInfo = {
+      amount: 9999,
+      type: 'slash',
+      point: new THREE.Vector3(0, 1.05, -2.0),
+      dir: new THREE.Vector3(1, 0, 0),
+      force: 0,
+      source: 'sword',
+      flurrySlice: {
+        maxCuts: KNEE_FLURRY_MAX_CUTS,
+        carryVelocity: throwVel.clone(),
+        pushRange: [KNEE_FLURRY_PUSH_MIN, KNEE_FLURRY_PUSH_MAX],
+        tumbleRange: [KNEE_FLURRY_TUMBLE_MIN, KNEE_FLURRY_TUMBLE_MAX],
+        popRange: [KNEE_FLURRY_POP_MIN, KNEE_FLURRY_POP_MAX],
+        trailSeconds: KNEE_FLURRY_TRAIL_S,
+      },
+    };
+    // Waist cut triggers gut-spill plan in normal cuts; high-speed flurry must strip hangRopes.
+    gore.slice(dummy, new THREE.Vector3(0, 1.05, -2.0), new THREE.Vector3(0.05, 0.99, 0).normalize(), drawInfo);
+    const handle = gore.lastHeldSlice();
+    expect(handle).not.toBeNull();
+
+    const extraPlanes = [
+      { pt: new THREE.Vector3(0, 1.35, -2.0), n: new THREE.Vector3(-0.35, 0.93, 0.1).normalize() },
+      { pt: new THREE.Vector3(0, 0.85, -2.0), n: new THREE.Vector3(0.45, 0.89, -0.08).normalize() },
+      { pt: new THREE.Vector3(0, 1.20, -2.0), n: new THREE.Vector3(0.85, 0.50, 0.15).normalize() },
+    ];
+    for (const p of extraPlanes) {
+      gore.addSliceCut(handle, p.pt, p.n, {
+        amount: 9999,
+        type: 'slash',
+        point: p.pt,
+        dir: new THREE.Vector3(1, 0, 0),
+        force: 0,
+        source: 'sword',
+      });
+    }
+
+    expect(gore.releaseHeldSlice(handle)).toBe(true);
+    const halves = (gore as unknown as {
+      sliced: {
+        halves: {
+          mesh: THREE.Mesh;
+          body: { linvel(): { x: number; y: number; z: number }; translation(): { x: number; y: number; z: number } } | null;
+          sinking: number;
+        }[];
+      };
+    }).sliced.halves.filter(h => h.sinking < 0);
+
+    // Zero hanging gut ropes attached to any 150 m/s flurry piece.
+    for (const half of halves) {
+      expect(gore.ropes.hangingFrom(half.mesh)).toBe(0);
+    }
+
+    const hit = new Map<object, { hitAt: number; maxYAfter: number; postHitHorizSpeed: number }>();
+    let maxBounceY = 0;
+    let maxSkidHoriz = 0;
+
+    for (let step = 0; step < 120; step++) {
+      ctx.time.tick(1 / 60);
+      physics.step(1 / 60);
+      gore.update();
+      for (const half of halves) {
+        if (!half.body) continue;
+        const p = half.body.translation();
+        const v = half.body.linvel();
+        let rec = hit.get(half);
+        if (!rec && step >= 2 && p.y <= 0.45) {
+          rec = { hitAt: step, maxYAfter: p.y, postHitHorizSpeed: Math.hypot(v.x, v.z) };
+          hit.set(half, rec);
+          if (rec.postHitHorizSpeed > maxSkidHoriz) maxSkidHoriz = rec.postHitHorizSpeed;
+        }
+        if (rec) {
+          if (p.y > rec.maxYAfter) rec.maxYAfter = p.y;
+          if (p.y > maxBounceY) maxBounceY = p.y;
+        }
+      }
+    }
+
+    expect(hit.size).toBeGreaterThanOrEqual(4);
+    expect(maxBounceY).toBeLessThanOrEqual(1.5);
+    expect(maxSkidHoriz).toBeGreaterThan(60);
     gore.clear();
   });
 });

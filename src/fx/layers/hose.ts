@@ -170,7 +170,7 @@ float bhNoise(vec2 p) {
 
 const BLOOD_FRAG_COVER = /* glsl */ `
 bool bhPour = vS.z < 0.0;
-float bhK = bhPour ? 0.0 : clamp(vS.z / 0.75, 0.0, 1.0);
+float bhK = bhPour ? 0.0 : clamp(vS.z / 1.15, 0.0, 1.0);
 float bhX;
 float bhCapS = 1.0 - clamp(vEnd.x, 0.0, 1.0);
 float bhCapE = 1.0 - clamp(vEnd.y, 0.0, 1.0);
@@ -196,24 +196,26 @@ if (bhPour) {
 } else {
   // Organic liquid lumps & surface swell riding along the glob serial so the rope reads as pulsing thick blood, not a tube.
   float bhSwell = bhNoise(vec2(vS.y * 0.90, 1.7)) * 0.55 + bhNoise(vec2(vS.y * 2.5 - uTime * 2.4, 5.3)) * 0.45;
-  float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.36, bhK);
-  float bhRad = clamp(0.64 + bhSwell * 0.36 - bhK * 0.10, 0.42, 1.0);
+  float bhWobble = (bhNoise(vec2(vS.y * 2.8 - uTime * 3.4, vS.x * 2.8)) - 0.5) * mix(0.22, 0.34, bhK);
+  float bhRad = clamp(0.66 + bhSwell * 0.34 - bhK * 0.08, 0.46, 1.0);
   bhX = vS.x / bhRad;
   // Semicircular rounded caps at both ends (no square cuts anywhere).
   bhR2 = bhX * bhX + bhCap * bhCap;
   float bhR = sqrt(bhR2) + bhWobble * (1.0 - bhCap * 0.65);
   float bhEdge = max(fwidth(bhR) * 1.25, 0.032);
   bhShape = 1.0 - smoothstep(1.0 - bhEdge, 1.0 + bhEdge, bhR);
-  // Aged far end pinches into organic liquid beads as it sheds real drops.
-  float bhBead = smoothstep(0.24, 0.54, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.60 - bhK * 0.90);
-  bhShape *= mix(1.0, bhBead, smoothstep(0.38, 0.96, bhK));
+  // Aged far end pinches gently into organic liquid beads as it sheds drops without vanishing early.
+  float bhBead = smoothstep(0.20, 0.50, bhNoise(vec2(vS.y * 1.65, 3.1)) + 0.72 - bhK * 0.72);
+  bhShape *= mix(1.0, bhBead, smoothstep(0.55, 1.0, bhK));
   if (bhShape <= 0.01) discard;
   // Beer-Lambert optical thickness: thick slugs are deep opaque arterial core; thin edges/necks/tips are bright & slightly see-through.
   float bhCylZ = sqrt(max(0.0, 1.0 - min(bhR2, 1.0)));
-  float bhWidthNorm = clamp(vS.w / 0.020, 0.28, 1.38);
-  bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.20), 0.0, 1.32);
+  float bhWidthNorm = clamp(vS.w / 0.020, 0.30, 1.45);
+  bhThick = clamp(bhCylZ * bhWidthNorm * (1.0 - bhK * 0.16), 0.0, 1.35);
   bhTint = mix(uThin, uCore, smoothstep(0.14, 0.76, bhThick));
-  bhAlpha = bhShape * mix(0.56, 0.99, smoothstep(0.06, 0.56, bhThick));
+  bhAlpha = bhShape * mix(0.62, 0.99, smoothstep(0.06, 0.52, bhThick));
+  bhAlpha *= 1.0 - smoothstep(1.05, 1.70, vS.z);
+  if (bhAlpha <= 0.01) discard;
 }
 diffuseColor = vec4(vec3(1.0), bhAlpha);
 `;
@@ -350,8 +352,8 @@ export const BLOOD_HOSE: HoseStyle = {
     uLift: { value: 2.4 },
   },
   width: bloodHoseWidth,
-  // Spurts (12 * 31), gib trails (gore/trail.ts), and up to 8 pour streams/beads + falling drops (gore/pour.ts).
-  points: 840,
+  // Spurts (12 * 31), gib trails (gore/trail.ts, including 40-glob fast ribbons), and pour streams/beads (gore/pour.ts).
+  points: 1480,
 };
 
 const _p = new THREE.Vector3();
@@ -618,6 +620,14 @@ export class HoseLayer {
           dEnd = distEnd / capR;
         } else {
           w = this.width(age, push) * 0.5 * bloodEndTaper(distStart, distEnd, isWoundStart);
+          if (push > 1.45) {
+            // Fast Knee Flurry blood ribbon: keep distant streaming crimson lanes readable (>= ~2-3 px)
+            // down a 100+ m range/runway instead of dropping sub-pixel; tapers back off as push fades to 1.45.
+            const camDist = _e.length();
+            const fade = Math.min(1, (push - 1.45) / 0.55);
+            const minW = Math.min(camDist * 0.0028, 0.24) * fade;
+            if (w < minW) w = minW;
+          }
           const capR = Math.max(Math.min(w, totalLen * 0.45), 1e-4);
           dStart = distStart / capR;
           dEnd = distEnd / capR;

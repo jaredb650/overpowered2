@@ -1008,3 +1008,19 @@ export function flurryPieceLand(
   return true;
 }
 
+/**
+ * Stamps a velocity-stretched floor blood decal when a falling Knee Flurry blood ribbon glob reaches the floor,
+ * budgeted through the shared `FlurryStainBudget` (`KNEE_FLURRY_STAIN_CAP`).
+ */
+export function flurryRibbonStain(
+  core: FxCore, position: THREE.Vector3, velocity: THREE.Vector3, ribbonId = 0,
+): boolean {
+  const budget = core.flurryStains;
+  if (budget && !budget.tryBookRibbon(position.x, position.z, ribbonId)) return false;
+  _landPos.set(position.x, position.y, position.z);
+  const into = Math.max(1.5, Math.min(2.6, Math.abs(velocity.y)));
+  _landVel.set(velocity.x * 4, -into, velocity.z * 4);
+  core.ctx.render.decals.splat(_landPos, UP, rand(1.35, 1.85), _landVel, 'drop');
+  return true;
+}
+

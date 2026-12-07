@@ -1042,6 +1042,8 @@ export interface FxSystem extends GameSystem {
   blinkStreak?(from: THREE.Vector3, to: THREE.Vector3, duration?: number): void;
   /** First ground hit splash for a Knee Flurry piece under the shared flurry stain cap; returns true when budgeted. */
   flurryPieceLand?(position: THREE.Vector3, velocity: THREE.Vector3, floorY?: number): boolean;
+  /** Floor decal stamped when a falling Knee Flurry blood ribbon glob reaches the floor under the shared cap. */
+  flurryRibbonStain?(position: THREE.Vector3, velocity: THREE.Vector3, ribbonId?: number): boolean;
 
   /** Continuous emitter that follows `target`. `preset` picks the look. */
   attachEmitter(target: THREE.Object3D, preset: EmitterPreset, offset?: THREE.Vector3, seconds?: number): EmitterHandle;
