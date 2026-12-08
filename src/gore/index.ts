@@ -2925,7 +2925,7 @@ export class Gore implements GoreSystem {
       if (opts?.seared || this.fire.sooted(char)) return;
       this.noteBleed(char, 'sever');
       this.pour(char);
-      char.setBloodiness(0.5);
+      char.setBloodiness(0.3);
       const at = split.base(new THREE.Vector3());
       this.blood.stainBelow(at, 0.6);
     };
