@@ -17,9 +17,41 @@ stay untouched. After your job the game plays exactly as before; the new moves e
 `/?sandbox=viewmodels&weapon=sword`.
 
 **How the numbers here were made.** Every pose below was worked out with the game's own cut solver
-(`swordCut.ts`: `cutThrough`, `cutPose`, `thrustPose`) and projected through the viewmodel camera. They were **not
-rendered**: nobody has yet seen the arms in these poses. So the first thing you do (section 5, pass 0) is take stills of
-the key poses and look at the arms. Screen spots are (across %, down %) of 1440x900 from the top left corner.
+(`swordCut.ts`: `cutThrough`, `cutPose`, `thrustPose`) and projected through the viewmodel camera. Screen spots are
+(across %, down %) of 1440x900 from the top left corner. In v1 the poses were only projected. **The v2 parts were built
+as scratch code, rendered on the viewmodel page and looked at, arms and all, before this was written.**
+
+### v2 revision (2026-12-07): what changed and what must not
+
+The owner played v1 (branch `anim/katana-combat`, commit `160b410c8`). The verdicts:
+
+| Move | Owner | v2 |
+|---|---|---|
+| `heavyLeft` | "PERFECT" | **Do not touch `HEAVY_LEFT`, its swing, or its load.** |
+| `heavyRight` | Its video was broken (snapped to `REST` at frame 26); the move is the exact mirror of `heavyLeft` | **Do not touch `HEAVY_RIGHT`.** Re-capture its video only. |
+| `stab1`, `stab2`, `stab3`, the quick parry, `parryWhiff` | No complaint | **Do not touch.** |
+| `heavyOverhead` + its load | "Terrible": performed from the side. Wants it brought to the centre and cut straight down, like the beheading | **Rebuilt, dead centre.** Sections 4.2 and 4.3. |
+| `heavyUp` + its load | "Totally broken": fists with no blade in the load, everything gone in the coil, hollow sleeve ends at the finish, and a broken video | **Rebuilt.** Sections 4.2 and 4.3. |
+| `heavyThrust` + its load | "Great", but pull back 3 times as far and thrust much farther, to full extension | **Same picture, 2.1 times the stroke.** Sections 4.2 and 4.4. |
+
+Everything in this guide that is not about those three moves is unchanged from v1 and already built. Sections marked
+**(v2)** replace their v1 text. Numbers in them are measured on the rendered prototype, not planned.
+
+Three facts about the arm rig that v1 did not know, found by rendering. They shape all three moves; do not fight them:
+
+1. **Sleeve ends.** The arms are 0.56 m long and hang from shoulders far under the view (`SHOULDER_R`, `SHOULDER_L` in
+   `rig.ts`). A hand further than that drags its shoulder toward it, and the sleeve's hollow cut end comes on screen when
+   the hands are **high and far**. Seen in the renders: with the hilt on the centre line, an end shows at 0.13 m above
+   the eye and 0.56 m ahead, and at 0.27 m above and 0.40 m ahead; none shows at 0.20 m above and 0.46 m ahead, or at
+   0.07 m above and 0.60 m ahead. v1's `heavyUp` finished 0.36 m above the eye, at (63, 10), and showed both. Every v2
+   key was rendered with no sleeve end in view.
+2. **Hands above the top of the screen mean giant arms.** To get there the forearms must cross the picture a hand's
+   width from the camera; the near plane cuts them open (red insides). v1's overhead coil went up and behind the eye and
+   filled six frames with sleeve. In v2 the hands never leave the top of the screen.
+3. **In an upright cutting plane the right forearm comes in from the right.** The right hand's own line is the plane's
+   normal, and the arm solver follows the hand. Turning the blade about its length to fix it was tried at a dozen angles:
+   every one either hides the hands behind the gauntlets or fills the right half of the screen with the back of the arm.
+   The clean one is the plain in-plane hold used below. Do not add roll.
 
 **The camera.** The world camera is 80 degrees, but the sword and the arms are drawn by the viewmodel camera, which is
 **58 degrees tall** (`tools/scripts/katana-measure.mjs` uses `tan(29 deg)`). Every screen spot in this guide is through
@@ -33,24 +65,31 @@ For reference, `REST` is hilt (76, 93), guard (71, 72), tip (53, 3).
 
 ## 0. Rules for this job
 
-- **Branch.** Your own worktree, new branch `katana-combat-anim` from `origin/dev`:
-  `git fetch origin dev && git checkout -B katana-combat-anim origin/dev`. This guide is on branch
-  `plan/katana-combat-anim`; read it with `git show plan/katana-combat-anim:docs/proposals/katana-combat-neon-guide.md`.
-- **Port.** Your own Vite on **5283**: `OP2_NO_HMR=1 npx vite --port 5283 --strictPort`. Never 5173. Restart it after
-  editing `src` and before any picture (it serves stale code otherwise). Stop it when you finish.
+- **Branch (v2).** Keep working on **`anim/katana-combat`** (your v1 build, `160b410c8`). First bring this guide in:
+  `git checkout anim/katana-combat && git merge --no-edit plan/katana-combat-anim-v2`. The merge changes only this file.
+  Then build the v2 parts on `anim/katana-combat`.
+- **Port (v2).** Your own Vite on **5288**: `OP2_NO_HMR=1 npx vite --port 5288 --strictPort`. Never 5173. Restart it
+  after editing `src` and before any picture (it serves stale code otherwise). Stop it when you finish. Every command in
+  this guide uses `--port 5288`. Pass `TMPDIR=/tmp` in front of every `tools/sheet.mjs` and
+  `tools/shot.mjs` command.
+- **What v2 touches:** in `swordClip.ts` only `HEAVY_UP`, `HEAVY_OVERHEAD`, `LOAD.up`, `LOAD.overhead`, `LOAD.thrust`,
+  `TH`, the `Thrust` type, `thrustSpec`, `STAB_SPEC` (one new field), `stabPose`, and the two `thrustPose` calls for the
+  thrust load and its release; the thresholds in `swordHeavy.test.ts` that section 5.2 marks (v2); the matching lines of
+  `katana-measure.mjs`; `docs/notes/viewmodels.md`. **`git diff 160b410c8 -- src/weapons/viewmodels/models/swordClip.ts`
+  must show no line of `HEAVY_LEFT`, `HEAVY_RIGHT`, `T1`, `T2`, `T3`, their swings, or `swordGuard.ts` changed.**
 - **Node 22:** `export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh"; nvm use 22`, then `npm ci`.
-- **Pictures with our tools only:** `tools/shot.mjs`, `tools/sheet.mjs`, `tools/diff.mjs`, always with `--port 5283`.
+- **Pictures with our tools only:** `tools/shot.mjs`, `tools/sheet.mjs`, `tools/diff.mjs`, always with `--port 5288`.
   Never your own browser.
 - **No co-op runs:** never `coop-all.mjs`, `coop-fx-matrix.mjs`, `solo-parity.mjs`. This is a single-player viewmodel job.
 - **No slow motion, no hit-stop, no clock changes.** `ctx.time` only; no `performance.now()`, no `setTimeout`, no
   `Math.random` in a clip. No allocation per frame (scratch arrays at module level, as the two files already do).
-- **No push.** Commit on `katana-combat-anim` only. Never `git add -A`, `git add .`, `git commit -a`, `git stash`. One
+- **No push.** Commit on `anim/katana-combat` only. Never `git add -A`, `git add .`, `git commit -a`, `git stash`. One
   plain sentence per commit, trailer `Co-Authored-By: Gemini 4 Neon <noreply@google.com>`.
 - **At most 3 refine passes** after the first full build. A pass is: run the finish line (section 5), fix what failed,
   run it again. After the third, stop, keep the best version and list what is still wrong.
 - **Stuck rule.** The same error 3 times, or 20 minutes on one thing without progress: stop, write `STUCK: <why>` at the
   top of the progress file, and finish with a report.
-- **Progress file:** `tools/out/katana-combat-anim/PROGRESS.md`. Plain running notes of what you are doing right now,
+- **Progress file:** `tools/out/katana-combat-anim/PROGRESS.md` (start a "v2" heading in it). Plain running notes of what you are doing right now,
   updated as you go.
 - **Review media:** `tools/out/review/katana-combat-anim/` (the list is in section 5.4).
 - **Files you may touch:** `src/core/gameplay.ts` (types only), `src/weapons/viewmodels/def.ts`,
@@ -73,7 +112,7 @@ the blow the tip travels only 1.2 times as far as the guard. The blade is carrie
 as far as the guard. That is a wrist twist, and it reads as weak. **Do not copy anything from `CLEAVE_CUT`. Do not
 edit it either; it stays as it is.**
 
-**The reference for the overhead strike** is the chop in `src/enemies/outpost/executions/scenes/katanaBehead.ts`
+**The reference for the overhead strike** (see the v2 text in section 4.3 for what is kept from it and what cannot be) is the chop in `src/enemies/outpost/executions/scenes/katanaBehead.ts`
 (`CHOP`, `chopKey`, `chopShares`): the arms swing about the shoulders from above the head to belt height, the hands
 travel at least 0.7 m, the blade stays nearly in line with the arms, and the wrists add under 30 % of the blade's turn,
 with a small snap at the end.
@@ -192,6 +231,42 @@ to cancel. A release with no load first must also work (the clip winds up from w
 
 Nothing in `sword.ts` changes.
 
+### 3.6 (v2) A thrust whose hilt slides off its own line
+
+`Thrust` gets one field, `slide: Vec3 | null` ("the way the hilt travels, when it is not down the blade's own line: the
+blade keeps its direction and slides"). `thrustSpec` takes an optional `slide` and stores `p.slide ?? null`; `STAB_SPEC`
+gets `slide: null`. `T1`, `T2`, `T3` pass nothing. In `stabPose`, **before** the existing code and leaving the existing
+code exactly as it is (the three stabs must not change by one bit):
+
+```ts
+  const L = S.line;
+  if (S.slide) {
+    // The hilt slides along `slide`; the blade keeps the direction `line` (so with `slide` down the line of sight and
+    // `aim` on it, the tip never leaves the crosshair, however far the hilt is drawn back or driven on).
+    const M = S.slide;
+    const x = S.hilt[0] + M[0] * s;
+    const y = S.hilt[1] + M[1] * s;
+    const z = S.hilt[2] + M[2] * s;
+    if (wrench > 0) {
+      const e = 0.98 - sink;
+      thrustPose(out, x + S.lever[0] * wrench, y + S.lever[1] * wrench, z, x + L[0] * e, y + L[1] * e, z + L[2] * e);
+      return;
+    }
+    thrustPose(out, x, y, z, x + L[0], y + L[1], z + L[2]);
+    return;
+  }
+```
+
+The two other places that pose `TH` by hand (the thrust load after its entry, and the release's ride back from a held
+load, both in `clip()`) change the same way: the hilt is `S.hilt + M * s` with `M = S.slide ?? L`, plus the tremor, and
+the blade points at that **untremored** hilt `+ L * 0.98`:
+
+```ts
+        const M = TH.slide ?? L;
+        const hx = TH.hilt[0] + M[0] * s, hy = TH.hilt[1] + M[1] * s, hz = TH.hilt[2] + M[2] * s;
+        thrustPose(cur, hx + tx, hy + ty, hz, hx + L[0] * 0.98, hy + L[1] * 0.98, hz + L[2] * 0.98);
+```
+
 ---
 
 ## 4. The moves, pose by pose
@@ -295,8 +370,8 @@ One clip for all five. `T` is `a.swingP` (seconds held).
 - **Entry, T 0 to 0.16 s:** slerp from where the sword was (`from`) to the HOLD pose, out-cubic. This is a set: the
   edge may turn here.
 - **Tension, T 0.16 to 0.9 s:** the stance creeps further into the wind-up: for a cut, the lever angle goes from
-  `cut.from * share` to `cut.from * (share + creep)` with out-quad; for the thrust, the hilt creeps 0.03 m back along
-  its line. After 0.9 s it stays there.
+  `cut.from * share` to `cut.from * (share + creep)` with out-quad; for the thrust, the hilt creeps `LOAD.thrust.creep`
+  metres back along its slide (**v2: 0.26 m**, was 0.03). After 0.9 s it stays there.
 - **Tremor, fading in from T 0.5 to 1.1 s and then constant:** for a cut, add to the lever angle
   `0.25 deg * sin(2 pi 9 T) + 0.12 deg * sin(2 pi 14.3 T)`; for the thrust, move the hilt by
   `0.0015 m * sin(2 pi 9 T)` in x and `0.0012 m * cos(2 pi 11 T)` in y while the blade keeps pointing at `aim` (the tip
@@ -309,17 +384,17 @@ One clip for all five. `T` is `a.swingP` (seconds held).
 
 | Direction | Cut or line | `share` | `creep` | HOLD at entry | HOLD after the creep | Edge faces | What shows |
 |---|---|---|---|---|---|---|---|
-| `up` | `HEAVY_UP` | 0.60 | 0.08 | (61, 81) / (58, 83) / (48, 90) | (62, 88) / (59, 89) / (48, 91) | up | fists low, right of centre; blade low and level, pointing ahead under the crosshair, back of the blade to the floor |
-| `overhead` | `HEAVY_OVERHEAD` | 0.42 | 0.08 | (73, 21) / (68, 13) / off the top | (78, 9) / (71, 0) / off the top | forward and down | fists high on the right, the right one near the top edge; forearms rising up the right third; blade leaving the top edge, going up and forward |
+| `up` **(v2)** | `HEAVY_UP` | 0.55 | 0.10 | (66, 80) / (59, 78) / (35, 73) | (69, 86) / (61, 84) / (35, 75) | up | both fists low, right of centre, in the picture; **the blade plainly in view**: a blue line a quarter of the screen long running left from the fists across the lower third, nearly level, edge up |
+| `overhead` **(v2)** | `HEAVY_OVERHEAD` | 0.83 | 0.07 | (50, 24) / (50, 8) / off the top | (50, 19) / (50, 1) / off the top | forward | **dead centre.** The hilt stands upright at the top centre with both fists on it, right above left, the guard just under the top edge and the blade going straight up out of the picture; the left fist ends at 45 % down, clear of the crosshair; left forearm from the bottom left corner, right forearm along the top right |
 | `left` | `HEAVY_LEFT` | 0.62 | 0.08 | (29, 70) / (22, 68) / off the left | (21, 72) / (14, 70) / off the left | forward and right | fists left, lower third; blade level, leaving the left edge; right arm across the body |
 | `right` | `HEAVY_RIGHT` | 0.62 | 0.08 | (71, 70) / (78, 68) / off the right | (79, 72) / (86, 70) / off the right | forward and left | mirror of `left` |
-| `thrust` | `TH` at 0 m | - | 0.03 m | (77, 93) / (68, 79) / (50, 50) | about (79, 96) / (69, 81) / (50, 50) | down | fists bottom right, braced back; blade a long line from them to the crosshair, tip dead centre |
+| `thrust` **(v2)** | `TH` at 0 m | - | 0.26 m | (77, 93) / (68, 79) / (50, 50): v1's own hold | hands gone off the bottom right (hilt 0.10 m ahead of the eye); the blade alone, from the bottom edge at 81 % across to the crosshair | down | first the v1 picture (fists bottom right, blade to the crosshair); then the fists draw back out of the corner over 0.7 s and only the long levelled blade is left, its tip never leaving the crosshair |
 
 HOLD poses at entry, for the pass 0 stills (these are `cutPose(cut, cut.from * share)` and `thrustPose`; compute them,
 do not paste them):
 
-- `up` `[0.128, -0.218, -0.637, -0.476, 0.183, -3.048]`
-- `overhead` `[0.189, 0.149, -0.461, 0.751, 0.174, -0.160]`
+- `up` **(v2)** `[0.159, -0.185, -0.556, -0.203, 0.567, -3.031]`
+- `overhead` **(v2)** `[0.000, 0.142, -0.496, 1.258, 0.000, 0.000]`
 - `right` `[0.249, -0.145, -0.652, 0.144, -1.124, -1.571]`
 - `left` `[-0.249, -0.145, -0.652, 0.144, 1.124, 1.571]`
 - `thrust` `[0.170, -0.170, -0.360, 0.174, 0.172, -0.030]`
@@ -345,11 +420,16 @@ const HEAVY_RIGHT = cutThrough({ side: 0, off: 0.24, aim: 1.65, pivot: [-0.4, 0]
   hilt: [[0.42, 0.50], [0.72, -0.33], [0.62, -0.47]], blade: [72, 52, -52], whip: 1 });
 const HEAVY_LEFT = cutThrough({ side: 180, off: -0.24, aim: 1.65, pivot: [-0.4, 0],
   hilt: [[0.42, 0.50], [0.72, -0.33], [0.62, -0.47]], blade: [72, 52, -52], whip: 1 });
-const HEAVY_UP = cutThrough({ side: 270, off: -0.26, aim: 1.25, pivot: [-0.3, 0.5],
-  hilt: [[0.44, 0.40], [0.68, -0.06], [0.60, -0.26]], blade: [18, 40, -46], whip: 1 });
-const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0.30, aim: 1.25, pivot: [-0.04, -0.26],
-  hilt: [[0.064, 0.229], [0.64, -0.14], [0.60, -0.26]], blade: [84, 12, -14], whip: 1 });
+// v2 (was: off -0.30, aim 1.25, hilt [[0.44, 0.40], [0.68, -0.06], [0.56, -0.22]], blade [18, 40, -54] as built)
+const HEAVY_UP = cutThrough({ side: 270, off: -0.52, aim: 0.80, pivot: [-0.3, 0.5],
+  hilt: [[0.43, 0.31], [0.74, 0.07], [0.72, -0.07]], blade: [8, 12, -58], whip: 1 });
+// v2 (was: off 0.36, hilt [[0.024, 0.269], [0.64, -0.14], [0.60, -0.26]], blade [84, 12, -14] as built)
+const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0, aim: 1.25, pivot: [-0.04, -0.26],
+  hilt: [[0.46, 0.20], [0.60, -0.16], [0.50, -0.28]], blade: [84, 14, 0], whip: 1 });
 ```
+
+`HEAVY_LEFT` and `HEAVY_RIGHT` above are as built and stay. **The times and swing options in the next table do not
+change for any of the four.** The `heavyOverhead` stop shudder in `clip()` stays as built.
 
 Times (ms) and swing options:
 
@@ -369,10 +449,10 @@ Key pictures (hilt / guard / tip). COIL is the full wind-up (`cut.from`), CONTAC
 
 | Pose | `heavyRight` | `heavyLeft` | `heavyUp` | `heavyOverhead` |
 |---|---|---|---|---|
-| COIL | all off the right edge, hilt (118, 89) | all off the left edge, hilt (-18, 89) | hilt off the bottom (72, 134); tip (49, 97) | everything above and behind the eye, out of view |
-| EARLY STRIKE (30 % of the angle left; 15 % for overhead) | (47, 66) / (54, 64) / (85, 54) | (53, 66) / (46, 64) / (15, 54) | (59, 59) / (57, 65) / (48, 87) | (65, 54) / (61, 47) / (48, 28) |
-| CONTACT | (24, 67) / (33, 65) / (69, 53) | (76, 67) / (67, 65) / (31, 53) | (60, 42) / (58, 51) / (49, 87) | (64, 70) / (60, 64) / (47, 46) |
-| END | (7, 72) / (4, 69) / off the left | (93, 72) / (96, 69) / off the right | (63, 10) / (60, 4) / off the top | (65, 90) / (61, 88) / (48, 80) |
+| COIL | all off the right edge, hilt (118, 89) | all off the left edge, hilt (-18, 89) | **(v2)** hilt off the bottom right (95, 128), guard (78, 115); the blade still in view, from the bottom edge at 58 % across to its tip at (38, 84) | **(v2)** hilt (50, 11), guard just off the top; both fists still in view at the top centre |
+| EARLY STRIKE (30 % of the angle left; 15 % for overhead) | (47, 66) / (54, 64) / (85, 54) | (53, 66) / (46, 64) / (15, 54) | **(v2)** (62, 68) / (55, 69) / (34, 70) | **(v2)** (50, 66) / (50, 57) / (50, 32) |
+| CONTACT | (24, 67) / (33, 65) / (69, 53) | (76, 67) / (67, 65) / (31, 53) | **(v2)** (61, 60) / (55, 62) / (34, 67) | **(v2)** (50, 74) / (50, 67) / (50, 46) |
+| END | (7, 72) / (4, 69) / off the left | (93, 72) / (96, 69) / off the right | **(v2)** (62, 40) / (58, 27) / off the top at 42 % across | **(v2)** (50, 101) / (50, 91) / (50, 67) |
 
 **`heavyRight` (D + hold): the right-to-left cleave.** A level plane a hand's width under the eye, the bigger brother
 of `CUT3`.
@@ -394,72 +474,116 @@ of `CUT3`.
 The right hand is still the top hand, so in the coil the right arm lies across the body and in the follow-through both
 arms open out to the right. Nothing else differs. This is the game's first flat left-to-right katana cut.
 
-**`heavyUp` (hold, no direction): the rising cut.** An upright plane 0.26 m right of the eye, crossing the line of
-sight 1.25 m out, seen 12 degrees from its left.
-1. 0 to 45 ms, COIL: the fists (at (61..62, 81..88)) dip down and back out of the bottom edge; the blade stays low,
-   pointing ahead, edge up, its tip sinking to the bottom edge at (49, 97).
-2. 45 to 60 ms: still.
-3. 60 to 135 ms, STRIKE: the hands drive up and forward, from under the frame up the right of centre to (60, 42); the
-   arms straighten (reach 0.75 to 1.13 m); the blade hangs below the hands, 18 rising to 40 degrees below the line to
-   the target, edge up, and is dragged up after them: a tall line just right of the crosshair.
-4. 135 ms, CONTACT: guard at (58, 51), level with the crosshair and 8 % to its right; tip at (49, 87).
-5. 135 to 195 ms, FOLLOW-THROUGH: the hands carry on to the top edge (63, 10) and brake; the blade whips up through
-   the crosshair to 46 degrees above the line, tip out of the top of the screen. The tip must cross the crosshair's
-   height inside 35 ms of the blow.
-6. 230 to 300 ms: dead still, arms high. 300 to 520 ms: one slerp to `REST`.
-   What the player reads: a rip from the floor to the sky through the middle of the target.
+**`heavyUp` (hold, no direction): the rising cut (v2).** An upright plane that starts 0.52 m right of the eye and
+crosses the line of sight 0.80 m out: it is seen 33 degrees from its left (v1: 12 degrees, which is why the blade was a
+dot behind the fists). The hands stay right of centre and never go above 40 % down; the blade does the reaching.
+Poses: HOLD at entry `[0.159, -0.185, -0.556, -0.203, 0.567, -3.031]`, COIL `[0.286, -0.310, -0.361, -0.166, 0.570,
+-3.051]`, CONTACT `[0.117, -0.070, -0.620, -0.248, 0.562, -3.007]`, END `[0.128, 0.070, -0.604, 1.088, 0.293, 2.638]`.
+1. HOLD (the load): both fists low and right of centre at (66, 80), creeping to (69, 86). The blade runs from them
+   forward and to the left, 9 degrees under level, its tip at (35, 73): on screen a blue line from 59 % across to 35 %
+   across, in the lower third. Its edge faces up. The right gauntlet's plate faces the eye. This is the picture the
+   owner asked for: a katana held low, about to rip upward.
+2. 0 to 45 ms, COIL: the fists dip down and back along the arc and leave the bottom right corner. **The blade does not
+   leave:** it stays pointing forward and left, sinks 10 % of the screen, and is still there from the bottom edge up to
+   its tip at (38, 84). The screen is never empty of steel.
+3. 45 to 60 ms: still.
+4. 60 to 135 ms, STRIKE: the hands come back up into the corner and drive up and forward along one line, from (95, 128)
+   through (62, 68) to (61, 60); the arms straighten (pivot to hilt 0.75 to 1.13 m). The blade is carried as it is:
+   it turns 4 degrees in the whole strike (8 to 12 degrees under the plane's line), lying level across the lower left,
+   edge up. The hands do all of it.
+5. 135 ms, CONTACT: hilt (61, 60), guard (55, 62), tip (34, 67): the blade lies just under the crosshair, 116 px below
+   it.
+6. 135 to 195 ms, FOLLOW-THROUGH: the hands go on up to (62, 40) and brake; the wrists let go and the blade whips up
+   through the crosshair's height (inside 18 ms of the blow) to 58 degrees above the plane's line: it ends standing up
+   and leaning left, from the guard at (58, 27) out of the top of the screen at 42 % across. The smear draws the fan.
+7. 230 to 300 ms: dead still. The picture: both fists at the middle right, forearms rising from the bottom centre and
+   bottom right, blade tall above them. **No sleeve end is in the picture** (the hilt is 0.07 m above the eye here; v1
+   had it 0.36 m above). 300 to 520 ms: one slerp to `REST`.
+   What the player reads: the sword is seen low, it dips, and the whole thing rips from the floor to the sky.
 
-**`heavyOverhead` (W + hold): the overhead cleave.** Modelled on `katanaBehead.ts`. An upright plane 0.30 m right of
-the eye, seen 13 degrees from its left. The pivot is the player's shoulders (0.04 m behind and 0.26 m under the eye,
-`SHOULDER` in the scene). This one is **not** a trailing-blade cut: the blade stays within 6 degrees of the line of the
-arms from the top to the blow, so it turns because the arms swing.
-1. 0 to 65 ms, RAISE TO THE TOP: from the hold (fists at (73..78, 9..21), arms 44 degrees above level) the hands go up
-   and back to the TOP: arms 78 degrees above level, bent (shoulder to hands 0.50 m), hands above the brow and out of
-   the top of the screen, the blade standing nearly upright behind them (6 degrees back of the arms). `inOut`.
-2. 65 to 80 ms: still. Nothing of the sword is on screen; only the forearms may show at the top right.
-3. 80 to 160 ms, CHOP: the arms swing down about the shoulders through 68 degrees and lengthen from 0.50 to 0.69 m. The
-   hands come in from the top edge, pass (65, 54) and reach chest height; the blade comes down with them like one long
-   lever, a tall line just right of centre sweeping down the screen, edge down. Wrists firm: the blade's angle to the
-   arms changes 4 degrees in the whole chop.
-4. 160 ms, CONTACT: hilt (64, 70), guard (60, 64), tip (47, 46): the tip is at the crosshair.
-5. 160 to 182 ms, STOP: the arms go on 10 degrees to belt height (65, 90) and the wrists snap the last 16 degrees: the
-   blade ends pointing forward and down, tip at (48, 80). Overshoot 1 degree only: this stop is dead.
-6. 182 to 300 ms: the stop's shudder, as the cleave's (`exp(-18 t)`, 1.4 cm, dying out by 300 ms).
-7. 300 to 330 ms: dead still. 330 to 600 ms: one slerp to `REST`.
-   Measured on these keys: hands travel 0.73 m straight (0.91 m along the arc), the arms turn 78 degrees, the wrists add
-   20 % of the blade's 98 degree turn. What the player reads: both arms bring the sword down like an axe.
+**`heavyOverhead` (W + hold): the overhead cleave (v2).** The plane is the player's own centre plane: `off: 0`. Every
+pose of the load and the strike has `x = 0.000`: hilt, guard and tip are at exactly 50 % across on every frame. It is
+modelled on `katanaBehead.ts`: the same pivot (`SHOULDER`, 0.04 m behind and 0.26 m under the eye), the arms swinging
+down the centre, the blade seen from its back as a thin bright line down the middle of the screen, the hands ending at
+the belt. One thing differs from the beheading and must: there the hands start above and behind the eye, out of sight
+(arm 100 degrees up), which in this rig is six frames of giant cut-open sleeve (fact 2 above). Here **the top of the
+chop is the highest place the hands can be and still be seen**: the hilt 11 % down, just under the top edge.
+Poses: HOLD at entry `[0, 0.142, -0.496, 1.258, 0, 0]`, TOP `[0, 0.200, -0.460, 1.466, 0, 0]`, CONTACT
+`[0, -0.160, -0.600, 0.244, 0, 0]`, END `[0, -0.280, -0.500, 0, 0, 0]`.
+1. HOLD (the load): the sword stands upright in the top centre. Hilt (50, 24) creeping up to (50, 19), guard (50, 8) to
+   (50, 1), the blade 70 to 75 degrees above level going straight up out of the top. Right fist above left on the hilt;
+   the left fist's lower edge is at 45 % down, so the crosshair is clear. Arms 37 to 39 degrees above level. The left
+   forearm comes up from the bottom left corner to the hilt; the right forearm lies along the top right and its upper
+   arm is a dark band down the right edge (the outer 12 % of the screen: fact 3; leave it).
+2. 0 to 65 ms, LIFT: the hands rise the last 8 % of the screen to the TOP: hilt (50, 11), arms 43 degrees above level,
+   the blade tipping back from 75 to 84 degrees (nearly upright). `inOut`, on the arc.
+3. 65 to 80 ms: still. Both fists are in view at the top centre.
+4. 80 to 160 ms, CHOP: **straight down the centre line.** The arms swing down about the shoulders through 34 degrees
+   and the wrists bring the blade over from upright to 14 degrees above level. Hilt (50, 11), then (50, 46) with half
+   the angle left, (50, 66) with 15 % left, then (50, 74). The blade is a thin vertical line above the hands the whole
+   way, its tip coming down the centre from above the screen: at (50, 32) with 15 % left.
+5. 160 ms, CONTACT: hilt (50, 74), guard (50, 67), tip (50, 46): the blade lies on the crosshair (0 px off it).
+6. 160 to 182 ms, STOP: the arms go on 11 degrees to belt height and draw in (0.65 to 0.54 m); the blade comes level.
+   Hilt at the bottom edge (50, 101), guard (50, 91), tip (50, 67): both fists half in view at the bottom centre with
+   the blade running from them straight up the screen. Overshoot 1 degree: this stop is dead.
+7. 182 to 300 ms: the stop's shudder, as built. 300 to 330 ms: dead still. 330 to 600 ms: one slerp to `REST`.
+   Measured on the build: the guard travels the whole height of the screen (100.8 % of 900 px), the hands 0.48 m in a
+   straight line (0.56 m along the arc), the arms turn 45 degrees and the blade 84. The v1 targets of 0.70 m and a
+   wrist share under 30 % belong to a swing that starts behind the head; they cannot be met with the hands in view, so
+   v2 replaces them (section 5.2). What the player reads: the sword goes up in the middle and comes down the middle.
 
-### 4.4 `heavyThrust` (S + hold): the long thrust
+### 4.4 `heavyThrust` (S + hold): the long thrust (v2)
+
+The owner: "heavy thrust is great however, he needs to bring the sword back 3x as far and thrust needs to be a long
+full extension". So the picture stays and the stroke grows. v1 drew back 0.13 m from the hold and drove to 0.34 m past
+it: 0.47 m in all, the hilt never further than 0.69 m ahead of the eye. v2 draws back 0.45 m and drives to 0.54 m:
+**0.99 m at the air, 1.09 m buried, the hilt 0.90 m ahead of the eye at the air and 1.00 m buried.**
+
+A stroke that long cannot ride v1's line: the blade pointed at one fixed point, so the further the hilt went from the
+hold the further the tip drifted off the crosshair (57 px at the new full extension). So in v2 the hilt slides straight
+along the line of sight and the blade keeps one direction (section 3.6). The tip is then on the crosshair on every
+frame of the load, the pull-back, the lunge and the hold, and the blade does not turn at all.
 
 ```ts
-const TH: Thrust = { hilt: [0.17, -0.17, -0.36], aim: [0, 0, -1.325], /* the HOLD itself is 0 m along the line */ ... };
+// v2 (was: arrive 0.22, back 0.10, bury 0.30, rip 0.48, no slide)
+const TH = thrustSpec(620, {
+  hilt: [0.17, -0.17, -0.36], aim: [0, 0, -1.325], slide: [0, 0, -1], arrive: 0.42, back: 0.45,
+  cock: 60, load: 75, hit: 150, in: 205, hold: 400, out: 480,
+  air: 0.12, bury: 0.22, full: 0.70, rip: 0.60, shudder: 0.012,
+  wrench: [250, 330], lever: [0.035, -0.050], next: 'rest',
+});
+// LOAD.thrust = { share: 0, creep: 0.26 }   (was 0.03)
 ```
 
-Here distances along the line are measured from the HOLD (0 m), positive toward the target. The line is
-`[-0.1709, 0.1709, -0.9703]`.
+Distances are metres the hilt has slid from the HOLD (0 m), positive toward the target. The hilt is always at
+`(0.17, -0.17, -0.36 - s)`; the blade always points along `(-0.1709, 0.1709, -0.9703)`. Times are unchanged from v1.
 
-| Key pose | ms | Metres along the line | hilt / guard / tip |
-|---|---|---|---|
-| HOLD | before 0 | 0 (creeping to -0.03) | (77, 93) / (68, 79) / (50, 50) |
-| SINK BACK | 0 to 60, out-cubic | -0.10 | off the bottom right / (75, 91) / (51, 51) |
-| STILL | 60 to 75 | -0.10 | the same |
-| LUNGE, tip arrives | 75 to 150, `1 - u^2` left | +0.22 | (63, 71) / (59, 65) / (49, 48) |
-| DRIVEN, at the air | 150 to 205 | +0.34 | (59, 65) / (57, 60) / (48, 47) |
-| DRIVEN, buried (`a.sink` at 0.7 m or more) | 150 to 205 | +0.52 | (55, 58) / (54, 56) |
-| HOLD IN, with the wrench | 205 to 400; wrench 250 to 330 | the same | hilt levered 3.5 cm right, 5 cm down about the wound |
-| RIPPED OUT | 400 to 480, smoothstep | +0.04 | (73, 87) / (66, 76) / (50, 50) |
-| to `REST` | 480 to 620, `inOut` | - | `REST` |
+| Key pose | ms | Slide, m | Hilt ahead of the eye, m | hilt / guard / tip |
+|---|---|---|---|---|
+| HOLD at entry (0.16 s into the load) | - | 0 | 0.36 | (77, 93) / (68, 79) / (50, 50): v1's hold, unchanged |
+| HOLD, drawn back (0.9 s into the load) | - | -0.26 | 0.10 | hands off the bottom right; blade from the bottom edge at 81 % across to (50, 50) |
+| SINK BACK | 0 to 60, `inOut` | -0.45 | 0.09 **behind** the eye | the same picture, the blade a little shorter |
+| STILL | 60 to 75 | -0.45 | | the same |
+| LUNGE, tip arrives | 75 to 150, `1 - u^2` left | +0.42 | 0.78 | (62, 70) / (60, 65) / (50, 50) |
+| DRIVEN, at the air | 150 to 205 | +0.54 | 0.90 | (61, 67) / (58, 63) / (50, 50) |
+| DRIVEN, buried (`a.sink` at 0.7 m or more) | 150 to 205 | +0.64 | 1.00 | (60, 65) / (58, 62) |
+| HOLD IN, with the wrench | 205 to 400; wrench 250 to 330 | the same | | hilt levered 3.5 cm right, 5 cm down about the wound |
+| RIPPED OUT | 400 to 480, smoothstep | +0.04 | 0.40 | (74, 88) / (67, 77) / (50, 50) |
+| to `REST` | 480 to 620, `inOut` | - | | `REST` |
 
-1. The sink back is the load's last breath: the fists drop out of the bottom right corner, the blade stays on the
+1. The load: 0.16 s to v1's hold (fists bottom right, blade to the crosshair). Then the fists draw straight back
+   0.26 m over the next 0.74 s (out-quad) and leave the bottom right corner at about 0.5 s; from there only the
+   levelled blade shows, a long line from the bottom edge to the crosshair. The glint on full charge runs along it.
+   The tremor (0.0015 m and 0.0012 m on the hilt) moves the tip 2.6 px at most.
+2. Release: the hilt sinks back the last 0.19 m (off screen; the blade shortens a little), is still for 15 ms, then
+   comes 0.87 m in 75 ms: the fists enter from the bottom right corner at about 100 ms and reach (62, 70).
+3. The drive carries it to full extension: both arms thrown straight, the fists small at (61, 67), the blade short
+   and end-on from them to the crosshair. It holds there, dead still, for 195 ms. **No sleeve end shows**, at the air
+   or buried (looked at with `KAT_BURY=kill`). Do not raise `arrive + bury` above 0.64: that is as far as
+   was rendered clean, and the arms are already 1.17 m from the shoulders there.
+4. The wrench, the shudder (12 mm) and the rip (80 ms, ending 0.04 m ahead of the hold) are v1's, on the new distances.
+   What the player reads: the sword is drawn right back out of sight, and then goes a full arm's length through the
    crosshair.
-2. The lunge is the longest thrust in the game: the hands come from under the frame up to the centre, the arms thrown
-   straight (hilt 0.57 m ahead of the eye on arrival, 0.86 m buried).
-3. In a body the hands follow the steel as in `stabAlong` (`bury` 0.30 m at `full` 0.7 m, on top of the 0.22). The
-   8 mm shudder at the stop is 12 mm here.
-4. The wrench is the old stab's, bigger: the hilt is levered about the point where the visible steel ends, so the blade
-   turns in him and never about its own length.
-5. The rip out is fast (80 ms) and ends short of the hold.
-   What the player reads: braced, aimed, and then the whole body goes through the point.
 
 Smear `0.5` from the lunge's start to the drive's end. Blade heat 0.5 through the lunge.
 
@@ -514,7 +638,7 @@ Write the HOLD, COIL, CONTACT and END poses of every move (from your own `cutPos
 and take stills with the existing `KAT=poses` scene:
 
 ```sh
-KAT=poses KAT_POSES=tools/out/katana-combat-anim/poses.json node tools/sheet.mjs --port 5283 \
+KAT=poses KAT_POSES=tools/out/katana-combat-anim/poses.json node tools/sheet.mjs --port 5288 \
   --url "/?sandbox=viewmodels&weapon=sword" --script tools/scripts/katana-sheets.mjs \
   --frames <count> --every 48 --w 1440 --h 900 --dpr 2 --out tools/out/katana-combat-anim/poses.png
 ```
@@ -531,23 +655,29 @@ these, and put the pure-maths ones in `swordHeavy.test.ts` as well. Screen diago
 | Check | Applies to | Pass |
 |---|---|---|
 | Guard travel on screen, wind-up to END, share of the diagonal | `heavyLeft`, `heavyRight` | 85 % or more (today's `CUT3`: 76 %) |
-| | `heavyUp` | 55 % or more |
-| Hand path, COIL to END, metres | four cuts | `heavyLeft`/`Right` 0.95 or more; `heavyUp` 0.70 or more; `heavyOverhead` 0.70 or more in a straight line (`handTravelM`) |
-| Tip path over guard path, COIL to CONTACT | `heavyLeft`, `heavyRight`, `heavyUp` | 1.6 or less (`CUT3` 1.18; `CLEAVE_CUT` 5.66 fails) |
-| | `heavyOverhead` | 2.6 or less |
-| Wrist share, as `chopShares` in `katanaBehead.ts`: sum of the wrist angle's changes over the blade's turn, TOP to END | `heavyOverhead` | under 30 % (planned 20 %) |
-| Blade to arm line, TOP to CONTACT | `heavyOverhead` | within 8 degrees |
+| | `heavyUp` **(v2)** | 45 % or more (measured 49.3 %), and the guard rises 80 % of the screen's height or more (measured 87.5 %) |
+| Guard travel down the screen, TOP to END, share of the height **(v2, new)** | `heavyOverhead` | 95 % or more (measured 100.8 %) |
+| Centred **(v2, new)**: the largest `abs(x)` of the hilt, the guard and the tip, every frame of the load and of the move up to `set` | `heavyOverhead` | 0.001 m or less (measured 0.000) |
+| Hand path, COIL to END, metres | four cuts | `heavyLeft`/`Right` 0.95 or more; **(v2)** `heavyUp` 0.50 or more (measured 0.554); `heavyOverhead` 0.45 or more in a straight line (measured 0.482) |
+| Tip path over guard path, COIL to CONTACT | `heavyLeft`, `heavyRight`, `heavyUp` | 1.6 or less (`CUT3` 1.18; `CLEAVE_CUT` 5.66 fails; v2 `heavyUp` measured 0.89) |
+| | `heavyOverhead` **(v2)** | 3.2 or less (measured 3.02) |
+| Wrist share, as `chopShares` in `katanaBehead.ts`: sum of the wrist angle's changes over the blade's turn, TOP to END | `heavyOverhead` **(v2)** | under 50 % (measured 46.7 %), and the arms turn 40 degrees or more (measured 44.7) |
+| Blade to arm line, TOP to CONTACT | `heavyOverhead` | **(v2) dropped**: the blade is upright at the top with the arms at 43 degrees |
+| Sleeve ends **(v2, new)**: by eye on every frame of the three sheets, and `sleeveEnd` + `inView` (`viewmodels/execution.ts`) for both wrists at HOLD, COIL, CONTACT, END and the thrust's two full extensions | `heavyUp`, `heavyOverhead`, `heavyThrust` | none in view |
+| Steel in view **(v2, new)**: some part of the blade inside the screen on every frame from the load's entry to `set` | `heavyUp`, `heavyOverhead`, `heavyThrust` | every frame |
 | Flat leading (travel out of the blade's own plane), strike | all four cuts | 3 degrees or less |
 | Roll about the blade's length, strike or lunge | all eight attacks | 2 degrees or less |
 | Blade within its cutting plane | all four cuts | 1 degree or less |
-| Crosshair to the guard-to-tip line at CONTACT, px | four cuts | `heavyLeft`/`Right` 100 or less (`CUT3`: about 90); `heavyOverhead` 60 or less; `heavyUp` 130 or less, and its tip crosses the crosshair's height within 35 ms after |
-| Tip to crosshair, from STILL to tip arrival | three stabs, `heavyThrust` | 27 px or less |
-| Tip to crosshair while driven and held (no wrench) | the same | 45 px or less |
-| Tip to crosshair during a `thrust` load, tremor on | `load` thrust | 9 px or less |
+| Crosshair to the guard-to-tip line at CONTACT, px | four cuts | `heavyLeft`/`Right` 100 or less (measured 82); `heavyOverhead` **(v2)** 5 or less (measured 0); `heavyUp` 130 or less (v2 measured 116), and its tip crosses the crosshair's height within 35 ms after (v2 measured 12.5 to 18) |
+| Tip to crosshair, from STILL to tip arrival | three stabs, `heavyThrust` | 27 px or less (v2 `heavyThrust` measured 3.2) |
+| Tip to crosshair while driven and held (no wrench) | the same | 45 px or less (v2 `heavyThrust` at the air measured 4.5) |
+| Tip to crosshair during a `thrust` load, tremor on | `load` thrust | 9 px or less (v2 measured 2.6) |
+| Stroke **(v2, new)**: hilt travel from the end of the sink back to the drive's end | `heavyThrust` | 0.95 m or more at the air (measured 0.99), the hilt 0.88 m or more ahead of the eye (measured 0.90); buried 1.05 m or more and 0.98 m or more (measured 1.09, 1.00) |
+| Pull-back **(v2, new)**: hilt travel back from the load's entry pose to the end of the sink back | `heavyThrust` | 0.43 m or more (measured 0.45; v1 0.13) |
 | Guard distance between the arrivals of `stab1` and `stab2`, and `stab2` and `stab3` | stab chain | 250 px or more each |
 | Speed of the hilt: peak in the last 20 ms before the blow | all eight attacks | the move's fastest frame is one of the last two before the blow |
 | Dead-still holds: hilt movement between `settle` and `set` | four cuts | under 1 mm a frame |
-| Load: hilt travel after T = 0.2 s, without the tremor | five loads | 3 to 12 cm in all (the creep), then none |
+| Load: hilt travel after T = 0.16 s, without the tremor | five loads | `left`, `right` 3 to 12 cm (measured 7.5); **(v2)** `up` 3 to 12 cm (measured 4.7); `overhead` 2 to 12 cm (measured 2.8); `thrust` 24 to 28 cm (measured 26.0); then none |
 | Load to strike: largest one-frame jump of the hilt at release | five heavies | no more than the frame after it (no pop) |
 | Cancel: `rig.load(null)` | five loads | at `REST` within 170 ms, no pop |
 | On-screen hilt depth | every frame of every move | the hilt is never nearer than 0.22 m to the eye while inside the picture |
@@ -555,6 +685,7 @@ these, and put the pure-maths ones in `swordHeavy.test.ts` as well. Screen diago
 | Wrist bend (as `src/enemies/outpost/executions/armCheck.test.ts` measures it) | every frame | 75 degrees or less; list frames over 60 |
 | Parry from rest: frames the reaction plays | 4.5 | 280 ms, not one frame |
 | Whiff: back at `REST` | 4.6 | by 220 ms; `getActiveGuardId()` stays `home`, `holding` false |
+| **(v2)** Approved moves unchanged: `heavyLeft`, `heavyRight`, `heavy-noload`, `heavy-quick`, `stab1..3`, `stabs`, `parry-hit`, `parry-whiff` sheets against the same sheets taken at `160b410c8`, with `tools/diff.mjs` | regression | 0 changed pixels |
 | Old moves unchanged: `light1..3`, `stab`, `cleave`, `spin`, `wave`, `flurry`, `guard`, `stream` sheets against `origin/dev` with `tools/diff.mjs` | regression | 0 changed pixels with `steady-shot` (or explain each) |
 
 ### 5.3 Costs
@@ -590,7 +721,7 @@ impact shares of section 2, and these scenes:
 One sheet, with its numbers:
 
 ```sh
-KAT=heavyOverhead KAT_LOG=1 node tools/sheet.mjs --port 5283 --url "/?sandbox=viewmodels&weapon=sword" \
+KAT=heavyOverhead KAT_LOG=1 node tools/sheet.mjs --port 5288 --url "/?sandbox=viewmodels&weapon=sword" \
   --script tools/scripts/katana-sheets.mjs --frames 130 --every 16 --w 1440 --h 900 --dpr 2 \
   --out tools/out/katana-combat-anim/heavyOverhead.png > tools/out/katana-combat-anim/heavyOverhead.json
 node tools/scripts/katana-measure.mjs tools/out/katana-combat-anim/heavyOverhead.json --frames
@@ -604,11 +735,28 @@ Review media, made once at the end, in `tools/out/review/katana-combat-anim/`:
   `parry.mp4` (`parry-hit` then `parry-whiff`), each with
   `--video <path> --frames 150 --every 16 --pick 12 --w 1440 --h 900`.
 - `sheet-<scene>.png` for every scene above.
+- **(v2) The videos, and proving each one.** Two v1 videos were wrong while their sheets were right (`heavyRight.mp4`
+  snapped to `REST` at frame 26, `heavyUp.mp4` at frame 30), and the owner judged the moves by them. So:
+  1. Delete every `heavy*.mp4` in the review folder and make all ten again (five heavies, normal and `--slow 4`), **one
+     command at a time, never two captures at once**, each after the last has exited, on a Vite restarted since the last
+     `src` edit. Make the sheet and the video in the same `sheet.mjs` run (`--out` and `--video` together) so they are
+     the same frames.
+  2. After each one, tile the file itself and read the picture:
+     `ffmpeg -v error -y -i heavyUp.mp4 -vf "fps=62.5,scale=288:-1,tile=15x10" -frames:v 1 heavyUp-tiles.png`
+     (for a `--slow 4` copy use `fps=15.625`). 150 frames, release at frame 81.
+  3. A video passes only if, in its own tiles: frames 7 to 80 show the load (never `REST` after frame 16); frames 81 to
+     about 100 show the coil, the strike and the stop of **this** move; the sword is not at `REST` again before frame
+     101 (`heavyUp`: 300 ms after release), 102 (`heavyOverhead`), 102 (`heavyLeft`/`Right`) or 111 (`heavyThrust`);
+     and it matches `sheet-<move>.png` frame for frame. Write the frame at which each video first shows `REST` again in
+     `numbers.md`.
+  4. A video that fails is deleted and made again; it never goes in the report.
 - `numbers.md`: the table of section 5.2 with your measured value beside each pass mark.
 
 ### 5.5 The tuning rule
 
-The poses were projected, not seen. If a still or a check shows a real fault (an arm through the camera, a wrist past
+The v1 poses were projected, not seen. **The v2 keys (`HEAVY_UP`, `HEAVY_OVERHEAD`, `TH`, the three `LOAD` rows) were
+rendered and looked at: build them exactly as written, and use this rule on them only if your own sheet shows a fault
+the plan's pictures do not describe.** If a still or a check shows a real fault (an arm through the camera, a wrist past
 75 degrees, the crosshair covered at a hold, a check missed by a little), you may, in this order:
 
 1. Move a `hilt` key by up to 0.04 m in each of its two numbers, or a thrust's `hilt` by up to 0.04 m a coordinate.
@@ -645,8 +793,9 @@ five loads need a sound.
 
 ## 7. What to hand back
 
-1. The branch `katana-combat-anim` and its last commit.
+1. The branch `anim/katana-combat` and its last commit (v2 on top of `160b410c8`).
 2. `numbers.md` with every row of section 5.2, passed or not, with the measured value.
 3. Every number you changed under the tuning rule, with the reason.
-4. The review media of section 5.4, by absolute path.
+4. The review media of section 5.4, by absolute path, with the tile picture of every `heavy*.mp4` beside it and the
+   frame at which each first returns to `REST`.
 5. A plain list of anything not done or not checked. Do not call a move done if any of its rows failed.
