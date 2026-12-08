@@ -11,7 +11,7 @@ import { TestDummy } from '../../../../gore/testDummy';
 import { armCheck, realHands } from '../armCheck';
 import { victimPoint, type PickFacts, type SceneApi, type V3 } from '../scene';
 import scene, {
-  AIM, BLADE, CUT, DEEP, ENTRY, GO, HEAD_THROUGH, IN, LOAD, NECK, NECK_SIDE, OUT, TWIST, TWISTED, depth, katanaFaceMetrics,
+  BLADE, CUT, DEEP, ENTRY, GO, HEAD_THROUGH, IN, IN_HEAD, LOAD, NECK, NECK_SIDE, OUT, SWIPE, TWIST, TWISTED, WIND_IN, depth, katanaFaceMetrics,
 } from './katanaFace';
 
 const deg = (r: number): number => (r * 180) / Math.PI;
@@ -109,10 +109,10 @@ describe('katanaFace', () => {
   });
 
   it('twists the edge out sideways toward his right, and his head goes with it, round the blade', () => {
-    const { at } = play(CUT - AIM);
+    const { at } = play(CUT - WIND_IN.before);
     const before = at(TWIST - 0.01);
-    // Held out sideways for the beat, before it is laid over for the rip.
-    const after = at(CUT - AIM - 0.006);
+    // Held out sideways for the beat, before the wrist winds into the swipe.
+    const after = at(CUT - WIND_IN.before - 0.006);
     // His right is -X: the edge has rolled from down to nearly square out that way.
     expect(after.edge.x).toBeLessThan(-0.93);
     expect(deg(before.edge.angleTo(after.edge))).toBeGreaterThan(70);
@@ -148,6 +148,29 @@ describe('katanaFace', () => {
     expect(kept.intact![0]).toBeGreaterThan(0.5);
     const cut = scene.cues.find(c => 'call' in c && c.call === 'face:cut')!;
     expect(cut.t).toBeCloseTo(NECK, 3);
+  });
+
+  it('swipes out in one swift motion: one build of speed, one run down, no stall and no corner', () => {
+    // The owner, of a cut made of a drop, a stop and a sweep: "stuttery and slow. It needs to be swift. In one fluid motion."
+    expect(SWIPE).toBeLessThanOrEqual(0.13);
+    const { frames } = play(OUT);
+    const swipe = frames.filter(f => f.t >= CUT - 1e-6 && f.t <= OUT + 1e-6);
+    // The part of the blade that was in his head, frame by frame.
+    const at = swipe.map(f => f.guard.clone().addScaledVector(f.dir, IN_HEAD));
+    const steps = at.slice(1).map((p, i) => p.clone().sub(at[i]!));
+    const speed = steps.map(v => v.length() * 120);
+    const peak = speed.indexOf(Math.max(...speed));
+    // Faster every frame up to the one peak, slower every frame after it: nothing that stops and sets off again.
+    for (let i = 1; i <= peak; i++) expect(speed[i]!).toBeGreaterThanOrEqual(speed[i - 1]! * 0.98);
+    for (let i = peak + 1; i < speed.length; i++) expect(speed[i]!).toBeLessThanOrEqual(speed[i - 1]! * 1.02);
+    expect(speed[peak]!).toBeGreaterThan(5);
+    // And an arc: its heading comes round evenly, never more than a few degrees from one frame to the next while it moves.
+    for (let i = 1; i < steps.length; i++) {
+      if (speed[i]! < 1) continue;
+      expect(deg(steps[i]!.angleTo(steps[i - 1]!))).toBeLessThan(10);
+    }
+    // The hands go with it, a long way, not a flick of the point.
+    expect(swipe[0]!.guard.distanceTo(swipe[swipe.length - 1]!.guard)).toBeGreaterThan(0.3);
   });
 
   it('leaves the rig as it found it: the head bone back on its neck (characters are pooled)', () => {

@@ -2081,23 +2081,30 @@ behind his head. Not wanted: "the enemy will be standing straight in front of hi
 thrust." He now stands square, the blade lies in the middle plane, and neither the look nor the lunge slants
 (`katanaFace.test.ts`, "is straight on"). The point out the back is hidden behind his head, which is accepted.
 
+**Round 3 (owner, 2026-12-07): one swipe.** "The slash out of his head is stuttery and slow. It needs to be swift. In one fluid
+motion... an arcing swipe out of his head." Round 2's exit was four moves (the edge laid over, a drop, a dead stop, a sweep).
+It is now one curve of the hands, 0.12 s, one build of speed and one run down (`katanaFace.test.ts`, "swipes out in one swift
+motion"). Everything else the owner called perfect and is unchanged.
+
 **Times.** Load 0.04 to 0.30 (middle, low, point 4 cm off the visor) · still to 0.44 · thrust 0.44 to 0.54 (fatal 0.46) · held ·
-twist 0.74 to 0.84 · edge laid over 0.885 to 0.94 · cut 0.94 to 1.05, head half off 0.995 · sweep out left 1.075 to 1.195 ·
-stands with it hanging · drops 1.36 · blood shake 1.42 to 2.07.
+twist 0.74 to 0.84 · **swipe 0.90 to 1.02** (the edge winds into it from 0.835), head half off 0.95 · stands with it hanging ·
+drops 1.36 · blood shake 1.42 to 2.07.
 
 **How it is made.**
 
 - The blade is placed from his face: one line square into it (`thrustDir`), rising 15 degrees (`RISE`; flatter and the fists
   cover his face). Only depth and roll are timed. The thrust runs on one straight line, then follows the live face.
 - The lunge (`steps`, 0.37 m) and the eye's rise (`camera.drop`) use the thrust's own curve, and the arms extend 0.23 m.
-- **The right hand re-grips twice** (`turnAt`): straight ahead, it can hold an edge-down blade only turned on the hilt and an
-  edge-out one only the plain way. It rolls round for the twist, back as the edge comes under, and round again in the sweep.
+- **The right hand re-grips once** (`turnAt`), for the twist: straight ahead, it can hold an edge-down blade only turned on
+  the hilt and an edge-out one only the plain way. It keeps that hold through the swipe and the shake.
 - The head is wrenched **about the blade**: turned on the neck and head bones in `hooks.frame`, then slid back on its neck so
   the entry stays put (`ON_BLADE`). The head bone's position is restored in `end` and `abort` (rigs are pooled).
-- **The cut** is the path of the part of the blade that was in his head (`CUT_PATH`, `IN_HEAD`): down and out, clearing the
-  side of the neck about 12 cm under where it went in, travelling square to the rising blade. The edge is laid to the cutting
-  part's path. Straight ahead the cut itself ends under the hands, so a **sweep** (`SWEPT`) then carries the sword out left.
-  Two dead ends: a flat sideways cut left through the cheek; a path moved straight down slid along the blade's own length.
+- **The swipe** is one cubic curve of the hands (`CUT_PATH`): off down, round without a corner, out wide on the left, with a
+  smoothstep timing. The part of the blade that was in his head clears the side of the neck about 10 cm under where it went in.
+  The edge turns to lead it as the arm starts (`WIND_IN`): no separate aiming beat.
+- Dead ends, for the next builder: a flat sideways cut left through the cheek; moving straight down slid along the rising
+  blade's own length; turning only the blade out ended it behind his body, where the occluder hides it; a cut then a sweep read
+  as a stutter.
 - Four stab slots down the side of the face are made just before the head leaves, so they go with it.
 - No plate burst: the helmet stays on.
 
@@ -2107,9 +2114,10 @@ then ball-jointed to the trunk at the side of the neck left whole. A drive lays 
 sinks into the shoulder armour. Before his death the joint is to the world. A hanging head never freezes by itself: it freezes
 and wakes with its body. Single player only. Reusable by any scene.
 
-**Measured** (Trooper, standing and kneeling): arm check clean; live wrists at most 38 degrees; point 2.3 degrees off its line
-and edge 13 (limit 15); blade roll outside turns 4.5; point to the face at contact 1.4 cm; never still more than 0.05 s; no
-sleeve end.
+**Measured** (Trooper, standing and kneeling): arm check clean; live right wrist at most 46 degrees (at the start of the
+swipe); point 2.3 degrees off its line and edge 14 (limit 15); the hands travel 0.47 m in the swipe; point to the face at
+contact 1.4 cm; never still more than 0.05 s; no sleeve end. **Blade roll outside turns reads 6.4 to 6.8 (aimed under 5)**,
+nearly all of it in the shared blood shake's flick as the core levels the look; the swipe itself adds 0.5.
 
 **Known.** **On a Brute or a Warden the hands end up squarely over his face** at full depth: they are taller than the player,
 and no tilt of the blade clears it (the owner to say whether this scene should skip them; they are allowed until then). The

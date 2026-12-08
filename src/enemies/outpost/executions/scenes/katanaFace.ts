@@ -12,12 +12,10 @@
  *              0.46 the point meets the visor (the fatal blow). Dead stop.
  *   0.54–0.74  held. His arms drop. He hangs on the steel.
  *   0.74–0.84  THE TWIST: the edge rolls from down out to the side, and his head is wrenched over with it.
- *   0.84–0.94  a beat; over its last `AIM` seconds the edge is laid over for the rip.
- *   0.94–1.05  THE EXIT: the edge leads down and out through the right side of his neck (the right hand rolling back on the
- *              hilt as the edge comes under). At 0.995 his head is half off, hanging by the left side (`api.halfSever`,
- *              gore/hang.ts).
- *   1.075–1.2  the sword is swept on out to the left, and stops there.
- *   1.2–1.36   he is still on his feet, head hanging off to his left, the neck pumping.
+ *   0.84–0.90  the wrist winds into the swipe (`WIND_IN`): no beat between.
+ *   0.90–1.02  THE EXIT: one swipe, an arc down and out through the right side of his neck and wide on the left. At 0.95 his
+ *              head is half off, hanging by the left side (`api.halfSever`, gore/hang.ts). Stopped there.
+ *   1.02–1.36  he is still on his feet, head hanging off to his left, the neck pumping.
  *   1.36       he drops, the head still on him by one side.
  *   1.42–2.07  the blood shake (katanaShake.ts).
  *
@@ -48,9 +46,14 @@ export const IN = 0.46;
 export const DEEP = 0.54;
 export const TWIST = 0.74;
 export const TWISTED = 0.84;
-export const CUT = 0.94;
-export const NECK = 0.995;
-export const OUT = 1.05;
+export const CUT = 0.9;
+/** The swipe out, start to stop: one motion (owner: "swift, in one fluid motion"). */
+export const SWIPE = 0.12;
+export const OUT = CUT + SWIPE;
+export const NECK = CUT + 0.05;
+/** The edge turns into the swipe from this long before the hands move to this long after: the wrist starts the cut and the
+ *  arm follows it, with no beat between. */
+export const WIND_IN = { before: 0.065, after: 0.018 } as const;
 export const RAGDOLL = 1.36;
 export const SHAKE_AT = 1.42;
 export const DRAW = shakeDrawAt(SHAKE_AT);
@@ -82,18 +85,6 @@ export const LEAN = (-4 * Math.PI) / 180;
 /** The twist: radians the blade rolls (edge from down out to his right), and the share of it his head is wrenched. */
 export const TWIST_ROLL = (80 * Math.PI) / 180;
 export const WRENCH = (44 * Math.PI) / 180;
-/** After the twist the blade is laid over for the rip: the edge this far from straight down as the cut sets off, rolled to it
- *  over the last `AIM` seconds of the beat. Rolling it all the way during the cut, the edge lagged what it was cutting. */
-export const CUT_EDGE = (46 * Math.PI) / 180;
-export const AIM = 0.055;
-/** Seconds after the cut stops dead out of the neck in which the sword is swept on out to the left, and where it ends up:
- *  metres toward his right and down from where the guard was as the cut set off, the blade turned that way and down (radians'
- *  worth of its direction), the edge this far from straight down. Without the sweep the cut ends under the hands, unseen, and
- *  reads as a drag down the middle rather than a slash out. */
-export const SWEEP = 0.12;
-/** The sweep sets off this long after the cut has stopped dead. */
-export const SWEEP_AT = OUT + 0.025;
-const SWEPT = { right: 0.36, down: 0.2, back: 0.02, tipSide: 0.42, tipDown: 0.12, edge: (74 * Math.PI) / 180 } as const;
 /** The wrench's share on the neck; the rest is the head's own. */
 const NECK_SHARE = 0.45;
 /**
@@ -104,10 +95,11 @@ const ON_BLADE = 0.85;
 /** Metres from the guard to the part of the blade that is in his head at full depth: the part that has to cut its way out. */
 export const IN_HEAD = BLADE - DEEP_S + HEAD_THROUGH / 2;
 /**
- * The cut out: the path of that part (a cubic), in metres toward his right and down from where the twist left it. It sets off
- * down and out along the edge and rips on down, leaving through the side of his neck and on out low.
+ * The swipe out: one curve the hands travel (a cubic), in metres toward his right and down from where the twist left them. It
+ * sets off down (so the blade leaves through the side of his neck), comes round without a corner, and finishes wide on the
+ * left. The finish is the hands', not only the point's: a blade merely turned out ends behind his body, where it is hidden.
  */
-export const CUT_PATH = { right1: 0.04, down1: 0.038, right2: 0.068, down2: 0.12, right3: 0.09, down3: 0.33, back: 0.03 } as const;
+export const CUT_PATH = { right1: 0.045, down1: 0.15, right2: 0.11, down2: 0.29, right3: 0.32, down3: 0.28, back: 0.042 } as const;
 /** Metres to his right that count as out of his neck's side. */
 export const NECK_SIDE = 0.065;
 /** Radians the look dips under his face from the load to the cut, and metres the eye settles into the stance (it brings the
@@ -118,31 +110,25 @@ const LOOK_LOAD = -0.22;
 const SINK = 0.025;
 /** The cutting part the edge is laid to: metres from the guard (the model's `mono` socket). */
 const MONO = 0.668;
-/** The blade tips down and turns on after the guard as it comes out (radians' worth of its direction). */
-const CUT_TIP = { down: 0.34, side: 0.12 } as const;
+/** The blade turns on out and down after the hands as they come out (radians' worth of its direction at the end). */
+const END_TIP = { down: 0.12, side: 0.36 } as const;
 
 /**
  * The hilt's hands. With the sword straight ahead in the middle, the right hand can hold an edge-down blade only turned on
  * the hilt, and an edge-out one only the plain way: so as the blade is twisted the left hand carries it and the right rolls
- * round the hilt (as the gut and rip does), and rolls back as the edge comes under in the cut. The left stays as it is.
+ * round the hilt (as the gut and rip does). It then stays that way: the swipe out is one hold. The left stays throughout.
  */
 export const TURN_IN: KatanaTurn = { R: true, L: false };
 export const TURN_SIDE: KatanaTurn = { R: false, L: false };
 export const HOLD: ShakeHold = { R: false, L: false };
-/** Seconds into the cut by which the edge is under again and the right hand has rolled back. */
-const BACK_BY = 0.11;
 const LEFT_SOCKET = 'gripL';
 /** Which way round the right hand goes as it re-grips. */
 const REGRIP_WAY: 1 | -1 = 1;
 const _turn: KatanaTurn = { R: 1, L: false, Rway: REGRIP_WAY };
 export function turnAt(t: number): KatanaTurn {
   if (t <= TWIST) return TURN_IN;
-  if (t >= TWISTED && t <= CUT - AIM) return TURN_SIDE;
-  if (t >= CUT + BACK_BY && t <= SWEEP_AT) return TURN_IN;
-  if (t >= SWEEP_AT + SWEEP) return TURN_SIDE;
-  if (t < TWISTED) _turn.R = 1 - inOut(seg(t, TWIST, TWISTED));
-  else if (t < SWEEP_AT) _turn.R = inOut(seg(t, CUT - AIM, CUT + BACK_BY));
-  else _turn.R = 1 - inOut(seg(t, SWEEP_AT, SWEEP_AT + SWEEP));
+  if (t >= TWISTED) return TURN_SIDE;
+  _turn.R = 1 - inOut(seg(t, TWIST, TWISTED));
   return _turn;
 }
 
@@ -171,12 +157,14 @@ export function thrust(t: number): number {
 /** Metres of the point past the face at `t` (negative: short of it). */
 export const depth = (t: number): number => -SHORT + (DEEP_S + SHORT) * thrust(t);
 /** Radians the blade has rolled at `t`. */
-export const roll = (t: number): number =>
-  TWIST_ROLL * outQuad(seg(t, TWIST, TWISTED)) - (TWIST_ROLL - CUT_EDGE) * inOut(seg(t, CUT - AIM, CUT));
+export const roll = (t: number): number => TWIST_ROLL * outQuad(seg(t, TWIST, TWISTED));
 /** Radians his head has been wrenched at `t`: it goes with the blade, a hair behind. */
 export const wrench = (t: number): number => WRENCH * outQuad(seg(t, TWIST + 0.012, TWISTED + 0.02));
-/** How far along the cut out at `t`, 0..1: from rest, fastest at the end, stopped dead. */
-export const cutProgress = (t: number): number => Math.pow(seg(t, CUT, OUT), 1.35);
+/** How far along the swipe out at `t`, 0..1: one build of speed and one run down, never a stop in between. */
+export const cutProgress = (t: number): number => {
+  const u = seg(t, CUT, OUT);
+  return u * u * (3 - 2 * u);
+};
 
 // ---------------------------------------------------------------------------------------------
 // State and scratch (no allocations in the frame hook)
@@ -378,10 +366,9 @@ function onPath(p: number, guard: THREE.Vector3, dir: THREE.Vector3): void {
   const b1 = 3 * q * q * p;
   const b2 = 3 * q * p * p;
   const b3 = p * p * p;
-  // The blade starts to turn only once the hands are under way, so it leaves along the edge the twist gave it.
-  dir.copy(state.a0).addScaledVector(state.down, CUT_TIP.down * p * p).addScaledVector(state.right, CUT_TIP.side * p * p).normalize();
-  // The part in his head follows the curve; the guard is wherever that puts it.
-  guard.copy(state.g0).addScaledVector(state.a0, IN_HEAD - k.back * p).addScaledVector(dir, -IN_HEAD)
+  // The blade starts to turn only once the hands are under way, so it leaves along the edge it was given.
+  dir.copy(state.a0).addScaledVector(state.down, END_TIP.down * p * p).addScaledVector(state.right, END_TIP.side * p * p).normalize();
+  guard.copy(state.g0).addScaledVector(state.a0, -k.back * p)
     .addScaledVector(state.right, b1 * k.right1 + b2 * k.right2 + b3 * k.right3)
     .addScaledVector(state.down, b1 * k.down1 + b2 * k.down2 + b3 * k.down3);
 }
@@ -397,39 +384,27 @@ function measureExit(): void {
   }
 }
 
-/** The blade part way along the cut out, world, from where the twist left it. */
-function cutOut(t: number, out: BladePose): BladePose {
-  const p = cutProgress(t);
-  onPath(p, out.guard, out.dir);
-  // The edge goes the way the cutting part is going: where it is a hair further on, from where it is a hair back.
+/**
+ * The edge at `t` through the swipe, into `edge` (square to `dir`): from where the twist left it, turned to lead the way the
+ * cutting part is going (the path's own tangent at `p`).
+ */
+function swipeEdge(t: number, p: number, dir: THREE.Vector3, edge: THREE.Vector3): void {
+  // Where the cutting part is a hair further on, from where it is a hair back.
   const a = Math.max(0, p - 0.03);
   onPath(a + 0.06, _g, _w);
   _g.addScaledVector(_w, MONO);
   onPath(a, _v, _w);
   _d.copy(_g).sub(_v.addScaledVector(_w, MONO));
-  _d.addScaledVector(out.dir, -_d.dot(out.dir)).normalize();
-  // Out of the twist with no jump: the edge it had, handed over to the path's in the first tenth.
-  out.edge.copy(state.e0).lerp(_d, clamp(p * 40));
-  out.edge.addScaledVector(out.dir, -out.edge.dot(out.dir)).normalize();
-  return out;
+  _d.addScaledVector(dir, -_d.dot(dir)).normalize();
+  edge.copy(state.e0).lerp(_d, inOut(seg(t, CUT - WIND_IN.before, CUT + WIND_IN.after)));
+  edge.addScaledVector(dir, -edge.dot(dir)).normalize();
 }
 
-/** The sword on its way out to the left after the cut, and there, world. */
-function sweep(t: number, out: BladePose): BladePose {
-  cutOut(OUT, out);
-  const u = inOut(seg(t, SWEEP_AT, SWEEP_AT + SWEEP));
-  if (u <= 0) return out;
-  guardFrame(out.dir, out.edge, _qa);
-  // Where it is swept to.
-  _w.copy(state.a0).addScaledVector(state.right, SWEPT.tipSide).addScaledVector(state.down, SWEPT.tipDown).normalize();
-  _d.copy(state.down).multiplyScalar(Math.cos(SWEPT.edge)).addScaledVector(state.right, Math.sin(SWEPT.edge));
-  _d.addScaledVector(_w, -_d.dot(_w)).normalize();
-  guardFrame(_w, _d, _qb);
-  _qa.slerp(_qb, u);
-  _g.copy(state.g0).addScaledVector(state.right, SWEPT.right).addScaledVector(state.down, SWEPT.down).addScaledVector(state.a0, -SWEPT.back);
-  out.guard.lerp(_g, u);
-  out.dir.set(0, 0, -1).applyQuaternion(_qa);
-  out.edge.set(0, -1, 0).applyQuaternion(_qa);
+/** The blade part way along the swipe out, world, from where the twist left it. */
+function cutOut(t: number, out: BladePose): BladePose {
+  const p = cutProgress(t);
+  onPath(p, out.guard, out.dir);
+  swipeEdge(t, p, out.dir, out.edge);
   return out;
 }
 
@@ -463,7 +438,6 @@ function frame(api: SceneApi, t: number): void {
 
   if (t < CUT) {
     onFace(api, t, _world);
-    api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', turnAt(t));
     // Kept every frame: the cut leaves from the last of these.
     state.g0.copy(_world.guard);
     state.a0.copy(_world.dir);
@@ -473,22 +447,24 @@ function frame(api: SceneApi, t: number): void {
     api.bodyDir([-1, 0, 0], state.right);
     state.locked = true;
     measure(t);
+    if (t > CUT - WIND_IN.before) swipeEdge(t, 0, _world.dir, _world.edge);
+    api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', turnAt(t));
     return;
   }
 
   if (!state.locked) return;
   if (t < OUT) {
     cutOut(t, _world);
-    api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', turnAt(t));
+    api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', TURN_SIDE);
     return;
   }
 
-  // Out of him: swept on out to the left and stopped there, in the world (the look settles under it), the hands giving a
-  // finger's width as the weight arrives.
+  // Out of him and wide on the left: stopped there, in the world (the look settles under it), the hands giving a finger's
+  // width as the weight arrives.
   if (Number.isNaN(katanaFaceMetrics.outRight)) measureExit();
-  sweep(t, _world);
-  _world.guard.y -= 0.012 * Math.sin(Math.PI * seg(t, SWEEP_AT + SWEEP, SWEEP_AT + SWEEP + 0.16));
-  api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', turnAt(t));
+  cutOut(OUT, _world);
+  _world.guard.y -= 0.012 * Math.sin(Math.PI * seg(t, OUT, OUT + 0.18));
+  api.katana.poseOn(_world.guard, _world.dir, _world.edge, 'two', TURN_SIDE);
   // The shake starts from where this shows on the screen now.
   toView(api, _world, _stop);
   state.stopped = true;
@@ -721,12 +697,12 @@ const cues: Cue[] = ([
   { t: TWIST + 0.02, kick: [0, -0.02] },
   ...swingCues(NECK, 'katana_swing_light'),
   { t: CUT, call: CALL.trailOn },
-  { t: NECK - 0.03, call: CALL.gash },
+  { t: NECK - 0.025, call: CALL.gash },
   { t: NECK, call: CALL.cut },
   { t: NECK, kick: [0.04, 0.035] },
   { t: NECK, shake: 0.38 },
   { t: NECK, fov: [3, 0.18] },
-  { t: SWEEP_AT + SWEEP - 0.02, call: CALL.trailOff },
+  { t: OUT + 0.02, call: CALL.trailOff },
   { t: RAGDOLL - 0.14, call: CALL.sag },
   { t: RAGDOLL + 0.02, sound: 'blood_spill', at: 'hips', volume: 0.7 },
   ...shakeCues(SHAKE_AT),
@@ -746,7 +722,7 @@ const scene: ExecScene = {
   drawAt: DRAW,
   framing: {
     stand: { dist: 1.38, aim: 'head', drop: 0.02 },
-    kneel: { dist: 1.25, aim: 'head', drop: 0.4 },
+    kneel: { dist: 1.27, aim: 'head', drop: 0.4 },
   },
   // The lunge: straight at him, with the blade, and stopped dead with it.
   steps: [
@@ -766,10 +742,10 @@ const scene: ExecScene = {
     // Still from the stop until he drops. Down after him while the blade turns over for the shake, held on him through the
     // flick, and level again once the sword is away (a look that moves under a held blade reads as the blade rolling).
     // The eye does not move while the blade cuts (the arms' own work is read from it).
-    { t: OUT, yaw: 0.06, pitch: -0.2, drop: SINK - LUNGE * RISE, hold: 'dead' },
-    { t: SHAKE_AT, yaw: 0.06, pitch: -0.2, drop: 0, hold: true },
-    { t: SHAKE_AT + 0.09, yaw: 0.05, pitch: -0.44, drop: 0, hold: true },
-    { t: SHAKE_AT + 0.44, yaw: 0.05, pitch: -0.44, drop: 0, hold: true },
+    { t: OUT, yaw: 0, pitch: -0.2, drop: SINK - LUNGE * RISE, hold: true },
+    { t: SHAKE_AT, yaw: 0, pitch: -0.2, drop: 0, hold: true },
+    { t: SHAKE_AT + 0.09, yaw: 0, pitch: -0.44, drop: 0, hold: true },
+    { t: SHAKE_AT + 0.44, yaw: 0, pitch: -0.44, drop: 0, hold: true },
     { t: LENGTH - 0.02, yaw: 0, pitch: 0, drop: 0 },
   ],
   left,
@@ -793,9 +769,7 @@ const scene: ExecScene = {
   turns: [
     { from: SHOW, to: LOAD },
     { from: TWIST - 0.01, to: TWISTED + 0.01 },
-    { from: CUT - AIM, to: CUT },
-    { from: CUT, to: OUT },
-    { from: SWEEP_AT - 0.005, to: SWEEP_AT + SWEEP },
+    { from: CUT - WIND_IN.before, to: OUT },
     shakeTurn(SHAKE_AT),
   ],
   smooth: true,
