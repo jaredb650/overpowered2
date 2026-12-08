@@ -603,23 +603,23 @@ const right: HandKey[] = [
 
 const UP: Partial<PostureShape> = { drop: 0, kneel: 0 };
 const ARMS_DEFEND: Partial<PostureShape> = {
-  hands: 1, x: -0.14, y: -0.08, z: 0.28, flare: 0.32, tremble: 1.8,
+  hands: 1, x: -0.14, y: -0.08, z: 0.28, flare: 0.32, tremble: 0,
 };
-/** The fencing response: left arm thrown out straight, right snapped up bent, both rigid and shaking. */
+/** The fencing response: left arm thrown out straight, right snapped up bent, both held rigid. */
 const ARMS_FENCE: Partial<PostureShape> = {
-  hands: 1, x: 0.24, y: 0.25, z: 0.42, ax: -0.02, ay: 0.05, az: 0.32, flare: 0.9, tremble: 3.0,
+  hands: 1, x: 0.24, y: 0.25, z: 0.42, ax: -0.02, ay: 0.05, az: 0.32, flare: 0.9, tremble: 0,
 };
 /** Dropping down out of the fencing posture once caught. */
 const ARMS_RIGID: Partial<PostureShape> = {
-  hands: 1, x: 0.34, y: -0.86, z: -0.10, flare: 0, tremble: 2.6,
+  hands: 1, x: 0.34, y: -0.86, z: -0.10, flare: 0, tremble: 0,
 };
 /** Hanging from a trunk caught leaning back, slightly uneven. */
 const ARMS_HUNG: Partial<PostureShape> = {
-  hands: 1, x: 0.20, y: -0.84, z: 0.34, ax: 0.04, ay: 0, az: 0.10, flare: 0, tremble: 1.6,
+  hands: 1, x: 0.20, y: -0.84, z: 0.34, ax: 0.04, ay: 0, az: 0.10, flare: 0, tremble: 0,
 };
 /** Hanging forward under a trunk dragged down, left further forward than right. */
 const ARMS_DOWN: Partial<PostureShape> = {
-  hands: 1, x: 0.15, y: -0.71, z: 0.48, ax: -0.05, ay: 0.09, az: 0.18, flare: 0, tremble: 1.2,
+  hands: 1, x: 0.15, y: -0.71, z: 0.48, ax: -0.05, ay: 0.09, az: 0.18, flare: 0, tremble: 0,
 };
 /** Left behind as his chest is thrown up by the knee: uneven so the ragdoll never falls like a plank. */
 const ARMS_LEFT_BEHIND: Partial<PostureShape> = {
@@ -627,21 +627,21 @@ const ARMS_LEFT_BEHIND: Partial<PostureShape> = {
 };
 
 const DRAG_SHAPE: Partial<PostureShape> = {
-  ...UP, drop: 0.06, shift: -0.06, bend: 0.03, head: 0, breath: 1.2, quake: 2.6, ...ARMS_DOWN,
+  ...UP, drop: 0.06, shift: -0.06, bend: 0.03, head: 0, breath: 1.2, quake: 0, ...ARMS_DOWN,
 };
 
 const victim: VictimKey[] = [
-  { t: REST, shape: { bend: 0.04, head: 0, breath: 1.6, quake: 1.8, ...ARMS_DEFEND }, rate: 18, pull: 0, yaw: 0 },
+  { t: REST, shape: { bend: 0.04, head: 0, breath: 1.6, quake: 0, ...ARMS_DEFEND }, rate: 18, pull: 0, yaw: 0 },
   // The collar: rate 8 drags a kneeling man up over 220 ms instead of popping him upright.
-  { t: GRAB, shape: { ...UP, shift: 0.01, bend: 0.03, head: -0.05, breath: 2.0, quake: 2.4, ...ARMS_DEFEND }, rate: 8, pull: 0, yaw: 0 },
-  { t: WIND, shape: { ...UP, shift: 0.01, bend: 0, head: -0.12, roll: 0.05, breath: 2.2, quake: 2.6, ...ARMS_DEFEND }, rate: 16, pull: 0.03, yaw: 0, hold: true },
+  { t: GRAB, shape: { ...UP, shift: 0.01, bend: 0.03, head: -0.05, breath: 2.0, quake: 0, ...ARMS_DEFEND }, rate: 8, pull: 0, yaw: 0 },
+  { t: WIND, shape: { ...UP, shift: 0.01, bend: 0, head: -0.12, roll: 0.05, breath: 2.2, quake: 0, ...ARMS_DEFEND }, rate: 16, pull: 0.03, yaw: 0, hold: true },
   // The jolt: hips up 8 cm on locked legs, head turned toward the straight left arm, fencing response.
-  { t: PUNCH, shape: { ...UP, drop: -0.04, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.05, turn: 0.25, breath: 0, quake: 4.0, ...ARMS_FENCE }, rate: 40, pull: 0.03, yaw: 0, hold: true },
-  { t: JOLT_END, shape: { ...UP, drop: -0.024, shift: 0.02, bend: -0.03, head: -0.04, roll: -0.04, turn: 0.25, breath: 0, quake: 4.0, ...ARMS_FENCE }, rate: 12, pull: -0.02, yaw: 0.06 },
-  { t: 0.68, shape: { ...UP, drop: 0, shift: -0.02, bend: -0.03, head: -0.04, roll: 0.05, turn: 0.25, breath: 0, quake: 3.6, ...ARMS_FENCE }, rate: 11, pull: -0.14, yaw: -0.05 },
+  { t: PUNCH, shape: { ...UP, drop: -0.04, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.05, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 40, pull: 0.03, yaw: 0, hold: true },
+  { t: JOLT_END, shape: { ...UP, drop: -0.024, shift: 0.02, bend: -0.03, head: -0.04, roll: -0.04, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 12, pull: -0.02, yaw: 0.06 },
+  { t: 0.68, shape: { ...UP, drop: 0, shift: -0.02, bend: -0.03, head: -0.04, roll: 0.05, turn: 0.25, breath: 0, quake: 0, ...ARMS_FENCE }, rate: 11, pull: -0.14, yaw: -0.05 },
   // Caught leaning back: arms start down.
-  { t: CATCH_L, shape: { ...UP, drop: 0.01, shift: -0.035, bend: -0.02, head: 0, roll: -0.03, turn: 0.1, breath: 0, quake: 3.4, ...ARMS_RIGID }, rate: 14, pull: -0.26, yaw: 0 },
-  { t: CLINCH, shape: { ...UP, drop: 0.02, shift: -0.05, bend: 0, head: 0, roll: 0, breath: 0.6, quake: 3.0, ...ARMS_HUNG }, rate: 11, pull: -0.28, yaw: 0, hold: true },
+  { t: CATCH_L, shape: { ...UP, drop: 0.01, shift: -0.035, bend: -0.02, head: 0, roll: -0.03, turn: 0.1, breath: 0, quake: 0, ...ARMS_RIGID }, rate: 14, pull: -0.26, yaw: 0 },
+  { t: CLINCH, shape: { ...UP, drop: 0.02, shift: -0.05, bend: 0, head: 0, roll: 0, breath: 0.6, quake: 0, ...ARMS_HUNG }, rate: 11, pull: -0.28, yaw: 0, hold: true },
   // Drag-down starts: hips back and down, arms forward; root dragged 3 cm by 1.06 then held still.
   { t: DRAG_GO, shape: DRAG_SHAPE, rate: 12, pull: -0.28, yaw: 0, hold: true },
   { t: 1.06, shape: DRAG_SHAPE, rate: 12, pull: -0.25, yaw: 0, hold: true },
@@ -745,6 +745,7 @@ function begin(api: SceneApi): void {
   motionFrames = 0;
   motion.fill(0);
 
+  (api.char.anim as { setToeRoll?(enabled: boolean): void })?.setToeRoll?.(false);
   api.char.root.updateMatrixWorld(true);
   state.floorY = api.char.root.position.y;
   const hips = api.char.bones[HB.hips];
@@ -829,10 +830,10 @@ function settle(d: number, rate: number, freq: number): number {
 }
 
 /**
- * What the keys cannot give his body, laid over his animation each frame before the hands are put on him: the sway of a
- * man alive; the jolt of the punch (his back, neck and head snapped back, a hard fine shake through the whole of him);
- * his body swinging under his caught head; his head and back hauled down into the knee; and the pop-up, his back whipped
- * upright and over and his hips thrown up and back off the floor, turning.
+ * What the keys cannot give his body, laid over his animation each frame before the hands are put on him: the clean
+ * snap of the jolt (his back, neck and head pitched back); his head settling once into the catch; his head and back
+ * hauled down into the knee; and the pop-up, his back whipped upright and over and his hips thrown up and back off the
+ * floor, turning. Hips are only translated after the knee pop-up so planted feet stay solid under leg IK.
  */
 function poseVictimOverlay(api: SceneApi, t: number): void {
   if (state.thrown || !api.enemy.alive) return;
@@ -843,29 +844,15 @@ function poseVictimOverlay(api: SceneApi, t: number): void {
   // Undo our own previous overlay if the animator did not rewrite his hips this frame.
   if (state.overlayApplied && hips && hips.position.distanceToSquared(state.postHips) < 1e-10) hips.position.sub(state.deltaHips);
 
-  // Seized: full shake from punch to clinch, falling to half by the start of the drag (stops once head is burst).
-  const rigid = state.kneeExploded ? 0 : inOut(seg(t, PUNCH, PUNCH + 0.03)) * (1 - 0.5 * inOut(seg(t, CLINCH, DRAG_GO)));
-  const held = inOut(seg(t, CATCH_L, CLINCH));
-  // A living sway in his hips, so no bone is ever still; less of it once his head is in the player's hands.
-  const amp = (t >= PUNCH ? 0.014 : 0.011) * (1 - 0.6 * rigid) * (1 - 0.35 * held);
-  const freq = t >= PUNCH ? 8.2 : 12.0;
-  let dx = Math.sin(t * freq) * amp + Math.sin(t * 23.0) * 0.003 + Math.sin(t * 41.0) * 0.002;
+  let dx = 0;
   let dy = 0;
-  let dz = Math.cos(t * freq * 0.72) * amp * 0.55;
+  let dz = 0;
 
   let trunk = trunkPitch(t);
   let neck = neckPitch(t);
   let head = headPitch(t);
   let pelvis = 0;
 
-  // The jolt's shake: 21 times a second through his back and head, and a rattle in his hips (tetanic, not a shiver).
-  if (rigid > 0) {
-    const buzz = Math.sin(t * 132) * rigid;
-    trunk += buzz * 0.016;
-    head += Math.sin(t * 132 + 1.3) * rigid * 0.03;
-    dy += buzz * 0.004;
-    dx += Math.sin(t * 117) * rigid * 0.004;
-  }
   // The catch: his head stops in the hand and the stop runs down him, once.
   if (t >= CATCH_L) {
     const d = t - CATCH_L;
@@ -882,7 +869,6 @@ function poseVictimOverlay(api: SceneApi, t: number): void {
     dz -= POP.back * d * k;
     const u = clamp(d / (THROWN - KNEE_HIT));
     pelvis = -0.5 * POP.spin * (THROWN - KNEE_HIT) * u * u;
-    dx *= 1 - u;
   }
 
   if (hips) {
@@ -1560,6 +1546,7 @@ function frame(api: SceneApi, t: number, dt: number): void {
 }
 
 function cleanup(api: SceneApi): void {
+  (api.char.anim as { setToeRoll?(enabled: boolean): void })?.setToeRoll?.(true);
   const hands = api.ctx.viewmodel.execHands;
   if (hands) {
     hands.L.relief = hands.R.relief = undefined;
