@@ -48,6 +48,7 @@ const KATANA: Partial<Record<ExecId, { bodies: readonly Body[]; weight?(f: PickF
   katanaSpin: { bodies: ['stand', 'kneel'] },
   katanaFace: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
   katanaBash: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
+  katanaYSplit: { bodies: ['stand', 'kneel'], allowed: f => f.headWhole },
 };
 
 /** The draw's dash: 2.9 m past him on his right in 0.12 s, the look let go from the dash and turned back to him by 0.80. */

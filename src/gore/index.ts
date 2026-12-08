@@ -10,7 +10,7 @@ import { ARCHETYPES } from '../characters/archetypes';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
-  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
+  HEAD_VOLLEY, type GoreSystem, type HeadOutcome, type HeadSplit, type HeadSplitOptions, type HeldSliceTarget, type RagdollOptions, type RagdollSlide, type RayHit, type SeveredLimb, type SeverResult,
   type RadialBand, type SlicePlate, type SurfaceKind,
 } from '../core/contracts';
 import { DevFlags } from '../core/devflags';
@@ -66,6 +66,7 @@ import {
 import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
 import { HangingParts, HangTuning } from './hang';
+import { YSplit, YSplits } from './ysplit';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
@@ -638,6 +639,8 @@ export class Gore implements GoreSystem {
   private pins: PendingPin[] = [];
   /** Heads cut half off, still on by one side of the neck (hang.ts). */
   private readonly hanging: HangingParts<LooseLimb>;
+  /** Heads split in a Y (ysplit.ts). */
+  private readonly ysplits = new YSplits();
   readonly blood: BloodField;
   /** Blood carried on feet: prints and slide smears. */
   readonly tracks: Tracks;
@@ -2906,6 +2909,27 @@ export class Gore implements GoreSystem {
   /** Metres between the two sides of a hanging head's neck where it still holds; NaN when none hangs off him. */
   hangGap(char: CharacterInstance): number {
     return this.hanging.gap(char);
+  }
+
+  /** His head built to split in a Y (ysplit.ts); the caller mounts and opens it. Null for a machine or a head gone. */
+  prepareHeadSplit(char: CharacterInstance, opts?: HeadSplitOptions): HeadSplit | null {
+    if (isMachine(char) || char.severed.has('head')) return null;
+    const split = YSplit.build(char, { flesh: this.sliced.flesh, time: this.ctx.time.elapsed }, opts);
+    if (!split) return null;
+    this.ysplits.add(split);
+    split.onMount = () => {
+      // The neck it pumped from is opening: the throat's spray and the stab's artery stop, and the blood runs down
+      // his front instead.
+      this.katana.quiet(char);
+      for (const bone of [HumanoidBone.neck, HumanoidBone.head]) this.spurts.stopOn(char.bones[bone]!);
+      if (opts?.seared || this.fire.sooted(char)) return;
+      this.noteBleed(char, 'sever');
+      this.pour(char);
+      char.setBloodiness(0.3);
+      const at = split.base(new THREE.Vector3());
+      this.blood.stainBelow(at, 0.6);
+    };
+    return split;
   }
 
   /**
@@ -5866,6 +5890,7 @@ export class Gore implements GoreSystem {
     this.activeSlides.length = 0;
     this.updatePins();
     if (this.hanging.count > 0) this.hanging.update(char => this.owned.get(char), limb => this.limbs.includes(limb));
+    if (this.ysplits.count > 0) this.ysplits.update();
     const t = GoreTuning;
 
     for (let i = this.bodies.length - 1; i >= 0; i--) {
@@ -6480,6 +6505,7 @@ export class Gore implements GoreSystem {
     this.mess.clear();
     this.pins = [];
     this.hanging.clear();
+    this.ysplits.clear();
     for (const s of this.stumps) {
       s.owner = null;
       s.target = null;

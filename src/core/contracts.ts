@@ -716,6 +716,32 @@ export interface RagdollSlide {
   wet: boolean;
 }
 
+/** `GoreSystem.prepareHeadSplit`. */
+export interface HeadSplitOptions {
+  /** The energy blade's cut: the faces burnt dark with a hot edge, nothing wet. */
+  seared?: boolean;
+}
+
+/** A head split in two on his neck (gore/ysplit.ts). `side`: 1 his left half, -1 his right. */
+export interface HeadSplit {
+  readonly group: THREE.Group;
+  readonly mounted: boolean;
+  /** His throat gaping round the blade before the cut, 0 a slit to 1 wide open. Gone once the halves are on. */
+  throat(k: number): void;
+  /** Puts the halves on him where his head was. False if the head is gone. */
+  mount(): boolean;
+  /** 0 closed, 1 fully peeled (a little past 1 is allowed, for the bounce). */
+  open(left: number, right?: number): void;
+  /** The top of a half as it stands now, world. */
+  tip(side: 1 | -1, out: THREE.Vector3): THREE.Vector3;
+  /** The hinge at his throat, world. */
+  base(out: THREE.Vector3): THREE.Vector3;
+  /** The way a half's cut face looks, world. */
+  faceNormal(side: 1 | -1, out: THREE.Vector3): THREE.Vector3;
+  /** The energy blade's seared edge, 0..1. */
+  glow(k: number): void;
+}
+
 export interface GoreSystem extends GameSystem {
   /** Ray test against the drawn surface for gunfire, or the rig's hit capsules for other callers. */
   raycastCharacter(char: CharacterInstance, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): CapsuleHit | null;
@@ -733,6 +759,12 @@ export interface GoreSystem extends GameSystem {
   severHanging?(char: CharacterInstance, damage: DamageInfo, intact: THREE.Vector3): SeverResult | null;
   /** Metres between the two sides of a hanging head's neck where it still holds; NaN when none hangs off him. */
   hangGap?(char: CharacterInstance): number;
+  /**
+   * His head built to be split down the middle in a Y from the throat up (gore/ysplit.ts), as he is now; `mount` on the
+   * result puts it on him where his head was, `open` peels the halves. Null for a machine or a head already gone. Single
+   * player only.
+   */
+  prepareHeadSplit?(char: CharacterInstance, opts?: HeadSplitOptions): HeadSplit | null;
   /** Hands the character to physics. The instance stays owned by GoreSystem until it despawns. */
   ragdoll(char: CharacterInstance, options?: RagdollOptions): void;
   /**

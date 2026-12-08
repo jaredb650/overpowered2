@@ -270,6 +270,11 @@ export class SpurtField {
     }
   }
 
+  /** Stops every spurt pumping out of `target` (the Y-split takes the neck a stab was pumping from). */
+  stopOn(target: THREE.Object3D): void {
+    for (const s of this.spurts) if (s.alive && s.target === target) this.stop(s.serial);
+  }
+
   /** Caps remaining pumping time on a spurt (e.g. heart stops on death, pressure fades quickly). */
   clampRemaining(id: number, maxSeconds: number, powerScale = 0.7): void {
     if (id <= 0) return;
