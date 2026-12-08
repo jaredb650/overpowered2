@@ -232,7 +232,8 @@ export class Rescues {
     let best: EliteSoldier | null = null;
     let bestScore = Infinity;
     for (const s of this.core.host.soldiers) {
-      if (!DRAGS.has(s.elite.id) || !this.free(s, casualty)) continue;
+      // A man too hurt to go on dragging is never sent: the try would be called off as it began and count against the casualty.
+      if (!DRAGS.has(s.elite.id) || !this.free(s, casualty) || s.e.health < s.e.maxHealth * R.breakHealth || s.e.maim.legs < 2) continue;
       const d = s.e.position.distanceTo(at);
       if (d > R.dragReach) continue;
       const score = d + (s.elite.survival.medic ? 0 : 100) + (s.elite.team === team ? 0 : 40);
