@@ -12,6 +12,7 @@ import type { EnemyId } from '../core/gameplay';
 import { makeCtx } from '../sandbox/harness';
 import { WEAPONS } from '../weapons/data';
 import { newFacts, poolStrengths, type HitFacts } from './damage';
+import type { Enemy } from './Enemy';
 import { EnemyManager } from './EnemyManager';
 
 function character(id: EnemyId): CharacterInstance {
@@ -707,24 +708,20 @@ describe('a copy of an enemy with more health than this page would have given it
 });
 
 describe('a copy of a soldier whose rank this page rolled differently', () => {
-  it('has the host\'s limb pools once the host says his rank: toughness multiplies health after the pools are cut', () => {
+  it('has the host\'s limb pools from the first state: spawn cuts them again after the rank, so the host\'s word on it moves nothing', () => {
     const host = world(), guest = world();
-    const there = host.spawn('trooper'), here = guest.spawn('trooper');
-    const pools = (e: typeof here) => Object.fromEntries([...e.limbHp].map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
-    const cut = pools(there);
-    // The Outpost commissions each: the host's man is a veteran (tougher), this page rolled him a conscript.
+    const pools = (e: Enemy) => Object.fromEntries([...e.limbHp].map(([k, v]) => [k, Math.round(v * 1000) / 1000]));
+    // The Outpost commissions each from inside `spawn`: the host's man is a veteran (tougher), this page rolled him a conscript.
     const VETERAN = 1.35, CONSCRIPT = 0.8;
-    there.maxHealth *= VETERAN; here.maxHealth *= CONSCRIPT;
-    // The first state: fitted to the host's health. The pools come out too strong by one toughness over the other.
+    const ranked = (w: typeof host, toughness: number) => {
+      (w.manager as unknown as { outpost: unknown }).outpost = { onSpawn: (e: Enemy) => { e.maxHealth *= toughness; e.health = e.maxHealth; } };
+      return w.spawn('trooper') as Enemy;
+    };
+    const there = ranked(host, VETERAN), here = ranked(guest, CONSCRIPT);
     guest.manager.fitReplicaHealth(here, there.maxHealth);
-    expect(pools(here).legL).toBeCloseTo(cut.legL! * VETERAN / CONSCRIPT, 2);
-    // The host's word on who he is: the pools are the host's.
+    expect(pools(here)).toEqual(pools(there));
     guest.manager.rerankReplica(here, CONSCRIPT, VETERAN);
-    expect(pools(here)).toEqual(cut);
-    expect(pools(there)).toEqual(cut);
-    // Said again, or the same rank on both pages: nothing moves.
-    guest.manager.rerankReplica(here, VETERAN, VETERAN);
-    expect(pools(here)).toEqual(cut);
+    expect(pools(here)).toEqual(pools(there));
   });
 
   it('a kind born with plates has them cut before his rank too, and they follow', () => {
