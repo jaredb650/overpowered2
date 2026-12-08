@@ -93,6 +93,8 @@ export const PROOFS = [
   P('overtime-bosses', 'world-b', 'coop-overtime-bosses', { mode: 'outpost', sim: null, t: 400 }),
   P('overtime-machines', 'world-b', 'coop-overtime-machines', { mode: 'outpost', sim: null, t: 400 }),
   P('overtime-tankdrop', 'world-b', 'coop-overtime-tankdrop', { mode: 'outpost', sim: null, t: 400 }),
+  // Elite Troops on a guest's screen, and the guest's own actions counted (docs/notes/elite-coop.md).
+  P('overtime-elites', 'world-b', 'coop-elites', { mode: 'outpost', sim: null, t: 600, ...look }),
 
   // gore: the cosmetic damage model on every screen ("Gore on every screen")
   P('gore-shots', 'gore', 'coop-gore-shots', { players: 3, rtc: true, t: 900 }),

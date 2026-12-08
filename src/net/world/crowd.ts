@@ -174,6 +174,9 @@ export class Crowd implements WorldModule {
     this.note.what = typeof value.w === 'string' ? value.w.slice(0, 32) : '';
     this.note.left = typeof value.left === 'number' && Number.isFinite(value.left) ? Math.min(Math.max(value.left, 0), 1) : 1;
     this.counts[value.k] = (this.counts[value.k] ?? 0) + 1;
+    // The Elites answer a friend's reload and shots as they do the host's (elite/tactics.ts, elite/advisors.ts).
+    if (value.k === 'reload') this.w.ctx.events.emit('coop:reload', { position: who.player.position, duration: this.note.n });
+    else if (value.k === 'shots') this.w.ctx.events.emit('coop:shots', { position: who.player.position });
     outpost.told(who, this.note);
   }
 

@@ -558,9 +558,6 @@ export class Outpost {
    * the guest's pose. The same calls the host's own events make.
    */
   told(who: CrowdPlayer, note: Note): void {
-    // The Elites answer a friend's reload and shots as they do the host's (elite/tactics.ts, elite/advisors.ts).
-    if (note.kind === 'reload') this.w.ctx.events.emit('coop:reload', { position: who.player.position, duration: note.n });
-    else if (note.kind === 'shots') this.w.ctx.events.emit('coop:shots', { position: who.player.position });
     switch (note.kind) {
       case 'shots':
         this.noise(note.at, isMelee(note.what) ? BLADE_NOISE : SHOT_NOISE);

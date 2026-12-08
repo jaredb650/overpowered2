@@ -284,7 +284,7 @@ describe('a frag an Elite picks up', () => {
     });
     const out = [0, 0, 0].map(() => ({ position: new THREE.Vector3(), fuse: 0, speed: 0 }));
     const count = (hosting: boolean, ...live: unknown[]): number => {
-      const projectiles = Object.assign(Object.create(Projectiles.prototype) as Projectiles, { live, ctx: { coop: { hosting } } });
+      const projectiles = Object.assign(Object.create(Projectiles.prototype) as object, { live, ctx: { coop: { hosting } } }) as unknown as Projectiles;
       return projectiles.listPlayerGrenades(out);
     };
     expect(count(true, frag(false, 1), frag(true, (1 << 16) | 3))).toBe(2);
