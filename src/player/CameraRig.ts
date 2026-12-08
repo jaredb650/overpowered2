@@ -89,6 +89,13 @@ export class CameraRigSystem implements CameraRig {
           this.dip.v -= 2.5;
         }
       }),
+      events.on('player:dropkill', e => {
+        // An air assassination: the thump of landing on a man, harder for the slam that drives him into the floor.
+        const slam = e.kind === 'slam';
+        this.addTrauma(slam ? 0.85 : 0.55);
+        this.dip.v -= slam ? 3.2 : 2.2;
+        this.fovPunch(VIEW.slamPunch * (slam ? 1.6 : 1.1), 0.26);
+      }),
       events.on('player:dashed', () => this.fovPunch(VIEW.dashPunch, 0.22)),
       events.on('player:jumped', e => {
         // A little push up through the knees, so leaving the ground has weight too.

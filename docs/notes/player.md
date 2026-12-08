@@ -78,7 +78,7 @@ const sway = ctx.input.frameLook.x;                             // weapon sway
 
 Two guns slow the player by writing `velocity` after the player has moved: the rotary cannon and the heavy machine gun on key 8,
 through `src/weapons/handling.ts`. It holds an ordinary run and an ordinary jump to a share of run speed, and reads `dashing`,
-`sliding`, `wallRunning`, `mantling`, `vaulting`, `slamming`, `hanging` and `pipeClimbing` so that it clamps nothing during a move, and nothing above 1.5 times
+`sliding`, `wallRunning`, `mantling`, `vaulting`, `slamming`, `hanging`, `pipeClimbing` and `dropAssassinating` so that it clamps nothing during a move, and nothing above 1.5 times
 run speed. What a move leaves under that (`dashExit`, `dashKeep`) bleeds down to the cap at `TUNING.handling.carry` rather than
 being cut the frame the move ends. `docs/notes/weapons.md`, "Heavy guns slow the player". `?slow=0` takes it out.
 
@@ -269,6 +269,47 @@ carries `spring: true`; `Player.sprung` is true until the next update, and the k
 on a hang or a pipe. Each man has a 0.5 s cooldown (an 8-slot ring, cleared on reset); a crowd can be crossed man by man. With no
 enemy system (tests, sandboxes) it does nothing. Not done: a shove on the man underneath (no safe enemy call for it without a hit).
 
+### Parkour expansion, phase 2: air assassination
+
+All in `Player.ts` (the "Air assassination" section), numbers `dropKill*` in `MOVE`, tests in `airAssassinate.test.ts`. Off with
+`?dropkill=0` (`MOVE.airAssassinate`). Crouch (C) in the air, or Crouch to let go of a ledge hang, with a living man in a tight
+cone under the feet dives onto him and finishes him. With nobody in the cone, Crouch is exactly the slam (or the plain drop off a
+ledge) it always was. On a pipe Crouch stays the fireman's slide.
+
+- **Who.** `findDropTarget`: alive; feet `dropKillMinAbove` (1.4 m) to `dropKillMaxDrop` (18 m) over his feet; across, body centre
+  to his, within `dropKillRadius` 2.4 m up to 3 m over him, then 0.06 m wider a metre higher, capped at 3.0 m. A ray from the feet
+  to the top of his head (1.75 m) must meet nothing solid, so a man under a floor or a roof is no target. Nearest across wins; of
+  two within 5 cm, the higher. One enemy query (a sphere round the column under the feet) and a ray per candidate; null on the
+  ground and with no enemy system. `Player.dropAssassinateTarget` / `dropAssassinateReady` expose it (or the locked man mid-dive)
+  for a reticle cue; nothing reads them yet.
+- **Priority.** A ledge within `hangGrabReach` ahead still takes Crouch as a deliberate hang, unless the view is at or below
+  `dropKillLookDown` (-0.6 rad) with a man below: then the dive wins.
+- **The dive.** `v.y` to at least `dropKillSpeed` (32 m/s) down, gravity x `dropKillGravityScale` (2.0), never past
+  `dropKillMaxSpeed` (55). Across, the velocity is steered (`dropKillSteer` 140 m/s²) toward what reaches his live position as the
+  height runs out, capped at `dropKillHoming` (18 m/s). The body moves and collides as any fall (no tunnelling); a wall brushed on
+  the way is slid along, never run, climbed, hung from or climbed as a pipe. The weapon in hand at the start picks the finisher:
+  a melee weapon (`isMelee`: sword, knife, crowbar, shovel, baton) is the blade plunge, anything else the grab-and-slam. The hands
+  are off the gun through the dive (`occupy` 0.15 s refreshed each tick). Space does nothing in it. It sends `player:slamstart`,
+  so it has the slam's whoosh and fall whistle, and `gear_rustle` on the way in.
+- **Ways out.** Shift dashes out at any moment, hands back at once. He dies first (a teammate, a burn) or he is gone: the dive
+  ends and the body falls on as air, nothing hit, no lock. Landing on the floor more than `dropKillImpactRadius` (2 m) across or
+  `dropKillImpactHeight` (2.2 m) up or down from him is the plain landing it was. 1.6 s (`dropKillMaxTime`) gives up. Death, a
+  launch, a teleport and reset all clear it.
+- **The finisher.** On him (within `dropKillHitDist` 1.35 m across, feet at most `dropKillHitHeight` 1.45 m over his) or on the
+  floor within 2 m of him: all velocity stops and he takes `bossHit(isBoss, 9999)` to the head, `headshotMult` 1 (so a boss takes
+  900, never 1800), armour-piercing, through `ctx.enemies.applyDamage` (a co-op guest's goes to the host as a claim). Blade:
+  `source: 'air_assassinate_blade'`, `slash` for sword and knife, `melee` for the clubs, force 260 down and a touch forward,
+  `sword_hit2`, `wet_squelch`, a quieter `land_hard`, `hand_plant`, a puff of dust. Slam: `source: 'air_assassinate_slam'`, `crush`
+  straight down at force 480, `slam_impact` low, `land_hard` at 0.62, `hand_plant`, a ring of dust, chips, a 3.6 m `crack` decal,
+  a ragdoll push; and every other man within `dropKillShockRadius` (3.8 m) of him takes 40 falling to 25 at the rim, pushed out
+  at 220. Hit-stop `dropKillHitStop` 0.065 s through `ctx.time.hitStop`, which does nothing in co-op. `player:dropkill` carries
+  `kind`, `position`, `fall` and `targetUid`; the camera takes a thump (trauma 0.55 / 0.85, a dip, an FOV punch).
+- **After.** `dropKillRecover` 0.28 s on the floor in the big slam's recovery state (no moving, jumping or shooting, the eye down to
+  `dropKillEye` 1.05 m for its first two thirds), from any height: a drop kill from over 6 m never gets the big slam's 0.5 s. Shift
+  gets up at once. The double jump comes back and `sprung` is set, so the kick gives back its free air kick.
+- **Co-op.** The host's claim check classes the two sources as `other` (cap 20000, so a 9999 is not cut) and applies `bossHit`
+  itself; `net/world/credit.ts` counts them as player-made. The pose during the dive is `airborne`; no new `MOVES` entry.
+
 **Walls.** Two bugs here cost more than any tuning, and both showed up as "stuck on things":
 
 - `slideAlong` charged a tick for the distance to the hit, not the distance moved. It stops `skin / dn` short of a surface,
@@ -340,6 +381,7 @@ works live in the sandbox.
 | Ledge hang | `hang`, `hangMinRise`, `hangRoomMin`, `hangEyeBelow`, `hangSettleSpeed`, `hangCooldown`, `hangRegrabRise`, `hangGrabReach`. Peek: `hangPeekRise`, `hangPeekPitch`, `hangPeekRate`. Shimmy: `hangShimmySpeed`, `hangStepMax`. Off it: `hangDyne*`, `hangLeap*`, `hangKick*`. Low window: `crouchEntryHold` |
 | Pipe | `pipe`, `pipeMinWidth`, `pipeMaxWidth`, `pipeMinHeight`, `pipeMinAir`, `pipeClimbSpeed`, `pipeSlideSpeed`, `pipeFastSlide`, `pipeOrbitSpeed`, `pipeJumpSpeed`, `pipeJumpUp`, `pipeCooldown` |
 | Springboard | `spring`, `springReach`, `springUp`, `springMinSpeed`, `springBelow`, `springAbove`, `springCooldown` |
+| Air assassination | `airAssassinate`. Who: `dropKillMinAbove`, `dropKillMaxDrop`, `dropKillRadius*`, `dropKillLookDown`. Dive: `dropKillSpeed`, `dropKillGravityScale`, `dropKillMaxSpeed`, `dropKillHoming`, `dropKillSteer`, `dropKillMaxTime`. Hit: `dropKillHitDist`, `dropKillHitHeight`, `dropKillImpact*`, `dropKillDamage`, `dropKillBladeForce`, `dropKillSlamForce`, `dropKillShock*`, `dropKillHitStop`. After: `dropKillRecover`, `dropKillEye`. Poses: `ANIM.diveRoll`, `plungeTime`, `driveTime` |
 | Vault | `vault`, `vaultAuto`, `vaultMinSpeed`, `vaultAutoSpeed`, `vaultReach`, `vaultFacing`, `vaultMinRise`, `vaultMaxRise`, `vaultMaxDepth`, `vaultMaxDrop`, `vaultStepDown`. Shortest vault where there is room: `vaultMinTime`. Head path: `vaultEyeOver`, `vaultEyeLand` |
 | Body animation | `ANIM` in `moveAnim.ts`. `ANIM.camera` is the comfort knob. Hand and leg placement: the targets in `MoveAnim.update` and `LEG_POSES` in `viewmodels/legs.ts` |
 | Hands and boots, volume | `FEEDBACK.bodyVolume` |
@@ -400,6 +442,8 @@ Rules that must stay true, each held by a test:
 | Ledge hang | A small alternating roll per shimmy step | A touch low; comes up ready as the body peeks | Grips the lip ahead, high, coming down the screen as the body peeks; trails on it with the ledge to the left; with the ledge to the right the hand-off gives the gun to the left hand | | `hand_plant` on the catch, `boot_scuff` every 0.55 m of shimmy |
 | Pipe | Alternating roll per pull | Put away while pulling up; out while holding or sliding | Hand over hand up it while pulling; one hand on it ahead (or trailing, or the hand-off on the right) while holding | | `hand_plant` on the catch, `boot_scuff` every 0.55 m up, `gear_rustle` into a fireman's slide |
 | Springboard | A lift | Tucked in, muzzle up | | | `player_jump`, `boot_scuff` |
+| Air assassination dive | A small tension roll | Blade: high toward the middle, point down hard (pitch -0.85). Gun: angled down and out to the right (pitch -0.45, yaw +0.16) | Blade: forward, steadying. Gun: reaching ahead and down, open | | `slam_start`, `gear_rustle` |
+| Air assassination finish | A drop and a kick of roll (opposite ways for blade and slam) | Blade: driven straight down 0.36 s and back. Slam: driven into the floor 0.42 s with a quick spring up | Blade: braced, following it down. Slam: open hand pressed down low | | Blade: `sword_hit2`, `wet_squelch`. Slam: `slam_impact`, `land_hard`, `hand_plant` |
 
 Jump and sprint are unchanged: the rig's own jump kick and run pose already cover them. Footfalls on a wall are the
 footsteps that were there.
@@ -508,6 +552,8 @@ All additive, in `src/core/contracts.ts`:
 - `PlayerMoveState` adds `hang` and `pipe`. `PlayerSystem` adds optional `hanging`, `peeking`, `pipeClimbing`, `sprung`.
   `player:jumped` adds `spring`. The co-op pose's `MOVES` gains `hang`, `peek`, `pipe` on the end (`src/net/pose.ts`); the remote body
   draws them standing, off the ground, and the host's targeting and attacks treat them as off the ground.
+- Phase 2: `PlayerSystem` adds optional `dropAssassinating`; `GameEvents` adds `player:dropkill`. `MoveSource` (`moveAnim.ts`) adds
+  optional `dropAssassinating` and `dropKind`.
 
 ## Known limitations
 

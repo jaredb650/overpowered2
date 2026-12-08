@@ -59,6 +59,10 @@ export const ANIM = {
   pipeRoll: 0.022,
   /** Metres climbed per pull up a pipe. */
   pipeStroke: 0.55,
+  /** Air assassination: tension roll through the dive, and the length of each finisher's hit and spring back up. */
+  diveRoll: 0.02,
+  plungeTime: 0.36,
+  driveTime: 0.42,
 };
 
 /** What the layer reads. Player satisfies it; tests pass a plain object. */
@@ -98,6 +102,9 @@ export interface MoveSource {
   pipeClimbing?: boolean;
   pipeVy?: number;
   pipeNormal?: { x: number; z: number };
+  /** Diving onto a man below (air assassination), and which finisher it ends in. */
+  dropAssassinating?: boolean;
+  dropKind?: 'blade' | 'slam';
 }
 
 export type LegsMode = 0 | 1 | 2;
@@ -222,6 +229,9 @@ export class MoveAnim {
   private pipeW = 0;
   private pullW = 0;
   private pullPh = 0;
+  /** Air assassination dives: blade held point down, or the free hand reaching to grab. */
+  private bladeW = 0;
+  private grabW = 0;
   /** 0..1, linear: the hand-off's clock. */
   private swapT = 0;
   private sinceSlide = 9;
@@ -234,12 +244,15 @@ export class MoveAnim {
   private readonly plant = clip();
   /** A big slam: both fists into the floor. */
   private readonly fists = clip();
+  /** Air assassination finishers: the blade driven straight down, and the grab driven into the floor. */
+  private readonly plunge = clip();
+  private readonly drive = clip();
 
   private was = { grounded: true, sliding: false, mantling: false, vaulting: false };
   private readonly springs = [
     this.roll, this.cx, this.cy, this.gx, this.gy, this.gz, this.gp, this.gyaw, this.gr, this.hx, this.hy, this.hz, this.hp, this.hyaw, this.hr,
   ];
-  private readonly clips = [this.brace, this.kick, this.tuck, this.crunch, this.plant, this.fists];
+  private readonly clips = [this.brace, this.kick, this.tuck, this.crunch, this.plant, this.fists, this.plunge, this.drive];
   /** False while anything may be off its rest, so a layer that is switched off is cleared once and not every frame. */
   private clean = true;
 
@@ -285,7 +298,7 @@ export class MoveAnim {
     if (!ANIM.enabled) return;
     this.clean = false;
     // A slam lands twice in one tick, once as a slam and once as a landing. The rig already throws the gun down for it.
-    if (this.plant.t === 0 || this.fists.t === 0) return;
+    if (this.plant.t === 0 || this.fists.t === 0 || this.plunge.t === 0 || this.drive.t === 0) return;
     const k = smoothstep(ANIM.landFrom, ANIM.landFull, impact);
     if (k <= 0) return;
     start(this.crunch, 0.22 + 0.26 * k, k);
@@ -316,6 +329,23 @@ export class MoveAnim {
     // A harder slam keeps the hand down longer. It always goes all the way down: half a plant is no pose at all.
     start(this.plant, 0.34 + 0.2 * k, k);
     this.cy.v -= 0.9 * k;
+  }
+
+  /** An air assassination landed: the finisher's own hit, in place of a landing's crunch. */
+  dropKilled(kind: 'blade' | 'slam'): void {
+    if (!ANIM.enabled) return;
+    this.clean = false;
+    // The landing on the same tick, if there was one, is this.
+    this.crunch.t = -1;
+    if (kind === 'blade') {
+      start(this.plunge, ANIM.plungeTime);
+      this.cy.v -= 1.5;
+      this.roll.v += 0.35;
+    } else {
+      start(this.drive, ANIM.driveTime);
+      this.cy.v -= 2.3;
+      this.roll.v -= 0.45;
+    }
   }
 
   // --- Frame ---------------------------------------------------------------------------------------------------
@@ -369,6 +399,9 @@ export class MoveAnim {
     this.pipeW = fade(this.pipeW, piping ? 1 : 0, 16, dt);
     this.pullW = fade(this.pullW, pull ? 1 : 0, 18, dt);
     this.pullPh = pull ? this.pullPh + ((s.pipeVy ?? 0) * dt) / ANIM.pipeStroke : 0;
+    const diving = s.alive && !!s.dropAssassinating;
+    this.bladeW = fade(this.bladeW, diving && s.dropKind === 'blade' ? 1 : 0, 16, dt);
+    this.grabW = fade(this.grabW, diving && s.dropKind !== 'blade' ? 1 : 0, 16, dt);
     // A wall on the right takes the right hand: on a wall run, and clinging, hanging or on a pipe turned with it on that side.
     const n = hanging ? s.hangNormal : piping ? s.pipeNormal : s.climbNormal;
     const sy = Math.sin(s.yaw);
@@ -378,7 +411,7 @@ export class MoveAnim {
     const held = !!s.clinging || hanging || (piping && !pull);
     const wallRight = s.alive && ((s.wallRunning && s.wallSide > 0) || (held && into <= 0.5 && right > 0.3));
     this.swapT = clamp(this.swapT + (wallRight ? dt : -dt) / ANIM.handoff);
-    const falling = air && !s.slamming && !s.wallRunning ? smoothstep(ANIM.fallFrom, ANIM.fallFull, -s.velocity.y) : 0;
+    const falling = air && !s.slamming && !diving && !s.wallRunning ? smoothstep(ANIM.fallFrom, ANIM.fallFull, -s.velocity.y) : 0;
     this.fallW = fade(this.fallW, falling, falling > this.fallW ? 5 : 14, dt);
 
     if (s.mantling) {
@@ -417,6 +450,8 @@ export class MoveAnim {
     const crunchP = advance(this.crunch, dt);
     const plantP = advance(this.plant, dt);
     const fistsP = advance(this.fists, dt);
+    const plungeP = advance(this.plunge, dt);
+    const driveP = advance(this.drive, dt);
     // One pull per step, and which hand leads it.
     const climbU = clamp(s.climbProgress ?? 0) * MOVE.climbSteps;
     const stepP = climbU - Math.floor(climbU);
@@ -443,6 +478,8 @@ export class MoveAnim {
     const pullP = this.pullPh - Math.floor(this.pullPh);
     const pullSide = Math.floor(this.pullPh) % 2 === 0 ? 1 : -1;
     roll += ANIM.pipeRoll * this.pullW * pullSide * Math.sin(Math.PI * pullP);
+    // Diving onto a man: a little tension roll, toward the blade or toward the reaching hand.
+    roll += ANIM.diveRoll * (this.bladeW - this.grabW);
 
     // --- Weapon targets.
     let gx = 0;
@@ -496,6 +533,34 @@ export class MoveAnim {
     gz += 0.06 * this.pullW;
     gp -= 1.0 * this.pullW;
     gr += 0.3 * this.pullW;
+    // Dive, blade: tucked high toward the middle, point down at the man below.
+    gx -= 0.03 * this.bladeW;
+    gy += 0.03 * this.bladeW;
+    gz -= 0.02 * this.bladeW;
+    gp -= 0.85 * this.bladeW;
+    gr -= 0.14 * this.bladeW;
+    // Dive, grab: the gun angled down and out to the side, out of the free hand's way.
+    gx += 0.05 * this.grabW;
+    gy -= 0.06 * this.grabW;
+    gp -= 0.45 * this.grabW;
+    gyaw += 0.16 * this.grabW;
+    gr += 0.26 * this.grabW;
+    if (plungeP >= 0) {
+      // The plunge: straight down through him, a hard stop, and back up to rest.
+      const b = hold(plungeP, 0, 0.12, 0.35, 1);
+      gy -= 0.12 * b;
+      gz -= 0.025 * b;
+      gp -= 0.5 * b;
+      gr -= 0.08 * b;
+    }
+    if (driveP >= 0) {
+      // The slam: the gun hand driven down into the floor with the other, then a quick spring up.
+      const b = hold(driveP, 0, 0.1, 0.3, 1);
+      gy -= 0.16 * b;
+      gz -= 0.03 * b;
+      gp -= 0.55 * b;
+      gr -= 0.1 * b;
+    }
     // A long fall: the arms float up.
     gy += 0.022 * this.fallW;
     gp += 0.1 * this.fallW;
@@ -571,6 +636,42 @@ export class MoveAnim {
       hyaw = 0.2;
       hroll = 0;
       hw = hold(fistsP, 0, 0.1, 0.6, 1);
+    } else if (driveP >= 0) {
+      // Grab-and-slam: the open hand pressing his head into the floor, low in the view.
+      bx = -0.16;
+      by = -0.21;
+      bz = -0.44;
+      hpitch = -1.0;
+      hyaw = 0.15;
+      hroll = 0;
+      hw = hold(driveP, 0, 0.08, 0.6, 1);
+    } else if (plungeP >= 0) {
+      // Plunge: the free hand braced on the pommel side, following the blade down.
+      bx = -0.1;
+      by = -0.16;
+      bz = -0.38;
+      hpitch = -0.5;
+      hyaw = -0.25;
+      hroll = 0;
+      hw = hold(plungeP, 0, 0.1, 0.5, 1) * 0.9;
+    } else if (this.grabW > 0.02) {
+      // Dive, grab: the free hand reaching ahead and down, open, for his collar.
+      bx = -0.15;
+      by = -0.15;
+      bz = -0.5;
+      hpitch = -0.65;
+      hyaw = 0.2;
+      hroll = 0;
+      hw = this.grabW;
+    } else if (this.bladeW > 0.02) {
+      // Dive, blade: the free hand forward, steadying the line down.
+      bx = -0.12;
+      by = -0.1;
+      bz = -0.42;
+      hpitch = 0.2;
+      hyaw = -0.2;
+      hroll = 0;
+      hw = this.bladeW * 0.85;
     } else if (this.pullW > 0.02) {
       // Up a pipe: hand over hand, the pole going down the screen under each pull.
       bx = -0.15;
@@ -750,8 +851,8 @@ export class MoveAnim {
     this.handPitch = this.hp.x;
     this.handYaw = this.hyaw.x;
     this.handRoll = this.hr.x;
-    // A fist, not a palm, for the big slam.
-    this.handOpen = fistsP >= 0 ? 0 : clamp(this.handW * 1.4);
+    // A fist, not a palm, for the big slam. Open for the grab, all the way.
+    this.handOpen = fistsP >= 0 ? 0 : (this.grabW > 0.02 || driveP >= 0) ? clamp(this.handW * 3) : clamp(this.handW * 1.4);
 
     if (!ANIM.legs) {
       this.legsMode = 0;
@@ -787,6 +888,7 @@ export class MoveAnim {
     this.clean = true;
     this.slideW = this.wallW = this.slamW = this.fallW = this.mantleW = this.vaultW = this.climbW = this.clingW = 0;
     this.hangW = this.peekW = this.shimmyW = this.shimmyPh = this.pipeW = this.pullW = this.pullPh = 0;
+    this.bladeW = this.grabW = 0;
     this.swapT = this.swap = 0;
     this.handSide = -1;
     this.mantleOut = this.vaultOut = -1;

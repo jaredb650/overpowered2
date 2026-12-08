@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import type {
-  Ctx, PlayerDamage, PlayerModifiers, PlayerMoveState, PlayerSystem, SurfaceKind,
+  Ctx, DamageInfo, PlayerDamage, PlayerModifiers, PlayerMoveState, PlayerSystem, SurfaceKind,
 } from '../core/contracts';
 import type { EnemyInstance } from '../core/gameplay';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
@@ -22,6 +22,8 @@ import {
 } from './moveMath';
 import { MOVE as T } from './tuning';
 import { isGuest } from '../core/coop';
+import { bossHit } from '../weapons/data';
+import { isMelee } from '../weapons/melee/data';
 
 const MAX_SLIDE_ITERATIONS = 5;
 /** Below this, an obstacle's top is a lip the capsule's round bottom simply rolls over. */
@@ -42,6 +44,12 @@ const PIPE_ARMS = 0.15;
 const HANG_WRAP_TIME = 0.22;
 /** Hands height above the feet on a pipe: the column must reach this far up for the body to climb on. */
 const PIPE_HANDS = 1.55;
+/** Seconds an air assassination's dive holds the hands off the gun per tick, refreshed while it lasts. */
+const DROP_ARMS = 0.15;
+/** Men looked at at once for an air assassination, and for the slam's shove around him. */
+const DROP_SLOTS = 32;
+/** Height of a man's head over his feet, for the line of sight down to him. */
+const DROP_HEAD = 1.75;
 const NEUTRAL_MODIFIERS: PlayerModifiers = { speed: 1, jump: 1, damageTaken: 1, invulnerable: false, infiniteDash: false };
 
 export class Player implements PlayerSystem {
@@ -98,8 +106,15 @@ export class Player implements PlayerSystem {
   pipeClimbing = false;
   /** Vertical speed on the pipe, for the body layer: up is a pull, both hands on it. */
   pipeVy = 0;
-  /** Sprang off an enemy since the last update. Read by the kick, whose free air kick it gives back. */
+  /**
+   * Sprang off an enemy, or finished one with an air assassination, since the last update. Read by the kick, whose free air
+   * kick it gives back.
+   */
   sprung = false;
+  /** Diving onto a man below to finish him (parkour phase 2). Scripted only in where it steers: it falls and collides as air. */
+  dropAssassinating = false;
+  /** The finisher the dive ends in: a plunge with a melee weapon out, a grab-and-slam with anything else. */
+  dropKind: 'blade' | 'slam' = 'slam';
   alive = true;
   /** Co-op (src/net/team.ts): at 0 health but not out. Looks around and crawls until a teammate revives or the bleed-out ends. */
   downed = false;
@@ -350,6 +365,19 @@ export class Player implements PlayerSystem {
   private readonly springHits: EnemyInstance[] = [];
   private readonly springCenter = new THREE.Vector3();
   private readonly grabFrom = new THREE.Vector3();
+
+  /** The man the dive is locked on, where it began, seconds in, and whether it holds the hands. */
+  private dropTarget: EnemyInstance | null = null;
+  private dropStartY = 0;
+  private dropT = 0;
+  private dropArms = false;
+  /** The recovery on the floor is an air assassination's (its eye height), not a big slam's. */
+  private dropRecover = false;
+  private readonly dropHits: EnemyInstance[] = [];
+  private readonly dropCenter = new THREE.Vector3();
+  private readonly dropDamage: DamageInfo = {
+    amount: 0, type: 'crush', point: new THREE.Vector3(), dir: new THREE.Vector3(), force: 0, source: 'air_assassinate_slam',
+  };
 
   // Scratch
   private readonly hit = newSweepHit();
@@ -621,6 +649,21 @@ export class Player implements PlayerSystem {
     return this.recoverT;
   }
 
+  /**
+   * The man an air assassination would take right now, or the one the dive is locked on: for a reticle cue. On the ground, or
+   * with the move off, it costs nothing and is null. In the air it is one enemy query and a ray per candidate.
+   */
+  get dropAssassinateTarget(): EnemyInstance | null {
+    if (this.dropAssassinating) return this.dropTarget;
+    if (this.grounded || !T.airAssassinate || !this.alive) return null;
+    return this.findDropTarget();
+  }
+
+  /** Crouch now would start an air assassination (or one is under way). */
+  get dropAssassinateReady(): boolean {
+    return this.dropAssassinateTarget !== null;
+  }
+
   /** 0..1 through the vault, in step with the frame rather than the tick. */
   get vaultProgress(): number {
     return this.vaulting ? clamp((this.vaultTime + this.accumulator) / this.vaultDuration) : 0;
@@ -634,6 +677,7 @@ export class Player implements PlayerSystem {
     events.on('player:jumped', e => anim.jumped(e.wall ? 'wall' : e.double ? 'double' : e.bounce ? 'bounce' : e.spring ? 'spring' : 'ground', this.kickSide));
     events.on('player:landed', e => anim.landed(e.impact));
     events.on('player:slam', e => anim.slammed(e.impact, e.big));
+    events.on('player:dropkill', e => anim.dropKilled(e.kind));
     events.on('player:dashed', e => {
       const c = Math.cos(this.yaw);
       const sn = Math.sin(this.yaw);
@@ -693,8 +737,10 @@ export class Player implements PlayerSystem {
     const alpha = this.accumulator / this.fixedDt;
     this.position.lerpVectors(this.prev, this.pos, alpha);
 
-    const down = this.recoverT > T.bigSlamRecover * 0.4;
-    const eyeTarget = this.alive ? (this.sliding ? T.eyeSlide : this.crouched ? T.eyeCrouch : down ? T.bigSlamEye : T.eyeStand) : 0.35;
+    // An air assassination's finish is short, so the eye stays down over most of it and comes up in its last third.
+    const down = this.dropRecover ? this.recoverT > T.dropKillRecover * 0.35 : this.recoverT > T.bigSlamRecover * 0.4;
+    const downEye = this.dropRecover ? T.dropKillEye : T.bigSlamEye;
+    const eyeTarget = this.alive ? (this.sliding ? T.eyeSlide : this.crouched ? T.eyeCrouch : down ? downEye : T.eyeStand) : 0.35;
     this.eyeHeight = damp(this.eyeHeight, eyeTarget, T.eyeRate, dt);
     this.stepSmooth = damp(this.stepSmooth, 0, T.stepSmoothRate, dt);
     if (this.vaulting) {
@@ -830,7 +876,8 @@ export class Player implements PlayerSystem {
     else if (this.grounded) {
       if (this.sliding) this.slideForces(h);
       else this.groundForces(h);
-    } else if (this.slamming) this.slamForces(h);
+    } else if (this.dropAssassinating) this.dropForces(h);
+    else if (this.slamming) this.slamForces(h);
     else if (this.boostT > 0) {
       // The boost kick's drive: Kick.ts steers the velocity; the jet holds the body up.
     } else if (this.jetting) this.jetForces(h);
@@ -842,6 +889,7 @@ export class Player implements PlayerSystem {
     if (this.mantling || this.vaulting || this.hanging || this.pipeClimbing) return;
 
     this.categorize();
+    if (this.dropAssassinating) this.dropAfterMove(h);
     // Up off a ledge: a higher lip in front is caught without having to push into the wall.
     if (this.dyneT > 0 && !this.grounded && this.v.y > -2 && this.grabAhead(-this.dyneN.x, -this.dyneN.z, false, this.dyneTop + T.hangRegrabRise)) return;
     if (this.wallRunning) this.wallStick();
@@ -941,6 +989,11 @@ export class Player implements PlayerSystem {
     if (!this.jumpFresh) return;
     // A press in the air is judged once, on the tick after it happened.
     this.jumpFresh = false;
+    // The dive is committed: Space does nothing until it lands or a dash takes the player out of it.
+    if (this.dropAssassinating) {
+      this.jumpBufferT = 0;
+      return;
+    }
 
     if (this.climbing || this.clinging) {
       this.wallJump();
@@ -974,8 +1027,8 @@ export class Player implements PlayerSystem {
    */
   private updateJet(h: number): void {
     const free = this.alive && !this.grounded && !this.wallRunning && !this.climbing && !this.clinging && !this.mantling
-      && !this.vaulting && !this.hanging && !this.pipeClimbing && this.dashT <= 0 && !this.slamming && this.recoverT <= 0
-      && this.boostT <= 0;
+      && !this.vaulting && !this.hanging && !this.pipeClimbing && this.dashT <= 0 && !this.slamming && !this.dropAssassinating
+      && this.recoverT <= 0 && this.boostT <= 0;
     this.jumpHeldT = this.jumpHeld && !this.grounded ? this.jumpHeldT + h : 0;
     if (!this.jumpHeld || !this.jumpJet) this.jetLit = false;
     // Held through a jump, it lights by itself. Not for hold-to-hop, where Space is held all the time.
@@ -1338,10 +1391,18 @@ export class Player implements PlayerSystem {
       }
       return;
     }
-    if (this.mantling || this.slamming) return;
+    if (this.mantling || this.slamming || this.dropAssassinating) return;
+    // A man in the cone under the feet: an air assassination instead of the slam. Looking hard down at him, he wins over a
+    // ledge ahead; otherwise a ledge within grab reach is still caught first.
+    const target = T.airAssassinate ? this.findDropTarget() : null;
+    if (target && this.pitch <= T.dropKillLookDown) {
+      this.startDrop(target);
+      return;
+    }
     // A ledge just ahead: Crouch catches it and hangs, on purpose, instead of slamming past it.
     if (T.hang && this.grabAhead(-Math.sin(this.simYaw), -Math.cos(this.simYaw), true, -Infinity)) return;
-    if (this.heightAboveGround(T.slamMinHeight) >= T.slamMinHeight) this.startSlam();
+    if (target) this.startDrop(target);
+    else if (this.heightAboveGround(T.slamMinHeight) >= T.slamMinHeight) this.startSlam();
     else this.slideQueued = true;
   }
 
@@ -1431,6 +1492,7 @@ export class Player implements PlayerSystem {
     const radius = lerp(T.slamRadiusMin, T.slamRadiusMax, clamp(this.slamFall / T.slamRadiusFall)) * (big ? T.bigSlamReach : 1);
     if (big) {
       this.recoverT = T.bigSlamRecover;
+      this.dropRecover = false;
       this.arms(T.bigSlamRecover + ARMS_SLACK);
     }
     this.ctx.events.emit('player:slam', { impact: this.slamFall, position: this.pos.clone(), radius, big });
@@ -1444,7 +1506,10 @@ export class Player implements PlayerSystem {
     this.jumpFresh = this.slideLatch = this.slideQueued = false;
     this.handleDash();
     if (this.dashT > 0) this.recoverT = 0;
-    if (this.recoverT === 0) this.arms(0);
+    if (this.recoverT === 0) {
+      this.dropRecover = false;
+      this.arms(0);
+    }
   }
 
   private recoverForces(h: number): void {
@@ -1454,6 +1519,7 @@ export class Player implements PlayerSystem {
   }
 
   private endRecover(): void {
+    this.dropRecover = false;
     if (this.recoverT <= 0) return;
     this.recoverT = 0;
     this.arms(0);
@@ -1526,6 +1592,7 @@ export class Player implements PlayerSystem {
       if (this.climbing || this.clinging) this.leaveWall();
       if (this.sliding) this.endSlide();
       if (this.slamming) this.slamming = false;
+      if (this.dropAssassinating) this.endDrop();
       this.dashDirX = dx;
       this.dashDirZ = dz;
       this.dashEntrySpeed = this.speed;
@@ -1571,6 +1638,8 @@ export class Player implements PlayerSystem {
     if (this.climbing || this.clinging) this.leaveWall();
     if (this.sliding) this.endSlide();
     if (this.slamming) this.slamming = false;
+    // Shift is the way out of an air assassination: the hands come back at once.
+    if (this.dropAssassinating) this.endDrop();
 
     const entry = this.speed;
     this.dashDirX = dx;
@@ -2207,10 +2276,12 @@ export class Player implements PlayerSystem {
       return false;
     }
     if (this.slideLatch) {
-      // Crouch lets go.
+      // Crouch lets go. With a man under the ledge, it lets go onto him.
       this.slideLatch = false;
+      const target = T.airAssassinate ? this.findDropTarget() : null;
       this.endHang(true);
       this.v.set(n.x, 0, n.z);
+      if (target) this.startDrop(target);
       return false;
     }
     const lx = -Math.sin(this.simYaw);
@@ -2750,6 +2821,226 @@ export class Player implements PlayerSystem {
     return false;
   }
 
+  // --- Air assassination ---------------------------------------------------------------------------------------
+
+  /**
+   * The man an air assassination would take: living, `dropKillMinAbove` to `dropKillMaxDrop` under the feet, inside the
+   * tight cone under the body, with nothing solid between the feet and his head. The nearest across wins, and of two as near,
+   * the higher. Null on the ground, and with no enemy system (headless tests, sandboxes).
+   */
+  private findDropTarget(): EnemyInstance | null {
+    if (!T.airAssassinate || !this.alive || this.grounded) return null;
+    const enemies = (this.ctx as { enemies?: { query?(c: THREE.Vector3, r: number, out: EnemyInstance[]): number } }).enemies;
+    if (typeof enemies?.query !== 'function') return null;
+    // A sphere round the column under the feet. The system measures to a man's centre, a metre over his feet.
+    const top = this.pos.y - T.dropKillMinAbove + 1;
+    const bottom = this.pos.y - T.dropKillMaxDrop + 1;
+    const half = (top - bottom) / 2;
+    const center = this.dropCenter.set(this.pos.x, (top + bottom) / 2, this.pos.z);
+    const count = enemies.query(center, Math.hypot(half, T.dropKillRadiusMax) + 0.5, this.dropHits);
+    if (typeof count !== 'number' || count <= 0) return null;
+    let best: EnemyInstance | null = null;
+    let bestD = Infinity;
+    for (let i = 0; i < Math.min(count, this.dropHits.length, DROP_SLOTS); i++) {
+      const e = this.dropHits[i]!;
+      if (!e.alive) continue;
+      const above = this.pos.y - e.position.y;
+      if (above < T.dropKillMinAbove || above > T.dropKillMaxDrop) continue;
+      const d = Math.hypot(e.position.x - this.pos.x, e.position.z - this.pos.z);
+      const reach = Math.min(T.dropKillRadiusMax, T.dropKillRadius + T.dropKillRadiusGrow * Math.max(0, above - T.dropKillRadiusFrom));
+      if (d > reach) continue;
+      // Of two about as near, the higher: he is the one met first.
+      if (best && (d > bestD + 0.05 || (d > bestD - 0.05 && e.position.y <= best.position.y))) continue;
+      if (!this.dropClear(e)) continue;
+      best = e;
+      bestD = d;
+    }
+    return best;
+  }
+
+  /** Nothing solid between the feet and the top of his head: a floor or a roof in between makes him no target. */
+  private dropClear(e: EnemyInstance): boolean {
+    const from = this.tmp2.set(this.pos.x, this.pos.y + 0.1, this.pos.z);
+    const to = this.tmp.set(e.position.x, e.position.y + DROP_HEAD, e.position.z);
+    this.dir.subVectors(to, from);
+    const len = this.dir.length();
+    if (len < 1e-3) return true;
+    this.dir.divideScalar(len);
+    return !this.body.castRay(from, this.dir, len, this.hit3);
+  }
+
+  private startDrop(target: EnemyInstance): void {
+    if (this.wallRunning) this.endWallRun();
+    if (this.climbing || this.clinging) this.leaveWall();
+    if (this.dashT > 0) this.endDash(false);
+    this.endSlide();
+    this.slamming = false;
+    // The boost kick's drive (Kick.ts) would steer against the dive.
+    this.boostT = 0;
+    this.jetLit = this.jetting = false;
+    this.dyneT = 0;
+    this.slideQueued = false;
+    // Off an edge a moment ago: the coyote jump is not a way out of the dive.
+    this.coyoteT = this.jumpBufferT = 0;
+    this.dropAssassinating = true;
+    this.dropTarget = target;
+    this.dropStartY = this.pos.y;
+    this.dropT = 0;
+    // The weapon in hand at the start decides the finisher.
+    const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
+    this.dropKind = typeof current === 'string' && isMelee(current) ? 'blade' : 'slam';
+    this.v.y = Math.min(this.v.y, -T.dropKillSpeed);
+    this.dropArms = true;
+    this.arms(DROP_ARMS);
+    // The slam's own whoosh and fall whistle: the same body going down fast.
+    this.ctx.events.emit('player:slamstart', { position: this.pos });
+  }
+
+  /** Down hard, and across toward him so the feet arrive on him as the height runs out. Collides as any fall does. */
+  private dropForces(h: number): void {
+    const v = this.v;
+    v.y = Math.max(v.y - T.gravity * T.dropKillGravityScale * h, -T.dropKillMaxSpeed);
+    const e = this.dropTarget;
+    if (!e) return;
+    const dx = e.position.x - this.pos.x;
+    const dz = e.position.z - this.pos.z;
+    const left = Math.max(0, this.pos.y - (e.position.y + T.dropKillHitHeight));
+    // Seconds until the feet are at his head at the speed falling now, never less than a tick.
+    const t = Math.max(left / Math.max(-v.y, 1), h);
+    let wx = dx / t;
+    let wz = dz / t;
+    const w = Math.hypot(wx, wz);
+    if (w > T.dropKillHoming) {
+      wx *= T.dropKillHoming / w;
+      wz *= T.dropKillHoming / w;
+    }
+    approachVector(v, wx, v.y, wz, T.dropKillSteer * h);
+    this.dropArms = true;
+    this.arms(DROP_ARMS);
+  }
+
+  /** After the tick's move: on him, on the floor beside him, or given up. */
+  private dropAfterMove(h: number): void {
+    const e = this.dropTarget;
+    this.dropT += h;
+    // Shot by a friend, burnt, gone: nobody to land on. The body simply falls on as air, nothing taken from it.
+    if (!e || !e.alive) {
+      this.endDrop();
+      return;
+    }
+    const d = Math.hypot(e.position.x - this.pos.x, e.position.z - this.pos.z);
+    const dy = this.pos.y - e.position.y;
+    if (d <= T.dropKillHitDist && dy <= T.dropKillHitHeight && dy > -T.dropKillImpactHeight) {
+      this.finishDrop(e);
+      return;
+    }
+    if (this.grounded) {
+      // On the floor: beside him is still the kill; anywhere else it was a plain landing, already made.
+      if (d <= T.dropKillImpactRadius && Math.abs(dy) <= T.dropKillImpactHeight) this.finishDrop(e);
+      else this.endDrop();
+      return;
+    }
+    if (this.dropT >= T.dropKillMaxTime || dy < -T.dropKillImpactHeight) this.endDrop();
+  }
+
+  /** The finisher: the kill (a boss's heavy hit), the slam's shove on the men beside him, the event, and the short recovery. */
+  private finishDrop(e: EnemyInstance): void {
+    const kind = this.dropKind;
+    const fall = Math.max(0, this.dropStartY - this.pos.y);
+    this.dropAssassinating = false;
+    this.dropTarget = null;
+    this.dropArms = false;
+    this.v.set(0, 0, 0);
+    this.hopVx = this.hopVz = 0;
+    this.landGraceT = this.landWeightT = 0;
+    this.slideQueued = false;
+    const enemies = (this.ctx as { enemies?: { applyDamage?(e: EnemyInstance, d: DamageInfo): unknown; query?(c: THREE.Vector3, r: number, out: EnemyInstance[]): number } }).enemies;
+    const d = this.dropDamage;
+    if (typeof enemies?.applyDamage === 'function') {
+      const flatX = -Math.sin(this.simYaw);
+      const flatZ = -Math.cos(this.simYaw);
+      d.amount = bossHit(e.isBoss === true, T.dropKillDamage);
+      d.point.set(e.position.x, e.position.y + DROP_HEAD - 0.1, e.position.z);
+      d.region = 'head';
+      // The kill is the number itself: no head doubling, so a boss's heavy hit stays `bossHit`'s 900 (the stomp does the same).
+      d.headshotMult = 1;
+      d.pierces = d.armorPiercing = true;
+      d.severMult = 0;
+      d.reach = undefined;
+      if (kind === 'blade') {
+        // Down through the collar, a touch forward. A blade cuts; a club caves in.
+        const current = (this.ctx as { weapons?: { current?: string } }).weapons?.current;
+        d.type = current === 'sword' || current === 'knife' ? 'slash' : 'melee';
+        d.source = 'air_assassinate_blade';
+        d.dir.set(flatX * 0.3, -0.95, flatZ * 0.3).normalize();
+        d.force = T.dropKillBladeForce;
+      } else {
+        d.type = 'crush';
+        d.source = 'air_assassinate_slam';
+        d.dir.set(0, -1, 0);
+        d.force = T.dropKillSlamForce;
+      }
+      enemies.applyDamage(e, d);
+      if (kind === 'slam' && typeof enemies.query === 'function') this.dropShock(enemies as Parameters<Player['dropShock']>[0], e);
+    }
+    // Single player only: GameTime drops hit-stop in co-op, where it would stop every screen's world.
+    this.ctx.time.hitStop?.(T.dropKillHitStop, 0.05);
+    // Landed on him or beside him: the air moves come back, and the kick's free air kick with them.
+    this.hasDoubleJump = true;
+    this.jetBurnT = 0;
+    this.hasLastWall = false;
+    this.flung = false;
+    this.sprung = true;
+    this.recoverT = T.dropKillRecover;
+    this.dropRecover = true;
+    this.arms(T.dropKillRecover + ARMS_SLACK);
+    this.ctx.events.emit('player:dropkill', { kind, position: this.pos.clone(), fall, targetUid: e.uid });
+  }
+
+  /** Grab-and-slam: a light hit and a shove outward on every man within `dropKillShockRadius` of the one slammed. */
+  private dropShock(
+    enemies: { applyDamage(e: EnemyInstance, d: DamageInfo): unknown; query(c: THREE.Vector3, r: number, out: EnemyInstance[]): number },
+    target: EnemyInstance,
+  ): void {
+    const r = T.dropKillShockRadius;
+    const center = this.dropCenter.set(target.position.x, target.position.y + 1, target.position.z);
+    const count = enemies.query(center, r + 1, this.dropHits);
+    if (typeof count !== 'number' || count <= 0) return;
+    const d = this.dropDamage;
+    d.type = 'crush';
+    d.source = 'air_assassinate_slam';
+    d.region = undefined;
+    d.headshotMult = undefined;
+    d.pierces = d.armorPiercing = false;
+    d.severMult = undefined;
+    d.force = T.dropKillShockForce;
+    for (let i = 0; i < Math.min(count, this.dropHits.length, DROP_SLOTS); i++) {
+      const o = this.dropHits[i]!;
+      if (o === target || !o.alive) continue;
+      const dx = o.position.x - target.position.x;
+      const dz = o.position.z - target.position.z;
+      const dist = Math.hypot(dx, dz);
+      if (dist > r || Math.abs(o.position.y - target.position.y) > 1.5) continue;
+      const k = clamp(dist / r);
+      d.amount = lerp(T.dropKillShockDamage, T.dropKillShockEdge, k);
+      d.reach = k;
+      d.point.set(o.position.x, o.position.y + 1, o.position.z);
+      if (dist > 1e-3) d.dir.set(dx / dist, 0.35, dz / dist).normalize();
+      else d.dir.set(0, 1, 0);
+      enemies.applyDamage(o, d);
+    }
+    d.reach = undefined;
+  }
+
+  /** Out of the dive with nothing landed: a dash, a launch, death, a lost target. The hands come back at once. */
+  private endDrop(): void {
+    if (!this.dropAssassinating) return;
+    this.dropAssassinating = false;
+    this.dropTarget = null;
+    if (this.dropArms) this.arms(0);
+    this.dropArms = false;
+  }
+
   // --- Vault ---------------------------------------------------------------------------------------------------
 
   /**
@@ -3026,7 +3317,8 @@ export class Player implements PlayerSystem {
       if ((!walkable || (low && this.isEdge(n))) && allowed && this.tryStepUp(timeLeft)) return true;
     }
 
-    if (!walkable && n.y > -0.3) {
+    // Diving onto a man, a wall brushed on the way down is slid along: no run, climb, hang or pipe takes the dive.
+    if (!walkable && n.y > -0.3 && !this.dropAssassinating) {
       if (T.vaultAuto && this.grounded && this.tryVault(true)) return true;
       if (this.tryMantle(n)) return true;
       // On a wall already, the contact only holds the body to it. A ledge in reach was the mantle above.
@@ -3232,6 +3524,7 @@ export class Player implements PlayerSystem {
     this.leaveWall();
     this.endHang(false);
     this.endPipe();
+    this.endDrop();
     this.endRecover();
     this.dashT = 0;
     this.ctx.events.emit('player:died', { source });
@@ -3294,6 +3587,7 @@ export class Player implements PlayerSystem {
     this.endRecover();
     this.endSlide();
     this.slamming = false;
+    this.endDrop();
     this.dashT = 0;
     this.lungeExit = -1;
     this.boostT = 0;
@@ -3333,7 +3627,10 @@ export class Player implements PlayerSystem {
     this.slamming = false;
     this.mantling = false;
     this.vaulting = this.vaultEyeHeld = false;
-    if (this.climbing || this.recoverT > 0 || this.pipeArms) this.arms(0);
+    if (this.climbing || this.recoverT > 0 || this.pipeArms || this.dropArms) this.arms(0);
+    this.dropAssassinating = this.dropArms = this.dropRecover = false;
+    this.dropTarget = null;
+    this.dropT = 0;
     this.climbing = this.clinging = false;
     this.hanging = this.pipeClimbing = this.pipeArms = false;
     this.peekAmount = this.peekWant = this.hangShimmy = this.pipeVy = 0;

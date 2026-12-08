@@ -1546,6 +1546,8 @@ export interface PlayerSystem extends GameSystem {
   readonly pipeClimbing?: boolean;
   /** True from a springboard off an enemy until the player's next update. */
   readonly sprung?: boolean;
+  /** Diving onto a man below to finish him (air assassination, parkour phase 2). Optional so stand-in players need not carry it. */
+  readonly dropAssassinating?: boolean;
   /** The first-person body layer. Absent on stand-in players, and consumers then add nothing. */
   readonly moveAnim?: MovePose;
   /** 0 to 2, fractional while recharging. */
@@ -1841,6 +1843,11 @@ export interface GameEvents {
   'player:slamstart': { position: THREE.Vector3 };
   /** A kick batted a live enemy grenade away (weapons/melee/Kick.ts): the men saw their own grenade come back. */
   'player:punt': { position: THREE.Vector3 };
+  /**
+   * An air assassination landed (parkour phase 2): `blade` a plunge with a melee weapon, `slam` a grab-and-slam with a gun.
+   * `fall` is metres dived, `targetUid` the man it finished (a boss takes a heavy hit instead).
+   */
+  'player:dropkill': { kind: 'blade' | 'slam'; position: THREE.Vector3; fall: number; targetUid: number };
   /** `height` is the climb in meters. */
   'player:mantle': { height: number };
   'player:vault': { height: number; seconds: number };

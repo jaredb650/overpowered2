@@ -22,6 +22,9 @@ const JET_PUFFS = 60;
 
 const MAX_SLAM_TARGETS = 48;
 const SLAM_RINGS = [[1.2, 8, 1.4], [2.6, 12, 1.8]] as const;
+/** The air assassination's grab-and-slam: one tight ring of dust, and the crack it leaves (metres across). */
+const DROP_RING = [1.1, 8, 1.3] as const;
+const DROP_CRACK = 3.6;
 
 /** Where a body was blown apart, the floor is wet for a while: steps inside this many metres of it squelch. */
 const GIB_WET_RADIUS = 3.5;
@@ -41,6 +44,7 @@ export class MovementFeedback {
   private wasHanging = false;
   private wasPiping = false;
   private wasFastSlide = false;
+  private wasDropping = false;
   /** Metres shimmied, and climbed up a pipe, since the last scuff. */
   private shimmyDist = 0;
   private pipeDist = 0;
@@ -133,6 +137,7 @@ export class MovementFeedback {
         this.ctx.physics.radialImpulse(e.position, e.radius, 30 * k * (e.big ? FEEDBACK.bigSlamDamage : 1));
         this.slamEnemies(e.position, e.radius, k, e.big === true);
       }),
+      events.on('player:dropkill', e => this.dropKill(e.kind, e.position)),
       events.on('player:damaged', e => {
         audio.play(e.amount >= 35 ? 'player_hurt_heavy' : 'player_hurt', { unaffectedByTime: true });
         audio.play('enemy_hit', { volume: 0.5, unaffectedByTime: true });
@@ -259,6 +264,9 @@ export class MovementFeedback {
     }
     const fast = p.pipeClimbing && p.pipeVy < -MOVE.pipeSlideSpeed - 1;
     if (fast && !this.wasFastSlide) this.body('gear_rustle', { volume: v, pitch: 1.1, pitchJitter: 0.1 });
+    // Kit rattling as the body tips into an air assassination's dive.
+    if (p.dropAssassinating && !this.wasDropping) this.body('gear_rustle', { volume: v, pitch: 0.95, pitchJitter: 0.1 });
+    this.wasDropping = p.dropAssassinating;
     this.wasHanging = p.hanging;
     this.wasPiping = p.pipeClimbing;
     this.wasFastSlide = fast;
@@ -304,6 +312,39 @@ export class MovementFeedback {
     fx.chips(at, 0x6f6a63, 14);
     // Stand-in renderers in the tests have no decals.
     render.decals?.add('crack', at, UP, 5.5, Math.random() * Math.PI * 2);
+  }
+
+  /**
+   * An air assassination's finisher. The blade: a heavy wet hit and a puff of dust, the blood is the body's own. The grab and
+   * slam: the deep thud of a body driven into the floor, the hand on it, a ring of dust, chips and a crack. The damage was the
+   * Player's; this is what is seen and heard.
+   */
+  private dropKill(kind: 'blade' | 'slam', at: THREE.Vector3): void {
+    const { audio, fx, render } = this.ctx;
+    if (kind === 'blade') {
+      audio.play('sword_hit2', { position: at, volume: 1, pitch: 0.82, pitchJitter: 0.04 });
+      audio.play('wet_squelch', { position: at, volume: 0.9, pitch: 0.85, pitchJitter: 0.08 });
+      audio.play('land_hard', { volume: 0.6, pitch: 0.9, pitchJitter: 0.05 });
+      this.body('hand_plant', { volume: FEEDBACK.bodyVolume * 0.7, pitch: 0.9, delay: 0.04 });
+      fx.dust(at, UP, 0.8);
+      render.post.chromatic(0.3, 0.16);
+      return;
+    }
+    audio.play('slam_impact', { position: at, volume: 1, pitch: 0.78 });
+    audio.play('land_hard', { volume: 1, pitch: 0.62 });
+    this.body('hand_plant', { volume: FEEDBACK.bodyVolume, pitch: 0.72, delay: 0.03 });
+    const [ring, count, scale] = DROP_RING;
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2;
+      this.feet.set(at.x + Math.cos(a) * ring, at.y, at.z + Math.sin(a) * ring);
+      fx.dust(this.feet, UP, scale);
+    }
+    fx.chips(at, 0x6f6a63, 10);
+    render.post.radialBlur(0.4, 0.22);
+    render.post.chromatic(0.4, 0.18);
+    // Stand-in renderers in the tests have no decals.
+    render.decals?.add('crack', at, UP, DROP_CRACK, Math.random() * Math.PI * 2);
+    this.ctx.physics.radialImpulse(at, MOVE.dropKillShockRadius, 24);
   }
 
   /** Small or big, damage falls off to the rim. A big slam hits `bigSlamDamage` harder, and throws the inner half off its feet. */
@@ -358,7 +399,7 @@ export class MovementFeedback {
   reset(): void {
     this.lastStride = Math.floor(this.player.stridePhase);
     this.wasGrounded = true;
-    this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPiping = this.wasFastSlide = false;
+    this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPiping = this.wasFastSlide = this.wasDropping = false;
     this.shimmyDist = this.pipeDist = 0;
     for (const g of this.gibs) g.until = -1;
   }

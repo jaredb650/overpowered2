@@ -67,12 +67,12 @@ export class Handling {
 
 /** The part of the player this needs, so a stand-in can be handed over. */
 export type Mover = Pick<PlayerSystem, 'velocity' | 'grounded' | 'sliding' | 'modifiers'>
-  & Partial<Pick<PlayerSystem, 'dashing' | 'wallRunning' | 'mantling' | 'vaulting' | 'slamming' | 'hanging' | 'pipeClimbing'>>;
+  & Partial<Pick<PlayerSystem, 'dashing' | 'wallRunning' | 'mantling' | 'vaulting' | 'slamming' | 'hanging' | 'pipeClimbing' | 'dropAssassinating'>>;
 
 /** True while the player is in a move the gun must not cut short. */
 export function inMove(p: Mover): boolean {
   return p.sliding === true || p.dashing === true || p.wallRunning === true || p.mantling === true || p.vaulting === true || p.slamming === true
-    || p.hanging === true || p.pipeClimbing === true;
+    || p.hanging === true || p.pipeClimbing === true || p.dropAssassinating === true;
 }
 
 /**

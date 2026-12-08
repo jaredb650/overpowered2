@@ -354,6 +354,54 @@ export const MOVE = {
   /** Seconds the same enemy cannot be sprung off again. */
   springCooldown: 0.5,
 
+  // Air assassination (parkour expansion, phase 2). Crouch in the air, or Crouch to let go of a ledge, with a living man in a
+  // tight cone under the feet: a homing dive onto him and a finisher, a blade plunge with a melee weapon out, a grab-and-slam
+  // with a gun. Nobody in the cone and Crouch is the ground slam it always was.
+  /** Off with `?dropkill=0`. */
+  airAssassinate: query?.get('dropkill') !== '0',
+  /** Feet at least this far over his feet, and at most `dropKillMaxDrop`: a drop down onto him, never a step beside him. */
+  dropKillMinAbove: 1.4,
+  dropKillMaxDrop: 18,
+  /**
+   * Widest the cone under the feet reaches across (body centre to his), at `dropKillRadiusFrom` metres over him. It widens by
+   * `dropKillRadiusGrow` a metre above that, to `dropKillRadiusMax` from high up. Kept tight, so a slam near a crowd stays a slam.
+   */
+  dropKillRadius: 2.4,
+  dropKillRadiusFrom: 3,
+  dropKillRadiusGrow: 0.06,
+  dropKillRadiusMax: 3.0,
+  /** Looking at least this far down (radians), a man below wins over a ledge within grab reach ahead. */
+  dropKillLookDown: -0.6,
+  /** Speed down at the start, gravity times this through the dive, and the fastest it falls (m/s). */
+  dropKillSpeed: 32,
+  dropKillGravityScale: 2.0,
+  dropKillMaxSpeed: 55,
+  /** Fastest the dive steers across toward him (m/s), and how fast it gets there (m/s per s). */
+  dropKillHoming: 18,
+  dropKillSteer: 140,
+  /** On him: this close across and the feet this low over his feet. */
+  dropKillHitDist: 1.35,
+  dropKillHitHeight: 1.45,
+  /** Landing on the floor this close to him (across and up or down) still lands the finisher; further is a plain landing. */
+  dropKillImpactRadius: 2.0,
+  dropKillImpactHeight: 2.2,
+  /** Longest a dive may last before it gives up as a plain fall (s). */
+  dropKillMaxTime: 1.6,
+  /** The kill: an instakill on a man, `bossHit`'s heavy hit on a boss. */
+  dropKillDamage: 9999,
+  dropKillBladeForce: 260,
+  dropKillSlamForce: 480,
+  /** Grab-and-slam only: a shove on the men right beside him, so the player is not boxed in on getting up. */
+  dropKillShockRadius: 3.8,
+  dropKillShockDamage: 40,
+  dropKillShockEdge: 25,
+  dropKillShockForce: 220,
+  /** Single player only (hit-stop does nothing in co-op). */
+  dropKillHitStop: 0.065,
+  /** Seconds on the floor after the finisher, at any height: a dash gets up at once. A big slam's is `bigSlamRecover`. */
+  dropKillRecover: 0.28,
+  dropKillEye: 1.05,
+
   // Vault. Waist-high cover with floor behind it, taken on one hand at the speed the player arrived with.
   /** Off with `?vault=0`: a jump at cover is a jump again. */
   vault: vaultFlag !== '0',
