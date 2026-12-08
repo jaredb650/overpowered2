@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { Soldier } from '../../soldier';
 import type { EliteLine } from '../plan';
-import { slotAt, sideOf, turnBy, turnFlat, type Flat } from './geometry';
+import { crossesBox, slotAt, sideOf, turnBy, turnFlat, type Flat } from './geometry';
 import { assignJobs, pickAnchor, rosterKey } from './jobs';
 import { keepLanesClear, readLanes } from './lanes';
 import { ENTRY, FORM, HUNT, LOSS } from './numbers';
@@ -489,12 +489,17 @@ export class TeamAI {
       r = Math.max(6, r * 0.55);
       t.urgency = 2;
     }
+    // Until the breach, his room is shut (the Overtime rule): a way round that cuts through it would end at its door.
+    const room = tac.o.platoon.graph.built ? tac.o.platoon.graph.roomAt(b.threat) : null;
+    const shut = room?.isIndoorRoom && !b.team.squad.eliteEntry && !room.bounds.containsPoint(s.e.position) ? room.bounds : null;
+    const p = s.e.position;
+    const through = (to: THREE.Vector3): boolean => shut !== null && crossesBox(p.x, p.z, to.x, to.z, shut.min.x, shut.min.z, shut.max.x, shut.max.z);
     for (let k = 0; k < 4; k++) {
       const side = k < 2 ? t.side : -t.side;
       const angle = base + side * (spread - (k % 2) * 25) * DEG;
       const x = b.threat.x + Math.sin(angle) * r, z = b.threat.z + Math.cos(angle) * r;
       _p.set(x, b.threat.y, z);
-      if (!tac.snap(_p, 4) || tac.deaths.near(_p.x, _p.y, _p.z, now)) continue;
+      if (!tac.snap(_p, 4) || tac.deaths.near(_p.x, _p.y, _p.z, now) || through(_p)) continue;
       _want.x = _p.x;
       _want.y = _p.y;
       _want.z = _p.z;
@@ -506,7 +511,8 @@ export class TeamAI {
       _want.height = 0;
       _want.anyFloor = false;
       _want.spacing = 2.5;
-      if (!goCover(tac, s, b.threat, _want)) {
+      const spot = goCover(tac, s, b.threat, _want);
+      if (!spot || through(spot.position)) {
         leaveSpot(s);
         t.goal.copy(_p);
         t.hasGoal = true;

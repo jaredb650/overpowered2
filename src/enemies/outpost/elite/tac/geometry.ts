@@ -79,6 +79,27 @@ export function laneBlockedBy(
   return y > b.y - 0.1 && y < b.y + 1.95;
 }
 
+/** True when the flat segment a to b passes through the box (min, max). */
+export function crossesBox(ax: number, az: number, bx: number, bz: number, minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+  let t0 = 0, t1 = 1;
+  for (let axis = 0; axis < 2; axis++) {
+    const from = axis === 0 ? ax : az;
+    const d = (axis === 0 ? bx : bz) - from;
+    const lo = axis === 0 ? minX : minZ;
+    const hi = axis === 0 ? maxX : maxZ;
+    if (Math.abs(d) < 1e-6) {
+      if (from < lo || from > hi) return false;
+      continue;
+    }
+    let a = (lo - from) / d, b = (hi - from) / d;
+    if (a > b) { const swap = a; a = b; b = swap; }
+    if (a > t0) t0 = a;
+    if (b < t1) t1 = b;
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+
 /**
  * Where the anchor has walked, newest last, a point every `step` metres: a man in file walks to a point on it, so he goes
  * through every door the way the man in front did. Fixed size, no allocation.

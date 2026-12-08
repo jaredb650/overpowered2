@@ -14,7 +14,7 @@ import { ELITES, ELITE_TEAMS, type EliteAdaptationId, type EliteId, type EliteTe
 import { freshSurvival } from './survival';
 import { freshTactics, tactics } from './tactics';
 import { freshCount, Habits, readHabits, screenShare } from './tac/adapt';
-import { DeathSpots, laneBlockedBy, segmentDistance, slotAt, Trail, turnFlat } from './tac/geometry';
+import { crossesBox, DeathSpots, laneBlockedBy, segmentDistance, slotAt, Trail, turnFlat } from './tac/geometry';
 import { assignJobs, pickAnchor, rosterKey } from './tac/jobs';
 import { FORM } from './tac/numbers';
 import { freshBrain, onJob } from './tac/state';
@@ -70,6 +70,12 @@ describe('formation sums', () => {
     expect(out.x).toBeCloseTo(0, 1);
     expect(out.z).toBeCloseTo(2.5, 0);
     expect(t.at(3, 0, 4, 40, out)).toBe(false);
+  });
+
+  it('knows a way that cuts through a room from one that goes by it', () => {
+    expect(crossesBox(-5, 0, 5, 0, -2, -2, 2, 2)).toBe(true);
+    expect(crossesBox(-5, 4, 5, 4, -2, -2, 2, 2)).toBe(false);
+    expect(crossesBox(-5, 0, -3, 0, -2, -2, 2, 2)).toBe(false);
   });
 
   it('remembers where friends died, for a while', () => {
