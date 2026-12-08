@@ -70,6 +70,8 @@ export const FORM = {
   /** A way round the whole of a big building (the Office needs up to 70,000): tried when the short search finds none, at most one such search a second for all of them. */
   longBudget: 90000,
   longGap: 1,
+  /** A long route is walked this long before it is planned again. */
+  longKeep: 4,
   routeBackoff: 2.5,
   /** With no route, a man whose place is this near the player follows the way to him instead (it knows the stairs). */
   flowNear: 14,

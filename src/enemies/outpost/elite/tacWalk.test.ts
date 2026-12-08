@@ -11,6 +11,8 @@ import { FORM } from './tac/numbers';
 import type { Tac } from './tac/tac';
 import { DeathSpots } from './tac/geometry';
 
+let lastTac: Tac;
+
 /** An Elite told to walk somewhere with a building in the way: no straight walk, and a route only a long search finds. */
 function setup(needs: number) {
   const e = new Enemy();
@@ -49,6 +51,7 @@ function setup(needs: number) {
       },
     },
   } as unknown as Tac;
+  lastTac = tac;
   const w = { now: 10, player: { position: new THREE.Vector3(200, 0, 0) }, ctx: { world: { nav: { groundHeight: () => 0, nearest: () => true } } } } as unknown as AiWorld;
   const walk = formationBehaviour(tac);
   walk.enter?.(e, w);
@@ -60,6 +63,20 @@ describe('an Elite walking a long way round', () => {
     const { e, t, w, walk, budgets } = setup(60000);
     walk.frame!(e, w, 0.016);
     expect(budgets).toContain(FORM.longBudget);
+    expect(t.noRoute).toBe(false);
+    expect([e.moveTarget.x, e.moveTarget.z]).toEqual([0, 8]);
+  });
+
+  it('keeps walking the long way while a fresh search finds nothing', () => {
+    const { e, t, w, walk, budgets } = setup(60000);
+    walk.frame!(e, w, 0.016);
+    const first = budgets.length;
+    // The goal moves and nothing can be found any more: he does not drop the route and walk into the wall.
+    t.goal.set(61, 0, 45);
+    (lastTac.o.routes as { find: unknown }).find = () => false;
+    (w as { now: number }).now = 10 + FORM.longKeep + 0.1;
+    walk.frame!(e, w, 0.016);
+    expect(budgets.length).toBe(first);
     expect(t.noRoute).toBe(false);
     expect([e.moveTarget.x, e.moveTarget.z]).toEqual([0, 8]);
   });
