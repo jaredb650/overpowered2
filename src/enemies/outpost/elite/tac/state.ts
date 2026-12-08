@@ -147,6 +147,15 @@ export interface TeamBrain {
   said: Phase | null;
 }
 
+/**
+ * True while the survival side has his legs (a roll, a drag, a shield over a casualty: survivalCore.ts `job`). The team
+ * brain leaves him out of the formation then, and his place is taken. Read by shape so either side can be built first.
+ */
+export const onJob = (s: Soldier): boolean => {
+  const job = (s.elite?.survival as { job?: string } | undefined)?.job;
+  return job !== undefined && job !== 'none';
+};
+
 export function freshBrain(team: EliteTeam): TeamBrain {
   return {
     team, anchor: null, hadShield: false, shielded: false, phase: 'form', phaseAt: 0, fwd: { x: 0, z: 1 }, threat: new THREE.Vector3(),

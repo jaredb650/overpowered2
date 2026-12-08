@@ -18,7 +18,7 @@ import type { EliteAdaptationId, EliteId, EliteTeamId } from '../plan';
 import { piercesShields, shieldRay } from '../shield';
 import { ADAPT } from './numbers';
 import { goTo, leaveSpot } from './place';
-import type { TeamBrain } from './state';
+import { onJob, type TeamBrain } from './state';
 import type { Tac } from './tac';
 
 export const OWNED: readonly EliteAdaptationId[] = ['explosive', 'sniper', 'melee', 'vertical', 'camp', 'air', 'shield'];
@@ -342,7 +342,7 @@ export class GrenadeDrill {
     const near = ADAPT.grenadeNear;
     const anchor = b.anchor;
     for (const s of b.team.members) {
-      if (!s.elite || !s.fighting) continue;
+      if (!s.elite || !s.fighting || onJob(s)) continue;
       const p = s.e.position;
       const d = Math.hypot(g.x - p.x, g.z - p.z);
       if (d > near || Math.abs(g.y - p.y) > 2.5) continue;

@@ -12,7 +12,7 @@ import { keepLanesClear, readLanes } from './lanes';
 import { FORM, HUNT, LOSS } from './numbers';
 import { goCover, goTo, leaveSpot, wantCover } from './place';
 import { faceDoor, roomStep, rooms } from './rooms';
-import type { Phase, TacticsState, TeamBrain } from './state';
+import { onJob, type Phase, type TacticsState, type TeamBrain } from './state';
 import type { Tac } from './tac';
 import { vipOrders } from './vip';
 import { hideOrders, sniperTricks, verticalWatch, shieldAngle } from './adapt';
@@ -41,15 +41,20 @@ export class TeamAI {
     const squad = b.team.squad;
     const men = this.men;
     men.length = 0;
-    for (const s of b.team.members) if (s.elite && s.fighting && s.e.alive) men.push(s);
+    // A shield is the team's wall even while its man is covering a casualty: they form on him still.
+    let bearer: Soldier | null = null;
+    for (const s of b.team.members) {
+      if (!s.elite || !s.fighting || !s.e.alive) continue;
+      if (!bearer && s.elite.id === 'elite_riot' && s.e.shield) bearer = s;
+      else if (onJob(s)) continue;
+      men.push(s);
+    }
     if (men.length === 0) return;
 
     // Whom the squad fights (co-op: each squad plans against its own player).
     const fought = o.quarryOf(squad);
     if (fought) tac.w.enemies.focus(fought);
 
-    let bearer: Soldier | null = null;
-    for (const s of men) if (s.elite!.id === 'elite_riot' && s.e.shield) { bearer = s; break; }
     const had = b.shielded;
     b.shielded = bearer !== null;
     if (b.shielded) b.hadShield = true;

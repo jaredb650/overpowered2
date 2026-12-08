@@ -11,7 +11,7 @@ import { shieldWidth } from '../shield';
 import { ELITE_SHIELD } from '../plan';
 import { laneBlockedBy, segmentDistance, type LaneBody } from './geometry';
 import { FORM } from './numbers';
-import type { TeamBrain } from './state';
+import { onJob, type TeamBrain } from './state';
 import type { Tac } from './tac';
 
 const _muzzle = new THREE.Vector3();
@@ -61,7 +61,8 @@ export function checkFire(tac: Tac): void {
   for (const s of tac.host.soldiers) {
     const e = s.e;
     const a = e.attack;
-    if (!a || !GUNS.has(a.name) || !s.fighting) continue;
+    // A man on a survival job fires only what that job calls for (a mercy shot is meant to go where it goes).
+    if (!a || !GUNS.has(a.name) || !s.fighting || onJob(s)) continue;
     const running = e.attackPhase === 'active' && BURSTS.has(a.name);
     if (!running && !(e.attackPhase === 'windup' && a.name !== 'eliteMinigun')) continue;
     muzzleOf(e, _muzzle);

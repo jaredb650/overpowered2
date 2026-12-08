@@ -17,7 +17,7 @@ import { freshCount, Habits, readHabits, screenShare } from './tac/adapt';
 import { DeathSpots, laneBlockedBy, segmentDistance, slotAt, Trail, turnFlat } from './tac/geometry';
 import { assignJobs, pickAnchor, rosterKey } from './tac/jobs';
 import { FORM } from './tac/numbers';
-import { freshBrain } from './tac/state';
+import { freshBrain, onJob } from './tac/state';
 import { Tac } from './tac/tac';
 
 describe('formation sums', () => {
@@ -156,6 +156,17 @@ describe('who does what', () => {
     const flanks = men.filter(m => m.elite!.tactics.kind === 'flank');
     expect(flanks.length).toBe(3);
     expect(new Set(flanks.map(m => m.elite!.tactics.side)).size).toBe(2);
+  });
+});
+
+describe('beside the survival side', () => {
+  it('leaves a man on a survival job out of the formation', () => {
+    const s = man(3, 'elite_gunner');
+    expect(onJob(s)).toBe(false);
+    (s.elite!.survival as { job?: string }).job = 'drag';
+    expect(onJob(s)).toBe(true);
+    (s.elite!.survival as { job?: string }).job = 'none';
+    expect(onJob(s)).toBe(false);
   });
 });
 

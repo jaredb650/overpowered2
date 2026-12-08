@@ -14,7 +14,7 @@ import { formationBehaviour } from './tac/move';
 import { FORM, IDEAS } from './tac/numbers';
 import { leaveSpot } from './tac/place';
 import { checkFire } from './tac/lanes';
-import { freshBrain } from './tac/state';
+import { freshBrain, onJob } from './tac/state';
 import { Tac } from './tac/tac';
 import { TeamAI } from './tac/team';
 import { Vips } from './tac/vip';
@@ -82,7 +82,7 @@ export const tactics: EliteModuleFactory = host => {
       tac.stats.rushes++;
       for (const s of b.team.members) {
         const t = s.elite?.tactics;
-        if (!t || !s.fighting) continue;
+        if (!t || !s.fighting || onJob(s)) continue;
         t.rushUntil = now + IDEAS.rushSeconds;
         if (t.kind === 'flank') t.planAt = 0;
         if (t.kind === 'shelter') t.flared = false;
