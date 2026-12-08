@@ -29,7 +29,7 @@ import { markKitImpact, rayKit, raySkin } from './surface';
 import { isBlunt } from '../weapons/mattock';
 import { boneRay, boneRayContact, nextCapsuleHit, rayBones, rayNearSphere } from './raycast';
 import { Reflex, ReflexTuning } from './reflex';
-import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning } from './seize';
+import { fencingSideFromHit, rollHeadshotSeize, SeizeTuning, type SeizeOptions } from './seize';
 import { Stand, StandTuning, strengthBudget } from './stand';
 import { DynamicBalancer } from './balancer';
 import { Crawler } from './crawl';
@@ -60,8 +60,8 @@ import { leavesCapsules, MESS, messBudget, MessField } from './mess';
 import { resetLoad, stepLoad } from './load';
 import { FarBatch, FarTuning, type CorpseSnapshot, type FarBakeable, type FarSource } from './far';
 import {
-  buildStump, fitFor, STUMP_KINDS, stumpFarGeometry, stumpGeometry, stumpMaterial,
-  type PartialStumpKind, type StumpPatch,
+  buildFaceDent, buildKneeStump, buildStump, eyeballGibAsset, fitFor, leftEyeSocket, STUMP_KINDS,
+  stumpFarGeometry, stumpGeometry, stumpMaterial, type PartialStumpKind, type StumpPatch,
 } from './stumps';
 import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
@@ -1592,6 +1592,52 @@ export class Gore implements GoreSystem {
       out?.set(b, _v2.clone());
     }
     return true;
+  }
+
+  /**
+   * A scripted body handed to its ragdoll mid-move (the face dent's man leaving the knee): each part takes the speed and
+   * the spin its bone had in the script (`motion`: 6 numbers a bone, world m/s then rad/s), in place of what the ragdoll
+   * was seeded with. The seed is read by stepping his animator on (`measureAnimVelocity`), which knows nothing of what a
+   * scene's hook laid over his bones: it reads the hook's whole offset as one frame's movement (up to the seed's limits,
+   * 14 m/s and 18 rad/s), not the speed the hook had him going. The speeds are his own (he is already moving so), so
+   * nothing is scaled by the fall's tempo. False when gore has no ragdoll of him.
+   */
+  handOver(char: CharacterInstance, motion: Float32Array): boolean {
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || !rag.active || rag.parts.length === 0) return false;
+    for (const part of rag.parts) {
+      const o = part.bone * 6;
+      if (o + 5 >= motion.length) continue;
+      const vx = motion[o]!, vy = motion[o + 1]!, vz = motion[o + 2]!;
+      const wx = motion[o + 3]!, wy = motion[o + 4]!, wz = motion[o + 5]!;
+      if (!Number.isFinite(vx + vy + vz + wx + wy + wz)) continue;
+      // The numbers are the bone's own origin; the body is set by its centre of mass, which swings with the spin (as the
+      // ragdoll's own seeds are laid in, rag.ts `create`).
+      const com = part.body.worldCom();
+      const at = part.body.translation();
+      _v.set(wx, wy, wz);
+      _v2.set(com.x - at.x, com.y - at.y, com.z - at.z);
+      _v3.crossVectors(_v, _v2);
+      part.body.setLinvel(part.v.set(vx + _v3.x, vy + _v3.y, vz + _v3.z), true);
+      part.body.setAngvel(_v, true);
+    }
+    // In the air and on its own: no stumble to catch, nothing to brace with.
+    rag.muscle?.loseFooting('thrown');
+    rag.muscle?.dropNow();
+    rag.pushed = true;
+    rag.invalidateVelocity();
+    body.freshAt = this.ctx.time.elapsed;
+    return true;
+  }
+
+  /** Starts a seizure on a dead man's ragdoll on purpose (an execution's man convulsing once he is down on his back). */
+  seizeBody(char: CharacterInstance, options: SeizeOptions): boolean {
+    if (isMachine(char)) return false;
+    const body = this.owned.get(char);
+    const rag = body?.rag;
+    if (!body || !rag || !rag.active || !rag.muscle) return false;
+    return rag.muscle.startSeize(options);
   }
 
   centerOf(target: CharacterInstance | CorpseHit, out: THREE.Vector3): boolean {
@@ -3752,6 +3798,168 @@ export class Gore implements GoreSystem {
     this.blood.spray(at, _v3, 8, 6, 0.4, 0.1);
     char.setBloodiness(0.3);
     return kind;
+  }
+
+  /** Registers the `stumps/head.ts` eyeball gib once on ChunkField so popped eyes fly and bounce under Rapier. */
+  private ensureEyeballGib(): void {
+    const asset = eyeballGibAsset();
+    this.chunks.register('part:eyeball', asset.geometry, asset.material, asset.half, 24);
+  }
+
+  /**
+   * Execution `faceDent` punch: knocks off headgear/visors, swaps in the prebuilt caved-in face head with its
+   * separate swinging right eye, pops the left eye out whole as a physics gib toward the player, bursts sprays/mist
+   * toward the camera, and starts continuous surface bleeding down his face, chin, and front.
+   */
+  dentFace(
+    char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[],
+  ): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null {
+    if (isMachine(char) || char.severed.has('head')) return null;
+    const info = rigInfo(char.rig);
+    const neck = HumanoidBone.neck;
+    const headBone = info.children[neck]?.[0] ?? neck;
+    const head = char.bones[headBone];
+    if (!head) return null;
+    const { fx } = this.ctx;
+    char.root.updateMatrixWorld(true);
+    this.breaks.knockHeadgear(char, dir, also);
+
+    const fit = this.fitForChar(char);
+    const already = char.hasStandIn?.(headBone) === true;
+    const { head: mesh, danglingEye } = buildFaceDent(fit, this.stumpPatch());
+    char.fold?.(neck);
+    char.standIn?.(headBone, mesh, already);
+    const owned = this.owned.get(char);
+    if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
+
+    // Popped left eye (+X): free physics gib using the `eyeball` model from `stumps/head.ts`, thrown toward the player to bounce on the floor.
+    this.ensureEyeballGib();
+    head.updateWorldMatrix(true, false);
+    const eyeWorld = leftEyeSocket(fit, _v).multiplyScalar(fit.scale).applyMatrix4(head.matrixWorld);
+    const toward = _v2.copy(dir).negate().normalize();
+    // Forward toward the player, angled slightly down and across so it visibly clears the fist and bounces on the floor.
+    _v3.copy(toward).multiplyScalar(2.35);
+    _v3.y -= 0.55;
+    _v3.x += (toward.z >= 0 ? 1 : -1) * 0.25;
+    head.getWorldQuaternion(_q);
+    this.chunks.spawn('part:eyeball', eyeWorld.x, eyeWorld.y, eyeWorld.z, _v3.x, _v3.y, _v3.z, fit.scale, _q, 18);
+
+    // Blood burst from his face toward the camera: 3 short sprays and a mist.
+    const faceAt = _v4.set(0, 0.09 * fit.scale, 0.08 * fit.scale).applyMatrix4(head.matrixWorld);
+    fx.bloodHit(faceAt, toward, 1.55);
+    fx.bloodSpray?.(faceAt, toward, 1.25);
+    _v5.copy(toward).addScaledVector(_up, 0.28).normalize();
+    fx.bloodSpray?.(faceAt, _v5, 0.95);
+    _v5.copy(toward).addScaledVector(_up, -0.22).normalize();
+    fx.bloodSpray?.(faceAt, _v5, 0.9);
+    fx.bloodMist(faceAt, 0.44, 'headshot');
+    fx.boneFlecks?.(faceAt, toward, 9);
+    this.blood.spray(faceAt, toward, 10, 4.2, 0.5, 0.12);
+    this.blood.stainBelow(faceAt, 0.75);
+
+    // Continuous Overgrowth-style pouring down his face, chin, and front without stopping.
+    if (!this.fire.sooted(char)) {
+      this.surfaceBlood.bleedWound(char, {
+        bone: headBone, point: faceAt, normal: toward, tier: 2, zone: 'faceDent', duration: 24, soak: 0.92, soakMost: 1, withSpurt: false,
+      });
+      const chest = char.bones[HumanoidBone.chest];
+      if (chest) {
+        const frontAt = _v5.set(0, 0.08 * fit.scale, 0.12 * fit.scale).applyMatrix4(chest.matrixWorld);
+        this.surfaceBlood.bleedWound(char, {
+          bone: HumanoidBone.chest, point: frontAt, normal: toward, tier: 2, zone: 'faceDentFront', duration: 24, soak: 0.88, soakMost: 1, withSpurt: false,
+        });
+      }
+    }
+    this.bleed(char, faceAt, toward, 8, 5, 0.45);
+    char.setBloodiness(Math.max((char as { bloodiness?: number }).bloodiness ?? 0, 0.55));
+    return { head: mesh, danglingEye, eyeGibs: 1 };
+  }
+
+  /**
+   * Execution `faceDent` knee impact: explodes the head into the custom `kneeStump` (lower jaw + back/base of skull +
+   * brain + tongue), launches skull/brain chunks and both eye pieces up and back away from the knee, and pours blood
+   * continuously from the stump.
+   */
+  kneeBurstHead(char: CharacterInstance, dir: THREE.Vector3, danglingEye?: THREE.Object3D | null): boolean {
+    if (isMachine(char) || char.severed.has('head')) return false;
+    const info = rigInfo(char.rig);
+    const neck = HumanoidBone.neck;
+    const headBone = info.children[neck]?.[0] ?? neck;
+    const head = char.bones[headBone];
+    if (!head) return false;
+    const { fx } = this.ctx;
+    char.root.updateMatrixWorld(true);
+    head.updateWorldMatrix(true, false);
+
+    const fit = this.fitForChar(char);
+    const r = char.rig.bones[headBone]?.hit?.radius ?? 0.1;
+    const at = _v4.set(0, 0.1 * fit.scale, 0.02 * fit.scale).applyMatrix4(head.matrixWorld);
+    const eyePos = _v5.copy(at);
+    if (danglingEye) {
+      danglingEye.updateWorldMatrix(true, false);
+      eyePos.setFromMatrixPosition(danglingEye.matrixWorld);
+      danglingEye.removeFromParent();
+    }
+
+    // Mount the custom kneeStump on the head bone and lock it to the ragdoll if active.
+    const stump = buildKneeStump(fit, this.stumpPatch());
+    char.fold?.(neck);
+    char.standIn?.(headBone, stump, true);
+    const owned = this.owned.get(char);
+    if (owned?.rag?.active) owned.rag.lockStandIn(headBone);
+
+    // Direction away from the knee: up and back over the victim's shoulders.
+    const upBack = _v3.copy(dir).normalize();
+    if (upBack.y < 0.45) {
+      upBack.y = 0.62;
+      upBack.normalize();
+    }
+
+    // Launch both eye pieces + skull and brain chunks up and back away from the knee.
+    this.ensureEyeballGib();
+    for (let i = 0; i < 2; i++) {
+      const origin = i === 0 ? eyePos : at;
+      scatter(upBack, 3.6, 2.2, 4.2, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn('part:eyeball', origin.x, origin.y, origin.z, _v.x, _v.y, _v.z, fit.scale, _q, 20);
+    }
+    const burstPieces: readonly (readonly ['cranium' | 'brain' | 'meat', number])[] = [
+      ['cranium', 1.05], ['cranium', 0.92], ['cranium', 0.85], ['cranium', 0.78],
+      ['brain', 1.0], ['brain', 0.88], ['brain', 0.76],
+      ['meat', 0.44], ['meat', 0.38], ['meat', 0.34], ['meat', 0.3],
+    ];
+    for (const [kind, size] of burstPieces) {
+      scatter(upBack, 4.2, 2.6, 5.4, _v);
+      randomUnit(_v2);
+      _q.setFromUnitVectors(_up, _v2);
+      this.chunks.spawn(kind, at.x, at.y, at.z, _v.x, _v.y, _v.z, r * size, _q, 16);
+    }
+
+    // The burst goes outward, not up in a cloud: strands of blood thrown in every direction (leaning up and away from the
+    // knee), one hit's small puff, a little mist that is gone at once, bone flecks, and the floor and wall behind him
+    // painted. So the pieces are seen flying off and the middle clears: the stump is there to be seen the moment after.
+    // (It was `fx.headBurst` under a second mist, a spray fan and a hit two and a half times the size: a red cloud half a
+    // metre across that hung where his head had been, between the eye and the stump, for a third of a second.)
+    fx.bloodSpray?.(at, upBack, 1, true);
+    fx.bloodHit(at, upBack, 1.0);
+    fx.bloodMist(at, 0.2, 'headburst');
+    fx.boneFlecks?.(at, upBack, 16);
+    this.blood.fan(at, upBack, 1.8);
+    this.blood.splatterAlong(at, upBack, 6, 8, 0.65);
+    this.blood.spray(at, upBack, 14, 7.5, 0.55, 0.13);
+
+    // Arterial stump spurt + continuous surfaceBlood pour from the open cranial stump.
+    head.getWorldQuaternion(_q2).invert();
+    this.spurts.start(head, head.worldToLocal(_v.copy(at)), _v2.copy(upBack).applyQuaternion(_q2), char.root, 3.2, 0.95);
+    if (!this.fire.sooted(char)) {
+      this.surfaceBlood.bleedWound(char, {
+        bone: headBone, point: at, normal: upBack, tier: 3, zone: 'kneeStump', duration: 22, soak: 1, soakMost: 1, withSpurt: false,
+      });
+    }
+    this.bleed(char, at, upBack, 10, 6.5, 0.55);
+    char.setBloodiness(Math.max((char as { bloodiness?: number }).bloodiness ?? 0, 0.85));
+    return true;
   }
 
   // -------------------------------------------------------------------------------------------

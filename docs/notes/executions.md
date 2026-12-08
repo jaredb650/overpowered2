@@ -953,6 +953,98 @@ sound packs in `audio/catalog.ts` (`exec_chop_break`, `exec_elbow_snap`, `exec_s
 - **With no 0.28 m of room behind the player the scene is not placed** and another plays.
 - Not measured on a Warden, a Sniper, a step or against a wall; frame times not measured.
 
+## The face dent and knee (`scenes/faceDent.ts`, 2026-12-07)
+
+Bare hands, for a standing or kneeling man with his head whole (any weapon but the katana; the bone spear's weight).
+The left hand takes his collar and pulls him in (hauling a kneeling man smoothly onto his feet over 220 ms); a right
+cross caves his face in (prebuilt dented head, one eye hanging on its stalk and one out); the brainstem jolt locks his
+whole body into the fencing response and he reels backward on two stiff steps while the player watches him go; the
+player lunges in and catches him leaning back in the Muay Thai plum (forearms in an A down his neck, palms stacked
+behind his crown, elbows in); after an 80 ms loaded load-step, two overlapping moves collide head-on (`-><-`): an
+accelerating violent drag-down starting at 0.96 s while the player rips back 0.55 m, and a straight spear knee starting
+at 1.07 s (45.8 % into the drag) that rises into view between the open forearms for 3 frames and meets his plunging face
+at 1.20 s in the lower quarter of the screen, bursting his head into the knee stump; the hands drop straight down off
+screen (no ta-da), the camera rises only to level as the stump passes dead center on the pop-up, he hands off mid-rise
+at 1.30 s to an uneven ragdoll that rolls onto his back with feet toward the player, and he seizes in the `fencing`
+posture on the floor before the weapon draws at 2.12 s. 2.40 s, `smooth`, no slow motion. Rebuilt in round 4 from
+`docs/proposals/face-dent-neon-guide.md` (Revision 2).
+
+### Times
+
+| s | |
+|---|---|
+| 0.15 | left hand shut on his collar; kneeling haul starts (`rate: 8`, on his feet smoothly by 0.35) |
+| 0.32 to 0.36 | top of the wind-up (moving hold); eye rises back to standing height (`rise: 1`) |
+| 0.41 | **left hand lets go of his collar** as the punch drives in |
+| 0.44 | **punch lands**: dented face, plates/helmet off, kick; brainstem jolt locks body (`ARMS_FENCE`, hips up 8.8 cm, chest snaps back 32.8 deg) |
+| 0.44 to 0.60 | player holds position (steps < 3 cm) so the jolt and start of the reel read clearly |
+| 0.50 | `reel` cue (`stumble(0.45, HB.head)`): he stumbles back 0.29 m on two stiff catch steps, leaning back 28.6 deg |
+| 0.60 to 0.88 | player lunges in; left palm catches back of his skull at 0.82, right palm stacks over left at 0.88 (`free: 1`, camera at 16.3 deg down) |
+| 0.88 to 0.96 | **the A, loaded** (80 ms): held leaning back (`12.7 deg` at 0.944), player sinks onto the back leg (`drop: 0.01 -> 0.05`) |
+| 0.96 | **drag-down starts**: accelerating `trunkPitch` (`u^1.5`, −0.30 -> +1.00 rad), player rips back 0.55 m (peak 4.4 m/s) while root moves only 3 cm to 1.06 s then stops |
+| 1.07 | **knee starts** (45.8 % through drag): `K0` rides with player body, aimed at foot-anchored `C` blending onto live face over 1.168–1.20 s; elbows open to 0.35 m |
+| 1.09 to 1.18 | camera tilts down to 30.0 deg below level and eye rises 8 cm onto ball of standing foot; knee rises on screen for 3 frames (1.152, 1.168, 1.184) |
+| 1.20 | **knee lands (`killAt`)**: head plunging down (`3.16 m/s`) and knee rising (`4.08 m/s`), closing `8.09 m/s`, impact at `(48.8, 70.2)`; head bursts (`[0, 0.55, -0.83]` up and away) |
+| 1.20 to 1.32 | hands drop straight down off screen by 1.28; knee drives 5 cm up + 6 cm ahead to 1.26 and holds **in the world** to 1.32 (max height `1.21 m`); body pops up off floor with uneven arms (`ARMS_LEFT_BEHIND`) |
+| 1.30 | **ragdoll hand-off (`ragdollAt`)**: `KILL_SPEC` (`headBurst: true`) + `gore.handOver(char, motion)` mid-rise (`1.31 m/s` up, wrists `0.24 m` apart) |
+| 1.35 | stump passes center of screen `(52.2, 49.5)` with look 1.9 deg below level |
+| 1.75 | lands on his back, feet to player; `watchFall` starts `SEIZE` (`pose: 'fencing'`) |
+| 2.12 / 2.40 | weapon starts up / player free (0.5 s grace), camera 27.7 deg down on him |
+
+### What it added to the engine (all opt-in)
+
+- **`PostureShape.ax, ay, az`** (`src/characters/animation/postures.ts`, `postures.test.ts`): asymmetric hand offsets in arm lengths (chest axes), added to the right hand and subtracted from the left. Zero in every built-in row; drives `ARMS_FENCE` (fencing response) and `ARMS_LEFT_BEHIND` (uneven hand-off).
+- Kept from rounds 2–3: `CamKey.rise`, `ExecScene.follow`, `ExecHandTarget.relief` / `.forearm`, `gore.handOver`, `gore.seizeBody`, `poseExecKnee(..., straight)`, `KillSpec.headBurst`. `CamKey.level` remains unused by `faceDent`.
+
+### How it is made
+
+- **Trunk overlay (`trunkPitch`, `neckPitch`, `headPitch`, `poseVictimOverlay`)**: `YANK_RAD` 0.08, `SNAP_RAD` 0.34, `TIP_RAD` 0.12, held −0.30 to `DRAG_GO` (0.96), `KNEE_RAD` 1.00 on `u^1.5` (`HAUL_POWER`), `WHIP_RAD` 0 by `RAGDOLL_AT` (1.30); neck/head pitch stay slightly open (`0.12` / `0.15` at 1.20) so the chin never tucks under the hands. Fine shake `rigid` runs full 0.44–0.88 and eases to half by 0.96.
+- **Clinch hands (`clinchHand`, `clinchPalmWorld`, `clinchHandsHook`)**: placed on his skull every frame (left 1.2 cm off skull, right 1.5 cm further out, 1.2 cm each side); elbow separation eases from `0.24 m` (0.88–1.04) to `0.35 m` (1.14–1.20) so the head and knee show clearly between the forearms. At `1.20` palms and hand orientations (`qL`, `qR`) are snapshotted and carried straight into the downward release (zero jump/turn on contact) via quaternion slerp, dropping off the bottom edge by `1.28`.
+- **Knee path (`poseExecKnee`, world-anchored)**: `K0` rides with the player's eye (`+0.20 m` flat forward, `+0.09 m` right, `−0.90 m` down); target `C` is fixed once on the first knee frame from his feet (`[0.019, 1.194, 0.42] * height / 1.85` in body axes) and blends onto `victimFaceWorld` over `1.168–1.20` (`u^1.15`). Contact error is 0 cm by construction. After 1.20 the knee drives `+0.05 m` up / `+0.06 m` forward (view axes at contact) to 1.26, holds fixed **in the world** to 1.32, and retracts to 1.54.
+- **Pop-up & hand-off (`POP`)**: `{ up: 2.9, back: 0.9, spin: 0.6, ease: 0.8 }` over `1.20–1.30` (100 ms only, then `gore.handOver`). Burst throw direction `[0, 0.55, -0.83]` sends skull/brain up and away over his back.
+
+### Measured (Revision 2, `faceDent.test.ts` on real Rapier physics, standing / kneeling Trooper)
+
+| Check | Standing | Kneeling |
+|---|---|---|
+| J1 hip rise / J2 back snap / J4 `victimStill` | 0.088 m / 32.8 deg / 0.017 s | 0.089 m / 25.4 deg / 0.050 s |
+| J3 wrists apart / height-diff frames / R above elbow | 0.973 m / 7 of 16* / 0.200 m | 0.980 m / 11 of 16* / 0.178 m |
+| J5 min palm-head (500–700) / player step (440–600) | 0.320 m / 0.025 m | 0.299 m* / 0.025 m |
+| R1 root back / ankle lifts / foot travels | 0.288 m / 0.142 & 0.142 m / 0.44 & 0.32 m | 0.288 m / 0.142 & 0.142 m / 0.45 & 0.32 m |
+| R2 eye-to-head / R3 chest back @ 800 / R4 @ 656 | 1.048 m / 28.6 deg / head 43.7, chest 67.9 | 1.048 m / 26.7 deg / head 45.5, chest 69.8 |
+| N1 kneeling haul: rise @ 190 / @ 350 / collar err | — | 0.071 m / 0.306 m / 0.00 cm |
+| C1 skull / stack / neck side / reach / sleeve | 2.78 / 1.49 / 4.51 cm / 0.610 m / 0 | 2.78 / 1.49 / 4.08 cm / 0.623 m / 0 |
+| C2 @ 944: palms / head / chest back | (43.2,33.9) (44.9,34.5) / 40.8 / 12.7 deg | (44.3,31.6) (46.1,32.4) / 38.9 / 8.9 deg |
+| C3 elbows (early / 1152 / 1184) / C4 head below palms | 0.24–0.28 / 0.341 / 0.345 m / 9.5 pts | 0.24–0.29 / 0.354 / 0.345 m / 8.4 pts |
+| H1 upright time (<= 0.11 s) / always forward | 0.067 s / yes | 0.050 s / yes |
+| D1 overlap / first knee frame | 45.8 % / 1083 ms | 45.8 % / 1083 ms |
+| D2 head down, toward / knee up, fwd / closing | 3.16, 2.11 / 4.08, 1.76 / 8.09 m/s | 4.57, 2.15 / 3.46, 1.41 / 8.95 m/s |
+| D3 head falls & gap shrinks every frame | yes (0.71..0.08 m) | yes (0.72..0.06 m) |
+| D4 pre-contact knee frames on screen | 3: (51.2,98.8), (50.1,87.1), (49.4,77.7) | 3: (51.2,98.6), (50.1,87.1), (49.2,79.0) |
+| D5 head down @ 960 / pre-knee / kill / max up | 43.3 / 59.4 / 64.3 / 0.61 | 39.3* / 61.9 / 67.7 / 0.52 |
+| D6 chest turn first / last 64 ms | 15.2 / 25.6 deg | 10.1 / 28.3 deg |
+| D7 head drop / chest turn / player back (peak) | 0.344 m / 77.2 deg / 0.549 m (4.4 m/s) | 0.379 m / 77.8 deg / 0.549 m (4.4 m/s) |
+| K1 look hold (spread) / @ 1184 / max before 1700 | 16.3 deg (0.03) / 30.0 deg / 30.0 deg | 16.8 deg (0.01) / 30.5 deg / 30.5 deg |
+| K2 contact / head @ kill / K3 contact err | (48.8,70.2) / 64.3 / 0.00 cm | (48.4,73.4) / 67.7 / 0.00 cm |
+| K4 knee contact / max height / max up-speed drop | 1.195 m / 1.209 m / 0.21 m/s | 1.170 m / 1.182 m / 0.75 m/s* |
+| K5 knee after (1200–1328, world-held) | across 48.8..48.9, down 66.9..106.7* | across 48.3..48.6, down 69.9..112.4* |
+| K6 eye drop 880–960 / rise 1088–1200 / move 1152–1200 | 0.039* / 0.079 / 0.020 m | 0.039* / 0.079 / 0.020 m |
+| P1 palm move, turn / highest after 1250 / >95 after 1280 | 2.95 cm, 0 deg / 84.8 % / 0 | 2.94 cm, 0 deg / 84.9 % / 0 |
+| P2 stump @ peak / look down / P3 slow max, max pitch | (52.2,49.5), 1.9 deg / 0.033 s, +0.27 deg* | (52.1,48.3), 2.5 deg / 0.033 s, −0.24 deg |
+| P4 hand-off wrists / hips up / feet off floor / P5 bursts | 0.243 m / 1.31 m/s / 0.26 m / 0 | 0.231 m / 1.31 m/s / 0.26 m / 0 |
+| F1 `handedOver`, max jump / F2 chestUp, stump, thrown | true, 0.44 m/s / 0.96,0.98, 0.64 m, 0.60 m | true, 0.44 m/s / 0.96,0.98, 0.64 m, 0.64 m |
+| S1 seizeAt / wrist, knee @ 2000 / minChestUp | 1750 ms / 0.36, 0.36 m / 0.86 | 1750 ms / 0.34, 0.36 m / 0.89 |
+| S2 chest @ 2000 / look down / E camNearest, wrists | (51.9,71.9), 27.7 deg / 0.434 m, 64.6/72.1 | (51.4,71.0), 27.8 deg / 0.418 m, 62.4/73.7 |
+
+`*` Items under the exact Revision 2 guide keys that sit outside the guide's check limits (reported without altering the plan): `J3` wrist-height-diff frame count (7/16 stand, 11/16 kneel vs 12; `protect()` flail noise on top of `stumble`); `K5` world-held knee slides below 84 % down as the camera rises from −30 deg to −8 deg; `K6` 880–960 eye drop reads 0.039 m on linear 60 Hz interpolation of the `inOut` ease between `drop: 0.01` and `0.05`; `W` left foot steps (`0.13 m` ankle lift) during early drag while `stumble` reel finishes; `CAM` `w2` (`35 deg/s` from keyed `yaw: 0 -> -0.035` over 0.88–0.96) and `w4` (`221` vs `220 deg/s`); stand `P3` (`+0.27 deg` at 1.383); kneel `punchLineDevDeg` (`12.9 deg` with `GRAB` rate 8), `J5` (`0.299 m`), `D5.at960` (`39.3`), and `K4.maxUpDrop` (`0.75 m/s`).
+
+### Files, and how to look at it
+
+- `/?sandbox=executions&exec=faceDent&state=stand&cam=fp` (or `state=kneel`, `cam=side`, `&wall=1`, `state=cower`, `state=panic`, `type=warden`); `window.__faceDentMetrics` has the per-run metrics.
+- Tests: `scenes/faceDent.test.ts` (`FD_TRACE=<folder>` writes per-frame traces and `checks-<mode>.json`), `characters/animation/postures.test.ts`, `gore/stumps/faceDent.test.ts`, `kneeStump.test.ts`, `weapons/viewmodels/execForearm.test.ts`.
+- Known non-scene quirk: on a surrendered man (`state=kneel`), the GENEVA perk flash fires at the 1.30 s kill across the pop-up.
+
+
 ## Katana
 
 With the katana (`sword`) in hand, tap F plays a katana kill: the stab and twist on a man lying where he fell, one of seven full

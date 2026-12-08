@@ -525,7 +525,7 @@ export class Arm {
    * rather than stretching the forearm; the shoulder is off-screen so the player never sees it move. `relief`, 0 to 1,
    * is how much of WRIST_RELIEF to use: the rig gives it while the hand holds its grip, not in a reload's reach.
    */
-  solve(wrist: THREE.Vector3, wristQ: THREE.Quaternion, shoulder: THREE.Vector3, pole: THREE.Vector3, relief = 0): void {
+  solve(wrist: THREE.Vector3, wristQ: THREE.Quaternion, shoulder: THREE.Vector3, pole: THREE.Vector3, relief = 0, forearm?: THREE.Vector3 | null): void {
     const hand = this.bones[B.hand]!;
     hand.position.copy(wrist);
     hand.quaternion.copy(wristQ);
@@ -553,6 +553,12 @@ export class Arm {
     let w = WRIST_RELIEF * relief * THREE.MathUtils.smoothstep(_b.dot(_y), -0.6, 0.2);
     if (_y.y < MIN_RISE) w = _b.y > MIN_RISE ? Math.min(w, (_b.y - MIN_RISE) / (_b.y - _y.y)) : 0;
     _b.lerp(_y, w).normalize();
+    // A forearm the caller lays itself (`forearm`: its line from elbow to wrist, its length how much of that is taken,
+    // 0..1): the elbow goes a forearm's length back along it from the wrist, wherever the shoulder is.
+    if (forearm) {
+      const take = Math.min(1, forearm.length());
+      if (take > 1e-4) _b.lerp(_t.copy(forearm).normalize(), take).normalize();
+    }
     _e.copy(wrist).addScaledVector(_b, -FORE_LEN);
 
     // Forearm runs elbow to wrist. Its roll follows the hand so the sleeve twists rather than shears.

@@ -337,6 +337,11 @@ export class BreakGore {
   }
 
   /** Everything he wears on his head comes off and is thrown along `dir`: a copy flies, his own is hidden until he is reset. */
+  knockHeadgear(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): void {
+    this.knockOff(char, dir, also);
+  }
+
+  /** Everything he wears on his head comes off and is thrown along `dir`: a copy flies, his own is hidden until he is reset. */
   private knockOff(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): void {
     const head = char.bones[B.head]!;
     const c = char as { shedHeadgear?(out: THREE.Object3D[]): number };

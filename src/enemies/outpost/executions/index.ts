@@ -54,7 +54,7 @@ import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics'
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
 import {
-  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
+  GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
   type Body, type Cue, type ExecId, type ExecScene, type ExecState, type HandKey, type KatanaApi, type KatanaGrip, type KatanaTurn, type KillSpec,
   type PickFacts, type PropId, type SceneApi, type SlicePlane, type Span, type V3, type VictimKey, type VictimPoint,
@@ -1516,10 +1516,22 @@ export class Executions {
     // The last carried spot the player's capsule fits (an abort lets the player go there, never inside a wall).
     if (sc.steps && sc.steps.length > 0 && !playerBlocked(ctx.physics, p.position)) run.lastClear.copy(p.position);
     const eye = p.eye as THREE.Vector3;
-    eye.y -= (fr.drop + _cam.z) * k;
+    // The point on him the look goes to, found before the eye is placed. A scene's `follow` trails it after him (a low-pass:
+    // his shaking and the jolt of a blow do not shake the camera); a key's `level` puts the eye at its height.
+    if (!run.killed) {
+      victimPoint(run.char, fr.aim, undefined, _b);
+      if (sc.follow && run.prev > 0) run.aimPoint.lerp(_b, 1 - Math.exp(-dt / sc.follow));
+      else run.aimPoint.copy(_b);
+    }
+    const lvl = levelAt(sc, t, _span);
+    // A key's `rise` gives the framing's drop back (a kneeling man stood on his feet: the player straightens up).
+    const drop = fr.drop * (1 - riseAt(sc, t, _span));
+    if (lvl > 0) {
+      const own = eye.y - drop * k;
+      eye.y = own + (run.aimPoint.y - own) * lvl * k - _cam.z * k;
+    } else eye.y -= (drop + _cam.z) * k;
     let aimYaw: number, aimPitch: number;
     if (!run.killed) {
-      victimPoint(run.char, fr.aim, undefined, run.aimPoint);
       _b.subVectors(run.aimPoint, eye);
       run.aimYaw = Math.atan2(-_b.x, -_b.z);
       run.aimPitch = Math.atan2(_b.y, Math.hypot(_b.x, _b.z));
@@ -1777,6 +1789,7 @@ export class Executions {
     const d = this.damage(run, spec.type, spec.region, _c, _d, e.health + e.armor + spec.over, spec.force);
     if (spec.gib) d.gib = true;
     if (spec.seize) d.deathSeize = spec.seize;
+    if (spec.headBurst) d.headBurst = true;
     if (spec.slice) {
       // A slice: the plane through its point on him, in his body axes, as the damage model's sword cut takes it. More planes,
       // the hold and the speeds go to gore (piece E3) in `sliceOpts`.

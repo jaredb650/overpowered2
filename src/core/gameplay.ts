@@ -610,7 +610,10 @@ export interface ViewmodelRig extends GameSystem {
   toView?(world: THREE.Vector3, out: THREE.Vector3): THREE.Vector3;
   /** An execution poses one first-person leg itself (viewmodels/legs.ts `poseExecLeg`): view space, the sole's middle on `sole`. */
   poseExecLeg?(side: 'L' | 'R', hip: THREE.Vector3, sole: THREE.Vector3, pole: THREE.Vector3, toe: THREE.Vector3, out?: { hip: THREE.Vector3; knee: THREE.Vector3; ankle: THREE.Vector3; sole: THREE.Vector3 }): void;
-  /** Ends an execution's leg pose and hides the first-person legs. */
+  /** Poses the first-person right leg as a knee strike landing its kneecap at `kneecapView` (view space); `drive` 0..1 is
+   *  how far through the strike it is (viewmodels/legs.ts). */
+  poseExecKnee?(kneecapView: THREE.Vector3, outKneecapView?: THREE.Vector3, drive?: number, straight?: boolean): void;
+  /** Releases any execution leg override and hides the first-person leg rig. */
   clearExecLeg?(): void;
   /** Current blood coverage (0..1) on a weapon's BloodCoat. Optional for stand-in rigs. */
   weaponBlood?(id: WeaponId): number;

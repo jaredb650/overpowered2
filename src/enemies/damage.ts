@@ -2425,7 +2425,8 @@ export class DamageModel {
       // A club kills a man and leaves him his head: key 5's blunt blows, the only hits on an enemy typed 'melee'. An edge
       // takes a head with a slice plane, above, and a head stomp explodes the skull below.
       const side = fencingSideFromHit(e.yaw, d.dir, Math.random());
-      const seize = rollHeadshotSeize('hole', true, Math.random, side) ?? undefined;
+      // A killer that bursts the head itself (`headBurst`: an execution's knee) says so: a burst head does not seize.
+      const seize = rollHeadshotSeize(d.headBurst ? 'burst' : 'hole', true, Math.random, side) ?? undefined;
       this.ragdoll(e, d, force, body ? HEADSHOT_TWITCH : undefined, true, seize);
     } else if (headshot && !e.def.machine && !e.shieldPinned) {
       // A bullet never takes a head off whole. Gore bursts a 'partial' on an enemy whose partial wound is not built yet.

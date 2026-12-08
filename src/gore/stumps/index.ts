@@ -216,3 +216,8 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
 export function fitFor(archetype: string, scale = 1): StumpFit {
   return STUMP_FITS[archetype] ?? { ...STUMP_FITS.trooper!, scale };
 }
+
+export {
+  buildFaceDent, eyeballGibAsset, faceDentFarGeometry, faceDentGeometry, leftEyeSocket, rightEyePivot,
+} from './faceDent';
+export { buildKneeStump, kneeStumpFarGeometry, kneeStumpGeometry } from './kneeStump';

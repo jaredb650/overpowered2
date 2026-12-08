@@ -568,6 +568,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   private shieldBreakFor = 0;
   private shieldBreakW = 0;
   private readonly posture = new Postures();
+  /** Opt-in toggle for late-stance planted-foot toe roll (disabled only by scenes that need flat planted feet). */
+  private toeRoll = true;
   /** What `disarm` took out of his hands, for the next body the pool makes of him. */
   private droppedGrip: WeaponGrip | null = null;
   private droppedShield: THREE.Quaternion | null = null;
@@ -674,6 +676,12 @@ export class HumanoidAnimator implements CharacterAnimation {
     const was = this.posture.prone;
     this.posture.script(shape, rate, prone);
     if (was !== this.posture.prone) this.severedCount = -1;
+  }
+
+  /** Opt-in: disable late-stance heel/toe roll on planted feet during a scripted execution to prevent ankle lift snaps. */
+  setToeRoll(enabled: boolean): void {
+    this.toeRoll = enabled;
+    if (!enabled) for (const f of this.feet) f.roll = 0;
   }
 
   /** Staying on the floor. Gore reads this to know that what it hands back is not getting up. */
@@ -1104,6 +1112,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.clipKind = null;
     this.snapLeft = 0;
     this.posture.reset();
+    this.toeRoll = true;
     this.grip = this.droppedGrip ?? this.grip;
     this.shieldRot = this.droppedShield ?? this.shieldRot;
     this.droppedGrip = this.droppedShield = null;
@@ -1445,7 +1454,7 @@ export class HumanoidAnimator implements CharacterAnimation {
   private stepFoot(f: Foot, dt: number, T: number, duty: number): void {
     if (f.planted) {
       // Toe roll in late stance: the heel comes up as the body passes over.
-      if (this.moveBlend > 0.3) {
+      if (this.moveBlend > 0.3 && this.toeRoll) {
         const psi = (this.phase + f.phaseOffset) % 1;
         const u = clamp((psi / duty - 0.55) / 0.45);
         f.roll = damp(f.roll, u * u * lerp(0.55, 0.9, this.runBlend), 30, dt);

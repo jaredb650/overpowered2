@@ -56,6 +56,21 @@ export interface ExecHandTarget {
   trigger: number;
   /** Drawn and solved this frame. */
   shown: boolean;
+  /**
+   * 0..1 how far the forearm is turned from the plain two-bone solve onto the hand's own line (`Arm.solve`'s wrist
+   * relief). Left out: 1, as for every hand on a grip. 0 is for a hand hooked round something with its wrist bent (the
+   * face dent's clinch, both hands behind a man's head): there the relief swung each forearm out sideways to follow the
+   * fingers, the elbows came up level with his head and the sleeves' cut ends hung in the middle of the picture.
+   * Cleared when the layer is taken or given back.
+   */
+  relief?: number;
+  /**
+   * The forearm's own line, from elbow to wrist (view space), for a hand whose elbow matters: the elbow is put a
+   * forearm's length back along it from the wrist, instead of where the solve from the shoulder leaves it. Its length is
+   * how much of that is taken, 0..1, so it can be eased in. The face dent's clinch: the elbows down on the front of his
+   * collarbones, the forearms up both sides of his neck. Cleared when the layer is taken or given back.
+   */
+  forearm?: THREE.Vector3 | null;
 }
 
 /** Palm centre in hand space: the wrist sits behind and above it (kit/model.ts `hand`). */
@@ -423,6 +438,8 @@ export class ExecHands {
     this.slideOnEnds(false);
     this.R.shown = this.L.shown = false;
     this.R.trigger = this.L.trigger = 0;
+    this.R.relief = this.L.relief = undefined;
+    this.R.forearm = this.L.forearm = null;
     for (const p of this.propList) {
       p.shown = false;
       p.model.root.visible = false;
@@ -471,7 +488,7 @@ export class ExecHands {
     }
     arm.applyPose();
     // Full wrist relief, as the rig gives a hand on its grip: the forearm turns part way onto the hand's own line.
-    arm.solve(h.position, h.quaternion, shoulder, pole, 1);
+    arm.solve(h.position, h.quaternion, shoulder, pole, h.relief ?? 1, h.forearm);
     sleeveEnd(h.position, shoulder, end);
   }
 }

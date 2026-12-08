@@ -91,6 +91,11 @@ export interface DamageInfo {
    * pick (dying on his feet, a rolled seize, none): an execution's own death (the katana disarm's cut throat). Single player.
    */
   deathSeize?: SeizeOptions;
+  /**
+   * The killer bursts his head itself as it kills (an execution's knee: the scene mounts its own stump). The damage model
+   * then gives the body no head-injury seizure, as it gives none to any burst head: he goes limp and lies where he lands.
+   */
+  headBurst?: boolean;
   /** The round's ammo mod (src/weapons/mods.ts): AP gets through plates, HP does not even try. See AMMO in src/weapons/data.ts. */
   load?: AmmoLoad;
   /** How a plate takes the round, from the gun's modded row (the Awl's extended barrel). Unset: by its source (enemies/damage.ts classOf). */
@@ -830,6 +835,19 @@ export interface GoreSystem extends GameSystem {
    */
   sweepFeet?(char: CharacterInstance, dir: THREE.Vector3, speed: number, counter?: number, thigh?: number, out?: Map<number, THREE.Vector3>): boolean;
   /**
+   * A scripted body handed to its ragdoll mid-move (gore/index.ts `handOver`; an execution's man thrown off a knee): every
+   * part of the ragdoll just made of him starts at the speed and spin its bone had in the script, so the switch shows no
+   * jump in how fast any part of him is going. `motion` is 6 numbers a bone, by bone index: world velocity (m/s), then world
+   * angular velocity (rad/s). Call it right after the kill that made the ragdoll. False when gore has no ragdoll of him.
+   */
+  handOver?(char: CharacterInstance, motion: Float32Array): boolean;
+  /**
+   * Starts a seizure on a dead man's ragdoll on purpose (gore/seize.ts; gore/index.ts `seizeBody`), whatever the damage
+   * model rolled or did not roll at his death: an execution's man convulsing once he is down. False when gore has no
+   * ragdoll of him, or he is a machine.
+   */
+  seizeBody?(char: CharacterInstance, options: SeizeOptions): boolean;
+  /**
    * A directed blast on the dead: every corpse and loose limb in the cone (`cosHalf` about `dir`, out to `range`, and anything
    * within `near` metres) is woken and thrown away from `origin` by `impulse` newton-seconds, falling to `edge` of it at the
    * far end. The living are thrown by the hit that reaches them. Returns how many it threw. `out`, when given, receives the
@@ -899,6 +917,10 @@ export interface GoreSystem extends GameSystem {
    * through the hold and fire `onBurst` at parting; uncrossed plates ride their owning sliced piece so they never vanish.
    */
   queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
+  /** Execution `faceDent` punch: knocks off headgear, swaps in the prebuilt caved-in face, pops left eyeball gib, returns dangling right eye mesh. */
+  dentFace?(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null;
+  /** Execution `faceDent` knee burst: replaces head with custom kneeStump, launches skull/brain/eye pieces up and back, pours blood. */
+  kneeBurstHead?(char: CharacterInstance, dir: THREE.Vector3, danglingEye?: THREE.Object3D | null): boolean;
   clear(): void;
 }
 

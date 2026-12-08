@@ -21,7 +21,7 @@ export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' 
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
-  | 'boneSpear' | 'spearHand'
+  | 'boneSpear' | 'spearHand' | 'faceDent'
   // Rear knife takedowns: offered from behind with any weapon in hand.
   | 'takedownStab' | 'takedownSlit' | 'takedownBrute';
 export type Body = 'stand' | 'kneel' | 'floor' | 'downed' | 'back';   // kneel: surrendered/cowering; floor: scripted prone; downed: physics ragdoll/rising; back: rear takedown
@@ -32,7 +32,7 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'boneSpear', 'spearHand',
+  'boneSpear', 'spearHand', 'faceDent',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
 /** The katana's eight, in the registry's order. */
@@ -87,7 +87,23 @@ export interface Framing {
 }  // feet-to-feet metres; the camera looks at `aim`; `drop`: metres the eye is lowered (a lean, a knee)
 /** Offsets from the framing. `free` 0..1: how much of "aim at him" is let go. At 1 the look keeps the direction it had when
  *  it was let go and no longer follows him (the player may move under it); back at 0 it turns to him again, the short way. */
-export interface CamKey { t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease; hold?: Hold }
+export interface CamKey {
+  t: number; yaw?: number; pitch?: number; drop?: number; free?: number; ease?: Ease; hold?: Hold;
+  /**
+   * 0..1: how much of the eye's height is taken from him. At 1 the eye is at the height of the framing's aim point (his head
+   * when it aims there), whatever his size and whether he stands or kneels, and `drop` is measured down from there (a
+   * negative drop is above it): the camera looks straight at him, never down on him. At 0 (the default) the eye is the
+   * player's own, less the framing's drop, as every scene before. After the kill it is where his aim point last was alive.
+   */
+  level?: number;
+  /**
+   * 0..1: how much of the framing's `drop` is given back: the player straightens up to their own height. For a scene
+   * that stands a kneeling man on his feet (the face dent's collar haul): the kneel framing leans the player down to him,
+   * and at 1 the eye is back at the player's own, so one set of keys frames a man who stood from the start and one hauled
+   * up. At 0 (the default) the framing's drop holds for the whole scene, as every scene before.
+   */
+  rise?: number;
+}
 /** The player's body moving in a scene: metres forward (toward him at the start) and right of the stand spot. */
 export interface StepKey { t: number; fwd: number; right: number; ease?: Ease; hold?: Hold }
 /**
@@ -163,6 +179,11 @@ export interface KillSpec {
    * katana disarm's cut throat.
    */
   seize?: SeizeOptions;
+  /**
+   * The scene bursts his head itself at the kill (`DamageInfo.headBurst`): no head-injury seizure is rolled for the body,
+   * as none is for any burst head, so it goes limp and lies where the kill throws it (the face dent's knee).
+   */
+  headBurst?: boolean;
 }
 
 /** What decides which scenes a man allows and how likely each is (pick.ts). */
@@ -245,6 +266,12 @@ export interface ExecScene {
    * Off by default: every scene without it plays exactly as before.
    */
   smooth?: boolean;
+  /**
+   * Seconds the look trails the framing's aim point by (a low-pass on it, 0.05 to 0.1): his shaking and the jolt of a blow
+   * do not shake the camera, and a big move of his is followed with a soft start and a settle. Left out: followed exactly,
+   * frame by frame, as every scene before.
+   */
+  follow?: number;
   /** A man lying where he fell: the player stands beside this point; his body is left where it is. */
   ground?: { anchor: VictimPoint };
   /** His gun is not dropped at the start (`api.dropGun` throws it later). */
@@ -536,6 +563,8 @@ const camYaw = (k: CamKey): number => k.yaw ?? 0;
 const camPitch = (k: CamKey): number => k.pitch ?? 0;
 const camDrop = (k: CamKey): number => k.drop ?? 0;
 const camFree = (k: CamKey): number => k.free ?? 0;
+const camLevel = (k: CamKey): number => k.level ?? 0;
+const camRise = (k: CamKey): number => k.rise ?? 0;
 
 /** `sampleCamera` for a smooth scene. */
 export function sampleCameraSmooth(keys: readonly CamKey[], t: number, out: THREE.Vector3): THREE.Vector3 {
@@ -551,6 +580,24 @@ export function cameraAt(scene: { camera: readonly CamKey[]; smooth?: boolean },
 }
 export function freeAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s?: Span): number {
   return scene.smooth ? sampleFreeSmooth(scene.camera, t) : sampleFree(scene.camera, t, s);
+}
+
+/** How much of the eye's height is his (`CamKey.level`) at `t`, 0..1, in the scene's own mode. */
+export function levelAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s: Span = _span): number {
+  if (scene.smooth) return clamp(smoothAt(scene.camera, t, camLevel));
+  span(scene.camera, t, s);
+  if (s.a < 0) return 0;
+  const a = scene.camera[s.a]!.level ?? 0, b = scene.camera[s.b]!.level ?? 0;
+  return clamp(a + (b - a) * s.u);
+}
+
+/** How much of the framing's drop is given back (`CamKey.rise`) at `t`, 0..1, in the scene's own mode. */
+export function riseAt(scene: { camera: readonly CamKey[]; smooth?: boolean }, t: number, s: Span = _span): number {
+  if (scene.smooth) return clamp(smoothAt(scene.camera, t, camRise));
+  span(scene.camera, t, s);
+  if (s.a < 0) return 0;
+  const a = scene.camera[s.a]!.rise ?? 0, b = scene.camera[s.b]!.rise ?? 0;
+  return clamp(a + (b - a) * s.u);
 }
 
 /**
