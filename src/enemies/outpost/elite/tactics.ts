@@ -43,37 +43,42 @@ export const tactics: EliteModuleFactory = host => {
   DEBUG.set(host, { tac, habits, ai });
 
   let sampleAt = 0;
-  let roomId: string | null = null;
-  const lastIn = new THREE.Vector3();
+  /** Each player's room as of last look (by co-op slot; alone, the one). */
+  const inside = [0, 1, 2, 3].map(() => ({ roomId: null as string | null, at: new THREE.Vector3() }));
   const live = new Set<number>();
 
   const mine = (team: EliteTeam | null): team is EliteTeam => !!team && team.type !== 'advisors';
 
-  /** His last way out of a room: somebody watches it next time (an idea of this builder's). */
-  const watchDoors = (): void => {
+  /** The last way anyone went out of a room: somebody watches it next time (an idea of this builder's). */
+  const watchDoor = (slot: number, p: THREE.Vector3): void => {
     const graph = tac.o.platoon?.graph;
     if (!graph?.built) return;
-    const p = tac.w.player.position;
+    const was = inside[slot & 3]!;
     const room = graph.roomAt(p);
     const id = room?.isIndoorRoom ? room.id : null;
-    if (id === roomId) {
-      if (id) lastIn.copy(p);
+    if (id === was.roomId) {
+      if (id) was.at.copy(p);
       return;
     }
-    if (roomId) {
-      const before = graph.rooms.find(r => r.id === roomId);
-      const ex = before ? graph.nearestExitOf(before, lastIn, 8) : null;
+    if (was.roomId) {
+      const before = graph.rooms.find(r => r.id === was.roomId);
+      const ex = before ? graph.nearestExitOf(before, was.at, 8) : null;
       if (ex) tac.lastDoor = ex.index;
     }
-    roomId = id;
-    lastIn.copy(p);
+    was.roomId = id;
+    was.at.copy(p);
   };
 
-  /** He starts a reload close by: the men behind the shields and out on the flanks go at once. */
-  const rush = (duration: number): void => {
+  const watchDoors = (): void => {
+    const crowd = tac.o.crowd?.players();
+    if (!crowd) watchDoor(0, tac.w.player.position);
+    else for (let i = 0; i < crowd.length; i++) watchDoor(crowd[i]!.slot, crowd[i]!.player.position);
+  };
+
+  /** A player starts a reload close by: the men behind the shields and out on the flanks go at once. */
+  const rush = (duration: number, player: THREE.Vector3): void => {
     if (isGuest(tac.w.ctx) || duration < IDEAS.rushMinReload) return;
     const now = tac.w.now;
-    const player = tac.w.player.position;
     for (const b of tac.brains.values()) {
       const anchor = b.anchor;
       if (!anchor || !anchor.fighting || !b.seeing || now - b.rushAt < IDEAS.rushEvery) continue;
@@ -106,9 +111,14 @@ export const tactics: EliteModuleFactory = host => {
 
     init() {
       const { events } = tac.w.ctx;
-      events.on('weapon:reload', r => { if (r.phase === 'start' && host.soldiers.length > 0) rush(r.duration); });
+      events.on('weapon:reload', r => {
+        // The host's own (in co-op the sense may be pointed at a friend: their reload comes as `coop:reload`).
+        if (r.phase === 'start' && host.soldiers.length > 0) rush(r.duration, tac.w.ctx.coop?.world?.me.position ?? tac.w.player.position);
+      });
+      events.on('coop:reload', r => { if (host.soldiers.length > 0) rush(r.duration, r.position); });
       events.on('enemy:killed', k => { if (!isGuest(tac.w.ctx)) habits.killed(k); });
       events.on('callin:used', () => { if (!isGuest(tac.w.ctx)) habits.called(); });
+      events.on('coop:callin', () => habits.called());
     },
 
     reset() {
@@ -117,7 +127,7 @@ export const tactics: EliteModuleFactory = host => {
       grenades.reset();
       vips.reset();
       sampleAt = 0;
-      roomId = null;
+      for (const was of inside) was.roomId = null;
     },
 
     update(_dt, now) {

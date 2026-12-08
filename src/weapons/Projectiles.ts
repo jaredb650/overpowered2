@@ -51,6 +51,8 @@ const WHIZZ_RADIUS = 3;
 const GRENADE_RADIUS = 0.11;
 /** Seconds a co-op guest's returned grenade waits for the host's word before it is given up (`returnVerdict`). */
 const RETURN_WAIT = 4;
+/** Seconds a friend's frag is ahead of its copy on the host: the way here, taken off what an enemy thinks is left. */
+const COPY_LEAD = 0.2;
 /** A shot passing this close to a live grenade or rocket hits it. Generous, because it is a trick shot. */
 const SHOOTABLE_RADIUS = 0.42;
 /** Rockets go off this close to a body, so a skimming hit still reads as a hit. */
@@ -3141,15 +3143,25 @@ export class Projectiles {
     return count;
   }
 
-  /** The player's own thrown frags (not rockets, not a friend's copy), for enemies that answer them. No allocation. */
+  /**
+   * A player's thrown frag still to go off. On a co-op host a friend's counts too: its copy flies here (`cosmetic`, with a
+   * tag), and the real one on their screen goes at the host's word (`dropGrenade`).
+   */
+  private isPlayerFrag(p: Projectile): boolean {
+    if (!p.live || p.kind !== 'grenade' || p.team !== 'player' || p.source !== 'grenade' || p.fuse <= 0) return false;
+    return !p.cosmetic || (p.tag !== 0 && !!this.ctx.coop?.hosting);
+  }
+
+  /** The players' thrown frags (not rockets), for enemies that answer them. No allocation. */
   listPlayerGrenades(out: readonly { position: THREE.Vector3; fuse: number; speed: number }[]): number {
     let count = 0;
     for (let i = 0; i < this.live.length && count < out.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.kind !== 'grenade' || p.team !== 'player' || p.source !== 'grenade' || p.fuse <= 0 || p.cosmetic) continue;
+      if (!this.isPlayerFrag(p)) continue;
       const dst = out[count++]!;
       dst.position.copy(p.position);
-      dst.fuse = p.fuse;
+      // A friend's copy left their hand a moment before it did here: it goes off that much sooner.
+      dst.fuse = p.cosmetic ? Math.max(0, p.fuse - COPY_LEAD) : p.fuse;
       dst.speed = p.velocity.length();
     }
     return count;
@@ -3161,7 +3173,7 @@ export class Projectiles {
     let bestD = reach * reach;
     for (let i = 0; i < this.live.length; i++) {
       const p = this.live[i]!;
-      if (!p.live || p.kind !== 'grenade' || p.team !== 'player' || p.source !== 'grenade' || p.fuse <= 0 || p.cosmetic) continue;
+      if (!this.isPlayerFrag(p)) continue;
       const d = p.position.distanceToSquared(at);
       if (d <= bestD) {
         bestD = d;
@@ -3169,9 +3181,24 @@ export class Projectiles {
       }
     }
     if (best < 0) return -1;
-    const fuse = this.live[best]!.fuse;
+    const p = this.live[best]!;
+    const fuse = p.cosmetic ? Math.max(0, p.fuse - COPY_LEAD) : p.fuse;
+    const tag = p.tag;
+    const copy = p.cosmetic;
     this.retire(best);
+    if (this.ctx.coop?.hosting) this.ctx.coop.world?.grenadeTaken(tag, copy);
     return fuse;
+  }
+
+  /** Co-op: the host says the frag numbered `tag` (`own`: this player's own, else a friend's copy) is in somebody's hand. */
+  dropGrenade(tag: number, own: boolean): boolean {
+    for (let i = 0; i < this.live.length; i++) {
+      const p = this.live[i]!;
+      if (!p.live || p.kind !== 'grenade' || p.source !== 'grenade' || p.tag !== tag || p.cosmetic === own) continue;
+      this.retire(i);
+      return true;
+    }
+    return false;
   }
 
   private canReturnFlashCopy(p: Projectile): boolean {

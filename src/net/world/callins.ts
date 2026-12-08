@@ -104,6 +104,8 @@ export class Callins implements WorldModule {
       if (session.hosting) {
         if (!this.rate(from).callin.take(now, ORDERS_PER_SECOND)) return;
         w.validator.callIn(from, now);
+        // A friend's air support, for what learns from it (the Elites): the host's own is `callin:used`.
+        if (name) ctx.events.emit('coop:callin', { id: String(value.id).slice(0, 24) });
         w.relay({ t: 'callin', id: name ? String(value.id).slice(0, 24) : '', slot: player.slot }, from);
       }
       if (name) ctx.hud.feed(`${player.name} called in ${name}`, '#ffc14a');

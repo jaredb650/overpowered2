@@ -25,6 +25,12 @@ declare module '../../core/contracts' {
   interface GameEvents {
     /** Co-op host: an enemy's damage went to a guest (targeting.ts `hurt`): whom, how much, and what did it. */
     'coop:hurt': { id: string; amount: number; source: string };
+    /** Co-op host: a friend called in air support (callins.ts). */
+    'coop:callin': { id: string };
+    /** Co-op host: a friend started a reload of `duration` seconds where they stand (their `note`). */
+    'coop:reload': { position: THREE.Vector3; duration: number };
+    /** Co-op host: a friend has been shooting (their `note`). */
+    'coop:shots': { position: THREE.Vector3 };
   }
 }
 
@@ -90,7 +96,7 @@ export class Crowd implements WorldModule {
     w.listen('player:slam', s => this.tell('slam', s.radius, '', s.position));
     w.listen('pickup:collected', p => this.tell('pickup', 1, p.kind, p.position));
     w.listen('sonar:ping', p => this.tell('ping', 1, '', p.origin));
-    w.listen('weapon:reload', r => { if (r.phase === 'start') this.tell('reload', 1, r.weapon, ctx.player.position); });
+    w.listen('weapon:reload', r => { if (r.phase === 'start') this.tell('reload', Math.min(20, r.duration), r.weapon, ctx.player.position); });
   }
 
   /** The Outpost is built with the enemies, after the world: found on first use. Null on a map without one. */
@@ -168,6 +174,9 @@ export class Crowd implements WorldModule {
     this.note.what = typeof value.w === 'string' ? value.w.slice(0, 32) : '';
     this.note.left = typeof value.left === 'number' && Number.isFinite(value.left) ? Math.min(Math.max(value.left, 0), 1) : 1;
     this.counts[value.k] = (this.counts[value.k] ?? 0) + 1;
+    // The Elites answer a friend's reload and shots as they do the host's (elite/tactics.ts, elite/advisors.ts).
+    if (value.k === 'reload') this.w.ctx.events.emit('coop:reload', { position: who.player.position, duration: this.note.n });
+    else if (value.k === 'shots') this.w.ctx.events.emit('coop:shots', { position: who.player.position });
     outpost.told(who, this.note);
   }
 

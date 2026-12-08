@@ -16,6 +16,7 @@ import type { Tac } from './tac';
 
 const _muzzle = new THREE.Vector3();
 const _to = new THREE.Vector3();
+const _chest = new THREE.Vector3();
 const _body: LaneBody = { x: 0, y: 0, z: 0, r: 0.5 };
 const _along = { t: 0 };
 /** Bursts that run along `aimDir` and may be checked mid-burst, and every gun that may be checked as it comes up. */
@@ -47,12 +48,24 @@ export function friendInLine(tac: Tac, self: Soldier, from: THREE.Vector3, to: T
   return false;
 }
 
+/**
+ * The chest of the player this man is on. In co-op each man has his own (`Enemy.quarry`), and the frame's check runs with
+ * the sense pointed at nobody in particular.
+ */
+function chestOf(tac: Tac, s: Soldier, out: THREE.Vector3): THREE.Vector3 {
+  const quarry = tac.w.ctx.coop ? s.e.quarry : null;
+  if (!quarry) return out.copy(tac.w.player.chest);
+  out.copy(quarry.position);
+  out.y += 1;
+  return out;
+}
+
 /** The man's gun, and the player's chest from it: what his next burst would be fired along. */
 function line(tac: Tac, s: Soldier, from: THREE.Vector3, to: THREE.Vector3): void {
   muzzleOf(s.e, from);
   // A muzzle far from the man means the body has not been posed yet: take it from his shoulder.
   if (Math.hypot(from.x - s.e.position.x, from.z - s.e.position.z) > 2) from.set(s.e.position.x, s.e.position.y + 1.35, s.e.position.z);
-  if (s.sees) to.copy(tac.w.player.chest);
+  if (s.sees) chestOf(tac, s, to);
   else to.copy(s.aim);
 }
 
@@ -66,11 +79,12 @@ export function checkFire(tac: Tac): void {
     const running = e.attackPhase === 'active' && BURSTS.has(a.name);
     if (!running && !(e.attackPhase === 'windup' && a.name !== 'eliteMinigun')) continue;
     muzzleOf(e, _muzzle);
-    if (s.sees) _to.copy(tac.w.player.chest);
+    chestOf(tac, s, _chest);
+    if (s.sees) _to.copy(_chest);
     else _to.copy(s.aim);
     // A running burst is wherever the gun is held now, which a slow traverse can leave behind the target.
     if (running) {
-      const d = Math.max(4, Math.hypot(tac.w.player.chest.x - _muzzle.x, tac.w.player.chest.z - _muzzle.z));
+      const d = Math.max(4, Math.hypot(_chest.x - _muzzle.x, _chest.z - _muzzle.z));
       _to.copy(_muzzle).addScaledVector(e.aimDir, d);
     }
     if (!friendInLine(tac, s, _muzzle, _to)) continue;

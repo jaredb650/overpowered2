@@ -14,6 +14,7 @@ import type * as THREE from 'three';
 import { isGuest } from '../../../core/coop';
 import type { Enemy } from '../../Enemy';
 import { soldierOf } from '../soldier';
+import { guestShots } from './coopPuppet';
 import type { EliteHost, EliteModule, EliteModuleFactory, EliteSoldier } from './module';
 import { Adaptations } from './survivalAdapt';
 import { Core, jobBehaviours, stateOf } from './survivalCore';
@@ -47,12 +48,13 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
   const discipline = new Discipline(core);
   const adapt = new Adaptations(core, () => fire.ignitions);
 
-  // A co-op guest only shows the host's shots: it aims along the host's line, fires every round and decides nothing.
+  // A co-op guest only shows the host's shots: it aims at the man the host named, fires what the host fired and decides
+  // nothing (coopPuppet.ts `guestShots`).
   const guest = (): boolean => isGuest(host.w.ctx);
 
   const hooks = {
     target(shooter: Enemy, out: THREE.Vector3): boolean {
-      if (guest()) return false;
+      if (guest()) return guestShots.target(shooter, out);
       const s = soldierOf(shooter);
       const st = stateOf(s);
       if (!s || !st || (st.job !== 'mercy' && st.job !== 'warn')) return false;
@@ -64,7 +66,7 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
       if (st?.job === 'mercy' && st.other) fire.strike(shooter, st.other);
     },
     execute(shooter: Enemy, index: number): boolean {
-      if (guest()) return true;
+      if (guest()) return guestShots.execute(shooter, host.w.ctx);
       const s = soldierOf(shooter);
       return !!s?.elite && discipline.round(s as EliteSoldier, index);
     },
