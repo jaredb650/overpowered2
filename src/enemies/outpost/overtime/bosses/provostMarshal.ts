@@ -2957,9 +2957,10 @@ export class ProvostMarshalManager {
   }
 
   private sayComms(speaker: string, text: string): void {
-    const o = this.o as unknown as { comms?: { relay?(speaker: string, text: string): void } } | null;
-    if (o?.comms?.relay) {
-      o.comms.relay(speaker, text);
+    // `Comms.relay`'s own order: the words, no man on the map, then who is heard.
+    const comms = (this.o as unknown as { comms?: Pick<Outpost['comms'], 'relay'> } | null)?.comms;
+    if (comms?.relay) {
+      comms.relay(text, null, speaker);
     } else {
       this.ctx.hud.feed(`${speaker}: ${text}`, '#dbe6f0');
     }

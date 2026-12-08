@@ -19,6 +19,7 @@ import {
   PROVOST_SWING_TELL,
   PROVOST_TOTAL_HP,
   ProvostBrain,
+  ProvostMarshalManager,
   buildChargeSheetLine,
   clampSnatchPositionClearOfWalls,
   dressMpDetailChar,
@@ -30,6 +31,7 @@ import {
   setProvostLauncherBroken,
   type ProvostActionEvent,
 } from './provostMarshal';
+import { Comms } from '../../comms';
 
 type BoneKey = (typeof B)[keyof typeof B];
 
@@ -1013,6 +1015,23 @@ describe('Stage 4B — The Provost Marshal (BOSSES.provost)', () => {
       }
       const avgMs = (performance.now() - t0) / frames;
       expect(avgMs).toBeLessThan(2.0);
+    });
+  });
+
+  describe('9. His radio', () => {
+    it('speaks through the real feed: the words, no man on the map, and who is heard', () => {
+      const lines: { text: string; speaker: string | null }[] = [];
+      const ctx = { events: { on: () => () => {}, emit: (_n: string, l: { text: string; speaker: string | null }) => lines.push({ text: l.text, speaker: l.speaker }) } };
+      // The Outpost's own relay on the least it reads: round 24 threw here and was abandoned half started.
+      const comms = Object.assign(Object.create(Comms.prototype) as Comms, {
+        w: { now: 1, ctx, player: { position: new THREE.Vector3() } },
+        line: { position: new THREE.Vector3() },
+        talks: new Map(),
+        relayVoice: 0,
+      });
+      const manager = new ProvostMarshalManager(ctx as unknown as Ctx, { comms } as never, {} as never);
+      (manager as unknown as { sayComms(speaker: string, text: string): void }).sayComms('PROVOST MARSHAL', 'Hands where I can see them.');
+      expect(lines).toEqual([{ text: 'Hands where I can see them.', speaker: 'PROVOST MARSHAL' }]);
     });
   });
 });
