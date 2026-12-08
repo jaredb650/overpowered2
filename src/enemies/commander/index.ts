@@ -401,9 +401,12 @@ export class Commander {
     if (this.disabled) return;
     this.props.strip(s.e.char);
     this.heavy.delete(s.e);
-    this.units.onSpawn(s);
+    if (!s.elite) this.units.onSpawn(s);
     this.backedOffAt.delete(s);
     this.names.delete(s);
+    // An Elite Trooper takes nothing of his (outpost/elite): only what the pooled body and record held before comes off.
+    // Left on, a heavy-helmet man's body told a guest to triple the next Elite's helmet plate.
+    if (s.elite) return;
     // Every squad's first man has a name, so that the box has someone to mourn.
     if (s.seat === 1 && !s.squad.directed) this.names.set(s, NAMES[this.nameAt++ % NAMES.length]!);
     // Co-op guest: this is a copy of the host's man. What he wears is the host's word (`wear`): this page's own roll of his

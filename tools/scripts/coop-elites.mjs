@@ -129,6 +129,17 @@ export default async function (host, { outDir, sleep }) {
     // -------------------------------------------------------------------------------------------------------------------
     await calm(host);
     if (wants('arrival')) {
+      // The garrison have learnt heavy helmets (it stays learnt in Overtime): a dozen of them stand and leave first, so the
+      // Elites are handed their pooled bodies and must not be taken for helmeted garrison men.
+      await host.evaluate(() => {
+        const { ctx } = window.__op2;
+        const o = ctx.enemies.outpost;
+        o.commander.have.add('helmets');
+        const at = ctx.world.playerSpawns[0].position.clone();
+        const men = [];
+        for (let i = 0; i < 14; i++) men.push(ctx.enemies.spawn('trooper', at.clone().add(new at.constructor((i % 5) * 1.2, 0, -6 - Math.floor(i / 5) * 1.4))));
+        for (const e of men) if (e) ctx.enemies.withdraw(e);
+      });
       progress('round 11: the first Elite team');
       await host.evaluate(() => {
         const { ctx } = window.__op2;
