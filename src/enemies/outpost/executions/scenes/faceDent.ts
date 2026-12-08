@@ -1626,6 +1626,42 @@ const camera: CamKey[] = [
 // The scene
 // ---------------------------------------------------------------------------------------------
 
+/**
+ * Reused owner bone-spear recordings (`exec_spear_*`, audio/catalog.ts) that anchor the brutal beats of `faceDent`,
+ * pitch-shifted and layered so the scene carries the same physical weight without sounding like a copy of `boneSpear`.
+ */
+export const OWN = {
+  grab: 'exec_spear_grab',
+  pull: 'exec_spear_pull',
+  punch_woosh: 'exec_spear_chop1_woosh',
+  punch_impact: 'exec_spear_chop1_impact',
+  punch_break: 'exec_spear_upper_break',
+  drag_woosh: 'exec_spear_face_woosh',
+  knee_woosh: 'exec_spear_chop2_woosh',
+  ram_impact: 'exec_spear_ram_impact',
+  face_burst: 'exec_spear_face_burst',
+  gurgle: 'exec_spear_gurgle',
+} as const;
+
+/**
+ * Seconds from the start of each trimmed owner file (at its playback pitch in `cues`) to its target moment:
+ *   - `grab` (0.054 s at pitch 0.92) / `clinch_grab` (0.045 s at pitch 1.12): snap lands on collar/skull contact.
+ *   - `punch_woosh` (0.08 s at pitch 0.88): spent dead on `PUNCH` (0.44 s).
+ *   - `pull` (0.24 s at pitch 1.08): hardest yank lands at peak drag-down (1.14 s).
+ *   - `drag_woosh` (0.24 s at pitch 1.04) / `knee_woosh` (0.13 s at pitch 0.86): build through drag/knee rise and end dead on `KNEE_HIT` (1.20 s).
+ */
+export const OWN_LEAD = {
+  grab: 0.054,
+  clinch_grab: 0.045,
+  punch_woosh: 0.08,
+  pull: 0.24,
+  drag_woosh: 0.24,
+  knee_woosh: 0.13,
+} as const;
+
+/** When his back slams flat onto the floor at the end of the fall (before the fencing seizure begins). */
+export const BODY_LAND = 1.74;
+
 const scene: ExecScene = {
   id: 'faceDent',
   bodies: ['stand', 'kneel'],
@@ -1652,45 +1688,76 @@ const scene: ExecScene = {
   victim,
   cues: [
     { t: 0.04, say: 'victim' },
-    // The grab.
-    { t: GRAB, sound: 'hit_punch', at: 'collar', volume: 0.35, pitch: 1.05 },
-    { t: GRAB, sound: 'gear_rustle', at: 'collar', volume: 0.55 },
-    // The punch: its swing, then on contact the gore swap, four layered sounds, one kick (no shake).
-    { t: HOLD_WIND + 0.01, sound: 'knife_swing', at: 'head', volume: 0.5, pitch: 0.62 },
+    // 1. Collar grab: heavy owner grab timed by OWN_LEAD so its snap lands on GRAB, plus kit rattle, cloth, and fist clamp.
+    { t: GRAB - OWN_LEAD.grab, sound: OWN.grab, at: 'collar', volume: 0.92, pitch: 0.92 },
+    { t: GRAB, sound: 'ragdoll_gear_rattle', at: 'collar', volume: 0.72, pitch: 0.95 },
+    { t: GRAB, sound: 'gear_rustle', at: 'collar', volume: 0.65, pitch: 0.92 },
+    { t: GRAB, sound: 'hit_punch', at: 'collar', volume: 0.34, pitch: 0.95 },
+    { t: 0.22, sound: 'gear_rustle', at: 'collar', volume: 0.48, pitch: 0.88 },
+    // 2. Wind-up and right cross: woosh timed to end dead on PUNCH, then massive face-caving layered impact (second loudest peak).
+    { t: PUNCH - OWN_LEAD.punch_woosh, sound: OWN.punch_woosh, at: 'head', volume: 0.95, pitch: 0.88 },
     { t: PUNCH, call: 'punch' },
-    { t: PUNCH, sound: 'corpse_punch', at: 'head', volume: 0.95 },
-    { t: PUNCH, sound: 'bone_crack', at: 'head', volume: 0.92 },
-    { t: PUNCH, sound: 'skull_fragments', at: 'head', volume: 0.85 },
-    { t: PUNCH, sound: 'wet_squelch', at: 'head', volume: 0.88 },
+    { t: PUNCH, sound: OWN.punch_impact, at: 'head', volume: 0.90, pitch: 0.86 },
+    { t: PUNCH, sound: OWN.punch_break, at: 'head', volume: 0.74, pitch: 0.90 },
+    { t: PUNCH, sound: 'kick_impact', at: 'head', volume: 0.50, pitch: 0.84 },
+    { t: PUNCH, sound: 'exec_chop_break', at: 'head', volume: 0.34, pitch: 0.92 },
+    { t: PUNCH, sound: 'bone_crack', at: 'head', volume: 0.34, pitch: 0.94 },
+    { t: PUNCH, sound: 'wet_squelch', at: 'head', volume: 0.70, pitch: 0.90 },
     { t: PUNCH, kick: [-0.045, 0.012] },
-    // The jolt and reel: breath out, kit rattle, stumble, choke, and the lunge footsteps.
-    { t: 0.46, sound: 'exec_takedown_gasp', at: 'head', volume: 0.8, pitch: 1.1 },
-    { t: PUNCH + 0.05, sound: 'gear_rustle', at: 'sternum', volume: 0.7, pitch: 1.25 },
+    // 3. Eye bulging/popping and victim reaction: small wet socket pop, choked gasp/grunt, wet slosh, kit rattle, and reel wheeze.
+    { t: PUNCH + 0.02, sound: 'exec_head_pop', at: 'head', volume: 0.38, pitch: 1.55 },
+    { t: PUNCH + 0.03, sound: 'exec_takedown_gasp', at: 'head', volume: 0.58, pitch: 0.96 },
+    { t: PUNCH + 0.04, sound: 'exec_stab_grunt', at: 'head', volume: 0.36, pitch: 1.06 },
+    { t: PUNCH + 0.05, sound: 'flesh_slosh', at: 'head', volume: 0.48, pitch: 0.94 },
+    { t: PUNCH + 0.05, sound: 'gear_rustle', at: 'sternum', volume: 0.52, pitch: 1.20 },
     { t: PUNCH_STAY, call: 'reel' },
-    { t: 0.64, sound: 'vox_choke', at: 'head', volume: 0.6, pitch: 0.9 },
+    { t: 0.62, sound: 'exec_takedown_gurgle', at: 'head', volume: 0.34, pitch: 1.15 },
     { t: 0.66, call: 'step' },
+    // 4. Clinch grab: owner grab snap + hard palm slaps onto the back of his skull and gear lock.
+    { t: CATCH_L - OWN_LEAD.clinch_grab, sound: OWN.grab, at: 'head', volume: 0.56, pitch: 1.12 },
     { t: 0.80, call: 'step' },
-    // The clinch: one palm onto the back of his head, then the other over it.
-    { t: CATCH_L, sound: 'hit_punch', at: 'head', volume: 0.3, pitch: 1.2 },
-    { t: CLINCH, sound: 'hit_punch', at: 'head', volume: 0.34, pitch: 1.1 },
-    { t: CLINCH, sound: 'gear_rustle', at: 'head', volume: 0.6, pitch: 1.1 },
-    // The drag-down and knee: kit rattle, step back, knee swing, standing foot plants.
-    { t: DRAG_GO, sound: 'gear_rustle', at: 'sternum', volume: 0.55, pitch: 0.85 },
+    { t: CATCH_L, sound: 'wet_slap', at: 'head', volume: 0.54, pitch: 1.16 },
+    { t: CATCH_L, sound: 'hit_punch', at: 'head', volume: 0.30, pitch: 1.24 },
+    { t: CLINCH, sound: 'wet_slap', at: 'head', volume: 0.60, pitch: 1.00 },
+    { t: CLINCH, sound: 'hit_punch', at: 'head', volume: 0.34, pitch: 1.10 },
+    { t: CLINCH, sound: 'gear_rustle', at: 'head', volume: 0.50, pitch: 1.05 },
+    // 5. Drag-down and knee rise: violent owner pull timed to peak drag, rising drag woosh, cloth/gear tear, and knee whip ending on KNEE_HIT.
+    { t: 1.14 - OWN_LEAD.pull, sound: OWN.pull, at: 'sternum', volume: 0.88, pitch: 1.08 },
+    { t: KNEE_HIT - OWN_LEAD.drag_woosh, sound: OWN.drag_woosh, at: 'head', volume: 0.64, pitch: 1.04 },
+    { t: DRAG_GO, sound: 'ragdoll_rustle', at: 'sternum', volume: 0.78, pitch: 1.15 },
+    { t: DRAG_GO, sound: 'ragdoll_gear_rattle', at: 'sternum', volume: 0.76, pitch: 0.92 },
+    { t: DRAG_GO, sound: 'gear_rustle', at: 'sternum', volume: 0.60, pitch: 0.86 },
     { t: 1.00, call: 'step' },
-    { t: KNEE_START + 0.01, sound: 'kick_swing', at: 'head', volume: 0.6, pitch: 0.9 },
+    { t: KNEE_HIT - OWN_LEAD.knee_woosh, sound: OWN.knee_woosh, at: 'head', volume: 0.92, pitch: 0.86 },
     { t: 1.15, call: 'step' },
-    // The knee contact: kill, stump, burst, six layered sounds, one kick up (no shake, no fov).
+    // 6. Knee collision and head burst (peak of the scene): skull-crushing impact, explosive burst, sub weight, crunch, gore splatter & gush.
     { t: KNEE_HIT, call: 'knee' },
-    { t: KNEE_HIT, sound: 'skull_fragments', at: 'head', volume: 1.0 },
-    { t: KNEE_HIT, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
-    { t: KNEE_HIT, sound: 'gib_squelch', at: 'head', volume: 0.95 },
-    { t: KNEE_HIT, sound: 'blood_splatter', at: 'head', volume: 0.92 },
-    { t: KNEE_HIT, sound: 'stomp_crunch', at: 'head', volume: 1.0 },
-    { t: KNEE_HIT, sound: 'knee_first_hit', at: 'head', volume: 0.7 },
+    { t: KNEE_HIT, sound: OWN.ram_impact, at: 'head', volume: 1.18, pitch: 1.04 },
+    { t: KNEE_HIT, sound: OWN.face_burst, at: 'head', volume: 1.20, pitch: 0.92 },
+    { t: KNEE_HIT, sound: 'stomp_sub', at: 'head', volume: 1.18, pitch: 0.90 },
+    { t: KNEE_HIT, sound: 'stomp_crunch', at: 'head', volume: 1.16, pitch: 0.90 },
+    { t: KNEE_HIT, sound: 'exec_skull_through', at: 'head', volume: 0.88, pitch: 0.94 },
+    { t: KNEE_HIT, sound: 'head_burst', at: 'head', volume: 0.48, pitch: 1.02 },
+    { t: KNEE_HIT, sound: 'skull_fragments', at: 'head', volume: 0.78, pitch: 0.95 },
     { t: KNEE_HIT, kick: [0.05, -0.008] },
-    // Hand-off (last cue that reads a point on him) and the landing footstep.
+    { t: KNEE_HIT + 0.02, sound: 'blood_spray_short', at: 'head', volume: 0.68, pitch: 0.95 },
+    { t: KNEE_HIT + 0.02, sound: 'blood_splatter', at: 'head', volume: 0.76, pitch: 0.92 },
+    { t: KNEE_HIT + 0.05, sound: 'exec_bleed_gush', at: 'head', volume: 0.72, pitch: 0.96 },
+    // 7. Hand-off and player landing step.
     { t: THROWN, call: 'throw' },
     { t: 1.44, call: 'step' },
+    // 8. Body hitting the ground with a heavy thud.
+    { t: BODY_LAND, sound: 'ragdoll_slam_heavy', at: 'hips', volume: 0.42, pitch: 0.92 },
+    { t: BODY_LAND, sound: 'body_fall_concrete', at: 'hips', volume: 0.36, pitch: 0.88 },
+    { t: BODY_LAND, sound: 'ragdoll_gear_rattle', at: 'sternum', volume: 0.42, pitch: 0.90 },
+    // 9. Seizure: wet dying gurgle from the open stump and convulsion twitch foley.
+    { t: 1.84, sound: OWN.gurgle, at: 'head', volume: 0.56, pitch: 0.92 },
+    { t: 1.92, sound: 'ragdoll_rustle', at: 'hips', volume: 0.46, pitch: 1.15 },
+    { t: 1.92, sound: 'ragdoll_joint_crack', at: 'hips', volume: 0.42, pitch: 1.05 },
+    { t: 2.08, sound: 'ragdoll_bump', at: 'hips', volume: 0.42, pitch: 1.10 },
+    { t: 2.08, sound: 'blood_dribble', at: 'head', volume: 0.50, pitch: 1.00 },
+    { t: 2.22, sound: 'ragdoll_rustle', at: 'hips', volume: 0.40, pitch: 1.22 },
+    { t: 2.22, sound: 'ragdoll_joint_crack', at: 'hips', volume: 0.38, pitch: 0.95 },
   ],
   kill: null,
   hooks: { begin, cue, frame, abort: cleanup, end: cleanup },
