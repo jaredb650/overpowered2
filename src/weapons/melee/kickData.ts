@@ -250,6 +250,29 @@ export const SLIDE_TACKLE = {
   shake: 0.44,
 } as const;
 
+/**
+ * Light front snap kick (Tap F; the jab). Animation numbers only: its damage, stagger and reach are set by the job that
+ * wires the key. Times sit so that the measuring grid (240 steps a second) lands just after `impactAt`.
+ */
+export const LIGHT_KICK = {
+  duration: 0.225,
+  chamberEnd: 0.038,
+  impactAt: 0.074,
+  liveEnd: 0.125,
+  cooldown: 0.04,
+  shake: 0.16,
+} as const;
+
+/** Light low side kick (A or D + Tap F), `lightSideL` and `lightSideR`. Animation numbers only, as `LIGHT_KICK`. */
+export const LIGHT_SIDE = {
+  duration: 0.265,
+  chamberEnd: 0.042,
+  impactAt: 0.087,
+  liveEnd: 0.137,
+  cooldown: 0.04,
+  shake: 0.18,
+} as const;
+
 /** Grounded + crouched + A/D: low spinning sweep toward the strafe side that takes the legs out. */
 export const LEG_SWEEP = {
   duration: 0.44,
@@ -608,6 +631,9 @@ export const SPRING_OFF = {
 /** The damage source of each move (plan 4.1). `springOff` is an animation and strikes nothing: ''. */
 export const KICK_SOURCE_OF: Readonly<Record<KickMove, string>> = {
   kick: 'kick',
+  lightKick: 'kick',
+  lightSideL: 'roundhouse',
+  lightSideR: 'roundhouse',
   stomp: 'stomp',
   diveKick: 'diveKick',
   flyingSideKick: 'sideKick',
@@ -737,6 +763,9 @@ const times = (duration: number, chamberEnd: number, impactAt: number, liveEnd: 
 
 const TIMES: Readonly<Record<KickMove, KickTimes>> = {
   kick: times(KICK.duration, KICK.chamberEnd, KICK.impactAt, KICK.liveEnd),
+  lightKick: times(LIGHT_KICK.duration, LIGHT_KICK.chamberEnd, LIGHT_KICK.impactAt, LIGHT_KICK.liveEnd),
+  lightSideL: times(LIGHT_SIDE.duration, LIGHT_SIDE.chamberEnd, LIGHT_SIDE.impactAt, LIGHT_SIDE.liveEnd),
+  lightSideR: times(LIGHT_SIDE.duration, LIGHT_SIDE.chamberEnd, LIGHT_SIDE.impactAt, LIGHT_SIDE.liveEnd),
   backKick: times(BACK_KICK.duration, BACK_KICK.chamberEnd, BACK_KICK.impactAt, BACK_KICK.liveEnd),
   stomp: times(STOMP.duration, STOMP.chamberEnd, STOMP.impactAt, STOMP.impactAt),
   diveKick: times(DIVE_KICK.duration, DIVE_KICK.chamberEnd, DIVE_KICK.impactAt, DIVE_KICK.liveEnd),
@@ -804,6 +833,9 @@ export const KICK_CONTACT = {
  */
 export const LEG_REACH: Readonly<Record<KickMove, number>> = {
   kick: 1.0,
+  lightKick: 0.9,
+  lightSideL: 0.9,
+  lightSideR: 0.9,
   backKick: 1.0,
   groundKnee: 0.55,
   roundhouseL: 1.0,
