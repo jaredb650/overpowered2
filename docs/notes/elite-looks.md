@@ -100,6 +100,8 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 
 ## Known weak spots
 
+- **At 30 m, head-on, only the Heavy Gunner and the Bulwark are told apart at once** (the SMG by its size). The other eight
+  differ by shoulder kit, helmet and weapon, which shows side-on or closer.
 - Under the player's own torch at close range the black plate goes grey (every soldier goes pale there; a Trooper goes
   white).
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
