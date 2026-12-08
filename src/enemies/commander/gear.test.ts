@@ -96,6 +96,19 @@ describe('what a man wears, alone and on the host', () => {
     expect(c.gearOf(s)).toBe(0);
     expect(helmetOf(s).hp).toBe(30);
   });
+
+  it('a heavy-helmet man\'s pooled body handed to an Elite Trooper says nothing is on it, and his helmet is his own', () => {
+    const c = make();
+    field(c, 'helmets');
+    const s = man();
+    c.onSpawn(s);
+    helmetOf(s).hp = 37; s.e.armor = 37;
+    s.elite = { id: 'elite_trooper' } as unknown as Soldier['elite'];
+    s.rank = 'elite';
+    c.onSpawn(s);
+    expect(c.gearOf(s)).toBe(0);
+    expect(helmetOf(s).hp).toBe(37);
+  });
 });
 
 describe('a co-op guest dresses its copy by the host\'s word', () => {

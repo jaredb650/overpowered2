@@ -87,3 +87,14 @@ node tools/scripts/coop-all.mjs --port <yours> --only overtime-elites
 - A frag taken within the last ~0.2 s of its fuse may already be gone on its thrower's screen (the copy's fuse is read short
   by that much to allow for the way).
 - The gap leap is wired like the others but is the one move the browser proof does not stage (no raised gap on its map).
+
+## Fixed in the final check (2026-12-08)
+
+- A guest keeps an Elite's own rank sheet (`ELITE_RANK`): the host's word on his rank had given every copy a garrison Lt's
+  toughness and cut its plates and limbs to 74 % (`net/world/identity.ts`).
+- The Commander clears a pooled body for an Elite too: a heavy-helmet man's leftover flag made guests triple an Elite's
+  helmet plate (`commander/index.ts` `onSpawn`).
+- `coop-elites.mjs` now compares every copy's plates, armour and limb pools with the host man's, after a dozen heavy-helmet
+  garrison men have stood and left.
+- Older than the Elites: a guest no longer rescales a soldier's limb pools by rank (`rerankReplica` moves born plates only).
+

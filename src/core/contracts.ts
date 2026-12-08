@@ -132,6 +132,11 @@ export interface DamageInfo {
     hinge?: true | { at?: THREE.Vector3; angle?: number; spin?: number };
     reveal?: boolean;
     /**
+     * Cut down the middle but held whole where he stood (gore/cleave.ts): the two halves hang until the scene that cut him
+     * opens them by hand and lets them go (`GoreSystem.cleaveHold`, `partCleave`). A one-plane cut; nothing else with it.
+     */
+    cleave?: boolean;
+    /**
      * A many-plane cut (`more`) held as the katana multi-slash holds its pieces (gore/sliced.ts `HeldSlice`): a seam on every
      * line, the lines spraying one after another `step` s apart (highest first, the slice spray and its hiss), starting
      * `lead` s before the pieces part at `hold`, then the multi-slash's parting with his real insides. `lines`: drawn and

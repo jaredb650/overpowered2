@@ -825,7 +825,8 @@ export class Outpost {
     e.yaw = Math.atan2(-e.position.x, -e.position.z);
     if (!e.def.plates && ARMOUR[role].length > 0) this.manager.fitPlates(e, ARMOUR[role]);
     this.wounds.onSpawn(s);
-    if (!this.commanderDisabled && !elite) this.commander.onSpawn(s);
+    // An Elite too: it clears what a garrison man left on the pooled body, and gives him nothing.
+    if (!this.commanderDisabled) this.commander.onSpawn(s);
     if (this.stealthMode) this.registerStealthSoldier(s);
     if (this.overtimeActive) this.platoon.onSoldierSpawned(s);
   }
