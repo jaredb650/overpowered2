@@ -2,28 +2,33 @@
  * Katana Dash Slash pure math & target selection (unit-testable, zero hot-loop allocations).
  *
  * Triggered only from the sheath (Shift + click within 0.15 s in either order).
- * Runs a long dash (~2x normal dash length: 36 m/s * 0.18 s = 6.48 m vs normal 26 * 0.12 = 3.12 m),
- * cuts everyone within `DASH_SLASH_RADIUS` (1.2 m) of the path, and holds their slice split until
+ * Runs a high-speed dash (72 m/s * 0.18 s = 12.96 m, ~4x normal dash length),
+ * cuts everyone within `DASH_SLASH_RADIUS` (1.6 m, plus extra body radius for wide enemies) of the path,
+ * kills every soldier (armored or not; bosses keep `bossHit` 900), and holds their slice split until
  * `DASH_SLASH_SPLIT_DELAY` (0.3 s) after the dash ends so all cut enemies fall apart together.
  */
 import { clamp } from '../../core/math';
 import { bossHit } from '../data';
 
-/** Lateral cut radius from the dash line, in metres. */
-export const DASH_SLASH_RADIUS = 1.2;
-/** Vertical tolerance between dash eye/feet band and an enemy's standing height, in metres. */
-export const DASH_SLASH_HEIGHT = 2.2;
-/** Dash speed in m/s (~2x normal dash distance over `DASH_SLASH_TIME`). */
-export const DASH_SLASH_SPEED = 36;
-/** Duration of the Dash Slash lunge in seconds (36 * 0.18 = 6.48 m). */
+/** Lateral cut radius from the dash line to a standard soldier's centre, in metres (player 0.45 + body ~0.45 + slack 0.7). */
+export const DASH_SLASH_RADIUS = 1.6;
+/** Standard soldier body radius baseline used to add extra reach for wider enemies (e.g. Brutes). */
+const STANDARD_BODY_RADIUS = 0.45;
+/** Vertical tolerance between dash feet height and an enemy's feet height (covers feet to above head), in metres. */
+export const DASH_SLASH_HEIGHT = 2.6;
+/** Dash speed in m/s (72 m/s * 0.18 s = 12.96 m). */
+export const DASH_SLASH_SPEED = 72;
+/** Duration of the Dash Slash lunge in seconds (72 * 0.18 = 12.96 m). */
 export const DASH_SLASH_TIME = 0.18;
+/** Total nominal Dash Slash distance in metres (`DASH_SLASH_SPEED * DASH_SLASH_TIME` = 12.96 m). */
+export const DASH_SLASH_DISTANCE = DASH_SLASH_SPEED * DASH_SLASH_TIME;
 /** Exit speed left when the dash ends, in m/s. */
 export const DASH_SLASH_EXIT = 8;
 /** Seconds cut enemies stand still after the dash passes before splitting apart together. */
 export const DASH_SLASH_SPLIT_DELAY = 0.3;
-/** Damage multiplier for armored enemies and bosses (also passed to `bossHit`). */
+/** Legacy heavy multiplier constant kept for exports; bosses use `bossHit(true, DASH_SLASH_LETHAL)` (900). */
 export const DASH_SLASH_HEAVY_MULT = 2.2;
-/** Instant-kill damage on normal unarmored soldiers. */
+/** Instant-kill damage on every non-boss soldier (armored or unarmored); `bossHit` maps >= 9999 to 900 on bosses. */
 export const DASH_SLASH_LETHAL = 9999;
 
 /** Slant of both sheath cuts, in degrees (katanaDraw's `SLANT`: 36). */
@@ -46,6 +51,8 @@ export interface DashSlashCandidate<T> {
   readonly item: T;
   readonly position: Vec3Like;
   readonly alive: boolean;
+  /** Optional body radius in metres; wider enemies (> 0.45 m) get the extra width added to `radius`. */
+  readonly radius?: number;
 }
 
 export interface DashSlashHit<T> {
@@ -74,7 +81,8 @@ export function pointToSegmentDistXZ(
 }
 
 /**
- * Selects every alive candidate within `radius` (default 1.2 m) of the horizontal dash segment `segA -> segB`
+ * Selects every alive candidate whose body touches within `radius` (default 1.6 m, plus any extra body width
+ * beyond 0.45 m) of the horizontal dash segment `segA -> segB` at any height within `DASH_SLASH_HEIGHT` (2.6 m)
  * that has not already been struck during this dash, sorted front-to-back along the path.
  */
 export function findDashSlashTargets<T>(
@@ -93,7 +101,8 @@ export function findDashSlashTargets<T>(
       segA.x, segA.z,
       segB.x, segB.z,
     );
-    if (dist > radius) continue;
+    const bodyExtra = c.radius !== undefined && c.radius > STANDARD_BODY_RADIUS ? c.radius - STANDARD_BODY_RADIUS : 0;
+    if (dist > radius + bodyExtra) continue;
     const pathY = segA.y + (segB.y - segA.y) * t;
     if (Math.abs(c.position.y - pathY) > DASH_SLASH_HEIGHT) continue;
     hits.push({ item: c.item, t, dist });
@@ -103,21 +112,20 @@ export function findDashSlashTargets<T>(
 }
 
 /**
- * Computes Dash Slash damage: normal unarmored soldiers die outright, while armored men (`armor > 0`)
- * and bosses (`isBoss`) take a big hit following `bossHit` rules.
+ * Computes Dash Slash damage: every non-boss soldier (armored or unarmored) dies outright (`DASH_SLASH_LETHAL` = 9999),
+ * while bosses follow the global `bossHit` rule (instakill >= 9999 -> 900 hit).
  */
 export function dashSlashDamage(
   isBoss: boolean,
-  armor: number,
-  baseSwordDamage: number,
-  meleeMult: number,
-): { amount: number; bossDamage: number; effectiveBossAmount: number } {
-  const heavy = baseSwordDamage * DASH_SLASH_HEAVY_MULT * meleeMult;
-  const amount = !isBoss && armor <= 0 ? DASH_SLASH_LETHAL : heavy;
+  _armor: number,
+  _baseSwordDamage: number,
+  _meleeMult: number,
+): { amount: number; bossDamage: number | undefined; effectiveBossAmount: number } {
+  const amount = DASH_SLASH_LETHAL;
   return {
     amount,
-    bossDamage: heavy,
-    effectiveBossAmount: bossHit(isBoss, amount, heavy),
+    bossDamage: undefined,
+    effectiveBossAmount: bossHit(isBoss, amount),
   };
 }
 

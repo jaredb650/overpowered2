@@ -44,7 +44,8 @@ import type { DroppedWeapons } from '../dropped';
 import {
   INSTINCT_BYSTANDER_PUSH, INSTINCT_BYSTANDER_RADIUS, INSTINCT_HOMING_MAX_TIME,
   INSTINCT_HOMING_RANGE, INSTINCT_HOMING_SPEED, INSTINCT_HOMING_STOP, INSTINCT_RADIUS,
-  pickInstinctTarget, selectInstinctScenes, shouldUseShortInstinctScene, type InstinctCandidate,
+  instinctLungeSeconds, instinctSegmentDistXZ, pickInstinctTarget, selectInstinctScenes,
+  shouldUseShortInstinctScene, type InstinctCandidate,
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
@@ -387,6 +388,9 @@ export class Executions {
   private instinctHomingState: ExecState | null = null;
   private instinctHomingShort = false;
   private instinctHomingTime = 0;
+  private instinctHomingJustStarted = false;
+  private instinctPrevX = 0;
+  private instinctPrevZ = 0;
   private readonly instinctShoved = new Set<Soldier>();
   private readonly instinctEntries: {
     s: Soldier | null;
@@ -1085,6 +1089,7 @@ export class Executions {
     this.instinctHomingState = null;
     this.instinctHomingShort = false;
     this.instinctHomingTime = 0;
+    this.instinctHomingJustStarted = false;
     this.instinctShoved.clear();
     this.instinctVisuals.hide();
     if (wasOn) this.w.ctx.hud.setInstinct?.(null);
@@ -1219,8 +1224,12 @@ export class Executions {
     this.instinctHomingState = state;
     this.instinctHomingShort = shortOnly;
     this.instinctHomingTime = 0;
+    this.instinctHomingJustStarted = true;
+    this.instinctPrevX = p.position.x;
+    this.instinctPrevZ = p.position.z;
     this.instinctShoved.clear();
-    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, INSTINCT_HOMING_MAX_TIME, 3);
+    // Exact duration + zero exit velocity keeps the 48 m/s lunge from overshooting past the target on slow frames.
+    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, instinctLungeSeconds(horiz, INSTINCT_HOMING_MAX_TIME), 0);
     return true;
   }
 
@@ -1232,25 +1241,46 @@ export class Executions {
     if (!target || !fallbackState || !target.e.alive || !p.alive || p.parked || ctx.weapons.current !== 'sword') {
       this.instinctHomingTarget = null;
       this.instinctHomingState = null;
+      this.instinctHomingJustStarted = false;
+      return;
+    }
+
+    // `triggerInstinct` runs inside Weapons before Enemies on the trigger frame, after Player already stepped.
+    // Let the first physics step move before counting elapsed time or testing arrival.
+    if (this.instinctHomingJustStarted) {
+      this.instinctHomingJustStarted = false;
       return;
     }
 
     this.instinctHomingTime += dt;
-    const dx = target.e.position.x - p.position.x;
-    const dz = target.e.position.z - p.position.z;
+    const prevX = this.instinctPrevX;
+    const prevZ = this.instinctPrevZ;
+    const px = p.position.x;
+    const pz = p.position.z;
+    this.instinctPrevX = px;
+    this.instinctPrevZ = pz;
+
+    const tx = target.e.position.x;
+    const tz = target.e.position.z;
+    const dx = tx - px;
+    const dz = tz - pz;
     const horiz = Math.hypot(dx, dz);
 
-    // Push aside any bystanders in the homing path laterally (no damage, no cuts).
-    if (horiz > 1e-4) {
-      const fx = dx / horiz;
-      const fz = dz / horiz;
+    const stepX = px - prevX;
+    const stepZ = pz - prevZ;
+    const stepLen = Math.hypot(stepX, stepZ);
+    const fx = stepLen > 1e-4 ? stepX / stepLen : horiz > 1e-4 ? dx / horiz : 1;
+    const fz = stepLen > 1e-4 ? stepZ / stepLen : horiz > 1e-4 ? dz / horiz : 0;
+
+    // Push aside any bystanders along the swept homing segment laterally (no damage, no cuts).
+    if (stepLen > 1e-4 || horiz > 1e-4) {
       for (const o of this.o.soldiers) {
         if (o === target || !o.e.alive) continue;
-        const bx = o.e.position.x - p.position.x;
-        const bz = o.e.position.z - p.position.z;
-        const bDist = Math.hypot(bx, bz);
+        const bDist = instinctSegmentDistXZ(o.e.position.x, o.e.position.z, prevX, prevZ, px, pz);
         if (bDist >= INSTINCT_BYSTANDER_RADIUS) continue;
-        // Cross product determines which side of the lunge path the bystander stands on.
+        // Cross product relative to the lunge line determines which side the bystander stands on.
+        const bx = o.e.position.x - prevX;
+        const bz = o.e.position.z - prevZ;
         const sideSign = fx * bz - fz * bx >= 0 ? 1 : -1;
         const sx = -fz * sideSign;
         const sz = fx * sideSign;
@@ -1265,19 +1295,21 @@ export class Executions {
       }
     }
 
-    if (horiz <= INSTINCT_HOMING_STOP || this.instinctHomingTime >= INSTINCT_HOMING_MAX_TIME) {
+    const segDist = instinctSegmentDistXZ(tx, tz, prevX, prevZ, px, pz);
+    if (horiz <= INSTINCT_HOMING_STOP || segDist <= INSTINCT_HOMING_STOP || this.instinctHomingTime >= INSTINCT_HOMING_MAX_TIME) {
       const shortOnly = this.instinctHomingShort;
       this.instinctHomingTarget = null;
       this.instinctHomingState = null;
+      this.instinctHomingJustStarted = false;
       this.instinctShoved.clear();
-      if (horiz > 1e-4) p.kickLunge?.(dx, dz, 0, 0, 0);
-      if (horiz <= INSTINCT_HOMING_STOP + 0.9) {
+      p.kickLunge?.(fx, fz, 0, 0, 0);
+      if (horiz <= INSTINCT_HOMING_STOP + 1.0 || segDist <= INSTINCT_HOMING_STOP) {
         this.beginInstinct(target, fallbackState, shortOnly);
       }
       return;
     }
 
-    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, Math.max(0.06, INSTINCT_HOMING_MAX_TIME - this.instinctHomingTime), 3);
+    p.kickLunge?.(dx, dz, INSTINCT_HOMING_SPEED, instinctLungeSeconds(horiz, INSTINCT_HOMING_MAX_TIME - this.instinctHomingTime), 0);
   }
 
   /**

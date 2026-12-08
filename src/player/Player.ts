@@ -1472,7 +1472,7 @@ export class Player implements PlayerSystem {
 
   private dashForces(): void {
     const v = this.v;
-    if (this.longDash) {
+    if (this.longDash && this.lungeExit < 0) {
       // Smoothly steerable Surge Thruster along look or WASD wish at 4.5 rad/s
       const tx = this.hasWish ? this.wishX : -Math.sin(this.simYaw);
       const tz = this.hasWish ? this.wishZ : -Math.cos(this.simYaw);
@@ -1500,7 +1500,7 @@ export class Player implements PlayerSystem {
       this.dashT = 0;
       return;
     }
-    if (this.longDash) {
+    if (this.longDash && this.lungeExit < 0) {
       const free = this.modifiers.infiniteDash && !this.grounded;
       if (!free) this.dashCharges = Math.max(0, this.dashCharges - (h * T.dashCharges) / 0.75);
       this.dashT -= h;

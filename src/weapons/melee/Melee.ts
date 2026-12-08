@@ -32,7 +32,7 @@ import { FLURRY_SINK, STAB_SINK, StabHold, flurrySinkDepth, nextShare, pullFx, s
 import { swingTouches, sweepDirection, type BodyShape, type SwingFrame, type SwingShape } from './sweep';
 import { isGuest } from '../../core/coop';
 import { extraDamage } from '../../progression/implants';
-import { KatanaSheath, type SheathEvent } from './katanaSheath';
+import { DASH_SLASH_WINDOW, KatanaSheath, type SheathEvent } from './katanaSheath';
 import {
   DASH_SLASH_EXIT, DASH_SLASH_RADIUS, DASH_SLASH_SPEED, DASH_SLASH_TIME, IAI_SWEEP_X, IAI_SWEEP_Y,
   dashSlashDamage, dashSlashHoldDelay, findDashSlashTargets, type DashSlashCandidate,
@@ -260,6 +260,12 @@ export class Melee {
   };
   private dashActive = false;
   private dashLeft = 0;
+  private dashElapsed = 0;
+  private dashStartedThisFrame = false;
+  private dashShiftAt = -Infinity;
+  private readonly dashShiftPos = new THREE.Vector3();
+  private readonly playerPrevPos = new THREE.Vector3();
+  private hasPlayerPrevPos = false;
   private readonly dashPrev = new THREE.Vector3();
   private readonly dashDir = new THREE.Vector3();
   private readonly dashNormal = new THREE.Vector3();
@@ -311,6 +317,10 @@ export class Melee {
     this.next = 0;
     this.dashActive = false;
     this.dashLeft = 0;
+    this.dashElapsed = 0;
+    this.dashStartedThisFrame = false;
+    this.dashShiftAt = -Infinity;
+    this.hasPlayerPrevPos = false;
     this.dashStruck.clear();
     this.sheath.onEquip();
     if (!this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
@@ -323,6 +333,10 @@ export class Melee {
   onKatanaUnequipped(): void {
     this.dashActive = false;
     this.dashLeft = 0;
+    this.dashElapsed = 0;
+    this.dashStartedThisFrame = false;
+    this.dashShiftAt = -Infinity;
+    this.hasPlayerPrevPos = false;
     this.dashStruck.clear();
     this.ctx.viewmodel.setKatanaIaido?.(null);
   }
@@ -382,6 +396,10 @@ export class Melee {
     this.aimAt = null;
     this.dashActive = false;
     this.dashLeft = 0;
+    this.dashElapsed = 0;
+    this.dashStartedThisFrame = false;
+    this.dashShiftAt = -Infinity;
+    this.hasPlayerPrevPos = false;
     this.dashStruck.clear();
     // Settle transient Iaido transitions without re-sheathing a drawn blade (so execution chaining stays drawn).
     if (this.sheath.state === 'drawing' || this.sheath.state === 'dashSlashing' || this.sheath.state === 'flicking') {
@@ -491,14 +509,25 @@ export class Melee {
     const aimPressed = input.pressed('aim');
 
     if (this.katana) {
+      const dashPressed = input.pressed('dash');
+      if (dashPressed && (this.sheath.state === 'sheathed' || this.sheath.state === 'sheathing' || this.sheath.state === 'drawing')) {
+        this.dashShiftAt = this.clock;
+        // Player.update() already stepped a normal dash frame on this tick; anchor at last frame's position when close.
+        if (this.hasPlayerPrevPos && this.playerPrevPos.distanceToSquared(this.ctx.player.position) <= 4) {
+          this.dashShiftPos.copy(this.playerPrevPos);
+        } else {
+          this.dashShiftPos.copy(this.ctx.player.position);
+        }
+      }
       if (this.sheath.state !== 'flicking' && !this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
         this.sheath.bloody = true;
       }
+      this.dashStartedThisFrame = false;
       const events = this.sheath.step(
         {
           dt,
           clickPressed: firePressed || aimPressed,
-          dashPressed: input.pressed('dash'),
+          dashPressed,
           reloadPressed: input.pressed('reload'),
           busy: this.state !== 'idle',
           energy: this.energy,
@@ -509,7 +538,9 @@ export class Melee {
       for (let i = 0; i < events.length; i++) {
         this.handleSheathEvent(events[i]!);
       }
-      if (this.dashActive) this.tickDashSlash(dt);
+      if (this.dashActive && !this.dashStartedThisFrame) this.tickDashSlash(dt);
+      this.playerPrevPos.copy(this.ctx.player.position);
+      this.hasPlayerPrevPos = true;
       this.syncIaidoView();
       if (this.sheath.ownsViewmodel) {
         if (this.flurryOn && firePressed) this.fireBuffer = SWORD.buffer;
@@ -2145,7 +2176,7 @@ export class Melee {
     this.emitFired();
   }
 
-  /** Starts the sheath-only Dash Slash: ~2x normal dash via kickLunge, sweeping 1.2 m along the path with delayed split. */
+  /** Starts the sheath-only Dash Slash: 72 m/s for 0.18 s (12.96 m) via kickLunge, sweeping 1.6 m+ along the path with delayed split. */
   private beginDashSlash(): void {
     const c = this.ctx;
     const p = c.player;
@@ -2155,7 +2186,8 @@ export class Melee {
 
     this.dashActive = true;
     this.dashLeft = DASH_SLASH_TIME;
-    this.dashPrev.copy(p.position);
+    this.dashElapsed = 0;
+    this.dashStartedThisFrame = true;
     this.dashStruck.clear();
     this.lastAttackAt = this.clock;
     this.next = 1;
@@ -2167,6 +2199,17 @@ export class Melee {
     this.sweepDir.copy(right).multiplyScalar(IAI_SWEEP_X).addScaledVector(UP, IAI_SWEEP_Y).normalize();
     this.planeNormal.copy(this.dashNormal);
 
+    // If Shift was pressed slightly before Click (or on this same frame, since Player updates before Weapons),
+    // sweep from where the player stood when Shift began so enemies already passed in that gap are cut too.
+    if (this.clock - this.dashShiftAt <= DASH_SLASH_WINDOW + 0.02 && this.dashShiftPos.distanceToSquared(p.position) <= 4.5 * 4.5) {
+      this.dashPrev.copy(this.dashShiftPos);
+    } else if (this.hasPlayerPrevPos && this.playerPrevPos.distanceToSquared(p.position) <= 2.5 * 2.5) {
+      this.dashPrev.copy(this.playerPrevPos);
+    } else {
+      this.dashPrev.copy(p.position);
+    }
+    this.dashShiftAt = -Infinity;
+
     p.kickLunge?.(flat.x, flat.z, DASH_SLASH_SPEED, DASH_SLASH_TIME, DASH_SLASH_EXIT);
     c.camera.fovPunch(9, 0.22);
     c.camera.kick(-0.015, 0.02, -0.025);
@@ -2174,38 +2217,48 @@ export class Melee {
     const energy = this.energy;
     c.audio.play(energy ? 'katana_energy_ignite' : 'katana_exec_draw_quiet', { pitchJitter: 0.03 });
     if (!energy) c.audio.play('katana_shing', { pitchJitter: 0.03 });
-    c.audio.play('katana_dash', { pitch: 1.05, pitchJitter: 0.03 });
-    c.audio.play(energy ? 'katana_energy_swing' : 'katana_swing_heavy', { pitch: 1.12, delay: 0.03 });
-    this.show.sound('katana_dash');
+    c.audio.play('katana_dash_slash', { pitchJitter: 0.03 });
+    if (energy) c.audio.play('katana_energy_swing', { pitch: 1.12, delay: 0.03 });
+    this.show.sound('katana_dash_slash');
     this.show.dashStreaks(p.eye, flat);
     this.crescent(2.3, 2.3, 2.8, LIGHT_TILT, 'heavy');
     this.emitFired();
+
+    // Immediately sweep point-blank / Shift-gap segment without consuming `dashLeft`.
+    this.sweepDashSegment(this.dashPrev, p.position);
+    this.dashPrev.copy(p.position);
   }
 
-  /** Sweeps the horizontal segment travelled this frame during Dash Slash and cuts everyone within 1.2 m. */
+  /** Sweeps the horizontal segment travelled this frame during Dash Slash and cuts everyone touched along the path. */
   private tickDashSlash(dt: number): void {
-    const c = this.ctx;
-    const p = c.player;
+    const p = this.ctx.player;
+    this.dashElapsed += dt;
     this.dashLeft = Math.max(0, this.dashLeft - dt);
 
-    const segLen = this.dashPrev.distanceTo(p.position);
-    const mid = this.vA.copy(this.dashPrev).lerp(p.position, 0.5);
-    const n = Math.min(c.enemies.query(mid, segLen * 0.5 + DASH_SLASH_RADIUS + 2.5, this.list) || 0, MAX_LIST);
+    this.sweepDashSegment(this.dashPrev, p.position);
+    this.dashPrev.copy(p.position);
+    // Keep sweeping until both the nominal dash timer AND the player's fixed-step lunge finish (or safety cap).
+    if ((this.dashLeft <= 0 && !p.dashing) || this.dashElapsed >= DASH_SLASH_TIME + 0.08) {
+      this.dashActive = false;
+    }
+  }
+
+  /** Queries and cuts every unstruck alive enemy whose body touches segment `segA -> segB`. */
+  private sweepDashSegment(segA: THREE.Vector3, segB: THREE.Vector3): void {
+    const c = this.ctx;
+    const segLen = segA.distanceTo(segB);
+    const mid = this.vA.copy(segA).lerp(segB, 0.5);
+    const n = Math.min(c.enemies.query(mid, segLen * 0.5 + DASH_SLASH_RADIUS + 3.5, this.list) || 0, MAX_LIST);
     this.dashCandidates.length = 0;
     for (let i = 0; i < n; i++) {
       const e = this.list[i]!;
-      this.dashCandidates.push({ item: e, position: e.position, alive: e.alive });
+      this.dashCandidates.push({ item: e, position: e.position, alive: e.alive, radius: this.radiusOf(e) });
     }
-    const hits = findDashSlashTargets(this.dashPrev, p.position, this.dashCandidates, this.dashStruck, DASH_SLASH_RADIUS);
+    const hits = findDashSlashTargets(segA, segB, this.dashCandidates, this.dashStruck, DASH_SLASH_RADIUS);
     for (let i = 0; i < hits.length; i++) {
       const e = hits[i]!.item;
       this.dashStruck.add(e);
       this.dashCutEnemy(e);
-    }
-
-    this.dashPrev.copy(p.position);
-    if (this.dashLeft <= 0) {
-      this.dashActive = false;
     }
   }
 
@@ -2225,6 +2278,8 @@ export class Melee {
     o.headshotMult = row.headshotMult;
     o.severMult = this.modifiers.alwaysSever ? 1000 : row.canSever ? row.severMult : 0;
     o.charge = d.armour;
+    // Every soldier (armored or riot-shielded) touched by Dash Slash dies; bosses keep the normal bossHit (900) rule.
+    o.pierces = !e.isBoss;
     o.bossDamage = dmg.bossDamage;
     o.killStop = 0; // Delayed split: no slow-mo, no hit-stop.
     o.quiet = true;

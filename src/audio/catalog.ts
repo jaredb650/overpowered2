@@ -1260,6 +1260,13 @@ const katanaSamples: SoundDef[] = [
   katana('katana_wave_air', ['katana_wave_1'], 0.115, 'sword_sweep', 'player', KATANA_SWING),
   katana('katana_shing', ['katana_shing_1'], 0.09, 'sword_deflect', 'player', { priority: 6, pitchJitter: 0.03 }),
   katana('katana_dash_air', ['katana_dash_1'], 0.095, 'sword_sweep', 'player', KATANA_SWING),
+  // The owner's dash-slash sound (2026-12-07, `ninja_dash_raw.mp3`: mono 44.1 kHz 160 kbit/s, +4.5 dB, start untouched).
+  // Played alone when the sheathed katana dash slash triggers (`keepStart: true` preserves the lead-in; level 0.135 sits
+  // beside `katana_swing_heavy_air` + `katana_whoosh_low`, `katana_dash` stays for normal katana dash & Instinct homing).
+  {
+    ...katana('katana_dash_slash', ['katana_dash_slash_1'], 0.135, 'sword_sweep', 'player', { ...KATANA_SWING, pitchJitter: 0.04 }),
+    keepStart: true,
+  },
   // The cleave split into the floor (Pass 3: concrete fracture + seismic bass baked into the mix).
   katana('katana_cleave_land', takesOf('katana_cleave_land', 2), 0.29, 'impact_concrete', 'impact', { ...KATANA_HARD, priority: 7, near: 10, far: 95 }),
   // On a body (Pass 3: chest thump + meaty bite/tear + wet tail baked into each mix; kills sit above plain hits).

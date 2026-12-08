@@ -1,17 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DASH_SLASH_HEAVY_MULT,
+  DASH_SLASH_DISTANCE,
   DASH_SLASH_LETHAL,
   DASH_SLASH_RADIUS,
+  DASH_SLASH_SPEED,
   DASH_SLASH_SPLIT_DELAY,
+  DASH_SLASH_TIME,
   dashSlashDamage,
   dashSlashHoldDelay,
   findDashSlashTargets,
   pointToSegmentDistXZ,
   type DashSlashCandidate,
 } from './katanaDashSlash';
+import { bossHit } from '../data';
 
 describe('katanaDashSlash path-cut & damage rules', () => {
+  it('runs 72 m/s for 0.18 s for a 12.96 m path', () => {
+    expect(DASH_SLASH_SPEED).toBe(72);
+    expect(DASH_SLASH_TIME).toBe(0.18);
+    expect(DASH_SLASH_SPEED * DASH_SLASH_TIME).toBeCloseTo(12.96, 5);
+    expect(DASH_SLASH_DISTANCE).toBeCloseTo(12.96, 5);
+  });
+
   it('computes exact XZ point-to-segment distances and normalized progression t', () => {
     const mid = pointToSegmentDistXZ(0.8, -3, 0, 0, 0, -6);
     expect(mid.t).toBeCloseTo(0.5, 5);
@@ -30,37 +40,55 @@ describe('katanaDashSlash path-cut & damage rules', () => {
     expect(zero.dist).toBeCloseTo(1, 5);
   });
 
-  it('selects alive unstruck enemies within 1.2 m of the dash path, sorted front-to-back', () => {
+  it('hits a man 1.4 m off the line, skips dead/struck/far/high-ledge targets, and sorts front-to-back', () => {
     const segA = { x: 0, y: 0, z: 0 };
-    const segB = { x: 0, y: 0, z: -6.5 };
+    const segB = { x: 0, y: 0, z: -12.96 };
     const cands: DashSlashCandidate<string>[] = [
-      { item: 'farBack', position: { x: 0.4, y: 0, z: -5.5 }, alive: true },
+      { item: 'farBack', position: { x: 0.4, y: 0, z: -11.5 }, alive: true },
       { item: 'outside', position: { x: DASH_SLASH_RADIUS + 0.15, y: 0, z: -3.0 }, alive: true },
-      { item: 'nearFront', position: { x: -1.1, y: 0, z: -1.2 }, alive: true },
-      { item: 'dead', position: { x: 0, y: 0, z: -2.0 }, alive: false },
-      { item: 'alreadyHit', position: { x: 0.2, y: 0, z: -2.5 }, alive: true },
-      { item: 'highLedge', position: { x: 0, y: 4.5, z: -3.0 }, alive: true },
-      { item: 'middle', position: { x: 0.9, y: 0.3, z: -3.2 }, alive: true },
+      { item: 'offLine14', position: { x: -1.4, y: 0, z: -2.0 }, alive: true },
+      { item: 'dead', position: { x: 0, y: 0, z: -3.0 }, alive: false },
+      { item: 'alreadyHit', position: { x: 0.2, y: 0, z: -4.0 }, alive: true },
+      { item: 'highLedge', position: { x: 0, y: 4.5, z: -5.0 }, alive: true },
+      { item: 'middle', position: { x: 1.4, y: 0.3, z: -6.2 }, alive: true },
     ];
     const struck = new Set<string>(['alreadyHit']);
     const hits = findDashSlashTargets(segA, segB, cands, struck);
 
-    expect(hits.map(h => h.item)).toEqual(['nearFront', 'middle', 'farBack']);
+    expect(hits.map(h => h.item)).toEqual(['offLine14', 'middle', 'farBack']);
     expect(hits[0]!.t).toBeLessThan(hits[1]!.t);
     expect(hits[1]!.t).toBeLessThan(hits[2]!.t);
   });
 
-  it('deals lethal damage to normal soldiers and heavy bossHit damage to armored men and bosses', () => {
+  it('kills 3 men in a row along a 12 m path', () => {
+    const segA = { x: 0, y: 0, z: 0 };
+    const segB = { x: 0, y: 0, z: -12.0 };
+    const cands: DashSlashCandidate<string>[] = [
+      { item: 'man1', position: { x: 0.2, y: 0, z: -2.5 }, alive: true },
+      { item: 'man2', position: { x: -1.35, y: 0, z: -6.5 }, alive: true },
+      { item: 'man3', position: { x: 1.4, y: 0, z: -11.2 }, alive: true },
+    ];
+    const hits = findDashSlashTargets(segA, segB, cands, new Set());
+    expect(hits.map(h => h.item)).toEqual(['man1', 'man2', 'man3']);
+    for (const h of hits) {
+      const dmg = dashSlashDamage(false, h.item === 'man2' ? 80 : 0, 75, 1);
+      expect(dmg.amount).toBe(DASH_SLASH_LETHAL);
+    }
+  });
+
+  it('deals lethal damage to both normal and armored soldiers, while bosses take bossHit (900)', () => {
     const normal = dashSlashDamage(false, 0, 75, 1);
     expect(normal.amount).toBe(DASH_SLASH_LETHAL);
+    expect(normal.effectiveBossAmount).toBe(DASH_SLASH_LETHAL);
 
-    const armored = dashSlashDamage(false, 50, 75, 1);
-    expect(armored.amount).toBeCloseTo(75 * DASH_SLASH_HEAVY_MULT, 4);
-    expect(armored.amount).toBeLessThan(DASH_SLASH_LETHAL);
+    const armored = dashSlashDamage(false, 80, 75, 1);
+    expect(armored.amount).toBe(DASH_SLASH_LETHAL);
+    expect(armored.effectiveBossAmount).toBe(DASH_SLASH_LETHAL);
 
     const boss = dashSlashDamage(true, 0, 75, 1.5);
-    expect(boss.bossDamage).toBeCloseTo(75 * DASH_SLASH_HEAVY_MULT * 1.5, 4);
-    expect(boss.effectiveBossAmount).toBeCloseTo(boss.bossDamage, 4);
+    expect(boss.bossDamage).toBeUndefined();
+    expect(boss.effectiveBossAmount).toBe(bossHit(true, DASH_SLASH_LETHAL));
+    expect(boss.effectiveBossAmount).toBe(900);
   });
 
   it('synchronizes delayed split hold so all enemies cut along the dash split ~0.3 s after dash end', () => {

@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  INSTINCT_HOMING_MAX_TIME,
   INSTINCT_HOMING_RANGE,
+  INSTINCT_HOMING_SPEED,
+  INSTINCT_HOMING_STOP,
   SHORT_KATANA_SCENES,
+  instinctLungeSeconds,
+  instinctSegmentDistXZ,
   pickInstinctTarget,
   selectInstinctScenes,
   shouldUseShortInstinctScene,
@@ -67,5 +72,28 @@ describe('Katana Instinct target picking and short/long scene rules', () => {
     // Fallback when no short scene fits placement: never drops the execution.
     const longOnly: { id: ExecId }[] = [{ id: 'katanaDraw' }, { id: 'katanaBehead' }];
     expect(selectInstinctScenes(longOnly, true)).toEqual(longOnly);
+  });
+
+  it('homes at 48 m/s and computes exact lunge durations that arrive cleanly at INSTINCT_HOMING_STOP', () => {
+    expect(INSTINCT_HOMING_SPEED).toBe(48);
+    expect(INSTINCT_HOMING_STOP).toBe(1.65);
+    expect(INSTINCT_HOMING_MAX_TIME).toBe(0.65);
+
+    const t8 = instinctLungeSeconds(8, INSTINCT_HOMING_MAX_TIME);
+    const landed8 = 8 - t8 * INSTINCT_HOMING_SPEED;
+    expect(t8).toBeGreaterThan(0.12);
+    expect(t8).toBeLessThan(0.16);
+    expect(landed8).toBeLessThanOrEqual(INSTINCT_HOMING_STOP);
+    expect(landed8).toBeGreaterThan(1.0);
+
+    const tNear = instinctLungeSeconds(1.85, INSTINCT_HOMING_MAX_TIME);
+    const landedNear = 1.85 - tNear * INSTINCT_HOMING_SPEED;
+    expect(landedNear).toBeLessThanOrEqual(INSTINCT_HOMING_STOP);
+    expect(landedNear).toBeGreaterThan(1.0);
+
+    // Swept XZ segment catches bystanders and targets passed mid-frame at 48 m/s.
+    expect(instinctSegmentDistXZ(0.8, -3, 0, 0, 0, -6)).toBeCloseTo(0.8, 5);
+    expect(instinctSegmentDistXZ(0, -10, 0, 0, 0, -6)).toBeCloseTo(4.0, 5);
+    expect(instinctSegmentDistXZ(0, 2, 0, 0, 0, -6)).toBeCloseTo(2.0, 5);
   });
 });
