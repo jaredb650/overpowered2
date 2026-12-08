@@ -17,6 +17,7 @@ import { Team } from './team';
 import { Skyhook } from './world/airlift';
 import { Allies } from './world/allies';
 import { EnemyAttacks } from './world/attacks';
+import { EliteNet } from './world/elite';
 import { Booms } from './world/booms';
 import { Callins } from './world/callins';
 import { Capture } from './world/capture';
@@ -86,6 +87,8 @@ export class CoopWorld {
   private readonly targeting: Targeting;
   private readonly shots: RemoteFire;
   private readonly claims: Claims;
+  /** Elite Troops' gear, motions, reloads and deserter news (world/elite.ts). */
+  private readonly eliteNet: EliteNet;
   private readonly hits: Hits;
   private readonly credit: Credit;
   private readonly booms: Booms;
@@ -181,7 +184,9 @@ export class CoopWorld {
     w.router.host('worldsync', (_, from) => this.team.asked(from));
     // Moves and identities ride the reliable lane beside the enemies' unreliable states (replicas.ts).
     const moves = new Moves(w, this.enemies), identity = new Identity(w, this.enemies);
-    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, implants, this.enemies];
+    this.eliteNet = new EliteNet(w, this.enemies, this.credit);
+    this.enemies.override = enemy => this.eliteNet.posture(enemy);
+    this.modules = [this.late, this.capture, this.vehicles, this.driveables, this.dogfight, this.garrison, this.fort, this.villainProps, this.crowd, this.targeting, this.claims, this.credit, this.hits, this.shots, this.props, this.fireNet, this.attacks, this.warnings, this.calls, this.hook, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, w.later, this.time, moves, identity, this.eliteNet, implants, this.enemies];
     this.parts = [...this.modules, this.booms, this.pods, sonar];
     // Guest: the host's `sync` means it has this player in the world: everything said once is said again (context.ts `resay`).
     this.team.onSynced = () => {
@@ -263,6 +268,12 @@ export class CoopWorld {
   get crediting(): string | null { return this.credit.crediting; }
   /** Host: runs what follows as `owner`'s doing; returns what to pass back when it is done (credit.ts `as`). */
   creditAs(owner: string | null): string | null { return this.credit.as(owner); }
+  /** Host: a reward for what is being done now. True when it went to the guest whose doing it is (credit.ts `reward`). */
+  rewardActing(points: number, label: string, at: THREE.Vector3): boolean { return this.credit.reward(points, label, at); }
+  /** Host: an Elite took a player's frag off the floor (`tag` this screen's number, `copy` a friend's): gone on every screen. */
+  grenadeTaken(tag: number, copy: boolean): void { this.eliteNet.grenadeTaken(tag, copy); }
+  /** Elite Troops on this screen (world/elite.ts): its books and the copies' motions, for the proofs. */
+  get elite(): EliteNet { return this.eliteNet; }
   /** Host: floating text for the hit being applied. True when it went to the guest whose hit it was instead. */
   labelFor(at: THREE.Vector3, text: string, color?: string): boolean { return this.credit.label(at, text, color); }
   /** Before the clock ticks: the team's slow-mo, as the host has it, is applied to this screen's clock (world/clock.ts). */
@@ -299,7 +310,7 @@ export class CoopWorld {
   /** Host: what lies in the shared world now, for a guest who was loading, joined late or came back: pods, dropped guns, what is broken. */
   private catchUp(id: string): void {
     // Each on its own: one that fails must not cost the guest the others.
-    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop]) {
+    for (const part of [this.pods, this.guns, this.props, this.fireNet, this.fort, this.villainProps, this.crowd, this.capture, this.vehicles, this.driveables, this.dogfight, this.calls, this.hook, this.time, this.tiamatNet, this.overtimeAir, this.overtimeTroops, this.overtimeStrikes, this.overtimeBosses, this.overtimeMachines, this.overtimeTankDrop, this.eliteNet]) {
       try { part.catchUp(id); } catch (error) { console.warn('[coop] A catch-up for an arriving guest failed', error); }
     }
   }
@@ -373,6 +384,8 @@ export class CoopWorld {
     const dt = this.ctx.time.dt;
     this.vehicles.animate(now);
     this.enemies.animate(now);
+    // After the copies are posed: an Elite's nozzle is in his hand where his hand is.
+    this.eliteNet.animate(dt);
     this.overtimeAir.animate(dt);
     this.overtimeTroops.animate(dt);
     this.overtimeStrikes.animate(dt);

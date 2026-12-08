@@ -78,7 +78,8 @@ export class Vips {
   /** Metres from the VIP to the player. */
   private threat(vip: Vip): number {
     vip.at(_v);
-    return this.tac.w.player.position.distanceTo(_v);
+    // The nearest player to him, whoever that is in co-op.
+    return this.tac.o.playerDistance(_v);
   }
 
   /** Hands each VIP to one team: an Escort Detail stays with him; a shield team only steps in while he is threatened. */

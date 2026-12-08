@@ -205,6 +205,18 @@ export class Credit implements WorldModule {
   }
 
   /**
+   * Host: a reward for the thing being done now (stopping an Elite's execution). True when a guest's hand is on it: it has
+   * gone to that guest and must not be paid here.
+   */
+  reward(points: number, label: string, at: THREE.Vector3): boolean {
+    if (!this.w.hosting) return false;
+    const id = this.claims.applying ?? this.owner;
+    if (!id || id === this.w.session.lobby.you) return false;
+    this.w.send({ t: 'award', kind: 'score', uid: 0, points, label, at: at.toArray() as Vec }, id);
+    return true;
+  }
+
+  /**
    * Host: floating text for the hit being applied. True when it was a guest's hit: the text has gone to that guest and must
    * not be drawn here.
    */

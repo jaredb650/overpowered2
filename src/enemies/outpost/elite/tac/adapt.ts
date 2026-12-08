@@ -14,6 +14,7 @@ import { muzzleOf } from '../../../attacks';
 import { isMelee } from '../../../../weapons/melee/data';
 import type { Soldier } from '../../soldier';
 import type { CoverSpot } from '../../cover';
+import { ELITE_DISCIPLINE } from '../survivalPlan';
 import type { EliteAdaptationId, EliteId, EliteTeamId } from '../plan';
 import { piercesShields, shieldRay } from '../shield';
 import { ADAPT } from './numbers';
@@ -73,8 +74,8 @@ export class Habits {
   private readonly unseen = new Map<EliteAdaptationId, number>();
   private composedRound = -1;
   private added = new Set<EliteAdaptationId>();
-  private readonly campAt = new THREE.Vector3();
-  private campSince = 0;
+  /** Where each player (by co-op slot; alone, the one) last settled, and for how long they have stayed there. */
+  private readonly camps = [0, 1, 2, 3].map(() => ({ at: new THREE.Vector3(), since: 0 }));
 
   constructor(private readonly tac: Tac) {}
 
@@ -84,12 +85,12 @@ export class Habits {
     this.unseen.clear();
     this.composedRound = -1;
     this.added.clear();
-    this.campSince = 0;
+    for (const c of this.camps) c.since = 0;
   }
 
   killed(k: KillEvent): void {
     const d = k.damage;
-    if (d.source === 'lab' || d.source === 'elite_discipline') return;
+    if (d.source === 'lab' || d.source === ELITE_DISCIPLINE) return;
     const c = this.count;
     c.kills++;
     if (d.type === 'explosive' || k.explosionId !== null) c.blast++;
@@ -111,21 +112,43 @@ export class Habits {
     if (this.tac.has('air')) this.tac.airUntil = this.tac.w.now + ADAPT.airHide;
   }
 
-  /** Four times a second while anyone is fighting: where he spends the fight. */
+  /**
+   * Four times a second while anyone is fighting: where the fight is spent. In co-op any player up high, or holding one spot,
+   * counts (once, however many do).
+   */
   sample(dt: number, fighting: number, reference: number): void {
     if (fighting === 0) return;
     const c = this.count;
-    const player = this.tac.w.player;
-    const p = player.position;
     c.fight += dt;
-    if (this.tac.w.ctx.player?.wallRunning || !player.grounded || p.y - reference > ADAPT.highAbove) c.high += dt;
-    if (this.campAt.distanceToSquared(p) > ADAPT.campRadius * ADAPT.campRadius) {
-      this.campAt.copy(p);
-      this.campSince = 0;
+    const crowd = this.tac.o.crowd?.players();
+    let high = false;
+    let camp = false;
+    if (!crowd) {
+      const player = this.tac.w.player;
+      high = !!this.tac.w.ctx.player?.wallRunning || !player.grounded || player.position.y - reference > ADAPT.highAbove;
+      camp = this.settled(0, player.position, dt);
     } else {
-      this.campSince += dt;
-      if (this.campSince > ADAPT.campAfter) c.camp += dt;
+      for (let i = 0; i < crowd.length; i++) {
+        const player = crowd[i]!.player;
+        if (!player.alive) continue;
+        if (player.wallRunning || !player.grounded || player.position.y - reference > ADAPT.highAbove) high = true;
+        if (this.settled(crowd[i]!.slot, player.position, dt)) camp = true;
+      }
     }
+    if (high) c.high += dt;
+    if (camp) c.camp += dt;
+  }
+
+  /** Has this player been in about one place long enough to be camping it? */
+  private settled(slot: number, p: THREE.Vector3, dt: number): boolean {
+    const camp = this.camps[slot & 3]!;
+    if (camp.at.distanceToSquared(p) > ADAPT.campRadius * ADAPT.campRadius) {
+      camp.at.copy(p);
+      camp.since = 0;
+      return false;
+    }
+    camp.since += dt;
+    return camp.since > ADAPT.campAfter;
   }
 
   /** The round is over: what did he lean on? */
@@ -404,7 +427,21 @@ export class GrenadeDrill {
     const w = tac.w;
     muzzleOf(s.e, _p);
     _p.y += 0.2;
-    _q.copy(w.player.position);
+    // Back to whoever is nearest where it lay: in co-op, almost always the one who threw it.
+    let at = w.player.position;
+    const crowd = tac.o.crowd?.players();
+    if (crowd) {
+      let best = Infinity;
+      for (let i = 0; i < crowd.length; i++) {
+        const player = crowd[i]!.player;
+        const d = player.alive ? player.position.distanceToSquared(frag.position) : Infinity;
+        if (d < best) {
+          best = d;
+          at = player.position;
+        }
+      }
+    }
+    _q.copy(at);
     _q.y += 0.2;
     if (!this.arc(_p, _q, this.shot)) return false;
     const fuse = w.ctx.combat.takePlayerGrenade?.(frag.position, 0.6) ?? -1;

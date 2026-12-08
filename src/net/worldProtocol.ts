@@ -20,6 +20,7 @@ import type { CaptureEvent } from './world/capture';
 import type { ChatterEvent } from './world/chatter';
 import type { ClaimEvent, NackEvent } from './world/claims';
 import type { CrowdEvent } from './world/crowd';
+import type { EliteEvent } from './world/elite';
 import type { SlowEvent } from './world/clock';
 import type { DogfightEvent } from './world/dogfight';
 import type { DriveablesEvent } from './world/driveables';
@@ -76,6 +77,7 @@ import { TIAMAT_WIRE } from './world/tiamat';
 import { TEAM_WIRE } from './team';
 import { MISSION_WIRE } from './mission';
 import { CROWD_WIRE } from './world/crowd';
+import { ELITE_WIRE } from './world/elite';
 import type { WireClass } from './pressure';
 
 export * from './world/wire';
@@ -124,6 +126,7 @@ export type WorldEvent =
   | VillainPropsEvent // world/villainProps.ts: dev, devshot, snared, shutter, smoke
   | AlliesEvent     // world/allies.ts: allies, ashot, aorder, arefund
   | CrowdEvent      // world/crowd.ts: note, jam
+  | EliteEvent      // world/elite.ts: egear, epose, erel, edes, emercy, efrag, eflash
   | OvertimeAirEvent // world/overtime.ts: otair
   | OvertimeTroopsEvent // world/overtimeTroops.ts: ottroop, otgun
   | OvertimeStrikesEvent // world/overtimeStrikes.ts: otstrike
@@ -180,6 +183,7 @@ const gather = (): { readonly [K in WorldEvent['t']]: WireClass } => ({
   ...OVERTIME_TANK_DROP_WIRE,
   ...MISSION_WIRE,
   ...CROWD_WIRE,
+  ...ELITE_WIRE,
   ...TIAMAT_WIRE,
   worldsync: 'fact',
   hidden: 'fact',

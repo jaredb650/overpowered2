@@ -10,11 +10,12 @@
  */
 import type * as THREE from 'three';
 import { HumanoidBone as B } from '../../../characters/rig';
-import type { DamageInfo } from '../../../core/contracts';
+import type { Ctx, DamageInfo } from '../../../core/contracts';
 import type { DamageResult, KillEvent } from '../../../core/gameplay';
 import { registerImpactPlate } from '../../../gore/surface';
 import { ALLY_SOURCE } from '../../../allies/data';
 import type { Plate, PlateSpec } from '../../armor';
+import type { Enemy } from '../../Enemy';
 import { ROLE_OF } from '../doctrine';
 import type { EliteSoldier, EliteTeam } from './module';
 import type { EliteAdaptationId } from './plan';
@@ -53,7 +54,6 @@ export class Adaptations {
   readonly pending = new Set<EliteAdaptationId>();
   /** In force for whoever arrives from here, but not yet announced. */
   readonly armed = new Set<EliteAdaptationId>();
-  private readonly specs = new Map<number, PlateSpec>();
 
   constructor(private readonly core: Core, private readonly ignitions: () => number) {}
 
@@ -157,23 +157,32 @@ export class Adaptations {
       hideVisor(e.char);
       return;
     }
-    // Already wearing it, or it was shot away: no second one.
-    if (i >= 0 || !e.maim.head) return;
-    const mesh = visorMesh(this.core.w.ctx, e.char);
-    if (!mesh) return;
-    const key = Math.round(e.maxHealth);
-    let spec = this.specs.get(key);
-    if (!spec) {
-      this.specs.set(key, spec = {
-        regions: ['head'], bone: B.head, hp: ADAPT.visor / e.maxHealth, size: [0.19, 0.14, 0.035], offset: [0, 0.076, 0.147],
-        facing: 'front', shape: 'slab', paint: VISOR_PAINT, over: true,
-      });
-    }
-    const plate: Plate = { spec, hp: ADAPT.visor, mesh, worn: false };
-    e.plates.push(plate);
-    e.armor += plate.hp;
-    registerImpactPlate(mesh, e.plates.length - 1);
+    fitVisor(this.core.w.ctx, e);
   }
+}
+
+const SPECS = new Map<number, PlateSpec>();
+
+/**
+ * Puts the bolt-on visor plate on his face, as the last of his plates (a co-op guest's copy gets it the same way, so the
+ * plate has the same number on every screen). Nothing for a body that has one, or has had it shot off, or has no head.
+ */
+export function fitVisor(ctx: Ctx, e: Enemy): void {
+  if (e.plates.some(p => p.spec.over) || !e.maim.head) return;
+  const mesh = visorMesh(ctx, e.char);
+  if (!mesh) return;
+  const key = Math.round(e.maxHealth);
+  let spec = SPECS.get(key);
+  if (!spec) {
+    SPECS.set(key, spec = {
+      regions: ['head'], bone: B.head, hp: ADAPT.visor / e.maxHealth, size: [0.19, 0.14, 0.035], offset: [0, 0.076, 0.147],
+      facing: 'front', shape: 'slab', paint: VISOR_PAINT, over: true,
+    });
+  }
+  const plate: Plate = { spec, hp: ADAPT.visor, mesh, worn: false };
+  e.plates.push(plate);
+  e.armor += plate.hp;
+  registerImpactPlate(mesh, e.plates.length - 1);
 }
 
 declare module '../../../core/contracts' {
