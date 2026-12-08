@@ -31,8 +31,8 @@ function trooper(yaw = 0): CharacterInstance {
 }
 
 describe('the katana\'s scene contract', () => {
-  it('eight new ids, each a placeholder offered only with the katana', () => {
-    expect(KATANA_IDS).toEqual(['katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin']);
+  it('nine katana ids, each a placeholder offered only with the katana', () => {
+    expect(KATANA_IDS).toEqual(['katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin', 'katanaFace']);
     expect(EXEC_IDS.slice(0, 7)).toEqual(['pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp']);
     for (const id of KATANA_IDS) {
       const s = placeholder(id);

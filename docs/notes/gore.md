@@ -3868,3 +3868,9 @@ Restores directional spiky splatter for every violent impact, eliminates standal
 - **One big irregular glossy death pool:** `PourField.startDeathPool()` / `stepDeathPools()` grows ONE body-aligned (`aspect 1.26–1.44`) multi-lobed (`6`-harmonic + domain-warped) deep dark venous-crimson glossy pool (`fract(aDecal.x) = 0.85`, never ripples, dries naturally once done) under each lying dead body, preserving existing floor splatter around it and merging slow drips into the same pool (`joinR = max(0.55, diameter * 0.65)`). Sized by wound severity (`limb < torso < sever`): torso `27.4 cm @ 5 s`, `57.8 cm @ 15 s`, `90.6 cm @ 30 s`; severed limb `91.8 cm @ 15 s` (vs `12.3 / 18.0 / 18.9 cm` and `15.4 cm` before).
 - **Performance (6 bleeding Troopers over 10 s on Range, 3 standing + 3 dead/dying, 8 active streaming lips, 10 pools):** `PourField.update` avg `0.0302 ms` (`p95 0.10 ms`), zero extra draw calls, zero hot-path allocations, `ctx.time` only.
 
+
+## A head cut half off (`gore/hang.ts`, 2026-12-07)
+
+`Gore.severHanging(char, damage, intact)`: `sever` of the head, then a ball joint to the trunk on the side toward `intact`,
+with a drive that lays the head onto that shoulder (numbers in `HangTuning`; at most 4 at once). Freezes and wakes with its
+body. Used by the katana's face thrust (`docs/notes/executions.md`). Single player only: nothing is sent in co-op.

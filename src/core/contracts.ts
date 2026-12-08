@@ -726,6 +726,13 @@ export interface GoreSystem extends GameSystem {
    * `velocity` is how fast the character was moving, which the limb keeps.
    */
   sever(char: CharacterInstance, region: GoreRegion, damage: DamageInfo, velocity?: THREE.Vector3): SeverResult | null;
+  /**
+   * A head cut half off: severed, but still on by the side of the neck toward `intact` (world), hanging there on its own
+   * physics (gore/hang.ts). Single player only.
+   */
+  severHanging?(char: CharacterInstance, damage: DamageInfo, intact: THREE.Vector3): SeverResult | null;
+  /** Metres between the two sides of a hanging head's neck where it still holds; NaN when none hangs off him. */
+  hangGap?(char: CharacterInstance): number;
   /** Hands the character to physics. The instance stays owned by GoreSystem until it despawns. */
   ragdoll(char: CharacterInstance, options?: RagdollOptions): void;
   /**
