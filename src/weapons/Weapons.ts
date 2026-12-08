@@ -656,6 +656,10 @@ export class Weapons implements WeaponSystem, Guard {
     return this.bladeOut && this.sword.parrying;
   }
 
+  get loading(): boolean {
+    return this.bladeOut && this.sword.loading;
+  }
+
   get dashSlashing(): boolean {
     return this.current === 'sword' && this.sword.dashSlashing;
   }
@@ -1439,7 +1443,7 @@ export class Weapons implements WeaponSystem, Guard {
     if (alive && !this.wasAlive) this.searRedraw(this.current);
     this.wasAlive = alive;
     if (!alive) {
-      if (this.sword.loading) this.sword.cancel();
+      if (this.sword.loading || this.sword.holdingLoadPreview) this.sword.cancel();
       return;
     }
 
@@ -1466,7 +1470,7 @@ export class Weapons implements WeaponSystem, Guard {
     // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
     // fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHold?.locked?.() === true) {
-      if (this.sword.loading) this.sword.cancel();
+      if (this.sword.loading || this.sword.holdingLoadPreview) this.sword.cancel();
       if (this.kneeFlurry.active || this.kneeFlurry.prompting) this.kicker.abortKneeBeat();
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
       return;

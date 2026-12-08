@@ -13,13 +13,21 @@ import { SWORD, type ShapedCharge } from '../data';
 import type { KatanaMove } from './combo';
 
 /** Katana LMB hold threshold (seconds): release under this taps a light slash/stab; holding at/above enters Heavy Load Stance. */
-export const HOLD_THRESHOLD = 0.16;
+export const HOLD_THRESHOLD = 0.12;
 /** Seconds to ramp katana Heavy Load charge from 0 to 1 (scaled faster by `ENERGY.speed` when the energy blade is fitted). */
 export const HEAVY_CHARGE_SECONDS = 0.50;
 /** Katana RMB hold threshold (seconds): release under this stays a Quick Perfect Parry; holding at/above enters Guard + Instinct. */
 export const GUARD_HOLD_THRESHOLD = 0.14;
 /** Duration (seconds) of the katana's quick-parry check viewmodel animation (`parryWhiff`). */
 export const PARRY_WHIFF_SECONDS = 0.22;
+/** Katana early-chain recovery cancel share for light slashes & light stabs (matches `SWORD.liveFraction = 0.65`). */
+export const KATANA_CHAIN_CANCEL = 0.65;
+/** Katana early-chain recovery cancel share for directional heavy swings after impact + stop shudder. */
+export const KATANA_HEAVY_CANCEL = 0.62;
+/** Katana early-chain recovery cancel share for combo specials (`cleave`, `tornado`, `wave`; never `flurry`). */
+export const KATANA_SPECIAL_CANCEL = 0.72;
+/** Katana post-hit recovery cancel share into instant RMB quick-parry or Guard. */
+export const KATANA_PARRY_CANCEL = 0.45;
 
 /**
  * `?blade=old` puts the katana back as it was before reach was measured: a 5 m cone of 120 degrees from the eye, a lunge

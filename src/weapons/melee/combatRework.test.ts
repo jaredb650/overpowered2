@@ -28,7 +28,11 @@ import {
   HEAVY_CHARGE_SECONDS,
   HOLD_THRESHOLD,
   KATANA,
+  KATANA_CHAIN_CANCEL,
+  KATANA_HEAVY_CANCEL,
   KATANA_PARRY,
+  KATANA_PARRY_CANCEL,
+  KATANA_SPECIAL_CANCEL,
   MELEE,
   PARRY_WHIFF_SECONDS,
 } from './data';
@@ -384,11 +388,15 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
     r.input.simulate('left', true);
     r.input.simulate('fire', true);
     r.run(HOLD_THRESHOLD * 0.4);
-    expect(rec.loads).toEqual([]);
+    // Frame-0 anticipation previews 'left' immediately, while Heavy Load & charge have not committed yet.
+    expect(rec.loads).toEqual(['left']);
+    expect(r.weapons.loading).toBe(false);
+    expect(rec.charges).toEqual([]);
 
     r.input.simulate('left', false);
     r.input.simulate('forward', true);
     r.run(HOLD_THRESHOLD + 0.05);
+    expect(r.weapons.loading).toBe(true);
     expect(rec.loads).toEqual(['left']);
 
     r.input.simulate('fire', false);
@@ -687,3 +695,245 @@ describe('Standing Grounded Kicks (F): instant Sparta kick and roundhouses on pr
     }
   });
 });
+
+// =================================================================================================
+// D. Katana Smoothness Upgrades: Frame-0 Anticipation, Early Recovery Chaining & Post-Hit RMB Cancel
+// =================================================================================================
+
+describe('Katana Smoothness: frame-0 anticipation, early recovery chaining, and post-hit RMB parry/guard cancel', () => {
+  const incoming = new THREE.Vector3(0, 0, 1);
+
+  it('frame-0 LMB press previews viewmodel.load(dir) while loading=false; tap fires light cleanly, hold commits loading without re-calling load, and RMB cancel clears load(null)', () => {
+    // 1. Tap < HOLD_THRESHOLD: frame-0 calls load(dir) with loading=false, release fires light slash directly.
+    setupWeapon('sword');
+    r.input.simulate('right', true);
+    r.input.simulate('fire', true);
+    r.run(1 / FPS, FPS);
+    expect(rec.loads).toEqual(['right']);
+    expect(r.weapons.loading).toBe(false);
+    expect(rec.charges).toEqual([]);
+    r.input.simulate('fire', false);
+    r.run(1 / FPS, FPS);
+    r.input.simulate('right', false);
+    expect(rec.swings.map(s => s.move)).toEqual(['light1']);
+    expect(rec.loads).toEqual(['right']); // swing clears load on the rig; no extra load(null) hitch
+    expect(r.weapons.loading).toBe(false);
+
+    // 2. S + tap < HOLD_THRESHOLD: frame-0 previews 'thrust', release fires stab1 cleanly.
+    setupWeapon('sword');
+    r.input.simulate('back', true);
+    r.input.simulate('fire', true);
+    r.run(1 / FPS, FPS);
+    expect(rec.loads).toEqual(['thrust']);
+    expect(r.weapons.loading).toBe(false);
+    r.input.simulate('fire', false);
+    r.run(1 / FPS, FPS);
+    r.input.simulate('back', false);
+    expect(rec.swings.map(s => s.move)).toEqual(['stab1']);
+    expect(r.weapons.loading).toBe(false);
+
+    // 3. Hold >= HOLD_THRESHOLD: seamlessly commits loading=true without re-calling viewmodel.load with a different dir.
+    setupWeapon('sword');
+    r.input.simulate('forward', true);
+    r.input.simulate('fire', true);
+    r.run(1 / FPS, FPS);
+    expect(rec.loads).toEqual(['overhead']);
+    expect(r.weapons.loading).toBe(false);
+    r.input.simulate('forward', false);
+    r.input.simulate('left', true);
+    r.run(HOLD_THRESHOLD + 0.04, FPS);
+    expect(r.weapons.loading).toBe(true);
+    expect(rec.loads).toEqual(['overhead']);
+    expect(rec.charges.length).toBeGreaterThan(0);
+    r.input.simulate('left', false);
+    r.input.simulate('fire', false);
+    r.run(1 / FPS, FPS);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+
+    // 4. RMB cancel before HOLD_THRESHOLD clears load(null) so blade never sticks in load.
+    setupWeapon('sword');
+    r.input.simulate('fire', true);
+    r.run(2 / FPS, FPS);
+    expect(rec.loads).toEqual(['up']);
+    expect(r.weapons.loading).toBe(false);
+    r.input.simulate('aim', true);
+    r.run(1 / FPS, FPS);
+    expect(rec.loads).toEqual(['up', null]);
+    expect(r.weapons.loading).toBe(false);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+    r.input.simulate('aim', false);
+    r.input.simulate('fire', false);
+    r.run(0.25, FPS);
+    expect(rec.swings.filter(s => s.move.startsWith('light') || s.move.startsWith('heavy'))).toHaveLength(0);
+  });
+
+  it('early recovery chaining fires buffered light taps at ~KATANA_CHAIN_CANCEL / KATANA_HEAVY_CANCEL and transitions held LMB into load strictly before 100% swing length', () => {
+    // 1. Light1 -> buffered Light2 chains right at KATANA_CHAIN_CANCEL (strictly before 100% of light1.seconds).
+    setupWeapon('sword');
+    const light1Len = MELEE.sword.chain[0]!.seconds;
+    tapLmb(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['light1']);
+    // Buffer a second light tap early in light1.
+    r.run(0.05, FPS);
+    tapLmb(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['light1']);
+    // Advance frame-by-frame until light2 fires and measure elapsed time since light1 started.
+    let elapsedLight = 0.05 + 2 / FPS;
+    while (rec.swings.length < 2 && elapsedLight < light1Len + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedLight += 1 / FPS;
+    }
+    expect(rec.swings.map(s => s.move)).toEqual(['light1', 'light2']);
+    expect(elapsedLight).toBeGreaterThanOrEqual(light1Len * KATANA_CHAIN_CANCEL - 1 / FPS);
+    expect(elapsedLight).toBeLessThan(light1Len * 0.85);
+
+    // 2. HeavyOverhead -> buffered light1 chains right at KATANA_HEAVY_CANCEL (strictly before 100% of heavyOverhead.seconds).
+    setupWeapon('sword');
+    const heavyLen = KATANA.heavies.overhead.seconds;
+    holdAndReleaseHeavy('forward', 0);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    // Wait past impact, then buffer a light tap well before KATANA_HEAVY_CANCEL.
+    r.run(0.20, FPS);
+    tapLmb(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    let elapsedHeavy = 0.20 + 2 / FPS;
+    while (rec.swings.length < 2 && elapsedHeavy < heavyLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedHeavy += 1 / FPS;
+    }
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead', 'light1']);
+    expect(elapsedHeavy).toBeGreaterThanOrEqual(heavyLen * KATANA_HEAVY_CANCEL - 1 / FPS);
+    expect(elapsedHeavy).toBeLessThan(heavyLen * 0.80);
+
+    // 3. Holding LMB during a heavy swing transitions directly into Heavy Load at KATANA_HEAVY_CANCEL (before 100%).
+    setupWeapon('sword');
+    holdAndReleaseHeavy('forward', 0);
+    clearRec();
+    r.run(0.18, FPS);
+    r.input.simulate('left', true);
+    r.input.simulate('fire', true);
+    let elapsedToLoad = 0.18;
+    while (!r.weapons.loading && elapsedToLoad < heavyLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedToLoad += 1 / FPS;
+    }
+    expect(r.weapons.loading).toBe(true);
+    expect(rec.loads).toEqual(['left']);
+    expect(elapsedToLoad).toBeGreaterThanOrEqual(heavyLen * KATANA_HEAVY_CANCEL - 1 / FPS);
+    expect(elapsedToLoad).toBeLessThan(heavyLen * 0.80);
+    r.input.simulate('fire', false);
+    r.input.simulate('left', false);
+
+    // 4. Combo special (cleave) early-chains at ~KATANA_SPECIAL_CANCEL (before 100%).
+    setupWeapon('sword');
+    tapLmb(false);
+    r.run(0.28, FPS);
+    tapLmb(false);
+    r.run(0.30, FPS);
+    tapLmb(true);
+    expect(rec.swings.at(-1)!.move).toBe('cleave');
+    const cleaveLen = KATANA.moves.cleave.swing.seconds;
+    const countAtCleave = rec.swings.length;
+    r.run(0.22, FPS);
+    tapLmb(false);
+    let elapsedCleave = 0.22 + 2 / FPS;
+    while (rec.swings.length === countAtCleave && elapsedCleave < cleaveLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedCleave += 1 / FPS;
+    }
+    expect(rec.swings.at(-1)!.move).toBe('light1');
+    expect(elapsedCleave).toBeGreaterThanOrEqual(cleaveLen * KATANA_SPECIAL_CANCEL - 1 / FPS);
+    expect(elapsedCleave).toBeLessThan(cleaveLen * 0.90);
+
+    // 5. Buried heavyThrust waits until blade pull-out (sinkHold = 400/620) before early-chaining so burial isn't skipped.
+    setupWeapon('sword');
+    ahead(1.8, 0, 1000);
+    const thrustLen = KATANA.heavies.thrust.seconds;
+    const thrustHold = KATANA.heavies.thrust.sinkHold!;
+    holdAndReleaseHeavy('back', 0);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyThrust']);
+    r.run(0.20, FPS);
+    tapLmb(false);
+    let elapsedThrust = 0.20 + 2 / FPS;
+    while (rec.swings.length < 2 && elapsedThrust < thrustLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedThrust += 1 / FPS;
+    }
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyThrust', 'light1']);
+    expect(Math.max(...rec.sinks)).toBeCloseTo(STAB_SINK.hit, 5);
+    expect(elapsedThrust).toBeGreaterThanOrEqual(thrustLen * thrustHold - 1 / FPS);
+    expect(elapsedThrust).toBeLessThan(thrustLen * 0.85);
+
+    // 6. Flurry is never early-cancelled by buffered taps or RMB.
+    setupWeapon('sword');
+    tapLmb(false);
+    r.run(0.28, FPS);
+    tapLmb(true);
+    r.run(0.28, FPS);
+    tapLmb(true);
+    expect(rec.swings.at(-1)!.move).toBe('flurry');
+    const flurryLen = KATANA.moves.flurry.swing.seconds;
+    const countAtFlurry = rec.swings.length;
+    r.run(0.10, FPS);
+    tapLmb(false);
+    let elapsedFlurry = 0.10 + 2 / FPS;
+    while (rec.swings.length === countAtFlurry && elapsedFlurry < flurryLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedFlurry += 1 / FPS;
+    }
+    expect(rec.swings.at(-1)!.move).toBe('light1');
+    expect(elapsedFlurry).toBeGreaterThanOrEqual(flurryLen - 1 / FPS);
+  });
+
+  it('instant post-hit RMB parry/guard cancel interrupts light and heavy swing recovery strictly before swing length', () => {
+    // 1. Light slash -> RMB press at KATANA_PARRY_CANCEL cancels recovery immediately into quick-parry.
+    setupWeapon('sword');
+    const light1Len = MELEE.sword.chain[0]!.seconds;
+    tapLmb(false);
+    expect(rec.swings.map(s => s.move)).toEqual(['light1']);
+    const lightParryAt = light1Len * KATANA_PARRY_CANCEL;
+    r.run(lightParryAt + 0.01, FPS);
+    r.input.simulate('aim', true);
+    r.run(1 / FPS, FPS);
+    expect(lightParryAt + 0.01 + 1 / FPS).toBeLessThan(light1Len);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+    expect(rec.swings.map(s => s.move)).toEqual(['light1', 'parryWhiff']);
+    r.input.simulate('aim', false);
+
+    // 2. Heavy overhead -> RMB press after impact + 0.14 / KATANA_PARRY_CANCEL cancels recovery immediately into quick-parry.
+    setupWeapon('sword');
+    const heavyLen = KATANA.heavies.overhead.seconds;
+    const heavyImpact = KATANA.heavies.overhead.impact ?? 0;
+    const heavyParryAt = Math.max(heavyImpact + 0.14, KATANA_PARRY_CANCEL) * heavyLen;
+    holdAndReleaseHeavy('forward', 0);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    r.run(heavyParryAt + 0.01, FPS);
+    r.input.simulate('aim', true);
+    r.run(1 / FPS, FPS);
+    expect(heavyParryAt + 0.01 + 1 / FPS).toBeLessThan(heavyLen);
+    expect(r.weapons.guarding).toBe(false);
+    expect(r.weapons.guard(incoming)).toBe('parry');
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead', 'parryWhiff']);
+    r.input.simulate('aim', false);
+
+    // 3. Holding RMB during a heavy swing cancels straight into Guard + Instinct strictly before length.
+    setupWeapon('sword');
+    holdAndReleaseHeavy('forward', 0);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead']);
+    // Start holding RMB during windup so aimHoldTime >= GUARD_HOLD_THRESHOLD by the time parryAt arrives.
+    r.run(0.08, FPS);
+    r.input.simulate('aim', true);
+    let elapsedGuard = 0.08;
+    while (!r.weapons.guarding && elapsedGuard < heavyLen + 0.05) {
+      r.run(1 / FPS, FPS);
+      elapsedGuard += 1 / FPS;
+    }
+    expect(r.weapons.guarding).toBe(true);
+    expect(elapsedGuard).toBeGreaterThanOrEqual(heavyParryAt - 1 / FPS);
+    expect(elapsedGuard).toBeLessThan(heavyLen * 0.75);
+    expect(rec.swings.map(s => s.move)).toEqual(['heavyOverhead', 'windup']);
+    r.input.simulate('aim', false);
+  });
+});
+

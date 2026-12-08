@@ -25,8 +25,9 @@ import { SWORD, WEAPONS } from '../data';
 import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import {
-  BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA, MELEE,
-  PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
+  BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA,
+  KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, MELEE, PARRY_WHIFF_SECONDS,
+  REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
@@ -147,6 +148,8 @@ export class Melee {
   private fireHoldTime = 0;
   private fireHoldBack = false;
   private fireHoldDir: SwordLoad = 'up';
+  /** True while frame-0 anticipation load pose is previewing on the viewmodel before `HOLD_THRESHOLD` commits Heavy Load. */
+  private fireHoldPreview = false;
   /** Katana explicit light tap buffered while a previous swing or Knee Flurry draw is finishing. */
   private bufferedTap: 'slash' | 'stab' | null = null;
   /** Active katana Heavy Load Stance direction & 0..1 charge ramp. */
@@ -328,6 +331,11 @@ export class Melee {
     return this.state === 'load';
   }
 
+  /** True while previewing frame-0 load anticipation before `HOLD_THRESHOLD` commits Heavy Load. */
+  get holdingLoadPreview(): boolean {
+    return this.fireHoldPreview;
+  }
+
   /** True when the katana is drawn out of its sheath (or holding another melee weapon). */
   get isKatanaDrawn(): boolean {
     return !this.katana || this.sheath.isDrawn;
@@ -411,6 +419,7 @@ export class Melee {
     } else if (this.state === 'guard') {
       this.ctx.viewmodel.setCharge(0);
     }
+    this.clearFireHold(true);
     this.parry.dropGuard();
     this.hold.drop();
     this.unsink();
@@ -419,10 +428,6 @@ export class Melee {
     this.fireBuffer = this.aimBuffer = 0;
     this.next = 0;
     this.stabNext = 0;
-    this.fireHeld = false;
-    this.fireHoldTime = 0;
-    this.fireHoldBack = false;
-    this.fireHoldDir = 'up';
     this.bufferedTap = null;
     this.loadCharge = 0;
     this.aimHeld = false;
@@ -644,6 +649,7 @@ export class Melee {
     const aimDown = input.isDown('aim');
     if (this.sheath.ownsViewmodel) {
       if (this.state === 'load') this.cancelLoad();
+      this.clearFireHold(true);
       if (this.flurryOn && firePressed) this.bufferedTap = 'slash';
       // Track RMB held continuously across a draw so holding RMB from sheathed raises guard cleanly once drawn.
       if (aimDown) {
@@ -670,10 +676,7 @@ export class Melee {
         }
         // RMB: quick-tap perfect parry (zero lag, immediate CHECK pose) vs held Guard + Instinct (never stabs).
         if (aimPressed) {
-          this.fireHeld = false;
-          this.fireHoldTime = 0;
-          this.fireHoldBack = false;
-          this.fireHoldDir = 'up';
+          this.clearFireHold(true);
           this.startQuickParry();
           this.aimHeld = aimDown;
           this.aimHoldTime = 0;
@@ -689,10 +692,7 @@ export class Melee {
           if (this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
             this.aimHeld = false;
             this.aimHoldTime = 0;
-            this.fireHeld = false;
-            this.fireHoldTime = 0;
-            this.fireHoldBack = false;
-            this.fireHoldDir = 'up';
+            this.clearFireHold(true);
             this.startGuard();
             break;
           }
@@ -705,6 +705,7 @@ export class Melee {
         if (firePressed) {
           if (!fireDown) {
             // Single-frame synthetic tap (pressed && !isDown).
+            this.clearFireHold(false);
             if (backDown) this.startLightStab();
             else this.startLight();
           } else {
@@ -712,25 +713,23 @@ export class Melee {
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
             this.fireHoldDir = this.readLoadDir();
+            // Frame-0 anticipation: start moving the blade immediately without committing Heavy Load or charge yet.
+            this.fireHoldPreview = true;
+            this.ctx.viewmodel.load?.(this.fireHoldDir);
           }
         } else if (this.fireHeld) {
           if (!fireDown) {
             const useStab = backDown || (this.fireHoldTime <= 0.04 && this.fireHoldBack);
-            this.fireHeld = false;
-            this.fireHoldTime = 0;
-            this.fireHoldBack = false;
-            this.fireHoldDir = 'up';
+            this.clearFireHold(false);
             if (useStab) this.startLightStab();
             else this.startLight();
           } else {
             this.fireHoldTime += dt;
             if (this.fireHoldTime >= HOLD_THRESHOLD) {
               const dir = this.fireHoldDir;
-              this.fireHeld = false;
-              this.fireHoldTime = 0;
-              this.fireHoldBack = false;
-              this.fireHoldDir = 'up';
-              this.startLoad(dir);
+              const previewed = this.fireHoldPreview;
+              this.clearFireHold(false);
+              this.startLoad(dir, previewed);
             }
           }
         }
@@ -771,6 +770,7 @@ export class Melee {
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
             this.fireHoldDir = this.readLoadDir();
+            this.fireHoldPreview = false;
           }
         } else if (this.fireHeld) {
           if (!fireDown) {
@@ -778,10 +778,7 @@ export class Melee {
               const useStab = backDown || (this.fireHoldTime <= 0.04 && this.fireHoldBack);
               this.bufferedTap = useStab ? 'stab' : 'slash';
             }
-            this.fireHeld = false;
-            this.fireHoldTime = 0;
-            this.fireHoldBack = false;
-            this.fireHoldDir = 'up';
+            this.clearFireHold(false);
           } else {
             this.fireHoldTime += dt;
           }
@@ -801,34 +798,98 @@ export class Melee {
         if (this.special === 'flurry') this.jabs();
         this.landSwing();
         this.driveSink();
-        if (this.timer >= this.length) {
-          this.special = null;
-          // The hands are back however the drag went: a stab still in a body comes out now.
-          if (this.sunk.stab && !this.sunk.out) this.pullOut();
-          if (this.fl.stuck && !this.fl.out) this.flurryPull();
-          this.hold.drop();
-          this.unsink();
-          if (this.bufferedTap !== null) {
-            const tap = this.bufferedTap;
-            this.bufferedTap = null;
-            if (tap === 'stab') this.startLightStab();
-            else this.startLight();
-          } else if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
-            const dir = this.fireHoldDir;
-            this.fireHeld = false;
-            this.fireHoldTime = 0;
-            this.fireHoldBack = false;
-            this.fireHoldDir = 'up';
-            this.startLoad(dir);
-          } else if (this.aimHeld && aimDown && this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
-            this.aimHeld = false;
-            this.aimHoldTime = 0;
-            this.startGuard();
-          } else if (this.aimHeld && aimDown) {
-            this.state = 'idle';
-            this.startQuickParry();
-          } else {
-            this.state = 'idle';
+
+        if (this.timer < this.length) {
+          // Katana post-hit recovery cancels: never early-cancel flurry, and never skip a buried stab's pull-out read.
+          const buriedStab = this.sunk.stab && !this.sunk.out;
+          const recoveryOk = this.katana && this.landed && this.special !== 'flurry' && !buriedStab;
+          if (recoveryOk) {
+            const parryAt = Math.max((this.swing.impact ?? 0) + 0.14, KATANA_PARRY_CANCEL);
+            if (this.p >= parryAt) {
+              if (aimPressed) {
+                this.finishSwingState();
+                this.bufferedTap = null;
+                this.clearFireHold(true);
+                this.state = 'idle';
+                this.aimHeld = aimDown;
+                this.aimHoldTime = 0;
+                this.startQuickParry();
+                break;
+              }
+              if (this.aimHeld && aimDown) {
+                this.finishSwingState();
+                this.bufferedTap = null;
+                this.clearFireHold(true);
+                if (this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
+                  this.aimHeld = false;
+                  this.aimHoldTime = 0;
+                  this.startGuard();
+                } else {
+                  this.state = 'idle';
+                  this.startQuickParry();
+                }
+                break;
+              }
+            }
+            const chainAt = this.special === 'heavy' || this.swing.move === 'heavyThrust'
+              ? KATANA_HEAVY_CANCEL
+              : this.special === 'cleave' || this.special === 'tornado' || this.special === 'wave'
+                ? KATANA_SPECIAL_CANCEL
+                : KATANA_CHAIN_CANCEL;
+            if (this.p >= chainAt) {
+              if (this.bufferedTap !== null) {
+                this.finishSwingState();
+                const tap = this.bufferedTap;
+                this.bufferedTap = null;
+                if (tap === 'stab') this.startLightStab();
+                else this.startLight();
+                break;
+              }
+              if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
+                this.finishSwingState();
+                const dir = this.fireHoldDir;
+                this.clearFireHold(false);
+                this.startLoad(dir);
+                break;
+              }
+            }
+          }
+          break;
+        }
+
+        this.finishSwingState();
+        if (aimPressed) {
+          this.bufferedTap = null;
+          this.clearFireHold(true);
+          this.state = 'idle';
+          this.aimHeld = aimDown;
+          this.aimHoldTime = 0;
+          this.startQuickParry();
+        } else if (this.aimHeld && aimDown && this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
+          this.bufferedTap = null;
+          this.clearFireHold(true);
+          this.aimHeld = false;
+          this.aimHoldTime = 0;
+          this.startGuard();
+        } else if (this.aimHeld && aimDown) {
+          this.bufferedTap = null;
+          this.clearFireHold(true);
+          this.state = 'idle';
+          this.startQuickParry();
+        } else if (this.bufferedTap !== null) {
+          const tap = this.bufferedTap;
+          this.bufferedTap = null;
+          if (tap === 'stab') this.startLightStab();
+          else this.startLight();
+        } else if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
+          const dir = this.fireHoldDir;
+          this.clearFireHold(false);
+          this.startLoad(dir);
+        } else {
+          this.state = 'idle';
+          if (this.fireHeld && fireDown && !this.fireHoldPreview) {
+            this.fireHoldPreview = true;
+            this.ctx.viewmodel.load?.(this.fireHoldDir);
           }
         }
         break;
@@ -848,6 +909,8 @@ export class Melee {
               this.fireHoldTime = 0;
               this.fireHoldBack = backDown;
               this.fireHoldDir = this.readLoadDir();
+              this.fireHoldPreview = true;
+              this.ctx.viewmodel.load?.(this.fireHoldDir);
             }
           }
         } else if (firePressed) {
@@ -860,6 +923,28 @@ export class Melee {
     if (this.bufferedTap !== null || this.state === 'load' || (this.state === 'swing' && !this.swing.thrust && !this.landed)) {
       this.ctx.gore.extendHeldSlices?.(this.ctx.player.eye, this.swing.reach + 1.4);
     }
+  }
+
+  /** Clears katana LMB hold tracking; optionally drops any pre-threshold load anticipation pose on the viewmodel. */
+  private clearFireHold(clearPreview = true): void {
+    this.fireHeld = false;
+    this.fireHoldTime = 0;
+    this.fireHoldBack = false;
+    this.fireHoldDir = 'up';
+    if (clearPreview && this.state !== 'load' && this.fireHoldPreview) {
+      this.ctx.viewmodel.load?.(null);
+    }
+    this.fireHoldPreview = false;
+  }
+
+  /** End-of-swing cleanup shared by natural completion, early recovery chaining, and post-hit RMB parry/guard cancel. */
+  private finishSwingState(): void {
+    this.special = null;
+    // The hands are back however the drag went: a stab still in a body comes out now.
+    if (this.sunk.stab && !this.sunk.out) this.pullOut();
+    if (this.fl.stuck && !this.fl.out) this.flurryPull();
+    this.hold.drop();
+    this.unsink();
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1188,7 +1273,7 @@ export class Melee {
   }
 
   /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; locks `loadDir` to `dir`, clears any light combo/buffer and begins charge ramp. */
-  private startLoad(dir: SwordLoad): void {
+  private startLoad(dir: SwordLoad, previewed = false): void {
     this.next = 0;
     this.stabNext = 0;
     this.combo = '';
@@ -1197,7 +1282,10 @@ export class Melee {
     this.loadDir = dir;
     this.loadCharge = 0;
     this.beginAttack('load', 0);
-    this.ctx.viewmodel.load?.(this.loadDir);
+    const a = this.ctx.viewmodel.a;
+    if (!previewed || (a && a.swing !== 'load')) {
+      this.ctx.viewmodel.load?.(this.loadDir);
+    }
     this.ctx.viewmodel.setCharge(0);
   }
 
@@ -2422,14 +2510,11 @@ export class Melee {
       case 'startFlick':
         if (this.state === 'load') this.cancelLoad();
         else if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.clearFireHold(true);
         this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
-        this.fireHeld = false;
-        this.fireHoldTime = 0;
-        this.fireHoldBack = false;
-        this.fireHoldDir = 'up';
         this.bufferedTap = null;
         this.aimHeld = false;
         this.aimHoldTime = 0;
@@ -2453,14 +2538,11 @@ export class Melee {
       case 'startSheath':
         if (this.state === 'load') this.cancelLoad();
         else if (this.state === 'guard') c.viewmodel.setCharge(0);
+        this.clearFireHold(true);
         this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
-        this.fireHeld = false;
-        this.fireHoldTime = 0;
-        this.fireHoldBack = false;
-        this.fireHoldDir = 'up';
         this.bufferedTap = null;
         this.aimHeld = false;
         this.aimHoldTime = 0;
