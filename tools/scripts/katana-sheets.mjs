@@ -39,10 +39,27 @@ const MOVES = {
   light2: [0.3, 70 / 300],
   light3: [0.35, 100 / 350],
   stab: [0.4, 80 / 400],
+  stab1: [0.22, 60 / 220],
+  stab2: [0.24, 64 / 240],
+  stab3: [0.3, 84 / 300],
   cleave: [0.5, 0.36],
   spin: [0.5, 60 / 500],
   wave: [0.42, 0.4],
   flurry: [0.55, 0],
+  heavyUp: [0.52, 135 / 520],
+  heavyOverhead: [0.6, 160 / 600],
+  heavyLeft: [0.56, 150 / 560],
+  heavyRight: [0.56, 150 / 560],
+  heavyThrust: [0.62, 150 / 620],
+  parryWhiff: [0.22, 0],
+};
+
+const HEAVY_LOAD = {
+  heavyUp: 'up',
+  heavyOverhead: 'overhead',
+  heavyLeft: 'left',
+  heavyRight: 'right',
+  heavyThrust: 'thrust',
 };
 
 /** One entry: [seconds after the trigger, what, ...args]. */
@@ -59,6 +76,41 @@ function schedule() {
     move(0.1, 'light1');
     move(0.35, 'light2');
     move(0.65, 'light3');
+  } else if (KAT === 'stabs') {
+    move(0.10, 'stab1');
+    move(0.32, 'stab2');
+    move(0.56, 'stab3');
+    move(0.90, 'stab1');
+    move(1.12, 'stab2');
+  } else if (HEAVY_LOAD[KAT]) {
+    q.push([0.10, 'load', HEAVY_LOAD[KAT]]);
+    q.push([0.80, 'charge', 1]);
+    q.push([1.30, 'charge', 0]);
+    move(1.30, KAT);
+  } else if (KAT === 'heavy-quick') {
+    q.push([0.10, 'load', 'right']);
+    move(0.18, 'heavyRight');
+  } else if (KAT === 'heavy-switch') {
+    q.push([0.10, 'load', 'right']);
+    q.push([0.50, 'load', 'left']);
+    q.push([0.90, 'load', 'overhead']);
+    move(1.30, 'heavyOverhead');
+  } else if (KAT === 'heavy-cancel') {
+    q.push([0.10, 'load', 'up']);
+    q.push([0.70, 'load', null]);
+  } else if (KAT === 'heavy-noload') {
+    move(0.10, 'heavyRight');
+  } else if (KAT === 'parry-hit') {
+    q.push([0.10, 'swing', 'parryWhiff', 0.22, 0]);
+    deflect(0.15, 0.02, 0.05, true);
+    deflect(0.27, -0.02, 0.04, true);
+  } else if (KAT === 'parry-whiff') {
+    q.push([0.10, 'swing', 'parryWhiff', 0.22, 0]);
+  } else if (KAT === 'parry') {
+    q.push([0.10, 'swing', 'parryWhiff', 0.22, 0]);
+    deflect(0.15, 0.02, 0.05, true);
+    deflect(0.27, -0.02, 0.04, true);
+    q.push([1.10, 'swing', 'parryWhiff', 0.22, 0]);
   } else if (KAT === 'combo-cleave') {
     move(0.1, 'light1'); move(0.35, 'light2'); move(0.65, 'cleave');
   } else if (KAT === 'combo-spin') {
@@ -110,14 +162,18 @@ function schedule() {
 
 export default async function katanaSheets(page) {
   const q = schedule();
-  return page.evaluate(async ({ q, energy, log, bury, poses }) => {
+  return page.evaluate(async ({ q, energy, log, bury, buryKind, poses }) => {
     const v = window.__vm;
     const probe = poses ? (await import('/src/weapons/viewmodels/models/swordClip.ts')).clipProbe : null;
     // The clip's own module (the page's copy), for its time inside a move and the cuts' planes and beats.
-    const clipMod = log ? await import('/src/weapons/viewmodels/models/swordClip.ts') : null;
-    if (clipMod?.KATANA_BEATS) {
-      for (const [m, b] of Object.entries(clipMod.KATANA_BEATS)) console.error(`[kat] beats ${m} ${[b.load, b.hit, b.stop, b.settle, b.set].map(x => x.toFixed(4)).join(' ')} n ${clipMod.KATANA_CUTS[m].n.map(x => x.toFixed(4)).join(' ')}`);
+    const clipMod = log || bury ? await import('/src/weapons/viewmodels/models/swordClip.ts') : null;
+    const guardMod = log ? await import('/src/weapons/viewmodels/models/swordGuard.ts') : null;
+    if (log && clipMod?.KATANA_BEATS) {
+      for (const [m, b] of Object.entries(clipMod.KATANA_BEATS)) console.error(`[kat] beats ${m} ${[b.load, b.hit, b.stop, b.settle, b.set].map(x => x.toFixed(4)).join(' ')} n ${clipMod.KATANA_CUTS[m].n.map(x => x.toFixed(4)).join(' ')} p ${clipMod.KATANA_CUTS[m].pivot.map(x => x.toFixed(4)).join(' ')}`);
       if (clipMod.STAB) console.error(`[kat] stab ${JSON.stringify(clipMod.STAB)}`);
+      if (clipMod.THRUSTS) {
+        for (const [m, th] of Object.entries(clipMod.THRUSTS)) console.error(`[kat] thrust ${m} ${JSON.stringify(th)}`);
+      }
     }
     const r = v.rig;
     const a = r.a;
@@ -133,9 +189,13 @@ export default async function katanaSheets(page) {
         kat.calls.push([+t.toFixed(3), what, ...args]);
         if (what === 'swing') {
           // Before the hooks there was no impact argument; the extra one is ignored there.
-          if (args[0] === 'stab') kat.stab = { t, len: args[1] };
+          if (args[0] === 'stab' || args[0] === 'stab1' || args[0] === 'stab2' || args[0] === 'stab3' || args[0] === 'heavyThrust') {
+            kat.stab = { move: args[0], t, len: args[1] };
+          }
           if (args[0] === 'windup' || args[0] === 'block') r.swing(args[0], args[1]);
           else r.swing(args[0], args[1], args[2]);
+        } else if (what === 'load') {
+          r.load?.(args[0]);
         } else if (what === 'charge') r.setCharge(args[0]);
         else if (what === 'contact') {
           r.contact?.(args[0]);
@@ -150,18 +210,31 @@ export default async function katanaSheets(page) {
           } else r.swing('block', 0.16);
         }
       }
-      const before = a.swing && a.swing !== 'windup' && a.swingP < 1 ? a.swing : null;
+      const before = a.swing && a.swing !== 'windup' && a.swing !== 'load' && a.swingP < 1 ? a.swing : null;
       if (bury && kat.stab) {
-        // As Melee does it (melee/stabSink.ts, stabSinkDepth), before the rig updates: by the move's own time since the
-        // click, in over 0.12 of the move from the contact (fast, slowing), held to 0.825, out by 0.935 (slow, yanked, settling).
         const s = (t - kat.stab.t) / kat.stab.len;
         const at = kat.stab.hit === undefined ? 2 : (kat.stab.hit - kat.stab.t) / kat.stab.len;
-        if (s < at || s > 1) r.setSink(0);
-        else {
-          const going = Math.min(1, (s - at) / 0.12);
-          const hold = Math.max(0.825, at + 0.12);
-          const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / (0.935 - hold));
-          r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
+        if (kat.stab.move === 'stab') {
+          // As Melee does it (melee/stabSink.ts, stabSinkDepth), before the rig updates: by the move's own time since the
+          // click, in over 0.12 of the move from the contact (fast, slowing), held to 0.825, out by 0.935 (slow, yanked, settling).
+          if (s < at || s > 1) r.setSink(0);
+          else {
+            const going = Math.min(1, (s - at) / 0.12);
+            const hold = Math.max(0.825, at + 0.12);
+            const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / (0.935 - hold));
+            r.setSink(bury * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
+          }
+        } else if (clipMod?.THRUSTS?.[kat.stab.move]) {
+          const S = clipMod.THRUSTS[kat.stab.move];
+          const depth = buryKind === 'kill' ? Math.min(0.75, S.full + 0.1) : S.full;
+          if (s < at || s > 1) r.setSink(0);
+          else {
+            const driveDur = Math.max(0.04, S.in - S.hit);
+            const going = Math.min(1, (s - at) / driveDur);
+            const hold = Math.max(S.hold, at + driveDur);
+            const left = s <= hold ? 1 : Math.max(0, 1 - (s - hold) / Math.max(0.02, S.out - hold));
+            r.setSink(depth * (1 - (1 - going) ** 2) * (left * left * (3 - 2 * left)));
+          }
         }
       }
       update();
@@ -173,10 +246,13 @@ export default async function katanaSheets(page) {
       if (log) {
         const g = r.gun;
         const f = x => x.toFixed(5);
-        console.error(`[kat] pose ${(v.ctx.time.elapsed - t0).toFixed(4)} ${a.swing ?? '-'} ${f(a.swingP)} ${f(clipMod?.clipTime?.t ?? -1)} ${a.contact >= 0 ? f(a.contact) : -1} ${f(a.sink)} ${f(g.position.x)} ${f(g.position.y)} ${f(g.position.z)} ${f(g.quaternion.x)} ${f(g.quaternion.y)} ${f(g.quaternion.z)} ${f(g.quaternion.w)}`);
+        const ld = a.load ?? '-';
+        const gid = guardMod?.getActiveGuardId?.() ?? 'home';
+        const gh = guardMod?.isGuardHolding?.() ? 1 : 0;
+        console.error(`[kat] pose ${(v.ctx.time.elapsed - t0).toFixed(4)} ${a.swing ?? '-'} ${f(a.swingP)} ${f(clipMod?.clipTime?.t ?? -1)} ${a.contact >= 0 ? f(a.contact) : -1} ${f(a.sink)} ${f(g.position.x)} ${f(g.position.y)} ${f(g.position.z)} ${f(g.quaternion.x)} ${f(g.quaternion.y)} ${f(g.quaternion.z)} ${f(g.quaternion.w)} ${ld} ${gid} ${gh}`);
       }
       if (log && a.contact >= 0 && a.contact < 0.1) console.error(`[kat] t=${(v.ctx.time.elapsed - t0).toFixed(3)} contact ${a.contactKind} +${(a.contact * 1000).toFixed(0)} ms swingP=${a.swingP.toFixed(3)}`);
     };
     return { scene: q.map(e => e.slice()), energy };
-  }, { q, energy: ENERGY, log: LOG, bury: BURY, poses: POSES });
+  }, { q, energy: ENERGY, log: LOG, bury: BURY, buryKind: process.env.KAT_BURY ?? '', poses: POSES });
 }
