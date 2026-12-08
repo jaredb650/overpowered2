@@ -72,7 +72,7 @@ about **10 to 25 bytes a second** per guest in busy staged fights (the Overtime 
 (blocking, shattered by the guest's rocket, wings folded in a narrow way), the minigun, extinguisher, roll, reload, a
 shield-covered drag, the mercy shot, three deserters (executed, turned back, saved by the guest), adaptation gear, the
 guest's flash, a guest's kill and pay, a guest's frag, two teams on two players, the Advisors (kick into the guest, dive,
-smoke, team wiped) and the bytes. Pictures of both screens from one camera. `ELITES_ONLY=<parts>` runs some of it. Unit
+smoke, roll, slip step, injector, vault, team wiped) and the bytes. Pictures of both screens from one camera. `ELITES_ONLY=<parts>` runs some of it. Unit
 tests: `src/net/world/elite.test.ts`.
 
 ```sh
@@ -86,5 +86,4 @@ node tools/scripts/coop-all.mjs --port <yours> --only overtime-elites
 - Whether a guest's copy of a surrendering garrison man drops his gun is as it was for any prisoner (not new here).
 - A frag taken within the last ~0.2 s of its fuse may already be gone on its thrower's screen (the copy's fuse is read short
   by that much to allow for the way).
-- Vault, gap leap, combat roll, slip step and the injector are wired and unit-checked as moves, but not each shown in the
-  browser proof.
+- The gap leap is wired like the others but is the one move the browser proof does not stage (no raised gap on its map).
