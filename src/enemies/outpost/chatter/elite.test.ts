@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import type { EliteKey } from '../events';
+import { conceptOpen } from './condition';
 import { ELITE_VOICE_SUFFIXES, eliteConcept, eliteLineRows, type EliteVoiceSuffix } from './elite';
 import { RULES } from './lines';
 import { airtime } from './rules';
@@ -90,6 +91,15 @@ describe('the Elite Troops\' lines', () => {
       expect(r.text, r.id).not.toContain('{');
       if (r.voice === 'el4') expect(r.text, r.id).not.toMatch(/\b(partner|pardner|reckon|howdy|saddle|rodeo|cowboy|ranch|y'all|yee\w*|varmint)\b/i);
     }
+  });
+
+  it('can be said by the man who has to say them: a prisoner when questioned, and a hurt Elite his defiance', () => {
+    expect(conceptOpen(eliteConcept('questioned'), 'captive')).toBe(true);
+    for (const key of ['comradeDown', 'killPlayer', 'deserterWarn', 'advisorKick', 'advisorLast', 'advisorTeamWiped'] as const) {
+      for (const cond of ['fine', 'hurt', 'armless'] as const) expect(conceptOpen(eliteConcept(key), cond), `${key} ${cond}`).toBe(true);
+    }
+    // A throat or lung wound still takes his voice.
+    for (const key of KEYS) expect(conceptOpen(eliteConcept(key), 'mute'), key).toBe(false);
   });
 
   it('are said once each: no two rows share their words, and every one has a delivery note', () => {

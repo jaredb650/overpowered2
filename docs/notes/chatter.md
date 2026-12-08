@@ -1049,4 +1049,19 @@ killPlayer, advisorLast and advisorTeamWiped).
 - **Own wounds and fire** (painSelf, burnSelf) are flat and detached; burnBreach is strained; only burnScream screams.
 - **adapt\*** lines say what they are changing because of the player, on the radio, as does advisorTeamWiped.
 - No row has a blank; `hold` is the clip's length plus 0.1 s. Tests: `chatter/elite.test.ts`.
+- **Condition** (`condition.ts`): the garrison's "only a Fine man talks big" does not apply. A captured Elite answers when
+  questioned and a hurt Advisor stays cocky; only a throat or lung wound, or being `burnt`, silences him.
+
+**Playing them** (`Comms.sayElite`, reached by `outpost.elite.say(soldier, key, force)`; with no soldier, the first Elite on his
+feet whose voice has the key). The unit gives the voice (`elite/chatter.ts` `eliteVoiceIndex`; the man who leads a team is `el1`,
+Advisors always `el4`). The line takes the squad's turn for the length of its recording, shows on the feed and in a bubble, and
+is cut by pain or death like any other. Co-op guests get the row and voice from the host.
+
+**Said in the game as of the foundation:** spot, order, formationHold, fanOut, gapFire, flank, cutOff, shieldDown, comradeDown,
+rescueGo, painSelf, reload, grenadeOut, grenadeIn, lastAlive, questioned, killPlayer. The `adapt*` keys are said by
+`elite.adapt(id)`, which nothing calls yet. **Recorded but nothing says them yet:** rescueHopeless, rescueUp, burnSelf,
+burnBreach, burnScream, extinguish, mercyShot, rallyRegular, deserterWarn, deserterComply, deserterShot, vipEscort,
+advisorKick, advisorDive, advisorSmoke, advisorLast, advisorTeamWiped (the survival, tactics and advisor seams in `elite/`).
+If Elite ids are ever added to `HUMAN_VOICES` (enemies/burnt.ts), a burning Elite counts as `burnt` and his burn lines would
+be refused.
 

@@ -27,6 +27,7 @@ describe('could he say that? (the condition gate)', () => {
     };
     let cocky = 0;
     RULES.forEach((r, i) => {
+      if (r.faction === 'elite') return;
       if (r.emotion === 'cocky') {
         cocky++;
         expect(ALLOW[i]! & ~BIT.fine, r.id).toBe(0);
