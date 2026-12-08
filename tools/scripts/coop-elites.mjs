@@ -278,6 +278,20 @@ export default async function (host, { outDir, sleep }) {
     };
     /** A camera on the stage: from and to as [side, far, up]. */
     const cam = (from, to) => ({ from: at(...from), to: at(...to) });
+    /** The first of these spots that sees `to` (a camera inside a wall shows only the wall). */
+    const clearCam = async (spots, to) => {
+      const views = spots.map(from => cam(from, to));
+      const pick = await host.evaluate(views => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        return views.findIndex(v => {
+          const a = new V(...v.to), d = new V(...v.from).sub(a);
+          const far = d.length();
+          return !ctx.physics.raycast(a, d.normalize(), far + 0.4, 1);
+        });
+      }, views);
+      return views[Math.max(0, pick)];
+    };
     await home();
     await resetNet(pages);
     const began = Date.now();
@@ -643,9 +657,18 @@ export default async function (host, { outDir, sleep }) {
 
       let [man] = await advisors([[0, 6.2]]);
       // The guest feels this one: mortal for the length of it.
-      await guest.evaluate(() => { const p = window.__op2.ctx.player; p.modifiers.invulnerable = false; p.maxHealth = p.health = 5000; });
+      await guest.evaluate(() => {
+        const { ctx } = window.__op2;
+        const p = ctx.player;
+        p.modifiers.invulnerable = false;
+        p.maxHealth = p.health = 5000;
+        // Counted as it lands: health grows back.
+        window.__hurt = [];
+        ctx.events.on('player:damaged', d => window.__hurt.push({ amount: d.amount, source: d.source ?? '' }));
+      });
       const stood = await guest.evaluate(() => window.__op2.ctx.player.position.toArray());
-      const kickView = cam([3.4, 2.2, 1.7], [0, 3, 1.25]);
+      // From beside and above the guest, so the host's picture shows who is being kicked.
+      const kickView = await clearCam([[2.2, 0.6, 2.0], [-2.2, 0.6, 2.0], [1.4, 1.2, 1.9], [-1.4, 1.2, 1.9], [0.7, 0.2, 2.3]], [0, 2.8, 1.2]);
       await order(man, 'kick');
       const kicked = await into(man, 'kick', 0.82);
       await pair('advisor-kick', kickView);
@@ -653,19 +676,20 @@ export default async function (host, { outDir, sleep }) {
       const hit = await guest.evaluate(from => {
         const p = window.__op2.ctx.player;
         const moves = window.__op2.ctx.coop.world.elite.moves;
-        return { lost: 5000 - p.health, moved: +Math.hypot(p.position.x - from[0], p.position.z - from[2]).toFixed(2), seen: { ...moves.seen } };
+        const kick = window.__hurt.filter(h => !h.source || h.source === 'elite_advisor');
+        return { lost: +kick.reduce((a, h) => a + h.amount, 0).toFixed(1), hits: window.__hurt, moved: +Math.hypot(p.position.x - from[0], p.position.z - from[2]).toFixed(2), seen: { ...moves.seen } };
       }, stood);
       await guest.evaluate(() => { const p = window.__op2.ctx.player; p.modifiers.invulnerable = true; p.maxHealth = p.health = 1e6; });
       out.facts.kick = hit;
       check(kicked && hit.seen.kick >= 1 && hit.seen.kickHit >= 1, 'The guest sees the flying kick wind up, fly and land', hit);
-      check(hit.lost >= 20 && hit.moved >= 2, 'The kick hurts the guest and throws them back', hit);
+      check(hit.hits.some(h => h.amount >= 30) && hit.moved >= 2, 'The kick hurts the guest and throws them back', hit);
 
       progress('advisor dive');
       [man] = await advisors([[0, 11]]);
       await sleep(600);
       await order(man, 'dive');
       const dove = await into(man, 'dive', 0.5);
-      await pair('advisor-dive', cam([0.2, 4, 1.7], [0, 10.5, 0.9]));
+      await pair('advisor-dive', cam([1.1, 7.2, 1.5], [-0.6, 11, 0.9]));
       check(dove, 'The guest sees the Advisor dive and shoot', await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.moves.seen })));
 
       progress('advisor smoke');
@@ -676,10 +700,15 @@ export default async function (host, { outDir, sleep }) {
       await order(man, 'smoke');
       const threw = await into(man, 'smoke', 0.3);
       await until(guest, n => (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length > n, before, 6);
-      await sleep(900);
+      // The cloud fills slowly.
+      await sleep(3200);
       const after = await guest.evaluate(clouds);
-      await pair('advisor-smoke', cam([0.2, 3, 1.9], [0, 8.5, 1.0]));
-      check(threw && after > before, 'The guest sees the canister thrown and the smoke bloom', { before, after });
+      const onHost = await host.evaluate(u => {
+        const s = window.__man(u);
+        return { clouds: (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length, move: s?.elite.advisor.move.kind ?? null, downed: s?.e.downed ?? null, left: s?.elite.advisor.smokes ?? null };
+      }, man);
+      await pair('advisor-smoke', cam([0.9, 0.5, 2.1], [0, 7.5, 0.9]));
+      check(threw && after > before, 'The guest sees the canister thrown and the smoke bloom', { before, after, host: onHost });
 
       progress('the whole Advisor team dead');
       const team = await advisors([[-1.5, 8], [0, 9], [1.5, 8]]);
