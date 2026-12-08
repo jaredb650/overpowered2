@@ -6,7 +6,7 @@
 //     --out tools/out/<you>/coop-elites.png
 //
 // ELITES_ONLY=arrival,shield,minigun,foam,roll,deserter,gear,frag,targets,advisor runs some parts (arrival always first
-// when named). ELITES_SHOTS=<dir> also copies the pictures there.
+// when named). ELITES_SHOTS=<dir> also copies the pictures there. `advisor` is the Advisors' moves and the team wipe.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calm, fireAt, fresh, give, kit, live, resetNet, startParty, teleport } from './coop-kit.mjs';
@@ -608,12 +608,107 @@ export default async function (host, { outDir, sleep }) {
     }
 
     // -------------------------------------------------------------------------------------------------------------------
+    // 9. The Advisors: a flying kick into the guest, a dive, smoke, and the whole team dead.
+    // -------------------------------------------------------------------------------------------------------------------
+    if (wants('advisor')) {
+      progress('advisor kick on the guest');
+      /** One Advisor team 5 m in front of the guest, the host well back. */
+      const advisors = async spots => {
+        await reset();
+        await host.evaluate(() => window.__hold(true));
+        await teleport(host, at(-1.6, -3), stage.yaw);
+        await teleport(guest, at(0, 1), stage.yaw);
+        for (const page of pages) await page.evaluate(() => { window.__op2.ctx.player.pitch = -0.02; });
+        await until(host, near => {
+          const body = [...window.__op2.ctx.coop.remotes.values()][0]?.char.root.position;
+          return !!body && Math.hypot(body.x - near[0], body.z - near[2]) < 1.5;
+        }, at(0, 1), 8);
+        const men = await host.evaluate(spots => {
+          const o = window.__op2.ctx.enemies.outpost;
+          const men = o.elite.deploy('advisors', spots.map(([s, far]) => window.__stage.at(s, far)), spots.map(() => 'elite_advisor'));
+          for (const q of o.squads) q.directed = true;
+          return men.map(e => e.uid);
+        }, spots);
+        await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+        return men;
+      };
+      const order = (uid, what) => host.evaluate(async ([uid, what]) => {
+        const { advisorsOf } = await import('/src/enemies/outpost/elite/advisors.ts');
+        advisorsOf(window.__op2.ctx.enemies.outpost.elite).order(window.__man(uid), what);
+      }, [uid, what]);
+      const into = (uid, kind, seconds) => until(guest, ([u, k, s]) => {
+        const moves = window.__op2.ctx.coop.world.elite.moves;
+        return moves.current(u) === k && moves.time(u) >= s;
+      }, [uid, kind, seconds], 12, `no ${kind} on the guest`);
+
+      let [man] = await advisors([[0, 6.2]]);
+      // The guest feels this one: mortal for the length of it.
+      await guest.evaluate(() => { const p = window.__op2.ctx.player; p.modifiers.invulnerable = false; p.maxHealth = p.health = 5000; });
+      const stood = await guest.evaluate(() => window.__op2.ctx.player.position.toArray());
+      const kickView = cam([3.4, 2.2, 1.7], [0, 3, 1.25]);
+      await order(man, 'kick');
+      const kicked = await into(man, 'kick', 0.82);
+      await pair('advisor-kick', kickView);
+      await sleep(1300);
+      const hit = await guest.evaluate(from => {
+        const p = window.__op2.ctx.player;
+        const moves = window.__op2.ctx.coop.world.elite.moves;
+        return { lost: 5000 - p.health, moved: +Math.hypot(p.position.x - from[0], p.position.z - from[2]).toFixed(2), seen: { ...moves.seen } };
+      }, stood);
+      await guest.evaluate(() => { const p = window.__op2.ctx.player; p.modifiers.invulnerable = true; p.maxHealth = p.health = 1e6; });
+      out.facts.kick = hit;
+      check(kicked && hit.seen.kick >= 1 && hit.seen.kickHit >= 1, 'The guest sees the flying kick wind up, fly and land', hit);
+      check(hit.lost >= 20 && hit.moved >= 2, 'The kick hurts the guest and throws them back', hit);
+
+      progress('advisor dive');
+      [man] = await advisors([[0, 11]]);
+      await sleep(600);
+      await order(man, 'dive');
+      const dove = await into(man, 'dive', 0.5);
+      await pair('advisor-dive', cam([0.2, 4, 1.7], [0, 10.5, 0.9]));
+      check(dove, 'The guest sees the Advisor dive and shoot', await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.moves.seen })));
+
+      progress('advisor smoke');
+      [man] = await advisors([[0, 9]]);
+      await sleep(600);
+      const clouds = () => (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length;
+      const before = await guest.evaluate(clouds);
+      await order(man, 'smoke');
+      const threw = await into(man, 'smoke', 0.3);
+      await until(guest, n => (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length > n, before, 6);
+      await sleep(900);
+      const after = await guest.evaluate(clouds);
+      await pair('advisor-smoke', cam([0.2, 3, 1.9], [0, 8.5, 1.0]));
+      check(threw && after > before, 'The guest sees the canister thrown and the smoke bloom', { before, after });
+
+      progress('the whole Advisor team dead');
+      const team = await advisors([[-1.5, 8], [0, 9], [1.5, 8]]);
+      // A man of another unit stands by: it is the others who speak of them.
+      await host.evaluate(() => window.__deploy(['elite_trooper'], [[3, 14]]));
+      await sleep(900);
+      await Promise.all(pages.map(p => p.evaluate(() => { window.__seen.banners.length = 0; window.__seen.lines.length = 0; })));
+      await host.evaluate(us => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        for (const u of us) {
+          const e = ctx.enemies.alive.find(x => x.uid === u);
+          if (e) ctx.enemies.applyDamage(e, { amount: 99999, type: 'explosive', point: e.center.clone(), dir: new V(0, 0, 1), force: 2, source: 'rocket', region: 'chest' });
+        }
+      }, team);
+      await until(guest, () => window.__seen.banners.includes('ADVISOR TEAM ELIMINATED'), null, 8, 'no banner on the guest');
+      await sleep(4500);
+      const wiped = await guest.evaluate(() => ({ banners: window.__seen.banners, lines: window.__seen.lines.map(l => l.text) }));
+      out.facts.wipe = wiped;
+      check(wiped.banners.includes('ADVISOR TEAM ELIMINATED') && wiped.lines.length > 0, 'The guest gets the banner and hears the Elites react', wiped);
+    }
+
+    // -------------------------------------------------------------------------------------------------------------------
     // The wire.
     // -------------------------------------------------------------------------------------------------------------------
     const seconds = (Date.now() - began) / 1000;
     out.facts.wire = await host.evaluate(() => {
       const stats = window.__op2.net.snapshot();
-      const mine = ['egear', 'epose', 'erel', 'edes', 'emercy', 'efrag'];
+      const mine = ['egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'emove', 'ewipe'];
       const events = Object.fromEntries(Object.entries(stats.events).filter(([k]) => mine.includes(k)).map(([k, v]) => [k, v.out.bytes]));
       return { seconds: stats.seconds, events, perGuest: Object.values(events).reduce((a, b) => a + b, 0) / stats.seconds };
     });

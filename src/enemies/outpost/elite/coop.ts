@@ -7,12 +7,16 @@
  * with the host's aim, projectiles, smoke clouds, the shield shattering, postures that have a name, radio lines, deaths.
  *
  * Ours: the gear the adaptations hang on a man, the posed motions (roll, extinguisher, drag, screen, mercy shot, warning,
- * kit, tourniquet, the warned man's cringe), reloads, the deserter's verdict, the mercy shot's blood.
+ * kit, tourniquet, the warned man's cringe), reloads, the deserter's verdict, the mercy shot's blood, and the Advisors'
+ * moves, swagger, stalk and patient (coopMoves.ts).
  */
+import * as THREE from 'three';
 import { eliteLook, setEliteAdaptation, type EliteAdaptation } from '../../../characters/elite/kit';
 import type { Ctx } from '../../../core/contracts';
 import type { Enemy } from '../../Enemy';
 import type { Soldier } from '../soldier';
+import { KICK } from './adv/numbers';
+import type { MoveKind } from './advisors';
 import type { EliteHost, EliteModule, EliteModuleFactory, EliteSoldier } from './module';
 import { survivalOf, type SurvivalSystem } from './survival';
 import { fitVisor } from './survivalAdapt';
@@ -55,6 +59,54 @@ export function applyGear(ctx: Ctx, e: Enemy, bits: number): void {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// The Advisors' moves
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/** By number on the wire; add at the end only. */
+export const MOVE_KINDS: readonly (MoveKind | 'none')[] = ['none', 'kick', 'dive', 'vault', 'leap', 'smoke', 'roll', 'slip', 'patch'];
+
+/** What a guest needs to play the move a man is in (coopMoves.ts). */
+export interface MoveView {
+  k: MoveKind | 'none';
+  /** Seconds into it. */
+  t: number;
+  mirror: boolean;
+  /** The smoke canister's landing spot, and the hand's place on the cover vaulted, with its height. */
+  to: THREE.Vector3;
+  hand: THREE.Vector3;
+  lift: number;
+  /** A leap's seconds in the air. */
+  flight: number;
+  /** The man being patched. */
+  other: number;
+  /** A kick that has missed, or landed. */
+  whiff: boolean;
+  hit: boolean;
+}
+
+export const freshMove = (): MoveView => ({
+  k: 'none', t: 0, mirror: false, to: new THREE.Vector3(), hand: new THREE.Vector3(), lift: 0, flight: 0, other: 0, whiff: false, hit: false,
+});
+
+/** Host: the move this Advisor is in, into `out`. False when he is in none. */
+export function readMove(s: Soldier, out: MoveView): boolean {
+  const adv = s.elite?.id === 'elite_advisor' ? s.elite.advisor : null;
+  const m = adv?.move;
+  if (!m || !m.kind || !s.e.alive) return false;
+  out.k = m.kind;
+  out.t = Math.max(0, m.t);
+  out.mirror = m.mirror;
+  out.to.copy(m.to);
+  out.hand.copy(m.anchors.hand);
+  out.lift = m.kind === 'vault' ? adv!.vault.height : 0;
+  out.flight = m.kind === 'leap' ? m.flight : 0;
+  out.other = m.patient?.e.uid ?? 0;
+  out.hit = m.kind === 'kick' && m.done;
+  out.whiff = m.kind === 'kick' && !m.done && m.end > KICK.end;
+  return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 // Poses
 // ---------------------------------------------------------------------------------------------------------------------------
 
@@ -62,7 +114,9 @@ export function applyGear(ctx: Ctx, e: Enemy, bits: number): void {
  * The motions a guest is told of, by number on the wire. Add at the end only. `none` ends whatever he was in. The names
  * a snapshot's posture carries (crouch, cover, kneel, revive, burning) are not here: they cross already.
  */
-export const POSES = ['none', 'roll', 'still', 'spray', 'screen', 'drag', 'treat', 'mercy', 'warn', 'point', 'kit', 'tourniquet', 'cringe'] as const;
+export const POSES = ['none', 'roll', 'still', 'spray', 'screen', 'drag', 'treat', 'mercy', 'warn', 'point', 'kit', 'tourniquet', 'cringe',
+  // The Advisors between their moves.
+  'swagger', 'stalk', 'patient'] as const;
 export type PoseName = typeof POSES[number];
 
 /** What one man is in now: the motion, seconds into it, and the other man it is about. */
@@ -85,6 +139,7 @@ export function readPose(s: Soldier, survival: SurvivalSystem | null, now: numbe
   out.t = 0;
   out.other = 0;
   if (!st || !e.alive) return false;
+  const adv = s.elite!.id === 'elite_advisor' ? s.elite!.advisor : null;
   const job = st.job;
   const t = Math.max(0, now - st.jobAt);
   const other = st.other?.e.uid ?? 0;
@@ -115,8 +170,12 @@ export function readPose(s: Soldier, survival: SurvivalSystem | null, now: numbe
     }
     case 'kit': return st.phase >= 1 && set('kit');
     case 'tourniquet': return set('tourniquet');
-    default: return false;
+    default: break;
   }
+  if (!adv || adv.move?.kind) return false;
+  if (adv.patched && !s.downed) return set('patient', 0, 0);
+  if (adv.swaggering) return set('swagger', 0, 0);
+  return adv.crouched && set('stalk', 0, 0);
 }
 
 /**
