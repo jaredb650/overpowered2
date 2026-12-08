@@ -21,7 +21,7 @@ import { HumanoidBone as B } from '../../characters/rig';
 import type { Enemy } from '../../enemies/Enemy';
 import type { Outpost } from '../../enemies/outpost';
 import type { Soldier } from '../../enemies/outpost/soldier';
-import { applyGear, eachPose, freshMove, MOVE_KINDS, POSES, readGear, readMove, type MoveView, type PoseName, type PoseView } from '../../enemies/outpost/elite/coop';
+import { applyGear, eachPose, freshMove, HELD, MOVE_KINDS, POSES, readGear, readMove, type MoveView, type PoseName, type PoseView } from '../../enemies/outpost/elite/coop';
 import { EliteMoves } from '../../enemies/outpost/elite/coopMoves';
 import { ElitePuppets, guestShots } from '../../enemies/outpost/elite/coopPuppet';
 import { WIPE, WIPE_BANNER } from '../../enemies/outpost/elite/adv/wipe';
@@ -171,8 +171,8 @@ export class EliteNet implements WorldModule {
       this.seenPoses.add(id);
       const start = now - view.t;
       const sent = this.poses.get(id);
-      // The same motion about the same man, begun at the same moment: said already.
-      if (sent && sent.p === view.p && sent.other === view.other && Math.abs(sent.start - start) < 0.25) return;
+      // The same motion about the same man, begun at the same moment (or one with no moment): said already.
+      if (sent && sent.p === view.p && sent.other === view.other && (HELD.has(view.p) || Math.abs(sent.start - start) < 0.25)) return;
       if (!sent && this.poses.size >= MOST) return;
       this.poses.set(id, { p: view.p, other: view.other, start });
       this.say({ t: 'epose', uid: id, p: POSES.indexOf(view.p), s: round(view.t), ...(view.other ? { o: view.other } : {}), ht: hostStamp() });

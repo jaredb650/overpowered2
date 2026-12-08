@@ -14,7 +14,7 @@ import { soldierOf } from '../soldier';
 import { SWAGGER_CLIP } from './adv/clips';
 import { STALK } from './adv/hunt';
 import { PATIENT } from './adv/moves';
-import { POSES, type PoseName } from './coop';
+import { HELD, POSES, type PoseName } from './coop';
 import { dragScrape, foamAim, foamCloud, foamHiss, kitClunk, rollPuff, rollThud, tourniquetHiss, treatHiss } from './survivalFx';
 import { holdNozzle, stowNozzle } from './survivalKit';
 import { FOAM, RESCUE, ROLL } from './survivalPlan';
@@ -78,7 +78,8 @@ export class ElitePuppets {
   /** The host's word: this copy is `seconds` into motion `p` (about `other`). */
   set(enemy: Enemy, p: PoseName, seconds: number, other: number): void {
     const old = this.map.get(enemy.uid);
-    if (old && old.p === p && old.other === other && Math.abs(old.t - seconds) < 0.4) return;
+    // Said again (a catch-up, a late word): the motion running stays as it is.
+    if (old && old.p === p && old.other === other && (HELD.has(p) || Math.abs(old.t - seconds) < 0.4)) return;
     if (old) this.end(old);
     if (p === 'none' || !POSES.includes(p) || !enemy.alive) return;
     if (this.map.size >= MOST) return;
@@ -139,7 +140,7 @@ export class ElitePuppets {
   tick(dt: number): void {
     for (const u of this.map.values()) {
       const e = u.enemy;
-      if (!e.alive || e.uid !== u.uid || u.t > STALE) {
+      if (!e.alive || e.uid !== u.uid || (u.t > STALE && !HELD.has(u.p))) {
         this.end(u);
         continue;
       }

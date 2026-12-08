@@ -236,6 +236,27 @@ describe('the Advisors on the wire', () => {
     expect(readPose(s as unknown as Soldier, null, 10, view) && view.p).toBe('patient');
   });
 
+  it('says a swagger once however long it lasts, and a guest\'s copy does not start it over', () => {
+    const s = advisor(7);
+    const t = match(s);
+    s.elite.advisor.swaggering = true;
+    for (let i = 0; i < 8; i++) {
+      t.elite.w.now = 10 + i;
+      t.step();
+      t.guestNet.animate(1);
+    }
+    expect(t.said('epose')).toHaveLength(1);
+    expect(t.guestNet.puppets.seen.swagger).toBe(1);
+    // A player coming back is told of it, and the one already playing carries on.
+    t.hostNet.catchUp(t.guestLobbies[0]!.you);
+    t.relay.flush();
+    expect(t.guestNet.puppets.seen.swagger).toBe(1);
+    // Past the age at which a motion nobody ended is given up: a held one is not.
+    for (let i = 0; i < 40; i++) t.guestNet.animate(1);
+    expect(t.guestNet.puppets.current(7)).toBe('swagger');
+    t.dispose();
+  });
+
   it('says a move once, then that it landed, then that it is over', () => {
     const s = advisor(7);
     const t = match(s);

@@ -118,6 +118,8 @@ export const POSES = ['none', 'roll', 'still', 'spray', 'screen', 'drag', 'treat
   // The Advisors between their moves.
   'swagger', 'stalk', 'patient'] as const;
 export type PoseName = typeof POSES[number];
+/** Motions with no timeline of their own: a man is in them until he is not, so only the change is worth a word. */
+export const HELD: ReadonlySet<PoseName> = new Set<PoseName>(['cringe', 'swagger', 'stalk', 'patient']);
 
 /** What one man is in now: the motion, seconds into it, and the other man it is about. */
 export interface PoseView {
