@@ -62,7 +62,8 @@ within 14 m of him, and goes back past 22. Radio `vipEscort`.
 ## Adaptations
 
 Counted over a round (all enemies' kills), decided when it is cleared, announced on the radio when the next round's first
-team arrives (`host.adapt`), dropped after two rounds without the habit. Fire, flash and visor armour are
+team arrives (`host.adapt`), dropped after two rounds without the habit (the headshot one is kept for the run: it is shared
+with the visor armour). Fire, flash and visor armour are
 `survival.ts`'s (it can listen to `elite:adapt` for `sniper`).
 
 | Habit (id) | Read from | What changes, and the counter |

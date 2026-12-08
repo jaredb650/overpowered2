@@ -22,6 +22,8 @@ import type { TeamBrain } from './state';
 import type { Tac } from './tac';
 
 export const OWNED: readonly EliteAdaptationId[] = ['explosive', 'sniper', 'melee', 'vertical', 'camp', 'air', 'shield'];
+/** Kept for the run once learnt: the headshot habit also bolts on the survival side's visor armour. */
+const KEPT: ReadonlySet<EliteAdaptationId> = new Set<EliteAdaptationId>(['sniper']);
 
 /** What was counted in one round. */
 export interface HabitCount {
@@ -138,7 +140,7 @@ export class Habits {
       }
       const n = (this.unseen.get(id) ?? 0) + 1;
       this.unseen.set(id, n);
-      if (this.tac.has(id) && n >= ADAPT.forget) this.tac.host.adapt(id, false);
+      if (this.tac.has(id) && n >= ADAPT.forget && !KEPT.has(id)) this.tac.host.adapt(id, false);
     }
     Object.assign(this.count, freshCount());
   }
