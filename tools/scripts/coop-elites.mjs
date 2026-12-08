@@ -573,26 +573,37 @@ export default async function (host, { outDir, sleep }) {
     if (wants('targets')) {
       progress('two teams, two players');
       await reset();
-      await teleport(host, at(-1, 0), stage.yaw);
-      await teleport(guest, at(1, 22), stage.yaw + Math.PI);
-      await sleep(700);
+      await teleport(host, at(0, 0), stage.yaw);
+      await teleport(guest, at(0, 22), stage.yaw + Math.PI);
+      // The host must have the guest where they went before anyone picks between the two.
+      await until(host, far => {
+        const body = [...window.__op2.ctx.coop.remotes.values()][0]?.char.root.position;
+        return !!body && Math.hypot(body.x - far[0], body.z - far[2]) < 2.5;
+      }, at(0, 22), 8, 'the guest did not reach the far end');
       const teams = await host.evaluate(() => {
-        const a = window.__deploy(['elite_riot', 'elite_trooper', 'elite_warden'], [[-1, 6], [0.3, 7], [-2.3, 7]]);
-        const b = window.__deploy(['elite_riot', 'elite_trooper', 'elite_warden'], [[1, 16], [-0.3, 15], [2.3, 15]]);
+        const a = window.__deploy(['elite_riot', 'elite_trooper', 'elite_warden'], [[0, 5], [1, 6], [-1, 6]]);
+        const b = window.__deploy(['elite_riot', 'elite_trooper', 'elite_warden'], [[0, 17], [-1, 16], [1, 16]]);
         return [a, b];
       });
       await sleep(3000);
+      out.facts.guestStands = await guest.evaluate(() => { const p = window.__op2.ctx.player; return { alive: p.alive, downed: p.downed, at: p.position.toArray().map(v => +v.toFixed(1)) }; });
       const quarry = await host.evaluate(teams => {
         const { ctx } = window.__op2;
         const o = ctx.enemies.outpost;
+        const guestAt = [...ctx.coop.remotes.values()][0].char.root.position;
+        const who = q => (q === ctx.player ? 'host' : q ? 'guest' : 'none');
         return teams.map(us => {
           const s = window.__man(us[0]);
           const q = o.quarryOf(s.squad);
-          return { host: q === ctx.player || q === null, yawTo: +Math.cos(s.e.yaw - Math.atan2(ctx.player.position.x - s.e.position.x, ctx.player.position.z - s.e.position.z)).toFixed(2) };
+          return {
+            squad: who(q), men: us.map(u => who(window.__man(u)?.e.quarry ?? null)),
+            hostAt: +s.e.position.distanceTo(ctx.player.position).toFixed(1), guestAt: +s.e.position.distanceTo(guestAt).toFixed(1),
+            yawTo: +Math.cos(s.e.yaw - Math.atan2(ctx.player.position.x - s.e.position.x, ctx.player.position.z - s.e.position.z)).toFixed(2),
+          };
         });
       }, teams);
       out.facts.targets = quarry;
-      check(quarry[0].host && !quarry[1].host && quarry[0].yawTo > 0.5 && quarry[1].yawTo < -0.5,
+      check(quarry[0].squad === 'host' && quarry[1].squad === 'guest' && quarry[0].yawTo > 0.5 && quarry[1].yawTo < -0.5,
         'The team by the host faces the host; the team by the guest faces the guest', quarry);
     }
 
