@@ -74,6 +74,23 @@ function floorAt(world: PlaceWorld, x: number, fromY: number, z: number): number
   return world.raycastInto(_o, _down, 2.2, MASK, _hit) ? _hit.point.y : NaN;
 }
 
+/**
+ * Metres, up to `want`, a man standing at `at` can be sent along `dir` (level, of length 1) before his capsule meets the world
+ * or his floor changes: for a scene that staggers him back (`ExecScene.roomBehind`). Tried every 5 cm.
+ */
+export function roomBehind(world: PlaceWorld, at: THREE.Vector3, dir: THREE.Vector3, want: number): number {
+  const to = new THREE.Vector3();
+  let room = 0;
+  for (let i = 1; i * 0.05 <= want + 0.049; i++) {
+    const d = Math.min(want, i * 0.05);
+    to.set(at.x + dir.x * d, at.y, at.z + dir.z * d);
+    const y = floorAt(world, to.x, at.y, to.z);
+    if (!Number.isFinite(y) || Math.abs(y - at.y) > 0.08 || blocked(world, to, MAN_RADIUS, MAN_HEIGHT)) break;
+    room = d;
+  }
+  return room;
+}
+
 /** The floor height under `x, z` (a ray down from `fromY + 1` m), NaN if none within 2 m: for the core's step carry. */
 export const floorUnder = (world: PlaceWorld, x: number, fromY: number, z: number): number => floorAt(world, x, fromY, z);
 

@@ -1047,7 +1047,7 @@ posture on the floor before the weapon draws at 2.12 s. 2.40 s, `smooth`, no slo
 
 ## Katana
 
-With the katana (`sword`) in hand, tap F plays a katana kill: the stab and twist on a man lying where he fell, one of seven full
+With the katana (`sword`) in hand, tap F plays a katana kill: the stab and twist on a man lying where he fell, one of nine full
 scenes on a man on his feet or knees, each ending in a blood shake. Plan: `docs/proposals/katana-executions.md`. Single player
 only; no slow motion, no hit-stop, no time scaling; tap F only. This section is piece E1 (the core); each scene builder adds its
 own part at the end of it.
@@ -2215,3 +2215,55 @@ nearly all of it in the shared blood shake's flick as the core levels the look; 
 and no tilt of the blade clears it (the owner to say whether this scene should skip them; they are allowed until then). The
 thrust and the cut are 3 to 6 frames each at 60 a second. The long neck spurt is gore's own stump artery. Tests:
 `scenes/katanaFace.test.ts`, `gore/hang.test.ts`.
+
+## The hilt bash and draw cut (`scenes/katanaBash.ts`, 2026-12-08)
+
+The owner's spec: "Setup: Sword begins sheathed. Impact: Sharp hilt bash straight to the opponent's face; the enemy staggers
+back. Finish: Clean draw cut straight through the staggered enemy for the kill." Standing and kneeling, the katana only, a
+whole head, 2.03 s. Built by Sonnet alone as an owner test of its animation.
+
+### Times (seconds from the tap)
+
+| time | what |
+|---|---|
+| 0 to 0.26 | from the game's own sheathed carry (`HIP`), the handle swung up until its end points at his face |
+| 0.30 to 0.38 | **the bash**: both hands and a 0.36 m lunge on one curve; the pommel lands on the mask. The blade stays in the sheath |
+| 0.38 to 0.72 | his head snaps back, blood on the mask; he goes back 0.45 m (his left hand to his face); the sword comes down to the left hip |
+| 0.76 / 0.78 | the thumb pushes the guard out; the player steps in; he is held, shivering, and the cut is worked out ahead |
+| 0.86 to 1.09 | **the draw cut**: one curve, one build of speed and one run down; on him at 0.985, he parts from 1.05 |
+| 1.11 | the sword arm comes down and out to the right, off him |
+| 1.38 to 2.03 | the blood shake |
+
+### How it is made
+
+- The sword is placed as a **line** (katanaDraw's `Line`), so the bash is the sheath sliding along itself with the hands on it.
+  The line is aimed at his face every frame (`head` + `FACE`), turned only by the shortest way so it never rolls.
+- The draw and the cut are one parameter, `along(t)`. While the blade is in the sheath, the sheath is placed **from the
+  blade** (`sheathFor`, `sheathLine` run backwards).
+- The cut is a **rising diagonal** (`CUT.slant` 52 degrees, lower left to upper right). A level draw cut cannot be held by
+  these arms: with the plain grip the right wrist bends 130 to 170 degrees once the blade passes straight ahead, and the
+  turned grip cannot hold the sheathed sword at the hip.
+- Taller men are cut lower on their body (`fitCut`), at about the same height off the floor.
+- From `HOLD_FROM` to the kill his bones are held with a 4 mm shiver, so gore takes the cut worked out at `PRECUT_AT`; without
+  it he had moved 2 to 4 cm and the kill's own frame stalled about 90 ms.
+- A drawn sword at the tap drops away as in the other katana scenes and the sheathed one comes up from below.
+
+### What it added to the engine (opt-in)
+
+- `ExecScene.sheathed`: the arms' camera goes to the scene's field of view with the glide and not with a snap at 0.18 s.
+- `ExecScene.roomBehind` (`place.ts` `roomBehind`): his backward `pull` is held to the room behind him.
+- `viewmodel.holster(0)` puts the gun away at once; the loose katana is never drawn while the sheath state is `sheathed`
+  (before, it rose into view for the last 0.15 s of a scene that began sheathed).
+
+### Measured (live; Trooper standing and kneeling unless named)
+
+Edge lead 9.6 degrees; worst wrist 34 left, 32 right (Brute 41 / 39, Warden 34 / 42); blade roll 1.8 / 1.7; he never reads as
+frozen (0.03 / 0.02 s, Riot 0.11); one kill, no damage, no sleeve end, nothing through a wall; he goes back 0.45 m, 0.25 m with
+a wall 0.6 m behind him; the cut worked out ahead is taken (kill frame about 60 ms, as other katana scenes). The live contact
+number (`muzzleGap`) reads 11 to 16 cm only because the point crosses 70 cm in one 60 Hz frame there; the scene test puts it
+within 2.5 cm at 240 Hz. Arm check clean on both bodies, Sniper and Warden; on the Brute's stand-in the right wrist reaches 51
+degrees (limit 50) at the end of the cut.
+
+**Known.** The right fist hides most of the handle at the moment of the bash. The sword arm covers part of the right of the
+screen just after the cut. The armour plate on his chest bursts with gore's usual white ring as the halves part. Tests:
+`scenes/katanaBash.test.ts`.

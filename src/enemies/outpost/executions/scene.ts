@@ -20,7 +20,7 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
-  | 'katanaFace'
+  | 'katanaFace' | 'katanaBash'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent'
   // Rear knife takedowns: offered from behind with any weapon in hand.
@@ -33,12 +33,12 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'katanaFace',
+  'katanaFace', 'katanaBash',
   'boneSpear', 'spearHand', 'faceDent',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
-/** The katana's nine, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 16);
+/** The katana's ten, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 17);
 /** The rear knife takedowns, in the registry's order. */
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
@@ -278,6 +278,13 @@ export interface ExecScene {
   ground?: { anchor: VictimPoint };
   /** His gun is not dropped at the start (`api.dropGun` throws it later). */
   keepsGun?: boolean;
+  /**
+   * The scene starts with the sheathed sword already in the hands: the arms' camera goes to the scene's field of view with
+   * the glide instead of snapping once the gun is down, and he hides what is behind him from the tap.
+   */
+  sheathed?: boolean;
+  /** His root's backward `pull` is held to the room behind him at the start: a wall there shortens it (place.ts). */
+  roomBehind?: boolean;
   /** When the blade cuts, for the measurements. */
   cuts?: readonly CutWindow[];
   /** Windows where the table asks the blade to turn about its own length (the stab's twist): `bladeRoll` leaves them out,

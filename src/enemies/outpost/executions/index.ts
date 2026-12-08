@@ -49,7 +49,7 @@ import {
 } from './instinct';
 import { InstinctVisuals } from './instinctVisuals';
 import { allowedScenes, bodyOffered, pickScene } from './pick';
-import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, stepPoint, type Placement } from './place';
+import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeight, playerBlocked, roomBehind, stepPoint, type Placement } from './place';
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
@@ -197,6 +197,8 @@ interface Run {
   vYaw0: number;
   /** Facing the player from his spot. */
   vYaw: number;
+  /** The furthest back from his spot a `roomBehind` scene may move him, metres (Infinity for any other scene). */
+  backRoom: number;
   /** Where the scene last carried the player: anything else moving them ends the scene. */
   readonly carried: THREE.Vector3;
   /** The look at the framing's point on him, as it last was while he lived: after the kill the look no longer follows him. */
@@ -1404,12 +1406,18 @@ export class Executions {
       vFrom: e.position.clone(), vAt: keepBodyInPlace ? e.position.clone() : at.victim.clone(), vYaw0: e.yaw,
       vYaw: keepBodyInPlace ? e.yaw : Math.atan2(at.spot.x - at.victim.x, at.spot.z - at.victim.z),
       carried: p.position.clone(), aimYaw: p.yaw, aimPitch: p.pitch, fatal: false, killed: false, drawn: false, freed: false, postureKey: -2,
-      lane: this.laneDir.clone(), hasLane: this.hasLane,
+      lane: this.laneDir.clone(), hasLane: this.hasLane, backRoom: Infinity,
       viewFov0: ctx.render.viewCamera.fov, limb: null, holding: false, gaveHealth: 0, gaveArmour: 0, sinceKill: -1, handedOff: false,
       wasPrisoner: s.surrendered, api: null as unknown as Api, rewarded: false, retired: false,
       spotYaw: at.yaw, pathY: [], pathLegs: [], lastClear: at.spot.clone(), energy: scene.takedown ? false : this.energyOn(), lookYaw: p.yaw, lookPitch: p.pitch,
       freeYaw: p.yaw, freePitch: p.pitch, freeDelta: NaN, aimPoint: new THREE.Vector3(),
     };
+    // How far back there is to send him: from his spot, straight away from the player's.
+    if (scene.roomBehind) {
+      let want = 0;
+      for (const k of scene.victim) want = Math.max(want, -(k.pull ?? 0));
+      run.backRoom = roomBehind(ctx.physics, run.vAt, _a.set(-Math.sin(run.vYaw), 0, -Math.cos(run.vYaw)), want);
+    }
     // The carried path's floor, once: the same heights placement tested the capsule at (place.ts `carryPath`).
     if (scene.steps && scene.steps.length > 0) carryPath(ctx.physics, run.spot, run.spotYaw, scene.steps, run.pathY, run.pathLegs);
     run.api = new Api(this, run);
@@ -1498,7 +1506,7 @@ export class Executions {
         }
         e.position.lerpVectors(run.vFrom, run.vAt, k);
         _a.set(Math.sin(run.vYaw), 0, Math.cos(run.vYaw));
-        e.position.addScaledVector(_a, pull);
+        e.position.addScaledVector(_a, Math.max(pull, -run.backRoom));
         e.position.y += lift;
         e.yaw = run.vYaw0 + wrapAngle(run.vYaw - run.vYaw0) * k + yaw;
         e.velocity.set(0, 0, 0);
@@ -2053,8 +2061,9 @@ export class Executions {
       cam.fov = fov;
       cam.updateProjectionMatrix();
     }
-    const handsActive = t >= HOLSTERED && t < sc.drawAt;
-    const armsFov = handsActive ? cam.fov : run.viewFov0;
+    // A `sheathed` scene has the sword in the hands from the tap: its arms' camera goes over with the glide.
+    const handsActive = (sc.sheathed === true || t >= HOLSTERED) && t < sc.drawAt;
+    const armsFov = !handsActive ? run.viewFov0 : sc.sheathed ? run.viewFov0 + (cam.fov - run.viewFov0) * wIn : cam.fov;
     if (Math.abs(view.fov - armsFov) > 1e-4) {
       view.fov = armsFov;
       view.updateProjectionMatrix();
