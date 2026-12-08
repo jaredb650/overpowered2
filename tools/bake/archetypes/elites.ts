@@ -22,7 +22,7 @@ import { darkSteel, leather, rubber, steel } from '../parts/materials';
 import { standardSockets } from '../parts/sockets';
 import { B, type Side, type Sk } from '../parts/skeleton';
 import {
-  band, bared, bloodLine, bloodOn, brass, buckle, cable, carbon, cbox, fluid, gunmetal, inset, knit, lensGlass, ngon, piston, plateBox,
+  band, bared, clearance, bloodLine, bloodOn, brass, buckle, cable, carbon, cbox, fluid, gunmetal, inset, knit, lensGlass, ngon, piston, plateBox,
   hitOn, port, prism, raw, redGlow, ruin, sides, slab, slabOn, stitches, strapMat, stud, tankPaint, thread, tooth, webbing,
 } from '../parts/elite';
 import { clothedBody } from './soldiers';
@@ -201,8 +201,13 @@ function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?:
     }
   }
   if (o.piston) {
-    piston(m, add(mix(U, F, 0.42), [s * 0.05 * q, 0, -0.032]), add(mix(F, H, 0.32), [s * 0.05 * q, 0, -0.036]), fore, 0.011);
-    piston(m, add(mix(U, F, 0.55), [s * 0.058 * q, 0, 0.018]), add(mix(F, H, 0.24), [s * 0.056 * q, 0, 0.012]), fore, 0.0085);
+    // Each brace is two halves meeting on the elbow's hinge, each on its own bone: one rod bound to the forearm swung its
+    // far end out behind the elbow as a spike whenever the arm bent.
+    for (const [x, from, z0, to, z1, r] of [[0.05, 0.42, -0.032, 0.32, -0.036, 0.011], [0.058, 0.55, 0.018, 0.24, 0.012, 0.0085]] as const) {
+      const hinge = add(F, [s * x * q, 0, 0]);
+      piston(m, add(mix(U, F, from), [s * x * q, 0, z0]), hinge, upper, r);
+      piston(m, hinge, add(mix(F, H, to), [s * x * q, 0, z1]), fore, r * 0.9);
+    }
   }
   // Knuckle plate on the back of the hand.
   const dir = norm(sub(H, F));
@@ -224,7 +229,12 @@ function ruinedArm(m: Model, sk: Sk, s: Side, q: number, o: { tube?: boolean } =
   const at0 = add(mix(U, F, 0.56), out);
   port(m, at0, [s, 0.2, 0.25], upper, 0.021 * q, true);
   stitches(m, add(mix(U, F, 0.4), [s * 0.026 * q, 0, 0.052 * q]), add(mix(U, F, 0.78), [s * 0.016 * q, 0, 0.042 * q]), [s * 0.35, 0.1, 0.93], upper, 6, 0.012);
-  if (o.tube !== false) bloodLine(m, [add(at0, [s * 0.012, 0, 0]), add(mix(U, F, 0.2), [s * 0.1 * q, 0.04, 0.03]), add(U, [s * 0.07 * q, 0.075, -0.05]), [s * 0.1, 1.53, -0.12]], upper, 0.013 * q);
+  if (o.tube !== false) {
+    // On the arm as far as the top of the shoulder, then on the chest down into the back.
+    const over = add(U, [s * 0.07 * q, 0.075, -0.05]);
+    bloodLine(m, [add(at0, [s * 0.012, 0, 0]), add(mix(U, F, 0.2), [s * 0.1 * q, 0.04, 0.03]), over], upper, 0.013 * q, [true, false]);
+    bloodLine(m, [over, [s * 0.1, 1.53, -0.12]], B.chest, 0.013 * q, [false, true]);
+  }
 }
 
 /** The outside of a thigh at a height. Probed from just outside the leg, so a hand hanging beside it is not found instead. */
@@ -807,7 +817,11 @@ export function eliteHelmAdvisor(m: Model, sk: Sk): void {
   m.add(cut(shell, ellipsoid(P(0, 0.095, -0.006), [0.092, 0.106, 0.108])), plate, B.head, { rigid: true });
   // The ridge from brow to nape, and its prow.
   m.add(slabOn(frameZ(P(0, 0.228, -0.012), [1, 0, 0]), [[-0.14, -0.004], [-0.06, -0.012], [0.12, -0.012], [0.09, 0.022], [-0.05, 0.034]], 0.022, 0.007), gunmetal(0.1), B.head, { rigid: true });
-  inset(m, P(0, 0.172, 0.15), [1, 0, 0], norm([0, 0.35, 0.94]), 0.062, 0.011, 1);
+  // A flat sensor bar proud of the brow: painted straight onto the curved dome, across its ridge, the line came out torn.
+  const brow = norm([0, 0.35, 0.94]);
+  const bar = P(0, 0.168, 0.152);
+  m.add(plateBox(bar, [0.044, 0.014, 0.014], [-0.36, 0, 0], 0.006), gunmetal(0.15), B.head, { rigid: true });
+  inset(m, add(bar, scale(brow, 0.014)), [1, 0, 0], brow, 0.062, 0.009, 1);
   for (const s of sides) {
     inset(m, P(s * 0.142, 0.158, -0.012), [0, 0.15, 1], [s, 0.2, 0], 0.09, 0.0075, 0.8);
     stud(m, P(s * 0.13, 0.15, 0.062), B.head, 0.0075);
@@ -857,7 +871,8 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   port(m, add(U, [-0.066, 0.016, 0.008]), [-1, 0.45, 0.1], upper, 0.022, true);
   stitches(m, add(U, [-0.052, -0.02, 0.046]), add(mix(U, F, 0.62), [-0.034, 0, 0.032]), [-0.6, 0.1, 0.8], upper, 7, 0.012);
   piston(m, add(U, [-0.06, -0.03, -0.045]), add(mix(U, F, 0.92), [-0.05, 0, -0.04]), upper, 0.01);
-  bloodLine(m, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], upper, 0.011);
+  bloodLine(m, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04])], upper, 0.011, [true, false]);
+  bloodLine(m, [add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], B.chest, 0.011, [false, true]);
   armArmour(m, b, sk, 1, { q: 0.9 });
   armArmour(m, b, sk, -1, { q: 0.86, piston: true });
   for (const s of sides) {
@@ -1290,6 +1305,20 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
   return b.sockets;
 }
 
+/** A body with its collar, packs and plates cut clear of the shoulders, and its bracers of its upper arms. */
+function unwelded(build: typeof elite_trooper): typeof elite_trooper {
+  return (m, sk, def) => {
+    const sockets = build(m, sk, def);
+    for (const s of sides) {
+      const { upper, fore } = sk.armBones(s);
+      clearance(m, B.chest, upper);
+      clearance(m, upper, B.chest);
+      clearance(m, fore, upper, true);
+    }
+    return sockets;
+  };
+}
+
 /** Every helmet and the SMG's visor, by the prop name each is baked under: [archetype, builder]. */
 export const ELITE_HELMETS: Record<string, [string, (m: Model, sk: Sk) => void]> = {
   eliteHelmetTrooper: ['elite_trooper', eliteHelmTrooper],
@@ -1303,6 +1332,8 @@ export const ELITE_HELMETS: Record<string, [string, (m: Model, sk: Sk) => void]>
   eliteHelmetAdvisor: ['elite_advisor', eliteHelmAdvisor],
 };
 
-export const ELITE_BUILDERS = {
-  elite_trooper, elite_gunner, elite_smg, elite_lmg, elite_brute, elite_rocketeer, elite_sniper, elite_riot, elite_warden, elite_flamer, elite_advisor,
-};
+export const ELITE_BUILDERS = Object.fromEntries(
+  Object.entries({
+    elite_trooper, elite_gunner, elite_smg, elite_lmg, elite_brute, elite_rocketeer, elite_sniper, elite_riot, elite_warden, elite_flamer, elite_advisor,
+  }).map(([id, build]) => [id, unwelded(build)]),
+) as Record<string, typeof elite_trooper>;
