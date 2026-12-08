@@ -190,9 +190,10 @@ export function bloodOn(o: MatSample, x: number, y: number, z: number, amount: n
 }
 
 /** The black composite plate: matte, scuffed to gunmetal on its edges, spattered here and there. */
-export function carbon(blood = 0.16, color = 0x101217): Mat {
+export function carbon(blood = 0.16, color = 0x20242c): Mat {
   return {
-    albedo: hexc(color), rough: 0.6, metal: 0.16, detail: 2, wear: 0.36,
+    // Rough and part metal so a weapon light finds little shine; the bevels wear to a dull grey and draw every plane.
+    albedo: hexc(color), rough: 0.8, metal: 0.3, detail: 2, wear: 0.95, soft: 1,
     paint: (x, y, z, o) => {
       // Low and gentle: noisy paint and roughness are what make an atlas big.
       const f = 0.94 + fbm(x * 6, y * 6, z * 6, 2) * 0.16;
@@ -205,7 +206,7 @@ export function carbon(blood = 0.16, color = 0x101217): Mat {
 /** The second metal: bolted gunmetal frames, rims and brackets, lighter than the plate so the layers separate. */
 export function gunmetal(blood = 0.1): Mat {
   return {
-    albedo: hexc(0x2b2f37), rough: 0.46, metal: 0.55, detail: 2, wear: 0.48,
+    albedo: hexc(0x363d49), rough: 0.68, metal: 0.45, detail: 2, wear: 0.85, soft: 1,
     paint: (x, y, z, o) => {
       const n = fbm(x * 11 + 2, y * 11, z * 11, 2);
       const f = 0.88 + n * 0.26;
@@ -217,7 +218,7 @@ export function gunmetal(blood = 0.1): Mat {
 
 /** Ribbed black knit under the plate (the third surface: soft, matte, a cold cast so it separates from the black metal). */
 export function knit(blood = 0.12): Mat {
-  const base = cloth(0x12151c, 0.1);
+  const base = cloth(0x0b0d12, 0.1);
   return {
     ...base,
     paint: (x, y, z, o) => {

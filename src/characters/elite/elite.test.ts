@@ -17,7 +17,7 @@ import type { Manifest, ModelMeta, Socket } from '../format';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD, ELITE_SHIELD_WORLD, ELITE_RIOT_SCALE } from './dims';
 import { bindElitePlates } from '../../enemies/outpost/elite/dress';
-import { abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter } from './geometry';
+import { abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter, heldRound } from './geometry';
 import { ELITE_EXTRA_MODELS, ELITE_IDS, type EliteId } from './ids';
 import { ELITE_ADAPTATIONS, eliteLook, fitElite, poseEliteWings, refitElite, setEliteAdaptation, spinEliteBarrels, type PropSource } from './kit';
 
@@ -83,6 +83,7 @@ describe('the Elite bake', () => {
     const pieces = [
       carrierFront(0.3, 0.24), carrierFront(0.25, 0.2, true), carrierBack(0.5, 0.4), abdomenPlate(0.4, 0.18), armPlate(0.18, 0.26),
       fireMantle(0.5, 0.3), fireWrap(0.1, 0.2), extinguisher(), flashShutter(0.13), boltVisor(0.15), { solid: beltLink(), glow: null },
+      heldRound('mag'), heldRound('drum'), heldRound('box'), heldRound('rocket'), heldRound('cell'),
     ];
     for (const p of pieces) {
       for (const g of [p.solid, p.glow]) {
@@ -252,6 +253,35 @@ describe('the Elite arms', () => {
       expect(away, `${id} hand travel`).toBeGreaterThan(0.12);
       expect(b.anim.reloading, id).toBe(false);
       expect(b.hand(B.handL).distanceTo(held), `${id} hand back`).toBeLessThan(0.08);
+    }
+  });
+
+  it('puts a magazine or a rocket in the free hand for the middle of a reload only', () => {
+    for (const id of ELITE_IDS) {
+      const b = posed(id);
+      const held = eliteLook(b.c)!.held;
+      // The minigun is only cleared by hand, and the Bulwark's free hand has the shield.
+      if (id === 'elite_brute' || id === 'elite_riot') {
+        expect(held, id).toBeNull();
+        continue;
+      }
+      expect(held!.parent, id).toBe(b.bones[B.handL]);
+      expect(held!.visible, `${id} before`).toBe(false);
+      b.anim.reload(2);
+      const seen: boolean[] = [];
+      for (let i = 0; i < 24; i++) {
+        b.run(0.1);
+        seen.push(held!.visible);
+      }
+      expect(seen[0], `${id} at the start`).toBe(false);
+      expect(seen.some(Boolean), `${id} in hand`).toBe(true);
+      expect(seen[seen.length - 1], `${id} after`).toBe(false);
+      // A reload cut short, and a body going back to the pool, both leave the hand empty.
+      b.anim.reload(2);
+      b.run(0.8);
+      b.anim.cancelReload();
+      b.run(0.1);
+      expect(held!.visible, `${id} cancelled`).toBe(false);
     }
   });
 

@@ -89,7 +89,7 @@ function buildCap(fr: Frame, rx: number, rz: number, style: 'flesh' | 'machine',
   const nv = c.mesh.positions.length / 3;
   const colors = new Uint8Array(nv * 4);
   const materials = new Uint8Array(nv * 4);
-  const s = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0 };
+  const s = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0, soft: 0 };
   const b = (v: number) => Math.round(Math.min(1, Math.max(0, v)) * 255);
   for (let v = 0; v < nv; v++) {
     field.material(c.mesh.positions[v * 3]!, c.mesh.positions[v * 3 + 1]!, c.mesh.positions[v * 3 + 2]!, s);

@@ -6,14 +6,14 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
-export const ELITE_PAINT = { body: 0x16181e, rib: 0x23262d, edge: 0x3a3f48, bolt: 0x848c96, stripe: 0xb4140e } as const;
+export const ELITE_PAINT = { body: 0x20242c, rib: 0x2c323b, edge: 0x566070, bolt: 0x6d757f, stripe: 0xb4140e } as const;
 
 const BODY = new THREE.Color(ELITE_PAINT.body);
 const RIB = new THREE.Color(ELITE_PAINT.rib);
 const EDGE = new THREE.Color(ELITE_PAINT.edge);
 const BOLT = new THREE.Color(ELITE_PAINT.bolt);
-const MANTLE = new THREE.Color(0x474c54);
-const MANTLE_SEAM = new THREE.Color(0x2a2e34);
+const MANTLE = new THREE.Color(0x2e333b);
+const MANTLE_SEAM = new THREE.Color(0x191c22);
 const CAN = new THREE.Color(0x2c3236);
 const CAN_BAND = new THREE.Color(0x8a1a12);
 const BRASS = new THREE.Color(0x7a5a24);
@@ -287,3 +287,36 @@ export function beltLink(): THREE.BufferGeometry {
   clip.translate(0, 0, -0.008);
   return mergeGeometries([painted(round, BRASS), painted(tip, RIB), painted(clip, BODY, EDGE)], false)!;
 }
+
+/** What an Elite's free hand holds while he reloads: long axis +Y, centred on the palm. */
+export function heldRound(kind: 'mag' | 'drum' | 'box' | 'rocket' | 'cell'): ElitePiece {
+  const p = new Parts();
+  if (kind === 'mag') {
+    p.plate(profile([[-0.028, -0.085], [0.032, -0.085], [0.036, 0.07], [0.02, 0.092], [-0.026, 0.08]], 0.034, 0.008), [0, 0, 0]);
+    p.add(block(0.04, 0.02, 0.04), BRASS, BRASS, [0.002, 0.1, 0]);
+    p.line(0.012, 0.09, [0.002, -0.01, 0.019]);
+  } else if (kind === 'drum') {
+    const body = new THREE.CylinderGeometry(0.085, 0.085, 0.07, 10);
+    body.rotateX(Math.PI / 2);
+    p.add(body, BODY, EDGE, [0, 0, 0]);
+    p.add(block(0.04, 0.06, 0.045), RIB, EDGE, [0, 0.095, 0]);
+    p.line(0.07, 0.01, [0, 0, 0.037]);
+  } else if (kind === 'box') {
+    p.plate(block(0.15, 0.12, 0.09, 0.018), [0, 0, 0]);
+    p.add(block(0.12, 0.02, 0.07), RIB, EDGE, [0, 0.07, 0]);
+    for (let i = 0; i < 4; i++) p.add(block(0.016, 0.05, 0.016), BRASS, BRASS, [-0.045 + i * 0.03, 0.1, 0]);
+    p.line(0.1, 0.012, [0, 0, 0.047]);
+  } else if (kind === 'rocket') {
+    p.add(new THREE.CylinderGeometry(0.05, 0.05, 0.34, 8), RIB, EDGE, [0, 0, 0]);
+    p.add(new THREE.ConeGeometry(0.05, 0.12, 8), CAN_BAND, CAN_BAND, [0, 0.23, 0]);
+    for (const a of [0, 1, 2, 3]) p.add(block(0.07, 0.07, 0.008), BODY, EDGE, [Math.cos((a * Math.PI) / 2) * 0.05, -0.15, Math.sin((a * Math.PI) / 2) * 0.05], [0, -(a * Math.PI) / 2, 0]);
+    p.add(new THREE.CylinderGeometry(0.053, 0.053, 0.018, 8), CAN_BAND, CAN_BAND, [0, 0.1, 0]);
+  } else {
+    p.add(new THREE.CylinderGeometry(0.045, 0.045, 0.19, 8), CAN, CAN, [0, 0, 0]);
+    for (const y of [-0.07, 0.07]) p.add(new THREE.CylinderGeometry(0.05, 0.05, 0.022, 8), BODY, EDGE, [0, y, 0]);
+    p.add(new THREE.CylinderGeometry(0.018, 0.018, 0.04, 6), BOLT, BOLT, [0, 0.115, 0]);
+    p.line(0.01, 0.1, [0, 0, 0.047]);
+  }
+  return p.done();
+}
+

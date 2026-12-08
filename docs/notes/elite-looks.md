@@ -5,25 +5,27 @@ What the eleven Elites of Overtime look like and how their bodies move. Stats, s
 
 **The look** (owner): the angular concept (`A` of the early set), more cyberpunk. All black, red eyes and thin red lines (an
 owner-approved exception to "warm colour only for the player"), implants, tubes into the body, hardware, ruined flesh
-wherever skin shows. Never clean skin.
+wherever skin shows. Never clean skin. Big layered slab armour: faceted shoulder caps, deep chest slabs with a raised
+plate on each, slab skirts, heavy vambraces and gauntlets, great knees, thick greaves and block-soled boots.
 
 ## Units
 
 Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), all `onRequest`: no other mode loads them.
+**Every role is told apart head-on at 30 m by outline alone** (`/?sandbox=elites&sil=1&far=1`): keep it so.
 
-| Id | Silhouette at range | Head | Carries |
+| Id | Outline (what to keep) | Head | Carries |
 |---|---|---|---|
-| `elite_trooper` | Sensor block on the helmet, whip antenna, back relay | Gas mask, goggle slits, stitched cheek | Bullpup burst carbine |
-| `elite_gunner` | Huge spurred shoulders, rack of shells | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
-| `elite_smg` | Smallest, squared cap, bare hydraulic calves | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
-| `elite_lmg` | Broad low helmet with side skirts, lit box at the hip | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
-| `elite_brute` | Hulking, slat skirt, drum on the back, belt | Toothed steel muzzle | Long six-barrel minigun |
-| `elite_rocketeer` | Tubes over a shoulder, servo brace | Rangefinder eye | Eight-sided launcher |
-| `elite_sniper` | Tall, faceted cowl, split cloak | Lens cluster, wrapped mouth | Very long rifle |
-| `elite_riot` | A 2.2 m shield | Closed wedge helm, braced face under it | Shield and heavy sidearm |
-| `elite_warden` | Lit crosses, bottles over the shoulders | Shaved, seamed, ported, surgical mask | Carbine |
-| `elite_flamer` | Ribbed hazard suit, twin tanks | Sealed hood, three red slats | Thermal lance |
-| `elite_advisor` | Wide wedge helmet, tall collar blades, smoke canisters, lit spine | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
+| `elite_trooper` | A mast with a block on it over the left of his head | Gas mask, goggle slits, stitched cheek | Bullpup burst carbine |
+| `elite_gunner` | Two blast walls standing behind his shoulders past his head: a U | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
+| `elite_smg` | Small and thin, no shoulder plate, bare hydraulic calves, squared cap | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
+| `elite_lmg` | An ammunition box slung out past his left hip, broad low helmet | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
+| `elite_brute` | Huge: tallest and widest, drum on the back, slat skirt | Toothed steel muzzle | Long six-barrel minigun |
+| `elite_rocketeer` | A crown of three rockets standing far over his head | Rangefinder eye | Eight-sided launcher |
+| `elite_sniper` | A cone: pointed hood, coat flaring to the floor | Lens cluster, wrapped mouth | Very long rifle |
+| `elite_riot` | A 2.2 m wall with feet | Closed wedge helm, braced face under it | Shield and heavy sidearm |
+| `elite_warden` | A flat drip bar over his head with a bottle hung at each end | Shaved, seamed, ported, surgical mask | Carbine |
+| `elite_flamer` | Two fat tanks well apart beside his head, a pipe arched over | Sealed hood, three red slats | Thermal lance |
+| `elite_advisor` | A very wide flat wedge helmet and a half cape off the right shoulder | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
 
 ## Files
 
@@ -40,14 +42,24 @@ Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), a
   replica and a sandbox all show the whole unit).
 - `src/enemies/outpost/elite/dress.ts`: what the game calls.
 
-Re-bake: `npx tsx tools/bake/bake.ts elite_trooper ... eliteHelmetTrooper ...` (names in `--list`). Elite bodies write their
-normal atlas at 704 texels beside a 1024 colour atlas.
+Re-bake: `npx tsx tools/bake/bake.ts elite_trooper ... eliteHelmetTrooper ...` (names in `--list`). Elite bodies are meshed
+on a 3.8 mm grid (5.2 mm for others: their long bevels came out as a sawtooth on it) and write their normal atlas at 640
+texels beside a 1024 colour atlas.
 
 ## Sizes
 
-36 models, **29.4 MB** on disk (budget 30), largest file 0.85 MB. Bodies 12.5k to 15.5k triangles, 1.9 to 2.3 MB each.
-Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet, pack, carrier,
-red lines), the belt one instanced draw.
+36 models, **29.9 MB** on disk (budget 30: almost full), largest file 0.87 MB. Bodies 12.5k to 15.5k triangles, 1.9 to
+2.3 MB each. Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet,
+pack, carrier, red lines), the belt one instanced draw.
+
+## Staying black in the light
+
+- Paint in two dark values with **worn bevel edges** a step paler (`Mat.soft`: dull grey, not bright steel; the baker
+  measures those creases across two texels, or the line comes out as stitching). The edges are what draw the planes.
+- Elite models and code-built pieces take little shine and **no more than a set amount of lamp light**
+  (`kit.ts` `ELITE_SURFACE`: `spec` 0.24, `rim` 0.4, `most` 1.2; `material.ts` `lampCeiling`). Lamps, muzzle flashes and
+  the moon are all direct light; only a strong beam reaches the ceiling. Every other body keeps `spec` 1 and no ceiling.
+- If the paint is made paler, lower `most` to match, and look again under the torch (`tools/scripts/elite-torch.mjs`).
 
 ## What the game calls (`enemies/outpost/elite/dress.ts`)
 
@@ -80,6 +92,8 @@ Only Elite bodies have a carry; every other body is as before.
 - Reloads: `mag` (carbines, SMG, shotgun drum, sniper, lance), `belt` (the LMG: cover, box, pouch, slap), `rocket`
   (a round from his back to the mouth), `vent` (the minigun: slaps the motor, pulls the bar), `pistol` (one-handed behind
   the shield). No gun ever rolls.
+- For the middle of it the free hand holds what he is loading (`geometry.ts` `heldRound`, `anim.reloadProp`): magazine,
+  drum, belt box, rocket or fuel cell. The minigun and the Bulwark have none.
 - Idle, walk, run, aim, fire, hit, stagger and death are the ordinary animator's, with a gait row each (`styles.ts`).
 
 Dragging, extinguishing, executing, kicks, dives and vaults are not made.
@@ -92,7 +106,10 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 ## Looking at them
 
 - `/?sandbox=elites` the line-up (`view=front|three|back`); `&only=<id>` one (`view=head|headthree|close`);
-  `&demo=walk|walkfire|reload|hit|kneel|fold|death`, `&adapt=...`, `&helmets=off`, `&plates=off`.
+  `&demo=walk|walkfire|reload|hit|kneel|fold|death`, `&adapt=...`, `&helmets=off`, `&plates=off`, `&far=1` (from 30 m,
+  `&fov=6` a long lens), `&sil=1` (flat black on white).
+- `tools/scripts/elite-torch.mjs`: Elites at night on the Test Range under the player's weapon light
+  (`ELITE_TORCH="id@distance,side;..."`).
 - `tools/scripts/elite-shots.mjs` (several views in one load); on the Test Range, `elite-live.mjs` (every unit spawned and
   read back, the heavy and the Bulwark fighting) and `elite-gore.mjs` (plates, severing, ragdoll, wounds, burn,
   adaptations).
@@ -100,12 +117,15 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 
 ## Known weak spots
 
-- **At 30 m, head-on, only the Heavy Gunner and the Bulwark are told apart at once** (the SMG by its size). The other eight
-  differ by shoulder kit, helmet and weapon, which shows side-on or closer.
-- Under the player's own torch at close range the black plate goes grey (every soldier goes pale there; a Trooper goes
-  white).
+- Up close the worn edges read a little dotted, and some red lines are jagged (a line set a millimetre or two off a
+  tilted face bakes as a zigzag; the cure is for `inset` to seat each line on the surface it finds, then re-bake).
+- Dead in the middle of a weapon light a man reads dark grey rather than black, the Advisor most (his small plates are
+  mostly edge).
+- The concept's armour is greyer, with finer layering, straps and rivets; ours is blacker and simpler, and the legs share
+  one kit. The slab skirt is shorter than the concept's on the heavy.
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
-- Legs share one kit and read slimmer than the concept's.
+- The Marksman's coat, the Advisor's cape and the other hung pieces are stiff: they do not swing or fold.
 - The fire suit is a quilted mantle and wraps over the kit, not a change of the whole surface.
-- Reloads move the hands and the gun only: no magazine, belt or rocket appears in the hand, and they are small at range.
+- The magazine and drum in a reloading hand are too small to see past a few metres; the rocket and belt box show.
+- Some stretch is left at the shoulders under a raised arm, most on the Heavy Gunner.
 - Not made: drag, extinguish, execute, kick, dive and vault animations.

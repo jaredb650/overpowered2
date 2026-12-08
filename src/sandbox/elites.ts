@@ -3,11 +3,13 @@
  *
  *   /?sandbox=elites                                  all eleven side by side. view=front|three|back
  *   /?sandbox=elites&only=elite_brute&view=three      one of them. view: front, three, side, back, head, headthree, close
- *   &compare=bailiffHeavy,trooper                     others beside him
+ *   &compare=bailiffHeavy,trooper                     others beside him (&fov= to close in on the row)
  *   &demo=idle|walk|run|aim|fire|walkfire|reload|hit|kneel|fold|death
  *   &adapt=coating,extinguisher,flashVisor,visorArmour
  *   &helmets=off&plates=off                           bare heads, carriers gone
  *   &far=1                                            the 30 m read: the line-up seen from 30 m through the game's lens
+ *                                                     (`only` too; &fov=6 for a long lens on one man from there)
+ *   &sil=1                                            flat black silhouettes on white: what shape alone says
  *
  * window.__elite drives it from a script: step(dt), view(name), demo(name), adapt(list).
  */
@@ -127,6 +129,11 @@ export default async function elites(params: URLSearchParams): Promise<void> {
       cam.lookAt(tx, ty, tz);
     };
     const turn = name === 'three' || name === 'headthree' ? 0.62 : name === 'back' ? Math.PI : name === 'backthree' ? Math.PI - 0.62 : name === 'side' ? Math.PI / 2 : 0;
+    if (only && params.has('far')) {
+      focus.root.rotation.y = turn;
+      set(Number(params.get('fov') ?? 75), 0, 1.7, 30, 0, 1.3, 0);
+      return;
+    }
     if (!only) {
       // The whole line turns on its own feet, so every man is seen from the same angle.
       for (const c of live) c.root.rotation.y = name === 'three' ? 0.62 : name === 'back' ? Math.PI : 0;
@@ -140,7 +147,7 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     }
     if (compare.length) {
       for (const c of live) c.root.rotation.y = turn;
-      set(26, 0, 1.45, Math.max(5.4, total * 1.5), 0, 1.05, 0);
+      set(Number(params.get('fov') ?? 26), 0, 1.45, Math.max(5.4, total * 1.5), 0, 1.15, 0);
       return;
     }
     // One man alone turns on his own feet too: the light and the backdrop stay where they are.
@@ -288,15 +295,35 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     chars: live,
   };
 
+  // Silhouettes: the same bodies drawn again by a bare renderer, every surface flat black on white.
+  let silhouette: (() => void) | null = null;
+  if (params.has('sil')) {
+    const over = document.createElement('canvas');
+    over.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:5;';
+    document.body.appendChild(over);
+    const plain = new THREE.WebGLRenderer({ canvas: over, antialias: true, preserveDrawingBuffer: true });
+    plain.setPixelRatio(window.devicePixelRatio);
+    plain.setSize(window.innerWidth, window.innerHeight, false);
+    plain.setClearColor(0xffffff);
+    const black = new THREE.MeshBasicMaterial({ color: 0x000000, side: THREE.DoubleSide });
+    const only3d = new THREE.Scene();
+    only3d.overrideMaterial = black;
+    for (const c of live) only3d.add(c.root);
+    for (const l of labels) l.el.style.color = '#222';
+    silhouette = () => plain.render(only3d, render.camera);
+  }
+
   const v = new THREE.Vector3();
   runLoop(ctx, () => {
     if (!paused) step(ctx.time.realDt);
     render.render();
+    silhouette?.();
     for (const l of labels) {
       v.copy(l.at).project(render.camera);
       l.el.style.left = `${((v.x + 1) / 2) * window.innerWidth}px`;
       l.el.style.top = `${((1 - v.y) / 2) * window.innerHeight}px`;
       l.el.style.display = params.has('far') ? 'none' : '';
+      l.el.style.textShadow = params.has('sil') ? 'none' : '';
     }
   });
 }

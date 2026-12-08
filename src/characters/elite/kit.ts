@@ -14,17 +14,17 @@
  * `spinEliteBarrels` are for pages with no enemy behind the body.
  */
 import * as THREE from 'three';
-import { plateMaterial } from '../../enemies/armor';
 import type { Ctx } from '../../core/contracts';
 import type { Character } from '../Character';
 import type { ArchetypeDef } from '../archetypes';
 import type { Socket } from '../format';
 import { HumanoidBone as B } from '../rig';
 import type { HumanoidAnimator } from '../animation/index';
+import { lampCeiling } from '../material';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD_WORLD } from './dims';
 import {
-  abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter, type ElitePiece,
+  abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter, heldRound, type ElitePiece,
 } from './geometry';
 import type { EliteId } from './ids';
 
@@ -58,6 +58,8 @@ export interface EliteLook {
   /** The wing on his left first, then the right. */
   wings: readonly [THREE.Mesh, THREE.Mesh] | null;
   shield: THREE.Mesh | null;
+  /** What his free hand holds while he reloads: shown by the animator, hidden otherwise. */
+  held: THREE.Mesh | null;
   readonly adaptations: Map<EliteAdaptation, THREE.Mesh[]>;
   readonly on: Set<EliteAdaptation>;
 }
@@ -79,11 +81,26 @@ export interface PropSource {
 let glowMaterial: THREE.MeshBasicMaterial | null = null;
 const redMaterial = (): THREE.MeshBasicMaterial => (glowMaterial ??= new THREE.MeshBasicMaterial({ color: new THREE.Color(3.4, 0.14, 0.08), toneMapped: false, fog: false }));
 
-let coatMaterial: THREE.Material | null = null;
-/** The fire suit's sheen, apart from the matte black plate. */
-function coatedMaterial(ctx: Ctx): THREE.Material {
-  return (coatMaterial ??= ctx.render.materials.patch(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.4, roughness: 0.55 })));
+/** How the library lights Elite models: little shine and a ceiling on lamp light, so they stay black under a weapon
+ * light, with a firmer blue edge so they still part from the dark. */
+export const ELITE_SURFACE = { spec: 0.24, rim: 0.4, most: 1.2 } as const;
+
+/** A flat-faceted material for the code-built pieces, its shine cut as the models' is. */
+function matte(ctx: Ctx, roughness: number, metalness: number): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide, roughness, metalness });
+  m.onBeforeCompile = shader => {
+    const held = lampCeiling(ELITE_SURFACE.most.toFixed(2));
+    shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>\nreflectedLight.directSpecular *= ${ELITE_SURFACE.spec.toFixed(3)};\n${held}`);
+  };
+  return ctx.render.materials.patch(m);
 }
+
+let plate: THREE.Material | null = null;
+const eliteMaterial = (ctx: Ctx): THREE.Material => (plate ??= matte(ctx, 0.74, 0.35));
+
+let coat: THREE.Material | null = null;
+/** The fire suit: a duller, paler weave over the black plate. */
+const coatedMaterial = (ctx: Ctx): THREE.Material => (coat ??= matte(ctx, 0.88, 0.2));
 
 const pieces = new Map<string, ElitePiece>();
 function piece(key: string, build: () => ElitePiece): ElitePiece {
@@ -93,7 +110,7 @@ function piece(key: string, build: () => ElitePiece): ElitePiece {
 }
 
 /** A mesh of a built piece: the lit solid, with its red lines as a child that goes wherever it goes. */
-function pieceMesh(ctx: Ctx, p: ElitePiece, name: string, material: THREE.Material = plateMaterial(ctx)): THREE.Mesh {
+function pieceMesh(ctx: Ctx, p: ElitePiece, name: string, material: THREE.Material = eliteMaterial(ctx)): THREE.Mesh {
   const mesh = new THREE.Mesh(p.solid, material);
   mesh.name = name;
   mesh.castShadow = true;
@@ -183,6 +200,12 @@ function mirrorGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
 // Fitting
 // ---------------------------------------------------------------------------------------------------------------------
 
+/** What each puts back in his gun by hand. The minigun is only cleared, and the Bulwark's other hand has the shield. */
+const RELOADS: Partial<Record<EliteId, Parameters<typeof heldRound>[0]>> = {
+  elite_trooper: 'mag', elite_smg: 'mag', elite_gunner: 'drum', elite_lmg: 'box', elite_rocketeer: 'rocket', elite_sniper: 'mag',
+  elite_warden: 'mag', elite_flamer: 'cell', elite_advisor: 'mag',
+};
+
 const LIGHT: ReadonlySet<EliteId> = new Set(['elite_smg', 'elite_sniper', 'elite_advisor']);
 const NO_CARRIER: ReadonlySet<EliteId> = new Set(['elite_riot']);
 
@@ -208,7 +231,7 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
   const helmet = headProp ? named(headProp.model) : null;
   const look: EliteLook = {
     id, plates: new Map(), helmet, gun: gunProp ? named(gunProp.model) : null, barrels: null, belt: null, wings: null,
-    shield: null, adaptations: new Map(), on: new Set(),
+    shield: null, held: null, adaptations: new Map(), on: new Set(),
   };
   looks.set(c, look);
   const m = measure(c, id, bind, helmet, scale);
@@ -314,6 +337,18 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
 
   const anim = c.anim as unknown as HumanoidAnimator;
   anim.setCarry(ELITE_CARRY[id]);
+  const round = RELOADS[id];
+  if (round) {
+    const held = pieceMesh(ctx, piece(`held:${round}`, () => heldRound(round)), 'eliteHeld');
+    held.position.set(-0.025 * scale, -0.085 * scale, 0.02 * scale);
+    // Across the palm, its top forward; a rocket lies along the hand.
+    held.rotation.set(round === 'rocket' ? 1.35 : 1.05, 0, 0);
+    held.scale.setScalar(scale);
+    held.visible = false;
+    c.attachProp(B.handL, held);
+    anim.reloadProp = held;
+    look.held = held;
+  }
   poseEliteWings(c, 0);
 }
 
@@ -340,6 +375,7 @@ export function refitElite(c: Character): void {
     helmet.scale.setScalar(c.rig.height / 1.85);
     helmet.visible = true;
   }
+  if (look.held) look.held.visible = false;
   poseEliteWings(c, 0);
   spinEliteBarrels(c, 0);
 }
@@ -427,7 +463,7 @@ const _zero = new THREE.Matrix4().makeScale(0, 0, 0);
  * frame it is seen (so it hangs right on a ragdoll too), gone if the gun has left his hand.
  */
 function ammoBelt(ctx: Ctx, c: Character, look: EliteLook, drum: THREE.Mesh, outlet: THREE.Vector3, feed: THREE.Vector3): THREE.InstancedMesh {
-  const belt = new THREE.InstancedMesh(piece('belt', () => ({ solid: beltLink(), glow: null })).solid, plateMaterial(ctx), BELT_LINKS);
+  const belt = new THREE.InstancedMesh(piece('belt', () => ({ solid: beltLink(), glow: null })).solid, eliteMaterial(ctx), BELT_LINKS);
   belt.name = 'eliteBelt';
   belt.castShadow = true;
   belt.frustumCulled = false;

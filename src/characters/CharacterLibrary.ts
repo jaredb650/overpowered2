@@ -20,7 +20,7 @@ import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { prepareSkinRay } from '../gore/surface';
 import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
-import { fitElite, refitElite } from './elite/kit';
+import { ELITE_SURFACE, fitElite, refitElite } from './elite/kit';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -111,6 +111,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           detail: this.detail, atlasA, atlasB,
           bloodMap: character ? this.bloodPool.texture : null,
           extraBase: model.meta.skeleton.length * 4,
+          ...(id.startsWith('elite') ? ELITE_SURFACE : null),
         };
         const material = createCharacterMaterial(this.ctx, surface);
         const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
