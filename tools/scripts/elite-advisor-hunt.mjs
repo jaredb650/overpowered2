@@ -64,6 +64,35 @@ export default async function (page, { sleep, shot }) {
     });
     ctx.events.on('player:damaged', d => { if (d?.source === 'elite_advisor' && d?.type === 'melee') H.kicksHit++; });
     ctx.events.on('enemy:killed', () => H.deaths++);
+    // Every frame: the moment a man's chest goes into something solid, and what carried him there.
+    H.entries = [];
+    const was = men.map(() => ({ inside: false, at: new V() }));
+    const solid = p => {
+      const chest = new V(p.x, p.y + 1.1, p.z);
+      return [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([x, z]) => {
+        const h = ctx.physics.raycast(chest, new V(x, 0, z), 0.3, 1);
+        return h && h.distance < 0.001;
+      }).length >= 2;
+    };
+    const trace = () => {
+      requestAnimationFrame(trace);
+      men.forEach((e, i) => {
+        if (!e.alive || e.downed) return;
+        const now = solid(e.position);
+        const w = was[i];
+        if (now && !w.inside && H.entries.length < 20) {
+          const st = H.soldiers[i].elite?.advisor;
+          H.entries.push({
+            i, t: +ctx.time.elapsed.toFixed(2), at: e.position.toArray().map(v => +v.toFixed(2)), before: w.at.toArray().map(v => +v.toFixed(2)),
+            move: st?.move.kind ?? null, to: st?.move.kind ? st.move.to.toArray().map(v => +v.toFixed(2)) : null, last: H.lastMove[e.uid] ?? null,
+            air: e.airborne, physical: !!e.physical, behaviour: e.behaviour?.name ?? null, gait: st?.gait,
+          });
+        }
+        w.inside = now;
+        w.at.copy(e.position);
+      });
+    };
+    requestAnimationFrame(trace);
     return { spots: spots.length, men: men.length };
   }, { seed, team, others });
 
@@ -166,6 +195,7 @@ export default async function (page, { sleep, shot }) {
       offmap: H.offmap.slice(0, 8), offmapCount: H.offmap.length,
       inside: H.inside.slice(0, 12), insideCount: H.inside.length,
       insideByMove: H.inside.reduce((n, x) => (n[x.move] = (n[x.move] ?? 0) + 1, n), {}),
+      entries: H.entries,
       low: H.low,
       jumps: H.jumps.slice(0, 14), jumpCount: H.jumps.length,
       stuck: H.stuck.slice(0, 10), stuckCount: H.stuck.length,
