@@ -91,5 +91,5 @@ Dev panel, "ELITE SPECIALISTS": five buttons. On the Test Range they wear their 
 - The five have not been played by the owner; the numbers are first guesses.
 - The voices are checked by measurement and speech-to-text only.
 - Under a catwalk or in a doorway the Preacher's banner and the Director's mast pass through the geometry.
-- Seen but not changed: the **Garrison** Weapons Team can choose ground outside the walls and walk into them forever (the
-  Elite crew's fix is not applied to it).
+- The **Garrison** Weapons Team still walks straight and can choose ground behind a wall. Stopped twice on the way (8 s
+  each with no man getting nearer) it gives the gun up and fights as riflemen.
