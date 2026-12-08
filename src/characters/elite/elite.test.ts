@@ -16,7 +16,7 @@ import type { Plate, PlateSpec } from '../../enemies/armor';
 import type { Manifest, ModelMeta, Socket } from '../format';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD, ELITE_SHIELD_WORLD, ELITE_RIOT_SCALE } from './dims';
-import { bindElitePlates } from './dress';
+import { bindElitePlates } from '../../enemies/outpost/elite/dress';
 import { abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter } from './geometry';
 import { ELITE_EXTRA_MODELS, ELITE_IDS, type EliteId } from './ids';
 import { ELITE_ADAPTATIONS, eliteLook, fitElite, poseEliteWings, refitElite, setEliteAdaptation, spinEliteBarrels, type PropSource } from './kit';

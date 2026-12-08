@@ -53,6 +53,7 @@ import { dropOff } from './roles';
 import type { Enemy } from './Enemy';
 import { attachPinnedShield, DEFAULT_SHATTER_CHANCE, isHelmetPlate, type Plate } from './armor';
 import { resolveShieldHit, shieldBlocksAngleAndRegion, SHIELD_TUNING } from './shieldRules';
+import { bodyTypeOf, ELITE_SHIELD, ELITE_SPOIL, isEliteId } from './outpost/elite/plan';
 import { sharedHarpoonGeometry, sharedHarpoonMaterial } from '../weapons/harpoon';
 import type { AiWorld } from './aiWorld';
 import type { EnemyManager } from './EnemyManager';
@@ -1028,7 +1029,7 @@ export class DamageModel {
     if (body) amount = wounds!.priced(placed, d, amount, region, kneeling);
     // The slow burn (enemies/slowBurn.ts): the flame itself barely hurts a man; the fire it leaves on him does the work.
     if (d.type === 'fire' && FLAME_SOURCES.has(d.source) && slowBurns(e)) amount *= FIRE_CONTACT;
-    if (!told && !e.isBoss && e.def.id === 'brute' && d.source === 'flyingKnee' && e.maxHealth > 0) {
+    if (!told && !e.isBoss && bodyTypeOf(e.def.id) === 'brute' && d.source === 'flyingKnee' && e.maxHealth > 0) {
       // Relative to Brute's maxHealth across all rounds so full-health Brutes survive knee + first hard impact
       // with ~5–15% HP left (~9% standing, ~6.3% dashing), while Brutes already below ~85–90% HP die on impact.
       const scale = Math.min(1.06, Math.max(0.5, amount / FLYING_KNEE.damage));
@@ -2141,7 +2142,7 @@ export class DamageModel {
         found.stop = 'shield';
         if (facts) {
           e.shieldStrain += outcome.amount;
-          if (e.shieldStrain >= SHIELD_TUNING.strainThreshold) {
+          if (e.shieldStrain >= (e.eliteBody ? ELITE_SHIELD.strain : SHIELD_TUNING.strainThreshold)) {
             this.shatterShield(e, d, true);
             found.armour = 'broken';
             res.blocked = true;
@@ -2955,7 +2956,8 @@ export class DamageModel {
   /** A round shakes his aim, and puts back the wind-up of an attack he is in the middle of (`SPOIL` in reactions.ts). */
   private spoilAim(e: Enemy, region: GoreRegion, size: number, share: number, stopped: boolean): void {
     const add = shakenBy((region === 'armR' || region === 'forearmR' || region === 'handR') && e.maim.gunArm, size, share, stopped);
-    e.shaken = Math.min(1, e.shaken + add);
+    // An Elite's aim takes far less of it (outpost/elite).
+    e.shaken = Math.min(1, e.shaken + add * (isEliteId(e.id) ? ELITE_SPOIL : 1));
     if (e.attackPhase !== 'windup' || e.attackLate >= SPOIL.late) return;
     const late = Math.min(SPOIL.late - e.attackLate, SPOIL.late * Math.min(1, add));
     e.attackLate += late;

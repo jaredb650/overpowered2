@@ -18,6 +18,7 @@ import { CG, type CorpseHit, type Ctx, type DamageInfo } from '../core/contracts
 import { toldKill, type EnemyInstance } from '../core/gameplay';
 import type { GoreRegion } from '../characters/rig';
 import { clamp } from '../core/math';
+import { bodyTypeOf } from '../enemies/outpost/elite/plan';
 
 export type HarpoonState = 'ready' | 'flying' | 'anchored_wall' | 'anchored_enemy' | 'anchored_vehicle';
 
@@ -175,7 +176,7 @@ function isHeavyEnemy(enemy: EnemyInstance): boolean {
   return (
     enemy.isBoss ||
     enemy.maxHealth >= HARPOON.heavyHpThreshold ||
-    enemy.id === 'brute' ||
+    bodyTypeOf(enemy.id) === 'brute' ||
     enemy.id === 'juggernaut' ||
     enemy.id === 'titan'
   );

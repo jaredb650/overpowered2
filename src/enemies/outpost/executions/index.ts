@@ -53,6 +53,7 @@ import { StepMemo, carryPath, findRearSpot, findSpot, kickLane, legAt, pathHeigh
 import { HIST_STRIDE, cutMetrics, fastRun, tipOf, writeRow } from './cutMetrics';
 import { scenesInPlay } from './registry';
 import { reward } from './reward';
+import { bodyTypeOf } from '../elite/plan';
 import {
   GLIDE, GLIDE_TAKEDOWN, ROOT_STILL, SCENE_FOV, bodyDir, cameraAt, freeAt, inWindows, isTakedownId, levelAt, riseAt, segmentAt, smoothAt, smoothSegment, span, stepLegSmooth, stepsAt, topOf,
   victimPoint,
@@ -1349,7 +1350,8 @@ export class Executions {
       body: BODY_OF[state], state, headWhole: !sev.has('head'),
       // His left arm is at the player's right hand.
       armR: !sev.has('armL') && !sev.has('forearmL'), armL: !sev.has('armR') && !sev.has('forearmR'),
-      lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: s.e.id,
+      // An Elite is the shape of the man he is built on (outpost/elite): the scenes that care are about shape.
+      lane: this.hasLane, weapon: this.w.ctx.weapons.current, type: bodyTypeOf(s.e.id),
       energy: this.energyOn(), armed: s.weapon === 'primary',
     };
   }

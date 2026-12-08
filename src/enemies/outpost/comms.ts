@@ -20,7 +20,7 @@ import type { CommsKind, CommsLine } from './events';
 import type { OutpostSquad } from './squad';
 import { listener } from './chatter/radio';
 import { reactToCall, setReactedInSay } from './chatter/listeners';
-import { VOICED, VOICE_COUNT, clipFor } from './chatter/voices';
+import { VOICED, VOICE_COUNT, VOICES, clipFor } from './chatter/voices';
 import { soldierOf, type Soldier } from './soldier';
 import { isGuest } from '../../core/coop';
 import { BURN_CONCEPTS, burnMuted, burnSpeech, type BurnConcept } from '../burnt';
@@ -32,6 +32,9 @@ import { CONDITION_FLAGS, conceptOpen, conditionOf, type SpeakerCondition } from
 import { CAST, personalityOf, type Personality } from './chatter/personality';
 import { Conversations } from './chatter/conversations';
 import { heardRows } from './chatter/heard';
+import { eliteLineRows } from './chatter/elite';
+import { ELITE_FOR } from './elite/chatter';
+import { ELITE_LINE_GAPS, type EliteLine } from './elite/plan';
 
 /** Seconds before the same kind of line can come again. */
 const KIND_GAP: Partial<Record<CommsKind, number>> = {
@@ -391,6 +394,9 @@ export class Comms {
   private gapLight = false;
   /** When each man (by uid) last said a kind with a `PER_MAN_GAP`. */
   private readonly manAt = new Map<number, number>();
+  /** Elite lines: when each key may come again, and when each row was last said. */
+  private readonly eliteAt = new Map<EliteLine, number>();
+  private readonly eliteRowAt = new Map<number, number>();
   /**
    * Squads with an answer coming (a conversation's next line, a call's answer), until when: their men's ordinary calls wait
    * behind it, so a reply is never crowded out by a new one-off bark of the same squad. A critical line still cuts in.
@@ -444,6 +450,8 @@ export class Comms {
     this.stats.lines = this.stats.funnyBeatTactical = 0;
     this.gapLight = false;
     this.manAt.clear();
+    this.eliteAt.clear();
+    this.eliteRowAt.clear();
     this.floor.clear();
     this.airAt.fill(-Infinity);
     this.airHead = 0;
@@ -610,6 +618,11 @@ export class Comms {
     // Physical AI reactions (dodging frags/flashes/backblast, medics responding to downed/scream, squad holding on gunDown)
     // must fire immediately even if the speech line is muted, radio-silenced, on cooldown, queued, or rate-limited.
     if (s && wanted === null && w.enemies.outpost) reactToCall(w.enemies.outpost, kind, s);
+    // An Elite never says a garrison line: his own words for the same moment, or nothing (elite/chatter.ts).
+    if (s?.elite) {
+      const key = ELITE_FOR[kind];
+      return key ? this.sayElite(key, s, extra?.force === true) : this.refuse('elite');
+    }
     // A hole in the lung or the throat takes the voice with it, and a man in an ambush is not going to give it away.
     if (s?.injuries.mute || (s?.silent && !extra?.quiet)) return this.refuse('mute');
     // What his body lets him say (chatter/condition.ts). Mute and burnt are the two rules above and below, kept as they were:
@@ -754,6 +767,74 @@ export class Comms {
     // Another squad's operator, never in the caller's own voice.
     const op = s && net && w.enemies.outpost ? listener(w.enemies.outpost, s.squad, s.voice) : null;
     if (op && this.canSay(net!, op)) this.queue(net!, op, null, { slots: { squad: s!.squad.name, to: op.squad.name } }, until + 0.3, until + 0.3, true);
+    return until;
+  }
+
+  /**
+   * An Elite's line (elite/chatter.ts): a row picked by its key, said through the same squad turns, line gap, feed, recorded
+   * voice and cuts as any other. Silent while the key has no rows. Returns when it ends, or -1.
+   */
+  sayElite(key: EliteLine, s: Soldier, force = false): number {
+    const { w, line } = this;
+    const now = w.now;
+    this.refusal = '';
+    if (this.deaf) return this.refuse('deaf');
+    if (!s.e.alive) return this.refuse('dead');
+    // His own voice's lines for the key (chatter/elite.ts): none, and he never says it (an Advisor and a deserter).
+    const rows = eliteLineRows(key, VOICES[s.voice] ?? '');
+    if (rows.length === 0) return this.refuse('noRow');
+    if (s.injuries.mute || (s.silent && !force)) return this.refuse('mute');
+    if (!force && now < (this.eliteAt.get(key) ?? 0)) return this.refuse('kindGap');
+    // The row said longest ago, with a roll between those never said; one still on its cooldown stays unsaid.
+    let row = -1;
+    let oldest = Infinity;
+    for (const i of rows) {
+      const said = this.eliteRowAt.get(i);
+      if (said !== undefined && !force && now - said < RULES[i]!.cooldown) continue;
+      const rank = said ?? -1000 + Math.random();
+      if (rank < oldest) {
+        oldest = rank;
+        row = i;
+      }
+    }
+    if (row < 0) return this.refuse('noRow');
+    const rule = RULES[row]!;
+    if (!conceptOpen(rule.concept, conditionOf(s, now))) return this.refuse('condition');
+    const squad = s.squad;
+    const talk = this.talks.get(squad);
+    let cut = false;
+    if (talk && now < talk.until) {
+      if (force || RANK[rule.priority] > RANK[talk.priority] && talk.interruptible) {
+        this.cut(squad, talk);
+        cut = true;
+      } else return this.refuse('squadTurn');
+    }
+    if (now < this.nextLineAt && !cut && !force) return this.refuse('lineGap');
+    this.eliteAt.set(key, now + (ELITE_LINE_GAPS[key] ?? 3));
+    this.eliteRowAt.set(row, now);
+    this.nextLineAt = now + LINE_GAP;
+    this.stats.lines++;
+    line.kind = rule.concept;
+    line.row = row;
+    line.name = line.dead = -1;
+    line.slots = null;
+    line.text = lineText(row, {});
+    line.squad = squad.name;
+    line.speaker = speakerTag(-1, s.rankDef.label, squad.name);
+    line.enemy = s.e;
+    line.voice = s.voice;
+    line.clip = clipFor(row, {}, s.voice);
+    line.radio = false;
+    line.ally = false;
+    line.position.copy(s.e.center);
+    line.why = `${rule.id}  elite ${key}`;
+    // His recording may run past the words' reading time (`hold`).
+    const until = now + Math.max(airtime(line.text), rule.hold ?? 0);
+    if (rule.radio) this.noteRadio(until);
+    this.talks.set(squad, { kind: rule.concept, s, from: now, until, priority: rule.priority, interruptible: rule.interruptible, text: line.text, pain: key === 'painSelf' || key === 'burnScream', radio: rule.radio, light: false });
+    w.ctx.events.emit('comms:line', line);
+    if (!line.clip) shout(s.e, w, rule.channel === 'scream' ? 'vox_scream' : s.e.def.voice.attack, 0.45);
+    s.spokeAt = now;
     return until;
   }
 

@@ -52,6 +52,8 @@ import { CoverMap, type CoverSpot, type SpotReading } from './cover';
 import { Mind, type CrowdLink, type CrowdPlayer, type Note } from './crowd';
 import { CALLSIGNS, defaultDoctrine, fireRules, MAX_SQUAD, ROLE_OF, ROLES, type Doctrine } from './doctrine';
 import { DroppedWeapons } from './dropped';
+import { EliteSystem } from './elite';
+import { isEliteId } from './elite/plan';
 import { bestRuns, type FleeCandidate } from './flight';
 import './events';
 import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
@@ -200,6 +202,8 @@ export class Outpost {
   readonly weaponsTeam: WeaponsTeamSystem;
   /** Endless Humans Overtime: Platoon leader & tactical coordinator (active strictly in Overtime, round 11+). */
   readonly platoon: PlatoonController;
+  /** Elite Troops (elite/): enlisting, teams, what every Elite does, and the builders' modules. */
+  readonly elite: EliteSystem;
   /** Men kneeling. They stay in `alive`, because they can still be shot, but they no longer count. */
   prisoners = 0;
   /** What happens to them, and what the player can do about it. */
@@ -315,6 +319,7 @@ export class Outpost {
     this.moraleOfficers = new MoraleOfficerManager(this);
     this.weaponsTeam = new WeaponsTeamSystem(this);
     this.platoon = new PlatoonController(this);
+    this.elite = new EliteSystem(this);
     // Overtime: Theatre gives the radio orders now (the Commander's retired with him in overtime/retire.ts).
     w.ctx.events.on('overtime:entered', () => { if (!this.guest()) this.commander.orders.handOver(this.overtimeNet); });
     this.captives = new Prisoners(w, this);
@@ -458,6 +463,7 @@ export class Outpost {
     events.on('enemy:killed', k => this.onKilled(k));
     events.on('enemy:hit', h => this.onHit(h.enemy, h.damage, h.result));
     events.on('enemy:severed', s => this.onSevered(s.enemy));
+    this.elite.init();
     events.on('perk:start', p => {
       this.spike(p.id);
       if (this.overtimeActive && p.id.toLowerCase().includes('sonar')) this.platoon.onSonarPing(this.w.player.position);
@@ -603,6 +609,7 @@ export class Outpost {
     this.moraleOfficers.reset();
     this.weaponsTeam.reset();
     this.platoon.reset();
+    this.elite.reset();
     this.fixedGrade = null;
     this.gradeRoll = null;
     this.stealthMode = false;
@@ -784,23 +791,31 @@ export class Outpost {
     s.grenades = this.doctrine.grenades;
     s.senseAt = this.w.now + rand(0, SENSE_INTERVAL);
     s.aim.copy(e.position);
+    // An Elite takes his own sheet over the role's (elite/), and never shares a squad with the garrison.
+    const elite = isEliteId(e.id) ? e.id : null;
+    if (elite) this.elite.prepare(s, elite);
     enlist(e, s);
     this.soldiers.push(s);
     let squad = this.forming;
+    if (squad && (elite ? !this.elite.fits(squad, elite) : squad.members.some(m => m.elite))) squad = null;
     if (!squad) {
       // Spawned from outside a wave, by a test or the lab.
+      const waiting = this.forming;
       this.formSquad(1);
       squad = this.forming!;
-      this.forming = null;
+      this.forming = waiting;
     }
     squad.join(s);
-    this.commission(s, squad);
-    this.names.enlist(s, FACTION, s.role, s.rank, squad.leader === s, squad.members.map(m => m.nick));
-    // Bravado by personality (chatter/personality.ts): mostly the Wiseguy and the Veteran, a Rookie now and then, the Stickler hardly.
-    s.bravado = Math.random() < bravadoChance(s.voice, BRAVADO);
     e.squad = squad;
-    e.behaviours = SOLDIER_BEHAVIOURS;
-    e.attacks = soldierAttacks(e.id);
+    if (elite) this.elite.enlist(s, squad);
+    else {
+      this.commission(s, squad);
+      this.names.enlist(s, FACTION, s.role, s.rank, squad.leader === s, squad.members.map(m => m.nick));
+      // Bravado by personality (chatter/personality.ts): mostly the Wiseguy and the Veteran, a Rookie now and then, the Stickler hardly.
+      s.bravado = Math.random() < bravadoChance(s.voice, BRAVADO);
+      e.behaviours = SOLDIER_BEHAVIOURS;
+      e.attacks = soldierAttacks(e.id);
+    }
     e.barkAt = Infinity;
     // Routes are checked against the graph when they are made, so soldiers never need the swarm's wall probe.
     e.probeAt = Infinity;
@@ -808,7 +823,7 @@ export class Outpost {
     e.yaw = Math.atan2(-e.position.x, -e.position.z);
     if (!e.def.plates && ARMOUR[role].length > 0) this.manager.fitPlates(e, ARMOUR[role]);
     this.wounds.onSpawn(s);
-    if (!this.commanderDisabled) this.commander.onSpawn(s);
+    if (!this.commanderDisabled && !elite) this.commander.onSpawn(s);
     if (this.stealthMode) this.registerStealthSoldier(s);
     if (this.overtimeActive) this.platoon.onSoldierSpawned(s);
   }
@@ -943,6 +958,11 @@ export class Outpost {
       // A squad plans against the player it is fighting.
       const fought = this.quarryOf(q);
       if (crowd || fought) this.manager.focus(fought);
+      // An Elite module may give this squad its orders itself (elite/module.ts `squadThink`).
+      if (this.elite.squadThink(q, now)) {
+        q.thinkAt = now + 0.5;
+        continue;
+      }
       // Orders given while the squad plans its own drills are the ones the fear of the flamethrower may stop (`order`).
       this.squadPlanning = true;
       try {
@@ -959,6 +979,7 @@ export class Outpost {
     this.updateBangs(now);
     this.dropped.update(dt);
     if (!this.commanderDisabled) this.commander.update(dt);
+    this.elite.update(dt, now);
   }
 
   private updateStealth(dt: number, now: number): void {
@@ -1111,6 +1132,7 @@ export class Outpost {
     this.captives.gone(s);
     s.wasLeader = s.squad.leader === s;
     s.squad.leave(s);
+    this.elite.detach(s);
     this.optic.onDetach(s);
     this.weaponsTeam.onDetach(s);
     if (this.overtimeActive) this.platoon.onSoldierRemoved(s);
@@ -1625,6 +1647,8 @@ export class Outpost {
   // -------------------------------------------------------------------------------------------
 
   scare(s: Soldier, amount: number): void {
+    // Elites do not scare: no Dread, no fear of anything (elite/).
+    if (s.elite) return;
     s.morale -= amount * s.rankDef.fear;
     s.scaredAt = this.w.now;
   }
@@ -1678,7 +1702,8 @@ export class Outpost {
     this.caught(now);
     for (let i = 0; i < this.soldiers.length; i++) {
       const s = this.soldiers[i]!;
-      if (!s.fighting) continue;
+      // Elites have no morale to tick: no Dread, no fear, no breaking, no thought of giving up (elite/).
+      if (!s.fighting || s.elite) continue;
       const e = s.e;
       if (shared) this.manager.focus(e.quarry);
       const fire = this.watchingBurn(s, now);
@@ -1798,7 +1823,9 @@ export class Outpost {
 
   /** He is finished as a soldier: the gun goes down and he runs, or he gives up. */
   collapse(s: Soldier, fate: 'surrender' | 'flee'): void {
-    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && this.commander.feign(s))) return;
+    // An Elite gives up only as the abandoned last man of a wave, and never runs (elite/index.ts `watchAlone`).
+    if (s.elite && (!s.elite.abandoned || fate !== 'surrender')) return;
+    if (!s.fighting || s.holdout || this.moraleOfficers?.isProtected(s) || (!this.commanderDisabled && !s.elite && this.commander.feign(s))) return;
     const { w } = this;
     const e = s.e;
     if (e.attack) finishAttack(e, w, true);
@@ -1832,6 +1859,7 @@ export class Outpost {
     for (const q of this.squads) {
       const lead = q.leader;
       if (!lead?.fighting || q.directed || q.members.length >= MAX_SQUAD) continue;
+      if (s.elite ? !this.elite.fits(q, s.elite.id) : q.members.some(m => m.elite)) continue;
       const d = lead.e.position.distanceToSquared(s.e.position);
       if (d < bestD) {
         bestD = d;
@@ -2138,6 +2166,7 @@ export class Outpost {
     const pRoom = this.overtimeActive && this.platoon.graph.built ? this.platoon.graph.roomAt(this.w.player.position) : null;
     for (const hurt of this.soldiers) {
       if (!hurt.downed || hurt.rescuer || hurt.injuries.stabilised) continue;
+      if (this.elite.claimCasualty(hurt, now)) continue;
       if (this.playerDistance(hurt.e.position) < AID_DANGER) continue;
       if (pRoom && pRoom.isIndoorRoom && pRoom.bounds.containsPoint(hurt.e.position)) continue;
       // A man calling out is heard further than a man lying quiet, and that is the whole of the bait.

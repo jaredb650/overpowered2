@@ -760,6 +760,18 @@ function spin(id: string, loop: boolean): SoundDef {
 }
 
 /**
+ * The same three spin recordings out in the world, for the Elite Heavy Gunner (enemies/outpost/elite): his spin-up is the
+ * warning, so it carries as far as the gun's roar and sits well over the player's own spin.
+ */
+const ENEMY_SPIN_GAIN = 1.15;
+function enemySpin(id: 'minigun_spinup' | 'minigun_spin_loop' | 'minigun_spindown', loop: boolean): SoundDef {
+  return {
+    ...MIX.loop3d, priority: 8, maxVoices: 3, near: 10, far: 130, send: 0.2,
+    volume: ENEMY_SPIN_GAIN, id: `elite_${id}`, kind: 'sample', loop, file: `guns/${id}.mp3`, fallback: `${id}_synth`,
+  };
+}
+
+/**
  * The gun sound update (sfx/guns, the owner's own generated recordings), the Sabot and autocannon shots among them.
  * One ladder, about 6 dB from bottom to top: light guns at the old SMG's level (0.14), shotguns at the old shotgun's
  * (0.23), the heavy single shots on top. A gun that fires fast sits a little under one that fires once.
@@ -956,6 +968,11 @@ const gunShots: SoundDef[] = [
   spin('minigun_spinup', false),
   spin('minigun_spin_loop', true),
   spin('minigun_spindown', false),
+  enemySpin('minigun_spinup', false),
+  enemySpin('minigun_spin_loop', true),
+  enemySpin('minigun_spindown', false),
+  // The Elite Machine Gunner's: the Flail's own report, out in the world.
+  { ...shot('elite_flail_shot', 'guns/flail_shot.mp3', 'enemyGun', 0.3, 0.4, { maxVoices: 5, near: 10, far: 140 }), fallback: 'enemy_smg' },
 ];
 
 /**

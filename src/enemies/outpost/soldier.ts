@@ -4,6 +4,7 @@ import type { PostureName } from '../../characters/animation/postures';
 import { Injuries } from '../wounds/injuries';
 import type { Enemy } from '../Enemy';
 import type { CoverSpot } from './cover';
+import type { EliteState } from './elite/module';
 import { ROLES, type Role, type RoleDef } from './doctrine';
 import type { MoraleState } from './morale';
 import { RANKS, type Rank, type RankDef } from './rank';
@@ -225,6 +226,8 @@ export class Soldier {
   aidStalls = 0;
   /** Custom capture bounty (credits) overriding `BOUNTY[rank]` when set (e.g. Overtime's Morale Officer). */
   bounty: number | null = null;
+  /** Set on an Elite (elite/index.ts): his unit, team and each builder's own state. Null for everyone else. */
+  elite: EliteState | null = null;
 
   /** Back to a blank man for the pool. */
   clear(): void {
@@ -313,6 +316,7 @@ export class Soldier {
     this.recruitAt = -1;
     this.foe = null;
     this.bounty = null;
+    this.elite = null;
   }
 
   get callsign(): string {

@@ -33,6 +33,12 @@ import { updateMovement } from './movement';
 import { EnemySpatialGrid } from './spatialGrid';
 import { Outpost, outpostActive, soldierOf } from './outpost';
 import { preloadOvertimeModels } from './outpost/overtime/models';
+import { MISSION_ID } from '../campaign/select';
+import { eliteBody, quietEliteBody, tickEliteBody } from './outpost/elite/body';
+import { bindElitePlates, dressElite, preloadEliteModels } from './outpost/elite/dress';
+import { isEliteId } from './outpost/elite/plan';
+import { shieldRay } from './outpost/elite/shield';
+import { eliteAttacks } from './outpost/elite/weapons';
 import { LinkedPairSystem, setActiveLinkedPairSystem } from './outpost/overtime/troops/linkedPair';
 import { Item9System, setActiveItem9System } from './outpost/overtime/troops/item9';
 import { peekStandaloneFrameController } from './outpost/overtime/bosses/capturedFrame';
@@ -45,7 +51,6 @@ import { Telegraphs } from './telegraph';
 import { MAX_ALIVE, standing } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
 import { registerImpactPlate } from '../gore/surface';
-import { bindElitePlates } from '../characters/elite/dress';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -74,6 +79,8 @@ const _trampleScratch: Enemy[] = [];
 
 /** The Crucible's helmeted types: the dangerous ones, so the armour says what to aim at. Troopers stay bare. */
 const CRUCIBLE_HELMETS: ReadonlySet<EnemyId> = new Set<EnemyId>(['gunner', 'rocketeer']);
+/** A fixed sheet's stand-in for `waveScale` (`EnemyDef.fixedStats`). */
+const NO_SCALE = { health: 1, damage: 1, speed: 1 } as const;
 
 const MAX_THINKS_PER_FRAME = 14;
 const THINK_INTERVAL = [0.12, 0.22, 0.4, 0.6] as const;
@@ -330,6 +337,13 @@ export class EnemyManager implements EnemySystem {
     // and boot does not wait (src/proving/waves; the terminal and every Start ask again, and the library loads each model once).
     if (ACTIVE.def.id === 'proving_ground') void this.preloadTallow();
     if (this.outpost || ACTIVE.def.id === 'proving_ground') void this.preloadOvertime();
+    // Elite Troops come only to Endless Humans' Overtime (and wherever the Lab asks): nothing else pays to load them.
+    if ((ACTIVE.def.id === 'outpost' && !MISSION_ID) || ACTIVE.def.id === 'proving_ground') void this.preloadElite();
+  }
+
+  /** Loads the Elite Troops' bodies. Until they are in, an Elite wears the normal man he is built on. */
+  preloadElite(): Promise<void> {
+    return preloadEliteModels(this.ctx);
   }
 
   /** Loads the Tallow zombies' models (rules.ts TALLOW_IDS). Until one is in, or if it fails, that type wears its stand-in. */
@@ -450,8 +464,11 @@ export class EnemyManager implements EnemySystem {
     e.def = def;
     e.char = char;
     ctx.render.scene.add(char.root);
+    // An Elite's own body and gear (outpost/elite/dress.ts), before anything is fitted to it.
+    if (isEliteId(id)) e.eliteBody = eliteBody(id, dressElite(e, id, ctx));
 
-    const scale = waveScale(this.wave);
+    // A fixed sheet (Elite Troops) spawns with its own numbers, whatever the wave.
+    const scale = def.fixedStats ? NO_SCALE : waveScale(this.wave);
     e.maxHealth = e.health = def.hp * scale.health * this.tuning.health;
     e.damageMul = scale.damage * this.tuning.damage;
     // A small spread keeps a pack from moving in lockstep.
@@ -469,15 +486,15 @@ export class EnemyManager implements EnemySystem {
     e.bestPathAt = this.w.now;
     e.windowStart.copy(position);
     e.behaviours = def.behaviours;
-    e.attacks = def.attacks;
-    e.shield = id === 'riot';
+    e.attacks = isEliteId(id) ? [...eliteAttacks(id), ...def.attacks] : def.attacks;
+    e.shield = id === 'riot' || id === 'elite_riot';
 
     this.initLimbHp(e);
 
     if (def.plates) this.fitPlates(e, def.plates);
     else if (CRUCIBLE_HELMETS.has(id) && this.tuning.helmetsFrom > 0 && this.wave >= this.tuning.helmetsFrom) this.fitPlates(e, [HELMET]);
     if (def.boss) e.boss = def.boss(e, this.w);
-    if (def.footfall) this.fitFootfall(char, def.footfall);
+    if (def.footfall) this.fitFootfall(e.char, def.footfall);
     if (def.loop) e.bodyLoop = ctx.audio.startLoop(def.loop, { position });
 
     e.alive = true;
@@ -569,7 +586,7 @@ export class EnemyManager implements EnemySystem {
     }
     e.plates = plates;
     e.armor = total;
-    // An Elite wears his own carrier, helmet and heavy plates there, not slabs (characters/elite/dress.ts).
+    // An Elite wears his own carrier, helmet and heavy plates there, not slabs (outpost/elite/dress.ts).
     bindElitePlates(e);
   }
 
@@ -1416,7 +1433,13 @@ export class EnemyManager implements EnemySystem {
     const flat = Math.hypot(dx, dz) || 1;
     l.aimPitch = aiming ? clamp(Math.atan2(eye.y - (e.position.y + e.def.eyeHeight), flat), -0.8, 0.8) : 0;
     l.grounded = !e.airborne;
+    // A gun that swings slowly is held on its own line, not on the player (an Elite's minigun).
+    if (e.eliteBody?.holdAim) {
+      l.aimYaw = 0;
+      l.aimPitch = clamp(Math.asin(clamp(e.aimDir.y, -1, 1)), -0.8, 0.8);
+    }
     e.char.anim.setLocomotion(l);
+    if (e.eliteBody) tickEliteBody(e, dt, this.ctx);
     const view = this.localView(e);
     const drawn = e.isBoss ? e.lod : view.lod;
     if ((DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
@@ -1841,7 +1864,7 @@ export class EnemyManager implements EnemySystem {
   // Queries
   // -------------------------------------------------------------------------------------------
 
-  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit, precise: boolean): boolean {
+  private rayEnemy(e: Enemy, origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, out: EnemyRayHit, precise: boolean, throughShields = false): boolean {
     const dx = e.center.x - origin.x;
     const dy = e.center.y - origin.y;
     const dz = e.center.z - origin.z;
@@ -1850,6 +1873,21 @@ export class EnemyManager implements EnemySystem {
     if (along < -reach || along > maxDist + reach) return false;
     if (dx * dx + dy * dy + dz * dz - along * along > reach * reach) return false;
     const hit = this.ctx.gore.raycastCharacter(e.char, origin, dir, maxDist, precise);
+    // The Elite Bulwark's wide shield stands out in front of him (outpost/elite/shield.ts): met first, it is a hit on his
+    // front, which the shield rules answer. A round that pierces shields goes past it to whoever is behind.
+    if (!throughShields && e.shield && e.eliteBody && e.shieldBroken <= 0 && !e.downed) {
+      const face = shieldRay(e.position, e.yaw, e.eliteBody.fold, origin, dir, hit ? hit.distance : maxDist);
+      if (face) {
+        out.enemy = e;
+        out.surface = undefined;
+        out.distance = face.distance;
+        out.point.copy(origin).addScaledVector(dir, face.distance);
+        out.normal.set(face.nx, 0, face.nz);
+        out.bone = B.chest;
+        out.region = 'chest';
+        return true;
+      }
+    }
     if (!hit) return false;
     out.enemy = e;
     out.surface = hit.surface;
@@ -1861,7 +1899,7 @@ export class EnemyManager implements EnemySystem {
     return true;
   }
 
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false): EnemyRayHit | null {
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise = false, throughShields = false): EnemyRayHit | null {
     const out = this.hitRing[this.hitHead]!;
     this.hitHead = (this.hitHead + 1) % this.hitRing.length;
     const test = this.allHits[0]!;
@@ -1874,7 +1912,7 @@ export class EnemyManager implements EnemySystem {
     for (let n = 0; n < count; n++) {
       if (sorted && _entry[n]! >= best) break;
       const i = sorted ? _order[n]! : n;
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test, precise) || test.distance >= best) continue;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, best, test, precise, throughShields) || test.distance >= best) continue;
       best = test.distance;
       found = true;
       out.enemy = test.enemy;
@@ -1912,13 +1950,13 @@ export class EnemyManager implements EnemySystem {
     return n;
   }
 
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise = false): EnemyRayHit[] {
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise = false, throughShields = false): EnemyRayHit[] {
     _hits.length = 0;
     const max = Math.min(limit, this.allHits.length);
     let used = 0;
     for (let i = 0; i < this.alive.length; i++) {
       const slot = this.allHits[used]!;
-      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot, precise)) continue;
+      if (!this.rayEnemy(this.alive[i]!, origin, dir, maxDist, slot, precise, throughShields)) continue;
       _hits.push(slot);
       used++;
       if (used >= this.allHits.length) break;
@@ -2072,6 +2110,7 @@ export class EnemyManager implements EnemySystem {
     this.burnOut(e);
     e.bodyLoop?.stop(0.2);
     e.bodyLoop = null;
+    quietEliteBody(e.eliteBody);
     if (e.id === 'warden') {
       // Its wards die with it, which is why it is the priority target.
       for (const o of this.alive) if (o.wardBy === e) this.dropWard(o);

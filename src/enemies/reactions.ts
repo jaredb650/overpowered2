@@ -15,6 +15,7 @@ import type { EnemyId } from '../core/gameplay';
 import { clamp, smoothstep } from '../core/math';
 import type { Enemy } from './Enemy';
 import { limbPoolSize, usesJointLimbPools } from './limbPools';
+import { ELITE_IDS } from './outpost/elite/plan';
 import { HEAVY_ROUND } from './wounds/rules';
 
 export interface ReactionProfile {
@@ -51,8 +52,15 @@ const HEAVY: ReactionProfile = {
   stagger: 0.8, fall: 2, thrown: 1.1, reel: 0.8, trip: 0.3, lie: [0.8, 1.6], rise: 3, pain: 0.8, daze: 0.9, cooldown: 1.6,
 };
 
+/** Elite Troops (outpost/elite): cybernetic. Little pain, hard to put down, up again quickly. */
+const CYBER: ReactionProfile = {
+  stagger: 1.05, fall: 2.3, thrown: 1.2, reel: 1, trip: 0.35, lie: [0.35, 0.8], rise: 1.4, pain: 0.2, daze: 0.4, cooldown: 1.3,
+};
+const CYBER_HEAVY: ReactionProfile = { ...CYBER, reel: 0.6, trip: 0.2, rise: 1.9, cooldown: 1.7 };
+
 const BODIES: Partial<Record<EnemyId, ReactionProfile>> = {
   husk: UNDEAD, leaper: UNDEAD, bomber: UNDEAD, stalker: NIMBLE, brute: HEAVY,
+  ...Object.fromEntries(ELITE_IDS.map(id => [id, id === 'elite_brute' ? CYBER_HEAVY : CYBER])),
 };
 
 /** Null for anything that is not a person falling over: bosses and machines stagger by `poise`, the old way. */

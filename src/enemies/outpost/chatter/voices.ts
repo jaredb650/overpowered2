@@ -16,7 +16,8 @@ import slotData from './slots.json';
  * File suffixes for recorded chatter takes.
  * Indices 0..3 (`t2` to `t5`) are ground garrison troopers (`VOICE_COUNT = 4`).
  * Indices 4..13 are dedicated pilot, ace mini-boss, tank commander, and air-assault crew voices (see `docs/notes/voices.md`);
- * 14 and 15 are Overtime's General Whitcombe and Item 9. New voices go on the end: co-op sends the index.
+ * 14 and 15 are Overtime's General Whitcombe and Item 9; 16..19 (`el1` to `el4`) are the Elite Troops, each of whose rows in
+ * lines.json is one voice's own. New voices go on the end: co-op sends the index.
  */
 export const VOICES = [
   't2',     // 0:  trooper1 (Garrison Trooper 1)
@@ -35,6 +36,10 @@ export const VOICES = [
   'tchief', // 13: transport_crew_chief (Fast-Rope Transport, Door Gunner & Attack Chopper Crew)
   'gwhit',  // 14: overtime_whitcombe (Endless Humans Overtime: General Whitcombe on the troopers' net)
   'i9',     // 15: overtime_item9 (Endless Humans Overtime: Item 9, the conversion unit)
+  'el1',    // 16: elite_preacher (Elite Troops: squad leaders, riflemen, rocketeers)
+  'el2',    // 17: elite_assault (Elite Troops: shotgun, SMG, LMG, marksman, medic)
+  'el3',    // 18: elite_heavy (Elite Troops: minigun, shield, flamer)
+  'el4',    // 19: elite_advisor (Elite Troops: the Advisors)
 ] as const;
 
 export type VoiceSuffix = (typeof VOICES)[number];
@@ -71,6 +76,10 @@ export const VOICE_INDEX: Readonly<Record<VoiceSuffix, number>> = {
   tchief: 13,
   gwhit: 14,
   i9: 15,
+  el1: 16,
+  el2: 17,
+  el3: 18,
+  el4: 19,
 };
 
 /**

@@ -1,5 +1,5 @@
 /**
- * The Elite Troops' looks, as the game asks for them (docs/notes/elite-looks.md).
+ * The Elite Troops' looks, as the game asks for them (docs/notes/elite-looks.md; the bodies are characters/elite).
  *
  *  - `preloadEliteModels(ctx)` loads the eleven bodies and their kit.
  *  - `dressElite(enemy, id, ctx)` puts the Elite's own body on an enemy, before its plates are fitted, and returns the
@@ -10,27 +10,21 @@
  *  - `setEliteAdaptation`, `setEliteShieldCant`, `reloadElite`: for the behaviour builders.
  */
 import type * as THREE from 'three';
-import type { Ctx } from '../../core/contracts';
-import { registerImpactPlate } from '../../gore/surface';
-import type { Plate, PlateSpec } from '../../enemies/armor';
-import type { Enemy } from '../../enemies/Enemy';
-import { soldierOf } from '../../enemies/outpost/soldier';
-import type { HumanoidAnimator } from '../animation/index';
-import { HumanoidBone as B } from '../rig';
-import { ELITE_PAINT } from './geometry';
-import { ELITE_IDS, isEliteId, type EliteId } from './ids';
-import { eliteLook, type EliteMount, type EliteSlot } from './kit';
+import type { HumanoidAnimator } from '../../../characters/animation/index';
+import { ELITE_PAINT } from '../../../characters/elite/geometry';
+import { eliteLook, type EliteMount, type EliteSlot } from '../../../characters/elite/kit';
+import { HumanoidBone as B } from '../../../characters/rig';
+import type { Ctx } from '../../../core/contracts';
+import { registerImpactPlate } from '../../../gore/surface';
+import type { Plate, PlateSpec } from '../../armor';
+import type { Enemy } from '../../Enemy';
+import { soldierOf } from '../soldier';
+import type { EliteRig } from './body';
+import { ELITE_IDS, isEliteId, type EliteId } from './plan';
 
-export { setEliteAdaptation, ELITE_ADAPTATIONS, type EliteAdaptation } from './kit';
-export { ELITE_IDS, isEliteId, type EliteId } from './ids';
+export { setEliteAdaptation, ELITE_ADAPTATIONS, type EliteAdaptation } from '../../../characters/elite/kit';
 
-/** The parts that move on a dressed body. */
-export interface EliteParts {
-  spinner: THREE.Object3D | null;
-  wings: readonly [THREE.Object3D, THREE.Object3D] | null;
-}
-
-const NONE: EliteParts = { spinner: null, wings: null };
+const NONE: EliteRig = { spinner: null, wings: null };
 
 export function preloadEliteModels(ctx?: Ctx | null): Promise<void> {
   const load = ctx?.characters?.load;
@@ -38,7 +32,7 @@ export function preloadEliteModels(ctx?: Ctx | null): Promise<void> {
   return load.call(ctx.characters, [...ELITE_IDS]).catch(err => console.warn('[elite] models did not load', err));
 }
 
-export function dressElite(e: Enemy, id: EliteId, ctx: Ctx): EliteParts {
+export function dressElite(e: Enemy, id: EliteId, ctx: Ctx): EliteRig {
   const lib = ctx.characters;
   const scene = ctx.render?.scene;
   if (!e.char || !scene) return NONE;

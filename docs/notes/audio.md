@@ -1046,6 +1046,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 - **Waves:** `wave_start`, `wave_start_hard`, `wave_clear`, `wave_tick`, `boss_alarm`, `boss_intro`, `boss_death`
 - **Score:** `combo_tick` (pass `pitch` for rising combos), `combo_tier`, `combo_break`, `multikill`, `style_bonus`, `score_tick`, `highscore`, `game_over`
 - **Sonar & Thermal chips:** `sonar_ping`, `thermal_activate` (owner's `thermalActivate.mp3`, 44.1 kHz mono MP3, measured loudness 0.1682, `reward` level 0.22 — played when toggling the Thermal visor on/off)
+- **Elite Troops (3D, `enemies/outpost/elite`):** `elite_minigun_spinup`, `elite_minigun_spin_loop`, `elite_minigun_spindown` (the owner's three minigun spin recordings, `guns/minigun_spin*.mp3`, on the 3D loop mix, gain 1.15, near 10 m, far 130 m: the Heavy Gunner's warning; the same files and fallbacks as the player's 2D `minigun_spin*`), `elite_flail_shot` (the owner's `flail_shot` file on the enemy gun mix, level 0.30, near 10 m, far 140 m: the Elite Machine Gunner). The minigun's roar is `enemy_minigun_loop`.
 - **Flail LMG:** `flail_shot` (owner's `flail2Sound.wav`, 2026-12-03: stereo WAV averaged to mono, 0.1 ms lead-in cut, 30 ms fade at the end, 0.98 s, peaks -1.5 dB, 44.1 kHz 160 kbit/s MP3; measured loudness 0.400, `gun` level 0.34. The old `flailShot.mp3` measured 0.266, not the 0.385 the catalog had, so it played at 0.34 × 0.266 / 0.385 = 0.235; the owner found that too quiet, so the new one plays at the full 0.34, +3.2 dB)
 - **Hit markers:** `hit_marker`, `hit_marker_head`, `hit_marker_kill`, `hit_marker_armor`
 - **UI (ui bus, never slowed):** `ui_hover`, `ui_click`, `ui_back`, `ui_tick`, `ui_toggle`, `ui_slider`, `ui_error`, `ui_open`, `ui_close`, `ui_type`, `ui_confirm`
@@ -1716,6 +1717,11 @@ has a clip in all four voices; a clip is `<row id>[~<values>].<suffix>.mp3`, mon
 chatter (screamed burn rows -16, quiet ones -20), and is made, checked by speech-to-text and listed in `manifest.json` by
 `tools/voice/chatter-breeze.py`. How the voices were chosen and measured, and the generator's commands: `docs/notes/voices.md`, "Squad
 chatter 2". A clip that never passed the take check is not shipped, so that voice shows the row's text and nothing else.
+
+**Elite Troops (2026-12-08).** Four more voices for the Overtime faction, `el1` to `el4` (`VOICES` indices 16 to 19): 488 clips,
+5.44 MiB, `ch.elite.<key>.<voice>.<n>.<voice>.mp3`, mono 24 kHz 32 kbit/s, -18 LUFS (screams -16), with a helmet filter baked in.
+They play like any chatter row; the adaptation calls and "the Advisors are dead" are radio rows, heard across the map. Made by
+`tools/voice/elite-voice.py` (`docs/notes/voices.md`, "Elite Troops"). No catalogue ids changed, so the audio report is as it was.
 
 ## Soldier pain grunts (chatter 2, 2026-12-02; in each man's own voice since 2026-12-05)
 

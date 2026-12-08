@@ -2,6 +2,7 @@
  * Everything with travel time. Each projectile sweeps a ray along its whole step, so nothing tunnels
  * at any frame rate, and all of them share one fixed pool with oldest-out eviction.
  */
+import { piercesShields } from '../enemies/outpost/elite/shield';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import * as THREE from 'three';
 import { CG, type CharacterInstance, type Ctx, type CorpseHit, type ExplosionKind, type LoopHandle, type RayHit, type SeveredLimb, type SurfaceImpact } from '../core/contracts';
@@ -979,7 +980,7 @@ export class Projectiles {
    */
   private sweepThrough(p: Projectile, dir: THREE.Vector3, limit: number): boolean {
     const c = this.ctx;
-    const list = c.enemies.raycastAll(p.position, dir, limit, MAX_SWEEP, p.kind === 'bullet');
+    const list = c.enemies.raycastAll(p.position, dir, limit, MAX_SWEEP, p.kind === 'bullet', piercesShields(p.source, p.armorPiercing));
     const n = list ? Math.min(list.length, MAX_SWEEP) : 0;
     const allyMaxDist = n > 0 ? list![0]!.distance : limit;
     if (p.team === 'player' && !p.cosmetic) {
@@ -1033,7 +1034,7 @@ export class Projectiles {
     const isRocket = p.kind === 'rocket';
     // Rockets cast once out to `limit + ON_COURSE`: a hit within `limit` is direct contact, and any hit beyond `limit`
     // means the rocket is still on course so the proximity fuse holds off.
-    const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit, p.kind === 'bullet');
+    const hit = c.enemies.raycast(p.position, dir, isRocket ? limit + ON_COURSE : limit, p.kind === 'bullet', piercesShields(p.source, p.armorPiercing));
     if (p.team === 'player' && !p.cosmetic && p.source !== 'ally_tiamat_rocket_return') {
       const allyMaxDist = hit && hit.distance <= limit ? hit.distance : limit;
       const allyHit = c.allies?.shootableProvider?.(p.position, dir, allyMaxDist) ?? null;

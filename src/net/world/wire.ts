@@ -5,7 +5,10 @@ import type { GoreRegion } from '../../characters/rig';
 
 export const ENEMY_IDS: readonly EnemyId[] = ['husk', 'trooper', 'gunner', 'brute', 'stalker', 'riot', 'sniper', 'rocketeer', 'leaper', 'bomber', 'burner', 'warden', 'skitter', 'drone', 'juggernaut', 'titan',
   // The Tallow zombies in the Crucible (enemies/rules.ts TALLOW_IDS). Appended, so every older index stays put.
-  'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher'];
+  'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
+  // Elite Troops (enemies/outpost/elite), appended.
+  'elite_trooper', 'elite_gunner', 'elite_smg', 'elite_lmg', 'elite_brute', 'elite_rocketeer', 'elite_sniper', 'elite_riot',
+  'elite_warden', 'elite_flamer', 'elite_advisor'];
 export const REGIONS: readonly GoreRegion[] = ['head', 'chest', 'abdomen', 'armL', 'forearmL', 'armR', 'forearmR', 'legL', 'shinL', 'legR', 'shinR', 'handL', 'handR', 'footL', 'footR'];
 export type Vec = [number, number, number];
 export type WireDamage = Omit<DamageInfo, 'point' | 'dir' | 'slicePlaneNormal'> & { point: Vec; dir: Vec; slicePlaneNormal?: Vec };

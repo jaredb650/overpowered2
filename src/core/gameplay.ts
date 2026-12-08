@@ -965,7 +965,13 @@ export type EnemyId =
   | 'husk' | 'trooper' | 'gunner' | 'brute' | 'stalker' | 'rocketeer' | 'sniper' | 'riot'
   | 'leaper' | 'bomber' | 'burner' | 'warden' | 'skitter' | 'drone' | 'juggernaut' | 'titan'
   | 'spitter' | 'hound' | 'butcher' | 'bloater' | 'clone_haywire' | 'howler' | 'lurker'
-  | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder';
+  | 'turned_bailiff' | 'damaged_titan' | 'misprint' | 'remainder'
+  | EliteEnemyId;
+
+/** Elite Troops, Endless Humans Overtime's second faction (enemies/outpost/elite). */
+export type EliteEnemyId =
+  | 'elite_trooper' | 'elite_gunner' | 'elite_smg' | 'elite_lmg' | 'elite_brute' | 'elite_rocketeer' | 'elite_sniper'
+  | 'elite_riot' | 'elite_warden' | 'elite_flamer' | 'elite_advisor';
 
 export type BurnMode = 'sticky' | 'direct';
 export type { BurnKind } from './contracts';
@@ -1164,9 +1170,10 @@ export interface EnemySystem extends GameSystem {
   /** Spawned enemies not yet killed in this wave, including those queued. */
   readonly remaining: number;
   spawn(id: EnemyId, position: THREE.Vector3): EnemyInstance | null;
-  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean): EnemyRayHit | null;
+  /** `throughShields`: this round pierces a shield, so a wide shield's face does not stop it (elite/shield.ts). */
+  raycast(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, precise?: boolean, throughShields?: boolean): EnemyRayHit | null;
   /** All enemies along a ray, nearest first, up to `limit`. */
-  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise?: boolean): EnemyRayHit[];
+  raycastAll(origin: THREE.Vector3, dir: THREE.Vector3, maxDist: number, limit: number, precise?: boolean, throughShields?: boolean): EnemyRayHit[];
   /** The one place damage reaches an enemy. */
   applyDamage(enemy: EnemyInstance, damage: DamageInfo): DamageResult;
   /** Knocks a living man flat along `dir` at `speed` m/s; he lies and gets up as after a blast. False for a boss, machine or held body. */

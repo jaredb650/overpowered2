@@ -8,16 +8,20 @@ const enemy = (uid = 1): EnemyFrame => ({ uid, id: 'husk', position: [1.25, -2, 
 
 describe('enemy snapshot chunks', () => {
   it('round trips every archetype, wounds, armour, animation, tier, aim and the header', () => {
-    const enemies = ENEMY_IDS.map((id, index) => ({ ...enemy(index + 1), id }));
-    const packet = encodeChunk({ time: 0xfffffff0, tick: 0xffff, wave: 12, phase: 'boss', nextWaveIn: 7.2, alive: 31, tickMs: 83, enemies });
-    expect(packet.byteLength).toBe(HEADER_BYTES + FULL_BYTES * enemies.length);
-    const back = decodeChunk(packet)!;
-    expect(back).toMatchObject({ time: 0xfffffff0, tick: 0xffff, wave: 12, phase: 'boss', nextWaveIn: 8, alive: 31, tickMs: 83 });
-    expect(back.enemies).toHaveLength(enemies.length);
-    back.enemies.forEach((got, index) => {
-      const sent = enemies[index]!;
-      expect(got).toMatchObject(sent);
-    });
+    const all = ENEMY_IDS.map((id, index) => ({ ...enemy(index + 1), id }));
+    // As many full records as one chunk holds at a time: there are more kinds than that.
+    for (let from = 0; from < all.length; from += 24) {
+      const enemies = all.slice(from, from + 24);
+      const packet = encodeChunk({ time: 0xfffffff0, tick: 0xffff, wave: 12, phase: 'boss', nextWaveIn: 7.2, alive: 31, tickMs: 83, enemies });
+      expect(packet.byteLength).toBe(HEADER_BYTES + FULL_BYTES * enemies.length);
+      const back = decodeChunk(packet)!;
+      expect(back).toMatchObject({ time: 0xfffffff0, tick: 0xffff, wave: 12, phase: 'boss', nextWaveIn: 8, alive: 31, tickMs: 83 });
+      expect(back.enemies).toHaveLength(enemies.length);
+      back.enemies.forEach((got, index) => {
+        const sent = enemies[index]!;
+        expect(got).toMatchObject(sent);
+      });
+    }
     expect(decodeChunk(encodeChunk({ time: 0, tick: 0, wave: 0, enemies: [] }))).toMatchObject({ time: 0, wave: 0, phase: 'intermission', enemies: [] });
   });
   it('a motion-only record is 27 bytes and keeps what moves; a yaw past a full turn is wrapped', () => {

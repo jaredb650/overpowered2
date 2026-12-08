@@ -10,7 +10,7 @@
  *  - the adaptations, off until asked for: the coated fire suit, the hip extinguisher, the flash shutter, the bolt-on
  *    visor armour.
  *
- * What moves the barrels and the wings in a fight is the game (enemies/outpost/elite); `poseEliteWings` and
+ * What moves the barrels and the wings in a fight is the game (enemies/outpost/elite/body.ts); `poseEliteWings` and
  * `spinEliteBarrels` are for pages with no enemy behind the body.
  */
 import * as THREE from 'three';

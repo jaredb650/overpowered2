@@ -10,6 +10,7 @@ import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
 import { shout } from './attacks';
 import { canWalk, leapTo } from './movement';
+import { isEliteId } from './outpost/elite/plan';
 import { SHAMBLE_PACE } from './slowBurn';
 
 /** Past this the Ghost powerup hides the player. */
@@ -350,7 +351,7 @@ export function relocate(minDist: number, maxDist: number, afterShots: number): 
 }
 
 /** Whether fire takes the fight out of it: a man, and nothing built to burn or already dead (`EnemyDef.mindless`). */
-export const fearsFire = (e: Enemy): boolean => !e.def.fireproof && !e.def.mindless && !e.isBoss;
+export const fearsFire = (e: Enemy): boolean => !e.def.fireproof && !e.def.mindless && !e.isBoss && !isEliteId(e.id);
 
 /**
  * A man on fire: he forgets the fight and runs in circles, lighting up whatever he brushes past. The dead do not (the
