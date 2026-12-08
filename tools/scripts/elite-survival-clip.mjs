@@ -97,6 +97,7 @@ const scene = () => process.env.SV ?? 'roll';
 
 export default async function (page, helpers = {}) {
   await stage(page, helpers);
+  await page.evaluate(() => window.__holdTactics());
   const sleep = helpers.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
   const name = scene();
   await page.evaluate(src => { window.__scene = (0, eval)(`(${src})`); }, sceneSource(name));

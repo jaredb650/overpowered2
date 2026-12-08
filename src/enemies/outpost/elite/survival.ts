@@ -89,6 +89,9 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
     init() {
       shots.hooks = hooks;
       adapt.init();
+      const { events } = host.w.ctx;
+      events.on('weapon:flash', f => discipline.flashed(f.position, f.radius));
+      events.on('flashbang:bang', b => { if (b.returned) discipline.flashed(b.position, 12); });
     },
     reset() {
       fire.reset();
@@ -114,7 +117,6 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
     removed(s) {
       core.end(s);
       rescue.removed(s);
-      discipline.removed(s);
     },
     hit(s, d, res) {
       if (d.type === 'fire' && FLAME_SOURCES.has(d.source)) fire.hosed(s);
@@ -123,6 +125,7 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
     },
     killed(s, k) {
       adapt.killed(k);
+      discipline.killed(s, k.damage);
       if (s.elite.survival.medic && s.elite.id !== 'elite_advisor') rescue.dropped(s);
     },
     // Elite casualties are all this module's: the ordinary rescue leaves them alone. Advisors are the advisor builder's.

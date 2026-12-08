@@ -95,10 +95,10 @@ export const MERCY = {
 } as const;
 
 export const RESCUE = {
-  /** Seconds between looks at each casualty. */
+  /** Seconds between looks at each casualty, and the wait when the cover for him never formed. */
   every: 0.5,
-  /** A player this close with a clear line, and no shield or smoke, is a kill box; this close at all, nobody comes. */
-  killBox: 12,
+  again: 2,
+  /** A player this close to him with a clear line: nobody comes, shield or not. */
   onTop: 6,
   /** A spine or pelvis casualty is left while the player is this near and can see him. */
   paralysedClear: 18,

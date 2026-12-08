@@ -40,6 +40,8 @@ export interface Deserter {
   /** The player saved him once: he stays on his knees (they still come back). */
   saved: boolean;
   paid: boolean;
+  /** The Elite whose warning was cut short: if it turns out the player killed him, that saved this man. */
+  lost: Soldier | null;
   /** He has been told to stop and is waiting to hear. */
   frozen: boolean;
   /** The answer, once given. */
@@ -113,6 +115,7 @@ export class Discipline {
       if (job !== 'warn') return;
       for (const rec of this.list.values()) {
         if (rec.by !== s) continue;
+        if (rec.frozen && rec.verdict === 'none') rec.lost = s;
         this.thaw(rec);
         rec.by = null;
         rec.retryAt = Math.max(rec.retryAt, this.core.now + 1);
@@ -177,7 +180,7 @@ export class Discipline {
     for (const s of this.core.outpost.soldiers) {
       if (this.list.has(s) || !deserting(s)) continue;
       if (!this.core.nearest(s.e.position, D.spot, m => this.core.clearLine(m.e.center, s.e.center))) continue;
-      this.list.set(s, { s, since: now, by: null, retryAt: now, saved: false, paid: false, frozen: false, verdict: 'none' });
+      this.list.set(s, { s, since: now, by: null, retryAt: now, saved: false, paid: false, lost: null, frozen: false, verdict: 'none' });
     }
   }
 
@@ -243,9 +246,10 @@ export class Discipline {
       return;
     }
     const t = now - st.jobAt;
-    // Staggered, dazed, frozen or knocked off it: the man is saved.
+    // Staggered, dazed, frozen or knocked off it: the warning is off for now. Whether the player did that is for `hit`,
+    // `killed` and `flashed` to say; a frag of the Elites' own pays nobody.
     if (rec.verdict === 'none' && (e.stagger > 0 || e.frozen > 0 || s.injuries.concussed(now) || !s.fighting || !deserting(rec.s))) {
-      this.saved(rec, e.stagger > 0 || s.injuries.concussed(now));
+      this.saved(rec, false);
       return;
     }
     if (e.attack !== EXECUTE_SHOT) {
@@ -417,16 +421,23 @@ export class Discipline {
     if (rec && rec.verdict === 'none') this.saved(rec, true);
   }
 
-  removed(s: EliteSoldier): void {
+  /** An Elite died: if the player did it while he held a gun to somebody's head, that man is saved. */
+  killed(s: EliteSoldier, d: DamageInfo): void {
     for (const rec of this.list.values()) {
-      if (rec.by !== s) continue;
-      // Killed in the middle of the warning: the player's doing, if they were warning.
-      if (rec.frozen && rec.verdict === 'none') this.saved(rec, true);
-      else {
-        this.thaw(rec);
-        rec.by = null;
-        rec.retryAt = this.core.now + 1;
-      }
+      if (rec.lost !== s) continue;
+      rec.lost = null;
+      if (!byPlayer(d.source)) continue;
+      rec.by = s;
+      this.saved(rec, true);
+    }
+  }
+
+  /** The player's flash: whoever it catches mid-warning loses the thread. */
+  flashed(at: THREE.Vector3, radius: number): void {
+    for (const rec of this.list.values()) {
+      const s = rec.by;
+      if (!s || !rec.frozen || rec.verdict !== 'none' || s.e.position.distanceToSquared(at) > radius * radius) continue;
+      this.saved(rec, true);
     }
   }
 

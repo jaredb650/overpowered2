@@ -65,3 +65,92 @@ the muzzle to the head. At 900 ms a short jab of the gun toward him. The deserte
 ### 9. Taking the dead medic's kit (1.2 s)
 
 Kneels at the body (revive pose, no pumping), then stands with the medic's pack on his back.
+
+## Wounded (`survivalRescue.ts`)
+
+Every 0.5 s each downed Elite (not an Advisor) is judged: **go**, **wait** or **hopeless**.
+
+- **Hopeless:** burnt out of the fight or past saving; two failed tries; or less on his bleed clock than reaching and
+  hauling him takes (plus 2 s). Said on the radio, and nobody is ever sent. The clock stops once hands are on him.
+- **Wait:** nobody free to drag; the player within 6 m of him with a clear line; seen by the player (under 42 m) with no
+  shield and no smoke; a spine or pelvis casualty with the player within 18 m; a fresh kill lane with no shield.
+- **Go:** one rescue a team. A shield bearer (within 16 m) plants 1.5 m in front of him and the dragger does not move until
+  the shield is within 1.2 m of its place. With no shield free and 5 s to spare they wait for one that is near; otherwise
+  the dragger throws smoke (2 a Corpsman) and waits 1.2 s for it. Out of the player's sight he just goes.
+- Drag: backwards, one-handed, gun on the threat, to a hidden spot within 14 m (behind by choice, never toward the player)
+  or 7 m straight back. Corpsman 2.4 m/s, treats 2 s, 65% health; anyone else 1.9 m/s, 3.5 s, 50%.
+- **A failed try** (dragger hit hard, knocked down or under 35% health; player within 6 m; shield flanked for 0.6 s): 12 s
+  lockout, the spot is a kill lane for 12 s, and the second failure writes him off. Cover that never forms is not a try.
+
+## Fire (`survivalFire.ts`)
+
+Each Elite has a coating, 100 to start. A burn costs 30 rolled out, 15 foamed; below 25 it is **breached**.
+
+| | Burns | What he does |
+|---|---|---|
+| Plain suit | 1st, 2nd | Says it flatly, drops after 0.6 to 1.5 s, rolls (2.3 s), fights on (coating 70, 40) |
+| | 3rd | Breached: cries out, then a shambling, moaning burn survivor |
+| Coated | 1st to 4th | Each costs 0.6 as much; the 5th breaches |
+| Foamed | | A foamed 3rd burn leaves 25: still fighting |
+
+- Flamethrower stream wears 12 a second. White phosphorus and thermite wear 35 a second and cannot be rolled out; they are
+  the counter to coated suits. The Pyrotech takes only those.
+- **Screaming words only when past saving** (or once as the breach line). After 1.2 s of it a mate within 14 m ends it, and
+  the kill is the fire's (`source: 'burn'`), so the player is paid as if he had burnt out. The same for a garrison man the
+  fire is finishing (within 10 m).
+- **Extinguishers** (with the fire adaptation): the Corpsman and one more a team, 3 charges, 6 s between uses, goes up to
+  9 m, sprays from 2.3 m, fire out 0.7 s into the spray. The burning man holds still for it (2.2 s at most).
+
+## Deserters and the lift (`survivalDiscipline.ts`)
+
+- Any garrison man an Elite sees (40 m) running or giving up is **written down** until dealt with. One Elite each, two
+  chases at once on the map, the rest queued. A man on the list cannot quietly rearm.
+- An Elite within 12 m of the player with a clear line is in the fight and does not go; contact breaks when the player is
+  unseen 2 s or past 16 m.
+- Gun to his head from 3 to 7 m, 1.8 s. He turns back 60% (75% with a Morale Officer alive, 35% under heavy Dread) with
+  morale 38 and 6 s of not breaking; else three rounds. Men within 10 m lose 8 morale and will not run for 8 s.
+- The execution is `ally_elite_discipline`: no money, score, penalty or Dread, for or against the player.
+- **Stopping it:** hitting, killing or flashing the Elite mid-warning saves the man (stays kneeling, +150 score). They come
+  back for him 6 s later; he is not paid for twice. Anything else that puts the Elite off pays nobody.
+- Lift: garrison within 16 m of a fighting Elite take 35% less fear, recover 50% faster, +15 ceiling, +10 once.
+
+## Adapting (`survivalAdapt.ts`)
+
+Counted over a round, worn from the next, announced by the first man to arrive, kept for the run.
+
+| Id | Earned in a round by | What they bring |
+|---|---|---|
+| `fire` | 3 Elites set alight, or 4 fire kills | Coated suits and hip extinguishers |
+| `flash` | 2 Elites caught in the player's flash | Shuttered visors: 15% of the daze |
+| `sniper` | 6 head hits that are 40% of hits, or 3 head-shot kills | Bolt-on visor plate (55 health) over the face |
+
+`sniper` is shared with tactics (it also earns it from long-range kills).
+
+## Two ideas of the builder's own
+
+1. **Self-tourniquet:** a downed man nobody can come to yet ties off his own wound (1.2 s) and buys 9 s.
+2. **The medic's kit:** when a Corpsman dies, a squadmate within 14 m takes the pack off the body and does the job
+   (smoke, extinguisher, faster revive).
+
+## Hooks added to shared files
+
+`Enemy.burnRules` and `flashScale`; `EnemyManager` (burn multipliers, no spread from a sound coating, `eliteBody.stunt`);
+`damage.ts` (flame multiplier, `PlateSpec.over` met first); `alwaysOn.ts` (a posed Elite, `eliteBody.scripted`, stays off
+the physics muscles); `outpost/index.ts` (ordinary rescue skips Elites, discipline kills ignored); `suppression.ts` and
+`mattockFire.ts` (`flashScale`, event `weapon:flash`); `ui/runreport.ts`; `comms.sayElite(..., only)`; `fx.foam`; sound
+`elite_extinguisher`; `elite/weapons.ts` (mercy and execution attacks, so guests can replay them). Exports for others:
+`survivalBusy(state)`; events `elite:fire`, `elite:roll`, `elite:foam`, `elite:mercy`, `elite:deserter`, `elite:rescue`.
+
+## Checking it
+
+- Lab, "ELITE SURVIVAL TESTS": Casualties, Burn him, Burn past saving, Extinguisher, Deserters, and the three adaptations.
+- `survival.test.ts`, `survivalDamage.test.ts`.
+- In the real game: `tools/scripts/elite-survival.mjs` (15 checks, URL in its header).
+- Films: `tools/scripts/elite-survival-clip.mjs` (the formation brain is held still so actors stay in frame).
+
+## Not built
+
+- **Co-op:** guests do not yet see the roll, the foam, the posed jobs or the added gear, and a guest's flash ignores the
+  shutters. The host's events are there for whoever does it.
+- Shooting a hip canister to burst it.
+- The adaptations have not been earned across real Overtime rounds, only in tests and by hand.

@@ -390,6 +390,19 @@ describe('the wounded', () => {
     expect(hurt.elite!.survival.hopeless).toBe(true);
   });
 
+  it('does not count it against him when only the dragger is in sight, or starts close to the player', () => {
+    const t = world();
+    const medic = t.elite('elite_warden', 0, 4);
+    const hurt = t.elite('elite_trooper', 0, 22);
+    // The player sees the medic, not the man on the floor, and stands 3 m from the medic.
+    t.sight(at => at.z < 10);
+    t.w.player.position.set(0, 0, 1);
+    t.floor(hurt, 30);
+    t.run(1);
+    expect(jobOf(medic)).toBe('drag');
+    expect(hurt.elite!.survival.tries).toBe(0);
+  });
+
   it('lets a squadmate take the dead Corpsman\'s kit', () => {
     const t = world();
     const medic = t.elite('elite_warden', 0, 22);
@@ -564,6 +577,30 @@ describe('the garrison', () => {
     expect(man.e.alive).toBe(true);
     t.run(DISCIPLINE.retry + 1);
     expect(seen.filter(w => w === 'warn').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('is saved when the player kills the Elite mid-warning, and not when something else puts him off', () => {
+    const t = world();
+    const cop = t.elite('elite_trooper', 0, 20);
+    const man = t.garrison(0, 25, 'flee');
+    const seen: string[] = [];
+    t.events.on('elite:deserter', d => seen.push(d.what));
+    t.run(1);
+    // A stagger from nobody in particular (one of their own frags): the warning is off, and nobody is paid.
+    cop.e.stagger = 0.4;
+    t.run(0.1);
+    expect(jobOf(cop)).toBe('none');
+    expect(t.w.ctx.progression.award).not.toHaveBeenCalled();
+    cop.e.stagger = 0;
+    t.run(DISCIPLINE.retry + 1);
+    expect(seen.filter(w => w === 'warn')).toHaveLength(2);
+    // Now the player shoots him dead: gone first, then the kill is told.
+    cop.e.alive = false;
+    t.system.detach(cop);
+    t.events.emit('enemy:killed', { enemy: cop.e, damage: { source: 'harrow', type: 'bullet' }, headshot: false } as never);
+    expect(seen).toContain('saved');
+    expect(man.fate).toBe('surrender');
+    expect(t.w.ctx.progression.award).toHaveBeenCalledWith(DISCIPLINE.intervened, 'INTERVENED', expect.anything());
   });
 
   it('is left alone by Advisors', () => {

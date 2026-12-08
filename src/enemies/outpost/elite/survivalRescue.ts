@@ -376,15 +376,18 @@ export class Rescues {
       this.abort(r, now);
       return;
     }
-    const seen = this.core.seen(c.e.center) || this.core.seen(e.center);
+    // The cover is for the spot the casualty lies on; the dragger counts once he is there with him.
+    const seenDown = this.core.seen(c.e.center);
+    const seen = seenDown || this.core.seen(e.center);
     if (seen) c.elite.survival.seenAt = now;
-    if (seen && Math.min(this.core.playerDistance(c.e.position), this.core.playerDistance(e.position)) < R.onTop) {
+    const there = r.phase === 'drag' || r.phase === 'treat';
+    if (seen && (this.core.playerDistance(c.e.position) < R.onTop || (there && this.core.playerDistance(e.position) < R.onTop))) {
       this.abort(r, now);
       return;
     }
     this.threat(c.e.position, r.toward);
     if (r.screen && !this.screening(r, r.screen, seen, now)) return;
-    if (r.phase === 'cover') this.covering(r, c, d, seen, now);
+    if (r.phase === 'cover') this.covering(r, c, d, seenDown, now);
     else if (r.phase === 'fetch') this.fetching(r, c, d, now);
     else if (r.phase === 'drag') this.hauling(r, c, d, now);
     else this.treating(r, c, d, now);
@@ -436,7 +439,12 @@ export class Rescues {
       r.phase = 'fetch';
       r.since = now;
       this.emit(r, 'fetch');
-    } else if (now - r.since > 9 || (!r.screen && r.smokeAt < 0 && seen)) this.abort(r, now);
+    } else if (now - r.since > 9 || (!r.screen && r.smokeAt < 0 && seen)) {
+      // The cover never formed. Nobody walked into anything, so it is no failed try: he is looked at again shortly.
+      c.elite.survival.lookAt = now + R.again;
+      this.emit(r, 'abort');
+      this.release(r);
+    }
   }
 
   private fetching(r: Rescue, c: EliteSoldier, d: EliteSoldier, now: number): void {

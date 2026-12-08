@@ -130,6 +130,9 @@ export async function stage(page, { sleep = ms => new Promise(r => setTimeout(r,
     }
     // Everybody here is a scripted actor: squads plan nothing of their own.
     window.__still = () => { for (const q of ctx.enemies.outpost.squads) q.directed = true; };
+    // The formation brain (outpost/elite/tactics.ts) held still, so actors stay in frame. The films use it; the checks run
+    // with it live.
+    window.__holdTactics = () => { for (const m of ctx.enemies.outpost.elite.modules) if (m.composeTeam && m.squadThink) m.update = () => {}; };
     // A man stood where the floor is not the stage's (a ledge, a crate) is moved to the nearest place that is.
     const onFloor = (s, o) => {
       for (let r2 = 0; r2 <= 2.5; r2 += 0.5) for (let k = 0; k < 8; k++) {

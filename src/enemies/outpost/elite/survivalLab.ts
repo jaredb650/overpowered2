@@ -20,7 +20,7 @@ export const SURVIVAL_TESTS: readonly { id: SurvivalTest; label: string; tip: st
   { id: 'burn', label: 'Burn him', tip: 'Sets the Elite nearest the crosshair alight (one burn). Press again after he is back up.' },
   { id: 'doom', label: 'Burn past saving', tip: 'The Elite nearest the crosshair burns past saving: he screams, and one of his own ends it.' },
   { id: 'foam', label: 'Extinguisher', tip: 'Turns the fire adaptation on and sets one Elite near the crosshair alight for a mate to foam.' },
-  { id: 'deserter', label: 'Deserters', tip: 'Two garrison men beside the nearest Elite: one runs, one gives up.' },
+  { id: 'deserter', label: 'Deserters', tip: 'Two garrison men and an Elite well down your view: one runs, one gives up. Close with him and he finishes with you first.' },
   { id: 'coated', label: 'Coated suits', tip: 'Fire adaptation on or off: coated suits and extinguishers.' },
   { id: 'shutters', label: 'Shutters', tip: 'Flash adaptation on or off: shuttered visors.' },
   { id: 'visor', label: 'Visor armour', tip: 'Headshot adaptation on or off: bolt-on visor plates.' },
@@ -28,6 +28,8 @@ export const SURVIVAL_TESTS: readonly { id: SurvivalTest; label: string; tip: st
 
 const _at = new THREE.Vector3();
 const _p = new THREE.Vector3();
+/** The deserter test stands its Elite this far off: nearer than 12 m he is fighting you, not disciplining anyone. */
+const FAR = 20;
 const ADAPT: Partial<Record<SurvivalTest, EliteAdaptationId>> = { coated: 'fire', shutters: 'flash', visor: 'sniper' };
 
 /** Where the player is looking, on the floor, at least 4 m off. */
@@ -93,10 +95,16 @@ export function runSurvivalTest(ctx: Ctx, id: SurvivalTest): string {
     return `squad of ${men.length}, one savable and one hopeless`;
   }
   if (id === 'deserter') {
-    let elite = nearestElite(manager, _at);
+    const player = ctx.player.position;
+    if (_at.distanceTo(player) < FAR) {
+      _at.copy(player).addScaledVector(facing, FAR);
+      ctx.world.nav.nearest(_at, 8, _at);
+    }
+    const away = (s: EliteSoldier): boolean => s.e.position.distanceTo(player) > FAR - 4;
+    let elite = nearestElite(manager, _at, away);
     if (!elite) {
       bring(manager, ['elite_trooper', 'elite_smg'], _at, facing);
-      elite = nearestElite(manager, _at);
+      elite = nearestElite(manager, _at, away) ?? nearestElite(manager, _at);
     }
     if (!elite) return 'No Elite.';
     const base = elite.e.position;

@@ -1,6 +1,6 @@
 // The Elite survival finish line, measured in the real game: burns to breach (plain and coated), the extinguisher saving a
 // man, a rescue with one savable and one hopeless casualty, deserters (never forgotten), and the two kills' accounting
-// (mercy shot pays the player, an execution pays nobody and penalises nobody). Prints PASS or FAIL per check.
+// (mercy shot pays the player, an execution pays nobody and penalises nobody), and the Lab's buttons. Prints PASS or FAIL.
 //
 //   node tools/shot.mjs --port <yours> --url "/?contract=outpost&map=killhouse&dev=1&autostart=1" --timeout 400 \
 //     --script tools/scripts/elite-survival.mjs --out <png>
@@ -189,6 +189,23 @@ export default async function (page, helpers) {
     return { kill: window.__kills.find(k => k.uid === uid), shot: window.__sv.some(e => e.ev === 'mercy'), scored: window.__op2.ctx.progression.score - window.__score };
   });
   check(mercy.shot && mercy.kill?.source === 'burn' && mercy.scored > 0, 'a mate\'s mercy shot, and the player is still credited for the burn kill', mercy);
+
+  // 6. The Lab's buttons, pressed as the owner would from the open end of the yard, the formation brain live.
+  const lab = [
+    ['casualties', e => e.ev === 'rescue' && e.what === 'up', 30],
+    ['burn', e => e.ev === 'roll' || (e.ev === 'foam' && e.what === 'out'), 8],
+    ['doom', e => e.ev === 'mercy', 10],
+    ['foam', e => e.ev === 'foam' && e.what === 'out', 10],
+    ['deserter', e => e.ev === 'deserter' && e.what === 'warn', 20],
+  ];
+  for (const [id, wanted, seconds] of lab) {
+    await clear();
+    await sleep(500);
+    const said = await page.evaluate(id => window.__svlab.runSurvivalTest(window.__op2.ctx, id), id);
+    const ok = await until(src => window.__sv.some((0, eval)(`(${src})`)), wanted.toString(), seconds);
+    const seen = await page.evaluate(() => [...new Set(window.__sv.filter(e => e.ev !== 'say').map(e => `${e.ev}:${e.what}`))]);
+    check(ok, `Lab button "${id}" plays out`, { said, seen });
+  }
 
   const errors = await page.evaluate(() => window.__op2.ctx.errors?.count ?? 0);
   return { pass: checks.filter(c => c.ok).length, fail: checks.filter(c => !c.ok).length, checks, errors };
