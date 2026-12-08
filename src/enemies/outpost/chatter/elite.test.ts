@@ -14,7 +14,15 @@ const KEYS: readonly EliteKey[] = [
   'deserterComply', 'deserterShot', 'vipEscort', 'lastAlive', 'questioned', 'killPlayer', 'reload', 'grenadeOut', 'grenadeIn',
   'adaptFire', 'adaptFlash', 'adaptExplosive', 'adaptSniper', 'adaptMelee', 'adaptVertical', 'adaptCamp', 'adaptAir', 'adaptShield',
   'advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast', 'advisorTeamWiped',
+  'preach', 'preacherDown', 'directorLock', 'directorMark', 'directorDown', 'gunSetup', 'gunSet', 'eyeLock', 'eyeFlush',
+  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent',
 ];
+/** The specialists' own calls (elite/specialists.ts): one voice each, and the few lines it was given. */
+const SPECIALIST: Partial<Record<EliteKey, readonly [EliteVoiceSuffix, number]>> = {
+  preach: ['el1', 4], preacherDown: ['el2', 2], directorLock: ['el2', 2], directorMark: ['el2', 2], directorDown: ['el1', 2],
+  gunSetup: ['el3', 2], gunSet: ['el3', 2], eyeLock: ['el3', 3], eyeFlush: ['el3', 2], eyeDown: ['el1', 2], twinsLink: ['el2', 3],
+  twinFrenzy: ['el2', 3], twinSpent: ['el2', 1],
+};
 const NOT_ADVISORS: ReadonlySet<EliteKey> = new Set<EliteKey>(['deserterWarn', 'deserterComply', 'deserterShot', 'rallyRegular', 'vipEscort', 'lastAlive', 'questioned', 'advisorTeamWiped']);
 const ADVISORS_ONLY: ReadonlySet<EliteKey> = new Set<EliteKey>(['advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast']);
 const says = (key: EliteKey, voice: EliteVoiceSuffix): boolean => (voice === 'el4' ? !NOT_ADVISORS.has(key) : !ADVISORS_ONLY.has(key));
@@ -35,11 +43,13 @@ describe('the Elite Troops\' lines', () => {
     for (const key of KEYS) {
       for (const voice of ELITE_VOICE_SUFFIXES) {
         const rows = eliteLineRows(key, voice);
-        if (!says(key, voice)) {
+        const own = SPECIALIST[key];
+        if (own ? voice !== own[0] : !says(key, voice)) {
           expect(rows, `${key} ${voice}`).toHaveLength(0);
           continue;
         }
-        expect(rows.length, `${key} ${voice}`).toBeGreaterThanOrEqual(3);
+        if (own) expect(rows, `${key} ${voice}`).toHaveLength(own[1]);
+        else expect(rows.length, `${key} ${voice}`).toBeGreaterThanOrEqual(3);
         for (const i of rows) {
           const r = RULES[i]!;
           expect(r.id.startsWith(`ch.elite.${key}.${voice}.`), r.id).toBe(true);

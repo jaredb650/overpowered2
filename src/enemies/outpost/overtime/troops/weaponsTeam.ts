@@ -24,17 +24,24 @@
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../../../../characters/rig';
 import { CG, type Ctx, type PhysicsSystem } from '../../../../core/contracts';
-import { clamp, wrapAngle } from '../../../../core/math';
+import { clamp, rand, wrapAngle } from '../../../../core/math';
 import { ModelBuilder, ModelMaterials } from '../../../../progression/modelkit';
 import type { CallInManager } from '../../../../progression/callins/manager';
 import type { Emplacement, Emplacements } from '../../../../vehicles/emplacement';
-import type { Behaviour } from '../../../brain';
+import type { AiWorld } from '../../../aiWorld';
+import type { AttackDef, Behaviour } from '../../../brain';
 import type { Enemy } from '../../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../../behaviours';
 import type { Outpost } from '../../index';
+import { Route } from '../../routes';
 import type { Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
+import { dressSpecialist } from '../../../../characters/elite/specialistKit';
+import { SPECIAL } from '../../elite/specialistPlan';
+import { survivalBusy } from '../../elite/survivalCore';
+import { SURVIVAL_ATTACKS } from '../../elite/survivalShots';
+import { ELITE_MOUNT } from '../../../../vehicles/emplacements/elite';
 
 // -------------------------------------------------------------------------------------------------
 // Tuned constants (sourced from TROOPS.weaponsTeam.numbers in plan.ts)
@@ -71,6 +78,11 @@ const ARRIVE_RADIUS = 1.7;
 const SETUP_HOLD_RADIUS = 3.2;
 /** Walking pace multiplier while carrying the heavy tripod & `.50` receiver. */
 const CARRY_PACE = 0.72;
+/** Nodes an Elite crew's route search may open. */
+const ROUTE_BUDGET = 9000;
+const ELITE_ARRIVE_RADIUS = 2.4;
+/** Seconds the first man of an Elite crew waits for the second to arrive. */
+const ELITE_MATE_WAIT = 20;
 /** Maximum range (m) an enemy gunner engages targets downrange. */
 const GUNNER_ENGAGE_RANGE = 78;
 /** Enemy gunner burst cadence (s). */
@@ -114,6 +126,23 @@ interface PostureAnim {
 }
 
 const visualsByEnemy = new WeakMap<Enemy, WeaponsTeamVisuals>();
+
+/** The Elite crew's add-ons (characters/elite/specialistKit.ts), as the system reads a kit. */
+export function dressEliteCrew(e: Enemy, role: WeaponsTeamRole, ctx: Ctx | null, carrying = true): WeaponsTeamVisuals {
+  const kit = dressSpecialist(ctx, e.char, role);
+  const visuals: WeaponsTeamVisuals = {
+    role,
+    persistentGroup: kit.hung[0]!.object as THREE.Group,
+    headGroup: kit.hung[1]!.object as THREE.Group,
+    carriedGroup: kit.carried as THREE.Group,
+  };
+  visuals.carriedGroup.visible = carrying;
+  visualsByEnemy.set(e, visuals);
+  const anim = e.char.anim as unknown as PostureAnim | undefined;
+  if (carrying) anim?.disarm?.();
+  else anim?.rearm?.();
+  return visuals;
+}
 let sharedMats: ModelMaterials | null = null;
 let sharedMatsCtx: Ctx | null = null;
 
@@ -380,6 +409,8 @@ export interface LaneSelectionOptions {
   scanRadius?: number;
   /** Optional grid step (m) for fallback map scan. */
   scanStep?: number;
+  /** A last say on each candidate floor point (the Elite crew keeps to ground a man can walk to). */
+  accept?: (p: THREE.Vector3) => boolean;
 }
 
 const _origin = new THREE.Vector3();
@@ -567,7 +598,7 @@ export function selectDeploymentSpot(
         break;
       }
     }
-    if (tooClose) continue;
+    if (tooClose || (opts.accept && !opts.accept(p))) continue;
 
     const threatYaw = threat ? Math.atan2(-(threat.x - p.x), -(threat.z - p.z)) : null;
     const anglesToTry = threatYaw !== null ? [threatYaw, ...baseAngles] : baseAngles;
@@ -638,9 +669,34 @@ interface CrewMember {
   readonly visuals: WeaponsTeamVisuals;
 }
 
+const _goal = new THREE.Vector3();
+const _near = new THREE.Vector3();
+const _spare = new Route();
+
+/**
+ * How an Elite crewman gets to his place: the Elite formation's own walk (real routes, corners cut, men unstuck), handed
+ * in by outpost/elite/specialists.ts. The Garrison's crew walks straight, as it always has.
+ */
+export type CrewWalk = (e: Enemy, w: AiWorld, dt: number, to: THREE.Vector3) => void;
+let crewWalk: CrewWalk | null = null;
+export function setEliteCrewWalk(walk: CrewWalk | null): void {
+  crewWalk = walk;
+}
+
+/** What an Elite crewman's hands did before the gun took them. */
+const heldAttacks = new WeakMap<Enemy, Enemy['attacks']>();
+/** At work he fires nothing of his own: only the survival side's staged shots stay on him (co-op copies play them). */
+const CREW_ATTACKS: AttackDef[] = [...SURVIVAL_ATTACKS];
+
 interface ActiveTeam {
   readonly id: number;
   readonly squadId: number;
+  /** An Elite Heavy Emplacement Team (outpost/elite): 3 s to set up, the armoured heavy mount, the Elites' rules. */
+  readonly elite: boolean;
+  /** The Elite gunner's aim: where it trails the target, and this burst's error. */
+  aimed: boolean;
+  readonly aimPoint: THREE.Vector3;
+  readonly aimError: THREE.Vector3;
   readonly createdAt: number;
   state: WeaponsTeamState;
   gunner: CrewMember | null;
@@ -663,6 +719,13 @@ interface ActiveTeam {
 
 const teamByEnemy = new WeakMap<Enemy, { team: ActiveTeam; member: CrewMember }>();
 let activeWeaponsTeamSystem: WeaponsTeamSystem | null = null;
+
+/** What the faction says as an Elite crew sets up and opens (specialists.ts gives them voices). */
+export type CrewTalk = (crewman: Soldier, what: 'setup' | 'set') => void;
+let crewTalk: CrewTalk | null = null;
+export function setEliteCrewTalk(talk: CrewTalk | null): void {
+  crewTalk = talk;
+}
 
 /** Dedicated behaviour (priority 4.2: above normal rifle move/hold/aid; below flee/surrender/downed/held). */
 const WEAPONS_TEAM_BEHAVIOUR: Behaviour = {
@@ -741,6 +804,27 @@ const WEAPONS_TEAM_BEHAVIOUR: Behaviour = {
 
 const WEAPONS_TEAM_BEHAVIOURS: Behaviour[] = [...SOLDIER_BEHAVIOURS, WEAPONS_TEAM_BEHAVIOUR];
 
+/**
+ * The same work for an Elite crewman: on every Elite's list (outpost/elite/specialists.ts) and worth nothing to anyone else.
+ * It gives way to everything that happens to a man (rescue, fire, wounds), unlike the Garrison's.
+ */
+export const eliteCrewBehaviour: Behaviour = {
+  ...WEAPONS_TEAM_BEHAVIOUR,
+  name: 'eliteCrew',
+  score(e) {
+    const link = teamByEnemy.get(e);
+    if (!link || !link.team.elite || link.member.uid !== e.uid || !e.alive || survivalBusy(link.member.soldier)) return 0;
+    const { team } = link;
+    return team.state === 'aborted' || (team.state === 'deployed' && team.gunRecord?.gun.destroyed) ? 0 : 3.38;
+  },
+  frame(e, w, dt) {
+    WEAPONS_TEAM_BEHAVIOUR.frame!(e, w, dt);
+    const link = teamByEnemy.get(e);
+    // On his way to the place with the load: the base frame has named the spot, the formation's walk gets him there.
+    if (link?.team.state === 'moving' && link.team.spot && crewWalk) crewWalk(e, w, dt, _goal.copy(e.moveTarget));
+  },
+};
+
 const _aimTmp = new THREE.Vector3();
 const _sightDir = new THREE.Vector3();
 const _sightStart = new THREE.Vector3();
@@ -816,14 +900,15 @@ export class WeaponsTeamSystem {
   enlist(s: Soldier, overrideSpot?: DeploymentSpot | null): ActiveTeam {
     const { ctx, now } = this.outpost.w;
     const squadId = s.squad?.id ?? -1;
+    const elite = !!s.elite;
 
     // Look for an open team awaiting its Loader in the same squad (or formed very recently).
     let team: ActiveTeam | null = null;
     for (let i = this.teams.length - 1; i >= 0; i--) {
       const candidate = this.teams[i]!;
-      if (candidate.loader !== null || candidate.state === 'aborted' || candidate.state === 'deployed') continue;
+      if (candidate.elite !== elite || candidate.loader !== null || candidate.state === 'aborted' || candidate.state === 'deployed') continue;
       const sameSquad = squadId >= 0 && candidate.squadId === squadId;
-      const recentOpen = now - candidate.createdAt <= PAIR_WINDOW_SECONDS;
+      const recentOpen = !elite && now - candidate.createdAt <= PAIR_WINDOW_SECONDS;
       if (sameSquad || recentOpen) {
         team = candidate;
         break;
@@ -831,14 +916,19 @@ export class WeaponsTeamSystem {
     }
 
     const role: WeaponsTeamRole = team ? 'loader' : 'gunner';
-    const visuals = dressWeaponsTeamMember(s.e, role, ctx, true);
+    const visuals = elite ? dressEliteCrew(s.e, role, ctx, true) : dressWeaponsTeamMember(s.e, role, ctx, true);
     const member: CrewMember = { soldier: s, enemy: s.e, uid: s.e.uid, role, visuals };
 
     if (!team) {
-      const spot = overrideSpot ?? this.pickSpotFor(s.e.position);
+      // An Elite still on his rope or under his canopy has nowhere to walk from yet: his place is picked once he is down.
+      const spot = overrideSpot ?? (elite && s.e.pinned ? null : this.pickSpotFor(s.e.position, elite));
       team = {
         id: this.nextTeamId++,
         squadId,
+        elite,
+        aimed: false,
+        aimPoint: new THREE.Vector3(),
+        aimError: new THREE.Vector3(),
         createdAt: now,
         state: 'moving',
         gunner: member,
@@ -865,7 +955,12 @@ export class WeaponsTeamSystem {
     }
 
     // Bind dedicated Weapons Team behaviour without editing squad.ts / behaviours.ts.
-    s.e.behaviours = WEAPONS_TEAM_BEHAVIOURS;
+    if (elite) {
+      // An Elite already has the crew's behaviour on his list. His own gun is on his back until the work is over.
+      heldAttacks.set(s.e, s.e.attacks);
+      s.e.attacks = CREW_ATTACKS;
+      s.elite!.busy = true;
+    } else s.e.behaviours = WEAPONS_TEAM_BEHAVIOURS;
     teamByEnemy.set(s.e, { team, member });
 
     // Emit Overtime troop arrival for BOTH crewmen so OvertimeNet pairs them within SAME_UNIT (1.5 s).
@@ -966,8 +1061,12 @@ export class WeaponsTeamSystem {
         this.abortTeam(team);
         return;
       }
+      if (team.elite && this.eliteNotReady(team, now)) {
+        team.moveStuckClock = 0;
+        return;
+      }
       if (!team.spot) {
-        team.spot = this.pickSpotFor(team.gunner!.enemy.position);
+        team.spot = this.pickSpotFor(team.gunner!.enemy.position, team.elite);
         if (!team.spot) {
           this.abortTeam(team);
           return;
@@ -980,7 +1079,9 @@ export class WeaponsTeamSystem {
         ? Math.hypot(team.loader.enemy.position.x - team.spot.pos.x, team.loader.enemy.position.z - team.spot.pos.z)
         : 0;
 
-      if (gDist <= ARRIVE_RADIUS && (!team.loader || lDist <= ARRIVE_RADIUS + 1.1)) {
+      // An Elite crew stops a step further out: a kerb or a crate's corner at the spot does not hold it up.
+      const reach = team.elite ? ELITE_ARRIVE_RADIUS : ARRIVE_RADIUS;
+      if (gDist <= reach && (!team.loader || lDist <= reach + 1.1)) {
         team.state = 'setting_up';
         team.setupElapsed = 0;
         team.setupProp = buildSetupProp(this.outpost.w.ctx);
@@ -989,8 +1090,11 @@ export class WeaponsTeamSystem {
         team.setupProp.scale.set(1, 0.35, 1);
         if (!team.spokeSetup) {
           team.spokeSetup = true;
-          const line = SETUP_BANTER[this.banterIndex++ % SETUP_BANTER.length]!;
-          this.speakBanter(team, team.gunner!, line, false);
+          if (team.elite) crewTalk?.(team.gunner!.soldier, 'setup');
+          else {
+            const line = SETUP_BANTER[this.banterIndex++ % SETUP_BANTER.length]!;
+            this.speakBanter(team, team.gunner!, line, false);
+          }
         }
         return;
       }
@@ -1003,7 +1107,7 @@ export class WeaponsTeamSystem {
         team.moveStuckClock += dt;
         if (team.moveStuckClock >= 8) {
           team.moveStuckClock = 0;
-          const alt = this.pickSpotFor(gPos);
+          const alt = this.pickSpotFor(gPos, team.elite);
           if (alt) team.spot = alt;
         }
       }
@@ -1030,13 +1134,16 @@ export class WeaponsTeamSystem {
         return;
       }
 
+      // An Elite crewman putting a fire out on himself or dragging a casualty is not setting anything up.
+      if (team.elite && [team.gunner, team.loader].some(m => m && survivalBusy(m.soldier))) return;
+      const seconds = team.elite ? SPECIAL.emplacement.setupSeconds : WEAPONS_TEAM_SETUP_SECONDS;
       team.setupElapsed += dt;
       if (team.setupProp) {
-        const frac = clamp(team.setupElapsed / WEAPONS_TEAM_SETUP_SECONDS, 0, 1);
+        const frac = clamp(team.setupElapsed / seconds, 0, 1);
         team.setupProp.scale.set(1, 0.35 + 0.65 * frac, 1);
       }
 
-      if (team.setupElapsed >= WEAPONS_TEAM_SETUP_SECONDS) {
+      if (team.setupElapsed >= seconds) {
         this.finishDeployment(team, now);
       }
       return;
@@ -1065,6 +1172,7 @@ export class WeaponsTeamSystem {
         team.gunner = team.loader;
         team.loader = null;
         (team.gunner.enemy.char.anim as unknown as PostureAnim | undefined)?.disarm?.();
+        if (team.elite) team.gunner.enemy.attacks = CREW_ATTACKS;
       }
 
       // If no crew remains alive & fighting, leave the gun intact and unoccupied for the player to press E!
@@ -1081,6 +1189,11 @@ export class WeaponsTeamSystem {
 
       // Put gunner onto the gun once at standAt.
       const gEnemy = team.gunner.enemy;
+      // An Elite gunner who has a fire or a casualty to see to lets go of the gun, and comes back to it.
+      if (team.elite && survivalBusy(team.gunner.soldier)) {
+        if (gun.occupant === gEnemy) gun.vacate(gEnemy);
+        return;
+      }
       if (gun.occupant !== gEnemy) {
         if (gEnemy.position.distanceTo(gun.standAt) <= 1.35) {
           gun.occupy(gEnemy, true);
@@ -1091,8 +1204,17 @@ export class WeaponsTeamSystem {
       }
 
       // Enemy gunner actively aims & fires suppressing bursts downrange.
-      this.operateEnemyGun(team, gun, dt);
+      if (team.elite) this.operateEliteGun(team, gun, dt);
+      else this.operateEnemyGun(team, gun, dt);
     }
+  }
+
+  /** An Elite crew is not all down yet, or its second man is still on his way in. */
+  private eliteNotReady(team: ActiveTeam, now: number): boolean {
+    if (team.gunner?.enemy.pinned || team.loader?.enemy.pinned) return true;
+    // The mate who never comes (shot down on the way) is waited for only so long.
+    return !team.paired && now - team.createdAt < ELITE_MATE_WAIT
+      && !!team.gunner?.soldier.elite?.team?.pending?.some(p => p.special === 'emplacement');
   }
 
   private finishDeployment(team: ActiveTeam, now: number): void {
@@ -1114,6 +1236,7 @@ export class WeaponsTeamSystem {
       arc: WEAPONS_TEAM_ARC,
       level: 1,
       pitchMax: WEAPONS_TEAM_PITCH_MAX,
+      ...(team.elite ? { mount: ELITE_MOUNT } : {}),
     });
 
     const record: DeployedWeaponsGun = {
@@ -1137,11 +1260,15 @@ export class WeaponsTeamSystem {
       team.loader.visuals.carriedGroup.visible = false;
       // Loader guards flank with personal rifle while feeding the gun.
       (team.loader.enemy.char.anim as unknown as PostureAnim | undefined)?.rearm?.();
+      if (team.elite) this.armLoader(team.loader);
     }
 
     if (team.gunner) {
-      const line = DEPLOYED_BANTER[this.banterIndex++ % DEPLOYED_BANTER.length]!;
-      this.speakBanter(team, team.gunner, line, true);
+      if (team.elite) crewTalk?.(team.gunner.soldier, 'set');
+      else {
+        const line = DEPLOYED_BANTER[this.banterIndex++ % DEPLOYED_BANTER.length]!;
+        this.speakBanter(team, team.gunner, line, true);
+      }
     }
     this.syncFacts();
   }
@@ -1168,6 +1295,52 @@ export class WeaponsTeamSystem {
       }
       emplacements.remove(evicted.gun);
     }
+  }
+
+  /** The Elite loader stands by the gun with his own up and firing: his hands are his again, his legs the crew's. */
+  private armLoader(loader: CrewMember): void {
+    const held = heldAttacks.get(loader.enemy);
+    if (held) loader.enemy.attacks = held;
+  }
+
+  /**
+   * The Elite on the heavy mount: no spread, so his error is where he holds it. One error a burst, an aim that trails a
+   * moving target, and a gun that swings no faster than the mount says.
+   */
+  private operateEliteGun(team: ActiveTeam, gun: Emplacement, dt: number): void {
+    const target = this.pickGunTarget(gun);
+    if (!target) {
+      gun.trigger(false);
+      team.firingBurst = false;
+      team.aimed = false;
+      team.burstClock = 0;
+      return;
+    }
+    if (!team.aimed) {
+      team.aimed = true;
+      team.aimPoint.copy(target);
+    } else team.aimPoint.lerp(target, 1 - Math.exp(-dt / SPECIAL.emplacement.aimLag));
+    _aimTmp.copy(team.aimPoint).add(team.aimError);
+    gun.aimAt(_aimTmp);
+    if (gun.heat.overheated || gun.heat.value > 0.82) {
+      team.firingBurst = false;
+      team.burstClock = 0;
+      gun.trigger(false);
+      return;
+    }
+    team.burstClock += dt;
+    if (team.firingBurst) {
+      if (team.burstClock >= SPECIAL.emplacement.burstOn) {
+        team.firingBurst = false;
+        team.burstClock = 0;
+      }
+    } else if (team.burstClock >= SPECIAL.emplacement.burstOff) {
+      team.firingBurst = true;
+      team.burstClock = 0;
+      const off = SPECIAL.emplacement.aimError;
+      team.aimError.set(rand(-off, off), rand(-off, off) * 0.6, rand(-off, off));
+    }
+    gun.trigger(team.firingBurst);
   }
 
   private operateEnemyGun(team: ActiveTeam, gun: Emplacement, dt: number): void {
@@ -1251,6 +1424,11 @@ export class WeaponsTeamSystem {
         if (member.enemy.behaviours === WEAPONS_TEAM_BEHAVIOURS) {
           member.enemy.behaviours = SOLDIER_BEHAVIOURS;
         }
+        if (team.elite) {
+          const held = heldAttacks.get(member.enemy);
+          if (held) member.enemy.attacks = held;
+          if (member.soldier.elite) member.soldier.elite.busy = false;
+        }
       }
       teamByEnemy.delete(member.enemy);
     }
@@ -1272,6 +1450,7 @@ export class WeaponsTeamSystem {
       team.gunner = team.loader;
       team.loader = null;
       (team.gunner.enemy.char.anim as unknown as PostureAnim | undefined)?.disarm?.();
+      if (team.elite) team.gunner.enemy.attacks = CREW_ATTACKS;
     }
 
     if (!isMemberActive(team.gunner) && !isMemberActive(team.loader)) {
@@ -1280,19 +1459,37 @@ export class WeaponsTeamSystem {
     this.syncFacts();
   }
 
-  private pickSpotFor(anchor: THREE.Vector3): DeploymentSpot | null {
+  private pickSpotFor(anchor: THREE.Vector3, reachable = false): DeploymentSpot | null {
     const { ctx } = this.outpost.w;
     const existingPositions = this.deployedGuns
       .filter(r => !r.gun.destroyed)
       .map(r => r.spot.pos);
     const threat = ctx.player?.alive ? ctx.player.position : null;
-    return selectDeploymentSpot(ctx.physics, {
+    const nav = ctx.world?.nav ?? null;
+    // An Elite crew keeps to the map's own walkable ground: a lane out over the sea beyond the walls is no use to it.
+    const accept = reachable && nav ? (p: THREE.Vector3): boolean => nav.nearest(p, 0.9, _near) && _near.distanceToSquared(p) < 0.9 * 0.9 : undefined;
+    const pick = (): DeploymentSpot | null => selectDeploymentSpot(ctx.physics, {
       laneMin: WEAPONS_TEAM_LANE_MIN,
       anchor,
       threat,
       existingGuns: existingPositions,
-      nav: ctx.world?.nav ?? null,
+      nav,
+      accept,
     });
+    let spot = pick();
+    const routes = this.outpost.routes;
+    if (!reachable || !routes) return spot;
+    // ...and only a place it has a way to the very foot of; a few tries, each ruling out the last.
+    for (let i = 0; spot && i < 4; i++) {
+      const found = routes.find(anchor, spot.pos, _spare, null, ROUTE_BUDGET) && _spare.count > 0;
+      const k = _spare.count - 1;
+      if (found && Math.hypot(_spare.x[k]! - spot.pos.x, _spare.z[k]! - spot.pos.z) <= 1.3) return spot;
+      existingPositions.push(spot.pos);
+      spot = pick();
+    }
+    // No long lane it can walk to: the gun goes up where the crew stands, facing the player, if there is room for it.
+    const yaw = threat ? Math.atan2(-(threat.x - anchor.x), -(threat.z - anchor.z)) : 0;
+    return isDeploymentSpotClear(anchor, yaw, ctx.physics, existingPositions) ? { pos: anchor.clone(), yaw, laneLength: measureLaneLength(anchor, yaw, ctx.physics, 64) } : null;
   }
 
   private syncFacts(): void {
@@ -1343,7 +1540,8 @@ export class WeaponsTeamSystem {
 
   private cutBanter(team: ActiveTeam, member: CrewMember): void {
     const { ctx, now } = this.outpost.w;
-    if (now - team.lastSpokeAt > BANTER_CUT_WINDOW || !team.lastSpokeText) return;
+    // An Elite's lines go through the radio, which cuts a dying man off by itself.
+    if (team.elite || now - team.lastSpokeAt > BANTER_CUT_WINDOW || !team.lastSpokeText) return;
     const squadName = member.soldier.squad?.name ?? 'Weapons Team';
     const tag = member.role === 'gunner' ? 'Gunner' : 'Loader';
     const speaker = member.soldier.callsign

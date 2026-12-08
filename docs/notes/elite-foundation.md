@@ -145,8 +145,8 @@ Probes: `tools/scripts/elite-smoke.mjs` (all eleven), `elite-arrival.mjs` (round
 
 Formations and shelter, rescue, fire stages and extinguishers, mercy shot, deserter hunting, the lift to normal troops, VIP
 escort behaviour, Advisor moves and the Advisor medic, the team-wiped event's three beats, the adaptations' triggers and
-answers, Elite versions of the Overtime specialists, and the real models. Until they land an Elite squad fights with the
-Outpost's own squad brain.
+answers, Elite versions of the Overtime specialists (built since: `docs/notes/elite-specialists.md`), and the real models.
+Until they land an Elite squad fights with the Outpost's own squad brain.
 
 Known limits: a far or severed placeholder piece may show the normal man's colours; the shield's shards are the small riot
 shield's; a dead Bulwark's shield does not block; splash from an explosion is not blocked for men behind the shield.

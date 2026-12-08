@@ -71,6 +71,8 @@ export class Vips {
       list.push(v);
     }
     for (const s of o.soldiers) if (!s.elite && s.fighting && o.moraleOfficers?.isOfficer(s)) list.push(this.soldierVip(s, 'officer'));
+    // Their own who matter as much: the Preacher and the Panoptic (elite/specialists.ts).
+    for (const s of o.soldiers) if (s.fighting && (s.elite?.special === 'preacher' || s.elite?.special === 'panoptic')) list.push(this.soldierVip(s, 'officer'));
     const leader = o.overtimeActive ? o.platoon.leader : null;
     if (leader && leader.fighting && !leader.elite) list.push(this.soldierVip(leader, 'leader'));
   }
@@ -101,6 +103,8 @@ export class Vips {
       let bestScore = Infinity;
       for (const b of brains.values()) {
         if (b.vip && b.vip.kind === 'boss') continue;
+        // One of their own (a Preacher, a Panoptic) is already inside their formation: it is for another team to wall him.
+        if (b.team.members.some(m => m.e.uid === vip.key)) continue;
         const escort = b.team.type === 'escort';
         // The platoon leader gets the escort detail only; a boss or an officer may borrow a shield while he is in danger.
         if (!escort && (vip.kind === 'leader' || !b.shielded || this.threat(vip) > VIP.borrowAt)) continue;
@@ -149,7 +153,7 @@ export function vipOrders(ai: TeamAI, b: TeamBrain, men: readonly Soldier[], now
       t.fire = b.shielded ? 'free' : 'lane';
       continue;
     }
-    if (rushed && (id === 'elite_gunner' || id === 'elite_smg')) {
+    if (rushed && (id === 'elite_gunner' || id === 'elite_smg') && s.elite!.special !== 'panoptic') {
       // Someone is on him: the close men go to meet it.
       _p.set(b.threat.x - ux * 3.5 - uz * t.side * 1.5, b.threat.y, b.threat.z - uz * 3.5 + ux * t.side * 1.5);
       leaveSpot(s);

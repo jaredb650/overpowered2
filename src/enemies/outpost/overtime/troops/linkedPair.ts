@@ -28,6 +28,9 @@ import type { CommsLine } from '../../events';
 import { soldierOf, type Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
+import { dressSpecialist, setSpecialistGlow, type SpecialistKit } from '../../../../characters/elite/specialistKit';
+import { isEliteId } from '../../elite/plan';
+import { SPECIAL } from '../../elite/specialistPlan';
 
 const NUMBERS = TROOPS.linkedPair.numbers;
 
@@ -135,6 +138,8 @@ export const LINKED_SPLIT_CALLOUTS: readonly SplitCallout[] = [
 // ---------------------------------------------------------------------------------------------------------------------------
 
 export interface LinkedGearRig {
+  /** Set for the Elite twins: their own kit's glow stands in for the strips. */
+  kit?: SpecialistKit;
   stripMat: THREE.MeshStandardMaterial;
   haloMat: THREE.MeshBasicMaterial;
   mode: LinkVisualMode;
@@ -351,9 +356,35 @@ export function applyLinkedRigVisual(rig: LinkedGearRig, mode: LinkVisualMode, p
   applyRigVisual(rig, mode, phase, shockFlash);
 }
 
+/** The Elite Neural Twins' lit spines (characters/elite/specialistKit.ts), driven as the Garrison pair's strips are. */
+export function attachTwinGear(char: CharacterInstance, ctx: Ctx | null): LinkedGearRig {
+  const kit = dressSpecialist(ctx, char, 'twin');
+  return { stripMat: UNUSED_STRIP, haloMat: UNUSED_HALO, mode: 'linked', intensity: 1, phase: 0, kit };
+}
+
+const UNUSED_STRIP = new THREE.MeshStandardMaterial();
+const UNUSED_HALO = new THREE.MeshBasicMaterial();
+
+/** Their red beat: a slow double pulse together, a hammering strobe alone, out when he is dead. */
+function applyTwinVisual(rig: LinkedGearRig, mode: LinkVisualMode, phase: number, shockFlash: number): void {
+  let level = 0;
+  if (mode === 'berserk') level = 1.4 + (0.5 + 0.5 * Math.sin(phase * Math.PI * 2)) * 2.4;
+  else if (mode === 'linked') {
+    const p = phase - Math.floor(phase);
+    const beat = Math.exp(-(((p - 0.18) / 0.09) ** 2)) + 0.72 * Math.exp(-(((p - 0.38) / 0.11) ** 2));
+    level = 0.45 + clamp(beat, 0, 1) * 1.5 + clamp(shockFlash, 0, 1) * 2;
+  }
+  rig.intensity = level;
+  setSpecialistGlow(rig.kit!, level);
+}
+
 function applyRigVisual(rig: LinkedGearRig, mode: LinkVisualMode, phase: number, shockFlash: number): void {
   rig.mode = mode;
   rig.phase = phase;
+  if (rig.kit) {
+    applyTwinVisual(rig, mode, phase, shockFlash);
+    return;
+  }
   if (mode === 'dead') {
     rig.intensity = 0;
     rig.stripMat.color.copy(DEAD_GLASS);
@@ -414,6 +445,17 @@ interface ActiveSentence {
   soloCursor: number;
 }
 
+/** What the faction does with a pair of Elite twins (specialists.ts): their talk, and the survivor's frenzy. */
+export interface TwinHooks {
+  together(a: Soldier, b: Soldier): void;
+  frenzy(survivor: Soldier): void;
+  spent(survivor: Soldier): void;
+}
+let twinHooks: TwinHooks | null = null;
+export function setTwinHooks(hooks: TwinHooks | null): void {
+  twinHooks = hooks;
+}
+
 export interface LinkedMember {
   readonly enemy: Enemy;
   readonly uid: number;
@@ -446,6 +488,8 @@ export interface LinkedPair {
   disconnectSent: boolean;
   calloutAt: number;
   sentence: ActiveSentence | null;
+  /** Elite Neural Twins: a harder frenzy, their own side's words. */
+  elite: boolean;
 }
 
 export interface LinkedPairHost {
@@ -562,6 +606,7 @@ export class LinkedPairSystem {
       disconnectSent: false,
       calloutAt: this.now + 2.5 + this.roll() * 3.0,
       sentence: null,
+      elite: !!s.elite,
     };
     this.pairs.push(pair);
     this.byUid.set(a.uid, { pair, member: a });
@@ -611,6 +656,7 @@ export class LinkedPairSystem {
       disconnectSent: false,
       calloutAt: this.now + 2.0 + this.roll() * 2.5,
       sentence: null,
+      elite: isEliteId(enemyA.id),
     };
     this.pairs.push(pair);
     this.byUid.set(a.uid, { pair, member: a });
@@ -696,8 +742,9 @@ export class LinkedPairSystem {
   // -------------------------------------------------------------------------------------------
 
   private makeMember(enemy: Enemy, soldier: Soldier | null, slot: 0 | 1): LinkedMember {
-    swapEnemyArchetype(enemy, this.ctx, 'ot_linked', { clearPlates: true });
-    const rig = attachLinkedGear(enemy.char);
+    const elite = isEliteId(enemy.id);
+    if (!elite) swapEnemyArchetype(enemy, this.ctx, 'ot_linked', { clearPlates: true });
+    const rig = elite ? attachTwinGear(enemy.char, this.ctx) : attachLinkedGear(enemy.char);
     return {
       enemy,
       uid: enemy.uid,
@@ -710,7 +757,7 @@ export class LinkedPairSystem {
       berserk: false,
       berserkLeft: 0,
       speedBoostApplied: false,
-      berserkTargetSpeed: enemy.speedMul * NUMBERS.berserkSpeed,
+      berserkTargetSpeed: enemy.speedMul * (elite ? SPECIAL.twins.berserkSpeed : NUMBERS.berserkSpeed),
       lastStaggerAt: -Infinity,
       pendingStagger: null,
       talkingUntil: -Infinity,
@@ -772,6 +819,7 @@ export class LinkedPairSystem {
       m.berserkLeft -= dt;
       if (m.berserkLeft <= 0) {
         m.berserkLeft = 0;
+        if (pair.elite && m.soldier) twinHooks?.spent(m.soldier);
         this.collapseSurvivor(m);
         return;
       }
@@ -861,19 +909,21 @@ export class LinkedPairSystem {
   private enterBerserk(pair: LinkedPair, survivor: LinkedMember): void {
     if (survivor.berserk) return;
     survivor.berserk = true;
-    survivor.berserkLeft = NUMBERS.berserkSeconds;
+    survivor.berserkLeft = pair.elite ? SPECIAL.twins.berserkSeconds : NUMBERS.berserkSeconds;
     survivor.captured = false;
     if (!survivor.speedBoostApplied) {
+      const faster = pair.elite ? SPECIAL.twins.berserkSpeed : NUMBERS.berserkSpeed;
       survivor.speedBoostApplied = true;
-      survivor.berserkTargetSpeed = survivor.enemy.speedMul * NUMBERS.berserkSpeed;
+      survivor.berserkTargetSpeed = survivor.enemy.speedMul * faster;
       survivor.enemy.speedMul = survivor.berserkTargetSpeed;
       if (survivor.soldier) {
-        survivor.soldier.baseSpeed *= NUMBERS.berserkSpeed;
+        survivor.soldier.baseSpeed *= faster;
       }
     }
     this.holdFearlessAndSpeed(survivor);
     applyRigVisual(survivor.rig, 'berserk', pair.pulsePhase, 1);
     this.ctx.fx?.sparks?.(survivor.enemy.center, _up, 12, 0xff3b2a);
+    if (pair.elite && survivor.soldier) twinHooks?.frenzy(survivor.soldier);
   }
 
   private holdFearlessAndSpeed(m: LinkedMember): void {
@@ -932,6 +982,14 @@ export class LinkedPairSystem {
   // -------------------------------------------------------------------------------------------
 
   private updateDialogue(pair: LinkedPair): void {
+    // The Elite twins speak in their own side's recorded words, not the Garrison pair's split sentences.
+    if (pair.elite) {
+      if (!this.bothAlive(pair) || this.now < pair.calloutAt) return;
+      pair.calloutAt = this.now + CALLOUT_GAP_MIN + this.roll() * (CALLOUT_GAP_MAX - CALLOUT_GAP_MIN);
+      const a = pair.a.soldier, b = pair.b!.soldier;
+      if (a && b) twinHooks?.together(a, b);
+      return;
+    }
     const sent = pair.sentence;
     if (sent) {
       if (this.now < sent.nextAt) return;
@@ -1001,6 +1059,7 @@ export class LinkedPairSystem {
   }
 
   private transitionToSoloFinish(pair: LinkedPair, survivor: LinkedMember): void {
+    if (pair.elite) return;
     const active = pair.sentence;
     if (active && !active.solo && active.cursor < active.callout.segments.length) {
       // Survivor slowly finishes the remaining unspoken segments of the interrupted sentence

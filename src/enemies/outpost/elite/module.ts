@@ -14,6 +14,7 @@ import type { Soldier } from '../soldier';
 import type { OutpostSquad } from '../squad';
 import type { AdvisorState } from './advisors';
 import type { EliteAdaptationId, EliteId, EliteLine, EliteTeamId } from './plan';
+import type { EliteSpecialtyId } from './specialistPlan';
 import type { SurvivalState } from './survival';
 import type { TacticsState } from './tactics';
 
@@ -29,6 +30,8 @@ export interface EliteTeam {
   readonly members: Soldier[];
   /** How many have arrived so far. */
   joined: number;
+  /** Specialties still to be handed out, each to the next man of that unit to arrive. */
+  pending?: { id: EliteId; special: EliteSpecialtyId }[];
 }
 
 /** What `Soldier.elite` holds. Each builder's own slot is defined in his own file, so nobody edits a shared list of fields. */
@@ -39,6 +42,10 @@ export interface EliteState {
   abandoned: boolean;
   /** When he was first found to be the last one alive, for the "alone in contact" clock. -1: not alone. */
   aloneSince: number;
+  /** The specialist he is (specialists.ts), or null for an ordinary man of his unit. */
+  special: EliteSpecialtyId | null;
+  /** His specialty has his legs (a gun crew at work, a twin in his frenzy): the team's formation leaves him be. */
+  busy: boolean;
   tactics: TacticsState;
   survival: SurvivalState;
   advisor: AdvisorState;

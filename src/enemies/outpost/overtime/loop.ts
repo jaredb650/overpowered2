@@ -22,6 +22,7 @@ import { ACTIVE } from '../../../contracts/select';
 import type { Enemy } from '../../Enemy';
 import type { EnemyManager } from '../../EnemyManager';
 import { eliteRound } from '../elite/arrival';
+import { dealSpecialists, ELITE_SPECIALISTS, type EliteSpecialtyId } from '../elite/specialistPlan';
 import { ParatrooperSystem } from '../../rooftop/paratroopers';
 import type { FastRopeHeli } from '../../vehicles/transport';
 import type { Outpost } from '../index';
@@ -173,6 +174,8 @@ export class OvertimeLoop {
   readonly provost: ProvostMarshalManager;
   /** Living Elites allowed this round (outpost/elite/arrival.ts `eliteCap`). */
   eliteCap = 0;
+  /** Elite specialists still to come before any comes twice (outpost/elite/specialistPlan.ts). */
+  private readonly specialistBag: EliteSpecialtyId[] = [];
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -240,6 +243,7 @@ export class OvertimeLoop {
     this.item9Chance = 0;
     this.item9Running = ITEM9_CHANCE;
     this.eliteCap = 0;
+    this.specialistBag.length = 0;
     this.queue = [];
     this.stream = null;
     this.air.length = 0;
@@ -301,6 +305,10 @@ export class OvertimeLoop {
     const elite = eliteRound(n, r.men, this.roll);
     this.eliteCap = elite.cap;
     o.elite?.composeTeams(elite.teams, n);
+    // From round 20 some of their seats are specialists (outpost/elite/specialistPlan.ts), each taking a place of the
+    // Garrison specialist's he upgrades: the ledger is told before it seats the Garrison's.
+    const picked = dealSpecialists(r, elite.teams, this.specialistBag, this.roll, id => this.ledger.room(ELITE_SPECIALISTS[id].troop));
+    for (const id of picked) this.ledger.reserve(ELITE_SPECIALISTS[id].troop);
     const wave = composeOvertimeRound(r, {
       roll: this.roll,
       have: new Set(c.fielded.filter(id => c.has(id))),
@@ -604,7 +612,7 @@ export class OvertimeLoop {
     a.os = os;
     this.bySquad.set(os, a);
     // Before his first man is on the field, so every Elite lands knowing his team.
-    if (a.sq.elite) this.o.elite?.muster(a.sq.elite, os, a.sq.members.length);
+    if (a.sq.elite) this.o.elite?.muster(a.sq.elite, os, a.sq.members.length, a.sq.members, a.sq.specials);
     for (const h of this.hooks) h.squad?.(os, a.sq);
   }
 

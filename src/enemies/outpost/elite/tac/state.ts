@@ -152,6 +152,8 @@ export interface TeamBrain {
  * brain leaves him out of the formation then, and his place is taken. Read by shape so either side can be built first.
  */
 export const onJob = (s: Soldier): boolean => {
+  // A specialty that has his legs (a gun crew, a twin in his frenzy) counts as a job too.
+  if (s.elite?.busy) return true;
   const job = (s.elite?.survival as { job?: string } | undefined)?.job;
   return job !== undefined && job !== 'none';
 };

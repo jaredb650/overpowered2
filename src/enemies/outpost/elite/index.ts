@@ -10,7 +10,7 @@
 import * as THREE from 'three';
 import type { DamageInfo } from '../../../core/contracts';
 import { isGuest } from '../../../core/coop';
-import type { DamageResult, KillEvent } from '../../../core/gameplay';
+import type { DamageResult, EnemyId, KillEvent } from '../../../core/gameplay';
 import type { AttackDef, Behaviour } from '../../brain';
 import type { Enemy } from '../../Enemy';
 import { SOLDIER_BEHAVIOURS } from '../behaviours';
@@ -24,15 +24,19 @@ import { quietEliteBody } from './body';
 import { eliteVoiceIndex } from './chatter';
 import { coop } from './coop';
 import type { EliteHost, EliteModule, EliteSoldier, EliteTeam } from './module';
+import type { EliteSpecialtyId } from './specialistPlan';
+import { specialists } from './specialists';
 import {
   ADAPTATIONS, ELITE_BOUNTY, ELITE_RANK, ELITE_TEAMS, ELITES, type EliteAdaptationId, type EliteId, type EliteLine, type EliteTeamId,
 } from './plan';
+import { ELITE_SPECIALISTS } from './specialistPlan';
 import { freshSurvival, survival } from './survival';
 import { freshTactics, tactics } from './tactics';
 import { eliteAttacks } from './weapons';
 
 export type { EliteHost, EliteModule, EliteSoldier, EliteState, EliteTeam } from './module';
 export * from './plan';
+export * from './specialistPlan';
 
 /** Seconds the last man alive stands it out in contact before he has had enough, and the health under which he does at once. */
 export const ALONE_SECONDS = 4;
@@ -48,12 +52,14 @@ export class EliteSystem implements EliteHost {
 
   /** The team the next Elites spawned belong to: set around their spawn by whoever brings a team (`bring`). */
   private forming: EliteTeam | null = null;
+  /** The specialty the next Elite spawned carries (`bring`): the Lab's way to one man on his own. */
+  private nextSpecial: EliteSpecialtyId | null = null;
   private serial = 0;
   private tickAt = 0;
   private readonly lists = new Map<EliteId, { behaviours: Behaviour[]; attacks: AttackDef[] }>();
 
   constructor(readonly outpost: Outpost) {
-    this.modules = [survival(this), tactics(this), advisors(this), coop(this)];
+    this.modules = [survival(this), tactics(this), advisors(this), specialists(this), coop(this)];
   }
 
   get w(): Outpost['w'] {
@@ -87,6 +93,7 @@ export class EliteSystem implements EliteHost {
     this.teams.length = 0;
     this.adaptations.clear();
     this.forming = null;
+    this.nextSpecial = null;
     this.serial = 0;
     this.tickAt = 0;
     for (const m of this.modules) m.reset?.();
@@ -130,20 +137,57 @@ export class EliteSystem implements EliteHost {
   }
 
   /** `squad` is a team of this type with `size` men to come (the Overtime loop's arrivals). */
-  muster(type: EliteTeamId, squad: OutpostSquad, size: number): EliteTeam {
-    return squad.eliteTeam ?? this.team(type, squad, size);
+  muster(type: EliteTeamId, squad: OutpostSquad, size: number, members?: readonly EnemyId[], specials?: readonly (EliteSpecialtyId | null)[]): EliteTeam {
+    const t = squad.eliteTeam ?? this.team(type, squad, size);
+    if (members && specials && !t.pending) this.owe(t, members, specials);
+    return t;
+  }
+
+  /** What the team's men are still to be given. */
+  private owe(team: EliteTeam, members: readonly EnemyId[], specials: readonly (EliteSpecialtyId | null)[]): void {
+    const pending: { id: EliteId; special: EliteSpecialtyId }[] = [];
+    members.forEach((id, i) => {
+      const special = specials[i];
+      if (special) pending.push({ id: id as EliteId, special });
+    });
+    if (pending.length > 0) team.pending = pending;
+  }
+
+  /** The specialty the man arriving now carries, or null. */
+  private claimSpecial(team: EliteTeam | null, id: EliteId): EliteSpecialtyId | null {
+    const asked = this.nextSpecial;
+    if (asked) {
+      this.nextSpecial = null;
+      return asked;
+    }
+    const k = team?.pending?.findIndex(p => p.id === id) ?? -1;
+    return k < 0 ? null : team!.pending!.splice(k, 1)[0]!.special;
+  }
+
+  /**
+   * One specialist on his own (the Lab, a test): spawned into `squad`, or into a new one of his own. Returns his body, or
+   * null when there was no room.
+   */
+  bring(special: EliteSpecialtyId, at: THREE.Vector3, squad: OutpostSquad | null = null): Enemy | null {
+    const unit = ELITE_SPECIALISTS[special].unit;
+    const q = squad ?? this.outpost.muster(1, at);
+    this.nextSpecial = special;
+    const e = this.outpost.enlistInto(q, unit, at);
+    this.nextSpecial = null;
+    return e;
   }
 
   /**
    * A whole team at once at the places given, one man a place (the Lab). Returns the bodies that fitted. `ids` overrides the
    * template's men.
    */
-  deploy(type: EliteTeamId, places: readonly THREE.Vector3[], ids: readonly EliteId[] = ELITE_TEAMS[type].members): Enemy[] {
+  deploy(type: EliteTeamId, places: readonly THREE.Vector3[], ids: readonly EliteId[] = ELITE_TEAMS[type].members, specials?: readonly (EliteSpecialtyId | null)[]): Enemy[] {
     const o = this.outpost;
     const first = places[0];
     if (!first) return [];
     const squad = o.muster(ids.length, first);
     const team = this.team(type, squad, ids.length);
+    if (specials) this.owe(team, ids, specials);
     const out: Enemy[] = [];
     for (let i = 0; i < ids.length; i++) {
       const e = o.enlistInto(squad, ids[i]!, places[i % places.length]!);
@@ -187,7 +231,7 @@ export class EliteSystem implements EliteHost {
    */
   prepare(s: Soldier, id: EliteId): void {
     const sheet = ELITES[id];
-    s.elite = { id, team: null, abandoned: false, aloneSince: -1, tactics: freshTactics(), survival: freshSurvival(), advisor: freshAdvisor() };
+    s.elite = { id, team: null, abandoned: false, aloneSince: -1, special: null, busy: false, tactics: freshTactics(), survival: freshSurvival(), advisor: freshAdvisor() };
     s.role = sheet.role;
     s.def = sheet.kit;
     s.mag = sheet.kit.mag;
@@ -223,6 +267,7 @@ export class EliteSystem implements EliteHost {
       team.members.push(s);
       team.joined++;
     }
+    state.special = this.claimSpecial(team ?? null, state.id);
     this.w.ctx.events.emit('elite:spawned', { enemy: e, unit: state.id, team: team?.type ?? null });
     for (const m of this.modules) m.spawned?.(s as EliteSoldier);
     if (team && team.joined === team.size) this.formed(team);

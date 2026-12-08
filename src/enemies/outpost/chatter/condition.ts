@@ -99,6 +99,8 @@ const CLASS: Readonly<Record<string, readonly CommsKind[]>> = {
     'elQuestioned', 'elKillPlayer', 'elReload', 'elGrenadeOut', 'elGrenadeIn', 'elAdaptFire', 'elAdaptFlash', 'elAdaptExplosive',
     'elAdaptSniper', 'elAdaptMelee', 'elAdaptVertical', 'elAdaptCamp', 'elAdaptAir', 'elAdaptShield', 'elAdvisorKick',
     'elAdvisorDive', 'elAdvisorSmoke', 'elAdvisorLast', 'elAdvisorTeamWiped',
+    'elPreach', 'elPreacherDown', 'elDirectorLock', 'elDirectorMark', 'elDirectorDown', 'elGunSetup', 'elGunSet', 'elEyeLock',
+    'elEyeFlush', 'elEyeDown', 'elTwinsLink', 'elTwinFrenzy', 'elTwinSpent',
   ],
 };
 
