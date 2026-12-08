@@ -277,6 +277,9 @@ export interface ReloadPose {
   charge?: readonly [number, number, number];
 }
 
+/** The part of a reload in which the free hand has something in it: out of the gun or off his back, and into the gun. */
+const IN_HAND: Partial<Record<ReloadPose['kind'], readonly [number, number]>> = { mag: [0.17, 0.6], belt: [0.3, 0.66], rocket: [0.22, 0.68] };
+
 /** How one body carries its kit, where that differs from its stance (the Elite Troops, characters/elite). */
 export interface CarryPose {
   /** The weapon's origin from the chest, in unit-body metres: x to his left, y up, z ahead. */
@@ -609,6 +612,8 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Seconds into the reload and how long it takes; 0 when not reloading. */
   private reloadT = 0;
   private reloadFor = 0;
+  /** What the free hand carries during a reload (a magazine, a rocket): hung on that hand's bone, shown only then. */
+  reloadProp: THREE.Object3D | null = null;
   private reloadSeated = false;
   /** A shield turned edge-on (radians about Y), and where it is heading: through a tight door. */
   private cant = 0;
@@ -1186,6 +1191,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.guardFor = this.guardW = this.dazeFor = this.dazeW = 0;
     this.shieldBreakFor = this.shieldBreakW = 0;
     this.reloadFor = this.reloadT = 0;
+    if (this.reloadProp) this.reloadProp.visible = false;
     this.cant = this.cantTo = 0;
     this.onTick = null;
     this.clutchBone = -1;
@@ -1414,6 +1420,11 @@ export class HumanoidAnimator implements CharacterAnimation {
         this.chest.kick(0.35, 0, 0);
       }
       if (this.reloadT >= this.reloadFor || this.armGoneR || !this.grip) this.reloadFor = this.reloadT = 0;
+    }
+    if (this.reloadProp) {
+      const span = this.reloadFor > 0 && this.carry?.reload ? IN_HAND[this.carry.reload.kind] : undefined;
+      const u = span ? this.reloadT / this.reloadFor : 0;
+      this.reloadProp.visible = !!span && u >= span[0] && u <= span[1] && !this.armGoneL;
     }
     this.cant = damp(this.cant, this.cantTo, 7, dt);
     this.shieldBreakFor = Math.max(0, this.shieldBreakFor - dt);

@@ -49,7 +49,7 @@ function paintVertices(field: Field, positions: Float32Array, normals: Float32Ar
   const nv = positions.length / 3;
   const colors = new Uint8Array(nv * 4);
   const materials = new Uint8Array(nv * 4);
-  const s = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0 };
+  const s = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0, soft: 0 };
   for (let v = 0; v < nv; v++) {
     const x = positions[v * 3]!, y = positions[v * 3 + 1]!, z = positions[v * 3 + 2]!;
     field.material(x, y, z, s);
@@ -83,7 +83,9 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
   console.log(`  ${model.edits.length} edits`);
 
   const target = Math.round(def.tris * q.tris);
-  const { mesh, normals, coarse } = bakeSurface(model.edits, q.voxel, target, 0.5);
+  // The Elites are slab plate: on the usual grid their long bevels came out as a sawtooth, their red lines wavy.
+  const grid = def.id.startsWith('elite_') && q.tris === 1 ? 0.0038 : q.voxel;
+  const { mesh, normals, coarse } = bakeSurface(model.edits, grid, target, 0.5);
   const fine = new Field(model.edits);
   const skin = computeSkin(coarse, rig, sk, mesh.positions, mesh.indices);
   const paint = paintVertices(fine, mesh.positions, normals);
@@ -200,9 +202,9 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
 
   let atlas: ModelMeta['atlas'] = null;
   if (unwrapped) {
-    // The eleven Elites share one 30 MB budget: their normal atlas is 704 texels against the colour atlas's 1024.
-    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.6875) : undefined;
-    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: q.voxel, normalSize });
+    // The eleven Elites share one 30 MB budget: their normal atlas is 640 texels against the colour atlas's 1024.
+    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.625) : undefined;
+    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: grid, normalSize });
   }
 
   const sections: Partial<Record<SectionName, ArrayBufferView>> = {

@@ -20,6 +20,8 @@ export interface MatSample {
   emissive: number;
   detail: number;
   wear: number;
+  /** 0: worn edges go to bright bare steel. 1: to a duller grey, so black plate keeps its planes without glinting. */
+  soft: number;
 }
 
 export interface Mat {
@@ -31,6 +33,7 @@ export interface Mat {
   detail?: number;
   /** Bright convex edges where paint has worn to bare metal. 0..1. */
   wear?: number;
+  soft?: number;
   /** Procedural surface colour. Runs at every texel, after the base values are copied in. */
   paint?: (x: number, y: number, z: number, o: MatSample) => void;
 }
@@ -212,7 +215,7 @@ export class Field {
    */
   material(x: number, y: number, z: number, o: MatSample): void {
     const list = this.listAt(x, y, z);
-    o.r = o.g = o.b = 0.5; o.rough = 0.6; o.metal = 0; o.emissive = 0; o.detail = 0; o.wear = 0;
+    o.r = o.g = o.b = 0.5; o.rough = 0.6; o.metal = 0; o.emissive = 0; o.detail = 0; o.wear = 0; o.soft = 0;
     if (!list) return;
     const edits = this.edits;
     let d = 1;
@@ -286,12 +289,12 @@ export class Field {
 
 const layerMat: Mat[] = [];
 const layerT = new Float64Array(4096);
-const tmpSample: MatSample = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0 };
+const tmpSample: MatSample = { r: 0, g: 0, b: 0, rough: 0, metal: 0, emissive: 0, detail: 0, wear: 0, soft: 0 };
 
 function mixMat(o: MatSample, m: Mat, x: number, y: number, z: number, t: number): void {
   const s = tmpSample;
   s.r = m.albedo[0]; s.g = m.albedo[1]; s.b = m.albedo[2];
-  s.rough = m.rough; s.metal = m.metal ?? 0; s.emissive = m.emissive ?? 0; s.detail = m.detail ?? 0; s.wear = m.wear ?? 0;
+  s.rough = m.rough; s.metal = m.metal ?? 0; s.emissive = m.emissive ?? 0; s.detail = m.detail ?? 0; s.wear = m.wear ?? 0; s.soft = m.soft ?? 0;
   m.paint?.(x, y, z, s);
   o.r += (s.r - o.r) * t;
   o.g += (s.g - o.g) * t;
@@ -300,5 +303,6 @@ function mixMat(o: MatSample, m: Mat, x: number, y: number, z: number, t: number
   o.metal += (s.metal - o.metal) * t;
   o.emissive += (s.emissive - o.emissive) * t;
   o.wear += (s.wear - o.wear) * t;
+  o.soft += (s.soft - o.soft) * t;
   if (t >= 0.5) o.detail = s.detail;
 }

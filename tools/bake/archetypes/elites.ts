@@ -55,41 +55,42 @@ function base(m: Model, sk: Sk, mass: number, o: { handsL?: 'grip' | 'open'; blo
   };
 }
 
-/** The belt, its buckle block and pouches round the hips. */
+/** The belt, its buckle block and pouches round the hips, and the slab skirt: a groin plate and a tasset on each hip. */
 function belt(m: Model, b: Base, o: { y?: number; pouches?: number; width?: number; tassets?: boolean } = {}): void {
   const y = o.y ?? 1.015;
   const W = b.W;
   const zf = b.front(y), zb = b.back(y);
-  m.add(padOn(b.under, 0.02, rbox([0, y, 0], [0.245 * W, 0.028, 0.3], 0.002), 0.003), strapMat(), B.hips);
-  m.add(plateBox([0, y, zf + 0.026], [0.044, 0.03, 0.012], [0, 0, 0], 0.008), gunmetal(0.2), B.hips, { rigid: true });
-  inset(m, [0, y, zf + 0.039], [1, 0, 0], [0, 0, 1], 0.04, 0.006, 0.55);
+  m.add(padOn(b.under, 0.026, rbox([0, y, 0], [0.255 * W, 0.04, 0.3], 0.002), 0.003), strapMat(), B.hips);
+  m.add(plateBox([0, y, zf + 0.034], [0.06, 0.042, 0.016], [0, 0, 0], 0.012), gunmetal(0.2), B.hips, { rigid: true });
+  inset(m, [0, y, zf + 0.051], [1, 0, 0], [0, 0, 1], 0.054, 0.007, 0.55);
   const n = o.pouches ?? 2;
   if (o.tassets !== false) {
-    // A chined groin plate and a tasset hung over each hip.
-    m.add(slab([0, y - 0.1, zf + 0.012], [[-0.062, 0.062], [0.062, 0.062], [0.042, -0.05], [0, -0.078], [-0.042, -0.05]], 0.034, [-0.12, 0, 0], 0.012), carbon(0.2), B.hips, { rigid: true });
-    inset(m, [0, y - 0.092, zf + 0.034], [0, 1, 0], [0, 0, 1], 0.05, 0.0072, 0.6);
+    m.add(slab([0, y - 0.122, zf + 0.022], [[-0.078, 0.076], [0.078, 0.076], [0.056, -0.062], [0, -0.1], [-0.056, -0.062]], 0.046, [-0.12, 0, 0], 0.017), carbon(0.2), B.hips, { rigid: true });
+    inset(m, [0, y - 0.112, zf + 0.051], [0, 1, 0], [0, 0, 1], 0.06, 0.0078, 0.6);
     for (const s of sides) {
-      m.add(slab([s * 0.148 * W, y - 0.088, zf * 0.34], [[-0.052, 0.058], [0.052, 0.058], [0.062, -0.06], [0, -0.086], [-0.062, -0.052]], 0.032, [-0.04, s * 1.05, s * 0.1], 0.012), carbon(0.18), B.hips, { rigid: true });
+      // Hung over the hip and down the outside of the thigh: what widens him below the belt.
+      m.add(slab([s * (0.19 * W + 0.012), y - 0.13, zf * 0.16], [[-0.08, 0.098], [0.08, 0.098], [0.092, -0.07], [0.012, -0.124], [-0.08, -0.07]], 0.044, [0, s * 1.35, 0], 0.017), carbon(0.18), B.hips, { rigid: true });
+      m.add(slab([s * (0.19 * W + 0.04), y - 0.09, zf * 0.16], [[-0.056, 0.05], [0.056, 0.05], [0.06, -0.034], [0, -0.058], [-0.056, -0.034]], 0.022, [0, s * 1.35, 0], 0.008), gunmetal(0.12), B.hips, { rigid: true });
     }
   }
   for (const s of sides) {
     for (let i = 0; i < n; i++) {
-      const x = s * (0.07 + i * 0.068) * W;
+      const x = s * (0.082 + i * 0.082) * W;
       const z = b.front(y - 0.01, x);
       const pz = Number.isFinite(z) ? z : zf;
-      m.add(plateBox([x, y - 0.012, pz + 0.032], [0.029, 0.042, 0.022], [0, s * (0.12 + i * 0.3), 0], 0.007), webbing(), B.hips, { rigid: true });
-      m.add(plateBox([x, y + 0.026, pz + 0.036], [0.031, 0.012, 0.024], [0, s * (0.12 + i * 0.3), 0], 0.005), carbon(0.1), B.hips, { rigid: true });
+      m.add(plateBox([x, y - 0.018, pz + 0.042], [0.038, 0.056, 0.03], [0, s * (0.12 + i * 0.3), 0], 0.012), webbing(), B.hips, { rigid: true });
+      m.add(plateBox([x, y + 0.034, pz + 0.048], [0.041, 0.017, 0.033], [0, s * (0.12 + i * 0.3), 0], 0.008), carbon(0.1), B.hips, { rigid: true });
     }
     // Hip block.
-    m.add(plateBox([s * (0.175 * W + 0.012), y - 0.045, -0.004], [0.022, 0.07, 0.062], [0, 0, s * 0.1], 0.012), carbon(0.15), B.hips, { rigid: true });
-    m.add(plateBox([s * 0.075 * W, y - 0.006, zb - 0.024], [0.045, 0.04, 0.024], [0, 0, 0], 0.01), webbing(), B.hips, { rigid: true });
+    m.add(plateBox([s * (0.185 * W + 0.02), y - 0.012, -0.012], [0.034, 0.054, 0.082], [0, 0, s * 0.1], 0.018), carbon(0.15), B.hips, { rigid: true });
+    m.add(plateBox([s * 0.08 * W, y - 0.008, zb - 0.034], [0.058, 0.052, 0.032], [0, 0, 0], 0.014), webbing(), B.hips, { rigid: true });
   }
 }
 
 /**
- * The chest: a chined pair of pectoral plates meeting on a keel, a V under them, three segmented belly slats and flank
- * plates; the back a ridged slab with vents. `open` leaves the front centre for machinery (a body whose carrier comes off
- * shows it).
+ * The chest: two deep pectoral slabs chined on a keel with a raised plate on each, a V under them, three overlapping
+ * belly slats and flank plates; the back a thick ridged slab with vents. `open` leaves the front centre for machinery (a
+ * body whose carrier comes off shows it).
  */
 function torsoArmour(m: Model, b: Base, o: { size?: number; open?: boolean; belly?: number; backless?: boolean; blood?: number } = {}): void {
   const q = o.size ?? 1;
@@ -97,48 +98,52 @@ function torsoArmour(m: Model, b: Base, o: { size?: number; open?: boolean; bell
   const blood = o.blood ?? 0.22;
   const plate = carbon(blood);
   const frame = gunmetal(blood * 0.6);
-  const z = b.front(1.385, 0.07 * W) + 0.006 * q;
+  const z = b.front(1.385, 0.07 * W) + 0.012 * q;
   for (const s of sides) {
+    const inner = o.open ? 0.056 : 0.01;
     const pts: [number, number][] = [
-      [s * 0.012, -0.07], [s * 0.118 * W, -0.052], [s * 0.158 * W, 0.036], [s * 0.118 * W, 0.092 * q], [s * 0.05, 0.1 * q], [s * 0.012, 0.074],
+      [s * inner, -0.086], [s * 0.148 * W, -0.07], [s * 0.196 * W, 0.034], [s * 0.15 * W, 0.12 * q], [s * 0.062, 0.13 * q], [s * inner, 0.092],
     ];
-    m.add(slab([0, 1.378, z + 0.004], pts, 0.044 * q, [0, s * 0.3, 0], 0.012), plate, B.chest, { rigid: true });
-    // Collar-bone rail and a bolt at each outer corner.
-    m.add(plateBox([s * 0.085 * W, 1.472, z - 0.012], [0.058 * W, 0.011, 0.018], [0, s * 0.3, s * 0.2], 0.005), frame, B.chest, { rigid: true });
-    stud(m, [s * 0.12 * W, 1.43, z + 0.02 - 0.12 * W * 0.3], B.chest);
+    m.add(slab([0, 1.374, z + 0.012], pts, 0.07 * q, [0, s * 0.3, 0], 0.024), plate, B.chest, { rigid: true });
+    // The raised plate on its upper half: a second layer with its own edges.
+    const cap: [number, number][] = [
+      [s * (inner + 0.018), 0.01], [s * 0.132 * W, -0.002], [s * 0.17 * W, 0.048], [s * 0.138 * W, 0.098 * q], [s * (inner + 0.022), 0.096 * q],
+    ];
+    m.add(slab([0, 1.378, z + 0.05 * q], cap, 0.03 * q, [0, s * 0.3, 0], 0.011), frame, B.chest, { rigid: true });
+    stud(m, [s * 0.13 * W, 1.424, z + 0.07 - 0.13 * W * 0.3], B.chest, 0.008);
     // Flank plate under the arm.
-    m.add(plateBox([s * (0.152 * W + 0.006), 1.265, 0.012], [0.02, 0.068, 0.072 * q], [0, s * 0.25, s * 0.08], 0.012), plate, B.chest, { rigid: true });
-    inset(m, [s * (0.152 * W + 0.027), 1.268, 0.03], [0, 1, 0], [s, 0, 0.25], 0.07, 0.006, 0.5);
+    m.add(plateBox([s * (0.162 * W + 0.012), 1.258, 0.012], [0.026, 0.088, 0.088 * q], [0, s * 0.25, s * 0.08], 0.017), plate, B.chest, { rigid: true });
+    inset(m, [s * (0.162 * W + 0.039), 1.262, 0.03], [0, 1, 0], [s, 0, 0.25], 0.08, 0.0065, 0.5);
   }
   if (!o.open) {
     // The keel down the sternum, a red dash on it.
-    m.add(plateBox([0, 1.385, z + 0.022], [0.019, 0.07, 0.018], [-0.06, 0, 0], 0.009), frame, B.chest, { rigid: true });
-    inset(m, [0, 1.392, z + 0.042], [0, 1, 0], [0, 0, 1], 0.062, 0.0075, 0.9);
+    m.add(plateBox([0, 1.385, z + 0.05], [0.028, 0.09, 0.024], [-0.06, 0, 0], 0.012), frame, B.chest, { rigid: true });
+    inset(m, [0, 1.392, z + 0.076], [0, 1, 0], [0, 0, 1], 0.078, 0.009, 0.9);
   }
   // The V under the chest.
-  const zl = b.front(1.27) + 0.012;
-  m.add(slab([0, 1.272, zl], [[-0.115 * W, 0.04], [0.115 * W, 0.04], [0.07 * W, -0.028], [0, -0.052], [-0.07 * W, -0.028]], 0.034, [0, 0, 0], 0.01), plate, B.chest, { rigid: true });
-  // Belly slats.
+  const zl = b.front(1.27) + 0.022;
+  m.add(slab([0, 1.266, zl], [[-0.142 * W, 0.046], [0.142 * W, 0.046], [0.092 * W, -0.036], [0, -0.068], [-0.092 * W, -0.036]], 0.052, [0, 0, 0], 0.018), plate, B.chest, { rigid: true });
+  // Belly slats, each overlapping the one under it.
   const n = o.belly ?? 3;
   for (let i = 0; i < n; i++) {
-    const y = 1.188 - i * 0.052;
-    const zb = b.front(y, 0.04) + 0.01;
+    const y = 1.182 - i * 0.056;
+    const zb = b.front(y, 0.04) + 0.02;
     for (const s of sides) {
-      m.add(plateBox([s * (0.046 - i * 0.002) * W, y, zb - 0.006], [(0.05 - i * 0.003) * W, 0.022, 0.016], [0, s * 0.32, 0], 0.007), i % 2 ? frame : plate, i < 2 ? B.spine : B.hips, { rigid: true });
+      m.add(plateBox([s * (0.056 - i * 0.002) * W, y, zb - 0.006], [(0.066 - i * 0.004) * W, 0.028, 0.025], [0.14, s * 0.32, 0], 0.012), i % 2 ? frame : plate, i < 2 ? B.spine : B.hips, { rigid: true });
     }
   }
   if (o.backless) return;
-  const zk = b.back(1.36, 0.06) - 0.014;
+  const zk = b.back(1.36, 0.06) - 0.022;
   m.add(slab([0, 1.35, zk], [
-    [-0.15 * W, 0.11], [-0.07 * W, 0.145], [0.07 * W, 0.145], [0.15 * W, 0.11], [0.12 * W, -0.1], [0.05 * W, -0.13], [-0.05 * W, -0.13], [-0.12 * W, -0.1],
-  ], 0.036 * q, [0, 0, 0], 0.012), plate, B.chest, { rigid: true });
-  m.add(plateBox([0, 1.36, zk - 0.02], [0.022, 0.13, 0.016], [0, 0, 0], 0.008), frame, B.chest, { rigid: true });
+    [-0.18 * W, 0.11], [-0.09 * W, 0.152], [0.09 * W, 0.152], [0.18 * W, 0.11], [0.14 * W, -0.11], [0.06 * W, -0.145], [-0.06 * W, -0.145], [-0.14 * W, -0.11],
+  ], 0.054 * q, [0, 0, 0], 0.019), plate, B.chest, { rigid: true });
+  m.add(plateBox([0, 1.36, zk - 0.03], [0.03, 0.14, 0.022], [0, 0, 0], 0.011), frame, B.chest, { rigid: true });
   for (const s of sides) {
-    for (let i = 0; i < 3; i++) m.cut(plateBox([s * 0.08 * W, 1.31 - i * 0.032, zk - 0.02], [0.036, 0.0065, 0.014], [0, 0, s * 0.18], 0.002), { mat: rubber, detail: true });
-    inset(m, [s * 0.09 * W, 1.43, zk - 0.02], [1, s * 0.25, 0], [0, 0, -1], 0.07, 0.007, 0.6);
+    for (let i = 0; i < 3; i++) m.cut(plateBox([s * 0.09 * W, 1.31 - i * 0.034, zk - 0.03], [0.042, 0.007, 0.016], [0, 0, s * 0.18], 0.002), { mat: rubber, detail: true });
+    inset(m, [s * 0.1 * W, 1.44, zk - 0.029], [1, s * 0.25, 0], [0, 0, -1], 0.08, 0.0075, 0.6);
   }
   // Lower back: a lumbar block.
-  m.add(plateBox([0, 1.14, b.back(1.14) - 0.012], [0.07 * W, 0.048, 0.024], [0, 0, 0], 0.012), plate, B.spine, { rigid: true });
+  m.add(plateBox([0, 1.14, b.back(1.14) - 0.022], [0.09 * W, 0.06, 0.036], [0, 0, 0], 0.018), plate, B.spine, { rigid: true });
 }
 
 /** What a shot-off carrier uncovers: a bolted steel sternum, ports sunk in raw flesh and lines running between them. */
@@ -156,28 +161,28 @@ function underCarrier(m: Model, b: Base, o: { y?: number } = {}): void {
   for (const [dx, dy] of [[-0.03, 0.064], [0.03, 0.064], [-0.03, -0.062], [0.03, -0.062]] as const) stud(m, [dx, y + dy, z + 0.017], B.chest);
 }
 
-/** Shoulder: a faceted cap tipped out, a face plate and a lame under it. `size` scales it, `spur` raises a point. */
-function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number; spur?: boolean; blood?: number; line?: boolean } = {}): void {
+/**
+ * Shoulder: the concept's great faceted cap. A deep angular slab (flat top climbing outward, a blunt outer corner), a
+ * raised second plate on it and lames stepping down the arm. `size` scales it; it widens him more than anything else.
+ */
+function pauldron(m: Model, sk: Sk, s: Side, o: { size?: number; tiers?: number; blood?: number; line?: boolean } = {}): void {
   const { upper } = sk.armBones(s);
   const U = sk.pos[upper]!;
-  const q = (o.size ?? 1) * 1.07;
-  const plate = carbon(o.blood ?? 0.24);
+  const q = o.size ?? 1;
+  const plate = carbon(o.blood ?? 0.22);
   const P = (x: number, y: number, z: number): V3 => [U[0] + s * x * q, U[1] + y * q, U[2] + z * q];
-  m.add(plateBox(P(0.04, 0.048, 0), [0.082 * q, 0.024 * q, 0.092 * q], [0, 0, -s * 0.42], 0.016 * q), plate, upper, { rigid: true });
-  m.add(plateBox(P(0.106, -0.004, 0), [0.022 * q, 0.056 * q, 0.082 * q], [0, 0, -s * 0.2], 0.014 * q), plate, upper, { rigid: true });
-  m.add(plateBox(P(0.052, 0.074, 0), [0.05 * q, 0.008, 0.066 * q], [0, 0, -s * 0.42], 0.004), gunmetal(0.15), upper, { rigid: true });
+  const O = (pts: readonly [number, number][]): [number, number][] => pts.map(([x, y]) => [s * x * q, y * q]);
+  m.add(slab(U, O([[-0.058, 0.046], [-0.004, 0.106], [0.092, 0.102], [0.172, 0.044], [0.174, -0.064], [0.104, -0.052], [0.026, -0.002]]), 0.216 * q, [0, 0, 0], 0.048 * q), plate, upper, { rigid: true });
+  m.add(slab(P(0.006, 0.014, 0), O([[-0.008, 0.094], [0.088, 0.096], [0.162, 0.046], [0.148, 0.018], [0.082, 0.06], [-0.002, 0.062]]), 0.146 * q, [0, 0, 0], 0.017 * q), gunmetal(0.12), upper, { rigid: true });
+  m.add(plateBox(P(0.172, -0.016, 0), [0.016 * q, 0.046 * q, 0.072 * q], [0, 0, -s * 0.06], 0.012 * q), plate, upper, { rigid: true });
   for (let t = 0; t < (o.tiers ?? 1); t++) {
-    m.add(plateBox(P(0.1 + t * 0.012, -0.072 - t * 0.048, 0), [0.019 * q, 0.03 * q, (0.07 - t * 0.008) * q], [0, 0, -s * 0.22], 0.01 * q), t % 2 ? gunmetal(0.2) : plate, upper, { rigid: true });
+    m.add(plateBox(P(0.134 + t * 0.006, -0.096 - t * 0.056, 0), [0.026 * q, 0.036 * q, (0.088 - t * 0.012) * q], [0, 0, -s * 0.18], 0.014 * q), t % 2 ? gunmetal(0.2) : plate, upper, { rigid: true });
   }
-  if (o.spur) {
-    m.add(slabOn(frameE(P(0.07, 0.105, 0), 0, Math.PI / 2, 0), [[-0.07 * q, -0.025 * q], [0.07 * q, -0.025 * q], [0.03 * q, 0.04 * q], [-0.05 * q, 0.045 * q]], 0.022 * q, 0.006), plate, upper, { rigid: true });
-  }
-  if (o.line !== false) inset(m, P(0.131, 0.0, 0.0), [0, 0, 1], [s, 0.2, 0], 0.07 * q, 0.008, 0.9);
-  stud(m, P(0.12, 0.034, 0.055), upper, 0.007 * q);
-  stud(m, P(0.12, 0.034, -0.055), upper, 0.007 * q);
+  if (o.line !== false) inset(m, P(0.19, -0.016, 0), [0, 0, 1], [s, 0.05, 0], 0.092 * q, 0.009, 0.9);
+  for (const x of [0.04, 0.13]) stud(m, P(x, 0.036, 0.11), upper, 0.008 * q);
 }
 
-/** The arm below the shoulder: a bicep band, an elbow wedge, a faceted bracer with a red line and a knuckle plate. */
+/** The arm below the shoulder: a bicep band, an elbow cup, a heavy layered vambrace and a plated gauntlet. */
 function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?: boolean; bracer?: boolean; line?: boolean; blood?: number; bicep?: boolean } = {}): void {
   const { upper, fore, hand } = sk.armBones(s);
   const U = sk.pos[upper]!, F = sk.pos[fore]!, H = sk.pos[hand]!;
@@ -185,34 +190,37 @@ function armArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; piston?:
   const plate = carbon(o.blood ?? 0.2);
   if (o.bicep !== false) {
     const bicep = frameY(mix(U, F, 0.64), sub(U, F));
-    m.add(at(bicep, cut(cbox([0, 0, 0], [0.058 * q, 0.034, 0.058 * q], 0.022), cyl([0, -0.1, 0], [0, 0.1, 0], 0.044 * q, 0.002))), plate, upper, { rigid: true });
+    m.add(at(bicep, cut(cbox([0, 0, 0], [0.07 * q, 0.044, 0.07 * q], 0.03), cyl([0, -0.1, 0], [0, 0.1, 0], 0.046 * q, 0.002))), plate, upper, { rigid: true });
   }
   // Elbow.
-  m.add(plateBox([F[0] + s * 0.012, F[1], F[2] - 0.048 * q], [0.034 * q, 0.044 * q, 0.02], [-0.1, 0, s * 0.25], 0.012), gunmetal(0.2), fore, { rigid: true });
+  m.add(plateBox([F[0] + s * 0.018, F[1], F[2] - 0.062 * q], [0.046 * q, 0.058 * q, 0.03], [-0.1, 0, s * 0.25], 0.018), gunmetal(0.2), fore, { rigid: true });
   if (o.bracer !== false) {
     const mid = mix(F, H, 0.55);
     const fr = frameY(mid, sub(F, H));
-    m.add(at(fr, cut(cbox([0, 0.002, 0], [0.058 * q, 0.094, 0.058 * q], 0.026), cyl([0, -0.2, 0], [0, 0.2, 0], 0.036 * q, 0.002))), plate, fore, { rigid: true });
-    m.add(at(fr, cbox([s * 0.055 * q, 0.012, 0.004], [0.014, 0.07, 0.034 * q], 0.01)), plate, fore, { rigid: true });
-    m.add(at(fr, cut(cbox([0, -0.088, 0], [0.049 * q, 0.012, 0.049 * q], 0.014), cyl([0, -0.2, 0], [0, 0.2, 0], 0.03 * q, 0.002))), gunmetal(0.2), fore, { rigid: true });
+    // The vambrace, a slab laid on its outer face, and a flared cuff at the wrist.
+    m.add(at(fr, cut(cbox([0, 0.006, 0], [0.078 * q, 0.11, 0.078 * q], 0.038), cyl([0, -0.2, 0], [0, 0.2, 0], 0.038 * q, 0.002))), plate, fore, { rigid: true });
+    m.add(at(fr, cbox([s * 0.076 * q, 0.024, 0.006], [0.02, 0.098, 0.056 * q], 0.016)), plate, fore, { rigid: true });
+    m.add(at(fr, cbox([s * 0.096 * q, 0.036, 0.006], [0.01, 0.062, 0.032 * q], 0.007)), gunmetal(0.12), fore, { rigid: true });
+    m.add(at(fr, cut(cbox([0, -0.102, 0], [0.068 * q, 0.022, 0.068 * q], 0.022), cyl([0, -0.2, 0], [0, 0.2, 0], 0.034 * q, 0.002))), gunmetal(0.2), fore, { rigid: true });
     if (o.line !== false) {
       const n = norm([s * 1, 0.1, 0.1]);
-      inset(m, add(mid, scale(n, 0.07 * q)), sub(F, H), n, 0.09, 0.0075, 0.85);
+      inset(m, add(mid, scale(n, 0.108 * q)), sub(F, H), n, 0.085, 0.008, 0.85);
     }
   }
   if (o.piston) {
     // Each brace is two halves meeting on the elbow's hinge, each on its own bone: one rod bound to the forearm swung its
     // far end out behind the elbow as a spike whenever the arm bent.
-    for (const [x, from, z0, to, z1, r] of [[0.05, 0.42, -0.032, 0.32, -0.036, 0.011], [0.058, 0.55, 0.018, 0.24, 0.012, 0.0085]] as const) {
+    for (const [x, from, z0, to, z1, r] of [[0.084, 0.42, -0.034, 0.3, -0.05, 0.012], [0.094, 0.55, 0.02, 0.22, 0.016, 0.0095]] as const) {
       const hinge = add(F, [s * x * q, 0, 0]);
       piston(m, add(mix(U, F, from), [s * x * q, 0, z0]), hinge, upper, r);
       piston(m, hinge, add(mix(F, H, to), [s * x * q, 0, z1]), fore, r * 0.9);
     }
   }
-  // Knuckle plate on the back of the hand.
+  // The gauntlet: a plate over the back of the hand and a guard round the wrist.
   const dir = norm(sub(H, F));
-  const k = add(add(H, scale(dir, 0.058)), [s * 0.022, 0, 0]);
-  m.add(at(frameY(k, dir), cbox([0, 0, 0], [0.009, 0.04, 0.036], 0.006)), gunmetal(0.15), hand, { rigid: true });
+  const k = add(add(H, scale(dir, 0.056)), [s * 0.028, 0, 0]);
+  m.add(at(frameY(k, dir), cbox([0, 0, 0], [0.018, 0.052, 0.05], 0.011)), plate, hand, { rigid: true });
+  m.add(at(frameY(add(H, scale(dir, 0.006)), dir), cbox([s * 0.026, 0, 0], [0.022, 0.026, 0.05], 0.011)), gunmetal(0.15), hand, { rigid: true });
 }
 
 /**
@@ -240,8 +248,8 @@ function ruinedArm(m: Model, sk: Sk, s: Side, q: number, o: { tube?: boolean } =
 /** The outside of a thigh at a height. Probed from just outside the leg, so a hand hanging beside it is not found instead. */
 const outerThigh = (b: Base, sk: Sk, s: Side, y: number): number => hitOn(b.under, [s * (Math.abs(sk.pos[B.thighL]![0]) + 0.17 * Math.sqrt(b.W)), y, 0], [-s, 0, 0])[0];
 
-/** Thigh slab, hex knee, ridged shin with a red line, ankle cuff and toe cap. */
-function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: boolean; shin?: boolean; blood?: number; line?: boolean } = {}): void {
+/** Thigh slabs, a great faceted knee, a thick ridged greave, an ankle cuff and a heavy boot with a slab sole. */
+function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: boolean; shin?: boolean; blood?: number; line?: boolean; boot?: boolean } = {}): void {
   const { thigh, shin, foot } = sk.legBones(s);
   const T = sk.pos[thigh]!, K = sk.pos[shin]!, A = sk.pos[foot]!;
   const q = o.q ?? 1;
@@ -250,45 +258,49 @@ function legArmour(m: Model, b: Base, sk: Sk, s: Side, o: { q?: number; thigh?: 
   if (o.thigh !== false) {
     const c = mix(T, K, 0.46);
     const z = zAt(c);
-    m.add(slab([c[0] + s * 0.008, c[1] - 0.012, z + 0.01], [[-0.056 * q, 0.095], [0.064 * q, 0.105], [0.05 * q, -0.07], [0.014, -0.108], [-0.046 * q, -0.075]], 0.032, [0.02, s * 0.2, 0], 0.012), plate, thigh, { rigid: true });
-    m.add(slab([c[0] + s * 0.012, c[1] - 0.004, z + 0.03], [[-0.028 * q, 0.062], [0.032 * q, 0.07], [0.02, -0.07], [-0.022, -0.05]], 0.018, [0.02, s * 0.2, 0], 0.007), gunmetal(0.15), thigh, { rigid: true });
+    m.add(slab([c[0] + s * 0.012, c[1] - 0.012, z + 0.016], [[-0.074 * q, 0.13], [0.09 * q, 0.14], [0.08 * q, -0.082], [0.026, -0.14], [-0.064 * q, -0.095]], 0.05, [0.02, s * 0.2, 0], 0.019), plate, thigh, { rigid: true });
+    m.add(slab([c[0] + s * 0.018, c[1] - 0.002, z + 0.046], [[-0.038 * q, 0.092], [0.05 * q, 0.102], [0.032, -0.086], [-0.03, -0.064]], 0.026, [0.02, s * 0.2, 0], 0.01), gunmetal(0.15), thigh, { rigid: true });
     const ox = outerThigh(b, sk, s, c[1]);
-    m.add(plateBox([ox + s * 0.008, c[1] + 0.02, 0], [0.018, 0.1, 0.05 * q], [0, 0, s * 0.06], 0.012), plate, thigh, { rigid: true });
-    if (o.line !== false) inset(m, [ox + s * 0.027, c[1] + 0.01, 0.01], [0, 1, 0], [s, 0, 0], 0.1, 0.0075, 0.7);
+    m.add(plateBox([ox + s * 0.018, c[1] + 0.006, -0.002], [0.03, 0.138, 0.072 * q], [0, 0, s * 0.06], 0.02), plate, thigh, { rigid: true });
+    if (o.line !== false) inset(m, [ox + s * 0.049, c[1] - 0.004, 0.012], [0, 1, 0], [s, 0, 0], 0.12, 0.008, 0.7);
     m.add(padOn(b.under, 0.012, rbox(mix(T, K, 0.66), [0.13, 0.011, 0.16], 0.002), 0.002), strapMat(), thigh);
   }
   // Knee.
   const zk = zAt(K);
-  m.add(slab([K[0], K[1] + 0.004, zk + 0.02], ngon(6, 0.056 * q, 0.072 * q), 0.044, [0, 0, 0], 0.016), plate, shin, { rigid: true });
-  m.add(slab([K[0], K[1] + 0.004, zk + 0.045], ngon(6, 0.028 * q, 0.036 * q), 0.014, [0, 0, 0], 0.005), gunmetal(0.3), shin, { rigid: true });
+  m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.026], ngon(6, 0.08 * q, 0.098 * q), 0.064, [0, 0, 0], 0.024), plate, shin, { rigid: true });
+  m.add(slab([K[0] + s * 0.004, K[1] + 0.006, zk + 0.064], ngon(6, 0.042 * q, 0.052 * q), 0.022, [0, 0, 0], 0.008), gunmetal(0.3), shin, { rigid: true });
   if (o.shin !== false) {
-    const c = mix(K, A, 0.46);
+    const c = mix(K, A, 0.47);
     const z = zAt(c);
-    m.add(slab([c[0], c[1], z + 0.012], [[-0.062 * q, 0.125], [0.062 * q, 0.125], [0.07 * q, 0.035], [0.038, -0.145], [-0.038, -0.145], [-0.07 * q, 0.035]], 0.042, [-0.02, 0, 0], 0.016), plate, shin, { rigid: true });
+    m.add(slab([c[0] + s * 0.006, c[1] - 0.006, z + 0.018], [[-0.084 * q, 0.126], [0.088 * q, 0.126], [0.104 * q, 0.03], [0.062, -0.17], [-0.06, -0.17], [-0.098 * q, 0.03]], 0.058, [-0.02, 0, 0], 0.022), plate, shin, { rigid: true });
     // Side flanges, so the greave has bulk from every side.
-    for (const k of [1, -1]) m.add(plateBox([c[0] + k * 0.056 * q, c[1] - 0.01, z - 0.03], [0.016, 0.1, 0.036], [-0.02, k * 0.5, 0], 0.01), plate, shin, { rigid: true });
-    m.add(plateBox([c[0], c[1] - 0.005, z + 0.037], [0.014, 0.11, 0.014], [-0.02, 0, 0], 0.007), plate, shin, { rigid: true });
-    if (o.line !== false) inset(m, [c[0], c[1] + 0.01, z + 0.052], [0, 1, 0], [0, 0, 1], 0.11, 0.0072, 0.8);
+    for (const k of [1, -1]) m.add(plateBox([c[0] + s * 0.006 + k * 0.074 * q, c[1] - 0.018, z - 0.036], [0.024, 0.126, 0.05], [-0.02, k * 0.5, 0], 0.014), plate, shin, { rigid: true });
+    m.add(plateBox([c[0] + s * 0.006, c[1] - 0.012, z + 0.05], [0.022, 0.128, 0.02], [-0.02, 0, 0], 0.009), gunmetal(0.18), shin, { rigid: true });
+    if (o.line !== false) inset(m, [c[0] + s * 0.006, c[1] + 0.004, z + 0.071], [0, 1, 0], [0, 0, 1], 0.13, 0.0078, 0.8);
     // Calf wrap: a back plate and a strap.
     const zb = hitOn(b.under, [c[0], c[1] + 0.04, -0.5], [0, 0, 1])[2];
-    m.add(plateBox([c[0], c[1] + 0.04, zb - 0.006], [0.036 * q, 0.07, 0.016], [0.05, 0, 0], 0.01), plate, shin, { rigid: true });
+    m.add(plateBox([c[0], c[1] + 0.036, zb - 0.01], [0.052 * q, 0.088, 0.024], [0.05, 0, 0], 0.016), plate, shin, { rigid: true });
   }
-  // Ankle cuff and toe cap over the boot.
-  m.add(cut(cbox([A[0], A[1] + 0.13, -0.006], [0.064 * q, 0.032, 0.07 * q], 0.024), cyl([A[0], A[1], -0.006], [A[0], A[1] + 0.3, -0.006], 0.048, 0.002)), plate, shin, { rigid: true });
-  // The toe cap covers the boot's bare steel one.
-  m.add(plateBox([A[0] + s * 0.005, 0.07, 0.164], [0.056 * Math.sqrt(q), 0.037, 0.05], [0.12, 0, 0], 0.02), plate, foot, { rigid: true });
-  m.add(plateBox([A[0] + s * 0.003, 0.11, 0.078], [0.042 * Math.sqrt(q), 0.02, 0.05], [0.55, 0, 0], 0.01), gunmetal(0.2), foot, { rigid: true });
+  // Ankle cuff.
+  m.add(cut(cbox([A[0], A[1] + 0.136, -0.004], [0.088 * q, 0.044, 0.096 * q], 0.034), cyl([A[0], A[1], -0.006], [A[0], A[1] + 0.3, -0.006], 0.05, 0.002)), plate, shin, { rigid: true });
+  if (o.boot === false) return;
+  // The boot: a thick slab sole, a blunt toe cap, an instep plate and a heel block.
+  const w = Math.sqrt(q);
+  m.add(plateBox([A[0] + s * 0.006, 0.022, 0.056], [0.078 * w, 0.022, 0.172], [0, 0, 0], 0.012), gunmetal(0.35), foot, { rigid: true });
+  m.add(plateBox([A[0] + s * 0.006, 0.076, 0.17], [0.078 * w, 0.05, 0.068], [0.12, 0, 0], 0.028), plate, foot, { rigid: true });
+  m.add(plateBox([A[0] + s * 0.004, 0.122, 0.078], [0.058 * w, 0.028, 0.064], [0.55, 0, 0], 0.014), plate, foot, { rigid: true });
+  m.add(plateBox([A[0] + s * 0.004, 0.066, -0.076], [0.064 * w, 0.044, 0.038], [0, 0, 0], 0.018), plate, foot, { rigid: true });
 }
 
 /** An eight-sided collar round the neck, tipped so it sits lower at the front. `h` its half height, `r` inside radius. */
 function collar(m: Model, sk: Sk, o: { r?: number; h?: number; flare?: number; y?: number; mat?: Mat; open?: number } = {}): void {
   const r = o.r ?? 0.098;
-  const h = o.h ?? 0.032;
+  const h = o.h ?? 0.044;
   const y = o.y ?? 1.52;
   const tilt = o.flare ?? 0.22;
   const mat = o.mat ?? carbon(0.28);
   const flat = (radius: number, depth: number, ch: number): Shape => at(frameZ([0, 0, 0], [0, 1, 0]), prism(ngon(8, radius, radius, Math.PI / 8), depth, ch));
-  let ring = cut(flat(r + 0.03, h * 2, 0.012), flat(r, h * 2 + 0.05, 0.002));
+  let ring = cut(flat(r + 0.04, h * 2, 0.016), flat(r, h * 2 + 0.05, 0.002));
   // The front is cut down for the chin; an open collar has the front face out altogether.
   ring = cut(ring, rbox([0, h, r + 0.02], [r * 0.7, h * ((o.open ?? 0) > 0 ? 1.7 : 0.9), 0.07], 0.012), 0.004);
   m.add(at(frameE([0, y, -0.008], tilt * 0.8, 0, 0), ring), mat, B.chest, { rigid: true });
@@ -678,6 +690,10 @@ export function eliteHelmTrooper(m: Model, sk: Sk): void {
   inset(m, P(0, 0.158, 0.133), [1, 0, 0], [0, 0.25, 1], 0.044, 0.008, 1);
   earCans(m, sk);
   whip(m, P(0.13, 0.1, -0.02), P(0.15, 0.3, -0.06), B.head);
+  // The mast: a thick stalk off the left of the crown with a lit block on it, over any head at range.
+  m.add(plateBox(P(0.07, 0.268, -0.03), [0.024, 0.078, 0.024], [0, 0, -0.14], 0.008), gunmetal(0.15), B.head, { rigid: true });
+  m.add(plateBox(P(0.094, 0.372, -0.03), [0.088, 0.046, 0.05], [0, 0, -0.08], 0.016), plate, B.head, { rigid: true });
+  inset(m, P(0.094, 0.372, 0.022), [1, -0.08, 0], [0, 0, 1], 0.1, 0.01, 1);
   // Neck lames.
   for (let i = 0; i < 2; i++) m.add(plateBox(P(0, 0.064 - i * 0.027, -0.11 - i * 0.006), [0.07 - i * 0.01, 0.013, 0.02], [0.2 + i * 0.2, 0, 0], 0.007), i ? gunmetal(0.2) : plate, B.head, { rigid: true });
   groove(m, facetDome(P(0, 0.115, -0.008), [0.112, 0.108, 0.128]), rbox(P(0.045, 0.17, 0), [0.0022, 0.1, 0.2], 0.0006));
@@ -797,16 +813,16 @@ export function eliteVisorSmg(m: Model, sk: Sk): void {
 
 export function eliteHelmAdvisor(m: Model, sk: Sk): void {
   const P = headP(sk);
-  const plate = carbon(0.1, 0x0e1014);
+  const plate = carbon(0.1, 0x1c212a);
   const h = sk.pos[B.head]!;
   // A broad faceted wedge. Its lower edge is a W seen from the front: a point down between the eyes, up over the brows,
   // down again to guard the temples, and a swept tail behind.
-  const dome = facetDome(P(0, 0.15, -0.012), [0.15, 0.092, 0.168], { flat: 0.82 });
+  const dome = facetDome(P(0, 0.15, -0.012), [0.265, 0.1, 0.19], { flat: 0.78 });
   const shell: Shape = {
     f: (x, y, z) => {
       const ax = Math.abs(x - h[0]);
       const forward = z - h[2];
-      const front = ax < 0.052 ? 0.118 + ax * 0.78 : 0.159 - Math.min(1, (ax - 0.052) / 0.06) * 0.062;
+      const front = ax < 0.052 ? 0.118 + ax * 0.78 : 0.159 - Math.min(1, (ax - 0.052) / 0.18) * 0.05;
       const back = Math.max(0, Math.min(1, (0.02 - forward) / 0.12));
       const lip = h[1] + front + (0.13 - front) * back;
       return Math.max(dome.f(x, y, z), lip - y);
@@ -823,8 +839,8 @@ export function eliteHelmAdvisor(m: Model, sk: Sk): void {
   m.add(plateBox(bar, [0.044, 0.014, 0.014], [-0.36, 0, 0], 0.006), gunmetal(0.15), B.head, { rigid: true });
   inset(m, add(bar, scale(brow, 0.014)), [1, 0, 0], brow, 0.062, 0.009, 1);
   for (const s of sides) {
-    inset(m, P(s * 0.142, 0.158, -0.012), [0, 0.15, 1], [s, 0.2, 0], 0.09, 0.0075, 0.8);
-    stud(m, P(s * 0.13, 0.15, 0.062), B.head, 0.0075);
+    inset(m, P(s * 0.252, 0.158, -0.012), [0, 0.15, 1], [s, 0.2, 0], 0.1, 0.0085, 0.8);
+    stud(m, P(s * 0.22, 0.15, 0.08), B.head, 0.009);
   }
 }
 
@@ -840,7 +856,7 @@ export function elite_trooper(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
   belt(m, b, { pouches: 2 });
   harness(m, b);
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.06, tiers: s > 0 ? 0 : 1 });
+    pauldron(m, sk, s, { size: 0.96, tiers: s > 0 ? 0 : 1 });
     armArmour(m, b, sk, s, { piston: s < 0, bicep: s < 0 });
     legArmour(m, b, sk, s);
   }
@@ -862,8 +878,7 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   underCarrier(m, b, { y: 1.375 });
   belt(m, b, { pouches: 1, tassets: false });
   harness(m, b);
-  // Left shoulder plated; the right is bare ruined meat with a port in it and pistons down the arm.
-  pauldron(m, sk, 1, { size: 0.92, tiers: 0 });
+  // No shoulder plate on either side (his outline: narrow, bare). The right is ruined meat with a port in it and pistons down it.
   const { upper, fore } = sk.armBones(-1);
   const U = sk.pos[upper]!, F = sk.pos[fore]!;
   bared(m, cone(add(U, [-0.005, -0.012, 0]), mix(U, F, 0.7), 0.062, 0.043), upper, torus(mix(U, F, 0.72), norm(sub(F, U)), 0.04, 0.008));
@@ -873,11 +888,11 @@ export function elite_smg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   piston(m, add(U, [-0.06, -0.03, -0.045]), add(mix(U, F, 0.92), [-0.05, 0, -0.04]), upper, 0.01);
   bloodLine(m, [add(U, [-0.075, 0.025, 0.008]), add(U, [-0.06, 0.09, -0.04])], upper, 0.011, [true, false]);
   bloodLine(m, [add(U, [-0.06, 0.09, -0.04]), [-0.08, 1.56, -0.08], [-0.04, 1.5, -0.13]], B.chest, 0.011, [false, true]);
-  armArmour(m, b, sk, 1, { q: 0.9 });
-  armArmour(m, b, sk, -1, { q: 0.86, piston: true });
+  armArmour(m, b, sk, 1, { q: 0.74 });
+  armArmour(m, b, sk, -1, { q: 0.7, piston: true });
   for (const s of sides) {
     // No thigh plate and a short shin: knee pads, bare hydraulic struts down the calf, crimson cables behind the knee.
-    legArmour(m, b, sk, s, { q: 0.86, thigh: false, shin: false });
+    legArmour(m, b, sk, s, { q: 0.66, thigh: false, shin: false });
     const { thigh, shin, foot } = sk.legBones(s);
     const T = sk.pos[thigh]!, K = sk.pos[shin]!, A = sk.pos[foot]!;
     piston(m, add(K, [s * 0.056, -0.025, -0.028]), add(A, [s * 0.05, 0.15, -0.03]), shin, 0.0135);
@@ -908,8 +923,8 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
-  pauldron(m, sk, 1, { size: 1.04, tiers: 1 });
-  pauldron(m, sk, -1, { size: 1.16, tiers: 2, line: false });
+  pauldron(m, sk, 1, { size: 0.96, tiers: 1 });
+  pauldron(m, sk, -1, { size: 1.08, tiers: 2, line: false });
   for (const s of sides) {
     armArmour(m, b, sk, s, { q: 1.08, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.08 });
@@ -925,6 +940,17 @@ export function elite_lmg(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, 
   m.add(cbox([-0.035, 1.28, zb], [0.12, 0.115, 0.062], 0.024), carbon(0.15), B.chest, { rigid: true });
   inset(m, [-0.105, 1.28, zb - 0.062], [0, 1, 0], [0, 0, -1], 0.13, 0.009, 1);
   for (let i = 0; i < 3; i++) m.add(cbox([0.025, 1.34 - i * 0.045, zb - 0.062], [0.045, 0.014, 0.012], 0.005), gunmetal(0.15), B.chest, { rigid: true });
+  // The ammunition box slung out past his left hip, its belt coming up over it: his outline at range. Behind the hip: in
+  // the rest pose his left hand hangs just ahead of it, and touching pieces are welded into one skin.
+  m.add(cbox([0.4, 0.86, -0.215], [0.14, 0.185, 0.105], 0.042), carbon(0.15), B.hips, { rigid: true });
+  m.add(cbox([0.4, 1.054, -0.215], [0.112, 0.022, 0.082], 0.011), gunmetal(0.12), B.hips, { rigid: true });
+  m.add(cbox([0.4, 0.86, -0.104], [0.098, 0.128, 0.011], 0.008), gunmetal(0.12), B.hips, { rigid: true });
+  inset(m, [0.4, 0.86, -0.092], [0, 1, 0], [0, 0, 1], 0.2, 0.014, 1);
+  m.add(cbox([0.23, 0.97, -0.17], [0.06, 0.036, 0.055], 0.013), gunmetal(0.2), B.hips, { rigid: true });
+  for (let i = 0; i < 6; i++) {
+    const c: V3 = [0.4 - i * 0.042, 1.092 + Math.sin((i / 5) * Math.PI) * 0.04, -0.215 + i * 0.012];
+    m.add(cyl(add(c, [0, 0, -0.046]), add(c, [0, 0, 0.042]), 0.0155, 0.004), brass, B.hips, { rigid: true });
+  }
   // Coolant from a rib port round to the front.
   port(m, [-0.185, 1.22, 0.04], [-1, 0, 0.35], B.chest, 0.022, true);
   bloodLine(m, [[-0.2, 1.22, 0.046], [-0.24, 1.16, 0.09], [-0.18, 1.12, 0.17], [-0.1, 1.16, 0.19]], B.chest, 0.014);
@@ -941,12 +967,20 @@ export function elite_gunner(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   belt(m, b, { pouches: 2 });
   harness(m, b, { x: 0.12 });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.42, tiers: s > 0 ? 0 : 2, spur: true, blood: 0.4 });
+    pauldron(m, sk, s, { size: 1.2, tiers: s > 0 ? 0 : 2, blood: 0.4 });
     armArmour(m, b, sk, s, { q: 1.18, piston: true, blood: 0.4, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.16 });
   }
   ruinedArm(m, sk, 1, 1.18);
   collar(m, sk, { r: 0.115, h: 0.045, flare: 0.3 });
+  // Two blast walls standing behind his shoulders past the top of his head: a U round it at range.
+  for (const s of sides) {
+    const wall: [number, number][] = [[-0.078, -0.14], [0.07, -0.14], [0.104, 0.17], [0.04, 0.25], [-0.086, 0.15]];
+    m.add(slab([s * 0.37, 1.76, -0.11], wall.map(([x, y]) => [x * s, y] as [number, number]), 0.058, [0.06, 0, 0], 0.021), carbon(0.4), B.chest, { rigid: true });
+    m.add(slab([s * 0.375, 1.78, -0.074], wall.map(([x, y]) => [x * s * 0.55, y * 0.62] as [number, number]), 0.026, [0.06, 0, 0], 0.01), gunmetal(0.2), B.chest, { rigid: true });
+    inset(m, [s * 0.378, 1.79, -0.058], [0, 1, 0], [0, 0, 1], 0.15, 0.012, 1);
+    m.add(capsule([s * 0.09, 1.36, -0.19], [s * 0.33, 1.68, -0.14], 0.03), gunmetal(0.25), B.chest, { rigid: true });
+  }
   // The shell rack: a red-lined rail of stubby shells slung across the belly.
   const y = 1.155, z = b.front(y) + 0.045;
   m.add(plateBox([0, y - 0.03, z - 0.016], [0.15 * b.W, 0.012, 0.016], [0, 0, 0.1], 0.005), gunmetal(0.3), B.spine, { rigid: true });
@@ -983,7 +1017,7 @@ export function elite_brute(m: Model, sk: Sk, _def: ArchetypeDef): Record<string
   belt(m, b, { pouches: 2, y: 1.0, tassets: false });
   harness(m, b, { x: 0.15 });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.58, tiers: s > 0 ? 0 : 2, blood: 0.4 });
+    pauldron(m, sk, s, { size: 1.38, tiers: s > 0 ? 1 : 2, blood: 0.4 });
     armArmour(m, b, sk, s, { q: 1.5, piston: true, blood: 0.4, bicep: s < 0 });
     if (s > 0) ruinedArm(m, sk, s, 1.45);
     legArmour(m, b, sk, s, { q: 1.45 });
@@ -1030,8 +1064,8 @@ export function elite_rocketeer(m: Model, sk: Sk, _def: ArchetypeDef): Record<st
   underCarrier(m, b);
   belt(m, b, { pouches: 2 });
   harness(m, b);
-  pauldron(m, sk, -1, { size: 1.2, tiers: 1 });
-  pauldron(m, sk, 1, { size: 0.9, tiers: 0, line: false });
+  pauldron(m, sk, -1, { size: 1.14, tiers: 1 });
+  pauldron(m, sk, 1, { size: 0.84, tiers: 0, line: false });
   for (const s of sides) {
     armArmour(m, b, sk, s, { q: 1.06, piston: s > 0, bicep: s < 0 });
     legArmour(m, b, sk, s, { q: 1.1 });
@@ -1066,15 +1100,18 @@ export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   harness(m, b);
   for (const s of sides) {
     armArmour(m, b, sk, s, { q: 0.9, line: s > 0 });
-    legArmour(m, b, sk, s, { q: 0.88 });
+    legArmour(m, b, sk, s, { q: 0.8, thigh: false });
   }
-  pauldron(m, sk, 1, { size: 0.82, tiers: 0 });
+  pauldron(m, sk, 1, { size: 0.76, tiers: 0 });
   // The cloak: faceted black panels from the shoulders to the knees, split, hanging off the back.
   const cloak = knit(0.2);
   const zb = b.back(1.4) - 0.02;
   m.add(slab([0, 1.44, zb - 0.004], [[-0.2, 0.06], [0.2, 0.06], [0.17, -0.14], [-0.17, -0.14]], 0.022, [0.06, 0, 0], 0.008), cloak, B.chest, { rigid: true });
   for (const s of sides) {
-    m.add(slab([s * 0.105, 1.04, zb - 0.064], [[-0.104, 0.28], [0.098, 0.28], [0.15, -0.36], [0.036, -0.52], [-0.098, -0.42]].map(([x, y]) => [x! * s, y!] as [number, number]), 0.024, [0.1, -s * 0.2, 0], 0.008), cloak, B.hips);
+    m.add(slab([s * 0.105, 1.04, zb - 0.074], [[-0.104, 0.28], [0.104, 0.28], [0.24, -0.86], [0.06, -0.94], [-0.108, -0.8]].map(([x, y]) => [x! * s, y!] as [number, number]), 0.026, [0.1, -s * 0.16, 0], 0.008), cloak, B.hips, { rigid: true });
+    // Side skirts of the coat, out past the legs: head-on he is a narrow cone widening to the floor.
+    m.add(slab([s * 0.22, 1.0, -0.14], [[-0.09, 0.03], [0.05, 0.03], [0.235, -0.84], [0.13, -0.9], [-0.02, -0.7]].map(([x, y]) => [x! * s, y!] as [number, number]), 0.024, [0.03, s * 0.2, 0], 0.008), cloak, B.hips, { rigid: true });
+    inset(m, [s * 0.34, 0.46, -0.115], [s * 0.2, -1, 0], [s * 0.2, 0, 1], 0.26, 0.009, 0.7);
     m.add(slab([s * 0.2, 1.47, -0.04], [[-0.1, 0.05], [0.075, 0.03], [0.06, -0.12], [-0.04, -0.17]].map(([x, y]) => [x! * s, y!] as [number, number]), 0.016, [0, s * 1.3, 0], 0.006), cloak, B.chest, { rigid: true });
     inset(m, [s * 0.12, 1.45, zb - 0.017], [1, -s * 0.4, 0], [0, 0, -1], 0.075, 0.007, 0.8);
   }
@@ -1083,9 +1120,11 @@ export function elite_sniper(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   cowl = cut(cowl, ellipsoid(P(0, 0.085, 0.004), [0.099, 0.112, 0.116]));
   cowl = cut(cowl, slab(P(0, 0.065, 0.14), [[-0.092, -0.1], [0.092, -0.1], [0.092, 0.045], [0.032, 0.09], [-0.032, 0.09], [-0.092, 0.045]], 0.16, [0, 0, 0], 0.004));
   cowl = cut(cowl, cbox(P(0, -0.12, 0.06), [0.2, 0.1, 0.12], 0.004));
-  m.add(cowl, carbon(0.12, 0x101216), B.head, { rigid: true });
+  m.add(cowl, carbon(0.12, 0x1c2128), B.head, { rigid: true });
   // The peak: a faceted point jutting out over the brow, set into the cowl.
-  m.add(slabOn(frameZ(P(0, 0.218, 0.07), [0, 1, -0.28]), [[-0.078, 0.036], [0.078, 0.036], [0.052, -0.03], [0, -0.1], [-0.052, -0.03]].map(([x, y]) => [y!, x!] as [number, number]), 0.028, 0.009), carbon(0.1, 0x101216), B.head, { rigid: true });
+  m.add(slabOn(frameZ(P(0, 0.218, 0.07), [0, 1, -0.28]), [[-0.078, 0.036], [0.078, 0.036], [0.052, -0.03], [0, -0.1], [-0.052, -0.03]].map(([x, y]) => [y!, x!] as [number, number]), 0.028, 0.009), carbon(0.1, 0x1c2128), B.head, { rigid: true });
+  // A tall point on the hood.
+  m.add(slab(P(0, 0.286, -0.04), [[-0.082, -0.07], [0.082, -0.07], [0.012, 0.15], [-0.012, 0.15]], 0.09, [-0.12, 0, 0], 0.03), carbon(0.12, 0x1c2128), B.head, { rigid: true });
   collar(m, sk, { r: 0.092, h: 0.026, y: 1.51, mat: cloak });
   relayPack(m, [0.05, 1.28, zb - 0.1], [0.052, 0.062, 0.028]);
   cable(m, [[0.05, 1.34, zb - 0.1], [0.09, 1.48, zb - 0.07], [0.06, 1.58, -0.12]], B.chest, 0.01);
@@ -1109,7 +1148,7 @@ export function elite_riot(m: Model, sk: Sk, _def: ArchetypeDef): Record<string,
   belt(m, b, { pouches: 2 });
   harness(m, b, { x: 0.125 });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.42, tiers: s < 0 ? 0 : 1, blood: 0.36 });
+    pauldron(m, sk, s, { size: 1.2, tiers: s < 0 ? 0 : 1, blood: 0.36 });
     armArmour(m, b, sk, s, { q: 1.26, piston: s > 0, bicep: s > 0 });
     legArmour(m, b, sk, s, { q: 1.28 });
   }
@@ -1146,11 +1185,11 @@ export function elite_warden(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     inset(m, c, side, n, h, w, 1);
   };
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.0, tiers: 1, line: false });
+    pauldron(m, sk, s, { size: 0.92, tiers: 1, line: false });
     armArmour(m, b, sk, s, { q: 0.98 });
     legArmour(m, b, sk, s, { q: 0.98 });
     const U = sk.pos[s > 0 ? B.upperArmL : B.upperArmR]!;
-    cross([U[0] + s * 0.131, U[1] + 0.0, 0], [s, 0.2, 0], 0.058, 0.016);
+    cross([U[0] + s * 0.173, U[1] - 0.016, 0], [s, 0.05, 0], 0.066, 0.018);
   }
   // A crimson cross on the belly plate.
   const zc = b.front(1.2) + 0.03;
@@ -1177,6 +1216,17 @@ export function elite_warden(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
     m.add(cyl(noz, add(noz, [0, -0.04, 0.03]), 0.017, 0.004), gunmetal(0.3), B.chest, { rigid: true });
     cable(m, [[s * 0.065, 1.74, zb - 0.025], [s * 0.05, 1.76, -0.13], [s * 0.04, 1.64, -0.07]], B.chest, 0.009);
   }
+  // The drip frame: a flat bar over his head on two arms, a bottle hung at each end. Square where other heads are round.
+  const zr = zb - 0.02;
+  for (const s of sides) {
+    m.add(capsule([s * 0.13, 1.4, zr], [s * 0.36, 1.94, zr], 0.027), gunmetal(0.2), B.chest, { rigid: true });
+    m.add(cyl([s * 0.37, 1.66, zr + 0.04], [s * 0.37, 1.88, zr + 0.04], 0.064, 0.02), s > 0 ? fluid : { albedo: [0.3, 0.36, 0.38], rough: 0.2, metal: 0.4, detail: 2 }, B.chest, { rigid: true });
+    for (const y of [1.67, 1.775, 1.87]) m.add(torus([s * 0.37, y, zr + 0.04], [0, 1, 0], 0.066, 0.01), carbon(0.2), B.chest, { rigid: true });
+    bloodLine(m, [[s * 0.37, 1.66, zr + 0.04], [s * 0.3, 1.55, zr + 0.06], [s * 0.16, 1.5, zr]], B.chest, 0.011);
+  }
+  m.add(cbox([0, 1.945, zr], [0.43, 0.034, 0.038], 0.014), carbon(0.24), B.chest, { rigid: true });
+  m.add(cbox([0, 1.945, zr + 0.032], [0.07, 0.062, 0.016], 0.012), carbon(0.3), B.chest, { rigid: true });
+  cross([0, 1.945, zr + 0.05], [0, 0, 1], 0.09, 0.024);
   // Instrument roll on the right thigh.
   const T = sk.pos[B.thighR]!, K = sk.pos[B.shinR]!;
   for (let i = 0; i < 3; i++) {
@@ -1212,7 +1262,7 @@ export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
   belt(m, suited, { pouches: 1, y: 1.02 });
   harness(m, suited);
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.18, tiers: 1, blood: 0.05 });
+    pauldron(m, sk, s, { size: 1.06, tiers: 1, blood: 0.05 });
     armArmour(m, suited, sk, s, { q: 1.2, bracer: true, blood: 0.05 });
     legArmour(m, suited, sk, s, { q: 1.18, blood: 0.05 });
     // Umbilicals: from the tanks round the ribs into ports on the chest.
@@ -1235,7 +1285,7 @@ export function elite_flamer(m: Model, sk: Sk, _def: ArchetypeDef): Record<strin
  */
 export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<string, Socket> {
   const b = base(m, sk, 0.96, { blood: 0.12 });
-  const plate = carbon(0.16, 0x111318);
+  const plate = carbon(0.16, 0x1e232c);
   // Broad shoulders: a wedge of upper back and lats over a narrow waist.
   for (const s of sides) {
     m.add(at(frameE([s * 0.125, 1.405, -0.015], 0, 0, s * 0.5), ellipsoid([0, 0, 0], [0.085, 0.07, 0.092])), knit(0.1), B.chest, { k: 0.04 });
@@ -1246,7 +1296,7 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
   m.add(padOn(b.under, 0.016, rbox([0, 1.0, 0], [0.22, 0.026, 0.3], 0.002), 0.003), strapMat(), B.hips);
   m.add(plateBox([0, 1.0, b.front(1.0) + 0.024], [0.05, 0.028, 0.012], [0, 0, 0], 0.008), gunmetal(0.15), B.hips, { rigid: true });
   for (const s of sides) {
-    pauldron(m, sk, s, { size: 1.26, tiers: 2, blood: 0.18 });
+    pauldron(m, sk, s, { size: 1.08, tiers: 2, blood: 0.18 });
     armArmour(m, b, sk, s, { q: 0.96, piston: s > 0, blood: 0.14 });
     // The upper arm between the shoulder lames and the bracer is bare ruined meat.
     const { upper, fore } = sk.armBones(s);
@@ -1274,6 +1324,11 @@ export function elite_advisor(m: Model, sk: Sk, _def: ArchetypeDef): Record<stri
       m.paint(cyl(add(c, [0, -0.018, 0]), add(c, [0, 0.004, 0]), 0.06, 0.001), redGlow(0.5), 0.001);
     }
   }
+  // A half cape off the right shoulder to the shin: one long flat side where everyone else is even.
+  const cape = knit(0.1);
+  m.add(slab([-0.3, 1.46, -0.13], [[0.14, 0.07], [-0.06, 0.04], [-0.24, -0.9], [-0.1, -1.12], [0.12, -0.62]], 0.022, [0.05, -0.2, 0], 0.007), cape, B.chest, { rigid: true });
+  m.add(plateBox([-0.26, 1.5, -0.11], [0.09, 0.022, 0.026], [0, -0.2, 0.2], 0.01), gunmetal(0.12), B.chest, { rigid: true });
+  inset(m, [-0.44, 0.86, -0.145], [0.2, 1, 0], [0, 0, 1], 0.4, 0.009, 0.75);
   // The tall collar: two flared blades standing past the ears, and a back plate behind the head.
   for (const s of sides) {
     // Faces turned forward and out, so the blades stand either side of the jaw from the front.
@@ -1314,6 +1369,20 @@ function unwelded(build: typeof elite_trooper): typeof elite_trooper {
       clearance(m, B.chest, upper);
       clearance(m, upper, B.chest);
       clearance(m, fore, upper, true);
+      const { thigh, shin, foot } = sk.legBones(s);
+      const { hand } = sk.armBones(s);
+      clearance(m, hand, fore, true);
+      // Skirts, the ammunition box, a coat and a cape hang by the legs; the thigh plates under the belt.
+      for (const trunk of [B.hips, B.chest]) {
+        clearance(m, trunk, thigh);
+        clearance(m, trunk, shin);
+      }
+      // And by the hands, which hang beside the hips in the rest pose.
+      clearance(m, B.hips, fore);
+      clearance(m, B.hips, hand);
+      clearance(m, thigh, B.hips);
+      clearance(m, shin, thigh, true);
+      clearance(m, foot, shin, true);
     }
     return sockets;
   };

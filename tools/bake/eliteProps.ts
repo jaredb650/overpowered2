@@ -367,8 +367,8 @@ const eliteShield: PropDef = {
     const cx = -S.gripX, cy = -S.gripRise, cz = S.gripForward;
     const w = S.centreHalf, top = S.height / 2, bot = -S.height / 2;
     // Matte to the bone: a big flat face with any shine throws the player's torch straight back and reads white.
-    const face: Mat = { ...carbon(0.14, 0x0a0b0e), rough: 0.93, metal: 0, wear: 0.12 };
-    const rim: Mat = { ...gunmetal(0.1), albedo: [0.11, 0.12, 0.14], rough: 0.68, metal: 0.3, wear: 0.16 };
+    const face: Mat = { ...carbon(0.14, 0x13161c), rough: 0.93, metal: 0, wear: 0.65 };
+    const rim: Mat = { ...gunmetal(0.1), albedo: [0.15, 0.17, 0.2], rough: 0.72, metal: 0.3, wear: 0.75 };
     const T = S.thick;
     const P = S.port;
     // The slab, corners cut, the window let through it. Its back face sits on z = cz - T / 2.
@@ -408,7 +408,8 @@ const eliteShield: PropDef = {
     m.add(at(frameE([cx, sy + 0.044, front + 0.008], 0.5, 0, 0), cbox([0, 0, 0], [0.24, 0.012, 0.034], 0.007)), rim, 0);
     m.add(cbox([cx, sy - 0.04, front], [0.235, 0.012, 0.016], 0.006), rim, 0);
     // Blood splashed low.
-    m.paint(sphere([cx + 0.24, cy - 0.4, front], 0.22), { albedo: [0.08, 0.075, 0.08], rough: 0.5, metal: 0.25, detail: 2, paint: (x, y, z, o) => bloodOn(o, x, y, z, 0.95) }, 0.05);
+    // Spattered, on the face's own black: painted over a paler base it showed as a disc.
+    m.paint(sphere([cx + 0.24, cy - 0.4, front], 0.2), { ...face, wear: 0, paint: (x, y, z, o) => bloodOn(o, x, y, z, 0.45) }, 0.08);
     // Behind: the grip, its brackets to the slab, a forearm cradle and two struts.
     m.add(capsule([0, -0.09, 0], [0, 0.09, 0], 0.019), grip, 0);
     for (const y of [-0.12, 0.12]) m.add(capsule([0, y * 0.75, 0], [cx * 0.25, y, cz - T], 0.016), darkSteel, 0);
@@ -434,8 +435,8 @@ const eliteShieldWing: PropDef = {
   build(m) {
     const top = S.height / 2 - 0.06, bot = -S.height / 2 + 0.04;
     const w = S.wingWidth;
-    const face: Mat = { ...carbon(0.16, 0x0a0b0e), rough: 0.93, metal: 0, wear: 0.12 };
-    const rim: Mat = { ...gunmetal(0.1), albedo: [0.11, 0.12, 0.14], rough: 0.68, metal: 0.3, wear: 0.16 };
+    const face: Mat = { ...carbon(0.16, 0x13161c), rough: 0.93, metal: 0, wear: 0.65 };
+    const rim: Mat = { ...gunmetal(0.1), albedo: [0.15, 0.17, 0.2], rough: 0.72, metal: 0.3, wear: 0.75 };
     m.add(prism([[0.03, bot], [w - 0.12, bot], [w, bot + 0.16], [w, top - 0.2], [w - 0.17, top], [0.03, top - 0.02]], S.thick * 0.8, 0.012), face, 0);
     m.add(cbox([w - 0.028, (bot + top) / 2 - 0.03, 0.018], [0.022, (top - bot) / 2 - 0.18, 0.015], 0.008), rim, 0);
     m.add(cbox([w * 0.44, bot + 0.042, 0.018], [w * 0.38, 0.038, 0.018], 0.012), rim, 0);
@@ -495,12 +496,15 @@ const eliteRocketPack: PropDef = {
   voxelScale: 1,
   build(m) {
     const frame = carbon(0.14);
-    m.add(cbox([0, -0.08, -0.02], [0.17, 0.17, 0.072], 0.03), frame, 0);
-    for (const [x, len] of [[-0.115, 0.34], [0.0, 0.27], [0.115, 0.42]] as const) {
-      m.add(at(frameZ([x, len / 2 - 0.12, -0.02], [0, 1, 0]), prism(ngon(8, 0.056, 0.056, Math.PI / 8), len + 0.24, 0.01)), gunmetal(0.1), 0);
-      m.add(torus([x, len - 0.015, -0.02], [0, 1, 0], 0.05, 0.0095), darkSteel, 0);
-      m.add(cone([x, len, -0.02], [x, len + 0.11, -0.02], 0.038, 0.007), carbon(0.1, 0x2a0e0c), 0);
-      m.paint(cyl([x, len - 0.09, -0.02], [x, len - 0.07, -0.02], 0.09, 0.001), redGlow(0.6), 0.001);
+    m.add(cbox([0, -0.08, -0.02], [0.22, 0.17, 0.072], 0.03), frame, 0);
+    // A crown of three: they stand far over his head and wide of it, the shape that says rocket man at range.
+    for (const [x, len, lean] of [[-0.19, 0.62, -0.09], [0.0, 0.7, 0], [0.19, 0.62, 0.09]] as const) {
+      const foot: [number, number, number] = [x, -0.12, -0.02], head: [number, number, number] = [x + lean, len, -0.02];
+      const mid: [number, number, number] = [(foot[0] + head[0]) / 2, (foot[1] + head[1]) / 2, -0.02];
+      m.add(at(frameZ(mid, [head[0] - foot[0], head[1] - foot[1], 0]), prism(ngon(8, 0.064, 0.064, Math.PI / 8), Math.hypot(lean, len + 0.12), 0.012)), gunmetal(0.1), 0);
+      m.add(torus([x + lean * 0.9, len - 0.04, -0.02], [lean, len, 0], 0.058, 0.011), darkSteel, 0);
+      m.add(cone(head, [x + lean * 1.2, len + 0.17, -0.02], 0.054, 0.008), carbon(0.1, 0x2a0e0c), 0);
+      m.paint(cyl([x + lean * 0.7, len - 0.16, -0.02], [x + lean * 0.74, len - 0.13, -0.02], 0.1, 0.001), redGlow(0.6), 0.001);
     }
     // The vent: where a round into him from behind sets the lot off.
     m.add(cbox([0, -0.11, -0.095], [0.1, 0.075, 0.016], 0.01), gunmetal(0.15), 0);
@@ -510,7 +514,7 @@ const eliteRocketPack: PropDef = {
   },
 };
 
-/** The Pyrotech's twin tanks: tall, banded red, a manifold across their heads. */
+/** The Pyrotech's twin tanks: fat, banded red, standing well apart over his shoulders with daylight beside his head. */
 const eliteTanks: PropDef = {
   tris: 2800,
   atlas: 384,
@@ -518,17 +522,21 @@ const eliteTanks: PropDef = {
   build(m) {
     const paint = tankPaint();
     for (const s of [1, -1]) {
-      m.add(capsule([s * 0.105, -0.17, -0.01], [s * 0.105, 0.34, -0.01], 0.092), paint, 0);
-      for (const y of [-0.13, 0.12, 0.3]) m.add(cyl([s * 0.105, y, -0.01], [s * 0.105, y + 0.028, -0.01], 0.1, 0.005), gunmetal(0.12), 0);
-      m.paint(cyl([s * 0.105, 0.19, -0.01], [s * 0.105, 0.222, -0.01], 0.14, 0.001), redGlow(0.55), 0.001);
-      m.add(cyl([s * 0.105, 0.42, -0.01], [s * 0.105, 0.49, -0.01], 0.034, 0.006), darkSteel, 0);
-      m.add(torus([s * 0.105, 0.5, -0.01], [0, 1, 0], 0.032, 0.0075), steel, 0);
-      cable(m, [[s * 0.105, -0.25, -0.01], [s * 0.16, -0.31, 0.03], [s * 0.17, -0.22, 0.09]], 0, 0.019, false);
+      const x = s * 0.29;
+      m.add(capsule([x, -0.15, -0.02], [x, 0.54, -0.02], 0.122), paint, 0);
+      for (const y of [-0.11, 0.24, 0.5]) m.add(cyl([x, y, -0.02], [x, y + 0.034, -0.02], 0.132, 0.007), gunmetal(0.12), 0);
+      m.paint(cyl([x, 0.36, -0.02], [x, 0.4, -0.02], 0.19, 0.001), redGlow(0.55), 0.001);
+      m.add(cyl([x, 0.66, -0.02], [x, 0.73, -0.02], 0.042, 0.007), darkSteel, 0);
+      m.add(torus([x, 0.74, -0.02], [0, 1, 0], 0.04, 0.009), steel, 0);
+      cable(m, [[x, -0.25, -0.02], [s * 0.3, -0.32, 0.03], [s * 0.22, -0.22, 0.09]], 0, 0.021, false);
+      // Brackets in to the spine block.
+      m.add(cbox([s * 0.14, 0.0, -0.02], [0.08, 0.03, 0.035], 0.012), gunmetal(0.15), 0);
+      m.add(cbox([s * 0.14, 0.22, -0.02], [0.08, 0.026, 0.035], 0.011), gunmetal(0.15), 0);
     }
-    m.add(cbox([0, 0.04, -0.02], [0.05, 0.25, 0.055], 0.018), carbon(0.1), 0);
-    m.add(cbox([0, 0.07, -0.082], [0.0085, 0.13, 0.005], 0.0025), redGlow(1), 0);
-    m.add(tube(spline([[-0.105, 0.46, -0.01], [0, 0.55, -0.01], [0.105, 0.46, -0.01]], 14), 0.017), gunmetal(0.1), 0);
-    m.add(cyl([0, 0.53, -0.04], [0, 0.53, 0.04], 0.03, 0.006), steel, 0);
+    m.add(cbox([0, 0.04, -0.02], [0.11, 0.24, 0.058], 0.02), carbon(0.1), 0);
+    m.add(cbox([0, 0.07, -0.085], [0.0095, 0.13, 0.005], 0.0025), redGlow(1), 0);
+    m.add(tube(spline([[-0.29, 0.72, -0.02], [-0.14, 0.82, -0.02], [0.14, 0.82, -0.02], [0.29, 0.72, -0.02]], 20), 0.022), gunmetal(0.1), 0);
+    m.add(cyl([0, 0.82, -0.05], [0, 0.82, 0.05], 0.036, 0.007), steel, 0);
     return {};
   },
 };
