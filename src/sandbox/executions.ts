@@ -4,7 +4,7 @@
  * facing each other; `window.__exec.play()` starts the scene the URL names, exactly as a completed hold of F does.
  *
  *   /?sandbox=executions&exec=<pistol|knife|grenade|headRip|floorPistol|floorKnife|stomp|katanaStab|katanaDraw|katanaBehead|
- *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|boneSpear|spearHand>&state=<stand|kneel|cower|panic|floor|downed>
+ *     katanaSkewer|katanaCuts|katanaRise|katanaDisarm|katanaSpin|katanaFace|katanaBash|boneSpear|spearHand>&state=<stand|kneel|cower|panic|floor|downed>
  *     &type=<trooper|gunner|rocketeer|sniper|warden>&cam=<fp|side>&wall=<0|1>&stair=<0|1>&fling=<1|0>&squad=<0|1>
  *     &weapon=<id>&energy=<0|1>&armed=<0|1>
  *

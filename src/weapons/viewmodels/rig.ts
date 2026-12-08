@@ -530,6 +530,8 @@ export class Rig implements ViewmodelRig {
     this.setKatanaIaido(null);
     this.holstered = true;
     this.holsterRate = 1 / Math.max(seconds, 0.02);
+    // 0: put away at once (a scene that starts from the sheathed katana has no drawn blade to lower).
+    if (seconds <= 0) this.holsterW = 1;
     this.a.reload = -1;
     this.a.reloadShells = 0;
     this.a.reloadFromEmpty = false;
@@ -1449,7 +1451,10 @@ export class Rig implements ViewmodelRig {
     this.gunRot.copy(r);
     _gunEuler.set(r.x, r.y, r.z);
     this.gun.quaternion.setFromEuler(_gunEuler);
-    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9 && !this.execHands?.iaidoActive;
+    // A katana in its sheath has no loose blade, even while an execution still has the arms at its end (the iaido layer
+    // cannot take them yet, and the drawn sword would rise into view for those frames).
+    const sheathed = def.id === 'sword' && this.iaidoView?.state === 'sheathed';
+    this.gun.visible = this.holsterW < 1 && this.scopeW < 0.9 && !this.execHands?.iaidoActive && !sheathed;
   }
 
   private composeLeftGun(def: ViewDef, b: Anim): void {

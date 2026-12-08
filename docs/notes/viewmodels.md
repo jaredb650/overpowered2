@@ -1177,6 +1177,9 @@ sockets (0 of 5,184,000 pixels at dpr 2). With
 `clipBlade(x)` nothing in front of the guard is drawn further than `x` + 2 mm from it, steel or beam. A blade slid along
 `sheathLine` from seated to fully out stays inside the sheath's wall less 0.5 mm at every vertex.
 
+**A katana in its sheath has no loose blade** (2026-12-08): `Rig.composeGun` hides the sword rig while the iaido view's state is
+`sheathed`, and `holster(0)` puts the gun away at once (the hilt bash execution, whose start and end are the sheathed carry).
+
 ## Sheathed katana parkour & off-hand hands (`katanaIaido.ts`, `models/saya.ts`, `models/sword.ts`, `execution.ts`, `rig.ts`, 2026-12-08)
 
 While `katanaSheath.state === 'sheathed'`, `Rig` passes a zero-allocation `KatanaMotion` snapshot (living motion, `MoveAnim`,
