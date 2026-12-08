@@ -134,7 +134,8 @@ adapt line when a module calls `adapt`. The rest wait for their builders.
 
 ## Lab
 
-Dev panel, "ELITE TROOPS": eleven unit buttons (pick, then Spawn) and six team buttons. In Endless Humans a team comes as one
+Dev panel, "ELITE TROOPS": eleven unit buttons (pick, then Spawn), six team buttons and a "Learnt" toggle for each habit
+they adapt to (formations and habits as built: `docs/notes/elite-tactics.md`). In Endless Humans a team comes as one
 squad; on the Test Range they stand and fight with no squad.
 
 Probes: `tools/scripts/elite-smoke.mjs` (all eleven), `elite-arrival.mjs` (round 11), `elite-shield.mjs`,
