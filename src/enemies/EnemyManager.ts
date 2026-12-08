@@ -1770,17 +1770,15 @@ export class EnemyManager implements EnemySystem {
   }
 
   /**
-   * Co-op guest: the host's word on a soldier's rank, after the copy was fitted (`fitReplicaHealth`). A rank's toughness
-   * multiplies a man's health **after** his limb pools (and any plates his kind is born with) are cut, so the host's pools
-   * are a share of his health before it; the copy's were scaled by the host's whole health over this page's, which holds
-   * this page's own roll of his rank. `was` is the toughness this page gave him, `now` the host's: the pools are put right
-   * by one over the other. (The browser proof read a copy's limbs 15 and 35 % stronger than the host's man's.)
+   * Co-op guest: the host's word on a soldier's rank, after the copy was fitted (`fitReplicaHealth`). Plates his kind is born
+   * with are cut **before** a rank's toughness multiplies his health (`spawn`), so the host's are a share of his health
+   * before it; the copy's were scaled by the host's whole health over this page's, which holds this page's own roll of his
+   * rank. `was` is the toughness this page gave him, `now` the host's: the plates are put right by one over the other.
+   * Limb pools are left alone: `spawn` cuts them again after the rank, so `fitReplicaHealth` already made them the host's.
    */
   rerankReplica(e: Enemy, was: number, now: number): void {
-    if (!(was > 0) || !(now > 0) || was === now) return;
+    if (!(was > 0) || !(now > 0) || was === now || !e.def.plates) return;
     const ratio = was / now;
-    for (const [region, hp] of e.limbHp) if (region !== 'head' || !e.def.headPoolFixed) e.limbHp.set(region, hp * ratio);
-    if (!e.def.plates) return;
     for (const plate of e.plates) plate.hp *= ratio;
     e.armor *= ratio;
   }

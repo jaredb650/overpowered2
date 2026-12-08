@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../enemies/Enemy';
+import { EnemyManager } from '../../enemies/EnemyManager';
 import { GEAR_HEAVY } from '../../enemies/commander/props';
 import { ELITE_RANK } from '../../enemies/outpost/elite/plan';
 import { RANKS, RANK_ORDER } from '../../enemies/outpost/rank';
@@ -365,6 +366,21 @@ describe('soldier identity', () => {
     guest.take({ t: 'who', list: [[7, 4, 22, 45, RANK_ORDER.indexOf('elite'), 1, 5, 7, 'Bravo', 0]] });
     expect(s.rankDef).toBe(ELITE_RANK);
     expect(rerank).toHaveBeenLastCalledWith(e, ELITE_RANK.toughness, ELITE_RANK.toughness);
+  });
+
+  it('the host\'s word on a rank moves only the plates a man was born with: his limb pools are the host\'s already', () => {
+    const plate = { hp: 100 };
+    const man = (plates: boolean) => ({ def: { plates: plates ? [{}] : undefined }, plates: [plate], armor: 100, limbHp: new Map([['armL', 80]]) });
+    const born = man(true);
+    EnemyManager.prototype.rerankReplica.call(null, born as unknown as Enemy, 1.15, 1);
+    expect(plate.hp).toBeCloseTo(115);
+    expect(born.armor).toBeCloseTo(115);
+    expect(born.limbHp.get('armL')).toBe(80);
+    // Plates fitted after the rank (a role's) were cut from the whole health, which `fitReplicaHealth` has put right.
+    plate.hp = 100;
+    const role = man(false);
+    EnemyManager.prototype.rerankReplica.call(null, role as unknown as Enemy, 1.15, 1);
+    expect([plate.hp, role.armor, role.limbHp.get('armL')]).toEqual([100, 100, 80]);
   });
 
   it('the host says what each man wears, says it again when that changes, and a guest dresses its copy by the host\'s word', () => {
