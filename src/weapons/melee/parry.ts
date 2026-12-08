@@ -194,8 +194,10 @@ export class KatanaParry {
   private cooldownLeft = 0;
   private parriedInWindow = 0;
   private feedbackPending = false;
+  /** True when the current parry window was opened by a quick-tap RMB outside guard (whiff plays `parryWhiff`). */
+  private quickMode = false;
 
-  /** True while a parry click's window is open. */
+  /** True while a parry window is open (either quick-tap RMB or click-in-guard LMB). */
   get active(): boolean {
     return this.windowLeft > 0;
   }
@@ -210,20 +212,60 @@ export class KatanaParry {
     return this.parriedInWindow;
   }
 
-  /** Advances the active parry window or whiff cooldown. Runs every frame on `playerDt`. */
-  update(dt: number): void {
+  /**
+   * Advances the active parry window or whiff cooldown. Runs every frame on `playerDt`.
+   * Returns true on the exact frame a quick-tap RMB parry window expires with zero parried shots (caller plays `parryWhiff`).
+   */
+  update(dt: number, holdingAim = false): boolean {
+    let quickWhiffed = false;
     if (this.windowLeft > 0) {
       this.windowLeft -= dt;
       if (this.windowLeft <= 0) {
         this.windowLeft = 0;
-        if (this.parriedInWindow === 0) {
+        if (this.parriedInWindow === 0 && !(this.quickMode && holdingAim)) {
           this.cooldownLeft = KATANA_PARRY.whiffCooldown;
+          if (this.quickMode) quickWhiffed = true;
         }
         this.feedbackPending = false;
+        this.quickMode = false;
       }
     } else if (this.cooldownLeft > 0) {
       this.cooldownLeft = Math.max(0, this.cooldownLeft - dt);
     }
+    return quickWhiffed;
+  }
+
+  /**
+   * Handles a fresh RMB press outside guard: immediately runs projectile lookahead and opens the tight quick-parry window
+   * with zero input lag. Never triggers Instinct. Chain-parries with zero whiff cooldown whenever >= 1 shot is parried.
+   */
+  tryQuickParry(ctx: Ctx, runner: ParryLookaheadRunner, energy: boolean): boolean {
+    const canOpen = this.cooldownLeft <= 0 && !(this.windowLeft > 0 && this.parriedInWindow === 0);
+    if (!canOpen) return false;
+
+    const prevParried = this.parriedInWindow;
+    this.parriedInWindow = 0;
+    this.feedbackPending = true;
+    this.quickMode = true;
+    const parried = runner.parryLookahead(KATANA_PARRY.parryLookahead, energy);
+    this.windowLeft = KATANA_PARRY.parryWindow * (energy ? ENERGY.parry : 1);
+    if (parried > 0) return true;
+
+    // No immediate lookahead hit yet: keep the tight quick-parry window open for shots arriving shortly after the press.
+    void prevParried;
+    void ctx;
+    return true;
+  }
+
+  /**
+   * Called when a held RMB crosses `GUARD_HOLD_THRESHOLD` and transitions smoothly into full Guard + Instinct.
+   * Closes any pending quick-parry window WITHOUT applying a whiff cooldown or whiff animation.
+   */
+  endQuickParryToGuard(): void {
+    if (!this.quickMode) return;
+    this.windowLeft = 0;
+    this.feedbackPending = false;
+    this.quickMode = false;
   }
 
   /**
@@ -243,6 +285,7 @@ export class KatanaParry {
       const prevParried = this.parriedInWindow;
       this.parriedInWindow = 0;
       this.feedbackPending = true;
+      this.quickMode = false;
       const parried = runner.parryLookahead(KATANA_PARRY.parryLookahead, energy);
       if (parried > 0) {
         this.windowLeft = KATANA_PARRY.parryWindow * (energy ? ENERGY.parry : 1);
@@ -266,6 +309,7 @@ export class KatanaParry {
     this.windowLeft = KATANA_PARRY.parryWindow * (energy ? ENERGY.parry : 1);
     this.parriedInWindow = 0;
     this.feedbackPending = true;
+    this.quickMode = false;
     return true;
   }
 
@@ -287,6 +331,7 @@ export class KatanaParry {
     }
     this.windowLeft = 0;
     this.feedbackPending = false;
+    this.quickMode = false;
   }
 
   /** Full reset (respawn / level reload). */
@@ -295,5 +340,6 @@ export class KatanaParry {
     this.cooldownLeft = 0;
     this.parriedInWindow = 0;
     this.feedbackPending = false;
+    this.quickMode = false;
   }
 }

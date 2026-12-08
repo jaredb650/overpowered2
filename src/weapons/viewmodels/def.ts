@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { clamp } from '../../core/math';
 import { POSE_SIZE } from './arms';
 import type { Model } from './kit/model';
-import type { ModId, SwordMove } from '../../core/gameplay';
+import type { ModId, SwordLoad, SwordMove } from '../../core/gameplay';
 
 export type Tuple3 = readonly [number, number, number];
 
@@ -241,6 +241,8 @@ export class Anim {
   heat = 0;
   /** Current sword move, or null. */
   swing: SwordMove | null = null;
+  /** The heavy being loaded while `swing === 'load'`. */
+  load: SwordLoad | null = null;
   /** 0..1 through the move, then past 1 while it recovers. */
   swingP = 0;
   swingSeconds = 0.25;

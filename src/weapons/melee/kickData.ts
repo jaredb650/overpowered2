@@ -10,6 +10,9 @@
  */
 import type { KickMove } from '../../core/gameplay';
 
+/** Hold threshold (seconds) distinguishing standing grounded F tap (light setup kick) from hold (instant heavy kick). */
+export const KICK_HOLD_THRESHOLD = 0.16;
+
 export const KICK = {
   /** Total kick animation duration (seconds) — swift, snapping Sparta thrust. */
   duration: 0.32,
@@ -248,6 +251,41 @@ export const SLIDE_TACKLE = {
   hitStop: 0.06,
   killStop: 0.085,
   shake: 0.44,
+} as const;
+
+/**
+ * Light front snap kick (Tap F; the jab). Low setup damage and crisp stagger push without ragdoll-launching enemies.
+ * Authored animation timings (`duration`, `chamberEnd`, `impactAt`, `liveEnd`, `cooldown`, `shake`) match the viewmodel grid.
+ */
+export const LIGHT_KICK = {
+  duration: 0.225,
+  chamberEnd: 0.038,
+  impactAt: 0.074,
+  liveEnd: 0.125,
+  cooldown: 0.04,
+  reach: 1.85,
+  minDot: 0.4,
+  damage: 20,
+  force: 58,
+  hitStop: 0.03,
+  killStop: 0.055,
+  shake: 0.16,
+} as const;
+
+/** Light low side kick (A or D + Tap F), `lightSideL` and `lightSideR`. Low setup damage and crisp lateral stagger. */
+export const LIGHT_SIDE = {
+  duration: 0.265,
+  chamberEnd: 0.042,
+  impactAt: 0.087,
+  liveEnd: 0.137,
+  cooldown: 0.04,
+  reach: 1.95,
+  minDot: 0.15,
+  damage: 22,
+  force: 62,
+  hitStop: 0.032,
+  killStop: 0.058,
+  shake: 0.18,
 } as const;
 
 /** Grounded + crouched + A/D: low spinning sweep toward the strafe side that takes the legs out. */
@@ -608,6 +646,9 @@ export const SPRING_OFF = {
 /** The damage source of each move (plan 4.1). `springOff` is an animation and strikes nothing: ''. */
 export const KICK_SOURCE_OF: Readonly<Record<KickMove, string>> = {
   kick: 'kick',
+  lightKick: 'kickLight',
+  lightSideL: 'kickLightSide',
+  lightSideR: 'kickLightSide',
   stomp: 'stomp',
   diveKick: 'diveKick',
   flyingSideKick: 'sideKick',
@@ -705,7 +746,8 @@ export const KICK_RULES = {
     soundVolume: 0.8, downedShare: 0.7,
     /** m/s a body is thrown, and its lift, by move. */
     throws: {
-      kick: [9, 0.22], roundhouseL: [9, 0.22], roundhouseR: [9, 0.22], backKick: [8, 0.22], ledgeKick: [7, 0.22],
+      kick: [9, 0.22], lightKick: [3.5, 0.15], lightSideL: [4, 0.15], lightSideR: [4, 0.15],
+      roundhouseL: [9, 0.22], roundhouseR: [9, 0.22], backKick: [8, 0.22], ledgeKick: [7, 0.22],
       slideTackle: [12, 0.3], legSweepL: [6, 0.6], legSweepR: [6, 0.6],
       diveKick: [12, 0.25], tornadoL: [11, 0.25], tornadoR: [11, 0.25], wallKickL: [11, 0.25], wallKickR: [11, 0.25],
       vaultKick: [11, 0.25], flyingSideKick: [14, 0.15], dashKick: [13, 0.15], flyingKnee: [32, 0.12], boostKick: [17, 0.12],
@@ -737,6 +779,9 @@ const times = (duration: number, chamberEnd: number, impactAt: number, liveEnd: 
 
 const TIMES: Readonly<Record<KickMove, KickTimes>> = {
   kick: times(KICK.duration, KICK.chamberEnd, KICK.impactAt, KICK.liveEnd),
+  lightKick: times(LIGHT_KICK.duration, LIGHT_KICK.chamberEnd, LIGHT_KICK.impactAt, LIGHT_KICK.liveEnd),
+  lightSideL: times(LIGHT_SIDE.duration, LIGHT_SIDE.chamberEnd, LIGHT_SIDE.impactAt, LIGHT_SIDE.liveEnd),
+  lightSideR: times(LIGHT_SIDE.duration, LIGHT_SIDE.chamberEnd, LIGHT_SIDE.impactAt, LIGHT_SIDE.liveEnd),
   backKick: times(BACK_KICK.duration, BACK_KICK.chamberEnd, BACK_KICK.impactAt, BACK_KICK.liveEnd),
   stomp: times(STOMP.duration, STOMP.chamberEnd, STOMP.impactAt, STOMP.impactAt),
   diveKick: times(DIVE_KICK.duration, DIVE_KICK.chamberEnd, DIVE_KICK.impactAt, DIVE_KICK.liveEnd),
@@ -804,6 +849,9 @@ export const KICK_CONTACT = {
  */
 export const LEG_REACH: Readonly<Record<KickMove, number>> = {
   kick: 1.0,
+  lightKick: 0.9,
+  lightSideL: 0.9,
+  lightSideR: 0.9,
   backKick: 1.0,
   groundKnee: 0.55,
   roundhouseL: 1.0,

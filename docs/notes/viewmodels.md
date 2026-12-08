@@ -469,11 +469,16 @@ through the sword's one `SwordSmear` (made in `sword.ts`, handed over by `bindGu
 every buffer before three.js uploads it: a fan shows on the frame of the snap. The stab is 0.4 s, so held right click
 raises the guard 0.4 s after the press (was 0.26 s).
 
+**Katana combat animations** (`swordClip.ts`, `swordGuard.ts`, `rig.ts`, `def.ts`, `gameplay.ts`; plan `docs/proposals/katana-combat-neon-guide.md`):
+- **3-hit light stab chain (`stab1`, `stab2`, `stab3`):** Three distinct two-handed thrust lines on the `thrustPose` / `stabAlong` engine (right-low 220 ms `stab1`, high-left 240 ms `stab2`, deep low-centre 300 ms `stab3` with target wrench), each chaining cleanly into the next draw-back pose (and `stab3` back to `REST`) with zero roll and full `a.sink` bury support.
+- **5 directional heavy loads and strikes (`rig.load(dir)` + `heavyUp`, `heavyOverhead`, `heavyLeft`, `heavyRight`, `heavyThrust`):** `rig.load('up' | 'overhead' | 'left' | 'right' | 'thrust' | null)` enters `a.swing = 'load'` / `a.load = dir` (160 ms ease onto the cut's or thrust's own path, slow creep over 0.16..0.90 s, subtle tension tremor from 0.50 s, traveling blade glint at `a.charge >= 1`, and 160 ms ease back to `REST` on `rig.load(null)`). Releasing into the matching `heavy*` move continues on the same arc with no pop (`heavyRight`/`heavyLeft` 560 ms full-screen sweeps; v2 `heavyUp` 520 ms 33°-angled rising slash with blade in view through hold/coil and no sleeve ends; v2 `heavyOverhead` 600 ms dead-centred `x = 0` shoulder-pivoted chop with 182..300 ms stop shudder and 300..330 ms dead hold; v2 `heavyThrust` 620 ms full-extension lunge sliding along `[0, 0, -1]` with `slide` field, 0.26 m load creep, 0.45 m pull-back, 0.99 m air / 1.09 m buried stroke, tip locked on crosshair, and wrench).
+- **Quick-tap RMB parry from rest and `parryWhiff` (`swordGuard.ts`):** `guardOverlay` now runs `applyDeflectOverlay` whenever `deflectActive` is true even when `a.swing !== 'windup'` (previously cut off after 1 frame from rest), so a quick parry plays its full 280 ms snap + hold + return to `REST`. A second parry while a parry reaction is still active (`deflectActive && deflectParry`) snaps to a distinct guard via `pickGuardPosition` with `PARRY_FAN_EDGE` and star glint so consecutive parries always show motion. `parryWhiff` (220 ms) snaps forward to `CHECK` with a white fan (`BLOCK_FAN` 0.5) and traveling glint (`bladeGlintRun`), holds still 50..110 ms, and returns to `REST` by 220 ms without touching `a.charge`, `holding`, or `getActiveGuardId()`.
+
 Proof scripts: `tools/scripts/katana-sheets.mjs` (test page scenes for `sheet.mjs`: `KAT=chain|light1|light2|light3|stab|
-cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
+cleave|spin|wave|flurry|combo-cleave|combo-spin|combo-wave|combo-flurry|guard|stream|energy|sink|poses|stabs|stab1|stab2|stab3|heavyUp|heavyOverhead|heavyLeft|heavyRight|heavyThrust|heavy-quick|heavy-switch|heavy-cancel|heavy-noload|parry-hit|parry-whiff|parry`, `KAT_CONTACT`, `KAT_IMPACT`, `KAT_BURY=hit|kill` hides the stab's blade
 as the game does, `KAT_LOG=1` prints ends, contacts, deflect counts and the sword's pose each frame in the sheet's
 `errors`), `tools/scripts/katana-range.mjs` (the Test Range, `KAT=chain|stab|guard|air|cleave|tornado|wave|flurry`, `KAT_LOG=1`) and
-`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's and combo moves' numbers). Header comments give the commands.
+`tools/scripts/katana-measure.mjs` (a logged sheet's JSON into the cut's, heavy's, stab's, load's, parry's, and combo moves' numbers). Header comments give the commands.
 
 The sword missing for one frame in a test-page sheet is the capture, not the game: the frame moves from run to run under
 the frozen, seeded clock (about one chain sheet in four, run several at once), and a log inside the page showed the sword
@@ -1037,7 +1042,7 @@ light on it is the sights' white paint, the reflex sight's dot, the laser and th
 Every kick's leg pose is a pure function of its `KickFrame` in `kicks/ground.ts`, `air.ts` or `parkour.ts` (layout above), drawn by
 `legs.ts`, with its camera and sounds as `cues` beside it. The nine laws of a kick (chamber seen, hold, snap, reach at
 `impactAt`, hit load, no pop, gun clear, camera within its caps, limbs clear of the eye) are measured from the pose function by
-`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 20 moves are in `DONE` with 0
+`metrics.ts`; `laws.test.ts` holds every move in its family's `DONE` list to all nine. Today 23 moves are in `DONE` with 0
 breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job animation by the owner's choice) are not.
 
 - **Ground** (Neon, `e91b36f46`, `37b8084a1`): the Sparta kick, ground knee, back kick, roundhouses, slide tackle and hop chamber,
@@ -1045,6 +1050,16 @@ breaks; the stomp (kept as approved) and the dive kick (restored to its pre-job 
   shoot the leg out flat along the floor past 1.4 m from the hips (0.09 to 0.14), sweep it across 85 % of the screen with the sole
   skimming the floor (0.14 to 0.26), carry off the far lower corner and recover (to 0.32). Its camera is one held turn
   (`SWEEP_CAM`, `camTurn`: 25 degrees with the boot, 10 down) under its own law-8 caps.
+- **Light ground kicks** (`lightKick`, `lightSideL`, `lightSideR`; `kicks/ground.ts`, `LIGHT_KICK` / `LIGHT_SIDE` in
+  `melee/kickData.ts`): the faster, shorter-commitment jab counterparts to the Sparta kick and roundhouse (not yet wired in
+  `Kick.ts`). `lightKick` (225 ms, `impactAt` 74 ms, `lightKickAnim`) chambers low right, snaps sole-first to belly height at
+  low centre (0.95 m forward, knee below the picture), stops dead on a miss or bounces 0.05 m back and settles 0.02 m short on
+  a hit, then recoils straight back. `lightSideL` / `lightSideR` (265 ms, `impactAt` 87 ms, `lightSwingAnim`, mirrored to under
+  1 mm) are low, level round kicks on a plane rising 4.5 degrees along the boot's travel: the boot enters through the bottom
+  corner on the kicking side, whips across low centre at hip height, carries level to the far side where it stays in the
+  picture and hangs briefly, then drops straight down before the gun returns (from 215 ms). All three use reduced camera cues,
+  FOV punch, shake and higher-pitched quieter `kick_swing` / `kick_hit` cues under the standard law-8 caps and pass all nine
+  laws.
 - **Air** (Neon, `f99fa20db`, `d17704c98`): the flying side kick (blade of the foot leading), tornado, boost kick (heel first)
   and spring-off. The flying knee is the owner's switch knee (`docs/proposals/flying-knee-sheet.md`): the left knee leads up, a
   quick switch, the higher right knee strikes with the shin turned out and the calf seen, a heavy dead stop, then a clean drop.

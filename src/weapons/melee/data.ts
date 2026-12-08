@@ -8,9 +8,18 @@
  * 0.8 m step cut a body whose front is 3 m away. A body is an upright capsule; see sweep.ts for what a swing touches.
  */
 import type { DamageType, DecalKind } from '../../core/contracts';
-import type { SwordMove, WeaponId } from '../../core/gameplay';
+import type { SwordLoad, SwordMove, WeaponId } from '../../core/gameplay';
 import { SWORD, type ShapedCharge } from '../data';
 import type { KatanaMove } from './combo';
+
+/** Katana LMB hold threshold (seconds): release under this taps a light slash/stab; holding at/above enters Heavy Load Stance. */
+export const HOLD_THRESHOLD = 0.16;
+/** Seconds to ramp katana Heavy Load charge from 0 to 1 (scaled faster by `ENERGY.speed` when the energy blade is fitted). */
+export const HEAVY_CHARGE_SECONDS = 0.50;
+/** Katana RMB hold threshold (seconds): release under this stays a Quick Perfect Parry; holding at/above enters Guard + Instinct. */
+export const GUARD_HOLD_THRESHOLD = 0.16;
+/** Duration (seconds) of the katana's whiffed quick-parry viewmodel animation (`parryWhiff`). */
+export const PARRY_WHIFF_SECONDS = 0.22;
 
 /**
  * `?blade=old` puts the katana back as it was before reach was measured: a 5 m cone of 120 degrees from the eye, a lunge
@@ -32,6 +41,8 @@ export interface MeleeSwing {
   impact?: number;
   /** Multiplies the row's damage. */
   mult: number;
+  /** Full-charge damage multiplier for directional katana heavies (linearly interpolated from `mult` at charge 0..1). */
+  chargeMaxMult?: number;
   /** Which way the blade crosses the screen, x right and y up. The swing's plane holds it and the crosshair. */
   sweep: readonly [number, number];
   /** Meters from the eye to a body's surface, standing still. The step adds to it. */
@@ -42,6 +53,11 @@ export interface MeleeSwing {
   width: number;
   /** Straight out along the crosshair, not across it. */
   thrust?: boolean;
+  /** Per-thrust blade burial shares/depths synced to `swordClip.ts` (`THRUSTS`). Unset falls back to `STAB_SINK`. */
+  sinkHold?: number;
+  sinkWithdraw?: number;
+  sinkHit?: number;
+  sinkKill?: number;
   /** What this swing does in place of the weapon's own: the spade's edge is a cut, its face a blow. */
   type?: DamageType;
   /** Newton-seconds, in place of the row's `force`. */
@@ -234,14 +250,69 @@ export interface KatanaMoveDef {
 export const KATANA = {
   dash: { range: 7, from: 7, cone: 0.93, speed: 30, seconds: 0.15, fov: 5 } as DashDef,
   /**
-   * Right click: straight down the crosshair, narrow, a meter past the longest slash. No charge. 0.4 s so a body it kills
-   * stays on the blade a readable 0.25 s before the pull-out (STAB_SINK); the tip still arrives 80 ms after the click, and
-   * `mult` went from 1.2 at 0.26 s to 1.85 to keep the damage per second.
+   * Legacy single stab definition kept for reference; active light stabs use `KATANA.stabs` (S + tap LMB) and heavy
+   * long-reach thrusts use `KATANA.heavies.thrust` (S + hold/release LMB).
    */
   stab: {
     move: 'stab', seconds: 0.4, impact: 0.2, mult: 1.85, sweep: [0, 1], reach: 3.2, arc: 0.3, width: 0.3, thrust: true, force: 130, fling: 70,
     shake: 0.014, hitStop: 0.045, killStop: 0.08, lean: [0.0035, -0.0044, 0], kick: [-0.0105, 0.0044, 0], fov: -2, sound: 'katana_stab',
   } as MeleeSwing,
+  /**
+   * 3-hit light stab chain (S + tap LMB), synced to `swordClip.ts` (`THRUSTS.stab1..3`).
+   * Base damage (with WEAPONS.sword.damage = 75): 39 / 43.5 / 51 (133.5 total across 3 taps).
+   */
+  stabs: [
+    {
+      move: 'stab1', seconds: 0.22, impact: 60 / 220, mult: 0.52, sweep: [0, 1], reach: 2.55, arc: 0.35, width: 0.3, thrust: true,
+      force: 65, shake: 0.008, hitStop: 0.028, killStop: 0.048, lean: [0.002, -0.002, 0], kick: [-0.006, 0.002, 0], fov: -0.8,
+      sound: 'katana_stab', pitch: 1.08, sinkHold: 120 / 220, sinkWithdraw: 160 / 220, sinkHit: 0.30, sinkKill: 0.35,
+    },
+    {
+      move: 'stab2', seconds: 0.24, impact: 64 / 240, mult: 0.58, sweep: [0, 1], reach: 2.65, arc: 0.35, width: 0.3, thrust: true,
+      force: 75, shake: 0.009, hitStop: 0.032, killStop: 0.055, lean: [0.002, 0.002, 0], kick: [-0.007, -0.002, 0], fov: -1.0,
+      sound: 'katana_stab', pitch: 1.02, sinkHold: 128 / 240, sinkWithdraw: 170 / 240, sinkHit: 0.30, sinkKill: 0.35,
+    },
+    {
+      move: 'stab3', seconds: 0.30, impact: 84 / 300, mult: 0.68, sweep: [0, 1], reach: 2.85, arc: 0.35, width: 0.3, thrust: true,
+      force: 95, shake: 0.012, hitStop: 0.04, killStop: 0.068, lean: [0.003, -0.003, 0], kick: [-0.01, 0.003, 0], fov: -1.4,
+      sound: 'katana_stab', pitch: 0.94, sinkHold: 190 / 300, sinkWithdraw: 236 / 300, sinkHit: 0.42, sinkKill: 0.50,
+    },
+  ] as readonly MeleeSwing[],
+  /**
+   * Five directional charged heavy attacks (hold LMB >= HOLD_THRESHOLD to load, release to strike), synced to `swordClip.ts`.
+   * Damage linearly scales from `mult` (uncharged) to `chargeMaxMult` (full charge):
+   *  - heavyUp: 117 -> 168
+   *  - heavyLeft / heavyRight: 120 -> 177
+   *  - heavyThrust: 126 -> 192
+   *  - heavyOverhead: 129 -> 198
+   */
+  heavies: {
+    up: {
+      move: 'heavyUp', seconds: 0.52, impact: 135 / 520, mult: 1.56, chargeMaxMult: 2.24, sweep: [0, 1], reach: 2.45, arc: 2.1, width: 0.5,
+      force: 155, sever: 2.5, shake: 0.032, hitStop: 0.06, killStop: 0.095, lean: [0.006, 0, 0], kick: [0.024, 0, -0.008], fov: 2.0,
+      sound: 'katana_swing_heavy', pitch: 1.02,
+    },
+    overhead: {
+      move: 'heavyOverhead', seconds: 0.60, impact: 160 / 600, mult: 1.72, chargeMaxMult: 2.64, sweep: [0, -1], reach: 2.55, arc: 2.0, width: 0.45,
+      force: 185, sever: 3.0, shake: 0.044, hitStop: 0.07, killStop: 0.11, lean: [0.01, 0, 0], kick: [-0.036, 0, 0.005], fov: -2.2,
+      sound: 'katana_swing_heavy', pitch: 0.88,
+    },
+    left: {
+      move: 'heavyLeft', seconds: 0.56, impact: 150 / 560, mult: 1.60, chargeMaxMult: 2.36, sweep: [1, 0], reach: 2.5, arc: 2.6, width: 0.52,
+      force: 165, sever: 2.5, shake: 0.036, hitStop: 0.065, killStop: 0.10, lean: [0, 0.008, 0.006], kick: [-0.006, -0.032, -0.018], fov: 2.2,
+      sound: 'katana_swing_heavy', pitch: 0.94,
+    },
+    right: {
+      move: 'heavyRight', seconds: 0.56, impact: 150 / 560, mult: 1.60, chargeMaxMult: 2.36, sweep: [-1, 0], reach: 2.5, arc: 2.6, width: 0.52,
+      force: 165, sever: 2.5, shake: 0.036, hitStop: 0.065, killStop: 0.10, lean: [0, -0.008, -0.006], kick: [-0.006, 0.032, 0.018], fov: 2.2,
+      sound: 'katana_swing_heavy', pitch: 0.94,
+    },
+    thrust: {
+      move: 'heavyThrust', seconds: 0.62, impact: 150 / 620, mult: 1.68, chargeMaxMult: 2.56, sweep: [0, 1], reach: 3.4, arc: 0.35, width: 0.32,
+      thrust: true, force: 170, fling: 80, shake: 0.038, hitStop: 0.068, killStop: 0.105, lean: [0.005, -0.004, 0], kick: [-0.018, 0.005, 0],
+      fov: -2.6, sound: 'katana_stab', pitch: 0.84, sinkHold: 400 / 620, sinkWithdraw: 480 / 620, sinkHit: 0.60, sinkKill: 0.70,
+    },
+  } as Record<SwordLoad, MeleeSwing>,
   /**
    * A stab in a chain, at a body past the slashes' reach and inside `range` (eye to his front) in the cone: the player dashes
    * at him, the stab is aimed at him, and it lands on arrival, `stop` meters from his front. From idle the stab never dashes.

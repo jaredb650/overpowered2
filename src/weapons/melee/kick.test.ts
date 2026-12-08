@@ -33,6 +33,7 @@ import {
   FLYING_KNEE,
   FLYING_SIDE_KICK,
   KICK,
+  KICK_HOLD_THRESHOLD,
   LEG_SWEEP,
   ROUNDHOUSE,
   SLIDE_TACKLE,
@@ -85,6 +86,15 @@ function press(action: 'melee' | 'fire' | 'aim'): void {
   r.input.simulate(action, false);
 }
 
+/** Holds F to `KICK_HOLD_THRESHOLD` so a standing grounded heavy kick (Sparta / Roundhouse) fires immediately at threshold. */
+function holdMelee(): void {
+  r.input.simulate('melee', true);
+  r.run(1 / 60);
+  const holdFrames = Math.ceil(KICK_HOLD_THRESHOLD * 60);
+  for (let i = 0; i < holdFrames; i++) r.run(1 / 60);
+  r.input.simulate('melee', false);
+}
+
 function makeGroundedDummy(
   x: number,
   z: number,
@@ -128,7 +138,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     vm.kick = vi.fn((move: KickMove, seconds: number) => kickCalls.push({ move, seconds }));
 
     const target = r.enemies.add(0, -1.6);
-    press('melee');
+    holdMelee();
     expect(audioPlay.mock.calls.some(call => call[0] === 'kick_swing')).toBe(true);
     r.run(KICK.impactAt + 0.05);
 
@@ -147,7 +157,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     audioPlay.mockRestore();
   });
 
-  it('plays the move\'s cues (viewmodels/kicks) with the numbers it used inline: on the press, and once on the first hit', () => {
+  it('plays the move\'s cues (viewmodels/kicks) with the numbers it used inline: on the trigger, and once on the first hit', () => {
     setup('smg');
     const camKick = vi.spyOn(r.ctx.camera, 'kick');
     const fov = vi.spyOn(r.ctx.camera as unknown as { fovPunch: (d: number, s: number) => void }, 'fovPunch');
@@ -157,7 +167,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     vm.kickHit = (strength: number) => hits.push(strength);
 
     r.enemies.add(0, -1.6);
-    press('melee');
+    holdMelee();
     expect(audioPlay).toHaveBeenCalledWith('kick_swing', { volume: 1, pitch: 1, pitchJitter: 0.05 });
     // The Sparta kick's cues (ground.ts): a small lean on the press, the chamber's beat just after `chamberEnd`, the hit.
     expect(camKick).toHaveBeenCalledWith(0.010, 0, -0.010);
@@ -185,7 +195,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     setup('knife');
     const target = r.enemies.add(0, -1.3);
 
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.05);
     expect(target.hits).toHaveLength(1);
     expect(target.hits[0]!.source).toBe('kick');
@@ -206,7 +216,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     const rightFlank = r.enemies.add(1.1, -1.4);
     const behind = r.enemies.add(0, 1.4);
 
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.05);
 
     expect(center.hits).toHaveLength(1);
@@ -226,7 +236,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     r.player.eye.set(wx, 1.6, 0);
     r.run(KICK.duration + KICK.cooldown + 0.1);
     const walled = r.enemies.add(wx, -1.7);
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.05);
     expect(walled.hits).toHaveLength(0);
   });
@@ -273,7 +283,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
     const crouching = makeGroundedDummy(0, -1.6, 'crouching', 0.85, 100);
     expect(isGroundedOpponent(crouching, undefined, 0.85)).toBe(false);
-    press('melee');
+    holdMelee();
     expect(kickCalls).toEqual(['kick']);
 
     // 100%-HP unhurt, non-dazed downed soldier is NOT a free instant stomp (Sparta-kick cheese rejected).
@@ -283,7 +293,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
     const fullHpDowned = makeGroundedDummy(0, -1.6, 'downed', 0.25, 100);
     expect(isGroundedOpponent(fullHpDowned, undefined, 0.25)).toBe(false);
-    press('melee');
+    holdMelee();
     expect(kickCalls).toEqual(['kick']);
   });
 
@@ -308,7 +318,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
       kickCalls.length = 0;
       (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
       const underfoot = makeGroundedDummy(0.4, -0.6, 'downed', 0.25, 50);
-      press('melee');
+      holdMelee();
       expect(kickCalls).toEqual(['kick']);
       r.run(STOMP.impactAt + 0.05);
       expect(underfoot.hits.every(h => h.source !== 'stomp')).toBe(true);
@@ -321,7 +331,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => kickCalls.push(m);
     makeGroundedDummy(0, -1.6, 'downed', 0.25, 50);
     r.weapons.meleeHold = { offer: () => false, begin: vi.fn() };
-    press('melee');
+    holdMelee();
     expect(kickCalls).toEqual(['kick']);
     r.weapons.meleeHold = null;
   });
@@ -348,7 +358,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     const fallingPastLedge = makeGroundedDummy(0, -1.5, 'downed', 5.25, 50);
     fallingPastLedge.position.set(0, 5, -1.5);
     fallingPastLedge.center.set(0, 5.25, -1.5);
-    press('melee');
+    holdMelee();
     expect(kickCalls).toEqual(['kick']);
 
     // Reset back to floor for the existing midair & standing threat assertions.
@@ -358,7 +368,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
 
     // Midair flying body (head 1.8 m high) is not stomped.
     makeGroundedDummy(0, -1.5, 'downed', 1.8);
-    press('melee');
+    holdMelee();
     expect(kickCalls).toEqual(['kick']);
 
     // Standing enemy point-blank straight ahead wins over a farther grounded enemy when looking level.
@@ -368,7 +378,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     const standing = r.enemies.add(0, -1.0);
     makeGroundedDummy(0, -1.9, 'prone');
 
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.05);
     expect(kickCalls).toEqual(['kick']);
     expect(standing.hits).toHaveLength(1);
@@ -389,7 +399,7 @@ describe('F key Sparta kick and head stomp (Weapons + Combat)', () => {
     const callout = vi.fn();
     (r.ctx.hud as unknown as { callout?: (text: string) => void }).callout = callout;
 
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.05);
 
     expect(callout).toHaveBeenCalledWith('SHIELD BROKEN');
@@ -549,7 +559,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
       }
       expect(callout).toHaveBeenCalledWith('LEG SWEEP');
     }
-    // Crouched with no strafe is still the Sparta kick; strafing standing is still the roundhouse.
+    // Crouched with no strafe is still the Sparta kick (instant); strafing standing + hold F is the roundhouse.
     setup('smg');
     const calls: KickMove[] = [];
     (r.ctx.viewmodel as unknown as { kick?: (m: KickMove) => void }).kick = (m: KickMove) => calls.push(m);
@@ -558,7 +568,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
     r.run(KICK.duration + KICK.cooldown + 0.05);
     (r.player as unknown as { crouched: boolean }).crouched = false;
     r.input.simulate('left', true);
-    press('melee');
+    holdMelee();
     r.input.simulate('left', false);
     expect(calls).toEqual(['kick', 'roundhouseL']);
   });
@@ -574,7 +584,7 @@ describe('Movement-intertwined martial-arts kicks (Dive, Slide, Roundhouse, Torn
       const target = r.enemies.add(0, -1.7, 150);
 
       r.input.simulate(action, true);
-      press('melee');
+      holdMelee();
       r.input.simulate(action, false);
 
       expect(kickCalls).toEqual([expectedMove]);
@@ -1554,6 +1564,15 @@ function pressWith(keys: ('forward' | 'back' | 'left' | 'right' | 'jump')[]): vo
   for (const k of keys) r.input.simulate(k, false);
 }
 
+function holdMeleeWith(keys: ('forward' | 'back' | 'left' | 'right' | 'jump')[]): void {
+  for (const k of keys) r.input.simulate(k, true);
+  holdMelee();
+  for (const k of keys) r.input.simulate(k, false);
+}
+
+const isStandingHeavy = (move: KickMove, ground: boolean, crouch = false): boolean =>
+  ground && !crouch && (move === 'kick' || move === 'roundhouseL' || move === 'roundhouseR');
+
 function air(y = 1.5): void {
   r.player.grounded = false;
   r.player.position.set(0, y, 0);
@@ -1598,7 +1617,7 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
     r.run(1 / 60);
     f.p.vaulting = false;
     r.run(0.2);
-    press('melee');
+    holdMelee();
     expect(f.moves).toEqual(['kick']);
 
     f = fresh();
@@ -1647,7 +1666,7 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
     f.p.dashing = true;
     r.player.velocity.set(26, 0, 0);
     r.run(1 / 60);
-    pressWith(['right']);
+    holdMeleeWith(['right']);
     expect(f.moves).toEqual(['roundhouseR']);
   });
 
@@ -1660,7 +1679,8 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
       f.p.dashing = false;
       r.player.velocity.set(0, 0, -13);
       r.run(wait);
-      press('melee');
+      if (want === 'kick') holdMelee();
+      else press('melee');
       expect(f.moves).toEqual([want]);
     }
   });
@@ -1702,7 +1722,7 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
       [true, ['back'], false, 'groundKnee'],
       [true, ['forward'], false, 'kick'],
       [true, [], false, 'kick'],
-      // Crouched with W, S or no key uses rows 14 to 17.
+      // Crouched with W, S or no key uses rows 14 to 17 (instant on press).
       [true, ['back'], true, 'groundKnee'],
       [true, [], true, 'kick'],
     ];
@@ -1710,7 +1730,8 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
       const f = fresh();
       if (!ground) air();
       f.p.crouched = crouch;
-      pressWith(keys);
+      if (isStandingHeavy(want, ground, crouch)) holdMeleeWith(keys);
+      else pressWith(keys);
       expect(f.moves, `${keys.join('+')} ${ground ? 'ground' : 'air'}${crouch ? ' crouched' : ''}`).toEqual([want]);
     }
   });
@@ -1727,7 +1748,8 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
       (man as unknown as { stagger: number }).stagger = 1;
       if (wall) r.wall(-3.6, 0.4, 'concrete', 40, 2.5);
       r.player.velocity.set(0, 0, -12.5);
-      pressWith(['forward']);
+      if (wall) holdMeleeWith(['forward']);
+      else pressWith(['forward']);
       expect(f.moves).toEqual([wall ? 'kick' : 'hopOver']);
       expect(over.length).toBe(wall ? 0 : 1);
     }
@@ -1736,7 +1758,7 @@ describe('Kicks and parkour: the picker (plan 1.3), one case a row', () => {
     f.p.hopOver = () => true;
     r.enemies.add(0, -2.5, 300);
     r.player.velocity.set(0, 0, -12.5);
-    pressWith(['forward']);
+    holdMeleeWith(['forward']);
     expect(f.moves).toEqual(['kick']);
   });
 });
@@ -1754,7 +1776,7 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
     fresh();
     const man = r.enemies.add(0, -1.6, 1000);
     r.player.velocity.set(0, 0, -30);
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.03);
     expect(man.hits).toHaveLength(1);
     expect(man.hits[0]!.amount).toBeCloseTo(35 * 1.75, 5);
@@ -1783,7 +1805,8 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
         const man = c.move === 'roundhouseR' ? r.enemies.add(0.6, -1.2, 1e6)
           : c.move === 'tornadoR' ? r.enemies.add(1.6, -1.6, 1e6) : r.enemies.add(0, -1.3, 1e6);
         r.player.velocity.set(0, 0, -carry);
-        pressWith(c.keys);
+        if (isStandingHeavy(c.move, c.ground)) holdMeleeWith(c.keys);
+        else pressWith(c.keys);
         expect(f.moves[0]).toBe(c.move);
         // The air kicks fly in; the ground kicks strike where they stand.
         if (c.ground) r.run(0.3);
@@ -1800,13 +1823,13 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
     r.enemies.add(0, -1.6, 1000);
     r.enemies.add(-0.9, -1.4, 1000);
     r.enemies.add(0.9, -1.4, 1000);
-    press('melee');
+    holdMelee();
     r.run(0.4);
     expect(f.refills.n).toBe(1);
     expect(f.contacts.n).toBe(1);
 
     f = fresh();
-    press('melee');
+    holdMelee();
     r.run(0.4);
     expect(f.refills.n).toBe(0);
 
@@ -1814,7 +1837,7 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
     r.wall(-1.2, 0.4, 'concrete', 60, 2.5);
     r.player.position.set(60, 0, 0);
     r.player.eye.set(60, 1.6, 0);
-    press('melee');
+    holdMelee();
     r.run(0.4);
     expect(f.refills.n).toBe(0);
   });
@@ -1841,7 +1864,8 @@ describe('Kicks and parkour: the rules every landed kick keeps (plan 1.4, 3.1 to
         watch() {}, watchCorpse(_h: unknown, m: KickMove) { watched.push(m); }, tick() {}, clear() {},
       };
       if (!ground) air();
-      pressWith([...keys]);
+      if (isStandingHeavy(want, ground)) holdMeleeWith([...keys]);
+      else pressWith([...keys]);
       r.run(0.5);
       expect(f.moves).toEqual([want]);
       expect(calls).toHaveLength(1);
@@ -1872,7 +1896,8 @@ describe('a kick kill (owner, 2026-12-06): the kicker hears kick_kill over the h
         const man = r.enemies.add(c.at[0], c.at[1], kill ? 1 : 1e6);
         const marker = vi.spyOn(r.ctx.hud, 'hitMarker');
         r.record.sounds.length = 0;
-        pressWith([...c.keys]);
+        if (isStandingHeavy(c.move, c.ground)) holdMeleeWith([...c.keys]);
+        else pressWith([...c.keys]);
         expect(f.moves[0]).toBe(c.move);
         if (c.ground) r.run(0.4);
         else flyUntil(0.6, () => man.hits.length > 0, false);
@@ -1920,7 +1945,8 @@ describe('the hard kick\'s impact burst (owner, 2026-12-06): the listed kicks an
       };
       r.ctx.fx = new Proxy(realFx, { get: (t, k) => (k === 'kickBurst' ? spy : Reflect.get(t, k)) });
       r.player.velocity.set(0, 0, -c.carry);
-      pressWith([...c.keys]);
+      if (isStandingHeavy(c.move, c.ground)) holdMeleeWith([...c.keys]);
+      else pressWith([...c.keys]);
       expect(f.moves[0]).toBe(c.move);
       if (c.ground) r.run(0.4);
       else flyUntil(0.6, () => man.hits.length > 0, false);
@@ -1987,7 +2013,7 @@ describe('kickingIn: the body-check leaves the men alone while a kick flies in (
 
   it('is off once a kick\'s live window closes on nothing', () => {
     fresh();
-    pressWith([]);
+    holdMeleeWith([]);
     expect((r.weapons as unknown as { kickingIn: boolean }).kickingIn).toBe(true);
     r.run(0.6);
     expect((r.weapons as unknown as { kickingIn: boolean }).kickingIn).toBe(false);
@@ -2184,7 +2210,7 @@ describe('Kicks and parkour: the moves (plan 3.5 to 3.9, 3.13, 3.14)', () => {
     const up = r.enemies.add(0, -1.8, 1e6);
     (up as unknown as { downed: boolean }).downed = true;
     r.ctx.gore = airborne(up, new THREE.Vector3(0, 1.5, -1.8));
-    press('melee');
+    holdMelee();
     r.run(KICK.impactAt + 0.03);
     expect(f.moves).toEqual(['kick']);
     expect(up.hits).toHaveLength(1);
@@ -2466,11 +2492,7 @@ describe('Sweeping kicks strike each man when the boot reaches him (owner playte
     const ahead = r.enemies.add(0, -1.6, 1e6);
     const right = r.enemies.add(0.6, -1.4, 1e6);
     const wide = r.enemies.add(1.4, -0.5, 1e6);
-    r.input.simulate('right', true);
-    r.input.simulate('melee', true);
-    r.run(1 / 60);
-    r.input.simulate('melee', false);
-    r.input.simulate('right', false);
+    holdMeleeWith(['right']);
     const [tl, ta, tr, tw] = hitTimes([left, ahead, right, wide], ROUNDHOUSE.liveEnd + 0.1);
     console.log(`roundhouse R: left -21 deg ${tl.toFixed(3)} s, ahead ${ta.toFixed(3)} s, right 23 deg ${tr.toFixed(3)} s; impactAt ${ROUNDHOUSE.impactAt}`);
     for (const [m, t] of [[left, tl], [ahead, ta], [right, tr]] as const) {
@@ -2566,7 +2588,8 @@ describe('flying knee boom: shockwave, flash, hit-stop, sound, co-op flag', () =
       r.ctx.audio = new Proxy(realAudio, {
         get: (t, k) => (k === 'play' ? (id: string) => { sounds.push(id); } : Reflect.get(t, k)),
       });
-      pressWith([...c.keys]);
+      if (isStandingHeavy(c.move, c.ground)) holdMeleeWith([...c.keys]);
+      else pressWith([...c.keys]);
       expect(f.moves[0], c.move).toBe(c.move);
       if (c.ground) r.run(0.4);
       else flyUntil(0.6, () => man.hits.length > 0, false);

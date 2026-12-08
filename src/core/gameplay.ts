@@ -499,11 +499,20 @@ export interface PaintView {
  * `heavy` is the right click of a melee weapon with no guard. Each model reads the moves as its own swings. `windup` is the
  * katana's guard, held; `stab` its right click; `cleave`, `spin`, `wave` and `flurry` its combo moves.
  */
-export type SwordMove = 'light1' | 'light2' | 'light3' | 'windup' | 'block' | 'heavy' | 'stab' | 'cleave' | 'spin' | 'wave' | 'flurry';
+export type SwordMove = 'light1' | 'light2' | 'light3' | 'windup' | 'block' | 'heavy' | 'stab' | 'cleave' | 'spin' | 'wave' | 'flurry'
+  | 'stab1' | 'stab2' | 'stab3'
+  | 'load' | 'heavyUp' | 'heavyOverhead' | 'heavyLeft' | 'heavyRight' | 'heavyThrust'
+  | 'parryWhiff';
+
+/** Which heavy a held left click is loading. */
+export type SwordLoad = 'up' | 'overhead' | 'left' | 'right' | 'thrust';
 
 /** First-person leg strikes triggered on F, selected dynamically from movement state and directional input. */
 export type KickMove =
   | 'kick'
+  | 'lightKick'
+  | 'lightSideL'
+  | 'lightSideR'
   | 'stomp'
   | 'diveKick'
   | 'flyingSideKick'
@@ -563,6 +572,8 @@ export interface ViewmodelRig extends GameSystem {
   cancelGrenade?(): void;
   /** Plays a sword move over `seconds`. `impact`: the share of the move before its blow lands, 0 on the click. */
   swing(move: SwordMove, seconds: number, impact?: number): void;
+  /** Holds the katana in the load stance of a heavy (`dir`), or lets go of it (`null`: back to rest). Optional for stand-in rigs. */
+  load?(dir: SwordLoad | null): void;
   /** The blade met a body, a body it killed, or something hard, once a swing: the move drags. Optional for stand-in rigs. */
   contact?(kind: 'flesh' | 'kill' | 'hard'): void;
   /** The guard cut a shot at (`x`, `y`, `z`), view space metres (x right, y up, -z ahead). Optional for stand-in rigs. */

@@ -87,18 +87,19 @@ describe('melee modifiers (Frenzy, Abattoir)', () => {
   });
 
   it('meleeSpeed shortens the swing', () => {
-    // The click lands on its frame; what changes is how soon the next blow of the chain can come.
+    // Two explicit taps: the second buffers behind the first, so how soon the second blow lands reflects swing speed.
     const gap = (speed: number): number => {
       hold('sword');
       r.weapons.modifiers.meleeSpeed = speed;
       const d = r.enemies.add(0, -2.1);
-      r.input.simulate('fire', true);
+      click();
+      r.run(1 / 60);
+      click();
       let t = 0;
       while (d.hits.length < 2 && t < 3) {
         r.run(1 / 60);
         t += 1 / 60;
       }
-      r.input.simulate('fire', false);
       return t;
     };
     const slow = gap(1);
