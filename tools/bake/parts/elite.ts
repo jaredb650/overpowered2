@@ -318,10 +318,39 @@ export const tankPaint = (): Mat => carbon(0.1, 0x1d2422);
  * its length, `n` the surface's normal. Texture only, so it costs no triangles.
  */
 export function inset(m: Model, c: V3, dir: V3, n: V3, len: number, w = 0.0072, strength = 0.8): void {
-  const fr = frameZ(c, n, norm(dir));
-  // frameZ: z along n, y near dir, so the line runs along local y.
-  m.cut(at(fr, cbox([0, 0, 0.004], [w * 1.15, len / 2 + 0.004, 0.0065], 0.0015)), { detail: true, mat: darkSteel });
-  m.paint(at(fr, cbox([0, 0, 0], [w / 2, len / 2, 0.03], 0.001)), redGlow(strength), 0.0012);
+  const on = seat(m, c, norm(n));
+  const fr = frameZ(on.at, on.n, norm(dir));
+  // frameZ: z along the surface's normal, y near dir, so the line runs along local y. The groove is a millimetre deep:
+  // any deeper and the texels projected into it slide sideways along a tilted face.
+  m.cut(at(fr, cbox([0, 0, 0.0055], [w * 1.15, len / 2 + 0.004, 0.0065], 0.0015)), { detail: true, mat: darkSteel });
+  m.paint(at(fr, cbox([0, 0, 0], [w / 2, len / 2, 0.03], 0.001)), redGlow(strength), 0.0028);
+}
+
+/**
+ * The surface really there under a point given for it, and which way it faces. A line placed a millimetre or two off a
+ * tilted face baked as a zigzag. Left as given where nothing is found within 2.5 cm.
+ */
+function seat(m: Model, c: V3, n: V3): { at: V3; n: V3 } {
+  const s = m.snapshot();
+  const f = (p: V3) => s.f(p[0], p[1], p[2]);
+  const along = (t: number) => f(add(c, scale(n, t)));
+  if (along(0.016) <= 0) return { at: c, n };
+  for (let t = 0.015; t >= -0.025; t -= 0.001) {
+    if (along(t) > 0) continue;
+    let lo = t, hi = t + 0.001;
+    for (let i = 0; i < 5; i++) {
+      const mid = (lo + hi) / 2;
+      if (along(mid) <= 0) lo = mid;
+      else hi = mid;
+    }
+    const q = add(c, scale(n, hi));
+    const e = 0.0025;
+    const g = norm([
+      f(add(q, [e, 0, 0])) - f(add(q, [-e, 0, 0])), f(add(q, [0, e, 0])) - f(add(q, [0, -e, 0])), f(add(q, [0, 0, e])) - f(add(q, [0, 0, -e])),
+    ]);
+    return { at: q, n: g[0] * n[0] + g[1] * n[1] + g[2] * n[2] > 0.85 ? g : n };
+  }
+  return { at: c, n };
 }
 
 /** A bolt head standing off a surface. */
@@ -437,3 +466,17 @@ export function clearance(m: Model, trim: number, away: number, rigidOnly = fals
     };
   }
 }
+
+/**
+ * Keeps the hard pieces on a leg's bone to that leg's side of the body. Two plates that reach across the midline are
+ * welded into one skin, and the first stride draws it out into a web between the legs.
+ */
+export function ownSide(m: Model, bone: number, side: Side, gap = 0.009): void {
+  for (const e of m.edits) {
+    if (e.op !== Op.Add || !e.rigid || e.bone !== bone) continue;
+    const s = e.shape;
+    if (side * (side > 0 ? s.lo[0] : s.hi[0]) >= gap) continue;
+    e.shape = { lo: s.lo, hi: s.hi, f: (x, y, z) => Math.max(s.f(x, y, z), gap - side * x) };
+  }
+}
+

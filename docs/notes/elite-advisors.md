@@ -86,9 +86,8 @@ Tests: `src/enemies/outpost/elite/advisors.test.ts`.
   is going. On the Kill House most jumps are gap leaps on the raised walks.
 - During a vault his root passes through the cover at floor level while the body goes over it.
 - The swagger is hard to see from the side (the free arm is behind him).
-- The half cape is baked rigid to his chest (`tools/bake/archetypes/elites.ts`, `elite-looks.md`), so in the kick's spin,
-  the dive and the roll it sticks out flat like a blade instead of trailing, and when he kneels or rolls its tip goes
-  into the floor. Fixing it means making the cape its own swinging piece and re-baking the model.
+- The half cape (`characters/elite/cape.ts`, `elite-looks.md`) is laid from his pose each frame: it falls and stays off
+  the floor through the kick, dive and roll, but it has no swing of its own and can pass through an arm or leg.
 
 ## Poses (written first, then built)
 

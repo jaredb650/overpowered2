@@ -11,21 +11,23 @@ plate on each, slab skirts, heavy vambraces and gauntlets, great knees, thick gr
 ## Units
 
 Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), all `onRequest`: no other mode loads them.
-**Every role is told apart head-on at 30 m by outline alone** (`/?sandbox=elites&sil=1&far=1`): keep it so.
+**Every role is told apart head-on at 30 m by outline alone** (`/?sandbox=elites&sil=1&far=1`): keep it so. Owner,
+2026-12-08: no pointed hood or floor-length robe (it read as a wizard or worse), nothing standing in pairs behind the
+shoulders (rabbit ears).
 
 | Id | Outline (what to keep) | Head | Carries |
 |---|---|---|---|
 | `elite_trooper` | A mast with a block on it over the left of his head | Gas mask, goggle slits, stitched cheek | Bullpup burst carbine |
-| `elite_gunner` | Two blast walls standing behind his shoulders past his head: a U | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
+| `elite_gunner` | A ram slung across his back, capped ends out past both shoulders; a thick blast collar | Steel jaw with bared teeth, one great lens | Drum auto-shotgun |
 | `elite_smg` | Small and thin, no shoulder plate, bare hydraulic calves, squared cap | Mouth sewn shut, lenses for eyes | Short SMG, lit magazine |
 | `elite_lmg` | An ammunition box slung out past his left hip, broad low helmet | Faceted mask broken over a ruined eye | Belt-fed gun (the enemy FLAIL) |
 | `elite_brute` | Huge: tallest and widest, drum on the back, slat skirt | Toothed steel muzzle | Long six-barrel minigun |
 | `elite_rocketeer` | A crown of three rockets standing far over his head | Rangefinder eye | Eight-sided launcher |
-| `elite_sniper` | A cone: pointed hood, coat flaring to the floor | Lens cluster, wrapped mouth | Very long rifle |
+| `elite_sniper` | Lean, a long rifle case slung diagonally, well over his left shoulder; low crested hood, short cape | Lens cluster, wrapped mouth | Very long rifle |
 | `elite_riot` | A 2.2 m wall with feet | Closed wedge helm, braced face under it | Shield and heavy sidearm |
 | `elite_warden` | A flat drip bar over his head with a bottle hung at each end | Shaved, seamed, ported, surgical mask | Carbine |
 | `elite_flamer` | Two fat tanks well apart beside his head, a pipe arched over | Sealed hood, three red slats | Thermal lance |
-| `elite_advisor` | A very wide flat wedge helmet and a half cape off the right shoulder | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
+| `elite_advisor` | A very wide flat wedge helmet and a hanging half cape off the right shoulder | Lens cluster, wire cage on a bared jaw | Suppressed carbine |
 
 ## Files
 
@@ -33,24 +35,46 @@ Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), a
   blood lines, stitches, pistons. `hitOn` is a surface probe that cannot jump through the body (gear.ts `surfaceHit` does,
   from far out); `band` closes its runs (sdf.ts `strap` does not, and fins shoot out at every bend). `clearance` cuts hard
   pieces on one bone back from another's (every Elite body is built through it: chest against shoulders, bracer against
-  upper arm). **Anything that crosses a joint is two pieces, one on each bone** (tubes, pistons): a single piece, or two
-  that overlap in the rest pose, is welded into one skin and drawn out in spikes and fans when the joint moves.
+  upper arm), and `ownSide` keeps each leg's plates off the midline (two that crossed it drew a web between the legs at
+  every stride). **Anything that crosses a joint is two pieces, one on each bone** (tubes, pistons): a single piece, or
+  two that overlap in the rest pose, is welded into one skin and drawn out in spikes and fans when the joint moves; two
+  big hard pieces carved by each other also bake as smeared texture.
 - `tools/bake/archetypes/elites.ts`: the eleven bodies and the nine helmets (props, so they shoot off).
 - `tools/bake/eliteProps.ts`: weapons, the minigun's barrel cluster, the shield and its wing, the three back packs.
 - `src/characters/elite/`: `ids`, `dims` (shield sizes, from the plan's hit surface), `carry` (hands per unit),
-  `geometry` (code-built plates and attachments), `kit` (fitted by the library to every body, so a Lab body, a guest's
-  replica and a sandbox all show the whole unit).
+  `geometry` (code-built plates and attachments), `cape` (the Advisor's), `kit` (fitted by the library to every body, so
+  a Lab body, a guest's replica and a sandbox all show the whole unit).
 - `src/enemies/outpost/elite/dress.ts`: what the game calls.
 
 Re-bake: `npx tsx tools/bake/bake.ts elite_trooper ... eliteHelmetTrooper ...` (names in `--list`). Elite bodies are meshed
-on a 3.8 mm grid (5.2 mm for others: their long bevels came out as a sawtooth on it) and write their normal atlas at 640
-texels beside a 1024 colour atlas.
+on a 3.8 mm grid (5.2 mm for others: their long bevels came out as a sawtooth on it) and write their normal atlas at 592
+texels beside a 1024 colour atlas. `inset` seats each red line on the surface it finds (placed a millimetre off a tilted
+face it baked as a zigzag).
 
 ## Sizes
 
-36 models, **29.9 MB** on disk (budget 30: almost full), largest file 0.87 MB. Bodies 12.5k to 15.5k triangles, 1.9 to
+36 models, **29.7 MB** on disk (budget 30: almost full), largest file 0.87 MB. Bodies 12.4k to 15.5k triangles, 1.9 to
 2.3 MB each. Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet,
-pack, carrier, red lines), the belt one instanced draw.
+pack, carrier, outline gear, red lines), the belt one instanced draw; the cape is its own draw, not batched.
+
+## Outline gear and what rounds hit
+
+Thin gear that gives a role its outline is **built in code, hung on the chest and is not him**: the Marksman's rifle case,
+the Breacher's ram, the Corpsman's drip frame, the Advisor's cape (`kit.ts` `outline`, `geometry.ts`, `cape.ts`). The
+game's bullet test never sees it, so rounds pass.
+
+| Piece | A round |
+|---|---|
+| Rifle case, ram, drip frame, cape | passes |
+| Rifleman's mast (part of his helmet) | passes above the crown (`gore/surface.ts` `CROWN`): not a second head |
+| Flamer's tanks, Ordnance's rockets | from behind lands and sets off the back weak point; from the front passes (`PACKS`) |
+| Advisor's wide helmet | is his helmet |
+| Breacher's collar, Machine gunner's hip box (baked into the body) | counts as chest and hips |
+
+Probe: `tools/scripts/elite-tall-hits.mjs`.
+
+**The cape** is a sheet laid again each frame it is drawn: it falls with the world's down and a little with the body's own,
+stays behind his back and lies out along the floor where it reaches it. No physics and no memory.
 
 ## Staying black in the light
 
@@ -117,15 +141,16 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 
 ## Known weak spots
 
-- Up close the worn edges read a little dotted, and some red lines are jagged (a line set a millimetre or two off a
-  tilted face bakes as a zigzag; the cure is for `inset` to seat each line on the surface it finds, then re-bake).
+- Up close the worn edges still ripple faintly and one or two bevels read as a slight sawtooth.
 - Dead in the middle of a weapon light a man reads dark grey rather than black, the Advisor most (his small plates are
   mostly edge).
 - The concept's armour is greyer, with finer layering, straps and rivets; ours is blacker and simpler, and the legs share
   one kit. The slab skirt is shorter than the concept's on the heavy.
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
-- The Marksman's coat, the Advisor's cape and the other hung pieces are stiff: they do not swing or fold.
+- The cape has no weight or swing of its own, and from behind it can pass through his own arm or leg in a tight tuck.
+- The outline gear stays strapped to a corpse and has no collision of its own: the ram can sit part way into the floor.
 - The fire suit is a quilted mantle and wraps over the kit, not a change of the whole surface.
 - The magazine and drum in a reloading hand are too small to see past a few metres; the rocket and belt box show.
 - Some stretch is left at the shoulders under a raised arm, most on the Heavy Gunner.
-- Not made: drag, extinguish, execute, kick, dive and vault animations.
+- The Marksman's hood opening has a ragged edge up close.
+- Not made: drag, extinguish, execute, kick, dive and vault animations (the Advisors' are theirs: `elite-advisors.md`).

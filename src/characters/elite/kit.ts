@@ -7,6 +7,8 @@
  *    so they shoot off;
  *  - the minigun's barrel cluster, and the belt from his back pack to the gun;
  *  - the Bulwark's two shield wings;
+ *  - the thin gear that gives a role its outline (the Marksman's rifle case, the Breacher's ram, the Corpsman's drip
+ *    frame, the Advisor's half cape), none of it armour: rounds pass it;
  *  - the adaptations, off until asked for: the coated fire suit, the hip extinguisher, the flash shutter, the bolt-on
  *    visor armour.
  *
@@ -21,10 +23,12 @@ import type { Socket } from '../format';
 import { HumanoidBone as B } from '../rig';
 import type { HumanoidAnimator } from '../animation/index';
 import { lampCeiling } from '../material';
+import { capeGeometry, layCape } from './cape';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD_WORLD } from './dims';
 import {
-  abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter, heldRound, type ElitePiece,
+  abdomenPlate, armPlate, beltLink, boltVisor, breachRam, carrierBack, carrierFront, dripFrame, extinguisher, fireMantle, fireWrap, flashShutter,
+  heldRound, rifleCase, type ElitePiece,
 } from './geometry';
 import type { EliteId } from './ids';
 
@@ -60,6 +64,8 @@ export interface EliteLook {
   shield: THREE.Mesh | null;
   /** What his free hand holds while he reloads: shown by the animator, hidden otherwise. */
   held: THREE.Mesh | null;
+  /** The role's own outline gear: a case, a ram, a drip frame or a cape. */
+  gear: THREE.Mesh | null;
   readonly adaptations: Map<EliteAdaptation, THREE.Mesh[]>;
   readonly on: Set<EliteAdaptation>;
 }
@@ -197,6 +203,46 @@ function mirrorGeometry(g: THREE.BufferGeometry): THREE.BufferGeometry {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
+// Outline gear
+// ---------------------------------------------------------------------------------------------------------------------
+
+/** Hangs on his chest what tells his role apart that is not him and not armour, so no round stops on it. */
+function outline(ctx: Ctx, c: Character, id: EliteId, scale: number, m: Measured): THREE.Mesh | null {
+  const wear = (mesh: THREE.Mesh, x: number, y: number, z: number): THREE.Mesh => {
+    mesh.position.set(x, y, z);
+    mesh.scale.setScalar(scale);
+    ctx.render.registerBatchedProp?.(mesh);
+    c.attachProp(B.chest, mesh);
+    return mesh;
+  };
+  if (id === 'elite_sniper') {
+    const mesh = wear(pieceMesh(ctx, piece('rifleCase', () => rifleCase(1.42)), 'eliteRifleCase'), 0.045 * scale, 0.2 * scale, -0.228 * scale);
+    // From under his right arm to well over his left shoulder.
+    mesh.rotation.z = -0.7;
+    return mesh;
+  }
+  if (id === 'elite_gunner') return wear(pieceMesh(ctx, piece('breachRam', breachRam), 'eliteRam'), 0, 0.262 * scale, -0.24 * scale);
+  if (id === 'elite_warden') return wear(pieceMesh(ctx, piece('dripFrame', dripFrame), 'eliteDripFrame'), 0, 0, m.chestBack + 0.04 * scale);
+  if (id !== 'elite_advisor') return null;
+  // His cape has its own geometry (it is laid for him alone) and is not batched.
+  const g = capeGeometry();
+  const cape = new THREE.Mesh(g.sheet, eliteMaterial(ctx));
+  cape.name = 'eliteCape';
+  cape.castShadow = true;
+  cape.frustumCulled = false;
+  const line = new THREE.Mesh(g.line, redMaterial());
+  line.name = 'eliteCapeGlow';
+  line.frustumCulled = false;
+  cape.add(line);
+  c.attachProp(B.chest, cape);
+  cape.onBeforeRender = () => layCape(g, cape.matrixWorld, c.root.matrixWorld.elements[13]!, scale);
+  // Laid once now, so it hangs right before anything has drawn it.
+  c.root.updateMatrixWorld(true);
+  layCape(g, cape.matrixWorld, c.root.matrixWorld.elements[13]!, scale);
+  return cape;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
 // Fitting
 // ---------------------------------------------------------------------------------------------------------------------
 
@@ -231,7 +277,7 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
   const helmet = headProp ? named(headProp.model) : null;
   const look: EliteLook = {
     id, plates: new Map(), helmet, gun: gunProp ? named(gunProp.model) : null, barrels: null, belt: null, wings: null,
-    shield: null, held: null, adaptations: new Map(), on: new Set(),
+    shield: null, held: null, gear: null, adaptations: new Map(), on: new Set(),
   };
   looks.set(c, look);
   const m = measure(c, id, bind, helmet, scale);
@@ -297,6 +343,8 @@ export function fitElite(ctx: Ctx, c: Character, def: ArchetypeDef, source: Prop
       look.wings = [wingL, wingR];
     }
   }
+
+  look.gear = outline(ctx, c, id, scale, m);
 
   // The adaptations: built now, worn only when asked (`setEliteAdaptation`).
   const attach = (kind: EliteAdaptation, mesh: THREE.Mesh, bone: number) => {

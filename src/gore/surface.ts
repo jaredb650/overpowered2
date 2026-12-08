@@ -821,12 +821,26 @@ export function registerImpactPlate(mesh: THREE.Mesh, index: number): void {
   armour.set(mesh, index);
 }
 
+/**
+ * The Elite back packs with a weak point (outpost/elite): they stand clear of the torso, so a round from behind has to be
+ * able to land on them. From the front one beside his head goes past.
+ */
+const PACKS = /^elite(Tanks|RocketPack)$/;
+
+/**
+ * Helmets that carry something tall on the crown, and how high (in the helmet's own space) the helmet itself goes: above
+ * that a round passes. The Elite Rifleman's sensor mast must not be a second, bigger head.
+ */
+const CROWN: Readonly<Record<string, number>> = { eliteHelmetTrooper: 0.285 };
+
 export function kitIndex(mesh: THREE.Object3D, boneName: string): number | undefined {
-  return armour.get(mesh) ?? (boneName === 'head' && /helmet/i.test(mesh.name) ? -2 : undefined);
+  return armour.get(mesh) ?? (boneName === 'head' && /helmet/i.test(mesh.name) ? -2 : boneName === 'chest' && PACKS.test(mesh.name) ? -2 : undefined);
 }
 
 const raycaster = new THREE.Raycaster();
 const contacts: THREE.Intersection[] = [];
+const facing = new THREE.Vector3();
+const over = new THREE.Vector3();
 
 /** Plates and helmets are rigid meshes, so their own coordinates are enough to carry a mark. */
 export function rayKit(
@@ -844,11 +858,15 @@ export function rayKit(
       const part = kitIndex(child, def.name);
       const mesh = child as THREE.Mesh;
       if (part === undefined || !mesh.isMesh || !mesh.visible) continue;
+      // His own forward is the pack's +Z: a round going that way came from behind.
+      if (PACKS.test(mesh.name) && facing.setFromMatrixColumn(mesh.matrixWorld, 2).normalize().dot(dir) <= 0.2) continue;
       contacts.length = 0;
       raycaster.far = best;
       mesh.raycast(raycaster, contacts);
+      const crown = CROWN[mesh.name];
       for (const contact of contacts) {
         if (contact.distance >= best || !contact.face) continue;
+        if (crown !== undefined && over.copy(contact.point).applyMatrix4(local.copy(mesh.matrixWorld).invert()).y > crown) continue;
         best = contact.distance;
         const impact = nextSurface();
         impact.point.copy(contact.point).applyMatrix4(local.copy(mesh.matrixWorld).invert());

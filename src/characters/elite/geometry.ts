@@ -1,6 +1,7 @@
 /**
  * The Elite Troops' code-built pieces: the carriers and heavy plates that shoot off, the adaptation attachments (fire
- * mantle, hip extinguisher, flash shutter, bolt-on visor) and a link of the minigun's belt. Bevelled outlines with flat
+ * mantle, hip extinguisher, flash shutter, bolt-on visor), the thin gear that gives a role its outline (rifle case, ram,
+ * drip frame: rounds pass it) and a link of the minigun's belt. Bevelled outlines with flat
  * facets, vertex-painted in the suit's blacks, with the thin red lines as a second unlit mesh.
  */
 import * as THREE from 'three';
@@ -18,6 +19,8 @@ const CAN = new THREE.Color(0x2c3236);
 const CAN_BAND = new THREE.Color(0x8a1a12);
 const BRASS = new THREE.Color(0x7a5a24);
 const RUBBER = new THREE.Color(0x0b0b0d);
+const FLUID = new THREE.Color(0x3c090d);
+const CLEAR = new THREE.Color(0x46575d);
 
 /** One flat-shaded, vertex-coloured part. Faces whose normal leans away from the part's front take the edge colour. */
 function painted(geo: THREE.BufferGeometry, face: THREE.Color, edge: THREE.Color = face): THREE.BufferGeometry {
@@ -317,6 +320,76 @@ export function heldRound(kind: 'mag' | 'drum' | 'box' | 'rocket' | 'cell'): Eli
     p.add(new THREE.CylinderGeometry(0.018, 0.018, 0.04, 6), BOLT, BOLT, [0, 0.115, 0]);
     p.line(0.01, 0.1, [0, 0, 0.047]);
   }
+  return p.done();
+}
+
+const _up = new THREE.Vector3(0, 1, 0);
+
+/** A round rod from `a` to `b`. */
+function rod(p: Parts, a: readonly [number, number, number], b: readonly [number, number, number], r: number, colour: THREE.Color): void {
+  const d = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const g = new THREE.CylinderGeometry(r, r, d.length(), 8);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(_up, d.clone().normalize()));
+  p.add(g, colour, colour, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2]);
+}
+
+/** The Marksman's rifle case: a long chined sleeve with strapped bands and a fat muzzle cap, long axis +Y, centred. */
+export function rifleCase(len: number): ElitePiece {
+  const p = new Parts();
+  const h = len / 2;
+  p.plate(profile([[-0.042, -h], [0.042, -h], [0.06, -len * 0.3], [0.06, len * 0.28], [0.044, h - 0.02], [-0.044, h - 0.02], [-0.06, len * 0.28], [-0.06, -len * 0.3]], 0.072, 0.016), [0, 0, 0]);
+  p.add(block(0.128, 0.13, 0.1, 0.028), RIB, EDGE, [0, h - 0.04, 0]);
+  p.add(block(0.1, 0.05, 0.09, 0.012), BODY, EDGE, [0, -h + 0.02, 0]);
+  for (const y of [-len * 0.18, len * 0.17]) {
+    p.add(block(0.138, 0.046, 0.094, 0.012), RIB, EDGE, [0, y, 0]);
+    p.bolt([0.04, y, 0.049]);
+    p.bolt([-0.04, y, 0.049]);
+  }
+  p.line(0.013, len * 0.18, [0, len * 0.31, 0.0385]);
+  p.line(0.06, 0.012, [0, h - 0.04, 0.052]);
+  return p.done();
+}
+
+/** The Breacher's ram: a heavy tube slung across his back, capped ends out past both shoulders. Long axis X, centred. */
+export function breachRam(): ElitePiece {
+  const p = new Parts();
+  rod(p, [-0.56, 0, 0], [0.56, 0, 0], 0.058, RIB);
+  for (const s of [1, -1]) {
+    const cap = new THREE.CylinderGeometry(0.092, 0.092, 0.095, 8);
+    cap.rotateZ(Math.PI / 2);
+    p.add(cap, BODY, EDGE, [s * 0.56, 0, 0]);
+    const collar = new THREE.CylinderGeometry(0.073, 0.073, 0.052, 8);
+    collar.rotateZ(Math.PI / 2);
+    p.add(collar, BODY, EDGE, [s * 0.37, 0, 0]);
+    p.add(new THREE.TorusGeometry(0.062, 0.015, 6, 10, Math.PI), BOLT, BOLT, [s * 0.22, 0.045, 0]);
+    // Cradles to the back plate.
+    p.add(block(0.05, 0.1, 0.09, 0.016), BODY, EDGE, [s * 0.11, -0.02, 0.07]);
+    p.line(0.012, 0.074, [s * 0.56, 0, 0.0865]);
+  }
+  return p.done();
+}
+
+/**
+ * The Corpsman's drip frame: a flat bar over his head on two arms, a bottle hung at each end and a lit cross. Built round
+ * the chest bone: y from the chest, z 0 at the arms' plane, behind his back.
+ */
+export function dripFrame(): ElitePiece {
+  const p = new Parts();
+  const y = (unit: number) => unit - 1.25;
+  for (const s of [1, -1]) {
+    rod(p, [s * 0.13, y(1.4), 0], [s * 0.36, y(1.94), 0], 0.026, RIB);
+    const full = s > 0 ? FLUID : CLEAR;
+    p.add(new THREE.CylinderGeometry(0.064, 0.064, 0.22, 10), full, full, [s * 0.37, y(1.77), 0.04]);
+    for (const at of [1.68, 1.775, 1.868]) p.add(new THREE.CylinderGeometry(0.07, 0.07, 0.022, 10), BODY, EDGE, [s * 0.37, y(at), 0.04]);
+    const hose = new THREE.TubeGeometry(new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.37, y(1.66), 0.04), new THREE.Vector3(s * 0.3, y(1.55), 0.06), new THREE.Vector3(s * 0.16, y(1.5), 0),
+    ]), 12, 0.012, 6);
+    p.add(hose, FLUID, FLUID, [0, 0, 0]);
+  }
+  p.add(block(0.86, 0.07, 0.076, 0.018), BODY, EDGE, [0, y(1.945), 0]);
+  p.add(block(0.14, 0.124, 0.036, 0.02), BODY, EDGE, [0, y(1.945), 0.032]);
+  p.line(0.026, 0.092, [0, y(1.945), 0.052]);
+  p.line(0.092, 0.026, [0, y(1.945), 0.0525]);
   return p.done();
 }
 

@@ -5,11 +5,12 @@
 import { readFileSync, statSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { archetypeById, CAST, rigFor } from '../archetypes';
 import { HumanoidBone as B } from '../rig';
 import { HumanoidAnimator } from '../animation/HumanoidAnimator';
 import type { Character } from '../Character';
-import type { Ctx } from '../../core/contracts';
+import type { CapsuleHit, Ctx } from '../../core/contracts';
 import type { Enemy } from '../../enemies/Enemy';
 import { CARRIER, HELMET } from '../../enemies/wounds/armour';
 import type { Plate, PlateSpec } from '../../enemies/armor';
@@ -17,7 +18,10 @@ import type { Manifest, ModelMeta, Socket } from '../format';
 import { ELITE_CARRY } from './carry';
 import { ELITE_SHIELD, ELITE_SHIELD_WORLD, ELITE_RIOT_SCALE } from './dims';
 import { bindElitePlates } from '../../enemies/outpost/elite/dress';
-import { abdomenPlate, armPlate, beltLink, boltVisor, carrierBack, carrierFront, extinguisher, fireMantle, fireWrap, flashShutter, heldRound } from './geometry';
+import { abdomenPlate, armPlate, beltLink, boltVisor, breachRam, carrierBack, carrierFront, dripFrame, extinguisher, fireMantle, fireWrap, flashShutter, heldRound, rifleCase } from './geometry';
+import { CAPE_BEHIND, capeGeometry, layCape } from './cape';
+import { kitIndex, rayKit } from '../../gore/surface';
+
 import { ELITE_EXTRA_MODELS, ELITE_IDS, type EliteId } from './ids';
 import { ELITE_ADAPTATIONS, eliteLook, fitElite, poseEliteWings, refitElite, setEliteAdaptation, spinEliteBarrels, type PropSource } from './kit';
 
@@ -83,7 +87,7 @@ describe('the Elite bake', () => {
     const pieces = [
       carrierFront(0.3, 0.24), carrierFront(0.25, 0.2, true), carrierBack(0.5, 0.4), abdomenPlate(0.4, 0.18), armPlate(0.18, 0.26),
       fireMantle(0.5, 0.3), fireWrap(0.1, 0.2), extinguisher(), flashShutter(0.13), boltVisor(0.15), { solid: beltLink(), glow: null },
-      heldRound('mag'), heldRound('drum'), heldRound('box'), heldRound('rocket'), heldRound('cell'),
+      heldRound('mag'), heldRound('drum'), heldRound('box'), heldRound('rocket'), heldRound('cell'), rifleCase(1.42), breachRam(), dripFrame(),
     ];
     for (const p of pieces) {
       for (const g of [p.solid, p.glow]) {
@@ -331,3 +335,97 @@ describe('the Elite arms', () => {
     expect(foot).toBeGreaterThan(-0.06);
   });
 });
+
+describe('what stands clear of an Elite and the rounds that reach it', () => {
+  const hit = (): CapsuleHit => ({ point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, bone: 0, region: 'chest' }) as unknown as CapsuleHit;
+
+  it('hangs outline gear on the chest of four roles, and no round stops on it', () => {
+    const wears: Partial<Record<EliteId, string>> = { elite_sniper: 'eliteRifleCase', elite_gunner: 'eliteRam', elite_warden: 'eliteDripFrame', elite_advisor: 'eliteCape' };
+    for (const id of ELITE_IDS) {
+      const b = fakeBody(id);
+      const gear = eliteLook(b.c)!.gear;
+      expect(gear?.name ?? null, id).toBe(wears[id] ?? null);
+      if (!gear) continue;
+      expect(gear.parent, id).toBe(b.bones[B.chest]);
+      expect(kitIndex(gear, 'chest'), `${id} is not armour and not him`).toBeUndefined();
+    }
+  });
+
+  it('lets a round from behind land on a pack with a weak point, and passes one from the front', () => {
+    for (const [id, model] of [['elite_flamer', 'eliteTanks'], ['elite_rocketeer', 'eliteRocketPack']] as const) {
+      const b = fakeBody(id);
+      const pack = b.props.find(p => p.object.name === model)!.object as THREE.Mesh;
+      expect(kitIndex(pack, 'chest'), model).toBe(-2);
+      pack.geometry = new THREE.BoxGeometry(0.7, 0.8, 0.2);
+      pack.position.set(0, 0.2, -0.3);
+      b.root.updateMatrixWorld(true);
+      const at = pack.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0.28, 0.2, 0));
+      const rig = b.c.rig;
+      const fromBehind = rayKit(b.bones, rig, null, at.clone().add(new THREE.Vector3(0, 0, -4)), new THREE.Vector3(0, 0, 1), 20, hit());
+      const fromFront = rayKit(b.bones, rig, null, at.clone().add(new THREE.Vector3(0, 0, 4)), new THREE.Vector3(0, 0, -1), 20, hit());
+      expect(fromBehind, `${model} from behind`).toBe(true);
+      expect(fromFront, `${model} from the front`).toBe(false);
+    }
+  });
+});
+
+describe('the Rifleman sensor mast', () => {
+  it('is no part of his head to a round: the helmet registers, the mast over it does not', () => {
+    const b = fakeBody('elite_trooper');
+    const helmet = eliteLook(b.c)!.helmet!;
+    expect(helmet.name).toBe('eliteHelmetTrooper');
+    // A stand-in with the helmet's dome (to 0.27 over the head bone) and a block where the mast is (to 0.42).
+    const dome = new THREE.BoxGeometry(0.2, 0.2, 0.2);
+    dome.translate(0, 0.17, 0);
+    const mast = new THREE.BoxGeometry(0.2, 0.09, 0.1);
+    mast.translate(0.09, 0.37, 0);
+    helmet.geometry = mergeGeometries([dome, mast])!;
+    b.root.updateMatrixWorld(true);
+    const at = (x: number, y: number) => helmet.localToWorld(new THREE.Vector3(x, y, 0));
+    const shoot = (to: THREE.Vector3) => {
+      const out = { point: new THREE.Vector3(), normal: new THREE.Vector3(), distance: 0, bone: 0, region: 'chest' } as unknown as CapsuleHit;
+      return rayKit(b.bones, b.c.rig, null, to.clone().add(new THREE.Vector3(0, 0, 4)), new THREE.Vector3(0, 0, -1), 20, out);
+    };
+    expect(shoot(at(0, 0.2))).toBe(true);
+    expect(shoot(at(0.09, 0.37))).toBe(false);
+  });
+});
+
+describe('the Advisor cape', () => {
+  const SCALE = 1.08;
+  const lay = (chest: THREE.Matrix4, floor = 0) => {
+    const g = capeGeometry();
+    layCape(g, chest, floor, SCALE);
+    const at = g.sheet.getAttribute('position');
+    const local = Array.from({ length: at.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(at, i));
+    const world = local.map(v => v.clone().applyMatrix4(chest));
+    return { local, world, low: Math.min(...world.map(v => v.y)), high: Math.max(...world.map(v => v.y)) };
+  };
+  const chestAt = (y: number, pitch = 0, roll = 0) => new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(pitch, 0, roll)).setPosition(0, y, 0);
+
+  it('hangs to about the knee on a standing man, behind his back', () => {
+    const c = lay(chestAt(1.35));
+    expect(c.low).toBeGreaterThan(0.3);
+    expect(c.low).toBeLessThan(0.9);
+    for (const v of c.local) expect(v.z).toBeLessThan(-0.1 * SCALE);
+  });
+
+  it('never goes under the floor: on a knee, lying out, or tumbling', () => {
+    for (const y of [0.75, 0.55, 0.35]) {
+      for (const pitch of [0, 0.7, 1.5, -1.2, 3.1]) {
+        for (const roll of [0, -1.5, 3.1]) {
+          const c = lay(chestAt(y, pitch, roll));
+          expect(c.low, `chest ${y} pitch ${pitch} roll ${roll}`).toBeGreaterThanOrEqual(Math.min(0, y - 0.12 * SCALE) - 0.001);
+        }
+      }
+    }
+  });
+
+  it('hangs from the same place on his back however he is turned, and is held behind it when he is upright', () => {
+    const a = lay(chestAt(1.35));
+    const b = lay(chestAt(1.35, 0.9, -1.4));
+    for (let i = 0; i < 7; i++) expect(a.local[i]!.distanceTo(b.local[i]!)).toBeLessThan(1e-6);
+    for (const v of lay(chestAt(1.35, 0.5)).local) expect(v.z).toBeLessThanOrEqual(-(CAPE_BEHIND - 0.02) * SCALE);
+  });
+});
+

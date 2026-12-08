@@ -355,11 +355,11 @@ export async function bakeAtlas(id: string, fine: Field, _coarse: Field, o: Bake
     if (mat.wear > 0) {
       // Convex edges get scuffed down to bare steel. Curvature is the SDF Laplacian, already in hand.
       const n = fbm(x * 55, y * 55, z * 55, 3);
-      // Broken and speckled on bare steel. A soft edge is an unbroken line, or it reads as stitching: its crease is
-      // measured across two texels, so no texel along it can fall between the samples.
+      // Broken and speckled on bare steel. A soft edge is a broad ramp, three texels across: a bright line one texel wide
+      // beads like stitching wherever it crosses the texture's grid at a shallow angle (drawn between texel centres).
       const e = (mat.soft > 0.5
-        ? sstep(40, 118, fine.gradient(x, y, z, texelMeters * 2.5, wide) + n * 12)
-        : sstep(60, 170, curv + n * 90)) * mat.wear * 0.8;
+        ? clamp((fine.gradient(x, y, z, texelMeters * 4.2, wide) * texelMeters * 4.2 - 0.2) / 0.56) * (0.94 + n * 0.12) * 0.7
+        : sstep(60, 170, curv + n * 90) * 0.8) * mat.wear;
       if (e > 0) {
         const to = mat.soft;
         r += (0.44 - 0.13 * to - r) * e; gg += (0.45 - 0.115 * to - gg) * e; b += (0.47 - 0.09 * to - b) * e;
