@@ -183,11 +183,14 @@ describe('Elite adaptations, headless', () => {
     expect(r.stats.rushes).toBeGreaterThan(0);
   }, 60000);
 
-  it('a death lane is walked round afterwards (an idea of this builder)', async () => {
+  it('a death lane is remembered, and a way across it goes round (an idea of this builder)', async () => {
     let killed = false;
     let spot: THREE.Vector3 | null = null;
-    const r = await run({
-      map: 'killhouse', scenario: 'kite', seed: 1, seconds: 20, teams: ['phalanx', 'breach'],
+    let tried = false;
+    let straight = -1, round = -1;
+    const { Route } = await import('../../src/enemies/outpost/routes');
+    await run({
+      map: 'killhouse', scenario: 'open', seed: 1, seconds: 8, teams: ['phalanx'],
       each: (h, now) => {
         if (!killed && now > 5) {
           const s = h.outpost.elite.soldiers.find((m: any) => m.elite.id === 'elite_trooper');
@@ -196,11 +199,42 @@ describe('Elite adaptations, headless', () => {
           h.manager.applyDamage(s.e, { amount: 9999, type: 'true', source: 'lab', point: s.e.center, dir: new THREE.Vector3(0, 0, 1), force: 0, gib: false });
           killed = true;
         }
-        if (spot && now > 6) expect(h.tac.deaths.near(spot.x, spot.y, spot.z, h.ctx.time.elapsed)).toBe(true);
+        if (!spot || now < 6 || tried) return;
+        tried = true;
+        expect(h.tac.deaths.near(spot.x, spot.y, spot.z, h.ctx.time.elapsed)).toBe(true);
+        // A walk across open yard through a spot someone fell on, with and without the memory of it.
+        const nav = h.ctx.world.nav;
+        const route = new Route();
+        let mid: THREE.Vector3 | null = null, from: THREE.Vector3 | null = null, to: THREE.Vector3 | null = null;
+        for (let x = -20; x <= 20 && !mid; x += 2) {
+          for (let z = 27; z <= 34 && !mid; z += 1) {
+            const y = nav.groundHeight(x, 1.5, z);
+            if (Number.isNaN(y) || Math.abs(y) > 0.2) continue;
+            const c = new THREE.Vector3(x, y, z), a = new THREE.Vector3(x - 7, y, z), b = new THREE.Vector3(x + 7, y, z);
+            if (h.tac.clearWalk(a, c) && h.tac.clearWalk(c, b)) { mid = c; from = a; to = b; }
+          }
+        }
+        if (!mid) return;
+        h.tac.deaths.mark(mid.x, mid.y, mid.z, h.ctx.time.elapsed + 40);
+        const closest = (avoid: boolean): number => {
+          const exposure = avoid ? { exposed: (x: number, z: number) => h.tac.deaths.near(x, mid!.y, z, h.ctx.time.elapsed) } : null;
+          if (!h.outpost.routes.find(from!, to!, route, exposure)) return -1;
+          let best = Infinity;
+          for (let d = 0; d <= route.length; d += 0.25) {
+            const p = route.pointAt(d, new THREE.Vector3());
+            best = Math.min(best, Math.hypot(p.x - mid!.x, p.z - mid!.z));
+          }
+          return best;
+        };
+        straight = closest(false);
+        round = closest(true);
       },
     });
+    if (say) console.log(`closest approach to the spot: ${straight.toFixed(1)} m, remembering it ${round.toFixed(1)} m`);
     expect(killed).toBe(true);
-    expect(r.stats.detours).toBeGreaterThan(0);
+    expect(straight).toBeGreaterThanOrEqual(0);
+    expect(straight).toBeLessThan(1);
+    expect(round).toBeGreaterThan(1.6);
   }, 60000);
 
   it('somebody watches the door he used last (an idea of this builder)', async () => {

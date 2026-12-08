@@ -494,12 +494,17 @@ export class TeamAI {
     const shut = room?.isIndoorRoom && !b.team.squad.eliteEntry && !room.bounds.containsPoint(s.e.position) ? room.bounds : null;
     const p = s.e.position;
     const through = (to: THREE.Vector3): boolean => shut !== null && crossesBox(p.x, p.z, to.x, to.z, shut.min.x, shut.min.z, shut.max.x, shut.max.z);
+    let avoided = false;
     for (let k = 0; k < 4; k++) {
       const side = k < 2 ? t.side : -t.side;
       const angle = base + side * (spread - (k % 2) * 25) * DEG;
       const x = b.threat.x + Math.sin(angle) * r, z = b.threat.z + Math.cos(angle) * r;
       _p.set(x, b.threat.y, z);
-      if (!tac.snap(_p, 4) || tac.deaths.near(_p.x, _p.y, _p.z, now) || through(_p)) continue;
+      if (!tac.snap(_p, 4) || through(_p)) continue;
+      if (tac.deaths.near(_p.x, _p.y, _p.z, now)) {
+        avoided = true;
+        continue;
+      }
       _want.x = _p.x;
       _want.y = _p.y;
       _want.z = _p.z;
@@ -518,7 +523,8 @@ export class TeamAI {
         t.hasGoal = true;
       }
       t.side = side as 1 | -1;
-      if (!t.saidFlank && b.seeing) {
+      // Called when he sets off round, and again when he will not take the spot a friend died on ("go around him").
+      if ((!t.saidFlank && b.seeing) || avoided) {
         t.saidFlank = true;
         this.tac.host.say(s, 'flank');
       }
