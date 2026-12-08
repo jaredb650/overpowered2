@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../enemies/Enemy';
 import { GEAR_HEAVY } from '../../enemies/commander/props';
+import { ELITE_RANK } from '../../enemies/outpost/elite/plan';
 import { RANKS, RANK_ORDER } from '../../enemies/outpost/rank';
 import { enlist, Soldier } from '../../enemies/outpost/soldier';
 import type { WorldEvent } from '../worldProtocol';
@@ -348,6 +349,22 @@ describe('soldier identity', () => {
     // Told again (his gear changed): his rank is already the host's.
     guest.take({ t: 'who', list: [[7, 4, 22, 45, RANK_ORDER.indexOf('elite'), 1, 5, 7, 'Bravo', 1]] });
     expect(rerank).toHaveBeenLastCalledWith(e, RANKS.elite.toughness, RANKS.elite.toughness);
+  });
+
+  it('a guest keeps an Elite\'s own sheet, so his copy\'s plates and limbs are not cut to a garrison Lt\'s', () => {
+    const guest = side(false);
+    const rerank = vi.fn();
+    Object.assign(guest.w.manager, { rerankReplica: rerank });
+    void new Identity(guest.w as unknown as WorldContext, guest.replicas as unknown as Replicas);
+    const e = guest.copy(7, 0);
+    const s = soldier(e, 11, 'Zulu', false);
+    // As `EliteTroops.enlist` leaves a guest's copy.
+    s.elite = { id: 'elite_trooper' } as unknown as Soldier['elite'];
+    s.rank = 'elite';
+    s.rankDef = ELITE_RANK;
+    guest.take({ t: 'who', list: [[7, 4, 22, 45, RANK_ORDER.indexOf('elite'), 1, 5, 7, 'Bravo', 0]] });
+    expect(s.rankDef).toBe(ELITE_RANK);
+    expect(rerank).toHaveBeenLastCalledWith(e, ELITE_RANK.toughness, ELITE_RANK.toughness);
   });
 
   it('the host says what each man wears, says it again when that changes, and a guest dresses its copy by the host\'s word', () => {

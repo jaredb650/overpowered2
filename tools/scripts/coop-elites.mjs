@@ -154,6 +154,16 @@ export default async function (host, { outDir, sleep }) {
       check(live.length >= 5 && live.every(u => g[u]?.id === h[u].id && g[u].archetype === h[u].archetype && g[u].shield === h[u].shield),
         'The guest has the same Elites, in their own bodies, the shield bearer with his shield', { host: h, guest: g });
       check(Object.values(g).some(m => m.id === 'elite_riot' && m.shield && m.wings), 'The guest\'s Bulwark carries the wide shield with its wings', g);
+      // A guest guesses its own hits against these numbers, so a copy's must be the host's man's (the host's word on his rank
+      // came after the copy was made, and once cut every copy's plates and limbs to 74 %).
+      const bodies = page => page.evaluate(() => Object.fromEntries(window.__op2.ctx.enemies.alive.filter(e => e.id.startsWith('elite_')).map(e => [e.uid, {
+        id: e.id, max: Math.round(e.maxHealth), armor: Math.round(e.armor), plates: e.plates.map(p => Math.round(p.hp)),
+        limbs: [...e.limbHp].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}:${Math.round(v)}`),
+      }])));
+      const [hb, gb] = [await bodies(host), await bodies(guest)];
+      const off = Object.keys(hb).filter(u => gb[u] && JSON.stringify(hb[u]) !== JSON.stringify(gb[u]));
+      check(Object.keys(hb).length > 0 && off.length === 0, `Every guest copy has the host man's plates, armour and limb strength (${Object.keys(hb).length - off.length} of ${Object.keys(hb).length})`,
+        off.slice(0, 3).map(u => ({ host: hb[u], guest: gb[u] })));
       // A camera that sees the most of the team as it stands now: walls everywhere, so it is searched for.
       await Promise.all(pages.map(p => p.evaluate(() => window.__op2.ctx.hud.commander?.skip?.())));
       await sleep(900);

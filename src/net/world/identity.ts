@@ -7,6 +7,7 @@
 import type { Commander } from '../../enemies/commander';
 import type { Enemy } from '../../enemies/Enemy';
 import { NAME_LIST } from '../../enemies/outpost/chatter/names';
+import { ELITE_RANK } from '../../enemies/outpost/elite/plan';
 import { RANKS, RANK_ORDER } from '../../enemies/outpost/rank';
 import { soldierOf } from '../../enemies/outpost/soldier';
 import type { WorldContext, WorldModule } from './context';
@@ -95,8 +96,10 @@ export class Identity implements WorldModule {
         s.bravado = (bits & 4) !== 0;
         const was = s.rankDef?.toughness ?? 1;
         s.rank = RANK_ORDER[rank]!;
-        s.rankDef = RANKS[s.rank];
-        // His limbs were fitted to this page's own roll of his rank (EnemyManager.rerankReplica).
+        // An Elite Trooper keeps his own sheet, as on the host: the garrison Lt's toughness would cut his copy's plates and
+        // limbs to 74 % of the host man's.
+        s.rankDef = s.elite ? ELITE_RANK : RANKS[s.rank];
+        // Plates he was born with were fitted to this page's own roll of his rank (EnemyManager.rerankReplica).
         (this.w.manager as { rerankReplica?(enemy: Enemy, was: number, now: number): void }).rerankReplica?.(enemy, was, s.rankDef.toughness);
         s.seat = seat;
         s.voice = voice;
