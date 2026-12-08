@@ -63,6 +63,8 @@ export const FORM = {
   medicBack: 3,
   /** How often a team thinks, and how often a man re-checks whether he can walk straight to his place. */
   think: 0.2,
+  /** Most nav nodes one of their route searches may open (the soldiers' own is 7000): a hopeless search stays cheap. */
+  routeBudget: 3500,
   walkCheck: 0.25,
   reroute: 0.9,
 } as const;
@@ -121,6 +123,9 @@ export const VIP = {
   ring: 2.6,
   /** A rusher this close to him is met. */
   intercept: 9,
+  /** A shield team that is not the Escort steps in only while he is this close to the VIP, and goes back past the second. */
+  borrowAt: 14,
+  borrowUntil: 22,
   every: 1,
 } as const;
 

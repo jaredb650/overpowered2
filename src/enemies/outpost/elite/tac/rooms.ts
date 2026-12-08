@@ -105,7 +105,7 @@ function secondDoor(ai: TeamAI, b: TeamBrain, from: THREE.Vector3): PrecomputedE
   if (!best) return null;
   const reach = ENTRY.secondReach + (tac.has('camp') ? 14 : 0);
   const route = ai.men[0]!.elite!.tactics.route;
-  const ok = o.routes.find(from, best.outsidePoint, route, null) && route.length <= reach;
+  const ok = o.routes.find(from, best.outsidePoint, route, null, FORM.routeBudget) && route.length <= reach;
   route.clear();
   return ok ? best : null;
 }

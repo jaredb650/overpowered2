@@ -180,6 +180,8 @@ export class Habits {
 
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
+const _a = new THREE.Vector3();
+const _b = new THREE.Vector3();
 
 /** Smoke thrown over a long lane, and nobody runs it in a straight line. */
 export function sniperTricks(tac: Tac, b: TeamBrain, men: readonly Soldier[], dist: number, now: number): void {
@@ -313,6 +315,7 @@ const GRAVITY = 22;
 export class GrenadeDrill {
   private readonly frags = makeFrags();
   private saidAt = -99;
+  private readonly shot = { flight: 1 };
 
   constructor(private readonly tac: Tac) {}
 
@@ -373,21 +376,44 @@ export class GrenadeDrill {
     }
   }
 
+  /** A way back to him: the flat throw if it clears everything, else a higher lob. False: nothing gets there. */
+  private arc(from: THREE.Vector3, to: THREE.Vector3, out: { flight: number }): boolean {
+    const reach = Math.hypot(to.x - from.x, to.z - from.z);
+    const flat = Math.min(1.4, Math.max(0.5, reach / 14));
+    for (let k = 0; k < 4; k++) {
+      const flight = flat + k * 0.3;
+      const vy = (to.y - from.y) / flight + 0.5 * GRAVITY * flight;
+      let clear = true;
+      _a.copy(from);
+      for (let i = 1; i <= 8 && clear; i++) {
+        const t = (flight * i) / 8;
+        _b.set(from.x + (to.x - from.x) * (i / 8), from.y + vy * t - 0.5 * GRAVITY * t * t, from.z + (to.z - from.z) * (i / 8));
+        clear = this.tac.clearLine(_a, _b);
+        _a.copy(_b);
+      }
+      if (!clear) continue;
+      out.flight = flight;
+      return true;
+    }
+    return false;
+  }
+
   private throwBack(s: Soldier, frag: Frag, now: number): boolean {
     const tac = this.tac;
     const w = tac.w;
+    muzzleOf(s.e, _p);
+    _p.y += 0.2;
+    _q.copy(w.player.position);
+    _q.y += 0.2;
+    if (!this.arc(_p, _q, this.shot)) return false;
     const fuse = w.ctx.combat.takePlayerGrenade?.(frag.position, 0.6) ?? -1;
     if (fuse < 0) return false;
     s.elite!.tactics.threwBackAt = now;
     s.e.char.anim.play('throw', 1.3);
-    muzzleOf(s.e, _p);
-    _p.y += 0.2;
-    _q.copy(w.player.position);
-    const reach = Math.hypot(_q.x - _p.x, _q.z - _p.z);
-    const flight = Math.min(1.4, Math.max(0.5, reach / 14));
-    const left = Math.max(0.85, fuse - 0.1);
-    const vx = (_q.x - _p.x) / flight, vz = (_q.z - _p.z) / flight;
-    _q.set(vx, (_q.y - _p.y) / flight + 0.5 * GRAVITY * flight, vz);
+    const flight = this.shot.flight;
+    // It arrives before it goes off, so the player has the usual warning (and can send it back again).
+    const left = Math.max(flight + 0.45, fuse - 0.1);
+    _q.set((_q.x - _p.x) / flight, (_q.y - _p.y) / flight + 0.5 * GRAVITY * flight, (_q.z - _p.z) / flight);
     w.ctx.combat.spawnProjectile({
       origin: _p, velocity: _q, kind: 'grenade', team: 'enemy', damage: 0, source: 'frag', gravity: -GRAVITY, fuse: left, lifetime: left + 1,
       trail: 'none', shooter: s.e, thrower: s.e.uid, explosion: { radius: 6.5, damage: 62 * s.e.damageMul, kind: 'grenade', selfDamage: 1 },

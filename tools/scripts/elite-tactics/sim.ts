@@ -57,6 +57,8 @@ export interface SimResult {
   entries: number;
   inRoom: number;
   thinkMs: number;
+  /** 99th percentile of a frame's cost (module and formation behaviour), and the worst frame. */
+  p99Ms: number;
   maxThinkMs: number;
   elites: number;
   stats: Record<string, number>;
@@ -257,6 +259,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
 
     // Cost of the module: its update, and the formation behaviour's think and frame.
     let spent = 0, worst = 0, frameSpent = 0;
+    const costs: number[] = [];
     const module = outpost.elite.modules[1] as any;
     const update = module.update.bind(module);
     module.update = (dt: number, t: number) => {
@@ -279,7 +282,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
     const handle: SimHandle = { ctx, outpost, manager, player, tac: debug.tac, habits: debug.habits, rounds };
     const result: SimResult = {
       map: opts.map, scenario: opts.scenario, seed: opts.seed, shelterSamples: 0, shelterGood: 0, shelterDist: 0, contacts: 0, fanned: 0,
-      rounds: 0, friendly: 0, stuck: 0, conga: 0, entries: 0, inRoom: 0, thinkMs: 0, maxThinkMs: 0, elites: outpost.elite.soldiers.length,
+      rounds: 0, friendly: 0, stuck: 0, conga: 0, entries: 0, inRoom: 0, thinkMs: 0, p99Ms: 0, maxThinkMs: 0, elites: outpost.elite.soldiers.length,
       stats: {}, nan: 0,
     };
     const route = new Route();
@@ -337,7 +340,10 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
       frameSpent = 0;
       manager.update();
       spent += frameSpent;
-      if (frameSpent > worst && f > 30) worst = frameSpent;
+      if (f > 30) {
+        costs.push(frameSpent);
+        if (frameSpent > worst) worst = frameSpent;
+      }
       // Enemy grenades fall, then go off (a flash too).
       for (let i = pending.length - 1; i >= 0; i--) {
         const g = pending[i]!;
@@ -455,6 +461,8 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
     }
     result.thinkMs = spent / frames;
     result.maxThinkMs = worst;
+    costs.sort((a, b) => a - b);
+    result.p99Ms = costs[Math.floor(costs.length * 0.99)] ?? 0;
     result.stats = { ...debug.tac.stats };
     result.entries = debug.tac.stats.entries;
     return result;
@@ -472,5 +480,5 @@ export function line(r: SimResult): string {
   const pct = (a: number, b: number) => (b === 0 ? '-' : `${Math.round((a / b) * 100)}%`);
   return `${r.map.padEnd(9)} ${r.scenario.padEnd(5)} s${r.seed} men ${r.elites} | shelter ${pct(r.shelterGood, r.shelterSamples)} (${r.shelterSamples}, avg ${(r.shelterDist / Math.max(1, r.shelterSamples)).toFixed(2)} m)`
     + ` | fan ${r.fanned}/${r.contacts} | rounds ${r.rounds} friendly ${r.friendly} | stuck ${r.stuck} deadlock ${r.stats.deadlocks} | conga ${r.conga.toFixed(2)}`
-    + ` | think ${r.thinkMs.toFixed(3)} ms (max ${r.maxThinkMs.toFixed(2)}) | entries ${r.entries} inRoom ${r.inRoom} | nan ${r.nan}`;
+    + ` | think ${r.thinkMs.toFixed(3)} ms (p99 ${r.p99Ms.toFixed(2)}, max ${r.maxThinkMs.toFixed(2)}) | entries ${r.entries} inRoom ${r.inRoom} | nan ${r.nan}`;
 }

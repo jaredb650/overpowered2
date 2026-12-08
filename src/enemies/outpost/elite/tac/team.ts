@@ -384,22 +384,29 @@ export class TeamAI {
       }
       t.flared = true;
     }
-    // In on him: a point round him on his side of the team's line.
+    // In on him: a point round him on his side of the team's line, as wide as the walls allow.
     const ux = ap.x - b.threat.x, uz = ap.z - b.threat.z;
     const ul = Math.hypot(ux, uz) || 1;
-    const angle = (t.index >= 2 ? FORM.fanAngleThird : FORM.fanAngle) * DEG * t.side;
-    turnBy(ux / ul, uz / ul, angle, _turned);
-    let x = b.threat.x + _turned.x * FORM.fanRange, z = b.threat.z + _turned.z * FORM.fanRange;
-    // Not so far ahead that the shield is out of the fight behind him.
-    const out = Math.hypot(x - ap.x, z - ap.z);
-    if (out > FORM.fanLeash) {
-      x = ap.x + ((x - ap.x) / out) * FORM.fanLeash;
-      z = ap.z + ((z - ap.z) / out) * FORM.fanLeash;
-    }
-    if (!goTo(tac, s, x, b.threat.y, z, 2.5)) {
-      t.goal.copy(b.threat);
+    const wideAngle = (t.index >= 2 ? FORM.fanAngleThird : FORM.fanAngle) * DEG * t.side;
+    _chest.set(b.threat.x, b.threat.y + 1.1, b.threat.z);
+    for (let k = 0; k < 3; k++) {
+      turnBy(ux / ul, uz / ul, wideAngle * (1 - k * 0.33), _turned);
+      let x = b.threat.x + _turned.x * FORM.fanRange, z = b.threat.z + _turned.z * FORM.fanRange;
+      // Not so far ahead that the shield is out of the fight behind him.
+      const out = Math.hypot(x - ap.x, z - ap.z);
+      if (out > FORM.fanLeash) {
+        x = ap.x + ((x - ap.x) / out) * FORM.fanLeash;
+        z = ap.z + ((z - ap.z) / out) * FORM.fanLeash;
+      }
+      _p.set(x, b.threat.y, z);
+      // Never a spot with a wall between it and him: that is another room, not a flank.
+      if (!tac.snap(_p, 1.5) || !tac.clearLine(_chest, _q.set(_p.x, _p.y + 1.1, _p.z))) continue;
+      t.goal.copy(_p);
       t.hasGoal = true;
+      return;
     }
+    t.goal.copy(b.threat);
+    t.hasGoal = true;
   }
 
   /** Hang back and to a side, braced, and shoot past the shield: never through a friend. */
@@ -567,7 +574,7 @@ export class TeamAI {
     _want.spacing = 3;
     const spot = goCover(tac, s, b.threat, _want);
     // Another floor only counts if there is a way up to it.
-    if (spot && Math.abs(spot.position.y - s.e.position.y) > 1.2 && !tac.o.routes.find(s.e.position, spot.position, t.route, null)) {
+    if (spot && Math.abs(spot.position.y - s.e.position.y) > 1.2 && !tac.o.routes.find(s.e.position, spot.position, t.route, null, FORM.routeBudget)) {
       leaveSpot(s);
       t.hasGoal = false;
     }
@@ -725,7 +732,7 @@ export class TeamAI {
           taken |= 1 << best;
           const ex = exits[best]!;
           _q.copy(ex.outsidePoint);
-          if (tac.o.routes.find(s.e.position, _q, t.route, null) && t.route.length < 45) {
+          if (tac.o.routes.find(s.e.position, _q, t.route, null, FORM.routeBudget) && t.route.length < 45) {
             leaveSpot(s);
             t.goal.copy(_q);
             t.hasGoal = placed = true;

@@ -69,12 +69,23 @@ export class Vips {
     if (leader && leader.fighting && !leader.elite) list.push(this.soldierVip(leader, 'leader'));
   }
 
-  /** Hands each VIP to one team (an escort first). */
+  /** Metres from the VIP to the player. */
+  private threat(vip: Vip): number {
+    vip.at(_v);
+    return this.tac.w.player.position.distanceTo(_v);
+  }
+
+  /** Hands each VIP to one team: an Escort Detail stays with him; a shield team only steps in while he is threatened. */
   update(brains: ReadonlyMap<number, TeamBrain>, now: number): void {
     if (now < this.at) return;
     this.at = now + VIP.every;
     this.gather();
-    for (const b of brains.values()) if (b.vip && (!b.vip.alive() || !this.list.includes(b.vip))) b.vip = null;
+    for (const b of brains.values()) {
+      if (!b.vip) continue;
+      const gone = !b.vip.alive() || !this.list.includes(b.vip);
+      // A borrowed shield goes back to its own fight once the danger has passed.
+      if (gone || (b.team.type !== 'escort' && (!b.shielded || this.threat(b.vip) > VIP.borrowUntil))) b.vip = null;
+    }
     for (const vip of this.list) {
       let held = false;
       for (const b of brains.values()) if (b.vip === vip) held = true;
@@ -85,8 +96,8 @@ export class Vips {
       for (const b of brains.values()) {
         if (b.vip && b.vip.kind === 'boss') continue;
         const escort = b.team.type === 'escort';
-        // The platoon leader gets the escort detail only; a boss or an officer may borrow a shield.
-        if (!escort && (vip.kind === 'leader' || !b.shielded)) continue;
+        // The platoon leader gets the escort detail only; a boss or an officer may borrow a shield while he is in danger.
+        if (!escort && (vip.kind === 'leader' || !b.shielded || this.threat(vip) > VIP.borrowAt)) continue;
         const anchor = b.anchor;
         if (!anchor || !anchor.fighting) continue;
         const d = anchor.e.position.distanceTo(_v);

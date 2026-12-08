@@ -90,7 +90,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
       avoid.y = e.position.y;
       avoid.now = now;
       avoid.hidden = t.kind === 'flank' || t.kind === 'hunt' || t.kind === 'perch';
-      if (!tac.o.routes.find(e.position, t.goal, r, avoid)) tac.o.routes.find(e.position, t.goal, r, null);
+      if (!tac.o.routes.find(e.position, t.goal, r, avoid, FORM.routeBudget)) tac.o.routes.find(e.position, t.goal, r, null);
       // A route starts at the nearest node, which can be on the far side of a ledge from him: skip what he can walk past.
       while (r.next < r.count - 1 && tac.clearWalk(e.position, _n.set(r.x[r.next + 1]!, r.y[r.next + 1]!, r.z[r.next + 1]!))) r.next++;
       if (r.count > 1 && tac.deaths.count(now) > 0 && !t.detoured) {
