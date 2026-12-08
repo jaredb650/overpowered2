@@ -50,7 +50,9 @@ export const ELITE_CARRY: Record<EliteId, CarryPose> = {
     // down until its foot is 4 cm off the floor.
     weapon: [-0.345, -0.062, 0.27], pitchShare: 0.55, runDrop: 0.01, runPitch: 0.03, bend: 0.03, steady: 0.25,
     poleR: [-1, -0.45, -0.25],
-    shield: { left: SHIELD.grip.left, y: SHIELD.grip.y, ahead: SHIELD.grip.ahead, over: 0.1, minY: SHIELD.grip.y - SHIELD.bottom + 0.04 },
+    // The wrist's place: the hand socket carries the handle 2 cm further in and 10 cm further out than the wrist, and the
+    // slab must stand where the game's hit surface is.
+    shield: { left: SHIELD.grip.left + 0.024, y: SHIELD.grip.y, ahead: SHIELD.grip.ahead - 0.099, over: 0.1, minY: SHIELD.grip.y - SHIELD.bottom + 0.04 },
     reload: { kind: 'pistol', at: [0, -0.08, 0.0] },
   },
   elite_flamer: {

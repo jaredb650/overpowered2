@@ -265,6 +265,24 @@ describe('the Elite arms', () => {
     expect(anim.reload(2)).toBe(false);
   });
 
+  it('stands the shield where the game puts its hit surface', () => {
+    const socket = metaOf('elite_riot').sockets.handL!;
+    const b = posed('elite_riot');
+    const rot = new THREE.Quaternion(...(socket.rot as [number, number, number, number]));
+    b.anim.setShield(rot);
+    b.run(1);
+    // The shield mesh hangs on the hand's socket at the body's scale; its `centre` socket is the middle of the face.
+    const hand = b.bones[B.handL]!;
+    const turn = hand.getWorldQuaternion(new THREE.Quaternion()).multiply(rot);
+    const held = new THREE.Vector3(...(socket.pos as [number, number, number])).applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()))
+      .add(hand.getWorldPosition(new THREE.Vector3()));
+    const face = new THREE.Vector3(...(metaOf('eliteShield').sockets.centre!.pos as [number, number, number]))
+      .multiplyScalar(ELITE_RIOT_SCALE).applyQuaternion(turn).add(held);
+    expect(face.x).toBeCloseTo(0, 1);
+    expect(face.y).toBeCloseTo((ELITE_SHIELD_WORLD.top + ELITE_SHIELD_WORLD.bottom) / 2, 1);
+    expect(face.z).toBeCloseTo(ELITE_SHIELD_WORLD.forward, 1);
+  });
+
   it('holds the Bulwark shield at one height while he walks, its foot never under the floor on a knee', () => {
     const b = posed('elite_riot');
     b.anim.setShield(new THREE.Quaternion());

@@ -366,8 +366,9 @@ const eliteShield: PropDef = {
   build(m) {
     const cx = -S.gripX, cy = -S.gripRise, cz = S.gripForward;
     const w = S.centreHalf, top = S.height / 2, bot = -S.height / 2;
-    const face = carbon(0.14, 0x0c0e12);
-    const rim: Mat = { ...gunmetal(0.1), wear: 0.22 };
+    // Matte to the bone: a big flat face with any shine throws the player's torch straight back and reads white.
+    const face: Mat = { ...carbon(0.14, 0x0a0b0e), rough: 0.93, metal: 0, wear: 0.12 };
+    const rim: Mat = { ...gunmetal(0.1), albedo: [0.11, 0.12, 0.14], rough: 0.68, metal: 0.3, wear: 0.16 };
     const T = S.thick;
     const P = S.port;
     // The slab, corners cut, the window let through it. Its back face sits on z = cz - T / 2.
@@ -433,8 +434,8 @@ const eliteShieldWing: PropDef = {
   build(m) {
     const top = S.height / 2 - 0.06, bot = -S.height / 2 + 0.04;
     const w = S.wingWidth;
-    const face = carbon(0.16, 0x0c0e12);
-    const rim: Mat = { ...gunmetal(0.1), wear: 0.22 };
+    const face: Mat = { ...carbon(0.16, 0x0a0b0e), rough: 0.93, metal: 0, wear: 0.12 };
+    const rim: Mat = { ...gunmetal(0.1), albedo: [0.11, 0.12, 0.14], rough: 0.68, metal: 0.3, wear: 0.16 };
     m.add(prism([[0.03, bot], [w - 0.12, bot], [w, bot + 0.16], [w, top - 0.2], [w - 0.17, top], [0.03, top - 0.02]], S.thick * 0.8, 0.012), face, 0);
     m.add(cbox([w - 0.028, (bot + top) / 2 - 0.03, 0.018], [0.022, (top - bot) / 2 - 0.18, 0.015], 0.008), rim, 0);
     m.add(cbox([w * 0.44, bot + 0.042, 0.018], [w * 0.38, 0.038, 0.018], 0.012), rim, 0);

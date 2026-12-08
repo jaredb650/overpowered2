@@ -4,8 +4,7 @@
 //   node tools/shot.mjs --port <yours> --url "/?map=range" --wait 0 --script tools/scripts/elite-gore.mjs --dpr 2 \
 //     --w 1440 --h 900 --timeout 400 --out tools/out/<you>/gore.png
 //
-// Until the game has Elite enemy ids of its own, each man is a Trooper dressed as one (characters/elite/dress.ts) with
-// the game's carrier and helmet plates fitted. ONLY=<scenario,...> runs some of them.
+// Each man is the game's own Elite enemy, with the plates the game fits him. ONLY=<scenario,...> runs some of them.
 import * as steady from './lib/steady.mjs';
 
 export const before = page => steady.install(page, { seed: 11 });
@@ -20,13 +19,11 @@ export default async function eliteGore(page, h0) {
   await page.addStyleTag({ content: '#hud, .hud, [class^="lab"], [class*=" lab"] { display: none !important; }' });
   await page.evaluate(async () => {
     const { ctx } = window.__op2;
-    window.dress = await import('/src/characters/elite/dress.ts');
     window.kit = await import('/src/characters/elite/kit.ts');
-    window.armour = await import('/src/enemies/wounds/armour.ts');
     window.__lab.settings.overlay = false;
     window.__lab.changed();
     ctx.viewmodel.root.visible = false;
-    await window.dress.preloadEliteModels(ctx);
+    await ctx.enemies.preloadElite();
     window.start = ctx.player.position.clone();
     window.startYaw = ctx.player.yaw;
     window.BONE = { chest: 2, head: 4, armL: 5, forearmL: 6, armR: 8, forearmR: 9, legL: 11, shinL: 12, legR: 14 };
@@ -40,14 +37,9 @@ export default async function eliteGore(page, h0) {
       const d = o.distance ?? 2.7;
       at.x += f.x * d;
       at.z += f.z * d;
-      const e = window.__lab.spawner.place('trooper', at, 'off');
+      const e = window.__lab.spawner.place(id, at, 'off');
       if (!e) return 'no body';
       window.e = e;
-      const parts = window.dress.dressElite(e, id, ctx);
-      window.parts = parts;
-      const plates = id === 'elite_riot' ? [window.armour.HELMET] : id === 'elite_warden' || id === 'elite_sniper' ? [window.armour.CARRIER] : [window.armour.CARRIER, window.armour.HELMET];
-      ctx.enemies.fitPlates(e, plates);
-      e.shield = id === 'elite_riot';
       e.yaw = Math.atan2(ctx.player.position.x - e.position.x, ctx.player.position.z - e.position.z) + (o.turn ?? 0);
       e.char.root.rotation.y = e.yaw;
       return e.char.archetype;
@@ -86,14 +78,14 @@ export default async function eliteGore(page, h0) {
     for (let i = 0; i < 12; i++) {
       const r = await hit('head', 'bullet', 14, 'smg');
       await frames(2);
-      if (r.plates[1] <= 0) { log(r); break; }
+      if (r.plates[1] <= 0 || !r.alive) { log(r); break; }
     }
     await frames(8);
     await h.shot('plates-1-helmet-off');
     for (let i = 0; i < 14; i++) {
       const r = await hit('chest', 'bullet', 14, 'smg');
       await frames(2);
-      if (r.plates[0] <= 0) { log(r); break; }
+      if (r.plates[0] <= 0 || !r.alive) { log(r); break; }
     }
     await frames(30);
     await h.shot('plates-2-carrier-off');

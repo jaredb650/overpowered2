@@ -32,8 +32,10 @@ Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), a
   from far out); `band` closes its runs (sdf.ts `strap` does not, and fins shoot out at every bend).
 - `tools/bake/archetypes/elites.ts`: the eleven bodies and the nine helmets (props, so they shoot off).
 - `tools/bake/eliteProps.ts`: weapons, the minigun's barrel cluster, the shield and its wing, the three back packs.
-- `src/characters/elite/`: `ids`, `dims` (shield sizes, shared with the baker), `carry` (hands per unit), `geometry`
-  (code-built plates and attachments), `kit` (fitted by the library to every body), `dress` (what the game calls).
+- `src/characters/elite/`: `ids`, `dims` (shield sizes, from the plan's hit surface), `carry` (hands per unit),
+  `geometry` (code-built plates and attachments), `kit` (fitted by the library to every body, so a Lab body, a guest's
+  replica and a sandbox all show the whole unit).
+- `src/enemies/outpost/elite/dress.ts`: what the game calls.
 
 Re-bake: `npx tsx tools/bake/bake.ts elite_trooper ... eliteHelmetTrooper ...` (names in `--list`). Elite bodies write their
 normal atlas at 704 texels beside a 1024 colour atlas.
@@ -44,7 +46,7 @@ normal atlas at 704 texels beside a 1024 colour atlas.
 Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet, pack, carrier,
 red lines), the belt one instanced draw.
 
-## What the game calls (`characters/elite/dress.ts`)
+## What the game calls (`enemies/outpost/elite/dress.ts`)
 
 | Call | What it does |
 |---|---|
@@ -55,12 +57,13 @@ red lines), the belt one instanced draw.
 | `setEliteShieldCant(enemy, rad)` | Turns the shield edge-on |
 | `reloadElite(enemy, seconds)` | The reload by hand (a Lab body) |
 
-`spinner` turns about its local Z. `wings` are `[left, right]`, about local Y: `+angle` and `-angle`, `cant` (30 degrees)
-spread, 0.53 pi folded.
+`spinner` turns about its local Z (26 rad/s at full: faster and six barrels look to run backwards at 60 frames a second).
+`wings` are `[left, right]`, about local Y: `+angle` and `-angle`, `cant` (30 degrees) spread, 0.53 pi folded. The game
+moves both (`body.ts`).
 
 ## The shield
 
-World size, matching the hit surface (`dims.ts` `ELITE_SHIELD_WORLD`): 2.2 m wide with the wings out, 1.2 m flat middle,
+World size, the hit surface's own (`plan.ts` `ELITE_SHIELD`, with the hold added in `dims.ts`): 2.2 m wide with the wings out, 1.2 m flat middle,
 from 0.42 to 1.92 m over his feet (shins show), face 0.52 m ahead, a firing window 0.24 to 0.52 m to his right at 1.12 to
 1.42 m, a lit viewing slit at his eyes. It is held in the body's own frame, so it does not swing with his stride; on a knee
 it comes down until its foot is 4 cm off the floor, and no posture takes that hand away.
@@ -87,6 +90,16 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 
 - `/?sandbox=elites` the line-up (`view=front|three|back`); `&only=<id>` one (`view=head|headthree|close`);
   `&demo=walk|walkfire|reload|hit|kneel|fold|death`, `&adapt=...`, `&helmets=off`, `&plates=off`.
-- `tools/scripts/elite-shots.mjs` (several views in one load), `tools/scripts/elite-gore.mjs` (plates, severing, ragdoll,
-  wounds, burn, adaptations on the Test Range).
+- `tools/scripts/elite-shots.mjs` (several views in one load); on the Test Range, `elite-live.mjs` (every unit spawned and
+  read back, the heavy and the Bulwark fighting) and `elite-gore.mjs` (plates, severing, ragdoll, wounds, burn,
+  adaptations).
 - `src/characters/elite/elite.test.ts`.
+
+## Known weak spots
+
+- Under the player's own torch at close range the black plate goes grey (every soldier goes pale there; a Trooper goes
+  white).
+- Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
+- Legs share one kit and read slimmer than the concept's.
+- The fire suit is a quilted mantle and wraps over the kit, not a change of the whole surface.
+- Not made: drag, extinguish, execute, kick, dive and vault animations.

@@ -215,7 +215,8 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     clock += dt;
     for (const f of flashes) f.visible = false;
     const walking = demo === 'walk' || demo === 'walkfire';
-    loco.speed = demo === 'run' ? 5 : walking ? 2.2 : 0;
+    // A heavy man's walk is shorter and slower than a rifleman's.
+    loco.speed = demo === 'run' ? 5 : walking ? (focus.rig.height > 2.2 || focus.archetype === 'elite_riot' ? 1.5 : 2.2) : 0;
     loco.aimPitch = demo === 'aim' ? Math.sin(clock * 1.7) * 0.28 : 0;
     loco.aimYaw = demo === 'aim' ? Math.sin(clock * 1.1) * 0.5 : 0;
     lines.visible = loco.speed > 0;
@@ -238,6 +239,12 @@ export default async function elites(params: URLSearchParams): Promise<void> {
         if (firing && spin >= 1 && clock >= shotAt) fire(c, i);
       } else if (firing && burst && clock >= shotAt) fire(c, i);
       if (demo === 'fold') poseEliteWings(c, clock % 3.2 < 1.6 ? Math.min(1, (clock % 3.2) / 0.35) : Math.max(0, 1 - ((clock % 3.2) - 1.6) / 0.35));
+      // The Bulwark's walk: he turns to show the carry from behind, folds his wings for a narrow way and spreads them again.
+      if (demo === 'walkfire' && c.archetype === 'elite_riot' && only) {
+        c.root.rotation.y = 0.35 + 2.35 * THREE.MathUtils.smoothstep(clock, 1.8, 4.4);
+        poseEliteWings(c, clock < 4.6 ? 0 : clock < 5.8 ? Math.min(1, (clock - 4.6) / 0.35) : Math.max(0, 1 - (clock - 5.8) / 0.35));
+      }
+      if (demo === 'walkfire' && c.archetype === 'elite_brute' && only) c.root.rotation.y = 0.75 + 0.75 * THREE.MathUtils.smoothstep(clock, 3.0, 5.0);
       if (demo === 'reload' && beat < 0) anim.reload?.(c.archetype === 'elite_lmg' ? 2.8 : c.archetype === 'elite_brute' ? 2.4 : 2.0);
       if (demo === 'hit' && Math.floor(clock / 0.7) !== beat) {
         const dir = new THREE.Vector3(Math.sin(beat * 2.1) * 0.4, 0, -1).normalize();
