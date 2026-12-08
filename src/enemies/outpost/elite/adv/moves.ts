@@ -71,6 +71,7 @@ interface Animated {
   endMove?(seconds?: number): void;
   syncMove?(t: number): void;
   resetFeet?(): void;
+  cancelReload?(): void;
   setPosture?(name: 'stand'): void;
   scriptPosture?(shape: Readonly<PostureShape>, rate?: number): void;
   play(action: 'stagger' | 'shoot', speed?: number): number;
@@ -169,6 +170,8 @@ export class Moves {
     e.reel.set(0, 0, 0);
     e.attackReadyAt = w.now + end;
     s.exposed = true;
+    // Whatever his hands were doing: a magazine must not ride along through the move.
+    animOf(e).cancelReload?.();
     animOf(e).playMove?.(clip, opts);
     setBehaviour(e, w, this.d.behaviour);
     w.ctx.events.emit('elite:advisorMove', { enemy: e, kind, mirror: m.mirror, from: m.from });

@@ -238,7 +238,7 @@ function fakeBody(uid: number, at: THREE.Vector3): Enemy {
   e.hasLos = true;
   const bones = Array.from({ length: 17 }, () => new THREE.Bone());
   const anim = {
-    playMove: vi.fn(), endMove: vi.fn(), syncMove: vi.fn(), resetFeet: vi.fn(), setPosture: vi.fn(), scriptPosture: vi.fn(), play: vi.fn(),
+    playMove: vi.fn(), endMove: vi.fn(), syncMove: vi.fn(), resetFeet: vi.fn(), setPosture: vi.fn(), scriptPosture: vi.fn(), play: vi.fn(), cancelReload: vi.fn(),
     onFootstep: null,
   };
   e.char = { anim, bones, severed: new Set(), archetype: 'elite_advisor', rig: { height: 2 } } as unknown as Enemy['char'];
