@@ -3874,3 +3874,25 @@ Restores directional spiky splatter for every violent impact, eliminates standal
 `Gore.severHanging(char, damage, intact)`: `sever` of the head, then a ball joint to the trunk on the side toward `intact`,
 with a drive that lays the head onto that shoulder (numbers in `HangTuning`; at most 4 at once). Freezes and wakes with its
 body. Used by the katana's face thrust (`docs/notes/executions.md`). Single player only: nothing is sent in co-op.
+
+## A head split in a Y (`gore/ysplit.ts`, 2026-12-08)
+
+`Gore.prepareHeadSplit(char, { seared })` builds it and returns a `HeadSplit`; nothing shows until `mount()`. Built once, in the
+pause before the cut.
+
+- **The halves** are his own head as it stands: the skin weighted to the head and neck, and every mesh on the head bone (the
+  helmet, its visor, armour plates bolted on), clipped at his middle plane. Each side has a face painted by `tissueAt` (skin,
+  fat, skull, brain and its folds, sinuses, teeth, tongue, the neck's bones and cord), capped at the top of the skull so a
+  crest or tall hood stays a shell. A stump closes the neck under them.
+- **They are drawn, not simulated.** The pair stands in for the head bone (`CharacterInstance.standIn`), so it rides him on
+  his feet, on his knees and as a ragdoll, and goes with the body to the pool (`YSplits.update` then frees its geometry and
+  shows the originals again). Whoever made it calls `open(left, right)`: each half is turned about its own upright so the cut
+  face looks to his front (36 degrees), then leaned out from a hinge at the throat (41 degrees). Sinews stretch between the
+  faces and part for good.
+- `throat(k)`: a gaping wound on the front of the neck bone before the cut, 0 to 1.
+- On mounting, gore stops the throat's pumping spray (`KatanaGore.quiet`) and the stab's artery (`SpurtField.stopOn`) and
+  starts the disarm's pour down his front.
+- Seared (the energy blade): burnt-dark faces with a thin hot edge (`glow`), no sinews, no blood.
+
+Used by the katana's Y-split (`docs/notes/executions.md`). Single player only: nothing is sent in co-op. Machines and heads
+already gone get none. At most 12 kept.

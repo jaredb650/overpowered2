@@ -2215,3 +2215,50 @@ nearly all of it in the shared blood shake's flick as the core levels the look; 
 and no tilt of the blade clears it (the owner to say whether this scene should skip them; they are allowed until then). The
 thrust and the cut are 3 to 6 frames each at 60 a second. The long neck spurt is gore's own stump artery. Tests:
 `scenes/katanaFace.test.ts`, `gore/hang.test.ts`.
+
+## The throat pierce and upward Y-split (`scenes/katanaYSplit.ts`, 2026-12-08)
+
+The owner's spec, word for word: "Piercing stab straight into the throat. Brief pause as the throat opens up and starts
+bleeding (similar to the disarm animation). Twist the blade upward and slash straight up out through the top of the head,
+splitting it open in a Y so it peels apart like a banana. Player steps back; the enemy drops to their knees, then ragdolls and
+keels over." Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only, `stand` and `kneel` (a surrendered man
+is the commonest target of F; on him "drops to their knees" is a sag where he already is), any whole head, 1.99 s. Brutes too,
+by the standing rule.
+
+**Times.** Shown 0.14 (any sooner and the player's own katana is still on screen) · load 0.14 to 0.30, still to 0.36 · thrust
+0.36 to 0.45, fatal 0.376 · the pause 0.45 to 0.80: the throat gapes from 0.50, a gash and the disarm's pulsing spray, a
+second squirt at 0.70 · twist 0.80 to 0.90 · **stroke 0.90 to 1.02**, the head parts at 0.93 · blade carried off right
+1.04 to 1.12 · step back 1.06 to 1.40 · knees give 1.20, land 1.40 · blood shake 1.34 to 1.99 · limp 1.62 (the ragdoll) ·
+free 1.99 · the halves stay the scene's to 2.89 (`tail`).
+
+**How it is made.**
+
+- The blade is placed from his throat: one line into it, rising 12 degrees. Only depth and roll are timed. It goes 43 cm past
+  the front of the neck, with a 20 cm lunge, so the arms extend 24 cm on screen.
+- **Grips.** In with the edge to the player's right (right hand turned on the hilt, left on `gripLturn`); in the twist the
+  right hand rolls round to the plain grip and the edge comes straight up. The hold of the rising split from there on.
+- **The stroke** is a lift of the hands (40 cm on a Trooper, 15 cm back toward the player) with the point swinging from 12 to
+  44 degrees above level, on one smoothstep: all in his middle plane, so nothing drifts sideways and the edge leads.
+- **Taller men** (`TALL`, fitted from his throat's height as the blade is loaded): the thrust rises up to 28 degrees and the
+  stroke lifts less, so the hands never go high enough to show the cut end of a sleeve.
+- **After the stroke** the blade is carried off to the right (the shortest turn, no roll) so nothing is between the eye and
+  him. The look is left tipped down at the end: the core eases its aim level after the kill, and the fall would be lost.
+- **The halves** (`gore/ysplit.ts`, `SceneApi.headSplit`) are his own head and what he wears on it, cut down his middle: see
+  `gore.md`. The scene opens them on `peel` (a slit at the cut, half open at 0.17 s, full by 0.3, a little over and back), bobs
+  them as the knees land, and folds a half back only if it would go into the floor.
+
+**Chosen by the builder, not given by the owner.** Edge sideways going in (so the twist is a quarter turn); the gaping wound
+at the throat; the pumping stops when the head parts (it drew long red cables from between the halves); the step back (65 cm
+from the end of the lunge); he keels to his left; the energy blade gives seared faces with a hot edge and no blood, and
+burns him away at the ragdoll as every energy katana kill does.
+
+**Measured** (Trooper, live, standing / kneeling): arm check clean on both; wrists L 26 / 28, R 37 / 39 degrees (any frame);
+stroke's edge lead 14.0, thrust's point 2.2 (limit 15); blade roll outside turns 2.3 / 2.4; never still 0.03 s; point to
+throat at contact 1.4 cm; nearest the camera 0.94 / 0.89 m; one kill, no damage; no sleeve end on Trooper, Brute, Warden,
+Riot, Sniper; walls: nothing through.
+
+**Known.** The stroke itself is behind the player's own hands (two hands going straight up through the middle of the view):
+the split is seen from 1.07 s as they clear. On a Brute or Warden the hands cover much of the throat in the stab. A man
+behind a riot shield stands still for 0.19 s as the scene begins (every katana scene's does: the face thrust 0.22). The kneeling
+body ends soaked red all over, as the disarm's does. He falls forward and to his side more than purely sideways, and ends
+partly behind the player's sheathed katana. Tests: `scenes/katanaYSplit.test.ts`, `gore/ysplit.test.ts`.
