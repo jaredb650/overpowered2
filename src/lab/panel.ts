@@ -9,6 +9,7 @@ import { ON_RANGE, type ReactSwitch } from '../core/devflags';
 import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { ENEMIES } from '../enemies/data';
 import { ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteTeamId } from '../enemies/outpost/elite/plan';
+import { SURVIVAL_TESTS, type SurvivalTest } from '../enemies/outpost/elite/survivalLab';
 import { CALLIN_ORDER, CALLINS, EFFECTS, POWERUPS, implantLabel } from '../progression/data';
 import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
 import { inPlay } from '../weapons/families';
@@ -103,6 +104,8 @@ export interface PanelActions {
   optic(): void;
   /** Spawns a whole Elite team at the crosshair. */
   eliteTeam(type: EliteTeamId): void;
+  /** One Elite survival behaviour set up on demand (enemies/outpost/elite/survivalLab.ts). */
+  eliteSurvival(test: SurvivalTest): void;
   /** Spawns an Overtime Flame Trooper at the crosshair. */
   flameTrooper(): void;
   /** Spawns an Overtime Morale Officer at the crosshair. */
@@ -380,7 +383,9 @@ export class LabPanel {
     }
     const teams = el('div', 'lab-grid wide');
     for (const id of ELITE_TEAM_IDS) this.button(teams, ELITE_TEAMS[id].lab, () => this.on.eliteTeam(id), `${ELITE_TEAMS[id].name}: ${ELITE_TEAMS[id].does}.`);
-    this.el.append(units, teams);
+    const survival = el('div', 'lab-grid wide');
+    for (const t of SURVIVAL_TESTS) this.button(survival, t.label, () => this.on.eliteSurvival(t.id), t.tip);
+    this.el.append(units, teams, el('h2', '', 'ELITE SURVIVAL TESTS'), survival);
   }
 
   private playerSection(): void {

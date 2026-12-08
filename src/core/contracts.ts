@@ -1047,6 +1047,8 @@ export interface FxSystem extends GameSystem {
    * within 1.2 m of the floor. Visual only; layered on top of `kickBurst`.
    */
   kneeBoom?(position: THREE.Vector3): void;
+  /** One frame of a fire extinguisher's jet from the nozzle to what it plays on (fx/recipes/foam.ts). */
+  foam?(from: THREE.Vector3, to: THREE.Vector3): void;
   /** The Mattock slug stopped by the world: a small artillery-style burst of dirt, grit, chunks and dust (fx/recipes/slugImpact.ts). */
   slugImpact(position: THREE.Vector3, normal: THREE.Vector3, surface: SurfaceKind, scale?: number): void;
   /** The AUGER's 20 mm shot stopped by the world: the slug's burst at 1.6 times with steel sparks, a pale ring and a short light (fx/recipes/augerImpact.ts). */

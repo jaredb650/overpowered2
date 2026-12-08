@@ -36,6 +36,15 @@ export interface MaimState {
 
 export type EntranceKind = 'none' | 'drop' | 'gate' | 'fly' | 'boss';
 
+/** A coated man against fire: shares of how fast it cooks him through, of each tick's damage and of a flame's own bite. */
+export interface BurnRules {
+  cook: number;
+  bite: number;
+  contact: number;
+  /** A burning neighbour brushing past can light him (false while his coating is sound). */
+  spread: boolean;
+}
+
 export class Enemy implements EnemyInstance {
   get machine(): boolean {
     return this.def.machine === true;
@@ -329,6 +338,10 @@ export class Enemy implements EnemyInstance {
   bossSegments?: readonly BossSegmentState[];
   /** An Elite's moving parts (outpost/elite/body.ts): barrels, shield wings. Null for everyone else. */
   eliteBody: EliteBody | null = null;
+  /** A fire coating (outpost/elite/survivalFire.ts): how fire treats him now. Null for everyone else. */
+  burnRules: BurnRules | null = null;
+  /** Share of a flash's daze he takes (shuttered visors, outpost/elite/survivalAdapt.ts). */
+  flashScale = 1;
 
   reset(): void {
     this.position.set(0, 0, 0);
@@ -437,5 +450,7 @@ export class Enemy implements EnemyInstance {
     this.displayName = undefined;
     this.bossSegments = undefined;
     this.eliteBody = null;
+    this.burnRules = null;
+    this.flashScale = 1;
   }
 }

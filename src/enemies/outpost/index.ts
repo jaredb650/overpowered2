@@ -54,6 +54,7 @@ import { CALLSIGNS, defaultDoctrine, fireRules, MAX_SQUAD, ROLE_OF, ROLES, type 
 import { DroppedWeapons } from './dropped';
 import { EliteSystem } from './elite';
 import { isEliteId } from './elite/plan';
+import { ELITE_DISCIPLINE } from './elite/survivalPlan';
 import { bestRuns, type FleeCandidate } from './flight';
 import './events';
 import { burnFear, Dread, DREAD_SPIKES, FEAR, moraleCeiling, moraleState, MONSTER_RANGE, PYRE_SECONDS, RECOVER_AFTER, recoverRate, WITNESS_RANGE } from './morale';
@@ -1998,6 +1999,13 @@ export class Outpost {
   private onKilled(k: KillEvent): void {
     const s = soldierOf(k.enemy);
     if (!s) return;
+    // An Elite executing a deserter (elite/survivalDiscipline.ts) is nobody's doing: no Dread, no fear of the player, no
+    // war crime to answer for.
+    if (k.damage.source === ELITE_DISCIPLINE) {
+      this.names.died(s);
+      this.adoptOrphans(s.squad, true);
+      return;
+    }
     if (this.overtimeActive && !this.guest()) this.platoon.onEnemyDamage(s, k.damage);
     const { dread, w } = this;
     if (this.stealthMode && !k.damage.vaporize) {
@@ -2193,7 +2201,8 @@ export class Outpost {
   }
 
   private canHelp(s: Soldier): boolean {
-    return s.fighting && !s.patient && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
+    // Elites rescue their own their own way (elite/survivalRescue.ts) and never run out for anybody else.
+    return !s.elite && s.fighting && !s.patient && s.state !== 'panicked' && s.e.maim.legs === 2 && s.injuries.condition !== 'mortal';
   }
 
   /** Nobody lets him go in alone. Which is how one man left alive brings a squad out of cover. Returns the first escort sent. */

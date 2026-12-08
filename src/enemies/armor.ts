@@ -44,6 +44,8 @@ export interface PlateSpec {
    * plate's mesh, seated where it was mounted, and the slab above is only the fallback.
    */
   worn?: string;
+  /** Bolted on over the others: a hit meets it before any other plate covering the same place. */
+  over?: boolean;
 }
 
 export interface Plate {

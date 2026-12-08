@@ -1054,7 +1054,7 @@ Rendered at load. x4 means four rendered variants behind one id.
 
 ### World
 
-`jump_pad_idle_loop`, `barrel_hiss_loop`, `fire_roar_loop`, `fire_crackle` x3, `crusher_slam`, `crusher_rise`, `electric_floor_loop`, `electric_zap` x3, `lava_loop`, `lava_burn`, `steam_burst`, `metal_groan` x3, `alarm_klaxon`, `amb_core`, `amb_foundry`, `amb_refinery`, `amb_scrapyard`, `amb_transit`, `amb_ring`. The `amb_*` beds run themselves.
+`jump_pad_idle_loop`, `barrel_hiss_loop`, `fire_roar_loop`, `fire_crackle` x3, `crusher_slam`, `crusher_rise`, `electric_floor_loop`, `electric_zap` x3, `lava_loop`, `lava_burn`, `steam_burst`, `elite_extinguisher` x2 (an Elite carrier's fire extinguisher, `docs/notes/elite-survival.md`), `metal_groan` x3, `alarm_klaxon`, `amb_core`, `amb_foundry`, `amb_refinery`, `amb_scrapyard`, `amb_transit`, `amb_ring`. The `amb_*` beds run themselves.
 
 ### Stealth (`synth/recipes/stealth.ts`)
 

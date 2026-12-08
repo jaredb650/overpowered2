@@ -35,10 +35,17 @@ export interface EliteBody {
   holdAim: boolean;
   /** The barrels' hum. */
   hum: LoopHandle | null;
+  /**
+   * A motion of the whole body over the animation, run by EnemyManager every frame after the animator has posed the bones
+   * (survivalStunts.ts: the roll). Null for none.
+   */
+  stunt: ((e: Enemy, dt: number, ctx: Ctx) => void) | null;
+  /** When the stunt began, `ctx.time.elapsed`. */
+  stuntAt: number;
 }
 
 export const eliteBody = (id: EliteId, rig: EliteRig): EliteBody => ({
-  id, rig, fold: 0, foldWant: 0, foldAt: 0, spin: 0, spinWant: 0, turned: 0, holdAim: false, hum: null,
+  id, rig, fold: 0, foldWant: 0, foldAt: 0, spin: 0, spinWant: 0, turned: 0, holdAim: false, hum: null, stunt: null, stuntAt: 0,
 });
 
 /** Barrel turns a second at full speed, and how fast they wind up and run down, per second. */
@@ -96,4 +103,5 @@ export function quietEliteBody(body: EliteBody | null): void {
   body.hum = null;
   body.spinWant = 0;
   body.holdAim = false;
+  body.stunt = null;
 }
