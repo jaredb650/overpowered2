@@ -51,8 +51,8 @@ export const tactics: EliteModuleFactory = host => {
 
   /** His last way out of a room: somebody watches it next time (an idea of this builder's). */
   const watchDoors = (): void => {
-    const graph = tac.o.platoon.graph;
-    if (!graph.built) return;
+    const graph = tac.o.platoon?.graph;
+    if (!graph?.built) return;
     const p = tac.w.player.position;
     const room = graph.roomAt(p);
     const id = room?.isIndoorRoom ? room.id : null;
@@ -133,6 +133,7 @@ export const tactics: EliteModuleFactory = host => {
         if (tac.brains.size > 0) tac.brains.clear();
         return;
       }
+      if (host.teams.length === 0 && tac.brains.size === 0) return;
       watchDoors();
       live.clear();
       for (const team of host.teams) {

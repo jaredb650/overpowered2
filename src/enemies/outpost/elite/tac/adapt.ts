@@ -258,14 +258,12 @@ function indoors(tac: Tac): readonly CoverSpot[] {
 /** His air support is overhead: everyone gets under a roof, apart. */
 export function hideOrders(tac: Tac, men: readonly Soldier[], now: number): void {
   const spots = indoors(tac);
-  let any = false;
   for (const s of men) {
     const t = s.elite!.tactics;
     t.face = 'threat';
     t.fire = 'free';
     t.urgency = 2;
     t.posture = 'crouch';
-    any = any || t.hasGoal;
     if (t.planAt > now && t.hasGoal) continue;
     t.planAt = tac.airUntil + 1;
     let best: CoverSpot | null = null;
@@ -295,7 +293,6 @@ export function hideOrders(tac: Tac, men: readonly Soldier[], now: number): void
       goTo(tac, s, s.e.position.x + rand(-6, 6), s.e.position.y, s.e.position.z + rand(-6, 6), 3);
     }
   }
-  if (!any) tac.stats.hides++;
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------

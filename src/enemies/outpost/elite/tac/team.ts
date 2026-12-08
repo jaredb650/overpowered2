@@ -213,6 +213,10 @@ export class TeamAI {
       this.say(b, 'cutOff');
     }
     if (phase === 'vip') this.say(b, 'vipEscort', true);
+    if (phase === 'hide') {
+      this.tac.stats.hides++;
+      for (const s of this.men) s.elite!.tactics.planAt = 0;
+    }
     if (phase === 'stack') {
       b.entryUntil = now + 14;
       b.door2 = null;
