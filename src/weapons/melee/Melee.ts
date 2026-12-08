@@ -146,6 +146,7 @@ export class Melee {
   private fireHeld = false;
   private fireHoldTime = 0;
   private fireHoldBack = false;
+  private fireHoldDir: SwordLoad = 'up';
   /** Katana explicit light tap buffered while a previous swing or Knee Flurry draw is finishing. */
   private bufferedTap: 'slash' | 'stab' | null = null;
   /** Active katana Heavy Load Stance direction & 0..1 charge ramp. */
@@ -421,6 +422,7 @@ export class Melee {
     this.fireHeld = false;
     this.fireHoldTime = 0;
     this.fireHoldBack = false;
+    this.fireHoldDir = 'up';
     this.bufferedTap = null;
     this.loadCharge = 0;
     this.aimHeld = false;
@@ -594,7 +596,7 @@ export class Melee {
    * Katana combat input & state machine:
    * - Explicit-tap LMB (< HOLD_THRESHOLD): 3-hit light slash chain (neutral/W/A/D) or 3-hit light stab chain (S held).
    *   Holding LMB NEVER auto-chains light slashes.
-   * - Held LMB (>= HOLD_THRESHOLD): enters directional Heavy Load Stance (live WASD direction switching, charge 0..1),
+   * - Held LMB (>= HOLD_THRESHOLD): enters directional Heavy Load Stance (direction locked at press/charge start, charge 0..1),
    *   releasing into heavyUp / heavyOverhead / heavyLeft / heavyRight / heavyThrust.
    * - Quick-tap RMB (< GUARD_HOLD_THRESHOLD): zero-lag quick perfect parry (no Instinct, no passive guard, `parryWhiff` on miss).
    * - Held RMB (>= GUARD_HOLD_THRESHOLD): Guard + Instinct mode (ordinary block + ricochet, LMB click-in-guard parry / Instinct).
@@ -666,6 +668,7 @@ export class Melee {
           this.fireHeld = false;
           this.fireHoldTime = 0;
           this.fireHoldBack = false;
+          this.fireHoldDir = 'up';
           this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
           this.aimHeld = aimDown;
           this.aimHoldTime = 0;
@@ -684,6 +687,7 @@ export class Melee {
             this.fireHeld = false;
             this.fireHoldTime = 0;
             this.fireHoldBack = false;
+            this.fireHoldDir = 'up';
             this.startGuard();
             break;
           }
@@ -702,6 +706,7 @@ export class Melee {
             this.fireHeld = true;
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
+            this.fireHoldDir = this.readLoadDir();
           }
         } else if (this.fireHeld) {
           if (!fireDown) {
@@ -709,15 +714,18 @@ export class Melee {
             this.fireHeld = false;
             this.fireHoldTime = 0;
             this.fireHoldBack = false;
+            this.fireHoldDir = 'up';
             if (useStab) this.startLightStab();
             else this.startLight();
           } else {
             this.fireHoldTime += dt;
             if (this.fireHoldTime >= HOLD_THRESHOLD) {
+              const dir = this.fireHoldDir;
               this.fireHeld = false;
               this.fireHoldTime = 0;
               this.fireHoldBack = false;
-              this.startLoad();
+              this.fireHoldDir = 'up';
+              this.startLoad(dir);
             }
           }
         }
@@ -742,11 +750,6 @@ export class Melee {
         }
         this.timer += dt;
         {
-          const nextDir = this.readLoadDir();
-          if (nextDir !== this.loadDir) {
-            this.loadDir = nextDir;
-            this.ctx.viewmodel.load?.(nextDir);
-          }
           const rate = (this.energy ? ENERGY.speed : 1) / HEAVY_CHARGE_SECONDS;
           this.loadCharge = Math.min(1, this.loadCharge + dt * rate);
           this.ctx.viewmodel.setCharge(this.loadCharge);
@@ -762,6 +765,7 @@ export class Melee {
             this.fireHeld = true;
             this.fireHoldTime = 0;
             this.fireHoldBack = backDown;
+            this.fireHoldDir = this.readLoadDir();
           }
         } else if (this.fireHeld) {
           if (!fireDown) {
@@ -772,6 +776,7 @@ export class Melee {
             this.fireHeld = false;
             this.fireHoldTime = 0;
             this.fireHoldBack = false;
+            this.fireHoldDir = 'up';
           } else {
             this.fireHoldTime += dt;
           }
@@ -804,10 +809,12 @@ export class Melee {
             if (tap === 'stab') this.startLightStab();
             else this.startLight();
           } else if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
+            const dir = this.fireHoldDir;
             this.fireHeld = false;
             this.fireHoldTime = 0;
             this.fireHoldBack = false;
-            this.startLoad();
+            this.fireHoldDir = 'up';
+            this.startLoad(dir);
           } else if (this.aimHeld && aimDown && this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
             this.aimHeld = false;
             this.aimHoldTime = 0;
@@ -832,6 +839,7 @@ export class Melee {
               this.fireHeld = true;
               this.fireHoldTime = 0;
               this.fireHoldBack = backDown;
+              this.fireHoldDir = this.readLoadDir();
             }
           }
         } else if (firePressed) {
@@ -1171,14 +1179,14 @@ export class Melee {
     return 'up';
   }
 
-  /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; clears any light combo/buffer and begins charge ramp. */
-  private startLoad(): void {
+  /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; locks `loadDir` to `dir`, clears any light combo/buffer and begins charge ramp. */
+  private startLoad(dir: SwordLoad): void {
     this.next = 0;
     this.stabNext = 0;
     this.combo = '';
     this.bufferedTap = null;
     this.special = null;
-    this.loadDir = this.readLoadDir();
+    this.loadDir = dir;
     this.loadCharge = 0;
     this.beginAttack('load', 0);
     this.ctx.viewmodel.load?.(this.loadDir);
@@ -2413,6 +2421,7 @@ export class Melee {
         this.fireHeld = false;
         this.fireHoldTime = 0;
         this.fireHoldBack = false;
+        this.fireHoldDir = 'up';
         this.bufferedTap = null;
         this.aimHeld = false;
         this.aimHoldTime = 0;
@@ -2443,6 +2452,7 @@ export class Melee {
         this.fireHeld = false;
         this.fireHoldTime = 0;
         this.fireHoldBack = false;
+        this.fireHoldDir = 'up';
         this.bufferedTap = null;
         this.aimHeld = false;
         this.aimHoldTime = 0;

@@ -44,9 +44,8 @@ import { kickThrowSpeed } from '../../enemies/damage';
 export * from './kickData';
 import {
   BACK_KICK, BOOST_KICK, DASH_KICK, DIVE_KICK, FLYING_KNEE, FLYING_SIDE_KICK, GROUND_KNEE, HOP_OVER, KICK, KICK_CONTACT,
-  KICK_HOLD_THRESHOLD, KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, LIGHT_KICK,
-  LIGHT_SIDE, ROUNDHOUSE, SLIDE_TACKLE, SPRING_OFF, STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin,
-  kickSpeedScale,
+  KICK_RULES, KICK_SOURCE_OF, LEDGE_KICK, LEG_CONTACT_MOVES, LEG_REACH, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, SPRING_OFF,
+  STOMP, TORNADO, VAULT_KICK, WALL_KICK, kickBodyRadius, kickLosMargin, kickSpeedScale,
 } from './kickData';
 import { arcCross, bootArcOf, type BootArc } from './kickArc';
 
@@ -273,11 +272,6 @@ export class Kick {
   // Ground knee and its early second press (3.14) ---------------------------------------------------------------------
   private kneeSince = 9;
 
-  // Standing grounded F tap vs hold (Neutral/W/A/D only; all aerial, parkour, stomp, sweep, dash & groundKnee stay instant).
-  private holdActive = false;
-  private holdTime = 0;
-  private holdSide: -1 | 0 | 1 = 0;
-
   // Boost kick (3.9) --------------------------------------------------------------------------------------------------
   private readonly boostDir = new THREE.Vector3();
   private readonly boostLook = new THREE.Vector3();
@@ -349,11 +343,6 @@ export class Kick {
     return this.mode !== null;
   }
 
-  /** True while tracking a standing grounded F press to decide light tap (< KICK_HOLD_THRESHOLD) vs heavy hold. */
-  get holding(): boolean {
-    return this.holdActive;
-  }
-
   /**
    * A kick is flying in and its boot has not landed (nor its live window closed): the player's body-check
    * (enemies/contact.ts) neither shoves nor floors the men it meets meanwhile. Flying in at 22 m/s, the body touched the man a
@@ -368,9 +357,9 @@ export class Kick {
     return this.mode;
   }
 
-  /** Free to kick: nothing running/holding and the cooldown over, or the early second press after a ground knee's hit (3.14). */
+  /** Free to kick: nothing running and the cooldown over, or the early second press after a ground knee's hit (3.14). */
   get canStart(): boolean {
-    return (!this.holdActive && this.mode === null && this.cooldownLeft <= 0) || this.followReady();
+    return (this.mode === null && this.cooldownLeft <= 0) || this.followReady();
   }
 
   /** Invoked when a single-player flying knee lands and starts its slow-mo beat. */
@@ -457,9 +446,6 @@ export class Kick {
       this.hopTarget = null;
       this.struck.length = 0;
     }
-    this.holdActive = false;
-    this.holdTime = 0;
-    this.holdSide = 0;
     this.ledgeWait = false;
     this.driving = false;
   }
@@ -488,9 +474,18 @@ export class Kick {
     for (const w of this.later) w.cue = null;
   }
 
-  /** Resets per-kick strike tracking and captures player speed/grounded state at launch. */
-  private prepareStrike(): number {
-    const p = this.ctx.player;
+  /** Selects and starts the kick for the player's state and keys (plan 1.3, top row wins). */
+  start(): KickMove | null {
+    const follow = this.followReady();
+    if (!this.canStart) return null;
+    const c = this.ctx;
+    const p = c.player;
+    // The early second press cuts the knee's recovery short.
+    if (this.mode !== null) this.cancel();
+    this.kneeSince = 9;
+    const flat = this.computeFlatForward();
+    const right = this.computeFlatRight(flat);
+
     this.timer = 0;
     this.landed = false;
     this.bounced = false;
@@ -519,21 +514,6 @@ export class Kick {
     this.carry = speed;
     this.scale = kickSpeedScale(speed);
     this.pressGrounded = p.grounded;
-    return speed;
-  }
-
-  /** Selects and starts the kick for the player's state and keys (plan 1.3, top row wins). */
-  start(): KickMove | null {
-    const follow = this.followReady();
-    if (!this.canStart) return null;
-    const c = this.ctx;
-    const p = c.player;
-    // The early second press cuts the knee's recovery short.
-    if (this.mode !== null) this.cancel();
-    this.kneeSince = 9;
-    const flat = this.computeFlatForward();
-    const right = this.computeFlatRight(flat);
-    const speed = this.prepareStrike();
 
     // Read movement intent (directional keys + velocity frame).
     const fwdIn = (c.input.isDown('forward') ? 1 : 0) - (c.input.isDown('back') ? 1 : 0);
@@ -583,7 +563,7 @@ export class Kick {
       if (this.beginBoostKick(flat)) return 'boostKick';
     }
 
-    // 8 to 11. In the air: strafing -> Tornado Kick; W -> Flying Side Kick; S -> Flying Knee; no key -> Dive Kick.
+    // 8 to 11. In the air: strafing -> Tornado Kick; W -> Flying Side Kick; S -> Flying Knee; no keys -> Dive Kick.
     //    W + A/D is a side kick unless the strafe is carrying you more sideways than forward (the tornado's own test).
     if (!p.grounded) {
       const wantTornado = sideIn !== 0 && (fwdIn <= 0 || Math.abs(latVel) > Math.max(2.0, fwdVel * 0.9));
@@ -605,72 +585,13 @@ export class Kick {
       const hop = this.findHopTarget(flat, HOP_OVER.reach);
       if (hop && this.beginHop(hop)) return 'hopOver';
     }
-    // 15. S: the ground knee (100% instant on F press).
+    // 15. A/D: the roundhouse. 16. S: the ground knee. 17. W or none: the Sparta kick.
+    if (wantRoundhouse) return this.beginRoundhouse(sideIn > 0 ? 1 : -1, flat, right);
     if (fwdIn < 0 && sideIn === 0) return this.beginGroundKnee(flat);
-    // Crouched (without A/D leg sweep or S ground knee): stays 100% instant on press (only standing grounded uses tap vs hold).
-    if (p.crouched) return this.beginSpartaKick(flat);
-
-    // 16. Standing grounded F (Neutral / W / A / D): tap (< KICK_HOLD_THRESHOLD) -> lightKick / lightSideL / lightSideR;
-    //     hold (>= KICK_HOLD_THRESHOLD) -> immediately fires Sparta kick / roundhouseL / roundhouseR (no chamber pose).
-    const side: -1 | 0 | 1 = wantRoundhouse ? (sideIn > 0 ? 1 : -1) : 0;
-    if (!c.input.isDown('melee')) {
-      // Single-frame synthetic tap (`pressed && !isDown`).
-      if (side !== 0) return this.beginLightSide(side, flat, right);
-      return this.beginLightKick(flat);
-    }
-    this.holdActive = true;
-    this.holdTime = 0;
-    this.holdSide = side;
-    return null;
-  }
-
-  /**
-   * Advances a pending standing grounded F hold:
-   * - Released before `KICK_HOLD_THRESHOLD`: immediately fires `lightKick` / `lightSideL` / `lightSideR`.
-   * - Held to `KICK_HOLD_THRESHOLD`: immediately fires heavy `kick` / `roundhouseL` / `roundhouseR` without waiting for release.
-   */
-  updateHold(dt: number): KickMove | null {
-    if (!this.holdActive) return null;
-    const c = this.ctx;
-    const p = c.player;
-    const flat = this.computeFlatForward();
-    const right = this.computeFlatRight(flat);
-    const fwdIn = (c.input.isDown('forward') ? 1 : 0) - (c.input.isDown('back') ? 1 : 0);
-    const sideIn = (c.input.isDown('right') ? 1 : 0) - (c.input.isDown('left') ? 1 : 0);
-    const fwdVel = p.velocity.x * flat.x + p.velocity.z * flat.z;
-    const latVel = p.velocity.x * right.x + p.velocity.z * right.z;
-    const wantSide = sideIn !== 0 && (fwdIn <= 0 || Math.abs(latVel) > Math.max(2.5, fwdVel * 1.1));
-
-    if (!c.input.isDown('melee')) {
-      const side: -1 | 0 | 1 = wantSide ? (sideIn > 0 ? 1 : -1) : (this.holdTime <= 0.04 ? this.holdSide : 0);
-      this.holdActive = false;
-      this.holdTime = 0;
-      this.holdSide = 0;
-      this.prepareStrike();
-      this.pressGrounded = true;
-      if (side !== 0) return this.beginLightSide(side, flat, right);
-      return this.beginLightKick(flat);
-    }
-
-    this.holdTime += dt;
-    if (this.holdTime >= KICK_HOLD_THRESHOLD) {
-      const side: -1 | 0 | 1 = wantSide ? (sideIn > 0 ? 1 : -1) : 0;
-      this.holdActive = false;
-      this.holdTime = 0;
-      this.holdSide = 0;
-      this.prepareStrike();
-      this.pressGrounded = true;
-      if (side !== 0) return this.beginRoundhouse(side, flat, right);
-      return this.beginSpartaKick(flat);
-    }
-    return null;
+    return this.beginSpartaKick(flat);
   }
 
   update(dt: number): void {
-    if (this.holdActive) {
-      this.updateHold(dt);
-      return;
-    }
     if (this.mode === null) return;
     // The ledge kick waits for the hips to reach the lip; its clock, legs and sound start then.
     if (this.ledgeWait) {
@@ -934,7 +855,7 @@ export class Kick {
     const flat = this.computeFlatForward();
     const right = this.computeFlatRight(flat);
     switch (move) {
-      case 'roundhouseL': case 'roundhouseR': case 'lightSideL': case 'lightSideR': case 'tornadoL': case 'tornadoR': case 'legSweepL': case 'legSweepR':
+      case 'roundhouseL': case 'roundhouseR': case 'tornadoL': case 'tornadoR': case 'legSweepL': case 'legSweepR':
         out.set(right.x * this.kickSide * 0.82 + flat.x * 0.18, 0, right.z * this.kickSide * 0.82 + flat.z * 0.18);
         break;
       case 'wallKickL': case 'wallKickR': case 'slideTackle': case 'dashKick': case 'vaultKick':
@@ -996,28 +917,6 @@ export class Kick {
     this.aimLegs(this.findAirborneAhead(KICK.reach, KICK.minDot, flat));
     this.cue('kick', 'start');
     return 'kick';
-  }
-
-  private beginLightKick(flat: THREE.Vector3): KickMove {
-    const c = this.ctx;
-    this.mode = 'lightKick';
-    this.duration = LIGHT_KICK.duration;
-    c.viewmodel.kick?.('lightKick', LIGHT_KICK.duration);
-    this.aimLegs(this.findAirborneAhead(LIGHT_KICK.reach, LIGHT_KICK.minDot, flat));
-    this.cue('lightKick', 'start');
-    return 'lightKick';
-  }
-
-  private beginLightSide(dir: 1 | -1, flat: THREE.Vector3, _right: THREE.Vector3): KickMove {
-    const c = this.ctx;
-    const move: KickMove = dir > 0 ? 'lightSideR' : 'lightSideL';
-    this.mode = move;
-    this.kickSide = dir;
-    this.duration = LIGHT_SIDE.duration;
-    c.viewmodel.kick?.(move, LIGHT_SIDE.duration);
-    this.aimLegs(this.findAirborneAhead(LIGHT_SIDE.reach, LIGHT_SIDE.minDot, flat));
-    this.cue(move, 'start');
-    return move;
   }
 
   /**
@@ -1852,8 +1751,6 @@ export class Kick {
         s.boneName = 'thighL';
         s.fallbackBone = HumanoidBone.thighL;
         break;
-      case 'lightKick': set(LIGHT_KICK, null); break;
-      case 'lightSideL': case 'lightSideR': set(LIGHT_SIDE, null); break;
       case 'roundhouseL': case 'roundhouseR': set(ROUNDHOUSE, null); break;
       case 'tornadoL': case 'tornadoR': set(TORNADO, 'TORNADO KICK'); s.vTol = 2.4; break;
       case 'wallKickL': case 'wallKickR': set(WALL_KICK, 'WALL KICK'); s.vTol = 2.6; break;
@@ -2180,10 +2077,9 @@ export class Kick {
       this.struck.push(e);
 
       // Compute move-specific launch direction.
-      if (move === 'roundhouseL' || move === 'roundhouseR' || move === 'lightSideL' || move === 'lightSideR'
-        || move === 'tornadoL' || move === 'tornadoR') {
-        // Whip/nudge enemies SIDEWAYS in the direction of your kick!
-        const sideW = move === 'tornadoL' || move === 'tornadoR' ? 0.85 : move === 'lightSideL' || move === 'lightSideR' ? 0.65 : 0.82;
+      if (move === 'roundhouseL' || move === 'roundhouseR' || move === 'tornadoL' || move === 'tornadoR') {
+        // Whip enemies strongly SIDEWAYS in the direction of your kick!
+        const sideW = move === 'tornadoL' || move === 'tornadoR' ? 0.85 : 0.82;
         const fwdW = 1 - sideW;
         this.strikeDir.set(
           right.x * this.kickSide * sideW + flat.x * fwdW,
@@ -2265,14 +2161,13 @@ export class Kick {
 
       const hitBone = this.boneIndex(e, spec.boneName, spec.fallbackBone);
       const flyingKnee = move === 'flyingKnee';
-      const lightKick = move === 'lightKick' || move === 'lightSideL' || move === 'lightSideR';
       const kneeFxTag = flyingKnee && prevHits === 0 && this.hitCount === 0 ? (c.fx.beginImpactCapture?.() ?? 0) : 0;
       try {
         const res = this.combat.strike(e, this.contact, this.normal, this.strikeDir, hitBone, spec.region, damage, o);
         this.hitCount++;
         if (res.killed) this.killCount++;
-        // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12). Light setup kicks stagger only.
-        if (!lightKick) this.flight.watch(e, move);
+        // The thrown man is watched in flight: a wall splats him, men in his way go down (3.11, 3.12).
+        this.flight.watch(e, move);
         // A really hard kick that reached him: the impact burst at the contact, along the throw, on every screen (kickBurst.ts).
         // The flying knee starts its slow-mo beat first so `kickBurst`'s air ring and `kneeBoom` both run on real time
         // while the world freezes at 0.01x on this very frame.
@@ -2283,7 +2178,7 @@ export class Kick {
             this.onFlyingKneeContact?.(e, this.strikeDir, thrown, kneeFxTag);
           }
         }
-        if (!lightKick && (!res.blocked || res.armour === 'broken')) {
+        if (!res.blocked || res.armour === 'broken') {
           const thrown = kickThrowSpeed(spec.source, force);
           if (kickBursts(move, thrown)) this.show.kickBurst(this.contact, this.strikeDir, thrown, flyingKnee);
         } else if (flyingKnee) {
@@ -2312,13 +2207,13 @@ export class Kick {
           const big = move === 'diveKick' || move === 'flyingSideKick' || move === 'tornadoL' || move === 'tornadoR'
             || move === 'boostKick' || move === 'dashKick' || move === 'vaultKick';
           const pitch = move === 'diveKick' || move === 'vaultKick' ? 0.86 : move === 'flyingSideKick' || move === 'boostKick' ? 0.8
-            : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : lightKick ? 1.16 : 1.0;
-          c.audio.play('kick_hit', { volume: big ? 1.15 : lightKick ? 0.78 : 1, pitch, pitchJitter: 0.04 });
+            : knee ? 0.94 : move === 'tornadoL' || move === 'tornadoR' ? 1.1 : 1.0;
+          c.audio.play('kick_hit', { volume: big ? 1.15 : 1, pitch, pitchJitter: 0.04 });
           // A low body thump under the kick: the side kick's heavier, the knee's a short punch into the ribs.
           if (move === 'flyingSideKick' || move === 'boostKick') {
             c.audio.play('stomp_impact', { position: this.contact, volume: move === 'boostKick' ? 0.7 : 0.5, pitch: 0.9, pitchJitter: 0.04 });
           } else if (knee) c.audio.play('hit_punch', { position: this.contact, volume: 0.9, pitch: 0.85, pitchJitter: 0.05 });
-          c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : lightKick ? 0.45 : 0.65);
+          c.fx.bloodHit(this.contact, this.strikeDir, res.killed ? 1.35 : 0.65);
         }
       } finally {
         if (kneeFxTag) c.fx.endImpactCapture?.(kneeFxTag);

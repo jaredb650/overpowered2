@@ -19,7 +19,7 @@ import type { KickFrame, KickOut, LegPose } from '../viewmodels/kicks/types';
 import { timesOf } from './kickData';
 
 /** The moves whose boot sweeps an arc and so strike each man on his own moment. */
-export const ARC_MOVES: readonly KickMove[] = ['legSweepL', 'legSweepR', 'lightSideL', 'lightSideR', 'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR'];
+export const ARC_MOVES: readonly KickMove[] = ['legSweepL', 'legSweepR', 'roundhouseL', 'roundhouseR', 'tornadoL', 'tornadoR'];
 
 /** Steps a second (one step is about 2 ms, an eighth of a frame at 60 fps). */
 export const ARC_RATE = 480;

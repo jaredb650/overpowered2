@@ -8,17 +8,16 @@
  */
 import * as THREE from 'three';
 import type { KickMove } from '../../../core/gameplay';
-import { KICK, LEG_SWEEP, LIGHT_KICK, LIGHT_SIDE, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
+import { KICK, LEG_SWEEP, ROUNDHOUSE, SLIDE_TACKLE, STOMP, timesOf } from '../../melee/kickData';
 import { LEG_REACH, SHIN, THIGH, along, clamp01, dipOf, kneeOf, lerp3, mix, setLeg } from './solve';
 import type { Cue, KickAnim, KickDef, KickDefs, KickFrame, KickOut } from './types';
 
 export type GroundMove =
   | 'kick' | 'groundKnee' | 'backKick' | 'roundhouseL' | 'roundhouseR' | 'slideTackle' | 'legSweepL' | 'legSweepR'
-  | 'hopOver' | 'stomp' | 'lightKick' | 'lightSideL' | 'lightSideR';
+  | 'hopOver' | 'stomp';
 
 const GROUND_DONE: readonly KickMove[] = [
   'groundKnee', 'kick', 'backKick', 'roundhouseL', 'roundhouseR', 'slideTackle', 'legSweepL', 'legSweepR', 'hopOver',
-  'lightKick', 'lightSideL', 'lightSideR',
 ];
 
 /**
@@ -142,41 +141,6 @@ export const POSES = {
     poleSweep: [0.0, 1.0, 0.0],
     toeCh: [0.10, 0.72, -0.68],
     toeShoot: [0.0, 1.0, 0.0],
-  },
-  /**
-   * Light front snap kick (the jab): right knee to the low right corner, sole snaps out along one line to belly height at
-   * low centre, stops dead, straight back. Lower target and 20 % shorter line than the Sparta kick.
-   */
-  lightKick: {
-    hipCh: [0.14, -0.46, -0.08],
-    hipOut: [0.12, -0.54, 0.12],
-    chamber: [0.10, -0.54, -0.38],
-    out: [0.03, -0.32, -0.95],
-    poleCh: [0.04, 0.44, -0.90],
-    poleOut: [0.18, 1.0, 0.18],
-    toeUp: [0, 0.70, -0.70],
-    toeSole: [0, 0.88, 0.47],
-  },
-  /**
-   * Light low side kick (v2): a low round kick on one plane tilted 5.5 deg, rising 4.5 deg along the boot's travel
-   * (y = -0.25 - 0.0802 (x - 0.04) - 0.0541 (z + 0.96)). Written for L (right leg, +X -> -X): up through the bottom right
-   * corner, level across low centre at hip height, to low left, then straight down. `ch`, `mid`, `imp` and `end` lie on
-   * that plane; the ankle is never above y = -0.225 and the knee passes UNDER the shin in the whip (`poleMid` y -0.5).
-   */
-  lightSide: {
-    hipCh: [0.13, -0.33, -0.20],
-    hipImp: [-0.14, -0.42, -0.12],
-    hipEnd: [-0.16, -0.48, -0.06],
-    hipStow: [-0.14, -0.62, 0.04],
-    ch: [0.40, -0.32, -0.20],
-    mid: [0.50, -0.297, -0.77],
-    imp: [0.04, -0.25, -0.96],
-    end: [-0.42, -0.225, -0.74],
-    stow: [-0.36, -0.92, -0.45],
-    poleCh: [0.30, 0.05, -0.90],
-    poleMid: [0.80, -0.50, -0.60],
-    poleImp: [0.90, 0.20, 0.40],
-    poleEnd: [-0.40, 0.80, -0.40],
   },
   /** Hop over a stunned or kneeling man (7.8): right boot plants on shoulder, pushes off, both knees tuck, open for landing. */
   hop: {
@@ -338,75 +302,6 @@ function thrustAnim(move: 'kick' | 'backKick'): KickAnim {
     out.dip = dipAt(t, 0.025, recoilEnd, dur);
   };
 }
-
-/**
- * Light front snap kick (`lightKick`): chamber -> 12 ms hold -> accelerating line -> on a hit a 0.05 m give and a settle
- * 0.02 m short (no re-straighten, no shove); on a miss a dead stop at full length for 40 ms -> straight recoil -> drop.
- */
-const LK = { hold: 0.012, exp: 1.6, recoil: 0.10, loadBack: 0.05, loadFor: 0.022, settle: 0.02, settleBy: 0.038, missOver: 0, missFor: 0.04 };
-const lightKickAnim: KickAnim = (f, out) => {
-  const P = POSES.lightKick;
-  const R = POSES.rest;
-  const T = timesOf('lightKick');
-  const ch = T.chamberEnd;
-  const holdEnd = ch + LK.hold;
-  const imp = T.impactAt;
-  const dur = f.duration;
-  const t = f.t;
-  const hT = hitClock(f, imp);
-  out.L.visible = false;
-  _ch.set(P.chamber[0]!, P.chamber[1]!, P.chamber[2]!);
-  _out.set(P.out[0]!, P.out[1]! + f.aim, P.out[2]!);
-  _dir.subVectors(_out, _ch);
-  const reach = _dir.length();
-  _dir.divideScalar(reach);
-  const recoilEnd = imp + LK.recoil;
-  if (t < ch) {
-    const e = easeOut3(t / ch);
-    lerp3(R.ankle, P.chamber, e, _a);
-    lerp3(R.hip, P.hipCh, e, _h);
-    lerp3(R.pole, P.poleCh, e, _pole);
-    lerp3(R.toe, P.toeUp, e, _toe);
-  } else if (t < holdEnd) {
-    _a.copy(_ch);
-    _h.set(P.hipCh[0]!, P.hipCh[1]!, P.hipCh[2]!);
-    _pole.set(P.poleCh[0]!, P.poleCh[1]!, P.poleCh[2]!);
-    _toe.set(P.toeUp[0]!, P.toeUp[1]!, P.toeUp[2]!);
-  } else if (t < imp) {
-    const lin = (t - holdEnd) / (imp - holdEnd);
-    const s = Math.pow(lin, LK.exp);
-    _a.copy(_ch).addScaledVector(_dir, reach * s);
-    lerp3(P.hipCh, P.hipOut, lin, _h);
-    lerp3(P.poleCh, P.poleOut, smooth(lin * 2), _pole);
-    lerp3(P.toeUp, P.toeSole, clamp01(lin / 0.5), _toe);
-  } else if (t < recoilEnd) {
-    let alongLine = reach;
-    if (hT >= 0) {
-      if (hT < LK.loadFor) alongLine = reach - LK.loadBack * Math.sin((hT / LK.loadFor) * Math.PI * 0.5);
-      else if (hT < LK.settleBy) alongLine = mix(reach - LK.loadBack, reach - LK.settle, smooth((hT - LK.loadFor) / (LK.settleBy - LK.loadFor)));
-      else alongLine = mix(reach - LK.settle, 0, easeOut3((hT - LK.settleBy) / (LK.recoil - LK.settleBy)));
-    } else {
-      const lin = (t - holdEnd) / (imp - holdEnd);
-      const dt = t - imp;
-      const maxOver = reach + LK.missOver;
-      if (dt < LK.missFor) alongLine = Math.min(maxOver, reach * Math.pow(lin, LK.exp));
-      else alongLine = mix(maxOver, 0, easeOut3((dt - LK.missFor) / (LK.recoil - LK.missFor)));
-    }
-    const frac = clamp01(alongLine / reach);
-    _a.copy(_ch).addScaledVector(_dir, alongLine);
-    lerp3(P.hipCh, P.hipOut, frac, _h);
-    lerp3(P.poleCh, P.poleOut, frac, _pole);
-    lerp3(P.toeUp, P.toeSole, frac, _toe);
-  } else {
-    const e = smooth((t - recoilEnd) / Math.max(0.04, dur - recoilEnd));
-    lerp3(P.chamber, R.ankle, e, _a);
-    lerp3(P.hipCh, R.hip, e, _h);
-    lerp3(P.poleCh, R.pole, e, _pole);
-    lerp3(P.toeUp, R.toe, e, _toe);
-  }
-  setLeg(out.R, _h, _a, _pole, _toe);
-  out.dip = dipAt(t, 0.02, recoilEnd, dur);
-};
 
 /**
  * Ground knee (7.2): knee chambers into bottom-right with shin folded tight under thigh, holds, drives forward-up into
@@ -658,128 +553,6 @@ function swingAnim(move: 'roundhouseL' | 'roundhouseR', dir: 1 | -1): KickAnim {
     out.dip = dipAt(t, 0.016, dipUp, dur);
   };
 }
-
-/**
- * Light low side kick (`lightSideL/R`, v2): a low round kick on a plane rising 4.5 deg along its travel. Up through the
- * bottom corner on the kicking side, level across low centre at hip height, an 85 ms carry to the far side where it stays
- * in the picture, then straight down. `dir = -1` kicks right-to-left with the right leg; `+1` mirrors X.
- */
-const LS = { hold: 0.012, exp: 1.35, follow: 0.085, loadArc: 0.038, loadFor: 0.022 };
-function lightSwingAnim(move: 'lightSideL' | 'lightSideR', dir: 1 | -1): KickAnim {
-  const P = POSES.lightSide;
-  const R = POSES.rest;
-  const s = -dir;
-  const evalArc = (arcU: number, aimY: number, out: THREE.Vector3): THREE.Vector3 => {
-    if (arcU <= 1) return swingPoint(P.ch, P.mid, P.imp, arcU, s, aimY, out);
-    const f = clamp01(arcU - 1);
-    const tx = 3 * P.imp[0]! - 4 * P.mid[0]! + P.ch[0]!;
-    const ty = 3 * P.imp[1]! - 4 * P.mid[1]! + P.ch[1]!;
-    const tz = 3 * P.imp[2]! - 4 * P.mid[2]! + P.ch[2]!;
-    const cx = P.imp[0]! + tx * 0.25;
-    const cy = P.imp[1]! + ty * 0.25;
-    const cz = P.imp[2]! + tz * 0.25;
-    const u = 1 - f;
-    return out.set(
-      (u * u * P.imp[0]! + 2 * u * f * cx + f * f * P.end[0]!) * s,
-      (u * u * P.imp[1]! + 2 * u * f * cy + f * f * P.end[1]!) + aimY,
-      u * u * P.imp[2]! + 2 * u * f * cz + f * f * P.end[2]!,
-    );
-  };
-  return (f: KickFrame, out: KickOut): void => {
-    const T = timesOf(move);
-    const ch = T.chamberEnd;
-    const holdEnd = ch + LS.hold;
-    const imp = T.impactAt - 0.0025;
-    const followEnd = imp + LS.follow;
-    const dur = f.duration;
-    const t = f.t;
-    const hT = hitClock(f, imp);
-    const aimY = f.aim;
-    const strike = dir > 0 ? out.L : out.R;
-    const other = dir > 0 ? out.R : out.L;
-    other.visible = false;
-    const chFold = Math.hypot(P.ch[0]! - P.hipCh[0]!, P.ch[1]! - P.hipCh[1]!, P.ch[2]! - P.hipCh[2]!);
-    let velSet = false;
-    if (t < ch) {
-      const e = easeOut3(t / ch);
-      lerp3(R.ankle, P.ch, e, _a); _a.x *= s;
-      lerp3(R.hip, P.hipCh, e, _h); _h.x *= s;
-      lerp3(R.pole, P.poleCh, e, _pole); _pole.x *= s;
-      _vel.set(-s, 0, -0.2);
-      velSet = true;
-    } else if (t < holdEnd) {
-      _a.set(P.ch[0]! * s, P.ch[1]!, P.ch[2]!);
-      _h.set(P.hipCh[0]! * s, P.hipCh[1]!, P.hipCh[2]!);
-      _pole.set(P.poleCh[0]! * s, P.poleCh[1]!, P.poleCh[2]!);
-      _vel.set(-s, 0, -0.2);
-      velSet = true;
-    } else if (t < imp) {
-      const lin = (t - holdEnd) / (imp - holdEnd);
-      const w = Math.pow(lin, LS.exp);
-      evalArc(w, aimY * w, _a);
-      evalArc(Math.max(0, w - 0.02), aimY * Math.max(0, w - 0.02), _prev);
-      evalArc(Math.min(1.02, w + 0.02), aimY * Math.min(1, w + 0.02), _next);
-      _vel.subVectors(_next, _prev).normalize();
-      velSet = true;
-      lerp3(P.hipCh, P.hipImp, smooth(lin), _h); _h.x *= s;
-      const wantDist = mix(chFold, LEG_REACH, Math.pow(lin, 1.10));
-      placeHipAtDist(_h, _a, wantDist, _h);
-      along(P.poleCh, P.poleMid, P.poleImp, smooth(lin), _pole); _pole.x *= s;
-    } else if (t < followEnd) {
-      const missFrom = Math.max(imp, T.impactAt);
-      const missArc = (at: number): number =>
-        1 + easeOut3(Math.max(0, at - missFrom) / Math.max(0.04, followEnd - missFrom));
-      let arcU: number;
-      if (hT >= 0) {
-        const hitAt = t - hT;
-        const from = missArc(hitAt) - LS.loadArc;
-        if (hT < LS.loadFor) {
-          const back = Math.sin((hT / LS.loadFor) * Math.PI * 0.5);
-          arcU = from + LS.loadArc * (1 - back);
-        } else {
-          const k = clamp01((hT - LS.loadFor) / Math.max(0.02, followEnd - hitAt - LS.loadFor));
-          arcU = mix(from, 2.0, easeOut3(k));
-        }
-      } else {
-        arcU = missArc(t);
-      }
-      evalArc(arcU, aimY, _a);
-      evalArc(Math.max(0, arcU - 0.02), aimY, _prev);
-      evalArc(Math.min(2, arcU + 0.02), aimY, _next);
-      _vel.subVectors(_next, _prev).normalize();
-      velSet = true;
-      const ft = clamp01(arcU - 1);
-      lerp3(P.hipImp, P.hipEnd, ft, _h); _h.x *= s;
-      lerp3(P.poleImp, P.poleEnd, ft, _pole); _pole.x *= s;
-    } else {
-      // v2 stow: a slow start (the boot hangs on the plane), then straight down. Hip to `hipStow`, pole held, boot angle kept.
-      const lin = clamp01((t - followEnd) / Math.max(0.04, dur - followEnd));
-      const e = smooth(lin * lin);
-      _a.set(mix(P.end[0]!, P.stow[0]!, e) * s, mix(P.end[1]! + aimY, P.stow[1]!, e), mix(P.end[2]!, P.stow[2]!, e));
-      _h.set(mix(P.hipEnd[0]!, P.hipStow[0]!, e) * s, mix(P.hipEnd[1]!, P.hipStow[1]!, e), mix(P.hipEnd[2]!, P.hipStow[2]!, e));
-      _pole.set(P.poleEnd[0]! * s, P.poleEnd[1]!, P.poleEnd[2]!);
-      _vel.set(-0.8 * s, 0, 0.6);
-      velSet = true;
-    }
-    if (velSet) {
-      kneeOf(_h, _a, _pole, _knee);
-      _d.subVectors(_a, _knee).normalize();
-      _toe.copy(_d).addScaledVector(_vel, 0.08).normalize();
-    }
-    setLeg(strike, _h, _a, _pole, _toe);
-    out.dip = dipAt(t, 0.016, dur - 0.05, dur);
-  };
-}
-
-const lightSideCues = (dir: 1 | -1): Cue[] => {
-  const s = -dir;
-  const ch = timesOf('lightSideL').chamberEnd;
-  return [
-    { at: 0, sound: ['kick_swing', 0.7, 1.38, 0.05], cam: [0, -s * 0.006, s * 0.004] },
-    { at: ch + 0.01, cam: [-0.008, s * 0.024, -s * 0.026], fov: [1.4, 0.08] },
-    { at: 'hit', cam: [0.010, s * 0.012, 0], fov: [2.2, 0.10], shake: LIGHT_SIDE.shake, sound: ['kick_hit', 0.72, 1.28] },
-  ];
-};
 
 /**
  * Low full-extension floor leg sweep (`legSweepL` / `legSweepR`, 7.7 + owner follow-up):
@@ -1229,13 +1002,6 @@ export const DEFS: KickDefs<GroundMove> = {
     { at: timesOf('kick').chamberEnd + 0.01, cam: [-0.024, 0.016, -0.024], fov: [3.2, 0.12] },
     { at: 'hit', cam: [0.044, 0, 0.036], fov: [5.2, 0.16], shake: KICK.shake, sound: ['kick_hit', 1, 1] },
   ], { kind: 'thrust', leg: 'R', face: 'sole' }),
-  lightKick: def(lightKickAnim, [
-    { at: 0, sound: ['kick_swing', 0.7, 1.32, 0.05], cam: [0.004, 0, -0.004] },
-    { at: timesOf('lightKick').chamberEnd + 0.01, cam: [-0.010, 0.006, -0.008], fov: [1.4, 0.08] },
-    { at: 'hit', cam: [0.016, 0, 0.010], fov: [2.2, 0.10], shake: LIGHT_KICK.shake, sound: ['kick_hit', 0.72, 1.25] },
-  ], { kind: 'thrust', leg: 'R', face: 'sole' }),
-  lightSideL: def(lightSwingAnim('lightSideL', -1), lightSideCues(-1), { kind: 'swing', leg: 'R', face: 'instep' }),
-  lightSideR: def(lightSwingAnim('lightSideR', 1), lightSideCues(1), { kind: 'swing', leg: 'L', face: 'instep' }),
   backKick: def(thrustAnim('backKick'), [
     { at: 0, sound: ['kick_swing', 1, 1.06, 0.04], cam: [0.014, 0, 0] },
     { at: timesOf('backKick').chamberEnd + 0.01, cam: [-0.034, 0.012, -0.022], fov: [3.8, 0.13] },

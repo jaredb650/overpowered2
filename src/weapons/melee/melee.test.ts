@@ -479,7 +479,7 @@ describe('the four beside it', () => {
     click('melee' as 'fire');
     r.run(0.12);
     expect(d.hits.length).toBe(1);
-    expect(d.hits[0]?.source).toBe('kickLight');
+    expect(d.hits[0]?.source).toBe('kick');
     expect(d.hits[0]?.type).toBe('melee');
     r.run(0.5);
     expect(r.weapons.current).toBe('smg');

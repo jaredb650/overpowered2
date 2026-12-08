@@ -1,19 +1,18 @@
 /**
- * Redesigned Katana & Grounded Kick Combat Rework:
+ * Redesigned Katana Combat Rework & Instant Standing Kicks Regression:
  *  - Katana Offense (LMB): explicit taps for 3-hit light slashes (`light1..3`) & S+tap 3-hit light stabs (`stab1..3`),
  *    NO hold-to-auto-slash spam, nerfed light damage (`39 / 43.5 / 51`), buffered rapid tapping, all 4 combos
  *    (`sst` cleave, `ssst` tornado, `tts` wave, `stt` flurry), non-katana melee weapons untouched.
  *  - Katana Directional Heavies (hold LMB >= HOLD_THRESHOLD): all 5 load stances (`up`, `overhead`, `left`, `right`,
- *    `thrust`), live direction switching, linear charge scaling (`0 -> 1`, faster with `swordEnergy`), exact authored
- *    timings & damage ranges (`117->168`, `120->177`, `126->192`, `129->198`), `heavyThrust` stabSink burial, and clean
- *    cancellation on RMB, kick (F), holster, weapon switch, dash, execution lock, sheath, and death.
+ *    `thrust`), direction locked at press/charge start so the player can move freely while charging, linear charge
+ *    scaling (`0 -> 1`, faster with `swordEnergy`), exact authored timings & damage ranges (`117->168`, `120->177`,
+ *    `126->192`, `129->198`), `heavyThrust` stabSink burial, and clean cancellation on RMB, kick (F), holster, weapon
+ *    switch, dash, execution lock, sheath, and death.
  *  - Katana Defense & Instinct (RMB): NO tap-RMB stab; quick-tap RMB (`< GUARD_HOLD_THRESHOLD`) opens zero-lag perfect
  *    parry (`guarding === false`), chain-parries on hit, plays `parryWhiff` + whiffCooldown on miss; hold RMB
  *    (`>= GUARD_HOLD_THRESHOLD`) enters Guard + Instinct (`guarding === true`, `parrying === false`, zero whiff cooldown).
- *  - Grounded Kicks Tap vs. Hold (F): standing grounded tap (`< KICK_HOLD_THRESHOLD`) fires `lightKick` / `lightSideL` /
- *    `lightSideR`; holding to `KICK_HOLD_THRESHOLD` fires `kick` / `roundhouseL` / `roundhouseR` immediately at threshold
- *    without waiting for release (no chamber pose); aerial, parkour, crouch, dash, stomp, `groundKnee` (`S+F`), and
- *    `groundKnee` follow-ups stay 100% instant on press.
+ *  - Grounded Kicks (F): standing grounded F fires instant heavy `kick` (neutral/W), `roundhouseL` (A), or
+ *    `roundhouseR` (D) immediately on press.
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -32,11 +31,7 @@ import {
 } from './data';
 import { STAB_SINK } from './stabSink';
 import {
-  GROUND_KNEE,
   KICK,
-  KICK_HOLD_THRESHOLD,
-  LIGHT_KICK,
-  LIGHT_SIDE,
   ROUNDHOUSE,
 } from './Kick';
 
@@ -139,15 +134,6 @@ function holdAndReleaseHeavy(
   r.input.simulate('fire', false);
   r.run(1 / FPS, FPS);
   if (dirKey) r.input.simulate(dirKey, false);
-}
-
-function tapKick(key?: 'forward' | 'back' | 'left' | 'right'): void {
-  if (key) r.input.simulate(key, true);
-  r.input.simulate('melee', true);
-  r.run(1 / FPS, FPS);
-  r.input.simulate('melee', false);
-  r.run(1 / FPS, FPS);
-  if (key) r.input.simulate(key, false);
 }
 
 // =================================================================================================
@@ -352,29 +338,60 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
     });
   }
 
-  it('supports live direction switching while holding Heavy Load Stance and fires the latest held direction on release', () => {
+  it('locks Heavy Load Stance direction once entered so moving freely (W/D/S/neutral) while holding LMB does not change loadDir or re-call viewmodel.load', () => {
     setupWeapon('sword');
     const d = ahead(1.8);
+    r.input.simulate('left', true);
     r.input.simulate('fire', true);
     r.run(HOLD_THRESHOLD + 0.05);
-    expect(rec.loads).toEqual(['up']);
+    expect(rec.loads).toEqual(['left']);
 
-    r.input.simulate('left', true);
-    r.run(0.08);
+    // Release A, then move forward (W), right (D), back (S), and neutral while still holding LMB.
     r.input.simulate('left', false);
     r.input.simulate('forward', true);
     r.run(0.08);
     r.input.simulate('forward', false);
     r.input.simulate('right', true);
     r.run(0.08);
+    r.input.simulate('right', false);
+    r.input.simulate('back', true);
+    r.run(0.08);
+    r.input.simulate('back', false);
+    r.run(0.08);
 
-    expect(rec.loads).toEqual(['up', 'left', 'overhead', 'right']);
+    // Direction stayed locked to 'left' with zero extra viewmodel.load() calls.
+    expect(rec.loads).toEqual(['left']);
+
     r.input.simulate('fire', false);
     r.run(0.65);
-    r.input.simulate('right', false);
 
+    expect(rec.loads).toEqual(['left', null]);
     expect(rec.swings).toHaveLength(1);
-    expect(rec.swings[0]!.move).toBe('heavyRight');
+    expect(rec.swings[0]!.move).toBe('heavyLeft');
+    expect(d.hits).toHaveLength(1);
+  });
+
+  it('commits Heavy Load Stance direction at LMB press even if movement keys switch during the pre-threshold hold window', () => {
+    setupWeapon('sword');
+    const d = ahead(1.8);
+    // Press A + LMB, then switch from A to W before HOLD_THRESHOLD elapses.
+    r.input.simulate('left', true);
+    r.input.simulate('fire', true);
+    r.run(HOLD_THRESHOLD * 0.4);
+    expect(rec.loads).toEqual([]);
+
+    r.input.simulate('left', false);
+    r.input.simulate('forward', true);
+    r.run(HOLD_THRESHOLD + 0.05);
+    expect(rec.loads).toEqual(['left']);
+
+    r.input.simulate('fire', false);
+    r.run(0.65);
+    r.input.simulate('forward', false);
+
+    expect(rec.loads).toEqual(['left', null]);
+    expect(rec.swings).toHaveLength(1);
+    expect(rec.swings[0]!.move).toBe('heavyLeft');
     expect(d.hits).toHaveLength(1);
   });
 
@@ -576,52 +593,11 @@ describe('Katana Defense & Instinct (RMB): quick-tap perfect parry vs hold guard
 });
 
 // =================================================================================================
-// C. Grounded Kicks Tap vs. Hold (F) & Strict Instant Exclusions
+// C. Standing Grounded Kicks (F) — Instant Heavy Regression
 // =================================================================================================
 
-describe('Grounded Kicks Tap vs. Hold (F) and strict instant exclusions', () => {
-  it('standing grounded tap F (< KICK_HOLD_THRESHOLD) fires lightKick (Neutral/W), lightSideL (A), lightSideR (D) with setup stats', () => {
-    // Neutral -> lightKick
-    setupWeapon('smg');
-    const dNeutral = ahead(1.2);
-    tapKick();
-    expect(rec.kicks).toEqual([{ move: 'lightKick', seconds: LIGHT_KICK.duration }]);
-    r.run(LIGHT_KICK.impactAt + 0.04);
-    expect(dNeutral.hits).toHaveLength(1);
-    expect(dNeutral.hits[0]!.source).toBe('kickLight');
-    expect(dNeutral.hits[0]!.amount).toBe(LIGHT_KICK.damage);
-    expect(dNeutral.hits[0]!.force).toBe(LIGHT_KICK.force);
-
-    // W -> lightKick
-    setupWeapon('smg');
-    tapKick('forward');
-    expect(rec.kicks).toEqual([{ move: 'lightKick', seconds: LIGHT_KICK.duration }]);
-
-    // A -> lightSideL (sweeps left)
-    setupWeapon('smg');
-    const dLeft = ahead(1.2);
-    tapKick('left');
-    expect(rec.kicks).toEqual([{ move: 'lightSideL', seconds: LIGHT_SIDE.duration }]);
-    r.run(LIGHT_SIDE.liveEnd + 0.04);
-    expect(dLeft.hits).toHaveLength(1);
-    expect(dLeft.hits[0]!.source).toBe('kickLightSide');
-    expect(dLeft.hits[0]!.amount).toBe(LIGHT_SIDE.damage);
-    expect(dLeft.hits[0]!.force).toBe(LIGHT_SIDE.force);
-    expect(dLeft.hits[0]!.dir.x).toBeLessThan(-0.5);
-
-    // D -> lightSideR (sweeps right)
-    setupWeapon('smg');
-    const dRight = ahead(1.2);
-    tapKick('right');
-    expect(rec.kicks).toEqual([{ move: 'lightSideR', seconds: LIGHT_SIDE.duration }]);
-    r.run(LIGHT_SIDE.liveEnd + 0.04);
-    expect(dRight.hits).toHaveLength(1);
-    expect(dRight.hits[0]!.source).toBe('kickLightSide');
-    expect(dRight.hits[0]!.amount).toBe(LIGHT_SIDE.damage);
-    expect(dRight.hits[0]!.dir.x).toBeGreaterThan(0.5);
-  });
-
-  it('standing grounded hold F (>= KICK_HOLD_THRESHOLD) fires kick / roundhouseL / roundhouseR IMMEDIATELY at threshold while F is still held (no chamber pose)', () => {
+describe('Standing Grounded Kicks (F): instant Sparta kick and roundhouses on press', () => {
+  it('standing grounded F fires instant kick (Neutral/W), roundhouseL (A), and roundhouseR (D) immediately on press', () => {
     const cases: [undefined | 'forward' | 'left' | 'right', KickMove, number][] = [
       [undefined, 'kick', KICK.duration],
       ['forward', 'kick', KICK.duration],
@@ -632,112 +608,11 @@ describe('Grounded Kicks Tap vs. Hold (F) and strict instant exclusions', () => 
       setupWeapon('smg');
       if (key) r.input.simulate(key, true);
       r.input.simulate('melee', true);
-      // Before threshold: nothing fired yet, no chamber pose emitted.
-      r.run(KICK_HOLD_THRESHOLD * 0.5);
-      expect(rec.kicks, String(key)).toEqual([]);
-      // Cross KICK_HOLD_THRESHOLD while STILL holding F: fires immediately without waiting for release!
-      r.run(KICK_HOLD_THRESHOLD * 0.65);
-      expect(rec.kicks, String(key)).toEqual([{ move: expectedMove, seconds: expectedDuration }]);
-      // Releasing F later does not fire a second kick.
-      r.input.simulate('melee', false);
-      if (key) r.input.simulate(key, false);
-      r.run(0.1);
-      expect(rec.kicks, String(key)).toHaveLength(1);
-    }
-  });
-
-  it('strict exclusions stay 100% instant on F press (frame 1): groundKnee, groundKnee follow-up, aerial, crouch, slide, dash, back, wall, vault, stomp', () => {
-    const pressInstant = (key?: 'forward' | 'back' | 'left' | 'right'): void => {
-      if (key) r.input.simulate(key, true);
-      r.input.simulate('melee', true);
+      // Fires immediately on the very first press frame (no hold delay, no tap/hold split).
       r.run(1 / FPS);
+      expect(rec.kicks, String(key)).toEqual([{ move: expectedMove, seconds: expectedDuration }]);
       r.input.simulate('melee', false);
       if (key) r.input.simulate(key, false);
-    };
-
-    // 1. S + F -> instant groundKnee, AND early follow-up F after knee contact -> instant heavy kick!
-    setupWeapon('smg');
-    ahead(1.1);
-    pressInstant('back');
-    expect(rec.kicks.map(k => k.move)).toEqual(['groundKnee']);
-    r.run(GROUND_KNEE.impactAt + GROUND_KNEE.hitStop + GROUND_KNEE.earlyFrom + 0.03);
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['groundKnee', 'kick']);
-
-    // 2. Aerial kicks (diveKick, flyingSideKick, flyingKnee, tornadoL, tornadoR)
-    const airCases: [undefined | 'forward' | 'back' | 'left' | 'right', KickMove][] = [
-      [undefined, 'diveKick'],
-      ['forward', 'flyingSideKick'],
-      ['back', 'flyingKnee'],
-      ['left', 'tornadoL'],
-      ['right', 'tornadoR'],
-    ];
-    for (const [key, move] of airCases) {
-      setupWeapon('smg');
-      r.player.grounded = false;
-      r.player.position.set(0, 1.5, 0);
-      r.player.eye.set(0, 3.1, 0);
-      pressInstant(key);
-      expect(rec.kicks.map(k => k.move), `air ${String(key)}`).toEqual([move]);
     }
-
-    // 3. Crouched kicks (legSweepL, legSweepR, crouched neutral kick)
-    for (const [key, move] of [['left', 'legSweepL'], ['right', 'legSweepR'], [undefined, 'kick']] as const) {
-      setupWeapon('smg');
-      (r.player as unknown as { crouched: boolean }).crouched = true;
-      pressInstant(key);
-      expect(rec.kicks.map(k => k.move), `crouch ${String(key)}`).toEqual([move]);
-    }
-
-    // 4. Slide tackle
-    setupWeapon('smg');
-    r.player.sliding = true;
-    r.player.velocity.set(0, 0, -10);
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['slideTackle']);
-
-    // 5. Dash kick & Back kick
-    setupWeapon('smg');
-    (r.player as unknown as { dashing: boolean }).dashing = true;
-    r.player.velocity.set(0, 0, -26);
-    r.run(1 / FPS);
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['dashKick']);
-
-    setupWeapon('smg');
-    (r.player as unknown as { dashing: boolean }).dashing = true;
-    r.player.velocity.set(0, 0, 26);
-    r.run(1 / FPS);
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['backKick']);
-
-    // 6. Wall kick
-    setupWeapon('smg');
-    r.player.grounded = false;
-    r.player.wallRunning = true;
-    r.player.wallSide = 1;
-    pressInstant();
-    expect(['wallKickL', 'wallKickR']).toContain(rec.kicks[0]!.move);
-
-    // 7. Vault kick
-    setupWeapon('smg');
-    (r.player as unknown as { vaulting: boolean }).vaulting = true;
-    r.run(1 / FPS);
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['vaultKick']);
-
-    // 8. Head stomp on prone grounded foe
-    setupWeapon('smg');
-    r.player.forward.set(0, -1.35, -1.5).normalize();
-    const prone = r.enemies.add(0, -1.5, 50);
-    prone.center.set(0, 0.35, -1.5);
-    const headIdx = prone.char.rig.bones.findIndex(b => b.name === 'head');
-    if (headIdx >= 0) {
-      prone.char.bones[headIdx]!.position.set(0, 0.25, -1.5);
-      prone.char.bones[headIdx]!.updateMatrixWorld(true);
-    }
-    (prone.char as unknown as { anim: { prone: boolean } }).anim = { prone: true };
-    pressInstant();
-    expect(rec.kicks.map(k => k.move)).toEqual(['stomp']);
   });
 });

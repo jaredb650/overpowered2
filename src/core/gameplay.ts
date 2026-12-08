@@ -510,9 +510,6 @@ export type SwordLoad = 'up' | 'overhead' | 'left' | 'right' | 'thrust';
 /** First-person leg strikes triggered on F, selected dynamically from movement state and directional input. */
 export type KickMove =
   | 'kick'
-  | 'lightKick'
-  | 'lightSideL'
-  | 'lightSideR'
   | 'stomp'
   | 'diveKick'
   | 'flyingSideKick'

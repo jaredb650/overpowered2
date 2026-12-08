@@ -690,7 +690,7 @@ describe('E2: Unified Tap-F executes prompted floor target immediately; level ga
     expect(t.begin).toHaveBeenCalledTimes(1);
     expect(t.kicks).toEqual([]);
 
-    // Outside the execution cone: tapping F falls through cleanly to a grounded light kick.
+    // Outside the Sparta kick horizontal cone: F falls through cleanly to a Sparta kick.
     r.player.forward.set(0, 0, 1);
     t.frame();
     expect(t.x.focused).toBeNull();
@@ -700,6 +700,6 @@ describe('E2: Unified Tap-F executes prompted floor target immediately; level ga
     r.input.simulate('melee', false);
     t.frame();
     expect(t.begin).toHaveBeenCalledTimes(1);
-    expect(t.kicks).toEqual(['lightKick']);
+    expect(t.kicks).toEqual(['kick']);
   });
 });
