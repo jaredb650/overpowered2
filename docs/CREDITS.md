@@ -134,6 +134,11 @@ words from the owner's approved script (`docs/proposals/burn-lines-script.md`), 
 voices `trooper1` and `trooper2`, which were cloned from the owner's own trooper chatter (above). Written for the game; no
 third-party recording. Level -16 LUFS screamed, -20 LUFS quiet, mono MP3 24 kHz 32 kbps (`docs/notes/voices.md`, "Burn lines").
 
+**Elite Troops** (2026-12-08): `public/audio/chatter/ch.elite.*.{el1,el2,el3,el4}.mp3`, 488 clips, the Overtime faction's lines,
+written for the game and generated locally with Breeze TTS 2 (weights licensed for research / non-commercial use) in the voices
+`elite_preacher`, `elite_assault`, `elite_heavy` and `elite_advisor`, each designed from a text prompt: no sample of any person.
+A helmet filter, -18 LUFS (screams -16), mono MP3 24 kHz 32 kbps (`docs/notes/voices.md`, "Elite Troops").
+
 **Soldier pain grunts** (2026-12-05): `public/audio/sfx/pain/`, 80 clips, short wordless pain sounds (grunt, oof, yelp, cut-off cry) in
 the four soldier chatter voices, generated locally with Breeze TTS 2 in the saved voices `trooper1` to `trooper4` (above), from
 interjection texts such as "Ugh!" and "Agh!". No third-party recording. Levelled by the game's own loudness meter, mono MP3 24 kHz 32 kbps

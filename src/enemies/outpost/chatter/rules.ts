@@ -17,7 +17,8 @@ import type { HeardRows } from './heard';
 
 export { EXEC_VICTIM, EXEC_WITNESS };
 
-export type Faction = 'garrison' | 'holdfast' | 'bureau';
+/** 'elite' rows are the Elite Troops' own: picked by key and voice (chatter/elite.ts), never by the garrison's morale tiers. */
+export type Faction = 'garrison' | 'holdfast' | 'bureau' | 'elite';
 /** 'confident' arrives with the morale outcomes. Until then nobody is in it, and the High rows cover it. */
 export type ChatterState = MoraleState | 'confident';
 /** The owner's four: High (confident, steady), Medium (shaken), Low (panicked), Desperate (broken). */

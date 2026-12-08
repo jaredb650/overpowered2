@@ -15,6 +15,15 @@ import type { DamageInfo } from '../../core/contracts';
 import type { DamageResult, EnemyInstance, KillEvent } from '../../core/gameplay';
 import type { Condition, ZoneId } from '../wounds/rules';
 
+/** The keys an Elite speaks by (the `<key>` of `ch.elite.<key>.…`). */
+export type EliteKey =
+  | 'spot' | 'order' | 'formationHold' | 'fanOut' | 'gapFire' | 'flank' | 'cutOff' | 'shieldDown' | 'comradeDown' | 'rescueGo'
+  | 'rescueHopeless' | 'rescueUp' | 'painSelf' | 'burnSelf' | 'burnBreach' | 'burnScream' | 'extinguish' | 'mercyShot' | 'rallyRegular'
+  | 'deserterWarn' | 'deserterComply' | 'deserterShot' | 'vipEscort' | 'lastAlive' | 'questioned' | 'killPlayer' | 'reload'
+  | 'grenadeOut' | 'grenadeIn' | 'adaptFire' | 'adaptFlash' | 'adaptExplosive' | 'adaptSniper' | 'adaptMelee' | 'adaptVertical'
+  | 'adaptCamp' | 'adaptAir' | 'adaptShield' | 'advisorKick' | 'advisorDive' | 'advisorSmoke' | 'advisorLast' | 'advisorTeamWiped';
+export type EliteConcept = `el${Capitalize<EliteKey>}`;
+
 export type CommsKind =
   | 'contact' | 'lost' | 'noise' | 'manDown' | 'leaderDown' | 'takingCommand' | 'medic' | 'reloading' | 'moving' | 'covering'
   | 'flanking' | 'frag' | 'flash' | 'breach' | 'fallback' | 'regroup' | 'fear' | 'panic' | 'surrender' | 'fix' | 'squadGone'
@@ -85,7 +94,10 @@ export type CommsKind =
   | 'otMachineCall' | 'otMachineNet'
   | 'otTankDropCall' | 'otTankDropNet'
   // Executions stage D (chatter/lines.ts, executions/voice.ts).
-  | 'execVictim' | 'execWitness';
+  | 'execVictim' | 'execWitness'
+  // The Elite Troops' own calls (Overtime; ids `ch.elite.<key>.<voice>.<n>`): the key with `el` in front, so none of them is
+  // ever mistaken for a garrison concept (its gaps, priority and answers are its own).
+  | EliteConcept;
 
 /** Speaker bubble presentation style (matches overtime/plan.ts BubbleStyle, plus explicit megaphone/quiet aliases). */
 export type CommsBubbleStyle = 'plain' | 'brackets' | 'capitals' | 'floating' | 'stockLabel' | 'rank';

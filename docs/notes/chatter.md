@@ -1027,3 +1027,26 @@ Two concepts added for close-quarters executions (`src/enemies/outpost/execution
 - **`execWitness`** (6 shared rows + 4 personality rows = 28 clips): short gut reactions (2–5 words), `priority: "emotional"`, `channel: "shout"`. One witness within 14 m who saw the kill speaks 0.4–1.2 s after a non-surrendered execution, at most once every 20 s (`EXEC_WITNESS_GAP`). Replaces `manDown`/`deathSeen` (never both). A surrendered victim keeps the existing `prisonerSeen` conversation and does not fire `execWitness`.
 - **`deathFlags` (`chatter/kit.ts`)**: `execute_grenade` maps to `kicked` and `execute_arm` maps to `blunt` when `execWitness` is on cooldown or nobody is within 14 m.
 - `EXEC_VICTIM` and `EXEC_WITNESS` are exported as `CommsKind` constants from `chatter/lines.ts` (re-exported by `chatter/rules.ts`) while `events.ts` stays untouched (`NEED: src/enemies/outpost/events.ts` to add `'execVictim' | 'execWitness'` to the union).
+
+## The Elite Troops' lines (2026-12-08)
+
+The Overtime faction has its own words, in its own four voices (`el1` to `el4`, `VOICES` 16 to 19). Rows 4022 to 4509:
+`ch.elite.<key>.<voice>.<n>`, `faction: "elite"`, concept `el<Key>` (so no garrison gap, priority or answer applies to them), one
+row a line in one voice (`voice` field). `chatter/elite.ts` `eliteLineRows(key, voice)` gives a speaker his own rows; an Elite
+never says another voice's line, and never a garrison line.
+
+| Voice | Who says it |
+|---|---|
+| `el1` the Preacher | Squad leaders, riflemen, rocketeers |
+| `el2` Assault | Shotgun, SMG, LMG, marksman, medic |
+| `el3` Heavy | Minigun, shield, flamer |
+| `el4` Advisor | The Advisors |
+
+43 keys; at least three lines per key for each voice that says it (four for spot, order, flank, comradeDown, painSelf, reload,
+killPlayer, advisorLast and advisorTeamWiped).
+- **Advisors** have no deserterWarn, deserterComply, deserterShot, rallyRegular, vipEscort, lastAlive or questioned lines.
+- **advisorKick, advisorDive, advisorSmoke, advisorLast** are theirs alone; **advisorTeamWiped** is the other three's.
+- **Own wounds and fire** (painSelf, burnSelf) are flat and detached; burnBreach is strained; only burnScream screams.
+- **adapt\*** lines say what they are changing because of the player, on the radio, as does advisorTeamWiped.
+- No row has a blank; `hold` is the clip's length plus 0.1 s. Tests: `chatter/elite.test.ts`.
+

@@ -1717,6 +1717,11 @@ chatter (screamed burn rows -16, quiet ones -20), and is made, checked by speech
 `tools/voice/chatter-breeze.py`. How the voices were chosen and measured, and the generator's commands: `docs/notes/voices.md`, "Squad
 chatter 2". A clip that never passed the take check is not shipped, so that voice shows the row's text and nothing else.
 
+**Elite Troops (2026-12-08).** Four more voices for the Overtime faction, `el1` to `el4` (`VOICES` indices 16 to 19): 488 clips,
+5.44 MiB, `ch.elite.<key>.<voice>.<n>.<voice>.mp3`, mono 24 kHz 32 kbit/s, -18 LUFS (screams -16), with a helmet filter baked in.
+They play like any chatter row; the adaptation calls and "the Advisors are dead" are radio rows, heard across the map. Made by
+`tools/voice/elite-voice.py` (`docs/notes/voices.md`, "Elite Troops"). No catalogue ids changed, so the audio report is as it was.
+
 ## Soldier pain grunts (chatter 2, 2026-12-02; in each man's own voice since 2026-12-05)
 
 **Now (2026-12-05): each soldier grunts in his own chatter voice.** Sixteen packs, `pain_<kind>_<voice>` for the four kinds and the four

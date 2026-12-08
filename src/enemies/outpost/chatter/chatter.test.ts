@@ -63,8 +63,9 @@ describe('the rule table', () => {
   });
 
   it('holds each tier to what it calls the player and how it talks', () => {
-    // A burnt man's words (`burnt: true`), Overtime lines, and execution victim/witness reactions are exempt from tier forbid words.
-    for (const r of RULES) if (!r.criteria.burnt && !OVERTIME(r) && r.concept !== EXEC_VICTIM && r.concept !== EXEC_WITNESS) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
+    // A burnt man's words (`burnt: true`), Overtime lines, and execution victim/witness reactions are exempt from tier forbid words;
+    // so are the Elite Troops (elite.test.ts): they have no morale tiers, and what they call him is their own.
+    for (const r of RULES) if (r.faction !== 'elite' && !r.criteria.burnt && !OVERTIME(r) && r.concept !== EXEC_VICTIM && r.concept !== EXEC_WITNESS) for (const t of r.morale_tier) expect(r.text, `${r.id} ${t}`).not.toMatch(FORBID[t]);
   });
 
   it('has something for every man to say, whatever his tier', () => {
