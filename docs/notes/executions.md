@@ -2161,3 +2161,57 @@ Branch `exec/spear-hand-3`. Bare-hand front execution (`bodies: ['stand', 'kneel
 
 
 
+
+## The face thrust and half-decapitation (`scenes/katanaFace.ts`, 2026-12-07)
+
+The owner's spec: thrust straight through the face, blade vertical with the edge down, about a third of it out the back of the
+skull; twist it sideways, wrenching the head; slash out through the side of the neck, a half-decapitation. "Swift, brutal,
+and clinical." Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only, `stand` and `kneel`, 2.07 s.
+
+**Round 2 (owner, 2026-12-07): straight on.** Round 1 turned him 35 degrees and thrust from the right so the point showed
+behind his head. Not wanted: "the enemy will be standing straight in front of him. And he stabs straight forward like a
+thrust." He now stands square, the blade lies in the middle plane, and neither the look nor the lunge slants
+(`katanaFace.test.ts`, "is straight on"). The point out the back is hidden behind his head, which is accepted.
+
+**Round 3 (owner, 2026-12-07): one swipe.** "The slash out of his head is stuttery and slow. It needs to be swift. In one fluid
+motion... an arcing swipe out of his head." Round 2's exit was four moves (the edge laid over, a drop, a dead stop, a sweep).
+It is now one curve of the hands, 0.12 s, one build of speed and one run down (`katanaFace.test.ts`, "swipes out in one swift
+motion"). Everything else the owner called perfect and is unchanged.
+
+**Times.** Load 0.04 to 0.30 (middle, low, point 4 cm off the visor) · still to 0.44 · thrust 0.44 to 0.54 (fatal 0.46) · held ·
+twist 0.74 to 0.84 · **swipe 0.90 to 1.02** (the edge winds into it from 0.835), head half off 0.95 · stands with it hanging ·
+drops 1.36 · blood shake 1.42 to 2.07.
+
+**How it is made.**
+
+- The blade is placed from his face: one line square into it (`thrustDir`), rising 15 degrees (`RISE`; flatter and the fists
+  cover his face). Only depth and roll are timed. The thrust runs on one straight line, then follows the live face.
+- The lunge (`steps`, 0.37 m) and the eye's rise (`camera.drop`) use the thrust's own curve, and the arms extend 0.23 m.
+- **The right hand re-grips once** (`turnAt`), for the twist: straight ahead, it can hold an edge-down blade only turned on
+  the hilt and an edge-out one only the plain way. It keeps that hold through the swipe and the shake.
+- The head is wrenched **about the blade**: turned on the neck and head bones in `hooks.frame`, then slid back on its neck so
+  the entry stays put (`ON_BLADE`). The head bone's position is restored in `end` and `abort` (rigs are pooled).
+- **The swipe** is one cubic curve of the hands (`CUT_PATH`): off down, round without a corner, out wide on the left, with a
+  smoothstep timing. The part of the blade that was in his head clears the side of the neck about 10 cm under where it went in.
+  The edge turns to lead it as the arm starts (`WIND_IN`): no separate aiming beat.
+- Dead ends, for the next builder: a flat sideways cut left through the cheek; moving straight down slid along the rising
+  blade's own length; turning only the blade out ended it behind his body, where the occluder hides it; a cut then a sweep read
+  as a stutter.
+- Four stab slots down the side of the face are made just before the head leaves, so they go with it.
+- No plate burst: the helmet stays on.
+
+**Half a decapitation** (`gore/hang.ts`, `Gore.severHanging`, `SceneApi.halfSever(intact)`). The head is severed as usual,
+then ball-jointed to the trunk at the side of the neck left whole. A drive lays it over 66 degrees onto that shoulder for
+1.5 s, then only the joint and its weight hold it. Without the drive it swung down inside the chest; past about 70 degrees it
+sinks into the shoulder armour. Before his death the joint is to the world. A hanging head never freezes by itself: it freezes
+and wakes with its body. Single player only. Reusable by any scene.
+
+**Measured** (Trooper, standing and kneeling): arm check clean; live right wrist at most 46 degrees (at the start of the
+swipe); point 2.3 degrees off its line and edge 14 (limit 15); the hands travel 0.47 m in the swipe; point to the face at
+contact 1.4 cm; never still more than 0.05 s; no sleeve end. **Blade roll outside turns reads 6.4 to 6.8 (aimed under 5)**,
+nearly all of it in the shared blood shake's flick as the core levels the look; the swipe itself adds 0.5.
+
+**Known.** **On a Brute or a Warden the hands end up squarely over his face** at full depth: they are taller than the player,
+and no tilt of the blade clears it (the owner to say whether this scene should skip them; they are allowed until then). The
+thrust and the cut are 3 to 6 frames each at 60 a second. The long neck spurt is gore's own stump artery. Tests:
+`scenes/katanaFace.test.ts`, `gore/hang.test.ts`.
