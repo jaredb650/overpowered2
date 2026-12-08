@@ -51,6 +51,8 @@ export interface TacticsState {
   readonly route: Route;
   readonly routeTo: THREE.Vector3;
   routeAt: number;
+  /** The last search found nothing. */
+  noRoute: boolean;
   walkAt: number;
   direct: boolean;
   /** Stuck watch. */
@@ -66,8 +68,6 @@ export interface TacticsState {
   saidFlank: boolean;
   /** Surging on the player's reload until then. */
   rushUntil: number;
-  /** Told to get away from a grenade until then. */
-  awayUntil: number;
   /** Metres of side-to-side while running (against a marksman). */
   weave: number;
   /** Broke out of the shelter and has reached the flare point: now he goes in. */
@@ -81,8 +81,8 @@ export interface TacticsState {
 export const freshTactics = (): TacticsState => ({
   kind: 'none', index: 0, side: 1, goal: new THREE.Vector3(), hasGoal: false, urgency: 1, speed: 0, fire: 'free', face: 'threat',
   watch: new THREE.Vector3(), posture: 'stand', worn: null, route: new Route(), routeTo: new THREE.Vector3(), routeAt: 0,
-  walkAt: 0, direct: false, stallAt: 0, stallFrom: new THREE.Vector3(), stalls: 0, blockedSince: -1, laneClear: true,
-  planAt: 0, saidFlank: false, rushUntil: 0, awayUntil: 0, threwBackAt: -99, detoured: false, weave: 0, flared: false,
+  walkAt: 0, direct: false, noRoute: false, stallAt: 0, stallFrom: new THREE.Vector3(), stalls: 0, blockedSince: -1, laneClear: true,
+  planAt: 0, saidFlank: false, rushUntil: 0, threwBackAt: -99, detoured: false, weave: 0, flared: false,
 });
 
 /**

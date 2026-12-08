@@ -37,11 +37,34 @@ describe('Elite adaptations, headless', () => {
     expect(r.stats.throwBacks).toBeGreaterThan(0);
   }, 60000);
 
-  it('long shots: smoke goes over the lane', async () => {
-    const plain = await run({ map: 'killhouse', scenario: 'open', seed: 1, seconds: 9, teams: ['phalanx'] });
-    const taught = await run({ map: 'killhouse', scenario: 'open', seed: 1, seconds: 9, teams: ['phalanx'], adapt: ['sniper'] });
-    expect(plain.stats.smokes).toBe(0);
-    expect(taught.stats.smokes).toBeGreaterThan(0);
+  it('long shots: smoke goes over the lane, and the runners zig-zag', async () => {
+    // How much the riflemen's and gunners' headings swing from side to side on the way in, in degrees a second.
+    const go = async (adapt: string[]) => {
+      const last = new Map<number, number>();
+      let turned = 0, time = 0, at = 0;
+      const r = await run({
+        map: 'killhouse', scenario: 'open', seed: 1, seconds: 9, teams: ['hammer'], adapt,
+        each: (h, now) => {
+          const dt = now - at;
+          at = now;
+          for (const s of h.outpost.elite.soldiers) {
+            const v = s.e.velocity;
+            if (Math.hypot(v.x, v.z) < 1.5) { last.delete(s.e.uid); continue; }
+            const a = Math.atan2(v.x, v.z);
+            const before = last.get(s.e.uid);
+            if (before !== undefined && dt > 0) { turned += Math.abs(wrap(a - before)); time += dt; }
+            last.set(s.e.uid, a);
+          }
+        },
+      });
+      return { r, swing: (turned / Math.max(0.001, time)) * 180 / Math.PI };
+    };
+    const plain = await go([]);
+    const taught = await go(['sniper']);
+    if (say) console.log(`heading swing ${plain.swing.toFixed(0)} deg/s, against a marksman ${taught.swing.toFixed(0)} deg/s`);
+    expect(plain.r.stats.smokes).toBe(0);
+    expect(taught.r.stats.smokes).toBeGreaterThan(0);
+    expect(taught.swing).toBeGreaterThan(plain.swing * 1.5);
   }, 60000);
 
   it('melee: they stay behind the shield until much closer', async () => {

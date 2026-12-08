@@ -9,10 +9,10 @@ import type { Soldier } from '../../../src/enemies/outpost/soldier';
 
 export type SimMap = 'killhouse' | 'office';
 /**
- * `open` stands in a yard while teams walk in; `kite` backs off and circles; `room` holds an indoor room; `flee` shows
- * himself, then runs off out of sight; `reload` reloads every few seconds.
+ * `open` stands in a yard while teams walk in; `kite` backs off and circles; `room` holds an indoor room; `upstairs` holds
+ * a first-floor room, so they have to come up the stairs; `flee` shows himself, then runs off out of sight.
  */
-export type Scenario = 'open' | 'kite' | 'room' | 'flee';
+export type Scenario = 'open' | 'kite' | 'room' | 'upstairs' | 'flee';
 
 export interface SimOptions {
   map: SimMap;
@@ -44,6 +44,9 @@ export interface SimResult {
   shelterSamples: number;
   shelterGood: number;
   shelterDist: number;
+  /** The same, leaving out the 3 s after a fan, while they run back to their places. */
+  settledSamples: number;
+  settledGood: number;
   /** Closings (the shield first inside 10 m with the player seen) and those where a shotgun got out to a side. */
   contacts: number;
   fanned: number;
@@ -215,16 +218,17 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
     const spawns: THREE.Vector3[] = [];
     const { Route } = await import('../../../src/enemies/outpost/routes');
     const probe = new Route();
-    if (opts.scenario === 'room') {
-      const rooms = outpost.platoon.graph.rooms.filter((r: any) => r.isIndoorRoom && r.exits.length >= 2 && r.bounds.min.y < 1 && (r.bounds.max.x - r.bounds.min.x) * (r.bounds.max.z - r.bounds.min.z) >= 60);
+    const up = opts.scenario === 'upstairs';
+    if (opts.scenario === 'room' || up) {
+      const rooms = outpost.platoon.graph.rooms.filter((r: any) => r.isIndoorRoom && r.exits.length >= 2 && (up ? r.bounds.min.y > 3.5 : r.bounds.min.y < 1) && (r.bounds.max.x - r.bounds.min.x) * (r.bounds.max.z - r.bounds.min.z) >= 60);
       const room = pick<any>(rooms);
       const c = room.center.clone();
-      c.y = 0.2;
-      if (nav.nearest(c, 6, c)) home = c;
+      c.y = up ? room.bounds.min.y + 0.1 : 0.2;
+      if (nav.nearest(c, 6, c) && (!up || c.y > 3.5)) home = c;
       for (let tries = 0; tries < 4000 && spawns.length < opts.teams.length; tries++) {
         const s = pick(nodes);
         const d = s.distanceTo(home!);
-        if (d < 16 || d > 30 || !outdoorAt(s)) continue;
+        if (d < 16 || d > (up ? 45 : 30) || !outdoorAt(s)) continue;
         if (!outpost.routes.find(s, home!, probe, null)) continue;
         spawns.push(s);
       }
@@ -281,7 +285,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
 
     const handle: SimHandle = { ctx, outpost, manager, player, tac: debug.tac, habits: debug.habits, rounds };
     const result: SimResult = {
-      map: opts.map, scenario: opts.scenario, seed: opts.seed, shelterSamples: 0, shelterGood: 0, shelterDist: 0, contacts: 0, fanned: 0,
+      map: opts.map, scenario: opts.scenario, seed: opts.seed, shelterSamples: 0, shelterGood: 0, shelterDist: 0, settledSamples: 0, settledGood: 0, contacts: 0, fanned: 0,
       rounds: 0, friendly: 0, stuck: 0, conga: 0, entries: 0, inRoom: 0, thinkMs: 0, p99Ms: 0, maxThinkMs: 0, elites: outpost.elite.soldiers.length,
       stats: {}, nan: 0,
     };
@@ -290,6 +294,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
     let kiteFor = 0;
     const lastSeen = new Map<number, { at: number; pos: THREE.Vector3 }>();
     const contact = new Map<number, { open: boolean; at: number; done: boolean }>();
+    const fannedAt = new Map<number, number>();
     const walk = (to: THREE.Vector3, speed: number, dt: number): void => {
       if (route.count === 0 || route.done) outpost.routes.find(player.position, to, route, null);
       if (route.count === 0) return;
@@ -393,7 +398,9 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
           const dist = Math.hypot(player.position.x - bp.x, player.position.z - bp.z);
           const ux = (player.position.x - bp.x) / (dist || 1), uz = (player.position.z - bp.z) / (dist || 1);
           const guns = team.members.filter((s: Soldier) => s.elite!.id === 'elite_gunner' && s.fighting);
+          if (b.phase === 'fan') fannedAt.set(team.serial, now);
           if (settled && dist > 10 && b.phase !== 'fan' && b.phase !== 'scatter' && b.phase !== 'hide') {
+            const back = now - (fannedAt.get(team.serial) ?? -99) < 3;
             for (const g of guns) {
               const gx = g.e.position.x - bp.x, gz = g.e.position.z - bp.z;
               const d = Math.hypot(gx, gz);
@@ -402,6 +409,10 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
               result.shelterDist += d;
               // Behind: not on the player's side of him.
               if (d <= 2.6 && front < 0.2) result.shelterGood++;
+              if (!back) {
+                result.settledSamples++;
+                if (d <= 2.6 && front < 0.2) result.settledGood++;
+              }
             }
           }
           let c = contact.get(team.serial);
@@ -454,7 +465,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
           result.conga = Math.max(result.conga, following / walkers.length);
         }
       }
-      if (opts.scenario === 'room' && now > 8) {
+      if ((opts.scenario === 'room' || opts.scenario === 'upstairs') && now > 8) {
         const room = outpost.platoon.graph.roomAt(player.position);
         if (room && outpost.elite.soldiers.some((s: Soldier) => room.bounds.containsPoint(s.e.position))) result.inRoom = 1;
       }
@@ -478,7 +489,7 @@ export async function runEliteSim(opts: SimOptions): Promise<SimResult> {
 
 export function line(r: SimResult): string {
   const pct = (a: number, b: number) => (b === 0 ? '-' : `${Math.round((a / b) * 100)}%`);
-  return `${r.map.padEnd(9)} ${r.scenario.padEnd(5)} s${r.seed} men ${r.elites} | shelter ${pct(r.shelterGood, r.shelterSamples)} (${r.shelterSamples}, avg ${(r.shelterDist / Math.max(1, r.shelterSamples)).toFixed(2)} m)`
+  return `${r.map.padEnd(9)} ${r.scenario.padEnd(5)} s${r.seed} men ${r.elites} | shelter ${pct(r.shelterGood, r.shelterSamples)} settled ${pct(r.settledGood, r.settledSamples)} (${r.shelterSamples}, avg ${(r.shelterDist / Math.max(1, r.shelterSamples)).toFixed(2)} m)`
     + ` | fan ${r.fanned}/${r.contacts} | rounds ${r.rounds} friendly ${r.friendly} | stuck ${r.stuck} deadlock ${r.stats.deadlocks} | conga ${r.conga.toFixed(2)}`
     + ` | think ${r.thinkMs.toFixed(3)} ms (p99 ${r.p99Ms.toFixed(2)}, max ${r.maxThinkMs.toFixed(2)}) | entries ${r.entries} inRoom ${r.inRoom} | nan ${r.nan}`;
 }

@@ -5,7 +5,7 @@
 
 export const FORM = {
   /** Behind a shield: the first two are the shotguns' (and SMG's) places, the third the medic's. Spaced so bodies do not jostle. */
-  shelter: [{ x: -0.78, z: -1.5 }, { x: 0.78, z: -1.5 }, { x: 0, z: -2.3 }] as readonly { x: number; z: number }[],
+  shelter: [{ x: -0.82, z: -1.45 }, { x: 0.82, z: -1.45 }, { x: 0, z: -2.1 }] as readonly { x: number; z: number }[],
   /** The same, spread out against explosives, and staggered against rounds that go through the shield. */
   shelterSpread: [{ x: -0.98, z: -1.78 }, { x: 0.98, z: -1.78 }, { x: 0, z: -3.1 }] as readonly { x: number; z: number }[],
   shelterStagger: [{ x: -1.2, z: -1.55 }, { x: 0.55, z: -2.2 }, { x: -0.35, z: -3.2 }] as readonly { x: number; z: number }[],
@@ -17,7 +17,7 @@ export const FORM = {
   /** A fanned man goes no further from the bearer than this: the shield stays part of the fight. */
   fanLeash: 7.5,
   /** How fast the formation turns about the bearer, rad/s: slower than the shield, so the men can keep their places. */
-  turn: 2.2,
+  turn: 1.8,
   /** Against a rusher they stay tight until he is this close. */
   fanAtMelee: 6.5,
   /** The flare out: metres to the side and forward of the bearer, then in on the player from this many degrees off his line. */
@@ -65,6 +65,11 @@ export const FORM = {
   think: 0.2,
   /** Most nav nodes one of their route searches may open (the soldiers' own is 7000): a hopeless search stays cheap. */
   routeBudget: 3500,
+  /** Another floor is a long way round the grid; a search that still fails is not tried again for this long. */
+  climbBudget: 11000,
+  routeBackoff: 2.5,
+  /** With no route, a man whose place is this near the player follows the way to him instead (it knows the stairs). */
+  flowNear: 14,
   walkCheck: 0.25,
   reroute: 0.9,
 } as const;

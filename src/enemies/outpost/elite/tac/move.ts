@@ -11,7 +11,7 @@ import type { Enemy } from '../../../Enemy';
 import { SIDEARM_MAG } from '../../../wounds/rules';
 import type { Exposure } from '../../routes';
 import { pose, soldierOf, type Soldier } from '../../soldier';
-import { FORM } from './numbers';
+import { ADAPT, FORM } from './numbers';
 import type { Tac } from './tac';
 import type { TacticsState } from './state';
 import * as THREE from 'three';
@@ -24,6 +24,21 @@ const STALL_SECONDS = 1.1;
 const STALL_METRES = 0.35;
 
 const _n = new THREE.Vector3();
+
+/** Against a marksman he never runs a straight line: his next step is thrown to one side and then the other. */
+function weave(e: Enemy, w: AiWorld, t: TacticsState, left: number): void {
+  if (t.weave <= 0 || left < 3) return;
+  const dx = e.moveTarget.x - e.position.x, dz = e.moveTarget.z - e.position.z;
+  const d = Math.hypot(dx, dz);
+  if (d < 0.5) return;
+  const side = Math.sin((w.now * Math.PI * 2) / ADAPT.zigzagPeriod + e.uid * 1.7) >= 0 ? t.weave : -t.weave;
+  const step = Math.min(d, 2.2);
+  const x = e.position.x + (dx / d) * step + (-dz / d) * side;
+  const z = e.position.z + (dz / d) * step + (dx / d) * side;
+  // Only onto floor: a zig that would walk him into a wall is left out.
+  if (Number.isNaN(w.ctx.world.nav.groundHeight(x, e.position.y + 1, z))) return;
+  e.moveTarget.set(x, e.position.y, z);
+}
 
 /** Routes walk round friends' death spots, and flankers keep out of his sight as well. */
 class Avoid implements Exposure {
@@ -79,6 +94,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
       if (t.direct) t.route.clear();
     }
     if (t.direct) {
+      t.noRoute = false;
       e.moveTarget.copy(t.goal);
       return;
     }
@@ -90,7 +106,13 @@ export function formationBehaviour(tac: Tac): Behaviour {
       avoid.y = e.position.y;
       avoid.now = now;
       avoid.hidden = t.kind === 'flank' || t.kind === 'hunt' || t.kind === 'perch';
-      if (!tac.o.routes.find(e.position, t.goal, r, avoid, FORM.routeBudget)) tac.o.routes.find(e.position, t.goal, r, null);
+      const climb = Math.abs(t.goal.y - e.position.y) > 1.5;
+      const routes = tac.o.routes;
+      const found = climb
+        ? routes.find(e.position, t.goal, r, null, FORM.climbBudget)
+        : routes.find(e.position, t.goal, r, avoid, FORM.routeBudget) || routes.find(e.position, t.goal, r, null, FORM.routeBudget);
+      t.noRoute = !found;
+      if (!found) t.routeAt = now + FORM.routeBackoff;
       // A route starts at the nearest node, which can be on the far side of a ledge from him: skip what he can walk past.
       while (r.next < r.count - 1 && tac.clearWalk(e.position, _n.set(r.x[r.next + 1]!, r.y[r.next + 1]!, r.z[r.next + 1]!))) r.next++;
       if (r.count > 1 && tac.deaths.count(now) > 0 && !t.detoured) {
@@ -100,6 +122,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
     }
     if (r.count === 0) {
       e.moveTarget.copy(t.goal);
+      if (t.noRoute && t.goal.distanceToSquared(w.player.position) < FORM.flowNear * FORM.flowNear) e.mode = 'flow';
       return;
     }
     while (!r.done && Math.hypot(r.x[r.next]! - e.position.x, r.z[r.next]! - e.position.z) < WAYPOINT) r.next++;
@@ -224,6 +247,7 @@ export function formationBehaviour(tac: Tac): Behaviour {
       } else {
         e.mode = 'point';
         steer(e, w, s, t);
+        weave(e, w, t, left);
         let speed = t.speed;
         if (speed <= 0) speed = t.urgency === 2 && !s.injuries.breathless ? SPRINT_SPEED : t.urgency === 0 ? e.def.speed * WALK_SHARE : e.def.speed;
         e.pace = speed / e.def.speed;

@@ -56,6 +56,7 @@ describe('Elite tactics, headless', () => {
     const sum = (f: (r: SimResult) => number) => out.reduce((a, r) => a + f(r), 0);
     console.log(
       `TOTAL runs ${out.length} | shelter ${(100 * sum(r => r.shelterGood) / Math.max(1, sum(r => r.shelterSamples))).toFixed(1)}% of ${sum(r => r.shelterSamples)}`
+      + ` (settled ${(100 * sum(r => r.settledGood) / Math.max(1, sum(r => r.settledSamples))).toFixed(1)}% of ${sum(r => r.settledSamples)}, avg ${(sum(r => r.shelterDist) / Math.max(1, sum(r => r.shelterSamples))).toFixed(2)} m)`
       + ` | fan ${sum(r => r.fanned)}/${sum(r => r.contacts)} | friendly ${sum(r => r.friendly)} of ${sum(r => r.rounds)} rounds`
       + ` | stuck ${sum(r => r.stuck)} deadlock ${sum(r => r.stats.deadlocks!)} | think avg ${(sum(r => r.thinkMs) / out.length).toFixed(3)} ms`,
     );

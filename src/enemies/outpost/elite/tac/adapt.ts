@@ -354,7 +354,6 @@ export class GrenadeDrill {
         if (this.throwBack(s, frag, now)) return;
       }
       const ux = (p.x - g.x) / (d || 1), uz = (p.z - g.z) / (d || 1);
-      t.awayUntil = now + 0.2;
       t.urgency = 2;
       t.speed = 0;
       if (s === anchor && b.shielded) {

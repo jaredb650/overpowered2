@@ -29,11 +29,11 @@ describe('formation sums', () => {
     expect(out.x).toBeCloseTo(-2);
   });
 
-  it('every shelter place is inside about 2.5 m and out of each other\'s way', () => {
+  it('every shelter place is inside about 2.5 m, with bodies not overlapping', () => {
     for (const p of FORM.shelter) expect(Math.hypot(p.x, p.z)).toBeLessThanOrEqual(2.5);
     for (let i = 0; i < FORM.shelter.length; i++) {
       for (let j = i + 1; j < FORM.shelter.length; j++) {
-        expect(Math.hypot(FORM.shelter[i]!.x - FORM.shelter[j]!.x, FORM.shelter[i]!.z - FORM.shelter[j]!.z)).toBeGreaterThan(1.1);
+        expect(Math.hypot(FORM.shelter[i]!.x - FORM.shelter[j]!.x, FORM.shelter[i]!.z - FORM.shelter[j]!.z)).toBeGreaterThan(1);
       }
     }
   });

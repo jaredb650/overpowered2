@@ -329,8 +329,8 @@ export class TeamAI {
     let placed = false;
     if (!narrow) {
       slotAt(ap.x, ap.z, b.fwd.x, b.fwd.z, slot.x, slot.z, _flat);
-      // Lead him: aim where the slot will be a third of a second on, or a walking shield leaves them behind.
-      _p.set(_flat.x + a.e.velocity.x * 0.45, ap.y, _flat.z + a.e.velocity.z * 0.45);
+      // Lead him: aim where the slot will be half a second on, or a walking shield leaves them behind.
+      _p.set(_flat.x + a.e.velocity.x * 0.55, ap.y, _flat.z + a.e.velocity.z * 0.55);
       if (tac.snap(_p, 0.8) && tac.clearWalk(ap, _p)) placed = true;
     }
     if (!placed) {
