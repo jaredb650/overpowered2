@@ -3881,7 +3881,8 @@ Single player only; `katanaBisect` is its one user (docs/notes/executions.md has
 `sliceOpts.cleave` (`SliceField.cutCleave`) makes two halves, **one piece a side whatever islands it holds**, with his real
 insides, **pinned exactly where he stood** until `Gore.partCleave`. Nothing bleeds and no seam is drawn until then.
 `Gore.cleaveHold()` hands the scene a `CleaveHold`: `open({ depth, slit, top, yaw })` moves the vertices of both halves,
-their insides and their split plates (nothing under `depth` moves), `quiver(t, amount)` shivers them, `group` is what they
+their insides and their split plates (nothing under `depth` moves), `quiver(t, amount, rock, dip)` shivers them (and, for a
+blow, rocks both back about their feet by `rock` radians and drops them `dip` metres), `group` is what they
 hang in (the arms' occluder). `part()` bakes the ragdoll handoff from the shape they have then, tips each outward about its
 foot (`CleaveTuning.spin`, `push`) and puts the handoff back to 0.46 s; `Gore.partCleave` also runs the peel's `revealCut`.
 

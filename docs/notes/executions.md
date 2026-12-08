@@ -2219,14 +2219,19 @@ thrust and the cut are 3 to 6 frames each at 60 a second. The long neck spurt is
 ## The overhead cleave and spine-brace bisection (`scenes/katanaBisect.ts`, 2026-12-08)
 
 The owner's spec: a vertical overhead slash from the top of the head to the sternum; a brief pause as the head and upper body
-begin to split; the dominant hand stays on the hilt while the off-hand palm, flat on the spine of the blade, pushes the cut
-down through the torso and out through the groin; he holds together during the push, and once the blade is withdrawn and the
-player steps back, all of him peels apart. Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only,
-`stand` and `kneel`, 2.4 s (`long`), any whole head (Brutes too).
+begin to split; the dominant hand stays on the hilt while the off-hand palm drives the blade down through the torso and out
+through the groin; he holds together while it does, and once the blade is withdrawn and the player steps back, all of him
+peels apart. Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only, `stand` and `kneel`, 2.3 s (`long`),
+any whole head (Brutes too).
 
-**Times.** Shown 0.10 · raised to 0.37 · chop 0.39 to 0.52 (crown 0.45, **dead stop at the sternum 0.52: the kill**) · beat ·
-left hand off the hilt 0.70, **palm lands flat on the spine 0.87** · **push 0.91 to 1.34** · blade drawn out 1.38 ·
-step back 0.3 m, 1.39 to 1.58 · **he comes apart 1.57** · blood shake 1.75 · draw 2.25 · free 2.40.
+**The slam (owner's one change, 2026-12-08).** First built as a palm laid on the back of the blade, pushing it down slowly.
+The owner: "instead of just the side soft push, it should be like a palm strike on the spine of the sword that suddenly
+pushes, like slams the blade through. Instead of a slow push that slowly saws through."
+
+**Times.** Shown 0.10 · raised to 0.37 · chop 0.39 to 0.52 (crown 0.45, **dead stop at the sternum 0.52: the kill**) · beat,
+the blade dead still · left hand off the hilt 0.70 · **palm cocked 0.85**, held · strike 0.93 · **contact 1.00** ·
+**stroke 1.00 to 1.10, out under the groin** · held at the bottom · blade drawn out 1.28 · step back 0.3 m, 1.29 to 1.48 ·
+**he comes apart 1.47** · blood shake 1.65 · draw 2.15 · free 2.30.
 
 **How it is made.**
 
@@ -2235,35 +2240,52 @@ step back 0.3 m, 1.39 to 1.58 · **he comes apart 1.57** · blood shake 1.75 · 
   cut's low end up to the crown, each cut face turned to the front), shivers them, and makes them the arms' occluder so the
   blade is inside him. `partCleave` lets them go: they tip out about their feet for 0.46 s, then go over to ragdolls, with
   the peel's fountain, organs and gut out of the middle. Plates and helmet the plane crosses are split with him, not burst.
+- **The cut's low end is taken from the blade before the halves are opened** on each frame. The other way round it trails by
+  a frame, which on a 0.1 s stroke is some 10 cm.
 - The blade is placed in **his** frame (`man`: his head, sternum and hips heights, his front and left), by guard and angle.
-  The cutting part is keyed to the crown, face and sternum; the push runs from there to under the groin.
+  The cutting part is keyed to the crown, face and sternum; the slam runs from there to under the groin.
 - **The player stands 10 cm to the left of his middle** (`STAND_LEFT`): dead centre, the blade is seen end-on.
 - **Grips:** right hand `gripRturn`, left hand plain `gripL` (the other pair than the gut and rip's) for an edge-down cut. The
   blade is not raised past 46 degrees (and never more than 56 as seen from the eye): further back the right wrist folds over.
-- **The left palm** is placed from the blade's own pose every frame (`onSpine`: 26.5 cm up from the guard, on the spine's
-  stand-off, facing the edge, fingers straight and across it, pose `PRESS`).
-- **The camera does not follow all the way down** in the push, so the arms visibly travel down the picture (left palm about
-  40 % of the screen's height).
+- **The wind-up** (`COCK`): the left hand goes round the outside of the blade to 27 cm above its place on the spine, 12 cm
+  back and 18 cm to the player's left, palm turned down at the blade, fingers up. It keeps drawing back 1.5 cm through the
+  held 80 ms.
+- **The strike:** 70 ms, distance as the square of time, so it is fastest as it lands (10.6 m/s); the wrist stays bent back
+  until the last of it. The palm lands flat, its middle 1.2 cm past the spine (`HEEL`) and 25 cm up from the guard, and
+  slides to 14 cm as the arm follows through (beyond that the arm is out of reach at the bottom).
+- **The stroke** (`slamU`): no ease in. It leaves at 1.2 times its mean speed (7.6 m/s standing, 6.1 kneeling), loses a
+  little on the way and stops dead, 64 cm down (51 kneeling). One speed peak, nothing moving before the hit.
+- **At the bottom the hands are 7 cm further right than in the chop** (`exitSide`, turned about the cutting part, so the cut
+  keeps its path): looked straight down its spine the blade was a hair.
+- **The view** is still from the hand leaving to the contact, so nothing but the hand moves; it follows the stroke from rest
+  and settles looking down on the blade (further down for a tall man, `TALL_DOWN`).
+- **The impact:** a nod and shake of the view and a 4 degree FOV punch at contact, both halves rocked back 1.3 degrees and
+  down 1.8 cm (`JOLT`), the katana's trail on the stroke. Sound on the contact frame: `kick_impact` (pitched down),
+  `stomp_sub`, `flesh_tear` and `katana_split_full`; nothing else until the blade is drawn out. Blood bursts along the whole
+  stroke and out of the groin as the edge leaves. The energy blade: no wet sounds, no blood, few sparks (a burst for each
+  spurt of blood whited him out). No slow motion.
 - **A man taller than the player** (Brute, Warden): the look rises on its toes by up to 0.5 m for the chop, less by the end of
-  the push (`tall`, read at 0.18 s once he is in his pose). Without it the chop had to go up first.
+  the stroke (`tall`, read at 0.18 s once he is in his pose). Without it the chop had to go up first.
 - **Frame cost:** the cut is worked out over three frames while the blade is still (`api.precut(…, { cleave: true })` at 0.345
   s), his plates are split then, and the halves' programs are compiled ahead (the occluder pass alone linked 45 ms of them on
   the kill frame). The cleave takes a precut with up to 4.5 cm of drift and 3 cm of plane (a big man's shiver).
 
-**Measured** (Trooper, standing / kneeling; `exec-measure.mjs`): length 2.4, one kill, no damage; right wrist 29 / 28, left
-18 / 18 degrees; edge within 8.4 / 8.4 in the chop and 5.5 / 4.1 in the push; cut plane against swept plane 6.8 / 6.9; left
-palm on its grip 0.00 cm; never still more than 0.05 s; no sleeve end; nearest 1.0 m; worst frame 35 / 46 ms. Blade roll
-outside turns 5.9 / 5.4, of which the scene's own is 1.1 to 1.4 and the rest the shared shake's flick. Arm check clean on
-Trooper, Brute, Warden, Riot and Sniper, standing and kneeling.
+**Measured** (Trooper, standing / kneeling; `exec-measure.mjs`): length 2.3, one kill, no damage; right wrist 29 / 28, left
+18 / 18 degrees; edge within 8.4 / 8.4 in the chop and 5.0 / 2.9 in the slam; cut plane against swept plane 6.9 / 6.9; left
+palm on its grip 0.00 cm; never still more than 0.05 s; no sleeve end; nearest 1.0 m; worst frame 38 / 35 ms. Blade roll
+outside turns 6.1 / 5.7, of which the scene's own is 1.5 / 1.1 and the rest the shared shake's flick. Arm check clean on
+Trooper, Brute, Warden, Riot and Sniper, standing and kneeling (edge in the slam within 14 degrees on the worst, the Brute).
 
 **Still wrong.**
 
-- **The energy blade's burn shows the whole cut from the chop**, down to the groin, before the push gets there: `sear.ts`
+- **The energy blade's burn shows the whole cut from the chop**, down to the groin, before the slam gets there: `sear.ts`
   glows every point within 4.5 cm of the cut plane. Fix: a height limit uniform on the seam, default off, set to the cut's
   low end while he hangs.
-- The chest plate's split shows down to its lower edge a moment before the blade gets there.
+- The chest plate's split shows down to its lower edge before the blade gets there.
 - Overhead, both forearms cross the lower middle of the picture for about a tenth of a second and cover much of his chest.
-- At the bottom of the push the hands are at the bottom edge of the screen and the blade's exit is seen mostly by the blood.
+- The left hand crosses in front of his face on its way up (about 0.75 to 0.80), and cocked it covers some of the left half of
+  his split head.
+- At the bottom the hands are at the bottom edge of the screen and the right hand mostly under it.
 - Kneeling, the kill frame washes out: the engine's own effect, the rising split does it too.
 
 Tests: `scenes/katanaBisect.test.ts`, `gore/cleave.test.ts`.

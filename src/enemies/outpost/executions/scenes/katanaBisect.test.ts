@@ -4,10 +4,12 @@
  *
  *   Entry          a vertical overhead slash, clean down from the top of the head to the sternum.
  *   Beat           a brief pause as the head and upper body begin to split open.
- *   Follow-through the dominant hand stays on the hilt; the off hand's palm flat on the spine of the blade pushes down hard,
- *                  through the torso and out through the groin.
- *   Finish         the body holds together during the push; once the blade is drawn out and the player steps back, all of him
- *                  peels apart. (gore/cleave.test.ts holds the halves to that on real physics.)
+ *   The slam       the dominant hand stays on the hilt; the off hand draws back, cocked and open, and the heel of the palm
+ *                  strikes down flat on the spine and slams the blade through the torso and out through the groin. (Owner,
+ *                  2026-12-08: "like a palm strike on the spine of the sword that suddenly pushes, like slams the blade
+ *                  through. Instead of a slow push that slowly saws through.")
+ *   Finish         the body holds together while it is slammed through; once the blade is drawn out and the player steps back,
+ *                  all of him peels apart. (gore/cleave.test.ts holds the halves to that on real physics.)
  */
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -16,11 +18,14 @@ import { TestDummy } from '../../../../gore/testDummy';
 import type { CleaveShape } from '../../../../gore/cleave';
 import { palmOf } from '../../../../weapons/viewmodels/execution';
 import { armCheck, realHands } from '../armCheck';
+import { isSound } from '..';
 import { stepsAt, victimPoint, type PickFacts, type SceneApi, type V3 } from '../scene';
 import scene, {
-  CALL_SOUNDS, CHOP, CROWN, DRAW, EXIT, HAND_OFF, KILL, KILL_SPEC, LENGTH, OPEN, PALM_ALONG, PALM_ON, PART, PRE_CUT, PUSH, SHAKE_AT,
-  SHOW, SLICE, STEP_FROM, STEP_TO, WIND, WITHDRAW, openShape,
+  CALL_SOUNDS, CHOP, COCKED, CONTACT, CROWN, DRAW, EXIT, HAND_OFF, JOLT, KILL, KILL_SPEC, LENGTH, OPEN, PALM_ALONG, PALM_ALONG_END,
+  PART, PRE_CUT, SHAKE_AT, SHOW, SLICE, SPINE_OFF, STEP_FROM, STEP_TO, STRIKE, WIND, WITHDRAW, cutPose, edgeHeight, joltAt, openShape,
+  quiverAt,
 } from './katanaBisect';
+import { bladePose } from '../../../../weapons/viewmodels/katanaKit';
 import type { EnemyId } from '../../../../core/gameplay';
 
 const deg = (r: number): number => (r * 180) / Math.PI;
@@ -31,6 +36,8 @@ interface Frame {
   mono: THREE.Vector3; guard: THREE.Vector3; tip: THREE.Vector3; dir: THREE.Vector3; edge: THREE.Vector3;
   palm: THREE.Vector3; palmN: THREE.Vector3; fingers: THREE.Vector3; rPalm: THREE.Vector3;
   eye: THREE.Vector3; socket: string; shown: boolean; leftShown: boolean; curls: number;
+  /** Heights on the screen, half-screens up from its middle: the left palm, the right palm, the spine under the left palm. */
+  seenL: number; seenR: number; seenSpine: number;
   /** His points, world, read while he stands. */
   head: THREE.Vector3; sternum: THREE.Vector3; hips: THREE.Vector3; chest: THREE.Vector3;
 }
@@ -56,14 +63,25 @@ function record(body: 'stand' | 'kneel' = 'stand', type: EnemyId = 'trooper'): F
     const bone = (i: number) => new THREE.Vector3().setFromMatrixPosition(char.bones[i]!.matrixWorld);
     let curls = 0;
     for (let i = 4; i < l.pose.length; i += 4) curls = Math.max(curls, Math.abs(l.pose[i]!), Math.abs(l.pose[i + 1]!), Math.abs(l.pose[i + 2]!));
+    /** A world point's height on the screen, half-screens up from the middle. */
+    const seen = (w: THREE.Vector3) => {
+      const p = w.clone().applyMatrix4(cam.matrixWorldInverse);
+      return p.y / (-p.z * Math.tan(THREE.MathUtils.degToRad(scene.fov!) / 2));
+    };
+    const palm = toWorld(palmOf(l.position, l.quaternion, new THREE.Vector3()));
+    const rPalm = toWorld(palmOf(r.position, r.quaternion, new THREE.Vector3()));
+    const guard = socket('guard');
+    const dir = dirWorld(new THREE.Vector3(0, 0, -1).applyQuaternion(q));
+    const edge = dirWorld(new THREE.Vector3(0, -1, 0).applyQuaternion(q));
     out.push({
       t,
-      mono: socket('mono'), guard: socket('guard'), tip: socket('tip'),
-      dir: dirWorld(new THREE.Vector3(0, 0, -1).applyQuaternion(q)), edge: dirWorld(new THREE.Vector3(0, -1, 0).applyQuaternion(q)),
-      palm: toWorld(palmOf(l.position, l.quaternion, new THREE.Vector3())),
+      seenL: seen(palm), seenR: seen(rPalm), seenSpine: seen(guard.clone().addScaledVector(dir, PALM_ALONG).addScaledVector(edge, -SPINE_OFF)),
+      mono: socket('mono'), guard, tip: socket('tip'),
+      dir, edge,
+      palm,
       palmN: dirWorld(new THREE.Vector3(0, -1, 0).applyQuaternion(l.quaternion)),
       fingers: dirWorld(new THREE.Vector3(0, 0, -1).applyQuaternion(l.quaternion)),
-      rPalm: toWorld(palmOf(r.position, r.quaternion, new THREE.Vector3())),
+      rPalm,
       eye: cam.position.clone(), socket: hands.propSocket('katana'), shown: hands.propShown('katana') && r.shown, leftShown: l.shown, curls,
       head: bone(HB.head), sternum: victimPoint(char, 'sternum', undefined, new THREE.Vector3()), hips: bone(HB.hips), chest: bone(HB.chest),
     });
@@ -123,13 +141,27 @@ describe('katanaBisect: the entry, a vertical overhead slash from the top of the
   });
 });
 
+/** The blade's spine as a line, and how far `p` is from it. */
+const offSpine = (f: Frame, p: THREE.Vector3): number => {
+  const rel = p.clone().sub(f.guard).addScaledVector(f.edge, SPINE_OFF);
+  return rel.addScaledVector(f.dir, -rel.dot(f.dir)).length();
+};
+/** Metres a second of `of` between each frame and the one before. */
+const speeds = (frames: Frame[], of: (f: Frame) => THREE.Vector3): { t: number; v: number }[] =>
+  frames.slice(1).map((f, i) => ({ t: f.t, v: of(f).distanceTo(of(frames[i]!)) / (f.t - frames[i]!.t) }));
+
 describe('katanaBisect: the beat, a brief pause as the head and upper body begin to split', () => {
-  it('holds the blade in him for a short beat', () => {
-    expect(PUSH - KILL).toBeGreaterThan(0.25);
-    expect(PUSH - KILL).toBeLessThan(0.5);
-    const frames = record();
-    const stop = frames.find(f => f.t >= KILL)!;
-    for (const f of between(frames, KILL, PUSH)) expect(f.mono.distanceTo(stop.mono)).toBeLessThan(0.015);
+  it('holds the blade dead still in him: under a centimetre from the stop of the chop to the palm landing', () => {
+    expect(CONTACT - KILL).toBeGreaterThan(0.25);
+    expect(CONTACT - KILL).toBeLessThan(0.55);
+    for (const body of ['stand', 'kneel'] as const) {
+      const frames = record(body);
+      const stop = frames.find(f => f.t >= KILL)!;
+      for (const f of between(frames, KILL, CONTACT)) {
+        expect(f.mono.distanceTo(stop.mono), `${body} ${f.t}`).toBeLessThan(0.01);
+        expect(f.guard.distanceTo(stop.guard), `${body} ${f.t}`).toBeLessThan(0.01);
+      }
+    }
   });
 
   it('opens him from nothing, widest at the crown, and only above where the blade stopped', () => {
@@ -147,7 +179,7 @@ describe('katanaBisect: the beat, a brief pause as the head and upper body begin
   });
 });
 
-describe('katanaBisect: the follow-through, the off palm flat on the spine pushing the cut out through the groin', () => {
+describe('katanaBisect: the wind-up of the strike, the open palm drawn back clear of the blade', () => {
   let frames: Frame[] = [];
   beforeAll(() => { frames = record(); });
 
@@ -160,63 +192,189 @@ describe('katanaBisect: the follow-through, the off palm flat on the spine pushi
     }
   });
 
-  it('takes the left hand off the hilt and onto the back of the blade, past the guard', () => {
-    // On the hilt with the right through the chop and into the beat.
+  it('takes the left hand off the hilt only after the chop has stopped and the split begun', () => {
     for (const f of between(frames, CHOP, HAND_OFF - 0.01)) expect(f.palm.distanceTo(f.rPalm)).toBeLessThan(0.2);
-    expect(PALM_ALONG).toBeGreaterThan(0.2);
-    for (const f of between(frames, PALM_ON, WITHDRAW - 0.01)) {
-      const rel = f.palm.clone().sub(f.guard);
-      const along = rel.dot(f.dir), edgeward = rel.dot(f.edge);
-      const side = rel.clone().addScaledVector(f.dir, -along).addScaledVector(f.edge, -edgeward).length();
-      expect(along, `${f.t}`).toBeCloseTo(PALM_ALONG, 2);
-      // On the spine's side of the blade (away from the edge), on its middle line.
-      expect(edgeward, `${f.t}`).toBeLessThan(-0.004);
-      expect(edgeward, `${f.t}`).toBeGreaterThan(-0.016);
-      expect(side, `${f.t}`).toBeLessThan(0.006);
-      expect(f.leftShown).toBe(true);
+    expect(HAND_OFF - KILL).toBeGreaterThan(0.15);
+  });
+
+  it('cocks it with real air under it: at least 15 cm off the spine, above it, open, and seen so on the screen', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      const all = body === 'stand' ? frames : record(body);
+      for (const f of between(all, COCKED, STRIKE)) {
+        expect(offSpine(f, f.palm), `${body} ${f.t}`).toBeGreaterThan(0.15);
+        expect(f.palm.y - f.guard.y, `${body} ${f.t}`).toBeGreaterThan(0.15);
+        // A fifth of the screen's height of air between the hand and the steel, the hand on the screen.
+        expect(f.seenL - f.seenSpine, `${body} ${f.t}`).toBeGreaterThan(0.4);
+        expect(f.seenL, `${body} ${f.t}`).toBeLessThan(0.85);
+        expect(f.leftShown).toBe(true);
+        expect(f.curls, `${body} ${f.t}`).toBeLessThan(0.45);
+      }
     }
   });
 
-  it('lays it flat, not wrapped: the palm facing down into the back of the blade, fingers straight across it', () => {
-    for (const f of between(frames, PALM_ON, WITHDRAW - 0.01)) {
+  it('holds it there for a very short breath', () => {
+    expect(STRIKE - COCKED).toBeGreaterThan(0.05);
+    expect(STRIKE - COCKED).toBeLessThan(0.12);
+    // Cocked, it barely moves: only the last of the draw back.
+    expect(at(frames, STRIKE).palm.distanceTo(at(frames, COCKED).palm)).toBeLessThan(0.035);
+  });
+});
+
+describe('katanaBisect: the strike, the heel of the palm down flat on the spine', () => {
+  let frames: Frame[] = [];
+  beforeAll(() => { frames = record(); });
+
+  it('is a hit: 60 to 80 ms from cocked to contact, gathering speed all the way, fastest as it lands', () => {
+    expect(CONTACT - STRIKE).toBeGreaterThanOrEqual(0.06 - 1e-9);
+    expect(CONTACT - STRIKE).toBeLessThanOrEqual(0.08 + 1e-9);
+    const v = speeds(frames, f => f.palm).filter(s => s.t > STRIKE + 0.009 && s.t <= CONTACT);
+    for (let i = 1; i < v.length; i++) expect(v[i]!.v, `${v[i]!.t}`).toBeGreaterThan(v[i - 1]!.v);
+    expect(v[v.length - 1]!.v).toBeGreaterThan(6);
+    // Faster than anything the hand did on its way back.
+    const cocking = Math.max(...speeds(frames, f => f.palm).filter(s => s.t > HAND_OFF + 0.02 && s.t <= STRIKE).map(s => s.v));
+    expect(v[v.length - 1]!.v).toBeGreaterThan(cocking * 1.5);
+    // Down at the blade, a quarter of a metre and more of it.
+    expect(at(frames, STRIKE).palm.y - at(frames, CONTACT).palm.y).toBeGreaterThan(0.22);
+  });
+
+  it('lands within 2 cm of the spine, standing and kneeling', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      const all = body === 'stand' ? frames : record(body);
+      const f = all.find(x => x.t >= CONTACT)!;
+      const spot = f.guard.clone().addScaledVector(f.dir, PALM_ALONG).addScaledVector(f.edge, -SPINE_OFF);
+      expect(f.palm.distanceTo(spot), body).toBeLessThan(0.02);
+    }
+  });
+
+  it('lands flat, not wrapped, and stays on the back of the blade through the stroke and the hold', () => {
+    for (const f of between(frames, CONTACT + 0.004, WITHDRAW - 0.01)) {
       expect(deg(f.palmN.angleTo(f.edge)), `${f.t}`).toBeLessThan(5);
       expect(deg(f.fingers.angleTo(f.dir)), `${f.t}`).toBeGreaterThan(40);
       expect(f.curls, `${f.t}`).toBeLessThan(0.15);
-    }
-  });
-
-  it('pushes down hard: every frame lower, building speed, the palm going down with the blade, the arm travelling', () => {
-    const push = between(frames, PUSH, EXIT);
-    for (let i = 1; i < push.length; i++) expect(push[i]!.mono.y).toBeLessThanOrEqual(push[i - 1]!.mono.y + 1e-5);
-    const first = push[0]!, last = push[push.length - 1]!;
-    expect(first.mono.y - last.mono.y).toBeGreaterThan(0.5);
-    expect(first.palm.y - last.palm.y).toBeGreaterThan(0.45);
-    const drop = (a: number, b: number) => (at(frames, a).mono.y - at(frames, b).mono.y) / (b - a);
-    // Faster at the end than at the start.
-    expect(drop(EXIT - 0.1, EXIT)).toBeGreaterThan(drop(PUSH, PUSH + 0.1) * 2);
-    // And the edge leads it.
-    expect(armCheck(scene, 'stand').cuts[1]!.lead).toBeLessThanOrEqual(15);
-  });
-
-  it('comes out under his groin, standing and kneeling', () => {
-    for (const body of ['stand', 'kneel'] as const) {
-      const f = at(body === 'stand' ? frames : record(body), EXIT);
-      // The groin is some 8 cm under the hips bone.
-      expect(f.mono.y, body).toBeLessThan(f.hips.y - (body === 'stand' ? 0.15 : 0.07));
-      expect(Math.abs(f.mono.x - f.chest.x), body).toBeLessThan(0.025);
+      const rel = f.palm.clone().sub(f.guard);
+      const along = rel.dot(f.dir);
+      // On the spine's side of the blade (away from the edge), sliding back a little as the arm follows through.
+      expect(along, `${f.t}`).toBeLessThan(PALM_ALONG + 0.012);
+      expect(along, `${f.t}`).toBeGreaterThan(PALM_ALONG_END - 0.004);
+      expect(rel.dot(f.edge), `${f.t}`).toBeLessThan(-0.004);
+      expect(offSpine(f, f.palm), `${f.t}`).toBeLessThan(0.02);
     }
   });
 });
 
-describe('katanaBisect: the finish, whole through the push, peeled apart once the blade is out and the player back', () => {
-  it('barely opens him further during the push', () => {
-    const s: CleaveShape = { depth: 0, slit: 0, top: 0, yaw: 0 };
-    for (let t = PUSH; t <= WITHDRAW; t += 0.02) {
-      openShape(s, t, 1);
-      expect(s.top).toBeLessThanOrEqual(OPEN.push.top + 1e-9);
-      expect(s.slit).toBeLessThanOrEqual(OPEN.push.slit + 1e-9);
+describe('katanaBisect: the slam, one stroke from the sternum out through the groin', () => {
+  let frames: Frame[] = [];
+  beforeAll(() => { frames = record(); });
+
+  it('goes from the sternum to under the groin in 0.12 s or less, standing and kneeling', () => {
+    expect(EXIT - CONTACT).toBeLessThanOrEqual(0.12);
+    for (const body of ['stand', 'kneel'] as const) {
+      const all = body === 'stand' ? frames : record(body);
+      const stop = all.find(f => f.t >= KILL)!;
+      expect(Math.abs(stop.mono.y - stop.sternum.y), body).toBeLessThan(0.04);
+      // The groin is some 8 cm under the hips bone.
+      const out = all.find(f => f.t > KILL && f.mono.y < stop.hips.y - (body === 'stand' ? 0.08 : 0.05))!;
+      expect(out.t - CONTACT, body).toBeLessThanOrEqual(0.12);
+      const f = at(all, EXIT);
+      expect(f.mono.y, body).toBeLessThan(f.hips.y - (body === 'stand' ? 0.15 : 0.07));
+      expect(Math.abs(f.mono.x - f.chest.x), body).toBeLessThan(0.025);
     }
-    expect(OPEN.push.slit * 2).toBeLessThan(0.02);
+  });
+
+  it('is one stroke with one peak of speed and a hard stop: no creep, no sawing, no second shove', () => {
+    const v = speeds(frames, f => f.mono).filter(s => s.t > KILL + 0.012 && s.t < WITHDRAW - 0.004);
+    // Still before the hit.
+    for (const s of v) if (s.t <= CONTACT) expect(s.v, `${s.t}`).toBeLessThan(0.05);
+    const moving = v.filter(s => s.t > CONTACT + 0.001 && s.t <= EXIT);
+    let peak = 0;
+    for (let i = 1; i < moving.length; i++) if (moving[i]!.v > moving[peak]!.v) peak = i;
+    for (let i = 1; i <= peak; i++) expect(moving[i]!.v, `${moving[i]!.t}`).toBeGreaterThanOrEqual(moving[i - 1]!.v - 0.05);
+    for (let i = peak + 1; i < moving.length; i++) expect(moving[i]!.v, `${moving[i]!.t}`).toBeLessThanOrEqual(moving[i - 1]!.v + 0.05);
+    // Gone at once, still fast at the end, and then nothing.
+    expect(moving[0]!.v).toBeGreaterThan(4);
+    expect(moving[moving.length - 1]!.v).toBeGreaterThan(3);
+    for (const s of v) if (s.t > EXIT + 0.012) expect(s.v, `${s.t}`).toBeLessThan(0.05);
+    const push = between(frames, CONTACT, EXIT);
+    for (let i = 1; i < push.length; i++) expect(push[i]!.mono.y).toBeLessThanOrEqual(push[i - 1]!.mono.y + 1e-5);
+    expect(push[0]!.mono.y - push[push.length - 1]!.mono.y).toBeGreaterThan(0.5);
+    // And the edge leads it.
+    for (const body of ['stand', 'kneel'] as const) expect(armCheck(scene, body).cuts[1]!.lead).toBeLessThanOrEqual(15);
+  });
+
+  it('carries both hands down the screen: the palm follows through on the spine, the right arm goes with the hilt', () => {
+    for (const body of ['stand', 'kneel'] as const) {
+      const all = body === 'stand' ? frames : record(body);
+      // Half-screens: the left palm falls nearly half the screen's height from cocked, and each hand a fifth of it in the stroke.
+      expect(at(all, COCKED).seenL - at(all, EXIT).seenL, body).toBeGreaterThan(0.9);
+      expect(at(all, CONTACT).seenL - at(all, EXIT).seenL, body).toBeGreaterThan(0.4);
+      expect(at(all, CONTACT).seenR - at(all, EXIT).seenR, body).toBeGreaterThan(0.4);
+      expect(at(all, CONTACT).palm.y - at(all, EXIT).palm.y, body).toBeGreaterThan(body === 'stand' ? 0.45 : 0.35);
+    }
+  });
+
+  it('holds a short while with the blade at the bottom', () => {
+    expect(WITHDRAW - EXIT).toBeGreaterThan(0.12);
+    expect(WITHDRAW - EXIT).toBeLessThan(0.3);
+    const bottom = at(frames, EXIT + 0.01);
+    for (const f of between(frames, EXIT + 0.01, WITHDRAW - 0.01)) expect(f.mono.distanceTo(bottom.mono)).toBeLessThan(0.01);
+  });
+
+  it('opens him on the same frame as the blade passes, with steel and with the energy blade', () => {
+    for (const energy of [false, true]) {
+      const { opens } = cued(energy);
+      const stroke = opens.filter(o => o.t > CONTACT && o.t < EXIT);
+      expect(stroke.length).toBeGreaterThan(8);
+      const pose = bladePose();
+      for (const o of stroke) expect(o.depth, `${energy} ${o.t}`).toBeCloseTo(edgeHeight(cutPose(pose, o.t)), 6);
+      // And it was still at the stop until the hit.
+      const before = opens.filter(o => o.t > KILL && o.t < CONTACT);
+      for (const o of before) expect(o.depth).toBeCloseTo(before[0]!.depth, 6);
+    }
+  });
+});
+
+describe('katanaBisect: the impact, one heavy hit with a wet tear, and blood as the blade comes out', () => {
+  const frameOf = (t: number) => (c: { t: number }) => c.t >= t - 1e-6 && c.t < t + 1 / 100;
+
+  it('plays one blow on the contact frame and nothing of a push or a saw', () => {
+    const { calls } = cued(false);
+    const hit = calls.filter(frameOf(CONTACT)).map(c => c.name);
+    for (const id of ['kick_impact', 'flesh_tear', 'stomp_sub']) expect(hit).toContain(`sound:${id}`);
+    for (const id of ['katana_exec_stab_twist', 'exec_head_strain', 'katana_tap']) expect(calls.map(c => c.name)).not.toContain(`sound:${id}`);
+    // Nothing else sounds through the stroke and the hold.
+    expect(calls.filter(c => c.t > CONTACT + 0.01 && c.t < WITHDRAW && /^(sound|cue):/.test(c.name))).toEqual([]);
+  });
+
+  it('bursts blood as the edge comes out', () => {
+    const burst = cued(false).calls.filter(frameOf(EXIT - 0.02)).map(c => c.name);
+    expect(burst.filter(n => n === 'fx.bloodJet').length).toBeGreaterThanOrEqual(1);
+    expect(burst.filter(n => n === 'fx.bloodHit').length).toBeGreaterThanOrEqual(6);
+  });
+
+  it('jolts the view and the body at contact, and never slows time', () => {
+    for (const kind of ['kick', 'shake'] as const) expect(scene.cues.some(c => kind in c && c.t === CONTACT)).toBe(true);
+    expect(joltAt(CONTACT)).toBe(0);
+    expect(joltAt(CONTACT + JOLT.peak)).toBeCloseTo(1, 6);
+    expect(joltAt(CONTACT + 0.3)).toBeLessThan(0.05);
+    const { rocks } = cued(false);
+    expect(Math.max(...rocks.filter(r => r.t <= CONTACT).map(r => r.rock))).toBe(0);
+    expect(Math.max(...rocks.map(r => r.rock))).toBeGreaterThan(0.015);
+  });
+});
+
+describe('katanaBisect: the finish, whole through the slam, peeled apart once the blade is out and the player back', () => {
+  it('barely opens him further while the blade is slammed through', () => {
+    const s: CleaveShape = { depth: 0, slit: 0, top: 0, yaw: 0 };
+    for (let t = KILL; t <= WITHDRAW; t += 0.005) {
+      openShape(s, t, 1);
+      expect(s.top).toBeLessThanOrEqual(OPEN.slam.top + 1e-9);
+      expect(s.slit).toBeLessThanOrEqual(OPEN.slam.slit + 1e-9);
+    }
+    expect(OPEN.slam.slit * 2).toBeLessThan(0.02);
+  });
+
+  it('never lets him stand still while he hangs: the twitch goes on from the chop to the parting', () => {
+    for (let t = KILL; t < PART; t += 1 / 60) expect(quiverAt(t), `${t}`).toBeGreaterThan(0.0002);
   });
 
   it('lets him go only after the blade is drawn out of him and the player is stepping back', () => {
@@ -256,6 +414,14 @@ function cued(energy: boolean) {
   const calls: { t: number; name: string }[] = [];
   let now = 0;
   const note = (name: string) => { calls.push({ t: now, name }); };
+  /** What the hanging halves were opened and rocked to, each frame. */
+  const opens: { t: number; depth: number }[] = [];
+  const rocks: { t: number; rock: number }[] = [];
+  const held = {
+    group: new THREE.Group(),
+    open: (s: CleaveShape) => { opens.push({ t: now, depth: s.depth }); },
+    quiver: (_t: number, _amount: number, rock = 0) => { rocks.push({ t: now, rock }); },
+  };
   const none = () => {};
   const api = {
     char, body: 'stand', energy,
@@ -264,7 +430,7 @@ function cued(energy: boolean) {
       render: { camera: new THREE.PerspectiveCamera() },
       fx: new Proxy({}, { get: (_t, k: string) => () => note(`fx.${k}`) }),
       audio: { play: (id: string) => note(`sound:${id}`) },
-      gore: { cleaveHold: () => null, partCleave: () => note('part') },
+      gore: { cleaveHold: () => held, partCleave: () => note('part') },
     },
     bodyDir: (d: V3, out: THREE.Vector3) => out.set(d[0], d[1], d[2]),
     point: (p: Parameters<typeof victimPoint>[1], out: THREE.Vector3) => victimPoint(char, p, undefined, out),
@@ -289,7 +455,7 @@ function cued(energy: boolean) {
     }
   }
   scene.hooks!.end!(api, false);
-  return { calls };
+  return { calls, opens, rocks };
 }
 
 describe('katanaBisect: the rules every katana execution keeps', () => {
@@ -298,20 +464,23 @@ describe('katanaBisect: the rules every katana execution keeps', () => {
     const names = calls.map(c => c.name);
     expect(names.filter(n => n.startsWith('fx.blood'))).toEqual([]);
     const wet = ['flesh_tear', 'exec_bleed_gush', 'katana_split_full', 'blood_spray_jet', 'organ_splat', 'katana_meteor_chop', 'exec_skull_through'];
+    // The hit itself is still there: the heel of the hand on the back of the blade.
+    expect(names).toContain('sound:kick_impact');
     for (const id of wet) expect(names).not.toContain(`sound:${id}`);
     expect(names).toContain('part');
     expect(cued(false).calls.some(c => c.name.startsWith('fx.blood'))).toBe(true);
   });
 
-  it('plays only sounds it lists', () => {
+  it('plays only sounds it lists, each one in the catalog', () => {
+    for (const id of CALL_SOUNDS) expect(isSound(id), id).toBe(true);
     const played = cued(false).calls.concat(cued(true).calls).filter(c => c.name.startsWith('sound:')).map(c => c.name.slice(6));
     const shake = ['gear_rustle', 'katana_exec_blood_shake', 'katana_energy_swing', 'blood_drip', 'katana_energy_off'];
     for (const id of played) expect([...CALL_SOUNDS, ...shake]).toContain(id);
   });
 
   it('ends with the blood shake, long and katana only, standing and kneeling, on a whole head, Brutes too', () => {
-    expect(SHAKE_AT).toBe(1.75);
-    expect(scene.length).toBeCloseTo(2.4, 6);
+    expect(SHAKE_AT).toBe(1.65);
+    expect(scene.length).toBeCloseTo(2.3, 6);
     expect(scene.long).toBe(true);
     expect(scene.drawAt).toBe(DRAW);
     expect(scene.weapons).toEqual(['sword']);

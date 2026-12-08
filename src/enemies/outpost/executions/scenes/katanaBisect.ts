@@ -2,16 +2,18 @@
  * Execution `katanaBisect` (owner's spec, "Overhead Cleave -> Spine-Brace Bisection"):
  *
  *   1. THE CLEAVE   both hands raise the katana overhead and chop straight down: the top of his head to his sternum.
- *   2. THE BEAT     the blade stays in him; his head and upper chest start to split open.
- *   3. THE PUSH     the right hand stays on the hilt, the left palm is laid flat on the spine of the blade and drives it
- *                   down: through the rest of his trunk and out of his groin. He stays standing, in one piece.
- *   4. THE PEEL     the blade is drawn out, the player steps back, and he comes apart down the middle. Then the blood shake.
+ *   2. THE BEAT     the blade stays dead still in him; his head and upper chest start to split open.
+ *   3. THE SLAM     the right hand stays on the hilt. The left hand draws back, open, and holds cocked over the blade for a
+ *                   breath; then the heel of the palm strikes down flat on the spine and slams it through: out of his groin
+ *                   in one stroke of 0.1 s, stopped hard. Nothing moves the blade before the hit. He stays standing, whole.
+ *   4. THE PEEL     a short hold with the blade at the bottom, it is drawn out, the player steps back, and he comes apart
+ *                   down the middle. Then the blood shake.
  *
  * The cut on him is real from the end of the chop: gore holds the two halves exactly where he stood (gore/cleave.ts) and
- * this scene opens them by hand (the slit follows the blade down) until it lets them go.
+ * this scene opens them by hand (the slit follows the blade down, on the same frame) until it lets them go.
  *
  * The blade is placed in his own frame (`z` metres toward the player, `y` the world's up), from points on him read while he
- * lives, so any size of man is met the same way. Length 2.4 s (`long`), standing and kneeling, the katana only.
+ * lives, so any size of man is met the same way. Length 2.3 s (`long`), standing and kneeling, the katana only.
  */
 import * as THREE from 'three';
 import type { CleaveShape } from '../../../../gore/cleave';
@@ -45,23 +47,25 @@ export const CROWN = 0.45;
 export const KILL = 0.52;
 /** The cut is worked out ahead while he is frozen. */
 export const PRE_CUT = 0.345;
-/** The left hand leaves the hilt for the back of the blade. */
+/** The left hand leaves the hilt and draws back. */
 export const HAND_OFF = 0.7;
-/** Its palm lands flat on the spine. */
-export const PALM_ON = 0.87;
-/** The push starts. */
-export const PUSH = 0.91;
+/** Its open palm is cocked over the blade, and holds there for a breath. */
+export const COCKED = 0.85;
+/** The strike starts down. */
+export const STRIKE = 0.93;
+/** The heel of the palm hits the spine: the blade jumps. Nothing of it moves before this. */
+export const CONTACT = 1.0;
 /** Out through his groin: dead stop under him. */
-export const EXIT = 1.34;
-/** The blade starts back out of him and the left palm comes off it. */
-export const WITHDRAW = 1.38;
+export const EXIT = 1.1;
+/** After a short hold at the bottom, the blade starts back out of him and the left palm comes off it. */
+export const WITHDRAW = 1.28;
 /** The player steps back. */
-export const STEP_FROM = 1.39;
-export const STEP_TO = 1.58;
+export const STEP_FROM = 1.29;
+export const STEP_TO = 1.48;
 /** He comes apart. */
-export const PART = 1.57;
-/** The blood shake starts (draw at 2.25, free at 2.40). */
-export const SHAKE_AT = 1.75;
+export const PART = 1.47;
+/** The blood shake starts (draw at 2.15, free at 2.30). */
+export const SHAKE_AT = 1.65;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
 
@@ -80,8 +84,22 @@ export const STAND_LEFT = 0.1;
 export const MONO_ALONG = 0.668;
 export const MONO_EDGE = 0.0131;
 /** Where the left palm lies on the spine: metres along the blade from the guard, and the spine's stand-off from that line. */
-export const PALM_ALONG = 0.265;
+export const PALM_ALONG = 0.25;
+/** And at the bottom of the stroke: the arm following through down and in, the palm sliding back toward the guard. */
+export const PALM_ALONG_END = 0.138;
 export const SPINE_OFF = 0.0079;
+/** Metres the palm's middle goes past the spine along the fingers, so it is the heel of the hand that lies on the steel. */
+export const HEEL = 0.012;
+/**
+ * The palm cocked for the strike, from its place on the spine: metres up, back toward the player, and out to the player's
+ * left (so it does not hang in front of his split face). `creep`: still drawing back through the held breath. `swing`: view
+ * metres the hand goes round the outside on its way up from the hilt.
+ */
+export const COCK = { up: 0.27, back: 0.12, left: 0.18, creep: 0.015, swing: 0.05 };
+/** The stroke's speed at the hit over its mean speed: it is gone at once under the palm and is stopped hard. 1 is even. */
+export const SLAM_LEAD = 1.2;
+/** The jolt through him as the palm lands: radians both halves rock back about their feet, metres they give downward. */
+export const JOLT = { rock: 0.022, dip: 0.018, peak: 0.045 };
 
 export const PATH = {
   /** The guard stands this far to the player's right of his middle, so the blade is seen from a little to the side. */
@@ -108,7 +126,7 @@ export const PATH = {
   stopZ: 0.02,
   stopUnder: 0.0,
   stopTh: -2,
-  /** The push ends with the cutting part this far under his hips bone, drawn a little toward the player. */
+  /** The slam ends with the cutting part this far under his hips bone, drawn a little toward the player. */
   exitUnder: 0.22,
   /** On his knees the groin is near the floor: the stop is this far under the hips bone. */
   exitUnderKneel: 0.1,
@@ -116,9 +134,11 @@ export const PATH = {
   /** The shorter way down a kneeling man takes less drawing toward the player. */
   exitZKneel: 0.075,
   exitTh: -7,
-  /** The straining shake of the held blade, and its grind across the push, metres. */
-  strain: 0.0025,
-  grind: 0.0009,
+  /**
+   * And the hands further to the player's right than `side` (the point stays on his middle): the blade lies across the view
+   * at the bottom and shows its flat. Looked straight down its spine it is a hair.
+   */
+  exitSide: 0.14,
   /** The withdrawn blade, view space: the guard, and where the point looks. */
   outGuard: [0.17, -0.2, -0.34] as V3,
   outDir: [-0.42, -0.1, -0.9] as V3,
@@ -127,7 +147,7 @@ export const PATH = {
 /** Half-gap at the crown, half-width of the slit, and the turn of the cut faces, at each stage of the opening. */
 export const OPEN = {
   beat: { top: 0.072, slit: 0.004, yaw: 0.42 },
-  push: { top: 0.082, slit: 0.008, yaw: 0.44 },
+  slam: { top: 0.082, slit: 0.008, yaw: 0.44 },
   part: { top: 0.12, slit: 0.024, yaw: 0.55 },
 };
 
@@ -195,9 +215,12 @@ export const exitY = (): number => man.hips - (man.kneel ? PATH.exitUnderKneel :
 
 const rad = THREE.MathUtils.degToRad;
 
-/** Guard (`z` toward the player, world height `y`, `x` extra to the player's right) and the blade's angle `th` above level. */
-interface Key { x: number; z: number; y: number; th: number }
-const key = (): Key => ({ x: 0, z: 0, y: 0, th: 0 });
+/**
+ * Guard (`z` toward the player, world height `y`, `x` extra to the player's right), the blade's angle `th` above level, and
+ * how far its guard stands to the player's right of where its cutting part is (`side`: the blade's yaw).
+ */
+interface Key { x: number; z: number; y: number; th: number; side: number }
+const key = (): Key => ({ x: 0, z: 0, y: 0, th: 0, side: PATH.side });
 const kWind = key(), kCrown = key(), kFace = key(), kStop = key(), kExit = key(), kNow = key();
 
 /** The guard that puts the cutting part at (`z`, `y`) on him with the blade at `th`. */
@@ -217,18 +240,18 @@ function cutKeys(): void {
   guardFor(kExit, man.kneel ? PATH.exitZKneel : PATH.exitZ, exitY(), PATH.exitTh);
 }
 
-/** The blade at guard key `k`, lifted `dy`: its guard, direction and edge in the world. */
-export function bladeAt(out: BladePose, k: Key, dy = 0): BladePose {
+/** The blade at guard key `k`: its guard, direction and edge in the world. */
+export function bladeAt(out: BladePose, k: Key): BladePose {
   const th = rad(k.th);
   const c = Math.cos(th), s = Math.sin(th);
   // The blade's own upright plane: yawed so the point is on his middle while the guard stands `side` to the player's right.
-  const beta = Math.asin(PATH.side / MONO_ALONG);
+  const beta = Math.asin(k.side / MONO_ALONG);
   const sb = Math.sin(beta);
   _h.copy(man.front).multiplyScalar(-Math.cos(beta)).addScaledVector(man.left, -sb);
   // Both in that plane, so a change of angle is a pure pitch: nothing turns about the blade.
   out.dir.copy(_h).multiplyScalar(c).addScaledVector(_UP, s);
   out.edge.copy(_h).multiplyScalar(s).addScaledVector(_UP, -c);
-  at(MONO_ALONG * sb * Math.abs(c) + k.x, k.y + dy, k.z, out.guard);
+  at(MONO_ALONG * sb * Math.abs(c) + k.x, k.y, k.z, out.guard);
   return out;
 }
 
@@ -261,15 +284,19 @@ export function chopThrough(t: number, v0: number, v1: number, v2: number, v3: n
   return hermite((t - FACE) / (KILL - FACE), KILL - FACE, v2, v3, m2, d2);
 }
 
-/** The push: moving at once against him, building all the way, stopped dead under him. */
-export const pushU = (t: number): number => {
-  const u = seg(t, PUSH, EXIT);
-  return 0.22 * u + 0.78 * u * u * (2 - u);
+/**
+ * The slam, 0..1: struck, it is gone at once (no ease in), at its fastest as the palm hits, losing a little to his bones on
+ * the way, and stopped dead under him. One stroke: no second shove.
+ */
+export const slamU = (t: number): number => {
+  const u = seg(t, CONTACT, EXIT);
+  return SLAM_LEAD * u + (1 - SLAM_LEAD) * u * u;
 };
 
-/** The blade from the chop to the end of the push, world space. */
+/** The blade from the chop to the end of the slam, world space. */
 export function cutPose(out: BladePose, t: number): BladePose {
   cutKeys();
+  kNow.side = PATH.side;
   if (t < KILL) {
     kNow.x = chopThrough(t, kWind.x, kCrown.x, kFace.x, kStop.x);
     kNow.z = chopThrough(t, kWind.z, kCrown.z, kFace.z, kStop.z);
@@ -277,22 +304,17 @@ export function cutPose(out: BladePose, t: number): BladePose {
     kNow.th = chopThrough(t, kWind.th, kCrown.th, kFace.th, kStop.th);
     return bladeAt(out, kNow);
   }
-  if (t < PUSH) {
-    // Buried in him: the arms' strain, and the small give as the palm lands on the back of it.
-    const shake = Math.sin(t * 2 * Math.PI * 13) * PATH.strain * Math.min(1, seg(t, KILL, KILL + 0.05)) * (1 - seg(t, PUSH - 0.06, PUSH));
-    const land = -0.007 * Math.sin(Math.PI * seg(t, PALM_ON, PUSH - 0.012));
-    return bladeAt(out, kStop, shake + land);
-  }
-  const u = pushU(t);
+  // Buried in him and dead still until the palm lands.
+  if (t < CONTACT) return bladeAt(out, kStop);
+  const u = slamU(t);
   kNow.x = 0;
+  kNow.side = PATH.side + (PATH.exitSide - PATH.side) * u;
   kNow.z = kStop.z + (kExit.z - kStop.z) * u;
   kNow.y = kStop.y + (kExit.y - kStop.y) * u;
   kNow.th = kStop.th + (kExit.th - kStop.th) * u;
-  // Bone and sinew giving way under it, across the push (never along it: the speed only builds).
-  const grind = Math.sin(t * 2 * Math.PI * 17) * PATH.grind * Math.sin(Math.PI * seg(t, PUSH, EXIT));
-  bladeAt(out, kNow);
-  out.guard.addScaledVector(man.left, grind);
-  return out;
+  // Turned about its cutting part, not its guard: the part in him keeps to the same path.
+  kNow.z -= MONO_ALONG * Math.cos(rad(kNow.th)) * (Math.cos(Math.asin(PATH.side / MONO_ALONG)) - Math.cos(Math.asin(kNow.side / MONO_ALONG)));
+  return bladeAt(out, kNow);
 }
 
 /** The cutting part's height (the low end of the cut), world. */
@@ -344,7 +366,7 @@ const OUT_GUARD = new THREE.Vector3(...PATH.outGuard);
 const OUT_DIR = new THREE.Vector3(...PATH.outDir).normalize();
 
 // ---------------------------------------------------------------------------------------------
-// The left palm on the spine of the blade
+// The left palm: cocked, then on the spine of the blade
 // ---------------------------------------------------------------------------------------------
 
 const _contact = new THREE.Vector3();
@@ -354,46 +376,79 @@ const _wp = new THREE.Vector3();
 const _wq = new THREE.Quaternion();
 const _gp = new THREE.Vector3();
 const _gq = new THREE.Quaternion();
+const _cp = new THREE.Vector3();
+const _cq = new THREE.Quaternion();
 const _outP = new THREE.Vector3(...OUT_L);
 const _outPalm = new THREE.Vector3(0.3, 0.2, -0.9);
 const _outFing = new THREE.Vector3(0.2, 0.9, -0.3);
 
-/** The palm's place on the back of the blade (world): the point it presses, and the way it faces (down the edge). */
-export function spinePoint(pose: BladePose, out: THREE.Vector3): THREE.Vector3 {
-  return out.copy(pose.guard).addScaledVector(pose.dir, PALM_ALONG).addScaledVector(pose.edge, -SPINE_OFF);
+/** The palm's place on the back of the blade (world): the point it strikes, facing down the edge. */
+export function spinePoint(pose: BladePose, out: THREE.Vector3, along = PALM_ALONG): THREE.Vector3 {
+  return out.copy(pose.guard).addScaledVector(pose.dir, along).addScaledVector(pose.edge, -SPINE_OFF);
 }
 
 /** The left wrist laid flat on the blade `pose` (world), into `_wp`, `_wq` (view). Fingers across it, a little away. */
-function onSpine(api: SceneApi, pose: BladePose): void {
-  spinePoint(pose, _p);
+function onSpine(api: SceneApi, pose: BladePose, along = PALM_ALONG): void {
+  spinePoint(pose, _p, along);
+  _c.copy(man.left).multiplyScalar(0.8).addScaledVector(man.front, -0.6);
+  // The heel of the hand over the steel: the palm's middle a little past it, square to the blade.
+  _h.copy(_c).addScaledVector(pose.dir, -_c.dot(pose.dir)).normalize();
+  _p.addScaledVector(_h, HEEL);
   api.toView(_p, _contact);
   dirToView(api, pose.edge, _palm);
-  _c.copy(man.left).multiplyScalar(0.8).addScaledVector(man.front, -0.6);
   dirToView(api, _c, _fing);
   wristFrame(_contact, _palm, _fing, _wp, _wq);
 }
 
-/** Places the left hand for `t`: on the hilt (as `api.katana.pose` left it), over to the spine, on it, and away. */
+/** The left wrist cocked over the blade `pose` (world), `creep` metres further back, into `_cp`, `_cq` (view). */
+function cocked(api: SceneApi, pose: BladePose, creep: number): void {
+  spinePoint(pose, _p);
+  _p.y += COCK.up + creep;
+  _p.addScaledVector(man.front, COCK.back + creep).addScaledVector(man.left, -COCK.left);
+  api.toView(_p, _contact);
+  // The palm turned down at the blade, the fingers lifted off it: the wrist bent back, the heel ready to lead.
+  _c.copy(man.front).multiplyScalar(-0.82).addScaledVector(_UP, -0.57);
+  dirToView(api, _c, _palm);
+  _c.copy(man.left).multiplyScalar(0.36).addScaledVector(man.front, -0.42).addScaledVector(_UP, 0.83);
+  dirToView(api, _c, _fing);
+  wristFrame(_contact, _palm, _fing, _cp, _cq);
+}
+
+/** Between two finger poses. */
+function fingers(h: ExecHandTarget, from: ArrayLike<number>, to: ArrayLike<number>, u: number): void {
+  for (let i = 0; i < h.pose.length; i++) h.pose[i] = from[i]! + (to[i]! - from[i]!) * u;
+}
+
+/** Places the left hand for `t`: off the hilt, cocked, striking, on the spine through the stroke, and away. */
 function leftHand(api: SceneApi, t: number, world: BladePose): void {
   if (t < HAND_OFF || t >= WITHDRAW + 0.16) return;
   const h = api.hand('L') as ExecHandTarget;
   h.shown = true;
-  if (t < PALM_ON) {
-    // From its grip: up, over the top of the blade, and down onto its back, landing at speed: a slap, not a laying on.
-    const w = seg(t, HAND_OFF, PALM_ON);
-    const u = w * w * (2 - w);
+  if (t < COCKED) {
+    // From its grip, round the outside of the blade and back up, the hand opening as it goes.
+    const w = seg(t, HAND_OFF, COCKED);
+    const u = w * w * (3 - 2 * w);
     gripPose(api, world);
-    onSpine(api, world);
-    h.position.lerpVectors(_gp, _wp, u);
-    h.quaternion.slerpQuaternions(_gq, _wq, outQuad(u));
-    // The lift that takes it over the guard (view up).
-    h.position.y += 0.07 * Math.sin(Math.PI * u);
-    h.position.x -= 0.05 * Math.sin(Math.PI * u);
-    const open = Math.min(1, u * 2.4);
-    for (let i = 0; i < h.pose.length; i++) h.pose[i] = HANDS.hilt[i]! * (1 - open) + (u < 0.75 ? HANDS.open[i]! : HANDS.open[i]! + (PRESS[i]! - HANDS.open[i]!) * seg(u, 0.75, 1)) * open;
+    cocked(api, world, 0);
+    h.position.lerpVectors(_gp, _cp, u);
+    h.quaternion.slerpQuaternions(_gq, _cq, u);
+    h.position.x -= COCK.swing * Math.sin(Math.PI * u);
+    fingers(h, HANDS.hilt, HANDS.open, Math.min(1, u * 1.8));
     return;
   }
-  onSpine(api, world);
+  if (t < CONTACT) {
+    cocked(api, world, COCK.creep * seg(t, COCKED, STRIKE));
+    // The strike: gathering all the way, fastest as it lands.
+    const v = seg(t, STRIKE, CONTACT);
+    const u = v * v;
+    onSpine(api, world);
+    h.position.lerpVectors(_cp, _wp, u);
+    // The wrist stays bent back until the last of it, so the heel comes down first.
+    h.quaternion.slerpQuaternions(_cq, _wq, u * u);
+    fingers(h, HANDS.open, PRESS, u * u);
+    return;
+  }
+  onSpine(api, world, PALM_ALONG + (PALM_ALONG_END - PALM_ALONG) * slamU(t));
   if (t < WITHDRAW) {
     h.position.copy(_wp);
     h.quaternion.copy(_wq);
@@ -407,7 +462,7 @@ function leftHand(api: SceneApi, t: number, world: BladePose): void {
   wristFrame(_outP, _outPalm, _outFing, _wp, _wq);
   h.position.lerpVectors(_gp, _wp, u);
   h.quaternion.slerpQuaternions(_gq, _wq, u);
-  for (let i = 0; i < h.pose.length; i++) h.pose[i] = PRESS[i]! + (HANDS.relaxed[i]! - PRESS[i]!) * u;
+  fingers(h, PRESS, HANDS.relaxed, u);
 }
 
 const _lm = new THREE.Matrix4();
@@ -437,7 +492,7 @@ function gripPose(api: SceneApi, world: BladePose): void {
 
 /** What of gore's the scene reaches: the hanging halves (gore/cleave.ts). */
 interface CleaveGore {
-  cleaveHold?(): { group: THREE.Object3D; open(s: CleaveShape): void; quiver(t: number, amount: number): void } | null;
+  cleaveHold?(): { group: THREE.Object3D; open(s: CleaveShape): void; quiver(t: number, amount: number, rock?: number, dip?: number): void } | null;
   partCleave?(scale?: number): void;
 }
 const goreOf = (api: SceneApi): CleaveGore => api.ctx.gore as unknown as CleaveGore;
@@ -450,24 +505,31 @@ export function openShape(out: CleaveShape, t: number, depth: number): CleaveSha
   // The beat: nothing for an instant, then the weight of the halves takes them (fast, then settling).
   const b = outQuad(seg(t, KILL + 0.01, KILL + 0.26));
   // A slow second give while he hangs, and a catch of breath in it.
-  const sag = inOut(seg(t, KILL + 0.26, PUSH));
-  const p = pushU(t);
+  const sag = inOut(seg(t, KILL + 0.26, CONTACT));
+  const p = slamU(t);
   // The creak as the blade comes out, the halves starting to go.
   const g = inQuad(seg(t, WITHDRAW, PART));
   const beatTop = OPEN.beat.top * (0.82 * b + 0.18 * sag);
   out.depth = depth;
-  out.top = mix(mix(beatTop, OPEN.push.top, p), OPEN.part.top, g);
-  out.slit = mix(mix(OPEN.beat.slit * b, OPEN.push.slit, p), OPEN.part.slit, g);
-  out.yaw = mix(mix(OPEN.beat.yaw * b, OPEN.push.yaw, p), OPEN.part.yaw, g);
+  out.top = mix(mix(beatTop, OPEN.slam.top, p), OPEN.part.top, g);
+  out.slit = mix(mix(OPEN.beat.slit * b, OPEN.slam.slit, p), OPEN.part.slit, g);
+  out.yaw = mix(mix(OPEN.beat.yaw * b, OPEN.slam.yaw, p), OPEN.part.yaw, g);
   return out;
 }
 
-/** Radians his halves shiver by at `t`: the jolt of the chop dying away, the push shaking them, then still. */
+/** Radians his halves shiver by at `t`: the jolt of the chop dying away, then of the slam, and a twitch left in him. */
 export function quiverAt(t: number): number {
   const jolt = t < KILL ? 0 : 0.012 * Math.exp(-(t - KILL) / 0.09);
   const twitch = 0.0016 * (0.6 + 0.4 * Math.sin(t * 11));
-  const push = 0.0035 * Math.sin(Math.PI * seg(t, PUSH, EXIT));
-  return jolt + twitch + push;
+  const slam = t < CONTACT ? 0 : 0.011 * Math.exp(-(t - CONTACT) / 0.08);
+  return jolt + twitch + slam;
+}
+
+/** 0..1: how far the blow has thrown him at `t`: up to its full at `JOLT.peak` after the hit, and back. */
+export function joltAt(t: number): number {
+  if (t <= CONTACT) return 0;
+  const x = (t - CONTACT) / JOLT.peak;
+  return x * Math.exp(1 - x);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -475,6 +537,7 @@ export function quiverAt(t: number): number {
 // ---------------------------------------------------------------------------------------------
 
 const _world = bladePose();
+const _probe = bladePose();
 const _view = bladePose();
 const _viewW = bladePose();
 const _exitView = bladePose();
@@ -489,7 +552,7 @@ let parted = false;
 let low = 1e3;
 /**
  * Metres the player rises to meet a man whose crown stands higher than the chop sits well from their own height (a Brute, a
- * Warden): all of it for the chop, less as the push goes down (the camera keys' `up`). 0 for a man of ordinary height.
+ * Warden): all of it for the chop, less as the stroke goes down (the camera keys' `up`). 0 for a man of ordinary height.
  */
 let tall = 0;
 let tallRead = false;
@@ -499,6 +562,8 @@ let eyeStood = 0;
 export const TALL_AT = 0.18;
 /** How far the crown may stand over the eye before the player rises. */
 export const CROWN_OVER_EYE = 0.3;
+/** Radians per metre of `tall` the look at the bottom of the stroke is tipped further down. */
+const TALL_DOWN = 0.25;
 
 function begin(api: SceneApi): void {
   read = false;
@@ -533,6 +598,9 @@ function frame(api: SceneApi, t: number): void {
     tallRead = true;
     tall = THREE.MathUtils.clamp(crownY() - (eyeStood - (man.kneel ? KNEEL_FRAMING_DROP : 0)) - CROWN_OVER_EYE, 0, 0.5);
   }
+  // The cut's low end is read off the blade as it is drawn this frame, before the halves are opened: a stroke this fast
+  // would otherwise leave the slit a frame (some 10 cm) behind the edge.
+  if (t >= KILL) low = Math.min(low, edgeHeight(cutPose(_probe, Math.min(t, EXIT))));
   halves(api, t);
   if (t < SHOW) return;
   if (drawn && shakeFrame(api, t, SHAKE_AT, _shakeFrom, HOLD)) return;
@@ -550,6 +618,7 @@ function frame(api: SceneApi, t: number): void {
     const u = (inOut(w) + w) / 2;
     const from = SHOWN.th + lookPitch(api);
     kNow.x = kWind.x;
+    kNow.side = PATH.side;
     kNow.z = kWind.z;
     kNow.y = kWind.y;
     kNow.th = from + (kWind.th - from) * u;
@@ -564,7 +633,6 @@ function frame(api: SceneApi, t: number): void {
   }
   if (t < WITHDRAW) {
     cutPose(_world, Math.min(t, EXIT));
-    if (t >= KILL) low = Math.min(low, edgeHeight(_world));
     toViewPose(api, _world, _view);
     api.katana.pose(_view.guard, _view.dir, _view.edge, t < HAND_OFF ? 'two' : 'one', t < HAND_OFF ? TURN_TWO : TURN_ONE);
     leftHand(api, t, _world);
@@ -604,7 +672,8 @@ function halves(api: SceneApi, t: number): void {
   if (!hold || typeof hold.open !== 'function') return;
   const depth = low < 1e2 ? low : stopY();
   hold.open(openShape(shape, t, depth));
-  hold.quiver(t, quiverAt(t));
+  const j = joltAt(t);
+  hold.quiver(t, quiverAt(t), JOLT.rock * j, JOLT.dip * j);
   // He hides what is inside him of the blade, as he did whole.
   if (t < DRAW) api.ctx.render.setViewOccluder?.(hold.group);
 }
@@ -621,11 +690,9 @@ const CALL = {
   stop: 'bisect:stop',
   split: 'bisect:split',
   pulse: 'bisect:pulse',
-  palm: 'bisect:palm',
-  push: 'bisect:push',
-  rib: 'bisect:rib',
-  spine: 'bisect:spine',
-  pelvis: 'bisect:pelvis',
+  cock: 'bisect:cock',
+  strike: 'bisect:strike',
+  slam: 'bisect:slam',
   exit: 'bisect:exit',
   part: 'bisect:part',
   land: 'bisect:land',
@@ -634,7 +701,7 @@ const CALL = {
 /** Every sound the hooks may play, for the contract test (each a catalog id). */
 export const CALL_SOUNDS: readonly string[] = [
   'katana_meteor_chop', 'exec_skull_through', 'impact_armor', 'katana_energy_sear', 'flesh_tear', 'exec_bleed_gush', 'bone_crack',
-  'katana_tap', 'katana_exec_stab_twist', 'exec_head_strain', 'bone_snap', 'flesh_slosh', 'katana_split_full', 'blood_spray_jet',
+  'gear_rustle', 'kick_swing', 'kick_impact', 'stomp_sub', 'bone_snap', 'katana_split_full', 'blood_spray_jet',
   'katana_slice_spray', 'organ_splat', 'limb_thud',
 ];
 
@@ -711,41 +778,44 @@ function cue(api: SceneApi, name: string): void {
         ctx.fx.bloodDrip?.(onFront(man.sternum, _w));
       }
       break;
-    case CALL.palm:
+    case CALL.cock:
       spinePoint(_world, _w);
-      ctx.audio.play('katana_tap', { position: _w, volume: 0.8, pitch: 0.8 });
-      ctx.audio.play('gear_rustle', { position: _w, volume: 0.6 });
+      ctx.audio.play('gear_rustle', { position: _w, volume: 0.7, pitch: 1.1 });
       break;
-    case CALL.push:
-      say(energy ? 'katana_energy_sear' : 'katana_exec_stab_twist', stopY(), 0.9, 0.82);
-      if (!energy) say('exec_head_strain', stopY(), 0.55, 0.8);
+    case CALL.strike:
+      spinePoint(_world, _w);
+      ctx.audio.play('kick_swing', { position: _w, volume: 0.8, pitch: 1.15 });
       break;
-    case CALL.rib:
+    case CALL.slam:
+      // One blow: the heel on the back of the steel and, on the same frame, him tearing under it.
+      api.katana.trail(true, 0.09);
+      say('kick_impact', stopY(), 1, 0.76);
+      say('stomp_sub', stopY(), 1);
       if (!energy) {
-        say('bone_snap', low, 0.8, 0.85);
-        say('flesh_slosh', low, 0.6);
+        say('flesh_tear', stopY(), 1, 0.85);
+        say('katana_split_full', man.hips, 0.9);
+        bleed(api, stopY(), 0.8, 0.1, 1.1);
+        bleed(api, stopY(), -0.8, 0.1, 1.1);
+      } else {
+        say('katana_energy_sear', stopY(), 1, 0.8);
+        // A few sparks only: a burst of them for every spurt of blood would white the man out.
+        bleed(api, stopY(), 0.8, 0.1, 1.1);
       }
-      bleed(api, low + 0.03, 0.7, 0.1, 0.9);
-      break;
-    case CALL.spine:
-      if (!energy) {
-        say('bone_crack', low, 0.9, 0.72);
-        say('flesh_tear', low, 0.7, 0.9);
-      } else say('katana_energy_sear', low, 0.8);
-      bleed(api, low + 0.02, -0.7, 0.05, 1.0);
-      break;
-    case CALL.pelvis:
-      if (!energy) say('bone_snap', low, 0.9, 0.7);
-      bleed(api, low + 0.02, 0.6, -0.2, 1.1);
       break;
     case CALL.exit:
-      say(energy ? 'katana_energy_sear' : 'katana_split_full', man.hips, 1);
+      api.katana.trail(false);
       if (!energy) {
+        // The whole length of the stroke bursts as the edge comes out.
+        for (let i = 0; i < 3; i++) {
+          const y = man.hips + (stopY() - man.hips) * (i * 0.4);
+          bleed(api, y, 0.75, -0.15, 1.1);
+          bleed(api, y, -0.75, -0.15, 1.1);
+        }
         at(0, man.hips - 0.12 * man.scale, 0.04, _w);
-        ctx.fx.bloodJet(_w, dirOf(0, -1, 0.15, _v), 1.4);
-        ctx.fx.bloodSpray?.(_w, dirOf(0.35, -0.7, 0.2, _v), 1.2);
-        ctx.fx.bloodSpray?.(_w, dirOf(-0.35, -0.7, 0.2, _v), 1.2);
-      } else ctx.fx.sparks(at(0, man.hips - 0.12 * man.scale, 0.05, _w), dirOf(0, -1, 0.2, _v), 26, SPARK);
+        ctx.fx.bloodJet(_w, dirOf(0, -1, 0.15, _v), 1.6);
+        ctx.fx.bloodSpray?.(_w, dirOf(0.35, -0.7, 0.2, _v), 1.3);
+        ctx.fx.bloodSpray?.(_w, dirOf(-0.35, -0.7, 0.2, _v), 1.3);
+      } else ctx.fx.sparks(at(0, man.hips - 0.12 * man.scale, 0.05, _w), dirOf(0, -1, 0.2, _v), 22, SPARK);
       break;
     case CALL.part:
       parted = true;
@@ -806,7 +876,7 @@ const right: readonly HandKey[] = [
 ];
 const left: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
-  // On the hilt from the moment the sword shows until it leaves for the back of the blade.
+  // On the hilt from the moment the sword shows until it draws back to strike.
   { t: SHOW - 0.001, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt, ease: 'snap' },
   { t: HAND_OFF - 0.001, at: { grip: 'katana', socket: 'gripL' }, ...WAIT_L, pose: HANDS.hilt },
   // From here the frame hook places it (`leftHand`); this waits under the screen.
@@ -830,24 +900,22 @@ const cues: readonly Cue[] = [
   { t: 0.6, call: CALL.split },
   { t: 0.7, call: CALL.pulse },
   { t: 0.82, call: CALL.pulse },
-  { t: PALM_ON, kick: [-0.012, 0] },
-  { t: PALM_ON, shake: 0.09 },
-  { t: PALM_ON, call: CALL.palm },
-  { t: PUSH, call: CALL.push },
-  { t: 1.04, shake: 0.1 },
-  { t: 1.04, call: CALL.rib },
-  { t: 1.15, shake: 0.12 },
-  { t: 1.15, call: CALL.spine },
-  { t: 1.26, call: CALL.pelvis },
-  // The big wet stack leads by a breath, to land as the edge comes out.
+  { t: HAND_OFF, call: CALL.cock },
+  { t: STRIKE, call: CALL.strike },
+  // The jolt of the hit: the view nods with the arm.
+  { t: CONTACT, kick: [-0.038, 0.007] },
+  { t: CONTACT, shake: 0.46 },
+  { t: CONTACT, fov: [-4, 0.2] },
+  { t: CONTACT, call: CALL.slam },
+  // The blood leads by a frame, to burst as the edge comes out.
   { t: EXIT - 0.02, call: CALL.exit },
-  { t: EXIT, kick: [-0.045, 0] },
-  { t: EXIT, shake: 0.34 },
+  { t: EXIT, kick: [-0.02, 0] },
+  { t: EXIT, shake: 0.3 },
   { t: WITHDRAW, sound: 'katana_stab_rip', volume: 0.7 },
   { t: PART, shake: 0.2 },
   { t: PART, call: CALL.part },
   ...shakeCues(SHAKE_AT),
-  { t: 2.12, call: CALL.land },
+  { t: 2.02, call: CALL.land },
 ].sort((a, b) => a.t - b.t) as readonly Cue[];
 
 export const KILL_SPEC: KillSpec = {
@@ -861,6 +929,15 @@ const KNEEL_FRAMING_DROP = 0.4;
 /** A look key: pitch, the eye's drop for a man of ordinary height, and how much of `tall` is risen here. */
 function look(t: number, pitch: number, drop: number, up: number, hold: boolean | 'dead' = true): CamKey {
   return { t, yaw: 0, pitch, hold, get drop(): number { return drop - tall * up; } };
+}
+
+/** The look at the bottom of the stroke, down on the blade where it came out. */
+function bottomLook(t: number): CamKey {
+  return {
+    t, yaw: 0, hold: true,
+    get pitch(): number { return -0.37 - tall * TALL_DOWN; },
+    get drop(): number { return 0.33 - tall * 0.3; },
+  };
 }
 
 const scene: ExecScene = {
@@ -879,23 +956,24 @@ const scene: ExecScene = {
     stand: { dist: DIST, aim: 'sternum', drop: 0, side: -STAND_LEFT },
     kneel: { dist: DIST, aim: 'sternum', drop: 0.4, side: -STAND_LEFT },
   },
-  // Up with the raise, down with the chop, leaning in to plant the hand, then the player's whole weight down behind the push
-  // (the look's drop on the blade's own curve), and up again stepping back.
+  // Up with the raise, down with the chop, still while the hand cocks and strikes (so nothing but the hand moves until the
+  // hit), then after the blade with the player's weight, and up again stepping back.
   camera: [
     // On him as the glide ends; up only after it.
     look(0.2, 0, 0, 0),
     look(WIND, 0.03, -0.02, 1),
     look(CHOP, 0.03, -0.02, 1),
     look(KILL, 0, 0.05, 1, 'dead'),
-    look(HAND_OFF, 0.01, 0.04, 0.85),
-    look(PALM_ON, -0.04, 0.08, 0.7),
-    look(PUSH, -0.04, 0.08, 0.7),
-    // Following only part of the way: the hands go down the picture with the blade, as an arm pushing down must.
-    look(EXIT, -0.29, 0.32, 0.3, 'dead'),
-    look(WITHDRAW, -0.29, 0.32, 0.3),
+    look(HAND_OFF, 0, 0.05, 0.8),
+    look(CONTACT, 0, 0.05, 0.8),
+    // Behind the stroke, from rest: the hands go down the picture with the blade, and the look settles on it after.
+    { t: EXIT, yaw: 0, pitch: -0.24, get drop(): number { return 0.245 - tall * 0.5; } },
+    // Looking further down after a tall man (`TALL_DOWN`), or the hands finish under the bottom of the picture.
+    bottomLook(EXIT + 0.12),
+    bottomLook(WITHDRAW),
     // Back and up, the look kept down on him as he comes apart and falls, and lifting again as the scene ends.
     look(STEP_TO + 0.04, -0.27, 0.02, 0.1),
-    look(2.14, -0.36, 0, 0),
+    look(2.04, -0.36, 0, 0),
     look(LENGTH - 0.02, -0.16, 0, 0),
   ],
   steps: [
@@ -918,9 +996,9 @@ const scene: ExecScene = {
   // while he is whole (his points are gone from the kill on).
   contact: { t: CROWN, at: 'head', off: [0, 0.23, -0.035], prop: 'katana', socket: 'mono' },
   cuts: [
-    // The chop, crown to sternum; and the push, sternum to out under the groin.
+    // The chop, crown to sternum; and the slam, sternum to out under the groin.
     { from: CROWN - 0.01, to: KILL, tip: 0.5, noWind: true },
-    { from: PUSH, to: EXIT, tip: 0.4, noWind: true },
+    { from: CONTACT, to: EXIT, tip: 0.4, noWind: true },
   ],
   turns: [shakeTurn(SHAKE_AT)],
   smooth: true,

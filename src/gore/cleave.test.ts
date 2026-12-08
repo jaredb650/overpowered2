@@ -175,6 +175,25 @@ describe('the cleave', () => {
     hold.halves.forEach((h, i) => world(h).forEach((q, k) => expect(q.distanceTo(rest[i]![k]!)).toBeLessThan(1e-5)));
   });
 
+  it('rocks back and gives down under a blow, both halves together and still whole, and comes back', () => {
+    const c = spawn();
+    const hold = cleave(c);
+    const rest = hold.halves.map(world);
+    hold.quiver(0, 0, 0.022, 0.018);
+    for (const [i, h] of hold.halves.entries()) {
+      const now = world(h);
+      const top = rest[i]!.reduce((best, q, k) => (q.y > rest[i]![best]!.y ? k : best), 0);
+      // The crown thrown back (away from his front, +z) a few centimetres, everything a little lower, nothing across the cut.
+      expect(now[top]!.z - rest[i]![top]!.z).toBeLessThan(-0.025);
+      now.forEach((q, k) => {
+        expect(Math.abs(q.x - rest[i]![k]!.x)).toBeLessThan(1e-5);
+        expect(q.y).toBeLessThan(rest[i]![k]!.y);
+      });
+    }
+    hold.quiver(0, 0);
+    hold.halves.forEach((h, i) => world(h).forEach((q, k) => expect(q.distanceTo(rest[i]![k]!)).toBeLessThan(1e-5)));
+  });
+
   it('stays whole until it is let go, then all of him goes apart, each half to its own side', () => {
     const c = spawn();
     const hold = cleave(c);

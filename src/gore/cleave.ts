@@ -406,16 +406,23 @@ export class CleaveHold {
     }
   }
 
-  /** A shiver through both halves at time `t`, `amount` radians about each foot: a man still twitching on his feet. */
-  quiver(t: number, amount: number): void {
+  /**
+   * A shiver through both halves at time `t`, `amount` radians about each foot: a man still twitching on his feet. `rock`
+   * radians: both thrown back together about their feet, and `dip` metres down (a blow landing on him).
+   */
+  quiver(t: number, amount: number, rock = 0, dip = 0): void {
     if (this.parted) return;
+    // About the level line across him: the turn that takes his crown away from his front.
+    _u.set(0, 1, 0).cross(_v.copy(this.frame.front).negate()).normalize();
+    _r.setFromAxisAngle(_u, rock);
     this.halves.forEach((h, i) => {
       const side = i === 0 ? 1 : -1;
       const w = t * Math.PI * 2 * CleaveTuning.quiverRate;
       const a = amount * (Math.sin(w + i * 2.1) * 0.7 + Math.sin(w * 0.57 + i) * 0.3) * side;
-      _q.setFromAxisAngle(this.frame.front, a);
+      _q.setFromAxisAngle(this.frame.front, a).premultiply(_r);
       h.mesh.quaternion.copy(_q);
       h.mesh.position.copy(this.home[i]!).sub(this.frame.foot).applyQuaternion(_q).add(this.frame.foot);
+      h.mesh.position.y -= dip;
     });
   }
 
@@ -461,6 +468,7 @@ export class CleaveHold {
 }
 
 const _q = new THREE.Quaternion();
+const _r = new THREE.Quaternion();
 const _v = new THREE.Vector3();
 const _u = new THREE.Vector3();
 
