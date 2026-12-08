@@ -71,6 +71,7 @@ import { YSplit, YSplits } from './ysplit';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
+import { HeadCanyonField } from './headCanyon';
 import { ChestHoleGore } from './chestHole';
 import type { CutPlane } from './sliced';
 import { isKatanaExecution, isKatanaSource } from '../audio/severSound';
@@ -661,6 +662,8 @@ export class Gore implements GoreSystem {
   readonly katana: KatanaGore;
   /** Breaks dealt by hand in a scripted scene (breaks.ts): a limp arm, a bone end out of an elbow, a tunnel through a head. */
   readonly breaks: BreakGore;
+  /** The head split down the middle (headCanyon.ts, the `headChop` execution). */
+  readonly canyon: HeadCanyonField;
   /** See-through chest tunnel, rear spurts, and pouring front/back streams (chestHole.ts). */
   readonly chestHole: ChestHoleGore;
   /** Overgrowth-style dynamic character blood staining and gravity surface dripping (surfaceBlood.ts). */
@@ -735,6 +738,7 @@ export class Gore implements GoreSystem {
     this.katana = new KatanaGore(ctx, this.blood, this.spurts);
     this.katana.onPulse = char => this.pour(char);
     this.breaks = new BreakGore(ctx, this.blood, this.chunks);
+    this.canyon = new HeadCanyonField(ctx, this.blood, this.chunks, this.spurts, this.surfaceBlood, () => this.stumpPatch());
     this.chestHole = new ChestHoleGore(ctx, this.breaks, this.blood, this.chunks, this.spurts, this.surfaceBlood);
     const gore = this;
     this.far = new FarBatch(ctx);
@@ -4253,6 +4257,8 @@ export class Gore implements GoreSystem {
             stumpFarGeometry(kind, fit);
           }
           stumpMaterial({ neck: fit.neckColor, head: fit.headColor, look: fit.look }, patch);
+          // The head chop's insides move, with their own shader (headCanyon.ts): linked here, not as the first head splits.
+          if (!warmed) this.canyon.warm(fit);
           if (!warmed && this.ctx.render?.scene) {
             // Compile the stump shader program at load so the first headshot never stalls on shader compilation.
             const dummy = buildStump('neckhole', fit, patch);
@@ -4734,6 +4740,7 @@ export class Gore implements GoreSystem {
     // The katana's: his cut lines, throat spray and precut go with him, never to the next man the pool spawns in him.
     this.katana.forget(char);
     this.breaks.forget(char);
+    this.canyon.forget(char);
     this.sliced.dropJob(char);
     this.dropHeadGoing(char);
     this.stopStumpsFor(char.root);
@@ -6107,6 +6114,7 @@ export class Gore implements GoreSystem {
     this.katana.update();
     // After the ragdolls have posed their bodies: an arm kept in a tunnel through a head is laid there again.
     this.breaks.update(dt);
+    this.canyon.update(dt);
     this.tickPendingSliceSpills();
     // After everything that flies has said where it is: the ribbons move on, and the spurts' layer draws them with its own.
     this.trail.update(dt);
@@ -6550,6 +6558,7 @@ export class Gore implements GoreSystem {
     this.sliced.clear();
     this.katana.clear();
     this.breaks.clear();
+    this.canyon.clear();
     this.ropes.clear();
     this.trail.clear();
     this.spurts.clear();

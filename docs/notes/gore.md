@@ -3914,3 +3914,42 @@ shell) and compiles what the halves will draw with, in the world pass and the oc
 through this code. With the energy blade the halves start to burn away when they are let go, not before.
 
 Tests: `gore/cleave.test.ts` (real Rapier, a skinned capsule man).
+
+## The head canyon (`gore/headCanyon.ts`, `gore/headCanyonBuild.ts`, 2026-12-08)
+
+The `headChop` execution's head: not a slice. `GoreSystem.canyon` (`HeadCanyonGore`: `prepare`, `split`, `carve`, `open`).
+Single player only, no slow motion.
+
+**The cut** (`headCanyonBuild.ts`, pure). The head's own skin is taken from his baked pose (triangles with 0.2 or more on the
+head bone), into head space, and split twice (about 8,000 triangles) so a coarse head can have a ragged edge. A U-shaped
+trench is cut out of it front to back: 6 cm wide at the crown, rounded at the bottom, down to 18.5 cm under the crown (about
+the tongue). Each wall is torn its own way (slow bites 9 mm, quick tears 4.5 mm, a few teeth 12 mm) and the middle line
+wanders 7 mm. What is left: a **plug** (the skin in the trench, in order of height, so a draw range removes it from the top
+down), a **base** below the tongue, and **two halves**. The insides are built with the stump kit: the canyon walls in layers
+(torn scalp, fat, a pale ring of skull with its spongy middle, the hollow the brain sat in; the face's meat lower down),
+splinters of skull, half a brain a side, the roof of the mouth and upper teeth under each half, the tongue split down its
+middle with the lower teeth, throat and brain stem on the floor, and a ragged red lip over the skin's cut edge (hidden until
+the hand has passed). Built a piece a frame (`canyonSteps`) from `prepare`.
+
+**On him** through `standIn` on the head bone (the helmet on it is split at the middle into two thrown halves). Skin pieces
+wear the body's own material; the insides the stump material with its new `rest` option (grain drawn from the vertices' rest
+places, so it does not swim as they bend).
+
+**The halves are soft, not hinged** (`swingFlap`, pure): each has two chains of four joints (back, and a softer front, so it
+twists), swinging under gravity less the head's own acceleration, with bend limits, little damping, and collision with the
+floor and his shoulders. Let go, a half slaps out to about 130 degrees at its tip, swings back to 80 and flops out again
+before it lies near 95; the head's jerks and the fall flap it. Vertices and normals are rewritten on the CPU each frame
+while it moves (about 4,000 a half), then it sleeps until the head moves again. Three move at once; a fourth freezes the
+oldest.
+
+**What comes out:** strands of flesh across the canyon that thin and part; fine arterial drops in beats for 0.85 s
+(`fx.bloodJetDrop`; the fat jet drops and `bloodHit` read as flat coins this close); one artery rope; skull chips; **each
+half's brain slides down its side and falls as the very mesh that was in the skull** (lands and stays 30 s), with two small
+brain chunks after it; surface blood down his front.
+
+**Cost** (Trooper, RTX 4090 machine, shared load): the bake frame 6 to 10 ms, then the cut a piece a frame; the split under
+3 ms, a carve step 1 to 4 ms, the opening 3 to 5 ms, a moving head about 1 ms a frame. Worst frames in the scene 32 to 40 ms
+(the face dent's is 67 ms). Shaders are linked at load (`canyon.warm`) and for the arms' occluder pass at the cut.
+
+**Not covered:** co-op (executions are single player); a far-off corpse is drawn from a coarse stand-in without the insides;
+a brain or helmet half falls through other bodies (floor only).

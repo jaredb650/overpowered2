@@ -963,9 +963,23 @@ export interface GoreSystem extends GameSystem {
   queueSlicePlates?(char: CharacterInstance, plates: readonly SlicePlate[]): void;
   /** Execution `faceDent` punch: knocks off headgear, swaps in the prebuilt caved-in face, pops left eyeball gib, returns dangling right eye mesh. */
   dentFace?(char: CharacterInstance, dir: THREE.Vector3, also?: readonly THREE.Object3D[]): { head: THREE.Mesh; danglingEye: THREE.Mesh; eyeGibs: number } | null;
+  /** Execution `headChop`: his head split down the middle into two soft halves (gore/headCanyon.ts). */
+  readonly canyon?: HeadCanyonGore;
   /** Execution `faceDent` knee burst: replaces head with custom kneeStump, launches skull/brain/eye pieces up and back, pours blood. */
   kneeBurstHead?(char: CharacterInstance, dir: THREE.Vector3, danglingEye?: THREE.Object3D | null): boolean;
   clear(): void;
+}
+
+/**
+ * A head a downward blow burrows a canyon through (gore/headCanyon.ts): `prepare` ahead of the blow, `split` as it lands
+ * (still looking whole, the helmet in two; `also`: plates fitted on his head), `carve` 0..1 from the crown to the tongue,
+ * `open` to let the halves peel and flop, blood shoot out and the brain fall.
+ */
+export interface HeadCanyonGore {
+  prepare(char: CharacterInstance): boolean;
+  split(char: CharacterInstance, also?: readonly THREE.Object3D[]): boolean;
+  carve(char: CharacterInstance, depth: number): void;
+  open(char: CharacterInstance): void;
 }
 
 /** One live plate or worn helmet staged for `GoreSystem.queueSlicePlates`. */

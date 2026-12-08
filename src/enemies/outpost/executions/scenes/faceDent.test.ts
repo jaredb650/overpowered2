@@ -244,7 +244,8 @@ describe('faceDent scene: contract, registry, timing, and audio cues', () => {
 describe('the camera options the face dent added to the core (opt-in)', () => {
   it('no other scene uses them: every other scene keeps the eye and the look it always had', () => {
     for (const s of SCENES) {
-      if (s === faceDent) continue;
+      // The head chop opts in too (its eye's height is his head's, and it bursts the head itself).
+      if (s === faceDent || s.id === 'headChop') continue;
       expect(s.follow, `${s.id} follow`).toBeUndefined();
       expect(s.kill?.headBurst, `${s.id} headBurst`).toBeUndefined();
       for (const k of s.camera) {
