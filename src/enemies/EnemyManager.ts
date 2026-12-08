@@ -1641,12 +1641,14 @@ export class EnemyManager implements EnemySystem {
     if (world) this.sensePlayer();
     // A guest's claim: the damage model's player is that guest (the proxy above), and gore sizes by range from their eye.
     this.model.shooter = world?.notMine() ? this.player.eye : null;
+    // Elite Troops: a shield between a man and a blast takes most of it (outpost/elite/module.ts `damageShare`).
+    const share = isEliteId(enemy.id) ? this.outpost?.elite.damageShare(enemy as Enemy, damage) ?? 1 : 1;
     const spot = spotterMultiplier(enemy, this.ctx.time.elapsed, SPOT_ENEMY);
-    if (spot <= 1) return this.model.apply(enemy as Enemy, damage);
+    if (spot <= 1 && share === 1) return this.model.apply(enemy as Enemy, damage);
     // Spotter paint: the hit lands harder, but the caller's record is left as it was. Chain Storm, the orbital burn and the
     // nuke reuse one record for every hit, and a bonus written into it would compound on the next.
     const amount = damage.amount;
-    damage.amount = spottedAmount(amount, spot, enemy.isBoss);
+    damage.amount = spottedAmount(amount, spot, enemy.isBoss) * share;
     try {
       return this.model.apply(enemy as Enemy, damage);
     } finally {

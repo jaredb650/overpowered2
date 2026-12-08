@@ -1835,6 +1835,14 @@ export class Combat implements CombatSystem {
     return this.projectiles.listIncomingGrenades(center, maxDist, out);
   }
 
+  listPlayerGrenades(out: readonly { position: THREE.Vector3; fuse: number; speed: number }[]): number {
+    return this.projectiles.listPlayerGrenades(out);
+  }
+
+  takePlayerGrenade(at: THREE.Vector3, reach: number): number {
+    return this.projectiles.takePlayerGrenade(at, reach);
+  }
+
   throwBackGrenade(
     eye: THREE.Vector3,
     forward: THREE.Vector3,

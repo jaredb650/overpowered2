@@ -285,6 +285,15 @@ export class EliteSystem implements EliteHost {
     return false;
   }
 
+  /** The share of this hit an enemy takes, as the modules would have it: 1 for anyone who is not an Elite. */
+  damageShare(e: Enemy, d: DamageInfo): number {
+    const s = soldierOf(e);
+    if (!s?.elite) return 1;
+    let share = 1;
+    for (const m of this.modules) share *= m.damageShare?.(s as EliteSoldier, d) ?? 1;
+    return share;
+  }
+
   claimCasualty(hurt: Soldier, now: number): boolean {
     for (const m of this.modules) if (m.claimCasualty?.(hurt, now)) return true;
     return false;

@@ -955,6 +955,10 @@ export interface CombatSystem extends GameSystem {
   batGrenade?(eye: THREE.Vector3, forward: THREE.Vector3, reach?: number, speed?: number, includeOwn?: boolean, how?: GrenadeReturn): THREE.Vector3 | null;
   /** Punts all live enemy grenades within `radius` m of `center` away from `awayFrom` (Distraint Frame melee/stomp). */
   puntEnemyGrenades?(center: THREE.Vector3, radius: number, awayFrom: THREE.Vector3, speed?: number): number;
+  /** The player's own thrown frags, in flight or lying, into `out` (Elite Troops answer them). Returns the count. */
+  listPlayerGrenades?(out: readonly { position: THREE.Vector3; fuse: number; speed: number }[]): number;
+  /** Takes the player's frag nearest `at` (within `reach`) out of the world: someone has it in his hand. Its fuse, or -1. */
+  takePlayerGrenade?(at: THREE.Vector3, reach: number): number;
 }
 
 // ---------------------------------------------------------------------------------------------

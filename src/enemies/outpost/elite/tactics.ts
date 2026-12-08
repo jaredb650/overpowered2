@@ -1,19 +1,198 @@
 /**
  * OWNER: the TACTICS builder (formations, shield shelter and fan-out, gap fire, doors and stairs, pursuit, VIP escort,
- * and the adaptations that are about where men go). Empty on purpose: an empty module leaves every Elite squad on the
- * Outpost's own squad brain.
+ * and the adaptations that are about where men go). docs/notes/elite-tactics.md; the work is in tac/.
  *
- * Seams: `squadThink` (return true to give a squad its orders yourself, with `outpost.order`), `behaviours`, `teamFormed`,
- * `ELITE_SHIELD.shelter` and `shieldFace` (shield.ts), `elite:minigun`, `host.adapt`. See module.ts.
+ * This file is the module: it gives every Elite team (not the Advisors, who are the advisor builder's) its own brain in
+ * place of the Outpost's squad planner (`squadThink`), adds the formation behaviour, and listens for what it needs.
  */
-import type { EliteModuleFactory } from './module';
+import * as THREE from 'three';
+import { isGuest } from '../../../core/coop';
+import type { Soldier } from '../soldier';
+import type { EliteModuleFactory, EliteTeam } from './module';
+import { GrenadeDrill, Habits, screenShare } from './tac/adapt';
+import { formationBehaviour } from './tac/move';
+import { FORM, IDEAS } from './tac/numbers';
+import { leaveSpot } from './tac/place';
+import { checkFire } from './tac/lanes';
+import { freshBrain } from './tac/state';
+import { Tac } from './tac/tac';
+import { TeamAI } from './tac/team';
+import { Vips } from './tac/vip';
 
-/** Per-man state, on `Soldier.elite.tactics`. */
-export interface TacticsState {
-  /** Free for the builder. */
-  readonly reserved?: never;
+export { freshTactics, type TacticsState } from './tac/state';
+
+/** What the probes and tests reach through `tacticsOf(host)`. */
+export interface TacticsDebug {
+  readonly tac: Tac;
+  readonly habits: Habits;
+  readonly ai: TeamAI;
 }
 
-export const freshTactics = (): TacticsState => ({});
+const DEBUG = new WeakMap<object, TacticsDebug>();
+export const tacticsOf = (host: object): TacticsDebug | undefined => DEBUG.get(host);
 
-export const tactics: EliteModuleFactory = () => ({});
+const SAMPLE = 0.25;
+
+export const tactics: EliteModuleFactory = host => {
+  const tac = new Tac(host);
+  const ai = new TeamAI(tac);
+  const habits = new Habits(tac);
+  const grenades = new GrenadeDrill(tac);
+  const vips = new Vips(tac);
+  const form = formationBehaviour(tac);
+  DEBUG.set(host, { tac, habits, ai });
+
+  let sampleAt = 0;
+  let roomId: string | null = null;
+  const lastIn = new THREE.Vector3();
+  const live = new Set<number>();
+
+  const mine = (team: EliteTeam | null): team is EliteTeam => !!team && team.type !== 'advisors';
+
+  /** His last way out of a room: somebody watches it next time (an idea of this builder's). */
+  const watchDoors = (): void => {
+    const graph = tac.o.platoon.graph;
+    if (!graph.built) return;
+    const p = tac.w.player.position;
+    const room = graph.roomAt(p);
+    const id = room?.isIndoorRoom ? room.id : null;
+    if (id === roomId) {
+      if (id) lastIn.copy(p);
+      return;
+    }
+    if (roomId) {
+      const before = graph.rooms.find(r => r.id === roomId);
+      const ex = before ? graph.nearestExitOf(before, lastIn, 8) : null;
+      if (ex) tac.lastDoor = ex.index;
+    }
+    roomId = id;
+    lastIn.copy(p);
+  };
+
+  /** He starts a reload close by: the men behind the shields and out on the flanks go at once. */
+  const rush = (duration: number): void => {
+    if (isGuest(tac.w.ctx) || duration < IDEAS.rushMinReload) return;
+    const now = tac.w.now;
+    const player = tac.w.player.position;
+    for (const b of tac.brains.values()) {
+      const anchor = b.anchor;
+      if (!anchor || !anchor.fighting || !b.seeing || now - b.rushAt < IDEAS.rushEvery) continue;
+      if (anchor.e.position.distanceTo(player) > IDEAS.rushReach) continue;
+      b.rushAt = now;
+      tac.stats.rushes++;
+      for (const s of b.team.members) {
+        const t = s.elite?.tactics;
+        if (!t || !s.fighting) continue;
+        t.rushUntil = now + IDEAS.rushSeconds;
+        if (t.kind === 'flank') t.planAt = 0;
+        if (t.kind === 'shelter') t.flared = false;
+      }
+      ai.say(b, anchor.e.position.distanceTo(player) < 12 ? 'fanOut' : 'order', true);
+    }
+  };
+
+  const reference = (): number => {
+    let sum = 0, n = 0;
+    for (const s of tac.o.soldiers) {
+      if (!s.fighting) continue;
+      sum += s.e.position.y;
+      n++;
+    }
+    return n > 0 ? sum / n : 0;
+  };
+
+  return {
+    behaviours: [form],
+
+    init() {
+      const { events } = tac.w.ctx;
+      events.on('weapon:reload', r => { if (r.phase === 'start' && host.soldiers.length > 0) rush(r.duration); });
+      events.on('enemy:killed', k => { if (!isGuest(tac.w.ctx)) habits.killed(k); });
+      events.on('callin:used', () => { if (!isGuest(tac.w.ctx)) habits.called(); });
+    },
+
+    reset() {
+      tac.reset();
+      habits.reset();
+      grenades.reset();
+      vips.reset();
+      sampleAt = 0;
+      roomId = null;
+    },
+
+    update(_dt, now) {
+      if (now >= sampleAt) {
+        sampleAt = now + SAMPLE;
+        if (tac.o.overtimeActive || host.soldiers.length > 0) {
+          let fighting = 0;
+          for (const s of tac.o.soldiers) if (s.fighting) fighting++;
+          habits.sample(SAMPLE, fighting, reference());
+        }
+      }
+      if (host.soldiers.length === 0) {
+        if (tac.brains.size > 0) tac.brains.clear();
+        return;
+      }
+      watchDoors();
+      live.clear();
+      for (const team of host.teams) {
+        if (!mine(team) || team.members.length === 0) continue;
+        live.add(team.serial);
+        let b = tac.brains.get(team.serial);
+        if (!b) {
+          b = freshBrain(team);
+          // Facing wherever the squad's first man faces, so nobody spins on arrival.
+          const first = team.members[0]!;
+          b.fwd.x = Math.sin(first.e.yaw);
+          b.fwd.z = Math.cos(first.e.yaw);
+          b.threat.copy(team.squad.knownAt >= 0 ? team.squad.threat : first.e.position);
+          b.thinkAt = now + (team.serial % 4) * 0.04;
+          tac.brains.set(team.serial, b);
+        }
+        if (now >= b.thinkAt) {
+          b.thinkAt = now + FORM.think;
+          ai.think(b, FORM.think, now);
+        }
+      }
+      for (const serial of tac.brains.keys()) if (!live.has(serial)) tac.brains.delete(serial);
+      vips.update(tac.brains, now);
+      grenades.update(now);
+      checkFire(tac);
+    },
+
+    teamFormed(team) {
+      if (mine(team)) habits.announce();
+    },
+
+    removed(s) {
+      leaveSpot(s);
+      s.elite.tactics.kind = 'none';
+    },
+
+    hit(s, damage) {
+      habits.hit(s, damage);
+    },
+
+    killed(s: Soldier) {
+      // A death lane: the others walk round the spot for a while (an idea of this builder's).
+      const p = s.e.position;
+      tac.deaths.mark(p.x, p.y, p.z, tac.w.now + IDEAS.deathSeconds);
+    },
+
+    squadThink(_squad, team) {
+      return mine(team) && team.members.length > 0;
+    },
+
+    composeTeam(type, members, round) {
+      habits.compose(type, members, round);
+    },
+
+    roundCleared() {
+      habits.roundCleared();
+    },
+
+    damageShare(victim, damage) {
+      return screenShare(tac, victim, damage);
+    },
+  };
+};
