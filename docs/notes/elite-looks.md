@@ -105,4 +105,5 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
 - Legs share one kit and read slimmer than the concept's.
 - The fire suit is a quilted mantle and wraps over the kit, not a change of the whole surface.
+- Reloads move the hands and the gun only: no magazine, belt or rocket appears in the hand, and they are small at range.
 - Not made: drag, extinguish, execute, kick, dive and vault animations.

@@ -12,8 +12,8 @@ const BODY = new THREE.Color(ELITE_PAINT.body);
 const RIB = new THREE.Color(ELITE_PAINT.rib);
 const EDGE = new THREE.Color(ELITE_PAINT.edge);
 const BOLT = new THREE.Color(ELITE_PAINT.bolt);
-const MANTLE = new THREE.Color(0x565b63);
-const MANTLE_SEAM = new THREE.Color(0x33373d);
+const MANTLE = new THREE.Color(0x474c54);
+const MANTLE_SEAM = new THREE.Color(0x2a2e34);
 const CAN = new THREE.Color(0x2c3236);
 const CAN_BAND = new THREE.Color(0x8a1a12);
 const BRASS = new THREE.Color(0x7a5a24);
@@ -212,12 +212,12 @@ export function fireMantle(w: number, d: number): ElitePiece {
 /** A quilted band for a thigh or forearm, part of the fire suit: `r` the limb's radius, `h` its length; axis +Y. */
 export function fireWrap(r: number, h: number): ElitePiece {
   const p = new Parts();
-  const n = 8;
+  // Three padded rolls, each one unbroken ring with a dark seam either side. Separate flat blocks lit as a checkerboard.
+  const roll = h / 3;
   for (let ring = 0; ring < 3; ring++) {
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      p.add(block((2 * Math.PI * r) / n + 0.008, h / 3 + 0.004, 0.016, 0.008), ring % 2 ? MANTLE_SEAM : MANTLE, MANTLE_SEAM, [Math.sin(a) * r, h / 3 - ring * (h / 3), Math.cos(a) * r], [0, a, 0]);
-    }
+    const profile = [[r - 0.006, -0.5], [r + 0.006, -0.42], [r + 0.012, -0.18], [r + 0.012, 0.18], [r + 0.006, 0.42], [r - 0.006, 0.5]].map(([x, y]) => new THREE.Vector2(x!, y! * roll));
+    p.add(new THREE.LatheGeometry(profile, 14), MANTLE, MANTLE, [0, roll - ring * roll, 0]);
+    p.add(new THREE.CylinderGeometry(r + 0.001, r + 0.001, 0.008, 14, 1, true), MANTLE_SEAM, MANTLE_SEAM, [0, roll * 1.5 - ring * roll, 0]);
   }
   return p.done();
 }

@@ -82,7 +82,7 @@ const redMaterial = (): THREE.MeshBasicMaterial => (glowMaterial ??= new THREE.M
 let coatMaterial: THREE.Material | null = null;
 /** The fire suit's sheen, apart from the matte black plate. */
 function coatedMaterial(ctx: Ctx): THREE.Material {
-  return (coatMaterial ??= ctx.render.materials.patch(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.72, roughness: 0.3 })));
+  return (coatMaterial ??= ctx.render.materials.patch(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, metalness: 0.4, roughness: 0.55 })));
 }
 
 const pieces = new Map<string, ElitePiece>();
