@@ -32,7 +32,7 @@ const FOE_ROUND_SPEED = 85;
 /** No shove is harder than this (m/s): the hardest in the game is a ram, far under it. */
 const MAX_SHOVE = 60;
 /** Poses in which a friend's feet are off the ground: a ground slam passes under them. */
-const OFF_GROUND: ReadonlySet<string> = new Set(['airborne', 'jet', 'wallrun', 'wallrunR', 'mantle']);
+const OFF_GROUND: ReadonlySet<string> = new Set(['airborne', 'jet', 'wallrun', 'wallrunR', 'mantle', 'hang', 'peek', 'pipe']);
 
 export interface PlayerTarget { id: string; player: PlayerSystem; life: TeamLife; foe: Foe }
 

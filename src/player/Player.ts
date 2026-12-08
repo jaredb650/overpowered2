@@ -11,6 +11,7 @@ import type RAPIER from '@dimforge/rapier3d-compat';
 import type {
   Ctx, PlayerDamage, PlayerModifiers, PlayerMoveState, PlayerSystem, SurfaceKind,
 } from '../core/contracts';
+import type { EnemyInstance } from '../core/gameplay';
 import { clamp, damp, lerp, smoothstep, wrapAngle } from '../core/math';
 import { CapsuleWorld, newSweepHit } from './collide';
 import { MovementFeedback } from './feedback';
@@ -33,6 +34,14 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const ARMS_SLACK = 0.25;
 /** Metres a second a downed co-op player crawls. */
 const CRAWL_SPEED = 1.3;
+/** Enemies remembered at once for the springboard's per-enemy cooldown. */
+const SPRING_SLOTS = 8;
+/** Seconds a pipe climb holds the hands off the gun per tick, refreshed while pulling up; given back when the pull stops. */
+const PIPE_ARMS = 0.15;
+/** Seconds a hang takes to wrap round an outside corner. */
+const HANG_WRAP_TIME = 0.22;
+/** Hands height above the feet on a pipe: the column must reach this far up for the body to climb on. */
+const PIPE_HANDS = 1.55;
 const NEUTRAL_MODIFIERS: PlayerModifiers = { speed: 1, jump: 1, damageTaken: 1, invulnerable: false, infiniteDash: false };
 
 export class Player implements PlayerSystem {
@@ -79,6 +88,18 @@ export class Player implements PlayerSystem {
   climbing = false;
   /** Stuck to a wall after a climb with W still held, sliding down it, gun out. */
   clinging = false;
+  /** Hanging from a ledge by one hand, gun out at full accuracy (parkour expansion). Scripted: `pos` is placed, nothing falls. */
+  hanging = false;
+  /** 0..1: how far a hang is popped up over the lip, to look and shoot over it. */
+  peekAmount = 0;
+  /** Metres a second along the lip while shimmying, signed along the ledge, for the body layer. */
+  hangShimmy = 0;
+  /** On a pipe or a narrow column, found by rays. Scripted like the hang. */
+  pipeClimbing = false;
+  /** Vertical speed on the pipe, for the body layer: up is a pull, both hands on it. */
+  pipeVy = 0;
+  /** Sprang off an enemy since the last update. Read by the kick, whose free air kick it gives back. */
+  sprung = false;
   alive = true;
   /** Co-op (src/net/team.ts): at 0 health but not out. Looks around and crawls until a teammate revives or the bleed-out ends. */
   downed = false;
@@ -277,6 +298,58 @@ export class Player implements PlayerSystem {
   private turnT = 0;
   /** Seconds the eased turn takes: the wall jump's, or a wall kick's (done by its chamber's end). */
   private turnLen: number = T.wallJumpTurn;
+
+  /** Out of the face hung from, horizontal. */
+  private readonly hangN = new THREE.Vector3();
+  /** World height of the lip, and where the body's centre wants to be beside it. */
+  private hangTop = 0;
+  private hangX = 0;
+  private hangZ = 0;
+  /** 0 or 1: what the peek is heading for. It holds between the up and down thresholds. */
+  private peekWant = 0;
+  /** The ledge let go of, which cannot be caught again for `hangCooldown` unless it is a higher one. */
+  private hangCoolT = 0;
+  private lastHangTop = -Infinity;
+  private lastHangX = 0;
+  private lastHangZ = 0;
+  /** After a dyne: seconds left to catch a higher lip in front without pushing into the wall, and the lip it left. */
+  private dyneT = 0;
+  private dyneTop = 0;
+  private readonly dyneN = new THREE.Vector3();
+  /** Round an outside corner: 0..1 through it, or -1. The corner, and the arc's angles and radii about it. */
+  private wrapT = -1;
+  private wrapKX = 0;
+  private wrapKZ = 0;
+  private wrapA0 = 0;
+  private wrapDA = 0;
+  private wrapR0 = 0;
+  private wrapR1 = 0;
+  /** Seconds the body stays crouched after climbing in through a low opening. */
+  private crouchHoldT = 0;
+  /** Where a mantle's carry starts, and whether its end has to be pushed out of the corner it clipped. */
+  private mantleCarryFrom: number = T.mantleCarryFrom;
+  private mantleSettle = false;
+
+  /** The column's centre and its half diagonal, the angle of the body round it, and the way out from it. */
+  private pipeX = 0;
+  private pipeZ = 0;
+  private pipeHalf = 0;
+  private pipeAng = 0;
+  private readonly pipeOut = new THREE.Vector3();
+  private pipeCoolT = 0;
+  private lastPipeX = 0;
+  private lastPipeZ = 0;
+  /** Both hands are on the pipe and the gun is away. */
+  private pipeArms = false;
+
+  /** Ticks of simulated time, for the springboard's cooldown. */
+  private simClock = 0;
+  private readonly springUid = new Float64Array(SPRING_SLOTS).fill(-1);
+  private readonly springAt = new Float64Array(SPRING_SLOTS);
+  private springNext = 0;
+  private readonly springHits: EnemyInstance[] = [];
+  private readonly springCenter = new THREE.Vector3();
+  private readonly grabFrom = new THREE.Vector3();
 
   // Scratch
   private readonly hit = newSweepHit();
@@ -491,6 +564,8 @@ export class Player implements PlayerSystem {
     if (!this.alive) return 'dead';
     if (this.mantling) return 'mantle';
     if (this.vaulting) return 'vault';
+    if (this.hanging) return 'hang';
+    if (this.pipeClimbing) return 'pipe';
     if (this.climbing) return 'climb';
     if (this.clinging) return 'cling';
     if (this.dashT > 0) return 'dash';
@@ -521,6 +596,26 @@ export class Player implements PlayerSystem {
     return this.climbN;
   }
 
+  /** Out of the face hung from. Stale when not hanging. */
+  get hangNormal(): THREE.Vector3 {
+    return this.hangN;
+  }
+
+  /** World height of the lip hung from. Stale when not hanging. */
+  get hangTopY(): number {
+    return this.hangTop;
+  }
+
+  /** Popped up over the lip: the eye is above it. */
+  get peeking(): boolean {
+    return this.hanging && this.peekAmount > 0.5;
+  }
+
+  /** From the pipe's centre out to the body, horizontal. Stale when not on a pipe. */
+  get pipeNormal(): THREE.Vector3 {
+    return this.pipeOut;
+  }
+
   /** Seconds left on the floor after a big slam, 0 when not down. */
   get recovering(): number {
     return this.recoverT;
@@ -536,7 +631,7 @@ export class Player implements PlayerSystem {
     this.feedback.init();
     const { events } = this.ctx;
     const anim = this.moveAnim;
-    events.on('player:jumped', e => anim.jumped(e.wall ? 'wall' : e.double ? 'double' : e.bounce ? 'bounce' : 'ground', this.kickSide));
+    events.on('player:jumped', e => anim.jumped(e.wall ? 'wall' : e.double ? 'double' : e.bounce ? 'bounce' : e.spring ? 'spring' : 'ground', this.kickSide));
     events.on('player:landed', e => anim.landed(e.impact));
     events.on('player:slam', e => anim.slammed(e.impact, e.big));
     events.on('player:dashed', e => {
@@ -558,6 +653,7 @@ export class Player implements PlayerSystem {
     const dt = time.playerDt;
     const look = input.consumeLook();
     if (time.paused) return;
+    this.sprung = false;
     this.parkGrace = Math.max(0, this.parkGrace - dt);
     // The look still has to be consumed: `input.frameLook` is what the seat aims with.
     if (this.parked) {
@@ -707,6 +803,9 @@ export class Player implements PlayerSystem {
       else this.deadTick(h);
       return;
     }
+    // Each returns false once it has let go this tick, and the tick goes on as a tick in the air.
+    if (this.hanging && this.hangTick(h)) return;
+    if (this.pipeClimbing && this.pipeTick(h)) return;
 
     this.updateCrouch();
     if (this.recoverT > 0) {
@@ -720,6 +819,8 @@ export class Player implements PlayerSystem {
       }
       this.handleDash();
       this.handleSlideKey();
+      // Crouch in the air caught a ledge: the hold or the climb starts next tick.
+      if (this.hanging || this.mantling) return;
     }
 
     if (this.dashT > 0) this.dashForces();
@@ -738,9 +839,11 @@ export class Player implements PlayerSystem {
     this.applySoftCap(h);
     this.rideGround(h);
     this.moveAndCollide(h);
-    if (this.mantling || this.vaulting) return;
+    if (this.mantling || this.vaulting || this.hanging || this.pipeClimbing) return;
 
     this.categorize();
+    // Up off a ledge: a higher lip in front is caught without having to push into the wall.
+    if (this.dyneT > 0 && !this.grounded && this.v.y > -2 && this.grabAhead(-this.dyneN.x, -this.dyneN.z, false, this.dyneTop + T.hangRegrabRise)) return;
     if (this.wallRunning) this.wallStick();
     else if (this.climbing || this.clinging) this.wallHold();
 
@@ -776,6 +879,11 @@ export class Player implements PlayerSystem {
     // A jump pressed on the way over cover or up a ledge is spent at its end: the spring-off window waits for it.
     if (!this.vaulting && !this.mantling) this.enemyBounceT = Math.max(0, this.enemyBounceT - h);
     this.boostT = Math.max(0, this.boostT - h);
+    this.hangCoolT = Math.max(0, this.hangCoolT - h);
+    this.pipeCoolT = Math.max(0, this.pipeCoolT - h);
+    this.dyneT = Math.max(0, this.dyneT - h);
+    this.crouchHoldT = Math.max(0, this.crouchHoldT - h);
+    this.simClock += h;
     if (this.longDash) {
       if (this.dashT <= 0 && this.dashCharges < T.dashCharges) {
         this.dashCharges = Math.min(T.dashCharges, this.dashCharges + (h * T.dashCharges * this.dashRechargeScale) / 2.2);
@@ -802,7 +910,7 @@ export class Player implements PlayerSystem {
     if ((this.slideHeld || this.sliding) && !this.crouched) {
       this.crouched = true;
       this.height = T.crouchHeight;
-    } else if (!this.slideHeld && !this.sliding && this.crouched && this.canStand()) {
+    } else if (!this.slideHeld && !this.sliding && this.crouched && this.crouchHoldT <= 0 && this.canStand()) {
       this.crouched = false;
       this.height = T.standHeight;
     }
@@ -825,6 +933,8 @@ export class Player implements PlayerSystem {
       if (!wants) return;
       // A press at cover is a vault. The jump it would have been clears the same cover higher, slower and with no hand on it.
       if (this.grounded && this.tryVault(false)) return;
+      // A fresh press running into a man goes up over his shoulders. Held Space (hold to hop) never does.
+      if (this.jumpBufferT > 0 && this.trySpring(true)) return;
       this.groundJump();
       return;
     }
@@ -844,6 +954,8 @@ export class Player implements PlayerSystem {
     } else if (this.findKickWall()) {
       this.tmp.copy(this.hit2.normal);
       this.wallKick(this.tmp);
+    } else if (this.trySpring(false)) {
+      // Off a man's shoulders, before the double jump or the jet is spent.
     } else if (this.jumpJet) {
       // The press that would have been the double jump lights the jet. Just over the floor it is still a hop.
       if (this.jetFuel > T.jetMinFuel && !this.willLandInBuffer()) {
@@ -862,7 +974,8 @@ export class Player implements PlayerSystem {
    */
   private updateJet(h: number): void {
     const free = this.alive && !this.grounded && !this.wallRunning && !this.climbing && !this.clinging && !this.mantling
-      && !this.vaulting && this.dashT <= 0 && !this.slamming && this.recoverT <= 0 && this.boostT <= 0;
+      && !this.vaulting && !this.hanging && !this.pipeClimbing && this.dashT <= 0 && !this.slamming && this.recoverT <= 0
+      && this.boostT <= 0;
     this.jumpHeldT = this.jumpHeld && !this.grounded ? this.jumpHeldT + h : 0;
     if (!this.jumpHeld || !this.jumpJet) this.jetLit = false;
     // Held through a jump, it lights by itself. Not for hold-to-hop, where Space is held all the time.
@@ -1226,6 +1339,8 @@ export class Player implements PlayerSystem {
       return;
     }
     if (this.mantling || this.slamming) return;
+    // A ledge just ahead: Crouch catches it and hangs, on purpose, instead of slamming past it.
+    if (T.hang && this.grabAhead(-Math.sin(this.simYaw), -Math.cos(this.simYaw), true, -Infinity)) return;
     if (this.heightAboveGround(T.slamMinHeight) >= T.slamMinHeight) this.startSlam();
     else this.slideQueued = true;
   }
@@ -1840,19 +1955,7 @@ export class Player implements PlayerSystem {
     const n = this.tmp.copy(this.climbN);
     this.leaveWall();
     this.v.set(n.x * T.wallJumpOut, T.wallJumpUp * this.modifiers.jump, n.z * T.wallJumpOut);
-    const fx = -Math.sin(this.yaw);
-    const fz = -Math.cos(this.yaw);
-    const into = fx * n.x + fz * n.z;
-    if (into < 0) {
-      const rx = fx - 2 * n.x * into;
-      const rz = fz - 2 * n.z * into;
-      // Head on, a mirror is exactly half a turn either way. Turn the way the view already leans, or right.
-      let turn = wrapAngle(Math.atan2(-rx, -rz) - this.yaw);
-      if (Math.abs(Math.abs(turn) - Math.PI) < 1e-3) turn = Math.PI * (fx * n.z - fz * n.x > 0 ? 1 : -1);
-      this.turnTotal = turn;
-      this.turnDone = this.turnT = 0;
-      this.turnLen = T.wallJumpTurn;
-    }
+    this.mirrorTurn(n.x, n.z);
     this.kickSide = 0;
     this.noWallT = T.wallKickLock;
     this.jumpBufferT = 0;
@@ -1861,44 +1964,90 @@ export class Player implements PlayerSystem {
 
   // --- Mantle --------------------------------------------------------------------------------------------------
 
-  private tryMantle(n: THREE.Vector3): boolean {
-    if (this.grounded || this.fwd <= 0 || this.slamming) return false;
+  /**
+   * A ledge in reach of a face touched in the air. Open on top, it is climbed. Blocked on top at standing height but not
+   * crouched, a low window, it is climbed into crouched. Blocked both ways, an intact pane or a wall behind a narrow lip,
+   * it is caught and hung from instead; and with Crouch held an open one is hung from on purpose.
+   *
+   * `mode`: 'contact' is a face run into, judged by the keys. 'hang' is a climb in from a hang, which is never a hang
+   * again. 'grab' is a face found ahead by `grabAhead`, already reached: the keys are not asked, and `deliberate` hangs.
+   */
+  private tryMantle(n: THREE.Vector3, mode: 'contact' | 'hang' | 'grab' = 'contact', deliberate = false, minTop = -Infinity): boolean {
+    if (this.grounded || this.slamming) return false;
+    if (mode === 'contact' && this.fwd <= 0) return false;
     const fl = Math.hypot(n.x, n.z);
     if (fl < 0.5) return false;
     const fx = -n.x / fl;
     const fz = -n.z / fl;
-    if (this.wishX * fx + this.wishZ * fz < T.mantleFacing) return false;
+    if (mode === 'contact' && this.wishX * fx + this.wishZ * fz < T.mantleFacing) return false;
 
     const reach = T.mantleReach;
     const offset = T.radius + 0.3;
+    let top = NaN;
     this.tmp.set(this.pos.x + fx * offset, this.pos.y + reach + 0.05, this.pos.z + fz * offset);
-    if (!this.body.castRay(this.tmp, DOWN, reach + 0.05, this.hit3)) {
+    let found = this.body.castRay(this.tmp, DOWN, reach + 0.05, this.hit3);
+    if (!found && T.mantleThin > 0) {
       // Nothing 30 cm in: a rail or the top of a thin wall. Look again just behind its face before calling it a miss.
-      if (T.mantleThin <= 0) return false;
       const near = T.radius + T.mantleThin;
       this.tmp.set(this.pos.x + fx * near, this.pos.y + reach + 0.05, this.pos.z + fz * near);
-      if (!this.body.castRay(this.tmp, DOWN, reach + 0.05, this.hit3)) return false;
+      found = this.body.castRay(this.tmp, DOWN, reach + 0.05, this.hit3);
     }
     // A ray starting inside solid reports distance 0: the ledge is too tall.
-    if (this.hit3.toi < 0.02 || this.hit3.normal.y < this.minWalkY) return false;
-    const top = this.hit3.point.y + T.skin * 2;
+    if (found && this.hit3.toi >= 0.02 && this.hit3.normal.y >= this.minWalkY) top = this.hit3.point.y + T.skin * 2;
+    // A window: the first ray came down in the pane, or in the wall over a low opening. The sill is just inside the face.
+    if (Number.isNaN(top) && T.hang) top = this.findLip(fx, fz, this.faceDistance(fx, fz) + 0.08);
+    if (Number.isNaN(top) || top < minTop) return false;
     const rise = top - this.pos.y;
     if (rise < T.mantleMinRise) return false;
+    // Crouch pressed in the air asks for a hang and nothing else: a ledge too low to hang from leaves it a slam.
+    if (mode === 'grab' && deliberate) return this.tryHang(fx, fz, top);
 
     this.motion.set(0, rise, 0);
     if (this.body.sweep(this.pos, this.height, this.motion, this.hit3)) return false;
     this.tmp.copy(this.pos);
     this.tmp.y = top;
     this.motion.set(fx * offset, 0, fz * offset);
+    const least = T.hang ? T.hangRoomMin : 0.25;
     let room = offset;
-    if (this.body.sweep(this.tmp, this.height, this.motion, this.hit3)) {
-      room = this.hit3.toi * offset;
-      if (room < 0.25) return false;
+    let low = false;
+    if (this.body.sweep(this.tmp, T.hang ? T.standHeight : this.height, this.motion, this.hit3)) room = this.hit3.toi * offset;
+    if (room < least && T.hang) {
+      // No room to stand on it. Crouched, through a low window, there may be.
+      room = this.body.sweep(this.tmp, T.crouchHeight, this.motion, this.hit3) ? this.hit3.toi * offset : offset;
+      low = room >= least;
     }
+    if (room < least) {
+      if (mode !== 'hang' && this.tryHang(fx, fz, top)) return true;
+      // Too low to hang from: a shallow step in front of a wall is still climbed onto, as it always was. From a hang, the
+      // climb waits for real room.
+      if (mode === 'hang' || room < 0.25) return false;
+    }
+    // Holding Crouch at an open ledge: hang from it on purpose, to perch behind a parapet. Too low to hang is a climb.
+    if (mode !== 'hang' && (deliberate || (mode === 'contact' && this.slideHeld)) && this.tryHang(fx, fz, top)) return true;
     // With `mantleCarry` set, the last part of the climb goes in over the lip. Ending beside the ledge leaves the body in
     // the air for six ticks, dropping a centimetre before the step logic bumps it up, and a jump pressed in that time
     // spends the double jump. It is off by default: see the tuning table.
     const carry = Math.max(0, Math.min(T.mantleCarry, room - 0.05));
+    this.beginMantle(top, fx, fz, carry, T.mantleCarryFrom);
+    if (low) {
+      // In crouched, and kept crouched until the body is under the header, or it would stand up into it on the sill.
+      this.crouched = true;
+      this.height = T.crouchHeight;
+      this.crouchHoldT = this.mantleDuration + T.crouchEntryHold;
+    }
+    return true;
+  }
+
+  /**
+   * Starts the climb to `top`, `carry` metres in along (`fx`, `fz`) from `carryFrom` of the way. A climb from a hang or a
+   * pipe may clip the corner it carries over, so its end is pushed out of it.
+   */
+  private beginMantle(top: number, fx: number, fz: number, carry: number, carryFrom: number, settle = false): void {
+    if (this.hanging) this.endHang(false);
+    if (this.pipeClimbing) this.endPipe();
+    const rise = top - this.pos.y;
+    this.mantleCarryFrom = carryFrom;
+    this.mantleSettle = settle;
     this.mantleFromX = this.pos.x;
     this.mantleFromZ = this.pos.z;
     this.mantleInX = fx * carry;
@@ -1926,7 +2075,6 @@ export class Player implements PlayerSystem {
     this.hasDoubleJump = true;
     this.jetBurnT = 0;
     this.ctx.events.emit('player:mantle', { height: rise });
-    return true;
   }
 
   private mantleTick(h: number): void {
@@ -1934,15 +2082,672 @@ export class Player implements PlayerSystem {
     const t = Math.min(1, this.mantleTime / this.mantleDuration);
     // Eases out, but starts at only 1.5x the average rise so the first frame is a pull and not a yank.
     this.pos.y = lerp(this.mantleFrom, this.mantleTo, t * (1.5 - 0.5 * t));
-    const k = clamp((t - T.mantleCarryFrom) / (1 - T.mantleCarryFrom));
+    const k = clamp((t - this.mantleCarryFrom) / (1 - this.mantleCarryFrom));
     const carry = k * k * (3 - 2 * k);
     this.pos.x = this.mantleFromX + this.mantleInX * carry;
     this.pos.z = this.mantleFromZ + this.mantleInZ * carry;
     if (t < 1) return;
     this.mantling = false;
     this.v.y = 0;
+    if (this.mantleSettle && this.body.overlaps(this.pos, this.height)) this.body.depenetrate(this.pos, this.height, T.skin);
     // The climb ends beside the ledge with a few ticks of air before the feet are on it. A jump there is a jump off the top.
     this.releaseJump(T.mantleTopJump);
+  }
+
+  // --- Ledge hang ----------------------------------------------------------------------------------------------
+
+  /** Horizontal distance from the body's centre to the face ahead along (`fx`, `fz`), at the shins or the waist. */
+  private faceDistance(fx: number, fz: number): number {
+    let best = Infinity;
+    this.dir.set(fx, 0, fz);
+    for (const up of [0.3, 0.9]) {
+      this.tmp2.set(this.pos.x, this.pos.y + up, this.pos.z);
+      if (!this.body.castRay(this.tmp2, this.dir, T.radius + 1, this.hit3) || this.hit3.toi < 0.02) continue;
+      if (-(this.hit3.normal.x * fx + this.hit3.normal.z * fz) < 0.8) continue;
+      best = Math.min(best, this.hit3.toi);
+    }
+    return best < Infinity ? best : T.radius + T.skin;
+  }
+
+  /**
+   * The top of a ledge `depth` metres in along (`fx`, `fz`), or NaN. Looked for from the highest reach down, so a low
+   * opening over the lip is still found: a ray that starts inside the wall above it tries again lower down.
+   */
+  private findLip(fx: number, fz: number, depth: number): number {
+    const x = this.pos.x + fx * depth;
+    const z = this.pos.z + fz * depth;
+    const floor = this.pos.y + T.mantleMinRise - 0.05;
+    for (let y = this.pos.y + T.mantleReach + 0.05; y > floor; y -= 0.4) {
+      this.tmp.set(x, y, z);
+      if (!this.body.castRay(this.tmp, DOWN, y - floor, this.hit3)) return NaN;
+      if (this.hit3.toi >= 0.02) return this.hit3.normal.y >= this.minWalkY ? this.hit3.point.y + T.skin * 2 : NaN;
+    }
+    return NaN;
+  }
+
+  /** Catches the lip at `top` of the face ahead along (`fx`, `fz`) and hangs from it, if a body fits under it. */
+  private tryHang(fx: number, fz: number, top: number): boolean {
+    if (!T.hang || !this.alive || this.grounded || this.slamming || this.mantling || this.vaulting || this.hanging
+      || this.pipeClimbing || this.recoverT > 0) return false;
+    const rise = top - this.pos.y;
+    if (rise < T.hangMinRise || rise > T.mantleReach + 0.05) return false;
+    // The ledge just let go of waits. A higher one is a new ledge, caught at once.
+    if (this.hangCoolT > 0 && top < this.lastHangTop + T.hangRegrabRise
+      && Math.hypot(this.pos.x - this.lastHangX, this.pos.z - this.lastHangZ) < 2) return false;
+    // Running along a wall, a sill or a trim going by is not a ledge to stop at: only one steered hard into is.
+    if (this.wallRunning && (-(fx * this.wallN.x + fz * this.wallN.z) < 0.9 || this.wishX * fx + this.wishZ * fz < 0.85)) return false;
+    const gap = T.radius + T.skin * 1.5;
+    const face = this.faceDistance(fx, fz);
+    const cx = this.pos.x + fx * (face - gap);
+    const cz = this.pos.z + fz * (face - gap);
+    this.tmp2.set(cx, top - T.hangEyeBelow - T.eyeStand, cz);
+    // Somewhere to hang: ground under the lip means standing, not hanging.
+    if (this.body.overlaps(this.tmp2, T.standHeight)) return false;
+    this.startHang(-fx, -fz, top, cx, cz);
+    return true;
+  }
+
+  private startHang(nx: number, nz: number, top: number, cx: number, cz: number): void {
+    this.hanging = true;
+    this.hangN.set(nx, 0, nz);
+    this.hangTop = top;
+    this.hangX = cx;
+    this.hangZ = cz;
+    this.peekAmount = this.peekWant = this.hangShimmy = 0;
+    this.wrapT = -1;
+    this.dyneT = 0;
+    if (this.wallRunning) this.endWallRun();
+    if (this.climbing || this.clinging) this.leaveWall();
+    // A new hold on the building: its walls can be run and climbed again. The double jump still waits for the ground.
+    this.hasLastWall = false;
+    this.endSlide();
+    this.dashT = 0;
+    this.slamming = false;
+    this.jetLit = this.jetting = false;
+    this.crouched = false;
+    this.height = T.standHeight;
+    this.v.set(0, 0, 0);
+    this.leaveGround();
+    this.coyoteT = this.wallCoyoteT = this.jumpBufferT = 0;
+    this.jumpFresh = this.heldJump = this.slideLatch = this.slideQueued = false;
+    this.flung = false;
+  }
+
+  /** Lets go. `cool`: the same ledge cannot be caught again for `hangCooldown`. */
+  private endHang(cool: boolean): void {
+    if (!this.hanging) return;
+    this.hanging = false;
+    this.peekAmount = this.peekWant = this.hangShimmy = 0;
+    this.wrapT = -1;
+    if (cool) {
+      this.hangCoolT = T.hangCooldown;
+      this.lastHangTop = this.hangTop;
+      this.lastHangX = this.pos.x;
+      this.lastHangZ = this.pos.z;
+    }
+    this.noWallT = 0;
+    this.airTime = Math.max(this.airTime, 0.15);
+  }
+
+  /** A dash this tick, by the same rules `handleDash` will apply to it. */
+  private dashWanted(): boolean {
+    if (this.dashDisabled) return false;
+    if (this.longDash) return this.dashHeld && (this.dashCharges >= T.dashCharges * 0.15 || this.modifiers.infiniteDash);
+    return this.dashBufferT > 0 && (this.dashCharges >= 1 || this.modifiers.infiniteDash);
+  }
+
+  /**
+   * One tick on the ledge. The body is placed: nothing falls and nothing pushes it. Returns false once it has let go, and
+   * the tick carries on as one in the air.
+   */
+  private hangTick(h: number): boolean {
+    const n = this.hangN;
+    if (this.dashWanted()) {
+      this.endHang(true);
+      return false;
+    }
+    if (this.slideLatch) {
+      // Crouch lets go.
+      this.slideLatch = false;
+      this.endHang(true);
+      this.v.set(n.x, 0, n.z);
+      return false;
+    }
+    const lx = -Math.sin(this.simYaw);
+    const lz = -Math.cos(this.simYaw);
+    const into = -(lx * n.x + lz * n.z);
+    if (this.jumpFresh) {
+      this.jumpFresh = false;
+      this.jumpBufferT = 0;
+      const r = this.hangJump(lx, lz, into);
+      if (r !== 0) return r === 2;
+    }
+    // W at the ledge climbs in the moment there is room: the pane shot out, the thing behind it gone.
+    if (this.fwd > 0 && into >= T.mantleFacing && this.tryMantle(n, 'hang')) return true;
+
+    // Along the lip.
+    if (this.wrapT >= 0) {
+      this.wrapTick(h);
+    } else {
+      this.hangShimmy = 0;
+      const along = this.wishX * n.z - this.wishZ * n.x;
+      if (Math.abs(along) > 0.3) this.shimmy(along > 0 ? 1 : -1, T.hangShimmySpeed * h);
+    }
+
+    // The peek is automatic: aimed at the ledge or above it, the body comes up over the lip. Looking down or away ducks.
+    const aim = (this.ctx as { weapons?: { aimHeld?: boolean } }).weapons?.aimHeld === true;
+    if (into < 0.15 || (this.pitch < T.hangPeekPitch - 0.12 && !aim)) this.peekWant = 0;
+    else if (this.pitch >= T.hangPeekPitch || aim) this.peekWant = 1;
+    const pk = damp(this.peekAmount, this.peekWant, T.hangPeekRate, h);
+    this.peekAmount = Math.abs(pk - this.peekWant) < 1e-3 ? this.peekWant : pk;
+    const baseY = this.hangTop - T.hangEyeBelow - T.eyeStand;
+    let lift = 0;
+    if (this.peekAmount > 0) {
+      // Only as far as the room overhead: a balcony above never takes the eye into it.
+      this.tmp2.set(this.hangX, baseY, this.hangZ);
+      this.motion.set(0, T.hangPeekRise, 0);
+      const room = this.body.sweep(this.tmp2, T.standHeight, this.motion, this.hit3)
+        ? Math.max(0, this.hit3.toi * T.hangPeekRise - T.skin) : T.hangPeekRise;
+      lift = room * this.peekAmount;
+    }
+
+    // Settle onto the hang, and follow it along the lip and round corners.
+    const dx = this.hangX - this.pos.x;
+    const dy = baseY + lift - this.pos.y;
+    const dz = this.hangZ - this.pos.z;
+    const d = Math.hypot(dx, dy, dz);
+    const step = T.hangSettleSpeed * (this.wrapT >= 0 ? 2 : 1) * h;
+    const k = d > step ? step / d : 1;
+    this.pos.x += dx * k;
+    this.pos.y += dy * k;
+    this.pos.z += dz * k;
+    this.v.set(0, 0, 0);
+    if (this.wrapT < 0 && !this.lipHolds()) {
+      this.endHang(true);
+      return false;
+    }
+    return true;
+  }
+
+  /** The lip is still under the hand. */
+  private lipHolds(): boolean {
+    const n = this.hangN;
+    const depth = T.radius + T.skin * 1.5 + 0.08;
+    this.tmp2.set(this.hangX - n.x * depth, this.hangTop + 0.3, this.hangZ - n.z * depth);
+    return this.body.castRay(this.tmp2, DOWN, 0.6, this.hit3) && this.hit3.toi >= 0.02 && this.hit3.normal.y >= this.minWalkY;
+  }
+
+  /**
+   * Space on a ledge. Looking up: a dyne, straight up to the next lip. A key along the ledge: a leap along the face. Facing
+   * the ledge: a climb in, or nothing until there is room. Turned away or pulling back: off it in the look's direction.
+   * None of them spends the double jump. Returns 0 still hanging, 1 let go, 2 climbing in.
+   */
+  private hangJump(lx: number, lz: number, into: number): number {
+    const n = this.hangN;
+    const along = this.wishX * n.z - this.wishZ * n.x;
+    const away = this.wishX * n.x + this.wishZ * n.z;
+    const jump = this.modifiers.jump;
+    if (this.pitch >= T.hangDynePitch && into > -0.3) {
+      this.dyneN.copy(n);
+      this.dyneTop = this.hangTop;
+      this.endHang(true);
+      this.dyneT = T.hangDyneGrab;
+      this.v.set(n.x * T.hangDyneOut, T.hangDyneUp * jump, n.z * T.hangDyneOut);
+      this.kickSide = 0;
+    } else if (Math.abs(along) > 0.5) {
+      const sg = along > 0 ? 1 : -1;
+      this.endHang(true);
+      this.v.set(n.z * sg * T.hangLeapSide + n.x * T.hangLeapOut, T.hangLeapUp * jump, -n.x * sg * T.hangLeapSide + n.z * T.hangLeapOut);
+      this.kickSide = n.x * Math.cos(this.simYaw) - n.z * Math.sin(this.simYaw) > 0 ? -1 : 1;
+    } else if (into > 0.5 && away < 0.5) {
+      return this.tryMantle(n, 'hang') ? 2 : 0;
+    } else {
+      let dx = lx;
+      let dz = lz;
+      if (into > 0.5) {
+        // Facing the wall and pulling away from it: straight out, the view turned to face the way, as off a cling.
+        dx = n.x;
+        dz = n.z;
+        this.mirrorTurn(n.x, n.z);
+      } else {
+        const out = dx * n.x + dz * n.z;
+        if (out < 0.3) {
+          dx += n.x * (0.3 - out);
+          dz += n.z * (0.3 - out);
+          const l = Math.hypot(dx, dz);
+          dx /= l;
+          dz /= l;
+        }
+      }
+      this.endHang(true);
+      this.v.set(dx * T.hangKickOut, T.hangKickUp * jump, dz * T.hangKickOut);
+      this.kickSide = 0;
+    }
+    this.ctx.events.emit('player:jumped', { double: false, wall: true });
+    return 1;
+  }
+
+  /** Along the lip by `step`, `sg` +1 or -1 along cross(up, n). Stops at the end of the sill; wraps an outside corner. */
+  private shimmy(sg: number, step: number): void {
+    const n = this.hangN;
+    const tx = n.z * sg;
+    const tz = -n.x * sg;
+    const gap = T.radius + T.skin * 1.5;
+    // The leading hand: still face under the lip a step ahead, and still a lip on it.
+    const ax = this.hangX + tx * (step + T.radius * 0.6);
+    const az = this.hangZ + tz * (step + T.radius * 0.6);
+    this.tmp2.set(ax, this.hangTop - 0.25, az);
+    this.dir.set(-n.x, 0, -n.z);
+    if (!this.body.castRay(this.tmp2, this.dir, gap + 0.4, this.hit3) || this.hit3.toi < 0.02 || this.hit3.normal.dot(n) < 0.8) {
+      this.tryWrap(sg);
+      return;
+    }
+    const face = this.hit3.toi;
+    const depth = face + 0.08;
+    this.tmp2.set(ax - n.x * depth, this.hangTop + T.hangStepMax + 0.3, az - n.z * depth);
+    if (!this.body.castRay(this.tmp2, DOWN, 2 * T.hangStepMax + 0.3, this.hit3) || this.hit3.toi < 0.02 || this.hit3.normal.y < this.minWalkY) return;
+    const top = this.hit3.point.y + T.skin * 2;
+    if (Math.abs(top - this.hangTop) > T.hangStepMax) return;
+    this.motion.set(tx * step, 0, tz * step);
+    if (this.body.sweep(this.pos, this.height, this.motion, this.hit3)) return;
+    this.hangX += tx * step - n.x * (face - gap);
+    this.hangZ += tz * step - n.z * (face - gap);
+    this.hangTop = top;
+    this.hangShimmy = sg * T.hangShimmySpeed;
+  }
+
+  /** The face ended under the hand. A face round an outside corner with a lip at the same height takes the hang round it. */
+  private tryWrap(sg: number): void {
+    const n = this.hangN;
+    const tx = n.z * sg;
+    const tz = -n.x * sg;
+    const gap = T.radius + T.skin * 1.5;
+    const back = 0.25;
+    // Past the end of the face, a little inside where it was, looking back along it for the face round the corner.
+    this.tmp2.set(this.hangX + tx * (T.radius + 0.6) - n.x * (gap + back), this.hangTop - 0.25, this.hangZ + tz * (T.radius + 0.6) - n.z * (gap + back));
+    this.dir.set(-tx, 0, -tz);
+    if (!this.body.castRay(this.tmp2, this.dir, T.radius + 0.9, this.hit3) || this.hit3.toi < 0.02) return;
+    if (this.hit3.normal.x * tx + this.hit3.normal.z * tz < 0.8) return;
+    // The corner is on both faces.
+    const c1 = (this.hangX - n.x * gap) * n.x + (this.hangZ - n.z * gap) * n.z;
+    const c2 = this.hit3.point.x * tx + this.hit3.point.z * tz;
+    const kx = n.x * c1 + tx * c2;
+    const kz = n.z * c1 + tz * c2;
+    this.tmp2.set(kx - n.x * back - tx * 0.08, this.hangTop + T.hangStepMax + 0.3, kz - n.z * back - tz * 0.08);
+    if (!this.body.castRay(this.tmp2, DOWN, 2 * T.hangStepMax + 0.3, this.hit3) || this.hit3.toi < 0.02 || this.hit3.normal.y < this.minWalkY) return;
+    const top = this.hit3.point.y + T.skin * 2;
+    if (Math.abs(top - this.hangTop) > T.hangStepMax) return;
+    const ex = kx - n.x * back + tx * gap;
+    const ez = kz - n.z * back + tz * gap;
+    this.tmp2.set(ex, top - T.hangEyeBelow - T.eyeStand, ez);
+    if (this.body.overlaps(this.tmp2, T.standHeight)) return;
+    this.wrapKX = kx;
+    this.wrapKZ = kz;
+    this.wrapA0 = Math.atan2(this.hangZ - kz, this.hangX - kx);
+    this.wrapDA = wrapAngle(Math.atan2(ez - kz, ex - kx) - this.wrapA0);
+    this.wrapR0 = Math.hypot(this.hangX - kx, this.hangZ - kz);
+    this.wrapR1 = Math.hypot(ex - kx, ez - kz);
+    this.wrapT = 0;
+    // Facing the old face, the view goes round with the body and ends facing the new one.
+    if (Math.sin(this.yaw) * n.x + Math.cos(this.yaw) * n.z > 0.5 && this.turnTotal === 0) {
+      this.turnTotal = wrapAngle(Math.atan2(tx, tz) - Math.atan2(n.x, n.z));
+      this.turnDone = this.turnT = 0;
+      this.turnLen = T.wallJumpTurn;
+    }
+    this.hangN.set(tx, 0, tz);
+    this.hangTop = top;
+    this.hangShimmy = sg * T.hangShimmySpeed;
+  }
+
+  private wrapTick(h: number): void {
+    this.wrapT = Math.min(1, this.wrapT + h / HANG_WRAP_TIME);
+    const k = this.wrapT * this.wrapT * (3 - 2 * this.wrapT);
+    const a = this.wrapA0 + this.wrapDA * k;
+    const r = lerp(this.wrapR0, this.wrapR1, k);
+    this.hangX = this.wrapKX + Math.cos(a) * r;
+    this.hangZ = this.wrapKZ + Math.sin(a) * r;
+    if (this.wrapT >= 1) this.wrapT = -1;
+  }
+
+  /**
+   * A face within `hangGrabReach` along (`dx`, `dz`) with a lip on it: the body goes to it and climbs or hangs, as a face run
+   * into would. `deliberate` hangs even from an open ledge (Crouch pressed in the air). Lips lower than `minTop` are not
+   * looked at: a dyne passing the ledge it left.
+   */
+  private grabAhead(dx: number, dz: number, deliberate: boolean, minTop: number): boolean {
+    if (!T.hang || !this.alive || this.grounded || this.hanging || this.pipeClimbing || this.mantling || this.vaulting || this.slamming) return false;
+    this.motion.set(dx * T.hangGrabReach, 0, dz * T.hangGrabReach);
+    if (!this.body.sweep(this.pos, this.height, this.motion, this.hit)) return false;
+    const n = this.hit.normal;
+    if (Math.abs(n.y) > T.wallMaxNormalY || -(n.x * dx + n.z * dz) < 0.5) return false;
+    this.grabFrom.copy(this.pos);
+    this.pos.addScaledVector(this.motion, Math.max(0, this.hit.toi - T.skin / T.hangGrabReach));
+    if (this.tryMantle(n, 'grab', deliberate, minTop)) return true;
+    this.pos.copy(this.grabFrom);
+    return false;
+  }
+
+  /** Turns the view to mirror it in the face whose normal is (`nx`, `nz`), over `wallJumpTurn`, when it looks into it. */
+  private mirrorTurn(nx: number, nz: number): void {
+    const fx = -Math.sin(this.yaw);
+    const fz = -Math.cos(this.yaw);
+    const into = fx * nx + fz * nz;
+    if (into >= 0) return;
+    const rx = fx - 2 * nx * into;
+    const rz = fz - 2 * nz * into;
+    // Head on, a mirror is exactly half a turn either way. Turn the way the view already leans, or right.
+    let turn = wrapAngle(Math.atan2(-rx, -rz) - this.yaw);
+    if (Math.abs(Math.abs(turn) - Math.PI) < 1e-3) turn = Math.PI * (fx * nz - fz * nx > 0 ? 1 : -1);
+    this.turnTotal = turn;
+    this.turnDone = this.turnT = 0;
+    this.turnLen = T.wallJumpTurn;
+  }
+
+  // --- Pipe and narrow column ----------------------------------------------------------------------------------
+
+  /**
+   * A jump at something narrow and tall, W held into it: a pipe, a lamp post, a car park column. Measured with rays, so
+   * any map has them: 0.1 to 0.95 m across both ways and at least `pipeMinHeight` tall around the body. A wall is wider
+   * than that, a crate shorter, and a "no climb" collider is never one.
+   */
+  private tryPipe(n: THREE.Vector3): boolean {
+    if (!T.pipe || this.grounded || this.slamming || this.fwd <= 0 || this.airTime < T.pipeMinAir || this.v.y < T.climbMinVy) return false;
+    if (Math.abs(n.y) > T.wallMaxNormalY || !this.ctx.physics.climbable(this.hit.collider)) return false;
+    const nl = Math.hypot(n.x, n.z);
+    const nx = n.x / nl;
+    const nz = n.z / nl;
+    if (-(this.wishX * nx + this.wishZ * nz) < 0.5) return false;
+    const tx = nz;
+    const tz = -nx;
+    const y = this.pos.y + 1;
+    const px = this.hit.point.x;
+    const pz = this.hit.point.z;
+    const far = T.pipeMaxWidth + 0.3;
+    // How deep it is, from behind it back to the face that was touched.
+    const depth = this.pipeExtent(px, y, pz, -nx, -nz, far);
+    if (!(depth >= T.pipeMinWidth && depth <= T.pipeMaxWidth)) return false;
+    // How wide, from either side through its middle.
+    const mx = px - nx * depth / 2;
+    const mz = pz - nz * depth / 2;
+    const e1 = this.pipeExtent(mx, y, mz, tx, tz, far);
+    const e2 = this.pipeExtent(mx, y, mz, -tx, -tz, far);
+    const width = e1 + e2;
+    if (!(width >= T.pipeMinWidth && width <= T.pipeMaxWidth)) return false;
+    const cx = mx + tx * (e1 - e2) / 2;
+    const cz = mz + tz * (e1 - e2) / 2;
+    const half = Math.hypot(width, depth) / 2;
+    if (this.pipeCoolT > 0 && Math.hypot(cx - this.lastPipeX, cz - this.lastPipeZ) < 0.3) return false;
+    // Tall enough: there at the knees and a body's height over them.
+    const low = this.pos.y + 0.15;
+    if (!this.pipeAt(cx, cz, half, low, nx, nz) || !this.pipeAt(cx, cz, half, low + T.pipeMinHeight, nx, nz)) return false;
+    this.startPipe(cx, cz, half);
+    return true;
+  }
+
+  /**
+   * How far the solid at (`x`, `z`) reaches along (`dx`, `dz`): a ray from out that way back toward it. A start inside
+   * something else, a deck right behind a post, tries again closer in; inside all the way in, it is no column: NaN.
+   */
+  private pipeExtent(x: number, y: number, z: number, dx: number, dz: number, far: number): number {
+    this.dir.set(-dx, 0, -dz);
+    for (let d = far; d > 0.05; d -= 0.1) {
+      this.tmp2.set(x + dx * d, y, z + dz * d);
+      if (!this.body.castRay(this.tmp2, this.dir, d + 0.02, this.hit3)) return NaN;
+      if (this.hit3.toi >= 0.02) return d - this.hit3.toi;
+    }
+    return NaN;
+  }
+
+  /** The column is there at height `y`, seen from out along (`dx`, `dz`). */
+  private pipeAt(cx: number, cz: number, half: number, y: number, dx: number, dz: number): boolean {
+    const far = half + 1;
+    this.tmp2.set(cx + dx * far, y, cz + dz * far);
+    this.dir.set(-dx, 0, -dz);
+    return this.body.castRay(this.tmp2, this.dir, far, this.hit3) && this.hit3.toi >= 0.02 && far - this.hit3.toi <= half + 0.05;
+  }
+
+  private startPipe(cx: number, cz: number, half: number): void {
+    this.pipeClimbing = true;
+    this.pipeX = cx;
+    this.pipeZ = cz;
+    this.pipeHalf = half;
+    this.pipeAng = Math.atan2(this.pos.z - cz, this.pos.x - cx);
+    if (this.wallRunning) this.endWallRun();
+    if (this.climbing || this.clinging) this.leaveWall();
+    this.endSlide();
+    this.dashT = 0;
+    this.slamming = false;
+    this.jetLit = this.jetting = false;
+    this.crouched = false;
+    this.height = T.standHeight;
+    this.v.set(0, 0, 0);
+    this.leaveGround();
+    this.coyoteT = this.wallCoyoteT = this.jumpBufferT = 0;
+    this.jumpFresh = this.heldJump = this.slideLatch = this.slideQueued = false;
+    this.flung = false;
+    this.pipeArms = false;
+    this.pipeVy = 0;
+    this.tmp.copy(this.pos);
+    if (this.pipeAttach(this.pipeAng, this.tmp)) {
+      this.pos.x = this.tmp.x;
+      this.pos.z = this.tmp.z;
+    }
+    this.pipeOut.set(Math.cos(this.pipeAng), 0, Math.sin(this.pipeAng));
+  }
+
+  /** Where the body touches the column at angle `a` round it, at the height of `at`: written into `at`. False if it cannot be there. */
+  private pipeAttach(a: number, at: THREE.Vector3): boolean {
+    const dx = Math.cos(a);
+    const dz = Math.sin(a);
+    const far = this.pipeHalf + T.radius + 0.3;
+    this.tmp2.set(this.pipeX + dx * far, at.y, this.pipeZ + dz * far);
+    if (this.body.overlaps(this.tmp2, this.height)) return false;
+    this.motion.set(-dx * far, 0, -dz * far);
+    if (!this.body.sweep(this.tmp2, this.height, this.motion, this.hit3)) return false;
+    const d = Math.max(0, this.hit3.toi * far - T.skin);
+    at.x = this.tmp2.x - dx * d;
+    at.z = this.tmp2.z - dz * d;
+    return true;
+  }
+
+  /** One tick on the pipe. Returns false once it has let go, and the tick carries on as one in the air. */
+  private pipeTick(h: number): boolean {
+    if (this.dashWanted()) {
+      this.endPipe();
+      return false;
+    }
+    if (this.jumpFresh) {
+      this.jumpFresh = false;
+      this.jumpBufferT = 0;
+      this.pipeJump();
+      return false;
+    }
+    // Crouch is the fireman's slide here, never a slam.
+    this.slideLatch = false;
+    const sx = this.pos.x;
+    const sz = this.pos.z;
+    if (this.side !== 0) {
+      // Round it, the way the key points on screen.
+      const a = this.pipeAng;
+      const tan = -Math.cos(this.simYaw) * Math.sin(a) - Math.sin(this.simYaw) * Math.cos(a);
+      const sg = (Math.abs(tan) < 0.2 ? 1 : Math.sign(tan)) * this.side;
+      const na = a + sg * T.pipeOrbitSpeed * h;
+      this.tmp.copy(this.pos);
+      if (this.pipeAttach(na, this.tmp) && !this.body.overlaps(this.tmp, this.height)) {
+        this.pos.x = this.tmp.x;
+        this.pos.z = this.tmp.z;
+        this.pipeAng = na;
+      }
+    }
+    const ox = Math.cos(this.pipeAng);
+    const oz = Math.sin(this.pipeAng);
+    const vy = this.slideHeld ? -T.pipeFastSlide : this.fwd > 0 ? T.pipeClimbSpeed : this.fwd < 0 ? -T.pipeSlideSpeed : 0;
+    let dy = vy * h;
+    if (dy > 0) {
+      if (!this.pipeAt(this.pipeX, this.pipeZ, this.pipeHalf, this.pos.y + dy + PIPE_HANDS, ox, oz)) {
+        // The top: over onto whatever is there in the look's direction, or hold on at the top.
+        dy = 0;
+        if (this.pipeTopMantle()) return true;
+      } else {
+        this.motion.set(0, dy, 0);
+        if (this.body.sweep(this.pos, this.height, this.motion, this.hit3)) dy = Math.max(0, this.hit3.toi * dy - T.skin);
+      }
+    } else if (dy < 0) {
+      this.motion.set(0, dy, 0);
+      if (this.body.sweep(this.pos, this.height, this.motion, this.hit3)) {
+        // The ground: off it, standing, with nothing to land hard from.
+        this.pos.y += Math.min(0, this.hit3.toi * dy + T.skin);
+        this.endPipe();
+        this.v.set(0, -1, 0);
+        this.preStepVy = -1;
+        return false;
+      }
+    }
+    this.pos.y += dy;
+    // A pole that ends under the hands lets go.
+    if (!this.pipeAt(this.pipeX, this.pipeZ, this.pipeHalf, this.pos.y + 0.9, ox, oz)) {
+      this.endPipe();
+      return false;
+    }
+    // Both hands on it for a pull. Holding on or sliding, one hand is enough and the gun is out.
+    const pulling = dy > 1e-4 && this.fwd > 0;
+    if (pulling) {
+      this.arms(PIPE_ARMS);
+      this.pipeArms = true;
+    } else if (this.pipeArms) {
+      this.arms(0);
+      this.pipeArms = false;
+    }
+    this.pipeVy = dy / h;
+    this.pipeOut.set(ox, 0, oz);
+    this.v.set((this.pos.x - sx) / h, dy / h, (this.pos.z - sz) / h);
+    return true;
+  }
+
+  /** At the top of a column with W held: a deck or a roof in the look's direction, in reach, is climbed onto. */
+  private pipeTopMantle(): boolean {
+    if (this.fwd <= 0) return false;
+    const lx = -Math.sin(this.simYaw);
+    const lz = -Math.cos(this.simYaw);
+    const reach = T.mantleReach;
+    for (let d = T.radius + 0.1; d <= T.radius + 1.3; d += 0.15) {
+      const x = this.pos.x + lx * d;
+      const z = this.pos.z + lz * d;
+      // Not the column's own top.
+      if (Math.hypot(x - this.pipeX, z - this.pipeZ) < this.pipeHalf + 0.1) continue;
+      this.tmp.set(x, this.pos.y + reach + 0.05, z);
+      if (!this.body.castRay(this.tmp, DOWN, reach + 0.05 - T.mantleMinRise, this.hit3) || this.hit3.toi < 0.02) continue;
+      if (this.hit3.normal.y < this.minWalkY) return false;
+      const top = this.hit3.point.y + T.skin * 2;
+      this.motion.set(0, top - this.pos.y, 0);
+      if (this.body.sweep(this.pos, this.height, this.motion, this.hit3)) return false;
+      this.tmp.set(this.pos.x, top + 0.02, this.pos.z);
+      const go = d + 0.1;
+      this.motion.set(lx * go, 0, lz * go);
+      const room = this.body.sweep(this.tmp, this.height, this.motion, this.hit3) ? this.hit3.toi * go : go;
+      if (room < d - T.radius * 0.5) return false;
+      this.beginMantle(top, lx, lz, Math.max(0, Math.min(room - 0.05, d)), 0.8, true);
+      return true;
+    }
+    return false;
+  }
+
+  /** Space on a pipe: off it in the look's direction, or straight out with the view turned when looking into it. */
+  private pipeJump(): void {
+    const ox = Math.cos(this.pipeAng);
+    const oz = Math.sin(this.pipeAng);
+    let dx = -Math.sin(this.simYaw);
+    let dz = -Math.cos(this.simYaw);
+    const out = dx * ox + dz * oz;
+    if (out < 0) {
+      dx -= 2 * out * ox;
+      dz -= 2 * out * oz;
+      this.mirrorTurn(ox, oz);
+    }
+    const o2 = dx * ox + dz * oz;
+    if (o2 < 0.3) {
+      dx += ox * (0.3 - o2);
+      dz += oz * (0.3 - o2);
+    }
+    const l = Math.hypot(dx, dz);
+    this.endPipe();
+    this.v.set((dx / l) * T.pipeJumpSpeed, T.pipeJumpUp * this.modifiers.jump, (dz / l) * T.pipeJumpSpeed);
+    this.kickSide = 0;
+    this.ctx.events.emit('player:jumped', { double: false, wall: true });
+  }
+
+  private endPipe(): void {
+    if (!this.pipeClimbing) return;
+    this.pipeClimbing = false;
+    this.pipeCoolT = T.pipeCooldown;
+    this.lastPipeX = this.pipeX;
+    this.lastPipeZ = this.pipeZ;
+    if (this.pipeArms) this.arms(0);
+    this.pipeArms = false;
+    this.pipeVy = 0;
+    this.noWallT = 0;
+    this.airTime = Math.max(this.airTime, 0.15);
+  }
+
+  // --- Springboard ---------------------------------------------------------------------------------------------
+
+  /**
+   * A fresh press at a living enemy, in the air near or over one or running into one: up and over his shoulders, never
+   * spending the double jump. The same man cannot be sprung off again for `springCooldown`; a crowd can be crossed.
+   */
+  private trySpring(ground: boolean): boolean {
+    if (!T.spring || this.recoverT > 0) return false;
+    // Headless tests and sandboxes have no enemy system, and stubs answer with something that is not a count.
+    const enemies = (this.ctx as { enemies?: { query?(c: THREE.Vector3, r: number, out: EnemyInstance[]): number } }).enemies;
+    const center = this.springCenter.set(this.pos.x, this.pos.y + 1, this.pos.z);
+    const count = typeof enemies?.query === 'function' ? enemies.query(center, T.springReach + T.springAbove, this.springHits) : undefined;
+    if (typeof count !== 'number' || count <= 0) return false;
+    const lx = -Math.sin(this.simYaw);
+    const lz = -Math.cos(this.simYaw);
+    let best: EnemyInstance | null = null;
+    let bestD = Infinity;
+    for (let i = 0; i < Math.min(count, this.springHits.length); i++) {
+      const e = this.springHits[i]!;
+      if (!e.alive) continue;
+      const dx = e.position.x - this.pos.x;
+      const dz = e.position.z - this.pos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > T.springReach) continue;
+      const dy = this.pos.y - e.position.y;
+      if (dy < -T.springBelow || dy > T.springAbove) continue;
+      // On the ground it has to be a run into him, not a jump beside him.
+      if (ground && (this.fwd <= 0 || (d > 0.3 && (dx * lx + dz * lz) / d < 0.5))) continue;
+      if (this.springCooling(e.uid)) continue;
+      if (d < bestD) {
+        best = e;
+        bestD = d;
+      }
+    }
+    if (!best) return false;
+    const wx = this.hasWish ? this.wishX : lx;
+    const wz = this.hasWish ? this.wishZ : lz;
+    const s = Math.max(this.speed, T.springMinSpeed * this.modifiers.speed);
+    this.endSlide();
+    this.dashT = 0;
+    this.slamming = false;
+    this.leaveGround();
+    this.v.set(wx * s, T.springUp * this.modifiers.jump, wz * s);
+    this.jumpBufferT = this.coyoteT = this.landGraceT = this.landWeightT = 0;
+    this.jumpFresh = false;
+    this.noGroundT = 0.05;
+    this.springUid[this.springNext] = best.uid;
+    this.springAt[this.springNext] = this.simClock;
+    this.springNext = (this.springNext + 1) % SPRING_SLOTS;
+    this.sprung = true;
+    this.ctx.events.emit('player:jumped', { double: false, spring: true });
+    return true;
+  }
+
+  private springCooling(uid: number): boolean {
+    for (let i = 0; i < SPRING_SLOTS; i++) {
+      if (this.springUid[i] === uid && this.simClock - this.springAt[i]! < T.springCooldown) return true;
+    }
+    return false;
   }
 
   // --- Vault ---------------------------------------------------------------------------------------------------
@@ -2129,7 +2934,7 @@ export class Player implements PlayerSystem {
     this.wallPressed = false;
     const wanted = this.v.length() * h;
     this.slideAlong(h);
-    if (this.mantling || this.vaulting) return;
+    if (this.mantling || this.vaulting || this.hanging || this.pipeClimbing) return;
 
     // Not moving while trying to. Nothing static can cause this, but a crusher or a bad teleport can, and casts
     // that start inside a solid cannot be trusted to get out on their own.
@@ -2174,7 +2979,7 @@ export class Player implements PlayerSystem {
       timeLeft *= 1 - moved / len;
 
       if (this.resolveContact(n, timeLeft)) {
-        if (this.mantling || this.vaulting) return;
+        if (this.mantling || this.vaulting || this.hanging || this.pipeClimbing) return;
         planes = 0;
         timeLeft = this.stepTimeLeft;
         continue;
@@ -2230,6 +3035,8 @@ export class Player implements PlayerSystem {
         if (Math.abs(n.y) <= T.wallMaxNormalY && n.dot(this.wallN) < 0.9) return this.turnWallCorner(n);
       } else if (this.canWallRun(n)) {
         this.startWallRun(n);
+        return true;
+      } else if (this.tryPipe(n)) {
         return true;
       } else if (this.canClimb(n)) {
         this.startClimb(n);
@@ -2423,6 +3230,8 @@ export class Player implements PlayerSystem {
     this.mantling = false;
     this.endVault();
     this.leaveWall();
+    this.endHang(false);
+    this.endPipe();
     this.endRecover();
     this.dashT = 0;
     this.ctx.events.emit('player:died', { source });
@@ -2479,6 +3288,8 @@ export class Player implements PlayerSystem {
   private interruptForLaunch(): void {
     if (this.wallRunning) this.endWallRun();
     this.leaveWall();
+    this.endHang(true);
+    this.endPipe();
     // Thrown off the floor is up off it: the stand-up is over.
     this.endRecover();
     this.endSlide();
@@ -2522,8 +3333,12 @@ export class Player implements PlayerSystem {
     this.slamming = false;
     this.mantling = false;
     this.vaulting = this.vaultEyeHeld = false;
-    if (this.climbing || this.recoverT > 0) this.arms(0);
+    if (this.climbing || this.recoverT > 0 || this.pipeArms) this.arms(0);
     this.climbing = this.clinging = false;
+    this.hanging = this.pipeClimbing = this.pipeArms = false;
+    this.peekAmount = this.peekWant = this.hangShimmy = this.pipeVy = 0;
+    this.wrapT = -1;
+    this.dyneT = this.hangCoolT = this.pipeCoolT = this.crouchHoldT = 0;
     this.recoverT = this.turnTotal = this.turnDone = 0;
     this.dashT = 0;
     this.coyoteT = this.jumpBufferT = this.dashBufferT = this.noGroundT = this.landGraceT = this.landWeightT = 0;
@@ -2624,6 +3439,7 @@ export class Player implements PlayerSystem {
     this.stridePhase = 0;
     this.airTime = 0;
     this.lookScale = 1;
+    this.springUid.fill(-1);
     this.clearInput();
     const spawns = this.ctx.world.playerSpawns;
     const spawn = Array.isArray(spawns) ? spawns[0] : undefined;

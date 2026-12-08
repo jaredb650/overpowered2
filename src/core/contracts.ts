@@ -1419,7 +1419,7 @@ export interface PlayerDamage {
 }
 
 /** One word for what the player is doing, for HUD, animation and style scoring. */
-export type PlayerMoveState = 'ground' | 'crouch' | 'air' | 'slide' | 'dash' | 'wallrun' | 'mantle' | 'vault' | 'slam' | 'climb' | 'cling' | 'dead';
+export type PlayerMoveState = 'ground' | 'crouch' | 'air' | 'slide' | 'dash' | 'wallrun' | 'mantle' | 'vault' | 'slam' | 'climb' | 'cling' | 'hang' | 'pipe' | 'dead';
 
 /**
  * What a move does to the player's own body in first person, from `src/player/moveAnim.ts`. Radians and meters in view
@@ -1538,6 +1538,14 @@ export interface PlayerSystem extends GameSystem {
   hopOver?(over: THREE.Vector3, topY: number): boolean;
   /** Burns `seconds` of jet fuel at once for the boost kick. False when there is under 0.5 s. */
   jetBoost?(seconds: number): boolean;
+  /** Hanging from a ledge by the hands, gun out (parkour expansion). Optional so stand-in players need not carry it. */
+  readonly hanging?: boolean;
+  /** Hanging and popped up over the lip to look and shoot over it. */
+  readonly peeking?: boolean;
+  /** On a pipe or a narrow column. */
+  readonly pipeClimbing?: boolean;
+  /** True from a springboard off an enemy until the player's next update. */
+  readonly sprung?: boolean;
   /** The first-person body layer. Absent on stand-in players, and consumers then add nothing. */
   readonly moveAnim?: MovePose;
   /** 0 to 2, fractional while recharging. */
@@ -1822,8 +1830,8 @@ export interface GameEvents {
   'player:damaged': { amount: number; from?: THREE.Vector3; type: string };
   'player:healed': { amount: number };
   'player:died': { source: string };
-  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body. */
-  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean };
+  /** `wall` marks a wall kick, `bounce` a slam bounce, `enemy` a spring off a kicked body, `spring` a springboard off an enemy's head. */
+  'player:jumped': { double: boolean; wall?: boolean; bounce?: boolean; enemy?: boolean; spring?: boolean };
   'player:landed': { impact: number };
   'player:dashed': { dir: THREE.Vector3 };
   'player:slide': { active: boolean };

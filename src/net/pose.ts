@@ -4,9 +4,9 @@ export const POSE_MS = 1000 / POSE_HZ;
 export const INTERPOLATION_MS = 100;
 /**
  * `wallrun` is a wall on the left, `wallrunR` on the right. `downed` is co-op's crawl, `revive` kneeling over a friend. `jet` is
- * airborne with Jump Jet burning. New moves go on the end, so the old ones keep their numbers.
+ * airborne with Jump Jet burning. `hang` is on a ledge by the hands, `peek` popped up over it, `pipe` on a pipe or column. New moves go on the end, so the old ones keep their numbers.
  */
-export const MOVES = ['walk', 'sprint', 'crouch', 'slide', 'airborne', 'wallrun', 'downed', 'mantle', 'wallrunR', 'revive', 'jet'] as const;
+export const MOVES = ['walk', 'sprint', 'crouch', 'slide', 'airborne', 'wallrun', 'downed', 'mantle', 'wallrunR', 'revive', 'jet', 'hang', 'peek', 'pipe'] as const;
 export type Move = typeof MOVES[number];
 export interface Pose {
   seq: number;

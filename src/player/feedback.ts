@@ -38,6 +38,12 @@ export class MovementFeedback {
   private wasGrounded = true;
   private wasMantling = false;
   private wasVaulting = false;
+  private wasHanging = false;
+  private wasPiping = false;
+  private wasFastSlide = false;
+  /** Metres shimmied, and climbed up a pipe, since the last scuff. */
+  private shimmyDist = 0;
+  private pipeDist = 0;
   private sinceJump = 9;
   private unsub: (() => void)[] = [];
   private readonly feet = new THREE.Vector3();
@@ -65,7 +71,11 @@ export class MovementFeedback {
       events.on('player:jumped', e => {
         this.sinceJump = 0;
         if (e.bounce) audio.play('slam_bounce');
-        else if (e.wall) {
+        else if (e.spring) {
+          // Off a man's shoulders: a jump, and a boot on him.
+          audio.play('player_jump', { volume: FEEDBACK.jumpVolume, pitch: 1.08, pitchJitter: 0.05 });
+          this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 0.85, pitchJitter: 0.08 });
+        } else if (e.wall) {
           audio.play('wall_kick');
           this.body('boot_scuff', { volume: FEEDBACK.bodyVolume, pitch: 1.15, pitchJitter: 0.08 });
         } else if (e.double) {
@@ -228,6 +238,30 @@ export class MovementFeedback {
     this.wasGrounded = p.grounded;
     this.wasMantling = p.mantling;
     this.wasVaulting = p.vaulting;
+    this.ledgeAndPipe(dt);
+  }
+
+  /** A hand on a ledge or a pipe as it is caught, boots along a shimmy and up a pipe, kit rattling into a fast slide. */
+  private ledgeAndPipe(dt: number): void {
+    const p = this.player;
+    const v = FEEDBACK.bodyVolume;
+    if (p.hanging && !this.wasHanging) this.body('hand_plant', { volume: v, pitch: 1.05, pitchJitter: 0.08 });
+    if (p.pipeClimbing && !this.wasPiping) this.body('hand_plant', { volume: v * 0.8, pitch: 1.25, pitchJitter: 0.08 });
+    this.shimmyDist = p.hanging ? this.shimmyDist + Math.abs(p.hangShimmy) * dt : 0;
+    if (this.shimmyDist > 0.55) {
+      this.shimmyDist = 0;
+      this.body('boot_scuff', { volume: v * 0.5, pitch: 1.2, pitchJitter: 0.1 });
+    }
+    this.pipeDist = p.pipeClimbing && p.pipeVy > 0 ? this.pipeDist + p.pipeVy * dt : 0;
+    if (this.pipeDist > 0.55) {
+      this.pipeDist = 0;
+      this.body('boot_scuff', { volume: v * 0.6, pitch: 1.3, pitchJitter: 0.1 });
+    }
+    const fast = p.pipeClimbing && p.pipeVy < -MOVE.pipeSlideSpeed - 1;
+    if (fast && !this.wasFastSlide) this.body('gear_rustle', { volume: v, pitch: 1.1, pitchJitter: 0.1 });
+    this.wasHanging = p.hanging;
+    this.wasPiping = p.pipeClimbing;
+    this.wasFastSlide = fast;
   }
 
   /** Dust under a slide and sparks along a wall, spaced by distance so they stay even at any speed. */
@@ -324,7 +358,8 @@ export class MovementFeedback {
   reset(): void {
     this.lastStride = Math.floor(this.player.stridePhase);
     this.wasGrounded = true;
-    this.wasMantling = this.wasVaulting = false;
+    this.wasMantling = this.wasVaulting = this.wasHanging = this.wasPiping = this.wasFastSlide = false;
+    this.shimmyDist = this.pipeDist = 0;
     for (const g of this.gibs) g.until = -1;
   }
 }

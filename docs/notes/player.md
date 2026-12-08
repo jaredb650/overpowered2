@@ -78,7 +78,7 @@ const sway = ctx.input.frameLook.x;                             // weapon sway
 
 Two guns slow the player by writing `velocity` after the player has moved: the rotary cannon and the heavy machine gun on key 8,
 through `src/weapons/handling.ts`. It holds an ordinary run and an ordinary jump to a share of run speed, and reads `dashing`,
-`sliding`, `wallRunning`, `mantling`, `vaulting` and `slamming` so that it clamps nothing during a move, and nothing above 1.5 times
+`sliding`, `wallRunning`, `mantling`, `vaulting`, `slamming`, `hanging` and `pipeClimbing` so that it clamps nothing during a move, and nothing above 1.5 times
 run speed. What a move leaves under that (`dashExit`, `dashKeep`) bleeds down to the cap at `TUNING.handling.carry` rather than
 being cut the frame the move ends. `docs/notes/weapons.md`, "Heavy guns slow the player". `?slow=0` takes it out.
 
@@ -213,6 +213,62 @@ See Known limitations: no case was found where this changes a run.
 `?movefix=0` takes these three repairs back out (`mantleTopJump`, `mantleThin` and `wallRunGrace` all 0), for comparing
 against the moves as they were.
 
+### Parkour expansion, phase 1: ledge hang, pipes, springboard
+
+All in `Player.ts`, numbers in `MOVE` (`tuning.ts`), tests in `parkour2.test.ts`. Nothing needs map changes: every move finds
+its geometry with rays. Off-switches: `?hang=0`, `?pipe=0`, `?spring=0`.
+
+**Ledge hang.** A ledge in reach (`mantleReach`, 2.2 m, and at least `hangMinRise`, 1 m, over the feet) whose top-out is blocked
+is caught and hung from instead of being a fall: an intact window pane, or a wall behind a narrow lip. "Blocked" is less than
+`hangRoomMin` (0.45 m, the body's width) of room on top at standing height and at crouch height. Holding Crouch against an open
+ledge, or pressing Crouch in the air with a ledge within `hangGrabReach` (0.7 m) ahead, hangs on purpose (a perch behind a
+parapet); a ledge too low to hang from then leaves the press a slam, as before. Without Crouch an open ledge is the same mantle
+as always. Running along a wall, a hang needs the keys at least 0.85 into that same wall, so a sill or trim going by never
+stops a run. The hang is scripted like the mantle: the body is placed `radius + skin` off the face with the eye `hangEyeBelow`
+(0.2 m) under the lip, settles there at `hangSettleSpeed` (6 m/s), velocity 0, nothing falls. It does not give the double jump
+back; it does free the building's walls for a new run or climb (`hasLastWall` cleared).
+
+- **Why windows failed before.** The Office's outer wall is 0.6 m with the pane 4 cm thick down its middle. The mantle's ray
+  0.75 m in from the body's centre lands 0.29 m into the wall, inside the pane, and a ray starting in solid reads "too tall".
+  `findLip` now looks just inside the face (face + 8 cm), from the top of reach down, trying again lower when a ray starts in
+  the wall over a low opening. The sill is found; the pane blocks the top-out; the player hangs.
+- **Peek, automatic.** Facing the ledge (view at least 0.15 into it) with the view at or above `hangPeekPitch` (-0.12 rad, about
+  level) or aiming down sights, the body comes up `hangPeekRise` (0.48 m) at `hangPeekRate` (12/s): the eye ends 0.28 m over the
+  lip, so shots from the eye clear a parapet or go through the window. 0.12 rad lower, or turned away, ducks it. A sweep overhead
+  caps the rise under a balcony. The gun is never taken (no `weapons.occupy`) and yaw is free all the way round.
+- **Shimmy.** The keys projected on the lip, at `hangShimmySpeed` (3.2 m/s). The leading hand probes the face and the lip a step
+  ahead; a lip step up to `hangStepMax` (0.25 m) is followed. Where the lip ends (a window jamb, a pillar) the body stops and holds.
+  Where the face ends at an outside corner and the face round it has a lip within 0.25 m, the hang wraps round it on an arc in
+  0.22 s, and a view facing the old face turns with it.
+- **Climb in.** W facing the ledge, or Space facing it, retries the climb every tick, so the moment the pane breaks the body goes
+  in. A low opening is climbed crouched and held crouched for `crouchEntryHold` (0.6 s) past the climb, so it does not stand into
+  the header on the sill.
+- **Off it.** Crouch lets go. Shift dashes off. Space: looking up (`hangDynePitch`, 0.5 rad) is a dyne, `hangDyneUp` 10.8 m/s up and
+  0.8 out, and for `hangDyneGrab` (0.45 s) a lip at least `hangRegrabRise` (0.4 m) higher in front is caught without pushing at the
+  wall: stacked 2 m lips chain. A key along the ledge leaps along the face at `hangLeapSide` 10.5 m/s (7.5 up), over
+  `wallRunMinSpeed`. Turned away it kicks off along the look at `hangKickOut` 9.5 (9 up); facing the wall and pulling back it goes
+  straight out with the cling's mirrored view turn. None spends the double jump. The same ledge waits `hangCooldown` (0.25 s).
+
+**Pipes and narrow columns.** A jump at a face with W into it (wish at least 0.5 into it, `pipeMinAir` 0.08 s off the ground)
+asks, after the mantle and the wall run and before the wall climb, whether it is a column: rays measure its depth from behind and
+its width from both sides through its middle (`pipeExtent`, which steps in when a start is inside something else, such as a deck
+right behind a post). 0.1 to 0.95 m both ways and there at the knees and `pipeMinHeight` (1.6 m) above them, and not "no climb".
+So the Office car park's 0.6 and 0.8 m columns, the 0.3 m canopy post and lamp posts are pipes; walls, crates and `noClimb`
+colliders are not. The body orbits the centre at the swept contact distance, so square columns keep their corners clear.
+W climbs at `pipeClimbSpeed` (5 m/s) with both hands (`occupy` 0.15 s refreshed each tick, given back the tick the pull stops), S
+slides at 4.5, Crouch is the fireman's slide at 11.5 and lets go standing at the bottom (no slam, landing impact 1). Still, one hand
+holds and the gun is out. A and D orbit at 2.6 rad/s, refused into an adjacent wall. At the top (the column gone from the hands at
+1.55 m) W climbs over onto a deck or roof in the look's direction within 1.75 m, else the body holds at the top. Space kicks off
+along the look at `pipeJumpSpeed` 10.5 m/s (9.2 up), reflected out with the view turned when looking into the pole: enough to
+start a wall run. `pipeCooldown` 0.28 s before the same column is caught again.
+
+**Springboard.** A fresh press with a living enemy within `springReach` (1.45 m) across and the feet 0.4 below to 2.3 above his:
+in the air it comes before the jet and the double jump; on the ground it needs W and the man within about 60 degrees of the view.
+Up at `springUp` 11.2 m/s, along the keys (or the view) at least `springMinSpeed` 13.5. The double jump is kept. `player:jumped`
+carries `spring: true`; `Player.sprung` is true until the next update, and the kick gives back its free air kick on it, as it does
+on a hang or a pipe. Each man has a 0.5 s cooldown (an 8-slot ring, cleared on reset); a crowd can be crossed man by man. With no
+enemy system (tests, sandboxes) it does nothing. Not done: a shove on the man underneath (no safe enemy call for it without a hit).
+
 **Walls.** Two bugs here cost more than any tuning, and both showed up as "stuck on things":
 
 - `slideAlong` charged a tick for the distance to the hit, not the distance moved. It stops `skin / dn` short of a surface,
@@ -281,6 +337,9 @@ works live in the sandbox.
 | Wall climb | `climbFacing`, `climbSteps`, `climbHeight`, `climbTime`, `climbMinAir`, `climbMinVy`, `wallPress` |
 | Cling | `clingSlideStart`, `clingSlideMax`, `clingSlideBuild`, `clingViewEase` |
 | Wall jump | `wallJumpOut`, `wallJumpUp`, `wallJumpTurn` |
+| Ledge hang | `hang`, `hangMinRise`, `hangRoomMin`, `hangEyeBelow`, `hangSettleSpeed`, `hangCooldown`, `hangRegrabRise`, `hangGrabReach`. Peek: `hangPeekRise`, `hangPeekPitch`, `hangPeekRate`. Shimmy: `hangShimmySpeed`, `hangStepMax`. Off it: `hangDyne*`, `hangLeap*`, `hangKick*`. Low window: `crouchEntryHold` |
+| Pipe | `pipe`, `pipeMinWidth`, `pipeMaxWidth`, `pipeMinHeight`, `pipeMinAir`, `pipeClimbSpeed`, `pipeSlideSpeed`, `pipeFastSlide`, `pipeOrbitSpeed`, `pipeJumpSpeed`, `pipeJumpUp`, `pipeCooldown` |
+| Springboard | `spring`, `springReach`, `springUp`, `springMinSpeed`, `springBelow`, `springAbove`, `springCooldown` |
 | Vault | `vault`, `vaultAuto`, `vaultMinSpeed`, `vaultAutoSpeed`, `vaultReach`, `vaultFacing`, `vaultMinRise`, `vaultMaxRise`, `vaultMaxDepth`, `vaultMaxDrop`, `vaultStepDown`. Shortest vault where there is room: `vaultMinTime`. Head path: `vaultEyeOver`, `vaultEyeLand` |
 | Body animation | `ANIM` in `moveAnim.ts`. `ANIM.camera` is the comfort knob. Hand and leg placement: the targets in `MoveAnim.update` and `LEG_POSES` in `viewmodels/legs.ts` |
 | Hands and boots, volume | `FEEDBACK.bodyVolume` |
@@ -338,6 +397,9 @@ Rules that must stay true, each held by a test:
 | Wall climb | A little roll into each pull, alternating | Put away: down and out of the view | High on the wall, sliding down the screen as the body rises, each pull | | `wall_kick` sounds only on the jump off |
 | Cling | | Out, as at rest; in the left hand with the wall to the right | Flat on the wall while facing it; trailing on it, as on a wall run, with the wall to the left; holding the gun with the wall to the right (the right hand on the wall); back on the gun with the wall behind | | |
 | Long fall, ledge drop | A dip for the missing step | Floats up with fall speed | | | `boot_scuff` off the edge |
+| Ledge hang | A small alternating roll per shimmy step | A touch low; comes up ready as the body peeks | Grips the lip ahead, high, coming down the screen as the body peeks; trails on it with the ledge to the left; with the ledge to the right the hand-off gives the gun to the left hand | | `hand_plant` on the catch, `boot_scuff` every 0.55 m of shimmy |
+| Pipe | Alternating roll per pull | Put away while pulling up; out while holding or sliding | Hand over hand up it while pulling; one hand on it ahead (or trailing, or the hand-off on the right) while holding | | `hand_plant` on the catch, `boot_scuff` every 0.55 m up, `gear_rustle` into a fireman's slide |
+| Springboard | A lift | Tucked in, muzzle up | | | `player_jump`, `boot_scuff` |
 
 Jump and sprint are unchanged: the rig's own jump kick and run pose already cover them. Footfalls on a wall are the
 footsteps that were there.
@@ -443,6 +505,9 @@ All additive, in `src/core/contracts.ts`:
 - `GameEvents`: `player:jumped` flags, `player:slam` radius and `big`, `player:slamstart`, `player:mantle`.
 - `PlayerMoveState` adds `climb` and `cling`.
 - `MovePose` adds `handSide` and `swap` (the hand-off).
+- `PlayerMoveState` adds `hang` and `pipe`. `PlayerSystem` adds optional `hanging`, `peeking`, `pipeClimbing`, `sprung`.
+  `player:jumped` adds `spring`. The co-op pose's `MOVES` gains `hang`, `peek`, `pipe` on the end (`src/net/pose.ts`); the remote body
+  draws them standing, off the ground, and the host's targeting and attacks treat them as off the ground.
 
 ## Known limitations
 

@@ -389,7 +389,7 @@ export class Kick {
     this.kneeBeat.update(this.ctx.time.realDt);
     if (this.cooldownLeft > 0) this.cooldownLeft = Math.max(0, this.cooldownLeft - dt);
     const p = this.ctx.player;
-    if (p.grounded || p.wallRunning) this.airKickUsed = false;
+    if (p.grounded || p.wallRunning || p.hanging || p.pipeClimbing || p.sprung) this.airKickUsed = false;
     this.kneeSince += dt;
     // The tracker measures how fast bodies fly, so it runs on world time: in slow-mo they are slow and so is its clock.
     this.flight.tick(this.ctx.time.dt);

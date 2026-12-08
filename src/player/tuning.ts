@@ -281,6 +281,79 @@ export const MOVE = {
    */
   mantleTopJump: fixes ? 0.1 : 0,
 
+  // Ledge hang (parkour expansion, phase 1). A ledge in reach whose top-out is blocked (an intact window pane, a wall
+  // behind a narrow lip) is caught and hung from instead; holding Crouch hangs from an open one on purpose.
+  /** Off with `?hang=0`. */
+  hang: query?.get('hang') !== '0',
+  /** Lowest lip above the feet that is hung from rather than stepped onto: about chest height. Highest is `mantleReach`. */
+  hangMinRise: 1.0,
+  /** Less room than this on top of the lip, at standing or crouch height, is a blocked top-out. The body is 0.45 m round. */
+  hangRoomMin: 0.45,
+  /** The eye rests this far under the lip, so the lip is at the chin and the body is in cover. */
+  hangEyeBelow: 0.2,
+  /** Peeking lifts the body this much: the eye ends 0.28 m over the lip, enough to shoot over a parapet or through a window. */
+  hangPeekRise: 0.48,
+  /** View pitch (radians) at and above which, facing the ledge, the body pops up to peek. 0.12 lower ducks it back. */
+  hangPeekPitch: -0.12,
+  /** How fast the peek rises and falls (1/s, damped). */
+  hangPeekRate: 12,
+  /** How fast the body settles onto the hang from wherever it caught the lip (m/s). */
+  hangSettleSpeed: 6,
+  /** Shimmy along the lip, and the biggest step in the lip it follows. */
+  hangShimmySpeed: 3.2,
+  hangStepMax: 0.25,
+  /** Seconds a ledge that was let go of cannot be caught again. A higher one (`hangRegrabRise` up) can, at once. */
+  hangCooldown: 0.25,
+  hangRegrabRise: 0.4,
+  /** Space looking up (pitch at or above this): straight up the wall, to the next lip. Does not spend the double jump. */
+  hangDynePitch: 0.5,
+  hangDyneUp: 10.8,
+  hangDyneOut: 0.8,
+  /** Seconds after a dyne in which a higher lip in front is caught without pushing into the wall. */
+  hangDyneGrab: 0.45,
+  /** Space with a key along the ledge: a leap sideways along the face, fast enough to start a wall run. */
+  hangLeapSide: 10.5,
+  hangLeapUp: 7.5,
+  hangLeapOut: 1.2,
+  /** Space turned away from the wall, or pulling away from it: off it, in the look's direction. */
+  hangKickOut: 9.5,
+  hangKickUp: 9,
+  /** Crouch pressed in the air with a ledge this close ahead catches it (metres the body is swept to look for it). */
+  hangGrabReach: 0.7,
+  /** Seconds the body is held crouched after climbing in through a low opening, so it does not stand into the header. */
+  crouchEntryHold: 0.6,
+
+  // Pipe and narrow column climb. Any climbable vertical solid this narrow and this tall, found by rays: no map changes.
+  /** Off with `?pipe=0`. */
+  pipe: query?.get('pipe') !== '0',
+  pipeMinWidth: 0.1,
+  pipeMaxWidth: 0.95,
+  pipeMinHeight: 1.6,
+  pipeMinAir: 0.08,
+  /** Up with W (both hands on it, gun away), down with S, a fireman's slide with Crouch. */
+  pipeClimbSpeed: 5,
+  pipeSlideSpeed: 4.5,
+  pipeFastSlide: 11.5,
+  /** Round it with A and D, radians a second. */
+  pipeOrbitSpeed: 2.6,
+  /** Space: off it in the look's direction, fast enough to start a wall run. Does not spend the double jump. */
+  pipeJumpSpeed: 10.5,
+  pipeJumpUp: 9.2,
+  /** Seconds the column just left cannot be caught again. */
+  pipeCooldown: 0.28,
+
+  // Springboard: Space at or over a living enemy goes up and over their shoulders. Never spends the double jump.
+  /** Off with `?spring=0`. */
+  spring: query?.get('spring') !== '0',
+  springReach: 1.45,
+  springUp: 11.2,
+  springMinSpeed: 13.5,
+  /** Feet from this far below the enemy's feet to this far above them. */
+  springBelow: 0.4,
+  springAbove: 2.3,
+  /** Seconds the same enemy cannot be sprung off again. */
+  springCooldown: 0.5,
+
   // Vault. Waist-high cover with floor behind it, taken on one hand at the speed the player arrived with.
   /** Off with `?vault=0`: a jump at cover is a jump again. */
   vault: vaultFlag !== '0',

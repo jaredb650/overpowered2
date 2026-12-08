@@ -213,7 +213,7 @@ export class RemotePlayer implements Shooter {
     // A slide is a crouch carried at speed; a jump, a mantle and a wall run are the airborne gait.
     c.anim.setLocomotion({ speed, moveX: speed > 0.1 ? (p.velocity[0] * cos - p.velocity[2] * sin) / speed : 0,
       moveZ: speed > 0.1 ? (p.velocity[0] * sin + p.velocity[2] * cos) / speed : 0,
-      aimYaw: 0, aimPitch: down ? 0 : p.pitch, grounded: !['airborne', 'wallrun', 'wallrunR', 'mantle', 'jet'].includes(p.move) });
+      aimYaw: 0, aimPitch: down ? 0 : p.pitch, grounded: !['airborne', 'wallrun', 'wallrunR', 'mantle', 'jet', 'hang', 'peek', 'pipe'].includes(p.move) });
     c.anim.update(dt, 0);
     c.root.updateMatrixWorld(true);
     // Above the head and clear of the HUD's own markers, which sit at chest height on what they mark.

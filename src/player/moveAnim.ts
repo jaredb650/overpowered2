@@ -54,6 +54,11 @@ export const ANIM = {
   fallFull: 18,
   /** Seconds the gun takes to pass to the left hand for a wall on the right, and back. */
   handoff: 0.15,
+  /** Roll of each hand-over-hand step along a ledge, and of each pull up a pipe. */
+  shimmyRoll: 0.012,
+  pipeRoll: 0.022,
+  /** Metres climbed per pull up a pipe. */
+  pipeStroke: 0.55,
 };
 
 /** What the layer reads. Player satisfies it; tests pass a plain object. */
@@ -84,6 +89,15 @@ export interface MoveSource {
   clinging?: boolean;
   /** Out of the wall being climbed or clung to. */
   climbNormal?: { x: number; z: number };
+  /** Hanging from a ledge, how far popped up over it (0..1), the face's normal and the shimmy's speed along it. */
+  hanging?: boolean;
+  peekAmount?: number;
+  hangNormal?: { x: number; z: number };
+  hangShimmy?: number;
+  /** On a pipe, its vertical speed, and the way out from it to the body. */
+  pipeClimbing?: boolean;
+  pipeVy?: number;
+  pipeNormal?: { x: number; z: number };
 }
 
 export type LegsMode = 0 | 1 | 2;
@@ -199,6 +213,15 @@ export class MoveAnim {
   private vaultP = 0;
   private climbW = 0;
   private clingW = 0;
+  private hangW = 0;
+  private peekW = 0;
+  /** Shimmying, 0..1, and the clock of its hand-over-hand steps. */
+  private shimmyW = 0;
+  private shimmyPh = 0;
+  /** On a pipe; pulling up it (both hands, gun away); and the clock of the pulls. */
+  private pipeW = 0;
+  private pullW = 0;
+  private pullPh = 0;
   /** 0..1, linear: the hand-off's clock. */
   private swapT = 0;
   private sinceSlide = 9;
@@ -222,7 +245,7 @@ export class MoveAnim {
 
   // --- Events, forwarded by Player -----------------------------------------------------------------------------
 
-  jumped(kind: 'ground' | 'double' | 'wall' | 'bounce', side = 0): void {
+  jumped(kind: 'ground' | 'double' | 'wall' | 'bounce' | 'spring', side = 0): void {
     if (!ANIM.enabled) return;
     this.clean = false;
     this.sinceJump = 0;
@@ -241,6 +264,13 @@ export class MoveAnim {
     if (kind === 'double') {
       start(this.tuck, 0.3);
       this.cy.v += 0.22;
+      return;
+    }
+    if (kind === 'spring') {
+      // Off a man's shoulders: a hard lift and the gun tucked in over him.
+      start(this.tuck, 0.34);
+      this.cy.v += 0.34;
+      this.gp.v += 1.4;
       return;
     }
     if (this.sinceSlide < 0.12) {
@@ -297,7 +327,9 @@ export class MoveAnim {
     }
     this.clean = false;
     const was = this.was;
-    const air = !s.grounded && !s.mantling && !s.vaulting;
+    const hanging = s.alive && !!s.hanging;
+    const piping = s.alive && !!s.pipeClimbing;
+    const air = !s.grounded && !s.mantling && !s.vaulting && !hanging && !piping;
     this.sinceSlide = s.sliding ? 0 : this.sinceSlide + dt;
     this.sinceJump += dt;
 
@@ -328,13 +360,23 @@ export class MoveAnim {
     this.slamW = fade(this.slamW, s.slamming ? 1 : 0, 14, dt);
     this.climbW = fade(this.climbW, s.climbing ? 1 : 0, 20, dt);
     this.clingW = fade(this.clingW, s.clinging ? 1 : 0, 14, dt);
-    // A wall on the right takes the right hand: on a wall run, and clinging turned with the wall on that side.
-    const n = s.climbNormal;
+    this.hangW = fade(this.hangW, hanging ? 1 : 0, 16, dt);
+    this.peekW = fade(this.peekW, hanging ? clamp(s.peekAmount ?? 0) : 0, 14, dt);
+    const shimmy = hanging ? Math.abs(s.hangShimmy ?? 0) : 0;
+    this.shimmyW = fade(this.shimmyW, shimmy > 0.1 ? 1 : 0, 12, dt);
+    this.shimmyPh = shimmy > 0.1 ? this.shimmyPh + (shimmy * dt) / 0.45 : 0;
+    const pull = piping && (s.pipeVy ?? 0) > 0.5;
+    this.pipeW = fade(this.pipeW, piping ? 1 : 0, 16, dt);
+    this.pullW = fade(this.pullW, pull ? 1 : 0, 18, dt);
+    this.pullPh = pull ? this.pullPh + ((s.pipeVy ?? 0) * dt) / ANIM.pipeStroke : 0;
+    // A wall on the right takes the right hand: on a wall run, and clinging, hanging or on a pipe turned with it on that side.
+    const n = hanging ? s.hangNormal : piping ? s.pipeNormal : s.climbNormal;
     const sy = Math.sin(s.yaw);
     const cy = Math.cos(s.yaw);
     const into = n ? sy * n.x + cy * n.z : 0;
     const right = n ? n.z * sy - n.x * cy : 0;
-    const wallRight = s.alive && ((s.wallRunning && s.wallSide > 0) || (!!s.clinging && into <= 0.5 && right > 0.3));
+    const held = !!s.clinging || hanging || (piping && !pull);
+    const wallRight = s.alive && ((s.wallRunning && s.wallSide > 0) || (held && into <= 0.5 && right > 0.3));
     this.swapT = clamp(this.swapT + (wallRight ? dt : -dt) / ANIM.handoff);
     const falling = air && !s.slamming && !s.wallRunning ? smoothstep(ANIM.fallFrom, ANIM.fallFull, -s.velocity.y) : 0;
     this.fallW = fade(this.fallW, falling, falling > this.fallW ? 5 : 14, dt);
@@ -396,6 +438,11 @@ export class MoveAnim {
     roll += ANIM.slideRoll * this.slideW;
     if (s.climbing) roll += ANIM.climbRoll * stepSide * Math.sin(Math.PI * stepP);
     cx -= this.wallSide * 0.03 * this.wallW;
+    // Hand over hand along a ledge, and pull over pull up a pipe: a small alternating roll.
+    roll += ANIM.shimmyRoll * this.shimmyW * Math.sin(Math.PI * this.shimmyPh);
+    const pullP = this.pullPh - Math.floor(this.pullPh);
+    const pullSide = Math.floor(this.pullPh) % 2 === 0 ? 1 : -1;
+    roll += ANIM.pipeRoll * this.pullW * pullSide * Math.sin(Math.PI * pullP);
 
     // --- Weapon targets.
     let gx = 0;
@@ -438,6 +485,17 @@ export class MoveAnim {
       gp -= 0.6 * b;
       gr -= 0.12 * b;
     }
+    // Hanging: the gun a touch low in the free hand, coming up ready as the body peeks over the lip.
+    gy -= 0.015 * this.hangW * (1 - this.peekW);
+    gp -= 0.06 * this.hangW * (1 - this.peekW);
+    gy += 0.008 * this.peekW;
+    gz -= 0.01 * this.peekW;
+    // Pulling up a pipe: the gun is away as on a wall climb. Holding on, it is out.
+    gx += 0.05 * this.pullW;
+    gy -= 0.34 * this.pullW;
+    gz += 0.06 * this.pullW;
+    gp -= 1.0 * this.pullW;
+    gr += 0.3 * this.pullW;
     // A long fall: the arms float up.
     gy += 0.022 * this.fallW;
     gp += 0.1 * this.fallW;
@@ -513,6 +571,55 @@ export class MoveAnim {
       hyaw = 0.2;
       hroll = 0;
       hw = hold(fistsP, 0, 0.1, 0.6, 1);
+    } else if (this.pullW > 0.02) {
+      // Up a pipe: hand over hand, the pole going down the screen under each pull.
+      bx = -0.15;
+      by = lerp(0.1, -0.12, inOut(pullP));
+      bz = -0.34;
+      hpitch = 0.9;
+      hyaw = -0.5;
+      hroll = 0;
+      hw = this.pullW;
+    } else if (this.hangW > 0.02 && n) {
+      // On the lip. Facing it, the hand grips it ahead, high and coming down the screen as the body peeks over it. Turned
+      // with the ledge on the left the hand trails on it; on the right the hand-off above has it; behind, it is out of view.
+      const step = this.shimmyW * Math.sin(Math.PI * this.shimmyPh);
+      if (into > 0.5) {
+        bx = -0.2 + 0.03 * step;
+        by = lerp(0.04, -0.11, this.peekW) + 0.012 * Math.abs(step);
+        bz = -0.4;
+        hpitch = lerp(0.55, -0.3, this.peekW);
+        hyaw = -0.3;
+        hroll = 0;
+        hw = this.hangW * smoothstep(0.5, 0.8, into);
+      } else if (right < -0.3) {
+        bx = -0.36;
+        by = -0.06 - 0.05 * this.peekW;
+        bz = -0.44 + 0.02 * step;
+        hpitch = 0.3;
+        hyaw = 0.12;
+        hroll = -1.35;
+        hw = this.hangW * smoothstep(0.3, 0.6, -right);
+      }
+    } else if (this.pipeW > 0.02 && n) {
+      // Holding on to a pipe one-handed, the gun out: ahead of the view facing it, trailing on it to the left.
+      if (into > 0.5) {
+        bx = -0.16;
+        by = -0.05;
+        bz = -0.34;
+        hpitch = 0.9;
+        hyaw = -0.5;
+        hroll = 0;
+        hw = this.pipeW * smoothstep(0.5, 0.8, into);
+      } else if (right < -0.3) {
+        bx = -0.34;
+        by = -0.1;
+        bz = -0.42;
+        hpitch = 0.3;
+        hyaw = 0.12;
+        hroll = -1.35;
+        hw = this.pipeW * smoothstep(0.3, 0.6, -right);
+      }
     } else if (this.climbW > 0.02) {
       // Up the wall: the hand takes a hold high, and the wall goes down the screen under it as the body rises.
       bx = -0.2;
@@ -679,6 +786,7 @@ export class MoveAnim {
     for (const c of this.clips) c.t = -1;
     this.clean = true;
     this.slideW = this.wallW = this.slamW = this.fallW = this.mantleW = this.vaultW = this.climbW = this.clingW = 0;
+    this.hangW = this.peekW = this.shimmyW = this.shimmyPh = this.pipeW = this.pullW = this.pullPh = 0;
     this.swapT = this.swap = 0;
     this.handSide = -1;
     this.mantleOut = this.vaultOut = -1;

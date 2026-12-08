@@ -227,7 +227,8 @@ export class EnemyAttacks implements WorldModule {
       sense.eye.copy(sense.position).y += 1.6;
       sense.velocity.fromArray(pose.velocity);
       sense.forward.set(-Math.sin(pose.yaw), 0, -Math.cos(pose.yaw));
-      sense.grounded = pose.move !== 'airborne' && pose.move !== 'jet' && pose.move !== 'wallrun' && pose.move !== 'wallrunR' && pose.move !== 'mantle';
+      sense.grounded = pose.move !== 'airborne' && pose.move !== 'jet' && pose.move !== 'wallrun' && pose.move !== 'wallrunR' && pose.move !== 'mantle'
+        && pose.move !== 'hang' && pose.move !== 'peek' && pose.move !== 'pipe';
       sense.alive = !remote.downed;
     } else {
       const p = ctx.player;

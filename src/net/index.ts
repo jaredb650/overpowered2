@@ -365,11 +365,12 @@ export class CoopSession implements GameSystem {
     // Never catch up by bursting a backlog after a stalled/background tab. A raise sent early keeps the tick where it was.
     if (now >= this.nextPose) this.nextPose = now >= this.nextPose + POSE_MS ? now + POSE_MS : this.nextPose + POSE_MS;
     const p = this.ctx.player as Ctx['player'] & { downed?: boolean; mantling?: boolean; vaulting?: boolean; jetting?: boolean };
+    const hold: Move | null = p.hanging ? (p.peeking ? 'peek' : 'hang') : p.pipeClimbing ? 'pipe' : null;
     const team = this.world?.team;
     const move: Move = p.downed ? 'downed' : team?.reviving ? 'revive'
       : this.localPaused ? (p.crouched ? 'crouch' : p.grounded ? 'walk' : 'airborne')
-      : p.wallRunning ? (p.wallSide > 0 ? 'wallrunR' : 'wallrun') : p.mantling || p.vaulting ? 'mantle' : p.sliding ? 'slide' : p.jetting ? 'jet' : !p.grounded ? 'airborne'
-      : p.crouched ? 'crouch' : p.speed > 8 ? 'sprint' : 'walk';
+      : hold ?? (p.wallRunning ? (p.wallSide > 0 ? 'wallrunR' : 'wallrun') : p.mantling || p.vaulting ? 'mantle' : p.sliding ? 'slide' : p.jetting ? 'jet' : !p.grounded ? 'airborne'
+      : p.crouched ? 'crouch' : p.speed > 8 ? 'sprint' : 'walk');
     const clamp = (n: number, bound: number) => (Number.isFinite(n) ? Math.max(-bound, Math.min(bound, n)) : 0);
     const rawWeapon = this.ctx.weapons.akimbo ? `${this.ctx.weapons.current}${AKIMBO_TAG}` : this.ctx.weapons.current;
     const weapon = /^[a-zA-Z0-9_-]{1,32}$/.test(rawWeapon) ? rawWeapon : 'smg';
