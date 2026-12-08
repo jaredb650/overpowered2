@@ -5,7 +5,7 @@
  * flesh where any skin shows; red light only in the eyes and in thin inset lines (an owner-approved exception to
  * "warm colour only for the player").
  */
-import type { Mat, MatSample, Model } from '../model';
+import { Op, type Mat, type MatSample, type Model } from '../model';
 import {
   add, at, capsule, cyl, fbm, frameE, frameY, frameZ, mix, noise, norm, scale, sphere, spline, sstep, sub, torus, tube,
   type Frame, type Shape, type V3,
@@ -348,11 +348,15 @@ export function cable(m: Model, ctrl: readonly V3[], bone: number, r = 0.011, co
   }
 }
 
-/** A thick glass line of dark blood between two ports: the "tubes into the body". */
-export function bloodLine(m: Model, ctrl: readonly V3[], bone: number, r = 0.0125): void {
+/**
+ * A thick glass line of dark blood between two ports: the "tubes into the body". `ends` says which ends have a fitting: a
+ * line that runs from one bone to another is two calls, one on each, joined bare.
+ */
+export function bloodLine(m: Model, ctrl: readonly V3[], bone: number, r = 0.0125, ends: readonly [boolean, boolean] = [true, true]): void {
   const pts = spline(ctrl, ctrl.length * 8);
   m.add(tube(pts, r), fluid, bone);
-  for (const [a, b] of [[pts[0]!, pts[1]!], [pts[pts.length - 1]!, pts[pts.length - 2]!]] as const) {
+  for (const [i, a, b] of [[0, pts[0]!, pts[1]!], [1, pts[pts.length - 1]!, pts[pts.length - 2]!]] as const) {
+    if (!ends[i]) continue;
     const d = norm(sub(b, a));
     m.add(torus(add(a, scale(d, r * 0.7)), d, r * 1.12, r * 0.42), steel, bone, { rigid: true });
     m.add(cyl(sub(a, scale(d, 0.004)), add(a, scale(d, r * 1.7)), r * 1.32, 0.002), gunmetal(0.55), bone, { rigid: true });
@@ -405,3 +409,30 @@ export const sides: readonly Side[] = [1, -1];
 export const headBone = B.head;
 export type { Sk, V3 };
 export { frameY };
+
+/**
+ * Trims the hard pieces on one bone back from the pieces on another, leaving `gap` between them. Where two overlap in the
+ * rest pose the baker welds them into one skin, and when the joint moves it drags that skin out in long fans. Run after a
+ * body is built. `gap` is more than two voxels. `rigidOnly` keeps clear of hard pieces only, not of flesh and cloth.
+ */
+export function clearance(m: Model, trim: number, away: number, rigidOnly = false, gap = 0.012): void {
+  const others = m.edits.filter(e => e.op === Op.Add && !e.detail && e.bone === away && (e.rigid || !rigidOnly));
+  for (const e of m.edits) {
+    if (e.op !== Op.Add || !e.rigid || e.bone !== trim) continue;
+    const s = e.shape;
+    const near = others.filter(o => [0, 1, 2].every(i => o.shape.lo[i]! - gap < s.hi[i]! && o.shape.hi[i]! + gap > s.lo[i]!)).map(o => o.shape);
+    if (!near.length) continue;
+    e.shape = {
+      lo: s.lo,
+      hi: s.hi,
+      f: (x, y, z) => {
+        let d = s.f(x, y, z);
+        for (const o of near) {
+          const g = gap - o.f(x, y, z);
+          if (g > d) d = g;
+        }
+        return d;
+      },
+    };
+  }
+}

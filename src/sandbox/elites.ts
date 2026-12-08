@@ -118,7 +118,7 @@ export default async function elites(params: URLSearchParams): Promise<void> {
   adapt((params.get('adapt') ?? '').split(',').filter(Boolean));
 
   // ------------------------------------------------------------------------------------------- the camera
-  const view = (name: string) => {
+  const aim = (name: string) => {
     const cam = render.camera;
     const set = (fov: number, px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
       cam.fov = fov;
@@ -161,6 +161,12 @@ export default async function elites(params: URLSearchParams): Promise<void> {
     const wide = focus.archetype === 'elite_riot' ? 1.22 : focus.archetype === 'elite_brute' ? 1.12 : 1;
     const r = h * 2.55 * wide;
     set(26, 0, h * 0.66, r, 0, h * 0.52, 0);
+  };
+
+  // A man turned on the spot keeps his feet planted where they were, legs crossed, until they are put under him again.
+  const view = (name: string) => {
+    aim(name);
+    for (const c of live) (c.anim as unknown as HumanoidAnimator).resetFeet?.();
   };
 
   // ------------------------------------------------------------------------------------------- the demos

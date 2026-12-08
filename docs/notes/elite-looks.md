@@ -29,7 +29,10 @@ Each unit id is also its archetype id (`characters/archetypes.ts`, `elite()`), a
 
 - `tools/bake/parts/elite.ts`: chamfered boxes, bevelled outlines (`prism`), a capped `band`, materials, ports, cables,
   blood lines, stitches, pistons. `hitOn` is a surface probe that cannot jump through the body (gear.ts `surfaceHit` does,
-  from far out); `band` closes its runs (sdf.ts `strap` does not, and fins shoot out at every bend).
+  from far out); `band` closes its runs (sdf.ts `strap` does not, and fins shoot out at every bend). `clearance` cuts hard
+  pieces on one bone back from another's (every Elite body is built through it: chest against shoulders, bracer against
+  upper arm). **Anything that crosses a joint is two pieces, one on each bone** (tubes, pistons): a single piece, or two
+  that overlap in the rest pose, is welded into one skin and drawn out in spikes and fans when the joint moves.
 - `tools/bake/archetypes/elites.ts`: the eleven bodies and the nine helmets (props, so they shoot off).
 - `tools/bake/eliteProps.ts`: weapons, the minigun's barrel cluster, the shield and its wing, the three back packs.
 - `src/characters/elite/`: `ids`, `dims` (shield sizes, from the plan's hit surface), `carry` (hands per unit),
@@ -42,7 +45,7 @@ normal atlas at 704 texels beside a 1024 colour atlas.
 
 ## Sizes
 
-36 models, **29.4 MB** on disk (budget 30), largest file 0.85 MB. Bodies 12.5k to 15.5k triangles, 2.0 to 2.3 MB each.
+36 models, **29.4 MB** on disk (budget 30), largest file 0.85 MB. Bodies 12.5k to 15.5k triangles, 1.9 to 2.3 MB each.
 Helmets 3.2k triangles with 384 atlases. A body is the usual draws plus one per mounted piece (gun, helmet, pack, carrier,
 red lines), the belt one instanced draw.
 
@@ -97,9 +100,12 @@ armoured), wounds, wear and burning all as other soldiers. Helmets and carriers 
 
 ## Known weak spots
 
+- **At 30 m, head-on, only the Heavy Gunner and the Bulwark are told apart at once** (the SMG by its size). The other eight
+  differ by shoulder kit, helmet and weapon, which shows side-on or closer.
 - Under the player's own torch at close range the black plate goes grey (every soldier goes pale there; a Trooper goes
   white).
 - Faces are small: the teeth, stitches and tubes read within about 5 m; past that a head is its red eyes and outline.
 - Legs share one kit and read slimmer than the concept's.
 - The fire suit is a quilted mantle and wraps over the kit, not a change of the whole surface.
+- Reloads move the hands and the gun only: no magazine, belt or rocket appears in the hand, and they are small at range.
 - Not made: drag, extinguish, execute, kick, dive and vault animations.
