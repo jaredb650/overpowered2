@@ -19,6 +19,8 @@ import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { prepareSkinRay } from '../gore/surface';
+import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
+import { fitElite, refitElite } from './elite/kit';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -200,8 +202,10 @@ export class CharacterLibraryImpl implements CharacterLibrary {
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
     const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
-    await Promise.all(kitOf(def).map(async p => {
-      this.propCache.set(p.model, await this.loadModel(p.model));
+    // An Elite's kit also has models its archetype does not mount: the minigun's barrels, the shield's wing.
+    const extras = isEliteId(id) ? ELITE_EXTRA_MODELS[id] ?? [] : [];
+    await Promise.all([...kitOf(def).map(p => p.model), ...extras].map(async model => {
+      this.propCache.set(model, await this.loadModel(model));
     }));
     // Precise hits: the skin ray's triangle clusters for every level of detail, now rather than at the first round.
     if (DevFlags.preciseHits && model.meta.kind === 'character') {
@@ -291,6 +295,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         c = new Character(e);
         this.fitProps(e, c);
         this.wireGround(e, c);
+        if (isEliteId(e.id)) this.fitEliteKit(e, c);
         c.releaseHook = inst => {
           if (!inst.live) return;
           inst.live = false;
@@ -301,9 +306,20 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         };
       }
     }
+    refitElite(c);
     c.live = true;
     e.active.add(c);
     return c;
+  }
+
+  private fitEliteKit(e: Entry, c: Character): void {
+    fitElite(this.ctx, c, e.def, {
+      make: model => {
+        const mesh = this.makeProp(model, model);
+        return mesh;
+      },
+      sockets: model => this.propCache.get(model)?.model.meta.sockets ?? {},
+    });
   }
 
   /** Foot plants sample the real floor, and heavy bodies shake the camera and kick up dust as they land. */

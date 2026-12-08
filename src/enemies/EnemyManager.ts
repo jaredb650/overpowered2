@@ -45,6 +45,7 @@ import { Telegraphs } from './telegraph';
 import { MAX_ALIVE, standing } from './waves';
 import { SPOT_ENEMY, spottedAmount, spotterMultiplier } from '../weapons/quiverSpotter';
 import { registerImpactPlate } from '../gore/surface';
+import { bindElitePlates } from '../characters/elite/dress';
 import { HELMET } from './wounds/armour';
 import { isMelee } from '../weapons/melee/data';
 import { isGuest } from '../core/coop';
@@ -568,6 +569,8 @@ export class EnemyManager implements EnemySystem {
     }
     e.plates = plates;
     e.armor = total;
+    // An Elite wears his own carrier, helmet and heavy plates there, not slabs (characters/elite/dress.ts).
+    bindElitePlates(e);
   }
 
   /** The animator finds the plants; this adds what the ground does about them. A pooled body keeps its hook. */

@@ -58,4 +58,17 @@ export const STYLES: Record<string, MoveStyle> = {
   ot_provost_coat: { ...base, hunch: 0.02, gazeLift: 0.6, crouch: 0.99, stance: 1.06, armsOut: 0.20, cadence: 0.88, bounce: 0.52 },
   ot_provost_tunic: { ...base, hunch: 0.04, gazeLift: 0.7, crouch: 0.98, stance: 1.08, armsOut: 0.24, cadence: 0.96, bounce: 0.62 },
   ot_mp: { ...base, hunch: 0.14, crouch: 0.93, stance: 1.20, armsOut: 0.28, cadence: 0.90, bounce: 0.85 },
+  // The Elite Troops: a lower, more deliberate gait than the militia's, each by its weight. The Advisor is the lightest on
+  // his feet; the Heavy Gunner lumbers wide.
+  elite_trooper: { ...base, hunch: 0.15, crouch: 0.925, stance: 1.06, cadence: 1.0, bounce: 0.82, armsOut: 0.26 },
+  elite_gunner: { ...base, hunch: 0.2, crouch: 0.915, stance: 1.16, cadence: 0.94, bounce: 0.95, armsOut: 0.45 },
+  elite_smg: { ...base, hunch: 0.22, crouch: 0.9, stance: 0.98, cadence: 1.14, bounce: 0.8, armsOut: 0.2, twitch: 0.08 },
+  elite_lmg: { ...base, hunch: 0.17, crouch: 0.92, stance: 1.18, cadence: 0.95, bounce: 0.9, armsOut: 0.36 },
+  elite_brute: { ...base, hunch: 0.22, crouch: 0.915, stance: 1.42, armsOut: 0.75, cadence: 0.8, bounce: 1.15 },
+  elite_rocketeer: { ...base, hunch: 0.15, crouch: 0.93, stance: 1.12, cadence: 0.93, bounce: 0.9, armsOut: 0.3 },
+  elite_sniper: { ...base, hunch: 0.18, crouch: 0.91, stance: 0.94, cadence: 0.96, bounce: 0.7, armsOut: 0.18 },
+  elite_riot: { ...base, hunch: 0.18, crouch: 0.91, stance: 1.3, cadence: 0.86, bounce: 0.8, armsOut: 0.4 },
+  elite_warden: { ...base, hunch: 0.12, crouch: 0.93, stance: 1.0, cadence: 1.02, bounce: 0.75, armsOut: 0.22 },
+  elite_flamer: { ...base, hunch: 0.17, crouch: 0.92, stance: 1.2, cadence: 0.9, bounce: 0.95, armsOut: 0.42 },
+  elite_advisor: { ...base, hunch: 0.12, gazeLift: 0.9, crouch: 0.915, stance: 0.96, cadence: 1.12, bounce: 0.62, armsOut: 0.24 },
 };

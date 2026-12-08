@@ -200,7 +200,9 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
 
   let atlas: ModelMeta['atlas'] = null;
   if (unwrapped) {
-    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: q.voxel });
+    // The eleven Elites share one 30 MB budget: their normal atlas is 704 texels against the colour atlas's 1024.
+    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.6875) : undefined;
+    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: q.voxel, normalSize });
   }
 
   const sections: Partial<Record<SectionName, ArrayBufferView>> = {

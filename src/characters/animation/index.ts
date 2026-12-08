@@ -32,4 +32,4 @@ export function createAnimator(def: ArchetypeDef, c: AnimatedBody): PooledAnimat
   return new HumanoidAnimator(c.bones, c.rig, def, c.root, c.severed, b => c.isHidden(b));
 }
 
-export { HumanoidAnimator, type WeaponGrip } from './HumanoidAnimator';
+export { HumanoidAnimator, type CarryPose, type ReloadPose, type WeaponGrip } from './HumanoidAnimator';

@@ -12,6 +12,7 @@ import { clone_haywire, howler, lurker, turned_bailiff } from './sumpCreaturesB'
 import { misprint } from './sumpMisprint';
 import { tiamat } from './tiamat';
 import { otItem9, otLinked, otMp, otOfficer, otProvostCoat, otProvostTunic, otRook } from './overtime';
+import { ELITE_BUILDERS } from './elites';
 
 export type Builder = (m: Model, sk: Sk, def: ArchetypeDef) => Record<string, Socket>;
 
@@ -22,4 +23,6 @@ export const BUILDERS: Record<string, Builder> = {
   // Endless Humans: Overtime custom SDF units.
   ot_officer: otOfficer, ot_item9: otItem9, ot_linked: otLinked, ot_rook: otRook,
   ot_provost_coat: otProvostCoat, ot_provost_tunic: otProvostTunic, ot_mp: otMp,
+  // The Elite Troops, docs/notes/elite-looks.md.
+  ...ELITE_BUILDERS,
 };

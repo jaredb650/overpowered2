@@ -288,6 +288,32 @@ export interface BakeInput extends Unwrapped {
   normals: Float32Array;
   size: number;
   voxel: number;
+  /** A smaller normal-and-roughness atlas, to keep a heavy cast inside its disk budget (the Elite Troops). */
+  normalSize?: number;
+}
+
+/** Area-averaged RGBA, `from` square to `to` square. */
+function shrink(src: Uint8Array, from: number, to: number): Uint8Array {
+  const out = new Uint8Array(to * to * 4);
+  const k = from / to;
+  for (let y = 0; y < to; y++) {
+    const y0 = y * k, y1 = y0 + k;
+    for (let x = 0; x < to; x++) {
+      const x0 = x * k, x1 = x0 + k;
+      let r = 0, g = 0, b = 0, a = 0, w = 0;
+      for (let j = Math.floor(y0); j < Math.min(from, Math.ceil(y1)); j++) {
+        const wy = Math.min(y1, j + 1) - Math.max(y0, j);
+        for (let i = Math.floor(x0); i < Math.min(from, Math.ceil(x1)); i++) {
+          const f = wy * (Math.min(x1, i + 1) - Math.max(x0, i));
+          const t = (i + j * from) * 4;
+          r += src[t]! * f; g += src[t + 1]! * f; b += src[t + 2]! * f; a += src[t + 3]! * f; w += f;
+        }
+      }
+      const t = (x + y * to) * 4;
+      out[t] = Math.round(r / w); out[t + 1] = Math.round(g / w); out[t + 2] = Math.round(b / w); out[t + 3] = Math.round(a / w);
+    }
+  }
+  return out;
 }
 
 export async function bakeAtlas(id: string, fine: Field, _coarse: Field, o: BakeInput): Promise<ModelMeta['atlas']> {
@@ -404,10 +430,12 @@ export async function bakeAtlas(id: string, fine: Field, _coarse: Field, o: Bake
     }
     front = next;
   }
+  const NS = o.normalSize && o.normalSize < S ? o.normalSize : S;
+  const NN = NS === S ? N : shrink(N, S, NS);
   // Seven-bit normals and roughness are invisible after filtering and cut the PNG by about a third.
-  for (let i = 0; i < N.length; i++) N[i] = N[i]! & 0xfe;
+  for (let i = 0; i < NN.length; i++) NN[i] = NN[i]! & 0xfe;
   const albedo = `${id}.a.png`, normal = `${id}.n.png`;
-  const pa = encodePng(A, S, S), pn = encodePng(N, S, S);
+  const pa = encodePng(A, S, S), pn = encodePng(NN, NS, NS);
   writeFileSync(join(OUT_DIR, albedo), pa);
   writeFileSync(join(OUT_DIR, normal), pn);
   console.log(`  atlas: ${S}px, ${surfaced} texels, ${(pa.length / 1024) | 0}+${(pn.length / 1024) | 0} KB, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
