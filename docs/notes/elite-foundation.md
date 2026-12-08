@@ -140,6 +140,7 @@ squad; on the Test Range they stand and fight with no squad.
 
 Probes: `tools/scripts/elite-smoke.mjs` (all eleven), `elite-arrival.mjs` (round 11), `elite-shield.mjs`,
 `elite-team-shot.mjs`, `elite-minigun-clip.mjs`, `coop-elite.mjs` (a guest builds the same bodies and plays their attacks).
+Playing whole rounds against them: `docs/notes/elite-play.md`.
 
 ## Not built here
 

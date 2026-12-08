@@ -711,6 +711,9 @@ interface ActiveTeam {
   firingBurst: boolean;
   moveStuckClock: number;
   lastProgressPos: THREE.Vector3;
+  /** The Garrison crew's best distance to its place (the farther man's), and the times it has stopped getting nearer. */
+  nearest: number;
+  stalls: number;
   spokeSetup: boolean;
   lastSpokeAt: number;
   lastSpokeText: string;
@@ -942,6 +945,8 @@ export class WeaponsTeamSystem {
         firingBurst: false,
         moveStuckClock: 0,
         lastProgressPos: s.e.position.clone(),
+        nearest: Infinity,
+        stalls: 0,
         spokeSetup: false,
         lastSpokeAt: -Infinity,
         lastSpokeText: '',
@@ -1099,14 +1104,24 @@ export class WeaponsTeamSystem {
         return;
       }
 
-      // Guard against stuck navigation: if gunner hasn't moved > 0.6 m in 8 s, pick a fresh valid lane.
-      if (gPos.distanceToSquared(team.lastProgressPos) > 0.36) {
+      // Guard against stuck navigation: 8 s with no progress picks a fresh lane. An Elite walks a route, so progress is
+      // moving at all; the Garrison's crew walks straight, so it is getting nearer (a wall in the way left it shuffling
+      // along it for good).
+      const farther = Math.max(gDist, lDist);
+      if (team.elite ? gPos.distanceToSquared(team.lastProgressPos) > 0.36 : farther < team.nearest - 0.6) {
         team.lastProgressPos.copy(gPos);
+        team.nearest = farther;
         team.moveStuckClock = 0;
       } else {
         team.moveStuckClock += dt;
         if (team.moveStuckClock >= 8) {
           team.moveStuckClock = 0;
+          team.nearest = Infinity;
+          // Stopped twice on the way: the Garrison gives the gun up and fights as riflemen, who find their own way.
+          if (!team.elite && ++team.stalls >= 2) {
+            this.abortTeam(team);
+            return;
+          }
           const alt = this.pickSpotFor(gPos, team.elite);
           if (alt) team.spot = alt;
         }

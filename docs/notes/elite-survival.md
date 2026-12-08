@@ -74,6 +74,8 @@ Every 0.5 s each downed Elite (not an Advisor) is judged: **go**, **wait** or **
   hauling him takes (plus 2 s). Said on the radio, and nobody is ever sent. The clock stops once hands are on him.
 - **Wait:** nobody free to drag; the player within 6 m of him with a clear line; seen by the player (under 42 m) with no
   shield and no smoke; a spine or pelvis casualty with the player within 18 m; a fresh kill lane with no shield.
+- A man under 35% health, or short a leg, is never picked to drag (the try would be called off as it began and count
+  as one of the casualty's two).
 - **Go:** one rescue a team. A shield bearer (within 16 m) plants 1.5 m in front of him and the dragger does not move until
   the shield is within 1.2 m of its place. With no shield free and 5 s to spare they wait for one that is near; otherwise
   the dragger throws smoke (2 a Corpsman) and waits 1.2 s for it. Out of the player's sight he just goes.

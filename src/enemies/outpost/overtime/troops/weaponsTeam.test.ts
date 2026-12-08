@@ -305,6 +305,32 @@ describe('Stage 3E — Weapons Team', () => {
     expect(h.troopEvents.filter(e => e.troop === 'weaponsTeam' && e.state === 'arrived').length).toBe(2);
   });
 
+  it('gives the gun up when a wall keeps the Garrison crew from getting to its place, however it shuffles', () => {
+    const h = makeHarness();
+    const spot: DeploymentSpot = { pos: new THREE.Vector3(0, 0, -20), yaw: 0, laneLength: 35 };
+    const gunner = h.makeSoldier(new THREE.Vector3(0, 0, 0), 1);
+    const loader = h.makeSoldier(new THREE.Vector3(0.6, 0, 0), 1);
+    h.system.enlist(gunner, spot);
+    h.system.enlist(loader, spot);
+    // Every fresh lane it is offered lies beyond the same wall.
+    (h.system as unknown as { pickSpotFor: () => DeploymentSpot }).pickSpotFor = () => spot;
+    const team = (): { state: string } => (h.system as unknown as { teams: { state: string }[] }).teams[0]!;
+    // Sliding to and fro along the wall: it moves well over 0.6 m and gets no nearer.
+    const shuffle = (seconds: number): void => {
+      for (let t = 0; t < seconds * 10; t++) {
+        const x = (Math.floor(t / 10) % 2) * 1.4;
+        gunner.e.position.x = x;
+        loader.e.position.x = x + 0.6;
+        h.step(0.1);
+      }
+    };
+    shuffle(7);
+    expect(team().state).toBe('moving');
+    shuffle(14);
+    expect(team().state).toBe('aborted');
+    expect(h.system.guns.length).toBe(0);
+  });
+
   it('aborts setup cleanly and places no gun if gunner or loader is killed or breaks before 4.0 s', () => {
     // Case A: Gunner killed at 2.5 s into setup.
     const hA = makeHarness();

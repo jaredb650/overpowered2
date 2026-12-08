@@ -403,6 +403,26 @@ describe('the wounded', () => {
     expect(hurt.elite!.survival.tries).toBe(0);
   });
 
+  it('never sends a man too hurt to drag, so the casualty is not written off by a try that could not start', () => {
+    const t = world();
+    t.elite('elite_riot', -3, 13);
+    const medic = t.elite('elite_warden', 2, 17);
+    medic.e.health = medic.e.maxHealth * (RESCUE.breakHealth - 0.1);
+    const hurt = t.elite('elite_trooper', 0, 14);
+    t.floor(hurt, 40);
+    const steps: string[] = [];
+    t.events.on('elite:rescue', r => steps.push(r.what));
+    t.run(3);
+    expect(steps).not.toContain('abort');
+    expect(hurt.elite!.survival.tries).toBe(0);
+    expect(hurt.elite!.survival.hopeless).toBe(false);
+    expect(jobOf(medic)).toBe('none');
+    // A whole man arrives: he takes the drag.
+    const rifle = t.elite('elite_smg', 4, 18);
+    t.run(1);
+    expect(jobOf(rifle)).toBe('drag');
+  });
+
   it('lets a squadmate take the dead Corpsman\'s kit', () => {
     const t = world();
     const medic = t.elite('elite_warden', 0, 22);

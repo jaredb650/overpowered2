@@ -9,7 +9,7 @@ import type { AiWorld } from '../../../aiWorld';
 import { finishAttack, type Behaviour } from '../../../brain';
 import type { Enemy } from '../../../Enemy';
 import { SIDEARM_MAG } from '../../../wounds/rules';
-import type { Exposure } from '../../routes';
+import { Route, type Exposure } from '../../routes';
 import { pose, soldierOf, type Soldier } from '../../soldier';
 import { ADAPT, FORM } from './numbers';
 import type { Tac } from './tac';
@@ -84,6 +84,10 @@ function reloading(e: Enemy, w: AiWorld, s: Soldier): boolean {
 
 export function formationBehaviour(tac: Tac): Behaviour {
   const avoid = new Avoid(tac);
+  /** When the next long search may be made (one man's at a time). */
+  let longAt = 0;
+  /** Each search is made here, so one that finds nothing does not take away the route he is walking. */
+  const sought = new Route();
 
   /** Sets `e.moveTarget` on the way to `t.goal`: straight when he can walk it, else along his own route. */
   const steer = (e: Enemy, w: AiWorld, s: Soldier, t: TacticsState): void => {
@@ -108,13 +112,25 @@ export function formationBehaviour(tac: Tac): Behaviour {
       avoid.hidden = t.kind === 'flank' || t.kind === 'hunt' || t.kind === 'perch';
       const climb = Math.abs(t.goal.y - e.position.y) > 1.5;
       const routes = tac.o.routes;
-      const found = climb
-        ? routes.find(e.position, t.goal, r, null, FORM.climbBudget)
-        : routes.find(e.position, t.goal, r, avoid, FORM.routeBudget) || routes.find(e.position, t.goal, r, null, FORM.routeBudget);
-      t.noRoute = !found;
-      if (!found) t.routeAt = now + FORM.routeBackoff;
-      // A route starts at the nearest node, which can be on the far side of a ledge from him: skip what he can walk past.
-      while (r.next < r.count - 1 && tac.clearWalk(e.position, _n.set(r.x[r.next + 1]!, r.y[r.next + 1]!, r.z[r.next + 1]!))) r.next++;
+      let found = climb
+        ? routes.find(e.position, t.goal, sought, null, FORM.climbBudget)
+        : routes.find(e.position, t.goal, sought, avoid, FORM.routeBudget) || routes.find(e.position, t.goal, sought, null, FORM.routeBudget);
+      // With no route he walks straight at his goal, into whatever wall is between: so the long way is looked for too.
+      if (!found && (now >= longAt || longAt - now > FORM.longGap) && tac.o.takeRoute()) {
+        longAt = now + FORM.longGap;
+        found = routes.find(e.position, t.goal, sought, null, FORM.longBudget);
+        if (found) t.routeAt = now + FORM.longKeep;
+      }
+      if (found) {
+        r.clear();
+        for (let i = 0; i < sought.count; i++) r.push(sought.x[i]!, sought.y[i]!, sought.z[i]!);
+        // A route starts at the nearest node, which can be on the far side of a ledge from him: skip what he can walk past.
+        while (r.next < r.count - 1 && tac.clearWalk(e.position, _n.set(r.x[r.next + 1]!, r.y[r.next + 1]!, r.z[r.next + 1]!))) r.next++;
+      } else {
+        t.routeAt = now + FORM.routeBackoff;
+        if (r.done) r.clear();
+      }
+      t.noRoute = r.count === 0;
       if (r.count > 1 && tac.deaths.count(now) > 0 && !t.detoured) {
         t.detoured = true;
         tac.stats.detours++;
@@ -177,9 +193,10 @@ export function formationBehaviour(tac: Tac): Behaviour {
         t.stalls = 0;
         const dx = t.goal.x - e.position.x, dz = t.goal.z - e.position.z;
         const d = Math.hypot(dx, dz) || 1;
-        const side = e.uid % 2 === 0 ? 1 : -1;
-        _n.set(e.position.x + (-dz / d) * side * 1.4, e.position.y, e.position.z + (dx / d) * side * 1.4);
-        if (tac.snap(_n, 1.5)) {
+        // The other side each time, or whichever side has floor: the same step again would meet the same thing.
+        let side = (e.uid + t.jams++) % 2 === 0 ? 1 : -1;
+        const aside = (): boolean => tac.snap(_n.set(e.position.x + (-dz / d) * side * 1.4, e.position.y, e.position.z + (dx / d) * side * 1.4), 1.5);
+        if (aside() || ((side = -side), aside())) {
           t.route.push(_n.x, _n.y, _n.z);
           t.routeTo.copy(t.goal);
           t.routeAt = now + 0.9;

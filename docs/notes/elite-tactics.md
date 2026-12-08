@@ -38,6 +38,14 @@ man is over 3.9 m back, and plants 4.6 m from you.
 - **Gap fire:** a man's line may pass no closer than 0.7 m to anyone, and never across a friend's shield face. Checked
   every frame while a burst runs (the burst stops); other men's places are moved out of a running gun's lane.
 
+## Walking
+
+Each man walks straight to his place when the nav says he can, else along his own route. The short search (3,500 nodes,
+11,000 to climb) cannot get round The Office, which needs up to 70,000: when it finds nothing, one long search (90,000,
+one man's a second for all of them) is made, and its route is walked for 4 s before it is planned again. A search that
+finds nothing leaves the route he is on. Jammed three times, he steps aside, to the other side the next time. Without
+these, a man cut off from his team walked into the building's wall for a minute or more.
+
 ## Rooms and doors
 
 You indoors, the team outside within 17 m of a door of your room: the shield stacks 1.7 m outside it with the others
