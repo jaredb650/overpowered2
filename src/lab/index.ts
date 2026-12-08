@@ -46,7 +46,7 @@ const _at = new THREE.Vector3();
 const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
-const WORLD_ACTIONS = ['spawn', 'eliteTeam', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
+const WORLD_ACTIONS = ['spawn', 'eliteTeam', 'eliteAdapt', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
   'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -80,6 +80,13 @@ export class Lab {
       changed: () => this.changed(),
       spawn: n => this.spawn(n),
       eliteTeam: type => { this.spawner.eliteTeam(type, this.settings.ai); },
+      eliteAdapt: id => {
+        const elite = (this.ctx.enemies as unknown as EnemyManager).outpost?.elite;
+        if (!elite) return false;
+        const on = !elite.adaptations.has(id);
+        elite.adapt(id, on);
+        return on;
+      },
       flameTrooper: () => this.spawner.flameTrooper(this.settings.ai),
       airLiaison: () => this.spawner.airLiaison(this.settings.ai),
       linkedPair: () => { this.linkedPair(); },

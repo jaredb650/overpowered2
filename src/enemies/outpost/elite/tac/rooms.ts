@@ -218,7 +218,17 @@ function arm(ai: TeamAI, b: TeamBrain, men: readonly Soldier[], now: number): vo
       best = s;
     }
   }
-  if (!best) return;
+  if (!best) {
+    // Nothing left to throw: smoke across the doorway instead, and go in behind it.
+    if (now - b.smokeAt > 8 && tac.o.commander?.smoke) {
+      _q.set(b.door!.door.x, b.door!.outsidePoint.y, b.door!.door.z);
+      tac.o.commander.smoke.pop(_q);
+      b.smokeAt = now;
+      tac.stats.smokes++;
+      tac.host.say(b.anchor, 'order');
+    }
+    return;
+  }
   b.thrower = best;
   best.throwKind = best.flashes > 0 && (!tac.has('camp') || best.grenades === 0) ? 'flash' : 'frag';
   best.throwAt.copy(b.threat);

@@ -28,7 +28,7 @@ export class Vips {
     this.at = 0;
   }
 
-  private soldierVip(s: Soldier, kind: 'officer' | 'leader'): Vip {
+  private soldierVip(s: Soldier, kind: 'officer' | 'leader' | 'boss'): Vip {
     const key = s.e.uid;
     let v = this.cache.get(key);
     if (!v) {
@@ -55,6 +55,12 @@ export class Vips {
       list.push(v);
     }
     for (const frame of loop?.capturedFrames?.frames ?? []) {
+      // Out of the mech and on foot, the pilot is the one to wall up on (and to keep from being captured).
+      const rook = frame.rookEnemy;
+      if (rook && rook.alive && frame.rookSoldier?.fighting) {
+        list.push(this.soldierVip(frame.rookSoldier, 'boss'));
+        continue;
+      }
       if (!frame.alive) continue;
       const key = -1 - (loop!.capturedFrames.frames.indexOf(frame));
       let v = this.cache.get(key);
