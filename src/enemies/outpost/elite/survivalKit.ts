@@ -1,26 +1,16 @@
 /**
- * OWNER: the SURVIVAL builder. What the survival side hangs on a body: the adaptations' gear (coated suit, hip
- * extinguisher, flash shutter, bolt-on visor), the hose and nozzle he takes in hand, and a dead Corpsman's pack.
- *
- * The models builder's own attachments are used through `dress.ts` when it has them (`setEliteAdaptation`); the small bevelled
- * stand-ins here are worn until then. Everything is built once a body and shown or hidden, so nothing is made in a fight.
+ * OWNER: the SURVIVAL builder. What the survival side hangs on a body. The adaptations' gear (coated suit, hip
+ * extinguisher, flash shutter, bolt-on visor) is the models builder's, worn through `setEliteAdaptation`; made here are only
+ * what that has no part for: the hose and nozzle he takes in hand, a dead Corpsman's pack, and the bolt-on visor as a plate
+ * that can be shot off (a copy of the models' piece). Everything is built once a body and shown or hidden, so nothing is
+ * made in a fight.
  */
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { eliteLook, setEliteAdaptation, type EliteAdaptation } from '../../../characters/elite/kit';
 import { HumanoidBone as B } from '../../../characters/rig';
 import type { CharacterInstance, Ctx } from '../../../core/contracts';
-import * as dress from './dress';
 
-export type SurvivalGear = 'coating' | 'extinguisher' | 'flashVisor' | 'visorArmour';
-
-type ModelToggle = (char: object, kind: SurvivalGear, on: boolean) => boolean;
-/** The models builder's toggle, when `dress.ts` has it. Looked up by name, so this file builds with or without it. */
-const modelToggle = (): ModelToggle | null => {
-  const fn = (dress as unknown as Record<string, unknown>)['setEliteAdaptation'];
-  return typeof fn === 'function' ? (fn as ModelToggle) : null;
-};
-
-const RED = 0xff2414;
 const BLACK = 0x0e1014;
 const PLATE = 0x1b1f27;
 const EDGE = 0x39404c;
@@ -92,19 +82,6 @@ const line = (w: number, h: number, at: readonly [number, number, number]): THRE
   return g;
 };
 
-/** The hip canister: a banded red bottle with a valve and a hose. */
-function canister(ctx: Ctx): THREE.Mesh {
-  const parts = [
-    paint(new THREE.CylinderGeometry(0.055, 0.055, 0.2, 10), CAN),
-    paint(new THREE.CylinderGeometry(0.028, 0.055, 0.035, 10), CAN, [0, 0.117, 0]),
-    paint(new THREE.CylinderGeometry(0.059, 0.059, 0.02, 10), FOIL, [0, 0.05, 0]),
-    paint(new THREE.CylinderGeometry(0.059, 0.059, 0.02, 10), FOIL, [0, -0.05, 0]),
-    paint(new THREE.CylinderGeometry(0.018, 0.018, 0.04, 8), EDGE, [0, 0.15, 0]),
-    paint(slab([[-0.012, 0], [0.012, 0], [0.008, 0.06], [-0.008, 0.06]], 0.012, 0.002), EDGE, [0, 0.165, 0.02], [1.2, 0, 0]),
-  ];
-  return mesh(ctx, parts, 'svExtinguisher', [line(0.07, 0.01, [0, 0, 0.0605])]);
-}
-
 /** The nozzle in his hand: a grip, a short lance and a wide mouth, front +Z. */
 function nozzle(ctx: Ctx): THREE.Mesh {
   const horn = new THREE.CylinderGeometry(0.036, 0.016, 0.09, 10);
@@ -129,14 +106,6 @@ function hose(ctx: Ctx): THREE.Mesh {
   return m;
 }
 
-/** Five angled slats over the eyes. */
-function shutter(ctx: Ctx): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < 5; i++) parts.push(paint(slab([[-0.072, -0.005], [0.072, -0.005], [0.066, 0.005], [-0.066, 0.005]], 0.006, 0.0015), PLATE, [0, 0.026 - i * 0.013, 0.004], [0.55, 0, 0]));
-  for (const s of [-1, 1]) parts.push(paint(slab([[-0.009, -0.046], [0.009, -0.046], [0.009, 0.046], [-0.009, 0.046]], 0.02, 0.003), EDGE, [s * 0.079, 0, -0.004]));
-  return mesh(ctx, parts, 'svShutter');
-}
-
 /** The bolt-on visor: a thick faceted face plate with one narrow lit slit and four bolts. */
 function visorPlate(ctx: Ctx): THREE.Mesh {
   const parts = [
@@ -151,17 +120,6 @@ function visorPlate(ctx: Ctx): THREE.Mesh {
     }
   }
   return mesh(ctx, parts, 'svVisor', [line(0.11, 0.006, [0, 0.008, 0.0235])]);
-}
-
-/** The coated suit's shoulder mantle: pale foil plates over each shoulder and a collar. */
-function mantle(ctx: Ctx): THREE.Mesh {
-  const parts: THREE.BufferGeometry[] = [];
-  for (const s of [-1, 1]) {
-    parts.push(paint(slab([[-0.075, -0.055], [0.075, -0.04], [0.07, 0.055], [-0.07, 0.065]], 0.018, 0.006), FOIL, [s * 0.145, 0.2, 0.005], [-Math.PI / 2, 0, -s * 0.3]));
-    parts.push(paint(slab([[-0.05, -0.09], [0.05, -0.09], [0.06, 0.09], [-0.06, 0.09]], 0.01, 0.003), FOIL, [s * 0.09, 0.06, 0.125], [0, s * 0.18, 0]));
-  }
-  parts.push(paint(slab([[-0.09, -0.018], [0.09, -0.018], [0.075, 0.022], [-0.075, 0.022]], 0.016, 0.004), EDGE, [0, 0.215, 0.1], [-0.5, 0, 0]));
-  return mesh(ctx, parts, 'svMantle', [line(0.1, 0.006, [0, 0.12, 0.136])]);
 }
 
 /** A medic's pack with a lit cross, taken off the dead Corpsman. */
@@ -184,10 +142,7 @@ function pack(ctx: Ctx): THREE.Mesh {
 // ---------------------------------------------------------------------------------------------------------------------------
 
 interface Worn {
-  coating?: THREE.Mesh;
-  extinguisher?: THREE.Mesh;
-  flashVisor?: THREE.Mesh;
-  visorArmour?: THREE.Mesh;
+  visor?: THREE.Mesh;
   pack?: THREE.Mesh;
   nozzle?: THREE.Mesh;
   hoseA?: THREE.Mesh;
@@ -210,60 +165,51 @@ function hang(char: CharacterInstance, bone: number, m: THREE.Mesh): void {
   m.visible = true;
 }
 
-/** Where the face is, off the head bone: the models and the placeholders both sit near here. */
-const FACE = { y: 0.096, z: 0.135 };
-
-/**
- * Puts one adaptation's gear on or takes it off. True if the models' own piece was used. The bolt-on visor is the exception:
- * it is a real plate that can be shot off, so the survival side keeps a mesh of its own (`visorMesh`).
- */
-export function wear(ctx: Ctx, char: CharacterInstance, kind: Exclude<SurvivalGear, 'visorArmour'>, on: boolean): boolean {
-  const models = modelToggle();
-  if (models && models(char, kind, on)) return true;
-  const w = of(char);
-  if (!on) {
-    const m = w[kind];
-    if (m) m.visible = false;
-    return false;
-  }
-  if (!char.bones?.length || !char.attachProp) return false;
-  const k = size(char);
-  if (kind === 'coating') {
-    const m = (w.coating ??= mantle(ctx));
-    m.scale.setScalar(k);
-    hang(char, B.chest, m);
-  } else if (kind === 'extinguisher') {
-    const m = (w.extinguisher ??= canister(ctx));
-    m.scale.setScalar(k * 1.1);
-    m.position.set(0.235 * k, -0.05 * k, -0.04 * k);
-    m.rotation.set(0, 0.2, -0.08);
-    hang(char, B.hips, m);
-  } else {
-    const m = (w.flashVisor ??= shutter(ctx));
-    m.scale.setScalar(k);
-    m.position.set(0, FACE.y * k, FACE.z * k);
-    hang(char, B.head, m);
-  }
-  return false;
+/** One adaptation's gear on or off. A body with no Elite look (its model did not load) wears nothing. */
+export function wear(char: CharacterInstance, kind: Exclude<EliteAdaptation, 'visorArmour'>, on: boolean): boolean {
+  return setEliteAdaptation(char, kind, on);
 }
 
-/** The bolt-on visor's own mesh for this body, on his face (a new one if the last was shot away). */
+/** Where the face is, off the head bone, on a body with no visor of its own to copy. */
+const FACE = { y: 0.076, z: 0.147 };
+
+/**
+ * The bolt-on visor's own mesh for this body, on his face: a copy of the models' piece, so it can be shot off and fly like
+ * any plate and the body still has its own for next time. Null for a body that cannot hang one.
+ */
 export function visorMesh(ctx: Ctx, char: CharacterInstance): THREE.Mesh | null {
   if (!char.bones?.length || !char.attachProp) return null;
   const w = of(char);
-  const k = size(char);
-  // A shot-off one is flying about as debris: this body gets another.
-  if (w.visorArmour && w.visorArmour.parent && w.visorArmour.parent !== char.bones[B.head]) w.visorArmour = undefined;
-  const m = (w.visorArmour ??= visorPlate(ctx));
-  m.scale.setScalar(k);
-  m.position.set(0, (FACE.y - 0.02) * k, (FACE.z + 0.012) * k);
-  m.rotation.set(0, 0, 0);
+  const head = char.bones[B.head]!;
+  // One shot off is flying about as debris: this body gets another.
+  if (w.visor && w.visor.parent && w.visor.parent !== head) w.visor = undefined;
+  let m = w.visor;
+  if (!m) {
+    const own = eliteLook(char)?.adaptations.get('visorArmour')?.[0];
+    if (own) {
+      m = own.clone();
+      m.material = own.material;
+    } else {
+      m = visorPlate(ctx);
+      m.scale.setScalar(size(char));
+      m.position.set(0, FACE.y * size(char), FACE.z * size(char));
+    }
+    m.name = 'svVisor';
+    ctx.render?.registerBatchedProp?.(m);
+    m.userData.home = { p: m.position.clone(), q: m.quaternion.clone(), s: m.scale.clone() };
+    w.visor = m;
+  }
+  // Back where it belongs, whatever a last life as debris did to it.
+  const home = m.userData.home as { p: THREE.Vector3; q: THREE.Quaternion; s: THREE.Vector3 };
+  m.position.copy(home.p);
+  m.quaternion.copy(home.q);
+  m.scale.copy(home.s);
   hang(char, B.head, m);
   return m;
 }
 
 export function hideVisor(char: CharacterInstance): void {
-  const m = worn.get(char)?.visorArmour;
+  const m = worn.get(char)?.visor;
   if (m && m.parent === char.bones[B.head]) m.visible = false;
 }
 
@@ -344,7 +290,6 @@ export function stowNozzle(char: CharacterInstance): void {
 export function strip(char: CharacterInstance): void {
   stowNozzle(char);
   const w = worn.get(char);
-  if (!w) return;
-  for (const m of [w.coating, w.extinguisher, w.flashVisor, w.pack]) if (m) m.visible = false;
+  if (w?.pack) w.pack.visible = false;
   hideVisor(char);
 }

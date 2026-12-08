@@ -23,6 +23,10 @@ import { FIRE_ELITE as F, FOAM, MERCY, ROLL } from './survivalPlan';
 import { MERCY_SHOT } from './survivalShots';
 import { heldStill, mercyPose, rollPose, rollStunt, sprayPose } from './survivalStunts';
 
+/** Of the "extinguish" lines, the third of each voice is the one for after the fire is out. */
+const AFTER_FOAM = (row: string): boolean => row.endsWith('.3');
+const WHILE_FOAMING = (row: string): boolean => !row.endsWith('.3');
+
 const _mouth = new THREE.Vector3();
 const _to = new THREE.Vector3();
 const _at = new THREE.Vector3();
@@ -35,6 +39,9 @@ export function stageOf(thermal: number, cooked: number, collapsing: boolean, ho
   return thermal <= F.intact ? 1 : 0;
 }
 
+/** Seconds before another man may cut in to say he is alight. */
+const SELF_GAP = 2.5;
+
 /** The coating left after one burn. */
 export function afterBurn(thermal: number, foamed: boolean, coated: boolean): number {
   return Math.max(0, thermal - (foamed ? F.foamed : F.rolled) * (coated ? F.coated : 1));
@@ -44,6 +51,8 @@ export class Fire {
   /** Elites set alight since the last count was taken (the fire adaptation). */
   ignitions = 0;
   private mercyAt = 0;
+  /** When a man next cuts in to say he is alight: one at a time, however many a flamethrower catches. */
+  private selfAt = 0;
   /** A garrison man somebody is already coming to end. */
   private readonly endings = new WeakMap<Soldier, Soldier>();
   private readonly rules = new WeakMap<Enemy, BurnRules>();
@@ -59,6 +68,7 @@ export class Fire {
   reset(): void {
     this.ignitions = 0;
     this.mercyAt = 0;
+    this.selfAt = 0;
   }
 
   spawned(s: EliteSoldier): void {
@@ -161,9 +171,11 @@ export class Fire {
     const [lo, hi] = F.rollAfter[Math.min(2, st.stage)]!;
     st.rollAt = now + rand(lo, hi);
     if (s.e.def.fireproof) return;
-    // He says it as a fact. Only the burn that will take his coating sounds any different.
-    const last = st.breached || afterBurn(st.thermalIntegrity, false, this.coated()) < F.breach;
-    this.core.say(s, last ? 'burnBreach' : 'burnSelf');
+    // He says it as a fact, over whatever his squad was saying. A man with no coating left has no such calm to offer.
+    if (!st.breached && st.thermalIntegrity >= F.breach) {
+      this.core.say(s, 'burnSelf', now >= this.selfAt);
+      this.selfAt = Math.max(this.selfAt, now + SELF_GAP);
+    }
     this.emit(s, 'ignite');
   }
 
@@ -176,8 +188,16 @@ export class Fire {
   private enter(s: EliteSoldier, stage: 0 | 1 | 2 | 3): void {
     const st = s.elite.survival;
     st.stage = stage;
-    if (stage === 2) this.core.say(s, 'burnBreach', true);
+    if (stage === 2) this.tellBreach(s);
     if (stage === 3) this.doom(s);
+  }
+
+  /** "The coating is gone", once. */
+  private tellBreach(s: EliteSoldier): void {
+    const st = s.elite.survival;
+    if (st.toldBreach) return;
+    st.toldBreach = true;
+    this.core.say(s, 'burnBreach', true);
   }
 
   private doom(s: EliteSoldier): void {
@@ -197,6 +217,11 @@ export class Fire {
       this.core.end(s);
       return;
     }
+    if (now >= st.nextCry) {
+      st.nextCry = now + rand(1.3, 2.1);
+      this.core.say(s, 'burnScream');
+      shout(e, this.core.w, 'vox_scream', 0.9);
+    }
     if (e.downed || s.downed) return;
     // Flailing, a step or two at a time, no gun.
     if (now >= st.routeAt) {
@@ -212,11 +237,6 @@ export class Fire {
       e.char.anim.play('stagger', 1.2);
     }
     pose(e, 'burning');
-    if (now >= st.nextCry) {
-      st.nextCry = now + rand(1.3, 2.1);
-      this.core.say(s, 'burnScream');
-      shout(e, this.core.w, 'vox_scream', 0.9);
-    }
   }
 
   /** A fire put out (his roll, a mate's foam, or burnt itself out): the coating pays, and below the breach he is done. */
@@ -263,8 +283,9 @@ export class Fire {
     e.burnCooked = Math.min(e.burnCooked, 0.6);
     e.health = Math.min(e.health, e.maxHealth * F.survivorHealth);
     e.burnt = true;
-    // This is the one time he screams without being past saving: it is not going to get better.
-    core.say(s, 'burnScream', true);
+    // This is the one time he cries out without being past saving: it is not going to get better. (The screamed words
+    // themselves are kept for a man who is.)
+    this.tellBreach(s);
     shout(e, core.w, 'vox_scream', 1);
     if (!e.burnSurvivor) {
       e.burnSurvivor = true;
@@ -297,12 +318,6 @@ export class Fire {
   roll(s: EliteSoldier): boolean {
     if (!this.core.start(s, 'roll')) return false;
     const e = s.e;
-    // Off his physical muscles for it: the roll is the animation's.
-    if (e.physical) {
-      this.core.w.ctx.gore.giveBack?.(e.char);
-      e.physical = false;
-      e.bodyStrength = 1;
-    }
     if (e.eliteBody) {
       e.eliteBody.stunt = rollStunt;
       e.eliteBody.stuntAt = this.core.w.ctx.time.elapsed;
@@ -395,7 +410,7 @@ export class Fire {
       return false;
     }
     this.core.halt(target.e);
-    this.core.say(carrier, 'extinguish', true);
+    carrier.elite.survival.calledFoam = false;
     this.core.w.ctx.events.emit('elite:foam', { enemy: carrier.e, target: target.e, what: 'go' });
     return true;
   }
@@ -463,6 +478,7 @@ export class Fire {
         fx.foam?.(_mouth, _to);
         if (st.phase === 1) {
           st.phase = 2;
+          st.calledFoam = this.core.outpost.comms.sayElite('extinguish', s, false, WHILE_FOAMING) >= 0;
           audio.play('elite_extinguisher', { position: _mouth, volume: 1 });
           events.emit('elite:foam', { enemy: e, target: target.e, what: 'jet' });
         }
@@ -473,7 +489,8 @@ export class Fire {
       if (ts.alight && !ts.hot && ts.stage <= 1) {
         this.fireOut(target, true);
         events.emit('elite:foam', { enemy: e, target: target.e, what: 'out' });
-      } else if (ts.hot) this.core.say(s, 'extinguish');
+        if (!st.calledFoam && !ts.breached) this.core.outpost.comms.sayElite('extinguish', s, true, AFTER_FOAM);
+      }
       _at.copy(target.e.center);
       fx.smoke(_at, 0xdfe4e8, 1.25, 1.4);
     }
@@ -486,7 +503,9 @@ export class Fire {
     if (st.phase >= 2) {
       st.charges = Math.max(0, st.charges - 1);
       st.foamAt = this.core.now + FOAM.cooldown;
-      if (target) this.core.w.ctx.events.emit('elite:foam', { enemy: s.e, target: target.e, what: 'end' });
+      if (target) {
+        this.core.w.ctx.events.emit('elite:foam', { enemy: s.e, target: target.e, what: 'end' });
+      }
     }
     this.core.end(s);
     const ts = stateOf(target);
@@ -512,6 +531,7 @@ export class Fire {
     for (let i = 0; i < soldiers.length; i++) {
       const victim = soldiers[i]!;
       if (!this.doomed(victim) || this.claimant(victim)) continue;
+      if (victim.elite && this.core.now - victim.elite.survival.jobAt < MERCY.after) continue;
       const reach = victim.elite ? MERCY.reach : MERCY.garrisonReach;
       const shooter = this.core.nearest(victim.e.position, reach, s => s !== victim && this.mayShoot(s) && this.core.clearLine(s.e.center, victim.e.center));
       if (shooter) this.mercy(shooter, victim);

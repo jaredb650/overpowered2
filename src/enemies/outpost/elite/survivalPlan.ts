@@ -86,6 +86,8 @@ export const MERCY = {
   /** Furthest shooter, and the player must be at least this far from him (not mid fist fight). */
   reach: 14,
   playerClear: 4,
+  /** A mate screams this long before anyone calls it, so the screaming is heard and the shot reads as a decision. */
+  after: 1.2,
   /** Seconds from the gun coming up to the shot: the aim and the line. */
   windup: 0.6,
   /** Elites and the garrison within this of the shooter. */

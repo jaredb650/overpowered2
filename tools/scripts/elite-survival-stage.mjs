@@ -18,7 +18,7 @@ export async function stage(page, { sleep = ms => new Promise(r => setTimeout(r,
     if (clean) {
       document.head.insertAdjacentHTML('beforeend', `<style>
         .lab-hint,.cmd,.hud .xh,.hud .col-right,.hud .compass,.hud .tach,.hud .banners,.hud .wl,.hud .lowframe,.hud .boss,
-        .hud .callout,.hud .targeting,.hud .tag-layer { display: none !important; }
+        .hud .callout,.hud .targeting,.hud .tag-layer,.bb-warn { display: none !important; }
         .hud .col-left > *:not(.comms) { visibility: hidden; }
       </style>`);
     }
@@ -71,6 +71,9 @@ export async function stage(page, { sleep = ms => new Promise(r => setTimeout(r,
           // The camera keeps its offset to a man, easing so it does not jerk.
           follow.eased.lerp(follow.man.position, 0.08);
           window.__cam.pos.copy(follow.eased).add(follow.offset);
+          // It travels only `reach` metres down the stage (walls stand further on) and from there just keeps looking at him.
+          const along = (follow.eased.x - follow.from.x) * f.x + (follow.eased.z - follow.from.z) * f.z;
+          if (along > follow.reach) window.__cam.pos.addScaledVector(f, follow.reach - along);
           window.__cam.at.copy(follow.eased);
           window.__cam.at.y += follow.look;
         }
@@ -93,10 +96,10 @@ export async function stage(page, { sleep = ms => new Promise(r => setTimeout(r,
       window.__cam = { pos: a, at: b };
     };
     // The same, following a man: the offset is (side, out, up) from him in the stage's measure.
-    window.__followMan = (man, [side, out, up], look = 0.6) => {
+    window.__followMan = (man, [side, out, up], look = 0.6, reach = Infinity) => {
       const offset = new V().addScaledVector(r, side).addScaledVector(f, out);
       offset.y = up;
-      window.__follow = { man, offset, look, eased: man.position.clone() };
+      window.__follow = { man, offset, look, reach, eased: man.position.clone(), from: man.position.clone() };
       window.__cam = { pos: man.position.clone().add(offset), at: man.position.clone() };
     };
     // Side view of a spot `out` metres down the stage, from `side` metres to the right.

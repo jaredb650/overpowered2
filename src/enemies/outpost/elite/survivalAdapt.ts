@@ -132,16 +132,15 @@ export class Adaptations {
   dress(s: EliteSoldier): void {
     const e = s.e;
     const st = s.elite.survival;
-    const ctx = this.core.w.ctx;
     const has = this.core.host.adaptations;
     if (!e.char) return;
     const fire = has.has('fire');
-    wear(ctx, e.char, 'coating', fire);
+    wear(e.char, 'coating', fire);
     if (fire && st.charges < 0 && this.carries(s)) st.charges = FOAM.charges;
     if (!fire) st.charges = -1;
-    wear(ctx, e.char, 'extinguisher', fire && st.charges >= 0);
+    wear(e.char, 'extinguisher', fire && st.charges >= 0);
     const flash = has.has('flash');
-    wear(ctx, e.char, 'flashVisor', flash);
+    wear(e.char, 'flashVisor', flash);
     e.flashScale = flash ? ADAPT.shutter : 1;
     this.visor(s, has.has('sniper'));
   }

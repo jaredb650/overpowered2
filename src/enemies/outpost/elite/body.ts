@@ -42,10 +42,16 @@ export interface EliteBody {
   stunt: ((e: Enemy, dt: number, ctx: Ctx) => void) | null;
   /** When the stunt began, `ctx.time.elapsed`. */
   stuntAt: number;
+  /**
+   * On a survival job that poses him (roll, drag, screen, spray, and the rest: survivalCore.ts): his legs are the animation's,
+   * so the always-on muscles leave him be. Crouched and backing up, they tripped him. Hits still knock him down.
+   */
+  scripted: boolean;
 }
 
 export const eliteBody = (id: EliteId, rig: EliteRig): EliteBody => ({
   id, rig, fold: 0, foldWant: 0, foldAt: 0, spin: 0, spinWant: 0, turned: 0, holdAim: false, hum: null, stunt: null, stuntAt: 0,
+  scripted: false,
 });
 
 /**

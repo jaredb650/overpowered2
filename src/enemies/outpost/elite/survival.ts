@@ -11,6 +11,7 @@
  *   survivalStunts      the motions; survivalKit the gear; survivalShots the two shots at his own side
  */
 import type * as THREE from 'three';
+import { isGuest } from '../../../core/coop';
 import type { Enemy } from '../../Enemy';
 import { soldierOf } from '../soldier';
 import type { EliteHost, EliteModule, EliteModuleFactory, EliteSoldier } from './module';
@@ -46,22 +47,29 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
   const discipline = new Discipline(core);
   const adapt = new Adaptations(core, () => fire.ignitions);
 
+  // A co-op guest only shows the host's shots: it aims along the host's line, fires every round and decides nothing.
+  const guest = (): boolean => isGuest(host.w.ctx);
+
   const hooks = {
     target(shooter: Enemy, out: THREE.Vector3): boolean {
+      if (guest()) return false;
       const s = soldierOf(shooter);
       const st = stateOf(s);
       if (!s || !st || (st.job !== 'mercy' && st.job !== 'warn')) return false;
       return discipline.target(s, out);
     },
     mercy(shooter: Enemy): void {
+      if (guest()) return;
       const st = stateOf(soldierOf(shooter));
       if (st?.job === 'mercy' && st.other) fire.strike(shooter, st.other);
     },
     execute(shooter: Enemy, index: number): boolean {
+      if (guest()) return true;
       const s = soldierOf(shooter);
       return !!s?.elite && discipline.round(s as EliteSoldier, index);
     },
     ended(shooter: Enemy, _interrupted: boolean, which: 'mercy' | 'execute'): void {
+      if (guest()) return;
       const s = soldierOf(shooter);
       const st = stateOf(s);
       if (!s || !st) return;
@@ -116,7 +124,6 @@ export const survival: EliteModuleFactory = (host: EliteHost) => {
     killed(s, k) {
       adapt.killed(k);
       if (s.elite.survival.medic && s.elite.id !== 'elite_advisor') rescue.dropped(s);
-      if (s.e.char) strip(s.e.char);
     },
     // Elite casualties are all this module's: the ordinary rescue leaves them alone. Advisors are the advisor builder's.
     claimCasualty(hurt) {

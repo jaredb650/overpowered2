@@ -609,7 +609,8 @@ export class Rescues {
 
   private taking(s: EliteSoldier, now: number): void {
     const st = s.elite.survival;
-    const k = this.kits.find(q => q.on && q.taker === s);
+    let k: Kit | null = null;
+    for (let i = 0; i < this.kits.length; i++) if (this.kits[i]!.on && this.kits[i]!.taker === s) k = this.kits[i]!;
     if (!k || s.downed || s.e.downed) {
       this.core.end(s);
       return;

@@ -29,6 +29,9 @@ export const RANK: Readonly<Record<Job, number>> = {
   none: 0, kit: 1, tourniquet: 2, warn: 3, mercy: 4, screen: 5, drag: 5, spray: 6, still: 7, roll: 9, doomed: 10,
 };
 
+/** Jobs that pose his body (survivalStunts.ts), as against those he does on his own two feet. */
+const POSED: ReadonlySet<Job> = new Set<Job>(['roll', 'still', 'spray', 'screen', 'drag', 'tourniquet', 'kit']);
+
 /** Behaviour scores (module.ts has the soldiers' own): all above fighting and moving; fire above everything but the floor. */
 const SCORE: Readonly<Record<Exclude<Job, 'none'>, number>> = {
   doomed: 6.9, roll: 6.8, still: 6.6, spray: 4.7, screen: 4.5, drag: 4.4, mercy: 4.2, warn: 3.9, kit: 3.5, tourniquet: 3.45,
@@ -53,6 +56,10 @@ export interface SurvivalState {
   burnsSurvived: number;
   /** The breach is due as soon as this roll or spray is over. */
   breachDue: boolean;
+  /** He has already said that the coating is gone. */
+  toldBreach: boolean;
+  /** His extinguisher call was heard while spraying (otherwise he says the fire is out). */
+  calledFoam: boolean;
   nextCry: number;
 
   job: Job;
@@ -89,7 +96,7 @@ export interface SurvivalState {
 
 export const freshSurvival = (): SurvivalState => ({
   thermalIntegrity: 100, stage: 0, alight: false, alightAt: -99, hot: false, hosedAt: -99, rollAt: 0, breached: false, burnsSurvived: 0,
-  breachDue: false, nextCry: 0,
+  breachDue: false, toldBreach: false, calledFoam: false, nextCry: 0,
   job: 'none', jobAt: 0, phase: 0, other: null, goal: new THREE.Vector3(), route: new Route(), routeAt: 0,
   charges: -1, foamAt: 0, smokes: 0, medic: false,
   tries: 0, lockUntil: 0, hopeless: false, lookAt: 0, tourniquetUsed: false, seenAt: -99, engaged: false, claimedBy: null,
@@ -187,6 +194,14 @@ export class Core {
     st.routeAt = 0;
     const e = s.e;
     if (e.attack) finishAttack(e, this.w, true);
+    if (POSED.has(job) && e.eliteBody) {
+      e.eliteBody.scripted = true;
+      if (e.physical) {
+        this.w.ctx.gore.giveBack?.(e.char);
+        e.physical = false;
+        e.bodyStrength = 1;
+      }
+    }
     s.exposed = s.blind = s.suppressing = false;
     s.hasOrder = false;
     s.task = 'hold';
@@ -214,7 +229,7 @@ export class Core {
       // Even mid-knockdown: a pose left behind would hold him flat once he is up.
       if (e.alive && !s.downed) standPose(e);
     }
-    if (e.eliteBody) e.eliteBody.holdAim = false;
+    if (e.eliteBody) e.eliteBody.holdAim = e.eliteBody.scripted = false;
     if (e.attack && (job === 'mercy' || job === 'warn')) finishAttack(e, this.w, true);
     e.thinkAt = 0;
     e.behaviourUntil = 0;

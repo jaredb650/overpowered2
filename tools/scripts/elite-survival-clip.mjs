@@ -37,12 +37,18 @@ const SCENES = {
   // A rifleman goes down: the shield plants in front, the Corpsman hauls him back and patches him up.
   drag: {
     setup() {
+      const { ctx } = window.__op2;
+      const { at, r } = window.__stage;
+      // The threat stands off to one side, so the haul runs across the open end of the yard and is seen in profile (further
+      // down, the stage is a corridor too narrow for any side view).
+      ctx.player.teleport(at(8.4, 6.2), Math.atan2(r.x, r.z));
       window.__spare();
-      const men = window.__deploy(['elite_riot', 'elite_warden', 'elite_trooper', 'elite_smg'], [[-3.4, 9], [1.6, 12.5], [0, 8.5], [-1.2, 12.5]]);
+      const men = window.__deploy(['elite_riot', 'elite_warden', 'elite_trooper', 'elite_smg'], [[0.8, 9], [-3.4, 7.4], [-0.3, 6.2], [-4.5, 9]]);
+      for (const e of men) e.yaw = Math.atan2(ctx.player.position.x - e.position.x, ctx.player.position.z - e.position.z);
       window.__men = men;
-      // From behind the shield, where the drag happens.
-      // Following the casualty from his left, behind the shield's line: the way it was hauled from stays in view.
-      window.__followMan(men[2], [-4.2, 1.4, 2.7], 0.45);
+      // For the film: the map's cover here is a dark doorway, so it is all marked taken and he is hauled straight back.
+      for (const spot of ctx.enemies.outpost.cover.spots) spot.claimedBy = -1;
+      window.__followMan(men[2], [0.2, -3.6, 2.1], 0.4);
     },
     go() { window.__svlab.fell(window.__op2.ctx.enemies, window.__soldier(window.__men[2]), 30); },
   },
