@@ -200,7 +200,9 @@ async function bakeCharacter(def: ArchetypeDef, q: Quality): Promise<void> {
 
   let atlas: ModelMeta['atlas'] = null;
   if (unwrapped) {
-    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: q.voxel });
+    // The eleven Elites share one 30 MB budget: their normal atlas is 704 texels against the colour atlas's 1024.
+    const normalSize = def.id.startsWith('elite_') ? Math.round(q.atlas * 0.6875) : undefined;
+    atlas = await bakeAtlas(def.id, fine, coarse, { ...unwrapped, positions: mesh.positions, normals, size: q.atlas, voxel: q.voxel, normalSize });
   }
 
   const sections: Partial<Record<SectionName, ArrayBufferView>> = {
@@ -285,7 +287,7 @@ async function bakeProp(id: string, def: PropDef, q: Quality): Promise<void> {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes('--list')) {
-    console.log([...ARCHETYPES.filter(a => !a.base).map(a => a.id), ...Object.keys(PROPS)].join('\n'));
+    console.log([...ARCHETYPES.map(a => a.id), ...Object.keys(PROPS)].join('\n'));
     return;
   }
   const draft = args.includes('--draft');
@@ -295,7 +297,7 @@ async function main(): Promise<void> {
     ? { voxel: 0.0095, atlas: noAtlas ? 0 : 512, tris: 0.7 }
     : { voxel: 0.0052, atlas: noAtlas ? 0 : 1024, tris: 1 };
   await ready();
-  const ids = names.length ? names : [...ARCHETYPES.filter(a => !a.base).map(a => a.id), ...Object.keys(PROPS)];
+  const ids = names.length ? names : [...ARCHETYPES.map(a => a.id), ...Object.keys(PROPS)];
   const t0 = Date.now();
   for (const id of ids) {
     if (PROPS[id]) await bakeProp(id, PROPS[id]!, q);

@@ -98,6 +98,11 @@ red over a body is the crosshair's word for hostile. Accent `#ff2a22`. `bailiff`
 - The identification sheet: `tools/scripts/bureau-sheet.mjs` (a Bailiff and a heavy either side of each human enemy type at 10, 25 and
   50 m through the game's lens, and 25 m in grey).
 
+### The Elite Troops
+
+Eleven cybernetic bodies for Overtime (`elite_trooper` ... `elite_advisor`, all `onRequest`), with their own builders,
+helmets, weapons, plates and carry poses: `docs/notes/elite-looks.md`.
+
 ### The militia: the human enemies
 
 In Foreclosure the seven human types are Holdfast's ragtag militia (`docs/proposals/mission-2-plan.md`, section 4). The shapes are as they were; only the paint changed. Four materials in `parts/materials.ts`:

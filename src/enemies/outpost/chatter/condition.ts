@@ -166,6 +166,9 @@ export function rowMask(r: ChatterRule): number {
   for (const k in r.criteria) if (r.criteria[k] && CONDITION_FLAGS.has(k)) own |= B[k as SpeakerCondition];
   if (own) return own;
   let m = conceptMask(r.concept);
+  // The Elites keep their manner whatever their bodies are doing: a prisoner still sneers and a hurt Advisor is still cocky. The
+  // garrison's rules below (only a man who is Fine talks big) are not theirs.
+  if (r.faction === 'elite') return m;
   // The bravado tell ("Is that all you got?") is a man whose nerve is going: hurt or broken, never dazed or down. A cornered man
   // (broken by the table) taunting in his stand-off (flight.ts standOff) says these and only these of the taunts.
   const bravado = r.concept === 'taunt' && r.criteria.bravado === true;

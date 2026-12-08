@@ -12,6 +12,8 @@ import {
 } from './sdf';
 import { brute, gunner, gunnerHelmet, riotHelmet, rocketeerHelmet, trooper, trooperHelmet } from './archetypes/soldiers';
 import { mpHelmet } from './archetypes/overtime';
+import { ELITE_HELMETS } from './archetypes/elites';
+import { ELITE_PROPS } from './eliteProps';
 import { husk } from './archetypes/creatures';
 import { buildBloaterCyst, buildButcherHook, CYST_AMBER } from './archetypes/sumpCreaturesA';
 import { buildTitanHoistShackle, buildTitanStumpCables } from './archetypes/sumpCreaturesB';
@@ -601,5 +603,8 @@ export const PROPS: Record<string, PropDef> = {
   huskHeadPartialTop: partialHead('husk', husk, topBlown),
   bruteHeadPartialSide: partialHead('brute', brute, sideBlown),
   bruteHeadPartialTop: partialHead('brute', brute, topBlown),
+  // The Elite Troops (eliteProps.ts, archetypes/elites.ts).
+  ...ELITE_PROPS,
+  ...Object.fromEntries(Object.entries(ELITE_HELMETS).map(([id, [archetype, build]]) => [id, { ...wornOnHead(archetype, build), tris: 3200, atlas: 384 }])),
 };
 

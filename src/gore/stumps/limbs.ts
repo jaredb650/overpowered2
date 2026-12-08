@@ -14,7 +14,6 @@
  */
 import * as THREE from 'three';
 import type { DamageInfo } from '../../core/contracts';
-import { ARCHETYPES } from '../../characters/archetypes';
 import { propLodsMap, registerFarPropGeometry } from '../../characters/Character';
 import { HumanoidBone as B, type RigDef } from '../../characters/rig';
 import { seedOf } from '../torso';
@@ -69,7 +68,7 @@ type FitRows = Readonly<Record<LimbJoint, FitRow>>;
  * The Husk's colours are set by hand from its head stump's (its skin is raw red and pale in patches, and their mean is a
  * pink that is neither). Checked by eye on the Trooper and the Husk; the rest are as measured.
  */
-const MEASURED: Readonly<Record<string, FitRows>> = {
+export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
   husk: { shoulder: [0.056, 0.054, 0x8a1a16, 0x8a1a16], elbow: [0.039, 0.040, 0x8a1a16, 0x8a1a16], wrist: [0.037, 0.037, 0x8a1a16, 0x94887b], hip: [0.080, 0.112, 0x614f42, 0x94887b], knee: [0.052, 0.055, 0x94887b, 0x8a1a16], ankle: [0.032, 0.037, 0x8a1a16, 0x94887b] },
   trooper: { shoulder: [0.081, 0.076, 0x232a34, 0x3a4f61], elbow: [0.050, 0.052, 0x323e4e, 0x415064], wrist: [0.032, 0.030, 0x3a4350, 0x252222], hip: [0.091, 0.117, 0x232a34, 0x303b4b], knee: [0.050, 0.065, 0x333e4f, 0x3f4e61], ankle: [0.047, 0.053, 0x333842, 0x121214] },
   gunner: { shoulder: [0.103, 0.097, 0x403126, 0x36312c], elbow: [0.070, 0.074, 0x45392d, 0x41352b], wrist: [0.048, 0.048, 0x3c332a, 0x262323], hip: [0.108, 0.144, 0x3e3328, 0x45392d], knee: [0.055, 0.068, 0x2b2824, 0x312d28], ankle: [0.061, 0.047, 0x362f2d, 0x463a2e] },
@@ -104,12 +103,18 @@ const MEASURED: Readonly<Record<string, FitRows>> = {
   ot_provost_coat: { shoulder: [0.086, 0.088, 0x4b5563, 0x4b5563], elbow: [0.058, 0.060, 0x4b5563, 0x4b5563], wrist: [0.036, 0.036, 0x4b5563, 0x121418], hip: [0.102, 0.128, 0x4b5563, 0x1d222b], knee: [0.058, 0.070, 0x1d222b, 0x1d222b], ankle: [0.052, 0.058, 0x121418, 0x121418] },
   ot_provost_tunic: { shoulder: [0.082, 0.084, 0x212733, 0x212733], elbow: [0.055, 0.057, 0x212733, 0x212733], wrist: [0.035, 0.035, 0x212733, 0x121418], hip: [0.098, 0.124, 0x212733, 0x181d26], knee: [0.056, 0.068, 0x181d26, 0x181d26], ankle: [0.051, 0.057, 0x121418, 0x121418] },
   ot_mp: { shoulder: [0.099, 0.097, 0x28303c, 0x191e26], elbow: [0.062, 0.060, 0x28303c, 0x28303c], wrist: [0.036, 0.036, 0x28303c, 0x13161c], hip: [0.115, 0.136, 0x191e26, 0x191e26], knee: [0.067, 0.072, 0x28303c, 0x28303c], ankle: [0.050, 0.058, 0x28303c, 0x13161c] },
-};
-
-/** A body that wears another's mesh (`ArchetypeDef.base`) takes its rows. */
-export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
-  ...MEASURED,
-  ...Object.fromEntries(ARCHETYPES.filter(a => a.base && MEASURED[a.base]).map(a => [a.id, MEASURED[a.base!]!])),
+  // The Elite Troops: `__limbstumps.measure` on their bakes.
+  elite_trooper: { shoulder: [0.102, 0.091, 0x262229, 0x191b23], elbow: [0.053, 0.057, 0x340f12, 0x1a1c23], wrist: [0.044, 0.045, 0x1b1d24, 0x18191e], hip: [0.103, 0.122, 0x21242b, 0x151820], knee: [0.059, 0.106, 0x171820, 0x161921], ankle: [0.049, 0.057, 0x18191e, 0x0e0e10] },
+  elite_gunner: { shoulder: [0.117, 0.117, 0x262229, 0x1a1c23], elbow: [0.062, 0.066, 0x431415, 0x32363e], wrist: [0.042, 0.042, 0x1d2128, 0x191a1f], hip: [0.118, 0.137, 0x20232a, 0x161820], knee: [0.070, 0.116, 0x161a22, 0x161920], ankle: [0.050, 0.051, 0x19191e, 0x0e0e11] },
+  elite_smg: { shoulder: [0.083, 0.066, 0x272128, 0x171b22], elbow: [0.047, 0.048, 0x161a22, 0x1a1a21], wrist: [0.047, 0.041, 0x20232b, 0x1b1c22], hip: [0.080, 0.114, 0x22252c, 0x161a22], knee: [0.060, 0.087, 0x201218, 0x221a20], ankle: [0.048, 0.053, 0x16161b, 0x0e0e10] },
+  elite_lmg: { shoulder: [0.111, 0.096, 0x25222a, 0x191b22], elbow: [0.057, 0.064, 0x3c1214, 0x1a1d25], wrist: [0.048, 0.051, 0x1f1f26, 0x1a1b20], hip: [0.109, 0.131, 0x21232a, 0x161820], knee: [0.062, 0.114, 0x161921, 0x171920], ankle: [0.050, 0.050, 0x1a1a1f, 0x0e0e10] },
+  elite_brute: { shoulder: [0.181, 0.167, 0x1f1d23, 0x1d1f27], elbow: [0.096, 0.089, 0x521818, 0x393e45], wrist: [0.090, 0.091, 0x24272f, 0x1a1b20], hip: [0.162, 0.195, 0x282c34, 0x171922], knee: [0.091, 0.147, 0x171820, 0x161920], ankle: [0.092, 0.084, 0x191b20, 0x0f0f11] },
+  elite_rocketeer: { shoulder: [0.108, 0.094, 0x2c2931, 0x1a1c23], elbow: [0.058, 0.060, 0x43191b, 0x21242c], wrist: [0.046, 0.043, 0x1b1e25, 0x191a1f], hip: [0.108, 0.130, 0x20232a, 0x161921], knee: [0.064, 0.110, 0x181820, 0x171a21], ankle: [0.050, 0.053, 0x191a1e, 0x0e0e11] },
+  elite_sniper: { shoulder: [0.093, 0.075, 0x242027, 0x1a1b22], elbow: [0.052, 0.055, 0x161921, 0x191b22], wrist: [0.051, 0.046, 0x23272f, 0x1a1b20], hip: [0.095, 0.122, 0x1f2229, 0x151820], knee: [0.057, 0.097, 0x161922, 0x18181f], ankle: [0.054, 0.053, 0x16161b, 0x0e0e10] },
+  elite_riot: { shoulder: [0.133, 0.133, 0x21232b, 0x1b1c24], elbow: [0.071, 0.074, 0x1e2129, 0x252830], wrist: [0.047, 0.045, 0x1e2028, 0x1a1b20], hip: [0.129, 0.144, 0x20232a, 0x18171f], knee: [0.071, 0.120, 0x17171f, 0x171a21], ankle: [0.050, 0.056, 0x1b1d22, 0x0e0e10] },
+  elite_warden: { shoulder: [0.103, 0.091, 0x2e262d, 0x171b22], elbow: [0.057, 0.062, 0x151920, 0x181b23], wrist: [0.047, 0.046, 0x1e2028, 0x191a20], hip: [0.110, 0.126, 0x20232a, 0x151921], knee: [0.060, 0.108, 0x161a22, 0x171920], ankle: [0.052, 0.058, 0x17181d, 0x0e0e11] },
+  elite_flamer: { shoulder: [0.118, 0.106, 0x27262e, 0x181a22], elbow: [0.073, 0.072, 0x161921, 0x181a22], wrist: [0.043, 0.041, 0x1d2028, 0x1a1b20], hip: [0.124, 0.148, 0x22242b, 0x16171f], knee: [0.075, 0.122, 0x141820, 0x161820], ankle: [0.050, 0.057, 0x191a1e, 0x0e0e10] },
+  elite_advisor: { shoulder: [0.106, 0.106, 0x2d1b21, 0x1a1d24], elbow: [0.054, 0.059, 0x262a33, 0x2a2d35], wrist: [0.045, 0.045, 0x1d2027, 0x191a1f], hip: [0.106, 0.122, 0x2f333b, 0x161921], knee: [0.059, 0.111, 0x161921, 0x1b1e26], ankle: [0.054, 0.060, 0x16161b, 0x0e0e10] },
 };
 
 /** A limb's skin stands this far outside the capsule that hits are tested against. */

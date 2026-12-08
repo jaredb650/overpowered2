@@ -67,8 +67,10 @@ describe('the new rows', () => {
   });
 
   it('a joke is only said by a man who is Fine, and nothing cocky by a hurt or dazed man', () => {
+    // The Elite Troops' rows are not the garrison's: they talk big in any state (chatter/condition.ts, elite.test.ts).
     for (let i = NEW_FROM; i < RULES.length; i++) {
       const r = RULES[i]!;
+      if (r.faction === 'elite') continue;
       const mask = ALLOW[i]!;
       if (r.joke === true || (r.personality === 'wiseguy' && r.joke !== false)) expect(mask, r.id).toBe(BIT.fine);
       if (r.emotion === 'cocky' || r.emotion === 'defiant') expect(mask & (BIT.hurt | BIT.dazed | BIT.down | BIT.dying), r.id).toBe(0);

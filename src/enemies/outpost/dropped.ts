@@ -86,6 +86,17 @@ export class DroppedWeapons {
     d.mesh.position.copy(_p);
     d.mesh.quaternion.copy(_q);
     d.mesh.scale.copy(_s);
+    // Parts that ride on the weapon (a minigun's barrels, a siege shield's wings) go to the floor with it.
+    d.mesh.clear();
+    for (const part of from.children) {
+      if (!part.userData.dropWith || !(part instanceof THREE.Mesh)) continue;
+      const copy = new THREE.Mesh(part.geometry, part.material);
+      copy.position.copy(part.position);
+      copy.quaternion.copy(part.quaternion);
+      copy.scale.copy(part.scale);
+      copy.castShadow = true;
+      d.mesh.add(copy);
+    }
     d.mesh.visible = true;
     d.resting = false;
     d.velocity.set(e.velocity.x * 0.5 + rand(-0.8, 0.8), rand(0.6, 1.6), e.velocity.z * 0.5 + rand(-0.8, 0.8));
