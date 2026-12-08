@@ -30,7 +30,7 @@ const BEARINGS: readonly (readonly number[])[] = [
 ];
 const TRIES = [0, 0.45, -0.45, 0.95, -0.95, 1.6, -1.6] as const;
 /** A low, forward, quiet way of walking. */
-const STALK: PostureShape = { ...postureShape('stand'), drop: 0.13, bend: 0.32, head: -0.06, brace: 0.5 };
+export const STALK: PostureShape = { ...postureShape('stand'), drop: 0.13, bend: 0.32, head: -0.06, brace: 0.5 };
 
 const _goal = new THREE.Vector3();
 const _to = new THREE.Vector3();
@@ -146,7 +146,12 @@ export class Hunt {
       if (now >= c.thinkAt) {
         c.thinkAt = now + HUNT.think;
         this.deal(c, now);
-        this.forEach(c, s => this.decide(s, c, now));
+        // Co-op: each man picks his moves against the player he is on himself, so a kick starts and homes on one man.
+        this.forEach(c, s => {
+          if (s.e.quarry && s.e.quarry !== quarry) o.focus(s.e.quarry);
+          this.decide(s, c, now);
+          if (s.e.quarry && s.e.quarry !== quarry) o.focus(quarry);
+        });
       }
       if (quarry) o.focus(null);
     }

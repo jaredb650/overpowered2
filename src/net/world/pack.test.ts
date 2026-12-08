@@ -11,7 +11,7 @@ describe('WORDS', () => {
       'furrow', 'auger', 'sprig', 'ksplat', 'kg', 'shieldBreak', 'shieldPin', 'shieldMode',
       'projret', 'projok', 'gbang', 'fl',
       // Elite Troops (world/elite.ts).
-      'egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'eflash', 'tag',
+      'egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'eflash', 'tag', 'emove', 'ewipe',
     ]);
   });
 });

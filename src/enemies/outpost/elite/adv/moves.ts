@@ -28,7 +28,7 @@ import type { Cell, Move, MoveKind } from './state';
 /** The visor flare and the thin red lines. */
 const RED = 0xff2414;
 /** The man being patched: down on a knee, gun still up. */
-const PATIENT: PostureShape = { ...postureShape('stand'), drop: 0.23, bend: 0.1, brace: 1, head: -0.04 };
+export const PATIENT: PostureShape = { ...postureShape('stand'), drop: 0.23, bend: 0.1, brace: 1, head: -0.04 };
 /** Metres between their middles while the injector works. */
 const ARMS_LENGTH = 0.72;
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -95,6 +95,25 @@ const onJob = (s: Soldier): boolean => (s.elite?.survival.job ?? 'none') !== 'no
 /** An Advisor's move records are on his soldier. */
 const moveOf = (s: Soldier): Move => s.elite!.advisor.move;
 
+/** The off-hand sidearm of each body that has dived (a co-op guest's copies too: coopMoves.ts). */
+const PISTOLS = new WeakMap<Enemy['char'], Pistol>();
+
+/** The sidearm in his left hand, made on first need and hidden. Null for a body that cannot hold one. */
+export function sidearmOf(ctx: Ctx, char: Enemy['char']): Pistol | null {
+  let p = PISTOLS.get(char);
+  if (!p) {
+    const lib = ctx.characters as unknown as Library;
+    p = lib.handProp?.(char, 'eliteSidearm', 'handL') ?? undefined;
+    if (p) PISTOLS.set(char, p);
+  }
+  return p ?? null;
+}
+
+export function hideSidearm(char: Enemy['char'] | null | undefined): void {
+  const p = char ? PISTOLS.get(char) : undefined;
+  if (p) p.mesh.visible = false;
+}
+
 export interface MoveDeps {
   readonly host: EliteHost;
   readonly path: PathWorld;
@@ -104,8 +123,6 @@ export interface MoveDeps {
 }
 
 export class Moves {
-  /** The off-hand sidearm of each body that has dived. */
-  private readonly pistols = new WeakMap<Enemy['char'], Pistol>();
   private readonly leftOf = new WeakMap<Enemy['char'], MoveOpts>();
 
   readonly cans: Canisters;
@@ -556,7 +573,10 @@ export class Moves {
       if (meleeConnect(e, w, KICK.reach, KICK.arc, KICK.damage, e.id, KICK.push)) {
         m.done = true;
         w.ctx.audio.play('kick_impact', { position: e.center, volume: 1 });
-        _c.copy(w.player.position).sub(e.position).setY(0);
+        // This screen shakes only when its own player is the one by the boot: in co-op the kicked one may be a friend
+        // (their screen shakes from the host's word, coopMoves.ts).
+        const me = w.ctx.coop?.world?.me;
+        _c.copy(me ? me.position : w.player.position).sub(e.position).setY(0);
         if (_c.lengthSq() < 2.6 * 2.6) w.ctx.camera.addTrauma(0.6);
       }
     }
@@ -774,19 +794,12 @@ export class Moves {
   }
 
   private pistolOf(e: Enemy): Pistol | null {
-    let p = this.pistols.get(e.char);
-    if (!p) {
-      const lib = this.w.ctx.characters as unknown as Library;
-      p = lib.handProp?.(e.char, 'eliteSidearm', 'handL') ?? undefined;
-      if (p) this.pistols.set(e.char, p);
-    }
-    return p ?? null;
+    return sidearmOf(this.w.ctx, e.char);
   }
 
   /** Also when the body leaves the field: a pooled body must not keep it showing. */
   hidePistol(e: Enemy): void {
-    const p = e.char ? this.pistols.get(e.char) : undefined;
-    if (p) p.mesh.visible = false;
+    hideSidearm(e.char);
   }
 
   /** A hit on a man in a move: it may put him out of the air or call the kick off. Returns true when it did. */

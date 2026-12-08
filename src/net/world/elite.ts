@@ -7,19 +7,24 @@
  * - `erel`: he starts a reload (or it is called off);
  * - `edes`: a warning begins (who at whom), he turned back, or the player stopped it;
  * - `emercy`: the mercy shot landed;
- * - `efrag`: an Elite picked up a player's frag: it is gone from every screen.
+ * - `efrag`: an Elite picked up a player's frag: it is gone from every screen;
+ * - `emove`: an Advisor starts, ends or lands (or misses) a move;
+ * - `ewipe`: a whole Advisor team is dead (the banner).
  * Guest to host:
  * - `eflash`: my flash shell went off here (it counts against their shutters and stops an execution).
  *
- * The game side (what is read off a man, and how a copy shows it) is enemies/outpost/elite/coop.ts and coopPuppet.ts.
+ * The game side (what is read off a man, and how a copy shows it) is enemies/outpost/elite/coop.ts, coopPuppet.ts and
+ * coopMoves.ts.
  */
 import * as THREE from 'three';
 import { HumanoidBone as B } from '../../characters/rig';
 import type { Enemy } from '../../enemies/Enemy';
 import type { Outpost } from '../../enemies/outpost';
 import type { Soldier } from '../../enemies/outpost/soldier';
-import { applyGear, eachPose, POSES, readGear, type PoseName, type PoseView } from '../../enemies/outpost/elite/coop';
+import { applyGear, eachPose, freshMove, HELD, MOVE_KINDS, POSES, readGear, readMove, type MoveView, type PoseName, type PoseView } from '../../enemies/outpost/elite/coop';
+import { EliteMoves } from '../../enemies/outpost/elite/coopMoves';
 import { ElitePuppets, guestShots } from '../../enemies/outpost/elite/coopPuppet';
+import { WIPE, WIPE_BANNER } from '../../enemies/outpost/elite/adv/wipe';
 import { reloadElite } from '../../enemies/outpost/elite/dress';
 import { isEliteId } from '../../enemies/outpost/elite/plan';
 import { mercyBlood } from '../../enemies/outpost/elite/survivalFx';
@@ -44,6 +49,13 @@ export type EliteEvent =
   | { t: 'emercy'; uid: number; o: number }
   /** The frag numbered `tag` by the player in `slot` was taken. */
   | { t: 'efrag'; slot: number; tag: number }
+  /**
+   * An Advisor's move (`k` indexes `MOVE_KINDS`, 0 is over): `s` seconds into it, `m` mirrored, `to` the canister's spot,
+   * `h` and `l` the vaulting hand's place and the cover's height, `f` a leap's flight, `o` the patient, `w` a kick that
+   * missed, `x` one that landed.
+   */
+  | { t: 'emove'; uid: number; k: number; s: number; ht: number; m?: 1; to?: Vec; h?: Vec; l?: number; f?: number; o?: number; w?: 1; x?: 1 }
+  | { t: 'ewipe' }
   /** Guest to host: my flash shell burst at `at`. */
   | { t: 'eflash'; at: Vec };
 
@@ -61,15 +73,24 @@ const span = (n: unknown, lo: number, hi: number): n is number => typeof n === '
 const round = (n: number): number => Math.round(n * 100) / 100;
 
 interface Sent { p: PoseName; other: number; start: number }
+interface SentMove { start: number; whiff: boolean; hit: boolean; event: Extract<EliteEvent, { t: 'emove' }> }
 interface Lobbyist { id: string; host: boolean; away?: boolean; slot: number }
 
 const _head = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _at = new THREE.Vector3();
+const _move = freshMove();
+const pack = (v: THREE.Vector3): Vec => [round(v.x), round(v.y), round(v.z)];
 
 export class EliteNet implements WorldModule {
-  /** Guest: the copies' motions. */
+  /** Guest: the copies' motions, and the Advisors' moves. */
   readonly puppets: ElitePuppets;
+  readonly moves: EliteMoves;
+  /** Host: the move each Advisor was last said to be in. */
+  private readonly sentMoves = new Map<number, SentMove>();
+  private readonly seenMoves = new Set<number>();
+  /** Guest: seconds until the wipe's banner, or -1. */
+  private bannerIn = -1;
   /** For the proofs: events sent (a host) and taken (a guest), by type. */
   readonly counts: Record<string, number> = {};
 
@@ -86,7 +107,14 @@ export class EliteNet implements WorldModule {
   private readonly clock = new HostTime();
 
   constructor(private readonly w: WorldContext, private readonly replicas: Replicas, private readonly credit: Pick<Credit, 'as'>) {
-    this.puppets = new ElitePuppets(w.ctx, id => this.replicas.enemy(id));
+    this.moves = new EliteMoves(w.ctx, {
+      chest: (id, out) => this.lookedAt(id, out, 1),
+      enemy: id => this.replicas.enemy(id),
+      glint: (at, color, size, seconds, follow) => this.w.manager.aiWorld?.telegraphs.glint(at, color, size, seconds, follow),
+    });
+    this.puppets = new ElitePuppets(w.ctx, id => this.replicas.enemy(id), (id, out) => this.lookedAt(id, out, 1.6), id => this.moves.busy(id));
+    w.router.guest('emove', (value, _from, now) => this.moveIn(value, now));
+    w.router.guest('ewipe', () => { this.took('ewipe'); this.bannerIn = WIPE.banner; });
     w.router.guest('egear', value => this.gearIn(value));
     w.router.guest('epose', (value, _from, now) => this.poseIn(value, now));
     w.router.guest('erel', value => this.reloadIn(value));
@@ -101,6 +129,7 @@ export class EliteNet implements WorldModule {
         this.say({ t: 'edes', uid: news.enemy.uid, o: news.target.uid, k: news.what });
       });
       w.listen('elite:mercy', m => { if (w.ready) this.say({ t: 'emercy', uid: m.enemy.uid, o: m.target.uid }); });
+      w.listen('elite:teamWiped', t => { if (w.ready && t.team === 'advisors') this.say({ t: 'ewipe' }); });
     } else {
       w.listen('weapon:flash', f => { if (w.ready) this.say({ t: 'eflash', at: [round(f.position.x), round(f.position.y), round(f.position.z)] }); });
     }
@@ -123,7 +152,9 @@ export class EliteNet implements WorldModule {
     if (!this.w.hosting || !this.w.ready) return;
     const outpost = this.outpost;
     if (!outpost?.elite) return;
+    // Poses first: a swagger ends before the move that took its place begins.
     this.sendPoses(outpost);
+    this.sendMoves(outpost);
     this.sendReloads(outpost);
     if (now >= this.gearAt) {
       this.gearAt = now + GEAR_EVERY;
@@ -140,8 +171,8 @@ export class EliteNet implements WorldModule {
       this.seenPoses.add(id);
       const start = now - view.t;
       const sent = this.poses.get(id);
-      // The same motion about the same man, begun at the same moment: said already.
-      if (sent && sent.p === view.p && sent.other === view.other && Math.abs(sent.start - start) < 0.25) return;
+      // The same motion about the same man, begun at the same moment (or one with no moment): said already.
+      if (sent && sent.p === view.p && sent.other === view.other && (HELD.has(view.p) || Math.abs(sent.start - start) < 0.25)) return;
       if (!sent && this.poses.size >= MOST) return;
       this.poses.set(id, { p: view.p, other: view.other, start });
       this.say({ t: 'epose', uid: id, p: POSES.indexOf(view.p), s: round(view.t), ...(view.other ? { o: view.other } : {}), ht: hostStamp() });
@@ -151,6 +182,40 @@ export class EliteNet implements WorldModule {
       this.poses.delete(id);
       this.say({ t: 'epose', uid: id, p: 0, s: 0, ht: hostStamp() });
     }
+  }
+
+  private sendMoves(outpost: Outpost): void {
+    const now = outpost.elite.w.now;
+    const list = outpost.elite.soldiers;
+    this.seenMoves.clear();
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      if (!readMove(s, _move)) continue;
+      const id = s.e.uid;
+      this.seenMoves.add(id);
+      const start = now - _move.t;
+      const sent = this.sentMoves.get(id);
+      const same = !!sent && sent.event.k === MOVE_KINDS.indexOf(_move.k) && Math.abs(sent.start - start) < 0.25;
+      if (same && sent.whiff === _move.whiff && sent.hit === _move.hit) continue;
+      if (!sent && this.sentMoves.size >= MOST) continue;
+      const event = this.moveEvent(id, _move);
+      this.sentMoves.set(id, { start: same ? sent.start : start, whiff: _move.whiff, hit: _move.hit, event });
+      this.say(event);
+    }
+    for (const id of this.sentMoves.keys()) {
+      if (this.seenMoves.has(id)) continue;
+      this.sentMoves.delete(id);
+      this.say({ t: 'emove', uid: id, k: 0, s: 0, ht: hostStamp() });
+    }
+  }
+
+  private moveEvent(id: number, v: MoveView): Extract<EliteEvent, { t: 'emove' }> {
+    return {
+      t: 'emove', uid: id, k: MOVE_KINDS.indexOf(v.k), s: round(v.t), ht: hostStamp(), ...(v.mirror ? { m: 1 as const } : {}),
+      ...(v.k === 'smoke' ? { to: pack(v.to) } : {}), ...(v.k === 'vault' ? { h: pack(v.hand), l: round(v.lift) } : {}),
+      ...(v.k === 'leap' ? { f: round(v.flight) } : {}), ...(v.other ? { o: v.other } : {}),
+      ...(v.whiff ? { w: 1 as const } : {}), ...(v.hit ? { x: 1 as const } : {}),
+    };
   }
 
   private sendReloads(outpost: Outpost): void {
@@ -200,7 +265,8 @@ export class EliteNet implements WorldModule {
   private watchDowns(outpost: Outpost): void {
     for (const player of this.w.session.lobby.players as readonly Lobbyist[]) {
       if (player.host) continue;
-      const down = !!this.w.team?.life?.(player.id)?.down;
+      // Read, never `life()`: that makes a record, and a record for a player not yet in counts as someone still standing.
+      const down = !!this.w.team?.lives.get(player.id)?.down;
       if (down && this.downs.get(player.id) === false) {
         const body = this.w.session.remotes.get(player.id)?.char.root.position;
         if (body) outpost.elite.playerDown(body);
@@ -252,6 +318,7 @@ export class EliteNet implements WorldModule {
     for (const [man, sent] of this.poses) {
       this.say({ t: 'epose', uid: man, p: POSES.indexOf(sent.p), s: round(Math.max(0, now - sent.start)), ...(sent.other ? { o: sent.other } : {}), ht: hostStamp() }, id);
     }
+    for (const sent of this.sentMoves.values()) this.say({ ...sent.event, s: round(Math.max(0, now - sent.start)), ht: hostStamp() }, id);
   }
 
   forgetPeer(id: string): void {
@@ -267,6 +334,56 @@ export class EliteNet implements WorldModule {
   /** Guest, each frame after the copies are posed. */
   animate(dt: number): void {
     this.puppets.tick(dt);
+    this.moves.tick(dt);
+    if (this.bannerIn >= 0) {
+      this.bannerIn -= dt;
+      if (this.bannerIn < 0) this.w.ctx.hud.banner?.(...WIPE_BANNER);
+    }
+  }
+
+  /** Where the player a copy is after stands on this screen, `up` metres over their feet. False for no copy. */
+  private lookedAt(id: number, out: THREE.Vector3, up: number): boolean {
+    const replica = this.replicas.map.get(id);
+    if (!replica) return false;
+    const { lobby, remotes } = this.w.session;
+    const slot = replica.to.target;
+    let at = this.w.ctx.player.position;
+    if (slot !== lobby.me?.slot) {
+      for (const remote of remotes.values()) if (remote.player.slot === slot) at = remote.char.root.position;
+    }
+    out.copy(at);
+    out.y += up;
+    return true;
+  }
+
+  private moveIn(value: Extract<EliteEvent, { t: 'emove' }>, now: number): void {
+    if (!uid(value.uid) || !Number.isInteger(value.k) || value.k < 0 || value.k >= MOVE_KINDS.length || !span(value.s, 0, 10)) return;
+    if (value.to !== undefined && !validVec(value.to)) return;
+    if (value.h !== undefined && !validVec(value.h)) return;
+    if (value.l !== undefined && !span(value.l, 0, 3)) return;
+    if (value.f !== undefined && !span(value.f, 0, 3)) return;
+    if (value.k === 0) {
+      this.took('emove');
+      this.moves.end(value.uid);
+      return;
+    }
+    const late = this.clock.late(value.ht, now);
+    this.replicas.whenSeen(value.uid, enemy => {
+      if (enemy.id !== 'elite_advisor') return;
+      this.took('emove');
+      const view = freshMove();
+      view.k = MOVE_KINDS[value.k]!;
+      view.t = value.s + late;
+      view.mirror = value.m === 1;
+      if (value.to) view.to.fromArray(value.to);
+      if (value.h) view.hand.fromArray(value.h);
+      view.lift = value.l ?? 0;
+      view.flight = value.f ?? 0;
+      view.other = uid(value.o) ? value.o : 0;
+      view.whiff = value.w === 1;
+      view.hit = value.x === 1;
+      this.moves.set(enemy, view);
+    });
   }
 
   /** Guest: whether a copy's posture is ours (replicas.ts asks as it poses each). */
@@ -368,7 +485,10 @@ export class EliteNet implements WorldModule {
   }
 
   dispose(): void {
+    this.moves.dispose();
     this.puppets.dispose();
+    this.sentMoves.clear();
+    this.bannerIn = -1;
     this.poses.clear();
     this.reloads.clear();
     this.gear.clear();
@@ -379,5 +499,5 @@ export class EliteNet implements WorldModule {
 
 /** For a peer that is behind: which of these may be left out (net/pressure.ts). A fact never is. */
 export const ELITE_WIRE: import('../pressure').WireClasses<EliteEvent> = {
-  egear: 'fact', epose: 'fact', erel: 'cosmetic', edes: 'fact', emercy: 'cosmetic', efrag: 'fact', eflash: 'fact',
+  egear: 'fact', epose: 'fact', erel: 'cosmetic', edes: 'fact', emercy: 'cosmetic', efrag: 'fact', eflash: 'fact', emove: 'fact', ewipe: 'fact',
 };

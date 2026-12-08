@@ -76,9 +76,8 @@ Tests: `src/enemies/outpost/elite/advisors.test.ts`.
 
 ## Known weak spots
 
-- **Co-op is not part of this side:** nothing here sends the moves, the dive's rounds or the canister to guests.
-  `elite:advisorMove` carries the kind and side for the co-op side. Once that side's Advisor work is in, its note is the
-  word on what guests see.
+- **Co-op** is the co-op side's (`docs/notes/elite-coop.md`): guests see the moves, swagger, stalk, patient and wipe. It
+  reads `Soldier.elite.advisor` on the host each frame; `elite:advisorMove` is not what carries it.
 - Walking men, ordinary Elites too, sometimes stand 5 to 15 cm inside a wall face. It is the stock walk: the hunt probe
   traces the frame it happens and none has come from a move.
 - A move does not blend with the gore "on his muscles" body: he is taken back from it for the length of the move.

@@ -9,7 +9,12 @@ import * as THREE from 'three';
 import { HumanoidBone as B } from '../../../characters/rig';
 import type { Ctx } from '../../../core/contracts';
 import type { Enemy } from '../../Enemy';
-import { POSES, type PoseName } from './coop';
+import type { MoveClip, MoveOpts } from '../../../characters/animation/moveClip';
+import { soldierOf } from '../soldier';
+import { SWAGGER_CLIP } from './adv/clips';
+import { STALK } from './adv/hunt';
+import { PATIENT } from './adv/moves';
+import { HELD, POSES, type PoseName } from './coop';
 import { dragScrape, foamAim, foamCloud, foamHiss, kitClunk, rollPuff, rollThud, tourniquetHiss, treatHiss } from './survivalFx';
 import { holdNozzle, stowNozzle } from './survivalKit';
 import { FOAM, RESCUE, ROLL } from './survivalPlan';
@@ -40,16 +45,26 @@ interface Puppet {
 }
 
 /** Motions that pose his body, as against `treat` (his snapshot posture) and `none`. */
-const POSED: ReadonlySet<PoseName> = new Set(['roll', 'still', 'spray', 'screen', 'drag', 'mercy', 'warn', 'point', 'kit', 'tourniquet', 'cringe']);
+const POSED: ReadonlySet<PoseName> = new Set(['roll', 'still', 'spray', 'screen', 'drag', 'mercy', 'warn', 'point', 'kit', 'tourniquet', 'cringe', 'stalk', 'patient']);
 /** Motions where the always-on muscles must leave his legs to the animation (survivalCore.ts `POSED`). */
 const SCRIPTED: ReadonlySet<PoseName> = new Set(['roll', 'still', 'spray', 'screen', 'drag', 'kit', 'tourniquet']);
+
+const script = (e: Enemy, shape: typeof STALK, rate: number): void => {
+  (e.char.anim as unknown as { scriptPosture?(shape: typeof STALK, rate?: number): void }).scriptPosture?.(shape, rate);
+};
 
 export class ElitePuppets {
   private readonly map = new Map<number, Puppet>();
   /** For the proofs: motions begun, by name. */
   readonly seen: Partial<Record<PoseName, number>> = {};
+  /** An Advisor's swagger looks at the player he is after: this copy's target for it. */
+  private readonly swaggers = new WeakMap<object, MoveOpts & { target: THREE.Vector3 }>();
 
-  constructor(private readonly ctx: Ctx, private readonly find: (uid: number) => Enemy | undefined) {}
+  constructor(
+    private readonly ctx: Ctx, private readonly find: (uid: number) => Enemy | undefined,
+    private readonly eyes: (uid: number, out: THREE.Vector3) => boolean = () => false,
+    private readonly moving: (uid: number) => boolean = () => false,
+  ) {}
 
   /** What `uid` is in now, for the proofs. */
   current(uid: number): PoseName {
@@ -63,7 +78,8 @@ export class ElitePuppets {
   /** The host's word: this copy is `seconds` into motion `p` (about `other`). */
   set(enemy: Enemy, p: PoseName, seconds: number, other: number): void {
     const old = this.map.get(enemy.uid);
-    if (old && old.p === p && old.other === other && Math.abs(old.t - seconds) < 0.4) return;
+    // Said again (a catch-up, a late word): the motion running stays as it is.
+    if (old && old.p === p && old.other === other && (HELD.has(p) || Math.abs(old.t - seconds) < 0.4)) return;
     if (old) this.end(old);
     if (p === 'none' || !POSES.includes(p) || !enemy.alive) return;
     if (this.map.size >= MOST) return;
@@ -85,6 +101,13 @@ export class ElitePuppets {
       body.stuntAt = this.ctx.time.elapsed - puppet.t;
     }
     if (p === 'cringe') cringePose(enemy, true);
+    if (p === 'swagger' && !this.moving(enemy.uid)) {
+      let opts = this.swaggers.get(enemy.char);
+      if (!opts) this.swaggers.set(enemy.char, opts = { target: new THREE.Vector3(), gaitSway: 0.035 });
+      this.eyes(enemy.uid, opts.target);
+      (enemy.char.anim as unknown as { playMove?(clip: MoveClip, opts?: MoveOpts): void }).playMove?.(SWAGGER_CLIP, opts);
+    }
+    this.gait(enemy, p);
     // Told late, or joined late: effects whose moment is well past are not played.
     if (puppet.t > 0.3) puppet.done = this.past(puppet);
   }
@@ -106,6 +129,8 @@ export class ElitePuppets {
       case 'kit': kitPose(enemy); break;
       case 'tourniquet': tourniquetPose(enemy); break;
       case 'cringe': cringePose(enemy, true); break;
+      case 'stalk': script(enemy, STALK, 7); break;
+      case 'patient': script(enemy, PATIENT, 10); break;
       default: return false;
     }
     return true;
@@ -115,11 +140,15 @@ export class ElitePuppets {
   tick(dt: number): void {
     for (const u of this.map.values()) {
       const e = u.enemy;
-      if (!e.alive || e.uid !== u.uid || u.t > STALE) {
+      if (!e.alive || e.uid !== u.uid || (u.t > STALE && !HELD.has(u.p))) {
         this.end(u);
         continue;
       }
       u.t += dt;
+      if (u.p === 'swagger') {
+        const opts = this.swaggers.get(e.char);
+        if (opts) this.eyes(u.uid, opts.target);
+      }
       this.effects(u);
     }
   }
@@ -189,6 +218,12 @@ export class ElitePuppets {
     }
   }
 
+  /** His footfalls are as soft as the host's: the way he walks is on his copy's soldier too (adv/hunt.ts). */
+  private gait(e: Enemy, p: PoseName): void {
+    const adv = soldierOf(e)?.elite?.advisor;
+    if (adv) adv.gait = p === 'swagger' ? 'swagger' : p === 'stalk' ? 'stalk' : 'run';
+  }
+
   private end(u: Puppet): void {
     this.map.delete(u.uid);
     const e = u.enemy;
@@ -196,7 +231,10 @@ export class ElitePuppets {
     if (e.uid !== u.uid || !e.char) return;
     endStunt(e);
     stowNozzle(e.char);
-    if (e.eliteBody) e.eliteBody.scripted = false;
+    if (e.eliteBody && !this.moving(u.uid)) e.eliteBody.scripted = false;
+    // A move that has taken him over keeps the body: only a swagger left running is put away.
+    if (u.p === 'swagger' && !this.moving(u.uid)) (e.char.anim as unknown as { endMove?(seconds?: number): void }).endMove?.(0.14);
+    this.gait(e, 'none');
     if (e.alive && POSED.has(u.p)) standPose(e);
   }
 
