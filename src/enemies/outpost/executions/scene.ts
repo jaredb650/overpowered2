@@ -20,7 +20,7 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
-  | 'katanaFace'
+  | 'katanaFace' | 'katanaBisect'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand' | 'faceDent'
   // Rear knife takedowns: offered from behind with any weapon in hand.
@@ -33,12 +33,12 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
-  'katanaFace',
+  'katanaFace', 'katanaBisect',
   'boneSpear', 'spearHand', 'faceDent',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
-/** The katana's nine, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 16);
+/** The katana's ten, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 17);
 /** The rear knife takedowns, in the registry's order. */
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
@@ -170,6 +170,11 @@ export interface KillSpec {
    */
   hinge?: true | { at?: VictimPoint; angle?: number; spin?: number };
   reveal?: boolean;
+  /**
+   * With `slice`: cut but held whole where he stood (gore/cleave.ts) until the scene opens him and lets him go
+   * (`katanaBisect`). Work it out ahead with `api.precut(planes, { cleave: true })`.
+   */
+  cleave?: boolean;
   /**
    * With `more`: the pieces held as the katana multi-slash holds them (`DamageInfo.sliceOpts.spray`): a seam on every line,
    * the lines spraying `step` s apart from `lead` s before they part at `hold`, highest first, with the slice spray's hiss;
@@ -329,7 +334,7 @@ export interface SceneApi {
    * The cut worked out ahead, while he is still drawn whole. E3. For a peel, pass the kill's `hinge` and `reveal` too (the
    * same as its `KillSpec`), and only the kill's own plane.
    */
-  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean }): void;
+  precut(planes: readonly SlicePlane[], peel?: { hinge?: KillSpec['hinge']; reveal?: boolean; spray?: boolean; cleave?: boolean }): void;
   /** A long opening from one point to another, guts out, the body in one piece. E3. */
   tear(from: VictimPoint, to: VictimPoint): void;
   /**

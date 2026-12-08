@@ -3874,3 +3874,20 @@ Restores directional spiky splatter for every violent impact, eliminates standal
 `Gore.severHanging(char, damage, intact)`: `sever` of the head, then a ball joint to the trunk on the side toward `intact`,
 with a drive that lays the head onto that shoulder (numbers in `HangTuning`; at most 4 at once). Freezes and wakes with its
 body. Used by the katana's face thrust (`docs/notes/executions.md`). Single player only: nothing is sent in co-op.
+
+## The cleave: cut down the middle and held whole (`sliceOpts.cleave`, `gore/cleave.ts`, 2026-12-08)
+
+Single player only; `katanaBisect` is its one user (docs/notes/executions.md has the staging). A one-plane cut with
+`sliceOpts.cleave` (`SliceField.cutCleave`) makes two halves, **one piece a side whatever islands it holds**, with his real
+insides, **pinned exactly where he stood** until `Gore.partCleave`. Nothing bleeds and no seam is drawn until then.
+`Gore.cleaveHold()` hands the scene a `CleaveHold`: `open({ depth, slit, top, yaw })` moves the vertices of both halves,
+their insides and their split plates (nothing under `depth` moves), `quiver(t, amount)` shivers them, `group` is what they
+hang in (the arms' occluder). `part()` bakes the ragdoll handoff from the shape they have then, tips each outward about its
+foot (`CleaveTuning.spin`, `push`) and puts the handoff back to 0.46 s; `Gore.partCleave` also runs the peel's `revealCut`.
+
+`SliceField.precut` with `{ cleave: true }` works it out ahead (`CleaveBuild`: bake with skin weights, skin cut, insides),
+then splits the plates and helmet the plane crosses (`splitGeometry`: clipped triangles, an inner face for a one-sided
+shell) and compiles what the halves will draw with, in the world pass and the occluder pass. No cut of any other kind goes
+through this code. With the energy blade the halves start to burn away when they are let go, not before.
+
+Tests: `gore/cleave.test.ts` (real Rapier, a skinned capsule man).
