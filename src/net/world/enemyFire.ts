@@ -145,7 +145,10 @@ export class EnemyFire {
       if (!grant || grant.from !== from) return;
       this.granted.delete(value.id);
       this.seen.guestBangs++;
-      w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: grant.thrower, returned: true });
+      // As that guest's doing: what the bang stops (an Elite's execution) pays them.
+      const before = w.ctx.coop?.world?.creditAs?.(from) ?? null;
+      try { w.ctx.events.emit('flashbang:bang', { position: this.c.fromArray(value.at), by: grant.thrower, returned: true }); }
+      finally { w.ctx.coop?.world?.creditAs?.(before); }
     });
     w.router.guest('efx', value => this.fxIn(value));
   }

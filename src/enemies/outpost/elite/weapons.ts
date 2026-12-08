@@ -43,9 +43,15 @@ function errorOf(e: Enemy): THREE.Vector3 {
   return v;
 }
 
+/**
+ * The soldier whose senses his aim goes by. A co-op guest's copy has a soldier but no senses (what he sees and aims at are
+ * the host's): it aims at the player the host named, as a body with no soldier does.
+ */
+const aimerOf = (e: Enemy, w: AiWorld): Soldier | undefined => (w.cosmetic ? undefined : soldierOf(e));
+
 /** Where he wants his rounds to go, before his error. `_muzzle` must be set. */
 function wanted(e: Enemy, w: AiWorld, speed: number, out: THREE.Vector3): THREE.Vector3 {
-  const s = soldierOf(e);
+  const s = aimerOf(e, w);
   if (!s) return interceptPoint(w, { velocity: w.player.velocity } as never, _muzzle, speed, ELITE_RANK.lead, out);
   if (atFoe(s)) return out.copy(s.foe!.center);
   if (s.sees) return interceptPoint(w, s.squad.outpost.track, _muzzle, speed, s.rankDef.lead, out);
@@ -54,7 +60,8 @@ function wanted(e: Enemy, w: AiWorld, speed: number, out: THREE.Vector3): THREE.
 
 function pickError(e: Enemy, w: AiWorld, speed: number, gun: number): void {
   const err = errorOf(e).set(0, 0, 0);
-  if (gun <= 0) return;
+  // A guest's copy takes the host's line (each shot brings it): no error of its own.
+  if (gun <= 0 || w.cosmetic) return;
   const s = soldierOf(e);
   wanted(e, w, speed, _target);
   const range = Math.max(_muzzle.distanceTo(_target), 1);
@@ -384,7 +391,7 @@ const marksman: AttackDef = {
     e.attackLoop = w.ctx.audio.startLoop('sniper_laser_loop', { position: e.center });
   },
   windupTick(e, w, dt) {
-    const s = soldierOf(e);
+    const s = aimerOf(e, w);
     const left = e.attackWindup - e.attackClock;
     muzzleOf(e, _muzzle);
     if (left > G.marksman.lock) {
@@ -419,7 +426,7 @@ const marksman: AttackDef = {
 const FLAME_BASE = flamer({ name: 'eliteFlame', range: [0.5, G.flamer.reach], damage: G.flamer.damage, duration: G.flamer.duration, windup: G.flamer.windup, cooldown: G.flamer.cooldown });
 
 function flameAt(e: Enemy, w: AiWorld, out: THREE.Vector3): THREE.Vector3 {
-  const s = soldierOf(e);
+  const s = aimerOf(e, w);
   if (s && atFoe(s)) return out.copy(s.foe!.center);
   if (s && !s.sees) return out.copy(s.aim);
   return out.copy(w.player.chest);

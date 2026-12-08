@@ -1843,6 +1843,11 @@ export class Combat implements CombatSystem {
     return this.projectiles.takePlayerGrenade(at, reach);
   }
 
+  /** Co-op: a frag the host says an enemy has picked up (net/world/elite.ts `efrag`). */
+  dropGrenade(tag: number, own: boolean): boolean {
+    return this.projectiles.dropGrenade(tag, own);
+  }
+
   throwBackGrenade(
     eye: THREE.Vector3,
     forward: THREE.Vector3,

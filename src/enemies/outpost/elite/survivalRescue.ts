@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import type { Soldier } from '../soldier';
 import type { EliteSoldier, EliteTeam } from './module';
 import { able, RANK, stateOf, type Core } from './survivalCore';
+import { dragScrape, kitClunk, tourniquetHiss, treatHiss } from './survivalFx';
 import { wearPack } from './survivalKit';
 import { FOAM, RESCUE as R } from './survivalPlan';
 import { dragPose, kitPose, screenPose, tourniquetPose, treatPose } from './survivalStunts';
@@ -124,6 +125,15 @@ export class Rescues {
     for (const l of this.lanes) l.until = -1;
     for (const k of this.kits) k.on = false;
     this.lookAt = 0;
+  }
+
+  /** What this man is doing in a rescue now (co-op tells a guest's copy of him), with when it started; null for none. */
+  phaseOf(s: Soldier): { phase: Phase; since: number; casualty: EliteSoldier } | null {
+    for (let i = 0; i < this.pool.length; i++) {
+      const r = this.pool[i]!;
+      if (r.on && r.dragger === s && r.casualty) return { phase: r.phase, since: r.since, casualty: r.casualty };
+    }
+    return null;
   }
 
   /** The rescues under way (tests and probes). */
@@ -514,7 +524,7 @@ export class Rescues {
     body.moveTarget.copy(body.position);
     if (now >= r.dragAt) {
       r.dragAt = now + 0.85;
-      this.core.w.ctx.audio.play('body_drag', { position: body.position, volume: 0.9 });
+      dragScrape(this.core.w.ctx, body.position);
     }
     let stuck = false;
     if (now >= r.wasAt) {
@@ -527,8 +537,7 @@ export class Rescues {
       r.since = now;
       d.aidStage = 'treat';
       this.core.halt(e);
-      this.core.w.ctx.audio.play('steam_burst', { position: body.center, volume: 0.25, pitch: 2.2 });
-      this.core.w.ctx.render?.lights?.flash(body.center, 0xff2a18, 2.5, 2.5, 0.35);
+      treatHiss(this.core.w.ctx, body.center);
       this.emit(r, 'treat');
     }
   }
@@ -572,8 +581,7 @@ export class Rescues {
     this.core.halt(e);
     if (now - st.jobAt < R.tourniquet) return;
     c.injuries.bleedsOutAt += R.tourniquetBuys;
-    this.core.w.ctx.audio.play('steam_burst', { position: e.center, volume: 0.2, pitch: 2.6 });
-    this.core.w.ctx.render?.lights?.flash(e.center, 0xff2a18, 1.8, 2, 0.3);
+    tourniquetHiss(this.core.w.ctx, e.center);
     this.core.w.ctx.events.emit('elite:rescue', { enemy: e, what: 'tourniquet', by: null });
     this.core.end(c);
   }
@@ -641,7 +649,7 @@ export class Rescues {
     k.on = false;
     this.give(s);
     this.core.say(s, 'rescueGo');
-    this.core.w.ctx.audio.play('reload_mag_in', { position: s.e.center, volume: 0.7, pitch: 0.7 });
+    kitClunk(this.core.w.ctx, s.e.center);
     this.core.w.ctx.events.emit('elite:rescue', { enemy: s.e, what: 'kit', by: s.e });
     this.core.end(s);
   }

@@ -13,6 +13,7 @@ import { HumanoidBone as H, type GoreRegion, type RigDef } from '../rig';
 import type { ArchetypeDef } from '../archetypes';
 import { GetUpPose, sampleGetUp, type GetUpKind } from './getUp';
 import { Limb } from './ik';
+import { MovePlayer, type MoveBody, type MoveClip, type MoveOpts } from './moveClip';
 import { BREATH_BEND, Postures, type PostureName, type PostureShape } from './postures';
 import { newSelfPose, selfPose, type SelfPose } from './selfShot';
 import { HitSpring, Spring3 } from './springs';
@@ -378,6 +379,8 @@ function keep(on: Record<string, unknown>, depth: number, out: Kept[], seen: Set
   seen.add(on);
   for (const key of Object.keys(on)) {
     const value = on[key];
+    // The move player keeps its own (`MovePlayer.hold`), and the view it is lent has nothing of its own to keep.
+    if (key === 'mover' || key === 'moveView') continue;
     if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string' || value === null) out.push({ on, key, value });
     else if (value instanceof THREE.Vector3 || value instanceof THREE.Quaternion || value instanceof THREE.Vector2) out.push({ on, key, value: value.clone() });
     else if (depth > 0 && typeof value === 'object' && !(value instanceof THREE.Object3D) && !(value instanceof Limb) && !(value instanceof Sway) && !ArrayBuffer.isView(value) && !(value instanceof Map) && !(value instanceof Set)) {
@@ -618,6 +621,9 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** A shield turned edge-on (radians about Y), and where it is heading: through a tight door. */
   private cant = 0;
   private cantTo = 0;
+  /** A keyed full-body move over the pose (moveClip.ts): made the first time one is played. */
+  private mover: MovePlayer | null = null;
+  private moveView: MoveBody | null = null;
   /** Called once a real update with its dt: an Elite's body watches its soldier here (enemies/outpost/elite/dress.ts). */
   onTick: ((dt: number) => void) | null = null;
   /** Seconds the riot shield is kicked wide open, and its smoothed 0..1 pose weight. */
@@ -745,6 +751,45 @@ export class HumanoidAnimator implements CharacterAnimation {
   /** Turns a carried shield edge-on by `radians` about the upright, eased. 0 squares it up again. */
   setShieldCant(radians: number): void {
     this.cantTo = radians;
+  }
+
+  /** Plays a keyed full-body move over everything else (moveClip.ts), easing in from the pose he is in. */
+  playMove(clip: MoveClip, opts?: MoveOpts): void {
+    (this.mover ??= new MovePlayer()).start(clip, opts);
+  }
+
+  /** Eases the move out, over the clip's own time unless told. */
+  endMove(seconds?: number): void {
+    this.mover?.stop(seconds);
+  }
+
+  /** Sets how far into the move he is: the AI's clock is the truth. */
+  syncMove(t: number): void {
+    if (this.mover?.clip) this.mover.t = t;
+  }
+
+  get move(): MovePlayer | null {
+    return this.mover?.clip ? this.mover : null;
+  }
+
+  private applyMove(dt: number): void {
+    const mover = this.mover!;
+    if (!this.moveView) {
+      const self = this;
+      this.moveView = {
+        bones: this.bones, root: this.root, height: this.L, feet: this.feet, hands: this.hands,
+        get grip() { return self.grip; },
+        get phase() { return self.phase; },
+        get moving() { return self.moveBlend; },
+        hidden: this.hidden,
+        floorAt: (x, y, z) => self.groundHeight(x, y, z),
+      };
+    }
+    mover.apply(this.moveView, dt);
+    // A hit still shows on a body that is flying: the trunk and head take the same springs over the move's pose.
+    const ht = this.hitTrunk, hh = this.hitHead;
+    this.bones[H.chest]!.quaternion.multiply(qEuler(qA, ht.x * 0.8, ht.y * 0.8, ht.z * 0.8));
+    this.bones[H.head]!.quaternion.multiply(qEuler(qA, hh.x * 0.6, hh.y * 0.6, hh.z * 0.6));
   }
 
   /** See postures.ts. */
@@ -1194,6 +1239,7 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (this.reloadProp) this.reloadProp.visible = false;
     this.cant = this.cantTo = 0;
     this.onTick = null;
+    this.mover?.clear();
     this.clutchBone = -1;
     this.clutchFor = this.clutchW = this.clutchIn = 0;
     this.hurt = this.hurtW = this.limp = this.limpW = this.guardWait = 0;
@@ -1254,9 +1300,11 @@ export class HumanoidAnimator implements CharacterAnimation {
       this.onFootstep = null;
       const kept: Kept[] = [];
       keep(this as unknown as Record<string, unknown>, 2, kept, new Set());
+      const move = this.mover?.hold();
       try {
         this.advance(dt, this.lastLod >= 3 ? 2 : this.lastLod, true);
       } finally {
+        move?.();
         putBack(kept);
         this.onFootstep = onFoot;
         this.lastRoot.set(lx, ly, lz);
@@ -1336,6 +1384,11 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.poseUpperBody(step, lod);
     this.poseLegs(lod);
     this.sinkToKnees(step);
+    if (this.mover?.clip) {
+      if (this.plan === 'biped') this.applyMove(step);
+      // A leg or both arms gone in the middle of it: there is no move left to play.
+      else this.mover.clear();
+    }
     // Not a body handed back on its feet with its animation still running (`resume`): it was never near the floor.
     const rising = this.clipKind !== null || (this.snapLeft > 0 && !this.snapOffset);
     if (this.clipKind) this.stepClip(step);

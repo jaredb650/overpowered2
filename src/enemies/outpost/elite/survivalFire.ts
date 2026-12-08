@@ -18,6 +18,7 @@ import type { Soldier } from '../soldier';
 import { pose } from '../soldier';
 import type { EliteSoldier } from './module';
 import { able, RANK, stateOf, type Core, type SurvivalState } from './survivalCore';
+import { foamAim, foamCloud, foamHiss, mercyBlood, rollPuff, rollThud } from './survivalFx';
 import { holdNozzle } from './survivalKit';
 import { FIRE_ELITE as F, FOAM, MERCY, ROLL } from './survivalPlan';
 import { MERCY_SHOT } from './survivalShots';
@@ -339,19 +340,15 @@ export class Fire {
     }
     this.core.halt(e);
     rollPose(e, t);
-    const { audio, fx } = this.core.w.ctx;
     if (st.phase === 0 && t >= ROLL.flat) {
       st.phase = 1;
-      audio.play('body_fall_concrete', { position: e.position, volume: 0.45 });
-      audio.play('body_drag', { position: e.position, volume: 0.9, pitch: 1.2 });
+      rollThud(this.core.w.ctx, e.position);
     }
     if (st.phase === 1 && t >= ROLL.smother) {
       st.phase = 2;
       if (st.alight && !st.hot && e.stickyBurn <= 0) {
         this.fireOut(s, false);
-        _at.set(e.position.x, e.position.y + 0.3, e.position.z);
-        fx.smoke(_at, 0x6a6f76, 1.5, 1.6);
-        audio.play('body_drag', { position: e.position, volume: 0.8 });
+        rollPuff(this.core.w.ctx, e.position);
       }
     }
     if (st.breachDue && t >= ROLL.push) {
@@ -467,19 +464,17 @@ export class Fire {
     this.core.halt(e);
     this.core.face(e, to);
     sprayPose(e, t, FOAM.up, FOAM.jet, FOAM.off);
-    const { audio, fx, events } = this.core.w.ctx;
+    const { fx, events } = this.core.w.ctx;
     if (t >= FOAM.up && t < FOAM.off + 0.1) {
       // The jet plays over him from the chest to the knees and back.
-      const u = Math.max(0, (t - FOAM.jet) / (FOAM.off - FOAM.jet));
-      _to.copy(target.e.center);
-      _to.y -= Math.abs(Math.sin(u * Math.PI * 2)) * 0.65 - 0.2;
+      foamAim(target.e.center, t, _to);
       holdNozzle(this.core.w.ctx, e.char, _to, _mouth);
       if (t >= FOAM.jet) {
         fx.foam?.(_mouth, _to);
         if (st.phase === 1) {
           st.phase = 2;
           st.calledFoam = this.core.outpost.comms.sayElite('extinguish', s, false, WHILE_FOAMING) >= 0;
-          audio.play('elite_extinguisher', { position: _mouth, volume: 1 });
+          foamHiss(this.core.w.ctx, _mouth);
           events.emit('elite:foam', { enemy: e, target: target.e, what: 'jet' });
         }
       }
@@ -491,8 +486,7 @@ export class Fire {
         events.emit('elite:foam', { enemy: e, target: target.e, what: 'out' });
         if (!st.calledFoam && !ts.breached) this.core.outpost.comms.sayElite('extinguish', s, true, AFTER_FOAM);
       }
-      _at.copy(target.e.center);
-      fx.smoke(_at, 0xdfe4e8, 1.25, 1.4);
+      foamCloud(this.core.w.ctx, target.e.center);
     }
     if (t >= FOAM.end) this.stop(s, st);
   }
@@ -578,10 +572,8 @@ export class Fire {
     const bone = e.char.bones?.[B.head];
     const head = bone ? bone.getWorldPosition(_at) : _at.copy(e.center);
     _dir.subVectors(head, shooter.center).normalize();
-    const { fx, events } = this.core.w.ctx;
-    fx.bloodHit(head, _dir, 1.4);
-    fx.bloodSpray?.(head, _dir, 0.7);
-    events.emit('elite:mercy', { enemy: shooter, target: e });
+    mercyBlood(this.core.w.ctx, head, _dir);
+    this.core.w.ctx.events.emit('elite:mercy', { enemy: shooter, target: e });
     this.core.outpost.killOutright(e, { amount: (e.health + e.maxHealth) * 5, type: 'fire', point: head.clone(), dir: _dir.clone(), force: 3, source: 'burn', region: 'head' });
   }
 

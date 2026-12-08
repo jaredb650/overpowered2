@@ -33,6 +33,7 @@ import { GALLERY } from './range';
 import { applyFlags, holdReserves, loadSettings, resetCheats, saveSettings } from './settings';
 import { LabSpawner } from './spawn';
 import { runSurvivalTest } from '../enemies/outpost/elite/survivalLab';
+import { runAdvisorTest } from '../enemies/outpost/elite/adv/lab';
 
 const SCALE_ID = 'lab';
 const MIN_SPEED = 0.05;
@@ -48,7 +49,7 @@ const MELEE_LINE: readonly number[] = [1.5, 2.5, 3.5, 5, 8];
 
 /** Panel actions that act on the shared world, which a co-op match leaves to the host's own waves. */
 const WORLD_ACTIONS = ['spawn', 'eliteTeam', 'eliteSpecialist', 'eliteAdapt', 'eliteSurvival', 'flameTrooper', 'airLiaison', 'linkedPair', 'vehicle', 'tankDrop', 'driveable', 'tiamat', 'optic', 'moraleOfficer', 'weaponsTeam', 'item9', 'capturedFrame', 'provostMarshal', 'emplacement', 'wall', 'killAll', 'breakNerve', 'clearBodies', 'togglePause', 'step', 'setSpeed', 'swarm', 'melee',
-  'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump'] as const;
+  'lance', 'gallery', 'heavy', 'doorGun', 'parkour', 'jump', 'advisorTest'] as const;
 
 const isField = (t: EventTarget | null): boolean => t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
 
@@ -103,6 +104,7 @@ export class Lab {
       item9: () => { this.item9(); },
       capturedFrame: () => { this.spawner.capturedFrame(this.settings.ai); },
       provostMarshal: () => { this.spawner.provostMarshal(this.settings.ai); },
+      advisorTest: test => { console.info('[lab] advisors:', runAdvisorTest(ctx, test)); },
       emplacement: () => this.spawner.emplacement(),
       wall: () => this.spawner.wall(),
       killAll: () => this.spawner.killAll(),

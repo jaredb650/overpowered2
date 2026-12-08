@@ -405,7 +405,10 @@ export class Discipline {
       d.e.behaviours = SOLDIER_BEHAVIOURS;
       if (!rec.paid) {
         rec.paid = true;
-        core.w.ctx.progression?.award?.(D.intervened, 'INTERVENED', d.e.center);
+        // A co-op friend's shot or flash stopped it: their screen is paid, not this one.
+        if (!core.w.ctx.coop?.world?.rewardActing?.(D.intervened, 'INTERVENED', d.e.center)) {
+          core.w.ctx.progression?.award?.(D.intervened, 'INTERVENED', d.e.center);
+        }
       }
       if (s) core.w.ctx.events.emit('elite:deserter', { enemy: s.e, target: d.e, what: 'saved' });
     }

@@ -79,10 +79,7 @@ export class EliteSystem implements EliteHost {
       const s = soldierOf(p.enemy);
       if (s?.elite) this.say(s, 'questioned', true);
     });
-    events.on('player:died', () => {
-      const s = this.nearestFighting(this.w.player.position);
-      if (s) this.say(s, 'killPlayer', true);
-    });
+    events.on('player:died', () => this.playerDown(this.w.player.position));
     events.on('overtime:round', r => { for (const m of this.modules) m.roundStart?.(r.round); });
     events.on('overtime:cleared', r => { for (const m of this.modules) m.roundCleared?.(r.round); });
     for (const m of this.modules) m.init?.();
@@ -308,6 +305,12 @@ export class EliteSystem implements EliteHost {
   // -------------------------------------------------------------------------------------------
   // Frame
   // -------------------------------------------------------------------------------------------
+
+  /** A player is down at `at` (in co-op a friend's too, net/world/elite.ts): the nearest man says so. */
+  playerDown(at: THREE.Vector3): void {
+    const s = this.nearestFighting(at);
+    if (s) this.say(s, 'killPlayer', true);
+  }
 
   private nearestFighting(at: THREE.Vector3): EliteSoldier | null {
     let best: EliteSoldier | null = null;

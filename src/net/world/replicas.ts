@@ -116,6 +116,8 @@ export class Replicas implements WorldModule {
   private readonly inMission = MISSION_ID !== null;
   /** Guest: the host's enemies as drawn here, by uid. */
   readonly map = new Map<number, Replica>();
+  /** Guest: a copy whose posture something else is giving (an Elite's motion, elite.ts): asked as each copy is posed. */
+  override: ((enemy: Enemy) => boolean) | null = null;
   /** Guest: uids the host has said are dead. */
   readonly dead = new RecentSet(DEAD_MAX);
   /** Guest: the newest send tick heard. */
@@ -376,7 +378,7 @@ export class Replicas implements WorldModule {
       // Down on the host with no fall of its own here (it was down when first seen, or gore had no room): it lies in the
       // posture. Not in the moment before its `down` move plays, and not straight after its own ragdoll got up.
       const lying = hostDown && now - replica.hostDownAt > DOWN_POSTURE_MS && now - replica.gotUpAt > GOT_UP_MS;
-      manager.placeReplica(enemy, ctx.time.dt, lying ? 'downed' : posture, view);
+      manager.placeReplica(enemy, ctx.time.dt, lying ? 'downed' : posture, view, this.override);
     }
     for (let index = this.waiting.length - 1; index >= 0; index--) if (now > this.waiting[index]!.until) this.waiting.splice(index, 1);
   }

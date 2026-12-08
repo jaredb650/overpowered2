@@ -12,6 +12,7 @@ import { lineText } from '../../enemies/outpost/chatter/rules';
 import { ALL_VOICE_COUNT } from '../../enemies/outpost/chatter/voices';
 import type { CommsLine } from '../../enemies/outpost/events';
 import { RANKS, type Rank } from '../../enemies/outpost/rank';
+import { ELITE_RANK, isEliteId } from '../../enemies/outpost/elite/plan';
 import type { WorldContext } from './context';
 import type { Replicas } from './replicas';
 
@@ -114,7 +115,8 @@ export class Chatter {
       speaker: isRelay && customSpeaker
         ? customSpeaker
         : value.uid
-          ? speakerTag(name, rank ? RANKS[rank].label : '', value.squad)
+          // An Elite wears his own grade over the table's (the host's feed reads "Elite", not "Lt").
+          ? speakerTag(name, enemy && isEliteId(enemy.id) ? ELITE_RANK.label : rank ? RANKS[rank].label : '', value.squad)
           : airSpeaker,
       enemy,
       position: (enemy?.center ?? ctx.player.position).clone(),

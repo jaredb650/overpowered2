@@ -1795,7 +1795,7 @@ export class EnemyManager implements EnemySystem {
    * `view` it also carries the host's word on its body: frozen and burning become its own state (so a shatter is a shatter,
    * and it burns and chars as the host's does, hurting nothing), and it aims at the player it is after.
    */
-  placeReplica(enemy: Enemy, dt: number, posture: string, view?: ReplicaView): void {
+  placeReplica(enemy: Enemy, dt: number, posture: string, view?: ReplicaView, posed?: ((enemy: Enemy) => boolean) | null): void {
     if (view) this.replicaStatus(enemy, dt, view);
     // The host's burn survivor (enemies/slowBurn.ts) stands in his own posture: this page knows him by it, for his sobbing.
     if (posture === 'scorched' && !enemy.burnSurvivor) enemy.burnSurvivor = enemy.burnt = true;
@@ -1816,7 +1816,8 @@ export class EnemyManager implements EnemySystem {
     this.place(enemy);
     enemy.dist = enemy.position.distanceTo(this.ctx.player.position);
     enemy.inView = true;
-    (enemy.char.anim as unknown as { setPosture?(posture: string): void }).setPosture?.(posture);
+    // A motion of its own (an Elite's roll, drag, warning) is put on instead of the snapshot's named posture.
+    if (!posed?.(enemy)) (enemy.char.anim as unknown as { setPosture?(posture: string): void }).setPosture?.(posture);
     if (view?.feet && view.eye) this.animate(enemy, dt, view.aiming, view.feet, view.eye);
     else this.animate(enemy, dt, false);
     enemy.char.root.updateMatrixWorld(true);
