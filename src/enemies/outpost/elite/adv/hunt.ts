@@ -125,8 +125,8 @@ export class Hunt {
   }
 
   update(_dt: number, now: number): void {
-    // No eyes to hunt: a stand-in world (a test).
-    if (this.cells.size === 0 || !this.host.w.player.eye) return;
+    // Nothing to hunt with: a stand-in world (a test) has no eyes or no physics.
+    if (this.cells.size === 0 || !this.host.w.player.eye || !this.host.w.ctx.physics) return;
     this.searched = false;
     const w = this.host.w;
     for (const c of this.cells.values()) {

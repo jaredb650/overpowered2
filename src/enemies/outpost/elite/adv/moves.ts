@@ -88,6 +88,9 @@ interface Library {
   handProp?(char: Enemy['char'], model: string, socket: 'handL'): Pistol | null;
 }
 
+/** On one of the survival side's jobs (a fire to roll out, a tourniquet): it has his body, and no move may. */
+const onJob = (s: Soldier): boolean => (s.elite?.survival.job ?? 'none') !== 'none';
+
 /** An Advisor's move records are on his soldier. */
 const moveOf = (s: Soldier): Move => s.elite!.advisor.move;
 
@@ -124,7 +127,7 @@ export class Moves {
     const e = s.e;
     // `physical`: gore has him on his muscles, which a near body always is; loose from a hit (`bodyStrength` down) he cannot.
     return e.alive && s.fighting && !e.downed && e.bodyStrength >= 0.95 && e.frozen <= 0 && e.stagger <= 0 && e.rising <= 0 && !e.airborne
-      && e.entrance === 'none' && !e.carried && !e.dummy && e.maim.legs === 2 && e.maim.arms > 0 && !this.busy(s);
+      && e.entrance === 'none' && !e.carried && !e.dummy && e.maim.legs === 2 && e.maim.arms > 0 && !this.busy(s) && !onJob(s);
   }
 
   private begin(s: Soldier, kind: MoveKind, end: number, clip: MoveClip, opts: MoveOpts): Move {
@@ -439,7 +442,7 @@ export class Moves {
     if (m.kind === null) return;
     const e = s.e;
     // Anything that takes his body takes the move.
-    if (!e.alive || e.downed || e.stagger > 0 || e.frozen > 0 || !e.pinned || e.maim.legs < 2 || e.maim.arms === 0 || !s.fighting) {
+    if (!e.alive || e.downed || e.stagger > 0 || e.frozen > 0 || !e.pinned || e.maim.legs < 2 || e.maim.arms === 0 || !s.fighting || onJob(s)) {
       this.abort(s);
       return;
     }

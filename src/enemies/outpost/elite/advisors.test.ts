@@ -301,7 +301,7 @@ function world(places: [number, number][] = [[0, 5]]) {
     s.e.dist = Math.hypot(x, z);
     s.e.yaw = Math.atan2(-x, -z);
     s.squad = squad as never;
-    s.elite = { id: 'elite_advisor', team: null, abandoned: false, aloneSince: -1, tactics: {} as never, survival: {} as never, advisor: freshAdvisor() };
+    s.elite = { id: 'elite_advisor', team: null, abandoned: false, aloneSince: -1, tactics: {} as never, survival: { job: 'none' } as never, advisor: freshAdvisor() };
     s.def = { mag: 40, reload: 1.5 } as never;
     s.mag = 40;
     enlist(s.e, s);
@@ -501,6 +501,21 @@ describe('their own men and nobody else', () => {
     walk.frame!(s.e, t.w as never, 1 / 60);
     expect(s.elite.advisor.swaggering).toBe(false);
     expect(s.elite.advisor.gait).not.toBe('swagger');
+  });
+});
+
+describe('beside the survival side', () => {
+  it('starts no move while he has a fire to put out, and drops the one he was in', () => {
+    const t = world([[0, 11]]);
+    const s = t.men[0]!;
+    s.elite.survival.job = 'roll';
+    expect(t.debug.moves.able(s)).toBe(false);
+    s.elite.survival.job = 'none';
+    expect(t.debug.moves.dive(s, 1)).toBe(true);
+    t.run(0.3);
+    s.elite.survival.job = 'doomed';
+    t.run(0.05);
+    expect(s.elite.advisor.move.kind).toBeNull();
   });
 });
 
