@@ -726,6 +726,8 @@ export interface HeadSplitOptions {
 export interface HeadSplit {
   readonly group: THREE.Group;
   readonly mounted: boolean;
+  /** His throat gaping round the blade before the cut, 0 a slit to 1 wide open. Gone once the halves are on. */
+  throat(k: number): void;
   /** Puts the halves on him where his head was. False if the head is gone. */
   mount(): boolean;
   /** 0 closed, 1 fully peeled (a little past 1 is allowed, for the bounce). */

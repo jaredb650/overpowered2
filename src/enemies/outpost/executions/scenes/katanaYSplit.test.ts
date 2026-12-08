@@ -42,6 +42,7 @@ function play(until: number = scene.length, energy = false) {
   const wounds: { cut: boolean; through: boolean }[] = [];
   const opened: { t: number; left: number; right: number }[] = [];
   const sprays: { dir: V3; pulse: boolean }[] = [];
+  const throats: { t: number; k: number }[] = [];
   let now = 0;
   const note = (name: string) => {
     log.push(name);
@@ -55,6 +56,7 @@ function play(until: number = scene.length, energy = false) {
       return true;
     },
     open: (left, right = left) => { opened.push({ t: now, left, right }); },
+    throat: k => { throats.push({ t: now, k }); },
     tip: (_s, out) => out.set(0, 2, 0), base: out => out.set(0, 1.5, 0), faceNormal: (_s, out) => out.set(0, 0, 1), glow: () => {},
   };
   const none = () => {};
@@ -97,7 +99,7 @@ function play(until: number = scene.length, energy = false) {
     frames.push({ t, guard: blade.guard.clone(), dir: blade.dir.clone(), edge: blade.edge.clone(), entry: victimPoint(char, 'throat', ENTRY, v()) });
   }
   const frame = (t: number) => frames.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a));
-  return { api, char, log, at, frame, frames, wounds, opened, sprays };
+  return { api, char, log, at, frame, frames, wounds, opened, sprays, throats };
 }
 /** Metres from `p` to the blade's own line. */
 const off = (f: { guard: THREE.Vector3; dir: THREE.Vector3 }, p: THREE.Vector3): number => v().subVectors(p, f.guard).cross(f.dir).length();
@@ -159,6 +161,15 @@ describe('katanaYSplit: the beat ("a brief pause as the throat opens up and star
     expect(SPRAY_DIR[1]).toBeLessThan(0);
     expect(at['sound:katana_throat']).toBeDefined();
     expect(at['sound:blood_spritz']).toBeDefined();
+  });
+
+  it('gapes the throat open round the blade, wider through the pause and wider still with the twist', () => {
+    const { throats } = play(CUT - 0.01);
+    expect(throats.filter(x => x.t < OPENS).every(x => x.k === 0)).toBe(true);
+    const wide = (t: number) => throats.reduce((a, b) => (Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a)).k;
+    expect(wide(OPENS + 0.01)).toBeLessThan(0.35);
+    expect(wide(TWIST)).toBeGreaterThan(0.7);
+    expect(wide(CUT - 0.012)).toBeGreaterThan(0.95);
   });
 
   it('keeps him alive and moving through it (a gag, the hands at the steel)', () => {
@@ -226,23 +237,25 @@ describe('katanaYSplit: the Y ("splitting it open in a Y so it peels apart like 
     expect(SPLIT).toBeLessThan(KNEES_GIVE);
     expect(katanaYSplitMetrics.split).toBe(true);
     expect(katanaYSplitMetrics.splitStanding).toBe(true);
-    // Built ahead, in the pause, so the stroke's own frame does no work.
-    expect(at.headSplit!).toBeLessThan(CUT);
+    // Built ahead, as the pause starts, so the stroke's own frame does no work.
+    expect(at.headSplit!).toBeLessThan(TWIST);
   });
 
-  it('opens from shut, fast then settling, and stays open to the end', () => {
+  it('peels open from shut, where it can be seen, and stays open to the end', () => {
     expect(peel(0)).toBe(0);
-    expect(peel(0.07)).toBeGreaterThan(0.3);
-    expect(peel(0.07)).toBeLessThan(0.75);
-    expect(peel(0.2)).toBeGreaterThan(0.85);
-    for (let s = 0.24; s < 1.2; s += 0.05) {
+    // A slit as the blade leaves, half open as the hands clear, wide by a third of a second.
+    expect(peel(0.07)).toBeGreaterThan(0.08);
+    expect(peel(0.07)).toBeLessThan(0.3);
+    expect(peel(0.17)).toBeGreaterThan(0.45);
+    expect(peel(0.17)).toBeLessThan(0.75);
+    for (let s = 0.3; s < 1.2; s += 0.05) {
       expect(peel(s)).toBeGreaterThan(0.9);
       expect(peel(s)).toBeLessThan(1.12);
     }
     const { opened } = play(LENGTH - 0.01);
     expect(opened[0]!.left).toBe(0);
     // Both halves, wide open from a fifth of a second after the cut, through the knees, as long as he is up.
-    for (const o of opened.filter(x => x.t > SPLIT + 0.2 && x.t < RAGDOLL)) {
+    for (const o of opened.filter(x => x.t > SPLIT + 0.3 && x.t < RAGDOLL)) {
       expect(o.left, `${o.t}`).toBeGreaterThan(0.85);
       expect(o.right, `${o.t}`).toBeGreaterThan(0.85);
     }

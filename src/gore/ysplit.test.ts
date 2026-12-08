@@ -135,6 +135,46 @@ describe('the head split in a Y', () => {
     }
   });
 
+  it('gapes the throat on his neck before the cut, and the cut takes the gape', () => {
+    const { c } = spawn();
+    const s = gore.prepareHeadSplit(c)!;
+    const gape = () => c.bones[HB.neck]!.getObjectByName('ysplit:throat');
+    s.throat(0);
+    expect(gape()).toBeUndefined();
+    s.throat(0.2);
+    const small = gape()!.scale.y;
+    s.throat(1);
+    expect(gape()!.scale.y).toBeGreaterThan(small * 2.5);
+    expect(gape()!.visible).toBe(true);
+    // On the front of his neck (+Z), under the head joint.
+    c.root.updateMatrixWorld(true);
+    const at = v().setFromMatrixPosition(gape()!.matrixWorld);
+    expect(at.z).toBeGreaterThan(v().setFromMatrixPosition(c.bones[HB.neck]!.matrixWorld).z + 0.05);
+    expect(at.y).toBeLessThan(headAt(c).y);
+    s.mount();
+    expect(gape()!.visible).toBe(false);
+    c.reset();
+    run(1);
+    expect(gape()).toBeUndefined();
+  });
+
+  it('takes an armour plate bolted straight on the head bone with it, leaving none of it behind', () => {
+    const { c } = spawn();
+    // As EnemyManager fits a plate: a mesh put on the bone itself, not through the body's props.
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.08, 0.02), new THREE.MeshStandardMaterial({ color: 0x445566 }));
+    plate.position.set(0, 0.08, 0.14);
+    c.bones[HB.head]!.add(plate);
+    c.root.updateMatrixWorld(true);
+    const s = split(c);
+    expect(plate.visible).toBe(false);
+    for (const side of ['left', 'right'] as const) expect(half(s, side).filter(m => m.material === plate.material).length, side).toBe(1);
+    // The body goes back to the pool: the plate is itself again for the next man.
+    c.reset();
+    run(1);
+    expect(plate.visible).toBe(true);
+    c.bones[HB.head]!.remove(plate);
+  });
+
   it('is a whole head shut, and opens in a Y from the throat up: the crowns apart, the throat together', () => {
     const { c } = spawn();
     const s = split(c);

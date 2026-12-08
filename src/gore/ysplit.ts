@@ -38,10 +38,15 @@ export const YSplitTuning = {
   /** Points round the outline of a cut face, and rings from its middle to its edge. */
   around: 96,
   rings: 22,
+  /**
+   * The throat opened round the blade in the pause: where on the neck bone (up and forward, metres on a 1.85 m man), and
+   * its half width and half height wide open.
+   */
+  gash: { up: 0.014, forward: 0.088, x: 0.062, y: 0.029 },
   /** The neck's cut top under the halves: half width and half depth, metres, and how far over the head joint. */
   stump: { x: 0.052, z: 0.058, up: -0.034, forward: -0.004 },
-  /** Splits kept alive at once; the oldest's geometry is freed. */
-  max: 3,
+  /** Splits kept at once. Past it one off its body is freed first, else the oldest. */
+  max: 12,
   /**
    * The sinews that stretch across the gap as it opens: where each starts on the cut faces (metres up from the head joint,
    * forward), its radius, and the gap at which it parts.
@@ -388,6 +393,60 @@ function stumpTop(scale: number, seared: boolean): THREE.BufferGeometry {
   return g;
 }
 
+/**
+ * The open throat: an almond-shaped gape in the front of the neck, deep and dark in the middle, its lips turned out wet
+ * and red, bent round the neck. Drawn about the origin facing +Z. `seared`: black, its lips still glowing.
+ */
+function gashShape(scale: number, seared: boolean): THREE.BufferGeometry {
+  const around = 36;
+  const rings = 6;
+  const T = YSplitTuning.gash;
+  const n = 1 + around * rings;
+  const pos = new Float32Array(n * 3);
+  const col = new Float32Array(n * 3);
+  const write = (i: number, a: number, r: number): void => {
+    const c = Math.cos(a);
+    const x = c * T.x * r;
+    // Pointed at the ends, ragged along the lips.
+    const y = Math.sin(a) * T.y * Math.pow(Math.max(0, 1 - Math.abs(c) ** 2.2), 0.25) * r * (1 + (noise(c * 7 + 3, a * 2) - 0.5) * 0.45 * r);
+    const lip = Math.max(0, 1 - Math.abs(r - 0.82) / 0.2);
+    pos[i * 3] = x * scale;
+    pos[i * 3 + 1] = y * scale;
+    // Round the neck, sunk in the middle, proud at the lips.
+    pos[i * 3 + 2] = (-(x * x) / 0.12 + lip * 0.007 - (1 - r) * 0.004) * scale;
+    const wet = r > 0.66;
+    const color: readonly [number, number, number] = seared
+      ? (wet && r < 0.98 ? [1.0, 0.4, 0.08] : [0.03, 0.015, 0.01])
+      : r > 0.94 ? [0.3, 0.02, 0.03] : wet ? [0.78, 0.05, 0.06] : r > 0.35 ? [0.28, 0.0, 0.01] : [0.07, 0.0, 0.005];
+    col.set(color, i * 3);
+  };
+  write(0, 0, 0);
+  for (let r = 1; r <= rings; r++) for (let a = 0; a < around; a++) write(1 + (r - 1) * around + a, (a / around) * 2 * Math.PI, r / rings);
+  const idx: number[] = [];
+  for (let a = 0; a < around; a++) idx.push(0, 1 + a, 1 + ((a + 1) % around));
+  for (let r = 1; r < rings; r++) {
+    const inner = 1 + (r - 1) * around;
+    const outer = 1 + r * around;
+    for (let a = 0; a < around; a++) {
+      const b = (a + 1) % around;
+      idx.push(inner + a, outer + a, outer + b, inner + a, outer + b, inner + b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+let gashMaterial: THREE.MeshPhysicalMaterial | null = null;
+const gashLook = (): THREE.Material =>
+  (gashMaterial ??= new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.18, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.12, emissive: new THREE.Color(0x1a0102),
+    side: THREE.DoubleSide,
+  }));
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The split
 // ---------------------------------------------------------------------------------------------------------------------
@@ -430,6 +489,13 @@ export class YSplit implements HeadSplit {
   private readonly glows: THREE.Mesh[] = [];
   private readonly strands: { mesh: THREE.Mesh; at: THREE.Vector3; r: number; parts: number; gone: boolean }[] = [];
   mounted = false;
+  /**
+   * What hung on his head bone and was cut into the halves: hidden as they go on, shown again when they are freed. His
+   * armour plates are meshes put straight on the bone, which a stand-in does not hide by itself.
+   */
+  private readonly originals: THREE.Object3D[] = [];
+  /** The throat's gape, on the neck bone from the first `throat` until the halves go on. */
+  private gash: THREE.Mesh | null = null;
   /** What gore does as the halves go on him (the blood, the throat's pump stopped). */
   onMount: (() => void) | null = null;
   /** The hinge's height over the head joint (and how far out each half's pivot sits at closed). */
@@ -505,6 +571,7 @@ export class YSplit implements HeadSplit {
     head.updateWorldMatrix(false, true);
     for (const child of head.children) {
       if (!child.visible || (child as THREE.Bone).isBone) continue;
+      split.originals.push(child);
       child.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh || !mesh.visible || !mesh.geometry.getAttribute('position')) return;
@@ -611,13 +678,37 @@ export class YSplit implements HeadSplit {
     return split;
   }
 
+  /** Opens the throat round the blade, 0 a slit to 1 gaping. */
+  throat(k: number): void {
+    const u = Math.min(1, Math.max(0, k));
+    const neck = this.char.bones[HB.neck];
+    if (!neck || this.mounted) return;
+    if (!this.gash) {
+      if (u <= 0) return;
+      const T = YSplitTuning.gash;
+      const dry = this.glowMaterial !== null;
+      const geometry = gashShape(this.scale, dry);
+      this.geometries.push(geometry);
+      this.gash = new THREE.Mesh(geometry, dry ? seared() : gashLook());
+      this.gash.name = 'ysplit:throat';
+      this.gash.position.set(0, T.up * this.scale, T.forward * this.scale);
+      this.char.attachProp(HB.neck, this.gash, true);
+    }
+    this.gash.visible = u > 0;
+    this.gash.scale.set(0.55 + 0.45 * u, 0.12 + 0.88 * u, 1);
+  }
+
   /** On his head bone, where his head was (the skin and gear folded away). False if the head is gone or stood in for. */
   mount(): boolean {
     if (this.mounted) return true;
     if (this.char.severed.has('head') || !this.char.standIn) return false;
     this.mounted = this.char.standIn(HB.head, this.group, true);
-    if (this.mounted) this.onMount?.();
-    return this.mounted;
+    if (!this.mounted) return false;
+    for (const o of this.originals) o.visible = false;
+    // The cut runs up through where the gape was.
+    if (this.gash) this.gash.visible = false;
+    this.onMount?.();
+    return true;
   }
 
   open(left: number, right: number = left): void {
@@ -685,8 +776,17 @@ export class YSplit implements HeadSplit {
     return this.group.parent !== null;
   }
 
+  /** The body has let go of what it was given: the halves, or, never cut, the gape. */
+  get dropped(): boolean {
+    return this.mounted ? !this.worn : this.gash !== null && this.gash.parent === null;
+  }
+
   dispose(): void {
     this.group.removeFromParent();
+    this.gash?.removeFromParent();
+    // Back as they were for the next man in this body (one that has since left the bone is somebody else's now).
+    if (this.mounted) for (const o of this.originals) if (o.parent === this.char.bones[HB.head]) o.visible = true;
+    this.originals.length = 0;
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
     this.glowMaterial?.dispose();
@@ -703,7 +803,10 @@ export class YSplits {
 
   add(split: YSplit): void {
     this.list.push(split);
-    while (this.list.length > YSplitTuning.max) this.list.shift()!.dispose();
+    while (this.list.length > YSplitTuning.max) {
+      const free = this.list.findIndex(s => !s.worn);
+      this.list.splice(free >= 0 && free < this.list.length - 1 ? free : 0, 1)[0]!.dispose();
+    }
   }
 
   /** The one on or waiting for `char`. */
@@ -715,7 +818,7 @@ export class YSplits {
   update(): void {
     for (let i = this.list.length - 1; i >= 0; i--) {
       const s = this.list[i]!;
-      if (s.mounted && !s.worn) {
+      if (s.dropped) {
         s.dispose();
         this.list.splice(i, 1);
       }

@@ -7,16 +7,16 @@
  *
  * Two hands, straight ahead of him.
  *
- *   0.04–0.26  THE LOAD: the katana comes up low in the middle, edge to the player's right, the point 1 cm off his throat.
- *   0.26–0.36  still.
+ *   0.14–0.30  THE LOAD: the katana comes up low in the middle, edge to the player's right, the point 1 cm off his throat.
+ *   0.30–0.36  still.
  *   0.36–0.45  THE THRUST: straight into his throat, the body lunging with it; 43 cm of point past the front of his neck.
  *              0.39 the point meets him (the fatal blow). Dead stop.
  *   0.45–0.80  THE BEAT: held. His throat opens (0.50) and pumps (the disarm's heartbeat bleed); he gags and grabs.
  *   0.80–0.90  THE TWIST: the edge rolls a quarter turn, from the side to straight up.
  *   0.90–1.02  THE SPLIT: one stroke straight up, out through the crown; the head comes apart behind it (`api.headSplit`,
  *              gore/ysplit.ts) from the throat up and peels open in a Y.
- *   1.02–1.15  the blade is carried off high to the player's right, out of the way of him.
- *   1.06–1.34  the player steps back; he stands with his head open.
+ *   1.02–1.12  the blade is carried off high to the player's right, out of the way of him, as the halves fall open.
+ *   1.06–1.40  the player steps back (65 cm from the end of the lunge); he stands with his head open.
  *   1.20–1.40  his knees give; he drops onto them, the halves bobbing as he lands.
  *   1.34–1.99  the blood shake (katanaShake.ts).
  *   1.62       he goes limp and keels over to his side (the ragdoll), the halves still open on him.
@@ -41,8 +41,9 @@ import {
 // Times (seconds from the start)
 // ---------------------------------------------------------------------------------------------
 
-export const SHOW = 0.04;
-export const LOAD = 0.26;
+/** The scene's katana comes in once the player's own is nearly down (any sooner and there are two swords on screen). */
+export const SHOW = 0.14;
+export const LOAD = 0.3;
 export const GO = 0.36;
 /** The point meets his throat: the fatal blow. */
 export const IN = 0.376;
@@ -59,14 +60,14 @@ export const SPLIT = CUT + 0.028;
 /** The blade is out of the top of his head. */
 export const CROWN = CUT + 0.07;
 export const BACK_FROM = 1.06;
-export const BACK_TO = 1.34;
+export const BACK_TO = 1.4;
 export const KNEES_GIVE = 1.2;
 export const KNEES = 1.4;
 export const SHAKE_AT = 1.34;
 /** He goes limp and keels over. */
 export const RAGDOLL = 1.62;
 /** The blade is carried off to the player's right, clear of him, from the stop of the stroke to here. */
-export const CLEARED = OUT + 0.13;
+export const CLEARED = OUT + 0.1;
 export const DRAW = shakeDrawAt(SHAKE_AT);
 export const LENGTH = shakeLength(SHAKE_AT);
 /** The halves are still the scene's while he falls (the player is free): they fold where they meet the floor. */
@@ -92,7 +93,7 @@ export const PAST = 0.43;
 /** Metres the body lunges with the thrust. */
 export const LUNGE = 0.2;
 /** Metres the player ends behind where they stood to begin, after stepping back. */
-export const BACK_OFF = 0.2;
+export const BACK_OFF = 0.45;
 /** Radians round the blade the edge sits from straight up as it goes in, positive toward the player's left: the twist ends at 0. */
 export const STAB_EDGE = { from: -Math.PI / 2 };
 /**
@@ -117,7 +118,7 @@ const LOOK_AFTER = -0.1;
  * The look left on the floor at the end. After the kill the core eases its aim level; without this the player is left
  * looking over the man as he keels over.
  */
-const LOOK_FLOOR = -0.44;
+const LOOK_FLOOR = -0.48;
 const SINK = 0.02;
 /** How far the halves bob open further as his knees land. */
 export const LAND_BOB = 0.14;
@@ -182,12 +183,14 @@ export function stroke(t: number): number {
 }
 
 /**
- * How far open the halves are `s` seconds after his head parts: quickly at first, once past full, then settling, like a
- * heavy thing falling open. 0 at the cut.
+ * How far open the halves are `s` seconds after his head parts, 0 at the cut: a slit as the blade leaves, then falling
+ * open under their own weight (most of it after the player's hands are out of the way), a little past full and back.
  */
 export function peel(s: number): number {
   if (s <= 0) return 0;
-  return 1 - Math.exp(-s * 7.4) * (Math.cos(s * 7) + 0.3 * Math.sin(s * 7));
+  const decay = 5.9;
+  const rate = 6.9;
+  return 1 - Math.exp(-s * decay) * (Math.cos(s * rate) + (decay / rate) * Math.sin(s * rate));
 }
 
 /** The halves bobbing wider as his knees hit the floor, then back. */
@@ -336,7 +339,12 @@ function openAt(t: number): number {
 /** Opens the halves as of `t`; where one would go into the floor (he is falling) it folds back on its hinge. */
 function openHalves(t: number, dt: number): void {
   const split = state.split;
-  if (!split?.mounted) return;
+  if (!split) return;
+  if (!split.mounted) {
+    // His throat, opening round the steel through the pause, and torn wider by the twist.
+    split.throat(t < OPENS ? 0 : 0.2 + 0.55 * inOut(seg(t, OPENS, OPENS + 0.22)) + 0.25 * inOut(seg(t, TWIST, CUT)));
+    return;
+  }
   const k = openAt(t);
   katanaYSplitMetrics.open = k;
   if (t > RAGDOLL) {
@@ -420,9 +428,9 @@ function frame(api: SceneApi, t: number, dt: number): void {
     _stop.edge.copy(_out.edge).applyQuaternion(_qb);
     state.stopped = true;
   }
-  const u = inOut(seg(t, OUT, CLEARED));
+  // A frame stopped dead at the top, then away.
+  const u = inOut(seg(t, OUT + 0.018, CLEARED));
   _now.guard.lerpVectors(_out.guard, CARRY.guard, u);
-  _now.guard.y -= 0.018 * Math.sin(Math.PI * seg(t, OUT, OUT + 0.1));
   guardFrame(_out.dir, _out.edge, _qa);
   guardFrame(_stop.dir, _stop.edge, _qb);
   _qa.slerp(_qb, u);
@@ -463,7 +471,7 @@ function measureEnd(api: SceneApi, pose: BladePose): void {
 // ---------------------------------------------------------------------------------------------
 
 const CALL = {
-  pierce: 'ysplit:pierce', opens: 'ysplit:opens', gag: 'ysplit:gag', twist: 'ysplit:twist', ready: 'ysplit:ready', split: 'ysplit:split',
+  pierce: 'ysplit:pierce', opens: 'ysplit:opens', gag: 'ysplit:gag', twist: 'ysplit:twist', split: 'ysplit:split',
   crown: 'ysplit:crown', trailOn: 'ysplit:trailOn', trailOff: 'ysplit:trailOff', knees: 'ysplit:knees', stagger: 'ysplit:stagger',
   drip: 'ysplit:drip', spurt: 'ysplit:spurt',
 } as const;
@@ -497,6 +505,8 @@ function cue(api: SceneApi, name: string): void {
       break;
     }
     case CALL.opens: {
+      // His head is baked now, while the blade waits, so the stroke's own frame does no work (and the gape is ready).
+      state.split ??= api.headSplit?.() ?? null;
       entryPoint(api, _at);
       api.bodyDir(SPRAY_DIR, _dir).normalize();
       if (energy) {
@@ -533,10 +543,6 @@ function cue(api: SceneApi, name: string): void {
     case CALL.gag:
       if (!energy) ctx.audio.play('exec_takedown_gurgle', { position: entryPoint(api, _at) });
       api.char.anim?.buckleLeg?.(-1, 0.3);
-      break;
-    case CALL.ready:
-      // His head is baked now, while the blade waits, so the stroke's own frame does no work.
-      state.split ??= api.headSplit?.() ?? null;
       break;
     case CALL.twist: {
       entryPoint(api, _at);
@@ -661,8 +667,8 @@ const right: readonly HandKey[] = [
 ];
 const left: readonly HandKey[] = [
   { t: 0, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.relaxed },
-  { t: 0.07, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
-  { t: 0.22, at: { grip: 'katana', socket: 'gripLturn' }, ...WAIT_L, pose: HANDS.hilt, ease: 'inOut' },
+  { t: SHOW, at: { view: OUT_L }, ...WAIT_L, pose: HANDS.hilt },
+  { t: 0.28, at: { grip: 'katana', socket: 'gripLturn' }, ...WAIT_L, pose: HANDS.hilt, ease: 'inOut' },
   ...shakeLeft(SHAKE_AT, true),
 ];
 
@@ -683,8 +689,8 @@ const KNELT = { drop: 0.25, shift: 0.01, kneel: 1, hands: 1, x: 0.02, y: -0.76, 
 
 const cues: Cue[] = ([
   { t: 0.05, say: 'victim' },
-  { t: 0.07, sound: 'katana_guard_raise', at: 'head', volume: 0.7 },
-  { t: 0.23, sound: 'gear_rustle', at: 'head', volume: 0.55 },
+  { t: 0.12, sound: 'katana_guard_raise', at: 'head', volume: 0.7 },
+  { t: 0.27, sound: 'gear_rustle', at: 'head', volume: 0.55 },
   ...swingCues(IN, 'katana_stab'),
   { t: IN, call: CALL.pierce },
   { t: IN, kick: [-0.025, 0] },
@@ -696,7 +702,6 @@ const cues: Cue[] = ([
   { t: 0.57, call: CALL.gag },
   { t: 0.6, sound: 'vox_choke', at: 'head' },
   { t: 0.7, call: CALL.spurt },
-  { t: 0.74, call: CALL.ready },
   { t: TWIST, call: CALL.twist },
   { t: TWIST + 0.03, shake: 0.16 },
   { t: TWIST + 0.03, kick: [0, 0.018] },
@@ -743,7 +748,7 @@ const scene: ExecScene = {
   // step back and watch him go down.
   camera: [
     { t: 0.02, yaw: 0, pitch: 0, drop: 0 },
-    { t: 0.24, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
+    { t: 0.28, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: GO, yaw: 0, pitch: LOOK_LOAD, drop: SINK, hold: true },
     { t: DEEP, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * Math.tan(RISE), hold: 'dead' },
     { t: OUT, yaw: 0, pitch: LOOK, drop: SINK - LUNGE * Math.tan(RISE), hold: true },
