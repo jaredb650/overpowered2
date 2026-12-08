@@ -1,50 +1,33 @@
 /**
- * Execution `faceDent` ("face dent and knee"): bare hands. The collar, a right cross that caves his face in, the jolt of
- * it through his whole body, a Muay Thai clinch that catches him as he tips back, his head hauled down into a straight
- * knee, and what is left of him thrown up and over onto his back, where he seizes.
+ * Execution `faceDent` ("face dent and knee"): bare hands. One shot, first person, 2.4 s, no cuts, no slow motion.
  *
- * Round 3 (owner, 2026-12-06): the collar grab, the cross and the hanging eye are kept. Everything after the punch is new.
- * The knee before it stood him up to face the player and tapped his chin from below ("like an uppercut knee"). In a clinch
- * the head is never held away from the strike: it is pulled INTO it.
- *
- * How a clinch knee is thrown (coaching pages read 2026-12-06; the list is in docs/notes/executions.md), and where each
- * point is in this file:
- *   - The grip (the "plum"): one hand on the back of his head, the other laid over it, palms stacked, not fingers laced;
- *     the forearms down both sides of his neck onto his collarbones, elbows in. `clinchHand`.
- *   - His posture is broken by cranking his head down toward the puller's own chest. `trunkPitch`, `neckPitch`, `headPitch`.
- *   - The knee: the weight goes back to load it, the heel comes up to the buttock, the hips drive it, the standing heel
- *     lifts, the shoulders lean back a little, and it goes up AND forward with the toes pointed. The camera's and the
- *     steps' keys (the sink, the rise, the rock back) and `poseExecKnee(..., straight)`.
- *   - He is pulled into the knee as it rises: his head is still going down, at its fastest, when they meet. The pull's
- *     curve (`HAUL_POWER`) and the knee's (`KNEE_POWER`) both end at their fastest at `KNEE_HIT`.
- *   - The leg does not hang there: it goes through and straight back down. Section 5 of `frame`.
- *
- * Timeline (2.40 s, `smooth`, no slow-mo). A kneeling man is hauled to his feet by the collar in 0.15..0.36; from the
- * wind-up on both bodies play the same.
- *   0.00        Rest: both hands open and low.
- *   0.00..0.15  The left hand shuts on his collar.
- *   0.15..0.36  He is pulled in by it (a kneeling man is dragged up onto his feet); the right fist winds up beside the
- *               cheek, the player's weight goes back 0.36 m.
- *   0.36..0.44  The cross: a straight line to the middle of his face, fastest at contact, no wrist roll.
- *   0.41        The left hand lets go of his collar as the punch is driven in.
- *   0.44        Contact: the dented head, his plates and helmet off, one eye hanging and one out, blood.
- *   0.44..0.56  The jolt. His whole body seizes at once: his back, neck and head are snapped back 30 degrees in 0.12 s,
- *               both arms lock out straight at his sides and his legs under him, shaking hard, and he starts to go over
- *               backward.
- *   0.56..0.72  He tips on, rigid. The player steps in after him. The left hand goes past the side of his neck.
- *   0.72        The left palm is on the back of his skull: his head stops there. His body goes on back under it.
- *   0.86        The right palm is laid over the left. The clinch is on: forearms up both sides of his neck from elbows
- *               on his collarbones.
- *   0.86..1.16  The haul against his fall: his head comes down out of the middle of the picture, slowly at first.
- *   1.04..1.16  The player's weight goes back onto the standing leg (the camera sinks and rocks back).
- *   1.16..1.34  The knee leaves, up and forward; the head is cranked down into it, faster all the way.
- *   1.34        They meet, low in the picture (`killAt`): his head bursts into the knee stump. One kick of the camera.
- *   1.34..1.52  The knee's force pops him up: his back whips upright and over, his hips leave the floor. At the top of it
- *               the stump is in the middle of the picture. No hold: he is going back and over the whole time.
- *   1.52        His ragdoll takes him (`ragdollAt`), every part at the speed it had.
- *   ~1.8        He is down on his back, feet toward the player, and seizes: rigid for a moment, then convulsions. The
- *               look is on him, far enough down that he lies in the middle of the picture.
- *   2.06        The weapon starts back up. 2.40: the player is free; he is still convulsing.
+ * Fifteen moments:
+ *   1. 0.00–0.15  Grab: left fist shuts on his collar.
+ *   2. 0.15–0.36  Haul and wind-up: he is yanked in by the collar (a kneeling man is dragged up onto his feet over
+ *                 220 ms); right fist cocks beside the cheek.
+ *   3. 0.36–0.44  Cross: collar is let go at 0.41; straight right into the middle of his face (0.44: dent, eyes,
+ *                 plates and helmet off).
+ *   4. 0.44–0.54  Jolt: his whole body locks rigid — hips up 8 cm on straight legs, back snapped back 32 deg, arms
+ *                 thrown into the asymmetric fencing response (left straight out, right bent up), shaking hard.
+ *   5. 0.54–0.78  Reel: the player stands still until 0.60 while he stumbles back on two stiff catch steps, leaning
+ *                 back 27 deg; distance opens to 1 m.
+ *   6. 0.60–0.88  Lunge and catch: player surges in; left palm stops the back of his skull at 0.82 (look let go at
+ *                 16.5 deg down), right palm lays over it at 0.88.
+ *   7. 0.88–0.96  The A, loaded: forearms in an A up both sides of his neck, palms stacked behind his head, him
+ *                 hanging leaning back; player sinks 5 cm onto the back leg.
+ *   8. 0.96–1.20  Drag-down: starts first — violent, accelerating yank (`u^1.5`) of his head forward over the top
+ *                 and down 0.34 m while the player rips backward 0.57 m (planted by 1.15) and tilts down from 16.5
+ *                 to 30.2 deg (1.09–1.18).
+ *   9. 1.07–1.20  Knee rising: starts partway through the drag (110 ms in), rising from under the screen between
+ *                 the opened forearms (0.35 m apart) for 3 frames before contact.
+ *  10. 1.20       Collision (`killAt`): head coming down meets knee coming up in the lower quarter of the screen.
+ *  11. 1.20–1.32  Burst and drive: head bursts up and away into the knee stump; knee drives 8 cm on and holds in
+ *                 the world; hands drop straight down off screen by 1.30.
+ *  12. 1.20–1.38  Pop-up: thrown off the floor, back whipped upright, handed to ragdoll at 1.30 (`ragdollAt`) with
+ *                 uneven arms; stump passes centre at the top (1.36) while camera rises to level (never above).
+ *  13. 1.38–1.74  Fall: fluid ragdoll fall onto his seat, then flat on his back, feet toward the player.
+ *  14. 1.74–2.40  Seizure: once down, `fencing` seizure (forearms and one knee up rigid, then convulsions).
+ *  15. 2.12–2.40  Gun: weapon draws back up beside him; player free at 2.40 while he keeps convulsing.
  */
 import * as THREE from 'three';
 import { HumanoidBone as HB } from '../../../../characters/rig';
@@ -72,104 +55,78 @@ export const HOLD_WIND = 0.36;
 export const LET_GO = 0.41;
 export const PUNCH = 0.44;
 export const PUNCH_STAY = 0.50;
-/** His back, neck and head are snapped back by here: the jolt's `JOLT_SEC` after the punch. */
-export const JOLT_END = 0.56;
-/** The fist is out of his face and open. */
+/** His back is snapped back 32 degrees and his arms are in the fencing posture. */
+export const JOLT_END = 0.54;
+/** The player has stood still since the punch; the lunge starts here. */
+export const STEP_GO = 0.60;
+/** Both hands open and low at the bottom corners. */
 export const RETRACT = 0.62;
-/** The left palm lands on the back of his head. */
-export const CATCH_L = 0.72;
-/** The right palm is laid over the left: the clinch is on. */
-export const CLINCH = 0.86;
-/** The player's weight starts back onto the standing leg (the knee's load). */
-export const CHAMBER = 1.04;
-/** The knee leaves the floor. */
-export const KNEE_START = 1.16;
-export const KNEE_HIT = 1.34;
-/** The knee has gone through where his head was. */
-export const KNEE_PEAK = 1.40;
-/** His ragdoll takes him (`ExecScene.ragdollAt`): just past the top of the pop-up, already going back and over. */
-export const THROWN = 1.52;
-/** The leg is back under the picture. */
-export const KNEE_GONE = 1.62;
-/** The hands are out of the picture. */
-export const RELEASE = 1.74;
-/** The look is on him lying on his back. */
-export const SETTLED = 2.0;
-export const DRAW = 2.06;
+/** The left hand starts for the back of his head (the right 30 ms later). */
+export const LUNGE = 0.70;
+/** The left palm is on the back of his skull; his head stops going away; the look is let go. */
+export const CATCH_L = 0.82;
+/** The right palm is laid over the left; the load starts. */
+export const CLINCH = 0.88;
+/** The drag-down starts; the eye is at its lowest and the player rips backward. */
+export const DRAG_GO = 0.96;
+/** The knee leaves the floor, 110 ms into the drag. */
+export const KNEE_START = 1.07;
+/** The knee pad meets his face (`killAt`); his head bursts into the knee stump. */
+export const KNEE_HIT = 1.20;
+/** The knee has driven 8 cm on, up and forward, and stops in the world. */
+export const KNEE_PEAK = 1.26;
+/** His ragdoll takes him (`ExecScene.ragdollAt`), every part at its own speed. */
+export const THROWN = 1.30;
+/** The knee starts back down from its stopped peak. */
+export const KNEE_STAY = 1.32;
+/** The hands are under the screen. */
+export const RELEASE = 1.50;
+/** The leg is under the screen and hidden. */
+export const KNEE_GONE = 1.54;
+/** The look is on him on the floor, 27 degrees down. */
+export const SETTLED = 1.80;
+/** The weapon starts back up (`drawAt`). */
+export const DRAW = 2.12;
 export const LENGTH = 2.40;
-
-/** Seconds from the punch in which his back must be snapped back (the jolt's check), and by at least how many degrees. */
-export const JOLT_SEC = 0.12;
-export const JOLT_MIN_DEG = 18;
 
 /** Metres ahead of the right palm centre where the closed-fist front knuckles sit along `fingers`. */
 const KNUCKLE_LEAD = 0.044;
-/** Metres his root is toward the player (negative: away): pulled in by the collar, driven back by the punch, going back
- *  under his held head, and where his feet are at the knee. */
-export const PULL_GRAB = 0.03;
-export const PULL_JOLT = 0.0;
-export const PULL_CATCH = -0.03;
-export const PULL_CLINCH = -0.07;
-export const PULL_KNEE = -0.16;
-/** The player's steps, metres forward of the stand spot: the weight back for the wind-up, the drive of the punch, the step
- *  in after him to take the clinch, the haul back, and the stand at the knee. */
-export const STEP_WIND = -0.36;
-export const STEP_PUNCH = -0.32;
-export const STEP_CATCH = 0.16;
-export const STEP_CLINCH = 0.17;
-export const STEP_HAUL = 0.1;
-export const STEP_KNEE = 0.0;
-export const STEP_AFTER = 0.08;
-/** Radians the look turns right with the wind-up, and the look's own tilt while he is on his feet before the punch (his
- *  head a little over the crosshair, room for the arms under it). */
+/** Radians the look turns right with the wind-up, and the look's own tilt while he is on his feet before the punch. */
 export const CAM_YAW_WIND = -THREE.MathUtils.degToRad(4);
 export const CAM_PITCH_STAND = -0.09;
 /** Seconds the look trails his head by (`ExecScene.follow`). */
 export const FOLLOW = 0.06;
-/** The lowest the look may go from the catch to the handoff (degrees; negative is down): never at the floor. */
-export const KNEE_PITCH_FLOOR = -22;
-/**
- * How much of "look at his head" is let go from the clinch on (`CamKey.free`): the look goes down after his head by the
- * rest (a third of how far it drops), so his head slides down the picture into the knee and the look never reaches the floor.
- */
-export const CAM_FREE = 0.68;
 
 /**
- * His trunk's pitch through the scene, radians, forward positive (shared between his spine and chest as his animator
- * shares a bend): yanked forward by his collar into the punch, snapped back by it, tipping a little more until he is
- * caught, nearly upright as the clinch goes on, forward at the knee, and whipped back over by it.
+ * His trunk's pitch through the scene, radians, forward positive (shared 45 % spine, 55 % chest): yanked forward by
+ * his collar, snapped back by the punch, tipping on through the reel, held leaning back at -0.30 in the clinch,
+ * dragged over the top and down to +1.00 at the knee, and whipped upright (0) by the hand-off.
  */
 export const YANK_RAD = 0.08;
-export const SNAP_RAD = 0.36;
-export const TIP_RAD = 0.05;
-export const HANG_RAD = 0.0;
-export const KNEE_RAD = 0.47;
-export const WHIP_RAD = -0.42;
-/** His trunk is upright again by here: his body has swung under his head, which the hands hold where they caught it. */
-export const UNDER_BY = 1.06;
-/** His neck's and his head's own pitch on top of it: back with the jolt, forward into the knee, back with the whip. */
-const NECK = { jolt: -0.11, hang: 0.03, knee: 0.28, whip: -0.24 };
-const HEAD = { jolt: -0.13, hang: 0.07, knee: 0.36, whip: -0.3 };
+export const SNAP_RAD = 0.34;
+export const TIP_RAD = 0.12;
+export const HELD_RAD = -0.30;
+export const KNEE_RAD = 1.00;
+export const WHIP_RAD = 0;
+/** His neck's and head's own pitch on top of his trunk (chin not tucked at the knee). */
+const NECK = { jolt: -0.12, tip: -0.02, held: -0.08, knee: 0.12, whip: 0.05 };
+const HEAD = { jolt: -0.20, tip: -0.02, held: -0.12, knee: 0.15, whip: 0.05 };
 /**
- * The haul's curve from the clinch to the knee, `u ^ HAUL_POWER`: from rest (he hangs off the clinch for a moment), heavy,
- * and fastest at the knee. The knee's own, `u ^ KNEE_POWER`: fastest as it lands.
+ * The drag's curve (`u^1.5` for trunk, `u^1.2` for neck/head so they lead) and the knee's (`u^1.15`).
  */
-export const HAUL_POWER = 3.0;
-export const KNEE_POWER = 1.8;
+export const HAUL_POWER = 1.5;
+const HEAD_HAUL_POWER = 1.2;
+export const KNEE_POWER = 1.15;
 /**
- * The pop-up, from the knee to the handoff: his hips leave at `up` m/s and `back` m/s away from the player and fall under
- * the ragdolls' own gravity, so the top of it is `up / g` seconds after the knee; the whole of him turns over backward
- * about his hips, from rest to `spin` rad/s at the handoff (his feet come up toward the player); `ease` is how much of the
- * whip of his back is spent by then (1: it has stopped; 0: still at full speed).
+ * The pop-up, from the knee to the handoff: his hips leave at `up` m/s and `back` m/s away from the player and fall
+ * under the ragdolls' own gravity; `spin` is the slight backward pitch rate; `ease` is how much of the whip is spent.
  */
-export const POP = { up: 2.7, back: 1.0, spin: 3.4, ease: 0.78 };
+export const POP = { up: 2.9, back: 0.9, spin: 0.6, ease: 0.8 };
 /**
- * The seizure, started on purpose once he is down on his back (gore/seize.ts): the brainstem's own posture (decerebrate:
- * the back arched, arms and legs locked out straight), held rigid for `tonic` seconds, then convulsions for `clonic`.
+ * The seizure, started once he is down on his back: `fencing` (forearms and one knee stand up rigid, then convulsions).
  */
-export const SEIZE: SeizeOptions = { kind: 'headshot', pose: 'decerebrate', side: 1, tonic: 0.22, clonic: 3.0, fade: 0.6, intensity: 1.25 };
-/** Metres a second squared a ragdoll falls at (physics/Physics.ts `GRAVITY`; the scene's test holds the two equal): the
- *  pop-up's own fall, so his hips are already falling as his ragdoll will when it takes him. */
+export const SEIZE: SeizeOptions = { kind: 'headshot', pose: 'fencing', side: 1, tonic: 0.35, clonic: 3.0, fade: 0.6, intensity: 1.3 };
+/** Metres a second squared a ragdoll falls at (physics/Physics.ts `GRAVITY`; the scene's test holds the two equal). */
 export const FALL_G = 19;
 /** He counts as down on his back: his chest up at least this much (1: flat), his hips this near the floor (m) and this slow (m/s). */
 const DOWN = { chestUp: 0.6, hips: 0.36, speed: 1.6 };
@@ -312,15 +269,6 @@ const FIST = packPose({
   pinky: [1.48, 1.64, 1.16, -0.04],
 });
 
-/** Thrown open by the burst: every finger straight and spread. */
-const SPLAYED = packPose({
-  thumb: [0.2, 0.1, 0.05, 0.5],
-  index: [0.02, 0.04, 0.02, 0.22],
-  middle: [0, 0.03, 0.02, 0.04],
-  ring: [0.02, 0.05, 0.03, -0.14],
-  pinky: [0.05, 0.08, 0.04, -0.3],
-});
-
 // ---------------------------------------------------------------------------------------------
 // Live metrics (exposed on `globalThis.__faceDentMetrics` for tests and capture scripts)
 // ---------------------------------------------------------------------------------------------
@@ -346,13 +294,12 @@ export const faceDentMetrics = {
   /** The furthest the hanging eye was thrown off the line it is being pulled along (degrees), from the punch to the knee. */
   eyeSwingDeg: 0,
   /**
-   * The jolt: the most his chest was pitched back from where it was as the punch landed, within `JOLT_SEC` of it
-   * (degrees), and the most by the catch; how far his wrists were from his shoulders at the end of the jolt as a share
-   * of his arm's length (1: locked out straight).
+   * The jolt: the most his chest was pitched back from where it was as the punch landed, within 100 ms of it (degrees),
+   * and the most by the catch; how high his hips rose within 100 ms of the punch (m).
    */
   joltBackDeg: 0,
   tipBackDeg: 0,
-  joltArmStraight: NaN,
+  joltHipRiseM: 0,
   /** How high his hips were as the scene began and the lowest they went before the knee (m): he is on his feet. */
   hipStartY: NaN,
   hipLowestM: Infinity,
@@ -375,12 +322,17 @@ export const faceDentMetrics = {
   /** Where the knee met his face on the screen (across %, down %), and how far the eye was from his head then (m). */
   contactAt: [NaN, NaN] as [number, number],
   headDistM: NaN,
-  /** Knee strike: world travel (m), the leg's own share (view space, m), kneecap-to-face error at contact (cm), speeds. */
+  /** Knee strike: world travel (m), the leg's own share (view space, m), kneecap-to-face error at contact (cm), speeds,
+   *  height at contact (m), highest ever (m), first frame posed (s). */
   kneeTravelM: 0,
   kneeLegTravelM: 0,
   kneeContactErrCm: Infinity,
   kneeStartSpeed: 0,
   kneeEndSpeed: 0,
+  kneeContactHeightM: NaN,
+  kneeMaxHeightM: -Infinity,
+  kneeMaxUpDropMps: 0,
+  kneeFirstFrameAt: NaN,
   /**
    * The collision, on the last frame before they met (m/s): his head's speed downward and toward the player, the knee's
    * upward and forward (away from the player), and how fast the two were closing.
@@ -480,18 +432,18 @@ const state = {
   punchHasPrevQ: false,
   punchHandTurnSum: 0,
   punchWristRollSum: 0,
-  /** The chest's pitch as the punch landed (radians back from upright), for the jolt's measure. */
+  /** His chest pitch and hip height as the punch landed, for the jolt's checks. */
   chestAtPunch: NaN,
+  hipAtPunchY: NaN,
   kneeStarted: false,
-  kneeFromWorld: new THREE.Vector3(),
+  /** Where his face will be at the knee, fixed from his feet on the knee's first frame (`C`), and the stopped drive peak. */
+  kneeTargetWorld: new THREE.Vector3(),
+  kneePeakWorld: new THREE.Vector3(),
   kneeStartWorld: new THREE.Vector3(),
   kneePrevWorld: new THREE.Vector3(),
   kneePrevT: -1,
+  kneePrevUpMps: NaN,
   kneeActive: false,
-  /** His face a frame ago and how fast it is going (world), for where the knee will meet it. */
-  facePrev: new THREE.Vector3(),
-  faceVel: new THREE.Vector3(),
-  faceSeen: false,
   /** The knee's and his head's speed on the last frame before they met (world). */
   kneeVel: new THREE.Vector3(),
   headPrev: new THREE.Vector3(),
@@ -503,9 +455,11 @@ const state = {
   hipsHitWorld: new THREE.Vector3(),
   kneeHitView: new THREE.Vector3(),
   kneeHitSeen: false,
-  /** Each wrist's offset from its keyed track on the frame of the knee (view space): eased out after, so no hand jumps. */
+  /** Each wrist's offset and quaternion on the last clinch frame: eased out after the knee, so no hand jumps or turns. */
   offL: new THREE.Vector3(),
   offR: new THREE.Vector3(),
+  qL: new THREE.Quaternion(),
+  qR: new THREE.Quaternion(),
   /** Each forearm's line in the clinch, elbow to wrist (view space; its length is how far it is taken up). */
   foreL: new THREE.Vector3(),
   foreR: new THREE.Vector3(),
@@ -556,6 +510,7 @@ const _v4 = new THREE.Vector3();
 const _v5 = new THREE.Vector3();
 const _w = new THREE.Vector3();
 const _w2 = new THREE.Vector3();
+const _k0 = new THREE.Vector3();
 const _n = new THREE.Vector3();
 const _away = new THREE.Vector3();
 const _across = new THREE.Vector3();
@@ -591,8 +546,6 @@ let punchTraceCount = 0;
 const REST_L = approxView(SCREEN.restL[0], SCREEN.restL[1], 0.34);
 const REST_R = approxView(SCREEN.restR[0], SCREEN.restR[1], 0.34);
 const WIND_R = approxView(SCREEN.windR[0], SCREEN.windR[1], 0.15);
-/** Where the burst throws each hand (view space, metres off the middle). */
-const BURST_X = 0.3;
 
 /** Open and low, palm up and in: at rest, and on the way out. */
 const LOW = (side: -1 | 1) => ({ palm: [-side * 0.4, 0.7, -0.58] as V3, fingers: [-side * 0.15, 0.4, -0.9] as V3 });
@@ -600,20 +553,8 @@ const LOW = (side: -1 | 1) => ({ palm: [-side * 0.4, 0.7, -0.58] as V3, fingers:
 const READY = (side: -1 | 1) => ({ palm: [-side * 0.86, 0.08, -0.5] as V3, fingers: [-side * 0.12, 0.5, -0.86] as V3 });
 /** On the back of his head (the hook turns it to his skull every frame): palm back at the player, fingers across and up. */
 const ON_SKULL = (side: -1 | 1) => ({ palm: [0, -0.2, 0.98] as V3, fingers: [-side * 0.8, 0.58, 0.12] as V3 });
-/** Flung apart by the burst: palm turned out toward it, fingers up. */
-const FLUNG = (side: -1 | 1) => ({ palm: [-side * 0.62, 0.12, -0.78] as V3, fingers: [side * 0.18, 0.86, -0.48] as V3 });
-
-/** The end of a hand's track, the same either side: on his head at the knee, flung off it, down and out. */
-function tailKeys(side: -1 | 1): HandKey[] {
-  return [
-    { t: KNEE_HIT, at: { view: [side * 0.02, -0.2, -0.56] }, ...ON_SKULL(side), pose: CUP_SKULL, hold: 'dead' },
-    // Thrown apart and up by the burst, fingers wide; a moment there (still drifting out), then they fall away.
-    { t: KNEE_HIT + 0.07, at: { view: [side * BURST_X, -0.08, -0.45] }, ...FLUNG(side), pose: SPLAYED },
-    { t: THROWN + 0.02, at: { view: [side * (BURST_X + 0.04), -0.16, -0.42] }, ...FLUNG(side), pose: HANDS.open },
-    { t: RELEASE, at: { view: [side * 0.29, -0.52, -0.36] }, ...LOW(side), pose: HANDS.relaxed },
-    { t: DRAW - 0.04, at: { view: [side * 0.24, -0.8, -0.34] }, ...LOW(side), pose: HANDS.relaxed },
-  ];
-}
+/** Pulling down through where his head was: palm down and back toward the player, fingers ahead. */
+const PULLED = (side: -1 | 1) => ({ palm: [-side * 0.3, -0.75, 0.59] as V3, fingers: [-side * 0.25, 0.2, -0.95] as V3 });
 
 const COLLAR: Pick<HandKey, 'at' | 'palm' | 'fingers' | 'pose'> = {
   at: { on: 'collar', off: [-0.04, 0.02, 0.06] }, palm: [0.35, 0.1, -0.93], fingers: [0.6, 0.45, -0.65], pose: GRAB_COLLAR,
@@ -623,14 +564,18 @@ const left: HandKey[] = [
   { t: REST, at: { view: REST_L }, ...LOW(-1), pose: HANDS.open, hold: true },
   { t: GRAB, ...COLLAR, hold: true },
   { t: LET_GO, ...COLLAR },
-  // Lets go as the punch is driven in: open, a hand's width back from him and out of the fist's way.
-  { t: PUNCH + 0.03, at: { view: [-0.21, -0.17, -0.4] }, ...READY(-1), pose: HANDS.open },
-  // Up beside his jaw, in the open over his shoulder, where it is seen going in.
-  { t: JOLT_END + 0.02, at: { view: [-0.17, -0.07, -0.4] }, ...READY(-1), pose: HANDS.open },
+  // Lets go as the punch is driven in: open, dropping low left while he reels.
+  { t: PUNCH + 0.03, at: { view: [-0.21, -0.17, -0.40] }, ...READY(-1), pose: HANDS.open },
+  { t: RETRACT, at: { view: [-0.24, -0.26, -0.36] }, ...READY(-1), pose: HANDS.open },
+  { t: LUNGE, at: { view: [-0.22, -0.20, -0.42] }, ...READY(-1), pose: HANDS.open },
   // Past the side of his neck to the back of his skull (the hook lands it), and there until the knee.
   { t: CATCH_L, at: { view: [-0.03, -0.03, -0.62] }, ...ON_SKULL(-1), pose: CUP_SKULL, hold: true },
   { t: CLINCH, at: { view: [-0.03, -0.03, -0.62] }, ...ON_SKULL(-1), pose: CUP_SKULL, hold: true },
-  ...tailKeys(-1),
+  // At the knee: carried straight down and in toward the player's own hip, off screen by 1.30.
+  { t: KNEE_HIT, at: { view: [-0.06, 0.00, -0.54] }, ...PULLED(-1), pose: CUP_SKULL, hold: 'dead' },
+  { t: 1.32, at: { view: [-0.20, -0.50, -0.34] }, ...PULLED(-1), pose: CUP_SKULL },
+  { t: 1.46, at: { view: [-0.27, -0.80, -0.30] }, ...PULLED(-1), pose: HANDS.relaxed },
+  { t: DRAW - 0.04, at: { view: [-0.24, -0.84, -0.34] }, ...LOW(-1), pose: HANDS.relaxed },
 ];
 
 const right: HandKey[] = [
@@ -641,63 +586,67 @@ const right: HandKey[] = [
   { t: PUNCH, at: { on: 'head', off: [0, -0.01, 0.10] }, palm: [-0.25, -0.94, -0.2], fingers: [-0.05, 0.05, -0.99], pose: FIST, hold: 'dead' },
   // Through him 3 cm as his head goes back off it, and there it stops: he is gone from the end of the arm.
   { t: PUNCH_STAY, at: { view: [0.015, -0.035, -0.6] }, palm: [-0.25, -0.94, -0.2], fingers: [-0.05, 0.05, -0.99], pose: FIST, hold: true },
-  // Drawn back, opening, and round the other side of his neck to lie over the left hand.
-  { t: RETRACT, at: { view: [0.2, -0.07, -0.4] }, ...READY(1), pose: HANDS.open },
+  // Drawn back open to the bottom right corner, then round the other side of his neck to lie over the left palm.
+  { t: RETRACT, at: { view: [0.24, -0.24, -0.36] }, ...READY(1), pose: HANDS.open },
+  { t: LUNGE + 0.03, at: { view: [0.22, -0.20, -0.42] }, ...READY(1), pose: HANDS.open },
   { t: CLINCH, at: { view: [0.03, -0.03, -0.62] }, ...ON_SKULL(1), pose: CUP_SKULL, hold: true },
-  ...tailKeys(1),
+  // At the knee: leaves first, down and right past the knee, off screen by 1.28.
+  { t: KNEE_HIT, at: { view: [-0.03, 0.01, -0.54] }, ...PULLED(1), pose: CUP_SKULL, hold: 'dead' },
+  { t: 1.29, at: { view: [0.15, -0.56, -0.34] }, ...PULLED(1), pose: CUP_SKULL },
+  { t: 1.40, at: { view: [0.22, -0.80, -0.30] }, ...PULLED(1), pose: HANDS.relaxed },
+  { t: DRAW - 0.04, at: { view: [0.24, -0.84, -0.34] }, ...LOW(1), pose: HANDS.relaxed },
 ];
 
 // ---------------------------------------------------------------------------------------------
 // Victim posture timeline
 // ---------------------------------------------------------------------------------------------
-// - `UP` stands a kneeling man on his feet (the kneel row's `drop` and `kneel` taken off); it changes nothing for a man
-//   already standing. The first key leaves it out, so a kneeling man is kneeling when the hand takes his collar.
-// - His trunk's pitch is not in these keys: the hook lays it over them (`trunkPitch`), on its own clock, so the snap of
-//   the jolt and the last crank into the knee land on their frames. The keys carry where his hips are over his feet
-//   (`shift`, which his animator turns into legs that keep their feet on the floor), his arms, and how hard he shakes.
-// - `breath` and `quake` keep every bone moving while he lives.
 
 const UP: Partial<PostureShape> = { drop: 0, kneel: 0 };
 const ARMS_DEFEND: Partial<PostureShape> = {
   hands: 1, x: -0.14, y: -0.08, z: 0.28, flare: 0.32, tremble: 1.8,
 };
-/** The jolt: both arms locked out straight at his sides, a little out and back, shaking hard (the brainstem's posture). */
+/** The fencing response: left arm thrown out straight, right snapped up bent, both rigid and shaking. */
+const ARMS_FENCE: Partial<PostureShape> = {
+  hands: 1, x: 0.24, y: 0.25, z: 0.42, ax: -0.02, ay: 0.05, az: 0.32, flare: 0.9, tremble: 3.0,
+};
+/** Dropping down out of the fencing posture once caught. */
 const ARMS_RIGID: Partial<PostureShape> = {
-  hands: 1, x: 0.4, y: -0.86, z: -0.16, flare: 0, tremble: 2.6,
+  hands: 1, x: 0.34, y: -0.86, z: -0.10, flare: 0, tremble: 2.6,
 };
-/** Hanging from a trunk that is being bent forward: still straight, swinging out in front of him. */
+/** Hanging from a trunk caught leaning back, slightly uneven. */
 const ARMS_HUNG: Partial<PostureShape> = {
-  hands: 1, x: 0.16, y: -0.86, z: 0.32, flare: 0, tremble: 1.6,
+  hands: 1, x: 0.20, y: -0.84, z: 0.34, ax: 0.04, ay: 0, az: 0.10, flare: 0, tremble: 1.6,
 };
-/** Straight down from a trunk bent well forward (forward, in his chest's own axes). */
+/** Hanging forward under a trunk dragged down, left further forward than right. */
 const ARMS_DOWN: Partial<PostureShape> = {
-  hands: 1, x: 0.12, y: -0.62, z: 0.7, flare: 0, tremble: 1.2,
+  hands: 1, x: 0.15, y: -0.71, z: 0.48, ax: -0.05, ay: 0.09, az: 0.18, flare: 0, tremble: 1.2,
 };
-/** Left behind as his chest is thrown up and back by the knee: out in front of him, loose. */
-const ARMS_TRAIL: Partial<PostureShape> = {
-  hands: 1, x: 0.24, y: -0.3, z: 0.86, flare: 0.2, tremble: 0,
+/** Left behind as his chest is thrown up by the knee: uneven so the ragdoll never falls like a plank. */
+const ARMS_LEFT_BEHIND: Partial<PostureShape> = {
+  hands: 1, x: 0.35, y: -0.15, z: 0.525, ax: -0.10, ay: -0.10, az: 0.125, flare: 0.4, tremble: 0,
+};
+
+const DRAG_SHAPE: Partial<PostureShape> = {
+  ...UP, drop: 0.06, shift: -0.06, bend: 0.03, head: 0, breath: 1.2, quake: 2.6, ...ARMS_DOWN,
 };
 
 const victim: VictimKey[] = [
-  { t: REST, shape: { bend: 0.04, head: 0.0, breath: 1.6, quake: 1.8, ...ARMS_DEFEND }, rate: 18, pull: 0, yaw: 0 },
-  // The collar: his chest and hips are drawn toward the player over feet that stay where they are (a kneeling man is
-  // dragged up onto his feet by it). His root hardly moves: moved fast, his animator took it for walking and stepped a
-  // foot a third of a metre toward the player.
-  { t: GRAB, shape: { ...UP, shift: 0.01, bend: 0.03, head: -0.05, breath: 2.0, quake: 2.4, ...ARMS_DEFEND }, rate: 15, pull: 0, yaw: 0 },
-  // He sees it coming and his head goes back from it.
-  { t: WIND, shape: { ...UP, shift: 0.01, bend: 0, head: -0.12, roll: 0.05, breath: 2.2, quake: 2.6, ...ARMS_DEFEND }, rate: 16, pull: PULL_GRAB, yaw: 0, hold: true },
-  // The blow, and the jolt of it: every limb locks at once (his arms out straight, his legs straight under him: his hips
-  // come up 2 cm), his hips driven forward under a back that is snapped back (the hook snaps his back and neck).
-  { t: PUNCH, shape: { ...UP, drop: -0.012, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.04, breath: 0, quake: 3.8, ...ARMS_RIGID }, rate: 38, pull: PULL_GRAB, yaw: 0, hold: true },
-  // Tipping back, rigid: his hips start back over his heels.
-  { t: JOLT_END, shape: { ...UP, drop: -0.012, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.03, breath: 0, quake: 3.4, ...ARMS_RIGID }, rate: 9, pull: PULL_JOLT, yaw: 0 },
-  // Caught by the back of his head: his body goes on back under it, his arms start to swing.
-  { t: CATCH_L, shape: { ...UP, shift: -0.01, drop: 0.008, bend: 0, head: 0, roll: 0, breath: 0.6, quake: 3.0, ...ARMS_RIGID }, rate: 11, pull: PULL_CATCH, yaw: 0 },
-  { t: CLINCH, shape: { ...UP, shift: -0.055, drop: 0.016, bend: 0.02, head: 0, breath: 1.4, quake: 2.6, ...ARMS_HUNG }, rate: 9, pull: PULL_CLINCH, yaw: 0 },
-  // Hauled down: his hips well back over feet that stagger after them, his arms hanging under him.
-  { t: KNEE_START, shape: { ...UP, shift: -0.1, drop: 0.024, bend: 0.03, head: 0, breath: 1.8, quake: 2.4, ...ARMS_DOWN }, rate: 11, pull: PULL_KNEE + 0.02, yaw: 0 },
-  // The knee: his arms are left behind as his chest goes up and back (the hook whips his back and throws his hips).
-  { t: KNEE_HIT, shape: { ...UP, shift: -0.1, drop: 0.024, bend: 0, head: 0, breath: 0, quake: 0, ...ARMS_TRAIL }, rate: 24, pull: PULL_KNEE, yaw: 0, hold: true },
+  { t: REST, shape: { bend: 0.04, head: 0, breath: 1.6, quake: 1.8, ...ARMS_DEFEND }, rate: 18, pull: 0, yaw: 0 },
+  // The collar: rate 8 drags a kneeling man up over 220 ms instead of popping him upright.
+  { t: GRAB, shape: { ...UP, shift: 0.01, bend: 0.03, head: -0.05, breath: 2.0, quake: 2.4, ...ARMS_DEFEND }, rate: 8, pull: 0, yaw: 0 },
+  { t: WIND, shape: { ...UP, shift: 0.01, bend: 0, head: -0.12, roll: 0.05, breath: 2.2, quake: 2.6, ...ARMS_DEFEND }, rate: 16, pull: 0.03, yaw: 0, hold: true },
+  // The jolt: hips up 8 cm on locked legs, head turned toward the straight left arm, fencing response.
+  { t: PUNCH, shape: { ...UP, drop: -0.04, shift: 0.03, bend: -0.03, head: -0.04, roll: -0.05, turn: 0.25, breath: 0, quake: 4.0, ...ARMS_FENCE }, rate: 40, pull: 0.03, yaw: 0, hold: true },
+  { t: JOLT_END, shape: { ...UP, drop: -0.024, shift: 0.02, bend: -0.03, head: -0.04, roll: -0.04, turn: 0.25, breath: 0, quake: 4.0, ...ARMS_FENCE }, rate: 12, pull: -0.02, yaw: 0.06 },
+  { t: 0.68, shape: { ...UP, drop: 0, shift: -0.02, bend: -0.03, head: -0.04, roll: 0.05, turn: 0.25, breath: 0, quake: 3.6, ...ARMS_FENCE }, rate: 11, pull: -0.14, yaw: -0.05 },
+  // Caught leaning back: arms start down.
+  { t: CATCH_L, shape: { ...UP, drop: 0.01, shift: -0.035, bend: -0.02, head: 0, roll: -0.03, turn: 0.1, breath: 0, quake: 3.4, ...ARMS_RIGID }, rate: 14, pull: -0.26, yaw: 0 },
+  { t: CLINCH, shape: { ...UP, drop: 0.02, shift: -0.05, bend: 0, head: 0, roll: 0, breath: 0.6, quake: 3.0, ...ARMS_HUNG }, rate: 11, pull: -0.28, yaw: 0, hold: true },
+  // Drag-down starts: hips back and down, arms forward; root dragged 3 cm by 1.06 then held still.
+  { t: DRAG_GO, shape: DRAG_SHAPE, rate: 12, pull: -0.28, yaw: 0, hold: true },
+  { t: 1.06, shape: DRAG_SHAPE, rate: 12, pull: -0.25, yaw: 0, hold: true },
+  // The knee: trunk rolls left, arms left behind unevenly for the ragdoll hand-off.
+  { t: KNEE_HIT, shape: { ...UP, drop: 0.08, shift: -0.06, bend: 0, head: 0, breath: 0, quake: 0, roll: -0.12, sway: 0.02, ...ARMS_LEFT_BEHIND }, rate: 40, pull: -0.25, yaw: 0, hold: true },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -716,8 +665,6 @@ export const KILL_SPEC: KillSpec = {
   dir: [0, 0.6, -0.8],
   force: 30,
   over: 100,
-  // The knee bursts his head (the cue mounts the stump): no head-injury seizure is rolled for the body. Rolled, it locked
-  // him rigid in the air on six runs in ten and he came down face first. He seizes once he is down (`SEIZE`), on purpose.
   headBurst: true,
 };
 /** The same with a throw of its own, for a gore that cannot take the handoff (a stand-in): the speed his hips had. */
@@ -727,31 +674,32 @@ const KILL_FLUNG: KillSpec = { ...KILL_SPEC, fling: { speed: POP.back, dir: [0, 
 // His body under the keys
 // ---------------------------------------------------------------------------------------------
 
-/** The haul's progress 0..1 from the clinch to the knee: from rest, fastest at the knee. */
-const haul = (t: number): number => Math.pow(seg(t, CLINCH, KNEE_HIT), HAUL_POWER);
-/** The whip's progress 0..1 from the knee to the handoff: at its fastest as the knee lands, mostly spent by the handoff. */
+/** The drag's progress 0..1 from `DRAG_GO` to `KNEE_HIT`: moving at once and only getting faster (`u^1.5`). */
+const haul = (t: number): number => Math.pow(seg(t, DRAG_GO, KNEE_HIT), HAUL_POWER);
+/** The whip's progress 0..1 from the knee to the handoff: fastest on the first frame, mostly spent by the handoff. */
 function whip(t: number): number {
   const u = seg(t, KNEE_HIT, THROWN);
   return u * (1 + POP.ease) - POP.ease * u * u;
 }
 
-/** One of his joints through the scene: `pre` as the punch lands, back to `jolt` with it (after `lag` s), `hang` by
- *  `hangAt` once he is caught, `knee` at the knee, `after` at the handoff; `tip` more is added between the jolt and the catch. */
-function joint(t: number, lag: number, pre: number, jolt: number, tip: number, hang: number, knee: number, after: number, hangAt = CLINCH): number {
-  // Before the punch: drawn forward by his collar (his trunk only), from the grab to the top of the wind-up.
+/** One of his joints through the scene: yanked in, snapped back in the jolt, tipping on in the reel, held leaning back
+ *  in the clinch, dragged over the top and down into the knee, then whipped upright by the hand-off. */
+function joint(
+  t: number, lag: number, pre: number, jolt: number, tip: number, held: number, knee: number, after: number, dragPow: number,
+): number {
   const yank = pre * inOut(seg(t, GRAB, HOLD_WIND + 0.02));
   if (t < PUNCH + lag) return yank;
   if (t < JOLT_END) return yank + (jolt - yank) * outCubic(seg(t, PUNCH + lag, JOLT_END));
-  if (t < CATCH_L) return jolt + tip * Math.pow(seg(t, JOLT_END, CATCH_L), 1.5);
-  // Caught: from where it was to `hang` by `hangAt`, and on top of that the haul, from the clinch.
-  if (t < KNEE_HIT) return jolt + tip + (hang - jolt - tip) * inOut(seg(t, CATCH_L, hangAt)) + (knee - hang) * haul(t);
+  if (t < CATCH_L) return jolt + tip * Math.pow(seg(t, JOLT_END, CATCH_L), 1.6);
+  if (t < DRAG_GO) return jolt + tip + (held - (jolt + tip)) * outCubic(seg(t, CATCH_L, DRAG_GO));
+  if (t < KNEE_HIT) return held + (knee - held) * Math.pow(seg(t, DRAG_GO, KNEE_HIT), dragPow);
   return knee + (after - knee) * whip(t);
 }
 
 /** Radians his trunk is pitched forward at `t` (negative: back). His neck and head each add their own. */
-export const trunkPitch = (t: number): number => joint(t, 0.008, YANK_RAD, -SNAP_RAD, -TIP_RAD, HANG_RAD, KNEE_RAD, WHIP_RAD, UNDER_BY);
-export const neckPitch = (t: number): number => joint(t, 0.02, 0, NECK.jolt, -0.02, NECK.hang, NECK.knee, NECK.whip);
-export const headPitch = (t: number): number => joint(t, 0.03, 0, HEAD.jolt, -0.02, HEAD.hang, HEAD.knee, HEAD.whip);
+export const trunkPitch = (t: number): number => joint(t, 0.008, YANK_RAD, -SNAP_RAD, -TIP_RAD, HELD_RAD, KNEE_RAD, WHIP_RAD, HAUL_POWER);
+export const neckPitch = (t: number): number => joint(t, 0.02, 0, NECK.jolt, NECK.tip, NECK.held, NECK.knee, NECK.whip, HEAD_HAUL_POWER);
+export const headPitch = (t: number): number => joint(t, 0.03, 0, HEAD.jolt, HEAD.tip, HEAD.held, HEAD.knee, HEAD.whip, HEAD_HAUL_POWER);
 
 function begin(api: SceneApi): void {
   resetMetrics();
@@ -763,17 +711,21 @@ function begin(api: SceneApi): void {
   state.punchWristRollSum = 0;
   punchTraceCount = 0;
   state.chestAtPunch = NaN;
+  state.hipAtPunchY = NaN;
   state.kneeStarted = false;
+  state.kneeTargetWorld.set(0, 0, 0);
+  state.kneePeakWorld.set(0, 0, 0);
   state.kneePrevT = -1;
+  state.kneePrevUpMps = NaN;
   state.kneeActive = false;
-  state.faceSeen = false;
   state.headSeen = false;
   state.kneeVel.set(0, 0, 0);
   state.headVel.set(0, 0, 0);
-  state.faceVel.set(0, 0, 0);
   state.kneeHitSeen = false;
   state.offL.set(0, 0, 0);
   state.offR.set(0, 0, 0);
+  state.qL.identity();
+  state.qR.identity();
   state.overlayApplied = false;
   state.deltaHips.set(0, 0, 0);
   lays.hips.reset();
@@ -815,8 +767,6 @@ function cue(api: SceneApi, name: string): void {
     api.burstPlatesAlong?.(_v, _v2, _w2);
 
     // Swap in the prebuilt face-dent head, knock off non-plate headgear/visors, pop left eye gib, start continuous bleeding.
-    // Any armour plate fitted on his head that the punch's line did not cross goes with his helmet, as in the bone spear:
-    // a Trooper's boxed face guard was left on, a grey box over the dent for the rest of the scene.
     _plates.length = 0;
     const plates = (api.enemy as unknown as { plates?: readonly { mesh: THREE.Object3D; spec: { regions: readonly string[] } }[] }).plates;
     if (plates) for (const pl of plates) if (pl.spec.regions.includes('head')) _plates.push(pl.mesh);
@@ -834,6 +784,17 @@ function cue(api: SceneApi, name: string): void {
     return;
   }
 
+  if (name === 'reel') {
+    api.bodyDir([0, 0, -1], _v).normalize();
+    (char.anim as { stumble?(d: THREE.Vector3, s: number, b: number): void })?.stumble?.(_v, 0.45, HB.head);
+    return;
+  }
+
+  if (name === 'step') {
+    ctx.audio.play('player_footstep', { volume: 0.8 });
+    return;
+  }
+
   if (name === 'knee') {
     // Where his face, the middle of his head and his hips are as the knee lands: the contact, the camera and the throw
     // are measured against these.
@@ -842,10 +803,8 @@ function cue(api: SceneApi, name: string): void {
     victimPoint(char, 'head', undefined, state.headHitWorld);
     victimPoint(char, 'hips', undefined, state.hipsHitWorld);
 
-    // The head stand-in swapped for the knee stump; skull, brain and both eyes thrown up and away over his back (he is
-    // bent over the knee, the back of his skull uppermost), so the burst is not between the eye and the stump. He is
-    // still the scene's until `THROWN`: the pop-up.
-    api.bodyDir([0, 0.92, -0.38], _w2).normalize();
+    // Thrown up and away over his back so skull and brain clear the lens.
+    api.bodyDir([0, 0.55, -0.83], _w2).normalize();
     const ok = ctx.gore.kneeBurstHead?.(char, _w2, state.danglingEye) ?? false;
     state.danglingEye = null;
     state.kneeExploded = true;
@@ -884,8 +843,8 @@ function poseVictimOverlay(api: SceneApi, t: number): void {
   // Undo our own previous overlay if the animator did not rewrite his hips this frame.
   if (state.overlayApplied && hips && hips.position.distanceToSquared(state.postHips) < 1e-10) hips.position.sub(state.deltaHips);
 
-  // Seized (from the punch until the clinch has him): no loose sway, a fine hard shake instead.
-  const rigid = inOut(seg(t, PUNCH, PUNCH + 0.03)) * (1 - inOut(seg(t, CATCH_L, CLINCH + 0.1)));
+  // Seized: full shake from punch to clinch, falling to half by the start of the drag (stops once head is burst).
+  const rigid = state.kneeExploded ? 0 : inOut(seg(t, PUNCH, PUNCH + 0.03)) * (1 - 0.5 * inOut(seg(t, CLINCH, DRAG_GO)));
   const held = inOut(seg(t, CATCH_L, CLINCH));
   // A living sway in his hips, so no bone is ever still; less of it once his head is in the player's hands.
   const amp = (t >= PUNCH ? 0.014 : 0.011) * (1 - 0.6 * rigid) * (1 - 0.35 * held);
@@ -913,8 +872,6 @@ function poseVictimOverlay(api: SceneApi, t: number): void {
     head += 0.07 * settle(d, 14, 30);
     trunk += 0.03 * settle(d - 0.02, 12, 26);
   }
-  // He strains in the clinch: a quick small shake of his head in the hands, so it is held but never dead still.
-  if (!state.kneeExploded && t >= CLINCH - 0.04) head += Math.sin(t * 46) * 0.012 * inOut(seg(t, CLINCH - 0.04, CLINCH + 0.04));
 
   // The pop-up: thrown up and back off the floor (from rest, at the knee's own speed, falling as his ragdoll will), the
   // whole of him turning over backward about his hips, faster all the way to the handoff.
@@ -1117,18 +1074,20 @@ function clinchHand(api: SceneApi, hands: ExecHands, side: -1 | 1, t: number, fr
     _tp.lerpVectors(_v5, _tp, a);
     _tq.slerpQuaternions(_q3, _tq, a);
   }
-  // Hooked behind his head with the wrist bent, the elbow down on the front of his collarbone and in: the forearm runs
-  // up the side of his neck (the scene lays it; no wrist relief). As his head is hauled down the elbows come in closer.
+  // Hooked behind his head with the wrist bent, the elbow down on the front of his collarbone: the forearm runs up the
+  // side of his neck (the scene lays it; no wrist relief). As his head is dragged down the elbows open to 0.35 m so his
+  // head and the rising knee are seen between the forearms.
   h.relief = 1 - a;
   const squeeze = haul(t);
   const fore = side < 0 ? state.foreL : state.foreR;
-  fore.set(-side * (0.3 + 0.12 * squeeze), 0.62 + 0.1 * squeeze, -0.72 + 0.16 * squeeze).normalize().multiplyScalar(a);
+  fore.set(-side * (0.30 + 0.20 * squeeze), 0.62 + 0.10 * squeeze, -0.72 + 0.16 * squeeze).normalize().multiplyScalar(a);
   h.forearm = fore;
   h.position.copy(_tp);
   h.quaternion.copy(_tq);
   h.pose.set(a > 0.7 ? CUP_SKULL : HANDS.open);
   h.shown = true;
   off.subVectors(h.position, _v5);
+  (side < 0 ? state.qL : state.qR).copy(h.quaternion);
 
   if (t < CLINCH) return;
   api.bodyDir([-side, 0, 0], _across);
@@ -1266,14 +1225,6 @@ function readSettled(api: SceneApi): void {
   faceDentMetrics.thrownM = _v.sub(state.hipsHitWorld).dot(_fwd);
 }
 
-/**
- * Where the knee starts from as it leaves, under the bottom of the screen a hand's width right of the middle (view
- * space). The spot is fixed in the world there and then, and the knee goes from it up a straight line in the world: keyed
- * on the screen, the look turning down after his head took its upward travel away (0.17 m in the world for 0.4 on the
- * screen), and it met his face going level.
- */
-const KNEE_FROM: V3 = [0.1, -0.7, -0.26];
-
 function frame(api: SceneApi, t: number, dt: number): void {
   const { ctx, char } = api;
   const hands = ctx.viewmodel.execHands;
@@ -1286,30 +1237,29 @@ function frame(api: SceneApi, t: number, dt: number): void {
   if (!state.kneeExploded) swingEye(t, dt);
   if (t >= KNEE_HIT - 0.06 && !state.thrown && api.enemy.alive) trackMotion(char, dt);
 
-  // The jolt: how far back his chest has gone since the punch landed, and how straight his arms are at the end of it.
+  // The jolt: how far back his chest has gone and how high his hips have risen within 100 ms of the punch.
   if (!state.thrown && api.enemy.alive) {
-    if (t >= PUNCH && Number.isNaN(state.chestAtPunch)) state.chestAtPunch = chestBack(api);
-    if (!Number.isNaN(state.chestAtPunch) && t <= CATCH_L) {
+    const hips = char.bones[HB.hips];
+    if (t < PUNCH) {
+      state.chestAtPunch = chestBack(api);
+      state.hipAtPunchY = hips ? hips.getWorldPosition(_v).y - state.floorY : NaN;
+    } else if (Number.isNaN(state.chestAtPunch)) {
+      state.chestAtPunch = chestBack(api);
+      state.hipAtPunchY = hips ? hips.getWorldPosition(_v).y - state.floorY : NaN;
+    }
+    if (t >= PUNCH && !Number.isNaN(state.chestAtPunch) && t <= CATCH_L) {
       const back = THREE.MathUtils.radToDeg(chestBack(api) - state.chestAtPunch);
-      if (t <= PUNCH + JOLT_SEC + 1e-6) m.joltBackDeg = Math.max(m.joltBackDeg, back);
+      if (t <= PUNCH + 0.1 + 1e-6) {
+        m.joltBackDeg = Math.max(m.joltBackDeg, back);
+        if (hips && !Number.isNaN(state.hipAtPunchY)) {
+          m.joltHipRiseM = Math.max(m.joltHipRiseM, hips.getWorldPosition(_v).y - state.floorY - state.hipAtPunchY);
+        }
+      }
       m.tipBackDeg = Math.max(m.tipBackDeg, back);
     }
-    if (t >= JOLT_END && Number.isNaN(m.joltArmStraight)) {
-      let sum = 0;
-      for (const [sh, el, ha] of [[HB.upperArmL, HB.foreArmL, HB.handL], [HB.upperArmR, HB.foreArmR, HB.handR]] as const) {
-        const a = char.bones[sh], b = char.bones[el], c = char.bones[ha];
-        if (!a || !b || !c) continue;
-        a.getWorldPosition(_v);
-        b.getWorldPosition(_v2);
-        c.getWorldPosition(_v3);
-        sum += _v.distanceTo(_v3) / Math.max(1e-6, _v.distanceTo(_v2) + _v2.distanceTo(_v3));
-      }
-      m.joltArmStraight = sum / 2;
-    }
     // He stays on his feet until the knee.
-    if (!state.kneeExploded && t >= WIND) {
-      const hips = char.bones[HB.hips];
-      if (hips) m.hipLowestM = Math.min(m.hipLowestM, hips.getWorldPosition(_v).y - state.floorY);
+    if (!state.kneeExploded && t >= WIND && hips) {
+      m.hipLowestM = Math.min(m.hipLowestM, hips.getWorldPosition(_v).y - state.floorY);
     }
   }
 
@@ -1434,11 +1384,11 @@ function frame(api: SceneApi, t: number, dt: number): void {
       }
     }
 
-    // 4. The clinch: the left palm to the back of his skull (on at `CATCH_L`), the right laid over it (`CLINCH`), and
-    //    both there, exactly, to the knee.
+    // 4. The clinch: the left palm to the back of his skull (700-820 ms, on at `CATCH_L`), the right laid over it
+    //    (730-880 ms, on at `CLINCH`), and both there, exactly, to the knee.
     if (!state.kneeExploded) {
-      if (t >= JOLT_END + 0.02) clinchHand(api, hands, -1, t, JOLT_END + 0.02, CATCH_L);
-      if (t >= RETRACT) clinchHand(api, hands, 1, t, RETRACT, CLINCH);
+      if (t >= LUNGE) clinchHand(api, hands, -1, t, LUNGE, CATCH_L);
+      if (t >= LUNGE + 0.03) clinchHand(api, hands, 1, t, LUNGE + 0.03, CLINCH);
       if (t >= CLINCH) {
         m.clinchFrames++;
         // Stacked: the right palm further out from his skull than the left, and over it.
@@ -1455,10 +1405,13 @@ function frame(api: SceneApi, t: number, dt: number): void {
         m.palmApartMaxCm = Math.max(m.palmApartMaxCm, _w2.length() * 100);
       }
     } else if (t < KNEE_HIT + 0.14) {
-      // His head is gone from under them: each hand leaves from exactly where it was and joins its keyed track.
+      // His head is gone from under them: each hand leaves from exactly where it was, in place and in turn, and joins
+      // its keyed track down and in toward the player's own hips.
       const k = 1 - outCubic(seg(t, KNEE_HIT, KNEE_HIT + 0.09));
       hands.L.position.addScaledVector(state.offL, k);
       hands.R.position.addScaledVector(state.offR, k);
+      hands.L.quaternion.slerp(state.qL, k);
+      hands.R.quaternion.slerp(state.qR, k);
       hands.L.relief = hands.R.relief = 1 - k;
       state.foreL.setLength(k);
       state.foreR.setLength(k);
@@ -1476,32 +1429,43 @@ function frame(api: SceneApi, t: number, dt: number): void {
     state.headSeen = true;
   }
 
-  // 5. The right knee: up and forward from under the bottom of the screen to where his face is coming down to, on through
-  //    where his head was, and straight back down.
+  // 5. The right knee: start (`K0`) rides with the player's body; end (`C`) is fixed from his feet on the knee's first
+  //    frame and blends to his live face over the last 32 ms. Drives through 8 cm, stops in the world to 1320, then down.
   if (t >= KNEE_START && t < KNEE_GONE) {
     state.kneeActive = true;
-    if (!state.kneeStarted) viewToWorld(ctx, _v3.set(KNEE_FROM[0], KNEE_FROM[1], KNEE_FROM[2]), state.kneeFromWorld);
-    // Where it started, on the screen as the look is now.
-    if (ctx.viewmodel.toView) ctx.viewmodel.toView(state.kneeFromWorld, _v3);
-    else _v3.set(KNEE_FROM[0], KNEE_FROM[1], KNEE_FROM[2]);
+    // Start point K0: eye + 0.20 m flat forward + 0.09 m right - 0.90 m down.
+    if (ctx.player?.eye instanceof THREE.Vector3) _k0.copy(ctx.player.eye);
+    else ctx.render.camera.getWorldPosition(_k0);
+    const yaw = typeof ctx.player?.yaw === 'number'
+      ? ctx.player.yaw
+      : (ctx.render.camera.getWorldDirection(_fwd), Math.atan2(-_fwd.x, -_fwd.z));
+    const sy = Math.sin(yaw), cy = Math.cos(yaw);
+    _k0.x += -sy * 0.20 + cy * 0.09;
+    _k0.y -= 0.90;
+    _k0.z += -cy * 0.20 - sy * 0.09;
+    if (ctx.viewmodel.toView) ctx.viewmodel.toView(_k0, _v3);
+    else _v3.set(0.09, -0.90, -0.20);
+
     if (!state.kneeExploded) {
+      if (!state.kneeStarted) {
+        const hs = char.rig.height / 1.85;
+        api.bodyDir([-0.019 * hs, 1.194 * hs, 0.42 * hs], state.kneeTargetWorld);
+        state.kneeTargetWorld.add(char.root.position);
+        m.kneeFirstFrameAt = t;
+      }
       const u = clamp((t - KNEE_START) / (KNEE_HIT - KNEE_START));
       // Faster all the way: fastest as it lands.
       const s = Math.pow(u, KNEE_POWER);
-      // Aimed at where his face will be when they meet (it is coming down), so the knee's own line is up and forward and
-      // does not chase his head down.
       victimFaceWorld(char, _w);
-      if (state.faceSeen && dt > 1e-5) state.faceVel.subVectors(_w, state.facePrev).divideScalar(dt);
-      state.facePrev.copy(_w);
-      state.faceSeen = true;
-      _w.addScaledVector(state.faceVel, Math.max(0, KNEE_HIT - t));
-      if (ctx.viewmodel.toView) ctx.viewmodel.toView(_w, _v4);
-      else _v4.set(0, -0.25, -0.6);
-      _v5.lerpVectors(_v3, _v4, s);
+      _w2.lerpVectors(state.kneeTargetWorld, _w, inOut(seg(t, KNEE_HIT - 0.032, KNEE_HIT)));
+      _w.lerpVectors(_k0, _w2, s);
+      if (ctx.viewmodel.toView) ctx.viewmodel.toView(_w, _v5);
+      else _v5.set(0, -0.25, -0.6);
       _v2.set(0, 0, 0);
       ctx.viewmodel.poseExecKnee?.(_v5, _v2, s, true);
       if (_v2.lengthSq() < 1e-6) _v2.copy(_v5);
       viewToWorld(ctx, _v2, _v);
+      m.kneeMaxHeightM = Math.max(m.kneeMaxHeightM, _v.y - state.floorY);
       if (!state.kneeStarted) {
         state.kneeStarted = true;
         state.kneeStartWorld.copy(_v);
@@ -1511,6 +1475,10 @@ function frame(api: SceneApi, t: number, dt: number): void {
       const kdt = t - state.kneePrevT;
       if (kdt > 0.004) {
         state.kneeVel.subVectors(_v, state.kneePrevWorld).divideScalar(kdt);
+        if (!Number.isNaN(state.kneePrevUpMps)) {
+          m.kneeMaxUpDropMps = Math.max(m.kneeMaxUpDropMps, state.kneePrevUpMps - state.kneeVel.y);
+        }
+        state.kneePrevUpMps = state.kneeVel.y;
         const spd = state.kneeVel.length();
         if (u > 0.05 && u < 0.45 && m.kneeStartSpeed === 0) m.kneeStartSpeed = spd;
         if (u >= 0.72) m.kneeEndSpeed = Math.max(m.kneeEndSpeed, spd);
@@ -1523,11 +1491,16 @@ function frame(api: SceneApi, t: number, dt: number): void {
       // The frame it lands: the kneecap on where his face was as the kill was dealt.
       if (ctx.viewmodel.toView) ctx.viewmodel.toView(state.kneeHitWorld, state.kneeHitView);
       else state.kneeHitView.set(0, -0.25, -0.6);
+      // Stopped drive peak: 0.05 m up and 0.06 m ahead (view axes on the contact frame), taken to the world.
+      _v4.set(state.kneeHitView.x, state.kneeHitView.y + 0.05, state.kneeHitView.z - 0.06);
+      viewToWorld(ctx, _v4, state.kneePeakWorld);
       _v2.set(0, 0, 0);
       ctx.viewmodel.poseExecKnee?.(state.kneeHitView, _v2, 1, true);
       if (_v2.lengthSq() < 1e-6) _v2.copy(state.kneeHitView);
       viewToWorld(ctx, _v2, _v);
       m.kneeContactErrCm = _v.distanceTo(state.kneeHitWorld) * 100;
+      m.kneeContactHeightM = _v.y - state.floorY;
+      m.kneeMaxHeightM = Math.max(m.kneeMaxHeightM, m.kneeContactHeightM);
       const kdt = t - state.kneePrevT;
       if (kdt > 0.004) m.kneeEndSpeed = Math.max(m.kneeEndSpeed, _v.distanceTo(state.kneePrevWorld) / kdt);
       m.kneeTravelM = Math.max(m.kneeTravelM, _v.distanceTo(state.kneeStartWorld));
@@ -1541,16 +1514,33 @@ function frame(api: SceneApi, t: number, dt: number): void {
       _w.subVectors(state.kneeVel, state.headVel);
       const along = state.kneeVel.lengthSq() > 1e-8 ? _w.dot(_v4.copy(state.kneeVel).normalize()) : 0;
       m.closingMps = along;
-    } else {
-      // On through where his head was (the hips going through: 7 cm on, up and forward, coming to rest), then straight
-      // back down and out the way it came: it does not hang there.
+    } else if (t < KNEE_PEAK) {
+      // Drives through 0.05 m up and 0.06 m ahead (view axes of the contact frame), taken to the world.
       const through = outCubic(seg(t, KNEE_HIT, KNEE_PEAK));
-      const down = inOut(seg(t, KNEE_PEAK, KNEE_GONE));
-      _v5.copy(state.kneeHitView);
-      _v5.y += 0.05 * through;
-      _v5.z -= 0.05 * through;
-      _v2.set(_v3.x + 0.02, _v3.y - 0.14, _v3.z + 0.05);
-      _v5.lerp(_v2, down);
+      _w.lerpVectors(state.kneeHitWorld, state.kneePeakWorld, through);
+      if (ctx.viewmodel.toView) ctx.viewmodel.toView(_w, _v5);
+      else _v5.copy(state.kneeHitView);
+      _v2.set(0, 0, 0);
+      ctx.viewmodel.poseExecKnee?.(_v5, _v2, 1, true);
+      if (_v2.lengthSq() < 1e-6) _v2.copy(_v5);
+      viewToWorld(ctx, _v2, _v);
+      m.kneeMaxHeightM = Math.max(m.kneeMaxHeightM, _v.y - state.floorY);
+    } else if (t < KNEE_STAY) {
+      // Still in the world until 1320 ms.
+      if (ctx.viewmodel.toView) ctx.viewmodel.toView(state.kneePeakWorld, _v5);
+      else _v5.copy(state.kneeHitView);
+      _v2.set(0, 0, 0);
+      ctx.viewmodel.poseExecKnee?.(_v5, _v2, 1, true);
+      if (_v2.lengthSq() < 1e-6) _v2.copy(_v5);
+      viewToWorld(ctx, _v2, _v);
+      m.kneeMaxHeightM = Math.max(m.kneeMaxHeightM, _v.y - state.floorY);
+    } else {
+      // Straight back down to 0.14 m under and 0.05 m behind K0, drive 1 -> 0.3.
+      const down = inOut(seg(t, KNEE_STAY, KNEE_GONE));
+      _w2.set(_k0.x + sy * 0.05, _k0.y - 0.14, _k0.z + cy * 0.05);
+      _w.lerpVectors(state.kneePeakWorld, _w2, down);
+      if (ctx.viewmodel.toView) ctx.viewmodel.toView(_w, _v5);
+      else _v5.copy(state.kneeHitView);
       ctx.viewmodel.poseExecKnee?.(_v5, undefined, 1 - 0.7 * down, true);
     }
   } else if (state.kneeActive) {
@@ -1590,34 +1580,34 @@ const steps: StepKey[] = [
   { t: REST, fwd: 0, right: 0, hold: true },
   { t: GRAB, fwd: -0.04, right: 0 },
   // The weight goes back as the shoulder turns to coil the punch; still going back through the hold.
-  { t: WIND, fwd: STEP_WIND, right: 0, hold: true },
-  { t: HOLD_WIND, fwd: STEP_WIND - 0.015, right: 0, hold: true },
-  // The body drives the punch and stops dead on it.
-  { t: PUNCH, fwd: STEP_PUNCH, right: 0, hold: 'dead' },
-  { t: PUNCH_STAY, fwd: STEP_PUNCH + 0.015, right: 0, hold: true },
-  // In after him as he tips back: one long step, there for the left hand and on for the right.
-  { t: CATCH_L, fwd: STEP_CATCH, right: 0 },
-  { t: CLINCH, fwd: STEP_CLINCH, right: 0, hold: true },
-  { t: CHAMBER, fwd: STEP_CLINCH - 0.01, right: 0, hold: true },
-  // The haul: the player's own weight goes back with it (the rear foot loads), his head coming with the hands; at the
-  // knee the shoulders lean back behind hips that drive through.
-  { t: KNEE_START, fwd: STEP_HAUL, right: 0 },
-  { t: KNEE_HIT, fwd: STEP_KNEE, right: 0, hold: 'dead' },
+  { t: WIND, fwd: -0.36, right: 0, hold: true },
+  { t: HOLD_WIND, fwd: -0.375, right: 0, hold: true },
+  // The body drives the punch and stops dead on it; stays still while he jolts and reels.
+  { t: PUNCH, fwd: -0.32, right: 0, hold: 'dead' },
+  { t: STEP_GO, fwd: -0.30, right: 0, hold: true },
+  // The lunge in after him, and still through the load (880-960).
+  { t: CATCH_L, fwd: 0.48, right: 0 },
+  { t: CLINCH, fwd: 0.55, right: 0, hold: true },
+  { t: DRAG_GO, fwd: 0.55, right: 0, hold: true },
+  // The drag-down: the player rips backward, fastest at ~1090, planted at 1150, settles 2 cm on the knee.
+  { t: 1.06, fwd: 0.33, right: 0 },
+  { t: 1.10, fwd: 0.16, right: 0 },
+  { t: 1.15, fwd: 0.00, right: 0, hold: true },
+  { t: KNEE_HIT, fwd: -0.02, right: 0, hold: 'dead' },
   // The knee's own foot comes down a step on, after him.
-  { t: THROWN + 0.04, fwd: STEP_AFTER, right: 0, hold: true },
-  { t: LENGTH, fwd: STEP_AFTER, right: 0, hold: true },
+  { t: KNEE_GONE, fwd: 0.42, right: 0, hold: true },
+  { t: LENGTH, fwd: 0.42, right: 0, hold: true },
 ];
 
 /**
  * `pitch` is added to the look; `drop` lowers the eye (negative: raises it); `rise` gives back the lean down to a
  * kneeling man once he is on his feet; `free` lets go of "look at the middle of his head" by that much.
  *
- * To the clinch his head is the middle of the picture. From there the look follows only `1 - CAM_FREE` of where his head
- * goes, so through the haul it goes down after it but not far (never past `KNEE_PITCH_FLOOR`) and his head slides down
- * the picture to the knee, which meets it low. With the knee the eye sinks (the weight onto the standing leg), then rises
- * (up onto the ball of the foot, the hips through). After it the look comes up with the pop-up, quickest in the kick of
- * the impact itself, and the stump is in the middle of the picture at the top of it; then it goes down after him to the
- * floor and stays on him there.
+ * To 820 ms the look follows his head, sitting lower on him through the reel so he is seen whole. At 820 ms `free`
+ * becomes 1 and stays 1 to the end: the camera holds 16.5 degrees down through the catch, load and first half of the
+ * drag (800-1088) so his head slides down the picture; then tilts to 30.2 degrees down (1090-1180) while the eye rises
+ * 8 cm onto the ball of the standing foot, showing the knee coming up into his face. After contact it rises to level
+ * with the stump (1380), then follows him to the floor (1800) and holds on him as he seizes.
  */
 const camera: CamKey[] = [
   { t: REST, yaw: 0, pitch: CAM_PITCH_STAND, drop: 0, rise: 0, free: 0, hold: true },
@@ -1628,23 +1618,21 @@ const camera: CamKey[] = [
   // Back through the middle with the punch, a hair past it, and down with the weight of it.
   { t: PUNCH, yaw: 0.008, pitch: CAM_PITCH_STAND - 0.015, drop: 0.02, rise: 1, free: 0, hold: 'dead' },
   { t: PUNCH_STAY, yaw: 0, pitch: CAM_PITCH_STAND - 0.005, drop: 0.012, rise: 1, free: 0, hold: true },
-  // In after him: his head comes to the middle of the picture as the hands take it.
-  { t: CLINCH, yaw: 0, pitch: -0.02, drop: 0, rise: 1, free: 0, hold: true },
-  // The haul: the look lets his head go down the picture; the eye sinks as the weight goes onto the standing leg.
-  { t: CLINCH + 0.14, yaw: 0, pitch: -0.02, drop: 0.004, rise: 1, free: CAM_FREE, hold: true },
-  { t: KNEE_START, yaw: 0, pitch: -0.02, drop: 0.03, rise: 1, free: CAM_FREE },
-  // The knee: up onto the ball of the foot, and it stops dead on it.
-  { t: KNEE_HIT, yaw: 0, pitch: -0.02, drop: -0.045, rise: 1, free: CAM_FREE, hold: 'dead' },
-  // Up with the pop-up: the stump in the middle of the picture at the top of it.
-  { t: KNEE_HIT + 0.05, yaw: 0, pitch: 0.03, drop: -0.04, rise: 1, free: 0.9 },
-  { t: KNEE_HIT + 0.14, yaw: 0, pitch: 0.15, drop: -0.03, rise: 1, free: 0.9 },
-  { t: THROWN, yaw: 0, pitch: 0.15, drop: -0.02, rise: 1, free: 0.9 },
-  // Down after him to the floor, and on him there as he seizes: far enough down that he lies in the middle of the
-  // picture, over the gun as it comes up (at 24 degrees down he lay along the bottom edge, under the gun and the hand on
-  // it, and the seizure was not seen). The look is left on him as the player is let go.
-  { t: SETTLED, yaw: 0, pitch: -0.56, drop: 0, rise: 1, free: 0.9, hold: true },
-  { t: DRAW, yaw: 0, pitch: -0.56, drop: 0, rise: 1, free: 0.9, hold: true },
-  { t: LENGTH - 0.04, yaw: 0, pitch: -0.54, drop: 0, rise: 1, free: 0.9, hold: true },
+  // Reel: the look sits lower on him so he is seen whole; let go at 820 ms (free = 1 to the end).
+  { t: 0.68, yaw: 0, pitch: -0.22, drop: 0.01, rise: 1, free: 0 },
+  { t: CATCH_L, yaw: 0, pitch: -0.34, drop: 0, rise: 1, free: 1, hold: true },
+  { t: CLINCH, yaw: 0, pitch: -0.34, drop: 0.01, rise: 1, free: 1, hold: true },
+  // The load: eye sinks to its lowest at 960; look stays still until 1090.
+  { t: DRAG_GO, yaw: -0.035, pitch: -0.34, drop: 0.05, rise: 1, free: 1, hold: true },
+  { t: 1.09, yaw: -0.035, pitch: -0.34, drop: 0.05, rise: 1, free: 1, hold: true },
+  // The tilt: one eased move to 30 degrees down at 1180 while the eye rises onto the ball of the foot.
+  { t: 1.18, yaw: 0, pitch: -0.58, drop: -0.01, rise: 1, free: 1, hold: true },
+  { t: KNEE_HIT, yaw: 0, pitch: -0.58, drop: -0.03, rise: 1, free: 1, hold: 'dead' },
+  // Up with the stump to level (never above), then down onto him on the floor.
+  { t: 1.38, yaw: 0, pitch: -0.05, drop: -0.03, rise: 1, free: 1 },
+  { t: SETTLED, yaw: 0, pitch: -0.50, drop: 0, rise: 1, free: 1, hold: true },
+  { t: DRAW, yaw: 0, pitch: -0.50, drop: 0, rise: 1, free: 1, hold: true },
+  { t: LENGTH - 0.04, yaw: 0, pitch: -0.48, drop: 0, rise: 1, free: 1, hold: true },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -1688,25 +1676,34 @@ const scene: ExecScene = {
     { t: PUNCH, sound: 'skull_fragments', at: 'head', volume: 0.85 },
     { t: PUNCH, sound: 'wet_squelch', at: 'head', volume: 0.88 },
     { t: PUNCH, kick: [-0.045, 0.012] },
-    // The jolt: his kit rattles on him as he locks.
+    // The jolt and reel: breath out, kit rattle, stumble, choke, and the lunge footsteps.
+    { t: 0.46, sound: 'exec_takedown_gasp', at: 'head', volume: 0.8, pitch: 1.1 },
     { t: PUNCH + 0.05, sound: 'gear_rustle', at: 'sternum', volume: 0.7, pitch: 1.25 },
+    { t: PUNCH_STAY, call: 'reel' },
+    { t: 0.64, sound: 'vox_choke', at: 'head', volume: 0.6, pitch: 0.9 },
+    { t: 0.66, call: 'step' },
+    { t: 0.80, call: 'step' },
     // The clinch: one palm onto the back of his head, then the other over it.
     { t: CATCH_L, sound: 'hit_punch', at: 'head', volume: 0.3, pitch: 1.2 },
     { t: CLINCH, sound: 'hit_punch', at: 'head', volume: 0.34, pitch: 1.1 },
     { t: CLINCH, sound: 'gear_rustle', at: 'head', volume: 0.6, pitch: 1.1 },
-    // The haul: his kit as he is dragged down.
-    { t: CHAMBER, sound: 'gear_rustle', at: 'sternum', volume: 0.55, pitch: 0.85 },
-    // The knee: its swing, then the kill, the stump, the burst, five layered sounds, one kick up with it (no shake).
-    // (No `fov` cue: the core holds both cameras at the scene's field of view, so a punch of it does nothing.)
-    { t: KNEE_START + 0.04, sound: 'kick_swing', at: 'head', volume: 0.6, pitch: 0.9 },
+    // The drag-down and knee: kit rattle, step back, knee swing, standing foot plants.
+    { t: DRAG_GO, sound: 'gear_rustle', at: 'sternum', volume: 0.55, pitch: 0.85 },
+    { t: 1.00, call: 'step' },
+    { t: KNEE_START + 0.01, sound: 'kick_swing', at: 'head', volume: 0.6, pitch: 0.9 },
+    { t: 1.15, call: 'step' },
+    // The knee contact: kill, stump, burst, six layered sounds, one kick up (no shake, no fov).
     { t: KNEE_HIT, call: 'knee' },
     { t: KNEE_HIT, sound: 'skull_fragments', at: 'head', volume: 1.0 },
     { t: KNEE_HIT, sound: 'exec_chop_break', at: 'head', volume: 0.95 },
     { t: KNEE_HIT, sound: 'gib_squelch', at: 'head', volume: 0.95 },
     { t: KNEE_HIT, sound: 'blood_splatter', at: 'head', volume: 0.92 },
     { t: KNEE_HIT, sound: 'stomp_crunch', at: 'head', volume: 1.0 },
+    { t: KNEE_HIT, sound: 'knee_first_hit', at: 'head', volume: 0.7 },
     { t: KNEE_HIT, kick: [0.05, -0.008] },
+    // Hand-off (last cue that reads a point on him) and the landing footstep.
     { t: THROWN, call: 'throw' },
+    { t: 1.44, call: 'step' },
   ],
   kill: null,
   hooks: { begin, cue, frame, abort: cleanup, end: cleanup },

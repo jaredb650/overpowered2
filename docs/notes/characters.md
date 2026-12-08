@@ -172,6 +172,7 @@ carry. All are 0 in every other row, so nothing else changed.
 - `quake` (1: a hard shiver of fear): the shake in the trunk itself, hips, back, shoulders and head, on two beating rates
   (`shiver`). A planted hand does not shake (`tremble` leaves it): its arm shakes over it.
 - `turn`: radians the head is turned to his left.
+- `ax`, `ay`, `az` (2026-12-07): asymmetric hand offsets (arm lengths, chest axes) added on top of `x, y, z` for the right hand and subtracted from the left (`+ax` further out on right / further in on left; `+ay` higher on right / lower on left; `+az` further forward on right / further back on left). Zero in every built-in row, so existing postures are unchanged; used by `faceDent` for the fencing response and uneven ragdoll hand-off.
 - `anim.fours` and `anim.plantAt(side, out)` (the pinned palm, world) are public: executions measure `handsPlanted` with them.
 - `braced.test.ts` holds it on seven bodies: palms within 0.02 cm of the floor, sliding under 0.1 cm, shoulders within
   12 cm of over the palms, elbows 20 to 56 degrees, back 78 to 87 degrees from upright, neck level within 0.1 degree,

@@ -61,12 +61,20 @@ export interface PostureShape {
   quake: number;
   /** Radians his head is turned to his left (negative: his right), on top of where he looks. */
   turn: number;
+  /**
+   * The two hands apart: with `hands`, his left hand's target is moved by (`ax`, `ay`, `az`) from the shared one and his
+   * right hand's by the opposite, in the same units (shares of his arm's length; x out to that hand's own side, y up,
+   * z ahead of him). One arm out straight and one bent up: a posture two mirrored hands cannot make.
+   */
+  ax: number;
+  ay: number;
+  az: number;
 }
 type Shape = PostureShape;
 
 const FLAT: Shape = {
   drop: 0, shift: 0, sway: 0, bend: 0, roll: 0, head: 0, brace: 0, kneel: 0, hands: 0, x: 0, y: 0, z: 0, flare: 0, pump: 0, tremble: 0, leftOnly: 0, droop: 0,
-  claw: 0, rightOnly: 0, fours: 0, breath: 0, quake: 0, turn: 0,
+  claw: 0, rightOnly: 0, fours: 0, breath: 0, quake: 0, turn: 0, ax: 0, ay: 0, az: 0,
 };
 
 const SHAPES: Record<PostureName, Shape> = {
@@ -303,7 +311,8 @@ export class Postures {
     // A planted hand does not shake on the floor; its arm shakes over it (the trunk's `quake`, the animator's plant).
     const shake = Math.sin(this.clock * TREMBLE_RATE + side) * TREMBLE_SIZE * n.tremble * (1 - n.fours);
     const pump = Math.abs(Math.sin(this.clock * PUMP_RATE + (n.claw > 0.01 ? side * 1.3 : 0))) * PUMP_SIZE * n.pump;
-    let x = n.x, y = n.y, z = n.z;
+    // His left hand (side > 0) is moved by the hands' own split, his right by the opposite.
+    let x = n.x + side * n.ax, y = n.y + side * n.ay, z = n.z + side * n.az;
     if (n.claw > 0.01) {
       // Clawing: from one place on himself to the next, raking down over each and snapping back to the next.
       const beat = this.clock / CLAW_EVERY + (side < 0 ? 0.5 : 0);
