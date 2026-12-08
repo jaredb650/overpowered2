@@ -135,7 +135,8 @@ export class TeamAI {
 
   private recount(b: TeamBrain, men: readonly Soldier[]): void {
     let flankers = 0;
-    for (const s of b.team.members) if (s.elite && s.elite.id === 'elite_trooper' && s.fighting) flankers++;
+    // (A specialist built on the Rifleman is no flanker.)
+    for (const s of b.team.members) if (s.elite && s.elite.id === 'elite_trooper' && !s.elite.special && s.fighting) flankers++;
     const sent = b.team.type === 'phalanx' || b.team.type === 'blitz' || b.team.type === 'hammer' ? 1 : 0;
     b.lostFlankers = Math.max(0, sent - flankers);
     if (men.length > 0) this.say(b, 'comradeDown');

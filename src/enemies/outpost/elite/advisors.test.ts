@@ -301,7 +301,7 @@ function world(places: [number, number][] = [[0, 5]]) {
     s.e.dist = Math.hypot(x, z);
     s.e.yaw = Math.atan2(-x, -z);
     s.squad = squad as never;
-    s.elite = { id: 'elite_advisor', team: null, abandoned: false, aloneSince: -1, tactics: {} as never, survival: { job: 'none' } as never, advisor: freshAdvisor() };
+    s.elite = { id: 'elite_advisor', team: null, abandoned: false, aloneSince: -1, special: null, busy: false, tactics: {} as never, survival: { job: 'none' } as never, advisor: freshAdvisor() };
     s.def = { mag: 40, reload: 1.5 } as never;
     s.mag = 40;
     enlist(s.e, s);

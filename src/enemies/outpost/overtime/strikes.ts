@@ -40,8 +40,9 @@ import {
 import type { SkySlots } from './sky';
 import { isGuest } from '../../../core/coop';
 import {
-  findSpottingLiaison, markTargetWithLiaison, updateAirLiaisons,
+  directorHasLock, findSpottingLiaison, markTargetWithLiaison, updateAirLiaisons,
 } from './troops/airLiaison';
+import { SPECIAL } from '../elite/specialistPlan';
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Constants & Strike Tuning (strictly honoring STRIKES & LIAISON_RULES in plan.ts)
@@ -714,7 +715,8 @@ export class OvertimeStrikes {
         const canOverlap = r.sky.overlap;
         if (canOverlap || this.active.length === 0) {
           this.scheduleRoundStrike(r, now);
-          this.nextStrikeAt = now + r.sky.strikeEvery!;
+          // An Elite Strike Director with a lock calls them sooner (outpost/elite/specialistPlan.ts).
+          this.nextStrikeAt = now + r.sky.strikeEvery! * (directorHasLock() ? SPECIAL.director.cadence : 1);
         } else {
           // Wait for current strike to finish before scheduling next when overlap is off.
           this.nextStrikeAt = now + 0.5;

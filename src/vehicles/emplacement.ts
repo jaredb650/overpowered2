@@ -29,6 +29,7 @@ import { spindownOffset } from '../audio/minigun';
 import { EmplacementArms } from './emplacements/arms';
 import { EmplacementOrdnance, MortarLandingRing } from './emplacements/ballistics';
 import { EmplacementController, EXTENDED_META, type ExtendedEmplacementKind, type SharedEmplacementRig } from './emplacements/controller';
+import { eliteShield, eliteTripod } from './emplacements/elite';
 import { getEmplacementKit } from './emplacements/kit';
 import type { EmplacementKind } from './emplacements/types';
 
@@ -47,6 +48,8 @@ export interface EmplacementSpec {
   level?: number;
   /** Maximum upward pitch in radians (defaults to 0.45; set higher to engage helicopters). */
   pitchMax?: number;
+  /** A gun off the ladder (the Elite crew's, emplacements/elite.ts), used instead of `level`. */
+  mount?: MountLevel;
 }
 
 export interface MountLevel {
@@ -83,6 +86,11 @@ export interface MountLevel {
   trauma: number;
   /** Plate across the front, in metres: width, and its bottom and top above the ground. */
   shield: { width: number; bottom: number; top: number };
+  /** What an enemy gunner's round does to the player (HOSTILE_GUN's by default), and how fast he can swing it, rad/s. */
+  hostileDamage?: number;
+  traverse?: number;
+  /** The Elites' black tripod and shield instead of the olive ones. */
+  elite?: boolean;
 }
 
 const IRON = '#3a4148';
@@ -376,7 +384,8 @@ export class Emplacement {
       this.top.set(pos.x, pos.y + PIVOT + 0.6, pos.z);
 
       const legs = new ModelBuilder();
-      tripod(legs);
+      if (spec.mount?.elite) eliteTripod(legs);
+      else tripod(legs);
       this.baseGroup = materials.group(legs, materials.solid);
       this.baseGroup.position.copy(pos);
       this.baseGroup.rotation.y = yaw;
@@ -405,8 +414,11 @@ export class Emplacement {
       this.maxHp = this.level.maxHp;
       this.hp = this.maxHp;
       this.heat = new Heat(this.level);
-      this.gun = this.gunFor(this.level);
-      this.upgrade(spec.level ?? 1);
+      if (spec.mount) this.fit(spec.mount);
+      else {
+        this.gun = this.gunFor(this.level);
+        this.upgrade(spec.level ?? 1);
+      }
     } else {
       const extKind = this.kind as ExtendedEmplacementKind;
       const meta = EXTENDED_META[extKind];
@@ -477,7 +489,10 @@ export class Emplacement {
   /** Onto rung `level` of MOUNT_LEVELS, clamped to the ladder. Heat carries over as a share. */
   upgrade(level: number): void {
     if (this.destroyed || this.kind !== 'mg') return;
-    const next = MOUNT_LEVELS[clamp(Math.round(level), 1, MOUNT_LEVELS.length) - 1]!;
+    this.fit(MOUNT_LEVELS[clamp(Math.round(level), 1, MOUNT_LEVELS.length) - 1]!);
+  }
+
+  private fit(next: MountLevel): void {
     const hpRatio = this.maxHp > 0 ? clamp(this.hp / this.maxHp) : 1;
     this.silence();
     this.level = this.heat.level = next;
@@ -493,7 +508,8 @@ export class Emplacement {
     gun.snap(this.yaw, this.pitch);
     gun.point(this.pivot, this.yaw, this.pitch, 0);
     const b = new ModelBuilder();
-    shield(b, next.shield);
+    if (next.elite) eliteShield(b, next.shield);
+    else shield(b, next.shield);
     for (const child of [...this.shieldPivot.children]) {
       this.shieldPivot.remove(child);
       child.traverse(o => (o as THREE.Mesh).geometry?.dispose());
@@ -947,7 +963,8 @@ export class Emplacement {
     _to.subVectors(point, this.pivot);
     const { yaw } = this.spec;
     const want = yaw + clamp(wrapAngle(Math.atan2(-_to.x, -_to.z) - yaw), -this.arc, this.arc);
-    const step = (this.kind === 'aa' ? 4.5 : 2.5) * dt;
+    // An enemy on a heavy mount swings it no faster than the mount says: crossing it is the answer.
+    const step = (this.kind === 'aa' ? 4.5 : (this.hostile && this.level.traverse) || 2.5) * dt;
     this.yaw += clamp(wrapAngle(want - this.yaw), -step, step);
     const pMin = this.kind === 'aa' ? -0.22 : this.kind === 'gl' ? -0.26 : -0.15;
     const pMax = this.kind === 'aa' ? 1.32 : this.kind === 'gl' ? 0.62 : (this.spec.pitchMax ?? 0.45);
@@ -1023,7 +1040,7 @@ export class Emplacement {
     randomInCone(_to, hostile ? L.spread * HOSTILE_GUN.spread : L.spread, _dir);
     this.fired++;
     shotSpec.team = hostile ? 'enemy' : 'player';
-    shotSpec.damage = hostile ? HOSTILE_GUN.damage : L.damage;
+    shotSpec.damage = hostile ? L.hostileDamage ?? HOSTILE_GUN.damage : L.damage;
     shotSpec.severMult = L.severMult;
     shotSpec.force = L.force;
     shotSpec.penetrate = L.penetrate;

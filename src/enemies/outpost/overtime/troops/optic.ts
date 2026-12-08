@@ -27,6 +27,8 @@ import type { Outpost } from '../../index';
 import type { Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
+import { dressSpecialist, setSpecialistGlow, specialistKitOf } from '../../../../characters/elite/specialistKit';
+import { SPECIAL } from '../../elite/specialistPlan';
 
 // -------------------------------------------------------------------------------------------------
 // Tuned constants (sourced from TROOPS.optic.numbers in plan.ts)
@@ -93,6 +95,8 @@ export interface OpticVisuals {
   readonly eyeCore: THREE.Mesh;
   readonly eyeHalo: THREE.Sprite;
   readonly activeLeds: THREE.Object3D[];
+  /** How many times the ordinary size the point through walls is drawn (the Elite Panoptic's is bigger). */
+  readonly size?: number;
 }
 
 interface StandaloneOptic {
@@ -377,18 +381,7 @@ export function dressOptic(e: Enemy, ctx: Ctx | null): OpticVisuals {
   }
 
   // Strip any head armor plate so Optic's exposed half-shaved head has no invisible helmet plate.
-  if (e.plates && e.plates.length > 0) {
-    for (let i = e.plates.length - 1; i >= 0; i--) {
-      const p = e.plates[i]!;
-      if (p.spec.regions.includes('head')) {
-        if (p.mesh) {
-          p.mesh.visible = false;
-          if (!p.worn) p.mesh.removeFromParent();
-        }
-        e.plates.splice(i, 1);
-      }
-    }
-  }
+  bareHead(e);
 
   const visuals = buildOpticVisuals(ctx);
   e.char.attachProp(B.head, visuals.headGroup, true);
@@ -398,6 +391,56 @@ export function dressOptic(e: Enemy, ctx: Ctx | null): OpticVisuals {
   // Track for standalone eye-glow updates (Test Range / non-Outpost scenes).
   standaloneOptics.push({ enemy: e, uid: e.uid, visuals });
   return visuals;
+}
+
+/** The Panoptic's point through walls against the Garrison Optic's: a red one reads smaller than a white one. */
+const PANOPTIC_POINT = 2.4;
+
+function bareHead(e: Enemy): void {
+  if (!e.plates) return;
+  for (let i = e.plates.length - 1; i >= 0; i--) {
+    const p = e.plates[i]!;
+    if (!p.spec.regions.includes('head')) continue;
+    if (p.mesh) {
+      p.mesh.visible = false;
+      if (!p.worn) p.mesh.removeFromParent();
+    }
+    e.plates.splice(i, 1);
+  }
+}
+
+/**
+ * The Elite Panoptic's kit (characters/elite/specialistKit.ts): helmet off, three lenses, a red point through walls. His
+ * head is as bare as the Garrison Optic's.
+ */
+export function dressPanoptic(e: Enemy, ctx: Ctx | null): OpticVisuals {
+  const existing = visualsByEnemy.get(e);
+  if (existing && existing.headGroup.parent) return existing;
+  const kit = dressSpecialist(ctx, e.char, 'panoptic');
+  bareHead(e);
+  const eye = kit.eye!;
+  const visuals: OpticVisuals = {
+    headGroup: kit.hung[0]!.object as THREE.Group,
+    chestGroup: kit.hung[2]!.object as THREE.Group,
+    eyeGlow: eye.group,
+    eyeCore: eye.core,
+    eyeHalo: eye.halo,
+    activeLeds: [],
+    size: PANOPTIC_POINT,
+  };
+  visualsByEnemy.set(e, visuals);
+  standaloneOptics.push({ enemy: e, uid: e.uid, visuals });
+  return visuals;
+}
+
+/** What the faction says and does as a Panoptic watches (specialists.ts): a fix called, a grenade asked for. */
+export interface PanopticHooks {
+  sees(panoptic: Soldier): void;
+  throughWall(panoptic: Soldier): void;
+}
+let panopticHooks: PanopticHooks | null = null;
+export function setPanopticHooks(hooks: PanopticHooks | null): void {
+  panopticHooks = hooks;
 }
 
 const _eyePos = new THREE.Vector3();
@@ -417,8 +460,8 @@ export function syncOpticGlow(visuals: OpticVisuals, alive: boolean, cameraPos: 
     // Keep the eye a crisp pinpoint up close (preserving steel bezel detail) and clearly readable through walls to 40 m.
     const haloScale = clamp(0.06 + dist * 0.012, 0.06, 0.52);
     const coreScale = clamp(0.7 + dist * 0.038, 0.7, 2.2);
-    visuals.eyeHalo.scale.setScalar(haloScale);
-    visuals.eyeCore.scale.setScalar(coreScale);
+    visuals.eyeHalo.scale.setScalar(haloScale * (visuals.size ?? 1));
+    visuals.eyeCore.scale.setScalar(coreScale * (visuals.size ?? 1));
   }
   for (let i = 0; i < visuals.activeLeds.length; i++) visuals.activeLeds[i]!.visible = true;
   return show;
@@ -1025,6 +1068,9 @@ interface ActiveOptic {
   lineCount: number;
   /** Deterministic phase offset for bounded sensor drift <= SENSOR_JITTER_RADIUS. */
   phase: number;
+  /** An Elite Panoptic: red eyes, his own side's voice, and grenades called onto a man behind a wall. */
+  elite: boolean;
+  flushAt: number;
 }
 
 const _opticEye = new THREE.Vector3();
@@ -1079,7 +1125,8 @@ export class OpticSystem {
     // Guard against double enlistment of the same body.
     if (this.isOptic(s)) return;
     const { ctx } = this.outpost.w;
-    const visuals = dressOptic(s.e, ctx);
+    const elite = !!s.elite;
+    const visuals = elite ? dressPanoptic(s.e, ctx) : dressOptic(s.e, ctx);
     const now = this.outpost.w.now;
 
     this.units.push({
@@ -1094,6 +1141,8 @@ export class OpticSystem {
       lastObs: null,
       lineCount: 0,
       phase: (s.e.uid * 1.6180339) % (Math.PI * 2),
+      elite,
+      flushAt: now + SPECIAL.panoptic.flushEvery / 2,
     });
 
     ctx.events.emit('overtime:troop', { troop: 'optic', id: s.e.uid, state: 'arrived' });
@@ -1139,10 +1188,25 @@ export class OpticSystem {
         const sight = canOpticSee(_opticEye, w.player.chest, ctx.physics, OPTIC_WALLS_SEEN, OPTIC_SIGHT_RANGE);
         if (sight.sees) {
           this.pushSharedFix(u, now);
-          this.maybeBroadcastCommentary(u, sight.walls > 0, now);
+          if (!u.elite) this.maybeBroadcastCommentary(u, sight.walls > 0, now);
+          else this.watch(u, sight.walls > 0, now);
         }
       }
     }
+  }
+
+  /** The Elite's turn with a fix: his call now and then, and a grenade onto a man who is behind a wall. */
+  private watch(u: ActiveOptic, throughWall: boolean, now: number): void {
+    if (now >= u.nextTalkAt) {
+      u.nextTalkAt = now + COMMENTARY_INTERVAL;
+      panopticHooks?.sees(u.soldier);
+    }
+    if (throughWall && now >= u.flushAt) {
+      u.flushAt = now + SPECIAL.panoptic.flushEvery;
+      panopticHooks?.throughWall(u.soldier);
+    }
+    const kit = specialistKitOf(u.enemy.char);
+    if (kit) setSpecialistGlow(kit, 1.1 + Math.max(0, Math.sin(now * 5)) * 0.9);
   }
 
   /** Called by `Outpost.onHit` so a heavy hit mid-sentence cuts Optic off on the radio. */
@@ -1261,6 +1325,11 @@ export class OpticSystem {
     });
   }
 
+  /** True if `s` is an Elite Panoptic on watch. */
+  isPanoptic(s: Soldier): boolean {
+    return this.units.some(u => u.elite && u.soldier === s && u.uid === s.e.uid);
+  }
+
   private cutSpeech(u: ActiveOptic): void {
     const { ctx, now } = this.outpost.w;
     if (now - u.lastSpokeAt > SPEAK_CUT_WINDOW || !u.lastSpokeText) return;
@@ -1277,6 +1346,10 @@ export class OpticSystem {
     this.units.splice(index, 1);
     const { ctx } = this.outpost.w;
     syncOpticGlow(u.visuals, false, ctx.player?.eye ?? _opticEye);
+    if (u.elite && u.enemy.uid === u.uid) {
+      const kit = specialistKitOf(u.enemy.char);
+      if (kit && state === 'dead') setSpecialistGlow(kit, 0);
+    }
     if (state === 'dead') this.cutSpeech(u);
     ctx.events.emit('overtime:troop', { troop: 'optic', id: u.uid, state });
     this.syncEyeFact();

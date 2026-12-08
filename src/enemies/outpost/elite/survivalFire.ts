@@ -376,7 +376,7 @@ export class Fire {
 
   private carrier(s: EliteSoldier, target: EliteSoldier): boolean {
     const st = s.elite.survival;
-    return s !== target && st.charges > 0 && this.core.now >= st.foamAt && !st.alight && able(s) && RANK[st.job] < RANK.spray
+    return s !== target && st.charges > 0 && this.core.now >= st.foamAt && !st.alight && able(s) && !s.elite.busy && RANK[st.job] < RANK.spray
       && (target.elite.id === 'elite_advisor') === (s.elite.id === 'elite_advisor');
   }
 
@@ -539,7 +539,7 @@ export class Fire {
 
   private mayShoot(s: EliteSoldier): boolean {
     const st = s.elite.survival;
-    return able(s) && !st.alight && RANK[st.job] < RANK.mercy && s.weapon !== 'none' && s.e.attack?.name !== 'eliteMinigun'
+    return able(s) && !s.elite.busy && !st.alight && RANK[st.job] < RANK.mercy && s.weapon !== 'none' && s.e.attack?.name !== 'eliteMinigun'
       && this.core.playerDistance(s.e.position) > MERCY.playerClear;
   }
 

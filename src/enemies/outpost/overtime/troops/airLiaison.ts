@@ -26,6 +26,9 @@ import type { Outpost } from '../../index';
 import { soldierOf, type Soldier } from '../../soldier';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
+import { dressSpecialist, setSpecialistGlow, specialistKitOf, type SpecialistKit } from '../../../../characters/elite/specialistKit';
+import { SPECIAL } from '../../elite/specialistPlan';
+import { canOpticSee } from './optic';
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // Spec constants (sourced directly from TROOPS.airLiaison in plan.ts)
@@ -91,6 +94,8 @@ const DESIG_Z = 0.142;
 const DESIG_MUZZLE_Z = DESIG_Z + 0.125;
 
 export interface AirLiaisonParts {
+  /** The Elite Strike Director's: the ring on the floor round whoever he has locked. */
+  lockRing?: THREE.Mesh;
   packGroup: THREE.Group;
   aerialGroup: THREE.Group;
   pennantGroup: THREE.Group;
@@ -476,13 +481,45 @@ function aimWorldBeam(parts: AirLiaisonParts, from: THREE.Vector3, to: THREE.Vec
 }
 
 function hideBeam(parts: AirLiaisonParts | undefined): void {
-  if (parts) parts.beamGroup.visible = false;
+  if (!parts) return;
+  parts.beamGroup.visible = false;
+  if (parts.lockRing) parts.lockRing.visible = false;
 }
 
 function disposeWorldBeam(parts: AirLiaisonParts | undefined): void {
   if (!parts) return;
   parts.beamGroup.visible = false;
   parts.beamGroup.removeFromParent();
+  if (parts.lockRing) {
+    parts.lockRing.visible = false;
+    parts.lockRing.removeFromParent();
+  }
+}
+
+/** The ring on the floor under whoever the Director has locked. */
+function layRing(parts: AirLiaisonParts, x: number, y: number, z: number, now: number, ctx?: Ctx): void {
+  const ring = parts.lockRing;
+  if (!ring) return;
+  if (ctx?.render?.scene && ring.parent !== ctx.render.scene) ctx.render.scene.add(ring);
+  ring.position.set(x, y + 0.06, z);
+  ring.scale.setScalar(1 + Math.sin(now * 9) * 0.1);
+  ring.visible = true;
+}
+
+/**
+ * Fits the Elite Strike Director's relay mast and designator (characters/elite/specialistKit.ts) and gives back the parts
+ * the Liaison's rules drive.
+ */
+export function dressStrikeDirector(char: CharacterInstance, ctx?: Ctx): { parts: AirLiaisonParts; kit: SpecialistKit } {
+  const kit = dressSpecialist(ctx ?? null, char, 'director');
+  const beam = kit.beam!;
+  const stand = kit.hung[0]!.object as THREE.Group;
+  const parts: AirLiaisonParts = {
+    packGroup: stand, aerialGroup: stand, pennantGroup: stand, designatorGroup: kit.hung[1]!.object as THREE.Group,
+    emitterAnchor: beam.emitter, beamGroup: beam.group, beamShaft: beam.shaft, beamDot: beam.dot, lockRing: beam.ring,
+  };
+  if (ctx?.render?.scene) ctx.render.scene.add(beam.group);
+  return { parts, kit };
 }
 
 /** Co-op guest helper: update an Air Liaison replica's red designator beam toward a target point (or hide it). */
@@ -501,6 +538,8 @@ export function syncAirLiaisonBeam(
   parts.emitterAnchor.getWorldPosition(_beamFrom);
   _beamEnd.set(target.x, target.y, target.z);
   aimWorldBeam(parts, _beamFrom, _beamEnd, ctx);
+  // The Director's beam rests on the chest of whoever he has locked: the ring goes under their feet.
+  layRing(parts, target.x, target.y - 1.05, target.z, ctx?.time?.elapsed ?? 0, ctx);
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -580,6 +619,42 @@ export interface ActiveLiaisonRecord {
   calloutStartedAt: number;
   /** True if spawned on Test Range with static preview beam. */
   previewBeam: boolean;
+  /** An Elite Strike Director (outpost/elite): he sees through a wall, and strikes come faster while he does. */
+  elite?: boolean;
+  /** Whether he has a lock now, when that was last looked at, and when the player may be warned again. */
+  locked?: boolean;
+  lookAt?: number;
+  warnAt?: number;
+}
+
+/** Does this Liaison have the target? A Director looks through one wall as well as smoke. */
+function liaisonSees(
+  rec: ActiveLiaisonRecord,
+  from: THREE.Vector3,
+  target: { x: number; y: number; z: number },
+  physics: Pick<PhysicsSystem, 'raycast'> | null | undefined,
+): boolean {
+  if (!rec.elite || !physics?.raycast) return canLiaisonSee(from, target, physics);
+  _lockAt.set(target.x, target.y + 1.1, target.z);
+  return canOpticSee(from, _lockAt, physics, SPECIAL.director.wallsSeen, AIR_LIAISON_SIGHT_RANGE).sees;
+}
+const _lockAt = new THREE.Vector3();
+
+/** True while an Elite Strike Director has a lock on the player: strikes come faster (strikes.ts). */
+export function directorHasLock(): boolean {
+  for (const rec of activeLiaisons.values()) if (rec.elite && rec.locked && isLiaisonConscious(rec)) return true;
+  return false;
+}
+
+/** What the faction does when a Director gets a lock or is lost (specialists.ts gives it voices and a warning). */
+export interface DirectorHooks {
+  locked(director: Soldier): void;
+  marked(director: Soldier): void;
+  lost(director: Soldier | null, at: THREE.Vector3): void;
+}
+let directorHooks: DirectorHooks | null = null;
+export function setDirectorHooks(hooks: DirectorHooks | null): void {
+  directorHooks = hooks;
 }
 
 const activeLiaisons = new Map<number, ActiveLiaisonRecord>();
@@ -620,6 +695,11 @@ function syncObserverFact(events: Ctx['events'] | null | undefined): void {
 
 function announceObserverDown(rec: ActiveLiaisonRecord): void {
   const { outpost, ctx, soldier } = rec;
+  // A Director's own side says it in their own words, and his radio line is cut by the radio itself.
+  if (rec.elite) {
+    directorHooks?.lost(soldier, rec.e.position);
+    return;
+  }
   const now = ctx.time?.elapsed ?? 0;
   // Cut off mid-count if he was speaking a strike countdown when shot!
   if (soldier && now - rec.calloutStartedAt <= CALLOUT_CUT_WINDOW) {
@@ -656,6 +736,7 @@ function wireBus(ctx: Ctx): void {
     }
     disposeWorldBeam(rec.parts);
     activeLiaisons.delete(enemy.uid);
+    if (rec.elite) glow(rec, 0);
     events.emit('overtime:troop', { troop: 'airLiaison', id: enemy.uid, state: 'dead' });
     announceObserverDown(rec);
     syncObserverFact(events);
@@ -758,7 +839,7 @@ export function findSpottingLiaison(
   for (const rec of activeLiaisons.values()) {
     if (!isLiaisonConscious(rec)) continue;
     liaisonEyeOf(rec, _beamFrom);
-    if (!canLiaisonSee(_beamFrom, targetPos, physics)) continue;
+    if (!liaisonSees(rec, _beamFrom, targetPos, physics)) continue;
     const dx = rec.e.position.x - targetPos.x;
     const dz = rec.e.position.z - targetPos.z;
     const dSq = dx * dx + dz * dz;
@@ -783,7 +864,11 @@ export function markTargetWithLiaison(
   rec.markingUntil = Math.max(rec.markingUntil, now + duration);
   rec.markPoint.set(targetPos.x, targetPos.y + 1.0, targetPos.z);
   rec.calloutStartedAt = now;
-  rec.ctx.audio?.play?.('sniper_charge', { position: rec.e.center, pitch: 1.45, volume: 0.7 });
+  rec.ctx.audio?.play?.('sniper_charge', { position: rec.e.center, pitch: rec.elite ? 1.0 : 1.45, volume: rec.elite ? 1 : 0.7 });
+  if (rec.elite) {
+    if (rec.soldier) directorHooks?.marked(rec.soldier);
+    return;
+  }
   if (rec.outpost?.comms && rec.soldier) {
     const line = LIAISON_CALLOUTS[calloutCursor++ % LIAISON_CALLOUTS.length]!;
     rec.outpost.comms.relay(line, rec.soldier, null, null, true);
@@ -821,9 +906,16 @@ export function updateAirLiaisons(ctx: Ctx): void {
   for (const rec of activeLiaisons.values()) {
     if (!isLiaisonConscious(rec)) {
       hideBeam(rec.parts);
+      rec.locked = false;
+      if (rec.elite) glow(rec, rec.e.alive ? 0.4 : 0);
       continue;
     }
     if (rec.previewBeam) continue;
+
+    if (rec.elite) {
+      directorTick(rec, now);
+      continue;
+    }
 
     // Active strike designation beam or live LOS tracking beam on player
     if (now < rec.markingUntil) {
@@ -853,6 +945,45 @@ export function updateAirLiaisons(ctx: Ctx): void {
   }
 }
 
+function glow(rec: ActiveLiaisonRecord, level: number): void {
+  const kit = specialistKitOf(rec.e.char);
+  if (kit) setSpecialistGlow(kit, level);
+}
+
+/**
+ * The Director's own frame: a lock through one wall, looked for four times a second. The beam stays on the player's chest
+ * (through the wall) and a ring turns under their feet for as long as he has it.
+ */
+function directorTick(rec: ActiveLiaisonRecord, now: number): void {
+  const player = rec.ctx.player;
+  if (!player?.alive) {
+    rec.locked = false;
+    hideBeam(rec.parts);
+    glow(rec, 1);
+    return;
+  }
+  liaisonEyeOf(rec, _beamFrom);
+  if (now >= (rec.lookAt ?? 0)) {
+    rec.lookAt = now + 0.25;
+    const had = rec.locked === true;
+    rec.locked = liaisonSees(rec, _beamFrom, player.position, rec.ctx.physics);
+    if (rec.locked && !had && now >= (rec.warnAt ?? 0)) {
+      rec.warnAt = now + SPECIAL.director.noticeGap;
+      if (rec.soldier) directorHooks?.locked(rec.soldier);
+    }
+  }
+  if (!rec.locked) {
+    hideBeam(rec.parts);
+    glow(rec, 1);
+    return;
+  }
+  _beamEnd.set(player.position.x, player.position.y + 1.05, player.position.z);
+  rec.markPoint.copy(_beamEnd);
+  aimWorldBeam(rec.parts, _beamFrom, _beamEnd, rec.ctx);
+  layRing(rec.parts, player.position.x, player.position.y, player.position.z, now, rec.ctx);
+  glow(rec, now < rec.markingUntil ? 2.2 + Math.sin(now * 20) : 1.4);
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // Enlistment & Test Range / Lab spawning + registration
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -865,14 +996,17 @@ export function enlistAirLiaison(s: Soldier): void {
   const e = s.e;
   const outpost = s.squad?.outpost ?? null;
   const ctx = outpost?.w?.ctx;
+  // An Elite keeps his own sheet and behaviours (the Director's standing back is one of them, outpost/elite/specialists.ts).
+  const elite = !!s.elite;
 
-  s.def = AIR_LIAISON_ROLE;
-  s.mag = AIR_LIAISON_ROLE.mag;
-  s.reserve = AIR_LIAISON_ROLE.mag * AIR_LIAISON_ROLE.mags;
-  s.morale = s.baseMorale = Math.max(s.baseMorale, AIR_LIAISON_ROLE.morale);
-
-  e.behaviours = AIR_LIAISON_BEHAVIOURS;
-  const parts = dressAirLiaisonChar(e.char, ctx);
+  if (!elite) {
+    s.def = AIR_LIAISON_ROLE;
+    s.mag = AIR_LIAISON_ROLE.mag;
+    s.reserve = AIR_LIAISON_ROLE.mag * AIR_LIAISON_ROLE.mags;
+    s.morale = s.baseMorale = Math.max(s.baseMorale, AIR_LIAISON_ROLE.morale);
+    e.behaviours = AIR_LIAISON_BEHAVIOURS;
+  }
+  const parts = elite ? dressStrikeDirector(e.char, ctx).parts : dressAirLiaisonChar(e.char, ctx);
 
   if (ctx) {
     wireBus(ctx);
@@ -887,6 +1021,7 @@ export function enlistAirLiaison(s: Soldier): void {
       markPoint: new THREE.Vector3(),
       calloutStartedAt: -Infinity,
       previewBeam: false,
+      elite,
     });
     ctx.events.emit('overtime:troop', { troop: 'airLiaison', id: e.uid, state: 'arrived' });
     syncObserverFact(ctx.events);

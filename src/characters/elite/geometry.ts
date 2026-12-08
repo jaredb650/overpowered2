@@ -52,7 +52,7 @@ function placed(g: THREE.BufferGeometry, at: readonly [number, number, number], 
 }
 
 /** A bevelled 2D outline, `depth` thick, centred on z. */
-function profile(pts: readonly (readonly [number, number])[], depth: number, bevel: number): THREE.BufferGeometry {
+export function profile(pts: readonly (readonly [number, number])[], depth: number, bevel: number): THREE.BufferGeometry {
   const shape = new THREE.Shape();
   shape.moveTo(pts[0]![0], pts[0]![1]);
   for (let i = 1; i < pts.length; i++) shape.lineTo(pts[i]![0], pts[i]![1]);
@@ -67,7 +67,7 @@ const rectOutline = (w: number, h: number, ch: number): [number, number][] => [
   [-w / 2 + ch, -h / 2], [w / 2 - ch, -h / 2], [w / 2, -h / 2 + ch], [w / 2, h / 2 - ch], [w / 2 - ch, h / 2], [-w / 2 + ch, h / 2], [-w / 2, h / 2 - ch], [-w / 2, -h / 2 + ch],
 ];
 
-const block = (w: number, h: number, d: number, ch = Math.min(w, h) * 0.2): THREE.BufferGeometry => profile(rectOutline(w, h, ch), d, Math.min(ch, d * 0.35));
+export const block = (w: number, h: number, d: number, ch = Math.min(w, h) * 0.2): THREE.BufferGeometry => profile(rectOutline(w, h, ch), d, Math.min(ch, d * 0.35));
 
 const stud = (r: number): THREE.BufferGeometry => {
   const g = new THREE.CylinderGeometry(r * 0.7, r, r, 6);
@@ -82,7 +82,10 @@ export interface ElitePiece {
   glow: THREE.BufferGeometry | null;
 }
 
-class Parts {
+/** The suit's colours, for pieces built elsewhere (specialistKit.ts). */
+export const ELITE_TONES = { body: BODY, rib: RIB, edge: EDGE, bolt: BOLT, rubber: RUBBER, brass: BRASS, band: CAN_BAND, cloth: MANTLE_SEAM } as const;
+
+export class Parts {
   private readonly solid: THREE.BufferGeometry[] = [];
   private readonly lit: THREE.BufferGeometry[] = [];
 

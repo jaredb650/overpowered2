@@ -140,6 +140,35 @@ export class TroopLedger {
     return true;
   }
 
+  /** Room this round for one more unit of this troop, counting those out and those already planned. False if it is not open. */
+  room(id: TroopId): boolean {
+    const r = this.round;
+    const open = r?.troops.find(t => t.troop === id);
+    if (!r || !open) return false;
+    const placed = this.planned.get(id) ?? 0;
+    if (open.perRound !== null && placed >= open.perRound) return false;
+    if (placed + this.alive(id) >= open.alive) return false;
+    return sheetOf(id)?.cls !== 'elite' || this.plannedElites() + this.elites() < r.eliteCap;
+  }
+
+  /** An Elite version of this troop (outpost/elite) is coming this round: it takes one of the troop's places. */
+  reserve(id: TroopId): void {
+    this.planned.set(id, (this.planned.get(id) ?? 0) + 1);
+  }
+
+  /** ...and has arrived: counted against the same caps. `unit` ties a crew's or a pair's two men together. */
+  field(id: TroopId, e: Enemy, unit: object): void {
+    let u = this.squadUnit.get(unit);
+    if (!u || u.troop !== id || u.men.length >= (sheetOf(id)?.men ?? 1)) {
+      u = { troop: id, men: [], uids: [] };
+      this.units.push(u);
+      this.squadUnit.set(unit, u);
+    }
+    u.men.push(e);
+    u.uids.push(e.uid);
+    this.unitOf.set(e, u);
+  }
+
   /** A troop with no squad seat (Item 9) has arrived: on the field, he counts against his own alive cap. */
   loose(id: TroopId, e: Enemy): void {
     this.units.push({ troop: id, men: [e], uids: [e.uid] });

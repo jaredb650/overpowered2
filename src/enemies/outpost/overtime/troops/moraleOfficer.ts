@@ -22,6 +22,8 @@ import { airtime } from '../../chatter/rules';
 import type { Outpost } from '../../index';
 import { effectiveMoraleState, moraleState, officerCollapseMorale } from '../../morale';
 import type { Soldier } from '../../soldier';
+import { dressSpecialist, setSpecialistGlow, specialistKitOf } from '../../../../characters/elite/specialistKit';
+import { SPECIAL } from '../../elite/specialistPlan';
 import { TROOPS } from '../plan';
 import { registerTroop } from '../troops';
 
@@ -594,9 +596,19 @@ interface OfficerRecord {
   auraActive: boolean;
   /** True once `dead` or `captured` overtime:troop lifecycle event has been emitted. */
   finalized: boolean;
+  /** An Elite Doctrine Preacher (outpost/elite/specialists.ts): he preaches in an Elite's voice and turns runners back. */
+  elite: boolean;
+  /** His aura's radius, squared. */
+  reach2: number;
 }
 
 const AURA_R2 = AURA_RADIUS * AURA_RADIUS;
+const PREACHER_R2 = SPECIAL.preacher.aura * SPECIAL.preacher.aura;
+/** Seconds the sermon's flare and floor ring take. */
+export const SERMON_SECONDS = 3.4;
+
+/** What a Preacher's sermon does to the men round him, and shows. Bound by outpost/elite/specialists.ts. */
+export type SermonHook = (preacher: Soldier) => void;
 
 export class MoraleOfficerManager {
   private readonly officers = new Map<Soldier, OfficerRecord>();
@@ -604,6 +616,8 @@ export class MoraleOfficerManager {
   private speechCursor = 0;
   /** Recorded speeches for deterministic verification in tests. */
   readonly speeches: OfficerSpeech[] = [];
+  /** Each Preacher sermon calls this once. */
+  onSermon: SermonHook | null = null;
 
   constructor(private readonly o: Outpost) {
     activeManager = this;
@@ -639,30 +653,44 @@ export class MoraleOfficerManager {
     if (wasUp) this.emitFact(false);
   }
 
-  /** Enlists a soldier as a Morale Officer: dresses him, sets 900-credit bounty, activates 14 m aura and speech clock. */
+  /** True if `s` is an Elite Doctrine Preacher with his aura up. */
+  isPreacher(s: Soldier): boolean {
+    return this.officers.get(s)?.elite === true;
+  }
+
+  /**
+   * Enlists a soldier as a Morale Officer: dresses him, sets 900-credit bounty, activates 14 m aura and speech clock. An
+   * Elite becomes a Doctrine Preacher: 16 m, sermons in his own voice, 200 more if he is ever lifted out.
+   */
   enlist(s: Soldier): void {
     if (this.officers.has(s)) return;
-    s.bounty = CAPTURE_BOUNTY;
+    const elite = !!s.elite;
+    s.bounty = elite ? SPECIAL.preacher.bounty : CAPTURE_BOUNTY;
     s.silent = false;
-    // Officers carry high personal composure, though they can still be isolated and forced to surrender for the 900-credit bounty.
-    s.baseMorale = Math.max(s.baseMorale, 100);
-    s.morale = Math.max(s.morale, s.baseMorale);
-
-    dressMoraleOfficer(s.e, this.o.w.ctx);
+    if (elite) {
+      dressSpecialist(this.o.w.ctx, s.e.char, 'preacher');
+    } else {
+      // Officers carry high personal composure, though they can still be isolated and forced to surrender for the 900-credit bounty.
+      s.baseMorale = Math.max(s.baseMorale, 100);
+      s.morale = Math.max(s.morale, s.baseMorale);
+      dressMoraleOfficer(s.e, this.o.w.ctx);
+    }
 
     const now = this.o.w.now;
     const rec: OfficerRecord = {
       soldier: s,
       uid: s.e.uid,
-      speakerTag: `Morale Officer · ${s.squad.name}`,
+      speakerTag: elite ? `Preacher · ${s.squad.name}` : `Morale Officer · ${s.squad.name}`,
       leaners: new Set<Soldier>(),
-      nextSpeakAt: now + FIRST_SPEECH_DELAY,
+      nextSpeakAt: now + (elite ? SPECIAL.preacher.firstSermon : FIRST_SPEECH_DELAY),
       speakingUntil: -1,
       spokeAt: -99,
       speakingText: '',
       lineCursor: this.speechCursor++ % MORALE_REGULATION_LINES.length,
       auraActive: true,
       finalized: false,
+      elite,
+      reach2: elite ? PREACHER_R2 : AURA_R2,
     };
     this.officers.set(s, rec);
 
@@ -684,7 +712,7 @@ export class MoraleOfficerManager {
       if (!rec.auraActive) continue;
       const off = rec.soldier;
       if (off === s || !off.e.alive || !off.fighting || off.surrendered || off.cuffed) continue;
-      if (off.e.position.distanceToSquared(pos) <= AURA_R2) {
+      if (off.e.position.distanceToSquared(pos) <= rec.reach2) {
         rec.leaners.add(s);
         protectedByAny = true;
       }
@@ -703,13 +731,20 @@ export class MoraleOfficerManager {
     if (this.officers.size === 0) return;
     for (const [s, rec] of this.officers) {
       if (!rec.auraActive) {
-        setMegaphoneRaise(s.e.char, false, dt, now);
-        continue;
+        // An Elite's Corpsman can put him back on his feet: he takes up where he left off.
+        if (rec.elite && !rec.finalized && s.e.alive && s.e.uid === rec.uid && s.fighting && !s.surrendered) {
+          rec.auraActive = true;
+          rec.nextSpeakAt = now + 1;
+          this.syncOfficerUp();
+        } else {
+          this.show(rec, false, dt, now);
+          continue;
+        }
       }
       // If the officer died or stopped fighting without our explicit hook firing yet, collapse his aura immediately.
       if (!s.e.alive || !s.fighting || s.surrendered || s.cuffed) {
         this.collapseAura(rec, now, !s.e.alive ? 'dead' : null);
-        setMegaphoneRaise(s.e.char, false, dt, now);
+        this.show(rec, false, dt, now);
         continue;
       }
 
@@ -717,11 +752,34 @@ export class MoraleOfficerManager {
 
       // Megaphone speech cadence: strictly <= SPEAKS_EVERY (8 s)
       if (now >= rec.nextSpeakAt) {
-        this.speakRegulation(rec, now);
+        if (rec.elite) this.sermon(rec, now);
+        else this.speakRegulation(rec, now);
       }
 
-      setMegaphoneRaise(s.e.char, now < rec.speakingUntil, dt, now);
+      this.show(rec, now < rec.speakingUntil, dt, now);
     }
+  }
+
+  /** The megaphone up (the officer), or the vox and horns flaring (the Preacher). */
+  private show(rec: OfficerRecord, speaking: boolean, dt: number, now: number): void {
+    const e = rec.soldier.e;
+    if (!rec.elite) {
+      setMegaphoneRaise(e.char, speaking, dt, now);
+      return;
+    }
+    const kit = specialistKitOf(e.char);
+    if (kit) setSpecialistGlow(kit, !e.alive || e.uid !== rec.uid ? 0 : speaking ? 2.1 + Math.sin(now * 17) * 0.9 : 1);
+  }
+
+  /** The Preacher's turn: his voice, and whatever the faction does about it (specialists.ts: the ring, the rally). */
+  private sermon(rec: OfficerRecord, now: number): void {
+    const s = rec.soldier;
+    rec.spokeAt = now;
+    rec.speakingUntil = now + SERMON_SECONDS;
+    rec.nextSpeakAt = now + SPECIAL.preacher.sermonEvery;
+    rec.speakingText = 'sermon';
+    this.speeches.push({ officerUid: rec.uid, at: now, text: 'sermon' });
+    this.onSermon?.(s);
   }
 
   /** Called when a soldier is killed. If he was a Morale Officer, collapses every leaner to shaken or worse immediately. */
@@ -731,6 +789,9 @@ export class MoraleOfficerManager {
     this.cutMidRegulation(rec, now);
     this.collapseAura(rec, now, 'dead');
     this.officers.delete(s);
+    // A Preacher's own lights go out with him.
+    const kit = rec.elite ? specialistKitOf(s.e.char) : null;
+    if (kit) setSpecialistGlow(kit, 0);
   }
 
   /** Called when a soldier is hit: if a Morale Officer is hurt heavily mid-regulation, cut off his megaphone line. */
@@ -773,11 +834,12 @@ export class MoraleOfficerManager {
     // Track everyone currently inside 14 m of this officer
     for (let i = 0; i < this.o.soldiers.length; i++) {
       const m = this.o.soldiers[i]!;
-      if (m === off || !m.e.alive || !m.fighting) {
+      // An Elite leans on nobody (he has no nerve to lose), so a death shakes none of them.
+      if (m === off || !!m.elite || !m.e.alive || !m.fighting) {
         rec.leaners.delete(m);
         continue;
       }
-      if (m.e.position.distanceToSquared(pos) <= AURA_R2) {
+      if (m.e.position.distanceToSquared(pos) <= rec.reach2) {
         rec.leaners.add(m);
       } else {
         rec.leaners.delete(m);
@@ -805,6 +867,11 @@ export class MoraleOfficerManager {
   }
 
   private cutMidRegulation(rec: OfficerRecord, now: number): void {
+    // A Preacher's line goes through the radio, which cuts a dying man off by itself.
+    if (rec.elite) {
+      rec.speakingUntil = -1;
+      return;
+    }
     if (now >= rec.speakingUntil || !rec.speakingText) return;
     const elapsed = Math.max(0.05, now - rec.spokeAt);
     const total = Math.max(0.2, rec.speakingUntil - rec.spokeAt);
@@ -827,7 +894,7 @@ export class MoraleOfficerManager {
       const pos = off.e.position;
       for (let i = 0; i < this.o.soldiers.length; i++) {
         const m = this.o.soldiers[i]!;
-        if (m !== off && m.e.alive && m.fighting && m.e.position.distanceToSquared(pos) <= AURA_R2) {
+        if (m !== off && !m.elite && m.e.alive && m.fighting && m.e.position.distanceToSquared(pos) <= rec.reach2) {
           rec.leaners.add(m);
         }
       }

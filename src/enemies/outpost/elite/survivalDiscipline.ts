@@ -193,7 +193,9 @@ export class Discipline {
   /** May this man be sent now? Not in a close fight, not busy with anything weightier. */
   mayEnforce(s: EliteSoldier): boolean {
     const st = s.elite.survival;
-    return able(s) && !st.engaged && !st.alight && st.job === 'none' && RANK[st.job] < RANK.warn && s.weapon !== 'none'
+    // The Director and the Panoptic never leave their watch for a deserter; a specialist at work cannot.
+    return !s.elite.busy && s.elite.special !== 'director' && s.elite.special !== 'panoptic'
+      && able(s) && !st.engaged && !st.alight && st.job === 'none' && RANK[st.job] < RANK.warn && s.weapon !== 'none'
       && s.e.attack?.name !== 'eliteMinigun';
   }
 
