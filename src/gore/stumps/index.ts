@@ -10,6 +10,7 @@
  * their origin at the head joint (the `head` bone); the neck hole has its at the neck joint (the `neck` bone).
  */
 import * as THREE from 'three';
+import { ARCHETYPES } from '../../characters/archetypes';
 import { registerFarPropGeometry } from '../../characters/Character';
 import { sstep, type Soup } from './kit';
 import { stumpMaterial, stumpMaterialInfo, type StumpPatch } from './material';
@@ -174,7 +175,7 @@ export function buildStump(kind: StumpKind, fit: StumpFit, patch?: StumpPatch): 
  * vertices, lifted as the character shader lifts it; the Civilian's neck is his skin, not his white collar). `rise` is set
  * by eye where a collar buried the neck hole. The machines (Titan, TIAMAT, Skitter, Drone) have none: their stumps spark.
  */
-export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
+const MEASURED: Readonly<Record<string, StumpFit>> = {
   husk: { scale: 1, neck: [0.067, 0.069], head: [0.091, 0.202, 0.107], neckColor: 0x7c3530, headColor: 0x94887b, look: 'dead' },
   trooper: { scale: 1, neck: [0.074, 0.076], head: [0.094, 0.207, 0.110], neckColor: 0x1e2125, headColor: 0x1a272b },
   gunner: { scale: 1.04, neck: [0.088, 0.091], head: [0.094, 0.207, 0.110], neckColor: 0x2b2722, headColor: 0x121214, rise: 0.03 },
@@ -210,6 +211,12 @@ export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
   ot_provost_coat: { scale: 1.10, neck: [0.080, 0.082], head: [0.102, 0.222, 0.116], neckColor: 0x4b5563, headColor: 0xe2e8ee, rise: 0.035 },
   ot_provost_tunic: { scale: 1.10, neck: [0.078, 0.080], head: [0.102, 0.222, 0.116], neckColor: 0x212733, headColor: 0xe2e8ee, rise: 0.025 },
   ot_mp: { scale: 1.06, neck: [0.084, 0.086], head: [0.098, 0.216, 0.112], neckColor: 0x28303c, headColor: 0x191e26, rise: 0.035 },
+};
+
+/** A body that wears another's mesh (`ArchetypeDef.base`) takes its fit. */
+export const STUMP_FITS: Readonly<Record<string, StumpFit>> = {
+  ...MEASURED,
+  ...Object.fromEntries(ARCHETYPES.filter(a => a.base && MEASURED[a.base]).map(a => [a.id, MEASURED[a.base!]!])),
 };
 
 /** The fit for an archetype. One with no entry gets the Trooper's proportions at `scale`. */

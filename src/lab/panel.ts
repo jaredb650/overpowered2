@@ -8,6 +8,7 @@ import { CONTRACTS, type ContractId } from '../contracts/data';
 import { ON_RANGE, type ReactSwitch } from '../core/devflags';
 import type { CallInId, EnemyId, ModId, PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { ENEMIES } from '../enemies/data';
+import { ELITE_IDS, ELITE_TEAM_IDS, ELITE_TEAMS, ELITES, type EliteTeamId } from '../enemies/outpost/elite/plan';
 import { CALLIN_ORDER, CALLINS, EFFECTS, POWERUPS, implantLabel } from '../progression/data';
 import { WEAPONS, WEAPON_ORDER } from '../weapons/data';
 import { inPlay } from '../weapons/families';
@@ -100,6 +101,8 @@ export interface PanelActions {
   tiamat(): void;
   /** Places an Overtime Optic spotter at the crosshair (with visuals, eye glow, and Outpost enlistment when active). */
   optic(): void;
+  /** Spawns a whole Elite team at the crosshair. */
+  eliteTeam(type: EliteTeamId): void;
   /** Spawns an Overtime Flame Trooper at the crosshair. */
   flameTrooper(): void;
   /** Spawns an Overtime Morale Officer at the crosshair. */
@@ -361,6 +364,23 @@ export class LabPanel {
     this.button(clear, 'Break nerve', () => this.on.breakNerve());
     this.button(clear, 'Clear bodies', () => this.on.clearBodies());
     this.el.append(grid, modes, go, size, empRow, clear);
+    this.eliteSection();
+  }
+
+  /** Elite Troops: a unit button picks him for the spawn buttons above; a team button brings the whole team. */
+  private eliteSection(): void {
+    this.el.append(el('h2', '', 'ELITE TROOPS'));
+    const units = el('div', 'lab-grid');
+    for (const id of ELITE_IDS) {
+      this.typeButtons.set(id, this.button(units, ELITES[id].lab, () => {
+        this.s.spawn = id;
+        this.syncSpawn();
+        this.on.changed();
+      }, enemyTip(ELITES[id].name)));
+    }
+    const teams = el('div', 'lab-grid wide');
+    for (const id of ELITE_TEAM_IDS) this.button(teams, ELITE_TEAMS[id].lab, () => this.on.eliteTeam(id), `${ELITE_TEAMS[id].name}: ${ELITE_TEAMS[id].does}.`);
+    this.el.append(units, teams);
   }
 
   private playerSection(): void {

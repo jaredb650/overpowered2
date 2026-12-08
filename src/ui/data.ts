@@ -378,6 +378,9 @@ export const ENEMY_NAMES: Record<EnemyId, string> = {
   spitter: 'Bile Spitter', hound: 'Slag Hound', butcher: 'Hook Butcher', bloater: 'Vat Bloater',
   clone_haywire: 'Haywire Clone', howler: 'Static Howler', lurker: 'Pipe Lurker',
   turned_bailiff: 'Turned Bailiff', damaged_titan: 'Damaged Titan', misprint: 'The Misprint', remainder: 'The Remainder',
+  elite_trooper: 'Elite Rifleman', elite_gunner: 'Elite Breacher', elite_smg: 'Elite SMG Trooper', elite_lmg: 'Elite Machine Gunner',
+  elite_brute: 'Elite Heavy Gunner', elite_rocketeer: 'Elite Ordnance', elite_sniper: 'Elite Marksman', elite_riot: 'Elite Bulwark',
+  elite_warden: 'Elite Corpsman', elite_flamer: 'Elite Pyrotech', elite_advisor: 'Advisor',
 };
 
 /**

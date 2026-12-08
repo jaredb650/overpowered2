@@ -26,6 +26,10 @@ export interface ArchetypeDef {
   stance: 'unarmed' | 'rifle' | 'pistol' | 'shoulder' | 'heavy' | 'blades' | 'shield' | 'staff';
   /** Not one of the enemy cast: `load()` with no list and `archetypes()` leave it out, so only a caller who names it pays for it. */
   onRequest?: boolean;
+  /** No bake of its own: wears this archetype's mesh (never baked, tools/bake). */
+  base?: string;
+  /** How the base's skin is painted over. `elite`: black, with red wherever the bake glowed (material.ts). */
+  look?: 'elite';
 }
 
 const h = (scale: number, bulk: number, reach: number): HumanoidProportions => ({ scale, bulk, reach });
@@ -36,7 +40,7 @@ const def = (
   stance: ArchetypeDef['stance'], weight: number, props: ArchetypeDef['props'] = [],
 ): ArchetypeDef => ({ id, name, rig: 'humanoid', proportions: p, accent: hex(accent), tris, props, stumps: 'flesh', weight, stance });
 
-export const ARCHETYPES: readonly ArchetypeDef[] = [
+const BAKED: readonly ArchetypeDef[] = [
   def('husk', 'Husk', h(1, 0.88, 1.12), 0xa8ff3c, 12000, 'unarmed', 0.1),
   def('trooper', 'Trooper', h(1, 1, 1), 0x22d6c4, 13000, 'rifle', 0.25, [{ model: 'smg', socket: 'handR' }, { model: 'trooperHelmet', socket: 'head' }]),
   def('gunner', 'Gunner', h(1.04, 1.14, 1), 0xffb020, 13000, 'rifle', 0.35, [{ model: 'shotgun', socket: 'handR' }, { model: 'gunnerHelmet', socket: 'head' }]),
@@ -103,6 +107,29 @@ export const ARCHETYPES: readonly ArchetypeDef[] = [
     onRequest: true,
   },
 ];
+
+/**
+ * Elite Troops placeholder bodies (src/enemies/outpost/elite/dress.ts): a normal man's mesh and proportions in black with red
+ * where it glowed, each in a pool of its own so nothing worn by an Elite ever turns up on anybody else.
+ */
+const placeholder = (id: string, base: string, stance: ArchetypeDef['stance'], props: ArchetypeDef['props']): ArchetypeDef => ({
+  ...BAKED.find(a => a.id === base)!, id, name: id, stance, props, base, look: 'elite', onRequest: true,
+});
+const ELITE_PLACEHOLDERS: readonly ArchetypeDef[] = [
+  placeholder('ph_elite_trooper', 'trooper', 'rifle', [{ model: 'smg', socket: 'handR' }, { model: 'trooperHelmet', socket: 'head' }]),
+  placeholder('ph_elite_gunner', 'gunner', 'rifle', [{ model: 'shotgun', socket: 'handR' }, { model: 'gunnerHelmet', socket: 'head' }]),
+  placeholder('ph_elite_smg', 'trooper', 'rifle', [{ model: 'smg', socket: 'handR' }, { model: 'trooperHelmet', socket: 'head' }]),
+  placeholder('ph_elite_lmg', 'trooper', 'rifle', [{ model: 'smg', socket: 'handR' }, { model: 'trooperHelmet', socket: 'head' }]),
+  placeholder('ph_elite_brute', 'brute', 'heavy', [{ model: 'minigun', socket: 'handR' }]),
+  placeholder('ph_elite_rocketeer', 'rocketeer', 'shoulder', [{ model: 'launcher', socket: 'handR' }, { model: 'rocketPack', socket: 'back' }, { model: 'rocketeerHelmet', socket: 'head' }]),
+  placeholder('ph_elite_sniper', 'sniper', 'rifle', [{ model: 'sniperRifle', socket: 'handR' }]),
+  placeholder('ph_elite_riot', 'riot', 'shield', [{ model: 'riotShield', socket: 'handL' }, { model: 'pistol', socket: 'handR' }, { model: 'riotHelmet', socket: 'head' }]),
+  placeholder('ph_elite_warden', 'trooper', 'rifle', [{ model: 'smg', socket: 'handR' }, { model: 'trooperHelmet', socket: 'head' }]),
+  placeholder('ph_elite_flamer', 'trooper', 'rifle', [{ model: 'flamer', socket: 'handR' }, { model: 'twinTanks', socket: 'back' }, { model: 'trooperHelmet', socket: 'head' }]),
+  placeholder('ph_elite_advisor', 'trooper', 'rifle', [{ model: 'smg', socket: 'handR' }]),
+];
+
+export const ARCHETYPES: readonly ArchetypeDef[] = [...BAKED, ...ELITE_PLACEHOLDERS];
 
 /** Everything a run can spawn: the list `load()` and `archetypes()` use when nobody names one. */
 export const CAST: readonly ArchetypeDef[] = ARCHETYPES.filter(a => !a.onRequest);

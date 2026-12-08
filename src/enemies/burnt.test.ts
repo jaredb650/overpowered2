@@ -6,6 +6,7 @@ import type { AiWorld } from './aiWorld';
 import { say, shout } from './attacks';
 import { BURNT_COOKED, BURNT_SECONDS, HUMAN_VOICES, burnHuman, burnMuted, burnVoiceState, markBurnt, type BurnFacts } from './burnt';
 import type { Enemy } from './Enemy';
+import { isEliteId } from './outpost/elite/plan';
 import { BURN_LINES_HOOK, Comms } from './outpost/comms';
 import type { CommsLine } from './outpost/events';
 import type { Outpost } from './outpost/index';
@@ -16,7 +17,8 @@ const man = (over: Partial<BurnFacts> = {}): BurnFacts => ({ id: 'trooper', isBo
 
 describe('burnt men: who is human, and the mark', () => {
   it('lists every kind that dies with a man\'s voice, and no other', () => {
-    const human = Object.values(ENEMIES).filter(d => d.voice.die === 'vox_dying_human').map(d => d.id).sort();
+    // Elite Troops die with a man's voice but burn by their own rules (outpost/elite/survival.ts), so they are not listed.
+    const human = Object.values(ENEMIES).filter(d => d.voice.die === 'vox_dying_human' && !isEliteId(d.id)).map(d => d.id).sort();
     expect([...HUMAN_VOICES].sort()).toEqual(human);
   });
 

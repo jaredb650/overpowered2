@@ -5,6 +5,7 @@
  * player can flip, and nothing reads a habit of the player's directly. Squad templates are the same idea for who turns up.
  */
 import type { EnemyId } from '../../core/gameplay';
+import { ELITE_IDS, ELITES } from './elite/plan';
 
 export type Role = 'rifle' | 'shotgun' | 'machinegun' | 'rocket' | 'marksman' | 'shield' | 'medic';
 
@@ -41,6 +42,8 @@ export const ROLES: Record<Role, RoleDef> = {
 
 export const ROLE_OF: Partial<Record<EnemyId, Role>> = {
   trooper: 'rifle', gunner: 'shotgun', brute: 'machinegun', rocketeer: 'rocket', sniper: 'marksman', riot: 'shield', warden: 'medic',
+  // Elite Troops (elite/plan.ts): a soldier like any other, with a sheet of his own over the role.
+  ...Object.fromEntries(ELITE_IDS.map(id => [id, ELITES[id].role])),
 };
 
 /** Who takes over when the leader falls, best first. A medic or a sniper will run a squad only if nobody else is left. */

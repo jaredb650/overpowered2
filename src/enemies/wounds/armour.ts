@@ -9,7 +9,7 @@ import type { Role } from '../outpost/doctrine';
 /** The suit's own colours, so it reads as kit and not as a target. */
 const KIT: PlatePaint = { body: 0x1c2733, rib: 0x263340, edge: 0x4d5c6a, bolt: 0x8c969e, stripe: 0x33424f };
 
-const CARRIER: PlateSpec = {
+export const CARRIER: PlateSpec = {
   regions: ['chest'], bone: B.chest, hp: 0.5, shape: 'slab', paint: KIT, size: [0.34, 0.3, 0.05], offset: [0, 0.1, 0.17], tilt: [-0.06, 0, 0], facing: 'front',
 };
 export const HELMET: PlateSpec = {

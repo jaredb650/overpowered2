@@ -22,6 +22,7 @@ import { FIRE } from './fireFear';
 import { lerp, rand, wrapAngle } from '../../core/math';
 import type { Squad } from '../director';
 import type { CoverSpot, SpotQuery, SpotReading } from './cover';
+import type { EliteTeam } from './elite/module';
 import { MAX_SQUAD, SUCCESSION, type Role } from './doctrine';
 import { FEAR, RAPID_SECONDS, RAPID_SHARE } from './morale';
 import type { Outpost } from './index';
@@ -217,6 +218,8 @@ export class OutpostSquad implements Squad {
   filing = false;
   /** Answers to the Commander: its men have posts, so this brain stays out of it. */
   directed = false;
+  /** Set on a squad that is an Elite team (elite/index.ts). */
+  eliteTeam: EliteTeam | null = null;
 
   /** What it wants, and the drill it is on, for anyone reading the fight. */
   goal: GoalId = 'destroy';
@@ -305,7 +308,8 @@ export class OutpostSquad implements Squad {
     // His voice, once and for life: the next one from his buddy's, or dealt in turn from a place that moves with the squad's id
     // (so a leader is not always the same voice, and a squad of three still meets the fourth voice elsewhere), so a squad sounds
     // like several men.
-    if (s.voice < 0) {
+    // An Elite's voice is his unit's (elite/chatter.ts); none of the garrison's four is ever dealt to him.
+    if (s.voice < 0 && !s.elite) {
       const b = s.buddy;
       const first = b && b.buddy === s && b.voice >= 0 ? (b.voice + 1) % VOICE_COUNT : (this.id + this.members.length - 1) % VOICE_COUNT;
       // The first voice from there that nobody in the squad has yet (2026-12-04): a man joining a squad that has lost men would
@@ -3190,6 +3194,8 @@ export class OutpostSquad implements Squad {
   /** Spreads a survivor into a squad with room, so nobody fights on alone when there is someone left to fight beside. */
   absorb(s: Soldier): boolean {
     if (this.directed || s.squad.directed || this.members.length >= squadCap || this.fighters() === 0) return false;
+    // Elites keep to Elites, and Advisors to Advisors.
+    if (s.elite ? !this.outpost.elite.fits(this, s.elite.id) : this.members.some(m => m.elite)) return false;
     this.join(s);
     return true;
   }

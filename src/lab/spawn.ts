@@ -13,6 +13,7 @@ import { TankDropSystem, type TankDropSnapshot } from '../enemies/outpost/overti
 import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTrooper';
 import { VEHICLES } from '../enemies/vehicles';
 import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
+import { ELITE_TEAMS, type EliteTeamId } from '../enemies/outpost/elite/plan';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
@@ -89,6 +90,7 @@ export class LabSpawner {
     // The list has the Tallow zombies, whose models only the Crucible loads at boot. Any other map gets them now.
     void this.enemies.preloadTallow?.();
     void this.enemies.preloadOvertime?.();
+    void this.enemies.preloadElite?.();
   }
 
   /** Writes where the crosshair lands on the floor, kept clear of walls and of the player, into `out`. */
@@ -129,6 +131,61 @@ export class LabSpawner {
       if (this.place(id, _p, ai)) placed++;
     }
     return placed;
+  }
+
+  /**
+   * A whole Elite team (enemies/outpost/elite) in two ranks at the crosshair. With the Outpost's rules they come as one squad
+   * and a team; on the Test Range they stand and fight with no squad. Returns the bodies that fitted.
+   */
+  eliteTeam(type: EliteTeamId, ai: AiMode, at?: THREE.Vector3): Enemy[] {
+    const { player, world } = this.ctx;
+    const base = at ? _at.copy(at) : this.aimPoint(1.2, _at);
+    _flat.subVectors(base, player.position).setY(0);
+    if (_flat.lengthSq() < 1e-4) _flat.set(player.forward.x, 0, player.forward.z);
+    _flat.normalize();
+    _right.set(-_flat.z, 0, _flat.x);
+    const ids = ELITE_TEAMS[type].members;
+    const places = ids.map((_, i) => {
+      const rank = Math.floor(i / 3);
+      const p = base.clone().addScaledVector(_right, (i % 3 - 1) * 1.9).addScaledVector(_flat, rank * 2);
+      const ground = world.nav.groundHeight(p.x, base.y + 1.5, p.z);
+      if (!Number.isNaN(ground)) p.y = ground;
+      return p;
+    });
+    const outpost = this.enemies.outpost;
+    const men = outpost ? outpost.elite.deploy(type, places) : [];
+    if (!outpost) for (let i = 0; i < ids.length; i++) {
+      const e = this.place(ids[i]!, places[i]!, ai);
+      if (e) men.push(e);
+    }
+    for (const e of men) {
+      e.yaw = Math.atan2(player.position.x - e.position.x, player.position.z - e.position.z);
+      if (outpost && ai !== 'on') this.still(e, ai);
+    }
+    return men;
+  }
+
+  /** Takes the AI off a body: stood still, or walking its line. */
+  private still(e: Enemy, ai: AiMode): void {
+    e.attacks = [];
+    e.barkAt = Infinity;
+    if (ai === 'patrol' && e.id !== 'drone') {
+      _right.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
+      routes.set(e, {
+        a: e.position.clone().addScaledVector(_right, PATROL_HALF),
+        b: e.position.clone().addScaledVector(_right, -PATROL_HALF),
+      });
+      e.behaviours = PATROLLING;
+      return;
+    }
+    e.behaviours = NO_BEHAVIOURS;
+    e.mode = 'hold';
+    e.face = 'lock';
+    e.dummy = true;
+    if (e.id === 'drone') {
+      e.pinned = true;
+      e.position.y += DRONE_HEIGHT;
+    }
   }
 
   /** Spawns an Overtime Flame Trooper at the crosshair (built on a `trooper` body). */
@@ -259,26 +316,7 @@ export class LabSpawner {
     if (!e) return null;
     const { player } = this.ctx;
     e.yaw = Math.atan2(player.position.x - at.x, player.position.z - at.z);
-    if (ai === 'on') return e;
-    e.attacks = [];
-    e.barkAt = Infinity;
-    if (ai === 'patrol' && id !== 'drone') {
-      _right.set(Math.cos(e.yaw), 0, -Math.sin(e.yaw));
-      routes.set(e, {
-        a: at.clone().addScaledVector(_right, PATROL_HALF),
-        b: at.clone().addScaledVector(_right, -PATROL_HALF),
-      });
-      e.behaviours = PATROLLING;
-      return e;
-    }
-    e.behaviours = NO_BEHAVIOURS;
-    e.mode = 'hold';
-    e.face = 'lock';
-    e.dummy = true;
-    if (id === 'drone') {
-      e.pinned = true;
-      e.position.y += DRONE_HEIGHT;
-    }
+    if (ai !== 'on') this.still(e, ai);
     return e;
   }
 

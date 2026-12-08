@@ -16,6 +16,7 @@ import type { PlatePaint, PlateSpec } from './armor';
 import type { AttackDef, Behaviour } from './brain';
 import type { Enemy } from './Enemy';
 import type { AiWorld } from './aiWorld';
+import { eliteDefs } from './outpost/elite/units';
 import { acidLob, flamer, gun, lunge, melee, rocket, shotgun, sniperShot, stream, hasGun } from './attacks';
 import {
   advance, backOff, bolted, crawl, dodge, engage, flank, headbuttCharge, keepAway, lost, panic, plant, scorched, press, relocate,
@@ -103,6 +104,8 @@ export interface EnemyDef {
   machine?: boolean;
   /** Takes no damage from burning. */
   fireproof?: boolean;
+  /** `hp` is what he spawns with, and his attacks' numbers are what lands: no wave scaling (Elite Troops). */
+  fixedStats?: boolean;
   /**
    * The dead (the Husk and its kin): fire does not unnerve it. Alight, it keeps coming and keeps attacking, where a man
    * forgets the fight and runs in circles (`panic`). It still burns and takes the damage.
@@ -544,6 +547,8 @@ const remainder: EnemyDef = {
 export const ENEMIES: Record<EnemyId, EnemyDef> = {
   husk, trooper, gunner, brute, stalker, rocketeer, sniper, riot, leaper, bomber, burner, warden, skitter, drone, juggernaut, titan,
   spitter, hound, butcher, bloater, clone_haywire, howler, lurker, turned_bailiff, damaged_titan, misprint, remainder,
+  // Elite Troops (outpost/elite): the normal men above with their own health, plates and guns.
+  ...eliteDefs({ trooper, gunner, brute, rocketeer, sniper, riot, burner }, maimedAttacks(10)),
 };
 
 /** Base damage multipliers by region. Head stays at x2 from the first game; limbs take less but feed their own pools. */

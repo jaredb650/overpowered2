@@ -202,14 +202,17 @@ export class WoundSystem {
 
   private takePlaced(s: Soldier, b: Injuries, hit: ZoneHit, d: DamageInfo, share: number, fatal: boolean, amount: number): boolean {
     const zone = hit.zone;
+    // An Elite's heart and brain are armoured over (outpost/elite): no round to either is death by itself, and a hole in the
+    // lung starts no clock. His health decides, as the plan's shots-to-kill count it. Neck, spine and a huge hit do as they do.
+    const elite = !!s.elite;
     if (zone === 'head' && hit.glancing) {
       this.ring(s, b, d);
       return fatal;
     }
-    if (zone === 'head') return true;
+    if (zone === 'head') return elite ? fatal : true;
     if (zone === 'heart') {
       this.mark(s, b, zone, d);
-      return true;
+      return elite ? fatal : true;
     }
     const legs = zone === 'thigh' || zone === 'innerThigh';
     const limb = legs || zone === 'hand' || zone === 'arm' || zone === 'shoulder';
@@ -218,7 +221,8 @@ export class WoundSystem {
     if (share < T.graze && !fatal) return false;
     if (b.condition === 'mortal' || b.floored) {
       if (b.piledOn(share, this.w.now)) return true;
-      if (b.floored && fatal) return true;
+      // An Elite who is already dying of it goes with the next solid hit: his big health would otherwise hold him up.
+      if ((b.floored || elite) && fatal) return true;
     }
     this.record(s, b, zone, hit.side, d, share, amount);
     this.mark(s, b, zone, d);
@@ -233,7 +237,7 @@ export class WoundSystem {
       } else this.fallDue = b.count > 1 && chance(LIMP_THEN_FALL);
     }
     if (rule.floors) this.floor(s, b);
-    else if (rule.mortal || fatal) this.goMortal(s, b);
+    else if ((rule.mortal && !elite) || fatal) this.goMortal(s, b);
     if (!b.floored) this.cry(s, b);
     return false;
   }

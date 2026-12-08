@@ -227,7 +227,7 @@ export class PlatoonController implements HabitEmitter {
   /** Called when a soldier spawns in Overtime: assigns the round's platoon leader + radio man. */
   onSoldierSpawned(s: Soldier): void {
     if (!this.outpost.overtimeActive) return;
-    if (!this.leaderAssignedThisRound && !s.squad.directed) {
+    if (!this.leaderAssignedThisRound && !s.squad.directed && !s.elite) {
       this.leader = s.squad.leader ?? s;
       this.radioman = this.findRadiomanFor(s.squad, this.leader);
       this.leaderAssignedThisRound = true;
@@ -372,7 +372,8 @@ export class PlatoonController implements HabitEmitter {
     if (!this.leaderAssignedThisRound && this.outpost.soldiers.length > 0) {
       for (let i = 0; i < this.outpost.squads.length; i++) {
         const q = this.outpost.squads[i]!;
-        if (!q.directed && q.leader?.fighting) {
+        // An Elite team takes the platoon's orders but never gives them: the platoon is the garrison's.
+        if (!q.directed && !q.eliteTeam && q.leader?.fighting && !q.leader.elite) {
           this.leader = q.leader;
           this.radioman = this.findRadiomanFor(q, q.leader);
           this.leaderAssignedThisRound = true;

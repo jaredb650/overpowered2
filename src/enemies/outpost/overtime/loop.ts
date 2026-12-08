@@ -21,6 +21,7 @@ import type { EnemyId } from '../../../core/gameplay';
 import { ACTIVE } from '../../../contracts/select';
 import type { Enemy } from '../../Enemy';
 import type { EnemyManager } from '../../EnemyManager';
+import { eliteRound } from '../elite/arrival';
 import { ParatrooperSystem } from '../../rooftop/paratroopers';
 import type { FastRopeHeli } from '../../vehicles/transport';
 import type { Outpost } from '../index';
@@ -170,6 +171,8 @@ export class OvertimeLoop {
   readonly capturedFrames: CapturedFrameController;
   /** Stage 4B: Boss 2 — The Provost Marshal (rounds 24, 36, 48...). */
   readonly provost: ProvostMarshalManager;
+  /** Living Elites allowed this round (outpost/elite/arrival.ts `eliteCap`). */
+  eliteCap = 0;
   /** Item 9 came this round (his builder brought him). */
   private item9Brought = false;
   /** Overtime has begun (the handover is over). Never goes back for the rest of the run. */
@@ -236,6 +239,7 @@ export class OvertimeLoop {
     this.stats = freshStats();
     this.item9Chance = 0;
     this.item9Running = ITEM9_CHANCE;
+    this.eliteCap = 0;
     this.queue = [];
     this.stream = null;
     this.air.length = 0;
@@ -293,11 +297,16 @@ export class OvertimeLoop {
     this.item9Running = i9.next;
     this.item9Brought = false;
     const c = this.o.commander;
+    // Elite Troops (outpost/elite): whole teams, inside the round's men, never more alive than this round allows.
+    const elite = eliteRound(n, r.men, this.roll);
+    this.eliteCap = elite.cap;
+    o.elite?.composeTeams(elite.teams, n);
     const wave = composeOvertimeRound(r, {
       roll: this.roll,
       have: new Set(c.fielded.filter(id => c.has(id))),
       seat: sq => this.ledger.seat(sq),
       item9Chance: 0,
+      elite: elite.teams,
     });
     wave.item9 = i9.comes;
     this.wave = wave;
@@ -409,7 +418,7 @@ export class OvertimeLoop {
     const room = this.roomFor();
     // The longest a waiting squad that fits stood with nothing sent (the finish line's "no gap over 20 s").
     let fits = false;
-    for (let i = 0; i < Math.min(LOOKAHEAD, this.queue.length); i++) if (this.queue[i]!.sq.members.length <= room) fits = true;
+    for (let i = 0; i < Math.min(LOOKAHEAD, this.queue.length); i++) if (this.fits(this.queue[i]!, room)) fits = true;
     if (fits) {
       this.waited += dt;
       this.stats.longestWait = Math.max(this.stats.longestWait, this.waited);
@@ -417,7 +426,7 @@ export class OvertimeLoop {
     if (this.clock > 0 || !fits) return;
     for (let i = 0; i < Math.min(LOOKAHEAD, this.queue.length); i++) {
       const a = this.queue[i]!;
-      if (a.sq.members.length > room || !this.wayOpen(a.way)) continue;
+      if (!this.fits(a, room) || !this.wayOpen(a.way)) continue;
       this.queue.splice(i, 1);
       this.dispatch(a, a.way);
       if (this.wave?.item9 && !this.item9Brought) this.item9Brought = this.bringItem9();
@@ -426,11 +435,26 @@ export class OvertimeLoop {
     // Room, but every way that fits is busy. After a while the first that fits walks in instead.
     this.stuck += dt;
     if (this.stuck < FALLBACK_AFTER || this.stream) return;
-    const i = this.queue.findIndex(a => a.sq.members.length <= room);
+    const i = this.queue.findIndex(a => this.fits(a, room));
     if (i < 0) return;
     const a = this.queue.splice(i, 1)[0]!;
     this.stats.fallbacks++;
     this.dispatch(a, 'gate');
+  }
+
+  /** Room on the field for this squad, and for an Elite team under the round's Elite cap too. */
+  private fits(a: Arrival, room: number): boolean {
+    const men = a.sq.members.length;
+    return men <= room && (!a.sq.elite || this.elitesOut() + men <= this.eliteCap);
+  }
+
+  /** Elites on the field or already on their way. */
+  private elitesOut(): number {
+    let n = this.o.elite?.soldiers.length ?? 0;
+    const st = this.stream;
+    if (st?.arrival.sq.elite) n += st.arrival.sq.members.length - st.seat;
+    for (const a of this.air) if (a.sq.elite) n += Math.max(0, a.sq.members.length - a.entered);
+    return n;
   }
 
   /**
@@ -579,6 +603,8 @@ export class OvertimeLoop {
   private bind(os: OutpostSquad, a: Arrival): void {
     a.os = os;
     this.bySquad.set(os, a);
+    // Before his first man is on the field, so every Elite lands knowing his team.
+    if (a.sq.elite) this.o.elite?.muster(a.sq.elite, os, a.sq.members.length);
     for (const h of this.hooks) h.squad?.(os, a.sq);
   }
 

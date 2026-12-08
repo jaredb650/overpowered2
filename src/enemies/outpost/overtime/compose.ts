@@ -12,6 +12,8 @@
 import type { EnemyId } from '../../../core/gameplay';
 import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { plansFor, type SquadPlan } from '../../commander/director';
+import type { EliteArrival } from '../elite/arrival';
+import type { EliteTeamId } from '../elite/plan';
 import { MIN_SQUAD, SQUAD_TEMPLATES } from '../doctrine';
 import { AFTER_ROUND_10, sheetOf, WAYS, type OvertimeRound, type TroopId, type Way } from './plan';
 import { troopSeats } from './troops';
@@ -32,6 +34,8 @@ export interface OtSquad {
   plan: SquadPlan | null;
   /** The troop seat: the new troop this squad carries in its last rifle seat, or null. Filled with an ordinary man until the troop is built. */
   troop: TroopId | null;
+  /** An Elite team (outpost/elite): its men are Elites and it comes as one squad. */
+  elite?: EliteTeamId;
 }
 
 export interface OtWave {
@@ -159,6 +163,8 @@ export interface ComposeOptions {
   seat?: (squad: OtSquad) => TroopId | null;
   /** This wave's Item 9 chance, if not the table's (the loop adds the pity and zeroes it while he is out). */
   item9Chance?: number;
+  /** Elite teams to come this round (outpost/elite/arrival.ts), part of the round's men, in the order they come. */
+  elite?: readonly EliteArrival[];
 }
 
 /** The round's squads in the order they come. Every man in `r.men` is in exactly one squad with a way in. */
@@ -185,15 +191,19 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   // The teams' men come out of the round's men: rebuild the sizes for what is left, then the quota for the whole list.
   let teamMen = 0;
   for (const p of plans) teamMen += p.members.length;
-  const rest = squadSizes(r.men - teamMen, r.biggestSquad, roll);
-  const total = plans.length + rest.length;
+  // The Elite teams' men are the round's men too: the garrison makes up the rest.
+  const elite = opts.elite ?? [];
+  let eliteMen = 0;
+  for (const t of elite) eliteMen += t.members.length;
+  const rest = squadSizes(Math.max(0, r.men - teamMen - eliteMen), r.biggestSquad, roll);
+  const total = plans.length + rest.length + elite.length;
   const q = wayQuota(total, r.shares);
 
   const ways: Way[] = [];
   for (let i = 0; i < plans.length; i++) ways.push('gate');
   const left: Record<Way, number> = { gate: Math.max(0, q.gate - plans.length), rope: q.rope, parachute: q.parachute };
   // If the teams took more gate seats than the quota (cannot happen: capped above), the rest still sum to the list.
-  const order = dealWays(left, rest.length, r.firstWay, roll);
+  const order = dealWays(left, rest.length + elite.length, r.firstWay, roll);
 
   const squads: OtSquad[] = [];
   for (let i = 0; i < plans.length; i++) squads.push({ members: [...plans[i]!.members], seats: [], way: 'gate', plan: plans[i]!, troop: null });
@@ -213,6 +223,12 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   }
   while (t < squads.length) out.push(squads[t++]!);
   if (opts.seat) for (const s of out) if (!s.plan) s.troop = opts.seat(s);
+  // Elite teams spread through the round: the first comes second, so the fight opens on the garrison and the shield is seen early.
+  const gap = elite.length > 0 ? Math.max(1, Math.floor(out.length / elite.length)) : 0;
+  for (let i = 0; i < elite.length; i++) {
+    const a = elite[i]!;
+    out.splice(Math.min(out.length, 1 + i * (gap + 1)), 0, { members: [...a.members], seats: [], way: order[rest.length + i]!, plan: null, troop: null, elite: a.type });
+  }
   for (const s of out) s.seats = seatsOf(s);
 
   let men = 0;
@@ -222,11 +238,12 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
 }
 
 /** The default seats: the first man leads, the first rifle after him carries the radio, a troop's seats are its own. */
-export function seatsOf(sq: Pick<OtSquad, 'members' | 'troop'>): Seat[] {
+export function seatsOf(sq: Pick<OtSquad, 'members' | 'troop' | 'elite'>): Seat[] {
   const seats: Seat[] = sq.members.map((_, i) => (i === 0 ? 'leader' : 'member'));
   const troop = sq.troop ? troopSeats(sq.members, sheetOf(sq.troop)?.men ?? 1) : [];
   for (const i of troop) seats[i] = 'troop';
-  const radio = sq.members.findIndex((m, i) => i > 0 && m === 'trooper' && seats[i] === 'member');
+  // An Elite team has no garrison rifleman: its second man carries it.
+  const radio = sq.members.findIndex((m, i) => i > 0 && (m === 'trooper' || !!sq.elite) && seats[i] === 'member');
   if (radio > 0) seats[radio] = 'radio';
   return seats;
 }

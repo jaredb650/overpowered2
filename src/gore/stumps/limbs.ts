@@ -14,6 +14,7 @@
  */
 import * as THREE from 'three';
 import type { DamageInfo } from '../../core/contracts';
+import { ARCHETYPES } from '../../characters/archetypes';
 import { propLodsMap, registerFarPropGeometry } from '../../characters/Character';
 import { HumanoidBone as B, type RigDef } from '../../characters/rig';
 import { seedOf } from '../torso';
@@ -68,7 +69,7 @@ type FitRows = Readonly<Record<LimbJoint, FitRow>>;
  * The Husk's colours are set by hand from its head stump's (its skin is raw red and pale in patches, and their mean is a
  * pink that is neither). Checked by eye on the Trooper and the Husk; the rest are as measured.
  */
-export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
+const MEASURED: Readonly<Record<string, FitRows>> = {
   husk: { shoulder: [0.056, 0.054, 0x8a1a16, 0x8a1a16], elbow: [0.039, 0.040, 0x8a1a16, 0x8a1a16], wrist: [0.037, 0.037, 0x8a1a16, 0x94887b], hip: [0.080, 0.112, 0x614f42, 0x94887b], knee: [0.052, 0.055, 0x94887b, 0x8a1a16], ankle: [0.032, 0.037, 0x8a1a16, 0x94887b] },
   trooper: { shoulder: [0.081, 0.076, 0x232a34, 0x3a4f61], elbow: [0.050, 0.052, 0x323e4e, 0x415064], wrist: [0.032, 0.030, 0x3a4350, 0x252222], hip: [0.091, 0.117, 0x232a34, 0x303b4b], knee: [0.050, 0.065, 0x333e4f, 0x3f4e61], ankle: [0.047, 0.053, 0x333842, 0x121214] },
   gunner: { shoulder: [0.103, 0.097, 0x403126, 0x36312c], elbow: [0.070, 0.074, 0x45392d, 0x41352b], wrist: [0.048, 0.048, 0x3c332a, 0x262323], hip: [0.108, 0.144, 0x3e3328, 0x45392d], knee: [0.055, 0.068, 0x2b2824, 0x312d28], ankle: [0.061, 0.047, 0x362f2d, 0x463a2e] },
@@ -103,6 +104,12 @@ export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
   ot_provost_coat: { shoulder: [0.086, 0.088, 0x4b5563, 0x4b5563], elbow: [0.058, 0.060, 0x4b5563, 0x4b5563], wrist: [0.036, 0.036, 0x4b5563, 0x121418], hip: [0.102, 0.128, 0x4b5563, 0x1d222b], knee: [0.058, 0.070, 0x1d222b, 0x1d222b], ankle: [0.052, 0.058, 0x121418, 0x121418] },
   ot_provost_tunic: { shoulder: [0.082, 0.084, 0x212733, 0x212733], elbow: [0.055, 0.057, 0x212733, 0x212733], wrist: [0.035, 0.035, 0x212733, 0x121418], hip: [0.098, 0.124, 0x212733, 0x181d26], knee: [0.056, 0.068, 0x181d26, 0x181d26], ankle: [0.051, 0.057, 0x121418, 0x121418] },
   ot_mp: { shoulder: [0.099, 0.097, 0x28303c, 0x191e26], elbow: [0.062, 0.060, 0x28303c, 0x28303c], wrist: [0.036, 0.036, 0x28303c, 0x13161c], hip: [0.115, 0.136, 0x191e26, 0x191e26], knee: [0.067, 0.072, 0x28303c, 0x28303c], ankle: [0.050, 0.058, 0x28303c, 0x13161c] },
+};
+
+/** A body that wears another's mesh (`ArchetypeDef.base`) takes its rows. */
+export const LIMB_FITS: Readonly<Record<string, FitRows>> = {
+  ...MEASURED,
+  ...Object.fromEntries(ARCHETYPES.filter(a => a.base && MEASURED[a.base]).map(a => [a.id, MEASURED[a.base!]!])),
 };
 
 /** A limb's skin stands this far outside the capsule that hits are tested against. */

@@ -8,6 +8,7 @@ import type { EnemyDef } from './data';
 import type { Plate } from './armor';
 import type { Squad } from './director';
 import type { BossController } from './bosses';
+import type { EliteBody } from './outpost/elite/body';
 
 export type MoveMode =
   /** Follow the shared flow field to the player. */
@@ -326,6 +327,8 @@ export class Enemy implements EnemyInstance {
   displayName?: string;
   /** Optional named health segments for multi-segment bosses (e.g. Provost Marshal). */
   bossSegments?: readonly BossSegmentState[];
+  /** An Elite's moving parts (outpost/elite/body.ts): barrels, shield wings. Null for everyone else. */
+  eliteBody: EliteBody | null = null;
 
   reset(): void {
     this.position.set(0, 0, 0);
@@ -433,5 +436,6 @@ export class Enemy implements EnemyInstance {
     this.damageFilter = null;
     this.displayName = undefined;
     this.bossSegments = undefined;
+    this.eliteBody = null;
   }
 }

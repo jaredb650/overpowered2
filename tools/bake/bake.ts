@@ -285,7 +285,7 @@ async function bakeProp(id: string, def: PropDef, q: Quality): Promise<void> {
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   if (args.includes('--list')) {
-    console.log([...ARCHETYPES.map(a => a.id), ...Object.keys(PROPS)].join('\n'));
+    console.log([...ARCHETYPES.filter(a => !a.base).map(a => a.id), ...Object.keys(PROPS)].join('\n'));
     return;
   }
   const draft = args.includes('--draft');
@@ -295,7 +295,7 @@ async function main(): Promise<void> {
     ? { voxel: 0.0095, atlas: noAtlas ? 0 : 512, tris: 0.7 }
     : { voxel: 0.0052, atlas: noAtlas ? 0 : 1024, tris: 1 };
   await ready();
-  const ids = names.length ? names : [...ARCHETYPES.map(a => a.id), ...Object.keys(PROPS)];
+  const ids = names.length ? names : [...ARCHETYPES.filter(a => !a.base).map(a => a.id), ...Object.keys(PROPS)];
   const t0 = Date.now();
   for (const id of ids) {
     if (PROPS[id]) await bakeProp(id, PROPS[id]!, q);

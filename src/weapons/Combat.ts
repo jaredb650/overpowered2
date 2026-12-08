@@ -2,6 +2,7 @@
  * Hit resolution. Rays, blasts and everything that touches an enemy pass through here, so damage
  * numbers, feedback and kill credit have one code path instead of the first game's seven.
  */
+import { piercesShields } from '../enemies/outpost/elite/shield';
 import * as THREE from 'three';
 import { kitImpactNormal } from '../gore/surface';
 import { isBlunt } from './mattock';
@@ -682,12 +683,12 @@ export class Combat implements CombatSystem {
    * `skip` is the list of a round that is resolved in more than one ray (the Lance's beam, a few bodies a frame): a body
    * already in it is not met again, so a later ray can start where the last one stopped without striking a survivor twice.
    */
-  private collectHits(st: RayState, limit: number, pierce: number, precise: boolean, skip?: StruckList): number {
+  private collectHits(st: RayState, limit: number, pierce: number, precise: boolean, skip?: StruckList, throughShields = false): number {
     const c = this.ctx;
     const hits = st.hits;
     if (pierce > 0 || skip) {
       const want = Math.min(pierce + 1, MAX_PIERCE_SLOTS);
-      const list = c.enemies.raycastAll(st.origin, st.dir, limit, skip ? MAX_PIERCE_SLOTS : want, precise);
+      const list = c.enemies.raycastAll(st.origin, st.dir, limit, skip ? MAX_PIERCE_SLOTS : want, precise, throughShields);
       if (!list) return 0;
       let n = 0;
       for (let i = 0; i < list.length && n < want; i++) {
@@ -704,7 +705,7 @@ export class Combat implements CombatSystem {
       }
       return n;
     }
-    const h = c.enemies.raycast(st.origin, st.dir, limit, precise);
+    const h = c.enemies.raycast(st.origin, st.dir, limit, precise, throughShields);
     if (!h) return 0;
     const s = hits[0]!;
     s.enemy = h.enemy;
@@ -746,7 +747,8 @@ export class Combat implements CombatSystem {
       // Bodies this round could still go through: the free ones, plus what its budget buys.
       let through = pierce;
       if (budget.left > 0) through += budget.body > 0 ? Math.floor(budget.left / budget.body + 1e-6) : MAX_PIERCE_SLOTS;
-      const count = this.collectHits(st, limit, Math.min(through, MAX_PIERCE_SLOTS - 1), precise, spec.struck);
+      // A round that pierces shields is not stopped by the face of a wide one (enemies/outpost/elite/shield.ts).
+      const count = this.collectHits(st, limit, Math.min(through, MAX_PIERCE_SLOTS - 1), precise, spec.struck, piercesShields(spec.source, spec.armorPiercing, spec.load, spec.shieldMode));
       const stopsOnEnemy = count > 0 && count > through;
       const firstStop = stopsOnEnemy ? st.hits[count - 1]!.distance : limit;
 

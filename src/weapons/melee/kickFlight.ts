@@ -21,6 +21,7 @@ import { CG, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, 
 import { toldKill, type EnemyInstance, type KickMove } from '../../core/gameplay';
 import { FLYING_KNEE, KICK_RULES } from './kickData';
 import { bossHit } from '../data';
+import { bodyTypeOf } from '../../enemies/outpost/elite/plan';
 import { WALL_FLOAT, WALL_LIFT_GAIN, WALL_LIFT_MAX, WALL_LIFT_MIN } from '../../enemies/wallHold';
 import { splatsOnWall } from '../../enemies/kickKills';
 import { SPLAT_FORCE_PER_SPEED } from './kickGore';
@@ -79,7 +80,7 @@ export const kneeImpactDamage = (
   speed: number,
   enemy?: Pick<EnemyInstance, 'id' | 'isBoss' | 'maxHealth'>,
 ): number => {
-  if (enemy && !enemy.isBoss && enemy.id === 'brute' && enemy.maxHealth > 0) {
+  if (enemy && !enemy.isBoss && bodyTypeOf(enemy.id) === 'brute' && enemy.maxHealth > 0) {
     const frac = Math.min(
       1,
       Math.max(0, (speed - SPLAT.minSpeed) / Math.max(1, FLYING_KNEE.bruteImpactFullSpeed - SPLAT.minSpeed)),

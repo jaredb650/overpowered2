@@ -95,6 +95,8 @@ const NOISE_RANGE: readonly [number, number] = [22, 45];
 const ENEMY_SOURCES: ReadonlySet<string> = new Set<EnemyId>([
   'husk', 'trooper', 'gunner', 'brute', 'stalker', 'rocketeer', 'sniper', 'riot', 'leaper', 'bomber', 'burner', 'warden',
   'skitter', 'drone', 'juggernaut', 'titan', 'turned_bailiff', 'hound', 'spitter', 'bloater', 'lurker', 'howler', 'butcher',
+  'elite_trooper', 'elite_gunner', 'elite_smg', 'elite_lmg', 'elite_brute', 'elite_rocketeer', 'elite_sniper', 'elite_riot',
+  'elite_warden', 'elite_flamer', 'elite_advisor',
 ]);
 /** Not the player's: the enemy's own, or an ally's (src/allies), whose hits and kills are never confirmed to the player. */
 const notPlayers = (source: string): boolean => ENEMY_SOURCES.has(source) || ALLY_SOURCE.test(source);

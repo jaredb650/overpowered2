@@ -45,16 +45,16 @@ const _target = new THREE.Vector3();
 const _rand = new THREE.Vector3();
 
 /** An ally (src/allies) he can see and has turned on instead of the player. The allies' system sets it; nothing here does. */
-const atFoe = (s: Soldier): boolean => s.foe !== null && s.foe.alive;
+export const atFoe = (s: Soldier): boolean => s.foe !== null && s.foe.alive;
 
 /** Weapon up, rounds left, nerve holding, and something to shoot at: the player, an ally, or a position the squad wants kept down. */
-const canFire = (e: Enemy): boolean => {
+export const canFire = (e: Enemy): boolean => {
   const s = soldierOf(e);
   return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && (s.sees || s.suppressing || s.blind || atFoe(s)) && !heldBack(s);
 };
 
 /** Keeps on-foot range identical while unlocking extended AA/AT engagement range against aircraft and vehicles. */
-const withinFootRange = (e: Enemy, footMax: number): boolean => {
+export const withinFootRange = (e: Enemy, footMax: number): boolean => {
   const s = soldierOf(e);
   if (!s) return false;
   if (atFoe(s)) return true;
@@ -63,19 +63,19 @@ const withinFootRange = (e: Enemy, footMax: number): boolean => {
 };
 
 /** The same, but only on a target he can see. Rockets and sniper rounds are too few to spend on a guess. */
-const canAim = (e: Enemy): boolean => {
+export const canAim = (e: Enemy): boolean => {
   const s = soldierOf(e);
   return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && s.sees && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
 };
 
 /** The same, for a shotgun or a rocket, which are spent on an ally he can see as readily as on the player. */
-const canAimFoe = (e: Enemy): boolean => {
+export const canAimFoe = (e: Enemy): boolean => {
   const s = soldierOf(e);
   return !!s && s.fighting && !s.silent && s.weapon === 'primary' && s.exposed && (s.sees || atFoe(s)) && s.mag > 0 && s.reloadUntil === 0 && hasGun(e) && !heldBack(s);
 };
 
 /** Turns him on the ally for the shot. The arms still read the player (`EnemyManager.animate`), which is a known flaw. */
-function faceFoe(e: Enemy, s: Soldier): void {
+export function faceFoe(e: Enemy, s: Soldier): void {
   e.face = 'lock';
   e.yaw = Math.atan2(s.foe!.center.x - e.position.x, s.foe!.center.z - e.position.z);
 }
@@ -91,7 +91,7 @@ const canFireSidearm = (e: Enemy): boolean => {
 const heldBack = (s: Soldier): boolean => s.squad.outpost.captives.stopsFire(s);
 
 /** Everything a shot needs that does not depend on the gun. */
-function nerveOf(s: Soldier, w: AiWorld): number {
+export function nerveOf(s: Soldier, w: AiWorld): number {
   // A hit a moment ago has his aim off as well (`SPOIL` in reactions.ts): up to three times as wide for a third of a second.
   return AIM_BY_STATE[s.state] * s.injuries.aimNow(w.now) * (1 + (SPOIL.wide - 1) * s.e.shaken);
 }
@@ -227,7 +227,7 @@ const sidearm = soldierGun({
 });
 
 /** The backup. Slow to come up, single shots, and a good hand's worth of wandering on top of whatever is wrong with him. */
-const backup = soldierGun({
+export const backup = soldierGun({
   name: 'backup', range: [1.5, 24], shots: 1, gap: 0.2, damage: 6, speed: 66, windup: 0.5, cooldown: [0.8, 1.5], miss: 1.6,
   sound: 'enemy_pistol', muzzle: 'enemy', moveMul: 0.5, token: null, requires: canFireSidearm,
 });
@@ -331,11 +331,11 @@ const rocketShot: AttackDef = {
 };
 
 /** A shaking hand is a target that is not quite there. */
-function wander(s: Soldier, w: AiWorld): void {
+function wander(s: Soldier, w: AiWorld, target: THREE.Vector3 = _target): void {
   const shake = (s.injuries.aimNow(w.now) - 1) * WOUND_DRIFT;
   if (shake <= 0) return;
   randomUnit(_rand);
-  _target.addScaledVector(_rand, shake);
+  target.addScaledVector(_rand, shake);
 }
 
 const snipe = sniperShot({ name: 'snipe', range: [10, 150], damage: SNIPE_DAMAGE, windup: 1.45, lock: 0.28, cooldown: [2, 3] });
@@ -410,7 +410,7 @@ function lob(e: Enemy, w: AiWorld, flash: boolean): void {
   // `flashbang:bang` -> OutpostSystem.bang), so one kicked or thrown back goes off over there, not at the player's feet.
 }
 
-const grenade: AttackDef = {
+export const grenade: AttackDef = {
   name: 'grenade',
   range: [0, 80],
   los: false,
@@ -467,7 +467,7 @@ const shieldBash = melee({
 });
 
 /** Get inside a rifle's reach and it comes round at your jaw. Closing on these men is not free. */
-const buttStroke = melee({
+export const buttStroke = melee({
   name: 'butt', reach: 2.6, damage: 20, windup: 0.45, anim: 'attackHeavy', knock: 9, cooldown: [1.8, 2.8], requires: e => e.maim.legs > 0 && e.maim.arms > 0 && !!soldierOf(e)?.fighting && !soldierOf(e)?.silent,
 });
 

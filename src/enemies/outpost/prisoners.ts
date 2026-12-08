@@ -266,6 +266,8 @@ export class Prisoners {
    */
   private refuse(s: Soldier): void {
     const { o, w } = this;
+    // An Elite never runs: shot on his knees, he stays on them.
+    if (s.elite) return;
     this.free(s);
     s.fate = 'flee';
     s.refused = true;

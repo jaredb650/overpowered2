@@ -110,17 +110,37 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           bloodMap: character ? this.bloodPool.texture : null,
           extraBase: model.meta.skeleton.length * 4,
         };
-        const material = createCharacterMaterial(this.ctx, surface);
-        const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
-        const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
-        const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
-        const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
-        return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
+        return this.painted(model, surface);
       })().catch(err => {
         this.models.delete(id);
         throw err;
       });
       this.models.set(id, p);
+    }
+    return p;
+  }
+
+  /** The set of materials one painting of a mesh needs. */
+  private painted(model: LoadedModel, surface: SurfaceOptions): Loaded {
+    const character = model.meta.kind === 'character';
+    const material = createCharacterMaterial(this.ctx, surface);
+    const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
+    const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
+    const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
+    const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
+    return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
+  }
+
+  /** Another archetype's mesh painted over (`ArchetypeDef.base` and `look`): same geometry and atlases, materials of its own. */
+  private loadLook(base: string, look: ArchetypeDef['look']): Promise<Loaded> {
+    const key = `${base}#${look ?? ''}`;
+    let p = this.models.get(key);
+    if (!p) {
+      p = this.loadModel(base).then(l => this.painted(l.model, { ...l.surface, elite: look === 'elite' })).catch(err => {
+        this.models.delete(key);
+        throw err;
+      });
+      this.models.set(key, p);
     }
     return p;
   }
@@ -199,7 +219,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
-    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
+    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await (def.base ? this.loadLook(def.base, def.look) : this.loadModel(id));
     await Promise.all(kitOf(def).map(async p => {
       this.propCache.set(p.model, await this.loadModel(p.model));
     }));

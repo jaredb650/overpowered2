@@ -4,6 +4,31 @@
 **Base commit verified against:** `e225d8408` (`origin/dev`)  
 **Status:** Revised design proposal incorporating owner feedback (plan only — no game code written)
 
+## 0. Owner decisions after v2 (2026-12-08): these override anything below
+
+- **Health 3x** the normal counterpart at round 10. **Armour plates stay at today's 1x size** (open question 1: answered).
+- **Corpsman health = Rifleman (372)** (open question 2: answered). **Advisor health about 500.** One Advisor per Advisor team
+  can patch teammates.
+- **Shield about 2.2 m wide** (not 1.50 m), angular; the side wings **fold** to pass openings under 2.6 m (replaces the 40
+  degree edge-cant). Three can shelter behind it.
+- **Look:** angular slab armour, cyberpunk, all black, red glowing eyes and thin red accents, implants and tubes, not fully
+  human, no clean skin. Advisors always male. The red enemy glow is an owner-approved exception to "warm colour only for
+  the player".
+- **Voices:** line Elites are villainous zealots, orc-like but tactical. Advisors are cocky untouchable badasses, **never
+  whispering** (replaces section 10's "surgical whispers"). Nobody says "brother". Loyal to their own side. No franchise
+  names or lore.
+- Elites **never ignore a deserter**. Advisors ignore everyone who is not an Advisor.
+- **They adapt to what the player leans on**, announced on the radio and visible: fire (coated suits, extinguishers), flash
+  (shuttered visors), explosives (wider spacing, shield screens grenades, throw-backs), headshots and sniping (visor armour,
+  smoke over long lanes, a counter-marksman), melee and rushing (more shotguns held tight), height (someone watches high, the
+  marksman takes height), camping (flush and two-door breach), air support (disperse, get indoors, an extra rocket), shield
+  piercing (shields angle and overlap).
+- Elite versions of the built human specialists come in the last stage; Item 9 and the bosses are unchanged.
+
+What is built of this so far, and the numbers as built: `docs/notes/elite-foundation.md`.
+
+---
+
 > **Note on ideas & code claims:** Everything in this document comes from the owner's original brief and v2 feedback unless explicitly tagged **(extra idea)**. Every claim about today's code cites a `file:line` opened on `origin/dev`; anything not opened is marked **not checked**.
 
 ---

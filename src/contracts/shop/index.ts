@@ -8,6 +8,7 @@ import { DEV_TOOLS } from '../../core/devflags';
 import type { ModId, WeaponId, WeaponSystem } from '../../core/gameplay';
 import { paysFor } from '../defense/data';
 import { ACTIVE } from '../select';
+import { ELITE_KILL_BONUS, isEliteId } from '../../enemies/outpost/elite/plan';
 import { BOSS_PAY, killPayIn, priceOf, SHOP_ANYTIME, SHOP_FREE, SHOP_ON, SUPPLY_ARMOR, SUPPLY_BREAK, wavePayIn, type SupplyId } from './data';
 import { MOVE } from '../../player/tuning';
 import type { Loadout } from '../../progression/implants';
@@ -58,7 +59,7 @@ export class CrucibleShop {
   init(): void {
     const { events } = this.ctx;
     events.on('enemy:killed', e => {
-      if (paysFor(e.damage.source) && !this.ctx.coop?.world?.notMine(e.enemy)) this.earn(killPayIn(ACTIVE.def.id, e.headshot, this.ctx.waves.wave) + (e.enemy.isBoss ? BOSS_PAY : 0));
+      if (paysFor(e.damage.source) && !this.ctx.coop?.world?.notMine(e.enemy)) this.earn(killPayIn(ACTIVE.def.id, e.headshot, this.ctx.waves.wave) + (e.enemy.isBoss ? BOSS_PAY : 0) + (isEliteId(e.enemy.id) ? ELITE_KILL_BONUS : 0));
     });
     events.on('wave:clear', e => {
       const pay = wavePayIn(ACTIVE.def.id, e.wave);

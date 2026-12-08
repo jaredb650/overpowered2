@@ -50,6 +50,12 @@ helper is `src/lab/mods.ts` (`modCheat`), tested in `src/lab/mods.test.ts`. The 
 
 Settings live in localStorage, one copy for the range, one for `?dev=1` and one for the dev server's other pages, so a test never leaks into a run. God mode and every weapon hold through a restart, a mission's loadout and a checkpoint redeploy. A hotkey the player has bound to a game action is the game's, and with the panel open over a menu the menu does not hear the keys.
 
+## Elite Troops
+
+The panel's "ELITE TROOPS" block: a button for each of the eleven units (picks it for Spawn one and Spawn row) and one for
+each of the six teams (the whole team at the crosshair; one squad in Endless Humans, no squad on the Test Range). See
+`docs/notes/elite-foundation.md`.
+
 ## How it fits together
 
 | File | Job |
