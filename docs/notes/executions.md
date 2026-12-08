@@ -2069,3 +2069,40 @@ Branch `exec/spear-hand-3`. Bare-hand front execution (`bodies: ['stand', 'kneel
 
 
 
+
+## The face thrust and half-decapitation (`scenes/katanaFace.ts`, 2026-12-07)
+
+The owner's spec: thrust straight through the face, blade vertical with the edge down, about a third of it out the back of the
+skull; twist it sideways, wrenching the head; slash out through the side of the neck, a half-decapitation. "Swift, brutal,
+and clinical." Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only, `stand` and `kneel`, 2.07 s.
+
+**Times.** Load 0.04 to 0.30 (low right, point 8 cm off the visor) · still to 0.44 · thrust 0.44 to 0.54 (fatal 0.47) · held ·
+twist 0.74 to 0.84 · cut 0.94 to 1.05, head half off 0.995 · stands with it hanging · drops 1.36 · blood shake 1.42 to 2.07.
+
+**How it is made.**
+
+- He turns his body 35 degrees (`THETA`) and stares at the point, so the blade is seen side-on and the point shows past the back
+  of his head. Nothing is faked: the victim already occludes the arms' layer (`Renderer.setViewOccluder`).
+- The blade is placed from his face: one line square into it (`thrustDir`, rising 11 degrees), and only depth and roll are
+  timed. The lunge (`steps`, 0.48 m) and the eye's rise (`camera.drop`) use the same curve as the thrust (`thrust`, which is
+  the smooth tracks' own `hold` to `'dead'` curve), so the point leads in the player's frame too.
+- The head is wrenched **about the blade**: turned on the neck and head bones in `hooks.frame`, then slid back on its neck so
+  the entry stays put (`ON_BLADE`). The head bone's position is restored in `end` and `abort` (rigs are pooled).
+- The cut is a curve from where the twist left the guard (`CUT_PATH`); the edge is laid to the path of the cutting part.
+- Four stab slots down the side of the face are made just before the head leaves, so they go with it.
+- No plate burst: the helmet stays on.
+
+**Half a decapitation** (`gore/hang.ts`, `Gore.severHanging`, `SceneApi.halfSever(intact)`). The head is severed as usual,
+then ball-jointed to the trunk at the side of the neck left whole. A drive lays it over 66 degrees onto that shoulder for
+1.5 s, then only the joint and its weight hold it. Without the drive it swung down inside the chest; past about 70 degrees it
+sinks into the shoulder armour. Before his death the joint is to the world. A hanging head never freezes by itself: it freezes
+and wakes with its body. Single player only. Reusable by any scene.
+
+**Measured** (Trooper): arm check clean standing and kneeling (wrists at most 29 degrees); point 0.1 degrees off its line in
+the arm check (2.3 live), edge 10 to 13; point to the face at contact 1.4 cm; he is never still for more than 0.05 s; no
+sleeve end; blade roll outside turns 4.9 standing, **7.5 kneeling (over the 5 aimed for)**, mostly the core levelling the look
+under the sword during the shake.
+
+**Known.** On a Brute the head sits down in the armour and little of the cut neck shows (allowed by the owner's standing Brute
+rule). A Warden's head is partly behind the collar. The thrust and the cut are 3 to 6 frames each at 60 a second. The long
+neck spurt is gore's own stump artery. Tests: `scenes/katanaFace.test.ts`, `gore/hang.test.ts`.

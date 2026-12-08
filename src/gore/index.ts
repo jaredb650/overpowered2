@@ -65,6 +65,7 @@ import {
 } from './stumps';
 import { buildLimbStump, chooseLimbTear, limbFitFor, limbIsRight, limbJointOf, limbStumpAutoLod, placeLimbStump, warmLimbStumps, type LimbTear } from './stumps/limbs';
 import { bonesFor, type BoneThrow } from './bonekit';
+import { HangingParts, HangTuning } from './hang';
 import { HOSE, hoseOf } from '../weapons/hose';
 import { KatanaGore, KatanaGoreTuning, newTearPlan, tearPlan } from './katana';
 import { BreakGore } from './breaks';
@@ -635,6 +636,8 @@ export class Gore implements GoreSystem {
   private readonly stumps: Stump[] = Array.from({ length: GoreTuning.maxStumps }, () => new Stump());
   private stumpAt = 0;
   private pins: PendingPin[] = [];
+  /** Heads cut half off, still on by one side of the neck (hang.ts). */
+  private readonly hanging: HangingParts<LooseLimb>;
   readonly blood: BloodField;
   /** Blood carried on feet: prints and slide smears. */
   readonly tracks: Tracks;
@@ -709,6 +712,7 @@ export class Gore implements GoreSystem {
     this.blast(center, radius, strength, band);
 
   constructor(private readonly ctx: Ctx) {
+    this.hanging = new HangingParts<LooseLimb>(ctx);
     this.blood = new BloodField(ctx);
     this.tracks = new Tracks(ctx, this.blood);
     this.impacts = new ImpactEvents(ctx);
@@ -2265,6 +2269,12 @@ export class Gore implements GoreSystem {
 
   private freezeBody(b: DeadBody): void {
     b.rag?.freeze(leavesCapsules() && b.stakes.length === 0);
+    // His half-cut head sleeps with him, as it lies.
+    const hung = this.hanging.limbOn(b.char);
+    if (hung) {
+      this.hanging.slept(b.char);
+      if (hung.rag.active) this.freezeLimb(hung);
+    }
     this.mess.rested(b, b.char as never);
     if (!b.pooled && !isMachine(b.char)) {
       const at = b.rag ? b.rag.center : _v.setFromMatrixPosition(b.char.bones[0]!.matrixWorld);
@@ -2293,6 +2303,7 @@ export class Gore implements GoreSystem {
   private removeBody(b: DeadBody): void {
     const at = this.bodies.indexOf(b);
     if (at < 0) return;
+    this.hanging.drop(b.char);
     b.rag?.destroy();
     this.mess.forget(b);
     this.fire.forget(b.char);
@@ -2472,6 +2483,7 @@ export class Gore implements GoreSystem {
   }
 
   private freezeLimb(l: LooseLimb): void {
+    this.hanging.slept(l);
     l.restedAt = this.ctx.time.elapsed;
     l.rag.freeze(leavesCapsules() && l.stakes.length === 0);
     this.mess.rested(l, l.piece as never);
@@ -2816,6 +2828,38 @@ export class Gore implements GoreSystem {
     // The loose piece itself, for whoever wants to hold it (an execution's torn-off arm: `holdPart`).
     const handle: CorpseHit = { distance: 0, point: stump.clone(), normal: new THREE.Vector3(0, 1, 0), handle: limb, bone, region };
     return torso ? { regions, stump, torso, limb: handle } : { regions, stump, limb: handle };
+  }
+
+  /**
+   * A head cut half off (hang.ts): severed as `sever` does it, then held on by the side of the neck toward `intact` (world;
+   * its flat part is used), so the cut opens on the other side as the head swings over. Single player (an execution).
+   */
+  severHanging(char: CharacterInstance, damage: DamageInfo, intact: THREE.Vector3): SeverResult | null {
+    const info = rigInfo(char.rig);
+    const neck = info.severBone.get('head');
+    const chest = neck === undefined ? -1 : char.rig.bones[neck]!.parent;
+    if (neck === undefined || chest < 0 || isMachine(char)) return this.sever(char, 'head', damage);
+    const neckBone = char.bones[neck]!;
+    const chestBone = char.bones[chest]!;
+    neckBone.updateWorldMatrix(true, false);
+    const scale = char.rig.height / 1.85;
+    const at = new THREE.Vector3().setFromMatrixPosition(neckBone.matrixWorld);
+    const side = new THREE.Vector3(intact.x, 0, intact.z);
+    if (side.lengthSq() > 1e-8) at.addScaledVector(side.normalize(), HangTuning.side * scale);
+    at.y += HangTuning.up * scale;
+    const onChest = chestBone.worldToLocal(at.clone());
+    const onNeck = neckBone.worldToLocal(at.clone());
+    // The line it tips about, in the chest's frame: up crossed with the held side, so a turn takes the crown that way.
+    const axis = new THREE.Vector3(0, 1, 0).cross(side).normalize().applyQuaternion(chestBone.getWorldQuaternion(new THREE.Quaternion()).invert());
+    const result = this.sever(char, 'head', damage);
+    const limb = result?.limb?.handle;
+    if (limb instanceof LooseLimb && side.lengthSq() > 0.5) this.hanging.add(char, limb, chest, neck, onChest, onNeck, axis);
+    return result;
+  }
+
+  /** Metres between the two sides of a hanging head's neck where it still holds; NaN when none hangs off him. */
+  hangGap(char: CharacterInstance): number {
+    return this.hanging.gap(char);
   }
 
   /**
@@ -5377,6 +5421,7 @@ export class Gore implements GoreSystem {
   }
 
   private removeLimb(limb: LooseLimb): void {
+    this.hanging.drop(limb);
     this.unbakeLimb(limb);
     limb.rag.destroy();
     this.stopLimbEmitters(limb);
@@ -5429,6 +5474,15 @@ export class Gore implements GoreSystem {
       );
     }
     for (const stake of target.stakes) this.nail(rag, stake);
+    // A hanging head and the body it hangs from wake together (`wake` returns at once for one already awake).
+    if (target instanceof DeadBody) {
+      const hung = this.hanging.limbOn(target.char);
+      if (hung) this.wake(hung);
+    } else {
+      const char = this.hanging.charOf(target);
+      const trunk = char ? this.owned.get(char) : undefined;
+      if (trunk) this.wake(trunk);
+    }
     this.enforceBudget(target);
   }
 
@@ -5603,6 +5657,7 @@ export class Gore implements GoreSystem {
     this.impacts.frame();
     this.activeSlides.length = 0;
     this.updatePins();
+    if (this.hanging.count > 0) this.hanging.update(char => this.owned.get(char), limb => this.limbs.includes(limb));
     const t = GoreTuning;
 
     for (let i = this.bodies.length - 1; i >= 0; i--) {
@@ -5859,6 +5914,8 @@ export class Gore implements GoreSystem {
       return;
     }
     this.hear(rag, l.material, wetFlesh);
+    // A head still hanging by its neck sleeps when he does (`freezeBody`), never by itself.
+    if (this.hanging.charOf(l)) return;
     if (rag.calm > t.settleTime || rag.age > (l.stakes.length > 0 ? t.maxPinnedSimTime : t.maxSimTime)) this.freezeLimb(l);
   }
 
@@ -6214,6 +6271,7 @@ export class Gore implements GoreSystem {
     this.lastLongSpray = -15;
     this.mess.clear();
     this.pins = [];
+    this.hanging.clear();
     for (const s of this.stumps) {
       s.owner = null;
       s.target = null;

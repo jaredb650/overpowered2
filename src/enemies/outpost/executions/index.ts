@@ -2723,6 +2723,17 @@ class Api implements SceneApi {
   silence(): void {
     cut(this.x.o, this.r.s);
   }
+  halfSever(intact: V3): void {
+    const run = this.r;
+    const gore = this.x.w.ctx.gore;
+    victimPoint(run.char, 'throat', undefined, _a);
+    const keep = bodyDir(run.e.yaw, intact, new THREE.Vector3()).normalize();
+    // Light, and over toward the side that still holds it: the blade has just wrenched the head that way.
+    _b.copy(keep);
+    const d: DamageInfo = { amount: 0, type: 'melee', point: _a.clone(), dir: _b.clone(), force: 6, source: `execute_${run.scene.id}`, region: 'head', vaporize: run.energy || undefined };
+    const res = gore.severHanging ? gore.severHanging(run.char, d, keep) : gore.sever(run.char, 'head', d);
+    run.limb = res?.limb ?? null;
+  }
 
   // The katana's helpers: his body axes into the world, then E2's hands or E3's gore, each a no-op without them.
   get energy(): boolean { return this.r.energy; }

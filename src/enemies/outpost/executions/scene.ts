@@ -20,6 +20,7 @@ import type { Model } from '../../../weapons/viewmodels/kit/model';
 export type ExecId = 'pistol' | 'knife' | 'grenade' | 'headRip' | 'floorPistol' | 'floorKnife' | 'stomp'
   // The katana's (docs/proposals/katana-executions.md): offered only with the katana in hand (`weapons`).
   | 'katanaStab' | 'katanaDraw' | 'katanaBehead' | 'katanaSkewer' | 'katanaCuts' | 'katanaRise' | 'katanaDisarm' | 'katanaSpin'
+  | 'katanaFace'
   // Bare hands, three blows (owner, 2026-12-05): after the katana's, so the first seven and the katana's eight keep their places.
   | 'boneSpear' | 'spearHand'
   // Rear knife takedowns: offered from behind with any weapon in hand.
@@ -32,11 +33,12 @@ export type Ease = 'linear' | 'in' | 'out' | 'inOut' | 'outBack' | 'snap';   // 
 export const EXEC_IDS: readonly ExecId[] = [
   'pistol', 'knife', 'grenade', 'headRip', 'floorPistol', 'floorKnife', 'stomp',
   'katanaStab', 'katanaDraw', 'katanaBehead', 'katanaSkewer', 'katanaCuts', 'katanaRise', 'katanaDisarm', 'katanaSpin',
+  'katanaFace',
   'boneSpear', 'spearHand',
   'takedownStab', 'takedownSlit', 'takedownBrute',
 ];
-/** The katana's eight, in the registry's order. */
-export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 15);
+/** The katana's nine, in the registry's order. */
+export const KATANA_IDS: readonly ExecId[] = EXEC_IDS.slice(7, 16);
 /** The rear knife takedowns, in the registry's order. */
 export const TAKEDOWN_IDS: readonly ExecId[] = ['takedownStab', 'takedownSlit', 'takedownBrute'];
 export const isTakedownId = (id: ExecId | string | null | undefined): boolean =>
@@ -281,6 +283,8 @@ export interface SceneApi {
   reward?(): void;
   /** Optional: cut whatever the victim is saying right now (e.g. neck snap before decapitation). */
   silence?(): void;
+  /** Optional: his head cut half off, still on by the side of his neck toward `intact` (his body axes), hanging there. */
+  halfSever?(intact: V3): void;
 
   // The katana's (piece E1). Each is a no-op while the engine piece it reaches (E2 the hands, E3 the gore) is missing.
   /** The energy blade is fitted. */
