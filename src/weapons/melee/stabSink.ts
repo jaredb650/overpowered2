@@ -90,20 +90,26 @@ export function flurrySinkDepth(depth: number, j: number, share: number): number
  * Metres of blade hidden `share` of the way through a stab that met a body `depth` metres deep at share `at`: in over
  * `enter`, held to `hold`, out by `withdraw`. A body met late still takes the blade all the way in before it comes out.
  */
-export function stabSinkDepth(depth: number, at: number, share: number): number {
+export function stabSinkDepth(
+  depth: number,
+  at: number,
+  share: number,
+  holdShare: number = STAB_SINK.hold,
+  withdrawShare: number = STAB_SINK.withdraw,
+): number {
   if (depth <= 0 || share < at) return 0;
   const S = STAB_SINK;
   const going = S.enter > 0 ? clamp((share - at) / S.enter, 0, 1) : 1;
-  const hold = Math.max(S.hold, at + S.enter);
-  const end = Math.max(S.withdraw, hold);
+  const hold = Math.max(holdShare, at + S.enter);
+  const end = Math.max(withdrawShare, hold);
   const left = share <= hold ? 1 : end > hold ? clamp(1 - (share - hold) / (end - hold), 0, 1) : 0;
   // In fast and slowing (out-quad); out slow to start, then yanked, then settling (smoothstep).
   return depth * (1 - (1 - going) * (1 - going)) * (left * left * (3 - 2 * left));
 }
 
 /** The share of the move at which the blade starts out of a body it met at share `at`: where the pull-out's blood goes. */
-export function stabPullAt(at: number): number {
-  return Math.max(STAB_SINK.hold, at + STAB_SINK.enter);
+export function stabPullAt(at: number, holdShare: number = STAB_SINK.hold): number {
+  return Math.max(holdShare, at + STAB_SINK.enter);
 }
 
 /** The share of the move the viewmodel is at now, and on the next frame (extrapolated from the last step, drag included). */

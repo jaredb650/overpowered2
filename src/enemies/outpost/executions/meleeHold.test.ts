@@ -47,12 +47,13 @@ function hold(seconds: number): void {
 }
 
 describe('F near an execution target (Unified Tap-F)', () => {
-  it('no target: the kick starts on the press, the same frame', () => {
+  it('no target: tapping F starts a grounded light kick on release', () => {
     const t = setup(false);
     r.input.simulate('melee', true);
     r.run(1 / 60);
-    expect(t.kicks).toEqual(['kick']);
     r.input.simulate('melee', false);
+    r.run(1 / 60);
+    expect(t.kicks).toEqual(['lightKick']);
     r.weapons.meleeHold = null;
   });
   it('if meleeHold.begin() returns false on press, Weapons falls through to normal kick instead of consuming F', () => {
@@ -61,7 +62,8 @@ describe('F near an execution target (Unified Tap-F)', () => {
     r.input.simulate('melee', true);
     r.run(1 / 60);
     r.input.simulate('melee', false);
-    expect(t.kicks).toEqual(['kick']);
+    r.run(1 / 60);
+    expect(t.kicks).toEqual(['lightKick']);
     r.weapons.meleeHold = null;
   });
 
@@ -155,13 +157,13 @@ describe('F with the real executions gate (A10)', () => {
   });
 
   for (const mode of ['coop', 'pvp'] as const) {
-    it(`${mode}: nothing looked for, no prompt, no ring, and F kicks on the press`, () => {
+    it(`${mode}: nothing looked for, no prompt, no ring, and F kicks normally`, () => {
       const g = gate(mode);
       expect(g.x.focused).toBeNull();
       r.input.simulate('melee', true);
       g.frame();
-      expect(g.kicks).toEqual(['kick']);
       for (let i = 0; i < 30; i++) g.frame();
+      expect(g.kicks).toEqual(['kick']);
       r.input.simulate('melee', false);
       g.frame();
       expect(g.begin).not.toHaveBeenCalled();
@@ -243,18 +245,20 @@ describe('weapon input during a scene and at its release (A15, decision 2026-12-
     r.input.simulate('aim', false);
   });
 
-  it('at release (the damage grace still running) F kicks on the press and the gun fires', () => {
+  it('at release (the damage grace still running) F kicks and the gun fires', () => {
     const t = scene('smg');
     r.input.simulate('melee', true);
     r.run(1 / 60);
     r.input.simulate('melee', false);
+    r.run(1 / 60);
     expect(t.kicks).toEqual([]);
     locked = false;
     r.run(0.6);
     r.input.simulate('melee', true);
     r.run(1 / 60);
     r.input.simulate('melee', false);
-    expect(t.kicks).toEqual(['kick']);
+    r.run(1 / 60);
+    expect(t.kicks).toEqual(['lightKick']);
     r.run(0.8);
     const mag = r.weapons.ammo().mag;
     r.input.simulate('fire', true);

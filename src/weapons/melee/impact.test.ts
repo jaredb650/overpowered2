@@ -56,7 +56,7 @@ beforeEach(() => {
   ray = true;
   const chain = MELEE.sword.chain;
   [0.28, 0.23, 0.29].forEach((x, i) => setImpact(chain[i]!, x));
-  setImpact(KATANA.stab, 0.31);
+  setImpact(KATANA.stabs[0]!, 0.31);
 });
 
 afterEach(() => {
@@ -65,17 +65,37 @@ afterEach(() => {
 });
 
 /**
- * Presses `action` and runs frame by frame until the body is struck: seconds of swing before the blow, counted from the end
- * of the frame the swing began on (its clock starts there).
+ * Taps slash (`fire`) or light stab (`back` + `fire`) and runs frame by frame until the body is struck: seconds of swing
+ * before the blow, counted from the end of the release frame the swing began on (its clock starts there).
  */
 function untilStruck(hits: unknown[], action: 'fire' | 'aim' = 'fire', most = 0.5): number {
-  r.input.simulate(action, true);
+  if (action === 'aim') r.input.simulate('back', true);
+  r.input.simulate('fire', true);
+  r.run(1 / FPS, FPS);
+  r.input.simulate('fire', false);
   let t = 0;
   for (let i = 0; i < most * FPS && hits.length === 0; i++) {
     r.run(1 / FPS, FPS);
-    if (i === 0) r.input.simulate(action, false);
+    if (i === 0 && action === 'aim') r.input.simulate('back', false);
     if (i > 0) t += 1 / FPS;
   }
+  if (action === 'aim') r.input.simulate('back', false);
+  return hits.length ? t : Infinity;
+}
+
+/** Loads and releases a heavy long-reach thrust (`S` + hold LMB >= HOLD_THRESHOLD) until the body is struck. */
+function untilHeavyThrust(hits: unknown[], most = 0.8): number {
+  r.input.simulate('back', true);
+  r.input.simulate('fire', true);
+  for (let i = 0; i < Math.ceil(0.2 * FPS); i++) r.run(1 / FPS, FPS);
+  r.input.simulate('fire', false);
+  let t = 0;
+  for (let i = 0; i < most * FPS && hits.length === 0; i++) {
+    r.run(1 / FPS, FPS);
+    if (i === 0) r.input.simulate('back', false);
+    if (i > 0) t += 1 / FPS;
+  }
+  r.input.simulate('back', false);
   return hits.length ? t : Infinity;
 }
 
@@ -91,20 +111,21 @@ describe('the katana blow lands as the blade arrives', () => {
   });
 
   it('a stab lands at its own share', () => {
-    const d = r.enemies.add(0, -(2.6 + 0.35));
+    const d = r.enemies.add(0, -(2.4 + 0.35));
     const t = untilStruck(d.hits, 'aim');
-    expect(told.swings[0]![0]).toBe('stab');
+    expect(told.swings[0]![0]).toBe('stab1');
     expect(told.swings[0]![2]).toBe(0.31);
-    expect(t).toBeGreaterThanOrEqual(0.31 * KATANA.stab.seconds);
-    expect(t).toBeLessThanOrEqual(0.31 * KATANA.stab.seconds + 1 / FPS + 1e-9);
+    expect(t).toBeGreaterThanOrEqual(0.31 * KATANA.stabs[0]!.seconds);
+    expect(t).toBeLessThanOrEqual(0.31 * KATANA.stabs[0]!.seconds + 1 / FPS + 1e-9);
   });
 
-  it('with 0 it lands on the click, as it always did', () => {
+  it('with 0 it lands on the release frame, as it always did', () => {
     setImpact(MELEE.sword.chain[0]!, 0);
     const d = r.enemies.add(0, -(1.8 + 0.35));
     r.input.simulate('fire', true);
     r.run(1 / FPS, FPS);
     r.input.simulate('fire', false);
+    r.run(1 / FPS, FPS);
     expect(d.hits.length).toBe(1);
     expect(told.swings[0]![2]).toBe(0);
   });
@@ -113,15 +134,15 @@ describe('the katana blow lands as the blade arrives', () => {
     const d = r.enemies.add(0, -(1.8 + 0.35));
     const start = r.ctx.time.elapsed;
     const t = untilStruck(d.hits);
-    // Three kicks: the swing's lean against the cut on the click (it has one), then the blade meeting the body
+    // Three kicks: the swing's lean against the cut when the swing starts (it has one), then the blade meeting the body
     // (KATANA.hitShake's jolt) and the blow's kick, both on the frame it lands.
     expect(MELEE.sword.chain[0]!.lean).toBeDefined();
     expect(told.kicks).toHaveLength(3);
     expect(told.kicks[2]).toBe(told.kicks[1]);
-    expect(told.kicks[0]! - start).toBeCloseTo(1 / FPS, 6);
-    // The blow's on its frame (the press frame plus `t`), not the click's.
-    expect(told.kicks[1]! - start).toBeCloseTo(t + 1 / FPS, 6);
-    expect(told.kicks[1]! - start).toBeGreaterThan(2 / FPS);
+    expect(told.kicks[0]! - start).toBeCloseTo(2 / FPS, 6);
+    // The blow's on its frame (the release frame plus `t`), not the swing start's.
+    expect(told.kicks[1]! - start).toBeCloseTo(t + 2 / FPS, 6);
+    expect(told.kicks[1]! - start).toBeGreaterThan(3 / FPS);
     r.run(0.3, FPS);
     expect(told.contacts).toEqual(['flesh']);
   });
@@ -148,18 +169,18 @@ describe('the blade hidden in a body', () => {
     expect(sinkDepth(0, 0.08, 0.15, 0.19, 0.26)).toBe(0);
   });
 
-  it('a stab into a living body runs 0.6 m of blade in, then pulls it all back out by the end of the move', () => {
+  it('a heavy thrust into a living body runs 0.6 m of blade in, then pulls it all back out by the end of the move', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35));
-    untilStruck(d.hits, 'aim');
-    r.run(0.5, FPS);
+    untilHeavyThrust(d.hits);
+    r.run(0.7, FPS);
     expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.hit, 6);
     expect(told.sinks.at(-1)).toBe(0);
   });
 
-  it('a stab that kills runs 0.7 m in, and the guard and some steel stay in view', () => {
+  it('a heavy thrust that kills runs 0.7 m in, and the guard and some steel stay in view', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35), 10);
-    untilStruck(d.hits, 'aim');
-    r.run(0.5, FPS);
+    untilHeavyThrust(d.hits);
+    r.run(0.7, FPS);
     expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.kill, 6);
     expect(STAB_SINK.kill).toBeLessThan(0.86 - 0.1);
   });
@@ -177,8 +198,8 @@ describe('the blade hidden in a body', () => {
     audio.play = (id: string) => { heard.push(id); };
     vm.spatter = (_at: THREE.Vector3, amount: number, blade: boolean) => { if (blade) coated.push(amount); };
     try {
-      const d = r.enemies.add(0, -(2.6 + 0.35));
-      const start = r.ctx.time.elapsed;
+      const d = r.enemies.add(0, -(2.4 + 0.35));
+      const start = r.ctx.time.elapsed + 1 / FPS; // swing begins on the release frame
       untilStruck(d.hits, 'aim');
       let pulledAt = -1;
       for (let i = 0; i < 0.5 * FPS; i++) {
@@ -189,8 +210,9 @@ describe('the blade hidden in a body', () => {
       expect(heard.filter(id => id === 'katana_stab_in_out')).toHaveLength(1);
       expect(heard).not.toContain('katana_stab_rip');
       // At the hold's end of the move, not at the contact.
-      expect(pulledAt).toBeGreaterThanOrEqual(STAB_SINK.hold * KATANA.stab.seconds);
-      expect(pulledAt).toBeLessThan(STAB_SINK.hold * KATANA.stab.seconds + 3 / FPS);
+      const holdShare = KATANA.stabs[0]!.sinkHold ?? STAB_SINK.hold;
+      expect(pulledAt).toBeGreaterThanOrEqual(holdShare * KATANA.stabs[0]!.seconds);
+      expect(pulledAt).toBeLessThan(holdShare * KATANA.stabs[0]!.seconds + 4 / FPS);
       // The pull-out's jet (the last), back toward the player: against the view.
       const [, dir] = jets.at(-1)!;
       expect(dir.dot(r.player.forward)).toBeCloseTo(-1, 6);
@@ -209,8 +231,8 @@ describe('the blade hidden in a body', () => {
     r.weapons.fitMod('swordEnergy', true);
     try {
       const d = r.enemies.add(0, -(2.6 + 0.35));
-      untilStruck(d.hits, 'aim');
-      r.run(0.5, FPS);
+      untilHeavyThrust(d.hits);
+      r.run(0.7, FPS);
       expect(Math.max(...told.sinks)).toBeGreaterThanOrEqual(STAB_SINK.hit - 1e-6);
       expect(heard).toContain('katana_energy_sear');
       expect(heard.filter(id => id.startsWith('katana_stab_in_out') || id === 'katana_stab_rip')).toHaveLength(0);
@@ -222,7 +244,7 @@ describe('the blade hidden in a body', () => {
 
   it('hides nothing when the blade\'s line on screen misses the body', () => {
     ray = false;
-    const d = r.enemies.add(0, -(2.6 + 0.35));
+    const d = r.enemies.add(0, -(2.4 + 0.35));
     untilStruck(d.hits, 'aim');
     r.run(0.5, FPS);
     expect(d.hits.length).toBe(1);
@@ -265,7 +287,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
   });
 
   it('held from the kill, thrown off toward the player and down on the frame of the pull-out, then left alone', () => {
-    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    const d = r.enemies.add(0, -(2.4 + 0.35), 10);
     untilStruck(d.hits, 'aim');
     expect(d.alive).toBe(false);
     r.run(0.5, FPS);
@@ -287,7 +309,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
   });
 
   it('a stab that does not kill holds nothing', () => {
-    const d = r.enemies.add(0, -(2.6 + 0.35));
+    const d = r.enemies.add(0, -(2.4 + 0.35));
     untilStruck(d.hits, 'aim');
     r.run(0.5, FPS);
     expect(calls).toHaveLength(0);
@@ -297,7 +319,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
     r.weapons.grantMod('swordEnergy');
     r.weapons.fitMod('swordEnergy', true);
     try {
-      const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+      const d = r.enemies.add(0, -(2.4 + 0.35), 10);
       untilStruck(d.hits, 'aim');
       r.run(0.5, FPS);
       expect(calls).toHaveLength(0);
@@ -308,7 +330,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
   });
 
   it('let go, nothing thrown, when the player dies holding it', () => {
-    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    const d = r.enemies.add(0, -(2.4 + 0.35), 10);
     untilStruck(d.hits, 'aim');
     r.run(2 / FPS, FPS);
     const held = calls.length;
@@ -321,7 +343,7 @@ describe('a stab kill keeps the body on the blade until the pull-out (STAB_SINK.
 
   it('let go, nothing thrown, when the player puts the blade away', () => {
     r.weapons.give('smg');
-    const d = r.enemies.add(0, -(2.6 + 0.35), 10);
+    const d = r.enemies.add(0, -(2.4 + 0.35), 10);
     untilStruck(d.hits, 'aim');
     r.run(2 / FPS, FPS);
     const held = calls.length;
@@ -350,17 +372,20 @@ describe('the stab\'s blade goes in and out with the hands, not the clock', () =
     const fx = r.ctx.fx;
     r.ctx.fx = new Proxy(fx, { get: (t, k) => (k === 'bloodJet' ? () => { jets++; } : Reflect.get(t, k)) });
     try {
-      const d = r.enemies.add(0, -(2.6 + 0.35));
-      r.input.simulate('aim', true);
+      const d = r.enemies.add(0, -(2.4 + 0.35));
+      r.input.simulate('back', true);
+      r.input.simulate('fire', true);
+      r.run(1 / FPS, FPS);
+      r.input.simulate('fire', false);
       /** What the hands showed on each frame (the rig runs after the weapons), and whether the pull-out's jet came on it. */
       const drawn: { p: number; tear: boolean }[] = [];
       let dragged = 0;
       for (let i = 0; i < 0.6 * FPS; i++) {
         const before = jets;
         r.run(1 / FPS, FPS);
-        if (i === 0) r.input.simulate('aim', false);
-        // The rig: half speed for 0.1 s once the blade is in, as a drag (the hands fall 50 ms behind the clock).
-        const drag = told.contacts.length > 0 && dragged < 0.1 * FPS;
+        if (i === 0) r.input.simulate('back', false);
+        // The rig: half speed for 0.08 s once the blade is in, as a drag (the hands fall behind the clock).
+        const drag = told.contacts.length > 0 && dragged < 0.08 * FPS;
         if (drag) dragged++;
         if (a.swing) a.swingP += (drag ? 0.5 : 1) / (seconds * FPS);
         drawn.push({ p: a.swingP, tear: jets > before });
@@ -368,11 +393,13 @@ describe('the stab\'s blade goes in and out with the hands, not the clock', () =
       expect(d.hits.length).toBe(1);
       const at = drawn.findIndex(f => f.tear);
       expect(at).toBeGreaterThan(0);
+      const holdShare = KATANA.stabs[0]!.sinkHold ?? STAB_SINK.hold;
       // The tear on the frame the hands reach the pull-out share, not before; the clock alone would have it far sooner.
-      expect(drawn[at]!.p).toBeGreaterThanOrEqual(STAB_SINK.hold - 1e-9);
-      expect(drawn[at - 1]!.p).toBeLessThan(STAB_SINK.hold);
-      expect(at / FPS).toBeGreaterThan(STAB_SINK.hold * KATANA.stab.seconds + 4 / FPS);
+      expect(drawn[at]!.p).toBeGreaterThanOrEqual(holdShare - 1e-9);
+      expect(drawn[at - 1]!.p).toBeLessThan(holdShare);
+      expect(at / FPS).toBeGreaterThan(holdShare * KATANA.stabs[0]!.seconds + 3 / FPS);
     } finally {
+      r.input.simulate('back', false);
       vm.swing = swing;
       delete vm.a;
       r.ctx.fx = fx;

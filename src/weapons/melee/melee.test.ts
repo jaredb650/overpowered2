@@ -53,11 +53,22 @@ function click(action: 'fire' | 'aim' = 'fire'): void {
   r.input.simulate(action, true);
   r.run(1 / 60);
   r.input.simulate(action, false);
+  r.run(1 / 60);
+}
+
+/** Katana light stab: hold S and tap LMB. */
+function stab(): void {
+  r.input.simulate('back', true);
+  r.input.simulate('fire', true);
+  r.run(1 / 60);
+  r.input.simulate('fire', false);
+  r.run(1 / 60);
+  r.input.simulate('back', false);
 }
 
 /**
  * Waits out the katana's wind-up: its blow lands when the blade arrives, `impact` of the way into the swing (70 ms for the
- * first cut, 80 ms for the stab), not on the click.
+ * first cut, 60 ms for the first stab), not on the click.
  */
 function arrive(): void {
   for (let i = 0; i < 6; i++) r.run(1 / 60);
@@ -78,7 +89,7 @@ describe('katana reach', () => {
     expect(d.hits.length).toBe(0);
     arrive();
     expect(d.hits.length).toBe(1);
-    expect(d.hits[0]!.amount).toBe(WEAPONS.sword.damage);
+    expect(d.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * MELEE.sword.chain[0]!.mult, 5);
     expect(d.hits[0]!.slicePlaneNormal).toBeDefined();
   });
 
@@ -87,6 +98,7 @@ describe('katana reach', () => {
     r.input.simulate('fire', true);
     walk(1 / 60);
     r.input.simulate('fire', false);
+    walk(1 / 60);
     expect(d.hits.length).toBe(0);
     expect(r.player.velocity.z).toBeLessThan(-3);
     walk(0.3);
@@ -136,6 +148,7 @@ describe('katana reach', () => {
     r.input.simulate('fire', true);
     walk(1 / 60);
     r.input.simulate('fire', false);
+    walk(1 / 60);
     expect(-r.player.velocity.z).toBeGreaterThan(20);
     walk(0.35);
     expect(d.hits.length).toBe(1);
@@ -149,13 +162,13 @@ describe('katana reach', () => {
     expect(far.hits.length).toBe(0);
   });
 
-  it('the stab on right click: no charge, a meter past a slash, and no dash from idle', () => {
-    const d = ahead(3.0);
-    click('aim');
+  it('the light stab on S + tap LMB: further than a slash, does not split, and no dash from idle', () => {
+    const d = ahead(2.4);
+    stab();
     arrive();
     expect(d.hits.length).toBe(1);
     expect(d.hits[0]!.source).toBe('sword_stab');
-    expect(d.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * KATANA.stab.mult, 5);
+    expect(d.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * KATANA.stabs[0]!.mult, 5);
     // A stab goes in, it does not split.
     expect(d.hits[0]!.slicePlaneNormal).toBeUndefined();
 
@@ -167,7 +180,7 @@ describe('katana reach', () => {
 
     hold('sword');
     const far = ahead(4.5);
-    click('aim');
+    stab();
     walk(0.4);
     expect(far.hits.length).toBe(0);
     expect(-r.player.position.z).toBeLessThan(0.05);
@@ -179,7 +192,7 @@ describe('katana reach', () => {
     click();
     walk(0.28);
     expect(d.hits.length).toBe(0);
-    click('aim');
+    stab();
     expect(-r.player.velocity.z).toBeGreaterThan(15);
     walk(0.4);
     expect(d.hits.length).toBe(1);
@@ -193,7 +206,7 @@ describe('katana reach', () => {
     const wide = ahead(4, 3);
     click();
     walk(0.28);
-    click('aim');
+    stab();
     walk(0.4);
     expect(past.hits.length + wide.hits.length).toBe(0);
     expect(Math.hypot(r.player.position.x, r.player.position.z)).toBeLessThan(0.5);
@@ -202,8 +215,8 @@ describe('katana reach', () => {
   it('a stab between slashes keeps the chain going', () => {
     click();
     walk(0.3);
-    click('aim');
-    walk(0.45);
+    stab();
+    walk(0.35);
     expect(r.weapons.swordStep).toBe(1);
     click();
     walk(0.05);
@@ -216,7 +229,8 @@ describe('katana reach', () => {
     r.ctx.hud.callout = name => called.push(name);
     try {
       for (const k of inputs) {
-        click(k === 's' ? 'fire' : 'aim');
+        if (k === 's') click();
+        else stab();
         walk(0.3);
       }
       walk(0.6);
@@ -465,7 +479,7 @@ describe('the four beside it', () => {
     click('melee' as 'fire');
     r.run(0.12);
     expect(d.hits.length).toBe(1);
-    expect(d.hits[0]?.source).toBe('kick');
+    expect(d.hits[0]?.source).toBe('kickLight');
     expect(d.hits[0]?.type).toBe('melee');
     r.run(0.5);
     expect(r.weapons.current).toBe('smg');

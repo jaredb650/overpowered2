@@ -70,9 +70,12 @@ afterEach(() => {
 });
 
 function press(action: 'fire' | 'aim', seconds: number): void {
-  r.input.simulate(action, true);
+  if (action === 'aim') r.input.simulate('back', true);
+  r.input.simulate('fire', true);
   r.run(1 / FPS, FPS);
-  r.input.simulate(action, false);
+  r.input.simulate('fire', false);
+  r.run(1 / FPS, FPS);
+  if (action === 'aim') r.input.simulate('back', false);
   for (let i = 0; i < seconds * FPS; i++) r.run(1 / FPS, FPS);
 }
 
@@ -82,7 +85,7 @@ function press(action: 'fire' | 'aim', seconds: number): void {
  */
 function flurry(d: Dummy, health: number, ready?: () => void): number {
   press('fire', 0.3);
-  // The opening stab over (0.4 s), still inside the chain's 0.7 s: the flurry starts on the press, nothing of the stab left.
+  // The opening stab over (0.4 s), still inside the chain's 0.7 s: the flurry starts on the release tap, nothing of the stab left.
   press('aim', 0.5);
   d.health = d.maxHealth = health;
   d.alive = true;

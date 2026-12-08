@@ -14,7 +14,7 @@
  */
 import * as THREE from 'three';
 import { CG, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type DamageType, type LoopHandle, type SlashKind } from '../../core/contracts';
-import { toldKill, type EnemyInstance, type FireNote, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
+import { toldKill, type EnemyInstance, type FireNote, type SwordLoad, type WeaponId, type WeaponModifiers } from '../../core/gameplay';
 import { HumanoidBone as HB, type GoreRegion } from '../../characters/rig';
 import { clamp, rand } from '../../core/math';
 import { rigInfo } from '../../gore/rigInfo';
@@ -24,7 +24,10 @@ import type { Combat, GuardResult, StrikeOptions } from '../Combat';
 import { SWORD, WEAPONS } from '../data';
 import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
-import { BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, KATANA, MELEE, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing } from './data';
+import {
+  BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA, MELEE,
+  PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
+} from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
 import { KatanaParry } from './parry';
@@ -40,9 +43,9 @@ import {
 import type { KatanaIaidoView } from '../viewmodels/katanaIaido';
 import { KneeFlurryTuning, type KneeFlurry } from './kneeFlurry';
 
-type State = 'idle' | 'swing' | 'guard';
+type State = 'idle' | 'swing' | 'load' | 'guard';
 /** What the katana's swing in progress is, past a plain slash. */
-type Special = 'stab' | KatanaMove | null;
+type Special = 'stab' | 'heavy' | KatanaMove | null;
 
 const UP = new THREE.Vector3(0, 1, 0);
 const MAX_LIST = 48;
@@ -133,10 +136,24 @@ export class Melee {
   private lastAttackAt = -10;
   /** Index of the next swing in the chain. */
   private next = 0;
+  /** Index of the next light stab in the katana's 3-hit stab chain (`KATANA.stabs`). */
+  private stabNext = 0;
   private swing: MeleeSwing = MELEE.sword.chain[0]!;
   private swingIndex = 0;
   private fireBuffer = 0;
   private aimBuffer = 0;
+  /** Katana LMB explicit tap vs heavy load tracking (never auto-chains light slashes on hold). */
+  private fireHeld = false;
+  private fireHoldTime = 0;
+  private fireHoldBack = false;
+  /** Katana explicit light tap buffered while a previous swing or Knee Flurry draw is finishing. */
+  private bufferedTap: 'slash' | 'stab' | null = null;
+  /** Active katana Heavy Load Stance direction & 0..1 charge ramp. */
+  private loadDir: SwordLoad = 'up';
+  private loadCharge = 0;
+  /** Katana RMB quick-parry tap vs Guard + Instinct hold tracking. */
+  private aimHeld = false;
+  private aimHoldTime = 0;
   /** The katana's chain of inputs toward a combo move, and the special in progress. */
   private combo = '';
   private special: Special = null;
@@ -305,6 +322,11 @@ export class Melee {
     return this.dashActive || (this.katana && this.sheath.state === 'dashSlashing');
   }
 
+  /** True while holding a katana directional Heavy Load Stance. */
+  get loading(): boolean {
+    return this.state === 'load';
+  }
+
   /** True when the katana is drawn out of its sheath (or holding another melee weapon). */
   get isKatanaDrawn(): boolean {
     return !this.katana || this.sheath.isDrawn;
@@ -382,7 +404,12 @@ export class Melee {
   }
 
   cancel(): void {
-    if (this.state === 'guard') this.ctx.viewmodel.setCharge(0);
+    if (this.state === 'load') {
+      this.ctx.viewmodel.load?.(null);
+      this.ctx.viewmodel.setCharge(0);
+    } else if (this.state === 'guard') {
+      this.ctx.viewmodel.setCharge(0);
+    }
     this.parry.dropGuard();
     this.hold.drop();
     this.unsink();
@@ -390,6 +417,14 @@ export class Melee {
     this.timer = 0;
     this.fireBuffer = this.aimBuffer = 0;
     this.next = 0;
+    this.stabNext = 0;
+    this.fireHeld = false;
+    this.fireHoldTime = 0;
+    this.fireHoldBack = false;
+    this.bufferedTap = null;
+    this.loadCharge = 0;
+    this.aimHeld = false;
+    this.aimHoldTime = 0;
     this.combo = '';
     this.special = null;
     this.lungeTarget = null;
@@ -426,14 +461,18 @@ export class Melee {
   /** Runs every frame for the clock and the pull, whether or not a blade is out. */
   tick(dt: number): void {
     this.clock += dt;
-    this.parry.update(dt);
+    const holdingAim = this.katana && this.aimHeld && this.ctx.input.isDown('aim');
+    const quickWhiffed = this.parry.update(dt, holdingAim);
+    if (quickWhiffed && this.katana && this.isKatanaDrawn && this.state === 'idle') {
+      this.ctx.viewmodel.swing('parryWhiff', PARRY_WHIFF_SECONDS, 0);
+    }
     this.holdLunge(dt);
     this.tickHold(dt);
     if (this.wave.on) this.flyWave(dt);
     this.humTick();
   }
 
-  /** The energy blade hums while it is in hand and drawn, a little higher through a swing. */
+  /** The energy blade hums while it is in hand and drawn, a little higher through a swing or heavy load. */
   private humTick(): void {
     const H = ENERGY.hum;
     const out = this.energy && this.ctx.weapons.current === 'sword' && this.sheath.state !== 'sheathed';
@@ -446,7 +485,7 @@ export class Melee {
       this.hum = this.ctx.audio.startLoop?.(H.id, { volume: H.volume, pitch: H.rest, fadeIn: 0.25 }) ?? null;
       this.humUp = false;
     }
-    const up = this.state === 'swing' || this.dashActive;
+    const up = this.state === 'swing' || this.state === 'load' || this.dashActive;
     if (up === this.humUp || !this.hum) return;
     this.humUp = up;
     this.hum.setPitch(up ? H.swing : H.rest, up ? 0.04 : 0.25);
@@ -459,14 +498,14 @@ export class Melee {
     return t < this.length * this.def.liveFraction || this.lungeTarget !== null || (this.pulled && this.timer < this.length);
   }
 
-  /** The guard is up: right click held past the stab (only when katana is drawn). */
+  /** The guard is up: right click held >= GUARD_HOLD_THRESHOLD (only when katana is drawn; activates Instinct). */
   get guarding(): boolean {
     return this.state === 'guard' && this.isKatanaDrawn;
   }
 
-  /** A click-in-guard parry window is open (only when katana is drawn). */
+  /** A parry window is open: either quick-tap RMB parry or click-in-guard LMB parry (only when katana is drawn). */
   get parrying(): boolean {
-    return this.state === 'guard' && this.isKatanaDrawn && this.parry.active;
+    return this.isKatanaDrawn && this.parry.active;
   }
 
   /** Returns true on the first shot parried by the current click so parry feel/sound fire once per click. */
@@ -509,45 +548,11 @@ export class Melee {
     const aimPressed = input.pressed('aim');
 
     if (this.katana) {
-      const dashPressed = input.pressed('dash');
-      if (dashPressed && (this.sheath.state === 'sheathed' || this.sheath.state === 'sheathing' || this.sheath.state === 'drawing')) {
-        this.dashShiftAt = this.clock;
-        // Player.update() already stepped a normal dash frame on this tick; anchor at last frame's position when close.
-        if (this.hasPlayerPrevPos && this.playerPrevPos.distanceToSquared(this.ctx.player.position) <= 4) {
-          this.dashShiftPos.copy(this.playerPrevPos);
-        } else {
-          this.dashShiftPos.copy(this.ctx.player.position);
-        }
-      }
-      if (this.sheath.state !== 'flicking' && !this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
-        this.sheath.bloody = true;
-      }
-      this.dashStartedThisFrame = false;
-      const events = this.sheath.step(
-        {
-          dt,
-          clickPressed: firePressed || aimPressed,
-          dashPressed,
-          reloadPressed: input.pressed('reload'),
-          busy: this.state !== 'idle',
-          energy: this.energy,
-          committed: this.committed,
-        },
-        this.sheathEvents,
-      );
-      for (let i = 0; i < events.length; i++) {
-        this.handleSheathEvent(events[i]!);
-      }
-      if (this.dashActive && !this.dashStartedThisFrame) this.tickDashSlash(dt);
-      this.playerPrevPos.copy(this.ctx.player.position);
-      this.hasPlayerPrevPos = true;
-      this.syncIaidoView();
-      if (this.sheath.ownsViewmodel) {
-        if (this.flurryOn && firePressed) this.fireBuffer = SWORD.buffer;
-        return;
-      }
+      this.updateKatana(dt, firePressed, aimPressed);
+      return;
     }
 
+    // Non-katana melee weapons (knife, crowbar, shovel, baton): keep existing behavior completely untouched.
     // A press during a swing is held until the swing ends: a queued attack never expires, as in the first game. Outside
     // a swing it has a short life, so a stray click does not fire a second later.
     const decay = this.state === 'swing' ? 0 : dt;
@@ -559,16 +564,228 @@ export class Melee {
 
     switch (this.state) {
       case 'idle':
-        // A fresh click beats a held button on either side; a held LMB auto-chains, as in the first game. The katana's
-        // right click stabs on the press, and held past the stab it guards.
         if (this.fireBuffer > 0) this.startLight();
-        else if (this.katana && this.aimBuffer > 0) this.startStab();
-        else if (this.katana && aimDown) this.startGuard();
         else if (heavy && (this.aimBuffer > 0 || aimDown)) this.startHeavy(heavy);
         else if (fireDown) this.startLight();
         break;
 
       case 'swing':
+        this.timer += dt;
+        this.p = this.share(dt);
+        this.landSwing();
+        this.driveSink();
+        if (this.timer >= this.length) {
+          this.special = null;
+          this.hold.drop();
+          this.unsink();
+          if (this.fireBuffer > 0 || fireDown) this.startLight();
+          else if (heavy && (this.aimBuffer > 0 || aimDown)) this.startHeavy(heavy);
+          else this.state = 'idle';
+        }
+        break;
+
+      default:
+        this.state = 'idle';
+        break;
+    }
+  }
+
+  /**
+   * Katana combat input & state machine:
+   * - Explicit-tap LMB (< HOLD_THRESHOLD): 3-hit light slash chain (neutral/W/A/D) or 3-hit light stab chain (S held).
+   *   Holding LMB NEVER auto-chains light slashes.
+   * - Held LMB (>= HOLD_THRESHOLD): enters directional Heavy Load Stance (live WASD direction switching, charge 0..1),
+   *   releasing into heavyUp / heavyOverhead / heavyLeft / heavyRight / heavyThrust.
+   * - Quick-tap RMB (< GUARD_HOLD_THRESHOLD): zero-lag quick perfect parry (no Instinct, no passive guard, `parryWhiff` on miss).
+   * - Held RMB (>= GUARD_HOLD_THRESHOLD): Guard + Instinct mode (ordinary block + ricochet, LMB click-in-guard parry / Instinct).
+   */
+  private updateKatana(dt: number, firePressed: boolean, aimPressed: boolean): void {
+    const input = this.ctx.input;
+    const dashPressed = input.pressed('dash');
+    if (dashPressed && (this.sheath.state === 'sheathed' || this.sheath.state === 'sheathing' || this.sheath.state === 'drawing')) {
+      this.dashShiftAt = this.clock;
+      // Player.update() already stepped a normal dash frame on this tick; anchor at last frame's position when close.
+      if (this.hasPlayerPrevPos && this.playerPrevPos.distanceToSquared(this.ctx.player.position) <= 4) {
+        this.dashShiftPos.copy(this.playerPrevPos);
+      } else {
+        this.dashShiftPos.copy(this.ctx.player.position);
+      }
+    }
+    if (this.sheath.state !== 'flicking' && !this.energy && (this.ctx.viewmodel.weaponBlood?.('sword') ?? 0) > 0.08) {
+      this.sheath.bloody = true;
+    }
+    this.dashStartedThisFrame = false;
+    const events = this.sheath.step(
+      {
+        dt,
+        clickPressed: firePressed || aimPressed,
+        dashPressed,
+        reloadPressed: input.pressed('reload'),
+        busy: this.state !== 'idle' || this.fireHeld || this.aimHeld,
+        energy: this.energy,
+        committed: this.committed,
+      },
+      this.sheathEvents,
+    );
+    for (let i = 0; i < events.length; i++) {
+      this.handleSheathEvent(events[i]!);
+    }
+    if (this.dashActive && !this.dashStartedThisFrame) this.tickDashSlash(dt);
+    this.playerPrevPos.copy(this.ctx.player.position);
+    this.hasPlayerPrevPos = true;
+    this.syncIaidoView();
+    const aimDown = input.isDown('aim');
+    if (this.sheath.ownsViewmodel) {
+      if (this.state === 'load') this.cancelLoad();
+      if (this.flurryOn && firePressed) this.bufferedTap = 'slash';
+      // Track RMB held continuously across a draw so holding RMB from sheathed raises guard cleanly once drawn.
+      if (aimDown) {
+        this.aimHeld = true;
+        this.aimHoldTime += dt;
+      } else {
+        this.aimHeld = false;
+        this.aimHoldTime = 0;
+      }
+      return;
+    }
+
+    const fireDown = input.isDown('fire');
+    const backDown = input.isDown('back');
+
+    switch (this.state) {
+      case 'idle':
+        if (this.bufferedTap !== null) {
+          const tap = this.bufferedTap;
+          this.bufferedTap = null;
+          if (tap === 'stab') this.startLightStab();
+          else this.startLight();
+          break;
+        }
+        // RMB: quick-tap perfect parry (zero lag) vs held Guard + Instinct (never stabs).
+        if (aimPressed) {
+          this.fireHeld = false;
+          this.fireHoldTime = 0;
+          this.fireHoldBack = false;
+          this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
+          this.aimHeld = aimDown;
+          this.aimHoldTime = 0;
+          break;
+        }
+        if (aimDown) {
+          if (!this.aimHeld) {
+            this.aimHeld = true;
+            this.aimHoldTime = 0;
+          } else {
+            this.aimHoldTime += dt;
+          }
+          if (this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
+            this.aimHeld = false;
+            this.aimHoldTime = 0;
+            this.fireHeld = false;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = false;
+            this.startGuard();
+            break;
+          }
+        } else {
+          this.aimHeld = false;
+          this.aimHoldTime = 0;
+        }
+
+        // LMB: explicit tap (< HOLD_THRESHOLD) vs Heavy Load Stance (>= HOLD_THRESHOLD). Never auto-chains on hold.
+        if (firePressed) {
+          if (!fireDown) {
+            // Single-frame synthetic tap (pressed && !isDown).
+            if (backDown) this.startLightStab();
+            else this.startLight();
+          } else {
+            this.fireHeld = true;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = backDown;
+          }
+        } else if (this.fireHeld) {
+          if (!fireDown) {
+            const useStab = backDown || (this.fireHoldTime <= 0.04 && this.fireHoldBack);
+            this.fireHeld = false;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = false;
+            if (useStab) this.startLightStab();
+            else this.startLight();
+          } else {
+            this.fireHoldTime += dt;
+            if (this.fireHoldTime >= HOLD_THRESHOLD) {
+              this.fireHeld = false;
+              this.fireHoldTime = 0;
+              this.fireHoldBack = false;
+              this.startLoad();
+            }
+          }
+        }
+        break;
+
+      case 'load':
+        if (!this.ctx.player.alive || (this.ctx.player as { dashing?: boolean }).dashing === true) {
+          this.cancelLoad();
+          break;
+        }
+        // RMB cancels Heavy Load cleanly and opens quick-parry / starts guard hold.
+        if (aimPressed) {
+          this.cancelLoad();
+          this.parry.tryQuickParry(this.ctx, this.combat, this.energy);
+          this.aimHeld = aimDown;
+          this.aimHoldTime = 0;
+          break;
+        }
+        if (!fireDown) {
+          this.releaseHeavy(this.loadDir, this.loadCharge);
+          break;
+        }
+        this.timer += dt;
+        {
+          const nextDir = this.readLoadDir();
+          if (nextDir !== this.loadDir) {
+            this.loadDir = nextDir;
+            this.ctx.viewmodel.load?.(nextDir);
+          }
+          const rate = (this.energy ? ENERGY.speed : 1) / HEAVY_CHARGE_SECONDS;
+          this.loadCharge = Math.min(1, this.loadCharge + dt * rate);
+          this.ctx.viewmodel.setCharge(this.loadCharge);
+        }
+        break;
+
+      case 'swing':
+        // Buffer explicit taps pressed during a swing; never auto-chain a held button.
+        if (firePressed) {
+          if (!fireDown) {
+            this.bufferedTap = backDown ? 'stab' : 'slash';
+          } else {
+            this.fireHeld = true;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = backDown;
+          }
+        } else if (this.fireHeld) {
+          if (!fireDown) {
+            if (this.fireHoldTime < HOLD_THRESHOLD) {
+              const useStab = backDown || (this.fireHoldTime <= 0.04 && this.fireHoldBack);
+              this.bufferedTap = useStab ? 'stab' : 'slash';
+            }
+            this.fireHeld = false;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = false;
+          } else {
+            this.fireHoldTime += dt;
+          }
+        }
+        if (aimPressed || (aimDown && !this.aimHeld)) {
+          this.aimHeld = aimDown;
+          this.aimHoldTime = 0;
+        } else if (aimDown) {
+          this.aimHoldTime += dt;
+        } else {
+          this.aimHeld = false;
+          this.aimHoldTime = 0;
+        }
+
         this.timer += dt;
         this.p = this.share(dt);
         if (this.special === 'flurry') this.jabs();
@@ -581,10 +798,23 @@ export class Melee {
           if (this.fl.stuck && !this.fl.out) this.flurryPull();
           this.hold.drop();
           this.unsink();
-          if (this.katana && this.aimBuffer > 0) this.startStab();
-          else if (this.fireBuffer > 0 || fireDown) this.startLight();
-          else if (heavy && (this.aimBuffer > 0 || aimDown)) this.startHeavy(heavy);
-          else this.state = 'idle';
+          if (this.bufferedTap !== null) {
+            const tap = this.bufferedTap;
+            this.bufferedTap = null;
+            if (tap === 'stab') this.startLightStab();
+            else this.startLight();
+          } else if (this.fireHeld && fireDown && this.fireHoldTime >= HOLD_THRESHOLD) {
+            this.fireHeld = false;
+            this.fireHoldTime = 0;
+            this.fireHoldBack = false;
+            this.startLoad();
+          } else if (this.aimHeld && aimDown && this.aimHoldTime >= GUARD_HOLD_THRESHOLD) {
+            this.aimHeld = false;
+            this.aimHoldTime = 0;
+            this.startGuard();
+          } else {
+            this.state = 'idle';
+          }
         }
         break;
 
@@ -594,16 +824,24 @@ export class Melee {
           this.parry.dropGuard();
           this.ctx.viewmodel.setCharge(0);
           this.state = 'idle';
-          if (this.fireBuffer > 0) this.startLight();
-        } else if (this.fireBuffer > 0) {
-          this.fireBuffer = 0;
+          if (firePressed) {
+            if (!fireDown) {
+              if (backDown) this.startLightStab();
+              else this.startLight();
+            } else {
+              this.fireHeld = true;
+              this.fireHoldTime = 0;
+              this.fireHoldBack = backDown;
+            }
+          }
+        } else if (firePressed) {
           this.tryParryClick();
         }
         break;
     }
 
     // Active katana combo/queueing extends nearby freshly killed held slices so follow-up slashes connect cleanly.
-    if (this.katana && (fireDown || this.fireBuffer > 0 || (this.state === 'swing' && !this.swing.thrust && !this.landed))) {
+    if (this.bufferedTap !== null || this.state === 'load' || (this.state === 'swing' && !this.swing.thrust && !this.landed)) {
       this.ctx.gore.extendHeldSlices?.(this.ctx.player.eye, this.swing.reach + 1.4);
     }
   }
@@ -669,7 +907,7 @@ export class Melee {
   /** The stab went into `e` at `point`: most of the blade in it, then pulled out (STAB_SINK). */
   private sinkStab(e: EnemyInstance, point: THREE.Vector3, killed: boolean, vaporize: boolean): void {
     const s = this.sunk;
-    const depth = killed ? STAB_SINK.kill : STAB_SINK.hit;
+    const depth = killed ? (this.swing.sinkKill ?? STAB_SINK.kill) : (this.swing.sinkHit ?? STAB_SINK.hit);
     if (s.stab && depth <= s.depth) return;
     s.depth = depth;
     s.at = this.p;
@@ -746,8 +984,12 @@ export class Melee {
     // The flurry's last stab pulls the blade out of the man it holds at its SINK.pull share.
     if (flurry && f.stuck && !f.out && this.jab === KATANA.flurryStabs - 1 && this.timer >= this.length * SINK.pull.flurry) this.flurryPull();
     if (s.depth <= 0 && !(flurry && f.jab >= 0)) return;
-    if (s.stab && !s.out && this.p >= stabPullAt(s.at)) this.pullOut();
-    let m = s.depth <= 0 ? 0 : s.stab ? stabSinkDepth(s.depth, s.at, this.p) : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
+    const holdShare = this.swing.sinkHold ?? STAB_SINK.hold;
+    const withdrawShare = this.swing.sinkWithdraw ?? STAB_SINK.withdraw;
+    if (s.stab && !s.out && this.p >= stabPullAt(s.at, holdShare)) this.pullOut();
+    let m = s.depth <= 0 ? 0 : s.stab
+      ? stabSinkDepth(s.depth, s.at, this.p, holdShare, withdrawShare)
+      : sinkDepth(s.depth, s.at, this.timer, s.pull, this.length);
     // Stabs 1 to 5 of the flurry: each its own short sink, in and out with the hands.
     if (flurry && f.jab >= 0) m = Math.max(m, flurrySinkDepth(f.depth, f.jab, this.p));
     if (Math.abs(m - this.sinkShown) < 1e-4) return;
@@ -823,7 +1065,9 @@ export class Melee {
     const told = this.note.swing!;
     told.sound = swing.sound;
     told.pitch = (swing.pitch ?? 1) * (this.energy ? 1.12 : 1);
-    told.heavy = swing.move === 'heavy' || swing.move === 'cleave' || swing.move === 'spin';
+    told.heavy = swing.move === 'heavy' || swing.move === 'cleave' || swing.move === 'spin'
+      || swing.move === 'heavyUp' || swing.move === 'heavyOverhead' || swing.move === 'heavyLeft'
+      || swing.move === 'heavyRight' || swing.move === 'heavyThrust';
     told.energy = this.energy;
     events.emit('weapon:fired', { weapon: this.id, origin: player.eye, dir: player.forward, note: this.note });
   }
@@ -858,6 +1102,7 @@ export class Melee {
     const chained = this.clock - this.lastAttackAt <= this.comboWindow;
     if (!chained) {
       this.next = 0;
+      this.stabNext = 0;
       this.combo = '';
     }
     this.lastAttackAt = this.clock;
@@ -879,23 +1124,28 @@ export class Melee {
   }
 
   /**
-   * The katana's right click. It leaves the slashes' place in the chain alone, so a stab between slashes extends it. In a
-   * chain it locks on to a body just past the slashes and dashes at him.
+   * The katana's 3-hit light stab chain (`S` + tap `LMB`): cycles `stab1 -> stab2 -> stab3` cleanly while feeding `'t'`
+   * into `readCombo()` so mixing light slashes (`'s'`) and light stabs (`'t'`) completes all 4 katana combos.
+   * In a chain it still locks on to an enemy just past slash reach and dashes at him.
    */
-  private startStab(): void {
+  private startLightStab(): void {
     const chained = this.chainOn();
     const read = readCombo(this.combo, 't');
     this.combo = read.chain;
     const lock = chained && read.move !== 'tornado' ? this.lockOn() : null;
     if (read.move) return this.startMove(read.move, lock);
+    const stabs = KATANA.stabs;
+    const idx = this.stabNext % stabs.length;
+    this.stabNext = (idx + 1) % stabs.length;
     this.special = 'stab';
-    this.beginSwing(KATANA.stab, lock);
+    this.beginSwing(stabs[idx]!, lock);
   }
 
-  /** A combo move: it ends the chain, so the next slash is the first again. */
+  /** A combo move: it ends the chain, so the next slash/stab is the first again. */
   private startMove(move: KatanaMove, lock: EnemyInstance | null): void {
     const m = KATANA.moves[move];
     this.next = 0;
+    this.stabNext = 0;
     this.special = move;
     this.jab = 0;
     this.beginSwing(m.swing, lock);
@@ -907,6 +1157,61 @@ export class Melee {
       unaffectedByTime: flurry || undefined,
     });
     this.show.sound('katana_shing');
+  }
+
+  /** Maps movement keys to the directional Heavy Load Stance (`neutral -> up`, `W -> overhead`, `A -> left`, `D -> right`, `S -> thrust`). */
+  private readLoadDir(): SwordLoad {
+    const input = this.ctx.input;
+    const fwd = (input.isDown('forward') ? 1 : 0) - (input.isDown('back') ? 1 : 0);
+    const side = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
+    if (side < 0) return 'left';
+    if (side > 0) return 'right';
+    if (fwd > 0) return 'overhead';
+    if (fwd < 0) return 'thrust';
+    return 'up';
+  }
+
+  /** Enters Heavy Load Stance once LMB is held past `HOLD_THRESHOLD`; clears any light combo/buffer and begins charge ramp. */
+  private startLoad(): void {
+    this.next = 0;
+    this.stabNext = 0;
+    this.combo = '';
+    this.bufferedTap = null;
+    this.special = null;
+    this.loadDir = this.readLoadDir();
+    this.loadCharge = 0;
+    this.beginAttack('load', 0);
+    this.ctx.viewmodel.load?.(this.loadDir);
+    this.ctx.viewmodel.setCharge(0);
+  }
+
+  /** Cancels Heavy Load Stance cleanly without firing an attack (RMB, kick, holster, sheath, etc.). */
+  private cancelLoad(): void {
+    if (this.state !== 'load') return;
+    this.ctx.viewmodel.load?.(null);
+    this.ctx.viewmodel.setCharge(0);
+    this.loadCharge = 0;
+    this.state = 'idle';
+    this.timer = 0;
+  }
+
+  /** Releases the loaded directional heavy attack with linear charge scaling (`mult -> chargeMaxMult`). */
+  private releaseHeavy(dir: SwordLoad, charge: number): void {
+    const c = clamp(charge, 0, 1);
+    const base = KATANA.heavies[dir];
+    const maxMult = base.chargeMaxMult ?? base.mult;
+    const mult = base.mult + (maxMult - base.mult) * c;
+    const force = base.force !== undefined ? Math.round(base.force * (1 + 0.35 * c)) : undefined;
+    const swing: MeleeSwing = c > 0 ? { ...base, mult, force } : base;
+    this.ctx.viewmodel.load?.(null);
+    this.ctx.viewmodel.setCharge(0);
+    this.loadCharge = 0;
+    this.next = 0;
+    this.stabNext = 0;
+    this.combo = '';
+    this.lastAttackAt = this.clock;
+    this.special = swing.thrust ? 'stab' : 'heavy';
+    this.beginSwing(swing);
   }
 
   private startHeavy(swing: MeleeSwing): void {
@@ -956,8 +1261,9 @@ export class Melee {
     this.emitFired();
   }
 
-  /** Right click held past the stab: the blade across the body. Its first moments parry (SWORD.windup). */
+  /** Right click held past `GUARD_HOLD_THRESHOLD`: full defensive guard + Instinct mode (closes any pending quick parry without whiff). */
   private startGuard(): void {
+    this.parry.endQuickParryToGuard();
     this.beginAttack('guard', 0);
     this.ctx.viewmodel.swing('windup', 0.3);
     this.ctx.viewmodel.setCharge(1);
@@ -975,6 +1281,9 @@ export class Melee {
     switch (this.special) {
       case null:
         this.crescent(LIGHT_ARC, 2.2, 2.5 + this.swingIndex * 0.25, LIGHT_TILT, this.swingIndex === 2 ? 'heavy' : 'light');
+        break;
+      case 'heavy':
+        this.crescent(2.4, 2.35, 2.9, LIGHT_TILT, 'heavy');
         break;
       case 'stab':
       case 'flurry':
@@ -2030,11 +2339,14 @@ export class Melee {
   }
 
   /**
-   * Blocks a shot arriving from the front while the guard is up. Raising the guard is always an ordinary block;
-   * tapping left click while holding the guard opens a parry window (`this.parry.active`). The katana's alone.
+   * Blocks or parries a shot arriving from the front when the katana is drawn:
+   * - Quick-tap RMB opens `this.parry.active` outside `guard` state -> returns `'parry'` (no passive block once expired).
+   * - Held RMB (`state === 'guard'`) -> ordinary `'block'` + ricochet, or `'parry'` while click-in-guard LMB parry is active.
    */
   guard(incoming: THREE.Vector3): GuardResult {
-    if (this.state !== 'guard' || !this.isKatanaDrawn) return 'none';
+    if (!this.isKatanaDrawn) return 'none';
+    const quickParry = this.state !== 'guard' && this.parry.active;
+    if (this.state !== 'guard' && !quickParry) return 'none';
     if (!guardCovers(incoming, this.ctx.player.forward, this.energy)) return 'none';
     // The blade's snap cut, its sparks, the halves and the sound are Combat.deflected's, at the cut point.
     return this.parry.active ? 'parry' : 'block';
@@ -2092,11 +2404,18 @@ export class Melee {
         break;
 
       case 'startFlick':
-        if (this.state === 'guard') c.viewmodel.setCharge(0);
+        if (this.state === 'load') this.cancelLoad();
+        else if (this.state === 'guard') c.viewmodel.setCharge(0);
         this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
+        this.fireHeld = false;
+        this.fireHoldTime = 0;
+        this.fireHoldBack = false;
+        this.bufferedTap = null;
+        this.aimHeld = false;
+        this.aimHoldTime = 0;
         c.audio.play('gear_rustle', { pitchJitter: 0.04 });
         break;
 
@@ -2115,11 +2434,18 @@ export class Melee {
         break;
 
       case 'startSheath':
-        if (this.state === 'guard') c.viewmodel.setCharge(0);
+        if (this.state === 'load') this.cancelLoad();
+        else if (this.state === 'guard') c.viewmodel.setCharge(0);
         this.parry.dropGuard();
         this.state = 'idle';
         this.timer = 0;
         this.fireBuffer = this.aimBuffer = 0;
+        this.fireHeld = false;
+        this.fireHoldTime = 0;
+        this.fireHoldBack = false;
+        this.bufferedTap = null;
+        this.aimHeld = false;
+        this.aimHoldTime = 0;
         break;
 
       case 'sheathSlide':

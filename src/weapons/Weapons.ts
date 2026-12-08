@@ -1438,7 +1438,10 @@ export class Weapons implements WeaponSystem, Guard {
     const alive = c.player.alive !== false;
     if (alive && !this.wasAlive) this.searRedraw(this.current);
     this.wasAlive = alive;
-    if (!alive) return;
+    if (!alive) {
+      if (this.sword.loading) this.sword.cancel();
+      return;
+    }
 
     for (const id of WEAPON_ORDER) {
       const s = this.slots[id];
@@ -1463,6 +1466,7 @@ export class Weapons implements WeaponSystem, Guard {
     // Executions (enemies/outpost/executions): while a scene runs, the weapon takes no input at all: no switch, grenade,
     // fire or reload (detonation and ADS are gated above). A draw goes on.
     if (this.meleeHold?.locked?.() === true) {
+      if (this.sword.loading) this.sword.cancel();
       if (this.kneeFlurry.active || this.kneeFlurry.prompting) this.kicker.abortKneeBeat();
       if (this.drawLeft > 0) this.drawLeft = Math.max(0, this.drawLeft - dt);
       return;
@@ -1480,6 +1484,14 @@ export class Weapons implements WeaponSystem, Guard {
     this.updateLaser();
     this.updateDrySwap(dt);
 
+    if (this.kicker.holding) {
+      if (this.kicker.updateHold(dt) !== null) {
+        this.sword.cancel();
+        this.clearScope(false);
+        this.endContinuous();
+        return;
+      }
+    }
     if (this.kicker.active) {
       // After a ground knee lands, F is read again early, into the Sparta kick or the roundhouse (Kick.canStart says when).
       if (this._allowedSlot === null && c.input.pressed('melee') && this.kicker.canStart) {

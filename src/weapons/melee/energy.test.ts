@@ -48,10 +48,20 @@ function walk(seconds: number, fps = 60): void {
   }
 }
 
-function click(action: 'fire' | 'aim' = 'fire'): void {
-  r.input.simulate(action, true);
+function click(): void {
+  r.input.simulate('fire', true);
   r.run(1 / 60);
-  r.input.simulate(action, false);
+  r.input.simulate('fire', false);
+  r.run(1 / 60);
+}
+
+function stab(): void {
+  r.input.simulate('back', true);
+  r.input.simulate('fire', true);
+  r.run(1 / 60);
+  r.input.simulate('fire', false);
+  r.run(1 / 60);
+  r.input.simulate('back', false);
 }
 
 /** Waits out the wind-up: the katana's blow lands when the blade arrives (`impact` into the swing), not on the click. */
@@ -78,10 +88,10 @@ describe('energy blade', () => {
     click();
     expect(swings[0]!.move).toBe('light1');
     expect(plain / swings[0]!.seconds).toBeCloseTo(ENERGY.speed, 5);
-    // The stab too.
+    // The stab too (S + tap LMB).
     hold(true);
-    click('aim');
-    expect(swings[0]!.seconds).toBeCloseTo(KATANA.stab.seconds / ENERGY.speed, 5);
+    stab();
+    expect(swings[0]!.seconds).toBeCloseTo(KATANA.stabs[0].seconds / ENERGY.speed, 5);
   });
 
   it('chains on the shorter window: a slash past it starts the chain again', () => {
@@ -99,15 +109,15 @@ describe('energy blade', () => {
 
   it('stabs ENERGY.thrust further', () => {
     // Past the steel stab and its step, inside the energy one's.
-    const at = KATANA.stab.reach + MELEE.sword.step + ENERGY.thrust * 0.5;
+    const at = KATANA.stabs[0].reach + MELEE.sword.step + ENERGY.thrust * 0.5;
     hold(false);
     const plain = ahead(at);
-    click('aim');
+    stab();
     walk(0.3);
     expect(plain.hits.length).toBe(0);
     hold(true);
     const lit = ahead(at);
-    click('aim');
+    stab();
     walk(0.3);
     expect(lit.hits.length).toBe(1);
     expect(lit.hits[0]!.source).toBe('sword_stab');
@@ -150,7 +160,7 @@ describe('energy blade', () => {
     const h = lit.hits[0]!;
     expect(h.slicePlaneNormal).toBeDefined();
     expect(h.vaporize).toBe(true);
-    expect(h.amount).toBe(WEAPONS.sword.damage);
+    expect(h.amount).toBeCloseTo(WEAPONS.sword.damage * MELEE.sword.chain[0].mult, 5);
   });
 
   it('cuts through a plate the steel blade is stopped by', () => {
@@ -167,6 +177,6 @@ describe('energy blade', () => {
     click();
     arrive();
     expect(lit.hits[0]!.pierces).toBe(true);
-    expect(lit.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * ENERGY.armour.direct, 5);
+    expect(lit.hits[0]!.amount).toBeCloseTo(WEAPONS.sword.damage * MELEE.sword.chain[0].mult * ENERGY.armour.direct, 5);
   });
 });
