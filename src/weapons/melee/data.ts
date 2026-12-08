@@ -28,6 +28,8 @@ export const KATANA_HEAVY_CANCEL = 0.62;
 export const KATANA_SPECIAL_CANCEL = 0.72;
 /** Katana post-hit recovery cancel share into instant RMB quick-parry or Guard. */
 export const KATANA_PARRY_CANCEL = 0.45;
+/** Head/neck (carotid) vital damage multiplier for katana thrusts (`stab1`..`stab3`, `heavyThrust`). */
+export const KATANA_STAB_HEADSHOT_MULT = 2.4;
 
 /**
  * `?blade=old` puts the katana back as it was before reach was measured: a 5 m cone of 120 degrees from the eye, a lunge
@@ -51,6 +53,8 @@ export interface MeleeSwing {
   mult: number;
   /** Full-charge damage multiplier for directional katana heavies (linearly interpolated from `mult` at charge 0..1). */
   chargeMaxMult?: number;
+  /** Optional head/neck vital damage multiplier override for this swing. */
+  headshotMult?: number;
   /** Which way the blade crosses the screen, x right and y up. The swing's plane holds it and the crosshair. */
   sweep: readonly [number, number];
   /** Meters from the eye to a body's surface, standing still. The step adds to it. */
@@ -267,23 +271,24 @@ export const KATANA = {
   } as MeleeSwing,
   /**
    * 3-hit light stab chain (S + tap LMB), synced to `swordClip.ts` (`THRUSTS.stab1..3`).
-   * Base damage (with WEAPONS.sword.damage = 75): 39 / 43.5 / 51 (133.5 total across 3 taps).
+   * Armor-piercing impales with zero knockback (`force: 1e-3`, avoiding the 0 fallback) and 2.4x carotid/head multiplier:
+   * Base body damage (WEAPONS.sword.damage = 75): 51 / 57 / 72 (122.4 / 136.8 / 172.8 neck/head).
    */
   stabs: [
     {
-      move: 'stab1', seconds: 0.22, impact: 60 / 220, mult: 0.52, sweep: [0, 1], reach: 2.55, arc: 0.35, width: 0.3, thrust: true,
-      force: 65, shake: 0.008, hitStop: 0.028, killStop: 0.048, lean: [0.002, -0.002, 0], kick: [-0.006, 0.002, 0], fov: -0.8,
-      sound: 'katana_stab', pitch: 1.08, sinkHold: 120 / 220, sinkWithdraw: 160 / 220, sinkHit: 0.30, sinkKill: 0.35,
+      move: 'stab1', seconds: 0.22, impact: 52 / 220, mult: 0.68, sweep: [0, 1], reach: 2.55, arc: 0.35, width: 0.3, thrust: true,
+      force: 1e-3, shake: 0.008, hitStop: 0.028, killStop: 0.048, lean: [0.002, -0.002, 0], kick: [-0.006, 0.002, 0], fov: -0.8,
+      sound: 'katana_stab', pitch: 1.08, sinkHold: 135 / 220, sinkWithdraw: 175 / 220, sinkHit: 0.38, sinkKill: 0.48,
     },
     {
-      move: 'stab2', seconds: 0.24, impact: 64 / 240, mult: 0.58, sweep: [0, 1], reach: 2.65, arc: 0.35, width: 0.3, thrust: true,
-      force: 75, shake: 0.009, hitStop: 0.032, killStop: 0.055, lean: [0.002, 0.002, 0], kick: [-0.007, -0.002, 0], fov: -1.0,
-      sound: 'katana_stab', pitch: 1.02, sinkHold: 128 / 240, sinkWithdraw: 170 / 240, sinkHit: 0.30, sinkKill: 0.35,
+      move: 'stab2', seconds: 0.24, impact: 56 / 240, mult: 0.76, sweep: [0, 1], reach: 2.65, arc: 0.35, width: 0.3, thrust: true,
+      force: 1e-3, shake: 0.009, hitStop: 0.032, killStop: 0.055, lean: [0.002, 0.002, 0], kick: [-0.007, -0.002, 0], fov: -1.0,
+      sound: 'katana_stab', pitch: 1.02, sinkHold: 148 / 240, sinkWithdraw: 190 / 240, sinkHit: 0.40, sinkKill: 0.50,
     },
     {
-      move: 'stab3', seconds: 0.30, impact: 84 / 300, mult: 0.68, sweep: [0, 1], reach: 2.85, arc: 0.35, width: 0.3, thrust: true,
-      force: 95, shake: 0.012, hitStop: 0.04, killStop: 0.068, lean: [0.003, -0.003, 0], kick: [-0.01, 0.003, 0], fov: -1.4,
-      sound: 'katana_stab', pitch: 0.94, sinkHold: 190 / 300, sinkWithdraw: 236 / 300, sinkHit: 0.42, sinkKill: 0.50,
+      move: 'stab3', seconds: 0.34, impact: 78 / 340, mult: 0.96, sweep: [0, 1], reach: 2.85, arc: 0.35, width: 0.3, thrust: true,
+      force: 1e-3, shake: 0.012, hitStop: 0.04, killStop: 0.068, lean: [0.003, -0.003, 0], kick: [-0.01, 0.003, 0], fov: -1.4,
+      sound: 'katana_stab', pitch: 0.94, sinkHold: 235 / 340, sinkWithdraw: 285 / 340, sinkHit: 0.48, sinkKill: 0.60,
     },
   ] as readonly MeleeSwing[],
   /**
@@ -291,7 +296,7 @@ export const KATANA = {
    * Damage linearly scales from `mult` (uncharged) to `chargeMaxMult` (full charge):
    *  - heavyUp: 117 -> 168
    *  - heavyLeft / heavyRight: 120 -> 177
-   *  - heavyThrust: 126 -> 192
+   *  - heavyThrust: 138.75 -> 210 (333 -> 504 neck/head; armor-piercing impale, zero fling/push)
    *  - heavyOverhead: 129 -> 198
    */
   heavies: {
@@ -316,9 +321,9 @@ export const KATANA = {
       sound: 'katana_swing_heavy', pitch: 0.94,
     },
     thrust: {
-      move: 'heavyThrust', seconds: 0.62, impact: 150 / 620, mult: 1.68, chargeMaxMult: 2.56, sweep: [0, 1], reach: 3.4, arc: 0.35, width: 0.32,
-      thrust: true, force: 170, fling: 80, shake: 0.038, hitStop: 0.068, killStop: 0.105, lean: [0.005, -0.004, 0], kick: [-0.018, 0.005, 0],
-      fov: -2.6, sound: 'katana_stab', pitch: 0.84, sinkHold: 400 / 620, sinkWithdraw: 480 / 620, sinkHit: 0.60, sinkKill: 0.70,
+      move: 'heavyThrust', seconds: 0.66, impact: 145 / 660, mult: 1.85, chargeMaxMult: 2.80, sweep: [0, 1], reach: 3.4, arc: 0.35, width: 0.32,
+      thrust: true, force: 1e-3, shake: 0.038, hitStop: 0.068, killStop: 0.105, lean: [0.005, -0.004, 0], kick: [-0.018, 0.005, 0],
+      fov: -2.6, sound: 'katana_stab', pitch: 0.84, sinkHold: 455 / 660, sinkWithdraw: 545 / 660, sinkHit: 0.62, sinkKill: 0.72,
     },
   } as Record<SwordLoad, MeleeSwing>,
   /**

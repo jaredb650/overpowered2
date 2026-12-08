@@ -33,6 +33,7 @@ import {
   KATANA_PARRY,
   KATANA_PARRY_CANCEL,
   KATANA_SPECIAL_CANCEL,
+  KATANA_STAB_HEADSHOT_MULT,
   MELEE,
   PARRY_WHIFF_SECONDS,
 } from './data';
@@ -44,6 +45,9 @@ import {
 
 let r: Range;
 const FPS = 60;
+let raycastRegion: 'chest' | 'head' = 'chest';
+let raycastBone = 0;
+let carryHook: ((target: unknown, pull: (p: THREE.Vector3, v: THREE.Vector3) => void, share?: number, float?: number) => THREE.Vector3 | null) | null = null;
 
 interface Recorded {
   swings: { move: string; seconds: number; impact: number }[];
@@ -68,8 +72,8 @@ beforeAll(async () => {
   const gore = r.ctx.gore;
   r.ctx.gore = new Proxy(gore, {
     get: (t, k) => (k === 'raycastCharacter'
-      ? (_c: unknown, eye: THREE.Vector3, dir: THREE.Vector3) => ({ point: eye.clone().addScaledVector(dir, 2), region: 'chest', bone: 0 })
-      : Reflect.get(t, k)),
+      ? (_c: unknown, eye: THREE.Vector3, dir: THREE.Vector3) => ({ point: eye.clone().addScaledVector(dir, 2), region: raycastRegion, bone: raycastBone })
+      : k === 'carry' && carryHook ? carryHook : Reflect.get(t, k)),
   }) as Ctx['gore'];
 });
 
@@ -83,6 +87,9 @@ function clearRec(): void {
 }
 
 function setupWeapon(id: WeaponId = 'sword', energy = false): void {
+  raycastRegion = 'chest';
+  raycastBone = 0;
+  carryHook = null;
   r.reset();
   r.player.alive = true;
   r.player.position.set(0, 0, 0);
@@ -169,12 +176,14 @@ describe('Katana Offense: explicit taps, no auto-slash on hold, and rebalanced l
     expect(rec.swings.filter(s => s.move.startsWith('light'))).toHaveLength(0);
   });
 
-  it('explicit LMB taps cycle light1 -> light2 -> light3 -> light1 with nerfed light damage (39 / 43.5 / 51 = 133.5 total)', () => {
+  it('explicit LMB taps cycle light1 -> light2 -> light3 -> light1 with fast timings and lowered light damage (27 / 30 / 36 = 93 total)', () => {
     setupWeapon('sword');
     const d = ahead(1.5, 0, 500);
     const expectedDmg = MELEE.sword.chain.map(s => WEAPONS.sword.damage * s.mult);
-    expect(expectedDmg).toEqual([expect.closeTo(39, 5), expect.closeTo(43.5, 5), expect.closeTo(51, 5)]);
-    expect(expectedDmg.reduce((a, b) => a + b, 0)).toBeCloseTo(133.5, 5);
+    expect(expectedDmg).toEqual([expect.closeTo(27, 5), expect.closeTo(30, 5), expect.closeTo(36, 5)]);
+    expect(expectedDmg.reduce((a, b) => a + b, 0)).toBeCloseTo(93, 5);
+    expect(MELEE.sword.chain.map(s => s.seconds)).toEqual([0.19, 0.22, 0.26]);
+    expect(MELEE.sword.chain.map(s => s.impact)).toEqual([0.14, 0.14, 0.18]);
 
     for (let i = 0; i < 4; i++) {
       tapLmb(false);
@@ -182,21 +191,23 @@ describe('Katana Offense: explicit taps, no auto-slash on hold, and rebalanced l
     }
     expect(rec.swings.map(s => s.move)).toEqual(['light1', 'light2', 'light3', 'light1']);
     expect(d.hits).toHaveLength(4);
-    expect(d.hits[0]!.amount).toBeCloseTo(39, 5);
-    expect(d.hits[1]!.amount).toBeCloseTo(43.5, 5);
-    expect(d.hits[2]!.amount).toBeCloseTo(51, 5);
-    expect(d.hits[3]!.amount).toBeCloseTo(39, 5);
+    expect(d.hits[0]!.amount).toBeCloseTo(27, 5);
+    expect(d.hits[1]!.amount).toBeCloseTo(30, 5);
+    expect(d.hits[2]!.amount).toBeCloseTo(36, 5);
+    expect(d.hits[3]!.amount).toBeCloseTo(27, 5);
 
-    // A 100-HP trooper survives 2 quick light taps (82.5 dmg) and dies on the 3rd (133.5 dmg).
+    // A 100-HP trooper survives 3 quick light taps (93 dmg) and dies on the 4th (120 dmg).
     setupWeapon('sword');
     const trooper = ahead(1.5, 0, 100);
     tapLmb(false);
-    r.run(0.3);
+    r.run(0.28);
     tapLmb(false);
-    r.run(0.3);
+    r.run(0.28);
+    tapLmb(false);
+    r.run(0.28);
     expect(trooper.alive).toBe(true);
     tapLmb(false);
-    r.run(0.3);
+    r.run(0.28);
     expect(trooper.alive).toBe(false);
   });
 
@@ -242,12 +253,12 @@ describe('Katana Offense: explicit taps, no auto-slash on hold, and rebalanced l
 });
 
 describe('Katana Light Stab Chain (S + tap LMB) and Combos', () => {
-  it('S + tap LMB cycles stab1 -> stab2 -> stab3 -> stab1 with exact timings, light damage, and stabSink burial', () => {
+  it('S + tap LMB cycles stab1 -> stab2 -> stab3 -> stab1 with exact timings, piercing impale damage, and stabSink burial', () => {
     setupWeapon('sword');
     const d = ahead(2.0, 0, 500);
     for (let i = 0; i < 4; i++) {
       tapLmb(true);
-      r.run(0.34);
+      r.run(0.38);
     }
     expect(rec.swings.map(s => s.move)).toEqual(['stab1', 'stab2', 'stab3', 'stab1']);
     expect(rec.swings[0]!.seconds).toBeCloseTo(KATANA.stabs[0]!.seconds, 5);
@@ -255,11 +266,11 @@ describe('Katana Light Stab Chain (S + tap LMB) and Combos', () => {
     expect(rec.swings[2]!.seconds).toBeCloseTo(KATANA.stabs[2]!.seconds, 5);
     expect(d.hits).toHaveLength(4);
     expect(d.hits.every(h => h.source === 'sword_stab' && h.slicePlaneNormal === undefined)).toBe(true);
-    expect(d.hits[0]!.amount).toBeCloseTo(39, 5);
-    expect(d.hits[1]!.amount).toBeCloseTo(43.5, 5);
-    expect(d.hits[2]!.amount).toBeCloseTo(51, 5);
+    expect(d.hits[0]!.amount).toBeCloseTo(51, 5);
+    expect(d.hits[1]!.amount).toBeCloseTo(57, 5);
+    expect(d.hits[2]!.amount).toBeCloseTo(72, 5);
     // Blade burial triggered during light stabs and pulled cleanly back to 0.
-    expect(Math.max(...rec.sinks)).toBeGreaterThanOrEqual(0.30 - 1e-3);
+    expect(Math.max(...rec.sinks)).toBeGreaterThanOrEqual(0.38 - 1e-3);
     expect(rec.sinks.at(-1)).toBe(0);
   });
 
@@ -310,7 +321,7 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
     { label: 'W -> heavyOverhead', key: 'forward', loadDir: 'overhead', move: 'heavyOverhead', seconds: 0.60, impact: 160 / 600, unchargedDmg: 129, fullChargeDmg: 198, source: 'sword_heavy' },
     { label: 'A -> heavyLeft', key: 'left', loadDir: 'left', move: 'heavyLeft', seconds: 0.56, impact: 150 / 560, unchargedDmg: 120, fullChargeDmg: 177, source: 'sword_heavy' },
     { label: 'D -> heavyRight', key: 'right', loadDir: 'right', move: 'heavyRight', seconds: 0.56, impact: 150 / 560, unchargedDmg: 120, fullChargeDmg: 177, source: 'sword_heavy' },
-    { label: 'S -> heavyThrust', key: 'back', loadDir: 'thrust', move: 'heavyThrust', seconds: 0.62, impact: 150 / 620, unchargedDmg: 126, fullChargeDmg: 192, source: 'sword_stab' },
+    { label: 'S -> heavyThrust', key: 'back', loadDir: 'thrust', move: 'heavyThrust', seconds: 0.66, impact: 145 / 660, unchargedDmg: 138.75, fullChargeDmg: 210, source: 'sword_stab' },
   ];
 
   for (const c of directions) {
@@ -319,7 +330,7 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
       setupWeapon('sword');
       const dLow = ahead(1.6);
       holdAndReleaseHeavy(c.key, 0);
-      r.run(0.7);
+      r.run(0.75);
       expect(rec.loads[0]).toBe(c.loadDir);
       expect(rec.loads.at(-1)).toBeNull();
       expect(rec.swings).toHaveLength(1);
@@ -335,13 +346,13 @@ describe('Katana Directional Heavy Loads (hold LMB >= HOLD_THRESHOLD)', () => {
       setupWeapon('sword');
       const dFull = ahead(1.6);
       holdAndReleaseHeavy(c.key, HEAVY_CHARGE_SECONDS + 0.05);
-      r.run(0.7);
+      r.run(0.75);
       expect(Math.max(...rec.charges)).toBeCloseTo(1, 5);
       expect(dFull.hits).toHaveLength(1);
       expect(dFull.hits[0]!.amount).toBeCloseTo(c.fullChargeDmg, 4);
       if (c.loadDir === 'thrust') {
         expect(dFull.hits[0]!.slicePlaneNormal).toBeUndefined();
-        expect(Math.max(...rec.sinks)).toBeCloseTo(STAB_SINK.hit, 5);
+        expect(Math.max(...rec.sinks)).toBeCloseTo(KATANA.heavies.thrust.sinkHit!, 5);
       } else {
         expect(dFull.hits[0]!.slicePlaneNormal).toBeDefined();
       }
@@ -845,7 +856,7 @@ describe('Katana Smoothness: frame-0 anticipation, early recovery chaining, and 
     expect(elapsedCleave).toBeGreaterThanOrEqual(cleaveLen * KATANA_SPECIAL_CANCEL - 1 / FPS);
     expect(elapsedCleave).toBeLessThan(cleaveLen * 0.90);
 
-    // 5. Buried heavyThrust waits until blade pull-out (sinkHold = 400/620) before early-chaining so burial isn't skipped.
+    // 5. Buried heavyThrust waits until blade pull-out (sinkHold = 455/660) before early-chaining so burial isn't skipped.
     setupWeapon('sword');
     ahead(1.8, 0, 1000);
     const thrustLen = KATANA.heavies.thrust.seconds;
@@ -860,7 +871,7 @@ describe('Katana Smoothness: frame-0 anticipation, early recovery chaining, and 
       elapsedThrust += 1 / FPS;
     }
     expect(rec.swings.map(s => s.move)).toEqual(['heavyThrust', 'light1']);
-    expect(Math.max(...rec.sinks)).toBeCloseTo(STAB_SINK.hit, 5);
+    expect(Math.max(...rec.sinks)).toBeCloseTo(KATANA.heavies.thrust.sinkHit!, 5);
     expect(elapsedThrust).toBeGreaterThanOrEqual(thrustLen * thrustHold - 1 / FPS);
     expect(elapsedThrust).toBeLessThan(thrustLen * 0.85);
 
@@ -936,4 +947,120 @@ describe('Katana Smoothness: frame-0 anticipation, early recovery chaining, and 
     r.input.simulate('aim', false);
   });
 });
+
+// =================================================================================================
+// D. Katana Feel v2: Armor-Piercing Impales, Carotid Vitals, Zero Knockback & StabHold Hang
+// =================================================================================================
+
+describe('Katana Feel v2: Armor-Piercing Impales, Carotid/Head Vitals, Zero Push & StabHold Hang', () => {
+  it('stab1..stab3 and heavyThrust (uncharged & charged) pierce armor, preserve head/neck region with 2.4x mult, emit arterial bloodJet, and keep force = 1e-3 with no fling', () => {
+    expect(KATANA_STAB_HEADSHOT_MULT).toBe(2.4);
+    expect(KATANA.heavies.thrust.fling).toBeUndefined();
+    for (const s of KATANA.stabs) expect(s.fling).toBeUndefined();
+
+    // 1. Light stabs (stab1..stab3) into an armored enemy's neck/head preserve region='head', bone=4, pierces=true, headshotMult=2.4, force=1e-3.
+    setupWeapon('sword');
+    raycastRegion = 'head';
+    raycastBone = 4;
+    const jets: { intensity: number }[] = [];
+    const fx = r.ctx.fx;
+    r.ctx.fx = new Proxy(fx, {
+      get: (t, k) => (k === 'bloodJet' ? (_at: THREE.Vector3, _dir: THREE.Vector3, intensity = 1) => jets.push({ intensity }) : Reflect.get(t, k)),
+    });
+    try {
+      const armored = ahead(1.9, 0, 1000);
+      armored.armor = 100;
+      for (let i = 0; i < 3; i++) {
+        tapLmb(true);
+        r.run(0.38, FPS);
+      }
+      expect(rec.swings.map(s => s.move)).toEqual(['stab1', 'stab2', 'stab3']);
+      expect(armored.hits).toHaveLength(3);
+      for (let i = 0; i < 3; i++) {
+        const h = armored.hits[i]!;
+        expect(h.armorPiercing).toBe(true);
+        expect(h.pierces).toBe(true);
+        expect(h.region).toBe('head');
+        expect(h.bone).toBe(4);
+        expect(h.headshotMult).toBeCloseTo(KATANA_STAB_HEADSHOT_MULT, 5);
+        expect(h.force).toBeCloseTo(1e-3, 6);
+      }
+      // Each neck/head stab emits an arterial blood jet (0.85 on non-kill) in addition to the pull-out jet.
+      expect(jets.some(j => Math.abs(j.intensity - 0.85) < 1e-4)).toBe(true);
+
+      // 2. Plain light slash still clamps 'head' -> 'chest' and does NOT set pierces on steel katana.
+      setupWeapon('sword');
+      raycastRegion = 'head';
+      raycastBone = 4;
+      const slashTarget = ahead(1.5, 0, 500);
+      slashTarget.armor = 100;
+      tapLmb(false);
+      r.run(0.25, FPS);
+      expect(slashTarget.hits).toHaveLength(1);
+      expect(slashTarget.hits[0]!.region).toBe('chest');
+      expect(slashTarget.hits[0]!.pierces).toBeFalsy();
+
+      // 3. Charged heavyThrust preserves force = 1e-3 (never rounded to 0!), pierces armor, preserves region='head' + 2.4x mult, and emits 1.3 kill bloodJet.
+      jets.length = 0;
+      setupWeapon('sword');
+      raycastRegion = 'head';
+      raycastBone = 4;
+      const heavyTarget = ahead(2.0, 0, 100);
+      heavyTarget.armor = 100;
+      holdAndReleaseHeavy('back', HEAVY_CHARGE_SECONDS + 0.05);
+      r.run(0.75, FPS);
+      expect(heavyTarget.hits).toHaveLength(1);
+      const hh = heavyTarget.hits[0]!;
+      expect(hh.armorPiercing).toBe(true);
+      expect(hh.pierces).toBe(true);
+      expect(hh.region).toBe('head');
+      expect(hh.bone).toBe(4);
+      expect(hh.headshotMult).toBeCloseTo(KATANA_STAB_HEADSHOT_MULT, 5);
+      expect(hh.force).toBeCloseTo(1e-3, 6);
+      expect(hh.amount).toBeCloseTo(210, 4);
+      expect(jets.some(j => Math.abs(j.intensity - 1.3) < 1e-4)).toBe(true);
+    } finally {
+      r.ctx.fx = fx;
+    }
+  });
+
+  it('heavyThrust and light stab kills engage StabHold to hang the ragdoll on the blade until pullOut() releases it', () => {
+    const verifyHang = (kind: 'lightStab' | 'heavyThrust') => {
+      setupWeapon('sword');
+      const calls: { target: unknown; share: number; v: THREE.Vector3 }[] = [];
+      const chest = new THREE.Vector3(0, 1.3, -2.2);
+      carryHook = (target, pull, share = 0) => {
+        const v = new THREE.Vector3();
+        pull(chest, v);
+        calls.push({ target, share, v: v.clone() });
+        chest.addScaledVector(v, 1 / FPS);
+        return chest;
+      };
+      const victim = ahead(1.9, 0, 20);
+      if (kind === 'lightStab') {
+        tapLmb(true);
+        r.run(0.35, FPS);
+      } else {
+        holdAndReleaseHeavy('back', 0.2);
+        r.run(0.75, FPS);
+      }
+      expect(victim.alive).toBe(false);
+      expect(victim.hits).toHaveLength(1);
+      expect(victim.hits[0]!.force).toBeCloseTo(1e-3, 6);
+      // Multiple frames held on the blade before the single release throw (share === 1).
+      expect(calls.length).toBeGreaterThan(5);
+      expect(calls.every(c => c.target === victim.char)).toBe(true);
+      const releases = calls.filter(c => c.share === 1);
+      expect(releases).toHaveLength(1);
+      expect(calls.at(-1)).toBe(releases[0]);
+      // Pull-out pulls the corpse off toward the player (+z) and drops it down (-y).
+      expect(releases[0]!.v.z).toBeGreaterThan(1);
+      expect(releases[0]!.v.y).toBeLessThan(0);
+    };
+
+    verifyHang('lightStab');
+    verifyHang('heavyThrust');
+  });
+});
+
 

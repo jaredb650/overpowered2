@@ -398,6 +398,41 @@ describe('four directional heavy cuts (Section 5.2)', () => {
     expect(maxAbsX).toBeLessThanOrEqual(0.001);
   });
 
+  it('load("overhead") keeps hilt, pommel, and blade cleanly above the crosshair, and heavyOverhead plunges steeply downward at stop', () => {
+    const { loadFrames, strikeFrames } = playHeavyFromLoad('heavyOverhead', 1.2, 60);
+    const B = KATANA_BEATS.heavyOverhead;
+
+    // Throughout load hold (post-entry T >= 0.16 s), hilt stays near the top of the viewport,
+    // pommel (bottom of left hand, -0.158 m along blade) stays well above crosshair (50% Y),
+    // and blade pitches overhead (> 95 deg) with zero NaNs.
+    const postEntry = loadFrames.filter(f => f.p >= 0.16);
+    expect(postEntry.length).toBeGreaterThan(20);
+    for (const f of postEntry) {
+      for (const v of f.raw) expect(Number.isFinite(v)).toBe(true);
+      const hiltYPct = (screen(f.h).y / H) * 100;
+      const pommel = f.h.clone().addScaledVector(f.b, -0.158);
+      const pommelYPct = (screen(pommel).y / H) * 100;
+      const bladePitchDeg = Math.atan2(f.b.y, -f.b.z) * DEG;
+      expect(hiltYPct).toBeLessThanOrEqual(15);
+      expect(pommelYPct).toBeLessThanOrEqual(42);
+      expect(bladePitchDeg).toBeGreaterThanOrEqual(95);
+    }
+
+    // At stop/end, the chop drives steeply downward (blade pitch <= -32 deg, tip projected far below screen center).
+    const endFrame = poseToFrame(KATANA_POSES.heavyOverhead.end, 0, B.stop);
+    const endBladePitchDeg = Math.atan2(endFrame.b.y, -endFrame.b.z) * DEG;
+    const endTipYPct = (screen(tipPt(endFrame)).y / H) * 100;
+    const endHiltYPct = (screen(endFrame.h).y / H) * 100;
+    expect(endBladePitchDeg).toBeLessThanOrEqual(-32);
+    expect(endTipYPct).toBeGreaterThanOrEqual(100);
+    expect(endHiltYPct).toBeGreaterThanOrEqual(88);
+
+    // Every strike frame is finite (no NaNs/flips).
+    for (const f of strikeFrames) {
+      for (const v of f.raw) expect(Number.isFinite(v)).toBe(true);
+    }
+  });
+
   it.each(['heavyRight', 'heavyLeft', 'heavyUp', 'heavyOverhead'] as const)(
     '%s: zero flat leading, zero roll, in cutting plane, accurate contact crosshair, fastest at blow, dead-still hold',
     move => {

@@ -26,8 +26,8 @@ import { closestOnSegment } from '../geometry';
 import { readCombo, type KatanaMove } from './combo';
 import {
   BLADE_OLD, BODY_RADIUS, DOWNED_HEIGHT, ENERGY, GUARD_HOLD_THRESHOLD, HEAVY_CHARGE_SECONDS, HOLD_THRESHOLD, KATANA,
-  KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, MELEE, PARRY_WHIFF_SECONDS,
-  REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
+  KATANA_CHAIN_CANCEL, KATANA_HEAVY_CANCEL, KATANA_PARRY_CANCEL, KATANA_SPECIAL_CANCEL, KATANA_STAB_HEADSHOT_MULT,
+  MELEE, PARRY_WHIFF_SECONDS, REACH_DOWN, isMelee, type MeleeDef, type MeleeId, type MeleeSwing,
 } from './data';
 import { MeleeShow } from './show';
 import { guardCovers } from './deflect';
@@ -499,7 +499,7 @@ export class Melee {
   private live(): boolean {
     if (this.timer < this.impactAt) return false;
     const t = this.timer - this.impactAt;
-    return t < this.length * this.def.liveFraction || this.lungeTarget !== null || (this.pulled && this.timer < this.length);
+    return t < this.length * this.def.liveFraction || this.lungeTarget !== null || (this.pulled && (this.timer < this.length || this.hitCount === 0));
   }
 
   /** The guard is up: right click held >= GUARD_HOLD_THRESHOLD (only when katana is drawn; activates Instinct). */
@@ -799,10 +799,10 @@ export class Melee {
         this.landSwing();
         this.driveSink();
 
-        if (this.timer < this.length) {
+        if (this.timer < this.length || (this.lungeTarget !== null && this.hitCount === 0)) {
           // Katana post-hit recovery cancels: never early-cancel flurry, and never skip a buried stab's pull-out read.
           const buriedStab = this.sunk.stab && !this.sunk.out;
-          const recoveryOk = this.katana && this.landed && this.special !== 'flurry' && !buriedStab;
+          const recoveryOk = this.katana && this.landed && this.special !== 'flurry' && !buriedStab && this.timer < this.length;
           if (recoveryOk) {
             const parryAt = Math.max((this.swing.impact ?? 0) + 0.14, KATANA_PARRY_CANCEL);
             if (this.p >= parryAt) {
@@ -1305,7 +1305,9 @@ export class Melee {
     const base = KATANA.heavies[dir];
     const maxMult = base.chargeMaxMult ?? base.mult;
     const mult = base.mult + (maxMult - base.mult) * c;
-    const force = base.force !== undefined ? Math.round(base.force * (1 + 0.35 * c)) : undefined;
+    const force = base.force !== undefined
+      ? (base.thrust ? base.force : Math.round(base.force * (1 + 0.35 * c)))
+      : undefined;
     const swing: MeleeSwing = c > 0 ? { ...base, mult, force } : base;
     this.ctx.viewmodel.load?.(null);
     this.ctx.viewmodel.setCharge(0);
@@ -2144,8 +2146,9 @@ export class Melee {
     }
     let region: GoreRegion | undefined = hit?.region;
     let bone = hit?.bone;
-    // The cleave goes through the man, not the arm in its way.
-    if (!hit || (region === 'head' && !d.heads) || this.special === 'cleave') {
+    const katanaThrust = swing.thrust === true && this.katana;
+    // The cleave goes through the man, not the arm in its way. Katana thrusts preserve head/neck vitals for carotid impales.
+    if (!hit || (region === 'head' && !d.heads && !katanaThrust) || this.special === 'cleave') {
       region = 'chest';
       bone = undefined;
     }
@@ -2161,7 +2164,12 @@ export class Melee {
     const lastJab = flurry && this.jab === KATANA.flurryStabs - 1;
     const release = lastJab && e.health > amount;
     if (flurry) o.force = release ? FLURRY_SINK.release : FLURRY_SINK.force;
-    o.headshotMult = row.headshotMult;
+    if (katanaThrust) {
+      o.pierces = true;
+      o.headshotMult = swing.headshotMult ?? KATANA_STAB_HEADSHOT_MULT;
+    } else {
+      o.headshotMult = row.headshotMult;
+    }
     const sever = swing.sever ?? row.severMult;
     // A blow takes nothing off, Butcher or not: a club breaks what it lands on. A blade under Butcher takes everything.
     o.severMult = blunt ? 0 : this.modifiers.alwaysSever ? 1000 : row.canSever ? sever : 0;
@@ -2260,6 +2268,9 @@ export class Melee {
           // itself is the hole gore bores along the blade and bleeds (gore/stabHole.ts), not a splat.
           c.fx.bloodHit(point, push, 0.45);
           c.fx.bloodSpray?.(this.vA.copy(point).addScaledVector(dir, 0.3), dir, res.killed ? 1.1 : 0.75);
+          if (region === 'head') {
+            c.fx.bloodJet(point, this.vD.copy(dir).negate(), res.killed ? 1.3 : 0.85);
+          }
         } else {
           c.fx.bloodHit(point, push, res.killed ? 1.6 : 1.1);
           if (res.killed && d.slices) c.fx.bloodJet(point, push, 1);

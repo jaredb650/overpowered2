@@ -92,14 +92,14 @@ const HEAVY_LEFT = cutThrough({
 // v2 (was: off -0.30, aim 1.25, hilt [[0.44, 0.40], [0.68, -0.06], [0.56, -0.22]], blade [18, 40, -54] as built)
 const HEAVY_UP = cutThrough({ side: 270, off: -0.52, aim: 0.80, pivot: [-0.3, 0.5],
   hilt: [[0.43, 0.31], [0.74, 0.07], [0.72, -0.07]], blade: [8, 12, -58], whip: 1 });
-// v2 (was: off 0.36, hilt [[0.024, 0.269], [0.64, -0.14], [0.60, -0.26]], blade [84, 12, -14] as built)
-const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0, aim: 1.25, pivot: [-0.04, -0.26],
-  hilt: [[0.46, 0.20], [0.60, -0.16], [0.50, -0.28]], blade: [84, 14, 0], whip: 1 });
+// v3 (clear crosshair on load, steep downward chop at stop; was: pivot [-0.04, -0.26], hilt [[0.46, 0.20], [0.60, -0.16], [0.50, -0.28]], blade [84, 14, 0])
+const HEAVY_OVERHEAD = cutThrough({ side: 90, off: 0, aim: 1.25, pivot: [0.20, -0.05],
+  hilt: [[0.46, 0.245], [0.60, -0.18], [0.56, -0.275]], blade: [112, 18, -38], whip: 1 });
 
 /** Load stance shares and creep amounts per direction (Section 4.2). For `thrust`, `creep` is metres back along TH. */
 export const LOAD = {
   up: { share: 0.55, creep: 0.10 },
-  overhead: { share: 0.83, creep: 0.07 },
+  overhead: { share: 0.91, creep: 0.06 },
   left: { share: 0.62, creep: 0.08 },
   right: { share: 0.62, creep: 0.08 },
   thrust: { share: 0, creep: 0.26 },

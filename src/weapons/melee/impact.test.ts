@@ -169,20 +169,21 @@ describe('the blade hidden in a body', () => {
     expect(sinkDepth(0, 0.08, 0.15, 0.19, 0.26)).toBe(0);
   });
 
-  it('a heavy thrust into a living body runs 0.6 m of blade in, then pulls it all back out by the end of the move', () => {
+  it('a heavy thrust into a living body runs its authored blade depth in, then pulls it all back out by the end of the move', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35));
     untilHeavyThrust(d.hits);
     r.run(0.7, FPS);
-    expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.hit, 6);
+    // driveSink dedupes deltas < 1e-4 m, so the final tick onto the plateau may sit within 1e-4 of sinkHit/sinkKill.
+    expect(Math.max(...told.sinks)).toBeCloseTo(KATANA.heavies.thrust.sinkHit!, 3);
     expect(told.sinks.at(-1)).toBe(0);
   });
 
-  it('a heavy thrust that kills runs 0.7 m in, and the guard and some steel stay in view', () => {
+  it('a heavy thrust that kills runs deeper in, and the guard and some steel stay in view', () => {
     const d = r.enemies.add(0, -(2.6 + 0.35), 10);
     untilHeavyThrust(d.hits);
     r.run(0.7, FPS);
-    expect(Math.max(...told.sinks)).toBeCloseTo(STAB_SINK.kill, 6);
-    expect(STAB_SINK.kill).toBeLessThan(0.86 - 0.1);
+    expect(Math.max(...told.sinks)).toBeCloseTo(KATANA.heavies.thrust.sinkKill!, 3);
+    expect(KATANA.heavies.thrust.sinkKill!).toBeLessThan(0.86 - 0.1);
   });
 
   it('the pull-out: blood out of the wound back along the blade, the blade bloodier, once; its tear came with the chop at the contact', () => {

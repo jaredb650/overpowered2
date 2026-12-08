@@ -558,7 +558,8 @@ describe('Katana Knee Flurry', () => {
     }
     const expectedSwing = MELEE.sword.chain[1]!.seconds / FLURRY_SPEED;
     expect(firstSwingRealT).toBeGreaterThanOrEqual(expectedSwing * 0.88);
-    expect(firstSwingRealT).toBeLessThanOrEqual(expectedSwing * 1.15);
+    // 1 step to start the swing + up to 1 step of 60 Hz frame quantization.
+    expect(firstSwingRealT).toBeLessThanOrEqual(expectedSwing + 2 / 60);
     expect(held.cuts).toBe(2);
 
     // Stack 5 more swings during the remaining hold window (7 cuts total, still inside the exact 1.5 s beat).

@@ -1642,9 +1642,9 @@ export const SWORD = {
   /** Fraction of the swing during which anything crossing the arc still gets cut. */
   liveFraction: 0.65,
   chain: [
-    { move: 'light1', seconds: 0.25, impact: 0.28, mult: 0.52, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, lean: [0.0052, -0.0052, -0.0052], kick: [-0.0157, 0.0087, 0.0087], extra: null, fov: 0 },
-    { move: 'light2', seconds: 0.3, impact: 0.23, mult: 0.58, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, lean: [-0.0052, 0.0052, 0.0052], kick: [0.0122, -0.014, -0.0105], extra: null, fov: 0.6 },
-    { move: 'light3', seconds: 0.35, impact: 0.29, mult: 0.68, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, lean: [0, -0.0105, -0.0087], kick: [-0.0035, 0.0314, 0.0209], extra: 'sword_hit2', fov: 1.6 },
+    { move: 'light1', seconds: 0.19, impact: 0.14, mult: 0.36, sweep: [-0.3, -1], shake: 0.01, hitStop: 0.03, killStop: 0.05, lean: [0.0052, -0.0052, -0.0052], kick: [-0.0157, 0.0087, 0.0087], extra: null, fov: 0 },
+    { move: 'light2', seconds: 0.22, impact: 0.14, mult: 0.40, sweep: [0.8, 0.6], shake: 0.012, hitStop: 0.035, killStop: 0.06, lean: [-0.0052, 0.0052, 0.0052], kick: [0.0122, -0.014, -0.0105], extra: null, fov: 0.6 },
+    { move: 'light3', seconds: 0.26, impact: 0.18, mult: 0.48, sweep: [-1, 0.06], shake: 0.016, hitStop: 0.05, killStop: 0.085, lean: [0, -0.0105, -0.0087], kick: [-0.0035, 0.0314, 0.0209], extra: 'sword_hit2', fov: 1.6 },
   ] as readonly SwingDef[],
   lunge: {
     /** Targets out to here pull the player in. */
