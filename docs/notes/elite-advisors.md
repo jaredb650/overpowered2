@@ -18,7 +18,10 @@ section 5. Foundation: `docs/notes/elite-foundation.md`. Numbers are all in `src
 | `characters/animation/moveClip.ts` | Keyed full-body moves: spline through the keys, feet pinned in the world while planted, gun and hands, nothing under the floor. `HumanoidAnimator.playMove` / `endMove` / `syncMove` |
 
 Small hooks outside my folder: `CharacterLibrary.handProp` (the sidearm in the dive), `Commander.smoke` has 5 clouds (was 3),
-`OutpostSquad.eliteEntry` (the same lines the tactics side added), and the Lab buttons.
+`OutpostSquad.eliteEntry` (shared with the tactics side), and the Lab buttons.
+
+**Beside the other sides:** the tactics brain leaves Advisor teams alone. Survival's helpers never pick an Advisor; its fire
+roll and tourniquet do apply to him, and no move starts during one (a move already running stops).
 
 ## How they behave
 
@@ -65,7 +68,9 @@ Test Range has no Outpost, so no Advisor mind there).
 | `elite-advisor-stage.mjs` | one move staged on open ground, player or side camera (`ADV_MOVE`, `ADV_VIEW`); for `sheet.mjs` and `clip.mjs` |
 | `elite-advisor-hunt.mjs` | a team hunting a moving player: falls, off map, inside walls, stuck, moves, radio (`HUNT_TEAM`, `HUNT_WITH`) |
 | `elite-advisor-wipe.mjs` | the last man's line and the wipe beats |
-| `elite-advisor-numbers.mjs` | kick and dive damage, knockback and travel, in game |
+| `elite-advisor-numbers.mjs` | kick and dive damage, knockback and travel, in game (kick: 32, 4.6 m; dive: 8 of 8 on a still player) |
+| `elite-advisor-lab.mjs` | clicks every Lab button and checks the move happens |
+| `elite-advisor-wipe-clip.mjs` | the team's end as a `clip.mjs` video with sound |
 
 Tests: `src/enemies/outpost/elite/advisors.test.ts`.
 

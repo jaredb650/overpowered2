@@ -27,8 +27,8 @@ export const KICK = {
   /** The strike's reach from his root, and the cosine of the arc in front of him that it covers. */
   reach: 2,
   arc: 0.2,
-  /** Launch given to the player, m/s: about 4.5 m of knockback (measured: 14 threw him 5 m). */
-  push: 12.6,
+  /** Launch given to the player, m/s: about 4.5 m of knockback (measured in game: 12.6 threw him 4.1 m, 14 threw him 5). */
+  push: 13.3,
   /** Seconds before he may kick again, and before anyone in his team may. */
   cooldown: 9,
   teamLock: 4.5,
