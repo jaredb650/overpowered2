@@ -28,6 +28,8 @@ export const SAYA = {
   collar: 0.012,
   cap: 0.03,
   knob: 0.14,
+  /** Arc distance from the mouth where one hand grips the middle of the sheath to carry it hilt-up. */
+  carry: 0.3,
   mouth: -0.0035,
   /** The section's squareness: 2 is an ellipse; more flattens the sides toward a bevelled oval. */
   n: 2.4,
@@ -213,7 +215,9 @@ function buildSaya(m: Mesher): void {
 
 /**
  * The sheath. Sockets: `line`, the frame a seated katana's `guard` socket sits on (-Z down the sheath toward its point, -Y
- * its edge side); `mouth`, a left hand ringed round it just behind the collar, thumb toward the mouth to push the guard.
+ * its edge side); `mouth`, a left hand ringed round it just behind the collar, thumb toward the mouth to push the guard;
+ * `carryR` and `carryL`, right and left hands gripping the middle of the sheath (`SAYA.carry`) with thumbs toward the hilt
+ * so one hand carries it hilt-up while the other hand takes a wall, ledge, floor or off-hand device.
  */
 export function buildSheath(kit: Kit): Model {
   const m = kit.mesher();
@@ -223,5 +227,11 @@ export function buildSheath(kit: Kit): Model {
   model.socket('line', [0, 0, 0], [KATANA.chordTilt, 0, 0]);
   sayaFrame(0.05, _c, _n);
   model.grasp('mouth', [SAYA.a + 0.0012, _c.y - 0.001, _c.z], [-0.95, 0.32, 0], [-0.32, -0.95, 0]);
+  sayaFrame(SAYA.carry, _c, _n, _t);
+  const [carryA] = sayaSize(SAYA.carry);
+  // Right palm on +X flat (pinky toward cap `+t`, thumb toward hilt `-t`), fingers wrapping inward round the spine (`+n`).
+  model.hand('carryR', [carryA + 0.0014, _c.y, _c.z], [_t.x, _t.y, _t.z], [-0.32, 0.95 * _n.y, 0.95 * _n.z]);
+  // Left palm on -X flat (thumb toward hilt `-t`, pinky toward cap `+t`), fingers wrapping inward round the spine (`+n`).
+  model.hand('carryL', [-(carryA + 0.0014), _c.y, _c.z], [-_t.x, -_t.y, -_t.z], [0.32, 0.95 * _n.y, 0.95 * _n.z]);
   return model;
 }

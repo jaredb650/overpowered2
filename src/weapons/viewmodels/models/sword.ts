@@ -430,6 +430,8 @@ function buildSword(kit: Kit): Model {
   // with a straight wrist where `gripR`/`gripL` would bend it 150 degrees and more (katanaKit.ts `poseKatana` picks).
   model.hand('gripRturn', [-0.0158, 0, -0.052], [0, 0, 1], [0.32, 0.95, 0]);
   model.grasp('gripLturn', [-0.0158, 0, 0.098], [0.95, -0.32, 0], [-0.32, -0.95, 0]);
+  // Exact X-mirror of `gripR` near the guard, for carrying the unlit energy emitter hilt upright in the left hand.
+  model.hand('gripLtop', [-0.0158, 0, -0.052], [0, 0, -1], [0.32, -0.95, 0]);
   // A left palm flat on the end of the pommel, pressing toward the blade, the fingers folding over its far side.
   model.grasp('pommelL', [0, 0, POMMEL_END + 0.003], [0, 0, -1], [0, -1, 0]);
   // The guard and the point: -Z runs from the guard to the point, -Y is the edge. Tables place the katana by these.

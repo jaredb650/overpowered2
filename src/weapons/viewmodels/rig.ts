@@ -22,7 +22,7 @@ import { ROCKET_LASER } from '../laser';
 import { Legs } from './legs';
 import { Offhand, leftGunAway } from './offhand';
 import { ExecHands } from './execution';
-import { applyKatanaIaido, type KatanaIaidoView } from './katanaIaido';
+import { applyKatanaIaido, resetKatanaIaido, type KatanaIaidoView, type KatanaMotion } from './katanaIaido';
 import { restScreens } from './rest';
 import { HANDS } from './poses';
 import { Spring, Spring3 } from './spring';
@@ -316,6 +316,13 @@ export class Rig implements ViewmodelRig {
   private bloodClock = 0;
   /** Active katana Iaido pose view when sheathed/drawing/dash-slashing/flicking/sheathing. */
   private iaidoView: KatanaIaidoView | null = null;
+  /** Reused snapshot of rig motion, MoveAnim and Offhand passed into `applyKatanaIaido` (zero per-frame allocations). */
+  private readonly iaidoMotion: KatanaMotion = {
+    dt: 0, time: 0, stridePhase: 0, bobW: 0, runW: 0, fastW: 0, slideW: 0, wallW: 0, wallSide: 0, slamW: 0, airW: 0,
+    kickDip: 0, lookPx: 0, lookPy: 0, lookRx: 0, lookRy: 0, lookRz: 0, movePx: 0, movePy: 0, movePz: 0, moveRx: 0,
+    moveRy: 0, moveRz: 0, moveCalm: 1, handFree: 1, swapFree: 1, swapW: 0, move: null, offhandW: 0,
+    offhandPos: new THREE.Vector3(), offhandQuat: new THREE.Quaternion(), offhandPose: HANDS.relaxed, offhandTrigger: 0,
+  };
   /** Accelerated clock for katana ExecHands during Knee Flurry (realDt * FLURRY_SPEED). */
   private flurryClock = 0;
 
@@ -459,6 +466,7 @@ export class Rig implements ViewmodelRig {
     this.offhand.reset();
     this.legs.cancelKick();
     this.setKatanaIaido(null);
+    resetKatanaIaido();
     this.lastYaw = this.ctx.player.yaw;
     this.lastPitch = this.ctx.player.pitch;
   }
@@ -470,6 +478,7 @@ export class Rig implements ViewmodelRig {
     if (!def) return;
     if (id !== 'sword') this.setKatanaIaido(null);
     const same = this.def === def;
+    if (!same) resetKatanaIaido();
     if (this.def && !same) this.def.model.root.visible = false;
     // A new gun's twin comes up from below with its draw: after a quick melee's blade too, which has none and takes the hand.
     if (!same) this.akimboW = 0;
@@ -1014,7 +1023,7 @@ export class Rig implements ViewmodelRig {
     this.offhand.update(dt);
     this.solveArms(def, dl, akimboOn, dt);
     if (this.execHands?.iaidoActive && this.iaidoView && def.id === 'sword' && !this.holstered) {
-      applyKatanaIaido(this.execHands, this.iaidoView);
+      applyKatanaIaido(this.execHands, this.iaidoView, this.fillKatanaMotion(dt));
       this.execHands.solve(flurryDt !== undefined ? this.flurryClock : this.ctx.time.playerElapsed);
     }
     if (akReload >= 0) a.reload = akReload;
@@ -1033,6 +1042,49 @@ export class Rig implements ViewmodelRig {
     const freeTarget = a.reload >= 0 || a.draw < 0.98 || this.holsterW > 0.01 || a.swing !== null || this.legs.kicking || this.akDrop > 0.01 || offAxis ? 1 : 0;
     this.lamFree = damp(this.lamFree, freeTarget, freeTarget > this.lamFree ? 28 : 16, dt);
     this.lam.free = this.lamFree;
+  }
+
+  /** Populates the reused `iaidoMotion` snapshot for `applyKatanaIaido` with zero per-frame allocations. */
+  private fillKatanaMotion(dt: number): KatanaMotion {
+    const m = this.iaidoMotion;
+    const off = this.offhand;
+    m.dt = dt;
+    m.time = this.a.time;
+    m.stridePhase = this.ctx.player.stridePhase;
+    m.bobW = this.bobW;
+    m.runW = this.runW;
+    m.fastW = this.fastW;
+    m.slideW = this.slideW;
+    m.wallW = this.wallW;
+    m.wallSide = this.wallSide;
+    m.slamW = this.slamW;
+    m.airW = this.airW;
+    m.kickDip = this.legs.kickDip;
+    m.lookPx = this.lookP.x.x;
+    m.lookPy = this.lookP.y.x;
+    m.lookRx = this.lookR.x.x;
+    m.lookRy = this.lookR.y.x;
+    m.lookRz = this.lookR.z.x;
+    m.movePx = this.moveP.x.x;
+    m.movePy = this.moveP.y.x;
+    m.movePz = this.moveP.z.x;
+    m.moveRx = this.moveR.x.x;
+    m.moveRy = this.moveR.y.x;
+    m.moveRz = this.moveR.z.x;
+    m.moveCalm = this.moveCalm;
+    m.handFree = this.handFree;
+    m.swapFree = this.swapFree;
+    m.swapW = this.swapW;
+    m.move = this.move;
+    m.offhandW = off.leftWeight;
+    if (off.leftWeight > 0.001) {
+      off.hand.matrixWorld.decompose(m.offhandPos, m.offhandQuat, _s);
+      m.offhandPose = off.ctl.pose;
+      m.offhandTrigger = off.ctl.trigger;
+    } else {
+      m.offhandTrigger = 0;
+    }
+    return m;
   }
 
   /** Slot `slot`'s laser: its fitted module's emitter while its gun shows, at `strength` (400 m for the Rocket's guided laser). */
@@ -1125,12 +1177,13 @@ export class Rig implements ViewmodelRig {
     // A stand-in player answers every read with a proxy, so the layer is only trusted when it holds numbers.
     const pose = p.moveAnim;
     this.move = pose && typeof pose.handW === 'number' ? pose : null;
-    const working = a.sinceFire < 0.35 || a.reload >= 0 || a.swing !== null || a.draw < 1;
+    const iaidoBusy = this.execHands?.iaidoActive === true && this.iaidoView !== null && this.iaidoView.state !== 'sheathed';
+    const working = a.sinceFire < 0.35 || a.reload >= 0 || a.swing !== null || a.draw < 1 || iaidoBusy;
     this.moveCalm = damp(this.moveCalm, working ? MOVE_CALM : 1, working ? 30 : 9, dt);
-    const busy = a.reload >= 0 || a.swing !== null || this.akimbo || a.draw < 1;
+    const busy = a.reload >= 0 || a.swing !== null || this.akimbo || a.draw < 1 || iaidoBusy;
     this.handFree = damp(this.handFree, busy ? 0 : 1, 16, dt);
-    // A blow is struck from the right hand, so a swing takes the weapon back at once and the hand-off rides its wind-up.
-    this.swapFree = damp(this.swapFree, busy || this.offhand.leftWeight > 0.001 ? 0 : 1, a.swing !== null ? 40 : 16, dt);
+    // A blow is struck from the right hand, so a swing or Iaido draw takes the weapon back at once and the hand-off rides its wind-up.
+    this.swapFree = damp(this.swapFree, busy || this.offhand.leftWeight > 0.001 ? 0 : 1, a.swing !== null || iaidoBusy ? 40 : 16, dt);
     this.swapW = this.move ? this.move.swap * this.swapFree : 0;
     if (this.swapW < 1e-3) this.swapW = 0;
     this.gunSide = 1 - 2 * this.swapW;

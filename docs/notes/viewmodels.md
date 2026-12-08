@@ -1176,3 +1176,20 @@ six stills keep their numbers above (none of them flips). The player's sword sti
 sockets (0 of 5,184,000 pixels at dpr 2). With
 `clipBlade(x)` nothing in front of the guard is drawn further than `x` + 2 mm from it, steel or beam. A blade slid along
 `sheathLine` from seated to fully out stays inside the sheath's wall less 0.5 mm at every vertex.
+
+## Sheathed katana parkour & off-hand hands (`katanaIaido.ts`, `models/saya.ts`, `models/sword.ts`, `execution.ts`, `rig.ts`, 2026-12-08)
+
+While `katanaSheath.state === 'sheathed'`, `Rig` passes a zero-allocation `KatanaMotion` snapshot (living motion, `MoveAnim`,
+`Offhand`) into `applyKatanaIaido`. Two-handed hip idle keeps the Iaido ready stance (`sheath.mouth` + `katana.gripR`) with
+living rig motion around the holding pivot. Whenever either hand leaves for parkour (`MoveAnim`: wall-run left/right, mantle,
+vault, climb, cling, slide brace, slam plant, big slam fists) or an off-hand device (`Offhand`: frag, radio, laser designator,
+stim, sonar tap), the opposite hand grips the middle of the sheath (`saya.ts` `SAYA.carry = 0.30`, sockets `carryR` and exact
+X-mirror `carryL`, thumbs toward the hilt) with the hilt pointing upwards (`CARRY_R` / `CARRY_L`). `ExecHands.placePropDirect`
+locks both `sheath.line` and `katana.guard` directly to the shared view-space line during hand slides and hand-offs so the
+blade and sheath stay flush (< 0.5 mm) on every frame; for right-side wall-runs/clings, the left hand completes its regrip
+onto `carryL` before `MoveAnim` pulls the right hand to the wall. With `swordEnergy` fitted (no sheath), the unlit emitter
+hilt is carried upright in one hand on `katana.gripR` or its exact X-mirror `katana.gripLtop` (`ENERGY_CARRY_R` /
+`ENERGY_CARRY_L`). Verified in `katanaIaido.test.ts` (8 tests: socket geometry, zero sheath-katana drift, wrist bend < 35 deg,
+hidden sleeve ends, framing, right-wall hand-off ordering, all `MoveAnim`/`Offhand` actions, energy blade, and draw-slash
+exit) and visual captures (`tools/scripts/katana-sheath-hands.mjs`).
+

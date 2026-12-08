@@ -45,6 +45,10 @@ interface Prop {
   readonly modParts: readonly THREE.Object3D[];
   hand: ExecSide;
   shown: boolean;
+  /** When true, `solve` places the prop at `directPos`/`directQuat` instead of hanging it from `hand`. */
+  direct: boolean;
+  readonly directPos: THREE.Vector3;
+  readonly directQuat: THREE.Quaternion;
 }
 
 /** One hand's target this frame, in view space: the wrist frame `Arm.solve` takes, written by `setHand` or by a hook. */
@@ -142,7 +146,10 @@ function makeProp(model: Model, socket: string, modParts: readonly THREE.Object3
   }
   const gripInv = inverse.get(socket);
   if (!gripInv) throw new Error(`execution prop: no socket ${socket}`);
-  return { model, sockets, inverse, socket, gripInv: gripInv.clone(), hung: sockets.get(socket)!.clone(), modParts, hand, shown: false };
+  return {
+    model, sockets, inverse, socket, gripInv: gripInv.clone(), hung: sockets.get(socket)!.clone(), modParts, hand, shown: false,
+    direct: false, directPos: new THREE.Vector3(), directQuat: new THREE.Quaternion(),
+  };
 }
 
 function socketOf(p: Prop, name: string, table: ReadonlyMap<string, THREE.Matrix4>): THREE.Matrix4 {
@@ -370,6 +377,39 @@ export class ExecHands {
     _g.decompose(h.position, h.quaternion, _s);
   }
 
+  /**
+   * Places a prop directly in view space so its `socket` lands on `(position, quaternion)`, independent of which hand holds
+   * it. Keeps a seated katana locked to its sheath while the hands slide or hand off between grips.
+   */
+  placePropDirect(id: ExecPropId, socket: string, position: THREE.Vector3, quaternion: THREE.Quaternion): void {
+    const p = this.props[id];
+    _g.compose(position, quaternion, _one).multiply(socketOf(p, socket, p.inverse));
+    _g.decompose(p.directPos, p.directQuat, _s);
+    p.direct = true;
+  }
+
+  /** Returns one or all props from direct placement back to hanging from their assigned hand. */
+  clearDirect(id?: ExecPropId): void {
+    if (id !== undefined) {
+      this.props[id].direct = false;
+      return;
+    }
+    for (const p of this.propList) p.direct = false;
+  }
+
+  /**
+   * The view-space frame of a prop's socket this frame, whether placed directly (`placePropDirect`) or hung from its hand.
+   */
+  propSocketWorld(id: ExecPropId, socket: string, outP: THREE.Vector3, outQ: THREE.Quaternion): void {
+    const p = this.props[id];
+    if (p.direct) {
+      _w.compose(p.directPos, p.directQuat, _one).multiply(socketOf(p, socket, p.sockets));
+      _w.decompose(outP, outQ, _s);
+      return;
+    }
+    this.gripTarget(id, socket, outP, outQ);
+  }
+
   /** Steel or the energy blade (which draws no blood and has no sheath). */
   setKatana(o: { energy: boolean }): void {
     this.katana.setEnergy(o.energy);
@@ -442,6 +482,7 @@ export class ExecHands {
     this.R.forearm = this.L.forearm = null;
     for (const p of this.propList) {
       p.shown = false;
+      p.direct = false;
       p.model.root.visible = false;
       // Back to rest for a scene's own moves (slide, hammer), which also shows every part: the mod parts go again.
       p.model.resetParts();
@@ -465,6 +506,13 @@ export class ExecHands {
     this.solveSide(this.R, this.armR, this.shoulderR, this.poleR, this.endR);
     this.solveSide(this.L, this.armL, this.shoulderL, this.poleL, this.endL);
     for (const p of this.propList) {
+      if (p.direct) {
+        p.model.root.visible = p.shown;
+        if (!p.shown) continue;
+        p.model.root.position.copy(p.directPos);
+        p.model.root.quaternion.copy(p.directQuat);
+        continue;
+      }
       const h = p.hand === 'R' ? this.R : this.L;
       const on = p.shown && h.shown;
       p.model.root.visible = on;
