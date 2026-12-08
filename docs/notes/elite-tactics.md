@@ -57,7 +57,7 @@ file behind the shield. Radio `cutOff`.
 Priority: bosses (Provost, Captured Frame, the pilot once out), Morale Officers, the Platoon Leader. The VIP Escort Detail
 stays with one: shield 2.7 m in front (4.2 for the mech) toward you, shotguns 2.6 m either side, gun and medic behind, and
 the close men go to meet you inside 9 m. With no escort, a shield team steps in for a boss or officer only while you are
-within 14 m of him, and goes back past 22. Radio `vipEscort`.
+within 10 m of him, and goes back past 16. Radio `vipEscort`.
 
 ## Adaptations
 

@@ -129,8 +129,8 @@ export const VIP = {
   /** A rusher this close to him is met. */
   intercept: 9,
   /** A shield team that is not the Escort steps in only while he is this close to the VIP, and goes back past the second. */
-  borrowAt: 14,
-  borrowUntil: 22,
+  borrowAt: 10,
+  borrowUntil: 16,
   every: 1,
 } as const;
 
