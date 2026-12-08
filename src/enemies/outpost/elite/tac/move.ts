@@ -133,8 +133,15 @@ export function formationBehaviour(tac: Tac): Behaviour {
   /** Walking and getting nowhere: a fresh route, then a step to the side to unjam whoever he is stuck against. */
   const watchStall = (e: Enemy, w: AiWorld, t: TacticsState, left: number): void => {
     const now = w.now;
-    if (left < 1.2 || e.attack !== null || e.stagger > 0) {
+    if (left < 1.2) {
       t.stallAt = 0;
+      return;
+    }
+    // Firing or reeling, he is not expected to get anywhere, but his count of stalls stands: a gun that never stops talking
+    // must not hide a man who is jammed.
+    if (e.attack !== null || e.stagger > 0) {
+      t.stallAt = now + STALL_SECONDS;
+      t.stallFrom.copy(e.position);
       return;
     }
     if (t.stallAt === 0) {
@@ -144,9 +151,12 @@ export function formationBehaviour(tac: Tac): Behaviour {
     }
     if (now < t.stallAt) return;
     if (e.position.distanceTo(t.stallFrom) < STALL_METRES) {
-      // Off the floor altogether (shoved into a ledge, or put down on one): no walk will ever start from there.
+      // Off the floor altogether (shoved into a ledge, put down on one, or under a ramp): no walk will ever start there.
       const nav = w.ctx.world.nav;
-      if (Number.isNaN(nav.groundHeight(e.position.x, e.position.y + 1, e.position.z)) && nav.nearest(e.position, 3, _n)) {
+      const floor = nav.groundHeight(e.position.x, e.position.y + 1, e.position.z);
+      _n.copy(e.position);
+      if (!Number.isNaN(floor)) _n.y = floor;
+      if ((Number.isNaN(floor) || Math.abs(floor - e.position.y) > 0.8) && nav.nearest(_n, 3, _n)) {
         e.position.copy(_n);
         e.groundY = _n.y;
         e.groundSampleAt.set(_n.x, _n.z);

@@ -9,7 +9,7 @@ import type { EliteLine } from '../plan';
 import { slotAt, sideOf, turnBy, turnFlat, type Flat } from './geometry';
 import { assignJobs, pickAnchor, rosterKey } from './jobs';
 import { keepLanesClear, readLanes } from './lanes';
-import { FORM, HUNT, LOSS } from './numbers';
+import { ENTRY, FORM, HUNT, LOSS } from './numbers';
 import { goCover, goTo, leaveSpot, wantCover } from './place';
 import { faceDoor, roomStep, rooms } from './rooms';
 import { onJob, type Phase, type TacticsState, type TeamBrain } from './state';
@@ -185,11 +185,13 @@ export class TeamAI {
       return null;
     }
     const o = this.tac.o;
-    if (!o.platoon.graph.built || now < b.nextEntryAt || now - b.seenAt > 9 || b.phase === 'fan') return null;
+    // Seen by us, or told on the radio: either is enough to go in after him. Waiting at his door for a look is not.
+    const heard = Math.max(b.seenAt, b.team.squad.knownAt);
+    if (!o.platoon.graph.built || now < b.nextEntryAt || now - heard > ENTRY.knownFor || b.phase === 'fan') return null;
     const room = o.platoon.graph.roomAt(b.threat);
     if (!room || !room.isIndoorRoom || room.exits.length === 0) return null;
     if (room.bounds.containsPoint(anchor.e.position)) return null;
-    const exit = o.platoon.graph.nearestExitOf(room, anchor.e.position, 17);
+    const exit = o.platoon.graph.nearestExitOf(room, anchor.e.position, ENTRY.stackReach);
     if (!exit || Math.abs(exit.outsidePoint.y - anchor.e.position.y) > 3) return null;
     b.door = exit;
     b.roomId = room.id;

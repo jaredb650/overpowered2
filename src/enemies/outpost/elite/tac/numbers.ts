@@ -87,8 +87,9 @@ export const LOSS = {
 } as const;
 
 export const ENTRY = {
-  /** The player indoors and the team this close to a door of his room: it stacks. */
+  /** The player indoors and the team this close to a door of his room: it stacks, if it saw or heard of him this lately. */
   stackReach: 17,
+  knownFor: 14,
   /** Metres outside the door the shield waits. */
   stackOut: 1.7,
   /** Give up gathering after this long and go anyway. */
