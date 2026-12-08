@@ -100,7 +100,7 @@ function man(uid: number, id: EliteId): Soldier {
   s.e = e;
   s.role = ELITES[id].role;
   s.def = ELITES[id].kit;
-  s.elite = { id, team: null, abandoned: false, aloneSince: -1, tactics: freshTactics(), survival: freshSurvival(), advisor: freshAdvisor() };
+  s.elite = { id, team: null, abandoned: false, aloneSince: -1, special: null, busy: false, tactics: freshTactics(), survival: freshSurvival(), advisor: freshAdvisor() };
   return s;
 }
 

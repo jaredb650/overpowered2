@@ -213,7 +213,8 @@ export class Rescues {
 
   private free(s: EliteSoldier, casualty: EliteSoldier): boolean {
     const st = s.elite.survival;
-    return s !== casualty && able(s) && !st.alight && RANK[st.job] < RANK.drag && s.e.attack?.name !== 'eliteMinigun';
+    // A specialist at his own work (a gun crew, a frenzied twin) is not free for another's.
+    return s !== casualty && able(s) && !s.elite.busy && !st.alight && RANK[st.job] < RANK.drag && s.e.attack?.name !== 'eliteMinigun';
   }
 
   private bearer(casualty: EliteSoldier): EliteSoldier | null {
@@ -615,7 +616,7 @@ export class Rescues {
         continue;
       }
       const taker = this.core.nearest(k.at, R.kitReach, s => s.elite.team === k.team && s.elite.id !== 'elite_riot' && s.elite.id !== 'elite_brute'
-        && able(s) && s.elite.survival.job === 'none' && !s.elite.survival.alight && this.core.playerDistance(s.e.position) > R.onTop);
+        && able(s) && !s.elite.busy && s.elite.survival.job === 'none' && !s.elite.survival.alight && this.core.playerDistance(s.e.position) > R.onTop);
       if (taker && this.core.start(taker, 'kit')) {
         k.taker = taker;
         taker.elite.survival.goal.copy(k.at);

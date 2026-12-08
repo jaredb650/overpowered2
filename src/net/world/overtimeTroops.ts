@@ -41,8 +41,17 @@ import {
   dressOptic, snapshotStandaloneOptics, syncOpticGlow, type OpticVisuals,
 } from '../../enemies/outpost/overtime/troops/optic';
 import {
-  dressWeaponsTeamMember, type WeaponsTeamRole,
+  dressEliteCrew, dressWeaponsTeamMember, type WeaponsTeamRole,
 } from '../../enemies/outpost/overtime/troops/weaponsTeam';
+// The Elite versions of these specialists (enemies/outpost/elite/specialists.ts): the same rows, dressed on an Elite body.
+import { dressSpecialist, setSpecialistGlow, specialistKitOf } from '../../characters/elite/specialistKit';
+import { isEliteId } from '../../enemies/outpost/elite/plan';
+import { sermonRings } from '../../enemies/outpost/elite/specialistFx';
+import { SPECIAL } from '../../enemies/outpost/elite/specialistPlan';
+import { dressStrikeDirector } from '../../enemies/outpost/overtime/troops/airLiaison';
+import { dressPanoptic } from '../../enemies/outpost/overtime/troops/optic';
+import { attachTwinGear } from '../../enemies/outpost/overtime/troops/linkedPair';
+import { ELITE_MOUNT } from '../../vehicles/emplacements/elite';
 
 /** Compact 1-byte troop kind index on the wire (`0..6`). */
 export const OT_TROOP_KINDS = [
@@ -77,7 +86,7 @@ export type OvertimeTroopsEvent =
   | { t: 'ottroop'; op: 'sync'; rows: readonly TroopRow[]; full?: boolean }
   | { t: 'ottroop'; op: 'gone'; uids: readonly number[] }
   | { t: 'ottroop'; op: 'disconnect'; id: number; clean: boolean; at?: readonly [number, number, number]; bonus?: number }
-  | { t: 'otgun'; op: 'place'; id: number; pos: readonly [number, number, number]; yaw: number; arc: number; pitchMax: number }
+  | { t: 'otgun'; op: 'place'; id: number; pos: readonly [number, number, number]; yaw: number; arc: number; pitchMax: number; elite?: boolean }
   | { t: 'otgun'; op: 'remove'; id: number; destroyed?: boolean }
   | { t: 'otgun'; op: 'state'; id: number; occ: number; yaw: number; pitch: number; firing: boolean }
   | { t: 'otgun'; op: 'seat'; id: number; on: boolean; yaw: number; pitch: number; firing: boolean };
@@ -214,7 +223,7 @@ export function cleanOvertimeGun(raw: unknown): Extract<OvertimeTroopsEvent, { t
     case 'place':
       if (!validVec3(v.pos) || typeof v.yaw !== 'number' || !Number.isFinite(v.yaw) || Math.abs(v.yaw) > 20) return null;
       if (!finite(v.arc, Math.PI + 0.1) || !finite(v.pitchMax, Math.PI * 0.5)) return null;
-      return { t: 'otgun', op: 'place', id: v.id, pos: [v.pos[0], v.pos[1], v.pos[2]], yaw: v.yaw, arc: v.arc, pitchMax: v.pitchMax };
+      return { t: 'otgun', op: 'place', id: v.id, pos: [v.pos[0], v.pos[1], v.pos[2]], yaw: v.yaw, arc: v.arc, pitchMax: v.pitchMax, ...(v.elite === true ? { elite: true } : {}) };
     case 'remove':
       return { t: 'otgun', op: 'remove', id: v.id, ...(v.destroyed === true ? { destroyed: true } : {}) };
     case 'state':
@@ -244,6 +253,9 @@ interface GuestTroopRecord {
   item9Rig?: Item9VisualRig;
   item9State?: Item9State;
   liaisonParts?: AirLiaisonParts;
+  /** The replica is an Elite (his rows are dressed as the Elite specialist's), and the state last shown on him. */
+  elite?: boolean;
+  shown?: number;
 }
 
 interface HostGunRecord {
@@ -289,6 +301,8 @@ export class OvertimeTroops implements WorldModule {
   // Guest state (exposed read-only via getters for unit tests & browser proofs)
   private readonly guestTroops = new Map<number, GuestTroopRecord>();
   private readonly guestGuns = new Map<number, GuestGunRecord>();
+  /** Guest: the Elite Preacher's sermons. */
+  private readonly rings = sermonRings();
   /** Diagnostic counters for unit tests & browser proofs. */
   readonly stats = {
     rowsSent: 0,
@@ -424,6 +438,7 @@ export class OvertimeTroops implements WorldModule {
         yaw: r2(rec.gun.spec.yaw),
         arc: r2(rec.gun.spec.arc),
         pitchMax: r2(rec.gun.spec.pitchMax ?? 0.45),
+        ...(rec.gun.spec.mount?.elite ? { elite: true } : {}),
       }, peerId);
       this.w.send(this.gunStateEvent(rec), peerId);
     }
@@ -454,7 +469,9 @@ export class OvertimeTroops implements WorldModule {
 
   /** Guest: per-frame visual animation for all dressed Overtime troop replicas (called from `CoopWorld.updateGuests`). */
   animate(dt: number): void {
-    if (this.w.hosting || this.guestTroops.size === 0) return;
+    if (this.w.hosting) return;
+    this.rings.update(dt);
+    if (this.guestTroops.size === 0) return;
     const ctx = this.w.ctx;
     const elapsed = ctx.time?.elapsed ?? 0;
     const camPos = (ctx.camera as unknown as { cam?: { position?: THREE.Vector3 } } | undefined)?.cam?.position
@@ -466,6 +483,11 @@ export class OvertimeTroops implements WorldModule {
         // Hide live-only world beams & optic eye glows once the replica dies or despawns.
         if (rec.opticVisuals) syncOpticGlow(rec.opticVisuals, false, camPos);
         if (rec.liaisonParts) syncAirLiaisonBeam(rec.liaisonParts, false, null, ctx);
+        // An Elite specialist's own lights go out with him.
+        if (rec.elite && rec.dressedOn?.uid === rec.uid) {
+          const kit = specialistKitOf(rec.dressedOn.char);
+          if (kit) setSpecialistGlow(kit, 0);
+        }
         if (rec.linkedRig) applyLinkedRigVisual(rec.linkedRig, 'dead', 0);
         if (rec.item9Rig && rec.item9State) {
           rec.item9State.alive = false;
@@ -481,12 +503,17 @@ export class OvertimeTroops implements WorldModule {
         case 0: // Flame Trooper
           setFlameTrooperTanksVisible(e.char, rec.state === 0);
           break;
-        case 1: // Morale Officer
-          setMegaphoneRaise(e.char, rec.state === 1, dt, elapsed);
+        case 1: // Morale Officer, or the Elite Preacher
+          if (rec.elite) this.preach(rec, e, elapsed);
+          else setMegaphoneRaise(e.char, rec.state === 1, dt, elapsed);
           break;
         case 2: // Optic — 40 m through-wall white eye glow synced on guest
           if (rec.opticVisuals && camPos) {
             syncOpticGlow(rec.opticVisuals, rec.state === 1 && e.alive, camPos);
+          }
+          if (rec.elite) {
+            const kit = specialistKitOf(e.char);
+            if (kit) setSpecialistGlow(kit, 1.1 + Math.max(0, Math.sin(elapsed * 5)) * 0.9);
           }
           break;
         case 3: // Linked Pair — synchronized cyan/berserk-red/dead neck strip pulse
@@ -494,6 +521,11 @@ export class OvertimeTroops implements WorldModule {
             const mode = LINK_STATES[rec.state] ?? 'linked';
             const hz = mode === 'berserk' ? BERSERK_PULSE_HZ : LINKED_PULSE_HZ;
             applyLinkedRigVisual(rec.linkedRig, mode, elapsed * hz);
+            if (rec.elite && mode === 'berserk' && rec.shown !== 1) {
+              ctx.audio?.play?.('vox_scream', { position: e.center, pitch: 0.55, volume: 1 });
+              ctx.hud?.feed?.('NEURAL TWIN IN FRENZY', '#ff3a28');
+            }
+            rec.shown = rec.state;
           }
           break;
         case 5: // Item 9 — 5 independent limb light states, back shutters, pulse shield, cannon charge, crawl
@@ -514,7 +546,20 @@ export class OvertimeTroops implements WorldModule {
     }
   }
 
+  /** Guest: the Elite Preacher's horns flare while he preaches, and each sermon runs its ring out across the floor. */
+  private preach(rec: GuestTroopRecord, e: Enemy, elapsed: number): void {
+    const speaking = rec.state === 1;
+    const kit = specialistKitOf(e.char);
+    if (kit) setSpecialistGlow(kit, speaking ? 2.1 + Math.sin(elapsed * 17) * 0.9 : 1);
+    if (speaking && rec.shown !== 1) {
+      this.rings.start(this.w.ctx, e.position, SPECIAL.preacher.aura);
+      this.w.ctx.audio?.play?.('stomp_sub', { position: e.center, volume: 0.8, pitch: 0.8 });
+    }
+    rec.shown = rec.state;
+  }
+
   dispose(): void {
+    this.rings.clear();
     this.hostRows.clear();
     for (const rec of this.hostGuns.values()) {
       if (rec.remoteSentinel) rec.gun.vacate(rec.remoteSentinel);
@@ -647,6 +692,7 @@ export class OvertimeTroops implements WorldModule {
           yaw: r2(dep.gun.spec.yaw),
           arc: r2(dep.gun.spec.arc),
           pitchMax: r2(dep.gun.spec.pitchMax ?? 0.45),
+          ...(dep.gun.spec.mount?.elite ? { elite: true } : {}),
         });
         this.stats.gunsPlaced++;
       }
@@ -827,6 +873,9 @@ export class OvertimeTroops implements WorldModule {
   private dressReplica(rec: GuestTroopRecord, e: Enemy): void {
     const ctx = this.w.ctx;
     rec.dressedOn = e;
+    rec.elite = isEliteId(e.id);
+    rec.shown = undefined;
+    if (rec.elite && this.dressEliteReplica(rec, e)) return;
     switch (rec.kind) {
       case 0: // Flame Trooper
         dressFlameTrooperReplica(e, ctx);
@@ -860,10 +909,32 @@ export class OvertimeTroops implements WorldModule {
     }
   }
 
+  /** An Elite replica wears the Elite specialist's add-ons, never the Garrison troop's body. */
+  private dressEliteReplica(rec: GuestTroopRecord, e: Enemy): boolean {
+    const ctx = this.w.ctx;
+    switch (rec.kind) {
+      case 1: dressSpecialist(ctx, e.char, 'preacher'); return true;
+      case 2: rec.opticVisuals = dressPanoptic(e, ctx); return true;
+      case 3: rec.linkedRig = attachTwinGear(e.char, ctx); return true;
+      case 4: dressEliteCrew(e, (rec.state & 1) ? 'loader' : 'gunner', ctx, Boolean(rec.state & 2)); return true;
+      case 6: rec.liaisonParts = dressStrikeDirector(e.char, ctx).parts; return true;
+      default: return false;
+    }
+  }
+
   private applyGuestRecord(rec: GuestTroopRecord, e: Enemy): void {
     if (rec.dressedOn !== e) this.dressReplica(rec, e);
     const ctx = this.w.ctx;
     const elapsed = ctx.time?.elapsed ?? 0;
+
+    if (rec.elite && rec.kind === 1) {
+      this.preach(rec, e, elapsed);
+      return;
+    }
+    if (rec.elite && rec.kind === 4) {
+      dressEliteCrew(e, (rec.state & 1) ? 'loader' : 'gunner', ctx, Boolean(rec.state & 2));
+      return;
+    }
 
     switch (rec.kind) {
       case 0:
@@ -935,6 +1006,7 @@ export class OvertimeTroops implements WorldModule {
         arc: ev.arc,
         level: 1,
         pitchMax: ev.pitchMax,
+        ...(ev.elite ? { mount: ELITE_MOUNT } : {}),
       });
       this.guestGuns.set(ev.id, {
         id: ev.id,

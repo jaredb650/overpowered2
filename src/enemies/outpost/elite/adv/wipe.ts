@@ -6,6 +6,9 @@
 import type { EliteHost } from '../module';
 import type { Soldier } from '../../soldier';
 
+/** What every screen is told (a co-op guest's too: net/world/elite.ts). */
+export const WIPE_BANNER = ['ADVISOR TEAM ELIMINATED', 'EVERY TRANSPONDER IS DARK', '#ff2a2a'] as const;
+
 export const WIPE = {
   banner: 0.35,
   garrison: 1.1,
@@ -46,7 +49,7 @@ export class Wipe {
     const w = this.host.w;
     if (this.stage === 0 && t >= WIPE.banner) {
       this.stage = 1;
-      w.ctx.hud.banner?.('ADVISOR TEAM ELIMINATED', 'EVERY TRANSPONDER IS DARK', '#ff2a2a');
+      w.ctx.hud.banner?.(...WIPE_BANNER);
     } else if (this.stage === 1 && t >= WIPE.garrison) {
       this.stage = 2;
       let speaker: Soldier | null = null;

@@ -116,7 +116,7 @@ function piece(key: string, build: () => ElitePiece): ElitePiece {
 }
 
 /** A mesh of a built piece: the lit solid, with its red lines as a child that goes wherever it goes. */
-function pieceMesh(ctx: Ctx, p: ElitePiece, name: string, material: THREE.Material = eliteMaterial(ctx)): THREE.Mesh {
+export function pieceMesh(ctx: Ctx, p: ElitePiece, name: string, material: THREE.Material = eliteMaterial(ctx)): THREE.Mesh {
   const mesh = new THREE.Mesh(p.solid, material);
   mesh.name = name;
   mesh.castShadow = true;

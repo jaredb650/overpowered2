@@ -646,5 +646,8 @@ highest, brightest, loudest of seven takes. Mono 24 kHz 32 kbit/s. Four lines th
 | `el4` | 113 | 1.14 | 135 Hz | 3.0 |
 | All | 488 | 5.44 MiB | | |
 
+**The specialists' calls** (same day, `docs/notes/elite-specialists.md`): 30 more lines in `el1`, `el2` and `el3`, 13 keys,
+0.37 MiB, made the same way (30 of 30 passed after one line was reworded). Nobody has listened to these either.
+
 (Pitch is without the screams, which run 300 to 440 Hz.) Peaks at or under -1.0 dBFS, loudness within 0.6 LU of the target.
 Listening files for the owner: `tools/out/review/elite-build/voices/` in the main checkout.

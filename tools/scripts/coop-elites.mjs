@@ -5,8 +5,8 @@
 //   node tools/shot.mjs --port <yours> --w 1440 --h 900 --wait 500 --timeout 600 --script tools/scripts/coop-elites.mjs \
 //     --out tools/out/<you>/coop-elites.png
 //
-// ELITES_ONLY=arrival,shield,minigun,foam,roll,deserter,gear,frag,targets,advisor runs some parts (arrival always first
-// when named). ELITES_SHOTS=<dir> also copies the pictures there.
+// ELITES_ONLY=arrival,shield,minigun,foam,roll,rescue,mercy,deserter,gear,frag,targets,advisor runs some parts (arrival
+// always first when named). ELITES_SHOTS=<dir> also copies the pictures there. `advisor` is the Advisors' moves and the team wipe.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calm, fireAt, fresh, give, kit, live, resetNet, startParty, teleport } from './coop-kit.mjs';
@@ -77,6 +77,7 @@ const elites = page => page.evaluate(() => {
       worn: look ? [...look.on].sort() : null, burning: e.burning > 0, flashScale: e.flashScale, hp: Math.round(e.health),
       yaw: e.yaw, x: e.position.x, z: e.position.z, spin: e.eliteBody?.spin ?? 0,
       pose: ctx.coop.world.elite.puppets.current(e.uid), stunt: !!e.eliteBody?.stunt, wings: !!e.eliteBody?.rig.wings,
+      fold: +(e.eliteBody?.fold ?? 0).toFixed(2),
     };
   }
   return out;
@@ -153,33 +154,36 @@ export default async function (host, { outDir, sleep }) {
       check(live.length >= 5 && live.every(u => g[u]?.id === h[u].id && g[u].archetype === h[u].archetype && g[u].shield === h[u].shield),
         'The guest has the same Elites, in their own bodies, the shield bearer with his shield', { host: h, guest: g });
       check(Object.values(g).some(m => m.id === 'elite_riot' && m.shield && m.wings), 'The guest\'s Bulwark carries the wide shield with its wings', g);
-      // Walk both players up to the team for the picture.
+      // A camera that sees the most of the team as it stands now: walls everywhere, so it is searched for.
       await Promise.all(pages.map(p => p.evaluate(() => window.__op2.ctx.hud.commander?.skip?.())));
+      await sleep(900);
       const view = await host.evaluate(() => {
         const { ctx } = window.__op2;
         const o = ctx.enemies.outpost;
         const team = o.elite.teams[0];
         const V = ctx.player.position.constructor;
-        const c = new V();
-        for (const s of team.members) c.add(s.e.position);
-        c.multiplyScalar(1 / team.members.length);
+        const men = team.members.filter(s => s.e.alive).map(s => s.e.center.clone());
         let best = null;
-        for (const d of [7, 9, 12]) for (let k = 0; k < 16; k++) {
+        for (const man of men) for (const d of [4.5, 6, 8]) for (let k = 0; k < 16; k++) {
           const a = (k / 16) * Math.PI * 2;
-          const p = new V(c.x + Math.sin(a) * d, c.y, c.z + Math.cos(a) * d);
-          if (!ctx.world.nav.nearest(p, 1.5, p) || Math.abs(p.y - c.y) > 0.6) continue;
-          const eye = p.clone(); eye.y += 1.6;
-          const to = c.clone(); to.y += 1.2;
-          const dir = to.clone().sub(eye);
-          const len = dir.length();
-          if (!ctx.physics.raycast(eye, dir.normalize(), len - 0.5, 1)) { best = best ?? { p: p.toArray(), c: c.toArray() }; }
+          const eye = new V(man.x + Math.sin(a) * d, man.y + 1.1, man.z + Math.cos(a) * d);
+          const look = man.clone();
+          const forward = look.clone().sub(eye).normalize();
+          let seen = 0;
+          for (const other of men) {
+            const to = other.clone().sub(eye);
+            const far = to.length();
+            to.divideScalar(far);
+            // In the picture (about 35 degrees either side) and not behind a wall.
+            if (far < 18 && to.dot(forward) > 0.82 && !ctx.physics.raycast(eye, to, far - 0.3, 1)) seen++;
+          }
+          const score = seen * 10 - d;
+          if (!best || score > best.score) best = { score, seen, from: eye.toArray(), to: look.toArray() };
         }
-        return best ?? { p: [c.x, c.y, c.z + 9], c: c.toArray() };
+        return best;
       });
-      const face = (from, to) => Math.atan2(-(to[0] - from[0]), -(to[2] - from[2]));
-      // The players stay where they are; the camera looks from the found spot.
-      await sleep(900);
-      await pair('arrival', { from: [view.p[0], view.p[1] + 2.1, view.p[2]], to: [view.c[0], view.c[1] + 0.9, view.c[2]] });
+      await pair('arrival', view ? { from: view.from, to: view.to } : null);
+      out.facts.arrivalInView = view?.seen ?? 0;
       const heard = await guest.evaluate(() => window.__seen.lines);
       const hostHeard = await host.evaluate(() => window.__seen.lines);
       out.facts.radio = { host: hostHeard.slice(0, 6), guest: heard.slice(0, 6) };
@@ -278,6 +282,20 @@ export default async function (host, { outDir, sleep }) {
     };
     /** A camera on the stage: from and to as [side, far, up]. */
     const cam = (from, to) => ({ from: at(...from), to: at(...to) });
+    /** The first of these spots that sees `to` (a camera inside a wall shows only the wall). */
+    const clearCam = async (spots, to) => {
+      const views = spots.map(from => cam(from, to));
+      const pick = await host.evaluate(views => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        return views.findIndex(v => {
+          const a = new V(...v.to), d = new V(...v.from).sub(a);
+          const far = d.length();
+          return !ctx.physics.raycast(a, d.normalize(), far + 0.4, 1);
+        });
+      }, views);
+      return views[Math.max(0, pick)];
+    };
     await home();
     await resetNet(pages);
     const began = Date.now();
@@ -315,6 +333,44 @@ export default async function (host, { outDir, sleep }) {
       const rockets = await host.evaluate(u => window.__seen.hits.filter(h => h.uid === u), bearer);
       check(broke && (!both[1][bearer] || both[1][bearer].shield === false), 'The guest\'s direct rocket shatters the shield on both screens', { host: both[0][bearer], guest: both[1][bearer], rockets });
       await pair('shield-shattered', cam([2.6, 4.2, 1.9], [0, 10, 1.0]));
+
+      progress('wings folded in a narrow way');
+      const narrow = await host.evaluate(async () => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        const { wayWidth } = await import('/src/enemies/outpost/elite/shield.ts');
+        const cast = (x, y, z, dx, dz, reach) => ctx.physics.raycast(new V(x, y, z), new V(dx, 0, dz), reach, 1)?.distance ?? reach;
+        const nav = ctx.world.nav;
+        for (let x = -32; x <= 32; x += 0.5) for (let z = -34; z <= 34; z += 0.5) {
+          const g = nav.groundHeight(x, 2, z);
+          if (Number.isNaN(g) || Math.abs(g) > 0.15) continue;
+          const p = new V(x, 0, z);
+          if (nav.locate(p) < 0) continue;
+          for (let k = 0; k < 4; k++) {
+            const yaw = (k / 4) * Math.PI * 2;
+            const width = wayWidth(p, yaw, cast);
+            // A doorway or alley a man fits in but the spread shield does not.
+            if (width > 1.7 && width < 2.3) return { at: p.toArray(), yaw, width };
+          }
+        }
+        return null;
+      });
+      if (narrow) {
+        const [uid] = await host.evaluate(({ at: spot, yaw }) => {
+          window.__hold(true);
+          const { ctx } = window.__op2;
+          const V = ctx.player.position.constructor;
+          const o = ctx.enemies.outpost;
+          const men = o.elite.deploy('phalanx', [new V(...spot)], ['elite_riot']);
+          for (const q of o.squads) q.directed = true;
+          for (const e of men) { e.yaw = yaw; e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.face = 'lock'; }
+          return men.map(e => e.uid);
+        }, narrow);
+        await until(guest, u => (window.__op2.ctx.enemies.alive.find(e => e.uid === u)?.eliteBody?.fold ?? 0) > 0.8, uid, 8);
+        const folded = [await elites(host), await elites(guest)];
+        out.facts.fold = { narrow, host: folded[0][uid]?.fold, guest: folded[1][uid]?.fold };
+        check(folded[0][uid]?.fold > 0.8 && folded[1][uid]?.fold > 0.8, 'The wings fold in a narrow way on both screens', out.facts.fold);
+      }
     }
 
     // -------------------------------------------------------------------------------------------------------------------
@@ -386,6 +442,58 @@ export default async function (host, { outDir, sleep }) {
       await host.evaluate(u => { const s = window.__man(u); s.mag = 0; }, man);
       const reloaded = await until(guest, () => (window.__op2.ctx.coop.world.elite.counts.erel ?? 0) > 0 && (window.__seen.sounds.smg_reload ?? 0) > 0, null, 12, 'no reload on the guest');
       check(reloaded, 'The guest sees and hears him reload', await guest.evaluate(() => window.__op2.ctx.coop.world.elite.counts));
+    }
+
+    // -------------------------------------------------------------------------------------------------------------------
+    // 4b. A casualty screened by the shield and dragged out; a man burnt past saving ended by his own.
+    // -------------------------------------------------------------------------------------------------------------------
+    if (wants('rescue')) {
+      progress('a shield-covered drag');
+      await reset();
+      await home(-0.08);
+      const men = await host.evaluate(async () => {
+        const lab = await import('/src/enemies/outpost/elite/survivalLab.ts');
+        const men = window.__deploy(['elite_riot', 'elite_warden', 'elite_trooper'], [[-1.2, 15], [1.2, 17], [0.3, 14]]);
+        window.__hold(true);
+        window.__stage.survival.rescue.reset();
+        window.__casualty = men[2];
+        window.__fell = () => lab.fell(window.__op2.ctx.enemies, window.__man(window.__casualty), 40);
+        return men;
+      });
+      await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+      await sleep(900);
+      await guest.evaluate(() => { const s = window.__op2.ctx.coop.world.elite.puppets.seen; for (const k of Object.keys(s)) delete s[k]; });
+      await host.evaluate(() => window.__fell());
+      const [bearer, medic, hurt] = men;
+      const dragging = await until(guest, u => window.__op2.ctx.coop.world.elite.puppets.current(u) === 'drag', medic, 25, 'no drag on the guest');
+      await sleep(600);
+      const [h, g] = [await elites(host), await elites(guest)];
+      const apart = h[hurt] && g[hurt] ? Math.hypot(h[hurt].x - g[hurt].x, h[hurt].z - g[hurt].z) : 99;
+      await pair('drag', await clearCam([[3, 9, 2.2], [-3, 9, 2.2], [2, 10, 2.4], [-2, 10, 2.4]], [0, 15, 0.8]));
+      const up = await until(host, u => { const s = window.__man(u); return !!s && !s.downed; }, hurt, 25);
+      await sleep(900);
+      const seen = await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.puppets.seen }));
+      out.facts.drag = { dragging, apart: +apart.toFixed(2), bearer: g[bearer]?.pose, up, seen };
+      check(dragging && seen.screen >= 1 && seen.drag >= 1 && apart < 1.2, 'The guest sees the shield plant and the casualty dragged, where the host has him', out.facts.drag);
+      check(up && seen.treat >= 1, 'The guest sees him treated and back up', out.facts.drag);
+    }
+
+    if (wants('mercy')) {
+      progress('the mercy shot');
+      await reset();
+      await home(-0.1);
+      const men = await host.evaluate(() => { window.__hold(true); return window.__deploy(['elite_smg', 'elite_trooper'], [[-0.7, 9], [2.2, 10]]); });
+      await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+      await sleep(800);
+      await guest.evaluate(() => { const s = window.__op2.ctx.coop.world.elite.puppets.seen; for (const k of Object.keys(s)) delete s[k]; });
+      await host.evaluate(u => window.__stage.survival.fire.doomNow(window.__man(u)), men[0]);
+      const aiming = await until(guest, u => window.__op2.ctx.coop.world.elite.puppets.current(u) === 'mercy', men[1], 20, 'no mercy pose on the guest');
+      await sleep(350);
+      await pair('mercy', await clearCam([[2, 4, 2.0], [-2, 4, 2.0], [1, 5, 2.1]], [0, 9.5, 1.0]));
+      const gone = await until(guest, u => !window.__op2.ctx.enemies.alive.some(e => e.uid === u), men[0], 12);
+      const got = await guest.evaluate(() => ({ mercy: window.__op2.ctx.coop.world.elite.counts.emercy ?? 0 }));
+      out.facts.mercy = { aiming, gone, ...got };
+      check(aiming && gone && got.mercy >= 1, 'The guest sees one of his own raise the gun and end him', out.facts.mercy);
     }
 
     // -------------------------------------------------------------------------------------------------------------------
@@ -608,16 +716,243 @@ export default async function (host, { outDir, sleep }) {
     }
 
     // -------------------------------------------------------------------------------------------------------------------
+    // 9. The Advisors: a flying kick into the guest, a dive, smoke, and the whole team dead.
+    // -------------------------------------------------------------------------------------------------------------------
+    if (wants('advisor')) {
+      progress('advisor kick on the guest');
+      /** One Advisor team 5 m in front of the guest, the host well back. */
+      const advisors = async spots => {
+        await reset();
+        await host.evaluate(async () => {
+          window.__hold(true);
+          // Their own brain waits: every move here is called by the proof.
+          const { advisorsOf } = await import('/src/enemies/outpost/elite/advisors.ts');
+          const sys = advisorsOf(window.__op2.ctx.enemies.outpost.elite);
+          sys.hunt.update = () => {};
+          window.__move = (uid, what, ...args) => {
+            const o = window.__op2.ctx.enemies.outpost;
+            const s = window.__man(uid);
+            if (!s) return false;
+            o.focus(s.e.quarry);
+            const done = sys.moves[what](s, ...args);
+            o.focus(null);
+            return done;
+          };
+        });
+        await teleport(host, at(-1.6, -3), stage.yaw);
+        await teleport(guest, at(0, 1), stage.yaw);
+        for (const page of pages) await page.evaluate(() => { window.__op2.ctx.player.pitch = -0.02; });
+        await until(host, near => {
+          const body = [...window.__op2.ctx.coop.remotes.values()][0]?.char.root.position;
+          return !!body && Math.hypot(body.x - near[0], body.z - near[2]) < 1.5;
+        }, at(0, 1), 8);
+        const men = await host.evaluate(spots => {
+          const o = window.__op2.ctx.enemies.outpost;
+          const men = o.elite.deploy('advisors', spots.map(([s, far]) => window.__stage.at(s, far)), spots.map(() => 'elite_advisor'));
+          for (const q of o.squads) q.directed = true;
+          return men.map(e => e.uid);
+        }, spots);
+        await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+        return men;
+      };
+      /** One move, now (`what` a method of adv/moves.ts): true once he has begun it. */
+      const order = async (uid, what, ...args) => {
+        for (let i = 0; i < 20; i++) {
+          if (await host.evaluate(([uid, what, args]) => window.__move(uid, what, ...args), [uid, what, args])) return true;
+          await sleep(150);
+        }
+        progress(`he would not ${what}`);
+        return false;
+      };
+      const into = (uid, kind, seconds) => until(guest, ([u, k, s]) => {
+        const moves = window.__op2.ctx.coop.world.elite.moves;
+        return moves.current(u) === k && moves.time(u) >= s;
+      }, [uid, kind, seconds], 12, `no ${kind} on the guest`);
+
+      let [man] = await advisors([[0, 6.2]]);
+      // The guest feels this one: mortal for the length of it.
+      await guest.evaluate(() => {
+        const { ctx } = window.__op2;
+        const p = ctx.player;
+        p.modifiers.invulnerable = false;
+        p.maxHealth = p.health = 5000;
+        // Counted as it lands: health grows back.
+        window.__hurt = [];
+        ctx.events.on('player:damaged', d => window.__hurt.push({ amount: d.amount, source: d.source ?? '' }));
+      });
+      const stood = await guest.evaluate(() => window.__op2.ctx.player.position.toArray());
+      // From beside and above the guest, so the host's picture shows who is being kicked.
+      const kickView = await clearCam([[2.2, 0.6, 2.0], [-2.2, 0.6, 2.0], [1.4, 1.2, 1.9], [-1.4, 1.2, 1.9], [0.7, 0.2, 2.3]], [0, 2.8, 1.2]);
+      await order(man, 'kick');
+      const kicked = await into(man, 'kick', 0.82);
+      
+      await pair('advisor-kick', kickView);
+      await sleep(1300);
+      const hit = await guest.evaluate(from => {
+        const p = window.__op2.ctx.player;
+        const moves = window.__op2.ctx.coop.world.elite.moves;
+        const kick = window.__hurt.filter(h => !h.source || h.source === 'elite_advisor');
+        return { lost: +kick.reduce((a, h) => a + h.amount, 0).toFixed(1), hits: window.__hurt, moved: +Math.hypot(p.position.x - from[0], p.position.z - from[2]).toFixed(2), seen: { ...moves.seen } };
+      }, stood);
+      await guest.evaluate(() => { const p = window.__op2.ctx.player; p.modifiers.invulnerable = true; p.maxHealth = p.health = 1e6; });
+      out.facts.kick = hit;
+      check(kicked && hit.seen.kick >= 1 && hit.seen.kickHit >= 1, 'The guest sees the flying kick wind up, fly and land', hit);
+      check(hit.hits.some(h => h.amount >= 30) && hit.moved >= 2, 'The kick hurts the guest and throws them back', hit);
+
+      progress('advisor dive');
+      [man] = await advisors([[0, 11]]);
+      await sleep(600);
+      await order(man, 'dive');
+      const dove = await into(man, 'dive', 0.5);
+      await pair('advisor-dive', cam([1.1, 7.2, 1.5], [-0.6, 11, 0.9]));
+      check(dove, 'The guest sees the Advisor dive and shoot', await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.moves.seen })));
+
+      progress('advisor smoke');
+      [man] = await advisors([[0, 9]]);
+      await sleep(600);
+      const clouds = () => (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length;
+      const before = await guest.evaluate(clouds);
+      await order(man, 'smoke');
+      const threw = await into(man, 'smoke', 0.3);
+      await until(guest, n => (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length > n, before, 6);
+      // The cloud fills slowly.
+      await sleep(3200);
+      const after = await guest.evaluate(clouds);
+      const onHost = await host.evaluate(u => {
+        const s = window.__man(u);
+        return { clouds: (window.__op2.ctx.enemies.outpost.commander.smoke.standing ?? []).length, move: s?.elite.advisor.move.kind ?? null, downed: s?.e.downed ?? null, left: s?.elite.advisor.smokes ?? null };
+      }, man);
+      await pair('advisor-smoke', cam([0.9, 0.5, 2.1], [0, 7.5, 0.9]));
+      check(threw && after > before, 'The guest sees the canister thrown and the smoke bloom', { before, after, host: onHost });
+
+      progress('advisor roll, slip step and injector');
+      [man] = await advisors([[0, 11]]);
+      await sleep(600);
+      const rolled = (await order(man, 'dodge', true)) && (await into(man, 'roll', 0.15));
+      await sleep(900);
+      const slipped = (await order(man, 'dodge', false)) && (await into(man, 'slip', 0.05));
+      const pair2 = await advisors([[-0.6, 9], [0.5, 9]]);
+      await sleep(600);
+      const patched = await host.evaluate(async us => {
+        const { advisorsOf } = await import('/src/enemies/outpost/elite/advisors.ts');
+        const moves = advisorsOf(window.__op2.ctx.enemies.outpost.elite).moves;
+        const [a, b] = us.map(u => window.__man(u));
+        b.e.health = b.e.maxHealth * 0.35;
+        for (let i = 0; i < 40 && !moves.able(a); i++) await new Promise(r => setTimeout(r, 100));
+        return moves.patch(a, b);
+      }, pair2);
+      const injecting = patched && (await into(pair2[0], 'patch', 0.35));
+      const kneels = await until(guest, u => window.__op2.ctx.coop.world.elite.puppets.current(u) === 'patient', pair2[1], 5);
+      const moveSeen = await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.moves.seen }));
+      check(rolled && slipped && injecting && kneels, 'The guest sees the combat roll, the slip step, the injector and the man kneeling for it', moveSeen);
+
+      progress('advisor vault');
+      // Waist cover with floor both sides: him on one, the players on the other.
+      const cover = await host.evaluate(async () => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        const { pathWorld } = await import('/src/enemies/outpost/elite/adv/moves.ts');
+        const path = await import('/src/enemies/outpost/elite/adv/path.ts');
+        const pw = pathWorld(ctx);
+        const v = path.newVault();
+        const nav = ctx.world.nav;
+        for (let x = -19; x <= 19; x += 0.5) for (let z = -34; z <= 34; z += 0.5) {
+          const g = nav.groundHeight(x, 1.5, z);
+          if (Number.isNaN(g) || Math.abs(g) > 0.2) continue;
+          for (let k = 0; k < 4; k++) {
+            const yaw = (k / 4) * Math.PI * 2;
+            const d = new V(Math.sin(yaw), 0, Math.cos(yaw));
+            const a = new V(x, g, z);
+            if (!path.findVault(pw, a, d, v) || v.height < 0.8) continue;
+            const viewer = v.land.clone().addScaledVector(d, 4);
+            const vg = nav.groundHeight(viewer.x, 1.5, viewer.z);
+            if (Number.isNaN(vg) || Math.abs(vg) > 0.2) continue;
+            const eye = new V(viewer.x, vg + 1.6, viewer.z), chest = new V(a.x, g + 1.6, a.z);
+            const to = chest.clone().sub(eye);
+            const far = to.length();
+            if (ctx.physics.raycast(eye, to.normalize(), far, 1)) continue;
+            return { from: a.toArray(), dir: d.toArray(), viewer: [viewer.x, vg, viewer.z], hand: v.hand.toArray() };
+          }
+        }
+        return null;
+      });
+      if (!cover) check(false, 'No waist cover on this map to vault');
+      await reset();
+      const yawBack = Math.atan2(cover.dir[0], cover.dir[2]);
+      await teleport(host, cover.viewer, yawBack);
+      await teleport(guest, [cover.viewer[0] + cover.dir[2] * 0.9, cover.viewer[1], cover.viewer[2] - cover.dir[0] * 0.9], yawBack);
+      const vaulter = await host.evaluate(({ from, dir }) => {
+        window.__hold(true);
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        const o = ctx.enemies.outpost;
+        const [e] = o.elite.deploy('advisors', [new V(...from)], ['elite_advisor']);
+        for (const q of o.squads) q.directed = true;
+        e.yaw = Math.atan2(dir[0], dir[2]);
+        return e.uid;
+      }, cover);
+      await until(guest, u => window.__op2.ctx.enemies.alive.some(e => e.uid === u), vaulter, 8);
+      await sleep(400);
+      const over = await host.evaluate(async ([uid, from, dir]) => {
+        const { advisorsOf } = await import('/src/enemies/outpost/elite/advisors.ts');
+        const sys = advisorsOf(window.__op2.ctx.enemies.outpost.elite);
+        sys.hunt.update = () => {};
+        const V = window.__op2.ctx.player.position.constructor;
+        for (let i = 0; i < 40; i++) {
+          // Back to the spot each try: his walk takes him off it.
+          const s = window.__man(uid);
+          s.e.position.set(...from);
+          s.e.velocity.set(0, 0, 0);
+          if (sys.moves.vaultOver(s, new V(...dir))) return true;
+          await new Promise(r => setTimeout(r, 150));
+        }
+        return false;
+      }, [vaulter, cover.from, cover.dir]);
+      const vaulting = over && (await into(vaulter, 'vault', 0.28));
+      const side = [-cover.dir[2], 0, cover.dir[0]];
+      const mid = [cover.hand[0], cover.hand[1] + 0.2, cover.hand[2]];
+      const shots = [3.5, -3.5].map(k => ({ from: [mid[0] + side[0] * k + cover.dir[0] * 1.2, mid[1] + 0.9, mid[2] + side[2] * k + cover.dir[2] * 1.2], to: mid }));
+      const open = await host.evaluate(views => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        return views.findIndex(v => { const a = new V(...v.to), d = new V(...v.from).sub(a); const far = d.length(); return !ctx.physics.raycast(a.addScaledVector(d.normalize(), 0.5), d, far - 0.2, 1); });
+      }, shots);
+      await pair('advisor-vault', shots[Math.max(0, open)]);
+      check(vaulting, 'The guest sees the Advisor vault the cover', { over, cover: { hand: cover.hand } });
+
+      progress('the whole Advisor team dead');
+      const team = await advisors([[-1.5, 8], [0, 9], [1.5, 8]]);
+      // A man of another unit stands by: it is the others who speak of them.
+      await host.evaluate(() => window.__deploy(['elite_trooper'], [[3, 14]]));
+      await sleep(900);
+      await Promise.all(pages.map(p => p.evaluate(() => { window.__seen.banners.length = 0; window.__seen.lines.length = 0; })));
+      await host.evaluate(us => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        for (const u of us) {
+          const e = ctx.enemies.alive.find(x => x.uid === u);
+          if (e) ctx.enemies.applyDamage(e, { amount: 99999, type: 'explosive', point: e.center.clone(), dir: new V(0, 0, 1), force: 2, source: 'rocket', region: 'chest' });
+        }
+      }, team);
+      await until(guest, () => window.__seen.banners.includes('ADVISOR TEAM ELIMINATED'), null, 8, 'no banner on the guest');
+      await sleep(4500);
+      const wiped = await guest.evaluate(() => ({ banners: window.__seen.banners, lines: window.__seen.lines.map(l => l.text) }));
+      out.facts.wipe = wiped;
+      check(wiped.banners.includes('ADVISOR TEAM ELIMINATED') && wiped.lines.length > 0, 'The guest gets the banner and hears the Elites react', wiped);
+    }
+
+    // -------------------------------------------------------------------------------------------------------------------
     // The wire.
     // -------------------------------------------------------------------------------------------------------------------
     const seconds = (Date.now() - began) / 1000;
     out.facts.wire = await host.evaluate(() => {
       const stats = window.__op2.net.snapshot();
-      const mine = ['egear', 'epose', 'erel', 'edes', 'emercy', 'efrag'];
+      const mine = ['egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'emove', 'ewipe'];
       const events = Object.fromEntries(Object.entries(stats.events).filter(([k]) => mine.includes(k)).map(([k, v]) => [k, v.out.bytes]));
       return { seconds: stats.seconds, events, perGuest: Object.values(events).reduce((a, b) => a + b, 0) / stats.seconds };
     });
-    check(out.facts.wire.perGuest < 300, 'The Elites\' own events add under 300 bytes a second for a guest', { ...out.facts.wire, played: seconds });
+    // (Nothing to measure when only the arrival was asked for: the counters are reset after it.)
+    if (out.facts.wire.seconds > 2) check(out.facts.wire.perGuest < 300, 'The Elites\' own events add under 300 bytes a second for a guest', { ...out.facts.wire, played: seconds });
     const failed = await guest.evaluate(() => window.__op2.ctx.coop.world.attacks.seen.failed);
     check(failed === 0, 'No Elite attack failed to play on the guest\'s copy', failed);
     check(out.errors.length === 0, 'No page errors', out.errors);

@@ -79,6 +79,7 @@ export const advisors: EliteModuleFactory = (host: EliteHost) => {
     init() {
       const { events } = host.w.ctx;
       events.on('weapon:fired', () => hunt.playerFired());
+      events.on('coop:shots', () => hunt.playerFired());
       events.on('elite:teamWiped', t => {
         if (t.team === 'advisors' && !isGuest(host.w.ctx)) wipe.start(host.w.now, lastFell.x, lastFell.z);
       });

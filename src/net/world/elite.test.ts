@@ -6,7 +6,9 @@ import * as THREE from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Enemy } from '../../enemies/Enemy';
 import type { Soldier } from '../../enemies/outpost/soldier';
-import { applyGear, GEAR, POSES, readGear, readPose, type PoseView } from '../../enemies/outpost/elite/coop';
+import { applyGear, freshMove, GEAR, MOVE_KINDS, POSES, readGear, readMove, readPose, type PoseView } from '../../enemies/outpost/elite/coop';
+import { freshAdvisor } from '../../enemies/outpost/elite/advisors';
+import { KICK } from '../../enemies/outpost/elite/adv/numbers';
 import { guestShots } from '../../enemies/outpost/elite/coopPuppet';
 import type { EliteSoldier } from '../../enemies/outpost/elite/module';
 import { FLASH } from '../../weapons/mattock';
@@ -37,8 +39,8 @@ type Job = 'none' | 'roll' | 'spray' | 'drag' | 'warn' | 'screen' | 'kit';
 
 function soldier(e: Enemy, job: Job = 'none', jobAt = 0): EliteSoldier {
   return {
-    e, reloadUntil: 0, surrendered: false,
-    elite: { id: e.id, survival: { job, jobAt, phase: 0, other: null, medic: false, charges: -1 } },
+    e, reloadUntil: 0, surrendered: false, downed: false,
+    elite: { id: e.id, survival: { job, jobAt, phase: 0, other: null, medic: false, charges: -1 }, advisor: freshAdvisor() },
   } as unknown as EliteSoldier;
 }
 
@@ -197,6 +199,112 @@ describe('reloads and gear on the wire', () => {
   });
 });
 
+describe('the Advisors on the wire', () => {
+  const advisor = (uid: number): EliteSoldier => soldier(man(uid, 'elite_advisor'));
+
+  it('reads the move he is in, with what a copy needs to play it', () => {
+    const s = advisor(7);
+    const view = freshMove();
+    expect(readMove(s, view)).toBe(false);
+    const m = s.elite.advisor.move;
+    m.kind = 'vault';
+    m.t = 0.2;
+    m.anchors.hand.set(1, 1.1, 2);
+    s.elite.advisor.vault.height = 0.9;
+    expect(readMove(s, view)).toBe(true);
+    expect(view).toMatchObject({ k: 'vault', t: 0.2, lift: 0.9, hit: false, whiff: false });
+    expect(view.hand.toArray()).toEqual([1, 1.1, 2]);
+    m.kind = 'kick';
+    m.end = KICK.end + KICK.whiffExtra;
+    expect(readMove(s, view) && view.whiff).toBe(true);
+    m.done = true;
+    expect(readMove(s, view) && view.hit && !view.whiff).toBe(true);
+  });
+
+  it('names his swagger, stalk and patching between moves, and none of them during one', () => {
+    const s = advisor(7);
+    const view: PoseView = { p: 'none', t: 0, other: 0 };
+    s.elite.advisor.swaggering = true;
+    expect(readPose(s as unknown as Soldier, null, 10, view) && view.p).toBe('swagger');
+    s.elite.advisor.move.kind = 'dive';
+    expect(readPose(s as unknown as Soldier, null, 10, view)).toBe(false);
+    s.elite.advisor.move.kind = null;
+    s.elite.advisor.swaggering = false;
+    s.elite.advisor.crouched = true;
+    expect(readPose(s as unknown as Soldier, null, 10, view) && view.p).toBe('stalk');
+    s.elite.advisor.patched = true;
+    expect(readPose(s as unknown as Soldier, null, 10, view) && view.p).toBe('patient');
+  });
+
+  it('says a swagger once however long it lasts, and a guest\'s copy does not start it over', () => {
+    const s = advisor(7);
+    const t = match(s);
+    s.elite.advisor.swaggering = true;
+    for (let i = 0; i < 8; i++) {
+      t.elite.w.now = 10 + i;
+      t.step();
+      t.guestNet.animate(1);
+    }
+    expect(t.said('epose')).toHaveLength(1);
+    expect(t.guestNet.puppets.seen.swagger).toBe(1);
+    // A player coming back is told of it, and the one already playing carries on.
+    t.hostNet.catchUp(t.guestLobbies[0]!.you);
+    t.relay.flush();
+    expect(t.guestNet.puppets.seen.swagger).toBe(1);
+    // Past the age at which a motion nobody ended is given up: a held one is not.
+    for (let i = 0; i < 40; i++) t.guestNet.animate(1);
+    expect(t.guestNet.puppets.current(7)).toBe('swagger');
+    t.dispose();
+  });
+
+  it('says a move once, then that it landed, then that it is over', () => {
+    const s = advisor(7);
+    const t = match(s);
+    const m = s.elite.advisor.move;
+    m.kind = 'kick';
+    m.t = 0.1;
+    m.end = KICK.end;
+    t.step();
+    t.elite.w.now = 10.4;
+    m.t = 0.5;
+    t.step();
+    expect(t.said('emove')).toHaveLength(1);
+    expect(t.said('emove')[0]).toMatchObject({ uid: 7, k: MOVE_KINDS.indexOf('kick') });
+    expect(t.guestNet.moves.current(7)).toBe('kick');
+    m.done = true;
+    t.step();
+    expect(t.said('emove').at(-1)).toMatchObject({ uid: 7, x: 1 });
+    expect(t.guestNet.moves.seen.kickHit).toBe(1);
+    m.kind = null;
+    t.step();
+    expect(t.said('emove').at(-1)).toMatchObject({ uid: 7, k: 0 });
+    expect(t.guestNet.moves.current(7)).toBe('none');
+    t.dispose();
+  });
+
+  it('drops a move for a man who is no Advisor, or with a bad number', () => {
+    const t = match(soldier(man(7)), advisor(8));
+    const send = (event: unknown): void => (t.hw as unknown as { w: { send(e: unknown): void } }).w.send(event);
+    send({ t: 'emove', uid: 7, k: 1, s: 0, ht: 0 });
+    send({ t: 'emove', uid: 8, k: 99, s: 0, ht: 0 });
+    send({ t: 'emove', uid: 8, k: 3, s: 0, ht: 0, h: [1, 'a', 2] });
+    send({ t: 'emove', uid: 8, k: 4, s: 0, ht: 0, f: 99 });
+    t.relay.flush();
+    expect(t.guestNet.moves.current(7)).toBe('none');
+    expect(t.guestNet.moves.current(8)).toBe('none');
+    t.dispose();
+  });
+
+  it('puts the wiped team\'s banner on a guest', () => {
+    const t = match();
+    t.host.events.emit('elite:teamWiped', { team: 'advisors', squad: 'Hotel' });
+    t.relay.flush();
+    t.guestNet.animate(0.5);
+    expect(t.guests[0]!.ctx.hud.banner).toHaveBeenCalledWith('ADVISOR TEAM ELIMINATED', 'EVERY TRANSPONDER IS DARK', '#ff2a2a');
+    t.dispose();
+  });
+});
+
 describe('the deserter\'s verdict', () => {
   it('keeps a guest\'s copy from firing at a man who turned back', () => {
     const t = match(soldier(man(7)), soldier(man(8)));
@@ -260,6 +368,19 @@ describe('a guest\'s flash shell', () => {
     expect(t.relay.sent('award')).toHaveLength(1);
     // The host's own doing is the host's to pay.
     expect(t.hw.rewardActing(150, 'INTERVENED', new THREE.Vector3())).toBe(false);
+    t.dispose();
+  });
+});
+
+describe('a friend put down', () => {
+  it('is remarked on once, not every look', () => {
+    const t = match(soldier(man(7)));
+    const life = t.hw.team.life(t.guestLobbies[0]!.you);
+    t.settle();
+    life.state = 'down';
+    t.settle();
+    t.settle();
+    expect(t.elite.playerDown).toHaveBeenCalledTimes(1);
     t.dispose();
   });
 });

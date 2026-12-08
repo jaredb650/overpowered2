@@ -6,11 +6,14 @@ import { isBossRound } from '../overtime/plan';
 import {
   ADVISORS_EVERY, ADVISORS_FOUR_FROM, ADVISORS_FROM, ELITE_MAX_ALIVE, ELITE_TEAMS, HEAVY_FROM, type EliteId, type EliteTeamId,
 } from './plan';
+import type { EliteSpecialtyId } from './specialistPlan';
 
 export interface EliteArrival {
   type: EliteTeamId;
   /** In seat order. */
   members: EliteId[];
+  /** One a member, from round 20: the specialty he carries (specialistPlan.ts), or null. */
+  specials?: (EliteSpecialtyId | null)[];
 }
 
 export interface EliteRound {

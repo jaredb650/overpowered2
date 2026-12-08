@@ -344,7 +344,8 @@ export class Outpost {
   blocksRoomEntry(e: Enemy, nx: number, nz: number): boolean {
     if (!this.overtimeActive || !this.platoon.graph.built) return false;
     const s = soldierOf(e);
-    if (!s || !s.fighting || s.squad.breachEntryOpen) return false;
+    // A twin in his frenzy (elite/specialists.ts) waits at no door.
+    if (!s || !s.fighting || s.squad.breachEntryOpen || (s.elite?.special === 'twins' && s.elite.busy)) return false;
     const pRoom = this.platoon.graph.roomAt(this.w.player.position);
     if (!pRoom || !pRoom.isIndoorRoom) return false;
     const b = pRoom.bounds;

@@ -21,7 +21,10 @@ export type EliteKey =
   | 'rescueHopeless' | 'rescueUp' | 'painSelf' | 'burnSelf' | 'burnBreach' | 'burnScream' | 'extinguish' | 'mercyShot' | 'rallyRegular'
   | 'deserterWarn' | 'deserterComply' | 'deserterShot' | 'vipEscort' | 'lastAlive' | 'questioned' | 'killPlayer' | 'reload'
   | 'grenadeOut' | 'grenadeIn' | 'adaptFire' | 'adaptFlash' | 'adaptExplosive' | 'adaptSniper' | 'adaptMelee' | 'adaptVertical'
-  | 'adaptCamp' | 'adaptAir' | 'adaptShield' | 'advisorKick' | 'advisorDive' | 'advisorSmoke' | 'advisorLast' | 'advisorTeamWiped';
+  | 'adaptCamp' | 'adaptAir' | 'adaptShield' | 'advisorKick' | 'advisorDive' | 'advisorSmoke' | 'advisorLast' | 'advisorTeamWiped'
+  // The Elite specialists' own calls (elite/specialists.ts).
+  | 'preach' | 'preacherDown' | 'directorLock' | 'directorMark' | 'directorDown' | 'gunSetup' | 'gunSet' | 'eyeLock' | 'eyeFlush'
+  | 'eyeDown' | 'twinsLink' | 'twinFrenzy' | 'twinSpent';
 export type EliteConcept = `el${Capitalize<EliteKey>}`;
 
 export type CommsKind =

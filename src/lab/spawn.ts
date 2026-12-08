@@ -14,6 +14,8 @@ import { equipFlameTrooper } from '../enemies/outpost/overtime/troops/flameTroop
 import { VEHICLES } from '../enemies/vehicles';
 import { dressMoraleOfficer } from '../enemies/outpost/overtime/troops/moraleOfficer';
 import { ELITE_TEAMS, type EliteTeamId } from '../enemies/outpost/elite/plan';
+import { ELITE_SPECIALISTS, type EliteSpecialtyId } from '../enemies/outpost/elite/specialistPlan';
+import { dressSpecialistBody, spawnSpecialist } from '../enemies/outpost/elite/specialists';
 import type { CallInManager } from '../progression/callins/manager';
 import type { Objects } from '../world/objects';
 import { WALL } from '../world/structures';
@@ -157,6 +159,40 @@ export class LabSpawner {
     if (!outpost) for (let i = 0; i < ids.length; i++) {
       const e = this.place(ids[i]!, places[i]!, ai);
       if (e) men.push(e);
+    }
+    for (const e of men) {
+      e.yaw = Math.atan2(player.position.x - e.position.x, player.position.z - e.position.z);
+      if (outpost && ai !== 'on') this.still(e, ai);
+    }
+    return men;
+  }
+
+  /**
+   * One Elite specialist (enemies/outpost/elite/specialists.ts), or both men of a crew or pair, at the crosshair. With the
+   * Outpost's rules he does his trick; on the Test Range he stands in his kit and fights with no squad.
+   */
+  eliteSpecialist(kind: EliteSpecialtyId, ai: AiMode, at?: THREE.Vector3): Enemy[] {
+    const { player, world } = this.ctx;
+    const base = at ? _at.copy(at) : this.aimPoint(1, _at);
+    _flat.subVectors(base, player.position).setY(0);
+    if (_flat.lengthSq() < 1e-4) _flat.set(player.forward.x, 0, player.forward.z);
+    _flat.normalize();
+    _right.set(-_flat.z, 0, _flat.x);
+    const sheet = ELITE_SPECIALISTS[kind];
+    const outpost = this.enemies.outpost;
+    let men: Enemy[] = [];
+    if (outpost) men = spawnSpecialist(outpost.elite, kind, base.clone(), _right.clone());
+    else {
+      for (let i = 0; i < sheet.men; i++) {
+        const p = base.clone().addScaledVector(_right, (i - (sheet.men - 1) / 2) * 1.4);
+        const ground = world.nav.groundHeight(p.x, p.y + 1.5, p.z);
+        if (!Number.isNaN(ground)) p.y = ground;
+        const e = this.place(sheet.unit, p, ai);
+        if (!e) continue;
+        dressSpecialistBody(this.ctx, e, kind, i);
+        men.push(e);
+      }
+      if (kind === 'twins' && men.length === 2) this.enemies.linkedPairs.linkEnemies(men[0]!, men[1]!);
     }
     for (const e of men) {
       e.yaw = Math.atan2(player.position.x - e.position.x, player.position.z - e.position.z);

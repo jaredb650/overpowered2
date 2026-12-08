@@ -14,6 +14,7 @@ import type { AdaptationId, TrickId } from '../../commander/adaptations';
 import { plansFor, type SquadPlan } from '../../commander/director';
 import type { EliteArrival } from '../elite/arrival';
 import type { EliteTeamId } from '../elite/plan';
+import type { EliteSpecialtyId } from '../elite/specialistPlan';
 import { MIN_SQUAD, SQUAD_TEMPLATES } from '../doctrine';
 import { AFTER_ROUND_10, sheetOf, WAYS, type OvertimeRound, type TroopId, type Way } from './plan';
 import { troopSeats } from './troops';
@@ -36,6 +37,8 @@ export interface OtSquad {
   troop: TroopId | null;
   /** An Elite team (outpost/elite): its men are Elites and it comes as one squad. */
   elite?: EliteTeamId;
+  /** An Elite team's specialists, one entry a member (outpost/elite/specialistPlan.ts). */
+  specials?: readonly (EliteSpecialtyId | null)[];
 }
 
 export interface OtWave {
@@ -227,7 +230,12 @@ export function composeOvertimeRound(r: OvertimeRound, opts: ComposeOptions = {}
   const gap = elite.length > 0 ? Math.max(1, Math.floor(out.length / elite.length)) : 0;
   for (let i = 0; i < elite.length; i++) {
     const a = elite[i]!;
-    out.splice(Math.min(out.length, 1 + i * (gap + 1)), 0, { members: [...a.members], seats: [], way: order[rest.length + i]!, plan: null, troop: null, elite: a.type });
+    let way = order[rest.length + i]!;
+    // A heavy gun crew does not jump (as the Garrison's does not).
+    if (way === 'parachute' && a.specials?.includes('emplacement')) way = 'gate';
+    const squad: OtSquad = { members: [...a.members], seats: [], way, plan: null, troop: null, elite: a.type };
+    if (a.specials) squad.specials = [...a.specials];
+    out.splice(Math.min(out.length, 1 + i * (gap + 1)), 0, squad);
   }
   for (const s of out) s.seats = seatsOf(s);
 

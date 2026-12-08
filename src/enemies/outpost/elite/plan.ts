@@ -296,10 +296,13 @@ export const ELITE_LINES = [
   'deserterComply', 'deserterShot', 'vipEscort', 'lastAlive', 'questioned', 'killPlayer', 'reload', 'grenadeOut', 'grenadeIn',
   'adaptFire', 'adaptFlash', 'adaptExplosive', 'adaptSniper', 'adaptMelee', 'adaptVertical', 'adaptCamp', 'adaptAir', 'adaptShield',
   'advisorKick', 'advisorDive', 'advisorSmoke', 'advisorLast', 'advisorTeamWiped',
+  'preach', 'preacherDown', 'directorLock', 'directorMark', 'directorDown', 'gunSetup', 'gunSet', 'eyeLock', 'eyeFlush',
+  'eyeDown', 'twinsLink', 'twinFrenzy', 'twinSpent',
 ] as const satisfies readonly EliteKey[];
 
 /** Seconds before the same key again, anywhere on the map (default 3). */
 export const ELITE_LINE_GAPS: Readonly<Partial<Record<EliteLine, number>>> = {
   spot: 6, order: 5, painSelf: 6, reload: 6, comradeDown: 5, formationHold: 12, gapFire: 7, flank: 8, cutOff: 8, grenadeOut: 2,
   grenadeIn: 2, killPlayer: 4, shieldDown: 3, lastAlive: 2, questioned: 0,
+  preach: 6, directorLock: 10, directorMark: 6, eyeLock: 9, eyeFlush: 6, twinsLink: 7,
 };

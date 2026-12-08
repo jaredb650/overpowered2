@@ -1051,6 +1051,9 @@ killPlayer, advisorLast and advisorTeamWiped).
 - No row has a blank; `hold` is the clip's length plus 0.1 s. Tests: `chatter/elite.test.ts`.
 - **Condition** (`condition.ts`): the garrison's "only a Fine man talks big" does not apply. A captured Elite answers when
   questioned and a hurt Advisor stays cocky; only a throat or lung wound, or being `burnt`, silences him.
+- **The specialists' calls** (rows 4510 to 4539, `docs/notes/elite-specialists.md`): 13 more keys, each in one voice only,
+  one to four lines each: preach, directorDown, eyeDown (`el1`); preacherDown, directorLock, directorMark, twinsLink,
+  twinFrenzy, twinSpent (`el2`); gunSetup, gunSet, eyeLock, eyeFlush (`el3`).
 
 **Playing them** (`Comms.sayElite`, reached by `outpost.elite.say(soldier, key, force)`; with no soldier, the first Elite on his
 feet whose voice has the key). The unit gives the voice (`elite/chatter.ts` `eliteVoiceIndex`; the man who leads a team is `el1`,

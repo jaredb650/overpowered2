@@ -57,7 +57,7 @@ export const WORDS = new Words([
   // Added at the end, so no word above changes its number (2026-12-04: grenade returns, a guest's returned flash).
   'projret', 'projok', 'gbang', 'fl',
   // Elite Troops (world/elite.ts).
-  'egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'eflash', 'tag',
+  'egear', 'epose', 'erel', 'edes', 'emercy', 'efrag', 'eflash', 'tag', 'emove', 'ewipe',
 ]);
 
 /** Every world event as a packed tree. An event the tree cannot carry exactly as JSON would (none today) goes as JSON. */
