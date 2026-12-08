@@ -1,7 +1,8 @@
 # Elite Troops in co-op (as built, 2026-12-08)
 
 What a guest sees and hears of the Elites, and how a guest's own actions count. The host still decides everything. Base:
-`docs/notes/coop.md`; the faction: `elite-foundation.md`, `elite-tactics.md`, `elite-survival.md`, `elite-looks.md`.
+`docs/notes/coop.md`; the faction: `elite-foundation.md`, `elite-tactics.md`, `elite-survival.md`, `elite-advisors.md`,
+`elite-looks.md`.
 
 ## Already crossing before this work
 
@@ -15,6 +16,7 @@ postures (crouch, cover, kneel, revive, burning, hands up), radio lines with the
 |---|---|
 | `enemies/outpost/elite/coop.ts` | Host side of the data: `readGear`, `readPose`, `eachPose`; guest side `applyGear` |
 | `enemies/outpost/elite/coopPuppet.ts` | A guest's copy playing a motion, with its sounds and jet; `guestShots` (mercy and execution on a copy) |
+| `enemies/outpost/elite/coopMoves.ts` | A guest's copy of an Advisor playing a move: the same clip, sounds, glints, dust, sidearm and canister |
 | `enemies/outpost/elite/survivalFx.ts` | The survival sounds and puffs, one function each, run by the host and by a guest alike |
 | `net/world/elite.ts` | The wire (`EliteNet`) |
 
@@ -28,9 +30,12 @@ postures (crouch, cover, kneel, revive, burning, hands up), radio lines with the
 | `edes` `{uid, o, k}` | host to all | deserter: `warn`, `comply`, `shot`, `saved` | fact |
 | `emercy` | host to all | the mercy shot lands (its blood) | cosmetic |
 | `efrag` `{slot, tag}` | host to all | an Elite picked up that player's frag: it leaves every screen | fact |
+| `emove` | host to all | an Advisor's move starts, ends, or (kick) lands or misses; resent on catch-up | fact |
+| `ewipe` | host to all | a whole Advisor team is dead (the banner) | fact |
 | `eflash` `{at}` | guest to host | my flash shell burst; the host checks who, where (shell range + 20 m), 4 a second, and uses the shell's own radius | fact |
 
-Measured in the proof: about **10 bytes a second** per guest in a busy staged fight (the Overtime budget is 1,500).
+`epose` also carries the Advisors' swagger, stalk and patient (held until they change: said once). Measured in the proof:
+about **10 to 25 bytes a second** per guest in busy staged fights (the Overtime budget is 1,500).
 
 ## What shows on a guest now
 
@@ -41,6 +46,9 @@ Measured in the proof: about **10 bytes a second** per guest in a busy staged fi
 - Coated suits, hip extinguishers, shuttered visors, bolt-on visor plates (a real plate: shot off on every screen), the
   taken medic pack.
 - Reloads (animation and sound).
+- Advisors: the flying kick (visor flare tell, flight, strike or miss), dive and shoot with the sidearm, vault, gap leap,
+  smoke canister and cloud, combat roll and slip step, the injector, swagger, stalk (footsteps as soft as the host's), the
+  team-wiped banner and radio. A kick that hits a guest hurts, throws and shakes that guest, not the host.
 - A man who turns back is not shot on the guest's screen (the verdict goes before the shot in the same batch).
 - Radio lines read "Elite <squad>" as on the host (they read "Lt").
 - Minigun, flamer and bursts aim at the player the host named: a copy's soldier has no senses, and aimed at his own spawn
@@ -54,15 +62,18 @@ Measured in the proof: about **10 bytes a second** per guest in a busy staged fi
 - A guest's frag can be taken and thrown back; it is thrown at whoever is nearest where it lay.
 - Habits count any player: air support (`coop:callin`), height and camping (each player watched), the door anyone last
   used, reload rushes (`coop:reload`), plus kills, head shots, flashes, fire and piercing hits, which already did.
-- VIP escorts measure to the nearest player; a man's line of fire is checked against his own target (`Enemy.quarry`).
+- VIP escorts measure to the nearest player; a man's line of fire is checked against his own target (`Enemy.quarry`); each
+  Advisor picks his moves against the player he is on, and a friend's shots drop his swagger.
 - A guest down is answered with the Elites' kill line.
 
 ## Proof
 
-`tools/scripts/coop-elites.mjs` (in `coop-all.mjs` as `overtime-elites`): round 11's team arrives; then the shield team, the
-minigun, extinguisher, roll, reload, three deserters (executed, turned back, saved by the guest), adaptation gear, the
-guest's flash, a guest's kill and pay, a guest's frag, two teams on two players, and the bytes. Pictures of both screens from
-one camera. `ELITES_ONLY=<parts>` runs some of it. Unit tests: `src/net/world/elite.test.ts`.
+`tools/scripts/coop-elites.mjs` (in `coop-all.mjs` as `overtime-elites`): round 11's team arrives; then the shield team
+(blocking, shattered by the guest's rocket, wings folded in a narrow way), the minigun, extinguisher, roll, reload, a
+shield-covered drag, the mercy shot, three deserters (executed, turned back, saved by the guest), adaptation gear, the
+guest's flash, a guest's kill and pay, a guest's frag, two teams on two players, the Advisors (kick into the guest, dive,
+smoke, team wiped) and the bytes. Pictures of both screens from one camera. `ELITES_ONLY=<parts>` runs some of it. Unit
+tests: `src/net/world/elite.test.ts`.
 
 ```sh
 node tools/scripts/coop-all.mjs --port <yours> --only overtime-elites
@@ -75,3 +86,5 @@ node tools/scripts/coop-all.mjs --port <yours> --only overtime-elites
 - Whether a guest's copy of a surrendering garrison man drops his gun is as it was for any prisoner (not new here).
 - A frag taken within the last ~0.2 s of its fuse may already be gone on its thrower's screen (the copy's fuse is read short
   by that much to allow for the way).
+- Vault, gap leap, combat roll, slip step and the injector are wired and unit-checked as moves, but not each shown in the
+  browser proof.
