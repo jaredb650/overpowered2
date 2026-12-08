@@ -88,6 +88,16 @@ with the visor armour). Fire, flash and visor armour are
 `module.ts` / `index.ts`: `damageShare` (blast screening), called by `EnemyManager.applyDamage` for Elites only.
 `squad.ts`: `eliteEntry`. `Combat` / `Projectiles`: `listPlayerGrenades`, `takePlayerGrenade`.
 
+## Seams with the survival side
+
+- A man with a survival job (`survival.job` other than `none`) is left out of his team's formation, and his place is
+  filled; a bearer covering a casualty is still the anchor. Survival's job behaviours must keep scoring above `eliteForm` (2).
+- The `sniper` habit is shared: once on, tactics never switches it off.
+- The Lab's "ELITE TROOPS" section holds tactics' "Learnt" toggles; survival's test buttons go beside them (a merge of the
+  two conflicts in `lab/index.ts` and `lab/panel.ts` only: keep both rows).
+- Checked by a trial merge of survival's commit e52195189 (not kept): typecheck, Outpost and tactics tests and the 40 fights
+  passed (shelter 82%, fan-out 93 of 96).
+
 ## Checking it
 
 - `src/enemies/outpost/elite/tactics.test.ts` (sums, jobs, habits, composition, screening).
