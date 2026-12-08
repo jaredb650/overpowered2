@@ -1,6 +1,7 @@
 /**
- * The face thrust and half-decapitation (katanaFace.ts), held to the owner's spec line by line: in through the face with
- * the edge down and a third of the blade out the back; a twist sideways that wrenches the head; a slash out through the
+ * The face thrust and half-decapitation (katanaFace.ts), held to the owner's spec line by line: he stands square in front
+ * and the thrust is straight ahead (no side angle); in through the face with the edge down and a third of the blade out the
+ * back; a twist sideways that wrenches the head; a slash out through the
  * side of the neck that leaves the head half on.
  */
 import * as THREE from 'three';
@@ -10,7 +11,7 @@ import { TestDummy } from '../../../../gore/testDummy';
 import { armCheck, realHands } from '../armCheck';
 import { victimPoint, type PickFacts, type SceneApi, type V3 } from '../scene';
 import scene, {
-  BLADE, CUT, DEEP, ENTRY, GO, HEAD_THROUGH, IN, NECK, OUT, TWIST, TWISTED, depth, katanaFaceMetrics,
+  AIM, BLADE, CUT, DEEP, ENTRY, GO, HEAD_THROUGH, IN, LOAD, NECK, NECK_SIDE, OUT, TWIST, TWISTED, depth, katanaFaceMetrics,
 } from './katanaFace';
 
 const deg = (r: number): number => (r * 180) / Math.PI;
@@ -85,17 +86,33 @@ describe('katanaFace', () => {
       const f = at(t);
       // Into the face (-Z of a man facing +Z), rising a little.
       expect(f.dir.z).toBeLessThan(-0.95);
-      // The edge as near straight down as a rising blade has it.
-      expect(deg(f.edge.angleTo(new THREE.Vector3(0, -1, 0)))).toBeLessThan(13);
+      // The edge down: measured square to the blade, which rises, so its own "down" leans with it.
+      const down = new THREE.Vector3(0, -1, 0).addScaledVector(f.dir, f.dir.y).normalize();
+      expect(deg(f.edge.angleTo(down))).toBeLessThan(6);
     }
     for (const t of [DEEP + 0.12, TWIST - 0.02]) expect(off(at(t), at(t).entry)).toBeLessThan(0.005);
     expect(log).toContain('through');
   });
 
+  it('is straight on: he stands square, the thrust has no side angle, and neither the look nor the lunge slants', () => {
+    // His body is never turned.
+    for (const k of scene.victim) expect(k.yaw ?? 0).toBe(0);
+    // The player lunges straight at him, and looks straight at him until the slash leaves.
+    for (const k of scene.steps!) expect(k.right).toBe(0);
+    for (const k of scene.camera) if (k.t <= CUT) expect(k.yaw ?? 0).toBe(0);
+    // The blade lies in the middle plane from the wait to the end of the hold: nothing of it points left or right.
+    const { at } = play(TWIST - 0.01);
+    for (const t of [LOAD + 0.05, GO + 0.04, DEEP, TWIST - 0.02]) {
+      expect(Math.abs(at(t).dir.x)).toBeLessThan(0.001);
+      expect(Math.abs(at(t).guard.x - at(t).entry.x)).toBeLessThan(0.005);
+    }
+  });
+
   it('twists the edge out sideways toward his right, and his head goes with it, round the blade', () => {
-    const { at } = play(CUT - 0.005);
+    const { at } = play(CUT - AIM);
     const before = at(TWIST - 0.01);
-    const after = at(CUT - 0.01);
+    // Held out sideways for the beat, before it is laid over for the rip.
+    const after = at(CUT - AIM - 0.006);
     // His right is -X: the edge has rolled from down to nearly square out that way.
     expect(after.edge.x).toBeLessThan(-0.93);
     expect(deg(before.edge.angleTo(after.edge))).toBeGreaterThan(70);
@@ -111,8 +128,16 @@ describe('katanaFace', () => {
 
   it('slashes out low through the right side of his neck, and the head is left on by the left', () => {
     const { log, kept, at } = play(OUT + 0.05);
-    expect(katanaFaceMetrics.outRight).toBeGreaterThan(0.12);
-    expect(katanaFaceMetrics.outDown).toBeGreaterThan(0.14);
+    expect(katanaFaceMetrics.outRight).toBeGreaterThan(NECK_SIDE + 0.01);
+    // As it clears the side of him, the part that was in his head is down at neck height, not out through the cheek: below
+    // the jaw (the head bone) and no lower than the foot of the neck, measured on an untouched man from where it went in.
+    const rest = new TestDummy(humanoidRig('test'));
+    rest.root.updateMatrixWorld(true);
+    const entry = victimPoint(rest, 'chin', ENTRY, new THREE.Vector3()).y;
+    const jaw = entry - rest.bones[HB.head]!.getWorldPosition(new THREE.Vector3()).y;
+    const neckFoot = entry - rest.bones[HB.neck]!.getWorldPosition(new THREE.Vector3()).y;
+    expect(katanaFaceMetrics.outDown).toBeGreaterThan(jaw + 0.02);
+    expect(katanaFaceMetrics.outDown).toBeLessThan(neckFoot + 0.01);
     // No jump where the cut leaves the twist.
     expect(at(CUT - 0.004).guard.distanceTo(at(CUT + 0.006).guard)).toBeLessThan(0.02);
     expect(deg(at(CUT - 0.004).edge.angleTo(at(CUT + 0.006).edge))).toBeLessThan(6);

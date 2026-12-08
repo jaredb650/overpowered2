@@ -2076,19 +2076,28 @@ The owner's spec: thrust straight through the face, blade vertical with the edge
 skull; twist it sideways, wrenching the head; slash out through the side of the neck, a half-decapitation. "Swift, brutal,
 and clinical." Built by Claude Sonnet 5.5 alone, as the owner's model test. Katana only, `stand` and `kneel`, 2.07 s.
 
-**Times.** Load 0.04 to 0.30 (low right, point 8 cm off the visor) · still to 0.44 · thrust 0.44 to 0.54 (fatal 0.47) · held ·
-twist 0.74 to 0.84 · cut 0.94 to 1.05, head half off 0.995 · stands with it hanging · drops 1.36 · blood shake 1.42 to 2.07.
+**Round 2 (owner, 2026-12-07): straight on.** Round 1 turned him 35 degrees and thrust from the right so the point showed
+behind his head. Not wanted: "the enemy will be standing straight in front of him. And he stabs straight forward like a
+thrust." He now stands square, the blade lies in the middle plane, and neither the look nor the lunge slants
+(`katanaFace.test.ts`, "is straight on"). The point out the back is hidden behind his head, which is accepted.
+
+**Times.** Load 0.04 to 0.30 (middle, low, point 4 cm off the visor) · still to 0.44 · thrust 0.44 to 0.54 (fatal 0.46) · held ·
+twist 0.74 to 0.84 · edge laid over 0.885 to 0.94 · cut 0.94 to 1.05, head half off 0.995 · sweep out left 1.075 to 1.195 ·
+stands with it hanging · drops 1.36 · blood shake 1.42 to 2.07.
 
 **How it is made.**
 
-- He turns his body 35 degrees (`THETA`) and stares at the point, so the blade is seen side-on and the point shows past the back
-  of his head. Nothing is faked: the victim already occludes the arms' layer (`Renderer.setViewOccluder`).
-- The blade is placed from his face: one line square into it (`thrustDir`, rising 11 degrees), and only depth and roll are
-  timed. The lunge (`steps`, 0.48 m) and the eye's rise (`camera.drop`) use the same curve as the thrust (`thrust`, which is
-  the smooth tracks' own `hold` to `'dead'` curve), so the point leads in the player's frame too.
+- The blade is placed from his face: one line square into it (`thrustDir`), rising 15 degrees (`RISE`; flatter and the fists
+  cover his face). Only depth and roll are timed. The thrust runs on one straight line, then follows the live face.
+- The lunge (`steps`, 0.37 m) and the eye's rise (`camera.drop`) use the thrust's own curve, and the arms extend 0.23 m.
+- **The right hand re-grips twice** (`turnAt`): straight ahead, it can hold an edge-down blade only turned on the hilt and an
+  edge-out one only the plain way. It rolls round for the twist, back as the edge comes under, and round again in the sweep.
 - The head is wrenched **about the blade**: turned on the neck and head bones in `hooks.frame`, then slid back on its neck so
   the entry stays put (`ON_BLADE`). The head bone's position is restored in `end` and `abort` (rigs are pooled).
-- The cut is a curve from where the twist left the guard (`CUT_PATH`); the edge is laid to the path of the cutting part.
+- **The cut** is the path of the part of the blade that was in his head (`CUT_PATH`, `IN_HEAD`): down and out, clearing the
+  side of the neck about 12 cm under where it went in, travelling square to the rising blade. The edge is laid to the cutting
+  part's path. Straight ahead the cut itself ends under the hands, so a **sweep** (`SWEPT`) then carries the sword out left.
+  Two dead ends: a flat sideways cut left through the cheek; a path moved straight down slid along the blade's own length.
 - Four stab slots down the side of the face are made just before the head leaves, so they go with it.
 - No plate burst: the helmet stays on.
 
@@ -2098,11 +2107,11 @@ then ball-jointed to the trunk at the side of the neck left whole. A drive lays 
 sinks into the shoulder armour. Before his death the joint is to the world. A hanging head never freezes by itself: it freezes
 and wakes with its body. Single player only. Reusable by any scene.
 
-**Measured** (Trooper): arm check clean standing and kneeling (wrists at most 29 degrees); point 0.1 degrees off its line in
-the arm check (2.3 live), edge 10 to 13; point to the face at contact 1.4 cm; he is never still for more than 0.05 s; no
-sleeve end; blade roll outside turns 4.9 standing, **7.5 kneeling (over the 5 aimed for)**, mostly the core levelling the look
-under the sword during the shake.
+**Measured** (Trooper, standing and kneeling): arm check clean; live wrists at most 38 degrees; point 2.3 degrees off its line
+and edge 13 (limit 15); blade roll outside turns 4.5; point to the face at contact 1.4 cm; never still more than 0.05 s; no
+sleeve end.
 
-**Known.** On a Brute the head sits down in the armour and little of the cut neck shows (allowed by the owner's standing Brute
-rule). A Warden's head is partly behind the collar. The thrust and the cut are 3 to 6 frames each at 60 a second. The long
-neck spurt is gore's own stump artery. Tests: `scenes/katanaFace.test.ts`, `gore/hang.test.ts`.
+**Known.** **On a Brute or a Warden the hands end up squarely over his face** at full depth: they are taller than the player,
+and no tilt of the blade clears it (the owner to say whether this scene should skip them; they are allowed until then). The
+thrust and the cut are 3 to 6 frames each at 60 a second. The long neck spurt is gore's own stump artery. Tests:
+`scenes/katanaFace.test.ts`, `gore/hang.test.ts`.
