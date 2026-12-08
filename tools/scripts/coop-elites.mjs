@@ -5,8 +5,8 @@
 //   node tools/shot.mjs --port <yours> --w 1440 --h 900 --wait 500 --timeout 600 --script tools/scripts/coop-elites.mjs \
 //     --out tools/out/<you>/coop-elites.png
 //
-// ELITES_ONLY=arrival,shield,minigun,foam,roll,deserter,gear,frag,targets,advisor runs some parts (arrival always first
-// when named). ELITES_SHOTS=<dir> also copies the pictures there. `advisor` is the Advisors' moves and the team wipe.
+// ELITES_ONLY=arrival,shield,minigun,foam,roll,rescue,mercy,deserter,gear,frag,targets,advisor runs some parts (arrival
+// always first when named). ELITES_SHOTS=<dir> also copies the pictures there. `advisor` is the Advisors' moves and the team wipe.
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { calm, fireAt, fresh, give, kit, live, resetNet, startParty, teleport } from './coop-kit.mjs';
@@ -77,6 +77,7 @@ const elites = page => page.evaluate(() => {
       worn: look ? [...look.on].sort() : null, burning: e.burning > 0, flashScale: e.flashScale, hp: Math.round(e.health),
       yaw: e.yaw, x: e.position.x, z: e.position.z, spin: e.eliteBody?.spin ?? 0,
       pose: ctx.coop.world.elite.puppets.current(e.uid), stunt: !!e.eliteBody?.stunt, wings: !!e.eliteBody?.rig.wings,
+      fold: +(e.eliteBody?.fold ?? 0).toFixed(2),
     };
   }
   return out;
@@ -329,6 +330,44 @@ export default async function (host, { outDir, sleep }) {
       const rockets = await host.evaluate(u => window.__seen.hits.filter(h => h.uid === u), bearer);
       check(broke && (!both[1][bearer] || both[1][bearer].shield === false), 'The guest\'s direct rocket shatters the shield on both screens', { host: both[0][bearer], guest: both[1][bearer], rockets });
       await pair('shield-shattered', cam([2.6, 4.2, 1.9], [0, 10, 1.0]));
+
+      progress('wings folded in a narrow way');
+      const narrow = await host.evaluate(async () => {
+        const { ctx } = window.__op2;
+        const V = ctx.player.position.constructor;
+        const { wayWidth } = await import('/src/enemies/outpost/elite/shield.ts');
+        const cast = (x, y, z, dx, dz, reach) => ctx.physics.raycast(new V(x, y, z), new V(dx, 0, dz), reach, 1)?.distance ?? reach;
+        const nav = ctx.world.nav;
+        for (let x = -32; x <= 32; x += 0.5) for (let z = -34; z <= 34; z += 0.5) {
+          const g = nav.groundHeight(x, 2, z);
+          if (Number.isNaN(g) || Math.abs(g) > 0.15) continue;
+          const p = new V(x, 0, z);
+          if (nav.locate(p) < 0) continue;
+          for (let k = 0; k < 4; k++) {
+            const yaw = (k / 4) * Math.PI * 2;
+            const width = wayWidth(p, yaw, cast);
+            // A doorway or alley a man fits in but the spread shield does not.
+            if (width > 1.7 && width < 2.3) return { at: p.toArray(), yaw, width };
+          }
+        }
+        return null;
+      });
+      if (narrow) {
+        const [uid] = await host.evaluate(({ at: spot, yaw }) => {
+          window.__hold(true);
+          const { ctx } = window.__op2;
+          const V = ctx.player.position.constructor;
+          const o = ctx.enemies.outpost;
+          const men = o.elite.deploy('phalanx', [new V(...spot)], ['elite_riot']);
+          for (const q of o.squads) q.directed = true;
+          for (const e of men) { e.yaw = yaw; e.behaviours = []; e.attacks = []; e.mode = 'hold'; e.face = 'lock'; }
+          return men.map(e => e.uid);
+        }, narrow);
+        await until(guest, u => (window.__op2.ctx.enemies.alive.find(e => e.uid === u)?.eliteBody?.fold ?? 0) > 0.8, uid, 8);
+        const folded = [await elites(host), await elites(guest)];
+        out.facts.fold = { narrow, host: folded[0][uid]?.fold, guest: folded[1][uid]?.fold };
+        check(folded[0][uid]?.fold > 0.8 && folded[1][uid]?.fold > 0.8, 'The wings fold in a narrow way on both screens', out.facts.fold);
+      }
     }
 
     // -------------------------------------------------------------------------------------------------------------------
@@ -400,6 +439,58 @@ export default async function (host, { outDir, sleep }) {
       await host.evaluate(u => { const s = window.__man(u); s.mag = 0; }, man);
       const reloaded = await until(guest, () => (window.__op2.ctx.coop.world.elite.counts.erel ?? 0) > 0 && (window.__seen.sounds.smg_reload ?? 0) > 0, null, 12, 'no reload on the guest');
       check(reloaded, 'The guest sees and hears him reload', await guest.evaluate(() => window.__op2.ctx.coop.world.elite.counts));
+    }
+
+    // -------------------------------------------------------------------------------------------------------------------
+    // 4b. A casualty screened by the shield and dragged out; a man burnt past saving ended by his own.
+    // -------------------------------------------------------------------------------------------------------------------
+    if (wants('rescue')) {
+      progress('a shield-covered drag');
+      await reset();
+      await home(-0.08);
+      const men = await host.evaluate(async () => {
+        const lab = await import('/src/enemies/outpost/elite/survivalLab.ts');
+        const men = window.__deploy(['elite_riot', 'elite_warden', 'elite_trooper'], [[-1.2, 15], [1.2, 17], [0.3, 14]]);
+        window.__hold(true);
+        window.__stage.survival.rescue.reset();
+        window.__casualty = men[2];
+        window.__fell = () => lab.fell(window.__op2.ctx.enemies, window.__man(window.__casualty), 40);
+        return men;
+      });
+      await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+      await sleep(900);
+      await guest.evaluate(() => { const s = window.__op2.ctx.coop.world.elite.puppets.seen; for (const k of Object.keys(s)) delete s[k]; });
+      await host.evaluate(() => window.__fell());
+      const [bearer, medic, hurt] = men;
+      const dragging = await until(guest, u => window.__op2.ctx.coop.world.elite.puppets.current(u) === 'drag', medic, 25, 'no drag on the guest');
+      await sleep(600);
+      const [h, g] = [await elites(host), await elites(guest)];
+      const apart = h[hurt] && g[hurt] ? Math.hypot(h[hurt].x - g[hurt].x, h[hurt].z - g[hurt].z) : 99;
+      await pair('drag', await clearCam([[3, 9, 2.2], [-3, 9, 2.2], [2, 10, 2.4], [-2, 10, 2.4]], [0, 15, 0.8]));
+      const up = await until(host, u => { const s = window.__man(u); return !!s && !s.downed; }, hurt, 25);
+      await sleep(900);
+      const seen = await guest.evaluate(() => ({ ...window.__op2.ctx.coop.world.elite.puppets.seen }));
+      out.facts.drag = { dragging, apart: +apart.toFixed(2), bearer: g[bearer]?.pose, up, seen };
+      check(dragging && seen.screen >= 1 && seen.drag >= 1 && apart < 1.2, 'The guest sees the shield plant and the casualty dragged, where the host has him', out.facts.drag);
+      check(up && seen.treat >= 1, 'The guest sees him treated and back up', out.facts.drag);
+    }
+
+    if (wants('mercy')) {
+      progress('the mercy shot');
+      await reset();
+      await home(-0.1);
+      const men = await host.evaluate(() => { window.__hold(true); return window.__deploy(['elite_smg', 'elite_trooper'], [[-0.7, 9], [2.2, 10]]); });
+      await until(guest, us => us.every(u => window.__op2.ctx.enemies.alive.some(e => e.uid === u)), men, 8);
+      await sleep(800);
+      await guest.evaluate(() => { const s = window.__op2.ctx.coop.world.elite.puppets.seen; for (const k of Object.keys(s)) delete s[k]; });
+      await host.evaluate(u => window.__stage.survival.fire.doomNow(window.__man(u)), men[0]);
+      const aiming = await until(guest, u => window.__op2.ctx.coop.world.elite.puppets.current(u) === 'mercy', men[1], 20, 'no mercy pose on the guest');
+      await sleep(350);
+      await pair('mercy', await clearCam([[2, 4, 2.0], [-2, 4, 2.0], [1, 5, 2.1]], [0, 9.5, 1.0]));
+      const gone = await until(guest, u => !window.__op2.ctx.enemies.alive.some(e => e.uid === u), men[0], 12);
+      const got = await guest.evaluate(() => ({ mercy: window.__op2.ctx.coop.world.elite.counts.emercy ?? 0 }));
+      out.facts.mercy = { aiming, gone, ...got };
+      check(aiming && gone && got.mercy >= 1, 'The guest sees one of his own raise the gun and end him', out.facts.mercy);
     }
 
     // -------------------------------------------------------------------------------------------------------------------
