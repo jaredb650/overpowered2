@@ -3,6 +3,7 @@ import type { Ctx } from '../core/contracts';
 import type { PerkId, PowerupId, WeaponId } from '../core/gameplay';
 import { WEAPONS } from './data';
 import { bladeHit, bladeNotShot } from '../weapons/bayonet';
+import { ELITE_DISCIPLINE } from '../enemies/outpost/elite/survivalPlan';
 
 export class RunReport {
   score = 0;
@@ -43,7 +44,8 @@ export class RunReport {
       this.hits++;
     });
     on.on('enemy:killed', e => {
-      if (ctx.coop?.world?.notMine(e.enemy)) return;
+      // An Elite executing a deserter is not on the player's report.
+      if (ctx.coop?.world?.notMine(e.enemy) || e.damage.source === ELITE_DISCIPLINE) return;
       // Every sword move is the sword, in a table of what did the killing.
       const source = e.damage.source.startsWith('sword') ? 'sword' : e.damage.source;
       this.weaponKills.set(source, (this.weaponKills.get(source) ?? 0) + 1);

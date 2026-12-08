@@ -774,14 +774,16 @@ export class Comms {
    * An Elite's line (elite/chatter.ts): a row picked by its key, said through the same squad turns, line gap, feed, recorded
    * voice and cuts as any other. Silent while the key has no rows. Returns when it ends, or -1.
    */
-  sayElite(key: EliteLine, s: Soldier, force = false): number {
+  sayElite(key: EliteLine, s: Soldier, force = false, only?: (rowId: string) => boolean): number {
     const { w, line } = this;
     const now = w.now;
     this.refusal = '';
     if (this.deaf) return this.refuse('deaf');
     if (!s.e.alive) return this.refuse('dead');
     // His own voice's lines for the key (chatter/elite.ts): none, and he never says it (an Advisor and a deserter).
-    const rows = eliteLineRows(key, VOICES[s.voice] ?? '');
+    const all = eliteLineRows(key, VOICES[s.voice] ?? '');
+    // `only` picks among a key's lines (the extinguisher's while spraying and its "fire's out" are one key).
+    const rows = only ? all.filter(i => only(RULES[i]!.id)) : all;
     if (rows.length === 0) return this.refuse('noRow');
     if (s.injuries.mute || (s.silent && !force)) return this.refuse('mute');
     if (!force && now < (this.eliteAt.get(key) ?? 0)) return this.refuse('kindGap');

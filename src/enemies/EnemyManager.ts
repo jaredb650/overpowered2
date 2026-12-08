@@ -1160,7 +1160,8 @@ export class EnemyManager implements EnemySystem {
       }
       if (cooksThrough(e)) {
         const duration = this.burnThrough(e, wp, slow);
-        e.burnCooked += Math.min(dt, e.burning) / duration;
+        // A fire coating slows the cooking (an Elite's, outpost/elite/survivalFire.ts).
+        e.burnCooked += (Math.min(dt, e.burning) / duration) * (e.burnRules?.cook ?? 1);
         markBurnt(e, e.burnCooked, e.burnHeld);
         if (e.burnCooked >= 1) {
           const collapse = wp ? PHOS_COLLAPSE_SECONDS : BURN_COLLAPSE_SECONDS;
@@ -1190,7 +1191,7 @@ export class EnemyManager implements EnemySystem {
       const o = this.nearby[i]! as Enemy;
       // A man who has just rolled his own fire out (enemies/slowBurn.ts) is on the floor smothered, or stumbling off: a
       // burning comrade brushing past does not light him again. A flame on him still does.
-      if (o !== e && o.burning <= 0 && !o.burnSurvivor) {
+      if (o !== e && o.burning <= 0 && !o.burnSurvivor && o.burnRules?.spread !== false) {
         o.burnKind = 'fire';
         if (DevFlags.fireRules) this.model.ignite(o, 2.5);
         else o.burning = 2.5;
@@ -1202,7 +1203,7 @@ export class EnemyManager implements EnemySystem {
       ctx.world?.objects?.fire?.addHeat(e.position, 1.4, 0.38, 'burning_enemy');
     }
     // The slow burn takes a little at a time (`SLOW_BURN_HEALTH` over the whole of it): the clock, not this, kills him.
-    const bite = slow ? slowBurnBite(e.maxHealth, BURN_TICK, this.burnThrough(e, false, true)) : 3 + e.maxHealth * 0.03;
+    const bite = (slow ? slowBurnBite(e.maxHealth, BURN_TICK, this.burnThrough(e, false, true)) : 3 + e.maxHealth * 0.03) * (e.burnRules?.bite ?? 1);
     if (!e.def.fireproof) this.applyDamage(e, this.statusDamage(e, 'burn', 'fire', bite));
   }
 
@@ -1445,6 +1446,8 @@ export class EnemyManager implements EnemySystem {
     if ((DevFlags.boxer || e.burnSurvivor) && !isGuest(this.ctx)) this.burnPose(e);
     // On its muscles (stage 4a) gore runs the animator, against where `place` said it stands, and the bones are the body's.
     if (!e.physical) e.char.anim.update(dt, drawn);
+    // A motion of the whole body over the animation (an Elite's roll, outpost/elite/survivalStunts.ts).
+    if (!e.physical) e.eliteBody?.stunt?.(e, dt, this.ctx);
     (e.char as unknown as Skin).setLod(drawn);
     e.char.setShadowActive?.(e.isBoss || view.dist < 54);
   }
@@ -1643,12 +1646,14 @@ export class EnemyManager implements EnemySystem {
     if (world) this.sensePlayer();
     // A guest's claim: the damage model's player is that guest (the proxy above), and gore sizes by range from their eye.
     this.model.shooter = world?.notMine() ? this.player.eye : null;
+    // Elite Troops: a shield between a man and a blast takes most of it (outpost/elite/module.ts `damageShare`).
+    const share = isEliteId(enemy.id) ? this.outpost?.elite.damageShare(enemy as Enemy, damage) ?? 1 : 1;
     const spot = spotterMultiplier(enemy, this.ctx.time.elapsed, SPOT_ENEMY);
-    if (spot <= 1) return this.model.apply(enemy as Enemy, damage);
+    if (spot <= 1 && share === 1) return this.model.apply(enemy as Enemy, damage);
     // Spotter paint: the hit lands harder, but the caller's record is left as it was. Chain Storm, the orbital burn and the
     // nuke reuse one record for every hit, and a bonus written into it would compound on the next.
     const amount = damage.amount;
-    damage.amount = spottedAmount(amount, spot, enemy.isBoss);
+    damage.amount = spottedAmount(amount, spot, enemy.isBoss) * share;
     try {
       return this.model.apply(enemy as Enemy, damage);
     } finally {
