@@ -107,14 +107,16 @@ with the visor armour). Fire, flash and visor armour are
 - `tools/scripts/elite-tactics-live.mjs` (a real Overtime round), `elite-tactics-video.mjs` (overhead clips).
 
 Last full run (40 fights, Kill House and The Office, 6 to 18 Elites): shotguns within 2.6 m behind a living shield beyond
-10 m in about 82% of samples (88% outside the 3 s after a fan; average 1.9 m); fan-out within 4 s of closing in about 94%
-of closings; about 1 round in 750 passes through a friend's line; module and formation cost 0.016 ms a frame on average,
-about 0.4 ms at the 99th percentile with 18, worst single frames up to 9 ms (route searches).
+10 m in 82% of samples (88% outside the 3 s after a fan; average 1.9 m); fan-out within 4 s in 77 of 79 closings; 10 of
+9,291 rounds passed through a friend's line; no man stuck for 4 s (one stall freed by the unjam step); module and
+formation cost 0.018 ms a frame on average, under 0.5 ms at the 99th percentile, worst single frames a few ms (route
+searches). A second-floor fight in The Office is weaker: 46 to 68% sheltered (they file up the stairs) and an occasional
+4 s stall.
 
 ## Known limits
 
 - Co-op: decisions are the host's and nothing new is sent. A frag can only be taken from the host's own player (a guest's
   frags are the guest's to simulate), and a guest may still see a frag the host's Elite took. For the co-op builder.
-- Wall and ledge scraps: a man shoved off the floor is put back on it after about a second.
+- A man jammed off the floor or under a ramp is put back on it after about three seconds.
 - The orphans of a broken shield do not join another team's shield.
 - Elite specialists and the Advisors are not planned here.
