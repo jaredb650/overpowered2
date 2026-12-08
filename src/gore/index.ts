@@ -7,6 +7,7 @@
  */
 import * as THREE from 'three';
 import { ARCHETYPES } from '../characters/archetypes';
+import { ELITE_IDS } from '../characters/elite/ids';
 import { HumanoidBone, type GoreRegion } from '../characters/rig';
 import {
   CG, DEFAULT_FORCE, type CapsuleHit, type CharacterInstance, type CorpseHit, type Ctx, type DamageInfo, type EmitterHandle,
@@ -353,6 +354,7 @@ const armoredArchetypes = new Set([
   'trooper', 'gunner', 'brute', 'rocketeer', 'riot', 'bomber', 'burner',
   'warden', 'juggernaut', 'contractor', 'bailiff', 'bailiffHeavy', 'tiamat',
   'ot_linked', 'ot_rook', 'ot_provost_coat', 'ot_provost_tunic', 'ot_mp',
+  ...ELITE_IDS,
 ]);
 const ragdollMaterialOf = (archetype: string): RagdollMaterial =>
   machines.has(archetype) ? 'machine' : armoredArchetypes.has(archetype) ? 'armored' : 'flesh';

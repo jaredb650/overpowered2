@@ -420,6 +420,222 @@
    "bytes": 66208,
    "triangles": 2396,
    "kind": "prop"
+  },
+  "elite_trooper": {
+   "file": "elite_trooper.bin",
+   "bytes": 749296,
+   "triangles": 13000,
+   "kind": "character"
+  },
+  "elite_gunner": {
+   "file": "elite_gunner.bin",
+   "bytes": 784124,
+   "triangles": 13450,
+   "kind": "character"
+  },
+  "elite_smg": {
+   "file": "elite_smg.bin",
+   "bytes": 706076,
+   "triangles": 12486,
+   "kind": "character"
+  },
+  "elite_lmg": {
+   "file": "elite_lmg.bin",
+   "bytes": 768640,
+   "triangles": 13490,
+   "kind": "character"
+  },
+  "elite_brute": {
+   "file": "elite_brute.bin",
+   "bytes": 869672,
+   "triangles": 15458,
+   "kind": "character"
+  },
+  "elite_rocketeer": {
+   "file": "elite_rocketeer.bin",
+   "bytes": 767868,
+   "triangles": 13454,
+   "kind": "character"
+  },
+  "elite_sniper": {
+   "file": "elite_sniper.bin",
+   "bytes": 693804,
+   "triangles": 12498,
+   "kind": "character"
+  },
+  "elite_riot": {
+   "file": "elite_riot.bin",
+   "bytes": 781000,
+   "triangles": 13390,
+   "kind": "character"
+  },
+  "elite_warden": {
+   "file": "elite_warden.bin",
+   "bytes": 766756,
+   "triangles": 13496,
+   "kind": "character"
+  },
+  "elite_flamer": {
+   "file": "elite_flamer.bin",
+   "bytes": 769508,
+   "triangles": 13460,
+   "kind": "character"
+  },
+  "elite_advisor": {
+   "file": "elite_advisor.bin",
+   "bytes": 810868,
+   "triangles": 14476,
+   "kind": "character"
+  },
+  "eliteCarbine": {
+   "file": "eliteCarbine.bin",
+   "bytes": 68492,
+   "triangles": 2400,
+   "kind": "prop"
+  },
+  "eliteSmg": {
+   "file": "eliteSmg.bin",
+   "bytes": 55256,
+   "triangles": 1900,
+   "kind": "prop"
+  },
+  "eliteFlail": {
+   "file": "eliteFlail.bin",
+   "bytes": 112828,
+   "triangles": 3800,
+   "kind": "prop"
+  },
+  "eliteShotgun": {
+   "file": "eliteShotgun.bin",
+   "bytes": 77596,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteMinigun": {
+   "file": "eliteMinigun.bin",
+   "bytes": 115768,
+   "triangles": 4200,
+   "kind": "prop"
+  },
+  "eliteMinigunBarrels": {
+   "file": "eliteMinigunBarrels.bin",
+   "bytes": 87148,
+   "triangles": 2600,
+   "kind": "prop"
+  },
+  "eliteLauncher": {
+   "file": "eliteLauncher.bin",
+   "bytes": 75948,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteMarksman": {
+   "file": "eliteMarksman.bin",
+   "bytes": 82616,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteSidearm": {
+   "file": "eliteSidearm.bin",
+   "bytes": 33720,
+   "triangles": 1198,
+   "kind": "prop"
+  },
+  "eliteLance": {
+   "file": "eliteLance.bin",
+   "bytes": 90616,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteHunter": {
+   "file": "eliteHunter.bin",
+   "bytes": 63600,
+   "triangles": 2200,
+   "kind": "prop"
+  },
+  "eliteShield": {
+   "file": "eliteShield.bin",
+   "bytes": 97584,
+   "triangles": 3600,
+   "kind": "prop"
+  },
+  "eliteShieldWing": {
+   "file": "eliteShieldWing.bin",
+   "bytes": 37676,
+   "triangles": 1400,
+   "kind": "prop"
+  },
+  "eliteDrum": {
+   "file": "eliteDrum.bin",
+   "bytes": 89864,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteRocketPack": {
+   "file": "eliteRocketPack.bin",
+   "bytes": 72412,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteTanks": {
+   "file": "eliteTanks.bin",
+   "bytes": 76416,
+   "triangles": 2800,
+   "kind": "prop"
+  },
+  "eliteHelmetTrooper": {
+   "file": "eliteHelmetTrooper.bin",
+   "bytes": 88036,
+   "triangles": 3182,
+   "kind": "prop"
+  },
+  "eliteHelmetSmg": {
+   "file": "eliteHelmetSmg.bin",
+   "bytes": 82432,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteHelmetLmg": {
+   "file": "eliteHelmetLmg.bin",
+   "bytes": 86548,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteHelmetGunner": {
+   "file": "eliteHelmetGunner.bin",
+   "bytes": 83980,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteHelmetBrute": {
+   "file": "eliteHelmetBrute.bin",
+   "bytes": 87044,
+   "triangles": 3190,
+   "kind": "prop"
+  },
+  "eliteHelmetRocketeer": {
+   "file": "eliteHelmetRocketeer.bin",
+   "bytes": 85360,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteHelmetRiot": {
+   "file": "eliteHelmetRiot.bin",
+   "bytes": 88032,
+   "triangles": 3200,
+   "kind": "prop"
+  },
+  "eliteHelmetFlamer": {
+   "file": "eliteHelmetFlamer.bin",
+   "bytes": 82836,
+   "triangles": 3196,
+   "kind": "prop"
+  },
+  "eliteHelmetAdvisor": {
+   "file": "eliteHelmetAdvisor.bin",
+   "bytes": 78384,
+   "triangles": 3200,
+   "kind": "prop"
   }
  }
 }

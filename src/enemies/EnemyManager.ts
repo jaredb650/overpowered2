@@ -35,7 +35,7 @@ import { Outpost, outpostActive, soldierOf } from './outpost';
 import { preloadOvertimeModels } from './outpost/overtime/models';
 import { MISSION_ID } from '../campaign/select';
 import { eliteBody, quietEliteBody, tickEliteBody } from './outpost/elite/body';
-import { dressElite, preloadEliteModels } from './outpost/elite/dress';
+import { bindElitePlates, dressElite, preloadEliteModels } from './outpost/elite/dress';
 import { isEliteId } from './outpost/elite/plan';
 import { shieldRay } from './outpost/elite/shield';
 import { eliteAttacks } from './outpost/elite/weapons';
@@ -586,6 +586,8 @@ export class EnemyManager implements EnemySystem {
     }
     e.plates = plates;
     e.armor = total;
+    // An Elite wears his own carrier, helmet and heavy plates there, not slabs (outpost/elite/dress.ts).
+    bindElitePlates(e);
   }
 
   /** The animator finds the plants; this adds what the ground does about them. A pooled body keeps its hook. */

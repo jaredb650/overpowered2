@@ -548,15 +548,6 @@ if (vMatV.w > 0.5) {
 // value, because albedo is its reflectance and a lift reads as chrome.
 sAlb *= mix(3.0 / (1.0 + max(sAlb.r, max(sAlb.g, sAlb.b)) * 2.4), 1.0, sMetal * 0.6);
 
-#ifdef OP2_ELITE
-// Elite Troops (placeholder): black plate and weave, red wherever the bake glowed. Wounds and blood go on over it as usual.
-if (sEmis > 0.0) {
-  sAlb = vec3(1.0, 0.03, 0.015);
-} else {
-  sAlb = vec3(dot(sAlb, vec3(0.3, 0.55, 0.15))) * vec3(0.13, 0.13, 0.145);
-}
-#endif
-
 #ifdef OP2_FAR
 vec4 micro = vec4(0.5);
 vec4 macro = vec4(0.5);
@@ -1117,8 +1108,6 @@ export interface SurfaceOptions {
   woundDiscard?: boolean;
   /** Burnt black all over: the kit on a burnt body (`charredVariant`). Not for skinned meshes, which burn by instance. */
   charred?: boolean;
-  /** Elite Troops' black paint over another body's bake: its glowing parts burn red (`ArchetypeDef.look`). */
-  elite?: boolean;
 }
 
 /** What each character material was made from, so its burnt twin can be made on the day it is first needed. */
@@ -1180,7 +1169,6 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
   // Holes through cloth and baked plate drawn as kit, not raw meat (`?armourMarks=0` for the old rim).
   if (o.wounds && DevFlags.armourMarks) material.defines = { ...material.defines, OP2_KIT_HOLES: 1 };
   if (o.charred) material.defines = { ...material.defines, OP2_CHARRED: 1 };
-  if (o.elite) material.defines = { ...material.defines, OP2_ELITE: 1 };
   material.onBeforeCompile = shader => {
     shader.uniforms.tDetail = { value: o.detail };
     shader.uniforms.uExtraBase = { value: o.extraBase };
@@ -1210,7 +1198,7 @@ export function createCharacterMaterial(ctx: Ctx, o: SurfaceOptions): THREE.Mesh
       .replace('#include <aomap_fragment>', FRAG_AO);
   };
   // The bone count is a uniform, so every archetype shares these few programs.
-  material.customProgramCacheKey = () => `op2char:${atlas ? 1 : 0}:${o.far ? 1 : 0}:${o.wounds ? 1 : 0}:${o.woundDiscard ? 1 : 0}:${o.charred ? 1 : 0}:${bloodMap ? 1 : 0}:${bloodMap && DevFlags.bloodFlow ? 1 : 0}:${o.elite ? 1 : 0}`;
+  material.customProgramCacheKey = () => `op2char:${atlas ? 1 : 0}:${o.far ? 1 : 0}:${o.wounds ? 1 : 0}:${o.woundDiscard ? 1 : 0}:${o.charred ? 1 : 0}:${bloodMap ? 1 : 0}:${bloodMap && DevFlags.bloodFlow ? 1 : 0}`;
   // A stub render system returns undefined here, and the sandbox then lights the material itself.
   const patched = ctx.render.materials?.patch?.(material) ?? material;
   made.set(patched, { ctx, o });

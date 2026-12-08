@@ -48,8 +48,11 @@ export const eliteBody = (id: EliteId, rig: EliteRig): EliteBody => ({
   id, rig, fold: 0, foldWant: 0, foldAt: 0, spin: 0, spinWant: 0, turned: 0, holdAim: false, hum: null, stunt: null, stuntAt: 0,
 });
 
-/** Barrel turns a second at full speed, and how fast they wind up and run down, per second. */
-const SPIN_RADS = 42;
+/**
+ * Barrel speed at full, radians a second, and how fast they wind up and run down, per second. Over about 30 rad/s a six
+ * barrel cluster at 60 frames a second looks to turn backwards.
+ */
+const SPIN_RADS = 26;
 const SPIN_UP = 1.1;
 const SPIN_DOWN = 0.8;
 /** Radians a folded wing is swung back (shield.ts folds the hit surface the same way). */

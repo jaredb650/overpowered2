@@ -19,6 +19,8 @@ import { fetchAsset } from '../core/fetchAsset';
 import { BUILD } from '../net/build';
 import { DevFlags } from '../core/devflags';
 import { prepareSkinRay } from '../gore/surface';
+import { ELITE_EXTRA_MODELS, isEliteId } from './elite/ids';
+import { fitElite, refitElite } from './elite/kit';
 
 const BASE = 'assets/characters/';
 const VERSION_QS = BUILD && BUILD !== 'dev' ? `?v=${encodeURIComponent(BUILD)}` : '';
@@ -110,37 +112,17 @@ export class CharacterLibraryImpl implements CharacterLibrary {
           bloodMap: character ? this.bloodPool.texture : null,
           extraBase: model.meta.skeleton.length * 4,
         };
-        return this.painted(model, surface);
+        const material = createCharacterMaterial(this.ctx, surface);
+        const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
+        const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
+        const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
+        const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
+        return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
       })().catch(err => {
         this.models.delete(id);
         throw err;
       });
       this.models.set(id, p);
-    }
-    return p;
-  }
-
-  /** The set of materials one painting of a mesh needs. */
-  private painted(model: LoadedModel, surface: SurfaceOptions): Loaded {
-    const character = model.meta.kind === 'character';
-    const material = createCharacterMaterial(this.ctx, surface);
-    const farMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, far: true }) : material;
-    const woundMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true }) : material;
-    const woundDiscardMaterial = character ? createCharacterMaterial(this.ctx, { ...surface, wounds: true, woundDiscard: true }) : material;
-    const farWoundMaterial = character && DevFlags.preciseHits ? createCharacterMaterial(this.ctx, { ...surface, far: true, wounds: true }) : undefined;
-    return { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial, surface, plain: null };
-  }
-
-  /** Another archetype's mesh painted over (`ArchetypeDef.base` and `look`): same geometry and atlases, materials of its own. */
-  private loadLook(base: string, look: ArchetypeDef['look']): Promise<Loaded> {
-    const key = `${base}#${look ?? ''}`;
-    let p = this.models.get(key);
-    if (!p) {
-      p = this.loadModel(base).then(l => this.painted(l.model, { ...l.surface, elite: look === 'elite' })).catch(err => {
-        this.models.delete(key);
-        throw err;
-      });
-      this.models.set(key, p);
     }
     return p;
   }
@@ -219,9 +201,11 @@ export class CharacterLibraryImpl implements CharacterLibrary {
 
   private async loadOne(id: string): Promise<void> {
     const def = archetypeById(id);
-    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await (def.base ? this.loadLook(def.base, def.look) : this.loadModel(id));
-    await Promise.all(kitOf(def).map(async p => {
-      this.propCache.set(p.model, await this.loadModel(p.model));
+    const { model, material, woundMaterial, woundDiscardMaterial, farMaterial, farWoundMaterial } = await this.loadModel(id);
+    // An Elite's kit also has models its archetype does not mount: the minigun's barrels, the shield's wing.
+    const extras = isEliteId(id) ? ELITE_EXTRA_MODELS[id] ?? [] : [];
+    await Promise.all([...kitOf(def).map(p => p.model), ...extras].map(async model => {
+      this.propCache.set(model, await this.loadModel(model));
     }));
     // Precise hits: the skin ray's triangle clusters for every level of detail, now rather than at the first round.
     if (DevFlags.preciseHits && model.meta.kind === 'character') {
@@ -311,6 +295,7 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         c = new Character(e);
         this.fitProps(e, c);
         this.wireGround(e, c);
+        if (isEliteId(e.id)) this.fitEliteKit(e, c);
         c.releaseHook = inst => {
           if (!inst.live) return;
           inst.live = false;
@@ -321,9 +306,20 @@ export class CharacterLibraryImpl implements CharacterLibrary {
         };
       }
     }
+    refitElite(c);
     c.live = true;
     e.active.add(c);
     return c;
+  }
+
+  private fitEliteKit(e: Entry, c: Character): void {
+    fitElite(this.ctx, c, e.def, {
+      make: model => {
+        const mesh = this.makeProp(model, model);
+        return mesh;
+      },
+      sockets: model => this.propCache.get(model)?.model.meta.sockets ?? {},
+    });
   }
 
   /** Foot plants sample the real floor, and heavy bodies shake the camera and kick up dust as they land. */

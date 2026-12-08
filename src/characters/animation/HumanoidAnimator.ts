@@ -264,6 +264,43 @@ export function palmPoint(hand: THREE.Object3D, side: 1 | -1, height: number, ou
   return out.addScaledVector(_palmF, PALM_ALONG * height).addScaledVector(_palmN, PALM_DROP * height);
 }
 
+/** What reloading a weapon looks like (`CarryPose.reload`). Points are in the weapon's own space, in its prop units. */
+export interface ReloadPose {
+  /**
+   * 'mag' swaps a magazine at `at` for one off the belt and works the action at `charge`; 'belt' lifts the cover at
+   * `charge`, changes the box at `at` and slaps it shut; 'rocket' takes a round from his back to the mouth at `at`;
+   * 'vent' slaps the motor at `at` and pulls the handle at `charge`; 'pistol' brings the gun in and seats a magazine
+   * one-handed (the other hand has a shield in it).
+   */
+  kind: 'mag' | 'belt' | 'rocket' | 'vent' | 'pistol';
+  at: readonly [number, number, number];
+  charge?: readonly [number, number, number];
+}
+
+/** How one body carries its kit, where that differs from its stance (the Elite Troops, characters/elite). */
+export interface CarryPose {
+  /** The weapon's origin from the chest, in unit-body metres: x to his left, y up, z ahead. */
+  weapon?: readonly [number, number, number];
+  /** Share of the aim's pitch the weapon takes: a heavy gun held at the hip takes less. */
+  pitchShare?: number;
+  /** At a run the weapon drops this far and its muzzle dips this much. */
+  runDrop?: number;
+  runPitch?: number;
+  /** Extra forward bend of the trunk: negative leans back against a weight. */
+  bend?: number;
+  /** Share of the gait's twist and roll the trunk keeps: under a shield or a heavy gun it swings less. */
+  steady?: number;
+  /** Where the elbows go (right, left), in body axes. */
+  poleR?: readonly [number, number, number];
+  poleL?: readonly [number, number, number];
+  /**
+   * A big shield in the left hand, held to the body's own frame (metres over the feet, to his left, ahead), so it stands
+   * where the game's hit surface is: it comes down with him no lower than `minY`, following the chest by `over` above it.
+   */
+  shield?: { left: number; y: number; ahead: number; over: number; minY: number };
+  reload?: ReloadPose;
+}
+
 export interface WeaponGrip {
   /** Prop-to-hand rotation from the hand socket, and its position on the hand. */
   socketPos: THREE.Vector3;
@@ -443,6 +480,9 @@ const DURATION: Record<AnimAction, number> = {
   attackMelee: 0.55, attackHeavy: 1.15, shoot: 0.16, throw: 0.8, leap: 0.7, land: 0.5, roar: 1.5, stagger: 0.8, block: 0.5, deathStumble: 1.2,
 };
 
+/** Scratch points for `reloadHand`. */
+const _reload = Array.from({ length: 7 }, () => new THREE.Vector3());
+
 export class HumanoidAnimator implements CharacterAnimation {
   /** Called on every foot plant, with its strength: 0.2 for a walk, 1 for a sprint or a heavy body. */
   onFootstep: ((x: number, y: number, z: number, strength: number) => void) | null = null;
@@ -564,6 +604,17 @@ export class HumanoidAnimator implements CharacterAnimation {
 
   private grip: WeaponGrip | null = null;
   private shieldRot: THREE.Quaternion | null = null;
+  /** The kit's own carry (`setCarry`); null for every body but the Elite Troops'. */
+  private carry: CarryPose | null = null;
+  /** Seconds into the reload and how long it takes; 0 when not reloading. */
+  private reloadT = 0;
+  private reloadFor = 0;
+  private reloadSeated = false;
+  /** A shield turned edge-on (radians about Y), and where it is heading: through a tight door. */
+  private cant = 0;
+  private cantTo = 0;
+  /** Called once a real update with its dt: an Elite's body watches its soldier here (enemies/outpost/elite/dress.ts). */
+  onTick: ((dt: number) => void) | null = null;
   /** Seconds the riot shield is kicked wide open, and its smoothed 0..1 pose weight. */
   private shieldBreakFor = 0;
   private shieldBreakW = 0;
@@ -661,6 +712,34 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (rot === null && this.shieldRot !== null) this.droppedShield ??= this.shieldRot;
     else if (rot !== null) this.droppedShield = null;
     this.shieldRot = rot;
+  }
+
+  /** How this body's kit is carried and reloaded, over its stance (see `CarryPose`). */
+  setCarry(carry: CarryPose | null): void {
+    this.carry = carry;
+    this.reloadFor = this.reloadT = 0;
+  }
+
+  /** Plays the weapon's reload over `seconds`. False if the hands are empty or the kit has no reload of its own. */
+  reload(seconds: number): boolean {
+    if (!this.grip || !this.carry?.reload || this.armGoneR || seconds <= 0) return false;
+    this.reloadT = 0;
+    this.reloadFor = seconds;
+    this.reloadSeated = false;
+    return true;
+  }
+
+  get reloading(): boolean {
+    return this.reloadFor > 0;
+  }
+
+  cancelReload(): void {
+    this.reloadFor = this.reloadT = 0;
+  }
+
+  /** Turns a carried shield edge-on by `radians` about the upright, eased. 0 squares it up again. */
+  setShieldCant(radians: number): void {
+    this.cantTo = radians;
   }
 
   /** See postures.ts. */
@@ -1106,6 +1185,9 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.reel = this.flail = this.flailW = this.buckle = this.buckleW = 0;
     this.guardFor = this.guardW = this.dazeFor = this.dazeW = 0;
     this.shieldBreakFor = this.shieldBreakW = 0;
+    this.reloadFor = this.reloadT = 0;
+    this.cant = this.cantTo = 0;
+    this.onTick = null;
     this.clutchBone = -1;
     this.clutchFor = this.clutchW = this.clutchIn = 0;
     this.hurt = this.hurtW = this.limp = this.limpW = this.guardWait = 0;
@@ -1185,6 +1267,7 @@ export class HumanoidAnimator implements CharacterAnimation {
       }
       return;
     }
+    this.onTick?.(dt);
     if (lod >= 3) {
       this.lastLod = lod;
       if (dt > 0) {
@@ -1322,6 +1405,17 @@ export class HumanoidAnimator implements CharacterAnimation {
     this.guardW = damp(this.guardW, this.guardFor > 0 ? 1 : 0, GUARD_RATE, dt);
     this.dazeFor = Math.max(0, this.dazeFor - dt);
     this.dazeW = damp(this.dazeW, this.dazeFor > 0 ? 1 : 0, 4, dt);
+    if (this.reloadFor > 0) {
+      this.reloadT += dt;
+      if (!this.reloadSeated && this.reloadT >= this.reloadFor * 0.6) {
+        // The new magazine seated (or the round pushed home): a small jolt through the arms.
+        this.reloadSeated = true;
+        this.recoil.kick(0, 0, 1.1);
+        this.chest.kick(0.35, 0, 0);
+      }
+      if (this.reloadT >= this.reloadFor || this.armGoneR || !this.grip) this.reloadFor = this.reloadT = 0;
+    }
+    this.cant = damp(this.cant, this.cantTo, 7, dt);
     this.shieldBreakFor = Math.max(0, this.shieldBreakFor - dt);
     this.shieldBreakW = damp(this.shieldBreakW, this.shieldBreakFor > 0 ? 1 : 0, this.shieldBreakFor > 0 ? 18 : 5.5, dt);
     if (this.clutchIn > 0) this.clutchIn -= dt;
@@ -1771,6 +1865,15 @@ export class HumanoidAnimator implements CharacterAnimation {
           break;
       }
     }
+    const carry = this.carry;
+    if (carry) {
+      const steady = carry.steady ?? 1;
+      if (steady < 1) {
+        twist += Math.sin(ph) * lerp(0.14, 0.34, run) * mv * (1 - steady);
+        roll -= Math.cos(ph) * 0.03 * mv * (1 - steady);
+      }
+      bend += (carry.bend ?? 0) * (1 - this.posture.fours);
+    }
     if (this.armGoneL !== this.armGoneR) roll += this.armGoneL ? 0.07 : -0.07;
     if (this.armGoneL && this.armGoneR && this.plan === 'biped') bend += 0.4;
     if (this.planBlend > 0.01) {
@@ -1825,7 +1928,8 @@ export class HumanoidAnimator implements CharacterAnimation {
       vA.copy(h.shoulderOffset).applyQuaternion(this.chestQ).add(this.chestPos);
       const shoulder = vA;
       this.armTarget(h, dt, armed, shoulder);
-      this.posture.hand(h.side, h.limb.l1 + h.limb.l2, this.chestQ, shoulder, h.target, h.pole);
+      // A siege shield stays where it is held while the body goes down behind it: no posture takes that hand away.
+      if (!(h.side > 0 && this.shieldRot && this.carry?.shield)) this.posture.hand(h.side, h.limb.l1 + h.limb.l2, this.chestQ, shoulder, h.target, h.pole);
       if (h.side < 0) this.selfHand(h, armed);
       if (this.planBlend <= 0.5) this.protect(h, armed, shoulder);
       else this.clutch(h);
@@ -1841,6 +1945,8 @@ export class HumanoidAnimator implements CharacterAnimation {
           fitN++;
         }
       } else h.floorOn = false;
+      const pole = this.carry ? (h.side > 0 ? this.carry.poleL : this.carry.poleR) : undefined;
+      if (pole && this.planBlend <= 0.5 && this.grip && !this.clipKind) h.pole.set(pole[0], pole[1], pole[2]);
       h.limb.solve(shoulder, this.chestQ, h.target, h.pole);
       if (armed && h.side < 0) {
         // Hand orientation: the socket on the hand must line up with the weapon.
@@ -1851,7 +1957,7 @@ export class HumanoidAnimator implements CharacterAnimation {
         h.limb.setHand(qB);
       } else if (h.side > 0 && this.shieldRot) {
         const sb = this.shieldBreakW;
-        qEuler(qB, 0.18 * sb, this.aimYaw * 0.7 * (1 - sb) + 1.35 * sb, -0.22 * sb).multiply(qC.copy(this.shieldRot).invert());
+        qEuler(qB, 0.18 * sb, (this.aimYaw * 0.7 + this.cant) * (1 - sb) + 1.35 * sb, -0.22 * sb).multiply(qC.copy(this.shieldRot).invert());
         h.limb.setHand(qB);
       } else if (lod <= 1) {
         h.limb.relaxEnd();
@@ -2014,8 +2120,25 @@ export class HumanoidAnimator implements CharacterAnimation {
     if (st === 'pistol' || st === 'shield') { wx = -0.1; wy = 0.15; wz = 0.44; }
     if (st === 'staff') { wx = -0.3; wy = 0.0; wz = 0.14; }
     const run = this.runBlend * this.moveBlend;
-    // Sprinting drops the muzzle, so a charging soldier looks like one.
-    if (st === 'rifle') { wy -= run * 0.09; wz -= run * 0.04; pitch += run * 0.32; }
+    const carry = this.carry;
+    if (carry?.weapon) {
+      [wx, wy, wz] = carry.weapon;
+      pitch = -this.aimPitch * (carry.pitchShare ?? 1);
+      wy -= run * (carry.runDrop ?? 0.07);
+      wz -= run * 0.03;
+      pitch += run * (carry.runPitch ?? 0.24);
+    } else if (st === 'rifle') { wy -= run * 0.09; wz -= run * 0.04; pitch += run * 0.32; }
+    // Sprinting drops the muzzle, so a charging soldier looks like one (above). Reloading brings the gun in.
+    const re = this.reloadEnvelope();
+    if (re > 0) {
+      switch (carry!.reload!.kind) {
+        case 'mag': wx += 0.04 * re; wy += 0.03 * re; wz -= 0.05 * re; pitch -= 0.42 * re; break;
+        case 'belt': wy -= 0.03 * re; wz -= 0.02 * re; pitch -= 0.14 * re; break;
+        case 'rocket': wy -= 0.12 * re; wz += 0.02 * re; pitch += 0.4 * re; break;
+        case 'vent': wy -= 0.04 * re; pitch += 0.26 * re; break;
+        case 'pistol': wx += 0.18 * re; wy -= 0.1 * re; wz -= 0.1 * re; pitch -= 0.75 * re; break;
+      }
+    }
     // A posture that has stopped aiming it (on fire): the muzzle hangs.
     pitch += this.posture.droop;
     let weaponYawOff = 0;
@@ -2107,11 +2230,21 @@ export class HumanoidAnimator implements CharacterAnimation {
     }
     if (armed && side > 0 && this.grip!.foregrip && !this.armGoneL) {
       vB.copy(this.grip!.foregrip).applyQuaternion(this.weaponQ).add(this.weaponPos);
+      if (this.reloadFor > 0 && this.carry?.reload && this.carry.reload.kind !== 'pistol') this.reloadHand(this.carry.reload, vB);
       // The socket offset is the hand's palm. Back the target off so the palm meets the foregrip.
       qB.copy(this.weaponQ).multiply(qC.copy(this.grip!.socketRot).invert());
       vC.copy(this.grip!.socketPos).applyQuaternion(qB);
       h.target.copy(vB).sub(vC);
       h.pole.set(0.8, -0.7, -0.2);
+      return;
+    }
+
+    if (side > 0 && this.shieldRot && this.carry?.shield && this.shieldBreakW <= 0.01) {
+      // A siege shield is held square to where he faces, not swung by the chest's stride, and its foot never sinks.
+      const k = this.carry.shield;
+      h.target.set(k.left, 0, k.ahead).applyQuaternion(qEuler(qB, 0, this.aimYaw * 0.7 + this.cant, 0));
+      h.target.y = clamp(Math.min(k.y, this.chestPos.y + k.over), k.minY, k.y);
+      h.pole.set(0.9, -0.5, -0.3);
       return;
     }
 
@@ -2158,6 +2291,55 @@ export class HumanoidAnimator implements CharacterAnimation {
       h.target.lerp(vB, clamp(this.blockHold * 2));
     }
     if (a) this.actionHand(h, a, at, shoulder);
+  }
+
+  /** 0..1 how far the gun has been brought in for the reload: up over the first sixth, back down over the last. */
+  private reloadEnvelope(): number {
+    if (this.reloadFor <= 0 || !this.carry?.reload) return 0;
+    const u = this.reloadT / this.reloadFor;
+    return smooth(clamp(u / 0.16)) * smooth(clamp((1 - u) / 0.14));
+  }
+
+  /**
+   * Where the off hand is through a reload, into `hand` (which holds the fore grip's place on the way in): the places it
+   * goes (the well, the belt pouch, the action, over the shoulder) and the beats between them.
+   */
+  private reloadHand(r: ReloadPose, hand: THREE.Vector3): void {
+    const s = this.L / 1.85;
+    const u = this.reloadT / this.reloadFor;
+    const onGun = (p: readonly [number, number, number], out: THREE.Vector3, dz = 0) => out.set(p[0] * s, p[1] * s, (p[2] + dz) * s).applyQuaternion(this.weaponQ).add(this.weaponPos);
+    const fore = _reload[0]!.copy(hand);
+    const at = onGun(r.at, _reload[1]!);
+    const charge = onGun(r.charge ?? r.at, _reload[2]!);
+    const pulled = onGun(r.charge ?? r.at, _reload[3]!, -0.07);
+    const pouch = _reload[4]!.set(0.2 * s, 0.0, 0.17 * s).applyQuaternion(this.pelvisQ).add(this.pelvisPos);
+    const back = _reload[5]!.set(0.2 * s, 0.3 * s, -0.2 * s).applyQuaternion(this.chestQ).add(this.chestPos);
+    const pushed = onGun(r.at, _reload[6]!, -0.17);
+    const go = (from: THREE.Vector3, to: THREE.Vector3, a: number, b: number): boolean => {
+      if (u >= b) return false;
+      hand.lerpVectors(from, to, smooth(clamp((u - a) / (b - a))));
+      return true;
+    };
+    switch (r.kind) {
+      case 'mag':
+        void (go(fore, at, 0, 0.17) || go(at, pouch, 0.17, 0.36) || go(pouch, at, 0.36, 0.56) || go(at, at, 0.56, 0.66)
+          || go(at, charge, 0.66, 0.79) || go(charge, pulled, 0.79, 0.88) || go(pulled, fore, 0.88, 1.001));
+        break;
+      case 'belt':
+        void (go(fore, charge, 0, 0.12) || go(charge, charge, 0.12, 0.2) || go(charge, at, 0.2, 0.3) || go(at, pouch, 0.3, 0.46)
+          || go(pouch, at, 0.46, 0.64) || go(at, charge, 0.64, 0.76) || go(charge, at, 0.76, 0.84) || go(at, fore, 0.84, 1.001));
+        break;
+      case 'rocket':
+        void (go(fore, back, 0, 0.22) || go(back, back, 0.22, 0.3) || go(back, at, 0.3, 0.55) || go(at, pushed, 0.55, 0.68)
+          || go(pushed, pushed, 0.68, 0.74) || go(pushed, fore, 0.74, 1.001));
+        break;
+      case 'vent':
+        void (go(fore, at, 0, 0.18) || go(at, charge, 0.18, 0.3) || go(charge, at, 0.3, 0.42) || go(at, charge, 0.42, 0.6)
+          || go(charge, pulled, 0.6, 0.76) || go(pulled, fore, 0.76, 1.001));
+        break;
+      default:
+        break;
+    }
   }
 
   /** Target for the wrist that puts the grip socket at the weapon origin. */
