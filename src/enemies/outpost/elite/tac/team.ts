@@ -145,7 +145,6 @@ export class TeamAI {
     this.tac.stats.scatters++;
     b.boundGroup = 0;
     b.boundAt = now + LOSS.scatter;
-    b.team.squad.eliteEntry = false;
     this.enter(b, 'scatter', now);
     this.say(b, 'shieldDown', true);
     for (const s of this.men) {
@@ -202,13 +201,13 @@ export class TeamAI {
     b.phase = phase;
     b.phaseAt = now;
     if (phase !== 'stack' && phase !== 'throw' && phase !== 'entry') b.thrower = null;
+    // Only a team breaking out or going in may cross into his room; every other phase shuts the way again.
+    b.team.squad.eliteEntry = phase === 'fan' || phase === 'entry';
     if (phase === 'fan') {
       this.tac.stats.fans++;
-      b.team.squad.eliteEntry = true;
       for (const s of this.men) s.elite!.tactics.flared = false;
       this.say(b, 'fanOut', true);
     } else if (from === 'fan') {
-      b.team.squad.eliteEntry = false;
       for (const s of this.men) s.elite!.tactics.flared = false;
     }
     if (phase === 'form' && (from === 'fan' || from === 'hunt' || from === 'entry')) this.say(b, 'formationHold');

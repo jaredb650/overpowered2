@@ -120,7 +120,9 @@ export function rooms(ai: TeamAI, b: TeamBrain, men: readonly Soldier[], now: nu
   stackPoint(b, ai, _p);
   const inside = b.phase === 'entry';
   let watcher = false;
-  const lastExit = tac.lastDoor >= 0 ? tac.o.platoon.graph.exitFor(b.roomId, tac.lastDoor) : null;
+  const last = tac.lastDoor >= 0 ? tac.o.platoon.graph.exitFor(b.roomId, tac.lastDoor) : null;
+  // Only a door of this room: the graph falls back to any room's door of that number.
+  const lastExit = last && tac.o.platoon.graph.roomAt(b.threat)?.exits.includes(last) ? last : null;
   for (const s of men) {
     const t = s.elite!.tactics;
     if (s === anchor) {
